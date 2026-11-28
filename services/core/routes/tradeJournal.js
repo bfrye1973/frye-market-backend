@@ -5,6 +5,10 @@ import {
   ingestRealBrokerFill
 } from "../logic/journal/tradeJournalStore.js";
 
+import {
+  listBlockedTrades,
+  upsertBlockedTrade
+} from "../logic/journal/blockedTradeJournal.js";
 import { buildRealPerformanceSections } from "../logic/journal/realPerformanceSections.js";
 
 const router = express.Router();
@@ -123,6 +127,40 @@ router.post(
 /**
  * GET /api/v1/trade-journal/:tradeId
  */
+function requireBlockedTradeAdmin(req, res, next) {
+  const expected = String(process.env.BLOCKED_TRADE_JOURNAL_KEY || "").trim();
+  if (expected.length < 32) {
+    return res.status(503).json({ ok: false, error: "BLOCKED_TRADE_JOURNAL_KEY_NOT_CONFIGURED" });
+  }
+  const received = String(req.get("X-Blocked-Trade-Journal-Key") || "").trim();
+  if (!received || received !== expected) {
+    return res.status(401).json({ ok: false, error: "BLOCKED_TRADE_JOURNAL_AUTH_FAILED" });
+  }
+  next();
+}
+
+/**
+ * Blocked-trade Journal (Engine 10): trades Engine 6 approved that never
+ * executed because a downstream engine blocked them. Not fills; kept out of
+ * verified stats and Engine 12 verification.
+ */
+router.get("/trade-journal/blocked", (_req, res) => {
+  try {
+    res.json(listBlockedTrades());
+  } catch (err) {
+    res.status(500).json({ ok: false, error: "BLOCKED_TRADE_JOURNAL_READ_FAILED", detail: String(err?.message || err) });
+  }
+});
+
+router.post("/trade-journal/blocked", requireBlockedTradeAdmin, (req, res) => {
+  try {
+    const out = upsertBlockedTrade(req.body || {});
+    res.status(out.ok ? 200 : 400).json(out);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: "BLOCKED_TRADE_JOURNAL_WRITE_FAILED", detail: String(err?.message || err) });
+  }
+});
+
 router.get("/trade-journal/:tradeId", async (req, res) => {
   try {
     const out = await getTradeById(req.params.tradeId);
