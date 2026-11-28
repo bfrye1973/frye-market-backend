@@ -1,19 +1,21 @@
-// Engine 10 — Blocked-trade Journal.
+// Engine 10 — Not-executed trade Journal.
 //
-// Records trades that Engine 6 approved but that never executed because a
-// downstream engine (so far: Engine 8) blocked them. Owner decision Nov 28,
-// 2026: these trades must be tracked in the Journal.
+// Records trades Engine 6 approved that were not executed because of an
+// engine error (first case: Engine 8's leftover acceptance-test lock, Nov 2026).
+// Owner rules (Nov 28, 2026): these trades are tracked in the Journal, and
+// engines do not block trades — a missed approved trade is an engine error.
 //
-// These are NOT fills. They are kept in their own file, are never read by the
-// real/paper fill journal, and are excluded from verified fill statistics and
-// from Engine 12 verification. Each record says who reconstructed it and from
-// what evidence.
+// These are not fills. They live in their own file, are never read by the
+// fill journal, and are excluded from verified fill stats and from Engine 12
+// verification. Each record says who reconstructed it and from what evidence.
 
 import fs from "fs";
 import path from "path";
 
-export const RECORD_TYPE = "ENGINE6_APPROVED_DOWNSTREAM_BLOCKED";
-const FILE_NAME = "blocked-trades.json";
+export const RECORD_TYPE = "ENGINE6_APPROVED_NOT_EXECUTED";
+const FILE_NAME = "not-executed-trades.json";
+// Earlier name of this file (Nov 28 first release); imported once if present.
+const LEGACY_FILE_NAME = "blocked-trades.json";
 const DIRECTIONS = new Set(["LONG", "SHORT"]);
 const STATUSES = new Set(["OPEN", "CLOSED"]);
 
@@ -21,7 +23,7 @@ function journalDir() {
   return process.env.TRADE_JOURNAL_DIR || "/var/data/replay/journal";
 }
 
-export function blockedTradesPath(dir = journalDir()) {
+export function notExecutedTradesPath(dir = journalDir()) {
   return path.join(dir, FILE_NAME);
 }
 
@@ -35,24 +37,42 @@ function round2(n) {
   return Number(n.toFixed(2));
 }
 
-function readAll(file) {
+function readFileTrades(file) {
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
     return Array.isArray(parsed?.trades) ? parsed.trades : [];
   } catch (err) {
-    if (err.code === "ENOENT") return [];
+    if (err.code === "ENOENT") return null;
     throw err;
   }
+}
+
+function migrateLegacy(t) {
+  const { blockedBy, blockReason, ...rest } = t;
+  return {
+    ...rest,
+    tradeId: String(t.tradeId || "").replace(/^BLOCKED-/, "MISSED-"),
+    recordType: RECORD_TYPE,
+    failedEngine: t.failedEngine ?? blockedBy ?? null,
+    failureReason: t.failureReason ?? blockReason ?? null,
+  };
+}
+
+function readAll(file) {
+  const current = readFileTrades(file);
+  if (current) return current;
+  const legacy = readFileTrades(path.join(path.dirname(file), LEGACY_FILE_NAME));
+  return legacy ? legacy.map(migrateLegacy) : [];
 }
 
 function writeAll(file, trades) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-  fs.writeFileSync(tmp, JSON.stringify({ schema: "engine10.blockedTrades.v1", trades }, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify({ schema: "engine10.notExecutedTrades.v1", trades }, null, 2));
   fs.renameSync(tmp, file);
 }
 
-export function validateBlockedTrade(input = {}) {
+export function validateNotExecutedTrade(input = {}) {
   const errors = [];
   const direction = String(input.direction || "").toUpperCase();
   const status = String(input.status || "").toUpperCase();
@@ -60,13 +80,13 @@ export function validateBlockedTrade(input = {}) {
   const dollarsPerPoint = num(input.dollarsPerPoint);
   const tradeId = String(input.tradeId || "").trim();
 
-  if (!/^BLOCKED-[A-Za-z0-9-]{4,80}$/.test(tradeId)) errors.push("INVALID_TRADE_ID");
+  if (!/^MISSED-[A-Za-z0-9-]{4,80}$/.test(tradeId)) errors.push("INVALID_TRADE_ID");
   if (!DIRECTIONS.has(direction)) errors.push("INVALID_DIRECTION");
   if (!STATUSES.has(status)) errors.push("INVALID_STATUS");
   if (entryPrice == null) errors.push("INVALID_ENTRY_PRICE");
   if (dollarsPerPoint == null || dollarsPerPoint <= 0) errors.push("INVALID_DOLLARS_PER_POINT");
   if (!input.approvalTime || Number.isNaN(Date.parse(input.approvalTime))) errors.push("INVALID_APPROVAL_TIME");
-  if (!input.blockedBy) errors.push("BLOCKED_BY_REQUIRED");
+  if (!input.failedEngine) errors.push("FAILED_ENGINE_REQUIRED");
   if (!input.reconstructedBy) errors.push("RECONSTRUCTED_BY_REQUIRED");
 
   const legs = Array.isArray(input.legs) ? input.legs : [];
@@ -106,8 +126,8 @@ export function validateBlockedTrade(input = {}) {
     status,
     approvalTime: new Date(input.approvalTime).toISOString(),
     approvedBy: input.approvedBy ?? "engine6",
-    blockedBy: String(input.blockedBy),
-    blockReason: input.blockReason ?? null,
+    failedEngine: String(input.failedEngine),
+    failureReason: input.failureReason ?? null,
     planId: input.planId ?? null,
     candidateId: input.candidateId ?? null,
     entryPrice,
@@ -126,8 +146,8 @@ export function validateBlockedTrade(input = {}) {
 }
 
 // Insert or replace by tradeId (lets an OPEN trade be updated when it closes).
-export function upsertBlockedTrade(input, { file = blockedTradesPath(), now = new Date() } = {}) {
-  const v = validateBlockedTrade(input);
+export function upsertNotExecutedTrade(input, { file = notExecutedTradesPath(), now = new Date() } = {}) {
+  const v = validateNotExecutedTrade(input);
   if (!v.ok) return v;
   const trades = readAll(file);
   const idx = trades.findIndex((t) => t.tradeId === v.record.tradeId);
@@ -143,11 +163,11 @@ export function upsertBlockedTrade(input, { file = blockedTradesPath(), now = ne
   return { ok: true, action: idx >= 0 ? "UPDATED" : "CREATED", trade: record };
 }
 
-export function listBlockedTrades({ file = blockedTradesPath() } = {}) {
+export function listNotExecutedTrades({ file = notExecutedTradesPath() } = {}) {
   const trades = readAll(file);
-  const byBlocker = {};
+  const byFailedEngine = {};
   for (const t of trades) {
-    const b = (byBlocker[t.blockedBy] ||= { trades: 0, realizedPoints: 0, realizedDollars: 0 });
+    const b = (byFailedEngine[t.failedEngine] ||= { trades: 0, realizedPoints: 0, realizedDollars: 0 });
     b.trades += 1;
     b.realizedPoints = round2(b.realizedPoints + (t.realizedPoints || 0));
     b.realizedDollars = round2(b.realizedDollars + (t.realizedDollars || 0));
@@ -155,14 +175,14 @@ export function listBlockedTrades({ file = blockedTradesPath() } = {}) {
   return {
     ok: true,
     recordType: RECORD_TYPE,
-    note: "Approved by Engine 6 but never executed. Not fills. Excluded from verified stats.",
+    note: "Approved by Engine 6, not executed because of an engine error. Not fills; excluded from verified stats.",
     count: trades.length,
     open: trades.filter((t) => t.status === "OPEN").length,
     totals: {
       realizedPoints: round2(trades.reduce((s, t) => s + (t.realizedPoints || 0), 0)),
       realizedDollars: round2(trades.reduce((s, t) => s + (t.realizedDollars || 0), 0)),
     },
-    byBlocker,
+    byFailedEngine,
     trades,
   };
 }
