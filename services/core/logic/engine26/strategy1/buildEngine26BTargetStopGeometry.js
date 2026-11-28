@@ -1,5 +1,12 @@
 const DEFAULT_TICK_SIZE = 0.25;
 
+// Owner decision (Nov 28, 2026): Strategy 1 protective stop sits 0.25% beyond
+// the entry negotiated zone edge (below zone low for LONG, above zone high for
+// SHORT), rounded outward to the tick, never closer than one tick. Replaces the
+// former one-tick-beyond-the-edge rule, which was taken out by a 1-point wick
+// on the Nov 25 08:01 trade before the zone-to-zone move.
+export const DEFAULT_STOP_BUFFER_PCT = 0.0025;
+
 function toNum(value) {
   if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
@@ -15,6 +22,23 @@ function roundToTick(value, tickSize = DEFAULT_TICK_SIZE) {
   const tick = toNum(tickSize) ?? DEFAULT_TICK_SIZE;
   if (n == null || tick <= 0) return null;
   return Number((Math.round(n / tick) * tick).toFixed(2));
+}
+
+function protectiveStopBeyondZone({ direction, entry, tickSize, stopBufferPct }) {
+  const tick = toNum(tickSize) ?? DEFAULT_TICK_SIZE;
+  const pctRaw = toNum(stopBufferPct);
+  const pct = pctRaw != null && pctRaw >= 0 && pctRaw < 0.05 ? pctRaw : DEFAULT_STOP_BUFFER_PCT;
+  if (tick <= 0) return null;
+  const edge = direction === "LONG" ? entry.low : entry.high;
+  const buffer = Math.max(edge * pct, tick);
+  const raw = direction === "LONG" ? edge - buffer : edge + buffer;
+  const ticks = raw / tick;
+  // Round outward so the buffer is never smaller than requested.
+  const rounded =
+    direction === "LONG"
+      ? Math.floor(ticks + 1e-9) * tick
+      : Math.ceil(ticks - 1e-9) * tick;
+  return Number(rounded.toFixed(2));
 }
 
 function normalizeZone(zone) {
@@ -101,6 +125,7 @@ export function buildEngine26BTargetStopGeometry({
   entryZone,
   approvedNegotiatedZones = [],
   tickSize = DEFAULT_TICK_SIZE,
+  stopBufferPct = DEFAULT_STOP_BUFFER_PCT,
 } = {}) {
   const dir = upper(direction);
   const entry = normalizeZone(entryZone);
@@ -131,10 +156,12 @@ export function buildEngine26BTargetStopGeometry({
     };
   }
 
-  const locationInvalidationBoundary =
-    dir === "LONG"
-      ? roundToTick(entry.low - tickSize, tickSize)
-      : roundToTick(entry.high + tickSize, tickSize);
+  const locationInvalidationBoundary = protectiveStopBeyondZone({
+    direction: dir,
+    entry,
+    tickSize,
+    stopBufferPct,
+  });
 
   const targetZone = selectEngine26BTargetZone({
     direction: dir,
@@ -170,14 +197,18 @@ export function buildEngine26BTargetStopGeometry({
     target2Price,
     target3Price: target2Price,
     tickSize,
+    stopBufferPct:
+      toNum(stopBufferPct) != null && toNum(stopBufferPct) >= 0 && toNum(stopBufferPct) < 0.05
+        ? toNum(stopBufferPct)
+        : DEFAULT_STOP_BUFFER_PCT,
     targetSelectionRule:
       dir === "LONG"
         ? "NEAREST_APPROVED_NEGOTIATED_ZONE_COMPLETELY_ABOVE_ENTRY"
         : "NEAREST_APPROVED_NEGOTIATED_ZONE_COMPLETELY_BELOW_ENTRY",
     stopRule:
       dir === "LONG"
-        ? "ENTRY_ZONE_LOW_MINUS_ONE_TICK"
-        : "ENTRY_ZONE_HIGH_PLUS_ONE_TICK",
+        ? "ENTRY_ZONE_LOW_MINUS_PCT_BUFFER"
+        : "ENTRY_ZONE_HIGH_PLUS_PCT_BUFFER",
     reasonCodes: [
       "ENGINE26B_TARGET_STOP_GEOMETRY_EVALUATED",
       dir === "LONG"

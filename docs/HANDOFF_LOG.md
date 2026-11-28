@@ -14,3 +14,9 @@ Newest at the bottom. One short entry per work session.
 - Owner decision: Engine 18 uses **Rithmic only**; Ironbeam retired. Old Ironbeam research service (`frye-engine18-liquidity-research`) to be suspended by owner. Recorder standby worker kept for Rithmic recording.
 - Owner sent Rithmic tech support: login extension, second session, data-retention terms.
 - Next: Engine 18D re-audit request for PR #400 → live Step A/B → Rithmic recorder source.
+
+## 2026-11-28 — Missed-trade replay + Strategy 1 stop buffer
+- Replayed the 3 Engine 8-blocked trades from production Replay (simulated only, not Journal). Engines 26A→9 passed all three; Engine 8 blocked all three (fixed Nov 27, #426). Results: `claude/MISSED_TRADES_REPLAY_TEST_2026-11-28.md` in the claude.ai Project.
+- Trade 1 (Nov 25 08:01 LONG) was a zone-to-zone winner (owner exits: +435.5 pts on 3 contracts) but Engine 26B's one-tick stop (7002.5) was hit by a 1-point wick first.
+- **Owner decision (Nov 28):** Strategy 1 protective stop = **0.25% beyond the entry negotiated zone edge** (below zone low for LONG, above zone high for SHORT), rounded outward to the tick. Owner approved skipping the multi-trade backtest for now; PAPER only. PR: engine26b-stop-buffer-025pct-20261128.
+- Follow-ups: backtest 0.10/0.15/0.25/0.35% across all saved Strategy 1 approvals; check Engine 26A direction label mismatch (trades 1 and 3); Pipeline Doctor does not cover Engines 22/27; owner to say whether Strategy 1 holds overnight (trade 2: +401 held vs +65 flat at close); trade 3 still open at Friday close.
