@@ -8,7 +8,7 @@ Full plan (draft v1.0): `docs/engine28/MASTER_PLAN.md` (PR #421). Current status
 | Priority | Mission | Question | Who |
 |---|---|---|---|
 | **1 — main mission** | **B. Trading intelligence** | What does every trade (win, loss, missed, avoided loss) teach us, and how do we make Strategy 1 more efficient? | **Coach** (learning), Backtester, Reversal |
-| 2 — foundation | A. Operational truth | Did each approved trade execute and get recorded correctly? If not, which engine stopped it and why? Coach can only learn from true records. | Verifier, Doctor, Compass |
+| 2 — foundation | A. Operational truth | Did each approved trade execute and get recorded correctly? If not, which engine stopped it and why? Coach can only learn from true records. | Verifier, Watchdog, Doctor, Compass |
 | 3 — continuity | C. Engineering continuity | Can any AI teammate be replaced without the owner retraining it? | Atlas, Sentinel, these records |
 
 The Frye Dashboard owns the knowledge; AI providers supply the workers.
@@ -32,6 +32,7 @@ Agents are named by job so the owner can tell who is who. New assignments get a 
 | **Sentinel** | Independent reviewer | every Engine 28 PR |
 | **Coach** | Developer — learning (main mission) | #438 learn from every trade |
 | **Verifier** | Developer | #412 automatic PAPER verification |
+| **Watchdog** | Developer | #439 instant alert when an approved trade is not taken + end-of-day taken/missed report |
 | **Reversal** | Developer | #432 Engine 25/29 reversal-exit research |
 | **Doctor** | Developer | #433 Pipeline Doctor covers Engines 22 and 27 |
 | **Compass** | Developer | #434 Engine 26A direction label |
