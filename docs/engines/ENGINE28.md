@@ -4,12 +4,12 @@ Owner: Brian. Manager: **Claude Engine 28 Manager** (owner decision Nov 28, 2026
 
 Full plan (draft v1.0): `docs/engine28/MASTER_PLAN.md` (PR #421). Current status: [`docs/engine28/STATE.md`](../engine28/STATE.md). Owner decisions: [`docs/engine28/OWNER_DECISIONS.md`](../engine28/OWNER_DECISIONS.md).
 
-## Three missions
-| Mission | Question | First deliverable |
-|---|---|---|
-| A. Operational | Is the pipeline running? Did each approved trade execute? If not, which engine stopped it and why? | #412 automatic PAPER verification + phone page |
-| B. Trading intelligence | What do wins, losses, missed trades and avoided losses teach us? | Evidence archive, hypothesis registry, backtests |
-| C. Engineering continuity | Can any AI teammate be replaced without the owner retraining it? | These records + replacement tests |
+## Three missions (priority order — owner decision Nov 29, 2026)
+| Priority | Mission | Question | Who |
+|---|---|---|---|
+| **1 — main mission** | **B. Trading intelligence** | What does every trade (win, loss, missed, avoided loss) teach us, and how do we make Strategy 1 more efficient? | **Coach** (learning), Backtester, Reversal |
+| 2 — foundation | A. Operational truth | Did each approved trade execute and get recorded correctly? If not, which engine stopped it and why? Coach can only learn from true records. | Verifier, Doctor, Compass |
+| 3 — continuity | C. Engineering continuity | Can any AI teammate be replaced without the owner retraining it? | Atlas, Sentinel, these records |
 
 The Frye Dashboard owns the knowledge; AI providers supply the workers.
 
@@ -30,6 +30,7 @@ Agents are named by job so the owner can tell who is who. New assignments get a 
 |---|---|---|
 | **Atlas** | Engine 28 Manager | — |
 | **Sentinel** | Independent reviewer | every Engine 28 PR |
+| **Coach** | Developer — learning (main mission) | #438 learn from every trade |
 | **Verifier** | Developer | #412 automatic PAPER verification |
 | **Reversal** | Developer | #432 Engine 25/29 reversal-exit research |
 | **Doctor** | Developer | #433 Pipeline Doctor covers Engines 22 and 27 |
@@ -53,6 +54,9 @@ Agents are named by job so the owner can tell who is who. New assignments get a 
 
 ## Eight gates for any trading change
 1 research observation · 2 statistics · 3 backtest vs current · 4 out-of-sample / walk-forward · 5 independent review · 6 owner approval · 7 controlled PAPER rollout · 8 monitoring with rollback. The owner may approve a change ahead of gates 2–5 (as on Nov 28); that is recorded in OWNER_DECISIONS.md and the backtest still follows.
+
+## Learning loop (Coach)
+Every trade → Coach records what each engine saw, the plan, entry, exits, best/worst price while open → daily report → weekly patterns → `hypothesis` issue → Backtester tests on all saved trades → Sentinel checks → Atlas asks the owner → owner decides. Nothing changes the strategy automatically.
 
 ## Modules (code that runs daily)
 - **28A Pipeline Doctor:** step 3B of every 3-minute cycle; names the first engine that stopped a trade. Gap: does not yet cover Engines 22 and 27.
