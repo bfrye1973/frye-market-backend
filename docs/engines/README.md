@@ -20,7 +20,7 @@ One file per engine: purpose, files, status, locked decisions, open work. Write 
 | Engine 16 / 16D | — | file not yet written |
 | Engine 17 | — | file not yet written |
 | Engine 21 | — | file not yet written |
-| Engine 22 (Elliott wave authority) | — | file not yet written |
+| Engine 22 (Elliott wave authority) | [ENGINE22.md](./ENGINE22.md) | Active |
 | Engine 23 | — | file not yet written |
 | Engine 25 | — | file not yet written |
 | Engine 26 | — | file not yet written |

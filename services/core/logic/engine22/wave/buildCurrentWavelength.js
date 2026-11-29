@@ -1,5 +1,6 @@
 import {buildOwnerRecountDegreesV8} from "./buildOwnerRecountDegreesV8.js";
 import {buildOwnerWaveRoadmapV1} from "./buildOwnerWaveRoadmapV1.js";
+import {buildOwnerNov29LowerDegreeResearchV1} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {buildOwnerNov23ResearchContextV1} from "./buildOwnerNov23ResearchContextV1.js";
 import { buildMicroWaveSequence } from "./buildMicroWaveSequence.js";
 import { buildMicroFiveMinuteEvidence } from "./buildMicroFiveMinuteEvidence.js";
@@ -1391,6 +1392,8 @@ export function buildCurrentWavelength({
     ownerWaveRoadmap:buildOwnerWaveRoadmapV1({symbol,evaluationTimeMs}),
     // New lower-degree working research. Legacy degrees remain untouched for history.
     ownerRecountV8:ownerRecount,
+    // Owner Nov 29 Micro/Submicro W2 DOWN research (display only; legacy degrees untouched).
+    ownerNov29LowerDegree:buildOwnerNov29LowerDegreeResearchV1({symbol,evaluationTimeMs}),
     alertsPreview: [], // Future Engine 13 integration only; no sends.
   };
 }
