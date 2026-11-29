@@ -1,0 +1,36 @@
+name: Engine 28 Watchdog trade alerts
+
+on:
+  pull_request:
+    paths:
+      - "services/core/jobs/alertPaperTradeEvents.js"
+      - "services/core/logic/alerts/paperTradeAlertLedger.js"
+      - "services/core/logic/alerts/paperTradeAlertLauncher.js"
+      - "services/core/logic/alerts/pushover.js"
+      - "services/core/logic/engine9/profitLock.js"
+      - "services/core/routes/runAllEngines.js"
+      - "services/core/tests/engine28WatchdogPaperTradeAlerts.test.js"
+      - ".github/workflows/engine28-watchdog-trade-alerts.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax
+        run: |
+          node --check services/core/jobs/alertPaperTradeEvents.js
+          node --check services/core/logic/alerts/paperTradeAlertLedger.js
+          node --check services/core/logic/alerts/paperTradeAlertLauncher.js
+          node --check services/core/routes/runAllEngines.js
+      - name: Watchdog alert tests and scheduler regressions
+        run: |
+          node --test services/core/tests/engine28WatchdogPaperTradeAlerts.test.js services/core/tests/engine28AAutoPaperLifecycle.test.js services/core/tests/engine28AAutoPaperEntryBridge.test.js services/core/tests/engine13MicroPositionAlertWiring.test.js services/core/tests/engine9ProfitLockAndWideGapTarget.test.js
