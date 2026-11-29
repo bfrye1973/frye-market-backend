@@ -27,3 +27,9 @@ Newest at the bottom. One short entry per work session.
 - Replay check: Nov 25 08:01 → T1 7120.25; Nov 25 11:31 → T1 7271.5; Nov 27 04:46 SHORT → T1 7227.25.
 - Not-executed Journal (Engine 10): trade 3 closed under these rules (+180.5 pts on 3 MES). The total for the 3 Engine 8-error trades is about +1,019 pts.
 - Next: design the Engine 25/29 reversal-exit engine (Engine 29 10-minute "upside/downside momentum accelerating" led Engine 25 by ~15 min on Nov 27). Check it against trades 1–2 for false exits first.
+
+## 2026-11-29 — Engine 28 team set up (Claude = Manager)
+- Owner decision (Nov 28): Claude is the Engine 28 Manager; developers are created per assignment; ChatGPT managers review.
+- Added: `.claude/agents/engine28-manager.md`, `engine28-developer.md`, `engine28-reviewer.md`; `docs/engines/ENGINE28.md`; `docs/engine28/STATE.md`; `docs/engine28/OWNER_DECISIONS.md` (all decisions Nov 27–28); `AGENTS.md` pointer for ChatGPT/Codex; assignment issue template; `engine28-state-check` CI; GitHub labels `engine28-assignment`, `owner-decision`, `hypothesis`.
+- Assignment queue in STATE.md: (1) finish #412, (2) Engine 25/29 reversal-exit research, (3) Pipeline Doctor covers 22/27, (4) Engine 26A direction label, (5) backtest the Nov 28 rules.
+- Waiting on owner: merge OK for this PR, #421, #424, #423 (before ~Dec 7).
