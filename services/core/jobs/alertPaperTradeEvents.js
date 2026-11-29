@@ -320,11 +320,12 @@ export function collectApprovalAlerts(snapshot) {
   const st = snapshot?.strategies?.[STRATEGY_ID];
   const perm = st?.permission;
   const paper = perm?.paper || {};
-  const decision = upper(paper.decision || paper.permissionState);
-  if (!st || paper.paperAllowed !== true || !ENGINE6_ALLOW_DECISIONS.has(decision)) return [];
+  // Match what the Engine 8 adapter reads: paper.decision, paper.allowed, paper.direction.
+  const decision = upper(paper.decision);
+  if (!st || paper.allowed !== true || !ENGINE6_ALLOW_DECISIONS.has(decision)) return [];
   if (upper(perm?.symbol || SYMBOL) !== SYMBOL) return [];
   const candidateId = text(perm?.candidateId || st?.engine9OfficialManagementPlan?.candidateId);
-  const dir = upper(perm?.direction || st?.engine9OfficialManagementPlan?.direction);
+  const dir = upper(paper.direction || perm?.direction || st?.engine9OfficialManagementPlan?.direction);
   if (!candidateId || !["LONG", "SHORT"].includes(dir)) return [];
   const ts = text(perm?.snapshotTime || perm?.asOf || snapshot?.now || snapshot?.generatedAt);
   return [{
@@ -335,7 +336,14 @@ export function collectApprovalAlerts(snapshot) {
     approval: {
       direction: dir,
       decision,
-      price: num(snapshot?.currentPrice ?? snapshot?.price ?? st?.currentPrice),
+      // Live strategy snapshot has no top-level price; use the same sources the Replay archiver uses.
+      price: [
+        snapshot?.currentPrice, snapshot?.price, st?.currentPrice, st?.price,
+        st?.engine26LocationCandidate?.currentPrice, st?.engine27TraderDecision?.currentPrice,
+        st?.engine27IntradayDecision?.currentPrice, st?.confluence?.price,
+        st?.context?.meta?.current_price, st?.context?.meta?.currentPrice,
+      ].map(num).find((v) => v !== null) ?? null,
+      engine8Status: text(st?.engine8PaperOrder?.status),
       plan: st?.engine9OfficialManagementPlan || null,
       geometry: st?.engine26ProposedGeometry || null,
       setupType: text(perm?.setupType),
@@ -357,8 +365,8 @@ export function buildApprovalAlert(item) {
     a.price !== null ? `Price now: ${fmtPrice(a.price)}` : null,
     entry !== null ? `Plan: entry ${fmtPrice(entry)}${stop !== null ? ` | stop ${fmtPrice(stop)}` : ""}` : "Plan: waiting for Engine 9",
     targets.length ? `Targets: ${targets.map((t, i) => `P${i + 1} ${fmtPrice(t)}`).join(" | ")}` : null,
-    "Engine 8 places the limit order at the entry this cycle.",
-    `Approved: ${fmtAz(item.ts)}`,
+    "Engine 8 will try to place the limit order. The TRADE TAKEN alert confirms the fill; if none comes, check why.",
+    `Seen approved: ${fmtAz(item.ts)}`,
   ].filter(Boolean);
   return { title: `ENGINE 6 APPROVED: ${a.direction} ES (Strategy 1 PAPER)`, message: lines.join("\n") };
 }
@@ -371,6 +379,7 @@ export function buildAlert(item) {
 export async function runPaperTradeAlerts({
   trades = [],
   snapshot = null,
+  journalOk = true,
   now = Date.now(),
   env = process.env,
   ledgerPath = defaultLedgerPath(env),
@@ -405,6 +414,11 @@ export async function runPaperTradeAlerts({
 
     // A corrupt ledger cannot prove what was sent: mark everything seen and
     // send nothing this run, rather than risk duplicates.
+    if (read.status === "CORRUPT" && !journalOk) {
+      // Cannot baseline entry/exit keys without the journal: leave the corrupt
+      // ledger for the next good run to baseline everything.
+      return { ok: false, sent: 0, ledgerStatus: "CORRUPT", skipped: "JOURNAL_UNAVAILABLE_FOR_BASELINE" };
+    }
     if (read.status === "CORRUPT") {
       for (const item of items) mark(item, "BASELINED_AFTER_CORRUPT_LEDGER");
       const w = writeLedger(ledgerPath, ledger, now);
@@ -508,6 +522,7 @@ async function main() {
       out = await runPaperTradeAlerts({
         trades: listed?.ok === true ? listed.trades : [],
         snapshot,
+        journalOk: listed?.ok === true,
       });
       if (listed?.ok !== true) out = { ...out, ok: false, journalError: "ENGINE10_JOURNAL_READ_FAILED" };
     }

@@ -373,13 +373,15 @@ test("alert job has no order, cancel or Journal-write authority", () => {
 import { collectApprovalAlerts, buildApprovalAlert } from "../jobs/alertPaperTradeEvents.js";
 
 function approvalSnapshot({ decision = "FAST_INTRADAY_PAPER_ALLOW", allowed = true, dir = "LONG", candidateId = "E26C-TEST1", ts = "2026-11-30T15:28:00.000Z" } = {}) {
+  // Live strategy-snapshot-es.json shape: no top-level price.
   return {
-    currentPrice: 7010.25,
+    ok: true, symbol: "ES", now: ts,
     strategies: {
       "intraday_scalp@10m": {
+        engine26LocationCandidate: { currentPrice: 7010.25 },
         permission: {
           symbol: "ES", direction: dir, candidateId, snapshotTime: ts,
-          paper: { decision, permissionState: decision, paperAllowed: allowed },
+          paper: { decision, permissionState: decision, allowed, paperAllowed: allowed, direction: dir },
         },
         engine9OfficialManagementPlan: {
           candidateId, direction: dir, officialEntryPrice: 7000, officialStopPrice: 6982.5,
@@ -400,6 +402,17 @@ test("Engine 6 approval: one alert with direction, price, plan and AZ time", () 
   assert.match(a.message, /entry 7000\.00 \| stop 6982\.50/);
   assert.match(a.message, /P1 7080\.00 \| P2 7100\.00 \| P3 7100\.00/);
   assert.match(a.message, /AZ/);
+  assert.match(a.message, /will try to place/);
+});
+
+test("corrupt ledger + journal unavailable: no baseline write, nothing sent", async () => {
+  const ledgerPath = tmpLedger();
+  fs.writeFileSync(ledgerPath, "{not json");
+  const { send, calls } = fakeSender();
+  const out = await runPaperTradeAlerts({ trades: [], snapshot: approvalSnapshot(), journalOk: false, now: NOW, env: ON, ledgerPath, send, pushoverEnabled: true });
+  assert.equal(calls.length, 0);
+  assert.equal(out.skipped, "JOURNAL_UNAVAILABLE_FOR_BASELINE");
+  assert.equal(fs.readFileSync(ledgerPath, "utf8"), "{not json");
 });
 
 test("Engine 6 approval: watch / not-allowed / missing snapshot send nothing", () => {
