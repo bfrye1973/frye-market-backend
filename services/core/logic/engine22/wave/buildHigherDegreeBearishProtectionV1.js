@@ -20,7 +20,7 @@ function completedCloses(bars, periodMs, evaluationMs) {
   }
   return [...observed.values()].sort((a,b)=>a.time-b.time);
 }
-function assess({degree,timeframe,periodMs,bars,evaluationMs,structuralReference}) {
+function assess({degree,timeframe,periodMs,bars,evaluationMs,structuralReference,structuralReferenceLabel=null,structuralReferenceSource=null}) {
   const closed = completedCloses(bars,periodMs,evaluationMs);
   const latest = closed.at(-1) ?? null;
   const previous = closed.at(-2) ?? null;
@@ -38,7 +38,7 @@ function assess({degree,timeframe,periodMs,bars,evaluationMs,structuralReference
   }
   return {
     degree,timeframe,warningLevel:THRESHOLD,deepRiskLevel:DEEP_WARNING,
-    structuralReference,structuralReferenceStatus:"OWNER_AGREED_REVIEW_ONLY_PIVOT_QUALIFICATION_PENDING",
+    structuralReference,structuralReferenceLabel,structuralReferenceSource,structuralReferenceStatus:"OWNER_AGREED_REVIEW_ONLY_PIVOT_QUALIFICATION_PENDING",
     status,latestCompletedClose:latest?.close ?? null,previousCompletedClose:previous?.close ?? null,
     latestCompletedBarTime:latest?new Date(latest.time).toISOString():null,
     completedBarsAvailable:closed.length,sourceFresh:fresh,
@@ -52,7 +52,10 @@ export function buildHigherDegreeBearishProtectionV1({symbol="ES",barsByTf={},ev
   const evaluationMs = timeMs(evaluationTimeMs);
   const available = String(symbol).toUpperCase()==="ES" && Number.isFinite(evaluationMs);
   const observations = available ? {
-    intermediate:assess({degree:"intermediate",timeframe:"4h",periodMs:14400000,bars:barsByTf?.["4h"],evaluationMs,structuralReference:6407}),
+    intermediate:assess({degree:"intermediate",timeframe:"4h",periodMs:14400000,bars:barsByTf?.["4h"],evaluationMs,structuralReference:6899,
+      // Owner 2026-11-29: Intermediate W1 UP starts at the owner-marked Primary W4 low (2026-11-20).
+      // Former reference 6407 (old Intermediate W2 low, 2026-03-30) is retained in history fixtures only.
+      structuralReferenceLabel:"Intermediate W1 origin (Primary W4 low)",structuralReferenceSource:"OWNER_20261129_INTERMEDIATE_REF_6899"}),
     primary:assess({degree:"primary",timeframe:"1d",periodMs:86400000,bars:barsByTf?.["1d"],evaluationMs,structuralReference:5182}),
   } : null;
   return {
