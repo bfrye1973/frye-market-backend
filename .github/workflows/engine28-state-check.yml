@@ -1,0 +1,38 @@
+name: engine28-state-check
+
+# Any Engine 28 pull request must update docs/engine28/STATE.md so the next
+# session (Claude, ChatGPT or Codex) can pick up where the last one stopped.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  state-updated:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require STATE.md on Engine 28 changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          echo "Changed files:"; echo "$changed"
+          is_e28=no
+          if echo "$changed" | grep -Eq '^(docs/engine28/|docs/engines/ENGINE28\.md|\.claude/agents/engine28-|services/core/logic/engine28a/)'; then is_e28=yes; fi
+          if echo ",$LABELS," | grep -q ',engine28-assignment,'; then is_e28=yes; fi
+          if echo "$HEAD_REF" | grep -Eq '^engine28'; then is_e28=yes; fi
+          if [ "$is_e28" = "no" ]; then echo "Not an Engine 28 change."; exit 0; fi
+          if echo "$changed" | grep -qx 'docs/engine28/STATE.md'; then
+            echo "STATE.md updated."
+          else
+            echo "::error::Engine 28 change without docs/engine28/STATE.md update. Add your status line to STATE.md."
+            exit 1
+          fi

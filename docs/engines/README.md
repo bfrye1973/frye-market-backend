@@ -25,7 +25,7 @@ One file per engine: purpose, files, status, locked decisions, open work. Write 
 | Engine 25 | — | file not yet written |
 | Engine 26 | — | file not yet written |
 | Engine 27 (strategy / probabilities) | — | file not yet written |
-| Engine 28A | — | file not yet written |
+| Engine 28 — intelligence & continuity (Manager: Claude; 28A Pipeline Doctor, #412 verification) | [ENGINE28.md](./ENGINE28.md) | Active |
 | Engine 29 | — | file not yet written |
 | Engine 45 | — | file not yet written |
 
