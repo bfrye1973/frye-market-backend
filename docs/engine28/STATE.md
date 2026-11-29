@@ -12,7 +12,7 @@ Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Every Engine
 |---|---|---|---|---|
 | 0 | **Coach** | **Main mission:** learn from every trade (wins, losses, missed, avoided) and make Strategy 1 more efficient | Not started; can start on saved Replay data | #438 |
 | 1 | **Verifier** | Finish and release #412 automatic PAPER verification | Built; waiting on reviews of #419/#422 and owner merge OK | #412, #417, #419, #420, #422, #423 |
-| 1b | **Watchdog** | Instant phone alert when an approved trade is not taken (which engine, why) + end-of-day taken/missed report | Not started; builds on #412 | #439 |
+| 1b | **Watchdog** | Phone alerts: trade taken, each exit (price, reason, points, $), trade not taken (which engine, why), pipeline problems; end-of-day taken/missed report | Not started; entry/exit alerts can ship first | #439 |
 | 2 | **Reversal** | Engine 25/29 reversal-exit engine (research first; check trades 1–2 for false exits) | Not started | #432 |
 | 3 | **Doctor** | Pipeline Doctor: add Engines 22 and 27 | Not started | #433 |
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |

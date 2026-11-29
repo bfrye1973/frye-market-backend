@@ -32,7 +32,7 @@ Agents are named by job so the owner can tell who is who. New assignments get a 
 | **Sentinel** | Independent reviewer | every Engine 28 PR |
 | **Coach** | Developer — learning (main mission) | #438 learn from every trade |
 | **Verifier** | Developer | #412 automatic PAPER verification |
-| **Watchdog** | Developer | #439 instant alert when an approved trade is not taken + end-of-day taken/missed report |
+| **Watchdog** | Developer | #439 phone alerts for every trade (taken, each exit, not taken) + end-of-day report |
 | **Reversal** | Developer | #432 Engine 25/29 reversal-exit research |
 | **Doctor** | Developer | #433 Pipeline Doctor covers Engines 22 and 27 |
 | **Compass** | Developer | #434 Engine 26A direction label |
