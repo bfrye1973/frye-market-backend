@@ -3,6 +3,7 @@ import express from "express";
 import { spawn } from "child_process";
 import path from "path";
 import { fileURLToPath } from "url";
+import { launchPaperTradeAlerts } from "../logic/alerts/paperTradeAlertLauncher.js";
 
 const router = express.Router();
 
@@ -630,6 +631,11 @@ async function handle(req, res) {
   } finally {
     IS_RUNNING = false;
     console.log(`[run-all-engines] LOCK RELEASED @ ${nowIso()}`);
+
+    // Engine 28 Watchdog (#439): phone alerts for new Strategy 1 PAPER
+    // entries/exits. Fire-and-forget AFTER the cycle and its lock: never
+    // awaited, never changes this run's result, off unless enabled.
+    try { launchPaperTradeAlerts(); } catch { /* observer only */ }
   }
 }
 

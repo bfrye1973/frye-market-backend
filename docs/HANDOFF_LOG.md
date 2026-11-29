@@ -33,3 +33,9 @@ Newest at the bottom. One short entry per work session.
 - Added: `.claude/agents/engine28-manager.md`, `engine28-developer.md`, `engine28-reviewer.md`; `docs/engines/ENGINE28.md`; `docs/engine28/STATE.md`; `docs/engine28/OWNER_DECISIONS.md` (all decisions Nov 27–28); `AGENTS.md` pointer for ChatGPT/Codex; assignment issue template; `engine28-state-check` CI; GitHub labels `engine28-assignment`, `owner-decision`, `hypothesis`.
 - Assignment queue in STATE.md: (1) finish #412, (2) Engine 25/29 reversal-exit research, (3) Pipeline Doctor covers 22/27, (4) Engine 26A direction label, (5) backtest the Nov 28 rules.
 - Waiting on owner: merge OK for this PR, #421, #424, #423 (before ~Dec 7).
+
+## 2026-11-29 — Team live; Watchdog trade alerts
+- PR #436 merged: Engine 28 team (Atlas Manager, Sentinel reviewer, developers by job name), records, labels, STATE check. Coach (#438) is the main mission; Watchdog (#439) added.
+- #423 released via #437 (exact head 6b186c8). **Owner still needs to run it once in the Render Shell** (`node services/core/scripts/preserveIssue412Evidence.js --from 2026-11-24 --to 2026-11-27 --label issue412-nov24-27 --execute`) before ~Dec 7.
+- PR #440 (Watchdog part 1): Pushover alerts on PAPER trade taken and every exit. Sentinel PASS @8ac0244; Atlas added a pre-send ledger-write probe. Off unless `PAPER_TRADE_ALERTS_ENABLED=1`.
+- ES session hours requirement added to #412 and #439 (session-grouped day, closed slots never missed, CME holiday/early-close calendar).
