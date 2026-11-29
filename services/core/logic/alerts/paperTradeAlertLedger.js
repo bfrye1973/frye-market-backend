@@ -81,7 +81,9 @@ export function prunePaperTradeAlertLedger(ledger, nowMs = Date.now(), pruneDays
 }
 
 // Exclusive lock file. A lock older than staleMs is from a killed run and is
-// taken over.
+// taken over. Assumes a single backend instance on one disk (Render today):
+// the stale-lock takeover is not race-proof across several hosts, and the
+// launcher already keeps at most one run in flight per process.
 export function acquirePaperTradeAlertLock(filePath, { nowMs = Date.now(), staleMs = DEFAULT_LOCK_STALE_MS } = {}) {
   const lockPath = `${filePath}.lock`;
   try {

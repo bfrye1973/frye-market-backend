@@ -94,7 +94,7 @@ test("entry alert: direction, price, contracts, stop, targets, Arizona time", as
   assert.match(m, /SHORT 3 contracts @ 7000\.00/);
   assert.match(m, /Stop: 7017\.50 \(risk 17\.50 pts\/contract, -\$262\.50 MES\)/);
   assert.match(m, /Targets: P1 6980\.00 \| P2 6970\.00 \| P3 6960\.00/);
-  assert.match(m, /Time: Mon, Nov 30, 8:00 AM AZ/);
+  assert.match(m, /Filled: Mon, Nov 30, 8:00 AM AZ/);
   assert.equal(fmtAz("2026-07-01T15:00:00.000Z"), "Wed, Jul 1, 8:00 AM AZ"); // Arizona has no DST
 });
 
@@ -109,8 +109,8 @@ test("P1 target exit: reason, points, MES $, still open with 50% lock stop", asy
   assert.equal(exit.title, "PAPER EXIT P1 SHORT: +20.00 pts (+$100.00 MES)");
   assert.match(exit.message, /P1 @ 6980\.00 - target hit: \+20\.00 pts\/contract, \+\$100\.00 MES/);
   // 50% of 20 pts = 10 -> stop 6990.00 for a SHORT from 7000
-  assert.match(exit.message, /Still open: P2, P3 \(2 contracts\), stop 6990\.00 \(50% profit lock, never worse than breakeven 7000\.00\)/);
-  assert.match(exit.message, /Time: Mon, Nov 30, 8:20 AM AZ/);
+  assert.match(exit.message, /Still open: P2, P3 \(2 contracts\), stop at least 6990\.00 \(50% lock, only tightens; never worse than breakeven 7000\.00\)/);
+  assert.match(exit.message, /Processed: Mon, Nov 30, 8:20 AM AZ/);
 });
 
 test("P2 target then P3 profit-lock stop: final alert has trade total", async () => {
@@ -123,7 +123,7 @@ test("P2 target then P3 profit-lock stop: final alert has trade total", async ()
   await run([trade], { ledgerPath, send });
   assert.equal(calls.length, 4);
   assert.match(calls[2].message, /P2 @ 6970\.00 - target hit: \+30\.00 pts\/contract, \+\$150\.00 MES/);
-  assert.match(calls[2].message, /Still open: P3 \(1 contract\), stop 6985\.00 \(50% profit lock/);
+  assert.match(calls[2].message, /Still open: P3 \(1 contract\), stop at least 6985\.00 \(50% lock, only tightens/);
   assert.equal(calls[3].title, "PAPER EXIT P3 SHORT: +15.00 pts (+$75.00 MES)");
   assert.match(calls[3].message, /P3 @ 6985\.00 - 50% profit lock stop/);
   // 20 + 30 + 15 = 65 pts -> $325 MES
@@ -148,11 +148,11 @@ test("breakeven stop and protective stop reasons", async () => {
   assert.match(psExit.message, /Trade closed\. Total: -52\.50 pts, -\$262\.50 MES/);
 });
 
-test("contracts exiting together in one bar get ONE combined alert", async () => {
+test("contracts exiting together in one bar (ts ms apart) get ONE combined alert", async () => {
   const trade = baseTrade({ direction: "LONG", entry: 7000, stop: 6982.5, targets: [7020, 7030, 7040] });
-  const ts = "2026-11-30T15:20:00.000Z";
-  trade.events.push(exitEvent({ ts, price: 7020, remainingQty: 2, blockId: "BLOCK_1" }));
-  trade.events.push(exitEvent({ ts, price: 7030, remainingQty: 1, blockId: "BLOCK_2" }));
+  // Real lifecycle calls stamp each exit with its own processing time.
+  trade.events.push(exitEvent({ ts: "2026-11-30T15:20:03.112Z", price: 7020, remainingQty: 2, blockId: "BLOCK_1" }));
+  trade.events.push(exitEvent({ ts: "2026-11-30T15:20:03.487Z", price: 7030, remainingQty: 1, blockId: "BLOCK_2" }));
   const { send, calls } = fakeSender();
   const out = await run([trade], { ledgerPath: tmpLedger(), send });
   assert.equal(out.sent, 2); // entry + one combined exit
@@ -161,7 +161,47 @@ test("contracts exiting together in one bar get ONE combined alert", async () =>
   assert.match(exit.message, /P1 @ 7020\.00 - target hit: \+20\.00 pts\/contract, \+\$100\.00 MES/);
   assert.match(exit.message, /P2 @ 7030\.00 - target hit: \+30\.00 pts\/contract, \+\$150\.00 MES/);
   // LONG lock: entry + 50% of best 30 = 7015.00
-  assert.match(exit.message, /Still open: P3 \(1 contract\), stop 7015\.00/);
+  assert.match(exit.message, /Still open: P3 \(1 contract\), stop at least 7015\.00/);
+  assert.match(exit.message, /Processed: Mon, Nov 30, 8:20 AM AZ/);
+});
+
+test("exits more than 90 s apart stay separate; an already-sent exit is never re-merged", async () => {
+  const ledgerPath = tmpLedger();
+  const trade = baseTrade();
+  trade.events.push(exitEvent({ ts: "2026-11-30T15:20:00.000Z", price: 6980, remainingQty: 2, blockId: "BLOCK_1" }));
+  const first = fakeSender();
+  assert.equal((await run([trade], { ledgerPath, send: first.send })).sent, 2);
+  // Next exit 60 s later (e.g. a manual re-run): only P2 is sent, P1 is not repeated.
+  trade.events.push(exitEvent({ ts: "2026-11-30T15:21:00.000Z", price: 6970, remainingQty: 1, blockId: "BLOCK_2" }));
+  const second = fakeSender();
+  assert.equal((await run([trade], { ledgerPath, send: second.send })).sent, 1);
+  assert.match(second.calls[0].title, /^PAPER EXIT P2 SHORT/);
+  // Two fresh exits 3 minutes apart in one run = two alerts.
+  const t2 = baseTrade({ tradeId: "TRD-SEP" });
+  t2.events.push(exitEvent({ ts: "2026-11-30T15:20:00.000Z", price: 6980, remainingQty: 2, blockId: "BLOCK_1" }));
+  t2.events.push(exitEvent({ ts: "2026-11-30T15:23:00.000Z", price: 6970, remainingQty: 1, blockId: "BLOCK_2" }));
+  const exits = collectPaperTradeAlerts([t2]).filter((i) => i.kind === "EXIT");
+  assert.equal(exits.length, 2);
+});
+
+test("ledger save failure after a send stops the run (no duplicate storm)", async () => {
+  const ledgerPath = tmpLedger();
+  const a = baseTrade({ tradeId: "TRD-A" });
+  const b = baseTrade({ tradeId: "TRD-B" });
+  const c = baseTrade({ tradeId: "TRD-C" });
+  const { send, calls } = fakeSender();
+  const logs = [];
+  const out = await runPaperTradeAlerts({
+    trades: [a, b, c], now: NOW, env: ON, ledgerPath, send, pushoverEnabled: true,
+    writeLedger: () => ({ ok: false, error: "disk full" }),
+    log: (l) => logs.push(l),
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(out.sent, 1);
+  assert.equal(out.ok, false);
+  assert.match(out.ledgerError, /disk full/);
+  assert.equal(out.results.filter((r) => r.status === "HELD_LEDGER_SAVE_FAILED").length, 2);
+  assert.match(logs.join("\n"), /ledger save failed/);
 });
 
 test("LONG vs SHORT points sign", () => {

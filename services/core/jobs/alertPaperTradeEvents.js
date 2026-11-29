@@ -31,6 +31,11 @@ export const SYMBOL = "ES";
 export const MES_DOLLARS_PER_POINT = 5;
 export const DEFAULT_MAX_AGE_MIN = 60;
 export const DEFAULT_MAX_PER_RUN = 6;
+// Each lifecycle exit call stamps its own processing time, so contracts that
+// exit on the same bar are milliseconds apart. Exits of one trade within this
+// window of the group's first exit become ONE combined alert. Lifecycle runs
+// are 3 minutes apart, so separate cycles never merge.
+export const COMBINE_WINDOW_MS = 90 * 1000;
 
 const NON_EXIT_EVENT_TYPES = new Set(["ENTRY_FILLED", "RUNNER_ARMED", "TRADE_CLOSED"]);
 
@@ -201,18 +206,19 @@ export function describeExits(trade) {
   return out;
 }
 
-// What the lifecycle monitor will use as the stop on the contracts still open.
-// After P1 exits: 50% of the best profit so far, never worse than breakeven
-// (the best exit price is a floor on the best price reached). Before P1: the
-// frozen official stop.
+// A MINIMUM for the stop on the contracts still open. After P1 exits the
+// lifecycle monitor locks 50% of the best 1-minute bar extreme, never worse
+// than breakeven. The best exit price is only a floor on that extreme, so the
+// real stop is equal or tighter than the value shown. Before P1: the frozen
+// official stop.
 export function remainingStop(trade, exitState) {
   const dir = direction(trade);
   const entryPrice = num(trade?.entry?.price);
   const officialStop = num(trade?.openingPlan?.officialStopPrice);
   if (exitState?.p1ExitedAfter && entryPrice !== null) {
     const stop = profitLockStop({ direction: dir, entryPrice, bestFavorablePoints: exitState.bestFavorableAfter });
-    if (stop === entryPrice) return { price: stop, text: `stop at breakeven ${fmtPrice(stop)}` };
-    return { price: stop, text: `stop ${fmtPrice(stop)} (50% profit lock, never worse than breakeven ${fmtPrice(entryPrice)})` };
+    if (stop === entryPrice) return { price: stop, text: `stop at least breakeven ${fmtPrice(stop)} (50% lock, only tightens)` };
+    return { price: stop, text: `stop at least ${fmtPrice(stop)} (50% lock, only tightens; never worse than breakeven ${fmtPrice(entryPrice)})` };
   }
   return { price: officialStop, text: `stop ${fmtPrice(officialStop)} (original stop)` };
 }
@@ -230,12 +236,12 @@ export function buildEntryAlert(trade) {
     `${dir} ${qty ?? "NA"} contracts @ ${fmtPrice(entryPrice)}`,
     `Stop: ${fmtPrice(stop)}${risk !== null ? ` (risk ${risk.toFixed(2)} pts/contract, ${fmtUsd(-risk * MES_DOLLARS_PER_POINT * (qty || 0))} MES)` : ""}`,
     `Targets: ${targets.length ? targets.map((t) => `${t.label} ${fmtPrice(t.price)}`).join(" | ") : "NA"}`,
-    `Time: ${fmtAz(trade?.entry?.time)}`,
+    `Filled: ${fmtAz(trade?.entry?.time)}`,
   ];
   return { title, message: lines.join("\n") };
 }
 
-// group: consecutive exits of one trade with the same timestamp (sent as one alert).
+// group: exits of one trade processed together (within COMBINE_WINDOW_MS), sent as one alert.
 export function buildExitAlert(trade, group, allExits) {
   const dir = direction(trade);
   const entryPrice = num(trade?.entry?.price);
@@ -264,13 +270,16 @@ export function buildExitAlert(trade, group, allExits) {
     const totalUsd = totalPts === null ? null : totalPts * MES_DOLLARS_PER_POINT;
     lines.push(`Trade closed. Total: ${fmtPoints(totalPts)} pts, ${fmtUsd(totalUsd)} MES (all contracts)`);
   }
-  lines.push(`Time: ${fmtAz(last.ts)}`);
+  // Journal ts = when Engine 8 processed the exit, not the 1-minute bar time.
+  lines.push(`Processed: ${fmtAz(last.ts)}`);
   return { title, message: lines.join("\n") };
 }
 
 // Every alertable event across the Strategy 1 PAPER trades, oldest first.
 // Each item carries the ledger keys it covers (a combined exit covers several).
-export function collectPaperTradeAlerts(trades) {
+// isSent(key): exits already alerted are left out BEFORE grouping, so a later
+// exit is never merged into (and never re-sends) an alert already delivered.
+export function collectPaperTradeAlerts(trades, { isSent = () => false } = {}) {
   const items = [];
   for (const trade of Array.isArray(trades) ? trades : []) {
     if (!isStrategy1PaperTrade(trade)) continue;
@@ -279,11 +288,18 @@ export function collectPaperTradeAlerts(trades) {
       items.push({ kind: "ENTRY", tradeId, ts: text(trade.entry.time), keys: [`${tradeId}|ENTRY`], trade });
     }
     const exits = describeExits(trade);
+    const keyOf = (g) => `${tradeId}|EXIT|${g.eventId}`;
+    const pending = exits.filter((g) => !isSent(keyOf(g)));
     let i = 0;
-    while (i < exits.length) {
-      const group = [exits[i]];
-      while (i + group.length < exits.length && exits[i + group.length].ts === exits[i].ts) group.push(exits[i + group.length]);
-      items.push({ kind: "EXIT", tradeId, ts: exits[i].ts, keys: group.map((g) => `${tradeId}|EXIT|${g.eventId}`), group, exits, trade });
+    while (i < pending.length) {
+      const firstMs = Date.parse(pending[i].ts);
+      const group = [pending[i]];
+      while (i + group.length < pending.length) {
+        const nextMs = Date.parse(pending[i + group.length].ts);
+        if (!Number.isFinite(firstMs) || !Number.isFinite(nextMs) || Math.abs(nextMs - firstMs) > COMBINE_WINDOW_MS) break;
+        group.push(pending[i + group.length]);
+      }
+      items.push({ kind: "EXIT", tradeId, ts: group[group.length - 1].ts, firstTs: group[0].ts, keys: group.map(keyOf), group, exits, trade });
       i += group.length;
     }
   }
@@ -302,6 +318,8 @@ export async function runPaperTradeAlerts({
   ledgerPath = defaultLedgerPath(env),
   send = sendPushover,
   pushoverEnabled = pushoverConfig().enabled,
+  writeLedger = writePaperTradeAlertLedger,
+  log = (line) => console.error(line),
 } = {}) {
   if (String(env.PAPER_TRADE_ALERTS_ENABLED || "") !== "1") {
     return { ok: true, sent: 0, skipped: "PAPER_TRADE_ALERTS_DISABLED" };
@@ -318,7 +336,7 @@ export async function runPaperTradeAlerts({
   try {
     const read = readPaperTradeAlertLedger(ledgerPath);
     let ledger = read.ledger;
-    const items = collectPaperTradeAlerts(trades);
+    const items = collectPaperTradeAlerts(trades, { isSent: (k) => Boolean(ledger.sent[k]) });
     const recordedAtUtc = new Date(now).toISOString();
     const mark = (item, status) => {
       for (const key of item.keys) ledger.sent[key] = { status, tradeId: item.tradeId, eventTs: item.ts, recordedAtUtc };
@@ -328,7 +346,7 @@ export async function runPaperTradeAlerts({
     // send nothing this run, rather than risk duplicates.
     if (read.status === "CORRUPT") {
       for (const item of items) mark(item, "BASELINED_AFTER_CORRUPT_LEDGER");
-      const w = writePaperTradeAlertLedger(ledgerPath, ledger, now);
+      const w = writeLedger(ledgerPath, ledger, now);
       return { ok: w.ok, sent: 0, baselined: items.length, ledgerStatus: "CORRUPT", error: w.ok ? undefined : w.error };
     }
 
@@ -336,9 +354,14 @@ export async function runPaperTradeAlerts({
     let sent = 0;
     let stale = 0;
     let changed = false;
+    let ledgerSaveFailed = null;
     for (const item of items) {
+      if (ledgerSaveFailed) {
+        results.push({ kind: item.kind, tradeId: item.tradeId, status: "HELD_LEDGER_SAVE_FAILED" });
+        continue;
+      }
       if (item.keys.every((k) => ledger.sent[k])) continue;
-      const tsMs = Date.parse(item.ts);
+      const tsMs = Date.parse(item.firstTs || item.ts);
       if (!Number.isFinite(tsMs) || now - tsMs > maxAgeMs) {
         mark(item, "STALE_NOT_SENT");
         stale += 1;
@@ -363,18 +386,25 @@ export async function runPaperTradeAlerts({
       mark(item, "SENT");
       sent += 1;
       // Persist after every send so a killed run cannot resend this event.
-      const w = writePaperTradeAlertLedger(ledgerPath, ledger, now);
+      const w = writeLedger(ledgerPath, ledger, now);
       results.push({ kind: item.kind, tradeId: item.tradeId, status: "SENT", ledgerWrite: w.ok ? "OK" : w.error });
       changed = !w.ok;
+      if (!w.ok) {
+        // Cannot prove what was sent: stop for this run rather than risk a
+        // string of duplicates. Unsent events stay pending for the next run.
+        ledgerSaveFailed = w.error || "ledger_write_failed";
+        try { log(`[paper-trade-alerts] ledger save failed after send; holding remaining alerts this run: ${ledgerSaveFailed}`); } catch { /* diagnostic only */ }
+      }
     }
 
     const pruned = prunePaperTradeAlertLedger(ledger, now);
     ledger = pruned.ledger;
     let ledgerError;
     if (changed || pruned.removed > 0 || read.status === "MISSING") {
-      const w = writePaperTradeAlertLedger(ledgerPath, ledger, now);
+      const w = writeLedger(ledgerPath, ledger, now);
       if (!w.ok) ledgerError = w.error;
     }
+    if (ledgerSaveFailed && !ledgerError) ledgerError = ledgerSaveFailed;
     const failed = results.filter((r) => r.status === "SEND_FAILED_WILL_RETRY").length;
     return { ok: failed === 0 && !ledgerError, sent, stale, failed, results, ledgerError };
   } catch (error) {
