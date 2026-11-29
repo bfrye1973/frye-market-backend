@@ -24,3 +24,4 @@ Dated record of decisions by the owner (Brian). Never delete an entry; if a deci
 | 2026-11-29 | Confirmed: **50% profit lock on ALL trades** once P1 hits its target (stop moves to breakeven, then locks 50% of the best profit and only moves in the trade's favor). The 80% P1 rule applies only to wide gaps (> 90 pts midline to midline). Backtester (#435) compares 40/50/60% and all-trades vs wide-only, split narrow vs wide. | PR #431 (live) |
 | 2026-11-29 | New developer **Watchdog** (#439): instant phone alert when an approved trade is not taken, naming the engine and reason, plus an end-of-day report of trades taken and missed. Uses the existing Pushover alerts; no new cost. | `docs/engines/ENGINE28.md` |
 | 2026-11-29 | Watchdog also alerts the phone **when a trade is taken and on every exit** (price, reason, points, MES $). | #439 |
+| 2026-11-29 | Watchdog also alerts the phone **when Engine 6 approves a trade** (direction, price, Engine 9 plan, time). | #439 |

@@ -367,3 +367,61 @@ test("alert job has no order, cancel or Journal-write authority", () => {
   assert.doesNotMatch(s, /execute-lifecycle|execute-canonical|placeOrder|cancelOrder|applyEngine8ExecutionToJournal|writeJournal/);
   assert.match(s, /listTrades/);
 });
+
+// ---------------------------------------------------------------------------
+// Engine 6 approval alerts (owner request Nov 29). Synthetic snapshot only.
+import { collectApprovalAlerts, buildApprovalAlert } from "../jobs/alertPaperTradeEvents.js";
+
+function approvalSnapshot({ decision = "FAST_INTRADAY_PAPER_ALLOW", allowed = true, dir = "LONG", candidateId = "E26C-TEST1", ts = "2026-11-30T15:28:00.000Z" } = {}) {
+  return {
+    currentPrice: 7010.25,
+    strategies: {
+      "intraday_scalp@10m": {
+        permission: {
+          symbol: "ES", direction: dir, candidateId, snapshotTime: ts,
+          paper: { decision, permissionState: decision, paperAllowed: allowed },
+        },
+        engine9OfficialManagementPlan: {
+          candidateId, direction: dir, officialEntryPrice: 7000, officialStopPrice: 6982.5,
+          officialTargets: [{ price: 7080 }, { price: 7100 }, { price: 7100 }],
+        },
+      },
+    },
+  };
+}
+
+test("Engine 6 approval: one alert with direction, price, plan and AZ time", () => {
+  const items = collectApprovalAlerts(approvalSnapshot());
+  assert.equal(items.length, 1);
+  assert.deepEqual(items[0].keys, ["APPROVAL|E26C-TEST1|LONG"]);
+  const a = buildApprovalAlert(items[0]);
+  assert.equal(a.title, "ENGINE 6 APPROVED: LONG ES (Strategy 1 PAPER)");
+  assert.match(a.message, /Price now: 7010\.25/);
+  assert.match(a.message, /entry 7000\.00 \| stop 6982\.50/);
+  assert.match(a.message, /P1 7080\.00 \| P2 7100\.00 \| P3 7100\.00/);
+  assert.match(a.message, /AZ/);
+});
+
+test("Engine 6 approval: watch / not-allowed / missing snapshot send nothing", () => {
+  assert.equal(collectApprovalAlerts(approvalSnapshot({ decision: "PAPER_WATCH_FAST" })).length, 0);
+  assert.equal(collectApprovalAlerts(approvalSnapshot({ allowed: false })).length, 0);
+  assert.equal(collectApprovalAlerts(null).length, 0);
+  assert.equal(collectApprovalAlerts({ strategies: {} }).length, 0);
+});
+
+test("Engine 6 approval: alerted once per candidate across cycles and restarts", async () => {
+  const ledgerPath = tmpLedger();
+  const snap = approvalSnapshot();
+  const first = fakeSender();
+  const r1 = await runPaperTradeAlerts({ trades: [], snapshot: snap, now: NOW, env: ON, ledgerPath, send: first.send, pushoverEnabled: true });
+  assert.equal(r1.sent, 1);
+  assert.match(first.calls[0].title, /^ENGINE 6 APPROVED/);
+  const second = fakeSender();
+  const r2 = await runPaperTradeAlerts({ trades: [], snapshot: snap, now: NOW + 180000, env: ON, ledgerPath, send: second.send, pushoverEnabled: true });
+  assert.equal(r2.sent, 0);
+  // A new candidate is a new approval.
+  const third = fakeSender();
+  const r3 = await runPaperTradeAlerts({ trades: [], snapshot: approvalSnapshot({ candidateId: "E26C-TEST2", dir: "SHORT" }), now: NOW + 360000, env: ON, ledgerPath, send: third.send, pushoverEnabled: true });
+  assert.equal(r3.sent, 1);
+  assert.match(third.calls[0].title, /SHORT/);
+});

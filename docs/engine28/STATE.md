@@ -12,7 +12,7 @@ Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged 
 |---|---|---|---|---|
 | 0 | **Coach** | **Main mission:** learn from every trade (wins, losses, missed, avoided) and make Strategy 1 more efficient | Not started; can start on saved Replay data | #438 |
 | 1 | **Verifier** | Finish and release #412 automatic PAPER verification | Built; waiting on reviews of #419/#422 and owner merge OK | #412, #417, #419, #420, #422, #423 |
-| 1b | **Watchdog** | Phone alerts: trade taken, each exit (price, reason, points, $), trade not taken (which engine, why), pipeline problems; end-of-day taken/missed report | Part 1 (taken + exit alerts) merged via PR #440, Sentinel PASS; switched on Nov 29. Part 2 (not-taken, pipeline, end-of-day, ES session hours) waits on #412 | #439, #440 |
+| 1b | **Watchdog** | Phone alerts: Engine 6 approved (PR open), trade taken, each exit (price, reason, points, $), trade not taken (which engine, why), pipeline problems; end-of-day taken/missed report | Part 1 (taken + exit alerts) merged via PR #440, Sentinel PASS; switched on Nov 29. Part 2 (not-taken, pipeline, end-of-day, ES session hours) waits on #412 | #439, #440 |
 | 2 | **Reversal** | Engine 25/29 reversal-exit engine (research first; check trades 1–2 for false exits) | Not started | #432 |
 | 3 | **Doctor** | Pipeline Doctor: add Engines 22 and 27 | Not started | #433 |
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |

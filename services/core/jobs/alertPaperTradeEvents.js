@@ -1,11 +1,12 @@
 // services/core/jobs/alertPaperTradeEvents.js
 //
 // Engine 28 Watchdog (#439, part 1) — phone alerts for Strategy 1 PAPER
-// trades: one alert when the entry fills and one on every exit (P1/P2/P3, or
-// one combined alert when contracts exit together).
+// trades: one alert when Engine 6 approves, one when the entry fills and one
+// on every exit (P1/P2/P3, or one combined alert when contracts exit together).
 //
 // Observer only:
-// - READS the Engine 10 trade journal (the record Engine 8 fills write to).
+// - READS the Engine 10 trade journal (the record Engine 8 fills write to)
+//   and the ES strategy snapshot (Engine 6 approval).
 // - Never places, cancels or retries orders; never writes the Journal.
 // - Every failure is reported in this job's own JSON output and exit code 0;
 //   an alert failure can never affect a trade.
@@ -15,7 +16,9 @@
 // Alert text holds only direction, prices, contract count, points and MES $.
 // All times are Arizona (America/Phoenix).
 
-import { pathToFileURL } from "url";
+import fs from "fs";
+import path from "path";
+import { pathToFileURL, fileURLToPath } from "url";
 import { sendPushover, pushoverConfig } from "../logic/alerts/pushover.js";
 import { profitLockStop } from "../logic/engine9/profitLock.js";
 import {
@@ -307,12 +310,67 @@ export function collectPaperTradeAlerts(trades, { isSent = () => false } = {}) {
   return items;
 }
 
+// ---------------------------------------------------------------------------
+// Engine 6 approval alerts (owner request Nov 29, 2026). Read from the ES
+// strategy snapshot the scheduler writes each cycle; one alert per approved
+// candidate. Same decisions the Engine 8 adapter treats as approval.
+export const ENGINE6_ALLOW_DECISIONS = new Set(["FAST_INTRADAY_PAPER_ALLOW", "PAPER_ALLOW"]);
+
+export function collectApprovalAlerts(snapshot) {
+  const st = snapshot?.strategies?.[STRATEGY_ID];
+  const perm = st?.permission;
+  const paper = perm?.paper || {};
+  const decision = upper(paper.decision || paper.permissionState);
+  if (!st || paper.paperAllowed !== true || !ENGINE6_ALLOW_DECISIONS.has(decision)) return [];
+  if (upper(perm?.symbol || SYMBOL) !== SYMBOL) return [];
+  const candidateId = text(perm?.candidateId || st?.engine9OfficialManagementPlan?.candidateId);
+  const dir = upper(perm?.direction || st?.engine9OfficialManagementPlan?.direction);
+  if (!candidateId || !["LONG", "SHORT"].includes(dir)) return [];
+  const ts = text(perm?.snapshotTime || perm?.asOf || snapshot?.now || snapshot?.generatedAt);
+  return [{
+    kind: "APPROVAL",
+    tradeId: candidateId,
+    ts,
+    keys: [`APPROVAL|${candidateId}|${dir}`],
+    approval: {
+      direction: dir,
+      decision,
+      price: num(snapshot?.currentPrice ?? snapshot?.price ?? st?.currentPrice),
+      plan: st?.engine9OfficialManagementPlan || null,
+      geometry: st?.engine26ProposedGeometry || null,
+      setupType: text(perm?.setupType),
+    },
+  }];
+}
+
+export function buildApprovalAlert(item) {
+  const a = item.approval;
+  const plan = a.plan || {};
+  const geo = a.geometry || {};
+  const entry = num(plan.officialEntryPrice ?? geo.proposedEntryPrice);
+  const stop = num(plan.officialStopPrice ?? geo.proposedStopPrice);
+  const targets = Array.isArray(plan.officialTargets) && plan.officialTargets.length
+    ? plan.officialTargets.map((t) => num(t?.price)).filter((v) => v !== null)
+    : [geo.target1Price, geo.target2Price, geo.target3Price].map(num).filter((v) => v !== null);
+  const lines = [
+    `Engine 6 approved a ${a.direction} Strategy 1 PAPER trade.`,
+    a.price !== null ? `Price now: ${fmtPrice(a.price)}` : null,
+    entry !== null ? `Plan: entry ${fmtPrice(entry)}${stop !== null ? ` | stop ${fmtPrice(stop)}` : ""}` : "Plan: waiting for Engine 9",
+    targets.length ? `Targets: ${targets.map((t, i) => `P${i + 1} ${fmtPrice(t)}`).join(" | ")}` : null,
+    "Engine 8 places the limit order at the entry this cycle.",
+    `Approved: ${fmtAz(item.ts)}`,
+  ].filter(Boolean);
+  return { title: `ENGINE 6 APPROVED: ${a.direction} ES (Strategy 1 PAPER)`, message: lines.join("\n") };
+}
+
 export function buildAlert(item) {
+  if (item.kind === "APPROVAL") return buildApprovalAlert(item);
   return item.kind === "ENTRY" ? buildEntryAlert(item.trade) : buildExitAlert(item.trade, item.group, item.exits);
 }
 
 export async function runPaperTradeAlerts({
   trades = [],
+  snapshot = null,
   now = Date.now(),
   env = process.env,
   ledgerPath = defaultLedgerPath(env),
@@ -336,7 +394,10 @@ export async function runPaperTradeAlerts({
   try {
     const read = readPaperTradeAlertLedger(ledgerPath);
     let ledger = read.ledger;
-    const items = collectPaperTradeAlerts(trades, { isSent: (k) => Boolean(ledger.sent[k]) });
+    const items = [
+      ...collectApprovalAlerts(snapshot),
+      ...collectPaperTradeAlerts(trades, { isSent: (k) => Boolean(ledger.sent[k]) }),
+    ].sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0));
     const recordedAtUtc = new Date(now).toISOString();
     const mark = (item, status) => {
       for (const key of item.keys) ledger.sent[key] = { status, tradeId: item.tradeId, eventTs: item.ts, recordedAtUtc };
@@ -438,9 +499,17 @@ async function main() {
     } else {
       const { listTrades } = await import("../logic/journal/tradeJournalStore.js");
       const listed = await listTrades({ symbol: SYMBOL, strategyId: STRATEGY_ID, accountMode: "PAPER" });
-      out = listed?.ok === true
-        ? await runPaperTradeAlerts({ trades: listed.trades })
-        : { ok: false, sent: 0, error: "ENGINE10_JOURNAL_READ_FAILED" };
+      let snapshot = null;
+      try {
+        const snapPath = process.env.PAPER_TRADE_ALERTS_SNAPSHOT_FILE ||
+          path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "strategy-snapshot-es.json");
+        snapshot = JSON.parse(fs.readFileSync(snapPath, "utf8"));
+      } catch { snapshot = null; /* approval alerts skipped this run */ }
+      out = await runPaperTradeAlerts({
+        trades: listed?.ok === true ? listed.trades : [],
+        snapshot,
+      });
+      if (listed?.ok !== true) out = { ...out, ok: false, journalError: "ENGINE10_JOURNAL_READ_FAILED" };
     }
   } catch (error) {
     out = { ok: false, sent: 0, error: String(error?.message || error) };
