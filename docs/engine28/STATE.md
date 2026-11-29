@@ -1,0 +1,28 @@
+# Engine 28 — State
+
+Updated: 2026-11-29 (Claude Engine 28 Manager). Every Engine 28 PR updates this file (CI enforces it).
+
+## Now
+- Team set up: Manager, Developer and Reviewer agents (`.claude/agents/`), records, labels, assignment template, STATE check.
+- Live since Nov 28: 0.25% stop (#428), not-executed journal (#429/#430), 80% C1 target + 50% profit lock (#431), Journal PAPER tab tracking (frontend #242–#244).
+- First live PAPER test of the new rules: next Engine 6 approval after Sunday's open. Engine 8 fix (#426) still unproven until an approval shows `AUTO_PAPER_EXECUTION_COMPLETED`.
+
+## Assignment queue
+| # | Assignment | Status | Issue / PR |
+|---|---|---|---|
+| 1 | Finish and release #412 automatic PAPER verification | Built; waiting on reviews of #419/#422 and owner merge OK | #412, #417, #419, #420, #422, #423 |
+| 2 | Engine 25/29 reversal-exit engine (research first; check trades 1–2 for false exits) | Not started | — |
+| 3 | Pipeline Doctor: add Engines 22 and 27 | Not started | — |
+| 4 | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | — |
+| 5 | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | — |
+
+## Waiting on the owner
+- PR #423: save Nov 24–27 evidence before ~Dec 7 (Replay snapshots expire after 14 days).
+- PRs #421 (master plan docs) and #424 (Engine 8 passover + CLAUDE.md roles): merge OK.
+- Pipeline Doctor gating: should a doctor failure stop step 4?
+- Read-only Render access for complete-day proof (new secret).
+
+## Known gaps
+- Pipeline Doctor does not cover Engines 22 / 27.
+- Lifecycle profit lock looks back at most 12 h of 1-minute bars.
+- Many existing test suites fail on `main` (stale fixtures); developers compare before/after failure sets.

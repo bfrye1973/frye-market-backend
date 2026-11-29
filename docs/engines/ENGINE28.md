@@ -1,0 +1,51 @@
+# Engine 28 — Intelligence and continuity
+
+Owner: Brian. Manager: **Claude Engine 28 Manager** (owner decision Nov 28, 2026). Reviewers: ChatGPT Engine 8 / Engine 28 managers, Engine 10B, Engine 12, and Codex where an independent check helps.
+
+Full plan (draft v1.0): `docs/engine28/MASTER_PLAN.md` (PR #421). Current status: [`docs/engine28/STATE.md`](../engine28/STATE.md). Owner decisions: [`docs/engine28/OWNER_DECISIONS.md`](../engine28/OWNER_DECISIONS.md).
+
+## Three missions
+| Mission | Question | First deliverable |
+|---|---|---|
+| A. Operational | Is the pipeline running? Did each approved trade execute? If not, which engine stopped it and why? | #412 automatic PAPER verification + phone page |
+| B. Trading intelligence | What do wins, losses, missed trades and avoided losses teach us? | Evidence archive, hypothesis registry, backtests |
+| C. Engineering continuity | Can any AI teammate be replaced without the owner retraining it? | These records + replacement tests |
+
+The Frye Dashboard owns the knowledge; AI providers supply the workers.
+
+## Team
+| Role | Who | Defined in |
+|---|---|---|
+| Engine 28 Manager | Claude | `.claude/agents/engine28-manager.md` |
+| Developers | Claude agents, one per assignment (not standing teams) | `.claude/agents/engine28-developer.md` |
+| Independent reviewer | Fresh Claude agent that did not write the code; ChatGPT managers / Codex as outside reviewers | `.claude/agents/engine28-reviewer.md` |
+| Owner | Brian | Approves merges to `main`, settings, costs, trading-rule changes |
+
+Other AI tools (ChatGPT, Codex) read `AGENTS.md`, which points here.
+
+## How work flows
+1. Owner states a goal → Manager writes an assignment issue (`engine28-assignment` label, template "Engine 28 assignment") with plain-language "done when" checks.
+2. A developer agent builds it: one branch, one PR, tests, STATE.md line updated.
+3. The reviewer agent reviews the exact head SHA → PASS / PASS WITH FIXES / HOLD.
+4. Manager asks the owner with the exact reply needed ("merge 431"). `main` auto-deploys.
+5. Questions for the owner go to issues labeled `owner-decision`. Ideas to test go to issues labeled `hypothesis`.
+
+## Rules that never change
+- **YES / NO / UNKNOWN:** YES only with a verified fill; NO only with proven complete coverage; otherwise UNKNOWN.
+- **Observer boundary:** monitoring never places, cancels or retries orders and never slows or changes the cycle.
+- **Engines do not block trades.** Engine 6 is the permission authority; a missed approved trade is an engine error (owner, Nov 28).
+- **No automatic trading changes.** Every change passes the eight gates below, and the owner decides.
+- **Public repo:** sanitized counts only; no credentials, account numbers, balances, sizes or raw licensed data.
+- **No lookahead** in research; evidence counts are descriptive until validated.
+
+## Eight gates for any trading change
+1 research observation · 2 statistics · 3 backtest vs current · 4 out-of-sample / walk-forward · 5 independent review · 6 owner approval · 7 controlled PAPER rollout · 8 monitoring with rollback. The owner may approve a change ahead of gates 2–5 (as on Nov 28); that is recorded in OWNER_DECISIONS.md and the backtest still follows.
+
+## Modules (code that runs daily)
+- **28A Pipeline Doctor:** step 3B of every 3-minute cycle; names the first engine that stopped a trade. Gap: does not yet cover Engines 22 and 27.
+- **28A observers (#412):** verification receipts and coverage; bounded, non-interfering (PRs #419/#422).
+- **Lifecycle monitor:** `jobs/autoManageCanonicalPaperLifecycle.js` (targets, stops, profit lock).
+- **Not-executed trade journal (Engine 10):** `/api/v1/trade-journal/not-executed`.
+
+## Pipeline order (one engine per question)
+22 → 26A → 27 (setup) → 3 → 4 → 6 → 26B → 27 (readiness) → 7 → 9 → 8 → 10 → Replay. Engine 27 is one engine with stages A–E.
