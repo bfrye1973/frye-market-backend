@@ -193,7 +193,8 @@ test("ledger save failure after a send stops the run (no duplicate storm)", asyn
   const logs = [];
   const out = await runPaperTradeAlerts({
     trades: [a, b, c], now: NOW, env: ON, ledgerPath, send, pushoverEnabled: true,
-    writeLedger: () => ({ ok: false, error: "disk full" }),
+    // The pre-send probe succeeds, then the disk fills up after the first send.
+    writeLedger: (() => { let n = 0; return () => (n++ === 0 ? { ok: true } : { ok: false, error: "disk full" }); })(),
     log: (l) => logs.push(l),
   });
   assert.equal(calls.length, 1);
@@ -202,6 +203,24 @@ test("ledger save failure after a send stops the run (no duplicate storm)", asyn
   assert.match(out.ledgerError, /disk full/);
   assert.equal(out.results.filter((r) => r.status === "HELD_LEDGER_SAVE_FAILED").length, 2);
   assert.match(logs.join("\n"), /ledger save failed/);
+});
+
+test("ledger not writable before any send: nothing is sent (no duplicate per cycle)", async () => {
+  const ledgerPath = tmpLedger();
+  const { send, calls } = fakeSender();
+  const logs = [];
+  for (let i = 0; i < 3; i++) {
+    const out = await runPaperTradeAlerts({
+      trades: [baseTrade({ tradeId: "TRD-RO" })], now: NOW, env: ON, ledgerPath, send, pushoverEnabled: true,
+      writeLedger: () => ({ ok: false, error: "read-only" }),
+      log: (l) => logs.push(l),
+    });
+    assert.equal(out.sent, 0);
+    assert.equal(out.ok, false);
+    assert.ok(out.results.every((r) => r.status === "HELD_LEDGER_NOT_WRITABLE"));
+  }
+  assert.equal(calls.length, 0);
+  assert.match(logs.join("\n"), /ledger not writable/);
 });
 
 test("LONG vs SHORT points sign", () => {

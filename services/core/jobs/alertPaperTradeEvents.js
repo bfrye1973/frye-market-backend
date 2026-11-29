@@ -355,6 +355,22 @@ export async function runPaperTradeAlerts({
     let stale = 0;
     let changed = false;
     let ledgerSaveFailed = null;
+
+    // Prove the ledger can be saved BEFORE the first send of this run. If the
+    // disk is read-only or full, send nothing (avoids one duplicate per cycle).
+    if (items.some((item) => !item.keys.every((k) => ledger.sent[k]))) {
+      const probe = writeLedger(ledgerPath, ledger, now);
+      if (!probe.ok) {
+        const error = probe.error || "ledger_write_failed";
+        try { log(`[paper-trade-alerts] ledger not writable; sending nothing this run: ${error}`); } catch { /* diagnostic only */ }
+        for (const item of items) {
+          if (!item.keys.every((k) => ledger.sent[k])) {
+            results.push({ kind: item.kind, tradeId: item.tradeId, status: "HELD_LEDGER_NOT_WRITABLE" });
+          }
+        }
+        return { ok: false, sent: 0, stale: 0, failed: 0, results, ledgerError: error };
+      }
+    }
     for (const item of items) {
       if (ledgerSaveFailed) {
         results.push({ kind: item.kind, tradeId: item.tradeId, status: "HELD_LEDGER_SAVE_FAILED" });
