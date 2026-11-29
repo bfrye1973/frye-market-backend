@@ -20,3 +20,10 @@ Newest at the bottom. One short entry per work session.
 - Trade 1 (Nov 25 08:01 LONG) was a zone-to-zone winner (owner exits: +435.5 pts on 3 contracts) but Engine 26B's one-tick stop (7002.5) was hit by a 1-point wick first.
 - **Owner decision (Nov 28):** Strategy 1 protective stop = **0.25% beyond the entry negotiated zone edge** (below zone low for LONG, above zone high for SHORT), rounded outward to the tick. Owner approved skipping the multi-trade backtest for now; PAPER only. PR: engine26b-stop-buffer-025pct-20261128.
 - Follow-ups: backtest 0.10/0.15/0.25/0.35% across all saved Strategy 1 approvals; check Engine 26A direction label mismatch (trades 1 and 3); Pipeline Doctor does not cover Engines 22/27; owner to say whether Strategy 1 holds overnight (trade 2: +401 held vs +65 flat at close); trade 3 still open at Friday close.
+
+## 2026-11-28 (later) — Owner decisions: wide-gap target 1 + 50% profit lock
+- **C1 at 80% on wide gaps:** when the entry-zone midline to target-zone midline is > 90 points, target 1 = entry + 80% of the distance to the target zone edge (rounded toward entry). C2/C3 stay at the zone midline. Engine 26B geometry (`evaluateStrategy1Geometry.js`).
+- **50% profit lock on C2/C3:** after C1 (BLOCK_1) exits, the stop locks 50% of the best open profit since entry, never worse than breakeven; it moves from the next 1-minute bar on (no lookahead). Lifecycle monitor (`autoManageCanonicalPaperLifecycle.js`) + `logic/engine9/profitLock.js`. A backstop until the Engine 25/29 reversal-exit engine is proven.
+- Replay check: Nov 25 08:01 → T1 7120.25; Nov 25 11:31 → T1 7271.5; Nov 27 04:46 SHORT → T1 7227.25.
+- Not-executed Journal (Engine 10): trade 3 closed under these rules (+180.5 pts on 3 MES). The total for the 3 Engine 8-error trades is about +1,019 pts.
+- Next: design the Engine 25/29 reversal-exit engine (Engine 29 10-minute "upside/downside momentum accelerating" led Engine 25 by ~15 min on Nov 27). Check it against trades 1–2 for false exits first.
