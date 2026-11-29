@@ -56,7 +56,10 @@ export function buildHigherDegreeBearishProtectionV1({symbol="ES",barsByTf={},ev
       // Owner 2026-11-29: Intermediate W1 UP starts at the owner-marked Primary W4 low (2026-11-20).
       // Former reference 6407 (old Intermediate W2 low, 2026-03-30) is retained in history fixtures only.
       structuralReferenceLabel:"Intermediate W1 origin (Primary W4 low)",structuralReferenceSource:"OWNER_20261129_INTERMEDIATE_REF_6899"}),
-    primary:assess({degree:"primary",timeframe:"1d",periodMs:86400000,bars:barsByTf?.["1d"],evaluationMs,structuralReference:5182}),
+    primary:assess({degree:"primary",timeframe:"1d",periodMs:86400000,bars:barsByTf?.["1d"],evaluationMs,structuralReference:4807,
+      // Owner 2026-11-29: Primary structural reference = Primary W1 high (W4 may not overlap it).
+      // Former 5182 (old W4 low 2025-04-09) retained in history fixtures only.
+      structuralReferenceLabel:"Primary W1 high (W4 overlap line)",structuralReferenceSource:"OWNER_20261129_PRIMARY_REF_4807"}),
   } : null;
   return {
     schema:"engine22.higherDegreeBearishProtection.v1",mode:"READ_ONLY",

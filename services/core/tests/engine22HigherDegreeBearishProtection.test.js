@@ -18,7 +18,8 @@ test("Intermediate uses two COMPLETED 4h closes and Primary two completed daily 
  assert.equal(a.degrees.primary.structuralInvalidated,false);
  assert.equal(a.degrees.intermediate.structuralReference,6899);
  assert.equal(a.degrees.intermediate.structuralReferenceLabel,"Intermediate W1 origin (Primary W4 low)");
- assert.equal(a.degrees.primary.structuralReference,5182);
+ assert.equal(a.degrees.primary.structuralReference,4807);
+ assert.equal(a.degrees.primary.structuralReferenceLabel,"Primary W1 high (W4 overlap line)");
 });
 test("prices above warning do not trigger, and deeper than 6800 escalates risk",()=>{
  const a=run([7190,7210],[7190,7210]);
