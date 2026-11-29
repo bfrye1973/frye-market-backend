@@ -19,3 +19,4 @@ Dated record of decisions by the owner (Brian). Never delete an entry; if a deci
 | 2026-11-28 | Trade 3 (Nov 27 04:46 SHORT) closed under the new rules: C1 7227.25, C2/C3 7269. | Not-executed journal |
 | 2026-11-28 | Strategy 1 stays on the December contract (MESZ26/ESZ6) until the owner rolls his chart; the MESH27 position is a separate long-term hold. | — |
 | 2026-11-28 | **Claude is the Engine 28 Manager**; developers are created per assignment; ChatGPT managers become reviewers. | `docs/engines/ENGINE28.md`, `.claude/agents/` |
+| 2026-11-29 | Agents are named by job: Atlas (Manager), Sentinel (reviewer), Verifier, Reversal, Doctor, Compass, Backtester. | `docs/engines/ENGINE28.md` Names |

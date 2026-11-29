@@ -23,6 +23,19 @@ The Frye Dashboard owns the knowledge; AI providers supply the workers.
 
 Other AI tools (ChatGPT, Codex) read `AGENTS.md`, which points here.
 
+### Names (owner request, Nov 29 2026)
+Agents are named by job so the owner can tell who is who. New assignments get a new job name.
+
+| Name | Role | Assignment |
+|---|---|---|
+| **Atlas** | Engine 28 Manager | — |
+| **Sentinel** | Independent reviewer | every Engine 28 PR |
+| **Verifier** | Developer | #412 automatic PAPER verification |
+| **Reversal** | Developer | #432 Engine 25/29 reversal-exit research |
+| **Doctor** | Developer | #433 Pipeline Doctor covers Engines 22 and 27 |
+| **Compass** | Developer | #434 Engine 26A direction label |
+| **Backtester** | Developer | #435 backtest of the Nov 28 rules |
+
 ## How work flows
 1. Owner states a goal → Manager writes an assignment issue (`engine28-assignment` label, template "Engine 28 assignment") with plain-language "done when" checks.
 2. A developer agent builds it: one branch, one PR, tests, STATE.md line updated.
