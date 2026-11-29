@@ -25,6 +25,12 @@ import {
   evaluateEsFuturesSession,
 } from "./archiveEsReplaySnapshot.js";
 
+import {
+  favorablePoints,
+  profitLockStop,
+  lockedStopLabels,
+} from "../logic/engine9/profitLock.js";
+
 const STRATEGY_ID = "intraday_scalp@10m";
 const SYMBOL = "ES";
 const BAR_LIMIT = 720;
@@ -827,13 +833,18 @@ async function manageTrade({
   const entryPrice =
     num(trade?.entry?.price);
 
+  let lockArmed =
+    breakevenArmed(trade);
+
   let effectiveStop =
-    breakevenArmed(trade)
+    lockArmed
       ? entryPrice
       : num(
           plan
             ?.officialStopPrice
         );
+
+  let bestFavorable = 0;
 
   if (
     entryPrice === null ||
@@ -942,7 +953,32 @@ async function manageTrade({
     };
   }
 
+  const entryMs =
+    isoMs(trade?.entry?.time);
+
+  for (const bar of bars) {
+    if (
+      entryMs !== null &&
+      bar.timeMs >= entryMs &&
+      bar.timeMs < startMs
+    ) {
+      bestFavorable = Math.max(
+        bestFavorable,
+        favorablePoints({ direction, entryPrice, bar })
+      );
+    }
+  }
+
+  if (lockArmed) {
+    effectiveStop = profitLockStop({
+      direction,
+      entryPrice,
+      bestFavorablePoints: bestFavorable,
+    });
+  }
+
   const actions = [];
+  let previousBar = null;
 
   for (
     const bar of
@@ -951,6 +987,22 @@ async function manageTrade({
     if (remaining <= 0) {
       break;
     }
+
+    // Profit lock: the previous bar's extreme moves the stop for this bar.
+    if (previousBar) {
+      bestFavorable = Math.max(
+        bestFavorable,
+        favorablePoints({ direction, entryPrice, bar: previousBar })
+      );
+      if (lockArmed) {
+        effectiveStop = profitLockStop({
+          direction,
+          entryPrice,
+          bestFavorablePoints: bestFavorable,
+        });
+      }
+    }
+    previousBar = bar;
 
     const pendingBlocks =
       blocks.filter(
@@ -1045,13 +1097,7 @@ async function manageTrade({
           body: {
             action: "EXIT",
             lifecycleEventId:
-              breakevenArmed(
-                trade
-              ) ||
-              effectiveStop ===
-                entryPrice
-                ? "AUTO_BREAKEVEN_STOP_EXIT"
-                : "AUTO_INITIAL_STOP_EXIT",
+              lockedStopLabels(effectiveStop, entryPrice, lockArmed).lifecycleEventId,
             ...identity,
             fillQuantity:
               remaining,
@@ -1064,10 +1110,7 @@ async function manageTrade({
             exitReason:
               "STOP_EXIT",
             stopReason:
-              effectiveStop ===
-              entryPrice
-                ? "BREAKEVEN_STOP"
-                : "PROTECTIVE_STOP",
+              lockedStopLabels(effectiveStop, entryPrice, lockArmed).stopReason,
           },
         });
 
@@ -1224,6 +1267,8 @@ async function manageTrade({
           block.afterExitAction ===
           "MOVE_STOP_TO_BREAKEVEN"
         ) {
+          // Breakeven now; the 50% lock tightens from the next bar.
+          lockArmed = true;
           effectiveStop =
             entryPrice;
         }
@@ -1251,10 +1296,7 @@ async function manageTrade({
             body: {
               action: "EXIT",
               lifecycleEventId:
-                effectiveStop ===
-                entryPrice
-                  ? "AUTO_BREAKEVEN_STOP_EXIT"
-                  : "AUTO_INITIAL_STOP_EXIT",
+              lockedStopLabels(effectiveStop, entryPrice, lockArmed).lifecycleEventId,
               ...identity,
               fillQuantity:
                 remaining,
@@ -1267,10 +1309,7 @@ async function manageTrade({
               exitReason:
                 "STOP_EXIT",
               stopReason:
-                effectiveStop ===
-                entryPrice
-                  ? "BREAKEVEN_STOP"
-                  : "PROTECTIVE_STOP",
+              lockedStopLabels(effectiveStop, entryPrice, lockArmed).stopReason,
             },
           });
 
@@ -1318,10 +1357,7 @@ async function manageTrade({
           body: {
             action: "EXIT",
             lifecycleEventId:
-              effectiveStop ===
-              entryPrice
-                ? "AUTO_BREAKEVEN_STOP_EXIT"
-                : "AUTO_INITIAL_STOP_EXIT",
+              lockedStopLabels(effectiveStop, entryPrice, lockArmed).lifecycleEventId,
             ...identity,
             fillQuantity:
               remaining,
@@ -1333,10 +1369,7 @@ async function manageTrade({
             exitReason:
               "STOP_EXIT",
             stopReason:
-              effectiveStop ===
-              entryPrice
-                ? "BREAKEVEN_STOP"
-                : "PROTECTIVE_STOP",
+              lockedStopLabels(effectiveStop, entryPrice, lockArmed).stopReason,
           },
         });
 

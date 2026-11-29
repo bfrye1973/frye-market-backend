@@ -18,6 +18,19 @@ function toNum(value) {
   return Number.isFinite(n) ? n : null;
 }
 
+export const WIDE_GAP_MIDLINE_POINTS = 90;
+export const WIDE_GAP_TARGET1_FRACTION = 0.8;
+
+// LONG target below the raw level (floor), SHORT target above it (ceil):
+// the rounded target is never farther from entry than the raw 80% level.
+function roundTowardEntry(value, direction, tick = TICK_SIZE_ES) {
+  const n = toNum(value);
+  if (n == null) return null;
+  const ticks = n / tick;
+  const r = direction === "SHORT" ? Math.ceil(ticks - 1e-9) : Math.floor(ticks + 1e-9);
+  return Number((r * tick).toFixed(2));
+}
+
 function roundToTick(value, tick = TICK_SIZE_ES) {
   const n = toNum(value);
   if (n == null) return null;
@@ -361,12 +374,42 @@ export function evaluateStrategy1Geometry({
       ? roundToTick(locationInvalidationBoundary)
       : null;
 
-  const target1Price =
+  const target1ZoneEdgePrice =
     !directionalResolved
       ? null
       : direction === "SHORT"
       ? roundToTick(targetZone?.high)
       : roundToTick(targetZone?.low);
+
+  // Owner decision (Nov 28, 2026): on wide gaps (entry-zone midline to
+  // target-zone midline more than 90 points) contract 1 takes profit at 80%
+  // of the distance from entry to the target zone edge, rounded toward entry,
+  // instead of waiting for the zone touch. Targets 2/3 stay at the midline.
+  const zoneMidlineGapPoints =
+    toNum(entryZone?.midline) != null &&
+    toNum(targetZone?.midline) != null
+      ? roundPts(
+          Math.abs(
+            toNum(targetZone.midline) -
+            toNum(entryZone.midline)
+          )
+        )
+      : null;
+
+  const wideGapTarget1Applied =
+    proposedEntryPrice != null &&
+    target1ZoneEdgePrice != null &&
+    zoneMidlineGapPoints != null &&
+    zoneMidlineGapPoints > WIDE_GAP_MIDLINE_POINTS;
+
+  const target1Price = wideGapTarget1Applied
+    ? roundTowardEntry(
+        proposedEntryPrice +
+          WIDE_GAP_TARGET1_FRACTION *
+            (target1ZoneEdgePrice - proposedEntryPrice),
+        direction
+      )
+    : target1ZoneEdgePrice;
 
   const target2Price =
     directionalResolved
@@ -780,8 +823,14 @@ export function evaluateStrategy1Geometry({
     earlyWeaknessExitOwner: "ENGINE9",
 
     target1Price,
-    target1Trigger:
-      "FIRST_TOUCH_OF_TARGET_ZONE",
+    target1ZoneEdgePrice,
+    zoneMidlineGapPoints,
+    target1Rule: wideGapTarget1Applied
+      ? "WIDE_GAP_80PCT_TO_ZONE_EDGE"
+      : "NEXT_ZONE_EDGE_TOUCH",
+    target1Trigger: wideGapTarget1Applied
+      ? "TOUCH_OF_80PCT_LEVEL_BEFORE_TARGET_ZONE"
+      : "FIRST_TOUCH_OF_TARGET_ZONE",
     target1RewardPoints,
     target1RiskReward,
 
