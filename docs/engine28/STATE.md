@@ -11,10 +11,10 @@ Updated: 2026-11-29 (Claude Engine 28 Manager). Every Engine 28 PR updates this 
 | # | Assignment | Status | Issue / PR |
 |---|---|---|---|
 | 1 | Finish and release #412 automatic PAPER verification | Built; waiting on reviews of #419/#422 and owner merge OK | #412, #417, #419, #420, #422, #423 |
-| 2 | Engine 25/29 reversal-exit engine (research first; check trades 1–2 for false exits) | Not started | — |
-| 3 | Pipeline Doctor: add Engines 22 and 27 | Not started | — |
-| 4 | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | — |
-| 5 | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | — |
+| 2 | Engine 25/29 reversal-exit engine (research first; check trades 1–2 for false exits) | Not started | #432 |
+| 3 | Pipeline Doctor: add Engines 22 and 27 | Not started | #433 |
+| 4 | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |
+| 5 | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | #435 |
 
 ## Waiting on the owner
 - PR #423: save Nov 24–27 evidence before ~Dec 7 (Replay snapshots expire after 14 days).
