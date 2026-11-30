@@ -5,7 +5,7 @@
 ## Assignment queue
 | # | Assignment | Owner of work | Status |
 |---|---|---|---|
-| A1 | Micro/Submicro scanner: wick pivots from ES bars, enumerate valid counts, hard-rule checks, Fib targets and invalidation per count; shadow output only | engine22-wave-reader | QUEUED |
+| A1 | Micro/Submicro scanner: wick pivots from ES bars, enumerate valid counts, hard-rule checks, Fib targets and invalidation per count; shadow output only | engine22-wave-reader | PR #452 OPEN (issue #449): `logic/engine22/scanner/`, `currentWavelength.scannerShadow` (Submicro, 5m bars); owner 11/30 expanded-flat test passes; review HOLD @8f70a3c fixed (B1 pivot direction, S1 diagonal W4 vs W2 end, S2 exact touch allowed, S3 barSeconds 300); waits on re-review + owner merge OK. **Follow-up:** wire a Micro entry (`DEGREE_PIVOT_RULES.micro`, minSwing 20) and a longer bar window (300 5m bars ≈ 25 h cannot see the 7005.25 origin live) |
 | A2 | Guideline score + append-only forecast ledger + outcome tracking (label `NOT CALIBRATED`) | engine22-scorer | QUEUED (after A1 output shape) |
 | A3 | Candidate-scenarios panel on the Micro/Submicro cards (top counts, score, invalidation) | engine22-wave-reader | QUEUED (after A1) |
 | A4 | Scheduled AI review in session hours: compare scanner vs owner counts, post disagreements to issue and Sheet | manager | LATER (needs owner OK: usage cost) |

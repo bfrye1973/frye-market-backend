@@ -58,3 +58,10 @@ Newest at the bottom. One short entry per work session.
 - Owner §7 zone timing rules locked. Gatekeeper #444 / PR #445 built them as a gate (switch off): it blocks the bad trades but also the Nov 25 +401 winner, and cannot create the A++ because Engine 3 never sees it. Parked.
 - ChatGPT Engine 3 audit: the v5 price-action intelligence exists, but combination, timing and lifecycle are wrong (no 1m authority, rolling windows, loose reset, held direction tied to entry, double-counted evidence).
 - Engine 3 team created: `docs/engines/ENGINE3.md`, `.claude/agents/engine3-zone-lab.md`, `engine3-builder.md`.
+
+## 2026-11-30 — Engine 22 A1 scanner (Wave Reader, issue #449, PR #452)
+- New `services/core/logic/engine22/scanner/`: wick pivots (BARS or REVERSAL confirmation, closed bars only), counts for the latest swings (impulse 1-2 / 1-2-3 / 1-2-3-4 / 5, diagonal label, zigzag, regular flat, expanded flat), hard-rule rejections with the rule, Fib targets (0.25) and invalidation per valid count. No winner chosen.
+- Shadow only: `currentWavelength.scannerShadow` ("SCANNER PROPOSAL / UNCONFIRMED", noExecution, noPermissionCreated); null without bars; never throws. No card/UI change.
+- Owner 11/30 read reproduced in tests: expanded flat, A 117.00, B 130.8%, C 7259.50 / 7227.75 / 7187.25 / 7142.50, invalid below 7005.25.
+- Next: independent reviewer on the PR head; then A2 (scorer) and A3 (panel) can use the output shape.
+- Review HOLD @8f70a3c addressed: pivots alternate the right way (signed swing; wrong-way pivot dropped) + leg-direction guard in enumerateCounts; diagonal W4 bounded by W2 end; one exact-touch rule (touch allowed, through breaks); bar length fixed at 300 s (never inferred); W5_EXTENDS labeled COUNT_CHANGE; zigzag B ≤ 99.9% of A; output pivots trimmed to last 20. Micro wiring left for a follow-up.
