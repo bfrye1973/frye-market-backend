@@ -2,6 +2,7 @@
 // structure and execution. This records observations, not canonical approval.
 import fs from "node:fs";
 import path from "node:path";
+import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
 
 const DEGREES = ["submicro", "micro", "subminute"];
 const finite = x => typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null;
@@ -179,15 +180,16 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
 }
 // Micro/Submicro bar window starts at the W1 high. The card's w1.high carries the
 // owner-anchor file's AZ date/time (owner-anchors.json via the Nov 29 builder), so
-// the window follows future anchor changes. Arizona is UTC-7 all year (no DST).
-// Fallback: owner-approved 2026-11-27 01:50 AZ = 08:50Z.
+// the window follows future anchor changes. Parsed with the anchor reader's own rules.
+// - valid date + valid time: that moment (AZ = UTC-7, no DST)
+// - valid date, unparseable time: end of that AZ day (fail closed; no bar from
+//   before or during the anchor day can count)
+// - no usable date: owner-approved 2026-11-27 01:50 AZ = 08:50Z
 const A8_W1_HIGH_FALLBACK_MS=Date.parse("2026-11-27T08:50:00Z");
 function a8W1HighStartMs(model){
-  const d=model?.w1?.high?.dateAz,t=model?.w1?.high?.timeAz;
-  if(typeof d!=="string"||typeof t!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(d)||
-    !/^([01]\d|2[0-3]):[0-5]\d$/.test(t))return A8_W1_HIGH_FALLBACK_MS;
-  const ms=Date.parse(`${d}T${t}:00-07:00`);
-  return Number.isFinite(ms)?ms:A8_W1_HIGH_FALLBACK_MS;
+  const parsed=parseOwnerAnchorAzTimeV1(model?.w1?.high?.dateAz,model?.w1?.high?.timeAz);
+  if(!parsed.dateValid)return A8_W1_HIGH_FALLBACK_MS;
+  return parsed.timeValid?parsed.ms:parsed.nextDayStartMs;
 }
 function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluationTimeMs,disk}){
   try{
