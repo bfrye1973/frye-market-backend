@@ -59,7 +59,7 @@ Newest at the bottom. One short entry per work session.
 - ChatGPT Engine 3 audit: the v5 price-action intelligence exists, but combination, timing and lifecycle are wrong (no 1m authority, rolling windows, loose reset, held direction tied to entry, double-counted evidence).
 - Engine 3 team created: `docs/engines/ENGINE3.md`, `.claude/agents/engine3-zone-lab.md`, `engine3-builder.md`.
 
-## 2026-11-30 — Engine 22 A1 scanner (Wave Reader, issue #449)
+## 2026-11-30 — Engine 22 A1 scanner (Wave Reader, issue #449, PR #452)
 - New `services/core/logic/engine22/scanner/`: wick pivots (BARS or REVERSAL confirmation, closed bars only), counts for the latest swings (impulse 1-2 / 1-2-3 / 1-2-3-4 / 5, diagonal label, zigzag, regular flat, expanded flat), hard-rule rejections with the rule, Fib targets (0.25) and invalidation per valid count. No winner chosen.
 - Shadow only: `currentWavelength.scannerShadow` ("SCANNER PROPOSAL / UNCONFIRMED", noExecution, noPermissionCreated); null without bars; never throws. No card/UI change.
 - Owner 11/30 read reproduced in tests: expanded flat, A 117.00, B 130.8%, C 7259.50 / 7227.75 / 7187.25 / 7142.50, invalid below 7005.25.
