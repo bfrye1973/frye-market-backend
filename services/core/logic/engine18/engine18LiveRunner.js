@@ -29,7 +29,7 @@ export function loadWatchedLevels({path=fileURLToPath(new URL('../../data/engine
 
 export function createLiveRunner({worker=null,workerParams={},now=Date.now,setIntervalImpl=setInterval,clearIntervalImpl=clearInterval,tickMs=1000}={}){
  const wl=workerParams.watchedLevels?{levels:workerParams.watchedLevels,error:null}:loadWatchedLevels();
- const w=worker||createLiveWorker({ownerZones:loadOwnerZones(),...workerParams,watchedLevels:wl.levels});
+ const w=worker||createLiveWorker({ownerZones:loadOwnerZones(),contract:process.env.RITHMIC_PAPER_SYMBOL||'ESZ6',...workerParams,watchedLevels:wl.levels});
  let timer=null,started=null,messages=0,lastMinuteAt=null;
  const onSnap=s=>{if(s)lastMinuteAt=now()};
  return {

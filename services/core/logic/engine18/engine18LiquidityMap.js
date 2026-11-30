@@ -132,8 +132,11 @@ export function sweepCandidates(events,{since=-Infinity}={}){
   const at=e.history.find(h=>h.state===(e.classification==='SWEEP_RECLAIMED'?'RECLAIMED':'ACCEPTED_BEYOND'));
   if(!at||at.t<=since)continue;
   const sweep=e.classification==='SWEEP_RECLAIMED';
-  out.push({kind:sweep?'HELD':'BROKEN',price:e.level,label:sweep?`SWEEP_RECLAIMED_${e.side}`:`BROKEN_${e.side}`,t:at.t,
-   state:sweep?'SWEPT_AND_HELD':'BROKEN_FLIP',provenSide:e.side==='SUPPORT'?'BUY':'SELL',
+  // A reclaimed event that did not COUNT (too shallow / too soon after the previous one) is a POKE:
+  // reported in history, never PROVEN evidence. Breaks are unchanged.
+  const poke=sweep&&e.counted===false;
+  out.push({kind:poke?'POKE':sweep?'HELD':'BROKEN',price:e.level,label:poke?`POKE_RECLAIMED_${e.side}`:sweep?`SWEEP_RECLAIMED_${e.side}`:`BROKEN_${e.side}`,t:at.t,
+   state:poke?null:sweep?'SWEPT_AND_HELD':'BROKEN_FLIP',countReason:e.countReason??null,provenSide:e.side==='SUPPORT'?'BUY':'SELL',
    detail:{penetrationPts:e.penetration,deltaWhileBeyond:at.evidence?.deltaWhileBeyond??at.evidence?.beyondFlow?.delta??null,at:at.at}});
  }
  return out;

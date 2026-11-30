@@ -133,7 +133,7 @@ export function createWatchedLevels(params={}){
    const extreme=first?(d.side==='RESISTANCE'?d.price+e.penetration:d.price-e.penetration):null;
    const fb=first?fullBodyBeyond(L,first.t-60,(end?.t??L.lastT)):[];
    const flow=e.flow?.beyond||null;
-   return {classification:e.classification||null,state:e.state,
+   return {classification:e.classification||null,state:e.state,counted:e.classification?e.counted!==false:null,countReason:e.countReason??null,
     approachedAt:hs[0]?mst(hs[0].t-60):null,penetratedAt:first?mst(first.t-60):null,
     resolvedAt:end?mst(end.t-60):null,extreme,penetrationPts:e.penetration||0,
     secondsBeyond:end?.evidence?.secondsBeyondTotal??end?.evidence?.secondsBeyond??null,
@@ -159,7 +159,8 @@ export function createWatchedLevels(params={}){
   return {id:d.id,price:d.price,side:d.side,source:d.source,degree:d.degree,label:d.label,
    armedAt:mst(d.armedAt),expiresAt:d.expiresAt?mst(d.expiresAt):null,state,
    distancePts:price==null?null:Math.round(Math.abs(price-d.price)*100)/100,
-   sweepExtreme:sweptExtreme,sweepCount:sweeps.filter(s=>s.classification==='SWEEP_RECLAIMED').length,
+   sweepExtreme:sweptExtreme,sweepCount:sweeps.filter(s=>s.classification==='SWEEP_RECLAIMED'&&s.counted!==false).length,
+   pokeCount:sweeps.filter(s=>s.classification==='SWEEP_RECLAIMED'&&s.counted===false).length,
    sweeps:sweeps.slice(-6),
    actionSummary:summary(sweeps),
    invalidation:d.side==='RESISTANCE'

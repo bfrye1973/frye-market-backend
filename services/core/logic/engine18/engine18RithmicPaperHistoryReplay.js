@@ -181,7 +181,7 @@ export function replayLiquidityMap(minutes,{everyMin=30,ownerZones=[]}={}){
   const t=m.t+60;
   det.onBar({t,o:m.o,h:m.h,l:m.l,c:m.c,v:m.v,bid:m.sellAtBid,ask:m.buyAtAsk});
   for(const {kind,...c} of sweepCandidates(det.events(),{since:sweepSince})){
-   if(kind==='HELD')map.add('PROVEN',c);else map.markBroken(c);sweepSince=Math.max(sweepSince,c.t)}
+   if(kind==='HELD')map.add('PROVEN',c);else if(kind==='BROKEN')map.markBroken(c);sweepSince=Math.max(sweepSince,c.t)}
   for(const c of provenCandidates(snap))map.add('PROVEN',{...c,t});
   if(!zonesAdded&&ownerZones.length){for(const c of ownerZoneCandidates(ownerZones,{t}))map.add('OWNER_ZONE',c);zonesAdded=true}
   // arm for the NEXT bars (armedAt = this bar's close)
