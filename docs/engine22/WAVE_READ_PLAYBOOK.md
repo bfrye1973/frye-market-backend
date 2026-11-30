@@ -59,8 +59,11 @@ Research only — no trade permission.
   - ENGINE18_SWEEP, ENGINE18_RECLAIM, ENGINE18_ACCEPT_BEYOND on a wave anchor.
   - OWNER_ANCHOR_CHANGED: `timeIsFirstSeen: true`.
 - **Cursor loop:** always pass back `cursor.nextCursor` as `cursor`. Each event is then delivered exactly once, including events that show up late (for example through feed lag).
-  - The first read, with no cursor, uses `since`. It must be strict ISO with Z or an offset; if it is missing or invalid, it defaults to asOf − 30 min (see `cursor.notes`).
+  - The first read, with no cursor, uses `since`. It must be strict ISO with Z or an offset, and impossible dates such as 2026-02-31 are rejected; if it is missing or invalid, it defaults to asOf − 30 min (see `cursor.notes`).
   - On the first read, owner anchors and other untimed items are taken as the baseline.
   - If `cursor.moreAvailable` is true, call again right away with the new cursor.
+  - The token remembers delivered ids even when a section is missing from a snapshot (for example scanner UNAVAILABLE), for up to 48 h. They are not re-delivered when the section comes back.
+  - The token is capped at 4,096 characters. On overflow the oldest ids are dropped, and `cursor.floor` rises to cover them: an unseen event at or before the floor is never delivered again.
+  - If even the trimmed response is too big, events come in smaller pages (`cursor.pageLimit`, `moreAvailable`).
 - **Overnight rule:** if `events` is empty (`cursor.changed: false`), write "no change" or skip the AI read. Check `snapshotAgeSec` and `stale` first: a stale snapshot means the read waits.
 - **If `status` is `UNAVAILABLE`:** read `reason`. `cursor.nextCursor` / `nextSince` echo what you sent, so retry later with the same values.

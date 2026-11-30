@@ -2,10 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import { buildEngine22ScannerShadowV1 } from "../logic/engine22/scanner/buildEngine22ScannerShadowV1.js";
 import { loadOwnerAnchors } from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
 import {
-  extractWaveReadState, buildWaveReadInputsResponse, decodeCursor, EVENT_TYPES, MAX_RESPONSE_BYTES, WAVE_READ_INPUTS_SCHEMA,
+  extractWaveReadState, buildWaveReadInputsResponse, decodeCursor, parseStrictIso, EVENT_TYPES, MAX_RESPONSE_BYTES, MAX_CURSOR_CHARS, WAVE_READ_INPUTS_SCHEMA,
 } from "../logic/engine22/readInputs/buildWaveReadInputsV1.js";
 import { createWaveReadInputsHandler } from "../logic/engine22/readInputs/waveReadInputsHandlerV1.js";
 
@@ -366,4 +367,73 @@ test("real owner-anchors.json loads read-only and the route is mounted", () => {
   assert.ok(r.ownerAnchors.anchors.length > 0 && /^[0-9a-f]{16}$/.test(r.ownerAnchors.digest));
   const server = fs.readFileSync(new URL("../server.js", import.meta.url), "utf8");
   assert.match(server, /app\.use\("\/api\/engine22\/wave-read-inputs",engine22WaveReadInputsRouter\)/);
+});
+
+test("S4: a section missing for one snapshot does not cause re-delivery on recovery", () => {
+  const T = asOfMs;
+  const first = read(stateOf({ snapshot: makeSnapshot({ nowMs: T }) }), { since: SINCE_START });
+  const pivots = first.events.filter(e => e.type === "NEW_CONFIRMED_PIVOT");
+  assert.ok(pivots.length >= 3);
+  assert.ok(first.events.some(e => e.type === "FIB_LEVEL_TOUCHED"));
+  // Next snapshot: scanner UNAVAILABLE (no 5m bars) and the Fib ladder missing.
+  const gap = makeSnapshot({ nowMs: T + 5 * 60000, scanner: null });
+  delete gap.strategies["intraday_scalp@10m"].engine22WaveStrategy.currentWavelength.ownerNov29LowerDegree;
+  const mid = read(stateOf({ snapshot: gap }), { cursor: first.cursor.nextCursor });
+  assert.deepEqual(mid.events, []);
+  assert.equal(mid.scannerShadow.status, "UNAVAILABLE");
+  // Recovery: same pivots and touch are back -> 0 duplicates.
+  const back = read(stateOf({ snapshot: makeSnapshot({ nowMs: T + 10 * 60000 }) }), { cursor: mid.cursor.nextCursor });
+  assert.deepEqual(back.events, []);
+  // Anchors (untimed) missing for one snapshot are carried too.
+  const noAnchors = read(stateOf({ snapshot: makeSnapshot({ nowMs: T + 15 * 60000 }), anchors: null }), { cursor: back.cursor.nextCursor });
+  const anchorsBack = read(stateOf({ snapshot: makeSnapshot({ nowMs: T + 20 * 60000 }) }), { cursor: noAnchors.cursor.nextCursor });
+  assert.deepEqual(anchorsBack.events, []);
+  // Carried ids expire after 48 h of absence.
+  const d = decodeCursor(mid.cursor.nextCursor);
+  assert.ok([...d.seen.values()].some(v => v === 5)); // absent 5 minutes
+});
+
+const fakeCandidates = (n, fromMs, extra = {}) => Array.from({ length: n }, (_, i) => {
+  const id = `SYN:${i}`;
+  return { id, ms: fromMs + i * 1000, type: "NEW_CONFIRMED_PIVOT", hash: createHash("sha256").update(id).digest().subarray(0, 4), ...extra };
+});
+test("M7: the cursor token is capped at build time; dropped ids are covered by a floor (no duplicates)", () => {
+  const base = stateOf();
+  const st = { ...base, _candidates: fakeCandidates(900, asOfMs - 3600000) };
+  let r1 = read(st, { since: SINCE_START, limit: 1000 });
+  const got = r1.events.map(e => e.id);
+  for (let i = 0; i < 20 && r1.cursor.moreAvailable; i++) { r1 = read(st, { cursor: r1.cursor.nextCursor, limit: 1000 }); got.push(...r1.events.map(e => e.id)); }
+  assert.equal(got.length, 900);
+  assert.equal(new Set(got).size, 900);
+  assert.ok(r1.cursor.nextCursor.length <= MAX_CURSOR_CHARS);
+  assert.ok(r1.cursor.droppedIds > 0 && r1.cursor.floor);
+  const r2 = read(st, { cursor: r1.cursor.nextCursor, limit: 1000 });
+  assert.deepEqual(r2.cursor.notes, undefined); // still a valid cursor (no fallback to SINCE)
+  assert.equal(r2.cursor.mode, "CURSOR");
+  assert.deepEqual(r2.events, []);
+  // A genuinely new event after the floor is still delivered.
+  const st3 = { ...base, _candidates: [...st._candidates, ...fakeCandidates(1, asOfMs - 1000).map(e => ({ ...e, id: "NEW", hash: createHash("sha256").update("NEW").digest().subarray(0, 4) }))] };
+  assert.deepEqual(read(st3, { cursor: r2.cursor.nextCursor }).events.map(e => e.id), ["NEW"]);
+});
+
+test("M8: 200 events too large for one response fall back to smaller pages, all delivered once", () => {
+  const base = stateOf();
+  const st = { ...base, _candidates: fakeCandidates(200, asOfMs - 3600000, { note: "x".repeat(1200) }) };
+  let r = read(st, { since: SINCE_START });
+  assert.equal(r.status, "OK");
+  assert.ok(r.cursor.pageLimit < 200 && r.cursor.moreAvailable);
+  assert.ok(Buffer.byteLength(JSON.stringify(r)) < MAX_RESPONSE_BYTES);
+  const got = r.events.map(e => e.id);
+  for (let i = 0; i < 20 && r.cursor.moreAvailable; i++) { r = read(st, { cursor: r.cursor.nextCursor }); assert.equal(r.status, "OK"); got.push(...r.events.map(e => e.id)); }
+  assert.equal(got.length, 200);
+  assert.equal(new Set(got).size, 200);
+});
+
+test("M9: impossible dates and times in since are rejected (round trip)", () => {
+  for (const bad of ["2026-02-31T00:00:00Z", "2026-11-31T10:00:00Z", "2026-11-30T24:00:00Z", "2026-11-30T10:60:00Z", "2026-11-30T10:00:00+15:00"]) {
+    assert.ok(Number.isNaN(parseStrictIso(bad)), bad);
+    assert.deepEqual(build({}, { since: bad }).cursor.notes, ["INVALID_SINCE_DEFAULTED_TO_ASOF_MINUS_30M"]);
+  }
+  assert.equal(parseStrictIso("2028-02-29T10:00:00Z"), Date.parse("2028-02-29T10:00:00Z"));
+  assert.equal(parseStrictIso("2026-11-30T10:00:00.5-07:00"), Date.parse("2026-11-30T17:00:00.5Z"));
 });

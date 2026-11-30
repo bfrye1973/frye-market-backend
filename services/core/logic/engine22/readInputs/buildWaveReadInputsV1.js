@@ -283,45 +283,91 @@ function candidateEvents({ scanner, fib, engine18, closed10m, owner }) {
   return out;
 }
 
-// Cursor token: base64url( [version=1][uint32 asOf seconds][4-byte hash of each event id already delivered or baselined] ).
-const CURSOR_VERSION = 1;
+// Cursor token (v2): base64url( [version=2][uint32 asOf sec][uint32 floor sec]
+//   then per id already delivered or baselined: [4-byte id hash][uint16 minutes since last present] ).
+// - Carry-forward: an id missing from this snapshot (e.g. the scanner section was UNAVAILABLE)
+//   stays in the token for up to CARRY_MAX_MINUTES, so it is not re-delivered when it comes back.
+// - Size cap: the token never exceeds MAX_CURSOR_CHARS. When ids must be dropped, the oldest go
+//   first and `floor` rises to their latest possible event time; unseen events at or before the
+//   floor are baselined, never re-delivered (an event's time is <= the last asOf it was present at).
+// - Expiry: a timed id absent > CARRY_MAX_MINUTES is older than LATE_WINDOW when it returns, so it
+//   is baselined. Only an untimed item (owner anchor, owner-observed touch) absent > 48 h can repeat.
+const CURSOR_VERSION = 2;
 export const MAX_CURSOR_CHARS = 4096;
-export function encodeCursor(asOfMs, hashes) {
-  const buf = Buffer.alloc(5 + hashes.length * 4);
+export const CARRY_MAX_MINUTES = 48 * 60;
+const HEADER_BYTES = 9, ENTRY_BYTES = 6;
+export const MAX_CURSOR_ENTRIES = Math.floor((Math.floor(MAX_CURSOR_CHARS * 3 / 4) - HEADER_BYTES) / ENTRY_BYTES);
+export function encodeCursor(asOfMs, entries, floorMs = 0) {
+  const list = entries.slice(0, MAX_CURSOR_ENTRIES);
+  const buf = Buffer.alloc(HEADER_BYTES + list.length * ENTRY_BYTES);
   buf.writeUInt8(CURSOR_VERSION, 0);
   buf.writeUInt32BE(Math.max(0, Math.floor(asOfMs / 1000)) >>> 0, 1);
-  hashes.forEach((h, i) => h.copy(buf, 5 + i * 4));
+  buf.writeUInt32BE(Math.max(0, Math.floor((floorMs || 0) / 1000)) >>> 0, 5);
+  list.forEach((e, i) => {
+    Buffer.from(e.hash, "hex").copy(buf, HEADER_BYTES + i * ENTRY_BYTES);
+    buf.writeUInt16BE(Math.min(65535, Math.max(0, Math.round(e.absentMin || 0))), HEADER_BYTES + i * ENTRY_BYTES + 4);
+  });
   return buf.toString("base64url");
 }
 export function decodeCursor(token) {
   if (typeof token !== "string" || !token || token.length > MAX_CURSOR_CHARS || !/^[A-Za-z0-9_-]+$/.test(token)) return null;
   const buf = Buffer.from(token, "base64url");
-  if (buf.length < 5 || (buf.length - 5) % 4 !== 0 || buf.readUInt8(0) !== CURSOR_VERSION) return null;
-  const seen = new Set();
-  for (let i = 5; i < buf.length; i += 4) seen.add(buf.subarray(i, i + 4).toString("hex"));
-  return { asOfMs: buf.readUInt32BE(1) * 1000, seen };
+  if (buf.length < HEADER_BYTES || (buf.length - HEADER_BYTES) % ENTRY_BYTES !== 0 || buf.readUInt8(0) !== CURSOR_VERSION) return null;
+  const seen = new Map();
+  for (let i = HEADER_BYTES; i < buf.length; i += ENTRY_BYTES) seen.set(buf.subarray(i, i + 4).toString("hex"), buf.readUInt16BE(i + 4));
+  return { asOfMs: buf.readUInt32BE(1) * 1000, floorMs: buf.readUInt32BE(5) * 1000, seen };
 }
-const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+// Strict ISO-8601 with Z or offset; impossible dates/times (2026-02-31, 25:00) are rejected by round trip.
+const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|([+-])(\d{2}):(\d{2}))$/;
 export function parseStrictIso(v) {
-  return typeof v === "string" && ISO_RE.test(v) && Number.isFinite(Date.parse(v)) ? Date.parse(v) : NaN;
+  const m = typeof v === "string" ? ISO_RE.exec(v) : null;
+  if (!m) return NaN;
+  const [y, mo, d, h, mi, s = "0"] = m.slice(1, 7).map(Number);
+  const d0 = new Date(Date.UTC(y, mo - 1, d));
+  if (d0.getUTCFullYear() !== y || d0.getUTCMonth() !== mo - 1 || d0.getUTCDate() !== d) return NaN;
+  if (h > 23 || mi > 59 || s > 59) return NaN;
+  if (m[8] && (Number(m[9]) > 14 || Number(m[10]) > 59)) return NaN;
+  const ms = Date.parse(v);
+  return Number.isFinite(ms) ? ms : NaN;
+}
+
+// Build the next token: present ids first (untimed, then newest timed), then carried ids
+// (most recently present first). Overflow drops from the end and raises the floor.
+function nextCursorToken(asOfMs, present, cursor) {
+  const presentHashes = new Set(present.map(e => e.hash));
+  const elapsedMin = cursor ? Math.max(0, (asOfMs - cursor.asOfMs) / 60000) : 0;
+  const carried = [];
+  if (cursor) for (const [hash, absent] of cursor.seen) {
+    if (presentHashes.has(hash)) continue;
+    const absentMin = absent + elapsedMin;
+    if (absentMin <= CARRY_MAX_MINUTES) carried.push({ hash, absentMin, lastPresentMs: asOfMs - absentMin * 60000 });
+  }
+  const ordered = [
+    ...present.filter(e => e.ms === null),
+    ...present.filter(e => e.ms !== null).sort((a, b) => b.ms - a.ms),
+    ...carried.sort((a, b) => a.absentMin - b.absentMin),
+  ].map(e => ({ hash: e.hash, absentMin: e.absentMin ?? 0, floorIfDropped: e.lastPresentMs ?? e.ms ?? null }));
+  let floorMs = cursor?.floorMs ?? 0;
+  const dropped = ordered.slice(MAX_CURSOR_ENTRIES);
+  for (const e of dropped) if (Number.isFinite(e.floorIfDropped)) floorMs = Math.max(floorMs, e.floorIfDropped);
+  return { token: encodeCursor(asOfMs, ordered.slice(0, MAX_CURSOR_ENTRIES), floorMs), droppedIds: dropped.length, floorMs };
 }
 
 // Exactly-once selection.
-// - cursor mode: deliver every current candidate whose id hash is not in the cursor (late-observed
-//   events included), oldest first. Events observable more than LATE_WINDOW before the cursor's
-//   asOf are baselined, not delivered (protects against a flood after a section outage).
+// - cursor mode: deliver every current candidate whose id is not in the cursor (late-observed
+//   events included), oldest first. Unseen events older than the cursor floor, or observable more
+//   than LATE_WINDOW before the cursor's asOf, are baselined (protects against a flood after an outage).
 // - first read (no/invalid cursor): deliver timed events in (since, asOf]; everything else is the baseline.
 // Capped at `limit`; undelivered events stay out of the new cursor (moreAvailable).
 export function selectEvents(state, { sinceMs, cursor = null, limit = MAX_EVENTS } = {}) {
   const asOfMs = state.asOfMs;
-  const cands = state._candidates.filter(e => e.ms === null || e.ms <= asOfMs);
+  const cands = state._candidates.filter(e => e.ms === null || e.ms <= asOfMs).map(e => ({ ...e, hash: e.hash.toString("hex") }));
   const due = [], baseline = [];
   let staleSkipped = 0;
   for (const e of cands) {
-    const h = e.hash.toString("hex");
     if (cursor) {
-      if (cursor.seen.has(h)) baseline.push(e);
-      else if (e.ms !== null && e.ms < cursor.asOfMs - LATE_WINDOW_MS) { baseline.push(e); staleSkipped++; }
+      if (cursor.seen.has(e.hash)) baseline.push(e);
+      else if (e.ms !== null && (e.ms < cursor.asOfMs - LATE_WINDOW_MS || e.ms <= cursor.floorMs)) { baseline.push(e); staleSkipped++; }
       else due.push(e);
     } else if (e.ms !== null && e.ms > sinceMs) due.push(e);
     else baseline.push(e);
@@ -330,10 +376,10 @@ export function selectEvents(state, { sinceMs, cursor = null, limit = MAX_EVENTS
   due.sort((a, b) => key(a) - key(b) || a.type.localeCompare(b.type) || a.id.localeCompare(b.id));
   const delivered = due.slice(0, Math.max(1, limit));
   const moreAvailable = due.length > delivered.length;
-  const nextCursor = encodeCursor(asOfMs, [...baseline, ...delivered].map(e => e.hash));
+  const next = nextCursorToken(asOfMs, [...baseline, ...delivered], cursor);
   const lastTime = delivered.length ? key(delivered.at(-1)) : null;
   return {
-    total: due.length, moreAvailable, staleSkipped, nextCursor,
+    total: due.length, moreAvailable, staleSkipped, nextCursor: next.token, cursorDroppedIds: next.droppedIds, cursorFloorMs: next.floorMs,
     nextSince: moreAvailable ? iso(lastTime) : iso(asOfMs),
     events: delivered.map(({ ms, hash: _h, ...rest }) => ({
       time: ms === null ? iso(asOfMs) : iso(ms), timeAz: ms === null ? azOf(asOfMs) : azOf(ms),
@@ -436,28 +482,36 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
       else if (!Number.isFinite(sinceMs)) { sinceMs = state.asOfMs - DEFAULT_SINCE_LOOKBACK_MS; notes.push("INVALID_SINCE_DEFAULTED_TO_ASOF_MINUS_30M"); }
     }
     if (decoded && decoded.asOfMs > state.asOfMs) notes.push("CURSOR_NEWER_THAN_SNAPSHOT");
-    const sel = selectEvents(state, { sinceMs, cursor: decoded, limit });
     const ageSec = Number.isFinite(nowMs) ? Math.max(0, Math.round((nowMs - state.asOfMs) / 1000)) : null;
-    const body = {
-      schema: WAVE_READ_INPUTS_SCHEMA, status: "OK", symbol: "ES",
-      asOf: state.asOf, asOfAz: state.asOfAz, snapshotAgeSec: ageSec, strategyId: state.strategyId,
-      ...(stale ? { stale: true, staleReason: stale } : {}),
-      contract: state.contract, currentPrice: state.currentPrice,
-      ownerAnchors: state.ownerAnchors, scannerShadow: state.scannerShadow, fibLevels: state.fibLevels,
-      engine18: state.engine18, bars: state.bars,
-      events: sel.events, eventTypes: EVENT_TYPES,
-      cursor: {
-        mode: decoded ? "CURSOR" : "SINCE",
-        since: decoded ? null : iso(sinceMs), until: state.asOf,
-        nextCursor: sel.nextCursor, nextSince: sel.nextSince, advanced: true,
-        eventCount: sel.events.length, eventTotal: sel.total, moreAvailable: sel.moreAvailable,
-        ...(sel.staleSkipped ? { staleSkipped: sel.staleSkipped } : {}),
-        ownerAnchorsDigest: state.ownerAnchors?.digest ?? null,
-        changed: sel.events.length > 0, ...(notes.length ? { notes } : {}),
-      },
-      ...SAFETY,
+    const attempt = pageLimit => {
+      const sel = selectEvents(state, { sinceMs, cursor: decoded, limit: pageLimit });
+      return fit({
+        schema: WAVE_READ_INPUTS_SCHEMA, status: "OK", symbol: "ES",
+        asOf: state.asOf, asOfAz: state.asOfAz, snapshotAgeSec: ageSec, strategyId: state.strategyId,
+        ...(stale ? { stale: true, staleReason: stale } : {}),
+        contract: state.contract, currentPrice: state.currentPrice,
+        ownerAnchors: state.ownerAnchors, scannerShadow: state.scannerShadow, fibLevels: state.fibLevels,
+        engine18: state.engine18, bars: state.bars,
+        events: sel.events, eventTypes: EVENT_TYPES,
+        cursor: {
+          mode: decoded ? "CURSOR" : "SINCE",
+          since: decoded ? null : iso(sinceMs), until: state.asOf,
+          nextCursor: sel.nextCursor, nextSince: sel.nextSince, advanced: true,
+          eventCount: sel.events.length, eventTotal: sel.total, moreAvailable: sel.moreAvailable,
+          ...(sel.staleSkipped ? { staleSkipped: sel.staleSkipped } : {}),
+          ...(sel.cursorFloorMs ? { floor: iso(sel.cursorFloorMs) } : {}),
+          ...(sel.cursorDroppedIds ? { droppedIds: sel.cursorDroppedIds } : {}),
+          ...(pageLimit < limit ? { pageLimit } : {}),
+          ownerAnchorsDigest: state.ownerAnchors?.digest ?? null,
+          changed: sel.events.length > 0, ...(notes.length ? { notes } : {}),
+        },
+        ...SAFETY,
+      }, echo);
     };
-    return fit(body, echo);
+    // Too large even after trimming: retry with smaller event pages (moreAvailable carries the rest).
+    let pageLimit = Math.max(1, limit), out = attempt(pageLimit);
+    while (out.reason === "RESPONSE_TOO_LARGE" && pageLimit > 1) { pageLimit = Math.floor(pageLimit / 2); out = attempt(pageLimit); }
+    return out;
   } catch (err) {
     return unavailable(`RESPONSE_ERROR: ${err?.message || err}`, { symbol: "ES", cursor: echo });
   }

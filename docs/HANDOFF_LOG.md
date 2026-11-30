@@ -154,3 +154,9 @@ Newest at the bottom. One short entry per work session.
   - `since` must be strict ISO.
   - `contract.zoneContractCrossRef` (Engine 26 zone contract) and `rollWindow` (Dec 11–18 2026) added.
   - Tests 16/16; `engine22*` 568/9, the same 9 failures by name.
+- A10 re-review fixes (#471, PASS WITH FIXES @47aa8b6):
+  - Cursor token v2 stores each id with "minutes since last present". Ids missing from a snapshot (for example scanner UNAVAILABLE) are carried for up to 48 h, so they are not re-delivered on recovery.
+  - The token is capped at 4,096 characters when it is built. The oldest ids are dropped first, and a `floor` rises to cover them, so nothing is re-delivered.
+  - A response that is still too large retries with smaller event pages.
+  - `since` rejects impossible dates (round trip).
+  - Tests 20/20; `engine22*` 572/9, the same 9 failures by name.
