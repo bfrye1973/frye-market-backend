@@ -7,3 +7,4 @@
 - **2026-11-29:** Use the existing Engine 22 Master Google Sheet; History is append-only by discipline.
 - **2026-11-30:** Claude manages an Engine 22 team (Wave Reader, Scorer/Calibrator, independent reviewer) to read Micro and Submicro waves and build rule-based scenarios, later calibrated probabilities. The engine proposes; the owner approves labels. Research only.
 - **2026-11-30 (pending owner confirmation):** Working possibility that Submicro/Micro W2 is an expanded flat: A 7340.50 → 7217.50, B 7380.75, C toward 7181.75 (1.618×A).
+- **2026-11-30:** Add an Engine 22 **Recorder** to keep the dashboard cards and the Master Sheet in sync. Sync schedule: every 2 hours during trading hours and after the close each day (Submicro can change several times a day).

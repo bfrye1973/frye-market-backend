@@ -7,7 +7,7 @@
 **Wave history:** Google Sheet "Engine22 Seven Degree Elliott Wave Master — Nov 2026" (ID `1oLsBV4Hbzg-6jApd2k960XU_CTxmCQwAxFcot4yQKJc`). There are `[Degree] Current` (A:E) and `[Degree] History` (A:F) tabs. History is append-only by discipline (not enforced): add a new row with source and status, and never edit old rows. Edits are manual or made through the connector; no backend writer.
 
 ## Team (owner decision 2026-11-30)
-Manager: Claude (`.claude/agents/engine22-manager.md`). Developers: **Wave Reader** (pivots, counts, rules, Fib, invalidation) and **Scorer/Calibrator** (guideline score, forecast ledger, outcomes, calibration). **Independent reviewer** checks every PR head. Status and queue: `docs/engine22/STATE.md`. Decisions: `docs/engine22/OWNER_DECISIONS.md`.
+Manager: Claude (`.claude/agents/engine22-manager.md`). Developers: **Wave Reader** (pivots, counts, rules, Fib, invalidation) **Scorer/Calibrator** (guideline score, forecast ledger, outcomes, calibration) and **Recorder** (one owner-anchor file, card + Sheet sync every 2 h in session and after the close). **Independent reviewer** checks every PR head. Status and queue: `docs/engine22/STATE.md`. Decisions: `docs/engine22/OWNER_DECISIONS.md`.
 
 The constant reading is **code** (runs every bar, same rules every time). AI agents build, improve and audit it, and later run a scheduled review in session hours. The engine proposes counts; the owner approves labels.
 
