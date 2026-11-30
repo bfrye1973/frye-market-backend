@@ -1,0 +1,24 @@
+name: strategy1-zone-rules-v1
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/strategy1/zoneRules/**"
+      - "services/core/logic/engine6/strategy1PermissionContract.js"
+      - "services/core/tests/strategy1ZoneRulesV1.test.js"
+      - "services/core/jobs/buildStrategySnapshot.js"
+      - ".github/workflows/strategy1-zone-rules-v1.yml"
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: node --check jobs/buildStrategySnapshot.js
+      - run: node --test tests/strategy1ZoneRulesV1.test.js tests/engine26BTargetStopGeometry.test.js

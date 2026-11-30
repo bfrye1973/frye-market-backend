@@ -1,3 +1,6 @@
+import { isStrategy1ZoneRulesEnabled } from "../strategy1/zoneRules/zoneRulesConfig.js";
+import { evaluateStrategy1ZoneRulesForEngine6 } from "../strategy1/zoneRules/evaluateZoneRuleHolds.js";
+
 const REQUIRED_SYMBOL = "ES";
 const REQUIRED_LANE_ID = "minute";
 const REQUIRED_STRATEGY_ID = "intraday_scalp@10m";
@@ -523,6 +526,9 @@ export function evaluateEngine6Strategy1Phase4Contract({
   engine26ImbalanceWatch = null,
   confluence = null,
   direction = null,
+  // Strategy 1 zone rules v1 (issue #444). Defaults to the env switch
+  // STRATEGY1_ZONE_RULES_V1; off = current behavior unchanged.
+  zoneRulesEnabled = isStrategy1ZoneRulesEnabled(),
 } = {}) {
   const applies =
     upper(symbol) === REQUIRED_SYMBOL &&
@@ -850,6 +856,34 @@ if (
 }
   }
 
+  let zoneRules = null;
+
+  if (zoneRulesEnabled === true) {
+    zoneRules = evaluateStrategy1ZoneRulesForEngine6({
+      direction: finalDirection,
+      zoneEntry: engine26LocationCandidate?.strategy1ZoneEntry || null,
+      engine3Rules: engine3Reaction?.strategy1ZoneRules || null,
+      engine4Rules: engine4Participation?.strategy1ZoneRules || null,
+      targetZone: engine26LocationCandidate?.targetZone || null,
+      trendContext:
+        engine26LocationCandidate?.strategy1ZoneEntry?.trendContext || null,
+    });
+
+    // Rule 6: a NEUTRAL (or missing) Engine 4 direction never matches.
+    if (
+      !neutralObservation &&
+      (!e4.direction || e4.direction === "NEUTRAL")
+    ) {
+      blockers.push("ZONE_RULES_ENGINE4_DIRECTION_NEUTRAL_OR_MISSING");
+    }
+
+    if (!neutralObservation) {
+      blockers.push(...zoneRules.blockers);
+    }
+    warnings.push(...zoneRules.warnings);
+    reasonCodes.push(...zoneRules.reasonCodes);
+  }
+
   const finalBlockers = unique(blockers);
   const allowed = neutralObservation ? false : finalBlockers.length === 0;
 
@@ -966,6 +1000,8 @@ if (
     },
 
     midlineTrigger: midline,
+
+    strategy1ZoneRules: zoneRules,
 
     blockers: finalBlockers,
     warnings: unique(warnings),

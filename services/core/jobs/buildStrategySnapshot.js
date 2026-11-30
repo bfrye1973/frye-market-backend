@@ -145,6 +145,19 @@ import {
   loadEngine3V5CanonicalState,
   saveEngine3V5CanonicalState,
 } from "../logic/engine3/v5/state/engine3CanonicalStateStore.js";
+import { isStrategy1ZoneRulesEnabled } from "../logic/strategy1/zoneRules/zoneRulesConfig.js";
+import { evaluateStrategy1ZoneEntry } from "../logic/strategy1/zoneRules/evaluateZoneEntry.js";
+import { evaluateStrategy1ZoneRuleHolds } from "../logic/strategy1/zoneRules/evaluateZoneRuleHolds.js";
+import {
+  attachZoneEntryToEngine26Candidate,
+  resetEngine3HandoffOutsideZone,
+  applyZoneRulesToEngine3Handoff,
+  applyZoneRulesToEngine4Participation,
+} from "../logic/strategy1/zoneRules/applyZoneRules.js";
+import {
+  loadStrategy1ZoneRulesState,
+  saveStrategy1ZoneRulesState,
+} from "../logic/strategy1/zoneRules/zoneRulesStateStore.js";
 
 
 /* -----------------------------
@@ -8876,6 +8889,76 @@ if (isEsIntradayScalp) {
     engine3ReactionConfirmation10m,
   };
 
+/*
+ * Strategy 1 zone rules v1 (issue #444, owner rules §7, Nov 30 2026).
+ * Off unless STRATEGY1_ZONE_RULES_V1=1. When on:
+ * - Engine 26A publishes the zone-entry (wake-up) state (rule 2);
+ * - Engine 3 held signals do not survive leaving the zone (rule 1).
+ * Errors never throw; Engine 6 then blocks for missing zone-rules state.
+ */
+const strategy1ZoneRulesEnabled =
+  isStrategy1ZoneRulesEnabled();
+
+let strategy1ZoneEntry = null;
+let strategy1ZoneRulesPriorState = null;
+
+if (strategy1ZoneRulesEnabled) {
+  try {
+    strategy1ZoneRulesPriorState =
+      loadStrategy1ZoneRulesState()?.state || null;
+
+    strategy1ZoneEntry = evaluateStrategy1ZoneEntry({
+      nowMs: evaluationTimeMs,
+      currentPrice: engine26LocationCandidate?.currentPrice ?? null,
+      engine26LocationCandidate,
+      bars10m:
+        marketMeter?.layers?.emaPosture?.tenMinute?.completedBars ||
+        marketMeter?.layers?.emaPosture?.tenMinute?.bars ||
+        [],
+      priorState: strategy1ZoneRulesPriorState,
+    });
+
+    let strategy1Engine29 = null;
+    try {
+      strategy1Engine29 = selectEngine29ReplayContext(
+        loadJsonFileSafe(`${DATA_DIR}/engine29-cross-market-stress.json`),
+        new Date(Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now()).toISOString()
+      );
+    } catch {
+      strategy1Engine29 = null;
+    }
+
+    strategy1ZoneEntry = {
+      ...strategy1ZoneEntry,
+      trendContext: {
+        engine29ParentMoveDirection:
+          strategy1Engine29?.lanes?.parentMove?.direction ?? null,
+        esMasterDirectionBias:
+          marketRegime?.directionBias ?? null,
+      },
+    };
+
+    engine26LocationCandidate =
+      attachZoneEntryToEngine26Candidate(
+        engine26LocationCandidate,
+        strategy1ZoneEntry
+      );
+  } catch (err) {
+    console.error("[STRATEGY1 ZONE RULES ENTRY ERROR]", err);
+    strategy1ZoneEntry = null;
+  }
+}
+
+const engine3V5PreviousCanonicalForBuild =
+  strategy1ZoneRulesEnabled &&
+  strategy1ZoneEntry?.phase !== "IN_ZONE"
+    ? {
+        direction: "NEUTRAL",
+        candidateId: null,
+        resetReason: "STRATEGY1_ZONE_RULES_NO_HELD_SIGNAL_ACROSS_ZONE_EXIT",
+      }
+    : previousEngine3V5Canonical;
+
 const engine3V5 =
   buildEngine3V5Shadow({
     engine26LocationCandidate,
@@ -8904,7 +8987,7 @@ const engine3V5 =
       strategy1TenMinuteEma10,
 
     previousCanonical:
-      previousEngine3V5Canonical,
+      engine3V5PreviousCanonicalForBuild,
 
     shadowMode:
       false,
@@ -8966,7 +9049,12 @@ patchedConfluence.context.reaction.engine3Strategy1Handoff =
   engine3Strategy1Handoff;
 
 patchedConfluence.context.reaction.paperScalpReaction =
-  engine3Strategy1Handoff;
+  strategy1ZoneRulesEnabled
+    ? resetEngine3HandoffOutsideZone(
+        engine3Strategy1Handoff,
+        strategy1ZoneEntry
+      )
+    : engine3Strategy1Handoff;
   const engine3Strategy1Readiness = buildStrategy1Readiness({
     engine26LocationCandidate,
     engine26ReactionHandoff,
@@ -8983,6 +9071,47 @@ patchedConfluence.context.reaction.paperScalpReaction =
     engine26LocationCandidate,
     engine26ReactionHandoff,
   });
+
+  // Strategy 1 zone rules v1 (issue #444): Engine 3 hold (rule 5), Engine 4
+  // relative volume + hold (rule 6). Off unless STRATEGY1_ZONE_RULES_V1=1.
+  if (strategy1ZoneRulesEnabled) {
+    try {
+      const strategy1ZoneRuleHolds = evaluateStrategy1ZoneRuleHolds({
+        nowMs: evaluationTimeMs,
+        zoneEntry: strategy1ZoneEntry,
+        engine3Reaction:
+          patchedConfluence.context.reaction.paperScalpReaction || null,
+        engine4Participation:
+          patchedConfluence.context.volume
+            ?.engine4AuthorizedReactionParticipation || null,
+        priorState: strategy1ZoneRulesPriorState,
+      });
+
+      patchedConfluence.context.reaction.paperScalpReaction =
+        applyZoneRulesToEngine3Handoff(
+          patchedConfluence.context.reaction.paperScalpReaction,
+          strategy1ZoneRuleHolds
+        );
+
+      patchedConfluence.context.volume.engine4AuthorizedReactionParticipation =
+        applyZoneRulesToEngine4Participation(
+          patchedConfluence.context.volume
+            .engine4AuthorizedReactionParticipation,
+          strategy1ZoneRuleHolds
+        );
+
+      patchedConfluence.context.reaction.strategy1ZoneRules = {
+        zoneEntry: strategy1ZoneEntry,
+        holds: strategy1ZoneRuleHolds,
+      };
+
+      saveStrategy1ZoneRulesState({
+        state: strategy1ZoneRuleHolds.nextState,
+      });
+    } catch (err) {
+      console.error("[STRATEGY1 ZONE RULES HOLD ERROR]", err);
+    }
+  }
 
   // Engine 4 v2 SHADOW (issue #365): completed-5m participation, volume
   // baseline, warnings and persistent confirmation. Diagnostic only; canonical
