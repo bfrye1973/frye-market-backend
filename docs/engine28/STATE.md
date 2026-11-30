@@ -18,6 +18,10 @@ Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged 
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |
 | 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | #435 |
 
+## Engine 3 rebuild (coordinated, owned by the Claude Engine 3 Lead)
+- Passover: `docs/engines/ENGINE3.md`. Team: Claude Engine 3 Lead, Zone Lab, Builder, Sentinel; ChatGPT Engine 3 audits.
+- Gatekeeper #444 / PR #445 (zone timing gate, switch off) **parked** until the Engine 3 design is agreed; its state, config and replay harness are reused.
+
 ## Waiting on the owner
 - PR #423: save Nov 24–27 evidence before ~Dec 7 (Replay snapshots expire after 14 days).
 - PRs #421 (master plan docs) and #424 (Engine 8 passover + CLAUDE.md roles): merge OK.

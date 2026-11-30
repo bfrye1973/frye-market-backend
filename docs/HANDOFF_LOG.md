@@ -50,3 +50,11 @@ Newest at the bottom. One short entry per work session.
 - Owner decision: Engine 22 team (Wave Reader, Scorer/Calibrator, independent reviewer) to read Micro/Submicro and build rule-based scenarios, later calibrated probabilities. Added agent files, `docs/engine22/STATE.md`, `OWNER_DECISIONS.md`, assignment template; ENGINE22.md team section.
 - Queue: A1 scanner, A2 scoring + ledger, A3 candidate panel, A4 scheduled review (needs owner OK), A5 fix 10 failing engine22 tests.
 - Stacked on #443.
+
+## 2026-11-30 — First live trade; Engine 3 problems; Engine 3 team
+- First live Strategy 1 PAPER trade since the Engine 8 fix: LONG 3 "filled" 7315.25 at 04:00:57 AZ. The chain worked end to end: Engine 6 → 8 → Journal → Watchdog alert. The Nov 28 rules are in the plan (stop 7277.50, P1 7381.50, P2/P3 7417.25).
+- But the fill is unrealistic: the market was ~7349–7352; low since 10 PM was 7320. Reported on #425 (Engine 8 teammate).
+- Engine 6 approved with price 17.5 pts outside the zone on a held Engine 3 signal and a one-cycle Engine 4 confirmation (0.63 relative volume). At 05:01 a SHORT was approved at the zone top. The A++ midline pullback was missed.
+- Owner §7 zone timing rules locked. Gatekeeper #444 / PR #445 built them as a gate (switch off): it blocks the bad trades but also the Nov 25 +401 winner, and cannot create the A++ because Engine 3 never sees it. Parked.
+- ChatGPT Engine 3 audit: the v5 price-action intelligence exists, but combination, timing and lifecycle are wrong (no 1m authority, rolling windows, loose reset, held direction tied to entry, double-counted evidence).
+- Engine 3 team created: `docs/engines/ENGINE3.md`, `.claude/agents/engine3-zone-lab.md`, `engine3-builder.md`.
