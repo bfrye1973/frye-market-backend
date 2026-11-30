@@ -65,3 +65,9 @@ Newest at the bottom. One short entry per work session.
 - Owner 11/30 read reproduced in tests: expanded flat, A 117.00, B 130.8%, C 7259.50 / 7227.75 / 7187.25 / 7142.50, invalid below 7005.25.
 - Next: independent reviewer on the PR head; then A2 (scorer) and A3 (panel) can use the output shape.
 - Review HOLD @8f70a3c addressed: pivots alternate the right way (signed swing; wrong-way pivot dropped) + leg-direction guard in enumerateCounts; diagonal W4 bounded by W2 end; one exact-touch rule (touch allowed, through breaks); bar length fixed at 300 s (never inferred); W5_EXTENDS labeled COUNT_CHANGE; zigzag B ≤ 99.9% of A; output pivots trimmed to last 20. Micro wiring left for a follow-up.
+
+## 2026-11-30 — Zone Lab A1: Engine 3 v5 baseline scorecard
+- Issue #458, draft PR #459 (`scripts/research/engine3ZoneLab/`, reuses PR #390 `scorePhaseA`; 10 synthetic tests; CI `engine3-zonelab`). Research only.
+- Scored all 4,364 Replay snapshots Nov 17–30 (browser pane; 1 request at a time). Scorecard posted on #446.
+- Headline: 212 calls; right 50/45/46% at +10/+30/+60 min; +17.6R but −30.5R without 3 outliers; 43% of calls late (outside the zone); 91 flip-flops; 12 of 25 LONG A++ missed; 68% of held-direction snapshots outside the zone yet still Engine 6-qualified; 65% of departures returned within 60 min (owner's ~70% no-return not supported).
+- Next: daily scorecard; shadow vs. live once Builder writes shadow calls. Waiting on owner: tolerance value (10/15/20%), PR #459 review/merge OK.
