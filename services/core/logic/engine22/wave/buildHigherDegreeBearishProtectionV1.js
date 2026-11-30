@@ -1,5 +1,8 @@
 // Engine 22: owner-approved higher-degree bearish early-warning observation.
 // Read-only: these levels are NOT Elliott structural invalidations or trade stops.
+// Structural references come from services/core/data/engine22/owner-anchors.json
+// (Engine 22 Recorder); built-in fallback values are used if that file is missing or invalid.
+import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
 const THRESHOLD = 7200;
 const DEEP_WARNING = 6800;
 const timeMs = value => {
@@ -48,18 +51,21 @@ function assess({degree,timeframe,periodMs,bars,evaluationMs,structuralReference
     warningOnly:true,structuralInvalidated:false,noExecution:true,noPermissionCreated:true,
   };
 }
-export function buildHigherDegreeBearishProtectionV1({symbol="ES",barsByTf={},evaluationTimeMs=null}={}) {
+export function buildHigherDegreeBearishProtectionV1({symbol="ES",barsByTf={},evaluationTimeMs=null,ownerAnchors=null}={}) {
   const evaluationMs = timeMs(evaluationTimeMs);
   const available = String(symbol).toUpperCase()==="ES" && Number.isFinite(evaluationMs);
+  const anchors = ownerAnchors ?? getOwnerAnchors();
+  // Owner 2026-11-29: Intermediate W1 UP starts at the owner-marked Primary W4 low (2026-11-20), 6899.
+  // Former reference 6407 (old Intermediate W2 low, 2026-03-30) is retained in history fixtures only.
+  const intermediateRef = anchors.cardAnchors["intermediate.structuralReference"];
+  // Owner 2026-11-29: Primary structural reference = Primary W1 high (W4 may not overlap it), 4807.
+  // Former 5182 (old W4 low 2025-04-09) retained in history fixtures only.
+  const primaryRef = anchors.cardAnchors["primary.structuralReference"];
   const observations = available ? {
-    intermediate:assess({degree:"intermediate",timeframe:"4h",periodMs:14400000,bars:barsByTf?.["4h"],evaluationMs,structuralReference:6899,
-      // Owner 2026-11-29: Intermediate W1 UP starts at the owner-marked Primary W4 low (2026-11-20).
-      // Former reference 6407 (old Intermediate W2 low, 2026-03-30) is retained in history fixtures only.
-      structuralReferenceLabel:"Intermediate W1 origin (Primary W4 low)",structuralReferenceSource:"OWNER_20261129_INTERMEDIATE_REF_6899"}),
-    primary:assess({degree:"primary",timeframe:"1d",periodMs:86400000,bars:barsByTf?.["1d"],evaluationMs,structuralReference:4807,
-      // Owner 2026-11-29: Primary structural reference = Primary W1 high (W4 may not overlap it).
-      // Former 5182 (old W4 low 2025-04-09) retained in history fixtures only.
-      structuralReferenceLabel:"Primary W1 high (W4 overlap line)",structuralReferenceSource:"OWNER_20261129_PRIMARY_REF_4807"}),
+    intermediate:assess({degree:"intermediate",timeframe:"4h",periodMs:14400000,bars:barsByTf?.["4h"],evaluationMs,structuralReference:intermediateRef.price,
+      structuralReferenceLabel:intermediateRef.label,structuralReferenceSource:intermediateRef.sourceId}),
+    primary:assess({degree:"primary",timeframe:"1d",periodMs:86400000,bars:barsByTf?.["1d"],evaluationMs,structuralReference:primaryRef.price,
+      structuralReferenceLabel:primaryRef.label,structuralReferenceSource:primaryRef.sourceId}),
   } : null;
   return {
     schema:"engine22.higherDegreeBearishProtection.v1",mode:"READ_ONLY",
@@ -67,6 +73,7 @@ export function buildHigherDegreeBearishProtectionV1({symbol="ES",barsByTf={},ev
     status:available?"OBSERVATION_ONLY":"UNAVAILABLE",
     threshold:THRESHOLD,deepRiskThreshold:DEEP_WARNING,
     degrees:observations,
+    anchorSource:anchors.source,anchorSourceErrors:anchors.errors,
     noWaveCountMutation:true,noStructuralInvalidation:true,
     noExecution:true,noPermissionCreated:true,noSizingCreated:true,noJournalWrite:true,
   };

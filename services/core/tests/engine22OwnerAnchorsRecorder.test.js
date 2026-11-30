@@ -1,0 +1,376 @@
+// Engine 22 Recorder (issue #450): owner-anchor file, reader fail-closed, cards unchanged, sheet rows.
+// Synthetic bars only; the golden fixture was produced by the pre-change (hard-coded) builders.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync, writeFileSync, mkdtempSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {
+  loadOwnerAnchors, validateOwnerAnchors, getOwnerAnchors, resetOwnerAnchorsCacheForTests, DEFAULT_OWNER_ANCHORS_FILE,
+  ANCHOR_SOURCE_FILE, ANCHOR_SOURCE_FALLBACK, FALLBACK_CARD_ANCHORS, REQUIRED_CARD_ROLES,
+} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {buildHigherDegreeBearishProtectionV1} from "../logic/engine22/wave/buildHigherDegreeBearishProtectionV1.js";
+import {buildOwnerNov29LowerDegreeResearchV1} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
+import {
+  sheetRowsFromAnchors, planSheetSync, sheetRowStatus, anchorToRow, runCli, SHEET_HISTORY_COLUMNS, SCANNER_LABEL,
+} from "../scripts/engine22SheetRowsFromAnchors.js";
+
+const golden = JSON.parse(readFileSync(new URL("./fixtures/engine22OwnerAnchorsPreChangeGolden.json", import.meta.url), "utf8"));
+// Owner 2026-11-30 ("use feed times"): W1 high time 11:30 -> ~01:50 AZ. The ONLY intended card-output
+// change vs the pre-change golden is micro/submicro w1.high.timeAz; every price and level is unchanged.
+const expectedLower = JSON.parse(JSON.stringify(golden.lower));
+expectedLower.micro.w1.high.timeAz = "01:50";
+expectedLower.submicro.w1.high.timeAz = "01:50";
+const fileDoc = JSON.parse(readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+const now = Date.parse("2026-11-29T21:30:00Z");
+const bars = {"4h": [{time: "2026-11-29T08:00:00Z", close: 7250}, {time: "2026-11-29T12:00:00Z", close: 7260}],
+  "1d": [{time: "2026-11-26T00:00:00Z", close: 7250}, {time: "2026-11-27T00:00:00Z", close: 7260}]};
+const strip = ({anchorSource, anchorSourceErrors, ...rest}) => rest;
+const higher = ownerAnchors => buildHigherDegreeBearishProtectionV1({symbol: "ES", evaluationTimeMs: now, barsByTf: bars, ownerAnchors});
+const lower = ownerAnchors => buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluationTimeMs: now, ownerAnchors});
+const tmp = mkdtempSync(join(tmpdir(), "e22-anchors-"));
+const writeTmp = (name, content) => { const p = join(tmp, name); writeFileSync(p, content); return p; };
+const clone = () => JSON.parse(JSON.stringify(fileDoc));
+
+test("anchor file is valid and holds every Nov 29-30 owner decision", () => {
+  const loaded = loadOwnerAnchors();
+  assert.equal(loaded.source, ANCHOR_SOURCE_FILE);
+  assert.deepEqual(loaded.errors, []);
+  const byId = Object.fromEntries(loaded.anchors.map(a => [a.id, a]));
+  const expect = {
+    "primary-structural-reference": [4807, "OWNER_APPROVED"], "intermediate-structural-reference": [6899, "OWNER_APPROVED"],
+    "minor-w1-low": [6899, "OWNER_APPROVED"], "minor-w1-high": [7314.25, "OWNER_APPROVED"], "minor-w2-low": [6982.75, "OWNER_APPROVED"],
+    "micro-w1-low": [6982.75, "OWNER_APPROVED"], "micro-w1-high": [7340.5, "OWNER_APPROVED"],
+    "submicro-w1-low": [7005.25, "OWNER_APPROVED"], "submicro-w1-high": [7340.5, "OWNER_APPROVED"],
+    "minor-w1-low-body-6933-75": [6933.75, "SUPERSEDED"],
+    "submicro-w2-flat-a-low": [7223.5, "CANDIDATE"], "submicro-w2-flat-b-high": [7376.5, "CANDIDATE"],
+  };
+  for (const [id, [price, status]] of Object.entries(expect)) {
+    assert.equal(byId[id]?.price, price, id);
+    assert.equal(byId[id].status, status, id);
+    assert.equal(byId[id].basis, "UNVERIFIED", id);
+    assert.ok(["2026-11-29", "2026-11-30"].includes(byId[id].decisionDate), id);
+    assert.ok(byId[id].source.length > 0, id);
+  }
+  assert.equal(byId["submicro-w2-flat-a-low"].dateAz, "2026-11-27");
+  assert.equal(byId["submicro-w2-flat-a-low"].timeAz, "08:00");
+  assert.equal(byId["submicro-w2-flat-b-high"].dateAz, "2026-11-30");
+  assert.equal(byId["submicro-w2-flat-b-high"].timeAz, "00:30");
+  assert.equal(byId["intermediate-structural-reference"].timeAz, null);
+  assert.equal(byId["submicro-w2-flat-a-low"].timeConflict, false);
+  assert.equal(byId["submicro-w2-flat-b-high"].timeConflict, false);
+  assert.equal(byId["micro-w1-high"].timeAz, "01:50");
+  assert.equal(byId["submicro-w1-high"].timeSource, "ES_10M_FEED_APPROX_OWNER_APPROVED");
+  assert.equal(byId["primary-structural-reference"].confirmedOn, "2026-11-30");
+  assert.equal(fileDoc.noExecution, true);
+  assert.equal(fileDoc.noPermissionCreated, true);
+});
+
+test("file-driven cards equal the pre-change golden output exactly (no value changed)", () => {
+  const h = higher(null), l = lower(null);
+  assert.equal(h.anchorSource, ANCHOR_SOURCE_FILE);
+  assert.equal(l.anchorSource, ANCHOR_SOURCE_FILE);
+  assert.deepEqual(strip(h), golden.higher);
+  assert.deepEqual(strip(l), expectedLower);
+  // Explicit values, as a second check
+  assert.equal(h.degrees.intermediate.structuralReference, 6899);
+  assert.equal(h.degrees.intermediate.structuralReferenceLabel, "Intermediate W1 origin (Primary W4 low)");
+  assert.equal(h.degrees.intermediate.structuralReferenceSource, "OWNER_20261129_INTERMEDIATE_REF_6899");
+  assert.equal(h.degrees.primary.structuralReference, 4807);
+  assert.equal(h.degrees.primary.structuralReferenceLabel, "Primary W1 high (W4 overlap line)");
+  assert.equal(h.degrees.primary.structuralReferenceSource, "OWNER_20261129_PRIMARY_REF_4807");
+  assert.deepEqual(l.micro.w1, {low: {price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", note: "MINOR W2 LOW"},
+    high: {price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50"}, length: 357.75});
+  assert.deepEqual(l.micro.levels.map(x => x.price), [7256, 7203.75, 7161.75, 7119.5, 7059.25, 6982.75]);
+  assert.deepEqual(l.submicro.w1, {low: {price: 7005.25, dateAz: "2026-11-25", timeAz: "09:30"},
+    high: {price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50"}, length: 335.25});
+  assert.deepEqual(l.submicro.levels.map(x => x.price), [7261.5, 7212.5, 7173, 7133.25, 7077, 7005.25]);
+  assert.equal(l.micro.source, "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50");
+  assert.equal(l.submicro.source, "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50");
+});
+
+test("fallback values equal the file values and the golden output", () => {
+  const fb = loadOwnerAnchors({filePath: join(tmp, "does-not-exist.json")});
+  assert.equal(fb.source, ANCHOR_SOURCE_FALLBACK);
+  assert.deepEqual(fb.errors, ["FILE_MISSING"]);
+  const h = higher(fb), l = lower(fb);
+  assert.equal(h.anchorSource, ANCHOR_SOURCE_FALLBACK);
+  assert.equal(l.anchorSource, ANCHOR_SOURCE_FALLBACK);
+  assert.deepEqual(h.anchorSourceErrors, ["FILE_MISSING"]);
+  assert.deepEqual(strip(h), golden.higher);
+  assert.deepEqual(strip(l), expectedLower);
+  const file = getOwnerAnchors();
+  for (const role of REQUIRED_CARD_ROLES) {
+    assert.equal(file.cardAnchors[role].price, FALLBACK_CARD_ANCHORS[role].price, role);
+    assert.equal(file.cardAnchors[role].sourceId, FALLBACK_CARD_ANCHORS[role].sourceId, role);
+  }
+});
+
+test("reader fails closed on invalid files and says the source is a fallback", () => {
+  const cases = {
+    notJson: ["{oops", "FILE_UNREADABLE_OR_NOT_JSON"],
+    wrongSchema: [JSON.stringify({...clone(), schema: "x"}), "SCHEMA_MISMATCH"],
+    noFlags: [JSON.stringify({...clone(), noExecution: false}), "RESEARCH_FLAGS_MISSING"],
+  };
+  const badPrice = clone(); badPrice.anchors[0].price = 4807.1; cases.badPrice = [JSON.stringify(badPrice), "anchors[0]:PRICE_INVALID"];
+  const badTime = clone(); badTime.anchors[0].timeAz = "noon"; cases.badTime = [JSON.stringify(badTime), "anchors[0]:TIME_INVALID"];
+  const noBasis = clone(); delete noBasis.anchors[1].basis; cases.noBasis = [JSON.stringify(noBasis), "anchors[1]:BASIS_MISSING"];
+  const dup = clone(); dup.anchors[1].id = dup.anchors[0].id; cases.dup = [JSON.stringify(dup), "anchors[1]:ID_DUPLICATE"];
+  const missingRole = clone(); missingRole.anchors = missingRole.anchors.filter(a => a.cardRole !== "micro.w1.high");
+  cases.missingRole = [JSON.stringify(missingRole), "CARD_ROLE_MISSING:micro.w1.high"];
+  const candidateRole = clone(); candidateRole.anchors.find(a => a.cardRole === "primary.structuralReference").status = "CANDIDATE";
+  cases.candidateRole = [JSON.stringify(candidateRole), "CARD_ROLE_NOT_OWNER_APPROVED:primary.structuralReference"];
+  const noLabel = clone(); delete noLabel.anchors.find(a => a.cardRole === "intermediate.structuralReference").label;
+  cases.noLabel = [JSON.stringify(noLabel), "CARD_ROLE_LABEL_MISSING:intermediate.structuralReference"];
+  for (const [name, [content, error]] of Object.entries(cases)) {
+    const loaded = loadOwnerAnchors({filePath: writeTmp(`${name}.json`, content)});
+    assert.equal(loaded.source, ANCHOR_SOURCE_FALLBACK, name);
+    assert.ok(loaded.errors.includes(error), `${name}: ${loaded.errors}`);
+    assert.deepEqual(strip(higher(loaded)), golden.higher, name);
+    assert.deepEqual(strip(lower(loaded)), expectedLower, name);
+  }
+  assert.deepEqual(validateOwnerAnchors(null), {valid: false, errors: ["DOCUMENT_NOT_OBJECT"]});
+});
+
+test("a valid changed file flows to the cards (file is the source of truth)", () => {
+  const doc = clone();
+  doc.anchors.find(a => a.cardRole === "submicro.w1.low").price = 7010; // synthetic
+  const loaded = loadOwnerAnchors({filePath: writeTmp("changed.json", JSON.stringify(doc))});
+  assert.equal(loaded.source, ANCHOR_SOURCE_FILE);
+  const l = lower(loaded);
+  assert.equal(l.submicro.structuralReference, 7010);
+  assert.equal(l.micro.structuralReference, 6982.75);
+});
+
+test("sheet rows: A:F History layout, one row per anchor, tab by degree", () => {
+  const rows = fileDoc.anchors.map(anchorToRow);
+  assert.equal(sheetRowsFromAnchors(fileDoc.anchors).length, fileDoc.anchors.filter(a => !a.timeConflict).length);
+  assert.equal(SHEET_HISTORY_COLUMNS.length, 6);
+  for (const r of rows) assert.equal(r.values.length, 6);
+  const byId = Object.fromEntries(rows.map(r => [r.anchorId, r]));
+  assert.equal(byId["intermediate-structural-reference"].tab, "Intermediate History");
+  assert.deepEqual(byId["intermediate-structural-reference"].values.slice(0, 5),
+    ["2026-11-29 OWNER DECISION", "W1 UP origin (= owner-marked Primary W4 low)", "2026-11-20", "UNKNOWN", 6899]);
+  assert.deepEqual(byId["submicro-w2-flat-b-high"].values.slice(0, 5),
+    ["2026-11-30 OWNER RESEARCH / PENDING PRICE BASIS", "W2 (expanded flat) — B ending high", "2026-11-30", "00:30", 7376.5]);
+  assert.match(byId["submicro-w2-flat-b-high"].values[5], /^UNVERIFIED \/ CANDIDATE · /);
+  assert.match(byId["submicro-w2-flat-b-high"].values[5], /anchor submicro-w2-flat-b-high$/);
+  assert.equal(byId["minor-w1-low-body-6933-75"].values[0], "2026-11-29 OWNER DECISION (SUPERSEDED)");
+});
+
+test("sheet rows: since filter, scanner label, existing-row skip, pure", () => {
+  const anchors = [
+    {id: "s1", degree: "submicro", wave: "C low", price: 7187.25, dateAz: "2026-12-01", timeAz: "09:10", basis: "UNVERIFIED",
+      source: "synthetic scanner", decisionDate: "2026-12-01", status: "SCANNER_PROPOSAL"},
+    {id: "o1", degree: "micro", wave: "W1 high", price: 7000, dateAz: "2026-11-27", timeAz: "08:00", basis: "UNVERIFIED",
+      source: "synthetic", decisionDate: "2026-11-29", status: "OWNER_APPROVED"},
+  ];
+  const before = JSON.stringify(anchors);
+  const since = sheetRowsFromAnchors(anchors, {since: "2026-11-30"});
+  assert.deepEqual(since.map(r => r.anchorId), ["s1"]);
+  assert.equal(since[0].values[0], `2026-12-01 ${SCANNER_LABEL}`);
+  assert.match(since[0].values[5], new RegExp(`^${SCANNER_LABEL} · `));
+  // existing hand-written row (different wording, "8:00", "7,000.00") is recognised; never duplicated
+  const existing = {"Micro History": [["2026-11-29 OWNER DECISION (REVISED)", "W1 high — wording differs (hand)", "2026-11-27", "8:00", "7,000.00", "hand note"]]};
+  assert.deepEqual(sheetRowsFromAnchors(anchors, {existingRowsByTab: existing}).map(r => r.anchorId), ["s1"]);
+  // unknown time written as "—" in the sheet matches UNKNOWN
+  const unknown = [{...anchors[1], timeAz: null}];
+  assert.equal(sheetRowsFromAnchors(unknown, {existingRowsByTab: {"Micro History": [["2026-11-29 OWNER DECISION", "W1 high", "2026-11-27", "—", "7000", "y"]]}}).length, 0);
+  // a row written by this script earlier is recognised by anchor id
+  const written = {"Submicro History": [anchorToRow(anchors[0]).values]};
+  assert.deepEqual(sheetRowsFromAnchors(anchors, {existingRowsByTab: written}).map(r => r.anchorId), ["o1"]);
+  // a later decision date for the same point is a new row (append-only change record)
+  const changed = [{...anchors[1], decisionDate: "2026-12-02", status: "SUPERSEDED"}];
+  assert.equal(sheetRowsFromAnchors(changed, {existingRowsByTab: existing}).length, 1);
+  assert.equal(JSON.stringify(anchors), before);
+  assert.throws(() => sheetRowsFromAnchors(anchors, {since: "Nov 30"}), RangeError);
+});
+
+test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
+  let out = "";
+  assert.equal(runCli(["--since", "2026-11-30"], {log: s => { out += s; }}), 0);
+  const parsed = JSON.parse(out);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.noGoogleWrite, true);
+  assert.deepEqual(parsed.rows.map(r => r.anchorId), ["submicro-w2-flat-a-low", "submicro-w2-flat-b-high"]);
+  assert.deepEqual(parsed.skipped, []);
+  assert.deepEqual(parsed.mismatches, []);
+  out = "";
+  assert.equal(runCli(["--file", writeTmp("bad.json", "{")], {log: s => { out += s; }}), 1);
+  assert.deepEqual(JSON.parse(out), {ok: false, anchorSource: ANCHOR_SOURCE_FALLBACK, errors: ["FILE_UNREADABLE_OR_NOT_JSON"], rows: []});
+});
+
+// ---- Review fixes (PR #451 review at 5d0204c) ----
+const base = {id: "submicro-w2-flat-a-low", degree: "submicro", wave: "W2 (expanded flat) — A ending low", price: 7223.5,
+  dateAz: "2026-11-30", timeAz: "08:00", basis: "UNVERIFIED", source: "synthetic", decisionDate: "2026-11-30", status: "CANDIDATE"};
+const sheetWith = a => ({"Submicro History": [anchorToRow(a).values]});
+
+test("same-day corrections emit a new row (price, time, CANDIDATE->OWNER_APPROVED) and are reported", () => {
+  const written = sheetWith(base);
+  assert.equal(planSheetSync([base], {existingRowsByTab: written}).rows.length, 0); // identical content: skip
+  for (const [name, change, fields] of [
+    ["price", {price: 7217.5}, ["price"]],
+    ["time", {timeAz: "12:00"}, ["timeAz"]],
+    ["status", {status: "OWNER_APPROVED"}, ["status"]],
+  ]) {
+    const plan = planSheetSync([{...base, ...change}], {existingRowsByTab: written});
+    assert.equal(plan.rows.length, 1, name);
+    assert.equal(plan.mismatches.length, 1, name);
+    assert.deepEqual(plan.mismatches[0].fields, fields, name);
+    assert.equal(plan.mismatches[0].action, "APPEND_NEW_ROW_NEVER_EDIT", name);
+    assert.equal(plan.mismatches[0].arrayIndex, 0, name);
+    assert.equal(plan.mismatches[0].sheetRow, 1, name);
+    assert.deepEqual(written["Submicro History"][0], anchorToRow(base).values, `${name}: existing row untouched`);
+  }
+  const st = planSheetSync([{...base, status: "OWNER_APPROVED"}], {existingRowsByTab: written});
+  assert.equal(st.mismatches[0].kind, "STATUS_DIFFERS");
+  assert.equal(st.rows[0].values[0], "2026-11-30 OWNER DECISION");
+});
+
+test("status mismatches with hand-written Sheet rows are listed (Sheet CANDIDATE vs file OWNER_APPROVED)", () => {
+  const existing = {"Submicro History": [
+    ["2026-11-29 OWNER RESEARCH / PENDING PRICE BASIS", "W1 low", "2026-11-25", "9:30", "7005.25", "UNVERIFIED / CANDIDATE · notes"],
+  ]};
+  const anchor = fileDoc.anchors.find(a => a.id === "submicro-w1-low");
+  const plan = planSheetSync([anchor], {existingRowsByTab: existing});
+  assert.equal(plan.rows.length, 1);
+  assert.deepEqual(plan.mismatches.map(m => [m.anchorId, m.kind, m.sheetStatus, m.fileStatus]),
+    [["submicro-w1-low", "STATUS_DIFFERS", "CANDIDATE", "OWNER_APPROVED"]]);
+  assert.equal(sheetRowStatus(["2026-11-29 OWNER DECISION (REVISED)", "", "", "", "", "supersedes row 26"]), "OWNER_APPROVED");
+  assert.equal(sheetRowStatus(["2026-11-29 OWNER DECISION (SUPERSEDED)", "", "", "", "", ""]), "SUPERSEDED");
+  assert.equal(sheetRowStatus([`2026-12-01 ${SCANNER_LABEL}`, "", "", "", "", ""]), "SCANNER_PROPOSAL");
+});
+
+test("anchors with timeConflict are never synced", () => {
+  const plan = planSheetSync([{...base, timeConflict: true}]);
+  assert.deepEqual(plan.rows, []);
+  assert.deepEqual(plan.skipped, [{anchorId: base.id, reason: "TIME_CONFLICT_OWNER_TO_CONFIRM"}]);
+});
+
+test("semantic validation falls back with errors listed", () => {
+  const role = (doc, r) => doc.anchors.find(a => a.cardRole === r);
+  const cases = [];
+  let d = clone(); role(d, "micro.w1.low").price = 7400; cases.push(["lowAboveHigh", d, "W1_LENGTH_NOT_POSITIVE:micro"]);
+  d = clone(); role(d, "submicro.w1.high").price = 7005.25; cases.push(["zeroLength", d, "W1_LENGTH_NOT_POSITIVE:submicro"]);
+  d = clone(); role(d, "primary.structuralReference").price = 48070; cases.push(["primary48070", d, `anchors[${d.anchors.indexOf(role(d, "primary.structuralReference"))}]:PRICE_OUT_OF_RANGE`]);
+  d = clone(); role(d, "micro.w1.high").dateAz = null; cases.push(["nullDate", d, "CARD_ROLE_DATE_MISSING:micro.w1.high"]);
+  d = clone(); role(d, "submicro.w1.low").timeAz = null; cases.push(["nullTime", d, "CARD_ROLE_TIME_MISSING:submicro.w1.low"]);
+  d = clone(); role(d, "micro.w1.low").degree = "primary"; cases.push(["degreeRole", d, "CARD_ROLE_DEGREE_MISMATCH:micro.w1.low"]);
+  d = clone(); role(d, "micro.w1.low").cardNote = 5; cases.push(["cardNoteNumber", d, `anchors[${d.anchors.indexOf(role(d, "micro.w1.low"))}]:CARD_NOTE_NOT_TEXT`]);
+  d = clone(); role(d, "micro.w1.low").timeConflict = true; cases.push(["cardTimeConflict", d, "CARD_ROLE_TIME_CONFLICT:micro.w1.low"]);
+  d = clone(); d.anchors[0].id = "Primary Ref"; cases.push(["idFormat", d, "anchors[0]:ID_FORMAT_INVALID"]);
+  for (const [name, doc, error] of cases) {
+    const loaded = loadOwnerAnchors({filePath: writeTmp(`sem-${name}.json`, JSON.stringify(doc))});
+    assert.equal(loaded.source, ANCHOR_SOURCE_FALLBACK, name);
+    assert.ok(loaded.errors.includes(error), `${name}: ${loaded.errors}`);
+    assert.deepEqual(strip(higher(loaded)), golden.higher, name);
+    assert.deepEqual(strip(lower(loaded)), expectedLower, name);
+  }
+});
+
+test("fallback logs exactly one warning line; valid file logs none", () => {
+  const lines = [];
+  resetOwnerAnchorsCacheForTests();
+  const fb = getOwnerAnchors({filePath: join(tmp, "missing.json"), warn: m => lines.push(m)});
+  getOwnerAnchors({warn: m => lines.push(m)}); // cached: no second read or warning
+  assert.equal(fb.source, ANCHOR_SOURCE_FALLBACK);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /FALLBACK_BUILT_IN: FILE_MISSING/);
+  resetOwnerAnchorsCacheForTests();
+  const ok = getOwnerAnchors({warn: m => lines.push(m)});
+  assert.equal(ok.source, ANCHOR_SOURCE_FILE);
+  assert.equal(lines.length, 1);
+});
+
+// ---- Re-review fixes (PR #451 re-review at 752b81b) ----
+const w2 = {id: "minor-w2-low", degree: "minor", wave: "W2 low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30",
+  basis: "UNVERIFIED", source: "synthetic", decisionDate: "2026-12-03", status: "CANDIDATE"};
+const handRows = [
+  ["MINOR HISTORY", "", "", "", "", ""], ["note", "", "", "", "", ""], ["note", "", "", "", "", ""],
+  ["Model / Source", "Wave / Anchor", "Date (AZ)", "Time (AZ)", "ES Price", "Original Evidence / Status"],
+  ["2026-11-29 OWNER RESEARCH / PENDING PRICE BASIS", "W2 low", "2026-11-25", "7:30", "6982.75", "UNVERIFIED / CANDIDATE · notes"],
+  ["2026-11-30 OWNER DECISION", "W2 low", "2026-11-25", "7:30", "6982.75", "approved"],
+];
+
+test("R1: compared with the LATEST row for the point, so a demotion emits a status row + mismatch", () => {
+  const plan = planSheetSync([w2], {existingRowsByTab: {"Minor History": handRows}});
+  assert.equal(plan.rows.length, 1);
+  assert.equal(plan.rows[0].values[0], "2026-12-03 OWNER RESEARCH / PENDING PRICE BASIS");
+  assert.deepEqual(plan.mismatches.map(m => [m.kind, m.sheetStatus, m.fileStatus, m.sheetRow]),
+    [["STATUS_DIFFERS", "OWNER_APPROVED", "CANDIDATE", 6]]);
+  // approved anchor vs same history: latest already approved -> nothing
+  assert.deepEqual(planSheetSync([{...w2, status: "OWNER_APPROVED"}], {existingRowsByTab: {"Minor History": handRows}}),
+    {rows: [], mismatches: [], skipped: []});
+  // idempotent: after appending the planned row, a second run is empty
+  const after = {"Minor History": [...handRows, plan.rows[0].values]};
+  assert.deepEqual(planSheetSync([w2], {existingRowsByTab: after}), {rows: [], mismatches: [], skipped: []});
+});
+
+test("R2: wave wording and date formats are normalized; a near-match is reported, not duplicated", () => {
+  const micro = {id: "micro-w1-low", degree: "micro", wave: "W1 low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30",
+    basis: "UNVERIFIED", source: "synthetic", decisionDate: "2026-11-29", status: "OWNER_APPROVED"};
+  for (const [wave, date] of [["Micro W1 low", "2026-11-25"], ["W1 starting low", "11/25/2026"], ["W1 low — wick (= Minor W2 low)", "11-25-2026"]]) {
+    const ex = {"Micro History": [["2026-11-29 OWNER DECISION", wave, date, "7:30 AZ", "6,982.75", "x"]]};
+    assert.deepEqual(planSheetSync([micro], {existingRowsByTab: ex}), {rows: [], mismatches: [], skipped: []}, wave);
+  }
+  // different label for the same date/time/price: mismatch only, no duplicate row
+  const near = {"Micro History": [["2026-11-29 OWNER DECISION", "W2 origin", "11/25/2026", "07:30", "6982.75", "x"]]};
+  const plan = planSheetSync([micro], {existingRowsByTab: near});
+  assert.deepEqual(plan.rows, []);
+  assert.deepEqual(plan.mismatches.map(m => [m.kind, m.action, m.sheetRow]), [["WAVE_LABEL_DIFFERS", "REVIEW_ONLY_NO_ROW", 1]]);
+  // near-match with a different status: the status change is still appended
+  const nearCand = {"Micro History": [["2026-11-29 OWNER RESEARCH / PENDING PRICE BASIS", "W2 origin", "2026-11-25", "07:30", "6982.75", "x"]]};
+  const p2 = planSheetSync([micro], {existingRowsByTab: nearCand});
+  assert.equal(p2.rows.length, 1);
+  assert.deepEqual(p2.mismatches[0].fields, ["wave", "status"]);
+  // sub-waves after a dash stay distinct
+  const flatA = {...base, timeAz: "08:00"};
+  const asB = {"Submicro History": [["2026-11-30 OWNER RESEARCH / PENDING PRICE BASIS", "W2 (expanded flat) — B ending high", "2026-11-30", "08:00", "7223.5", "x"]]};
+  assert.equal(planSheetSync([flatA], {existingRowsByTab: asB}).mismatches[0].kind, "WAVE_LABEL_DIFFERS");
+});
+
+test("R3: cardNote is required on the Micro W1 low card anchor", () => {
+  const d = clone(); delete d.anchors.find(a => a.cardRole === "micro.w1.low").cardNote;
+  const loaded = loadOwnerAnchors({filePath: writeTmp("no-card-note.json", JSON.stringify(d))});
+  assert.equal(loaded.source, ANCHOR_SOURCE_FALLBACK);
+  assert.ok(loaded.errors.includes("CARD_ROLE_CARD_NOTE_MISSING:micro.w1.low"), String(loaded.errors));
+  assert.equal(lower(loaded).micro.w1.low.note, "MINOR W2 LOW");
+});
+
+test("R4: mismatches carry the live 1-based Sheet row and the array index", () => {
+  const rowsOnly = handRows.slice(4); // as if read from A5:F
+  const plan = planSheetSync([w2], {existingRowsByTab: {"Minor History": {startRow: 5, rows: rowsOnly}}});
+  assert.equal(plan.mismatches[0].sheetRow, 6);
+  assert.equal(plan.mismatches[0].arrayIndex, 1);
+  const fromTop = planSheetSync([w2], {existingRowsByTab: {"Minor History": handRows}});
+  assert.equal(fromTop.mismatches[0].sheetRow, 6);
+  assert.equal(fromTop.mismatches[0].arrayIndex, 5);
+});
+
+test("the only card-output change vs pre-change code is the owner's W1 high time correction", () => {
+  const l = strip(lower(null));
+  const patched = JSON.parse(JSON.stringify(l));
+  patched.micro.w1.high.timeAz = golden.lower.micro.w1.high.timeAz;
+  patched.submicro.w1.high.timeAz = golden.lower.submicro.w1.high.timeAz;
+  assert.deepEqual(patched, golden.lower);
+  assert.equal(golden.lower.micro.w1.high.timeAz, "11:30");
+  assert.deepEqual(strip(higher(null)), golden.higher); // Intermediate/Primary unchanged
+});
+
+test("Nov 30 manager-written Sheet rows are recognised: no duplicates", () => {
+  // Synthetic copies of the row shapes the manager appended (time "~01:50", "0:30", A "TIME CORRECTION").
+  const ex = {
+    "Micro History": {startRow: 21, rows: [["2026-11-30 OWNER DECISION (TIME CORRECTION)", "W1 high — time corrected", "2026-11-27", "~01:50", "7340.5", "Owner approved feed times."]]},
+    "Submicro History": {startRow: 25, rows: [
+      ["2026-11-30 OWNER DECISION (TIME CORRECTION)", "W1 high — time corrected", "2026-11-27", "~01:50", "7340.5", "Owner approved feed times."],
+      ["2026-11-30 OWNER DECISION (TIME CORRECTION)", "W2 (expanded flat) — A ending low", "2026-11-27", "8:00", "7223.5", "Owner approved 11/30. CANDIDATE."],
+      ["2026-11-30 OWNER DECISION (TIME CORRECTION)", "W2 (expanded flat) — B ending high", "2026-11-30", "0:30", "7376.5", "Owner approved feed time. CANDIDATE."],
+    ]},
+    "Primary History": {startRow: 15, rows: [["2026-11-30 OWNER CONFIRMATION", "Structural reference — W1 high (W4 overlap line)", "2022-01-04", "—", "4807", "Owner confirmed 4807."]]},
+  };
+  const ids = ["micro-w1-high", "submicro-w1-high", "submicro-w2-flat-a-low", "submicro-w2-flat-b-high", "primary-structural-reference"];
+  const plan = planSheetSync(fileDoc.anchors.filter(a => ids.includes(a.id)), {existingRowsByTab: ex});
+  assert.deepEqual(plan, {rows: [], mismatches: [], skipped: []});
+  assert.equal(sheetRowStatus(ex["Submicro History"].rows[1]), "CANDIDATE");
+  assert.equal(sheetRowStatus(ex["Primary History"].rows[0]), "OWNER_APPROVED");
+});
