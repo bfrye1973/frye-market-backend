@@ -1,0 +1,102 @@
+// Engine 18 per-minute LEVEL RECORD (owner-approved Nov 30, 2026). Stored ON THE SERVER disk only, never in GitHub.
+// Every minute (flag-gated: ENGINE18_LEVEL_RECORD_ENABLED=YES, default OFF) this collector reads the Engine 18 live
+// worker snapshot (read-only GET, server-to-server) and appends ONE compact derived record per new snapshot minute:
+// levels, states, votes, strengths and timestamps only. No raw ticks, no order book, no credentials.
+// Purpose: Zone Lab / Engine 3 can score Engine 18 levels with no lookahead (each record = what was known then).
+//
+// File layout: <ENGINE18_LEVEL_RECORD_DIR | /var/data/replay/engine18/levels>/YYYY-MM-DD.jsonl
+// Date key = the UTC date of the snapshot time `t` (unix seconds, bar close). Retention: keep 120 days (default).
+// Failures are logged and swallowed: the collector never affects the rest of the backend.
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+
+export const LEVEL_RECORD_SCHEMA='engine18.levelRecord.v1';
+export const DEFAULT_LIVE_URL='https://frye-engine18-rithmic-test-probe.onrender.com/engine18/live';
+export const DEFAULT_RECORD_DIR='/var/data/replay/engine18/levels';
+const DATE_RE=/^\d{4}-\d{2}-\d{2}$/;
+
+export function recordDir(env=process.env){return env.ENGINE18_LEVEL_RECORD_DIR||DEFAULT_RECORD_DIR}
+export const utcDate=t=>new Date(t*1000).toISOString().slice(0,10);
+const num=x=>Number.isFinite(x)?x:null;
+const arr=x=>Array.isArray(x)?x:[];
+
+// Compact derived record from a /engine18/live response {status, snapshot, health}.
+export function compactRecord(resp,{recordedAt=Math.floor(Date.now()/1000)}={}){
+ const s=resp?.snapshot;if(!s||!Number.isSafeInteger(s.t))return null;
+ const h=resp.health||{};
+ return {schema:LEVEL_RECORD_SCHEMA,t:s.t,time:s.time??null,recordedAt,price:num(s.price),
+  contract:h.contract??s.contract??null,liveSchema:s.schema??null,
+  breakRule:s.rules?.breakRule??null,
+  lines:arr(s.lines).map(l=>({id:l.id,side:l.side,homeSide:l.homeSide??null,price:l.price,state:l.state??null,
+   vote:l.vote??null,warnings:arr(l.voteWarnings),strength:num(l.strength),strengthExOwnerZone:num(l.strengthExOwnerZone),
+   sources:arr(l.sources),independentSourceTypes:arr(l.independentSourceTypes),underTest:!!l.underTest,
+   firstSeenT:num(l.firstSeenT),lastProofT:num(l.lastProofT),sweepsCounted:num(l.sweepsCounted),pokes:num(l.pokes),
+   distancePts:num(l.distancePts),insideOwnerZones:arr(l.insideOwnerZones),
+   break5At:num(l.voteEvidence?.break5At),defenseFailingAt:num(l.voteEvidence?.defenseFailingAt)})),
+  watched:arr(s.watchedLevels).map(w=>({id:w.id,price:w.price,side:w.side,source:w.source??null,state:w.state??null,
+   vote:w.vote??null,warnings:arr(w.voteWarnings),sweepCount:num(w.sweepCount),pokeCount:num(w.pokeCount),
+   sweepExtreme:num(w.sweepExtreme),distancePts:num(w.distancePts),
+   lastSweep:(()=>{const x=arr(w.sweeps).at(-1);return x?{classification:x.classification??null,penetratedAt:x.penetratedAt??null,
+    resolvedAt:x.resolvedAt??null,extreme:num(x.extreme),penetrationPts:num(x.penetrationPts)}:null})(),
+   break5At:num(w.voteEvidence?.break5At),defenseFailingAt:num(w.voteEvidence?.defenseFailingAt)})),
+  currentRead:s.currentRead?{tone:s.currentRead.tone??null,type:s.currentRead.type??null}:null,
+  profile:s.profile?{poc:num(s.profile.poc),vah:num(s.profile.vah),val:num(s.profile.val)}:null,
+  health:{status:resp.status??null,phase:h.phase??null,connected:h.connected??null,reconnects:num(h.reconnects),
+   lastTradeAt:h.lastTradeAt??null}};
+}
+
+export async function appendRecord(dir,rec){
+ await fsp.mkdir(dir,{recursive:true});
+ await fsp.appendFile(path.join(dir,utcDate(rec.t)+'.jsonl'),JSON.stringify(rec)+'\n','utf8');
+}
+
+export async function pruneRecords(dir,{keepDays=120,now=Date.now()}={}){
+ let names=[];try{names=await fsp.readdir(dir)}catch{return 0}
+ const cutoff=new Date(now-keepDays*86400e3).toISOString().slice(0,10);let n=0;
+ for(const f of names){const d=f.replace(/\.jsonl$/,'');if(DATE_RE.test(d)&&f.endsWith('.jsonl')&&d<cutoff){await fsp.unlink(path.join(dir,f));n++}}
+ return n;
+}
+
+// Read records by UTC date, or by a [from,to] unix-second range (max 7 days). Returns {records, files}.
+export async function readRecords(dir,{date=null,from=null,to=null,limit=20000}={}){
+ let days=[];
+ if(date){if(!DATE_RE.test(date))throw Error('date must be YYYY-MM-DD');days=[date]}
+ else{
+  if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||to<from)throw Error('from/to (unix seconds) required, to>=from');
+  if(to-from>7*86400)throw Error('range max 7 days');
+  for(let d=utcDate(from);d<=utcDate(to);d=utcDate(Date.parse(d+'T00:00:00Z')/1000+86400))days.push(d);
+ }
+ const out=[];const files=[];
+ for(const d of days){const f=path.join(dir,d+'.jsonl');if(!fs.existsSync(f))continue;files.push(d+'.jsonl');
+  for(const line of (await fsp.readFile(f,'utf8')).split('\n')){if(!line)continue;let r;try{r=JSON.parse(line)}catch{continue}
+   if(from!=null&&(r.t<from||r.t>to))continue;out.push(r);if(out.length>=limit)return {records:out,files,truncated:true}}}
+ return {records:out,files,truncated:false};
+}
+
+// Collector. Returns {stop, tickOnce, status}. Never throws into the caller.
+export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,everyMs=60000,log=console.log,now=()=>Date.now()}={}){
+ const status={enabled:env.ENGINE18_LEVEL_RECORD_ENABLED==='YES',dir:recordDir(env),url:env.ENGINE18_LIVE_URL||DEFAULT_LIVE_URL,
+  written:0,skippedSame:0,errors:0,lastT:null,lastError:null,lastPruneDay:null};
+ if(!status.enabled){return {stop(){},tickOnce:async()=>null,status:()=>({...status})}}
+ const keepDays=Number(env.ENGINE18_LEVEL_RECORD_KEEP_DAYS)||120;
+ async function tickOnce(){
+  try{
+   const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),20000);
+   let resp;try{const r=await fetchImpl(status.url,{signal:ctl.signal,headers:{accept:'application/json'}});
+    if(!r.ok)throw Error('HTTP '+r.status);resp=await r.json()}finally{clearTimeout(to)}
+   const rec=compactRecord(resp,{recordedAt:Math.floor(now()/1000)});
+   if(!rec){status.skippedSame++;return null}
+   if(rec.t===status.lastT){status.skippedSame++;return null}
+   await appendRecord(status.dir,rec);status.written++;status.lastT=rec.t;
+   const day=new Date(now()).toISOString().slice(0,10);
+   if(status.lastPruneDay!==day){status.lastPruneDay=day;await pruneRecords(status.dir,{keepDays,now:now()})}
+   return rec;
+  }catch(e){status.errors++;status.lastError=String(e?.message||e).slice(0,160);
+   if(status.errors<=3||status.errors%60===0)log('[engine18-level-record] error: '+status.lastError);return null}
+ }
+ const timer=setInterval(tickOnce,everyMs);timer.unref?.();
+ log('[engine18-level-record] enabled dir='+status.dir);
+ setTimeout(tickOnce,5000).unref?.();
+ return {stop(){clearInterval(timer)},tickOnce,status:()=>({...status})};
+}

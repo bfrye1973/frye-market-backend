@@ -69,6 +69,8 @@ import executionStateRouter from "./routes/executionState.js";
 import engine26ManualHardSignalRouter from "./routes/engine26ManualHardSignal.js";
 import futuresOhlcRouter from "./routes/futuresOhlc.js";
 import futuresMarketMeterRouter from "./routes/futuresMarketMeter.js";
+import { makeEngine18LevelRecordRouter } from "./routes/engine18LevelRecord.js";
+import { startLevelRecorder } from "./logic/engine18/engine18LevelRecord.js";
 import esReactionScore from "./routes/esReactionScore.js";
 import { esVolumeBehaviorRouter } from "./routes/esVolumeBehavior.js";
 import spyReactionQuality from "./routes/spyReactionQuality.js";
@@ -210,6 +212,9 @@ app.use("/api/v1", chartOverlayRouter);
 app.use("/api/v1", tradeJournalRouter);
 app.use("/api/v1", runShelvesJobRouter);
 app.use("/api/v1", runAllEnginesRouter);
+// Engine 18 per-minute level record (read-only; collector flag-gated, default OFF)
+let engine18LevelRecorder = null;
+app.use("/api/v1", makeEngine18LevelRecordRouter({ getStatus: () => engine18LevelRecorder?.status?.() ?? null }));
 app.use("/api/v1", engine12StorageMaintenanceRouter);
 app.use("/api/v1", tradePermissionRouter);
 app.use("/api/v1", engine15AlertsRouter);
@@ -469,6 +474,7 @@ const HOST = "0.0.0.0";
 
 app.listen(PORT, HOST, () => {
   console.log(`[OK] core listening on :${PORT}`);
+  try { engine18LevelRecorder = startLevelRecorder(); } catch (e) { console.error("[engine18-level-record] start failed:", e?.message || e); }
   console.log("- /api/health  (Render healthcheck)");
   console.log("- /healthz");
   if(process.env.ENGINE2C_GITHUB_TOKEN || process.env.LIVE_GITHUB_TOKEN || process.env.GITHUB_TOKEN || process.env.GH_TOKEN || process.env.ENGINE2C_HISTORY_BUNDLE_URL){
