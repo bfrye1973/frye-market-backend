@@ -98,3 +98,6 @@ Newest at the bottom. One short entry per work session.
 - Scored all 4,364 Replay snapshots Nov 17–30 (browser pane; 1 request at a time). Scorecard posted on #446.
 - Headline: 212 calls; right 50/45/46% at +10/+30/+60 min; +17.6R but −30.5R without 3 outliers; 43% of calls late (outside the zone); 91 flip-flops; 12 of 25 LONG A++ missed; 68% of held-direction snapshots outside the zone yet still Engine 6-qualified; 65% of departures returned within 60 min (owner's ~70% no-return not supported).
 - Next: daily scorecard; shadow vs. live once Builder writes shadow calls. Waiting on owner: tolerance value (10/15/20%), PR #459 review/merge OK.
+
+## 2026-11-30 — Wave Analyst playbook
+- Owner: the 13:46 AZ read was "dead on"; train the AI to read like that. Added `docs/engine22/WAVE_READ_PLAYBOOK.md` (inputs, 6 steps, output format, worked example) and `.claude/agents/engine22-wave-analyst.md`. STATE A9.
