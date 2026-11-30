@@ -1,0 +1,9 @@
+# Engine 22 owner decisions (dated; never delete)
+
+- **2026-11-29:** Wick extremes for every degree.
+- **2026-11-29:** Intermediate structural reference 6899 (was 6407). Primary structural reference 4807 (was 5182).
+- **2026-11-29:** Minor W1 low 6899 (wick); W1 high 7314.25; W2 low 6982.75.
+- **2026-11-29:** Micro W1 6982.75 → 7340.50; Submicro W1 7005.25 → 7340.50; W2 not complete.
+- **2026-11-29:** Use the existing Engine 22 Master Google Sheet; History is append-only by discipline.
+- **2026-11-30:** Claude manages an Engine 22 team (Wave Reader, Scorer/Calibrator, independent reviewer) to read Micro and Submicro waves and build rule-based scenarios, later calibrated probabilities. The engine proposes; the owner approves labels. Research only.
+- **2026-11-30 (pending owner confirmation):** Working possibility that Submicro/Micro W2 is an expanded flat: A 7340.50 → 7217.50, B 7380.75, C toward 7181.75 (1.618×A).

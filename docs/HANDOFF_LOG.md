@@ -45,3 +45,8 @@ Newest at the bottom. One short entry per work session.
 - PR #441 (refs) + FE #245 (label). New PR: Micro/Submicro cards in Intermediate layout with W2 retracement support levels (`buildOwnerNov29LowerDegreeResearchV1.js`).
 - Rows logged in the Engine 22 Master Google Sheet: Minor History 22–27, Submicro History 18–21, Intermediate History 9, Primary History 14.
 - Waiting on owner: merge OK for the PRs; Submicro W2 low when it forms.
+
+## 2026-11-30 — Engine 22 team set up (Claude = Manager)
+- Owner decision: Engine 22 team (Wave Reader, Scorer/Calibrator, independent reviewer) to read Micro/Submicro and build rule-based scenarios, later calibrated probabilities. Added agent files, `docs/engine22/STATE.md`, `OWNER_DECISIONS.md`, assignment template; ENGINE22.md team section.
+- Queue: A1 scanner, A2 scoring + ledger, A3 candidate panel, A4 scheduled review (needs owner OK), A5 fix 10 failing engine22 tests.
+- Stacked on #443.
