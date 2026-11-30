@@ -79,7 +79,7 @@ test("A8: a later completed bar touches a level with time and source",()=>{
 test("A8: forming bar ignored; bars before the window ignored; current price counts",()=>{
   const now=Date.parse("2026-11-30T16:05:00Z");
   const bars=[
-    bar("2026-11-27T18:20:00Z",7100,7180), // before Micro W1 high: ignored for support
+    bar("2026-11-27T08:40:00Z",7100,7180), // before Micro W1 high (08:50Z): ignored for support
     bar("2026-11-30T16:00:00Z",7100,7600), // still forming (16:00 + 10m > 16:05)
   ];
   const out=applyOwnerPriceTouchesV1({currentWavelength:packet(now),currentPrice:7350,
@@ -285,4 +285,36 @@ test("A8: malformed store entries are dropped with a warning, without crashing",
   const after=JSON.parse(fs.readFileSync(storePath,"utf8")).models[key];
   assert.equal(after.r0500,undefined);
   assert.equal(after.r0618,undefined);
+});
+
+test("A8 window: Micro/Submicro bars count from the W1 high 2026-11-27 08:50Z (01:50 AZ), from the anchor file",()=>{
+  const now=Date.parse("2026-11-30T16:00:00Z");
+  const p=packet(now);
+  assert.equal(p.ownerNov29LowerDegree.micro.w1.high.timeAz,"01:50"); // from owner-anchors.json
+  const run=(iso,pk=packet(now))=>applyOwnerPriceTouchesV1({currentWavelength:pk,currentPrice:7350,
+    bars10m:[bar(iso,7150,7300)],evaluationTimeMs:now});
+  const early=run("2026-11-27T08:49:59Z");
+  assert.equal(byKey(early.ownerNov29LowerDegree.micro.levels).r0500.status,"WATCH");
+  assert.equal(byKey(early.ownerNov29LowerDegree.submicro.levels).r0500.status,"WATCH");
+  const onTime=run("2026-11-27T08:50:00Z");
+  for(const d of ["micro","submicro"]){
+    const l=byKey(onTime.ownerNov29LowerDegree[d].levels).r0500;
+    assert.equal(l.status,"TOUCHED");
+    assert.equal(l.touchedAt,"2026-11-27T08:50:00.000Z");
+    assert.equal(l.touchEvidenceType,"ES_10M_COMPLETED_OHLC");
+  }
+  // Follows a future anchor change (synthetic later W1 high time on the card).
+  const moved=packet(now);
+  moved.ownerNov29LowerDegree.micro.w1.high={...moved.ownerNov29LowerDegree.micro.w1.high,timeAz:"11:30"};
+  assert.equal(byKey(run("2026-11-27T18:20:00Z",moved).ownerNov29LowerDegree.micro.levels).r0500.status,"WATCH");
+  assert.equal(byKey(run("2026-11-27T18:30:00Z",moved).ownerNov29LowerDegree.micro.levels).r0500.status,"TOUCHED");
+  // Missing or malformed time falls back to 08:50Z.
+  for(const timeAz of [null,"1:50","25:00"]){
+    const bad=packet(now);
+    bad.ownerNov29LowerDegree.micro.w1.high={...bad.ownerNov29LowerDegree.micro.w1.high,timeAz};
+    assert.equal(byKey(run("2026-11-27T08:49:59Z",bad).ownerNov29LowerDegree.micro.levels).r0500.status,"WATCH");
+    const ok=run("2026-11-27T08:50:00Z",bad);
+    assert.equal(byKey(ok.ownerNov29LowerDegree.micro.levels).r0500.status,"TOUCHED");
+    assert.equal(ok.touchLayerError,undefined);
+  }
 });
