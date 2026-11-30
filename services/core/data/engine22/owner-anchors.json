@@ -55,7 +55,8 @@
       "decisionDate": "2026-11-29",
       "status": "OWNER_APPROVED",
       "replaces": 5182,
-      "note": "Replaces card value 5182 (old W4 low 2025-04-09). Workbook W1 high row shows 4806 (1-pt difference, basis to note)."
+      "note": "Replaces card value 5182 (old W4 low 2025-04-09). Owner confirmed 4807 (not 4806) on 2026-11-30; workbook W1 high row 4806 kept as historical source value.",
+      "confirmedOn": "2026-11-30"
     },
     {
       "id": "intermediate-structural-reference",
@@ -152,12 +153,17 @@
       "cardRole": "micro.w1.high",
       "price": 7340.5,
       "dateAz": "2026-11-27",
-      "timeAz": "11:30",
+      "timeAz": "01:50",
       "basis": "UNVERIFIED",
       "source": "Owner chat 2026-11-29 13:54 AZ",
       "sourceId": "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50",
       "decisionDate": "2026-11-29",
-      "status": "OWNER_APPROVED"
+      "status": "OWNER_APPROVED",
+      "timeApprox": true,
+      "timeSource": "ES_10M_FEED_APPROX_OWNER_APPROVED",
+      "previousTimeAz": "11:30",
+      "timeCorrectedOn": "2026-11-30",
+      "note": "Time corrected 2026-11-30 (owner: use feed times): ~01:50 AZ from the ES 10m feed, replacing 11:30 from owner notes (11/27 holiday early close). Price unchanged."
     },
     {
       "id": "submicro-w1-low",
@@ -181,12 +187,17 @@
       "cardRole": "submicro.w1.high",
       "price": 7340.5,
       "dateAz": "2026-11-27",
-      "timeAz": "11:30",
+      "timeAz": "01:50",
       "basis": "UNVERIFIED",
       "source": "Owner notes 2026-11-29; Submicro History row 19",
       "sourceId": "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50",
       "decisionDate": "2026-11-29",
-      "status": "OWNER_APPROVED"
+      "status": "OWNER_APPROVED",
+      "timeApprox": true,
+      "timeSource": "ES_10M_FEED_APPROX_OWNER_APPROVED",
+      "previousTimeAz": "11:30",
+      "timeCorrectedOn": "2026-11-30",
+      "note": "Time corrected 2026-11-30 (owner: use feed times): ~01:50 AZ from the ES 10m feed, replacing 11:30 from owner notes (11/27 holiday early close). Price unchanged."
     },
     {
       "id": "submicro-w2-flat-a-low",
@@ -200,11 +211,9 @@
       "sourceId": "OWNER_20261130_SUBMICRO_W2_FLAT_A_7223_50",
       "decisionDate": "2026-11-30",
       "status": "CANDIDATE",
-      "note": "Owner value (chart label read 7217.50 is not used). C 1.618x target 7187.25. Not synced to the Sheet until the time conflict is resolved.",
-      "reviewFlags": [
-        "A low time 2026-11-27 08:00 AZ is before the W1 high (2026-11-27 11:30 AZ); owner asked to confirm"
-      ],
-      "timeConflict": true
+      "note": "Owner value (chart label read 7217.50 is not used). C 1.618x target 7187.25. Time confirmed 2026-11-30 (feed times): after the W1 high ~01:50, so the A/W1 order is resolved.",
+      "timeConflict": false,
+      "timeSource": "OWNER_APPROVED_FEED_TIMES_20261130"
     },
     {
       "id": "submicro-w2-flat-b-high",
@@ -212,17 +221,16 @@
       "wave": "W2 (expanded flat) — B ending high",
       "price": 7376.5,
       "dateAz": "2026-11-30",
-      "timeAz": "12:30 — AM/PM to confirm",
+      "timeAz": "00:30",
       "basis": "UNVERIFIED",
       "source": "Owner chat 2026-11-30; Submicro History row 23",
       "sourceId": "OWNER_20261130_SUBMICRO_W2_FLAT_B_7376_50",
       "decisionDate": "2026-11-30",
       "status": "CANDIDATE",
-      "note": "Owner value (chart read 7380.75 is not used). Not synced to the Sheet until AM/PM is confirmed.",
-      "reviewFlags": [
-        "Time 12:30 AM/PM not confirmed; owner asked"
-      ],
-      "timeConflict": true
+      "note": "Owner value (chart read 7380.75 is not used). Time confirmed 2026-11-30: 12:30 AM AZ (00:30).",
+      "timeConflict": false,
+      "timeSource": "OWNER_APPROVED_FEED_TIMES_20261130",
+      "previousTimeAz": "12:30 — AM/PM to confirm"
     }
   ]
 }

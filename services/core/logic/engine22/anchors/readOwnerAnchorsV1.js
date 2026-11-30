@@ -19,14 +19,16 @@ export const REQUIRED_CARD_ROLES = [
 ];
 const ROLES_NEEDING_LABEL = ["primary.structuralReference", "intermediate.structuralReference"];
 
-// Built-in fallback = the hard-coded card values as of 2026-11-29 (PR #441 / #443).
+// Built-in fallback = the hard-coded card values as of 2026-11-29 (PR #441 / #443), with the
+// owner's 2026-11-30 W1 high time correction (11:30 -> ~01:50 AZ, ES 10m feed) so a fallback never
+// brings back the superseded time.
 export const FALLBACK_CARD_ANCHORS = Object.freeze({
   "primary.structuralReference": {price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
   "intermediate.structuralReference": {price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
   "micro.w1.low": {price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", cardNote: "MINOR W2 LOW", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50"},
-  "micro.w1.high": {price: 7340.5, dateAz: "2026-11-27", timeAz: "11:30", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50"},
+  "micro.w1.high": {price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50"},
   "submicro.w1.low": {price: 7005.25, dateAz: "2026-11-25", timeAz: "09:30", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
-  "submicro.w1.high": {price: 7340.5, dateAz: "2026-11-27", timeAz: "11:30", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
+  "submicro.w1.high": {price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
 });
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

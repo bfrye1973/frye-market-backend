@@ -93,12 +93,17 @@ export const normDate = v => {
 };
 // Status class of an existing Sheet row, read from column A (and the generated F head).
 export function sheetRowStatus(v) {
-  const a = norm(v[0]), f = norm(v[5]);
+  const a = norm(v[0]), fRaw = String(v[5] ?? ""), f = norm(v[5]);
+  // Rows written by this script: the status token at the head of column F is authoritative.
+  const head = fRaw.match(/^[^·]*\/ (OWNER_APPROVED|CANDIDATE|PENDING_OWNER_CONFIRMATION|SUPERSEDED) ·/);
+  if (head) return head[1];
   if (a.includes("SCANNER PROPOSAL") || f.startsWith("SCANNER PROPOSAL")) return "SCANNER_PROPOSAL";
-  if (a.includes("SUPERSEDED") || f.includes("/ SUPERSEDED ·")) return "SUPERSEDED";
+  if (a.includes("SUPERSEDED")) return "SUPERSEDED";
   if (a.includes("PENDING OWNER CONFIRMATION")) return "PENDING_OWNER_CONFIRMATION";
-  if (a.includes("RESEARCH") || a.includes("CANDIDATE") || f.includes("/ CANDIDATE ·")) return "CANDIDATE";
-  if (a.includes("OWNER DECISION") || a.includes("OWNER APPROVED") || f.includes("/ OWNER_APPROVED ·")) return "OWNER_APPROVED";
+  // Hand-written rows: "RESEARCH"/"CANDIDATE" in column A, or the upper-case word CANDIDATE in
+  // column F (e.g. "OWNER DECISION (TIME CORRECTION)" rows whose evidence says "CANDIDATE.").
+  if (a.includes("RESEARCH") || a.includes("CANDIDATE") || /\bCANDIDATE\b/.test(fRaw)) return "CANDIDATE";
+  if (a.includes("OWNER DECISION") || a.includes("OWNER APPROVED") || a.includes("OWNER CONFIRM")) return "OWNER_APPROVED";
   return "UNKNOWN";
 }
 // Point = same wave label, date, time and price. Near = same date, time and price, any wave label.
