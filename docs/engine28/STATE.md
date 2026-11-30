@@ -1,6 +1,6 @@
 # Engine 28 — State
 
-Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-11-30 (Gatekeeper row added; Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
 - Team set up: Manager, Developer and Reviewer agents (`.claude/agents/`), records, labels, assignment template, STATE check.
@@ -17,6 +17,7 @@ Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged 
 | 3 | **Doctor** | Pipeline Doctor: add Engines 22 and 27 | Not started | #433 |
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |
 | 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | #435 |
+| 6 | **Gatekeeper** | Encode the owner's Nov 30 zone rules (§7) in Engines 26A / 3 / 4 / 6, behind switch `STRATEGY1_ZONE_RULES_V1` (default off = current behavior) | Built, PR open; waiting on Sentinel review and owner OK (trading-rule change). Switch stays off until the owner approves. Replay: Nov 30 04:00 LONG and 05:01 SHORT blocked; Nov 25 trades 1–2 and Nov 27 trade 3 also not approved | #444, PR #445 |
 
 ## Waiting on the owner
 - PR #423: save Nov 24–27 evidence before ~Dec 7 (Replay snapshots expire after 14 days).
