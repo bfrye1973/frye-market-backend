@@ -106,3 +106,10 @@ Newest at the bottom. One short entry per work session.
 - Tests: 31 new synthetic. Related suites (engine3/4/6/12, strategy, Trader View, Investigator): 145 failures before and after, same names.
 - Next: Sentinel review of the exact SHA; owner merge OK; then B2 (paths A/B/C). Zone Lab adds `engine3Shadow.zoneLab.e3` to its row extractor.
 
+## 2026-11-30 — Builder: PR #466 fixes for Sentinel review (f426b18)
+- #1 Leaving the band (as-of price) now ends the visit; a return is a new visit at NEUTRAL (no same-visit re-eligibility). Regression test SHORT -> outside -> return.
+- #2 Diagnostic direction resets on candidate/zone change or no candidate.
+- #3 New `runEngine3ShadowCycle.js`: `engine3Shadow.health {ok,lastError,stateLoaded,stateSaved,...}`; failures logged `[E3 SHADOW ERROR]` max once/min; never throws.
+- #4 Shadow layer drops bars that start before the visit clock (no edit to #389 files).
+- Minors: temp file removed on failed save; kill switch no/false/off/0 any case; cold-start first visit gets the tolerance.
+- Tests 41 new-file; related suites same failure set before/after. Next: Sentinel re-review of new SHA; owner merge OK.

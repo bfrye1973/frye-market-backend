@@ -12,6 +12,9 @@ import {
 } from "../logic/engine3/v6/trackEngine3ZoneEpisode.js";
 import { ENGINE3_SHADOW_CONFIG } from "../logic/engine3/v6/engine3ShadowConfig.js";
 import { loadEngine3ShadowState, saveEngine3ShadowState } from "../logic/engine3/v6/engine3ShadowStore.js";
+import {
+  runEngine3ShadowCycle, engine3ShadowEnabled, resetEngine3ShadowLogLimiter, ENGINE3_SHADOW_LOG_PREFIX,
+} from "../logic/engine3/v6/runEngine3ShadowCycle.js";
 import { buildEngine3V5Shadow } from "../logic/engine3/v5/buildEngine3V5Shadow.js";
 import { attachEngine4AuthorizedReactionParticipation } from "../logic/engine4/buildAuthorizedReactionParticipation.js";
 import { evaluateEngine6Strategy1Phase4Contract, resolveEngine3Strategy1Qualification } from "../logic/engine6/strategy1PermissionContract.js";
@@ -50,11 +53,13 @@ function bars5mFrom(b1) {
 const mirror = (b) => ({ time: b.time, open: 2 * MID - b.open, high: 2 * MID - b.low, low: 2 * MID - b.high, close: 2 * MID - b.close });
 
 // Scenario: history above the zone, dive into the zone to the midline, hold,
-// then grind up inside the zone (synthetic).
-function scenarioCloses() {
+// then grind up inside the zone (synthetic). The first touch (bar 95) is on a
+// 5m boundary, so no 5m bar straddles the visit start. diveStart=7060 moves
+// the first touch to bar 96 (mid-5m) for the pre-visit evidence tests.
+function scenarioCloses(diveStart = 7059) {
   const p = [];
   for (let i = 0; i < 90; i++) p.push(7060 + Math.sin(i / 3) * 3);
-  for (let i = 0; i < 15; i++) p.push(7060 - i * 2.6);
+  for (let i = 0; i < 15; i++) p.push(diveStart - i * 2.6);
   for (let i = 0; i < 10; i++) p.push(7022 + (i % 2));
   for (let i = 0; i < 20; i++) p.push(7023 + i * 0.8);
   return p;
@@ -228,10 +233,93 @@ test("entryEligible expires the moment price leaves the band; direction stays di
     evaluationTimeMs: held.now + 10000, priorState: established.state, currentPrice: HI + 10,
   }).output;
   assert.equal(r.entryEligible, false);
-  assert.ok(r.entryEligibleReasons.includes("PRICE_OUTSIDE_BAND_NOW"));
+  // Lead decision (PR #466): leaving the band ends the visit at once.
+  assert.equal(r.episode.active, false);
+  assert.equal(r.episode.lastExit.exitReason, "PRICE_OUTSIDE_BAND_AS_OF");
+  assert.equal(r.episode.lastExit.exitSide, "ABOVE");
+  assert.ok(r.entryEligibleReasons.includes("PRICE_LEFT_ZONE_EPISODE_ENDED"));
   assert.equal(r.directionView.direction, dirHeld);
+  assert.equal(r.directionView.status, "DIAGNOSTIC_OUTSIDE_EPISODE");
   assert.equal(r.directionView.diagnosticOnly, true);
   assert.equal(r.zoneLab.e3, "NEUTRAL");
+});
+
+test("regression (Sentinel #1): SHORT -> brief move outside -> return is a NEW visit at NEUTRAL, never same-visit re-eligibility", () => {
+  const b1 = bars1mFrom(scenarioCloses());
+  // As-of price: the forming bar's close, except one evaluation at 7060 (outside the 6-pt band).
+  const { outs } = walk({ b1, from: 88, to: 125, price: (k) => (k === 106 ? 7060 : null) });
+  const at = (k) => outs.find((o) => o.k === k);
+  assert.equal(at(105).entryEligible, true);
+  assert.equal(at(105).zoneLab.e3, "SHORT");
+  const firstEpisode = at(105).episode.episodeId;
+  assert.equal(at(106).entryEligible, false);
+  assert.equal(at(106).episode.active, false);
+  assert.equal(at(106).episode.lastExit.exitReason, "PRICE_OUTSIDE_BAND_AS_OF");
+  // Price back inside, no completed close outside: still NOT eligible (old visit is over).
+  assert.equal(at(107).entryEligible, false);
+  assert.equal(at(107).zoneLab.e3, "NEUTRAL");
+  assert.equal(at(107).episode.active, false);
+  // The first completed bar after the exit opens visit 2, which starts NEUTRAL.
+  const back = at(108);
+  assert.equal(back.episode.active, true);
+  assert.equal(back.episode.visitNumber, 2);
+  assert.notEqual(back.episode.episodeId, firstEpisode);
+  assert.ok(Date.parse(back.episode.startedAt) >= at(106).now, "new visit starts at/after the exit instant");
+  assert.equal(back.directionView.direction, "NEUTRAL");
+  assert.equal(back.entryEligible, false);
+  assert.ok(back.reasonCodes.includes("NEW_VISIT_REDUCER_RESET"));
+  for (const o of outs.filter((x) => x.k >= 106)) {
+    assert.notEqual(o.episode?.active && o.episode.episodeId === firstEpisode, true, `k=${o.k} old visit reused`);
+    if (o.entryEligible) assert.ok(Date.parse(o.directionView.establishedAt) > Date.parse(back.episode.startedAt), `k=${o.k} eligible only on fresh evidence`);
+  }
+});
+
+test("direction resets to NEUTRAL on zone/candidate change or when there is no candidate (Sentinel #2)", () => {
+  const b1 = bars1mFrom(scenarioCloses());
+  const established = walk({ b1, from: 88, to: 110 });
+  const held = established.outs.at(-1);
+  assert.equal(held.directionView.direction, "SHORT");
+  const run = (over) => buildEngine3Shadow({
+    engine26LocationCandidate: candidate(), engine26ReactionHandoff: handoff(), bars1m: b1, bars5m: bars5mFrom(b1),
+    evaluationTimeMs: held.now + 10000, priorState: established.state, ...over,
+  }).output;
+  // Same identity, price left: SHORT kept as a diagnostic only.
+  assert.equal(run({ currentPrice: HI + 10 }).directionView.direction, "SHORT");
+  // Different candidate + zone 200 pts away.
+  const far = { candidateId: "C2", zoneId: "Z9" };
+  const other = run({
+    engine26LocationCandidate: candidate({ ...far, entryZone: { zoneId: "Z9", low: LO + 200, high: HI + 200, midline: MID + 200 } }),
+    engine26ReactionHandoff: handoff(far),
+  });
+  assert.equal(other.directionView.direction, "NEUTRAL");
+  assert.equal(other.zoneLab.direction, "NEUTRAL");
+  assert.equal(other.zoneLab.e3, "NEUTRAL");
+  assert.ok(other.reasonCodes.includes("DIRECTION_RESET_IDENTITY_CHANGED"));
+  // No candidate at all.
+  const none = run({ engine26LocationCandidate: null, engine26ReactionHandoff: null });
+  assert.equal(none.directionView.direction, "NEUTRAL");
+  assert.equal(none.zoneLab.direction, "NEUTRAL");
+  // Same zone id but edited edges is a new identity too.
+  const edited = run({ engine26LocationCandidate: candidate({ entryZone: { zoneId: "Z1", low: LO + 1, high: HI, midline: MID } }), currentPrice: HI + 10 });
+  assert.equal(edited.directionView.direction, "NEUTRAL");
+});
+
+test("pre-visit evidence (Sentinel #4): a 5m bar that starts before the visit is excluded from in-visit evidence", () => {
+  const closes = scenarioCloses(7060); // first touch at bar 96, inside the 16:35-16:40 5m bar
+  const b1 = bars1mFrom(closes);
+  const { outs } = walk({ b1, from: 88, to: 110 });
+  const first = outs.find((o) => o.episode?.active);
+  assert.equal(first.episode.startedAt, new Date(T0 + 96 * M).toISOString());
+  assert.equal(first.directionView.preVisitBarsExcluded.bars5m, 1);
+  assert.ok(first.reasonCodes.includes("PRE_VISIT_STRADDLING_BARS_EXCLUDED"));
+  // No leak: changing pre-visit price action inside that straddling 5m bar
+  // (bar 95, before the touch; still no touch) changes nothing in the shadow.
+  const altered = b1.map((b, i) => (i === 95 ? { ...b, high: b.high + 8 } : b));
+  const alt = walk({ b1: altered, from: 88, to: 110 }).outs;
+  const strip = (o) => ({ e: o.episode, d: o.directionView, el: o.entryEligible, z: o.zoneLab });
+  assert.deepEqual(alt.map(strip), outs.map(strip));
+  // Sanity: the altered 5m bar really differs, so the test is not vacuous.
+  assert.notDeepEqual(bars5mFrom(altered)[19], bars5mFrom(b1)[19]);
 });
 
 test("after a completed close outside the band: visit ends, held direction is diagnostic only, re-entry starts NEUTRAL", () => {
@@ -242,11 +330,12 @@ test("after a completed close outside the band: visit ends, held direction is di
   const { outs } = walk({ b1, from: 88, to: closes.length - 1 });
   const before = outs.find((o) => o.k === 111);
   assert.equal(before.entryEligible, true);
-  const leaving = outs.find((o) => o.k === 112); // bar 112 forming at 7049: outside the band now
-  assert.equal(leaving.episode.active, true);
+  const leaving = outs.find((o) => o.k === 112); // bar 112 forming at 7049: outside the band now -> visit over
+  assert.equal(leaving.episode.active, false);
   assert.equal(leaving.entryEligible, false);
-  assert.ok(leaving.entryEligibleReasons.includes("PRICE_OUTSIDE_BAND_NOW"));
-  const outside = outs.find((o) => o.k === 113); // bar 112 completed outside: visit over
+  assert.equal(leaving.episode.lastExit.exitReason, "PRICE_OUTSIDE_BAND_AS_OF");
+  assert.ok(leaving.entryEligibleReasons.includes("PRICE_LEFT_ZONE_EPISODE_ENDED"));
+  const outside = outs.find((o) => o.k === 113); // bar 112 completed outside: still no visit
   assert.equal(outside.episode.active, false);
   assert.equal(outside.entryEligible, false);
   assert.ok(outside.entryEligibleReasons.includes("PRICE_LEFT_ZONE_EPISODE_ENDED"));
@@ -453,7 +542,8 @@ test("snapshot wiring: after Engine 4, inside try/catch, kill switch, no permiss
   assert.ok(src.indexOf("[E4 V2 SHADOW ERROR]") < start);
   const block = src.slice(start, end);
   assert.ok(block.includes("try {") && block.includes("catch (err)"));
-  assert.ok(block.includes('process.env.ENGINE3_SHADOW_ENABLED !== "NO"'));
+  assert.ok(block.includes("engine3ShadowEnabled(process.env)"));
+  assert.ok(block.includes("runEngine3ShadowCycle("));
   assert.ok(!/permission\b|engine6|allowed\s*=|paperScalpReaction\s*=/.test(block.replace(/for permission/g, "")));
 });
 
@@ -497,4 +587,131 @@ test("shadow store round-trips its own state and rejects anything else", () => {
   assert.deepEqual(back.state, JSON.parse(JSON.stringify(state)));
   assert.equal(saveEngine3ShadowState({ state: { bogus: true }, filePath: file }).saved, false);
   assert.equal(loadEngine3ShadowState({ filePath: file + ".missing" }).found, false);
+});
+
+// ---------------------------------------------------------------- health, logging, kill switch, cold start
+
+const cycleArgs = () => {
+  const b1 = bars1mFrom(scenarioCloses());
+  return { engine26LocationCandidate: candidate(), engine26ReactionHandoff: handoff(), bars1m: b1, bars5m: bars5mFrom(b1), evaluationTimeMs: T0 + 100 * M + 30000 };
+};
+
+test("health (Sentinel #3): a healthy cycle publishes ok health and logs nothing", () => {
+  resetEngine3ShadowLogLimiter();
+  const lines = [];
+  let saved = null;
+  const r = runEngine3ShadowCycle({
+    args: cycleArgs(), load: () => ({ found: false, state: null, reasonCode: "NO_STATE" }),
+    save: ({ state }) => { saved = state; return { saved: true, reasonCode: "STATE_SAVED" }; },
+    logger: (l) => lines.push(l), nowMs: 1000,
+  });
+  assert.deepEqual(lines, []);
+  assert.equal(r.output.health.ok, true);
+  assert.equal(r.output.health.lastError, null);
+  assert.equal(r.output.health.stateLoaded, false);
+  assert.equal(r.output.health.stateSaved, true);
+  assert.ok(saved);
+  assert.equal(r.output.ok, true);
+});
+
+test("health: a save failure is logged with the [E3 SHADOW ERROR] prefix, rate-limited to once a minute, and published", () => {
+  resetEngine3ShadowLogLimiter();
+  const lines = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e3s-bad-"));
+  const blocker = path.join(dir, "not-a-dir");
+  fs.writeFileSync(blocker, "x");
+  const bad = path.join(blocker, "state.json"); // parent is a file: mkdir/write fail
+  const go = (nowMs, evalOffset) => runEngine3ShadowCycle({
+    args: { ...cycleArgs(), evaluationTimeMs: T0 + 100 * M + evalOffset },
+    load: () => loadEngine3ShadowState({ filePath: bad }),
+    save: ({ state }) => saveEngine3ShadowState({ state, filePath: bad }),
+    logger: (l) => lines.push(l), nowMs,
+  });
+  const a = go(0, 1000);
+  assert.equal(a.output.health.ok, false);
+  assert.equal(a.output.health.stateSaved, false);
+  assert.equal(a.output.health.stateSaveReason, "STATE_SAVE_FAILED");
+  assert.match(a.output.health.lastError, /STATE_SAVE_FAILED/);
+  assert.equal(lines.length, 1);
+  assert.ok(lines[0].startsWith(ENGINE3_SHADOW_LOG_PREFIX));
+  go(30000, 2000); // within a minute: not logged again
+  assert.equal(lines.length, 1);
+  go(61000, 3000); // a minute later: logged again
+  assert.equal(lines.length, 2);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("health: shadow error, load throw and logger throw never throw; error is logged and published", () => {
+  resetEngine3ShadowLogLimiter();
+  const lines = [];
+  let saveCalls = 0;
+  const poisoned = [{ get time() { throw new Error("boom"); } }];
+  const r = runEngine3ShadowCycle({
+    args: { ...cycleArgs(), bars1m: poisoned },
+    load: () => { throw new Error("disk gone"); },
+    save: () => { saveCalls += 1; return { saved: true, reasonCode: "STATE_SAVED" }; },
+    logger: (l) => lines.push(l), nowMs: 5,
+  });
+  assert.equal(r.output.ok, false);
+  assert.equal(r.output.entryEligible, false);
+  assert.equal(r.output.health.ok, false);
+  assert.match(r.output.health.lastError, /disk gone/);
+  assert.match(r.output.health.lastError, /boom/);
+  assert.equal(saveCalls, 0, "a failed build never overwrites stored state");
+  assert.equal(lines.length, 1);
+  resetEngine3ShadowLogLimiter();
+  assert.doesNotThrow(() => runEngine3ShadowCycle({
+    args: { ...cycleArgs(), bars1m: poisoned }, load: () => ({ found: false, reasonCode: "NO_STATE" }),
+    logger: () => { throw new Error("stderr closed"); },
+  }));
+  assert.doesNotThrow(() => runEngine3ShadowCycle({ args: null, load: () => null, save: () => null, logger: () => {} }));
+});
+
+test("health: a corrupt state file is reported (stateLoaded=false, reason STATE_READ_FAILED)", () => {
+  resetEngine3ShadowLogLimiter();
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e3s-corrupt-")), "state.json");
+  fs.writeFileSync(file, "{not json");
+  const lines = [];
+  const r = runEngine3ShadowCycle({
+    args: cycleArgs(), load: () => loadEngine3ShadowState({ filePath: file }),
+    save: ({ state }) => saveEngine3ShadowState({ state, filePath: file }), logger: (l) => lines.push(l), nowMs: 9,
+  });
+  assert.equal(r.output.health.stateLoaded, false);
+  assert.equal(r.output.health.stateLoadReason, "STATE_READ_FAILED");
+  assert.equal(r.output.health.stateSaved, true);
+  assert.equal(r.output.health.ok, false);
+  assert.equal(lines.length, 1);
+});
+
+test("kill switch accepts no/false/off/0 in any case; anything else keeps the shadow on", () => {
+  for (const v of ["NO", "no", "No", " false ", "FALSE", "off", "Off", "0"]) assert.equal(engine3ShadowEnabled({ ENGINE3_SHADOW_ENABLED: v }), false, v);
+  for (const v of [undefined, "", "YES", "yes", "1", "true", "on"]) assert.equal(engine3ShadowEnabled({ ENGINE3_SHADOW_ENABLED: v }), true, String(v));
+  assert.equal(engine3ShadowEnabled({}), true);
+});
+
+test("store: a failed write leaves no temp file behind", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e3s-tmp-"));
+  const target = path.join(dir, "state.json");
+  fs.mkdirSync(target); // a directory where the file should be: rename fails
+  const b1 = bars1mFrom(scenarioCloses());
+  const { state } = walk({ b1, from: 88, to: 100 });
+  assert.equal(saveEngine3ShadowState({ state, filePath: target }).saved, false);
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("cold start: the first visit also gets the approach-side tolerance (Sentinel #7)", () => {
+  // 40 completed bars above the zone, then a touch 5 pts above the top
+  // (inside the 6-pt tolerance only). Lookback is 30 bars, so the bar before
+  // the window seeds the approach side.
+  const bars = [];
+  for (let k = 0; k < 40; k++) bars.push(bar(k, 7060, 7061, 7055, 7056));
+  bars.push(bar(40, 7056, 7056, 7045, 7046));
+  const r = ep(null, bars, T0 + 41 * M);
+  assert.equal(r.view.active, true);
+  assert.equal(r.view.approachSide, "ABOVE");
+  assert.deepEqual(r.view.band, { low: LO, high: HI + 6, approachSide: "ABOVE" });
+  // First bar of the window itself touching: its open gives the side.
+  const solo = ep(null, [bar(0, 7056, 7056, 7045, 7046)], T0 + M);
+  assert.equal(solo.view.approachSide, "ABOVE");
 });

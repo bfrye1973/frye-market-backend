@@ -28,13 +28,16 @@ export function loadEngine3ShadowState({ filePath = defaultFile() } = {}) {
 
 export function saveEngine3ShadowState({ state, filePath = defaultFile() } = {}) {
   if (!valid(state)) return { saved: false, reasonCode: "STATE_NOT_VALID" };
+  let tmp = null;
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ state }), "utf8");
     fs.renameSync(tmp, filePath);
     return { saved: true, reasonCode: "STATE_SAVED" };
   } catch {
+    // Never leave a temp file behind (e.g. disk full mid-write).
+    if (tmp) { try { fs.unlinkSync(tmp); } catch { /* already gone */ } }
     return { saved: false, reasonCode: "STATE_SAVE_FAILED" };
   }
 }

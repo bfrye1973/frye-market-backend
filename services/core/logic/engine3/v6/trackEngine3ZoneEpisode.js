@@ -2,8 +2,12 @@
 //
 // One episode = one visit to ONE authorized Engine 26 zone: from the first
 // completed 1m bar that touches the zone (incl. the owner's 15% approach-side
-// tolerance) until a completed 1m bar closes outside that band, Engine 26
+// tolerance) until a completed 1m bar closes outside that band, the as-of price
+// is outside that band (Lead decision, PR #466: leaving the band ends the visit
+// at once; a return is a NEW visit that starts NEUTRAL), Engine 26
 // authorization is lost, the candidate/zone identity changes, or a session gap.
+// A visit that ended on the as-of price can only be followed by a visit whose
+// first bar starts at or after that exit instant (fresh evidence only).
 // Identity = candidate + zone + visit (start time of the first touching bar).
 //
 // No lookahead: only bars whose close time is <= evaluationTimeMs are used.
@@ -108,6 +112,15 @@ function closeEpisode(active, atMs, reason, exitSide = null) {
   };
 }
 
+// Approach side for a new visit: last completed close outside the zone; else the
+// side price left on (as-of exit); else the touching bar's own open.
+function approachFor(state, b, g) {
+  if (state.lastCloseSide === "ABOVE" || state.lastCloseSide === "BELOW") return state.lastCloseSide;
+  if (state.exitApproachSide === "ABOVE" || state.exitApproachSide === "BELOW") return state.exitApproachSide;
+  const openSide = sideOfClose(b.open, g);
+  return openSide === "INSIDE" ? "UNKNOWN" : openSide;
+}
+
 export function trackEngine3ZoneEpisode({
   priorState = null,
   candidateId = null,
@@ -140,6 +153,7 @@ export function trackEngine3ZoneEpisode({
     state = {
       schema: STATE_SCHEMA, identityKey, candidateId: ids?.candidateId ?? null, zoneId: ids?.zoneId ?? null,
       lastProcessedCloseMs: null, lastCloseSide: null, visitCount: 0, active: null,
+      noRestartBeforeMs: null, exitApproachSide: null,
     };
   }
   state.lastExit = lastExit;
@@ -155,9 +169,15 @@ export function trackEngine3ZoneEpisode({
   // Bars not yet processed for this identity. A rewound/duplicate evaluation
   // sees no new bars and changes nothing.
   const all = normalizeCompleted1mBars(bars1m, now, config.input.maxBars1m);
-  let fresh = state.lastProcessedCloseMs === null
+  const coldStart = state.lastProcessedCloseMs === null;
+  let fresh = coldStart
     ? all.slice(-config.episode.initialLookbackBars)
     : all.filter((b) => b.closeTimeMs > state.lastProcessedCloseMs);
+  if (coldStart && fresh.length && all.length > fresh.length) {
+    // Cold start: the last completed bar before the lookback window seeds the
+    // approach side, so the first visit also gets the approach-side tolerance.
+    state.lastCloseSide = sideOfClose(all[all.length - fresh.length - 1].close, g);
+  }
   if (fresh.length > config.episode.maxNewBarsPerCycle) {
     fresh = fresh.slice(-config.episode.maxNewBarsPerCycle);
     reasonCodes.push("NEW_BARS_TRUNCATED_TO_BOUND");
@@ -175,10 +195,13 @@ export function trackEngine3ZoneEpisode({
       state.active = null;
       reasonCodes.push("EPISODE_ENDED_SESSION_GAP");
     }
-    if (!state.active && authorized) {
-      const approach = state.lastCloseSide === "ABOVE" || state.lastCloseSide === "BELOW" ? state.lastCloseSide : "UNKNOWN";
+    const restartAllowed = num(state.noRestartBeforeMs) === null || b.startMs >= state.noRestartBeforeMs;
+    if (!state.active && authorized && restartAllowed) {
+      const approach = approachFor(state, b, g);
       const band = bandFor(g, approach);
       if (b.high >= band.low && b.low <= band.high) {
+        state.noRestartBeforeMs = null;
+        state.exitApproachSide = null;
         state.visitCount += 1;
         state.active = {
           episodeId: `${ids.candidateId}|${ids.zoneId}|${new Date(b.startMs).toISOString()}`,
@@ -217,6 +240,16 @@ export function trackEngine3ZoneEpisode({
   }
 
   const asOf = resolveAsOfPrice({ currentPrice, bars1m, evaluationTimeMs: now });
+  // As-of exit: price outside the band right now ends the visit at once.
+  if (state.active && asOf.price !== null && !insideBand(asOf.price, state.active.band)) {
+    const a = state.active;
+    const exitSide = asOf.price > a.band.high ? "ABOVE" : "BELOW";
+    state.lastExit = closeEpisode(a, now, "PRICE_OUTSIDE_BAND_AS_OF", exitSide);
+    state.active = null;
+    state.noRestartBeforeMs = now;
+    state.exitApproachSide = exitSide;
+    reasonCodes.push("EPISODE_ENDED_PRICE_OUTSIDE_BAND_AS_OF");
+  }
   return finish(state, g, now, asOf, reasonCodes, { newBars: fresh.length });
 }
 

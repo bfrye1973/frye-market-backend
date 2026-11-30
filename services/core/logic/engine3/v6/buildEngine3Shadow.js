@@ -121,17 +121,30 @@ function core({
   if (ep.active && priorReducer?.episodeId && !sameVisit) reasonCodes.push("NEW_VISIT_REDUCER_RESET");
 
   let fixture = null;
+  let preVisitExcluded = null;
   if (ep.active && authorized) {
     // Evidence clock = the later of the visit start and Engine 26 authorization:
     // no pre-visit bar can confirm anything in this visit.
     const authMs = Date.parse(handoff?.engine3AuthorizationStartedAt ?? candidate?.engine3AuthorizationStartedAt ?? "");
     const clockMs = Number.isFinite(authMs) ? Math.max(authMs, ep.startedAtMs) : ep.startedAtMs;
+    // A bar that started before the visit clock is pre-visit price action even if
+    // it closes after it (e.g. the 10:00-10:05 bar for a 10:03 visit). Drop such
+    // straddling bars here, in the shadow layer, so #389's evidence (which keeps
+    // closeTimeMs > start) only sees bars that start at/after the clock. Bars that
+    // closed before the clock stay: #389 uses them only for the ATR at activation.
+    const straddles = (b, durMs) => b.time * 1000 < clockMs && b.time * 1000 + durMs > clockMs;
+    const visitOne = one.filter((b) => !straddles(b, 60000));
+    const visitFive = five.filter((b) => !straddles(b, 300000));
+    const droppedPreVisit5m = five.length - visitFive.length;
+    const droppedPreVisit1m = one.length - visitOne.length;
+    if (droppedPreVisit5m || droppedPreVisit1m) reasonCodes.push("PRE_VISIT_STRADDLING_BARS_EXCLUDED");
+    preVisitExcluded = { bars5m: droppedPreVisit5m, bars1m: droppedPreVisit1m, evidenceClock: new Date(clockMs).toISOString() };
     fixture = runEngine3V6ResearchFixture({
       normalizedZoneInput: normalized,
       engine26LocationCandidate: candidate,
       engine26ReactionHandoff: { ...(handoff || {}), engine3AuthorizationStartedAt: new Date(clockMs).toISOString() },
-      bars1m: one,
-      bars5m: five,
+      bars1m: visitOne,
+      bars5m: visitFive,
       evaluationTimeMs: now,
       priorShadow: reducerState,
       v5: { canonical: { canonical: { direction: dir(v5Direction) } } },
@@ -141,7 +154,13 @@ function core({
   }
 
   const priorVisitDirection = sameVisit ? dir(priorReducer?.state?.canonicalDirection) : "NEUTRAL";
-  let direction = dir(fixture?.shadow?.canonicalDirection ?? (ep.active ? "NEUTRAL" : prior?.directionView?.direction));
+  // Outside a visit the last direction is kept as a diagnostic ONLY for the same
+  // candidate + zone identity. A zone/candidate change or no candidate resets it.
+  const identityKey = tracked.state?.identityKey ?? null;
+  const sameIdentity = Boolean(identityKey && prior?.directionView?.identityKey === identityKey);
+  const carried = sameIdentity ? dir(prior?.directionView?.direction) : "NEUTRAL";
+  if (!ep.active && !sameIdentity && dir(prior?.directionView?.direction) !== "NEUTRAL") reasonCodes.push("DIRECTION_RESET_IDENTITY_CHANGED");
+  let direction = dir(fixture?.shadow?.canonicalDirection ?? (ep.active ? "NEUTRAL" : carried));
   // Belt-and-braces: never LONG -> SHORT (or back) inside one evaluation.
   if (fixture && priorVisitDirection !== "NEUTRAL" && direction !== "NEUTRAL" && direction !== priorVisitDirection) {
     direction = "NEUTRAL";
@@ -178,6 +197,7 @@ function core({
     observedQuality: fixture?.causal?.control?.quality ?? null,
     causalControlQualified: fixture?.causal?.qualified === true,
     postActivationBars5m: fixture?.causal?.postActivationBars5m ?? null,
+    preVisitBarsExcluded: preVisitExcluded,
     reducerReasonCodes: fixture?.shadow?.reasonCodes ?? [],
     v5Direction: dir(v5Direction),
   };
@@ -242,7 +262,7 @@ function core({
     lastEvaluatedAtMs: now,
     episodeState: tracked.state,
     reducer: ep.active && reducerState ? { episodeId: ep.episodeId, state: reducerState } : (ep.active ? null : priorReducer),
-    directionView: { direction },
+    directionView: { direction, identityKey },
     lastOutput: output,
   };
   return { output, nextState };
