@@ -67,7 +67,7 @@ test("owner 2026-11-30 hand read: expanded flat, A 117.00, B 130.8%, C targets, 
   assert.deepEqual(flat.targets.map(t => [t.ratio, t.price]),
     [[1, 7259.50], [1.272, 7227.75], [1.618, 7187.25], [2, 7142.50]]);
   assert.deepEqual(flat.invalidation, { price: 7005.25, side: "BELOW", rule: "W2_BEYOND_W1_ORIGIN",
-    note: "As W2: may not go beyond W1 origin" });
+    kind: "RULE_BREAK", note: "As W2: may not go beyond W1 origin" });
   // Zigzag and regular flat rejected because B went beyond A's start.
   const rej = Object.fromEntries(s.rejectedCounts.filter(c => c.family === "CORRECTION").map(c => [c.pattern, c.rule]));
   assert.equal(rej.ZIGZAG, "ZIGZAG_B_BEYOND_A_START");
@@ -195,4 +195,131 @@ test("currentWavelength carries scannerShadow only when bars are available", () 
   assert.ok(withBars.scannerShadow.validCounts.some(c => c.pattern === "EXPANDED_FLAT"));
   const noBars = buildCurrentWavelength({ evaluationTimeMs: endMs(ownerBars) });
   assert.equal(noBars.scannerShadow, null);
+});
+
+// ---- review fixes (PR #452 HOLD @ 8f70a3c) ----
+const legsOk = pts => pts.every((p, i) => i === 0 ||
+  (p.type !== pts[i - 1].type && (p.type === "HIGH" ? p.price > pts[i - 1].price : p.price < pts[i - 1].price)));
+
+test("B1: reviewer case H7069 L6998 H6987 L6970.75 H7030 -> wrong-way high dropped", () => {
+  const hl = [[7050,7045],[7055,7048],[7060,7052],[7069,7058],[7062,7040],[7045,7025],[7030,7010],
+    [7012,7004],[7006,6998],[7008,7000],[7010,7001],[7009,7002],
+    [7000,6984],[6985,6978],[6984,6976],[6983,6975],[6987,6977],[6984,6972],[6980,6970.75],[6979,6971],[6985,6975],[6995,6980],
+    [7005,6990],[7015,7000],[7030,7010],[7020,7008],[7018,7006],[7016,7004],[7014,7002]];
+  const bars = hl.map(([h, l], i) => ({ t: BASE + i * SEC, o: (h + l) / 2, h, l, c: (h + l) / 2 }));
+  const s = buildEngine22ScannerShadowV1({ bars, evaluationTimeMs: endMs(bars), degree: "submicro" });
+  assert.deepEqual(s.pivots.map(p => p.type[0] + p.price), ["H7069", "L6970.75", "H7030"]);
+  assert.ok(legsOk(s.pivots));
+  for (const c of s.validCounts) assert.ok(legsOk(c.anchors), c.id);
+  assert.ok(!s.validCounts.some(c => c.pattern === "EXPANDED_FLAT"));
+});
+
+test("B1: enumerateCounts guard rejects a wrong-way leg instead of counting it", () => {
+  const r = enumerateCounts({ pivots: pv([["HIGH", 7069], ["LOW", 6998], ["HIGH", 6987], ["LOW", 6970.75], ["HIGH", 7030]]) });
+  assert.equal(r.validCounts.length, 0);
+  // Every candidate that contains the inverted leg L6998 -> H6987 is stopped by the guard.
+  const withInverted = r.rejectedCounts.filter(c => c.anchors.some(a => a.price === 6987) && c.anchors.some(a => a.price === 6998));
+  assert.ok(withInverted.length >= 4);
+  assert.ok(withInverted.every(c => c.rule === "LEG_WRONG_DIRECTION"));
+});
+
+test("B1 property: random walks never produce a wrong-way pivot leg or a valid count on one", () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    let x = seed;
+    const rnd = () => { x = (x * 1103515245 + 12345) % 2147483648; return x / 2147483648; };
+    let p = 7000; const bars = [];
+    for (let i = 0; i < 300; i++) {
+      const o = p; p += (rnd() - 0.5) * 12 + (rnd() < 0.05 ? (rnd() - 0.5) * 60 : 0);
+      const h = tick(Math.max(o, p) + rnd() * 4), l = tick(Math.min(o, p) - rnd() * 4);
+      bars.push({ t: BASE + i * SEC, o: tick(o), h: Math.max(h, tick(o), tick(p)), l: Math.min(l, tick(o), tick(p)), c: tick(p) });
+    }
+    const now = endMs(bars);
+    for (const minSwingPts of [0, 10]) {
+      const r = findWickPivots({ bars, evaluationTimeMs: now, rule: { type: "BARS", left: 3, right: 3, minSwingPts } });
+      assert.ok(legsOk(r.pivots), `seed ${seed} minSwing ${minSwingPts}`);
+      const s = buildEngine22ScannerShadowV1({ bars, evaluationTimeMs: now, pivotRule: { minSwingPts } });
+      for (const c of s.validCounts || []) assert.ok(legsOk(c.anchors), `seed ${seed} ${c.id}`);
+    }
+  }
+});
+
+test("S1: diagonal W4 beyond the W2 end is rejected; diagonal invalidation is the W2 end", () => {
+  const broken = enumerateCounts({ pivots: pv([["LOW", 100], ["HIGH", 150], ["LOW", 120], ["HIGH", 170], ["LOW", 110]]) });
+  assert.equal(broken.rejectedCounts.find(c => c.pattern === "DIAGONAL").rule, "DIAGONAL_W4_BEYOND_W2_END");
+  assert.ok(!broken.validCounts.some(c => c.pattern === "DIAGONAL"));
+  const ok = enumerateCounts({ pivots: pv([["LOW", 100], ["HIGH", 150], ["LOW", 120], ["HIGH", 170], ["LOW", 130]]) });
+  const d = ok.validCounts.find(c => c.pattern === "DIAGONAL");
+  assert.deepEqual([d.invalidation.price, d.invalidation.side, d.invalidation.rule], [120, "BELOW", "DIAGONAL_W4_BEYOND_W2_END"]);
+  const touch = enumerateCounts({ pivots: pv([["LOW", 100], ["HIGH", 150], ["LOW", 120], ["HIGH", 170], ["LOW", 120]]) });
+  assert.ok(touch.validCounts.some(c => c.pattern === "DIAGONAL")); // exact touch of W2 end allowed
+});
+
+test("S2: exact touch allowed, trading through breaks (W2/origin, W4/W1 end, live bars)", () => {
+  // W2 exactly at W1 origin: valid; one tick through: rejected.
+  assert.ok(enumerateCounts({ pivots: pv([["LOW", 100], ["HIGH", 150], ["LOW", 100]]) }).validCounts.some(c => c.pattern === "IMPULSE_PARTIAL_2"));
+  assert.equal(enumerateCounts({ pivots: pv([["LOW", 100], ["HIGH", 150], ["LOW", 99.75]]) })
+    .rejectedCounts.find(c => c.pattern === "IMPULSE_PARTIAL_2").rule, "W2_BEYOND_W1_ORIGIN");
+  // Down mirror.
+  assert.ok(enumerateCounts({ pivots: pv([["HIGH", 200], ["LOW", 150], ["HIGH", 200]]) }).validCounts.some(c => c.pattern === "IMPULSE_PARTIAL_2"));
+  // W4 pivot exactly at W1 end: impulse valid (not overlap), diagonal not used.
+  const w4touch = enumerateCounts({ pivots: pv([["LOW", 100], ["HIGH", 150], ["LOW", 120], ["HIGH", 200], ["LOW", 150]]) });
+  assert.ok(w4touch.validCounts.some(c => c.pattern === "IMPULSE"));
+  assert.equal(w4touch.rejectedCounts.find(c => c.pattern === "DIAGONAL").rule, "DIAGONAL_REQUIRES_OVERLAP");
+  const w4thru = enumerateCounts({ pivots: pv([["LOW", 100], ["HIGH", 150], ["LOW", 120], ["HIGH", 200], ["LOW", 149.75]]) });
+  assert.equal(w4thru.rejectedCounts.find(c => c.pattern === "IMPULSE").rule, "W4_OVERLAPS_W1");
+  // Live bar after the 1-2-3: touching W1 end keeps it; trading through breaks it. Same as the pivot case.
+  const p123 = pv([["LOW", 100], ["HIGH", 150], ["LOW", 120], ["HIGH", 200]]);
+  assert.ok(enumerateCounts({ pivots: p123, afterLastPivot: { high: 200, low: 150 } }).validCounts.some(c => c.pattern === "IMPULSE_PARTIAL_3"));
+  assert.equal(enumerateCounts({ pivots: p123, afterLastPivot: { high: 200, low: 149.75 } })
+    .rejectedCounts.find(c => c.pattern === "IMPULSE_PARTIAL_3").rule, "PRICE_BROKE_INVALIDATION");
+  // Live bar vs W1 origin for the owner expanded flat.
+  const own = pv([["LOW", 7005.25], ["HIGH", 7340.50], ["LOW", 7223.50], ["HIGH", 7376.50]]);
+  assert.ok(enumerateCounts({ pivots: own, afterLastPivot: { high: 7376.5, low: 7005.25 } }).validCounts.some(c => c.pattern === "EXPANDED_FLAT"));
+  assert.ok(!enumerateCounts({ pivots: own, afterLastPivot: { high: 7376.5, low: 7005 } }).validCounts.some(c => c.pattern === "EXPANDED_FLAT"));
+});
+
+test("S3: a 60-second gap does not shrink the bar length (no forming bar counted as closed)", () => {
+  const bars = Array.from({ length: 20 }, (_, i) => ({ t: BASE + i * SEC, o: 100 + i, h: 101 + i, l: 99 + i, c: 100.5 + i }));
+  bars[19] = { ...bars[19], t: bars[18].t + 60 }; // irregular bar
+  const now = (bars[19].t + 120) * 1000; // 2 minutes into the last bar
+  const r = findWickPivots({ bars, evaluationTimeMs: now });
+  assert.equal(r.barSeconds, 300);
+  assert.equal(r.closedBarCount, 18); // bar 18 still forming (300 s), bar 19 forming
+  const s = buildEngine22ScannerShadowV1({ bars, evaluationTimeMs: now });
+  assert.equal(s.barSeconds, 300);
+  assert.equal(s.closedBarCount, 18);
+});
+
+test("minor: completed five carries W5_EXTENDS as COUNT_CHANGE, reported under its own rule", () => {
+  const five = pv([["LOW", 100], ["HIGH", 200], ["LOW", 150], ["HIGH", 300], ["LOW", 250], ["HIGH", 360]]);
+  const c = enumerateCounts({ pivots: five }).validCounts.find(x => x.pattern === "IMPULSE" && x.stage === "1-2-3-4-5 complete");
+  assert.deepEqual([c.invalidation.rule, c.invalidation.kind, c.invalidation.side], ["W5_EXTENDS", "COUNT_CHANGE", "ABOVE"]);
+  const ext = enumerateCounts({ pivots: five, afterLastPivot: { high: 361, low: 340 } })
+    .rejectedCounts.find(x => x.pattern === "IMPULSE" && x.stage === "1-2-3-4-5 complete");
+  assert.equal(ext.rule, "W5_EXTENDS");
+  assert.equal(ext.rulesBroken[0].ruleType, "COUNT_CHANGE");
+});
+
+test("minor: zigzag B capped at 99.9% of A; B exactly at A start is not a zigzag", () => {
+  const at = enumerateCounts({ pivots: pv([["LOW", 100], ["HIGH", 200], ["LOW", 100.25], ["HIGH", 200]]) });
+  assert.equal(at.rejectedCounts.find(c => c.pattern === "ZIGZAG").rule, "ZIGZAG_B_RETRACE_ABOVE_99_9_PCT");
+  assert.ok(at.validCounts.some(c => c.pattern === "REGULAR_FLAT"));
+  const just = enumerateCounts({ pivots: pv([["LOW", 0.25], ["HIGH", 1000], ["LOW", 500], ["HIGH", 999.5]]) }); // B = 99.9%
+  assert.ok(just.validCounts.some(c => c.pattern === "ZIGZAG"));
+});
+
+test("minor: W3 tied for shortest is allowed", () => {
+  const tie = enumerateCounts({ pivots: pv([["LOW", 100], ["HIGH", 150], ["LOW", 130], ["HIGH", 180], ["LOW", 160], ["HIGH", 230]]) });
+  assert.ok(tie.validCounts.some(c => c.pattern === "IMPULSE" && c.stage === "1-2-3-4-5 complete"));
+});
+
+test("minor: output carries at most the last 20 pivots", () => {
+  const pts = [{ price: 7000 }];
+  for (let i = 0; i < 30; i++) pts.push({ price: i % 2 ? 7000 - i : 7100 + i, pivot: i % 2 ? "LOW" : "HIGH" });
+  pts.push({ price: 7050 });
+  const bars = barsFromSwings(pts, 5);
+  const s = buildEngine22ScannerShadowV1({ bars, evaluationTimeMs: endMs(bars), pivotRule: { minSwingPts: 0 } });
+  assert.ok(s.pivotCountTotal > 20);
+  assert.equal(s.pivots.length, 20);
+  assert.equal(s.pivots.at(-1).price, 7000 - 29);
 });

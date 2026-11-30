@@ -2,7 +2,8 @@
 // Every candidate ends at the latest confirmed pivot. Valid counts are ALL listed (no winner);
 // rejected counts carry the rule(s) they broke. Research only.
 import {
-  reject, beyond, checkW2, checkW3BeyondW1, checkW4Overlap, checkW3NotShortest, REGULAR_FLAT_MIN_B_RATIO,
+  reject, beyond, checkW2, checkW3BeyondW1, checkW4Overlap, checkW3NotShortest, checkDiagonalW4,
+  checkLegDirections, REGULAR_FLAT_MIN_B_RATIO, ZIGZAG_MAX_B_RATIO,
 } from "./rules.js";
 import { tick, projections, RATIOS } from "./targets.js";
 
@@ -12,7 +13,7 @@ const anchor = (label, p) => ({ label, price: p.price, type: p.type, t: p.t, tim
 const idOf = (pattern, pts) => `${pattern}@${pts.map(p => p.price).join(">")}`;
 
 function invalidation(price, dir, rule, note) {
-  return { price: tick(price), side: sideFor(dir), rule, note };
+  return { price: tick(price), side: sideFor(dir), rule, kind: "RULE_BREAK", note };
 }
 
 const IMPULSE_LABELS = ["W1 origin", "W1 end", "W2 end", "W3 end", "W4 end", "W5 end"];
@@ -27,6 +28,7 @@ function impulseCandidates(pts) {
   if (legs >= 3) common.push(checkW3BeyondW1(P[1], P[3], dir));
   if (legs >= 5) common.push(checkW3NotShortest(l1, l3, l5));
   const overlap = legs >= 4 ? checkW4Overlap(P[1], P[4], dir) : null;
+  const diagW4 = legs >= 4 ? checkDiagonalW4(P[2], P[4], dir) : null;
   const anchors = pts.map((p, i) => anchor(IMPULSE_LABELS[i], p));
   const lengths = { w1: l1, w2: len(P[1], P[2]) };
   if (legs >= 3) lengths.w3 = l3;
@@ -50,17 +52,18 @@ function impulseCandidates(pts) {
     } else if (legs === 4) {
       nextWave = "W5";
       inv = diagonal
-        ? invalidation(P[0], dir, "W2_BEYOND_W1_ORIGIN", "Diagonal: structure origin (diagonal guidelines not enforced)")
+        ? invalidation(P[2], dir, "DIAGONAL_W4_BEYOND_W2_END", "Diagonal: W4 may not go beyond the W2 end")
         : invalidation(P[1], dir, "W4_OVERLAPS_W1", "W4 may not enter W1 territory");
       targets = projections({ from: P[4], length: l1, ratios: RATIOS.W5_FROM_W4, dir, basis: "W5 = W4 end + W1 x ratio", invalidation: inv });
       if (l3 < l1) {
-        extra.push({ price: tick(P[4] + dir * l3), side: dir > 0 ? "ABOVE" : "BELOW", rule: "W3_SHORTEST",
+        extra.push({ price: tick(P[4] + dir * l3), side: dir > 0 ? "ABOVE" : "BELOW", rule: "W3_SHORTEST", kind: "RULE_BREAK",
           note: "W5 longer than W3 would make W3 the shortest" });
         targets = targets.map(t => (dir > 0 ? t.price > P[4] + l3 : t.price < P[4] - l3) ? { ...t, breaksW3NotShortest: true } : t);
       }
     } else {
       nextWave = "CORRECTION_OF_1_5";
-      inv = { price: P[5], side: dir > 0 ? "ABOVE" : "BELOW", rule: "W5_EXTENDS", note: "Beyond the W5 end: W5 still extending" };
+      inv = { price: P[5], side: dir > 0 ? "ABOVE" : "BELOW", rule: "W5_EXTENDS", kind: "COUNT_CHANGE",
+        note: "Not a rule break: beyond the W5 end, W5 is still extending and the count changes" };
       targets = projections({ from: P[5], length: len(P[0], P[5]), ratios: RATIOS.RETRACE_COMPLETE, dir: -dir, basis: "Retrace of W1 origin -> W5 end" });
     }
     const count = { ...base, nextWave, invalidation: inv, additionalInvalidations: extra, constraints, targets };
@@ -72,7 +75,8 @@ function impulseCandidates(pts) {
   const commonBroken = common.filter(Boolean);
   out.push(build(legs >= 4 ? "IMPULSE" : `IMPULSE_PARTIAL_${legs}`, false, [...commonBroken, ...(overlap ? [overlap] : [])]));
   if (legs >= 4) {
-    out.push(build("DIAGONAL", true, overlap ? commonBroken : [reject("DIAGONAL_REQUIRES_OVERLAP", { w1End: P[1], w4End: P[4] }), ...commonBroken]));
+    const diagBroken = [...(overlap ? [] : [reject("DIAGONAL_REQUIRES_OVERLAP", { w1End: P[1], w4End: P[4] })]), ...commonBroken, ...(diagW4 ? [diagW4] : [])];
+    out.push(build("DIAGONAL", true, diagBroken));
   }
   return out;
 }
@@ -93,7 +97,8 @@ function correctionCandidates(pts) {
 
   const patterns = [
     ["ZIGZAG", RATIOS.ZIGZAG_C, [
-      bBeyondAStart && reject("ZIGZAG_B_BEYOND_A_START", { aStart: P[1], bEnd: P[3] }),
+      bBeyondAStart ? reject("ZIGZAG_B_BEYOND_A_START", { aStart: P[1], bEnd: P[3] })
+        : !(bRatio <= ZIGZAG_MAX_B_RATIO) && reject("ZIGZAG_B_RETRACE_ABOVE_99_9_PCT", { aStart: P[1], bEnd: P[3], bRatioOfA: bRatio }),
       complete && !cBeyondAEnd && reject("ZIGZAG_C_NOT_BEYOND_A_END", { aEnd: P[2], cEnd: P[4] }),
     ]],
     ["REGULAR_FLAT", RATIOS.REGULAR_FLAT_C, [
@@ -130,8 +135,10 @@ function brokenAlready(count, after) {
   if (!after) return null;
   for (const inv of [count.invalidation, ...(count.additionalInvalidations || [])]) {
     if (!inv || !Number.isFinite(inv.price)) continue;
-    if (inv.side === "BELOW" && after.low < inv.price) return reject("PRICE_BROKE_INVALIDATION", { invalidation: inv, observed: after.low });
-    if (inv.side === "ABOVE" && after.high > inv.price) return reject("PRICE_BROKE_INVALIDATION", { invalidation: inv, observed: after.high });
+    // Exact touch allowed; trading through breaks. COUNT_CHANGE is reported under its own rule.
+    const rule = inv.kind === "COUNT_CHANGE" ? inv.rule : "PRICE_BROKE_INVALIDATION";
+    if (inv.side === "BELOW" && after.low < inv.price) return reject(rule, { invalidation: inv, observed: after.low });
+    if (inv.side === "ABOVE" && after.high > inv.price) return reject(rule, { invalidation: inv, observed: after.high });
   }
   return null;
 }
@@ -141,9 +148,16 @@ function brokenAlready(count, after) {
 export function enumerateCounts({ pivots = [], afterLastPivot = null } = {}) {
   const results = [];
   const n = pivots.length;
-  for (let legs = 2; legs <= 5; legs++) if (n >= legs + 1) results.push(...impulseCandidates(pivots.slice(n - legs - 1)));
-  if (n >= 4) results.push(...correctionCandidates(pivots.slice(n - 4)));
-  if (n >= 5) results.push(...correctionCandidates(pivots.slice(n - 5)));
+  // Defensive guard: a candidate whose legs do not move in their labeled direction is never counted.
+  const add = (pts, fn) => {
+    const bad = checkLegDirections(pts);
+    if (!bad) { results.push(...fn(pts)); return; }
+    results.push({ valid: false, count: { id: idOf("LEG_GUARD", pts), family: "GUARD", pattern: "ANY",
+      anchors: pts.map(p => anchor(p.type, p)), rule: bad.rule, rulesBroken: [bad] } });
+  };
+  for (let legs = 2; legs <= 5; legs++) if (n >= legs + 1) add(pivots.slice(n - legs - 1), impulseCandidates);
+  if (n >= 4) add(pivots.slice(n - 4), correctionCandidates);
+  if (n >= 5) add(pivots.slice(n - 5), correctionCandidates);
   const validCounts = [], rejectedCounts = [];
   for (const r of results) {
     if (!r.valid) { rejectedCounts.push(r.count); continue; }

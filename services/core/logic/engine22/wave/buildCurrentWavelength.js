@@ -1396,7 +1396,7 @@ export function buildCurrentWavelength({
     // Owner Nov 29 Micro/Submicro W2 DOWN research (display only; legacy degrees untouched).
     ownerNov29LowerDegree:buildOwnerNov29LowerDegreeResearchV1({symbol,evaluationTimeMs}),
     // A1 scanner (issue #449): SCANNER PROPOSAL / UNCONFIRMED, shadow only, never throws.
-    scannerShadow:Array.isArray(microBars5m)&&microBars5m.length ? buildEngine22ScannerShadowV1({bars:microBars5m,evaluationTimeMs,degree:"submicro"}) : null,
+    scannerShadow:Array.isArray(microBars5m)&&microBars5m.length ? buildEngine22ScannerShadowV1({bars:microBars5m,evaluationTimeMs,degree:"submicro",barSeconds:300}) : null,
     alertsPreview: [], // Future Engine 13 integration only; no sends.
   };
 }

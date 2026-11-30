@@ -20,23 +20,20 @@ export function normalizeBar(bar) {
   return { t, o, h, l, c };
 }
 
-// Bar length in seconds: explicit, else the smallest positive gap between bars, else 300.
-export function inferBarSeconds(bars, explicit = null) {
-  if (Number.isFinite(explicit) && explicit > 0) return explicit;
-  let best = null;
-  for (let i = 1; i < bars.length; i++) {
-    const d = bars[i].t - bars[i - 1].t;
-    if (d > 0 && (best == null || d < best)) best = d;
-  }
-  return best || 300;
+// Bar length in seconds. Never inferred from gaps between bars: one irregular gap (e.g. a
+// session boundary) would make a forming bar look closed (lookahead). Default 300 (5m).
+export const DEFAULT_BAR_SECONDS = 300;
+export function resolveBarSeconds(explicit = null) {
+  const v = Number(explicit);
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_BAR_SECONDS;
 }
 
 // Sorted, de-duplicated, valid bars that have closed at evaluationTimeMs.
 export function closedBars(bars, evaluationTimeMs, barSeconds = null) {
-  if (!Array.isArray(bars)) return { bars: [], barSeconds: barSeconds || 300 };
+  if (!Array.isArray(bars)) return { bars: [], barSeconds: resolveBarSeconds(barSeconds) };
   const all = bars.map(normalizeBar).filter(Boolean).sort((a, b) => a.t - b.t)
     .filter((b, i, arr) => i === 0 || b.t > arr[i - 1].t);
-  const sec = inferBarSeconds(all, barSeconds);
+  const sec = resolveBarSeconds(barSeconds);
   const now = Number(evaluationTimeMs);
   if (!Number.isFinite(now)) return { bars: [], barSeconds: sec };
   return { bars: all.filter(b => (b.t + sec) * 1000 <= now), barSeconds: sec };
@@ -51,10 +48,15 @@ function pivot(type, bar, index, confirmBar, sec) {
   };
 }
 
-// Keep pivots alternating HIGH/LOW: of two same-type pivots in a row keep the more extreme.
-// Then drop swings smaller than minSwingPts (an opposite pivot closer than that is skipped).
+// Keep pivots alternating HIGH/LOW and moving the right way:
+// - two same-type pivots in a row: keep the more extreme one;
+// - an opposite pivot is kept only if it is beyond the last pivot in its own direction by at
+//   least minSwingPts (signed: a HIGH must be ABOVE the LOW before it, a LOW BELOW the HIGH
+//   before it). A wrong-way or too-small opposite pivot is dropped, so the more extreme
+//   same-type pivot that follows replaces the last one.
 function alternate(pivots, minSwingPts = 0) {
   const out = [];
+  const min = Math.max(0, Number(minSwingPts) || 0);
   for (const p of pivots) {
     const last = out.at(-1);
     if (!last) { out.push(p); continue; }
@@ -63,7 +65,8 @@ function alternate(pivots, minSwingPts = 0) {
       if (moreExtreme) out[out.length - 1] = p;
       continue;
     }
-    if (Math.abs(p.price - last.price) >= minSwingPts) out.push(p);
+    const signed = p.type === "HIGH" ? p.price - last.price : last.price - p.price;
+    if (signed > 0 && signed >= min) out.push(p);
   }
   return out;
 }

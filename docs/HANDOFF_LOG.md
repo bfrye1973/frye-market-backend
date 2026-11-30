@@ -64,3 +64,4 @@ Newest at the bottom. One short entry per work session.
 - Shadow only: `currentWavelength.scannerShadow` ("SCANNER PROPOSAL / UNCONFIRMED", noExecution, noPermissionCreated); null without bars; never throws. No card/UI change.
 - Owner 11/30 read reproduced in tests: expanded flat, A 117.00, B 130.8%, C 7259.50 / 7227.75 / 7187.25 / 7142.50, invalid below 7005.25.
 - Next: independent reviewer on the PR head; then A2 (scorer) and A3 (panel) can use the output shape.
+- Review HOLD @8f70a3c addressed: pivots alternate the right way (signed swing; wrong-way pivot dropped) + leg-direction guard in enumerateCounts; diagonal W4 bounded by W2 end; one exact-touch rule (touch allowed, through breaks); bar length fixed at 300 s (never inferred); W5_EXTENDS labeled COUNT_CHANGE; zigzag B ≤ 99.9% of A; output pivots trimmed to last 20. Micro wiring left for a follow-up.
