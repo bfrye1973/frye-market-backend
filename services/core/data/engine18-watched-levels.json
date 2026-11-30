@@ -1,0 +1,8 @@
+{
+  "note": "Engine 18 watched levels (owner / Engine 22, issue #460). Read by the live worker at startup. Fields: id, price (tick-aligned), side SUPPORT|RESISTANCE, source, armedAt (ISO or unix s, before the touch), expiresAt (optional), degree (optional), label (optional). Contract basis: ESZ6 raw outright.",
+  "contract": "ESZ6",
+  "levels": [
+    {"id": "E22_MICRO_W2_B", "price": 7374.50, "side": "RESISTANCE", "source": "E22_WAVE_B", "degree": "Micro", "label": "B", "armedAt": "2026-11-30T09:00:00Z"},
+    {"id": "E22_MICRO_W2_A", "price": 7223.50, "side": "SUPPORT", "source": "E22_WAVE_A", "degree": "Micro", "label": "A", "armedAt": "2026-11-30T09:00:00Z"}
+  ]
+}
