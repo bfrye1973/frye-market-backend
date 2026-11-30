@@ -1,0 +1,29 @@
+name: Engine 3 Zone Lab
+
+on:
+  pull_request:
+    paths:
+      - "scripts/research/engine3ZoneLab/**"
+      - "scripts/research/phaseA/phaseAHarness.core.js"
+      - ".github/workflows/engine3-zonelab.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax
+        run: |
+          node --check scripts/research/engine3ZoneLab/zoneLab.core.js
+          node --check scripts/research/engine3ZoneLab/browserRun.js
+          node --check scripts/research/engine3ZoneLab/runZoneLab.mjs
+      - name: Unit tests (synthetic fixtures)
+        run: node --test scripts/research/engine3ZoneLab/zoneLab.test.js
