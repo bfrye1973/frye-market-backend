@@ -61,6 +61,11 @@ Example: Nov 25 06:30–14:00 MST = `1795613400`–`1795640400`.
 Broke 7,000 at 07:43:12 MST, low 6,982.50 at 07:45:10, held reclaim 07:46:24; higher lows 6,996.5 / 7,001.5 / 7,004.5; run 09:53 → 7,159 at 10:55. Delta +1,441 during penetration, −769 during reclaim (resting orders drove price). Flow reader: NO_DEFENSE 07:31–07:43; quiet accumulation 09:06–09:11 and 09:27–09:59. Map replay (Nov 26 fixes): BUY 7,000 held all day; SELL 7,200 / 7,211 inside owner zones 7165–7264 / NEG 7190.25–7234.75.
 
 ## Locked owner decisions
+- **Break rule (Nov 30, owner):** a level/zone BREAK = a **completed 5-minute full-body close** beyond it (open and close beyond), matching Engine 3. A completed **1-minute full-body close** beyond = **DEFENSE_FAILING** early warning: it may block new entries but does **not** call a break. Code: `engine18BreakRule.js` (#472).
+- **Map lines stay through their test (Nov 30):** the 8-pt rule only blocks *new* lines near price; a line under test is locked (never bumped by a newer level) until the test resolves (#472).
+- **Zone-edge-free strength (Nov 30):** every line carries `independentSourceTypes` (excludes OWNER_ZONE) and `strengthExOwnerZone`, so Engine 3 doesn't count Engine 26 zones twice (#472).
+- **Engine 6 vote (Nov 30):** each map line and watched level carries `vote` = DEFENDED / UNDEFENDED / BROKEN with `voteWarnings` (DEFENSE_FAILING, NO_DEFENSE_READ), `asOf` and evidence; snapshot `votes[]` lists them (schema `engine18.live.v2`, #472). Confirmation only.
+- **Per-minute level record (Nov 30, owner):** levels/states/votes/times only (derived, no raw data), stored **on the server disk, never in GitHub**: `/var/data/replay/engine18/levels/YYYY-MM-DD.jsonl` (UTC date of snapshot `t`, 120-day retention) on `frye-market-backend-1`. Read-only `GET /api/v1/engine18/level-record?date=YYYY-MM-DD` or `?from&to` (unix s, max 7 days), `/api/v1/engine18/level-record/status`. Collector flag `ENGINE18_LEVEL_RECORD_ENABLED=YES` (#473).
 - **Data source: Rithmic only (Nov 26).** Ironbeam is retired for Engine 18. No new Ironbeam work; the Ironbeam recorder source and research service stay as history only. New recording uses Rithmic.
 - Confirmation only; warning + confirmation.
 - Recording **approved** (Nov 25) — starts only after PR #400 passes acceptance.
