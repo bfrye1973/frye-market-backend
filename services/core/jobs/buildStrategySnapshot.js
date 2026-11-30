@@ -111,6 +111,7 @@ import {
 } from "../logic/engine4/buildAuthorizedReactionParticipation.js";
 import { buildEngine4V2Shadow } from "../logic/engine4/v2/buildEngine4V2Shadow.js";
 import { loadEngine4V2ShadowState, saveEngine4V2ShadowState } from "../logic/engine4/v2/engine4V2ShadowStore.js";
+import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6/runEngine3ShadowCycle.js";
 import { selectEngine29ReplayContext } from "../logic/engine29/replayContextSelection.js";
 import {
   preserveEngine6CandidateIdentity,
@@ -9013,6 +9014,30 @@ patchedConfluence.context.reaction.paperScalpReaction =
     }
   } catch (err) {
     console.error("[E4 V2 SHADOW ERROR]", err);
+  }
+
+  // Engine 3 SHADOW (Builder B1, issue #465): zone episode + entry-eligibility
+  // expiry next to live v5. READ-ONLY diagnostic: nothing reads engine3Shadow
+  // for permission; v5, Engine 4 and Engine 6 inputs are unchanged. Runs after
+  // Engine 4 so it cannot feed it. Any error is caught and never breaks the cycle;
+  // load/build/save failures are logged to stderr (E3 shadow prefix, max 1/min) and
+  // published in engine3Shadow.health. Kill switch: ENGINE3_SHADOW_ENABLED=no/false/off/0.
+  if (engine3ShadowEnabled(process.env)) {
+    try {
+      const engine3ShadowRun = runEngine3ShadowCycle({
+        args: {
+          engine26LocationCandidate,
+          engine26ReactionHandoff,
+          bars1m: engine3DiagnosticBars?.oneMinute?.bars || [],
+          bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
+          evaluationTimeMs,
+          v5Direction: engine3V5?.canonical?.canonical?.direction ?? "NEUTRAL",
+        },
+      });
+      patchedConfluence.context.reaction.engine3Shadow = engine3ShadowRun.output;
+    } catch (err) {
+      console.error("[E3 SHADOW ERROR]", err);
+    }
   }
 }
 

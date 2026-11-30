@@ -90,6 +90,7 @@ Full text: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (§2 
 - **Engine 28:** Backtester (#435), Coach (#438) for learning from every trade, Watchdog alerts.
 
 ## 8. Code map
+- Shadow Engine 3 (Builder, #465): `services/core/logic/engine3/v6/buildEngine3Shadow.js` (entry), `trackEngine3ZoneEpisode.js`, `engine3ShadowConfig.js` (all thresholds), `engine3ShadowStore.js`, `runEngine3ShadowCycle.js` (load/build/save + `health`, `[E3 SHADOW ERROR]` log max 1/min, kill switch `ENGINE3_SHADOW_ENABLED`=no/false/off/0); reuses the #389 v6 modules. Rule (Lead, PR #466): leaving the band (as-of price or completed 1m close) ends the visit; a return is a new visit that starts NEUTRAL. 5m bars that start before the visit are not in-visit evidence. Far edge (N1, Lead): an as-of wick beyond the far edge blocks entry at once but keeps the visit and its approach side (fixed at visit start); only a completed 1m close beyond the far edge ends it; the old call needs a direction established after the breach. Leaving beyond the approach-side tolerance still ends the visit at once. Pending owner confirmation: B1 misses fast touch-and-go moves until B2 adds 1-minute Path B evidence. Output: `confluence.context.reaction.engine3Shadow` (read-only; Zone Lab scores `engine3Shadow.zoneLab.e3`).
 - Engine 3 v5: `services/core/logic/engine3/v5/`
   - `state/directionStateMachine.js`: the ONLY direction authority
   - `state/departureState.js`, `state/ema10TravelState.js`, `state/engine3CanonicalStateStore.js`

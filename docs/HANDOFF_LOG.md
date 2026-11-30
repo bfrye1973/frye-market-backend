@@ -110,3 +110,23 @@ Newest at the bottom. One short entry per work session.
 - #454 merged (main 22799e9). Follow-up: the Micro/Submicro bar window in `applyOwnerPriceTouchesV1.js` now starts at the card's W1 high date/time (from `owner-anchors.json` via the Nov 29 builder; AZ = UTC-7). It is 2026-11-27 01:50 AZ = 08:50Z today; if the time is missing or malformed it falls back to 08:50Z. It was hard-coded 18:30Z (the old 11:30 AZ time).
 - Tests: boundary 08:49:59Z ignored, 08:50Z counted, a later anchor time is followed, and the fallback is covered. A8 + Nov2 files 16/16. `engine22*`: main 547/9, branch 548/9, same 9 failures by name.
 - Review fixes for #457 (PASS WITH FIXES @9c3629c): the W1 high time is parsed with the anchor reader's own rules through the new export `parseOwnerAnchorAzTimeV1` in `readOwnerAnchorsV1.js` (H:MM or HH:MM, trailing text such as " AZ", AM/PM honoured; 24:00 and 25:00 rejected). Rollover dates such as 2026-02-31 are rejected. A valid date with an unusable time starts the window at the end of that AZ day (fail closed). The 08:50Z constant is used only when there is no usable date. Tests cover the reviewer's 12/05 case, rollover, "9:30" and "01:50 AZ". `engine22*`: 549/9, same 9 failures by name as main.
+
+## 2026-11-30 — Engine 3 Builder B1: shadow Engine 3 (zone episode + entry expiry)
+- Issue #465, draft PR (branch `engine3-builder-shadow-20261130`). PR #389's 32 commits rebased onto main unchanged (71/71 tests), plus B1.
+- New in `services/core/logic/engine3/v6/`: episode tracker (candidate + zone + visit; owner 15% approach-side tolerance; far edge real; completed 1m bars once each), shadow builder (reuses #389 causal control, reclaim, no same-evaluation reversal, identity reset; new visit starts NEUTRAL; `entryEligible` false once price leaves the band), one config, isolated store.
+- Wired after Engine 4 in `buildStrategySnapshot.js` inside try/catch; kill switch `ENGINE3_SHADOW_ENABLED=NO`. Replay archives it unchanged. Tests prove Engine 4/6 ignore it and v5 is unchanged.
+- Tests: 31 new synthetic. Related suites (engine3/4/6/12, strategy, Trader View, Investigator): 145 failures before and after, same names.
+- Next: Sentinel review of the exact SHA; owner merge OK; then B2 (paths A/B/C). Zone Lab adds `engine3Shadow.zoneLab.e3` to its row extractor.
+
+## 2026-11-30 — Builder: PR #466 fixes for Sentinel review (f426b18)
+- #1 Leaving the band (as-of price) now ends the visit; a return is a new visit at NEUTRAL (no same-visit re-eligibility). Regression test SHORT -> outside -> return.
+- #2 Diagnostic direction resets on candidate/zone change or no candidate.
+- #3 New `runEngine3ShadowCycle.js`: `engine3Shadow.health {ok,lastError,stateLoaded,stateSaved,...}`; failures logged `[E3 SHADOW ERROR]` max once/min; never throws.
+- #4 Shadow layer drops bars that start before the visit clock (no edit to #389 files).
+- Minors: temp file removed on failed save; kill switch no/false/off/0 any case; cold-start first visit gets the tolerance.
+- Tests 41 new-file; related suites same failure set before/after. Next: Sentinel re-review of new SHA; owner merge OK.
+
+## 2026-11-30 — Builder: PR #466 N1 (Sentinel re-review of 8e5ef48)
+- Far-edge wick seen by the as-of price no longer ends the visit: entry blocked at once, same visit and approach side kept; only a completed 1m close beyond the far edge ends it; old call needs a direction established after the breach. Approach-side exit unchanged (ends at once). Tests for both sides.
+- ENGINE3.md: fix-4 trade-off recorded as pending owner confirmation (B1 misses fast touch-and-go until B2 1m Path B).
+- Next: Sentinel re-review; owner confirmation of the trade-off; owner merge OK.
