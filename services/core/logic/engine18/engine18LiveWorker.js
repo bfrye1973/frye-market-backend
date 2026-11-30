@@ -18,6 +18,7 @@
 // status per level. Detector evidence (Track B) is unchanged.
 import {createFlowReader} from './engine18FlowReader.js';
 import {createLevelEventDetector} from './engine18LevelEventDetector.js';
+import {createWatchedLevels} from './engine18WatchedLevels.js';
 import {createLiquidityMap,referenceCandidates,profileCandidates,provenCandidates,sweepCandidates,
  ownerZoneCandidates,zonesContaining} from './engine18LiquidityMap.js';
 
@@ -96,6 +97,9 @@ export function createLiveCore(params={}){
  let priorDay=params.priorDay&&Number.isFinite(params.priorDay.high)&&Number.isFinite(params.priorDay.low)?{...params.priorDay}:null;
  const minutes=[];const recentReads=[];const levelLog=new Map();const bodyBeyond=new Map();
  const checkpoints=[];let last=null;let lastEval=null;
+ // Owner / Engine 22 watched levels (separate channel; not subject to the map's 2+2 / 8-pt rules).
+ const watched=createWatchedLevels({tick:P.tick});
+ const watchedErrors=[];for(const w of params.watchedLevels||[]){try{watched.add(w)}catch(e){watchedErrors.push(String(e.message).slice(0,120))}}
  const key=p=>Math.round(p/P.tick);
  const logAt=(price,item)=>{const k=key(price);const a=levelLog.get(k)||[];a.push(item);if(a.length>P.historyPerLevel)a.shift();levelLog.set(k,a)};
  const historyNear=price=>{const out=[];for(const [k,a] of levelLog)if(Math.abs(k*P.tick-price)<=2)out.push(...a);return out.sort((x,y)=>x.t-y.t)};
@@ -109,9 +113,10 @@ export function createLiveCore(params={}){
  function onMinute(m){
   for(const k of ['t','o','h','l','c','v','sellAtBid','buyAtAsk'])if(!Number.isFinite(m[k]))throw Error('bad minute field '+k);
   if(prevMinute&&m.t<=prevMinute.t)throw Error('minutes must be strictly increasing');
-  if(P.profileSession==='SESSION'&&prevMinute&&m.t-prevMinute.t>=P.sessionGapMin*60)newSession(m);
+  if(P.profileSession==='SESSION'&&prevMinute&&m.t-prevMinute.t>=P.sessionGapMin*60){newSession(m);watched.newSession()}
   prevMinute=m;minutes.push(m);if(minutes.length>600)minutes.shift();
   const snap=reader.onMinute(m);
+  watched.onMinute(m);
   for(const r of snap.reads)recentReads.push({t:m.t,...r});
   while(recentReads.length&&recentReads[0].t<m.t-P.readMemoryMin*60)recentReads.shift();
   session.push(m);
@@ -198,6 +203,8 @@ export function createLiveCore(params={}){
    currentRead:{tone,side,type:top?.type??null,line:top?top.read:'No notable flow read right now',since:top?mst(top.t):null,
     activeReads:active.slice(0,6).map(r=>({type:r.type,time:mst(r.t),read:r.read,kind:READ_KIND[r.type]?.[0]??'INFO'}))},
    lines:ev?ev.drawn.map(d=>card(d,m)):[],
+   watchedLevels:watched.snapshot(),
+   ...(watchedErrors.length?{watchedLevelErrors:watchedErrors}:{}),
    noLineReason:ev?ev.noLineReason:'WARMING_UP',
    last15:{changePts:snap.context.change15,delta:snap.context.delta15,
     minutes:minutes.slice(-15).map(b=>({time:mst(b.t),c:b.c,movePts:b.c-b.o,delta:b.buyAtAsk-b.sellAtBid,v:b.v}))},
@@ -209,7 +216,9 @@ export function createLiveCore(params={}){
    rules:{ownerBreakRule:P.ownerBreakRule,minSources:2,minDistancePts:8,maxPerSide:2},
    note:'Confirmation only. Evidence counts are descriptive, not probabilities. Never buy/sell instructions.'};
  }
- return {onMinute,snapshot:()=>last,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification)};
+ return {onMinute,watched,addWatchedLevel:x=>{const id=watched.add(x);if(last)last={...last,watchedLevels:watched.snapshot()};return id},
+  removeWatchedLevel:id=>{const r=watched.remove(id);if(last)last={...last,watchedLevels:watched.snapshot()};return r},
+  snapshot:()=>last,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification)};
 }
 
 // Convenience: wire a minute builder to a core. ingest(msg) and tick(nowSec) return the latest snapshot

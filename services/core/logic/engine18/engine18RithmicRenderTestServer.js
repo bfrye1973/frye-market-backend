@@ -29,6 +29,7 @@ if(LIVE){
  catch(e){console.log('ENGINE18_LIVE_CONFIG_FAILED '+(/missing|only|explicit|invalid/.test(e?.message||'')?String(e.message).replace(/[^\w ,()\/.-]/g,''):'sanitized'))}
  const health=()=>({...(session?session.health():{phase:'CONFIG_FAILED'}),worker:runner.health()});
  live={runner,session,health,handler:createLiveHttpHandler({getSnapshot:()=>runner.snapshot(),getHealth:health,
+  getWatched:()=>runner.watchedLevels(),addWatched:x=>runner.addWatchedLevel(x),
   env:{...process.env,ENGINE18_LIVE_ENDPOINT_ENABLED:'YES'}})};
 }
 const app=http.createServer((req,res)=>{
@@ -53,7 +54,7 @@ app.listen(port,host,()=>{
    console.log('ENGINE18_LIVE_STATUS '+JSON.stringify({phase:h.phase,connected:h.connected,subscribed:h.subscribed,trades:h.trades,
     reconnects:h.reconnects,forcedLogouts:h.forcedLogouts,lastStop:h.lastStopReason,warm:h.warmStart,
     snapshotTime:s?.time??null,price:s?.price??null,lines:(s?.lines||[]).map(l=>l.side+' '+l.price+' '+(l.state||'')),
-    read:s?.currentRead?.type??null,builder:h.worker?.builder}))};
+    read:s?.currentRead?.type??null,watched:(s?.watchedLevels||[]).map(w=>w.id+' '+w.price+' '+w.state+' sweeps='+w.sweepCount),builder:h.worker?.builder}))};
   setTimeout(statusLine,90000).unref?.();setInterval(statusLine,300000).unref?.();
   const shutdown=()=>{console.log('ENGINE18_LIVE_SHUTDOWN');live.runner.stop();
    Promise.race([live.session?.stop(),new Promise(r=>setTimeout(r,9000))]).finally(()=>process.exit(0))};
