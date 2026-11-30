@@ -9,6 +9,8 @@ import {runPaperStepA} from './engine18RithmicPaperProbe.js';
 import {runPaperDboStepB} from './engine18RithmicPaperDboProbe.js';
 import {runPaperHistoryReplay} from './engine18RithmicPaperHistoryReplay.js';
 import {parseOwnerZones} from './engine18LiquidityMap.js';
+import {createLiveRunner,createLiveHttpHandler} from './engine18LiveRunner.js';
+import {createLiveSession} from './engine18RithmicLiveSession.js';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 // Owner hand-drawn zones: read-only; never written or modified here.
@@ -17,7 +19,24 @@ const port=Number(process.env.PORT||10000);
 const host='0.0.0.0';
 const status={phase:'STARTING',readOnly:true,attempts:0,completed:false,connected:false};
 function limitedText(x){return typeof x==='string'&&/^[0-9]{1,6}$/.test(x)?x:'UNRECOGNIZED'}
+// LIVE WORKER mode (owner-authorized live v1 test, Nov 30 2026). Takes precedence over every probe mode.
+const LIVE=process.env.RITHMIC_LIVE_WORKER_ENABLED==='YES';
+let live=null;
+if(LIVE){
+ const runner=createLiveRunner();
+ let session=null;
+ try{session=createLiveSession({onMessage:m=>runner.onMessage(m),onWarm:mins=>runner.warm(mins),onLog:x=>console.log(x)})}
+ catch(e){console.log('ENGINE18_LIVE_CONFIG_FAILED '+(/missing|only|explicit|invalid/.test(e?.message||'')?String(e.message).replace(/[^\w ,()\/.-]/g,''):'sanitized'))}
+ const health=()=>({...(session?session.health():{phase:'CONFIG_FAILED'}),worker:runner.health()});
+ live={runner,session,health,handler:createLiveHttpHandler({getSnapshot:()=>runner.snapshot(),getHealth:health,
+  env:{...process.env,ENGINE18_LIVE_ENDPOINT_ENABLED:'YES'}})};
+}
 const app=http.createServer((req,res)=>{
+ if(live&&live.handler(req,res))return;
+ if(live&&req.url==='/health'&&req.method==='GET'){const h=live.health();
+  res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
+  res.end(JSON.stringify({service:'engine18.liveWorker.v1',readOnly:true,trading:false,recording:false,phase:h.phase,
+   connected:!!h.connected,contract:h.contract??null,lastTradeAt:h.lastTradeAt??null,reconnects:h.reconnects??0}));return}
  if(req.url!=='/health'||req.method!=='GET'){res.writeHead(404);res.end();return;}
  res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
  // Do not expose system names, vendor codes, credential details, or market data.
@@ -26,6 +45,21 @@ const app=http.createServer((req,res)=>{
 });
 app.listen(port,host,()=>{
  console.log('RITHMIC_TEST_SERVICE_READY readOnly=true noRecorder=true noTrading=true');
+ if(LIVE){
+  console.log('ENGINE18_LIVE_WORKER_START readOnly=true trading=false recording=false orderBook=false');
+  if(live.session){live.runner.start();live.session.start().catch(()=>console.log('ENGINE18_LIVE_LOOP_FAILED sanitized'))}
+  // Compact status line every 5 minutes (no market data values beyond price/time).
+  const statusLine=()=>{const h=live.health();const s=live.runner.snapshot();
+   console.log('ENGINE18_LIVE_STATUS '+JSON.stringify({phase:h.phase,connected:h.connected,subscribed:h.subscribed,trades:h.trades,
+    reconnects:h.reconnects,forcedLogouts:h.forcedLogouts,lastStop:h.lastStopReason,warm:h.warmStart,
+    snapshotTime:s?.time??null,price:s?.price??null,lines:(s?.lines||[]).map(l=>l.side+' '+l.price+' '+(l.state||'')),
+    read:s?.currentRead?.type??null,builder:h.worker?.builder}))};
+  setTimeout(statusLine,90000).unref?.();setInterval(statusLine,300000).unref?.();
+  const shutdown=()=>{console.log('ENGINE18_LIVE_SHUTDOWN');live.runner.stop();
+   Promise.race([live.session?.stop(),new Promise(r=>setTimeout(r,9000))]).finally(()=>process.exit(0))};
+  process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
+  return;
+ }
  // Paper Step A (read-only BBO/LastTrade, <=120s). Takes precedence and runs alone.
  if(process.env.RITHMIC_PAPER_CONNECT_ENABLED==='YES'&&process.env.RITHMIC_PAPER_HISTORY_ENABLED==='YES'){
   if(status.attempts++)return;

@@ -248,14 +248,14 @@ export function evaluateStepA(r){
 }
 
 // --- transport ---
-function guardedSend(ws,buf,sentLog){
+export function guardedSend(ws,buf,sentLog){
  const id=decodeFields(buf)[F.templateId]?.[0];
  if(!SEND_ALLOWLIST.includes(id))throw Error('template not allowed by Paper Step A');
  sentLog.push(id);ws.send(buf);
 }
-function closeQuietly(ws){if(!ws)return;try{ws.removeAllListeners?.('message')}catch{}
+export function closeQuietly(ws){if(!ws)return;try{ws.removeAllListeners?.('message')}catch{}
  try{ws.close()}catch{}try{ws.terminate?.()}catch{}}
-const socketOpts={rejectUnauthorized:true,perMessageDeflate:false,maxPayload:1024*1024};
+export const socketOpts={rejectUnauthorized:true,perMessageDeflate:false,maxPayload:1024*1024};
 // One request, first matching response, then close. Unauthenticated discovery only.
 async function requestOnce({WebSocketImpl,url,request,expect,decode,timeoutMs,sent}){
  const ws=new WebSocketImpl(url,socketOpts);let timer;
