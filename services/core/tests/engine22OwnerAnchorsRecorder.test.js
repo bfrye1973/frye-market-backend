@@ -374,3 +374,37 @@ test("Nov 30 manager-written Sheet rows are recognised: no duplicates", () => {
   assert.equal(sheetRowStatus(ex["Submicro History"].rows[1]), "CANDIDATE");
   assert.equal(sheetRowStatus(ex["Primary History"].rows[0]), "OWNER_APPROVED");
 });
+
+// ---- N1 (PR #451 review 7285936646): status only from explicit labels ----
+test("N1: CANDIDATE in column F counts only as a status label, never as any mention", () => {
+  const row = (a, f) => [a, "W2 low", "2026-11-25", "07:30", "6982.75", f];
+  assert.equal(sheetRowStatus(row("2026-12-01 OWNER DECISION", "Owner approved; was CANDIDATE in row 23.")), "OWNER_APPROVED");
+  assert.equal(sheetRowStatus(row("2026-12-01 OWNER DECISION", "Previously a CANDIDATE, now approved")), "OWNER_APPROVED");
+  assert.equal(sheetRowStatus(row("2026-12-01 OWNER DECISION", "UNVERIFIED / CANDIDATE · HOLD: notes")), "CANDIDATE");
+  assert.equal(sheetRowStatus(row("2026-11-30 OWNER DECISION (TIME CORRECTION)", "Owner approved 11/30; now after W1 high (~01:50), so A/W1 order resolved. CANDIDATE.")), "CANDIDATE");
+  assert.equal(sheetRowStatus(row("2026-11-30 OWNER DECISION (TIME CORRECTION)", "Owner approved feed time 11/30: 12:30 AM AZ. CANDIDATE. C targets unchanged: 7259.50.")), "CANDIDATE");
+  assert.equal(sheetRowStatus(row("2026-12-01 OWNER DECISION", "CANDIDATE. Owner to confirm.")), "CANDIDATE");
+  // hidden-disagreement repro: file CANDIDATE, latest Sheet row approved -> new row + mismatch
+  const anchor = {id: "minor-w2-low", degree: "minor", wave: "W2 low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30",
+    basis: "UNVERIFIED", source: "synthetic", decisionDate: "2026-12-02", status: "CANDIDATE"};
+  const plan = planSheetSync([anchor], {existingRowsByTab: {"Minor History": [row("2026-12-01 OWNER DECISION", "Owner approved; was CANDIDATE in row 23.")]}});
+  assert.equal(plan.rows.length, 1);
+  assert.deepEqual(plan.mismatches.map(m => [m.kind, m.sheetStatus, m.fileStatus]), [["STATUS_DIFFERS", "OWNER_APPROVED", "CANDIDATE"]]);
+});
+
+test("N1: OWNER CONFIRMATION is approval only as the exact column A label", () => {
+  const row = a => [a, "Structural reference", "2022-01-04", "—", "4807", "note"];
+  assert.equal(sheetRowStatus(row("2026-11-30 OWNER CONFIRMATION")), "OWNER_APPROVED");
+  assert.equal(sheetRowStatus(row("OWNER CONFIRMED")), "OWNER_APPROVED");
+  for (const a of ["2026-12-01 AWAITING OWNER CONFIRMATION", "2026-12-01 OWNER CONFIRMATION REQUESTED",
+    "2026-12-01 NEEDS OWNER CONFIRMATION", "2026-12-01 PENDING OWNER CONFIRMATION", "OWNER CONFIRMATION PENDING"]) {
+    assert.equal(sheetRowStatus(row(a)), "PENDING_OWNER_CONFIRMATION", a);
+  }
+  assert.equal(sheetRowStatus(row("2026-12-01 OWNER CONFIRMATION OF SOMETHING")), "UNKNOWN"); // not exact: never approved
+  // an approved anchor vs an "awaiting confirmation" latest row is reported, not hidden
+  const anchor = {id: "primary-structural-reference", degree: "primary", wave: "Structural reference", price: 4807, dateAz: "2022-01-04",
+    timeAz: null, basis: "UNVERIFIED", source: "synthetic", decisionDate: "2026-11-29", status: "OWNER_APPROVED"};
+  const plan = planSheetSync([anchor], {existingRowsByTab: {"Primary History": [row("2026-12-01 AWAITING OWNER CONFIRMATION")]}});
+  assert.equal(plan.mismatches[0].sheetStatus, "PENDING_OWNER_CONFIRMATION");
+  assert.equal(plan.rows.length, 1);
+});

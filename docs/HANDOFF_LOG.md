@@ -101,3 +101,7 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-11-30 — Wave Analyst playbook
 - Owner: the 13:46 AZ read was "dead on"; train the AI to read like that. Added `docs/engine22/WAVE_READ_PLAYBOOK.md` (inputs, 6 steps, output format, worked example) and `.claude/agents/engine22-wave-analyst.md`. STATE A9.
+## 2026-11-30 — Engine 22 Recorder N1 (status parsing)
+- PR #451 merged (8944744). The manager appended the 4 status rows (Minor History 28–30, Submicro History 28).
+- N1 fix: the sync reads a Sheet row's status only from explicit labels: a `BASIS / STATUS ·` prefix in F, a standalone `CANDIDATE.` sentence in F, or an exact column A label (`OWNER CONFIRMATION` only when A is exactly that). Awaiting/requested/needs/pending confirmation → PENDING_OWNER_CONFIRMATION.
+- Live Sheet snapshot (read-only, all 7 History tabs, 103 rows): every row parses the same as before; dry run = 0 rows / 0 mismatches / 0 skipped.
