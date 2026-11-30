@@ -8,11 +8,36 @@
   "noExecution": true,
   "noPermissionCreated": true,
   "policyDecisions": [
-    { "id": "wick-extremes-all-degrees", "decisionDate": "2026-11-29", "decision": "Wick extremes for every degree (no body-only pivots).", "source": "docs/engine22/OWNER_DECISIONS.md" },
-    { "id": "master-sheet-append-only", "decisionDate": "2026-11-29", "decision": "Use the existing Engine 22 Master Google Sheet; History is append-only by discipline.", "source": "docs/engine22/OWNER_DECISIONS.md" },
-    { "id": "engine22-team", "decisionDate": "2026-11-30", "decision": "Claude manages an Engine 22 team to read Micro/Submicro waves; the engine proposes, the owner approves labels. Research only.", "source": "docs/engine22/OWNER_DECISIONS.md" },
-    { "id": "engine22-recorder", "decisionDate": "2026-11-30", "decision": "Add an Engine 22 Recorder to keep dashboard cards and the Master Sheet in sync.", "source": "docs/engine22/OWNER_DECISIONS.md" },
-    { "id": "sync-schedule-globex", "decisionDate": "2026-11-30", "decision": "Sync every 2 hours through the ES Globex session plus after each daily close (America/Chicago schedule).", "source": "docs/engine22/OWNER_DECISIONS.md; issue #450 comment" }
+    {
+      "id": "wick-extremes-all-degrees",
+      "decisionDate": "2026-11-29",
+      "decision": "Wick extremes for every degree (no body-only pivots).",
+      "source": "docs/engine22/OWNER_DECISIONS.md"
+    },
+    {
+      "id": "master-sheet-append-only",
+      "decisionDate": "2026-11-29",
+      "decision": "Use the existing Engine 22 Master Google Sheet; History is append-only by discipline.",
+      "source": "docs/engine22/OWNER_DECISIONS.md"
+    },
+    {
+      "id": "engine22-team",
+      "decisionDate": "2026-11-30",
+      "decision": "Claude manages an Engine 22 team to read Micro/Submicro waves; the engine proposes, the owner approves labels. Research only.",
+      "source": "docs/engine22/OWNER_DECISIONS.md"
+    },
+    {
+      "id": "engine22-recorder",
+      "decisionDate": "2026-11-30",
+      "decision": "Add an Engine 22 Recorder to keep dashboard cards and the Master Sheet in sync.",
+      "source": "docs/engine22/OWNER_DECISIONS.md"
+    },
+    {
+      "id": "sync-schedule-globex",
+      "decisionDate": "2026-11-30",
+      "decision": "Sync every 2 hours through the ES Globex session plus after each daily close (America/Chicago schedule).",
+      "source": "docs/engine22/OWNER_DECISIONS.md; issue #450 comment"
+    }
   ],
   "anchors": [
     {
@@ -175,8 +200,11 @@
       "sourceId": "OWNER_20261130_SUBMICRO_W2_FLAT_A_7223_50",
       "decisionDate": "2026-11-30",
       "status": "CANDIDATE",
-      "note": "Owner value. Chart label read 7217.50 (wick?). OWNER_DECISIONS.md lists A 7217.50.",
-      "reviewFlags": ["A low time 2026-11-27 08:00 AZ is before the W1 high (2026-11-27 11:30 AZ); owner to confirm date/time"]
+      "note": "Owner value (chart label read 7217.50 is not used). C 1.618x target 7187.25. Not synced to the Sheet until the time conflict is resolved.",
+      "reviewFlags": [
+        "A low time 2026-11-27 08:00 AZ is before the W1 high (2026-11-27 11:30 AZ); owner asked to confirm"
+      ],
+      "timeConflict": true
     },
     {
       "id": "submicro-w2-flat-b-high",
@@ -190,8 +218,11 @@
       "sourceId": "OWNER_20261130_SUBMICRO_W2_FLAT_B_7376_50",
       "decisionDate": "2026-11-30",
       "status": "CANDIDATE",
-      "note": "Owner value. OWNER_DECISIONS.md lists B 7380.75.",
-      "reviewFlags": ["Time 12:30 AM/PM not confirmed (likely 00:30 AZ)"]
+      "note": "Owner value (chart read 7380.75 is not used). Not synced to the Sheet until AM/PM is confirmed.",
+      "reviewFlags": [
+        "Time 12:30 AM/PM not confirmed; owner asked"
+      ],
+      "timeConflict": true
     }
   ]
 }

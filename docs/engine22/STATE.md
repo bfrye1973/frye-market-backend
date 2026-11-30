@@ -9,7 +9,7 @@
 | A2 | Guideline score + append-only forecast ledger + outcome tracking (label `NOT CALIBRATED`) | engine22-scorer | QUEUED (after A1 output shape) |
 | A3 | Candidate-scenarios panel on the Micro/Submicro cards (top counts, score, invalidation) | engine22-wave-reader | QUEUED (after A1) |
 | A4 | Scheduled AI review in session hours: compare scanner vs owner counts, post disagreements to issue and Sheet | manager | LATER (needs owner OK: usage cost) |
-| A6 | Recorder: single owner-anchor file (`services/core/data/engine22/owner-anchors.json`) read by the Intermediate/Primary refs and Micro/Submicro cards (fail-closed fallback, values unchanged); `scripts/engine22SheetRowsFromAnchors.js` prints append-only History rows (A:F) for the manager to write + read back | engine22-recorder | PR OPEN (issue #450) — awaiting independent review + owner merge OK |
+| A6 | Recorder: single owner-anchor file (`services/core/data/engine22/owner-anchors.json`) read by the Intermediate/Primary refs and Micro/Submicro cards (fail-closed fallback, values unchanged); `scripts/engine22SheetRowsFromAnchors.js` prints append-only History rows (A:F) for the manager to write + read back | engine22-recorder | PR #451 — review PASS WITH FIXES @5d0204c; fixes pushed, awaiting re-review + owner merge OK |
 | A7 | Scheduled sync on the **ES Globex session** (Sun 17:00 CT → Fri 16:00 CT, halt 16:00–17:00 CT), scheduled in America/Chicago so DST follows CME: every 2 h at :37 (odd hours) + 16:07 CT after each daily close. Winter AZ = CT − 1 h. Crons: `37 17-23/2 * * 0` · `37 1-23/2 * * 1-4` · `37 1-15/2 * * 5` · `7 16 * * 1-5` | manager | AFTER A6 (owner approved 11/30) |
 | A5 | Fix the 10 pre-existing failing `engine22*` tests on main | engine22-wave-reader | QUEUED |
 

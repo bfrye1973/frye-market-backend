@@ -30,6 +30,14 @@ export const FALLBACK_CARD_ANCHORS = Object.freeze({
 });
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ID_RE = /^[a-z0-9-]+$/;
+// Sane ES price band (index points). Catches typos such as 48070 for 4807.
+export const PRICE_MIN = 1000;
+export const PRICE_MAX = 20000;
+// W1 pairs: low and high are named by price extreme, so low < high for both up and
+// down waves (a down W1 runs high -> low; the same inequality holds).
+const W1_PAIRS = [["micro.w1.low", "micro.w1.high"], ["submicro.w1.low", "submicro.w1.high"]];
+const ROLES_NEEDING_TIME = ["micro.w1.low", "micro.w1.high", "submicro.w1.low", "submicro.w1.high"];
 const TIME_RE = /^\d{1,2}:\d{2}(\b.*)?$/;
 const isText = v => typeof v === "string" && v.trim().length > 0;
 
@@ -45,17 +53,21 @@ export function validateOwnerAnchors(doc) {
     const at = `anchors[${i}]`;
     if (!a || typeof a !== "object") { errors.push(`${at}:NOT_OBJECT`); return; }
     if (!isText(a.id)) errors.push(`${at}:ID_MISSING`);
+    else if (!ID_RE.test(a.id)) errors.push(`${at}:ID_FORMAT_INVALID`);
     else if (ids.has(a.id)) errors.push(`${at}:ID_DUPLICATE`);
     else ids.add(a.id);
     if (!DEGREES.includes(a.degree)) errors.push(`${at}:DEGREE_INVALID`);
     if (!isText(a.wave)) errors.push(`${at}:WAVE_MISSING`);
     if (!(typeof a.price === "number" && Number.isFinite(a.price) && a.price > 0 && Number.isInteger(a.price * 4))) errors.push(`${at}:PRICE_INVALID`);
+    else if (a.price < PRICE_MIN || a.price > PRICE_MAX) errors.push(`${at}:PRICE_OUT_OF_RANGE`);
     if (!(a.dateAz === null || (typeof a.dateAz === "string" && DATE_RE.test(a.dateAz)))) errors.push(`${at}:DATE_INVALID`);
     if (!(a.timeAz === null || (typeof a.timeAz === "string" && TIME_RE.test(a.timeAz)))) errors.push(`${at}:TIME_INVALID`);
     if (!isText(a.basis)) errors.push(`${at}:BASIS_MISSING`);
     if (!isText(a.source)) errors.push(`${at}:SOURCE_MISSING`);
     if (!(typeof a.decisionDate === "string" && DATE_RE.test(a.decisionDate))) errors.push(`${at}:DECISION_DATE_INVALID`);
     if (!STATUSES.includes(a.status)) errors.push(`${at}:STATUS_INVALID`);
+    if (a.timeConflict !== undefined && typeof a.timeConflict !== "boolean") errors.push(`${at}:TIME_CONFLICT_NOT_BOOLEAN`);
+    if (a.cardNote !== undefined && a.cardNote !== null && !isText(a.cardNote)) errors.push(`${at}:CARD_NOTE_NOT_TEXT`);
     if (a.cardRole !== undefined) {
       if (!REQUIRED_CARD_ROLES.includes(a.cardRole)) errors.push(`${at}:CARD_ROLE_UNKNOWN`);
       else if (roles.has(a.cardRole)) errors.push(`${at}:CARD_ROLE_DUPLICATE`);
@@ -68,6 +80,15 @@ export function validateOwnerAnchors(doc) {
     if (a.status !== "OWNER_APPROVED") errors.push(`CARD_ROLE_NOT_OWNER_APPROVED:${role}`);
     if (!isText(a.sourceId)) errors.push(`CARD_ROLE_SOURCE_ID_MISSING:${role}`);
     if (ROLES_NEEDING_LABEL.includes(role) && !isText(a.label)) errors.push(`CARD_ROLE_LABEL_MISSING:${role}`);
+    if (a.degree !== role.split(".")[0]) errors.push(`CARD_ROLE_DEGREE_MISMATCH:${role}`);
+    if (a.dateAz === null || a.dateAz === undefined) errors.push(`CARD_ROLE_DATE_MISSING:${role}`);
+    if (ROLES_NEEDING_TIME.includes(role) && (a.timeAz === null || a.timeAz === undefined)) errors.push(`CARD_ROLE_TIME_MISSING:${role}`);
+    if (a.timeConflict === true) errors.push(`CARD_ROLE_TIME_CONFLICT:${role}`);
+  }
+  for (const [lowRole, highRole] of W1_PAIRS) {
+    const low = roles.get(lowRole), high = roles.get(highRole);
+    if (!low || !high || typeof low.price !== "number" || typeof high.price !== "number") continue;
+    if (!(high.price - low.price > 0)) errors.push(`W1_LENGTH_NOT_POSITIVE:${lowRole.split(".")[0]}`);
   }
   return {valid: errors.length === 0, errors};
 }
@@ -80,13 +101,17 @@ function fallback(errors, filePath) {
   };
 }
 
-// Read and validate. Never throws.
-export function loadOwnerAnchors({filePath = DEFAULT_OWNER_ANCHORS_FILE, readFile = readFileSync} = {}) {
+// Read and validate. Never throws. `warn` (optional) gets one line when falling back.
+export function loadOwnerAnchors({filePath = DEFAULT_OWNER_ANCHORS_FILE, readFile = readFileSync, warn = null} = {}) {
+  const fail = errors => {
+    if (typeof warn === "function") warn(`[engine22] owner-anchors ${ANCHOR_SOURCE_FALLBACK}: ${errors.join(", ")} (${filePath})`);
+    return fallback(errors, filePath);
+  };
   let doc;
   try { doc = JSON.parse(readFile(filePath, "utf8")); }
-  catch (err) { return fallback([err?.code === "ENOENT" ? "FILE_MISSING" : "FILE_UNREADABLE_OR_NOT_JSON"], filePath); }
+  catch (err) { return fail([err?.code === "ENOENT" ? "FILE_MISSING" : "FILE_UNREADABLE_OR_NOT_JSON"]); }
   const {valid, errors} = validateOwnerAnchors(doc);
-  if (!valid) return fallback(errors, filePath);
+  if (!valid) return fail(errors);
   const cardAnchors = {};
   for (const a of doc.anchors) {
     if (!a.cardRole) continue;
@@ -99,9 +124,10 @@ export function loadOwnerAnchors({filePath = DEFAULT_OWNER_ANCHORS_FILE, readFil
 }
 
 let cached = null;
-// Cached default read for card builders (file is read once per process).
-export function getOwnerAnchors() {
-  if (!cached) cached = loadOwnerAnchors();
+// Cached default read for card builders: the file is read once per process, so an
+// edit takes effect after a deploy/restart. Logs a single warning line on fallback.
+export function getOwnerAnchors({filePath = DEFAULT_OWNER_ANCHORS_FILE, warn = msg => console.warn(msg)} = {}) {
+  if (!cached) cached = loadOwnerAnchors({filePath, warn});
   return cached;
 }
 export function resetOwnerAnchorsCacheForTests() { cached = null; }

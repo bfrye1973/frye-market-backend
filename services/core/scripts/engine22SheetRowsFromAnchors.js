@@ -8,8 +8,9 @@
 // Usage:
 //   node services/core/scripts/engine22SheetRowsFromAnchors.js [--since YYYY-MM-DD] [--file anchors.json] [--existing existing.json]
 // --existing: JSON object {"<Tab name>": [[A,B,C,D,E,F], ...]} of rows already in the sheet;
-//             a row is skipped if that tab already has it (same decision date in column A plus same
-//             anchor date, HH:MM and price; or a row this script wrote for the same anchor id and column A).
+//             a row is skipped only if that tab already has the same content (wave core label, date,
+//             HH:MM, price and status). Any changed value or status is a new row plus a `mismatches`
+//             entry. Anchors with timeConflict: true are listed in `skipped`, never synced.
 import {readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import {resolve} from "node:path";
@@ -70,37 +71,72 @@ const normTime = v => {
   const t = norm(v);
   return ["", "—", "-", "UNKNOWN"].includes(t) ? "UNKNOWN" : t;
 };
-const decisionPrefix = a => { const m = String(a ?? "").match(/^\d{4}-\d{2}-\d{2}/); return m ? m[0] : ""; };
-// Match on: same tab, same decision date (column A prefix), same anchor date, time and price.
-// This recognises rows already written by hand on the decision day even if their wording differs.
-const pointKey = (tab, v) => [tab, decisionPrefix(v[0]), norm(v[2]), normTime(v[3]), normPrice(v[4])].join("|");
-// Rows written by this script carry "anchor <id>" in column F; match on tab + id + column A (status + date).
-const idKey = (tab, v) => { const m = String(v[5] ?? "").match(/anchor (\S+)$/); return m ? [tab, m[1], norm(v[0])].join("|") : null; };
+// Wave wording varies between hand-written and generated rows ("W1 low — wick low (supersedes row 26)"
+// vs "W1 low (wick)"): compare the core label = text without parentheses, cut at the first dash.
+export const waveCore = v => norm(String(v ?? "").replace(/\([^)]*\)/g, " ").split(/\s[—–-]\s/)[0]).replace(/\s+/g, " ").trim();
+// Status class of an existing Sheet row, read from column A (and the generated F head).
+export function sheetRowStatus(v) {
+  const a = norm(v[0]), f = norm(v[5]);
+  if (a.includes("SCANNER PROPOSAL") || f.startsWith("SCANNER PROPOSAL")) return "SCANNER_PROPOSAL";
+  if (a.includes("SUPERSEDED") || f.includes("/ SUPERSEDED ·")) return "SUPERSEDED";
+  if (a.includes("PENDING OWNER CONFIRMATION")) return "PENDING_OWNER_CONFIRMATION";
+  if (a.includes("RESEARCH") || a.includes("CANDIDATE") || f.includes("/ CANDIDATE ·")) return "CANDIDATE";
+  if (a.includes("OWNER DECISION") || a.includes("OWNER APPROVED") || f.includes("/ OWNER_APPROVED ·")) return "OWNER_APPROVED";
+  return "UNKNOWN";
+}
+const pointKey = (tab, v) => [tab, waveCore(v[1]), norm(v[2]), normTime(v[3]), normPrice(v[4])].join("|");
+// Full row content: wave, date, time, price AND status. Any change to one of them is a new row.
+const contentKey = (tab, v, status) => `${pointKey(tab, v)}|${status}`;
+// Rows written by this script carry "anchor <id>" at the end of column F.
+const rowAnchorId = v => { const m = String(v[5] ?? "").match(/anchor ([a-z0-9-]+)$/); return m ? m[1] : null; };
+const FIELDS = [["wave", 1, waveCore], ["dateAz", 2, norm], ["timeAz", 3, normTime], ["price", 4, normPrice]];
 
-// Pure: anchors -> History rows. Never mutates its input.
-export function sheetRowsFromAnchors(anchors, {since = null, existingRowsByTab = null, statuses = null} = {}) {
+// Pure: anchors (+ rows already in the Sheet) -> append plan. Never mutates input, never edits a row.
+// rows:       new History rows to APPEND.
+// mismatches: existing Sheet rows that disagree with the file (status or value). A new row is
+//             appended for each; the old row is left as is (append-only record of the change).
+// skipped:    anchors not synced (timeConflict: true) until the owner resolves them.
+export function planSheetSync(anchors, {since = null, existingRowsByTab = null, statuses = null} = {}) {
   if (!Array.isArray(anchors)) throw new TypeError("anchors must be an array");
   if (since !== null && !DATE_RE.test(String(since))) throw new RangeError("since must be YYYY-MM-DD");
-  const existing = new Set();
+  const contents = new Set(), byPoint = new Map(), byId = new Map();
+  const index = (tab, values, rowIndex) => {
+    const status = sheetRowStatus(values);
+    contents.add(contentKey(tab, values, status));
+    const ref = {tab, rowIndex, values, status};
+    byPoint.set(pointKey(tab, values), ref); // latest row wins
+    const id = rowAnchorId(values);
+    if (id) byId.set(`${tab}|${id}`, ref);
+  };
   for (const [tab, rows] of Object.entries(existingRowsByTab ?? {})) {
-    for (const r of rows ?? []) {
-      if (!Array.isArray(r)) continue;
-      existing.add(pointKey(tab, r));
-      const k = idKey(tab, r);
-      if (k) existing.add(k);
-    }
+    (rows ?? []).forEach((r, i) => { if (Array.isArray(r)) index(tab, r, i); });
   }
-  const out = [];
+  const rows = [], mismatches = [], skipped = [];
   for (const anchor of anchors) {
     if (since !== null && !(String(anchor.decisionDate) >= since)) continue;
     if (statuses && !statuses.includes(anchor.status)) continue;
+    if (anchor.timeConflict === true) { skipped.push({anchorId: anchor.id, reason: "TIME_CONFLICT_OWNER_TO_CONFIRM"}); continue; }
     const row = anchorToRow(anchor);
-    const keys = [pointKey(row.tab, row.values), idKey(row.tab, row.values)];
-    if (keys.some(k => existing.has(k))) continue;
-    keys.forEach(k => existing.add(k));
-    out.push(row);
+    if (contents.has(contentKey(row.tab, row.values, anchor.status))) continue; // already recorded
+    const ref = byPoint.get(pointKey(row.tab, row.values)) ?? byId.get(`${row.tab}|${anchor.id}`) ?? null;
+    if (ref) {
+      const differs = FIELDS.filter(([, i, f]) => f(ref.values[i]) !== f(row.values[i])).map(([name]) => name);
+      if (ref.status !== anchor.status) differs.push("status");
+      mismatches.push({
+        anchorId: anchor.id, tab: row.tab, kind: differs.includes("status") && differs.length === 1 ? "STATUS_DIFFERS" : "VALUE_CHANGED",
+        fields: differs, sheetStatus: ref.status, fileStatus: anchor.status,
+        sheetRowIndex: ref.rowIndex, sheetRow: ref.values, action: "APPEND_NEW_ROW_NEVER_EDIT",
+      });
+    }
+    rows.push(row);
+    index(row.tab, row.values, null);
   }
-  return out;
+  return {rows, mismatches, skipped};
+}
+
+// Rows only (see planSheetSync for mismatches and skipped anchors).
+export function sheetRowsFromAnchors(anchors, opts = {}) {
+  return planSheetSync(anchors, opts).rows;
 }
 
 export function parseArgs(argv) {
@@ -124,10 +160,10 @@ export function runCli(argv, {log = s => process.stdout.write(s + "\n")} = {}) {
     return 1;
   }
   const existingRowsByTab = opts.existing ? JSON.parse(readFileSync(opts.existing, "utf8")) : null;
-  const rows = sheetRowsFromAnchors(loaded.anchors, {since: opts.since, existingRowsByTab});
+  const {rows, mismatches, skipped} = planSheetSync(loaded.anchors, {since: opts.since, existingRowsByTab});
   log(JSON.stringify({
     ok: true, anchorSource: loaded.source, since: opts.since, columns: SHEET_HISTORY_COLUMNS,
-    rowCount: rows.length, rows, appendOnly: true, noGoogleWrite: true, noExecution: true, noPermissionCreated: true,
+    rowCount: rows.length, rows, mismatches, skipped, appendOnly: true, noGoogleWrite: true, noExecution: true, noPermissionCreated: true,
   }, null, 2));
   return 0;
 }
