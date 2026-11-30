@@ -44,6 +44,36 @@ const ROLES_NEEDING_CARD_NOTE = ["micro.w1.low"];
 const ROLES_NEEDING_TIME = ["micro.w1.low", "micro.w1.high", "submicro.w1.low", "submicro.w1.high"];
 const TIME_RE = /^\d{1,2}:\d{2}(\b.*)?$/;
 const isText = v => typeof v === "string" && v.trim().length > 0;
+// Shared AZ date/time parser for anchor consumers (Engine 22 A8 touch window).
+// Same format rules as validation: DATE_RE (YYYY-MM-DD) and TIME_RE (H:MM or HH:MM,
+// optional trailing text such as " AZ"; " AM"/" PM" is honoured). Arizona = UTC-7, no DST.
+// Never throws. Returns {dateValid, dayStartMs, nextDayStartMs, timeValid, ms}.
+const AZ_OFFSET_MS = 7 * 3600000;
+export function parseOwnerAnchorAzTimeV1(dateAz, timeAz) {
+  const out = {dateValid: false, dayStartMs: null, nextDayStartMs: null, timeValid: false, ms: null};
+  if (typeof dateAz !== "string" || !DATE_RE.test(dateAz)) return out;
+  const [y, mo, d] = dateAz.split("-").map(Number);
+  const utcMidnight = Date.UTC(y, mo - 1, d);
+  const check = new Date(utcMidnight);
+  // Reject calendar rollover (2026-02-31 must not become 2026-03-03).
+  if (!Number.isFinite(utcMidnight) || check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return out;
+  out.dateValid = true;
+  out.dayStartMs = utcMidnight + AZ_OFFSET_MS;
+  out.nextDayStartMs = out.dayStartMs + 86400000;
+  if (typeof timeAz !== "string" || !TIME_RE.test(timeAz.trim())) return out;
+  const m = /^(\d{1,2}):(\d{2})(.*)$/.exec(timeAz.trim());
+  let hour = Number(m[1]);
+  const minute = Number(m[2]);
+  const meridiem = /\b(AM|PM)\b/i.exec(m[3] || "");
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return out;
+    hour = (hour % 12) + (meridiem[1].toUpperCase() === "PM" ? 12 : 0);
+  }
+  if (hour > 23 || minute > 59) return out;
+  out.timeValid = true;
+  out.ms = out.dayStartMs + (hour * 60 + minute) * 60000;
+  return out;
+}
 
 export function validateOwnerAnchors(doc) {
   const errors = [];

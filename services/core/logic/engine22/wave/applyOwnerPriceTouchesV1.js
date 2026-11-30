@@ -2,6 +2,7 @@
 // structure and execution. This records observations, not canonical approval.
 import fs from "node:fs";
 import path from "node:path";
+import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
 
 const DEGREES = ["submicro", "micro", "subminute"];
 const finite = x => typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null;
@@ -177,6 +178,19 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
       touchEvidence:l.touchEvidence}]))};
   return levels;
 }
+// Micro/Submicro bar window starts at the W1 high. The card's w1.high carries the
+// owner-anchor file's AZ date/time (owner-anchors.json via the Nov 29 builder), so
+// the window follows future anchor changes. Parsed with the anchor reader's own rules.
+// - valid date + valid time: that moment (AZ = UTC-7, no DST)
+// - valid date, unparseable time: end of that AZ day (fail closed; no bar from
+//   before or during the anchor day can count)
+// - no usable date: owner-approved 2026-11-27 01:50 AZ = 08:50Z
+const A8_W1_HIGH_FALLBACK_MS=Date.parse("2026-11-27T08:50:00Z");
+function a8W1HighStartMs(model){
+  const parsed=parseOwnerAnchorAzTimeV1(model?.w1?.high?.dateAz,model?.w1?.high?.timeAz);
+  if(!parsed.dateValid)return A8_W1_HIGH_FALLBACK_MS;
+  return parsed.timeValid?parsed.ms:parsed.nextDayStartMs;
+}
 function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluationTimeMs,disk}){
   try{
     const now=Number.isFinite(evaluationTimeMs)?evaluationTimeMs:Date.now();
@@ -189,7 +203,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
       for(const degree of ["micro","submicro"]){
         const model=nov29[degree],oldModel=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
         const levels=a8Ladder({name:degree,model,anchors:lowerAnchors(model),side:"SUPPORT",
-          startMs:Date.parse("2026-11-27T18:30:00Z"), // Micro/Submicro W1 high, 11/27 11:30 AZ
+          startMs:a8W1HighStartMs(model), // W1 high from the owner-anchor file (via the card); fallback 08:50Z
           oldModel,oldAnchors:lowerAnchors(oldModel),disk,updates,currentPrice,
           previousPrice:previousWavelength?.currentPrice,bars10m,now});
         if(levels)assign.push([model,levels]);
