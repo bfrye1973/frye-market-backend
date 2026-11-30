@@ -10,7 +10,7 @@
 | A3 | Candidate-scenarios panel on the Micro/Submicro cards (top counts, score, invalidation) | engine22-wave-reader | QUEUED (after A1) |
 | A4 | Scheduled AI review in session hours: compare scanner vs owner counts, post disagreements to issue and Sheet | manager | LATER (needs owner OK: usage cost) |
 | A6 | Recorder: single owner-anchor file read by the cards; sheet sync (append-only History, read-back) | engine22-recorder | QUEUED (first) |
-| A7 | Scheduled sync: weekdays 08:37, 10:37, 12:37 AZ during RTH + 14:17 AZ after close | manager | AFTER A6 (owner approved 11/30) |
+| A7 | Scheduled sync on the **ES Globex session** (Sun 17:00 CT → Fri 16:00 CT, halt 16:00–17:00 CT), scheduled in America/Chicago so DST follows CME: every 2 h at :37 (odd hours) + 16:07 CT after each daily close. Winter AZ = CT − 1 h. Crons: `37 17-23/2 * * 0` · `37 1-23/2 * * 1-4` · `37 1-15/2 * * 5` · `7 16 * * 1-5` | manager | AFTER A6 (owner approved 11/30) |
 | A5 | Fix the 10 pre-existing failing `engine22*` tests on main | engine22-wave-reader | QUEUED |
 
 ## Open PRs
