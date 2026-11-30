@@ -98,3 +98,11 @@ Newest at the bottom. One short entry per work session.
 - Scored all 4,364 Replay snapshots Nov 17–30 (browser pane; 1 request at a time). Scorecard posted on #446.
 - Headline: 212 calls; right 50/45/46% at +10/+30/+60 min; +17.6R but −30.5R without 3 outliers; 43% of calls late (outside the zone); 91 flip-flops; 12 of 25 LONG A++ missed; 68% of held-direction snapshots outside the zone yet still Engine 6-qualified; 65% of departures returned within 60 min (owner's ~70% no-return not supported).
 - Next: daily scorecard; shadow vs. live once Builder writes shadow calls. Waiting on owner: tolerance value (10/15/20%), PR #459 review/merge OK.
+
+## 2026-11-30 — Engine 3 Builder B1: shadow Engine 3 (zone episode + entry expiry)
+- Issue #465, draft PR (branch `engine3-builder-shadow-20261130`). PR #389's 32 commits rebased onto main unchanged (71/71 tests), plus B1.
+- New in `services/core/logic/engine3/v6/`: episode tracker (candidate + zone + visit; owner 15% approach-side tolerance; far edge real; completed 1m bars once each), shadow builder (reuses #389 causal control, reclaim, no same-evaluation reversal, identity reset; new visit starts NEUTRAL; `entryEligible` false once price leaves the band), one config, isolated store.
+- Wired after Engine 4 in `buildStrategySnapshot.js` inside try/catch; kill switch `ENGINE3_SHADOW_ENABLED=NO`. Replay archives it unchanged. Tests prove Engine 4/6 ignore it and v5 is unchanged.
+- Tests: 31 new synthetic. Related suites (engine3/4/6/12, strategy, Trader View, Investigator): 145 failures before and after, same names.
+- Next: Sentinel review of the exact SHA; owner merge OK; then B2 (paths A/B/C). Zone Lab adds `engine3Shadow.zoneLab.e3` to its row extractor.
+

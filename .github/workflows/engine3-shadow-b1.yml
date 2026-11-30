@@ -1,0 +1,53 @@
+name: engine3-shadow-b1
+# Engine 3 SHADOW (Builder B1): zone episode + entry-eligibility expiry,
+# built on the PR #389 v6 Phase C modules. Synthetic fixtures only.
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine3/v6/**"
+      - "services/core/tests/engine3ShadowB1.test.js"
+      - "services/core/tests/engine3V6*.test.js"
+      - "services/core/jobs/buildStrategySnapshot.js"
+      - "services/core/jobs/archiveEsReplaySnapshot.js"
+      - "scripts/research/engine3ZoneLab/zoneLab.core.js"
+      - ".github/workflows/engine3-shadow-b1.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Syntax
+        run: |
+          node --check jobs/buildStrategySnapshot.js
+          for file in logic/engine3/v6/*.js; do node --check "$file"; done
+      - name: Shadow B1 + PR #389 causal suites + Engine 4 v2 shadow (synthetic)
+        env:
+          ENGINE3_SHADOW_STATE_FILE: /tmp/engine3-shadow-ci.json
+          ENGINE4_V2_SHADOW_STATE_FILE: /tmp/engine4-v2-ci.json
+        run: |
+          node --test \
+            tests/engine3ShadowB1.test.js \
+            tests/engine3V6PhaseCReclaim.test.js \
+            tests/engine3V6PhaseCAttestation.test.js \
+            tests/engine3V6Phase2ClaudeReview.test.js \
+            tests/engine3V6Phase2CausalReducer.test.js \
+            tests/engine3V6Phase2ControlLens.test.js \
+            tests/engine3V6Phase2Evidence.test.js \
+            tests/engine3V6Phase3ResearchFixture.test.js \
+            tests/engine3V6Phase3ResearchTrace.test.js \
+            tests/engine3V6Phase3Engine26Readiness.test.js \
+            tests/engine4V2Shadow.test.js \
+            tests/engine12Engine27ReplayPreservation.test.js

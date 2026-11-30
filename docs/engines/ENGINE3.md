@@ -90,6 +90,7 @@ Full text: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (§2 
 - **Engine 28:** Backtester (#435), Coach (#438) for learning from every trade, Watchdog alerts.
 
 ## 8. Code map
+- Shadow Engine 3 (Builder, #465): `services/core/logic/engine3/v6/buildEngine3Shadow.js` (entry), `trackEngine3ZoneEpisode.js`, `engine3ShadowConfig.js` (all thresholds), `engine3ShadowStore.js`; reuses the #389 v6 modules. Output: `confluence.context.reaction.engine3Shadow` (read-only; Zone Lab scores `engine3Shadow.zoneLab.e3`).
 - Engine 3 v5: `services/core/logic/engine3/v5/`
   - `state/directionStateMachine.js`: the ONLY direction authority
   - `state/departureState.js`, `state/ema10TravelState.js`, `state/engine3CanonicalStateStore.js`
