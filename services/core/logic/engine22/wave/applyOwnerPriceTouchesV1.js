@@ -89,6 +89,23 @@ function a8BarTimeMs(bar){
   const parsed=typeof raw==="string"&&!/^\d+$/.test(raw)?Date.parse(raw):Number(raw);
   return Number.isFinite(parsed)?(parsed<1e11?parsed*1000:parsed):NaN;
 }
+const A8_OWNER_TYPE="OWNER_CHART_OBSERVATION";
+function a8ValidEntry(e){
+  return Boolean(e)&&typeof e==="object"&&!Array.isArray(e)&&
+    e.status==="TOUCHED"&&validKey(e.key)&&finite(e.price)!==null&&
+    typeof e.touchEvidenceType==="string"&&e.touchEvidenceType.length>0&&
+    (e.touchedAt===null||e.touchedAt===undefined||
+      (typeof e.touchedAt==="string"&&Number.isFinite(Date.parse(e.touchedAt))))&&
+    (e.touchEvidence===null||e.touchEvidence===undefined||
+      (typeof e.touchEvidence==="object"&&!Array.isArray(e.touchEvidence)));
+}
+// Point-in-time: a saved touch is visible only at or after its touch time.
+// Owner chart observations have no time; they are visible from the seed time.
+function a8VisibleAt(e,now){
+  if(e.touchEvidenceType===A8_OWNER_TYPE)return now>=A8_OWNER_SEEDS_FROM_MS;
+  const at=typeof e.touchedAt==="string"?Date.parse(e.touchedAt):NaN;
+  return Number.isFinite(at)&&at<=now;
+}
 function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,updates,
   currentPrice,previousPrice,bars10m,now}){
   if(!model||!Array.isArray(model.levels)||!model.levels.length||
@@ -96,8 +113,19 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
   const id=JSON.stringify(["a8",name,anchors,model.levels.map(l=>[l.key,l.price])]);
   const oldId=oldModel&&Array.isArray(oldModel.levels)?
     JSON.stringify(["a8",name,oldAnchors,oldModel.levels.map(l=>[l?.key,l?.price])]):null;
-  const same=oldId===id;
-  const past=disk[id]&&typeof disk[id]==="object"?disk[id]:{};
+  // A previous snapshot from a later time (Replay) must not leak its quote or touches.
+  const oldAt=typeof oldModel?.touchesEvaluatedAt==="string"?Date.parse(oldModel.touchesEvaluatedAt):NaN;
+  const oldFromFuture=(Number.isFinite(oldAt)&&oldAt>now)||
+    (Array.isArray(oldModel?.levels)&&oldModel.levels.some(x=>x?.status==="TOUCHED"&&
+      (!a8ValidEntry(x)||!a8VisibleAt(x,now))));
+  const same=oldId===id&&!oldFromFuture;
+  const rawPast=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:{};
+  // Validate stored entries; drop malformed ones (with one warning) instead of crashing.
+  const past={},dropped=[];
+  for(const [k,entry] of Object.entries(rawPast)){
+    if(a8ValidEntry(entry)&&entry.key===k)past[k]=entry;else dropped.push(k);
+  }
+  if(dropped.length)console.warn(`[engine22 A8] dropped ${dropped.length} malformed touch store entr${dropped.length===1?"y":"ies"} for ${name}: ${dropped.join(",")}`);
   const isSupport=side==="SUPPORT";
   const observed=[];
   const quote=finite(currentPrice),oldQuote=same?finite(previousPrice):null;
@@ -118,9 +146,10 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
   const seeds=now>=A8_OWNER_SEEDS_FROM_MS?(A8_SEEDS[name]||[]):[];
   const levels=model.levels.map(level=>{
     const stored=past[level.key];
-    const prior=stored?.status==="TOUCHED"&&stored?.price===level.price?stored:
-      same?oldModel.levels.find(x=>x?.key===level.key&&x?.price===level.price&&
-        x?.status==="TOUCHED"):null;
+    const storedOk=stored&&stored.price===level.price&&a8VisibleAt(stored,now)?stored:null;
+    const snap=!storedOk&&same?oldModel.levels.find(x=>x?.key===level.key&&
+      x?.price===level.price&&x?.status==="TOUCHED"):null;
+    const prior=storedOk||(snap&&a8ValidEntry(snap)&&a8VisibleAt(snap,now)?snap:null);
     if(prior)return {...level,price:level.price,status:"TOUCHED",provisional:true,
       touchEvidenceAvailable:true,
       touchEvidenceType:prior.touchEvidenceType||"PREVIOUS_SNAPSHOT",
@@ -138,10 +167,14 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
         evidenceClass:hit.source==="ES_10M_COMPLETED_OHLC"?"COMPLETED_CANDLE":"SNAPSHOT_PRICE",
         rule:isSupport?"BAR_LOW_AT_OR_BELOW_LEVEL":"BAR_HIGH_AT_OR_ABOVE_LEVEL"}:null};
   });
-  updates[id]=Object.fromEntries(levels.filter(l=>l.status==="TOUCHED")
+  // Keep valid stored touches that are not visible yet (a Replay evaluation
+  // earlier than the touch) so a past-time run never erases later history.
+  const keep=Object.fromEntries(Object.entries(past).filter(([k,e])=>
+    !levels.some(l=>l.key===k&&l.status==="TOUCHED")));
+  updates[id]={...keep,...Object.fromEntries(levels.filter(l=>l.status==="TOUCHED")
     .map(l=>[l.key,{key:l.key,price:l.price,status:"TOUCHED",
       touchEvidenceType:l.touchEvidenceType,touchedAt:l.touchedAt,
-      touchEvidence:l.touchEvidence}]));
+      touchEvidence:l.touchEvidence}]))};
   return levels;
 }
 function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluationTimeMs,disk}){
@@ -171,21 +204,33 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
       const model=roadmap.intermediate;
       const oldModel=oldRoadmap?.schema===roadmap.schema?oldRoadmap.intermediate:null;
       const levels=a8Ladder({name:"intermediate",model,anchors:interAnchors(model),
-        side:"RESISTANCE",startMs:Date.parse("2026-11-20T07:00:00Z"), // 11/20 00:00 AZ (6899 origin day)
+        side:"RESISTANCE",startMs:Date.parse("2026-11-20T19:00:00Z"), // owner-marked 6899/6900 low, 11/20 12:00 AZ (Minor History row 20)
         oldModel,oldAnchors:interAnchors(oldModel),disk,updates,currentPrice,
         previousPrice:previousWavelength?.currentPrice,bars10m,now});
       if(levels)assign.push([model,levels]);
     }
     // Commit only after every ladder succeeded.
-    for(const [model,levels] of assign)model.levels=levels;
+    for(const [model,levels] of assign){
+      model.levels=levels;
+      model.touchesEvaluatedAt=new Date(now).toISOString();
+    }
     Object.assign(disk,updates);
-  }catch{ /* leave A8 ladders and store entries as they were */ }
+  }catch(error){
+    // Leave A8 ladders and store entries as they were; make the failure visible.
+    const message=String(error?.message||error);
+    console.warn(`[engine22 A8] touch layer error: ${message}`);
+    root.touchLayerError=`A8: ${message}`;
+  }
 }
 export function applyOwnerPriceTouchesV1(args={}){
   try{
     return applyOwnerPriceTouchesCoreV1(args);
-  }catch{
-    return args?.currentWavelength??null;
+  }catch(error){
+    const message=String(error?.message||error);
+    console.warn(`[engine22] owner price touch layer error: ${message}`);
+    const input=args?.currentWavelength??null;
+    // Input returned unchanged except for a visible error flag (shallow copy; input not mutated).
+    return input&&typeof input==="object"?{...input,touchLayerError:message}:input;
   }
 }
 function applyOwnerPriceTouchesCoreV1({

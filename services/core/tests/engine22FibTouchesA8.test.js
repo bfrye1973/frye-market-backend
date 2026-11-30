@@ -160,6 +160,7 @@ test("A8: never throws; returns input unchanged on error",()=>{
   assert.doesNotThrow(()=>{out=applyOwnerPriceTouchesV1({currentWavelength:input,
     currentPrice:7100,bars10m:bars,evaluationTimeMs:now,storePath});});
   assert.notEqual(out,input); // the A8 guard caught it; the rest of the cycle ran
+  assert.match(out.touchLayerError,/^A8: synthetic bar failure/);
   assert.deepEqual(out.ownerNov29LowerDegree,input.ownerNov29LowerDegree);
   assert.deepEqual(out.ownerWaveRoadmap,input.ownerWaveRoadmap);
   const models=JSON.parse(fs.readFileSync(storePath,"utf8")).models;
@@ -169,7 +170,11 @@ test("A8: never throws; returns input unchanged on error",()=>{
   let same;
   assert.doesNotThrow(()=>{same=applyOwnerPriceTouchesV1({currentWavelength:bad,
     currentPrice:7100,evaluationTimeMs:now});});
-  assert.equal(same,bad);
+  assert.notEqual(same,bad); // shallow copy carrying the visible error flag
+  assert.equal(same.ownerNov29LowerDegree,bad.ownerNov29LowerDegree);
+  assert.equal(same.degrees,bad.degrees);
+  assert.equal(same.touchLayerError,"boom");
+  assert.equal("touchLayerError" in bad,false); // input not mutated
   assert.doesNotThrow(()=>applyOwnerPriceTouchesV1(null));
   // Malformed ladders are skipped, not thrown on.
   const odd=packet(now);
@@ -197,4 +202,87 @@ test("A8: real buildCurrentWavelength packet gets the A8 touches; research flags
   assert.equal(out.ownerNov29LowerDegree.noPermissionCreated,true);
   assert.equal(out.ownerWaveRoadmap.noExecution,true);
   assert.equal(out.ownerWaveRoadmap.noPermissionCreated,true);
+});
+
+test("A8 point-in-time: a Replay evaluation at 11/26 sees no later touches and no seeds (store + previous snapshot)",()=>{
+  const storePath=tmpStore();
+  const live=Date.parse("2026-12-01T16:00:00Z");
+  const liveOut=applyOwnerPriceTouchesV1({currentWavelength:packet(live),currentPrice:7300,
+    bars10m:[bar("2026-12-01T15:00:00Z",7150,7400)],evaluationTimeMs:live,storePath});
+  assert.equal(byKey(liveOut.ownerWaveRoadmap.intermediate.levels).r0500.touchedAt,"2026-12-01T15:00:00.000Z");
+  const replay=Date.parse("2026-11-26T15:00:00Z");
+  const withStore=applyOwnerPriceTouchesV1({currentWavelength:packet(replay),currentPrice:7100,
+    bars10m:[],evaluationTimeMs:replay,storePath});
+  assert.deepEqual(statuses(withStore.ownerWaveRoadmap.intermediate.levels),
+    ["WATCH","WATCH","WATCH","WATCH","WATCH","WATCH"]);
+  assert.equal(liveOut.ownerWaveRoadmap.intermediate.touchesEvaluatedAt,"2026-12-01T16:00:00.000Z");
+  // A later snapshot's quote alone (no touches) must not leak either.
+  const quoteOnly=structuredClone(liveOut);
+  quoteOnly.ownerWaveRoadmap.intermediate.levels=packet(replay).ownerWaveRoadmap.intermediate.levels;
+  quoteOnly.currentPrice=7400;
+  const q=applyOwnerPriceTouchesV1({currentWavelength:packet(replay),previousWavelength:quoteOnly,
+    currentPrice:7100,bars10m:[],evaluationTimeMs:replay});
+  assert.equal(byKey(q.ownerWaveRoadmap.intermediate.levels).r0500.status,"WATCH");
+  const withSnapshot=applyOwnerPriceTouchesV1({currentWavelength:packet(replay),
+    previousWavelength:liveOut,currentPrice:7100,bars10m:[],evaluationTimeMs:replay});
+  assert.deepEqual(statuses(withSnapshot.ownerWaveRoadmap.intermediate.levels),
+    ["WATCH","WATCH","WATCH","WATCH","WATCH","WATCH"]);
+  // The past-time run did not erase the later history.
+  const models=JSON.parse(fs.readFileSync(storePath,"utf8")).models;
+  const key=Object.keys(models).find(k=>k.startsWith('["a8","intermediate"'));
+  assert.equal(models[key].r0500.touchedAt,"2026-12-01T15:00:00.000Z");
+  assert.equal(models[key].r0236.touchEvidenceType,"OWNER_CHART_OBSERVATION");
+  // Just before the seed time: stored owner observations stay hidden; at the seed time they show.
+  const before=applyOwnerPriceTouchesV1({currentWavelength:packet(Date.parse("2026-11-29T20:53:59Z")),
+    currentPrice:7100,bars10m:[],evaluationTimeMs:Date.parse("2026-11-29T20:53:59Z"),storePath});
+  assert.equal(byKey(before.ownerWaveRoadmap.intermediate.levels).r0236.status,"WATCH");
+  const at=applyOwnerPriceTouchesV1({currentWavelength:packet(Date.parse("2026-11-29T20:54:00Z")),
+    currentPrice:7100,bars10m:[],evaluationTimeMs:Date.parse("2026-11-29T20:54:00Z"),storePath});
+  assert.equal(byKey(at.ownerWaveRoadmap.intermediate.levels).r0236.status,"TOUCHED");
+  assert.equal(byKey(at.ownerWaveRoadmap.intermediate.levels).r0500.status,"WATCH");
+});
+
+test("A8: Intermediate window starts at the owner-marked low 2026-11-20 12:00 AZ (19:00Z)",()=>{
+  const t=Date.parse("2026-11-26T15:00:00Z"); // before seed time, so only bars can touch
+  const early=applyOwnerPriceTouchesV1({currentWavelength:packet(t),currentPrice:7000,
+    bars10m:[bar("2026-11-20T18:50:00Z",6950,7300)],evaluationTimeMs:t});
+  assert.deepEqual(statuses(early.ownerWaveRoadmap.intermediate.levels),
+    ["WATCH","WATCH","WATCH","WATCH","WATCH","WATCH"]);
+  const onTime=applyOwnerPriceTouchesV1({currentWavelength:packet(t),currentPrice:7000,
+    bars10m:[bar("2026-11-20T19:00:00Z",6950,7300)],evaluationTimeMs:t});
+  const l=byKey(onTime.ownerWaveRoadmap.intermediate.levels);
+  assert.equal(l.r0236.status,"TOUCHED");
+  assert.equal(l.r0236.touchedAt,"2026-11-20T19:00:00.000Z");
+  assert.equal(l.r0382.status,"TOUCHED");
+  assert.equal(l.r0500.status,"WATCH");
+});
+
+test("A8: malformed store entries are dropped with a warning, without crashing",()=>{
+  const storePath=tmpStore();
+  const now=Date.parse("2026-11-30T16:00:00Z");
+  applyOwnerPriceTouchesV1({currentWavelength:packet(now),currentPrice:7350,bars10m:[],
+    evaluationTimeMs:now,storePath});
+  const file=JSON.parse(fs.readFileSync(storePath,"utf8"));
+  const key=Object.keys(file.models).find(k=>k.startsWith('["a8","intermediate"'));
+  file.models[key].r0500={key:"r0500",status:"TOUCHED",price:7392,touchEvidenceType:{x:1},touchEvidence:"junk"};
+  file.models[key].r0618={key:"r0618",status:"TOUCHED",price:7508.25,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchedAt:12345};
+  fs.writeFileSync(storePath,JSON.stringify(file));
+  const warnings=[];
+  const orig=console.warn;
+  console.warn=(...a)=>warnings.push(a.join(" "));
+  let out;
+  try{
+    assert.doesNotThrow(()=>{out=applyOwnerPriceTouchesV1({currentWavelength:packet(now),
+      currentPrice:7350,bars10m:[],evaluationTimeMs:now,storePath});});
+  }finally{console.warn=orig;}
+  const l=byKey(out.ownerWaveRoadmap.intermediate.levels);
+  assert.equal(l.r0500.status,"WATCH");
+  assert.equal(l.r0618.status,"WATCH");
+  assert.equal(l.r0236.status,"TOUCHED");
+  assert.equal(out.touchLayerError,undefined);
+  assert.equal(warnings.length,1);
+  assert.match(warnings[0],/dropped 2 malformed .*intermediate: r0500,r0618/);
+  const after=JSON.parse(fs.readFileSync(storePath,"utf8")).models[key];
+  assert.equal(after.r0500,undefined);
+  assert.equal(after.r0618,undefined);
 });

@@ -12,7 +12,11 @@
 | A6 | Recorder: single owner-anchor file (`services/core/data/engine22/owner-anchors.json`) read by the Intermediate/Primary refs and Micro/Submicro cards (fail-closed fallback, values unchanged); `scripts/engine22SheetRowsFromAnchors.js` prints append-only History rows (A:F) for the manager to write + read back | engine22-recorder | PR #451 — R1–R5 fixed, rebased on main; owner 11/30 feed times + Primary 4807 confirmed in anchor file; awaiting re-review + owner merge OK |
 | A7 | Scheduled sync on the **ES Globex session** (Sun 17:00 CT → Fri 16:00 CT, halt 16:00–17:00 CT), scheduled in America/Chicago so DST follows CME: every 2 h at :37 (odd hours) + 16:07 CT after each daily close. Winter AZ = CT − 1 h. Crons: `37 17-23/2 * * 0` · `37 1-23/2 * * 1-4` · `37 1-15/2 * * 5` · `7 16 * * 1-5` | manager | AFTER A6 (owner approved 11/30) |
 | A5 | Fix the 10 pre-existing failing `engine22*` tests on main | engine22-wave-reader | QUEUED |
-| A8 | Fib levels turn green when price hits them (#453): Micro/Submicro W2 support (completed 10m LOW <= level, bars from 2026-11-27 18:30Z) and Intermediate W1 resistance (completed 10m HIGH >= level, bars from 2026-11-20 AZ) in `applyOwnerPriceTouchesV1.js`; owner seeds Micro/Submicro 0.236, Intermediate 0.236/0.382; persisted per anchor+level key; never throws | engine22-wave-reader | PR OPEN (branch `engine22-fib-touches-a8-20261130`) |
+| A8 | Fib levels turn green when price hits them (#453): Micro/Submicro W2 support (completed 10m LOW <= level, bars from 2026-11-27 18:30Z) and Intermediate W1 resistance (completed 10m HIGH >= level, bars from the owner-marked low 2026-11-20 12:00 AZ / 19:00Z) in `applyOwnerPriceTouchesV1.js`; owner seeds Micro/Submicro 0.236, Intermediate 0.236/0.382; persisted per anchor+level key; never throws | engine22-wave-reader | PR #454 OPEN (review PASS WITH FIXES; fixes pushed) |
+
+## Follow-ups
+- Touch store (`applyOwnerPriceTouchesV1.js`, pre-existing): fixed `.tmp` file name (concurrent writers can collide) and no pruning of old model keys. Left as is in A8 (#454 review item 6).
+- Legacy (non-A8) touch ladders accept stored/previous-snapshot touches without a point-in-time check (pre-existing; A8 ladders are gated).
 
 ## Open PRs
 - #441 (Intermediate 6899 / Primary 4807 refs), FE #245, #443 (Micro/Submicro cards), FE #246. All wait on owner merge OK and preview.
