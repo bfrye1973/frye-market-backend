@@ -151,3 +151,27 @@ test('side-aware proof: a held ceiling stops counting once price is above it (sh
  m.add('PROVEN',{price:7100,label:'FLOOR_DEFENDED',t:T+150,state:'DEFENDED',provenSide:'BUY'});
  const r2=m.evaluate({t:T+160,price:7130});assert.ok(r2.drawn[0].sourceTypes.includes('PROVEN'));assert.equal(r2.drawn[0].strength,3);
 });
+
+test('sticky lines: a drawn line stays through its test (inside min distance) and is never bumped mid-test',()=>{
+ const m=createLiquidityMap({maxPerSide:1});
+ m.add('REFERENCE',{price:7350,label:'ROUND_50',t:T});m.add('PROVEN',{price:7350,label:'FLOOR_DEFENDED',t:T,provenSide:'BUY'});
+ let r=m.evaluate({t:T,price:7370});assert.deepEqual(r.drawn.map(d=>d.price),[7350]);assert.equal(r.drawn[0].underTest,false);
+ // price comes within 8 pts: the line stays, marked underTest
+ r=m.evaluate({t:T+60,price:7354});assert.deepEqual(r.drawn.map(d=>d.price),[7350]);assert.equal(r.drawn[0].underTest,true);
+ // a stronger new level on the same side appears mid-test: no bump
+ m.add('REFERENCE',{price:7330,label:'X',t:T+90});m.add('PROVEN',{price:7330,label:'FLOOR_DEFENDED',t:T+90,provenSide:'BUY'});
+ m.add('PROFILE',{price:7330,label:'HVN',t:T+90});
+ r=m.evaluate({t:T+120,price:7352});assert.deepEqual(r.drawn.map(d=>d.price),[7350]);
+ // test resolves (price back out past 8 pts): normal ranking applies again
+ r=m.evaluate({t:T+180,price:7372});assert.deepEqual(r.drawn.map(d=>d.price),[7330]);
+ // a NEW level near price is still never drawn
+ m.add('REFERENCE',{price:7368,label:'Y',t:T+190});m.add('PROFILE',{price:7368,label:'HVN',t:T+190});
+ r=m.evaluate({t:T+240,price:7372});assert.ok(!r.drawn.some(d=>d.price===7368));
+});
+
+test('strengthExOwnerZone: owner zone edges are not counted as independent evidence',()=>{
+ const m=createLiquidityMap();
+ m.add('OWNER_ZONE',{price:7300,label:'OWNER_NEG_LOW',t:T});m.add('REFERENCE',{price:7300,label:'ROUND_50',t:T});
+ const d=m.evaluate({t:T,price:7330}).drawn[0];
+ assert.equal(d.strength,2);assert.equal(d.strengthExOwnerZone,1);assert.deepEqual(d.independentSourceTypes,['REFERENCE']);
+});

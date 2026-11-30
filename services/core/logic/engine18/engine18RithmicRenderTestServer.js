@@ -53,9 +53,10 @@ app.listen(port,host,()=>{
   const statusLine=()=>{const h=live.health();const s=live.runner.snapshot();
    console.log('ENGINE18_LIVE_STATUS '+JSON.stringify({phase:h.phase,connected:h.connected,subscribed:h.subscribed,trades:h.trades,
     reconnects:h.reconnects,forcedLogouts:h.forcedLogouts,lastStop:h.lastStopReason,warm:h.warmStart,
-    snapshotTime:s?.time??null,price:s?.price??null,lines:(s?.lines||[]).map(l=>l.side+' '+l.price+' '+(l.state||'')+(l.sweepsCounted!=null?' sweeps='+l.sweepsCounted+' pokes='+l.pokes:'')),
+    snapshotTime:s?.time??null,price:s?.price??null,lines:(s?.lines||[]).map(l=>l.side+' '+l.price+' '+(l.state||'')+(l.sweepsCounted!=null?' sweeps='+l.sweepsCounted+' pokes='+l.pokes:'')+(l.underTest?' UNDER_TEST':'')+' exOZ='+l.strengthExOwnerZone),
     profile:s?.profile?{poc:s.profile.poc,vah:s.profile.vah,val:s.profile.val,bins:s.profile.bins.length,binPts:s.profile.binPts,approxShare:s.profile.approxShare}:null,
-    read:s?.currentRead?.type??null,watched:(s?.watchedLevels||[]).map(w=>w.id+' '+w.price+' '+w.state+' sweeps='+w.sweepCount+' pokes='+(w.pokeCount??0)),builder:h.worker?.builder}))};
+    read:s?.currentRead?.type??null,watched:(s?.watchedLevels||[]).map(w=>w.id+' '+w.price+' '+w.state+' sweeps='+w.sweepCount+' pokes='+(w.pokeCount??0)+' vote='+(w.vote??'-')+(w.voteWarnings?.length?'/'+w.voteWarnings.join('+'):'')),
+    votes:(s?.votes||[]).map(v=>v.kind[0]+':'+v.price+'='+v.vote+(v.warnings?.length?'/'+v.warnings.join('+'):'')),builder:h.worker?.builder}))};
   setTimeout(statusLine,90000).unref?.();setInterval(statusLine,300000).unref?.();
   const shutdown=()=>{console.log('ENGINE18_LIVE_SHUTDOWN');live.runner.stop();
    Promise.race([live.session?.stop(),new Promise(r=>setTimeout(r,9000))]).finally(()=>process.exit(0))};

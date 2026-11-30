@@ -50,7 +50,10 @@ test('B sweep fixture: two sweep-and-reclaims, extreme 7379.50, owner full-body 
  assert.ok(s2.flowWhileBeyond&&Number.isFinite(s2.flowWhileBeyond.delta));
  assert.equal(b.restingOrders,null);assert.equal(b.restingOrdersReason,'ORDER_BOOK_NOT_LIVE');
  assert.deepEqual(b.restingOrdersBand,{lo:7374.5,hi:7379.5});
- assert.match(b.invalidation,/holds above 7374.5: full-body 1-min closes above for 5\+ min/);
+ assert.match(b.invalidation,/Break = completed 5-min full-body close above 7374.5; 1-min full-body close above = defense failing/);
+ // Owner rule Nov 30: the 1-min full-body closes above B were an early warning, not a break; no completed
+ // 5-min full-body close above occurred, so B's vote stays DEFENDED.
+ assert.equal(b.vote,'DEFENDED');assert.equal(b.voteEvidence.break5At,null);assert.ok(!b.voteWarnings.includes('DEFENSE_FAILING'));
  assert.ok(!/\b(buy|sell|short|long)\b/i.test(b.title));       // confirmation only wording on the title
 });
 

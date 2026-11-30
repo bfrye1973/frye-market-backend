@@ -12,6 +12,7 @@
 // Confirmation only. Never buy/sell wording. Order-book size ("huge order level") is designed below but
 // stays null until the Plan B order book (PR #415) is accepted and live.
 import {createLevelEventDetector} from './engine18LevelEventDetector.js';
+import {levelVote,BREAK_RULE_TEXT} from './engine18BreakRule.js';
 
 export const WATCHED_DEFAULTS=Object.freeze({
  tick:0.25,maxLevels:40,maxSessionMinutes:1600,reclaimHoldSec:60,acceptanceSec:300,approachPts:5,
@@ -154,6 +155,14 @@ export function createWatchedLevels(params={}){
   else if(last&&!last.classification&&last.state!=='ARMED'&&last.state!=='EXPIRED')state=last.state==='RECLAIM_PENDING'?'RECLAIM_PENDING':last.state;
   else if(lastClassified?.classification==='SWEEP_RECLAIMED')state=onOriginalSide===false?'PENETRATED':'SWEPT_AND_HELD';
   else if(lastClassified?.classification==='ACCEPTED_BEYOND')state=onOriginalSide?'ACCEPTED_BEYOND_THEN_BACK':'BROKEN_FLIP';
+  // Vote for Engine 6 (owner rule Nov 30): proof = last counted sweep-and-reclaim; BROKEN = completed 5-min
+  // full-body close beyond after it (or accepted beyond, not reclaimed); 1-min full-body = DEFENSE_FAILING.
+  const lastHeld=[...ev].reverse().find(e=>e.classification==='SWEEP_RECLAIMED'&&e.counted!==false)||null;
+  const heldT=lastHeld?.history.find(h=>h.state==='RECLAIMED')?.t??null;
+  const accT=lastClassified?.classification==='ACCEPTED_BEYOND'?(lastClassified.history.find(h=>h.state==='ACCEPTED_BEYOND')?.t??null):null;
+  const voteObj=L.armed?levelVote({price:d.price,homeSide:d.side==='RESISTANCE'?'SELL':'BUY',hasProof:!!lastHeld,
+   lastProofT:heldT,acceptedBeyond:accT!=null&&(heldT==null||accT>heldT)&&onOriginalSide===false,
+   bars1:L.bars,now:lastT==null?null:lastT+60}):null;
   const sweptExtreme=sweeps.filter(s=>s.extreme!=null).reduce((a,s)=>a==null?s.extreme:(d.side==='RESISTANCE'?Math.max(a,s.extreme):Math.min(a,s.extreme)),null);
   const bandHi=d.side==='RESISTANCE'?(sweptExtreme??d.price):d.price, bandLo=d.side==='RESISTANCE'?d.price:(sweptExtreme??d.price);
   return {id:d.id,price:d.price,side:d.side,source:d.source,degree:d.degree,label:d.label,
@@ -163,9 +172,10 @@ export function createWatchedLevels(params={}){
    pokeCount:sweeps.filter(s=>s.classification==='SWEEP_RECLAIMED'&&s.counted===false).length,
    sweeps:sweeps.slice(-6),
    actionSummary:summary(sweeps),
+   vote:voteObj?.vote??null,voteWarnings:voteObj?.warnings??[],voteEvidence:voteObj?.evidence??null,
    invalidation:d.side==='RESISTANCE'
-    ?`Sweep fails if price holds above ${d.price}: full-body 1-min closes above for 5+ min (accepted beyond)`
-    :`Sweep fails if price holds below ${d.price}: full-body 1-min closes below for 5+ min (accepted beyond)`,
+    ?`Break = completed 5-min full-body close above ${d.price}; 1-min full-body close above = defense failing (early warning)`
+    :`Break = completed 5-min full-body close below ${d.price}; 1-min full-body close below = defense failing (early warning)`,
    restingOrders:null,restingOrdersReason:'ORDER_BOOK_NOT_LIVE',
    restingOrdersBand:{lo:bandLo,hi:bandHi},
    title:`${d.label||d.id} ${d.price} · ${state.replace(/_/g,' ').toLowerCase()} (${d.source})`};
