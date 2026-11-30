@@ -16,6 +16,7 @@ function chicagoOffsetSec(tsSec){
 }
 // Unix seconds of the 17:00 Chicago session open at or before tsSec.
 export function sessionStartFor(tsSec){
+ tsSec=Math.floor(tsSec); // trade times carry microseconds; a fractional input made every trade look like a new session
  const off=chicagoOffsetSec(tsSec);const local=tsSec+off;
  let open=Math.floor(local/86400)*86400+17*3600;if(local<open)open-=86400;
  let utc=open-off;const off2=chicagoOffsetSec(utc);if(off2!==off)utc=open-off2; // DST edge

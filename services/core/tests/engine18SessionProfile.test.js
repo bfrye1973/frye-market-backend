@@ -75,3 +75,10 @@ test('live worker snapshot carries the session profile (bins + POC) from warm st
  assert.equal(s.profile.contract,'ESZ6');assert.ok(Number.isFinite(s.profile.poc));assert.equal(s.profile.trades,1);assert.ok(s.profile.approxShare>0.9);
  assert.ok('mapProfile' in s);
 });
+
+test('fractional trade times (microseconds) stay in one session: no reset per trade',()=>{
+ const p=createSessionProfile();const t0=utc('2026-11-30T21:05:00Z');
+ for(let i=0;i<40;i++)p.addTrade({tsSec:t0+i*0.37+0.123456,price:7350+(i%16)*0.25,size:1,side:'B'});
+ const s=p.snapshot();assert.equal(s.trades,40);assert.equal(s.bins.length,4);
+ assert.equal(sessionStartFor(t0+0.999999),sessionStartFor(t0));
+});
