@@ -39,3 +39,9 @@ Newest at the bottom. One short entry per work session.
 - #423 released via #437 (exact head 6b186c8). **Owner still needs to run it once in the Render Shell** (`node services/core/scripts/preserveIssue412Evidence.js --from 2026-11-24 --to 2026-11-27 --label issue412-nov24-27 --execute`) before ~Dec 7.
 - PR #440 (Watchdog part 1): Pushover alerts on PAPER trade taken and every exit. Sentinel PASS @8ac0244; Atlas added a pre-send ledger-write probe. Off unless `PAPER_TRADE_ALERTS_ENABLED=1`.
 - ES session hours requirement added to #412 and #439 (session-grouped day, closed slots never missed, CME holiday/early-close calendar).
+
+## 2026-11-29 — Engine 22 owner decisions + Micro/Submicro card layout
+- Owner decisions (see `docs/engines/ENGINE22.md`): wick extremes for every degree; Intermediate ref 6899; Primary ref 4807; Minor W1 6899→7314.25, W2 6982.75; Micro W1 6982.75→7340.50; Submicro W1 7005.25→7340.50; W2 not complete.
+- PR #441 (refs) + FE #245 (label). New PR: Micro/Submicro cards in Intermediate layout with W2 retracement support levels (`buildOwnerNov29LowerDegreeResearchV1.js`).
+- Rows logged in the Engine 22 Master Google Sheet: Minor History 22–27, Submicro History 18–21, Intermediate History 9, Primary History 14.
+- Waiting on owner: merge OK for the PRs; Submicro W2 low when it forms.
