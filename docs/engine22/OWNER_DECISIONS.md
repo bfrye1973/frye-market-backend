@@ -11,3 +11,4 @@
 - **2026-11-30:** Add an Engine 22 **Recorder** to keep the dashboard cards and the Master Sheet in sync. Sync schedule: every 2 hours during trading hours and after the close each day (Submicro can change several times a day).
 - **2026-11-30:** Sync schedule follows **ES futures Globex hours**, not stock-market hours: every 2 hours through the overnight session plus after each daily close.
 - **2026-11-30 (times resolved, "use feed times"):** Micro/Submicro W1 high 7340.50 at ~01:50 AZ 2026-11-27 (ES 10m feed; replaces 11:30, holiday early close). Submicro W2 A low 7223.50 at 2026-11-27 08:00 AZ and B high 7376.50 at 2026-11-30 00:30 AZ, both still CANDIDATE. Primary structural reference **4807** confirmed (not 4806).
+- **2026-11-30 10:51 AZ:** Submicro W2 B high time is **01:00 AZ** on 2026-11-30 (replaces 00:30). B stays CANDIDATE at 7376.50; owner chart label reads 7,374.50, price pending owner.

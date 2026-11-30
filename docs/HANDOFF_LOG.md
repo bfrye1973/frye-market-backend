@@ -99,6 +99,18 @@ Newest at the bottom. One short entry per work session.
 - Headline: 212 calls; right 50/45/46% at +10/+30/+60 min; +17.6R but −30.5R without 3 outliers; 43% of calls late (outside the zone); 91 flip-flops; 12 of 25 LONG A++ missed; 68% of held-direction snapshots outside the zone yet still Engine 6-qualified; 65% of departures returned within 60 min (owner's ~70% no-return not supported).
 - Next: daily scorecard; shadow vs. live once Builder writes shadow calls. Waiting on owner: tolerance value (10/15/20%), PR #459 review/merge OK.
 
+## 2026-11-30 — Wave Analyst playbook
+- Owner: the 13:46 AZ read was "dead on"; train the AI to read like that. Added `docs/engine22/WAVE_READ_PLAYBOOK.md` (inputs, 6 steps, output format, worked example) and `.claude/agents/engine22-wave-analyst.md`. STATE A9.
+## 2026-11-30 — Engine 22 Recorder N1 (status parsing)
+- PR #451 merged (8944744). The manager appended the 4 status rows (Minor History 28–30, Submicro History 28).
+- N1 fix: the sync reads a Sheet row's status only from explicit labels: a `BASIS / STATUS ·` prefix in F, a standalone `CANDIDATE.` sentence in F, or an exact column A label (`OWNER CONFIRMATION` only when A is exactly that). Awaiting/requested/needs/pending confirmation → PENDING_OWNER_CONFIRMATION.
+- Live Sheet snapshot (read-only, all 7 History tabs, 103 rows): every row parses the same as before; dry run = 0 rows / 0 mismatches / 0 skipped.
+- Owner 11/30 10:51 AZ: Submicro W2 B high time 01:00 AZ (was 00:30); stays CANDIDATE at 7376.50 with `priceToConfirm: true` (chart label 7,374.50). Not blocking the sync. Dry run vs live Sheet (incl. Submicro row 29): 0 rows / 0 mismatches.
+## 2026-11-30 — Engine 22 A8 follow-up: Micro/Submicro touch window at the W1 high
+- #454 merged (main 22799e9). Follow-up: the Micro/Submicro bar window in `applyOwnerPriceTouchesV1.js` now starts at the card's W1 high date/time (from `owner-anchors.json` via the Nov 29 builder; AZ = UTC-7). It is 2026-11-27 01:50 AZ = 08:50Z today; if the time is missing or malformed it falls back to 08:50Z. It was hard-coded 18:30Z (the old 11:30 AZ time).
+- Tests: boundary 08:49:59Z ignored, 08:50Z counted, a later anchor time is followed, and the fallback is covered. A8 + Nov2 files 16/16. `engine22*`: main 547/9, branch 548/9, same 9 failures by name.
+- Review fixes for #457 (PASS WITH FIXES @9c3629c): the W1 high time is parsed with the anchor reader's own rules through the new export `parseOwnerAnchorAzTimeV1` in `readOwnerAnchorsV1.js` (H:MM or HH:MM, trailing text such as " AZ", AM/PM honoured; 24:00 and 25:00 rejected). Rollover dates such as 2026-02-31 are rejected. A valid date with an unusable time starts the window at the end of that AZ day (fail closed). The 08:50Z constant is used only when there is no usable date. Tests cover the reviewer's 12/05 case, rollover, "9:30" and "01:50 AZ". `engine22*`: 549/9, same 9 failures by name as main.
+
 ## 2026-11-30 — Engine 3 Builder B1: shadow Engine 3 (zone episode + entry expiry)
 - Issue #465, draft PR (branch `engine3-builder-shadow-20261130`). PR #389's 32 commits rebased onto main unchanged (71/71 tests), plus B1.
 - New in `services/core/logic/engine3/v6/`: episode tracker (candidate + zone + visit; owner 15% approach-side tolerance; far edge real; completed 1m bars once each), shadow builder (reuses #389 causal control, reclaim, no same-evaluation reversal, identity reset; new visit starts NEUTRAL; `entryEligible` false once price leaves the band), one config, isolated store.

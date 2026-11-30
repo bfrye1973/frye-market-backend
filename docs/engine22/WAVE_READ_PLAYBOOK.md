@@ -1,0 +1,50 @@
+# Engine 22: 30-minute Wave Read playbook
+
+How the Engine 22 Wave Analyst reads Micro/Submicro ES every 30 minutes. Taught from the owner's live session on 2026-11-30. **Research only. A wave read never creates trade permission** (Engine 3 reaction, Engine 4 volume, Engine 6 permission are unchanged).
+
+## Inputs (read, never guess)
+1. **Owner anchors:** `services/core/data/engine22/owner-anchors.json` and the Master Sheet History tabs (latest row wins).
+2. **Scanner counts:** `currentWavelength.scannerShadow`, all valid counts with their invalidation.
+3. **Fib levels and touches:** `currentWavelength.ownerNov29LowerDegree.*.levels` (TOUCHED = green).
+4. **Engine 18 liquidity:** lines on the wave anchors (APPROACHING / PENETRATED / RECLAIMED / SWEPT_AND_HELD / ACCEPTED_BEYOND), sweep count, sweep high/low, volume vs normal, buy/sell share, delta, "absorbed". Map lines (e.g. BUY 7348 swept & held 14×).
+5. **Volume profile:** POC / HVN / LVN / air pockets, preferably anchored at the last wave point.
+6. **Closed bars only** (10m/30m). The forming bar never decides anything.
+
+## The read: 6 steps, in this order
+1. **Where are we in the count?** Name the leading count and the live alternative, each with its hard invalidation price. Wick extremes; Arizona time.
+2. **Measure the current leg** against its wave. Example: B as % of A (expanded flat normal 123.6–138.2%, stretched to 161.8%, beyond that the flat is unlikely).
+3. **Read liquidity at the active level.** Was it swept? How many times? Was it reclaimed (rejected back) or accepted beyond? Was the sweep **absorbed** (heavy volume, sellers ≈ half, price didn't fall), or did it get **no defense**?
+   - Rejected and not absorbed → the level holds. Favors the reversal count.
+   - **Absorbed, with repeated tests** (3rd push) → the level is weakening. A break becomes more likely. Downgrade the reversal count.
+4. **Find confluence.** Where do Fib levels, Engine 18 proven lines and volume nodes line up? Those are the next decision prices.
+5. **State the decision table:** for each count, the exact closed-bar condition that confirms it and its targets (0.25 rounded). Plus the "chop" case where nothing is decided.
+6. **Say what changed since the last read.** If nothing changed, say "no change" in one line.
+
+## Output format (short; plain language)
+```
+WAVE READ <date> <time AZ>: price <x>
+Leading: <count> (invalid <price>) | Alternative: <count> (confirms <condition>)
+Liquidity: <level> <swept N× / reclaimed / absorbed / accepted beyond> — <meaning>
+Decision table:
+  If <closed-bar condition> → <count> → targets <a> / <b> / <c>
+  If <condition> → <count> → targets …
+  If chop between <x> and <y> → undecided
+Changed since last read: <one line>
+Research only — no trade permission.
+```
+
+## Worked example (owner-confirmed "dead on", 2026-11-30 ~13:46 AZ)
+- **Count:** Submicro/Micro W2 expanded flat. A 7223.50; B 7374.50; B extended to 7379.50 (133% of A, still normal).
+- **Liquidity:** Engine 18 showed B swept 2× (10:55, 11:18–11:23), high 7379.50, vol 1.43× normal, sellers 51%, Δ −626, **absorbed**. Below price: BUY 7348 (swept & held 14×) and BUY 7318 held.
+- **Read:** "Sellers hit B hard but buyers soaked it up, and price didn't drop. A third push into an absorbed level often breaks. The flat (C down) is still alive but weaker."
+- **Decision table:**
+  - 10m close above 7379.50 and the pullback holds → W2 ended at A → W3 up: 7558.75 / 7650.00 (flat dead above ~7413).
+  - Rejection at 7375–7380 plus a break of 7348 and 7318 → C down: 7262.50 / 7230.75 / 7190.25.
+  - Chop 7348–7380 → undecided.
+- **Then (30m chart):** price made a 3rd test (Engine 18: swept 3×, swept & held) exactly as the read said.
+
+## Rules
+- List every valid count; never pick silently. Never label from screenshots alone if feed data exists.
+- Scores are not probabilities until calibrated (`NOT CALIBRATED`).
+- Every read is logged (Master Sheet + ledger) so the Scorer can grade it later. Never edit a past read.
+- Owner labels win. The analyst proposes; the owner decides.

@@ -9,6 +9,7 @@ import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTo
 import {buildOwnerNov29LowerDegreeResearchV1} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {buildOwnerWaveRoadmapV1} from "../logic/engine22/wave/buildOwnerWaveRoadmapV1.js";
 import {buildCurrentWavelength} from "../logic/engine22/wave/buildCurrentWavelength.js";
+import {parseOwnerAnchorAzTimeV1} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
 
 const T0=Date.parse("2026-11-30T15:00:00Z");
 const sec=iso=>Date.parse(iso)/1000;
@@ -79,7 +80,7 @@ test("A8: a later completed bar touches a level with time and source",()=>{
 test("A8: forming bar ignored; bars before the window ignored; current price counts",()=>{
   const now=Date.parse("2026-11-30T16:05:00Z");
   const bars=[
-    bar("2026-11-27T18:20:00Z",7100,7180), // before Micro W1 high: ignored for support
+    bar("2026-11-27T08:40:00Z",7100,7180), // before Micro W1 high (08:50Z): ignored for support
     bar("2026-11-30T16:00:00Z",7100,7600), // still forming (16:00 + 10m > 16:05)
   ];
   const out=applyOwnerPriceTouchesV1({currentWavelength:packet(now),currentPrice:7350,
@@ -285,4 +286,76 @@ test("A8: malformed store entries are dropped with a warning, without crashing",
   const after=JSON.parse(fs.readFileSync(storePath,"utf8")).models[key];
   assert.equal(after.r0500,undefined);
   assert.equal(after.r0618,undefined);
+});
+
+test("A8 window: Micro/Submicro bars count from the W1 high 2026-11-27 08:50Z (01:50 AZ), from the anchor file",()=>{
+  const now=Date.parse("2026-11-30T16:00:00Z");
+  const p=packet(now);
+  assert.equal(p.ownerNov29LowerDegree.micro.w1.high.timeAz,"01:50"); // from owner-anchors.json
+  const run=(iso,pk=packet(now),evalMs=now)=>applyOwnerPriceTouchesV1({currentWavelength:pk,currentPrice:7350,
+    bars10m:[bar(iso,7150,7300)],evaluationTimeMs:evalMs});
+  const early=run("2026-11-27T08:49:59Z");
+  assert.equal(byKey(early.ownerNov29LowerDegree.micro.levels).r0500.status,"WATCH");
+  assert.equal(byKey(early.ownerNov29LowerDegree.submicro.levels).r0500.status,"WATCH");
+  const onTime=run("2026-11-27T08:50:00Z");
+  for(const d of ["micro","submicro"]){
+    const l=byKey(onTime.ownerNov29LowerDegree[d].levels).r0500;
+    assert.equal(l.status,"TOUCHED");
+    assert.equal(l.touchedAt,"2026-11-27T08:50:00.000Z");
+    assert.equal(l.touchEvidenceType,"ES_10M_COMPLETED_OHLC");
+  }
+  // Follows a future anchor change (synthetic later W1 high time on the card).
+  const moved=packet(now);
+  moved.ownerNov29LowerDegree.micro.w1.high={...moved.ownerNov29LowerDegree.micro.w1.high,timeAz:"11:30"};
+  assert.equal(byKey(run("2026-11-27T18:20:00Z",moved).ownerNov29LowerDegree.micro.levels).r0500.status,"WATCH");
+  assert.equal(byKey(run("2026-11-27T18:30:00Z",moved).ownerNov29LowerDegree.micro.levels).r0500.status,"TOUCHED");
+  const withHigh=(high)=>{const pk=packet(now);
+    pk.ownerNov29LowerDegree.micro.w1.high={...pk.ownerNov29LowerDegree.micro.w1.high,...high};return pk;};
+  const microAt=(iso,high,evalMs=now)=>{const o=run(iso,withHigh(high),evalMs);
+    assert.equal(o.touchLayerError,undefined);return byKey(o.ownerNov29LowerDegree.micro.levels).r0500.status;};
+  // Same time formats as the anchor reader: "1:50", "01:50 AZ", "1:50 AM".
+  for(const timeAz of ["1:50","01:50 AZ","1:50 AM"]){
+    assert.equal(microAt("2026-11-27T08:49:59Z",{timeAz}),"WATCH",timeAz);
+    assert.equal(microAt("2026-11-27T08:50:00Z",{timeAz}),"TOUCHED",timeAz);
+  }
+  // "9:30" (single-digit hour) = 16:30Z.
+  assert.equal(microAt("2026-11-27T16:29:59Z",{timeAz:"9:30"}),"WATCH");
+  assert.equal(microAt("2026-11-27T16:30:00Z",{timeAz:"9:30"}),"TOUCHED");
+  // Valid date, unusable time: the window starts at the end of that AZ day (fail closed).
+  for(const timeAz of [null,"25:00","noon",42]){
+    assert.equal(microAt("2026-11-27T08:50:00Z",{timeAz}),"WATCH",String(timeAz));
+    assert.equal(microAt("2026-11-28T06:50:00Z",{timeAz}),"WATCH",String(timeAz)); // 11/27 23:50 AZ
+    assert.equal(microAt("2026-11-28T07:00:00Z",{timeAz}),"TOUCHED",String(timeAz)); // 11/28 00:00 AZ
+  }
+  // Reviewer case: a new W1 high on 12/05 with a bad time. Bars from 11/27 must not count.
+  const dec7=Date.parse("2026-12-07T16:00:00Z");
+  const dec5={dateAz:"2026-12-05",timeAz:"bad"};
+  assert.equal(microAt("2026-11-27T08:50:00Z",dec5,dec7),"WATCH");
+  assert.equal(microAt("2026-12-05T20:00:00Z",dec5,dec7),"WATCH");
+  assert.equal(microAt("2026-12-06T06:50:00Z",dec5,dec7),"WATCH");
+  assert.equal(microAt("2026-12-06T07:00:00Z",dec5,dec7),"TOUCHED");
+  // Rollover date (2026-02-31) is not a usable date: 08:50Z constant, never 2026-03-03.
+  assert.equal(microAt("2026-11-27T08:49:59Z",{dateAz:"2026-02-31",timeAz:"01:50"}),"WATCH");
+  assert.equal(microAt("2026-11-27T08:50:00Z",{dateAz:"2026-02-31",timeAz:"01:50"}),"TOUCHED");
+  // No usable date at all: 08:50Z constant.
+  for(const dateAz of [null,"11/27/2026",{}]){
+    assert.equal(microAt("2026-11-27T08:49:59Z",{dateAz}),"WATCH");
+    assert.equal(microAt("2026-11-27T08:50:00Z",{dateAz}),"TOUCHED");
+  }
+});
+
+test("anchor reader AZ parser: formats, rollover, never throws",()=>{
+  assert.equal(parseOwnerAnchorAzTimeV1("2026-11-27","01:50").ms,Date.parse("2026-11-27T08:50:00Z"));
+  assert.equal(parseOwnerAnchorAzTimeV1("2026-11-27","9:30").ms,Date.parse("2026-11-27T16:30:00Z"));
+  assert.equal(parseOwnerAnchorAzTimeV1("2026-11-27","01:50 AZ").ms,Date.parse("2026-11-27T08:50:00Z"));
+  assert.equal(parseOwnerAnchorAzTimeV1("2026-11-27","12:30 AM").ms,Date.parse("2026-11-27T07:30:00Z"));
+  assert.equal(parseOwnerAnchorAzTimeV1("2026-11-27","12:30 PM").ms,Date.parse("2026-11-27T19:30:00Z"));
+  const bad=parseOwnerAnchorAzTimeV1("2026-11-27","24:00");
+  assert.equal(bad.dateValid,true);assert.equal(bad.timeValid,false);
+  assert.equal(bad.nextDayStartMs,Date.parse("2026-11-28T07:00:00Z"));
+  for(const d of ["2026-02-31","2026-13-01","2026-00-10","2025-02-29"])
+    assert.equal(parseOwnerAnchorAzTimeV1(d,"01:50").dateValid,false,d);
+  assert.equal(parseOwnerAnchorAzTimeV1("2028-02-29","01:50").dateValid,true);
+  for(const [d,t] of [[null,null],[undefined,"1:50"],[{},[]],[7,8]])
+    assert.doesNotThrow(()=>parseOwnerAnchorAzTimeV1(d,t));
 });
