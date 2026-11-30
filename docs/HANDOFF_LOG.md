@@ -130,3 +130,9 @@ Newest at the bottom. One short entry per work session.
 - Far-edge wick seen by the as-of price no longer ends the visit: entry blocked at once, same visit and approach side kept; only a completed 1m close beyond the far edge ends it; old call needs a direction established after the breach. Approach-side exit unchanged (ends at once). Tests for both sides.
 - ENGINE3.md: fix-4 trade-off recorded as pending owner confirmation (B1 misses fast touch-and-go until B2 1m Path B).
 - Next: Sentinel re-review; owner confirmation of the trade-off; owner merge OK.
+
+## 2026-11-30 — Engine 18: owner rules for Engine 3 / Engine 6 + level record
+- Owner decisions locked in ENGINE18.md: 5-min full-body close = break; 1-min full-body = DEFENSE_FAILING warning; lines stay through their test, no bumping; strengthExOwnerZone; DEFENDED/UNDEFENDED/BROKEN vote; per-minute level record on the server disk.
+- Live worker: #472 merged into the probe branch, deployed to srv-dbue1kgjo6nc739qfkq0 (schema engine18.live.v2).
+- Main backend: #473 merged; collector enabled (ENGINE18_LEVEL_RECORD_ENABLED=YES); record at /var/data/replay/engine18/levels/, endpoint /api/v1/engine18/level-record.
+- Answers to Engine 3 PM on #446. Next: Zone Lab reads the record; order book (Plan B #415) still waits on 18D.
