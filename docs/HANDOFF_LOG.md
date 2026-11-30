@@ -105,3 +105,4 @@ Newest at the bottom. One short entry per work session.
 - PR #451 merged (8944744). The manager appended the 4 status rows (Minor History 28–30, Submicro History 28).
 - N1 fix: the sync reads a Sheet row's status only from explicit labels: a `BASIS / STATUS ·` prefix in F, a standalone `CANDIDATE.` sentence in F, or an exact column A label (`OWNER CONFIRMATION` only when A is exactly that). Awaiting/requested/needs/pending confirmation → PENDING_OWNER_CONFIRMATION.
 - Live Sheet snapshot (read-only, all 7 History tabs, 103 rows): every row parses the same as before; dry run = 0 rows / 0 mismatches / 0 skipped.
+- Owner 11/30 10:51 AZ: Submicro W2 B high time 01:00 AZ (was 00:30); stays CANDIDATE at 7376.50 with `priceToConfirm: true` (chart label 7,374.50). Not blocking the sync. Dry run vs live Sheet (incl. Submicro row 29): 0 rows / 0 mismatches.

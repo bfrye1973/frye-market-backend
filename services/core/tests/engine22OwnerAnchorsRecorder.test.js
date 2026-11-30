@@ -55,7 +55,9 @@ test("anchor file is valid and holds every Nov 29-30 owner decision", () => {
   assert.equal(byId["submicro-w2-flat-a-low"].dateAz, "2026-11-27");
   assert.equal(byId["submicro-w2-flat-a-low"].timeAz, "08:00");
   assert.equal(byId["submicro-w2-flat-b-high"].dateAz, "2026-11-30");
-  assert.equal(byId["submicro-w2-flat-b-high"].timeAz, "00:30");
+  assert.equal(byId["submicro-w2-flat-b-high"].timeAz, "01:00");
+  assert.equal(byId["submicro-w2-flat-b-high"].priceToConfirm, true);
+  assert.equal(byId["submicro-w2-flat-b-high"].price, 7376.5);
   assert.equal(byId["intermediate-structural-reference"].timeAz, null);
   assert.equal(byId["submicro-w2-flat-a-low"].timeConflict, false);
   assert.equal(byId["submicro-w2-flat-b-high"].timeConflict, false);
@@ -152,7 +154,7 @@ test("sheet rows: A:F History layout, one row per anchor, tab by degree", () => 
   assert.deepEqual(byId["intermediate-structural-reference"].values.slice(0, 5),
     ["2026-11-29 OWNER DECISION", "W1 UP origin (= owner-marked Primary W4 low)", "2026-11-20", "UNKNOWN", 6899]);
   assert.deepEqual(byId["submicro-w2-flat-b-high"].values.slice(0, 5),
-    ["2026-11-30 OWNER RESEARCH / PENDING PRICE BASIS", "W2 (expanded flat) — B ending high", "2026-11-30", "00:30", 7376.5]);
+    ["2026-11-30 OWNER RESEARCH / PENDING PRICE BASIS", "W2 (expanded flat) — B ending high", "2026-11-30", "01:00", 7376.5]);
   assert.match(byId["submicro-w2-flat-b-high"].values[5], /^UNVERIFIED \/ CANDIDATE · /);
   assert.match(byId["submicro-w2-flat-b-high"].values[5], /anchor submicro-w2-flat-b-high$/);
   assert.equal(byId["minor-w1-low-body-6933-75"].values[0], "2026-11-29 OWNER DECISION (SUPERSEDED)");
@@ -365,6 +367,7 @@ test("Nov 30 manager-written Sheet rows are recognised: no duplicates", () => {
       ["2026-11-30 OWNER DECISION (TIME CORRECTION)", "W1 high — time corrected", "2026-11-27", "~01:50", "7340.5", "Owner approved feed times."],
       ["2026-11-30 OWNER DECISION (TIME CORRECTION)", "W2 (expanded flat) — A ending low", "2026-11-27", "8:00", "7223.5", "Owner approved 11/30. CANDIDATE."],
       ["2026-11-30 OWNER DECISION (TIME CORRECTION)", "W2 (expanded flat) — B ending high", "2026-11-30", "0:30", "7376.5", "Owner approved feed time. CANDIDATE."],
+      ["2026-11-30 OWNER RESEARCH / PENDING PRICE BASIS", "W2 (expanded flat) — B ending high (time corrected)", "2026-11-30", "1:00", "7376.5", "UNVERIFIED / CANDIDATE · Owner 11/30 10:51 AZ: B top at 1:00 AM (replaces 00:30). Price 7376.50 vs 7374.50 pending owner."],
     ]},
     "Primary History": {startRow: 15, rows: [["2026-11-30 OWNER CONFIRMATION", "Structural reference — W1 high (W4 overlap line)", "2022-01-04", "—", "4807", "Owner confirmed 4807."]]},
   };
@@ -407,4 +410,14 @@ test("N1: OWNER CONFIRMATION is approval only as the exact column A label", () =
   const plan = planSheetSync([anchor], {existingRowsByTab: {"Primary History": [row("2026-12-01 AWAITING OWNER CONFIRMATION")]}});
   assert.equal(plan.mismatches[0].sheetStatus, "PENDING_OWNER_CONFIRMATION");
   assert.equal(plan.rows.length, 1);
+});
+
+test("B high 01:00 with priceToConfirm syncs (not blocked) and a bad flag type fails closed", () => {
+  const b = fileDoc.anchors.find(a => a.id === "submicro-w2-flat-b-high");
+  assert.equal(planSheetSync([b]).rows.length, 1);
+  assert.deepEqual(planSheetSync([b]).skipped, []);
+  const d = clone(); d.anchors.find(a => a.id === "submicro-w2-flat-b-high").priceToConfirm = "yes";
+  const loaded = loadOwnerAnchors({filePath: writeTmp("bad-price-flag.json", JSON.stringify(d))});
+  assert.equal(loaded.source, ANCHOR_SOURCE_FALLBACK);
+  assert.ok(loaded.errors.some(e => e.endsWith(":PRICE_TO_CONFIRM_NOT_BOOLEAN")));
 });
