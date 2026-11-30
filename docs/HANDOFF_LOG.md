@@ -39,3 +39,11 @@ Newest at the bottom. One short entry per work session.
 - #423 released via #437 (exact head 6b186c8). **Owner still needs to run it once in the Render Shell** (`node services/core/scripts/preserveIssue412Evidence.js --from 2026-11-24 --to 2026-11-27 --label issue412-nov24-27 --execute`) before ~Dec 7.
 - PR #440 (Watchdog part 1): Pushover alerts on PAPER trade taken and every exit. Sentinel PASS @8ac0244; Atlas added a pre-send ledger-write probe. Off unless `PAPER_TRADE_ALERTS_ENABLED=1`.
 - ES session hours requirement added to #412 and #439 (session-grouped day, closed slots never missed, CME holiday/early-close calendar).
+
+## 2026-11-30 — First live trade; Engine 3 problems; Engine 3 team
+- First live Strategy 1 PAPER trade since the Engine 8 fix: LONG 3 "filled" 7315.25 at 04:00:57 AZ. The chain worked end to end: Engine 6 → 8 → Journal → Watchdog alert. The Nov 28 rules are in the plan (stop 7277.50, P1 7381.50, P2/P3 7417.25).
+- But the fill is unrealistic: the market was ~7349–7352; low since 10 PM was 7320. Reported on #425 (Engine 8 teammate).
+- Engine 6 approved with price 17.5 pts outside the zone on a held Engine 3 signal and a one-cycle Engine 4 confirmation (0.63 relative volume). At 05:01 a SHORT was approved at the zone top. The A++ midline pullback was missed.
+- Owner §7 zone timing rules locked. Gatekeeper #444 / PR #445 built them as a gate (switch off): it blocks the bad trades but also the Nov 25 +401 winner, and cannot create the A++ because Engine 3 never sees it. Parked.
+- ChatGPT Engine 3 audit: the v5 price-action intelligence exists, but combination, timing and lifecycle are wrong (no 1m authority, rolling windows, loose reset, held direction tied to entry, double-counted evidence).
+- Engine 3 team created: `docs/engines/ENGINE3.md`, `.claude/agents/engine3-zone-lab.md`, `engine3-builder.md`.

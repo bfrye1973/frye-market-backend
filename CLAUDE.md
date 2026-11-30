@@ -10,6 +10,8 @@ Automated ES trading research platform (backend: this repo; frontend: bfrye1973/
 ## Roles
 - **Owner (Brian):** final authority. Approves every live-market action, merge to LIVE, and every new cost.
 - **Claude:** lead engineer — design, code, tests, bounded live runs the owner approved.
+- **Claude Engine 3 Lead:** owns Engine 3 (price action at the zones) and its team: Zone Lab (continuous scoring) and Builder (shadow rebuild). Audited by ChatGPT Engine 3. Start with `docs/engines/ENGINE3.md`.
+- **Engine 28 Manager (Atlas, Claude):** coordinates Engine 28; Sentinel is the independent reviewer. Start with `docs/engines/ENGINE28.md`.
 - **Engine 18D (GPT):** independent auditor. Where an audit is required, nothing merges/deploys until 18D re-audits the exact SHA.
 - Owner prefers **concise, plain-language answers**.
 

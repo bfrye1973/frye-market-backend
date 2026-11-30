@@ -7,7 +7,7 @@ One file per engine: purpose, files, status, locked decisions, open work. Write 
 | Engine 18 — liquidity intelligence (Rithmic, flow reader, sweep detector, Liquidity Map) | [ENGINE18.md](./ENGINE18.md) | Active |
 | Engine 1 | — | file not yet written |
 | Engine 2C | — | file not yet written |
-| Engine 3 | — | file not yet written |
+| Engine 3 — price action at the zones (Lead: Claude Engine 3; Zone Lab, Builder) | [ENGINE3.md](./ENGINE3.md) | Rebuild in progress (shadow) |
 | Engine 4 | — | file not yet written |
 | Engine 6 | — | file not yet written |
 | Engine 7 | — | file not yet written |

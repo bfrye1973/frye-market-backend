@@ -1,0 +1,116 @@
+# Engine 3 — Price action at the negotiated zones (passover, Nov 30 2026)
+
+**Owner:** Brian · **Lead:** Claude Engine 3 Lead (own chat) · **Auditor/reviewer:** ChatGPT Engine 3 · **Independent code review:** Sentinel (`.claude/agents/engine28-reviewer.md`) · **Coordinator:** Atlas (Engine 28 Manager).
+Umbrella issue: see "Engine 3 rebuild" in GitHub issues (label `engine3`). Status of all Engine 28 work: `docs/engine28/STATE.md`.
+
+## 1. Engine 3's one job
+Engine 26 says **where** (the owner's negotiated zones). **Engine 3 says what price is doing there**: is buyer or seller control developing at this zone, right now? Engine 3 never creates permission or orders. Engine 4 judges volume independently. Engine 6 decides permission. Engines are confirmation-only; PAPER only.
+
+## 2. The problem (owner, Nov 30): Engine 3 is not reading price action the way it was designed
+Evidence from production Replay, Nov 30 (Arizona time, zone 7295.75–7334.50, midline 7315.125):
+
+| Time | Price | What Engine 3 did | Should have done |
+|---|---|---|---|
+| 04:00:55 | 7352 (17.5 pts **above** the zone) | Held an old LONG ("SIGNAL_HELD"; "local control cannot withdraw held canonical signal"). Engine 4 confirmed it for one cycle at 0.63 relative volume, and Engine 6 approved. | Nothing: price had left the zone (no chasing) |
+| 05:01 | 7332.5 (3 min after touching the zone top) | Called **SHORT, good**. Engine 4 confirmed SHORT at 0.68 and Engine 6 approved; only Engine 8's duplicate guard stopped it. | Nothing: top half of the zone, no time in the zone, with-trend is LONG |
+| 05:04–05:22 | Pullback to 7319.75, about 5 pts above the midline, then bounce | "Waiting, mixed" the whole time; said LONG at 05:28, after price had left | **A++ LONG**: midline pullback that held |
+| 07:13–07:28 | 7332–7334.75 at the zone top | LONG → LONG → SHORT → SHORT → LONG, each called "good" | Neutral: no time in the zone, no midline story |
+
+The same pattern shows on Nov 25 08:01 (LONG approved 23.5 pts outside the zone) and Nov 27.
+
+## 3. Audit of the v5 source (ChatGPT Engine 3, Nov 30), with Atlas's corrections
+**The price-action intelligence exists in v5 and should be kept:**
+- higher highs/lows and lower highs/lows
+- higher/lower closes
+- range expansion and contraction
+- compression and overlap
+- wick rejection
+- midline interaction
+- sweeps
+- failed breakouts and breakdowns
+- reclaims and follow-through
+- buyer/seller scoring
+
+(Atlas had said earlier that midline, sweeps and retests were not read. That was wrong: they exist. The problem is how they are combined and timed.)
+
+**What is wrong:**
+1. **1-minute evidence has zero directional authority**, so explosive moves are missed. Direction is set only from completed 5-minute candles. 10m can't set direction.
+2. **Rolling candle windows instead of tracking the zone episode.** Momentum looks back 5 candles (5m, ~25 min) and contact looks back 8 (~40 min), so behavior from before the current zone visit leaks in.
+3. **Pre-departure reset is too loose.** Losing same-side 5m control can release the direction and set the opposite one in the same evaluation, which causes the flip-flopping.
+4. **Held direction and entry eligibility are tied together.** After a 10m departure, EMA10 "travel" keeps the direction alive, and the Strategy 1 handoff does not require price to still be in the zone. That caused the 04:00 LONG.
+5. **Overlapping evidence is counted more than once.** Reaction, reaction bias, follow-through, contact, momentum and approach can all come from the same move, which inflates "good/strong" conviction.
+
+**Current settings (algorithm internals, not owner-approved rules):**
+- control score ≥ 55
+- strong ≥ 75
+- advantage over the other side ≥ 15
+- close progression 67% of candle pairs
+- structure progression 50%
+- range expansion/contraction ±15%
+
+## 4. Owner rules Engine 3 must serve
+Full text: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (§2 entries, §2C filters, §7 zone timing, locked Nov 23 / Nov 30).
+- **A++ = pullback to the midline** that holds; inside the zone = A; edge only = B. Don't chase impulses through a zone.
+- **Sweep vs. break:** a wick beyond the edge that closes back inside = sweep (the zone holds); a real break needs a full-body close beyond; a close back inside cancels the break; break-retest of the broken edge from the other side = entry.
+- **Filters:** with the trend; no chasing after price leaves the zone; room to target ≥ ~1.5R; no longs into the top of a zone from below (mirror for shorts); a capitulation spike ends entries in that direction.
+- **§7 timing (Nov 30):**
+  - Reset all signals when price leaves the zone.
+  - Engine 26A wakes Engines 3 and 4 on re-entry.
+  - LONG = midline pullback that holds at or above it.
+  - SHORT = time in the zone + a 10m close below the midline; no shorts in the top half (mirror for longs).
+  - A reaction holds 2 cycles.
+  - Engine 4 needs relative volume ≥ 1.0 for 2 cycles.
+- **Open owner decision:** the audit challenges a *universal* 20-minute wait (it would kill fast institutional moves). Atlas's suggestion: keep 20 min for shorts in the top half and counter-trend; let a momentum path be faster with stronger proof. **Backtesting decides; the owner approves.**
+
+## 5. Target design (agreed direction; details to be finalized with the owner)
+- **Track the zone episode:** from entry into the zone to exit, as one story, instead of rolling windows.
+- **Separate direction from entry eligibility:** Engine 3 can hold a view, but "OK to enter now" expires when price leaves the zone or the setup is stale.
+- **Three recognition paths, bullish and bearish:**
+  - **A, normal development:** weakening sellers, higher lows, structural control.
+  - **B, strong momentum:** displacement, range expansion and sustained progression before price escapes the zone. Faster, but with stronger proof. 1-minute evidence gets a defined role here.
+  - **C, pullback/retest:** midline defense, broken-edge retest.
+- **Adaptive responsiveness:** exceptional momentum is faster; normal is moderate; weak is slower; chop stays NEUTRAL; conflicting evidence waits; real invalidation withdraws promptly. Two evaluations of the same unchanged candle never count as two confirmations.
+- **De-duplicate evidence** so one move is not scored several times.
+- No path bypasses Engine 4 or Engine 6.
+
+## 6. Team
+| Name | Role | Does | Never |
+|---|---|---|---|
+| **Claude Engine 3 Lead** | Owns Engine 3 code and design | Agrees the design with the owner and the ChatGPT auditor; writes assignments; keeps this file current | Merges, deploys or changes live behavior without the owner's OK |
+| **Zone Lab** | Continuous tester (developer) | Replays every interaction with the owner's zones (saved Replay plus live, daily). For every Engine 3 call it scores direction correct at +10/+30/+60 min, MFE/MAE, flip-flops, late calls outside the zone, missed A++. It publishes a **daily Engine 3 scorecard** (live vs. shadow). | Changes trading behavior |
+| **Builder** | Developer | Builds the improved Engine 3 **in shadow mode** next to live (logs calls, touches no trades) | Switches shadow to live |
+| **Sentinel** | Independent reviewer | Reviews the exact head SHA of every PR | Fixes or merges |
+| **ChatGPT Engine 3** | Auditor | Design review, audit of results | — |
+
+**Promotion rule:** the shadow Engine 3 goes live only after Zone Lab shows it beats live Engine 3 on the scorecard across several weeks and market conditions (not just Nov 30), Sentinel passes the exact SHA, and **the owner approves**.
+
+## 7. What already exists to reuse
+- **PR #445 (Gatekeeper, #444):** owner §7 timing rules as a gate in front of Engine 6, behind `STRATEGY1_ZONE_RULES_V1` (off). Its replay showed the gate blocks the bad trades (Nov 30 04:00 / 05:01, Nov 25 08:01), but it also blocks the Nov 25 11:31 +401 winner (relative volume < 1.0). It **cannot create the missed A++, because Engine 3 never saw it.** **Parked** until the Engine 3 design is agreed. Reuse its zone-episode state (`services/core/logic/strategy1/zoneRules/*`), its single config, and its replay harness design (snapshot-ordered, no lookahead).
+- **Replay API (read-only):** `GET https://frye-market-backend-1.onrender.com/api/v1/replay/es/times?date=YYYY-MM-DD` and `/api/v1/replay/es/snapshot?date=YYYY-MM-DD&time=HHMM`. Snapshots are kept ~14 days; the Nov 24–27 evidence is preserved by `services/core/scripts/preserveIssue412Evidence.js` once the owner runs it. Bars: `/api/v1/futures/ohlc?symbol=ES&tf=5m`. **Never commit snapshots or bars** (licensed data); tests use synthetic fixtures.
+- **Engine 28:** Backtester (#435), Coach (#438) for learning from every trade, Watchdog alerts.
+
+## 8. Code map
+- Engine 3 v5: `services/core/logic/engine3/v5/`
+  - `state/directionStateMachine.js`: the ONLY direction authority
+  - `state/departureState.js`, `state/ema10TravelState.js`, `state/engine3CanonicalStateStore.js`
+  - `priceAction/buildPriceActionControl.js`
+  - `control/resolveBuyerSellerControl.js`, `control/resolveReactionQuality.js`
+  - `evidence/*`: candle facts, wick behavior, sequence momentum
+  - `zone/*`: approach, contact, reaction, follow-through, zoneRelation
+  - `timeframe/build1mEvidence.js`, `build5mReaction.js`, `build10mContext.js`
+  - `buildEngine3Strategy1Handoff.js`: what Strategy 1 consumes
+  - `canonical/buildCanonicalEngine3.js`
+- Engine 4 fast lane: `services/core/jobs/buildStrategySnapshot.js` → `buildEngine4FastImbalanceParticipation`. It takes Engine 3's direction; it confirms on one candle with any volume pickup and has no relative-volume floor.
+- Engine 6 Strategy 1 contract: `services/core/logic/engine6/strategy1PermissionContract.js` (NEUTRAL participation counted as a match).
+- Engine 26A location candidate: `engine26LocationCandidate` in the strategy snapshot (`location.distancePoints`, `directionalBoundaries`).
+- Do not edit Engine 8 files (Claude Engine 8 teammate, #425) or owner zone files.
+
+## 9. First steps for the Lead
+1. Read this file, the Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md`, PR #445 and its replay results, and `docs/engine28/STATE.md`.
+2. Go through the rules with the owner. Settle the open decisions: universal vs. scoped 20-minute wait, relative-volume floor, trend source, a short-side A++ (pullback up to the midline that holds below it), and 1-minute authority in the momentum path.
+3. Start **Zone Lab** first. You need the scorecard before changing anything, so improvements are measured, not guessed.
+4. Then **Builder** for the shadow Engine 3, using paths A/B/C and the episode tracking.
+5. Report through GitHub (label `engine3`) and update `docs/engine28/STATE.md`; the owner does not relay messages.
+
+## Guardrails
+PAPER only · engines confirmation-only · no lookahead · no raw market data or secrets in the repo (it is public) · owner OK for every merge to `main` (auto-deploys), setting, cost and trading-rule change · owner zones read-only.
