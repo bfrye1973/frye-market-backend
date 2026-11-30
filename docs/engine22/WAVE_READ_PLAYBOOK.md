@@ -50,9 +50,17 @@ Research only — no trade permission.
 - Owner labels win. The analyst proposes; the owner decides.
 
 ## Usage: the inputs endpoint (A10, issue #469)
-`GET /api/engine22/wave-read-inputs?symbol=ES&since=<ISO>&anchorsDigest=<hex>`. Read-only JSON, ES only, served from the latest cached strategy snapshot. It makes no provider calls, stays under 100 KB and never throws. Research only (`noExecution: true`, `noPermissionCreated: true`).
-- **Sections:** `ownerAnchors` (owner-anchors.json, each with `flags`: basisVerified, timeKnown, timeApprox, timeConflict, priceToConfirm; plus a `digest`). `scannerShadow` (all valid counts with invalidation and targets, pivots, `priceInvalidated`). `fibLevels.micro/submicro/intermediate` (TOUCHED/WATCH from A8). `engine18` (status `UNAVAILABLE` until Engine 18 is on main). `bars.tenMinute` / `bars.thirtyMinute` (closed bars only, high/low/close; 30m bars are built from the closed 10m bars). `asOf`, `snapshotAgeSec`, `contract`.
-- **Events since `since`:** NEW_CONFIRMED_PIVOT, FIB_LEVEL_TOUCHED, SCANNER_COUNT_INVALIDATED (timed at the close of the first 10m bar that traded through the price), ENGINE18_SWEEP / ENGINE18_RECLAIM / ENGINE18_ACCEPT_BEYOND (on a wave anchor), OWNER_ANCHOR_CHANGED. Each event has `time`, `timeAz` and `type`.
-- **Cursor loop:** save `cursor.nextSince` and `cursor.ownerAnchorsDigest`, and pass them back as `since` and `anchorsDigest` on the next call. If you pass no digest, anchor changes fall back to AZ dates (`timeBasis: DATE_ONLY_AZ`). If `since` is missing or invalid, it defaults to asOf − 30 min (`cursor.note`).
-- **Overnight rule:** if `events` is empty (`cursor.changed: false`), write "no change" or skip the AI read. Check `snapshotAgeSec` first: a stale snapshot means the read waits.
-- **If `status` is `UNAVAILABLE`:** read `reason`. The cursor does not advance (`nextSince` = your `since`), so retry later with the same `since`.
+`GET /api/engine22/wave-read-inputs?symbol=ES&cursor=<token>` (first read: `&since=<ISO with Z>`). Read-only JSON, ES only, served from the latest cached strategy snapshot. It makes no provider calls, stays under 100 KB and never throws. Research only (`noExecution: true`, `noPermissionCreated: true`).
+- **Sections:** `ownerAnchors` (owner-anchors.json; each anchor has `flags`: basisVerified, timeKnown, timeApprox, timeConflict, priceToConfirm; plus a `digest`). `scannerShadow` (all valid counts with invalidation and targets, pivots, `priceInvalidated`). `fibLevels.micro/submicro/intermediate` (TOUCHED/WATCH from A8). `engine18` (status `UNAVAILABLE` until Engine 18 is on main). `bars.tenMinute` / `bars.thirtyMinute` (closed bars only, high/low/close; 30m bars are built from the closed 10m bars). `contract`: the bar basis is `FRONT_CONTRACT_UNVERIFIED`; `zoneContractCrossRef` is Engine 26's zone contract; `rollWindow.inRollWindow` is true Dec 11–18 2026. Also `asOf` and `snapshotAgeSec`.
+- **Events:** each has a stable `id`, a `type`, and a `time` = when it became **observable**:
+  - NEW_CONFIRMED_PIVOT: the close of the confirming bar.
+  - FIB_LEVEL_TOUCHED: the bar close, labeled `source: CLOSED_BAR`. For an intrabar snapshot price it is the snapshot time, labeled `LIVE_PRICE`.
+  - SCANNER_COUNT_INVALIDATED: the close of the scanner's 5m bar that traded through the price.
+  - ENGINE18_SWEEP, ENGINE18_RECLAIM, ENGINE18_ACCEPT_BEYOND on a wave anchor.
+  - OWNER_ANCHOR_CHANGED: `timeIsFirstSeen: true`.
+- **Cursor loop:** always pass back `cursor.nextCursor` as `cursor`. Each event is then delivered exactly once, including events that show up late (for example through feed lag).
+  - The first read, with no cursor, uses `since`. It must be strict ISO with Z or an offset; if it is missing or invalid, it defaults to asOf − 30 min (see `cursor.notes`).
+  - On the first read, owner anchors and other untimed items are taken as the baseline.
+  - If `cursor.moreAvailable` is true, call again right away with the new cursor.
+- **Overnight rule:** if `events` is empty (`cursor.changed: false`), write "no change" or skip the AI read. Check `snapshotAgeSec` and `stale` first: a stale snapshot means the read waits.
+- **If `status` is `UNAVAILABLE`:** read `reason`. `cursor.nextCursor` / `nextSince` echo what you sent, so retry later with the same values.

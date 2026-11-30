@@ -3,7 +3,7 @@
 // latest swing sequence with targets and invalidation, and the rejected counts with the
 // rule they broke. Research/display only: never creates permission, never executes,
 // never picks a winner, never changes owner labels. Never throws.
-import { findWickPivots, DEFAULT_PIVOT_RULE, timeAz } from "./pivots.js";
+import { findWickPivots, closedBars, DEFAULT_PIVOT_RULE, timeAz } from "./pivots.js";
 import { enumerateCounts } from "./enumerateCounts.js";
 
 export const ENGINE22_SCANNER_SHADOW_SCHEMA = "engine22.scannerShadow.v1";
@@ -20,6 +20,22 @@ const SAFETY = Object.freeze({ noExecution: true, noPermissionCreated: true, lab
 
 function unavailable(reason, degree) {
   return { schema: ENGINE22_SCANNER_SHADOW_SCHEMA, status: "UNAVAILABLE", reason, degree: degree ?? null, ...SAFETY };
+}
+
+// A10 (#469): for counts rejected because a closed bar after the last pivot traded through
+// their invalidation, record which bar did it (first such bar; its close is when the break
+// became observable). Additive fields on rulesBroken[0]; same bars and rule as enumerateCounts.
+function stampBreachTimes(rejectedCounts, { bars, now, sec, lastPivotT }) {
+  const tail = closedBars(bars, now, sec).bars.filter(b => b.t > lastPivotT);
+  for (const c of rejectedCounts) {
+    const b0 = c?.rulesBroken?.[0], inv = b0?.invalidation;
+    if (!inv || !Number.isFinite(inv.price)) continue;
+    const hit = tail.find(b => (inv.side === "BELOW" ? b.l < inv.price : inv.side === "ABOVE" ? b.h > inv.price : false));
+    if (!hit) continue;
+    b0.breachBarT = hit.t;
+    b0.breachObservedAtT = hit.t + sec;
+    b0.breachObservedAtAz = timeAz(hit.t + sec);
+  }
 }
 
 // barSeconds: bar length in seconds (default 300). Never inferred from bar gaps.
@@ -40,6 +56,7 @@ export function buildEngine22ScannerShadowV1({ bars, evaluationTimeMs, degree = 
     };
     if (read.pivots.length < 3) return { ...base, status: "INSUFFICIENT_PIVOTS", validCounts: [], rejectedCounts: [] };
     const { validCounts, rejectedCounts } = enumerateCounts({ pivots: read.pivots, afterLastPivot: read.afterLastPivot });
+    stampBreachTimes(rejectedCounts, { bars, now, sec: read.barSeconds, lastPivotT: read.pivots.at(-1).t });
     return { ...base, status: "OK", validCounts, rejectedCounts };
   } catch (err) {
     return unavailable(`SCANNER_ERROR: ${err?.message || String(err)}`, degree);

@@ -9,6 +9,8 @@ export const DEFAULT_SINCE_LOOKBACK_MS = 30 * 60 * 1000; // one read interval
 export const DEFAULT_BARS_10M = 24;
 export const DEFAULT_BARS_30M = 16;
 export const MAX_EVENTS = 200;
+export const MAX_E18_EVENTS = 60;
+export const LATE_WINDOW_MS = 6 * 3600 * 1000; // cursor mode: older unseen events are baselined, not delivered
 export const EVENT_TYPES = Object.freeze([
   "NEW_CONFIRMED_PIVOT",
   "ENGINE18_SWEEP",
@@ -34,10 +36,10 @@ export function toMs(raw) {
   if (!Number.isFinite(n)) return NaN;
   return n < 1e11 ? n * 1000 : n;
 }
-const azDateStartMs = d => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? Date.parse(`${d}T00:00:00Z`) + AZ_OFFSET_MS : NaN);
 
 export function unavailable(reason, extra = {}) {
-  return { schema: WAVE_READ_INPUTS_SCHEMA, status: "UNAVAILABLE", reason, ...extra, events: [], ...SAFETY };
+  const cursor = extra.cursor || { since: null, nextSince: null, cursor: null, nextCursor: null, advanced: false };
+  return { schema: WAVE_READ_INPUTS_SCHEMA, status: "UNAVAILABLE", reason, ...extra, cursor, events: [], ...SAFETY };
 }
 
 // ---------- sections ----------
@@ -119,8 +121,10 @@ function scannerSection(shadow, targetsCap = 8) {
       .map(r => {
         const b = arr(r.rulesBroken)[0] || {};
         const inv = b.invalidation || {};
+        const obsMs = toMs(b.breachObservedAtT);
         return { id: r.id ?? null, pattern: r.pattern ?? null, invalidationPrice: num(inv.price), side: inv.side ?? null,
-          invalidationRule: inv.rule ?? null, observed: num(b.observed), anchors: arr(r.anchors).map(slimAnchor) };
+          invalidationRule: inv.rule ?? null, observed: num(b.observed), anchors: arr(r.anchors).map(slimAnchor),
+          breachObservedAt: iso(obsMs) };
       });
     return {
       status: shadow.status ?? "UNKNOWN", ...(shadow.reason ? { reason: shadow.reason } : {}),
@@ -157,7 +161,7 @@ function fibSection(cw) {
       micro: ladder("micro", nov29?.micro), submicro: ladder("submicro", nov29?.submicro),
       intermediate: ladder("intermediate", roadmap?.intermediate),
       ...(cw?.touchLayerError ? { touchLayerError: String(cw.touchLayerError).slice(0, 300) } : {}),
-      note: "TOUCHED = green (A8). Support ladders touch on a completed 10m LOW <= level; Intermediate resistance on a completed 10m HIGH >= level.",
+      note: "TOUCHED = green (A8). Support ladders: 10m LOW <= level; Intermediate resistance: 10m HIGH >= level. Evidence is a completed 10m bar (touchEvidenceType ES_10M_COMPLETED_OHLC) or the intrabar snapshot price (ES_CURRENT_PRICE); FIB events label these CLOSED_BAR vs LIVE_PRICE.",
     };
   } catch (err) {
     return { status: "UNAVAILABLE", reason: `FIB_SECTION_ERROR: ${err?.message || err}` };
@@ -222,60 +226,139 @@ export function engine18Section(feed) {
 }
 
 // ---------- events ----------
-// Every candidate event carries an absolute time; selectEvents keeps those in (since, asOf].
-function candidateEvents({ scanner, fib, engine18, closed10m }) {
+// Each candidate event has a stable `id` and `time` = the moment it became OBSERVABLE
+// (a pivot at its confirming bar's close, a closed-bar touch at that bar's close, a count
+// break at the close of the breaching 5m bar). Timeless items (owner anchors, owner-seeded
+// touches) have time = null and are only reported by the id cursor, as "first seen".
+const eventHash = id => createHash("sha256").update(id).digest().subarray(0, 4);
+const CLOSED_BAR_TYPES = new Set(["ES_10M_COMPLETED_OHLC"]);
+const LIVE_PRICE_TYPES = new Set(["ES_CURRENT_PRICE"]);
+function candidateEvents({ scanner, fib, engine18, closed10m, owner }) {
   const out = [];
   for (const p of arr(scanner?.pivots)) {
     const ms = Date.parse(p.confirmedAt);
-    if (Number.isFinite(ms)) out.push({ ms, type: "NEW_CONFIRMED_PIVOT", degree: scanner.degree ?? null, pivot: { type: p.type, price: p.price, timeAz: p.timeAz } });
+    if (Number.isFinite(ms)) out.push({ id: `PIVOT:${scanner.degree}:${p.type}:${p.price}:${p.time}`, ms, type: "NEW_CONFIRMED_PIVOT",
+      degree: scanner.degree ?? null, pivot: { type: p.type, price: p.price, timeAz: p.timeAz } });
   }
   for (const degree of ["micro", "submicro", "intermediate"]) {
     for (const l of arr(fib?.[degree]?.levels)) {
-      const ms = Date.parse(l.touchedAt);
-      if (l.status === "TOUCHED" && Number.isFinite(ms)) out.push({ ms, type: "FIB_LEVEL_TOUCHED", degree, key: l.key, price: l.price, touchEvidenceType: l.touchEvidenceType });
+      if (l.status !== "TOUCHED") continue;
+      const at = Date.parse(l.touchedAt);
+      const closedBar = CLOSED_BAR_TYPES.has(l.touchEvidenceType), live = LIVE_PRICE_TYPES.has(l.touchEvidenceType);
+      // Closed-bar touches: touchedAt is the bar START; observable at the bar close (+10m).
+      const ms = Number.isFinite(at) ? (closedBar ? at + 600000 : at) : null;
+      out.push({ id: `FIB:${degree}:${l.key}:${l.price}`, ms, type: "FIB_LEVEL_TOUCHED", degree, key: l.key, price: l.price,
+        source: closedBar ? "CLOSED_BAR" : live ? "LIVE_PRICE" : l.touchEvidenceType === "OWNER_CHART_OBSERVATION" ? "OWNER_OBSERVATION" : "OTHER",
+        touchEvidenceType: l.touchEvidenceType, ...(closedBar && Number.isFinite(at) ? { barStart: iso(at) } : {}) });
     }
   }
-  // Invalidation time = close of the first completed 10m bar after the last pivot that traded
-  // through the count's invalidation price (exact touch allowed).
+  // Count breaks: the scanner's own breaching 5m bar (A10 scanner stamp). Fallback for older
+  // snapshots: the first closed 10m bar that ENDS after the pivot's 5m bar ends.
   const lastPivotMs = Date.parse(arr(scanner?.pivots).at(-1)?.time);
+  const pivotBarEndMs = lastPivotMs + (num(scanner?.barSeconds) ?? 300) * 1000;
   for (const c of arr(scanner?.priceInvalidated)) {
-    if (c.invalidationPrice === null || !Number.isFinite(lastPivotMs)) continue;
-    const hit = arr(closed10m).find(b => b.t > lastPivotMs && (c.side === "BELOW" ? b.l < c.invalidationPrice : c.side === "ABOVE" ? b.h > c.invalidationPrice : false));
-    if (hit) out.push({ ms: hit.t + 600000, type: "SCANNER_COUNT_INVALIDATED", countId: c.id, pattern: c.pattern, invalidationPrice: c.invalidationPrice, side: c.side, timeBasis: "FIRST_CLOSED_10M_BAR_THROUGH_PRICE" });
+    const obs = Date.parse(c.breachObservedAt);
+    let ms = Number.isFinite(obs) ? obs : null, timeBasis = "SCANNER_BREACH_BAR_CLOSE";
+    if (ms === null && c.invalidationPrice !== null && Number.isFinite(lastPivotMs)) {
+      const hit = arr(closed10m).find(b => b.t + 600000 > pivotBarEndMs && (c.side === "BELOW" ? b.l < c.invalidationPrice : c.side === "ABOVE" ? b.h > c.invalidationPrice : false));
+      if (hit) { ms = hit.t + 600000; timeBasis = "FIRST_CLOSED_10M_BAR_THROUGH_PRICE"; }
+    }
+    out.push({ id: `INVALIDATED:${c.id}`, ms, type: "SCANNER_COUNT_INVALIDATED", countId: c.id, pattern: c.pattern,
+      invalidationPrice: c.invalidationPrice, side: c.side, timeBasis: ms === null ? "UNKNOWN_FIRST_SEEN" : timeBasis });
   }
   if (engine18?.status === "OK") {
+    const e18 = [];
     for (const l of arr(engine18.waveAnchorLevels)) for (const e of arr(l.events)) {
       const type = E18_EVENT_MAP[e.type], ms = Date.parse(e.time);
-      if (type && Number.isFinite(ms)) out.push({ ms, type, anchorId: l.anchorId, anchorLabel: l.label, anchorPrice: l.price, eventPrice: e.price });
+      if (type && Number.isFinite(ms)) e18.push({ id: `E18:${l.anchorId}:${e.type}:${e.time}:${e.price}`, ms, type, anchorId: l.anchorId, anchorLabel: l.label, anchorPrice: l.price, eventPrice: e.price });
     }
+    out.push(...e18.sort((a, b) => a.ms - b.ms).slice(-MAX_E18_EVENTS));
   }
+  for (const a of arr(owner?.anchors)) {
+    const content = [a.price, a.dateAz, a.timeAz, a.status, a.basis].join("|");
+    out.push({ id: `ANCHOR:${a.id}:${content}`, ms: null, type: "OWNER_ANCHOR_CHANGED", timeBasis: "FIRST_SEEN_BY_READ",
+      anchorId: a.id, cardRole: a.cardRole, price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, status: a.status });
+  }
+  for (const e of out) e.hash = eventHash(e.id);
   return out;
 }
 
-function ownerAnchorEvents(owner, { sinceMs, asOfMs, anchorsDigest: clientDigest }) {
-  if (!owner || owner.digest == null) return [];
-  if (typeof clientDigest === "string" && clientDigest) {
-    return clientDigest === owner.digest ? [] : [{ ms: asOfMs, type: "OWNER_ANCHOR_CHANGED", timeBasis: "DIGEST_CHANGED_SINCE_LAST_READ", previousDigest: clientDigest.slice(0, 64), digest: owner.digest }];
-  }
-  // No digest from the caller: date-only fallback (anchors carry AZ dates, not times).
-  const sinceDay = azDateStartMs(azOf(sinceMs)?.slice(0, 10));
-  const out = [];
-  for (const a of arr(owner.anchors)) {
-    const day = [a.timeCorrectedOn, a.confirmedOn, a.decisionDate].map(azDateStartMs).filter(Number.isFinite).sort((x, y) => y - x)[0];
-    if (Number.isFinite(day) && Number.isFinite(sinceDay) && day >= sinceDay && day <= asOfMs)
-      out.push({ ms: day, dateOnly: true, type: "OWNER_ANCHOR_CHANGED", timeBasis: "DATE_ONLY_AZ", anchorId: a.id, price: a.price, status: a.status });
-  }
-  return out;
+// Cursor token: base64url( [version=1][uint32 asOf seconds][4-byte hash of each event id already delivered or baselined] ).
+const CURSOR_VERSION = 1;
+export const MAX_CURSOR_CHARS = 4096;
+export function encodeCursor(asOfMs, hashes) {
+  const buf = Buffer.alloc(5 + hashes.length * 4);
+  buf.writeUInt8(CURSOR_VERSION, 0);
+  buf.writeUInt32BE(Math.max(0, Math.floor(asOfMs / 1000)) >>> 0, 1);
+  hashes.forEach((h, i) => h.copy(buf, 5 + i * 4));
+  return buf.toString("base64url");
+}
+export function decodeCursor(token) {
+  if (typeof token !== "string" || !token || token.length > MAX_CURSOR_CHARS || !/^[A-Za-z0-9_-]+$/.test(token)) return null;
+  const buf = Buffer.from(token, "base64url");
+  if (buf.length < 5 || (buf.length - 5) % 4 !== 0 || buf.readUInt8(0) !== CURSOR_VERSION) return null;
+  const seen = new Set();
+  for (let i = 5; i < buf.length; i += 4) seen.add(buf.subarray(i, i + 4).toString("hex"));
+  return { asOfMs: buf.readUInt32BE(1) * 1000, seen };
+}
+const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+export function parseStrictIso(v) {
+  return typeof v === "string" && ISO_RE.test(v) && Number.isFinite(Date.parse(v)) ? Date.parse(v) : NaN;
 }
 
-export function selectEvents(state, { sinceMs, anchorsDigest = null } = {}) {
+// Exactly-once selection.
+// - cursor mode: deliver every current candidate whose id hash is not in the cursor (late-observed
+//   events included), oldest first. Events observable more than LATE_WINDOW before the cursor's
+//   asOf are baselined, not delivered (protects against a flood after a section outage).
+// - first read (no/invalid cursor): deliver timed events in (since, asOf]; everything else is the baseline.
+// Capped at `limit`; undelivered events stay out of the new cursor (moreAvailable).
+export function selectEvents(state, { sinceMs, cursor = null, limit = MAX_EVENTS } = {}) {
   const asOfMs = state.asOfMs;
-  const all = [...state._candidates, ...ownerAnchorEvents(state.ownerAnchors, { sinceMs, asOfMs, anchorsDigest })];
-  // Date-only events (no time of day) are kept when their AZ date is on or after the AZ date of `since`.
-  const picked = all.filter(e => (e.dateOnly || e.ms > sinceMs) && e.ms <= asOfMs).sort((a, b) => a.ms - b.ms || a.type.localeCompare(b.type));
+  const cands = state._candidates.filter(e => e.ms === null || e.ms <= asOfMs);
+  const due = [], baseline = [];
+  let staleSkipped = 0;
+  for (const e of cands) {
+    const h = e.hash.toString("hex");
+    if (cursor) {
+      if (cursor.seen.has(h)) baseline.push(e);
+      else if (e.ms !== null && e.ms < cursor.asOfMs - LATE_WINDOW_MS) { baseline.push(e); staleSkipped++; }
+      else due.push(e);
+    } else if (e.ms !== null && e.ms > sinceMs) due.push(e);
+    else baseline.push(e);
+  }
+  const key = e => (e.ms === null ? asOfMs : e.ms);
+  due.sort((a, b) => key(a) - key(b) || a.type.localeCompare(b.type) || a.id.localeCompare(b.id));
+  const delivered = due.slice(0, Math.max(1, limit));
+  const moreAvailable = due.length > delivered.length;
+  const nextCursor = encodeCursor(asOfMs, [...baseline, ...delivered].map(e => e.hash));
+  const lastTime = delivered.length ? key(delivered.at(-1)) : null;
   return {
-    total: picked.length,
-    events: picked.slice(-MAX_EVENTS).map(({ ms, dateOnly: _d, ...rest }) => ({ time: iso(ms), timeAz: azOf(ms), ...rest })),
+    total: due.length, moreAvailable, staleSkipped, nextCursor,
+    nextSince: moreAvailable ? iso(lastTime) : iso(asOfMs),
+    events: delivered.map(({ ms, hash: _h, ...rest }) => ({
+      time: ms === null ? iso(asOfMs) : iso(ms), timeAz: ms === null ? azOf(asOfMs) : azOf(ms),
+      ...(ms === null ? { timeIsFirstSeen: true } : {}), ...rest,
+    })),
+  };
+}
+
+// ---------- contract ----------
+// Known ES roll windows (AZ dates, inclusive). Dec 2026: roll Dec 11, ESZ26 expires Dec 18.
+export const ES_ROLL_WINDOWS = Object.freeze([{ from: "2026-12-11", to: "2026-12-18", fromContract: "ESZ26", toContract: "ESH27" }]);
+function contractSection(snapshot, strategyId, asOfMs) {
+  const loc = snapshot?.strategies?.[strategyId]?.engine26LocationCandidate?.location
+    || snapshot?.strategies?.[STRATEGY_ID]?.engine26LocationCandidate?.location || null;
+  const zoneCode = typeof loc?.displayFuturesContractCode === "string" ? loc.displayFuturesContractCode.slice(0, 12) : null;
+  const dayAz = azOf(asOfMs)?.slice(0, 10);
+  const w = ES_ROLL_WINDOWS.find(x => dayAz && dayAz >= x.from && dayAz <= x.to) || null;
+  return {
+    root: "ES", code: null, basis: "FRONT_CONTRACT_UNVERIFIED",
+    note: "Bars come from the ES front-contract feed; the bar contract code is not carried in the snapshot.",
+    zoneContractCrossRef: zoneCode ? {
+      code: zoneCode, sourceCode: typeof loc?.sourceFuturesContractCode === "string" ? loc.sourceFuturesContractCode.slice(0, 12) : null,
+      basis: "ENGINE26_LOCATION_CONTRACT", label: "Zone contract (Engine 26 location), not a verified bar-feed contract",
+    } : null,
+    rollWindow: { inRollWindow: Boolean(w), ...(w ? { window: w } : {}), knownWindows: ES_ROLL_WINDOWS },
   };
 }
 
@@ -297,76 +380,85 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
     const { _closed10m, ...barsOut } = bars;
     return {
       status: "OK", asOfMs, asOf: iso(asOfMs), asOfAz: azOf(asOfMs), strategyId,
-      currentPrice: num(cw.currentPrice),
-      contract: {
-        root: "ES", code: snapshot.contract ?? snapshot.futuresContract ?? null,
-        basis: snapshot.contract || snapshot.futuresContract ? "SNAPSHOT" : "FRONT_CONTRACT_UNVERIFIED",
-        note: "Snapshot bars come from the ES front-contract feed; the contract code is not carried in the snapshot. Anchor contract-basis tags are pending (Dec roll).",
-      },
+      currentPrice: num(cw.currentPrice), contract: contractSection(snapshot, strategyId, asOfMs),
       ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, bars: barsOut,
-      _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m }),
+      _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner }),
     };
   } catch (err) {
     return { status: "UNAVAILABLE", reason: `EXTRACT_ERROR: ${err?.message || err}` };
   }
 }
 
-// Shrink in steps until the response fits under MAX_RESPONSE_BYTES.
-function fit(body) {
+// Shrink a COPY in steps until it fits under MAX_RESPONSE_BYTES (the cached state is never changed).
+// Events are never trimmed here: the cursor already accounts for exactly the events returned.
+function fit(input, cursorEcho) {
   const size = b => Buffer.byteLength(JSON.stringify(b), "utf8");
-  let s = size(body);
+  let s = size(input);
+  if (s <= MAX_RESPONSE_BYTES - 200) { input.sizeBytes = s; return input; }
+  const body = structuredClone(input);
   const steps = [
     ["bars", b => { b.bars.tenMinute = (b.bars.tenMinute || []).slice(-12); b.bars.thirtyMinute = (b.bars.thirtyMinute || []).slice(-8); }],
     ["scannerTargets", b => { for (const c of b.scannerShadow?.validCounts || []) c.targets = (c.targets || []).slice(0, 4); }],
     ["scannerPriceInvalidated", b => { if (b.scannerShadow?.priceInvalidated) b.scannerShadow.priceInvalidated = b.scannerShadow.priceInvalidated.slice(-10); }],
     ["pivots", b => { if (b.scannerShadow?.pivots) b.scannerShadow.pivots = b.scannerShadow.pivots.slice(-10); }],
-    ["events", b => { b.events = b.events.slice(-50); }],
     ["engine18", b => { if (b.engine18?.status === "OK") { b.engine18.profileNodes = b.engine18.profileNodes.slice(0, 10); b.engine18.mapLines = b.engine18.mapLines.slice(0, 8); } }],
-    ["validCounts", b => { if (b.scannerShadow?.validCounts) b.scannerShadow.validCounts = b.scannerShadow.validCounts.slice(0, 20); }],
+    ["validCounts", b => { if (b.scannerShadow?.validCounts) { b.scannerShadow.validCountsReturned = Math.min(20, b.scannerShadow.validCounts.length); b.scannerShadow.validCounts = b.scannerShadow.validCounts.slice(0, 20); } }],
   ];
   const trimmed = [];
   for (const [name, apply] of steps) {
     if (s <= MAX_RESPONSE_BYTES - 200) break;
     apply(body); trimmed.push(name); s = size(body);
   }
-  if (trimmed.length) body.trimmed = trimmed;
-  if (s > MAX_RESPONSE_BYTES - 200) return unavailable("RESPONSE_TOO_LARGE", { symbol: body.symbol, asOf: body.asOf });
+  body.trimmed = trimmed;
+  if (s > MAX_RESPONSE_BYTES - 200) return unavailable("RESPONSE_TOO_LARGE", { symbol: body.symbol, asOf: body.asOf, cursor: cursorEcho });
   body.sizeBytes = size(body);
   return body;
 }
 
-// Build the response for one request from a (cached) state. Never throws.
-export function buildWaveReadInputsResponse(state, { since = null, anchorsDigest = null, nowMs = Date.now() } = {}) {
+export function echoCursor({ since = null, cursor = null } = {}) {
+  return { since: typeof since === "string" ? since.slice(0, 40) : null, nextSince: typeof since === "string" ? since.slice(0, 40) : null,
+    cursor: typeof cursor === "string" ? cursor.slice(0, MAX_CURSOR_CHARS) : null, nextCursor: typeof cursor === "string" ? cursor.slice(0, MAX_CURSOR_CHARS) : null, advanced: false };
+}
+
+// Build the response for one request from a (cached) state. Never throws; never mutates state.
+export function buildWaveReadInputsResponse(state, { since = null, cursor = null, nowMs = Date.now(), limit = MAX_EVENTS, stale = null } = {}) {
+  const echo = echoCursor({ since, cursor });
   try {
     if (!state || state.status !== "OK") {
-      return unavailable(state?.reason || "STATE_UNAVAILABLE", {
-        symbol: "ES", ...(state?.asOf ? { asOf: state.asOf } : {}),
-        // Cursor is not advanced: the caller keeps its `since` and re-reads later.
-        cursor: { since: since ?? null, nextSince: since ?? null, advanced: false },
-      });
+      return unavailable(state?.reason || "STATE_UNAVAILABLE", { symbol: "ES", ...(state?.asOf ? { asOf: state.asOf } : {}), cursor: echo });
     }
-    let sinceMs = Date.parse(since), sinceNote = null;
-    if (since == null || since === "") { sinceMs = state.asOfMs - DEFAULT_SINCE_LOOKBACK_MS; sinceNote = "DEFAULTED_TO_ASOF_MINUS_30M"; }
-    else if (!Number.isFinite(sinceMs)) { sinceMs = state.asOfMs - DEFAULT_SINCE_LOOKBACK_MS; sinceNote = "INVALID_SINCE_DEFAULTED_TO_ASOF_MINUS_30M"; }
-    else if (sinceMs > state.asOfMs) sinceNote = "SINCE_AFTER_SNAPSHOT_ASOF";
-    const { events, total } = selectEvents(state, { sinceMs, anchorsDigest });
+    const notes = [];
+    const decoded = cursor == null || cursor === "" ? null : decodeCursor(cursor);
+    if (cursor != null && cursor !== "" && !decoded) notes.push("INVALID_CURSOR_TREATED_AS_FIRST_READ");
+    let sinceMs = parseStrictIso(since);
+    if (!decoded) {
+      if (since == null || since === "") { sinceMs = state.asOfMs - DEFAULT_SINCE_LOOKBACK_MS; notes.push("SINCE_DEFAULTED_TO_ASOF_MINUS_30M"); }
+      else if (!Number.isFinite(sinceMs)) { sinceMs = state.asOfMs - DEFAULT_SINCE_LOOKBACK_MS; notes.push("INVALID_SINCE_DEFAULTED_TO_ASOF_MINUS_30M"); }
+    }
+    if (decoded && decoded.asOfMs > state.asOfMs) notes.push("CURSOR_NEWER_THAN_SNAPSHOT");
+    const sel = selectEvents(state, { sinceMs, cursor: decoded, limit });
     const ageSec = Number.isFinite(nowMs) ? Math.max(0, Math.round((nowMs - state.asOfMs) / 1000)) : null;
     const body = {
       schema: WAVE_READ_INPUTS_SCHEMA, status: "OK", symbol: "ES",
       asOf: state.asOf, asOfAz: state.asOfAz, snapshotAgeSec: ageSec, strategyId: state.strategyId,
+      ...(stale ? { stale: true, staleReason: stale } : {}),
       contract: state.contract, currentPrice: state.currentPrice,
       ownerAnchors: state.ownerAnchors, scannerShadow: state.scannerShadow, fibLevels: state.fibLevels,
       engine18: state.engine18, bars: state.bars,
-      events, eventTypes: EVENT_TYPES,
+      events: sel.events, eventTypes: EVENT_TYPES,
       cursor: {
-        since: iso(sinceMs), until: state.asOf, nextSince: sinceMs > state.asOfMs ? iso(sinceMs) : state.asOf, advanced: sinceMs <= state.asOfMs,
-        ownerAnchorsDigest: state.ownerAnchors?.digest ?? null, eventCount: events.length, eventTotal: total,
-        changed: events.length > 0, ...(sinceNote ? { note: sinceNote } : {}),
+        mode: decoded ? "CURSOR" : "SINCE",
+        since: decoded ? null : iso(sinceMs), until: state.asOf,
+        nextCursor: sel.nextCursor, nextSince: sel.nextSince, advanced: true,
+        eventCount: sel.events.length, eventTotal: sel.total, moreAvailable: sel.moreAvailable,
+        ...(sel.staleSkipped ? { staleSkipped: sel.staleSkipped } : {}),
+        ownerAnchorsDigest: state.ownerAnchors?.digest ?? null,
+        changed: sel.events.length > 0, ...(notes.length ? { notes } : {}),
       },
       ...SAFETY,
     };
-    return fit(body);
+    return fit(body, echo);
   } catch (err) {
-    return unavailable(`RESPONSE_ERROR: ${err?.message || err}`, { symbol: "ES" });
+    return unavailable(`RESPONSE_ERROR: ${err?.message || err}`, { symbol: "ES", cursor: echo });
   }
 }

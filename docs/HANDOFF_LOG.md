@@ -142,3 +142,15 @@ Newest at the bottom. One short entry per work session.
 - Engine 18 is not on main (#462 was the handoff log only), so `engine18: {status:"UNAVAILABLE", reason:"ENGINE18_NOT_ON_MAIN"}`. The adapter already normalizes a future feed (`waveAnchorLevels[].events`, `mapLines`, `profileNodes`). The tests cover it with synthetic data.
 - Tests: new file 11/11. `engine22*`: main 552/9 failing, branch 563/9 failing, same 9 failures by name. Usage section added to WAVE_READ_PLAYBOOK.md; STATE A9/A10 updated.
 - Next: independent reviewer on the exact head SHA, owner merge OK. Engine 18 feed on main (#460) to fill the `engine18` section.
+- A10 review fixes (#471, HOLD @75a420f):
+  - Events now carry a stable `id` and the time they became observable. A closed-bar Fib touch is dated at the bar close (touchedAt + 10m); an intrabar touch is labeled LIVE_PRICE.
+  - New id cursor (`cursor` token = the hashes of events already delivered). Each event is delivered exactly once, including events that arrive late.
+  - Capped responses set `moreAvailable` and do not advance past undelivered events.
+  - Trimming works on a copy, so the cached state is never changed.
+  - The scanner now records its breaching 5m bar (`rulesBroken[0].breachObservedAtT`, additive), and the invalidation time comes from that bar.
+  - Every UNAVAILABLE response echoes the cursor unchanged.
+  - Owner-anchor changes are emitted once; a first read takes them as the baseline.
+  - Snapshot size cap (`ENGINE22_WAVE_READ_MAX_SNAPSHOT_BYTES`, default 120 MB). The snapshot is read async, and the last good state is served (flagged stale) during a partial write.
+  - `since` must be strict ISO.
+  - `contract.zoneContractCrossRef` (Engine 26 zone contract) and `rollWindow` (Dec 11–18 2026) added.
+  - Tests 16/16; `engine22*` 568/9, the same 9 failures by name.

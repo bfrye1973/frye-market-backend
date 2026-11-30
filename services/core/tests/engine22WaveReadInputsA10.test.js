@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { buildEngine22ScannerShadowV1 } from "../logic/engine22/scanner/buildEngine22ScannerShadowV1.js";
 import { loadOwnerAnchors } from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
 import {
-  extractWaveReadState, buildWaveReadInputsResponse, anchorsDigest, EVENT_TYPES, MAX_RESPONSE_BYTES, WAVE_READ_INPUTS_SCHEMA,
+  extractWaveReadState, buildWaveReadInputsResponse, decodeCursor, EVENT_TYPES, MAX_RESPONSE_BYTES, WAVE_READ_INPUTS_SCHEMA,
 } from "../logic/engine22/readInputs/buildWaveReadInputsV1.js";
 import { createWaveReadInputsHandler } from "../logic/engine22/readInputs/waveReadInputsHandlerV1.js";
 
@@ -43,23 +43,25 @@ for (let i = 0; i + 1 < bars5m.length; i += 2) {
 bars10m.push({ time: bars10m.at(-1).time + 600, open: 7300, high: 7400, low: 7000, close: 7301 }); // forming: must be ignored
 
 const iso = ms => new Date(ms).toISOString();
-const ladderLevels = (prices, touched = {}) => prices.map((price, i) => ({
+const ladderLevels = (prices, touched = {}, evidence = "ES_10M_COMPLETED_OHLC") => prices.map((price, i) => ({
   key: `r${i}`, ratio: [0.236, 0.382, 0.5][i], price, levelType: "W2_DOWN_RETRACEMENT_SUPPORT",
-  status: touched[i] ? "TOUCHED" : "WATCH", touchedAt: touched[i] ?? null, touchEvidenceType: touched[i] ? "ES_10M_COMPLETED_OHLC" : null,
+  status: touched[i] !== undefined ? "TOUCHED" : "WATCH", touchedAt: touched[i] ?? null,
+  touchEvidenceType: touched[i] !== undefined ? (touched[i] === null ? "OWNER_CHART_OBSERVATION" : evidence) : null,
 }));
 const T_TOUCH = iso(asOfMs - 20 * 60000);
-function makeSnapshot({ touched = { 1: T_TOUCH }, scanner = buildEngine22ScannerShadowV1({ bars: bars5m, evaluationTimeMs: asOfMs, degree: "submicro" }) } = {}) {
+const defaultScanner = buildEngine22ScannerShadowV1({ bars: bars5m, evaluationTimeMs: asOfMs, degree: "submicro" });
+function makeSnapshot({ touched = { 1: T_TOUCH }, scanner = defaultScanner, nowMs = asOfMs, evidence } = {}) {
   return {
-    ok: true, symbol: "ES", now: iso(asOfMs),
+    ok: true, symbol: "ES", now: iso(nowMs),
     emaPosture: { tenMinute: { bars: bars10m } },
     strategies: { "intraday_scalp@10m": { engine22WaveStrategy: { currentWavelength: {
       currentPrice: 7300, scannerShadow: scanner,
       ownerNov29LowerDegree: {
         micro: { activeWave: "W2", direction: "DOWN", w1: { low: { price: 6982.75 }, high: { price: 7340.5 } }, levels: ladderLevels([7256, 7204, 7161.5]) },
-        submicro: { activeWave: "W2", direction: "DOWN", w1: { low: { price: 7005.25 }, high: { price: 7340.5 } }, levels: ladderLevels([7261.5, 7212.5, 7173], touched) },
+        submicro: { activeWave: "W2", direction: "DOWN", w1: { low: { price: 7005.25 }, high: { price: 7340.5 } }, levels: ladderLevels([7261.5, 7212.5, 7173], touched, evidence) },
       },
       ownerWaveRoadmap: { intermediate: { activeWave: "W1", direction: "UP", levels: ladderLevels([7131.75, 7275.75, 7392]) } },
-    } } } },
+    } }, engine26LocationCandidate: { location: { displayFuturesContractCode: "ESZ26", sourceFuturesContractCode: "ESZ26" } } } },
   };
 }
 const ANCHORS = {
@@ -80,127 +82,224 @@ const e18Feed = {
   mapLines: [{ side: "BUY", price: 7348, state: "SWEPT_AND_HELD", touches: 14 }],
   profileNodes: [{ type: "POC", price: 7350 }, { type: "LVN", price: 7320 }],
 };
-const build = (opts = {}, req = {}) => buildWaveReadInputsResponse(
-  extractWaveReadState({ snapshot: opts.snapshot ?? makeSnapshot(), ownerAnchors: opts.anchors === undefined ? ANCHORS : opts.anchors, engine18Feed: opts.e18 ?? null }),
-  { nowMs: asOfMs + 60000, ...req });
+const stateOf = (opts = {}) => extractWaveReadState({ snapshot: opts.snapshot ?? makeSnapshot(), ownerAnchors: opts.anchors === undefined ? ANCHORS : opts.anchors, engine18Feed: opts.e18 ?? null });
+const read = (state, req = {}) => buildWaveReadInputsResponse(state, { nowMs: state?.asOfMs ? state.asOfMs + 60000 : Date.now(), ...req });
+const build = (opts = {}, req = {}) => read(stateOf(opts), req);
 const types = r => [...new Set(r.events.map(e => e.type))].sort();
+const SINCE_START = iso(bars5m[0].t * 1000);
 
-test("returns every input section for ES with safety flags and size < 100 KB", () => {
+test("returns every input section for ES with safety flags, contract cross-ref and size < 100 KB", () => {
   const r = build({}, { since: iso(asOfMs - 30 * 60000) });
   assert.equal(r.schema, WAVE_READ_INPUTS_SCHEMA);
   assert.equal(r.status, "OK");
   assert.equal(r.asOf, iso(asOfMs));
   assert.equal(r.noExecution, true); assert.equal(r.noPermissionCreated, true); assert.equal(r.researchOnly, true);
-  assert.equal(r.contract.root, "ES");
+  assert.equal(r.contract.basis, "FRONT_CONTRACT_UNVERIFIED");
+  assert.equal(r.contract.code, null);
+  assert.deepEqual([r.contract.zoneContractCrossRef.code, r.contract.zoneContractCrossRef.basis], ["ESZ26", "ENGINE26_LOCATION_CONTRACT"]);
+  assert.equal(r.contract.rollWindow.inRollWindow, false);
   assert.equal(r.ownerAnchors.status, "OK");
   const b = r.ownerAnchors.anchors.find(a => a.id === "a2");
   assert.deepEqual([b.flags.basisVerified, b.flags.timeKnown, b.flags.priceToConfirm], [false, false, true]);
   assert.equal(r.ownerAnchors.anchors.find(a => a.id === "a1").flags.timeKnown, true);
   assert.equal(r.scannerShadow.status, "OK");
-  assert.ok(r.scannerShadow.validCountTotal >= 1);
   const flat = r.scannerShadow.validCounts.find(c => c.pattern === "EXPANDED_FLAT");
   assert.ok(flat && flat.invalidation.price === 7005.25 && flat.targets.length > 0);
   assert.deepEqual(r.fibLevels.submicro.levels.map(l => l.status), ["WATCH", "TOUCHED", "WATCH"]);
   assert.equal(r.fibLevels.intermediate.status, "OK");
   assert.deepEqual(r.engine18, { status: "UNAVAILABLE", reason: "ENGINE18_NOT_ON_MAIN" });
-  // Bars: H/L/C only, closed only (forming 10m bar with high 7400 is excluded).
   assert.ok(r.bars.tenMinute.length > 0 && r.bars.tenMinute.length <= 24);
   assert.deepEqual(Object.keys(r.bars.tenMinute[0]).sort(), ["c", "h", "l", "time", "timeAz"]);
-  assert.ok(r.bars.tenMinute.every(x => x.h < 7400));
+  assert.ok(r.bars.tenMinute.every(x => x.h < 7400)); // forming bar excluded
   assert.ok(r.bars.thirtyMinute.length > 0 && r.bars.thirtyMinute.every(x => Date.parse(x.time) + 1800000 <= asOfMs));
   assert.ok(!JSON.stringify(r).includes("volume"));
   assert.ok(r.sizeBytes < MAX_RESPONSE_BYTES && Buffer.byteLength(JSON.stringify(r)) < MAX_RESPONSE_BYTES);
   assert.deepEqual(r.eventTypes, EVENT_TYPES);
+  assert.ok(decodeCursor(r.cursor.nextCursor));
 });
 
-test("events are empty when nothing changed (since = asOf, anchors digest unchanged)", () => {
-  const digest = anchorsDigest(ANCHORS.anchors);
-  const r = build({ e18: e18Feed }, { since: iso(asOfMs), anchorsDigest: digest });
-  assert.deepEqual(r.events, []);
-  assert.equal(r.cursor.changed, false);
-  assert.equal(r.cursor.nextSince, iso(asOfMs));
-  assert.equal(r.cursor.ownerAnchorsDigest, digest);
+test("roll window flag is on Dec 11-18 2026 (AZ)", () => {
+  const r = build({ snapshot: makeSnapshot({ nowMs: Date.parse("2026-12-12T18:00:00Z") }) });
+  assert.equal(r.contract.rollWindow.inRollWindow, true);
+  assert.deepEqual([r.contract.rollWindow.window.from, r.contract.rollWindow.window.to], ["2026-12-11", "2026-12-18"]);
 });
 
-test("events cover every type, each with a time and type, sorted, inside (since, asOf]", () => {
-  const since = iso((bars5m[0].t) * 1000);
-  const r = build({ e18: e18Feed }, { since, anchorsDigest: "0000000000000000" });
-  assert.deepEqual(types(r), [...EVENT_TYPES].sort());
+test("events are empty when nothing changed (second read with the returned cursor)", () => {
+  const st = stateOf({ e18: e18Feed });
+  const first = read(st, { since: SINCE_START });
+  assert.ok(first.events.length > 0);
+  const second = read(st, { cursor: first.cursor.nextCursor });
+  assert.deepEqual(second.events, []);
+  assert.equal(second.cursor.changed, false);
+  assert.equal(second.cursor.mode, "CURSOR");
+  assert.equal(second.cursor.nextSince, iso(asOfMs));
+  // A first read whose since is the snapshot asOf also has no events.
+  assert.deepEqual(read(st, { since: iso(asOfMs) }).events, []);
+});
+
+test("events cover every type, each with id, time and type; delivered exactly once", () => {
+  const st = stateOf({ e18: e18Feed });
+  const r = read(st, { since: SINCE_START });
+  // Timed types on a first read (owner anchors are the baseline on a first read).
+  assert.deepEqual(types(r), EVENT_TYPES.filter(t => t !== "OWNER_ANCHOR_CHANGED").sort());
   for (const e of r.events) {
-    assert.ok(EVENT_TYPES.includes(e.type));
+    assert.ok(EVENT_TYPES.includes(e.type) && typeof e.id === "string" && typeof e.timeAz === "string");
     const ms = Date.parse(e.time);
-    assert.ok(ms > Date.parse(since) && ms <= asOfMs, e.type);
-    assert.ok(typeof e.timeAz === "string");
+    assert.ok(ms > Date.parse(SINCE_START) && ms <= asOfMs, e.type);
   }
   const times = r.events.map(e => Date.parse(e.time));
   assert.deepEqual(times, [...times].sort((a, b) => a - b));
-  // Pivot events: the four confirmed wick pivots.
+  assert.equal(new Set(r.events.map(e => e.id)).size, r.events.length);
   assert.deepEqual(r.events.filter(e => e.type === "NEW_CONFIRMED_PIVOT").map(e => e.pivot.price), [7005.25, 7340.5, 7223.5, 7376.5]);
-  // Invalidated scanner count: the 1-2-3 impulse broke W4 below the W1 end (7340.50).
   const inv = r.events.find(e => e.type === "SCANNER_COUNT_INVALIDATED" && e.invalidationPrice === 7340.5);
-  assert.ok(inv && inv.side === "BELOW");
-  const breakBar = bars10m.find(b => b.time * 1000 > Date.parse(r.scannerShadow.pivots.at(-1).time) && b.low < 7340.5);
-  assert.equal(inv.time, iso(breakBar.time * 1000 + 600000));
-  assert.deepEqual(r.events.find(e => e.type === "FIB_LEVEL_TOUCHED"), { time: T_TOUCH, timeAz: r.events.find(e => e.type === "FIB_LEVEL_TOUCHED").timeAz, type: "FIB_LEVEL_TOUCHED", degree: "submicro", key: "r1", price: 7212.5, touchEvidenceType: "ES_10M_COMPLETED_OHLC" });
+  assert.ok(inv && inv.side === "BELOW" && inv.timeBasis === "SCANNER_BREACH_BAR_CLOSE");
+  const fibEv = r.events.find(e => e.type === "FIB_LEVEL_TOUCHED");
+  assert.equal(fibEv.time, iso(Date.parse(T_TOUCH) + 600000)); // observable at the bar close
+  assert.equal(fibEv.barStart, T_TOUCH);
+  assert.equal(fibEv.source, "CLOSED_BAR");
   assert.equal(r.events.filter(e => e.type.startsWith("ENGINE18_")).length, 3); // APPROACHING is not an event
-  assert.equal(r.events.find(e => e.type === "OWNER_ANCHOR_CHANGED").timeBasis, "DIGEST_CHANGED_SINCE_LAST_READ");
-  assert.equal(r.engine18.status, "OK");
-  assert.equal(r.engine18.mapLines[0].touches, 14);
+  // Owner anchor change: a later snapshot with an edited anchor, read with the cursor.
+  const changed = { ...ANCHORS, anchors: [ANCHORS.anchors[0], { ...ANCHORS.anchors[1], price: 7379.5, status: "OWNER_APPROVED" }] };
+  const r2 = read(stateOf({ e18: e18Feed, anchors: changed }), { cursor: r.cursor.nextCursor });
+  assert.deepEqual(types(r2), ["OWNER_ANCHOR_CHANGED"]);
+  assert.equal(r2.events[0].anchorId, "a2");
+  assert.equal(r2.events[0].timeIsFirstSeen, true);
+  const r3 = read(stateOf({ e18: e18Feed, anchors: changed }), { cursor: r2.cursor.nextCursor });
+  assert.deepEqual(r3.events, []); // emitted once
 });
 
-test("each event type appears alone when only that thing changed", () => {
-  const digest = anchorsDigest(ANCHORS.anchors);
-  // Fib touch only: since just before the touch, after every pivot/invalidation.
-  let r = build({ snapshot: makeSnapshot({ scanner: null }) }, { since: iso(Date.parse(T_TOUCH) - 1), anchorsDigest: digest });
-  assert.deepEqual(types(r), ["FIB_LEVEL_TOUCHED"]);
-  // Engine 18 accept-beyond only.
-  r = build({ e18: e18Feed, snapshot: makeSnapshot({ touched: {} }) }, { since: iso(asOfMs - 6 * 60000), anchorsDigest: digest });
-  assert.deepEqual(types(r), ["ENGINE18_ACCEPT_BEYOND"]);
-  // Owner anchor change only.
-  r = build({ snapshot: makeSnapshot({ touched: {} }) }, { since: iso(asOfMs - 60000), anchorsDigest: "ffffffffffffffff" });
-  assert.deepEqual(types(r), ["OWNER_ANCHOR_CHANGED"]);
-  // Last pivot only: window around its confirmation time.
-  const s = build({}, {}).scannerShadow;
-  const last = Date.parse(s.pivots.at(-1).confirmedAt);
-  r = build({ snapshot: makeSnapshot({ touched: {} }) }, { since: iso(last - 1), anchorsDigest: digest });
-  assert.ok(types(r).includes("NEW_CONFIRMED_PIVOT"));
-  assert.equal(r.events.filter(e => e.type === "NEW_CONFIRMED_PIVOT").length, 1);
+test("first read without a cursor is a baseline for owner anchors (no repeats all day)", () => {
+  const st = stateOf();
+  for (let i = 0; i < 3; i++) assert.equal(read(st, { since: iso(asOfMs - 60000) }).events.filter(e => e.type === "OWNER_ANCHOR_CHANGED").length, 0);
 });
 
-test("owner anchor change without a digest falls back to AZ dates (DATE_ONLY_AZ)", () => {
-  const snap = makeSnapshot({ touched: {} });
-  const sameDay = { ...ANCHORS, anchors: [{ ...ANCHORS.anchors[0], decisionDate: "2026-01-01" }, { ...ANCHORS.anchors[1], decisionDate: new Date(asOfMs - 7 * 3600000).toISOString().slice(0, 10) }] };
-  const r = build({ snapshot: snap, anchors: sameDay }, { since: iso(asOfMs - 60000) });
-  const ev = r.events.filter(e => e.type === "OWNER_ANCHOR_CHANGED");
-  assert.equal(ev.length, 1);
-  assert.equal(ev[0].anchorId, "a2");
-  assert.equal(ev[0].timeBasis, "DATE_ONLY_AZ");
+test("B1 reviewer case: 17:05 read, 17:00-17:10 bar touches, 17:12 snapshot -> touch delivered once", () => {
+  const t = h => Date.parse(`2026-11-30T${h}:00Z`);
+  const a = read(stateOf({ snapshot: makeSnapshot({ nowMs: t("17:05"), touched: {} }) }), { since: iso(t("16:35")) });
+  assert.equal(a.events.filter(e => e.type === "FIB_LEVEL_TOUCHED").length, 0);
+  assert.equal(a.cursor.nextSince, iso(t("17:05")));
+  const snapB = makeSnapshot({ nowMs: t("17:12"), touched: { 0: iso(t("17:00")) } });
+  // Time cursor: the touch is dated at the bar close (17:10) > 17:05, so it is not skipped.
+  const bySince = read(stateOf({ snapshot: snapB }), { since: a.cursor.nextSince });
+  assert.deepEqual(bySince.events.filter(e => e.type === "FIB_LEVEL_TOUCHED").map(e => e.time), [iso(t("17:10"))]);
+  // Id cursor: delivered once, then never again.
+  const b = read(stateOf({ snapshot: snapB }), { cursor: a.cursor.nextCursor });
+  assert.deepEqual(b.events.map(e => [e.type, e.key]), [["FIB_LEVEL_TOUCHED", "r0"]]);
+  const c = read(stateOf({ snapshot: makeSnapshot({ nowMs: t("17:42"), touched: { 0: iso(t("17:00")) } }) }), { cursor: b.cursor.nextCursor });
+  assert.deepEqual(c.events, []);
 });
 
-test("missing or invalid since defaults to asOf - 30 min and says so; future since does not advance", () => {
-  assert.equal(build({}, {}).cursor.note, "DEFAULTED_TO_ASOF_MINUS_30M");
-  const bad = build({}, { since: "not-a-date" });
-  assert.equal(bad.status, "OK");
-  assert.equal(bad.cursor.note, "INVALID_SINCE_DEFAULTED_TO_ASOF_MINUS_30M");
-  assert.equal(bad.cursor.since, iso(asOfMs - 30 * 60000));
-  const fut = build({}, { since: iso(asOfMs + 3600000) });
-  assert.deepEqual(fut.events, []);
-  assert.equal(fut.cursor.advanced, false);
-  assert.equal(fut.cursor.nextSince, iso(asOfMs + 3600000));
+test("late-observed event (feed lag): the id cursor still delivers it", () => {
+  const t = h => Date.parse(`2026-11-30T${h}:00Z`);
+  const a = read(stateOf({ snapshot: makeSnapshot({ nowMs: t("17:22"), touched: {} }) }), { since: iso(t("17:00")) });
+  // The 17:00 bar touch (observable 17:10) first shows up in the 17:32 snapshot.
+  const snapLate = makeSnapshot({ nowMs: t("17:32"), touched: { 2: iso(t("17:00")) } });
+  assert.equal(read(stateOf({ snapshot: snapLate }), { since: a.cursor.nextSince }).events.filter(e => e.type === "FIB_LEVEL_TOUCHED").length, 0); // time cursor misses it
+  const b = read(stateOf({ snapshot: snapLate }), { cursor: a.cursor.nextCursor });
+  assert.deepEqual(b.events.map(e => [e.type, e.key, e.time]), [["FIB_LEVEL_TOUCHED", "r2", iso(t("17:10"))]]);
 });
 
-test("never throws: bad inputs return UNAVAILABLE with a reason and a non-advancing cursor", () => {
+test("intrabar touches are labeled LIVE_PRICE and dated at the snapshot price time", () => {
+  const r = build({ snapshot: makeSnapshot({ touched: { 1: T_TOUCH }, evidence: "ES_CURRENT_PRICE" }) }, { since: SINCE_START });
+  const e = r.events.find(x => x.type === "FIB_LEVEL_TOUCHED");
+  assert.deepEqual([e.source, e.time], ["LIVE_PRICE", T_TOUCH]);
+});
+
+test("S1: capped events never advance past undelivered ones; the rest follow exactly once", () => {
+  const st = stateOf({ e18: e18Feed });
+  const all = read(st, { since: SINCE_START }).events.map(e => e.id);
+  const got = [];
+  let r = read(st, { since: SINCE_START, limit: 3 });
+  assert.equal(r.cursor.moreAvailable, true);
+  assert.equal(r.cursor.nextSince, r.events.at(-1).time);
+  got.push(...r.events.map(e => e.id));
+  for (let i = 0; i < 20 && r.cursor.moreAvailable; i++) {
+    r = read(st, { cursor: r.cursor.nextCursor, limit: 3 });
+    got.push(...r.events.map(e => e.id));
+  }
+  assert.equal(r.cursor.moreAvailable, false);
+  assert.deepEqual(got, all);
+});
+
+test("S2: trimming works on a copy; the cached state keeps full data", () => {
+  const snap = makeSnapshot();
+  const cw = snap.strategies["intraday_scalp@10m"].engine22WaveStrategy.currentWavelength;
+  const one = cw.scannerShadow.validCounts[0];
+  cw.scannerShadow = { ...cw.scannerShadow, validCounts: Array.from({ length: 400 }, (_, i) => ({ ...one, id: `${one.id}#${i}`, targets: Array.from({ length: 8 }, () => ({ ratio: 1, price: 7000, basis: "x".repeat(40) })) })) };
+  const st = stateOf({ snapshot: snap });
+  const r1 = read(st), r2 = read(st);
+  for (const r of [r1, r2]) {
+    assert.equal(r.status, "OK");
+    assert.ok(Array.isArray(r.trimmed) && r.trimmed.length > 0);
+    assert.ok(Buffer.byteLength(JSON.stringify(r)) < MAX_RESPONSE_BYTES);
+  }
+  assert.equal(st.scannerShadow.validCounts.length, 400);
+  assert.equal(st.scannerShadow.validCounts[0].targets.length, 8);
+  // A normal-size state read afterwards returns full data with no trim flag.
+  const normal = build();
+  assert.equal(normal.trimmed, undefined);
+  assert.equal(normal.bars.tenMinute.length, Math.min(24, normal.bars.tenMinute.length));
+  assert.equal(normal.scannerShadow.validCounts.length, normal.scannerShadow.validCountTotal);
+});
+
+// S3: last pivot HIGH on a 5m bar at the start of a 10m bucket; the very next 5m bar breaks the 1-2-3 count.
+function s3Bars() {
+  let bars = barsFromSwings([{ price: 7080 }, { price: 7005.25, pivot: "LOW" }, { price: 7340.5, pivot: "HIGH" },
+    { price: 7223.5, pivot: "LOW" }, { price: 7376.5, pivot: "HIGH" }]);
+  if (bars.length % 2 === 0) bars = [{ ...bars[0], t: bars[0].t - SEC }, ...bars]; // pivot bar start on a 10m boundary
+  const pivotIdx = bars.length - 1;
+  let t = bars.at(-1).t, low = 7330;
+  bars.push({ t: t += SEC, o: 7370, h: 7372, l: 7330, c: 7336 }); // breaks below the W1 end 7340.50
+  for (let i = 0; i < 6; i++) { low -= 0.5; bars.push({ t: t += SEC, o: low + 6, h: low + 8, l: low, c: low + 4 }); }
+  return { bars, pivotT: bars[pivotIdx].t };
+}
+test("S3: the 5m bar right after the pivot breaks the count -> event at that 5m bar's close", () => {
+  const { bars, pivotT } = s3Bars();
+  assert.equal((pivotT * 1000) % 600000, 0);
+  const now = (bars.at(-1).t + SEC) * 1000;
+  const scanner = buildEngine22ScannerShadowV1({ bars, evaluationTimeMs: now, degree: "submicro" });
+  assert.equal(scanner.pivots.at(-1).price, 7376.5);
+  const tenM = [];
+  for (let i = 0; i + 1 < bars.length; i += 2) tenM.push({ time: bars[i].t, high: Math.max(bars[i].h, bars[i + 1].h), low: Math.min(bars[i].l, bars[i + 1].l), close: bars[i + 1].c });
+  const mk = sc => { const s = makeSnapshot({ nowMs: now, scanner: sc, touched: {} }); s.emaPosture.tenMinute.bars = tenM; return s; };
+  const r = build({ snapshot: mk(scanner) }, { since: iso(pivotT * 1000) });
+  const ev = r.events.find(e => e.type === "SCANNER_COUNT_INVALIDATED" && e.invalidationPrice === 7340.5);
+  assert.ok(ev, "event present");
+  assert.equal(ev.time, iso((pivotT + 2 * SEC) * 1000)); // breach bar (pivot + 5m) closes at pivot + 10m
+  assert.equal(ev.timeBasis, "SCANNER_BREACH_BAR_CLOSE");
+  // Older snapshot without the scanner stamp: 10m fallback includes the bucket that holds the pivot bar.
+  const unstamped = structuredClone(scanner);
+  for (const c of unstamped.rejectedCounts) if (c.rulesBroken?.[0]) { delete c.rulesBroken[0].breachObservedAtT; delete c.rulesBroken[0].breachBarT; delete c.rulesBroken[0].breachObservedAtAz; }
+  const f = build({ snapshot: mk(unstamped) }, { since: iso(pivotT * 1000) }).events.find(e => e.type === "SCANNER_COUNT_INVALIDATED" && e.invalidationPrice === 7340.5);
+  assert.ok(f, "fallback event present");
+  assert.equal(f.timeBasis, "FIRST_CLOSED_10M_BAR_THROUGH_PRICE");
+  assert.equal(f.time, iso(pivotT * 1000 + 600000));
+});
+
+test("since must be strict ISO-8601 with Z/offset; '0' and local dates are rejected", () => {
+  for (const bad of ["0", "12/1/2026", "2026-11-30", "2026-11-30T10:00:00"]) {
+    const r = build({}, { since: bad });
+    assert.equal(r.status, "OK");
+    assert.deepEqual(r.cursor.notes, ["INVALID_SINCE_DEFAULTED_TO_ASOF_MINUS_30M"]);
+    assert.equal(r.cursor.since, iso(asOfMs - 30 * 60000));
+  }
+  assert.equal(build({}, {}).cursor.notes[0], "SINCE_DEFAULTED_TO_ASOF_MINUS_30M");
+  assert.equal(build({}, { since: "2026-11-30T10:00:00+02:00" }).cursor.notes, undefined);
+  assert.equal(build({}, { cursor: "!!bad!!" }).cursor.notes[0], "INVALID_CURSOR_TREATED_AS_FIRST_READ");
+});
+
+test("never throws: every UNAVAILABLE response carries an unchanged cursor", () => {
   const cases = [
     [null, "SNAPSHOT_NOT_READY"], [{ ok: false, error: "SNAPSHOT_NOT_READY" }, "SNAPSHOT_NOT_READY"],
     [{ ok: true }, "SNAPSHOT_TIME_MISSING"], [{ now: iso(asOfMs), strategies: { x: 5 } }, "CURRENT_WAVELENGTH_NOT_IN_SNAPSHOT"],
   ];
   for (const [snapshot, reason] of cases) {
-    const r = buildWaveReadInputsResponse(extractWaveReadState({ snapshot, ownerAnchors: ANCHORS }), { since: "2026-11-30T00:00:00Z" });
+    const r = buildWaveReadInputsResponse(extractWaveReadState({ snapshot, ownerAnchors: ANCHORS }), { since: "2026-11-30T00:00:00Z", cursor: "AQAAAAA" });
     assert.equal(r.status, "UNAVAILABLE"); assert.equal(r.reason, reason);
-    assert.deepEqual(r.events, []); assert.equal(r.cursor.nextSince, "2026-11-30T00:00:00Z"); assert.equal(r.noExecution, true);
+    assert.deepEqual(r.events, []); assert.equal(r.noExecution, true);
+    assert.deepEqual([r.cursor.nextSince, r.cursor.nextCursor, r.cursor.advanced], ["2026-11-30T00:00:00Z", "AQAAAAA", false]);
   }
   assert.equal(extractWaveReadState({ snapshot: makeSnapshot(), symbol: "SPY" }).reason, "SYMBOL_NOT_SUPPORTED");
-  // Garbage inside the wavelength: sections degrade, response still OK.
   const weird = makeSnapshot();
   weird.strategies["intraday_scalp@10m"].engine22WaveStrategy.currentWavelength = { scannerShadow: { pivots: "x", validCounts: [null, 3] }, ownerNov29LowerDegree: { micro: { levels: [null] } } };
   weird.emaPosture = { tenMinute: { bars: [null, { time: "bad" }] } };
@@ -209,18 +308,9 @@ test("never throws: bad inputs return UNAVAILABLE with a reason and a non-advanc
   assert.equal(r.ownerAnchors.status, "UNAVAILABLE");
   assert.equal(r.bars.status, "UNAVAILABLE");
   assert.equal(r.fibLevels.submicro.status, "UNAVAILABLE");
-  assert.equal(buildWaveReadInputsResponse(undefined).status, "UNAVAILABLE");
-});
-
-test("oversized inputs are trimmed to stay under 100 KB", () => {
-  const snap = makeSnapshot();
-  const cw = snap.strategies["intraday_scalp@10m"].engine22WaveStrategy.currentWavelength;
-  const one = cw.scannerShadow.validCounts[0];
-  cw.scannerShadow.validCounts = Array.from({ length: 400 }, (_, i) => ({ ...one, id: `${one.id}#${i}`, targets: Array.from({ length: 8 }, () => ({ ratio: 1, price: 7000, basis: "x".repeat(40) })) }));
-  const r = build({ snapshot: snap });
-  assert.equal(r.status, "OK");
-  assert.ok(Array.isArray(r.trimmed) && r.trimmed.length > 0);
-  assert.ok(Buffer.byteLength(JSON.stringify(r)) < MAX_RESPONSE_BYTES);
+  const u = buildWaveReadInputsResponse(undefined);
+  assert.equal(u.status, "UNAVAILABLE");
+  assert.equal(u.cursor.advanced, false);
 });
 
 test("does not mutate the snapshot", () => {
@@ -230,31 +320,43 @@ test("does not mutate the snapshot", () => {
   assert.equal(JSON.stringify(snap), before);
 });
 
-test("handler: cached by snapshot mtime, re-reads on change, never throws, p95 < 300 ms", () => {
-  let reads = 0, mtimeMs = 1;
-  const text = JSON.stringify(makeSnapshot());
+test("handler: cached by mtime, size cap, last good state on a partial write, never throws, p95 < 300 ms", async () => {
+  let reads = 0, mtimeMs = 1, text = JSON.stringify(makeSnapshot()), size = text.length;
   const h = createWaveReadInputsHandler({
-    snapshotFile: "/synthetic/strategy-snapshot-es.json",
-    statFile: () => ({ mtimeMs, size: text.length }), readFile: () => { reads++; return text; },
+    snapshotFile: "/synthetic/strategy-snapshot-es.json", maxSnapshotBytes: 10 * 1024 * 1024,
+    statFile: async () => ({ mtimeMs, size }), readFile: async () => { reads++; return text; },
     getAnchors: () => ANCHORS, now: () => asOfMs,
   });
   const times = [];
   for (let i = 0; i < 200; i++) {
     const t0 = process.hrtime.bigint();
-    const { status, body } = h.handle({ symbol: "ES", since: iso(asOfMs - 1800000) });
+    const { status, body } = await h.handle({ symbol: "ES", since: iso(asOfMs - 1800000) });
     times.push(Number(process.hrtime.bigint() - t0) / 1e6);
     assert.equal(status, 200); assert.equal(body.status, "OK", body.reason);
   }
   assert.equal(reads, 1);
   times.sort((a, b) => a - b);
   assert.ok(times[Math.floor(times.length * 0.95)] < 300);
-  mtimeMs = 2; h.handle({}); assert.equal(reads, 2);
-  assert.equal(h.handle({ symbol: "spy" }).body.reason, "SYMBOL_NOT_SUPPORTED");
-  const broken = createWaveReadInputsHandler({ statFile: () => { throw new Error("ENOENT"); }, getAnchors: () => { throw new Error("x"); } });
-  assert.equal(broken.handle({}).body.reason, "SNAPSHOT_NOT_READY");
-  const badJson = createWaveReadInputsHandler({ statFile: () => ({ mtimeMs: 1, size: 1 }), readFile: () => "{", getAnchors: () => { throw new Error("x"); }, getEngine18: () => { throw new Error("y"); } });
-  assert.equal(badJson.handle({}).body.reason, "SNAPSHOT_INVALID_JSON_OR_UNREADABLE");
-  assert.equal(h.handle(null).body.status, "OK");
+  // Partial write: unreadable JSON -> last good state, flagged stale; next good write is picked up.
+  mtimeMs = 2; text = "{\"ok\":tr";
+  const stale = (await h.handle({})).body;
+  assert.deepEqual([stale.status, stale.stale, stale.staleReason], ["OK", true, "SNAPSHOT_READ_FAILED_SERVING_LAST_GOOD"]);
+  text = JSON.stringify(makeSnapshot()); mtimeMs = 3;
+  const fresh = (await h.handle({})).body;
+  assert.equal(fresh.stale, undefined);
+  // Size cap.
+  size = 11 * 1024 * 1024; mtimeMs = 4;
+  const big = (await h.handle({ since: "2026-11-30T00:00:00Z" })).body;
+  assert.deepEqual([big.status, big.reason, big.cursor.nextSince], ["UNAVAILABLE", "SNAPSHOT_TOO_LARGE", "2026-11-30T00:00:00Z"]);
+  size = text.length;
+  const spy = (await h.handle({ symbol: "spy", cursor: "AQAAAAA" })).body;
+  assert.deepEqual([spy.reason, spy.cursor.nextCursor], ["SYMBOL_NOT_SUPPORTED", "AQAAAAA"]);
+  const broken = createWaveReadInputsHandler({ statFile: async () => { throw new Error("ENOENT"); }, getAnchors: () => { throw new Error("x"); } });
+  assert.equal((await broken.handle({})).body.reason, "SNAPSHOT_NOT_READY");
+  const badJson = createWaveReadInputsHandler({ statFile: async () => ({ mtimeMs: 1, size: 1 }), readFile: async () => "{", getAnchors: () => { throw new Error("x"); }, getEngine18: () => { throw new Error("y"); } });
+  assert.equal((await badJson.handle({})).body.reason, "SNAPSHOT_INVALID_JSON_OR_UNREADABLE");
+  assert.equal((await h.handle(null)).body.status, "OK");
+  assert.equal((await h.handle({ since: ["a"], cursor: { $gt: 1 } })).body.status, "OK");
 });
 
 test("real owner-anchors.json loads read-only and the route is mounted", () => {
