@@ -1,7 +1,7 @@
 # Engine 3 — Price action at the negotiated zones (passover, Nov 30 2026)
 
 **Owner:** Brian · **Lead:** Claude Engine 3 Lead (own chat) · **Auditor/reviewer:** ChatGPT Engine 3 · **Independent code review:** Sentinel (`.claude/agents/engine28-reviewer.md`) · **Coordinator:** Atlas (Engine 28 Manager).
-Umbrella issue: see "Engine 3 rebuild" in GitHub issues (label `engine3`). Status of all Engine 28 work: `docs/engine28/STATE.md`.
+Umbrella issue: **#446** (label `engine3`). Status of all Engine 28 work: `docs/engine28/STATE.md`.
 
 ## 1. Engine 3's one job
 Engine 26 says **where** (the owner's negotiated zones). **Engine 3 says what price is doing there**: is buyer or seller control developing at this zone, right now? Engine 3 never creates permission or orders. Engine 4 judges volume independently. Engine 6 decides permission. Engines are confirmation-only; PAPER only.
