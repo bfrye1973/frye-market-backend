@@ -91,21 +91,34 @@ export const normDate = v => {
   if (m) return `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
   return ["", "—", "-", "UNKNOWN"].includes(t) ? "UNKNOWN" : t;
 };
-// Status class of an existing Sheet row, read from column A (and the generated F head).
+// Status class of an existing Sheet row. Status is read only from explicit labels, never from a
+// word that merely appears in the evidence text:
+//   1. Column F status prefix "<BASIS> / <STATUS> ·" (rows written by this script and hand rows
+//      such as "UNVERIFIED / CANDIDATE · ...").
+//   2. Column A labels: SCANNER PROPOSAL, SUPERSEDED, "pending/awaiting/needs/requested ... owner
+//      confirmation" (-> PENDING_OWNER_CONFIRMATION), RESEARCH / CANDIDATE.
+//   3. Column F standalone "CANDIDATE." token at the start of a sentence (manager rows such as
+//      "Owner approved 11/30; ... resolved. CANDIDATE."). "was CANDIDATE in row 23" does not count.
+//   4. Column A approval labels: "OWNER DECISION…", "OWNER APPROVED…", or exactly
+//      "[date] OWNER CONFIRMATION" / "OWNER CONFIRMED".
+const F_STATUS_PREFIX = /^\s*[A-Z][A-Z_ ]*\/\s*(OWNER_APPROVED|CANDIDATE|PENDING_OWNER_CONFIRMATION|SUPERSEDED)\s*(·|$)/;
+const PENDING_CONFIRMATION = /\b(PENDING|AWAITING|AWAITS|NEEDS|NEED|REQUESTED|REQUEST|TO CONFIRM|UNCONFIRMED)\b[^]*\bCONFIRM|\bCONFIRM[A-Z]*\b[^]*\b(PENDING|AWAITING|NEEDED|REQUESTED|REQUIRED)\b/;
+const DATE_PREFIX = /^(\d{4}-\d{2}-\d{2}\s+)?/;
+const F_CANDIDATE_TOKEN = /(^|[.;·]\s+|[.;·]$)CANDIDATE\s*(\.|;|·|$)/;
 export function sheetRowStatus(v) {
-  const a = norm(v[0]), fRaw = String(v[5] ?? ""), f = norm(v[5]);
-  // Rows written by this script: the status token at the head of column F is authoritative.
-  const head = fRaw.match(/^[^·]*\/ (OWNER_APPROVED|CANDIDATE|PENDING_OWNER_CONFIRMATION|SUPERSEDED) ·/);
+  const a = norm(v[0]), fRaw = String(v[5] ?? "");
+  const head = fRaw.match(F_STATUS_PREFIX);
   if (head) return head[1];
-  if (a.includes("SCANNER PROPOSAL") || f.startsWith("SCANNER PROPOSAL")) return "SCANNER_PROPOSAL";
+  if (a.includes("SCANNER PROPOSAL") || fRaw.trim().startsWith("SCANNER PROPOSAL")) return "SCANNER_PROPOSAL";
   if (a.includes("SUPERSEDED")) return "SUPERSEDED";
-  if (a.includes("PENDING OWNER CONFIRMATION")) return "PENDING_OWNER_CONFIRMATION";
-  // Hand-written rows: "RESEARCH"/"CANDIDATE" in column A, or the upper-case word CANDIDATE in
-  // column F (e.g. "OWNER DECISION (TIME CORRECTION)" rows whose evidence says "CANDIDATE.").
-  if (a.includes("RESEARCH") || a.includes("CANDIDATE") || /\bCANDIDATE\b/.test(fRaw)) return "CANDIDATE";
-  if (a.includes("OWNER DECISION") || a.includes("OWNER APPROVED") || a.includes("OWNER CONFIRM")) return "OWNER_APPROVED";
+  if (a.includes("CONFIRM") && PENDING_CONFIRMATION.test(a)) return "PENDING_OWNER_CONFIRMATION";
+  if (a.includes("RESEARCH") || a.includes("CANDIDATE")) return "CANDIDATE";
+  if (F_CANDIDATE_TOKEN.test(fRaw.trim())) return "CANDIDATE";
+  const label = a.replace(DATE_PREFIX, "");
+  if (/^OWNER (DECISION|APPROVED)\b/.test(label) || /^OWNER CONFIRM(ATION|ED)$/.test(label)) return "OWNER_APPROVED";
   return "UNKNOWN";
 }
+
 // Point = same wave label, date, time and price. Near = same date, time and price, any wave label.
 const nearKey = (tab, v) => [tab, normDate(v[2]), normTime(v[3]), normPrice(v[4])].join("|");
 const pointKey = (tab, v) => `${nearKey(tab, v)}|${waveCore(v[1])}`;

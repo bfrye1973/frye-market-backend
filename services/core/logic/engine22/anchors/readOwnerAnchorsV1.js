@@ -71,6 +71,8 @@ export function validateOwnerAnchors(doc) {
     if (!(typeof a.decisionDate === "string" && DATE_RE.test(a.decisionDate))) errors.push(`${at}:DECISION_DATE_INVALID`);
     if (!STATUSES.includes(a.status)) errors.push(`${at}:STATUS_INVALID`);
     if (a.timeConflict !== undefined && typeof a.timeConflict !== "boolean") errors.push(`${at}:TIME_CONFLICT_NOT_BOOLEAN`);
+    // priceToConfirm flags an owner price question; it never blocks the sync or the cards.
+    if (a.priceToConfirm !== undefined && typeof a.priceToConfirm !== "boolean") errors.push(`${at}:PRICE_TO_CONFIRM_NOT_BOOLEAN`);
     if (a.cardNote !== undefined && a.cardNote !== null && !isText(a.cardNote)) errors.push(`${at}:CARD_NOTE_NOT_TEXT`);
     if (a.cardRole !== undefined) {
       if (!REQUIRED_CARD_ROLES.includes(a.cardRole)) errors.push(`${at}:CARD_ROLE_UNKNOWN`);
