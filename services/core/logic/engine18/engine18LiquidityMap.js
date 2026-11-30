@@ -107,7 +107,8 @@ export function profileCandidates(minutes,{t,rows=120}={}){
  const c=[{price:prof.poc,label:'POC',t},{price:prof.vah,label:'VAH',t},{price:prof.val,label:'VAL',t},
   ...prof.hvn.map(p=>({price:p,label:'HVN',t})),
   ...prof.shelfEdges.map(e=>({price:e.price,label:`SHELF_${e.side}`,t}))];
- return {candidates:c,airPockets:prof.thinRuns,profile:{poc:prof.poc,vah:prof.vah,val:prof.val,lo:prof.lo,hi:prof.hi}};
+ return {candidates:c,airPockets:prof.thinRuns,profile:{poc:prof.poc,vah:prof.vah,val:prof.val,lo:prof.lo,hi:prof.hi,
+  hvn:[...prof.hvn],shelfEdges:prof.shelfEdges.map(e=>({price:e.price,side:e.side})),lvn:prof.thinRuns.map(a=>({lo:a.lo,hi:a.hi}))}};
 }
 // Flow-reader snapshots -> proven levels (defended ceilings/floors).
 export function provenCandidates(snapshot){

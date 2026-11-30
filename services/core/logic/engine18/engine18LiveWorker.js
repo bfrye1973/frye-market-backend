@@ -216,7 +216,13 @@ export function createLiveCore(params={}){
 // when a minute closed, else null.
 export function createLiveWorker(params={}){
  const builder=createMinuteBuilder({tick:params.tick??0.25});const core=createLiveCore(params);
- const feed=ms=>{let s=null;for(const m of ms)s=core.onMinute(m);return s};
+ let lastT=null,dropped=0,errors=0;
+ // Minutes must reach the core strictly increasing; a live minute that overlaps the warm-start history
+ // (or arrives late) is dropped, never re-applied.
+ const feed=ms=>{let s=null;for(const m of ms){if(lastT!==null&&m.t<=lastT){dropped++;continue}try{s=core.onMinute(m)}catch{errors++}lastT=m.t}return s};
  return {ingest:msg=>feed(builder.ingest(msg)),tick:now=>feed(builder.tick(now)),
-  snapshot:()=>core.snapshot(),stats:()=>builder.stats(),core};
+  // Warm start: complete minutes from the HISTORY plant, oldest first.
+  warm:minutes=>feed([...minutes].sort((a,b)=>a.t-b.t).map(m=>({t:m.t,o:m.o,h:m.h,l:m.l,c:m.c,v:m.v,
+   sellAtBid:m.sellAtBid,buyAtAsk:m.buyAtAsk,trades:m.trades??0}))),
+  snapshot:()=>core.snapshot(),stats:()=>({...builder.stats(),droppedOverlapMinutes:dropped,minuteErrors:errors,lastMinuteT:lastT}),core};
 }
