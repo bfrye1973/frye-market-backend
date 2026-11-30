@@ -210,7 +210,8 @@ test("same-day corrections emit a new row (price, time, CANDIDATE->OWNER_APPROVE
     assert.equal(plan.mismatches.length, 1, name);
     assert.deepEqual(plan.mismatches[0].fields, fields, name);
     assert.equal(plan.mismatches[0].action, "APPEND_NEW_ROW_NEVER_EDIT", name);
-    assert.equal(plan.mismatches[0].sheetRowIndex, 0, name);
+    assert.equal(plan.mismatches[0].arrayIndex, 0, name);
+    assert.equal(plan.mismatches[0].sheetRow, 1, name);
     assert.deepEqual(written["Submicro History"][0], anchorToRow(base).values, `${name}: existing row untouched`);
   }
   const st = planSheetSync([{...base, status: "OWNER_APPROVED"}], {existingRowsByTab: written});
@@ -271,4 +272,69 @@ test("fallback logs exactly one warning line; valid file logs none", () => {
   const ok = getOwnerAnchors({warn: m => lines.push(m)});
   assert.equal(ok.source, ANCHOR_SOURCE_FILE);
   assert.equal(lines.length, 1);
+});
+
+// ---- Re-review fixes (PR #451 re-review at 752b81b) ----
+const w2 = {id: "minor-w2-low", degree: "minor", wave: "W2 low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30",
+  basis: "UNVERIFIED", source: "synthetic", decisionDate: "2026-12-03", status: "CANDIDATE"};
+const handRows = [
+  ["MINOR HISTORY", "", "", "", "", ""], ["note", "", "", "", "", ""], ["note", "", "", "", "", ""],
+  ["Model / Source", "Wave / Anchor", "Date (AZ)", "Time (AZ)", "ES Price", "Original Evidence / Status"],
+  ["2026-11-29 OWNER RESEARCH / PENDING PRICE BASIS", "W2 low", "2026-11-25", "7:30", "6982.75", "UNVERIFIED / CANDIDATE · notes"],
+  ["2026-11-30 OWNER DECISION", "W2 low", "2026-11-25", "7:30", "6982.75", "approved"],
+];
+
+test("R1: compared with the LATEST row for the point, so a demotion emits a status row + mismatch", () => {
+  const plan = planSheetSync([w2], {existingRowsByTab: {"Minor History": handRows}});
+  assert.equal(plan.rows.length, 1);
+  assert.equal(plan.rows[0].values[0], "2026-12-03 OWNER RESEARCH / PENDING PRICE BASIS");
+  assert.deepEqual(plan.mismatches.map(m => [m.kind, m.sheetStatus, m.fileStatus, m.sheetRow]),
+    [["STATUS_DIFFERS", "OWNER_APPROVED", "CANDIDATE", 6]]);
+  // approved anchor vs same history: latest already approved -> nothing
+  assert.deepEqual(planSheetSync([{...w2, status: "OWNER_APPROVED"}], {existingRowsByTab: {"Minor History": handRows}}),
+    {rows: [], mismatches: [], skipped: []});
+  // idempotent: after appending the planned row, a second run is empty
+  const after = {"Minor History": [...handRows, plan.rows[0].values]};
+  assert.deepEqual(planSheetSync([w2], {existingRowsByTab: after}), {rows: [], mismatches: [], skipped: []});
+});
+
+test("R2: wave wording and date formats are normalized; a near-match is reported, not duplicated", () => {
+  const micro = {id: "micro-w1-low", degree: "micro", wave: "W1 low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30",
+    basis: "UNVERIFIED", source: "synthetic", decisionDate: "2026-11-29", status: "OWNER_APPROVED"};
+  for (const [wave, date] of [["Micro W1 low", "2026-11-25"], ["W1 starting low", "11/25/2026"], ["W1 low — wick (= Minor W2 low)", "11-25-2026"]]) {
+    const ex = {"Micro History": [["2026-11-29 OWNER DECISION", wave, date, "7:30 AZ", "6,982.75", "x"]]};
+    assert.deepEqual(planSheetSync([micro], {existingRowsByTab: ex}), {rows: [], mismatches: [], skipped: []}, wave);
+  }
+  // different label for the same date/time/price: mismatch only, no duplicate row
+  const near = {"Micro History": [["2026-11-29 OWNER DECISION", "W2 origin", "11/25/2026", "07:30", "6982.75", "x"]]};
+  const plan = planSheetSync([micro], {existingRowsByTab: near});
+  assert.deepEqual(plan.rows, []);
+  assert.deepEqual(plan.mismatches.map(m => [m.kind, m.action, m.sheetRow]), [["WAVE_LABEL_DIFFERS", "REVIEW_ONLY_NO_ROW", 1]]);
+  // near-match with a different status: the status change is still appended
+  const nearCand = {"Micro History": [["2026-11-29 OWNER RESEARCH / PENDING PRICE BASIS", "W2 origin", "2026-11-25", "07:30", "6982.75", "x"]]};
+  const p2 = planSheetSync([micro], {existingRowsByTab: nearCand});
+  assert.equal(p2.rows.length, 1);
+  assert.deepEqual(p2.mismatches[0].fields, ["wave", "status"]);
+  // sub-waves after a dash stay distinct
+  const flatA = {...base, timeAz: "08:00"};
+  const asB = {"Submicro History": [["2026-11-30 OWNER RESEARCH / PENDING PRICE BASIS", "W2 (expanded flat) — B ending high", "2026-11-30", "08:00", "7223.5", "x"]]};
+  assert.equal(planSheetSync([flatA], {existingRowsByTab: asB}).mismatches[0].kind, "WAVE_LABEL_DIFFERS");
+});
+
+test("R3: cardNote is required on the Micro W1 low card anchor", () => {
+  const d = clone(); delete d.anchors.find(a => a.cardRole === "micro.w1.low").cardNote;
+  const loaded = loadOwnerAnchors({filePath: writeTmp("no-card-note.json", JSON.stringify(d))});
+  assert.equal(loaded.source, ANCHOR_SOURCE_FALLBACK);
+  assert.ok(loaded.errors.includes("CARD_ROLE_CARD_NOTE_MISSING:micro.w1.low"), String(loaded.errors));
+  assert.equal(lower(loaded).micro.w1.low.note, "MINOR W2 LOW");
+});
+
+test("R4: mismatches carry the live 1-based Sheet row and the array index", () => {
+  const rowsOnly = handRows.slice(4); // as if read from A5:F
+  const plan = planSheetSync([w2], {existingRowsByTab: {"Minor History": {startRow: 5, rows: rowsOnly}}});
+  assert.equal(plan.mismatches[0].sheetRow, 6);
+  assert.equal(plan.mismatches[0].arrayIndex, 1);
+  const fromTop = planSheetSync([w2], {existingRowsByTab: {"Minor History": handRows}});
+  assert.equal(fromTop.mismatches[0].sheetRow, 6);
+  assert.equal(fromTop.mismatches[0].arrayIndex, 5);
 });

@@ -6,6 +6,7 @@
 - **2026-11-29:** Micro W1 6982.75 → 7340.50; Submicro W1 7005.25 → 7340.50; W2 not complete.
 - **2026-11-29:** Use the existing Engine 22 Master Google Sheet; History is append-only by discipline.
 - **2026-11-30:** Claude manages an Engine 22 team (Wave Reader, Scorer/Calibrator, independent reviewer) to read Micro and Submicro waves and build rule-based scenarios, later calibrated probabilities. The engine proposes; the owner approves labels. Research only.
-- **2026-11-30 (pending owner confirmation):** Working possibility that Submicro W2 is an expanded flat, owner's stated values: A 7340.50 → **7223.50**, B **7376.50**, C 1.618×A target **7187.25**. (Corrected 2026-11-30: replaces the earlier chart read 7217.50 / 7380.75 / 7181.75.) Both A and B are CANDIDATE with a time conflict: A time 11/27 08:00 AZ is before the W1 high (11:30); B 12:30 AM/PM unconfirmed. Owner asked; not synced to the Sheet until resolved.
+- **2026-11-30 (pending owner confirmation):** Working possibility that Submicro/Micro W2 is an expanded flat: A 7340.50 → 7217.50, B 7380.75, C toward 7181.75 (1.618×A).
+- **2026-11-30 (correction):** owner stated A 7223.50, B 7376.50; C 1.618× = 7187.25; A time / B AM-PM pending owner.
 - **2026-11-30:** Add an Engine 22 **Recorder** to keep the dashboard cards and the Master Sheet in sync. Sync schedule: every 2 hours during trading hours and after the close each day (Submicro can change several times a day).
 - **2026-11-30:** Sync schedule follows **ES futures Globex hours**, not stock-market hours: every 2 hours through the overnight session plus after each daily close.

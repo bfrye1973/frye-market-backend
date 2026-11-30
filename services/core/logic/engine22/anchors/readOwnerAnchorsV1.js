@@ -37,6 +37,8 @@ export const PRICE_MAX = 20000;
 // W1 pairs: low and high are named by price extreme, so low < high for both up and
 // down waves (a down W1 runs high -> low; the same inequality holds).
 const W1_PAIRS = [["micro.w1.low", "micro.w1.high"], ["submicro.w1.low", "submicro.w1.high"]];
+// Card anchors whose note the cards display ("MINOR W2 LOW" on the Micro W1 low).
+const ROLES_NEEDING_CARD_NOTE = ["micro.w1.low"];
 const ROLES_NEEDING_TIME = ["micro.w1.low", "micro.w1.high", "submicro.w1.low", "submicro.w1.high"];
 const TIME_RE = /^\d{1,2}:\d{2}(\b.*)?$/;
 const isText = v => typeof v === "string" && v.trim().length > 0;
@@ -84,6 +86,7 @@ export function validateOwnerAnchors(doc) {
     if (a.dateAz === null || a.dateAz === undefined) errors.push(`CARD_ROLE_DATE_MISSING:${role}`);
     if (ROLES_NEEDING_TIME.includes(role) && (a.timeAz === null || a.timeAz === undefined)) errors.push(`CARD_ROLE_TIME_MISSING:${role}`);
     if (a.timeConflict === true) errors.push(`CARD_ROLE_TIME_CONFLICT:${role}`);
+    if (ROLES_NEEDING_CARD_NOTE.includes(role) && !isText(a.cardNote)) errors.push(`CARD_ROLE_CARD_NOTE_MISSING:${role}`);
   }
   for (const [lowRole, highRole] of W1_PAIRS) {
     const low = roles.get(lowRole), high = roles.get(highRole);
