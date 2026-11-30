@@ -1,0 +1,27 @@
+name: Engine 18 level record
+
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine18/engine18LevelRecord.js"
+      - "services/core/routes/engine18LevelRecord.js"
+      - "services/core/tests/engine18LevelRecord.test.js"
+      - "services/core/server.js"
+      - ".github/workflows/engine18-level-record.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: node --check services/core/server.js
+      - run: node --test services/core/tests/engine18LevelRecord.test.js
