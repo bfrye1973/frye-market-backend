@@ -44,11 +44,13 @@ test('parity: live core with replay cadence draws the same lines as replayLiquid
 
 test('snapshot: 7000 card carries sweep history, owner full-body rule and invalidation; far levels show distance',()=>{
  const core=createLiveCore({profileSession:'RTH'});let s,at60;sweepDay().forEach((m,i)=>{s=core.onMinute(m);if(i===60)at60=s});
- assert.equal(s.schema,'engine18.live.v1');assert.equal(s.orderBook,'NOT_CONNECTED_V1');
+ assert.equal(s.schema,'engine18.live.v2');assert.equal(s.orderBook,'NOT_CONNECTED_V1');
  const c=s.lines.find(x=>x.price===7000);assert.ok(c,'7000 drawn');
  assert.equal(c.side,'BUY');assert.equal(c.state,'SWEPT_AND_HELD');
  assert.ok(c.defenseHistory.some(h=>h.type==='SWEEP_RECLAIMED_SUPPORT'));
- assert.match(c.invalidation,/full-body 1-min candle below 7000/);
+ assert.match(c.invalidation,/Break = completed 5-min full-body close below 7000; 1-min full-body close below = defense failing/);
+ assert.ok(['DEFENDED','UNDEFENDED','BROKEN'].includes(c.vote));assert.equal(typeof c.strengthExOwnerZone,'number');
+ assert.ok(Array.isArray(s.votes)&&s.votes.some(v=>v.kind==='MAP_LINE'&&v.price===c.price));
  assert.ok(c.ownerBreakRule.fullBodyCloseBeyondAt,'minute 16 opened and closed below 7000');
  assert.equal(c.currentFlowRead,null);assert.match(c.currentFlowNote,/pts away/);
  assert.equal(at60.trend.lows,'RISING');assert.equal(s.trend.lows,'MIXED','flat at the end');assert.equal(s.last15.minutes.length,15);
@@ -78,7 +80,7 @@ test('worker end-to-end: parsed Rithmic messages -> minutes -> snapshot; strictl
  for(let i=0;i<45;i++){const ts=(T0+i*60+5)*1e6;
   w.ingest({kind:'BBO',presence:3,bid:7000+i*0.25,ask:7000.25+i*0.25,ts});
   snap=w.ingest({kind:'TRADE',presence:1,price:7000+i*0.25,size:10,aggressor:i%2?1:2,ts})??snap}
- assert.ok(snap);assert.equal(snap.schema,'engine18.live.v1');assert.equal(w.stats().trades,45);
+ assert.ok(snap);assert.equal(snap.schema,'engine18.live.v2');assert.equal(w.stats().trades,45);
  assert.throws(()=>w.core.onMinute({t:T0,o:1,h:1,l:1,c:1,v:1,buyAtAsk:0,sellAtBid:0}),/increasing/);
 });
 
@@ -96,6 +98,6 @@ test('runner + endpoint: OFF by default (404), GET only, warming-up then live sn
  r.start();assert.ok(tickFn);
  for(let i=0;i<3;i++)r.onMessage({kind:'TRADE',presence:1,price:7000,size:1,aggressor:1,ts:(T0+i*60)*1e6});
  x=res();on({url:LIVE_ENDPOINT_PATH+'?x=1',method:'GET'},x);const body=JSON.parse(x.body);
- assert.equal(body.status,'LIVE');assert.equal(body.snapshot.schema,'engine18.live.v1');assert.equal(body.health.messages,3);
+ assert.equal(body.status,'LIVE');assert.equal(body.snapshot.schema,'engine18.live.v2');assert.equal(body.health.messages,3);
  r.stop();assert.equal(tickFn,null);
 });

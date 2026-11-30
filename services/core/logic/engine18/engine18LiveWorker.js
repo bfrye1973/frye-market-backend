@@ -13,13 +13,15 @@
 //    'RTH' (parity with replayLiquidityMap) uses RTH minutes only;
 //  - the flow reader's quiet-zone volume baseline keeps its own RTH rule (engine18FlowReader.js).
 //
-// Owner break rule (owner-locked): a level is broken only on a FULL-BODY 1-minute candle beyond it
-// (open and close both beyond). ownerBreakRule (default true) drives the card text and an owner-rule
-// status per level. Detector evidence (Track B) is unchanged.
+// Owner break rule (owner-locked Nov 30): a level BREAKS only on a COMPLETED 5-minute candle with a full body
+// beyond it (matches Engine 3). A completed 1-minute full-body close beyond = DEFENSE_FAILING (early warning;
+// may block new entries; not a break). See engine18BreakRule.js. Each line/watched level carries a vote for
+// Engine 6: DEFENDED / UNDEFENDED / BROKEN. Detector evidence (Track B) is unchanged.
 import {createFlowReader} from './engine18FlowReader.js';
 import {createLevelEventDetector} from './engine18LevelEventDetector.js';
 import {createWatchedLevels} from './engine18WatchedLevels.js';
 import {createSessionProfile} from './engine18SessionProfile.js';
+import {levelVote,BREAK_RULE_TEXT} from './engine18BreakRule.js';
 import {createLiquidityMap,referenceCandidates,profileCandidates,provenCandidates,sweepCandidates,
  ownerZoneCandidates,zonesContaining} from './engine18LiquidityMap.js';
 
@@ -171,15 +173,21 @@ export function createLiveCore(params={}){
   const k=d.price.toFixed(2);const wordBeyond=d.side==='BUY'?'below':'above';
   const lastBody=bodyBeyond.get(k+'|'+wordBeyond)??null;
   const provenT=d.evidence.PROVEN?.lastT??null;
-  const invalidation=P.ownerBreakRule
-   ?`Defense fails on a full-body 1-min candle ${wordBeyond} ${d.price} (open and close ${wordBeyond})`
-   :`Defense fails on a 1-min close ${wordBeyond} ${d.price}`;
+  const homeSide=d.flippedFrom?(d.side==='BUY'?'SELL':'BUY'):d.side;
+  const homeBeyond=homeSide==='BUY'?'below':'above';
+  const invalidation=`Break = completed 5-min full-body close ${homeBeyond} ${d.price}; 1-min full-body close ${homeBeyond} = defense failing (early warning)`;
+  const noDef=homeSide==='BUY'&&recentReads.some(r=>/^NO_DEFENSE/.test(r.type)&&Math.abs((r.level??m.c)-d.price)<=P.cardNearPts);
+  const vote=levelVote({price:d.price,homeSide,hasProof:d.sourceTypes.includes('PROVEN')||d.state==='FLIPPED',
+   lastProofT:d.lastProofT??null,bars1:minutes.map(b=>({t:b.t+60,o:b.o,h:b.h,l:b.l,c:b.c})),now:m.t+60,noDefenseRead:noDef});
   const flowNow=near?recentReads.filter(r=>r.t>=m.t-P.readMemoryMin*60).map(r=>({type:r.type,time:mst(r.t),read:r.read})):[];
   const hist=historyNear(d.price).map(h=>({time:h.time,type:h.type,...(h.state?{state:h.state}:{}),
    ...(h.penetrationPts!=null?{penetrationPts:h.penetrationPts}:{}),...(h.touches!=null?{touches:h.touches}:{})}));
   const near2=det.events().filter(e=>e.classification==='SWEEP_RECLAIMED'&&Math.abs(e.level-d.price)<=2);
   const sweepsCounted=near2.filter(e=>e.counted!==false).length,pokes=near2.filter(e=>e.counted===false).length;
   return {id:d.id,side:d.side,price:d.price,strength:d.strength,distancePts:Math.round(dist*100)/100,
+   independentSourceTypes:d.independentSourceTypes,strengthExOwnerZone:d.strengthExOwnerZone,
+   underTest:!!d.underTest,firstSeenT:d.firstSeenT??null,lastProofT:d.lastProofT??null,
+   homeSide,vote:vote.vote,voteWarnings:vote.warnings,voteEvidence:vote.evidence,
    sweepsCounted,pokes,
    sources:d.sourceTypes,labels:Object.values(d.evidence).flatMap(e=>e.labels),state:d.state,
    ...(d.flippedFrom?{flippedFrom:d.flippedFrom}:{}),insideOwnerZones:zonesContaining(ownerZones,d.price),
@@ -204,12 +212,16 @@ export function createLiveCore(params={}){
   const top=PRIORITY.map(p=>active.find(r=>r.type===p)).find(Boolean)||null;
   const [tone,side]=top?READ_KIND[top.type]||['INFO',null]:['NEUTRAL',null];
   const ev=lastEval;
-  return {schema:'engine18.live.v1',t:m.t+60,time:mst(m.t+60)+' MST',price:m.c,
+  const voteList=(ev,m)=>[
+   ...(ev?ev.drawn.map(d=>card(d,m)):[]).map(c=>({kind:'MAP_LINE',id:c.id,price:c.price,homeSide:c.homeSide,vote:c.vote,warnings:c.voteWarnings,asOf:m.t+60})),
+   ...watched.snapshot().filter(w=>w.vote).map(w=>({kind:'WATCHED',id:w.id,price:w.price,homeSide:w.side==='RESISTANCE'?'SELL':'BUY',vote:w.vote,warnings:w.voteWarnings,asOf:m.t+60}))];
+  return {schema:'engine18.live.v2',t:m.t+60,time:mst(m.t+60)+' MST',price:m.c,
    dataSource:'RITHMIC_TRADES_BBO',orderBook:'NOT_CONNECTED_V1',
    currentRead:{tone,side,type:top?.type??null,line:top?top.read:'No notable flow read right now',since:top?mst(top.t):null,
     activeReads:active.slice(0,6).map(r=>({type:r.type,time:mst(r.t),read:r.read,kind:READ_KIND[r.type]?.[0]??'INFO'}))},
    lines:ev?ev.drawn.map(d=>card(d,m)):[],
    watchedLevels:watched.snapshot(),
+   votes:voteList(ev,m),
    ...(watchedErrors.length?{watchedLevelErrors:watchedErrors}:{}),
    noLineReason:ev?ev.noLineReason:'WARMING_UP',
    last15:{changePts:snap.context.change15,delta:snap.context.delta15,
@@ -219,7 +231,9 @@ export function createLiveCore(params={}){
    airPockets:(lastProfile?.airPockets||[]).map(a=>({lo:a.lo,hi:a.hi})),
    profile:lastProfile?.profile??null,
    session:{mode:P.profileSession,open:sessionOpen,minutes:(P.profileSession==='RTH'?rth:session).length,priorDay},
-   rules:{ownerBreakRule:P.ownerBreakRule,minSources:2,minDistancePts:8,maxPerSide:2},
+   rules:{ownerBreakRule:P.ownerBreakRule,breakRule:BREAK_RULE_TEXT,minSources:2,minDistancePts:8,maxPerSide:2,
+    stickyUnderTest:'lines already drawn stay through their test; minDistance blocks only new lines; no bumping mid-test',
+    vote:'DEFENDED / UNDEFENDED / BROKEN per level; warnings DEFENSE_FAILING (1-min full-body), NO_DEFENSE_READ'},
    note:'Confirmation only. Evidence counts are descriptive, not probabilities. Never buy/sell instructions.'};
  }
  return {onMinute,watched,addWatchedLevel:x=>{const id=watched.add(x);if(last)last={...last,watchedLevels:watched.snapshot()};return id},

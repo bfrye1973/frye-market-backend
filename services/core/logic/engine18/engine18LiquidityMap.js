@@ -21,7 +21,7 @@ const toTick=(p,tick)=>Math.round(p/tick);
 export function createLiquidityMap(params={}){
  const P={...MAP_DEFAULTS,...params,staleSec:{...MAP_DEFAULTS.staleSec,...(params.staleSec||{})}};
  const levels=new Map(); // id -> level
- let lastT=null;
+ let lastT=null;let lastDrawn=new Set();
  const findNear=price=>{let best=null,bd=Infinity;
   for(const l of levels.values()){const d=Math.abs(l.price-price);if(d<=P.mergeTolPts&&d<bd){best=l;bd=d}}return best};
  return {
@@ -67,23 +67,37 @@ export function createLiquidityMap(params={}){
      sourceTypes:cur.map(([k])=>k),evidence:Object.fromEntries(cur.map(ev)),
      staleSources:[...l.sources.keys()].filter(k=>!cur.some(([c])=>c===k)),
      state:flipped?'FLIPPED':(pr&&!valid.length&&l.state!=='BROKEN_FLIP'?null:l.state),
-     ...(flipped?{flippedFrom:[...new Set(pr.proofs.map(q=>q.label))]}:{}),firstSeenT:l.firstSeenT}});
-   const qualifies=x=>x.sourceTypes.length>=P.minSources&&x.distancePts>=P.minDistancePts;
+     ...(flipped?{flippedFrom:[...new Set(pr.proofs.map(q=>q.label))]}:{}),
+     lastProofT:(()=>{const ts=(pr?.proofs||[]).filter(q=>l.brokenT==null||q.t>l.brokenT).map(q=>q.t);return ts.length?Math.max(...ts):null})(),
+     brokenT:l.brokenT??null,firstSeenT:l.firstSeenT}});
+   // Independent of the owner zones (Engine 26 already provides them): every source type except OWNER_ZONE.
+   for(const x of all){x.independentSourceTypes=x.sourceTypes.filter(k=>k!=='OWNER_ZONE');x.strengthExOwnerZone=x.independentSourceTypes.length}
+   const enough=x=>x.sourceTypes.length>=P.minSources;
+   const qualifies=x=>enough(x)&&x.distancePts>=P.minDistancePts;
+   // Owner rule (Nov 30): a line already on the map STAYS through its test. The min-distance rule only
+   // blocks NEW lines near price, and a line under test is locked (never bumped by a newer level) until
+   // the test resolves: price moves back out past minDistancePts, or the level stops qualifying.
+   const underTest=x=>lastDrawn.has(x.id)&&enough(x)&&x.distancePts<P.minDistancePts;
+   for(const x of all)if(underTest(x))x.underTest=true;
    // ties: a level that was swept and HELD outranks one that was not, then the nearer one
    const held=x=>x.state==='SWEPT_AND_HELD'?1:0;
    const rank=(a,b)=>b.sourceTypes.length-a.sourceTypes.length||held(b)-held(a)||a.distancePts-b.distancePts;
-   const pick=side=>all.filter(x=>x.side===side&&qualifies(x)).sort(rank).slice(0,P.maxPerSide);
+   const pick=side=>{const locked=all.filter(x=>x.side===side&&x.underTest);
+    const rest=all.filter(x=>x.side===side&&!x.underTest&&qualifies(x)).sort(rank).slice(0,Math.max(0,P.maxPerSide-locked.length));
+    return [...locked,...rest]};
    const buy=pick('BUY'),sell=pick('SELL');
+   lastDrawn=new Set([...buy,...sell].map(x=>x.id));
    // Air pockets between price and each drawn level (fast-travel zones toward that level).
    const pocketsTo=lv=>airPockets.filter(a=>{const lo=Math.min(price,lv.price),hi=Math.max(price,lv.price);return a.hi>lo&&a.lo<hi})
     .map(a=>({lo:a.lo,hi:a.hi}));
-   const drawn=[...buy,...sell].map(x=>({...x,strength:x.sourceTypes.length,airPocketsBetween:pocketsTo(x),
+   const drawn=[...buy,...sell].map(x=>({...x,strength:x.sourceTypes.length,underTest:!!x.underTest,airPocketsBetween:pocketsTo(x),
     card:`${x.side} ${x.price}: ${x.sourceTypes.join(' + ')}${x.state?` · ${x.state}`:''}`}));
    const noLineReason=drawn.length?null:!levels.size?'NO_EVIDENCE':
     all.some(x=>x.sourceTypes.length>=P.minSources)?'QUALIFIED_LEVELS_TOO_CLOSE_TO_PRICE':'NO_LEVEL_WITH_AGREEING_SOURCES';
    return {schema:'engine18.liquidityMap.v1',t,price,drawn,
     candidates:all.filter(x=>x.sourceTypes.length>=1).length,noLineReason,
-    rules:{minSources:P.minSources,minDistancePts:P.minDistancePts,maxPerSide:P.maxPerSide},
+    rules:{minSources:P.minSources,minDistancePts:P.minDistancePts,maxPerSide:P.maxPerSide,
+     stickyUnderTest:'lines already drawn stay through their test; minDistance blocks only new lines; no bumping mid-test'},
     note:'Evidence counts are descriptive, not probabilities. Confirmation only.'};
   },
   size(){return levels.size},
