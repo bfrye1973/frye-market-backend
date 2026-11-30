@@ -2,12 +2,12 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-11-28T03:50:08.407343+00:00",
+  "updated_at_utc": "2026-11-30T14:27:50.335193+00:00",
   "completedSessionDate": "2026-11-27",
-  "score": 62.7,
+  "score": 62.8,
   "state": "CONSTRUCTIVE_MIXED",
   "breadthScore": 40.4,
-  "momentumScore": 85.1,
+  "momentumScore": 85.3,
   "sectorCards": [
     {
       "sector": "Communication Services",
@@ -47,12 +47,12 @@
     },
     {
       "sector": "Financials",
-      "breadth_pct": 41.1,
-      "momentum_pct": 90.74,
-      "nh": 127,
-      "nl": 182,
+      "breadth_pct": 41.04,
+      "momentum_pct": 92.45,
+      "nh": 126,
+      "nl": 181,
       "up": 49,
-      "down": 5
+      "down": 4
     },
     {
       "sector": "Healthcare",
@@ -145,10 +145,10 @@
     "Financials": {
       "nh": 85,
       "nl": 187,
-      "up": 23,
+      "up": 22,
       "down": 5,
       "breadth_pct": 31.25,
-      "momentum_pct": 82.14
+      "momentum_pct": 81.48
     },
     "Healthcare": {
       "nh": 182,
@@ -162,9 +162,9 @@
       "nh": 78,
       "nl": 254,
       "up": 6,
-      "down": 6,
+      "down": 5,
       "breadth_pct": 23.49,
-      "momentum_pct": 50.0
+      "momentum_pct": 54.55
     },
     "Materials": {
       "nh": 19,
@@ -256,70 +256,70 @@
   "capGroups": {
     "all": {
       "members": 5470,
-      "nh": 872,
-      "nl": 1409,
+      "nh": 871,
+      "nl": 1408,
       "up": 221,
-      "down": 29,
-      "breadth_pct": 38.23,
-      "momentum_pct": 88.4,
+      "down": 28,
+      "breadth_pct": 38.22,
+      "momentum_pct": 88.76,
       "prior": {
         "nh": 684,
         "nl": 1601,
-        "up": 91,
-        "down": 52,
+        "up": 90,
+        "down": 51,
         "breadth_pct": 29.93,
-        "momentum_pct": 63.64
+        "momentum_pct": 63.83
       }
     },
     "large": {
-      "members": 896,
-      "nh": 219,
+      "members": 895,
+      "nh": 218,
       "nl": 197,
       "up": 71,
       "down": 0,
-      "breadth_pct": 52.64,
+      "breadth_pct": 52.53,
       "momentum_pct": 100.0,
       "prior": {
-        "nh": 181,
+        "nh": 180,
         "nl": 236,
         "up": 17,
         "down": 4,
-        "breadth_pct": 43.41,
+        "breadth_pct": 43.27,
         "momentum_pct": 80.95
       }
     },
     "mid": {
-      "members": 1099,
-      "nh": 252,
-      "nl": 261,
-      "up": 54,
+      "members": 1101,
+      "nh": 253,
+      "nl": 260,
+      "up": 55,
       "down": 3,
-      "breadth_pct": 49.12,
-      "momentum_pct": 94.74,
+      "breadth_pct": 49.32,
+      "momentum_pct": 94.83,
       "prior": {
-        "nh": 191,
-        "nl": 306,
+        "nh": 192,
+        "nl": 305,
         "up": 17,
         "down": 5,
-        "breadth_pct": 38.43,
+        "breadth_pct": 38.63,
         "momentum_pct": 77.27
       }
     },
     "small": {
-      "members": 3456,
-      "nh": 400,
+      "members": 3455,
+      "nh": 399,
       "nl": 946,
-      "up": 94,
-      "down": 25,
-      "breadth_pct": 29.72,
-      "momentum_pct": 78.99,
+      "up": 93,
+      "down": 24,
+      "breadth_pct": 29.67,
+      "momentum_pct": 79.49,
       "prior": {
         "nh": 312,
-        "nl": 1054,
-        "up": 56,
-        "down": 42,
-        "breadth_pct": 22.84,
-        "momentum_pct": 57.14
+        "nl": 1055,
+        "up": 55,
+        "down": 41,
+        "breadth_pct": 22.82,
+        "momentum_pct": 57.29
       }
     },
     "unknown": {
