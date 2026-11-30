@@ -18,7 +18,12 @@ export const WATCHED_DEFAULTS=Object.freeze({
  // Order-book design (used once the Plan B book is live):
  hugeMultiple:3,          // relative size >= 3x the median resting qty at the same distance from the touch
  hugePersistMin:3,        // ...and it persists for >= 3 minutes
+ // Relative "how big" ratings (descriptive, not probabilities):
+ baselineMin:60,baselineMinCount:15,heavyX:1.5,extremeX:3,oneSidedPct:20,
 });
+const median=a=>{const v=a.filter(Number.isFinite).sort((x,y)=>x-y);if(!v.length)return null;const k=v.length>>1;return v.length%2?v[k]:(v[k-1]+v[k])/2};
+const r2=x=>x==null?null:Math.round(x*100)/100;
+export function volumeTier(x,P=WATCHED_DEFAULTS){return x==null?null:x>=P.extremeX?'EXTREME':x>=P.heavyX?'HEAVY':'NORMAL'}
 export const WATCHED_SIDES=Object.freeze(['SUPPORT','RESISTANCE']);
 const mst=t=>new Date((t-7*3600)*1000).toISOString().slice(11,16);
 const toSec=v=>v==null||v===''?null:Number.isFinite(v)?Math.floor(v):Number.isFinite(Date.parse(v))?Math.floor(Date.parse(v)/1000):NaN;
@@ -79,9 +84,46 @@ export function createWatchedLevels(params={}){
  // A new CME session drops the minute buffer (levels and their detectors stay).
  function newSession(){minutes.length=0}
 
+ // Baseline = the session's prior N minutes before a time (bar-close t), never later minutes (no lookahead).
+ function baselineBefore(tClose){
+  const prior=minutes.filter(m=>m.t+60<tClose).slice(-P.baselineMin);
+  if(prior.length<P.baselineMinCount)return null;
+  const volMed=median(prior.map(m=>m.v));
+  const progMed=median(prior.filter(m=>m.v>0).map(m=>(m.h-m.l)/(m.v/1000)));
+  return volMed?{volMedPerMin:volMed,ptsPer1kMed:progMed,n:prior.length,
+   basis:`median 1-min volume of the prior ${prior.length} session minutes`}:null;
+ }
+ function rate(flow,penetrationPts,base){
+  if(!flow||!flow.volume||!flow.seconds)return null;
+  const perMin=flow.volume/flow.seconds;
+  const x=base?perMin/base.volMedPerMin:null;
+  const imb=flow.volume?Math.abs(flow.delta)/flow.volume*100:null;
+  const domSide=flow.delta>0?'buyers':flow.delta<0?'sellers':null;
+  const domPct=flow.volume?Math.round(Math.max(flow.buyAtAsk,flow.sellAtBid)/flow.volume*100):null;
+  const progress=penetrationPts/(flow.volume/1000);
+  const absorbed=x!=null&&base?.ptsPer1kMed!=null&&x>=P.heavyX&&progress<base.ptsPer1kMed;
+  return {volPerMin:Math.round(perMin),xNormal:r2(x),tier:volumeTier(x,P),
+   imbalancePct:imb==null?null:Math.round(imb),oneSided:imb!=null&&imb>=P.oneSidedPct?domSide:null,
+   dominant:domSide?{side:domSide,pct:domPct}:null,
+   ptsPer1k:r2(progress),ptsPer1kSessionMedian:r2(base?.ptsPer1kMed??null),absorbed:!!absorbed,
+   baseline:base?{volMedPerMin:Math.round(base.volMedPerMin),minutes:base.n,basis:base.basis}:{basis:'NOT_ENOUGH_SESSION_MINUTES'}};
+ }
  function fullBodyBeyond(L,from,to){
   const beyond=b=>L.def.side==='RESISTANCE'?Math.min(b.o,b.c)>L.def.price:Math.max(b.o,b.c)<L.def.price;
   return L.bars.filter(b=>b.t>=from&&b.t<=to&&beyond(b)).map(b=>mst(b.t-60));
+ }
+ // All of today's sweeps combined, rated against the most recent sweep's baseline.
+ function summary(sweeps){
+  const fl=sweeps.map(s=>s.flowWhileBeyond).filter(f=>f&&f.volume&&f.minutes);
+  if(!fl.length)return null;
+  const tot=k=>fl.reduce((a,f)=>a+(f[k]||0),0);
+  const flow={volume:tot('volume'),buyAtAsk:tot('buyAtAsk'),sellAtBid:tot('sellAtBid'),delta:tot('delta'),seconds:tot('minutes')};
+  const lastRel=[...sweeps].reverse().find(s=>s.relative?.baseline?.volMedPerMin)?.relative;
+  const base=lastRel?{volMedPerMin:lastRel.baseline.volMedPerMin,ptsPer1kMed:lastRel.ptsPer1kSessionMedian,n:lastRel.baseline.minutes,basis:lastRel.baseline.basis}:null;
+  const maxPen=Math.max(0,...sweeps.map(s=>s.penetrationPts||0));
+  const rel=rate(flow,maxPen,base);
+  return rel?{...rel,volume:flow.volume,buyAtAsk:flow.buyAtAsk,sellAtBid:flow.sellAtBid,delta:flow.delta,minutesBeyond:flow.seconds,
+   absorbed:sweeps.some(s=>s.relative?.absorbed)||rel.absorbed}:null;
  }
  function describe(L){
   const d=L.def,ev=L.det.events();
@@ -95,7 +137,8 @@ export function createWatchedLevels(params={}){
     approachedAt:hs[0]?mst(hs[0].t-60):null,penetratedAt:first?mst(first.t-60):null,
     resolvedAt:end?mst(end.t-60):null,extreme,penetrationPts:e.penetration||0,
     secondsBeyond:end?.evidence?.secondsBeyondTotal??end?.evidence?.secondsBeyond??null,
-    flowWhileBeyond:flow?{volume:flow.volume,buyAtAsk:flow.buyAtAsk,sellAtBid:flow.sellAtBid,delta:flow.delta}:null,
+    flowWhileBeyond:flow?{volume:flow.volume,buyAtAsk:flow.buyAtAsk,sellAtBid:flow.sellAtBid,delta:flow.delta,minutes:flow.seconds}:null,
+    relative:first?rate(flow,e.penetration||0,baselineBefore(first.t)):null,
     ownerRule:fb.length?{fullBodyClosesBeyond:fb,reading:e.classification==='SWEEP_RECLAIMED'
       ?`Break by the owner's full-body rule (${fb.join(', ')}), then failed: reclaimed`
       :e.classification==='ACCEPTED_BEYOND'?`Break by the owner's full-body rule (${fb.join(', ')}), accepted beyond`
@@ -118,6 +161,7 @@ export function createWatchedLevels(params={}){
    distancePts:price==null?null:Math.round(Math.abs(price-d.price)*100)/100,
    sweepExtreme:sweptExtreme,sweepCount:sweeps.filter(s=>s.classification==='SWEEP_RECLAIMED').length,
    sweeps:sweeps.slice(-6),
+   actionSummary:summary(sweeps),
    invalidation:d.side==='RESISTANCE'
     ?`Sweep fails if price holds above ${d.price}: full-body 1-min closes above for 5+ min (accepted beyond)`
     :`Sweep fails if price holds below ${d.price}: full-body 1-min closes below for 5+ min (accepted beyond)`,

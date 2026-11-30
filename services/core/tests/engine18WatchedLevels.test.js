@@ -127,3 +127,23 @@ test('restingOrders design: huge order level needs relative size >= 3x and persi
  assert.equal(restingOrdersAt({...base,bookLevels:book,quality:{state:'STALE'}}).value,null);
  assert.equal(restingOrdersAt({...base,bookLevels:[{price:7375,qty:10,orders:2}],quality:q,history:[1,1,1]}).value.hugeOrderLevel,false);
 });
+
+test('relative ratings: x normal vs prior session minutes, imbalance, absorption; baseline stated; none without enough minutes',()=>{
+ const w=createWatchedLevels();
+ w.add({id:'B',price:B,side:'RESISTANCE',source:'E22_WAVE_B',armedAt:at(10,0)});
+ for(const m of sweepDay())w.onMinute(m);
+ const d=w.snapshot().find(x=>x.id==='B');
+ const [s1,s2]=d.sweeps.filter(s=>s.classification==='SWEEP_RECLAIMED');
+ // first sweep at 10:55 has only 5 prior session minutes -> no baseline, no invented ratio
+ assert.equal(s1.relative.xNormal,null);assert.equal(s1.relative.baseline.basis,'NOT_ENOUGH_SESSION_MINUTES');
+ // second sweep: baseline = median of prior session minutes (mostly 1,800/min), rated against it
+ const r=s2.relative;
+ assert.ok(r.baseline.minutes>=15&&/median 1-min volume of the prior \d+ session minutes/.test(r.baseline.basis));
+ assert.equal(r.volPerMin,Math.round(s2.flowWhileBeyond.volume/s2.flowWhileBeyond.minutes));
+ assert.ok(r.xNormal>1&&['NORMAL','HEAVY','EXTREME'].includes(r.tier));
+ assert.equal(r.imbalancePct,Math.round(Math.abs(s2.flowWhileBeyond.delta)/s2.flowWhileBeyond.volume*100));
+ assert.ok(typeof r.absorbed==='boolean');
+ // combined summary present, rated on the latest baseline
+ assert.ok(d.actionSummary&&d.actionSummary.volume===s1.flowWhileBeyond.volume+s2.flowWhileBeyond.volume);
+ assert.equal(d.actionSummary.baseline.volMedPerMin,r.baseline.volMedPerMin);
+});
