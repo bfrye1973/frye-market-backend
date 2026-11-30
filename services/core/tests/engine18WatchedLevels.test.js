@@ -39,7 +39,7 @@ test('B sweep fixture: two sweep-and-reclaims, extreme 7379.50, owner full-body 
  for(const m of sweepDay())w.onMinute(m);
  const [b]=w.snapshot();
  assert.equal(b.state,'SWEPT_AND_HELD');
- assert.equal(b.sweepCount,2);
+ assert.equal(b.sweepCount,1);assert.equal(b.pokeCount,1); // Nov 30 counting rule: the 10:55 sweep went only 0.75 pt through -> poke
  assert.equal(b.sweepExtreme,7379.5);
  const [s1,s2]=b.sweeps.filter(s=>s.classification==='SWEEP_RECLAIMED');
  assert.equal(s1.penetratedAt,'10:55');assert.equal(s1.penetrationPts,0.75);
@@ -61,7 +61,7 @@ test('no lookahead: a level armed after the sweeps sees nothing; a level added l
  w.add({...LEVEL_B,id:'EARLY',armedAt:at(10,0)});
  const s=Object.fromEntries(w.snapshot().map(x=>[x.id,x]));
  assert.equal(s.LATE.sweepCount,0);assert.equal(s.LATE.state,'ARMED');
- assert.equal(s.EARLY.sweepCount,2);
+ assert.equal(s.EARLY.sweepCount,1);assert.equal(s.EARLY.pokeCount,1);
  assert.throws(()=>validateWatchedLevel({...LEVEL_B,price:7374.3}),/tick-aligned/);
  assert.throws(()=>validateWatchedLevel({...LEVEL_B,side:'UP'}),/side/);
  assert.throws(()=>validateWatchedLevel({...LEVEL_B,armedAt:null}),/armedAt/);

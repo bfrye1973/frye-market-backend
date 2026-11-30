@@ -1,0 +1,85 @@
+// Engine 18 SESSION VOLUME PROFILE (price-by-volume) for the live worker. Pure: no sockets/timers/persistence.
+// Session = the current CME Globex session, which opens 17:00 America/Chicago (16:00 MST) the prior day.
+// Bins are FIXED price steps (default 1 pt = 4 ES ticks), keyed by the bin's lower edge.
+// Live trades are added at their exact price. Warm-start minutes (HISTORY plant, OHLCV only) are spread evenly
+// across the minute's high-low range and their share is reported as `approxShare` (approximate, not exact).
+// Descriptive only: POC / value area / HVN / air pockets are locations of traded volume, not predictions.
+export const PROFILE_DEFAULTS=Object.freeze({binPts:1,maxBins:400,valueAreaPct:70,hvnX:1.5,maxHvn:6,
+ pocketX:0.25,pocketMinBins:3});
+
+const CHI=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hourCycle:'h23',year:'numeric',month:'2-digit',
+ day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+function chicagoOffsetSec(tsSec){
+ const p=Object.fromEntries(CHI.formatToParts(new Date(tsSec*1000)).map(x=>[x.type,x.value]));
+ const asUtc=Date.UTC(+p.year,+p.month-1,+p.day,+p.hour%24,+p.minute,+p.second)/1000;
+ return asUtc-tsSec; // e.g. -21600 (CST) / -18000 (CDT)
+}
+// Unix seconds of the 17:00 Chicago session open at or before tsSec.
+export function sessionStartFor(tsSec){
+ const off=chicagoOffsetSec(tsSec);const local=tsSec+off;
+ let open=Math.floor(local/86400)*86400+17*3600;if(local<open)open-=86400;
+ let utc=open-off;const off2=chicagoOffsetSec(utc);if(off2!==off)utc=open-off2; // DST edge
+ return utc;
+}
+const r2=x=>Math.round(x*100)/100;
+const median=a=>{const v=a.filter(x=>x>0).sort((x,y)=>x-y);if(!v.length)return 0;const k=v.length>>1;return v.length%2?v[k]:(v[k-1]+v[k])/2};
+
+export function createSessionProfile(params={}){
+ const P={...PROFILE_DEFAULTS,...params};
+ let start=null;const bins=new Map();let exactVol=0,approxVol=0,trades=0,approxMinutes=0;
+ const key=p=>Math.round(Math.floor(p/P.binPts+1e-9)*P.binPts*100)/100;
+ const bin=k=>{let b=bins.get(k);if(!b){b={volume:0,buy:0,sell:0,approx:0};bins.set(k,b)}return b};
+ function roll(ss){if(start===null||ss>start){start=ss;bins.clear();exactVol=approxVol=trades=approxMinutes=0;return true}return ss===start}
+ return {
+  // tsSec: trade time (Unix s). side: 'B' (buyer aggressor) | 'S' (seller) | null.
+  addTrade({tsSec,price,size,side}){
+   if(!Number.isFinite(tsSec)||!Number.isFinite(price)||!Number.isFinite(size)||size<=0)return false;
+   if(!roll(sessionStartFor(tsSec)))return false;
+   const b=bin(key(price));b.volume+=size;if(side==='B')b.buy+=size;else if(side==='S')b.sell+=size;
+   exactVol+=size;trades++;return true;
+  },
+  // Warm-start minute {t,o,h,l,c,v,buyAtAsk,sellAtBid}: volume spread evenly over [l, h] bins (approximate).
+  addMinuteApprox(m){
+   if(!m||!Number.isFinite(m.t)||!Number.isFinite(m.v)||m.v<=0||!Number.isFinite(m.h)||!Number.isFinite(m.l))return false;
+   if(!roll(sessionStartFor(m.t)))return false;
+   const lo=key(m.l),hi=key(m.h);const n=Math.max(1,Math.round((hi-lo)/P.binPts)+1);
+   const per=m.v/n,bf=Number.isFinite(m.buyAtAsk)?m.buyAtAsk/m.v:0,sf=Number.isFinite(m.sellAtBid)?m.sellAtBid/m.v:0;
+   for(let i=0;i<n;i++){const b=bin(key(lo+i*P.binPts));b.volume+=per;b.buy+=per*bf;b.sell+=per*sf;b.approx+=per}
+   approxVol+=m.v;approxMinutes++;return true;
+  },
+  sessionStart:()=>start,
+  snapshot({contract=null}={}){
+   if(!bins.size)return null;
+   let step=P.binPts;let rows=[...bins.entries()].map(([price,b])=>({price,...b})).sort((a,b)=>a.price-b.price);
+   // Bound the payload: merge adjacent bins (2x step) until within maxBins.
+   while(rows.length>P.maxBins){step*=2;const m=new Map();
+    for(const r of rows){const k=Math.round(Math.floor(r.price/step+1e-9)*step*100)/100;const x=m.get(k)||{price:k,volume:0,buy:0,sell:0,approx:0};
+     x.volume+=r.volume;x.buy+=r.buy;x.sell+=r.sell;x.approx+=r.approx;m.set(k,x)}
+    rows=[...m.values()].sort((a,b)=>a.price-b.price)}
+   // fill gaps inside the range so air pockets are visible as zero bins
+   const filled=[];for(let i=0;i<rows.length;i++){filled.push(rows[i]);const nx=rows[i+1];
+    if(nx)for(let p=r2(rows[i].price+step);p<nx.price-1e-9;p=r2(p+step))filled.push({price:p,volume:0,buy:0,sell:0,approx:0})}
+   rows=filled.length<=P.maxBins*1.5?filled:rows;
+   const total=rows.reduce((a,r)=>a+r.volume,0);
+   let pi=0;rows.forEach((r,i)=>{if(r.volume>rows[pi].volume)pi=i});
+   // value area: expand from the POC toward the larger neighbor until valueAreaPct of volume
+   let lo=pi,hi=pi,acc=rows[pi].volume;const target=total*P.valueAreaPct/100;
+   while(acc<target&&(lo>0||hi<rows.length-1)){
+    const dn=lo>0?rows[lo-1].volume:-1,up=hi<rows.length-1?rows[hi+1].volume:-1;
+    if(up>=dn){hi++;acc+=rows[hi].volume}else{lo--;acc+=rows[lo].volume}}
+   const med=median(rows.map(r=>r.volume));
+   const hvn=rows.filter((r,i)=>med>0&&r.volume>=P.hvnX*med&&rows.slice(Math.max(0,i-2),i+3).every(x=>x.volume<=r.volume))
+    .sort((a,b)=>b.volume-a.volume).slice(0,P.maxHvn).map(r=>r.price).sort((a,b)=>a-b);
+   const airPockets=[];let run=null;
+   rows.forEach((r,i)=>{const thin=i>0&&i<rows.length-1&&r.volume<P.pocketX*med;
+    if(thin){run??={lo:r.price,hi:r2(r.price+step),n:0};run.hi=r2(r.price+step);run.n++}
+    else{if(run&&run.n>=P.pocketMinBins)airPockets.push({lo:run.lo,hi:run.hi});run=null}});
+   return {schema:'engine18.sessionProfile.v1',contract,sessionStart:start,
+    sessionStartMst:new Date((start-7*3600)*1000).toISOString().slice(0,16).replace('T',' '),
+    binPts:step,bins:rows.map(r=>({price:r.price,volume:Math.round(r.volume),buyAtAsk:Math.round(r.buy),sellAtBid:Math.round(r.sell)})),
+    poc:rows[pi].price,vah:r2(rows[hi].price+step),val:rows[lo].price,valueAreaPct:P.valueAreaPct,
+    hvn,airPockets,totalVolume:Math.round(total),trades,approxShare:total?r2(approxVol/(exactVol+approxVol)):0,approxMinutes,
+    note:approxVol?'Warm-start minutes are spread evenly over each minute range (approximate); live trades are exact.':'Live trades at exact prices.'};
+  },
+ };
+}

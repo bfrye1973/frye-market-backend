@@ -13,6 +13,10 @@ export const DEFAULT_PARAMS=Object.freeze({
  acceptanceSec:300,            // continuous time beyond the level (no reclaim) = ACCEPTED_BEYOND
  maxEventSec:3*3600,           // give up tracking after this long
  outcomesMin:[10,30,60],
+ // Counting (Nov 30, owner): chop must not inflate sweep counts. A classified event COUNTS only if it went
+ // >= countMinPenetrationPts through the level AND started >= countMinGapSec after the previous event at
+ // that level resolved. Uncounted events are reported as "pokes". Evidence/classification are unchanged.
+ countMinPenetrationPts:1.0,countMinGapSec:300,
 });
 const iso=t=>new Date(t*1000).toISOString().slice(0,19)+'Z';
 
@@ -38,6 +42,13 @@ export function createLevelEventDetector(params={}){
   if(P.outcomesMin.every(m=>ev.outcomes['+'+m+'min']))ev.closed=true;
  };
  const transition=(ev,state,b,evidence={})=>{ev.state=state;ev.history.push({state,at:iso(b.t),t:b.t,price:b.c,evidence})};
+ // Point-in-time: decided when the event is classified, from that event and the previous resolution only.
+ const markCount=(lv,ev,b)=>{
+  const gapOk=lv.lastResolvedT===null||ev.firstBeyondT===null||ev.firstBeyondT-lv.lastResolvedT>=P.countMinGapSec;
+  const penOk=ev.penetration>=P.countMinPenetrationPts-1e-9;
+  ev.counted=gapOk&&penOk;ev.countReason=ev.counted?null:!penOk?'PENETRATION_BELOW_MIN':'TOO_SOON_AFTER_PREVIOUS';
+  lv.lastResolvedT=b.t;
+ };
  return {
   // Arm a level. It is only valid for bars that close AFTER armedAt (no retroactive levels).
   arm({id,price,side,source,armedAt}){
@@ -45,7 +56,7 @@ export function createLevelEventDetector(params={}){
     throw Error('level needs id, price, side and integer armedAt');
    if(Math.abs(price/P.tick-Math.round(price/P.tick))>1e-9)throw Error('level must be on tick');
    if(lastT!==null&&armedAt<lastT)throw Error('cannot arm a level in the past');
-   levels.set(id,{id,price,side,source,armedAt,state:'ARMED',ev:null,trackers:[],awaitLeave:false,seq:0});
+   levels.set(id,{id,price,side,source,armedAt,state:'ARMED',ev:null,trackers:[],awaitLeave:false,seq:0,lastResolvedT:null});
   },
   onBar(b){
    if(lastT!==null&&b.t<=lastT)throw Error('bars must be strictly increasing in time');lastT=b.t;
@@ -85,13 +96,13 @@ export function createLevelEventDetector(params={}){
      if(st==='PENETRATED'){addFlow(ev.flow.beyond,b);
       if(back(ev,b.c)){ev.reclaimCandidateT=b.t;ev.beyondSinceT=null;transition(ev,'RECLAIM_PENDING',b,{})}
       else{ev.beyondSinceT??=b.t;
-       if(b.t-ev.beyondSinceT>=P.acceptanceSec){ev.classification='ACCEPTED_BEYOND';
+       if(b.t-ev.beyondSinceT>=P.acceptanceSec){ev.classification='ACCEPTED_BEYOND';markCount(lv,ev,b);
         transition(ev,'ACCEPTED_BEYOND',b,{secondsBeyond:b.t-ev.beyondSinceT,penetrationPts:ev.penetration,beyondFlow:flowOut(ev.flow.beyond)})}}
       continue}
      // RECLAIM_PENDING: must hold the original side for reclaimHoldSec
      addFlow(ev.flow.reclaim,b);
      if(beyond(ev,extreme(ev,b))){transition(ev,'PENETRATED',b,{reclaimFailedAfterSec:b.t-ev.reclaimCandidateT});ev.reclaimCandidateT=null;ev.beyondSinceT=back(ev,b.c)?null:b.t;continue}
-     if(b.t-ev.reclaimCandidateT>=P.reclaimHoldSec){ev.classification='SWEEP_RECLAIMED';
+     if(b.t-ev.reclaimCandidateT>=P.reclaimHoldSec){ev.classification='SWEEP_RECLAIMED';markCount(lv,ev,b);
       transition(ev,'RECLAIMED',b,{secondsBeyondTotal:ev.reclaimCandidateT-ev.firstBeyondT,penetrationPts:ev.penetration,
        secondsFromExtreme:ev.reclaimCandidateT-ev.extremeT,beyondFlow:flowOut(ev.flow.beyond),
        // effort vs result evidence: price direction vs aggressor delta while beyond the level

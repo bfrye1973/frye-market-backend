@@ -19,6 +19,7 @@
 import {createFlowReader} from './engine18FlowReader.js';
 import {createLevelEventDetector} from './engine18LevelEventDetector.js';
 import {createWatchedLevels} from './engine18WatchedLevels.js';
+import {createSessionProfile} from './engine18SessionProfile.js';
 import {createLiquidityMap,referenceCandidates,profileCandidates,provenCandidates,sweepCandidates,
  ownerZoneCandidates,zonesContaining} from './engine18LiquidityMap.js';
 
@@ -50,7 +51,7 @@ const PRIORITY=['NO_DEFENSE_CLUSTER','NO_DEFENSE','ZONE_BREAKDOWN','ZONE_BREAKOU
 // Trades: only LastTrade with presence bit 1 (actual trade); snapshot trades excluded. Aggressor 1 = buyer
 // (lifts the offer -> buyAtAsk), 2 = seller (hits the bid -> sellAtBid). Unknown aggressor: classified by
 // price vs the latest BBO (>= ask buyer, <= bid seller), otherwise volume only. Minute = trade timestamp.
-export function createMinuteBuilder({tick=0.25}={}){
+export function createMinuteBuilder({tick=0.25,onTrade=null}={}){
  let cur=null,bid=null,ask=null,lastMinute=null;const stats={trades:0,unknownAggressor:0,unclassified:0,skippedSnapshot:0,lateTrades:0};
  const close=()=>{const m=cur;cur=null;lastMinute=m.t;return {t:m.t,o:m.o,h:m.h,l:m.l,c:m.c,v:m.v,sellAtBid:m.sellAtBid,buyAtAsk:m.buyAtAsk,trades:m.trades}};
  return {
@@ -77,6 +78,7 @@ export function createMinuteBuilder({tick=0.25}={}){
    let side=msg.aggressor===1?'B':msg.aggressor===2?'S':null;
    if(!side){stats.unknownAggressor++;side=ask!=null&&msg.price>=ask?'B':bid!=null&&msg.price<=bid?'S':null;if(!side)stats.unclassified++}
    if(side==='B')cur.buyAtAsk+=msg.size;else if(side==='S')cur.sellAtBid+=msg.size;
+   if(onTrade)try{onTrade({tsSec:msg.ts/1e6,minute:t,price:msg.price,size:msg.size,side})}catch{}
    return out;
   },
   // Close the open minute once wall time has passed its end (+grace). nowSec = Unix seconds.
@@ -126,8 +128,9 @@ export function createLiveCore(params={}){
   const t=m.t+60;
   det.onBar({t,o:m.o,h:m.h,l:m.l,c:m.c,v:m.v,bid:m.sellAtBid,ask:m.buyAtAsk});
   for(const {kind,...c} of sweepCandidates(det.events(),{since:sweepSince})){
-   if(kind==='HELD')map.add('PROVEN',c);else map.markBroken(c);
-   logAt(c.price,{t:c.t,time:mst(c.t),type:kind==='HELD'?c.label:c.label,state:c.state,penetrationPts:c.detail?.penetrationPts??null});
+   if(kind==='HELD')map.add('PROVEN',c);else if(kind==='BROKEN')map.markBroken(c);
+   logAt(c.price,{t:c.t,time:mst(c.t),type:c.label,state:c.state,penetrationPts:c.detail?.penetrationPts??null,
+    ...(kind==='POKE'?{poke:true,countReason:c.countReason}:{})});
    sweepSince=Math.max(sweepSince,c.t)}
   for(const c of provenCandidates(snap)){map.add('PROVEN',{...c,t});
    logAt(c.price,{t,time:mst(t),type:c.label,touches:c.detail?.touches??null})}
@@ -174,7 +177,10 @@ export function createLiveCore(params={}){
   const flowNow=near?recentReads.filter(r=>r.t>=m.t-P.readMemoryMin*60).map(r=>({type:r.type,time:mst(r.t),read:r.read})):[];
   const hist=historyNear(d.price).map(h=>({time:h.time,type:h.type,...(h.state?{state:h.state}:{}),
    ...(h.penetrationPts!=null?{penetrationPts:h.penetrationPts}:{}),...(h.touches!=null?{touches:h.touches}:{})}));
+  const near2=det.events().filter(e=>e.classification==='SWEEP_RECLAIMED'&&Math.abs(e.level-d.price)<=2);
+  const sweepsCounted=near2.filter(e=>e.counted!==false).length,pokes=near2.filter(e=>e.counted===false).length;
   return {id:d.id,side:d.side,price:d.price,strength:d.strength,distancePts:Math.round(dist*100)/100,
+   sweepsCounted,pokes,
    sources:d.sourceTypes,labels:Object.values(d.evidence).flatMap(e=>e.labels),state:d.state,
    ...(d.flippedFrom?{flippedFrom:d.flippedFrom}:{}),insideOwnerZones:zonesContaining(ownerZones,d.price),
    defenseHistory:hist,
@@ -224,14 +230,23 @@ export function createLiveCore(params={}){
 // Convenience: wire a minute builder to a core. ingest(msg) and tick(nowSec) return the latest snapshot
 // when a minute closed, else null.
 export function createLiveWorker(params={}){
- const builder=createMinuteBuilder({tick:params.tick??0.25});const core=createLiveCore(params);
+ // Session volume profile (price-by-volume): exact live trades + approximate warm-start minutes.
+ const sp=createSessionProfile(params.sessionProfile||{});let warmLastT=null;
+ const builder=createMinuteBuilder({tick:params.tick??0.25,onTrade:tr=>{if(warmLastT!==null&&tr.minute<=warmLastT)return;sp.addTrade(tr)}});
+ const core=createLiveCore(params);
  let lastT=null,dropped=0,errors=0;
  // Minutes must reach the core strictly increasing; a live minute that overlaps the warm-start history
  // (or arrives late) is dropped, never re-applied.
  const feed=ms=>{let s=null;for(const m of ms){if(lastT!==null&&m.t<=lastT){dropped++;continue}try{s=core.onMinute(m)}catch{errors++}lastT=m.t}return s};
  return {ingest:msg=>feed(builder.ingest(msg)),tick:now=>feed(builder.tick(now)),
   // Warm start: complete minutes from the HISTORY plant, oldest first.
-  warm:minutes=>feed([...minutes].sort((a,b)=>a.t-b.t).map(m=>({t:m.t,o:m.o,h:m.h,l:m.l,c:m.c,v:m.v,
-   sellAtBid:m.sellAtBid,buyAtAsk:m.buyAtAsk,trades:m.trades??0}))),
-  snapshot:()=>core.snapshot(),stats:()=>({...builder.stats(),droppedOverlapMinutes:dropped,minuteErrors:errors,lastMinuteT:lastT}),core};
+  warm:minutes=>{const ms=[...minutes].sort((a,b)=>a.t-b.t).map(m=>({t:m.t,o:m.o,h:m.h,l:m.l,c:m.c,v:m.v,
+   sellAtBid:m.sellAtBid,buyAtAsk:m.buyAtAsk,trades:m.trades??0}));
+   for(const m of ms){if(warmLastT===null||m.t>warmLastT){sp.addMinuteApprox(m);warmLastT=m.t}}
+   return feed(ms)},
+  // `profile` = session volume profile (fixed bins + POC/VAH/VAL/HVN/air pockets). The map's own 120-row
+  // profile used for line evidence stays available as `mapProfile`.
+  snapshot:()=>{const s=core.snapshot();if(!s)return s;
+   return {...s,mapProfile:s.profile,profile:sp.snapshot({contract:params.contract??null})}},
+  sessionProfile:sp,stats:()=>({...builder.stats(),droppedOverlapMinutes:dropped,minuteErrors:errors,lastMinuteT:lastT}),core};
 }
