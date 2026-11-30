@@ -48,3 +48,11 @@ Research only — no trade permission.
 - Scores are not probabilities until calibrated (`NOT CALIBRATED`).
 - Every read is logged (Master Sheet + ledger) so the Scorer can grade it later. Never edit a past read.
 - Owner labels win. The analyst proposes; the owner decides.
+
+## Usage: the inputs endpoint (A10, issue #469)
+`GET /api/engine22/wave-read-inputs?symbol=ES&since=<ISO>&anchorsDigest=<hex>`. Read-only JSON, ES only, served from the latest cached strategy snapshot. It makes no provider calls, stays under 100 KB and never throws. Research only (`noExecution: true`, `noPermissionCreated: true`).
+- **Sections:** `ownerAnchors` (owner-anchors.json, each with `flags`: basisVerified, timeKnown, timeApprox, timeConflict, priceToConfirm; plus a `digest`). `scannerShadow` (all valid counts with invalidation and targets, pivots, `priceInvalidated`). `fibLevels.micro/submicro/intermediate` (TOUCHED/WATCH from A8). `engine18` (status `UNAVAILABLE` until Engine 18 is on main). `bars.tenMinute` / `bars.thirtyMinute` (closed bars only, high/low/close; 30m bars are built from the closed 10m bars). `asOf`, `snapshotAgeSec`, `contract`.
+- **Events since `since`:** NEW_CONFIRMED_PIVOT, FIB_LEVEL_TOUCHED, SCANNER_COUNT_INVALIDATED (timed at the close of the first 10m bar that traded through the price), ENGINE18_SWEEP / ENGINE18_RECLAIM / ENGINE18_ACCEPT_BEYOND (on a wave anchor), OWNER_ANCHOR_CHANGED. Each event has `time`, `timeAz` and `type`.
+- **Cursor loop:** save `cursor.nextSince` and `cursor.ownerAnchorsDigest`, and pass them back as `since` and `anchorsDigest` on the next call. If you pass no digest, anchor changes fall back to AZ dates (`timeBasis: DATE_ONLY_AZ`). If `since` is missing or invalid, it defaults to asOf − 30 min (`cursor.note`).
+- **Overnight rule:** if `events` is empty (`cursor.changed: false`), write "no change" or skip the AI read. Check `snapshotAgeSec` first: a stale snapshot means the read waits.
+- **If `status` is `UNAVAILABLE`:** read `reason`. The cursor does not advance (`nextSince` = your `since`), so retry later with the same `since`.

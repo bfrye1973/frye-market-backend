@@ -1,4 +1,5 @@
 import engine22WaveHistoryRouter,{nodeHistoryPreflight} from "./routes/engine22WaveHistory.js";
+import engine22WaveReadInputsRouter from "./routes/engine22WaveReadInputs.js";
 import engine27MicroAlignmentHistoryRouter from "./routes/engine27MicroAlignmentHistory.js";
 // services/core/server.js
 // Backend-1 (Core API) — Express entry (ESM)
@@ -173,6 +174,7 @@ app.get("/engine2c-private-history/page",makeEngine2cResearchRoute());
 
 // --- API routes ---
 app.use("/api/engine22/wave-history",engine22WaveHistoryRouter);
+app.use("/api/engine22/wave-read-inputs",engine22WaveReadInputsRouter); // A10 #469: read-only, research only
 app.use("/api/v1/ohlc", ohlcRouter);
 app.use("/api/v1/futures/ohlc", futuresOhlcRouter);
 app.use("/api/sectorcards-10m", sectorcards10mRouter);

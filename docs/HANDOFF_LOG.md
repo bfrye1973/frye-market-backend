@@ -136,3 +136,9 @@ Newest at the bottom. One short entry per work session.
 - Live worker: #472 merged into the probe branch, deployed to srv-dbue1kgjo6nc739qfkq0 (schema engine18.live.v2).
 - Main backend: #473 merged; collector enabled (ENGINE18_LEVEL_RECORD_ENABLED=YES); record at /var/data/replay/engine18/levels/, endpoint /api/v1/engine18/level-record.
 - Answers to Engine 3 PM on #446. Next: Zone Lab reads the record; order book (Plan B #415) still waits on 18D.
+## 2026-11-30 — Engine 22 A10: wave-read inputs endpoint + event cursor
+- Issue #469. New read-only route `GET /api/engine22/wave-read-inputs?symbol=ES&since=<ISO>[&anchorsDigest=]` (`routes/engine22WaveReadInputs.js`, logic in `logic/engine22/readInputs/`). It is served from `data/strategy-snapshot-es.json`, re-parsed only when the file changes; no provider calls; never throws; < 100 KB (trims in steps). Research only.
+- Returns owner anchors (with basis/time flags and a digest), scanner valid counts (invalidation, targets), Micro/Submicro/Intermediate Fib TOUCHED/WATCH, closed 10m bars and 30m bars aggregated from them (H/L/C only), `contract` (front contract, code not in the snapshot: UNVERIFIED), and `events` + `cursor`.
+- Engine 18 is not on main (#462 was the handoff log only), so `engine18: {status:"UNAVAILABLE", reason:"ENGINE18_NOT_ON_MAIN"}`. The adapter already normalizes a future feed (`waveAnchorLevels[].events`, `mapLines`, `profileNodes`). The tests cover it with synthetic data.
+- Tests: new file 11/11. `engine22*`: main 552/9 failing, branch 563/9 failing, same 9 failures by name. Usage section added to WAVE_READ_PLAYBOOK.md; STATE A9/A10 updated.
+- Next: independent reviewer on the exact head SHA, owner merge OK. Engine 18 feed on main (#460) to fill the `engine18` section.

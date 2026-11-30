@@ -18,7 +18,8 @@
 - Touch store (`applyOwnerPriceTouchesV1.js`, pre-existing): fixed `.tmp` file name (concurrent writers can collide) and no pruning of old model keys. Left as is in A8 (#454 review item 6).
 - Legacy (non-A8) touch ladders accept stored/previous-snapshot touches without a point-in-time check (pre-existing; A8 ladders are gated).
 
-| A9 | Wave Analyst: 30-min wave read per WAVE_READ_PLAYBOOK.md (code inputs every 30m; AI read every 30m RTH, events overnight) | engine22-wave-analyst | PLAYBOOK WRITTEN; needs E18 feed (#460) + owner OK on cadence |
+| A9 | Wave Analyst: 30-min wave read per WAVE_READ_PLAYBOOK.md (code inputs every 30m; AI read every 30m RTH, events overnight; owner approved cadence 2026-11-30) | engine22-wave-analyst | PLAYBOOK WRITTEN. Inputs come from the A10 endpoint (`/api/engine22/wave-read-inputs`) once it merges; Engine 18 liquidity still needs the E18 feed on main (#460), until then `engine18: UNAVAILABLE` |
+| A10 | Wave-read inputs endpoint + event cursor (#469): `GET /api/engine22/wave-read-inputs?symbol=ES&since=<ISO>`, served from the cached snapshot (owner anchors + flags, scanner counts, Micro/Submicro/Intermediate Fib TOUCHED/WATCH, closed 10m/30m H/L/C, Engine 18 UNAVAILABLE), `events` since `since` for all 7 event types; never throws, < 100 KB | engine22-wave-reader | PR OPEN (branch `engine22-wave-read-inputs-a10-20261130`); waits on reviewer + owner merge OK |
 
 ## Open PRs
 - #441 (Intermediate 6899 / Primary 4807 refs), FE #245, #443 (Micro/Submicro cards), FE #246. All wait on owner merge OK and preview.
