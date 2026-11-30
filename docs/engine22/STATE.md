@@ -18,6 +18,8 @@
 - Touch store (`applyOwnerPriceTouchesV1.js`, pre-existing): fixed `.tmp` file name (concurrent writers can collide) and no pruning of old model keys. Left as is in A8 (#454 review item 6).
 - Legacy (non-A8) touch ladders accept stored/previous-snapshot touches without a point-in-time check (pre-existing; A8 ladders are gated).
 
+| A9 | Wave Analyst: 30-min wave read per WAVE_READ_PLAYBOOK.md (code inputs every 30m; AI read every 30m RTH, events overnight) | engine22-wave-analyst | PLAYBOOK WRITTEN; needs E18 feed (#460) + owner OK on cadence |
+
 ## Open PRs
 - #441 (Intermediate 6899 / Primary 4807 refs), FE #245, #443 (Micro/Submicro cards), FE #246. All wait on owner merge OK and preview.
 
