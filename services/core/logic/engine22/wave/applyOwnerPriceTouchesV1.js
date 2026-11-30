@@ -72,7 +72,123 @@ function store(filePath,models){
     return true;
   } catch {return false;}
 }
-export function applyOwnerPriceTouchesV1({
+// A8 (issue #453): touch memory for the Nov 29 Micro/Submicro W2 DOWN support
+// ladders and the Intermediate W1 UP prior-correction resistance ladder.
+// Display/research only. Level prices are never changed; touches never un-touch.
+const A8_OWNER_SEEDS_FROM_MS=Date.parse("2026-11-29T20:54:00Z"); // owner Nov 29 decision
+const A8_SEEDS={
+  micro:[{key:"r0236",price:7256.00,observedPrice:7223.50,observation:"OWNER_W2_A_LOW"}],
+  submicro:[{key:"r0236",price:7261.50,observedPrice:7223.50,observation:"OWNER_W2_A_LOW"}],
+  intermediate:[
+    {key:"r0236",price:7131.75,observedPrice:7376.50,observation:"OWNER_W2_B_HIGH"},
+    {key:"r0382",price:7275.75,observedPrice:7376.50,observation:"OWNER_W2_B_HIGH"},
+  ],
+};
+function a8BarTimeMs(bar){
+  const raw=bar?.time??bar?.timestamp??bar?.t;
+  const parsed=typeof raw==="string"&&!/^\d+$/.test(raw)?Date.parse(raw):Number(raw);
+  return Number.isFinite(parsed)?(parsed<1e11?parsed*1000:parsed):NaN;
+}
+function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,updates,
+  currentPrice,previousPrice,bars10m,now}){
+  if(!model||!Array.isArray(model.levels)||!model.levels.length||
+    !model.levels.every(l=>validKey(l?.key)&&finite(l?.price)))return null;
+  const id=JSON.stringify(["a8",name,anchors,model.levels.map(l=>[l.key,l.price])]);
+  const oldId=oldModel&&Array.isArray(oldModel.levels)?
+    JSON.stringify(["a8",name,oldAnchors,oldModel.levels.map(l=>[l?.key,l?.price])]):null;
+  const same=oldId===id;
+  const past=disk[id]&&typeof disk[id]==="object"?disk[id]:{};
+  const isSupport=side==="SUPPORT";
+  const observed=[];
+  const quote=finite(currentPrice),oldQuote=same?finite(previousPrice):null;
+  if(now>=startMs&&quote!==null)observed.push({
+    low:oldQuote===null?quote:Math.min(quote,oldQuote),
+    high:oldQuote===null?quote:Math.max(quote,oldQuote),
+    time:new Date(now).toISOString(),source:"ES_CURRENT_PRICE"});
+  for(const bar of Array.isArray(bars10m)?bars10m:[]){
+    const at=a8BarTimeMs(bar);
+    const low=finite(Number(bar?.low??bar?.l)),high=finite(Number(bar?.high??bar?.h));
+    // Completed bars only: bar start + 10 minutes must be <= evaluation time.
+    if(!Number.isFinite(at)||at<startMs||at+600000>now||
+      low===null||high===null||low>high)continue;
+    observed.push({low,high,time:new Date(at).toISOString(),source:"ES_10M_COMPLETED_OHLC"});
+  }
+  observed.sort((a,b)=>a.source===b.source?Date.parse(a.time)-Date.parse(b.time):
+    a.source==="ES_10M_COMPLETED_OHLC"?-1:1);
+  const seeds=now>=A8_OWNER_SEEDS_FROM_MS?(A8_SEEDS[name]||[]):[];
+  const levels=model.levels.map(level=>{
+    const stored=past[level.key];
+    const prior=stored?.status==="TOUCHED"&&stored?.price===level.price?stored:
+      same?oldModel.levels.find(x=>x?.key===level.key&&x?.price===level.price&&
+        x?.status==="TOUCHED"):null;
+    if(prior)return {...level,price:level.price,status:"TOUCHED",provisional:true,
+      touchEvidenceAvailable:true,
+      touchEvidenceType:prior.touchEvidenceType||"PREVIOUS_SNAPSHOT",
+      touchedAt:prior.touchedAt||null,touchEvidence:prior.touchEvidence||null};
+    const seed=seeds.find(x=>x.key===level.key&&x.price===level.price);
+    if(seed)return {...level,price:level.price,status:"TOUCHED",provisional:true,
+      touchEvidenceAvailable:true,touchEvidenceType:"OWNER_CHART_OBSERVATION",
+      touchedAt:null,touchEvidence:{verified:false,evidenceClass:"OWNER_CHART_OBSERVATION",
+        observation:seed.observation,observedPrice:seed.observedPrice,precision:"TIME_UNKNOWN"}};
+    const hit=observed.find(o=>isSupport?o.low<=level.price:o.high>=level.price);
+    return {...level,price:level.price,status:hit?"TOUCHED":"WATCH",provisional:true,
+      touchEvidenceAvailable:Boolean(hit),touchEvidenceType:hit?.source||null,
+      touchedAt:hit?.time||null,
+      touchEvidence:hit?{verified:hit.source==="ES_10M_COMPLETED_OHLC",
+        evidenceClass:hit.source==="ES_10M_COMPLETED_OHLC"?"COMPLETED_CANDLE":"SNAPSHOT_PRICE",
+        rule:isSupport?"BAR_LOW_AT_OR_BELOW_LEVEL":"BAR_HIGH_AT_OR_ABOVE_LEVEL"}:null};
+  });
+  updates[id]=Object.fromEntries(levels.filter(l=>l.status==="TOUCHED")
+    .map(l=>[l.key,{key:l.key,price:l.price,status:"TOUCHED",
+      touchEvidenceType:l.touchEvidenceType,touchedAt:l.touchedAt,
+      touchEvidence:l.touchEvidence}]));
+  return levels;
+}
+function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluationTimeMs,disk}){
+  try{
+    const now=Number.isFinite(evaluationTimeMs)?evaluationTimeMs:Date.now();
+    const updates={},assign=[];
+    const nov29=root.ownerNov29LowerDegree,oldNov29=previousWavelength?.ownerNov29LowerDegree;
+    const lowerAnchors=w=>w?{degree:w.degree,low:w.w1?.low?.price??null,
+      lowDateAz:w.w1?.low?.dateAz??null,high:w.w1?.high?.price??null,
+      highDateAz:w.w1?.high?.dateAz??null,highTimeAz:w.w1?.high?.timeAz??null}:null;
+    if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
+      for(const degree of ["micro","submicro"]){
+        const model=nov29[degree],oldModel=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
+        const levels=a8Ladder({name:degree,model,anchors:lowerAnchors(model),side:"SUPPORT",
+          startMs:Date.parse("2026-11-27T18:30:00Z"), // Micro/Submicro W1 high, 11/27 11:30 AZ
+          oldModel,oldAnchors:lowerAnchors(oldModel),disk,updates,currentPrice,
+          previousPrice:previousWavelength?.currentPrice,bars10m,now});
+        if(levels)assign.push([model,levels]);
+      }
+    }
+    const roadmap=root.ownerWaveRoadmap,oldRoadmap=previousWavelength?.ownerWaveRoadmap;
+    const interAnchors=m=>m?{origin:m.originLowCandidate?.price??null,
+      originDateAz:m.originLowCandidate?.dateAz??null,
+      priorHigh:m.priorCorrectionHigh?.price??null,
+      priorHighDateAz:m.priorCorrectionHigh?.dateAz??null}:null;
+    if(roadmap?.schema==="engine22.ownerWaveRoadmap.v1"){
+      const model=roadmap.intermediate;
+      const oldModel=oldRoadmap?.schema===roadmap.schema?oldRoadmap.intermediate:null;
+      const levels=a8Ladder({name:"intermediate",model,anchors:interAnchors(model),
+        side:"RESISTANCE",startMs:Date.parse("2026-11-20T07:00:00Z"), // 11/20 00:00 AZ (6899 origin day)
+        oldModel,oldAnchors:interAnchors(oldModel),disk,updates,currentPrice,
+        previousPrice:previousWavelength?.currentPrice,bars10m,now});
+      if(levels)assign.push([model,levels]);
+    }
+    // Commit only after every ladder succeeded.
+    for(const [model,levels] of assign)model.levels=levels;
+    Object.assign(disk,updates);
+  }catch{ /* leave A8 ladders and store entries as they were */ }
+}
+export function applyOwnerPriceTouchesV1(args={}){
+  try{
+    return applyOwnerPriceTouchesCoreV1(args);
+  }catch{
+    return args?.currentWavelength??null;
+  }
+}
+function applyOwnerPriceTouchesCoreV1({
   currentWavelength=null, previousWavelength=null, currentPrice=null,
   bars10m=[], bars1d=[], evaluationTimeMs=null, storePath=null,
 }={}){
@@ -1188,6 +1304,7 @@ export function applyOwnerPriceTouchesV1({
         touchEvidenceType:l.touchEvidenceType,touchedAt:l.touchedAt,
         touchEvidence:l.touchEvidence}]));
   }
+  applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluationTimeMs,disk});
   if(typeof storePath==="string"&&path.isAbsolute(storePath))store(storePath,disk);
   return root;
 }
