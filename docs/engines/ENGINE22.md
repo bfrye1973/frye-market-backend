@@ -4,6 +4,8 @@
 
 **Code:** `services/core/logic/engine22/wave/` (cards fed by `buildCurrentWavelength.js`; owner research builders `buildOwnerWaveRoadmapV1.js`, `buildOwnerNov29LowerDegreeResearchV1.js`; invalidation strip `buildHigherDegreeBearishProtectionV1.js`). Frontend: `Frye-Dashboard/src/pages/rows/RowChart/overlays/Engine22MarketStructureCard.jsx`.
 
+**Owner anchors (single source, A6):** `services/core/data/engine22/owner-anchors.json`, read by `logic/engine22/anchors/readOwnerAnchorsV1.js` (validated; on any error the cards use built-in values, report `anchorSource: FALLBACK_BUILT_IN` and log one warning). Read once per process: an edit takes effect after deploy/restart. `scripts/engine22SheetRowsFromAnchors.js` prints append-only History rows plus `mismatches` and `skipped` (time-conflict anchors); it never calls Google.
+
 **Wave history:** Google Sheet "Engine22 Seven Degree Elliott Wave Master — Nov 2026" (ID `1oLsBV4Hbzg-6jApd2k960XU_CTxmCQwAxFcot4yQKJc`). There are `[Degree] Current` (A:E) and `[Degree] History` (A:F) tabs. History is append-only by discipline (not enforced): add a new row with source and status, and never edit old rows. Edits are manual or made through the connector; no backend writer.
 
 ## Team (owner decision 2026-11-30)
