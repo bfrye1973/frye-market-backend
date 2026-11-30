@@ -1,0 +1,518 @@
+// Engine 22 A10 (issue #469): wave-read inputs + event cursor for the 30-min AI Wave Analyst.
+// Pure functions over the latest cached strategy snapshot and the owner-anchor file.
+// RESEARCH ONLY: no provider calls, no writes, no execution, no permission. Never throws.
+import { createHash } from "node:crypto";
+
+export const WAVE_READ_INPUTS_SCHEMA = "engine22.waveReadInputs.v1";
+export const MAX_RESPONSE_BYTES = 100 * 1024;
+export const DEFAULT_SINCE_LOOKBACK_MS = 30 * 60 * 1000; // one read interval
+export const DEFAULT_BARS_10M = 24;
+export const DEFAULT_BARS_30M = 16;
+export const MAX_EVENTS = 200;
+export const MAX_E18_EVENTS = 60;
+export const LATE_WINDOW_MS = 6 * 3600 * 1000; // cursor mode: older unseen events are baselined, not delivered
+export const EVENT_TYPES = Object.freeze([
+  "NEW_CONFIRMED_PIVOT",
+  "ENGINE18_SWEEP",
+  "ENGINE18_RECLAIM",
+  "ENGINE18_ACCEPT_BEYOND",
+  "FIB_LEVEL_TOUCHED",
+  "SCANNER_COUNT_INVALIDATED",
+  "OWNER_ANCHOR_CHANGED",
+]);
+const STRATEGY_ID = "intraday_scalp@10m";
+const AZ_OFFSET_MS = 7 * 3600 * 1000; // Arizona = UTC-7, no DST
+export const SAFETY = Object.freeze({ researchOnly: true, noExecution: true, noPermissionCreated: true, engine6ApprovalUnchanged: true });
+
+const num = x => (x == null || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
+const iso = ms => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+const azOf = ms => (Number.isFinite(ms) ? new Date(ms - AZ_OFFSET_MS).toISOString().slice(0, 16).replace("T", " ") : null);
+const arr = x => (Array.isArray(x) ? x : []);
+// Bar/time values arrive as seconds, milliseconds or ISO strings.
+export function toMs(raw) {
+  if (raw == null || raw === "") return NaN;
+  if (typeof raw === "string" && !/^\d+(\.\d+)?$/.test(raw)) return Date.parse(raw);
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return NaN;
+  return n < 1e11 ? n * 1000 : n;
+}
+
+export function unavailable(reason, extra = {}) {
+  const cursor = extra.cursor || { since: null, nextSince: null, cursor: null, nextCursor: null, advanced: false };
+  return { schema: WAVE_READ_INPUTS_SCHEMA, status: "UNAVAILABLE", reason, ...extra, cursor, events: [], ...SAFETY };
+}
+
+// ---------- sections ----------
+function findCurrentWavelength(snapshot) {
+  const strategies = snapshot?.strategies && typeof snapshot.strategies === "object" ? snapshot.strategies : {};
+  const preferred = strategies[STRATEGY_ID]?.engine22WaveStrategy?.currentWavelength;
+  if (preferred && typeof preferred === "object") return { cw: preferred, strategyId: STRATEGY_ID };
+  for (const [id, s] of Object.entries(strategies)) {
+    const cw = s?.engine22WaveStrategy?.currentWavelength;
+    if (cw && typeof cw === "object") return { cw, strategyId: id };
+  }
+  return { cw: null, strategyId: null };
+}
+
+export function anchorsDigest(anchors) {
+  const core = arr(anchors).map(a => [a?.id, a?.price, a?.dateAz, a?.timeAz, a?.status, a?.basis, a?.cardRole ?? null]);
+  return createHash("sha256").update(JSON.stringify(core)).digest("hex").slice(0, 16);
+}
+
+function ownerAnchorsSection(ownerAnchors) {
+  try {
+    if (!ownerAnchors || typeof ownerAnchors !== "object") return { status: "UNAVAILABLE", reason: "OWNER_ANCHORS_NOT_LOADED", anchors: [], digest: null };
+    const list = arr(ownerAnchors.anchors);
+    const anchors = list.map(a => {
+      const timeKnown = typeof a?.timeAz === "string" && /^\d{1,2}:\d{2}/.test(a.timeAz);
+      return {
+        id: a?.id ?? null, degree: a?.degree ?? null, wave: a?.wave ?? null, cardRole: a?.cardRole ?? null,
+        label: a?.label ?? null, price: num(a?.price), dateAz: a?.dateAz ?? null, timeAz: a?.timeAz ?? null,
+        status: a?.status ?? null, basis: a?.basis ?? null,
+        flags: {
+          basisVerified: Boolean(a?.basis) && a.basis !== "UNVERIFIED",
+          timeKnown, timeApprox: a?.timeApprox === true, timeConflict: Boolean(a?.timeConflict),
+          priceToConfirm: a?.priceToConfirm === true, superseded: a?.status === "SUPERSEDED",
+        },
+        decisionDate: a?.decisionDate ?? null, confirmedOn: a?.confirmedOn ?? null, timeCorrectedOn: a?.timeCorrectedOn ?? null,
+        sourceId: a?.sourceId ?? null,
+      };
+    });
+    // Card-role values in FALLBACK mode (file missing/invalid) still let the reader see what the cards show.
+    const cardAnchors = !list.length && ownerAnchors.cardAnchors && typeof ownerAnchors.cardAnchors === "object"
+      ? Object.entries(ownerAnchors.cardAnchors).map(([role, v]) => ({ cardRole: role, price: num(v?.price), dateAz: v?.dateAz ?? null, timeAz: v?.timeAz ?? null }))
+      : undefined;
+    return {
+      status: ownerAnchors.source === "OWNER_ANCHORS_FILE" ? "OK" : "FALLBACK",
+      source: ownerAnchors.source ?? null, errors: arr(ownerAnchors.errors).slice(0, 10),
+      updatedAz: ownerAnchors.document?.updatedAz ?? null, timezone: "America/Phoenix",
+      convention: "WICK_EXTREMES_ALL_DEGREES",
+      digest: anchorsDigest(list.length ? list : (cardAnchors || [])),
+      anchors, ...(cardAnchors ? { cardAnchors } : {}),
+    };
+  } catch (err) {
+    return { status: "UNAVAILABLE", reason: `OWNER_ANCHORS_ERROR: ${err?.message || err}`, anchors: [], digest: null };
+  }
+}
+
+const slimAnchor = a => ({ label: a?.label ?? null, price: num(a?.price), type: a?.type ?? null, timeAz: a?.timeAz ?? null });
+const slimInv = i => (i ? { price: num(i.price), side: i.side ?? null, rule: i.rule ?? null, kind: i.kind ?? null } : null);
+function scannerSection(shadow, targetsCap = 8) {
+  try {
+    if (!shadow || typeof shadow !== "object") return { status: "UNAVAILABLE", reason: "SCANNER_SHADOW_NOT_IN_SNAPSHOT", validCounts: [], validCountTotal: 0 };
+    const pivots = arr(shadow.pivots).map(p => {
+      const tMs = toMs(p?.t), cMs = toMs(p?.confirmedAtT);
+      return { type: p?.type ?? null, price: num(p?.price), time: iso(tMs), timeAz: p?.timeAz ?? azOf(tMs), confirmedAt: iso(cMs), confirmedAtAz: p?.confirmedAtAz ?? azOf(cMs) };
+    });
+    const validCounts = arr(shadow.validCounts).map(c => ({
+      id: c?.id ?? null, family: c?.family ?? null, pattern: c?.pattern ?? null, ...(c?.label ? { label: c.label } : {}),
+      direction: c?.direction ?? null, stage: c?.stage ?? null, nextWave: c?.nextWave ?? null,
+      anchors: arr(c?.anchors).map(slimAnchor),
+      ...(c?.bPctOfA != null ? { bPctOfA: c.bPctOfA } : {}),
+      invalidation: slimInv(c?.invalidation),
+      additionalInvalidations: arr(c?.additionalInvalidations).map(slimInv),
+      targets: arr(c?.targets).slice(0, targetsCap).map(t => ({ ratio: num(t?.ratio), price: num(t?.price), basis: t?.basis ?? null, ...(t?.beyondInvalidation ? { beyondInvalidation: true } : {}) })),
+    }));
+    const rejected = arr(shadow.rejectedCounts);
+    const byRule = {};
+    for (const r of rejected) byRule[r?.rule || "UNKNOWN"] = (byRule[r?.rule || "UNKNOWN"] || 0) + 1;
+    const priceInvalidated = rejected
+      .filter(r => r?.rule === "PRICE_BROKE_INVALIDATION")
+      .map(r => {
+        const b = arr(r.rulesBroken)[0] || {};
+        const inv = b.invalidation || {};
+        const obsMs = toMs(b.breachObservedAtT);
+        return { id: r.id ?? null, pattern: r.pattern ?? null, invalidationPrice: num(inv.price), side: inv.side ?? null,
+          invalidationRule: inv.rule ?? null, observed: num(b.observed), anchors: arr(r.anchors).map(slimAnchor),
+          breachObservedAt: iso(obsMs) };
+      });
+    return {
+      status: shadow.status ?? "UNKNOWN", ...(shadow.reason ? { reason: shadow.reason } : {}),
+      label: shadow.label ?? "SCANNER PROPOSAL / UNCONFIRMED", degree: shadow.degree ?? null,
+      evaluationTimeAz: shadow.evaluationTimeAz ?? null, barSeconds: num(shadow.barSeconds),
+      pivotRule: shadow.pivotRule ?? null, pivots, afterLastPivot: shadow.afterLastPivot ?? null,
+      validCountTotal: validCounts.length, validCounts,
+      rejectedCountTotal: rejected.length, rejectedByRule: byRule, priceInvalidated,
+      noWinnerSelected: true, ownerApprovesLabels: true,
+    };
+  } catch (err) {
+    return { status: "UNAVAILABLE", reason: `SCANNER_SECTION_ERROR: ${err?.message || err}`, validCounts: [], validCountTotal: 0 };
+  }
+}
+
+function ladder(degree, model) {
+  if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
+  return {
+    degree, status: "OK", activeWave: model.activeWave ?? null, direction: model.direction ?? null, stage: model.stage ?? null,
+    w1: model.w1 ? { low: model.w1.low ?? null, high: model.w1.high ?? null } : null,
+    ...(model.originLowCandidate ? { originLow: model.originLowCandidate } : {}),
+    ...(model.priorCorrectionHigh ? { priorCorrectionHigh: model.priorCorrectionHigh } : {}),
+    fibMethod: model.fibMethod ?? null, touchesEvaluatedAt: model.touchesEvaluatedAt ?? null,
+    levels: model.levels.map(l => ({
+      key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price), status: l?.status === "TOUCHED" ? "TOUCHED" : "WATCH",
+      levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
+    })),
+  };
+}
+function fibSection(cw) {
+  try {
+    const nov29 = cw?.ownerNov29LowerDegree, roadmap = cw?.ownerWaveRoadmap;
+    return {
+      micro: ladder("micro", nov29?.micro), submicro: ladder("submicro", nov29?.submicro),
+      intermediate: ladder("intermediate", roadmap?.intermediate),
+      ...(cw?.touchLayerError ? { touchLayerError: String(cw.touchLayerError).slice(0, 300) } : {}),
+      note: "TOUCHED = green (A8). Support ladders: 10m LOW <= level; Intermediate resistance: 10m HIGH >= level. Evidence is a completed 10m bar (touchEvidenceType ES_10M_COMPLETED_OHLC) or the intrabar snapshot price (ES_CURRENT_PRICE); FIB events label these CLOSED_BAR vs LIVE_PRICE.",
+    };
+  } catch (err) {
+    return { status: "UNAVAILABLE", reason: `FIB_SECTION_ERROR: ${err?.message || err}` };
+  }
+}
+
+// Closed 10m bars (H/L/C only) and 30m bars aggregated from them. No volume, no ticks.
+function barsSection(snapshot, asOfMs, n10 = DEFAULT_BARS_10M, n30 = DEFAULT_BARS_30M) {
+  try {
+    const ten = snapshot?.emaPosture?.tenMinute || snapshot?.marketMeter?.layers?.emaPosture?.tenMinute || null;
+    const raw = Array.isArray(ten?.completedBars) && ten.completedBars.length ? ten.completedBars : arr(ten?.bars);
+    const seen = new Set();
+    const closed = raw.map(b => ({ t: toMs(b?.time ?? b?.t ?? b?.tSec ?? b?.timestamp), h: num(b?.high ?? b?.h), l: num(b?.low ?? b?.l), c: num(b?.close ?? b?.c) }))
+      .filter(b => Number.isFinite(b.t) && b.h !== null && b.l !== null && b.c !== null && b.l <= b.h)
+      .filter(b => !Number.isFinite(asOfMs) || b.t + 600000 <= asOfMs) // completed bars only
+      .sort((a, b) => a.t - b.t)
+      .filter(b => (seen.has(b.t) ? false : (seen.add(b.t), true)));
+    if (!closed.length) return { status: "UNAVAILABLE", reason: "NO_CLOSED_10M_BARS_IN_SNAPSHOT", tenMinute: [], thirtyMinute: [], _closed10m: [] };
+    const buckets = new Map();
+    for (const b of closed) {
+      const k = Math.floor(b.t / 1800000) * 1800000;
+      const cur = buckets.get(k);
+      if (!cur) buckets.set(k, { t: k, h: b.h, l: b.l, c: b.c, n: 1 });
+      else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.n += 1; }
+    }
+    const thirty = [...buckets.values()].filter(b => !Number.isFinite(asOfMs) || b.t + 1800000 <= asOfMs);
+    const fmt = b => ({ time: iso(b.t), timeAz: azOf(b.t), h: b.h, l: b.l, c: b.c });
+    return {
+      status: "OK", fields: "time (bar start, UTC), timeAz, high, low, close; closed bars only",
+      tenMinute: closed.slice(-n10).map(fmt),
+      thirtyMinute: thirty.slice(-n30).map(b => ({ ...fmt(b), from10mBars: b.n, ...(b.n < 3 ? { incomplete: true } : {}) })),
+      thirtyMinuteSource: "AGGREGATED_FROM_CLOSED_10M",
+      _closed10m: closed,
+    };
+  } catch (err) {
+    return { status: "UNAVAILABLE", reason: `BARS_SECTION_ERROR: ${err?.message || err}`, tenMinute: [], thirtyMinute: [], _closed10m: [] };
+  }
+}
+
+// Engine 18 liquidity: read-only, optional. Not on main as of 2026-11-30 (code lives on the
+// engine18b branch), so the default is UNAVAILABLE. A future feed is normalized to this shape.
+const E18_EVENT_MAP = { SWEEP: "ENGINE18_SWEEP", SWEPT: "ENGINE18_SWEEP", SWEPT_AND_HELD: "ENGINE18_SWEEP",
+  RECLAIM: "ENGINE18_RECLAIM", RECLAIMED: "ENGINE18_RECLAIM",
+  ACCEPT_BEYOND: "ENGINE18_ACCEPT_BEYOND", ACCEPTED_BEYOND: "ENGINE18_ACCEPT_BEYOND" };
+export function engine18Section(feed) {
+  try {
+    if (!feed || typeof feed !== "object" || feed.status !== "OK")
+      return { status: "UNAVAILABLE", reason: feed?.reason || "ENGINE18_NOT_ON_MAIN", ...(feed?.asOf ? { asOf: feed.asOf } : {}) };
+    const waveAnchorLevels = arr(feed.waveAnchorLevels).slice(0, 30).map(l => ({
+      anchorId: l?.anchorId ?? null, label: l?.label ?? null, price: num(l?.price), state: l?.state ?? null,
+      sweepCount: num(l?.sweepCount), absorbed: typeof l?.absorbed === "boolean" ? l.absorbed : null,
+      events: arr(l?.events).slice(-20).map(e => ({ time: iso(toMs(e?.time)), type: String(e?.type || "").toUpperCase(), price: num(e?.price) })),
+    }));
+    return {
+      status: "OK", asOf: feed.asOf ?? null, source: feed.source ?? null, waveAnchorLevels,
+      mapLines: arr(feed.mapLines).slice(0, 20).map(m => ({ side: m?.side ?? null, price: num(m?.price), state: m?.state ?? null, touches: num(m?.touches) })),
+      profileNodes: arr(feed.profileNodes).slice(0, 30).map(p => ({ type: p?.type ?? null, price: num(p?.price), low: num(p?.low), high: num(p?.high) })),
+    };
+  } catch (err) {
+    return { status: "UNAVAILABLE", reason: `ENGINE18_SECTION_ERROR: ${err?.message || err}` };
+  }
+}
+
+// ---------- events ----------
+// Each candidate event has a stable `id` and `time` = the moment it became OBSERVABLE
+// (a pivot at its confirming bar's close, a closed-bar touch at that bar's close, a count
+// break at the close of the breaching 5m bar). Timeless items (owner anchors, owner-seeded
+// touches) have time = null and are only reported by the id cursor, as "first seen".
+const eventHash = id => createHash("sha256").update(id).digest().subarray(0, 4);
+const CLOSED_BAR_TYPES = new Set(["ES_10M_COMPLETED_OHLC"]);
+const LIVE_PRICE_TYPES = new Set(["ES_CURRENT_PRICE"]);
+function candidateEvents({ scanner, fib, engine18, closed10m, owner }) {
+  const out = [];
+  for (const p of arr(scanner?.pivots)) {
+    const ms = Date.parse(p.confirmedAt);
+    if (Number.isFinite(ms)) out.push({ id: `PIVOT:${scanner.degree}:${p.type}:${p.price}:${p.time}`, ms, type: "NEW_CONFIRMED_PIVOT",
+      degree: scanner.degree ?? null, pivot: { type: p.type, price: p.price, timeAz: p.timeAz } });
+  }
+  for (const degree of ["micro", "submicro", "intermediate"]) {
+    for (const l of arr(fib?.[degree]?.levels)) {
+      if (l.status !== "TOUCHED") continue;
+      const at = Date.parse(l.touchedAt);
+      const closedBar = CLOSED_BAR_TYPES.has(l.touchEvidenceType), live = LIVE_PRICE_TYPES.has(l.touchEvidenceType);
+      // Closed-bar touches: touchedAt is the bar START; observable at the bar close (+10m).
+      const ms = Number.isFinite(at) ? (closedBar ? at + 600000 : at) : null;
+      out.push({ id: `FIB:${degree}:${l.key}:${l.price}`, ms, type: "FIB_LEVEL_TOUCHED", degree, key: l.key, price: l.price,
+        source: closedBar ? "CLOSED_BAR" : live ? "LIVE_PRICE" : l.touchEvidenceType === "OWNER_CHART_OBSERVATION" ? "OWNER_OBSERVATION" : "OTHER",
+        touchEvidenceType: l.touchEvidenceType, ...(closedBar && Number.isFinite(at) ? { barStart: iso(at) } : {}) });
+    }
+  }
+  // Count breaks: the scanner's own breaching 5m bar (A10 scanner stamp). Fallback for older
+  // snapshots: the first closed 10m bar that ENDS after the pivot's 5m bar ends.
+  const lastPivotMs = Date.parse(arr(scanner?.pivots).at(-1)?.time);
+  const pivotBarEndMs = lastPivotMs + (num(scanner?.barSeconds) ?? 300) * 1000;
+  for (const c of arr(scanner?.priceInvalidated)) {
+    const obs = Date.parse(c.breachObservedAt);
+    let ms = Number.isFinite(obs) ? obs : null, timeBasis = "SCANNER_BREACH_BAR_CLOSE";
+    if (ms === null && c.invalidationPrice !== null && Number.isFinite(lastPivotMs)) {
+      const hit = arr(closed10m).find(b => b.t + 600000 > pivotBarEndMs && (c.side === "BELOW" ? b.l < c.invalidationPrice : c.side === "ABOVE" ? b.h > c.invalidationPrice : false));
+      if (hit) { ms = hit.t + 600000; timeBasis = "FIRST_CLOSED_10M_BAR_THROUGH_PRICE"; }
+    }
+    out.push({ id: `INVALIDATED:${c.id}`, ms, type: "SCANNER_COUNT_INVALIDATED", countId: c.id, pattern: c.pattern,
+      invalidationPrice: c.invalidationPrice, side: c.side, timeBasis: ms === null ? "UNKNOWN_FIRST_SEEN" : timeBasis });
+  }
+  if (engine18?.status === "OK") {
+    const e18 = [];
+    for (const l of arr(engine18.waveAnchorLevels)) for (const e of arr(l.events)) {
+      const type = E18_EVENT_MAP[e.type], ms = Date.parse(e.time);
+      if (type && Number.isFinite(ms)) e18.push({ id: `E18:${l.anchorId}:${e.type}:${e.time}:${e.price}`, ms, type, anchorId: l.anchorId, anchorLabel: l.label, anchorPrice: l.price, eventPrice: e.price });
+    }
+    out.push(...e18.sort((a, b) => a.ms - b.ms).slice(-MAX_E18_EVENTS));
+  }
+  for (const a of arr(owner?.anchors)) {
+    const content = [a.price, a.dateAz, a.timeAz, a.status, a.basis].join("|");
+    out.push({ id: `ANCHOR:${a.id}:${content}`, ms: null, type: "OWNER_ANCHOR_CHANGED", timeBasis: "FIRST_SEEN_BY_READ",
+      anchorId: a.id, cardRole: a.cardRole, price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, status: a.status });
+  }
+  for (const e of out) e.hash = eventHash(e.id);
+  return out;
+}
+
+// Cursor token (v2): base64url( [version=2][uint32 asOf sec][uint32 floor sec]
+//   then per id already delivered or baselined: [4-byte id hash][uint16 minutes since last present] ).
+// - Carry-forward: an id missing from this snapshot (e.g. the scanner section was UNAVAILABLE)
+//   stays in the token for up to CARRY_MAX_MINUTES, so it is not re-delivered when it comes back.
+// - Size cap: the token never exceeds MAX_CURSOR_CHARS. When ids must be dropped, the oldest go
+//   first and `floor` rises to their latest possible event time; unseen events at or before the
+//   floor are baselined, never re-delivered (an event's time is <= the last asOf it was present at).
+// - Expiry: a timed id absent > CARRY_MAX_MINUTES is older than LATE_WINDOW when it returns, so it
+//   is baselined. Only an untimed item (owner anchor, owner-observed touch) absent > 48 h can repeat.
+const CURSOR_VERSION = 2;
+export const MAX_CURSOR_CHARS = 4096;
+export const CARRY_MAX_MINUTES = 48 * 60;
+const HEADER_BYTES = 9, ENTRY_BYTES = 6;
+export const MAX_CURSOR_ENTRIES = Math.floor((Math.floor(MAX_CURSOR_CHARS * 3 / 4) - HEADER_BYTES) / ENTRY_BYTES);
+export function encodeCursor(asOfMs, entries, floorMs = 0) {
+  const list = entries.slice(0, MAX_CURSOR_ENTRIES);
+  const buf = Buffer.alloc(HEADER_BYTES + list.length * ENTRY_BYTES);
+  buf.writeUInt8(CURSOR_VERSION, 0);
+  buf.writeUInt32BE(Math.max(0, Math.floor(asOfMs / 1000)) >>> 0, 1);
+  buf.writeUInt32BE(Math.max(0, Math.floor((floorMs || 0) / 1000)) >>> 0, 5);
+  list.forEach((e, i) => {
+    Buffer.from(e.hash, "hex").copy(buf, HEADER_BYTES + i * ENTRY_BYTES);
+    buf.writeUInt16BE(Math.min(65535, Math.max(0, Math.round(e.absentMin || 0))), HEADER_BYTES + i * ENTRY_BYTES + 4);
+  });
+  return buf.toString("base64url");
+}
+export function decodeCursor(token) {
+  if (typeof token !== "string" || !token || token.length > MAX_CURSOR_CHARS || !/^[A-Za-z0-9_-]+$/.test(token)) return null;
+  const buf = Buffer.from(token, "base64url");
+  if (buf.length < HEADER_BYTES || (buf.length - HEADER_BYTES) % ENTRY_BYTES !== 0 || buf.readUInt8(0) !== CURSOR_VERSION) return null;
+  const seen = new Map();
+  for (let i = HEADER_BYTES; i < buf.length; i += ENTRY_BYTES) seen.set(buf.subarray(i, i + 4).toString("hex"), buf.readUInt16BE(i + 4));
+  return { asOfMs: buf.readUInt32BE(1) * 1000, floorMs: buf.readUInt32BE(5) * 1000, seen };
+}
+// Strict ISO-8601 with Z or offset; impossible dates/times (2026-02-31, 25:00) are rejected by round trip.
+const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|([+-])(\d{2}):(\d{2}))$/;
+export function parseStrictIso(v) {
+  const m = typeof v === "string" ? ISO_RE.exec(v) : null;
+  if (!m) return NaN;
+  const [y, mo, d, h, mi, s = "0"] = m.slice(1, 7).map(Number);
+  const d0 = new Date(Date.UTC(y, mo - 1, d));
+  if (d0.getUTCFullYear() !== y || d0.getUTCMonth() !== mo - 1 || d0.getUTCDate() !== d) return NaN;
+  if (h > 23 || mi > 59 || s > 59) return NaN;
+  if (m[8] && (Number(m[9]) > 14 || Number(m[10]) > 59)) return NaN;
+  const ms = Date.parse(v);
+  return Number.isFinite(ms) ? ms : NaN;
+}
+
+// Build the next token: present ids first (untimed, then newest timed), then carried ids
+// (most recently present first). Overflow drops from the end and raises the floor.
+function nextCursorToken(asOfMs, present, cursor) {
+  const presentHashes = new Set(present.map(e => e.hash));
+  const elapsedMin = cursor ? Math.max(0, (asOfMs - cursor.asOfMs) / 60000) : 0;
+  const carried = [];
+  if (cursor) for (const [hash, absent] of cursor.seen) {
+    if (presentHashes.has(hash)) continue;
+    const absentMin = absent + elapsedMin;
+    if (absentMin <= CARRY_MAX_MINUTES) carried.push({ hash, absentMin, lastPresentMs: asOfMs - absentMin * 60000 });
+  }
+  const ordered = [
+    ...present.filter(e => e.ms === null),
+    ...present.filter(e => e.ms !== null).sort((a, b) => b.ms - a.ms),
+    ...carried.sort((a, b) => a.absentMin - b.absentMin),
+  ].map(e => ({ hash: e.hash, absentMin: e.absentMin ?? 0, floorIfDropped: e.lastPresentMs ?? e.ms ?? null }));
+  let floorMs = cursor?.floorMs ?? 0;
+  const dropped = ordered.slice(MAX_CURSOR_ENTRIES);
+  for (const e of dropped) if (Number.isFinite(e.floorIfDropped)) floorMs = Math.max(floorMs, e.floorIfDropped);
+  return { token: encodeCursor(asOfMs, ordered.slice(0, MAX_CURSOR_ENTRIES), floorMs), droppedIds: dropped.length, floorMs };
+}
+
+// Exactly-once selection.
+// - cursor mode: deliver every current candidate whose id is not in the cursor (late-observed
+//   events included), oldest first. Unseen events older than the cursor floor, or observable more
+//   than LATE_WINDOW before the cursor's asOf, are baselined (protects against a flood after an outage).
+// - first read (no/invalid cursor): deliver timed events in (since, asOf]; everything else is the baseline.
+// Capped at `limit`; undelivered events stay out of the new cursor (moreAvailable).
+export function selectEvents(state, { sinceMs, cursor = null, limit = MAX_EVENTS } = {}) {
+  const asOfMs = state.asOfMs;
+  const cands = state._candidates.filter(e => e.ms === null || e.ms <= asOfMs).map(e => ({ ...e, hash: e.hash.toString("hex") }));
+  const due = [], baseline = [];
+  let staleSkipped = 0;
+  for (const e of cands) {
+    if (cursor) {
+      if (cursor.seen.has(e.hash)) baseline.push(e);
+      else if (e.ms !== null && (e.ms < cursor.asOfMs - LATE_WINDOW_MS || e.ms <= cursor.floorMs)) { baseline.push(e); staleSkipped++; }
+      else due.push(e);
+    } else if (e.ms !== null && e.ms > sinceMs) due.push(e);
+    else baseline.push(e);
+  }
+  const key = e => (e.ms === null ? asOfMs : e.ms);
+  due.sort((a, b) => key(a) - key(b) || a.type.localeCompare(b.type) || a.id.localeCompare(b.id));
+  const delivered = due.slice(0, Math.max(1, limit));
+  const moreAvailable = due.length > delivered.length;
+  const next = nextCursorToken(asOfMs, [...baseline, ...delivered], cursor);
+  const lastTime = delivered.length ? key(delivered.at(-1)) : null;
+  return {
+    total: due.length, moreAvailable, staleSkipped, nextCursor: next.token, cursorDroppedIds: next.droppedIds, cursorFloorMs: next.floorMs,
+    nextSince: moreAvailable ? iso(lastTime) : iso(asOfMs),
+    events: delivered.map(({ ms, hash: _h, ...rest }) => ({
+      time: ms === null ? iso(asOfMs) : iso(ms), timeAz: ms === null ? azOf(asOfMs) : azOf(ms),
+      ...(ms === null ? { timeIsFirstSeen: true } : {}), ...rest,
+    })),
+  };
+}
+
+// ---------- contract ----------
+// Known ES roll windows (AZ dates, inclusive). Dec 2026: roll Dec 11, ESZ26 expires Dec 18.
+export const ES_ROLL_WINDOWS = Object.freeze([{ from: "2026-12-11", to: "2026-12-18", fromContract: "ESZ26", toContract: "ESH27" }]);
+function contractSection(snapshot, strategyId, asOfMs) {
+  const loc = snapshot?.strategies?.[strategyId]?.engine26LocationCandidate?.location
+    || snapshot?.strategies?.[STRATEGY_ID]?.engine26LocationCandidate?.location || null;
+  const zoneCode = typeof loc?.displayFuturesContractCode === "string" ? loc.displayFuturesContractCode.slice(0, 12) : null;
+  const dayAz = azOf(asOfMs)?.slice(0, 10);
+  const w = ES_ROLL_WINDOWS.find(x => dayAz && dayAz >= x.from && dayAz <= x.to) || null;
+  return {
+    root: "ES", code: null, basis: "FRONT_CONTRACT_UNVERIFIED",
+    note: "Bars come from the ES front-contract feed; the bar contract code is not carried in the snapshot.",
+    zoneContractCrossRef: zoneCode ? {
+      code: zoneCode, sourceCode: typeof loc?.sourceFuturesContractCode === "string" ? loc.sourceFuturesContractCode.slice(0, 12) : null,
+      basis: "ENGINE26_LOCATION_CONTRACT", label: "Zone contract (Engine 26 location), not a verified bar-feed contract",
+    } : null,
+    rollWindow: { inRollWindow: Boolean(w), ...(w ? { window: w } : {}), knownWindows: ES_ROLL_WINDOWS },
+  };
+}
+
+// ---------- state (cacheable per snapshot) ----------
+export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Feed = null, symbol = "ES" } = {}) {
+  try {
+    if (String(symbol || "").toUpperCase() !== "ES") return { status: "UNAVAILABLE", reason: "SYMBOL_NOT_SUPPORTED" };
+    if (!snapshot || typeof snapshot !== "object") return { status: "UNAVAILABLE", reason: "SNAPSHOT_NOT_READY" };
+    if (snapshot.ok === false) return { status: "UNAVAILABLE", reason: snapshot.error || "SNAPSHOT_NOT_OK" };
+    const asOfMs = Date.parse(snapshot.now);
+    if (!Number.isFinite(asOfMs)) return { status: "UNAVAILABLE", reason: "SNAPSHOT_TIME_MISSING" };
+    const { cw, strategyId } = findCurrentWavelength(snapshot);
+    if (!cw) return { status: "UNAVAILABLE", reason: "CURRENT_WAVELENGTH_NOT_IN_SNAPSHOT", asOf: iso(asOfMs) };
+    const owner = ownerAnchorsSection(ownerAnchors);
+    const scanner = scannerSection(cw.scannerShadow);
+    const fib = fibSection(cw);
+    const bars = barsSection(snapshot, asOfMs);
+    const engine18 = engine18Section(engine18Feed);
+    const { _closed10m, ...barsOut } = bars;
+    return {
+      status: "OK", asOfMs, asOf: iso(asOfMs), asOfAz: azOf(asOfMs), strategyId,
+      currentPrice: num(cw.currentPrice), contract: contractSection(snapshot, strategyId, asOfMs),
+      ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, bars: barsOut,
+      _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner }),
+    };
+  } catch (err) {
+    return { status: "UNAVAILABLE", reason: `EXTRACT_ERROR: ${err?.message || err}` };
+  }
+}
+
+// Shrink a COPY in steps until it fits under MAX_RESPONSE_BYTES (the cached state is never changed).
+// Events are never trimmed here: the cursor already accounts for exactly the events returned.
+function fit(input, cursorEcho) {
+  const size = b => Buffer.byteLength(JSON.stringify(b), "utf8");
+  let s = size(input);
+  if (s <= MAX_RESPONSE_BYTES - 200) { input.sizeBytes = s; return input; }
+  const body = structuredClone(input);
+  const steps = [
+    ["bars", b => { b.bars.tenMinute = (b.bars.tenMinute || []).slice(-12); b.bars.thirtyMinute = (b.bars.thirtyMinute || []).slice(-8); }],
+    ["scannerTargets", b => { for (const c of b.scannerShadow?.validCounts || []) c.targets = (c.targets || []).slice(0, 4); }],
+    ["scannerPriceInvalidated", b => { if (b.scannerShadow?.priceInvalidated) b.scannerShadow.priceInvalidated = b.scannerShadow.priceInvalidated.slice(-10); }],
+    ["pivots", b => { if (b.scannerShadow?.pivots) b.scannerShadow.pivots = b.scannerShadow.pivots.slice(-10); }],
+    ["engine18", b => { if (b.engine18?.status === "OK") { b.engine18.profileNodes = b.engine18.profileNodes.slice(0, 10); b.engine18.mapLines = b.engine18.mapLines.slice(0, 8); } }],
+    ["validCounts", b => { if (b.scannerShadow?.validCounts) { b.scannerShadow.validCountsReturned = Math.min(20, b.scannerShadow.validCounts.length); b.scannerShadow.validCounts = b.scannerShadow.validCounts.slice(0, 20); } }],
+  ];
+  const trimmed = [];
+  for (const [name, apply] of steps) {
+    if (s <= MAX_RESPONSE_BYTES - 200) break;
+    apply(body); trimmed.push(name); s = size(body);
+  }
+  body.trimmed = trimmed;
+  if (s > MAX_RESPONSE_BYTES - 200) return unavailable("RESPONSE_TOO_LARGE", { symbol: body.symbol, asOf: body.asOf, cursor: cursorEcho });
+  body.sizeBytes = size(body);
+  return body;
+}
+
+export function echoCursor({ since = null, cursor = null } = {}) {
+  return { since: typeof since === "string" ? since.slice(0, 40) : null, nextSince: typeof since === "string" ? since.slice(0, 40) : null,
+    cursor: typeof cursor === "string" ? cursor.slice(0, MAX_CURSOR_CHARS) : null, nextCursor: typeof cursor === "string" ? cursor.slice(0, MAX_CURSOR_CHARS) : null, advanced: false };
+}
+
+// Build the response for one request from a (cached) state. Never throws; never mutates state.
+export function buildWaveReadInputsResponse(state, { since = null, cursor = null, nowMs = Date.now(), limit = MAX_EVENTS, stale = null } = {}) {
+  const echo = echoCursor({ since, cursor });
+  try {
+    if (!state || state.status !== "OK") {
+      return unavailable(state?.reason || "STATE_UNAVAILABLE", { symbol: "ES", ...(state?.asOf ? { asOf: state.asOf } : {}), cursor: echo });
+    }
+    const notes = [];
+    const decoded = cursor == null || cursor === "" ? null : decodeCursor(cursor);
+    if (cursor != null && cursor !== "" && !decoded) notes.push("INVALID_CURSOR_TREATED_AS_FIRST_READ");
+    let sinceMs = parseStrictIso(since);
+    if (!decoded) {
+      if (since == null || since === "") { sinceMs = state.asOfMs - DEFAULT_SINCE_LOOKBACK_MS; notes.push("SINCE_DEFAULTED_TO_ASOF_MINUS_30M"); }
+      else if (!Number.isFinite(sinceMs)) { sinceMs = state.asOfMs - DEFAULT_SINCE_LOOKBACK_MS; notes.push("INVALID_SINCE_DEFAULTED_TO_ASOF_MINUS_30M"); }
+    }
+    if (decoded && decoded.asOfMs > state.asOfMs) notes.push("CURSOR_NEWER_THAN_SNAPSHOT");
+    const ageSec = Number.isFinite(nowMs) ? Math.max(0, Math.round((nowMs - state.asOfMs) / 1000)) : null;
+    const attempt = pageLimit => {
+      const sel = selectEvents(state, { sinceMs, cursor: decoded, limit: pageLimit });
+      return fit({
+        schema: WAVE_READ_INPUTS_SCHEMA, status: "OK", symbol: "ES",
+        asOf: state.asOf, asOfAz: state.asOfAz, snapshotAgeSec: ageSec, strategyId: state.strategyId,
+        ...(stale ? { stale: true, staleReason: stale } : {}),
+        contract: state.contract, currentPrice: state.currentPrice,
+        ownerAnchors: state.ownerAnchors, scannerShadow: state.scannerShadow, fibLevels: state.fibLevels,
+        engine18: state.engine18, bars: state.bars,
+        events: sel.events, eventTypes: EVENT_TYPES,
+        cursor: {
+          mode: decoded ? "CURSOR" : "SINCE",
+          since: decoded ? null : iso(sinceMs), until: state.asOf,
+          nextCursor: sel.nextCursor, nextSince: sel.nextSince, advanced: true,
+          eventCount: sel.events.length, eventTotal: sel.total, moreAvailable: sel.moreAvailable,
+          ...(sel.staleSkipped ? { staleSkipped: sel.staleSkipped } : {}),
+          ...(sel.cursorFloorMs ? { floor: iso(sel.cursorFloorMs) } : {}),
+          ...(sel.cursorDroppedIds ? { droppedIds: sel.cursorDroppedIds } : {}),
+          ...(pageLimit < limit ? { pageLimit } : {}),
+          ownerAnchorsDigest: state.ownerAnchors?.digest ?? null,
+          changed: sel.events.length > 0, ...(notes.length ? { notes } : {}),
+        },
+        ...SAFETY,
+      }, echo);
+    };
+    // Too large even after trimming: retry with smaller event pages (moreAvailable carries the rest).
+    let pageLimit = Math.max(1, limit), out = attempt(pageLimit);
+    while (out.reason === "RESPONSE_TOO_LARGE" && pageLimit > 1) { pageLimit = Math.floor(pageLimit / 2); out = attempt(pageLimit); }
+    return out;
+  } catch (err) {
+    return unavailable(`RESPONSE_ERROR: ${err?.message || err}`, { symbol: "ES", cursor: echo });
+  }
+}

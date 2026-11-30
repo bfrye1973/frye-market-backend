@@ -136,3 +136,27 @@ Newest at the bottom. One short entry per work session.
 - Live worker: #472 merged into the probe branch, deployed to srv-dbue1kgjo6nc739qfkq0 (schema engine18.live.v2).
 - Main backend: #473 merged; collector enabled (ENGINE18_LEVEL_RECORD_ENABLED=YES); record at /var/data/replay/engine18/levels/, endpoint /api/v1/engine18/level-record.
 - Answers to Engine 3 PM on #446. Next: Zone Lab reads the record; order book (Plan B #415) still waits on 18D.
+## 2026-11-30 — Engine 22 A10: wave-read inputs endpoint + event cursor
+- Issue #469. New read-only route `GET /api/engine22/wave-read-inputs?symbol=ES&since=<ISO>[&anchorsDigest=]` (`routes/engine22WaveReadInputs.js`, logic in `logic/engine22/readInputs/`). It is served from `data/strategy-snapshot-es.json`, re-parsed only when the file changes; no provider calls; never throws; < 100 KB (trims in steps). Research only.
+- Returns owner anchors (with basis/time flags and a digest), scanner valid counts (invalidation, targets), Micro/Submicro/Intermediate Fib TOUCHED/WATCH, closed 10m bars and 30m bars aggregated from them (H/L/C only), `contract` (front contract, code not in the snapshot: UNVERIFIED), and `events` + `cursor`.
+- Engine 18 is not on main (#462 was the handoff log only), so `engine18: {status:"UNAVAILABLE", reason:"ENGINE18_NOT_ON_MAIN"}`. The adapter already normalizes a future feed (`waveAnchorLevels[].events`, `mapLines`, `profileNodes`). The tests cover it with synthetic data.
+- Tests: new file 11/11. `engine22*`: main 552/9 failing, branch 563/9 failing, same 9 failures by name. Usage section added to WAVE_READ_PLAYBOOK.md; STATE A9/A10 updated.
+- Next: independent reviewer on the exact head SHA, owner merge OK. Engine 18 feed on main (#460) to fill the `engine18` section.
+- A10 review fixes (#471, HOLD @75a420f):
+  - Events now carry a stable `id` and the time they became observable. A closed-bar Fib touch is dated at the bar close (touchedAt + 10m); an intrabar touch is labeled LIVE_PRICE.
+  - New id cursor (`cursor` token = the hashes of events already delivered). Each event is delivered exactly once, including events that arrive late.
+  - Capped responses set `moreAvailable` and do not advance past undelivered events.
+  - Trimming works on a copy, so the cached state is never changed.
+  - The scanner now records its breaching 5m bar (`rulesBroken[0].breachObservedAtT`, additive), and the invalidation time comes from that bar.
+  - Every UNAVAILABLE response echoes the cursor unchanged.
+  - Owner-anchor changes are emitted once; a first read takes them as the baseline.
+  - Snapshot size cap (`ENGINE22_WAVE_READ_MAX_SNAPSHOT_BYTES`, default 120 MB). The snapshot is read async, and the last good state is served (flagged stale) during a partial write.
+  - `since` must be strict ISO.
+  - `contract.zoneContractCrossRef` (Engine 26 zone contract) and `rollWindow` (Dec 11–18 2026) added.
+  - Tests 16/16; `engine22*` 568/9, the same 9 failures by name.
+- A10 re-review fixes (#471, PASS WITH FIXES @47aa8b6):
+  - Cursor token v2 stores each id with "minutes since last present". Ids missing from a snapshot (for example scanner UNAVAILABLE) are carried for up to 48 h, so they are not re-delivered on recovery.
+  - The token is capped at 4,096 characters when it is built. The oldest ids are dropped first, and a `floor` rises to cover them, so nothing is re-delivered.
+  - A response that is still too large retries with smaller event pages.
+  - `since` rejects impossible dates (round trip).
+  - Tests 20/20; `engine22*` 572/9, the same 9 failures by name.

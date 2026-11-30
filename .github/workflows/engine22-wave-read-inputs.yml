@@ -1,0 +1,23 @@
+name: Engine22 Wave Read Inputs A10
+on:
+  pull_request:
+    paths:
+      - 'services/core/logic/engine22/readInputs/**'
+      - 'services/core/routes/engine22WaveReadInputs.js'
+      - 'services/core/logic/engine22/scanner/**'
+      - 'services/core/tests/engine22ScannerA1.test.js'
+      - 'services/core/tests/engine22WaveReadInputsA10.test.js'
+      - '.github/workflows/engine22-wave-read-inputs.yml'
+jobs:
+  test-wave-read-inputs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check services/core/logic/engine22/readInputs/buildWaveReadInputsV1.js
+      - run: node --check services/core/logic/engine22/readInputs/waveReadInputsHandlerV1.js
+      - run: node --check services/core/routes/engine22WaveReadInputs.js
+      - run: node --check services/core/server.js
+      - run: node --test services/core/tests/engine22WaveReadInputsA10.test.js services/core/tests/engine22ScannerA1.test.js

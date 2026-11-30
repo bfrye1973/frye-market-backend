@@ -48,3 +48,22 @@ Research only — no trade permission.
 - Scores are not probabilities until calibrated (`NOT CALIBRATED`).
 - Every read is logged (Master Sheet + ledger) so the Scorer can grade it later. Never edit a past read.
 - Owner labels win. The analyst proposes; the owner decides.
+
+## Usage: the inputs endpoint (A10, issue #469)
+`GET /api/engine22/wave-read-inputs?symbol=ES&cursor=<token>` (first read: `&since=<ISO with Z>`). Read-only JSON, ES only, served from the latest cached strategy snapshot. It makes no provider calls, stays under 100 KB and never throws. Research only (`noExecution: true`, `noPermissionCreated: true`).
+- **Sections:** `ownerAnchors` (owner-anchors.json; each anchor has `flags`: basisVerified, timeKnown, timeApprox, timeConflict, priceToConfirm; plus a `digest`). `scannerShadow` (all valid counts with invalidation and targets, pivots, `priceInvalidated`). `fibLevels.micro/submicro/intermediate` (TOUCHED/WATCH from A8). `engine18` (status `UNAVAILABLE` until Engine 18 is on main). `bars.tenMinute` / `bars.thirtyMinute` (closed bars only, high/low/close; 30m bars are built from the closed 10m bars). `contract`: the bar basis is `FRONT_CONTRACT_UNVERIFIED`; `zoneContractCrossRef` is Engine 26's zone contract; `rollWindow.inRollWindow` is true Dec 11–18 2026. Also `asOf` and `snapshotAgeSec`.
+- **Events:** each has a stable `id`, a `type`, and a `time` = when it became **observable**:
+  - NEW_CONFIRMED_PIVOT: the close of the confirming bar.
+  - FIB_LEVEL_TOUCHED: the bar close, labeled `source: CLOSED_BAR`. For an intrabar snapshot price it is the snapshot time, labeled `LIVE_PRICE`.
+  - SCANNER_COUNT_INVALIDATED: the close of the scanner's 5m bar that traded through the price.
+  - ENGINE18_SWEEP, ENGINE18_RECLAIM, ENGINE18_ACCEPT_BEYOND on a wave anchor.
+  - OWNER_ANCHOR_CHANGED: `timeIsFirstSeen: true`.
+- **Cursor loop:** always pass back `cursor.nextCursor` as `cursor`. Each event is then delivered exactly once, including events that show up late (for example through feed lag).
+  - The first read, with no cursor, uses `since`. It must be strict ISO with Z or an offset, and impossible dates such as 2026-02-31 are rejected; if it is missing or invalid, it defaults to asOf − 30 min (see `cursor.notes`).
+  - On the first read, owner anchors and other untimed items are taken as the baseline.
+  - If `cursor.moreAvailable` is true, call again right away with the new cursor.
+  - The token remembers delivered ids even when a section is missing from a snapshot (for example scanner UNAVAILABLE), for up to 48 h. They are not re-delivered when the section comes back.
+  - The token is capped at 4,096 characters. On overflow the oldest ids are dropped, and `cursor.floor` rises to cover them: an unseen event at or before the floor is never delivered again.
+  - If even the trimmed response is too big, events come in smaller pages (`cursor.pageLimit`, `moreAvailable`).
+- **Overnight rule:** if `events` is empty (`cursor.changed: false`), write "no change" or skip the AI read. Check `snapshotAgeSec` and `stale` first: a stale snapshot means the read waits.
+- **If `status` is `UNAVAILABLE`:** read `reason`. `cursor.nextCursor` / `nextSince` echo what you sent, so retry later with the same values.
