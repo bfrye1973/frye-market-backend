@@ -6,8 +6,16 @@ import {ownerApprovedWorkingSelection} from "../logic/engine22/wave/ownerApprove
 test("Nov2 Submicro C down owner model selected, older alternatives preserved",()=>{
  const w=buildCurrentWavelength({symbol:"ES",currentPrice:7614});
  const m=w.degrees.submicro.ownerSubmicroCDownNov2;
- assert.equal(ownerApprovedWorkingSelection.selectionRevision,6);
- assert.equal(ownerApprovedWorkingSelection.degrees.submicro.key,"ownerSubmicroCDownNov2");
+ // Stale expectation fixed: commit 9df61275d0 (2026-11-16, "Engine22: authorize latest Nov16
+ // 7-degree working research revision 7 for Engine6 advisory feed") moved this archived
+ // manifest from revision 6 (OWNER_20261102_SUBMICRO_C_DOWN, Submicro = ownerSubmicroCDownNov2)
+ // to owner revision 7 (OWNER_20261116_..., Submicro = ownerSubmicroW3Nov9InternalResearch).
+ // The current selection is ownerApprovedWorkingSelectionV8 (revision 8, built on top of 7).
+ // The Nov 2 C-down model is no longer the selected Submicro model but is still built and
+ // touch-tracked; the checks below cover that preserved model.
+ assert.equal(ownerApprovedWorkingSelection.selectionRevision,7);
+ assert.equal(ownerApprovedWorkingSelection.approvalReference,"OWNER_20261116_LATEST_MICRO_SUBMINUTE_ABC_SUBMICRO_W2_MINUTE_W2");
+ assert.equal(ownerApprovedWorkingSelection.degrees.submicro.key,"ownerSubmicroW3Nov9InternalResearch");
  assert.equal(m.waveB.high,7692);
  assert.deepEqual(m.levels.map(x=>x.price),[7655.5,7632.75,7614.5,7596.25,7570.25,7537,7494.75,7441.25,7382]);
  assert(w.degrees.submicro.submicroCompare);
