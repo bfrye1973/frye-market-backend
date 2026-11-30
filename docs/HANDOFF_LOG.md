@@ -40,6 +40,17 @@ Newest at the bottom. One short entry per work session.
 - PR #440 (Watchdog part 1): Pushover alerts on PAPER trade taken and every exit. Sentinel PASS @8ac0244; Atlas added a pre-send ledger-write probe. Off unless `PAPER_TRADE_ALERTS_ENABLED=1`.
 - ES session hours requirement added to #412 and #439 (session-grouped day, closed slots never missed, CME holiday/early-close calendar).
 
+## 2026-11-29 — Engine 22 owner decisions + Micro/Submicro card layout
+- Owner decisions (see `docs/engines/ENGINE22.md`): wick extremes for every degree; Intermediate ref 6899; Primary ref 4807; Minor W1 6899→7314.25, W2 6982.75; Micro W1 6982.75→7340.50; Submicro W1 7005.25→7340.50; W2 not complete.
+- PR #441 (refs) + FE #245 (label). New PR: Micro/Submicro cards in Intermediate layout with W2 retracement support levels (`buildOwnerNov29LowerDegreeResearchV1.js`).
+- Rows logged in the Engine 22 Master Google Sheet: Minor History 22–27, Submicro History 18–21, Intermediate History 9, Primary History 14.
+- Waiting on owner: merge OK for the PRs; Submicro W2 low when it forms.
+
+## 2026-11-30 — Engine 22 team set up (Claude = Manager)
+- Owner decision: Engine 22 team (Wave Reader, Scorer/Calibrator, independent reviewer) to read Micro/Submicro and build rule-based scenarios, later calibrated probabilities. Added agent files, `docs/engine22/STATE.md`, `OWNER_DECISIONS.md`, assignment template; ENGINE22.md team section.
+- Queue: A1 scanner, A2 scoring + ledger, A3 candidate panel, A4 scheduled review (needs owner OK), A5 fix 10 failing engine22 tests.
+- Stacked on #443.
+
 ## 2026-11-30 — First live trade; Engine 3 problems; Engine 3 team
 - First live Strategy 1 PAPER trade since the Engine 8 fix: LONG 3 "filled" 7315.25 at 04:00:57 AZ. The chain worked end to end: Engine 6 → 8 → Journal → Watchdog alert. The Nov 28 rules are in the plan (stop 7277.50, P1 7381.50, P2/P3 7417.25).
 - But the fill is unrealistic: the market was ~7349–7352; low since 10 PM was 7320. Reported on #425 (Engine 8 teammate).
