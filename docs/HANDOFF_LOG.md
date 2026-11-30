@@ -65,3 +65,9 @@ Newest at the bottom. One short entry per work session.
 - Owner 11/30 read reproduced in tests: expanded flat, A 117.00, B 130.8%, C 7259.50 / 7227.75 / 7187.25 / 7142.50, invalid below 7005.25.
 - Next: independent reviewer on the PR head; then A2 (scorer) and A3 (panel) can use the output shape.
 - Review HOLD @8f70a3c addressed: pivots alternate the right way (signed swing; wrong-way pivot dropped) + leg-direction guard in enumerateCounts; diagonal W4 bounded by W2 end; one exact-touch rule (touch allowed, through breaks); bar length fixed at 300 s (never inferred); W5_EXTENDS labeled COUNT_CHANGE; zigzag B ≤ 99.9% of A; output pivots trimmed to last 20. Micro wiring left for a follow-up.
+
+## 2026-11-30 — Engine 22 A6 Recorder (issue #450)
+- New `services/core/data/engine22/owner-anchors.json`: all Nov 29–30 owner anchors (Primary ref 4807, Intermediate ref 6899, Minor W1/W2, Micro/Submicro W1, superseded Minor 6933.75, Submicro W2 expanded-flat A 7223.50 / B 7376.50 as CANDIDATE). Basis UNVERIFIED on all.
+- Reader `logic/engine22/anchors/readOwnerAnchorsV1.js` validates and fails closed to built-in values; cards now report `anchorSource` (`OWNER_ANCHORS_FILE` or `FALLBACK_BUILT_IN`). Golden test proves card values unchanged.
+- `scripts/engine22SheetRowsFromAnchors.js` prints History rows (JSON, `--since`, `--existing` skip). Does not call Google; manager writes rows.
+- Open for owner: Submicro W2 A low time (11/27 08:00 AZ is before the W1 high 11:30); B high 12:30 AM/PM; A/B values vs OWNER_DECISIONS.md (7217.50/7380.75).
