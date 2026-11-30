@@ -20,6 +20,7 @@ Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged 
 
 ## Engine 3 rebuild (coordinated, owned by the Claude Engine 3 Lead)
 - Passover: `docs/engines/ENGINE3.md`. Team: Claude Engine 3 Lead, Zone Lab, Builder, Sentinel; ChatGPT Engine 3 audits.
+- **Zone Lab A1** (#458): live Engine 3 v5 baseline scorecard on Nov 17–30 Replay; scorer in `scripts/research/engine3ZoneLab/` (draft PR, research only).
 - Gatekeeper #444 / PR #445 (zone timing gate, switch off) **parked** until the Engine 3 design is agreed; its state, config and replay harness are reused.
 
 ## Waiting on the owner

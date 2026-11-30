@@ -92,3 +92,9 @@ Newest at the bottom. One short entry per work session.
 - Frontend: Frye-Dashboard PR #248 merged. Indicators → Engine 18 → "Liquidity Map (Rithmic · live test)", default OFF, ES only, fails closed.
 - Waiting on owner: upgrade the Render service from Free to Starter (free plan sleeps after ~15 min without traffic, stopping the worker); add the 2nd Rithmic session ($14) so R Trader Pro can run alongside (otherwise R Trader Pro login will force the worker off; it backs off 5 min, then retries).
 - Next: 18D final check of #415 → add order-book lines; Engine 22 shared feed (issue #460).
+
+## 2026-11-30 — Zone Lab A1: Engine 3 v5 baseline scorecard
+- Issue #458, draft PR #459 (`scripts/research/engine3ZoneLab/`, reuses PR #390 `scorePhaseA`; 10 synthetic tests; CI `engine3-zonelab`). Research only.
+- Scored all 4,364 Replay snapshots Nov 17–30 (browser pane; 1 request at a time). Scorecard posted on #446.
+- Headline: 212 calls; right 50/45/46% at +10/+30/+60 min; +17.6R but −30.5R without 3 outliers; 43% of calls late (outside the zone); 91 flip-flops; 12 of 25 LONG A++ missed; 68% of held-direction snapshots outside the zone yet still Engine 6-qualified; 65% of departures returned within 60 min (owner's ~70% no-return not supported).
+- Next: daily scorecard; shadow vs. live once Builder writes shadow calls. Waiting on owner: tolerance value (10/15/20%), PR #459 review/merge OK.
