@@ -113,3 +113,8 @@ Newest at the bottom. One short entry per work session.
 - #4 Shadow layer drops bars that start before the visit clock (no edit to #389 files).
 - Minors: temp file removed on failed save; kill switch no/false/off/0 any case; cold-start first visit gets the tolerance.
 - Tests 41 new-file; related suites same failure set before/after. Next: Sentinel re-review of new SHA; owner merge OK.
+
+## 2026-11-30 — Builder: PR #466 N1 (Sentinel re-review of 8e5ef48)
+- Far-edge wick seen by the as-of price no longer ends the visit: entry blocked at once, same visit and approach side kept; only a completed 1m close beyond the far edge ends it; old call needs a direction established after the breach. Approach-side exit unchanged (ends at once). Tests for both sides.
+- ENGINE3.md: fix-4 trade-off recorded as pending owner confirmation (B1 misses fast touch-and-go until B2 1m Path B).
+- Next: Sentinel re-review; owner confirmation of the trade-off; owner merge OK.

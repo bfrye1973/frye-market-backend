@@ -112,6 +112,11 @@ function closeEpisode(active, atMs, reason, exitSide = null) {
   };
 }
 
+// Is leaving on `side` a far-edge move for a visit approached from `approach`?
+// UNKNOWN approach: no tolerance on either side, both edges are real lines.
+const isFarSide = (approach, side) =>
+  approach === "ABOVE" ? side === "BELOW" : approach === "BELOW" ? side === "ABOVE" : true;
+
 // Approach side for a new visit: last completed close outside the zone; else the
 // side price left on (as-of exit); else the touching bar's own open.
 function approachFor(state, b, g) {
@@ -227,6 +232,10 @@ export function trackEngine3ZoneEpisode({
       if (b.high >= g.midline - g.midlineHalfBand && b.low <= g.midline + g.midlineHalfBand) a.midlineBandTouched = true;
       const farBeyond = a.approachSide === "ABOVE" ? b.low < g.low : a.approachSide === "BELOW" ? b.high > g.high : false;
       if (farBeyond && insideBand(b.close, a.band)) a.sweepBeyondFarEdge = true;
+      // A completed bar that traded beyond the far edge is a breach too, so the
+      // result does not depend on whether a cycle happened to land on the wick.
+      const breached = (isFarSide(a.approachSide, "BELOW") && b.low < g.low) || (isFarSide(a.approachSide, "ABOVE") && b.high > g.high);
+      if (breached) a.lastFarEdgeBreachAtMs = Math.max(num(a.lastFarEdgeBreachAtMs) ?? -Infinity, b.closeTimeMs);
       if (!insideBand(b.close, a.band)) {
         const exitSide = b.close > a.band.high ? "ABOVE" : "BELOW";
         const farEdge = (a.approachSide === "ABOVE" && exitSide === "BELOW") || (a.approachSide === "BELOW" && exitSide === "ABOVE");
@@ -240,20 +249,34 @@ export function trackEngine3ZoneEpisode({
   }
 
   const asOf = resolveAsOfPrice({ currentPrice, bars1m, evaluationTimeMs: now });
-  // As-of exit: price outside the band right now ends the visit at once.
+  // As-of price outside the band (Lead decisions, PR #466 N1):
+  // - beyond the APPROACH side (past the 15% tolerance): the visit ends at once
+  //   (no chasing); a return is a new visit that starts NEUTRAL.
+  // - beyond the FAR edge (the real line): a wick there may still close back
+  //   inside = sweep, the zone holds. The visit and its approach side are KEPT;
+  //   entry eligibility is blocked now and until a direction is established
+  //   after the breach. Only a COMPLETED 1m close beyond the far edge ends it.
+  //   With an UNKNOWN approach both edges are real lines and behave as far edges.
+  let farEdgeBreachNow = false;
   if (state.active && asOf.price !== null && !insideBand(asOf.price, state.active.band)) {
     const a = state.active;
     const exitSide = asOf.price > a.band.high ? "ABOVE" : "BELOW";
-    state.lastExit = closeEpisode(a, now, "PRICE_OUTSIDE_BAND_AS_OF", exitSide);
-    state.active = null;
-    state.noRestartBeforeMs = now;
-    state.exitApproachSide = exitSide;
-    reasonCodes.push("EPISODE_ENDED_PRICE_OUTSIDE_BAND_AS_OF");
+    if (isFarSide(a.approachSide, exitSide)) {
+      farEdgeBreachNow = true;
+      a.lastFarEdgeBreachAtMs = Math.max(num(a.lastFarEdgeBreachAtMs) ?? -Infinity, now);
+      reasonCodes.push("FAR_EDGE_BREACH_AS_OF_VISIT_KEPT");
+    } else {
+      state.lastExit = closeEpisode(a, now, "PRICE_OUTSIDE_BAND_AS_OF", exitSide);
+      state.active = null;
+      state.noRestartBeforeMs = now;
+      state.exitApproachSide = exitSide; // left on the approach side: same side
+      reasonCodes.push("EPISODE_ENDED_PRICE_OUTSIDE_BAND_AS_OF");
+    }
   }
-  return finish(state, g, now, asOf, reasonCodes, { newBars: fresh.length });
+  return finish(state, g, now, asOf, reasonCodes, { newBars: fresh.length, farEdgeBreachNow });
 }
 
-function finish(state, g, now, asOf, reasonCodes, { newBars }) {
+function finish(state, g, now, asOf, reasonCodes, { newBars, farEdgeBreachNow = false }) {
   const a = state.active;
   const band = a?.band ?? (g ? bandFor(g, state.lastCloseSide === "INSIDE" ? "UNKNOWN" : state.lastCloseSide) : null);
   const price = asOf?.price ?? null;
@@ -270,6 +293,9 @@ function finish(state, g, now, asOf, reasonCodes, { newBars }) {
     barsClosedInsideZone: a?.barsClosedInsideZone ?? 0,
     midlineBandTouched: a?.midlineBandTouched ?? false,
     sweepBeyondFarEdge: a?.sweepBeyondFarEdge ?? false,
+    farEdgeBreachNow: Boolean(a && farEdgeBreachNow),
+    lastFarEdgeBreachAtMs: num(a?.lastFarEdgeBreachAtMs) ?? null,
+    lastFarEdgeBreachAt: num(a?.lastFarEdgeBreachAtMs) !== null ? new Date(a.lastFarEdgeBreachAtMs).toISOString() : null,
     band: band ? { low: band.low, high: band.high, approachSide: band.approachSide } : null,
     zone: g ? { low: g.low, high: g.high, midline: g.midline, width: round(g.width), tolerancePoints: g.tolerance, midlineHalfBandPoints: g.midlineHalfBand } : null,
     asOfPrice: price,

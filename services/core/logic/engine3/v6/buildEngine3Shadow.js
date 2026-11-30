@@ -176,7 +176,15 @@ function core({
   const blockers = [];
   if (!authorized) blockers.push("ENGINE26_NOT_AUTHORIZED");
   if (!ep.active) blockers.push(ep.lastExit ? "PRICE_LEFT_ZONE_EPISODE_ENDED" : "NO_ACTIVE_ZONE_EPISODE");
-  if (ep.active && !ep.priceInsideBandNow) blockers.push(ep.asOfPrice === null ? "AS_OF_PRICE_UNAVAILABLE" : "PRICE_OUTSIDE_BAND_NOW");
+  if (ep.active && !ep.priceInsideBandNow) {
+    blockers.push(ep.asOfPrice === null ? "AS_OF_PRICE_UNAVAILABLE" : ep.farEdgeBreachNow ? "PRICE_BEYOND_FAR_EDGE_NOW" : "PRICE_OUTSIDE_BAND_NOW");
+  }
+  // After a far-edge breach (sweep) the visit holds, but the old call does not
+  // come back by itself: a direction must be established after the breach.
+  if (direction !== "NEUTRAL" && ep.active && ep.lastFarEdgeBreachAtMs !== null &&
+      (establishedAtMs === null || establishedAtMs <= ep.lastFarEdgeBreachAtMs)) {
+    blockers.push("DIRECTION_NOT_REESTABLISHED_AFTER_FAR_EDGE_BREACH");
+  }
   if (direction === "NEUTRAL") blockers.push("NO_SHADOW_DIRECTION");
   if (direction !== "NEUTRAL" && ep.active && (establishedAtMs === null || establishedAtMs <= ep.startedAtMs)) {
     blockers.push("DIRECTION_NOT_ESTABLISHED_IN_THIS_VISIT");
@@ -224,6 +232,8 @@ function core({
       barsClosedInsideZone: ep.barsClosedInsideZone,
       midlineBandTouched: ep.midlineBandTouched,
       sweepBeyondFarEdge: ep.sweepBeyondFarEdge,
+      farEdgeBreachNow: ep.farEdgeBreachNow,
+      lastFarEdgeBreachAt: ep.lastFarEdgeBreachAt,
       band: ep.band,
       zone: ep.zone,
       lastExit: ep.lastExit,

@@ -274,6 +274,68 @@ test("regression (Sentinel #1): SHORT -> brief move outside -> return is a NEW v
   }
 });
 
+function sweepCase(mirrored) {
+  // Approach from above, SHORT eligible; bar 108 wicks 3 pts under the bottom
+  // (6997) and closes back inside (7022). A cycle lands mid-wick (as-of 6998).
+  let b1 = bars1mFrom(scenarioCloses());
+  b1 = b1.map((b, i) => (i === 108 ? { ...b, low: 6997 } : b));
+  let price = (k) => (k === 108 ? 6998 : null);
+  if (mirrored) { b1 = b1.map(mirror); price = (k) => (k === 108 ? 2 * MID - 6998 : null); }
+  return walk({ b1, from: 88, to: 125, price }).outs;
+}
+for (const mirrored of [false, true]) {
+  const side = mirrored ? "LONG (mirror, approach from below)" : "SHORT (approach from above)";
+  test(`regression (Sentinel N1): far-edge wick is a sweep, the visit holds — ${side}`, () => {
+    const outs = sweepCase(mirrored);
+    const at = (k) => outs.find((o) => o.k === k);
+    const approach = mirrored ? "BELOW" : "ABOVE";
+    const band = mirrored ? { low: LO - 6, high: HI, approachSide: "BELOW" } : { low: LO, high: HI + 6, approachSide: "ABOVE" };
+    assert.equal(at(107).entryEligible, true);
+    assert.equal(at(107).zoneLab.e3, mirrored ? "LONG" : "SHORT");
+    const id = at(107).episode.episodeId;
+    // Mid-wick: not eligible at once, but same visit, same approach side and band.
+    const wick = at(108);
+    assert.equal(wick.entryEligible, false);
+    assert.equal(wick.zoneLab.e3, "NEUTRAL");
+    assert.ok(wick.entryEligibleReasons.includes("PRICE_BEYOND_FAR_EDGE_NOW"));
+    assert.equal(wick.episode.active, true);
+    assert.equal(wick.episode.episodeId, id);
+    assert.equal(wick.episode.farEdgeBreachNow, true);
+    assert.equal(wick.episode.approachSide, approach);
+    assert.deepEqual(wick.episode.band, band);
+    assert.ok(wick.reasonCodes.includes("FAR_EDGE_BREACH_AS_OF_VISIT_KEPT"));
+    // Bar 108 completed back inside: sweep recorded, still the same visit.
+    const after = at(109);
+    assert.equal(after.episode.active, true);
+    assert.equal(after.episode.episodeId, id);
+    assert.equal(after.episode.visitNumber, 1);
+    assert.equal(after.episode.sweepBeyondFarEdge, true);
+    assert.equal(after.episode.approachSide, approach);
+    assert.deepEqual(after.episode.band, band);
+    // The old call does not come back by itself after the breach.
+    for (const o of outs.filter((x) => x.k >= 108)) {
+      assert.equal(o.episode.episodeId, id, `k=${o.k} visit must hold`);
+      assert.equal(o.episode.approachSide, approach);
+      if (o.entryEligible) assert.ok(Date.parse(o.directionView.establishedAt) > Date.parse(o.episode.lastFarEdgeBreachAt), `k=${o.k}`);
+      else if (o.directionView.direction !== "NEUTRAL" && o.k > 108) assert.ok(o.entryEligibleReasons.includes("DIRECTION_NOT_REESTABLISHED_AFTER_FAR_EDGE_BREACH"));
+    }
+  });
+}
+
+test("N1 contrast: approach-side exit still ends the visit at once; a completed close beyond the far edge ends it", () => {
+  const b1 = bars1mFrom(scenarioCloses());
+  const approachExit = walk({ b1, from: 88, to: 109, price: (k) => (k === 108 ? HI + 7 : null) }).outs;
+  const x = approachExit.find((o) => o.k === 108);
+  assert.equal(x.episode.active, false);
+  assert.equal(x.episode.lastExit.exitReason, "PRICE_OUTSIDE_BAND_AS_OF");
+  // Completed close beyond the far edge (bar 108 closes at 6996): visit over.
+  const closes = scenarioCloses();
+  closes[108] = 6996;
+  const far = walk({ b1: bars1mFrom(closes), from: 88, to: 110 }).outs.find((o) => o.k === 109);
+  assert.equal(far.episode.active, false);
+  assert.equal(far.episode.lastExit.exitReason, "CLOSED_BEYOND_FAR_EDGE");
+});
+
 test("direction resets to NEUTRAL on zone/candidate change or when there is no candidate (Sentinel #2)", () => {
   const b1 = bars1mFrom(scenarioCloses());
   const established = walk({ b1, from: 88, to: 110 });
