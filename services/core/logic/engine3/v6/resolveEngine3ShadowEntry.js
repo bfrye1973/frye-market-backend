@@ -13,8 +13,9 @@
 // - Direction must be established in this visit.
 // - §7.4 mirror: no SHORT above the midline, no LONG below it, unless path C
 //   MIDLINE or RETEST (configurable).
-// - §2C (Lead reading): no LONG near the top edge after coming from below; no
-//   SHORT near the bottom edge after coming from above (unless RETEST).
+// - §2C (Lead reading): no LONG near the top edge unless the visit came from
+//   above; mirror for shorts (exempt only RETEST / EDGE_HOLD, and only while
+//   their evidence is current).
 // - Zone broken against the direction (completed 5m full-body, not reclaimed).
 // - Engine 18 DEFENSE_FAILING early warning on a level at the zone (if wired).
 // - Conflicts (Engine 26 watch side, Engine 18 sweep state) only lower the
@@ -22,6 +23,7 @@
 // - Stale setup: no new supporting evidence for staleAfterMs.
 
 import { ENGINE3_SHADOW_CONFIG } from "./engine3ShadowConfig.js";
+import { aggregateCompleted } from "./buildEngine3ShadowEvidence.js";
 
 const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
 
@@ -55,7 +57,13 @@ export function resolveEngine3ShadowEntry({
   const D = reducer?.direction === "LONG" || reducer?.direction === "SHORT" ? reducer.direction : "NEUTRAL";
   const price = num(ep?.asOfPrice);
   const now = num(evaluationTimeMs);
-  const isRetest = reducer?.path === "C" && c.edgeExceptionSubtypes.includes(reducer?.subtype);
+  // Sentinel #1: a path C exemption applies only while THIS evaluation still has
+  // a fresh candidate of that subtype (reducer.currentSubtypes). A stale tag
+  // from an earlier call never unlocks anything.
+  const live = (list) => reducer?.path === "C" && list.includes(reducer?.subtype) &&
+    Array.isArray(reducer?.currentSubtypes) && reducer.currentSubtypes.includes(reducer.subtype);
+  const isRetest = live(c.edgeExceptionSubtypes);
+  const farEdgeExempt = live(c.farEdgeExemptPathCSubtypes);
 
   if (!authorized) blockers.push("ENGINE26_NOT_AUTHORIZED");
   if (!ep?.active) blockers.push(ep?.lastExit ? "PRICE_LEFT_ZONE_EPISODE_ENDED" : "NO_ACTIVE_ZONE_EPISODE");
@@ -79,13 +87,13 @@ export function resolveEngine3ShadowEntry({
       blockers.push("DIRECTION_NOT_REESTABLISHED_AFTER_FAR_EDGE_BREACH");
     }
     if (g && price !== null) {
-      const exempt = reducer?.path === "C" && c.halfGateExemptPathCSubtypes.includes(reducer?.subtype);
+      const exempt = live(c.halfGateExemptPathCSubtypes);
       if (c.halfGateEnabled && !exempt) {
         if (D === "SHORT" && price > g.midline) blockers.push("NO_SHORT_ABOVE_MIDLINE_TOP_HALF");
         if (D === "LONG" && price < g.midline) blockers.push("NO_LONG_BELOW_MIDLINE_BOTTOM_HALF");
       }
       const farBand = c.farEdgeNoEntryPctOfWidth * g.width;
-      if (!isRetest) {
+      if (!farEdgeExempt) {
         // Only a visit that came from above may buy at the top (edge hold); an
         // UNKNOWN approach treats both edges as real lines (mirror for shorts).
         if (D === "LONG" && ep.approachSide !== "ABOVE" && price >= g.high - farBand) blockers.push("NO_LONG_INTO_TOP_OF_ZONE_FROM_BELOW");
@@ -102,12 +110,15 @@ export function resolveEngine3ShadowEntry({
     // Owner directive Dec 1 rule 4: SHORT only after time in the zone AND
     // below the midline and holding (completed 1m closes). A top-edge poke is
     // never enough.
-    if (c.shortRuleEnabled && D === "SHORT" && g && !c.shortRuleExemptPathCSubtypes.includes(reducer?.subtype)) {
+    if (c.shortRuleEnabled && D === "SHORT" && g && !live(c.shortRuleExemptPathCSubtypes)) {
       if ((ep.timeInEpisodeMs ?? 0) < c.shortMinTimeInZoneMs) blockers.push("SHORT_NEEDS_MIN_TIME_IN_ZONE_OWNER_OPEN");
-      const n = c.shortBelowMidlineHoldCloses1m;
-      const tail = n > 0 ? visit1m.slice(-n) : [];
-      const holding = tail.length >= n && tail.every((b) => b.close < g.midline) && price !== null && price <= g.midline;
-      if (!holding) blockers.push("SHORT_NEEDS_BELOW_MIDLINE_HOLDING");
+      // Owner §7.4 (LOCKED): a completed 10m close below the midline, from a 10m
+      // bar that lies entirely inside this visit, and price still at/below it.
+      const tf = config.htf.shortMidlineCloseTimeframeMs;
+      const tens = aggregateCompleted(visit1m, tf, now, config.htf.minCoverage).filter((b) => b.startMs >= ep.startedAtMs);
+      const last10 = tens.at(-1);
+      const holding = Boolean(last10) && last10.close < g.midline && price !== null && price <= g.midline;
+      if (!holding) blockers.push("SHORT_NEEDS_10M_CLOSE_BELOW_MIDLINE_HOLDING");
     }
     const support = num(reducer?.lastSupportCloseMs) ?? num(reducer?.establishedBarCloseMs);
     if (now !== null && support !== null && now - support > c.staleAfterMs) blockers.push("SETUP_STALE_NO_NEW_SUPPORT");

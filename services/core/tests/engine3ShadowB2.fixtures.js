@@ -111,10 +111,12 @@ export function dec1Rejection() {
   return { t0, b1: series(t0, 7368, s) };
 }
 export const idx = (t0, day, hhmm) => Math.round((az(day, hhmm) - t0) / M);
-export function dec1Defense() {
+export function dec1Defense({ fromInside = false } = {}) {
   const t0 = az("2026-11-30", "12:00");
   const s = [];
-  s.push(...ramp(7396, 7378, 30));                   // 12:00-12:29 comes down from above into the top
+  // 12:00-12:29: comes down from above into the top (or, fromInside: rallies up
+  // from inside the zone through the level = Sentinel #3b / #4 probe).
+  s.push(...(fromInside ? ramp(7360, 7377, 30) : ramp(7396, 7378, 30)));
   const base = (n) => quiet(7377, n, 1.0);           // inside, top half, lows above the level
   const dip = (low) => [{ c: 7376, l: low }, 7377.5, 7378];
   s.push(...base(30), ...dip(7372));                 // 13:00 test 1
@@ -125,7 +127,31 @@ export function dec1Defense() {
   s.push({ c: 7376, l: 7370.75 });                   // 07:40 wick to ~7,370 (spike)
   s.push(7378, 7381, 7383, 7384);                    // 07:41-07:44 back above the top
   s.push(...quiet(7383.75, 46, 0.25));              // 07:45-08:30 holds within the tolerance
-  return { t0, b1: series(t0, 7396, s) };
+  return { t0, b1: series(t0, fromInside ? 7360 : 7396, s) };
+}
+
+// ---- Sentinel #2 probe: the arrival 5m bar opened before the visit ----
+// Visit starts 07:22; the 07:20-07:25 bar opened at 7,392 (pre-visit) and
+// looks like a held retest. A later in-visit bar (07:30-07:35) is a real one.
+export function edgeHoldArrival() {
+  const t0 = az("2026-12-01", "06:00");
+  const s = [...quiet(7388, 80, 0.25)];             // 06:00-07:19 just above the 15% band
+  s.push(7388, 7387.75);                             // 07:20-07:21
+  s.push({ c: 7383, l: 7380 });                      // 07:22 arrival, enters the band (visit starts)
+  s.push(7384.5, 7385.5);                            // 07:23-07:24: 5m 07:20-07:25 LOOKS like a held retest
+  s.push(7385, 7384.5, 7385, 7384.5, 7385);          // 07:25-07:29 holds above the top, inside the band
+  s.push({ c: 7384, l: 7379.5 }, 7384.5, 7385, 7385.25, 7385.5); // 07:30-07:34 real in-visit retest
+  s.push(...quiet(7385, 10, 0.25));                  // 07:35-07:44
+  return { t0, b1: series(t0, 7388, s) };
+}
+
+// Mirror bars (and the zone) around the zone midline: LONG <-> SHORT.
+export function mirrorCase(b1, zone) {
+  const m = zone.midline;
+  return {
+    b1: b1.map((b) => ({ time: b.time, open: 2 * m - b.open, high: 2 * m - b.low, low: 2 * m - b.high, close: 2 * m - b.close })),
+    zone: { low: 2 * m - zone.high, high: 2 * m - zone.low, midline: m },
+  };
 }
 
 // ---- nov24 ----

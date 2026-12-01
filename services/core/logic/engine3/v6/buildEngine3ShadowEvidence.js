@@ -131,7 +131,7 @@ export function zoneBreakState(bars5m, g, cfg = ENGINE3_SHADOW_CONFIG.pathC) {
 // ---- higher-timeframe candles aggregated from completed 1m bars -----------
 // Clock-aligned (UTC) buckets; a bucket is used only when it has closed at or
 // before the evaluation instant and holds >= minCoverage of its 1m bars.
-export function aggregateCompleted(bars1m, bucketMs, evaluationTimeMs, minCoverage = 0.9) {
+export function aggregateCompleted(bars1m, bucketMs, evaluationTimeMs, minCoverage = ENGINE3_SHADOW_CONFIG.htf.minCoverage) {
   const now = num(evaluationTimeMs);
   if (now === null) return [];
   const map = new Map();
@@ -187,7 +187,7 @@ function failedPushUp(bars5m, htf, g, breakActive, now, cfg) {
       excursionExtreme: round(high),
       excursionBeyondEdgePts: round(high - g.high),
       reclaimed5mCloseMs: bars[reclaim].closeTimeMs,
-      htfRejection: { m30: htf.m30.some(rej), h1: htf.h1.some(rej) },
+      htfRejection: Object.fromEntries(Object.entries(htf).map(([k, v]) => [k, v.some(rej)])),
     };
   }
   return null;
@@ -196,10 +196,12 @@ export function detectEdgeStory({ bars1m = [], bars5m = [], g = null, breakState
   const now = num(evaluationTimeMs);
   if (!g || now === null) return { active: null };
   const cfg = config.edgeStory;
-  const m30 = aggregateCompleted(bars1m, 30 * 60000, now), h1 = aggregateCompleted(bars1m, 60 * 60000, now);
-  const up = failedPushUp(bars5m, { m30, h1 }, g, breakState?.active, now, cfg);
+  const htf = {};
+  for (const t of config.htf.edgeStoryRejectionTimeframes) htf[t.label] = aggregateCompleted(bars1m, t.ms, now, config.htf.minCoverage);
+  const flipHtf = Object.fromEntries(Object.entries(htf).map(([k, v]) => [k, v.map(flipBar)]));
+  const up = failedPushUp(bars5m, htf, g, breakState?.active, now, cfg);
   const brkFlip = breakState?.active ? { ...breakState.active, direction: breakState.active.direction === "UP" ? "DOWN" : "UP" } : null;
-  const dnRaw = failedPushUp(bars5m.map(flipBar), { m30: m30.map(flipBar), h1: h1.map(flipBar) }, flipG(g), brkFlip, now, cfg);
+  const dnRaw = failedPushUp(bars5m.map(flipBar), flipHtf, flipG(g), brkFlip, now, cfg);
   const down = dnRaw ? { ...dnRaw, story: "FAILED_BREAKDOWN_DOWN", blocks: "SHORT", excursionExtreme: round(-dnRaw.excursionExtreme) } : null;
   const both = [up, down].filter(Boolean).sort((a, b) => b.reclaimed5mCloseMs - a.reclaimed5mCloseMs);
   return { active: both[0] ?? null };
@@ -325,13 +327,15 @@ function pathCRetest(bars, g, approachSide, brk, cfg) {
 // Owner update Dec 1 07:47 (B): held zone-top retest on a completed 5m/30m bar.
 function pathCEdgeHold(bars5m, bars30m, g, approachSide, visitStartMs, now, cfg) {
   if (approachSide !== "ABOVE") return null;
-  const from = Math.max(visitStartMs, now - cfg.edgeHoldLookbackMs);
+  const from = now - cfg.edgeHoldLookbackMs;
   const depth = cfg.retestMaxDepthPctOfWidth * g.width;
   // Held = tested the edge, closed at/above it AND in the upper part of its own
   // range (rejected the low); a bar just passing through on the way in is not a hold.
   const loc = (b) => (b.high > b.low ? (b.close - b.low) / (b.high - b.low) : 0);
   // Retest from above: the bar OPENS at/above the edge, dips to it, closes back above.
-  const tested = (b) => b.closeTimeMs > from && b.open >= g.high && b.low <= g.high + g.tolerance && b.low >= g.high - depth &&
+  // Sentinel #2: only bars (5m, or a whole 30m bucket) that OPENED after the
+  // visit start count: pre-visit price and the arrival bar are never a retest.
+  const tested = (b) => b.startMs > visitStartMs && b.closeTimeMs > from && b.open >= g.high && b.low <= g.high + g.tolerance && b.low >= g.high - depth &&
     b.close >= g.high && loc(b) >= cfg.edgeHoldMinCloseLocation;
   let best = null;
   for (const [tf, list] of [["5m", bars5m], ["30m", bars30m]]) {
@@ -360,18 +364,21 @@ export function findRepeatedDefense(bars5m, g, now, cfg) {
     if (seen.has(L) || L < g.low || L > g.high) continue;
     seen.add(L);
     const tests = [];
-    let lastTestIdx = -10;
+    let lastTestIdx = -1;
     for (let i = 0; i < bars.length; i++) {
       const b = bars[i];
-      // A completed 5m close clearly through the level breaks the defense: start over.
-      if (b.close < L - cfg.levelTolerancePts) { tests.length = 0; lastTestIdx = i; continue; }
-      if (!(b.low <= L && b.low >= L - cfg.levelTolerancePts && b.close >= L)) continue;
+      // Sentinel #3c: any completed 5m close below the level = the defense failed: start over.
+      if (b.close < L) { tests.length = 0; lastTestIdx = i; continue; }
+      if (!(b.low <= L && b.low >= L - cfg.levelTolerancePts)) continue;
+      // Sentinel #3b: a test is a dip FROM ABOVE: the previous bar, and some bar
+      // since the last test, traded fully above the level (not a rally up through it).
+      if (i === 0 || !(bars[i - 1].low > L)) continue;
+      if (!bars.slice(lastTestIdx + 1, i).some((x) => x.low > L)) continue;
+      // Sentinel #3a: the test counts only once ALL its recovery bars have completed.
       const rec = bars.slice(i, i + 1 + cfg.recoveryBars5m);
+      if (rec.length !== 1 + cfg.recoveryBars5m) continue;
       if (!rec.every((x) => x.close >= L)) continue;
       if (!rec.some((x) => x.close >= L + cfg.minRecoveryPts)) continue;
-      // a new test only after price left the level (a bar with its low above L)
-      const left = bars.slice(lastTestIdx + 1, i).some((x) => x.low > L);
-      if (tests.length && !left) { lastTestIdx = i; continue; }
       tests.push(b);
       lastTestIdx = i;
     }
@@ -384,7 +391,7 @@ function pathCRepeatedDefense(bars5m, visit1m, g, visitStartMs, now, cfg) {
   const d = findRepeatedDefense(bars5m, g, now, cfg);
   if (!d) return null;
   const latest = d.tests.at(-1);
-  if (latest.closeTimeMs <= visitStartMs || now - latest.closeTimeMs > cfg.latestTestMaxAgeMs) return null;
+  if (latest.startMs <= visitStartMs || now - latest.closeTimeMs > cfg.latestTestMaxAgeMs) return null;
   if (visit1m.length && visit1m.at(-1).close < d.level) return null;
   return {
     subtype: "REPEATED_DEFENSE",
@@ -449,7 +456,7 @@ export function buildEngine3ShadowEvidence({
     ? (ctl.controlState === "BUYERS_CONTROL" ? "BUYERS" : "SELLERS") : (ctl ? "MIXED" : null);
   const breach = num(lastFarEdgeBreachAtMs);
   const candidates = { LONG: [], SHORT: [] };
-  const m30 = num(evaluationTimeMs) !== null ? aggregateCompleted(all1m, 30 * 60000, evaluationTimeMs) : [];
+  const m30 = num(evaluationTimeMs) !== null ? aggregateCompleted(all1m, config.pathC.edgeHoldTimeframesMs.at(-1), evaluationTimeMs, config.htf.minCoverage) : [];
 
   for (const dir of ["LONG", "SHORT"]) {
     const v = view(dir, { bars: visit1m, g, approachSide });

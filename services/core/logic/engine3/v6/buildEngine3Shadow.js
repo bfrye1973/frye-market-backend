@@ -227,14 +227,30 @@ function core({
   const sameIdentity = Boolean(identityKey && prior?.directionView?.identityKey === identityKey);
   const carried = sameIdentity ? dir(prior?.directionView?.lastVisitDirection ?? prior?.directionView?.direction) : "NEUTRAL";
   if (!ep.active && !sameIdentity && dir(prior?.directionView?.lastVisitDirection ?? prior?.directionView?.direction) !== "NEUTRAL") reasonCodes.push("DIRECTION_RESET_IDENTITY_CHANGED");
-  const direction = ep.active ? dir(b2?.direction) : "NEUTRAL";
+  // Sentinel #9: nothing stored is published while Engine 26 has not authorized.
+  const direction = ep.active && authorized ? dir(b2?.direction) : "NEUTRAL";
   const lastVisitDirection = ep.active ? direction : carried;
   const establishedAtMs = num(b2?.establishedAtMs);
 
   // Engine 26 watch side (owner rule 6) and Engine 18 location (if wired).
-  const watchRaw = String(candidate?.expectedReactionDirection ?? candidate?.expectedReversalDirection ?? candidate?.directionBias ??
-    handoff?.expectedReactionDirection ?? "").toUpperCase();
-  const engine26WatchSide = ["LONG", "BULLISH", "BUY", "UP"].includes(watchRaw) ? "LONG" : ["SHORT", "BEARISH", "SELL", "DOWN"].includes(watchRaw) ? "SHORT" : "NEUTRAL";
+  // Sentinel #8: live Engine 26 leaves expectedReversalDirection /
+  // expectedReactionDirection null outside a promoted contact and sets
+  // directionBias (published as tradeDirectionBias / expectedReactionDirection
+  // in the compact candidate). Take the first field that names a side.
+  const sideOf = (x) => {
+    const v = String(x ?? "").toUpperCase();
+    return ["LONG", "BULLISH", "BUY", "UP"].includes(v) ? "LONG" : ["SHORT", "BEARISH", "SELL", "DOWN"].includes(v) ? "SHORT" : null;
+  };
+  const watchFields = [
+    ["expectedReactionDirection", candidate?.expectedReactionDirection],
+    ["expectedReversalDirection", candidate?.expectedReversalDirection],
+    ["directionBias", candidate?.directionBias],
+    ["tradeDirectionBias", candidate?.tradeDirectionBias],
+    ["handoff.expectedReactionDirection", handoff?.expectedReactionDirection],
+  ];
+  const watchHit = watchFields.find(([, v]) => sideOf(v));
+  const engine26WatchSide = watchHit ? sideOf(watchHit[1]) : "NEUTRAL";
+  const engine26WatchSideSource = watchHit ? watchHit[0] : null;
   const engine18 = normalizeEngine18LocationContext({ engine18Record, g, evaluationTimeMs: now, config });
 
   // Owner rule 5: Engine 4 volume on a completed bar at/after the A++ pivot.
@@ -315,6 +331,7 @@ function core({
     zoneId,
     engine26Authorized: authorized,
     engine26WatchSide,
+    engine26WatchSideSource,
     episode: {
       episodeId: ep.episodeId,
       active: ep.active,
@@ -349,6 +366,8 @@ function core({
     pathTag,
     pathSubtype: direction !== "NEUTRAL" ? (b2?.subtype ?? null) : null,
     supportingPaths: direction !== "NEUTRAL" ? (b2?.supportingPaths ?? []) : [],
+    // Subtypes with fresh evidence in THIS evaluation (Sentinel #1); exemptions use only these.
+    currentPathSubtypes: direction !== "NEUTRAL" ? (b2?.currentSubtypes ?? []) : [],
     pathTagStatus: config.paths.status,
     grade,
     gradeBeforeConflicts: entry.cleanGrade,

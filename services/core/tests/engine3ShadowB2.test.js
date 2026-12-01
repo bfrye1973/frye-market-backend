@@ -10,11 +10,12 @@ import { ENGINE3_SHADOW_CONFIG } from "../logic/engine3/v6/engine3ShadowConfig.j
 import { normalizeEngine18LocationContext } from "../logic/engine3/v6/engine3ShadowEngine18Location.js";
 import { zoneGeometry } from "../logic/engine3/v6/trackEngine3ZoneEpisode.js";
 import { findRepeatedDefense, normalizeCompletedBars } from "../logic/engine3/v6/buildEngine3ShadowEvidence.js";
-import { lowerGrade } from "../logic/engine3/v6/resolveEngine3ShadowEntry.js";
+import { lowerGrade, resolveEngine3ShadowEntry } from "../logic/engine3/v6/resolveEngine3ShadowEntry.js";
 import { runEngine3ShadowCycle } from "../logic/engine3/v6/runEngine3ShadowCycle.js";
 import {
   M, az, walk, candidate, handoff, to5m, series, quiet, idx,
   NOV30, nov30, DEC1, dec1Rejection, dec1Defense, dec1Top, NOV24, nov24, Z, sweepRearm, momentum,
+  edgeHoldArrival, mirrorCase,
 } from "./engine3ShadowB2.fixtures.js";
 
 const atAz = (outs, day, hhmm) => outs.find((o) => o.now === az(day, hhmm) + 30000);
@@ -68,10 +69,11 @@ test("Nov 30 05:01 (fixture 4): SHORT 3 min after touching the top, top half = n
   assert.equal(o.position.now.position, "TOP_HALF");
   assert.equal(o.entryEligible, false);
   assert.notEqual(o.zoneLab.e3, "SHORT");
-  if (o.directionView.direction === "SHORT") {
-    assert.ok(o.entryEligibleReasons.includes("NO_SHORT_ABOVE_MIDLINE_TOP_HALF"));
-    assert.ok(o.entryEligibleReasons.includes("SHORT_NEEDS_MIN_TIME_IN_ZONE_OWNER_OPEN"));
-  }
+  // Sentinel #7b: unconditional: the call IS a SHORT and every SHORT rule says no.
+  assert.equal(o.directionView.direction, "SHORT");
+  assert.ok(o.entryEligibleReasons.includes("NO_SHORT_ABOVE_MIDLINE_TOP_HALF"));
+  assert.ok(o.entryEligibleReasons.includes("SHORT_NEEDS_MIN_TIME_IN_ZONE_OWNER_OPEN"));
+  assert.ok(o.entryEligibleReasons.includes("SHORT_NEEDS_10M_CLOSE_BELOW_MIDLINE_HOLDING"));
 });
 
 test("Nov 30 05:04-05:22 (fixture 2, owner rule 5): midline pullback that held = path C LONG A++ before price leaves", () => {
@@ -90,12 +92,33 @@ test("Nov 30 05:04-05:22 (fixture 2, owner rule 5): midline pullback that held =
   for (const o of outs.filter((x) => x.now > az(N30, "04:55") && x.now < az(N30, "05:30"))) assert.notEqual(o.zoneLab.e3, "SHORT", `${o.k}`);
 });
 
-test("owner rule 5: without Engine 4 volume on a completed bar the midline LONG is graded A, not A++", () => {
-  const outs = nov30Run(false);
-  const first = outs.find((o) => o.now > az(N30, "05:04") && o.now < az(N30, "05:23") && o.entryEligible);
-  assert.equal(first.pathSubtype, "MIDLINE");
-  assert.equal(first.grade, "A");
-  assert.equal(first.aPlusPlusVolume.confirmed, false);
+// Sentinel #7c: Engine 4 relVol varies by completed 5m bar, so the timing is tested.
+function nov30Vol(highBarStartHhmm, { forming = false } = {}) {
+  const { t0, b1 } = nov30();
+  const hi = az(N30, highBarStartHhmm) / 1000;
+  const e4 = (k, now) => {
+    // Engine 4 v2 publishes the latest COMPLETED 5m bar (start time, s); `forming` feeds the forming bar instead.
+    const start = Math.floor((now - (forming ? 0 : 300000)) / 300000) * 300;
+    return { engine4Volume: { relVol: start === hi ? 1.3 : 0.6, completedBarTimeSec: start, source: "TEST" } };
+  };
+  return walk({ b1, t0, from: idx(t0, N30, "04:50"), to: idx(t0, N30, "05:23"), zone: NOV30, extra: e4 }).outs
+    .filter((o) => o.now > az(N30, "05:04") && o.now < az(N30, "05:23") && o.entryEligible && o.pathSubtype === "MIDLINE");
+}
+test("owner rule 5 timing: A++ needs Engine 4 volume on a COMPLETED bar at/after the pivot; before the pivot or forming = A", () => {
+  // Pivot (pullback low) is the 05:08 bar, inside the 05:05-05:10 5m bar.
+  const onPivot = nov30Vol("05:05");
+  assert.ok(onPivot.length > 0);
+  for (const o of onPivot) assert.equal(o.grade, "A++", "high volume on the completed pivot bar, remembered");
+  const after = nov30Vol("05:10");
+  assert.equal(after[0].grade, "A", "first eligible minute: the 05:10-05:15 bar is not complete yet");
+  assert.ok(after.some((o) => o.grade === "A++"), "A++ once that bar completes");
+  for (const o of nov30Vol("05:00")) assert.equal(o.grade, "A", "volume before the pivot does not count");
+  for (const o of nov30Vol("05:10", { forming: true })) {
+    if (o.now < az(N30, "05:15")) assert.equal(o.grade, "A", "a forming bar never counts");
+  }
+  const none = nov30Run(false).find((o) => o.now > az(N30, "05:04") && o.now < az(N30, "05:23") && o.entryEligible);
+  assert.equal(none.grade, "A");
+  assert.equal(none.aPlusPlusVolume.confirmed, false);
 });
 
 test("Nov 30 07:13-07:28 (fixture 3): chop at the zone top = no call, direction stays NEUTRAL, no flip-flops", () => {
@@ -151,30 +174,106 @@ test("Dec 1 07:00-08:30 directive case: WAIT while outside, then REJECTION / no 
   assert.equal(atAz(outs, D1, "08:10").edgeStory.htfRejection.h1, true, "1h red rejection candle seen once completed");
 });
 
-test("owner update 07:47 (C)+(A): multi-test defense at the zone top with an Engine 26 SHORT conflict = LONG grade B, eligible within tolerance", () => {
+let defenseCache = null;
+function defenseRun() {
+  if (defenseCache) return defenseCache;
   const { t0, b1 } = dec1Defense();
   const b5 = to5m(b1);
   const cand = candidate(DEC1, { expectedReactionDirection: "SHORT" });
-  const warm = walk({ b1, b5, t0, from: 1, to: idx(t0, D1, "07:00"), zone: DEC1, cand, step: 60 });
-  const { outs } = walk({ b1, b5, t0, from: idx(t0, D1, "07:01"), to: idx(t0, D1, "08:00"), zone: DEC1, cand, state: warm.state });
+  // Sentinel #7a: every minute from the start, like live.
+  defenseCache = walk({ b1, b5, t0, from: 1, to: idx(t0, D1, "08:20"), zone: DEC1, cand }).outs;
+  return defenseCache;
+}
+test("owner update 07:47 (C)+(A): multi-test defense at the zone top with an Engine 26 SHORT conflict = LONG grade B, eligible within tolerance", () => {
+  const outs = defenseRun().filter((o) => o.now > az(D1, "07:00"));
   const elig = outs.filter((o) => o.entryEligible);
   assert.ok(elig.length > 0);
-  const rd = elig.find((o) => o.evidence.candidates.LONG.some((c) => c.subtype === "REPEATED_DEFENSE"));
-  assert.ok(rd, "repeated defense evidence present on an eligible LONG");
+  const rd = elig.find((o) => o.currentPathSubtypes.includes("REPEATED_DEFENSE"));
+  assert.ok(rd, "repeated defense evidence current on an eligible LONG");
   const c = rd.evidence.candidates.LONG.find((x) => x.subtype === "REPEATED_DEFENSE");
   assert.ok(c.metrics.tests >= 3);
-  assert.ok(Math.abs(c.metrics.level - 7372.25) <= 3);
+  assert.ok(Math.abs(c.metrics.level - 7373.5) <= 3);
   for (const o of elig) {
     assert.equal(o.zoneLab.e3, "LONG");
     assert.equal(o.grade, "B");
     assert.ok(o.gradeConflicts.includes("ENGINE26_WATCH_SIDE_OPPOSITE"));
     assert.ok(o.asOf > DEC1.high && o.asOf <= DEC1.high + 0.15 * (DEC1.high - DEC1.low), "within the 15% tolerance");
+    // Sentinel #1: the exemption's evidence is from THIS evaluation.
     assert.ok(["RETEST", "EDGE_HOLD", "REPEATED_DEFENSE"].includes(o.pathSubtype));
+    assert.ok(o.currentPathSubtypes.includes(o.pathSubtype), `${o.k} stale ${o.pathSubtype}`);
   }
   // Inside the zone the clean grade is A; the Engine 26 conflict lowers it to B.
-  const inside = outs.find((o) => o.directionView.direction === "LONG" && o.position.now.position === "TOP_HALF");
+  const inside = defenseRun().find((o) => o.directionView.direction === "LONG" && o.position.now.position === "TOP_HALF");
   assert.equal(inside.gradeBeforeConflicts, "A");
   assert.equal(inside.grade, "B");
+});
+
+test("Sentinel #1 regression: a stale REPEATED_DEFENSE tag never unlocks the edge exception for a later path B call (07:43-07:44)", () => {
+  const outs = defenseRun();
+  for (const hhmm of ["07:43", "07:44"]) {
+    const o = atAz(outs, D1, hhmm);
+    assert.ok(o.asOf > DEC1.high, "price is in the band, above the zone");
+    assert.equal(o.entryEligible, false, hhmm);
+    assert.ok(!o.currentPathSubtypes.includes("REPEATED_DEFENSE"));
+    assert.ok(o.entryEligibleReasons.includes("PRICE_OUTSIDE_ZONE_TOLERANCE_IS_TOUCH_ONLY"));
+  }
+  for (const o of outs) if (o.entryEligible && o.asOf > DEC1.high) assert.ok(o.currentPathSubtypes.includes(o.pathSubtype), `${o.k}`);
+});
+
+test("Sentinel #3b + #4 regression: price rallying up through the level is not a test; REPEATED_DEFENSE obeys §2C (unknown approach)", () => {
+  const { t0, b1 } = dec1Defense({ fromInside: true });
+  const outs = walk({ b1, b5: to5m(b1), t0, from: 1, to: idx(t0, D1, "08:00"), zone: DEC1 }).outs;
+  const first = outs.find((o) => o.directionView.direction !== "NEUTRAL");
+  assert.ok(first.now > az(D1, "03:00"), "needs the 3rd real dip (Dec 1 03:00), not the 12:25 arrival rally");
+  assert.equal(first.pathSubtype, "REPEATED_DEFENSE");
+  assert.equal(first.episode.approachSide, "UNKNOWN");
+  const farBand = DEC1.high - 0.15 * (DEC1.high - DEC1.low);
+  for (const o of outs) {
+    if (o.directionView.direction === "LONG" && o.episode.approachSide !== "ABOVE" && o.asOf >= farBand) {
+      assert.equal(o.entryEligible, false, `${o.k}`);
+      assert.ok(o.entryEligibleReasons.includes("NO_LONG_INTO_TOP_OF_ZONE_FROM_BELOW"));
+    }
+  }
+});
+
+test("Sentinel #3a/#3b/#3c regression (unit): recovery bars must be complete; dips only from above; a close below the level resets", () => {
+  const g = zoneGeometry(DEC1);
+  const cfg = ENGINE3_SHADOW_CONFIG.repeatedDefense;
+  const t0 = az(D1, "00:00");
+  const bar = (i, o, h, l, c) => ({ startMs: t0 + i * 300000, closeTimeMs: t0 + (i + 1) * 300000, open: o, high: h, low: l, close: c });
+  const up = (i) => bar(i, 7377, 7378, 7376, 7377.5);
+  const dip = (i) => bar(i, 7376, 7377, 7372, 7375.5);
+  const rec = (i) => bar(i, 7375.5, 7378, 7375, 7377.5);
+  const seq = [up(0), dip(1), rec(2), rec(3), up(4), dip(5), rec(6), rec(7), up(8), dip(9), rec(10), rec(11)];
+  const now = seq.at(-1).closeTimeMs;
+  assert.equal(findRepeatedDefense(seq, g, now, cfg).tests.length, 3);
+  // (a) the newest dip with 0 or 1 recovery bars does not count yet.
+  assert.equal(findRepeatedDefense(seq.slice(0, 10), g, seq[9].closeTimeMs, cfg), null);
+  assert.equal(findRepeatedDefense(seq.slice(0, 11), g, seq[10].closeTimeMs, cfg), null);
+  // (b) a rally from below through the level is not a test.
+  // bar 1 trades through the level band (low 7371 within 3 pts) on the way UP from below: old code counted it.
+  const fromBelow = [bar(0, 7368, 7371, 7367.5, 7370.5), bar(1, 7370.5, 7377, 7371, 7376), rec(2), rec(3), ...seq.slice(4)];
+  assert.equal(findRepeatedDefense(fromBelow, g, now, cfg), null);
+  // (c) a completed 5m close below the level (failed defense) resets the count.
+  const failed = [...seq.slice(0, 8), bar(8, 7376, 7377, 7369, 7371), ...seq.slice(8)];
+  const f = findRepeatedDefense(failed.map((b, i) => ({ ...b, startMs: t0 + i * 300000, closeTimeMs: t0 + (i + 1) * 300000 })), g, t0 + failed.length * 300000, cfg);
+  assert.equal(f, null);
+});
+
+test("Sentinel #2 regression: the arrival 5m bar (opened before the visit) is never a held retest; a later in-visit retest is", () => {
+  const { t0, b1 } = edgeHoldArrival();
+  const outs = walk({ b1, t0, from: 78, to: b1.length - 1, zone: DEC1 }).outs;
+  const visitStart = az(D1, "07:22");
+  for (const o of outs.filter((x) => x.now < az(D1, "07:35"))) {
+    assert.ok(!(o.evidence?.candidates?.LONG ?? []).some((c) => c.subtype === "EDGE_HOLD"), `${o.k}`);
+    assert.equal(o.entryEligible, false, `${o.k}`);
+  }
+  const hold = outs.find((o) => o.entryEligible);
+  assert.ok(hold && hold.now >= az(D1, "07:35"));
+  assert.equal(hold.pathSubtype, "EDGE_HOLD");
+  assert.equal(Date.parse(hold.episode.startedAt), visitStart);
+  // 30m buckets must lie entirely inside the visit: none here (visit started 07:22).
+  for (const o of outs) for (const c of o.evidence?.candidates?.LONG ?? []) if (c.subtype === "EDGE_HOLD") assert.notEqual(c.metrics.timeframe, "30m");
 });
 
 test("repeated defense never counts Engine 18 DEFENDED tags or Engine 4 volume (Engine 3's own 5m price evidence only)", () => {
@@ -285,7 +384,7 @@ test("owner rule 4: SHORT only after min time in zone AND below the midline hold
 });
 
 test("symmetry: mirrored bars give mirrored directions; with owner rule 4 timing set to 0 eligibility mirrors too", () => {
-  const cfg = { ...ENGINE3_SHADOW_CONFIG, entry: { ...ENGINE3_SHADOW_CONFIG.entry, shortMinTimeInZoneMs: 0, shortBelowMidlineHoldCloses1m: 0 } };
+  const cfg = { ...ENGINE3_SHADOW_CONFIG, entry: { ...ENGINE3_SHADOW_CONFIG.entry, shortRuleEnabled: false } };
   for (const make of [() => momentum(), () => sweepRearm()]) {
     const { t0, b1 } = make();
     const m = b1.map((b) => ({ time: b.time, open: 2 * Z.midline - b.open, high: 2 * Z.midline - b.low, low: 2 * Z.midline - b.high, close: 2 * Z.midline - b.close }));
@@ -302,6 +401,98 @@ test("symmetry: mirrored bars give mirrored directions; with owner rule 4 timing
 });
 
 // ---------------------------------------------------------------- safety
+test("Sentinel #7d symmetry: mirrored MIDLINE, EDGE_HOLD and REPEATED_DEFENSE cases give mirrored calls, paths and grades", () => {
+  const cfg = { ...ENGINE3_SHADOW_CONFIG, entry: { ...ENGINE3_SHADOW_CONFIG.entry, shortRuleEnabled: false } };
+  const flip = { LONG: "SHORT", SHORT: "LONG", NEUTRAL: "NEUTRAL" };
+  const cases = [
+    { name: "MIDLINE", make: nov30, zone: NOV30, from: (t0) => idx(t0, N30, "04:50"), to: (t0) => idx(t0, N30, "05:30"), want: "MIDLINE" },
+    { name: "EDGE_HOLD", make: edgeHoldArrival, zone: DEC1, from: () => 78, to: (t0, b1) => b1.length - 1, want: "EDGE_HOLD" },
+    { name: "REPEATED_DEFENSE", make: () => dec1Defense(), zone: DEC1, from: () => 1, to: (t0) => idx(t0, D1, "08:00"), want: "REPEATED_DEFENSE", step: 60, minute: (t0) => idx(t0, D1, "07:00") },
+  ];
+  for (const c of cases) {
+    const { t0, b1 } = c.make();
+    const m = mirrorCase(b1, c.zone);
+    const run = (bars, zone) => {
+      if (!c.step) return walk({ b1: bars, t0, from: c.from(t0), to: c.to(t0, b1), zone, config: cfg }).outs;
+      const warm = walk({ b1: bars, t0, from: c.from(t0), to: c.minute(t0), zone, config: cfg, step: c.step });
+      return walk({ b1: bars, t0, from: c.minute(t0) + 1, to: c.to(t0, b1), zone, config: cfg, state: warm.state }).outs;
+    };
+    const a = run(b1, c.zone), b = run(m.b1, m.zone);
+    for (let i = 0; i < a.length; i++) {
+      assert.equal(b[i].directionView.direction, flip[a[i].directionView.direction], `${c.name} k=${a[i].k}`);
+      assert.equal(b[i].pathSubtype, a[i].pathSubtype, `${c.name} k=${a[i].k}`);
+      assert.equal(b[i].entryEligible, a[i].entryEligible, `${c.name} k=${a[i].k}`);
+      assert.equal(b[i].grade, a[i].grade, `${c.name} k=${a[i].k}`);
+    }
+    assert.ok(a.some((o) => o.currentPathSubtypes.includes(c.want)), `${c.name} case is not vacuous`);
+  }
+});
+
+test("Sentinel #5 regression (unit): SHORT needs a COMPLETED 10m close below the midline inside the visit (owner §7.4 locked)", () => {
+  const g = zoneGeometry(Z);
+  const t0 = az("2026-11-02", "08:00");
+  const mk = (closes) => closes.map((c, i) => ({ startMs: t0 + i * M, closeTimeMs: t0 + (i + 1) * M, open: c, high: c + 0.25, low: c - 0.25, close: c }));
+  const ep = (n, price) => ({ active: true, startedAtMs: t0, timeInEpisodeMs: n * M + 30000, asOfPrice: price, priceInsideBandNow: true, farEdgeBreachNow: false, approachSide: "BELOW", positionNow: { position: "BOTTOM_HALF" }, lastFarEdgeBreachAtMs: null });
+  const reducer = { direction: "SHORT", path: "A", subtype: "MATURE_5M_CONTROL", establishedAtMs: t0 + 60000, lastSupportCloseMs: t0 + 11 * M, currentSubtypes: ["MATURE_5M_CONTROL"] };
+  const run = (closes, price) => resolveEngine3ShadowEntry({ authorized: true, ep: ep(closes.length, price), g, reducer, visit1m: mk(closes), evaluationTimeMs: t0 + closes.length * M + 30000 });
+  // 12 min in the zone, last 2 completed 1m closes below the midline, but the 10m bar closed ABOVE it: blocked.
+  const a = run([...Array(9).fill(7025), 7024, 7018, 7017], 7017);
+  assert.ok(a.blockers.includes("SHORT_NEEDS_10M_CLOSE_BELOW_MIDLINE_HOLDING"));
+  // The completed 08:00-08:10 bar closes below the midline: allowed.
+  const b = run([...Array(8).fill(7025), 7019, 7018, 7017, 7016], 7016);
+  assert.ok(!b.blockers.includes("SHORT_NEEDS_10M_CLOSE_BELOW_MIDLINE_HOLDING"), b.blockers.join(","));
+  assert.equal(b.entryEligible, true);
+  // Price back above the midline: blocked again.
+  assert.ok(run([...Array(8).fill(7025), 7019, 7018, 7017, 7016], 7021).blockers.includes("SHORT_NEEDS_10M_CLOSE_BELOW_MIDLINE_HOLDING"));
+  assert.equal(ENGINE3_SHADOW_CONFIG.htf.shortMidlineCloseTimeframeMs, 10 * M);
+  assert.equal(ENGINE3_SHADOW_CONFIG.pathC.aPlusPlusMinRelVol, 1.0);
+});
+
+test("Sentinel #6 + #1 regression (unit): no LONG below the midline via the MIDLINE tag; exemptions need current evidence", () => {
+  const g = zoneGeometry(Z);
+  const t0 = az("2026-11-02", "08:00");
+  const ep = (price, approachSide = "ABOVE") => ({ active: true, startedAtMs: t0, timeInEpisodeMs: 20 * M, asOfPrice: price, priceInsideBandNow: true, farEdgeBreachNow: false, approachSide, positionNow: { position: "MIDLINE_BAND" }, lastFarEdgeBreachAtMs: null });
+  const r = (price, extra, approachSide) => resolveEngine3ShadowEntry({ authorized: true, ep: ep(price, approachSide), g,
+    reducer: { direction: "LONG", path: "C", establishedAtMs: t0 + M, lastSupportCloseMs: t0 + 19 * M, ...extra }, evaluationTimeMs: t0 + 20 * M });
+  assert.ok(r(7018, { subtype: "MIDLINE", currentSubtypes: ["MIDLINE"] }).blockers.includes("NO_LONG_BELOW_MIDLINE_BOTTOM_HALF"));
+  assert.equal(r(7021, { subtype: "MIDLINE", currentSubtypes: ["MIDLINE"] }).entryEligible, true);
+  // Edge exception only while the evidence is current.
+  assert.equal(r(7043, { subtype: "EDGE_HOLD", currentSubtypes: ["EDGE_HOLD"] }).entryEligible, true);
+  assert.ok(r(7043, { subtype: "EDGE_HOLD", currentSubtypes: [] }).blockers.includes("PRICE_OUTSIDE_ZONE_TOLERANCE_IS_TOUCH_ONLY"));
+  assert.ok(r(7043, { subtype: "REPEATED_DEFENSE", currentSubtypes: ["MOMENTUM_1M"] }).blockers.includes("PRICE_OUTSIDE_ZONE_TOLERANCE_IS_TOUCH_ONLY"));
+  // §2C applies to REPEATED_DEFENSE: unknown approach near the top is blocked.
+  assert.ok(r(7036, { subtype: "REPEATED_DEFENSE", currentSubtypes: ["REPEATED_DEFENSE"] }, "UNKNOWN").blockers.includes("NO_LONG_INTO_TOP_OF_ZONE_FROM_BELOW"));
+});
+
+test("Sentinel #8 regression: the Engine 26 watch side is read from directionBias when the expected-direction fields are null (live shape)", () => {
+  const { t0, b1 } = nov30();
+  const cand = candidate(NOV30, { expectedReversalDirection: null, expectedReactionDirection: null, directionBias: "SHORT" });
+  const outs = walk({ b1, t0, from: idx(t0, N30, "04:50"), to: idx(t0, N30, "05:20"), zone: NOV30, cand }).outs;
+  const o = outs.find((x) => x.entryEligible && x.pathSubtype === "MIDLINE");
+  assert.equal(o.engine26WatchSide, "SHORT");
+  assert.equal(o.engine26WatchSideSource, "directionBias");
+  assert.ok(o.gradeConflicts.includes("ENGINE26_WATCH_SIDE_OPPOSITE"));
+  assert.equal(o.grade, "B", "A (no volume) lowered one step");
+  const neutralFirst = walk({ b1, t0, from: idx(t0, N30, "05:15"), to: idx(t0, N30, "05:15"), zone: NOV30,
+    cand: candidate(NOV30, { expectedReactionDirection: "NEUTRAL", tradeDirectionBias: "LONG" }) }).outs[0];
+  assert.equal(neutralFirst.engine26WatchSide, "LONG");
+  assert.equal(neutralFirst.engine26WatchSideSource, "tradeDirectionBias");
+});
+
+test("Sentinel #9 regression: no stored direction is published while Engine 26 has not authorized", () => {
+  const { t0, b1 } = nov30();
+  const { outs, state } = walk({ b1, t0, from: idx(t0, N30, "04:50"), to: idx(t0, N30, "05:15"), zone: NOV30 });
+  assert.equal(outs.at(-1).directionView.direction, "LONG");
+  const r = buildEngine3Shadow({
+    engine26LocationCandidate: candidate(NOV30), engine26ReactionHandoff: handoff({ authorizeEngine3Evaluation: false }),
+    bars1m: b1, bars5m: to5m(b1), evaluationTimeMs: outs.at(-1).now + 60000, priorState: state,
+  }).output;
+  assert.equal(r.engine26Authorized, false);
+  assert.equal(r.directionView.direction, "NEUTRAL");
+  assert.equal(r.entryEligible, false);
+  assert.equal(r.zoneLab.e3, "NEUTRAL");
+});
+
 test("no lookahead: appending future bars never changes any output", () => {
   const { t0, b1 } = momentum();
   const future = series(t0 + b1.length * M, b1.at(-1).close, [6950, 6900, 7100, 7200, 6800]);

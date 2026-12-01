@@ -31,6 +31,7 @@ export function emptyReducerState(episodeId = null) {
     path: null,
     subtype: null,
     supportingPaths: [],
+    currentSubtypes: [],
     anchor: null,
     pivotStartMs: null,
     establishedAtMs: null,
@@ -49,6 +50,11 @@ export function emptyReducerState(episodeId = null) {
 function pick(cands, precedence) {
   const order = (p) => { const i = precedence.indexOf(p); return i < 0 ? 99 : i; };
   return [...cands].sort((a, b) => order(a.path) - order(b.path) || b.latestEvidenceCloseMs - a.latestEvidenceCloseMs)[0];
+}
+
+// Subtypes with a candidate in THIS evaluation whose evidence is recent.
+function currentSubtypesOf(cands, now, config) {
+  return [...new Set(cands.filter((c) => now - c.latestEvidenceCloseMs <= config.entry.staleAfterMs).map((c) => c.subtype))].sort();
 }
 
 export function reduceEngine3ShadowDirection({
@@ -100,7 +106,7 @@ export function reduceEngine3ShadowDirection({
 
     if (withdraw.length) {
       Object.assign(s, {
-        direction: "NEUTRAL", path: null, subtype: null, supportingPaths: [], anchor: null,
+        direction: "NEUTRAL", path: null, subtype: null, supportingPaths: [], anchor: null, currentSubtypes: [],
         establishedAtMs: null, establishedBarCloseMs: null, gradePendingOwner: false,
         withdrawnBarCloseMs: latest, withdrawReason: withdraw[0], directionChanges: s.directionChanges + 1,
       });
@@ -108,6 +114,10 @@ export function reduceEngine3ShadowDirection({
       reasonCodes.push("DIRECTION_WITHDRAWN_TO_NEUTRAL", ...withdraw);
     } else {
       const same = cands[D] ?? [];
+      // Sentinel #1: publish the path of THIS evaluation's evidence. With no
+      // same-direction candidate now, the old tag stays for display only and
+      // currentSubtypes is empty (no exemption can use it).
+      s.currentSubtypes = currentSubtypesOf(same, now, config);
       if (same.length) {
         const best = pick(same, config.paths.precedence);
         s.lastSupportCloseMs = Math.max(num(s.lastSupportCloseMs) ?? -Infinity, ...same.map((c) => c.latestEvidenceCloseMs));
@@ -122,14 +132,15 @@ export function reduceEngine3ShadowDirection({
             observed5mAtEstablish: evidence.observed5m ?? null });
           rearmedNow = true;
           reasonCodes.push("REARMED_AFTER_FAR_EDGE_BREACH");
-        } else if (!needsRearm && best.path !== s.path && config.paths.precedence.indexOf(best.path) < config.paths.precedence.indexOf(s.path)) {
-          // A stronger path now agrees (e.g. A then C): same signal, re-tagged.
+        } else if (!needsRearm && (best.path !== s.path || best.subtype !== s.subtype)) {
+          // Same signal, re-tagged to the evidence present now (e.g. A then C,
+          // or REPEATED_DEFENSE gone and only B left).
           Object.assign(s, { path: best.path, subtype: best.subtype, pivotStartMs: best.pivotStartMs ?? s.pivotStartMs ?? null, gradePendingOwner: best.gradePendingOwner === true });
-          reasonCodes.push("PATH_UPGRADED_SAME_SIGNAL");
+          reasonCodes.push("PATH_RETAGGED_SAME_SIGNAL");
         }
         reasonCodes.push("DIRECTION_SUPPORTED");
       } else {
-        reasonCodes.push("DIRECTION_HELD_NO_NEW_SUPPORT");
+        reasonCodes.push("DIRECTION_HELD_NO_NEW_SUPPORT", "PATH_TAG_NOT_CURRENT");
       }
     }
   } else {
@@ -154,6 +165,7 @@ export function reduceEngine3ShadowDirection({
         epoch: s.epoch + 1, withdrawReason: null, gradePendingOwner: best.gradePendingOwner === true,
         observed5mAtEstablish: evidence.observed5m ?? null,
         directionChanges: s.directionChanges + 1,
+        currentSubtypes: currentSubtypesOf(list, now, config),
       });
       establishedNow = true;
       reasonCodes.push("DIRECTION_ESTABLISHED", `PATH_${best.path}_${best.subtype}`);

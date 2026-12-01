@@ -124,12 +124,12 @@ export const ENGINE3_SHADOW_CONFIG = Object.freeze({
     // Owner rule 5: A++ also needs Engine 4 volume on a completed bar at/after
     // the pivot. Missing volume = grade A with a pending reason (never blocks
     // direction; Engine 4 stays its own gate downstream).
-    aPlusPlusMinRelVol: 1.0,         // owner §7 (relVol >= 1.0); volume floor still OWNER-OPEN
+    aPlusPlusMinRelVol: 1.0,         // OWNER_LOCKED (§7, Nov 30: relVol >= 1.0). The "2 cycles" part is NOT built here (Engine 4's own rule).
     // Owner update Dec 1 07:47 (B): a HELD zone-top retest on a completed 5m or
     // 30m bar = LONG via path C (mirror: held bottom retest = SHORT). Held =
     // the bar tested the edge (low within the tolerance band above the top, or
     // at most retestMaxDepthPctOfWidth back inside) and CLOSED at/above the top.
-    edgeHoldTimeframesMs: Object.freeze([5 * 60000, 30 * 60000]), // owner (5m / 30m)
+    edgeHoldTimeframesMs: Object.freeze([5 * 60000, 30 * 60000]), // owner 07:47 (5m / 30m); the last entry is the 30m bucket
     edgeHoldLookbackMs: 90 * 60 * 1000, // PREREG_B2 (untuned)
     edgeHoldMinCloseLocation: 0.6,      // PREREG_B2 (close in the upper 40% of the bar)
   }),
@@ -147,6 +147,18 @@ export const ENGINE3_SHADOW_CONFIG = Object.freeze({
     recoveryBars5m: 2,
     minRecoveryPts: 1,
     latestTestMaxAgeMs: 60 * 60 * 1000, // the latest test must be recent (and in this visit)
+  }),
+
+  // Higher-timeframe candles aggregated from completed 1m bars.
+  htf: Object.freeze({
+    minCoverage: 0.9, // PREREG_B2 (a bucket needs 90% of its 1m bars)
+    // Owner directive Dec 1 rule 2: 30m / 1h rejection candles (evidence only).
+    edgeStoryRejectionTimeframes: Object.freeze([
+      Object.freeze({ label: "m30", ms: 30 * 60000 }),
+      Object.freeze({ label: "h1", ms: 60 * 60000 }),
+    ]),
+    // Owner §7.4 (LOCKED Nov 30): SHORT needs a 10m close below the midline.
+    shortMidlineCloseTimeframeMs: 10 * 60000,
   }),
 
   // Owner directive Dec 1 rule 2: the edge story (failed breakout/breakdown).
@@ -176,7 +188,12 @@ export const ENGINE3_SHADOW_CONFIG = Object.freeze({
     edgeRetestMaxBeyondPctOfWidth: 0.15, // owner Dec 1 07:47 ("eligible within tolerance")
     // Owner §7.4 mirror (Lead B2): no SHORT above the midline, no LONG below it.
     halfGateEnabled: true,
-    halfGateExemptPathCSubtypes: Object.freeze(["MIDLINE", "RETEST", "EDGE_HOLD"]), // PENDING_OWNER (SWEEP_REARM not exempt)
+    // Sentinel #6: MIDLINE is NOT exempt (owner §7: the LONG holds at or above
+    // the midline). Edge subtypes sit at the edges. SWEEP_REARM not exempt (PENDING_OWNER).
+    halfGateExemptPathCSubtypes: Object.freeze(["RETEST", "EDGE_HOLD"]),
+    // Sentinel #4: §2C exemptions are their own list. REPEATED_DEFENSE is NOT
+    // exempt; EDGE_HOLD already needs an approach from the near side.
+    farEdgeExemptPathCSubtypes: Object.freeze(["RETEST", "EDGE_HOLD"]),
     // Owner §2C (Lead B2 reading, PENDING_OWNER): no LONG near the top edge
     // after coming from below; no SHORT near the bottom edge after coming from above.
     farEdgeNoEntryPctOfWidth: 0.15,
@@ -186,7 +203,9 @@ export const ENGINE3_SHADOW_CONFIG = Object.freeze({
     // the midline and holding. OWNER-OPEN: none / 10 / 20 min not chosen yet.
     shortRuleEnabled: true,
     shortMinTimeInZoneMs: 10 * 60 * 1000, // OWNER_OPEN (default 10 min)
-    shortBelowMidlineHoldCloses1m: 2,     // PREREG_B2 (completed 1m closes below the midline)
+    // "Below the midline and holding" = the latest completed 10m bar inside the
+    // visit closed below the midline (htf.shortMidlineCloseTimeframeMs, OWNER_LOCKED
+    // §7.4 Nov 30) and the as-of price is at/below the midline.
     shortRuleExemptPathCSubtypes: Object.freeze(["RETEST"]), // break-retest below the zone
     // Owner update Dec 1 07:47 (A): a conflict with Engine 26's watch side or
     // Engine 18's sweep state LOWERS the grade one step (A++ -> A -> B); it
