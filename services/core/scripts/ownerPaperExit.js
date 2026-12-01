@@ -16,7 +16,7 @@ const args = Object.fromEntries(process.argv.slice(2).map((a) => {
 const base = `http://127.0.0.1:${process.env.PORT || 10000}`;
 
 async function minuteBars() {
-  const r = await fetch(`${base}/api/v1/futures/ohlc?symbol=ES&tf=1m&limit=1500`, { headers: { accept: "application/json" } });
+  const r = await fetch(`${base}/api/v1/futures/ohlc?symbol=ES&timeframe=1m&limit=1500`, { headers: { accept: "application/json" } });
   if (!r.ok) throw new Error(`ohlc ${r.status}`);
   const j = await r.json();
   const rows = Array.isArray(j) ? j : j.bars || [];
@@ -32,6 +32,17 @@ async function main() {
   });
   console.log(JSON.stringify({ dryRun: !args.execute, ...out }, null, 2));
   if (!out.ok) process.exit(1);
+  const bars = await minuteBars();
+  const last = bars[bars.length - 1];
+  const lock = out.summary.lockStopPreview;
+  if (lock != null && last) {
+    const crossed = trade.direction === "SHORT" ? last.high >= lock : last.low <= lock;
+    console.log(`\n50% lock stop on the remaining contracts after this exit: ${lock}. Last 1m bar high/low: ${last.high}/${last.low}.`);
+    if (crossed) {
+      console.log("WARNING: price is already at/through that lock stop. The next lifecycle cycle would close the remaining contracts.");
+      if (args.execute && !args["accept-lock-exit"]) { console.error("Refusing to execute. Re-run with --accept-lock-exit if that is what you want."); process.exit(1); }
+    }
+  }
   if (!args.execute) { console.log("\nDry run only. Add --execute to record it."); return; }
   const secret = process.env.ENGINE8_ADMIN_SECRET;
   if (!secret) { console.error("ENGINE8_ADMIN_SECRET not set (run in the Render Shell)."); process.exit(1); }

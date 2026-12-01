@@ -72,3 +72,10 @@ test("barAt matches the minute containing the time", () => {
   assert.equal(barAt(BARS, Date.parse("2026-12-01T15:56:59Z")).high, 7422);
   assert.equal(barAt(BARS, Date.parse("2026-12-01T15:55:59Z")), null);
 });
+
+test("block is required, observed-at needs a timezone, lock preview is 50% of best move", () => {
+  assert.ok(go({ blockId: null }).errors.includes("BLOCK_REQUIRED"));
+  assert.ok(go({ observedAt: "2026-12-01T15:56:20" }).errors.includes("OBSERVED_AT_NEEDS_TIMEZONE"));
+  assert.equal(go({ observedAt: "2026-12-01T08:56:20-07:00" }).ok, true);
+  assert.equal(go().summary.lockStopPreview, 7387); // best 7422 - 7352 = 70 -> +35
+});

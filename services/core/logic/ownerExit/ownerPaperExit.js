@@ -36,6 +36,20 @@ export function planBlocks(trade) {
 }
 
 /** Minute bar containing observedAtMs; bars: [{timeMs, high, low}] (timeMs = bar open). */
+/** 50% profit-lock stop the lifecycle job will use once BLOCK_1 is out (preview only). */
+export function previewLockStop({ direction, entryPrice, bars, entryMs, uptoMs }) {
+  let best = 0;
+  for (const b of bars || []) {
+    if (entryMs != null && b.timeMs < entryMs) continue;
+    if (uptoMs != null && b.timeMs > uptoMs) continue;
+    best = Math.max(best, direction === "SHORT" ? entryPrice - b.low : b.high - entryPrice);
+  }
+  const lock = Math.max(0, best * 0.5);
+  return direction === "SHORT"
+    ? Math.ceil((entryPrice - lock) / TICK - 1e-9) * TICK
+    : Math.floor((entryPrice + lock) / TICK + 1e-9) * TICK;
+}
+
 export function barAt(bars, observedAtMs) {
   return (bars || []).find((b) => observedAtMs >= b.timeMs && observedAtMs < b.timeMs + 60_000) || null;
 }
@@ -68,6 +82,8 @@ export function buildOwnerExit({ trade, blockId, quantity, price, observedAt, ba
   if (block && exitedBlocks(trade).has(block.blockId)) errors.push("BLOCK_ALREADY_EXITED");
   if (block && qty !== block.contracts) errors.push("QUANTITY_MUST_MATCH_BLOCK");
 
+  if (!blockId) errors.push("BLOCK_REQUIRED");
+  if (observedAt && !/(Z|[+-]\d{2}:?\d{2})$/i.test(String(observedAt).trim())) errors.push("OBSERVED_AT_NEEDS_TIMEZONE");
   if (obsMs == null) errors.push("OBSERVED_AT_REQUIRED");
   else {
     if (entryMs != null && obsMs <= entryMs) errors.push("OBSERVED_BEFORE_ENTRY");
@@ -116,6 +132,9 @@ export function buildOwnerExit({ trade, blockId, quantity, price, observedAt, ba
       price: px,
       pointsPerContract: points,
       remainingAfter,
+      lockStopPreview: block?.blockId === "BLOCK_1" && entryPrice != null
+        ? previewLockStop({ direction, entryPrice, bars, entryMs, uptoMs: nowMs })
+        : null,
     },
   };
 }
