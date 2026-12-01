@@ -29,6 +29,9 @@ Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged 
 - First use: P1 of the Nov 30 20:01 LONG (3 MES @ 7352) at 7421, observed Dec 1 08:56 AZ.
 - Lifecycle job bar window raised 720 → 4000: it had stopped managing overnight trades after 12 h (INSUFFICIENT_1M_BAR_COVERAGE since Dec 1 15:03Z).
 
+## PAPER $ fix (PR pending)
+- Journal valued Strategy 1 PAPER trades at $1/pt (Engine 8 tickets carry no dollarsPerPoint) and the frontend open-P&L at ES $50/pt. Fix: Strategy 1 PAPER futures = MES $5/pt in the journal (new trades + one-time repair script `scripts/repairStrategy1PaperDollars.js`). Points unchanged.
+
 ## Waiting on the owner
 - PR #423: save Nov 24–27 evidence before ~Dec 7 (Replay snapshots expire after 14 days).
 - PRs #421 (master plan docs) and #424 (Engine 8 passover + CLAUDE.md roles): merge OK.
