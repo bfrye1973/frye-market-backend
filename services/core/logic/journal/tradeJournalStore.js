@@ -1479,7 +1479,17 @@ export function repairStrategy1PaperDollars(trade) {
     }
   }
   updateSummary(trade);
+  for (const event of Array.isArray(trade.events) ? trade.events : []) {
+    if (toUpper(event?.eventType) === "TRADE_CLOSED") {
+      if ("realizedPnL" in event) event.realizedPnL = trade.summary.realizedPnL ?? null;
+      if ("realizedR" in event) event.realizedR = trade.summary.realizedR ?? null;
+    }
+  }
   return { changed: true, before, after: toNumberOrNull(trade?.summary?.realizedPnL) };
+}
+
+export function strategy1PaperJournalFile() {
+  return JOURNAL_FILE;
 }
 
 export function repairStrategy1PaperDollarsInJournal({ execute = false } = {}) {

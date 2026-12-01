@@ -63,3 +63,19 @@ test("journal repair: dry run changes nothing, execute writes only Strategy 1 PA
   assert.equal(after[1].summary.realizedPnL, 69, "REAL trade untouched");
   assert.equal(store.repairStrategy1PaperDollarsInJournal({ execute: true }).repaired, 0);
 });
+
+test("closed multi-contract trade: events, allocations, summary and TRADE_CLOSED totals repaired", () => {
+  const t = s1Trade({ status: "CLOSED", direction: "SHORT", qty: { originalQty: 3, remainingQty: 0 }, events: [
+    { eventType: "ENTRY_FILLED", fillQuantity: 3, pnlBasis: "EQUITY_SHARE" },
+    { eventType: "BLOCK_1_EXIT", blockId: "BLOCK_1", qtyClosed: 1, eventRealizedPoints: 22, eventRealizedPnL: 22, pnlBasis: "EQUITY_SHARE",
+      contractAllocations: [{ blockId: "BLOCK_1", realizedPoints: 22 }] },
+    { eventType: "FINAL_EXIT", qtyClosed: 2, eventRealizedPoints: -16, eventRealizedPnL: -16, pnlBasis: "EQUITY_SHARE",
+      contractAllocations: [{ blockId: "BLOCK_2", realizedPoints: -8 }, { blockId: "BLOCK_3", realizedPoints: -8 }] },
+    { eventType: "TRADE_CLOSED", realizedPnL: 6, realizedR: null },
+  ], summary: { realizedPnL: 6, realizedPoints: 6 } });
+  const r = store.repairStrategy1PaperDollars(t);
+  assert.equal(r.after, 30);
+  assert.deepEqual(t.events[2].contractAllocations.map((a) => a.grossRealizedPnL), [-40, -40]);
+  assert.equal(t.events[3].realizedPnL, 30);
+  assert.equal(t.summary.realizedPoints, 6);
+});
