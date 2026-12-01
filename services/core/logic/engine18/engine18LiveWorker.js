@@ -22,6 +22,7 @@ import {createLevelEventDetector} from './engine18LevelEventDetector.js';
 import {createWatchedLevels} from './engine18WatchedLevels.js';
 import {createSessionProfile} from './engine18SessionProfile.js';
 import {levelVote,BREAK_RULE_TEXT} from './engine18BreakRule.js';
+import {createZoneWatcher,zoneRecordRows} from './engine18ZoneWatcher.js';
 import {createLiquidityMap,referenceCandidates,profileCandidates,provenCandidates,sweepCandidates,
  ownerZoneCandidates,zonesContaining} from './engine18LiquidityMap.js';
 
@@ -103,6 +104,9 @@ export function createLiveCore(params={}){
  const checkpoints=[];let last=null;let lastEval=null;
  // Owner / Engine 22 watched levels (separate channel; not subject to the map's 2+2 / 8-pt rules).
  const watched=createWatchedLevels({tick:P.tick});
+ // Zone Watcher (issue #483): owner NEG + parent zones, edges and midline. Read-only zones; off when no zone text.
+ const zoneWatcher=params.zoneWatcher===false||!(params.ownerZoneText||params.ownerZonePairs)?null
+  :createZoneWatcher({...(params.zoneWatcherParams||{}),tick:P.tick,text:params.ownerZoneText||'',pairs:params.ownerZonePairs||null});
  const watchedErrors=[];for(const w of params.watchedLevels||[]){try{watched.add(w)}catch(e){watchedErrors.push(String(e.message).slice(0,120))}}
  const key=p=>Math.round(p/P.tick);
  const logAt=(price,item)=>{const k=key(price);const a=levelLog.get(k)||[];a.push(item);if(a.length>P.historyPerLevel)a.shift();levelLog.set(k,a)};
@@ -117,10 +121,11 @@ export function createLiveCore(params={}){
  function onMinute(m){
   for(const k of ['t','o','h','l','c','v','sellAtBid','buyAtAsk'])if(!Number.isFinite(m[k]))throw Error('bad minute field '+k);
   if(prevMinute&&m.t<=prevMinute.t)throw Error('minutes must be strictly increasing');
-  if(P.profileSession==='SESSION'&&prevMinute&&m.t-prevMinute.t>=P.sessionGapMin*60){newSession(m);watched.newSession()}
+  if(P.profileSession==='SESSION'&&prevMinute&&m.t-prevMinute.t>=P.sessionGapMin*60){newSession(m);watched.newSession();zoneWatcher?.newSession()}
   prevMinute=m;minutes.push(m);if(minutes.length>600)minutes.shift();
   const snap=reader.onMinute(m);
   watched.onMinute(m);
+  if(zoneWatcher)try{zoneWatcher.onMinute(m,snap.reads)}catch{} // never blocks the core
   for(const r of snap.reads)recentReads.push({t:m.t,...r});
   while(recentReads.length&&recentReads[0].t<m.t-P.readMemoryMin*60)recentReads.shift();
   session.push(m);
@@ -238,7 +243,7 @@ export function createLiveCore(params={}){
  }
  return {onMinute,watched,addWatchedLevel:x=>{const id=watched.add(x);if(last)last={...last,watchedLevels:watched.snapshot()};return id},
   removeWatchedLevel:id=>{const r=watched.remove(id);if(last)last={...last,watchedLevels:watched.snapshot()};return r},
-  snapshot:()=>last,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification)};
+  zoneWatcher,snapshot:()=>last,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification)};
 }
 
 // Convenience: wire a minute builder to a core. ingest(msg) and tick(nowSec) return the latest snapshot
@@ -260,7 +265,13 @@ export function createLiveWorker(params={}){
    return feed(ms)},
   // `profile` = session volume profile (fixed bins + POC/VAH/VAL/HVN/air pockets). The map's own 120-row
   // profile used for line evidence stays available as `mapProfile`.
+  // `zones` = Zone Watcher cards (issue #483); `zoneRecord` = their compact rows for the per-minute level record.
   snapshot:()=>{const s=core.snapshot();if(!s)return s;
-   return {...s,mapProfile:s.profile,profile:sp.snapshot({contract:params.contract??null})}},
+   const profile=sp.snapshot({contract:params.contract??null});
+   let zones=null,zoneError=null;
+   if(core.zoneWatcher){try{zones=core.zoneWatcher.cards({profile,book:params.zoneBook?params.zoneBook():null})}
+    catch(e){zoneError=String(e?.message||e).slice(0,160)}}
+   return {...s,mapProfile:s.profile,profile,
+    ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},
   sessionProfile:sp,stats:()=>({...builder.stats(),droppedOverlapMinutes:dropped,minuteErrors:errors,lastMinuteT:lastT}),core};
 }
