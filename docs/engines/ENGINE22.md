@@ -16,6 +16,11 @@
   - Each degree shows `watching` / `watchStatus`, which is `NO_KILL_RULE_REGISTERED` when no armed rule (`countAnchorIds`) matches the count shown.
   - A confirmation shows CONFIRMED only for the count it produced (`resultAnchorIds`), from `decidedAtUtc` on.
   - Published map nodes stay inside the wave-history journal contract.
+- **When a confirm takes effect:** from the Action's `decidedAtUtc` (the moment the owner commented `confirm`/`reject`), written into the PR. It does **not** take effect at the PR merge. Cards evaluated after `decidedAtUtc` show the decision once the merged file is deployed; earlier evaluations keep the PROPOSED view. A confirm never changes an anchor's `decisionDate` (`supersededOn` records the day).
+- **Kill rules in force (registered 2026-12-01, armed 19:26Z):**
+  - Submicro: a closed 10m bar below 7223.50 invalidates Submicro W3. Alternate "Submicro W2 extending deeper (W3 not started)", with watch levels 0.618 = 7133.25 and 0.786 = 7077.00. A confirm ends the Submicro W2-low slice at the decision.
+  - Micro: a closed 10m bar below 6982.75 invalidates Micro W3. Alternate "Micro count invalid; Primary ⑤ in question, back to the 6899 structural reference". A confirm records the decision only.
+  - Alternate types: `W2_COMPLETE_W3_UP`, `W2_EXTENDING`, `COUNT_INVALID`.
 - **Pushover:** one alert per rule, sent only for live evaluations. It needs `ENGINE22_TRANSITION_ALERTS_ENABLED=YES` (default off) **and** the existing `PUSHOVER_ENABLED=1` + keys. Keys stay in Render env only. The alert link opens a prefilled GitHub issue.
 - **Confirm:** the owner submits that issue and then comments exactly `confirm` or `reject`. `.github/workflows/engine22-transition-confirm.yml` acts only when both the issue author and the comment author are the owner. It runs `scripts/engine22ApplyTransitionDecision.js` and opens a PR labeled `owner-merge`. It never merges. A PR opened with the Actions token does not trigger CI on its own; re-run checks or push to it.
 

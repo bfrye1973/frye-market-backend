@@ -46,7 +46,7 @@ export function buildTransitionAlert(transition, cards = {}, opts = {}) {
   const levelLines = transition.degrees.map(d => {
     const alt = cards?.[d]?.proposedAlternate;
     const targets = Array.isArray(alt?.levels) && alt.levels.length ? alt.levels.map(l => p2(l.price)).join(" / ") : "n/a";
-    const what = alt?.kind === "NESTING" ? `${alt.activeWave} levels` : "W3 targets";
+    const what = alt?.kind === "NESTING" ? `${alt.activeWave} levels` : alt?.alternateType === "W2_EXTENDING" ? "W2 support watch" : alt?.alternateType === "COUNT_INVALID" ? "levels" : "W3 targets";
     return `${d.charAt(0).toUpperCase() + d.slice(1)} ${what}: ${targets}`;
   });
   const message = [
@@ -57,7 +57,9 @@ export function buildTransitionAlert(transition, cards = {}, opts = {}) {
     `Proposed: ${transition.alternate.label}.`,
     transition.kind === "NESTING"
       ? `Nesting rule: 5 Submicro waves make 1 Micro wave. Micro ${transition.alternate.completedWave} ${p2(transition.alternate.waveStart?.price)} -> ${p2(transition.alternate.waveEnd?.price)}.`
-      : `W2 low ${p2(transition.alternate.w2Low?.price)}; early warning ${p2(transition.alternate.earlyWarningPrice)}.`,
+      : transition.alternate.w2Low
+        ? `W2 low ${p2(transition.alternate.w2Low?.price)}; early warning ${p2(transition.alternate.earlyWarningPrice)}.`
+        : `Structural reference ${p2(transition.alternate.structuralReference)}.`,
     ...levelLines,
     "Needs your confirm. Open the link, submit the issue, then comment confirm or reject.",
     "Research only, not a trade signal.",
@@ -109,6 +111,32 @@ function claim(statePath, key, attempt, nowMs) {
   }
 }
 
+// Recovery from the claim files alone (state file missing or not written): the highest claimed
+// attempt counts as made at its claim time; a "<key>.sent" marker (written right after a successful
+// send) means SENT. So a restart never resends a sent alert and never blocks forever (re-review).
+function claimsState(statePath, key) {
+  if (typeof statePath !== "string" || !path.isAbsolute(statePath)) return null;
+  const dir = `${statePath}.claims`, k = safeKey(key);
+  try {
+    const names = fs.readdirSync(dir);
+    if (names.includes(`${k}.sent`)) return {status: "SENT", attempts: 0};
+    let max = 0, at = null;
+    for (const n of names) {
+      const m = n.startsWith(`${k}.attempt`) ? /\.attempt(\d+)$/.exec(n) : null;
+      if (!m || Number(m[1]) <= max) continue;
+      max = Number(m[1]);
+      try { at = Date.parse(JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")).at); } catch { at = null; }
+      if (!Number.isFinite(at)) try { at = fs.statSync(path.join(dir, n)).mtimeMs; } catch { at = Date.now(); }
+    }
+    return max ? {status: "CLAIMED", attempts: max, nextAttemptAt: new Date(at + BACKOFF_BASE_MS * 2 ** (max - 1)).toISOString()} : null;
+  } catch { return null; }
+}
+function markSent(statePath, key) {
+  if (typeof statePath !== "string" || !path.isAbsolute(statePath)) return;
+  try { fs.writeFileSync(path.join(`${statePath}.claims`, `${safeKey(key)}.sent`), "", {flag: "wx"}); }
+  catch (err) { if (err?.code !== "EEXIST") console.warn(`[engine22 A11] alert sent-marker write failed: ${err?.message || err}`); }
+}
+
 const memorySent = new Map(); // ruleId -> record
 const inFlight = new Set();
 export function resetTransitionAlertsForTests() { memorySent.clear(); inFlight.clear(); }
@@ -130,7 +158,11 @@ export async function dispatchTransitionAlertsV1({
       if (seen.has(key)) { out.skipped.push({id: t.id, reason: "SAME_RULE"}); continue; }
       seen.add(key);
       const disk = persist ? readSent(statePath) : {};
-      const prior = disk[key] ?? memorySent.get(key);
+      // Most advanced of: state file, memory, claim files (a claim beyond the recorded attempts = made, outcome unknown).
+      const recorded = disk[key] ?? memorySent.get(key);
+      const claimed = persist ? claimsState(statePath, key) : null;
+      const prior = recorded?.status === "SENT" || claimed?.status === "SENT" ? {status: "SENT"}
+        : claimed && claimed.attempts > (recorded?.attempts ?? 0) ? claimed : recorded;
       if (prior?.status === "SENT") { out.skipped.push({id: t.id, reason: "ALREADY_SENT"}); continue; }
       if ((prior?.attempts ?? 0) >= MAX_SEND_ATTEMPTS) { out.skipped.push({id: t.id, reason: "MAX_ATTEMPTS"}); continue; }
       if (prior?.nextAttemptAt && Date.parse(prior.nextAttemptAt) > nowMs) { out.skipped.push({id: t.id, reason: "BACKOFF"}); continue; }
@@ -143,7 +175,7 @@ export async function dispatchTransitionAlertsV1({
         try { res = await send(buildTransitionAlert(t, cards ?? {}, {repoUrl})); } catch (err) { res = {ok: false, error: String(err?.message || err)}; }
         const base = {transitionId: t.id, attempts: attempt, lastAttemptAt: new Date(nowMs).toISOString()};
         let rec;
-        if (res?.ok && !res.skipped) { rec = {...base, status: "SENT"}; out.sent.push(t.id); }
+        if (res?.ok && !res.skipped) { rec = {...base, status: "SENT"}; out.sent.push(t.id); markSent(statePath, key); }
         else if (res?.skipped) {
           // Pushover itself disabled: not counted; release the claim so a later enable can send.
           out.skipped.push({id: t.id, reason: `PUSHOVER_${String(res.skipped).toUpperCase()}`});

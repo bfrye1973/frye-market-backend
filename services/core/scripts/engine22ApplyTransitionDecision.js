@@ -64,7 +64,25 @@ export function applyTransitionDecision(input, {transitionId, decision, decidedA
   rule.decisionSource = source;
   rule[decision === "confirm" ? "confirmedTransitionId" : "rejectedTransitionId"] = transitionId;
   const changed = [];
-  if (decision === "confirm") {
+  if (decision === "confirm" && rule.alternate.type !== "W2_COMPLETE_W3_UP") {
+    // W2_EXTENDING: the W2 low was not the end -> the degree's CURRENT W2-low slice ends at the
+    // decision (card back to W2 developing from then on). COUNT_INVALID: decision recorded only; the
+    // owner marks the recount. Earlier slices and card roles are never changed.
+    for (const degree of rule.degrees) {
+      if (rule.alternate.type === "W2_EXTENDING") {
+        const prev = doc.anchors.find(a => a.cardRole === `${degree}.w2.low` && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED");
+        if (!prev || prev.id !== rule.countAnchorIds?.[degree]) { errors.push(`COUNT_ANCHOR_NOT_CURRENT:${degree}`); continue; }
+        prev.status = "SUPERSEDED";
+        prev.supersededFromUtc = decidedIso;
+        prev.supersededBy = rule.id;
+        prev.supersededOn = day;
+        prev.supersededReason = `Owner confirmed transition ${transitionId}: ${rule.alternate.label}.`;
+        changed.push(prev.id);
+      }
+    }
+    rule.resultAnchorIds = Object.fromEntries(rule.degrees.map(d => [d, rule.alternate.type === "W2_EXTENDING" ? null : (rule.countAnchorIds?.[d] ?? null)]));
+  }
+  if (decision === "confirm" && rule.alternate.type === "W2_COMPLETE_W3_UP") {
     const alt = rule.alternate;
     const newIds = [];
     for (const degree of rule.degrees) {
@@ -75,10 +93,9 @@ export function applyTransitionDecision(input, {transitionId, decision, decidedA
       // the decision moment; it keeps its card role so Replay before the decision still shows it.
       const prev = doc.anchors.find(a => a.cardRole === role && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED");
       if (prev) {
-        prev.originalDecisionDate = prev.originalDecisionDate ?? prev.decisionDate;
+        // decisionDate is left alone (it feeds past cards); supersededOn records the day.
         prev.status = "SUPERSEDED";
         prev.supersededFromUtc = decidedIso;
-        prev.decisionDate = day;
         prev.supersededBy = id;
         prev.supersededOn = day;
         changed.push(prev.id);
@@ -100,9 +117,8 @@ export function applyTransitionDecision(input, {transitionId, decision, decidedA
       const a = doc.anchors.find(x => x.id === sid);
       if (!a) { errors.push(`SUPERSEDE_TARGET_MISSING:${sid}`); continue; }
       if (a.status === "SUPERSEDED") continue;
-      a.originalDecisionDate = a.originalDecisionDate ?? a.decisionDate;
+      // decisionDate is left alone (it feeds past cards); supersededOn records the day (re-review M1).
       a.status = "SUPERSEDED";
-      a.decisionDate = day;
       a.supersededBy = newIds.join(",") || null;
       a.supersededOn = day;
       // A card-role anchor keeps its role and ends at the decision moment (never deleted).

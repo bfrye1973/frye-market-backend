@@ -119,7 +119,9 @@ export function validateOwnerAnchors(doc) {
     else ids.add(a.id);
     if (!DEGREES.includes(a.degree)) errors.push(`${at}:DEGREE_INVALID`);
     if (!isText(a.wave)) errors.push(`${at}:WAVE_MISSING`);
-    if (!(typeof a.price === "number" && Number.isFinite(a.price) && a.price > 0 && Number.isInteger(a.price * 4))) errors.push(`${at}:PRICE_INVALID`);
+    // submicro.w5.end prices are checked by the transition engine (a bad one disables only nesting).
+    if (a.cardRole === "submicro.w5.end") { if (!(typeof a.price === "number" && Number.isFinite(a.price))) errors.push(`${at}:PRICE_INVALID`); }
+    else if (!(typeof a.price === "number" && Number.isFinite(a.price) && a.price > 0 && Number.isInteger(a.price * 4))) errors.push(`${at}:PRICE_INVALID`);
     else if (a.price < PRICE_MIN || a.price > PRICE_MAX) errors.push(`${at}:PRICE_OUT_OF_RANGE`);
     if (!(a.dateAz === null || (typeof a.dateAz === "string" && DATE_RE.test(a.dateAz)))) errors.push(`${at}:DATE_INVALID`);
     if (!(a.timeAz === null || (typeof a.timeAz === "string" && TIME_RE.test(a.timeAz)))) errors.push(`${at}:TIME_INVALID`);

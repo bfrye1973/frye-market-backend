@@ -14,7 +14,12 @@ export const TRANSITION_STATES = Object.freeze(["CURRENT", "PROPOSED_PENDING_OWN
 // States a rule can carry in owner-anchors.json. REJECTED shows as CURRENT on the cards.
 export const RULE_STATES = Object.freeze(["CURRENT", "CONFIRMED", "REJECTED"]);
 export const KILL_RULE_TYPES = Object.freeze(["CLOSE_ABOVE", "CLOSE_BELOW"]);
-export const ALTERNATE_TYPES = Object.freeze(["W2_COMPLETE_W3_UP"]);
+// W2_COMPLETE_W3_UP: the alternate is a completed W2 (w2Low) and a W3 UP from it.
+// W2_EXTENDING: the W2 low was not the end; W2 is extending deeper (W3 not started). Shows the
+//   owner's support watch levels; a confirm ends the degree's current W2-low slice.
+// COUNT_INVALID: the owner count is invalid; back to a structural reference for a recount. A confirm
+//   records the decision only (the owner marks the recount).
+export const ALTERNATE_TYPES = Object.freeze(["W2_COMPLETE_W3_UP", "W2_EXTENDING", "COUNT_INVALID"]);
 // Owner rule 2026-12-01 11:25 AZ: degrees nest; five Submicro waves make one Micro wave.
 export const NESTING_RULE = "FIVE_SUBMICRO_WAVES_MAKE_ONE_MICRO_WAVE";
 export const nestingRuleId = parentWave => `nest-submicro-w5-micro-${String(parentWave).toLowerCase()}`;
@@ -60,11 +65,17 @@ export function validateTransitionRules(rules) {
     }
     const a = r.alternate;
     if (!a || !ALTERNATE_TYPES.includes(a.type) || typeof a.label !== "string" || !a.label.trim()) e.push("ALTERNATE_INVALID");
-    else {
+    else if (a.type === "W2_COMPLETE_W3_UP") {
       const w2 = a.w2Low;
       if (!w2 || !isTick(w2.price) || !parseOwnerAnchorAzTimeV1(w2.dateAz, w2.timeAz).timeValid) e.push("ALTERNATE_W2_LOW_INVALID");
       if (a.earlyWarningPrice !== undefined && a.earlyWarningPrice !== null && !(isTick(a.earlyWarningPrice) && a.earlyWarningPrice > (w2?.price ?? Infinity))) e.push("ALTERNATE_EARLY_WARNING_INVALID");
       if (a.supersedeOnConfirm !== undefined && !(Array.isArray(a.supersedeOnConfirm) && a.supersedeOnConfirm.every(x => typeof x === "string"))) e.push("SUPERSEDE_ON_CONFIRM_INVALID");
+    } else {
+      const okPrice = x => isTick(x) && x >= PRICE_MIN && x <= PRICE_MAX;
+      if (!okPrice(a.structuralReference)) e.push("ALTERNATE_STRUCTURAL_REFERENCE_INVALID");
+      if (a.watchLevels !== undefined && !(Array.isArray(a.watchLevels) && a.watchLevels.length <= 8 &&
+        a.watchLevels.every(l => l && typeof l.key === "string" && /^[a-z0-9]+$/i.test(l.key) && typeof l.label === "string" && okPrice(l.price)))) e.push("ALTERNATE_WATCH_LEVELS_INVALID");
+      if (a.type === "W2_EXTENDING" && !r.degrees.every(d => r.countAnchorIds && typeof r.countAnchorIds[d] === "string")) e.push("W2_EXTENDING_NEEDS_COUNT_ANCHOR");
     }
     if (e.length) { errors.push(...e.map(x => `${at}:${x}`)); return; }
     ids.add(r.id);
@@ -104,8 +115,10 @@ function makeTransition(rule, kill) {
       barStartUtc: iso(kill.barStartMs), barStartAz: azText(kill.barStartMs),
       observedAtUtc: iso(kill.observedAtMs), observedAtAz: azText(kill.observedAtMs), closePrice: kill.close,
     },
-    alternate: {type: rule.alternate.type, label: rule.alternate.label, w2Low: {...rule.alternate.w2Low},
-      earlyWarningPrice: rule.alternate.earlyWarningPrice ?? null},
+    alternate: {type: rule.alternate.type, label: rule.alternate.label, w2Low: rule.alternate.w2Low ? {...rule.alternate.w2Low} : null,
+      earlyWarningPrice: rule.alternate.earlyWarningPrice ?? null,
+      ...(rule.alternate.type !== "W2_COMPLETE_W3_UP" ? {structuralReference: rule.alternate.structuralReference,
+        watchLevels: (rule.alternate.watchLevels ?? []).map(l => ({...l}))} : {})},
   };
 }
 
@@ -206,11 +219,22 @@ function nestingAlternateCard(transition) {
 }
 function alternateCard(transition, w1Length) {
   if (transition.kind === "NESTING") return nestingAlternateCard(transition);
+  const at = transition.alternate;
+  if (at.type === "W2_EXTENDING" || at.type === "COUNT_INVALID") return {
+    label: PROPOSED_LABEL, transitionId: transition.id, ownerConfirmRequired: true, confirmed: false,
+    alternateLabel: at.label, alternateType: at.type, invalidation: transition.invalidation,
+    activeWave: at.type === "W2_EXTENDING" ? "W2" : null, direction: at.type === "W2_EXTENDING" ? "DOWN" : null,
+    stage: `${at.type}_PROPOSED_PENDING_OWNER`, w2Low: null,
+    levels: (at.watchLevels ?? []).map(l => ({key: l.key, ratio: Number.isFinite(l.ratio) ? l.ratio : null, label: l.label, price: l.price,
+      status: "WATCH", provisional: true, levelType: "ALTERNATE_SUPPORT_WATCH_PROPOSED", notWaveEnding: true, ownerConfirmRequired: true})),
+    structuralReference: at.structuralReference ?? null, earlyWarning: null,
+    noExecution: true, noPermissionCreated: true,
+  };
   const w2 = transition.alternate.w2Low;
   return {
     label: PROPOSED_LABEL, transitionId: transition.id, ownerConfirmRequired: true, confirmed: false,
     alternateLabel: transition.alternate.label, invalidation: transition.invalidation,
-    activeWave: "W3", direction: "UP", stage: "W3_UP_PROPOSED_PENDING_OWNER",
+    alternateType: "W2_COMPLETE_W3_UP", activeWave: "W3", direction: "UP", stage: "W3_UP_PROPOSED_PENDING_OWNER",
     w2Low: {...w2},
     levels: Number.isFinite(w1Length) ? W3_RATIOS.map(ratio => ({
       key: "p" + String(Math.round(ratio * 1000)).padStart(4, "0"), ratio, label: ratio.toFixed(3),

@@ -229,7 +229,7 @@ export function transitionRows(ownerTransitions, {existingRowsByTab = null} = {}
       add("INVALIDATED", [`${day} ${TRANSITION_LABEL}`, `Owner count INVALIDATED — ${t.ownerCount ?? t.ruleId}`, barDate, barTime, inv.closePrice,
         `${TRANSITION_LABEL} · Kill rule: ${inv.rule} (closed bar) · transition ${t.id} INVALIDATED`]);
       const w2 = t.alternate?.w2Low;
-      add("PROPOSED", [`${day} ${TRANSITION_LABEL}`, `ALTERNATE PROPOSED — ${t.alternate?.label ?? "alternate"} (needs owner confirm)`, w2?.dateAz ?? "UNKNOWN", w2?.timeAz ?? "UNKNOWN", w2?.price ?? "",
+      add("PROPOSED", [`${day} ${TRANSITION_LABEL}`, `ALTERNATE PROPOSED — ${t.alternate?.label ?? "alternate"} (needs owner confirm)`, w2?.dateAz ?? "UNKNOWN", w2?.timeAz ?? "UNKNOWN", w2?.price ?? t.alternate?.structuralReference ?? "",
         `${TRANSITION_LABEL} · Early warning ${t.alternate?.earlyWarningPrice ?? "n/a"} · transition ${t.id} PROPOSED`]);
     }
   }

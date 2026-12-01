@@ -209,3 +209,7 @@ Newest at the bottom. One short entry per work session.
   - M5: `watching` / `watchStatus` per degree; `resultAnchorIds` stop the 12/01 CONFIRMED from carrying over to the mapped Micro count.
   - Low: actions pinned by SHA with `persist-credentials: false`, kill price range check, `anchorsOnConfirm` removed, dead W5 sequence code removed, Engine 6 `ownerConfirmed` null when no rule.
   - Tests: `engine22*` 604/9, same 9.
+- A11 Part 2, rebased onto main after #480 merged (3b7fbea):
+  - Kill rules registered for the current counts, armed 12/01 19:26Z. Submicro: closed 10m bar below 7223.50, alternate W2_EXTENDING, watch levels 7133.25 / 7077.00 (the 7076.75 given rounds to 7077.00). Micro: closed 10m bar below 6982.75, alternate COUNT_INVALID, back to the 6899 reference. Both degrees show "KILL RULE ARMED"; alerts stay off.
+  - Re-review fixes: confirm leaves `decisionDate` alone; alert recovery from claim files plus a `.sent` marker; ENGINE22.md says a confirm takes effect at `decidedAtUtc`, not at the merge; an off-tick W5-end price disables only nesting.
+  - Tests: `engine22*` 608/9, same 9.
