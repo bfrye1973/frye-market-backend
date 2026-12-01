@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {parseOwnerZonePairs,profileInZone,refillPullRead,zoneRestingOrders,sizeClassFor,createZoneWatcher,zoneRecordRows,
- BOOK_QUALITY_LABEL,ZONE_DEFAULTS} from '../logic/engine18/engine18ZoneWatcher.js';
+ BOOK_QUALITY_LABEL,ZONE_DEFAULTS,spacingPairs,absorptionEvidence} from '../logic/engine18/engine18ZoneWatcher.js';
 import {createLiveWorker} from '../logic/engine18/engine18LiveWorker.js';
 import {loadOwnerZoneText} from '../logic/engine18/engine18LiveRunner.js';
 
@@ -168,4 +168,29 @@ test('flow reads are attached to a zone only when in or near it, with their time
  const c=zw.cards().neg.find(z=>z.lo===7000);
  assert.equal(c.flowReads.defense,2);assert.equal(c.flowReads.noDefense,0);
  assert.deepEqual(c.flowReads.last.map(r=>r.t),[T0+120,T0+240]);
+});
+
+// ---- owner 40-pt midline spacing rule (Dec 1) ----
+test('spacing: NEG midlines closer than 40 pts get a spacingWarning on both cards, with absorption evidence and a merge suggestion',()=>{
+ // synthetic file: 7005 and 7020 mids are 15 apart (too close); 7110 is 90 from 7020 (fine)
+ const zw=createZoneWatcher({text:ZONES});
+ for(const m of day())zw.onMinute(m,[]);
+ const z=zw.cards({});
+ assert.equal(z.spacingRule.minMidlineGapPts,40);
+ assert.equal(z.spacingRule.pairsTooClose.length,1);
+ const p=z.spacingRule.pairsTooClose[0];assert.equal(p.gapPts,15);
+ const a=z.neg.find(c=>c.mid===7005),b=z.neg.find(c=>c.mid===7020),far=z.neg.find(c=>c.mid===7110);
+ assert.ok(a.spacingWarning&&b.spacingWarning);assert.equal(far.spacingWarning,null);
+ assert.equal(a.spacingWarning[0].gapPts,15);assert.match(a.spacingWarning[0].suggestion,/merge/);
+ assert.ok(a.spacingWarning[0].absorption[a.id]&&a.spacingWarning[0].absorption[b.id]);
+ assert.match(a.summary,/only 15 pts/);
+ assert.ok(zoneRecordRows(z).find(r=>r.id===a.id).spacing[0].gapPts===15);
+});
+test('spacing: owner-file shaped pairs 8 / 16 / 38 pts flagged; 40.2 and wider not; param adjustable',()=>{
+ const mk=(lo,hi)=>({id:`NEG:${lo}-${hi}`,lo,hi,mid:(lo+hi)/2,edges:{},flowReads:{defense:0,noDefense:0}});
+ const neg=[mk(7490,7520),mk(7501.25,7525),mk(7578,7626.25),mk(7599,7638),mk(7655.25,7677),mk(7694,7713.75),mk(7730.25,7758)];
+ const pairs=spacingPairs(neg,40).map(x=>x.gapPts).sort((a,b)=>a-b);
+ assert.deepEqual(pairs,[8.13,16.38,37.75]);
+ assert.equal(spacingPairs(neg,10).length,1);
+ assert.equal(absorptionEvidence(neg[0]).defenseReads,0);
 });
