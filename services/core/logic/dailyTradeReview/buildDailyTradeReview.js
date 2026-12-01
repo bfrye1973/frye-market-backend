@@ -3,18 +3,25 @@
 // Engine 28 Daily Trade Review, phase 1 (issue #493). DISPLAY ONLY.
 //
 // For one ES session (trade date in AZ, see esSessionWindow.js) it reports:
-//   - trades taken: Strategy 1 PAPER journal trades opened or closed in the session
+//   - trades taken: Strategy 1 PAPER journal trades opened or closed in the
+//     session. A trade's result (win/loss, points, $) counts in its CLOSING
+//     session; on the opening day an overnight trade shows as CARRIED (open at
+//     the close) with no result. Exits are listed per day, inside the window.
 //   - tracked trades: Engine 6 approvals Engine 8 did not send (not-executed journal)
-//   - episodes: consecutive Replay cycles grouped by Engine 3 direction, Engine 4
+//   - approvals: contiguous cycles where Engine 6 allowed the same direction
+//     (independent of the timeline episodes). Fill match: exact (Engine 8 stage
+//     tradeId, then Engine 9 planId = journal openingPlan.planId) when Engine 8
+//     passed; a same-direction journal entry 5 min before / 15 min after the
+//     approval is only a fallback. An approval whose Engine 8 stage was BLOCKED
+//     in every cycle is never matched to a fill.
+//   - episodes: consecutive cycles grouped by Engine 3 direction, Engine 4
 //     state, Engine 6 decision and first failing engine (Pipeline Doctor)
 //   - flags: approved-not-filled, Engine 3 flips (LONG<->SHORT within 30 min),
-//     out-of-zone approvals (Engine 26A not INSIDE_LOCATION when Engine 6 allowed)
+//     zone at the approval cycles (IN_ZONE / OUT_OF_ZONE / MIXED / UNKNOWN)
 //   - summary counts
 //
 // It never writes trading state, never places/cancels orders, and uses only
-// cycles inside the session window (no lookahead: a cycle's row uses only that
-// cycle's own snapshot; an approval is linked to a trade only from journal
-// facts timed at or before the end of that approval).
+// cycles and journal events inside [session start, min(session end, now)).
 
 import { extractJsonPaths } from "./extractJsonPaths.js";
 import {
@@ -28,10 +35,9 @@ import {
 export const REVIEW_SCHEMA = "engine28.dailyTradeReview.v1";
 export const STRATEGY_ID = "intraday_scalp@10m";
 export const FLIP_WINDOW_MINUTES = 30;
-// An approval is "filled" when a journal entry in the same direction lands
-// within this window of the approval episode (Engine 8 runs in the same cycle).
 export const FILL_MATCH_BEFORE_MS = 5 * 60_000;
 export const FILL_MATCH_AFTER_MS = 15 * 60_000;
+export const TRACKED_MATCH_MS = 5 * 60_000;
 
 const SNAPSHOT_PATHS = [
   ["schema"],
@@ -65,18 +71,17 @@ const azStamp = (iso) => {
 /** Reduce one snapshot (Buffer/string) to the fields the review uses. */
 export function parseReplayCycle(raw, { date, time }) {
   const fileInstant = zonedWallTimeToUtc(date, Number(time.slice(0, 2)), Number(time.slice(2, 4)), AZ_TZ);
-  const base = { date, time, fileTimeUtc: fileInstant.toISOString() };
+  const base = { date, time, fileTimeUtc: fileInstant.toISOString(), timeUtc: fileInstant.toISOString() };
   let found;
   try {
     ({ found } = extractJsonPaths(raw, SNAPSHOT_PATHS));
   } catch (err) {
-    return { ...base, timeUtc: base.fileTimeUtc, price: null, ok: false, reason: "SNAPSHOT_UNREADABLE", detail: String(err?.message || err) };
+    return { ...base, price: null, ok: false, reason: "SNAPSHOT_UNREADABLE", detail: String(err?.message || err) };
   }
   const doctor = found[DOCTOR_KEY];
   // Display/ordering time = the Replay file time (the HH:MM the Replay page shows).
   const common = {
     ...base,
-    timeUtc: base.fileTimeUtc,
     snapshotTimeUtc: ms(found.snapshotTime) !== null ? new Date(ms(found.snapshotTime)).toISOString() : null,
     azTime: typeof found.azTime === "string" ? found.azTime : azStamp(base.fileTimeUtc),
     price: num(found.currentPrice),
@@ -90,6 +95,7 @@ export function parseReplayCycle(raw, { date, time }) {
   const e4 = st.engine4 || {};
   const e6 = st.engine6 || {};
   const e8 = st.engine8 || {};
+  const e9 = st.engine9 || {};
   const z = st.engine26A || {};
   return {
     ...common,
@@ -109,8 +115,60 @@ export function parseReplayCycle(raw, { date, time }) {
     e8State: e8.state ?? null,
     e8Status: e8.status ?? null,
     e8Blockers: Array.isArray(e8.blockers) ? e8.blockers.slice(0, 10) : [],
+    e8OrderCreated: e8.orderCreated === true,
+    e8OrderId: e8.orderId ?? null,
+    e8TradeId: e8.tradeId ?? null,
+    e9PlanId: e9.planId ?? null,
     candidateId: e6.candidateId ?? z.candidateId ?? null,
   };
+}
+
+/**
+ * Read the session's Replay cycles. `cycleCache` (Map "date/hhmm" -> cycle) lets
+ * the caller keep parsed cycles: saved snapshots do not change, so a file is
+ * read at most once (unreadable files are retried next time).
+ */
+export async function collectReplayCycles({ date, now = new Date(), listReplayTimes, readReplaySnapshot, cycleCache = null, yieldEvery = 1 }) {
+  const session = esSessionWindow(date);
+  const startMs = ms(session.startUtc);
+  const endMs = Math.min(ms(session.endUtc), now.getTime());
+  const cycles = [];
+  let skippedClosed = 0;
+  let filesRead = 0;
+  let fromCache = 0;
+  if (session.tradingDay) {
+    const dirDates = [...new Set([azDateTime(new Date(startMs)).date, azDateTime(new Date(ms(session.endUtc) - 1)).date])];
+    for (const d of dirDates) {
+      const times = (await listReplayTimes(d)) || [];
+      for (const t of times) {
+        if (!/^\d{4}$/.test(t)) continue;
+        const at = zonedWallTimeToUtc(d, Number(t.slice(0, 2)), Number(t.slice(2, 4)), AZ_TZ).getTime();
+        if (at < startMs || at >= endMs) continue;
+        if (!isEsSessionOpenAt(new Date(at))) {
+          skippedClosed += 1;
+          continue;
+        }
+        const key = `${d}/${t}`;
+        if (cycleCache && cycleCache.has(key)) {
+          cycles.push(cycleCache.get(key));
+          fromCache += 1;
+          continue;
+        }
+        const raw = await readReplaySnapshot(d, t);
+        filesRead += 1;
+        const c =
+          raw == null
+            ? { date: d, time: t, ok: false, reason: "SNAPSHOT_NOT_FOUND", timeUtc: new Date(at).toISOString(), price: null }
+            : parseReplayCycle(raw, { date: d, time: t });
+        if (cycleCache && c.ok) cycleCache.set(key, c);
+        cycles.push(c);
+        // Let the trading cycle run between files (never block the event loop for the whole walk).
+        if (yieldEvery && filesRead % yieldEvery === 0) await new Promise((r) => setImmediate(r));
+      }
+    }
+  }
+  cycles.sort((a, b) => (ms(a.timeUtc) ?? 0) - (ms(b.timeUtc) ?? 0));
+  return { cycles, skippedClosed, filesRead, fromCache };
 }
 
 function episodeKey(c) {
@@ -118,9 +176,14 @@ function episodeKey(c) {
   return [c.e3Direction, c.e4State, c.e6Allowed ? c.e6Decision : "-", c.firstFailingEngine || "NONE"].join("|");
 }
 
-/** Group consecutive cycles with the same key into episodes. */
+function priceRange(cs) {
+  const prices = cs.map((c) => c.price).filter((p) => p !== null && p !== undefined);
+  return { low: prices.length ? Math.min(...prices) : null, high: prices.length ? Math.max(...prices) : null };
+}
+
+/** Group consecutive cycles with the same key into timeline episodes. */
 export function buildEpisodes(cycles) {
-  const out = [];
+  const groups = [];
   let cur = null;
   for (const c of cycles) {
     const key = episodeKey(c);
@@ -129,24 +192,22 @@ export function buildEpisodes(cycles) {
       continue;
     }
     cur = { key, cycles: [c] };
-    out.push(cur);
+    groups.push(cur);
   }
-  return out.map((e, i) => {
-    const cs = e.cycles;
+  return groups.map((g, i) => {
+    const cs = g.cycles;
     const first = cs[0];
     const last = cs[cs.length - 1];
-    const prices = cs.map((c) => c.price).filter((p) => p !== null);
-    const zoneStatuses = [...new Set(cs.map((c) => c.zoneStatus).filter(Boolean))];
-    const approved = first.ok && first.e6Allowed;
+    const pr = priceRange(cs);
     return {
       id: `EP-${String(i + 1).padStart(3, "0")}`,
-      startUtc: first.timeUtc || first.fileTimeUtc,
-      endUtc: last.timeUtc || last.fileTimeUtc,
-      startAz: azClock(first.timeUtc || first.fileTimeUtc),
-      endAz: azClock(last.timeUtc || last.fileTimeUtc),
+      startUtc: first.timeUtc,
+      endUtc: last.timeUtc,
+      startAz: azClock(first.timeUtc),
+      endAz: azClock(last.timeUtc),
       cycles: cs.length,
-      priceLow: prices.length ? Math.min(...prices) : null,
-      priceHigh: prices.length ? Math.max(...prices) : null,
+      priceLow: pr.low,
+      priceHigh: pr.high,
       dataOk: first.ok,
       missingReason: first.ok ? null : first.reason,
       engine3Direction: first.e3Direction ?? null,
@@ -154,16 +215,45 @@ export function buildEpisodes(cycles) {
       engine3Quality: last.e3Quality ?? null,
       engine4State: first.e4State ?? null,
       engine6Decision: first.e6Decision ?? null,
-      engine6Allowed: approved,
-      engine6Direction: first.e6Direction ?? null,
+      engine6Allowed: Boolean(first.ok && first.e6Allowed),
       firstFailingEngine: first.firstFailingEngine ?? null,
       rootCause: first.rootCause ?? null,
-      zoneStatuses,
+      zoneStatuses: [...new Set(cs.map((c) => c.zoneStatus).filter(Boolean))],
       zoneId: last.zoneId ?? null,
-      engine8Status: approved ? first.e8Status ?? null : null,
-      engine8Blockers: approved ? first.e8Blockers || [] : [],
     };
   });
+}
+
+/** Contiguous cycles where Engine 6 allowed the same direction = one approval. */
+export function groupApprovalCycles(cycles) {
+  const out = [];
+  let cur = null;
+  for (const c of cycles) {
+    const allowed = c.ok && c.e6Allowed;
+    const dir = allowed ? c.e6Direction || c.e3Direction : null;
+    if (allowed && cur && cur.direction === dir) {
+      cur.cycles.push(c);
+      continue;
+    }
+    cur = allowed ? { direction: dir, cycles: [c] } : null;
+    if (cur) out.push(cur);
+  }
+  return out;
+}
+
+export function zoneAtApproval(cs) {
+  const statuses = cs.map((c) => c.zoneStatus ?? null);
+  const known = statuses.filter(Boolean);
+  const unknownCycles = statuses.length - known.length;
+  if (!known.length) return { zone: "UNKNOWN", outOfZone: null, zoneStatuses: [], zoneUnknownCycles: unknownCycles };
+  const inside = known.filter((s) => s === "INSIDE_LOCATION").length;
+  const zone = inside === 0 ? "OUT_OF_ZONE" : inside === known.length ? "IN_ZONE" : "MIXED";
+  return {
+    zone,
+    outOfZone: zone === "OUT_OF_ZONE" ? true : zone === "IN_ZONE" ? false : null,
+    zoneStatuses: [...new Set(known)],
+    zoneUnknownCycles: unknownCycles,
+  };
 }
 
 /** LONG<->SHORT changes of Engine 3 direction (NEUTRAL gaps ignored) within the window. */
@@ -218,19 +308,24 @@ function tradeCloseMs(t) {
   return upper(t?.status) === "CLOSED" ? ms(t?.summary?.closeTime) : null;
 }
 
-/** One journal trade -> display row (points per contract, total points, MES $). */
-export function summarizeTrade(trade, { dollarsPerPoint }) {
+/**
+ * One journal trade -> display row for a session window [startMs, endMs).
+ * Whole-trade points/$ only when the trade closed inside the window.
+ */
+export function summarizeTrade(trade, { dollarsPerPoint, startMs = -Infinity, endMs = Infinity, sessionFinished = true } = {}) {
   const entryPrice = num(trade?.entry?.price);
   const direction = upper(trade?.direction);
   const sign = direction === "SHORT" ? -1 : 1;
-  const exits = [];
+  const all = [];
   for (const e of Array.isArray(trade?.events) ? trade.events : []) {
     const qty = num(e?.qtyClosed);
     const price = num(e?.price);
     if (!qty || qty <= 0 || price === null) continue;
+    const t = ms(e.ts);
+    if (t !== null && t >= endMs) continue; // not yet happened at the review time / later session
     const perContract = entryPrice === null ? null : round2(sign * (price - entryPrice));
     const reason = e.exitReason || e.stopReason || e.reason || e.eventType || null;
-    exits.push({
+    all.push({
       label: e.blockId ? e.blockId.replace("BLOCK_", "P") : e.targetId || e.eventType || null,
       eventType: e.eventType ?? null,
       timeUtc: e.ts ?? null,
@@ -241,38 +336,44 @@ export function summarizeTrade(trade, { dollarsPerPoint }) {
       ownerAdjustment: upper(e.exitReason) === "OWNER_ADJUSTMENT" || upper(reason) === "OWNER_ADJUSTMENT",
       pointsPerContract: perContract,
       points: perContract === null ? null : round2(perContract * qty),
+      inSession: t === null || t >= startMs,
     });
   }
-  const sumPoints = exits.reduce((s, x) => s + (x.points ?? 0), 0);
-  const storedPoints = num(trade?.summary?.realizedPoints);
-  const totalPoints = exits.length ? round2(sumPoints) : storedPoints;
-  const perContract = exits.map((x) => x.pointsPerContract).filter((p) => p !== null);
-  const actualPoints = perContract.length ? Math.max(...perContract) : null;
-  const status = upper(trade?.status) || null;
+  const closeMs = tradeCloseMs(trade);
+  const closedInWindow = closeMs !== null && closeMs >= startMs && closeMs < endMs;
+  const sessionStatus = closedInWindow ? "CLOSED" : sessionFinished ? "CARRIED" : "OPEN";
+  const exits = all.filter((x) => x.inSession);
+  const priorExits = all.filter((x) => !x.inSession);
+  const perContract = all.map((x) => x.pointsPerContract).filter((p) => p !== null);
+  const totalAll = all.length ? round2(all.reduce((s, x) => s + (x.points ?? 0), 0)) : num(trade?.summary?.realizedPoints);
+  const totalPoints = closedInWindow ? totalAll : null;
+  const actualPoints = closedInWindow && perContract.length ? Math.max(...perContract) : null;
   const dollars = totalPoints !== null && dollarsPerPoint ? round2(totalPoints * dollarsPerPoint) : null;
   return {
     tradeId: trade?.tradeId ?? null,
-    status,
+    status: upper(trade?.status) || null,
+    sessionStatus,
     direction: direction || null,
     symbol: trade?.symbol ?? null,
     instrument: dollarsPerPoint === 5 ? "MES" : trade?.symbol ?? null,
     contracts: num(trade?.entry?.qty) ?? num(trade?.qty?.originalQty),
-    remainingContracts: num(trade?.qty?.remainingQty),
     entry: {
       timeUtc: trade?.entry?.time ?? null,
       timeAz: azStamp(trade?.entry?.time),
       price: entryPrice,
+      inSession: (tradeOpenMs(trade) ?? -Infinity) >= startMs,
     },
     stopPrice: num(trade?.openingPlan?.officialStopPrice),
     exits,
+    priorSessionExits: priorExits.length,
     actualPoints,
     totalPoints,
+    // Points closed so far inside this window (informational for CARRIED/OPEN rows).
+    sessionClosedPoints: exits.length ? round2(exits.reduce((s, x) => s + (x.points ?? 0), 0)) : 0,
     dollarsPerPoint: dollarsPerPoint ?? null,
     dollars,
-    journalRealizedPoints: storedPoints,
-    journalRealizedPnL: num(trade?.summary?.realizedPnL),
-    result: status === "CLOSED" ? (totalPoints > 0 ? "WIN" : totalPoints < 0 ? "LOSS" : "BREAKEVEN") : "OPEN",
-    ownerAdjusted: exits.some((x) => x.ownerAdjustment),
+    result: closedInWindow ? (totalPoints > 0 ? "WIN" : totalPoints < 0 ? "LOSS" : "BREAKEVEN") : sessionStatus,
+    ownerAdjusted: all.some((x) => x.ownerAdjustment),
   };
 }
 
@@ -285,6 +386,7 @@ export function summarizeTrade(trade, { dollarsPerPoint }) {
  *   loadTrades() -> journal trades (Strategy 1 PAPER filter applied here)
  *   loadNotExecuted() -> not-executed journal trades
  *   dollarsPerPointFor(trade) -> number|null        (effectiveDollarsPerPoint)
+ *   replay: optional result of collectReplayCycles (the route caches it)
  */
 export async function buildDailyTradeReview({
   date,
@@ -294,134 +396,152 @@ export async function buildDailyTradeReview({
   loadTrades = async () => [],
   loadNotExecuted = async () => [],
   dollarsPerPointFor = () => null,
+  replay = null,
   yieldEvery = 1,
 } = {}) {
   const session = esSessionWindow(date);
   const startMs = ms(session.startUtc);
   const endMs = Math.min(ms(session.endUtc), now.getTime());
   const finished = now.getTime() >= ms(session.endUtc);
+  const rp = replay || (await collectReplayCycles({ date, now, listReplayTimes, readReplaySnapshot, yieldEvery }));
+  const cycles = rp.cycles.filter((c) => ms(c.timeUtc) >= startMs && ms(c.timeUtc) < endMs);
 
-  // ---- Replay cycles inside [start, min(end, now)) ----
-  const dirDates = [...new Set([azDateTime(new Date(startMs)).date, azDateTime(new Date(ms(session.endUtc) - 1)).date])];
-  const cycles = [];
-  let skippedClosed = 0;
-  let filesRead = 0;
-  if (session.tradingDay) {
-    for (const d of dirDates) {
-      const times = (await listReplayTimes(d)) || [];
-      for (const t of times) {
-        if (!/^\d{4}$/.test(t)) continue;
-        const at = zonedWallTimeToUtc(d, Number(t.slice(0, 2)), Number(t.slice(2, 4)), AZ_TZ).getTime();
-        if (at < startMs || at >= endMs) continue;
-        if (!isEsSessionOpenAt(new Date(at))) {
-          skippedClosed += 1;
-          continue;
-        }
-        const raw = await readReplaySnapshot(d, t);
-        filesRead += 1;
-        cycles.push(raw == null ? { date: d, time: t, ok: false, reason: "SNAPSHOT_NOT_FOUND", timeUtc: new Date(at).toISOString(), price: null } : parseReplayCycle(raw, { date: d, time: t }));
-        // Let the trading cycle run between files (never block the event loop for the whole walk).
-        if (yieldEvery && filesRead % yieldEvery === 0) await new Promise((r) => setImmediate(r));
-      }
-    }
-  }
-  cycles.sort((a, b) => (ms(a.timeUtc) ?? 0) - (ms(b.timeUtc) ?? 0));
-
-  // ---- Journal: Strategy 1 PAPER trades opened or closed in the session ----
+  // ---- Journal ----
   const allTrades = (await loadTrades()) || [];
-  const s1 = allTrades.filter(
-    (t) => upper(t?.accountMode) === "PAPER" && String(t?.strategyId || "") === STRATEGY_ID
-  );
-  const inSession = (m) => m !== null && m >= startMs && m < endMs;
+  const s1 = allTrades.filter((t) => upper(t?.accountMode) === "PAPER" && String(t?.strategyId || "") === STRATEGY_ID);
+  const inWin = (m) => m !== null && m >= startMs && m < endMs;
+  const knownOpenMs = (t) => {
+    const o = tradeOpenMs(t);
+    return o !== null && o < endMs ? o : null;
+  };
   const sessionTrades = s1
-    .filter((t) => inSession(tradeOpenMs(t)) || inSession(tradeCloseMs(t)))
+    .filter((t) => inWin(knownOpenMs(t)) || inWin(tradeCloseMs(t)))
     .sort((a, b) => (tradeOpenMs(a) ?? 0) - (tradeOpenMs(b) ?? 0));
-  const tradesTaken = sessionTrades.map((t) => summarizeTrade(t, { dollarsPerPoint: dollarsPerPointFor(t) }));
+  const tradesTaken = sessionTrades.map((t) =>
+    summarizeTrade(t, { dollarsPerPoint: dollarsPerPointFor(t), startMs, endMs, sessionFinished: finished })
+  );
 
-  const notExecuted = ((await loadNotExecuted()) || [])
-    .filter((t) => inSession(ms(t?.approvalTime)))
+  const tracked = ((await loadNotExecuted()) || [])
+    .filter((t) => inWin(ms(t?.approvalTime)))
     .map((t) => ({
       tradeId: t.tradeId,
-      direction: t.direction,
+      direction: upper(t.direction),
       status: t.status,
       approvalTimeUtc: t.approvalTime,
       approvalTimeAz: azStamp(t.approvalTime),
       failedEngine: t.failedEngine,
-      failureReason: t.failureReason,
+      failureReason: t.failureReason ?? null,
       entryPrice: num(t.entryPrice),
       contracts: num(t.contracts),
       realizedPoints: num(t.realizedPoints),
       realizedDollars: num(t.realizedDollars),
       legs: Array.isArray(t.legs) ? t.legs : [],
+      matchedApprovalId: null,
     }));
 
-  // ---- Episodes and flags ----
-  const episodes = buildEpisodes(cycles);
-  const approvals = [];
-  for (const ep of episodes) {
-    if (!ep.engine6Allowed) continue;
-    const aStart = ms(ep.startUtc);
-    const aEnd = ms(ep.endUtc);
-    const dir = ep.engine6Direction || ep.engine3Direction;
-    const filledBy = s1.find((t) => {
-      const o = tradeOpenMs(t);
-      return o !== null && upper(t.direction) === dir && o >= aStart - FILL_MATCH_BEFORE_MS && o <= aEnd + FILL_MATCH_AFTER_MS;
-    });
+  // ---- Approvals (contiguous Engine 6 allowed + direction) ----
+  const approvals = groupApprovalCycles(cycles).map((g, i) => {
+    const cs = g.cycles;
+    const first = cs[0];
+    const last = cs[cs.length - 1];
+    const aStart = ms(first.timeUtc);
+    const aEnd = ms(last.timeUtc);
+    const pr = priceRange(cs);
+    const e8Passed = cs.some((c) => c.e8State === "PASS" || c.e8OrderCreated || c.e8TradeId);
+    const tradeIds = new Set(cs.map((c) => c.e8TradeId).filter(Boolean));
+    const planIds = new Set(cs.map((c) => c.e9PlanId).filter(Boolean));
+    let filledBy = null;
+    let fillMatch = null;
+    if (e8Passed) {
+      filledBy = s1.find((t) => tradeIds.has(t.tradeId));
+      if (filledBy) fillMatch = "ENGINE8_TRADE_ID";
+      if (!filledBy) {
+        filledBy = s1.find((t) => planIds.has(t?.openingPlan?.planId) && upper(t.direction) === g.direction);
+        if (filledBy) fillMatch = "ENGINE9_PLAN_ID";
+      }
+      if (!filledBy) {
+        filledBy = s1.find((t) => {
+          const o = tradeOpenMs(t);
+          return o !== null && o < endMs && upper(t.direction) === g.direction && o >= aStart - FILL_MATCH_BEFORE_MS && o <= aEnd + FILL_MATCH_AFTER_MS;
+        });
+        if (filledBy) fillMatch = "TIME_WINDOW_FALLBACK";
+      }
+    }
+    const blockedCycle = cs.find((c) => c.firstFailingEngine) || null;
     const openTrade = s1.find((t) => {
       const o = tradeOpenMs(t);
       const c = tradeCloseMs(t);
-      return o !== null && o < aStart - FILL_MATCH_BEFORE_MS && (c === null || c > aStart);
+      return o !== null && o < aStart && t !== filledBy && (c === null || c > aStart);
     });
-    const outOfZone = !ep.zoneStatuses.includes("INSIDE_LOCATION");
-    const downstreamFailed = Boolean(ep.firstFailingEngine);
-    const outcome = filledBy ? "FILLED" : downstreamFailed ? "NOT_FILLED" : "NO_FILL_FOUND";
-    const a = {
-      episodeId: ep.id,
-      startAz: ep.startAz,
-      endAz: ep.endAz,
-      startUtc: ep.startUtc,
-      direction: dir,
-      price: ep.priceLow,
-      engine6Decision: ep.engine6Decision,
+    const id = `AP-${String(i + 1).padStart(2, "0")}`;
+    const trackedMatch = tracked.find(
+      (t) => !t.matchedApprovalId && t.direction === g.direction && ms(t.approvalTimeUtc) >= aStart - TRACKED_MATCH_MS && ms(t.approvalTimeUtc) <= aEnd + TRACKED_MATCH_MS
+    );
+    if (trackedMatch && !filledBy) trackedMatch.matchedApprovalId = id;
+    const zone = zoneAtApproval(cs);
+    const outcome = filledBy ? "FILLED" : blockedCycle ? "NOT_FILLED" : "NO_FILL_FOUND";
+    return {
+      id,
+      startUtc: first.timeUtc,
+      endUtc: last.timeUtc,
+      startAz: azClock(first.timeUtc),
+      endAz: azClock(last.timeUtc),
+      cycles: cs.length,
+      direction: g.direction,
+      priceLow: pr.low,
+      priceHigh: pr.high,
+      price: first.price ?? null,
+      engine6Decision: first.e6Decision,
       outcome,
       tradeId: filledBy?.tradeId ?? null,
-      refusedBy: filledBy ? null : ep.firstFailingEngine,
-      refusalRootCause: filledBy ? null : ep.rootCause,
-      engine8Status: ep.engine8Status,
-      engine8Blockers: ep.engine8Blockers,
+      fillMatch,
+      refusedBy: filledBy ? null : blockedCycle?.firstFailingEngine ?? null,
+      refusalRootCause: filledBy ? null : blockedCycle?.rootCause ?? null,
+      engine8Status: (blockedCycle || first).e8Status ?? null,
+      engine8Blockers: filledBy ? [] : (blockedCycle || first).e8Blockers || [],
       openTradeAtApproval: openTrade
         ? { tradeId: openTrade.tradeId, direction: upper(openTrade.direction), entryPrice: num(openTrade?.entry?.price) }
         : null,
-      zoneStatuses: ep.zoneStatuses,
-      outOfZone,
+      trackedTradeId: !filledBy && trackedMatch ? trackedMatch.tradeId : null,
+      ...zone,
     };
-    ep.flags = { approvedNotFilled: outcome !== "FILLED", outOfZone, filledTradeId: a.tradeId };
-    approvals.push(a);
-  }
-  for (const ep of episodes) if (!ep.flags) ep.flags = { approvedNotFilled: false, outOfZone: false, filledTradeId: null };
+  });
 
+  // ---- Timeline episodes + flags ----
+  const episodes = buildEpisodes(cycles);
   const flips = findEngine3Flips(cycles);
   for (const ep of episodes) {
     const s = ms(ep.startUtc);
-    ep.flags.engine3Flip = flips.flips.some((f) => ms(f.toUtc) === s);
+    const e = ms(ep.endUtc);
+    const a = approvals.find((x) => ms(x.startUtc) <= e && ms(x.endUtc) >= s && ep.engine6Allowed);
+    ep.approvalId = a?.id ?? null;
+    ep.flags = {
+      approvedNotFilled: Boolean(a && a.outcome !== "FILLED"),
+      outOfZone: Boolean(a && a.outOfZone === true),
+      filledTradeId: a?.tradeId ?? null,
+      engine3Flip: flips.flips.some((f) => ms(f.toUtc) === s),
+    };
   }
 
-  // ---- Summary ----
-  const closed = tradesTaken.filter((t) => t.status === "CLOSED");
+  // ---- Summary (results only for trades CLOSED in this session) ----
+  const closed = tradesTaken.filter((t) => t.sessionStatus === "CLOSED");
   const sum = (xs, k) => round2(xs.reduce((s, x) => s + (num(x[k]) ?? 0), 0));
   const summary = {
     trades: tradesTaken.length,
+    closedTrades: closed.length,
     wins: closed.filter((t) => t.result === "WIN").length,
     losses: closed.filter((t) => t.result === "LOSS").length,
-    openTrades: tradesTaken.filter((t) => t.status !== "CLOSED").length,
-    actualPoints: sum(tradesTaken, "actualPoints"),
-    totalPoints: sum(tradesTaken, "totalPoints"),
-    dollars: sum(tradesTaken, "dollars"),
+    carriedTrades: tradesTaken.filter((t) => t.sessionStatus === "CARRIED").length,
+    openTrades: tradesTaken.filter((t) => t.sessionStatus === "OPEN").length,
+    actualPoints: sum(closed, "actualPoints"),
+    totalPoints: sum(closed, "totalPoints"),
+    dollars: sum(closed, "dollars"),
     approvals: approvals.length,
     approvalsNotFilled: approvals.filter((a) => a.outcome !== "FILLED").length,
-    outOfZoneApprovals: approvals.filter((a) => a.outOfZone).length,
+    outOfZoneApprovals: approvals.filter((a) => a.outOfZone === true).length,
+    zoneUnknownApprovals: approvals.filter((a) => a.zone === "UNKNOWN").length,
     engine3Flips: flips.flips.length,
-    trackedNotExecuted: notExecuted.length,
+    trackedNotExecuted: tracked.length,
   };
 
   return {
@@ -433,23 +553,24 @@ export async function buildDailyTradeReview({
     session: { ...session, finished, reviewedThroughUtc: new Date(endMs).toISOString() },
     generatedAt: now.toISOString(),
     coverage: {
-      cyclesRead: filesRead,
+      cyclesRead: cycles.length,
       cyclesWithDoctor: cycles.filter((c) => c.ok).length,
       cyclesMissingDoctor: cycles.filter((c) => !c.ok).length,
-      skippedClosedMarket: skippedClosed,
+      skippedClosedMarket: rp.skippedClosed,
       firstCycleAz: cycles[0]?.azTime ?? null,
       lastCycleAz: cycles[cycles.length - 1]?.azTime ?? null,
     },
     definitions: {
-      approval: "Engine 6 stage allowed=true in the Pipeline Doctor (consecutive cycles = one approval).",
-      approvedNotFilled: "Engine 6 allowed, no Strategy 1 PAPER journal entry in that direction within 5 min before / 15 min after; refusal from the Pipeline Doctor's first failing engine.",
+      approval: "Contiguous cycles where Engine 6 allowed the same direction (Pipeline Doctor engine6 stage).",
+      fill: "Exact: Engine 8 stage tradeId, then Engine 9 planId = journal openingPlan.planId (only when Engine 8 passed). Fallback: same-direction journal entry 5 min before to 15 min after the approval.",
       engine3Flip: `Engine 3 direction LONG<->SHORT (NEUTRAL ignored) with at most ${FLIP_WINDOW_MINUTES} minutes between the last cycle of the old direction and the first of the new one.`,
-      outOfZone: "Engine 6 approval while Engine 26A location status was not INSIDE_LOCATION.",
+      zone: "Engine 26A status at the approval cycles: IN_ZONE (INSIDE_LOCATION), OUT_OF_ZONE, MIXED, or UNKNOWN when the status is missing.",
+      tradeResult: "A trade's win/loss, points and $ count in the session where it closed; on the opening day an overnight trade shows as CARRIED.",
       actualPoints: "Best per-contract move of the trade's exits.",
     },
     summary,
     tradesTaken,
-    trackedNotExecuted: notExecuted,
+    trackedNotExecuted: tracked,
     approvals,
     engine3Flips: flips,
     episodes,

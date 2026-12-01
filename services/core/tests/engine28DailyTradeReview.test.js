@@ -23,7 +23,7 @@ const S1 = "intraday_scalp@10m";
 
 /* ---------- synthetic fixture builders ---------- */
 
-function doctor({ dir = "NEUTRAL", e4 = null, allow = false, e8 = null, zone = "OBSERVING_ZONE_REACTION", price = 1000 }) {
+function doctor({ dir = "NEUTRAL", e4 = null, allow = false, e8 = null, zone = "OBSERVING_ZONE_REACTION", price = 1000, planId = null, tradeId = null }) {
   const stages = [
     { engine: "engine26A", state: "PASS_CONTEXT", status: zone, direction: dir, zoneId: "Z-SYN", currentPrice: price },
     { engine: "engine3", state: dir === "NEUTRAL" ? "REACTION_WAITING" : "REACTION_CONFIRMED", direction: dir, quality: "GOOD" },
@@ -33,12 +33,13 @@ function doctor({ dir = "NEUTRAL", e4 = null, allow = false, e8 = null, zone = "
   if (e4) stages.push({ engine: "engine4", state: e4, participationState: e4 === "PASS" ? "PARTICIPATION_CONFIRMED" : "WAITING", direction: dir });
   if (allow) {
     stages.push({ engine: "engine6", state: "PASS", decision: "FAST_INTRADAY_PAPER_ALLOW", direction: dir, allowed: true });
+    stages.push({ engine: "engine9", state: "PASS", status: "OFFICIAL_PLAN_READY", direction: dir, planId });
     if (e8 === "BLOCKED") {
       stages.push({ engine: "engine8", state: "BLOCKED", status: "DUPLICATE_ORDER_BLOCKED", direction: dir, blockers: ["OPEN_TRADE_ALREADY_EXISTS_FOR_STRATEGY"] });
       first = "engine8";
       root = "ENGINE8_NOT_EXECUTABLE";
     } else {
-      stages.push({ engine: "engine8", state: "PASS", status: "READY_TO_CREATE_PAPER_ORDER", direction: dir, blockers: [] });
+      stages.push({ engine: "engine8", state: "PASS", status: "READY_TO_CREATE_PAPER_ORDER", direction: dir, blockers: [], orderCreated: Boolean(tradeId), tradeId });
       first = null;
       root = null;
     }
@@ -85,7 +86,7 @@ function syntheticTrade() {
     entry: { time: "2099-03-03T03:01:04.000Z", price: 1000, qty: 3 },
     qty: { originalQty: 3, remainingQty: 0 },
     riskBasis: { dollarsPerPoint: 5 },
-    openingPlan: { officialStopPrice: 955 },
+    openingPlan: { officialStopPrice: 955, planId: "E9P-SYN-1" },
     summary: { openTime: "2099-03-03T03:01:04.000Z", closeTime: "2099-03-03T20:58:36.000Z", realizedPoints: 194, realizedPnL: 970 },
     events: [
       { eventType: "ENTRY_FILLED", ts: "2099-03-03T03:01:04.000Z", price: 1000, qtyClosed: 0 },
@@ -106,13 +107,15 @@ function buildReplayFixture() {
   writeReplay(root, PRIOR, "1530", { dir: "LONG", e4: "PASS", allow: true }); // maintenance hour: skipped
   writeReplay(root, PRIOR, "1601", { dir: "NEUTRAL" });
   writeReplay(root, PRIOR, "1957", { dir: "LONG", e4: "WAITING", price: 1001 });
-  writeReplay(root, PRIOR, "2001", { dir: "LONG", e4: "PASS", allow: true, price: 1002 }); // filled -> TRD-SYN-1
+  writeReplay(root, PRIOR, "2001", { dir: "LONG", e4: "PASS", allow: true, price: 1002, planId: "E9P-SYN-1" }); // filled -> TRD-SYN-1 (plan id)
   writeReplay(root, PRIOR, "2004", { dir: "LONG", e4: "WAITING", price: 1003 });
   writeReplay(root, D, "0807", { dir: "LONG", e4: "WAITING", price: 1040 });
   writeReplay(root, D, "0810", { dir: "LONG", e4: "WAITING", price: 1038 });
   writeReplay(root, D, "0813", { dir: "NEUTRAL", price: 1036 });
   writeReplay(root, D, "0816", { dir: "SHORT", e4: "PASS", allow: true, e8: "BLOCKED", zone: "INSIDE_LOCATION", price: 1012 }); // flip + refused
-  writeReplay(root, D, "0819", { dir: "SHORT", e4: "WAITING", zone: "INSIDE_LOCATION", price: 1018 });
+  // Same SHORT approval, different timeline episode (Engine 8 ready, no fill), zone missing.
+  writeReplay(root, D, "0819", { dir: "SHORT", e4: "PASS", allow: true, zone: null, price: 1018 });
+  writeReplay(root, D, "0822", { dir: "SHORT", e4: "WAITING", zone: "INSIDE_LOCATION", price: 1020 });
   writeReplay(root, D, "0831", { dir: "LONG", e4: "WAITING", price: 1027 }); // flip back
   writeReplay(root, D, "0846", { dir: "LONG", e4: "PASS", allow: true, e8: "BLOCKED", zone: "LOCATION_DETECTED", price: 1054 }); // out of zone
   writeReplay(root, D, "1000", { dir: "SHORT", e4: "WAITING", price: 1050 }); // 74 min after last LONG: not a flip
@@ -214,59 +217,152 @@ test("flip detector ignores NEUTRAL gaps and changes farther apart than 30 min",
 
 /* ---------- full review ---------- */
 
-test("review: taken trade, filled approval, refused approval, flips, out-of-zone, summary", async () => {
+test("review: taken trade, approvals by Engine 6 run, exact fill match, refusal, flips, zone, summary", async () => {
   const root = buildReplayFixture();
   const notExecuted = [
-    { tradeId: "MISSED-SYN-1", direction: "SHORT", status: "CLOSED", approvalTime: "2099-03-03T16:00:00Z", failedEngine: "ENGINE8_EXECUTION_ERROR", entryPrice: 1010, contracts: 3, realizedPoints: 30, realizedDollars: 150, legs: [] },
+    // Same refusal as the 08:16 SHORT approval: attached to it, not listed twice.
+    { tradeId: "MISSED-SYN-0816", direction: "SHORT", status: "CLOSED", approvalTime: "2099-03-03T15:16:30Z", failedEngine: "ENGINE8_EXECUTION_ERROR", entryPrice: 1012, contracts: 3, realizedPoints: 30, realizedDollars: 150, legs: [] },
+    { tradeId: "MISSED-SYN-OTHER", direction: "LONG", status: "CLOSED", approvalTime: "2099-03-03T19:00:00Z", failedEngine: "ENGINE8_EXECUTION_ERROR", entryPrice: 1050, contracts: 3, realizedPoints: 9, realizedDollars: 45, legs: [] },
     { tradeId: "MISSED-SYN-OLD", direction: "LONG", status: "CLOSED", approvalTime: "2099-03-01T16:00:00Z", failedEngine: "X" },
   ];
   const r = await buildDailyTradeReview({ date: D, now: new Date("2099-03-04T00:00:00Z"), ...deps(root, [syntheticTrade()], notExecuted) });
 
   assert.equal(r.session.finished, true);
   assert.equal(r.coverage.skippedClosedMarket, 1);
-  assert.equal(r.coverage.cyclesRead, 12);
+  assert.equal(r.coverage.cyclesRead, 13);
   assert.equal(r.tradesTaken.length, 1);
-  assert.deepEqual(r.trackedNotExecuted.map((t) => t.tradeId), ["MISSED-SYN-1"]);
+  assert.equal(r.tradesTaken[0].sessionStatus, "CLOSED");
 
-  assert.deepEqual(r.approvals.map((a) => [a.startAz, a.direction, a.outcome]), [
-    ["20:01", "LONG", "FILLED"],
-    ["08:16", "SHORT", "NOT_FILLED"],
-    ["08:46", "LONG", "NOT_FILLED"],
+  assert.deepEqual(r.approvals.map((a) => [a.startAz, a.endAz, a.direction, a.outcome, a.fillMatch]), [
+    ["20:01", "20:01", "LONG", "FILLED", "ENGINE9_PLAN_ID"],
+    ["08:16", "08:19", "SHORT", "NOT_FILLED", null],
+    ["08:46", "08:46", "LONG", "NOT_FILLED", null],
   ]);
   const refused = r.approvals[1];
+  assert.equal(refused.cycles, 2);
   assert.equal(refused.refusedBy, "engine8");
   assert.deepEqual(refused.engine8Blockers, ["OPEN_TRADE_ALREADY_EXISTS_FOR_STRATEGY"]);
   assert.equal(refused.openTradeAtApproval.tradeId, "TRD-SYN-1");
-  assert.equal(refused.outOfZone, false);
+  assert.equal(refused.zone, "IN_ZONE"); // judged at the approval cycles; one cycle had no status
+  assert.equal(refused.zoneUnknownCycles, 1);
+  assert.equal(refused.trackedTradeId, "MISSED-SYN-0816");
+  assert.equal(r.approvals[2].zone, "OUT_OF_ZONE");
   assert.equal(r.approvals[2].outOfZone, true);
   assert.equal(r.approvals[0].tradeId, "TRD-SYN-1");
+  assert.equal(r.approvals[0].openTradeAtApproval, null);
+
+  assert.deepEqual(r.trackedNotExecuted.map((t) => [t.tradeId, t.matchedApprovalId]), [
+    ["MISSED-SYN-0816", "AP-02"],
+    ["MISSED-SYN-OTHER", null],
+  ]);
 
   assert.deepEqual(r.engine3Flips.flips.map((f) => [f.fromLastAz, f.toAz, f.from, f.to]), [
     ["08:10", "08:16", "LONG", "SHORT"],
-    ["08:19", "08:31", "SHORT", "LONG"],
+    ["08:22", "08:31", "SHORT", "LONG"],
   ]);
   assert.deepEqual(r.engine3Flips.windows.map((w) => [w.startAz, w.endAz, w.flips]), [["08:10", "08:31", 2]]);
 
   assert.deepEqual(
     { ...r.summary },
-    { trades: 1, wins: 1, losses: 0, openTrades: 0, actualPoints: 69, totalPoints: 194, dollars: 970, approvals: 3, approvalsNotFilled: 2, outOfZoneApprovals: 2, engine3Flips: 2, trackedNotExecuted: 1 }
+    { trades: 1, closedTrades: 1, wins: 1, losses: 0, carriedTrades: 0, openTrades: 0, actualPoints: 69, totalPoints: 194, dollars: 970, approvals: 3, approvalsNotFilled: 2, outOfZoneApprovals: 2, zoneUnknownApprovals: 0, engine3Flips: 2, trackedNotExecuted: 2 }
   );
-  const ep = r.episodes.find((e) => e.startAz === "08:16");
-  assert.equal(ep.flags.approvedNotFilled, true);
-  assert.equal(ep.flags.engine3Flip, true);
-  assert.equal(ep.priceLow, 1012);
+  // The 08:16 approval spans two timeline episodes; both carry its flags.
+  const eps = r.episodes.filter((e) => e.approvalId === "AP-02");
+  assert.deepEqual(eps.map((e) => e.startAz), ["08:16", "08:19"]);
+  assert.ok(eps.every((e) => e.flags.approvedNotFilled));
+  assert.equal(eps[0].flags.engine3Flip, true);
   assert.equal(r.lessons.status, "PHASE_2_PENDING");
 });
 
-test("no lookahead: a session in progress only uses cycles and trades up to now", async () => {
+function cyc(iso, extra = {}) {
+  return { ok: true, timeUtc: iso, azTime: iso, price: 1000, e3Direction: "LONG", e4State: "PARTICIPATION_CONFIRMED", e6Allowed: true, e6Direction: "LONG", e6Decision: "FAST_INTRADAY_PAPER_ALLOW", firstFailingEngine: null, e8State: "PASS", e8Blockers: [], zoneStatus: "INSIDE_LOCATION", ...extra };
+}
+
+test("blocked approval is never matched to a fill by time; exact Engine 8 tradeId wins over time", async () => {
+  const blocked = cyc("2099-03-03T16:00:00.000Z", { e8State: "BLOCKED", firstFailingEngine: "engine8", rootCause: "ENGINE8_NOT_EXECUTABLE", e8Blockers: ["X"] });
+  const passed = cyc("2099-03-03T18:00:00.000Z", { e8TradeId: "TRD-EXACT", e8OrderCreated: true });
+  const near = { ...syntheticTrade(), tradeId: "TRD-NEAR", entry: { time: "2099-03-03T16:03:00.000Z", price: 1000, qty: 3 }, openingPlan: {}, status: "OPEN", summary: {} };
+  const exact = { ...syntheticTrade(), tradeId: "TRD-EXACT", entry: { time: "2099-03-03T19:30:00.000Z", price: 1000, qty: 3 }, openingPlan: {}, status: "OPEN", summary: {} };
+  const nearer = { ...near, tradeId: "TRD-TIME", entry: { time: "2099-03-03T18:01:00.000Z", price: 1000, qty: 3 } };
+  const r = await buildDailyTradeReview({
+    date: D,
+    now: new Date("2099-03-04T00:00:00Z"),
+    replay: { cycles: [blocked, cyc("2099-03-03T17:00:00.000Z", { e6Allowed: false }), passed], skippedClosed: 0 },
+    loadTrades: async () => [near, nearer, exact],
+  });
+  assert.deepEqual(r.approvals.map((a) => [a.outcome, a.tradeId, a.fillMatch]), [
+    ["NOT_FILLED", null, null],
+    ["FILLED", "TRD-EXACT", "ENGINE8_TRADE_ID"],
+  ]);
+});
+
+test("zone is UNKNOWN (not out of zone) when Engine 26A status is missing; MIXED when split", async () => {
+  const r = await buildDailyTradeReview({
+    date: D,
+    now: new Date("2099-03-04T00:00:00Z"),
+    replay: {
+      cycles: [
+        cyc("2099-03-03T16:00:00.000Z", { zoneStatus: null, e8State: "BLOCKED", firstFailingEngine: "engine8" }),
+        cyc("2099-03-03T17:00:00.000Z", { e6Direction: "SHORT", zoneStatus: "INSIDE_LOCATION", e8State: "BLOCKED", firstFailingEngine: "engine8" }),
+        cyc("2099-03-03T17:03:00.000Z", { e6Direction: "SHORT", zoneStatus: "APPROACHING_LOCATION", e8State: "BLOCKED", firstFailingEngine: "engine8" }),
+      ],
+      skippedClosed: 0,
+    },
+  });
+  assert.deepEqual(r.approvals.map((a) => [a.direction, a.zone, a.outOfZone]), [
+    ["LONG", "UNKNOWN", null],
+    ["SHORT", "MIXED", null],
+  ]);
+  assert.equal(r.summary.outOfZoneApprovals, 0);
+  assert.equal(r.summary.zoneUnknownApprovals, 1);
+});
+
+test("overnight trade: CARRIED with no result on the opening day, full result on the closing day", async () => {
+  // Opens Wed 2099-03-04 13:00 AZ, P1 Wed 14:00 AZ, closes Thu 2099-03-05 09:00 AZ.
+  const t = {
+    ...syntheticTrade(),
+    tradeId: "TRD-ON",
+    entry: { time: "2099-03-04T20:00:00.000Z", price: 1000, qty: 3 },
+    summary: { closeTime: "2099-03-05T16:00:00.000Z" },
+    events: [
+      { eventType: "BLOCK_1_EXIT", ts: "2099-03-04T21:00:00.000Z", price: 1010, qtyClosed: 1, blockId: "BLOCK_1", exitReason: "TARGET" },
+      { eventType: "FINAL_EXIT", ts: "2099-03-05T16:00:00.000Z", price: 990, qtyClosed: 2, blockId: "BLOCK_3", stopReason: "STOP" },
+    ],
+  };
+  const replay = { cycles: [], skippedClosed: 0 };
+  const day1 = await buildDailyTradeReview({ date: "2099-03-04", now: new Date("2099-03-06T00:00:00Z"), replay, loadTrades: async () => [t], dollarsPerPointFor: () => 5 });
+  const r1 = day1.tradesTaken[0];
+  assert.equal(r1.sessionStatus, "CARRIED");
+  assert.equal(r1.result, "CARRIED");
+  assert.equal(r1.totalPoints, null);
+  assert.equal(r1.dollars, null);
+  assert.deepEqual(r1.exits.map((x) => x.label), ["P1"]);
+  assert.equal(r1.sessionClosedPoints, 10);
+  assert.deepEqual([day1.summary.wins, day1.summary.losses, day1.summary.totalPoints, day1.summary.dollars, day1.summary.carriedTrades], [0, 0, 0, 0, 1]);
+
+  const day2 = await buildDailyTradeReview({ date: "2099-03-05", now: new Date("2099-03-06T00:00:00Z"), replay, loadTrades: async () => [t], dollarsPerPointFor: () => 5 });
+  const r2 = day2.tradesTaken[0];
+  assert.equal(r2.sessionStatus, "CLOSED");
+  assert.equal(r2.entry.inSession, false);
+  assert.deepEqual(r2.exits.map((x) => x.label), ["P3"]);
+  assert.equal(r2.priorSessionExits, 1);
+  assert.equal(r2.totalPoints, -10); // +10 - 20
+  assert.equal(r2.dollars, -50);
+  assert.deepEqual([day2.summary.wins, day2.summary.losses, day2.summary.totalPoints], [0, 1, -10]);
+});
+
+test("no lookahead: a session in progress only uses cycles and journal events up to now", async () => {
   const root = buildReplayFixture();
   const r = await buildDailyTradeReview({ date: D, now: new Date("2099-03-03T15:20:00Z"), ...deps(root) }); // 08:20 AZ
   assert.equal(r.session.finished, false);
   assert.equal(r.coverage.lastCycleAz, `${D} 08:19:05`);
   assert.equal(r.engine3Flips.flips.length, 1);
   assert.ok(r.approvals.every((a) => a.startAz !== "08:46"));
-  // Trade closed after "now": counted as opened in session, its exits are journal facts already recorded.
-  assert.equal(r.tradesTaken.length, 1);
+  const t = r.tradesTaken[0];
+  assert.equal(t.sessionStatus, "OPEN");
+  assert.equal(t.exits.length, 0); // exits at 11:51 / 13:58 AZ have not happened yet
+  assert.equal(r.summary.totalPoints, 0);
+  assert.equal(r.summary.openTrades, 1);
 });
 
 test("missing doctor and missing snapshot become data-gap episodes, not errors", async () => {
@@ -303,12 +399,20 @@ async function withServer(router, fn) {
   }
 }
 
-test("route: validates date, defaults to last finished session, caches only finished closed days", async () => {
+test("route: validates date, defaults to last finished session, reads each snapshot once, journal always fresh", async () => {
   const root = buildReplayFixture();
   let reads = 0;
+  let trades = [syntheticTrade()];
   const d = deps(root);
-  const counting = { ...d, readReplaySnapshot: async (...a) => { reads += 1; return d.readReplaySnapshot(...a); } };
-  let now = new Date("2099-03-04T00:00:00Z");
+  const counting = {
+    ...d,
+    readReplaySnapshot: async (...a) => {
+      reads += 1;
+      return d.readReplaySnapshot(...a);
+    },
+    loadTrades: async () => trades,
+  };
+  const now = new Date("2099-03-04T00:00:00Z");
   const router = makeDailyTradeReviewRouter({ deps: counting, now: () => now });
   await withServer(router, async (url) => {
     assert.equal((await fetch(`${url}?date=bad`)).status, 400);
@@ -317,19 +421,42 @@ test("route: validates date, defaults to last finished session, caches only fini
     const def = await (await fetch(url)).json();
     assert.equal(def.date, D);
     assert.equal(def.defaultDate, D);
-    assert.equal(def.cached, false);
+    assert.equal(def.summary.totalPoints, 194);
     const before = reads;
-    const again = await (await fetch(`${url}?date=${D}`)).json();
-    assert.equal(again.cached, true);
-    assert.equal(reads, before);
-    assert.equal(again.summary.totalPoints, 194);
+    assert.ok(before >= 13);
 
-    now = new Date("2099-03-04T16:00:00Z"); // Wed session in progress: never cached
-    const live1 = await (await fetch(`${url}?date=2099-03-04`)).json();
-    const live2 = await (await fetch(`${url}?date=2099-03-04`)).json();
-    assert.equal(live1.cached, false);
-    assert.equal(live2.cached, false);
+    trades = []; // a later journal change shows up without re-reading Replay
+    const again = await (await fetch(`${url}?date=${D}`)).json();
+    assert.equal(reads, before);
+    assert.equal(again.replayCache.filesRead, 0);
+    assert.equal(again.summary.trades, 0);
+    assert.equal(again.approvals[0].outcome, "NO_FILL_FOUND");
   });
+});
+
+test("route: one Replay walk at a time across dates", async () => {
+  const root = buildReplayFixture();
+  const d = deps(root);
+  let active = 0;
+  let maxActive = 0;
+  const slow = {
+    ...d,
+    listReplayTimes: async (x) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((r) => setTimeout(r, 30));
+      const out = await d.listReplayTimes(x);
+      active -= 1;
+      return out;
+    },
+  };
+  const router = makeDailyTradeReviewRouter({ deps: slow, now: () => new Date("2099-03-10T00:00:00Z") });
+  await withServer(router, async (url) => {
+    const rs = await Promise.all(["2099-03-03", "2099-03-04", "2099-03-05", "2099-03-03"].map((x) => fetch(`${url}?date=${x}`)));
+    assert.ok(rs.every((r) => r.status === 200));
+  });
+  assert.equal(maxActive, 1);
+  assert.ok(router._stats.walks <= 4);
 });
 
 test("route never writes: replay and journal fixtures are unchanged after a request", async () => {
