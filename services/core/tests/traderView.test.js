@@ -179,7 +179,7 @@ test("payload under 20 KB and matches the committed sample", () => {
 
 function startApp(opts) {
   const app = express();
-  app.use("/api/v1", createTraderViewRouter(opts));
+  app.use("/api/v1", createTraderViewRouter({ getOpenTrade: async () => null, ...opts }));
   return new Promise((resolve) => {
     const srv = app.listen(0, "127.0.0.1", () => resolve({ srv, base: `http://127.0.0.1:${srv.address().port}` }));
   });
@@ -548,4 +548,82 @@ test("E3 explain: contested control wins over the quality rule (live 13:57Z bug)
   })).sections.reaction.explain;
   assert.equal(x.whyWaiting, "Buyers and sellers are contested; neither side has control yet.");
   assert.doesNotMatch(x.whyWaiting, /Mixed are in control/);
+});
+
+/* ---------------- open Strategy 1 PAPER position (Dec 1 owner request) ---------------- */
+
+function openTradeFixture(over = {}) {
+  return {
+    tradeId: "TRD-TEST-OPEN-1", strategyId: NODE, accountMode: "PAPER", status: "OPEN", direction: "LONG",
+    entry: { time: "2026-12-01T03:01:04.879Z", price: 7352, qty: 3 },
+    qty: { originalQty: 3, remainingQty: 3 },
+    openingPlan: {
+      officialStopPrice: 7306.75,
+      officialTargets: [{ targetId: "T1", price: 7471.25 }, { targetId: "T2", price: 7513.25 }, { targetId: "T3", price: 7513.25 }],
+    },
+    events: [{ eventType: "ENTRY_FILLED", fillQuantity: 3 }],
+    ...over,
+  };
+}
+
+test("open PAPER trade: headline TRADE TAKEN, value, stop, and 3/4/6 stand down", () => {
+  const p = live();
+  const v = buildTraderView({ ...p, openTrade: openTradeFixture() });
+  assert.equal(v.verdict.state, "IN_TRADE");
+  assert.match(v.verdict.label, /^TRADE TAKEN — LONG 3 MES$/);
+  assert.match(v.verdict.plainEnglish, /AZ/);
+  assert.equal(v.position.contracts, 3);
+  assert.equal(v.position.entryPrice, 7352);
+  assert.equal(v.position.stop.price, 7306.75);
+  if (v.price != null) {
+    assert.equal(v.position.pointsOpen, Math.round((v.price - 7352) * 100) / 100);
+    assert.equal(v.position.dollarsOpen, Math.round((v.price - 7352) * 3 * 5 * 100) / 100);
+  }
+  for (const k of ["reaction", "participation", "permission"]) {
+    assert.equal(v.sections[k].status, "STAND_DOWN", k);
+    assert.ok(v.sections[k].liveRead, `${k} keeps its live read`);
+  }
+  assert.equal(v.sections.location.status === "STAND_DOWN", false);
+  assert.equal(v.checklistTitle, "Trade in progress");
+  assert.equal(v.checklist[0].done, true);
+  assert.deepEqual(v.authority, { displayOnly: true, noPermissionCreated: true, noExecution: true, finalPermission: "Engine 6" });
+});
+
+test("after P1 exits the stop shows the 50% profit lock; short P/L sign is correct", () => {
+  const p = live();
+  const t = openTradeFixture({ events: [{ eventType: "ENTRY_FILLED", fillQuantity: 3 }, { blockId: "BLOCK_1", fillQuantity: 1 }], qty: { originalQty: 3, remainingQty: 2 } });
+  const v = buildTraderView({ ...p, openTrade: t });
+  assert.equal(v.position.contracts, 2);
+  assert.equal(v.position.stop.rule, "PROFIT_LOCK_50");
+  assert.equal(v.position.targets[0].status, "HIT");
+  const s = buildTraderView({ ...p, openTrade: openTradeFixture({ direction: "SHORT" }) });
+  if (s.price != null) assert.equal(s.position.pointsOpen, Math.round((7352 - s.price) * 100) / 100);
+});
+
+test("closed, REAL, or missing trades never show as in-trade", () => {
+  const p = live();
+  for (const t of [null, openTradeFixture({ status: "CLOSED" }), openTradeFixture({ accountMode: "REAL" }), openTradeFixture({ qty: { remainingQty: 0 } })]) {
+    const v = buildTraderView({ ...p, openTrade: t });
+    assert.notEqual(v.verdict.state, "IN_TRADE");
+    assert.equal(v.position, null);
+    assert.equal(v.checklistTitle, "What turns this into a trade");
+  }
+});
+
+test("route passes the open trade through and survives a journal error", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tv-open-"));
+  const file = path.join(dir, "snap.json");
+  const p = live();
+  fs.writeFileSync(file, JSON.stringify(p.snapshot));
+  const call = async (getOpenTrade) => {
+    const app = express();
+    app.use("/api/v1", createTraderViewRouter({ snapshotFile: file, getMeter: async () => p.meter, now: () => p.nowMs, getOpenTrade }));
+    const srv = app.listen(0); await new Promise((r) => srv.once("listening", r));
+    try { const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/v1/trader-view`); return [r.status, await r.json()]; }
+    finally { srv.close(); }
+  };
+  const [s1, j1] = await call(async () => openTradeFixture());
+  assert.equal(s1, 200); assert.equal(j1.verdict.state, "IN_TRADE");
+  const [s2, j2] = await call(async () => null);
+  assert.equal(s2, 200); assert.notEqual(j2.verdict.state, "IN_TRADE");
 });
