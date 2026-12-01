@@ -16,6 +16,7 @@ import {
   buildDailyTradeReview,
   summarizeTrade,
   findEngine3Flips,
+  zoneCheck,
 } from "../logic/dailyTradeReview/buildDailyTradeReview.js";
 import { makeDailyTradeReviewRouter } from "../routes/dailyTradeReview.js";
 
@@ -61,7 +62,16 @@ function snapshot(date, hhmm, cycle) {
     engine25Context: { rows: Array.from({ length: 200 }, (_, i) => ({ i, s: `{[${i}]}` })) },
     strategies: {
       "subminute_scalp@10m": { engine28APipelineDoctor: { firstFailingEngine: "DECOY" } },
-      [S1]: { padding: "x".repeat(5000), engine28APipelineDoctor: doctor(cycle) },
+      [S1]: {
+        padding: "x".repeat(5000),
+        // Decoy zone bounds under another key; the real ones are in engine26LocationCandidate.
+        engine26TradePlanPreview: { entryZoneLow: 1, entryZoneHigh: 2 },
+        engine26LocationCandidate:
+          cycle.zoneLo === null
+            ? { status: "LOCATION_DETECTED" }
+            : { status: cycle.zone, zoneId: "Z-SYN", entryZoneLow: cycle.zoneLo ?? 990, entryZoneHigh: cycle.zoneHi ?? 1030, location: { lo: -1, hi: -1 } },
+        engine28APipelineDoctor: doctor(cycle),
+      },
     },
   });
 }
@@ -98,6 +108,7 @@ function syntheticTrade() {
   };
 }
 
+// Synthetic zone in every cycle unless overridden: 990-1030 (width 40, approach band 6).
 // Session for Tue 2099-03-03 (CST): 2099-03-02 15:00 AZ -> 2099-03-03 15:00 AZ.
 const D = "2099-03-03";
 const PRIOR = "2099-03-02";
@@ -114,7 +125,7 @@ function buildReplayFixture() {
   writeReplay(root, D, "0813", { dir: "NEUTRAL", price: 1036 });
   writeReplay(root, D, "0816", { dir: "SHORT", e4: "PASS", allow: true, e8: "BLOCKED", zone: "INSIDE_LOCATION", price: 1012 }); // flip + refused
   // Same SHORT approval, different timeline episode (Engine 8 ready, no fill), zone missing.
-  writeReplay(root, D, "0819", { dir: "SHORT", e4: "PASS", allow: true, zone: null, price: 1018 });
+  writeReplay(root, D, "0819", { dir: "SHORT", e4: "PASS", allow: true, zone: null, zoneLo: null, price: 1018 });
   writeReplay(root, D, "0822", { dir: "SHORT", e4: "WAITING", zone: "INSIDE_LOCATION", price: 1020 });
   writeReplay(root, D, "0831", { dir: "LONG", e4: "WAITING", price: 1027 }); // flip back
   writeReplay(root, D, "0846", { dir: "LONG", e4: "PASS", allow: true, e8: "BLOCKED", zone: "LOCATION_DETECTED", price: 1054 }); // out of zone
@@ -243,11 +254,19 @@ test("review: taken trade, approvals by Engine 6 run, exact fill match, refusal,
   assert.equal(refused.refusedBy, "engine8");
   assert.deepEqual(refused.engine8Blockers, ["OPEN_TRADE_ALREADY_EXISTS_FOR_STRATEGY"]);
   assert.equal(refused.openTradeAtApproval.tradeId, "TRD-SYN-1");
-  assert.equal(refused.zone, "IN_ZONE"); // judged at the approval cycles; one cycle had no status
+  assert.equal(refused.zone, "IN_ZONE"); // price test at the approval cycles; one cycle had no zone bounds
   assert.equal(refused.zoneUnknownCycles, 1);
+  assert.deepEqual(refused.engine26AStatuses, ["INSIDE_LOCATION"]);
+  // Engine 26A status said OBSERVING_ZONE_REACTION, but price 1002 is inside 990-1030.
+  assert.equal(r.approvals[0].zone, "IN_ZONE");
+  assert.deepEqual(r.approvals[0].engine26AStatuses, ["OBSERVING_ZONE_REACTION"]);
   assert.equal(refused.trackedTradeId, "MISSED-SYN-0816");
   assert.equal(r.approvals[2].zone, "OUT_OF_ZONE");
   assert.equal(r.approvals[2].outOfZone, true);
+  assert.deepEqual(
+    [r.approvals[2].zoneCheck.side, r.approvals[2].zoneCheck.distancePoints, r.approvals[2].zoneCheck.band],
+    ["ABOVE", 24, 6]
+  );
   assert.equal(r.approvals[0].tradeId, "TRD-SYN-1");
   assert.equal(r.approvals[0].openTradeAtApproval, null);
 
@@ -264,7 +283,7 @@ test("review: taken trade, approvals by Engine 6 run, exact fill match, refusal,
 
   assert.deepEqual(
     { ...r.summary },
-    { trades: 1, closedTrades: 1, wins: 1, losses: 0, carriedTrades: 0, openTrades: 0, actualPoints: 69, totalPoints: 194, dollars: 970, approvals: 3, approvalsNotFilled: 2, outOfZoneApprovals: 2, zoneUnknownApprovals: 0, engine3Flips: 2, trackedNotExecuted: 2 }
+    { trades: 1, closedTrades: 1, wins: 1, losses: 0, carriedTrades: 0, openTrades: 0, actualPoints: 69, totalPoints: 194, dollars: 970, approvals: 3, approvalsNotFilled: 2, outOfZoneApprovals: 1, nearZoneApprovals: 0, zoneUnknownApprovals: 0, engine3Flips: 2, trackedNotExecuted: 2 }
   );
   // The 08:16 approval spans two timeline episodes; both carry its flags.
   const eps = r.episodes.filter((e) => e.approvalId === "AP-02");
@@ -275,7 +294,7 @@ test("review: taken trade, approvals by Engine 6 run, exact fill match, refusal,
 });
 
 function cyc(iso, extra = {}) {
-  return { ok: true, timeUtc: iso, azTime: iso, price: 1000, e3Direction: "LONG", e4State: "PARTICIPATION_CONFIRMED", e6Allowed: true, e6Direction: "LONG", e6Decision: "FAST_INTRADAY_PAPER_ALLOW", firstFailingEngine: null, e8State: "PASS", e8Blockers: [], zoneStatus: "INSIDE_LOCATION", ...extra };
+  return { ok: true, timeUtc: iso, azTime: iso, price: 1000, e3Direction: "LONG", e4State: "PARTICIPATION_CONFIRMED", e6Allowed: true, e6Direction: "LONG", e6Decision: "FAST_INTRADAY_PAPER_ALLOW", firstFailingEngine: null, e8State: "PASS", e8Blockers: [], zoneStatus: "INSIDE_LOCATION", zoneLow: 990, zoneHigh: 1030, ...extra };
 }
 
 test("blocked approval is never matched to a fill by time; exact Engine 8 tradeId wins over time", async () => {
@@ -296,15 +315,37 @@ test("blocked approval is never matched to a fill by time; exact Engine 8 tradeI
   ]);
 });
 
-test("zone is UNKNOWN (not out of zone) when Engine 26A status is missing; MIXED when split", async () => {
+test("zone price test (owner §8): 15% of width on the approach side only", () => {
+  const z = (price, direction) => zoneCheck({ price, low: 990, high: 1030, direction });
+  // width 40 -> band 6
+  assert.deepEqual([z(990, "LONG").zone, z(1030, "SHORT").zone, z(1010, "SHORT").zone], ["IN_ZONE", "IN_ZONE", "IN_ZONE"]);
+  assert.deepEqual([z(1036, "LONG").zone, z(1036, "LONG").distancePoints, z(1036, "LONG").band], ["NEAR_ZONE", 6, 6]);
+  assert.equal(z(1036.25, "LONG").zone, "OUT_OF_ZONE");
+  assert.equal(z(986, "LONG").zone, "OUT_OF_ZONE"); // far side for a LONG: the real line
+  assert.deepEqual([z(984, "SHORT").zone, z(984, "SHORT").side], ["NEAR_ZONE", "BELOW"]);
+  assert.equal(z(1031, "SHORT").zone, "OUT_OF_ZONE"); // far side for a SHORT
+  assert.equal(z(1010, "NONE").zone, "UNKNOWN");
+  assert.equal(zoneCheck({ price: null, low: 990, high: 1030, direction: "LONG" }).zone, "UNKNOWN");
+  assert.equal(zoneCheck({ price: 1000, low: null, high: 1030, direction: "LONG" }).zone, "UNKNOWN");
+  // Dec 1 shape (synthetic copy of the owner's numbers): 7325.25-7378.50, band 7.99.
+  const d = (price, direction) => zoneCheck({ price, low: 7325.25, high: 7378.5, direction });
+  assert.deepEqual([d(7352, "LONG").zone, d(7382.75, "LONG").zone, d(7364.25, "SHORT").zone, d(7406.25, "LONG").zone], ["IN_ZONE", "NEAR_ZONE", "IN_ZONE", "OUT_OF_ZONE"]);
+  assert.equal(d(7406.25, "LONG").distancePoints, 27.75);
+  assert.equal(d(7406.25, "LONG").band, 7.99);
+});
+
+test("approval zone is UNKNOWN without zone bounds; MIXED when cycles disagree; NEAR counts as in zone", async () => {
   const r = await buildDailyTradeReview({
     date: D,
     now: new Date("2099-03-04T00:00:00Z"),
     replay: {
       cycles: [
-        cyc("2099-03-03T16:00:00.000Z", { zoneStatus: null, e8State: "BLOCKED", firstFailingEngine: "engine8" }),
-        cyc("2099-03-03T17:00:00.000Z", { e6Direction: "SHORT", zoneStatus: "INSIDE_LOCATION", e8State: "BLOCKED", firstFailingEngine: "engine8" }),
-        cyc("2099-03-03T17:03:00.000Z", { e6Direction: "SHORT", zoneStatus: "APPROACHING_LOCATION", e8State: "BLOCKED", firstFailingEngine: "engine8" }),
+        cyc("2099-03-03T16:00:00.000Z", { zoneLow: null, zoneHigh: null, e8State: "BLOCKED", firstFailingEngine: "engine8" }),
+        cyc("2099-03-03T16:30:00.000Z", { e6Allowed: false }),
+        cyc("2099-03-03T17:00:00.000Z", { e6Direction: "SHORT", price: 1000, e8State: "BLOCKED", firstFailingEngine: "engine8" }),
+        cyc("2099-03-03T17:03:00.000Z", { e6Direction: "SHORT", price: 1040, e8State: "BLOCKED", firstFailingEngine: "engine8" }),
+        cyc("2099-03-03T17:30:00.000Z", { e6Allowed: false }),
+        cyc("2099-03-03T18:00:00.000Z", { price: 1034, e8State: "BLOCKED", firstFailingEngine: "engine8" }),
       ],
       skippedClosed: 0,
     },
@@ -312,9 +353,10 @@ test("zone is UNKNOWN (not out of zone) when Engine 26A status is missing; MIXED
   assert.deepEqual(r.approvals.map((a) => [a.direction, a.zone, a.outOfZone]), [
     ["LONG", "UNKNOWN", null],
     ["SHORT", "MIXED", null],
+    ["LONG", "NEAR_ZONE", false],
   ]);
-  assert.equal(r.summary.outOfZoneApprovals, 0);
-  assert.equal(r.summary.zoneUnknownApprovals, 1);
+  assert.equal(r.approvals[1].zoneCheck.distancePoints, 10); // worst cycle shown
+  assert.deepEqual([r.summary.outOfZoneApprovals, r.summary.nearZoneApprovals, r.summary.zoneUnknownApprovals], [0, 1, 1]);
 });
 
 test("overnight trade: CARRIED with no result on the opening day, full result on the closing day", async () => {

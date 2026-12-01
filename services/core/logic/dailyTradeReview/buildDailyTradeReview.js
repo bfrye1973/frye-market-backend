@@ -17,13 +17,15 @@
 //   - episodes: consecutive cycles grouped by Engine 3 direction, Engine 4
 //     state, Engine 6 decision and first failing engine (Pipeline Doctor)
 //   - flags: approved-not-filled, Engine 3 flips (LONG<->SHORT within 30 min),
-//     zone at the approval cycles (IN_ZONE / OUT_OF_ZONE / MIXED / UNKNOWN)
+//     zone at the approval cycles by price (owner §8 near-zone tolerance):
+//     IN_ZONE / NEAR_ZONE (counts as in zone) / OUT_OF_ZONE / MIXED / UNKNOWN
 //   - summary counts
 //
 // It never writes trading state, never places/cancels orders, and uses only
 // cycles and journal events inside [session start, min(session end, now)).
 
 import { extractJsonPaths } from "./extractJsonPaths.js";
+import { ENGINE3_SHADOW_CONFIG } from "../engine3/v6/engine3ShadowConfig.js";
 import {
   esSessionWindow,
   zonedWallTimeToUtc,
@@ -38,6 +40,10 @@ export const FLIP_WINDOW_MINUTES = 30;
 export const FILL_MATCH_BEFORE_MS = 5 * 60_000;
 export const FILL_MATCH_AFTER_MS = 15 * 60_000;
 export const TRACKED_MATCH_MS = 5 * 60_000;
+// Owner-locked near-zone tolerance (STRATEGY1_OWNER_TRADING_RULES §8, Nov 30; #446):
+// 15% of the zone width counts as in zone on the APPROACH side only
+// (LONG: above the top, SHORT: below the bottom). Same constant as Engine 3 shadow.
+export const NEAR_ZONE_PCT_OF_WIDTH = ENGINE3_SHADOW_CONFIG.zone.approachTolerancePctOfWidth;
 
 const SNAPSHOT_PATHS = [
   ["schema"],
@@ -45,8 +51,14 @@ const SNAPSHOT_PATHS = [
   ["azTime"],
   ["currentPrice"],
   ["strategies", STRATEGY_ID, "engine28APipelineDoctor"],
+  ["strategies", STRATEGY_ID, "engine26LocationCandidate", "entryZoneLow"],
+  ["strategies", STRATEGY_ID, "engine26LocationCandidate", "entryZoneHigh"],
+  ["strategies", STRATEGY_ID, "engine26LocationCandidate", "zoneId"],
 ];
 const DOCTOR_KEY = SNAPSHOT_PATHS[4].join(".");
+const ZONE_LOW_KEY = SNAPSHOT_PATHS[5].join(".");
+const ZONE_HIGH_KEY = SNAPSHOT_PATHS[6].join(".");
+const ZONE_ID_KEY = SNAPSHOT_PATHS[7].join(".");
 
 const round2 = (n) => Math.round(n * 100) / 100;
 const num = (v) => {
@@ -85,6 +97,9 @@ export function parseReplayCycle(raw, { date, time }) {
     snapshotTimeUtc: ms(found.snapshotTime) !== null ? new Date(ms(found.snapshotTime)).toISOString() : null,
     azTime: typeof found.azTime === "string" ? found.azTime : azStamp(base.fileTimeUtc),
     price: num(found.currentPrice),
+    zoneLow: num(found[ZONE_LOW_KEY]),
+    zoneHigh: num(found[ZONE_HIGH_KEY]),
+    zoneBoundsId: found[ZONE_ID_KEY] ?? null,
   };
   if (!doctor || typeof doctor !== "object") {
     return { ...common, ok: false, reason: "PIPELINE_DOCTOR_MISSING" };
@@ -241,17 +256,46 @@ export function groupApprovalCycles(cycles) {
   return out;
 }
 
-export function zoneAtApproval(cs) {
-  const statuses = cs.map((c) => c.zoneStatus ?? null);
-  const known = statuses.filter(Boolean);
-  const unknownCycles = statuses.length - known.length;
-  if (!known.length) return { zone: "UNKNOWN", outOfZone: null, zoneStatuses: [], zoneUnknownCycles: unknownCycles };
-  const inside = known.filter((s) => s === "INSIDE_LOCATION").length;
-  const zone = inside === 0 ? "OUT_OF_ZONE" : inside === known.length ? "IN_ZONE" : "MIXED";
+/**
+ * Price test against the active zone at one cycle (owner §8 near-zone rule).
+ * IN_ZONE inside the lines; NEAR_ZONE inside the approach-side band (counts as
+ * in zone); OUT_OF_ZONE beyond the band or beyond the far edge; UNKNOWN without
+ * zone bounds, price or direction.
+ */
+export function zoneCheck({ price, low, high, direction }) {
+  const p = num(price);
+  const lo = num(low);
+  const hi = num(high);
+  const dir = upper(direction);
+  if (p === null || lo === null || hi === null || hi < lo || (dir !== "LONG" && dir !== "SHORT")) {
+    return { zone: "UNKNOWN", price: p, zoneLow: lo, zoneHigh: hi, band: null, distancePoints: null, side: null };
+  }
+  const width = round2(hi - lo);
+  const band = round2(width * NEAR_ZONE_PCT_OF_WIDTH);
+  const base = { price: p, zoneLow: lo, zoneHigh: hi, width, band, approachSide: dir === "LONG" ? "ABOVE" : "BELOW" };
+  if (p >= lo && p <= hi) return { ...base, zone: "IN_ZONE", distancePoints: 0, side: "INSIDE" };
+  const side = p > hi ? "ABOVE" : "BELOW";
+  const distancePoints = round2(side === "ABOVE" ? p - hi : lo - p);
+  const near = side === base.approachSide && distancePoints <= band;
+  return { ...base, zone: near ? "NEAR_ZONE" : "OUT_OF_ZONE", distancePoints, side };
+}
+
+/** Zone judgment for one approval: each approval cycle's price vs that cycle's zone. */
+export function zoneAtApproval(cs, direction) {
+  const checks = cs.map((c) =>
+    zoneCheck({ price: c.price, low: c.zoneLow, high: c.zoneHigh, direction: c.e6Direction || direction })
+  );
+  const known = checks.filter((k) => k.zone !== "UNKNOWN");
+  const unknownCycles = checks.length - known.length;
+  if (!known.length) return { zone: "UNKNOWN", outOfZone: null, zoneCheck: checks[0] || null, zoneUnknownCycles: unknownCycles };
+  const outs = known.filter((k) => k.zone === "OUT_OF_ZONE");
+  const zone = outs.length === known.length ? "OUT_OF_ZONE" : outs.length ? "MIXED" : known.some((k) => k.zone === "NEAR_ZONE") ? "NEAR_ZONE" : "IN_ZONE";
+  // Show the farthest cycle (worst case) for the distance text.
+  const worst = known.reduce((w, k) => ((k.distancePoints ?? 0) > (w.distancePoints ?? 0) ? k : w), known[0]);
   return {
     zone,
-    outOfZone: zone === "OUT_OF_ZONE" ? true : zone === "IN_ZONE" ? false : null,
-    zoneStatuses: [...new Set(known)],
+    outOfZone: zone === "OUT_OF_ZONE" ? true : zone === "MIXED" ? null : false,
+    zoneCheck: worst,
     zoneUnknownCycles: unknownCycles,
   };
 }
@@ -478,7 +522,7 @@ export async function buildDailyTradeReview({
       (t) => !t.matchedApprovalId && t.direction === g.direction && ms(t.approvalTimeUtc) >= aStart - TRACKED_MATCH_MS && ms(t.approvalTimeUtc) <= aEnd + TRACKED_MATCH_MS
     );
     if (trackedMatch && !filledBy) trackedMatch.matchedApprovalId = id;
-    const zone = zoneAtApproval(cs);
+    const zone = zoneAtApproval(cs, g.direction);
     const outcome = filledBy ? "FILLED" : blockedCycle ? "NOT_FILLED" : "NO_FILL_FOUND";
     return {
       id,
@@ -503,6 +547,7 @@ export async function buildDailyTradeReview({
         ? { tradeId: openTrade.tradeId, direction: upper(openTrade.direction), entryPrice: num(openTrade?.entry?.price) }
         : null,
       trackedTradeId: !filledBy && trackedMatch ? trackedMatch.tradeId : null,
+      engine26AStatuses: [...new Set(cs.map((c) => c.zoneStatus).filter(Boolean))],
       ...zone,
     };
   });
@@ -539,6 +584,7 @@ export async function buildDailyTradeReview({
     approvals: approvals.length,
     approvalsNotFilled: approvals.filter((a) => a.outcome !== "FILLED").length,
     outOfZoneApprovals: approvals.filter((a) => a.outOfZone === true).length,
+    nearZoneApprovals: approvals.filter((a) => a.zone === "NEAR_ZONE").length,
     zoneUnknownApprovals: approvals.filter((a) => a.zone === "UNKNOWN").length,
     engine3Flips: flips.flips.length,
     trackedNotExecuted: tracked.length,
@@ -564,7 +610,7 @@ export async function buildDailyTradeReview({
       approval: "Contiguous cycles where Engine 6 allowed the same direction (Pipeline Doctor engine6 stage).",
       fill: "Exact: Engine 8 stage tradeId, then Engine 9 planId = journal openingPlan.planId (only when Engine 8 passed). Fallback: same-direction journal entry 5 min before to 15 min after the approval.",
       engine3Flip: `Engine 3 direction LONG<->SHORT (NEUTRAL ignored) with at most ${FLIP_WINDOW_MINUTES} minutes between the last cycle of the old direction and the first of the new one.`,
-      zone: "Engine 26A status at the approval cycles: IN_ZONE (INSIDE_LOCATION), OUT_OF_ZONE, MIXED, or UNKNOWN when the status is missing.",
+      zone: `Owner §8: each approval cycle's price vs that cycle's Engine 26 zone (entryZoneLow/High). IN_ZONE inside the lines; NEAR_ZONE within ${NEAR_ZONE_PCT_OF_WIDTH * 100}% of the zone width on the approach side (LONG above the top, SHORT below the bottom) — counts as in zone; OUT_OF_ZONE beyond that band or beyond the far edge; MIXED when cycles disagree; UNKNOWN without zone bounds or price.`,
       tradeResult: "A trade's win/loss, points and $ count in the session where it closed; on the opening day an overnight trade shows as CARRIED.",
       actualPoints: "Best per-contract move of the trade's exits.",
     },

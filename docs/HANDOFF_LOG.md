@@ -246,3 +246,4 @@ Newest at the bottom. One short entry per work session.
 - Owner rule: a Fib level within 3 pts of the zone midline is flagged HIGH_CONFLUENCE, both in `engine26Zone.confluence` and on the level in `fibLevels`. It scans `levels` and, once A12 (#492) merges, `retracementLevels`. Research only.
 - Tests: new `engine22WaveReadE26Zone.test.js`; `engine22*` 613/9, same 9.
 - Re-review (#494): HIGH_CONFLUENCE is flagged only against an active Engine 26 zone, and each entry carries `zoneActive` / `candidateStatus`. The zone uses the same STRATEGY_ID fallback as the contract section. Stacked on #492 so the retracement confluence test is unconditional; retarget to main after #492 merges.
+- 2026-12-01 Verifier: Daily Trade Review zone judgment switched to the owner §8 near-zone tolerance (price test, 15% of width on the approach side). Dec 1: 03:46 near zone, 08:16 in zone, 08:46 out of zone (27.75 above top, band 7.99). PRs open; no merge.
