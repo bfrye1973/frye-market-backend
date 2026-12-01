@@ -220,6 +220,9 @@ export function trackEngine3ZoneEpisode({
           midlineBandTouched: false,
           sweepBeyondFarEdge: false,
           lastBarCloseMs: b.closeTimeMs,
+          // F2 (#446 audit): a visit found while scanning back on a cold start
+          // (no stored state) is reconstructed, not observed live.
+          provenance: coldStart ? "RECONSTRUCTED_COLD_START" : "OBSERVED_LIVE",
         };
         reasonCodes.push("EPISODE_STARTED");
       }
@@ -289,6 +292,7 @@ function finish(state, g, now, asOf, reasonCodes, { newBars, farEdgeBreachNow = 
     startedAt: a ? new Date(a.startedAtMs).toISOString() : null,
     startedAtMs: a?.startedAtMs ?? null,
     timeInEpisodeMs: a && now !== null ? Math.max(0, now - a.startedAtMs) : null,
+    provenance: a ? (a.provenance ?? "OBSERVED_LIVE") : null,
     barsInEpisode: a?.barsInEpisode ?? 0,
     barsClosedInsideZone: a?.barsClosedInsideZone ?? 0,
     midlineBandTouched: a?.midlineBandTouched ?? false,

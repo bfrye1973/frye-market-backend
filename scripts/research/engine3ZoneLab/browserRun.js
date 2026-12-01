@@ -28,7 +28,9 @@ function zlExtract(s, day, tm) {
     q6: ho.engine3Strategy1QualifiedForEngine6 ?? null, pee: ho.participationEvaluationEligible ?? null,
     rel: loc?.location?.relation ?? null, dist: loc?.location?.distancePoints ?? null,
     v1: vol?.engine4CurrentScalpParticipation?.state ?? null, relVol: null,
-    e6: typeof perm === "string" ? perm : null, bias: s?.marketRegime?.directionBias ?? null };
+    e6: typeof perm === "string" ? perm : null, bias: s?.marketRegime?.directionBias ?? null,
+    // Shadow Engine 3 (B1/B2): a shadow "call" = zoneLab.e3 turning LONG/SHORT; skip rows with s3ok=false (health/duplicate).
+    ...((zs) => (zs ? { s3: zs.e3 ?? null, s3path: zs.path ?? null, s3grade: zs.grade ?? null, s3elig: zs.entryEligible ?? null, s3state: zs.state ?? null, s3ok: zs.scoreable !== false, s3ver: zs.version ?? null } : {}))(R.engine3Shadow?.zoneLab) };
 }
 
 async function ZoneLabPull({ days, pauseMs = 300, store = "zl_rows_v1" }) {

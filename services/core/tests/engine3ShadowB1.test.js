@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { buildEngine3Shadow } from "../logic/engine3/v6/buildEngine3Shadow.js";
+import { buildEngine3Shadow as buildShadowRaw } from "../logic/engine3/v6/buildEngine3Shadow.js";
 import {
   trackEngine3ZoneEpisode, positionInZone, zoneGeometry, normalizeCompleted1mBars,
 } from "../logic/engine3/v6/trackEngine3ZoneEpisode.js";
@@ -21,6 +21,15 @@ import { evaluateEngine6Strategy1Phase4Contract, resolveEngine3Strategy1Qualific
 import { runReplayArchive } from "../jobs/archiveEsReplaySnapshot.js";
 import * as zoneLab from "../../../scripts/research/engine3ZoneLab/zoneLab.core.js";
 
+// B2 note: these B1 tests check episode / expiry / identity MECHANICS. They run
+// the B2 shadow with the owner LOCATION gates off (midline half gate, owner
+// rule 4 short timing, §2C far-edge band), so a call can become eligible in
+// the B1 synthetic scenario. Those gates are tested in engine3ShadowB2.test.js.
+const MECH = {
+  ...ENGINE3_SHADOW_CONFIG,
+  entry: { ...ENGINE3_SHADOW_CONFIG.entry, halfGateEnabled: false, shortRuleEnabled: false, farEdgeNoEntryPctOfWidth: 0 },
+};
+const buildEngine3Shadow = (a) => (a && typeof a === "object" ? buildShadowRaw({ config: MECH, ...a }) : buildShadowRaw(a));
 const M = 60000;
 const T0 = Date.parse("2026-11-02T15:00:00Z");
 const LO = 7000, HI = 7040, MID = 7020; // width 40 -> tolerance 6, midline band +-6
@@ -94,7 +103,8 @@ test("one config holds every shadow threshold; tolerance is the owner-locked 15%
   assert.equal(ENGINE3_SHADOW_CONFIG.zone.approachTolerancePctOfWidth, 0.15);
   assert.equal(ENGINE3_SHADOW_CONFIG.zone.midlineBandPctOfWidth, 0.15);
   assert.ok(Object.isFrozen(ENGINE3_SHADOW_CONFIG) && Object.isFrozen(ENGINE3_SHADOW_CONFIG.zone));
-  assert.equal(ENGINE3_SHADOW_CONFIG.paths.recognitionEnabled, false);
+  // B2: paths A/B/C are on (was a B1 placeholder).
+  assert.equal(ENGINE3_SHADOW_CONFIG.paths.recognitionEnabled, true);
 });
 
 // ---------------------------------------------------------------- episodes
@@ -216,8 +226,10 @@ test("shadow establishes a direction only inside the visit, from completed bars"
   for (const o of outs) {
     assert.equal(o.noPermissionCreated, true);
     assert.equal(o.authoritativeDownstream, false);
-    assert.equal(o.pathTag, null);
-    assert.equal(o.pathTagStatus, "PLACEHOLDER_B1");
+    // B2: the path tag is published with a direction (was a B1 placeholder).
+    assert.equal(o.pathTagStatus, "B2_PATHS_A_B_C");
+    if (o.directionView.direction === "NEUTRAL") assert.equal(o.pathTag, null);
+    else assert.ok(["A", "B", "C"].includes(o.pathTag));
   }
 });
 
@@ -238,8 +250,13 @@ test("entryEligible expires the moment price leaves the band; direction stays di
   assert.equal(r.episode.lastExit.exitReason, "PRICE_OUTSIDE_BAND_AS_OF");
   assert.equal(r.episode.lastExit.exitSide, "ABOVE");
   assert.ok(r.entryEligibleReasons.includes("PRICE_LEFT_ZONE_EPISODE_ENDED"));
-  assert.equal(r.directionView.direction, dirHeld);
-  assert.equal(r.directionView.status, "DIAGNOSTIC_OUTSIDE_EPISODE");
+  // B2 / owner directive Dec 1 rule 1: outside the zone the published
+  // direction is NEUTRAL (WAIT / OUT_OF_ZONE); the last visit's call stays
+  // only as the diagnostic lastVisitDirection.
+  assert.equal(r.directionView.direction, "NEUTRAL");
+  assert.equal(r.directionView.lastVisitDirection, dirHeld);
+  assert.equal(r.directionView.status, "WAIT_OUT_OF_ZONE_LAST_VISIT_DIAGNOSTIC");
+  assert.equal(r.shadowState, "OUT_OF_ZONE");
   assert.equal(r.directionView.diagnosticOnly, true);
   assert.equal(r.zoneLab.e3, "NEUTRAL");
 });
@@ -345,8 +362,11 @@ test("direction resets to NEUTRAL on zone/candidate change or when there is no c
     engine26LocationCandidate: candidate(), engine26ReactionHandoff: handoff(), bars1m: b1, bars5m: bars5mFrom(b1),
     evaluationTimeMs: held.now + 10000, priorState: established.state, ...over,
   }).output;
-  // Same identity, price left: SHORT kept as a diagnostic only.
-  assert.equal(run({ currentPrice: HI + 10 }).directionView.direction, "SHORT");
+  // Same identity, price left: SHORT kept as a diagnostic only (B2: in
+  // lastVisitDirection; the published direction is NEUTRAL, owner rule 1).
+  const left = run({ currentPrice: HI + 10 });
+  assert.equal(left.directionView.direction, "NEUTRAL");
+  assert.equal(left.directionView.lastVisitDirection, "SHORT");
   // Different candidate + zone 200 pts away.
   const far = { candidateId: "C2", zoneId: "Z9" };
   const other = run({
@@ -364,6 +384,8 @@ test("direction resets to NEUTRAL on zone/candidate change or when there is no c
   // Same zone id but edited edges is a new identity too.
   const edited = run({ engine26LocationCandidate: candidate({ entryZone: { zoneId: "Z1", low: LO + 1, high: HI, midline: MID } }), currentPrice: HI + 10 });
   assert.equal(edited.directionView.direction, "NEUTRAL");
+  assert.equal(edited.directionView.lastVisitDirection, "NEUTRAL");
+  assert.equal(other.directionView.lastVisitDirection, "NEUTRAL");
 });
 
 test("pre-visit evidence (Sentinel #4): a 5m bar that starts before the visit is excluded from in-visit evidence", () => {
@@ -378,7 +400,10 @@ test("pre-visit evidence (Sentinel #4): a 5m bar that starts before the visit is
   // (bar 95, before the touch; still no touch) changes nothing in the shadow.
   const altered = b1.map((b, i) => (i === 95 ? { ...b, high: b.high + 8 } : b));
   const alt = walk({ b1: altered, from: 88, to: 110 }).outs;
-  const strip = (o) => ({ e: o.episode, d: o.directionView, el: o.entryEligible, z: o.zoneLab });
+  // B2: the frozen pre-visit 1m ATR (a SCALE for path B / chop, never
+  // evidence) legitimately uses pre-visit bars, so the chop diagnostic's
+  // point thresholds are left out of the comparison.
+  const strip = (o) => ({ e: o.episode, d: { ...o.directionView, chop: null }, el: o.entryEligible, z: o.zoneLab, p: o.pathTag, l: o.evidence?.ledger ?? null });
   assert.deepEqual(alt.map(strip), outs.map(strip));
   // Sanity: the altered 5m bar really differs, so the test is not vacuous.
   assert.notDeepEqual(bars5mFrom(altered)[19], bars5mFrom(b1)[19]);
@@ -401,8 +426,9 @@ test("after a completed close outside the band: visit ends, held direction is di
   assert.equal(outside.episode.active, false);
   assert.equal(outside.entryEligible, false);
   assert.ok(outside.entryEligibleReasons.includes("PRICE_LEFT_ZONE_EPISODE_ENDED"));
-  assert.equal(outside.directionView.direction, before.directionView.direction);
-  assert.equal(outside.directionView.status, "DIAGNOSTIC_OUTSIDE_EPISODE");
+  assert.equal(outside.directionView.direction, "NEUTRAL"); // B2 owner rule 1
+  assert.equal(outside.directionView.lastVisitDirection, before.directionView.direction);
+  assert.equal(outside.directionView.status, "WAIT_OUT_OF_ZONE_LAST_VISIT_DIAGNOSTIC");
   const back = outs.find((o) => o.episode?.active && o.episode.visitNumber === 2);
   assert.ok(back, "re-entry opens visit 2");
   assert.equal(back.directionView.direction, "NEUTRAL");
