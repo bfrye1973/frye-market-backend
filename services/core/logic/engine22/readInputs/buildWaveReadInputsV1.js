@@ -145,6 +145,7 @@ function ladder(degree, model) {
   return {
     degree, status: "OK", activeWave: model.activeWave ?? null, direction: model.direction ?? null, stage: model.stage ?? null,
     w1: model.w1 ? { low: model.w1.low ?? null, high: model.w1.high ?? null } : null,
+    ...(model.w2Low ? { w2Low: model.w2Low, structuralReference: num(model.structuralReference), earlyWarning: num(model.earlyWarning) } : {}),
     ...(model.originLowCandidate ? { originLow: model.originLowCandidate } : {}),
     ...(model.priorCorrectionHigh ? { priorCorrectionHigh: model.priorCorrectionHigh } : {}),
     fibMethod: model.fibMethod ?? null, touchesEvaluatedAt: model.touchesEvaluatedAt ?? null,
@@ -161,7 +162,7 @@ function fibSection(cw) {
       micro: ladder("micro", nov29?.micro), submicro: ladder("submicro", nov29?.submicro),
       intermediate: ladder("intermediate", roadmap?.intermediate),
       ...(cw?.touchLayerError ? { touchLayerError: String(cw.touchLayerError).slice(0, 300) } : {}),
-      note: "TOUCHED = green (A8). Support ladders: 10m LOW <= level; Intermediate resistance: 10m HIGH >= level. Evidence is a completed 10m bar (touchEvidenceType ES_10M_COMPLETED_OHLC) or the intrabar snapshot price (ES_CURRENT_PRICE); FIB events label these CLOSED_BAR vs LIVE_PRICE.",
+      note: "TOUCHED = green (A8). W2 support ladders: 10m LOW <= level; Intermediate resistance and Micro/Submicro W3 UP targets (A11, bars from the W2 low): 10m HIGH >= level. Evidence is a completed 10m bar (touchEvidenceType ES_10M_COMPLETED_OHLC) or the intrabar snapshot price (ES_CURRENT_PRICE); FIB events label these CLOSED_BAR vs LIVE_PRICE.",
     };
   } catch (err) {
     return { status: "UNAVAILABLE", reason: `FIB_SECTION_ERROR: ${err?.message || err}` };

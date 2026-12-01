@@ -1,6 +1,6 @@
 # Engine 22 state
 
-**Updated:** 2026-11-30 · **Manager:** Claude
+**Updated:** 2026-12-01 · **Manager:** Claude
 
 ## Assignment queue
 | # | Assignment | Owner of work | Status |
@@ -20,6 +20,7 @@
 
 | A9 | Wave Analyst: 30-min wave read per WAVE_READ_PLAYBOOK.md (code inputs every 30m; AI read every 30m RTH, events overnight; owner approved cadence 2026-11-30) | engine22-wave-analyst | PLAYBOOK WRITTEN. Inputs come from the A10 endpoint (`/api/engine22/wave-read-inputs`) once it merges; Engine 18 liquidity still needs the E18 feed on main (#460), until then `engine18: UNAVAILABLE` |
 | A10 | Wave-read inputs endpoint + event cursor (#469): `GET /api/engine22/wave-read-inputs?symbol=ES&since=<ISO>`, served from the cached snapshot (owner anchors + flags, scanner counts, Micro/Submicro/Intermediate Fib TOUCHED/WATCH, closed 10m/30m H/L/C, Engine 18 UNAVAILABLE), events for all 7 types with stable ids, observable times and an exactly-once id cursor (`cursor` token; `since` for the first read); never throws, < 100 KB | engine22-wave-reader | PR #471 OPEN; review HOLD @75a420f fixed; re-review PASS WITH FIXES @47aa8b6 fixed (S4 cursor carries ids across a section outage for 48 h, M7 token capped with a floor, M8 smaller event pages instead of RESPONSE_TOO_LARGE, M9 strict date round trip); waits on reviewer check of the new head + owner merge OK |
+| A11 | Auto-transition on count invalidation + Pushover confirm (#479). **Part 1:** owner 2026-12-01 transition: Micro + Submicro W2 complete at 7223.50 (11/27 08:00 AZ), W3 UP; targets Micro 7581.25/7678.50/7802.25, Submicro 7558.75/7650.00/7766.00; structural ref 7223.50, early warning 7359.25; flat A/B SUPERSEDED; W3 targets touched on closed 10m HIGH >= level from 7223.50's time; map shows W1 low/high + W2 low. Shown from the decision record (2026-12-01 17:54Z) on. **Part 2:** auto-transition engine, `transitionState`, Pushover flag, owner confirm/reject Action | engine22-wave-reader (+ recorder) | Part 1 PR open (branch `engine22-w3-transition-part1-20261201`) + FE PR; Part 2 in progress |
 
 ## Open PRs
 - #441 (Intermediate 6899 / Primary 4807 refs), FE #245, #443 (Micro/Submicro cards), FE #246. All wait on owner merge OK and preview.

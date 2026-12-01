@@ -18,6 +18,11 @@ export const REQUIRED_CARD_ROLES = [
   "micro.w1.low", "micro.w1.high", "submicro.w1.low", "submicro.w1.high",
 ];
 const ROLES_NEEDING_LABEL = ["primary.structuralReference", "intermediate.structuralReference"];
+// Optional card roles (A11, owner 2026-12-01): a completed W2 low. When present it must be
+// OWNER_APPROVED and valid; the Micro/Submicro cards then switch to W3 UP from publishFromUtc on.
+export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low"];
+const W2_ROLES = [["micro.w2.low", "micro.w1.low", "micro.w1.high"], ["submicro.w2.low", "submicro.w1.low", "submicro.w1.high"]];
+const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?Z$/;
 
 // Built-in fallback = the hard-coded card values as of 2026-11-29 (PR #441 / #443), with the
 // owner's 2026-11-30 W1 high time correction (11:30 -> ~01:50 AZ, ES 10m feed) so a fallback never
@@ -29,6 +34,10 @@ export const FALLBACK_CARD_ANCHORS = Object.freeze({
   "micro.w1.high": {price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50"},
   "submicro.w1.low": {price: 7005.25, dateAz: "2026-11-25", timeAz: "09:30", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
   "submicro.w1.high": {price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
+  // Owner 2026-12-01 (issue #479): W2 complete at 7223.50, W3 UP. In the fallback too, so a
+  // fallback never brings back the superseded "W2 developing" state.
+  "micro.w2.low": {price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: 7359.25, publishFromUtc: "2026-12-01T17:54:00Z", sourceId: "OWNER_20261201_MICRO_W2_COMPLETE_7223_50"},
+  "submicro.w2.low": {price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: 7359.25, publishFromUtc: "2026-12-01T17:54:00Z", sourceId: "OWNER_20261201_SUBMICRO_W2_COMPLETE_7223_50"},
 });
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -105,7 +114,7 @@ export function validateOwnerAnchors(doc) {
     if (a.priceToConfirm !== undefined && typeof a.priceToConfirm !== "boolean") errors.push(`${at}:PRICE_TO_CONFIRM_NOT_BOOLEAN`);
     if (a.cardNote !== undefined && a.cardNote !== null && !isText(a.cardNote)) errors.push(`${at}:CARD_NOTE_NOT_TEXT`);
     if (a.cardRole !== undefined) {
-      if (!REQUIRED_CARD_ROLES.includes(a.cardRole)) errors.push(`${at}:CARD_ROLE_UNKNOWN`);
+      if (!REQUIRED_CARD_ROLES.includes(a.cardRole) && !OPTIONAL_CARD_ROLES.includes(a.cardRole)) errors.push(`${at}:CARD_ROLE_UNKNOWN`);
       else if (roles.has(a.cardRole)) errors.push(`${at}:CARD_ROLE_DUPLICATE`);
       else roles.set(a.cardRole, a);
     }
@@ -126,6 +135,26 @@ export function validateOwnerAnchors(doc) {
     const low = roles.get(lowRole), high = roles.get(highRole);
     if (!low || !high || typeof low.price !== "number" || typeof high.price !== "number") continue;
     if (!(high.price - low.price > 0)) errors.push(`W1_LENGTH_NOT_POSITIVE:${lowRole.split(".")[0]}`);
+  }
+  // Completed W2 lows (optional roles). Hard rule: W2 never goes beyond W1's origin.
+  for (const [w2Role, lowRole, highRole] of W2_ROLES) {
+    const w2 = roles.get(w2Role);
+    if (!w2) continue;
+    if (w2.status !== "OWNER_APPROVED") errors.push(`CARD_ROLE_NOT_OWNER_APPROVED:${w2Role}`);
+    if (!isText(w2.sourceId)) errors.push(`CARD_ROLE_SOURCE_ID_MISSING:${w2Role}`);
+    if (w2.degree !== w2Role.split(".")[0]) errors.push(`CARD_ROLE_DEGREE_MISMATCH:${w2Role}`);
+    if (w2.timeConflict === true) errors.push(`CARD_ROLE_TIME_CONFLICT:${w2Role}`);
+    const w2At = parseOwnerAnchorAzTimeV1(w2.dateAz, w2.timeAz);
+    if (!w2At.timeValid) errors.push(`CARD_ROLE_TIME_MISSING:${w2Role}`);
+    const low = roles.get(lowRole), high = roles.get(highRole);
+    if (low && high && typeof w2.price === "number" && !(w2.price > low.price && w2.price < high.price)) errors.push(`W2_OUTSIDE_W1:${w2Role}`);
+    const highAt = high ? parseOwnerAnchorAzTimeV1(high.dateAz, high.timeAz) : null;
+    if (w2At.timeValid && highAt?.timeValid && !(w2At.ms > highAt.ms)) errors.push(`W2_NOT_AFTER_W1_HIGH:${w2Role}`);
+    const ew = w2.earlyWarningPrice;
+    if (ew !== undefined && ew !== null && !(typeof ew === "number" && Number.isInteger(ew * 4) && ew >= PRICE_MIN && ew <= PRICE_MAX && ew > w2.price)) errors.push(`EARLY_WARNING_INVALID:${w2Role}`);
+    const from = typeof w2.publishFromUtc === "string" && ISO_UTC_RE.test(w2.publishFromUtc) ? Date.parse(w2.publishFromUtc) : NaN;
+    if (!Number.isFinite(from)) errors.push(`PUBLISH_FROM_INVALID:${w2Role}`);
+    else if (w2At.timeValid && from < w2At.ms) errors.push(`PUBLISH_FROM_BEFORE_W2:${w2Role}`);
   }
   return {valid: errors.length === 0, errors};
 }
@@ -155,6 +184,7 @@ export function loadOwnerAnchors({filePath = DEFAULT_OWNER_ANCHORS_FILE, readFil
     cardAnchors[a.cardRole] = Object.freeze({
       price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, label: a.label ?? null,
       cardNote: a.cardNote ?? null, sourceId: a.sourceId, anchorId: a.id,
+      ...(OPTIONAL_CARD_ROLES.includes(a.cardRole) ? {earlyWarningPrice: a.earlyWarningPrice ?? null, publishFromUtc: a.publishFromUtc} : {}),
     });
   }
   return {source: ANCHOR_SOURCE_FILE, valid: true, filePath, errors: [], document: doc, anchors: doc.anchors, cardAnchors: Object.freeze(cardAnchors)};
