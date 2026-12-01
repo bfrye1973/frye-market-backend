@@ -1,0 +1,26 @@
+name: Engine 2 Zone Finder
+
+on:
+  pull_request:
+    paths:
+      - "scripts/research/engine2ZoneFinder/**"
+      - ".github/workflows/engine2-zone-finder.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax
+        run: |
+          for f in scripts/research/engine2ZoneFinder/*.js scripts/research/engine2ZoneFinder/*.mjs; do node --check "$f"; done
+      - name: Unit tests (synthetic fixtures)
+        run: node --test scripts/research/engine2ZoneFinder/zoneFinder.test.js
