@@ -160,3 +160,9 @@ Newest at the bottom. One short entry per work session.
   - A response that is still too large retries with smaller event pages.
   - `since` rejects impossible dates (round trip).
   - Tests 20/20; `engine22*` 572/9, the same 9 failures by name.
+## 2026-12-01 — Engine 3 Builder B2: paths A/B/C in the shadow (#476, draft PR #477)
+- Shadow only, not merged. One evidence ledger + one reducer + separate entry gates in `services/core/logic/engine3/v6/` (new: `buildEngine3ShadowEvidence.js`, `reduceEngine3ShadowDirection.js`, `resolveEngine3ShadowEntry.js`, `engine3ShadowEngine18Location.js`). Config version `engine3.shadow.b2.v1`.
+- Owner directive Dec 1 rules 1-6 and the 07:47 update are encoded (outside the zone = NEUTRAL/OUT_OF_ZONE; edge story; episode clock; SHORT min time 10 min OWNER-OPEN + below the midline; A++ = midline + reaction candle + Engine 4 volume; conflicts lower the grade; held edge retest; repeated defense). Rule 7 (Engine 4 text) belongs to the Engine 4 team.
+- Engine 18 is not in-process: interface + TODO, no network call. Zone Lab extraction added to `browserRun.js` (`s3*` fields).
+- Tests: B2 23/23, B1 44/44, CI set 155/155; related suites have the same 159 failures as main by name.
+- Next: Sentinel reviews the exact SHA, ChatGPT Engine 3 audits. Waiting on the owner: merge OK and the decisions listed in PR #477.

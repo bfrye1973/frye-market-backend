@@ -10,7 +10,7 @@ export const ENGINE3_SHADOW_LOG_PREFIX = "[E3 SHADOW ERROR]";
 export const ENGINE3_SHADOW_LOG_INTERVAL_MS = 60000;
 const OFF_VALUES = new Set(["no", "false", "off", "0"]);
 // Load outcomes that are normal (cold start), not failures.
-const LOAD_OK = new Set(["STATE_LOADED", "NO_STATE"]);
+const LOAD_OK = new Set(["STATE_LOADED", "NO_STATE", "STATE_VERSION_CHANGED"]);
 
 let lastLoggedAtMs = null;
 export function resetEngine3ShadowLogLimiter() { lastLoggedAtMs = null; }
@@ -75,7 +75,11 @@ export function runEngine3ShadowCycle({
   }
 
   const base = output && typeof output === "object" ? output : { ok: false, status: "SHADOW_ERROR_CAUGHT", entryEligible: false };
-  return { output: { ...base, health }, health };
+  // F7 (#446 audit): Zone Lab must exclude unhealthy rows (not score them as
+  // NEUTRAL). The call itself is unchanged; only the scoring flag is set.
+  let zoneLab = base.zoneLab && typeof base.zoneLab === "object" ? { ...base.zoneLab } : { e3: "NEUTRAL", scoreable: false, unscoreableReason: "NO_OUTPUT" };
+  if (!health?.ok && zoneLab.scoreable !== false) zoneLab = { ...zoneLab, scoreable: false, unscoreableReason: "SHADOW_HEALTH_NOT_OK" };
+  return { output: { ...base, zoneLab, health }, health };
 }
 
 export default runEngine3ShadowCycle;

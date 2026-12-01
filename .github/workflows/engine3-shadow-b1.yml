@@ -1,11 +1,13 @@
 name: engine3-shadow-b1
-# Engine 3 SHADOW (Builder B1): zone episode + entry-eligibility expiry,
-# built on the PR #389 v6 Phase C modules. Synthetic fixtures only.
+# Engine 3 SHADOW (Builder B1 + B2): zone episode + entry-eligibility expiry,
+# paths A/B/C, built on the PR #389 v6 Phase C modules. Synthetic fixtures only.
 on:
   pull_request:
     paths:
       - "services/core/logic/engine3/v6/**"
       - "services/core/tests/engine3ShadowB1.test.js"
+      - "services/core/tests/engine3ShadowB2*.js"
+      - "scripts/research/engine3ZoneLab/browserRun.js"
       - "services/core/tests/engine3V6*.test.js"
       - "services/core/jobs/buildStrategySnapshot.js"
       - "services/core/jobs/archiveEsReplaySnapshot.js"
@@ -33,13 +35,14 @@ jobs:
         run: |
           node --check jobs/buildStrategySnapshot.js
           for file in logic/engine3/v6/*.js; do node --check "$file"; done
-      - name: Shadow B1 + PR #389 causal suites + Engine 4 v2 shadow (synthetic)
+      - name: Shadow B1/B2 + PR #389 causal suites + Engine 4 v2 shadow (synthetic)
         env:
           ENGINE3_SHADOW_STATE_FILE: /tmp/engine3-shadow-ci.json
           ENGINE4_V2_SHADOW_STATE_FILE: /tmp/engine4-v2-ci.json
         run: |
           node --test \
             tests/engine3ShadowB1.test.js \
+            tests/engine3ShadowB2.test.js \
             tests/engine3V6PhaseCReclaim.test.js \
             tests/engine3V6PhaseCAttestation.test.js \
             tests/engine3V6Phase2ClaudeReview.test.js \

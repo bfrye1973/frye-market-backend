@@ -18,6 +18,11 @@ export function loadEngine3ShadowState({ filePath = defaultFile() } = {}) {
   try {
     if (!fs.existsSync(filePath)) return { found: false, state: null, reasonCode: "NO_STATE" };
     const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    // A state written by an older shadow version (e.g. B1 after the B2 deploy)
+    // is a clean cold start, not a failure.
+    if (parsed?.state?.schema === "engine3.shadow.state.v1" && parsed?.state?.version !== ENGINE3_SHADOW_VERSION) {
+      return { found: false, state: null, reasonCode: "STATE_VERSION_CHANGED" };
+    }
     return valid(parsed?.state)
       ? { found: true, state: parsed.state, reasonCode: "STATE_LOADED" }
       : { found: false, state: null, reasonCode: "STATE_INVALID" };

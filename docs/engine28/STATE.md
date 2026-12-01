@@ -23,6 +23,7 @@ Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged 
 - **Zone Lab A1** (#458): live Engine 3 v5 baseline scorecard on Nov 17–30 Replay; scorer in `scripts/research/engine3ZoneLab/` (draft PR, research only).
 - Gatekeeper #444 / PR #445 (zone timing gate, switch off) **parked** until the Engine 3 design is agreed; its state, config and replay harness are reused.
 - **Builder B1** (#465, draft PR): shadow Engine 3 on top of #389 (rebased). Publishes `reaction.engine3Shadow` (zone episode, 15% approach-side tolerance, entryEligible expires on departure, direction diagnostic). Read-only; kill switch `ENGINE3_SHADOW_ENABLED=NO`. Waiting on Sentinel review + owner merge OK.
+- **Builder B2** (#476, draft PR): paths A/B/C in the shadow, owner directive Dec 1 rules 1-6 and the 07:47 update (conflict lowers grade, held edge retest, repeated defense). Shadow only. Waiting on Sentinel + ChatGPT Engine 3 audit + owner merge OK.
 
 ## Waiting on the owner
 - PR #423: save Nov 24–27 evidence before ~Dec 7 (Replay snapshots expire after 14 days).

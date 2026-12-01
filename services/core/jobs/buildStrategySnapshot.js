@@ -9032,6 +9032,15 @@ patchedConfluence.context.reaction.paperScalpReaction =
           bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
           evaluationTimeMs,
           v5Direction: engine3V5?.canonical?.canonical?.direction ?? "NEUTRAL",
+          // B2 (owner rule 5): read-only copy of Engine 4 v2's completed-bar
+          // relative volume, used only to grade an A++ midline long.
+          engine4Volume: (() => {
+            const ev = patchedConfluence?.context?.volume?.engine4V2Shadow?.evidence;
+            return ev ? { relVol: ev.relVol ?? null, completedBarTimeSec: ev.completedBarTime ?? null, source: "ENGINE4_V2_SHADOW_COMPLETED_5M" } : null;
+          })(),
+          // TODO(B2): Engine 18 level record is not in-process; pass the latest
+          // engine18.levelRecord.v1 known at evaluationTimeMs here once approved.
+          engine18Record: null,
         },
       });
       patchedConfluence.context.reaction.engine3Shadow = engine3ShadowRun.output;
