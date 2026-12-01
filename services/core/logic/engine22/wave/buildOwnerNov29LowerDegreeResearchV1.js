@@ -64,6 +64,33 @@ const withW2Complete = (w, w2Anchor, t) => {
     noExecution: true, noPermissionCreated: true,
   };
 };
+// Nesting (owner rule 2026-12-01: five Submicro waves make one Micro wave; A11 Part 2). When an
+// owner anchor submicro.sequence.origin is in force, Submicro restarts at W1 from the start of the
+// Micro wave it subdivides (no targets until the owner marks the new W1 high). Not set in the live
+// file yet.
+const cap = x => String(x).charAt(0).toUpperCase() + String(x).slice(1);
+const withSequence = (w, origin, t) => {
+  const from = Date.parse(origin?.publishFromUtc);
+  if (!origin || !Number.isFinite(from) || t < from) return w;
+  const up = origin.direction !== "DOWN";
+  const o = point(origin);
+  const parentLabel = `${cap(origin.parentDegree)} ${origin.parentWave}`;
+  return {
+    degree: w.degree, activeWave: "W1", direction: origin.direction,
+    stage: up ? "W1_UP_DEVELOPING" : "W1_DOWN_DEVELOPING",
+    parentDegree: origin.parentDegree, parentWave: origin.parentWave, parentLabel, parentConfirmed: true,
+    nestingRule: "FIVE_SUBMICRO_WAVES_MAKE_ONE_MICRO_WAVE",
+    sequenceOrigin: o,
+    w1: { low: up ? o : null, high: up ? null : o, length: null },
+    fibMethod: null, levels: [], targetsPending: "OWNER_TO_MARK_W1_HIGH",
+    structuralReference: origin.price,
+    structuralReferenceLabel: `${cap(w.degree)} W1 origin (= ${parentLabel} start; count invalid ${up ? "below" : "above"})`,
+    earlyWarning: null, earlyWarningLabel: null,
+    completionConfirmed: false, publishFromUtc: origin.publishFromUtc, ownerDecisionDate: origin.decisionDate ?? null,
+    history: { previousSequence: { stage: w.stage, w1: w.w1, w2Low: w.w2Low ?? null } },
+    source: origin.sourceId, noExecution: true, noPermissionCreated: true,
+  };
+};
 const point = (a) => ({ price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, ...(a.cardNote ? { note: a.cardNote } : {}) });
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
@@ -87,11 +114,11 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
       source: card["micro.w1.low"].sourceId,
     }), card["micro.w2.low"], t),
     // Submicro W1 7005.25 -> 7340.50 (owner notes 11/29); W2 7223.50 from 17:54Z, inside Micro W3 from 18:31Z.
-    submicro: withW2Complete(wave({
+    submicro: withSequence(withW2Complete(wave({
       degree: "submicro", parent: { degree: "micro", wave: "W2" },
       low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
       source: card["submicro.w1.low"].sourceId,
-    }), card["submicro.w2.low"], t),
+    }), card["submicro.w2.low"], t), card["submicro.sequence.origin"], t),
     noExecution: true, noPermissionCreated: true, noWaveTransition: true, engine6ApprovalUnchanged: true,
   };
 }

@@ -1,0 +1,176 @@
+#!/usr/bin/env node
+// Engine 22 A11 Part 2: apply the owner's `confirm` / `reject` to a proposed transition.
+// Run by .github/workflows/engine22-transition-confirm.yml on issue comments. It only edits
+// services/core/data/engine22/owner-anchors.json in the checkout; the workflow then opens a PR
+// labeled for owner merge. Never merges, never deploys, never touches a secret.
+//
+// Acts only when: the comment author AND the issue author are the owner, the issue is not a
+// PR, and the comment body is exactly `confirm` or `reject` (surrounding whitespace and letter
+// case ignored, nothing else). The issue supplies only the transition id; the anchor changes
+// come from the rule pre-registered in owner-anchors.json.
+import {readFileSync, writeFileSync, appendFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+import {resolve} from "node:path";
+import {validateOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE, parseOwnerAnchorAzTimeV1} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {validateTransitionRules, transitionIdOf, nestingRuleId} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
+
+export const OWNER_LOGIN = "bfrye1973";
+export const OWNER_MERGE_LABEL = "owner-merge";
+const MARKER_RE = /Engine 22 transition:\s*([a-z0-9-]+@\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)/;
+const TITLE_RE = /^E22 transition ([a-z0-9-]+@\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)\s*$/;
+const AZ_OFFSET_MS = 7 * 3600000;
+
+export function parseDecisionComment(body) {
+  if (typeof body !== "string") return null;
+  const t = body.trim().toLowerCase();
+  return t === "confirm" || t === "reject" ? t : null;
+}
+
+export function isOwnerEvent({commentAuthor, issueAuthor, isPullRequest} = {}) {
+  return commentAuthor === OWNER_LOGIN && issueAuthor === OWNER_LOGIN && !isPullRequest;
+}
+
+export function parseTransitionId({title = "", body = ""} = {}) {
+  const fromBody = MARKER_RE.exec(String(body ?? ""))?.[1] ?? null;
+  const fromTitle = TITLE_RE.exec(String(title ?? "").trim())?.[1] ?? null;
+  if (fromBody && fromTitle && fromBody !== fromTitle) return null; // ambiguous: do nothing
+  return fromBody ?? fromTitle;
+}
+
+const azDate = ms => new Date(ms - AZ_OFFSET_MS).toISOString().slice(0, 10);
+const priceId = p => p.toFixed(2).replace(".", "_");
+
+// Pure: returns {ok, doc, errors, summary}. Never mutates the input document.
+export function applyTransitionDecision(input, {transitionId, decision, decidedAtMs, issueNumber = null} = {}) {
+  const errors = [];
+  if (!["confirm", "reject"].includes(decision)) return {ok: false, errors: ["DECISION_INVALID"]};
+  if (typeof transitionId !== "string" || !transitionId.includes("@")) return {ok: false, errors: ["TRANSITION_ID_INVALID"]};
+  if (!Number.isFinite(decidedAtMs)) return {ok: false, errors: ["DECIDED_AT_INVALID"]};
+  const doc = structuredClone(input);
+  const [ruleId, barIso] = transitionId.split("@");
+  const barMs = Date.parse(barIso);
+  if (ruleId.startsWith("nest-")) return applyNestingDecision(doc, {ruleId, barMs, transitionId, decision, decidedAtMs, issueNumber});
+  const rule = (doc.transitionRules ?? []).find(r => r.id === ruleId);
+  if (!rule) return {ok: false, errors: ["RULE_NOT_FOUND"]};
+  if (validateTransitionRules([rule]).errors.length) return {ok: false, errors: ["RULE_INVALID"]};
+  if (rule.state !== "CURRENT") return {ok: false, errors: [`RULE_ALREADY_${rule.state}`]};
+  if (!Number.isFinite(barMs) || transitionIdOf(ruleId, barMs) !== transitionId || barMs < Date.parse(rule.watchFromUtc) || barMs > decidedAtMs)
+    return {ok: false, errors: ["TRANSITION_BAR_INVALID"]};
+  const day = azDate(decidedAtMs), decidedIso = new Date(decidedAtMs).toISOString();
+  const source = `Owner ${decision} ${day}; issue #${issueNumber ?? "?"}; transition ${transitionId}`;
+  rule.state = decision === "confirm" ? "CONFIRMED" : "REJECTED";
+  rule.decidedOn = day;
+  rule.decidedAtUtc = decidedIso;
+  rule.decisionSource = source;
+  rule[decision === "confirm" ? "confirmedTransitionId" : "rejectedTransitionId"] = transitionId;
+  const changed = [];
+  if (decision === "confirm") {
+    const alt = rule.alternate;
+    const newIds = [];
+    for (const degree of rule.degrees) {
+      const role = `${degree}.w2.low`;
+      const id = `${degree}-w2-low-${day}`;
+      if (doc.anchors.some(a => a.id === id)) { errors.push(`ANCHOR_EXISTS:${id}`); continue; }
+      const prev = doc.anchors.find(a => a.cardRole === role);
+      if (prev) {
+        prev.status = "SUPERSEDED";
+        prev.previousCardRole = role;
+        delete prev.cardRole;
+        prev.originalDecisionDate = prev.originalDecisionDate ?? prev.decisionDate;
+        prev.decisionDate = day;
+        prev.supersededBy = id;
+        prev.supersededOn = day;
+        changed.push(prev.id);
+      }
+      const w2At = parseOwnerAnchorAzTimeV1(alt.w2Low.dateAz, alt.w2Low.timeAz);
+      doc.anchors.push({
+        id, degree, wave: "W2 low (W2 complete; W3 UP)", cardRole: role,
+        price: alt.w2Low.price, dateAz: alt.w2Low.dateAz, timeAz: alt.w2Low.timeAz, basis: "UNVERIFIED",
+        source, sourceId: `OWNER_${day.replaceAll("-", "")}_${degree.toUpperCase()}_W2_COMPLETE_${priceId(alt.w2Low.price)}`,
+        decisionDate: day, status: "OWNER_APPROVED",
+        ...(alt.earlyWarningPrice != null ? {earlyWarningPrice: alt.earlyWarningPrice} : {}),
+        publishFromUtc: new Date(Math.max(decidedAtMs, w2At.ms ?? 0)).toISOString(),
+        transitionId, note: `Owner confirmed transition ${transitionId}: ${alt.label}.`,
+      });
+      newIds.push(id);
+    }
+    for (const sid of alt.supersedeOnConfirm ?? []) {
+      const a = doc.anchors.find(x => x.id === sid);
+      if (!a) { errors.push(`SUPERSEDE_TARGET_MISSING:${sid}`); continue; }
+      if (a.status === "SUPERSEDED") continue;
+      a.originalDecisionDate = a.originalDecisionDate ?? a.decisionDate;
+      a.status = "SUPERSEDED";
+      a.decisionDate = day;
+      a.supersededBy = newIds.join(",") || null;
+      a.supersededOn = day;
+      if (a.cardRole) { a.previousCardRole = a.cardRole; delete a.cardRole; }
+      changed.push(sid);
+    }
+    changed.push(...newIds);
+  }
+  doc.updatedAz = day;
+  const v = validateOwnerAnchors(doc);
+  const vr = validateTransitionRules(doc.transitionRules);
+  errors.push(...v.errors, ...vr.errors);
+  if (errors.length) return {ok: false, errors};
+  return {ok: true, doc, errors: [], summary: {ruleId, transitionId, decision, state: rule.state, decidedOn: day, changedAnchors: changed}};
+}
+
+// Nesting rule (owner 12/01: 5 Submicro waves = 1 Micro wave). The transition comes from the
+// owner-marked submicro.w5.end anchor. Confirm: record the decision and add the Micro wave-end
+// anchor (OWNER_APPROVED, no card role; the owner marks the next Micro wave's card anchors).
+// Reject: record the decision only.
+function applyNestingDecision(doc, {ruleId, barMs, transitionId, decision, decidedAtMs, issueNumber}) {
+  const end = doc.anchors.find(a => a.cardRole === "submicro.w5.end" && a.status === "OWNER_APPROVED");
+  if (!end) return {ok: false, errors: ["W5_END_ANCHOR_NOT_FOUND"]};
+  const endAt = parseOwnerAnchorAzTimeV1(end.dateAz, end.timeAz);
+  if (nestingRuleId(end.parentWave) !== ruleId || !endAt.timeValid || endAt.ms !== barMs || transitionIdOf(ruleId, barMs) !== transitionId || barMs > decidedAtMs)
+    return {ok: false, errors: ["TRANSITION_BAR_INVALID"]};
+  doc.nestingDecisions = Array.isArray(doc.nestingDecisions) ? doc.nestingDecisions : [];
+  if (doc.nestingDecisions.some(d => d.transitionId === transitionId)) return {ok: false, errors: ["NESTING_ALREADY_DECIDED"]};
+  const day = azDate(decidedAtMs);
+  const source = `Owner ${decision} ${day}; issue #${issueNumber ?? "?"}; transition ${transitionId}`;
+  doc.nestingDecisions.push({transitionId, state: decision === "confirm" ? "CONFIRMED" : "REJECTED", decidedOn: day,
+    decidedAtUtc: new Date(decidedAtMs).toISOString(), decisionSource: source, nestingRule: "FIVE_SUBMICRO_WAVES_MAKE_ONE_MICRO_WAVE"});
+  const changed = [];
+  if (decision === "confirm") {
+    const wave = String(end.parentWave);
+    const id = `micro-${wave.toLowerCase()}-end-${day}`;
+    if (doc.anchors.some(a => a.id === id)) return {ok: false, errors: [`ANCHOR_EXISTS:${id}`]};
+    doc.anchors.push({id, degree: "micro", wave: `${wave} ${end.direction === "DOWN" ? "low" : "high"} (${wave} complete; 5 Submicro waves)`,
+      price: end.price, dateAz: end.dateAz, timeAz: end.timeAz, basis: "UNVERIFIED", source,
+      sourceId: `OWNER_${day.replaceAll("-", "")}_MICRO_${wave}_END_${priceId(end.price)}`, decisionDate: day, status: "OWNER_APPROVED",
+      transitionId, note: `Owner confirmed: Micro ${wave} complete (nesting rule). Next Micro wave anchors to be marked by the owner.`});
+    changed.push(id);
+  }
+  doc.updatedAz = day;
+  const errors = [...validateOwnerAnchors(doc).errors, ...validateTransitionRules(doc.transitionRules).errors];
+  if (errors.length) return {ok: false, errors};
+  return {ok: true, doc, errors: [], summary: {ruleId, transitionId, decision, state: decision === "confirm" ? "CONFIRMED" : "REJECTED", decidedOn: day, changedAnchors: changed}};
+}
+
+export function runFromEnv(env = process.env, {filePath = DEFAULT_OWNER_ANCHORS_FILE, log = s => process.stdout.write(s + "\n"), nowMs = Date.now()} = {}) {
+  const decision = parseDecisionComment(env.COMMENT_BODY);
+  const owner = isOwnerEvent({commentAuthor: env.COMMENT_AUTHOR, issueAuthor: env.ISSUE_AUTHOR, isPullRequest: env.IS_PULL_REQUEST === "true"});
+  if (!owner || !decision) { log(JSON.stringify({ok: false, ignored: true, reason: !owner ? "NOT_OWNER" : "NOT_EXACT_DECISION"})); return {ok: false, ignored: true}; }
+  const transitionId = parseTransitionId({title: env.ISSUE_TITLE, body: env.ISSUE_BODY});
+  if (!transitionId) { log(JSON.stringify({ok: false, reason: "NO_TRANSITION_ID"})); return {ok: false}; }
+  const doc = JSON.parse(readFileSync(filePath, "utf8"));
+  const res = applyTransitionDecision(doc, {transitionId, decision, decidedAtMs: nowMs, issueNumber: env.ISSUE_NUMBER ?? null});
+  if (!res.ok) { log(JSON.stringify({ok: false, transitionId, errors: res.errors})); return res; }
+  writeFileSync(filePath, JSON.stringify(res.doc, null, 2) + "\n");
+  const s = res.summary;
+  const out = {
+    ok: true, ...s,
+    branch: `engine22-transition-${decision}-${s.ruleId}-${s.decidedOn}`.slice(0, 120),
+    title: `Engine 22: owner ${decision}s transition ${s.transitionId}`,
+  };
+  log(JSON.stringify(out));
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `ok=true\nbranch=${out.branch}\ntitle=${out.title}\ndecision=${decision}\n`);
+  return out;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const res = runFromEnv();
+  process.exitCode = res.ok || res.ignored ? 0 : 1;
+}

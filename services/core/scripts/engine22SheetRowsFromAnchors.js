@@ -6,7 +6,7 @@
 // Research only: noExecution, noPermissionCreated.
 //
 // Usage:
-//   node services/core/scripts/engine22SheetRowsFromAnchors.js [--since YYYY-MM-DD] [--file anchors.json] [--existing existing.json]
+//   node services/core/scripts/engine22SheetRowsFromAnchors.js [--since YYYY-MM-DD] [--file anchors.json] [--existing existing.json] [--transitions ownerTransitions.json]
 // --existing: JSON object {"<Tab name>": [[A,B,C,D,E,F], ...]} of rows already in the sheet;
 //             or {"<Tab name>": {"startRow": <live row of first entry>, "rows": [...]}}. Each anchor is
 //             compared with the LATEST row for its point; see planSheetSync. Mismatches carry `sheetRow`
@@ -169,7 +169,7 @@ export function planSheetSync(anchors, {since = null, existingRowsByTab = null, 
     if (statuses && !statuses.includes(anchor.status)) continue;
     if (anchor.timeConflict === true) { skipped.push({anchorId: anchor.id, reason: "TIME_CONFLICT_OWNER_TO_CONFIRM"}); continue; }
     // A11: the owner/manager already logged this anchor's current status in a named Sheet row
-    // (e.g. Micro History row 26 records the 12/01 mapping supersede). Skip only when that live row
+    // (e.g. Submicro History row 31 records the flat A/B supersede). Skip only when that live row
     // is present in the read and states the same status.
     const logged = (Array.isArray(anchor.loggedInSheet) ? anchor.loggedInSheet : []).find(l =>
       l && l.tab === historyTabFor(anchor.degree) && Number.isInteger(l.row) && byRow.has(`${l.tab}|${l.row}`) &&
@@ -202,13 +202,48 @@ export function sheetRowsFromAnchors(anchors, opts = {}) {
   return planSheetSync(anchors, opts).rows;
 }
 
+// A11: History rows for owner-count transitions (from the snapshot's `ownerTransitions`, e.g. the
+// wave-read endpoint). Per degree: one OWNER COUNT INVALIDATED row (kill bar close price) and one
+// ALTERNATE PROPOSED row (alternate W2 low), both UNCONFIRMED until the owner confirms (the
+// confirmation then arrives as normal anchor rows). Deduped by "transition <id>" in column F.
+export const TRANSITION_LABEL = "TRANSITION PROPOSED / UNCONFIRMED";
+const AZ_MS = 7 * 3600000;
+const azParts = isoUtc => { const d = new Date(Date.parse(isoUtc) - AZ_MS).toISOString(); return [d.slice(0, 10), d.slice(11, 16)]; };
+export function transitionRows(ownerTransitions, {existingRowsByTab = null} = {}) {
+  const rows = [];
+  const seen = new Set();
+  for (const [tab, entry] of Object.entries(existingRowsByTab ?? {})) {
+    for (const r of (Array.isArray(entry) ? entry : (entry?.rows ?? []))) {
+      const m = Array.isArray(r) ? String(r[5] ?? "").match(/transition (\S+) (INVALIDATED|PROPOSED)$/) : null;
+      if (m) seen.add(`${tab}|${m[1]}|${m[2]}`);
+    }
+  }
+  for (const t of Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []) {
+    const inv = t?.invalidation;
+    if (typeof t?.id !== "string" || !inv || !Number.isFinite(Date.parse(inv.barStartUtc))) continue;
+    const [barDate, barTime] = azParts(inv.barStartUtc);
+    for (const degree of Array.isArray(t.degrees) ? t.degrees : []) {
+      const tab = historyTabFor(degree);
+      const day = azParts(inv.observedAtUtc)[0];
+      const add = (kind, values) => { if (!seen.has(`${tab}|${t.id}|${kind}`)) { seen.add(`${tab}|${t.id}|${kind}`); rows.push({tab, transitionId: t.id, values}); } };
+      add("INVALIDATED", [`${day} ${TRANSITION_LABEL}`, `Owner count INVALIDATED — ${t.ownerCount ?? t.ruleId}`, barDate, barTime, inv.closePrice,
+        `${TRANSITION_LABEL} · Kill rule: ${inv.rule} (closed bar) · transition ${t.id} INVALIDATED`]);
+      const w2 = t.alternate?.w2Low;
+      add("PROPOSED", [`${day} ${TRANSITION_LABEL}`, `ALTERNATE PROPOSED — ${t.alternate?.label ?? "alternate"} (needs owner confirm)`, w2?.dateAz ?? "UNKNOWN", w2?.timeAz ?? "UNKNOWN", w2?.price ?? "",
+        `${TRANSITION_LABEL} · Early warning ${t.alternate?.earlyWarningPrice ?? "n/a"} · transition ${t.id} PROPOSED`]);
+    }
+  }
+  return rows;
+}
+
 export function parseArgs(argv) {
-  const opts = {since: null, file: DEFAULT_OWNER_ANCHORS_FILE, existing: null};
+  const opts = {since: null, file: DEFAULT_OWNER_ANCHORS_FILE, existing: null, transitions: null};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--since") opts.since = argv[++i] ?? null;
     else if (a === "--file") opts.file = argv[++i];
     else if (a === "--existing") opts.existing = argv[++i];
+    else if (a === "--transitions") opts.transitions = argv[++i];
     else throw new Error(`Unknown argument: ${a}`);
   }
   return opts;
@@ -224,9 +259,12 @@ export function runCli(argv, {log = s => process.stdout.write(s + "\n")} = {}) {
   }
   const existingRowsByTab = opts.existing ? JSON.parse(readFileSync(opts.existing, "utf8")) : null;
   const {rows, mismatches, skipped} = planSheetSync(loaded.anchors, {since: opts.since, existingRowsByTab});
+  // --transitions <file>: JSON of a snapshot's ownerTransitions (or {ownerTransitions: ...}).
+  const tDoc = opts.transitions ? JSON.parse(readFileSync(opts.transitions, "utf8")) : null;
+  const tRows = tDoc ? transitionRows(tDoc.ownerTransitions ?? tDoc, {existingRowsByTab}) : [];
   log(JSON.stringify({
     ok: true, anchorSource: loaded.source, since: opts.since, columns: SHEET_HISTORY_COLUMNS,
-    rowCount: rows.length, rows, mismatches, skipped, appendOnly: true, noGoogleWrite: true, noExecution: true, noPermissionCreated: true,
+    rowCount: rows.length, rows, mismatches, skipped, ...(tDoc ? {transitionRows: tRows} : {}), appendOnly: true, noGoogleWrite: true, noExecution: true, noPermissionCreated: true,
   }, null, 2));
   return 0;
 }

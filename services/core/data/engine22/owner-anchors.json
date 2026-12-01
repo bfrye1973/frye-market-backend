@@ -449,5 +449,41 @@
       "note": "Only B 7376.50 was ever an anchor in this file; 7379.50 and 7411.25 are recorded here as listed by the owner (issue #479), without times.",
       "source": "issue #479"
     }
+  ],
+  "transitionRulesNote": "A11 (issue #479): pre-registered alternates. A CURRENT rule is watched on closed bars; a break publishes the alternate as PROPOSED_PENDING_OWNER. The owner confirms or rejects by commenting on the transition issue; the Action opens a PR that sets CONFIRMED/REJECTED. Nothing is auto-confirmed or auto-merged.",
+  "transitionRules": [
+    {
+      "id": "micro-submicro-flat-to-w3-20261201",
+      "degrees": [
+        "micro",
+        "submicro"
+      ],
+      "ownerCount": "Micro/Submicro W2 expanded flat (A 7223.50, B 7376.50; C toward 7187.25)",
+      "watchFromUtc": "2026-11-30T08:00:00Z",
+      "killRule": {
+        "timeframe": "10m",
+        "type": "CLOSE_ABOVE",
+        "price": 7412.75
+      },
+      "alternate": {
+        "type": "W2_COMPLETE_W3_UP",
+        "label": "W2 complete at 7223.50; W3 UP",
+        "w2Low": {
+          "price": 7223.5,
+          "dateAz": "2026-11-27",
+          "timeAz": "08:00"
+        },
+        "earlyWarningPrice": 7359.25,
+        "supersedeOnConfirm": [
+          "submicro-w2-flat-a-low",
+          "submicro-w2-flat-b-high"
+        ]
+      },
+      "state": "CONFIRMED",
+      "decidedOn": "2026-12-01",
+      "decisionSource": "issue #479 (owner chat 2026-12-01)",
+      "confirmedTransitionId": "micro-submicro-flat-to-w3-20261201@2026-12-01T16:00:00.000Z",
+      "note": "First case, confirmed by the owner before the engine existed: 10m close 7415.50 above 7412.75 on the 2026-12-01 09:00 AZ bar. Anchors already applied (micro-w2-low, submicro-w2-low)."
+    }
   ]
 }

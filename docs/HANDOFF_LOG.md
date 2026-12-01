@@ -174,6 +174,23 @@ Newest at the bottom. One short entry per work session.
 - Touches: W3 targets are resistance, closed 10m HIGH ≥ level, bars from 7223.50's time. Map (working nodes): Micro/Submicro W1 low, W1 high, W2 low; older Micro/Submicro research models kept, not displayed.
 - Tests: new `engine22W3TransitionA11.test.js` (whole `buildCurrentWavelength` output differs from the pre-change file only in Micro/Submicro). `engine22*`: main 572/9 failing, branch 581/9 failing, same 9 by name. Recorder tests updated for the supersede.
 - Next: FE card PR (W3 UP layout), reviewer on exact SHAs, owner merge OK. Sheet rows already logged by the owner (Submicro 31–32, Micro 22); the sync script will propose SUPERSEDED status rows for flat A/B. Part 2 (auto-transition) follows.
+
+## 2026-12-01 — Engine 22 A11 Part 2: auto-transition + Pushover + owner confirm (issue #479)
+- New `logic/engine22/transition/`. `evaluateOwnerTransitionsV1.js` checks owner-count kill rules against closed 10m bars (no lookahead, stored proposals point-in-time) and publishes `PROPOSED_PENDING_OWNER`. Cards get `transitionState` (CURRENT / PROPOSED_PENDING_OWNER / CONFIRMED), `ownerCountStatus`, `invalidation` and `proposedAlternate`. `transitionAlertsV1.js` is the Pushover layer, behind `ENGINE22_TRANSITION_ALERTS_ENABLED` (default off), live evaluations only, deduped by id, at most 3 attempts.
+- Wired in `buildEngine22WaveStrategy.js` after the touch layer. Map gets the alternate W2 node. Engine 6 advisory gets `wave.ownerLowerDegreeTransition` (PROPOSED = unconfirmed); a test shows permission is unchanged. Wave-read: 3 new event types and `transitionState` on the ladders. Sheet: `transitionRows` / `--transitions`.
+- Confirm path: `.github/workflows/engine22-transition-confirm.yml` + `scripts/engine22ApplyTransitionDecision.js`. Owner-only (issue + comment author), exact `confirm`/`reject`, transition id from the issue, changes from the pre-registered rule; opens a PR labeled `owner-merge` and never merges.
+- `owner-anchors.json`: `transitionRules` holds the first case (flat → W3) as CONFIRMED. No rule exists yet for the current W3 count, so nothing is watched live until the owner pre-registers an alternate.
+- Part 1 review fixes folded in:
+  - M2: a non-approved W2 low turns W3 off for that degree only.
+  - L4: W1/W2 nodes `waveCompletionConfirmed: true`.
+  - L5: decision date and superseded count read from data.
+  - M1: Submicro parent shown as "Micro W3 (owner to confirm)".
+  - Sheet: `loggedInSheet` rows recognised. The dry run against the live Micro row 22 and Submicro rows 31–32 proposes 0 rows.
+- Tests: `engine22*` main 572/9; branch 596/9, same 9 by name. Engine 6 suites unchanged.
+- A11 Part 2 follow-up (manager notes 12/01):
+  - Generic nesting rule added: an owner-marked `submicro.w5.end` → proposed next Micro wave; decisions go to `nestingDecisions[]`. Generic `submicro.sequence.origin` role added.
+  - **No anchor or Micro card change:** the owner's degree mapping is pending (teal = Micro W3 from 6982.75?).
+  - Tests: `engine22*` 600/9, same 9.
 - A11 Part 1 update, owner degree mapping (12/01 11:31 AZ):
   - **Micro** W1 6899 → 7314.25, W2 6982.75, W3 UP. Targets 7398.00 (exceeded, shows TOUCHED from closed bars) / 7654.50 / 8069.75, invalid below 6982.75, early warning NOT SET, parent "Minor (owner to confirm)".
   - **Submicro** W2 7223.50 inside Micro W3; values unchanged, parent "Micro W3".
@@ -181,3 +198,4 @@ Newest at the bottom. One short entry per work session.
   - Outputs before 18:31Z are byte-identical to #480 head (fixture `engine22A11Part1HeadGolden.json`) and to main before 17:54Z. M2 (per-degree inactive W2 low) and Sheet `loggedInSheet` are included.
   - Sheet dry run against the owner's Micro rows 22–26 and Submicro rows 31–33: 0 new rows.
   - Tests: `engine22*` 582/9, same 9.
+- A11 Part 2 now includes the Part 1 mapping head (e9e749d). The nesting tests use Micro W3 from 6982.75. The Nov 30 replay uses main's anchor file plus the flat rule. Tests: `engine22*` 598/9, same 9.
