@@ -160,3 +160,9 @@ Newest at the bottom. One short entry per work session.
   - A response that is still too large retries with smaller event pages.
   - `since` rejects impossible dates (round trip).
   - Tests 20/20; `engine22*` 572/9, the same 9 failures by name.
+
+## 2026-12-01 — Atlas (Claude, Engine 28 Manager)
+- Live: Trader View shows the open trade (TRADE TAKEN, value, stop, targets) and Engines 3/4/6 STAND DOWN while in a trade (PRs #478, FE #254).
+- PR #482: owner exit tool (labeled OWNER_ADJUSTMENT, price must have traded) + lifecycle bar window fix (job had stopped managing the Nov 30 LONG after 12 h). Sentinel PASS. Owner decision: owner-adjusted exits count as real PAPER trades and feed Coach.
+- Engine 3 cases posted to #446: Dec 1 07:30 false LONG at the top edge after the 7,400 sweep; 08:16 SHORT approved on the pullback (stopped only by the open-trade guard).
+- Next: owner runs the P1 owner exit (dry run, then --execute). Open decision: make Engines 3/4/6 actually stand down while a Strategy 1 trade is open (not just display).

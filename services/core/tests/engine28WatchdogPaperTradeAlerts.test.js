@@ -14,6 +14,7 @@ import {
   buildAlert,
   pointsPerContract,
   fmtAz,
+  exitReasonText,
 } from "../jobs/alertPaperTradeEvents.js";
 import { readPaperTradeAlertLedger } from "../logic/alerts/paperTradeAlertLedger.js";
 import {
@@ -366,4 +367,9 @@ test("alert job has no order, cancel or Journal-write authority", () => {
   const s = fs.readFileSync(file, "utf8");
   assert.doesNotMatch(s, /execute-lifecycle|execute-canonical|placeOrder|cancelOrder|applyEngine8ExecutionToJournal|writeJournal/);
   assert.match(s, /listTrades/);
+});
+
+test("owner adjustment exits are labeled as the owner's call, never 'target hit'", () => {
+  assert.match(exitReasonText({ eventType: "BLOCK_1_EXIT", exitReason: "OWNER_ADJUSTMENT" }), /owner adjustment/);
+  assert.equal(exitReasonText({ eventType: "BLOCK_1_EXIT", exitReason: "TARGET_EXIT" }), "target hit");
 });

@@ -148,6 +148,7 @@ function exitEventId(event, index) {
 export function exitReasonText(event) {
   const exitReason = upper(event?.exitReason);
   const stopReason = upper(event?.stopReason);
+  if (exitReason === "OWNER_ADJUSTMENT") return "owner adjustment (owner's call, not a system fill)";
   if (exitReason === "STOP_EXIT" || stopReason) {
     if (stopReason === "PROFIT_LOCK_STOP") return "50% profit lock stop";
     if (stopReason === "BREAKEVEN_STOP") return "breakeven stop";
