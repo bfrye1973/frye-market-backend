@@ -78,8 +78,32 @@ export function mergeProposals(list, mergeIou = 0.5) {
   return out;
 }
 
+// Owner rule (Dec 1): NEG midlines at least 40 pts apart. Keep the strongest proposal (most agreeing sources),
+// drop any NEG whose midline is closer than minGap to one already kept. PARENT zones are not affected.
+export const MIN_MIDLINE_GAP_PTS = 40;
+export function enforceMidlineGap(list, minGap = MIN_MIDLINE_GAP_PTS) {
+  list = list.map((z) => (Number.isFinite(z.mid) ? z : { ...z, mid: (z.lo + z.hi) / 2 }));
+  const neg = list.filter((z) => z.kind === "NEG").sort((a, b) => (b.support || 0) - (a.support || 0) || (b.sources?.length || 0) - (a.sources?.length || 0) || a.mid - b.mid);
+  const kept = [];
+  for (const z of neg) if (kept.every((k) => Math.abs(k.mid - z.mid) >= minGap)) kept.push(z);
+  return [...kept.sort((a, b) => a.lo - b.lo), ...list.filter((z) => z.kind !== "NEG")];
+}
+// Owner-file NEG pairs closer than minGap (reported, never edited).
+export function ownerSpacingPairs(zones, minGap = MIN_MIDLINE_GAP_PTS) {
+  const neg = zones.filter((z) => (z.kind || "NEG") === "NEG").map((z) => ({ ...z, mid: z.mid ?? (z.lo + z.hi) / 2 }))
+    .sort((a, b) => a.mid - b.mid);
+  const uniq = neg.filter((z, i) => !neg.slice(0, i).some((o) => o.lo === z.lo && o.hi === z.hi));
+  const out = [];
+  for (let i = 0; i < uniq.length; i++) for (let j = i + 1; j < uniq.length; j++) {
+    const gap = Math.round((uniq[j].mid - uniq[i].mid) * 100) / 100;
+    if (gap >= minGap) break;
+    out.push({ a: `${uniq[i].lo}-${uniq[i].hi}`, aMid: uniq[i].mid, b: `${uniq[j].lo}-${uniq[j].hi}`, bMid: uniq[j].mid, gapPts: gap });
+  }
+  return out;
+}
+
 // Baseline proposer. bars: closed bars of one contract {time(sec),open,high,low,close,volume}.
-export function proposeZones(bars, asOfMs, { tfSec = 3600, profiles = DEFAULT_PROFILES, rows = 120, minBars = 12 } = {}) {
+export function proposeZones(bars, asOfMs, { tfSec = 3600, profiles = DEFAULT_PROFILES, rows = 120, minBars = 12, minMidlineGapPts = MIN_MIDLINE_GAP_PTS } = {}) {
   const closed = closedBarsAsOf(bars, asOfMs, tfSec);
   const cands = [];
   for (const p of profiles) {
@@ -92,7 +116,7 @@ export function proposeZones(bars, asOfMs, { tfSec = 3600, profiles = DEFAULT_PR
     for (const c of shelves(prof)) cands.push({ kind: "NEG", lo: c.lo, hi: c.hi, sources: [`${p.name}:SHELF`] });
     cands.push({ kind: "PARENT", lo: prof.val, hi: prof.vah, sources: [`${p.name}:VALUE_AREA`] });
   }
-  return mergeProposals(cands).map((z) => ({ ...z, asOf: new Date(asOfMs).toISOString() }));
+  return enforceMidlineGap(mergeProposals(cands), minMidlineGapPts).map((z) => ({ ...z, asOf: new Date(asOfMs).toISOString() }));
 }
 
 export function bestMatch(zone, candidates) {

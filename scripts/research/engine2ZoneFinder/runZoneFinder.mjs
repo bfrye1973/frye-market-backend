@@ -18,6 +18,8 @@ import { buildOwnerZoneDataset, activeAt, CURRENT_BASIS } from "./ownerZoneHisto
 import { engine1Proposals, engine1Checklist, aggregateBars, CHECKLIST } from "./engine1Method.core.js";
 import {
   proposeZones,
+  enforceMidlineGap,
+  ownerSpacingPairs,
   mergeProposals,
   scoreSnapshot,
   bestMatch,
@@ -111,7 +113,7 @@ function main() {
 
   const proposers = {
     VOLUME_PROFILE: (t) => proposeZones(b1h, t, { tfSec: 3600 }),
-    ENGINE1: (t) => engine1Proposals(t, { bars30m: b30 || [], bars1h: b1h }),
+    ENGINE1: (t) => enforceMidlineGap(engine1Proposals(t, { bars30m: b30 || [], bars1h: b1h })),
   };
   const sections = {};
   const snapsBy = {};
@@ -121,7 +123,7 @@ function main() {
     sections[name] = evaluate({ snaps, cur, ownerTimes, barsStart, warmMs, b5, b30 });
   }
   // Union of both baselines
-  const unionSnaps = times.map((t, i) => ({ t, proposals: mergeProposals([...snapsBy.VOLUME_PROFILE[i].proposals, ...snapsBy.ENGINE1[i].proposals]) }));
+  const unionSnaps = times.map((t, i) => ({ t, proposals: enforceMidlineGap(mergeProposals([...snapsBy.VOLUME_PROFILE[i].proposals, ...snapsBy.ENGINE1[i].proposals])) }));
   sections.VP_PLUS_ENGINE1 = evaluate({ snaps: unionSnaps, cur, ownerTimes, barsStart, warmMs, b5, b30 });
 
   // 4. Engine 1 checklist rules as CANDIDATE features (owner: old code, not ground truth).
@@ -174,6 +176,7 @@ function main() {
     schema: "engine2.zoneFinder.scorecard.v1",
     generatedAt: new Date().toISOString(),
     shadowOnly: true,
+    spacingRule: { minMidlineGapPts: 40, ownerPairsTooClose: ownerSpacingPairs(activeNow) },
     contract: String(a.contract).toUpperCase(),
     priceBasis: CURRENT_BASIS,
     barsCoverage1h: `${iso(barsStart)}..${iso(barsEnd)}`,
@@ -328,6 +331,8 @@ export function plainLanguage(s) {
   const f = (x) => (x == null ? "n/a" : Number(x).toFixed(1));
   L.push(`Zone Finder v1 scorecard (SHADOW, research only) - ${s.generatedAt.slice(0, 10)}`);
   L.push(`Your zones: ${s.dataset.records} zones across ${s.dataset.versions} file versions; ${s.dataset.currentBasisRecords} on the current ${s.contract} price scale (scored).`);
+  const sp = s.spacingRule?.ownerPairsTooClose || [];
+  L.push(`Spacing rule: proposals keep NEG midlines >= ${s.spacingRule?.minMidlineGapPts ?? 40} pts apart. Your zones closer than that: ${sp.length ? sp.map((p) => `${p.a} / ${p.b} (${p.gapPts} pts)`).join("; ") : "none"}.`);
   const names = { VOLUME_PROFILE: "Volume profile", ENGINE1: "Engine 1 method", VP_PLUS_ENGINE1: "Both combined" };
   for (const [k, v] of Object.entries(s.proposers)) {
     const n = v.pooled.NEG;

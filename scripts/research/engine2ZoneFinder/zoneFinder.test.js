@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseZonesText, buildOwnerZoneDataset, activeAt, CURRENT_BASIS } from "./ownerZoneHistory.core.js";
-import { proposeZones, scoreSnapshot, firstTouchReaction, summarizeReactions, iou } from "./zoneFinder.core.js";
+import { proposeZones, scoreSnapshot, firstTouchReaction, summarizeReactions, iou, enforceMidlineGap, ownerSpacingPairs } from "./zoneFinder.core.js";
 import { engine1Checklist, aggregateBars, engine1Proposals } from "./engine1Method.core.js";
 import { plainLanguage } from "./runZoneFinder.mjs";
 
@@ -168,4 +168,19 @@ test("plain-language scorecard has no buy/sell wording", () => {
   });
   assert.ok(!/\b(buy|sell|long|short|entry)\b/i.test(txt));
   assert.match(txt, /Nothing here is a trade signal/);
+});
+
+test("40-pt rule: proposals keep NEG midlines >= 40 apart (strongest kept); parents untouched", () => {
+  const z = (lo, hi, support, kind = "NEG") => ({ kind, lo, hi, mid: (lo + hi) / 2, support, sources: ["x"] });
+  const out = enforceMidlineGap([z(7000, 7010, 1), z(7015, 7025, 3), z(7060, 7070, 1), z(6900, 7100, 1, "PARENT")]);
+  const neg = out.filter((x) => x.kind === "NEG").map((x) => x.mid);
+  assert.deepEqual(neg, [7020, 7065]);
+  assert.equal(out.filter((x) => x.kind === "PARENT").length, 1);
+  assert.deepEqual(enforceMidlineGap([z(7000, 7010, 1), z(7015, 7025, 1)], 10).filter((x) => x.kind === "NEG").length, 2);
+});
+test("40-pt rule: owner-file pairs closer than 40 reported (8 / 16 / 38), duplicates counted once", () => {
+  const zz = [[7490, 7520], [7501.25, 7525], [7578, 7626.25], [7599, 7638], [7655.25, 7677], [7694, 7713.75], [7730.25, 7758], [7325.25, 7378.5], [7325.25, 7378.5]]
+    .map(([lo, hi]) => ({ kind: "NEG", lo, hi }));
+  const gaps = ownerSpacingPairs(zz).map((p) => p.gapPts).sort((a, b) => a - b);
+  assert.deepEqual(gaps, [8.13, 16.38, 37.75]);
 });
