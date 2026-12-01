@@ -1428,6 +1428,85 @@ function computeResultFromRealizedPnL(
   return "BREAKEVEN";
 }
 
+
+// Strategy 1 PAPER trades are MES (owner rule; strategyAccountRegistry: MES, $5/pt).
+// Engine 8 fill tickets do not carry Engine 7's dollarsPerPoint, so without this
+// the journal valued them at $1/pt ("EQUITY_SHARE"). Dec 1, 2026.
+export const STRATEGY1_PAPER_STRATEGY_ID = "intraday_scalp@10m";
+export const STRATEGY1_PAPER_MES_DOLLARS_PER_POINT = 5;
+
+export function isStrategy1PaperFutures(trade) {
+  return (
+    toUpper(trade?.accountMode) === "PAPER" &&
+    String(trade?.strategyId || "") === STRATEGY1_PAPER_STRATEGY_ID &&
+    toUpper(trade?.assetType) === "FUTURES" &&
+    ["ES", "MES"].includes(toUpper(trade?.symbol))
+  );
+}
+
+export function effectiveDollarsPerPoint(trade) {
+  const stored = toNumberOrNull(trade?.riskBasis?.dollarsPerPoint);
+  if (stored !== null && stored > 0) return stored;
+  return isStrategy1PaperFutures(trade) ? STRATEGY1_PAPER_MES_DOLLARS_PER_POINT : null;
+}
+
+/**
+ * Repair one Strategy 1 PAPER trade valued at $1/pt: stamp riskBasis.dollarsPerPoint = 5,
+ * recompute exit-event dollars and contract allocations from their stored points,
+ * then rebuild the summary. Points are never changed. Returns { changed, before, after }.
+ */
+export function repairStrategy1PaperDollars(trade) {
+  if (!isStrategy1PaperFutures(trade)) return { changed: false, reason: "NOT_STRATEGY1_PAPER_FUTURES" };
+  const stored = toNumberOrNull(trade?.riskBasis?.dollarsPerPoint);
+  if (stored !== null && stored > 0) return { changed: false, reason: "ALREADY_HAS_DOLLARS_PER_POINT" };
+  const before = toNumberOrNull(trade?.summary?.realizedPnL);
+  const dpp = STRATEGY1_PAPER_MES_DOLLARS_PER_POINT;
+  trade.riskBasis = { ...(trade.riskBasis || {}), dollarsPerPoint: dpp, dollarsPerPointSource: "STRATEGY1_PAPER_MES_REPAIR_2026_12_01" };
+  for (const event of Array.isArray(trade.events) ? trade.events : []) {
+    const pts = toNumberOrNull(event?.eventRealizedPoints);
+    if (pts !== null) {
+      event.eventRealizedPnL = round2(pts * dpp);
+      event.pnlBasis = "FUTURES_CONTRACT";
+    } else if (event?.pnlBasis === "EQUITY_SHARE") {
+      event.pnlBasis = "FUTURES_CONTRACT";
+    }
+    for (const key of ["contractAllocations", "allocations"]) {
+      if (!Array.isArray(event?.[key])) continue;
+      for (const a of event[key]) {
+        const ap = toNumberOrNull(a?.realizedPoints);
+        if (ap !== null) a.grossRealizedPnL = round2(ap * dpp);
+      }
+    }
+  }
+  updateSummary(trade);
+  for (const event of Array.isArray(trade.events) ? trade.events : []) {
+    if (toUpper(event?.eventType) === "TRADE_CLOSED") {
+      if ("realizedPnL" in event) event.realizedPnL = trade.summary.realizedPnL ?? null;
+      if ("realizedR" in event) event.realizedR = trade.summary.realizedR ?? null;
+    }
+  }
+  return { changed: true, before, after: toNumberOrNull(trade?.summary?.realizedPnL) };
+}
+
+export function strategy1PaperJournalFile() {
+  return JOURNAL_FILE;
+}
+
+export function repairStrategy1PaperDollarsInJournal({ execute = false } = {}) {
+  const trades = readJournalTrades();
+  const report = [];
+  for (const trade of trades) {
+    if (!isStrategy1PaperFutures(trade)) continue;
+    const copy = JSON.parse(JSON.stringify(trade));
+    const r = repairStrategy1PaperDollars(copy);
+    if (!r.changed) continue;
+    report.push({ tradeId: trade.tradeId, status: trade.status, before: r.before, after: r.after });
+    if (execute) Object.assign(trade, copy);
+  }
+  if (execute && report.length) writeJournalTrades(trades);
+  return { ok: true, execute, repaired: report.length, trades: report };
+}
+
 function computeEventPnl({
   trade,
   closePrice,
@@ -1489,9 +1568,7 @@ function computeEventPnl({
   }
 
   const dollarsPerPoint =
-    toNumberOrNull(
-      trade?.riskBasis?.dollarsPerPoint
-    );
+    effectiveDollarsPerPoint(trade);
 
   const priceDifference =
     direction === "SHORT"
@@ -1677,7 +1754,7 @@ function strategy1PaperContractAllocations({trade, fillQuantity, closePrice}) {
   }
   if (previousExited + fillQuantity > slots.length) return null;
   const entry = toNumberOrNull(trade?.entry?.price);
-  const dpp = toNumberOrNull(trade?.riskBasis?.dollarsPerPoint);
+  const dpp = effectiveDollarsPerPoint(trade);
   const direction = toUpper(trade?.direction);
   const points = entry === null || closePrice === null ? null :
     round2((direction === "SHORT" ? entry-closePrice : closePrice-entry));
@@ -6073,6 +6150,11 @@ export async function createTradeJournalEntryFromEngine8Fill({
     updatedAt:
       eventTime,
   };
+
+  if (isStrategy1PaperFutures(trade) && effectiveDollarsPerPoint({ riskBasis: trade.riskBasis }) === null) {
+    trade.riskBasis = { ...(trade.riskBasis || {}), dollarsPerPoint: STRATEGY1_PAPER_MES_DOLLARS_PER_POINT, dollarsPerPointSource: "STRATEGY1_PAPER_MES" };
+    if (Array.isArray(trade.events)) for (const e of trade.events) if (e?.pnlBasis === "EQUITY_SHARE") e.pnlBasis = "FUTURES_CONTRACT";
+  }
 
   trades.unshift(trade);
   writeJournalTrades(trades);
