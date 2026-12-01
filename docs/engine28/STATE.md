@@ -24,6 +24,11 @@ Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged 
 - Gatekeeper #444 / PR #445 (zone timing gate, switch off) **parked** until the Engine 3 design is agreed; its state, config and replay harness are reused.
 - **Builder B1** (#465, draft PR): shadow Engine 3 on top of #389 (rebased). Publishes `reaction.engine3Shadow` (zone episode, 15% approach-side tolerance, entryEligible expires on departure, direction diagnostic). Read-only; kill switch `ENGINE3_SHADOW_ENABLED=NO`. Waiting on Sentinel review + owner merge OK.
 
+## Owner exit tool (PR #482)
+- `services/core/scripts/ownerPaperExit.js` (Render Shell): labeled OWNER_ADJUSTMENT exit for an open Strategy 1 PAPER trade through Engine 8's existing lifecycle route; price must have traded; lock-stop preview/guard. Watchdog labels it "owner adjustment".
+- First use: P1 of the Nov 30 20:01 LONG (3 MES @ 7352) at 7421, observed Dec 1 08:56 AZ.
+- Lifecycle job bar window raised 720 → 4000: it had stopped managing overnight trades after 12 h (INSUFFICIENT_1M_BAR_COVERAGE since Dec 1 15:03Z).
+
 ## Waiting on the owner
 - PR #423: save Nov 24–27 evidence before ~Dec 7 (Replay snapshots expire after 14 days).
 - PRs #421 (master plan docs) and #424 (Engine 8 passover + CLAUDE.md roles): merge OK.
@@ -32,5 +37,5 @@ Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged 
 
 ## Known gaps
 - Pipeline Doctor does not cover Engines 22 / 27.
-- Lifecycle profit lock looks back at most 12 h of 1-minute bars.
+- Lifecycle job looks back ~3 days of 1-minute bars (OHLC route window); older open trades fail safe.
 - Many existing test suites fail on `main` (stale fixtures); developers compare before/after failure sets.
