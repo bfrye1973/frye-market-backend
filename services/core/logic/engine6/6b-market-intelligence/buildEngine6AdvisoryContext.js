@@ -80,7 +80,10 @@ export function buildEngine6AdvisoryContext({snapshot=null,engine25Participation
           const c=m[d]||{};
           const transitionState=states.includes(c.transitionState)?c.transitionState:"CURRENT";
           const proposed=transitionState==="PROPOSED_PENDING_OWNER";
-          return {activeWave:c.activeWave??null,direction:c.direction??null,stage:c.stage??null,
+          // A count the owner confirmed invalid is not a W3 (or any wave) until the recount.
+          const invalid=c.ownerCountStatus==="INVALIDATED_CONFIRMED";
+          return {activeWave:invalid?null:c.activeWave??null,direction:invalid?null:c.direction??null,
+            stage:invalid?"COUNT_INVALID_RECOUNT_PENDING":c.stage??null,
             transitionState,transitionId:c.transitionId??null,
             // true only for an owner-confirmed transition; false while proposed; null when no rule applies.
             ownerConfirmed:transitionState==="CONFIRMED"?true:proposed?false:null,

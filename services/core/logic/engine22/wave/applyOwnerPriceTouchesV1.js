@@ -93,7 +93,9 @@ function a8BarTimeMs(bar){
 const A8_OWNER_TYPE="OWNER_CHART_OBSERVATION";
 function a8ValidEntry(e){
   return Boolean(e)&&typeof e==="object"&&!Array.isArray(e)&&
-    e.status==="TOUCHED"&&validKey(e.key)&&finite(e.price)!==null&&
+    // BELOW_W2_LOW (A12 count break, closed bars only) is stored with its bar time.
+    (e.status==="TOUCHED"||(e.status==="BELOW_W2_LOW"&&typeof e.touchedAt==="string"&&Number.isFinite(Date.parse(e.touchedAt))))&&
+    validKey(e.key)&&finite(e.price)!==null&&
     typeof e.touchEvidenceType==="string"&&e.touchEvidenceType.length>0&&
     (e.touchedAt===null||e.touchedAt===undefined||
       (typeof e.touchedAt==="string"&&Number.isFinite(Date.parse(e.touchedAt))))&&
@@ -107,7 +109,10 @@ function a8VisibleAt(e,now){
   const at=typeof e.touchedAt==="string"?Date.parse(e.touchedAt):NaN;
   return Number.isFinite(at)&&at<=now;
 }
-function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,updates,
+// A12 phase (locked W2 retracement map only): {splitMs: W2-low bar start, w2LowPrice}. A touch from a
+// bar that starts after the W2-low bar is a W3 pullback (touchPhase W3_PULLBACK), not a W2 touch; a
+// level below the W2 low reached then is a count break (status BELOW_W2_LOW, not green).
+function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,updates,phase=null,
   currentPrice,previousPrice,bars10m,now}){
   if(!model||!Array.isArray(model.levels)||!model.levels.length||
     !model.levels.every(l=>validKey(l?.key)&&finite(l?.price)))return null;
@@ -145,23 +150,47 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
   observed.sort((a,b)=>a.source===b.source?Date.parse(a.time)-Date.parse(b.time):
     a.source==="ES_10M_COMPLETED_OHLC"?-1:1);
   const seeds=now>=A8_OWNER_SEEDS_FROM_MS?(A8_SEEDS[name]||[]):[];
+  const phaseOf=at=>!phase?{}:{touchPhase:Number.isFinite(Date.parse(at))&&Date.parse(at)>phase.splitMs?"W3_PULLBACK":"W2"};
   const levels=model.levels.map(level=>{
+    // A12 M1: a locked retracement level at or above the owner W2 low was reached by W2 itself
+    // (owner anchor; the live bar window never holds the W2 bars). Visible from the anchor's publish time.
+    const oa=level.ownerAnchorTouch;
+    if(oa&&oa.type==="OWNER_W2_LOW_ANCHOR"&&Date.parse(oa.visibleFromUtc)<=now&&finite(oa.w2Low)!==null&&oa.w2Low<=level.price)
+      return {...level,price:level.price,status:"TOUCHED",provisional:true,touchEvidenceAvailable:true,
+        touchEvidenceType:"OWNER_W2_LOW_ANCHOR",touchedAt:null,touchPhase:"W2",
+        touchEvidence:{verified:false,evidenceClass:"OWNER_W2_LOW_ANCHOR",rule:"LEVEL_AT_OR_ABOVE_OWNER_W2_LOW",
+          w2Low:oa.w2Low,w2LowDateAz:oa.dateAz??null,w2LowTimeAz:oa.timeAz??null,precision:"OWNER_ANCHOR"}};
     const stored=past[level.key];
-    const storedOk=stored&&stored.price===level.price&&a8VisibleAt(stored,now)?stored:null;
+    const belowOf=(at,source,closed)=>({...level,price:level.price,status:closed?"BELOW_W2_LOW":"LIVE_BELOW_W2_LOW",countBreak:true,provisional:true,
+      touchEvidenceAvailable:false,touchEvidenceType:source,touchedAt:at,touchPhase:closed?"BELOW_W2_LOW":"LIVE_BELOW_W2_LOW",
+      touchEvidence:{verified:closed,evidenceClass:closed?"COUNT_BREAK_BELOW_W2_LOW":"LIVE_QUOTE_BELOW_W2_LOW",rule:"LOW_BELOW_OWNER_W2_LOW"}});
+    // A stored closed-bar count break stays from the bar's close on (never flickers back to WATCH).
+    if(phase&&stored?.status==="BELOW_W2_LOW"&&stored.price===level.price&&Date.parse(stored.touchedAt)+600000<=now)
+      return belowOf(stored.touchedAt,stored.touchEvidenceType,true);
+    const storedOk=stored&&stored.status==="TOUCHED"&&stored.price===level.price&&a8VisibleAt(stored,now)?stored:null;
     const snap=!storedOk&&same?oldModel.levels.find(x=>x?.key===level.key&&
       x?.price===level.price&&x?.status==="TOUCHED"):null;
     const prior=storedOk||(snap&&a8ValidEntry(snap)&&a8VisibleAt(snap,now)?snap:null);
-    if(prior)return {...level,price:level.price,status:"TOUCHED",provisional:true,
+    if(prior&&!(phase&&prior.touchEvidenceType==="OWNER_W2_LOW_ANCHOR"))return {...level,price:level.price,status:"TOUCHED",provisional:true,
       touchEvidenceAvailable:true,
       touchEvidenceType:prior.touchEvidenceType||"PREVIOUS_SNAPSHOT",
-      touchedAt:prior.touchedAt||null,touchEvidence:prior.touchEvidence||null};
+      touchedAt:prior.touchedAt||null,touchEvidence:prior.touchEvidence||null,...phaseOf(prior.touchedAt)};
     const seed=seeds.find(x=>x.key===level.key&&x.price===level.price);
     if(seed)return {...level,price:level.price,status:"TOUCHED",provisional:true,
       touchEvidenceAvailable:true,touchEvidenceType:"OWNER_CHART_OBSERVATION",
       touchedAt:null,touchEvidence:{verified:false,evidenceClass:"OWNER_CHART_OBSERVATION",
         observation:seed.observation,observedPrice:seed.observedPrice,precision:"TIME_UNKNOWN"}};
     const hit=observed.find(o=>isSupport?o.low<=level.price:o.high>=level.price);
-    return {...level,price:level.price,status:hit?"TOUCHED":"WATCH",provisional:true,
+    if(phase&&hit&&Date.parse(hit.time)>phase.splitMs){
+      // Fail closed: without a usable W2 low a post-W2 hit is never shown (no green W3_PULLBACK).
+      if(finite(phase.w2LowPrice)===null)return {...level,price:level.price,status:"WATCH",provisional:true,
+        touchEvidenceAvailable:false,touchEvidenceType:null,touchedAt:null,touchPhase:"W2_LOW_UNKNOWN"};
+      if(level.price<phase.w2LowPrice){
+        const closedBreak=observed.find(o=>o.source==="ES_10M_COMPLETED_OHLC"&&Date.parse(o.time)>phase.splitMs&&o.low<=level.price);
+        return closedBreak?belowOf(closedBreak.time,closedBreak.source,true):belowOf(hit.time,hit.source,false);
+      }
+    }
+    return {...(hit?phaseOf(hit.time):{}),...level,price:level.price,status:hit?"TOUCHED":"WATCH",provisional:true,
       touchEvidenceAvailable:Boolean(hit),touchEvidenceType:hit?.source||null,
       touchedAt:hit?.time||null,
       touchEvidence:hit?{verified:hit.source==="ES_10M_COMPLETED_OHLC",
@@ -171,9 +200,9 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
   // Keep valid stored touches that are not visible yet (a Replay evaluation
   // earlier than the touch) so a past-time run never erases later history.
   const keep=Object.fromEntries(Object.entries(past).filter(([k,e])=>
-    !levels.some(l=>l.key===k&&l.status==="TOUCHED")));
-  updates[id]={...keep,...Object.fromEntries(levels.filter(l=>l.status==="TOUCHED")
-    .map(l=>[l.key,{key:l.key,price:l.price,status:"TOUCHED",
+    !levels.some(l=>l.key===k&&(l.status==="TOUCHED"||l.status==="BELOW_W2_LOW"))));
+  updates[id]={...keep,...Object.fromEntries(levels.filter(l=>l.status==="TOUCHED"||l.status==="BELOW_W2_LOW")
+    .map(l=>[l.key,{key:l.key,price:l.price,status:l.status,
       touchEvidenceType:l.touchEvidenceType,touchedAt:l.touchedAt,
       touchEvidence:l.touchEvidence}]))};
   return levels;
@@ -204,7 +233,7 @@ const lowerW3Anchors=w=>w?{degree:w.degree,stage:w.stage??null,w1Length:w.w1?.le
 function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluationTimeMs,disk}){
   try{
     const now=Number.isFinite(evaluationTimeMs)?evaluationTimeMs:Date.now();
-    const updates={},assign=[];
+    const updates={},assign=[],assignRet=[];
     const nov29=root.ownerNov29LowerDegree,oldNov29=previousWavelength?.ownerNov29LowerDegree;
     const lowerAnchors=w=>w?{degree:w.degree,low:w.w1?.low?.price??null,
       lowDateAz:w.w1?.low?.dateAz??null,high:w.w1?.high?.price??null,
@@ -226,6 +255,17 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
             oldModel,oldAnchors:lowerAnchors(oldModel),disk,updates,currentPrice,
             previousPrice:previousWavelength?.currentPrice,bars10m,now});
         if(levels)assign.push([model,levels]);
+        // A12: the locked W2 retracement map of a W3 card is support, touched on a completed 10m LOW
+        // <= level from the W1 high on (levels hit during W2 stay green).
+        if(w3&&Array.isArray(model?.retracementLevels)&&model.retracementLevels.length){
+          const pseudo={levels:model.retracementLevels,touchesEvaluatedAt:model.retracementTouchesEvaluatedAt};
+          const oldPseudo=Array.isArray(oldModel?.retracementLevels)?{levels:oldModel.retracementLevels,touchesEvaluatedAt:oldModel.retracementTouchesEvaluatedAt}:null;
+          const ret=a8Ladder({name:degree+"W2Locked",model:pseudo,anchors:lowerAnchors(model),side:"SUPPORT",
+            phase:{splitMs:a8W2LowStartMs(model),w2LowPrice:model.w2Low?.price},
+            startMs:a8W1HighStartMs(model),oldModel:oldPseudo,oldAnchors:lowerAnchors(oldModel),disk,updates,currentPrice,
+            previousPrice:previousWavelength?.currentPrice,bars10m,now});
+          if(ret)assignRet.push([model,ret]);
+        }
       }
     }
     const roadmap=root.ownerWaveRoadmap,oldRoadmap=previousWavelength?.ownerWaveRoadmap;
@@ -246,6 +286,10 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     for(const [model,levels] of assign){
       model.levels=levels;
       model.touchesEvaluatedAt=new Date(now).toISOString();
+    }
+    for(const [model,levels] of assignRet){
+      model.retracementLevels=levels;
+      model.retracementTouchesEvaluatedAt=new Date(now).toISOString();
     }
     Object.assign(disk,updates);
   }catch(error){

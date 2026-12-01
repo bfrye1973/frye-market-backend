@@ -130,7 +130,7 @@ test("buildCurrentWavelength: the whole snapshot differs from main's file only i
 });
 
 test("W3 targets TOUCHED on a completed 10m HIGH >= level from the W2 low's bar on (Micro: 7398.00 already exceeded)", () => {
-  const now = LATER;
+  const now = Date.parse("2026-12-01T21:29:00Z"); // before the A12 dual-Fib maps (2026-12-01T21:30Z)
   const pk = () => ({degrees: {}, currentPrice: 7380,
     ownerNov29LowerDegree: lower(now), ownerWaveRoadmap: buildOwnerWaveRoadmapV1({symbol: "ES", evaluationTimeMs: now})});
   const run = (bars, price = 7380) => applyOwnerPriceTouchesV1({currentWavelength: pk(), currentPrice: price, bars10m: bars, evaluationTimeMs: now});
@@ -152,7 +152,7 @@ test("W3 targets TOUCHED on a completed 10m HIGH >= level from the W2 low's bar 
   assert.equal(byKey(run([bar("2026-11-27T14:50:00Z", 7500, 7600)]).ownerNov29LowerDegree.submicro.levels).x1000.status, "WATCH");
   assert.equal(byKey(run([bar("2026-11-27T15:00:00Z", 7500, 7600)]).ownerNov29LowerDegree.submicro.levels).x1000.status, "TOUCHED");
   // Unfinished bar does not count; a LOW never touches resistance.
-  assert.equal(byKey(run([bar("2026-12-02T17:55:00Z", 7500, 7600)]).ownerNov29LowerDegree.submicro.levels).x1000.status, "WATCH");
+  assert.equal(byKey(run([bar("2026-12-01T21:25:00Z", 7500, 7600)]).ownerNov29LowerDegree.submicro.levels).x1000.status, "WATCH");
   assert.ok(run([bar("2026-12-01T15:00:00Z", 7000, 7300)]).ownerNov29LowerDegree.submicro.levels.every(l => l.status === "WATCH"));
   // Old W2 support seeds do not carry into the W3 ladders.
   assert.ok(run([]).ownerNov29LowerDegree.submicro.levels.every(l => l.touchEvidenceType !== "OWNER_CHART_OBSERVATION"));
@@ -166,7 +166,7 @@ test("Intermediate touch ladder is identical with main's file (only Micro/Submic
     currentPrice: 7415.5, bars10m: bars, evaluationTimeMs: now});
   const a = run(NEW), b = run(OLD);
   assert.deepEqual(a.ownerWaveRoadmap, b.ownerWaveRoadmap);
-  assert.equal(a.ownerNov29LowerDegree.micro.levels[0].levelType, "W3_UP_EXTENSION_TARGET");
+  assert.equal(a.ownerNov29LowerDegree.micro.levels[0].levelType, "W3_UP_EXTENSION_PROVISIONAL"); // A12 maps from 21:30Z
 });
 
 test("map after the mapping: Micro W1 high + W2 low 6982.75, Submicro W1 + W2 7223.50; other degrees unchanged", () => {

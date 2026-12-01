@@ -224,3 +224,19 @@ Newest at the bottom. One short entry per work session.
 - Frontend: "Daily Trade Review" sidebar item after Journal, route `/daily-trade-review`, page with date picker, tiles, tables, timeline, empty Coach section.
 - Dec 1 check on live read-only data: acceptance items present (see STATE.md). Preview screenshot made for the owner; nothing merged or deployed.
 - Next: Sentinel review, owner preview OK, then merge. Phase 2 (Coach lessons, Watchdog end-of-day alert).
+
+- A12 (owner: Micro/Submicro Fib levels way off for intraday), stacked on #491:
+  - W3 cards keep both maps of the Engine 22 method (`buildMicroW2W3TransitionFibs`, reused): locked W2 retracement (`retracementLevels`) and provisional W3 extension (`levels`, 0.382–2.0), same ratios for every degree, from 2026-12-01T21:30Z. Earlier views are byte-identical to 45b55f8 (fixture).
+  - A8 touches on both maps; published in wave-read `fibLevels`; method and worked example added to WAVE_READ_PLAYBOOK.md and the wave-reader agent file.
+  - Values match the manager's numbers exactly. Tests: `engine22*` 616/9, same 9.
+- Lows from the #491 review, folded into A12: while Micro is INVALIDATED_CONFIRMED, the Engine 6 advisory and wave-read show `activeWave`/`direction` null and stage COUNT_INVALID_RECOUNT_PENDING. A nesting proposal cannot replace that state while the recount is pending (tested). The FE hides the watch row on the COUNT INVALID card.
+- A12 review fixes (#492 PASS WITH FIXES):
+  - M1: retracement levels at or above the owner W2 low are TOUCHED by `OWNER_W2_LOW_ANCHOR` from the W2 low's publish time. On production-shaped input (120 bars ending 12/01 22:00Z) Micro r236–r786 and Submicro r236 are green.
+  - L1: retracement hits after the W2-low bar are tagged W3_PULLBACK; a level below the W2 low becomes BELOW_W2_LOW (count break).
+  - L2: the docs say live-quote touches count, labeled as such.
+  - **L3: one-time event-id change at the 2026-12-01T21:30Z cutover.** W3 target keys change from x1000/x1272/x1618 (3 levels) to the engine keys e382…e2000 (7 levels), plus r236…r786 for the retracement map. The wave-read cursor sees new FIB event ids once (Micro 7398.00 / 7654.50 reappear as e1000/e1618), and A8 touch-store keys change once.
+- A12 re-review (#492 @ 28f3aa1):
+  - BELOW_W2_LOW is now stored from closed bars, with its bar time, and visible from the bar close. It no longer flickers back to WATCH when the bar leaves the 120-bar window (reviewer repro is stable).
+  - A live-quote break shows as a transient LIVE_BELOW_W2_LOW and is never stored.
+  - Fail closed: with no W2 low price, post-W2 hits show WATCH (W2_LOW_UNKNOWN), never green.
+  - The reader `fibLevels.note` documents the anchor, pullback and below-W2 labels.
