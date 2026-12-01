@@ -204,7 +204,7 @@ const lowerW3Anchors=w=>w?{degree:w.degree,stage:w.stage??null,w1Length:w.w1?.le
 function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluationTimeMs,disk}){
   try{
     const now=Number.isFinite(evaluationTimeMs)?evaluationTimeMs:Date.now();
-    const updates={},assign=[];
+    const updates={},assign=[],assignRet=[];
     const nov29=root.ownerNov29LowerDegree,oldNov29=previousWavelength?.ownerNov29LowerDegree;
     const lowerAnchors=w=>w?{degree:w.degree,low:w.w1?.low?.price??null,
       lowDateAz:w.w1?.low?.dateAz??null,high:w.w1?.high?.price??null,
@@ -226,6 +226,16 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
             oldModel,oldAnchors:lowerAnchors(oldModel),disk,updates,currentPrice,
             previousPrice:previousWavelength?.currentPrice,bars10m,now});
         if(levels)assign.push([model,levels]);
+        // A12: the locked W2 retracement map of a W3 card is support, touched on a completed 10m LOW
+        // <= level from the W1 high on (levels hit during W2 stay green).
+        if(w3&&Array.isArray(model?.retracementLevels)&&model.retracementLevels.length){
+          const pseudo={levels:model.retracementLevels,touchesEvaluatedAt:model.retracementTouchesEvaluatedAt};
+          const oldPseudo=Array.isArray(oldModel?.retracementLevels)?{levels:oldModel.retracementLevels,touchesEvaluatedAt:oldModel.retracementTouchesEvaluatedAt}:null;
+          const ret=a8Ladder({name:degree+"W2Locked",model:pseudo,anchors:lowerAnchors(model),side:"SUPPORT",
+            startMs:a8W1HighStartMs(model),oldModel:oldPseudo,oldAnchors:lowerAnchors(oldModel),disk,updates,currentPrice,
+            previousPrice:previousWavelength?.currentPrice,bars10m,now});
+          if(ret)assignRet.push([model,ret]);
+        }
       }
     }
     const roadmap=root.ownerWaveRoadmap,oldRoadmap=previousWavelength?.ownerWaveRoadmap;
@@ -246,6 +256,10 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     for(const [model,levels] of assign){
       model.levels=levels;
       model.touchesEvaluatedAt=new Date(now).toISOString();
+    }
+    for(const [model,levels] of assignRet){
+      model.retracementLevels=levels;
+      model.retracementTouchesEvaluatedAt=new Date(now).toISOString();
     }
     Object.assign(disk,updates);
   }catch(error){

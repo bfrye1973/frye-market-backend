@@ -143,10 +143,18 @@ function scannerSection(shadow, targetsCap = 8) {
   }
 }
 
+const lvl = l => ({
+  key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price), status: l?.status === "TOUCHED" ? "TOUCHED" : "WATCH",
+  levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
+});
 function ladder(degree, model) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
-    degree, status: "OK", activeWave: model.activeWave ?? null, direction: model.direction ?? null, stage: model.stage ?? null,
+    // A count the owner confirmed invalid is not read as a wave until the recount (recount pending).
+    degree, status: "OK",
+    ...(model.ownerCountStatus === "INVALIDATED_CONFIRMED"
+      ? { activeWave: null, direction: null, stage: "COUNT_INVALID_RECOUNT_PENDING" }
+      : { activeWave: model.activeWave ?? null, direction: model.direction ?? null, stage: model.stage ?? null }),
     w1: model.w1 ? { low: model.w1.low ?? null, high: model.w1.high ?? null } : null,
     ...(model.w2Low ? { w2Low: model.w2Low, structuralReference: num(model.structuralReference), earlyWarning: num(model.earlyWarning) } : {}),
     ...(model.transitionState ? { transitionState: model.transitionState, transitionId: model.transitionId ?? null,
@@ -161,10 +169,9 @@ function ladder(degree, model) {
     ...(model.originLowCandidate ? { originLow: model.originLowCandidate } : {}),
     ...(model.priorCorrectionHigh ? { priorCorrectionHigh: model.priorCorrectionHigh } : {}),
     fibMethod: model.fibMethod ?? null, touchesEvaluatedAt: model.touchesEvaluatedAt ?? null,
-    levels: model.levels.map(l => ({
-      key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price), status: l?.status === "TOUCHED" ? "TOUCHED" : "WATCH",
-      levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
-    })),
+    levels: model.levels.map(lvl),
+    // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
+    ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),
   };
 }
 function fibSection(cw) {
@@ -174,7 +181,7 @@ function fibSection(cw) {
       micro: ladder("micro", nov29?.micro), submicro: ladder("submicro", nov29?.submicro),
       intermediate: ladder("intermediate", roadmap?.intermediate),
       ...(cw?.touchLayerError ? { touchLayerError: String(cw.touchLayerError).slice(0, 300) } : {}),
-      note: "TOUCHED = green (A8). W2 support ladders: 10m LOW <= level; Intermediate resistance and Micro/Submicro W3 UP targets (A11, bars from the W2 low): 10m HIGH >= level. Evidence is a completed 10m bar (touchEvidenceType ES_10M_COMPLETED_OHLC) or the intrabar snapshot price (ES_CURRENT_PRICE); FIB events label these CLOSED_BAR vs LIVE_PRICE.",
+      note: "TOUCHED = green (A8). W2 support ladders: 10m LOW <= level; Intermediate resistance and Micro/Submicro W3 UP extension map `levels` (A11/A12, bars from the W2 low): 10m HIGH >= level; Micro/Submicro W3 cards also carry `retracementLevels` = locked W2 retracement map (A12; support, 10m LOW <= level from the W1 high). Near levels 0.382/0.5/0.618 are the intraday levels. Evidence is a completed 10m bar (touchEvidenceType ES_10M_COMPLETED_OHLC) or the intrabar snapshot price (ES_CURRENT_PRICE); FIB events label these CLOSED_BAR vs LIVE_PRICE.",
     };
   } catch (err) {
     return { status: "UNAVAILABLE", reason: `FIB_SECTION_ERROR: ${err?.message || err}` };
@@ -271,7 +278,7 @@ function candidateEvents({ scanner, fib, engine18, closed10m, owner, transitions
       degree: scanner.degree ?? null, pivot: { type: p.type, price: p.price, timeAz: p.timeAz } });
   }
   for (const degree of ["micro", "submicro", "intermediate"]) {
-    for (const l of arr(fib?.[degree]?.levels)) {
+    for (const l of [...arr(fib?.[degree]?.levels), ...arr(fib?.[degree]?.retracementLevels)]) {
       if (l.status !== "TOUCHED") continue;
       const at = Date.parse(l.touchedAt);
       const closedBar = CLOSED_BAR_TYPES.has(l.touchEvidenceType), live = LIVE_PRICE_TYPES.has(l.touchEvidenceType);

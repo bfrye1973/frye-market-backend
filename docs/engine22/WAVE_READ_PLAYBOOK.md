@@ -43,6 +43,25 @@ Research only — no trade permission.
   - Chop 7348–7380 → undecided.
 - **Then (30m chart):** price made a 3rd test (Engine 18: swept 3×, swept & held) exactly as the read said.
 
+## Fib method for a developing W3 (owner 2026-12-01, A12)
+While a W3 develops, read **both** maps. This is the established Engine 22 method (`services/core/logic/engine22/microV2/buildMicroW2W3TransitionFibs.js`), and the same ratios apply to every degree:
+1. **W2 retracement (locked).** W1 high − W1 length × 0.236 / 0.382 / 0.5 / 0.618 / 0.786. These are support levels. A level counts as TOUCHED when a closed 10m bar's LOW reaches it, from the W1 high on. Levels hit during W2 stay green.
+2. **W3 extension (provisional).** W2 low + W1 length × 0.382 / 0.5 / 0.618 / 1.000 / 1.272 / 1.618 / 2.000. These are resistance levels. A level counts as TOUCHED when a closed 10m bar's HIGH reaches it, from the W2 low on.
+
+Round every level with `Math.round(v / 0.25) * 0.25`. The **near levels 0.382 / 0.5 / 0.618 are the intraday levels the owner trades**.
+
+In wave-read-inputs, `fibLevels.<degree>.retracementLevels` is map 1 and `fibLevels.<degree>.levels` is map 2.
+
+Worked example (12/01 counts):
+- **Micro** (W1 6899 → 7314.25 = 415.25, W2 6982.75):
+  - Retracement: 7216.25 / 7155.50 / 7106.75 / 7057.75 / 6987.75
+  - Extension: 7141.50 / 7190.50 / 7239.25 / 7398.00 / 7511.00 / 7654.50 / 7813.25
+- **Submicro** (W1 7005.25 → 7340.50 = 335.25, W2 7223.50):
+  - Retracement: 7261.50 / 7212.50 / 7173.00 / 7133.25 / 7077.00
+  - Extension: 7351.50 / 7391.25 / 7430.75 / 7558.75 / 7650.00 / 7766.00 / 7894.00
+
+In the read, name the nearest level above and below price, and say which near level (0.382 / 0.5 / 0.618) price is testing.
+
 ## Rules
 - List every valid count; never pick silently. Never label from screenshots alone if feed data exists.
 - Scores are not probabilities until calibrated (`NOT CALIBRATED`).

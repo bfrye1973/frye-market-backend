@@ -327,7 +327,12 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
     const nest = evaluateNestingV1({w5End: card["submicro.w5.end"] ?? null,
       decisions: anchors?.document?.nestingDecisions ?? [], evaluationTimeMs: now});
     if (nest?.errors?.length) result.errors.push(...nest.errors); // only this transition is disabled (M4)
-    if (nest?.transition) {
+    // A confirmed COUNT_INVALID with the recount pending is final for Micro until the owner marks the
+    // recount: a nesting proposal never replaces it.
+    const microRule = result.degrees.micro.transitionState === "CONFIRMED" ? rules.find(r => r?.id === result.degrees.micro.ruleId) : null;
+    const recountPending = microRule?.alternate?.type === "COUNT_INVALID";
+    if (nest?.transition && recountPending) result.errors.push("NESTING_SKIPPED:MICRO_COUNT_INVALID_RECOUNT_PENDING");
+    if (nest?.transition && !recountPending) {
       if (nest.decision === "CONFIRMED") {
         if (result.degrees.micro.transitionState !== "PROPOSED_PENDING_OWNER")
           result.degrees.micro = {...result.degrees.micro, transitionState: "CONFIRMED", transitionId: nest.transition.id, ruleId: nest.transition.ruleId, kind: "NESTING"};
@@ -375,6 +380,7 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
               card.ownerCountStatus = "INVALIDATED_CONFIRMED";
               card.invalidatedCountLevels = Array.isArray(card.levels) ? card.levels : [];
               card.levels = [];
+              if (Array.isArray(card.retracementLevels)) { card.invalidatedRetracementLevels = card.retracementLevels; card.retracementLevels = []; }
               card.structuralReference = rule.alternate.structuralReference;
               card.structuralReferenceLabel = "Owner structural reference after the count was invalidated (recount pending)";
               card.earlyWarning = null;

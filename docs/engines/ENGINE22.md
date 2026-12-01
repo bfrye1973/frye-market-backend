@@ -28,6 +28,9 @@
 - **Pushover:** one alert per rule, sent only for live evaluations. It needs `ENGINE22_TRANSITION_ALERTS_ENABLED=YES` (default off) **and** the existing `PUSHOVER_ENABLED=1` + keys. Keys stay in Render env only. The alert link opens a prefilled GitHub issue.
 - **Confirm:** the owner submits that issue and then comments exactly `confirm` or `reject`. `.github/workflows/engine22-transition-confirm.yml` acts only when both the issue author and the comment author are the owner. It runs `scripts/engine22ApplyTransitionDecision.js` and opens a PR labeled `owner-merge`. It never merges. A PR opened with the Actions token does not trigger CI on its own; re-run checks or push to it.
 
+
+**Fib maps for a developing W3 (A12, owner 2026-12-01; from `DUAL_FIB_FROM_UTC` 2026-12-01T21:30Z):** Micro/Submicro W3 cards keep the locked W2 retracement map (`retracementLevels`: 0.236–0.786 from the W1 high) and the provisional W3 extension map (`levels`: W2 low + W1 × 0.382–2.0). Both come from `microV2/buildMicroW2W3TransitionFibs.js`, with the same ratios for every degree (the 2.618 Micro target is dropped). Touches use the A8 layer. Method and worked example: `docs/engine22/WAVE_READ_PLAYBOOK.md`.
+
 ## Team (owner decision 2026-11-30)
 Manager: Claude (`.claude/agents/engine22-manager.md`). Developers: **Wave Reader** (pivots, counts, rules, Fib, invalidation) **Scorer/Calibrator** (guideline score, forecast ledger, outcomes, calibration) and **Recorder** (one owner-anchor file, card + Sheet sync every 2 h in session and after the close). **Independent reviewer** checks every PR head. Status and queue: `docs/engine22/STATE.md`. Decisions: `docs/engine22/OWNER_DECISIONS.md`.
 
