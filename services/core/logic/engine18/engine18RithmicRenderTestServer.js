@@ -9,7 +9,9 @@ import {runPaperStepA} from './engine18RithmicPaperProbe.js';
 import {runPaperDboStepB} from './engine18RithmicPaperDboProbe.js';
 import {runPaperHistoryReplay} from './engine18RithmicPaperHistoryReplay.js';
 import {parseOwnerZones} from './engine18LiquidityMap.js';
-import {createLiveRunner,createLiveHttpHandler} from './engine18LiveRunner.js';
+import {createLiveRunner,createLiveHttpHandler,loadOwnerZoneText} from './engine18LiveRunner.js';
+import {createOwnerZoneSource} from './engine18OwnerZoneSource.js';
+import {createZoneFinderLive,makeOhlcFetcher} from './engine2ZoneFinderLive.js';
 import {createLiveSession} from './engine18RithmicLiveSession.js';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -27,8 +29,18 @@ if(LIVE){
  let session=null;
  try{session=createLiveSession({onMessage:m=>runner.onMessage(m),onWarm:mins=>runner.warm(mins),onLog:x=>console.log(x)})}
  catch(e){console.log('ENGINE18_LIVE_CONFIG_FAILED '+(/missing|only|explicit|invalid/.test(e?.message||'')?String(e.message).replace(/[^\w ,()\/.-]/g,''):'sanitized'))}
- const health=()=>({...(session?session.health():{phase:'CONFIG_FAILED'}),worker:runner.health()});
- live={runner,session,health,handler:createLiveHttpHandler({getSnapshot:()=>runner.snapshot(),getHealth:health,
+ // Owner zones: the owner's CURRENT file on main (owner decision Dec 1 2026); bundled copy = fallback only. Read-only.
+ const zoneSource=createOwnerZoneSource({parse:parseOwnerZones,fallbackText:loadOwnerZoneText(),onLog:x=>console.log(x),
+  onChange:z=>{try{const r=runner.setOwnerZones({zones:z.zones,text:z.text,info:{source:z.source,fetchedAt:z.fetchedAt,hash:z.hash,zones:z.zones.length}});
+   console.log('ENGINE18_OWNER_ZONES_APPLIED '+JSON.stringify(r))}catch(e){console.log('ENGINE18_OWNER_ZONES_APPLY_FAILED '+String(e?.message||e).slice(0,100))}}});
+ // Engine 2 Zone Finder: AI proposals (shadow) for the chart toggle. Read-only.
+ const zoneFinder=process.env.ENGINE2_ZONE_FINDER_ENABLED==='NO'?null:createZoneFinderLive({fetchBars:makeOhlcFetcher(),
+  getSessionProfile:()=>runner.snapshot()?.profile||null,getPrice:()=>runner.snapshot()?.price??null,
+  getOwnerZones:()=>zoneSource.current().zones,onLog:x=>console.log(x)});
+ const health=()=>({...(session?session.health():{phase:'CONFIG_FAILED'}),worker:runner.health(),ownerZones:zoneSource.health()});
+ const fullSnapshot=()=>{const s=runner.snapshot();if(!s)return s;
+  return {...s,ownerZonesSource:zoneSource.health(),...(zoneFinder?{zoneFinder:zoneFinder.snapshot()}:{})}};
+ live={runner,session,health,zoneSource,zoneFinder,handler:createLiveHttpHandler({getSnapshot:fullSnapshot,getHealth:health,
   getWatched:()=>runner.watchedLevels(),addWatched:x=>runner.addWatchedLevel(x),
   env:{...process.env,ENGINE18_LIVE_ENDPOINT_ENABLED:'YES'}})};
 }
@@ -48,6 +60,7 @@ app.listen(port,host,()=>{
  console.log('RITHMIC_TEST_SERVICE_READY readOnly=true noRecorder=true noTrading=true');
  if(LIVE){
   console.log('ENGINE18_LIVE_WORKER_START readOnly=true trading=false recording=false orderBook=false');
+  live.zoneSource.start();setTimeout(()=>live.zoneFinder?.start(),120000).unref?.(); // finder after warm start so the session profile exists
   if(live.session){live.runner.start();live.session.start().catch(()=>console.log('ENGINE18_LIVE_LOOP_FAILED sanitized'))}
   // Compact status line every 5 minutes (no market data values beyond price/time).
   const statusLine=()=>{const h=live.health();const s=live.runner.snapshot();

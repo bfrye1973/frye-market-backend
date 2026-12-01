@@ -243,16 +243,19 @@ export function createLiveCore(params={}){
  }
  return {onMinute,watched,addWatchedLevel:x=>{const id=watched.add(x);if(last)last={...last,watchedLevels:watched.snapshot()};return id},
   removeWatchedLevel:id=>{const r=watched.remove(id);if(last)last={...last,watchedLevels:watched.snapshot()};return r},
-  zoneWatcher,snapshot:()=>last,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification)};
+  zoneWatcher,snapshot:()=>last,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification),
+  // used to rebuild the core when the owner zones file changes (replays this session's minutes)
+  sessionMinutes:()=>session.slice(),priorDayInfo:()=>priorDay?{...priorDay}:null};
 }
 
 // Convenience: wire a minute builder to a core. ingest(msg) and tick(nowSec) return the latest snapshot
 // when a minute closed, else null.
 export function createLiveWorker(params={}){
+ params={...params};
  // Session volume profile (price-by-volume): exact live trades + approximate warm-start minutes.
  const sp=createSessionProfile(params.sessionProfile||{});let warmLastT=null;
  const builder=createMinuteBuilder({tick:params.tick??0.25,onTrade:tr=>{if(warmLastT!==null&&tr.minute<=warmLastT)return;sp.addTrade(tr)}});
- const core=createLiveCore(params);
+ let core=createLiveCore(params);let ownerZonesInfo=params.ownerZonesInfo||null;
  let lastT=null,dropped=0,errors=0;
  // Minutes must reach the core strictly increasing; a live minute that overlaps the warm-start history
  // (or arrives late) is dropped, never re-applied.
@@ -271,7 +274,19 @@ export function createLiveWorker(params={}){
    let zones=null,zoneError=null;
    if(core.zoneWatcher){try{zones=core.zoneWatcher.cards({profile,book:params.zoneBook?params.zoneBook():null})}
     catch(e){zoneError=String(e?.message||e).slice(0,160)}}
-   return {...s,mapProfile:s.profile,profile,
+   return {...s,mapProfile:s.profile,profile,...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
     ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},
-  sessionProfile:sp,stats:()=>({...builder.stats(),droppedOverlapMinutes:dropped,minuteErrors:errors,lastMinuteT:lastT}),core};
+  // Owner zones file changed (owner's current file on main): rebuild the core with the new zones and replay
+  // this session's minutes. Owner-zone evidence for the replayed minutes therefore uses the new file;
+  // `ownerZones.appliedAt` marks when it was applied (Zone Lab: treat OWNER_ZONE evidence before that time as
+  // not point-in-time).
+  setOwnerZones({zones,text,info=null}){
+   const mins=core.sessionMinutes();const pd=core.priorDayInfo();
+   params={...params,ownerZones:zones,ownerZoneText:text};
+   const nc=createLiveCore({...params,...(pd?{priorDay:pd}:{})});
+   let replayErrors=0;for(const m of mins){try{nc.onMinute(m)}catch{replayErrors++}}
+   core=nc;ownerZonesInfo=info?{...info,appliedAt:Date.now(),replayedMinutes:mins.length,replayErrors}:null;
+   return {replayedMinutes:mins.length,replayErrors}},
+  sessionProfile:sp,stats:()=>({...builder.stats(),droppedOverlapMinutes:dropped,minuteErrors:errors,lastMinuteT:lastT}),
+  get core(){return core}};
 }
