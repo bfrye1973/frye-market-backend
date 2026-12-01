@@ -17,6 +17,11 @@ export function loadOwnerZones(path=fileURLToPath(new URL('../../data/es-smz-man
  try{return parseOwnerZones(fs.readFileSync(path,'utf8'))}catch{return []}
 }
 
+// Raw text of the owner zone file (read-only) for the Zone Watcher's NEG + parent pairing.
+export function loadOwnerZoneText(path=fileURLToPath(new URL('../../data/es-smz-manual-zones.txt',import.meta.url))){
+ try{return fs.readFileSync(path,'utf8')}catch{return ''}
+}
+
 // Owner / Engine 22 watched levels (issue #460): read-only config file. Levels for another contract are skipped.
 export const WATCHED_LEVELS_PATH='/engine18/watched-levels';
 export function loadWatchedLevels({path=fileURLToPath(new URL('../../data/engine18-watched-levels.json',import.meta.url)),
@@ -29,7 +34,8 @@ export function loadWatchedLevels({path=fileURLToPath(new URL('../../data/engine
 
 export function createLiveRunner({worker=null,workerParams={},now=Date.now,setIntervalImpl=setInterval,clearIntervalImpl=clearInterval,tickMs=1000}={}){
  const wl=workerParams.watchedLevels?{levels:workerParams.watchedLevels,error:null}:loadWatchedLevels();
- const w=worker||createLiveWorker({ownerZones:loadOwnerZones(),contract:process.env.RITHMIC_PAPER_SYMBOL||'ESZ6',...workerParams,watchedLevels:wl.levels});
+ const w=worker||createLiveWorker({ownerZones:loadOwnerZones(),
+  ownerZoneText:process.env.ENGINE18_ZONE_WATCHER_ENABLED==='NO'?'':loadOwnerZoneText(),contract:process.env.RITHMIC_PAPER_SYMBOL||'ESZ6',...workerParams,watchedLevels:wl.levels});
  let timer=null,started=null,messages=0,lastMinuteAt=null;
  const onSnap=s=>{if(s)lastMinuteAt=now()};
  return {
