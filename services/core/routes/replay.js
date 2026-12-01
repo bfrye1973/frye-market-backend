@@ -126,11 +126,11 @@ function esReplayDayDir(dataDir, dateYmd) {
   return path.join(esReplayRoot(dataDir), dateYmd);
 }
 
-function esReplaySnapshotPath(dataDir, dateYmd, timeHHMM) {
+export function esReplaySnapshotPath(dataDir, dateYmd, timeHHMM) {
   return path.join(esReplayDayDir(dataDir, dateYmd), `${timeHHMM}.json`);
 }
 
-function listEsReplayTimes(dataDir, dateYmd) {
+export function listEsReplayTimes(dataDir, dateYmd) {
   const dir = esReplayDayDir(dataDir, dateYmd);
   if (!fs.existsSync(dir)) return [];
 

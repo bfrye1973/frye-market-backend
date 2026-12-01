@@ -1,0 +1,35 @@
+name: Engine 28 Daily Trade Review
+
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/dailyTradeReview/**"
+      - "services/core/routes/dailyTradeReview.js"
+      - "services/core/routes/replay.js"
+      - "services/core/tests/engine28DailyTradeReview.test.js"
+      - ".github/workflows/engine28-daily-trade-review.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Syntax
+        run: |
+          node --check services/core/logic/dailyTradeReview/extractJsonPaths.js
+          node --check services/core/logic/dailyTradeReview/esSessionWindow.js
+          node --check services/core/logic/dailyTradeReview/buildDailyTradeReview.js
+          node --check services/core/routes/dailyTradeReview.js
+          node --check services/core/server.js
+      - name: Daily Trade Review tests (synthetic fixtures) and neighbours
+        run: |
+          node --test services/core/tests/engine28DailyTradeReview.test.js services/core/tests/engine10NotExecutedTradeJournal.test.js services/core/tests/strategy1PaperMesDollars.test.js services/core/tests/engine12EsFuturesSessionGuard.test.js services/core/tests/engine12Engine27ReplayPreservation.test.js

@@ -1,6 +1,6 @@
 # Engine 28 — State
 
-Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
 - Team set up: Manager, Developer and Reviewer agents (`.claude/agents/`), records, labels, assignment template, STATE check.
@@ -12,6 +12,7 @@ Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged 
 |---|---|---|---|---|
 | 0 | **Coach** | **Main mission:** learn from every trade (wins, losses, missed, avoided) and make Strategy 1 more efficient | Not started; can start on saved Replay data | #438 |
 | 1 | **Verifier** | Finish and release #412 automatic PAPER verification | Built; waiting on reviews of #419/#422 and owner merge OK | #412, #417, #419, #420, #422, #423 |
+| 1a | **Verifier** | Daily Trade Review page, phase 1: `GET /api/v1/daily-trade-review?date=` (display only) + dashboard page after Journal | Built, PRs #495 / FE #262; Sentinel PASS WITH FIXES, fixes pushed; waiting on Sentinel re-check + owner preview OK | #493 |
 | 1b | **Watchdog** | Phone alerts: trade taken, each exit (price, reason, points, $), trade not taken (which engine, why), pipeline problems; end-of-day taken/missed report | Part 1 (taken + exit alerts) merged via PR #440, Sentinel PASS; switched on Nov 29. Part 2 (not-taken, pipeline, end-of-day, ES session hours) waits on #412 | #439, #440 |
 | 2 | **Reversal** | Engine 25/29 reversal-exit engine (research first; check trades 1–2 for false exits) | Not started | #432 |
 | 3 | **Doctor** | Pipeline Doctor: add Engines 22 and 27 | Not started | #433 |
@@ -31,6 +32,16 @@ Updated: 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged 
 
 ## PAPER $ fix (PR pending)
 - Journal valued Strategy 1 PAPER trades at $1/pt (Engine 8 tickets carry no dollarsPerPoint) and the frontend open-P&L at ES $50/pt. Fix: Strategy 1 PAPER futures = MES $5/pt in the journal (new trades + one-time repair script `scripts/repairStrategy1PaperDollars.js`, writes a dated backup; run `--execute` right after a cycle, not near a stop/target). Points unchanged. Follow-up: carry Engine 7 sizing (dollarsPerPoint, frozenOpeningRiskDollars) onto the Engine 8 ticket.
+
+## Daily Trade Review (#493, Verifier, phase 1)
+- Backend `services/core/logic/dailyTradeReview/` + `routes/dailyTradeReview.js`: trades taken (journal), tracked not-executed, Replay episodes from the Pipeline Doctor, approvals, Engine 3 flips (within 30 min), zone at approval, summary.
+- Approval = contiguous cycles where Engine 6 allowed the same direction (independent of timeline episodes). Fill match is exact (Engine 8 tradeId, then Engine 9 planId = journal planId) only when Engine 8 passed; a 5 min before / 15 min after time window is the fallback. Zone at the approval cycles: IN_ZONE / OUT_OF_ZONE / MIXED / UNKNOWN (missing Engine 26A status).
+- Overnight trades: result counts in the closing session; the opening day shows "carried (open at close)" with no win/loss/$. Exits listed per day.
+- Reads only the needed snapshot fields (byte scanner), each snapshot file once (parsed cycles cached in memory), one Replay walk at a time; the journal part is rebuilt per request (repairs show at once).
+- Session = prior 16:00 CT close to 16:00 CT close (15:00 AZ winter). Times shown = Replay file time (AZ).
+- Dec 1 (local run on live read-only data): 1 trade (Nov 30 20:01 LONG 3 MES @ 7352, P1 7421, P2/P3 7414.50 owner adjustment, +194 pts / +$970, fill matched by plan id); 4 approvals, 3 refused by Engine 8 (open trade): 03:46 LONG, 08:16 SHORT (in zone), 08:46 LONG; 16 Engine 3 flips. Engine 3 was LONG at 08:07 and 08:10, so the flip is 08:10 LONG -> 08:16 SHORT -> 08:31 LONG.
+- Owner questions: out-of-zone = Engine 26A not INSIDE_LOCATION (OK?); should same-direction refusals (adds while a trade is open) count as "missed"?
+- Phase 2: Coach lessons, Watchdog end-of-day alert.
 
 ## Waiting on the owner
 - PR #423: save Nov 24–27 evidence before ~Dec 7 (Replay snapshots expire after 14 days).

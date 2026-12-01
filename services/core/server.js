@@ -30,6 +30,7 @@ import { confluenceScoreRouter } from "./routes/confluenceScore.js";
 import dashboardSnapshotRouter from "./routes/dashboardSnapshot.js";
 import traderViewRouter from "./routes/traderView.js"; // Trader View v1 (display-only)
 import replayRouter from "./routes/replay.js";
+import dailyTradeReviewRouter from "./routes/dailyTradeReview.js"; // Engine 28 Daily Trade Review (display-only)
 import { scalpStatusRouter } from "./routes/scalpStatus.js";
 import { alertsRouter } from "./routes/alerts.js";
 import marketNarratorRouter from "./routes/marketNarrator.js";
@@ -202,6 +203,7 @@ app.use("/api/v1", momentumContextRouter);
 app.use("/api/v1", dashboardSnapshotRouter);
 app.use("/api/v1", traderViewRouter); // GET /api/v1/trader-view?symbol=ES — display-only
 app.use("/api/v1", replayRouter);
+app.use("/api/v1", dailyTradeReviewRouter); // GET /api/v1/daily-trade-review?date=YYYY-MM-DD — display-only
 app.use("/api/v1", scalpStatusRouter);
 app.use("/api/v1/alerts", alertsRouter);
 app.use("/api/v1", marketNarratorRouter);
