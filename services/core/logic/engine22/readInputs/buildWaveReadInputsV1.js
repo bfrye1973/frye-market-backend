@@ -428,6 +428,60 @@ export function selectEvents(state, { sinceMs, cursor = null, limit = MAX_EVENTS
   };
 }
 
+// ---------- Engine 26 active zone (owner confluence rule, 2026-12-01) ----------
+// The live Engine 26 location zone (low / high / midline, contract) from the snapshot, and every
+// published Fib level within HIGH_CONFLUENCE_POINTS of the zone midline flagged HIGH_CONFLUENCE.
+// Research only: a flag for the wave read, never a trade signal or Engine 6 permission.
+export const HIGH_CONFLUENCE_POINTS = 3;
+const tick4 = x => Math.round(x * 4) / 4;
+function engine26ZoneSection(snapshot, strategyId, fib) {
+  try {
+    // Same strategy fallback as the contract section.
+    const cand = snapshot?.strategies?.[strategyId]?.engine26LocationCandidate
+      || snapshot?.strategies?.[STRATEGY_ID]?.engine26LocationCandidate;
+    const loc = cand?.location;
+    if (!cand || typeof cand !== "object") return { status: "UNAVAILABLE", reason: "ENGINE26_CANDIDATE_NOT_IN_SNAPSHOT" };
+    if (!loc || typeof loc !== "object") return { status: "UNAVAILABLE", reason: "ENGINE26_NO_LOCATION_ZONE", candidateStatus: cand.status ?? null };
+    const a = num(loc.lo ?? loc.low), b = num(loc.hi ?? loc.high);
+    if (a === null || b === null || a <= 0 || b <= 0) return { status: "UNAVAILABLE", reason: "ENGINE26_ZONE_BOUNDS_MISSING", candidateStatus: cand.status ?? null };
+    const low = Math.min(a, b), high = Math.max(a, b);
+    const givenMid = num(loc.mid ?? loc.midline);
+    const midline = givenMid !== null && givenMid >= low && givenMid <= high ? givenMid : tick4((low + high) / 2);
+    const code = v => (typeof v === "string" && v ? v.slice(0, 12) : null);
+    const confluence = [];
+    // HIGH_CONFLUENCE only against an ACTIVE Engine 26 zone (re-review); an inactive zone is shown, not flagged.
+    const zoneActive = cand.active === true;
+    if (zoneActive) for (const degree of ["micro", "submicro", "intermediate"]) {
+      for (const map of ["levels", "retracementLevels"]) {
+        for (const l of arr(fib?.[degree]?.[map])) {
+          const price = num(l?.price);
+          if (price === null) continue;
+          const distance = Math.round(Math.abs(price - midline) * 100) / 100;
+          if (distance <= HIGH_CONFLUENCE_POINTS) {
+            confluence.push({ degree, map, key: l.key ?? null, ratio: num(l.ratio), price, status: l.status ?? null, distanceToMidline: distance, flag: "HIGH_CONFLUENCE",
+              zoneActive, candidateStatus: cand.status ?? null });
+            l.confluence = "HIGH_CONFLUENCE"; l.distanceToZoneMidline = distance; // on this state's copy only
+          }
+        }
+      }
+    }
+    return {
+      status: "OK", source: "ENGINE26_LOCATION_CANDIDATE",
+      active: cand.active === true, candidateStatus: cand.status ?? null,
+      zoneId: cand.zoneId ?? null, logicalZoneKey: loc.logicalZoneKey ?? null, type: loc.type ?? null, timeframe: loc.timeframe ?? null,
+      low, high, midline, midlineSource: givenMid !== null && givenMid >= low && givenMid <= high ? "ENGINE26_MID" : "COMPUTED_LOW_HIGH_AVERAGE",
+      relation: loc.relation ?? null, distancePoints: num(loc.distancePoints),
+      contract: { display: code(loc.displayFuturesContractCode), source: code(loc.sourceFuturesContractCode),
+        basis: "ENGINE26_LOCATION_CONTRACT", priceSource: loc.priceSource ?? null },
+      confluenceRule: { rule: "FIB_WITHIN_POINTS_OF_ZONE_MIDLINE", maxPoints: HIGH_CONFLUENCE_POINTS, flag: "HIGH_CONFLUENCE", owner: "2026-12-01" },
+      confluence: confluence.sort((x, y) => x.distanceToMidline - y.distanceToMidline),
+      researchOnly: true, noExecution: true, noPermissionCreated: true,
+    };
+  } catch (err) {
+    return { status: "UNAVAILABLE", reason: `ENGINE26_ZONE_ERROR: ${err?.message || err}` };
+  }
+}
+
 // ---------- contract ----------
 // Known ES roll windows (AZ dates, inclusive). Dec 2026: roll Dec 11, ESZ26 expires Dec 18.
 export const ES_ROLL_WINDOWS = Object.freeze([{ from: "2026-12-11", to: "2026-12-18", fromContract: "ESZ26", toContract: "ESH27" }]);
@@ -463,11 +517,12 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
     const fib = fibSection(cw);
     const bars = barsSection(snapshot, asOfMs);
     const engine18 = engine18Section(engine18Feed);
+    const engine26Zone = engine26ZoneSection(snapshot, strategyId, fib);
     const { _closed10m, ...barsOut } = bars;
     return {
       status: "OK", asOfMs, asOf: iso(asOfMs), asOfAz: azOf(asOfMs), strategyId,
       currentPrice: num(cw.currentPrice), contract: contractSection(snapshot, strategyId, asOfMs),
-      ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, bars: barsOut,
+      ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, engine26Zone, bars: barsOut,
       _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions }),
     };
   } catch (err) {
@@ -531,7 +586,7 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         ...(stale ? { stale: true, staleReason: stale } : {}),
         contract: state.contract, currentPrice: state.currentPrice,
         ownerAnchors: state.ownerAnchors, scannerShadow: state.scannerShadow, fibLevels: state.fibLevels,
-        engine18: state.engine18, bars: state.bars,
+        engine18: state.engine18, engine26Zone: state.engine26Zone ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" }, bars: state.bars,
         events: sel.events, eventTypes: EVENT_TYPES,
         cursor: {
           mode: decoded ? "CURSOR" : "SINCE",

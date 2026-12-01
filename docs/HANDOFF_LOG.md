@@ -240,3 +240,9 @@ Newest at the bottom. One short entry per work session.
   - A live-quote break shows as a transient LIVE_BELOW_W2_LOW and is never stored.
   - Fail closed: with no W2 low price, post-W2 hits show WATCH (W2_LOW_UNKNOWN), never green.
   - The reader `fibLevels.note` documents the anchor, pullback and below-W2 labels.
+
+## 2026-12-01 — Engine 22: Engine 26 active zone in wave-read-inputs (owner confluence rule)
+- `GET /api/engine22/wave-read-inputs` now returns `engine26Zone`: the live Engine 26 location zone (low / high / midline, contract, active, candidate status). The midline is Engine 26's `mid`, or the low/high average when missing.
+- Owner rule: a Fib level within 3 pts of the zone midline is flagged HIGH_CONFLUENCE, both in `engine26Zone.confluence` and on the level in `fibLevels`. It scans `levels` and, once A12 (#492) merges, `retracementLevels`. Research only.
+- Tests: new `engine22WaveReadE26Zone.test.js`; `engine22*` 613/9, same 9.
+- Re-review (#494): HIGH_CONFLUENCE is flagged only against an active Engine 26 zone, and each entry carries `zoneActive` / `candidateStatus`. The zone uses the same STRATEGY_ID fallback as the contract section. Stacked on #492 so the retracement confluence test is unconditional; retarget to main after #492 merges.
