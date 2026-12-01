@@ -218,3 +218,9 @@ Newest at the bottom. One short entry per work session.
   - W2_EXTENDING keeps the 7133.25 / 7077.00 watch levels.
   - Point in time from `decidedAtUtc`; the 12/01T19:00Z card is byte-identical. Engine 6 advisory adds `ownerCountStatus` and `recountPending`.
   - Tests: `engine22*` 610/9, same 9.
+
+## 2026-12-01 — Engine 28 Verifier: Daily Trade Review phase 1 (#493)
+- Backend: `GET /api/v1/daily-trade-review?date=YYYY-MM-DD` (display only, PAPER). Trades taken, tracked not-executed, Replay episodes (Pipeline Doctor), approved-not-filled, Engine 3 flips, out-of-zone approvals, summary. Tests: `services/core/tests/engine28DailyTradeReview.test.js` (synthetic).
+- Frontend: "Daily Trade Review" sidebar item after Journal, route `/daily-trade-review`, page with date picker, tiles, tables, timeline, empty Coach section.
+- Dec 1 check on live read-only data: acceptance items present (see STATE.md). Preview screenshot made for the owner; nothing merged or deployed.
+- Next: Sentinel review, owner preview OK, then merge. Phase 2 (Coach lessons, Watchdog end-of-day alert).
