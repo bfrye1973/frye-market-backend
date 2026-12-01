@@ -45,8 +45,12 @@ Research only — no trade permission.
 
 ## Fib method for a developing W3 (owner 2026-12-01, A12)
 While a W3 develops, read **both** maps. This is the established Engine 22 method (`services/core/logic/engine22/microV2/buildMicroW2W3TransitionFibs.js`), and the same ratios apply to every degree:
-1. **W2 retracement (locked).** W1 high − W1 length × 0.236 / 0.382 / 0.5 / 0.618 / 0.786. These are support levels. A level counts as TOUCHED when a closed 10m bar's LOW reaches it, from the W1 high on. Levels hit during W2 stay green.
-2. **W3 extension (provisional).** W2 low + W1 length × 0.382 / 0.5 / 0.618 / 1.000 / 1.272 / 1.618 / 2.000. These are resistance levels. A level counts as TOUCHED when a closed 10m bar's HIGH reaches it, from the W2 low on.
+1. **W2 retracement (locked).** W1 high − W1 length × 0.236 / 0.382 / 0.5 / 0.618 / 0.786. These are support levels.
+   - Every level at or above the owner W2 low is TOUCHED by W2 itself (`touchEvidenceType: OWNER_W2_LOW_ANCHOR`, phase `W2`), visible from the W2 low's publish time. The live 120-bar window never holds the W2 bars.
+   - Otherwise a level is TOUCHED when a closed 10m bar's LOW reaches it, or the live quote does (`ES_CURRENT_PRICE`, labeled `LIVE_PRICE`), counting from the W1 high on.
+   - A hit after the W2-low bar is a W3 pullback (`touchPhase: W3_PULLBACK`), not a W2 touch.
+   - A level below the W2 low reached after the W2 low is `BELOW_W2_LOW`: a count break, not green.
+2. **W3 extension (provisional).** W2 low + W1 length × 0.382 / 0.5 / 0.618 / 1.000 / 1.272 / 1.618 / 2.000. These are resistance levels. A level is TOUCHED when a closed 10m bar's HIGH reaches it (`CLOSED_BAR`), or the live quote does (`ES_CURRENT_PRICE`, labeled `LIVE_PRICE`), counting from the W2 low on.
 
 Round every level with `Math.round(v / 0.25) * 0.25`. The **near levels 0.382 / 0.5 / 0.618 are the intraday levels the owner trades**.
 

@@ -230,3 +230,8 @@ Newest at the bottom. One short entry per work session.
   - A8 touches on both maps; published in wave-read `fibLevels`; method and worked example added to WAVE_READ_PLAYBOOK.md and the wave-reader agent file.
   - Values match the manager's numbers exactly. Tests: `engine22*` 616/9, same 9.
 - Lows from the #491 review, folded into A12: while Micro is INVALIDATED_CONFIRMED, the Engine 6 advisory and wave-read show `activeWave`/`direction` null and stage COUNT_INVALID_RECOUNT_PENDING. A nesting proposal cannot replace that state while the recount is pending (tested). The FE hides the watch row on the COUNT INVALID card.
+- A12 review fixes (#492 PASS WITH FIXES):
+  - M1: retracement levels at or above the owner W2 low are TOUCHED by `OWNER_W2_LOW_ANCHOR` from the W2 low's publish time. On production-shaped input (120 bars ending 12/01 22:00Z) Micro r236–r786 and Submicro r236 are green.
+  - L1: retracement hits after the W2-low bar are tagged W3_PULLBACK; a level below the W2 low becomes BELOW_W2_LOW (count break).
+  - L2: the docs say live-quote touches count, labeled as such.
+  - **L3: one-time event-id change at the 2026-12-01T21:30Z cutover.** W3 target keys change from x1000/x1272/x1618 (3 levels) to the engine keys e382…e2000 (7 levels), plus r236…r786 for the retracement map. The wave-read cursor sees new FIB event ids once (Micro 7398.00 / 7654.50 reappear as e1000/e1618), and A8 touch-store keys change once.

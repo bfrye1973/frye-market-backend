@@ -144,7 +144,9 @@ function scannerSection(shadow, targetsCap = 8) {
 }
 
 const lvl = l => ({
-  key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price), status: l?.status === "TOUCHED" ? "TOUCHED" : "WATCH",
+  key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price),
+  status: l?.status === "TOUCHED" ? "TOUCHED" : l?.status === "BELOW_W2_LOW" ? "BELOW_W2_LOW" : "WATCH",
+  ...(l?.touchPhase ? { touchPhase: l.touchPhase } : {}),
   levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
 });
 function ladder(degree, model) {
@@ -285,7 +287,8 @@ function candidateEvents({ scanner, fib, engine18, closed10m, owner, transitions
       // Closed-bar touches: touchedAt is the bar START; observable at the bar close (+10m).
       const ms = Number.isFinite(at) ? (closedBar ? at + 600000 : at) : null;
       out.push({ id: `FIB:${degree}:${l.key}:${l.price}`, ms, type: "FIB_LEVEL_TOUCHED", degree, key: l.key, price: l.price,
-        source: closedBar ? "CLOSED_BAR" : live ? "LIVE_PRICE" : l.touchEvidenceType === "OWNER_CHART_OBSERVATION" ? "OWNER_OBSERVATION" : "OTHER",
+        source: closedBar ? "CLOSED_BAR" : live ? "LIVE_PRICE" : l.touchEvidenceType === "OWNER_CHART_OBSERVATION" ? "OWNER_OBSERVATION" : l.touchEvidenceType === "OWNER_W2_LOW_ANCHOR" ? "OWNER_W2_LOW_ANCHOR" : "OTHER",
+        ...(l.touchPhase ? { touchPhase: l.touchPhase } : {}),
         touchEvidenceType: l.touchEvidenceType, ...(closedBar && Number.isFinite(at) ? { barStart: iso(at) } : {}) });
     }
   }

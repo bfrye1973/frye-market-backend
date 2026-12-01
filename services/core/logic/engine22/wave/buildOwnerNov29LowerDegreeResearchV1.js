@@ -88,7 +88,11 @@ const withDualFibMaps = (w, t) => {
     fibMethod: "ENGINE22_MICRO_V2_DUAL_W2_W3_TRANSITION_FIBS",
     fibSource: fibs.version,
     levels: fibs.w3Up.levels.map(l => ({ ...strip(l), levelType: "W3_UP_EXTENSION_PROVISIONAL", notWaveEnding: true })),
-    retracementLevels: fibs.w2Down.levels.map(l => ({ ...strip(l), levelType: "W2_RETRACEMENT_LOCKED", notWaveEnding: true })),
+    // M1: a locked retracement level at or above the owner W2 low was reached by W2 (owner anchor);
+    // the touch layer marks it TOUCHED (OWNER_W2_LOW_ANCHOR) from the W2 low's publish time.
+    retracementLevels: fibs.w2Down.levels.map(l => ({ ...strip(l), levelType: "W2_RETRACEMENT_LOCKED", notWaveEnding: true,
+      ...(l.price >= w2Low ? { ownerAnchorTouch: { type: "OWNER_W2_LOW_ANCHOR", w2Low, dateAz: w.w2Low.dateAz ?? null,
+        timeAz: w.w2Low.timeAz ?? null, visibleFromUtc: w.publishFromUtc } } : {}) })),
     fibMaps: { w2RetracementLocked: "retracementLevels", w3ExtensionProvisional: "levels", fromUtc: DUAL_FIB_FROM_UTC },
   };
 };

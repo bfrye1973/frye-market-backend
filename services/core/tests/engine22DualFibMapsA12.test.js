@@ -63,42 +63,73 @@ test("time slice: before the publish time the cards and map are byte-identical t
   assert.deepEqual(n(FROM).degrees, n(FROM - 1).degrees);
 });
 
-test("A8 touches: retracement = support from the W1 high (W2-era touches stay green); extension = resistance from the W2 low", () => {
+test("M1: production-shaped input (120 closed 10m bars ending 12/01 22:00Z, no W2 bars): W2-anchor greens Micro r236-r786, Submicro r236", () => {
+  const now = Date.parse("2026-12-01T22:00:00Z");
+  const start = now - 120 * 600000;
+  // The live window: 120 bars in the W3 rally, all well above both W2 lows.
+  const bars = Array.from({length: 120}, (_, i) => {
+    const t = new Date(start + i * 600000).toISOString();
+    const mid = 7380 + 20 * Math.sin(i / 9);
+    return bar(t, mid - 6, mid + 6);
+  });
+  const out = applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, currentPrice: 7392, ownerNov29LowerDegree: lower(now),
+    ownerWaveRoadmap: buildOwnerWaveRoadmapV1({symbol: "ES", evaluationTimeMs: now})}, currentPrice: 7392, bars10m: bars, evaluationTimeMs: now});
+  const m = out.ownerNov29LowerDegree.micro.retracementLevels, s2 = out.ownerNov29LowerDegree.submicro.retracementLevels;
+  assert.deepEqual(m.map(x => [x.key, x.status, x.touchEvidenceType]), ["r236", "r382", "r500", "r618", "r786"].map(k => [k, "TOUCHED", "OWNER_W2_LOW_ANCHOR"]));
+  assert.deepEqual(s2.map(x => [x.key, x.status]), [["r236", "TOUCHED"], ["r382", "WATCH"], ["r500", "WATCH"], ["r618", "WATCH"], ["r786", "WATCH"]]);
+  assert.equal(s2[0].touchEvidenceType, "OWNER_W2_LOW_ANCHOR");
+  assert.deepEqual([m[4].touchEvidence.w2Low, m[4].touchPhase, m[4].touchEvidenceAvailable], [6982.75, "W2", true]);
+  // Visible only from the W2 low's publish time: a Replay before Micro W2 6982.75 (18:31Z) has no card W3 at all,
+  // and a card whose anchor is not yet visible gets no anchor touch.
+  const early = lower(now);
+  early.micro.retracementLevels = early.micro.retracementLevels.map(x => x.ownerAnchorTouch ? {...x, ownerAnchorTouch: {...x.ownerAnchorTouch, visibleFromUtc: "2026-12-02T00:00:00Z"}} : x);
+  const e = applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, currentPrice: 7392, ownerNov29LowerDegree: early}, currentPrice: 7392, bars10m: bars, evaluationTimeMs: now});
+  assert.ok(e.ownerNov29LowerDegree.micro.retracementLevels.every(x => x.status === "WATCH"));
+});
+
+test("A8 touches: extension = resistance from the W2 low; L1: after the W2 low a retracement hit is W3_PULLBACK, below the W2 low is BELOW_W2_LOW", () => {
   const now = Date.parse("2026-12-02T18:00:00Z");
-  const pk = () => ({degrees: {}, currentPrice: 7380, ownerNov29LowerDegree: lower(now), ownerWaveRoadmap: buildOwnerWaveRoadmapV1({symbol: "ES", evaluationTimeMs: now})});
-  const run = bars => applyOwnerPriceTouchesV1({currentWavelength: pk(), currentPrice: 7380, bars10m: bars, evaluationTimeMs: now});
-  const bars = [
-    bar("2026-11-24T16:00:00Z", 7050, 7100), // Micro W2 (after the 11/23 W1 high): lows reach 7057.75 (0.618)
-    bar("2026-11-27T15:00:00Z", 7223.5, 7260), // Submicro W2 low bar: 7261.50 / 7223.50 area
-    bar("2026-12-01T16:00:00Z", 7400, 7422), // W3 rally
-  ];
-  const out = run(bars);
+  const pk = (strip = false) => {
+    const nov29 = lower(now);
+    if (strip) for (const d of ["micro", "submicro"]) nov29[d].retracementLevels = nov29[d].retracementLevels.map(({ownerAnchorTouch, ...x}) => x);
+    return {degrees: {}, currentPrice: 7380, ownerNov29LowerDegree: nov29, ownerWaveRoadmap: buildOwnerWaveRoadmapV1({symbol: "ES", evaluationTimeMs: now})};
+  };
+  const run = (bars, strip) => applyOwnerPriceTouchesV1({currentWavelength: pk(strip), currentPrice: 7380, bars10m: bars, evaluationTimeMs: now});
+  const out = run([bar("2026-11-27T15:00:00Z", 7223.5, 7260), bar("2026-12-01T16:00:00Z", 7400, 7422)]);
   const m = out.ownerNov29LowerDegree.micro, s = out.ownerNov29LowerDegree.submicro;
   const st = levels => levels.map(x => x.status);
-  assert.deepEqual(st(m.retracementLevels), ["TOUCHED", "TOUCHED", "TOUCHED", "TOUCHED", "WATCH"]); // 7216.25..7057.75 hit in W2
-  assert.equal(m.retracementLevels[3].touchEvidenceType, "ES_10M_COMPLETED_OHLC");
   assert.deepEqual(st(m.levels), ["TOUCHED", "TOUCHED", "TOUCHED", "TOUCHED", "WATCH", "WATCH", "WATCH"]); // up to 7398.00
-  assert.deepEqual(st(s.retracementLevels), ["TOUCHED", "WATCH", "WATCH", "WATCH", "WATCH"]); // 7261.50 hit by the W2-low bar
   assert.deepEqual(st(s.levels), ["TOUCHED", "TOUCHED", "WATCH", "WATCH", "WATCH", "WATCH", "WATCH"]); // 7351.50 / 7391.25
-  // A retracement bar before the W1 high never counts; an unfinished bar never counts.
-  const early = run([bar("2026-11-23T15:20:00Z", 7000, 7100)]).ownerNov29LowerDegree.micro;
-  assert.ok(early.retracementLevels.every(x => x.status === "WATCH"));
-  const forming = run([bar("2026-12-02T17:55:00Z", 7000, 7100)]).ownerNov29LowerDegree.micro;
-  assert.ok(forming.retracementLevels.every(x => x.status === "WATCH"));
+  // Submicro: a bar after the W2-low bar reaching 7212.50 / 7173.00 is below the W2 low 7223.50 -> count break, not green.
+  const brk = run([bar("2026-12-02T15:00:00Z", 7170, 7240)]).ownerNov29LowerDegree.submicro.retracementLevels;
+  assert.deepEqual(brk.map(x => [x.key, x.status]), [["r236", "TOUCHED"], ["r382", "BELOW_W2_LOW"], ["r500", "BELOW_W2_LOW"], ["r618", "WATCH"], ["r786", "WATCH"]]);
+  assert.equal(brk[1].countBreak, true);
+  assert.equal(brk[0].touchEvidenceType, "OWNER_W2_LOW_ANCHOR"); // the W2 touch stays the W2 touch
+  // Without the anchor (generic ladder): a hit at/above the W2 low after the W2-low bar is a W3 pullback.
+  const pb = run([bar("2026-12-02T15:00:00Z", 7250, 7270)], true).ownerNov29LowerDegree.submicro.retracementLevels;
+  assert.deepEqual([pb[0].status, pb[0].touchPhase], ["TOUCHED", "W3_PULLBACK"]);
+  const w2era = run([bar("2026-11-27T15:00:00Z", 7223.5, 7260)], true).ownerNov29LowerDegree.submicro.retracementLevels;
+  assert.deepEqual([w2era[0].status, w2era[0].touchPhase], ["TOUCHED", "W2"]);
+  // Unfinished bar never counts.
+  assert.ok(run([bar("2026-12-02T17:55:00Z", 7100, 7240)], true).ownerNov29LowerDegree.submicro.retracementLevels.every(x => x.status === "WATCH"));
   assert.equal(out.touchLayerError, undefined);
 });
 
-test("wave-read-inputs publishes both maps (and FIB events for retracement touches)", () => {
+test("wave-read-inputs publishes both maps, statuses and the anchor/phase labels", () => {
   const now = Date.parse("2026-12-02T18:00:00Z");
   const cw = applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, currentPrice: 7380, ownerNov29LowerDegree: lower(now)}, currentPrice: 7380,
-    bars10m: [bar("2026-11-24T16:00:00Z", 7050, 7100)], evaluationTimeMs: now});
+    bars10m: [bar("2026-12-02T15:00:00Z", 7170, 7240)], evaluationTimeMs: now});
   const snapshot = {ok: true, symbol: "ES", now: new Date(now).toISOString(), emaPosture: {tenMinute: {bars: []}},
     strategies: {"intraday_scalp@10m": {engine22WaveStrategy: {currentWavelength: cw}}}};
-  const r = buildWaveReadInputsResponse(extractWaveReadState({snapshot, ownerAnchors: LIVE}), {nowMs: now + 60000, since: "2026-11-20T00:00:00Z"});
-  assert.deepEqual(r.fibLevels.micro.retracementLevels.map(x => x.price), [7216.25, 7155.5, 7106.75, 7057.75, 6987.75]);
+  const st = extractWaveReadState({snapshot, ownerAnchors: LIVE});
+  const r = buildWaveReadInputsResponse(st, {nowMs: now + 60000, since: "2026-11-20T00:00:00Z"});
+  assert.deepEqual(r.fibLevels.micro.retracementLevels.map(x => [x.price, x.status]), [7216.25, 7155.5, 7106.75, 7057.75, 6987.75].map(p => [p, "TOUCHED"]));
   assert.deepEqual(r.fibLevels.micro.levels.map(x => x.price), [7141.5, 7190.5, 7239.25, 7398, 7511, 7654.5, 7813.25]);
+  assert.deepEqual(r.fibLevels.submicro.retracementLevels.map(x => x.status), ["TOUCHED", "BELOW_W2_LOW", "BELOW_W2_LOW", "WATCH", "WATCH"]);
   assert.equal(r.fibLevels.micro.fibMethod, "ENGINE22_MICRO_V2_DUAL_W2_W3_TRANSITION_FIBS");
-  assert.ok(r.events.some(e => e.type === "FIB_LEVEL_TOUCHED" && e.key === "r618" && e.price === 7057.75));
+  // Anchor touches are timeless events (first seen by the cursor), labeled OWNER_W2_LOW_ANCHOR.
+  const ev = st._candidates.find(e => e.type === "FIB_LEVEL_TOUCHED" && e.key === "r618" && e.degree === "micro");
+  assert.deepEqual([ev.source, ev.ms, ev.touchPhase], ["OWNER_W2_LOW_ANCHOR", null, "W2"]);
 });
 
 test("Engine 6 advisory and the transition layer are unaffected by the Fib maps", () => {
