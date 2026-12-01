@@ -173,3 +173,10 @@ Newest at the bottom. One short entry per work session.
 - Touches: W3 targets are resistance, closed 10m HIGH ≥ level, bars from 7223.50's time. Map (working nodes): Micro/Submicro W1 low, W1 high, W2 low; older Micro/Submicro research models kept, not displayed.
 - Tests: new `engine22W3TransitionA11.test.js` (whole `buildCurrentWavelength` output differs from the pre-change file only in Micro/Submicro). `engine22*`: main 572/9 failing, branch 581/9 failing, same 9 by name. Recorder tests updated for the supersede.
 - Next: FE card PR (W3 UP layout), reviewer on exact SHAs, owner merge OK. Sheet rows already logged by the owner (Submicro 31–32, Micro 22); the sync script will propose SUPERSEDED status rows for flat A/B. Part 2 (auto-transition) follows.
+- A11 Part 1 update, owner degree mapping (12/01 11:31 AZ):
+  - **Micro** W1 6899 → 7314.25, W2 6982.75, W3 UP. Targets 7398.00 (exceeded, shows TOUCHED from closed bars) / 7654.50 / 8069.75, invalid below 6982.75, early warning NOT SET, parent "Minor (owner to confirm)".
+  - **Submicro** W2 7223.50 inside Micro W3; values unchanged, parent "Micro W3".
+  - The anchor reader is now point in time. A role keeps earlier anchors (`SUPERSEDED` + `supersededFromUtc`), and builders use `cardAnchorsAt(t)`. Old Micro W1/W2 anchors are SUPERSEDED from 18:31Z; new Micro anchors are published from 18:31Z.
+  - Outputs before 18:31Z are byte-identical to #480 head (fixture `engine22A11Part1HeadGolden.json`) and to main before 17:54Z. M2 (per-degree inactive W2 low) and Sheet `loggedInSheet` are included.
+  - Sheet dry run against the owner's Micro rows 22–26 and Submicro rows 31–33: 0 new rows.
+  - Tests: `engine22*` 582/9, same 9.

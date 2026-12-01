@@ -12,6 +12,7 @@ on:
       - 'services/core/tests/engine22W3TransitionA11.test.js'
       - 'services/core/tests/engine22OwnerAnchorsRecorder.test.js'
       - 'services/core/tests/engine22FibTouchesA8.test.js'
+      - 'services/core/tests/fixtures/**'
       - 'services/core/tests/engine22OwnerNov29LowerDegree.test.js'
       - '.github/workflows/engine22-w3-transition-a11.yml'
 jobs:

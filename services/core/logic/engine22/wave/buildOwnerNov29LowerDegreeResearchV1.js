@@ -26,14 +26,21 @@ const wave = ({ degree, parent, low, high, source }) => ({
   noExecution: true, noPermissionCreated: true,
 });
 // W3 UP extension targets (owner 2026-12-01): W2 low + W1 length x ratio. Targets, not a W3 end.
+// Ratios come from the W2-low anchor (Micro 1.0 / 1.618 / 2.618, owner mapping); default 1.0 / 1.272 / 1.618.
 const W3_RATIOS = [1, 1.272, 1.618];
-const w3Targets = (w2, w1Length) => W3_RATIOS.map(ratio => ({
+const w3Targets = (w2, w1Length, ratios = W3_RATIOS) => ratios.map(ratio => ({
   key: "x" + String(Math.round(ratio * 1000)).padStart(4, "0"),
   ratio, label: ratio.toFixed(3), price: tick(w2 + w1Length * ratio),
   status: "WATCH", provisional: true, touchEvidenceAvailable: false,
   touchEvidenceType: null, levelType: "W3_UP_EXTENSION_TARGET", notWaveEnding: true,
 }));
 const W3_PARENT = { micro: { degree: "minor", wave: "W3" }, submicro: { degree: "micro", wave: "W3" } };
+// Parent from the anchor when the owner gave one (from parentFromUtc on); else the built-in parent.
+const parentOf = (degree, a, t) => {
+  const from = a?.parentFromUtc ? Date.parse(a.parentFromUtc) : -Infinity;
+  if (!a || typeof a.parentLabel !== "string" || !(t >= from)) return { parentDegree: W3_PARENT[degree].degree, parentWave: W3_PARENT[degree].wave };
+  return { parentDegree: a.parentDegree ?? null, parentWave: a.parentWave ?? null, parentLabel: a.parentLabel, parentConfirmed: a.parentConfirmed === true };
+};
 // The owner-confirmed W3 view replaces the W2 view only from the decision time (publishFromUtc)
 // on, so Replay before it is unchanged. Returns the W2 DOWN view when no W2 low applies.
 const withW2Complete = (w, w2Anchor, t) => {
@@ -43,16 +50,16 @@ const withW2Complete = (w, w2Anchor, t) => {
   const ew = typeof w2Anchor.earlyWarningPrice === "number" ? w2Anchor.earlyWarningPrice : null;
   return {
     degree: w.degree, activeWave: "W3", direction: "UP", stage: "W3_UP_DEVELOPING",
-    parentDegree: W3_PARENT[w.degree].degree, parentWave: W3_PARENT[w.degree].wave,
+    ...parentOf(w.degree, w2Anchor, t),
     w1: w.w1,
-    w2Low: point(w2Anchor), w2CompletionConfirmed: true, w2CompletedOwnerDecisionDate: "2026-12-01",
+    w2Low: point(w2Anchor), w2CompletionConfirmed: true, w2CompletedOwnerDecisionDate: w2Anchor.decisionDate ?? null,
     fibMethod: "W3_UP_W2_LOW_PLUS_W1_LENGTH_TIMES_RATIO",
-    levels: w3Targets(w2Anchor.price, w.w1.length),
+    levels: w3Targets(w2Anchor.price, w.w1.length, Array.isArray(w2Anchor.w3TargetRatios) ? w2Anchor.w3TargetRatios : W3_RATIOS),
     structuralReference: w2Anchor.price,
     structuralReferenceLabel: `${label} W2 low (W3 count invalid below)`,
     earlyWarning: ew, earlyWarningLabel: ew === null ? null : "Owner early warning (W3 at risk below)",
     completionConfirmed: false, publishFromUtc: w2Anchor.publishFromUtc,
-    supersedes: { stage: "W2_DOWN_DEVELOPING_NOT_COMPLETE", supersededCount: "submicro-micro-w2-expanded-flat" },
+    supersedes: { stage: "W2_DOWN_DEVELOPING_NOT_COMPLETE", supersededCount: w2Anchor.supersededCountId ?? null },
     source: w2Anchor.sourceId,
     noExecution: true, noPermissionCreated: true,
   };
@@ -64,7 +71,8 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   const t = Number(evaluationTimeMs);
   if (String(symbol).toUpperCase() !== "ES" || !Number.isFinite(t) || t < Date.parse(effectiveAtUtc)) return null;
   const anchors = ownerAnchors ?? getOwnerAnchors();
-  const card = anchors.cardAnchors;
+  // Point in time: the anchors in force at the evaluation time (later owner decisions never show early).
+  const card = typeof anchors.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(t) : anchors.cardAnchors;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",

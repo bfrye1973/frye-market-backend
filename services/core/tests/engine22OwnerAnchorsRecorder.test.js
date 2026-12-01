@@ -40,12 +40,14 @@ test("anchor file is valid and holds every Nov 29 - Dec 1 owner decision", () =>
   const expect = {
     "primary-structural-reference": [4807, "OWNER_APPROVED"], "intermediate-structural-reference": [6899, "OWNER_APPROVED"],
     "minor-w1-low": [6899, "OWNER_APPROVED"], "minor-w1-high": [7314.25, "OWNER_APPROVED"], "minor-w2-low": [6982.75, "OWNER_APPROVED"],
-    "micro-w1-low": [6982.75, "OWNER_APPROVED"], "micro-w1-high": [7340.5, "OWNER_APPROVED"],
+    // Owner mapping 2026-12-01 11:31 AZ: the 11/29 Micro W1 is the Submicro W1 (superseded from 18:31Z).
+    "micro-w1-low": [6982.75, "SUPERSEDED"], "micro-w1-high": [7340.5, "SUPERSEDED"],
+    "micro-w1-low-6899": [6899, "OWNER_APPROVED"], "micro-w1-high-7314-25": [7314.25, "OWNER_APPROVED"], "micro-w2-low-6982-75": [6982.75, "OWNER_APPROVED"],
     "submicro-w1-low": [7005.25, "OWNER_APPROVED"], "submicro-w1-high": [7340.5, "OWNER_APPROVED"],
     "minor-w1-low-body-6933-75": [6933.75, "SUPERSEDED"],
     // Owner 2026-12-01 (issue #479): expanded flat superseded; Micro + Submicro W2 complete at 7223.50.
     "submicro-w2-flat-a-low": [7223.5, "SUPERSEDED"], "submicro-w2-flat-b-high": [7376.5, "SUPERSEDED"],
-    "micro-w2-low": [7223.5, "OWNER_APPROVED"], "submicro-w2-low": [7223.5, "OWNER_APPROVED"],
+    "micro-w2-low": [7223.5, "SUPERSEDED"], "submicro-w2-low": [7223.5, "OWNER_APPROVED"],
   };
   for (const [id, [price, status]] of Object.entries(expect)) {
     assert.equal(byId[id]?.price, price, id);
@@ -77,6 +79,11 @@ test("anchor file is valid and holds every Nov 29 - Dec 1 owner decision", () =>
     assert.equal(byId[id].earlyWarningPrice, 7359.25, id);
     assert.equal(byId[id].decisionDate, "2026-12-01", id);
   }
+  for (const id of ["micro-w1-low", "micro-w1-high", "micro-w2-low"]) assert.equal(byId[id].supersededFromUtc, "2026-12-01T18:31:00Z", id);
+  for (const id of ["micro-w1-low-6899", "micro-w1-high-7314-25", "micro-w2-low-6982-75"]) assert.equal(byId[id].publishFromUtc, "2026-12-01T18:31:00Z", id);
+  assert.deepEqual(byId["micro-w2-low-6982-75"].w3TargetRatios, [1, 1.618, 2.618]);
+  assert.equal(byId["micro-w1-low-6899"].timeUnknown, true);
+  assert.equal(byId["submicro-w2-low"].parentLabel, "Micro W3");
   assert.equal(byId["micro-w2-low"].cardRole, "micro.w2.low");
   assert.equal(byId["submicro-w2-low"].cardRole, "submicro.w2.low");
   assert.deepEqual(fileDoc.supersededCounts.map(c => [c.id, c.status, c.invalidation.rule, c.invalidation.closePrice]),
@@ -215,12 +222,14 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
   const parsed = JSON.parse(out);
   assert.equal(parsed.ok, true);
   assert.equal(parsed.noGoogleWrite, true);
-  assert.deepEqual(parsed.rows.map(r => r.anchorId), ["submicro-w2-flat-a-low", "submicro-w2-flat-b-high", "micro-w2-low", "submicro-w2-low"]);
+  assert.deepEqual(parsed.rows.map(r => r.anchorId), ["micro-w1-low", "micro-w1-high", "submicro-w2-flat-a-low", "submicro-w2-flat-b-high", "micro-w2-low", "submicro-w2-low",
+    "micro-w1-low-6899", "micro-w1-high-7314-25", "micro-w2-low-6982-75"]); // no Sheet read given: every 12/01 change is proposed
   assert.deepEqual(parsed.skipped, []);
   // Submicro W2 low sits on the same date/time/price as the superseded flat A low (same point,
   // new label + status): reported for review, and still appended as its own row.
   assert.deepEqual(parsed.mismatches.map(m => [m.anchorId, m.kind, m.sheetStatus, m.fileStatus, m.action]),
-    [["submicro-w2-low", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"]]);
+    [["submicro-w2-low", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"],
+     ["micro-w2-low-6982-75", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"]]);
   out = "";
   assert.equal(runCli(["--file", writeTmp("bad.json", "{")], {log: s => { out += s; }}), 1);
   assert.deepEqual(JSON.parse(out), {ok: false, anchorSource: ANCHOR_SOURCE_FALLBACK, errors: ["FILE_UNREADABLE_OR_NOT_JSON"], rows: []});
@@ -397,15 +406,20 @@ test("Nov 30 manager-written Sheet rows are recognised: no duplicates", () => {
   };
   const ids = ["micro-w1-high", "submicro-w1-high", "submicro-w2-flat-a-low", "submicro-w2-flat-b-high", "primary-structural-reference"];
   // The flat A/B anchors as they stood on Nov 30 (CANDIDATE); the file now has them SUPERSEDED (owner 2026-12-01).
-  const nov30 = a => a.originalDecisionDate ? {...a, status: "CANDIDATE", decisionDate: a.originalDecisionDate} : a;
+  const nov30 = a => {
+    if (!a.originalDecisionDate) return a;
+    const {supersededFromUtc, supersededOn, supersededBy, supersededReason, ...rest} = a;
+    return {...rest, status: a.id.startsWith("submicro-w2-flat") ? "CANDIDATE" : "OWNER_APPROVED", decisionDate: a.originalDecisionDate};
+  };
   const plan = planSheetSync(fileDoc.anchors.filter(a => ids.includes(a.id)).map(nov30), {existingRowsByTab: ex});
   assert.deepEqual(plan, {rows: [], mismatches: [], skipped: []});
   // Current file: the supersede is a new append-only status row per flat anchor, never an edit.
   const now = planSheetSync(fileDoc.anchors.filter(a => ids.includes(a.id)), {existingRowsByTab: ex});
+  // (Without the 12/01 Sheet rows in this read; the A11 test covers the owner's rows 22-26 / 31-33.)
   assert.deepEqual(now.rows.map(r => [r.anchorId, r.values[0]]),
-    [["submicro-w2-flat-a-low", "2026-12-01 OWNER DECISION (SUPERSEDED)"], ["submicro-w2-flat-b-high", "2026-12-01 OWNER DECISION (SUPERSEDED)"]]);
+    [["micro-w1-high", "2026-12-01 OWNER DECISION (SUPERSEDED)"], ["submicro-w2-flat-a-low", "2026-12-01 OWNER DECISION (SUPERSEDED)"], ["submicro-w2-flat-b-high", "2026-12-01 OWNER DECISION (SUPERSEDED)"]]);
   assert.deepEqual(now.mismatches.map(m => [m.anchorId, m.kind, m.sheetStatus, m.fileStatus]),
-    [["submicro-w2-flat-a-low", "STATUS_DIFFERS", "CANDIDATE", "SUPERSEDED"], ["submicro-w2-flat-b-high", "STATUS_DIFFERS", "CANDIDATE", "SUPERSEDED"]]);
+    [["micro-w1-high", "STATUS_DIFFERS", "OWNER_APPROVED", "SUPERSEDED"], ["submicro-w2-flat-a-low", "STATUS_DIFFERS", "CANDIDATE", "SUPERSEDED"], ["submicro-w2-flat-b-high", "STATUS_DIFFERS", "CANDIDATE", "SUPERSEDED"]]);
   assert.equal(sheetRowStatus(ex["Submicro History"].rows[1]), "CANDIDATE");
   assert.equal(sheetRowStatus(ex["Primary History"].rows[0]), "OWNER_APPROVED");
 });
