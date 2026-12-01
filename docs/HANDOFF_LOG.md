@@ -166,3 +166,9 @@ Newest at the bottom. One short entry per work session.
 - PR #482: owner exit tool (labeled OWNER_ADJUSTMENT, price must have traded) + lifecycle bar window fix (job had stopped managing the Nov 30 LONG after 12 h). Sentinel PASS. Owner decision: owner-adjusted exits count as real PAPER trades and feed Coach.
 - Engine 3 cases posted to #446: Dec 1 07:30 false LONG at the top edge after the 7,400 sweep; 08:16 SHORT approved on the pullback (stopped only by the open-trade guard).
 - Next: owner runs the P1 owner exit (dry run, then --execute). Open decision: make Engines 3/4/6 actually stand down while a Strategy 1 trade is open (not just display).
+
+## 2026-12-01 — Zone Finder (Engine 2): v1 shadow dataset + baselines + scorecard (#484)
+- New `scripts/research/engine2ZoneFinder/`: point-in-time owner-zone dataset from the zones file git history (76 zones / 50 versions; 33 on the MESZ26=ESZ6 scale), volume-profile and Engine 1 baseline proposers (SHADOW), scorecard (IoU, midline, timing, first-touch reaction), Engine 1 rule verdicts. Synthetic tests 8/8; CI `engine2-zone-finder.yml`.
+- History gaps: `main` re-rooted 2026-11-24 (older history only on engine18b/probe18 refs); no versions 10-27 to 11-24; ESU→ESZ shift +67.50 on 09-29 detected; HAND-zone R2 history not readable from dev.
+- Engine 1 treated as old hints (owner 12-01): only "zone not exhausted" separated his zones; wick/sweep/absorption/4H-confirm rules pointed away (small n).
+- Next: owner confirms rule verdicts; more candle history (pre-Sep, Oct 27–Nov 24) needs a data decision (Databento = owner cost OK). Nothing touches LIVE.
