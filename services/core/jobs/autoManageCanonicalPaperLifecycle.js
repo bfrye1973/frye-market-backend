@@ -33,7 +33,9 @@ import {
 
 const STRATEGY_ID = "intraday_scalp@10m";
 const SYMBOL = "ES";
-const BAR_LIMIT = 720;
+// ~2.8 trading days of 1m bars (the OHLC route serves 3 days). 720 (12h) left
+// overnight trades unmanaged after 12 hours (INSUFFICIENT_1M_BAR_COVERAGE, Dec 1).
+const BAR_LIMIT = 4000;
 const MAX_BAR_STALENESS_MS = 5 * 60 * 1000;
 
 function nowIso() {
