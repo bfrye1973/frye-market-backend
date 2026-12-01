@@ -166,3 +166,18 @@ Newest at the bottom. One short entry per work session.
 - PR #482: owner exit tool (labeled OWNER_ADJUSTMENT, price must have traded) + lifecycle bar window fix (job had stopped managing the Nov 30 LONG after 12 h). Sentinel PASS. Owner decision: owner-adjusted exits count as real PAPER trades and feed Coach.
 - Engine 3 cases posted to #446: Dec 1 07:30 false LONG at the top edge after the 7,400 sweep; 08:16 SHORT approved on the pullback (stopped only by the open-trade guard).
 - Next: owner runs the P1 owner exit (dry run, then --execute). Open decision: make Engines 3/4/6 actually stand down while a Strategy 1 trade is open (not just display).
+
+## 2026-12-01 — Engine 22 A11 Part 1: owner W2-complete / W3 UP transition (issue #479)
+- `owner-anchors.json`: new OWNER_APPROVED `micro-w2-low` and `submicro-w2-low` at 7223.50 (2026-11-27 08:00 AZ), early warning 7359.25, `publishFromUtc` 2026-12-01T17:54Z (owner decision record). Flat A 7223.50 / B 7376.50 → SUPERSEDED (decisionDate 2026-12-01, `originalDecisionDate` kept). Whole flat count (B 7376.50/7379.50/7411.25) recorded in `supersededCounts` with its kill rule (10m close 7415.50 > 7412.75, 12/01 09:00 AZ).
+- Reader: optional card roles `micro.w2.low` / `submicro.w2.low` (owner-approved, inside W1, after the W1 high, valid warning and publish time; else fallback). Fallback carries the same W2 lows.
+- Cards (Nov 29 builder): from the decision time on, Micro/Submicro are W3 UP with targets W2 low + W1 × 1.000/1.272/1.618 (Micro 7581.25/7678.50/7802.25, Submicro 7558.75/7650.00/7766.00), structural reference 7223.50, early warning 7359.25. Before it: old W2 view, byte-identical (no Replay backfill).
+- Touches: W3 targets are resistance, closed 10m HIGH ≥ level, bars from 7223.50's time. Map (working nodes): Micro/Submicro W1 low, W1 high, W2 low; older Micro/Submicro research models kept, not displayed.
+- Tests: new `engine22W3TransitionA11.test.js` (whole `buildCurrentWavelength` output differs from the pre-change file only in Micro/Submicro). `engine22*`: main 572/9 failing, branch 581/9 failing, same 9 by name. Recorder tests updated for the supersede.
+- Next: FE card PR (W3 UP layout), reviewer on exact SHAs, owner merge OK. Sheet rows already logged by the owner (Submicro 31–32, Micro 22); the sync script will propose SUPERSEDED status rows for flat A/B. Part 2 (auto-transition) follows.
+- A11 Part 1 update, owner degree mapping (12/01 11:31 AZ):
+  - **Micro** W1 6899 → 7314.25, W2 6982.75, W3 UP. Targets 7398.00 (exceeded, shows TOUCHED from closed bars) / 7654.50 / 8069.75, invalid below 6982.75, early warning NOT SET, parent "Minor (owner to confirm)".
+  - **Submicro** W2 7223.50 inside Micro W3; values unchanged, parent "Micro W3".
+  - The anchor reader is now point in time. A role keeps earlier anchors (`SUPERSEDED` + `supersededFromUtc`), and builders use `cardAnchorsAt(t)`. Old Micro W1/W2 anchors are SUPERSEDED from 18:31Z; new Micro anchors are published from 18:31Z.
+  - Outputs before 18:31Z are byte-identical to #480 head (fixture `engine22A11Part1HeadGolden.json`) and to main before 17:54Z. M2 (per-degree inactive W2 low) and Sheet `loggedInSheet` are included.
+  - Sheet dry run against the owner's Micro rows 22–26 and Submicro rows 31–33: 0 new rows.
+  - Tests: `engine22*` 582/9, same 9.

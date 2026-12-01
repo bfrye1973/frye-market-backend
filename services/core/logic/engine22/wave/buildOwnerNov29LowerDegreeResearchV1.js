@@ -1,4 +1,5 @@
-// Engine 22: owner Nov 29 lower-degree research (Micro + Submicro W2 DOWN developing).
+// Engine 22: owner Nov 29 lower-degree research (Micro + Submicro W2 DOWN developing;
+// from the owner's 2026-12-01 decision on: W2 complete at 7223.50, W3 UP, A11 / issue #479).
 // OWNER WORKING RESEARCH ONLY. Not a live feed, not a wave completion, not Engine 6 permission.
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
@@ -24,6 +25,45 @@ const wave = ({ degree, parent, low, high, source }) => ({
   w2Low: null, completionConfirmed: false, source,
   noExecution: true, noPermissionCreated: true,
 });
+// W3 UP extension targets (owner 2026-12-01): W2 low + W1 length x ratio. Targets, not a W3 end.
+// Ratios come from the W2-low anchor (Micro 1.0 / 1.618 / 2.618, owner mapping); default 1.0 / 1.272 / 1.618.
+const W3_RATIOS = [1, 1.272, 1.618];
+const w3Targets = (w2, w1Length, ratios = W3_RATIOS) => ratios.map(ratio => ({
+  key: "x" + String(Math.round(ratio * 1000)).padStart(4, "0"),
+  ratio, label: ratio.toFixed(3), price: tick(w2 + w1Length * ratio),
+  status: "WATCH", provisional: true, touchEvidenceAvailable: false,
+  touchEvidenceType: null, levelType: "W3_UP_EXTENSION_TARGET", notWaveEnding: true,
+}));
+const W3_PARENT = { micro: { degree: "minor", wave: "W3" }, submicro: { degree: "micro", wave: "W3" } };
+// Parent from the anchor when the owner gave one (from parentFromUtc on); else the built-in parent.
+const parentOf = (degree, a, t) => {
+  const from = a?.parentFromUtc ? Date.parse(a.parentFromUtc) : -Infinity;
+  if (!a || typeof a.parentLabel !== "string" || !(t >= from)) return { parentDegree: W3_PARENT[degree].degree, parentWave: W3_PARENT[degree].wave };
+  return { parentDegree: a.parentDegree ?? null, parentWave: a.parentWave ?? null, parentLabel: a.parentLabel, parentConfirmed: a.parentConfirmed === true };
+};
+// The owner-confirmed W3 view replaces the W2 view only from the decision time (publishFromUtc)
+// on, so Replay before it is unchanged. Returns the W2 DOWN view when no W2 low applies.
+const withW2Complete = (w, w2Anchor, t) => {
+  const from = Date.parse(w2Anchor?.publishFromUtc);
+  if (!w2Anchor || !Number.isFinite(from) || t < from) return w;
+  const label = w.degree === "micro" ? "Micro" : "Submicro";
+  const ew = typeof w2Anchor.earlyWarningPrice === "number" ? w2Anchor.earlyWarningPrice : null;
+  return {
+    degree: w.degree, activeWave: "W3", direction: "UP", stage: "W3_UP_DEVELOPING",
+    ...parentOf(w.degree, w2Anchor, t),
+    w1: w.w1,
+    w2Low: point(w2Anchor), w2CompletionConfirmed: true, w2CompletedOwnerDecisionDate: w2Anchor.decisionDate ?? null,
+    fibMethod: "W3_UP_W2_LOW_PLUS_W1_LENGTH_TIMES_RATIO",
+    levels: w3Targets(w2Anchor.price, w.w1.length, Array.isArray(w2Anchor.w3TargetRatios) ? w2Anchor.w3TargetRatios : W3_RATIOS),
+    structuralReference: w2Anchor.price,
+    structuralReferenceLabel: `${label} W2 low (W3 count invalid below)`,
+    earlyWarning: ew, earlyWarningLabel: ew === null ? null : "Owner early warning (W3 at risk below)",
+    completionConfirmed: false, publishFromUtc: w2Anchor.publishFromUtc,
+    supersedes: { stage: "W2_DOWN_DEVELOPING_NOT_COMPLETE", supersededCount: w2Anchor.supersededCountId ?? null },
+    source: w2Anchor.sourceId,
+    noExecution: true, noPermissionCreated: true,
+  };
+};
 const point = (a) => ({ price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, ...(a.cardNote ? { note: a.cardNote } : {}) });
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
@@ -31,25 +71,27 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   const t = Number(evaluationTimeMs);
   if (String(symbol).toUpperCase() !== "ES" || !Number.isFinite(t) || t < Date.parse(effectiveAtUtc)) return null;
   const anchors = ownerAnchors ?? getOwnerAnchors();
-  const card = anchors.cardAnchors;
+  // Point in time: the anchors in force at the evaluation time (later owner decisions never show early).
+  const card = typeof anchors.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(t) : anchors.cardAnchors;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",
     effectiveAtUtc, pointInTimeSourceVerified: false, priceBasisVerified: false,
     convention: "WICK_EXTREMES_ALL_DEGREES",
     anchorSource: anchors.source, anchorSourceErrors: anchors.errors,
-    // Owner 2026-11-29: Micro W1 6982.75 (Minor W2 low) -> 7340.50.
-    micro: wave({
+    // Micro: until 18:31Z the 11/29 count (W1 6982.75 -> 7340.50); from the owner degree mapping
+    // (12/01 18:31Z) W1 6899 -> 7314.25, W2 6982.75, W3 UP. Values come from cardAnchorsAt(t).
+    micro: withW2Complete(wave({
       degree: "micro", parent: { degree: "minor", wave: "W3" },
       low: point(card["micro.w1.low"]), high: point(card["micro.w1.high"]),
       source: card["micro.w1.low"].sourceId,
-    }),
-    // Owner notes 2026-11-29: Submicro W1 7005.25 -> 7340.50.
-    submicro: wave({
+    }), card["micro.w2.low"], t),
+    // Submicro W1 7005.25 -> 7340.50 (owner notes 11/29); W2 7223.50 from 17:54Z, inside Micro W3 from 18:31Z.
+    submicro: withW2Complete(wave({
       degree: "submicro", parent: { degree: "micro", wave: "W2" },
       low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
       source: card["submicro.w1.low"].sourceId,
-    }),
+    }), card["submicro.w2.low"], t),
     noExecution: true, noPermissionCreated: true, noWaveTransition: true, engine6ApprovalUnchanged: true,
   };
 }

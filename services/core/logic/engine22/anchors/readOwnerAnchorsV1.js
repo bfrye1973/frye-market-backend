@@ -11,25 +11,47 @@ export const ANCHOR_SOURCE_FILE = "OWNER_ANCHORS_FILE";
 export const ANCHOR_SOURCE_FALLBACK = "FALLBACK_BUILT_IN";
 
 export const DEGREES = ["primary", "intermediate", "minor", "minute", "subminute", "micro", "submicro"];
-export const STATUSES = ["OWNER_APPROVED", "CANDIDATE", "PENDING_OWNER_CONFIRMATION", "SUPERSEDED", "SCANNER_PROPOSAL"];
-// Card roles the dashboard needs. Each must exist exactly once with status OWNER_APPROVED.
+export const STATUSES = ["OWNER_APPROVED", "CANDIDATE", "PENDING_OWNER_CONFIRMATION", "SUPERSEDED", "SCANNER_PROPOSAL", "REJECTED"];
+// Card roles the dashboard needs. Each must have exactly one CURRENT anchor with status OWNER_APPROVED.
+// Point in time (A11): a role may also keep earlier anchors that were in force before a later owner
+// decision. Such an anchor has status SUPERSEDED and `supersededFromUtc`; its successor has
+// `publishFromUtc` equal to that time. Cards evaluated before the change use the earlier anchor,
+// so Replay never shows a later decision early (cardAnchorsAt(ms)).
 export const REQUIRED_CARD_ROLES = [
   "primary.structuralReference", "intermediate.structuralReference",
   "micro.w1.low", "micro.w1.high", "submicro.w1.low", "submicro.w1.high",
 ];
 const ROLES_NEEDING_LABEL = ["primary.structuralReference", "intermediate.structuralReference"];
+// Optional card roles (A11, owner 2026-12-01): a completed W2 low. The Micro/Submicro cards switch to
+// W3 UP while one is in force. Only an OWNER_APPROVED current one is active and checked; one with any
+// other status (CANDIDATE, REJECTED, ...) is ignored for that degree only: that card keeps the W2 view
+// and the rest of the file still loads (A11 review M2).
+export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low"];
+const W2_ROLES = [["micro.w2.low", "micro.w1.low", "micro.w1.high"], ["submicro.w2.low", "submicro.w1.low", "submicro.w1.high"]];
+const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?Z$/;
 
-// Built-in fallback = the hard-coded card values as of 2026-11-29 (PR #441 / #443), with the
-// owner's 2026-11-30 W1 high time correction (11:30 -> ~01:50 AZ, ES 10m feed) so a fallback never
-// brings back the superseded time.
-export const FALLBACK_CARD_ANCHORS = Object.freeze({
-  "primary.structuralReference": {price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
-  "intermediate.structuralReference": {price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
-  "micro.w1.low": {price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", cardNote: "MINOR W2 LOW", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50"},
-  "micro.w1.high": {price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50"},
-  "submicro.w1.low": {price: 7005.25, dateAz: "2026-11-25", timeAz: "09:30", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
-  "submicro.w1.high": {price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
-});
+// Built-in fallback: the same owner values as the file, with the same point-in-time slices, so a
+// fallback never brings back a superseded value and never shows a later one early.
+// - Nov 29 card values (PR #441 / #443) with the 11/30 W1 high time correction (~01:50 AZ).
+// - 12/01 17:54Z: Micro/Submicro W2 complete at 7223.50, W3 UP (issue #479).
+// - 12/01 18:31Z: owner degree mapping. Micro W1 6899 -> 7314.25, W2 6982.75, W3 UP (targets 1.0 /
+//   1.618 / 2.618). 7223.50 is the Submicro W2 inside Micro W3 (parent "Micro W3").
+const MAP_UTC = "2026-12-01T18:31:00Z", W3_UTC = "2026-12-01T17:54:00Z";
+const FALLBACK_ANCHORS = Object.freeze([
+  {cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
+  {cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
+  {cardRole: "micro.w1.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", cardNote: "MINOR W2 LOW", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50", supersededFromUtc: MAP_UTC},
+  {cardRole: "micro.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: null, cardNote: "WICK LOW, TIME UNKNOWN", sourceId: "OWNER_20261201_MICRO_W1_6899_TO_7314_25", publishFromUtc: MAP_UTC},
+  {cardRole: "micro.w1.high", price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50", supersededFromUtc: MAP_UTC},
+  {cardRole: "micro.w1.high", price: 7314.25, dateAz: "2026-11-23", timeAz: "08:30", sourceId: "OWNER_20261201_MICRO_W1_6899_TO_7314_25", publishFromUtc: MAP_UTC},
+  {cardRole: "submicro.w1.low", price: 7005.25, dateAz: "2026-11-25", timeAz: "09:30", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
+  {cardRole: "submicro.w1.high", price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
+  {cardRole: "micro.w2.low", price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: 7359.25, decisionDate: "2026-12-01", supersededCountId: "submicro-micro-w2-expanded-flat", sourceId: "OWNER_20261201_MICRO_W2_COMPLETE_7223_50", publishFromUtc: W3_UTC, supersededFromUtc: MAP_UTC},
+  {cardRole: "micro.w2.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", earlyWarningPrice: null, decisionDate: "2026-12-01", supersededCountId: null, w3TargetRatios: [1, 1.618, 2.618],
+    parentDegree: "minor", parentWave: null, parentLabel: "Minor (owner to confirm)", parentConfirmed: false, sourceId: "OWNER_20261201_MICRO_W2_6982_75_MAPPING", publishFromUtc: MAP_UTC},
+  {cardRole: "submicro.w2.low", price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: 7359.25, decisionDate: "2026-12-01", supersededCountId: "submicro-micro-w2-expanded-flat", sourceId: "OWNER_20261201_SUBMICRO_W2_COMPLETE_7223_50", publishFromUtc: W3_UTC,
+    parentDegree: "micro", parentWave: "W3", parentLabel: "Micro W3", parentConfirmed: true, parentFromUtc: MAP_UTC},
+]);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ID_RE = /^[a-z0-9-]+$/;
@@ -82,7 +104,7 @@ export function validateOwnerAnchors(doc) {
   if (doc.noExecution !== true || doc.noPermissionCreated !== true) errors.push("RESEARCH_FLAGS_MISSING");
   if (!Array.isArray(doc.anchors) || doc.anchors.length === 0) return {valid: false, errors: [...errors, "ANCHORS_MISSING"]};
   const ids = new Set();
-  const roles = new Map();
+  const byRole = new Map(); // role -> active slices (anchors)
   doc.anchors.forEach((a, i) => {
     const at = `anchors[${i}]`;
     if (!a || typeof a !== "object") { errors.push(`${at}:NOT_OBJECT`); return; }
@@ -104,37 +126,132 @@ export function validateOwnerAnchors(doc) {
     // priceToConfirm flags an owner price question; it never blocks the sync or the cards.
     if (a.priceToConfirm !== undefined && typeof a.priceToConfirm !== "boolean") errors.push(`${at}:PRICE_TO_CONFIRM_NOT_BOOLEAN`);
     if (a.cardNote !== undefined && a.cardNote !== null && !isText(a.cardNote)) errors.push(`${at}:CARD_NOTE_NOT_TEXT`);
+    if (a.publishFromUtc !== undefined && !Number.isFinite(isoMs(a.publishFromUtc))) errors.push(`${at}:PUBLISH_FROM_INVALID`);
+    if (a.supersededFromUtc !== undefined && !Number.isFinite(isoMs(a.supersededFromUtc))) errors.push(`${at}:SUPERSEDED_FROM_INVALID`);
     if (a.cardRole !== undefined) {
-      if (!REQUIRED_CARD_ROLES.includes(a.cardRole)) errors.push(`${at}:CARD_ROLE_UNKNOWN`);
-      else if (roles.has(a.cardRole)) errors.push(`${at}:CARD_ROLE_DUPLICATE`);
-      else roles.set(a.cardRole, a);
+      if (!REQUIRED_CARD_ROLES.includes(a.cardRole) && !OPTIONAL_CARD_ROLES.includes(a.cardRole)) { errors.push(`${at}:CARD_ROLE_UNKNOWN`); return; }
+      const sliced = a.supersededFromUtc !== undefined;
+      if (sliced && a.status !== "SUPERSEDED") errors.push(`${at}:SUPERSEDED_FROM_NEEDS_SUPERSEDED_STATUS`);
+      // M2: a current optional role that is not owner-approved is inactive (that degree only).
+      if (!sliced && OPTIONAL_CARD_ROLES.includes(a.cardRole) && a.status !== "OWNER_APPROVED") return;
+      if (!byRole.has(a.cardRole)) byRole.set(a.cardRole, []);
+      byRole.get(a.cardRole).push({a, at});
     }
   });
-  for (const role of REQUIRED_CARD_ROLES) {
-    const a = roles.get(role);
-    if (!a) { errors.push(`CARD_ROLE_MISSING:${role}`); continue; }
-    if (a.status !== "OWNER_APPROVED") errors.push(`CARD_ROLE_NOT_OWNER_APPROVED:${role}`);
-    if (!isText(a.sourceId)) errors.push(`CARD_ROLE_SOURCE_ID_MISSING:${role}`);
-    if (ROLES_NEEDING_LABEL.includes(role) && !isText(a.label)) errors.push(`CARD_ROLE_LABEL_MISSING:${role}`);
-    if (a.degree !== role.split(".")[0]) errors.push(`CARD_ROLE_DEGREE_MISMATCH:${role}`);
-    if (a.dateAz === null || a.dateAz === undefined) errors.push(`CARD_ROLE_DATE_MISSING:${role}`);
-    if (ROLES_NEEDING_TIME.includes(role) && (a.timeAz === null || a.timeAz === undefined)) errors.push(`CARD_ROLE_TIME_MISSING:${role}`);
-    if (a.timeConflict === true) errors.push(`CARD_ROLE_TIME_CONFLICT:${role}`);
-    if (ROLES_NEEDING_CARD_NOTE.includes(role) && !isText(a.cardNote)) errors.push(`CARD_ROLE_CARD_NOTE_MISSING:${role}`);
+  // Slices per role: contiguous [publishFromUtc, supersededFromUtc), exactly one current, approved.
+  for (const [role, list] of byRole) {
+    const slices = list.map(({a, at}) => ({a, at, ...sliceOf(a)})).sort((x, y) => x.from - y.from);
+    const current = slices.filter(x => x.until === Infinity);
+    if (current.length > 1) for (const x of current.slice(1)) errors.push(`${x.at}:CARD_ROLE_DUPLICATE`);
+    if (current.length === 0) { if (REQUIRED_CARD_ROLES.includes(role)) errors.push(`CARD_ROLE_NO_CURRENT:${role}`); }
+    else if (current[0].a.status !== "OWNER_APPROVED") errors.push(`CARD_ROLE_NOT_OWNER_APPROVED:${role}`);
+    const ordered = slices.filter(x => x.until !== Infinity || x === current[0]); // optional roles may end (no current)
+    for (let i = 0; i < ordered.length; i++) {
+      const x = ordered[i];
+      if (!(x.from < x.until)) errors.push(`CARD_ROLE_SLICE_EMPTY:${role}`);
+      if (i > 0 && ordered[i - 1].until !== x.from) errors.push(`CARD_ROLE_SLICES_NOT_CONTIGUOUS:${role}`);
+    }
+    if (REQUIRED_CARD_ROLES.includes(role) && ordered.length && ordered[0].from !== -Infinity) errors.push(`CARD_ROLE_NOT_IN_FORCE_FROM_START:${role}`);
+    for (const {a} of slices) checkRoleAnchor(role, a, errors);
   }
+  for (const role of REQUIRED_CARD_ROLES) if (!byRole.has(role)) errors.push(`CARD_ROLE_MISSING:${role}`);
+  // Cross-role rules at every slice boundary (each moment a card value can change).
+  const bounds = [-Infinity, ...new Set([...byRole.values()].flat().map(({a}) => sliceOf(a).from).filter(Number.isFinite))];
+  for (const b of bounds) checkCrossRoles(selectAt(byRole, b), errors);
+  return {valid: errors.length === 0, errors: [...new Set(errors)]};
+}
+
+const isoMs = s => (typeof s === "string" && ISO_UTC_RE.test(s) ? Date.parse(s) : NaN);
+function sliceOf(a) {
+  const from = a.publishFromUtc === undefined ? -Infinity : isoMs(a.publishFromUtc);
+  const until = a.supersededFromUtc === undefined ? Infinity : isoMs(a.supersededFromUtc);
+  return {from: Number.isNaN(from) ? Infinity : from, until: Number.isNaN(until) ? -Infinity : until};
+}
+// Anchor in force at ms for each role (ms = Infinity -> current).
+function selectAt(byRole, ms) {
+  const out = {};
+  for (const [role, list] of byRole) {
+    const hit = list.map(x => x.a ?? x).find(a => { const s = sliceOf(a); return s.from <= ms && (ms < s.until || (ms === Infinity && s.until === Infinity)); });
+    if (hit) out[role] = hit;
+  }
+  return out;
+}
+function checkRoleAnchor(role, a, errors) {
+  if (!isText(a.sourceId)) errors.push(`CARD_ROLE_SOURCE_ID_MISSING:${role}`);
+  if (a.degree !== role.split(".")[0]) errors.push(`CARD_ROLE_DEGREE_MISMATCH:${role}`);
+  if (a.timeConflict === true) errors.push(`CARD_ROLE_TIME_CONFLICT:${role}`);
+  if (REQUIRED_CARD_ROLES.includes(role)) {
+    if (ROLES_NEEDING_LABEL.includes(role) && !isText(a.label)) errors.push(`CARD_ROLE_LABEL_MISSING:${role}`);
+    if (a.dateAz === null || a.dateAz === undefined) errors.push(`CARD_ROLE_DATE_MISSING:${role}`);
+    // An owner pivot whose time is unknown must say so explicitly (timeUnknown: true).
+    if (ROLES_NEEDING_TIME.includes(role) && (a.timeAz === null || a.timeAz === undefined) && a.timeUnknown !== true) errors.push(`CARD_ROLE_TIME_MISSING:${role}`);
+    if (ROLES_NEEDING_CARD_NOTE.includes(role) && !isText(a.cardNote)) errors.push(`CARD_ROLE_CARD_NOTE_MISSING:${role}`);
+    return;
+  }
+  // Completed W2 low.
+  const w2At = parseOwnerAnchorAzTimeV1(a.dateAz, a.timeAz);
+  if (!w2At.timeValid) errors.push(`CARD_ROLE_TIME_MISSING:${role}`);
+  const ew = a.earlyWarningPrice;
+  if (ew !== undefined && ew !== null && !(typeof ew === "number" && Number.isInteger(ew * 4) && ew >= PRICE_MIN && ew <= PRICE_MAX && ew > a.price)) errors.push(`EARLY_WARNING_INVALID:${role}`);
+  const from = isoMs(a.publishFromUtc);
+  if (!Number.isFinite(from)) errors.push(`PUBLISH_FROM_INVALID:${role}`);
+  else if (w2At.timeValid && from < w2At.ms) errors.push(`PUBLISH_FROM_BEFORE_W2:${role}`);
+  const r = a.w3TargetRatios;
+  if (r !== undefined && !(Array.isArray(r) && r.length >= 1 && r.length <= 6 && r.every((x, i) => typeof x === "number" && x >= 1 && x <= 5 && (i === 0 || x > r[i - 1])))) errors.push(`W3_TARGET_RATIOS_INVALID:${role}`);
+  if (a.parentFromUtc !== undefined && !Number.isFinite(isoMs(a.parentFromUtc))) errors.push(`PARENT_FROM_INVALID:${role}`);
+}
+function checkCrossRoles(at, errors) {
   for (const [lowRole, highRole] of W1_PAIRS) {
-    const low = roles.get(lowRole), high = roles.get(highRole);
+    const low = at[lowRole], high = at[highRole];
     if (!low || !high || typeof low.price !== "number" || typeof high.price !== "number") continue;
     if (!(high.price - low.price > 0)) errors.push(`W1_LENGTH_NOT_POSITIVE:${lowRole.split(".")[0]}`);
   }
-  return {valid: errors.length === 0, errors};
+  // Hard rule: W2 never goes beyond W1's origin (and comes after the W1 high).
+  for (const [w2Role, lowRole, highRole] of W2_ROLES) {
+    const w2 = at[w2Role], low = at[lowRole], high = at[highRole];
+    if (!w2) continue;
+    if (low && high && typeof w2.price === "number" && !(w2.price > low.price && w2.price < high.price)) errors.push(`W2_OUTSIDE_W1:${w2Role}`);
+    const w2At = parseOwnerAnchorAzTimeV1(w2.dateAz, w2.timeAz), highAt = high ? parseOwnerAnchorAzTimeV1(high.dateAz, high.timeAz) : null;
+    if (w2At.timeValid && highAt?.timeValid && !(w2At.ms > highAt.ms)) errors.push(`W2_NOT_AFTER_W1_HIGH:${w2Role}`);
+  }
 }
+
+const CARD_KEYS_OPTIONAL = ["earlyWarningPrice", "publishFromUtc", "decisionDate", "replacesAnchor", "supersededCountId", "w3TargetRatios",
+  "parentDegree", "parentWave", "parentLabel", "parentConfirmed", "parentFromUtc"];
+function cardOf(a) {
+  return Object.freeze({
+    price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null, label: a.label ?? null,
+    cardNote: a.cardNote ?? null, sourceId: a.sourceId, anchorId: a.id ?? null,
+    ...(OPTIONAL_CARD_ROLES.includes(a.cardRole)
+      ? Object.fromEntries(CARD_KEYS_OPTIONAL.filter(k => a[k] !== undefined).map(k => [k, Array.isArray(a[k]) ? Object.freeze([...a[k]]) : a[k]]))
+      : {}),
+  });
+}
+// Builds {cardAnchors (current), cardAnchorsAt(ms)} from role anchors (already validated).
+function cardViews(anchors) {
+  const byRole = new Map();
+  for (const a of anchors) {
+    if (!a?.cardRole) continue;
+    const sliced = a.supersededFromUtc !== undefined;
+    if (!sliced && OPTIONAL_CARD_ROLES.includes(a.cardRole) && a.status !== undefined && a.status !== "OWNER_APPROVED") continue;
+    if (!byRole.has(a.cardRole)) byRole.set(a.cardRole, []);
+    byRole.get(a.cardRole).push(a);
+  }
+  const memo = new Map();
+  const at = ms => {
+    const key = ms === null || ms === undefined || !Number.isFinite(ms) ? Infinity : ms;
+    if (!memo.has(key)) memo.set(key, Object.freeze(Object.fromEntries(Object.entries(selectAt(byRole, key)).map(([r, a]) => [r, cardOf(a)]))));
+    return memo.get(key);
+  };
+  return {cardAnchors: at(Infinity), cardAnchorsAt: at};
+}
+
+export const FALLBACK_CARD_ANCHORS = cardViews(FALLBACK_ANCHORS).cardAnchors;
 
 function fallback(errors, filePath) {
   return {
     source: ANCHOR_SOURCE_FALLBACK, valid: false, filePath, errors,
-    document: null, anchors: [],
-    cardAnchors: FALLBACK_CARD_ANCHORS,
+    document: null, anchors: [], ...cardViews(FALLBACK_ANCHORS),
   };
 }
 
@@ -149,15 +266,7 @@ export function loadOwnerAnchors({filePath = DEFAULT_OWNER_ANCHORS_FILE, readFil
   catch (err) { return fail([err?.code === "ENOENT" ? "FILE_MISSING" : "FILE_UNREADABLE_OR_NOT_JSON"]); }
   const {valid, errors} = validateOwnerAnchors(doc);
   if (!valid) return fail(errors);
-  const cardAnchors = {};
-  for (const a of doc.anchors) {
-    if (!a.cardRole) continue;
-    cardAnchors[a.cardRole] = Object.freeze({
-      price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, label: a.label ?? null,
-      cardNote: a.cardNote ?? null, sourceId: a.sourceId, anchorId: a.id,
-    });
-  }
-  return {source: ANCHOR_SOURCE_FILE, valid: true, filePath, errors: [], document: doc, anchors: doc.anchors, cardAnchors: Object.freeze(cardAnchors)};
+  return {source: ANCHOR_SOURCE_FILE, valid: true, filePath, errors: [], document: doc, anchors: doc.anchors, ...cardViews(doc.anchors)};
 }
 
 let cached = null;

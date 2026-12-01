@@ -1,0 +1,27 @@
+name: Engine22 W3 Transition A11
+on:
+  pull_request:
+    paths:
+      - 'services/core/data/engine22/owner-anchors.json'
+      - 'services/core/logic/engine22/anchors/**'
+      - 'services/core/logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js'
+      - 'services/core/logic/engine22/wave/applyOwnerPriceTouchesV1.js'
+      - 'services/core/logic/engine22/wave/buildEngine22WorkingWaveNodesV1.js'
+      - 'services/core/logic/engine22/readInputs/**'
+      - 'services/core/scripts/engine22SheetRowsFromAnchors.js'
+      - 'services/core/tests/engine22W3TransitionA11.test.js'
+      - 'services/core/tests/engine22OwnerAnchorsRecorder.test.js'
+      - 'services/core/tests/engine22FibTouchesA8.test.js'
+      - 'services/core/tests/fixtures/**'
+      - 'services/core/tests/engine22OwnerNov29LowerDegree.test.js'
+      - '.github/workflows/engine22-w3-transition-a11.yml'
+jobs:
+  test-w3-transition:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check services/core/server.js
+      - run: node --test services/core/tests/engine22W3TransitionA11.test.js services/core/tests/engine22OwnerAnchorsRecorder.test.js services/core/tests/engine22FibTouchesA8.test.js services/core/tests/engine22OwnerNov29LowerDegree.test.js services/core/tests/engine22WaveReadInputsA10.test.js

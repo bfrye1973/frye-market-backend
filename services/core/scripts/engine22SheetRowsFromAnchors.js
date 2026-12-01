@@ -140,7 +140,7 @@ const later = (a, b) => (!a ? b : !b ? a : (b.arrayIndex > a.arrayIndex ? b : a)
 export function planSheetSync(anchors, {since = null, existingRowsByTab = null, statuses = null} = {}) {
   if (!Array.isArray(anchors)) throw new TypeError("anchors must be an array");
   if (since !== null && !DATE_RE.test(String(since))) throw new RangeError("since must be YYYY-MM-DD");
-  const byPoint = new Map(), byNear = new Map(), byId = new Map(), next = new Map();
+  const byPoint = new Map(), byNear = new Map(), byId = new Map(), next = new Map(), byRow = new Map();
   const index = (tab, values, arrayIndex, startRow) => {
     const ref = {tab, arrayIndex, sheetRow: startRow + arrayIndex, values, status: sheetRowStatus(values)};
     for (const [map, key] of [[byPoint, pointKey(tab, values)], [byNear, nearKey(tab, values)]]) map.set(key, later(map.get(key), ref));
@@ -150,7 +150,7 @@ export function planSheetSync(anchors, {since = null, existingRowsByTab = null, 
   for (const [tab, entry] of Object.entries(existingRowsByTab ?? {})) {
     const rows = Array.isArray(entry) ? entry : (entry?.rows ?? []);
     const startRow = Array.isArray(entry) ? 1 : (Number.isInteger(entry?.startRow) ? entry.startRow : 1);
-    rows.forEach((r, i) => { if (Array.isArray(r)) index(tab, r, i, startRow); });
+    rows.forEach((r, i) => { if (Array.isArray(r)) { index(tab, r, i, startRow); byRow.set(`${tab}|${startRow + i}`, r); } });
     next.set(tab, {startRow, length: rows.length});
   }
   const rows = [], mismatches = [], skipped = [];
@@ -168,6 +168,13 @@ export function planSheetSync(anchors, {since = null, existingRowsByTab = null, 
     if (since !== null && !(String(anchor.decisionDate) >= since)) continue;
     if (statuses && !statuses.includes(anchor.status)) continue;
     if (anchor.timeConflict === true) { skipped.push({anchorId: anchor.id, reason: "TIME_CONFLICT_OWNER_TO_CONFIRM"}); continue; }
+    // A11: the owner/manager already logged this anchor's current status in a named Sheet row
+    // (e.g. Micro History row 26 records the 12/01 mapping supersede). Skip only when that live row
+    // is present in the read and states the same status.
+    const logged = (Array.isArray(anchor.loggedInSheet) ? anchor.loggedInSheet : []).find(l =>
+      l && l.tab === historyTabFor(anchor.degree) && Number.isInteger(l.row) && byRow.has(`${l.tab}|${l.row}`) &&
+      sheetRowStatus(byRow.get(`${l.tab}|${l.row}`)) === anchor.status);
+    if (logged) { skipped.push({anchorId: anchor.id, reason: "LOGGED_IN_SHEET", tab: logged.tab, sheetRow: logged.row}); continue; }
     const row = anchorToRow(anchor);
     const ref = later(byPoint.get(pointKey(row.tab, row.values)), byId.get(`${row.tab}|${anchor.id}`));
     if (ref) {

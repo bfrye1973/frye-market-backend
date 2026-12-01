@@ -191,6 +191,16 @@ function a8W1HighStartMs(model){
   if(!parsed.dateValid)return A8_W1_HIGH_FALLBACK_MS;
   return parsed.timeValid?parsed.ms:parsed.nextDayStartMs;
 }
+// A11: W3 targets count bars from the W2 low (owner-anchor file via the card).
+// Same parsing rules as the W1 high window; fallback = owner 2026-11-27 08:00 AZ = 15:00Z.
+const A11_W2_LOW_FALLBACK_MS=Date.parse("2026-11-27T15:00:00Z");
+function a8W2LowStartMs(model){
+  const parsed=parseOwnerAnchorAzTimeV1(model?.w2Low?.dateAz,model?.w2Low?.timeAz);
+  if(!parsed.dateValid)return A11_W2_LOW_FALLBACK_MS;
+  return parsed.timeValid?parsed.ms:parsed.nextDayStartMs;
+}
+const lowerW3Anchors=w=>w?{degree:w.degree,stage:w.stage??null,w1Length:w.w1?.length??null,
+  w2Low:w.w2Low?.price??null,w2LowDateAz:w.w2Low?.dateAz??null,w2LowTimeAz:w.w2Low?.timeAz??null}:null;
 function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluationTimeMs,disk}){
   try{
     const now=Number.isFinite(evaluationTimeMs)?evaluationTimeMs:Date.now();
@@ -202,10 +212,19 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
       for(const degree of ["micro","submicro"]){
         const model=nov29[degree],oldModel=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
-        const levels=a8Ladder({name:degree,model,anchors:lowerAnchors(model),side:"SUPPORT",
-          startMs:a8W1HighStartMs(model), // W1 high from the owner-anchor file (via the card); fallback 08:50Z
-          oldModel,oldAnchors:lowerAnchors(oldModel),disk,updates,currentPrice,
-          previousPrice:previousWavelength?.currentPrice,bars10m,now});
+        // A11 (owner 2026-12-01): W3 UP extension targets are resistance, touched on a completed
+        // 10m HIGH >= level (or the live quote, as in every A8 ladder), counting bars from the bar of
+        // the card's W2 low on (Micro 6982.75 at 11/25 07:30 AZ, Submicro 7223.50 at 11/27 08:00 AZ).
+        const w3=model?.stage==="W3_UP_DEVELOPING";
+        const levels=w3
+          ?a8Ladder({name:degree+"W3",model,anchors:lowerW3Anchors(model),side:"RESISTANCE",
+            startMs:a8W2LowStartMs(model),
+            oldModel,oldAnchors:lowerW3Anchors(oldModel),disk,updates,currentPrice,
+            previousPrice:previousWavelength?.currentPrice,bars10m,now})
+          :a8Ladder({name:degree,model,anchors:lowerAnchors(model),side:"SUPPORT",
+            startMs:a8W1HighStartMs(model), // W1 high from the owner-anchor file (via the card); fallback 08:50Z
+            oldModel,oldAnchors:lowerAnchors(oldModel),disk,updates,currentPrice,
+            previousPrice:previousWavelength?.currentPrice,bars10m,now});
         if(levels)assign.push([model,levels]);
       }
     }

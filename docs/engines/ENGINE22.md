@@ -21,8 +21,10 @@ The constant reading is **code** (runs every bar, same rules every time). AI age
 - **2026-11-29: Primary structural reference 4807** (W1 high / W4 overlap line). Was 5182 (old W4 low 2025-04-09).
 - **2026-11-29: Minor W1 low = 6899 (wick)**; W1 high 7314.25 (11/23 08:30); W2 low 6982.75 (11/25 07:30).
 - **2026-11-29: Micro W1 = 6982.75 → 7340.50**; Submicro W1 = 7005.25 → 7340.50. **W2 DOWN is not complete** at either degree. Cards show W2 retracement support in the Intermediate-card layout.
+- **2026-12-01: Micro + Submicro W2 complete at 7223.50** (11/27 08:00 AZ), W3 UP; structural reference 7223.50, early warning 7359.25; expanded flat superseded (issue #479).
+- **2026-12-01 11:31 AZ: degree mapping.** Micro W1 6899 → 7314.25, W2 6982.75, W3 UP (targets 7398.00 / 7654.50 / 8069.75, invalid below 6982.75). Submicro W2 7223.50 inside Micro W3 (targets 7558.75 / 7650.00 / 7766.00, early warning 7359.25). Point in time: an anchor file role can keep earlier anchors (`SUPERSEDED` + `supersededFromUtc`) so Replay shows what was in force then; cards use `cardAnchorsAt(t)`.
 
 ## Open
-- Submicro W2 low (owner to mark). Nov 23 Minor History rows call the Nov 20 low "Minor W2 6900", while the Nov 29 notes call it Minor W1 low. Label to reconcile.
+- Nov 23 Minor History rows call the Nov 20 low "Minor W2 6900", while the Nov 29 notes call it Minor W1 low. Label to reconcile.
 - Contract-basis tags on all anchors before the Dec 13 roll (see Engine 11 rollover proposal).
 - 10 pre-existing failing `engine22*` tests on main (unrelated to Nov 29 changes).
