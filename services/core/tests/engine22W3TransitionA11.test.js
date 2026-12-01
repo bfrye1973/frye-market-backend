@@ -173,8 +173,8 @@ test("map after the mapping: Micro W1 high + W2 low 6982.75, Submicro W1 + W2 72
   const a = nodesOf(MAPPED), b = nodesOf(MAPPED, OLD);
   const micro = a.degrees.micro.nodes, sub = a.degrees.submicro.nodes;
   // Micro W1 low (6899) has no owner time: no map node (never invented).
-  assert.deepEqual(micro.map(n => [n.label, n.price, n.marketAtUtc]), [["W1 High", 7314.25, "2026-11-23T15:30:00.000Z"], ["W2 Low (W2 complete)", 6982.75, "2026-11-25T14:30:00.000Z"]]);
-  assert.deepEqual(sub.map(n => [n.label, n.price]), [["W1 Low", 7005.25], ["W1 High", 7340.5], ["W2 Low (W2 complete)", 7223.5]]);
+  assert.deepEqual(micro.map(n => [n.label, n.price, n.marketAtUtc]), [["W1 High", 7314.25, "2026-11-23T15:30:00.000Z"], ["W2 Low", 6982.75, "2026-11-25T14:30:00.000Z"]]);
+  assert.deepEqual(sub.map(n => [n.label, n.price]), [["W1 Low", 7005.25], ["W1 High", 7340.5], ["W2 Low", 7223.5]]);
   for (const n of [...micro, ...sub]) assert.deepEqual([n.plotAllowed, n.presentationAllowed, n.noExecution], [false, true, true]);
   for (const d of ["primary", "intermediate", "minor", "minute", "subminute"]) assert.deepEqual(a.degrees[d], b.degrees[d], d);
   assert.equal(a.noPermissionCreated, true);

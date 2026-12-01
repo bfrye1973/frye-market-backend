@@ -166,6 +166,7 @@ Newest at the bottom. One short entry per work session.
 - PR #482: owner exit tool (labeled OWNER_ADJUSTMENT, price must have traded) + lifecycle bar window fix (job had stopped managing the Nov 30 LONG after 12 h). Sentinel PASS. Owner decision: owner-adjusted exits count as real PAPER trades and feed Coach.
 - Engine 3 cases posted to #446: Dec 1 07:30 false LONG at the top edge after the 7,400 sweep; 08:16 SHORT approved on the pullback (stopped only by the open-trade guard).
 - Next: owner runs the P1 owner exit (dry run, then --execute). Open decision: make Engines 3/4/6 actually stand down while a Strategy 1 trade is open (not just display).
+
 ## 2026-12-01 — Engine 22 A11 Part 1: owner W2-complete / W3 UP transition (issue #479)
 - `owner-anchors.json`: new OWNER_APPROVED `micro-w2-low` and `submicro-w2-low` at 7223.50 (2026-11-27 08:00 AZ), early warning 7359.25, `publishFromUtc` 2026-12-01T17:54Z (owner decision record). Flat A 7223.50 / B 7376.50 → SUPERSEDED (decisionDate 2026-12-01, `originalDecisionDate` kept). Whole flat count (B 7376.50/7379.50/7411.25) recorded in `supersededCounts` with its kill rule (10m close 7415.50 > 7412.75, 12/01 09:00 AZ).
 - Reader: optional card roles `micro.w2.low` / `submicro.w2.low` (owner-approved, inside W1, after the W1 high, valid warning and publish time; else fallback). Fallback carries the same W2 lows.

@@ -213,7 +213,8 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
       for(const degree of ["micro","submicro"]){
         const model=nov29[degree],oldModel=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
         // A11 (owner 2026-12-01): W3 UP extension targets are resistance, touched on a completed
-        // 10m HIGH >= level, counting bars from the W2 low (7223.50, 2026-11-27 08:00 AZ) only.
+        // 10m HIGH >= level (or the live quote, as in every A8 ladder), counting bars from the bar of
+        // the card's W2 low on (Micro 6982.75 at 11/25 07:30 AZ, Submicro 7223.50 at 11/27 08:00 AZ).
         const w3=model?.stage==="W3_UP_DEVELOPING";
         const levels=w3
           ?a8Ladder({name:degree+"W3",model,anchors:lowerW3Anchors(model),side:"RESISTANCE",

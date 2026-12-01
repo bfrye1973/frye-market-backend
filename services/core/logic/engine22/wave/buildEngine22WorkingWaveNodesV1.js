@@ -131,10 +131,11 @@ function fromModel(root,rule){
     historicalAnchors,anchors,
   };
 }
-// A11 (owner 2026-12-01, issue #479): once the Nov 29 lower-degree card shows the owner-confirmed
-// W3 UP (W2 complete at 7223.50), the map shows that count's W1 low, W1 high and W2 low for
-// Micro/Submicro, and the older Micro/Submicro research models stay as non-displayed history.
-// Before the decision time the card is the W2 DOWN view and nothing here changes.
+// A11 (owner 2026-12-01, issue #479): while the Nov 29 lower-degree card shows an owner-confirmed
+// W3 UP, the map shows that count's W1 low, W1 high and W2 low for Micro/Submicro (point in time:
+// 17:54Z-18:31Z the 7223.50 count; from the owner degree mapping at 18:31Z Micro W1 6899 -> 7314.25,
+// W2 6982.75 and Submicro W2 7223.50 inside Micro W3). A pivot without an owner time gets no node.
+// The older Micro/Submicro research models stay as non-displayed history. Before 17:54Z nothing changes.
 const NOV29_SCHEMA="engine22.ownerNov29LowerDegreeResearch.v1";
 function azPoint(p){
   if(!p||!tick(p.price)||typeof p.dateAz!=="string"||typeof p.timeAz!=="string")return null;
@@ -150,7 +151,11 @@ function nov29W3Model(currentWavelength,degree){
   if(!w||w.stage!=="W3_UP_DEVELOPING"||w.degree!==degree||w.noExecution!==true)return null;
   const modelVersion=NOV29_SCHEMA+"."+degree+".w3Up";
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
-  const anchors=[["w1Low","W1 Low",w.w1?.low],["w1High","W1 High",w.w1?.high],["w2Low","W2 Low (W2 complete)",w.w2Low]]
+  // Review L4: from the owner mapping slice on (parent fields come from that slice), the W2 node is
+  // labeled "W2 Low" so the label does not claim a completion flag the node does not carry. The
+  // 17:54Z-18:31Z slice keeps its original label (byte-identical to the reviewed #480 head).
+  const mapped=typeof w.parentLabel==="string";
+  const anchors=[["w1Low","W1 Low",w.w1?.low],["w1High","W1 High",w.w1?.high],["w2Low",mapped?"W2 Low":"W2 Low (W2 complete)",w.w2Low]]
     .flatMap(([key,label,p])=>{
       const at=azPoint(p);
       if(!at)return [];

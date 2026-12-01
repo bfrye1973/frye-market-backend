@@ -79,13 +79,14 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
     effectiveAtUtc, pointInTimeSourceVerified: false, priceBasisVerified: false,
     convention: "WICK_EXTREMES_ALL_DEGREES",
     anchorSource: anchors.source, anchorSourceErrors: anchors.errors,
-    // Owner 2026-11-29: Micro W1 6982.75 (Minor W2 low) -> 7340.50.
+    // Micro: until 18:31Z the 11/29 count (W1 6982.75 -> 7340.50); from the owner degree mapping
+    // (12/01 18:31Z) W1 6899 -> 7314.25, W2 6982.75, W3 UP. Values come from cardAnchorsAt(t).
     micro: withW2Complete(wave({
       degree: "micro", parent: { degree: "minor", wave: "W3" },
       low: point(card["micro.w1.low"]), high: point(card["micro.w1.high"]),
       source: card["micro.w1.low"].sourceId,
     }), card["micro.w2.low"], t),
-    // Owner notes 2026-11-29: Submicro W1 7005.25 -> 7340.50.
+    // Submicro W1 7005.25 -> 7340.50 (owner notes 11/29); W2 7223.50 from 17:54Z, inside Micro W3 from 18:31Z.
     submicro: withW2Complete(wave({
       degree: "submicro", parent: { degree: "micro", wave: "W2" },
       low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
