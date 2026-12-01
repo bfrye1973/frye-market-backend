@@ -145,7 +145,7 @@ function scannerSection(shadow, targetsCap = 8) {
 
 const lvl = l => ({
   key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price),
-  status: l?.status === "TOUCHED" ? "TOUCHED" : l?.status === "BELOW_W2_LOW" ? "BELOW_W2_LOW" : "WATCH",
+  status: ["TOUCHED", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW"].includes(l?.status) ? l.status : "WATCH",
   ...(l?.touchPhase ? { touchPhase: l.touchPhase } : {}),
   levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
 });
@@ -183,7 +183,7 @@ function fibSection(cw) {
       micro: ladder("micro", nov29?.micro), submicro: ladder("submicro", nov29?.submicro),
       intermediate: ladder("intermediate", roadmap?.intermediate),
       ...(cw?.touchLayerError ? { touchLayerError: String(cw.touchLayerError).slice(0, 300) } : {}),
-      note: "TOUCHED = green (A8). W2 support ladders: 10m LOW <= level; Intermediate resistance and Micro/Submicro W3 UP extension map `levels` (A11/A12, bars from the W2 low): 10m HIGH >= level; Micro/Submicro W3 cards also carry `retracementLevels` = locked W2 retracement map (A12; support, 10m LOW <= level from the W1 high). Near levels 0.382/0.5/0.618 are the intraday levels. Evidence is a completed 10m bar (touchEvidenceType ES_10M_COMPLETED_OHLC) or the intrabar snapshot price (ES_CURRENT_PRICE); FIB events label these CLOSED_BAR vs LIVE_PRICE.",
+      note: "TOUCHED = green (A8). Evidence: CLOSED_BAR (completed 10m bar) or LIVE_PRICE (snapshot quote, ES_CURRENT_PRICE). W2 support ladders: 10m LOW <= level. Intermediate resistance and Micro/Submicro W3 UP extension map `levels`: 10m HIGH >= level from the W2 low. Micro/Submicro W3 cards also carry `retracementLevels` (locked W2 retracement map, support from the W1 high): levels at or above the owner W2 low are TOUCHED by OWNER_W2_LOW_ANCHOR (touchPhase W2); a hit from a bar after the W2-low bar is touchPhase W3_PULLBACK (not a W2 touch); a level below the W2 low reached after the W2 low is BELOW_W2_LOW (closed bar, count break, stored, never green) or LIVE_BELOW_W2_LOW (live quote only, transient). Near levels 0.382/0.5/0.618 are the intraday levels.",
     };
   } catch (err) {
     return { status: "UNAVAILABLE", reason: `FIB_SECTION_ERROR: ${err?.message || err}` };

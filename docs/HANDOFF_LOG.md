@@ -235,3 +235,8 @@ Newest at the bottom. One short entry per work session.
   - L1: retracement hits after the W2-low bar are tagged W3_PULLBACK; a level below the W2 low becomes BELOW_W2_LOW (count break).
   - L2: the docs say live-quote touches count, labeled as such.
   - **L3: one-time event-id change at the 2026-12-01T21:30Z cutover.** W3 target keys change from x1000/x1272/x1618 (3 levels) to the engine keys e382…e2000 (7 levels), plus r236…r786 for the retracement map. The wave-read cursor sees new FIB event ids once (Micro 7398.00 / 7654.50 reappear as e1000/e1618), and A8 touch-store keys change once.
+- A12 re-review (#492 @ 28f3aa1):
+  - BELOW_W2_LOW is now stored from closed bars, with its bar time, and visible from the bar close. It no longer flickers back to WATCH when the bar leaves the 120-bar window (reviewer repro is stable).
+  - A live-quote break shows as a transient LIVE_BELOW_W2_LOW and is never stored.
+  - Fail closed: with no W2 low price, post-W2 hits show WATCH (W2_LOW_UNKNOWN), never green.
+  - The reader `fibLevels.note` documents the anchor, pullback and below-W2 labels.

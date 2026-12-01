@@ -139,3 +139,47 @@ test("Engine 6 advisory and the transition layer are unaffected by the Fib maps"
   assert.deepEqual(a.wave.ownerLowerDegreeTransition.micro, b.wave.ownerLowerDegreeTransition.micro);
   assert.deepEqual([a.noPermissionCreated, a.noEntryVeto, a.noExecution], [true, true, true]);
 });
+
+test("re-review: BELOW_W2_LOW is stored from a closed bar and does not flicker; a live-quote break is transient LIVE_BELOW_W2_LOW", async () => {
+  const {mkdtempSync} = await import("node:fs");
+  const {tmpdir} = await import("node:os");
+  const path = await import("node:path");
+  const storePath = path.join(mkdtempSync(path.join(tmpdir(), "a12-flicker-")), "touches.json");
+  const win = (end, brkAt) => Array.from({length: 120}, (_, k) => { const t = end - (120 - k) * 600000; return {time: t / 1000, open: 7375, high: 7395, low: t === brkAt ? 7200 : 7355, close: 7375}; });
+  const brkAt = Date.parse("2026-12-02T15:00:00Z");
+  let prev = null;
+  const step = (iso, price, bars) => {
+    const now = Date.parse(iso);
+    const o = applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, currentPrice: price, ownerNov29LowerDegree: lower(now)}, previousWavelength: prev,
+      currentPrice: price, bars10m: bars ?? win(now, brkAt), evaluationTimeMs: now, storePath});
+    prev = o;
+    return o.ownerNov29LowerDegree.submicro.retracementLevels.find(x => x.key === "r382");
+  };
+  assert.equal(step("2026-12-02T15:05:00Z", 7380).status, "WATCH"); // the break bar has not closed yet
+  for (const iso of ["2026-12-02T16:00:00Z", "2026-12-03T10:00:00Z", "2026-12-03T15:10:00Z", "2026-12-04T10:00:00Z"]) {
+    const l = step(iso, 7380); // the break bar leaves the 120-bar window after 12/03 11:00Z
+    assert.deepEqual([l.status, l.touchedAt, l.countBreak], ["BELOW_W2_LOW", "2026-12-02T15:00:00.000Z", true], iso);
+  }
+  // A fresh store: a live-quote-only break is transient and never stored.
+  const storePath2 = path.join(mkdtempSync(path.join(tmpdir(), "a12-live-")), "touches.json");
+  const calm = now => win(now, -1);
+  const live = t => applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, currentPrice: 7205, ownerNov29LowerDegree: lower(t)}, currentPrice: 7205,
+    bars10m: calm(t), evaluationTimeMs: t, storePath: storePath2}).ownerNov29LowerDegree.submicro.retracementLevels.find(x => x.key === "r382");
+  const t1 = Date.parse("2026-12-04T10:00:00Z");
+  assert.deepEqual([live(t1).status, live(t1).touchEvidenceType], ["LIVE_BELOW_W2_LOW", "ES_CURRENT_PRICE"]);
+  const after = applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, currentPrice: 7380, ownerNov29LowerDegree: lower(t1 + 600000)}, currentPrice: 7380,
+    bars10m: calm(t1 + 600000), evaluationTimeMs: t1 + 600000, storePath: storePath2}).ownerNov29LowerDegree.submicro.retracementLevels.find(x => x.key === "r382");
+  assert.equal(after.status, "WATCH");
+});
+
+test("re-review: fail closed when the W2 low price is missing (no green W3_PULLBACK below it)", () => {
+  const now = Date.parse("2026-12-02T18:00:00Z");
+  const nov29 = lower(now);
+  nov29.submicro = {...nov29.submicro, w2Low: {...nov29.submicro.w2Low, price: undefined},
+    retracementLevels: nov29.submicro.retracementLevels.map(({ownerAnchorTouch, ...x}) => x)};
+  const out = applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, currentPrice: 7380, ownerNov29LowerDegree: nov29}, currentPrice: 7380,
+    bars10m: [bar("2026-12-02T15:00:00Z", 7170, 7240)], evaluationTimeMs: now});
+  const lv = out.ownerNov29LowerDegree.submicro.retracementLevels;
+  assert.ok(lv.every(x => x.status !== "TOUCHED" || x.touchPhase !== "W3_PULLBACK"));
+  assert.deepEqual(lv.slice(0, 3).map(x => [x.status, x.touchPhase]), [["WATCH", "W2_LOW_UNKNOWN"], ["WATCH", "W2_LOW_UNKNOWN"], ["WATCH", "W2_LOW_UNKNOWN"]]);
+});
