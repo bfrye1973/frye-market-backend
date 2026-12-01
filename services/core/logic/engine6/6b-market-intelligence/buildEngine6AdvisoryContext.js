@@ -84,7 +84,7 @@ export function buildEngine6AdvisoryContext({snapshot=null,engine25Participation
             transitionState,transitionId:c.transitionId??null,
             // true only for an owner-confirmed transition; false while proposed; null when no rule applies.
             ownerConfirmed:transitionState==="CONFIRMED"?true:proposed?false:null,
-            unconfirmed:proposed,watching:c.watching===true,watchStatus:c.watchStatus??"NO_KILL_RULE_REGISTERED",proposedAlternate:proposed&&c.proposedAlternate?{
+            unconfirmed:proposed,ownerCountStatus:c.ownerCountStatus??null,recountPending:c.confirmedAlternate?.recountPending===true,watching:c.watching===true,watchStatus:c.watchStatus??"NO_KILL_RULE_REGISTERED",proposedAlternate:proposed&&c.proposedAlternate?{
               label:c.proposedAlternate.label??null,alternateLabel:c.proposedAlternate.alternateLabel??null,
               w2Low:c.proposedAlternate.w2Low?.price??null,stage:c.proposedAlternate.stage??null,
               invalidation:c.proposedAlternate.invalidation?{rule:c.proposedAlternate.invalidation.rule??null,

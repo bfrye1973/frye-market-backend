@@ -356,6 +356,30 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
         } else {
           card.ownerCountStatus = "CURRENT";
           card.proposedAlternate = null;
+          // Owner-confirmed COUNT_INVALID / W2_EXTENDING (follow-up to #481): from the decision on, and
+          // only while the count it was confirmed on is still the one shown (resultAnchorIds), keep the
+          // confirmed alternate on the card. A recount (new W2-low slice) ends it.
+          const rule = s.transitionState === "CONFIRMED" ? rules.find(r => r?.id === s.ruleId) : null;
+          const type = rule?.alternate?.type;
+          if (type === "COUNT_INVALID" || type === "W2_EXTENDING") {
+            card.confirmedAlternate = {
+              alternateType: type, label: rule.alternate.label, transitionId: s.transitionId,
+              decidedOn: rule.decidedOn ?? null, decidedAtUtc: rule.decidedAtUtc ?? null,
+              structuralReference: rule.alternate.structuralReference ?? null,
+              watchLevels: (rule.alternate.watchLevels ?? []).map(l => ({key: l.key, ratio: Number.isFinite(l.ratio) ? l.ratio : null, label: l.label,
+                price: l.price, status: "WATCH", provisional: true, levelType: "OWNER_CONFIRMED_WATCH_LEVEL", notWaveEnding: true})),
+              recountPending: type === "COUNT_INVALID", noExecution: true, noPermissionCreated: true,
+            };
+            if (type === "COUNT_INVALID") {
+              // The owner count is invalid: no W3 targets until the owner marks a recount.
+              card.ownerCountStatus = "INVALIDATED_CONFIRMED";
+              card.invalidatedCountLevels = Array.isArray(card.levels) ? card.levels : [];
+              card.levels = [];
+              card.structuralReference = rule.alternate.structuralReference;
+              card.structuralReferenceLabel = "Owner structural reference after the count was invalidated (recount pending)";
+              card.earlyWarning = null;
+            }
+          }
         }
       }
       nov29.transitionStates = Object.fromEntries(LOWER_DEGREES.map(d => [d, result.degrees[d].transitionState]));
