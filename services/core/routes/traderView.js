@@ -16,7 +16,19 @@ import express from "express";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { buildTraderView, updateEngine3DirectionHistory, directionHistoryView } from "../logic/traderView/buildTraderView.js";
+import { buildTraderView, updateEngine3DirectionHistory, directionHistoryView, TRADER_VIEW_STRATEGY } from "../logic/traderView/buildTraderView.js";
+import { listTrades } from "../logic/journal/tradeJournalStore.js";
+
+/** Newest open Strategy 1 PAPER trade from the journal (display only). Errors -> null. */
+export async function readOpenStrategyTrade() {
+  try {
+    const r = await listTrades({ strategyId: TRADER_VIEW_STRATEGY, status: "OPEN", accountMode: "PAPER" });
+    return (r?.trades || [])[0] || null;
+  } catch (err) {
+    console.warn("[trader-view] open trade unavailable:", String(err?.message || err));
+    return null;
+  }
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -63,6 +75,7 @@ export function createTraderViewRouter({
   getMeter = fetchMeterFromSelf,
   now = () => Date.now(),
   meterCacheMs = METER_CACHE_MS,
+  getOpenTrade = readOpenStrategyTrade,
 } = {}) {
   const router = express.Router();
   let meterCache = { at: 0, value: null, inFlight: null };
@@ -98,9 +111,9 @@ export function createTraderViewRouter({
       const read = readSnapshotFile(snapshotFile);
       if (!read.ok) return res.status(503).json({ ok: false, symbol, ...read });
 
-      const meter = await cachedMeter();
+      const [meter, openTrade] = await Promise.all([cachedMeter(), getOpenTrade()]);
       e3History = updateEngine3DirectionHistory(e3History, read.snapshot, { startedAt: new Date(now()).toISOString() });
-      const view = buildTraderView({ snapshot: read.snapshot, meter, nowMs: now(), reactionHistory: directionHistoryView(e3History) });
+      const view = buildTraderView({ snapshot: read.snapshot, meter, nowMs: now(), reactionHistory: directionHistoryView(e3History), openTrade });
       return res.json(view);
     } catch (err) {
       console.error("[/api/v1/trader-view] error:", err?.stack || err);

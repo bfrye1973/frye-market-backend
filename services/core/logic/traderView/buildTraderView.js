@@ -617,13 +617,68 @@ function buildMarket(snapshot, node, meter, nowMs) {
   };
 }
 
+
+// Open Strategy 1 PAPER position (display only). Read from the paper journal by
+// the route; Engine 6 still owns new-entry permission. MES = $5 per point.
+export const MES_DOLLARS_PER_POINT = 5;
+export function fmtAz(iso, nowMs = Date.now()) {
+  const t = ms(iso);
+  if (t == null) return null;
+  const tz = "America/Phoenix";
+  const day = (x) => new Date(x).toLocaleDateString("en-US", { timeZone: tz, month: "short", day: "numeric" });
+  const time = new Date(t).toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+  return day(t) === day(nowMs) ? `${time} AZ` : `${day(t)} ${time} AZ`;
+}
+const PROFIT_LOCK_FRACTION_DISPLAY = 0.5;
+
+export function buildOpenPosition(trade, price) {
+  if (!trade || up(trade.status) !== "OPEN" || up(trade.accountMode) !== "PAPER") return null;
+  const direction = up(trade.direction);
+  const entry = n(trade?.entry?.price);
+  const qty = n(trade?.qty?.remainingQty) ?? n(trade?.entry?.qty);
+  if ((direction !== "LONG" && direction !== "SHORT") || entry == null || !qty || qty <= 0) return null;
+  const sign = direction === "SHORT" ? -1 : 1;
+  const plan = trade.openingPlan || trade.strategy1Provenance || {};
+  const events = Array.isArray(trade.events) ? trade.events : [];
+  const exitedBlocks = new Set(events.filter((e) => e?.blockId && (n(e.fillQuantity) > 0 || n(e.qtyClosed) > 0)).map((e) => String(e.blockId)));
+  const p1Exited = exitedBlocks.has("BLOCK_1");
+  const initialStop = n(plan.officialStopPrice);
+  const targets = (plan.officialTargets || []).map((t, i) => ({
+    id: t.targetId || `T${i + 1}`,
+    label: `P${i + 1}`,
+    price: n(t.price ?? t.targetPrice),
+    status: exitedBlocks.has(`BLOCK_${i + 1}`) ? "HIT" : "OPEN",
+  }));
+  const pointsOpen = price != null ? r2((price - entry) * sign) : null;
+  const stop = p1Exited
+    ? { price: null, floor: entry, rule: "PROFIT_LOCK_50", plainEnglish: `Profit lock on: stop holds ${PROFIT_LOCK_FRACTION_DISPLAY * 100}% of the best move, never worse than breakeven (${pts(entry)}).` }
+    : { price: initialStop, floor: null, rule: "INITIAL_STOP", plainEnglish: initialStop != null ? `Initial stop ${pts(initialStop)}. Moves to the 50% profit lock after P1.` : "Stop unavailable." };
+  return {
+    tradeId: trade.tradeId ?? null,
+    direction,
+    contracts: qty,
+    originalContracts: n(trade?.qty?.originalQty) ?? qty,
+    instrument: "MES",
+    entryPrice: entry,
+    openedAt: trade?.entry?.time ?? trade.createdAt ?? null,
+    currentPrice: price,
+    pointsOpen,
+    dollarsOpen: pointsOpen != null ? r2(pointsOpen * qty * MES_DOLLARS_PER_POINT) : null,
+    stop,
+    stopRiskPoints: stop.price != null ? r2((entry - stop.price) * sign) : null,
+    targets,
+    source: "Paper journal (Engine 10)",
+    authority: "DISPLAY_ONLY",
+  };
+}
+
 /**
  * @param {object} p
  * @param {object} p.snapshot  strategy-snapshot-es.json (what dashboard-snapshot serves)
  * @param {object|null} p.meter  /api/v1/futures/market-meter?symbol=ES response
  * @param {number} p.nowMs
  */
-export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.now(), reactionHistory = null } = {}) {
+export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.now(), reactionHistory = null, openTrade = null } = {}) {
   const node = snapshot?.strategies?.[TRADER_VIEW_STRATEGY] || null;
   const asOfMs = ms(snapshot?.now);
   const ageMs = asOfMs != null ? Math.max(0, nowMs - asOfMs) : null;
@@ -648,16 +703,43 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   if (freshness.status === "STALE") freshness.notes.push("Engine snapshot is more than 5 minutes old.");
   if (!freshness.meterAvailable) freshness.notes.push("ES Master meter unavailable.");
 
-  const verdict = permission.allowed
+  const position = buildOpenPosition(openTrade, price);
+  if (position) position.openedAtAz = fmtAz(position.openedAt, nowMs);
+  const e6Text = `Engine 6: ${permission.decision === "STAND_DOWN" ? "stand down" : (permission.decision || "unavailable").toLowerCase()}.`;
+  const verdict = position
+    ? {
+        state: "IN_TRADE",
+        label: `TRADE TAKEN — ${position.direction} ${position.contracts} MES`,
+        plainEnglish: `${position.openedAtAz ? `${position.openedAtAz} · ` : ""}from ${pts(position.entryPrice)}${position.pointsOpen != null ? ` · ${position.pointsOpen >= 0 ? "+" : ""}${pts(position.pointsOpen)} pts` : ""}${position.dollarsOpen != null ? ` (${position.dollarsOpen >= 0 ? "+" : "-"}$${pts(Math.abs(position.dollarsOpen))})` : ""}`,
+        source: "Engine 6",
+        positionSource: position.source,
+      }
+    : permission.allowed
     ? { state: "PAPER_ALLOWED", label: "PAPER TRADE ALLOWED", plainEnglish: "Engine 6 allows a paper trade.", source: "Engine 6" }
-    : { state: "NO_TRADE", label: "NO TRADE — WAITING", plainEnglish: `Engine 6: ${permission.decision === "STAND_DOWN" ? "stand down" : (permission.decision || "unavailable").toLowerCase()}.`, source: "Engine 6" };
+    : { state: "NO_TRADE", label: "NO TRADE — WAITING", plainEnglish: e6Text, source: "Engine 6" };
+
+  // While a Strategy 1 trade is open, Engines 3/4/6 show STAND DOWN for new
+  // entries (owner rule, Dec 1). Their live read is kept under liveRead.
+  const standDown = (sec, who) => position ? {
+    ...sec,
+    status: "STAND_DOWN",
+    state: "IN_TRADE_STAND_DOWN",
+    label: "Stand down — in trade",
+    plainEnglish: `Strategy 1 is in a ${position.direction} ${position.contracts} MES trade from ${pts(position.entryPrice)}. ${who} does not look for a new entry until every Strategy 1 position is closed.`,
+    waitingFor: "All Strategy 1 positions closed.",
+    liveRead: { status: sec.status, state: sec.state, label: sec.label, plainEnglish: sec.plainEnglish },
+  } : sec;
+  const reactionShown = standDown(reaction, "Engine 3");
+  const participationShown = standDown(participation, "Engine 4");
+  const permissionShown = standDown(permission.sec, "Engine 6");
 
   const z = location.zone;
   const summary = [
+    position ? `In a ${position.direction} ${position.contracts} MES from ${pts(position.entryPrice)}${position.pointsOpen != null ? ` (${position.pointsOpen >= 0 ? "+" : ""}${pts(position.pointsOpen)} pts)` : ""}; stop ${position.stop.price != null ? pts(position.stop.price) : "on 50% profit lock"}.` : null,
     z ? (location.atZone ? `Price is inside the ${pts(z.low)}–${pts(z.high)} zone.` : `Price is ${pts(location.distance)} points ${location.where === "BELOW" ? "below" : "above"} the ${pts(z.low)}–${pts(z.high)} zone.`) : "No active zone.",
     market.sec.plainEnglish,
-    location.atZone ? (reaction.status === "READY" ? "Engine 3 has a reaction; watching volume." : "Watching for a reaction at the zone.") : "Nothing to do until price reaches the zone.",
-  ].join(" ");
+    position ? "Engines 3 and 4 stand down for new entries until the trade is closed." : location.atZone ? (reaction.status === "READY" ? "Engine 3 has a reaction; watching volume." : "Watching for a reaction at the zone.") : "Nothing to do until price reaches the zone.",
+  ].filter(Boolean).join(" ");
 
   return {
     schema: TRADER_VIEW_SCHEMA,
@@ -668,20 +750,28 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
     freshness,
     authority: { displayOnly: true, noPermissionCreated: true, noExecution: true, finalPermission: "Engine 6" },
     verdict,
+    position,
     marketDirection: market.direction,
     rightNow: { plainEnglish: summary },
-    checklist: [
-      { step: 1, label: z ? `Zone found (${pts(z.low)}–${pts(z.high)})` : "Zone found", done: location.sec.status === "READY", source: "Engine 26" },
-      { step: 2, label: "Price reaches the zone", done: location.atZone === true, source: "Engine 26" },
-      { step: 3, label: "Reaction confirms: Engine 3", done: reaction.status === "READY", source: "Engine 3" },
-      { step: 4, label: "Volume backs it on a completed bar: Engine 4", done: participation.status === "READY", source: "Engine 4" },
-    ],
-    pipeline: [location.sec, reaction, participation, permission.sec].map((s) => ({ key: s.key, sourceEngine: s.sourceEngine, status: s.status })),
+    checklistTitle: position ? "Trade in progress" : "What turns this into a trade",
+    checklist: position
+      ? [
+          { step: 1, label: `Trade taken: ${position.direction} ${position.contracts} MES @ ${pts(position.entryPrice)}${position.openedAtAz ? ` (${position.openedAtAz})` : ""}`, done: true, source: "Engine 8" },
+          { step: 2, label: position.stop.price != null ? `Stop ${pts(position.stop.price)}` : "Stop: 50% profit lock (never worse than breakeven)", done: position.stop.rule === "PROFIT_LOCK_50", source: "Engine 9" },
+          ...position.targets.map((t, i) => ({ step: i + 3, label: `${t.label} ${t.price != null ? pts(t.price) : "—"}`, done: t.status === "HIT", source: "Engine 9" })),
+        ]
+      : [
+          { step: 1, label: z ? `Zone found (${pts(z.low)}–${pts(z.high)})` : "Zone found", done: location.sec.status === "READY", source: "Engine 26" },
+          { step: 2, label: "Price reaches the zone", done: location.atZone === true, source: "Engine 26" },
+          { step: 3, label: "Reaction confirms: Engine 3", done: reaction.status === "READY", source: "Engine 3" },
+          { step: 4, label: "Volume backs it on a completed bar: Engine 4", done: participation.status === "READY", source: "Engine 4" },
+        ],
+    pipeline: [location.sec, reactionShown, participationShown, permissionShown].map((s) => ({ key: s.key, sourceEngine: s.sourceEngine, status: s.status })),
     sections: {
       location: location.sec,
-      reaction,
-      participation,
-      permission: permission.sec,
+      reaction: reactionShown,
+      participation: participationShown,
+      permission: permissionShown,
       structure,
       marketContext: market.sec,
     },
