@@ -213,3 +213,8 @@ Newest at the bottom. One short entry per work session.
   - Kill rules registered for the current counts, armed 12/01 19:26Z. Submicro: closed 10m bar below 7223.50, alternate W2_EXTENDING, watch levels 7133.25 / 7077.00 (the 7076.75 given rounds to 7077.00). Micro: closed 10m bar below 6982.75, alternate COUNT_INVALID, back to the 6899 reference. Both degrees show "KILL RULE ARMED"; alerts stay off.
   - Re-review fixes: confirm leaves `decisionDate` alone; alert recovery from claim files plus a `.sent` marker; ENGINE22.md says a confirm takes effect at `decidedAtUtc`, not at the merge; an off-tick W5-end price disables only nesting.
   - Tests: `engine22*` 608/9, same 9.
+- A11 follow-up (on #481 6cc889d): owner-confirmed views.
+  - COUNT_INVALID shows INVALIDATED_CONFIRMED with the 6899 reference, no W3 targets, and recount pending until a new W2-low slice.
+  - W2_EXTENDING keeps the 7133.25 / 7077.00 watch levels.
+  - Point in time from `decidedAtUtc`; the 12/01T19:00Z card is byte-identical. Engine 6 advisory adds `ownerCountStatus` and `recountPending`.
+  - Tests: `engine22*` 610/9, same 9.

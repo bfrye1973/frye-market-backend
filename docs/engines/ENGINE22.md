@@ -21,6 +21,10 @@
   - Submicro: a closed 10m bar below 7223.50 invalidates Submicro W3. Alternate "Submicro W2 extending deeper (W3 not started)", with watch levels 0.618 = 7133.25 and 0.786 = 7077.00. A confirm ends the Submicro W2-low slice at the decision.
   - Micro: a closed 10m bar below 6982.75 invalidates Micro W3. Alternate "Micro count invalid; Primary ⑤ in question, back to the 6899 structural reference". A confirm records the decision only.
   - Alternate types: `W2_COMPLETE_W3_UP`, `W2_EXTENDING`, `COUNT_INVALID`.
+- **After an owner confirm (follow-up):**
+  - Confirmed `COUNT_INVALID`: the card shows `ownerCountStatus: INVALIDATED_CONFIRMED` with the structural reference (6899 for Micro), no W3 targets (kept as `invalidatedCountLevels`), and "COUNT INVALID (OWNER mm/dd) — RECOUNT PENDING". This holds until the owner marks a recount (a new W2-low slice).
+  - Confirmed `W2_EXTENDING`: the W2-developing card keeps the owner watch levels (`confirmedAlternate.watchLevels`).
+  - Both apply from `decidedAtUtc` on; earlier cards are unchanged.
 - **Pushover:** one alert per rule, sent only for live evaluations. It needs `ENGINE22_TRANSITION_ALERTS_ENABLED=YES` (default off) **and** the existing `PUSHOVER_ENABLED=1` + keys. Keys stay in Render env only. The alert link opens a prefilled GitHub issue.
 - **Confirm:** the owner submits that issue and then comments exactly `confirm` or `reject`. `.github/workflows/engine22-transition-confirm.yml` acts only when both the issue author and the comment author are the owner. It runs `scripts/engine22ApplyTransitionDecision.js` and opens a PR labeled `owner-merge`. It never merges. A PR opened with the Actions token does not trigger CI on its own; re-run checks or push to it.
 

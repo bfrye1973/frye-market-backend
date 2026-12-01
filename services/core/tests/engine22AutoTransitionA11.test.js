@@ -696,3 +696,53 @@ test("a W5-end price off the 0.25 tick disables only the nesting transition", ()
   assert.ok(out.ownerTransitions.errors.includes("submicro.w5.end:W5_END_PRICE_INVALID"));
   assert.ok(!out.ownerTransitions.transitions.some(t => t.kind === "NESTING"));
 });
+
+// ---- Follow-up: owner-confirmed COUNT_INVALID / W2_EXTENDING views ----
+test("confirmed COUNT_INVALID: Micro shows INVALIDATED_CONFIRMED with 6899, no W3 targets, recount pending; past cards unchanged; a recount ends it", () => {
+  const decidedAtMs = Date.parse("2026-12-02T18:00:00Z");
+  const r = applyTransitionDecision(clone(fileDoc), {transitionId: "micro-w3-from-6982-75-20261201@2026-12-02T16:00:00.000Z", decision: "confirm", decidedAtMs, issueNumber: 12});
+  assert.equal(r.ok, true, String(r.errors));
+  const after = loadOwnerAnchors({filePath: writeTmp("ci.json", r.doc)}), before = loadOwnerAnchors();
+  const kill = [bar("2026-12-02T16:00:00Z", 6982.5)];
+  const view = (a, t, bars = kill) => JSON.parse(JSON.stringify(applyOwnerTransitionsV1({currentWavelength: cwAt(t, a), bars10m: bars, evaluationTimeMs: t, ownerAnchors: a})));
+  const m = view(after, decidedAtMs).ownerNov29LowerDegree.micro;
+  assert.deepEqual([m.transitionState, m.ownerCountStatus, m.structuralReference, m.levels.length, m.earlyWarning], ["CONFIRMED", "INVALIDATED_CONFIRMED", 6899, 0, null]);
+  assert.deepEqual(m.invalidatedCountLevels.map(l => l.price), [7398, 7654.5, 8069.75]); // kept as history, not shown as targets
+  assert.deepEqual([m.confirmedAlternate.alternateType, m.confirmedAlternate.recountPending, m.confirmedAlternate.decidedOn], ["COUNT_INVALID", true, "2026-12-02"]);
+  assert.equal(m.confirmedAlternate.label, "Micro count invalid; Primary ⑤ in question, back to the 6899 structural reference");
+  // Point in time: before the decision the alternate is only proposed; a day earlier the card is byte-identical.
+  assert.equal(view(after, decidedAtMs - 60000).ownerNov29LowerDegree.micro.transitionState, "PROPOSED_PENDING_OWNER");
+  const t0 = Date.parse("2026-12-01T19:00:00Z");
+  assert.deepEqual(view(after, t0, []), view(before, t0, []));
+  // Engine 6 advisory sees it; permission flags unchanged.
+  const adv = buildEngine6AdvisoryContext({snapshot: {strategies: {"intraday_scalp@10m": {engine22WaveStrategy: {currentWavelength: view(after, decidedAtMs)}}}}});
+  assert.deepEqual([adv.wave.ownerLowerDegreeTransition.micro.ownerCountStatus, adv.wave.ownerLowerDegreeTransition.micro.recountPending, adv.noPermissionCreated], ["INVALIDATED_CONFIRMED", true, true]);
+  // The owner marks a recount (synthetic new Micro W2 slice from 12/03): the confirmed view ends there.
+  const rc = clone(r.doc), RC = "2026-12-03T18:00:00Z";
+  const cur = rc.anchors.find(a => a.id === "micro-w2-low-6982-75");
+  Object.assign(cur, {status: "SUPERSEDED", supersededFromUtc: RC});
+  rc.anchors.push({...cur, id: "micro-w2-low-synthetic-recount", status: "OWNER_APPROVED", price: 7000, dateAz: "2026-11-25", timeAz: "08:00", publishFromUtc: RC,
+    supersededFromUtc: undefined, sourceId: "SYNTHETIC_RECOUNT"});
+  delete rc.anchors.at(-1).supersededFromUtc;
+  const recount = loadOwnerAnchors({filePath: writeTmp("ci-recount.json", rc)});
+  assert.deepEqual(recount.errors, []);
+  const mr = view(recount, Date.parse(RC)).ownerNov29LowerDegree.micro;
+  assert.deepEqual([mr.ownerCountStatus, mr.confirmedAlternate, mr.levels.length > 0, mr.w2Low.price], ["CURRENT", undefined, true, 7000]);
+  assert.equal(view(recount, Date.parse(RC) - 1).ownerNov29LowerDegree.micro.ownerCountStatus, "INVALIDATED_CONFIRMED");
+});
+
+test("confirmed W2_EXTENDING: Submicro W2-developing view keeps the owner watch levels 7133.25 / 7077.00", () => {
+  const decidedAtMs = Date.parse("2026-12-02T18:00:00Z");
+  const r = applyTransitionDecision(clone(fileDoc), {transitionId: "submicro-w3-from-7223-50-20261201@2026-12-02T16:00:00.000Z", decision: "confirm", decidedAtMs, issueNumber: 11});
+  const after = loadOwnerAnchors({filePath: writeTmp("ext2.json", r.doc)});
+  const s = applyOwnerTransitionsV1({currentWavelength: cwAt(decidedAtMs, after), bars10m: [], evaluationTimeMs: decidedAtMs, ownerAnchors: after}).ownerNov29LowerDegree.submicro;
+  assert.deepEqual([s.stage, s.transitionState, s.ownerCountStatus], ["W2_DOWN_DEVELOPING_NOT_COMPLETE", "CONFIRMED", "CURRENT"]);
+  assert.deepEqual(s.confirmedAlternate.watchLevels.map(l => [l.label, l.price]), [["0.618", 7133.25], ["0.786", 7077]]);
+  assert.deepEqual([s.confirmedAlternate.alternateType, s.confirmedAlternate.recountPending, s.confirmedAlternate.structuralReference], ["W2_EXTENDING", false, 7005.25]);
+  assert.ok(s.levels.length > 0); // the W2 support ladder stays
+  // Live file (no confirm): no confirmedAlternate on either card.
+  const live = loadOwnerAnchors();
+  const now = applyOwnerTransitionsV1({currentWavelength: cwAt(decidedAtMs, live), bars10m: [], evaluationTimeMs: decidedAtMs, ownerAnchors: live}).ownerNov29LowerDegree;
+  assert.equal(now.submicro.confirmedAlternate, undefined);
+  assert.equal(now.micro.confirmedAlternate, undefined);
+});
