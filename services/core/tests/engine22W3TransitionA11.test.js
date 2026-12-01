@@ -62,12 +62,7 @@ test("byte-identical before the mapping: main view before 17:54Z, the #480 head 
     const a = lower(t);
     // The #480 head output had no anchorSource diff; compare everything.
     assert.deepEqual(JSON.parse(JSON.stringify(a)), v.nov29, iso);
-    // Part 2 (review L4): owner-approved W1/W2 nodes of the W3 count are marked complete; otherwise identical.
-    const l4 = JSON.parse(JSON.stringify(v.nodes));
-    for (const d of Object.values(l4.degrees ?? {})) for (const n of [...(d.nodes ?? []), ...(d.models ?? []).flatMap(m => m.anchors ?? [])])
-      if (String(n.sourcePath).startsWith("currentWavelength.ownerNov29LowerDegree.")) Object.assign(n, {lifecycle: "COMPLETE_OWNER_APPROVED", ownerApproved: true, waveCompletionConfirmed: true});
-    const norm = x => JSON.parse(JSON.stringify(x, (k, val) => val && typeof val === "object" && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => a.localeCompare(b))) : val));
-    assert.deepEqual(norm(nodesOf(t)), norm(l4), iso);
+    assert.deepEqual(JSON.parse(JSON.stringify(nodesOf(t))), v.nodes, iso);
   }
   for (const t of [NOV29, DECISION - 1]) assert.deepEqual(strip(lower(t)), expectedW2View);
   assert.equal(lower(MAPPED - 1).micro.w2Low.price, 7223.5);
@@ -178,8 +173,8 @@ test("map after the mapping: Micro W1 high + W2 low 6982.75, Submicro W1 + W2 72
   const a = nodesOf(MAPPED), b = nodesOf(MAPPED, OLD);
   const micro = a.degrees.micro.nodes, sub = a.degrees.submicro.nodes;
   // Micro W1 low (6899) has no owner time: no map node (never invented).
-  assert.deepEqual(micro.map(n => [n.label, n.price, n.marketAtUtc]), [["W1 High", 7314.25, "2026-11-23T15:30:00.000Z"], ["W2 Low (W2 complete)", 6982.75, "2026-11-25T14:30:00.000Z"]]);
-  assert.deepEqual(sub.map(n => [n.label, n.price]), [["W1 Low", 7005.25], ["W1 High", 7340.5], ["W2 Low (W2 complete)", 7223.5]]);
+  assert.deepEqual(micro.map(n => [n.label, n.price, n.marketAtUtc]), [["W1 High", 7314.25, "2026-11-23T15:30:00.000Z"], ["W2 Low", 6982.75, "2026-11-25T14:30:00.000Z"]]);
+  assert.deepEqual(sub.map(n => [n.label, n.price]), [["W1 Low", 7005.25], ["W1 High", 7340.5], ["W2 Low", 7223.5]]);
   for (const n of [...micro, ...sub]) assert.deepEqual([n.plotAllowed, n.presentationAllowed, n.noExecution], [false, true, true]);
   for (const d of ["primary", "intermediate", "minor", "minute", "subminute"]) assert.deepEqual(a.degrees[d], b.degrees[d], d);
   assert.equal(a.noPermissionCreated, true);

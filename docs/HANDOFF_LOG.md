@@ -199,3 +199,13 @@ Newest at the bottom. One short entry per work session.
   - Sheet dry run against the owner's Micro rows 22–26 and Submicro rows 31–33: 0 new rows.
   - Tests: `engine22*` 582/9, same 9.
 - A11 Part 2 now includes the Part 1 mapping head (e9e749d). The nesting tests use Micro W3 from 6982.75. The Nov 30 replay uses main's anchor file plus the flat rule. Tests: `engine22*` 598/9, same 9.
+- A11 Part 2 review fixes (#481 HOLD @ dddbf40):
+  - H1: one transition per rule (earliest kill stored per rule); alert deduped by rule. Rolling-window test with 330 bars gives 1 id and 1 send.
+  - H2: nodes stay inside the journal contract (`waveCompletionConfirmed: false`, `scenarioStatus: RESEARCH_ONLY` with a separate `proposalStatus`). Journal at 12/01 20:00Z: 32 events, as on 0467bc4.
+  - M1: confirm supersedes the current slice at the decision time and keeps card roles. Tested on the live file.
+  - M2: owner decisions are point in time (`decidedAtUtc`). W5 end needs `publishFromUtc`.
+  - M3: alert state uses write-then-rename with logged failures, exponential backoff, and an O_EXCL claim per rule and attempt.
+  - M4: W5 end checks moved to the engine, so a bad one disables only nesting.
+  - M5: `watching` / `watchStatus` per degree; `resultAnchorIds` stop the 12/01 CONFIRMED from carrying over to the mapped Micro count.
+  - Low: actions pinned by SHA with `persist-credentials: false`, kill price range check, `anchorsOnConfirm` removed, dead W5 sequence code removed, Engine 6 `ownerConfirmed` null when no rule.
+  - Tests: `engine22*` 604/9, same 9.

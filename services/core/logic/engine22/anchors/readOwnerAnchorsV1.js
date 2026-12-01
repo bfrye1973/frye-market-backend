@@ -194,7 +194,9 @@ function checkRoleAnchor(role, a, errors) {
     return;
   }
   if (role === "submicro.sequence.origin") return checkSequenceOrigin(role, a, errors);
-  if (role === "submicro.w5.end") return checkW5End(role, a, errors);
+  // submicro.w5.end is checked by the transition engine (validateW5EndV1): a bad one disables only
+  // the nesting transition, never the whole file (review M4).
+  if (role === "submicro.w5.end") return;
   // Completed W2 low.
   const w2At = parseOwnerAnchorAzTimeV1(a.dateAz, a.timeAz);
   if (!w2At.timeValid) errors.push(`CARD_ROLE_TIME_MISSING:${role}`);
@@ -215,14 +217,6 @@ function checkSequenceOrigin(r, seq, errors) {
   const from = isoMs(seq.publishFromUtc);
   if (!Number.isFinite(from)) errors.push(`PUBLISH_FROM_INVALID:${r}`);
   else if (at.timeValid && from < at.ms) errors.push(`PUBLISH_FROM_BEFORE_ORIGIN:${r}`);
-}
-function checkW5End(e, end, errors) {
-  const ps = end.parentWaveStart;
-  const endAt = parseOwnerAnchorAzTimeV1(end.dateAz, end.timeAz), startAt = parseOwnerAnchorAzTimeV1(ps?.dateAz, ps?.timeAz);
-  if (end.parentDegree !== NEST_PARENT.submicro || !/^W[1-5]$/.test(String(end.parentWave ?? ""))) errors.push(`W5_END_PARENT_INVALID:${e}`);
-  if (!ps || !(typeof ps.price === "number" && Number.isInteger(ps.price * 4)) || !startAt.timeValid) errors.push(`W5_END_PARENT_START_INVALID:${e}`);
-  else if (!endAt.timeValid || !(endAt.ms > startAt.ms)) errors.push(`W5_END_NOT_AFTER_PARENT_START:${e}`);
-  else if (!["UP", "DOWN"].includes(end.direction) || (end.direction === "UP" ? !(end.price > ps.price) : !(end.price < ps.price))) errors.push(`W5_END_WRONG_SIDE:${e}`);
 }
 function checkCrossRoles(at, errors) {
   // A Submicro sequence inside Micro W3 starts at the Micro W2 low (when that is in force).

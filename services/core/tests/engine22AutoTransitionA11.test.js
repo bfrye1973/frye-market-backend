@@ -37,7 +37,7 @@ const MAIN_DOC = JSON.parse(fs.readFileSync(new URL("./fixtures/engine22OwnerAnc
 function nov30Doc() {
   const d = clone(MAIN_DOC);
   d.transitionRules = [flatRule()];
-  for (const k of ["decidedOn", "decisionSource", "confirmedTransitionId", "note"]) delete d.transitionRules[0][k];
+  for (const k of ["decidedOn", "decidedAtUtc", "decisionSource", "confirmedTransitionId", "resultAnchorIds", "note"]) delete d.transitionRules[0][k];
   return d;
 }
 const NOV30 = loadOwnerAnchors({filePath: writeTmp("nov30.json", nov30Doc())});
@@ -96,8 +96,13 @@ test("store keeps a proposal after the bar rolls off, never shows it before it w
   // A Replay run earlier than the kill bar's close does not see the stored proposal.
   assert.deepEqual(evaluateOwnerTransitionsV1({rules, bars10m: [], evaluationTimeMs: KILL_CLOSE_MS - 1, storePath}).transitions, []);
   // Owner rejected: back to CURRENT. Owner confirmed: CONFIRMED.
-  assert.equal(evaluateOwnerTransitionsV1({rules: [{...flatRule(), state: "REJECTED"}], bars10m: DAY_BARS, evaluationTimeMs: KILL_CLOSE_MS, storePath}).degrees.micro.transitionState, "CURRENT");
-  const conf = evaluateOwnerTransitionsV1({rules: fileDoc.transitionRules, bars10m: DAY_BARS, evaluationTimeMs: KILL_CLOSE_MS});
+  const rejected = [{...flatRule(), state: "REJECTED"}]; // decidedAtUtc 17:54Z (from the live rule)
+  assert.equal(evaluateOwnerTransitionsV1({rules: rejected, bars10m: DAY_BARS, evaluationTimeMs: Date.parse("2026-12-01T17:54:00Z")}).degrees.micro.transitionState, "CURRENT");
+  assert.equal(evaluateOwnerTransitionsV1({rules: rejected, bars10m: DAY_BARS, evaluationTimeMs: KILL_CLOSE_MS}).degrees.micro.transitionState, "PROPOSED_PENDING_OWNER");
+  // M2: the live CONFIRMED rule counts only from its decidedAtUtc (17:54Z); before it, PROPOSED.
+  const pre = evaluateOwnerTransitionsV1({rules: fileDoc.transitionRules, bars10m: DAY_BARS, evaluationTimeMs: KILL_CLOSE_MS});
+  assert.equal(pre.degrees.submicro.transitionState, "PROPOSED_PENDING_OWNER");
+  const conf = evaluateOwnerTransitionsV1({rules: fileDoc.transitionRules, bars10m: DAY_BARS, evaluationTimeMs: Date.parse("2026-12-01T17:54:00Z")});
   assert.equal(conf.degrees.submicro.transitionState, "CONFIRMED");
   assert.deepEqual(conf.transitions, []);
   // Corrupt store: ignored, never throws.
@@ -234,7 +239,14 @@ test("Pushover: flag default off; mocked send; one alert per transition; message
   resetTransitionAlertsForTests();
   let n = 0;
   const failing = async () => { n++; throw new Error("network"); };
-  for (let i = 0; i < 5; i++) await dispatchTransitionAlertsV1({...args, env, send: failing});
+  // M3: retries only after the backoff (5 min, then 10 min), at most 3 attempts.
+  const at = ms => ({...args, env, send: failing, evaluationTimeMs: ms, nowMs: ms});
+  const f1 = await dispatchTransitionAlertsV1(at(KILL_CLOSE_MS));
+  assert.equal(f1.failed.length, 1);
+  assert.deepEqual((await dispatchTransitionAlertsV1(at(KILL_CLOSE_MS + 60000))).skipped.map(x => x.reason), ["BACKOFF"]);
+  await dispatchTransitionAlertsV1(at(KILL_CLOSE_MS + 5 * 60000));
+  await dispatchTransitionAlertsV1(at(KILL_CLOSE_MS + 16 * 60000));
+  assert.deepEqual((await dispatchTransitionAlertsV1(at(KILL_CLOSE_MS + 60 * 60000))).skipped.map(x => x.reason), ["MAX_ATTEMPTS"]);
   assert.equal(n, 3);
   resetTransitionAlertsForTests();
   const skipped = await dispatchTransitionAlertsV1({...args, env, send: async () => ({ok: true, skipped: "disabled"})});
@@ -342,7 +354,7 @@ test("Master Sheet: transition rows (INVALIDATED + PROPOSED per degree), deduped
 const w5EndAnchor = (extra = {}) => ({id: "submicro-w5-end-synthetic", degree: "submicro", wave: "W5 end (synthetic)", cardRole: "submicro.w5.end",
   price: 7600, dateAz: "2026-12-03", timeAz: "10:00", basis: "UNVERIFIED", source: "synthetic", sourceId: "SYNTHETIC_W5_END",
   decisionDate: "2026-12-03", status: "OWNER_APPROVED", parentDegree: "micro", parentWave: "W3", direction: "UP",
-  parentWaveStart: {price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30"}, ...extra}); // Micro W3 start (owner mapping)
+  parentWaveStart: {price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30"}, publishFromUtc: "2026-12-03T17:00:00Z", ...extra}); // Micro W3 start (owner mapping)
 const withW5 = (extra, docExtra = {}) => { const d = clone(fileDoc); d.anchors.push(w5EndAnchor(extra)); Object.assign(d, docExtra); return d; };
 const W5_MS = Date.parse("2026-12-03T17:00:00Z");
 const NEST_ID = "nest-submicro-w5-micro-w3@2026-12-03T17:00:00.000Z";
@@ -351,7 +363,9 @@ test("nesting: owner-marked Submicro W5 end proposes 'Micro W3 complete; W4 next
   const loaded = loadOwnerAnchors({filePath: writeTmp("w5.json", withW5())});
   assert.deepEqual(loaded.errors, []);
   const run = (t, anchors = loaded) => applyOwnerTransitionsV1({currentWavelength: cwAt(t, anchors), bars10m: [], evaluationTimeMs: t, ownerAnchors: anchors});
-  assert.equal(run(W5_MS - 1).ownerNov29LowerDegree.micro.transitionState, "CONFIRMED"); // not visible before the W5 end
+  // Not visible before the W5 end. The 12/01 confirmation does not carry over to the mapped Micro count (M5).
+  const before = run(W5_MS - 1).ownerNov29LowerDegree.micro;
+  assert.deepEqual([before.transitionState, before.watching, before.watchStatus], ["CURRENT", false, "NO_KILL_RULE_REGISTERED"]);
   const out = run(W5_MS);
   const m = out.ownerNov29LowerDegree.micro;
   assert.equal(m.transitionState, "PROPOSED_PENDING_OWNER");
@@ -373,20 +387,28 @@ test("nesting: owner-marked Submicro W5 end proposes 'Micro W3 complete; W4 next
   assert.ok(alert.message.includes("5 Submicro waves make 1 Micro wave"));
   assert.ok(alert.message.includes("Micro W4 levels: 7454.25 / 7364.25 / 7291.50 / 7218.50"));
   // Owner decisions recorded in the file.
-  const conf = loadOwnerAnchors({filePath: writeTmp("w5c.json", withW5({}, {nestingDecisions: [{transitionId: NEST_ID, state: "CONFIRMED"}]}))});
-  assert.equal(run(W5_MS, conf).ownerNov29LowerDegree.micro.transitionState, "CONFIRMED");
-  assert.equal(run(W5_MS, conf).ownerNov29LowerDegree.micro.transitionId, NEST_ID);
-  const rej = loadOwnerAnchors({filePath: writeTmp("w5r.json", withW5({}, {nestingDecisions: [{transitionId: NEST_ID, state: "REJECTED"}]}))});
-  assert.equal(run(W5_MS, rej).ownerNov29LowerDegree.micro.proposedAlternate, null);
+  const conf = loadOwnerAnchors({filePath: writeTmp("w5c.json", withW5({}, {nestingDecisions: [{transitionId: NEST_ID, state: "CONFIRMED", decidedAtUtc: "2026-12-03T17:30:00Z"}]}))});
+  assert.equal(run(W5_MS, conf).ownerNov29LowerDegree.micro.transitionState, "PROPOSED_PENDING_OWNER"); // M2: before decidedAtUtc
+  const D_MS = Date.parse("2026-12-03T17:30:00Z");
+  assert.equal(run(D_MS, conf).ownerNov29LowerDegree.micro.transitionState, "CONFIRMED");
+  assert.equal(run(D_MS, conf).ownerNov29LowerDegree.micro.transitionId, NEST_ID);
+  const rej = loadOwnerAnchors({filePath: writeTmp("w5r.json", withW5({}, {nestingDecisions: [{transitionId: NEST_ID, state: "REJECTED", decidedAtUtc: "2026-12-03T17:30:00Z"}]}))});
+  assert.equal(run(D_MS, rej).ownerNov29LowerDegree.micro.proposedAlternate, null);
 });
 
-test("nesting: W5 end anchor validated (fails closed); non-approved one is ignored", () => {
-  for (const [name, extra, err] of [["wrongSide", {price: 6900}, "W5_END_WRONG_SIDE:submicro.w5.end"],
-    ["beforeStart", {dateAz: "2026-11-24"}, "W5_END_NOT_AFTER_PARENT_START:submicro.w5.end"],
-    ["badParent", {parentDegree: "minor"}, "W5_END_PARENT_INVALID:submicro.w5.end"],
-    ["noStart", {parentWaveStart: null}, "W5_END_PARENT_START_INVALID:submicro.w5.end"]]) {
+test("M4: a bad W5 end disables only the nesting transition (file still loads); non-approved one is ignored", () => {
+  for (const [name, extra, err] of [["wrongSide", {price: 6900}, "submicro.w5.end:W5_END_WRONG_SIDE"],
+    ["beforeStart", {dateAz: "2026-11-24"}, "submicro.w5.end:W5_END_NOT_AFTER_PARENT_START"],
+    ["badParent", {parentDegree: "minor"}, "submicro.w5.end:W5_END_PARENT_INVALID"],
+    ["noStart", {parentWaveStart: null}, "submicro.w5.end:W5_END_PARENT_START_INVALID"],
+    ["noPublish", {publishFromUtc: undefined}, "submicro.w5.end:W5_END_PUBLISH_FROM_REQUIRED"]]) {
     const l = loadOwnerAnchors({filePath: writeTmp(`w5-${name}.json`, withW5(extra))});
-    assert.ok(l.errors.includes(err), `${name}: ${l.errors}`);
+    assert.deepEqual(l.errors, [], name); // the file still loads: cards unaffected
+    assert.equal(l.source, "OWNER_ANCHORS_FILE", name);
+    const out = applyOwnerTransitionsV1({currentWavelength: cwAt(W5_MS, l), bars10m: [], evaluationTimeMs: W5_MS, ownerAnchors: l});
+    assert.ok(out.ownerTransitions.errors.includes(err), `${name}: ${out.ownerTransitions.errors}`);
+    assert.equal(out.ownerTransitions.transitions.length, 0, name);
+    assert.equal(out.ownerNov29LowerDegree.micro.stage, "W3_UP_DEVELOPING", name);
   }
   const cand = loadOwnerAnchors({filePath: writeTmp("w5-cand.json", withW5({status: "CANDIDATE"}))});
   assert.deepEqual(cand.errors, []);
@@ -431,4 +453,146 @@ test("generic nested sequence origin (inactive in the live file): new Submicro W
   const lm2 = loadOwnerAnchors({filePath: writeTmp("seq-m2.json", m2)});
   assert.deepEqual(lm2.errors, []);
   assert.equal(lm2.cardAnchors["submicro.sequence.origin"], undefined);
+});
+
+// ---- Part 2 review fixes (#481 HOLD @ dddbf40) ----
+import {collectPublishedWorkingNodeEventsV1} from "../logic/engine22/history/collectPublishedWorkingNodeEventsV1.js";
+import {buildCurrentWavelength} from "../logic/engine22/wave/buildCurrentWavelength.js";
+
+test("H1: one transition and one alert per rule, even after the kill bar rolls out of a 120-bar window (300+ bars later)", async () => {
+  resetTransitionAlertsForTests();
+  const dir = fs.mkdtempSync(path.join(tmp, "h1-"));
+  const storePath = path.join(dir, "transitions.json"), statePath = path.join(dir, "alerts.json");
+  const start = Date.parse("2026-12-01T15:00:00Z");
+  // Kill at bar 6 (close 7415.50), then 320 more bars, many of which also close above 7412.75.
+  const bars = Array.from({length: 330}, (_, i) => bar(new Date(start + i * 600000).toISOString(), i < 6 ? 7400 : i === 6 ? 7415.5 : 7410 + (i % 7)));
+  const ids = new Set();
+  let sends = 0;
+  const send = async () => { sends++; return {ok: true}; };
+  for (let i = 7; i < bars.length; i++) {
+    const now = start + (i + 1) * 600000; // bar i has just closed
+    const window = bars.slice(Math.max(0, i - 119), i + 1); // the snapshot's 120 closed 10m bars
+    const r = evaluateOwnerTransitionsV1({rules: [flatRule()], bars10m: window, evaluationTimeMs: now, storePath});
+    for (const t of r.transitions) ids.add(t.id);
+    await dispatchTransitionAlertsV1({ownerTransitions: r, cards: {}, send, env: {ENGINE22_TRANSITION_ALERTS_ENABLED: "YES"},
+      statePath, evaluationTimeMs: now, nowMs: now});
+  }
+  assert.deepEqual([...ids], ["micro-submicro-flat-to-w3-20261201@2026-12-01T16:00:00.000Z"]);
+  assert.equal(sends, 1);
+  // A fresh process (memory cleared) with the same files: still nothing new.
+  resetTransitionAlertsForTests();
+  const now = start + 400 * 600000;
+  const r = evaluateOwnerTransitionsV1({rules: [flatRule()], bars10m: bars.slice(-120), evaluationTimeMs: now, storePath});
+  assert.equal(r.transitions[0].id, "micro-submicro-flat-to-w3-20261201@2026-12-01T16:00:00.000Z");
+  assert.equal((await dispatchTransitionAlertsV1({ownerTransitions: r, cards: {}, send, env: {ENGINE22_TRANSITION_ALERTS_ENABLED: "YES"}, statePath, evaluationTimeMs: now, nowMs: now})).sent.length, 0);
+  assert.equal(sends, 1);
+  resetTransitionAlertsForTests();
+});
+
+test("M3: an O_EXCL claim stops a concurrent run from sending; a failed state write is logged and not resent", async () => {
+  resetTransitionAlertsForTests();
+  const dir = fs.mkdtempSync(path.join(tmp, "m3-"));
+  const statePath = path.join(dir, "alerts.json");
+  const r = evaluateOwnerTransitionsV1({rules: [flatRule()], bars10m: DAY_BARS, evaluationTimeMs: KILL_CLOSE_MS});
+  let sends = 0;
+  const send = async () => { sends++; return {ok: true}; };
+  const args = {ownerTransitions: r, cards: {}, send, env: {ENGINE22_TRANSITION_ALERTS_ENABLED: "YES"}, statePath, evaluationTimeMs: KILL_CLOSE_MS, nowMs: KILL_CLOSE_MS};
+  // Another run already claimed attempt 1 for this rule.
+  fs.mkdirSync(`${statePath}.claims`, {recursive: true});
+  fs.writeFileSync(path.join(`${statePath}.claims`, "micro-submicro-flat-to-w3-20261201.attempt1"), "{}");
+  assert.deepEqual((await dispatchTransitionAlertsV1(args)).skipped.map(x => x.reason), ["CLAIMED_BY_OTHER_RUN"]);
+  assert.equal(sends, 0);
+  // Two runs at once on a clean directory: exactly one send.
+  const dir2 = fs.mkdtempSync(path.join(tmp, "m3b-"));
+  const a2 = {...args, statePath: path.join(dir2, "alerts.json")};
+  await Promise.all([dispatchTransitionAlertsV1(a2), (async () => { resetTransitionAlertsForTests(); return dispatchTransitionAlertsV1(a2); })()]);
+  assert.equal(sends, 1);
+  // State write fails (state path inside a file): logged, no send (claim cannot be made), never throws.
+  resetTransitionAlertsForTests();
+  const blocker = path.join(dir, "not-a-dir");
+  fs.writeFileSync(blocker, "x");
+  const warns = [], orig = console.warn;
+  console.warn = m => warns.push(String(m));
+  try {
+    const out = await dispatchTransitionAlertsV1({...args, statePath: path.join(blocker, "alerts.json")});
+    assert.deepEqual(out.skipped.map(x => x.reason), ["CLAIMED_BY_OTHER_RUN"]);
+  } finally { console.warn = orig; }
+  assert.equal(sends, 1);
+  assert.ok(warns.some(w => /alert claim failed/.test(w)));
+  resetTransitionAlertsForTests();
+});
+
+test("H2: the wave-history journal accepts the published nodes (live anchors 2026-12-01T20:00Z, and with a PROPOSED alternate)", () => {
+  const t = Date.parse("2026-12-01T20:00:00Z");
+  const cw = applyOwnerTransitionsV1({currentWavelength: buildCurrentWavelength({symbol: "ES", currentPrice: 7415.5, evaluationTimeMs: t}),
+    bars10m: DAY_BARS, evaluationTimeMs: t, ownerAnchors: loadOwnerAnchors()});
+  const packet = buildEngine22WorkingWaveNodesV1({currentWavelength: cw});
+  const events = collectPublishedWorkingNodeEventsV1({directory: fs.mkdtempSync(path.join(tmp, "h2-")), packet, publishedAt: new Date(t).toISOString()});
+  // Same as the #480 head 0467bc4 with the same inputs: 32 events in all, 5 of them the owner W3-count
+  // nodes (Micro W1 high + W2 low, Submicro W1 low/high + W2 low). dddbf40 threw EVENT_UNSAFE here.
+  assert.equal(events.length, 32);
+  const own = events.filter(e => String(e.sourceReference).includes("ownerNov29LowerDegree"));
+  assert.deepEqual(own.map(e => [e.degree, e.price]).sort(), [["micro", 6982.75], ["micro", 7314.25], ["submicro", 7005.25], ["submicro", 7223.5], ["submicro", 7340.5]]);
+  // Nov 30 replay with the alternate proposed: the proposed node is journaled too, nothing throws.
+  const prop = applyOwnerTransitionsV1({currentWavelength: cwAt(KILL_CLOSE_MS), bars10m: DAY_BARS, evaluationTimeMs: KILL_CLOSE_MS, ownerAnchors: NOV30});
+  const p2 = buildEngine22WorkingWaveNodesV1({currentWavelength: prop});
+  for (const d of ["micro", "submicro"]) for (const m of p2.degrees[d].models) assert.equal(m.scenarioStatus, "RESEARCH_ONLY");
+  assert.ok(p2.degrees.micro.models.some(m => m.proposalStatus === "PROPOSED_PENDING_OWNER"));
+  const e2 = collectPublishedWorkingNodeEventsV1({directory: fs.mkdtempSync(path.join(tmp, "h2b-")), packet: p2, publishedAt: new Date(KILL_CLOSE_MS).toISOString()});
+  assert.ok(e2.some(e => /ALTERNATE PROPOSED/.test(e.label)));
+});
+
+test("M1: confirming on the live anchor file supersedes the CURRENT slice from the decision time and keeps card roles", () => {
+  const live = clone(fileDoc);
+  // Synthetic armed rule on the current Submicro count (W2 7223.50): alternate W2 7300 at 12/01 10:00 AZ.
+  live.transitionRules.push({id: "synthetic-submicro-rule", degrees: ["submicro"], watchFromUtc: "2026-12-01T18:31:00Z", state: "CURRENT",
+    countAnchorIds: {submicro: "submicro-w2-low"}, killRule: {timeframe: "10m", type: "CLOSE_BELOW", price: 7223.25},
+    alternate: {type: "W2_COMPLETE_W3_UP", label: "synthetic", w2Low: {price: 7300, dateAz: "2026-12-01", timeAz: "10:00"}, earlyWarningPrice: 7350}});
+  const decidedAtMs = Date.parse("2026-12-02T18:00:00Z");
+  const r = applyTransitionDecision(live, {transitionId: "synthetic-submicro-rule@2026-12-02T16:00:00.000Z", decision: "confirm", decidedAtMs, issueNumber: 9});
+  assert.equal(r.ok, true, String(r.errors));
+  const roles = r.doc.anchors.filter(a => a.cardRole === "submicro.w2.low");
+  assert.deepEqual(roles.map(a => [a.id, a.status, a.supersededFromUtc ?? null, a.publishFromUtc ?? null]), [
+    ["submicro-w2-low", "SUPERSEDED", "2026-12-02T18:00:00.000Z", "2026-12-01T17:54:00Z"],
+    ["submicro-w2-low-2026-12-02", "OWNER_APPROVED", null, "2026-12-02T18:00:00.000Z"]]);
+  // Older slices untouched; every card role still present; micro roles unchanged.
+  assert.deepEqual(r.doc.anchors.filter(a => a.cardRole === "micro.w2.low"), live.anchors.filter(a => a.cardRole === "micro.w2.low"));
+  assert.equal(r.doc.anchors.filter(a => a.cardRole).length, live.anchors.filter(a => a.cardRole).length + 1);
+  assert.deepEqual(r.doc.transitionRules.at(-1).resultAnchorIds, {submicro: "submicro-w2-low-2026-12-02"});
+  const loaded = loadOwnerAnchors({filePath: writeTmp("m1.json", r.doc)});
+  assert.deepEqual(loaded.errors, []);
+  assert.equal(loaded.cardAnchorsAt(decidedAtMs - 1)["submicro.w2.low"].price, 7223.5);
+  assert.equal(loaded.cardAnchorsAt(decidedAtMs)["submicro.w2.low"].price, 7300);
+  assert.equal(loaded.cardAnchorsAt(Date.parse("2026-12-01T18:00:00Z"))["micro.w2.low"].price, 7223.5);
+  // After confirm the new count is CONFIRMED; before the decision the rule still proposes.
+  const cards = t => applyOwnerTransitionsV1({currentWavelength: cwAt(t, loaded), bars10m: [bar("2026-12-02T16:00:00Z", 7220)], evaluationTimeMs: t, ownerAnchors: loaded}).ownerNov29LowerDegree.submicro;
+  assert.equal(cards(decidedAtMs).transitionState, "CONFIRMED");
+  assert.equal(cards(decidedAtMs - 60000).transitionState, "PROPOSED_PENDING_OWNER");
+});
+
+test("M5: per-degree watch status; the 12/01 confirmation does not carry over to the mapped Micro count; Engine 6 ownerConfirmed null", () => {
+  const live = loadOwnerAnchors();
+  const at = t => applyOwnerTransitionsV1({currentWavelength: cwAt(t, live), bars10m: DAY_BARS, evaluationTimeMs: t, ownerAnchors: live});
+  const w = at(Date.parse("2026-12-01T18:00:00Z")).ownerNov29LowerDegree;
+  assert.deepEqual([w.micro.transitionState, w.submicro.transitionState], ["CONFIRMED", "CONFIRMED"]); // the 7223.50 count it produced
+  const out = at(Date.parse("2026-12-01T20:00:00Z"));
+  const m = out.ownerNov29LowerDegree.micro, s = out.ownerNov29LowerDegree.submicro;
+  assert.deepEqual([m.transitionState, m.watching, m.watchStatus], ["CURRENT", false, "NO_KILL_RULE_REGISTERED"]);
+  assert.deepEqual([s.transitionState, s.watching, s.watchStatus], ["CONFIRMED", false, "NO_KILL_RULE_REGISTERED"]);
+  const adv = buildEngine6AdvisoryContext({snapshot: {strategies: {"intraday_scalp@10m": {engine22WaveStrategy: {currentWavelength: out}}}}}).wave.ownerLowerDegreeTransition;
+  assert.deepEqual([adv.micro.ownerConfirmed, adv.micro.watching, adv.micro.watchStatus], [null, false, "NO_KILL_RULE_REGISTERED"]);
+  assert.equal(adv.submicro.ownerConfirmed, true);
+  // Nov 30 replay: the flat rule watches both degrees.
+  const n = applyOwnerTransitionsV1({currentWavelength: cwAt(KILL_CLOSE_MS - 600000), bars10m: DAY_BARS.slice(0, 2), evaluationTimeMs: KILL_CLOSE_MS - 600000, ownerAnchors: NOV30}).ownerNov29LowerDegree;
+  assert.deepEqual([n.micro.watching, n.micro.watchStatus, n.submicro.watching], [true, "WATCHING", true]);
+});
+
+test("Low: kill price range-checked; anchorsOnConfirm no longer exists", () => {
+  for (const price of [48070, 500]) assert.deepEqual(validateTransitionRules([{...flatRule(), killRule: {timeframe: "10m", type: "CLOSE_ABOVE", price}}]).errors, ["transitionRules[0]:KILL_RULE_INVALID"]);
+  const src = fs.readFileSync(new URL("../logic/engine22/transition/evaluateOwnerTransitionsV1.js", import.meta.url), "utf8");
+  assert.ok(!src.includes("anchorsOnConfirm"));
+  const y = fs.readFileSync(new URL("../../../.github/workflows/engine22-transition-confirm.yml", import.meta.url), "utf8");
+  assert.match(y, /actions\/checkout@[0-9a-f]{40}/);
+  assert.match(y, /actions\/setup-node@[0-9a-f]{40}/);
+  assert.match(y, /persist-credentials: false/);
 });

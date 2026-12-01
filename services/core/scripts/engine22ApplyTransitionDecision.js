@@ -71,25 +71,27 @@ export function applyTransitionDecision(input, {transitionId, decision, decidedA
       const role = `${degree}.w2.low`;
       const id = `${degree}-w2-low-${day}`;
       if (doc.anchors.some(a => a.id === id)) { errors.push(`ANCHOR_EXISTS:${id}`); continue; }
-      const prev = doc.anchors.find(a => a.cardRole === role);
+      // Point in time (review M1): supersede the CURRENT slice of the role (never an older one) from
+      // the decision moment; it keeps its card role so Replay before the decision still shows it.
+      const prev = doc.anchors.find(a => a.cardRole === role && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED");
       if (prev) {
-        prev.status = "SUPERSEDED";
-        prev.previousCardRole = role;
-        delete prev.cardRole;
         prev.originalDecisionDate = prev.originalDecisionDate ?? prev.decisionDate;
+        prev.status = "SUPERSEDED";
+        prev.supersededFromUtc = decidedIso;
         prev.decisionDate = day;
         prev.supersededBy = id;
         prev.supersededOn = day;
         changed.push(prev.id);
       }
       const w2At = parseOwnerAnchorAzTimeV1(alt.w2Low.dateAz, alt.w2Low.timeAz);
+      if (!(w2At.ms <= decidedAtMs)) { errors.push(`W2_AFTER_DECISION:${id}`); continue; }
       doc.anchors.push({
         id, degree, wave: "W2 low (W2 complete; W3 UP)", cardRole: role,
         price: alt.w2Low.price, dateAz: alt.w2Low.dateAz, timeAz: alt.w2Low.timeAz, basis: "UNVERIFIED",
         source, sourceId: `OWNER_${day.replaceAll("-", "")}_${degree.toUpperCase()}_W2_COMPLETE_${priceId(alt.w2Low.price)}`,
         decisionDate: day, status: "OWNER_APPROVED",
         ...(alt.earlyWarningPrice != null ? {earlyWarningPrice: alt.earlyWarningPrice} : {}),
-        publishFromUtc: new Date(Math.max(decidedAtMs, w2At.ms ?? 0)).toISOString(),
+        publishFromUtc: decidedIso, // = the superseded slice's supersededFromUtc (contiguous)
         transitionId, note: `Owner confirmed transition ${transitionId}: ${alt.label}.`,
       });
       newIds.push(id);
@@ -103,9 +105,13 @@ export function applyTransitionDecision(input, {transitionId, decision, decidedA
       a.decisionDate = day;
       a.supersededBy = newIds.join(",") || null;
       a.supersededOn = day;
-      if (a.cardRole) { a.previousCardRole = a.cardRole; delete a.cardRole; }
+      // A card-role anchor keeps its role and ends at the decision moment (never deleted).
+      if (a.cardRole && a.supersededFromUtc === undefined) a.supersededFromUtc = decidedIso;
       changed.push(sid);
     }
+    // The count this confirmation produced (per degree), so the CONFIRMED state never carries over
+    // to a later count (review M5).
+    rule.resultAnchorIds = Object.fromEntries(rule.degrees.map((d, i) => [d, newIds.find(x => x.startsWith(`${d}-w2-low-`)) ?? null]));
     changed.push(...newIds);
   }
   doc.updatedAz = day;

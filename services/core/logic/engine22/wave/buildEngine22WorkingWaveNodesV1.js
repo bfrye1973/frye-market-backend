@@ -150,15 +150,18 @@ function nov29W3Model(currentWavelength,degree){
   const w=root?.schema===NOV29_SCHEMA&&root.noExecution===true?root[degree]:null;
   if(!w||w.degree!==degree||w.noExecution!==true)return null;
   // Nested sequence (owner rule 12/01: 5 Submicro = 1 Micro): the new W1 origin inside the parent wave.
-  const seq=w.sequenceOrigin&&["W1_UP_DEVELOPING","W1_DOWN_DEVELOPING","SEQUENCE_W5_COMPLETE"].includes(w.stage);
+  const seq=w.sequenceOrigin&&["W1_UP_DEVELOPING","W1_DOWN_DEVELOPING"].includes(w.stage);
   if(w.stage!=="W3_UP_DEVELOPING"&&!seq)return null;
   const modelVersion=NOV29_SCHEMA+"."+degree+(seq?".sequence."+String(w.parentLabel||"").replace(/\s+/g,""):".w3Up");
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
-  // Part 2 (review L4): W1/W2 nodes of the owner W3 count carry waveCompletionConfirmed:true, so the
-  // "W2 complete" label matches the flag in every slice.
+  // Published nodes stay inside the wave-history journal contract (review H2): waveCompletionConfirmed
+  // is always false and lifecycle DEVELOPING. From the owner mapping slice on (parent fields come from
+  // that slice) the W2 node is labeled "W2 Low", so the label never claims a completion flag (L4); the
+  // 17:54Z-18:31Z slice keeps its original label (byte-identical to the reviewed #480 head).
+  const mapped=typeof w.parentLabel==="string";
   const specs=seq
-    ?[["sequenceOrigin","W1 origin (inside "+w.parentLabel+")",w.sequenceOrigin],["sequenceEnd","W5 end (completes "+w.parentLabel+")",w.sequenceEnd]]
-    :[["w1Low","W1 Low",w.w1?.low],["w1High","W1 High",w.w1?.high],["w2Low","W2 Low (W2 complete)",w.w2Low]];
+    ?[["sequenceOrigin","W1 origin (inside "+w.parentLabel+")",w.sequenceOrigin]]
+    :[["w1Low","W1 Low",w.w1?.low],["w1High","W1 High",w.w1?.high],["w2Low",mapped?"W2 Low":"W2 Low (W2 complete)",w.w2Low]];
   const anchors=specs
     .flatMap(([key,label,p])=>{
       const at=azPoint(p);
@@ -169,9 +172,8 @@ function nov29W3Model(currentWavelength,degree){
         countId:modelVersion,modelVersion,degree,sourcePath,anchorField:key,label,
         price:at.price,marketAtUtc:at.marketAtUtc,ownerArizonaTime:at.ownerArizonaTime,
         sourceRevision:sha([at.price,at.marketAtUtc,at.ownerArizonaTime,w.source??null]),
-        // W1 and W2 of this count are owner-approved complete (research level; review L4).
-        approvalStatus:"RESEARCH",lifecycle:"COMPLETE_OWNER_APPROVED",ownerApproved:true,
-        waveCompletionConfirmed:true,plotAllowed:false,presentationAllowed:true,
+        approvalStatus:"RESEARCH",lifecycle:"DEVELOPING",
+        waveCompletionConfirmed:false,plotAllowed:false,presentationAllowed:true,
         sourceTimestampConflict:false,priceBasisStatus:"UNVERIFIED",
         selectedForResearchDisplay:true,noExecution:true,
       }];
@@ -204,7 +206,8 @@ function nov29ProposedModel(currentWavelength,degree){
     ownerConfirmRequired:true,waveCompletionConfirmed:false,plotAllowed:false,presentationAllowed:true,
     sourceTimestampConflict:false,priceBasisStatus:"UNVERIFIED",selectedForResearchDisplay:true,noExecution:true,
   };
-  return {degree,modelVersion,sourcePath,scenarioStatus:"PROPOSED_PENDING_OWNER",selectedForResearchDisplay:true,
+  // scenarioStatus stays RESEARCH_ONLY (journal contract, H2); the proposal is in proposalStatus.
+  return {degree,modelVersion,sourcePath,scenarioStatus:"RESEARCH_ONLY",proposalStatus:"PROPOSED_PENDING_OWNER",selectedForResearchDisplay:true,
     ownerApprovedCount:false,modelFingerprint:sha([[node.nodeId,node.sourceRevision]]),historicalAnchors:[],anchors:[node]};
 }
 export function buildEngine22WorkingWaveNodesV1({currentWavelength,degreeStates,symbol="ES"}={}){

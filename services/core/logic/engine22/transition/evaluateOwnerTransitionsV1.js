@@ -7,7 +7,7 @@
 // visible only at or after the moment it was observed.
 import fs from "node:fs";
 import path from "node:path";
-import {getOwnerAnchors, parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
+import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, PRICE_MIN, PRICE_MAX} from "../anchors/readOwnerAnchorsV1.js";
 
 export const OWNER_TRANSITIONS_SCHEMA = "engine22.ownerTransitions.v1";
 export const TRANSITION_STATES = Object.freeze(["CURRENT", "PROPOSED_PENDING_OWNER", "CONFIRMED"]);
@@ -20,6 +20,8 @@ export const NESTING_RULE = "FIVE_SUBMICRO_WAVES_MAKE_ONE_MICRO_WAVE";
 export const nestingRuleId = parentWave => `nest-submicro-w5-micro-${String(parentWave).toLowerCase()}`;
 export const PROPOSED_LABEL = "ALTERNATE PROPOSED, needs owner confirm";
 export const DEFAULT_TRANSITION_STORE_NAME = "engine22-owner-transitions.json";
+// Per-degree watch status (review M5): is an armed kill rule watching the count now shown?
+export const WATCH_STATUSES = Object.freeze(["WATCHING", "NO_KILL_RULE_REGISTERED"]);
 const TIMEFRAME_MS = {"10m": 600000};
 const LOWER_DEGREES = ["micro", "submicro"];
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?Z$/;
@@ -28,6 +30,7 @@ const tick = x => Math.round(x * 4) / 4;
 const isTick = x => typeof x === "number" && Number.isFinite(x) && x > 0 && Number.isInteger(x * 4);
 const iso = ms => new Date(ms).toISOString();
 const AZ_OFFSET_MS = 7 * 3600000;
+const isoMs = s => (typeof s === "string" && ISO_UTC_RE.test(s) ? Date.parse(s) : NaN);
 const azText = ms => { const d = new Date(ms - AZ_OFFSET_MS).toISOString(); return `${d.slice(0, 10)} ${d.slice(11, 16)} AZ`; };
 
 // Validate the pre-registered rules. Returns {valid, errors, rules} (rules = the valid ones).
@@ -45,14 +48,22 @@ export function validateTransitionRules(rules) {
     if (!RULE_STATES.includes(r.state)) e.push("STATE_INVALID");
     if (typeof r.watchFromUtc !== "string" || !ISO_UTC_RE.test(r.watchFromUtc)) e.push("WATCH_FROM_INVALID");
     const k = r.killRule;
-    if (!k || !KILL_RULE_TYPES.includes(k.type) || !TIMEFRAME_MS[k.timeframe] || !isTick(k.price)) e.push("KILL_RULE_INVALID");
+    if (!k || !KILL_RULE_TYPES.includes(k.type) || !TIMEFRAME_MS[k.timeframe] || !isTick(k.price) || k.price < PRICE_MIN || k.price > PRICE_MAX) e.push("KILL_RULE_INVALID");
+    // Owner decisions are point in time (M2): CONFIRMED/REJECTED need the decision moment.
+    if (["CONFIRMED", "REJECTED"].includes(r.state) && !Number.isFinite(isoMs(r.decidedAtUtc))) e.push("DECIDED_AT_INVALID");
+    // countAnchorIds: per degree, the W2-low anchor id of the count this rule watches (null = no W2
+    // in force). resultAnchorIds: per degree, the W2-low anchor id a confirmation produced (M5).
+    for (const key of ["countAnchorIds", "resultAnchorIds"]) {
+      const m = r[key];
+      if (m !== undefined && !(m && typeof m === "object" && !Array.isArray(m) && Object.entries(m).every(([d, v]) => LOWER_DEGREES.includes(d) && (v === null || (typeof v === "string" && ID_RE.test(v))))))
+        e.push(`${key === "countAnchorIds" ? "COUNT" : "RESULT"}_ANCHOR_IDS_INVALID`);
+    }
     const a = r.alternate;
     if (!a || !ALTERNATE_TYPES.includes(a.type) || typeof a.label !== "string" || !a.label.trim()) e.push("ALTERNATE_INVALID");
     else {
       const w2 = a.w2Low;
       if (!w2 || !isTick(w2.price) || !parseOwnerAnchorAzTimeV1(w2.dateAz, w2.timeAz).timeValid) e.push("ALTERNATE_W2_LOW_INVALID");
       if (a.earlyWarningPrice !== undefined && a.earlyWarningPrice !== null && !(isTick(a.earlyWarningPrice) && a.earlyWarningPrice > (w2?.price ?? Infinity))) e.push("ALTERNATE_EARLY_WARNING_INVALID");
-      if (a.anchorsOnConfirm !== undefined && !Array.isArray(a.anchorsOnConfirm)) e.push("ANCHORS_ON_CONFIRM_INVALID");
       if (a.supersedeOnConfirm !== undefined && !(Array.isArray(a.supersedeOnConfirm) && a.supersedeOnConfirm.every(x => typeof x === "string"))) e.push("SUPERSEDE_ON_CONFIRM_INVALID");
     }
     if (e.length) { errors.push(...e.map(x => `${at}:${x}`)); return; }
@@ -98,7 +109,8 @@ function makeTransition(rule, kill) {
   };
 }
 
-// Store: {schema, transitions: {<id>: transition}}. Fail-soft; never throws.
+// Store: {schema, transitions: {<ruleId>: transition}} = the EARLIEST kill ever seen per rule (H1:
+// one transition per rule, even after the kill bar has rolled out of the bar window). Fail-soft.
 function readStore(filePath) {
   try {
     const doc = JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -112,7 +124,10 @@ function writeStore(filePath, transitions) {
     fs.writeFileSync(temp, JSON.stringify({schema: OWNER_TRANSITIONS_SCHEMA, transitions}));
     fs.renameSync(temp, filePath);
     return true;
-  } catch { return false; }
+  } catch (err) {
+    console.warn(`[engine22 A11] transition store write failed: ${err?.message || err}`);
+    return false;
+  }
 }
 const validStored = t => t && typeof t === "object" && typeof t.id === "string" && typeof t.ruleId === "string" &&
   Number.isFinite(Date.parse(t.invalidation?.observedAtUtc)) && Number.isFinite(Date.parse(t.invalidation?.barStartUtc));
@@ -122,19 +137,36 @@ const validStored = t => t && typeof t === "object" && typeof t.id === "string" 
 // Derived from owner anchors only (no price rule), observable from the later of the W5 end time
 // and the anchor's publish time. Decisions are recorded in owner-anchors.json nestingDecisions[].
 const NEXT_WAVE = {W1: "W2", W2: "W3", W3: "W4", W4: "W5", W5: "NEXT CYCLE"};
-// Input: the owner-marked submicro.w5.end card anchor (parentWave, parentWaveStart, direction).
+// Input: the owner-marked submicro.w5.end card anchor in force (parentWave, parentWaveStart,
+// direction, publishFromUtc). A bad anchor disables only this transition (M4): the checks live
+// here, not in the anchor-file validation. Decisions are point in time (decidedAtUtc, M2).
+export function validateW5EndV1(w5End) {
+  const e = [];
+  if (!w5End) return e;
+  const ps = w5End.parentWaveStart;
+  const endAt = parseOwnerAnchorAzTimeV1(w5End.dateAz, w5End.timeAz), startAt = parseOwnerAnchorAzTimeV1(ps?.dateAz, ps?.timeAz);
+  if (w5End.parentDegree !== "micro" || !/^W[1-5]$/.test(String(w5End.parentWave ?? ""))) e.push("W5_END_PARENT_INVALID");
+  if (!isTick(w5End.price) || w5End.price < PRICE_MIN || w5End.price > PRICE_MAX) e.push("W5_END_PRICE_INVALID");
+  if (!Number.isFinite(isoMs(w5End.publishFromUtc))) e.push("W5_END_PUBLISH_FROM_REQUIRED");
+  if (!ps || !isTick(ps.price) || !startAt.timeValid) e.push("W5_END_PARENT_START_INVALID");
+  else if (!endAt.timeValid || !(endAt.ms > startAt.ms)) e.push("W5_END_NOT_AFTER_PARENT_START");
+  else if (!["UP", "DOWN"].includes(w5End.direction) || (w5End.direction === "UP" ? !(w5End.price > ps.price) : !(w5End.price < ps.price))) e.push("W5_END_WRONG_SIDE");
+  else if (Number.isFinite(isoMs(w5End.publishFromUtc)) && isoMs(w5End.publishFromUtc) < endAt.ms) e.push("W5_END_PUBLISH_BEFORE_END");
+  return e;
+}
 export function evaluateNestingV1({w5End = null, decisions = [], evaluationTimeMs = null} = {}) {
   const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
-  if (!w5End || !isTick(w5End.price) || !w5End.parentWaveStart || !/^W[1-5]$/.test(String(w5End.parentWave ?? ""))) return null;
+  if (!w5End) return null;
+  const errors = validateW5EndV1(w5End);
+  if (errors.length) return {transition: null, decision: null, errors: errors.map(x => `submicro.w5.end:${x}`)};
   const endAt = parseOwnerAnchorAzTimeV1(w5End.dateAz, w5End.timeAz);
-  if (!endAt.timeValid) return null;
-  const published = w5End.publishFromUtc ? Date.parse(w5End.publishFromUtc) : endAt.ms;
-  const observed = Math.max(endAt.ms, Number.isFinite(published) ? published : Infinity);
+  const observed = Math.max(endAt.ms, isoMs(w5End.publishFromUtc));
   if (!(observed <= now)) return null;
   const parentWave = w5End.parentWave, start = w5End.parentWaveStart;
   const end = {price: w5End.price, dateAz: w5End.dateAz, timeAz: w5End.timeAz};
   const id = transitionIdOf(nestingRuleId(parentWave), endAt.ms);
-  const decision = (Array.isArray(decisions) ? decisions : []).find(d => d?.transitionId === id);
+  // Point in time: a decision counts only from its decidedAtUtc on.
+  const decision = (Array.isArray(decisions) ? decisions : []).find(d => d?.transitionId === id && Number.isFinite(isoMs(d.decidedAtUtc)) && isoMs(d.decidedAtUtc) <= now);
   const next = NEXT_WAVE[parentWave] ?? "NEXT";
   const t = {
     id, ruleId: nestingRuleId(parentWave), kind: "NESTING", nestingRule: NESTING_RULE, degrees: ["micro"],
@@ -147,7 +179,7 @@ export function evaluateNestingV1({w5End = null, decisions = [], evaluationTimeM
       completedWave: parentWave, nextWave: next, waveStart: {price: start.price, dateAz: start.dateAz, timeAz: start.timeAz}, waveEnd: end,
       w2Low: null, earlyWarningPrice: null, direction: w5End.direction ?? "UP"},
   };
-  return {transition: t, decision: decision?.state ?? null};
+  return {transition: t, decision: decision?.state ?? null, errors: []};
 }
 
 // W3 UP targets for the alternate: alternate W2 low + the degree's W1 length x ratio.
@@ -192,38 +224,63 @@ function alternateCard(transition, w1Length) {
 
 // Evaluate the rules against closed bars. Pure apart from the optional store file.
 // Returns {schema, transitions[], degrees{micro,submicro}: {transitionState, transitionId, ...}, errors}.
-export function evaluateOwnerTransitionsV1({rules = [], bars10m = [], evaluationTimeMs = null, storePath = null} = {}) {
+// Rule state at a moment: an owner decision counts only from decidedAtUtc on (M2).
+export function ruleStateAt(rule, now) {
+  if (["CONFIRMED", "REJECTED"].includes(rule.state) && !(isoMs(rule.decidedAtUtc) <= now)) return "CURRENT";
+  return rule.state;
+}
+// Does the rule watch / describe the count now shown for this degree? Without currentCountIds
+// (pure callers) every rule matches; a rule without countAnchorIds/resultAnchorIds matches too.
+const idMatch = (map, d, current) => current === undefined || !map || !(d in map) || map[d] === (current[d] ?? null);
+
+// Evaluate the rules against closed bars. Pure apart from the optional store file.
+// currentCountIds: {micro, submicro} = anchor id of the W2 low in force (null = none), from the cards.
+// Returns {schema, transitions[], degrees{micro,submicro}: {transitionState, transitionId, watching,
+// watchStatus, ...}, errors}.
+export function evaluateOwnerTransitionsV1({rules = [], bars10m = [], evaluationTimeMs = null, storePath = null, currentCountIds = undefined} = {}) {
   const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
   const {rules: valid, errors} = validateTransitionRules(rules);
-  const disk = typeof storePath === "string" && path.isAbsolute(storePath) ? readStore(storePath) : {};
+  const persist = typeof storePath === "string" && path.isAbsolute(storePath);
+  const disk = persist ? readStore(storePath) : {};
   const updates = {};
   const transitions = [];
-  const degrees = Object.fromEntries(LOWER_DEGREES.map(d => [d, {transitionState: "CURRENT", transitionId: null}]));
+  const degrees = Object.fromEntries(LOWER_DEGREES.map(d => [d, {transitionState: "CURRENT", transitionId: null,
+    watching: false, watchStatus: "NO_KILL_RULE_REGISTERED", watchRuleId: null}]));
+  const setState = (d, s) => { if (degrees[d].transitionState !== "PROPOSED_PENDING_OWNER") degrees[d] = {...degrees[d], ...s}; };
   for (const rule of valid) {
-    if (rule.state === "CONFIRMED") {
-      for (const d of rule.degrees) if (degrees[d].transitionState !== "PROPOSED_PENDING_OWNER") degrees[d] = {transitionState: "CONFIRMED", transitionId: rule.confirmedTransitionId ?? rule.id,
-        confirmedOn: rule.decidedOn ?? null, ruleId: rule.id};
+    const state = ruleStateAt(rule, now);
+    if (state === "CONFIRMED") {
+      // Only for the count the confirmation produced (an older confirmation never carries over).
+      for (const d of rule.degrees) if (idMatch(rule.resultAnchorIds, d, currentCountIds))
+        setState(d, {transitionState: "CONFIRMED", transitionId: rule.confirmedTransitionId ?? rule.id, confirmedOn: rule.decidedOn ?? null, ruleId: rule.id});
       continue;
     }
-    if (rule.state === "REJECTED") continue; // owner rejected: the owner count stays CURRENT
-    // CURRENT rule: look for a kill in the bars, else a stored kill that is visible now.
-    const kill = findKillBar(rule, bars10m, now);
-    let t = kill ? makeTransition(rule, kill) : null;
-    if (!t) {
-      const stored = Object.values(disk).filter(x => validStored(x) && x.ruleId === rule.id &&
-        Date.parse(x.invalidation.observedAtUtc) <= now && Date.parse(x.invalidation.barStartUtc) >= Date.parse(rule.watchFromUtc))
-        .sort((a, b) => Date.parse(a.invalidation.barStartUtc) - Date.parse(b.invalidation.barStartUtc));
-      t = stored[0] ? structuredClone(stored[0]) : null;
-    }
+    if (state === "REJECTED") continue; // owner rejected: the owner count stays CURRENT, no longer watched by this rule
+    if (!(Date.parse(rule.watchFromUtc) <= now)) continue;
+    const covers = rule.degrees.filter(d => idMatch(rule.countAnchorIds, d, currentCountIds));
+    if (!covers.length) continue;
+    for (const d of covers) if (!degrees[d].watching) degrees[d] = {...degrees[d], watching: true, watchStatus: "WATCHING", watchRuleId: rule.id};
+    // H1: one transition per rule = the earliest kill seen (found in the bars or stored before).
+    const found = findKillBar(rule, bars10m, now);
+    const fromBars = found ? makeTransition(rule, found) : null;
+    const stored = [disk[rule.id], ...Object.values(disk).filter(x => x?.ruleId === rule.id)]
+      .filter(x => validStored(x) && x.ruleId === rule.id && Date.parse(x.invalidation.barStartUtc) >= Date.parse(rule.watchFromUtc))
+      .sort((a, b) => Date.parse(a.invalidation.barStartUtc) - Date.parse(b.invalidation.barStartUtc))[0] ?? null;
+    const visibleStored = stored && Date.parse(stored.invalidation.observedAtUtc) <= now ? stored : null;
+    const bar = x => Date.parse(x.invalidation.barStartUtc);
+    let t = [fromBars, visibleStored].filter(Boolean).sort((a, b) => bar(a) - bar(b))[0] ?? null;
     if (!t) continue;
+    t = structuredClone(t);
+    // Keep the earliest kill ever seen for this rule (a Replay run never replaces an earlier one).
+    if (!stored || bar(t) < bar(stored)) updates[rule.id] = t;
     t.transitionState = "PROPOSED_PENDING_OWNER";
     transitions.push(t);
-    updates[t.id] = t;
-    for (const d of rule.degrees) if (degrees[d].transitionState !== "PROPOSED_PENDING_OWNER")
-      degrees[d] = {transitionState: "PROPOSED_PENDING_OWNER", transitionId: t.id, ruleId: rule.id};
+    for (const d of covers) setState(d, {transitionState: "PROPOSED_PENDING_OWNER", transitionId: t.id, ruleId: rule.id});
   }
-  if (Object.keys(updates).some(id => JSON.stringify(disk[id]) !== JSON.stringify(updates[id])) && typeof storePath === "string" && path.isAbsolute(storePath))
-    writeStore(storePath, {...disk, ...updates});
+  if (persist && Object.keys(updates).length) {
+    const next = Object.fromEntries(Object.entries(disk).filter(([k, v]) => !(v?.ruleId && updates[v.ruleId] && k !== v.ruleId)));
+    writeStore(storePath, {...next, ...updates});
+  }
   return {schema: OWNER_TRANSITIONS_SCHEMA, evaluatedAt: iso(now), transitions, degrees, errors,
     noExecution: true, noPermissionCreated: true, engine6PermissionUnchanged: true};
 }
@@ -235,19 +292,25 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
     if (!currentWavelength || typeof currentWavelength !== "object") return currentWavelength;
     const anchors = ownerAnchors ?? getOwnerAnchors();
     const rules = anchors?.document?.transitionRules ?? [];
-    const result = evaluateOwnerTransitionsV1({rules, bars10m, evaluationTimeMs, storePath});
+    const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+    // Anchors in force at the evaluation time (point in time), incl. the W2 low that defines each count.
+    const card = typeof anchors?.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(now) : (anchors?.cardAnchors ?? {});
+    const currentCountIds = Object.fromEntries(LOWER_DEGREES.map(d => [d, card[`${d}.w2.low`]?.anchorId ?? null]));
+    const result = evaluateOwnerTransitionsV1({rules, bars10m, evaluationTimeMs: now, storePath, currentCountIds});
+    result.currentCountIds = currentCountIds;
     const root = structuredClone(currentWavelength);
     // Nesting rule: Submicro W5 complete -> propose the next Micro wave (owner confirms).
-    const nest = evaluateNestingV1({w5End: anchors?.cardAnchors?.["submicro.w5.end"] ?? null,
-      decisions: anchors?.document?.nestingDecisions ?? [], evaluationTimeMs});
-    if (nest) {
+    const nest = evaluateNestingV1({w5End: card["submicro.w5.end"] ?? null,
+      decisions: anchors?.document?.nestingDecisions ?? [], evaluationTimeMs: now});
+    if (nest?.errors?.length) result.errors.push(...nest.errors); // only this transition is disabled (M4)
+    if (nest?.transition) {
       if (nest.decision === "CONFIRMED") {
         if (result.degrees.micro.transitionState !== "PROPOSED_PENDING_OWNER")
-          result.degrees.micro = {transitionState: "CONFIRMED", transitionId: nest.transition.id, ruleId: nest.transition.ruleId, kind: "NESTING"};
+          result.degrees.micro = {...result.degrees.micro, transitionState: "CONFIRMED", transitionId: nest.transition.id, ruleId: nest.transition.ruleId, kind: "NESTING"};
       } else if (nest.decision !== "REJECTED" && result.degrees.micro.transitionState !== "PROPOSED_PENDING_OWNER") {
         const t = {...nest.transition, transitionState: "PROPOSED_PENDING_OWNER"};
         result.transitions.push(t);
-        result.degrees.micro = {transitionState: "PROPOSED_PENDING_OWNER", transitionId: t.id, ruleId: t.ruleId, kind: "NESTING"};
+        result.degrees.micro = {...result.degrees.micro, transitionState: "PROPOSED_PENDING_OWNER", transitionId: t.id, ruleId: t.ruleId, kind: "NESTING"};
       }
     }
     root.ownerTransitions = result;
@@ -259,6 +322,8 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
         const s = result.degrees[d];
         card.transitionState = s.transitionState;
         card.transitionId = s.transitionId;
+        card.watching = s.watching;
+        card.watchStatus = s.watchStatus;
         if (s.transitionState === "PROPOSED_PENDING_OWNER") {
           const t = result.transitions.find(x => x.id === s.transitionId);
           card.ownerCountStatus = "INVALIDATED";

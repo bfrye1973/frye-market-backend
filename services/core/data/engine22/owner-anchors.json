@@ -483,7 +483,16 @@
       "decidedOn": "2026-12-01",
       "decisionSource": "issue #479 (owner chat 2026-12-01)",
       "confirmedTransitionId": "micro-submicro-flat-to-w3-20261201@2026-12-01T16:00:00.000Z",
-      "note": "First case, confirmed by the owner before the engine existed: 10m close 7415.50 above 7412.75 on the 2026-12-01 09:00 AZ bar. Anchors already applied (micro-w2-low, submicro-w2-low)."
+      "note": "First case, confirmed by the owner before the engine existed: 10m close 7415.50 above 7412.75 on the 2026-12-01 09:00 AZ bar. decidedAtUtc = the anchors' publish time (17:54Z; owner 10:53 AZ). Its result: micro-w2-low (Micro, superseded by the 18:31Z mapping, so CONFIRMED no longer applies to the Micro count) and submicro-w2-low (Submicro, still the current count).",
+      "decidedAtUtc": "2026-12-01T17:54:00Z",
+      "countAnchorIds": {
+        "micro": null,
+        "submicro": null
+      },
+      "resultAnchorIds": {
+        "micro": "micro-w2-low",
+        "submicro": "submicro-w2-low"
+      }
     }
   ]
 }

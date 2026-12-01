@@ -21,10 +21,12 @@ jobs:
       github.event.issue.user.login == 'bfrye1973'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Actions pinned by commit SHA; no token left in the checkout's git config.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           ref: main
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - name: Apply decision to owner-anchors.json
@@ -51,6 +53,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git # credentials only for this push step (GH_TOKEN), not persisted by checkout
           git checkout -b "$BRANCH"
           git add services/core/data/engine22/owner-anchors.json
           git commit -m "$TITLE" -m "Owner $DECISION on issue #$ISSUE_NUMBER. Research only; merge by owner."
