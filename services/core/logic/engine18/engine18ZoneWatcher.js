@@ -30,6 +30,7 @@ export const ZONE_DEFAULTS=Object.freeze({
  thinShare:0.5,                         // >= this share of the zone inside a thin (LVN / air-pocket) run
  normalMin:1,bigMin:3,                  // score -> class: <1 SMALL, 1-2 NORMAL, >=3 BIG; HUGE only from the book
  // order-book design (inactive until Plan B is live)
+ minMidlineGapPts:40,     // owner rule (Dec 1): NEG midlines at least 40 pts apart; closer pairs get a spacingWarning
  bookEdgeBandPts:1,hugeMultiple:3,hugePersistMin:3,pullDropPct:50,refillKeepPct:70,refillTradedPct:50,
 });
 const r2=x=>x==null||!Number.isFinite(x)?null:Math.round(x*100)/100;
@@ -249,13 +250,36 @@ export function createZoneWatcher(params={}){
      profileVolume:pc.profile?.volume??null,profileXNormal:pc.profile?.xNormalPerBin??null}:null;
     c.summary=plainEnglish(c);return c});
    for(const pc of parentCards.values())pc.summary=plainEnglish(pc);
-   return {schema:ZONE_SCHEMA,asOf,asOfMst:mst(asOf),price,sessionStartT,
+   const spacing=spacingPairs(neg,P.minMidlineGapPts);
+   for(const c of neg){const mine=spacing.filter(x=>x.a.id===c.id||x.b.id===c.id);
+    c.spacingWarning=mine.length?mine.map(x=>{const other=x.a.id===c.id?x.b:x.a;
+     return {otherId:other.id,otherMid:other.mid,otherRange:`${other.lo}-${other.hi}`,gapPts:x.gapPts,minGapPts:P.minMidlineGapPts,
+      suggestion:'merge: keep the midline with stronger buyer absorption (owner decides; zones file is never edited)',
+      absorption:{[c.id]:absorptionEvidence(c),[other.id]:absorptionEvidence(other)},stronger:x.stronger}}):null;
+    if(c.spacingWarning)c.summary=(c.summary?c.summary+' ':'')+c.spacingWarning.map(w=>`Spacing: midline ${c.mid} is only ${w.gapPts} pts from NEG ${w.otherRange} (mid ${w.otherMid}); owner rule is ${w.minGapPts}+ pts. Consider merging and keeping the midline with stronger buyer absorption${w.stronger==='NO_DIFFERENCE_YET'?' (no difference in absorption yet)':w.stronger===c.id?' (this zone so far)':' (the other zone so far)'}.`).join(' ')}
+   return {schema:ZONE_SCHEMA,spacingRule:{minMidlineGapPts:P.minMidlineGapPts,pairsTooClose:spacing.map(x=>({a:x.a.id,aMid:x.a.mid,b:x.b.id,bMid:x.b.mid,gapPts:x.gapPts,stronger:x.stronger}))},asOf,asOfMst:mst(asOf),price,sessionStartT,
     priceBasis:'MESZ26 owner zones (same price scale as ESZ6 outright; not back-adjusted)',
     ownerZones:'READ_ONLY',duplicates:pairs.duplicates,breakRule:BREAK_RULE_TEXT,bookQualityLabel:BOOK_QUALITY_LABEL,
     neg,parents:[...parentCards.values()],
     note:'Confirmation only. Evidence counts are descriptive, not probabilities. Never buy/sell instructions.'};
   },
  };
+}
+
+// Buyer-absorption evidence for a NEG zone card (descriptive; used to suggest which midline to keep on a merge).
+export function absorptionEvidence(c){
+ const absorbedSweeps=Object.values(c.edges||{}).reduce((n,e)=>n+((e?.sweeps||[]).filter(s=>s.absorbed&&s.counted).length),0);
+ return {defenseReads:c.flowReads?.defense??0,noDefenseReads:c.flowReads?.noDefense??0,absorbedEdgeSweeps:absorbedSweeps,
+  sellPctInZone:c.tests?.sellPct??null,profileVolume:c.profile?.volume??null,sizeClass:c.sizeClass??null};
+}
+const absorptionScore=e=>(e.defenseReads||0)*2+(e.absorbedEdgeSweeps||0)*2-(e.noDefenseReads||0)+((e.sellPctInZone??0)>=55?1:0);
+// NEG pairs whose midlines are closer than minGap (owner 40-pt rule). Exact duplicates are already one zone.
+export function spacingPairs(neg,minGap=40){
+ const out=[];const zs=[...neg].sort((a,b)=>a.mid-b.mid);
+ for(let i=0;i<zs.length;i++)for(let j=i+1;j<zs.length;j++){const gap=r2(zs[j].mid-zs[i].mid);if(gap>=minGap)break;
+  const ea=absorptionEvidence(zs[i]),eb=absorptionEvidence(zs[j]),sa=absorptionScore(ea),sb=absorptionScore(eb);
+  out.push({a:zs[i],b:zs[j],gapPts:gap,stronger:sa===sb?'NO_DIFFERENCE_YET':(sa>sb?zs[i].id:zs[j].id)})}
+ return out;
 }
 
 function invalidationText(z,edges){
@@ -277,7 +301,8 @@ export function zoneRecordRows(z){
    buyPct:c.profile.buyPct}:{status:c.profile?.status??null},
   tests:c.tests?{minutes:c.tests.minutes,xNormal:c.tests.xNormal}:null,
   reads:{defense:c.flowReads.defense,noDefense:c.flowReads.noDefense},
-  book:{status:c.restingOrders.status,huge:c.restingOrders.hugeOrderLevel,quality:c.restingOrders.qualityLabel}}));
+  book:{status:c.restingOrders.status,huge:c.restingOrders.hugeOrderLevel,quality:c.restingOrders.qualityLabel},
+  spacing:c.spacingWarning?c.spacingWarning.map(w=>({other:w.otherId,gapPts:w.gapPts})):null}));
 }
 
 // Plain-English card text for the owner. Describes what is there; never says buy or sell.
