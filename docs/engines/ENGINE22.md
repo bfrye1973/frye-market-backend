@@ -8,6 +8,22 @@
 
 **Wave history:** Google Sheet "Engine22 Seven Degree Elliott Wave Master — Nov 2026" (ID `1oLsBV4Hbzg-6jApd2k960XU_CTxmCQwAxFcot4yQKJc`). There are `[Degree] Current` (A:E) and `[Degree] History` (A:F) tabs. History is append-only by discipline (not enforced): add a new row with source and status, and never edit old rows. Edits are manual or made through the connector; no backend writer.
 
+
+**Auto-transition (A11, issue #479, owner Option A 2026-12-01):** `owner-anchors.json` → `transitionRules[]`: an owner count with its kill rule (`10m` `CLOSE_ABOVE`/`CLOSE_BELOW` a price, from `watchFromUtc`) and a pre-registered alternate (`W2_COMPLETE_W3_UP`). Each snapshot (`logic/engine22/transition/evaluateOwnerTransitionsV1.js`) checks **closed** 10m bars. On a break, the owner count is marked INVALIDATED and the alternate is published as `transitionState: PROPOSED_PENDING_OWNER`. Cards and map label it "ALTERNATE PROPOSED, needs owner confirm". Engine 6 advisory shows it as unconfirmed; permission is unchanged. The proposal is stored in `/var/data/replay/engine22-owner-transitions.json` (`ENGINE22_TRANSITION_STATE_PATH`). Wave-read events: `OWNER_COUNT_INVALIDATED`, `TRANSITION_PROPOSED`, `TRANSITION_CONFIRMED`.
+- **Nesting (owner rule 2026-12-01 11:25 AZ: five Submicro waves make one Micro wave):** when the owner marks a `submicro.w5.end` anchor (with `parentWave` and `parentWaveStart`), the engine proposes "Micro Wn complete; next Micro wave" as PROPOSED_PENDING_OWNER, with retracement levels for a W2/W4 next. Confirm/reject go through the same Action, which records `nestingDecisions[]` and, on confirm, a Micro wave-end anchor. Optional `submicro.sequence.origin` starts a new Submicro W1 at the parent wave start (no targets until the owner marks the W1 high). Neither role is set in the live file yet, because the owner's degree mapping is pending.
+- **Review fixes (#481 HOLD):**
+  - Each rule fires at most once: the earliest kill is stored per rule, and the alert is deduped per rule.
+  - Each degree shows `watching` / `watchStatus`, which is `NO_KILL_RULE_REGISTERED` when no armed rule (`countAnchorIds`) matches the count shown.
+  - A confirmation shows CONFIRMED only for the count it produced (`resultAnchorIds`), from `decidedAtUtc` on.
+  - Published map nodes stay inside the wave-history journal contract.
+- **When a confirm takes effect:** from the Action's `decidedAtUtc` (the moment the owner commented `confirm`/`reject`), written into the PR. It does **not** take effect at the PR merge. Cards evaluated after `decidedAtUtc` show the decision once the merged file is deployed; earlier evaluations keep the PROPOSED view. A confirm never changes an anchor's `decisionDate` (`supersededOn` records the day).
+- **Kill rules in force (registered 2026-12-01, armed 19:26Z):**
+  - Submicro: a closed 10m bar below 7223.50 invalidates Submicro W3. Alternate "Submicro W2 extending deeper (W3 not started)", with watch levels 0.618 = 7133.25 and 0.786 = 7077.00. A confirm ends the Submicro W2-low slice at the decision.
+  - Micro: a closed 10m bar below 6982.75 invalidates Micro W3. Alternate "Micro count invalid; Primary ⑤ in question, back to the 6899 structural reference". A confirm records the decision only.
+  - Alternate types: `W2_COMPLETE_W3_UP`, `W2_EXTENDING`, `COUNT_INVALID`.
+- **Pushover:** one alert per rule, sent only for live evaluations. It needs `ENGINE22_TRANSITION_ALERTS_ENABLED=YES` (default off) **and** the existing `PUSHOVER_ENABLED=1` + keys. Keys stay in Render env only. The alert link opens a prefilled GitHub issue.
+- **Confirm:** the owner submits that issue and then comments exactly `confirm` or `reject`. `.github/workflows/engine22-transition-confirm.yml` acts only when both the issue author and the comment author are the owner. It runs `scripts/engine22ApplyTransitionDecision.js` and opens a PR labeled `owner-merge`. It never merges. A PR opened with the Actions token does not trigger CI on its own; re-run checks or push to it.
+
 ## Team (owner decision 2026-11-30)
 Manager: Claude (`.claude/agents/engine22-manager.md`). Developers: **Wave Reader** (pivots, counts, rules, Fib, invalidation) **Scorer/Calibrator** (guideline score, forecast ledger, outcomes, calibration) and **Recorder** (one owner-anchor file, card + Sheet sync every 2 h in session and after the close). **Independent reviewer** checks every PR head. Status and queue: `docs/engine22/STATE.md`. Decisions: `docs/engine22/OWNER_DECISIONS.md`.
 

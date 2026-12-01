@@ -1,0 +1,33 @@
+name: Engine22 Auto Transition A11
+on:
+  pull_request:
+    paths:
+      - 'services/core/data/engine22/owner-anchors.json'
+      - 'services/core/logic/engine22/transition/**'
+      - 'services/core/logic/engine22/anchors/**'
+      - 'services/core/logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js'
+      - 'services/core/logic/engine22/wave/buildEngine22WorkingWaveNodesV1.js'
+      - 'services/core/logic/engine22/wave/buildEngine22WaveStrategy.js'
+      - 'services/core/logic/engine22/readInputs/**'
+      - 'services/core/logic/engine6/6b-market-intelligence/buildEngine6AdvisoryContext.js'
+      - 'services/core/logic/alerts/pushover.js'
+      - 'services/core/scripts/engine22ApplyTransitionDecision.js'
+      - 'services/core/scripts/engine22SheetRowsFromAnchors.js'
+      - 'services/core/tests/engine22AutoTransitionA11.test.js'
+      - 'services/core/tests/engine22W3TransitionA11.test.js'
+      - '.github/workflows/engine22-transition-confirm.yml'
+      - '.github/workflows/engine22-auto-transition-a11.yml'
+jobs:
+  test-auto-transition:
+    runs-on: ubuntu-latest
+    env:
+      ENGINE22_TRANSITION_ALERTS_ENABLED: ''
+      PUSHOVER_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check services/core/server.js
+      - run: node --check services/core/logic/engine22/wave/buildEngine22WaveStrategy.js
+      - run: node --test services/core/tests/engine22AutoTransitionA11.test.js services/core/tests/engine22W3TransitionA11.test.js services/core/tests/engine22OwnerAnchorsRecorder.test.js services/core/tests/engine22FibTouchesA8.test.js services/core/tests/engine22WaveReadInputsA10.test.js services/core/tests/engine22OwnerNov29LowerDegree.test.js

@@ -148,14 +148,21 @@ function azPoint(p){
 function nov29W3Model(currentWavelength,degree){
   const root=currentWavelength?.ownerNov29LowerDegree;
   const w=root?.schema===NOV29_SCHEMA&&root.noExecution===true?root[degree]:null;
-  if(!w||w.stage!=="W3_UP_DEVELOPING"||w.degree!==degree||w.noExecution!==true)return null;
-  const modelVersion=NOV29_SCHEMA+"."+degree+".w3Up";
+  if(!w||w.degree!==degree||w.noExecution!==true)return null;
+  // Nested sequence (owner rule 12/01: 5 Submicro = 1 Micro): the new W1 origin inside the parent wave.
+  const seq=w.sequenceOrigin&&["W1_UP_DEVELOPING","W1_DOWN_DEVELOPING"].includes(w.stage);
+  if(w.stage!=="W3_UP_DEVELOPING"&&!seq)return null;
+  const modelVersion=NOV29_SCHEMA+"."+degree+(seq?".sequence."+String(w.parentLabel||"").replace(/\s+/g,""):".w3Up");
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
-  // Review L4: from the owner mapping slice on (parent fields come from that slice), the W2 node is
-  // labeled "W2 Low" so the label does not claim a completion flag the node does not carry. The
+  // Published nodes stay inside the wave-history journal contract (review H2): waveCompletionConfirmed
+  // is always false and lifecycle DEVELOPING. From the owner mapping slice on (parent fields come from
+  // that slice) the W2 node is labeled "W2 Low", so the label never claims a completion flag (L4); the
   // 17:54Z-18:31Z slice keeps its original label (byte-identical to the reviewed #480 head).
   const mapped=typeof w.parentLabel==="string";
-  const anchors=[["w1Low","W1 Low",w.w1?.low],["w1High","W1 High",w.w1?.high],["w2Low",mapped?"W2 Low":"W2 Low (W2 complete)",w.w2Low]]
+  const specs=seq
+    ?[["sequenceOrigin","W1 origin (inside "+w.parentLabel+")",w.sequenceOrigin]]
+    :[["w1Low","W1 Low",w.w1?.low],["w1High","W1 High",w.w1?.high],["w2Low",mapped?"W2 Low":"W2 Low (W2 complete)",w.w2Low]];
+  const anchors=specs
     .flatMap(([key,label,p])=>{
       const at=azPoint(p);
       if(!at)return [];
@@ -177,6 +184,32 @@ function nov29W3Model(currentWavelength,degree){
     modelFingerprint:sha(anchors.map(n=>[n.nodeId,n.sourceRevision])),
     historicalAnchors:[],anchors};
 }
+// A11 Part 2: a PROPOSED alternate (owner count broken on a closed bar) shows its W2 point on
+// the map, labeled as needing owner confirmation. It never replaces the owner's count nodes.
+function nov29ProposedModel(currentWavelength,degree){
+  const root=currentWavelength?.ownerNov29LowerDegree;
+  const w=root?.schema===NOV29_SCHEMA&&root.noExecution===true?root[degree]:null;
+  const alt=w?.transitionState==="PROPOSED_PENDING_OWNER"?w.proposedAlternate:null;
+  const nesting=alt?.kind==="NESTING";
+  const at=azPoint(nesting?alt?.completedWave?.end:alt?.w2Low);
+  if(!alt||!at||alt.noExecution!==true)return null;
+  const modelVersion=NOV29_SCHEMA+"."+degree+".proposedAlternate";
+  const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
+  const node={
+    nodeId:"node-"+sha([degree,modelVersion,"w2Low",alt.transitionId]).slice(0,24),
+    waveId:"wave-"+sha([degree,modelVersion,alt.transitionId]).slice(0,24),
+    countId:alt.transitionId,modelVersion,degree,sourcePath,anchorField:nesting?"proposedAlternate.completedWave.end":"proposedAlternate.w2Low",
+    label:(nesting?alt.completedWave.wave+" end":"W2 Low")+" — ALTERNATE PROPOSED, needs owner confirm",
+    price:at.price,marketAtUtc:at.marketAtUtc,ownerArizonaTime:at.ownerArizonaTime,
+    sourceRevision:sha([at.price,at.marketAtUtc,alt.transitionId]),
+    approvalStatus:"RESEARCH",lifecycle:"PROPOSED_PENDING_OWNER",transitionState:"PROPOSED_PENDING_OWNER",
+    ownerConfirmRequired:true,waveCompletionConfirmed:false,plotAllowed:false,presentationAllowed:true,
+    sourceTimestampConflict:false,priceBasisStatus:"UNVERIFIED",selectedForResearchDisplay:true,noExecution:true,
+  };
+  // scenarioStatus stays RESEARCH_ONLY (journal contract, H2); the proposal is in proposalStatus.
+  return {degree,modelVersion,sourcePath,scenarioStatus:"RESEARCH_ONLY",proposalStatus:"PROPOSED_PENDING_OWNER",selectedForResearchDisplay:true,
+    ownerApprovedCount:false,modelFingerprint:sha([[node.nodeId,node.sourceRevision]]),historicalAnchors:[],anchors:[node]};
+}
 export function buildEngine22WorkingWaveNodesV1({currentWavelength,degreeStates,symbol="ES"}={}){
   if(symbol!=="ES"||currentWavelength?.symbol!=="ES")
     return {schema:SCHEMA,available:false,reason:"ES_ONLY",readOnly:true,
@@ -186,6 +219,7 @@ export function buildEngine22WorkingWaveNodesV1({currentWavelength,degreeStates,
   const models=[...REVIEW_SOURCES.map(r=>fromModel(currentWavelength,
       nov29Degrees.has(r.degree)?{...r,display:false}:r)).filter(Boolean),
     ...nov29Models,
+    ...["micro","submicro"].map(d=>nov29ProposedModel(currentWavelength,d)).filter(Boolean),
     ...buildSelectedDegreeNodeModelsV1({currentWavelength,degreeStates})];
   const degrees=Object.fromEntries(DEGREE_ORDER.map(degree=>{
     const selected=models.filter(m=>m.degree===degree&&m.selectedForResearchDisplay);

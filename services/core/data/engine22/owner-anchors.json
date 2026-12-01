@@ -449,5 +449,114 @@
       "note": "Only B 7376.50 was ever an anchor in this file; 7379.50 and 7411.25 are recorded here as listed by the owner (issue #479), without times.",
       "source": "issue #479"
     }
+  ],
+  "transitionRulesNote": "A11 (issue #479): pre-registered alternates. A CURRENT rule is watched on closed bars; a break publishes the alternate as PROPOSED_PENDING_OWNER. The owner confirms or rejects by commenting on the transition issue; the Action opens a PR that sets CONFIRMED/REJECTED. Nothing is auto-confirmed or auto-merged.",
+  "transitionRules": [
+    {
+      "id": "micro-submicro-flat-to-w3-20261201",
+      "degrees": [
+        "micro",
+        "submicro"
+      ],
+      "ownerCount": "Micro/Submicro W2 expanded flat (A 7223.50, B 7376.50; C toward 7187.25)",
+      "watchFromUtc": "2026-11-30T08:00:00Z",
+      "killRule": {
+        "timeframe": "10m",
+        "type": "CLOSE_ABOVE",
+        "price": 7412.75
+      },
+      "alternate": {
+        "type": "W2_COMPLETE_W3_UP",
+        "label": "W2 complete at 7223.50; W3 UP",
+        "w2Low": {
+          "price": 7223.5,
+          "dateAz": "2026-11-27",
+          "timeAz": "08:00"
+        },
+        "earlyWarningPrice": 7359.25,
+        "supersedeOnConfirm": [
+          "submicro-w2-flat-a-low",
+          "submicro-w2-flat-b-high"
+        ]
+      },
+      "state": "CONFIRMED",
+      "decidedOn": "2026-12-01",
+      "decisionSource": "issue #479 (owner chat 2026-12-01)",
+      "confirmedTransitionId": "micro-submicro-flat-to-w3-20261201@2026-12-01T16:00:00.000Z",
+      "note": "First case, confirmed by the owner before the engine existed: 10m close 7415.50 above 7412.75 on the 2026-12-01 09:00 AZ bar. decidedAtUtc = the anchors' publish time (17:54Z; owner 10:53 AZ). Its result: micro-w2-low (Micro, superseded by the 18:31Z mapping, so CONFIRMED no longer applies to the Micro count) and submicro-w2-low (Submicro, still the current count).",
+      "decidedAtUtc": "2026-12-01T17:54:00Z",
+      "countAnchorIds": {
+        "micro": null,
+        "submicro": null
+      },
+      "resultAnchorIds": {
+        "micro": "micro-w2-low",
+        "submicro": "submicro-w2-low"
+      }
+    },
+    {
+      "id": "submicro-w3-from-7223-50-20261201",
+      "degrees": [
+        "submicro"
+      ],
+      "ownerCount": "Submicro W3 UP from W2 7223.50 (inside Micro W3)",
+      "watchFromUtc": "2026-12-01T19:26:00Z",
+      "countAnchorIds": {
+        "submicro": "submicro-w2-low"
+      },
+      "killRule": {
+        "timeframe": "10m",
+        "type": "CLOSE_BELOW",
+        "price": 7223.5
+      },
+      "alternate": {
+        "type": "W2_EXTENDING",
+        "label": "Submicro W2 extending deeper (W3 not started)",
+        "structuralReference": 7005.25,
+        "watchLevels": [
+          {
+            "key": "r0618",
+            "ratio": 0.618,
+            "label": "0.618",
+            "price": 7133.25
+          },
+          {
+            "key": "r0786",
+            "ratio": 0.786,
+            "label": "0.786",
+            "price": 7077
+          }
+        ]
+      },
+      "state": "CURRENT",
+      "registeredOn": "2026-12-01",
+      "registeredSource": "Owner via Engine 22 manager 2026-12-01 (armed 12:26 AZ); issue #479",
+      "note": "Kill: a closed 10m bar below 7223.50 invalidates Submicro W3. Watch levels = Submicro W2 retracement of W1 7005.25 -> 7340.50 (335.25): 0.618 = 7133.32 -> 7133.25; 0.786 = 7076.99 -> 7077.00 (0.25 tick; the manager's 7076.75 rounds to 7077.00). Structural reference 7005.25 (Submicro W1 origin)."
+    },
+    {
+      "id": "micro-w3-from-6982-75-20261201",
+      "degrees": [
+        "micro"
+      ],
+      "ownerCount": "Micro W3 UP from W2 6982.75 (owner mapping 12/01)",
+      "watchFromUtc": "2026-12-01T19:26:00Z",
+      "countAnchorIds": {
+        "micro": "micro-w2-low-6982-75"
+      },
+      "killRule": {
+        "timeframe": "10m",
+        "type": "CLOSE_BELOW",
+        "price": 6982.75
+      },
+      "alternate": {
+        "type": "COUNT_INVALID",
+        "label": "Micro count invalid; Primary ⑤ in question, back to the 6899 structural reference",
+        "structuralReference": 6899
+      },
+      "state": "CURRENT",
+      "registeredOn": "2026-12-01",
+      "registeredSource": "Owner via Engine 22 manager 2026-12-01 (armed 12:26 AZ); issue #479",
+      "note": "Kill: a closed 10m bar below 6982.75 invalidates Micro W3. A confirm records the decision only; the owner marks the recount."
+    }
   ]
 }

@@ -138,11 +138,23 @@ test("events are empty when nothing changed (second read with the returned curso
   assert.deepEqual(read(st, { since: iso(asOfMs) }).events, []);
 });
 
+// A11: a synthetic owner-count transition (timed) and a confirmed rule (timeless) in the snapshot.
+function withTransitions() {
+  const snap = makeSnapshot();
+  const t = { id: "synthetic-rule@" + iso(asOfMs - 20 * 60000), ruleId: "synthetic-rule", degrees: ["submicro"], transitionState: "PROPOSED_PENDING_OWNER",
+    invalidation: { rule: "10m close above 7380.00", closePrice: 7381, barStartUtc: iso(asOfMs - 20 * 60000), observedAtUtc: iso(asOfMs - 10 * 60000) },
+    alternate: { label: "synthetic alternate", w2Low: { price: 7223.5 } } };
+  snap.strategies["intraday_scalp@10m"].engine22WaveStrategy.currentWavelength.ownerTransitions = { transitions: [t],
+    degrees: { micro: { transitionState: "CONFIRMED", transitionId: "older-rule@2026-11-01T16:00:00.000Z", ruleId: "older-rule" }, submicro: { transitionState: "PROPOSED_PENDING_OWNER", transitionId: t.id } } };
+  return snap;
+}
+
 test("events cover every type, each with id, time and type; delivered exactly once", () => {
-  const st = stateOf({ e18: e18Feed });
+  const st = stateOf({ e18: e18Feed, snapshot: withTransitions() });
   const r = read(st, { since: SINCE_START });
-  // Timed types on a first read (owner anchors are the baseline on a first read).
-  assert.deepEqual(types(r), EVENT_TYPES.filter(t => t !== "OWNER_ANCHOR_CHANGED").sort());
+  // Timed types on a first read (owner anchors and confirmed transitions are the baseline on a first read).
+  assert.deepEqual(types(r), EVENT_TYPES.filter(t => !["OWNER_ANCHOR_CHANGED", "TRANSITION_CONFIRMED"].includes(t)).sort());
+  assert.ok(st._candidates.some(e => e.type === "TRANSITION_CONFIRMED" && e.ms === null));
   for (const e of r.events) {
     assert.ok(EVENT_TYPES.includes(e.type) && typeof e.id === "string" && typeof e.timeAz === "string");
     const ms = Date.parse(e.time);

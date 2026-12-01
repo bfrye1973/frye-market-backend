@@ -19,6 +19,9 @@ export const EVENT_TYPES = Object.freeze([
   "FIB_LEVEL_TOUCHED",
   "SCANNER_COUNT_INVALIDATED",
   "OWNER_ANCHOR_CHANGED",
+  "OWNER_COUNT_INVALIDATED",
+  "TRANSITION_PROPOSED",
+  "TRANSITION_CONFIRMED",
 ]);
 const STRATEGY_ID = "intraday_scalp@10m";
 const AZ_OFFSET_MS = 7 * 3600 * 1000; // Arizona = UTC-7, no DST
@@ -146,6 +149,11 @@ function ladder(degree, model) {
     degree, status: "OK", activeWave: model.activeWave ?? null, direction: model.direction ?? null, stage: model.stage ?? null,
     w1: model.w1 ? { low: model.w1.low ?? null, high: model.w1.high ?? null } : null,
     ...(model.w2Low ? { w2Low: model.w2Low, structuralReference: num(model.structuralReference), earlyWarning: num(model.earlyWarning) } : {}),
+    ...(model.transitionState ? { transitionState: model.transitionState, transitionId: model.transitionId ?? null,
+      watching: model.watching === true, watchStatus: model.watchStatus ?? null } : {}),
+    ...(model.proposedAlternate ? { proposedAlternate: { label: model.proposedAlternate.label ?? null, alternateLabel: model.proposedAlternate.alternateLabel ?? null,
+      w2Low: model.proposedAlternate.w2Low ?? null, earlyWarning: num(model.proposedAlternate.earlyWarning),
+      levels: arr(model.proposedAlternate.levels).map(l => ({ key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price) })) } } : {}),
     ...(model.originLowCandidate ? { originLow: model.originLowCandidate } : {}),
     ...(model.priorCorrectionHigh ? { priorCorrectionHigh: model.priorCorrectionHigh } : {}),
     fibMethod: model.fibMethod ?? null, touchesEvaluatedAt: model.touchesEvaluatedAt ?? null,
@@ -234,8 +242,25 @@ export function engine18Section(feed) {
 const eventHash = id => createHash("sha256").update(id).digest().subarray(0, 4);
 const CLOSED_BAR_TYPES = new Set(["ES_10M_COMPLETED_OHLC"]);
 const LIVE_PRICE_TYPES = new Set(["ES_CURRENT_PRICE"]);
-function candidateEvents({ scanner, fib, engine18, closed10m, owner }) {
+function candidateEvents({ scanner, fib, engine18, closed10m, owner, transitions }) {
   const out = [];
+  // A11 owner-count transitions: invalidation + proposal are observable at the kill bar's close;
+  // a confirmation (rule CONFIRMED in owner-anchors.json) is timeless (first seen by the read).
+  for (const t of arr(transitions?.transitions)) {
+    const ms = Date.parse(t?.invalidation?.observedAtUtc);
+    if (typeof t?.id !== "string" || !Number.isFinite(ms)) continue;
+    out.push({ id: `OWNER_INVALIDATED:${t.id}`, ms, type: "OWNER_COUNT_INVALIDATED", transitionId: t.id, degrees: arr(t.degrees),
+      ownerCount: t.ownerCount ?? null, rule: t.invalidation.rule ?? null, closePrice: num(t.invalidation.closePrice), barStart: t.invalidation.barStartUtc ?? null });
+    out.push({ id: `TRANSITION_PROPOSED:${t.id}`, ms, type: "TRANSITION_PROPOSED", transitionId: t.id, degrees: arr(t.degrees),
+      transitionState: "PROPOSED_PENDING_OWNER", alternate: t.alternate?.label ?? null, w2Low: num(t.alternate?.w2Low?.price) });
+  }
+  const confirmedIds = new Set();
+  for (const [degree, d] of Object.entries(transitions?.degrees ?? {})) {
+    if (d?.transitionState !== "CONFIRMED" || typeof d.transitionId !== "string" || confirmedIds.has(d.transitionId)) continue;
+    confirmedIds.add(d.transitionId);
+    out.push({ id: `TRANSITION_CONFIRMED:${d.transitionId}`, ms: null, type: "TRANSITION_CONFIRMED", timeBasis: "FIRST_SEEN_BY_READ",
+      transitionId: d.transitionId, ruleId: d.ruleId ?? null, confirmedOn: d.confirmedOn ?? null, degree });
+  }
   for (const p of arr(scanner?.pivots)) {
     const ms = Date.parse(p.confirmedAt);
     if (Number.isFinite(ms)) out.push({ id: `PIVOT:${scanner.degree}:${p.type}:${p.price}:${p.time}`, ms, type: "NEW_CONFIRMED_PIVOT",
@@ -429,7 +454,7 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
       status: "OK", asOfMs, asOf: iso(asOfMs), asOfAz: azOf(asOfMs), strategyId,
       currentPrice: num(cw.currentPrice), contract: contractSection(snapshot, strategyId, asOfMs),
       ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, bars: barsOut,
-      _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner }),
+      _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions }),
     };
   } catch (err) {
     return { status: "UNAVAILABLE", reason: `EXTRACT_ERROR: ${err?.message || err}` };

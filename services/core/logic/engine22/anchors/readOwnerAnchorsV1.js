@@ -26,7 +26,12 @@ const ROLES_NEEDING_LABEL = ["primary.structuralReference", "intermediate.struct
 // W3 UP while one is in force. Only an OWNER_APPROVED current one is active and checked; one with any
 // other status (CANDIDATE, REJECTED, ...) is ignored for that degree only: that card keeps the W2 view
 // and the rest of the file still loads (A11 review M2).
-export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low"];
+export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro.sequence.origin", "submicro.w5.end"];
+// Owner rule 2026-12-01: degrees nest; five Submicro waves make one Micro wave (A11 Part 2).
+// submicro.sequence.origin: a new Submicro W1 starts at the start of the Micro wave it subdivides.
+// submicro.w5.end: owner-marked end of that Submicro W5 -> the transition engine proposes the next
+// Micro wave to the owner. Neither is set in the live file yet.
+export const NEST_PARENT = Object.freeze({submicro: "micro", micro: "minor"});
 const W2_ROLES = [["micro.w2.low", "micro.w1.low", "micro.w1.high"], ["submicro.w2.low", "submicro.w1.low", "submicro.w1.high"]];
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?Z$/;
 
@@ -114,7 +119,9 @@ export function validateOwnerAnchors(doc) {
     else ids.add(a.id);
     if (!DEGREES.includes(a.degree)) errors.push(`${at}:DEGREE_INVALID`);
     if (!isText(a.wave)) errors.push(`${at}:WAVE_MISSING`);
-    if (!(typeof a.price === "number" && Number.isFinite(a.price) && a.price > 0 && Number.isInteger(a.price * 4))) errors.push(`${at}:PRICE_INVALID`);
+    // submicro.w5.end prices are checked by the transition engine (a bad one disables only nesting).
+    if (a.cardRole === "submicro.w5.end") { if (!(typeof a.price === "number" && Number.isFinite(a.price))) errors.push(`${at}:PRICE_INVALID`); }
+    else if (!(typeof a.price === "number" && Number.isFinite(a.price) && a.price > 0 && Number.isInteger(a.price * 4))) errors.push(`${at}:PRICE_INVALID`);
     else if (a.price < PRICE_MIN || a.price > PRICE_MAX) errors.push(`${at}:PRICE_OUT_OF_RANGE`);
     if (!(a.dateAz === null || (typeof a.dateAz === "string" && DATE_RE.test(a.dateAz)))) errors.push(`${at}:DATE_INVALID`);
     if (!(a.timeAz === null || (typeof a.timeAz === "string" && TIME_RE.test(a.timeAz)))) errors.push(`${at}:TIME_INVALID`);
@@ -188,6 +195,10 @@ function checkRoleAnchor(role, a, errors) {
     if (ROLES_NEEDING_CARD_NOTE.includes(role) && !isText(a.cardNote)) errors.push(`CARD_ROLE_CARD_NOTE_MISSING:${role}`);
     return;
   }
+  if (role === "submicro.sequence.origin") return checkSequenceOrigin(role, a, errors);
+  // submicro.w5.end is checked by the transition engine (validateW5EndV1): a bad one disables only
+  // the nesting transition, never the whole file (review M4).
+  if (role === "submicro.w5.end") return;
   // Completed W2 low.
   const w2At = parseOwnerAnchorAzTimeV1(a.dateAz, a.timeAz);
   if (!w2At.timeValid) errors.push(`CARD_ROLE_TIME_MISSING:${role}`);
@@ -200,7 +211,20 @@ function checkRoleAnchor(role, a, errors) {
   if (r !== undefined && !(Array.isArray(r) && r.length >= 1 && r.length <= 6 && r.every((x, i) => typeof x === "number" && x >= 1 && x <= 5 && (i === 0 || x > r[i - 1])))) errors.push(`W3_TARGET_RATIOS_INVALID:${role}`);
   if (a.parentFromUtc !== undefined && !Number.isFinite(isoMs(a.parentFromUtc))) errors.push(`PARENT_FROM_INVALID:${role}`);
 }
+function checkSequenceOrigin(r, seq, errors) {
+  if (seq.parentDegree !== NEST_PARENT.submicro || !/^W[1-5]$/.test(String(seq.parentWave ?? ""))) errors.push(`SEQUENCE_PARENT_INVALID:${r}`);
+  if (seq.activeWave !== "W1" || !["UP", "DOWN"].includes(seq.direction)) errors.push(`SEQUENCE_WAVE_INVALID:${r}`);
+  const at = parseOwnerAnchorAzTimeV1(seq.dateAz, seq.timeAz);
+  if (!at.timeValid) errors.push(`CARD_ROLE_TIME_MISSING:${r}`);
+  const from = isoMs(seq.publishFromUtc);
+  if (!Number.isFinite(from)) errors.push(`PUBLISH_FROM_INVALID:${r}`);
+  else if (at.timeValid && from < at.ms) errors.push(`PUBLISH_FROM_BEFORE_ORIGIN:${r}`);
+}
 function checkCrossRoles(at, errors) {
+  // A Submicro sequence inside Micro W3 starts at the Micro W2 low (when that is in force).
+  const seq = at["submicro.sequence.origin"], pw2 = at["micro.w2.low"];
+  if (seq && seq.parentWave === "W3" && pw2 && (pw2.price !== seq.price || pw2.dateAz !== seq.dateAz || pw2.timeAz !== seq.timeAz))
+    errors.push("SEQUENCE_ORIGIN_NOT_PARENT_WAVE_START:submicro.sequence.origin");
   for (const [lowRole, highRole] of W1_PAIRS) {
     const low = at[lowRole], high = at[highRole];
     if (!low || !high || typeof low.price !== "number" || typeof high.price !== "number") continue;
@@ -217,6 +241,7 @@ function checkCrossRoles(at, errors) {
 }
 
 const CARD_KEYS_OPTIONAL = ["earlyWarningPrice", "publishFromUtc", "decisionDate", "replacesAnchor", "supersededCountId", "w3TargetRatios",
+  "activeWave", "direction", "parentWaveStart",
   "parentDegree", "parentWave", "parentLabel", "parentConfirmed", "parentFromUtc"];
 function cardOf(a) {
   return Object.freeze({
@@ -240,7 +265,12 @@ function cardViews(anchors) {
   const memo = new Map();
   const at = ms => {
     const key = ms === null || ms === undefined || !Number.isFinite(ms) ? Infinity : ms;
-    if (!memo.has(key)) memo.set(key, Object.freeze(Object.fromEntries(Object.entries(selectAt(byRole, key)).map(([r, a]) => [r, cardOf(a)]))));
+    if (!memo.has(key)) {
+      const sel = selectAt(byRole, key);
+      // A Submicro sequence inside Micro W3 needs a Micro W2 low in force (M2: else inactive).
+      if (sel["submicro.sequence.origin"]?.parentWave === "W3" && !sel["micro.w2.low"]) delete sel["submicro.sequence.origin"];
+      memo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, cardOf(a)]))));
+    }
     return memo.get(key);
   };
   return {cardAnchors: at(Infinity), cardAnchorsAt: at};

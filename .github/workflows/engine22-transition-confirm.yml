@@ -1,0 +1,64 @@
+name: Engine22 Transition Owner Confirm
+# A11 (issue #479): the owner comments exactly `confirm` or `reject` on a transition issue he
+# opened from the Pushover link. This opens a PR that updates owner-anchors.json, labeled for
+# owner merge. It never merges, never deploys and reads no secret besides GITHUB_TOKEN.
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+concurrency:
+  group: engine22-transition-confirm
+  cancel-in-progress: false
+jobs:
+  apply:
+    # Owner only: comment author and issue author must both be the owner; issues only (not PRs).
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.event.comment.user.login == 'bfrye1973' &&
+      github.event.issue.user.login == 'bfrye1973'
+    runs-on: ubuntu-latest
+    steps:
+      # Actions pinned by commit SHA; no token left in the checkout's git config.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Apply decision to owner-anchors.json
+        id: apply
+        # Untrusted text goes through env, never into the script.
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          IS_PULL_REQUEST: 'false'
+        run: node services/core/scripts/engine22ApplyTransitionDecision.js
+      - name: Open PR for owner merge (never auto-merge)
+        if: steps.apply.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.apply.outputs.branch }}
+          TITLE: ${{ steps.apply.outputs.title }}
+          DECISION: ${{ steps.apply.outputs.decision }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git # credentials only for this push step (GH_TOKEN), not persisted by checkout
+          git checkout -b "$BRANCH"
+          git add services/core/data/engine22/owner-anchors.json
+          git commit -m "$TITLE" -m "Owner $DECISION on issue #$ISSUE_NUMBER. Research only; merge by owner."
+          git push origin "$BRANCH"
+          gh label create owner-merge --repo "$REPO" --color B60205 --description "Owner merges" 2>/dev/null || true
+          printf 'Owner %s on #%s.\n\nUpdates `owner-anchors.json` only. Research only; no Engine 6 permission.\n\n**Owner merges. No auto-merge.**\n' "$DECISION" "$ISSUE_NUMBER" > pr_body.md
+          url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --title "$TITLE" --body-file pr_body.md --label owner-merge)
+          gh issue comment "$ISSUE_NUMBER" --repo "$REPO" --body "PR for owner merge: $url"

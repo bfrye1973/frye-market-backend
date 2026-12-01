@@ -45,6 +45,8 @@ import { buildAuthorizedWorkingStructureV1 } from "./buildAuthorizedWorkingStruc
 import { buildEngine22WorkingWaveNodesV1 } from "./buildEngine22WorkingWaveNodesV1.js";
 import { buildCurrentWavelength } from "./buildCurrentWavelength.js";
 import { applyOwnerPriceTouchesV1 } from "./applyOwnerPriceTouchesV1.js";
+import {applyOwnerTransitionsV1, defaultTransitionStorePath} from "../transition/evaluateOwnerTransitionsV1.js";
+import {dispatchTransitionAlertsV1} from "../transition/transitionAlertsV1.js";
 import { buildSevenDegreeInvalidationsV1 } from "./buildSevenDegreeInvalidationsV1.js";
 import { buildHigherDegreeBearishProtectionV1 } from "./buildHigherDegreeBearishProtectionV1.js";
 import { buildCanonicalMicroMigrationShadow } from "../microV2/buildCanonicalMicroMigrationShadow.js";
@@ -1980,6 +1982,25 @@ export function buildEngine22WaveStrategy(input = {}) {
       evaluationTimeMs:context.evaluationTimeMs,
       storePath:context.ownerPriceTouchStorePath ?? null,
     });
+    // A11 (issue #479): owner count kill rules on CLOSED 10m bars -> pre-registered alternate
+    // shown as PROPOSED_PENDING_OWNER (owner confirms). Research only; never throws.
+    const transitionStorePath = defaultTransitionStorePath(context.ownerPriceTouchStorePath);
+    currentWavelength = applyOwnerTransitionsV1({
+      currentWavelength,
+      bars10m:context.barsByTf?.["10m"] ?? [],
+      evaluationTimeMs:context.evaluationTimeMs,
+      storePath:transitionStorePath,
+    });
+    // Pushover: flag ENGINE22_TRANSITION_ALERTS_ENABLED (default off), live evaluations only,
+    // one alert per transition id. Fire-and-forget; the snapshot never waits on it.
+    if (currentWavelength?.ownerTransitions?.transitions?.length) {
+      dispatchTransitionAlertsV1({
+        ownerTransitions:currentWavelength.ownerTransitions,
+        cards:currentWavelength.ownerNov29LowerDegree,
+        evaluationTimeMs:context.evaluationTimeMs,
+        statePath:transitionStorePath ? transitionStorePath.replace(/\.json$/, "") + "-alerts.json" : null,
+      }).catch(() => {});
+    }
   }
 
   if (
