@@ -31,7 +31,14 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 |---|---|---|---|---|
 | P1 | Defended midline + wave end = A++ (sirens) | SHORT | 1 | 001 |
 | P2 | Second-chance retest of a defended level | SHORT | 1 | 001 |
+| P3 | Midline pullback that holds (owner A++, §2A) | LONG | 3 (one visit) | Study Nov 30 |
 | (candidate) | Midday balance under a defended midline resolves toward the defenders | SHORT (resolved down) | 1 | 002 |
+| (candidate) | Contested midline (both sides rejecting) = chop, no siren | — | 3 visits (Nov 25, Nov 27, partly Nov 24) | Study |
+| (candidate) | Opposite-edge sweep-and-hold cancels a midline-cap siren | — | 2 | Study Nov 24, Nov 25 |
+| (candidate) | Break-retest of the top edge from above holds (with trend) | LONG | 3 retests, 1 day | Study Dec 1 |
+| (candidate) | Deep overshoot beyond the edge + fast reclaim (V) | LONG | 2 | Study Nov 24 07:30, Nov 25 07:40 |
+
+**Saved-days study (Nov 24 – Dec 1, plus Dec 2):** `cases/STUDY_2026-11-24_to_2026-12-01.md` covers the visit reads, the siren tally, the fib + zone confluence count and the paper-fill finding.
 
 Candidates are watched, not yet patterns: they get recognition rules once a second example with a clear outcome shows up.
 
@@ -72,6 +79,16 @@ Candidates are watched, not yet patterns: they get recognition rules once a seco
 |---|---|---|---|---|---|---|---|---|---|
 | 001 | 2026-12-02 | 06:30 bar / 07:00 bar open | 7,420.25–7,445.25 / 7,432.75 | Sellers (4 rejected 10m midline wicks, 06:30–07:00 bars) | 7,432.25 | 7,440.25 | 8.0 | +39.25 (4.9R) / −6.0 (0.75R) | +8.0 / +27.5 / +7.75 |
 
+**Zone-memory-only siren tally (study, mechanical, 10m):** 7 scorable sirens; 2 won, 5 stopped.
+- **Uncontested with no opposite-edge sweep-and-hold: 2 of 2 won** (Dec 2 Cases 001 and 002).
+- Contested midline: 0 of 3. After an opposite-edge sweep-and-hold: 0 of 2.
+- Engine 22 never had a live wave-end call at any of them.
+
+**Proposed refinements (for the Lead and the owner; not adopted):**
+- (a) No siren when the other side also rejected the midline during the build-up.
+- (b) No siren after the opposite edge was swept and held in the same visit.
+- (c) Rule 1 (Engine 22) is still open: owner question 10.
+
 **Count:** 1 (SHORT 1, LONG 0). Stop never touched that day. Engine 3 matched: **late** (owner Q3): live SHORT from 07:16, about 11 pts below the entry, never approved. **Engine 22 condition (rule 1) not met live** in this example: at 07:00 Engine 22 had the W4 ABC scenario marked broken (see Case 001). The owner's read rested on price, zone memory and his own count.
 
 ### P2: Second-chance retest of a defended level
@@ -100,6 +117,24 @@ Candidates are watched, not yet patterns: they get recognition rules once a seco
 | 001 | 2026-12-02 | 07:40 (~7,397 → ~7,428.5) / 07:50 (wick to 7,438.25, completes 08:00) | B high 7,438.25 + midline 7,432.75 | 08:00 bar open 7,424.5 (owner Q7) | 7,440.25 | 15.75 | +28.5 (1.8R) / −5.75 (0.37R) | +4.75 / +26.75 / +11.5 |
 
 **Count:** 1 (SHORT 1, LONG 0). Stop never touched that day. Engine 3 matched: 0 of 1 (LONG 07:52–07:55, NEUTRAL 07:57–08:10, SHORT from 08:13, about 11 pts below the entry). The 07:50 rejection bar made an exact double top with the 06:30 B high (both 7,438.25).
+
+### P3: Midline pullback that holds (owner A++, §2A)
+**Plain language:** in a with-move visit, price pulls back to the midline area and holds there (wick near or through it, close back on the move's side). The owner's A++ (`docs/engines/ENGINE3.md` §4: "A++ = pullback to the midline that holds"). Unlike P1, it is one clean hold, not a pile-up of rejections.
+
+**Recognize it (completed bars):** price entered the zone from the move side. A pullback bar's low (high for shorts) comes within ~5 pts of the midline, or wicks through it, and closes back on the move side. The next bars do not close beyond the midline. (The ~5-pt tolerance comes from the Nov 30 owner read, 7,319.75 vs the midline 7,315.125; n=1, owner to confirm.)
+
+**Then (owner rule):** entry in the move direction on the 2nd candle per the library convention; stop 2 pts beyond the pullback extreme (Reader's scoring convention).
+
+**What Engine 3 should say:** WATCH while price pulls back → A++ in the move direction when the hold completes. Never the opposite direction at the pullback.
+
+**Examples (all Nov 30, NEG 7,295.75–7,334.50, midline 7,315.125; Engine 22 live: Submicro W2 down developing):**
+| Pullback | Low | Entry | R | MFE / MAE (60 min) | +10 / +30 / +60 | Engine 3 live |
+|---|---|---|---|---|---|---|
+| 05:00 (owner A++) | 7,319.75 | 05:20 open 7,334.75 | 17.0 | +14.5 (0.85R) / 1.0 (0.06R) | +9.25 / +6 / +3 | SHORT 05:01 (approved; Engine 8 blocked), LONG only at 05:28 after price left |
+| 06:30 (2nd test) | 7,320.25 | 07:00 open 7,330.75 | 12.5 | +31.25 (2.5R) / 4.75 (0.38R) | +0.75 / +15.5 / +4.25 | **SHORT 06:37** |
+| 08:30 (3rd test, wick through) | 7,314.5 | 08:40 open 7,338.75 | 26.25 | +23 (0.88R) / 11.75 (0.45R) | +6.5 / +1.75 / −4.25; day high +45 (1.7R) | **SHORT 08:16**, LONG 08:43 |
+
+**Count:** 3 (LONG 3), one visit-day. None stopped. Engine 3 matched: 0 of 3 (opposite or late each time). The 2nd and 3rd tests are also P2-like retests of a defended level (LONG mirror). Not counted as P2, because P2 requires a P1 move first.
 
 ---
 
@@ -237,6 +272,8 @@ The "P1 target hit?" column is not scored: no target is defined for these setups
 
 **Should have said:** IN ZONE, bottom half, sellers capping the midline, bottom edge holding: NEUTRAL / balance, WATCH both edges. Through the afternoon, as the highs stepped down and the bounces shrank: SIREN on the bottom edge (defenders' direction = sellers). SHORT on the completed break below 7,420.25 (owner break rule: full-body 5m close). No LONGs at the capped midline.
 
+**Study check (mechanical, zone memory only):** the 3rd sellers' midline rejection completed at 11:10 → siren SHORT, entry 11:20 open 7,433.75, stop 7,439.25 (R 5.5). MFE +14.5 (2.6R) and MAE 0.23R in 60 min; +6 / +11 / +6. Engine 3 was NEUTRAL at the siren.
+
 **Outcome:** the balance resolved **down**, in the direction of the sellers who defended the midline all day. Engine 3's 13:37 SHORT was in the right direction but was never confirmed.
 
 **Questions for the owner:**
@@ -247,7 +284,7 @@ The "P1 target hit?" column is not scored: no target is defined for these setups
 
 ---
 
-### Case 003 (WATCH, not yet a case): possible wave C end into the lower NEG zone 7,325.25–7,378.50 (midline ~7,351.875)
+### Case 003 (WATCH, not yet a case): possible wave C end into the lower NEG zone 7,325.25–7,378.50 (midline 7,351.875; the owner reads it as ~7,350, which is also the W4 0.382)
 **Status:** live context only, recorded Dec 2 15:10 AZ. Becomes a case only if price visits the zone or its 15% approach band.
 **Source:** owner, via the Engine 22 Submicro card (15:10 AZ; screenshot viewed only, not stored).
 
