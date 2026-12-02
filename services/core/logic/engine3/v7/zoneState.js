@@ -16,6 +16,13 @@
 //   who won, how fast price arrived, volume. A per-level defense counter
 //   (rule 8 input) counts consecutive defended tests; a close through the level
 //   by the attackers (failed defense) resets it.
+// Rule 3 defense QUALITY (R1, research hypothesis): confidence rises over defended
+//   tests 1 -> 3; from test 4 it stays (bounces stay strong) or falls one step per
+//   test that shows weakening: SHRINKING_BOUNCE (move away from the test extreme
+//   smaller than the last one), LOWER_HIGHS_PRESSING (buyers' bounce highs lower;
+//   mirror: sellers' bounce lows higher), DEEPER_PENETRATION; a clearly bigger bounce
+//   (BIGGER_BOUNCE) offsets them and lifts it back. No decay by count. A
+//   close through resets; a reclaim needs fresh defense.
 // Every completed bar is processed exactly once per zone (cursors).
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
@@ -63,6 +70,29 @@ function freshZone(g) {
 
 const levelsOf = (z) => [["MIDLINE", z.midline], ["TOP", z.high], ["BOTTOM", z.low]];
 
+const freshQuality = () => ({ confidence: 0, state: "NONE", signs: [], bounces: [] });
+function scoreTest(d, test, b, L, config) {
+  const zc = config.zoneState, q = d.quality ?? freshQuality();
+  const B = d.side === "BUYERS";
+  const pen = B ? L - test.extreme : test.extreme - L;
+  const done = q.bounces; // bounces of the earlier tests in this streak (complete now)
+  const size = (x) => Math.abs(x.peak - x.extreme);
+  const signs = [];
+  if (done.length >= 2 && size(done.at(-1)) < zc.defenseBounceShrinkRatio * size(done.at(-2))) signs.push("SHRINKING_BOUNCE");
+  if (done.length >= 2 && (B ? done.at(-1).peak < done.at(-2).peak : done.at(-1).peak > done.at(-2).peak)) signs.push("LOWER_HIGHS_PRESSING");
+  if (done.length >= 1 && pen > done.at(-1).penetration + config.tick) signs.push("DEEPER_PENETRATION");
+  // A clearly bigger bounce than the last one = the defense is still strong (Case 001 P2: ~39 pts after test 4).
+  const strong = done.length >= 2 && size(done.at(-1)) * zc.defenseBounceShrinkRatio >= size(done.at(-2)) ? ["BIGGER_BOUNCE"] : [];
+  const by = zc.defenseConfidenceByTest;
+  const late = d.count >= zc.defenseQualityFromTest;
+  let conf = !late ? by[Math.min(d.count, by.length) - 1]
+    : signs.length && !strong.length ? Math.max(0, q.confidence - zc.defenseWeakeningStep)
+    : strong.length && !signs.length ? Math.min(by.at(-1), q.confidence + zc.defenseWeakeningStep) : q.confidence;
+  conf = Math.round(conf * 100) / 100;
+  const state = !late ? "RISING" : signs.length && !strong.length ? "WEAKENING" : "HOLDING";
+  d.quality = { confidence: conf, state, signs, strengthSigns: strong, bounces: [...done, { extreme: test.extreme, peak: b.close, penetration: pen, testCloseMs: b.closeTimeMs }].slice(-6) };
+}
+
 // One completed bar of timeframe tf: memory tests + defense counters.
 function recordTests(z, tf, b, prev, config) {
   if (!prev) return;
@@ -75,6 +105,9 @@ function recordTests(z, tf, b, prev, config) {
   for (const [level, L] of levelsOf(z)) {
     const key = `${tf}|${level}`;
     const d = z.defense[key] ?? { side: null, count: 0, lastTestCloseMs: null, lastTestStartMs: null, resetAtMs: null };
+    // Bounce of the latest defended test: how far price moved away from its extreme since.
+    const lb = d.count > 0 ? d.quality?.bounces?.at(-1) : null;
+    if (lb && b.closeTimeMs > lb.testCloseMs) lb.peak = d.side === "BUYERS" ? Math.max(lb.peak, b.high) : Math.min(lb.peak, b.low);
     // Side the test comes from: the previous close; if that closed exactly AT the
     // level, the side this bar opened on; if it also opened at the level, the
     // previous bar's open (live fix: the real 06:30 B-high bar closed exactly at
@@ -94,13 +127,14 @@ function recordTests(z, tf, b, prev, config) {
       const defended = (test.fromSide === "BELOW" && test.winner === "SELLERS") || (test.fromSide === "ABOVE" && test.winner === "BUYERS");
       z.tests.push({ tf, level, price: L, fromSide: test.fromSide, winner: test.winner, defended, barStartMs: b.startMs, barCloseMs: b.closeTimeMs, extreme: test.extreme, close: b.close, speed, volume: vol });
       if (defended) {
-        if (d.side === test.winner) d.count += 1; else { d.side = test.winner; d.count = 1; }
+        if (d.side === test.winner && d.count > 0) d.count += 1; else { d.side = test.winner; d.count = 1; d.quality = freshQuality(); }
         d.lastTestCloseMs = b.closeTimeMs; d.lastTestStartMs = b.startMs; d.lastExtreme = test.extreme;
+        scoreTest(d, test, b, L, config);
       }
     }
     // Failed defense: a completed close through the level by the attackers resets it.
-    if (d.side === "SELLERS" && b.close > L && d.count > 0) { d.count = 0; d.resetAtMs = b.closeTimeMs; }
-    if (d.side === "BUYERS" && b.close < L && d.count > 0) { d.count = 0; d.resetAtMs = b.closeTimeMs; }
+    if (d.side === "SELLERS" && b.close > L && d.count > 0) { d.count = 0; d.resetAtMs = b.closeTimeMs; d.quality = freshQuality(); }
+    if (d.side === "BUYERS" && b.close < L && d.count > 0) { d.count = 0; d.resetAtMs = b.closeTimeMs; d.quality = freshQuality(); }
     z.defense[key] = d;
   }
   if (z.tests.length > config.zoneState.maxTestsPerZone) z.tests = z.tests.slice(-config.zoneState.maxTestsPerZone);
@@ -234,7 +268,9 @@ export function memoryLine(view, level, side, tf) {
   const d = view?.defense?.[`${tf}|${level}`];
   if (!d || d.side !== side || d.count <= 0) return null;
   const price = level === "MIDLINE" ? view.midline : level === "TOP" ? view.high : view.low;
-  return `${level.toLowerCase()} ${price} defended ${d.count}x on ${tf} by ${side.toLowerCase()}`;
+  const q = d.quality, sz = (q?.bounces ?? []).map((x) => Math.abs(x.peak - x.extreme));
+  const weak = q?.state === "WEAKENING" ? ` (defense weakening: ${q.signs.join(", ").toLowerCase().replace(/_/g, " ")}; bounces ${sz.join(" -> ")})` : "";
+  return `${level.toLowerCase()} ${price} defended ${d.count}x on ${tf} by ${side.toLowerCase()}${weak}`;
 }
 
 export default updateZoneState;

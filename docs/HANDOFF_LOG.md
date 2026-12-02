@@ -341,3 +341,12 @@ Newest at the bottom. One short entry per work session.
 - Sentinel PASS-WITH-NITS, fixes: Trader View moved to its own PR (branch `engine3-v7-traderview-20261202`); the gate also requires the call's Engine 26 candidate (v7 now publishes a `call` block frozen at the call); `[E3 V7 LIVE WARNING]` max 1/min; Engine 4 reading is a config option (`engine4Mode`, OWNER-OPEN, default last 2 completed 5m bars; spec reading = reaction bar + next). Owner to pick the Engine 4 reading.
 - Waits on: Sentinel on the exact SHA, owner merge OK, then the owner sets `ENGINE3_V7_LIVE_ENABLED=yes` in Render (rollback: `no`). Builder changed no env var and deployed nothing.
 
+
+## 2026-12-02 — Engine 3 Builder: v7 revision R1 (final), SHADOW (branch `engine3-v7-r1-20261202`)
+- Owner "program this" (15:18 AZ). Agreed by the owner, the Lead and Engine 3D (#446 7359234999 / 7360023056 / 7360078103).
+- Path B redesigned (no pivot; 5m + 2 new 1m bars, or an exceptional 2+ 1m run; fast-arrival block lifts once control holds beyond the midline). Engine 22 grade only (chop no longer reads it; rule 17 trend = Engine 22 Submicro, +1/-1/0). New `structure.js` = the v5 ladder (HH/HL/LH/LL, closes, range, overlap, wicks, weakening opposition, de-duplicated control, EMA10 travel as context); coverage map in `v7/README.md`. Rule 7 weakening vs invalidation, four views published apart. Near-midline A++ (% of width, EXACT/NEAR tags) + contested-midline read. Rule 3 defense quality (research hypothesis). EMA10 out of entry checks. New `fibSiren.js` (Engine 22 C targets x owner zone, in-process). Siren filter (a) two-sided midline (research, ON in shadow); filter (b) withdrawn by the Lead.
+- 5m midline pivots added after 10m (priority 10m): without them the Nov 30 08:30 exact pullback was missed at 3-4 min cadence.
+- Version `engine3.v7.shadow.v3`: state file cold-starts once (zone memory re-seeds from the 10m layer).
+- Tests: new `tests/engine3V7R1.test.js` (20); v7 suites 99/99; related suites: no new failures vs main.
+- Side task: PR #518 (`engine6-v7-gate-blockers-20261202`) carries Sentinel's 3 dropped live-switch protections.
+- Waits on: Sentinel on the exact SHA, owner decisions in the PR. No merge/deploy by Builder. Note: if `ENGINE3_V7_LIVE_ENABLED` is ON after a merge, R1 changes live PAPER behaviour.

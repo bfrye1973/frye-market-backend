@@ -4,11 +4,12 @@
 // bars are never visit evidence), plus the session zone memory from Part 3.
 //
 // Paths produce CANDIDATES, never directions (Part 5 decides):
-//   A  normal development: completed in-visit 5m structure (higher closes /
-//      higher lows, v5 heuristics) with net progress vs the pre-visit 5m ATR.
-//   B  momentum (rule 9): >= 2 completed directional 1m bars after the visit
-//      extreme, backed by the last completed in-visit 5m bar. Never one bar,
-//      never the arrival impulse itself (needs a reaction).
+//   A  normal development: completed in-visit 5m structure (v5 ladder, structure.js:
+//      higher closes + HH or HL) with net progress vs the pre-visit 5m ATR.
+//   B  momentum (rule 9, R1): one strong completed 5m bar + 2 distinct completed 1m
+//      bars after it with NEW progression (closing beyond its range), or an
+//      exceptional 2+ completed 1m run (stronger values). Never one bar. No pivot /
+//      pullback needed. Holds beyond the midline inside the zone.
 //   C  pullback / retest:
 //      MIDLINE_HOLD     rule 7: a completed 10m bar wicks to/through the midline
 //                       band from the trade side and closes back on it, confirmed
@@ -17,14 +18,17 @@
 //                       zone memory), latest test in this visit
 //      EDGE_HOLD / BREAK_RETEST: a completed 5m bar from outside tests the edge
 //                       and closes back outside (rule 5 break-retest allowed)
-// Blocks: chop (rule 10) and a fast arrival in the call direction (rule 21) and a
-// rejected push (rule 6) suppress A and B only. A zone broken against a LONG
+// Blocks: chop (rule 10), a rejected push (rule 6) and a fast arrival in the call
+// direction (rule 21) suppress A and B only. R1: the fast-arrival block lifts once
+// control has developed (higher lows + higher closes held beyond the midline inside
+// the zone); fast arrival -> rejection stays rule 19. Chop never depends on Engine 22. A zone broken against a LONG
 // (or SHORT) switches off the midline candidates against the break (rule 5).
 // Rule 19 is recognised here: a fast run into the rejection bar itself + violent midline rejection.
 // SHORT = LONG on mirrored prices, so the logic is symmetric by construction.
 // Each fact has one id (family|direction|tf|bar close) in one ledger.
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
+import { readStructure, readLadder } from "./structure.js";
 
 const round = (x) => (Number.isFinite(x) ? Math.round(x * 1e6) / 1e6 : null);
 const SIDE = { LONG: "BUYERS", SHORT: "SELLERS" };
@@ -58,7 +62,7 @@ function arrivalOf(bars1m, visit, atr, cfg) {
   return { speed: fast ? "FAST" : "SLOW", direction: net > 0 ? "UP" : net < 0 ? "DOWN" : null, netPoints: round(net), atr };
 }
 
-function chopOf(v1, v5, atr, g, medianRange5m, correction, cfg) {
+function chopOf(v1, v5, atr, g, medianRange5m, cfg) {
   const w = v1.slice(-cfg.chopWindowBars1m);
   let chop = false, why = null;
   if (w.length >= cfg.chopWindowBars1m) {
@@ -70,8 +74,7 @@ function chopOf(v1, v5, atr, g, medianRange5m, correction, cfg) {
       if (sgn !== 0) prev = sgn;
     }
     const maxNet = atr !== null ? cfg.chopMaxNetAtr * atr : 0.08 * g.width;
-    const minChanges = correction ? cfg.correctionChopMinDirectionChanges : cfg.chopMinDirectionChanges;
-    if (net <= maxNet && changes >= minChanges) { chop = true; why = correction ? "OVERLAPPING_1M_IN_CORRECTION" : "OVERLAPPING_1M"; }
+    if (net <= maxNet && changes >= cfg.chopMinDirectionChanges) { chop = true; why = "OVERLAPPING_1M"; }
   }
   const last5 = v5.at(-1);
   if (!chop && last5 && medianRange5m && range(last5) >= cfg.hugeTwoWayRangeMult * medianRange5m &&
@@ -80,42 +83,63 @@ function chopOf(v1, v5, atr, g, medianRange5m, correction, cfg) {
 }
 
 // ---- LONG-view detectors (SHORT runs them on mirrored bars) ----------------
-function pathA(v5, atr5, g, cfg) {
+function pathA(v5, atr5, g, cfg, config) {
   if (v5.length < cfg.pathAMin5mBars) return null;
-  const w = v5.slice(-cfg.pathAWindow5mBars);
-  let hc = 0, hl = 0;
-  for (let i = 1; i < w.length; i++) { if (w[i].close > w[i - 1].close) hc++; if (w[i].low > w[i - 1].low) hl++; }
-  const pairs = w.length - 1, net = w.at(-1).close - w[0].open;
+  const w = v5.slice(-config.structure.momentumWindow5mBars);
+  const net = w.at(-1).close - w[0].open;
   const minNet = atr5 !== null ? cfg.pathAMinNetAtr5m * atr5 : 0.1 * g.width;
-  if (hc / pairs < cfg.pathACloseProgression || hl / pairs < cfg.pathAStructureProgression || net < minNet) return null;
+  if (!readStructure(w, config).upProgress || net < minNet) return null;
   return { path: "A", subtype: "NORMAL_DEVELOPMENT", tf: "5m", anchor: Math.min(...w.map((b) => b.low)),
     facts: [{ family: "CONTROL_5M", tf: "5m", barCloseMs: w.at(-1).closeTimeMs }] };
 }
 
-function pathB(v1, v5, atr, approach, cfg) {
-  if (atr === null || !v1.length) return null;
-  let p = 0;
-  for (let i = 0; i < v1.length; i++) if (v1[i].low <= v1[p].low) p = i;
-  if (!(approach === "ABOVE" || p >= cfg.momentumMinPreBars)) return null; // a reaction, not the arrival impulse
-  const piv = v1[p], post = v1.slice(p + 1);
-  if (post.length < cfg.momentumMinBars || post.length > cfg.momentumMaxBarsAfterPivot) return null;
-  const dirBars = post.filter((b) => range(b) > 0 && body(b) > 0 && body(b) / range(b) >= cfg.momentumMinBodyToRange && closeLoc(b) >= cfg.momentumMinCloseLocation);
-  if (dirBars.length < cfg.momentumMinBars || dirBars.length / post.length < cfg.momentumMinDirectionalShare) return null;
-  const last = post.at(-1);
-  if (last.close - piv.low < cfg.momentumMinNetAtr * atr || !(last.close > piv.high)) return null;
-  let len = 0, prev = post[0].open;
-  for (const b of post) { len += Math.abs(b.close - prev); prev = b.close; }
-  if (len <= 0 || (last.close - post[0].open) / len < cfg.momentumMinEfficiency) return null;
-  if (cfg.momentumNeeds5mBacking) {
-    const b5 = v5.at(-1);
-    if (!b5 || b5.closeTimeMs <= piv.startMs || !(b5.close > b5.open)) return null; // never 1m alone
+const strongBar = (b, minBody, minLoc) => range(b) > 0 && body(b) > 0 && body(b) / range(b) >= minBody && closeLoc(b) >= minLoc;
+const progresses = (xs, hh = false) => xs.every((b, i) => i === 0 || (b.close > xs[i - 1].close && b.low > xs[i - 1].low && (!hh || b.high > xs[i - 1].high)));
+const efficiency = (xs, from) => { let len = 0, prev = from; for (const b of xs) { len += Math.abs(b.close - prev); prev = b.close; } return len > 0 ? (xs.at(-1).close - from) / len : 0; };
+
+// R1 Path B (LONG view). Holds beyond the midline inside the zone; later bars must hold the run.
+function pathB(v1, v5, atr1, atr5, g, cfg) {
+  const last = v1.at(-1);
+  if (!last || atr1 === null || !(last.close > g.midline && last.close <= g.high)) return null;
+  const holds = (run) => v1.filter((b) => b.startMs > run.at(-1).startMs).every((b) => b.close >= run[0].close);
+  // Normal: one strong completed 5m bar + the 2 distinct completed 1m bars right after it (never nested
+  // in it), each a higher close + higher low, the 2nd closing beyond the 5m range (NEW progression).
+  for (const b5 of v5.slice(-2).reverse()) {
+    const minDisp = atr5 !== null ? cfg.momentumMin5mDisplacementAtr * atr5 : 0.1 * g.width; // same fallback as path A
+    if (!strongBar(b5, cfg.momentumMinBodyToRange, cfg.momentumMinCloseLocation) || body(b5) < minDisp) continue;
+    const two = v1.filter((b) => b.startMs >= b5.closeTimeMs).slice(0, cfg.momentumMinBars);
+    if (two.length < cfg.momentumMinBars || !two.every((b) => body(b) > 0) || !progresses(two) || two[0].close <= b5.close || two.at(-1).close <= b5.high) continue;
+    if (efficiency(two, b5.close) < cfg.momentumMinEfficiency || !holds(two)) continue;
+    return { path: "B", subtype: "MOMENTUM", mode: "5M_PLUS_2X1M", tf: "5m", anchor: b5.low,
+      facts: [{ family: "MOMENTUM_5M", tf: "5m", barCloseMs: b5.closeTimeMs }, ...two.map((b) => ({ family: "MOMENTUM_1M", tf: "1m", barCloseMs: b.closeTimeMs }))] };
   }
-  return { path: "B", subtype: "MOMENTUM", tf: "1m", anchor: piv.low,
-    facts: dirBars.map((b) => ({ family: "MOMENTUM_1M", tf: "1m", barCloseMs: b.closeTimeMs })) };
+  // Exceptional (owner-open): 2+ completed 1m bars, may qualify before the next 5m close, stronger values:
+  // HH + HL + HC every bar, strong bodies closing near the high, efficient, real displacement vs the frozen ATR.
+  if (!cfg.exceptional1mEnabled) return null;
+  const recent = v1.slice(-5);
+  for (let end = recent.length; end >= cfg.exceptionalMin1mBars; end--) {
+    for (let start = 0; start <= end - cfg.exceptionalMin1mBars; start++) {
+      const run = recent.slice(start, end);
+      if (!run.every((b) => strongBar(b, cfg.exceptionalMinBodyToRange, cfg.exceptionalMinCloseLocation)) || !progresses(run, true)) continue;
+      if (run.at(-1).close - run[0].open < cfg.exceptionalMinNetAtr * atr1 || efficiency(run, run[0].open) < cfg.exceptionalMinEfficiency || !holds(run)) continue;
+      return { path: "B", subtype: "MOMENTUM", mode: "EXCEPTIONAL_1M", tf: "1m", anchor: run[0].low,
+        facts: run.map((b) => ({ family: "MOMENTUM_1M_EXCEPTIONAL", tf: "1m", barCloseMs: b.closeTimeMs })) };
+    }
+  }
+  return null;
+}
+
+// Fast arrival -> sustained control (LONG view): the last N completed 1m bars close beyond the midline
+// inside the zone with higher lows and higher closes. Lifts the rule 21 block in the arrival direction.
+function sustainedControl(v1, g, cfg, config) {
+  const w = v1.slice(-cfg.sustainedControlBars1m);
+  if (w.length < cfg.sustainedControlBars1m || !w.every((b) => b.close > g.midline && b.close <= g.high)) return false;
+  const s = readStructure(w, config);
+  return s.hl / s.pairs >= cfg.sustainedControlMinShare && s.hc / s.pairs >= cfg.sustainedControlMinShare;
 }
 
 function midlineHold(vt, v5, g, approach, defenseOk, tf, cfg, tol) {
-  const mid = g.midline, hb = g.midlineHalfBand;
+  const mid = g.midline, hb = cfg.nearMidlineMaxPctOfWidth * g.width;
   let best = null;
   for (let i = 0; i < vt.length; i++) {
     const b = vt[i];
@@ -135,11 +159,15 @@ function midlineHold(vt, v5, g, approach, defenseOk, tf, cfg, tol) {
       .sort((x, y) => x.closeTimeMs - y.closeTimeMs)[0];
     const response = Boolean(r);
     const defense = defenseOk(b.closeTimeMs);
-    if (!response && !defense) continue;
+    // R1 near-midline: a pivot that stayed above the midline (beyond the touch tolerance) is MIDLINE_NEAR and
+    // needs renewed control (a response bar that failed to let the opposite side progress), never memory alone.
+    const touch = b.low <= mid + tol ? "EXACT" : "NEAR";
+    if (!response && (!defense || touch === "NEAR")) continue;
     const facts = [{ family: "MIDLINE_HOLD", tf, barCloseMs: b.closeTimeMs }];
     if (response) facts.push({ family: "RESPONSE", tf, barCloseMs: r.closeTimeMs });
     if (defense) facts.push({ family: "DEFENSE", tf: defense.tf, barCloseMs: defense.lastTestCloseMs });
-    const cand = { path: "C", subtype: "MIDLINE_HOLD", tf, level: "MIDLINE", anchor: b.low, facts, confirmedBy: response ? "RESPONSE_BAR" : "REPEATED_DEFENSE" };
+    const cand = { path: "C", subtype: "MIDLINE_HOLD", tf, level: "MIDLINE", anchor: b.low, facts, confirmedBy: response ? "RESPONSE_BAR" : "REPEATED_DEFENSE",
+      midlineTouch: touch, midlineDistancePctOfWidth: round(Math.max(0, b.low - mid) / g.width) };
     // The real rejection pivot is the bar that went deepest toward / through the
     // midline (ties: the latest). A bar that only reached the band edge never wins
     // over one that reached the midline, and it is never the cancel anchor then.
@@ -191,7 +219,8 @@ function reversal19(vt, b1v, g, atr, tf, cfg, back, tol) {
 function finalize(dir, c, extra = {}) {
   const facts = c.facts.map((f) => ({ ...f, direction: dir, id: `${f.family}|${dir}|${f.tf}|${f.barCloseMs}` }));
   const t = facts.map((f) => f.barCloseMs);
-  return { direction: dir, path: c.path, subtype: c.subtype, tf: c.tf, level: c.level ?? null,
+  return { direction: dir, path: c.path, subtype: c.subtype, mode: c.mode ?? null, tf: c.tf, level: c.level ?? null,
+    midlineTouch: c.midlineTouch ?? null, midlineDistancePctOfWidth: c.midlineDistancePctOfWidth ?? null,
     anchor: round(dir === "LONG" ? c.anchor : -c.anchor), facts, confirmedBy: c.confirmedBy ?? null,
     earliestEvidenceCloseMs: Math.min(...t), latestEvidenceCloseMs: Math.max(...t), ...extra };
 }
@@ -201,7 +230,8 @@ export function buildEvidence({
   engine22 = null, frozen = null, config = ENGINE3_V7_CONFIG,
 } = {}) {
   const cfg = config.evidence, zc = config.zoneState;
-  const empty = { candidates: { LONG: [], SHORT: [] }, ledger: [], arrival: { speed: "UNKNOWN" }, chop: { chop: false }, rule19: { LONG: null, SHORT: null }, blocks: {}, latestBarCloseMs: null };
+  const empty = { candidates: { LONG: [], SHORT: [] }, ledger: [], arrival: { speed: "UNKNOWN" }, chop: { chop: false }, rule19: { LONG: null, SHORT: null }, blocks: {}, latestBarCloseMs: null,
+    ladder: null, observedControl: { side: "NONE", tf: null } };
   if (!g || !visit?.active || !Number.isFinite(now)) return empty;
   const inVisit = (b) => b.startMs >= visit.startedAtMs && b.closeTimeMs <= now;
   const v1 = bars1m.filter(inVisit), v5 = bars5m.filter(inVisit), v10 = bars10m.filter(inVisit);
@@ -213,17 +243,28 @@ export function buildEvidence({
   const arrivalDone = now >= visit.startedAtMs + 3 * 60000;
   const arrival = fz.arrival ?? arrivalOf(bars1m, { ...visit, zoneWidth: g.width }, atr1, cfg);
   const frozenNext = { visitId: visit.visitId, atr1, atr5, arrival: fz.arrival ?? (arrivalDone ? arrival : null) };
-  const correction = engine22?.available === true && engine22.phase === "CORRECTION";
-  const chop = chopOf(v1, v5, atr1, g, zone?.medianRange5m ?? null, correction, cfg);
+  // Chop never reads Engine 22 (R1: Engine 22 is grade only; `engine22` is not used in this part).
+  const chop = chopOf(v1, v5, atr1, g, zone?.medianRange5m ?? null, cfg);
+  const ladder = readLadder({ v1, v5, v10, config });
   const tfBars = { "5m": v5, "10m": v10 };
 
   // Rule 6: an unresolved rejected push blocks A/B in the push direction.
   const rej = zone?.rejection;
   const rejActive = rej && !bars5m.some((b) => b.closeTimeMs > rej.atMs && b.closeTimeMs <= now && (rej.direction === "UP" ? b.close > rej.edge : b.close < rej.edge));
   const brk = zone?.brk ?? null; // includes a reclaimed break still waiting for the rule 5 retest
+  // Contested midline: repeated 5m closes across it, or both sides defended it this visit (two-sided).
+  let crosses = 0, prevSide = 0;
+  for (const b of v5.slice(-cfg.midlineContestedWindow5mBars)) {
+    const sd = Math.sign(b.close - g.midline);
+    if (sd !== 0 && prevSide !== 0 && sd !== prevSide) crosses++;
+    if (sd !== 0) prevSide = sd;
+  }
+  const defendedBy = new Set((zone?.tests ?? []).filter((t) => t.level === "MIDLINE" && t.defended && t.barStartMs >= visit.startedAtMs).map((t) => t.winner));
+  const midline = { crosses5m: crosses, twoSidedDefense: defendedBy.size === 2, contested: crosses >= cfg.midlineContestedCrosses5m || defendedBy.size === 2 };
+  const sustained = { LONG: sustainedControl(v1, g, cfg, config), SHORT: sustainedControl(v1.map(flipBar), flipG(g), cfg, config) };
   const blocks = {
-    LONG: { chop: chop.chop, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", rejectedPush: Boolean(rejActive && rej.direction === "UP"), midlineOffBrokenAgainst: brk?.direction === "DOWN" },
-    SHORT: { chop: chop.chop, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", rejectedPush: Boolean(rejActive && rej.direction === "DOWN"), midlineOffBrokenAgainst: brk?.direction === "UP" },
+    LONG: { chop: chop.chop, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, rejectedPush: Boolean(rejActive && rej.direction === "UP"), midlineOffBrokenAgainst: brk?.direction === "DOWN" },
+    SHORT: { chop: chop.chop, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, rejectedPush: Boolean(rejActive && rej.direction === "DOWN"), midlineOffBrokenAgainst: brk?.direction === "UP" },
   };
 
   const candidates = { LONG: [], SHORT: [] };
@@ -234,13 +275,14 @@ export function buildEvidence({
     const fb = (xs) => (L ? xs : xs.map(flipBar));
     const approach = L ? visit.approachSide : flipSide(visit.approachSide);
     const bl = blocks[dir];
-    const abBlocked = bl.chop || bl.fastArrival || bl.rejectedPush;
+    const abBlocked = bl.chop || (bl.fastArrival && !bl.controlDeveloped) || bl.rejectedPush;
     // Repeated-defense lookup for this side (from zone memory, rule 8).
     const defenseAt = (level, sinceMs = null) => {
       let best = null;
       for (const tf of cfg.defenseTimeframes) {
         const d = zone?.defense?.[`${tf}|${level}`];
         if (!d || d.side !== SIDE[dir] || d.count < cfg.defenseMinTests) continue;
+        if ((d.quality?.confidence ?? 1) < zc.defenseMinConfidence) continue; // rule 3 quality: a wearing-out defense no longer qualifies
         if (d.lastTestStartMs < visit.startedAtMs || now - d.lastTestCloseMs > cfg.defenseMaxAgeMs) continue;
         if (sinceMs !== null && d.lastTestCloseMs < sinceMs) continue;
         if (!best || d.count > best.count) best = { ...d, tf, level };
@@ -249,20 +291,20 @@ export function buildEvidence({
     };
 
     if (!abBlocked) {
-      const a = pathA(fb(v5), L ? atr5 : atr5, gv, cfg);
+      const a = pathA(fb(v5), atr5, gv, cfg, config);
       if (a) candidates[dir].push(finalize(dir, a));
-      const b = pathB(fb(v1), fb(v5), atr1, approach, cfg);
+      const b = pathB(fb(v1), fb(v5), atr1, atr5, gv, cfg);
       if (b) candidates[dir].push(finalize(dir, b));
     }
     if (L || config.decision.shortMidlineMirror) {
       for (const tf of cfg.midlineHoldTimeframes) {
-        if (bl.midlineOffBrokenAgainst) break;
+        if (bl.midlineOffBrokenAgainst || midline.contested) break;
         const m = midlineHold(fb(tfBars[tf] ?? []), fb(v5), gv, approach, (since) => defenseAt("MIDLINE", since), tf, cfg, zc.touchTolPts);
-        if (m) candidates[dir].push(finalize(dir, m));
+        if (m) { candidates[dir].push(finalize(dir, m)); break; } // first timeframe in priority order wins
       }
     }
     for (const level of ["MIDLINE", "TOP", "BOTTOM"]) {
-      if (level === "MIDLINE" && bl.midlineOffBrokenAgainst) continue;
+      if (level === "MIDLINE" && (bl.midlineOffBrokenAgainst || midline.contested)) continue;
       const d = defenseAt(level);
       if (!d) continue;
       const lp = level === "MIDLINE" ? g.midline : level === "TOP" ? g.high : g.low;
@@ -281,7 +323,7 @@ export function buildEvidence({
         rule19[dir] = { direction: dir, cancels: L ? "SHORT" : "LONG", ...r, extreme: round(L ? r.extreme : -r.extreme) };
       }
     }
-    if (rule19[dir]?.holdConfirmedCloseMs) {
+    if (rule19[dir]?.holdConfirmedCloseMs && !midline.contested) {
       candidates[dir].push(finalize(dir, { path: "C", subtype: "FAST_REVERSAL", tf: rule19[dir].tf, level: "MIDLINE", anchor: L ? rule19[dir].extreme : -rule19[dir].extreme,
         facts: [{ family: "REVERSAL_19", tf: rule19[dir].tf, barCloseMs: rule19[dir].rejectionCloseMs }, { family: "REVERSAL_19_HOLD", tf: rule19[dir].tf, barCloseMs: rule19[dir].holdConfirmedCloseMs }] }, { fastFlip: true }));
     }
@@ -295,7 +337,7 @@ export function buildEvidence({
   return {
     candidates,
     ledger: [...ledger.values()].sort((a, b) => a.barCloseMs - b.barCloseMs || a.id.localeCompare(b.id)),
-    arrival, chop, rule19, blocks,
+    arrival, chop, rule19, blocks, ladder, observedControl: ladder.observedControl, midline,
     atr1m: atr1, atr5m: atr5, frozen: frozenNext,
     visitBars: { "1m": v1.length, "5m": v5.length, "10m": v10.length },
     latestBarCloseMs: v1.length ? v1.at(-1).closeTimeMs : null,

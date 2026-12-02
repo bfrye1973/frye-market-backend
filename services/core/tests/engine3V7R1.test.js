@@ -1,0 +1,399 @@
+// Engine 3 v7 R1 (final revision) tests. SYNTHETIC fixtures only (tests/engine3V7R1.fixtures.js,
+// tests/engine3V7.fixtures.js). Rule checks, not backtest results. Missed opportunities are tested as hard
+// as bad signals: every "caught" case runs every minute AND at production cadence (120-bar windows, 3-4 min).
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+import * as F from "./engine3V7.fixtures.js";
+import * as R from "./engine3V7R1.fixtures.js";
+import { ENGINE3_V7_CONFIG } from "../logic/engine3/v7/engine3V7Config.js";
+import { buildEngine3V7 } from "../logic/engine3/v7/runEngine3V7.js";
+import { zoneGeometry } from "../logic/engine3/v7/location.js";
+import { updateZoneState } from "../logic/engine3/v7/zoneState.js";
+import { buildEvidence } from "../logic/engine3/v7/evidence.js";
+import { decide, normalizeEngine22Submicro } from "../logic/engine3/v7/decision.js";
+import { checkEntry } from "../logic/engine3/v7/entryChecks.js";
+import { readStructure } from "../logic/engine3/v7/structure.js";
+import { normalizeEngine22Fib, buildFibSiren } from "../logic/engine3/v7/fibSiren.js";
+import { evaluateEngine3V7LiveGate } from "../logic/engine6/engine3V7LiveGate.js";
+
+const { az, M } = F;
+const isCall = (o) => o.direction === "LONG" || o.direction === "SHORT";
+const PROD = [{ step: 3, shift: 0, secs: 30 }, { step: 3, shift: 1, secs: 50 }, { step: 4, shift: 0, secs: 15 }, { step: 4, shift: 2, secs: 40 }, { step: 3, shift: 2, secs: 5 }];
+function walkDay(fixture, zone, from, to, opts = {}) {
+  const { shiftMin = 0, mirror = null, ...rest } = opts;
+  const { t0, b1 } = fixture();
+  const day = new Date(t0 - 7 * 3600000).toISOString().slice(0, 10);
+  const i = (hh) => { let ms = az(day, hh); if (ms < t0) ms += 86400000; return Math.round((ms - t0) / M); };
+  return { t0, b1, ...F.walk({ b1: mirror === null ? b1 : F.mirrorBars(b1, mirror), t0, from: i(from) + shiftMin, to: i(to), zone, ...rest }) };
+}
+const runs = (fn) => [["1m", fn({})], ...PROD.map((p) => [`prod step ${p.step} shift ${p.shift}`, fn({ window: 120, step: p.step, shiftMin: p.shift, secs: p.secs })])];
+const brief = (outs) => outs.filter(isCall).slice(0, 3).map(F.brief).join(" | ");
+
+// ------------------------------------------------------------ 1. Path B
+test("Path B: a powerful initial move through the zone is caught with NO pullback (higher lows + closes held above the midline inside the zone)", () => {
+  for (const [label, r] of runs((o) => walkDay(R.powerfulMoveUp, R.ZB, "06:55", "07:39", o))) {
+    const first = r.outs.find(isCall);
+    assert.ok(first, `${label}: missed (no call)`);
+    assert.equal(first.direction, "LONG", label);
+    assert.equal(first.path, "B", `${label}: ${F.brief(first)}`);
+    assert.ok(first.hhmm <= "07:24", `${label}: late ${first.hhmm}`); // control developed 07:14; 2 cycles at 3-4 min cadence
+    assert.ok(first.location.price > R.ZB.midline && first.location.price <= R.ZB.high, label);
+    assert.ok(r.outs.some((o) => o.direction === "LONG" && o.entryOk === "yes"), `${label}: never entry OK`);
+    assert.ok(r.outs.every((o) => o.direction !== "SHORT"), label);
+    assert.equal(first.evidence.blocks.LONG.fastArrival, true, "it arrived fast");
+    assert.equal(first.evidence.blocks.LONG.controlDeveloped, true, "the arrival block lifted once control developed");
+  }
+  // Mirror: SHORT through the zone from above.
+  for (const [label, r] of runs((o) => walkDay(R.powerfulMoveUp, R.ZB, "06:55", "07:39", { ...o, mirror: R.ZB.midline }))) {
+    const first = r.outs.find(isCall);
+    assert.ok(first && first.direction === "SHORT" && first.path === "B" && first.hhmm <= "07:24", `${label}: ${first ? F.brief(first) : "missed"}`);
+  }
+});
+
+test("Path B evidence: 1 strong 5m + 2 distinct NEW 1m bars, or an exceptional 2+ 1m run; never one 1m bar; a forming bar is observation only", () => {
+  const g = zoneGeometry(R.ZB);
+  const T0 = Date.parse("2026-11-04T14:00:00Z");
+  const bar = (i, o, c, w = 0.25) => ({ startMs: T0 + i * M, closeTimeMs: T0 + (i + 1) * M, open: o, high: Math.max(o, c) + w, low: Math.min(o, c) - w, close: c, volume: 100 });
+  const pre = Array.from({ length: 30 }, (_, i) => bar(i, 7021 + (i % 2), 7021 + ((i + 1) % 2), 0.25)); // quiet, atr1 ~1.5
+  const visit = { active: true, visitId: "V", startedAtMs: T0 + 30 * M, approachSide: "BELOW" };
+  const ev = (b1, now) => buildEvidence({ g, visit, zone: { defense: {}, tests: [] }, bars1m: b1, bars5m: [], bars10m: [], price: b1.at(-1).close, now });
+  const inVisit = [bar(30, 7021.5, 7022), bar(31, 7022, 7022.5)];
+  const strong1 = bar(32, 7022.5, 7026.5, 0.25), strong2 = bar(33, 7026.5, 7030.5, 0.25);
+  const one = ev([...pre, ...inVisit, strong1], T0 + 33 * M + 10000);
+  assert.ok(!one.candidates.LONG.some((c) => c.path === "B"), "one 1m bar is never momentum");
+  const two = ev([...pre, ...inVisit, strong1, strong2], T0 + 34 * M + 10000);
+  const b = two.candidates.LONG.find((c) => c.path === "B");
+  assert.ok(b, "2 exceptional completed 1m bars qualify before the next 5m close");
+  assert.equal(b.mode, "EXCEPTIONAL_1M");
+  // The same two bars with the 2nd still forming at `now`: never evidence.
+  const forming = ev([...pre, ...inVisit, strong1, strong2], T0 + 33 * M + 30000);
+  assert.ok(!forming.candidates.LONG.some((c) => c.path === "B"), "a forming bar is not evidence");
+  // Exceptional values are stronger than normal ones (labelled in config).
+  const e = ENGINE3_V7_CONFIG.evidence;
+  assert.ok(e.exceptionalMinBodyToRange > e.momentumMinBodyToRange && e.exceptionalMinCloseLocation > e.momentumMinCloseLocation && e.exceptionalMinEfficiency > e.momentumMinEfficiency);
+  // The pipeline publishes a forming 1m bar as observation only.
+  const { t0, b1 } = R.powerfulMoveUp();
+  const now = t0 + 130 * M + 20000;
+  const out = buildEngine3V7({ engine26LocationCandidate: F.candidate(R.ZB), engine26ReactionHandoff: F.handoff(), bars1m: b1, bars5m: F.to5m(b1), evaluationTimeMs: now }).output;
+  assert.equal(out.observation1m.observationOnly, true);
+});
+
+test("fast arrival -> rejection: no chase, never SHORT; rule 19 reversal (LONG) instead", () => {
+  for (const [label, r] of runs((o) => walkDay(R.fastArrivalRejected, R.ZB, "06:55", "07:21", o))) {
+    assert.ok(r.outs.every((o) => o.direction !== "SHORT"), `${label}: ${brief(r.outs)}`);
+    const l = r.outs.find(isCall);
+    assert.ok(l && l.direction === "LONG", `${label}: the rejection is caught (${l ? F.brief(l) : "missed"})`);
+  }
+});
+
+// ------------------------------------------------------------ 2. Engine 22 grade only
+test("Engine 22 present vs absent changes only the grade, never the direction (incl. a CORRECTION feed that used to change chop)", () => {
+  const feeds = [
+    null,
+    (now) => ({ asOfMs: now, phase: "CORRECTION", wave: "B", waveDirection: "UP", expectedNextDirection: null, waveEnd: null }),
+    (now) => ({ asOfMs: now, phase: "CORRECTION", wave: "C", waveDirection: "DOWN", expectedNextDirection: "DOWN", waveEnd: null }),
+    (now) => ({ asOfMs: now, phase: "TREND", wave: "3", waveDirection: "UP", expectedNextDirection: "UP", waveEnd: null }),
+    (now) => ({ asOfMs: now, phase: "TREND", wave: "3", waveDirection: "DOWN", expectedNextDirection: "DOWN", waveEnd: null }),
+  ];
+  const cases = [
+    [F.case001, F.DEC2, "05:50", "08:20"], [F.nov30, F.NOV30, "03:55", "07:28"], [F.nov25Winner, F.NOV25W, "10:30", "11:40"],
+    [F.dec1TopHold, F.DEC1, "07:58", "08:34"], [R.midlineConsolidation, R.ZB, "06:58", "08:07"], [R.powerfulMoveUp, R.ZB, "06:55", "07:39"],
+    [R.nov30ThreePullbacks, R.NOV30Z, "04:30", "09:00"],
+  ];
+  for (const [fx, zone, a, b] of cases) {
+    const base = walkDay(fx, zone, a, b).outs.map((o) => o.direction);
+    for (const f of feeds.slice(1)) {
+      const outs = walkDay(fx, zone, a, b, { extra: (k, now) => ({ engine22Submicro: f(now) }) }).outs;
+      assert.deepEqual(outs.map((o) => o.direction), base, `${fx.name}: direction changed with Engine 22`);
+      assert.ok(outs.every((o) => !o.entry?.blockers?.some((x) => /ENGINE22|TREND/.test(x.code))), `${fx.name}: Engine 22 blocked`);
+    }
+  }
+  // Chop never reads Engine 22: the config has no correction chop value any more.
+  assert.equal(ENGINE3_V7_CONFIG.evidence.correctionChopMinDirectionChanges, undefined);
+});
+
+test("rule 17 trend = Engine 22 Submicro, grade only: agree +1, disagree -1, unknown 0, never blocks; not stacked on a wave-end raise", () => {
+  const G = zoneGeometry({ low: 7000, high: 7040 });
+  const T = Date.parse("2026-11-03T15:00:00Z");
+  const cand = { direction: "LONG", path: "C", subtype: "REPEATED_DEFENSE", tf: "10m", level: "TOP", anchor: 6990, facts: [{ id: "x" }], latestEvidenceCloseMs: T, earliestEvidenceCloseMs: T };
+  const go = (e22) => {
+    const args = (prior, t) => ({ prior, visit: { active: true, visitId: "V", startedAtMs: T - 60 * M, approachSide: "BELOW", newBarCloseMs: t }, location: { zone: G, price: 7024, position: "TOP_HALF", priceInZoneOrBand: true, engine26WatchSide: "NEUTRAL" },
+      zone: { defense: {} }, evidence: { candidates: { LONG: [cand], SHORT: [] }, rule19: {}, blocks: {}, chop: { chop: false } }, engine22: e22, bars5m: [], price: 7024, now: t + 30000 });
+    const a = decide(args(null, T));
+    return decide(args(a.state, T + M));
+  };
+  assert.equal(go(null).grade, "A");
+  assert.equal(go({ available: true, phase: "TREND", trendDirection: "UP" }).grade, "A++");
+  assert.equal(go({ available: true, phase: "TREND", trendDirection: "DOWN" }).grade, "B");
+  assert.equal(go({ available: true, phase: "CORRECTION", trendDirection: null }).grade, "A");
+  // Wave end at the zone + the same expected direction: +1 once, not twice.
+  const w = go({ available: true, phase: "CORRECTION", expectedNextDirection: "UP", trendDirection: "UP", waveEnd: { price: 7002, wave: "C" } });
+  assert.equal(w.grade, "A++"); assert.equal(w.gradeNotes.filter((n) => /Engine 22/.test(n)).length, 1);
+  // In-process card: C down after a known B = trend DOWN.
+  const n = normalizeEngine22Submicro({ engine22Submicro: { asOfMs: T, phase: "CORRECTION", expectedNextDirection: "DOWN" }, now: T });
+  assert.equal(n.trendDirection, "DOWN");
+});
+
+// ------------------------------------------------------------ 3. ladder / coverage map
+test("v5 ladder (structure.js): HH/HL/LH/LL, close progression, range expansion/contraction, overlap/compression, wick rejection, weakening opposition, de-duplicated control", () => {
+  const t = Date.parse("2026-11-03T15:00:00Z");
+  const b = (i, o, h, l, c) => ({ startMs: t + i * 300000, closeTimeMs: t + (i + 1) * 300000, open: o, high: h, low: l, close: c });
+  const up = [b(0, 10, 11, 9, 10.8), b(1, 10.8, 12.5, 10.5, 12.3), b(2, 12.3, 14.5, 12.1, 14.3), b(3, 14.3, 17, 14.2, 16.8), b(4, 16.8, 20, 16.7, 19.8)];
+  const s = readStructure(up);
+  assert.equal(s.upProgress, true); assert.equal(s.hh, 4); assert.equal(s.hl, 4); assert.equal(s.hc, 4);
+  assert.equal(s.expansion, true); assert.equal(s.lowOverlap, true);
+  assert.equal(s.control.side, "BUYERS"); assert.equal(s.control.strong, true);
+  const tight = [b(0, 10, 14, 8, 11), b(1, 11, 13, 9, 10), b(2, 10, 11.5, 9.5, 10.5), b(3, 10.5, 11, 10, 10.2), b(4, 10.2, 10.8, 10.1, 10.4)];
+  const c = readStructure(tight);
+  assert.equal(c.compression, true); assert.equal(c.upProgress, false); assert.equal(c.downProgress, false);
+  assert.notEqual(c.control.side, "BUYERS"); assert.notEqual(c.control.side, "SELLERS");
+  // Each family scores once (cap 100) however many bars repeat it.
+  assert.ok(s.control.buyers <= 100 && new Set(s.control.buyerFamilies).size === s.control.buyerFamilies.length);
+  const v = ENGINE3_V7_CONFIG.structure;
+  assert.deepEqual([v.momentumWindow5mBars, v.contactWindow5mBars, v.directionalCloseShare, v.structuralShare, v.rangeExpansionRatio, v.rangeContractionRatio, v.heavyOverlap, v.lowOverlap, v.controlMinScore, v.controlMinAdvantage, v.controlStrongScore],
+    [5, 8, 0.67, 0.5, 1.15, 0.85, 0.6, 0.3, 55, 15, 75], "v5 pre-registered starting values");
+});
+
+test("README v5 -> v7 coverage map: every item names a function that exists in v7", () => {
+  const dir = new URL("../logic/engine3/v7/", import.meta.url);
+  const readme = fs.readFileSync(new URL("README.md", dir), "utf8");
+  const code = fs.readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => [f, fs.readFileSync(new URL(f, dir), "utf8")]);
+  const section = readme.slice(readme.indexOf("## v5 -> v7 coverage map"));
+  for (const item of ["HH/HL", "LH/LL", "close progression", "range expansion", "buyer/seller control", "weakening opposition", "compression", "wick rejection", "sweep", "follow-through", "structural invalidation", "conviction", "EMA10 travel"]) {
+    assert.ok(section.toLowerCase().includes(item.toLowerCase()), `coverage map misses ${item}`);
+  }
+  for (const m of section.matchAll(/`([a-zA-Z0-9]+\.js) : ([a-zA-Z0-9]+)/g)) {
+    const src = code.find(([f]) => f === m[1]);
+    assert.ok(src, `${m[1]} not in v7`);
+    assert.ok(new RegExp(`(function|const)\\s+${m[2]}\\b`).test(src[1]), `${m[1]} has no ${m[2]}`);
+  }
+  assert.match(readme, /in-sample only/i, "the siren evidence caveat is written down");
+});
+
+// ------------------------------------------------------------ 4. rule 7 weakening vs invalidation
+const G = zoneGeometry({ low: 7000, high: 7040 });
+const T = Date.parse("2026-11-03T15:00:00Z");
+const cnd = (dir, subtype, t, extra = {}) => ({ direction: dir, path: "C", subtype, tf: "10m", level: "MIDLINE", anchor: dir === "LONG" ? 7018 : 7022,
+  facts: [{ id: `${subtype}|${dir}|${t}` }], latestEvidenceCloseMs: t, earliestEvidenceCloseMs: t, ...extra });
+const evd = (LONG = [], SHORT = [], extra = {}) => ({ candidates: { LONG, SHORT }, rule19: {}, blocks: {}, chop: { chop: false }, observedControl: { side: "NONE", tf: "5m" }, ...extra });
+const stepD = (prior, t, evidence, price = 7024, bars5m = [], over = {}) => decide({ prior, visit: { active: true, visitId: "V1", startedAtMs: T - 60 * M, approachSide: "BELOW", newBarCloseMs: t },
+  location: { zone: G, price, position: price > 7020 ? "TOP_HALF" : "BOTTOM_HALF", priceInZoneOrBand: true, engine26WatchSide: "NEUTRAL" }, zone: { defense: {} }, evidence, engine22: null, engine18: null, bars5m, price, now: t + 30000, ...over });
+const b5 = (s, o, h, l, c) => ({ startMs: s, closeTimeMs: s + 5 * M, open: o, high: h, low: l, close: c });
+const longHeld = () => { let r = stepD(null, T, evd([cnd("LONG", "MIDLINE_HOLD", T)])); return stepD(r.state, T + M, evd([cnd("LONG", "MIDLINE_HOLD", T)])); };
+
+test("rule 7: one lower low does not cancel a LONG; weakening downgrades (1 sign) or holds entry (2+ signs), never cancels", () => {
+  let r = longHeld();
+  assert.equal(r.direction, "LONG"); assert.equal(r.grade, "A++");
+  // A red 5m bar making a lower low but closing above the midline and the anchor: an ordinary pullback.
+  r = stepD(r.state, T + 6 * M, evd(), 7023, [b5(T + M, 7026, 7026.5, 7021, 7022)]);
+  assert.equal(r.direction, "LONG", "one lower low is not invalidation");
+  assert.deepEqual(r.weakening, ["PULLBACK"]); assert.equal(r.grade, "A"); assert.equal(r.directionalConviction.state, "WEAKENING");
+  // Compression + slowing progress: 2 signs -> entry held, call stands.
+  const bars = [b5(T + M, 7026, 7026.5, 7021, 7022), b5(T + 6 * M, 7022, 7023, 7021.5, 7022.5), b5(T + 11 * M, 7022.5, 7023, 7022, 7022.25)];
+  r = stepD(r.state, T + 16 * M, evd(), 7022.5, bars);
+  assert.equal(r.direction, "LONG");
+  assert.ok(r.weakening.length >= 2, String(r.weakening));
+  const e = checkEntry({ decision: r, visit: { active: true, startedAtMs: T - 60 * M, approachSide: "BELOW" }, location: { zone: G, priceInZoneOrBand: true }, zone: {}, bars1m: [], bars5m: bars, bars10m: [], price: 7022.5, now: T + 16 * M + 30000 });
+  assert.ok(e.blockers.some((x) => x.code === "WEAKENING_HOLD_ENTRY" && x.rule === 7));
+  // Opposite path A evidence without opposing 5m control: mixed evidence (weakening), not a cancel.
+  r = stepD(longHeld().state, T + 6 * M, evd([], [cnd("SHORT", "NORMAL_DEVELOPMENT", T + 6 * M, { path: "A" })]), 7023);
+  assert.equal(r.direction, "LONG"); assert.ok(r.weakening.includes("MIXED_EVIDENCE"));
+});
+
+test("rule 7 invalidation cancels at once: genuine opposing control, reaction anchor, opposing break, failed breakout + reclaim (not a wick sweep)", () => {
+  let r = stepD(longHeld().state, T + 6 * M, evd([], [cnd("SHORT", "NORMAL_DEVELOPMENT", T + 6 * M, { path: "A" })], { observedControl: { side: "SELLERS", tf: "5m" } }), 7023);
+  assert.equal(r.direction, "NEUTRAL"); assert.ok(r.reasonCodes.includes("GENUINE_OPPOSING_CONTROL_RULE7"));
+  r = stepD(longHeld().state, T + 6 * M, evd([], [cnd("SHORT", "MIDLINE_HOLD", T + 6 * M)]), 7023);
+  assert.ok(r.reasonCodes.includes("GENUINE_OPPOSING_CONTROL_RULE7"), "a path C reaction is renewed control");
+  r = stepD(longHeld().state, T + 6 * M, evd(), 7021, [b5(T + M, 7022, 7022.5, 7016, 7017.5)]);
+  assert.ok(r.reasonCodes.includes("REACTION_ANCHOR_BROKEN_RULE20"));
+  const fb = { defense: {}, brk: { direction: "UP", edge: 7040, atMs: T + 3 * M, reclaimedAtMs: T + 6 * M } };
+  r = stepD(longHeld().state, T + 6 * M, evd(), 7036, [], { zone: fb });
+  assert.ok(r.reasonCodes.includes("FAILED_BREAKOUT_RECLAIMED_RULE7"));
+  r = stepD(longHeld().state, T + 6 * M, evd(), 7036, [], { zone: { defense: {}, rejection: { direction: "UP", atMs: T + 6 * M, kind: "SWEEP" } } });
+  assert.equal(r.direction, "LONG", "a wick above the top (sweep) is not a failed breakout");
+});
+
+test("published separately: observedControl, directionalConviction, entryEligibility, openTradeDirection (v7 never changes it)", () => {
+  const { outs } = walkDay(R.powerfulMoveUp, R.ZB, "07:10", "07:25", { extra: { openTradeDirection: "SHORT" } });
+  const o = outs.find((x) => x.direction === "LONG");
+  assert.ok(o.observedControl && o.observedControl.side);
+  assert.equal(o.directionalConviction.direction, "LONG");
+  assert.equal(o.entryEligibility.ok, o.entryOk === "yes");
+  assert.deepEqual(o.openTradeDirection, { direction: "SHORT", source: "IN_PROCESS", v7ChangesIt: false });
+  assert.equal(walkDay(R.powerfulMoveUp, R.ZB, "07:10", "07:12").outs[0].openTradeDirection.source, "NOT_PROVIDED");
+});
+
+// ------------------------------------------------------------ 5. near-midline A++ / P3
+test("Nov 30 P3: all three midline pullbacks are caught as LONG A++ (near, near, exact touch), at every cadence", () => {
+  const windows = [["05:00", "05:30", "NEAR"], ["06:30", "07:05", "NEAR"], ["08:30", "08:59", "EXACT"]];
+  for (const [label, r] of runs((o) => walkDay(R.nov30ThreePullbacks, R.NOV30Z, "04:30", "08:59", o))) {
+    for (const [a, b, touch] of windows) {
+      const l = r.outs.find((o) => o.hhmm >= a && o.hhmm <= b && o.direction === "LONG" && o.entryOk === "yes");
+      assert.ok(l, `${label}: missed the ${a} pullback`);
+      assert.equal(l.grade, "A++", `${label} ${a}`); assert.equal(l.subtype, "MIDLINE_HOLD", `${label} ${a}`);
+      assert.equal(l.zoneLab.midlineTouch, touch, `${label} ${a}`);
+      assert.ok(l.midline.distancePctOfWidth <= ENGINE3_V7_CONFIG.evidence.nearMidlineMaxPctOfWidth);
+    }
+    assert.ok(r.outs.every((o) => !(o.direction === "SHORT" && o.entryOk === "yes")), label);
+  }
+});
+
+test("near-midline needs renewed control: a pivot near the midline with no response bar is not A++ on memory alone", () => {
+  const { outs } = walkDay(R.nov30ThreePullbacks, R.NOV30Z, "04:30", "05:14");
+  assert.ok(outs.every((o) => o.direction !== "LONG"), "no LONG before the 05:10 response bar completes");
+});
+
+// ------------------------------------------------------------ 6. rule 3 defense quality
+test("rule 3 defense quality: rises over tests 1-3; from test 4 falls on shrinking bounces + lower highs (Case 002 shape), holds when bounces stay strong", () => {
+  const zone = zoneGeometry({ low: 7420.25, high: 7445.25 });
+  const run = (weakening) => {
+    const bars = R.defenseBars({ weakening });
+    const conf = [];
+    let st = null;
+    for (let i = 1; i <= bars.length; i++) {
+      const r = updateZoneState({ prior: st, zone, bars5m: [], bars10m: bars.slice(0, i), now: bars[i - 1].closeTimeMs });
+      st = r.state;
+      const d = r.view.defense["10m|BOTTOM"];
+      if (d?.count && (!conf.length || conf.at(-1).count !== d.count)) conf.push({ count: d.count, c: d.quality.confidence, state: d.quality.state, signs: d.quality.signs });
+    }
+    return conf;
+  };
+  const weak = run(true), strong = run(false);
+  assert.deepEqual(weak.slice(0, 3).map((x) => x.c), [0.4, 0.7, 1], "rises 1 -> 3");
+  assert.equal(weak[3].count, 4);
+  assert.equal(weak[3].state, "WEAKENING");
+  assert.ok(weak[3].signs.includes("SHRINKING_BOUNCE") && weak[3].signs.includes("LOWER_HIGHS_PRESSING"), String(weak[3].signs));
+  assert.ok(weak[3].c < 1);
+  assert.equal(strong[3].state, "HOLDING"); assert.equal(strong[3].c, 1, "no automatic decay by count");
+  // A close through resets; a reclaim needs fresh defense.
+  const bars = [...R.defenseBars({ weakening: false })];
+  const last = bars.at(-1);
+  bars.push({ startMs: last.closeTimeMs, closeTimeMs: last.closeTimeMs + 600000, open: last.close, high: last.close + 0.5, low: 7415, close: 7416, volume: 1000 });
+  const r = updateZoneState({ zone, bars5m: [], bars10m: bars, now: bars.at(-1).closeTimeMs });
+  assert.equal(r.view.defense["10m|BOTTOM"].count, 0); assert.equal(r.view.defense["10m|BOTTOM"].quality.confidence, 0);
+});
+
+// ------------------------------------------------------------ 7. sweep / failed break / consolidation / double counting
+test("a successful sweep -> fresh qualification: the push down is rejected, the SHORT ends, a fresh LONG qualifies; never SHORT after", () => {
+  for (const [label, r] of runs((o) => walkDay(R.sweepThenLong, R.ZB, "06:30", "07:49", o))) {
+    const l = r.outs.find((o) => o.hhmm >= "07:15" && o.direction === "LONG");
+    assert.ok(l, `${label}: no fresh LONG after the sweep`);
+    assert.ok(r.outs.filter((o) => o.hhmm >= l.hhmm).every((o) => o.direction !== "SHORT"), label);
+    assert.ok(r.outs.some((o) => o.zone?.lastSweep?.direction === "DOWN"), `${label}: the sweep is recorded`);
+    assert.ok(r.outs.some((o) => o.direction === "LONG" && o.entryOk === "yes"), `${label}: never entry OK`);
+  }
+});
+
+test("midline consolidation (two-sided) = NEUTRAL; the midline siren is switched off (filter a, research flag)", () => {
+  for (const [label, r] of runs((o) => walkDay(R.midlineConsolidation, R.ZB, "06:58", "08:07", o))) {
+    assert.ok(r.outs.every((o) => !isCall(o)), `${label}: ${brief(r.outs)}`);
+    const late = r.outs.filter((o) => o.hhmm >= "07:30");
+    assert.ok(late.every((o) => o.watch.state === "NONE" || o.watch.level !== "MIDLINE"), label);
+    assert.ok(late.some((o) => (o.watch.suppressed ?? []).some((x) => /TWO_SIDED_MIDLINE/.test(x))), `${label}: suppression is published`);
+  }
+  // With the flag off the siren is allowed again (owner-open research flag).
+  const cfg = { ...ENGINE3_V7_CONFIG, decision: { ...ENGINE3_V7_CONFIG.decision, sirenSuppressTwoSidedMidline: false } };
+  const off = walkDay(R.midlineConsolidation, R.ZB, "06:58", "08:07", { config: cfg }).outs;
+  assert.ok(off.some((o) => o.watch.level === "MIDLINE"));
+  assert.equal(ENGINE3_V7_CONFIG.decision.sirenSuppressAfterOppositeSweepHeld, undefined, "filter (b) was withdrawn");
+});
+
+test("the same evidence across cycles never double-counts: heldCycles = persistence, confirmations = distinct facts", () => {
+  let r = stepD(null, T, evd([cnd("LONG", "MIDLINE_HOLD", T)]));
+  for (let k = 1; k <= 5; k++) r = stepD(r.state, T + k * M, evd([cnd("LONG", "MIDLINE_HOLD", T)]));
+  assert.equal(r.direction, "LONG"); assert.equal(r.heldCycles, 6);
+  assert.equal(r.confirmations, 1, "one fact, however many cycles");
+  r = stepD(r.state, T + 7 * M, evd([cnd("LONG", "MIDLINE_HOLD", T), cnd("LONG", "REPEATED_DEFENSE", T + 7 * M)]));
+  assert.equal(r.confirmations, 2, "a new distinct fact counts once");
+  // Pipeline: the ledger never holds the same fact id twice.
+  const { outs } = walkDay(F.case001, F.DEC2, "06:50", "08:10");
+  for (const o of outs) { const ids = (o.evidence?.ledger ?? []).map((x) => x.id); assert.equal(new Set(ids).size, ids.length, o.hhmm); }
+});
+
+// ------------------------------------------------------------ 8. Engine 3 / Engine 4 ordering
+test("Engine 3 / 4 ordering: approval needs both held, either first; Engine 3 cancelling before Engine 4 confirms never approves", () => {
+  const { outs } = walkDay(F.case001, F.DEC2, "06:50", "07:20", { v2: { nearestBelow: F.DEC2_NEXT_BELOW } });
+  const CAND = { candidateId: "C1", zoneId: "Z1" };
+  const e4 = (dir, ok) => ({ confirmed: ok, direction: dir, blockers: ok ? [] : ["ENGINE4_NOT_YET"] });
+  const gate = (o, conf) => evaluateEngine3V7LiveGate({ v7: { ...o, health: { ok: true } }, engine4Confirm: conf, engine26LocationCandidate: CAND, evaluationTimeMs: o.now });
+  const e3first = outs.map((o) => gate(o, e4("SHORT", o.hhmm >= "07:06")).approved);
+  const e4first = outs.map((o) => gate(o, e4("SHORT", true)).approved);
+  const t1 = outs.findIndex((o, i) => e3first[i]), t2 = outs.findIndex((o, i) => e4first[i]);
+  assert.equal(outs[t2].hhmm, outs.find((o) => o.direction === "SHORT" && o.entryOk === "yes").hhmm, "Engine 4 first: approval when Engine 3 holds");
+  assert.equal(outs[t1].hhmm, "07:06", "Engine 3 first: approval when Engine 4 confirms");
+  // Engine 3 gone (cancelled / NEUTRAL) when Engine 4 confirms: no approval.
+  assert.ok(outs.filter((o) => !(o.direction === "SHORT")).every((o) => !gate(o, e4("SHORT", true)).approved));
+  assert.ok(outs.every((o) => !gate(o, e4("LONG", true)).approved), "Engine 4 in the other direction never approves");
+});
+
+// ------------------------------------------------------------ 9. EMA10 out of entry checks
+test("EMA10: a big gap from the 10m EMA10 during a hard move is not 'too late'; too late is geometry only; EMA10 travel is context", () => {
+  const tens = Array.from({ length: 14 }, (_, i) => ({ startMs: T - (15 - i) * 600000, closeTimeMs: T - (14 - i) * 600000, open: 6960, high: 6962, low: 6958, close: 6960 }));
+  const visit = { active: true, startedAtMs: T - 60 * M, approachSide: "BELOW" };
+  const d = { direction: "LONG", heldCycles: 2, subtype: "MOMENTUM", establishedPrice: 7024, establishedAtMs: T - 5 * M, lastSupportCloseMs: T, fastFlip: false, weakening: [] };
+  const far = checkEntry({ decision: d, visit, location: { zone: G, priceInZoneOrBand: true, nearestAbove: { low: 7120, high: 7160 } }, zone: {}, bars1m: [], bars5m: [], bars10m: tens, price: 7030, now: T + 30000 });
+  assert.ok(far.ema10.ema10 < 6970, "price is ~60 pts above the 10m EMA10");
+  assert.ok(!far.blockers.some((b) => b.code === "TOO_LATE"), JSON.stringify(far.blockers));
+  assert.equal(far.tooLate.basis, "RR_NOW_VS_TARGET"); assert.equal(far.tooLate.late, false);
+  assert.equal(far.ema10.contextOnly, true);
+  assert.equal(ENGINE3_V7_CONFIG.entry.tooLateEma10PctOfWidth, undefined, "the EMA10-distance rule is gone");
+  const src = fs.readFileSync(new URL("../logic/engine3/v7/entryChecks.js", import.meta.url), "utf8");
+  assert.ok(!/emaGap/.test(src));
+});
+
+// ------------------------------------------------------------ 10. fib + zone siren (tonight's card)
+const CARD_T = Date.parse("2026-12-03T02:00:00Z"); // 19:00 AZ Dec 2
+const bar10 = (i, c) => ({ startMs: CARD_T - (20 - i) * 600000, closeTimeMs: CARD_T - (19 - i) * 600000, open: c + 1, high: c + 2, low: c - 1, close: c });
+const fibAt = (price, closes = [7395]) => buildFibSiren({ fib: normalizeEngine22Fib({ engine22WaveStrategy: R.cardWaveStrategy(), now: CARD_T }),
+  zones: [zoneGeometry(R.CARD_ZONE)], price, bars10m: closes.map((c, i) => bar10(i, c)), now: CARD_T });
+
+test("fib siren, tonight's card: no siren at 7,390.50; siren #1 7,377.5-7,380.5 (1.272 + zone top + A low); #2 7,342.75-7,361 after the top fails; off after a 10m close below 7,340.50", () => {
+  const f = normalizeEngine22Fib({ engine22WaveStrategy: R.cardWaveStrategy(), now: CARD_T });
+  assert.equal(f.available, true); assert.equal(f.legDirection, "DOWN");
+  const s0 = fibAt(7390.5);
+  assert.equal(s0.state, "ARMED", "7,390.50 (1.000) is outside the band: no siren"); assert.equal(s0.text, null);
+  assert.deepEqual(s0.band, { low: 7377.5, high: 7380.5 });
+  const w = fibAt(7384);
+  assert.equal(w.state, "WATCH"); assert.equal(w.turnDirection, "LONG");
+  assert.match(w.text, /^LONG forming at 7377\.5-7380\.5: /);
+  for (const lv of ["C 1.272 7377.5", "zone top 7378.5", "A low 7380.5"]) assert.ok(w.text.includes(lv), `${lv} in ${w.text}`);
+  assert.ok(w.confluences >= 3 && w.strong);
+  const s1 = fibAt(7379);
+  assert.equal(s1.state, "SIREN"); assert.equal(s1.stage, 1); assert.match(s1.text, /price in the band/);
+  // The top fails: a completed 10m close below the band.
+  const s2 = fibAt(7356, [7395, 7383, 7370]);
+  assert.equal(s2.stage, 2); assert.equal(s2.state, "SIREN");
+  assert.deepEqual(s2.band, { low: 7342.75, high: 7361 });
+  for (const lv of ["C 1.618 7361", "C 2.000 7342.75", "midline 7351.88", "W4 0.382 7350"]) assert.ok(s2.text.includes(lv), `${lv} in ${s2.text}`);
+  assert.equal(fibAt(7366, [7395, 7383, 7370]).state, "WATCH", "approaching band 2");
+  const killed = fibAt(7345, [7395, 7370, 7339]);
+  assert.equal(killed.state, "OFF"); assert.equal(killed.reason, "COUNT_KILLED_10M_CLOSE"); assert.equal(killed.kill.price, 7340.5);
+  // A wick below the kill level (close above it) does not kill.
+  assert.notEqual(buildFibSiren({ fib: f, zones: [zoneGeometry(R.CARD_ZONE)], price: 7345, bars10m: [{ ...bar10(1, 7344), low: 7338 }], now: CARD_T }).state, "OFF");
+});
+
+test("fib siren: mirror for shorts; Engine 22 unavailable = OFF + health flag; never a call", () => {
+  const mid = 7400; // mirror everything around 7,400
+  const m = (x) => 2 * mid - x;
+  const fib = { available: true, legDirection: "UP", wave: "C", targets: [[1, 7390.5], [1.272, 7377.5], [1.618, 7361], [2, 7342.75]].map(([r, p]) => ({ ratio: r, price: m(p), label: `C ${r.toFixed(3)}` })),
+    refs: [{ price: m(7380), label: "W4 0.236" }, { price: m(7350), label: "W4 0.382" }, { price: m(7380.5), label: "A low" }, { price: m(7359.25), label: "owner early warning" }],
+    kills: [{ price: m(7340.5), when: "CLOSE_ABOVE" }], fromMs: null, countInvalid: false };
+  const z = zoneGeometry({ low: m(R.CARD_ZONE.high), high: m(R.CARD_ZONE.low) });
+  const s = buildFibSiren({ fib, zones: [z], price: m(7379), bars10m: [], now: CARD_T });
+  assert.equal(s.state, "SIREN"); assert.equal(s.turnDirection, "SHORT");
+  assert.deepEqual(s.band, { low: m(7380.5), high: m(7377.5) });
+  assert.equal(buildFibSiren({ fib, zones: [z], price: m(7390.5), bars10m: [], now: CARD_T }).state, "ARMED");
+  const off = buildFibSiren({ fib: normalizeEngine22Fib({ engine22WaveStrategy: null, now: CARD_T }), zones: [z], price: 7379, now: CARD_T });
+  assert.equal(off.state, "OFF"); assert.equal(off.health, "ENGINE22_FIB_UNAVAILABLE");
+  const invalid = R.cardWaveStrategy(); invalid.currentWavelength.ownerNov29LowerDegree.submicro.ownerCountStatus = "INVALIDATED";
+  assert.equal(buildFibSiren({ fib: normalizeEngine22Fib({ engine22WaveStrategy: invalid, now: CARD_T }), zones: [zoneGeometry(R.CARD_ZONE)], price: 7379, now: CARD_T }).reason, "ENGINE22_COUNT_INVALID");
+  // In the pipeline: the fib siren is published and never changes a direction, grade or entry.
+  const base = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW } }).outs;
+  const withFib = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: { engine22WaveStrategy: R.cardWaveStrategy() } }).outs;
+  assert.deepEqual(withFib.map((o) => [o.direction, o.entryOk]), base.map((o) => [o.direction, o.entryOk]));
+  assert.ok(withFib.every((o) => o.fibSiren && o.fibSiren.notACall === true));
+  assert.ok(withFib.some((o) => o.fibSiren.state !== "OFF"), "the card is read in-process from the wave strategy");
+});
