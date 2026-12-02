@@ -52,7 +52,13 @@ const dirWord = (x) => { const v = String(x ?? "").toUpperCase(); return v === "
 export function normalizeEngine22Submicro({ engine22Submicro = null, engine22WaveStrategy = null, now = null, seen = null, config = ENGINE3_V7_CONFIG } = {}) {
   const seenNext = seen && typeof seen === "object" ? { ...seen } : {};
   const off = (reason) => ({ available: false, reason, phase: "UNKNOWN", wave: null, waveDirection: null, expectedNextDirection: null, waveEnd: null, seen: seenNext });
-  const fresh = (atMs) => atMs !== null && atMs <= now && now - atMs <= config.decision.engine22WaveEndMaxAgeMs;
+  // known: Engine 22 had published it by now; age: from the wave-end bar itself when
+  // the card gives its time (Sentinel N4), else from when it was published.
+  const fresh = (knownAt, ageFrom = knownAt) => knownAt !== null && knownAt <= now && Number.isFinite(ageFrom) && now - ageFrom <= config.decision.engine22WaveEndMaxAgeMs;
+  const azBarEnd = (dateAz, timeAz, barMs = 10 * 60000) => {
+    const t = /^\d{4}-\d{2}-\d{2}$/.test(String(dateAz ?? "")) && /^\d{1,2}:\d{2}/.test(String(timeAz ?? "")) ? Date.parse(`${dateAz}T${String(timeAz).padStart(5, "0").slice(0, 5)}:00-07:00`) : NaN;
+    return Number.isFinite(t) ? t + barMs : null;
+  };
   try {
     if (!Number.isFinite(now)) return off("NO_EVALUATION_TIME");
     if (engine22Submicro && typeof engine22Submicro === "object") {
@@ -79,16 +85,20 @@ export function normalizeEngine22Submicro({ engine22Submicro = null, engine22Wav
     const trend = /W1|W3|W5|IMPULSE/.test(stage.toUpperCase()) || ["1", "3", "5", "W1", "W3", "W5"].includes(wave);
     const corrDir = dirWord(m.direction); // UNKNOWN when absent
     const sb = m.scenarios?.w4AbcBuilding?.bHigh;
-    let bPrice = null, bAt = null;
-    if (num(sb?.price) !== null) { bPrice = num(sb.price); bAt = toMs(sb.confirmedAtUtc); }
-    else if (num(m.w4BHigh?.price) !== null) {
+    let bPrice = null, bAt = null, bAge = null;
+    if (num(sb?.price) !== null) {
+      bPrice = num(sb.price); bAt = toMs(sb.confirmedAtUtc);
+      const bs = toMs(sb.barStartUtc); bAge = bs !== null ? bs + 10 * 60000 : bAt;
+    } else if (num(m.w4BHigh?.price) !== null) {
       bPrice = num(m.w4BHigh.price);
       const key = `w4BHigh|${bPrice}`;
       const pub = toMs(m.w4BHigh.publishFromUtc ?? m.w4BHigh.visibleFromUtc);
       if (pub !== null) bAt = pub;
       else { if (!Number.isFinite(seenNext[key])) seenNext[key] = now; bAt = seenNext[key]; } // first cycle v7 saw it
+      bAge = azBarEnd(m.w4BHigh.dateAz, m.w4BHigh.timeAz) ?? bAt; // the card's own bar time never restarts
+      bAt = Math.max(bAt, bAge ?? -Infinity);
     }
-    const bKnown = bPrice !== null && fresh(bAt);
+    const bKnown = bPrice !== null && fresh(bAt, bAge);
     return {
       available: true, reason: "ENGINE22_SUBMICRO_CONTEXT", source: "ENGINE22_WAVE_STRATEGY_IN_PROCESS",
       phase: correction ? "CORRECTION" : trend ? "TREND" : "UNKNOWN",
@@ -166,7 +176,7 @@ function watchOf({ zone, visit, e22, g, held, config }) {
 function freshState(visitId) {
   return { schema: SCHEMA, visitId, held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false,
     establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, lastSupportCloseMs: null, heldCycles: 0,
-    pending: null, cancelledAtBarCloseMs: null, cancelledDir: null, cancelReason: null, lastBarCloseMs: null, calls: 0 };
+    pending: null, cancelledAtBarCloseMs: null, cancelledDir: null, cancelReason: null, exitAtMs: null, reentryAtMs: null, lastHeldView: null, lastBarCloseMs: null, calls: 0 };
 }
 
 const pick = (list, prec) => [...list].sort((a, b) => prec.indexOf(a.path) - prec.indexOf(b.path) || b.latestEvidenceCloseMs - a.latestEvidenceCloseMs)[0];
@@ -193,6 +203,31 @@ export function decide({
     if (newBar) s.lastBarCloseMs = latest;
     return finish(s, { direction: "WAIT", part: "Visit", why: "first completed bar back in the zone, no direction yet (rule 3)", codes: [...codes, "FIRST_BAR_BACK"] }, ctx);
   }
+  // Rule 2 (Sentinel N1): leaving the zone and band clears the call even while the
+  // visit lives on (Engine 26 still alarms on a completed 10m wick). Coming back into
+  // the band is treated like a new visit for calls: rule 3 patience and evidence newer
+  // than the exit. Zone memory is kept (it lives in Part 3).
+  if (location?.priceInZoneOrBand === false) {
+    const was = s.held;
+    if (was) {
+      Object.assign(s, { held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false, heldCycles: 0,
+        establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, cancelledAtBarCloseMs: latest ?? s.lastBarCloseMs, cancelledDir: was,
+        cancelReason: "LEFT_ZONE_AND_BAND_RULE2", lastHeldView: was });
+      codes.push("CALL_CLEARED_LEFT_ZONE_AND_BAND_RULE2");
+    }
+    s.pending = null; s.exitAtMs = now; s.reentryAtMs = null;
+    if (newBar) s.lastBarCloseMs = latest;
+    return finish(s, { direction: "WAIT", part: "Location", heldView: s.lastHeldView ?? null,
+      why: `price outside the zone and its 15% band now, no call (rule 2)${s.lastHeldView ? `; the ${s.lastHeldView} call is cleared, re-entry needs fresh evidence` : ""}`, codes }, ctx);
+  }
+  if (Number.isFinite(s.exitAtMs) && !Number.isFinite(s.reentryAtMs)) { s.reentryAtMs = Math.floor(now / 60000) * 60000; codes.push("BACK_IN_BAND_SAME_VISIT"); }
+  if (Number.isFinite(s.reentryAtMs) && !s.held) {
+    const barsBack = latest !== null ? Math.floor((latest - s.reentryAtMs) / 60000) : 0;
+    if (barsBack < config.visit.minCompleted1mBarsBeforeDirection) {
+      if (newBar) s.lastBarCloseMs = latest;
+      return finish(s, { direction: "WAIT", part: "Visit", why: "first completed bar back in the band, no direction yet (rule 3)", codes: [...codes, "FIRST_BAR_BACK_IN_BAND"] }, ctx);
+    }
+  }
   if (!newBar) {
     codes.push("NO_NEW_COMPLETED_BAR_NO_CHANGE");
     return finish(s, { direction: s.held ?? "NEUTRAL", part: "Decision", why: s.held ? `${s.held} held, no new completed bar` : "no new completed bar", codes, unchanged: true }, ctx);
@@ -202,6 +237,7 @@ export function decide({
   // After a cancel, the cancelled direction needs evidence newer than the cancel;
   // the opposite direction may use any fresh evidence (it still holds 2 cycles).
   const fresh = (x) => (s.cancelledAtBarCloseMs === null || x.direction !== s.cancelledDir || x.latestEvidenceCloseMs > s.cancelledAtBarCloseMs) &&
+    (!Number.isFinite(s.exitAtMs) || x.latestEvidenceCloseMs > s.exitAtMs) &&
     now - x.latestEvidenceCloseMs <= c.staleAfterMs;
   let part = "Decision", why = null, cancelledNow = false;
 
@@ -283,20 +319,12 @@ function establish(s, best, d, latest, now, price, cycles) {
     lastSupportCloseMs: best.latestEvidenceCloseMs, heldCycles: cycles, pending: null, calls: s.calls + 1 });
 }
 
-function finish(s, { direction, part, why, codes, unchanged = false }, ctx = null) {
+function finish(s, { direction, part, why, codes, unchanged = false, heldView = null }, ctx = null) {
   let grade = null, conflicts = [], notes = [];
   let dir = direction;
   if (s.held && ctx && (dir === "LONG" || dir === "SHORT")) {
     ({ grade, conflicts, notes } = gradeFor(s, ctx));
     if (conflicts.length && ctx.config.decision.conflictAction === "WAIT") { dir = "WAIT"; part = "Decision"; why = `conflict (${conflicts.join(", ")}), WAIT (rule 14)`; }
-  }
-  // Rule 2: out of the zone and band = no call. The visit (and its view) lives on
-  // only while Engine 26 still alarms on a completed 10m wick; it is published as
-  // heldView, never as the direction.
-  let heldView = null;
-  if ((dir === "LONG" || dir === "SHORT") && ctx?.location && ctx.location.priceInZoneOrBand === false) {
-    heldView = dir; dir = "WAIT"; part = "Location";
-    why = `price outside the zone and its 15% band now, no call (rule 2); ${heldView} view kept while Engine 26 alarms on the 10m wick`;
   }
   const watch = ctx ? watchOf({ zone: ctx.zone, visit: ctx.visit, e22: ctx.e22, g: ctx.g, held: dir === "LONG" || dir === "SHORT" ? dir : null, config: ctx.config }) : { state: "NONE" };
   return {

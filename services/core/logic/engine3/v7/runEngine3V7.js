@@ -107,7 +107,7 @@ function core(args) {
   const g = location.zone;
   const v = trackVisit({ prior: prior?.visit, location, bars1m, now, config });
   const zs = updateZoneState({ prior: prior?.zoneState, zone: g, bars5m, bars10m, now, config });
-  const engine22 = normalizeEngine22Submicro({ engine22Submicro: args.engine22Submicro, engine22WaveStrategy: args.engine22WaveStrategy, now, seen: prior?.engine22Seen, config });
+  const engine22 = normalizeEngine22Submicro({ engine22Submicro: args.engine22Submicro, engine22WaveStrategy: args.engine22WaveStrategy, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, config });
   const engine18 = readEngine18Context({ engine18Record: args.engine18Record, g, now, config });
   const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, config });
   const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22, engine18, bars5m, price, now, config });
@@ -192,7 +192,11 @@ export function loadEngine3V7State({ filePath = defaultFile() } = {}) {
   try {
     if (!fs.existsSync(filePath)) return { found: false, state: null, reasonCode: "NO_STATE" };
     const st = JSON.parse(fs.readFileSync(filePath, "utf8"))?.state;
-    if (st?.schema === STATE_SCHEMA && st?.version !== ENGINE3_V7_VERSION) return { found: false, state: null, reasonCode: "STATE_VERSION_CHANGED" };
+    // A version change is a clean cold start, but the Engine 22 first-seen times
+    // carry over so a version bump never restarts a wave-end clock (Sentinel N4).
+    if (st?.schema === STATE_SCHEMA && st?.version !== ENGINE3_V7_VERSION) {
+      return { found: false, state: null, reasonCode: "STATE_VERSION_CHANGED", carry: { engine22Seen: st?.engine22Seen && typeof st.engine22Seen === "object" ? st.engine22Seen : {} } };
+    }
     return st?.schema === STATE_SCHEMA && Number.isFinite(st?.lastEvaluatedAtMs)
       ? { found: true, state: st, reasonCode: "STATE_LOADED" } : { found: false, state: null, reasonCode: "STATE_INVALID" };
   } catch {
@@ -226,7 +230,7 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
   try {
     const loaded = safe(() => load(), { found: false, state: null, reasonCode: "STATE_READ_FAILED" });
     if (!LOAD_OK.has(loaded?.reasonCode)) errors.push(`state load: ${loaded?.reasonCode ?? "UNKNOWN"}`);
-    const run = buildEngine3V7({ ...(args || {}), priorState: loaded?.found ? loaded.state : null });
+    const run = buildEngine3V7({ ...(args || {}), priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
     output = run?.output ?? null;
     if (!output || output.ok !== true) errors.push(`v7: ${output?.error ?? "NO_OUTPUT"}`);
     let saved = { saved: false, reasonCode: "NO_STATE_TO_SAVE" };

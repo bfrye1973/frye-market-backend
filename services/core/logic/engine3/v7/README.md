@@ -51,8 +51,10 @@ A later part can only stop or downgrade a call.
 ## Interpretations to confirm (Lead / auditor / owner)
 - Rule 12: a "cycle" is an evaluation with a new completed 1m bar; the direction is published on the 2nd cycle.
   A rule 19 fast flip publishes with the honest `heldCycles: 1` and `fastFlip: true` (Engine 6 decides).
-- Rule 2: when live price is outside the zone and band the direction is WAIT even if Engine 26 still alarms on a
-  completed 10m wick; the visit's view is published as `heldView` only.
+- Rule 2: when live price is outside the zone and band the direction is WAIT and the call is CLEARED, even if
+  Engine 26 still alarms on a completed 10m wick (the cleared call is shown as `heldView`). Coming back into the
+  band in the same visit is treated like a new visit for calls: rule 3 patience and evidence newer than the exit.
+  Zone memory is kept.
 - Rule 20: two cancels beyond the spec list: opposite evidence that qualifies (needed for reversals) and a
   completed 5m close beyond the call's reaction anchor (the pivot extreme).
 - Rule 7: the SHORT mirror (research flag on); the pivot is a completed 10m bar, confirmed by a response bar
@@ -70,5 +72,6 @@ A later part can only stop or downgrade a call.
 - Rule 25: the owner-rule entry and `ownerCaseStop` (Case 001: 7,440.25, owner-open) are informational.
   R is scored from the first price at/after the call (`entry.scoring`), never before it.
 - Engine 22: a wave end counts from when Engine 22 published it (scenario `confirmedAtUtc` / card publish time /
-  first cycle v7 saw it), for at most 6 h; a missing direction is UNKNOWN.
-- Zone memory resets at the 16:00 AZ session open (America/Phoenix). In summer CME opens 15:00 AZ.
+  first cycle v7 saw it), aged from the card's own bar time when given (a reset or version bump never restarts
+  it; first-seen times carry over a version change), for at most 6 h; a missing direction is UNKNOWN.
+- Zone memory resets at the CME session open, 17:00 America/Chicago (16:00 AZ winter, 15:00 AZ summer). OWNER-OPEN.

@@ -102,7 +102,10 @@ function checkCase001(outs, label, { bHighKnown = true } = {}) {
   assert.equal(s1.entry.stop, 7464, `${label}: locked Strategy 1 stop`);
   // The fast run back (07:40-07:59) is never a LONG; a SHORT watch is up before the second call.
   assert.ok(outs.filter((o) => inWin(o, "07:40", "08:00")).every((o) => o.direction !== "LONG"), label);
-  assert.ok(outs.filter((o) => inWin(o, "07:50", "08:00")).every((o) => o.watch.state === "SHORT_FORMING"), `${label}: watch before the 2nd short`);
+  const w2 = outs.filter((o) => inWin(o, "07:50", "08:00"));
+  assert.ok(w2.length && w2.every((o) => o.watch.state === "SHORT_FORMING"), `${label}: watch before the 2nd short`);
+  // Rule 23 end to end: the morning's rejections (visit 1) are remembered in visit 2.
+  assert.ok(w2.every((o) => o.watch.tests >= 4 && /SHORT forming at 7432\.75/.test(o.watch.text)), `${label}: zone memory across visits`);
   const s2 = firstCall(outs, "SHORT", "07:30");
   assert.ok(s2.hhmm >= "08:00" && s2.hhmm <= "08:09", `${label}: second SHORT at ${s2.hhmm}`);
   assert.equal(s2.grade, "A++", label); assert.equal(s2.entryOk, "yes", `${label}: ${s2.reason}`);
@@ -518,7 +521,7 @@ test("Engine 22 Submicro interface: no lookahead, stale = unavailable, in-proces
 test("Sentinel 5: an Engine 22 B high counts only from when it was published (first seen / publishFromUtc), ages out, and a missing direction is UNKNOWN", () => {
   const now = T;
   const card = (b, dir = "DOWN") => ({ currentWavelength: { ownerNov29LowerDegree: { submicro: { stage: "W4_DOWN_DEVELOPING", ...(dir ? { direction: dir } : {}), w4BHigh: b } } } });
-  const first = normalizeEngine22Submicro({ engine22WaveStrategy: card({ price: 7438.25, dateAz: "2026-12-02", timeAz: "06:30" }), now });
+  const first = normalizeEngine22Submicro({ engine22WaveStrategy: card({ price: 7438.25 }), now });
   assert.equal(first.waveEnd.atMs, now, "first seen now");
   const later = normalizeEngine22Submicro({ engine22WaveStrategy: card({ price: 7438.25 }), now: now + 60 * M, seen: first.seen });
   assert.equal(later.waveEnd.atMs, now, "known from the first cycle that saw it, not refreshed every cycle");
@@ -531,14 +534,60 @@ test("Sentinel 5: an Engine 22 B high counts only from when it was published (fi
   assert.equal(normalizeEngine22Submicro({ engine22Submicro: { asOfMs: now, phase: "CORRECTION", waveDirection: "sideways" }, now }).waveDirection, null);
 });
 
-test("Sentinel 12: zone memory resets at the 16:00 AZ session open, computed in America/Phoenix (same instant winter and summer)", async () => {
+test("Sentinel 12 / N2 (owner-open): zone memory resets at the CME session open, 17:00 America/Chicago (16:00 AZ winter, 15:00 AZ summer)", async () => {
   const { sessionOf } = await import("../logic/engine3/v7/zoneState.js");
-  for (const day of ["2026-12-02", "2027-07-01"]) {
-    const open = Date.parse(`${day}T16:00:00-07:00`);
+  for (const [day, azOpen] of [["2026-12-02", "16:00"], ["2027-07-01", "15:00"]]) {
+    const open = Date.parse(`${day}T${azOpen}:00-07:00`);
     assert.equal(sessionOf(open).startMs, open, day);
     assert.equal(sessionOf(open - 1000).key, sessionOf(open).key - 1, day);
     assert.equal(sessionOf(open + 23.9 * 3600000).key, sessionOf(open).key, day);
   }
+  assert.equal(ENGINE3_V7_PROVENANCE["zoneState.sessionResetChicagoHour"], "OWNER_OPEN");
+});
+
+test("Sentinel N4: a card B high ages from its own bar time; a version bump keeps the first-seen clock", () => {
+  const now = Date.parse("2026-12-02T17:30:00Z");
+  const card = { currentWavelength: { ownerNov29LowerDegree: { submicro: { stage: "W4_DOWN_DEVELOPING", direction: "DOWN", w4BHigh: { price: 7438.25, dateAz: "2026-12-02", timeAz: "06:30" } } } } };
+  const fresh = normalizeEngine22Submicro({ engine22WaveStrategy: card, now });
+  assert.equal(fresh.waveEnd.price, 7438.25, "bar 06:40 AZ = 13:40Z, 3h50m old: still current");
+  // A state reset 4 h later sees the card for the first time: it is still aged from 06:40 AZ.
+  const reset = normalizeEngine22Submicro({ engine22WaveStrategy: card, now: now + 4 * 3600000, seen: {} });
+  assert.equal(reset.waveEnd, null, "older than 6 h from its own bar: never fresh again after a reset");
+  // Version change: the first-seen map is carried into the cold start.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e3v7-n4-"));
+  try {
+    const file = path.join(dir, "s.json");
+    const { nextState } = buildEngine3V7({ evaluationTimeMs: T, engine26LocationCandidate: F.candidate({ low: 7000, high: 7040 }) });
+    fs.writeFileSync(file, JSON.stringify({ state: { ...nextState, version: "old", engine22Seen: { "w4BHigh|7438.25": T - 3600000 } } }));
+    const l = loadEngine3V7State({ filePath: file });
+    assert.equal(l.reasonCode, "STATE_VERSION_CHANGED");
+    assert.deepEqual(l.carry.engine22Seen, { "w4BHigh|7438.25": T - 3600000 });
+    const r = runEngine3V7Cycle({ args: { evaluationTimeMs: T, engine26LocationCandidate: F.candidate({ low: 7000, high: 7040 }),
+      engine22WaveStrategy: { currentWavelength: { ownerNov29LowerDegree: { submicro: { stage: "W4", direction: "DOWN", w4BHigh: { price: 7438.25 } } } } } },
+      load: () => l, save: () => ({ saved: true, reasonCode: "STATE_SAVED" }), nowMs: T });
+    assert.equal(r.output.engine22.waveEnd.atMs, T - 3600000, "the clock did not restart on the version bump");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("Sentinel N1: leaving the band clears the call; coming back in the same visit needs rule 3 patience and fresh evidence", () => {
+  // Nov 30 shape: LONG A++ held at 05:16; price pops 9 pts above the band at 05:23-05:25
+  // (WAIT), then returns at 05:26 while Engine 26 still alarms on the 10m wick.
+  const { t0, b1 } = F.nov30();
+  const k = (hm) => Math.round((az("2026-11-30", hm) - t0) / M);
+  const mod = b1.map((b) => ({ ...b }));
+  const setBar = (hm, o, c) => { const i = k(hm); mod[i] = { ...mod[i], open: o, close: c, high: Math.max(o, c) + 0.25, low: Math.min(o, c) - 0.25 }; };
+  setBar("05:23", 7332, 7343); setBar("05:24", 7343, 7349); setBar("05:25", 7349, 7346);
+  setBar("05:26", 7346, 7336); setBar("05:27", 7336, 7335); setBar("05:28", 7335, 7334.5);
+  for (const m of ["05:29", "05:30", "05:31", "05:32", "05:33", "05:34"]) setBar(m, 7334.5, 7334.25);
+  const { outs } = F.walk({ b1: mod, t0, from: k("05:10"), to: k("05:34"), zone: F.NOV30 });
+  assert.equal(at(outs, "05:22").direction, "LONG");
+  const out = at(outs, "05:24");
+  assert.equal(out.direction, "WAIT"); assert.equal(out.heldView, "LONG");
+  assert.ok(out.reasonCodes.includes("CALL_CLEARED_LEFT_ZONE_AND_BAND_RULE2") || at(outs, "05:23").reasonCodes.includes("CALL_CLEARED_LEFT_ZONE_AND_BAND_RULE2"));
+  const back = outs.filter((o) => o.hhmm >= "05:26");
+  assert.ok(back.every((o) => o.visit.number === at(outs, "05:22").visit.number), "same visit");
+  assert.equal(at(outs, "05:26").direction, "WAIT", "rule 3 patience on re-entry");
+  assert.ok(back.every((o) => o.direction !== "LONG"), `no stale LONG: ${back.map(F.brief).join(" | ")}`);
 });
 
 // ---- location ----

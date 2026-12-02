@@ -27,20 +27,20 @@ const median = (xs) => {
   return v.length ? v[Math.floor(v.length / 2)] : null;
 };
 
-// Session = from the 16:00 AZ open to the next one, computed in America/Phoenix
-// (UTC-7 all year, no DST). Returns the session number and its start instant.
-const PHX = new Intl.DateTimeFormat("en-US", { timeZone: "America/Phoenix", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-function phoenixOffsetMs(ms) {
+// Session = from one CME Globex open (17:00 America/Chicago, so DST is handled:
+// 16:00 AZ in winter, 15:00 AZ in summer) to the next. OWNER-OPEN (Sentinel N2).
+const PHX = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function chicagoOffsetMs(ms) {
   const p = Object.fromEntries(PHX.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
   const asUtc = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
   return asUtc - Math.floor(ms / 60000) * 60000; // local - UTC
 }
 export function sessionOf(ms, config = ENGINE3_V7_CONFIG) {
   if (!Number.isFinite(ms)) return { key: null, startMs: null };
-  const off = phoenixOffsetMs(ms);
-  const local = ms + off - config.zoneState.sessionResetAzHour * 3600000;
+  const off = chicagoOffsetMs(ms);
+  const local = ms + off - config.zoneState.sessionResetChicagoHour * 3600000;
   const key = Math.floor(local / DAY);
-  return { key, startMs: key * DAY + config.zoneState.sessionResetAzHour * 3600000 - off };
+  return { key, startMs: key * DAY + config.zoneState.sessionResetChicagoHour * 3600000 - off };
 }
 export const sessionKeyOf = (ms, config = ENGINE3_V7_CONFIG) => sessionOf(ms, config).key;
 

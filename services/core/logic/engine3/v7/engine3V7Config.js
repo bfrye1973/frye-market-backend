@@ -39,7 +39,7 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   }),
 
   zoneState: Object.freeze({
-    sessionResetAzHour: 16,        // memory resets at the 16:00 AZ session open (America/Phoenix, no DST)
+    sessionResetChicagoHour: 17,   // memory resets at the CME session open, 17:00 America/Chicago (16:00 AZ winter, 15:00 AZ summer)
     touchTolPts: 0.5,              // a wick within this of a level is a test
     closeBackMinPts: 0.25,         // a defended test closes back by at least one tick
     retestTolPctOfWidth: 0.15,     // rule 5 pullback to the broken edge
@@ -143,7 +143,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "engine18.conflictRangePctOfWidth": "PRE_REGISTERED",
   "visit.sessionGapMs": "PRE_REGISTERED",
   "visit.minCompleted1mBarsBeforeDirection": "OWNER_LOCKED",
-  "zoneState.sessionResetAzHour": "PRE_REGISTERED",
+  "zoneState.sessionResetChicagoHour": "OWNER_OPEN",
   "zoneState.touchTolPts": "PRE_REGISTERED",
   "zoneState.closeBackMinPts": "PRE_REGISTERED",
   "zoneState.retestTolPctOfWidth": "OWNER_OPEN",
