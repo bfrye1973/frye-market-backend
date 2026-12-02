@@ -9,9 +9,14 @@
 //   bottom from above; unknown approach near an edge = not eligible.
 // - Rule 17: room to target >= 1.5R (target = the next owner zone, when Engine 26
 //   gives it; unknown = reported, not blocking); a capitulation spike in the call
-//   direction ends entries for the visit; trend is owner-open: reported only.
-// - Rule 22: too late once price has run 1R away from where the call was made,
-//   or well away from the 10m EMA10 in the call direction.
+//   direction ends entries for the visit; trend = Engine 22 Submicro, GRADE ONLY
+//   (Decision), reported here, never a blocker (R1).
+// - Rule 22 (R1): "too late" is trade geometry only: R:R at the current price vs the
+//   stop and the target (that is rule 17's room check); with no known target, a run
+//   of 1R from where the call was made. The 10m EMA10 distance is NOT an entry check
+//   (a big gap during a hard move = strength, the owner's hold rule); EMA10 travel is
+//   published as context only.
+// - Rule 7 (R1): weakening with 2+ signs holds entry (never cancels the call).
 // - Rule 25 (owner entry timing): enter on the 2nd candle in the trade direction
 //   counted from the bar that made the extreme (a red high bar counts as the 1st
 //   for a short); reported as a field (owner-rule entry). Stop = one tick beyond
@@ -23,6 +28,7 @@
 // DEFENSE_FAILING (if Engine 18 is ever wired).
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
+import { ema10Travel } from "./structure.js";
 
 const round = (x) => (Number.isFinite(x) ? Math.round(x * 1e6) / 1e6 : null);
 
@@ -106,7 +112,7 @@ export function scoringEntry({ decision, timing, bars1m, now, prior = null }) {
 }
 
 export function checkEntry({
-  decision = null, visit = null, location = null, zone = null, engine18 = null,
+  decision = null, visit = null, location = null, zone = null, engine18 = null, engine22 = null,
   bars1m = [], bars5m = [], bars10m = [], price = null, now = null, priorScoring = null, config = ENGINE3_V7_CONFIG,
 } = {}) {
   const e = config.entry, g = location?.zone ?? null;
@@ -116,10 +122,13 @@ export function checkEntry({
   const timing = entryTiming({ dir: D, bars10m, bars1m, visit, now, config });
   const closes10 = bars10m.filter((b) => b.closeTimeMs <= now).map((b) => b.close);
   const ema10 = ema(closes10, e.ema10Period);
-  const trend = { definition: e.trendDefinition, enforced: false,
-    ema10, ema10Slope: ema10 !== null && closes10.length > e.ema10Period + 3 ? Math.sign(ema10 - ema(closes10.slice(0, -3), e.ema10Period)) : null };
+  const tDir = engine22?.available ? engine22.trendDirection ?? null : null;
+  const trend = { definition: e.trendDefinition, enforced: false, gradeOnly: true, engine22TrendDirection: tDir,
+    agrees: tDir && (D === "LONG" || D === "SHORT") ? (tDir === "UP") === (D === "LONG") : null };
+  const travel = ema10Travel({ dir: D, sinceMs: decision?.establishedAtMs ?? null, bars10m, now, period: e.ema10Period, emaOf: ema });
+  const ema10Context = { ema10, contextOnly: true, travel };
   if (D !== "LONG" && D !== "SHORT" || !g || !visit?.active) {
-    return { entryOk: false, blockers: [{ code: "NO_DIRECTION", rule: null, text: "no LONG/SHORT call" }], timing, room: null, tooLate: null, trend, stop: null, scoring: null };
+    return { entryOk: false, blockers: [{ code: "NO_DIRECTION", rule: null, text: "no LONG/SHORT call" }], timing, room: null, tooLate: null, trend, ema10: ema10Context, stop: null, scoring: null };
   }
   const S = D === "SHORT", mid = g.midline, p = Number.isFinite(price) ? price : null;
 
@@ -163,20 +172,22 @@ export function checkEntry({
   const spike = e.capitulationMode === "OUTSIDE_BAND_ONLY" && med && bars5m.some((b) => b.startMs >= visit.startedAtMs && b.closeTimeMs <= now &&
     (S ? b.close < b.open && b.close < g.low - g.band : b.close > b.open && b.close > g.high + g.band) && b.high - b.low >= e.capitulationRangeMult * med);
   if (spike) block("CAPITULATION_SPIKE_ENDS_ENTRIES", 17, `capitulation spike in the ${D} direction ends entries this visit`);
-  // Rule 22 too late: 1R (Strategy 1 stop, measured from where the call was made) or far from the 10m EMA10.
+  // Rule 22 too late (geometry only). Target known: R:R now = rule 17 room (one blocker, not two).
+  // Target unknown: a run of tooLateR from the call price, measured against the Strategy 1 stop.
   const ref = decision.establishedPrice;
   const refRisk = Number.isFinite(ref) && stop !== null ? Math.abs(ref - stop) : null;
   const runR = Number.isFinite(ref) && p !== null && refRisk ? round((S ? ref - p : p - ref) / refRisk) : null;
-  const emaGap = ema10 !== null && p !== null ? round(S ? ema10 - p : p - ema10) : null;
-  const tooLate = { runR, emaGapPts: emaGap, late: false };
-  if ((runR !== null && runR >= e.tooLateR) || (emaGap !== null && emaGap >= e.tooLateEma10PctOfWidth * g.width)) {
-    tooLate.late = true; block("TOO_LATE", 22, "price has run away from the reaction / the 10m EMA10");
-  }
+  const tooLate = { runR, rrNow: room.roomR, basis: room.roomR !== null ? "RR_NOW_VS_TARGET" : "RUN_FROM_CALL_VS_STOP", late: false };
+  if (room.roomR !== null) tooLate.late = room.roomR < e.minRoomR;
+  else if (runR !== null && runR >= e.tooLateR) { tooLate.late = true; block("TOO_LATE", 22, `price ran ${runR}R from the call with no known target`); }
+  // Rule 7 (R1): weakening holds entry (2+ signs); the call itself stands.
+  const weak = Array.isArray(decision.weakening) ? decision.weakening : [];
+  if (weak.length >= config.decision.weakeningHoldEntryMinSigns) block("WEAKENING_HOLD_ENTRY", 7, `weakening: ${weak.join(", ").toLowerCase().replace(/_/g, " ")}`);
   if (Number.isFinite(decision.lastSupportCloseMs) && now - decision.lastSupportCloseMs > config.decision.staleAfterMs) block("SETUP_STALE", null, "no new supporting evidence for 30 min");
   if (engine18?.available && engine18.defenseFailing?.[D]) block("ENGINE18_DEFENSE_FAILING", null, "Engine 18 defense failing at this zone");
   const sc = scoringEntry({ decision, timing, bars1m, now, prior: priorScoring });
   const scoring = sc ? { ...sc, stop, riskPts: sc.entryPrice !== null && stop !== null ? round(Math.abs(stop - sc.entryPrice)) : null, stopRule: "STRATEGY1_0_25PCT_BEYOND_ZONE_EDGE" } : null;
-  return { entryOk: blockers.length === 0, blockers, timing, room, tooLate, trend, stop, scoring };
+  return { entryOk: blockers.length === 0, blockers, timing, room, tooLate, trend, ema10: ema10Context, stop, scoring };
 }
 
 export default checkEntry;

@@ -11,13 +11,22 @@
 // - Rule 19: fast approach + violent midline rejection cancels the call on that
 //   bar; the opposite call comes on the next completed bar that holds (the one
 //   allowed fast flip, no extra hold).
-// - Rule 20: cancels at once: a completed 5m close back across the midline
-//   against the call, a zone break against it, rule 19, or qualified opposite
-//   evidence.
-// - Rule 13: Engine 22 Submicro is context only: raises the grade on a wave end
-//   at the zone in the call direction, lowers longs into a B-wave top / shorts
-//   into a B-wave bottom; never blocks, never calls alone. Chop in a correction
-//   is handled in Evidence.
+// - Rule 20 / rule 7 (R1) INVALIDATION cancels at once: the reaction anchor fails
+//   (completed 5m close beyond it), a confirmed opposing zone break, a failed
+//   breakout + reclaim, a completed 5m close back across the defended midline,
+//   genuine opposing control (opposite evidence AND observed 5m control on the
+//   other side), a verified violent rejection (rule 19).
+//   WEAKENING only downgrades (1 sign) or holds entry (2+ signs): compression
+//   (smaller, overlapping candles), slowing progress, an ordinary pullback,
+//   opposing pressure without control, mixed evidence, a wearing-out defense.
+//   One lower low never cancels a LONG by itself.
+// - Rule 13 / 17: Engine 22 Submicro is GRADE ONLY: a wave end at the zone in the
+//   call direction raises; a call into a B-wave extreme lowers; its trend (rule 17)
+//   agrees +1 / disagrees -1 / unknown 0 (not on top of a wave-end raise from the
+//   same fact). Never blocks, never calls, never changes chop.
+// - Persistence vs confirmation (R1): heldCycles counts new completed bars the
+//   call survived; `confirmations` counts DISTINCT evidence facts (ledger ids), so
+//   the same evidence across cycles is never counted twice.
 // - Rule 14: a conflict with the Engine 26 watch side or Engine 18 sweep state
 //   lowers the grade one step (owner-open: or WAIT).
 // - Rule 24: sirens. Strong zone memory at a level -> `watch` before any call.
@@ -25,10 +34,39 @@
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 import { memoryLine } from "./zoneState.js";
+import { readStructure } from "./structure.js";
 
 const SCHEMA = "engine3.v7.decision.v1";
 const SIDE = { LONG: "BUYERS", SHORT: "SELLERS" };
 const OPP = { LONG: "SHORT", SHORT: "LONG" };
+const MOVE = { LONG: "UP", SHORT: "DOWN" };
+
+// Rule 7 weakening (R1): signs on the completed 5m bars since the call. Never cancels.
+function weakeningOf(s, { bars5m, evidence, zone, now, config, oppositeWithoutControl }) {
+  if (!s.held) return [];
+  const D = s.held, L = D === "LONG";
+  const after = bars5m.filter((b) => b.closeTimeMs > s.establishedBarCloseMs && b.closeTimeMs <= now).slice(-config.structure.contactWindow5mBars);
+  const w = after.slice(-config.decision.weakeningWindow5mBars);
+  const signs = [];
+  if (w.length >= 2) {
+    const st = readStructure(w, config);
+    if (st.compression || (st.heavyOverlap && st.contraction === false && !(L ? st.upProgress : st.downProgress))) signs.push("COMPRESSION");
+    const net = w.at(-1).close - w[0].open;
+    if (!(L ? st.upProgress : st.downProgress) && (L ? net <= 0 : net >= 0)) signs.push("SLOWING_PROGRESS");
+    if (L ? st.downProgress : st.upProgress) signs.push("OPPOSING_PRESSURE");
+  }
+  const last = after.at(-1);
+  if (last && (L ? last.close < last.open : last.close > last.open) && !signs.includes("SLOWING_PROGRESS")) signs.push("PULLBACK");
+  if (oppositeWithoutControl) signs.push("MIXED_EVIDENCE");
+  // CHOP (last 6 1m bars) and PULLBACK (the last 5m bar) read the same few minutes: one family, counted once
+  // (Sentinel #519 finding 4: together they held entry on Case 001 short 2's 2nd-candle window).
+  if (evidence?.chop?.chop && !signs.includes("PULLBACK")) signs.push("CHOP");
+  const lv = s.level && ["MIDLINE", "TOP", "BOTTOM"].includes(s.level) ? s.level : null;
+  // Read on the call's own timeframe when it has one (a 10m thesis is not weakened by a 5m reading).
+  const tfs = config.evidence.defenseTimeframes.includes(s.tf) ? [s.tf] : config.evidence.defenseTimeframes;
+  if (lv && tfs.some((tf) => { const d = zone?.defense?.[`${tf}|${lv}`]; return d?.side === SIDE[D] && d.quality?.state === "WEAKENING" && d.lastTestCloseMs > s.establishedBarCloseMs; })) signs.push("DEFENSE_WEAKENING");
+  return signs;
+}
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const toMs = (x) => {
   if (x === null || x === undefined || x === "") return null;
@@ -51,7 +89,7 @@ const toMs = (x) => {
 const dirWord = (x) => { const v = String(x ?? "").toUpperCase(); return v === "UP" || v === "DOWN" ? v : null; };
 export function normalizeEngine22Submicro({ engine22Submicro = null, engine22WaveStrategy = null, now = null, seen = null, config = ENGINE3_V7_CONFIG } = {}) {
   const seenNext = seen && typeof seen === "object" ? { ...seen } : {};
-  const off = (reason) => ({ available: false, reason, phase: "UNKNOWN", wave: null, waveDirection: null, expectedNextDirection: null, waveEnd: null, seen: seenNext });
+  const off = (reason) => ({ available: false, reason, phase: "UNKNOWN", wave: null, waveDirection: null, expectedNextDirection: null, waveEnd: null, trendDirection: null, seen: seenNext });
   // known: Engine 22 had published it by now; age: from the wave-end bar itself when
   // the card gives its time (Sentinel N4), else from when it was published.
   const fresh = (knownAt, ageFrom = knownAt) => knownAt !== null && knownAt <= now && Number.isFinite(ageFrom) && now - ageFrom <= config.decision.engine22WaveEndMaxAgeMs;
@@ -74,6 +112,7 @@ export function normalizeEngine22Submicro({ engine22Submicro = null, engine22Wav
         waveDirection: dirWord(engine22Submicro.waveDirection),
         expectedNextDirection: dirWord(engine22Submicro.expectedNextDirection),
         waveEnd: we && num(we.price) !== null && fresh(weAt) ? { price: num(we.price), wave: we.wave ?? null, atMs: weAt } : null,
+        trendDirection: dirWord(engine22Submicro.trendDirection) ?? dirWord(engine22Submicro.expectedNextDirection) ?? (engine22Submicro.phase === "TREND" ? dirWord(engine22Submicro.waveDirection) : null),
         seen: seenNext,
       };
     }
@@ -98,14 +137,21 @@ export function normalizeEngine22Submicro({ engine22Submicro = null, engine22Wav
       bAge = azBarEnd(m.w4BHigh.dateAz, m.w4BHigh.timeAz) ?? bAt; // the card's own bar time never restarts
       bAt = Math.max(bAt, bAge ?? -Infinity);
     }
+    // Owner-marked wave points (R1, OWNER-OPEN `ownerWavePointsNoAge`): the owner's B stays valid for the
+    // trend and the wave label until Engine 22 changes the count (or the kill level hits, Part 5 input);
+    // the 6 h age limit applies only to the "wave end at the zone" grade raise.
+    const ownerMarked = bPrice !== null && (Boolean(m.w4BHigh) || m.scenarios?.w4AbcBuilding?.bHigh?.rule === "OWNER_MARKED");
     const bKnown = bPrice !== null && fresh(bAt, bAge);
+    const bLive = bKnown || (config.decision.ownerWavePointsNoAge && ownerMarked && bAt !== null && bAt <= now);
     return {
       available: true, reason: "ENGINE22_SUBMICRO_CONTEXT", source: "ENGINE22_WAVE_STRATEGY_IN_PROCESS",
       phase: correction ? "CORRECTION" : trend ? "TREND" : "UNKNOWN",
-      wave: bKnown ? "C" : correction ? "B_OR_UNKNOWN" : wave || null,
-      waveDirection: bKnown ? corrDir : null,
-      expectedNextDirection: bKnown ? corrDir : null,
+      wave: bLive ? "C" : correction ? "B_OR_UNKNOWN" : wave || null,
+      waveDirection: bLive ? corrDir : null,
+      expectedNextDirection: bLive ? corrDir : null,
       waveEnd: bKnown ? { price: bPrice, wave: "B", atMs: bAt } : null,
+      // Rule 17 trend (R1): the direction Engine 22 expects now (C leg after a known B; an impulse's own direction).
+      trendDirection: bLive ? corrDir : trend && !correction ? dirWord(m.direction) : null,
       seen: seenNext,
     };
   } catch {
@@ -133,40 +179,70 @@ export function baseGrade({ path, subtype, level, position }) {
   return ["TOP_HALF", "BOTTOM_HALF", "MIDLINE_BAND"].includes(position) ? "A" : "B";
 }
 
-function gradeFor(s, { g, position, e22, location, engine18, config }) {
+function gradeFor(s, { g, position, e22, location, engine18, config, weakening = [] }) {
   const notes = [];
   let grade = baseGrade({ path: s.path, subtype: s.subtype, level: s.level, position });
-  if (waveEndAtZone(e22, g, s.held)) { grade = step(grade, +1); notes.push(`Engine 22 wave ${e22.waveEnd.wave ?? ""} end at the zone raises the grade`); }
-  if (config.decision.engine22MayLowerGrade && e22?.available && !e22.waveEnd && e22.phase === "CORRECTION" &&
+  const waveRaise = waveEndAtZone(e22, g, s.held);
+  if (waveRaise) { grade = step(grade, +1); notes.push(`Engine 22 wave ${e22.waveEnd.wave ?? ""} end at the zone raises the grade`); }
+  // Only while the wave is still B (Sentinel #519 re-review 1): once it is C (owner B known / live), a call in
+  // C's direction is not "into a B-wave extreme", and the next-wave / trend rule below grades it once.
+  if (config.decision.engine22MayLowerGrade && e22?.available && !e22.waveEnd && e22.wave !== "C" && e22.phase === "CORRECTION" &&
       dirOfMove(e22.waveDirection) === s.held) { grade = step(grade, -1); notes.push("Engine 22: call into a B-wave extreme, grade lowered"); }
+  // Rule 17 trend, grade only, never blocks. At / inside the fib-siren band of the current corrective leg (count
+  // not killed), Engine 22's expected next direction is the NEXT wave's (after C down -> W5 UP): spec rule 13.
+  const fibTurn = e22?.fibTurn?.turnDirection === "LONG" || e22?.fibTurn?.turnDirection === "SHORT" ? e22.fibTurn.turnDirection : null;
+  const trend = fibTurn ?? (e22?.available ? dirOfMove(e22.trendDirection) : null);
+  if (trend && !waveRaise) {
+    const why = fibTurn ? "Engine 22 next wave at the fib + zone band (rules 13/17)" : "Engine 22 trend (rule 17)";
+    if (trend === s.held) { grade = step(grade, +1); notes.push(`${why} agrees, grade raised`); }
+    else { grade = step(grade, -1); notes.push(`${why} disagrees, grade lowered`); }
+  }
   const conflicts = [];
   if (location?.engine26WatchSide === OPP[s.held]) conflicts.push("ENGINE26_WATCH_SIDE_OPPOSITE");
   if (engine18?.available && engine18.defendedAgainst?.[s.held]) conflicts.push("ENGINE18_SWEEP_STATE_AGAINST");
   if (conflicts.length && config.decision.conflictAction === "LOWER_GRADE") { grade = step(grade, -1); notes.push("conflict lowers the grade one step (rule 14)"); }
+  if (weakening.length >= config.decision.weakeningGradeMinSigns) { grade = step(grade, -1); notes.push(`weakening (rule 7: ${weakening.join(", ").toLowerCase().replace(/_/g, " ")}), grade lowered`); }
   return { grade, conflicts, notes };
 }
 
 // ---- sirens (rule 24) -----------------------------------------------------
-function watchOf({ zone, visit, e22, g, held, config }) {
+// Midline siren filter (R1, Reader study PR #517, research / owner-open): no midline siren when the
+// midline is two-sided this visit (both sides defended it on that timeframe). Evidence is in-sample only.
+function midlineSirenFilter(zone, visit, dir, tf, now, c, contested = false) {
+  if (c.sirenSuppressTwoSidedMidline && contested) return "TWO_SIDED_MIDLINE";
+  if (c.sirenSuppressTwoSidedMidline) {
+    const w = new Set((zone.tests ?? []).filter((t) => t.level === "MIDLINE" && t.tf === tf && t.defended && t.barStartMs >= visit.startedAtMs).map((t) => t.winner));
+    if (w.has("BUYERS") && w.has("SELLERS")) return "TWO_SIDED_MIDLINE";
+  }
+  return null;
+}
+
+function watchOf({ zone, visit, e22, g, held, config, now, contested = false }) {
   if (!visit?.active || !zone) return { state: "NONE" };
   const c = config.decision;
   let best = null;
+  const suppressed = [];
   for (const dir of ["LONG", "SHORT"]) {
     if (held === dir) continue; // a published call is not a siren
     for (const tf of config.evidence.defenseTimeframes) for (const level of ["MIDLINE", "TOP", "BOTTOM"]) {
       const d = zone.defense?.[`${tf}|${level}`];
       if (!d || d.side !== SIDE[dir] || d.count < c.watchMinTests) continue;
+      const f = level === "MIDLINE" ? midlineSirenFilter(zone, visit, dir, tf, now, c, contested) : null;
+      if (f) { suppressed.push(`${dir}|${tf}|MIDLINE|${f}`); continue; }
       if (!best || d.count > best.count || (d.count === best.count && d.lastTestCloseMs > best.lastTestCloseMs)) best = { dir, tf, level, ...d };
     }
   }
-  if (!best) return { state: "NONE" };
+  if (!best) return suppressed.length ? { state: "NONE", suppressed } : { state: "NONE" };
   const wave = waveEndAtZone(e22, g, best.dir);
-  const strength = best.count >= c.sirenMinTests ? "SIREN" : "WATCH"; // Case 001 / P1: WATCH at 2, SIREN at 3+
+  // Case 001 / P1: WATCH at 2, SIREN at 3+; a wearing-out defense (rule 3 quality) stays a WATCH.
+  const confidence = best.quality?.confidence ?? null;
+  const strength = best.count >= c.sirenMinTests && (confidence === null || confidence >= config.zoneState.defenseMinConfidence) ? "SIREN" : "WATCH";
   const levelPrice = best.level === "MIDLINE" ? g.midline : best.level === "TOP" ? g.high : g.low;
   const memory = [memoryLine(zone, best.level, best.dir === "LONG" ? "BUYERS" : "SELLERS", best.tf)];
   if (wave) memory.push(`Engine 22 wave ${e22.waveEnd.wave ?? ""} end at ${e22.waveEnd.price}`);
   return {
     state: `${best.dir}_FORMING`, strength, side: best.dir, level: best.level, levelPrice, timeframe: best.tf, tests: best.count,
+    defenseConfidence: confidence, defenseState: best.quality?.state ?? null, ...(suppressed.length ? { suppressed } : {}),
     memory: memory.filter(Boolean).join("; "),
     text: `${best.dir} forming at ${levelPrice}: ${memory.filter(Boolean).join("; ")}`,
     notACall: true,
@@ -177,14 +253,14 @@ function freshState(visitId) {
   return { schema: SCHEMA, visitId, held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false,
     establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, lastSupportCloseMs: null, heldCycles: 0,
     callCandidateId: null, callEvidenceCloseMs: null, callEvidenceTf: null,
-    pending: null, cancelledAtBarCloseMs: null, cancelledDir: null, cancelReason: null, exitAtMs: null, reentryAtMs: null, lastHeldView: null, lastBarCloseMs: null, calls: 0 };
+    pending: null, cancelledAtBarCloseMs: null, cancelledDir: null, cancelReason: null, exitAtMs: null, reentryAtMs: null, lastHeldView: null, lastBarCloseMs: null, calls: 0, evidenceIds: [], weakening: [] };
 }
 
 const pick = (list, prec) => [...list].sort((a, b) => prec.indexOf(a.path) - prec.indexOf(b.path) || b.latestEvidenceCloseMs - a.latestEvidenceCloseMs)[0];
 
 export function decide({
   prior = null, visit = null, location = null, zone = null, evidence = null, engine22 = null, engine18 = null,
-  bars5m = [], price = null, now = null, config = ENGINE3_V7_CONFIG,
+  bars5m = [], bars1m = [], price = null, now = null, config = ENGINE3_V7_CONFIG,
 } = {}) {
   const c = config.decision;
   const g = location?.zone ?? null;
@@ -201,7 +277,7 @@ export function decide({
   if (prior?.visitId && prior.visitId !== visit.visitId) codes.push("NEW_VISIT_STARTS_NEUTRAL");
   const latest = visit.newBarCloseMs;
   const newBar = latest !== null && (s.lastBarCloseMs === null || latest > s.lastBarCloseMs);
-  const ctx = { g, position: location?.position, e22: engine22, location, engine18, config, zone, visit };
+  const ctx = { g, position: location?.position, e22: engine22, location, engine18, config, zone, visit, now, evidence, weakening: [] };
 
   // No as-of price: location is unknown, not "outside". No decision, no cycle
   // counted, nothing cleared; the orchestrator raises a health warning.
@@ -267,13 +343,32 @@ export function decide({
     if (Number.isFinite(s.anchor) && bars5m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close < s.anchor : b.close > s.anchor))) cancels.push("REACTION_ANCHOR_BROKEN_RULE20");
     const brk = zone?.brk;
     if (brk && !brk.reclaimedAtMs && brk.atMs > est && ((D === "LONG" && brk.direction === "DOWN") || (D === "SHORT" && brk.direction === "UP"))) cancels.push("ZONE_BROKEN_AGAINST_RULE20");
+    // Failed balance breakout (Sentinel #519 re-review 3): a call made on a breakout from a tight box is
+    // invalidated by a completed 1m close back into the box.
+    const bx = s.breakoutBox;
+    if (bx && bars1m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close <= bx.boxHigh : b.close >= bx.boxLow))) cancels.push("FAILED_BREAKOUT_BACK_IN_BOX_RULE7");
+    // Failed breakout + reclaim: a CONFIRMED break in the call direction (full-body completed 5m close beyond
+    // the edge) that closed back inside after the call. A wick beyond (a sweep) is not a breakout.
+    const bk = zone?.brk;
+    if (bk && bk.direction === MOVE[D] && Number.isFinite(bk.reclaimedAtMs) && bk.reclaimedAtMs > est) cancels.push("FAILED_BREAKOUT_RECLAIMED_RULE7");
     const r19 = evidence?.rule19?.[OPP[D]];
     if (r19 && r19.rejectionCloseMs > est) cancels.push("FAST_APPROACH_MIDLINE_REJECTION_RULE19");
-    if ((cands[OPP[D]] ?? []).some((x) => x.latestEvidenceCloseMs > est && fresh(x))) cancels.push("OPPOSITE_EVIDENCE_QUALIFIED");
+    // Opposite evidence cancels only when it is genuine opposing control: a path C reaction (completed
+    // defense / response bar / rule 19 hold = renewed control) or the observed 5m control on the other side.
+    // A path A/B opposite read without that is mixed evidence = weakening, not a cancel.
+    const opp = (cands[OPP[D]] ?? []).filter((x) => x.latestEvidenceCloseMs > est && fresh(x));
+    const oppNew = opp.length > 0;
+    const oc = evidence?.observedControl;
+    // An opposite defense of a zone EDGE (resistance / support on the way to target) is weakening unless the
+    // observed 5m control has also flipped (Sentinel #519 finding 6). Midline / rule 19 reactions are renewed control.
+    const flipped = oc?.side === SIDE[OPP[D]] && oc.tf === "5m";
+    const midlineReaction = (x) => x.path === "C" && !["TOP", "BOTTOM"].includes(x.level) && !["EDGE_HOLD", "BREAK_RETEST"].includes(x.subtype);
+    if (oppNew && (opp.some(midlineReaction) || flipped)) cancels.push("GENUINE_OPPOSING_CONTROL_RULE7");
+    ctx.oppositeWithoutControl = oppNew && !cancels.includes("GENUINE_OPPOSING_CONTROL_RULE7");
     if (cancels.length) {
       why = `${D} cancelled: ${cancels[0].replace(/_RULE(\d+)$/, " (rule $1)").replace(/_/g, " ").toLowerCase()}`;
       Object.assign(s, { held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false, heldCycles: 0, pending: null,
-        establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, cancelledAtBarCloseMs: latest, cancelledDir: D, cancelReason: cancels[0] });
+        establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, cancelledAtBarCloseMs: latest, cancelledDir: D, cancelReason: cancels[0], evidenceIds: [], weakening: [], breakoutBox: null });
       codes.push("DIRECTION_CANCELLED_TO_NEUTRAL", ...cancels);
       cancelledNow = true;
     } else {
@@ -281,15 +376,20 @@ export function decide({
       if (same.length) {
         const best = pick(same, c.pathPrecedence);
         s.lastSupportCloseMs = Math.max(s.lastSupportCloseMs ?? -Infinity, ...same.map((x) => x.latestEvidenceCloseMs));
-        if (best.path !== s.path || best.subtype !== s.subtype) { Object.assign(s, { path: best.path, subtype: best.subtype, level: best.level, tf: best.tf }); codes.push("PATH_RETAGGED_SAME_SIGNAL"); }
+        if (best.path !== s.path || best.subtype !== s.subtype) { Object.assign(s, { breakoutBox: s.breakoutBox ?? best.breakoutBox ?? null, path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, mode: best.mode ?? null, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null }); codes.push("PATH_RETAGGED_SAME_SIGNAL"); }
+        addIds(s, same);
       } else codes.push("HELD_NO_NEW_SUPPORT");
       s.heldCycles += 1;
-      why = `${D} held`;
+      ctx.weakening = weakeningOf(s, { bars5m, evidence, zone, now, config, oppositeWithoutControl: ctx.oppositeWithoutControl });
+      if (ctx.weakening.length) codes.push("WEAKENING_NOT_INVALIDATION_RULE7");
+      s.weakening = ctx.weakening;
+      why = `${D} held${ctx.weakening.length ? ` (weakening: ${ctx.weakening.join(", ").toLowerCase().replace(/_/g, " ")})` : ""}`;
     }
   } else {
     const longs = (cands.LONG ?? []).filter(fresh), shorts = (cands.SHORT ?? []).filter(fresh);
     const flip = [...longs, ...shorts].find((x) => x.fastFlip);
     if (flip) {
+      s.evidenceIds = []; addIds(s, [flip]);
       establish(s, flip, flip.direction, latest, now, price, 1, location); // honest count; fastFlip=true is published
       codes.push("FAST_FLIP_RULE19");
       why = `${flip.direction} on the bar holding after a fast approach + midline rejection (rule 19)`;
@@ -299,6 +399,8 @@ export function decide({
       const d = longs.length ? "LONG" : "SHORT";
       const best = pick(longs.length ? longs : shorts, c.pathPrecedence);
       s.pending = s.pending?.dir === d ? { ...s.pending, cycles: s.pending.cycles + 1 } : { dir: d, cycles: 1 };
+      if (s.pending.cycles === 1) s.evidenceIds = [];
+      addIds(s, longs.length ? longs : shorts);
       if (s.pending.cycles >= c.holdCycles) {
         establish(s, best, d, latest, now, price, s.pending.cycles, location);
         codes.push("DIRECTION_ESTABLISHED", `PATH_${best.path}_${best.subtype}`);
@@ -322,10 +424,18 @@ export function decide({
   return finish(s, { direction, part, why, codes }, ctx);
 }
 
+// Distinct evidence (ledger ids) behind the current pending / held direction; never counts a fact twice.
+function addIds(s, list) {
+  const ids = new Set(s.evidenceIds ?? []);
+  for (const c of list) for (const f of c.facts ?? []) if (f.id) ids.add(f.id);
+  s.evidenceIds = [...ids].slice(-60);
+}
+
 function establish(s, best, d, latest, now, price, cycles, location = null) {
   Object.assign(s, { held: d, path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, anchor: best.anchor, fastFlip: best.fastFlip === true,
+    mode: best.mode ?? null, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null, breakoutBox: best.breakoutBox ?? null,
     establishedAtMs: now, establishedBarCloseMs: latest, establishedPrice: Number.isFinite(price) ? price : null,
-    lastSupportCloseMs: best.latestEvidenceCloseMs, heldCycles: cycles, pending: null, calls: s.calls + 1,
+    lastSupportCloseMs: best.latestEvidenceCloseMs, heldCycles: cycles, pending: null, calls: s.calls + 1, weakening: [],
     // Call identity (frozen at the call): the Engine 26 candidate it was made under and
     // the evidence (reaction) bar that qualified it. Read by the go-live switch only.
     callCandidateId: location?.candidateId ?? null, callEvidenceCloseMs: best.latestEvidenceCloseMs ?? null, callEvidenceTf: best.tf ?? null });
@@ -335,16 +445,21 @@ function finish(s, { direction, part, why, codes, unchanged = false, heldView = 
   let grade = null, conflicts = [], notes = [];
   let dir = direction;
   if (s.held && ctx && (dir === "LONG" || dir === "SHORT")) {
+    if (unchanged) ctx.weakening = s.weakening ?? []; // same candle: the last read stands, nothing re-counted
     ({ grade, conflicts, notes } = gradeFor(s, ctx));
     if (conflicts.length && ctx.config.decision.conflictAction === "WAIT") { dir = "WAIT"; part = "Decision"; why = `conflict (${conflicts.join(", ")}), WAIT (rule 14)`; }
   }
-  const watch = ctx ? watchOf({ zone: ctx.zone, visit: ctx.visit, e22: ctx.e22, g: ctx.g, held: dir === "LONG" || dir === "SHORT" ? dir : null, config: ctx.config }) : { state: "NONE" };
+  const watch = ctx ? watchOf({ zone: ctx.zone, visit: ctx.visit, e22: ctx.e22, g: ctx.g, held: dir === "LONG" || dir === "SHORT" ? dir : null, config: ctx.config, now: ctx.now, contested: ctx.evidence?.midline?.contested === true }) : { state: "NONE" };
+  const isDir = dir === "LONG" || dir === "SHORT";
+  const weakening = isDir ? ctx?.weakening ?? [] : [];
+  const oc = ctx?.evidence?.observedControl ?? { side: "NONE", tf: null };
   return {
     state: s,
     direction: dir,
     grade: dir === "LONG" || dir === "SHORT" ? grade : null,
     path: dir === "LONG" || dir === "SHORT" ? s.path : null,
     subtype: dir === "LONG" || dir === "SHORT" ? s.subtype : null,
+    mode: s.mode ?? null, midlineTouch: s.midlineTouch ?? null, midlineDistancePctOfWidth: s.midlineDistancePctOfWidth ?? null,
     level: s.level,
     heldCycles: dir === "LONG" || dir === "SHORT" ? s.heldCycles : 0,
     pending: s.pending,
@@ -358,6 +473,13 @@ function finish(s, { direction, part, why, codes, unchanged = false, heldView = 
     lastSupportCloseMs: s.lastSupportCloseMs,
     fastFlip: s.fastFlip,
     conflicts, gradeNotes: notes, watch,
+    weakening,
+    confirmations: (s.held || s.pending) ? (s.evidenceIds ?? []).length : 0,
+    observedControl: oc,
+    // Rule 7 (R1): what price shows now (observedControl) is published apart from the held view.
+    directionalConviction: isDir
+      ? { direction: dir, grade, state: weakening.length >= (ctx?.config?.decision?.weakeningHoldEntryMinSigns ?? 2) ? "WEAKENING_HOLD_ENTRY" : weakening.length ? "WEAKENING" : "HOLDING" }
+      : { direction: null, state: s.pending ? "PENDING" : "NONE" },
     part, why, reasonCodes: codes, unchanged,
   };
 }

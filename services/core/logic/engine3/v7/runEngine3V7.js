@@ -19,6 +19,7 @@ import { updateZoneState } from "./zoneState.js";
 import { buildEvidence } from "./evidence.js";
 import { decide, normalizeEngine22Submicro } from "./decision.js";
 import { checkEntry } from "./entryChecks.js";
+import { normalizeEngine22Fib, buildFibSiren } from "./fibSiren.js";
 
 export const ENGINE3_V7_SCHEMA = "engine3.v7.record.v1";
 const STATE_SCHEMA = "engine3.v7.state.v1";
@@ -125,9 +126,21 @@ function core(args) {
   const zs = updateZoneState({ prior: prior?.zoneState, zone: g, bars5m, bars10m, now, config });
   const engine22 = normalizeEngine22Submicro({ engine22Submicro: args.engine22Submicro, engine22WaveStrategy: args.engine22WaveStrategy, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, config });
   const engine18 = readEngine18Context({ engine18Record: args.engine18Record, g, now, config });
+  // Fib + zone siren (R1): heads-up only, never a call; runs with or without an active visit. Computed before
+  // Decision only so grading knows when price is in the band of the corrective leg's targets (next-wave turn).
+  const fib = normalizeEngine22Fib({ engine22Fib: args.engine22Fib, engine22WaveStrategy: args.engine22WaveStrategy, now, config });
+  const fibSiren = buildFibSiren({ fib, zones: [g, location.nearestBelow, location.nearestAbove], price, bars10m, now, config });
+  // A count killed by a completed 10m close (kill / invalid level) ends the owner wave point's trend too.
+  const killed = fibSiren.reason === "COUNT_KILLED_10M_CLOSE" || fibSiren.reason === "ENGINE22_COUNT_INVALID";
+  const e22Grade = { ...engine22, ...(killed ? { trendDirection: null, waveDirection: null, expectedNextDirection: null } : {}),
+    fibTurn: fibSiren.state === "SIREN" ? { turnDirection: fibSiren.turnDirection, band: fibSiren.band } : null };
   const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, config });
-  const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22, engine18, bars5m, price, now, config });
-  const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, config });
+  const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, price, now, config });
+  const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, config });
+  // A forming 1m bar is observation only (rule 18); never evidence.
+  const formingRaw = (Array.isArray(args.bars1m) ? args.bars1m : []).map((b) => ({ s: toStartMs(b), o: toNum(b?.open), c: toNum(b?.close) }))
+    .find((b) => b.s !== null && b.s <= now && now < b.s + MIN && b.o !== null && b.c !== null);
+  const openTradeDirection = ["LONG", "SHORT"].includes(String(args.openTradeDirection ?? "").toUpperCase()) ? String(args.openTradeDirection).toUpperCase() : null;
 
   const isCall = d.direction === "LONG" || d.direction === "SHORT";
   let reason;
@@ -159,6 +172,15 @@ function core(args) {
     call: isCall ? { candidateId: d.callCandidateId ?? null, evidenceBarCloseAt: Number.isFinite(d.callEvidenceCloseMs) ? new Date(d.callEvidenceCloseMs).toISOString() : null,
       evidenceTf: d.callEvidenceTf ?? null, publishedAt: Number.isFinite(d.establishedAtMs) ? new Date(d.establishedAtMs).toISOString() : null } : null,
     heldView: d.heldView,
+    // Rule 7 (R1): four separate views. v7 never changes an open trade; it only reports its direction.
+    observedControl: d.observedControl,
+    directionalConviction: d.directionalConviction,
+    entryEligibility: { ok: isCall && entry.entryOk, blockers: entry.blockers.map((b) => b.code), weakening: d.weakening },
+    openTradeDirection: { direction: openTradeDirection, source: args.openTradeDirection === undefined ? "NOT_PROVIDED" : "IN_PROCESS", v7ChangesIt: false },
+    confirmations: d.confirmations,
+    midline: isCall && d.subtype === "MIDLINE_HOLD" ? { touch: d.midlineTouch ?? null, distancePctOfWidth: d.midlineDistancePctOfWidth ?? null } : null,
+    fibSiren,
+    observation1m: formingRaw ? { forming: true, direction: formingRaw.c > formingRaw.o ? "UP" : formingRaw.c < formingRaw.o ? "DOWN" : "FLAT", observationOnly: true } : null,
     decidedBy: isCall && entry.entryOk ? "Decision" : isCall ? "Entry checks" : d.part,
     pending: d.pending,
     location: { source: location.source, alarm: location.alarm, alarmSource: location.alarmSource, relation: location.relation, position: location.position, priceInZoneOrBand: location.priceInZoneOrBand,
@@ -168,15 +190,18 @@ function core(args) {
       approachSide: v.view.approachSide, barsInVisit: v.view.barsInVisit, lastExit: v.view.lastExit },
     zone: zs.view ? { status: zs.view.status, brk: zs.view.brk, rejection: zs.view.rejection, lastSweep: zs.view.lastSweep, defense: zs.view.defense, memory: memorySummary(zs.view) } : null,
     warnings,
-    evidence: { arrival: evidence.arrival, chop: evidence.chop, blocks: evidence.blocks, rule19: evidence.rule19,
+    evidence: { arrival: evidence.arrival, chop: evidence.chop, blocks: evidence.blocks, rule19: evidence.rule19, midline: evidence.midline ?? null,
+      ladder: evidence.ladder ? Object.fromEntries(["1m", "5m", "10m"].map((tf) => [tf, slimLadder(evidence.ladder[tf])])) : null,
       candidates: { LONG: evidence.candidates.LONG.map(slimCand), SHORT: evidence.candidates.SHORT.map(slimCand) }, ledger: evidence.ledger.slice(-30) },
     grading: { conflicts: d.conflicts, notes: d.gradeNotes },
     entry: { blockers: entry.blockers, stop: entry.stop, stopRule: "STRATEGY1_0_25PCT_BEYOND_ZONE_EDGE", scoring: entry.scoring,
       ownerRuleEntry: entry.timing, ownerCaseStop: entry.timing?.ownerCaseStop ?? null, ownerCaseStopLabel: "OWNER_OPEN_INFORMATIONAL",
-      room: entry.room, tooLate: entry.tooLate, trend: entry.trend },
-    engine22: { available: engine22.available, reason: engine22.reason, phase: engine22.phase, wave: engine22.wave, waveEnd: engine22.waveEnd },
+      room: entry.room, tooLate: entry.tooLate, trend: entry.trend, ema10: entry.ema10 },
+    engine22: { available: engine22.available, reason: engine22.reason, phase: engine22.phase, wave: engine22.wave, waveEnd: engine22.waveEnd, trendDirection: engine22.trendDirection ?? null, gradeOnly: true },
     engine18: { available: engine18.available, reason: engine18.reason },
     zoneLab: { e3: isCall && entry.entryOk ? d.direction : "NEUTRAL", direction: d.direction, grade: d.grade ?? null, entryOk: isCall && entry.entryOk, visitId: v.view.visitId,
+      path: isCall ? d.path : null, pathMode: isCall ? d.mode ?? null : null, midlineTouch: isCall && d.subtype === "MIDLINE_HOLD" ? d.midlineTouch ?? null : null,
+      fibSiren: fibSiren.state, watch: d.watch?.strength ?? null,
       scoreable: warnings.length === 0, ...(warnings.length ? { unscoreableReason: warnings[0] } : {}) },
     reasonCodes: [...v.view.reasonCodes, ...d.reasonCodes],
     error: null,
@@ -202,7 +227,9 @@ function memorySummary(view) {
   return out;
 }
 
-const slimCand = (c) => ({ path: c.path, subtype: c.subtype, tf: c.tf, level: c.level, anchor: c.anchor, confirmedBy: c.confirmedBy,
+const slimLadder = (x) => (x ? { bars: x.bars, upProgress: x.upProgress, downProgress: x.downProgress, compression: x.compression, expansion: x.expansion ?? false, contraction: x.contraction ?? false,
+  avgOverlap: x.avgOverlap ?? null, control: x.control } : null);
+const slimCand = (c) => ({ path: c.path, subtype: c.subtype, mode: c.mode, midlineTouch: c.midlineTouch, tf: c.tf, level: c.level, anchor: c.anchor, confirmedBy: c.confirmedBy,
   latestEvidenceAt: new Date(c.latestEvidenceCloseMs).toISOString(), facts: c.facts.map((f) => f.id) });
 
 function emptyRecord(now, status, error = null) {
