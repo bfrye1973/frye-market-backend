@@ -1,0 +1,42 @@
+name: engine26-location-alarm-v2
+# Issue #506: Engine 26 location alarm V2 (flag ENGINE26_LOCATION_ALARM_V2,
+# default OFF). Synthetic fixtures only. Includes the flag-off golden test.
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine26/**"
+      - "services/core/tests/engine26LocationAlarmV2.test.js"
+      - "services/core/tests/fixtures/engine26NearZoneV1Scenarios.js"
+      - ".github/workflows/engine26-location-alarm-v2.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Syntax
+        run: |
+          node --check logic/engine26/engine26LocationAlarmV2.js
+          node --check logic/engine26/buildEngine26LocationCandidate.js
+      - name: Location alarm V2 tests (flag off golden + flag on rules)
+        run: node --test tests/engine26LocationAlarmV2.test.js
+      - name: Near-zone V1 and Engine 26 regressions (flag off)
+        run: |
+          node --test \
+            tests/engine26NearZoneV1.test.js \
+            tests/engine26Strategy1DirectionRegression.test.js \
+            tests/engine26GeneralParentStrategy1Child.test.js \
+            tests/engine26BPipeline.test.js \
+            tests/engine26Strategy1V2BidirectionalRotation.test.js \
+            tests/engine26Strategy1LocationEvent.test.js

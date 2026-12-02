@@ -51,6 +51,12 @@ import {
   nearZoneGeometry,
   ENGINE26_NEAR_ZONE_V1_VERSION,
 } from "./engine26NearZoneV1.js";
+import {
+  isEngine26LocationAlarmV2Enabled,
+  resolveEngine26LocationAlarm,
+  findOpenStrategy1Trade,
+  ENGINE26_LOCATION_ALARM_V2_VERSION,
+} from "./engine26LocationAlarmV2.js";
 
 const DEFAULT_TICK_SIZE = 0.25;
 const DEFAULT_MONITORING_RANGE_POINTS = 25;
@@ -3354,16 +3360,16 @@ export function buildEngine26LocationCandidate({
   selectionPurpose = "STRATEGY1_CHILD",
   currentPrice,
   snapshotTime = new Date().toISOString(),
-  engine22WaveStrategy = null,
+  engine22WaveStrategy: engine22WaveStrategyInput = null,
   engine25Context = null,
   engine1Context = null,
-  previousLocationCandidate = null,
+  previousLocationCandidate: previousLocationCandidateInput = null,
   openPaperTrades = [],
   bars10m = [],
   ema10Posture = null,
   manualZonesFilePath = undefined,
   memoryFilePath = DEFAULT_MEMORY_PATH,
-  persistMemory = true,
+  persistMemory: persistMemoryInput = true,
   tickSize = DEFAULT_TICK_SIZE,
 
   activationRangePoints = Number(
@@ -3380,7 +3386,30 @@ export function buildEngine26LocationCandidate({
 
   // Issue #503: ENGINE26_NEAR_ZONE_V1 (default OFF).
   nearZoneV1Enabled = isEngine26NearZoneV1Enabled(),
+
+  // Issue #506: ENGINE26_LOCATION_ALARM_V2 (default OFF). Supersedes V1.
+  locationAlarmV2Enabled = isEngine26LocationAlarmV2Enabled(),
 } = {}) {
+  /*
+   * Issue #506 (flag ENGINE26_LOCATION_ALARM_V2, default OFF): the Strategy 1
+   * child becomes a location alarm only. No continuity child, no memory-driven
+   * selection, no Engine 22 input, no direction. With the flag off these three
+   * values are exactly the inputs, and output is unchanged.
+   */
+  const locationAlarmV2Active =
+    locationAlarmV2Enabled === true &&
+    selectionPurpose === "STRATEGY1_CHILD";
+
+  const previousLocationCandidate =
+    locationAlarmV2Active ? null : previousLocationCandidateInput;
+
+  const engine22WaveStrategy =
+    locationAlarmV2Active ? null : engine22WaveStrategyInput;
+
+  // The V2 path reads an empty memory store, so it must never write it back.
+  const persistMemory =
+    locationAlarmV2Active ? false : persistMemoryInput;
+
   const normalizedSymbol =
     String(symbol || "").toUpperCase();
 
@@ -3588,7 +3617,63 @@ const insideNegotiatedZoneContact =
  */
 const nearZoneV1Active =
   nearZoneV1Enabled === true &&
-  selectionPurpose === "STRATEGY1_CHILD";
+  selectionPurpose === "STRATEGY1_CHILD" &&
+  locationAlarmV2Active !== true;
+
+/*
+ * Issue #506: location alarm V2. All approved owner zones, every cycle:
+ * nearest above / below, every zone price is in or near (15% band on the side
+ * price is on, live price or the last completed 10m bar's wick), and the open
+ * Strategy 1 trade's zone (kept for management). No direction.
+ */
+const locationAlarmV2OpenTrade =
+  locationAlarmV2Active
+    ? findOpenStrategy1Trade({
+        openPaperTrades,
+        symbol: normalizedSymbol,
+        strategyId: normalizedStrategyId,
+      })
+    : null;
+
+const locationAlarmV2OpenTradeSourceZone =
+  locationAlarmV2OpenTrade?.zoneId
+    ? findZoneByCanonicalId({
+        zones: approvedNegotiatedZones,
+        symbol: normalizedSymbol,
+        zoneId: locationAlarmV2OpenTrade.zoneId,
+      })
+    : null;
+
+const locationAlarmV2 =
+  locationAlarmV2Active
+    ? resolveEngine26LocationAlarm({
+        zones: approvedNegotiatedZones.map((zone) => ({
+          lo: zone.lo,
+          hi: zone.hi,
+          zoneId: buildCanonicalZoneId(normalizedSymbol, zone),
+          sourceZone: zone,
+        })),
+        currentPrice: normalizedPrice,
+        bars10m,
+        snapshotTime,
+        openTradeZone: locationAlarmV2OpenTrade
+          ? {
+              zoneId: locationAlarmV2OpenTradeSourceZone
+                ? buildCanonicalZoneId(
+                    normalizedSymbol,
+                    locationAlarmV2OpenTradeSourceZone
+                  )
+                : locationAlarmV2OpenTrade.zoneId,
+              tradeZoneId: locationAlarmV2OpenTrade.zoneId,
+              tradeId: locationAlarmV2OpenTrade.tradeId,
+              candidateId: locationAlarmV2OpenTrade.candidateId,
+            }
+          : null,
+      })
+    : null;
+
+const locationAlarmV2SelectedZone =
+  locationAlarmV2?.selectedZoneRef?.sourceZone || null;
 
 const nearZoneResolution =
   nearZoneV1Active
@@ -3657,7 +3742,8 @@ const engine22MinuteTravelContext =
  * Ranking and distance select only when no preservable child remains.
  */
 const strategy1MemoryRead =
-  selectionPurpose === "STRATEGY1_CHILD"
+  selectionPurpose === "STRATEGY1_CHILD" &&
+  locationAlarmV2Active !== true
     ? readNegotiatedZoneMemory({
         filePath: memoryFilePath,
       })
@@ -4188,7 +4274,9 @@ const previousChildPreservable =
   );
 
 const strategy1SelectedZone =
-  absoluteMidpointTargetZone
+  locationAlarmV2Active
+    ? locationAlarmV2SelectedZone
+    : absoluteMidpointTargetZone
     ? absoluteMidpointTargetZone
     : promotedObservationSupersession
     ? supersedingNegotiatedZone
@@ -4722,13 +4810,29 @@ const nearZoneDirectionApplied =
   ["LONG", "SHORT"].includes(nearZoneContact?.direction) &&
   baseDirectionBias !== nearZoneContact.direction;
 
+/*
+ * Issue #506: Engine 26 never decides direction. The candidate is active only
+ * while the alarm fires on its zone or an open Strategy 1 trade keeps it.
+ */
+const locationAlarmV2CandidateActive =
+  locationAlarmV2Active &&
+  locationAlarmV2?.candidateActive === true;
+
 const directionBias =
-  nearZoneDirectionApplied
+  locationAlarmV2Active
+    ? "NEUTRAL"
+    : nearZoneDirectionApplied
     ? nearZoneContact.direction
     : baseDirectionBias;
 
 const directionState =
-  nearZoneDirectionApplied
+  locationAlarmV2Active
+    ? (
+        locationAlarmV2CandidateActive
+          ? "OBSERVING_ZONE_REACTION"
+          : "NEUTRAL"
+      )
+    : nearZoneDirectionApplied
     ? `${nearZoneContact.direction}_DIRECTIONAL_CHILD_ACTIVE`
     : baseDirectionState;
 
@@ -4743,8 +4847,27 @@ const directionResolvedAt =
       })
     : null;
 
+/*
+ * Issue #506: lifecycle start = when this alarm (same zone, same active state)
+ * began, carried from the previous cycle's V2 candidate. Timestamp only; the
+ * previous candidate never selects the zone.
+ */
+const locationAlarmV2PreviousStart =
+  locationAlarmV2Active &&
+  previousLocationCandidateInput?.locationAlarm?.version ===
+    ENGINE26_LOCATION_ALARM_V2_VERSION &&
+  previousLocationCandidateInput?.zoneId != null &&
+  previousLocationCandidateInput.zoneId ===
+    buildCanonicalZoneId(normalizedSymbol, selectedZone) &&
+  (previousLocationCandidateInput?.active === true) ===
+    locationAlarmV2CandidateActive
+    ? previousLocationCandidateInput?.candidateLifecycleStartTime ?? null
+    : null;
+
 const candidateLifecycleStartTime =
-  directionResolvedAt ||
+  locationAlarmV2Active
+    ? locationAlarmV2PreviousStart || snapshotTime
+    : directionResolvedAt ||
   (
     promotedContactLifecycle
       ? snapshotTime
@@ -4800,7 +4923,9 @@ const baseActive =
       safeMonitoringRange;
 
 const active =
-  nearZoneSelected
+  locationAlarmV2Active
+    ? locationAlarmV2CandidateActive
+    : nearZoneSelected
     ? true
     : baseActive;
 
@@ -4814,7 +4939,15 @@ const nearZoneWake =
   directionBias === nearZoneContact?.direction;
 
 const status =
-  nearZoneWake
+  locationAlarmV2Active
+    ? (
+        locationAlarmV2?.selectedZoneAlarm
+          ? "INSIDE_LOCATION"
+          : active
+          ? "OBSERVING_ZONE_REACTION"
+          : "LOCATION_DETECTED"
+      )
+    : nearZoneWake
     ? "INSIDE_LOCATION"
     : !active
     ? "LOCATION_DETECTED"
@@ -5515,7 +5648,20 @@ const strategyFacts =
     ema20RunnerEnabled: false,
 
     directionalEvidence:
-      promotedContactLifecycle
+      locationAlarmV2Active
+        ? {
+            ...resolvedDirectionalEvidence,
+            direction: "NEUTRAL",
+            preferredDirection: "NEUTRAL",
+            directionState,
+            evidenceSufficient: false,
+            reasonCodes: [
+              ...(resolvedDirectionalEvidence?.reasonCodes || []),
+              "ENGINE26_LOCATION_ALARM_V2_NO_DIRECTION",
+              "ENGINE3_DECIDES_DIRECTION",
+            ],
+          }
+        : promotedContactLifecycle
         ? {
             ...resolvedDirectionalEvidence,
             direction: "NEUTRAL",
@@ -5556,7 +5702,9 @@ const strategyFacts =
     direction: directionBias,
     tradeDirectionBias: directionBias,
     directionSource:
-      nearZoneDirectionApplied
+      locationAlarmV2Active
+        ? "ENGINE26_LOCATION_ALARM_V2_NO_DIRECTION"
+        : nearZoneDirectionApplied
         ? "ENGINE26_NEAR_ZONE_V1_APPROACH"
         : promotedContactLifecycle
         ? "NEGOTIATED_MIDPOINT_NEUTRAL_RESET"
@@ -6170,6 +6318,40 @@ location:
           zoneId,
         })
       : {}),
+
+    // Issue #506: present only when ENGINE26_LOCATION_ALARM_V2 is on.
+    ...(locationAlarmV2Active
+      ? buildLocationAlarmV2Fields({
+          locationAlarmV2,
+          zoneId,
+          supersededNearZoneV1: nearZoneV1Enabled === true,
+        })
+      : {}),
+  };
+}
+
+/*
+ * Issue #506: the alarm output consumers read when the flag is on: the zone
+ * list, atZone, nearestAbove / nearestBelow, openTradeZone, and no direction.
+ */
+function buildLocationAlarmV2Fields({
+  locationAlarmV2,
+  zoneId,
+  supersededNearZoneV1,
+}) {
+  const alarm = locationAlarmV2 || {};
+  const selected =
+    (alarm.zones || []).find((z) => z.zoneId === zoneId) || null;
+  // eslint-disable-next-line no-unused-vars
+  const { selectedZoneRef, ...publicAlarm } = alarm;
+  return {
+    nearZone: selected?.alarm === "NEAR_ZONE",
+    bandPoints: selected?.bandPoints ?? null,
+    distanceToEdgePoints: selected?.distanceToEdgePoints ?? null,
+    locationAlarm: {
+      ...publicAlarm,
+      supersededNearZoneV1: supersededNearZoneV1 === true,
+    },
   };
 }
 
@@ -6698,6 +6880,28 @@ zone:
           bandPoints: candidate.bandPoints ?? null,
           distanceToEdgePoints:
             candidate.distanceToEdgePoints ?? null,
+        }
+      : {}),
+
+    // Issue #506: present only when the candidate carries the location alarm
+    // (flag ENGINE26_LOCATION_ALARM_V2 on). Engine 3 decides direction.
+    ...(candidate?.locationAlarm
+      ? {
+          nearZone: candidate.nearZone === true,
+          bandPoints: candidate.bandPoints ?? null,
+          distanceToEdgePoints:
+            candidate.distanceToEdgePoints ?? null,
+          locationAlarm: {
+            version: candidate.locationAlarm.version ?? null,
+            state: candidate.locationAlarm.state ?? null,
+            atZone: candidate.locationAlarm.atZone ?? null,
+            alarms: candidate.locationAlarm.alarms ?? [],
+            nearestAbove: candidate.locationAlarm.nearestAbove ?? null,
+            nearestBelow: candidate.locationAlarm.nearestBelow ?? null,
+            openTradeZone: candidate.locationAlarm.openTradeZone ?? null,
+            direction: null,
+            directionAuthority: "ENGINE3",
+          },
         }
       : {}),
   };

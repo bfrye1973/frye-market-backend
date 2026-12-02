@@ -311,3 +311,9 @@ Newest at the bottom. One short entry per work session.
 - Offline replay Nov 19-Dec 2 (saved snapshots, read-only, no data committed): Dec 1-2 lower zone LONG near-zone from 23:36; Nov 30 04:00 / Nov 25 08:01 / Nov 24 07:52 not at zone; Nov 25 11:31 unchanged. Report in the PR.
 - Waits on: Sentinel review; owner replay review and flag decision; owner answer on whether a running trip child should be replaced while price travels toward another zone.
 - Sentinel fixes (#505): no direction override when an open Strategy 1 PAPER trade is on the selected zone (+ test of Sentinel's case); the docs and code comment now say band contact on another zone drops any continuity child (broader than inside contact; owner question); the tie-break also matches the previous candidate's old-basis zoneId after a rollover. Finding 3 (Daily Trade Review) goes in a separate PR.
+
+## 2026-12-02 — Engine 26 location alarm V2 (#506), Engine 28 developer
+- Owner design: Engine 26 = location alarm only (all zones, 15% band on the side price is on, completed-bar wicks, no direction, open trade keeps its zone). Built behind `ENGINE26_LOCATION_ALARM_V2` (default OFF; supersedes `ENGINE26_NEAR_ZONE_V1`). Flag off byte-identical (golden test).
+- New `services/core/logic/engine26/engine26LocationAlarmV2.js`, gated hooks in `buildEngine26LocationCandidate.js`, tests `services/core/tests/engine26LocationAlarmV2.test.js` (synthetic), CI `.github/workflows/engine26-location-alarm-v2.yml`. Consumer map in the PR. Engine 3 needs no change (no direction dependency); note for #446 in the PR.
+- Offline replay Nov 19-Dec 2 (saved snapshots, read-only, no data committed). Existing suites: same failures as main.
+- Waits on: Sentinel review; owner replay review, answers to the PR questions and the flag decision.

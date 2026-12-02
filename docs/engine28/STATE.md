@@ -1,6 +1,6 @@
 # Engine 28 — State
 
-Updated: 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-02 (Engine 28 developer, #506 Engine 26 location alarm V2). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
 - Team set up: Manager, Developer and Reviewer agents (`.claude/agents/`), records, labels, assignment template, STATE check.
@@ -18,7 +18,8 @@ Updated: 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previous
 | 3 | **Doctor** | Pipeline Doctor: add Engines 22 and 27 | Not started | #433 |
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |
 | 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | #435 |
-| 6 | **Engine 28 developer** | Engine 26: nearest zone in approach direction + owner §8 15% near-zone band, flag `ENGINE26_NEAR_ZONE_V1` (default OFF) | Built, PR open; waiting on Sentinel review, then owner replay review and flag decision | #503 |
+| 6 | **Engine 28 developer** | Engine 26: nearest zone in approach direction + owner §8 15% near-zone band, flag `ENGINE26_NEAR_ZONE_V1` (default OFF) | Merged flag OFF (PR #505); to be retired once #506 is proven | #503 |
+| 7 | **Engine 28 developer** | Engine 26 rebuild: location alarm only (all zones, 15% band + wicks, no direction), flag `ENGINE26_LOCATION_ALARM_V2` (default OFF, supersedes V1) | Built, PR open; waiting on Sentinel review, then owner replay review and flag decision | #506 |
 
 ## Engine 3 rebuild (coordinated, owned by the Claude Engine 3 Lead)
 - Passover: `docs/engines/ENGINE3.md`. Team: Claude Engine 3 Lead, Zone Lab, Builder, Sentinel; ChatGPT Engine 3 audits.
@@ -36,6 +37,16 @@ Updated: 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previous
 - Hysteresis tie-break matches the previous zone by today's canonical id or the previous candidate's own (old-basis, post-rollover) zoneId.
 - Sentinel #505 @cd3fda5c: PASS WITH FIXES; fixes 1, 2, 4 pushed. Finding 3 (Daily Trade Review) is a separate PR.
 - Owner turns the flag on only after Sentinel PASS and his replay review.
+
+## Engine 26 location alarm V2 (#506, flag `ENGINE26_LOCATION_ALARM_V2`, default OFF)
+- Owner design Dec 2: Engine 26 = location alarm only. Code: `services/core/logic/engine26/engine26LocationAlarmV2.js` (pure rules) + gated hooks in `buildEngine26LocationCandidate.js`. Flag off: byte-identical (golden hashes vs main 22a3a4c6, flags off and V1-only). Flag on supersedes `ENGINE26_NEAR_ZONE_V1`.
+- Every cycle, all approved owner zones: `locationAlarm` on the candidate (zone list, `atZone`, `alarms`, `nearestAbove`/`nearestBelow`, `openTradeZone`, `direction: null`); a summary on the reaction handoff.
+- AT_ZONE = price inside, or the last completed 10m bar's range touched the zone. NEAR_ZONE = within 15% of width on the side price is on (live price or last completed bar wick). 15% from `ENGINE3_SHADOW_CONFIG.zone.approachTolerancePctOfWidth`. Forming bar never used; an unflagged last bar counts once its 10 minutes have ended.
+- Candidate zone: open Strategy 1 PAPER trade's zone (kept until it closes), else the alarm zone, else the nearest zone (inactive). Active (Engine 3/4 awake) only on alarm or open-trade zone; status `INSIDE_LOCATION` on alarm.
+- Strategy 1 child (flag on): `directionBias` NEUTRAL, `directionState` OBSERVING_ZONE_REACTION (active) / NEUTRAL, no continuity child, no Engine 26 memory read or write, no Engine 22 input. General parent unchanged. Target left to 26B after Engine 6 (real zone lines, §3).
+- Engine 3 needs no direction from Engine 26 (v5 canonical direction from completed 5m price action; v6 shadow from its own fixture; Engine 6 accepts NEUTRAL Engine 26 once Engine 3 is qualified). No Engine 3 code changed.
+- Replay Nov 19-Dec 2 08:18 (4,281 cycles, offline): 43 alarm visits (31 with an Engine 3 direction) vs 52 Engine 3-authorized visits today; 31 of 39 Engine 6 approval cycles fall inside an alarm, 8 do not (incl. Nov 30 04:00). Dec 1: alarm on the lower zone at 20:36, 20:43-21:10, 22:52-23:09 and 23:36-01:10. Details in the PR.
+- Owner questions in the PR (band after a break-through, wick alarm after a fast move away, approvals that would no longer get an alarm).
 
 ## Owner exit tool (PR #482)
 - `services/core/scripts/ownerPaperExit.js` (Render Shell): labeled OWNER_ADJUSTMENT exit for an open Strategy 1 PAPER trade through Engine 8's existing lifecycle route; price must have traded; lock-stop preview/guard. Watchdog labels it "owner adjustment".
