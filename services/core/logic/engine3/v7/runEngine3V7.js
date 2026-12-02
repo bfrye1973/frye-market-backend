@@ -72,7 +72,10 @@ export function aggregate10m(bars5m) {
   return [...map.values()].filter((a) => a.n === 2).sort((x, y) => x.startMs - y.startMs)
     .map(({ startMs, closeTimeMs, open, high, low, close, volume }) => ({ startMs, closeTimeMs, open, high, low, close, volume }));
 }
-function asOfPrice(currentPrice, rawBars1m, now) {
+// As-of price, in order: the snapshot's in-process price; the forming 1m close;
+// the last completed 1m close (<= priceMaxAgeMs old); a passed-in fallback (the
+// last completed 10m close) only if it is just as fresh. Else UNAVAILABLE.
+function asOfPrice(currentPrice, rawBars1m, now, fallback = null, maxAgeMs = 2 * MIN) {
   const p = toNum(currentPrice);
   if (p !== null && p > 0) return { price: p, source: "CURRENT_PRICE" };
   let best = null;
@@ -81,9 +84,10 @@ function asOfPrice(currentPrice, rawBars1m, now) {
     if (s !== null && c !== null && s <= now && now < s + MIN && (!best || s > best.s)) best = { s, c };
   }
   if (best) return { price: best.c, source: "FORMING_1M_CLOSE_AS_OF" };
-  // Fallback: the last completed 1m close, if it is recent (<= 2 minutes old).
   const done = completedBars(rawBars1m, MIN, now, 5).at(-1);
-  if (done && now - done.closeTimeMs <= 2 * MIN) return { price: done.close, source: "LAST_COMPLETED_1M_CLOSE" };
+  if (done && now - done.closeTimeMs <= maxAgeMs) return { price: done.close, source: "LAST_COMPLETED_1M_CLOSE" };
+  const fp = toNum(fallback?.price), fat = toNum(fallback?.atMs);
+  if (fp !== null && fp > 0 && fat !== null && fat <= now && now - fat <= maxAgeMs) return { price: fp, source: fallback?.source ?? "FALLBACK_PRICE" };
   return { price: null, source: "UNAVAILABLE" };
 }
 // 10m bars: pairs of completed 5m bars, plus any completed 10m bars passed in
@@ -112,7 +116,7 @@ function core(args) {
   const bars1m = completedBars(args.bars1m, MIN, now, config.input.maxBars1m);
   const bars5m = completedBars(args.bars5m, 5 * MIN, now, config.input.maxBars5m);
   const bars10m = merge10m(aggregate10m(bars5m), completedBars(args.bars10m, 10 * MIN, now, 200));
-  const asOf = asOfPrice(args.currentPrice, args.bars1m, now);
+  const asOf = asOfPrice(args.currentPrice, args.bars1m, now, args.fallbackPrice, config.input.priceMaxAgeMs);
   const price = asOf.price;
 
   const location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, config });

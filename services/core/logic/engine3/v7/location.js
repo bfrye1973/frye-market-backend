@@ -56,6 +56,8 @@ export function positionInZone(price, g) {
 
 // Alarm from live price + last completed 10m bar (owner #506 rule, mirrored here).
 function computeAlarm(g, price, last10m, config) {
+  // No as-of price: the alarm is UNKNOWN (never NONE / "outside"); the visit is left as is.
+  if (num(price) === null) return { alarm: "UNKNOWN", source: "NO_AS_OF_PRICE", relation: "UNKNOWN" };
   const rel = relationOf(price, g);
   let live = null;
   if (rel === "INSIDE") live = "AT_ZONE";

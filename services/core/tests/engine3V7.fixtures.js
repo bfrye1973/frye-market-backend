@@ -34,7 +34,8 @@ export function from10m(t0, specs, w = 0.75) {
     for (let i = 0; i < 10; i++) {
       const c = i < 5 ? sp.o + ((m - sp.o) * (i + 1)) / 5 : m + ((sp.c - m) * (i - 4)) / 5;
       const o = prev;
-      let h = Math.min(Math.max(o, c) + w, sp.h), l = Math.max(Math.min(o, c) - w, sp.l);
+      const ww = sp.w ?? w;
+      let h = Math.min(Math.max(o, c) + ww, sp.h), l = Math.max(Math.min(o, c) - ww, sp.l);
       if (i === (sp.hiMin ?? -1)) h = sp.h;
       if (i === (sp.loMin ?? -1)) l = sp.l;
       h = Math.max(h, o, c); l = Math.min(l, o, c);
@@ -135,8 +136,8 @@ export function case001() {
   specs.push({ o: 7413, h: 7418.75, l: 7412.5, c: 7417.5, m: 7415.5 });         // 06:00 enters the band (7,416.5)
   specs.push({ o: 7417.5, h: 7424, l: 7417, c: 7422.5, m: 7423.25 });         // 06:10 inside
   specs.push({ o: 7422.5, h: 7429, l: 7422, c: 7428, m: 7428.5 });            // 06:20
-  specs.push({ o: 7428, h: 7438, l: 7427, c: 7431, m: 7430.5, hiMin: 7 });    // 06:30 B high 7,438 (green), wick rejected
-  specs.push({ o: 7431, h: 7436, l: 7427.5, c: 7429, m: 7430.5, hiMin: 6, loMin: 9 }); // 06:40 red, wick 7,436
+  specs.push({ o: 7428, h: 7438, l: 7427, c: 7432.75, m: 7430.5, hiMin: 7 }); // 06:30 B high 7,438 (green); closes exactly AT the midline (real bar)
+  specs.push({ o: 7432.75, h: 7436, l: 7427.5, c: 7429, m: 7430.5, hiMin: 6, loMin: 9, w: 0.25 }); // 06:40 red, opens at the midline, wick 7,436
   specs.push({ o: 7429, h: 7434, l: 7428.5, c: 7431.75, m: 7430, hiMin: 8 }); // 06:50 green, wick 7,434
   specs.push({ o: 7431.75, h: 7434.5, l: 7423.5, c: 7424, m: 7430, hiMin: 2, loMin: 9 }); // 07:00 Short 1 entry bar (red)
   specs.push({ o: 7424, h: 7425, l: 7415.5, c: 7416, m: 7419.5, v: 1500 });  // 07:10 flush, breaks the bottom edge

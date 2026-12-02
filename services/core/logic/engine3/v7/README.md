@@ -75,3 +75,8 @@ A later part can only stop or downgrade a call.
   first cycle v7 saw it), aged from the card's own bar time when given (a reset or version bump never restarts
   it; first-seen times carry over a version change), for at most 6 h; a missing direction is UNKNOWN.
 - Zone memory resets at the CME session open, 17:00 America/Chicago (16:00 AZ winter, 15:00 AZ summer). OWNER-OPEN.
+- Zone memory (live fix #514): a test that closes exactly AT the level counts as a hold for the defenders (it did
+  not close through); the next bar is a test from the side it came from. A bar that only opens at the level is a new
+  test only if it pokes through by more than the touch tolerance. Owner question: confirm how a close exactly at
+  the midline should count.
+- No as-of price: the location alarm is UNKNOWN (adapter mode) and the visit is left unchanged (no start, no end).

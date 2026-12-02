@@ -188,6 +188,9 @@ export function decide({
   const c = config.decision;
   const g = location?.zone ?? null;
   const codes = [];
+  if (!visit?.active && location?.alarm === "UNKNOWN") {
+    return finish(freshState(null), { direction: "WAIT", part: "Location", why: "no as-of price available (health warning), location unknown", codes: ["NO_AS_OF_PRICE"] });
+  }
   if (!visit?.active) {
     return finish(freshState(null), { direction: "WAIT", part: "Location", why: location?.alarm === "NONE" || !location?.alarm
       ? `no Engine 26 alarm${g ? ` (price ${location?.price ?? "?"} outside zone ${g.low}-${g.high} and its 15% band)` : " (no zone)"}`

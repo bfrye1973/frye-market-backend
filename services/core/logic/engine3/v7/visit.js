@@ -66,7 +66,8 @@ export function trackVisit({ prior = null, location = null, bars1m = [], now = n
   }
   if (s.active && s.lastBarCloseMs !== null && now - s.lastBarCloseMs > config.visit.sessionGapMs) { endVisit(s, s.lastBarCloseMs, "SESSION_GAP"); reasonCodes.push("VISIT_ENDED_SESSION_GAP"); }
 
-  if (s.active && !alarmOn) {
+  // UNKNOWN (no as-of price) changes nothing: no start, no end.
+  if (s.active && location.alarm === "NONE") {
     endVisit(s, now, "LEFT_ZONE_AND_BAND");
     reasonCodes.push("VISIT_ENDED_LEFT_ZONE_AND_BAND");
   }
