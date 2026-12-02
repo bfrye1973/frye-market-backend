@@ -318,3 +318,8 @@ Newest at the bottom. One short entry per work session.
 - C-down Fibs 7390.50 / 7377.50 / 7361.00 / 7342.75 (closed-bar lows after the B bar); confluence 7350.00 / 7359.25 / 7378.50. Option B NOT CHOSEN. Next: W5 projection after the owner confirms the C low.
 - Rules: overlap 7340.50 kept; new flat-invalid 7457.75 (COUNT_INVALID, owner decides) replaces the 7428.25 W3-extending rule; owner REJECT of `submicro-w3-extending-20261202@2026-12-02T13:30:00.000Z` recorded via the decision script (decidedAtUtc 17:25Z).
 - Tests: new `engine22SubmicroW4FlatA16.test.js`; `engine22*` same 9 failures as main; Engine 6 permission identical.
+
+## 2026-12-02 — Engine 22 Wave Reader: A17 Submicro chart nodes for the expanded flat
+- Working-wave nodes (Submicro), from the owner B anchor's publish time 17:25Z: W4 (a) Low 7380.50 (00:10 AZ) and W4 (b) High 7438.25 (06:30 AZ, "owner said 7439"), model `engine22.ownerNov29LowerDegreeResearch.v1.submicro.w4ExpandedFlat`; journal contract kept (RESEARCH_ONLY, waveCompletionConfirmed false). The (a) label only exists once the owner chose the flat (no lookahead into 11:55-17:25Z).
+- New `levelLines` on the Submicro section (display only): C targets 7390.50 / 7377.50 / 7361.00 / 7342.75 (status from the A8 touch layer), hard floor 7340.50, flat invalid 7457.75; label "W4 expanded flat — C down". Earlier slices byte-identical; Engine 6 permission identical.
+- PR CI not triggering repo-wide: workflow test commands run locally (same results as main; journal's 4 failures are pre-existing on main).
