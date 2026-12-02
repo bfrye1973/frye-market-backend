@@ -1,6 +1,7 @@
-// Engine 3 v7 — FIB + ZONE SIREN (R1, owner request Dec 2 15:18 AZ). Pure, never throws. HEADS-UP ONLY:
-// it never makes a candidate, a call, a grade or an entry. A call still needs a completed bar showing
-// the defenders winning (Parts 4-5) plus Engine 4.
+// Engine 3 v7 — FIB + ZONE SIREN (R1, owner request Dec 2 15:18 AZ). Pure, never throws. HEADS-UP: it never
+// makes a candidate, a call, a direction or an entry. Its only effect on a call is the GRADE (spec rule 13):
+// while price is IN the band (SIREN) the grading trend is the next wave's direction. A call still needs a
+// completed bar showing the defenders winning (Parts 4-5) plus Engine 4.
 //
 // Reads Engine 22's live fib targets for the current wave from IN-PROCESS data (no network): the
 // Submicro card (currentWavelength.ownerNov29LowerDegree.submicro: scenarios.w4AbcBuilding.cTargets,
@@ -13,7 +14,8 @@
 // Bands, in the leg direction: band 1 = the first qualifying target + every level within the tolerance;
 // once a completed 10m close goes through band 1, band 2 = the remaining in-zone targets merged with the
 // levels between them. States: ARMED (band ahead, price not near) / WATCH (approaching: within 15% of the
-// zone width) / SIREN (price in the band) / OFF (no data, count killed: a completed 10m close through a
+// zone width) / SIREN (price in the band: band low - tolerance .. band high) / THROUGH (price below the band or
+// the kill level, the 10m close not in yet: no siren, no grade effect) / OFF (no data, count killed: a completed 10m close through a
 // kill / invalid level, or Engine 22 marks the count invalid). DOWN leg = LONG turn; UP leg = SHORT (mirror).
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
@@ -30,6 +32,7 @@ export function normalizeEngine22Fib({ engine22Fib = null, engine22WaveStrategy 
       const asOf = toMs(engine22Fib.asOfMs ?? engine22Fib.asOf);
       if (asOf === null || asOf > now) return off("ENGINE22_FIB_TIME_INVALID_OR_FUTURE");
       if (now - asOf > config.fibSiren.maxAgeMs) return off("ENGINE22_FIB_STALE");
+      if (toMs(engine22Fib.fromMs) !== null && toMs(engine22Fib.fromMs) > now) return off("ENGINE22_FIB_CARD_FROM_THE_FUTURE");
       const leg = String(engine22Fib.legDirection ?? "").toUpperCase();
       const targets = (engine22Fib.targets ?? []).map((t) => ({ ratio: num(t.ratio), price: num(t.price), label: t.label ?? `fib ${t.ratio}` })).filter((t) => t.ratio !== null && t.price !== null);
       if (!["UP", "DOWN"].includes(leg) || !targets.length) return off("ENGINE22_FIB_SHAPE_UNKNOWN");
@@ -55,8 +58,11 @@ export function normalizeEngine22Fib({ engine22Fib = null, engine22WaveStrategy 
       .filter((k) => k.price !== null && k.when);
     if (num(m.hardFloor?.price) !== null && !kills.some((k) => k.price === num(m.hardFloor.price))) kills.push({ price: num(m.hardFloor.price), when: "CLOSE_BELOW", id: "HARD_FLOOR" });
     const b = m.w4BHigh;
+    const pub = toMs(b?.publishFromUtc ?? s1?.bOwner?.publishFromUtc ?? m.publishFromUtc);
+    if (pub !== null && pub > now) return off("ENGINE22_FIB_CARD_FROM_THE_FUTURE");
     const bEnd = /^\d{4}-\d{2}-\d{2}$/.test(String(b?.dateAz ?? "")) && /^\d{1,2}:\d{2}/.test(String(b?.timeAz ?? ""))
       ? Date.parse(`${b.dateAz}T${String(b.timeAz).padStart(5, "0").slice(0, 5)}:00-07:00`) + 10 * 60000 : null;
+    if (bEnd !== null && bEnd > now) return off("ENGINE22_FIB_CARD_FROM_THE_FUTURE"); // replay-safe: no later card
     return { available: true, reason: "ENGINE22_SUBMICRO_CARD_IN_PROCESS", legDirection: leg, wave: m.w4ActiveSubwave ?? "C",
       targets: cT.levels.map((l) => ({ ratio: num(l.ratio), price: num(l.price), label: `C ${Number(l.ratio).toFixed(3)}` })).filter((t) => t.ratio !== null && t.price !== null),
       refs, kills, fromMs: bEnd, countInvalid: /INVALID/.test(String(m.ownerCountStatus ?? "")) };
@@ -120,15 +126,19 @@ export function buildFibSiren({ fib = null, zones = [], price = null, bars10m = 
     const band = bands.find((b) => !failed(b));
     if (!band) return { ...out, reason: "ALL_FIB_BANDS_FAILED", zone: zone.raw };
     const approach = c.approachPctOfWidth * zone.w;
-    const state = P <= band.hi + 1e-9 ? "SIREN" : P - band.hi <= approach ? "WATCH" : "ARMED";
+    // Bounded both sides (Sentinel #519 finding 3): below the band (or below a kill level) before the 10m close
+    // confirms it = THROUGH: no siren, no grade effect.
+    const belowKill = fib.kills.some((k) => (D ? k.when === "CLOSE_BELOW" : k.when === "CLOSE_ABOVE") && P < v(k.price));
+    const state = belowKill || P < band.lo - tol - 1e-9 ? "THROUGH" : P <= band.hi + 1e-9 ? "SIREN" : P - band.hi <= approach ? "WATCH" : "ARMED";
     const lo = D ? band.lo : -band.hi, hi = D ? band.hi : -band.lo;
     const levels = band.levels.map((x) => ({ label: x.label, price: D ? x.v : -x.v }));
     const reasons = levels.map((x) => `${x.label} ${fmt(x.price)}`).join("; ");
     return {
-      ...out, state, reason: state === "ARMED" ? "BAND_AHEAD_NOT_NEAR_YET" : state === "WATCH" ? "APPROACHING_THE_BAND" : "PRICE_IN_THE_BAND",
+      ...out, state, reason: { ARMED: "BAND_AHEAD_NOT_NEAR_YET", WATCH: "APPROACHING_THE_BAND", SIREN: "PRICE_IN_THE_BAND",
+        THROUGH: belowKill ? "BELOW_KILL_LEVEL_WAITING_FOR_10M_CLOSE" : "THROUGH_THE_BAND_WAITING_FOR_10M_CLOSE" }[state],
       stage: band.stage, band: { low: lo, high: hi }, levels, confluences: levels.length, strong: levels.length >= c.strongMinLevels,
       zone: zone.raw, kills: fib.kills,
-      text: state === "ARMED" ? null : `${turn} forming at ${fmt(lo)}-${fmt(hi)}: ${reasons}${state === "SIREN" ? " (price in the band)" : ""}`,
+      text: state === "ARMED" || state === "THROUGH" ? null : `${turn} forming at ${fmt(lo)}-${fmt(hi)}: ${reasons}${state === "SIREN" ? " (price in the band)" : ""}`,
     };
   } catch (e) {
     return { ...base, state: "OFF", health: "FIB_SIREN_ERROR_IGNORED", reason: String(e?.message ?? e).slice(0, 120) };

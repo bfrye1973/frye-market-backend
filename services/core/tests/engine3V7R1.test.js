@@ -38,7 +38,7 @@ test("Path B: a powerful initial move through the zone is caught with NO pullbac
     assert.ok(first, `${label}: missed (no call)`);
     assert.equal(first.direction, "LONG", label);
     assert.equal(first.path, "B", `${label}: ${F.brief(first)}`);
-    assert.ok(first.hhmm <= "07:24", `${label}: late ${first.hhmm}`); // control developed 07:14; 2 cycles at 3-4 min cadence
+    assert.ok(first.hhmm <= "07:27" && first.location.price <= R.ZB.high - 0.15 * (R.ZB.high - R.ZB.low), `${label}: late ${first.hhmm}`); // beyond the midline band (Sentinel #519 1), before the far-edge entry limit
     assert.ok(first.location.price > R.ZB.midline && first.location.price <= R.ZB.high, label);
     assert.ok(r.outs.some((o) => o.direction === "LONG" && o.entryOk === "yes"), `${label}: never entry OK`);
     assert.ok(r.outs.every((o) => o.direction !== "SHORT"), label);
@@ -48,7 +48,7 @@ test("Path B: a powerful initial move through the zone is caught with NO pullbac
   // Mirror: SHORT through the zone from above.
   for (const [label, r] of runs((o) => walkDay(R.powerfulMoveUp, R.ZB, "06:55", "07:39", { ...o, mirror: R.ZB.midline }))) {
     const first = r.outs.find(isCall);
-    assert.ok(first && first.direction === "SHORT" && first.path === "B" && first.hhmm <= "07:24", `${label}: ${first ? F.brief(first) : "missed"}`);
+    assert.ok(first && first.direction === "SHORT" && first.path === "B" && first.hhmm <= "07:27", `${label}: ${first ? F.brief(first) : "missed"}`);
   }
 });
 
@@ -402,9 +402,9 @@ test("rule 13 at the C end: inside the fib-siren band (count alive) the grading 
   const card = R.cardWaveStrategy();
   const zone = zoneGeometry(R.CARD_ZONE);
   const e22 = normalizeEngine22Submicro({ engine22WaveStrategy: card, now: CARD_T });
-  // At 19:00 AZ the 06:30 B high is older than the 6 h wave-end limit, so the card alone gives no trend here;
-  // the test sets the C leg (DOWN) explicitly.
-  assert.equal(e22.trendDirection, null);
+  // Sentinel #519 finding 7: the owner-marked B (06:30) does not age out at 6 h: at 19:00 AZ the card still
+  // gives wave C, trend DOWN; only the "wave end at the zone" raise ages out.
+  assert.equal(e22.trendDirection, "DOWN"); assert.equal(e22.wave, "C"); assert.equal(e22.waveEnd, null);
   const e22C = { ...e22, available: true, trendDirection: "DOWN" }; // C leg down (B known)
   const grade = (dir, price, closes = [7395]) => {
     const siren = buildFibSiren({ fib: normalizeEngine22Fib({ engine22WaveStrategy: card, now: CARD_T }), zones: [zone], price, bars10m: closes.map((c, i) => bar10(i, c)), now: CARD_T });
@@ -437,4 +437,107 @@ test("rule 13 mirror: at the end of an UP corrective leg (in the band) a SHORT i
     return decide(args(decide(args(null, T0 - M)).state, T0));
   };
   assert.equal(go("SHORT").grade, "A++"); assert.equal(go("LONG").grade, "B");
+});
+
+
+// ------------------------------------------------------------ Sentinel #519 regressions (probes /tmp/probe/*.mjs, re-made here)
+const ZS = { low: 7000, high: 7040, midline: 7020 };
+// chop2.mjs: slow arrival, then 8 swings of +-amp around the midline (legs of `leg` bars + 2 overshoot bars).
+function swingChop(amp = 6, leg = 5) {
+  const t0 = az("2026-11-04", "05:00");
+  const s = [...F.quiet(6985, 120, 0.75), ...F.ramp(6986, 7014, 25).map((c) => ({ c, w: 0.3 }))];
+  const lo = 7020 - amp, hi = 7020 + amp;
+  for (let k = 0; k < 8; k++) {
+    s.push(...F.ramp(lo, hi, leg).map((c) => ({ c, w: 0.25 })), { c: hi + 1.5, w: 0.2 }, { c: hi + 2.5, w: 0.2 });
+    s.push(...F.ramp(hi + 2.5, lo, leg).map((c) => ({ c, w: 0.25 })), { c: lo - 1.5, w: 0.2 }, { c: lo - 2.5, w: 0.2 });
+  }
+  return { t0, b1: F.series(t0, 6985, s), n: s.length };
+}
+// pm.mjs: the powerful move with one small counter bar every `noise`-th bar of the climb.
+function noisyPowerfulMove(noise) {
+  const t0 = az("2026-11-04", "05:00");
+  const s = [...F.quiet(6985, 120, 0.75), ...F.ramp(6987, 7016, 8).map((c) => ({ c, w: 0.4 }))];
+  F.ramp(7017, 7033, 22).forEach((c, i) => s.push(noise && i % noise === noise - 1 ? { c: c - 1.2, w: 0.4 } : { c, w: noise ? 0.5 : 0.25 }));
+  s.push(...F.quiet(7033, 10, 0.4));
+  return { t0, b1: F.series(t0, 6985, s), n: s.length };
+}
+const CAD = [{}, { window: 120, step: 3, secs: 30 }, { window: 120, step: 3, secs: 50 }, { window: 120, step: 4, secs: 15 }];
+
+test("Sentinel #519-1: swing chop around the midline (+-6, 5- and 4-bar legs) gives 0 Path B calls at every cadence; no momentum calls in heavy overlap", () => {
+  for (const [amp, leg] of [[6, 5], [6, 4], [8, 5]]) {
+    const { t0, b1, n } = swingChop(amp, leg);
+    for (const cfg of CAD) {
+      const { outs } = F.walk({ b1, t0, from: 125, to: n - 1, zone: ZS, ...cfg });
+      // New call episodes established by Path B (a held call re-tagged to B is the same signal, not a new call).
+      const b = outs.filter((o, i) => isCall(o) && o.path === "B" && (i === 0 || outs[i - 1].direction !== o.direction));
+      assert.equal(b.length, 0, `+-${amp}/${leg} ${JSON.stringify(cfg)}: ${b.slice(0, 2).map(F.brief).join(" | ")}`);
+      // After the first swing has shown the range, nothing new qualifies.
+      const later = outs.filter((o) => o.hhmm >= "07:45" && isCall(o) && o.entryOk === "yes");
+      assert.equal(later.length, 0, `+-${amp}/${leg} ${JSON.stringify(cfg)}: ${later.slice(0, 2).map(F.brief).join(" | ")}`);
+      assert.ok(outs.some((o) => o.evidence?.midline?.contested === true), "the contested flag is published");
+    }
+  }
+});
+
+test("Sentinel #519-2: the powerful move with a small counter bar every 5th / 4th / 3rd bar is still caught at 1, 3 and 4 min cadence", () => {
+  for (const noise of [5, 4, 3]) {
+    const { t0, b1, n } = noisyPowerfulMove(noise);
+    for (const cfg of CAD) {
+      const { outs } = F.walk({ b1, t0, from: 115, to: n - 1, zone: ZS, ...cfg });
+      const f = outs.find((o) => o.direction === "LONG" && o.entryOk === "yes");
+      assert.ok(f && f.hhmm <= "07:30", `noise ${noise} ${JSON.stringify(cfg)}: missed`);
+      assert.ok(outs.every((o) => o.direction !== "SHORT"));
+    }
+  }
+});
+
+test("Sentinel #519-3: the fib siren is bounded both sides: below the band or the kill level = THROUGH (no siren, no grade raise) before the 10m close", () => {
+  const t = fibAt(7370);
+  assert.equal(t.state, "THROUGH"); assert.equal(t.text, null);
+  assert.equal(fibAt(7330).state, "THROUGH", "below the kill level, no 10m close yet");
+  assert.equal(fibAt(7330, [7395, 7383, 7370]).reason, "BELOW_KILL_LEVEL_WAITING_FOR_10M_CLOSE");
+  assert.equal(fibAt(7376).state, "SIREN", "inside the band tolerance");
+  // A future card (replay) is never read.
+  const later = R.cardWaveStrategy();
+  assert.equal(normalizeEngine22Fib({ engine22WaveStrategy: later, now: Date.parse("2026-12-02T13:00:00Z") }).reason, "ENGINE22_FIB_CARD_FROM_THE_FUTURE");
+});
+
+test("Sentinel #519-4: Case 001 short 2 keeps its whole entry window 08:01-08:10 (pullback + chop are one family)", () => {
+  const { outs } = walkDay(F.case001, F.DEC2, "05:50", "08:20", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22Submicro: F.case001Engine22(now) }) });
+  const w = outs.filter((o) => o.hhmm >= "08:01" && o.hhmm <= "08:10");
+  assert.equal(w.length, 10);
+  for (const o of w) assert.equal(o.entryOk, "yes", `${o.hhmm}: ${o.entry.blockers.map((b) => b.code)}`);
+  const w1 = outs.filter((o) => o.hhmm >= "07:01" && o.hhmm <= "07:14");
+  for (const o of w1) { assert.equal(o.entryOk, "yes", o.hhmm); assert.equal(o.grade, "A++", `${o.hhmm}: short 1 stays A++`); }
+});
+
+test("Sentinel #519-5: a sub-1-pt deeper poke is not DEEPER_PENETRATION (tolerance in config)", () => {
+  const zone = zoneGeometry({ low: 7420.25, high: 7445.25 });
+  const bars = R.defenseBars({ weakening: false });
+  const last = bars.at(-1);
+  bars[bars.length - 1] = { ...last, low: 7420.25 - 0.25 - 0.75 }; // 0.75 deeper than the earlier probes
+  const r = updateZoneState({ zone, bars5m: [], bars10m: bars, now: bars.at(-1).closeTimeMs });
+  assert.ok(!r.view.defense["10m|BOTTOM"].quality.signs.includes("DEEPER_PENETRATION"));
+  assert.equal(ENGINE3_V7_CONFIG.zoneState.defensePenetrationTolPts, 1);
+  bars[bars.length - 1] = { ...last, low: 7420.25 - 0.25 - 1.5 };
+  const d = updateZoneState({ zone, bars5m: [], bars10m: bars, now: bars.at(-1).closeTimeMs }).view.defense["10m|BOTTOM"];
+  assert.ok(d.quality.signs.includes("DEEPER_PENETRATION"));
+});
+
+test("Sentinel #519-6: a 3rd seller defense of the TOP edge while a LONG holds above the midline with buyers in control = weakening, not a cancel", () => {
+  const e = (S, oc = "BUYERS") => ({ ...evd([cnd("LONG", "MIDLINE_HOLD", T)], S), observedControl: { side: oc, tf: "5m" } });
+  const top = cnd("SHORT", "REPEATED_DEFENSE", T + 20 * M, { level: "TOP", anchor: 7041 });
+  let r = stepD(longHeld().state, T + 20 * M, e([top]), 7037);
+  assert.equal(r.direction, "LONG", r.reasonCodes.join());
+  assert.ok(r.weakening.includes("MIXED_EVIDENCE"));
+  r = stepD(longHeld().state, T + 20 * M, e([top], "SELLERS"), 7037);
+  assert.equal(r.direction, "NEUTRAL", "only when the observed control has flipped too");
+});
+
+test("Sentinel #519-7: owner-marked B keeps trend + label past 6 h until the count is killed (then no trend)", () => {
+  for (const hh of ["12:45", "19:00"]) {
+    const e = normalizeEngine22Submicro({ engine22WaveStrategy: R.cardWaveStrategy(), now: Date.parse(`2026-12-02T${hh}:00-07:00`) });
+    assert.equal(e.wave, "C", hh); assert.equal(e.trendDirection, "DOWN", hh); assert.equal(e.waveEnd, null, `${hh}: the wave-end raise still ages out`);
+  }
+  assert.equal(ENGINE3_V7_CONFIG.decision.ownerWavePointsNoAge, true);
 });

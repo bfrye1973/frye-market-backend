@@ -58,9 +58,13 @@ function weakeningOf(s, { bars5m, evidence, zone, now, config, oppositeWithoutCo
   const last = after.at(-1);
   if (last && (L ? last.close < last.open : last.close > last.open) && !signs.includes("SLOWING_PROGRESS")) signs.push("PULLBACK");
   if (oppositeWithoutControl) signs.push("MIXED_EVIDENCE");
-  if (evidence?.chop?.chop) signs.push("CHOP");
+  // CHOP (last 6 1m bars) and PULLBACK (the last 5m bar) read the same few minutes: one family, counted once
+  // (Sentinel #519 finding 4: together they held entry on Case 001 short 2's 2nd-candle window).
+  if (evidence?.chop?.chop && !signs.includes("PULLBACK")) signs.push("CHOP");
   const lv = s.level && ["MIDLINE", "TOP", "BOTTOM"].includes(s.level) ? s.level : null;
-  if (lv && config.evidence.defenseTimeframes.some((tf) => { const d = zone?.defense?.[`${tf}|${lv}`]; return d?.side === SIDE[D] && d.quality?.state === "WEAKENING" && d.lastTestCloseMs > s.establishedBarCloseMs; })) signs.push("DEFENSE_WEAKENING");
+  // Read on the call's own timeframe when it has one (a 10m thesis is not weakened by a 5m reading).
+  const tfs = config.evidence.defenseTimeframes.includes(s.tf) ? [s.tf] : config.evidence.defenseTimeframes;
+  if (lv && tfs.some((tf) => { const d = zone?.defense?.[`${tf}|${lv}`]; return d?.side === SIDE[D] && d.quality?.state === "WEAKENING" && d.lastTestCloseMs > s.establishedBarCloseMs; })) signs.push("DEFENSE_WEAKENING");
   return signs;
 }
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
@@ -133,16 +137,21 @@ export function normalizeEngine22Submicro({ engine22Submicro = null, engine22Wav
       bAge = azBarEnd(m.w4BHigh.dateAz, m.w4BHigh.timeAz) ?? bAt; // the card's own bar time never restarts
       bAt = Math.max(bAt, bAge ?? -Infinity);
     }
+    // Owner-marked wave points (R1, OWNER-OPEN `ownerWavePointsNoAge`): the owner's B stays valid for the
+    // trend and the wave label until Engine 22 changes the count (or the kill level hits, Part 5 input);
+    // the 6 h age limit applies only to the "wave end at the zone" grade raise.
+    const ownerMarked = bPrice !== null && (Boolean(m.w4BHigh) || m.scenarios?.w4AbcBuilding?.bHigh?.rule === "OWNER_MARKED");
     const bKnown = bPrice !== null && fresh(bAt, bAge);
+    const bLive = bKnown || (config.decision.ownerWavePointsNoAge && ownerMarked && bAt !== null && bAt <= now);
     return {
       available: true, reason: "ENGINE22_SUBMICRO_CONTEXT", source: "ENGINE22_WAVE_STRATEGY_IN_PROCESS",
       phase: correction ? "CORRECTION" : trend ? "TREND" : "UNKNOWN",
-      wave: bKnown ? "C" : correction ? "B_OR_UNKNOWN" : wave || null,
-      waveDirection: bKnown ? corrDir : null,
-      expectedNextDirection: bKnown ? corrDir : null,
+      wave: bLive ? "C" : correction ? "B_OR_UNKNOWN" : wave || null,
+      waveDirection: bLive ? corrDir : null,
+      expectedNextDirection: bLive ? corrDir : null,
       waveEnd: bKnown ? { price: bPrice, wave: "B", atMs: bAt } : null,
       // Rule 17 trend (R1): the direction Engine 22 expects now (C leg after a known B; an impulse's own direction).
-      trendDirection: bKnown ? corrDir : trend && !correction ? dirWord(m.direction) : null,
+      trendDirection: bLive ? corrDir : trend && !correction ? dirWord(m.direction) : null,
       seen: seenNext,
     };
   } catch {
@@ -344,7 +353,11 @@ export function decide({
     const opp = (cands[OPP[D]] ?? []).filter((x) => x.latestEvidenceCloseMs > est && fresh(x));
     const oppNew = opp.length > 0;
     const oc = evidence?.observedControl;
-    if (oppNew && (opp.some((x) => x.path === "C") || (oc?.side === SIDE[OPP[D]] && oc.tf === "5m"))) cancels.push("GENUINE_OPPOSING_CONTROL_RULE7");
+    // An opposite defense of a zone EDGE (resistance / support on the way to target) is weakening unless the
+    // observed 5m control has also flipped (Sentinel #519 finding 6). Midline / rule 19 reactions are renewed control.
+    const flipped = oc?.side === SIDE[OPP[D]] && oc.tf === "5m";
+    const midlineReaction = (x) => x.path === "C" && !["TOP", "BOTTOM"].includes(x.level) && !["EDGE_HOLD", "BREAK_RETEST"].includes(x.subtype);
+    if (oppNew && (opp.some(midlineReaction) || flipped)) cancels.push("GENUINE_OPPOSING_CONTROL_RULE7");
     ctx.oppositeWithoutControl = oppNew && !cancels.includes("GENUINE_OPPOSING_CONTROL_RULE7");
     if (cancels.length) {
       why = `${D} cancelled: ${cancels[0].replace(/_RULE(\d+)$/, " (rule $1)").replace(/_/g, " ").toLowerCase()}`;

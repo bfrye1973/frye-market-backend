@@ -125,6 +125,26 @@ A later part can only stop or downgrade a call.
    research / owner-open, default ON in shadow). Filter (b) (opposite-edge sweep) was WITHDRAWN by the Lead.
    **The siren's evidence so far is in-sample only (out of sample 0/5 on the case stop).**
 
+## R1 Sentinel fixes (#519 review 7361365475)
+1. Path B / A never qualify in a two-sided range: contested midline, heavily overlapping completed 5m bars, or
+   the OTHER side had Path B within 30 min (`pathBOppositeLockoutMs`). Path B must hold beyond the midline BAND
+   (15% of width, `pathBMinBeyondMidlinePctOfWidth`); this costs ~4-6 min on a clean powerful move (still caught
+   inside the zone with entry OK) and gives 0 Path B calls in Sentinel's swing-chop probes at every cadence.
+2. Control after a fast arrival is judged on structure since the midline cross (every close beyond it, HL / HC
+   on >= 60% of pairs, efficient leg) and LATCHED for the visit while price stays beyond the midline. A
+   qualified Path B stays evidence (same fact ids) while it holds, so cadence between 5m boundaries cannot lose it.
+3. Fib siren bounded both sides: below the band (or a kill level) before the 10m close = THROUGH: no siren, no
+   grade. A card dated after `now` is never read (replay-safe).
+4. PULLBACK and CHOP are one weakening family (same minutes): Case 001 short 2 is entry OK 08:01-08:10 again.
+5. DEEPER_PENETRATION needs > 1 pt (`defensePenetrationTolPts`); DEFENSE_WEAKENING is read on the call's own
+   timeframe (a 10m thesis is not weakened by a 5m reading). Short 1 stays A++ through its window.
+6. An opposite defense of a zone EDGE is weakening unless the observed 5m control has flipped too.
+7. Owner-marked B does not age out for the trend / label (`ownerWavePointsNoAge`, OWNER-OPEN); a count killed by a
+   10m close ends it. The 6 h limit applies only to the "wave end at the zone" raise.
+- `evidence.midline` (crosses, two-sided defense, contested) is published.
+- FITTED near the fixtures, Zone Lab must score: `nearMidlineMaxPctOfWidth` 0.15 (P3 at ~0.12 / 0.13; 0.10 loses 2
+  of 3) and `midlineContestedCrosses5m` 3 (2 loses Case 001 short 2).
+
 ## v5 -> v7 coverage map
 Ladder: **1m** early recognition (Path B exceptional run, sustained control, observation) / **5m** mature structure,
 control, weakening, zone breaks / **10m** broader structure, midline holds, zone memory, EMA10 travel (context).

@@ -80,7 +80,7 @@ function scoreTest(d, test, b, L, config) {
   const signs = [];
   if (done.length >= 2 && size(done.at(-1)) < zc.defenseBounceShrinkRatio * size(done.at(-2))) signs.push("SHRINKING_BOUNCE");
   if (done.length >= 2 && (B ? done.at(-1).peak < done.at(-2).peak : done.at(-1).peak > done.at(-2).peak)) signs.push("LOWER_HIGHS_PRESSING");
-  if (done.length >= 1 && pen > done.at(-1).penetration + config.tick) signs.push("DEEPER_PENETRATION");
+  if (done.length >= 1 && pen > done.at(-1).penetration + zc.defensePenetrationTolPts) signs.push("DEEPER_PENETRATION"); // sub-tolerance pokes are noise
   // A clearly bigger bounce than the last one = the defense is still strong (Case 001 P2: ~39 pts after test 4).
   const strong = done.length >= 2 && size(done.at(-1)) * zc.defenseBounceShrinkRatio >= size(done.at(-2)) ? ["BIGGER_BOUNCE"] : [];
   const by = zc.defenseConfidenceByTest;

@@ -100,7 +100,8 @@ const efficiency = (xs, from) => { let len = 0, prev = from; for (const b of xs)
 // R1 Path B (LONG view). Holds beyond the midline inside the zone; later bars must hold the run.
 function pathB(v1, v5, atr1, atr5, g, cfg) {
   const last = v1.at(-1);
-  if (!last || atr1 === null || !(last.close > g.midline && last.close <= g.high)) return null;
+  // Holds beyond the midline band (not just the midline) inside the zone.
+  if (!last || atr1 === null || !(last.close > g.midline + cfg.pathBMinBeyondMidlinePctOfWidth * g.width && last.close <= g.high)) return null;
   const holds = (run) => v1.filter((b) => b.startMs > run.at(-1).startMs).every((b) => b.close >= run[0].close);
   // Normal: one strong completed 5m bar + the 2 distinct completed 1m bars right after it (never nested
   // in it), each a higher close + higher low, the 2nd closing beyond the 5m range (NEW progression).
@@ -129,13 +130,19 @@ function pathB(v1, v5, atr1, atr5, g, cfg) {
   return null;
 }
 
-// Fast arrival -> sustained control (LONG view): the last N completed 1m bars close beyond the midline
-// inside the zone with higher lows and higher closes. Lifts the rule 21 block in the arrival direction.
+// Fast arrival -> sustained control (LONG view, Sentinel #519 finding 2): judged on STRUCTURE since price
+// crossed the midline in this visit, not on N perfect bars: every completed 1m close since the cross stays
+// beyond the midline inside the zone (at least N bars), higher lows and higher closes on most pairs (a small
+// counter bar does not break it), and the visit's leg is efficient. Once developed it is latched for the
+// visit (Part 4 `frozen`) while price stays beyond the midline; rule 19 / invalidations act in Decision.
 function sustainedControl(v1, g, cfg, config) {
-  const w = v1.slice(-cfg.sustainedControlBars1m);
-  if (w.length < cfg.sustainedControlBars1m || !w.every((b) => b.close > g.midline && b.close <= g.high)) return false;
+  let k = v1.length;
+  while (k > 0 && v1[k - 1].close > g.midline && v1[k - 1].close <= g.high) k--;
+  const w = v1.slice(k);
+  if (w.length < cfg.sustainedControlBars1m) return false;
   const s = readStructure(w, config);
-  return s.hl / s.pairs >= cfg.sustainedControlMinShare && s.hc / s.pairs >= cfg.sustainedControlMinShare;
+  return s.hl / s.pairs >= cfg.sustainedControlMinShare && s.hc / s.pairs >= cfg.sustainedControlMinShare &&
+    efficiency(v1, v1[0].open) >= cfg.sustainedControlMinEfficiency;
 }
 
 function midlineHold(vt, v5, g, approach, defenseOk, tf, cfg, tol) {
@@ -237,12 +244,12 @@ export function buildEvidence({
   const v1 = bars1m.filter(inVisit), v5 = bars5m.filter(inVisit), v10 = bars10m.filter(inVisit);
   // Arrival and the pre-visit ATRs are frozen at the visit start (stored in the
   // state), so the 120-bar production window cannot lose them mid-visit.
-  const fz = frozen?.visitId === visit.visitId ? frozen : { visitId: visit.visitId, atr1: null, atr5: null, arrival: null };
+  const fz = frozen?.visitId === visit.visitId ? frozen : { visitId: visit.visitId, atr1: null, atr5: null, arrival: null, controlDeveloped: null, pathB: null, pathBSeenMs: null };
   const atr1 = fz.atr1 ?? atrBefore(bars1m, visit.startedAtMs, cfg.atrPeriod);
   const atr5 = fz.atr5 ?? atrBefore(bars5m, visit.startedAtMs, cfg.atrPeriod);
   const arrivalDone = now >= visit.startedAtMs + 3 * 60000;
   const arrival = fz.arrival ?? arrivalOf(bars1m, { ...visit, zoneWidth: g.width }, atr1, cfg);
-  const frozenNext = { visitId: visit.visitId, atr1, atr5, arrival: fz.arrival ?? (arrivalDone ? arrival : null) };
+  const frozenNext = { visitId: visit.visitId, atr1, atr5, arrival: fz.arrival ?? (arrivalDone ? arrival : null), controlDeveloped: { ...(fz.controlDeveloped ?? {}) }, pathB: { ...(fz.pathB ?? {}) }, pathBSeenMs: { ...(fz.pathBSeenMs ?? {}) } };
   // Chop never reads Engine 22 (R1: Engine 22 is grade only; `engine22` is not used in this part).
   const chop = chopOf(v1, v5, atr1, g, zone?.medianRange5m ?? null, cfg);
   const ladder = readLadder({ v1, v5, v10, config });
@@ -261,10 +268,22 @@ export function buildEvidence({
   }
   const defendedBy = new Set((zone?.tests ?? []).filter((t) => t.level === "MIDLINE" && t.defended && t.barStartMs >= visit.startedAtMs).map((t) => t.winner));
   const midline = { crosses5m: crosses, twoSidedDefense: defendedBy.size === 2, contested: crosses >= cfg.midlineContestedCrosses5m || defendedBy.size === 2 };
-  const sustained = { LONG: sustainedControl(v1, g, cfg, config), SHORT: sustainedControl(v1.map(flipBar), flipG(g), cfg, config) };
+  // Latched per visit while the latest close stays beyond the midline (inside the zone).
+  const lastC = v1.at(-1)?.close;
+  const beyond = { LONG: lastC > g.midline && lastC <= g.high, SHORT: lastC < g.midline && lastC >= g.low };
+  const sustained = {};
+  for (const [d, now1] of [["LONG", () => sustainedControl(v1, g, cfg, config)], ["SHORT", () => sustainedControl(v1.map(flipBar), flipG(g), cfg, config)]]) {
+    if (!beyond[d]) frozenNext.controlDeveloped[d] = null;
+    sustained[d] = beyond[d] && (Boolean(frozenNext.controlDeveloped[d]) || now1());
+    if (sustained[d] && !frozenNext.controlDeveloped[d]) frozenNext.controlDeveloped[d] = v1.at(-1).closeTimeMs;
+  }
+  // Path B / A never qualify in a two-sided range (Sentinel #519 finding 1): a contested midline (below) or
+  // heavily overlapping completed 5m bars.
+  const l5 = ladder["5m"];
+  const twoSided = midline.contested || (l5.pairs >= 2 && l5.heavyOverlap && !l5.upProgress && !l5.downProgress);
   const blocks = {
-    LONG: { chop: chop.chop, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, rejectedPush: Boolean(rejActive && rej.direction === "UP"), midlineOffBrokenAgainst: brk?.direction === "DOWN" },
-    SHORT: { chop: chop.chop, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, rejectedPush: Boolean(rejActive && rej.direction === "DOWN"), midlineOffBrokenAgainst: brk?.direction === "UP" },
+    LONG: { chop: chop.chop, twoSided: twoSided, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, rejectedPush: Boolean(rejActive && rej.direction === "UP"), midlineOffBrokenAgainst: brk?.direction === "DOWN" },
+    SHORT: { chop: chop.chop, twoSided: twoSided, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, rejectedPush: Boolean(rejActive && rej.direction === "DOWN"), midlineOffBrokenAgainst: brk?.direction === "UP" },
   };
 
   const candidates = { LONG: [], SHORT: [] };
@@ -275,7 +294,7 @@ export function buildEvidence({
     const fb = (xs) => (L ? xs : xs.map(flipBar));
     const approach = L ? visit.approachSide : flipSide(visit.approachSide);
     const bl = blocks[dir];
-    const abBlocked = bl.chop || (bl.fastArrival && !bl.controlDeveloped) || bl.rejectedPush;
+    const abBlocked = bl.chop || bl.twoSided || (bl.fastArrival && !bl.controlDeveloped) || bl.rejectedPush;
     // Repeated-defense lookup for this side (from zone memory, rule 8).
     const defenseAt = (level, sinceMs = null) => {
       let best = null;
@@ -293,8 +312,19 @@ export function buildEvidence({
     if (!abBlocked) {
       const a = pathA(fb(v5), atr5, gv, cfg, config);
       if (a) candidates[dir].push(finalize(dir, a));
-      const b = pathB(fb(v1), fb(v5), atr1, atr5, gv, cfg);
-      if (b) candidates[dir].push(finalize(dir, b));
+      // Swing chop (Sentinel #519 finding 1): no Path B while the OTHER side had Path B in the window.
+      const oppSeen = frozenNext.pathBSeenMs[L ? "SHORT" : "LONG"];
+      const oppLock = Number.isFinite(oppSeen) && now - oppSeen <= cfg.pathBOppositeLockoutMs;
+      const b = oppLock ? null : pathB(fb(v1), fb(v5), atr1, atr5, gv, cfg);
+      if (b) frozenNext.pathBSeenMs[dir] = Math.max(...b.facts.map((f) => f.barCloseMs));
+      // A qualified Path B stays evidence (same fact ids, never re-counted) while it holds: price beyond the
+      // midline inside the zone and no completed 1m close back through its anchor. So a production cadence
+      // that lands between 5m boundaries does not lose it.
+      const kept = frozenNext.pathB[dir];
+      const holds = (c) => beyond[dir] && !v1.some((x) => x.closeTimeMs > c.latestEvidenceCloseMs && (L ? x.close < c.anchor : x.close > c.anchor));
+      if (b) { const fin = finalize(dir, b); candidates[dir].push(fin); frozenNext.pathB[dir] = fin; }
+      else if (kept && !oppLock && holds(kept)) candidates[dir].push({ ...kept, keptFromEarlierCycle: true });
+      else frozenNext.pathB[dir] = null;
     }
     if (L || config.decision.shortMidlineMirror) {
       for (const tf of cfg.midlineHoldTimeframes) {

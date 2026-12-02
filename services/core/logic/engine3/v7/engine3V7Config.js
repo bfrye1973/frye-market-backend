@@ -75,6 +75,7 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     defenseWeakeningStep: 0.34,
     defenseBounceShrinkRatio: 0.9, // a bounce < 90% of the previous one = shrinking
     defenseMinConfidence: 0.5,     // repeated defense (rule 8) needs at least this
+    defensePenetrationTolPts: 1,   // DEEPER_PENETRATION only when deeper by more than this (Sentinel #519 finding 5)
     maxZones: 4,
   }),
 
@@ -98,21 +99,25 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     momentumMinCloseLocation: 0.7,
     momentumMin5mDisplacementAtr: 0.75, // 5m body vs the frozen pre-visit 5m ATR
     momentumMinEfficiency: 0.6,
+    pathBMinBeyondMidlinePctOfWidth: 0.15, // Path B holds beyond the midline band (15% of width), not the midline itself
+    pathBOppositeLockoutMs: 30 * MIN,      // no Path B while the other side had Path B within this window (swing chop)
     exceptional1mEnabled: true,
     exceptionalMin1mBars: 2,
     exceptionalMinBodyToRange: 0.7,
     exceptionalMinCloseLocation: 0.8,
     exceptionalMinEfficiency: 0.75,
     exceptionalMinNetAtr: 3,       // net displacement of the run vs the frozen pre-visit 1m ATR
-    // Fast arrival -> sustained control (R1): the arrival flag stops blocking once the last N completed
-    // 1m bars hold beyond the midline inside the zone with higher lows + higher closes (mirror for shorts).
+    // Fast arrival -> sustained control (R1, Sentinel #519 finding 2): the arrival flag stops blocking once
+    // control has developed on STRUCTURE: every completed 1m close since the midline cross holds beyond it
+    // inside the zone (>= N bars), HL and HC on most pairs, an efficient visit leg. Latched for the visit.
     sustainedControlBars1m: 3,
-    sustainedControlMinShare: 1.0,
+    sustainedControlMinShare: 0.6,
+    sustainedControlMinEfficiency: 0.4,
     // Near-midline A++ (R1): pivot distance from the midline as % of zone width (research band per side).
-    nearMidlineMaxPctOfWidth: 0.15,
+    nearMidlineMaxPctOfWidth: 0.15, // FITTED near the fixtures (P3 pullbacks ~0.12 / 0.13): Zone Lab must score it
     // Contested midline (R1, Engine 3D "clean hold vs repeated cross"): completed in-visit 5m closes crossing
     // the midline this many times in the window, or both sides defending it this visit = no midline path C.
-    midlineContestedCrosses5m: 3,
+    midlineContestedCrosses5m: 3,   // FITTED: 2 would kill Case 001 short 2; Zone Lab must score it
     midlineContestedWindow5mBars: 6,
     // Path C edge retest / edge hold.
     edgeMaxDepthPctOfWidth: 0.15,
@@ -141,7 +146,8 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     conflictAction: "LOWER_GRADE", // rule 14: LOWER_GRADE | WAIT
     engine22MayLowerGrade: true,   // rule 13
     engine22MaxAgeMs: 15 * MIN,
-    engine22WaveEndMaxAgeMs: 6 * 60 * MIN, // a wave end older than this (from when Engine 22 published it) is history
+    engine22WaveEndMaxAgeMs: 6 * 60 * MIN, // a wave end older than this is history for the "wave end at the zone" raise
+    ownerWavePointsNoAge: true,    // an owner-marked wave point (B) keeps the trend / label until the count changes or is killed
     shortMidlineMirror: true,      // short-side A++ (research flag)
     watchMinTests: 2,              // rule 24: WATCH at 2 rejections (Case 001 / P1)
     sirenMinTests: 3,              // SIREN at 3+
@@ -225,6 +231,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "zoneState.defenseWeakeningStep": "PRE_REGISTERED",
   "zoneState.defenseBounceShrinkRatio": "PRE_REGISTERED",
   "zoneState.defenseMinConfidence": "PRE_REGISTERED",
+  "zoneState.defensePenetrationTolPts": "PRE_REGISTERED",
   "zoneState.maxZones": "PRE_REGISTERED",
   "evidence.atrPeriod": "PRE_REGISTERED",
   "evidence.midlineHoldTimeframes": "PRE_REGISTERED",
@@ -241,6 +248,8 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "evidence.momentumMinCloseLocation": "PRE_REGISTERED",
   "evidence.momentumMin5mDisplacementAtr": "PRE_REGISTERED",
   "evidence.momentumMinEfficiency": "PRE_REGISTERED",
+  "evidence.pathBMinBeyondMidlinePctOfWidth": "PRE_REGISTERED",
+  "evidence.pathBOppositeLockoutMs": "PRE_REGISTERED",
   "evidence.exceptional1mEnabled": "OWNER_OPEN",
   "evidence.exceptionalMin1mBars": "OWNER_LOCKED",
   "evidence.exceptionalMinBodyToRange": "PRE_REGISTERED",
@@ -249,6 +258,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "evidence.exceptionalMinNetAtr": "PRE_REGISTERED",
   "evidence.sustainedControlBars1m": "PRE_REGISTERED",
   "evidence.sustainedControlMinShare": "PRE_REGISTERED",
+  "evidence.sustainedControlMinEfficiency": "PRE_REGISTERED",
   "evidence.nearMidlineMaxPctOfWidth": "OWNER_OPEN",
   "evidence.midlineContestedCrosses5m": "PRE_REGISTERED",
   "evidence.midlineContestedWindow5mBars": "PRE_REGISTERED",
@@ -273,6 +283,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "decision.engine22MayLowerGrade": "OWNER_OPEN",
   "decision.engine22MaxAgeMs": "PRE_REGISTERED",
   "decision.engine22WaveEndMaxAgeMs": "PRE_REGISTERED",
+  "decision.ownerWavePointsNoAge": "OWNER_OPEN",
   "decision.shortMidlineMirror": "OWNER_OPEN",
   "decision.watchMinTests": "PRE_REGISTERED",
   "decision.sirenMinTests": "PRE_REGISTERED",
