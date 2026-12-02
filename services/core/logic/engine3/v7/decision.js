@@ -260,7 +260,7 @@ const pick = (list, prec) => [...list].sort((a, b) => prec.indexOf(a.path) - pre
 
 export function decide({
   prior = null, visit = null, location = null, zone = null, evidence = null, engine22 = null, engine18 = null,
-  bars5m = [], price = null, now = null, config = ENGINE3_V7_CONFIG,
+  bars5m = [], bars1m = [], price = null, now = null, config = ENGINE3_V7_CONFIG,
 } = {}) {
   const c = config.decision;
   const g = location?.zone ?? null;
@@ -343,6 +343,10 @@ export function decide({
     if (Number.isFinite(s.anchor) && bars5m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close < s.anchor : b.close > s.anchor))) cancels.push("REACTION_ANCHOR_BROKEN_RULE20");
     const brk = zone?.brk;
     if (brk && !brk.reclaimedAtMs && brk.atMs > est && ((D === "LONG" && brk.direction === "DOWN") || (D === "SHORT" && brk.direction === "UP"))) cancels.push("ZONE_BROKEN_AGAINST_RULE20");
+    // Failed balance breakout (Sentinel #519 re-review 3): a call made on a breakout from a tight box is
+    // invalidated by a completed 1m close back into the box.
+    const bx = s.breakoutBox;
+    if (bx && bars1m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close <= bx.boxHigh : b.close >= bx.boxLow))) cancels.push("FAILED_BREAKOUT_BACK_IN_BOX_RULE7");
     // Failed breakout + reclaim: a CONFIRMED break in the call direction (full-body completed 5m close beyond
     // the edge) that closed back inside after the call. A wick beyond (a sweep) is not a breakout.
     const bk = zone?.brk;
@@ -364,7 +368,7 @@ export function decide({
     if (cancels.length) {
       why = `${D} cancelled: ${cancels[0].replace(/_RULE(\d+)$/, " (rule $1)").replace(/_/g, " ").toLowerCase()}`;
       Object.assign(s, { held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false, heldCycles: 0, pending: null,
-        establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, cancelledAtBarCloseMs: latest, cancelledDir: D, cancelReason: cancels[0], evidenceIds: [], weakening: [] });
+        establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, cancelledAtBarCloseMs: latest, cancelledDir: D, cancelReason: cancels[0], evidenceIds: [], weakening: [], breakoutBox: null });
       codes.push("DIRECTION_CANCELLED_TO_NEUTRAL", ...cancels);
       cancelledNow = true;
     } else {
@@ -372,7 +376,7 @@ export function decide({
       if (same.length) {
         const best = pick(same, c.pathPrecedence);
         s.lastSupportCloseMs = Math.max(s.lastSupportCloseMs ?? -Infinity, ...same.map((x) => x.latestEvidenceCloseMs));
-        if (best.path !== s.path || best.subtype !== s.subtype) { Object.assign(s, { path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, mode: best.mode ?? null, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null }); codes.push("PATH_RETAGGED_SAME_SIGNAL"); }
+        if (best.path !== s.path || best.subtype !== s.subtype) { Object.assign(s, { breakoutBox: s.breakoutBox ?? best.breakoutBox ?? null, path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, mode: best.mode ?? null, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null }); codes.push("PATH_RETAGGED_SAME_SIGNAL"); }
         addIds(s, same);
       } else codes.push("HELD_NO_NEW_SUPPORT");
       s.heldCycles += 1;
@@ -429,7 +433,7 @@ function addIds(s, list) {
 
 function establish(s, best, d, latest, now, price, cycles, location = null) {
   Object.assign(s, { held: d, path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, anchor: best.anchor, fastFlip: best.fastFlip === true,
-    mode: best.mode ?? null, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null,
+    mode: best.mode ?? null, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null, breakoutBox: best.breakoutBox ?? null,
     establishedAtMs: now, establishedBarCloseMs: latest, establishedPrice: Number.isFinite(price) ? price : null,
     lastSupportCloseMs: best.latestEvidenceCloseMs, heldCycles: cycles, pending: null, calls: s.calls + 1, weakening: [],
     // Call identity (frozen at the call): the Engine 26 candidate it was made under and

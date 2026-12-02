@@ -100,7 +100,7 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     momentumMin5mDisplacementAtr: 0.75, // 5m body vs the frozen pre-visit 5m ATR
     momentumMinEfficiency: 0.6,
     pathBMinBeyondMidlinePctOfWidth: 0.15, // Path B holds beyond the midline band (15% of width), not the midline itself
-    pathBOppositeLockoutMs: 30 * MIN,      // no Path B while the other side had Path B within this window (swing chop)
+    momentumOppositeLockoutMs: 30 * MIN,   // no Path A / B while the other side had Path A / B within this window (swing chop)
     // Balance -> breakout (Sentinel #519 re-review 2): the two-sided / fast-arrival gates hold only while a
     // balance lasts; a completed 5m close beyond a tight box that holds re-opens Path A/B in that direction.
     balanceMinBars5m: 3,
@@ -254,7 +254,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "evidence.momentumMin5mDisplacementAtr": "PRE_REGISTERED",
   "evidence.momentumMinEfficiency": "PRE_REGISTERED",
   "evidence.pathBMinBeyondMidlinePctOfWidth": "PRE_REGISTERED",
-  "evidence.pathBOppositeLockoutMs": "PRE_REGISTERED",
+  "evidence.momentumOppositeLockoutMs": "PRE_REGISTERED",
   "evidence.balanceMinBars5m": "PRE_REGISTERED",
   "evidence.balanceMaxPctOfWidth": "PRE_REGISTERED",
   "evidence.balanceBreakMaxAgeBars5m": "PRE_REGISTERED",

@@ -565,7 +565,8 @@ function balanceThenBreakout(boxMin, approachBars = 20) {
   const t0 = az("2026-11-04", "05:00");
   const s = [...F.quiet(6985, 120, 0.75), ...F.ramp(6986, 7023, approachBars).map((c) => ({ c, w: 0.3 }))];
   for (let i = 0; i < boxMin; i++) s.push({ c: 7023 + (i % 2 ? 0.75 : -0.75), w: 0.4 });
-  s.push(...F.ramp(7024.5, 7036, 8).map((c) => ({ c, w: 0.3 })), ...F.quiet(7036, 10, 0.4));
+  // Breakout with follow-through that stays inside the zone (below the far-edge entry limit 7,034).
+  s.push(...F.ramp(7024.5, 7029.5, 6).map((c) => ({ c, w: 0.3 })), ...F.ramp(7029.75, 7032, 12).map((c) => ({ c, w: 0.25 })));
   return { t0, b1: F.series(t0, 6985, s), n: s.length, breakAt: 120 + approachBars + boxMin };
 }
 test("Sentinel #519 re-review 2: fast arrival, 15-30 min balance above the midline, then a breakout re-qualifies LONG (Path B) at 1/3/4 min cadence", () => {
@@ -597,4 +598,73 @@ test("Sentinel #519 re-review 3: Case 001's winning seller defense is not read a
   const zone = zoneGeometry({ low: 7420.25, high: 7445.25 });
   const bars = R.defenseBars({ weakening: true });
   assert.equal(updateZoneState({ zone, bars5m: [], bars10m: bars, now: bars.at(-1).closeTimeMs }).view.defense["10m|BOTTOM"].quality.state, "WEAKENING");
+});
+
+// ------------------------------------------------------------ Sentinel #519 re-review 2 (probe fb.mjs)
+function failedBreakouts(kind, fast) {
+  const t0 = az("2026-11-04", "05:00");
+  const arrival = fast ? 12 : 40;
+  const s = [...F.quiet(6985, 120, 0.75), ...F.ramp(6986, 7019, arrival).map((c) => ({ c, w: 0.3 }))];
+  const box = (n) => { for (let i = 0; i < n; i++) s.push({ c: 7020 + (i % 2 ? 1.5 : -1.5), w: 0.5 }); };
+  if (kind === "alternating") for (let k = 0; k < 4; k++) {
+    box(15); s.push(...F.ramp(7022, 7029, 4).map((c) => ({ c, w: 0.3 })), { c: 7029.5, w: 0.3 }, { c: 7029.8, w: 0.3 }, { c: 7030, w: 0.3 }, ...F.ramp(7028, 7020, 4).map((c) => ({ c, w: 0.3 })));
+    box(15); s.push(...F.ramp(7018, 7011, 4).map((c) => ({ c, w: 0.3 })), { c: 7010.5, w: 0.3 }, { c: 7010.2, w: 0.3 }, { c: 7010, w: 0.3 }, ...F.ramp(7012, 7020, 4).map((c) => ({ c, w: 0.3 })));
+  } else for (let k = 0; k < 5; k++) {
+    box(15); s.push(...F.ramp(7022, 7029, 3).map((c) => ({ c, w: 0.3 })), { c: 7029.5, w: 0.3 }, { c: 7030, w: 0.3 }, { c: 7030.3, w: 0.3 }, { c: 7030.5, w: 0.3 }, { c: 7030.4, w: 0.3 }, ...F.ramp(7028, 7019, 3).map((c) => ({ c, w: 0.3 })));
+  }
+  return { t0, b1: F.series(t0, 6985, s), n: s.length, boxFrom: 120 + arrival };
+}
+test("Sentinel #519 re-review 2: failed breakouts from a box around the midline (alternating / up only, slow / fast arrival) give 0 calls and 0 entry-OK after the arrival, at every cadence", () => {
+  for (const kind of ["alternating", "upOnly"]) for (const fast of [false, true]) {
+    const { t0, b1, n, boxFrom } = failedBreakouts(kind, fast);
+    for (const cfg of CAD) {
+      const { outs } = F.walk({ b1, t0, from: 125, to: n - 1, zone: ZS, ...cfg });
+      // New call episodes that start after the arrival (an arrival call still held into the box is not one).
+      const newCalls = outs.filter((o, i) => (o.now - t0) / M >= boxFrom && isCall(o) && i > 0 && outs[i - 1].direction !== o.direction);
+      // Entry OK once the first box has formed (15 min), never again while breakouts fail.
+      const after = outs.filter((o) => (o.now - t0) / M >= boxFrom + 15);
+      assert.equal(newCalls.length, 0, `${kind}/${fast ? "fast" : "slow"} ${JSON.stringify(cfg)}: ${newCalls.slice(0, 2).map(F.brief).join(" | ")}`);
+      assert.equal(after.filter((o) => o.entryOk === "yes").length, 0, `${kind}/${fast ? "fast" : "slow"} ${JSON.stringify(cfg)}: entry OK`);
+    }
+  }
+});
+
+test("Sentinel #519 re-review 2: a call made on a balance breakout is cancelled by a completed close back into the box (rule 7)", () => {
+  const box = { boxHigh: 7024, boxLow: 7021 };
+  const c = cnd("LONG", "MOMENTUM", T, { path: "B", level: null, anchor: 7019, breakoutBox: box });
+  let r = stepD(null, T, evd([c]), 7027);
+  r = stepD(r.state, T + M, evd([c]), 7027);
+  assert.equal(r.direction, "LONG");
+  const b1m = (i, close) => ({ startMs: T + i * M, closeTimeMs: T + (i + 1) * M, open: close + 0.5, high: close + 1, low: close - 0.5, close });
+  r = decide({ prior: r.state, visit: { active: true, visitId: "V1", startedAtMs: T - 60 * M, approachSide: "BELOW", newBarCloseMs: T + 3 * M },
+    location: { zone: G, price: 7023, position: "TOP_HALF", priceInZoneOrBand: true, engine26WatchSide: "NEUTRAL" }, zone: { defense: {} }, evidence: evd([c]),
+    bars5m: [], bars1m: [b1m(2, 7023.5)], price: 7023, now: T + 3 * M + 30000 });
+  assert.equal(r.direction, "NEUTRAL"); assert.ok(r.reasonCodes.includes("FAILED_BREAKOUT_BACK_IN_BOX_RULE7"));
+});
+
+test("Sentinel #519 re-review 2: the other-side 30 min block covers Path A as well as Path B; a real breakout from a one-sided box still qualifies", () => {
+  assert.equal(ENGINE3_V7_CONFIG.evidence.momentumOppositeLockoutMs, 30 * M);
+  assert.equal(ENGINE3_V7_CONFIG.evidence.pathBOppositeLockoutMs, undefined);
+  // The breakout fixture: box above the midline, follow-through, holding.
+  const { t0, b1, n } = balanceThenBreakout(15);
+  const { outs } = F.walk({ b1, t0, from: 135, to: n - 1, zone: ZS, window: 120, step: 4, secs: 15 });
+  assert.ok(outs.some((o) => o.direction === "LONG" && o.path === "B" && o.evidence.blocks.LONG.balanceBreakout));
+});
+
+test("Sentinel #519 re-review 3 (rule 3): attacker probes creeping deeper (each step under the tolerance) read as weakening, never as shallower", () => {
+  const zone = zoneGeometry({ low: 7420.25, high: 7445.25 });
+  const t = Date.parse("2026-12-02T18:00:00Z"), M10 = 600000, L = 7420.25;
+  const b = (i, o, h, l, c) => ({ startMs: t + i * M10, closeTimeMs: t + (i + 1) * M10, open: o, high: h, low: l, close: c, volume: 1000 });
+  const bars = [b(0, 7428, 7429, 7426, 7427)];
+  let i = 1;
+  for (const pen of [5, 1.0, 1.9, 2.8, 3.7]) {
+    bars.push(b(i++, 7425, 7425.5, L - pen, L + 1));
+    bars.push(b(i++, L + 1, L + 10, L + 0.75, L + 9.5));
+    bars.push(b(i++, L + 9.5, L + 9.75, L + 3, L + 3.5));
+  }
+  const d = updateZoneState({ zone, bars5m: [], bars10m: bars, now: bars.at(-1).closeTimeMs }).view.defense["10m|BOTTOM"];
+  assert.equal(d.count, 5);
+  assert.ok(!d.quality.strengthSigns.includes("SHALLOWER_PROBES"), JSON.stringify(d.quality));
+  assert.ok(d.quality.signs.includes("CREEPING_DEEPER"), JSON.stringify(d.quality.signs));
+  assert.equal(d.quality.state, "WEAKENING");
 });

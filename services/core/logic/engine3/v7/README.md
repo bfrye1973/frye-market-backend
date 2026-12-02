@@ -148,6 +148,14 @@ A later part can only stop or downgrade a call.
   only while the balance lasts); (3) rule 3 root cause: the attackers' probes getting shallower
   (`SHALLOWER_PROBES`) is a strength sign that offsets the bounce signs, so Case 001's winning defense reads
   HOLDING on 5m and 10m. Research hypothesis until Zone Lab scores it.
+- Re-review 2 (7361697952): the balance breakout lifts only the heavy-overlap gate, NEVER a contested midline; the
+  box sits on one side of the midline or the break closes beyond the midline band; follow-through = a 2nd
+  completed 5m close beyond the box, still holding; the box is carried on the call and a completed 1m close back
+  into it cancels (`FAILED_BREAKOUT_BACK_IN_BOX_RULE7`); the 30 min other-side block (`momentumOppositeLockoutMs`)
+  covers Path A and B. Chop blocks fresh qualification only: under chop, Path B evidence whose bars all closed
+  before the chop window counts (same answer at any cadence). Rule 3: the attacker-probe TREND over the last 3
+  steps decides SHALLOWER_PROBES (strength) vs CREEPING_DEEPER (weakening). Cost: after a failed LONG, a real
+  SHORT within 30 min comes by path C (about 5 min later every minute in Sentinel's probe).
 - `evidence.midline` (crosses, two-sided defense, contested) is published.
 - FITTED near the fixtures, Zone Lab must score: `nearMidlineMaxPctOfWidth` 0.15 (P3 at ~0.12 / 0.13; 0.10 loses 2
   of 3) and `midlineContestedCrosses5m` 3 (2 loses Case 001 short 2).

@@ -145,12 +145,14 @@ function sustainedControl(v1, g, cfg, config) {
     efficiency(v1, v1[0].open) >= cfg.sustainedControlMinEfficiency;
 }
 
-// Balance -> breakout (LONG view, Sentinel #519 re-review 2): 3+ completed in-visit 5m bars form a tight box
-// (range <= balanceMaxPctOfWidth of the zone width), then a later completed 5m bar closes beyond the box high
-// with an up body, recently, and every completed 1m close since holds beyond the box. While that holds, the
-// balance has resolved: the two-sided gate and the fast-arrival block no longer apply in that direction.
+// Balance -> breakout (LONG view, Sentinel #519 re-reviews 2 and 3): 3+ completed in-visit 5m bars form a tight
+// box (range <= balanceMaxPctOfWidth of the zone width) that sits above the midline, or the break closes beyond
+// the midline band; a completed 5m bar closes beyond the box high with an up body, the NEXT completed 5m bar also
+// closes beyond it (follow-through), and every completed 1m close since holds beyond the box. Then the
+// heavy-overlap gate and the fast-arrival block no longer apply in that direction. A contested midline is
+// never lifted. The box is carried on the call: a completed close back into it cancels (Decision, rule 7).
 function balanceBreakout(v1, v5, g, cfg) {
-  for (let k = v5.length - 1; k >= Math.max(cfg.balanceMinBars5m, v5.length - cfg.balanceBreakMaxAgeBars5m); k--) {
+  for (let k = v5.length - 2; k >= Math.max(cfg.balanceMinBars5m, v5.length - 1 - cfg.balanceBreakMaxAgeBars5m); k--) {
     const brk = v5[k];
     let hi = -Infinity, lo = Infinity, n = 0;
     for (let j = k - 1; j >= 0; j--) {
@@ -159,6 +161,8 @@ function balanceBreakout(v1, v5, g, cfg) {
       hi = h; lo = l; n++;
     }
     if (n < cfg.balanceMinBars5m || !(brk.close > hi && brk.close > brk.open)) continue;
+    if (!(lo > g.midline || brk.close > g.midline + cfg.pathBMinBeyondMidlinePctOfWidth * g.width)) continue; // one side, or beyond the band
+    if (!(v5[k + 1].close > hi)) continue; // follow-through: a 2nd completed 5m close beyond the box
     if (!v1.filter((b) => b.startMs >= brk.closeTimeMs).every((b) => b.close > hi)) continue;
     return { boxHigh: hi, boxLow: lo, boxBars: n, breakCloseMs: brk.closeTimeMs };
   }
@@ -303,10 +307,10 @@ export function buildEvidence({
     return r ? { ...r, boxHigh: -r.boxLow, boxLow: -r.boxHigh } : null; })() };
   for (const d of ["LONG", "SHORT"]) if (bo[d]) { sustained[d] = true; }
   const l5 = ladder["5m"];
-  const twoSided = midline.contested || (l5.pairs >= 2 && l5.heavyOverlap && !l5.upProgress && !l5.downProgress);
+  const overlapGate = l5.pairs >= 2 && l5.heavyOverlap && !l5.upProgress && !l5.downProgress;
   const blocks = {
-    LONG: { chop: chop.chop, twoSided: twoSided && !bo.LONG, balanceBreakout: bo.LONG, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, rejectedPush: Boolean(rejActive && rej.direction === "UP"), midlineOffBrokenAgainst: brk?.direction === "DOWN" },
-    SHORT: { chop: chop.chop, twoSided: twoSided && !bo.SHORT, balanceBreakout: bo.SHORT, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, rejectedPush: Boolean(rejActive && rej.direction === "DOWN"), midlineOffBrokenAgainst: brk?.direction === "UP" },
+    LONG: { chop: chop.chop, twoSided: midline.contested || (overlapGate && !bo.LONG), balanceBreakout: bo.LONG, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, rejectedPush: Boolean(rejActive && rej.direction === "UP"), midlineOffBrokenAgainst: brk?.direction === "DOWN" },
+    SHORT: { chop: chop.chop, twoSided: midline.contested || (overlapGate && !bo.SHORT), balanceBreakout: bo.SHORT, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, rejectedPush: Boolean(rejActive && rej.direction === "DOWN"), midlineOffBrokenAgainst: brk?.direction === "UP" },
   };
 
   const candidates = { LONG: [], SHORT: [] };
@@ -332,23 +336,34 @@ export function buildEvidence({
       return best;
     };
 
-    if (!abBlocked) {
+    const boxOf = bo[dir] ? { boxHigh: bo[dir].boxHigh, boxLow: bo[dir].boxLow } : null;
+    // Swing chop (Sentinel #519): no Path A / B while the OTHER side had Path A / B in the window.
+    const oppSeen = frozenNext.pathBSeenMs[L ? "SHORT" : "LONG"];
+    const oppLock = Number.isFinite(oppSeen) && now - oppSeen <= cfg.momentumOppositeLockoutMs;
+    // A qualified Path B stays evidence (same fact ids, never re-counted) while it holds: price beyond the
+    // midline inside the zone, no completed 1m close back through its anchor (or back into its breakout box).
+    // Chop blocks FRESH qualification only; a two-sided midline, the other-side lock, a rejected push or an
+    // unlifted fast arrival also stop the kept evidence.
+    const kept = frozenNext.pathB[dir];
+    const holds = (c) => beyond[dir] && !v1.some((x) => x.closeTimeMs > c.latestEvidenceCloseMs &&
+      (L ? x.close < c.anchor || (c.breakoutBox && x.close <= c.breakoutBox.boxHigh) : x.close > c.anchor || (c.breakoutBox && x.close >= c.breakoutBox.boxLow)));
+    const keptOk = kept && !oppLock && !bl.twoSided && !bl.rejectedPush && !(bl.fastArrival && !bl.controlDeveloped) && holds(kept);
+    if (!abBlocked && !oppLock) {
       const a = pathA(fb(v5), atr5, gv, cfg, config);
-      if (a) candidates[dir].push(finalize(dir, a));
-      // Swing chop (Sentinel #519 finding 1): no Path B while the OTHER side had Path B in the window.
-      const oppSeen = frozenNext.pathBSeenMs[L ? "SHORT" : "LONG"];
-      const oppLock = Number.isFinite(oppSeen) && now - oppSeen <= cfg.pathBOppositeLockoutMs;
-      const b = oppLock ? null : pathB(fb(v1), fb(v5), atr1, atr5, gv, cfg);
-      if (b) frozenNext.pathBSeenMs[dir] = Math.max(...b.facts.map((f) => f.barCloseMs));
-      // A qualified Path B stays evidence (same fact ids, never re-counted) while it holds: price beyond the
-      // midline inside the zone and no completed 1m close back through its anchor. So a production cadence
-      // that lands between 5m boundaries does not lose it.
-      const kept = frozenNext.pathB[dir];
-      const holds = (c) => beyond[dir] && !v1.some((x) => x.closeTimeMs > c.latestEvidenceCloseMs && (L ? x.close < c.anchor : x.close > c.anchor));
-      if (b) { const fin = finalize(dir, b); candidates[dir].push(fin); frozenNext.pathB[dir] = fin; }
-      else if (kept && !oppLock && holds(kept)) candidates[dir].push({ ...kept, keptFromEarlierCycle: true });
-      else frozenNext.pathB[dir] = null;
+      if (a) { candidates[dir].push(finalize(dir, a, { breakoutBox: boxOf })); frozenNext.pathBSeenMs[dir] = Math.max(frozenNext.pathBSeenMs[dir] ?? 0, ...a.facts.map((f) => f.barCloseMs)); }
     }
+    // Under chop only: Path B evidence whose bars all closed BEFORE the chop window is existing evidence (same
+    // answer at any cadence), not fresh qualification. Every other gate still applies.
+    const chopStart = v1.length >= cfg.chopWindowBars1m ? v1.at(-cfg.chopWindowBars1m).startMs : -Infinity;
+    const onlyChop = bl.chop && !bl.twoSided && !bl.rejectedPush && !(bl.fastArrival && !bl.controlDeveloped);
+    let b = (!abBlocked || onlyChop) && !oppLock ? pathB(fb(v1), fb(v5), atr1, atr5, gv, cfg) : null;
+    if (b && abBlocked && !(Math.max(...b.facts.map((f) => f.barCloseMs)) <= chopStart)) b = null;
+    if (b) {
+      const fin = finalize(dir, b, { breakoutBox: boxOf });
+      candidates[dir].push(fin); frozenNext.pathB[dir] = fin;
+      frozenNext.pathBSeenMs[dir] = Math.max(frozenNext.pathBSeenMs[dir] ?? 0, ...b.facts.map((f) => f.barCloseMs));
+    } else if (keptOk) candidates[dir].push({ ...kept, keptFromEarlierCycle: true });
+    else if (!kept || !holds(kept) || oppLock || bl.twoSided) frozenNext.pathB[dir] = null;
     if (L || config.decision.shortMidlineMirror) {
       for (const tf of cfg.midlineHoldTimeframes) {
         if (bl.midlineOffBrokenAgainst || midline.contested) break;

@@ -87,7 +87,13 @@ function scoreTest(d, test, b, L, config) {
   // defender bounces were read alone while the attackers were failing harder each time (7,438 -> 7,434.5).
   const strong = [];
   if (done.length >= 2 && size(done.at(-1)) * zc.defenseBounceShrinkRatio >= size(done.at(-2))) strong.push("BIGGER_BOUNCE");
-  if (done.length >= 2 && pen < done[0].penetration - zc.defensePenetrationTolPts && !signs.includes("DEEPER_PENETRATION")) strong.push("SHALLOWER_PROBES");
+  // Probe TREND over the last 3 steps (Sentinel #519 re-review 3): most steps shallower and net shallower by more
+  // than the tolerance = strength; every step deeper and net deeper by more than the tolerance = CREEPING_DEEPER.
+  const pens = [...done.map((x) => x.penetration), pen].slice(-4);
+  const steps = pens.slice(1).map((x, i) => x - pens[i]);
+  const net = pens.at(-1) - pens[0];
+  if (steps.length >= 2 && steps.every((x) => x > 0) && net > zc.defensePenetrationTolPts && !signs.includes("DEEPER_PENETRATION")) signs.push("CREEPING_DEEPER");
+  if (steps.length >= 2 && steps.filter((x) => x < 0).length * 2 > steps.length && net < -zc.defensePenetrationTolPts && !signs.some((x) => /PENETRATION|DEEPER/.test(x))) strong.push("SHALLOWER_PROBES");
   const by = zc.defenseConfidenceByTest;
   const late = d.count >= zc.defenseQualityFromTest;
   let conf = !late ? by[Math.min(d.count, by.length) - 1]
