@@ -55,7 +55,7 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 **Examples:**
 | Case | Date | Time (AZ) | Zone / midline | Defenders | Entry | Stop | Outcome (owner read) |
 |---|---|---|---|---|---|---|---|
-| 001 | 2026-12-02 | B high 06:30 bar; entry 07:00 bar open | 7,420.25–7,445.25 / 7,432.75 | Sellers (4 rejected 10m midline wicks, 06:30–07:00 bars) | open of the 07:00 10m bar (2nd candle down, owner Q6); price: data check | 7,440.25 | Fell to ~7,397 by 07:30: ~41 pts from the B high 7,438. Points/R from entry: data check |
+| 001 | 2026-12-02 | B high 06:30 bar; entry 07:00 bar open | 7,420.25–7,445.25 / 7,432.75 | Sellers (4 rejected 10m midline wicks, 06:30–07:00 bars) | open of the 07:00 10m bar (2nd candle down, owner Q6); price: data check | 7,440.25 | Fell to ~7,395–7,397 by the 07:30 bar: ~41 pts from the B high 7,438. Points/R from entry: data check |
 
 **Count:** 1 (SHORT 1, LONG 0). Engine 3 matched: **late** (owner, Q3): live SHORT ~07:16, no approval. Whether Engine 22 was calling wave B ending live by the 07:00 entry is **unknown until the data check** (see Case 001, hindsight note).
 
@@ -106,10 +106,22 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 - **1h, owner wave labels:** (4) correcting as A-B-C. A is the overnight low above the lower NEG zone. B pushed into the upper NEG zone near its top. C is projected down into the lower NEG zone (7,325.25–7,378.50), roughly its upper half.
 - **TradingView 10m:** A marked at ~7,378, chart low ~7,380.50 (the owner confirmed A = the 7,380.50 anchor, Q1). B marked at ~7,440 with chart high ~7,438.25, plus the owner's C projection line. The B marker sits on the later spike (07:50); both spikes reach about 7,438. **Owner (Q5): B ended on the 06:30 bar**; the marker placement is not the wave end.
 - **Dashboard 10m (Engine 18 overlay):** the 06:30, 06:40, 06:50 and 07:00 bars wick to or through the midline (highs ~7,434–7,438; the 06:30 bar is the B high) on light volume. Bodies sit around 7,429–7,433. The 07:00 bar opens near the midline (~7,432) and closes red near ~7,424, back under the SELL 7,428.25. Flush: 07:10, 07:20 and 07:30 red, down to ~7,397; the 07:30 bar has the heaviest volume of the morning. The 07:40 bar is one large green bar, ~7,397 to ~7,428. The 07:50 bar wicks to ~7,438 and its body sits ~7,428–7,422, fully below the midline. Then 08:00, 08:10 and 08:20 are red with lower highs, down to ~7,396–7,398 near the Engine 18 BUY 7,400 (defended 5x) and BUY 7,408. Volume-profile POC ~7,410.
+- **Clean 10m view, 06:20–09:20 AZ, bar times labelled (owner, snapshot 10:51 AZ). Bar sequence checked against it (rounded):**
+  - 06:30 green, wick to ~7,438: **B high** (owner Q5). 06:40 red, wick ~7,436. 06:50 green, wick ~7,434. 07:00 red, wick ~7,434.5. All four wick to or through the midline 7,432.75 and are rejected. Closes: 06:30 ~7,432, 06:40 ~7,429, 06:50 ~7,432 (all above 7,428.25).
+  - 07:00 bar: opens ~7,432, closes ~7,424. This is the **Short 1 entry bar** (owner Q6).
+  - 07:10 / 07:20 / 07:30 red: ~7,424 to ~7,416 to ~7,405 to ~7,396. The 07:30 bar has the low ~7,395 and the tallest volume bar of the morning.
+  - 07:40 green: ~7,397 to ~7,428.5 (body about 32 pts), wick to ~7,430.
+  - 07:50 red: wick to ~7,438. Body opens ~7,428 and closes ~7,424.5, under the midline and at or just under SELL 7,428.25.
+  - 08:00 red: opens ~7,424.5, closes ~7,420, high ~7,430. 08:10 red: opens ~7,420, closes ~7,408, high ~7,427. 08:20 red: ~7,408 to ~7,398, low ~7,396.
+  - After that: small bars around 7,396–7,400 at 08:30, then a recovery to ~7,420 by 09:00 and ~7,412 at 09:20.
+  - Session profile on the panel: VAH ~7,426, POC ~7,412, VAL ~7,400.
+  - Matches the owner's read on every step he named. Times and prices are still to be confirmed from data after 15:00 AZ.
 - **Dashboard at 10:12:** after 08:20, price chops ~7,400–7,425 under the zone bottom 7,420.25 and around the POC; last ~7,415.
 - **Dashboard wide view:** the Dec 1 Submicro W3 high 7,428.25 equals the Engine 18 SELL level. Overnight decline to ~7,380 (wave A), then a steady stair-step rally from ~02:00 to the 06:30 bar into the zone (wave B, a slow climb, not one impulse). The fast approach is the 07:40 bar (spec rule 19 / P2).
 
 **Engine 22 conflict to check (data check, not an owner question):** on the dashboard, the 06:30–06:50 10m bodies appear to **close above 7,428.25**. Under the A14/A15 kill rules (#504), a close above 7,428.25 means "W3 extending / scenario 1 broken". So live Engine 22 may have been calling W3 extending at the 07:00 entry, not wave B ending. An expanded-flat B above the W3 high was already flagged as a gap in the A15 handoff. If that is what happened, it is an Engine 22 finding for the Engine 22 Manager, and it limits what Engine 3 could have known live.
+
+**Engine 22 panel at 10:51 AZ (seen on the owner's screenshot; flagged to the Engine 22 Manager; NOT verified, not a fact for this library):** the Trade Context showed "Possible Minor W5 up complete, watch pullback entry zones". The Minute W3 levels shown (~7,576 / ~7,591 / ~7,906) look off-scale against ES at ~7,412. Unrelated to the Case 001 read until the Engine 22 Manager explains it.
 
 **Zone memory before 07:10:** four 10m candles (06:30, 06:40, 06:50, 07:00 bars) wicked up to or through the 7,432.75 midline; every wick was rejected. Sellers defending the midline hard. (Times from the owner's chart; data check confirms.)
 
@@ -154,8 +166,10 @@ Engine 3 flipped **6 times** that morning. Engine 4 never confirmed, so no appro
 **Open question for the owner:**
 7. Short 2, "2nd candle down": for Short 1 the B-high bar (06:30) was green, so the 1st candle down was 06:40 and the 2nd was 07:00. For Short 2 the high bar (07:50) is itself red. Is the 2nd candle down the 08:00 bar (counting 07:50 as the 1st) or the 08:10 bar (2nd red after the rejection bar)?
 
-**Chart estimates only (data check decides):**
-- Short 1: 07:00 open ~7,432, stop 7,440.25, so R is about 8 pts. Wick above entry about 2 pts. Low ~7,397 by 07:30 gives MFE about 35 pts, about 4R.
-- Short 2: 08:00 open ~7,423 (R about 17, MFE about 27 pts, about 1.6R) or 08:10 open ~7,420 (R about 20, MFE about 24 pts, about 1.2R). No visible stop touch either way.
+**Chart estimates only, from the clean 10m view (data check decides; question 7 open, no entry assumed for Short 2):**
+- Short 1: 07:00 open ~7,432.25, stop 7,440.25, so R is about 8 pts. MAE about 2 pts (07:00 high ~7,434.5). Low ~7,395 by the 07:30 bar gives MFE about 37 pts, about 4.6R.
+- Short 2, if 08:00: open ~7,424.5, R about 16 pts, MAE about 6 pts (high ~7,430), MFE to ~7,396 about 28 pts, about 1.8R.
+- Short 2, if 08:10: open ~7,420, R about 20 pts, MAE about 7 pts (high ~7,427), MFE about 24 pts, about 1.2R.
+- No stop touch on either.
 
 **Data check after 15:00 AZ (one request at a time, sanitized):** Engine 22 Submicro live state from the 06:30 bar completion to the 07:00 entry and at 07:50–08:00 (including whether the close-above-7,428.25 kill rule fired); B high time (06:30 bar); the 4 midline wicks (times, rounded highs, in prose); both entry candles (time, rounded open); lows at 07:30 and 08:20; MFE/MAE in points and R; +10/+30/+60 min; Engine 3 live and shadow calls per step; Engine 4 states. Open: timeframe of "2nd red candle" (5m or 10m) to be read from the data and confirmed with the owner if unclear.
