@@ -39,6 +39,11 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 3. Zone state: the **wave end (the corrective-wave extreme, e.g. the B high)** has not been broken: no full-body completed 5m close beyond it. (For Case 001: no close above 7,438; the upper zone edge 7,445.25 is further out.)
 4. Price holds on the defenders' side of the midline.
 
+**Recognition details seen on the owner's charts (Reader observation, Case 001 only, not an owner rule):**
+- The midline wicks came on **light volume**; bodies stalled around the midline instead of closing above it.
+- An Engine 18 defended level sat just under the midline (SELL 7,428.25, defended 3x). The defense ended with a completed 10m body closing back below that level (the 07:10 bar).
+- The flush that followed came on the **heaviest volume of the morning**, in the defenders' direction.
+
 **Then:** A++ in the defenders' direction once price holds on the defenders' side of the midline. Stop one tick beyond the round level just above the wave end (Case 001: 7,440.25). Entry per the library convention (2nd candle in the trade direction after the rejection).
 
 **Siren:** raise it **before** the call, as soon as 1 + 2 are true (watch at 2 rejections, siren at 3).
@@ -62,6 +67,11 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 2. Price returns **fast** (large same-direction bar(s)) to the same level: the wave end or the defended midline.
 3. A completed bar **wicks into the level and closes back on the defenders' side** (for a short: body closes back below the midline).
 4. The wave end is not broken (no full-body completed 5m close beyond it; for Case 001, no close above the B high 7,438).
+
+**Recognition details seen on the owner's charts (Reader observation, Case 001 only, not an owner rule):**
+- The return was **one bar**: the largest-range bar of the visit (~30 pts), right after the heavy-volume flush. Its close (~7,428) stopped at the Engine 18 SELL level, under the midline.
+- The rejection bar wicked ~10 pts above its body to the old high. Its **whole body sat below the midline and below the Engine 18 SELL level**.
+- The next bars were red, each with a lower high. Wave C's low (~7,396) held near the Engine 18 BUY 7,400 (defended 5x).
 
 **Then:** a second entry in the same direction as P1, stop just beyond the level. Higher confidence than the first touch (owner rule, Case 001 example).
 
@@ -91,6 +101,15 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 - Wave B rallied into this zone and **ended at 7,438** ("dead nuts on", owner).
 - Engine 18: SELL 7,428.25 "defended 3x", just below the midline. The midline 7,432.75 is the big undefended liquidity level above it.
 - **Hindsight note:** 7,438 is known as *the* B high only once later bars confirm it. Whether Engine 22 Submicro was **live** calling wave B ending at 07:00–07:10 is **UNKNOWN until the data check**. If it was not, the P1 recognition moves to the first bar at which Engine 22 did call it, and the P1 count notes that.
+
+**Owner charts (5 screenshots, Dec 2; viewed only, not stored in the repo; Reader's description, rounded prices):**
+- **1h, owner wave labels:** (4) correcting as A-B-C. A is the overnight low above the lower NEG zone. B pushed into the upper NEG zone near its top. C is projected down into the lower NEG zone (7,325.25–7,378.50), roughly its upper half.
+- **TradingView 10m:** A marked at ~7,378, chart low ~7,380.50 (the owner confirmed A = the 7,380.50 anchor, Q1). B marked at ~7,440 with chart high ~7,438.25, plus the owner's C projection line. **The B marker sits on the later spike (the 07:50 bar), not the earlier ~06:40 spike.** Both spikes reach about 7,438 (see question 5).
+- **Dashboard 10m (Engine 18 overlay):** four bars from about 06:40 to 07:10 wick to or through the midline (highs ~7,434–7,438) on light volume. Bodies sit around 7,429–7,433. The 07:10 bar closes red near ~7,424, back under the SELL 7,428.25. Flush: 07:20 and 07:30 red, down to ~7,397; the 07:30 bar has the heaviest volume of the morning. The 07:40 bar is one large green bar, ~7,397 to ~7,428. The 07:50 bar wicks to ~7,438 and its body sits ~7,428–7,422, fully below the midline. Then 08:00, 08:10 and 08:20 are red with lower highs, down to ~7,396–7,398 near the Engine 18 BUY 7,400 (defended 5x) and BUY 7,408. Volume-profile POC ~7,410.
+- **Dashboard at 10:12:** after 08:20, price chops ~7,400–7,425 under the zone bottom 7,420.25 and around the POC; last ~7,415.
+- **Dashboard wide view:** the Dec 1 Submicro W3 high 7,428.25 equals the Engine 18 SELL level. Overnight decline to ~7,380 (wave A), then a steady stair-step rally from ~02:00 to ~06:40 into the zone (wave B, a slow climb, not one impulse). The fast approach is the 07:40 bar (spec rule 19 / P2).
+
+**Engine 22 conflict to check (data check, not an owner question):** on the dashboard, the 06:40–07:00 10m bodies appear to **close above 7,428.25**. Under the A14/A15 kill rules (#504), a close above 7,428.25 means "W3 extending / scenario 1 broken". So live Engine 22 may have been calling W3 extending at 07:00–07:10, not wave B ending. An expanded-flat B above the W3 high was already flagged as a gap in the A15 handoff. If that is what happened, it is an Engine 22 finding for the Engine 22 Manager, and it limits what Engine 3 could have known live.
 
 **Zone memory before ~07:00:** four 10m candles wicked up to or through the 7,432.75 midline; every wick was rejected. Sellers defending the midline hard. (Exact times: data check.)
 
@@ -127,5 +146,11 @@ Engine 3 flipped **6 times** that morning. Engine 4 never confirmed, so no appro
 2. The 07:50 10m bar (wick to 7,438, close below the midline) is the second-short trigger. Owner's midline wick rule, SHORT mirror.
 3. Trade 1 = **late**, not missed. The pullback gave a second chance with more confirmation: an A++ setup.
 4. Entry = the 2nd candle down: score R from the **open of the second red candle after the rejection**, stop 7,440.25.
+
+**Open questions for the owner (after the charts):**
+5. Your TradingView 10m chart puts the B marker on the 07:50 spike (~7,438). Your read says B ended at 7,438 at about 07:00–07:10 and C started there. The ~06:40 bar also reached about 7,438. Which bar ends wave B? (If it's 07:50, the 07:10–07:30 drop was inside B, and P1/P2 change places.)
+6. Short 1: which bar is "the rejection" for the 2nd-red-candle entry? The 07:10 bar (first close back under 7,428.25) or the bar that made the high?
+
+**Chart estimate only (data check decides):** Short 2 on 10m: rejection bar 07:50 (completes 08:00). 1st red = 08:00 bar, 2nd red = 08:10 bar, open ~7,420. With stop 7,440.25, R is about 20 pts. The low ~7,396 at 08:20 makes MFE about 24 pts, about 1.2R, with no visible stop touch.
 
 **Data check after 15:00 AZ (one request at a time, sanitized):** Engine 22 Submicro live state at 07:00–07:10 and at 07:50–08:00; B high time; the 4 midline wicks (times, rounded highs, in prose); both entry candles (time, rounded open); lows at 07:30 and 08:20; MFE/MAE in points and R; +10/+30/+60 min; Engine 3 live and shadow calls per step; Engine 4 states. Open: timeframe of "2nd red candle" (5m or 10m) to be read from the data and confirmed with the owner if unclear.
