@@ -262,3 +262,9 @@ Newest at the bottom. One short entry per work session.
 - Automatic W3-end proposal (Micro/Submicro, tests (a)/(b), closed bars, armed 00:00Z) → PROPOSED, Pushover behind the existing flag, owner confirm adds the W3-high anchor. Never auto-confirmed. Micro skipped while Submicro subdivides Micro W3.
 - Outputs: wave-read-inputs + Engine 6 advisory carry the stage; Engine 6 permission identical. Tests: new `engine22SubmicroW4A14.test.js`; `engine22*` same 9 failures as main.
 - Next: owner merge OK (#498 first).
+
+## 2026-12-02 — Engine 26 near-zone V1 (#503), Engine 28 developer
+- Owner: "fix Engine 26 right now". Built behind `ENGINE26_NEAR_ZONE_V1` (default OFF): approach-side 15% near-zone band (owner §8) as zone contact, LONG/SHORT handoff matching the approach, nearest zone in the confirmed swing direction when no Engine 26 child is active. Flag off is byte-identical (golden test).
+- New `services/core/logic/engine26/engine26NearZoneV1.js`, hooks in `buildEngine26LocationCandidate.js`, tests `services/core/tests/engine26NearZoneV1.test.js` (synthetic). Existing Engine 26 suites: same failures as main.
+- Offline replay Nov 19-Dec 2 (saved snapshots, read-only, no data committed): Dec 1-2 lower zone LONG near-zone from 23:36; Nov 30 04:00 / Nov 25 08:01 / Nov 24 07:52 not at zone; Nov 25 11:31 unchanged. Report in the PR.
+- Waits on: Sentinel review; owner replay review and flag decision; owner answer on whether a running trip child should be replaced while price travels toward another zone.
