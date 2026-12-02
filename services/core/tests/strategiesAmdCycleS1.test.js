@@ -341,6 +341,13 @@ test("BOX sensitivity: a manipulation leg longer than 12 bars (2 h) is invalidat
   const down = Array.from({ length: 13 }, (_, k) => { const l = 4990 - k; return [l + 2, l + 3, l, l + 1]; });
   const st = detectAmdCyclesV1({ bars: mk([...WARMUP, ...RANGE, BOX_TAIL[0], ...down]), config: { manipulationMode: "BOX" } }).setups.find(s => s.direction === "BULLISH");
   assert.deepEqual([st.state, st.endReason], ["INVALIDATED", "MANIPULATION_TOO_LONG"]);
+  // Boundary (review of 6b65856): a new extreme on a bar starting exactly 12 bars after the sweep bar is
+  // still inside the box, the same as the reclaim window; the 13th is too long.
+  const st12 = detectAmdCyclesV1({ bars: mk([...WARMUP, ...RANGE, BOX_TAIL[0], ...down.slice(0, 12)]), config: { manipulationMode: "BOX" } }).setups.find(s => s.direction === "BULLISH");
+  assert.notEqual(st12.endReason, "MANIPULATION_TOO_LONG");
+  assert.equal(st12.sweep.extreme, 4979);
+  const ext = detectAmdCyclesV1({ bars: boxBars(), config: { manipulationMode: "BOX" } }).events.find(e => e.type === "AMD_SWEEP_EXTENDED");
+  assert.deepEqual([ext.invalidation.rule, ext.invalidation.afterFvg], ["MANIPULATION_TOO_LONG", "CLOSE_BEYOND_SWEEP_EXTREME"]);
 });
 
 test("BOX sensitivity: no lookahead; every prefix run agrees with the full run", () => {

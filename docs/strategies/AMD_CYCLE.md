@@ -42,9 +42,9 @@ Bullish shown; bearish is the mirror image. Each setup is tagged `OVERNIGHT` (17
 
 ## Sensitivity option: BOX manipulation (not the owner's rule; default STRICT)
 The owner's AMD diagram shows the manipulation as a box below the range: price stays outside for several swings, then reclaims. `manipulationMode: "BOX"` (replay flag `--manipulation-mode BOX`) measures that idea without changing the v1 rules:
-- a sweep may reclaim within 12 bars (2 h, `manipulationMaxBars`) instead of 2, and the range is only ended as a break after 12 closes outside it;
+- a sweep may reclaim within 12 bars (2 h, `manipulationMaxBars`) instead of 2, and the range is only ended as a break after more than 12 closes outside it;
 - before the FVG, a close beyond the sweep extreme does not invalidate; the extreme follows it;
-- the manipulation leg (sweep start → latest new extreme) is capped at 2 h; a new extreme after that invalidates (`MANIPULATION_TOO_LONG`);
+- the manipulation leg (sweep start → latest new extreme) is capped at 2 h (a new extreme on a bar starting more than 12 bars after the sweep bar); a new extreme after that invalidates (`MANIPULATION_TOO_LONG`);
 - the FVG window (2 h) runs from the latest new extreme;
 - once the FVG forms, the STRICT invalidation rules apply unchanged.
 

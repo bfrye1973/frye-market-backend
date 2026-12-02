@@ -76,7 +76,9 @@ async function main() {
   const list = typeof a["max-range-atr"] === "string" ? a["max-range-atr"].split(",").map(Number).filter(Number.isFinite) : [AMD_CONFIG.maxRangeAtr];
   const asOfMs = typeof a["as-of"] === "string" ? Date.parse(a["as-of"]) : null;
   const contractCode = typeof a["contract-code"] === "string" ? a["contract-code"] : null;
-  const manipulationMode = a["manipulation-mode"] === "BOX" ? "BOX" : "STRICT";
+  const mm = typeof a["manipulation-mode"] === "string" ? a["manipulation-mode"].toUpperCase() : "STRICT";
+  if (!["STRICT", "BOX"].includes(mm)) { console.error("--manipulation-mode must be STRICT or BOX"); process.exit(2); }
+  const manipulationMode = mm;
   const runs = runReplay({ bars, maxRangeAtrList: list, context, asOfMs, contractCode, manipulationMode });
   for (const { maxRangeAtr, summary: s } of runs) {
     console.log(`\n=== maxRangeAtr ${maxRangeAtr} | mode ${manipulationMode} | bars ${s.barsUsed} ${s.firstBarUtc} .. ${s.lastClosedBarUtc} | ranges ${s.ranges} (gap-interrupted ${s.rangesGapInterrupted}) | roll-window setups ${s.setupsTouchingRollWindow} ===`);

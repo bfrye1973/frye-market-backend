@@ -33,11 +33,11 @@ export const AMD_CONFIG = Object.freeze({
   // Sensitivity option (owner diagram 12/02, Case Study 002). NOT the owner's rule; default STRICT.
   // STRICT: reclaim within reclaimMaxBars; before the FVG, a close beyond the sweep extreme invalidates.
   // BOX:    the manipulation may stay outside the range like the diagram's "manipulation box":
-  //         - a sweep may reclaim within manipulationMaxBars (and the range is not ended as a break
-  //           until that many closes outside it);
+  //         - a sweep may reclaim within manipulationMaxBars (and the range is ended as a break only
+  //           after more than that many closes outside it);
   //         - before the FVG, a close beyond the extreme does not invalidate: the extreme follows it;
   //         - the manipulation leg (sweep start -> latest new extreme) is capped at manipulationMaxBars of
-  //           clock time; a new extreme after that invalidates (MANIPULATION_TOO_LONG);
+  //           clock time (a bar starting at most 12 bars after the sweep bar); a new extreme after that invalidates (MANIPULATION_TOO_LONG);
   //         - the FVG window runs from the latest new extreme;
   //         - once the FVG forms, the STRICT invalidation rules apply unchanged.
   manipulationMode: "STRICT",
@@ -248,11 +248,12 @@ export function detectAmdCyclesV1({ bars: rawBars = [], asOfMs = null, config = 
       // leg: the sweep extreme follows it (extremeAtReclaim keeps the first value). BOX: closes too.
       const ext = bear ? Math.max(st.sweep.extreme, bk.h) : Math.min(st.sweep.extreme, bk.l);
       if (ext !== st.sweep.extreme) {
-        if (BOX && bars[k].t - bars[st._sweepStart].t >= cfg.manipulationMaxBars * BAR_MS) return finish("INVALIDATED", "MANIPULATION_TOO_LONG");
+        if (BOX && bars[k].t - bars[st._sweepStart].t > cfg.manipulationMaxBars * BAR_MS) return finish("INVALIDATED", "MANIPULATION_TOO_LONG");
         st._lastExt = k;
         st.sweep.extreme = ext; st.sweep.extendedUtc = closeAt(k);
         ev("AMD_SWEEP_EXTENDED", st, k, { sweep: { side: st.sweep.side, extreme: ext, extremeAtReclaim: st.sweep.extremeAtReclaim },
-          invalidation: { rule: "CLOSE_BEYOND_SWEEP_EXTREME", level: ext } });
+          invalidation: BOX ? { rule: "MANIPULATION_TOO_LONG", capUtc: iso(bars[st._sweepStart].t + (cfg.manipulationMaxBars + 1) * BAR_MS), afterFvg: "CLOSE_BEYOND_SWEEP_EXTREME", level: ext }
+            : { rule: "CLOSE_BEYOND_SWEEP_EXTREME", level: ext } });
       }
       // ---- 3. FVG / DISPLACEMENT: 3 contiguous bars, bar 1 at or after the sweep bar ----
       if (k - 2 < st._sweepStart || !contiguous(k) || !contiguous(k - 1)) return;
