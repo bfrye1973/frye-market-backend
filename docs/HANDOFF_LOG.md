@@ -311,3 +311,10 @@ Newest at the bottom. One short entry per work session.
 - Offline replay Nov 19-Dec 2 (saved snapshots, read-only, no data committed): Dec 1-2 lower zone LONG near-zone from 23:36; Nov 30 04:00 / Nov 25 08:01 / Nov 24 07:52 not at zone; Nov 25 11:31 unchanged. Report in the PR.
 - Waits on: Sentinel review; owner replay review and flag decision; owner answer on whether a running trip child should be replaced while price travels toward another zone.
 - Sentinel fixes (#505): no direction override when an open Strategy 1 PAPER trade is on the selected zone (+ test of Sentinel's case); the docs and code comment now say band contact on another zone drops any continuity child (broader than inside contact; owner question); the tie-break also matches the previous candidate's old-basis zoneId after a rollover. Finding 3 (Daily Trade Review) goes in a separate PR.
+
+## 2026-12-02 — Engine 22 Wave Reader: A16 Submicro W4 expanded flat, C down
+- Owner 10:20 AZ: B topped 06:30 AZ at 7439 (feed 7438.25, priceToConfirm). Anchor `submicro-w4-b-high` (role `submicro.w4.b.high`, EXPANDED_FLAT, scenario 1 chosen) from 17:25Z; before that, cards, touches and transitions are byte-identical (tested against the pre-A16 file).
+- Rule fix: flat B may exceed the A start up to 1.618 x A (7457.75); zigzag B below the A start (generic `w4BRuleError`). The 06:30 close above 7428.25 no longer breaks scenario 1 under the flat label.
+- C-down Fibs 7390.50 / 7377.50 / 7361.00 / 7342.75 (closed-bar lows after the B bar); confluence 7350.00 / 7359.25 / 7378.50. Option B NOT CHOSEN. Next: W5 projection after the owner confirms the C low.
+- Rules: overlap 7340.50 kept; new flat-invalid 7457.75 (COUNT_INVALID, owner decides) replaces the 7428.25 W3-extending rule; owner REJECT of `submicro-w3-extending-20261202@2026-12-02T13:30:00.000Z` recorded via the decision script (decidedAtUtc 17:25Z).
+- Tests: new `engine22SubmicroW4FlatA16.test.js`; `engine22*` same 9 failures as main; Engine 6 permission identical.
