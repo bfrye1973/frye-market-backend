@@ -319,7 +319,7 @@ Newest at the bottom. One short entry per work session.
 - Rules: overlap 7340.50 kept; new flat-invalid 7457.75 (COUNT_INVALID, owner decides) replaces the 7428.25 W3-extending rule; owner REJECT of `submicro-w3-extending-20261202@2026-12-02T13:30:00.000Z` recorded via the decision script (decidedAtUtc 17:25Z).
 - Tests: new `engine22SubmicroW4FlatA16.test.js`; `engine22*` same 9 failures as main; Engine 6 permission identical.
 
-## 2026-12-02 — Engine 3 Builder: v7 rebuild in shadow (#511)
+## 2026-12-02 — Engine 3 Builder: v7 rebuild in shadow (#511, draft PR #513)
 - Built Engine 3 v7 per `docs/engines/ENGINE3_REBUILD_SPEC.md` (branch `engine3-v7-rebuild-20261202`): `services/core/logic/engine3/v7/` location, visit, zoneState (with session zone memory, rule 23), evidence, decision (sirens, Engine 22 context), entryChecks (rule 25 entry timing), `engine3V7Config.js` (every value labelled), `runEngine3V7.js` (spec §5 record, reason names the deciding part). Rule-to-file map: `v7/README.md`.
 - Wire-up: one guarded block in `buildStrategySnapshot.js` publishes `confluence.context.reaction.engine3V7` after Engine 4 and B1; kill switch `ENGINE3_V7_SHADOW_ENABLED`; no network; nothing consumes it. Engine 22 read from the in-process wave strategy; Engine 18 interface + TODO.
 - Tests: `tests/engine3V7.test.js` (synthetic; every spec §7 row incl. Dec 2 Case 001 both shorts, symmetry, no-lookahead, same-candle-twice, never-throw, health, consumers-ignore-v7). CI: `engine3-v7-shadow.yml`. Related suites (engine3/4/6/26/12, trader view, investigator, strategy): same failure set as main.
