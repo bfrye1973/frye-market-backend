@@ -311,3 +311,7 @@ Newest at the bottom. One short entry per work session.
 - Offline replay Nov 19-Dec 2 (saved snapshots, read-only, no data committed): Dec 1-2 lower zone LONG near-zone from 23:36; Nov 30 04:00 / Nov 25 08:01 / Nov 24 07:52 not at zone; Nov 25 11:31 unchanged. Report in the PR.
 - Waits on: Sentinel review; owner replay review and flag decision; owner answer on whether a running trip child should be replaced while price travels toward another zone.
 - Sentinel fixes (#505): no direction override when an open Strategy 1 PAPER trade is on the selected zone (+ test of Sentinel's case); the docs and code comment now say band contact on another zone drops any continuity child (broader than inside contact; owner question); the tie-break also matches the previous candidate's old-basis zoneId after a rollover. Finding 3 (Daily Trade Review) goes in a separate PR.
+
+## 2026-12-02 — Engine 3 Zone Reader: pattern library + Case 001 (owner read)
+- Created `docs/engine3/zone-reader/PATTERN_LIBRARY.md`: format header, P1 (defended midline + wave end = A++, sirens), P2 (second-chance retest of a defended level), Case 001 (Dec 2, NEG 7,420.25–7,445.25, B high 7,438, two missed shorts, Engine 3 LONG ~07:52). Status OWNER READ; no market data pulled during market hours.
+- Next: after 15:00 AZ verify times/prices and MFE/MAE from Daily Trade Review + Replay, one request at a time; Sentinel review; owner answers to 4 questions on #446.
