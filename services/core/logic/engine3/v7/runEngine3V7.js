@@ -72,7 +72,10 @@ export function aggregate10m(bars5m) {
   return [...map.values()].filter((a) => a.n === 2).sort((x, y) => x.startMs - y.startMs)
     .map(({ startMs, closeTimeMs, open, high, low, close, volume }) => ({ startMs, closeTimeMs, open, high, low, close, volume }));
 }
-function asOfPrice(currentPrice, rawBars1m, now) {
+// As-of price, in order: the snapshot's in-process price; the forming 1m close;
+// the last completed 1m close (<= priceMaxAgeMs old); a passed-in fallback (the
+// last completed 10m close) only if it is just as fresh. Else UNAVAILABLE.
+function asOfPrice(currentPrice, rawBars1m, now, fallback = null, maxAgeMs = 2 * MIN) {
   const p = toNum(currentPrice);
   if (p !== null && p > 0) return { price: p, source: "CURRENT_PRICE" };
   let best = null;
@@ -80,7 +83,20 @@ function asOfPrice(currentPrice, rawBars1m, now) {
     const s = toStartMs(b), c = toNum(b?.close);
     if (s !== null && c !== null && s <= now && now < s + MIN && (!best || s > best.s)) best = { s, c };
   }
-  return best ? { price: best.c, source: "FORMING_1M_CLOSE_AS_OF" } : { price: null, source: "UNAVAILABLE" };
+  if (best) return { price: best.c, source: "FORMING_1M_CLOSE_AS_OF" };
+  const done = completedBars(rawBars1m, MIN, now, 5).at(-1);
+  if (done && now - done.closeTimeMs <= maxAgeMs) return { price: done.close, source: "LAST_COMPLETED_1M_CLOSE" };
+  const fp = toNum(fallback?.price), fat = toNum(fallback?.atMs);
+  if (fp !== null && fp > 0 && fat !== null && fat <= now && now - fat <= maxAgeMs) return { price: fp, source: fallback?.source ?? "FALLBACK_PRICE" };
+  return { price: null, source: "UNAVAILABLE" };
+}
+// 10m bars: pairs of completed 5m bars, plus any completed 10m bars passed in
+// (the snapshot's marketMeter 10m layer, ~20 h) for the part of the session the
+// 5m window does not cover. The 5m-built bar wins where both exist.
+export function merge10m(built, given) {
+  const map = new Map(given.map((b) => [b.startMs, b]));
+  for (const b of built) map.set(b.startMs, b);
+  return [...map.values()].sort((a, b) => a.startMs - b.startMs);
 }
 function sessionLabel(now) {
   const az = new Date(now - 7 * 3600000);
@@ -99,8 +115,8 @@ function core(args) {
   }
   const bars1m = completedBars(args.bars1m, MIN, now, config.input.maxBars1m);
   const bars5m = completedBars(args.bars5m, 5 * MIN, now, config.input.maxBars5m);
-  const bars10m = aggregate10m(bars5m);
-  const asOf = asOfPrice(args.currentPrice, args.bars1m, now);
+  const bars10m = merge10m(aggregate10m(bars5m), completedBars(args.bars10m, 10 * MIN, now, 200));
+  const asOf = asOfPrice(args.currentPrice, args.bars1m, now, args.fallbackPrice, config.input.priceMaxAgeMs);
   const price = asOf.price;
 
   const location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, config });
@@ -120,6 +136,7 @@ function core(args) {
   else reason = `${d.part}: ${d.why}`;
   const missing = [!engine22.available && "Engine 22 unavailable", !engine18.available && "Engine 18 unavailable"].filter(Boolean);
   if (missing.length) reason += ` [price only: ${missing.join(", ")}]`;
+  const warnings = price === null ? ["NO_AS_OF_PRICE"] : [];
 
   const output = {
     schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, ...GUARANTEES, ok: true,
@@ -137,6 +154,7 @@ function core(args) {
     reason,
     // detail for Zone Lab
     subtype: d.subtype,
+    callAnchor: isCall ? d.anchor : null,
     heldView: d.heldView,
     decidedBy: isCall && entry.entryOk ? "Decision" : isCall ? "Entry checks" : d.part,
     pending: d.pending,
@@ -145,7 +163,8 @@ function core(args) {
       zone: g ? { low: g.low, high: g.high, midline: g.midline, band: g.band } : null, engine26Authorized: location.engine26Authorized, engine26WatchSide: location.engine26WatchSide },
     visit: { active: v.view.active, visitId: v.view.visitId, number: v.view.number, startedAt: v.view.startedAtMs ? new Date(v.view.startedAtMs).toISOString() : null,
       approachSide: v.view.approachSide, barsInVisit: v.view.barsInVisit, lastExit: v.view.lastExit },
-    zone: zs.view ? { status: zs.view.status, brk: zs.view.brk, rejection: zs.view.rejection, lastSweep: zs.view.lastSweep, defense: zs.view.defense } : null,
+    zone: zs.view ? { status: zs.view.status, brk: zs.view.brk, rejection: zs.view.rejection, lastSweep: zs.view.lastSweep, defense: zs.view.defense, memory: memorySummary(zs.view) } : null,
+    warnings,
     evidence: { arrival: evidence.arrival, chop: evidence.chop, blocks: evidence.blocks, rule19: evidence.rule19,
       candidates: { LONG: evidence.candidates.LONG.map(slimCand), SHORT: evidence.candidates.SHORT.map(slimCand) }, ledger: evidence.ledger.slice(-30) },
     grading: { conflicts: d.conflicts, notes: d.gradeNotes },
@@ -154,13 +173,30 @@ function core(args) {
       room: entry.room, tooLate: entry.tooLate, trend: entry.trend },
     engine22: { available: engine22.available, reason: engine22.reason, phase: engine22.phase, wave: engine22.wave, waveEnd: engine22.waveEnd },
     engine18: { available: engine18.available, reason: engine18.reason },
-    zoneLab: { e3: isCall && entry.entryOk ? d.direction : "NEUTRAL", direction: d.direction, grade: d.grade ?? null, entryOk: isCall && entry.entryOk, visitId: v.view.visitId, scoreable: true },
+    zoneLab: { e3: isCall && entry.entryOk ? d.direction : "NEUTRAL", direction: d.direction, grade: d.grade ?? null, entryOk: isCall && entry.entryOk, visitId: v.view.visitId,
+      scoreable: warnings.length === 0, ...(warnings.length ? { unscoreableReason: warnings[0] } : {}) },
     reasonCodes: [...v.view.reasonCodes, ...d.reasonCodes],
     error: null,
   };
   const nextState = { schema: STATE_SCHEMA, version: ENGINE3_V7_VERSION, lastEvaluatedAtMs: now, visit: v.state, zoneState: zs.state, decision: d.state,
     frozen: evidence.frozen ?? null, scoring: entry.scoring ?? prior?.scoring ?? null, engine22Seen: engine22.seen ?? {}, lastOutput: output };
   return { output, nextState };
+}
+
+// Session zone memory (rule 23), summarised per timeframe and level.
+function memorySummary(view) {
+  const out = {};
+  for (const t of view?.tests ?? []) {
+    const k = `${t.tf}|${t.level}`;
+    const m = out[k] ?? (out[k] = { price: t.price, tests: 0, defendedBySellers: 0, defendedByBuyers: 0, accepted: 0, firstTestAt: null, lastTestAt: null });
+    m.tests += 1;
+    if (t.defended && t.winner === "SELLERS") m.defendedBySellers += 1;
+    else if (t.defended && t.winner === "BUYERS") m.defendedByBuyers += 1;
+    else m.accepted += 1;
+    m.firstTestAt = m.firstTestAt ?? new Date(t.barStartMs).toISOString();
+    m.lastTestAt = new Date(t.barStartMs).toISOString();
+  }
+  return out;
 }
 
 const slimCand = (c) => ({ path: c.path, subtype: c.subtype, tf: c.tf, level: c.level, anchor: c.anchor, confirmedBy: c.confirmedBy,
@@ -238,16 +274,18 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
       saved = safe(() => save({ state: run.nextState }), { saved: false, reasonCode: "STATE_SAVE_FAILED" });
       if (saved?.saved !== true) errors.push(`state save: ${saved?.reasonCode ?? "UNKNOWN"}`);
     }
-    health = { ok: errors.length === 0, lastError: errors.length ? errors.join("; ").slice(0, 500) : null,
+    const warnings = Array.isArray(output?.warnings) ? output.warnings : [];
+    health = { ok: errors.length === 0, warnings, lastError: errors.length ? errors.join("; ").slice(0, 500) : null,
       stateLoaded: loaded?.found === true, stateLoadReason: loaded?.reasonCode ?? null, stateSaved: saved?.saved === true, stateSaveReason: saved?.reasonCode ?? null };
   } catch (e) {
     errors.push(`cycle: ${String(e?.message ?? e).slice(0, 300)}`);
     health = { ok: false, lastError: errors.join("; "), stateLoaded: false, stateLoadReason: null, stateSaved: false, stateSaveReason: null };
   }
-  if (errors.length) {
+  const warn = health?.warnings?.length ? `warning: ${health.warnings.join(",")}` : null;
+  if (errors.length || warn) {
     try {
       const t = Number.isFinite(nowMs) ? nowMs : Date.now();
-      if (lastLoggedAtMs === null || t - lastLoggedAtMs >= MIN || t < lastLoggedAtMs) { lastLoggedAtMs = t; logger(`${ENGINE3_V7_LOG_PREFIX} ${health.lastError}`); }
+      if (lastLoggedAtMs === null || t - lastLoggedAtMs >= MIN || t < lastLoggedAtMs) { lastLoggedAtMs = t; logger(`${ENGINE3_V7_LOG_PREFIX} ${[health.lastError, warn].filter(Boolean).join("; ")}`); }
     } catch { /* logging never breaks the cycle */ }
   }
   const base = output && typeof output === "object" ? output : emptyRecord(null, "V7_ERROR_CAUGHT", "no output");

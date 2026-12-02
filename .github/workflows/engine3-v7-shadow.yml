@@ -40,6 +40,7 @@ jobs:
         run: |
           node --test \
             tests/engine3V7.test.js \
+            tests/engine3V7LiveFix.test.js \
             tests/engine3ShadowB1.test.js \
             tests/engine4V2Shadow.test.js \
             tests/engine12Engine27ReplayPreservation.test.js

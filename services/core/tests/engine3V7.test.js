@@ -124,6 +124,26 @@ test("Dec 2 Case 001 (ASSUMED Engine 22 feed: B end known at 06:40): WATCH 06:50
   for (const [label, r] of runs("case001", (o) => case001(o))) checkCase001(r.outs, label);
 });
 
+test("Sentinel #514 N1: Case 001 with other wick sizes (incl. the default 0.75 everywhere): 2 calls, SIREN by 07:01, no cancel, anchor = the real rejection pivot", () => {
+  for (const [wick, wick0640] of [[0.75, 0.75], [0.5, 0.5], [1, 1], [0.25, 0.25], [0.75, 1.25]]) {
+    const fx = () => F.case001({ wick, wick0640 });
+    for (const [label0, r] of runs("wick", (o) => walkDayP(fx, F.DEC2, "05:50", "08:20",
+      { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22Submicro: F.case001Engine22(now) }), ...o }))) {
+      const label = `wick ${wick}/${wick0640} ${label0}`;
+      const outs = r.outs;
+      assert.equal(calls(outs), 2, label);
+      assert.ok(outs.every((o) => o.direction !== "LONG"), label);
+      assert.ok(outs.every((o) => !o.reasonCodes.includes("DIRECTION_CANCELLED_TO_NEUTRAL")), `${label}: cancelled`);
+      const siren = outs.find((o) => o.watch.strength === "SIREN" || (isCall(o) && o.hhmm >= "06:50"));
+      assert.ok(siren && siren.hhmm <= "07:04", `${label}: SIREN (or the call) by 07:01, got ${siren?.hhmm}`);
+      const s1 = firstCall(outs, "SHORT"), s2 = firstCall(outs, "SHORT", "07:30");
+      assert.ok(s1.hhmm >= "06:50" && s1.hhmm <= "07:09", `${label}: first SHORT ${s1.hhmm}`);
+      assert.ok(s1.callAnchor >= 7434, `${label}: anchor ${s1.callAnchor} is a real rejection pivot, not the 06:20 rally bar`);
+      assert.ok(s2.hhmm >= "08:00" && s2.hhmm <= "08:09", `${label}: second SHORT ${s2.hhmm}`);
+    }
+  }
+});
+
 test("Dec 2 Case 001, 1m detail: SHORT at 07:01 scored from the 07:02 open (not the 07:00 open); second SHORT at 08:01", () => {
   const { outs, b1 } = case001();
   const o = at(outs, "07:01");
@@ -624,7 +644,7 @@ test("never throws: garbage inputs, a throwing getter, and missing data all retu
 test("health: load/save failures are visible, logged at most once a minute, and make the row unscoreable", () => {
   resetEngine3V7LogLimiter();
   const lines = [];
-  const args = { evaluationTimeMs: T, engine26LocationCandidate: F.candidate({ low: 7000, high: 7040 }) };
+  const args = { evaluationTimeMs: T, engine26LocationCandidate: F.candidate({ low: 7000, high: 7040 }), currentPrice: 7020 };
   const r1 = runEngine3V7Cycle({ args, load: () => { throw new Error("disk"); }, save: () => ({ saved: false, reasonCode: "STATE_SAVE_FAILED" }), logger: (l) => lines.push(l), nowMs: T });
   assert.equal(r1.health.ok, false);
   assert.equal(r1.output.zoneLab.scoreable, false);

@@ -66,7 +66,7 @@ const levelsOf = (z) => [["MIDLINE", z.midline], ["TOP", z.high], ["BOTTOM", z.l
 // One completed bar of timeframe tf: memory tests + defense counters.
 function recordTests(z, tf, b, prev, config) {
   if (!prev) return;
-  const tol = config.zoneState.touchTolPts, back = config.zoneState.closeBackMinPts;
+  const tol = config.zoneState.touchTolPts;
   const mr = median(z.ranges[tf]);
   const mv = median(z.volumes[tf]);
   const speed = mr && prev.high - prev.low >= config.zoneState.fastArrivalRangeMult * mr ? "FAST" : "NORMAL";
@@ -75,12 +75,20 @@ function recordTests(z, tf, b, prev, config) {
   for (const [level, L] of levelsOf(z)) {
     const key = `${tf}|${level}`;
     const d = z.defense[key] ?? { side: null, count: 0, lastTestCloseMs: null, lastTestStartMs: null, resetAtMs: null };
+    // Side the test comes from: the previous close; if that closed exactly AT the
+    // level, the side this bar opened on; if it also opened at the level, the
+    // previous bar's open (live fix: the real 06:30 B-high bar closed exactly at
+    // the midline and the 06:40 test was lost).
+    const ref = prev.close !== L ? prev.close : b.open !== L ? b.open : prev.open;
+    // A bar that opens exactly at the level is a new test only if it pokes through
+    // by more than the touch tolerance (otherwise it is the same touch continuing).
+    const atOpenOk = (beyond) => b.open !== L || beyond > tol;
     let test = null;
-    if (prev.close < L && b.open <= L && b.high >= L - tol) {
-      // Tested from below: sellers defend if the close is back below.
-      test = { fromSide: "BELOW", winner: b.close <= L - back ? "SELLERS" : b.close > L ? "BUYERS" : "NONE", extreme: b.high };
-    } else if (prev.close > L && b.open >= L && b.low <= L + tol) {
-      test = { fromSide: "ABOVE", winner: b.close >= L + back ? "BUYERS" : b.close < L ? "SELLERS" : "NONE", extreme: b.low };
+    if (ref < L && b.open <= L && b.high >= L - tol && atOpenOk(b.high - L)) {
+      // From below: a close AT or under the level holds for the sellers (it did not close through).
+      test = { fromSide: "BELOW", winner: b.close <= L ? "SELLERS" : "BUYERS", extreme: b.high };
+    } else if (ref > L && b.open >= L && b.low <= L + tol && atOpenOk(L - b.low)) {
+      test = { fromSide: "ABOVE", winner: b.close >= L ? "BUYERS" : "SELLERS", extreme: b.low };
     }
     if (test) {
       const defended = (test.fromSide === "BELOW" && test.winner === "SELLERS") || (test.fromSide === "ABOVE" && test.winner === "BUYERS");
@@ -96,6 +104,7 @@ function recordTests(z, tf, b, prev, config) {
     z.defense[key] = d;
   }
   if (z.tests.length > config.zoneState.maxTestsPerZone) z.tests = z.tests.slice(-config.zoneState.maxTestsPerZone);
+  z.tests.sort((a, b) => a.barCloseMs - b.barCloseMs || (a.tf < b.tf ? -1 : 1));
 }
 
 function pushStat(z, tf, b) {
@@ -170,6 +179,21 @@ export function updateZoneState({ prior = null, zone = null, bars5m = [], bars10
     if (keys.length > config.zoneState.maxZones) delete s.zones[keys[0] === zone.key ? keys[1] : keys[0]];
   }
   const sessionStartMs = sess.startMs;
+  // Seed / backfill (live fix): if completed 10m bars from earlier in the session
+  // than anything this zone has processed become available (cold start, or a state
+  // saved before the 10m layer was passed in), rebuild the 10m memory from the
+  // session open. Completed bars only; each bar still counted once.
+  const early10 = bars10m.find((b) => b.closeTimeMs <= now && b.startMs >= sessionStartMs);
+  // A state saved before first10mMs existed (#513): it cannot tell what was
+  // processed, so rebuild on the FIRST cycle if a session bar starts more than one
+  // bar before its cursor.
+  const knownFrom = Number.isFinite(z.first10mMs) ? z.first10mMs : Number.isFinite(z.cursor10m) ? z.cursor10m - 20 * 60000 : null;
+  if (early10 && knownFrom !== null && early10.startMs < knownFrom) {
+    z.tests = z.tests.filter((t) => t.tf !== "10m");
+    for (const k of Object.keys(z.defense)) if (k.startsWith("10m|")) delete z.defense[k];
+    z.cursor10m = null; z.ranges["10m"] = []; z.volumes["10m"] = []; z.first10mMs = null;
+    z.reseeded10mAtMs = now;
+  }
   for (const [tf, bars, cursorKey] of [["5m", bars5m, "cursor5m"], ["10m", bars10m, "cursor10m"]]) {
     const done = bars.filter((b) => b.closeTimeMs <= now && b.startMs >= sessionStartMs);
     let prev = null;
@@ -179,6 +203,7 @@ export function updateZoneState({ prior = null, zone = null, bars5m = [], bars10
         recordTests(z, tf, b, prev, config);
         pushStat(z, tf, b);
         z[cursorKey] = b.closeTimeMs;
+        if (tf === "10m" && !Number.isFinite(z.first10mMs)) z.first10mMs = b.startMs;
       }
       prev = b;
     }

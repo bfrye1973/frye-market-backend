@@ -9057,6 +9057,25 @@ patchedConfluence.context.reaction.paperScalpReaction =
           engine26ReactionHandoff,
           bars1m: engine3DiagnosticBars?.oneMinute?.bars || [],
           bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
+          // Session 10m bars already in-process (~20 h): seed zone memory from the
+          // session open on a cold start. Completed bars only (v7 filters).
+          bars10m: marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
+          // In-process as-of price used by this snapshot (first finite of these;
+          // the 10m forming-bar close only while that bar is forming now).
+          // v7 then falls back to the last completed 1m close (<= 2 min old), then
+          // to the last completed 10m close only if it is as fresh; else it warns.
+          currentPrice: (() => {
+            const fb = marketMeter?.layers?.emaPosture?.tenMinute?.formingBar;
+            const fbMs = Number(fb?.time) * 1000;
+            const formingNow = Number.isFinite(fbMs) && Number.isFinite(evaluationTimeMs) && fbMs <= evaluationTimeMs && evaluationTimeMs < fbMs + 600000;
+            return [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice, formingNow ? fb?.close : null]
+              .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null;
+          })(),
+          fallbackPrice: {
+            price: marketMeter?.layers?.emaPosture?.tenMinute?.close ?? null,
+            atMs: Number.isFinite(Number(marketMeter?.layers?.emaPosture?.tenMinute?.lastBarTime)) ? (Number(marketMeter.layers.emaPosture.tenMinute.lastBarTime) + 600) * 1000 : null,
+            source: "LAST_COMPLETED_10M_CLOSE",
+          },
           evaluationTimeMs,
           engine22WaveStrategy,
           engine18Record: null,

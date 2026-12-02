@@ -20,6 +20,7 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     maxBars5m: 300,
     maxNewBarsPerCycle: 240,
     initialLookbackBars1m: 30,
+    priceMaxAgeMs: 2 * MIN,        // as-of price fallbacks (completed 1m close, last 10m close) must be this fresh
   }),
 
   location: Object.freeze({
@@ -41,7 +42,7 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   zoneState: Object.freeze({
     sessionResetChicagoHour: 17,   // memory resets at the CME session open, 17:00 America/Chicago (16:00 AZ winter, 15:00 AZ summer)
     touchTolPts: 0.5,              // a wick within this of a level is a test
-    closeBackMinPts: 0.25,         // a defended test closes back by at least one tick
+    closeBackMinPts: 0.25,         // rule 7 / 19: a midline-hold or rejection close is back by at least one tick (a zone-memory test closing AT the level counts as held)
     retestTolPctOfWidth: 0.15,     // rule 5 pullback to the broken edge
     rejectionMaxExcursionMs: 45 * MIN, // rule 6: beyond an edge this long, then back inside
     rejectionMinExcursionPctOfWidth: 0.05,
@@ -136,6 +137,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "input.maxBars5m": "PRE_REGISTERED",
   "input.maxNewBarsPerCycle": "PRE_REGISTERED",
   "input.initialLookbackBars1m": "PRE_REGISTERED",
+  "input.priceMaxAgeMs": "PRE_REGISTERED",
   "location.bandPctOfWidth": "OWNER_LOCKED",
   "location.wicksCount10m": "OWNER_LOCKED",
   "location.midlineBandPctOfWidth": "PRE_REGISTERED",

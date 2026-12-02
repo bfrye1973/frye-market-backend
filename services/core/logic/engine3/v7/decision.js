@@ -188,6 +188,9 @@ export function decide({
   const c = config.decision;
   const g = location?.zone ?? null;
   const codes = [];
+  if (!visit?.active && location?.alarm === "UNKNOWN") {
+    return finish(freshState(null), { direction: "WAIT", part: "Location", why: "no as-of price available (health warning), location unknown", codes: ["NO_AS_OF_PRICE"] });
+  }
   if (!visit?.active) {
     return finish(freshState(null), { direction: "WAIT", part: "Location", why: location?.alarm === "NONE" || !location?.alarm
       ? `no Engine 26 alarm${g ? ` (price ${location?.price ?? "?"} outside zone ${g.low}-${g.high} and its 15% band)` : " (no zone)"}`
@@ -199,6 +202,11 @@ export function decide({
   const newBar = latest !== null && (s.lastBarCloseMs === null || latest > s.lastBarCloseMs);
   const ctx = { g, position: location?.position, e22: engine22, location, engine18, config, zone, visit };
 
+  // No as-of price: location is unknown, not "outside". No decision, no cycle
+  // counted, nothing cleared; the orchestrator raises a health warning.
+  if (location?.price === null || location?.price === undefined) {
+    return finish(s, { direction: "WAIT", part: "Location", why: "no as-of price available (health warning), no decision this cycle", codes: [...codes, "NO_AS_OF_PRICE"] }, ctx);
+  }
   if (visit.firstBarBack) {
     if (newBar) s.lastBarCloseMs = latest;
     return finish(s, { direction: "WAIT", part: "Visit", why: "first completed bar back in the zone, no direction yet (rule 3)", codes: [...codes, "FIRST_BAR_BACK"] }, ctx);
