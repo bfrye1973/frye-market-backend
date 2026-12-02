@@ -162,6 +162,33 @@ const w4Block = model => model?.stage !== "W4_DOWN_DEVELOPING" ? {} : {
   next: model.next ? { status: model.next.status ?? null, label: model.next.label ?? null } : null,
   w3History: model.w3History ? { collapsed: true, levels: arr(model.w3History.levels).map(lvl), retracementLevels: arr(model.w3History.retracementLevels).map(lvl) } : null,
 };
+// A15: dual scenario from the owner W4 first low (both maps, B high, C targets, decider). Only on cards that
+// carry it, so earlier outputs are unchanged. SCENARIO maps: never trade permission, not probabilities.
+const sLvl = l => ({ ...lvl(l), ...(l?.basis ? { basis: l.basis } : {}) });
+const scenarioBlock = model => {
+  const s = model?.scenarios;
+  if (!s || typeof s !== "object") return {};
+  const s1 = s.w4AbcBuilding ?? {}, s2 = s.w4CompleteW5Up ?? {};
+  return { scenarioHeadline: model.scenarioHeadline ?? null,
+    w4FirstLow: model.w4FirstLow ? { price: num(model.w4FirstLow.price), dateAz: model.w4FirstLow.dateAz ?? null, timeAz: model.w4FirstLow.timeAz ?? null,
+      labelStatus: model.w4FirstLow.labelStatus ?? null } : null,
+    scenarios: {
+      label: s.label ?? null, labelStatus: s.labelStatus ?? null, ownerChosenScenario: s.ownerChosenScenario ?? null, fromUtc: s.fromUtc ?? null,
+      touchesEvaluatedAt: s.touchesEvaluatedAt ?? null,
+      decider: { status: s.decider?.status ?? null,
+        rules: arr(s.decider?.rules).map(r => ({ id: r?.id ?? null, price: num(r?.price), rule: r?.rule ?? null })),
+        events: arr(s.decider?.events).map(e => ({ id: e?.id ?? null, barStartUtc: e?.barStartUtc ?? null, close: num(e?.close), observedAtUtc: e?.observedAtUtc ?? null, effect: e?.effect ?? null })) },
+      w4AbcBuilding: { scenario: s1.scenario ?? null, status: s1.status ?? null, waveLabel: s1.waveLabel ?? null, label: s1.label ?? null,
+        waveA: s1.waveA ? { high: num(s1.waveA.high), low: num(s1.waveA.low), length: num(s1.waveA.length) } : null,
+        bUpLevels: arr(s1.bUpLevels).map(sLvl), bCeiling: s1.bCeiling ? { price: num(s1.bCeiling.price), label: s1.bCeiling.label ?? null, killRule: s1.bCeiling.killRule ?? null } : null,
+        bHigh: s1.bHigh ? { price: num(s1.bHigh.price), barStartUtc: s1.bHigh.barStartUtc ?? null, confirmedAtUtc: s1.bHigh.confirmedAtUtc ?? null, locked: s1.bHigh.locked === true } : null,
+        cTargets: { status: s1.cTargets?.status ?? null, levels: arr(s1.cTargets?.levels).map(sLvl) },
+        floor: num(s1.floor?.price), countBreakZone: num(s1.countBreakZone?.atOrBelow) },
+      w4CompleteW5Up: { scenario: s2.scenario ?? null, status: s2.status ?? null, waveLabel: s2.waveLabel ?? null, label: s2.label ?? null,
+        w5Levels: arr(s2.w5Levels).map(sLvl), capBelow: num(s2.cap?.below), minimumAbove: num(s2.minimum?.above), w5Wave2Floor: num(s2.w5Wave2Floor?.price) },
+      noExecution: true, noPermissionCreated: true, notProbabilities: true,
+    } };
+};
 function ladder(degree, model) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
@@ -188,6 +215,7 @@ function ladder(degree, model) {
     ...(model.priorCorrectionHigh ? { priorCorrectionHigh: model.priorCorrectionHigh } : {}),
     fibMethod: model.fibMethod ?? null, touchesEvaluatedAt: model.touchesEvaluatedAt ?? null,
     ...w4Block(model),
+    ...scenarioBlock(model),
     levels: model.levels.map(lvl),
     // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),
