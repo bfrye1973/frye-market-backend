@@ -286,6 +286,9 @@ function a15Scenarios({degree,card,oldCard,disk,updates,assignScenario,currentPr
     startMs:from,oldModel:Array.isArray(oldLevels)?pseudo(oldLevels,oldAt):null,oldAnchors:anch,disk,updates,currentPrice,previousPrice,bars10m,now});
   const bUp=ladder(degree+"W4B",s1.bUpLevels,oldSc?.w4AbcBuilding?.bUpLevels,oldSc?.touchesEvaluatedAt,"RESISTANCE",startMs,anchors);
   const w5=ladder(degree+"W4W5",s2.w5Levels,oldSc?.w4CompleteW5Up?.w5Levels,oldSc?.touchesEvaluatedAt,"RESISTANCE",startMs,anchors);
+  // A16: the owner marked B and chose scenario 1 (flat/zigzag): C-down from the owner B, own rules.
+  if(sc.ownerChosenScenario==="W4_ABC_BUILDING"&&s1.bOwner)
+    return a16OwnerChosen({degree,card,sc,s1,s2,oldSc,lo,hi,aLen,anchors,ladder,bUp,w5,disk,updates,assignScenario,bars10m,now});
   // Decider events + B-high swings (store entry of their own, validated on read).
   const storeId=JSON.stringify(["a15",degree+"W4Scenarios",anchors]);
   const raw=disk[storeId]&&typeof disk[storeId]==="object"&&!Array.isArray(disk[storeId])?disk[storeId]:{};
@@ -334,6 +337,42 @@ function a15Scenarios({degree,card,oldCard,disk,updates,assignScenario,currentPr
     s1.status=above?"BROKEN":below?"C_LEG":"OPEN";
     s2.status=below?"BROKEN":above?"MINIMUM_MET_OWNER_TO_DECIDE":"OPEN";
     sc.decider={...sc.decider,status,events};
+    sc.touchesEvaluatedAt=a15Iso(now);
+  });
+}
+// A16 (owner 2026-12-02 10:20 AZ): owner-marked W4 wave B, scenario 1 chosen (e.g. expanded flat).
+// C-down Fibs from the owner B are support, TOUCHED on CLOSED 10m lows from the bar after the B bar (no
+// live quote). Scenario 1 is BROKEN only on a 10m close above its B ceiling (flat: 1.618 x A; zigzag: the A
+// start); a close above the W3 high is not a break for a flat. Scenario 2 stays NOT_CHOSEN.
+function a16OwnerChosen({degree,sc,s1,s2,oldSc,lo,hi,aLen,anchors,ladder,bUp,w5,disk,updates,assignScenario,bars10m,now}){
+  const b=finite(s1.bOwner?.price),ceil=finite(s1.bCeiling?.price);
+  const bAt=parseOwnerAnchorAzTimeV1(s1.bOwner?.dateAz,s1.bOwner?.timeAz);
+  const bBar=bAt.timeValid?bAt.ms:bAt.dateValid?bAt.nextDayStartMs:null;
+  if(b===null||ceil===null||bBar===null)return;
+  const cAnch={...anchors,bOwner:b,bDateAz:s1.bOwner.dateAz,bTimeAz:s1.bOwner.timeAz,pattern:s1.pattern??null};
+  const oldC=oldSc?.w4AbcBuilding?.bOwner?.price===b?oldSc.w4AbcBuilding.cTargets?.levels:null;
+  const cLevels=ladder(degree+"W4FlatC",s1.cTargets?.levels,oldC,oldSc?.touchesEvaluatedAt,"SUPPORT",bBar+A15_BAR_MS,cAnch);
+  const storeId=JSON.stringify(["a16",degree+"W4OwnerChosen",cAnch,ceil]);
+  const raw=disk[storeId]&&typeof disk[storeId]==="object"&&!Array.isArray(disk[storeId])?disk[storeId]:{};
+  const storedAbove=a15Event(raw.closeAboveCeiling)?raw.closeAboveCeiling:null,storedBelow=a15Event(raw.closeBelowLow)?raw.closeBelowLow:null;
+  const bars=a15ClosedBars(bars10m,bBar+A15_BAR_MS,now);
+  const firstClose=test=>{const x=bars.find(y=>test(y.c));return x?{barStartUtc:a15Iso(x.t),close:x.c,observedAtUtc:a15Iso(x.t+A15_BAR_MS)}:null;};
+  const earliest=(x,y)=>!x?y:!y?x:(Date.parse(x.barStartUtc)<=Date.parse(y.barStartUtc)?x:y);
+  const visible=e=>e&&Date.parse(e.observedAtUtc)<=now?e:null;
+  const above=earliest(visible(storedAbove),firstClose(c=>c>ceil));
+  const below=earliest(visible(storedBelow),firstClose(c=>c<lo));
+  const events=[...(below?[{id:"CLOSE_BELOW_A_LOW",...below,effect:"C_LEG_BELOW_A_LOW"}]:[]),
+    ...(above?[{id:"CLOSE_ABOVE_B_CEILING",...above,effect:"SCENARIO_1_BROKEN_OWNER_TO_DECIDE"}]:[])]
+    .sort((x,y)=>Date.parse(x.barStartUtc)-Date.parse(y.barStartUtc));
+  updates[storeId]={...(earliest(storedAbove,above)?{closeAboveCeiling:earliest(storedAbove,above)}:{}),
+    ...(earliest(storedBelow,below)?{closeBelowLow:earliest(storedBelow,below)}:{})};
+  assignScenario.push(()=>{
+    if(bUp)s1.bUpLevels=bUp;
+    if(w5)s2.w5Levels=w5;
+    if(cLevels)s1.cTargets={...s1.cTargets,levels:cLevels};
+    s1.status=above?"BROKEN":below?"C_LEG":"OWNER_CHOSEN";
+    s2.status="NOT_CHOSEN";
+    sc.decider={...sc.decider,status:above?"SCENARIO_1_BROKEN_OWNER_TO_DECIDE":"OWNER_CHOSE_SCENARIO_1",events};
     sc.touchesEvaluatedAt=a15Iso(now);
   });
 }

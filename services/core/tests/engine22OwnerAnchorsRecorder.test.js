@@ -223,7 +223,7 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
   assert.equal(parsed.ok, true);
   assert.equal(parsed.noGoogleWrite, true);
   assert.deepEqual(parsed.rows.map(r => r.anchorId), ["micro-w1-low", "micro-w1-high", "submicro-w2-flat-a-low", "submicro-w2-flat-b-high", "micro-w2-low", "submicro-w2-low",
-    "micro-w1-low-6899", "micro-w1-high-7314-25", "micro-w2-low-6982-75", "submicro-w3-high", "submicro-w4-first-low"]); // no Sheet read given: every 12/01-12/02 change is proposed
+    "micro-w1-low-6899", "micro-w1-high-7314-25", "micro-w2-low-6982-75", "submicro-w3-high", "submicro-w4-first-low", "submicro-w4-b-high"]); // no Sheet read given: every 12/01-12/02 change is proposed
   assert.deepEqual(parsed.skipped, []);
   // Submicro W2 low sits on the same date/time/price as the superseded flat A low (same point,
   // new label + status): reported for review, and still appended as its own row.

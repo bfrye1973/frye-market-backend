@@ -173,6 +173,10 @@ const scenarioBlock = model => {
   if (!s || typeof s !== "object") return {};
   const s1 = s.w4AbcBuilding ?? {}, s2 = s.w4CompleteW5Up ?? {};
   return { scenarioHeadline: model.scenarioHeadline ?? null,
+    // A16: owner W4 wave B high + pattern (only on cards that carry it).
+    ...(model.w4BHigh ? { w4Pattern: model.w4Pattern ?? null, w4ActiveSubwave: model.w4ActiveSubwave ?? null,
+      w4BHigh: { price: num(model.w4BHigh.price), dateAz: model.w4BHigh.dateAz ?? null, timeAz: model.w4BHigh.timeAz ?? null,
+        percentOfA: num(model.w4BHigh.percentOfA), priceToConfirm: model.w4BHigh.priceToConfirm === true, ownerSaidPrice: num(model.w4BHigh.ownerSaidPrice) } } : {}),
     w4FirstLow: model.w4FirstLow ? { price: num(model.w4FirstLow.price), dateAz: model.w4FirstLow.dateAz ?? null, timeAz: model.w4FirstLow.timeAz ?? null,
       labelStatus: model.w4FirstLow.labelStatus ?? null } : null,
     scenarios: {
@@ -185,9 +189,12 @@ const scenarioBlock = model => {
         waveA: s1.waveA ? { high: num(s1.waveA.high), low: num(s1.waveA.low), length: num(s1.waveA.length) } : null,
         bUpLevels: arr(s1.bUpLevels).map(sLvl), bCeiling: s1.bCeiling ? { price: num(s1.bCeiling.price), label: s1.bCeiling.label ?? null, killRule: s1.bCeiling.killRule ?? null } : null,
         bHigh: s1.bHigh ? { price: num(s1.bHigh.price), barStartUtc: s1.bHigh.barStartUtc ?? null, confirmedAtUtc: s1.bHigh.confirmedAtUtc ?? null, locked: s1.bHigh.locked === true } : null,
-        cTargets: { status: s1.cTargets?.status ?? null, levels: arr(s1.cTargets?.levels).map(sLvl) },
+        cTargets: { status: s1.cTargets?.status ?? null, levels: arr(s1.cTargets?.levels).map(sLvl),
+          ...(Array.isArray(s1.cTargets?.confluence) ? { confluence: s1.cTargets.confluence.map(c => ({ price: num(c?.price), label: c?.label ?? null,
+            nearestC: c?.nearestC ? { label: c.nearestC.label ?? null, price: num(c.nearestC.price) } : null, distance: num(c?.distance) })) } : {}) },
+        ...(s1.bOwner ? { pattern: s1.pattern ?? null, bOwner: { price: num(s1.bOwner.price), percentOfA: num(s1.bOwner.percentOfA), priceToConfirm: s1.bOwner.priceToConfirm === true, label: s1.bOwner.label ?? null } } : {}),
         floor: num(s1.floor?.price), countBreakZone: num(s1.countBreakZone?.atOrBelow) },
-      w4CompleteW5Up: { scenario: s2.scenario ?? null, status: s2.status ?? null, waveLabel: s2.waveLabel ?? null, label: s2.label ?? null,
+      w4CompleteW5Up: { scenario: s2.scenario ?? null, status: s2.status ?? null, ...(s2.ownerDecision ? { ownerDecision: s2.ownerDecision } : {}), waveLabel: s2.waveLabel ?? null, label: s2.label ?? null,
         w5Levels: arr(s2.w5Levels).map(sLvl), capBelow: num(s2.cap?.below), minimumAbove: num(s2.minimum?.above), w5Wave2Floor: num(s2.w5Wave2Floor?.price) },
       noExecution: true, noPermissionCreated: true, notProbabilities: true,
     } };
