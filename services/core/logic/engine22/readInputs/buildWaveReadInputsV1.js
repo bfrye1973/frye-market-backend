@@ -2,6 +2,7 @@
 // Pure functions over the latest cached strategy snapshot and the owner-anchor file.
 // RESEARCH ONLY: no provider calls, no writes, no execution, no permission. Never throws.
 import { createHash } from "node:crypto";
+import { detectAmdCyclesV1, AMD_EVENT_TYPES } from "../../strategies/amd/detectAmdCyclesV1.js";
 
 export const WAVE_READ_INPUTS_SCHEMA = "engine22.waveReadInputs.v1";
 export const MAX_RESPONSE_BYTES = 100 * 1024;
@@ -22,6 +23,8 @@ export const EVENT_TYPES = Object.freeze([
   "OWNER_COUNT_INVALIDATED",
   "TRANSITION_PROPOSED",
   "TRANSITION_CONFIRMED",
+  // Strategies S1: AMD cycle (research only; never a trade instruction)
+  "AMD_ACCUMULATION", "AMD_SWEEP", "AMD_FVG", "AMD_RETEST", "AMD_TARGET_HIT", "AMD_INVALIDATED",
 ]);
 const STRATEGY_ID = "intraday_scalp@10m";
 const AZ_OFFSET_MS = 7 * 3600 * 1000; // Arizona = UTC-7, no DST
@@ -196,7 +199,7 @@ function barsSection(snapshot, asOfMs, n10 = DEFAULT_BARS_10M, n30 = DEFAULT_BAR
     const ten = snapshot?.emaPosture?.tenMinute || snapshot?.marketMeter?.layers?.emaPosture?.tenMinute || null;
     const raw = Array.isArray(ten?.completedBars) && ten.completedBars.length ? ten.completedBars : arr(ten?.bars);
     const seen = new Set();
-    const closed = raw.map(b => ({ t: toMs(b?.time ?? b?.t ?? b?.tSec ?? b?.timestamp), h: num(b?.high ?? b?.h), l: num(b?.low ?? b?.l), c: num(b?.close ?? b?.c) }))
+    const closed = raw.map(b => ({ t: toMs(b?.time ?? b?.t ?? b?.tSec ?? b?.timestamp), o: num(b?.open ?? b?.o), h: num(b?.high ?? b?.h), l: num(b?.low ?? b?.l), c: num(b?.close ?? b?.c) }))
       .filter(b => Number.isFinite(b.t) && b.h !== null && b.l !== null && b.c !== null && b.l <= b.h)
       .filter(b => !Number.isFinite(asOfMs) || b.t + 600000 <= asOfMs) // completed bars only
       .sort((a, b) => a.t - b.t)
@@ -255,8 +258,10 @@ export function engine18Section(feed) {
 const eventHash = id => createHash("sha256").update(id).digest().subarray(0, 4);
 const CLOSED_BAR_TYPES = new Set(["ES_10M_COMPLETED_OHLC"]);
 const LIVE_PRICE_TYPES = new Set(["ES_CURRENT_PRICE"]);
-function candidateEvents({ scanner, fib, engine18, closed10m, owner, transitions }) {
+function candidateEvents({ scanner, fib, engine18, closed10m, owner, transitions, amd }) {
   const out = [];
+  // Strategies S1 AMD cycle events: observable at the close of the bar that caused them (stable ids from the detector).
+  for (const e of arr(amd?._events)) if (AMD_EVENT_TYPES.includes(e.type) && Number.isFinite(e.ms)) out.push({ ...e });
   // A11 owner-count transitions: invalidation + proposal are observable at the kill bar's close;
   // a confirmation (rule CONFIRMED in owner-anchors.json) is timeless (first seen by the read).
   for (const t of arr(transitions?.transitions)) {
@@ -482,6 +487,34 @@ function engine26ZoneSection(snapshot, strategyId, fib) {
   }
 }
 
+// ---------- Strategies S1: AMD cycle (owner 2026-12-01; research only) ----------
+// Runs logic/strategies/amd/detectAmdCyclesV1 on the snapshot's closed 10m bars (about 120 bars, ~20 h)
+// as of the snapshot time. Confluence tags use this read's engine26Zone / fibLevels / engine18 (tags only).
+// The replay script (jobs/replayAmdCycleV1.js) is the authority for statistics; this is the live view.
+function amdSection(closed10m, asOfMs, context) {
+  try {
+    const bars = arr(closed10m);
+    if (!bars.length) return { section: { status: "UNAVAILABLE", reason: "NO_CLOSED_10M_BARS_IN_SNAPSHOT" }, _events: [] };
+    const r = detectAmdCyclesV1({ bars, asOfMs, context });
+    const compact = st => ({ id: st.id, direction: st.direction, session: st.session, state: st.state, endReason: st.endReason ?? null,
+      range: st.range, sweep: st.sweep, fvg: st.fvg, targets: st.targets, retestUtc: st.retestUtc ?? null, expandingUtc: st.expandingUtc ?? null, endUtc: st.endUtc ?? null });
+    const c = r.config;
+    return {
+      section: { status: "OK", schema: r.schema, barsUsed: r.barsUsed, barsWithoutOpen: r.barsWithoutOpen, firstBarUtc: r.firstBarUtc, lastClosedBarUtc: r.lastClosedBarUtc,
+        rules: { atrPeriod: c.atrPeriod, minAccumulationBars: c.minAccumulationBars, maxRangeAtr: c.maxRangeAtr, sweepMinTicks: c.sweepMinTicks,
+          reclaimMaxBars: c.reclaimMaxBars, displacementBodyAtr: c.displacementBodyAtr, displacementAtrRef: c.displacementAtrRef,
+          fvgMaxBarsAfterSweep: c.fvgMaxBarsAfterSweep, setupMaxBars: c.setupMaxBars, zoneTolerancePct: c.zoneTolerancePct,
+          confluencePoints: c.confluencePoints, targetRatios: c.targetRatios },
+        activeRange: r.activeRange, active: r.active.map(compact), recent: r.setups.filter(s => s.endUtc).slice(-4).map(compact),
+        note: "Research and confirmation only: never Engine 6 permission, never a buy or sell instruction. Not calibrated: see docs/strategies/AMD_REPLAY_REPORT.md. Window = the snapshot's closed 10m bars; confluence tags use this read's zone / Fib / Engine 18 (contextAsOfRead).",
+        researchOnly: true, noExecution: true, noPermissionCreated: true, noTradeInstruction: true },
+      _events: r.events,
+    };
+  } catch (err) {
+    return { section: { status: "UNAVAILABLE", reason: `AMD_ERROR: ${err?.message || err}` }, _events: [] };
+  }
+}
+
 // ---------- contract ----------
 // Known ES roll windows (AZ dates, inclusive). Dec 2026: roll Dec 11, ESZ26 expires Dec 18.
 export const ES_ROLL_WINDOWS = Object.freeze([{ from: "2026-12-11", to: "2026-12-18", fromContract: "ESZ26", toContract: "ESH27" }]);
@@ -518,12 +551,13 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
     const bars = barsSection(snapshot, asOfMs);
     const engine18 = engine18Section(engine18Feed);
     const engine26Zone = engine26ZoneSection(snapshot, strategyId, fib);
+    const amd = amdSection(bars._closed10m, asOfMs, { engine26Zone, fibLevels: fib, engine18 });
     const { _closed10m, ...barsOut } = bars;
     return {
       status: "OK", asOfMs, asOf: iso(asOfMs), asOfAz: azOf(asOfMs), strategyId,
       currentPrice: num(cw.currentPrice), contract: contractSection(snapshot, strategyId, asOfMs),
-      ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, engine26Zone, bars: barsOut,
-      _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions }),
+      ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, engine26Zone, bars: barsOut, amdCycle: amd.section,
+      _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions, amd }),
     };
   } catch (err) {
     return { status: "UNAVAILABLE", reason: `EXTRACT_ERROR: ${err?.message || err}` };
@@ -543,6 +577,7 @@ function fit(input, cursorEcho) {
     ["scannerPriceInvalidated", b => { if (b.scannerShadow?.priceInvalidated) b.scannerShadow.priceInvalidated = b.scannerShadow.priceInvalidated.slice(-10); }],
     ["pivots", b => { if (b.scannerShadow?.pivots) b.scannerShadow.pivots = b.scannerShadow.pivots.slice(-10); }],
     ["engine18", b => { if (b.engine18?.status === "OK") { b.engine18.profileNodes = b.engine18.profileNodes.slice(0, 10); b.engine18.mapLines = b.engine18.mapLines.slice(0, 8); } }],
+    ["amdCycle", b => { if (b.amdCycle?.status === "OK") { b.amdCycle.recent = (b.amdCycle.recent || []).slice(-2); for (const st of [...(b.amdCycle.active || []), ...b.amdCycle.recent]) if (st.sweep) delete st.sweep.confluence; } }],
     ["validCounts", b => { if (b.scannerShadow?.validCounts) { b.scannerShadow.validCountsReturned = Math.min(20, b.scannerShadow.validCounts.length); b.scannerShadow.validCounts = b.scannerShadow.validCounts.slice(0, 20); } }],
   ];
   const trimmed = [];
@@ -587,6 +622,7 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         contract: state.contract, currentPrice: state.currentPrice,
         ownerAnchors: state.ownerAnchors, scannerShadow: state.scannerShadow, fibLevels: state.fibLevels,
         engine18: state.engine18, engine26Zone: state.engine26Zone ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" }, bars: state.bars,
+        amdCycle: state.amdCycle ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
         events: sel.events, eventTypes: EVENT_TYPES,
         cursor: {
           mode: decoded ? "CURSOR" : "SINCE",

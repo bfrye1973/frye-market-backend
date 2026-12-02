@@ -246,3 +246,20 @@ Newest at the bottom. One short entry per work session.
 - Owner rule: a Fib level within 3 pts of the zone midline is flagged HIGH_CONFLUENCE, both in `engine26Zone.confluence` and on the level in `fibLevels`. It scans `levels` and, once A12 (#492) merges, `retracementLevels`. Research only.
 - Tests: new `engine22WaveReadE26Zone.test.js`; `engine22*` 613/9, same 9.
 - Re-review (#494): HIGH_CONFLUENCE is flagged only against an active Engine 26 zone, and each entry carries `zoneActive` / `candidateStatus`. The zone uses the same STRATEGY_ID fallback as the contract section. Stacked on #492 so the retracement confluence test is unconditional; retarget to main after #492 merges.
+
+## 2026-12-01 — Strategies S1: AMD cycle research detector (#499)
+- New **Strategies** agent (`.claude/agents/strategies.md`). First assignment: the ICT AMD cycle (accumulation → sweep → FVG → distribution) on closed 10m ES bars. Research only; shadow only, no display change.
+- It builds on the Engine 22 "A13" work in progress, which was never pushed and is now reviewed. Fixes:
+  - It moved to `logic/strategies/amd/`.
+  - Added the 15% approach-side zone tolerance, no ranges or FVGs across data gaps, and a displacement bar that must move away from the sweep, with ATR as of bar 1.
+  - Hits on or before the FVG bar are flagged `beforeFvg`, and missing opens are counted instead of guessed.
+  - The sweep extreme follows the manipulation wick until the FVG forms.
+- `amdCycle` section and 6 `AMD_*` events in wave-read-inputs. Replay script `jobs/replayAmdCycleV1.js`. Docs `docs/strategies/AMD_CYCLE.md` and `AMD_REPLAY_REPORT.md` (with Case Study 001).
+- Replay on 1,328 manager-supplied 10m bars (11/18–12/02, kept outside the repo):
+  - At the owner's 1.0×ATR default: 1 range, 0 FVG setups.
+  - 1.5×: 39 sweeps, 7 FVG setups. 2.0×: 51 sweeps, 7 FVG setups. Small sample; NOT CALIBRATED.
+  - Most target hits come before the 10m FVG confirms.
+  - Case 001: the 11/30 13:30–14:10 AZ push through B is flagged as a BEARISH cycle at 1.5×, but not at 1.0×.
+- Stored Replay history (Render disk) was not reachable. The full-replay command is in the report and waits on the owner's OK.
+- Engine 6: no file changed, its import closure does not reach the new code, outputs hash the same as main, and the `engine6*` failures match main. `engine22*`: 624/9 on both main and the branch, the same 9 by name.
+- Waits on the owner: the threshold choice (1.0 / 1.5 / 2.0), the sweep-extreme rule, the Case 001 B time, and a full replay run.
