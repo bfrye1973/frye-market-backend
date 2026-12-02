@@ -50,12 +50,25 @@ A later part can only stop or downgrade a call.
 
 ## Interpretations to confirm (Lead / auditor / owner)
 - Rule 12: a "cycle" is an evaluation with a new completed 1m bar; the direction is published on the 2nd cycle.
+  A rule 19 fast flip publishes with the honest `heldCycles: 1` and `fastFlip: true` (Engine 6 decides).
+- Rule 2: when live price is outside the zone and band the direction is WAIT even if Engine 26 still alarms on a
+  completed 10m wick; the visit's view is published as `heldView` only.
 - Rule 20: two cancels beyond the spec list: opposite evidence that qualifies (needed for reversals) and a
   completed 5m close beyond the call's reaction anchor (the pivot extreme).
-- Rule 7: the SHORT mirror (research flag on) and confirmation by a response bar or repeated defense; owner
-  reads 10m, so the midline hold uses completed 10m bars.
+- Rule 7: the SHORT mirror (research flag on); the pivot is a completed 10m bar, confirmed by a response bar
+  (the next completed 5m or 10m bar) or by 3+ defended tests.
 - Rule 15: applied only while price is in the wrong half (spec wording); B2 applied the 10m close to every SHORT.
-- Rule 17: target = the next owner zone from the #506 alarm; unknown target is reported, not blocking.
-  Capitulation = huge 5m bar in the call direction that closes outside the zone and band.
-- Rule 21: a fast arrival blocks paths A/B in the arrival direction for the visit; path C is not blocked.
-- Chop, rule 6 and rule 21 never block path C (Case 001 is choppy at the midline and is the owner's A++).
+- Rule 17: R uses the locked Strategy 1 stop (0.25% beyond the zone edge). Target = the next owner zone from
+  the #506 alarm, its MIDLINE by default (Engine 26B T2/T3; owner-open, `roomTarget`); the near-edge (T1) room is
+  reported too. Unknown target = not blocking. Capitulation (owner-open) = huge 5m bar closing outside zone + band;
+  it rarely blocks on its own.
+- Rule 19: needs a fast run INTO the rejection bar (1m bars just before its extreme, >= 80% of the zone width
+  and >= 6 x the frozen pre-visit ATR), not just a fast visit start.
+- Rule 21: arrival and the pre-visit ATRs are frozen at the visit start; a fast arrival blocks paths A/B in the
+  arrival direction for the visit; chop, rule 6 and rule 21 never block path C.
+- Rule 24: WATCH at 2 defended tests, SIREN at 3+ (Case 001 / P1); an Engine 22 wave end is added to the text only.
+- Rule 25: the owner-rule entry and `ownerCaseStop` (Case 001: 7,440.25, owner-open) are informational.
+  R is scored from the first price at/after the call (`entry.scoring`), never before it.
+- Engine 22: a wave end counts from when Engine 22 published it (scenario `confirmedAtUtc` / card publish time /
+  first cycle v7 saw it), for at most 6 h; a missing direction is UNKNOWN.
+- Zone memory resets at the 16:00 AZ session open (America/Phoenix). In summer CME opens 15:00 AZ.

@@ -27,9 +27,22 @@ const median = (xs) => {
   return v.length ? v[Math.floor(v.length / 2)] : null;
 };
 
-export function sessionKeyOf(ms, config = ENGINE3_V7_CONFIG) {
-  return Number.isFinite(ms) ? Math.floor((ms - config.zoneState.sessionStartUtcHour * 3600000) / DAY) : null;
+// Session = from the 16:00 AZ open to the next one, computed in America/Phoenix
+// (UTC-7 all year, no DST). Returns the session number and its start instant.
+const PHX = new Intl.DateTimeFormat("en-US", { timeZone: "America/Phoenix", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function phoenixOffsetMs(ms) {
+  const p = Object.fromEntries(PHX.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  const asUtc = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
+  return asUtc - Math.floor(ms / 60000) * 60000; // local - UTC
 }
+export function sessionOf(ms, config = ENGINE3_V7_CONFIG) {
+  if (!Number.isFinite(ms)) return { key: null, startMs: null };
+  const off = phoenixOffsetMs(ms);
+  const local = ms + off - config.zoneState.sessionResetAzHour * 3600000;
+  const key = Math.floor(local / DAY);
+  return { key, startMs: key * DAY + config.zoneState.sessionResetAzHour * 3600000 - off };
+}
+export const sessionKeyOf = (ms, config = ENGINE3_V7_CONFIG) => sessionOf(ms, config).key;
 
 function freshZone(g) {
   return {
@@ -107,17 +120,22 @@ function edgeEvents(z, b, prev, config) {
   // inside it (an approach from outside, or a dip in and back out, is not a break).
   const prevTouched = Boolean(prev) && (inside(prev.close) || inside(prev.open));
   if (bodyLo > z.high && (prevTouched || z.brk?.direction === "UP")) {
-    if (z.brk?.direction !== "UP" || z.brk.reclaimedAtMs) z.brk = { direction: "UP", edge: z.high, atMs: b.closeTimeMs, reclaimedAtMs: null };
+    if (z.brk?.direction !== "UP" || z.brk.reclaimedAtMs) z.brk = { direction: "UP", edge: z.high, atMs: b.closeTimeMs, reclaimedAtMs: null, awayAtMs: null };
     z.status = "BROKEN";
   } else if (bodyHi < z.low && (prevTouched || z.brk?.direction === "DOWN")) {
-    if (z.brk?.direction !== "DOWN" || z.brk.reclaimedAtMs) z.brk = { direction: "DOWN", edge: z.low, atMs: b.closeTimeMs, reclaimedAtMs: null };
+    if (z.brk?.direction !== "DOWN" || z.brk.reclaimedAtMs) z.brk = { direction: "DOWN", edge: z.low, atMs: b.closeTimeMs, reclaimedAtMs: null, awayAtMs: null };
     z.status = "BROKEN";
   } else if (inside(b.close)) {
+    const tol = config.zoneState.retestTolPctOfWidth * z.width;
+    const away = (x) => (z.brk.direction === "DOWN" ? x.close >= z.low + tol : x.close <= z.high - tol);
     if (z.brk && !z.brk.reclaimedAtMs) {
       z.brk.reclaimedAtMs = b.closeTimeMs; // rule 5 part 1: closed back inside
-    } else if (z.brk && z.brk.reclaimedAtMs && prev && inside(prev.close) && b.closeTimeMs > z.brk.reclaimedAtMs) {
-      // rule 5 part 2: pullback to the broken edge from inside that holds.
-      const tol = config.zoneState.retestTolPctOfWidth * z.width;
+      if (away(b)) z.brk.awayAtMs = b.closeTimeMs;
+    } else if (z.brk && z.brk.reclaimedAtMs && !z.brk.awayAtMs) {
+      // A pullback needs price to have moved away from the edge first.
+      if (away(b)) z.brk.awayAtMs = b.closeTimeMs;
+    } else if (z.brk && z.brk.awayAtMs && b.closeTimeMs > z.brk.awayAtMs) {
+      // rule 5 part 2: a LATER pullback to the broken edge from inside that holds on a completed bar.
       const held = z.brk.direction === "DOWN" ? b.low <= z.low + tol && b.close >= z.low : b.high >= z.high - tol && b.close <= z.high;
       if (held) { z.brk = null; z.status = "INTACT"; }
     }
@@ -139,7 +157,8 @@ function edgeEvents(z, b, prev, config) {
 }
 
 export function updateZoneState({ prior = null, zone = null, bars5m = [], bars10m = [], now = null, config = ENGINE3_V7_CONFIG } = {}) {
-  const session = sessionKeyOf(now, config);
+  const sess = sessionOf(now, config);
+  const session = sess.key;
   let s = prior?.schema === SCHEMA ? structuredClone(prior) : null;
   if (!s || s.session !== session) s = { schema: SCHEMA, session, zones: {} };
   if (!zone || !Number.isFinite(now)) return { state: s, view: null };
@@ -150,7 +169,7 @@ export function updateZoneState({ prior = null, zone = null, bars5m = [], bars10
     const keys = Object.keys(s.zones);
     if (keys.length > config.zoneState.maxZones) delete s.zones[keys[0] === zone.key ? keys[1] : keys[0]];
   }
-  const sessionStartMs = session * DAY + config.zoneState.sessionStartUtcHour * 3600000;
+  const sessionStartMs = sess.startMs;
   for (const [tf, bars, cursorKey] of [["5m", bars5m, "cursor5m"], ["10m", bars10m, "cursor10m"]]) {
     const done = bars.filter((b) => b.closeTimeMs <= now && b.startMs >= sessionStartMs);
     let prev = null;

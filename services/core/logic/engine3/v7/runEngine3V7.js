@@ -107,11 +107,11 @@ function core(args) {
   const g = location.zone;
   const v = trackVisit({ prior: prior?.visit, location, bars1m, now, config });
   const zs = updateZoneState({ prior: prior?.zoneState, zone: g, bars5m, bars10m, now, config });
-  const engine22 = normalizeEngine22Submicro({ engine22Submicro: args.engine22Submicro, engine22WaveStrategy: args.engine22WaveStrategy, now, config });
+  const engine22 = normalizeEngine22Submicro({ engine22Submicro: args.engine22Submicro, engine22WaveStrategy: args.engine22WaveStrategy, now, seen: prior?.engine22Seen, config });
   const engine18 = readEngine18Context({ engine18Record: args.engine18Record, g, now, config });
-  const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, config });
+  const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, config });
   const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22, engine18, bars5m, price, now, config });
-  const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, bars1m, bars5m, bars10m, price, now, config });
+  const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, config });
 
   const isCall = d.direction === "LONG" || d.direction === "SHORT";
   let reason;
@@ -132,13 +132,15 @@ function core(args) {
     path: d.path,
     zoneState: zs.view?.zoneState ?? null,
     heldCycles: d.heldCycles,
+    fastFlip: isCall && d.fastFlip === true,
     watch: d.watch,
     reason,
     // detail for Zone Lab
     subtype: d.subtype,
+    heldView: d.heldView,
     decidedBy: isCall && entry.entryOk ? "Decision" : isCall ? "Entry checks" : d.part,
     pending: d.pending,
-    location: { source: location.source, alarm: location.alarm, alarmSource: location.alarmSource, relation: location.relation, position: location.position,
+    location: { source: location.source, alarm: location.alarm, alarmSource: location.alarmSource, relation: location.relation, position: location.position, priceInZoneOrBand: location.priceInZoneOrBand,
       price, priceSource: asOf.source, zoneId: location.zoneId, candidateId: location.candidateId,
       zone: g ? { low: g.low, high: g.high, midline: g.midline, band: g.band } : null, engine26Authorized: location.engine26Authorized, engine26WatchSide: location.engine26WatchSide },
     visit: { active: v.view.active, visitId: v.view.visitId, number: v.view.number, startedAt: v.view.startedAtMs ? new Date(v.view.startedAtMs).toISOString() : null,
@@ -147,14 +149,17 @@ function core(args) {
     evidence: { arrival: evidence.arrival, chop: evidence.chop, blocks: evidence.blocks, rule19: evidence.rule19,
       candidates: { LONG: evidence.candidates.LONG.map(slimCand), SHORT: evidence.candidates.SHORT.map(slimCand) }, ledger: evidence.ledger.slice(-30) },
     grading: { conflicts: d.conflicts, notes: d.gradeNotes },
-    entry: { blockers: entry.blockers, timing: entry.timing, room: entry.room, tooLate: entry.tooLate, trend: entry.trend },
+    entry: { blockers: entry.blockers, stop: entry.stop, stopRule: "STRATEGY1_0_25PCT_BEYOND_ZONE_EDGE", scoring: entry.scoring,
+      ownerRuleEntry: entry.timing, ownerCaseStop: entry.timing?.ownerCaseStop ?? null, ownerCaseStopLabel: "OWNER_OPEN_INFORMATIONAL",
+      room: entry.room, tooLate: entry.tooLate, trend: entry.trend },
     engine22: { available: engine22.available, reason: engine22.reason, phase: engine22.phase, wave: engine22.wave, waveEnd: engine22.waveEnd },
     engine18: { available: engine18.available, reason: engine18.reason },
     zoneLab: { e3: isCall && entry.entryOk ? d.direction : "NEUTRAL", direction: d.direction, grade: d.grade ?? null, entryOk: isCall && entry.entryOk, visitId: v.view.visitId, scoreable: true },
     reasonCodes: [...v.view.reasonCodes, ...d.reasonCodes],
     error: null,
   };
-  const nextState = { schema: STATE_SCHEMA, version: ENGINE3_V7_VERSION, lastEvaluatedAtMs: now, visit: v.state, zoneState: zs.state, decision: d.state, lastOutput: output };
+  const nextState = { schema: STATE_SCHEMA, version: ENGINE3_V7_VERSION, lastEvaluatedAtMs: now, visit: v.state, zoneState: zs.state, decision: d.state,
+    frozen: evidence.frozen ?? null, scoring: entry.scoring ?? prior?.scoring ?? null, engine22Seen: engine22.seen ?? {}, lastOutput: output };
   return { output, nextState };
 }
 

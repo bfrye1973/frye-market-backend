@@ -20,7 +20,7 @@
 // Blocks: chop (rule 10) and a fast arrival in the call direction (rule 21) and a
 // rejected push (rule 6) suppress A and B only. A zone broken against a LONG
 // (or SHORT) switches off the midline candidates against the break (rule 5).
-// Rule 19 is recognised here (fast approach + violent midline rejection).
+// Rule 19 is recognised here: a fast run into the rejection bar itself + violent midline rejection.
 // SHORT = LONG on mirrored prices, so the logic is symmetric by construction.
 // Each fact has one id (family|direction|tf|bar close) in one ledger.
 
@@ -31,7 +31,6 @@ const SIDE = { LONG: "BUYERS", SHORT: "SELLERS" };
 const flipBar = (b) => ({ ...b, open: -b.open, high: -b.low, low: -b.high, close: -b.close });
 const flipG = (g) => ({ ...g, low: -g.high, high: -g.low, midline: -g.midline });
 const flipSide = (s) => (s === "ABOVE" ? "BELOW" : s === "BELOW" ? "ABOVE" : s);
-const flipDir = (d) => (d === "UP" ? "DOWN" : d === "DOWN" ? "UP" : d);
 const range = (b) => b.high - b.low;
 const closeLoc = (b) => (range(b) > 0 ? (b.close - b.low) / range(b) : 0);
 const body = (b) => b.close - b.open;
@@ -124,9 +123,14 @@ function midlineHold(vt, v5, g, approach, defenseOk, tf, cfg, back) {
     const fromTradeSide = approach === "ABOVE" || vt.slice(0, i).some((x) => x.close > mid + hb) || v5.some((x) => x.closeTimeMs <= b.startMs && x.close > mid + hb);
     if (!fromTradeSide) continue;
     if (v5.some((x) => x.closeTimeMs > b.closeTimeMs && x.close < mid)) continue; // the hold failed
-    const r = vt[i + 1];
-    const response = r && r.low > b.low && r.close > r.open && r.close > b.close && range(r) > 0 &&
+    // Response = the next completed bar after the pivot: the next 5m bar or the next
+    // bar of the pivot's timeframe (config), whichever qualifies first.
+    const isResp = (r) => r && r.low > b.low && r.close > r.open && r.close > b.close && range(r) > 0 &&
       body(r) / range(r) >= cfg.responseMinBodyToRange && closeLoc(r) >= cfg.responseMinCloseLocation;
+    const nextOf = (list) => list.find((x) => x.startMs >= b.closeTimeMs);
+    const r = cfg.midlineResponseTimeframes.map((t) => (t === tf ? vt[i + 1] : t === "5m" ? nextOf(v5) : null)).filter(isResp)
+      .sort((x, y) => x.closeTimeMs - y.closeTimeMs)[0];
+    const response = Boolean(r);
     const defense = defenseOk(b.closeTimeMs);
     if (!response && !defense) continue;
     const facts = [{ family: "MIDLINE_HOLD", tf, barCloseMs: b.closeTimeMs }];
@@ -152,15 +156,26 @@ function edgeRetest(v5, g, approach, brokenUp, cfg) {
   return best;
 }
 
-function reversal19(vt, g, arrivalDirView, arrivalFast, tf, cfg, back, tol) {
-  if (!arrivalFast || arrivalDirView !== "DOWN") return null;
+// Rule 19 (LONG view): a FAST run down INTO the rejection (the 1m bars right
+// before the rejection bar's extreme), a wick to/through the midline, and a
+// completed close back above it. A normal pullback is never a fast run.
+function reversal19(vt, b1v, g, atr, tf, cfg, back, tol) {
+  if (atr === null) return null;
   const mid = g.midline;
+  const minRun = Math.max(cfg.fastArrivalNetAtr * atr, cfg.reversalMinRunPctOfWidth * g.width);
   let out = null;
   vt.forEach((b, i) => {
     const wick = Math.min(b.open, b.close) - b.low;
     if (!(b.low <= mid + tol && b.close >= mid + back && range(b) > 0 && wick / range(b) >= cfg.reversalMinWickToRange)) return;
+    const inBar = b1v.filter((x) => x.startMs >= b.startMs && x.closeTimeMs <= b.closeTimeMs);
+    const ext = inBar.reduce((k, x) => (k === null || x.low < k.low ? x : k), null);
+    if (!ext) return;
+    const runBars = b1v.filter((x) => x.startMs >= b.startMs - cfg.reversalRunWindowBars1m * 60000 && x.startMs <= ext.startMs);
+    if (runBars.length < 2) return;
+    const run = runBars[0].open - ext.low;
+    if (run < minRun) return;
     const n = vt[i + 1];
-    out = { tf, rejectionCloseMs: b.closeTimeMs, extreme: b.low,
+    out = { tf, rejectionCloseMs: b.closeTimeMs, extreme: b.low, runPoints: round(run),
       holdConfirmedCloseMs: n && n.close > mid && n.low >= b.low ? n.closeTimeMs : null };
   });
   return out;
@@ -176,16 +191,21 @@ function finalize(dir, c, extra = {}) {
 
 export function buildEvidence({
   g = null, visit = null, zone = null, bars1m = [], bars5m = [], bars10m = [], price = null, now = null,
-  engine22 = null, config = ENGINE3_V7_CONFIG,
+  engine22 = null, frozen = null, config = ENGINE3_V7_CONFIG,
 } = {}) {
   const cfg = config.evidence, zc = config.zoneState;
   const empty = { candidates: { LONG: [], SHORT: [] }, ledger: [], arrival: { speed: "UNKNOWN" }, chop: { chop: false }, rule19: { LONG: null, SHORT: null }, blocks: {}, latestBarCloseMs: null };
   if (!g || !visit?.active || !Number.isFinite(now)) return empty;
   const inVisit = (b) => b.startMs >= visit.startedAtMs && b.closeTimeMs <= now;
   const v1 = bars1m.filter(inVisit), v5 = bars5m.filter(inVisit), v10 = bars10m.filter(inVisit);
-  const atr1 = atrBefore(bars1m, visit.startedAtMs, cfg.atrPeriod);
-  const atr5 = atrBefore(bars5m, visit.startedAtMs, cfg.atrPeriod);
-  const arrival = arrivalOf(bars1m, { ...visit, zoneWidth: g.width }, atr1, cfg);
+  // Arrival and the pre-visit ATRs are frozen at the visit start (stored in the
+  // state), so the 120-bar production window cannot lose them mid-visit.
+  const fz = frozen?.visitId === visit.visitId ? frozen : { visitId: visit.visitId, atr1: null, atr5: null, arrival: null };
+  const atr1 = fz.atr1 ?? atrBefore(bars1m, visit.startedAtMs, cfg.atrPeriod);
+  const atr5 = fz.atr5 ?? atrBefore(bars5m, visit.startedAtMs, cfg.atrPeriod);
+  const arrivalDone = now >= visit.startedAtMs + 3 * 60000;
+  const arrival = fz.arrival ?? arrivalOf(bars1m, { ...visit, zoneWidth: g.width }, atr1, cfg);
+  const frozenNext = { visitId: visit.visitId, atr1, atr5, arrival: fz.arrival ?? (arrivalDone ? arrival : null) };
   const correction = engine22?.available === true && engine22.phase === "CORRECTION";
   const chop = chopOf(v1, v5, atr1, g, zone?.medianRange5m ?? null, correction, cfg);
   const tfBars = { "5m": v5, "10m": v10 };
@@ -247,9 +267,9 @@ export function buildEvidence({
     const e = edgeRetest(fb(v5), gv, approach, brokenView, cfg);
     if (e) candidates[dir].push(finalize(dir, e, { level: L ? "TOP" : "BOTTOM" }));
     // Rule 19 (mirror view: a fast approach against this direction rejected at the midline).
-    const arrView = L ? arrival.direction : flipDir(arrival.direction);
+    const b1v = fb(bars1m.filter((b) => b.closeTimeMs <= now));
     for (const tf of ["5m", "10m"]) {
-      const r = reversal19(fb(tfBars[tf]), gv, arrView, arrival.speed === "FAST", tf, cfg, zc.closeBackMinPts, zc.touchTolPts);
+      const r = reversal19(fb(tfBars[tf]), b1v, gv, atr1, tf, cfg, zc.closeBackMinPts, zc.touchTolPts);
       if (r && (!rule19[dir] || r.rejectionCloseMs > rule19[dir].rejectionCloseMs)) {
         rule19[dir] = { direction: dir, cancels: L ? "SHORT" : "LONG", ...r, extreme: round(L ? r.extreme : -r.extreme) };
       }
@@ -269,7 +289,7 @@ export function buildEvidence({
     candidates,
     ledger: [...ledger.values()].sort((a, b) => a.barCloseMs - b.barCloseMs || a.id.localeCompare(b.id)),
     arrival, chop, rule19, blocks,
-    atr1m: atr1, atr5m: atr5,
+    atr1m: atr1, atr5m: atr5, frozen: frozenNext,
     visitBars: { "1m": v1.length, "5m": v5.length, "10m": v10.length },
     latestBarCloseMs: v1.length ? v1.at(-1).closeTimeMs : null,
   };

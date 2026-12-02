@@ -40,12 +40,19 @@ const toMs = (x) => {
 // ---- Engine 22 Submicro context (rule 13) ---------------------------------
 // Clean interface: pass `engine22Submicro` already normalized, or the in-process
 // `engine22WaveStrategy` (built earlier in the same snapshot cycle). No network.
+// Point in time: a wave end counts only from when Engine 22 published it
+// (scenario bHigh.confirmedAtUtc, or a publishFromUtc on the card; else the first
+// cycle v7 saw it, kept in `seen`), and only for engine22WaveEndMaxAgeMs.
+// A missing wave direction is UNKNOWN (never defaults to DOWN).
 // TODO(Engine 22 Manager): confirm this reading of the Submicro card
 // (currentWavelength.ownerNov29LowerDegree.submicro: stage/activeWave/direction,
 // scenarios.w4AbcBuilding.bHigh, A16 w4BHigh). Shapes change as the owner relabels waves;
 // anything unrecognised returns available=false and Engine 3 works on price alone.
-export function normalizeEngine22Submicro({ engine22Submicro = null, engine22WaveStrategy = null, now = null, config = ENGINE3_V7_CONFIG } = {}) {
-  const off = (reason) => ({ available: false, reason, phase: "UNKNOWN", wave: null, waveDirection: null, expectedNextDirection: null, waveEnd: null });
+const dirWord = (x) => { const v = String(x ?? "").toUpperCase(); return v === "UP" || v === "DOWN" ? v : null; };
+export function normalizeEngine22Submicro({ engine22Submicro = null, engine22WaveStrategy = null, now = null, seen = null, config = ENGINE3_V7_CONFIG } = {}) {
+  const seenNext = seen && typeof seen === "object" ? { ...seen } : {};
+  const off = (reason) => ({ available: false, reason, phase: "UNKNOWN", wave: null, waveDirection: null, expectedNextDirection: null, waveEnd: null, seen: seenNext });
+  const fresh = (atMs) => atMs !== null && atMs <= now && now - atMs <= config.decision.engine22WaveEndMaxAgeMs;
   try {
     if (!Number.isFinite(now)) return off("NO_EVALUATION_TIME");
     if (engine22Submicro && typeof engine22Submicro === "object") {
@@ -58,9 +65,10 @@ export function normalizeEngine22Submicro({ engine22Submicro = null, engine22Wav
         available: true, reason: "ENGINE22_SUBMICRO_CONTEXT", source: "NORMALIZED_INPUT",
         phase: ["CORRECTION", "TREND"].includes(engine22Submicro.phase) ? engine22Submicro.phase : "UNKNOWN",
         wave: engine22Submicro.wave ?? null,
-        waveDirection: engine22Submicro.waveDirection ?? null,
-        expectedNextDirection: engine22Submicro.expectedNextDirection ?? null,
-        waveEnd: we && num(we.price) !== null && weAt !== null && weAt <= now ? { price: num(we.price), wave: we.wave ?? null, atMs: weAt } : null,
+        waveDirection: dirWord(engine22Submicro.waveDirection),
+        expectedNextDirection: dirWord(engine22Submicro.expectedNextDirection),
+        waveEnd: we && num(we.price) !== null && fresh(weAt) ? { price: num(we.price), wave: we.wave ?? null, atMs: weAt } : null,
+        seen: seenNext,
       };
     }
     const m = engine22WaveStrategy?.currentWavelength?.ownerNov29LowerDegree?.submicro;
@@ -69,20 +77,26 @@ export function normalizeEngine22Submicro({ engine22Submicro = null, engine22Wav
     const stage = String(m.stage ?? ""), wave = String(m.activeWave ?? "").toUpperCase();
     const correction = /W2|W4|ABC|CORRECT/.test(stage.toUpperCase()) || ["2", "4", "W2", "W4", "A", "B", "C"].includes(wave);
     const trend = /W1|W3|W5|IMPULSE/.test(stage.toUpperCase()) || ["1", "3", "5", "W1", "W3", "W5"].includes(wave);
-    const corrDir = String(m.direction ?? "").toUpperCase() === "UP" ? "UP" : "DOWN";
-    // B high: the scenario's confirmed pivot, else the owner-labelled W4 B high
-    // (A16, a point-in-time card role: present in this cycle's card = known now).
+    const corrDir = dirWord(m.direction); // UNKNOWN when absent
     const sb = m.scenarios?.w4AbcBuilding?.bHigh;
-    const bHigh = num(sb?.price) !== null ? sb : (num(m.w4BHigh?.price) !== null ? { price: m.w4BHigh.price, confirmedAtUtc: now } : null);
-    const bAt = toMs(bHigh?.confirmedAtUtc);
-    const bKnown = num(bHigh?.price) !== null && bAt !== null && bAt <= now;
+    let bPrice = null, bAt = null;
+    if (num(sb?.price) !== null) { bPrice = num(sb.price); bAt = toMs(sb.confirmedAtUtc); }
+    else if (num(m.w4BHigh?.price) !== null) {
+      bPrice = num(m.w4BHigh.price);
+      const key = `w4BHigh|${bPrice}`;
+      const pub = toMs(m.w4BHigh.publishFromUtc ?? m.w4BHigh.visibleFromUtc);
+      if (pub !== null) bAt = pub;
+      else { if (!Number.isFinite(seenNext[key])) seenNext[key] = now; bAt = seenNext[key]; } // first cycle v7 saw it
+    }
+    const bKnown = bPrice !== null && fresh(bAt);
     return {
       available: true, reason: "ENGINE22_SUBMICRO_CONTEXT", source: "ENGINE22_WAVE_STRATEGY_IN_PROCESS",
       phase: correction ? "CORRECTION" : trend ? "TREND" : "UNKNOWN",
       wave: bKnown ? "C" : correction ? "B_OR_UNKNOWN" : wave || null,
       waveDirection: bKnown ? corrDir : null,
       expectedNextDirection: bKnown ? corrDir : null,
-      waveEnd: bKnown ? { price: num(bHigh.price), wave: "B", atMs: bAt } : null,
+      waveEnd: bKnown ? { price: bPrice, wave: "B", atMs: bAt } : null,
+      seen: seenNext,
     };
   } catch {
     return off("ENGINE22_CONTEXT_ERROR_IGNORED");
@@ -137,7 +151,7 @@ function watchOf({ zone, visit, e22, g, held, config }) {
   }
   if (!best) return { state: "NONE" };
   const wave = waveEndAtZone(e22, g, best.dir);
-  const strength = best.count >= c.sirenMinTests || (wave && best.count >= c.sirenWithWaveEndMinTests) ? "SIREN" : "WATCH";
+  const strength = best.count >= c.sirenMinTests ? "SIREN" : "WATCH"; // Case 001 / P1: WATCH at 2, SIREN at 3+
   const levelPrice = best.level === "MIDLINE" ? g.midline : best.level === "TOP" ? g.high : g.low;
   const memory = [memoryLine(zone, best.level, best.dir === "LONG" ? "BUYERS" : "SELLERS", best.tf)];
   if (wave) memory.push(`Engine 22 wave ${e22.waveEnd.wave ?? ""} end at ${e22.waveEnd.price}`);
@@ -231,7 +245,7 @@ export function decide({
     const longs = (cands.LONG ?? []).filter(fresh), shorts = (cands.SHORT ?? []).filter(fresh);
     const flip = [...longs, ...shorts].find((x) => x.fastFlip);
     if (flip) {
-      establish(s, flip, flip.direction, latest, now, price, c.holdCycles);
+      establish(s, flip, flip.direction, latest, now, price, 1); // honest count; fastFlip=true is published
       codes.push("FAST_FLIP_RULE19");
       why = `${flip.direction} on the bar holding after a fast approach + midline rejection (rule 19)`;
     } else if (longs.length && shorts.length) {
@@ -276,6 +290,14 @@ function finish(s, { direction, part, why, codes, unchanged = false }, ctx = nul
     ({ grade, conflicts, notes } = gradeFor(s, ctx));
     if (conflicts.length && ctx.config.decision.conflictAction === "WAIT") { dir = "WAIT"; part = "Decision"; why = `conflict (${conflicts.join(", ")}), WAIT (rule 14)`; }
   }
+  // Rule 2: out of the zone and band = no call. The visit (and its view) lives on
+  // only while Engine 26 still alarms on a completed 10m wick; it is published as
+  // heldView, never as the direction.
+  let heldView = null;
+  if ((dir === "LONG" || dir === "SHORT") && ctx?.location && ctx.location.priceInZoneOrBand === false) {
+    heldView = dir; dir = "WAIT"; part = "Location";
+    why = `price outside the zone and its 15% band now, no call (rule 2); ${heldView} view kept while Engine 26 alarms on the 10m wick`;
+  }
   const watch = ctx ? watchOf({ zone: ctx.zone, visit: ctx.visit, e22: ctx.e22, g: ctx.g, held: dir === "LONG" || dir === "SHORT" ? dir : null, config: ctx.config }) : { state: "NONE" };
   return {
     state: s,
@@ -288,6 +310,8 @@ function finish(s, { direction, part, why, codes, unchanged = false }, ctx = nul
     pending: s.pending,
     anchor: s.anchor,
     establishedPrice: s.establishedPrice,
+    establishedAtMs: s.establishedAtMs,
+    heldView,
     lastSupportCloseMs: s.lastSupportCloseMs,
     fastFlip: s.fastFlip,
     conflicts, gradeNotes: notes, watch,

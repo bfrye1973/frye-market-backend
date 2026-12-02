@@ -7,7 +7,7 @@
 //   PRE_REGISTERED  starting value set before any replay scoring; Zone Lab tunes it
 //   OWNER_OPEN      spec §9 open owner decision; the value is the spec's starting value
 
-export const ENGINE3_V7_VERSION = "engine3.v7.shadow.v1";
+export const ENGINE3_V7_VERSION = "engine3.v7.shadow.v2";
 
 const MIN = 60 * 1000;
 
@@ -39,7 +39,7 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   }),
 
   zoneState: Object.freeze({
-    sessionStartUtcHour: 23,       // CME ES session opens 16:00 AZ = 23:00 UTC; memory resets
+    sessionResetAzHour: 16,        // memory resets at the 16:00 AZ session open (America/Phoenix, no DST)
     touchTolPts: 0.5,              // a wick within this of a level is a test
     closeBackMinPts: 0.25,         // a defended test closes back by at least one tick
     retestTolPctOfWidth: 0.15,     // rule 5 pullback to the broken edge
@@ -55,6 +55,7 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   evidence: Object.freeze({
     atrPeriod: 14,
     midlineHoldTimeframes: Object.freeze(["10m"]), // rule 7 (owner reads 10m)
+    midlineResponseTimeframes: Object.freeze(["5m", "10m"]), // rule 7 response bar: next completed 5m or 10m bar
     responseMinBodyToRange: 0.5,
     responseMinCloseLocation: 0.6,
     defenseTimeframes: Object.freeze(["5m", "10m"]), // rule 8
@@ -93,35 +94,38 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     hugeTwoWayMaxBodyToRange: 0.3,
     // Rule 19 violent midline rejection after a fast approach.
     reversalMinWickToRange: 0.4,
+    reversalRunWindowBars1m: 10,
+    reversalMinRunPctOfWidth: 0.8, // rule 19: the run into the rejection covers >= 80% of the zone width   // rule 19: the fast run must come in the 1m bars right before the rejection extreme
   }),
 
   decision: Object.freeze({
     holdCycles: 2,                 // rule 12
-    cancelCloseTimeframe: "5m",    // rule 20
     staleAfterMs: 30 * MIN,
     pathPrecedence: Object.freeze(["C", "B", "A"]),
     conflictAction: "LOWER_GRADE", // rule 14: LOWER_GRADE | WAIT
     engine22MayLowerGrade: true,   // rule 13
     engine22MaxAgeMs: 15 * MIN,
+    engine22WaveEndMaxAgeMs: 6 * 60 * MIN, // a wave end older than this (from when Engine 22 published it) is history
     shortMidlineMirror: true,      // short-side A++ (research flag)
-    sweepRearmBelowMidline: false, // sweep re-arm LONG below midline: no
-    watchMinTests: 2,              // rule 24
-    sirenMinTests: 3,
-    sirenWithWaveEndMinTests: 2,
+    watchMinTests: 2,              // rule 24: WATCH at 2 rejections (Case 001 / P1)
+    sirenMinTests: 3,              // SIREN at 3+
   }),
 
   entry: Object.freeze({
     halfZoneWaitMs: 10 * MIN,      // rule 15 wait (rule 19 skips it)
     farEdgeNoEntryPctOfWidth: 0.15, // rule 16
     minRoomR: 1.5,                 // rule 17
+    roomTarget: "TARGET_ZONE_MIDLINE", // rule 17 target: next owner zone midline (Engine 26B T2/T3) | TARGET_ZONE_NEAR_EDGE (T1)
     capitulationRangeMult: 3,      // rule 17 capitulation spike
+    capitulationMode: "OUTSIDE_BAND_ONLY", // only a spike that closes outside zone+band counts (rarely blocks alone; owner to define)
     trendDefinition: "OPEN_NOT_ENFORCED", // rule 17 trend: owner-open, reported only
     tooLateR: 1.0,                 // rule 22
     tooLateEma10PctOfWidth: 0.5,   // rule 22
     ema10Period: 10,               // rule 22 (10m EMA10)
     entryTimingTimeframe: "10m",   // rule 25
-    stopRoundToPts: 5,             // rule 25 stop: one tick beyond the round level past the extreme
-    stopTicksBeyond: 1,
+    strategy1StopPctBeyondZoneEdge: 0.0025, // locked Strategy 1 stop (Nov 28, PR #428): R for rules 17 / 22 and scoring
+    ownerCaseStopRoundToPts: 5,    // informational only: Case 001 owner stop (one tick beyond the round level past the extreme)
+    ownerCaseStopTicksBeyond: 1,
   }),
 });
 
@@ -139,7 +143,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "engine18.conflictRangePctOfWidth": "PRE_REGISTERED",
   "visit.sessionGapMs": "PRE_REGISTERED",
   "visit.minCompleted1mBarsBeforeDirection": "OWNER_LOCKED",
-  "zoneState.sessionStartUtcHour": "PRE_REGISTERED",
+  "zoneState.sessionResetAzHour": "PRE_REGISTERED",
   "zoneState.touchTolPts": "PRE_REGISTERED",
   "zoneState.closeBackMinPts": "PRE_REGISTERED",
   "zoneState.retestTolPctOfWidth": "OWNER_OPEN",
@@ -152,6 +156,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "zoneState.maxZones": "PRE_REGISTERED",
   "evidence.atrPeriod": "PRE_REGISTERED",
   "evidence.midlineHoldTimeframes": "PRE_REGISTERED",
+  "evidence.midlineResponseTimeframes": "PRE_REGISTERED",
   "evidence.responseMinBodyToRange": "PRE_REGISTERED",
   "evidence.responseMinCloseLocation": "PRE_REGISTERED",
   "evidence.defenseTimeframes": "OWNER_LOCKED",
@@ -184,29 +189,32 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "evidence.hugeTwoWayRangeMult": "PRE_REGISTERED",
   "evidence.hugeTwoWayMaxBodyToRange": "PRE_REGISTERED",
   "evidence.reversalMinWickToRange": "PRE_REGISTERED",
+  "evidence.reversalRunWindowBars1m": "PRE_REGISTERED",
+  "evidence.reversalMinRunPctOfWidth": "PRE_REGISTERED",
   "decision.holdCycles": "OWNER_LOCKED",
-  "decision.cancelCloseTimeframe": "PRE_REGISTERED",
   "decision.staleAfterMs": "PRE_REGISTERED",
   "decision.pathPrecedence": "PRE_REGISTERED",
   "decision.conflictAction": "OWNER_OPEN",
   "decision.engine22MayLowerGrade": "OWNER_OPEN",
   "decision.engine22MaxAgeMs": "PRE_REGISTERED",
+  "decision.engine22WaveEndMaxAgeMs": "PRE_REGISTERED",
   "decision.shortMidlineMirror": "OWNER_OPEN",
-  "decision.sweepRearmBelowMidline": "OWNER_OPEN",
   "decision.watchMinTests": "PRE_REGISTERED",
   "decision.sirenMinTests": "PRE_REGISTERED",
-  "decision.sirenWithWaveEndMinTests": "PRE_REGISTERED",
   "entry.halfZoneWaitMs": "OWNER_OPEN",
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",
+  "entry.roomTarget": "OWNER_OPEN",
   "entry.capitulationRangeMult": "PRE_REGISTERED",
+  "entry.capitulationMode": "OWNER_OPEN",
   "entry.trendDefinition": "OWNER_OPEN",
   "entry.tooLateR": "PRE_REGISTERED",
   "entry.tooLateEma10PctOfWidth": "PRE_REGISTERED",
   "entry.ema10Period": "OWNER_LOCKED",
   "entry.entryTimingTimeframe": "OWNER_LOCKED",
-  "entry.stopRoundToPts": "OWNER_OPEN",
-  "entry.stopTicksBeyond": "OWNER_OPEN",
+  "entry.strategy1StopPctBeyondZoneEdge": "OWNER_LOCKED",
+  "entry.ownerCaseStopRoundToPts": "OWNER_OPEN",
+  "entry.ownerCaseStopTicksBeyond": "OWNER_OPEN",
 });
 
 export default ENGINE3_V7_CONFIG;

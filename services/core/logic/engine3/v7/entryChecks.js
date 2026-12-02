@@ -14,8 +14,11 @@
 //   or well away from the 10m EMA10 in the call direction.
 // - Rule 25 (owner entry timing): enter on the 2nd candle in the trade direction
 //   counted from the bar that made the extreme (a red high bar counts as the 1st
-//   for a short); reported as a field and used to score R. Stop = one tick beyond
-//   the round level past the extreme (Case 001: 7,438 -> 7,440.25).
+//   for a short); reported as a field (owner-rule entry). Stop = one tick beyond
+//   the round level past the extreme (Case 001: 7,438 -> 7,440.25) is reported as
+//   ownerCaseStop, informational and owner-open; it never gates entryOk.
+// - R (rules 17, 22, scoring) uses the locked Strategy 1 stop: 0.25% beyond the zone
+//   edge. R is scored from the first price at/after the call is published.
 // Also: price outside the zone and band, held < 2 cycles, stale setup, Engine 18
 // DEFENSE_FAILING (if Engine 18 is ever wired).
 
@@ -49,8 +52,10 @@ export function entryTiming({ dir, bars10m = [], bars1m = [], visit = null, now 
     if (count === 2) { second = b; break; }
   }
   const extreme = S ? ext.high : ext.low;
-  const r = e.stopRoundToPts;
-  const stop = S ? Math.ceil((extreme + tick) / r) * r + e.stopTicksBeyond * tick : Math.floor((extreme - tick) / r) * r - e.stopTicksBeyond * tick;
+  // Informational only (OWNER_OPEN): the Case 001 owner stop, one tick beyond the
+  // round level past the extreme (7,438 -> 7,440.25). Never used for entryOk.
+  const r = e.ownerCaseStopRoundToPts;
+  const ownerCaseStop = S ? Math.ceil((extreme + tick) / r) * r + e.ownerCaseStopTicksBeyond * tick : Math.floor((extreme - tick) / r) * r - e.ownerCaseStopTicksBeyond * tick;
   let entryBarStartMs = null, entryPrice = null, status;
   if (second) { status = "SECOND_CANDLE_CONFIRMED"; entryBarStartMs = second.startMs; entryPrice = second.open; }
   else if (count === 1) {
@@ -64,15 +69,45 @@ export function entryTiming({ dir, bars10m = [], bars1m = [], visit = null, now 
     extremeBarStart: new Date(ext.startMs).toISOString(), extreme,
     firstCandleStart: first ? new Date(first.startMs).toISOString() : null,
     entryBarStart: entryBarStartMs !== null ? new Date(entryBarStartMs).toISOString() : null,
-    entryPrice: round(entryPrice), stop: round(stop),
-    riskPts: entryPrice !== null ? round(Math.abs(stop - entryPrice)) : null,
-    scoringOnly: true,
+    entryBarStartMs, entryPrice: round(entryPrice),
+    ownerCaseStop: round(ownerCaseStop), ownerCaseStopLabel: "OWNER_OPEN_INFORMATIONAL_CASE001",
+    ownerRuleEntryOnly: true,
   };
+}
+
+// Locked Strategy 1 stop (owner Nov 28, PR #428): 0.25% beyond the entry zone
+// edge, rounded outward to the tick, never closer than one tick (same formula as
+// Engine 26B buildEngine26BTargetStopGeometry).
+export function strategy1Stop(dir, g, config = ENGINE3_V7_CONFIG) {
+  if (!g || (dir !== "LONG" && dir !== "SHORT")) return null;
+  const tick = config.tick, edge = dir === "LONG" ? g.low : g.high;
+  const buffer = Math.max(edge * config.entry.strategy1StopPctBeyondZoneEdge, tick);
+  const t = (dir === "LONG" ? edge - buffer : edge + buffer) / tick;
+  return Number(((dir === "LONG" ? Math.floor(t + 1e-9) : Math.ceil(t - 1e-9)) * tick).toFixed(2));
+}
+
+// R scoring: the first entry available AT OR AFTER the call was published. The
+// rule 25 entry bar if it opens at/after the publish time, else the open of the
+// next 1m bar. Never a price from before the call. Frozen once known.
+export function scoringEntry({ decision, timing, bars1m, now, prior = null }) {
+  const pub = decision?.establishedAtMs;
+  if (!Number.isFinite(pub)) return null;
+  if (prior && prior.publishedAtMs === pub && prior.entryPrice !== null) return prior;
+  let entry = null;
+  if (Number.isFinite(timing?.entryBarStartMs) && timing.entryBarStartMs >= pub) {
+    const first = bars1m.find((b) => b.startMs >= timing.entryBarStartMs && b.closeTimeMs <= now);
+    if (first) entry = { entryPrice: first.open, entryAtMs: first.startMs, source: "RULE25_ENTRY_BAR_AFTER_CALL" };
+  }
+  if (!entry) {
+    const next = bars1m.find((b) => b.startMs >= pub && b.closeTimeMs <= now);
+    if (next) entry = { entryPrice: next.open, entryAtMs: next.startMs, source: "NEXT_1M_OPEN_AFTER_CALL" };
+  }
+  return { publishedAtMs: pub, entryPrice: entry?.entryPrice ?? null, entryAtMs: entry?.entryAtMs ?? null, source: entry?.source ?? "PENDING_NEXT_BAR" };
 }
 
 export function checkEntry({
   decision = null, visit = null, location = null, zone = null, engine18 = null,
-  bars1m = [], bars5m = [], bars10m = [], price = null, now = null, config = ENGINE3_V7_CONFIG,
+  bars1m = [], bars5m = [], bars10m = [], price = null, now = null, priorScoring = null, config = ENGINE3_V7_CONFIG,
 } = {}) {
   const e = config.entry, g = location?.zone ?? null;
   const D = decision?.direction;
@@ -84,13 +119,14 @@ export function checkEntry({
   const trend = { definition: e.trendDefinition, enforced: false,
     ema10, ema10Slope: ema10 !== null && closes10.length > e.ema10Period + 3 ? Math.sign(ema10 - ema(closes10.slice(0, -3), e.ema10Period)) : null };
   if (D !== "LONG" && D !== "SHORT" || !g || !visit?.active) {
-    return { entryOk: false, blockers: [{ code: "NO_DIRECTION", rule: null, text: "no LONG/SHORT call" }], timing, room: null, tooLate: null, trend };
+    return { entryOk: false, blockers: [{ code: "NO_DIRECTION", rule: null, text: "no LONG/SHORT call" }], timing, room: null, tooLate: null, trend, stop: null, scoring: null };
   }
   const S = D === "SHORT", mid = g.midline, p = Number.isFinite(price) ? price : null;
 
   if (p === null) block("NO_PRICE", null, "no as-of price");
   if (p !== null && !location.priceInZoneOrBand) block("PRICE_OUTSIDE_ZONE_AND_BAND", 2, "price outside the zone and its 15% band");
-  if ((decision.heldCycles ?? 0) < config.decision.holdCycles) block("HELD_LESS_THAN_2_CYCLES", 12, "call not held 2 cycles yet");
+  // Rule 19 fast flip is the one allowed exception (published honestly as heldCycles=1, fastFlip=true).
+  if ((decision.heldCycles ?? 0) < config.decision.holdCycles && !decision.fastFlip) block("HELD_LESS_THAN_2_CYCLES", 12, "call not held 2 cycles yet");
 
   // Rule 15 half-zone.
   if (p !== null && !decision.fastFlip && (S ? p > mid : p < mid)) {
@@ -106,21 +142,30 @@ export function checkEntry({
     if (!S && visit.approachSide !== "ABOVE" && p >= g.high - far) block("NO_LONG_INTO_TOP_FROM_BELOW", 16, "no LONG into the top of the zone from below (or unknown approach)");
     if (S && visit.approachSide !== "BELOW" && p <= g.low + far) block("NO_SHORT_INTO_BOTTOM_FROM_ABOVE", 16, "no SHORT into the bottom of the zone from above (or unknown approach)");
   }
-  // Rule 17 room to target and capitulation.
-  const risk = p !== null && timing.stop !== undefined && timing.stop !== null ? Math.abs(p - timing.stop) : null;
-  const target = S ? (location.nearestBelow && location.nearestBelow.high < (p ?? -Infinity) ? location.nearestBelow.high : null)
-    : (location.nearestAbove && location.nearestAbove.low > (p ?? Infinity) ? location.nearestAbove.low : null);
-  const room = { target, riskPts: round(risk), roomR: target !== null && risk ? round(Math.abs(target - p) / risk) : null, source: target !== null ? "ENGINE26_NEXT_ZONE" : "UNKNOWN_NOT_BLOCKING" };
+  // Rules 17 / 22 use the locked Strategy 1 stop (0.25% beyond the zone edge).
+  const stop = strategy1Stop(D, g, config);
+  const risk = p !== null && stop !== null ? Math.abs(p - stop) : null;
+  // Rule 17 room: target = the next owner zone (from the #506 alarm) beyond price,
+  // its midline (Engine 26B T2/T3) by default, or its near edge (T1). Unknown = not blocking.
+  const nz = S ? location.nearestBelow : location.nearestAbove;
+  const nzOk = nz && (S ? nz.high < (p ?? -Infinity) : nz.low > (p ?? Infinity));
+  const nearEdge = nzOk ? (S ? nz.high : nz.low) : null;
+  const nzMid = nzOk ? (nz.low + nz.high) / 2 : null;
+  const target = e.roomTarget === "TARGET_ZONE_NEAR_EDGE" ? nearEdge : nzMid;
+  const rOf = (t) => (t !== null && risk ? round(Math.abs(t - p) / risk) : null);
+  const room = { target, targetRule: e.roomTarget, riskPts: round(risk), roomR: rOf(target), roomRNearEdgeT1: rOf(nearEdge), roomRMidlineT2: rOf(nzMid),
+    source: target !== null ? "ENGINE26_NEXT_ZONE" : "UNKNOWN_NOT_BLOCKING" };
   if (room.roomR !== null && room.roomR < e.minRoomR) block("ROOM_TO_TARGET_BELOW_1_5R", 17, `room to target ${room.roomR}R < ${e.minRoomR}R`);
+  // Capitulation (OWNER_OPEN, mode OUTSIDE_BAND_ONLY): a huge completed 5m bar in the
+  // call direction that closes outside the zone and band in this visit. It rarely
+  // blocks on its own (price is then usually outside the band); the owner defines it.
   const med = zone?.medianRange5m;
-  // Capitulation = a huge completed 5m bar in the call direction that closes
-  // beyond the zone and its band (the move spiked away), inside this visit.
-  const spike = med && bars5m.some((b) => b.startMs >= visit.startedAtMs && b.closeTimeMs <= now && (S ? b.close < b.open && b.close < g.low - g.band : b.close > b.open && b.close > g.high + g.band) &&
-    b.high - b.low >= e.capitulationRangeMult * med);
+  const spike = e.capitulationMode === "OUTSIDE_BAND_ONLY" && med && bars5m.some((b) => b.startMs >= visit.startedAtMs && b.closeTimeMs <= now &&
+    (S ? b.close < b.open && b.close < g.low - g.band : b.close > b.open && b.close > g.high + g.band) && b.high - b.low >= e.capitulationRangeMult * med);
   if (spike) block("CAPITULATION_SPIKE_ENDS_ENTRIES", 17, `capitulation spike in the ${D} direction ends entries this visit`);
-  // Rule 22 too late.
+  // Rule 22 too late: 1R (Strategy 1 stop, measured from where the call was made) or far from the 10m EMA10.
   const ref = decision.establishedPrice;
-  const refRisk = Number.isFinite(ref) && Number.isFinite(timing.stop) ? Math.abs(ref - timing.stop) : null;
+  const refRisk = Number.isFinite(ref) && stop !== null ? Math.abs(ref - stop) : null;
   const runR = Number.isFinite(ref) && p !== null && refRisk ? round((S ? ref - p : p - ref) / refRisk) : null;
   const emaGap = ema10 !== null && p !== null ? round(S ? ema10 - p : p - ema10) : null;
   const tooLate = { runR, emaGapPts: emaGap, late: false };
@@ -129,7 +174,9 @@ export function checkEntry({
   }
   if (Number.isFinite(decision.lastSupportCloseMs) && now - decision.lastSupportCloseMs > config.decision.staleAfterMs) block("SETUP_STALE", null, "no new supporting evidence for 30 min");
   if (engine18?.available && engine18.defenseFailing?.[D]) block("ENGINE18_DEFENSE_FAILING", null, "Engine 18 defense failing at this zone");
-  return { entryOk: blockers.length === 0, blockers, timing, room, tooLate, trend };
+  const sc = scoringEntry({ decision, timing, bars1m, now, prior: priorScoring });
+  const scoring = sc ? { ...sc, stop, riskPts: sc.entryPrice !== null && stop !== null ? round(Math.abs(stop - sc.entryPrice)) : null, stopRule: "STRATEGY1_0_25PCT_BEYOND_ZONE_EDGE" } : null;
+  return { entryOk: blockers.length === 0, blockers, timing, room, tooLate, trend, stop, scoring };
 }
 
 export default checkEntry;

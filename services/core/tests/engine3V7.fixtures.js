@@ -74,19 +74,23 @@ export function alarmV2(zone, price, last10m, nearestBelow = null, nearestAbove 
   return { version: "engine26.locationAlarm.v2", state: alarm ?? "NONE", atZone, nearestBelow, nearestAbove };
 }
 
-// Evaluate once per minute at hh:mm:30 (bar k forming, earlier bars completed).
-export function walk({ b1, t0, from, to, zone, cand = null, ho = handoff(), state = null, extra = null, config, step = 1, b5 = null, secs = 30, v2 = null }) {
-  const bars5 = b5 ?? to5m(b1);
+// Evaluate every `step` minutes at hh:mm:`secs` (bar k forming, earlier bars completed).
+// window = N: feed only what production feeds (the last N 1m and N 5m bars that
+// started before now, as fetchEngine3DiagnosticBarStack does with limit 120).
+export function walk({ b1, t0, from, to, zone, cand = null, ho = handoff(), state = null, extra = null, config, step = 1, b5 = null, secs = 30, v2 = null, window = null }) {
+  const bars5all = b5 ?? to5m(b1);
   const outs = [];
   for (let k = from; k <= to; k += step) {
     const now = t0 + k * M + secs * 1000;
+    const b1w = window ? b1.filter((b) => b.time * 1000 < now).slice(-(window + 1)) : b1;
+    const bars5 = window ? bars5all.filter((b) => b.time * 1000 < now).slice(-(window + 1)) : bars5all;
     let c = cand ?? candidate(zone);
     if (v2) {
       const done10 = to10mDone(bars5, now);
       const price = b1.find((b) => b.time * 1000 <= now && now < b.time * 1000 + M)?.close ?? null;
       c = { ...c, locationAlarm: alarmV2(zone, price, done10.at(-1) ?? null, v2.nearestBelow ?? null, v2.nearestAbove ?? null) };
     }
-    const args = { engine26LocationCandidate: c, engine26ReactionHandoff: ho, bars1m: b1, bars5m: bars5, evaluationTimeMs: now, priorState: state,
+    const args = { engine26LocationCandidate: c, engine26ReactionHandoff: ho, bars1m: b1w, bars5m: bars5, evaluationTimeMs: now, priorState: state,
       ...(typeof extra === "function" ? extra(k, now) : extra || {}) };
     if (config) args.config = config;
     const r = buildEngine3V7(args);
@@ -146,14 +150,18 @@ export function case001() {
   specs.push({ o: 7398, h: 7400.5, l: 7396.5, c: 7399, m: 7398 });            // 08:30
   return { t0, b1: from10m(t0, specs) };
 }
-// Engine 22 Submicro as it would read live (no lookahead): wave B rallying into the
-// zone; the B high (06:30 bar) is known once that bar completes at 06:40.
+// ASSUMED Engine 22 feed: PATTERN_LIBRARY Case 001 says whether Engine 22 was live
+// calling wave B ending by the 07:00 entry is UNKNOWN until the data check (it may
+// have been calling W3 extending). This feed assumes the B high (06:30 bar) was
+// known once that bar completed at 06:40. See case001Engine22NoBHigh for the other case.
 export function case001Engine22(now) {
   const bKnownAt = az("2026-12-02", "06:40");
   return now >= bKnownAt
     ? { asOfMs: now, phase: "CORRECTION", wave: "C", waveDirection: "DOWN", expectedNextDirection: "DOWN", waveEnd: { price: 7438, wave: "B", atMs: bKnownAt } }
     : { asOfMs: now, phase: "CORRECTION", wave: "B", waveDirection: "UP", expectedNextDirection: null, waveEnd: null };
 }
+// Variant: Engine 22 never knew the B high live (still wave B rallying, no wave end).
+export const case001Engine22NoBHigh = (now) => ({ asOfMs: now, phase: "CORRECTION", wave: "B", waveDirection: "UP", expectedNextDirection: null, waveEnd: null });
 
 // ===================== other spec §7 rows (shapes from ENGINE3.md §2 / B2) =====================
 // ---- Nov 30: zone 7295.75-7334.50 (owner table, ENGINE3.md §2) ----
@@ -201,6 +209,8 @@ export function dec1Rejection() {
   return { t0, b1: series(t0, 7368, s) };
 }
 // 08:16: price above the zone pulls back into the zone top and holds (live: SHORT).
+// ASSUMED SHAPE: the approach from above (7,398 at 06:30-07:29) is not documented in
+// the repo; it is what makes the LONG legal under §2C.
 export function dec1TopHold() {
   const t0 = az("2026-12-01", "06:30");
   const s = [...quiet(7398, 60)];                    // 06:30-07:29 well above
@@ -213,6 +223,8 @@ export function dec1TopHold() {
   return { t0, b1: series(t0, 7398, s) };
 }
 // Dec 1-2 overnight: slow drift down into the 15% band above the zone (~7,382, low 7,380.50 at 00:10), then +32.
+// ASSUMED SHAPE: the bounce is a ramp 00:40-01:39 here; the library describes a
+// stair-step rally from ~02:00. Only the band touch and the low are sourced.
 export function overnightBand() {
   const t0 = az("2026-12-01", "22:00");
   const s = [...quiet(7402, 60)];                    // 22:00-22:59
@@ -272,3 +284,20 @@ export function oneBarSpike() {
   const s = [...quiet(7024, 40), 7022, 7020.5, { o: 7020.5, c: 7036 }, 7036.25, 7036, 7036.25, 7036, 7036.25, 7036];
   return { t0, b1: series(t0, 7024, s) };
 }
+
+// ---- Sentinel #513 probes (findings 1 and 2) ----
+// A visit opened by a fast run down at 05:40, then slow trade inside for 3+ hours
+// (longer than the 120-bar 1m window), drifting under the midline; at 07:05 a
+// NORMAL retest from below: 5m high = midline, close 3.5 under it.
+export function longVisitProbe() {
+  const t0 = az("2026-11-03", "03:00");
+  const s = [...quiet(7062, 160, 0.75)];                        // 03:00-05:39 above the zone (7000-7040)
+  s.push(7057, 7052, 7047, 7042, 7037, 7033);                   // 05:40-05:45 fast run in (~29 pts in 6 min)
+  s.push(...quiet(7031, 40, 0.5));                              // 05:46-06:25 top half
+  s.push(...ramp(7030.5, 7016, 40).map((c) => ({ c, w: 0.4 }))); // 06:26-07:05 slow drift under the midline (7,020)
+  // 07:05-07:09: the retest bar (5m: o 7016, h 7020, l 7015.5, c 7016.5)
+  s.push({ o: 7016, c: 7017, h: 7017.25, l: 7015.5 }, { c: 7018.5, h: 7020, l: 7016.75 }, { c: 7018, h: 7018.75, l: 7017.5 }, 7017.25, 7016.5);
+  s.push(...quiet(7016.5, 110, 0.4));                           // 07:10-08:59 slow
+  return { t0, b1: series(t0, 7062, s) };
+}
+export const ZPROBE = { low: 7000, high: 7040, midline: 7020 };
