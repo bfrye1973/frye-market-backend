@@ -686,7 +686,7 @@ test("snapshot wiring: one guarded block after Engine 4 and B1, try/catch, kill 
   assert.ok(!/permission\b|engine6|allowed\s*=|paperScalpReaction\s*=/.test(block.replace(/for permission/g, "")));
 });
 
-test("consumers ignore v7: no production code outside v7 reads engine3V7 (only the publish line writes it)", () => {
+test("consumers ignore v7: no production code outside v7 reads engine3V7 except the flag-gated live switch (only the publish line writes it)", () => {
   const root = path.resolve(new URL("..", import.meta.url).pathname);
   const allowed = path.join(root, "logic", "engine3", "v7");
   const hits = [];
@@ -701,9 +701,18 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 (only t
     }
   };
   walk(root);
-  assert.deepEqual(hits.filter((h) => !h.startsWith("jobs/buildStrategySnapshot.js:")), []);
-  const reads = hits.filter((h) => !/reaction\.engine3V7 = engine3V7Run\.output|\/\//.test(h.split(":").slice(2).join(":")));
+  // The only reader is the flag-gated live switch (ENGINE3_V7_LIVE_ENABLED, default OFF;
+  // tests/engine3V7Live.test.js). The snapshot calls it only inside the flag block.
+  // Trader View reads it for display only (engine3Source / v7 reason line; no authority).
+  const LIVE = "logic/engine6/engine3V7LiveGate.js:";
+  const DISPLAY = "logic/traderView/buildTraderView.js:";
+  assert.deepEqual(hits.filter((h) => !h.startsWith("jobs/buildStrategySnapshot.js:") && !h.startsWith(LIVE) && !h.startsWith(DISPLAY)), []);
+  const reads = hits.filter((h) => h.startsWith("jobs/") && !/reaction\.engine3V7 = engine3V7Run\.output|\/\//.test(h.split(":").slice(2).join(":")));
   assert.deepEqual(reads, []);
+  const src = fs.readFileSync(path.join(root, "jobs", "buildStrategySnapshot.js"), "utf8");
+  const callAt = src.indexOf("buildEngine3V7LiveGateForCycle({");
+  const flagAt = src.lastIndexOf("if (engine3V7LiveEnabled(process.env)) {", callAt);
+  assert.ok(callAt > 0 && flagAt > 0 && callAt - flagAt < 600, "the live gate is built only inside the live-flag block");
   assert.equal(/^engine3V6/i.test("engine3V7"), false, "generic v6 shadow readers do not pick it up");
 });
 

@@ -113,6 +113,11 @@ import { buildEngine4V2Shadow } from "../logic/engine4/v2/buildEngine4V2Shadow.j
 import { loadEngine4V2ShadowState, saveEngine4V2ShadowState } from "../logic/engine4/v2/engine4V2ShadowStore.js";
 import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6/runEngine3ShadowCycle.js";
 import { runEngine3V7Cycle, engine3V7ShadowEnabled } from "../logic/engine3/v7/runEngine3V7.js";
+import {
+  engine3V7LiveEnabled,
+  buildEngine3V7LiveGateForCycle,
+  selectEngine6PaperPermission,
+} from "../logic/engine6/engine3V7LiveGate.js";
 import { selectEngine29ReplayContext } from "../logic/engine29/replayContextSelection.js";
 import {
   preserveEngine6CandidateIdentity,
@@ -3468,7 +3473,7 @@ const setupEligible =
       );
 
 const engine25ModifierPreview = buildEngine25ModifierPreview(engine25Context);
-const engine6PaperPermission =
+const engine6PaperPermissionBuilt =
   buildEngine6PaperPermission({
     symbol,
     strategyId,
@@ -3480,6 +3485,16 @@ const engine6PaperPermission =
     engine26LocationCandidate,
     engine3AuthorizedReaction,
     engine4AuthorizedParticipation,
+  });
+// Engine 3 v7 LIVE switch (ENGINE3_V7_LIVE_ENABLED, default OFF). OFF = the
+// permission above, unchanged. ON = the v7 live gate decides (fail closed when
+// the gate is missing); v5 and the old Engine 4 fast lane cannot approve.
+const engine6PaperPermission =
+  selectEngine6PaperPermission({
+    env: process.env,
+    built: engine6PaperPermissionBuilt,
+    confluence,
+    engine26LocationCandidate,
   });
 
 const engine6FastLaneActive =
@@ -9085,6 +9100,32 @@ patchedConfluence.context.reaction.paperScalpReaction =
     } catch (err) {
       console.error("[E3 V7 SHADOW ERROR]", err);
     }
+  }
+
+  // Engine 3 v7 LIVE switch (owner Dec 2): ENGINE3_V7_LIVE_ENABLED, default OFF.
+  // OFF: this block does nothing and publishes nothing. ON: builds the v7 live
+  // gate (v7 record + Engine 4 relVol >= 1.0 on 2 completed 5m bars) that Engine 6
+  // reads in buildFinalPermissionFromEngine15. Fail closed: an error publishes a
+  // gate that does not approve. Never touches an open trade.
+  if (engine3V7LiveEnabled(process.env)) {
+    let engine3V7LiveGate = null;
+    try {
+      // Reads the v7 record (confluence.context.reaction.engine3V7) and the
+      // in-process Engine 4 v2 read (confluence.context.volume.engine4V2Shadow).
+      engine3V7LiveGate = buildEngine3V7LiveGateForCycle({
+        confluence: patchedConfluence,
+        bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
+        evaluationTimeMs,
+        engine26LocationCandidate,
+      });
+    } catch (err) {
+      console.error("[E3 V7 LIVE GATE ERROR]", err);
+      engine3V7LiveGate = { approved: false, engine3Source: "v7", blockers: ["ENGINE3_V7_LIVE_GATE_ERROR"], healthWarnings: ["ENGINE3_V7_LIVE_GATE_ERROR"] };
+    }
+    if (engine3V7LiveGate?.healthWarnings?.length) {
+      console.error("[E3 V7 LIVE WARNING]", engine3V7LiveGate.healthWarnings.join(","));
+    }
+    patchedConfluence.context.reaction.engine3V7LiveGate = engine3V7LiveGate;
   }
 }
 
