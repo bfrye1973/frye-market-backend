@@ -316,3 +316,9 @@ Newest at the bottom. One short entry per work session.
 - Created `docs/engine3/zone-reader/PATTERN_LIBRARY.md`: format header, P1 (defended midline + wave end = A++, sirens), P2 (second-chance retest of a defended level), Case 001 (Dec 2, NEG 7,420.25–7,445.25, B high 7,438, two missed shorts, Engine 3 LONG ~07:52). Status OWNER READ; no market data pulled during market hours.
 - Owner answered the 4 questions (10:28 AZ): A low = 7,380.50 anchor; 07:50 bar (completes 08:00) = second-short trigger; trade 1 = late; entry = open of 2nd red candle after the rejection, stop 7,440.25. Sentinel PASS-WITH-NITS on 3282639; nits 1-7 fixed (bar-open-time convention, Short 1 = ~41 pts, Engine 22 hindsight marked unknown, owner-rule tags).
 - Next: after 15:00 AZ verify times/prices, Engine 22 live state, MFE/MAE in R from Daily Trade Review + Replay, one request at a time; Sentinel re-review of the new head.
+- 12/02 after close (Reader data pass, one request at a time: Daily Trade Review, Replay times, snapshots 14:58 and 07:01; nothing committed):
+  - Case 001 verified. Short 1 (07:00 open 7,432.25, stop 7,440.25): MFE 4.9R, MAE 0.75R. Short 2 (08:00 open 7,424.5): MFE 1.8R, MAE 0.37R. Neither stopped.
+  - Live Engine 22 at 07:01 had the W4 ABC marked broken (06:30 close above 7,428.25) and W3 extending proposed. The owner chose the expanded flat at 10:25 (A16). P1 rule 1 is under review (owner Q10).
+  - The 08:26 paper SHORT was approved out of zone. Its journal entry 7,432.75 was not a market price at 08:26 (bar range ~7,396–7,415.5); flagged for the Lead and Engine 28.
+  - Case 002: midday balance resolved down. The 13:50 bar broke the bottom edge on the heaviest 10m volume of the day. Before the break, bounces shrank and highs stepped down; probes did not get deeper.
+  - Waits on the owner: Q8, Q9, Q10. Sentinel re-review of PR #509 head.
