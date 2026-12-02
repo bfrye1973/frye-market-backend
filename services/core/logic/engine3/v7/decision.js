@@ -149,7 +149,7 @@ function watchOf({ zone, visit, e22, g, held, config }) {
 function freshState(visitId) {
   return { schema: SCHEMA, visitId, held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false,
     establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, lastSupportCloseMs: null, heldCycles: 0,
-    pending: null, cancelledAtBarCloseMs: null, cancelReason: null, lastBarCloseMs: null, calls: 0 };
+    pending: null, cancelledAtBarCloseMs: null, cancelledDir: null, cancelReason: null, lastBarCloseMs: null, calls: 0 };
 }
 
 const pick = (list, prec) => [...list].sort((a, b) => prec.indexOf(a.path) - prec.indexOf(b.path) || b.latestEvidenceCloseMs - a.latestEvidenceCloseMs)[0];
@@ -182,7 +182,10 @@ export function decide({
   }
 
   const cands = evidence?.candidates ?? { LONG: [], SHORT: [] };
-  const fresh = (x) => (s.cancelledAtBarCloseMs === null || x.latestEvidenceCloseMs > s.cancelledAtBarCloseMs) && now - x.latestEvidenceCloseMs <= c.staleAfterMs;
+  // After a cancel, the cancelled direction needs evidence newer than the cancel;
+  // the opposite direction may use any fresh evidence (it still holds 2 cycles).
+  const fresh = (x) => (s.cancelledAtBarCloseMs === null || x.direction !== s.cancelledDir || x.latestEvidenceCloseMs > s.cancelledAtBarCloseMs) &&
+    now - x.latestEvidenceCloseMs <= c.staleAfterMs;
   let part = "Decision", why = null, cancelledNow = false;
 
   if (s.held) {
@@ -197,6 +200,9 @@ export function decide({
       if (onTrade) tradeSeen = true;
       else if (against && tradeSeen) { cancels.push("CLOSE_BACK_ACROSS_MIDLINE_RULE20"); break; }
     }
+    // Rule 20 (interpretation, see README): a completed 5m close beyond the
+    // call's reaction anchor (the pivot extreme) means the reaction failed.
+    if (Number.isFinite(s.anchor) && bars5m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close < s.anchor : b.close > s.anchor))) cancels.push("REACTION_ANCHOR_BROKEN_RULE20");
     const brk = zone?.brk;
     if (brk && !brk.reclaimedAtMs && brk.atMs > est && ((D === "LONG" && brk.direction === "DOWN") || (D === "SHORT" && brk.direction === "UP"))) cancels.push("ZONE_BROKEN_AGAINST_RULE20");
     const r19 = evidence?.rule19?.[OPP[D]];
@@ -205,7 +211,7 @@ export function decide({
     if (cancels.length) {
       why = `${D} cancelled: ${cancels[0].replace(/_RULE(\d+)$/, " (rule $1)").replace(/_/g, " ").toLowerCase()}`;
       Object.assign(s, { held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false, heldCycles: 0, pending: null,
-        establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, cancelledAtBarCloseMs: latest, cancelReason: cancels[0] });
+        establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, cancelledAtBarCloseMs: latest, cancelledDir: D, cancelReason: cancels[0] });
       codes.push("DIRECTION_CANCELLED_TO_NEUTRAL", ...cancels);
       cancelledNow = true;
     } else {

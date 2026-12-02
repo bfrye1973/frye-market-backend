@@ -103,9 +103,9 @@ function edgeEvents(z, b, prev, config) {
   if (z.excursion?.direction === "UP") z.excursion.extreme = Math.max(z.excursion.extreme, b.high);
   if (z.excursion?.direction === "DOWN") z.excursion.extreme = Math.min(z.excursion.extreme, b.low);
 
-  // A break leaves the zone: the previous completed 5m bar traded in it (an
-  // approach from outside is not a break).
-  const prevTouched = Boolean(prev) && prev.high >= z.low && prev.low <= z.high;
+  // A break leaves the zone: the previous completed 5m bar closed or opened
+  // inside it (an approach from outside, or a dip in and back out, is not a break).
+  const prevTouched = Boolean(prev) && (inside(prev.close) || inside(prev.open));
   if (bodyLo > z.high && (prevTouched || z.brk?.direction === "UP")) {
     if (z.brk?.direction !== "UP" || z.brk.reclaimedAtMs) z.brk = { direction: "UP", edge: z.high, atMs: b.closeTimeMs, reclaimedAtMs: null };
     z.status = "BROKEN";

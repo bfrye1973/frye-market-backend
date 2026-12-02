@@ -54,7 +54,8 @@ function arrivalOf(bars1m, visit, atr, cfg) {
   if (w.length < 2 || atr === null) return { speed: "UNKNOWN", direction: null };
   const net = w.at(-1).close - w[0].open;
   const maxBar = Math.max(...w.map(range));
-  const fast = Math.abs(net) >= cfg.fastArrivalNetAtr * atr || maxBar >= cfg.fastArrivalBarAtr * atr;
+  const minPts = cfg.fastArrivalMinPctOfWidth * (visit.zoneWidth ?? 0);
+  const fast = (Math.abs(net) >= cfg.fastArrivalNetAtr * atr && Math.abs(net) >= minPts) || (maxBar >= cfg.fastArrivalBarAtr * atr && maxBar >= minPts / 2);
   return { speed: fast ? "FAST" : "SLOW", direction: net > 0 ? "UP" : net < 0 ? "DOWN" : null, netPoints: round(net), atr };
 }
 
@@ -142,9 +143,10 @@ function edgeRetest(v5, g, approach, brokenUp, cfg) {
   let best = null;
   v5.forEach((b, i) => {
     const ok = b.open >= g.high && b.low <= g.high + g.band && b.low >= g.high - depth && b.close >= g.high && closeLoc(b) >= cfg.edgeMinCloseLocation;
-    if (ok && !v5.slice(i + 1).some((x) => x.close < g.high)) {
+    // Held = the next completed 5m bar also closes outside; no later close back inside.
+    if (ok && v5[i + 1] && !v5.slice(i + 1).some((x) => x.close < g.high)) {
       best = { path: "C", subtype: brokenUp ? "BREAK_RETEST" : "EDGE_HOLD", tf: "5m", level: "TOP", anchor: b.low,
-        facts: [{ family: "EDGE_HOLD", tf: "5m", barCloseMs: b.closeTimeMs }] };
+        facts: [{ family: "EDGE_HOLD", tf: "5m", barCloseMs: b.closeTimeMs }, { family: "EDGE_HOLD_CONFIRM", tf: "5m", barCloseMs: v5[i + 1].closeTimeMs }] };
     }
   });
   return best;
@@ -183,7 +185,7 @@ export function buildEvidence({
   const v1 = bars1m.filter(inVisit), v5 = bars5m.filter(inVisit), v10 = bars10m.filter(inVisit);
   const atr1 = atrBefore(bars1m, visit.startedAtMs, cfg.atrPeriod);
   const atr5 = atrBefore(bars5m, visit.startedAtMs, cfg.atrPeriod);
-  const arrival = arrivalOf(bars1m, visit, atr1, cfg);
+  const arrival = arrivalOf(bars1m, { ...visit, zoneWidth: g.width }, atr1, cfg);
   const correction = engine22?.available === true && engine22.phase === "CORRECTION";
   const chop = chopOf(v1, v5, atr1, g, zone?.medianRange5m ?? null, correction, cfg);
   const tfBars = { "5m": v5, "10m": v10 };

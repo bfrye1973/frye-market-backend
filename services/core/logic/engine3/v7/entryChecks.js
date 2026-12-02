@@ -113,11 +113,15 @@ export function checkEntry({
   const room = { target, riskPts: round(risk), roomR: target !== null && risk ? round(Math.abs(target - p) / risk) : null, source: target !== null ? "ENGINE26_NEXT_ZONE" : "UNKNOWN_NOT_BLOCKING" };
   if (room.roomR !== null && room.roomR < e.minRoomR) block("ROOM_TO_TARGET_BELOW_1_5R", 17, `room to target ${room.roomR}R < ${e.minRoomR}R`);
   const med = zone?.medianRange5m;
-  const spike = med && bars5m.some((b) => b.startMs >= visit.startedAtMs && b.closeTimeMs <= now && (S ? b.close < b.open : b.close > b.open) && b.high - b.low >= e.capitulationRangeMult * med);
+  // Capitulation = a huge completed 5m bar in the call direction that closes
+  // beyond the zone and its band (the move spiked away), inside this visit.
+  const spike = med && bars5m.some((b) => b.startMs >= visit.startedAtMs && b.closeTimeMs <= now && (S ? b.close < b.open && b.close < g.low - g.band : b.close > b.open && b.close > g.high + g.band) &&
+    b.high - b.low >= e.capitulationRangeMult * med);
   if (spike) block("CAPITULATION_SPIKE_ENDS_ENTRIES", 17, `capitulation spike in the ${D} direction ends entries this visit`);
   // Rule 22 too late.
   const ref = decision.establishedPrice;
-  const runR = ref !== null && ref !== undefined && p !== null && risk ? round((S ? ref - p : p - ref) / risk) : null;
+  const refRisk = Number.isFinite(ref) && Number.isFinite(timing.stop) ? Math.abs(ref - timing.stop) : null;
+  const runR = Number.isFinite(ref) && p !== null && refRisk ? round((S ? ref - p : p - ref) / refRisk) : null;
   const emaGap = ema10 !== null && p !== null ? round(S ? ema10 - p : p - ema10) : null;
   const tooLate = { runR, emaGapPts: emaGap, late: false };
   if ((runR !== null && runR >= e.tooLateR) || (emaGap !== null && emaGap >= e.tooLateEma10PctOfWidth * g.width)) {

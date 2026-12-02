@@ -83,6 +83,7 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     arrivalWindowBars1m: 10,
     fastArrivalNetAtr: 6,
     fastArrivalBarAtr: 3,
+    fastArrivalMinPctOfWidth: 0.3,
     // Rule 10 chop.
     chopWindowBars1m: 6,
     chopMaxNetAtr: 0.75,
@@ -175,6 +176,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "evidence.arrivalWindowBars1m": "PRE_REGISTERED",
   "evidence.fastArrivalNetAtr": "PRE_REGISTERED",
   "evidence.fastArrivalBarAtr": "PRE_REGISTERED",
+  "evidence.fastArrivalMinPctOfWidth": "PRE_REGISTERED",
   "evidence.chopWindowBars1m": "PRE_REGISTERED",
   "evidence.chopMaxNetAtr": "PRE_REGISTERED",
   "evidence.chopMinDirectionChanges": "PRE_REGISTERED",
