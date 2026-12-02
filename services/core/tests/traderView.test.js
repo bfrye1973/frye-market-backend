@@ -627,3 +627,34 @@ test("route passes the open trade through and survives a journal error", async (
   const [s2, j2] = await call(async () => null);
   assert.equal(s2, 200); assert.notEqual(j2.verdict.state, "IN_TRADE");
 });
+
+/* ---------------- which Engine 3 is live (ENGINE3_V7_LIVE_ENABLED, PR #515) ---------------- */
+
+test("Engine 3 source: v5 unless Engine 6 published engine3Source v7; v7 shows its reason line", () => {
+  const p = live();
+  const v5 = buildTraderView(p);
+  assert.equal(v5.engine3Source, "v5");
+  assert.equal(v5.engine3V7Live, null);
+  assert.equal(buildTraderView({ snapshot: null }).engine3Source, "v5");
+  const snap = structuredClone(p.snapshot);
+  const node = snap.strategies[NODE];
+  node.permission = { ...(node.permission || {}), paper: { ...(node.permission?.paper || {}), engine3Source: "v7", blockers: ["ENGINE4_V7_LIVE_NOT_CONFIRMED"],
+    engine3V7Live: { approved: false, direction: "SHORT", grade: "A++", entryOk: "yes", heldCycles: 3, healthWarnings: [],
+      v7Reason: "Decision: SHORT A++ path C (midline hold), held 3 cycles; entry OK" } } };
+  const v7 = buildTraderView({ ...p, snapshot: snap });
+  assert.equal(v7.engine3Source, "v7");
+  assert.equal(v7.engine3V7Live.role, "LIVE");
+  assert.equal(v7.engine3V7Live.reason, "Decision: SHORT A++ path C (midline hold), held 3 cycles; entry OK");
+  assert.equal(v7.engine3V7Live.approved, false);
+  assert.deepEqual(v7.engine3V7Live.blockers, ["ENGINE4_V7_LIVE_NOT_CONFIRMED"]);
+  // A stray field without the live block is not treated as v7.
+  node.permission.paper = { engine3Source: "v7" };
+  assert.equal(buildTraderView({ ...p, snapshot: snap }).engine3Source, "v5");
+  // Display only: the rest of the view does not change.
+  const { engine3Source: a, engine3V7Live: b, generatedAt: g1, ...rest5 } = v5;
+  const plain = buildTraderView(p);
+  const { engine3Source: c, engine3V7Live: d, generatedAt: g2, ...restPlain } = plain;
+  assert.deepEqual(rest5, restPlain);
+  void a; void b; void c; void d; void g1; void g2;
+});
+
