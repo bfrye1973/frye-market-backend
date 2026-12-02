@@ -10,7 +10,7 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 - **Counts are descriptive, not probabilities**, until validated out of sample. Statements tagged **(owner rule)** come from the owner; they are not validated evidence.
 - **Bar times:** bars are labelled by their **open** time (AZ). A bar labelled 07:50 on 10m completes at 08:00; on 5m at 07:55. A read at time T may use only bars completed by T.
 - **No lookahead:** recognition uses only bars completed by the time of the read, and only what the engines (e.g. Engine 22) said live at that time. Outcomes are scored afterwards and kept in their own section.
-- **Entry and R convention (owner rule, Dec 2):** entry at the **open of the second candle in the trade direction after the rejection bar** ("the 2nd candle down" for a short). R = distance from that entry to the stop.
+- **Entry and R convention (owner rule, Dec 2):** entry at the **open of the 2nd candle in the trade direction** ("the 2nd candle down" for a short), counting from the bar that made the high (low for a long). If that bar is itself a candle in the trade direction, it counts as the 1st. R = distance from that entry to the stop. Case 001 examples: Short 1, B-high bar 06:30 green, 1st down 06:40, 2nd down **07:00** (owner Q6). Short 2, high bar 07:50 red (= 1st), 2nd down **08:00** (owner Q7).
 - **Sanitized only:** times (AZ), zone, a few rounded prices, outcomes. Never bar dumps (no per-bar OHLC), Replay snapshots or other licensed data.
 - **Verification status** on every case: `OWNER READ` (from the owner, not yet checked against data), `DATA VERIFIED` (times and prices confirmed from Replay / Daily Trade Review after the close), or `OWNER CORRECTED`.
 - Spec rule numbers refer to the Engine 3 Rebuild Spec / requirements ledger (claude.ai Project doc `claude/ENGINE3_CODE_AUDIT_2026-12-02.md`, section 3). That doc is not in this repo; rule 19 = fast approach + violent midline rejection (reversal). Glosses for 13/15/23/24 will be added when Reader can quote the doc.
@@ -24,7 +24,7 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 
 | Case | Date | Zone | Status |
 |---|---|---|---|
-| 001 | 2026-12-02 | NEG 7,420.25–7,445.25 | OWNER READ, owner answers Q1–Q6 recorded (data check after 15:00 AZ) |
+| 001 | 2026-12-02 | NEG 7,420.25–7,445.25 | OWNER READ, owner answers Q1–Q7 recorded (data check after 15:00 AZ) |
 
 ---
 
@@ -44,7 +44,7 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 - An Engine 18 defended level sat just under the midline (SELL 7,428.25, defended 3x). The defense ended with a completed 10m body closing back below that level (the 07:00 bar, completes 07:10).
 - The flush that followed came on the **heaviest volume of the morning**, in the defenders' direction.
 
-**Then:** A++ in the defenders' direction once price holds on the defenders' side of the midline. Stop one tick beyond the round level just above the wave end (Case 001: 7,440.25). Entry per the library convention (2nd candle in the trade direction after the rejection).
+**Then:** A++ in the defenders' direction once price holds on the defenders' side of the midline. Stop one tick beyond the round level just above the wave end (Case 001: 7,440.25). Entry per the library convention (2nd candle in the trade direction).
 
 **Siren:** raise it **before** the call, as soon as 1 + 2 are true (watch at 2 rejections, siren at 3).
 
@@ -82,7 +82,7 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 **Examples:**
 | Case | Date | Bar (open, AZ) / completes | Level | Return | Rejection bar | Entry | Stop | Outcome (owner read) |
 |---|---|---|---|---|---|---|---|---|
-| 001 | 2026-12-02 | 07:40 / 07:50 (return); 07:50 / 08:00 (rejection) | B high 7,438 + midline 7,432.75 | one large green 10m bar ~7,397 → ~7,428 | 10m bar wicks to 7,438, body closes below the midline | 2nd candle down after the high: 08:00 or 08:10 bar open (owner question 7); price: data check | 7,440.25 | Fell to ~7,398 by 08:20: ~40 pts from the 7,438 wick, ~30 pts from the ~7,428 run-up. Points/R from entry: data check |
+| 001 | 2026-12-02 | 07:40 / 07:50 (return); 07:50 / 08:00 (rejection) | B high 7,438 + midline 7,432.75 | one large green 10m bar ~7,397 → ~7,428 | 10m bar wicks to 7,438, body closes below the midline | open of the 08:00 10m bar (2nd candle down, owner Q7), ~7,424.5; price: data check | 7,440.25 | Fell to ~7,398 by 08:20: ~40 pts from the 7,438 wick, ~30 pts from the ~7,428 run-up. Points/R from entry: data check |
 
 **Count:** 1 (SHORT 1, LONG 0). Engine 3 matched: 0 of 1 (WATCH-time LONG at ~07:52; see Case 001).
 
@@ -91,7 +91,7 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 ## Cases
 
 ### Case 001: 2026-12-02, NEG 7,420.25–7,445.25 (midline 7,432.75)
-**Status:** OWNER READ, with the owner's answers (Dec 2, 10:28 and 10:51 AZ) recorded. Data check (Daily Trade Review + Replay) after 15:00 AZ.
+**Status:** OWNER READ, with the owner's answers (Dec 2, 10:28, 10:51 and 10:58 AZ) recorded. Data check (Daily Trade Review + Replay) after 15:00 AZ.
 **Source:** owner's read through the Engine 3 Lead, Dec 2 10:16 AZ; #446. Sentinel review of PR #509 folded in.
 **Patterns:** P1, P2.
 
@@ -136,7 +136,7 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 | 07:50 (07:40 bar completes) | one large green 10m bar ~7,397 → ~7,428, fast back to the defended level | WATCH (P2 forming); not strength | data check | data check |
 | 07:52 (07:50 bar still forming) | wick to 7,438 (B high, midline-rejection area), being rejected | **WATCH / siren, not LONG** | **LONG ~07:52** as a "midline wick" long: wrong either way | data check |
 | 07:57 | — | WATCH | NEUTRAL | data check |
-| 08:00 (07:50 bar completes) | body closes below the midline: rejection confirmed | **second SHORT** (P2); entry at the open of the 2nd red candle after it, stop 7,440.25 | NEUTRAL (SHORT again at 08:13) | data check |
+| 08:00 (07:50 bar completes) | body closes below the midline: rejection confirmed | **second SHORT** (P2); entry at the 08:00 bar open (~7,424.5), stop 7,440.25 | NEUTRAL (SHORT again at 08:13) | data check |
 | by 08:20 | ~7,398 | — | — | — |
 
 Engine 3 flipped **6 times** that morning. Engine 4 never confirmed, so no approval (no trade either way).
@@ -145,7 +145,7 @@ Engine 3 flipped **6 times** that morning. Engine 4 never confirmed, so no appro
 | Entry | Rejection | Entry (owner rule) | Stop | Low after | Move | MFE / MAE (pts, R) | +10 / +30 / +60 min |
 |---|---|---|---|---|---|---|---|
 | Short 1 (P1) | 7,438 B high, 06:30 bar | open of the 07:00 10m bar (owner Q6) | 7,440.25 | ~7,397 by 07:30 | ~41 pts from the B high 7,438 | data check | data check |
-| Short 2 (P2) | 07:50 bar, completes 08:00 | 2nd candle down: 08:00 or 08:10 open (question 7) | 7,440.25 | ~7,398 by 08:20 | ~40 pts from the 7,438 wick | data check | data check |
+| Short 2 (P2) | 07:50 bar, completes 08:00 | open of the 08:00 10m bar, ~7,424.5 (owner Q7) | 7,440.25 | ~7,398 by 08:20 | ~40 pts from the 7,438 wick | data check | data check |
 
 **Lesson (owner):** "We missed the first trade short; we'd better not miss the 2nd chance." The first short (07:00) was the main trade and Engine 3 was **late** (~07:16, no approval); the pullback gave a second chance with more confirmation, an A++ setup (owner, Q3).
 - The second touch of a level that already rejected price (B high + defended midline) is a stronger signal than the first (owner rule, Case 001 example).
@@ -163,13 +163,12 @@ Engine 3 flipped **6 times** that morning. Engine 4 never confirmed, so no appro
 5. Wave B ended on the **06:30 10m bar at 7,438**, not at the 07:50 spike. P1 = the 07:00 short is the main trade (Engine 3 late); 07:50 = the P2 second chance retesting the B high.
 6. Short 1 entry = the 2nd candle down = the **07:00 10m bar** (07:00–07:10): enter at its open, stop 7,440.25.
 
-**Open question for the owner:**
-7. Short 2, "2nd candle down": for Short 1 the B-high bar (06:30) was green, so the 1st candle down was 06:40 and the 2nd was 07:00. For Short 2 the high bar (07:50) is itself red. Is the 2nd candle down the 08:00 bar (counting 07:50 as the 1st) or the 08:10 bar (2nd red after the rejection bar)?
+**Owner answer (Dec 2, 10:58 AZ):**
+7. Short 2 enters at the **08:00 10m bar** (open ~7,424.5), stop 7,440.25. The 07:50 high bar is red, so it counts as the 1st candle down.
 
-**Chart estimates only, from the clean 10m view (data check decides; question 7 open, no entry assumed for Short 2):**
+**Chart estimates only, from the clean 10m view (data check decides):**
 - Short 1: 07:00 open ~7,432.25, stop 7,440.25, so R is about 8 pts. MAE about 2 pts (07:00 high ~7,434.5). Low ~7,395 by the 07:30 bar gives MFE about 37 pts, about 4.6R.
-- Short 2, if 08:00: open ~7,424.5, R about 16 pts, MAE about 6 pts (high ~7,430), MFE to ~7,396 about 28 pts, about 1.8R.
-- Short 2, if 08:10: open ~7,420, R about 20 pts, MAE about 7 pts (high ~7,427), MFE about 24 pts, about 1.2R.
-- No stop touch on either.
+- Short 2 (08:00 entry, owner Q7): open ~7,424.5, R about 16 pts, MAE about 6 pts (high ~7,430), MFE to ~7,396 about 28 pts, about 1.8R.
+- No stop touch on either short.
 
-**Data check after 15:00 AZ (one request at a time, sanitized):** Engine 22 Submicro live state from the 06:30 bar completion to the 07:00 entry and at 07:50–08:00 (including whether the close-above-7,428.25 kill rule fired); B high time (06:30 bar); the 4 midline wicks (times, rounded highs, in prose); both entry candles (time, rounded open); lows at 07:30 and 08:20; MFE/MAE in points and R; +10/+30/+60 min; Engine 3 live and shadow calls per step; Engine 4 states. Open: timeframe of "2nd red candle" (5m or 10m) to be read from the data and confirmed with the owner if unclear.
+**Data check after 15:00 AZ (one request at a time, sanitized):** Engine 22 Submicro live state from the 06:30 bar completion to the 07:00 entry and at 07:50–08:00 (including whether the close-above-7,428.25 kill rule fired); B high time (06:30 bar); the 4 midline wicks (times, rounded highs, in prose); both entry candles (time, rounded open); lows at 07:30 and 08:20; MFE/MAE in points and R; +10/+30/+60 min; Engine 3 live and shadow calls per step; Engine 4 states. Entries are on 10m bars (owner Q6, Q7).
