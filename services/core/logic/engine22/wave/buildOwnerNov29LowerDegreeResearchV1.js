@@ -185,6 +185,96 @@ const withW3Complete = (w, w3Anchor, t) => {
     noExecution: true, noPermissionCreated: true,
   };
 };
+// A15 (owner 2026-12-02 04:51-04:55 AZ, issue #502 / #475 comment 7344508235): the owner confirmed the
+// first W4 low (card role <degree>.w4.first.low) as a PRICE but left the wave label open between two
+// scenarios shown at once. The engine never picks one; the owner decides.
+//   1) W4_ABC_BUILDING: the low = W4 wave A. B-up = A low + A x 0.382 / 0.5 / 0.618 / 0.786 / 0.9
+//      (A = W3 high - A low); 1.0 = the W3 high (B cannot exceed it; existing W3_EXTENDING kill rule).
+//      After B tops (confirmed pivot, touch layer): C = B high - A x 0.618 / 1.0 / 1.272 / 1.618; C levels
+//      at or below the W1 high are COUNT BREAK ZONE. The A14 W4 retracement map (`levels`) stays.
+//   2) W4_COMPLETE_W5_UP: the low = W4 low. W5 = low + W3 x 0.382 / 0.5 / 0.618 and + W1 x 0.382 / 0.5;
+//      cap: W5 shorter than W3 (levels at or above low + W3 dropped); minimum: above the W3 high
+//      (truncation); W5 wave 2 must hold above the low.
+// Rounding: Math.round(v / 0.25) * 0.25 (the engine's tick). The Fib engine's ratio tables have no 0.9,
+// so these maps use the same formula and rounding directly. SCENARIO maps: never trade permission, not
+// probabilities. Earlier evaluations (before publishFromUtc) are unchanged (byte-identical).
+export const SCENARIO_LABEL = "SCENARIO — owner-confirmed point; research only, never trade permission, not a probability";
+export const DUAL_SCENARIO_LABEL_STATUS = "DUAL_SCENARIO_OWNER_TO_DECIDE";
+export const B_UP_RATIOS = [0.382, 0.5, 0.618, 0.786, 0.9];
+export const C_DOWN_RATIOS = [0.618, 1, 1.272, 1.618];
+export const W5_W3_RATIOS = [0.382, 0.5, 0.618];
+export const W5_W1_RATIOS = [0.382, 0.5];
+const rkey = (p, r) => p + String(Math.round(r * 1000)).padStart(4, "0");
+const scenarioLevel = (key, ratio, price, levelType, extra = {}) => ({ key, ratio, label: ratio.toFixed(3), price, status: "WATCH",
+  provisional: true, touchEvidenceAvailable: false, touchEvidenceType: null, levelType, notWaveEnding: true, scenarioOnly: true, ...extra });
+// C targets after a confirmed B high (pure; the touch layer calls it once B is confirmed).
+export function buildW4CTargetsV1({ bHigh, aLength, countBreakAtOrBelow = null } = {}) {
+  if (!(typeof bHigh === "number" && Number.isFinite(bHigh) && aLength > 0)) return [];
+  return C_DOWN_RATIOS.map(r => {
+    const price = tick(bHigh - aLength * r);
+    return scenarioLevel(rkey("c", r), r, price, "W4_C_DOWN_TARGET_FROM_B_HIGH",
+      typeof countBreakAtOrBelow === "number" && price <= countBreakAtOrBelow ? { countBreakZone: true, zoneLabel: COUNT_BREAK_ZONE_LABEL } : {});
+  });
+}
+export function buildW4DualScenarioV1({ w3High, w4Low, w3Length, w1Length, w1High } = {}) {
+  if (![w3High, w4Low, w3Length, w1Length, w1High].every(x => typeof x === "number" && Number.isFinite(x))) return null;
+  if (!(w4Low < w3High && w4Low > w1High && w3Length > 0 && w1Length > 0)) return null; // fail closed (hard rules)
+  const a = tick(w3High - w4Low), cap = tick(w4Low + w3Length);
+  const bUp = B_UP_RATIOS.map(r => scenarioLevel(rkey("b", r), r, tick(w4Low + a * r), "W4_B_UP_RETRACEMENT_OF_A"));
+  const w5 = [...W5_W3_RATIOS.map(r => scenarioLevel(rkey("w3x", r), r, tick(w4Low + w3Length * r), "W5_UP_PROJECTION_W3_LENGTH", { basis: "W3" })),
+    ...W5_W1_RATIOS.map(r => scenarioLevel(rkey("w1x", r), r, tick(w4Low + w1Length * r), "W5_UP_PROJECTION_W1_LENGTH", { basis: "W1" }))]
+    .filter(l => l.price < cap && l.price > w3High);
+  return { a, cap, bUp, w5 };
+}
+const withW4FirstLow = (w, lowAnchor, t) => {
+  const from = Date.parse(lowAnchor?.publishFromUtc);
+  if (!lowAnchor || !Number.isFinite(from) || t < from || w?.stage !== W4_STAGE || !w.w3High) return w;
+  const hi = w.w3High.price, lo = lowAnchor.price, w1High = w.w1?.high?.price;
+  const maps = buildW4DualScenarioV1({ w3High: hi, w4Low: lo, w3Length: w.w3?.length, w1Length: w.w1?.length, w1High });
+  if (!maps) return w; // fail closed: keep the A14 W4 view
+  const f = x => x.toFixed(2);
+  const md = typeof lowAnchor.dateAz === "string" ? `${lowAnchor.dateAz.slice(5, 7)}/${lowAnchor.dateAz.slice(8, 10)}` : "";
+  return {
+    ...w,
+    scenarioHeadline: `${w.degree.toUpperCase()} W4 — TWO SCENARIOS FROM ${f(lo)} (OWNER ${md}): W4 ABC BUILDING OR W4 DONE, W5 UP`,
+    w4FirstLow: { ...point(lowAnchor), labelStatus: DUAL_SCENARIO_LABEL_STATUS, priceOwnerConfirmed: true, waveLabelOwnerChosen: null },
+    next: { status: DUAL_SCENARIO_LABEL_STATUS, label: `Owner decides: W4 ABC building (C below ${f(lo)}) or W4 done (W5 up)`, levels: [] },
+    scenarios: {
+      label: SCENARIO_LABEL, labelStatus: DUAL_SCENARIO_LABEL_STATUS, ownerChosenScenario: null, fromUtc: lowAnchor.publishFromUtc,
+      ownerPoint: { price: lo, dateAz: lowAnchor.dateAz, timeAz: lowAnchor.timeAz, label: `Owner-confirmed point ${f(lo)}` },
+      decider: {
+        status: "UNDECIDED", events: [],
+        rules: [
+          { id: "CLOSE_BELOW_W4_FIRST_LOW", price: lo, rule: `10m close below ${f(lo)} -> scenario 1 (C leg); scenario 2 broken (W5 wave 2 must hold above ${f(lo)})` },
+          { id: "CLOSE_ABOVE_W3_HIGH", price: hi, rule: `10m close above ${f(hi)} -> scenario 1 broken (B cannot exceed the W3 high); scenario 2 truncation minimum met; W3_EXTENDING kill rule unchanged` },
+          { id: "ABC_DOWN_HOLDS_ABOVE_LOW", price: lo, rule: `ABC down that holds above ${f(lo)} and turns up -> scenario 2 (owner decides)`, ownerDecides: true },
+        ],
+      },
+      w4AbcBuilding: {
+        scenario: "W4_ABC_BUILDING", order: 1, status: "OPEN", waveLabel: "W4 wave A low", label: `Scenario 1: W4 ABC still building (${f(lo)} = W4 wave A)`,
+        waveA: { high: hi, low: lo, length: maps.a },
+        fibMethod: "W4_B_UP_A_LOW_PLUS_A_LENGTH_TIMES_RATIO",
+        bUpLevels: maps.bUp,
+        bCeiling: { price: hi, ratio: 1, label: `1.000 = W3 high ${f(hi)}: B cannot exceed it`, rule: "B_CANNOT_EXCEED_W3_HIGH", killRule: "W3_EXTENDING" },
+        bHigh: null,
+        cTargets: { status: "AWAITING_B_HIGH", fibMethod: "W4_C_DOWN_B_HIGH_MINUS_A_LENGTH_TIMES_RATIO", ratios: C_DOWN_RATIOS, levels: [],
+          label: "C targets after B tops (confirmed pivot on closed bars)" },
+        floor: { price: w1High, label: `W1 high ${f(w1High)}: W4 must not close below (overlap)` },
+        countBreakZone: { atOrBelow: w1High, label: COUNT_BREAK_ZONE_LABEL },
+        retracementMapKept: "levels",
+      },
+      w4CompleteW5Up: {
+        scenario: "W4_COMPLETE_W5_UP", order: 2, status: "OPEN", waveLabel: "W4 low", label: `Scenario 2: W4 complete at ${f(lo)}, W5 up`,
+        w4Low: lo, fibMethod: "W5_UP_W4_LOW_PLUS_W3_OR_W1_LENGTH_TIMES_RATIO",
+        w5Levels: maps.w5,
+        cap: { below: maps.cap, label: `W5 shorter than W3 ${f(w.w3.length)}: below ${f(maps.cap)}`, rule: "W5_SHORTER_THAN_W3" },
+        minimum: { above: hi, label: `W5 must exceed the W3 high ${f(hi)} (else truncation)`, rule: "W5_TRUNCATION_MINIMUM" },
+        w5Wave2Floor: { price: lo, label: `W5 wave 2 must hold above ${f(lo)}` },
+      },
+      noExecution: true, noPermissionCreated: true, notProbabilities: true,
+    },
+  };
+};
 const point = (a) => ({ price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, ...(a.cardNote ? { note: a.cardNote } : {}) });
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
@@ -202,18 +292,19 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
     anchorSource: anchors.source, anchorSourceErrors: anchors.errors,
     // Micro: until 18:31Z the 11/29 count (W1 6982.75 -> 7340.50); from the owner degree mapping
     // (12/01 18:31Z) W1 6899 -> 7314.25, W2 6982.75, W3 UP. Values come from cardAnchorsAt(t).
-    micro: withW3Complete(withDualFibMaps(withW2Complete(wave({
+    micro: withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "micro", parent: { degree: "minor", wave: "W3" },
       low: point(card["micro.w1.low"]), high: point(card["micro.w1.high"]),
       source: card["micro.w1.low"].sourceId,
-    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t),
+    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t), card["micro.w4.first.low"], t),
     // Submicro W1 7005.25 -> 7340.50 (owner notes 11/29); W2 7223.50 from 17:54Z, inside Micro W3 from 18:31Z.
     // A14: Submicro W3 high 7428.25 from 2026-12-02T00:00Z -> W4 DOWN developing.
-    submicro: withSequence(withW3Complete(withDualFibMaps(withW2Complete(wave({
+    // A15: Submicro W4 first low 7380.50 from 2026-12-02T11:55Z -> dual scenario block on the W4 card.
+    submicro: withSequence(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "submicro", parent: { degree: "micro", wave: "W2" },
       low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
       source: card["submicro.w1.low"].sourceId,
-    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.sequence.origin"], t),
+    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.sequence.origin"], t),
     noExecution: true, noPermissionCreated: true, noWaveTransition: true, engine6ApprovalUnchanged: true,
   };
 }

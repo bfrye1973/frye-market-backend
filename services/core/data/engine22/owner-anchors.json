@@ -1,7 +1,7 @@
 {
   "schema": "engine22.ownerAnchors.v1",
   "description": "Single source of truth for Engine 22 owner wave anchors and structural references. Cards read this file; the Master Sheet History rows are generated from it. Research only.",
-  "updatedAz": "2026-12-01",
+  "updatedAz": "2026-12-02",
   "timezone": "America/Phoenix",
   "convention": "WICK_EXTREMES_ALL_DEGREES",
   "researchOnly": true,
@@ -55,6 +55,12 @@
       "decisionDate": "2026-12-01",
       "decision": "Owner (~17:00 AZ): Submicro W3 high 7428.25 (2026-12-01 13:45 AZ, wick); W3 complete, W4 DOWN started (inside Micro W3). W4 levels 7380.00 / 7350.00 / 7326.00; overlap line 7340.50 (W1 high); early warning 7359.25 unchanged; W5 must be shorter than 204.75. HIGH CONFLUENCE outcome: 2.50 under the Submicro 0.618 7430.75, next to Engine 26 midline 7432.75.",
       "source": "Owner chat 2026-12-01 ~17:00 AZ; issue #475 comments 7329299316 and 7330030369; Submicro History row 34"
+    },
+    {
+      "id": "submicro-w4-first-low-7380-50-dual-scenario",
+      "decisionDate": "2026-12-02",
+      "decision": "Owner (04:51-04:55 AZ): Submicro W4 low 7380.50 (2026-12-02 00:10 AZ, wick) confirmed as a price; the wave label stays open between two scenarios shown at once: (1) W4 ABC still building, 7380.50 = W4 wave A low (B-up map 7398.75 / 7404.50 / 7410.00 / 7418.00 / 7423.50, C targets from the B high after it tops); (2) W4 complete at 7380.50, W5 up (7458.75 / 7483.00 / 7507.00 / 7508.50 / 7548.25, cap below 7585.25, minimum above 7428.25, W5 wave 2 must hold above 7380.50). Decider: 10m close below 7380.50 -> scenario 1; ABC down holding above 7380.50 and turning up -> scenario 2 (owner decides).",
+      "source": "issue #475 comment 7344508235; issue #502; docs/engine22/OWNER_DECISIONS.md"
     }
   ],
   "anchors": [
@@ -531,6 +537,49 @@
         }
       ],
       "note": "Owner 2026-12-01 ~17:00 AZ: Submicro W3 high 7428.25 (wick, 13:45 AZ, ES 5m/10m feed pivot, scanner confirmed 14:05 AZ); W3 complete, W4 DOWN started. W3 = 204.75 from 7223.50, shorter than W1 335.25, so W5 must be shorter than 204.75. W4 retracement of 7223.50 -> 7428.25: 0.236 7380.00 / 0.382 7350.00 / 0.5 7326.00 (7325.875 rounded to 0.25 ticks). A W4 10m close below the W1 high 7340.50 (overlap) invalidates the 5-wave count (possible diagonal); a 10m close above 7428.25 means W3 is still extending. Early warning 7359.25 unchanged. W3-end test (b) met: lower highs 7428.25 > 7420.75 (14:40) > 7414.00 (16:30); 10m closes 7405.00 (16:00 bar) and 7405.00 (16:10) below swing low 7407.75; new low 7403.00 (16:10). Test (a) not met. HIGH CONFLUENCE: W3 topped 2.50 under the Submicro 0.618 7430.75, next to Engine 26 midline 7432.75. Card role submicro.w3.high (A14): from 2026-12-02T00:00Z the Submicro card shows W4 DOWN developing."
+    },
+    {
+      "id": "submicro-w4-first-low",
+      "degree": "submicro",
+      "wave": "W4 first low: W4 wave A low (scenario 1) OR W4 low (scenario 2); owner label not chosen",
+      "cardRole": "submicro.w4.first.low",
+      "price": 7380.5,
+      "dateAz": "2026-12-02",
+      "timeAz": "00:10",
+      "basis": "UNVERIFIED",
+      "source": "Owner chat 2026-12-02 04:51-04:55 AZ; issue #475 comment 7344508235; issue #502; Submicro History row 35",
+      "sourceId": "OWNER_20261202_SUBMICRO_W4_FIRST_LOW_7380_50",
+      "decisionDate": "2026-12-02",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-02T11:55:00Z",
+      "timeSource": "ES_10M_FEED_PIVOT_WICK_LOW_CONFIRMED",
+      "labelStatus": "DUAL_SCENARIO_OWNER_TO_DECIDE",
+      "scenarioLabels": [
+        {
+          "scenario": "W4_ABC_BUILDING",
+          "wave": "W4 wave A low"
+        },
+        {
+          "scenario": "W4_COMPLETE_W5_UP",
+          "wave": "W4 low"
+        }
+      ],
+      "waveALength": 47.75,
+      "decider": {
+        "scenario1": "10m close below 7380.50 (C leg)",
+        "scenario2": "ABC down that holds above 7380.50 and turns up (owner decides)"
+      },
+      "parentDegree": "micro",
+      "parentWave": "W3",
+      "parentLabel": "Micro W3",
+      "parentConfirmed": true,
+      "loggedInSheet": [
+        {
+          "tab": "Submicro History",
+          "row": 35
+        }
+      ],
+      "note": "Owner 2026-12-02 04:51 AZ, verbatim: \"Yes confirm now there are two possibilities wave 4 and 2 need abc down\"; then \"Two options: now crest b up fibs so system know what to look for or wave 4 completed wave 5 up fibs.\" The PRICE is owner-approved; the wave label is one of two scenarios and the engine never picks one. Scenario 1 (W4 ABC building): A = 7428.25 -> 7380.50 = 47.75; B-up = A low + A x 0.382 / 0.5 / 0.618 / 0.786 / 0.9 = 7398.75 / 7404.50 / 7410.00 / 7418.00 / 7423.50; 1.0 = W3 high 7428.25. C = B high - A x 0.618 / 1.0 / 1.272 / 1.618 after B tops; C levels at or below the W1 high 7340.50 are count break zone. Scenario 2 (W4 done, W5 up): 7380.50 + W3 204.75 x 0.382 / 0.5 / 0.618 = 7458.75 / 7483.00 / 7507.00; + W1 335.25 x 0.382 / 0.5 = 7508.50 / 7548.25; cap W5 < W3 -> below 7585.25; minimum above 7428.25; W5 wave 2 must hold above 7380.50."
     }
   ],
   "supersededCounts": [

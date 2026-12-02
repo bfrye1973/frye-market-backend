@@ -262,3 +262,13 @@ Newest at the bottom. One short entry per work session.
 - Automatic W3-end proposal (Micro/Submicro, tests (a)/(b), closed bars, armed 00:00Z) → PROPOSED, Pushover behind the existing flag, owner confirm adds the W3-high anchor. Never auto-confirmed. Micro skipped while Submicro subdivides Micro W3.
 - Outputs: wave-read-inputs + Engine 6 advisory carry the stage; Engine 6 permission identical. Tests: new `engine22SubmicroW4A14.test.js`; `engine22*` same 9 failures as main.
 - Next: owner merge OK (#498 first).
+
+## 2026-12-02 — Engine 22 Manager: A15 Submicro W4 dual scenario (#502, PR #504)
+- Owner "Yes" (live): continue #502. Owner-confirmed price 7380.50 (12/02 00:10 AZ) recorded as anchor `submicro-w4-first-low`, card role `submicro.w4.first.low`, OWNER_APPROVED price with `labelStatus` DUAL_SCENARIO_OWNER_TO_DECIDE (wave label not chosen), from 11:55Z. Submicro History row 35 was already in the Master Sheet (read back, no new row).
+- The W4 card keeps the A14 view and adds both scenario maps (exact owner prices), B high from a confirmed pivot, C targets after it, decider events from closed 10m closes (persisted, point in time). wave-read-inputs carries `fibLevels.submicro.scenarios`. Engine 6 permission identical.
+- Reader change: a W4 first low with no W3 high in force is inactive for that degree (not a file error), so an owner W3_EXTENDING confirm cannot send the file to FALLBACK.
+- Tests: new `engine22SubmicroW4DualScenario.test.js` (9); `engine22*` per-file failure set identical to main (6 files). CI green.
+- No subagent spawn tool was available this run: the manager wrote the code and self-checked. The independent engine22-reviewer pass on the head SHA is still owed before the owner is asked to merge.
+- Flag for owner: a close above 7428.25 is treated as "scenario 1 broken" per the owner rule, but an expanded-flat W4 B could also exceed the W3 high.
+- Next: reviewer on PR #504 head; then owner "merge 504". No merge/deploy by Claude.
+
