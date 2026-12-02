@@ -21,10 +21,14 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 |---|---|---|---|---|
 | P1 | Defended midline + wave end = A++ (sirens) | SHORT | 1 | 001 |
 | P2 | Second-chance retest of a defended level | SHORT | 1 | 001 |
+| (candidate) | Midday balance in the bottom half under a defended midline | none yet | 1 | 002 |
+
+Candidates are watched, not yet patterns: they get recognition rules once a second example with a clear outcome shows up.
 
 | Case | Date | Zone | Status |
 |---|---|---|---|
 | 001 | 2026-12-02 | NEG 7,420.25–7,445.25 | OWNER READ, owner answers Q1–Q7 recorded (data check after 15:00 AZ) |
+| 002 | 2026-12-02 | NEG 7,420.25–7,445.25 | OWNER READ (chart through 12:49 AZ), outcome open (data check after 15:00 AZ) |
 
 ---
 
@@ -100,7 +104,7 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 - Wave A low **7,380.50** at 00:10 AZ, overnight, near the top of the lower NEG zone (7,325.25–7,378.50). Owner confirmed this is the Engine 22 anchor `submicro-w4-first-low` (Q1).
 - Wave B rallied into this zone and **ended at 7,438 on the 06:30 10m bar** ("dead nuts on", owner Q5). C started from there; the 07:50 spike is the P2 retest of the B high, not the B end.
 - Engine 18: SELL 7,428.25 "defended 3x", just below the midline. The midline 7,432.75 is the big undefended liquidity level above it.
-- **Hindsight note:** 7,438 is known as *the* B high only once later bars confirm it. Whether Engine 22 Submicro was **live** calling wave B ending by the 07:00 entry (B high bar 06:30 completes 06:40) is **UNKNOWN until the data check**. If it was not, the P1 recognition moves to the first bar at which Engine 22 did call it, and the P1 count notes that.
+- **Hindsight note:** 7,438 is known as *the* B high only once later bars confirm it. Whether Engine 22 Submicro was **live** calling wave B ending by the 07:00 entry (B high bar 06:30 completes 06:40) is **UNKNOWN until the data check**. If it was not, the P1 recognition moves to the first bar at which Engine 22 did call it, and the P1 count notes that. Note: Engine 22 A16 (#510, merged midday Dec 2) records the Submicro W4 as an **expanded flat with B 7,438.25**. That label was added after the fact, so it does not show what Engine 22 said live at 07:00.
 
 **Owner charts (5 screenshots, Dec 2; viewed only, not stored in the repo; Reader's description, rounded prices):**
 - **1h, owner wave labels:** (4) correcting as A-B-C. A is the overnight low above the lower NEG zone. B pushed into the upper NEG zone near its top. C is projected down into the lower NEG zone (7,325.25–7,378.50), roughly its upper half.
@@ -172,3 +176,50 @@ Engine 3 flipped **6 times** that morning. Engine 4 never confirmed, so no appro
 - No stop touch on either short.
 
 **Data check after 15:00 AZ (one request at a time, sanitized):** Engine 22 Submicro live state from the 06:30 bar completion to the 07:00 entry and at 07:50–08:00 (including whether the close-above-7,428.25 kill rule fired); B high time (06:30 bar); the 4 midline wicks (times, rounded highs, in prose); both entry candles (time, rounded open); lows at 07:30 and 08:20; MFE/MAE in points and R; +10/+30/+60 min; Engine 3 live and shadow calls per step; Engine 4 states. Entries are on 10m bars (owner Q6, Q7).
+
+---
+
+### Case 002: 2026-12-02, NEG 7,420.25–7,445.25 (midline 7,432.75), midday balance
+**Status:** OWNER READ (owner chart through 12:49 AZ, viewed only, not stored). Outcome open: data check after 15:00 AZ.
+**Source:** owner chart via the Engine 3 Lead, Dec 2; #446.
+**Patterns:** candidate "midday balance in the bottom half under a defended midline" (count 1). Related memory: Case 001 (P1/P2, same sellers at the same midline that morning).
+
+**Context:**
+- After Case 001, wave C held near the Engine 18 BUY 7,400 (~7,395–7,396) and price came back up.
+- Engine 22 now records the W4 as an expanded flat with B 7,438.25 (A16, #510). Whether the return into the zone fits C as still in progress or C as done is an owner question (8).
+
+**Zone memory at entry (from Case 001, same session):**
+- 4 rejected midline wicks (06:30–07:00 bars).
+- The B high 7,438 retested and rejected at 07:50.
+- Sellers defending the midline.
+- The bottom edge 7,420.25 was crossed both ways during the morning flush and return.
+
+**Zone state:** intact (re-entered from below).
+
+**Arrival:** around 10:30 AZ, one green bar from about 7,422 to about 7,433, from below, after a slow climb from the ~7,400 area (Engine 18 BUY 7,408 and 7,400 below).
+
+**Reaction (owner read; Reader chart reading, rounded):**
+- About 2 hours inside the zone, mostly 7,420–7,433: the bottom half, under the midline.
+- **Sellers capped the midline again.** Wicks to about 7,435–7,437 around 10:45–11:15 were rejected, with bodies closing back under the midline.
+- **The bottom edge 7,420.25 held.** A dip to about 7,420 around 11:45 recovered to about 7,430. Whether any body closed below 7,420.25 is for the data check.
+- After that, small bars around 7,424–7,430. Last seen at about 7,427 (12:49).
+- Session profile: POC ~7,425, VAH ~7,432 (near the midline), VAL ~7,405.
+- Volume much lighter than the morning flush.
+
+**Reader reading (not an owner rule):** this is balance: buyers defend the bottom edge, sellers defend the midline. Value is building inside the bottom half. By the zone rules, a midline pullback-and-hold long has not happened (the midline never held as support). A short needs time in the zone plus a 10m close below the midline (§7); the bodies are already below the midline, but no break of the bottom edge followed.
+
+**What Engine 3 said:**
+- Live: data check.
+- **v7 shadow missed the visit** (coordinator, Dec 2): at 12:46 it read "outside the zone" because its price input was null and its memory was empty after the deploy. A fix is in progress.
+- Zone Lab should score this visit as a v7 data-input miss, not a reading miss.
+
+**Should have said:** the zone memory was carried in from Case 001. With price inside the zone, Engine 3 should have reported "IN ZONE, bottom half, sellers capping the midline, bottom edge holding: NEUTRAL / balance, WATCH both edges". No direction until the bottom edge breaks (full-body 5m close below 7,420.25), or the midline is reclaimed and holds (pullback that holds above 7,432.75).
+
+**Outcome (after the fact):** open. How the balance resolved after 12:49, +10/+30/+60 min from the edge tests, and the session close: data check.
+
+**Questions for the owner:**
+8. After C held near 7,395–7,400 and price came back into the zone, is wave C still in progress (target the lower zone) or done?
+9. In a midday balance like this, do you want Engine 3 to stay NEUTRAL until an edge breaks or the midline is reclaimed, or is there a trade you'd take inside it (e.g. a short off the midline cap, given the morning sellers)?
+
+**Data check after 15:00 AZ:** 10:30 re-entry bar; midline wick times and highs (prose, rounded); bottom-edge tests and whether any 5m body closed below 7,420.25; how and when price left the zone; Engine 3 live and v7 shadow calls through the visit; Engine 4 states; Engine 22 Submicro state.
+
