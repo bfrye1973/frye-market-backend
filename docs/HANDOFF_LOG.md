@@ -246,3 +246,11 @@ Newest at the bottom. One short entry per work session.
 - Owner rule: a Fib level within 3 pts of the zone midline is flagged HIGH_CONFLUENCE, both in `engine26Zone.confluence` and on the level in `fibLevels`. It scans `levels` and, once A12 (#492) merges, `retracementLevels`. Research only.
 - Tests: new `engine22WaveReadE26Zone.test.js`; `engine22*` 613/9, same 9.
 - Re-review (#494): HIGH_CONFLUENCE is flagged only against an active Engine 26 zone, and each entry carries `zoneActive` / `candidateStatus`. The zone uses the same STRATEGY_ID fallback as the contract section. Stacked on #492 so the retracement confluence test is unconditional; retarget to main after #492 merges.
+
+## 2026-12-01 — Engine 22 Recorder: owner label Submicro W3 high 7428.25, W4 started
+- Owner (~17:00 AZ, "Yes"): Submicro W3 high 7428.25 (13:45 AZ, wick), W3 complete, W4 DOWN started. Recorded in `owner-anchors.json` (anchor `submicro-w3-high`, policy decision, rule note), OWNER_DECISIONS.md and STATE.md (A13).
+- W4 0.5 = 7325.875 → **7326.00** with the playbook rounding (the manager's 7325.75 was off by one tick).
+- No cardRole (no W3-high role in the reader; an unknown role would send the file to FALLBACK). Cards unchanged. W4 kill rules not registered: no alternate type for "W3 extending" / "overlap" yet.
+- Master Sheet: Submicro History row 34 appended and read back.
+- Tests: `engine22*` 616/9, same 9 as main.
+- Next: owner merge OK; follow-up for the W3-high card role, W4 card view and W4 kill-rule alternate types.

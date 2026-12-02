@@ -49,6 +49,12 @@
       "decisionDate": "2026-12-01",
       "decision": "Owner degree mapping (12/01 11:31 AZ): teal = Micro (W1 6899 -> 7314.25, W2 6982.75, W3 UP from 6982.75); red = Submicro inside Micro W3 ((0) 7005.25, (1) 7340.50, (2) 7223.50, (3) developing). Degrees nest: five Submicro waves make one Micro wave. 7223.50 is the Submicro W2 only.",
       "source": "Owner 2026-12-01 11:31 AZ via Engine 22 manager; issue #479; Micro History rows 23-26, Submicro History row 33"
+    },
+    {
+      "id": "submicro-w3-high-7428-25-w4-started",
+      "decisionDate": "2026-12-01",
+      "decision": "Owner (~17:00 AZ): Submicro W3 high 7428.25 (2026-12-01 13:45 AZ, wick); W3 complete, W4 DOWN started (inside Micro W3). W4 levels 7380.00 / 7350.00 / 7326.00; overlap line 7340.50 (W1 high); early warning 7359.25 unchanged; W5 must be shorter than 204.75. HIGH CONFLUENCE outcome: 2.50 under the Submicro 0.618 7430.75, next to Engine 26 midline 7432.75.",
+      "source": "Owner chat 2026-12-01 ~17:00 AZ; issue #475 comments 7329299316 and 7330030369; Submicro History row 34"
     }
   ],
   "anchors": [
@@ -425,6 +431,105 @@
       "status": "OWNER_APPROVED",
       "publishFromUtc": "2026-12-01T18:31:00Z",
       "source": "Owner degree mapping 2026-12-01 11:31 AZ (teal = Micro); issue #479"
+    },
+    {
+      "id": "submicro-w3-high",
+      "degree": "submicro",
+      "wave": "W3 high (W3 complete; W4 DOWN started)",
+      "price": 7428.25,
+      "dateAz": "2026-12-01",
+      "timeAz": "13:45",
+      "basis": "UNVERIFIED",
+      "source": "Owner chat 2026-12-01 ~17:00 AZ; issue #475 comments 7329299316 and 7330030369; Submicro History row 34",
+      "sourceId": "OWNER_20261201_SUBMICRO_W3_HIGH_7428_25",
+      "decisionDate": "2026-12-01",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-02T00:00:00Z",
+      "timeSource": "ES_5M_10M_FEED_PIVOT_WICK_HIGH_SCANNER_CONFIRMED_1405_AZ",
+      "w3Origin": 7223.5,
+      "w3Length": 204.75,
+      "w1Length": 335.25,
+      "w5MustBeShorterThan": 204.75,
+      "w4RetracementLevels": [
+        {
+          "key": "r236",
+          "ratio": 0.236,
+          "label": "0.236",
+          "price": 7380
+        },
+        {
+          "key": "r382",
+          "ratio": 0.382,
+          "label": "0.382",
+          "price": 7350
+        },
+        {
+          "key": "r500",
+          "ratio": 0.5,
+          "label": "0.500",
+          "price": 7326
+        }
+      ],
+      "w4OverlapLine": 7340.5,
+      "earlyWarningPrice": 7359.25,
+      "w3EndEvidence": {
+        "testA": "NOT_MET",
+        "testB": "MET",
+        "lowerHighs": [
+          {
+            "price": 7428.25,
+            "timeAz": "13:45"
+          },
+          {
+            "price": 7420.75,
+            "timeAz": "14:40"
+          },
+          {
+            "price": 7414,
+            "timeAz": "16:30"
+          }
+        ],
+        "closesBelowSwingLow": {
+          "swingLow": 7407.75,
+          "timeframe": "10m",
+          "closes": [
+            {
+              "barTimeAz": "16:00",
+              "close": 7405
+            },
+            {
+              "barTimeAz": "16:10",
+              "close": 7405
+            }
+          ]
+        },
+        "newLow": {
+          "price": 7403,
+          "barTimeAz": "16:10"
+        }
+      },
+      "confluenceOutcome": {
+        "flag": "HIGH_CONFLUENCE",
+        "fibLevel": {
+          "degree": "submicro",
+          "ratio": 0.618,
+          "price": 7430.75
+        },
+        "engine26Midline": 7432.75,
+        "pivotDistanceToFib": 2.5,
+        "note": "W3 topped 2.50 under the Submicro 0.618 level 7430.75, next to the Engine 26 zone midline 7432.75. Recorded as an outcome for the Scorer (not calibrated)."
+      },
+      "parentDegree": "micro",
+      "parentWave": "W3",
+      "parentLabel": "Micro W3",
+      "parentConfirmed": true,
+      "loggedInSheet": [
+        {
+          "tab": "Submicro History",
+          "row": 34
+        }
+      ],
+      "note": "Owner 2026-12-01 ~17:00 AZ: Submicro W3 high 7428.25 (wick, 13:45 AZ, ES 5m/10m feed pivot, scanner confirmed 14:05 AZ); W3 complete, W4 DOWN started. W3 = 204.75 from 7223.50, shorter than W1 335.25, so W5 must be shorter than 204.75. W4 retracement of 7223.50 -> 7428.25: 0.236 7380.00 / 0.382 7350.00 / 0.5 7326.00 (7325.875 rounded to 0.25 ticks). A W4 10m close below the W1 high 7340.50 (overlap) invalidates the 5-wave count (possible diagonal); a 10m close above 7428.25 means W3 is still extending. Early warning 7359.25 unchanged. W3-end test (b) met: lower highs 7428.25 > 7420.75 (14:40) > 7414.00 (16:30); 10m closes 7405.00 (16:00 bar) and 7405.00 (16:10) below swing low 7407.75; new low 7403.00 (16:10). Test (a) not met. HIGH CONFLUENCE: W3 topped 2.50 under the Submicro 0.618 7430.75, next to Engine 26 midline 7432.75. No cardRole: the cards have no W3-high role yet (follow-up)."
     }
   ],
   "supersededCounts": [
@@ -531,7 +636,7 @@
       "state": "CURRENT",
       "registeredOn": "2026-12-01",
       "registeredSource": "Owner via Engine 22 manager 2026-12-01 (armed 12:26 AZ); issue #479",
-      "note": "Kill: a closed 10m bar below 7223.50 invalidates Submicro W3. Watch levels = Submicro W2 retracement of W1 7005.25 -> 7340.50 (335.25): 0.618 = 7133.32 -> 7133.25; 0.786 = 7076.99 -> 7077.00 (0.25 tick; the manager's 7076.75 rounds to 7077.00). Structural reference 7005.25 (Submicro W1 origin)."
+      "note": "Kill: a closed 10m bar below 7223.50 invalidates Submicro W3. Watch levels = Submicro W2 retracement of W1 7005.25 -> 7340.50 (335.25): 0.618 = 7133.32 -> 7133.25; 0.786 = 7076.99 -> 7077.00 (0.25 tick; the manager's 7076.75 rounds to 7077.00). Structural reference 7005.25 (Submicro W1 origin). 2026-12-01 ~17:00 AZ: owner marked the Submicro W3 high 7428.25 and W4 DOWN started (anchor submicro-w3-high); this rule stays CURRENT because a 10m close below 7223.50 still breaks the count. The W4 kill rules (10m close above 7428.25 = W3 still extending; 10m close below 7340.50 = overlap) are not registered here: the rule schema has no alternate type for them yet (follow-up)."
     },
     {
       "id": "micro-w3-from-6982-75-20261201",
