@@ -112,6 +112,7 @@ import {
 import { buildEngine4V2Shadow } from "../logic/engine4/v2/buildEngine4V2Shadow.js";
 import { loadEngine4V2ShadowState, saveEngine4V2ShadowState } from "../logic/engine4/v2/engine4V2ShadowStore.js";
 import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6/runEngine3ShadowCycle.js";
+import { runEngine3V7Cycle, engine3V7ShadowEnabled } from "../logic/engine3/v7/runEngine3V7.js";
 import { selectEngine29ReplayContext } from "../logic/engine29/replayContextSelection.js";
 import {
   preserveEngine6CandidateIdentity,
@@ -9037,6 +9038,33 @@ patchedConfluence.context.reaction.paperScalpReaction =
       patchedConfluence.context.reaction.engine3Shadow = engine3ShadowRun.output;
     } catch (err) {
       console.error("[E3 SHADOW ERROR]", err);
+    }
+  }
+
+  // Engine 3 v7 SHADOW (Builder, issue #511, spec docs/engines/ENGINE3_REBUILD_SPEC.md):
+  // the rebuilt Engine 3 runs next to live v5 and B1. READ-ONLY diagnostic:
+  // nothing reads engine3V7 for permission; v5, Engine 4 and Engine 6 inputs are
+  // unchanged (it runs after Engine 4). No network calls; Engine 22 is read from
+  // the in-process wave strategy built earlier in this cycle; Engine 18 is not
+  // in-process (TODO in v7/location.js). Never breaks the cycle; failures go to
+  // engine3V7.health and stderr (E3 V7 prefix, max 1/min).
+  // Kill switch: ENGINE3_V7_SHADOW_ENABLED=no/false/off/0.
+  if (engine3V7ShadowEnabled(process.env)) {
+    try {
+      const engine3V7Run = runEngine3V7Cycle({
+        args: {
+          engine26LocationCandidate,
+          engine26ReactionHandoff,
+          bars1m: engine3DiagnosticBars?.oneMinute?.bars || [],
+          bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
+          evaluationTimeMs,
+          engine22WaveStrategy,
+          engine18Record: null,
+        },
+      });
+      patchedConfluence.context.reaction.engine3V7 = engine3V7Run.output;
+    } catch (err) {
+      console.error("[E3 V7 SHADOW ERROR]", err);
     }
   }
 }

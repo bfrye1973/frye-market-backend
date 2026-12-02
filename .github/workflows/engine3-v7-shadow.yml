@@ -1,0 +1,45 @@
+name: engine3-v7-shadow
+# Engine 3 v7 SHADOW (Builder, #511): the rebuilt Engine 3 per
+# docs/engines/ENGINE3_REBUILD_SPEC.md, next to live v5 and B1. Synthetic fixtures only.
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine3/v7/**"
+      - "services/core/tests/engine3V7*.js"
+      - "services/core/jobs/buildStrategySnapshot.js"
+      - "services/core/jobs/archiveEsReplaySnapshot.js"
+      - "docs/engines/ENGINE3_REBUILD_SPEC.md"
+      - ".github/workflows/engine3-v7-shadow.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Syntax
+        run: |
+          node --check jobs/buildStrategySnapshot.js
+          for file in logic/engine3/v7/*.js; do node --check "$file"; done
+      - name: v7 shadow + B1 shadow + Engine 4 v2 shadow (synthetic)
+        env:
+          ENGINE3_V7_STATE_FILE: /tmp/engine3-v7-ci.json
+          ENGINE3_SHADOW_STATE_FILE: /tmp/engine3-shadow-ci.json
+          ENGINE4_V2_SHADOW_STATE_FILE: /tmp/engine4-v2-ci.json
+        run: |
+          node --test \
+            tests/engine3V7.test.js \
+            tests/engine3ShadowB1.test.js \
+            tests/engine4V2Shadow.test.js \
+            tests/engine12Engine27ReplayPreservation.test.js

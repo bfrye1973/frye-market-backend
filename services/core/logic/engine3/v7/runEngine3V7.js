@@ -1,0 +1,258 @@
+// Engine 3 v7 (SHADOW) — orchestrator. Spec: docs/engines/ENGINE3_REBUILD_SPEC.md.
+// Runs the six parts in order every cycle and returns the spec §5 record:
+//   1 Location -> 2 Visit -> 3 Zone state -> 4 Evidence -> 5 Decision -> 6 Entry checks
+// A later part can only stop or downgrade a call. Completed bars only; no
+// lookahead (every bar must have closed at or before the evaluation instant).
+//
+// SHADOW ONLY: published as confluence.context.reaction.engine3V7. Nothing reads
+// it for permission; it never changes live v5, Engine 4, Engine 6, Engine 8 or
+// any trade. No network calls. runEngine3V7Cycle never throws; failures go to
+// `health` and to stderr ("[E3 V7 SHADOW ERROR]", max 1 line per minute).
+// Kill switch: ENGINE3_V7_SHADOW_ENABLED = no/false/off/0.
+
+import fs from "node:fs";
+import path from "node:path";
+import { ENGINE3_V7_CONFIG, ENGINE3_V7_VERSION } from "./engine3V7Config.js";
+import { readLocation, readEngine18Context } from "./location.js";
+import { trackVisit } from "./visit.js";
+import { updateZoneState } from "./zoneState.js";
+import { buildEvidence } from "./evidence.js";
+import { decide, normalizeEngine22Submicro } from "./decision.js";
+import { checkEntry } from "./entryChecks.js";
+
+export const ENGINE3_V7_SCHEMA = "engine3.v7.record.v1";
+const STATE_SCHEMA = "engine3.v7.state.v1";
+export const ENGINE3_V7_LOG_PREFIX = "[E3 V7 SHADOW ERROR]";
+const OFF = new Set(["no", "false", "off", "0"]);
+const MIN = 60000;
+
+const GUARANTEES = Object.freeze({
+  mode: "SHADOW_READ_ONLY", noPermissionCreated: true, noExecution: true, confirmationOnly: true,
+  authoritativeDownstream: false, consumedByEngine4: false, consumedByEngine6: false, v5RemainsLive: true,
+});
+
+export function engine3V7ShadowEnabled(env = process.env) {
+  const raw = env?.ENGINE3_V7_SHADOW_ENABLED;
+  return raw === undefined || raw === null || !OFF.has(String(raw).trim().toLowerCase());
+}
+
+// ---- bars -----------------------------------------------------------------
+const toNum = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
+function toStartMs(b) {
+  const t = toNum(b?.time ?? b?.t ?? b?.tSec ?? b?.startMs);
+  if (t === null || t <= 0) return null;
+  return t < 1e12 ? t * 1000 : t;
+}
+export function completedBars(bars, durMs, now, max) {
+  if (!Array.isArray(bars) || !Number.isFinite(now)) return [];
+  const byStart = new Map();
+  for (const b of bars) {
+    const s = toStartMs(b);
+    const o = toNum(b?.open), h = toNum(b?.high), l = toNum(b?.low), c = toNum(b?.close);
+    if (s === null || o === null || h === null || l === null || c === null || h < l || o > h || o < l || c > h || c < l) continue;
+    if (s + durMs > now) continue; // forming or future bar: never evidence (rule 18)
+    byStart.set(s, { startMs: s, closeTimeMs: s + durMs, open: o, high: h, low: l, close: c, volume: toNum(b?.volume ?? b?.v) });
+  }
+  return [...byStart.values()].sort((a, b) => a.startMs - b.startMs).slice(-max);
+}
+// 10m bars = clock-aligned pairs of completed 5m bars (one candle pipeline).
+export function aggregate10m(bars5m) {
+  const map = new Map();
+  for (const b of bars5m) {
+    const k = Math.floor(b.startMs / (10 * MIN)) * 10 * MIN;
+    const a = map.get(k);
+    if (!a) map.set(k, { startMs: k, closeTimeMs: k + 10 * MIN, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume, n: 1, first: b.startMs, last: b.startMs });
+    else {
+      if (b.startMs < a.first) { a.open = b.open; a.first = b.startMs; }
+      if (b.startMs > a.last) { a.close = b.close; a.last = b.startMs; }
+      a.high = Math.max(a.high, b.high); a.low = Math.min(a.low, b.low);
+      a.volume = Number.isFinite(a.volume) && Number.isFinite(b.volume) ? a.volume + b.volume : null; a.n += 1;
+    }
+  }
+  return [...map.values()].filter((a) => a.n === 2).sort((x, y) => x.startMs - y.startMs)
+    .map(({ startMs, closeTimeMs, open, high, low, close, volume }) => ({ startMs, closeTimeMs, open, high, low, close, volume }));
+}
+function asOfPrice(currentPrice, rawBars1m, now) {
+  const p = toNum(currentPrice);
+  if (p !== null && p > 0) return { price: p, source: "CURRENT_PRICE" };
+  let best = null;
+  for (const b of Array.isArray(rawBars1m) ? rawBars1m : []) {
+    const s = toStartMs(b), c = toNum(b?.close);
+    if (s !== null && c !== null && s <= now && now < s + MIN && (!best || s > best.s)) best = { s, c };
+  }
+  return best ? { price: best.c, source: "FORMING_1M_CLOSE_AS_OF" } : { price: null, source: "UNAVAILABLE" };
+}
+function sessionLabel(now) {
+  const az = new Date(now - 7 * 3600000);
+  const m = az.getUTCHours() * 60 + az.getUTCMinutes();
+  return m >= 390 && m < 510 ? "OPEN" : m >= 510 && m < 840 ? "MIDDAY" : "OVERNIGHT";
+}
+
+// ---- one pure evaluation ---------------------------------------------------
+function core(args) {
+  const config = args.config ?? ENGINE3_V7_CONFIG;
+  const now = toNum(args.evaluationTimeMs);
+  const prior = args.priorState?.schema === STATE_SCHEMA && args.priorState?.version === ENGINE3_V7_VERSION ? args.priorState : null;
+  if (now === null) return { output: emptyRecord(null, "NO_EVALUATION_TIME"), nextState: prior };
+  if (prior && now <= prior.lastEvaluatedAtMs) {
+    return { output: { ...prior.lastOutput, reasonCodes: [...(prior.lastOutput?.reasonCodes ?? []), "DUPLICATE_OR_REWOUND_EVALUATION_IGNORED"] }, nextState: prior };
+  }
+  const bars1m = completedBars(args.bars1m, MIN, now, config.input.maxBars1m);
+  const bars5m = completedBars(args.bars5m, 5 * MIN, now, config.input.maxBars5m);
+  const bars10m = aggregate10m(bars5m);
+  const asOf = asOfPrice(args.currentPrice, args.bars1m, now);
+  const price = asOf.price;
+
+  const location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, config });
+  const g = location.zone;
+  const v = trackVisit({ prior: prior?.visit, location, bars1m, now, config });
+  const zs = updateZoneState({ prior: prior?.zoneState, zone: g, bars5m, bars10m, now, config });
+  const engine22 = normalizeEngine22Submicro({ engine22Submicro: args.engine22Submicro, engine22WaveStrategy: args.engine22WaveStrategy, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, config });
+  const engine18 = readEngine18Context({ engine18Record: args.engine18Record, g, now, config });
+  const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, config });
+  const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22, engine18, bars5m, price, now, config });
+  const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, config });
+
+  const isCall = d.direction === "LONG" || d.direction === "SHORT";
+  let reason;
+  if (isCall && entry.entryOk) reason = `Decision: ${d.direction} ${d.grade} path ${d.path} (${d.subtype.toLowerCase().replace(/_/g, " ")}), held ${d.heldCycles} cycles; entry OK`;
+  else if (isCall) reason = `Entry checks: ${d.direction} ${d.grade} path ${d.path} held, entry not OK now: ${entry.blockers[0]?.text}${entry.blockers[0]?.rule ? ` (rule ${entry.blockers[0].rule})` : ""}`;
+  else reason = `${d.part}: ${d.why}`;
+  const missing = [!engine22.available && "Engine 22 unavailable", !engine18.available && "Engine 18 unavailable"].filter(Boolean);
+  if (missing.length) reason += ` [price only: ${missing.join(", ")}]`;
+
+  const output = {
+    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, ...GUARANTEES, ok: true,
+    evaluatedAt: new Date(now).toISOString(),
+    session: sessionLabel(now),
+    // spec §5 record
+    direction: d.direction,
+    grade: d.grade ?? "none",
+    entryOk: isCall && entry.entryOk ? "yes" : "no",
+    path: d.path,
+    zoneState: zs.view?.zoneState ?? null,
+    heldCycles: d.heldCycles,
+    fastFlip: isCall && d.fastFlip === true,
+    watch: d.watch,
+    reason,
+    // detail for Zone Lab
+    subtype: d.subtype,
+    heldView: d.heldView,
+    decidedBy: isCall && entry.entryOk ? "Decision" : isCall ? "Entry checks" : d.part,
+    pending: d.pending,
+    location: { source: location.source, alarm: location.alarm, alarmSource: location.alarmSource, relation: location.relation, position: location.position, priceInZoneOrBand: location.priceInZoneOrBand,
+      price, priceSource: asOf.source, zoneId: location.zoneId, candidateId: location.candidateId,
+      zone: g ? { low: g.low, high: g.high, midline: g.midline, band: g.band } : null, engine26Authorized: location.engine26Authorized, engine26WatchSide: location.engine26WatchSide },
+    visit: { active: v.view.active, visitId: v.view.visitId, number: v.view.number, startedAt: v.view.startedAtMs ? new Date(v.view.startedAtMs).toISOString() : null,
+      approachSide: v.view.approachSide, barsInVisit: v.view.barsInVisit, lastExit: v.view.lastExit },
+    zone: zs.view ? { status: zs.view.status, brk: zs.view.brk, rejection: zs.view.rejection, lastSweep: zs.view.lastSweep, defense: zs.view.defense } : null,
+    evidence: { arrival: evidence.arrival, chop: evidence.chop, blocks: evidence.blocks, rule19: evidence.rule19,
+      candidates: { LONG: evidence.candidates.LONG.map(slimCand), SHORT: evidence.candidates.SHORT.map(slimCand) }, ledger: evidence.ledger.slice(-30) },
+    grading: { conflicts: d.conflicts, notes: d.gradeNotes },
+    entry: { blockers: entry.blockers, stop: entry.stop, stopRule: "STRATEGY1_0_25PCT_BEYOND_ZONE_EDGE", scoring: entry.scoring,
+      ownerRuleEntry: entry.timing, ownerCaseStop: entry.timing?.ownerCaseStop ?? null, ownerCaseStopLabel: "OWNER_OPEN_INFORMATIONAL",
+      room: entry.room, tooLate: entry.tooLate, trend: entry.trend },
+    engine22: { available: engine22.available, reason: engine22.reason, phase: engine22.phase, wave: engine22.wave, waveEnd: engine22.waveEnd },
+    engine18: { available: engine18.available, reason: engine18.reason },
+    zoneLab: { e3: isCall && entry.entryOk ? d.direction : "NEUTRAL", direction: d.direction, grade: d.grade ?? null, entryOk: isCall && entry.entryOk, visitId: v.view.visitId, scoreable: true },
+    reasonCodes: [...v.view.reasonCodes, ...d.reasonCodes],
+    error: null,
+  };
+  const nextState = { schema: STATE_SCHEMA, version: ENGINE3_V7_VERSION, lastEvaluatedAtMs: now, visit: v.state, zoneState: zs.state, decision: d.state,
+    frozen: evidence.frozen ?? null, scoring: entry.scoring ?? prior?.scoring ?? null, engine22Seen: engine22.seen ?? {}, lastOutput: output };
+  return { output, nextState };
+}
+
+const slimCand = (c) => ({ path: c.path, subtype: c.subtype, tf: c.tf, level: c.level, anchor: c.anchor, confirmedBy: c.confirmedBy,
+  latestEvidenceAt: new Date(c.latestEvidenceCloseMs).toISOString(), facts: c.facts.map((f) => f.id) });
+
+function emptyRecord(now, status, error = null) {
+  return {
+    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, ...GUARANTEES, ok: error === null,
+    evaluatedAt: Number.isFinite(now) ? new Date(now).toISOString() : null,
+    direction: "WAIT", grade: "none", entryOk: "no", path: null, zoneState: null, heldCycles: 0, watch: { state: "NONE" },
+    reason: `Location: ${status}`, decidedBy: "Location",
+    zoneLab: { e3: "NEUTRAL", direction: "WAIT", entryOk: false, scoreable: false, unscoreableReason: status },
+    reasonCodes: [status], error,
+  };
+}
+
+export function buildEngine3V7(args = {}) {
+  try {
+    return core(args || {});
+  } catch (error) {
+    const msg = String(error?.message ?? error).slice(0, 300);
+    return { output: emptyRecord(toNum(args?.evaluationTimeMs), "V7_ERROR_CAUGHT", msg), nextState: null };
+  }
+}
+
+// ---- persistence (isolated file; never shares v5/B1/Engine 4/6 state) ------
+const defaultFile = () => process.env.ENGINE3_V7_STATE_FILE || "/var/data/replay/engine3/engine3-v7-shadow-es.json";
+export function loadEngine3V7State({ filePath = defaultFile() } = {}) {
+  try {
+    if (!fs.existsSync(filePath)) return { found: false, state: null, reasonCode: "NO_STATE" };
+    const st = JSON.parse(fs.readFileSync(filePath, "utf8"))?.state;
+    // A version change is a clean cold start, but the Engine 22 first-seen times
+    // carry over so a version bump never restarts a wave-end clock (Sentinel N4).
+    if (st?.schema === STATE_SCHEMA && st?.version !== ENGINE3_V7_VERSION) {
+      return { found: false, state: null, reasonCode: "STATE_VERSION_CHANGED", carry: { engine22Seen: st?.engine22Seen && typeof st.engine22Seen === "object" ? st.engine22Seen : {} } };
+    }
+    return st?.schema === STATE_SCHEMA && Number.isFinite(st?.lastEvaluatedAtMs)
+      ? { found: true, state: st, reasonCode: "STATE_LOADED" } : { found: false, state: null, reasonCode: "STATE_INVALID" };
+  } catch {
+    return { found: false, state: null, reasonCode: "STATE_READ_FAILED" };
+  }
+}
+export function saveEngine3V7State({ state, filePath = defaultFile() } = {}) {
+  if (state?.schema !== STATE_SCHEMA || !Number.isFinite(state?.lastEvaluatedAtMs)) return { saved: false, reasonCode: "STATE_NOT_VALID" };
+  let tmp = null;
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ state }), "utf8");
+    fs.renameSync(tmp, filePath);
+    return { saved: true, reasonCode: "STATE_SAVED" };
+  } catch {
+    if (tmp) { try { fs.unlinkSync(tmp); } catch { /* gone */ } }
+    return { saved: false, reasonCode: "STATE_SAVE_FAILED" };
+  }
+}
+
+// ---- one cycle: load -> build -> save, with health --------------------------
+let lastLoggedAtMs = null;
+export function resetEngine3V7LogLimiter() { lastLoggedAtMs = null; }
+const LOAD_OK = new Set(["STATE_LOADED", "NO_STATE", "STATE_VERSION_CHANGED"]);
+const safe = (fn, fallback) => { try { return fn(); } catch (e) { return { ...fallback, thrown: String(e?.message ?? e).slice(0, 200) }; } };
+
+export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save = saveEngine3V7State, logger = (l) => console.error(l), nowMs = Date.now() } = {}) {
+  const errors = [];
+  let output = null, health;
+  try {
+    const loaded = safe(() => load(), { found: false, state: null, reasonCode: "STATE_READ_FAILED" });
+    if (!LOAD_OK.has(loaded?.reasonCode)) errors.push(`state load: ${loaded?.reasonCode ?? "UNKNOWN"}`);
+    const run = buildEngine3V7({ ...(args || {}), priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
+    output = run?.output ?? null;
+    if (!output || output.ok !== true) errors.push(`v7: ${output?.error ?? "NO_OUTPUT"}`);
+    let saved = { saved: false, reasonCode: "NO_STATE_TO_SAVE" };
+    if (run?.nextState) {
+      saved = safe(() => save({ state: run.nextState }), { saved: false, reasonCode: "STATE_SAVE_FAILED" });
+      if (saved?.saved !== true) errors.push(`state save: ${saved?.reasonCode ?? "UNKNOWN"}`);
+    }
+    health = { ok: errors.length === 0, lastError: errors.length ? errors.join("; ").slice(0, 500) : null,
+      stateLoaded: loaded?.found === true, stateLoadReason: loaded?.reasonCode ?? null, stateSaved: saved?.saved === true, stateSaveReason: saved?.reasonCode ?? null };
+  } catch (e) {
+    errors.push(`cycle: ${String(e?.message ?? e).slice(0, 300)}`);
+    health = { ok: false, lastError: errors.join("; "), stateLoaded: false, stateLoadReason: null, stateSaved: false, stateSaveReason: null };
+  }
+  if (errors.length) {
+    try {
+      const t = Number.isFinite(nowMs) ? nowMs : Date.now();
+      if (lastLoggedAtMs === null || t - lastLoggedAtMs >= MIN || t < lastLoggedAtMs) { lastLoggedAtMs = t; logger(`${ENGINE3_V7_LOG_PREFIX} ${health.lastError}`); }
+    } catch { /* logging never breaks the cycle */ }
+  }
+  const base = output && typeof output === "object" ? output : emptyRecord(null, "V7_ERROR_CAUGHT", "no output");
+  const zoneLab = !health.ok ? { ...(base.zoneLab ?? {}), scoreable: false, unscoreableReason: "V7_HEALTH_NOT_OK" } : base.zoneLab;
+  return { output: { ...base, zoneLab, health }, health };
+}
+
+export default runEngine3V7Cycle;
