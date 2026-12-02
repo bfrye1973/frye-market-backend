@@ -1,0 +1,112 @@
+// Engine 3 v7 — Part 2: VISIT (spec §2.2, rules 2 and 3). Pure, never throws
+// (the orchestrator catches). One visit = one stay of price at ONE zone while
+// the Engine 26 location alarm is on (zone or 15% band, 10m wicks count).
+//
+// - Rule 2: alarm off (out of zone and band) ends the visit at once. Every call
+//   resets with it (the decision state is keyed by visitId); nothing is held.
+// - Rule 3: a return is a NEW visit; no direction on the first completed bar back.
+// - Visit start = start of the first completed 1m bar that touched the zone or
+//   band (else the forming minute). Bars that start before it are pre-visit
+//   price action and never visit evidence (B1/B2 Sentinel lesson).
+// - Approach side = side of the last completed 1m close outside the zone before
+//   the visit started; fixed for the visit (UNKNOWN if none).
+// - Each completed 1m bar is processed once (cursor), so re-evaluating the same
+//   unchanged candle changes nothing.
+
+import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
+
+const SCHEMA = "engine3.v7.visit.v1";
+const MIN = 60000;
+
+function sideOutside(close, g) {
+  return close > g.high ? "ABOVE" : close < g.low ? "BELOW" : null;
+}
+const touchesBand = (b, g) => b.high >= g.low - g.band && b.low <= g.high + g.band;
+
+function endVisit(s, atMs, reason) {
+  if (!s.active) return;
+  s.lastExit = { visitId: s.active.visitId, number: s.active.number, startedAtMs: s.active.startedAtMs, endedAtMs: atMs, reason };
+  s.active = null;
+}
+
+export function trackVisit({ prior = null, location = null, bars1m = [], now = null, config = ENGINE3_V7_CONFIG } = {}) {
+  const g = location?.zone ?? null;
+  const reasonCodes = [];
+  let s = prior?.schema === SCHEMA ? structuredClone(prior) : null;
+  if (!s || s.zoneKey !== (g?.key ?? null)) {
+    if (s?.active) reasonCodes.push("VISIT_ENDED_ZONE_CHANGED");
+    s = { schema: SCHEMA, zoneKey: g?.key ?? null, lastProcessedCloseMs: null, lastOutsideSide: null, lastBarCloseMs: null, visitCount: 0, active: null, lastExit: s?.lastExit ?? null };
+  }
+  if (!g || !Number.isFinite(now)) {
+    return { state: s, view: viewOf(s, bars1m, now, 0, null, reasonCodes, config) };
+  }
+
+  const all = bars1m.filter((b) => b.closeTimeMs <= now);
+  const cold = s.lastProcessedCloseMs === null;
+  let fresh = cold ? all.slice(-config.input.initialLookbackBars1m) : all.filter((b) => b.closeTimeMs > s.lastProcessedCloseMs);
+  if (cold && fresh.length && all.length > fresh.length) {
+    // Seed the approach side from the completed bars before the lookback window.
+    for (const b of all.slice(0, all.length - fresh.length)) { const o = sideOutside(b.close, g); if (o) s.lastOutsideSide = o; }
+  }
+  if (fresh.length > config.input.maxNewBarsPerCycle) { fresh = fresh.slice(-config.input.maxNewBarsPerCycle); reasonCodes.push("NEW_BARS_TRUNCATED_TO_BOUND"); }
+
+  const alarmOn = location.alarm === "AT_ZONE" || location.alarm === "NEAR_ZONE";
+  let startBar = null, approachAtStart = null;
+  for (const b of fresh) {
+    if (s.active && b.startMs - s.active.lastBarCloseMs > config.visit.sessionGapMs) { endVisit(s, s.active.lastBarCloseMs, "SESSION_GAP"); reasonCodes.push("VISIT_ENDED_SESSION_GAP"); }
+    if (!s.active && alarmOn && !startBar && touchesBand(b, g)) { startBar = b; approachAtStart = s.lastOutsideSide; }
+    if (s.active) s.active.lastBarCloseMs = b.closeTimeMs;
+    if (startBar && b.startMs >= startBar.startMs) {
+      // bars of the new visit are processed below once it opens
+    } else {
+      const o = sideOutside(b.close, g); if (o) s.lastOutsideSide = o;
+    }
+    s.lastBarCloseMs = b.closeTimeMs;
+    s.lastProcessedCloseMs = b.closeTimeMs;
+  }
+  if (s.active && s.lastBarCloseMs !== null && now - s.lastBarCloseMs > config.visit.sessionGapMs) { endVisit(s, s.lastBarCloseMs, "SESSION_GAP"); reasonCodes.push("VISIT_ENDED_SESSION_GAP"); }
+
+  if (s.active && !alarmOn) {
+    endVisit(s, now, "LEFT_ZONE_AND_BAND");
+    reasonCodes.push("VISIT_ENDED_LEFT_ZONE_AND_BAND");
+  }
+  if (!s.active && alarmOn) {
+    const startedAtMs = startBar ? startBar.startMs : Math.floor(now / MIN) * MIN;
+    const rel = location.relation === "ABOVE_ZONE" ? "ABOVE" : location.relation === "BELOW_ZONE" ? "BELOW" : null;
+    const approachSide = (startBar ? approachAtStart : s.lastOutsideSide) ?? rel ?? "UNKNOWN";
+    s.visitCount += 1;
+    s.active = {
+      visitId: `${s.zoneKey}|${new Date(startedAtMs).toISOString()}`,
+      number: s.visitCount,
+      startedAtMs,
+      approachSide,
+      lastBarCloseMs: s.lastBarCloseMs ?? startedAtMs,
+    };
+    reasonCodes.push("VISIT_STARTED");
+  }
+  // Outside a visit the approach-side memory keeps following completed closes.
+  if (!s.active) for (const b of fresh) { const o = sideOutside(b.close, g); if (o) s.lastOutsideSide = o; }
+  return { state: s, view: viewOf(s, all, now, fresh.length, fresh.at(-1)?.closeTimeMs ?? null, reasonCodes, config) };
+}
+
+function viewOf(s, bars, now, newBars, newBarCloseMs, reasonCodes, config) {
+  const a = s.active;
+  const barsInVisit = a ? bars.filter((b) => b.startMs >= a.startedAtMs && b.closeTimeMs <= now).length : 0;
+  return {
+    active: Boolean(a),
+    visitId: a?.visitId ?? null,
+    number: a?.number ?? null,
+    isReentry: Boolean(a && a.number > 1),
+    startedAtMs: a?.startedAtMs ?? null,
+    approachSide: a?.approachSide ?? null,
+    barsInVisit,
+    timeInVisitMs: a && Number.isFinite(now) ? Math.max(0, now - a.startedAtMs) : 0,
+    firstBarBack: Boolean(a) && barsInVisit < config.visit.minCompleted1mBarsBeforeDirection,
+    newBars,
+    newBarCloseMs,
+    lastExit: s.lastExit,
+    reasonCodes,
+  };
+}
+
+export default trackVisit;
