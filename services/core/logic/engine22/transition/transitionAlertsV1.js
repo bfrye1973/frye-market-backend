@@ -29,7 +29,7 @@ export function confirmIssueUrl(transition, {repoUrl = DEFAULT_REPO_URL} = {}) {
   const title = `E22 transition ${transition.id}`;
   const body = [
     `${ISSUE_BODY_MARKER} ${transition.id}`,
-    `${transition.kind === "NESTING" ? "Completed" : "Broke"}: ${transition.invalidation.rule} (${transition.invalidation.barStartAz}, ${p2(transition.invalidation.closePrice)})`,
+    `${transition.kind === "NESTING" ? "Completed" : transition.kind === "W3_END" ? "Test passed" : "Broke"}: ${transition.invalidation.rule} (${transition.invalidation.barStartAz}, ${p2(transition.invalidation.closePrice)})`,
     `Proposed: ${transition.alternate.label}`,
     "Reply with one comment: confirm or reject",
   ].join("\n");
@@ -46,17 +46,22 @@ export function buildTransitionAlert(transition, cards = {}, opts = {}) {
   const levelLines = transition.degrees.map(d => {
     const alt = cards?.[d]?.proposedAlternate;
     const targets = Array.isArray(alt?.levels) && alt.levels.length ? alt.levels.map(l => p2(l.price)).join(" / ") : "n/a";
-    const what = alt?.kind === "NESTING" ? `${alt.activeWave} levels` : alt?.alternateType === "W2_EXTENDING" ? "W2 support watch" : alt?.alternateType === "COUNT_INVALID" ? "levels" : "W3 targets";
+    const what = alt?.kind === "NESTING" ? `${alt.activeWave} levels` : alt?.kind === "W3_END" ? "W4 levels" : alt?.alternateType === "W2_EXTENDING" ? "W2 support watch"
+      : alt?.alternateType === "W3_EXTENDING" ? "next levels" : alt?.alternateType === "COUNT_INVALID" ? "levels" : "W3 targets";
     return `${d.charAt(0).toUpperCase() + d.slice(1)} ${what}: ${targets}`;
   });
+  const w3End = transition.kind === "W3_END";
   const message = [
-    `${degrees}: owner count broken.`,
-    transition.kind === "NESTING"
+    w3End ? `${degrees}: W3 end test passed.` : `${degrees}: owner count broken.`,
+    w3End
+      ? `Test: ${inv.rule}; W3 high ${p2(inv.closePrice)} (${inv.barStartAz} bar), seen ${azHm(Date.parse(inv.observedAtUtc))} AZ.`
+      : transition.kind === "NESTING"
       ? `Completed: ${inv.rule} (Submicro W5 end ${p2(inv.closePrice)} at ${inv.barStartAz}).`
       : `Broke: ${inv.rule}, close ${p2(inv.closePrice)} on the ${inv.barStartAz} bar (closed ${azHm(Date.parse(inv.observedAtUtc))} AZ).`,
     `Proposed: ${transition.alternate.label}.`,
     transition.kind === "NESTING"
       ? `Nesting rule: 5 Submicro waves make 1 Micro wave. Micro ${transition.alternate.completedWave} ${p2(transition.alternate.waveStart?.price)} -> ${p2(transition.alternate.waveEnd?.price)}.`
+      : w3End ? `Hard floor (W1 high) ${p2(transition.alternate.structuralReference)}: W4 must not close below.`
       : transition.alternate.w2Low
         ? `W2 low ${p2(transition.alternate.w2Low?.price)}; early warning ${p2(transition.alternate.earlyWarningPrice)}.`
         : `Structural reference ${p2(transition.alternate.structuralReference)}.`,
@@ -64,7 +69,7 @@ export function buildTransitionAlert(transition, cards = {}, opts = {}) {
     "Needs your confirm. Open the link, submit the issue, then comment confirm or reject.",
     "Research only, not a trade signal.",
   ].join("\n");
-  const title = transition.kind === "NESTING" ? `Engine 22: ${degrees} wave complete?` : `Engine 22: ${degrees} count broken`;
+  const title = transition.kind === "NESTING" ? `Engine 22: ${degrees} wave complete?` : w3End ? `Engine 22: ${degrees} W3 end proposed` : `Engine 22: ${degrees} count broken`;
   return {title, message, url: confirmIssueUrl(transition, opts)};
 }
 

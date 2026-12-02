@@ -8,6 +8,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, PRICE_MIN, PRICE_MAX} from "../anchors/readOwnerAnchorsV1.js";
+import {evaluateW3EndTestV1, makeW3EndTransition, W3_END_KIND} from "./evaluateW3EndProposalV1.js";
+import {buildW4RetracementLevelsV1, COUNT_BREAK_ZONE_LABEL} from "../wave/buildOwnerNov29LowerDegreeResearchV1.js";
 
 export const OWNER_TRANSITIONS_SCHEMA = "engine22.ownerTransitions.v1";
 export const TRANSITION_STATES = Object.freeze(["CURRENT", "PROPOSED_PENDING_OWNER", "CONFIRMED"]);
@@ -19,7 +21,13 @@ export const KILL_RULE_TYPES = Object.freeze(["CLOSE_ABOVE", "CLOSE_BELOW"]);
 //   owner's support watch levels; a confirm ends the degree's current W2-low slice.
 // COUNT_INVALID: the owner count is invalid; back to a structural reference for a recount. A confirm
 //   records the decision only (the owner marks the recount).
-export const ALTERNATE_TYPES = Object.freeze(["W2_COMPLETE_W3_UP", "W2_EXTENDING", "COUNT_INVALID"]);
+// W3_EXTENDING (A14): the owner W3 high was not the end; W3 is still extending. Shows the next
+//   extension levels; a confirm ends the degree's current W3-high slice (card back to W3 UP).
+export const ALTERNATE_TYPES = Object.freeze(["W2_COMPLETE_W3_UP", "W2_EXTENDING", "COUNT_INVALID", "W3_EXTENDING"]);
+// A14: optional per-rule watch label shown on the card while the rule watches (owner: "KILL RULE ARMED").
+export const KILL_RULE_ARMED_LABEL = "KILL RULE ARMED";
+// A14: automatic W3-end proposals are armed from this time (same moment as the W4 kill rules).
+export const W3_END_PROPOSALS_FROM_UTC = "2026-12-02T00:00:00Z";
 // Owner rule 2026-12-01 11:25 AZ: degrees nest; five Submicro waves make one Micro wave.
 export const NESTING_RULE = "FIVE_SUBMICRO_WAVES_MAKE_ONE_MICRO_WAVE";
 export const nestingRuleId = parentWave => `nest-submicro-w5-micro-${String(parentWave).toLowerCase()}`;
@@ -76,7 +84,9 @@ export function validateTransitionRules(rules) {
       if (a.watchLevels !== undefined && !(Array.isArray(a.watchLevels) && a.watchLevels.length <= 8 &&
         a.watchLevels.every(l => l && typeof l.key === "string" && /^[a-z0-9]+$/i.test(l.key) && typeof l.label === "string" && okPrice(l.price)))) e.push("ALTERNATE_WATCH_LEVELS_INVALID");
       if (a.type === "W2_EXTENDING" && !r.degrees.every(d => r.countAnchorIds && typeof r.countAnchorIds[d] === "string")) e.push("W2_EXTENDING_NEEDS_COUNT_ANCHOR");
+      if (a.type === "W3_EXTENDING" && !r.degrees.every(d => r.countAnchorIds && typeof r.countAnchorIds[d] === "string")) e.push("W3_EXTENDING_NEEDS_COUNT_ANCHOR");
     }
+    if (r.watchLabel !== undefined && r.watchLabel !== KILL_RULE_ARMED_LABEL) e.push("WATCH_LABEL_INVALID");
     if (e.length) { errors.push(...e.map(x => `${at}:${x}`)); return; }
     ids.add(r.id);
     ok.push(r);
@@ -217,9 +227,35 @@ function nestingAlternateCard(transition) {
     noExecution: true, noPermissionCreated: true,
   };
 }
-function alternateCard(transition, w1Length) {
+// A14: W3-end proposal -> W4 DOWN view (proposed): W4 retracement of W2 low -> proposed W3 high, overlap floor.
+function w3EndAlternateCard(transition, card) {
+  const a = transition.alternate, hi = a.w3High.price, w2 = card?.w2Low?.price, floor = card?.w1?.high?.price ?? null;
+  const levels = Number.isFinite(w2) ? (buildW4RetracementLevelsV1({w2Low: w2, w3High: hi, overlapLine: floor}) ?? []) : [];
+  return {
+    label: PROPOSED_LABEL, transitionId: transition.id, ownerConfirmRequired: true, confirmed: false,
+    alternateLabel: a.label, alternateType: a.type, kind: W3_END_KIND, invalidation: transition.invalidation,
+    activeWave: "W4", direction: "DOWN", stage: "W4_DOWN_PROPOSED_PENDING_OWNER",
+    w3High: {...a.w3High}, w2Low: null,
+    levels: levels.map(l => ({...l, levelType: "W4_DOWN_RETRACEMENT_PROPOSED", ownerConfirmRequired: true})),
+    hardFloor: floor === null ? null : {price: floor, label: "W1 high: W4 must not close below", rule: "W4_MUST_NOT_OVERLAP_W1"},
+    countBreakZone: floor === null ? null : {atOrBelow: floor, label: COUNT_BREAK_ZONE_LABEL},
+    structuralReference: floor, earlyWarning: null,
+    noExecution: true, noPermissionCreated: true,
+  };
+}
+function alternateCard(transition, w1Length, card = null) {
   if (transition.kind === "NESTING") return nestingAlternateCard(transition);
+  if (transition.kind === W3_END_KIND) return w3EndAlternateCard(transition, card);
   const at = transition.alternate;
+  if (at.type === "W3_EXTENDING") return {
+    label: PROPOSED_LABEL, transitionId: transition.id, ownerConfirmRequired: true, confirmed: false,
+    alternateLabel: at.label, alternateType: at.type, invalidation: transition.invalidation,
+    activeWave: "W3", direction: "UP", stage: "W3_EXTENDING_PROPOSED_PENDING_OWNER", w2Low: null,
+    levels: (at.watchLevels ?? []).map(l => ({key: l.key, ratio: Number.isFinite(l.ratio) ? l.ratio : null, label: l.label, price: l.price,
+      status: "WATCH", provisional: true, levelType: "W3_EXTENSION_NEXT_PROPOSED", notWaveEnding: true, ownerConfirmRequired: true})),
+    structuralReference: at.structuralReference ?? null, earlyWarning: null,
+    noExecution: true, noPermissionCreated: true,
+  };
   if (at.type === "W2_EXTENDING" || at.type === "COUNT_INVALID") return {
     label: PROPOSED_LABEL, transitionId: transition.id, ownerConfirmRequired: true, confirmed: false,
     alternateLabel: at.label, alternateType: at.type, invalidation: transition.invalidation,
@@ -284,6 +320,9 @@ export function evaluateOwnerTransitionsV1({rules = [], bars10m = [], evaluation
     const covers = rule.degrees.filter(d => idMatch(rule.countAnchorIds, d, currentCountIds));
     if (!covers.length) continue;
     for (const d of covers) if (!degrees[d].watching) degrees[d] = {...degrees[d], watching: true, watchStatus: "WATCHING", watchRuleId: rule.id};
+    // A14: rules that carry a watch label list every armed kill rule on the degree (older rules: unchanged output).
+    if (rule.watchLabel) for (const d of covers) degrees[d] = {...degrees[d], watchLabel: rule.watchLabel,
+      armedRules: [...(degrees[d].armedRules ?? []), {ruleId: rule.id, rule: killRuleText(rule.killRule), alternateType: rule.alternate.type, alternateLabel: rule.alternate.label}]};
     // H1: one transition per rule = the earliest kill seen (found in the bars or stored before).
     const found = findKillBar(rule, bars10m, now);
     const fromBars = found ? makeTransition(rule, found) : null;
@@ -311,7 +350,7 @@ export function evaluateOwnerTransitionsV1({rules = [], bars10m = [], evaluation
 
 // Snapshot layer: adds `ownerTransitions` and per-degree `transitionState` on the Nov 29
 // Micro/Submicro cards. Input is never mutated. Never throws.
-export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [], evaluationTimeMs = null, storePath = null, ownerAnchors = null} = {}) {
+export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [], bars5m = [], evaluationTimeMs = null, storePath = null, ownerAnchors = null} = {}) {
   try {
     if (!currentWavelength || typeof currentWavelength !== "object") return currentWavelength;
     const anchors = ownerAnchors ?? getOwnerAnchors();
@@ -319,7 +358,9 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
     const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
     // Anchors in force at the evaluation time (point in time), incl. the W2 low that defines each count.
     const card = typeof anchors?.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(now) : (anchors?.cardAnchors ?? {});
-    const currentCountIds = Object.fromEntries(LOWER_DEGREES.map(d => [d, card[`${d}.w2.low`]?.anchorId ?? null]));
+    // A14: while an owner W3 high is in force, the degree's count is the W3-high count (W4 kill rules);
+    // the rules registered on the W2-low count no longer watch it.
+    const currentCountIds = Object.fromEntries(LOWER_DEGREES.map(d => [d, card[`${d}.w3.high`]?.anchorId ?? card[`${d}.w2.low`]?.anchorId ?? null]));
     const result = evaluateOwnerTransitionsV1({rules, bars10m, evaluationTimeMs: now, storePath, currentCountIds});
     result.currentCountIds = currentCountIds;
     const root = structuredClone(currentWavelength);
@@ -342,6 +383,33 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
         result.degrees.micro = {...result.degrees.micro, transitionState: "PROPOSED_PENDING_OWNER", transitionId: t.id, ruleId: t.ruleId, kind: "NESTING"};
       }
     }
+    // A14: automatic W3-end proposal (owner confirms; never auto-confirmed). Only for a degree whose card
+    // is still W3_UP_DEVELOPING (no owner W3 high in force) and that has no other proposal pending.
+    const nov29In = root.ownerNov29LowerDegree;
+    const w3EndDecisions = Array.isArray(anchors?.document?.w3EndDecisions) ? anchors.document.w3EndDecisions : [];
+    // Armed from W3_END_PROPOSALS_FROM_UTC (A14); earlier evaluations are unchanged (byte-identical).
+    const w3EndArmed = now >= Date.parse(W3_END_PROPOSALS_FROM_UTC);
+    if (w3EndArmed) result.w3EndChecks = {};
+    if (w3EndArmed && nov29In && typeof nov29In === "object") for (const d of LOWER_DEGREES) {
+      const c = nov29In[d];
+      if (c?.stage !== "W3_UP_DEVELOPING") continue;
+      if (result.degrees[d].transitionState === "PROPOSED_PENDING_OWNER") { result.w3EndChecks[d] = {status: "SKIPPED", reason: "OTHER_PROPOSAL_PENDING"}; continue; }
+      // Nesting (5 Submicro = 1 Micro): while a Submicro sequence subdivides Micro W3, Micro W3 cannot end.
+      const sub = nov29In.submicro;
+      if (d === "micro" && sub?.parentDegree === "micro" && sub?.parentWave === "W3" && sub?.parentConfirmed === true) {
+        result.w3EndChecks[d] = {status: "SKIPPED", reason: "NESTED_SUBMICRO_SEQUENCE_INSIDE_MICRO_W3"}; continue;
+      }
+      const test = evaluateW3EndTestV1({card: c, bars10m, bars5m, evaluationTimeMs: now});
+      const {h, observedAtMs, ...shown} = test;
+      result.w3EndChecks[d] = shown;
+      if (test.status !== "MET") continue;
+      const t = makeW3EndTransition(d, c, test);
+      const decided = w3EndDecisions.find(x => x?.transitionId === t.id && Number.isFinite(isoMs(x.decidedAtUtc)) && isoMs(x.decidedAtUtc) <= now);
+      if (decided) { result.w3EndChecks[d].decision = decided.state; continue; }
+      t.transitionState = "PROPOSED_PENDING_OWNER";
+      result.transitions.push(t);
+      result.degrees[d] = {...result.degrees[d], transitionState: "PROPOSED_PENDING_OWNER", transitionId: t.id, ruleId: t.ruleId, kind: W3_END_KIND};
+    }
     root.ownerTransitions = result;
     const nov29 = root.ownerNov29LowerDegree;
     if (nov29 && typeof nov29 === "object") {
@@ -353,11 +421,12 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
         card.transitionId = s.transitionId;
         card.watching = s.watching;
         card.watchStatus = s.watchStatus;
+        if (s.watchLabel) { card.watchLabel = s.watchLabel; card.armedRules = s.armedRules; }
         if (s.transitionState === "PROPOSED_PENDING_OWNER") {
           const t = result.transitions.find(x => x.id === s.transitionId);
-          card.ownerCountStatus = "INVALIDATED";
+          card.ownerCountStatus = t.kind === W3_END_KIND ? "W3_END_PROPOSED" : "INVALIDATED";
           card.invalidation = t.invalidation;
-          card.proposedAlternate = alternateCard(t, Number(card.w1?.length));
+          card.proposedAlternate = alternateCard(t, Number(card.w1?.length), card);
         } else {
           card.ownerCountStatus = "CURRENT";
           card.proposedAlternate = null;

@@ -26,13 +26,25 @@ const ROLES_NEEDING_LABEL = ["primary.structuralReference", "intermediate.struct
 // W3 UP while one is in force. Only an OWNER_APPROVED current one is active and checked; one with any
 // other status (CANDIDATE, REJECTED, ...) is ignored for that degree only: that card keeps the W2 view
 // and the rest of the file still loads (A11 review M2).
-export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro.sequence.origin", "submicro.w5.end"];
+export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro.sequence.origin", "submicro.w5.end", "micro.w3.high", "submicro.w3.high", "micro.w4.first.low", "submicro.w4.first.low"];
+// A14 (owner 2026-12-01 ~17:00 AZ): an owner-marked W3 high (W3 complete, W4 DOWN started). Optional,
+// point in time from publishFromUtc. Fail closed: it must sit above the degree's W2 low in force and
+// come after it in time; otherwise the file falls back (the cards never show a W4 off a bad anchor).
+export const W3_HIGH_ROLES = ["micro.w3.high", "submicro.w3.high"];
+// A15 (owner 2026-12-02 04:51-04:55 AZ, issue #502): first confirmed W4 low. The owner approved the PRICE
+// but not the wave label: it is EITHER W4 wave A (W4 ABC still building) OR the W4 low (W5 up). The card
+// shows both scenarios; the engine never picks one. Optional, point in time from publishFromUtc. Fail
+// closed: the degree's W3 high must be in force; the low must be below it, above the W1 high (a W4 below
+// the W1 high overlaps W1) and after it in time.
+export const W4_FIRST_LOW_ROLES = ["micro.w4.first.low", "submicro.w4.first.low"];
 // Owner rule 2026-12-01: degrees nest; five Submicro waves make one Micro wave (A11 Part 2).
 // submicro.sequence.origin: a new Submicro W1 starts at the start of the Micro wave it subdivides.
 // submicro.w5.end: owner-marked end of that Submicro W5 -> the transition engine proposes the next
 // Micro wave to the owner. Neither is set in the live file yet.
 export const NEST_PARENT = Object.freeze({submicro: "micro", micro: "minor"});
 const W2_ROLES = [["micro.w2.low", "micro.w1.low", "micro.w1.high"], ["submicro.w2.low", "submicro.w1.low", "submicro.w1.high"]];
+const W3_ROLES = [["micro.w3.high", "micro.w2.low"], ["submicro.w3.high", "submicro.w2.low"]];
+const W4_ROLES = [["micro.w4.first.low", "micro.w3.high", "micro.w1.high"], ["submicro.w4.first.low", "submicro.w3.high", "submicro.w1.high"]];
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?Z$/;
 
 // Built-in fallback: the same owner values as the file, with the same point-in-time slices, so a
@@ -41,7 +53,10 @@ const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?Z$/;
 // - 12/01 17:54Z: Micro/Submicro W2 complete at 7223.50, W3 UP (issue #479).
 // - 12/01 18:31Z: owner degree mapping. Micro W1 6899 -> 7314.25, W2 6982.75, W3 UP (targets 1.0 /
 //   1.618 / 2.618). 7223.50 is the Submicro W2 inside Micro W3 (parent "Micro W3").
-const MAP_UTC = "2026-12-01T18:31:00Z", W3_UTC = "2026-12-01T17:54:00Z";
+// - 12/02 00:00Z (A14): owner Submicro W3 high 7428.25 (12/01 13:45 AZ); W3 complete, W4 DOWN.
+const MAP_UTC = "2026-12-01T18:31:00Z", W3_UTC = "2026-12-01T17:54:00Z", W4_UTC = "2026-12-02T00:00:00Z";
+// - 12/02 11:55Z (A15): owner Submicro W4 first low 7380.50 (12/02 00:10 AZ); dual scenario (W4 A or W4 low).
+const W4_LOW_UTC = "2026-12-02T11:55:00Z";
 const FALLBACK_ANCHORS = Object.freeze([
   {cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
   {cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
@@ -56,6 +71,9 @@ const FALLBACK_ANCHORS = Object.freeze([
     parentDegree: "minor", parentWave: null, parentLabel: "Minor (owner to confirm)", parentConfirmed: false, sourceId: "OWNER_20261201_MICRO_W2_6982_75_MAPPING", publishFromUtc: MAP_UTC},
   {cardRole: "submicro.w2.low", price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: 7359.25, decisionDate: "2026-12-01", supersededCountId: "submicro-micro-w2-expanded-flat", sourceId: "OWNER_20261201_SUBMICRO_W2_COMPLETE_7223_50", publishFromUtc: W3_UTC,
     parentDegree: "micro", parentWave: "W3", parentLabel: "Micro W3", parentConfirmed: true, parentFromUtc: MAP_UTC},
+  {cardRole: "submicro.w3.high", price: 7428.25, dateAz: "2026-12-01", timeAz: "13:45", decisionDate: "2026-12-01", sourceId: "OWNER_20261201_SUBMICRO_W3_HIGH_7428_25", publishFromUtc: W4_UTC},
+  {cardRole: "submicro.w4.first.low", price: 7380.5, dateAz: "2026-12-02", timeAz: "00:10", decisionDate: "2026-12-02", labelStatus: "DUAL_SCENARIO_OWNER_TO_DECIDE",
+    sourceId: "OWNER_20261202_SUBMICRO_W4_FIRST_LOW_7380_50", publishFromUtc: W4_LOW_UTC},
 ]);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -199,6 +217,8 @@ function checkRoleAnchor(role, a, errors) {
   // submicro.w5.end is checked by the transition engine (validateW5EndV1): a bad one disables only
   // the nesting transition, never the whole file (review M4).
   if (role === "submicro.w5.end") return;
+  if (W3_HIGH_ROLES.includes(role)) return checkW3High(role, a, errors);
+  if (W4_FIRST_LOW_ROLES.includes(role)) return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W4_LOW");
   // Completed W2 low.
   const w2At = parseOwnerAnchorAzTimeV1(a.dateAz, a.timeAz);
   if (!w2At.timeValid) errors.push(`CARD_ROLE_TIME_MISSING:${role}`);
@@ -210,6 +230,17 @@ function checkRoleAnchor(role, a, errors) {
   const r = a.w3TargetRatios;
   if (r !== undefined && !(Array.isArray(r) && r.length >= 1 && r.length <= 6 && r.every((x, i) => typeof x === "number" && x >= 1 && x <= 5 && (i === 0 || x > r[i - 1])))) errors.push(`W3_TARGET_RATIOS_INVALID:${role}`);
   if (a.parentFromUtc !== undefined && !Number.isFinite(isoMs(a.parentFromUtc))) errors.push(`PARENT_FROM_INVALID:${role}`);
+}
+// A14: owner W3 high. Needs a valid AZ time and a publish time at or after it. Its relation to the W2
+// low (above it, after it) is checked at every slice boundary in checkCrossRoles.
+function checkW3High(role, a, errors) { return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W3_HIGH"); }
+// Shared by the W3-high and W4-first-low roles: valid AZ time, publish time at or after the pivot.
+function checkPointRole(role, a, errors, earlyCode) {
+  const at = parseOwnerAnchorAzTimeV1(a.dateAz, a.timeAz);
+  if (!at.timeValid) errors.push(`CARD_ROLE_TIME_MISSING:${role}`);
+  const from = isoMs(a.publishFromUtc);
+  if (!Number.isFinite(from)) errors.push(`PUBLISH_FROM_INVALID:${role}`);
+  else if (at.timeValid && from < at.ms) errors.push(`${earlyCode}:${role}`);
 }
 function checkSequenceOrigin(r, seq, errors) {
   if (seq.parentDegree !== NEST_PARENT.submicro || !/^W[1-5]$/.test(String(seq.parentWave ?? ""))) errors.push(`SEQUENCE_PARENT_INVALID:${r}`);
@@ -238,11 +269,32 @@ function checkCrossRoles(at, errors) {
     const w2At = parseOwnerAnchorAzTimeV1(w2.dateAz, w2.timeAz), highAt = high ? parseOwnerAnchorAzTimeV1(high.dateAz, high.timeAz) : null;
     if (w2At.timeValid && highAt?.timeValid && !(w2At.ms > highAt.ms)) errors.push(`W2_NOT_AFTER_W1_HIGH:${w2Role}`);
   }
+  // A14 hard rule: a W3 high needs the degree's W2 low in force, above it in price and after it in time.
+  for (const [w3Role, w2Role] of W3_ROLES) {
+    const w3 = at[w3Role], w2 = at[w2Role];
+    if (!w3) continue;
+    if (!w2) { errors.push(`W3_HIGH_WITHOUT_W2_LOW:${w3Role}`); continue; }
+    if (!(typeof w3.price === "number" && typeof w2.price === "number" && w3.price > w2.price)) errors.push(`W3_HIGH_NOT_ABOVE_W2_LOW:${w3Role}`);
+    const w3At = parseOwnerAnchorAzTimeV1(w3.dateAz, w3.timeAz), w2At = parseOwnerAnchorAzTimeV1(w2.dateAz, w2.timeAz);
+    if (!(w3At.timeValid && w2At.timeValid && w3At.ms > w2At.ms)) errors.push(`W3_HIGH_NOT_AFTER_W2_LOW:${w3Role}`);
+  }
+  // A15 hard rules: a W4 low must sit below the W3 high, above the W1 high (no overlap) and after the W3 high.
+  // Without a W3 high in force the W4 low is inactive for that degree only (cardViews drops it), like the
+  // sequence origin (M2): an owner W3_EXTENDING confirm that ends the W3-high slice must not send the whole
+  // file to FALLBACK.
+  for (const [w4Role, w3Role, w1HighRole] of W4_ROLES) {
+    const w4 = at[w4Role], w3 = at[w3Role], w1h = at[w1HighRole];
+    if (!w4 || !w3) continue;
+    if (!(typeof w4.price === "number" && typeof w3.price === "number" && w4.price < w3.price)) errors.push(`W4_LOW_NOT_BELOW_W3_HIGH:${w4Role}`);
+    if (!(w1h && typeof w1h.price === "number" && w4.price > w1h.price)) errors.push(`W4_LOW_OVERLAPS_W1:${w4Role}`);
+    const w4At = parseOwnerAnchorAzTimeV1(w4.dateAz, w4.timeAz), w3At = parseOwnerAnchorAzTimeV1(w3.dateAz, w3.timeAz);
+    if (!(w4At.timeValid && w3At.timeValid && w4At.ms > w3At.ms)) errors.push(`W4_LOW_NOT_AFTER_W3_HIGH:${w4Role}`);
+  }
 }
 
 const CARD_KEYS_OPTIONAL = ["earlyWarningPrice", "publishFromUtc", "decisionDate", "replacesAnchor", "supersededCountId", "w3TargetRatios",
   "activeWave", "direction", "parentWaveStart",
-  "parentDegree", "parentWave", "parentLabel", "parentConfirmed", "parentFromUtc"];
+  "parentDegree", "parentWave", "parentLabel", "parentConfirmed", "parentFromUtc", "labelStatus"];
 function cardOf(a) {
   return Object.freeze({
     price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null, label: a.label ?? null,
@@ -269,6 +321,8 @@ function cardViews(anchors) {
       const sel = selectAt(byRole, key);
       // A Submicro sequence inside Micro W3 needs a Micro W2 low in force (M2: else inactive).
       if (sel["submicro.sequence.origin"]?.parentWave === "W3" && !sel["micro.w2.low"]) delete sel["submicro.sequence.origin"];
+      // A15: a W4 first low needs its degree's W3 high in force (else inactive; no scenario view).
+      for (const [w4Role, w3Role] of W4_ROLES) if (sel[w4Role] && !sel[w3Role]) delete sel[w4Role];
       memo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, cardOf(a)]))));
     }
     return memo.get(key);

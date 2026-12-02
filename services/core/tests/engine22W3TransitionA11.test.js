@@ -209,12 +209,12 @@ test("point-in-time slices are validated; a non-approved W2 low is ignored for t
     const card = lower(LATER, l);
     assert.equal(card.micro.stage, "W2_DOWN_DEVELOPING_NOT_COMPLETE", status); // W1 6899 -> 7314.25, W2 not set
     assert.equal(card.micro.w1.low.price, 6899, status);
-    assert.equal(card.submicro.stage, "W3_UP_DEVELOPING", status);
+    assert.equal(card.submicro.stage, lower(LATER).submicro.stage, status); // Submicro unaffected (W4 DOWN from 12/02 00:00Z, A14)
     assert.equal(lower(AFTER, l).micro.w2Low.price, 7223.5, status); // the 17:54Z slice is history, still in force then
   }
 });
 
-test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-33): no duplicate rows", async () => {
+test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-35): no duplicate rows", async () => {
   const {planSheetSync} = await import("../scripts/engine22SheetRowsFromAnchors.js");
   // Synthetic copies of the row shapes the owner appended on 12/01.
   const ex = {
@@ -235,6 +235,10 @@ test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-33): no duplicate ro
       ["2026-12-01 OWNER DECISION", "W2 expanded flat — INVALIDATED", "2026-12-01", "9:00", "7415.5", "UNVERIFIED / SUPERSEDED · flat invalidated."],
       ["2026-12-01 OWNER DECISION", "W2 ending low (W2 complete)", "2026-11-27", "8:00", "7223.5", "UNVERIFIED / OWNER_APPROVED · Submicro W2."],
       ["2026-12-01 OWNER DECISION (MAPPING)", "Submicro inside Micro W3 — W3 developing", "2026-12-01", "11:31", "—", "UNVERIFIED / OWNER_APPROVED · mapping."],
+      // Row 34 (owner 12/01 ~17:00 AZ): Submicro W3 high, written by the Recorder from the anchor.
+      ["2026-12-01 OWNER DECISION", "W3 high (W3 complete; W4 DOWN started)", "2026-12-01", "13:45", "7428.25", "UNVERIFIED / OWNER_APPROVED · W3 high. · anchor submicro-w3-high"],
+      // Row 35 (owner 12/02 04:51-04:55 AZ, A15): Submicro W4 first low 7380.50, dual scenario (price approved, label open).
+      ["2026-12-02 OWNER DECISION (DUAL SCENARIO)", "W4 first low: W4 wave A low OR W4 low (two scenarios)", "2026-12-02", "0:10", "7380.5", "UNVERIFIED / OWNER_APPROVED (price) · two scenarios. · anchor submicro-w4-first-low"],
     ]},
   };
   const lower2 = fileDoc.anchors.filter(a => ["micro", "submicro"].includes(a.degree));
@@ -243,5 +247,5 @@ test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-33): no duplicate ro
   assert.deepEqual(plan.mismatches, []);
   assert.deepEqual(plan.skipped.map(s => [s.anchorId, s.sheetRow]).sort(), [
     ["micro-w1-high", 26], ["micro-w1-high-7314-25", 24], ["micro-w1-low", 26], ["micro-w1-low-6899", 23], ["micro-w2-low", 26],
-    ["micro-w2-low-6982-75", 25], ["submicro-w2-flat-a-low", 31], ["submicro-w2-flat-b-high", 31], ["submicro-w2-low", 32]].sort());
+    ["micro-w2-low-6982-75", 25], ["submicro-w2-flat-a-low", 31], ["submicro-w2-flat-b-high", 31], ["submicro-w2-low", 32], ["submicro-w3-high", 34], ["submicro-w4-first-low", 35]].sort());
 });

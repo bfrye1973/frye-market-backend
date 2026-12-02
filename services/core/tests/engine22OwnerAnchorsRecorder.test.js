@@ -223,7 +223,7 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
   assert.equal(parsed.ok, true);
   assert.equal(parsed.noGoogleWrite, true);
   assert.deepEqual(parsed.rows.map(r => r.anchorId), ["micro-w1-low", "micro-w1-high", "submicro-w2-flat-a-low", "submicro-w2-flat-b-high", "micro-w2-low", "submicro-w2-low",
-    "micro-w1-low-6899", "micro-w1-high-7314-25", "micro-w2-low-6982-75"]); // no Sheet read given: every 12/01 change is proposed
+    "micro-w1-low-6899", "micro-w1-high-7314-25", "micro-w2-low-6982-75", "submicro-w3-high", "submicro-w4-first-low"]); // no Sheet read given: every 12/01-12/02 change is proposed
   assert.deepEqual(parsed.skipped, []);
   // Submicro W2 low sits on the same date/time/price as the superseded flat A low (same point,
   // new label + status): reported for review, and still appended as its own row.
@@ -466,4 +466,40 @@ test("B high 01:00 with priceToConfirm syncs (not blocked) and a bad flag type f
   const loaded = loadOwnerAnchors({filePath: writeTmp("bad-price-flag.json", JSON.stringify(d))});
   assert.equal(loaded.source, ANCHOR_SOURCE_FALLBACK);
   assert.ok(loaded.errors.some(e => e.endsWith(":PRICE_TO_CONFIRM_NOT_BOOLEAN")));
+});
+
+test("owner 12/01 ~17:00 AZ: Submicro W3 high 7428.25, W4 started; card role submicro.w3.high from 12/02 00:00Z (A14)", () => {
+  const loaded = loadOwnerAnchors();
+  assert.equal(loaded.source, ANCHOR_SOURCE_FILE);
+  const a = loaded.anchors.find(x => x.id === "submicro-w3-high");
+  assert.equal(a.status, "OWNER_APPROVED");
+  assert.equal(a.degree, "submicro");
+  assert.equal(a.price, 7428.25);
+  assert.deepEqual([a.dateAz, a.timeAz, a.parentLabel], ["2026-12-01", "13:45", "Micro W3"]);
+  // A14: card role submicro.w3.high (optional role, point in time from publishFromUtc 2026-12-02T00:00Z).
+  assert.equal(a.cardRole, "submicro.w3.high");
+  assert.equal(a.publishFromUtc, "2026-12-02T00:00:00Z");
+  // Facts: W3 length, W5 cap, W4 retracement map rounded with the playbook rule.
+  const round = v => Math.round(v / 0.25) * 0.25;
+  const w3 = a.price - a.w3Origin;
+  assert.equal(w3, 204.75);
+  assert.ok(w3 < a.w1Length);
+  assert.equal(a.w5MustBeShorterThan, w3);
+  for (const l of a.w4RetracementLevels) assert.equal(l.price, round(a.price - w3 * l.ratio));
+  assert.deepEqual(a.w4RetracementLevels.map(l => l.price), [7380, 7350, 7326]); // 0.5 = 7325.875 -> 7326.00
+  assert.equal(a.w4OverlapLine, 7340.5);
+  assert.equal(a.earlyWarningPrice, 7359.25);
+  assert.equal(a.confluenceOutcome.flag, "HIGH_CONFLUENCE");
+  assert.equal(a.confluenceOutcome.fibLevel.price - a.price, a.confluenceOutcome.pivotDistanceToFib);
+  // The W2 low stays; before 00:00Z no W3-high role is in force (earlier cards unchanged).
+  assert.equal(loaded.cardAnchors["submicro.w2.low"].price, 7223.5);
+  assert.equal(loaded.cardAnchors["submicro.w3.high"].price, 7428.25);
+  assert.ok(!Object.keys(loaded.cardAnchorsAt(Date.parse("2026-12-01T23:59:59Z"))).some(r => r.includes("w3")));
+  // Sheet: logged in Submicro History row 34, so the sync plan skips it when that row is read back.
+  const row = anchorToRow(a);
+  const rows = Array(33).fill(null).map(() => ["x", "x", "x", "x", "x", "x"]);
+  rows.push(row.values);
+  const plan = planSheetSync([a], {existingRowsByTab: {"Submicro History": rows}});
+  assert.deepEqual(plan.rows, []);
+  assert.deepEqual(plan.skipped, [{anchorId: "submicro-w3-high", reason: "LOGGED_IN_SHEET", tab: "Submicro History", sheetRow: 34}]);
 });

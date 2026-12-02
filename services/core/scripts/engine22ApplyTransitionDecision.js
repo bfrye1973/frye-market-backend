@@ -13,6 +13,7 @@ import {fileURLToPath} from "node:url";
 import {resolve} from "node:path";
 import {validateOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE, parseOwnerAnchorAzTimeV1} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
 import {validateTransitionRules, transitionIdOf, nestingRuleId} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
+import {parseW3EndRuleId, W3_END_RULE_PREFIX} from "../logic/engine22/transition/evaluateW3EndProposalV1.js";
 
 export const OWNER_LOGIN = "bfrye1973";
 export const OWNER_MERGE_LABEL = "owner-merge";
@@ -50,6 +51,7 @@ export function applyTransitionDecision(input, {transitionId, decision, decidedA
   const [ruleId, barIso] = transitionId.split("@");
   const barMs = Date.parse(barIso);
   if (ruleId.startsWith("nest-")) return applyNestingDecision(doc, {ruleId, barMs, transitionId, decision, decidedAtMs, issueNumber});
+  if (ruleId.startsWith(W3_END_RULE_PREFIX)) return applyW3EndDecision(doc, {ruleId, barMs, transitionId, decision, decidedAtMs, issueNumber});
   const rule = (doc.transitionRules ?? []).find(r => r.id === ruleId);
   if (!rule) return {ok: false, errors: ["RULE_NOT_FOUND"]};
   if (validateTransitionRules([rule]).errors.length) return {ok: false, errors: ["RULE_INVALID"]};
@@ -69,6 +71,17 @@ export function applyTransitionDecision(input, {transitionId, decision, decidedA
     // decision (card back to W2 developing from then on). COUNT_INVALID: decision recorded only; the
     // owner marks the recount. Earlier slices and card roles are never changed.
     for (const degree of rule.degrees) {
+      if (rule.alternate.type === "W3_EXTENDING") {
+        // A14: the owner W3 high was not the end -> its CURRENT slice ends at the decision (card back to W3 UP).
+        const prev = doc.anchors.find(a => a.cardRole === `${degree}.w3.high` && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED");
+        if (!prev || prev.id !== rule.countAnchorIds?.[degree]) { errors.push(`COUNT_ANCHOR_NOT_CURRENT:${degree}`); continue; }
+        prev.status = "SUPERSEDED";
+        prev.supersededFromUtc = decidedIso;
+        prev.supersededBy = rule.id;
+        prev.supersededOn = day;
+        prev.supersededReason = `Owner confirmed transition ${transitionId}: ${rule.alternate.label}.`;
+        changed.push(prev.id);
+      }
       if (rule.alternate.type === "W2_EXTENDING") {
         const prev = doc.anchors.find(a => a.cardRole === `${degree}.w2.low` && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED");
         if (!prev || prev.id !== rule.countAnchorIds?.[degree]) { errors.push(`COUNT_ANCHOR_NOT_CURRENT:${degree}`); continue; }
@@ -80,7 +93,10 @@ export function applyTransitionDecision(input, {transitionId, decision, decidedA
         changed.push(prev.id);
       }
     }
-    rule.resultAnchorIds = Object.fromEntries(rule.degrees.map(d => [d, rule.alternate.type === "W2_EXTENDING" ? null : (rule.countAnchorIds?.[d] ?? null)]));
+    // W3_EXTENDING: the count shown after the decision is the W2-low count again.
+    const w2Current = d => doc.anchors.find(a => a.cardRole === `${d}.w2.low` && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED")?.id ?? null;
+    rule.resultAnchorIds = Object.fromEntries(rule.degrees.map(d => [d, rule.alternate.type === "W2_EXTENDING" ? null
+      : rule.alternate.type === "W3_EXTENDING" ? w2Current(d) : (rule.countAnchorIds?.[d] ?? null)]));
   }
   if (decision === "confirm" && rule.alternate.type === "W2_COMPLETE_W3_UP") {
     const alt = rule.alternate;
@@ -163,6 +179,37 @@ function applyNestingDecision(doc, {ruleId, barMs, transitionId, decision, decid
       price: end.price, dateAz: end.dateAz, timeAz: end.timeAz, basis: "UNVERIFIED", source,
       sourceId: `OWNER_${day.replaceAll("-", "")}_MICRO_${wave}_END_${priceId(end.price)}`, decisionDate: day, status: "OWNER_APPROVED",
       transitionId, note: `Owner confirmed: Micro ${wave} complete (nesting rule). Next Micro wave anchors to be marked by the owner.`});
+    changed.push(id);
+  }
+  doc.updatedAz = day;
+  const errors = [...validateOwnerAnchors(doc).errors, ...validateTransitionRules(doc.transitionRules).errors];
+  if (errors.length) return {ok: false, errors};
+  return {ok: true, doc, errors: [], summary: {ruleId, transitionId, decision, state: decision === "confirm" ? "CONFIRMED" : "REJECTED", decidedOn: day, changedAnchors: changed}};
+}
+
+// A14: automatic W3-end proposal (id w3-end-<degree>-<price>@<bar start>). Confirm: record the decision
+// and add the owner W3-high anchor (card role <degree>.w3.high, from the decision on; time = the 10m bar
+// start of the high, AZ). Reject: record the decision only (that proposal is not shown again).
+function applyW3EndDecision(doc, {ruleId, barMs, transitionId, decision, decidedAtMs, issueNumber}) {
+  const parsed = parseW3EndRuleId(ruleId);
+  if (!parsed || !Number.isFinite(barMs) || transitionIdOf(ruleId, barMs) !== transitionId || barMs > decidedAtMs) return {ok: false, errors: ["TRANSITION_BAR_INVALID"]};
+  doc.w3EndDecisions = Array.isArray(doc.w3EndDecisions) ? doc.w3EndDecisions : [];
+  if (doc.w3EndDecisions.some(d => d.transitionId === transitionId)) return {ok: false, errors: ["W3_END_ALREADY_DECIDED"]};
+  const {degree, price} = parsed, role = `${degree}.w3.high`;
+  if (doc.anchors.some(a => a.cardRole === role && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED")) return {ok: false, errors: ["W3_HIGH_ALREADY_MARKED"]};
+  const day = azDate(decidedAtMs), decidedIso = new Date(decidedAtMs).toISOString();
+  const source = `Owner ${decision} ${day}; issue #${issueNumber ?? "?"}; transition ${transitionId}`;
+  doc.w3EndDecisions.push({transitionId, state: decision === "confirm" ? "CONFIRMED" : "REJECTED", decidedOn: day, decidedAtUtc: decidedIso, decisionSource: source});
+  const changed = [];
+  if (decision === "confirm") {
+    const az = new Date(barMs - AZ_OFFSET_MS).toISOString();
+    const id = `${degree}-w3-high-${day}`;
+    if (doc.anchors.some(a => a.id === id)) return {ok: false, errors: [`ANCHOR_EXISTS:${id}`]};
+    doc.anchors.push({id, degree, wave: "W3 high (W3 complete; W4 DOWN started)", cardRole: role, price,
+      dateAz: az.slice(0, 10), timeAz: az.slice(11, 16), basis: "UNVERIFIED", source,
+      sourceId: `OWNER_${day.replaceAll("-", "")}_${degree.toUpperCase()}_W3_HIGH_${priceId(price)}`, decisionDate: day, status: "OWNER_APPROVED",
+      publishFromUtc: decidedIso, transitionId,
+      note: `Owner confirmed the automatic W3-end proposal ${transitionId}: W3 complete at ${price.toFixed(2)}, W4 DOWN. Time = start of the 10m bar that made the high.`});
     changed.push(id);
   }
   doc.updatedAz = day;

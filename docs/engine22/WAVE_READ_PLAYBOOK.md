@@ -66,6 +66,26 @@ Worked example (12/01 counts):
 
 In the read, name the nearest level above and below price, and say which near level (0.382 / 0.5 / 0.618) price is testing.
 
+## W4 after an owner W3 high (owner 2026-12-01, A14)
+When the owner marks a W3 high (anchor card role `<degree>.w3.high`, from its `publishFromUtc`), the card switches to **W4 DOWN developing** (`stage: W4_DOWN_DEVELOPING`), headline e.g. "SUBMICRO W4 DOWN — W3 COMPLETE AT 7428.25 (OWNER 12/01)".
+- **W4 retracement** of W2 low → W3 high, same Fib engine and rounding: 0.236 / 0.382 (primary), 0.5 (secondary), 0.618 (reference). Submicro: **7380.00 / 7350.00 / 7326.00 / 7301.75**. TOUCHED only when a **closed** 10m bar's LOW reaches it, counting from the W3-high time (no live quote).
+- **Overlap line = W1 high** (Submicro 7340.50), the hard floor: "W1 high: W4 must not close below". Every level at or below it is tagged "BELOW W1 HIGH: COUNT BREAK ZONE" (Submicro 7326.00, 7301.75).
+- Early warning (Submicro 7359.25) is inside the normal W4 zone.
+- If W3 < W1, W5 must be shorter than W3 (Submicro: shorter than 204.75).
+- W5 targets come after the owner confirms the W4 low ("W5 projection after W4 low confirmed").
+- The W3 map (extension + locked W2 retracement) stays on the card as collapsed history (`w3History`) with its touches.
+- Kill rules (KILL RULE ARMED, from 2026-12-02T00:00Z): 10m close below 7340.50 → alternate COUNT_INVALID "W4 overlapped W1: 5-wave count invalid, possible diagonal"; 10m close above 7428.25 → alternate W3_EXTENDING "W3 not complete: extending" (next 7430.75 / 7558.75). They replace the old 7223.50 rule.
+
+## W4 dual scenario from an owner W4 first low (owner 2026-12-02, A15)
+When the owner confirms a first W4 low as a price but leaves the wave label open (anchor card role `<degree>.w4.first.low`, `labelStatus: DUAL_SCENARIO_OWNER_TO_DECIDE`, from its `publishFromUtc`; Submicro 7380.50 at 12/02 00:10 AZ, from 11:55Z), the W4 card keeps the A14 view (stage, headline, W4 retracement, overlap floor, kill rules) and adds `scenarios` with both maps. Labels: SCENARIO / owner-confirmed point; never trade permission; not probabilities. The engine never picks a scenario.
+- **Scenario 1, W4 ABC building** (low = W4 wave A; A = W3 high − low = 47.75). B-up = low + A × 0.382 / 0.5 / 0.618 / 0.786 / 0.9 = **7398.75 / 7404.50 / 7410.00 / 7418.00 / 7423.50**; 1.0 = W3 high 7428.25 (B cannot exceed it; W3_EXTENDING kill rule unchanged). B high = highest confirmed wick swing high (2 closed 10m bars each side) after the low bar and below the W3 high; locked at the first 10m close below the low. C targets only after it: B high − A × 0.618 / 1.0 / 1.272 / 1.618; levels at or below the W1 high 7340.50 are COUNT BREAK ZONE.
+- **Scenario 2, W4 done, W5 up** (low = W4 low). W5 = low + W3 204.75 × 0.382 / 0.5 / 0.618 = **7458.75 / 7483.00 / 7507.00** and + W1 335.25 × 0.382 / 0.5 = **7508.50 / 7548.25**. Cap: W5 shorter than W3 (below 7585.25; levels at or above dropped). Minimum: above 7428.25 (truncation). W5 wave 2 must hold above 7380.50.
+- **Touches:** closed 10m bars only that start after the owner low's bar (no live quote). B-up and W5 on highs, C on lows from bars after the B-high bar.
+- **Decider** (closed 10m closes, visible from the bar close, persisted in the touch store): close below the low → `SCENARIO_1_C_LEG` (scenario 2 broken); close above the W3 high → `SCENARIO_1_BROKEN_OWNER_TO_DECIDE` (W5 minimum met); both → `BOTH_BROKEN_OWNER_TO_RECOUNT`. An ABC down that holds above the low and turns up is scenario 2, but only the owner decides it.
+- Rounding `Math.round(v/0.25)*0.25`. Published in wave-read-inputs as `fibLevels.<degree>.scenarios`.
+
+**Automatic W3-end proposal (A14).** While a Micro/Submicro card is still W3 UP (no owner W3 high), each snapshot runs the W3-end test on closed bars: (a) a close at or below high − 10% of W1 within 3 closed bars of the high (5m when available), or (b) a 10m close below the latest confirmed swing low after the high, followed by a confirmed lower swing high. When it passes, the card shows "W3 END PROPOSED <price> — W4 DOWN (needs owner confirm)" as a PROPOSED alternate (A11 path, Pushover behind the same flag, owner confirm/reject Action). It is never auto-confirmed. Micro W3 is not proposed while a Submicro sequence subdivides it (nesting). Armed from 2026-12-02T00:00Z.
+
 ## Rules
 - List every valid count; never pick silently. Never label from screenshots alone if feed data exists.
 - Scores are not probabilities until calibrated (`NOT CALIBRATED`).

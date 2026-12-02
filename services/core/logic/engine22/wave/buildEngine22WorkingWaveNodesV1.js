@@ -151,8 +151,10 @@ function nov29W3Model(currentWavelength,degree){
   if(!w||w.degree!==degree||w.noExecution!==true)return null;
   // Nested sequence (owner rule 12/01: 5 Submicro = 1 Micro): the new W1 origin inside the parent wave.
   const seq=w.sequenceOrigin&&["W1_UP_DEVELOPING","W1_DOWN_DEVELOPING"].includes(w.stage);
-  if(w.stage!=="W3_UP_DEVELOPING"&&!seq)return null;
-  const modelVersion=NOV29_SCHEMA+"."+degree+(seq?".sequence."+String(w.parentLabel||"").replace(/\s+/g,""):".w3Up");
+  // A14: a W4 DOWN card (owner W3 high) adds the W3 High node (own model version, from its publish time).
+  const w4=w.stage==="W4_DOWN_DEVELOPING";
+  if(w.stage!=="W3_UP_DEVELOPING"&&!seq&&!w4)return null;
+  const modelVersion=NOV29_SCHEMA+"."+degree+(seq?".sequence."+String(w.parentLabel||"").replace(/\s+/g,""):w4?".w4Down":".w3Up");
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
   // Published nodes stay inside the wave-history journal contract (review H2): waveCompletionConfirmed
   // is always false and lifecycle DEVELOPING. From the owner mapping slice on (parent fields come from
@@ -161,7 +163,8 @@ function nov29W3Model(currentWavelength,degree){
   const mapped=typeof w.parentLabel==="string";
   const specs=seq
     ?[["sequenceOrigin","W1 origin (inside "+w.parentLabel+")",w.sequenceOrigin]]
-    :[["w1Low","W1 Low",w.w1?.low],["w1High","W1 High",w.w1?.high],["w2Low",mapped?"W2 Low":"W2 Low (W2 complete)",w.w2Low]];
+    :[["w1Low","W1 Low",w.w1?.low],["w1High","W1 High",w.w1?.high],["w2Low",mapped?"W2 Low":"W2 Low (W2 complete)",w.w2Low],
+      ...(w4?[["w3High","W3 High",w.w3High]]:[])];
   const anchors=specs
     .flatMap(([key,label,p])=>{
       const at=azPoint(p);
@@ -191,15 +194,16 @@ function nov29ProposedModel(currentWavelength,degree){
   const w=root?.schema===NOV29_SCHEMA&&root.noExecution===true?root[degree]:null;
   const alt=w?.transitionState==="PROPOSED_PENDING_OWNER"?w.proposedAlternate:null;
   const nesting=alt?.kind==="NESTING";
-  const at=azPoint(nesting?alt?.completedWave?.end:alt?.w2Low);
+  const w3End=alt?.kind==="W3_END";
+  const at=azPoint(nesting?alt?.completedWave?.end:w3End?alt?.w3High:alt?.w2Low);
   if(!alt||!at||alt.noExecution!==true)return null;
   const modelVersion=NOV29_SCHEMA+"."+degree+".proposedAlternate";
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
   const node={
     nodeId:"node-"+sha([degree,modelVersion,"w2Low",alt.transitionId]).slice(0,24),
     waveId:"wave-"+sha([degree,modelVersion,alt.transitionId]).slice(0,24),
-    countId:alt.transitionId,modelVersion,degree,sourcePath,anchorField:nesting?"proposedAlternate.completedWave.end":"proposedAlternate.w2Low",
-    label:(nesting?alt.completedWave.wave+" end":"W2 Low")+" — ALTERNATE PROPOSED, needs owner confirm",
+    countId:alt.transitionId,modelVersion,degree,sourcePath,anchorField:nesting?"proposedAlternate.completedWave.end":w3End?"proposedAlternate.w3High":"proposedAlternate.w2Low",
+    label:(nesting?alt.completedWave.wave+" end":w3End?"W3 High":"W2 Low")+" — ALTERNATE PROPOSED, needs owner confirm",
     price:at.price,marketAtUtc:at.marketAtUtc,ownerArizonaTime:at.ownerArizonaTime,
     sourceRevision:sha([at.price,at.marketAtUtc,alt.transitionId]),
     approvalStatus:"RESEARCH",lifecycle:"PROPOSED_PENDING_OWNER",transitionState:"PROPOSED_PENDING_OWNER",

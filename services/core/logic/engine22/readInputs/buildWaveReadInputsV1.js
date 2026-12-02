@@ -151,7 +151,47 @@ const lvl = l => ({
   status: ["TOUCHED", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW"].includes(l?.status) ? l.status : "WATCH",
   ...(l?.touchPhase ? { touchPhase: l.touchPhase } : {}),
   levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
+  // A14 W4 retracement: priority and the count-break zone tag (only on levels that carry them).
+  ...(l?.priority ? { priority: l.priority } : {}),
+  ...(l?.countBreakZone === true ? { countBreakZone: true, zoneLabel: l.zoneLabel ?? null } : {}),
 });
+// A14: W4 DOWN developing card (owner W3 high): headline, W3 high/length, hard floor, rule note, next step and
+// the W3 map kept as history. Only on W4 cards, so earlier outputs are unchanged.
+const w4Block = model => model?.stage !== "W4_DOWN_DEVELOPING" ? {} : {
+  headline: model.headline ?? null, w3High: model.w3High ?? null, w3Length: num(model.w3?.length),
+  hardFloor: model.hardFloor ? { price: num(model.hardFloor.price), label: model.hardFloor.label ?? null } : null,
+  countBreakZone: model.countBreakZone ? { atOrBelow: num(model.countBreakZone.atOrBelow), label: model.countBreakZone.label ?? null } : null,
+  earlyWarningLabel: model.earlyWarningLabel ?? null, ruleNote: model.ruleNote ?? null, w5MaxLength: num(model.w5MaxLength),
+  next: model.next ? { status: model.next.status ?? null, label: model.next.label ?? null } : null,
+  w3History: model.w3History ? { collapsed: true, levels: arr(model.w3History.levels).map(lvl), retracementLevels: arr(model.w3History.retracementLevels).map(lvl) } : null,
+};
+// A15: dual scenario from the owner W4 first low (both maps, B high, C targets, decider). Only on cards that
+// carry it, so earlier outputs are unchanged. SCENARIO maps: never trade permission, not probabilities.
+const sLvl = l => ({ ...lvl(l), ...(l?.basis ? { basis: l.basis } : {}) });
+const scenarioBlock = model => {
+  const s = model?.scenarios;
+  if (!s || typeof s !== "object") return {};
+  const s1 = s.w4AbcBuilding ?? {}, s2 = s.w4CompleteW5Up ?? {};
+  return { scenarioHeadline: model.scenarioHeadline ?? null,
+    w4FirstLow: model.w4FirstLow ? { price: num(model.w4FirstLow.price), dateAz: model.w4FirstLow.dateAz ?? null, timeAz: model.w4FirstLow.timeAz ?? null,
+      labelStatus: model.w4FirstLow.labelStatus ?? null } : null,
+    scenarios: {
+      label: s.label ?? null, labelStatus: s.labelStatus ?? null, ownerChosenScenario: s.ownerChosenScenario ?? null, fromUtc: s.fromUtc ?? null,
+      touchesEvaluatedAt: s.touchesEvaluatedAt ?? null,
+      decider: { status: s.decider?.status ?? null,
+        rules: arr(s.decider?.rules).map(r => ({ id: r?.id ?? null, price: num(r?.price), rule: r?.rule ?? null })),
+        events: arr(s.decider?.events).map(e => ({ id: e?.id ?? null, barStartUtc: e?.barStartUtc ?? null, close: num(e?.close), observedAtUtc: e?.observedAtUtc ?? null, effect: e?.effect ?? null })) },
+      w4AbcBuilding: { scenario: s1.scenario ?? null, status: s1.status ?? null, waveLabel: s1.waveLabel ?? null, label: s1.label ?? null,
+        waveA: s1.waveA ? { high: num(s1.waveA.high), low: num(s1.waveA.low), length: num(s1.waveA.length) } : null,
+        bUpLevels: arr(s1.bUpLevels).map(sLvl), bCeiling: s1.bCeiling ? { price: num(s1.bCeiling.price), label: s1.bCeiling.label ?? null, killRule: s1.bCeiling.killRule ?? null } : null,
+        bHigh: s1.bHigh ? { price: num(s1.bHigh.price), barStartUtc: s1.bHigh.barStartUtc ?? null, confirmedAtUtc: s1.bHigh.confirmedAtUtc ?? null, locked: s1.bHigh.locked === true } : null,
+        cTargets: { status: s1.cTargets?.status ?? null, levels: arr(s1.cTargets?.levels).map(sLvl) },
+        floor: num(s1.floor?.price), countBreakZone: num(s1.countBreakZone?.atOrBelow) },
+      w4CompleteW5Up: { scenario: s2.scenario ?? null, status: s2.status ?? null, waveLabel: s2.waveLabel ?? null, label: s2.label ?? null,
+        w5Levels: arr(s2.w5Levels).map(sLvl), capBelow: num(s2.cap?.below), minimumAbove: num(s2.minimum?.above), w5Wave2Floor: num(s2.w5Wave2Floor?.price) },
+      noExecution: true, noPermissionCreated: true, notProbabilities: true,
+    } };
+};
 function ladder(degree, model) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
@@ -163,17 +203,22 @@ function ladder(degree, model) {
     w1: model.w1 ? { low: model.w1.low ?? null, high: model.w1.high ?? null } : null,
     ...(model.w2Low ? { w2Low: model.w2Low, structuralReference: num(model.structuralReference), earlyWarning: num(model.earlyWarning) } : {}),
     ...(model.transitionState ? { transitionState: model.transitionState, transitionId: model.transitionId ?? null,
-      watching: model.watching === true, watchStatus: model.watchStatus ?? null, ownerCountStatus: model.ownerCountStatus ?? null } : {}),
+      watching: model.watching === true, watchStatus: model.watchStatus ?? null, ownerCountStatus: model.ownerCountStatus ?? null,
+      ...(model.watchLabel ? { watchLabel: model.watchLabel, armedRules: arr(model.armedRules).map(r => ({ ruleId: r?.ruleId ?? null, rule: r?.rule ?? null, alternateType: r?.alternateType ?? null, alternateLabel: r?.alternateLabel ?? null })) } : {}) } : {}),
     ...(model.confirmedAlternate ? { confirmedAlternate: { alternateType: model.confirmedAlternate.alternateType ?? null, label: model.confirmedAlternate.label ?? null,
       decidedOn: model.confirmedAlternate.decidedOn ?? null, structuralReference: num(model.confirmedAlternate.structuralReference),
       recountPending: model.confirmedAlternate.recountPending === true,
       watchLevels: arr(model.confirmedAlternate.watchLevels).map(l => ({ key: l?.key ?? null, price: num(l?.price) })) } } : {}),
     ...(model.proposedAlternate ? { proposedAlternate: { label: model.proposedAlternate.label ?? null, alternateLabel: model.proposedAlternate.alternateLabel ?? null,
       w2Low: model.proposedAlternate.w2Low ?? null, earlyWarning: num(model.proposedAlternate.earlyWarning),
-      levels: arr(model.proposedAlternate.levels).map(l => ({ key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price) })) } } : {}),
+      levels: arr(model.proposedAlternate.levels).map(l => ({ key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price) })),
+      ...(model.proposedAlternate.w3High ? { w3High: model.proposedAlternate.w3High, stage: model.proposedAlternate.stage ?? null } : {}),
+      ...(model.proposedAlternate.alternateType === "W3_EXTENDING" ? { alternateType: "W3_EXTENDING", stage: model.proposedAlternate.stage ?? null } : {}) } } : {}),
     ...(model.originLowCandidate ? { originLow: model.originLowCandidate } : {}),
     ...(model.priorCorrectionHigh ? { priorCorrectionHigh: model.priorCorrectionHigh } : {}),
     fibMethod: model.fibMethod ?? null, touchesEvaluatedAt: model.touchesEvaluatedAt ?? null,
+    ...w4Block(model),
+    ...scenarioBlock(model),
     levels: model.levels.map(lvl),
     // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),
@@ -267,10 +312,13 @@ function candidateEvents({ scanner, fib, engine18, closed10m, owner, transitions
   for (const t of arr(transitions?.transitions)) {
     const ms = Date.parse(t?.invalidation?.observedAtUtc);
     if (typeof t?.id !== "string" || !Number.isFinite(ms)) continue;
-    out.push({ id: `OWNER_INVALIDATED:${t.id}`, ms, type: "OWNER_COUNT_INVALIDATED", transitionId: t.id, degrees: arr(t.degrees),
+    // A14: an automatic W3-end proposal breaks no count: proposal event only (with the proposed W3 high).
+    const w3End = t.kind === "W3_END";
+    if (!w3End) out.push({ id: `OWNER_INVALIDATED:${t.id}`, ms, type: "OWNER_COUNT_INVALIDATED", transitionId: t.id, degrees: arr(t.degrees),
       ownerCount: t.ownerCount ?? null, rule: t.invalidation.rule ?? null, closePrice: num(t.invalidation.closePrice), barStart: t.invalidation.barStartUtc ?? null });
     out.push({ id: `TRANSITION_PROPOSED:${t.id}`, ms, type: "TRANSITION_PROPOSED", transitionId: t.id, degrees: arr(t.degrees),
-      transitionState: "PROPOSED_PENDING_OWNER", alternate: t.alternate?.label ?? null, w2Low: num(t.alternate?.w2Low?.price) });
+      transitionState: "PROPOSED_PENDING_OWNER", alternate: t.alternate?.label ?? null, w2Low: num(t.alternate?.w2Low?.price),
+      ...(w3End ? { kind: "W3_END", w3High: num(t.alternate?.w3High?.price), rule: t.invalidation?.rule ?? null } : {}) });
   }
   const confirmedIds = new Set();
   for (const [degree, d] of Object.entries(transitions?.degrees ?? {})) {

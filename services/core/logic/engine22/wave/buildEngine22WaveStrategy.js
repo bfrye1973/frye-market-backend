@@ -1988,6 +1988,7 @@ export function buildEngine22WaveStrategy(input = {}) {
     currentWavelength = applyOwnerTransitionsV1({
       currentWavelength,
       bars10m:context.barsByTf?.["10m"] ?? [],
+      bars5m:context.barsByTf?.["5m"] ?? [], // A14 W3-end test (a) on 5m bars when present
       evaluationTimeMs:context.evaluationTimeMs,
       storePath:transitionStorePath,
     });
