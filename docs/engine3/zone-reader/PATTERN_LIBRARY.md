@@ -10,10 +10,20 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 - **Counts are descriptive, not probabilities**, until validated out of sample. Statements tagged **(owner rule)** come from the owner; they are not validated evidence.
 - **Bar times:** bars are labelled by their **open** time (AZ). A bar labelled 07:50 on 10m completes at 08:00; on 5m at 07:55. A read at time T may use only bars completed by T.
 - **No lookahead:** recognition uses only bars completed by the time of the read, and only what the engines (e.g. Engine 22) said live at that time. Outcomes are scored afterwards and kept in their own section.
-- **Entry and R convention (owner rule, Dec 2):** entry at the **open of the 2nd candle in the trade direction** ("the 2nd candle down" for a short), counting from the bar that made the high (low for a long). If that bar is itself a candle in the trade direction, it counts as the 1st. R = distance from that entry to the stop. Case 001 examples: Short 1, B-high bar 06:30 green, 1st down 06:40, 2nd down **07:00** (owner Q6). Short 2, high bar 07:50 red (= 1st), 2nd down **08:00** (owner Q7).
+- **Entry and R convention (owner rule, Dec 2):** entry at the **open of the 2nd candle in the trade direction** ("the 2nd candle down" for a short), counting from the bar that made the high (low for a long). If that bar is itself a candle in the trade direction, it counts as the 1st. R = distance from that entry to the stop.
+  - **Live definition (decide on completed bars only):** enter at the open of the bar after the 1st candle in the trade direction completes. That bar's colour is unknown at its open, so it is not required to be a 2nd down candle. For P1 the siren must also have completed; if not, enter at the first open after the siren. What happens if that entry bar fails (re-arm at the next open, or stand down) is owner-open.
+  - Case 001 examples (as recorded): Short 1, B-high bar 06:30 green, 1st down 06:40, 2nd down **07:00** (owner Q6). Short 2, high bar 07:50 red (= 1st), 2nd down **08:00** (owner Q7).
+- **Stop basis for every R in this library:** the stop is the owner's Case 001 answer (Q4): 2 pts beyond the defended extreme (7,440.25 for Case 001). That is a case answer; as a general rule it is owner-open. It is **not** the locked Strategy 1 stop (OWNER_DECISIONS 2026-11-28: 0.25% beyond the entry zone edge, 7,464.00 for NEG 7,420.25–7,445.25). Where it matters, both are shown. Zone Lab should not mix the two bases.
+- **Counting rule at a level:** a completed close exactly AT the level counts as a hold for the defenders (the same as v7 since #514). So a bar that wicks above the midline and closes at it is a rejected wick for the sellers. This is why the 06:30 bar in Case 001 (close 7,432.75 = the midline) counts and the siren comes at 07:00; under a strict "close back below" rule there would be 2 rejections at 07:00 and the siren would come at 07:10.
 - **Sanitized only:** times (AZ), zone, a few rounded prices, outcomes. Never bar dumps (no per-bar OHLC), Replay snapshots or other licensed data.
 - **Verification status** on every case: `OWNER READ` (from the owner, not yet checked against data), `DATA VERIFIED` (times and prices confirmed from Replay / Daily Trade Review after the close), or `OWNER CORRECTED`.
-- Spec rule numbers refer to the Engine 3 Rebuild Spec / requirements ledger (claude.ai Project doc `claude/ENGINE3_CODE_AUDIT_2026-12-02.md`, section 3). That doc is not in this repo; rule 19 = fast approach + violent midline rejection (reversal). Glosses for 13/15/23/24 will be added when Reader can quote the doc.
+- Spec rule numbers refer to `docs/engines/ENGINE3_REBUILD_SPEC.md` (rule table, §4). Rules used here:
+  - **13:** Engine 22 Submicro: chop stays NEUTRAL; longs into a B top / shorts into a B bottom downgraded; a wave end at a zone raises the grade; never blocks or calls alone.
+  - **15:** no SHORT in the top half / LONG in the bottom half until a completed 10m close across the midline after time in the zone.
+  - **19:** fast approach + violent midline rejection = reversal (the one allowed fast flip).
+  - **23:** zone memory: calls reset on leaving, history does not; a second test of a level that already rejected price is stronger.
+  - **24:** sirens: a setup watch before any call, not a call.
+  - **25:** entry timing, 2nd candle (owner rule).
 - Once there are about 5 cases they move to `docs/engine3/zone-reader/cases/NNN.md`.
 
 ## Index
@@ -49,7 +59,7 @@ Candidates are watched, not yet patterns: they get recognition rules once a seco
 - An Engine 18 defended level sat just under the midline (SELL 7,428.25, defended 3x). The defense ended with a completed 10m body closing back below that level (the 07:00 bar, completes 07:10).
 - The flush that followed came on the **heaviest volume of the morning**, in the defenders' direction.
 
-**Then:** A++ in the defenders' direction once price holds on the defenders' side of the midline. Stop one tick beyond the round level just above the wave end (Case 001: 7,440.25). Entry per the library convention (2nd candle in the trade direction).
+**Then:** A++ in the defenders' direction once price holds on the defenders' side of the midline. Stop: 2 pts beyond the defended extreme (owner, Case 001 Q4; as a general rule owner-open; see "Stop basis"). Entry per the library convention (2nd candle in the trade direction).
 
 **Siren:** raise it **before** the call, as soon as 1 + 2 are true (watch at 2 rejections, siren at 3).
 
@@ -74,7 +84,7 @@ Candidates are watched, not yet patterns: they get recognition rules once a seco
 4. The wave end is not broken (no full-body completed 5m close beyond it; for Case 001, no close above the B high 7,438).
 
 **Recognition details seen on the owner's charts (Reader observation, Case 001 only, not an owner rule):**
-- The return was **one bar**: the largest-range bar of the visit (~30 pts), right after the heavy-volume flush. Its close (~7,428) stopped at the Engine 18 SELL level, under the midline.
+- The return was **one bar**: the largest-range bar of the visit (about 35.5 pts from its low 7,393 to its close ~7,428.5), right after the heavy-volume flush. Its close (~7,428) stopped at the Engine 18 SELL level, under the midline.
 - The rejection bar wicked ~10 pts above its body to the old high. Its **whole body sat below the midline and below the Engine 18 SELL level**.
 - The next bars were red, each with a lower high. Wave C's low (~7,396) held near the Engine 18 BUY 7,400 (defended 5x).
 
@@ -137,6 +147,17 @@ Engine 3 flipped LONG↔SHORT **6 times** between 05:40 and 08:13 (9 for the who
 | 1 (P1) | 07:00 open 7,432.25 | 8.0 | +39.25 (4.9R), low 7,393 in the 07:40 bar | −6.0 (0.75R), the 07:50 retest to 7,438.25 | +8.0 / +27.5 / +7.75 | No (2 pts short of it) |
 | 2 (P2) | 08:00 open 7,424.5 | 15.75 | +28.5 (1.8R), low 7,396 in the 08:20 bar | −5.75 (0.37R) | +4.75 / +26.75 / +11.5 | No (session high after entry 7,437.25) |
 
+**Same shorts under the locked Strategy 1 stop (7,464.00):**
+| Short | R | MFE | MAE |
+|---|---|---|---|
+| 1 | 31.75 | 1.24R | 0.19R |
+| 2 | 39.5 | 0.72R | 0.15R |
+
+**Live entry definition applied (open of the bar after the 1st down candle completes):**
+- **Short 1:** the 1st down candle after the B high was the 06:40 bar (completes 06:50), so the live entry is the 06:50 open, 7,428.75. But at 06:50 only 2 rejected wicks had completed (06:30, 06:40), so the P1 siren was not on yet. With the siren gate, the live entry is the 07:00 open, 7,432.25: the same as recorded.
+  - Without the siren gate (06:50 entry): R 11.5 (case stop) or 35.25 (locked stop). MFE 35.75 = 3.1R or 1.01R. MAE 9.5 = 0.83R or 0.27R. Not stopped.
+- **Short 2:** the 07:50 high bar is red, so it is the 1st down candle (completes 08:00). The live entry is the 08:00 open, 7,424.5: the same as recorded.
+
 The "P1 target hit?" column is not scored: no target is defined for these setups yet.
 
 **The live paper trade (data finding for the Engine 3 Lead and Engine 28):**
@@ -185,9 +206,9 @@ The "P1 target hit?" column is not scored: no target is defined for these setups
 
 **Reaction (10m data, rounded):**
 - **Sellers capped the midline.**
-  - Highs ~7,434 (10:40), ~7,437 (10:50), ~7,433 (11:00), ~7,434 (11:10), ~7,435 (11:20).
+  - Highs 7,433–7,437 from 10:40 to 11:20.
   - One body closed ~0.75 above the midline (11:10), and the next bar closed back under it.
-  - Later highs: ~7,431 (12:00–12:10), ~7,432 (13:00), ~7,434 (13:10), ~7,433 (13:20), then lower each bar: ~7,430.5, ~7,428, ~7,429.5.
+  - Later highs 7,431–7,434 through 13:20, then lower, to about 7,428–7,430 just before the break.
 - **Buyers defended the bottom edge 7,420.25 three times:**
   - 11:30–12:00: lows ~7,419.25. The 11:50 bar closed 0.5 below the edge, but its body was not fully below (a sweep), and the 12:00 bar closed back at ~7,428.
   - 12:30–12:50: lows ~7,423.5.

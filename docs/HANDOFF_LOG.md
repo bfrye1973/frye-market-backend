@@ -321,4 +321,9 @@ Newest at the bottom. One short entry per work session.
   - Live Engine 22 at 07:01 had the W4 ABC marked broken (06:30 close above 7,428.25) and W3 extending proposed. The owner chose the expanded flat at 10:25 (A16). P1 rule 1 is under review (owner Q10).
   - The 08:26 paper SHORT was approved out of zone. Its journal entry 7,432.75 was not a market price at 08:26 (bar range ~7,396–7,415.5); flagged for the Lead and Engine 28.
   - Case 002: midday balance resolved down. The 13:50 bar broke the bottom edge on the heaviest 10m volume of the day. Before the break, bounces shrank and highs stepped down; probes did not get deeper.
-  - Waits on the owner: Q8, Q9, Q10. Sentinel re-review of PR #509 head.
+  - Waits on the owner: Q9, Q10 (Q8 answered 15:10 AZ: wave C still in progress, down). Sentinel re-review of PR #509 head.
+- 12/02 Sentinel PASS WITH FIXES on ce3db80, fixed:
+  - stop basis labelled (case stop vs locked Strategy 1 stop 7,464: Short 1 1.24R, Short 2 0.72R);
+  - close AT a level = hold for the defenders (the v7 rule), so the 06:30 wick counts;
+  - live 2nd-candle entry defined on completed bars;
+  - spec glosses; P2 return bar about 35.5 pts; Case 002 highs compressed.
