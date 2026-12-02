@@ -314,4 +314,5 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-02 — Engine 3 Zone Reader: pattern library + Case 001 (owner read)
 - Created `docs/engine3/zone-reader/PATTERN_LIBRARY.md`: format header, P1 (defended midline + wave end = A++, sirens), P2 (second-chance retest of a defended level), Case 001 (Dec 2, NEG 7,420.25–7,445.25, B high 7,438, two missed shorts, Engine 3 LONG ~07:52). Status OWNER READ; no market data pulled during market hours.
-- Next: after 15:00 AZ verify times/prices and MFE/MAE from Daily Trade Review + Replay, one request at a time; Sentinel review; owner answers to 4 questions on #446.
+- Owner answered the 4 questions (10:28 AZ): A low = 7,380.50 anchor; 07:50 bar (completes 08:00) = second-short trigger; trade 1 = late; entry = open of 2nd red candle after the rejection, stop 7,440.25. Sentinel PASS-WITH-NITS on 3282639; nits 1-7 fixed (bar-open-time convention, Short 1 = ~41 pts, Engine 22 hindsight marked unknown, owner-rule tags).
+- Next: after 15:00 AZ verify times/prices, Engine 22 live state, MFE/MAE in R from Daily Trade Review + Replay, one request at a time; Sentinel re-review of the new head.
