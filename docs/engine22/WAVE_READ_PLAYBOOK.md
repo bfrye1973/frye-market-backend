@@ -66,6 +66,18 @@ Worked example (12/01 counts):
 
 In the read, name the nearest level above and below price, and say which near level (0.382 / 0.5 / 0.618) price is testing.
 
+## W4 after an owner W3 high (owner 2026-12-01, A14)
+When the owner marks a W3 high (anchor card role `<degree>.w3.high`, from its `publishFromUtc`), the card switches to **W4 DOWN developing** (`stage: W4_DOWN_DEVELOPING`), headline e.g. "SUBMICRO W4 DOWN — W3 COMPLETE AT 7428.25 (OWNER 12/01)".
+- **W4 retracement** of W2 low → W3 high, same Fib engine and rounding: 0.236 / 0.382 (primary), 0.5 (secondary), 0.618 (reference). Submicro: **7380.00 / 7350.00 / 7326.00 / 7301.75**. TOUCHED only when a **closed** 10m bar's LOW reaches it, counting from the W3-high time (no live quote).
+- **Overlap line = W1 high** (Submicro 7340.50), the hard floor: "W1 high: W4 must not close below". Every level at or below it is tagged "BELOW W1 HIGH: COUNT BREAK ZONE" (Submicro 7326.00, 7301.75).
+- Early warning (Submicro 7359.25) is inside the normal W4 zone.
+- If W3 < W1, W5 must be shorter than W3 (Submicro: shorter than 204.75).
+- W5 targets come after the owner confirms the W4 low ("W5 projection after W4 low confirmed").
+- The W3 map (extension + locked W2 retracement) stays on the card as collapsed history (`w3History`) with its touches.
+- Kill rules (KILL RULE ARMED, from 2026-12-02T00:00Z): 10m close below 7340.50 → alternate COUNT_INVALID "W4 overlapped W1: 5-wave count invalid, possible diagonal"; 10m close above 7428.25 → alternate W3_EXTENDING "W3 not complete: extending" (next 7430.75 / 7558.75). They replace the old 7223.50 rule.
+
+**Automatic W3-end proposal (A14).** While a Micro/Submicro card is still W3 UP (no owner W3 high), each snapshot runs the W3-end test on closed bars: (a) a close at or below high − 10% of W1 within 3 closed bars of the high (5m when available), or (b) a 10m close below the latest confirmed swing low after the high, followed by a confirmed lower swing high. When it passes, the card shows "W3 END PROPOSED <price> — W4 DOWN (needs owner confirm)" as a PROPOSED alternate (A11 path, Pushover behind the same flag, owner confirm/reject Action). It is never auto-confirmed. Micro W3 is not proposed while a Submicro sequence subdivides it (nesting). Armed from 2026-12-02T00:00Z.
+
 ## Rules
 - List every valid count; never pick silently. Never label from screenshots alone if feed data exists.
 - Scores are not probabilities until calibrated (`NOT CALIBRATED`).

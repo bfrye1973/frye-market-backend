@@ -254,3 +254,11 @@ Newest at the bottom. One short entry per work session.
 - Master Sheet: Submicro History row 34 appended and read back.
 - Tests: `engine22*` 616/9, same 9 as main.
 - Next: owner merge OK; follow-up for the W3-high card role, W4 card view and W4 kill-rule alternate types.
+
+## 2026-12-01 — Engine 22 Wave Reader: A14 Submicro W4 card (stacked on #498)
+- Owner: the Submicro card still showed W3 UP; W4 confirmed ~17:00 AZ and 20:34 AZ. Card role `submicro.w3.high` (fail closed: above and after the W2 low; publishFromUtc 2026-12-02T00:00Z; fallback carries the same slice). Earlier cards byte-identical.
+- Card `W4_DOWN_DEVELOPING`: W4 retracement 7380.00 / 7350.00 (primary), 7326.00 (secondary), 7301.75 (verified, reference); 7326.00 and 7301.75 tagged "BELOW W1 HIGH: COUNT BREAK ZONE"; hard floor 7340.50; early warning 7359.25; W5 < 204.75; "W5 projection after W4 low confirmed". A8 touches on closed 10m lows from 13:45 AZ. W3 map kept as collapsed history.
+- Kill rules armed 00:00Z (KILL RULE ARMED): close < 7340.50 → COUNT_INVALID; close > 7428.25 → new W3_EXTENDING (7430.75 / 7558.75). The 7223.50 rule no longer watches (count = W3-high count).
+- Automatic W3-end proposal (Micro/Submicro, tests (a)/(b), closed bars, armed 00:00Z) → PROPOSED, Pushover behind the existing flag, owner confirm adds the W3-high anchor. Never auto-confirmed. Micro skipped while Submicro subdivides Micro W3.
+- Outputs: wave-read-inputs + Engine 6 advisory carry the stage; Engine 6 permission identical. Tests: new `engine22SubmicroW4A14.test.js`; `engine22*` same 9 failures as main.
+- Next: owner merge OK (#498 first).
