@@ -123,6 +123,68 @@ const withSequence = (w, origin, t) => {
     source: origin.sourceId, noExecution: true, noPermissionCreated: true,
   };
 };
+// A14 (owner 2026-12-01 ~17:00 AZ, again 20:34 AZ): an owner-marked W3 high (card role <degree>.w3.high)
+// ends W3. From the anchor's publishFromUtc on, the card shows W4 DOWN developing:
+//   - W4 retracement of W2 low -> W3 high (0.236 / 0.382 primary, 0.5 secondary, 0.618 reference) from the
+//     established Engine 22 Fib engine (microV2/buildMicroW2W3TransitionFibs, its locked-retracement map of
+//     the leg origin -> high, Math.round(v/0.25)*0.25), WATCH until the A8 layer marks closed-bar lows.
+//   - Every level at or below the overlap line (the degree's W1 high) is tagged COUNT BREAK ZONE.
+//   - Hard floor / structural reference = W1 high (a W4 close below it overlaps W1).
+//   - The W3 map (extension + locked W2 retracement) is kept as collapsed history with its touches.
+// Earlier evaluations are unchanged (byte-identical).
+export const W4_STAGE = "W4_DOWN_DEVELOPING";
+export const COUNT_BREAK_ZONE_LABEL = "BELOW W1 HIGH: COUNT BREAK ZONE";
+export const W5_PROJECTION_PENDING_LABEL = "W5 projection after W4 low confirmed";
+const W4_KEEP = ["r236", "r382", "r500", "r618"];
+const W4_PRIORITY = { r236: "PRIMARY", r382: "PRIMARY", r500: "SECONDARY", r618: "REFERENCE" };
+export function buildW4RetracementLevelsV1({ w2Low, w3High, overlapLine = null } = {}) {
+  // The engine's locked-retracement map of a leg (high - length x ratio): here the W3 leg W2 low -> W3 high.
+  const fibs = buildMicroW2W3TransitionFibs({
+    canonicalState: { activeWave: "W3", countId: "ownerNov29.w4Retracement", origin: { price: w2Low },
+      waves: { W1: { lockedAnchor: w3High }, W2: { lockedAnchor: w2Low, lifecycle: "COMPLETE" }, W3: { lifecycle: "DEVELOPING" } } },
+  });
+  if (!fibs.available) return null;
+  return fibs.w2Down.levels.filter(l => W4_KEEP.includes(l.key)).map(l => ({
+    ...strip(l), levelType: "W4_DOWN_RETRACEMENT_DEVELOPING", notWaveEnding: true, priority: W4_PRIORITY[l.key],
+    ...(typeof overlapLine === "number" && l.price <= overlapLine ? { countBreakZone: true, zoneLabel: COUNT_BREAK_ZONE_LABEL } : {}),
+  }));
+}
+const withW3Complete = (w, w3Anchor, t) => {
+  const from = Date.parse(w3Anchor?.publishFromUtc);
+  if (!w3Anchor || !Number.isFinite(from) || t < from || w?.stage !== "W3_UP_DEVELOPING" || !w.w2Low) return w;
+  const w2 = w.w2Low.price, hi = w3Anchor.price, overlap = w.w1?.high?.price ?? null, w1Len = w.w1?.length ?? null;
+  const levels = buildW4RetracementLevelsV1({ w2Low: w2, w3High: hi, overlapLine: overlap });
+  if (!levels || !(hi > w2)) return w; // fail closed: keep the W3 view
+  const len = tick(hi - w2);
+  const md = typeof w3Anchor.dateAz === "string" ? `${w3Anchor.dateAz.slice(5, 7)}/${w3Anchor.dateAz.slice(8, 10)}` : "";
+  const w5Cap = typeof w1Len === "number" && len < w1Len ? len : null;
+  const { noExecution, noPermissionCreated, ...w3Card } = w;
+  return {
+    degree: w.degree, activeWave: "W4", direction: "DOWN", stage: W4_STAGE,
+    headline: `${w.degree.toUpperCase()} W4 DOWN — W3 COMPLETE AT ${hi.toFixed(2)} (OWNER ${md})`,
+    parentDegree: w.parentDegree ?? null, parentWave: w.parentWave ?? null,
+    ...(w.parentLabel !== undefined ? { parentLabel: w.parentLabel, parentConfirmed: w.parentConfirmed === true } : {}),
+    w1: w.w1,
+    w2Low: w.w2Low, w2CompletionConfirmed: true,
+    w3High: point(w3Anchor), w3CompletionConfirmed: true, w3CompletedOwnerDecisionDate: w3Anchor.decisionDate ?? null,
+    w3: { origin: w2, high: hi, length: len, w1Length: w1Len },
+    fibMethod: "W4_DOWN_W3_HIGH_MINUS_W3_LENGTH_TIMES_RATIO", fibSource: "engine22.microW2W3TransitionFibs.v1",
+    levels,
+    fibMaps: { w4RetracementDeveloping: "levels", w3MapHistory: "w3History", fromUtc: w3Anchor.publishFromUtc },
+    hardFloor: { price: overlap, label: "W1 high: W4 must not close below", rule: "W4_MUST_NOT_OVERLAP_W1" },
+    structuralReference: overlap, structuralReferenceLabel: "W1 high: W4 must not close below",
+    countBreakZone: { atOrBelow: overlap, label: COUNT_BREAK_ZONE_LABEL },
+    earlyWarning: w.earlyWarning ?? null, earlyWarningLabel: typeof w.earlyWarning === "number" ? "Owner early warning: inside the normal W4 zone" : null,
+    w5MaxLength: w5Cap,
+    ruleNote: w5Cap === null ? null : `W5 must be shorter than ${len.toFixed(2)} because W3 may not be the shortest wave (W3 ${len.toFixed(2)} < W1 ${w1Len.toFixed(2)})`,
+    next: { status: "AWAITING_OWNER_W4_LOW", label: W5_PROJECTION_PENDING_LABEL, levels: [] },
+    w3History: { ...w3Card, collapsed: true, historyLabel: `W3 map (history): ${w2.toFixed(2)} -> ${hi.toFixed(2)}` },
+    completionConfirmed: false, publishFromUtc: w3Anchor.publishFromUtc,
+    supersedes: { stage: "W3_UP_DEVELOPING" },
+    source: w3Anchor.sourceId,
+    noExecution: true, noPermissionCreated: true,
+  };
+};
 const point = (a) => ({ price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, ...(a.cardNote ? { note: a.cardNote } : {}) });
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
@@ -140,17 +202,18 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
     anchorSource: anchors.source, anchorSourceErrors: anchors.errors,
     // Micro: until 18:31Z the 11/29 count (W1 6982.75 -> 7340.50); from the owner degree mapping
     // (12/01 18:31Z) W1 6899 -> 7314.25, W2 6982.75, W3 UP. Values come from cardAnchorsAt(t).
-    micro: withDualFibMaps(withW2Complete(wave({
+    micro: withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "micro", parent: { degree: "minor", wave: "W3" },
       low: point(card["micro.w1.low"]), high: point(card["micro.w1.high"]),
       source: card["micro.w1.low"].sourceId,
-    }), card["micro.w2.low"], t), t),
+    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t),
     // Submicro W1 7005.25 -> 7340.50 (owner notes 11/29); W2 7223.50 from 17:54Z, inside Micro W3 from 18:31Z.
-    submicro: withSequence(withDualFibMaps(withW2Complete(wave({
+    // A14: Submicro W3 high 7428.25 from 2026-12-02T00:00Z -> W4 DOWN developing.
+    submicro: withSequence(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "submicro", parent: { degree: "micro", wave: "W2" },
       low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
       source: card["submicro.w1.low"].sourceId,
-    }), card["submicro.w2.low"], t), t), card["submicro.sequence.origin"], t),
+    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.sequence.origin"], t),
     noExecution: true, noPermissionCreated: true, noWaveTransition: true, engine6ApprovalUnchanged: true,
   };
 }

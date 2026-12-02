@@ -209,7 +209,7 @@ test("point-in-time slices are validated; a non-approved W2 low is ignored for t
     const card = lower(LATER, l);
     assert.equal(card.micro.stage, "W2_DOWN_DEVELOPING_NOT_COMPLETE", status); // W1 6899 -> 7314.25, W2 not set
     assert.equal(card.micro.w1.low.price, 6899, status);
-    assert.equal(card.submicro.stage, "W3_UP_DEVELOPING", status);
+    assert.equal(card.submicro.stage, lower(LATER).submicro.stage, status); // Submicro unaffected (W4 DOWN from 12/02 00:00Z, A14)
     assert.equal(lower(AFTER, l).micro.w2Low.price, 7223.5, status); // the 17:54Z slice is history, still in force then
   }
 });

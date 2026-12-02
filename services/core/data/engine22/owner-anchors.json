@@ -436,6 +436,7 @@
       "id": "submicro-w3-high",
       "degree": "submicro",
       "wave": "W3 high (W3 complete; W4 DOWN started)",
+      "cardRole": "submicro.w3.high",
       "price": 7428.25,
       "dateAz": "2026-12-01",
       "timeAz": "13:45",
@@ -529,7 +530,7 @@
           "row": 34
         }
       ],
-      "note": "Owner 2026-12-01 ~17:00 AZ: Submicro W3 high 7428.25 (wick, 13:45 AZ, ES 5m/10m feed pivot, scanner confirmed 14:05 AZ); W3 complete, W4 DOWN started. W3 = 204.75 from 7223.50, shorter than W1 335.25, so W5 must be shorter than 204.75. W4 retracement of 7223.50 -> 7428.25: 0.236 7380.00 / 0.382 7350.00 / 0.5 7326.00 (7325.875 rounded to 0.25 ticks). A W4 10m close below the W1 high 7340.50 (overlap) invalidates the 5-wave count (possible diagonal); a 10m close above 7428.25 means W3 is still extending. Early warning 7359.25 unchanged. W3-end test (b) met: lower highs 7428.25 > 7420.75 (14:40) > 7414.00 (16:30); 10m closes 7405.00 (16:00 bar) and 7405.00 (16:10) below swing low 7407.75; new low 7403.00 (16:10). Test (a) not met. HIGH CONFLUENCE: W3 topped 2.50 under the Submicro 0.618 7430.75, next to Engine 26 midline 7432.75. No cardRole: the cards have no W3-high role yet (follow-up)."
+      "note": "Owner 2026-12-01 ~17:00 AZ: Submicro W3 high 7428.25 (wick, 13:45 AZ, ES 5m/10m feed pivot, scanner confirmed 14:05 AZ); W3 complete, W4 DOWN started. W3 = 204.75 from 7223.50, shorter than W1 335.25, so W5 must be shorter than 204.75. W4 retracement of 7223.50 -> 7428.25: 0.236 7380.00 / 0.382 7350.00 / 0.5 7326.00 (7325.875 rounded to 0.25 ticks). A W4 10m close below the W1 high 7340.50 (overlap) invalidates the 5-wave count (possible diagonal); a 10m close above 7428.25 means W3 is still extending. Early warning 7359.25 unchanged. W3-end test (b) met: lower highs 7428.25 > 7420.75 (14:40) > 7414.00 (16:30); 10m closes 7405.00 (16:00 bar) and 7405.00 (16:10) below swing low 7407.75; new low 7403.00 (16:10). Test (a) not met. HIGH CONFLUENCE: W3 topped 2.50 under the Submicro 0.618 7430.75, next to Engine 26 midline 7432.75. Card role submicro.w3.high (A14): from 2026-12-02T00:00Z the Submicro card shows W4 DOWN developing."
     }
   ],
   "supersededCounts": [
@@ -636,7 +637,12 @@
       "state": "CURRENT",
       "registeredOn": "2026-12-01",
       "registeredSource": "Owner via Engine 22 manager 2026-12-01 (armed 12:26 AZ); issue #479",
-      "note": "Kill: a closed 10m bar below 7223.50 invalidates Submicro W3. Watch levels = Submicro W2 retracement of W1 7005.25 -> 7340.50 (335.25): 0.618 = 7133.32 -> 7133.25; 0.786 = 7076.99 -> 7077.00 (0.25 tick; the manager's 7076.75 rounds to 7077.00). Structural reference 7005.25 (Submicro W1 origin). 2026-12-01 ~17:00 AZ: owner marked the Submicro W3 high 7428.25 and W4 DOWN started (anchor submicro-w3-high); this rule stays CURRENT because a 10m close below 7223.50 still breaks the count. The W4 kill rules (10m close above 7428.25 = W3 still extending; 10m close below 7340.50 = overlap) are not registered here: the rule schema has no alternate type for them yet (follow-up)."
+      "note": "Kill: a closed 10m bar below 7223.50 invalidates Submicro W3. Watch levels = Submicro W2 retracement of W1 7005.25 -> 7340.50 (335.25): 0.618 = 7133.32 -> 7133.25; 0.786 = 7076.99 -> 7077.00 (0.25 tick; the manager's 7076.75 rounds to 7077.00). Structural reference 7005.25 (Submicro W1 origin). 2026-12-01 ~17:00 AZ: owner marked the Submicro W3 high 7428.25 and W4 DOWN started (anchor submicro-w3-high); A14: from 2026-12-02T00:00Z this rule is replaced by the W4 kill rules (submicro-w4-overlap-20261202, submicro-w3-extending-20261202): it watches the W2-low count (countAnchorIds submicro-w2-low), and from then on the Submicro count in force is the W3-high count (submicro-w3-high), so it no longer watches. Before 00:00Z it is unchanged.",
+      "replacedByRuleIds": [
+        "submicro-w4-overlap-20261202",
+        "submicro-w3-extending-20261202"
+      ],
+      "replacedFromUtc": "2026-12-02T00:00:00Z"
     },
     {
       "id": "micro-w3-from-6982-75-20261201",
@@ -662,6 +668,74 @@
       "registeredOn": "2026-12-01",
       "registeredSource": "Owner via Engine 22 manager 2026-12-01 (armed 12:26 AZ); issue #479",
       "note": "Kill: a closed 10m bar below 6982.75 invalidates Micro W3. A confirm records the decision only; the owner marks the recount."
+    },
+    {
+      "id": "submicro-w4-overlap-20261202",
+      "degrees": [
+        "submicro"
+      ],
+      "ownerCount": "Submicro W4 DOWN from W3 high 7428.25 (inside Micro W3)",
+      "watchFromUtc": "2026-12-02T00:00:00Z",
+      "countAnchorIds": {
+        "submicro": "submicro-w3-high"
+      },
+      "killRule": {
+        "timeframe": "10m",
+        "type": "CLOSE_BELOW",
+        "price": 7340.5
+      },
+      "alternate": {
+        "type": "COUNT_INVALID",
+        "label": "W4 overlapped W1: 5-wave count invalid, possible diagonal",
+        "structuralReference": 7340.5
+      },
+      "state": "CURRENT",
+      "watchLabel": "KILL RULE ARMED",
+      "registeredOn": "2026-12-01",
+      "registeredSource": "Owner via Engine 22 manager (A14; owner confirmed ~17:00 AZ and 20:34 AZ 12/01); armed 2026-12-02T00:00Z",
+      "replaces": "submicro-w3-from-7223-50-20261201",
+      "note": "Overlap rule: a closed 10m bar closing below the Submicro W1 high 7340.50 means W4 overlapped W1; the 5-wave count is invalid (possible diagonal). A confirm records the decision only; the owner marks the recount. Structural reference 7340.50 (W1 high)."
+    },
+    {
+      "id": "submicro-w3-extending-20261202",
+      "degrees": [
+        "submicro"
+      ],
+      "ownerCount": "Submicro W4 DOWN from W3 high 7428.25 (inside Micro W3)",
+      "watchFromUtc": "2026-12-02T00:00:00Z",
+      "countAnchorIds": {
+        "submicro": "submicro-w3-high"
+      },
+      "killRule": {
+        "timeframe": "10m",
+        "type": "CLOSE_ABOVE",
+        "price": 7428.25
+      },
+      "alternate": {
+        "type": "W3_EXTENDING",
+        "label": "W3 not complete: extending",
+        "structuralReference": 7223.5,
+        "watchLevels": [
+          {
+            "key": "x0618",
+            "ratio": 0.618,
+            "label": "0.618",
+            "price": 7430.75
+          },
+          {
+            "key": "x1000",
+            "ratio": 1,
+            "label": "1.000",
+            "price": 7558.75
+          }
+        ]
+      },
+      "state": "CURRENT",
+      "watchLabel": "KILL RULE ARMED",
+      "registeredOn": "2026-12-01",
+      "registeredSource": "Owner via Engine 22 manager (A14; owner confirmed ~17:00 AZ and 20:34 AZ 12/01); armed 2026-12-02T00:00Z",
+      "replaces": "submicro-w3-from-7223-50-20261201",
+      "note": "A closed 10m bar closing above the W3 high 7428.25 means W3 is not complete (still extending). Next levels: Submicro W3 extension 0.618 7430.75 and 1.0 7558.75 (W2 low 7223.50 + W1 335.25 x ratio). A confirm ends the submicro.w3.high slice at the decision (card back to W3 UP). Structural reference 7223.50 (W2 low, W3 invalid below)."
     }
   ]
 }

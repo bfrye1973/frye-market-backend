@@ -468,7 +468,7 @@ test("B high 01:00 with priceToConfirm syncs (not blocked) and a bad flag type f
   assert.ok(loaded.errors.some(e => e.endsWith(":PRICE_TO_CONFIRM_NOT_BOOLEAN")));
 });
 
-test("owner 12/01 ~17:00 AZ: Submicro W3 high 7428.25, W4 started; no card role, cards unchanged", () => {
+test("owner 12/01 ~17:00 AZ: Submicro W3 high 7428.25, W4 started; card role submicro.w3.high from 12/02 00:00Z (A14)", () => {
   const loaded = loadOwnerAnchors();
   assert.equal(loaded.source, ANCHOR_SOURCE_FILE);
   const a = loaded.anchors.find(x => x.id === "submicro-w3-high");
@@ -476,10 +476,9 @@ test("owner 12/01 ~17:00 AZ: Submicro W3 high 7428.25, W4 started; no card role,
   assert.equal(a.degree, "submicro");
   assert.equal(a.price, 7428.25);
   assert.deepEqual([a.dateAz, a.timeAz, a.parentLabel], ["2026-12-01", "13:45", "Micro W3"]);
-  // No cardRole: the cards have no W3-high role; an unknown role would send the whole file to FALLBACK.
-  assert.equal(a.cardRole, undefined);
-  const d = clone(); d.anchors.find(x => x.id === "submicro-w3-high").cardRole = "submicro.w3.high";
-  assert.ok(loadOwnerAnchors({filePath: writeTmp("w3-role.json", JSON.stringify(d))}).errors.some(e => e.endsWith(":CARD_ROLE_UNKNOWN")));
+  // A14: card role submicro.w3.high (optional role, point in time from publishFromUtc 2026-12-02T00:00Z).
+  assert.equal(a.cardRole, "submicro.w3.high");
+  assert.equal(a.publishFromUtc, "2026-12-02T00:00:00Z");
   // Facts: W3 length, W5 cap, W4 retracement map rounded with the playbook rule.
   const round = v => Math.round(v / 0.25) * 0.25;
   const w3 = a.price - a.w3Origin;
@@ -492,9 +491,10 @@ test("owner 12/01 ~17:00 AZ: Submicro W3 high 7428.25, W4 started; no card role,
   assert.equal(a.earlyWarningPrice, 7359.25);
   assert.equal(a.confluenceOutcome.flag, "HIGH_CONFLUENCE");
   assert.equal(a.confluenceOutcome.fibLevel.price - a.price, a.confluenceOutcome.pivotDistanceToFib);
-  // The card roles in force are the same as before this anchor.
+  // The W2 low stays; before 00:00Z no W3-high role is in force (earlier cards unchanged).
   assert.equal(loaded.cardAnchors["submicro.w2.low"].price, 7223.5);
-  assert.ok(!Object.keys(loaded.cardAnchors).some(r => r.includes("w3")));
+  assert.equal(loaded.cardAnchors["submicro.w3.high"].price, 7428.25);
+  assert.ok(!Object.keys(loaded.cardAnchorsAt(Date.parse("2026-12-01T23:59:59Z"))).some(r => r.includes("w3")));
   // Sheet: logged in Submicro History row 34, so the sync plan skips it when that row is read back.
   const row = anchorToRow(a);
   const rows = Array(33).fill(null).map(() => ["x", "x", "x", "x", "x", "x"]);

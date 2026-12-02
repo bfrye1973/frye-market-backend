@@ -148,7 +148,20 @@ const lvl = l => ({
   status: ["TOUCHED", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW"].includes(l?.status) ? l.status : "WATCH",
   ...(l?.touchPhase ? { touchPhase: l.touchPhase } : {}),
   levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
+  // A14 W4 retracement: priority and the count-break zone tag (only on levels that carry them).
+  ...(l?.priority ? { priority: l.priority } : {}),
+  ...(l?.countBreakZone === true ? { countBreakZone: true, zoneLabel: l.zoneLabel ?? null } : {}),
 });
+// A14: W4 DOWN developing card (owner W3 high): headline, W3 high/length, hard floor, rule note, next step and
+// the W3 map kept as history. Only on W4 cards, so earlier outputs are unchanged.
+const w4Block = model => model?.stage !== "W4_DOWN_DEVELOPING" ? {} : {
+  headline: model.headline ?? null, w3High: model.w3High ?? null, w3Length: num(model.w3?.length),
+  hardFloor: model.hardFloor ? { price: num(model.hardFloor.price), label: model.hardFloor.label ?? null } : null,
+  countBreakZone: model.countBreakZone ? { atOrBelow: num(model.countBreakZone.atOrBelow), label: model.countBreakZone.label ?? null } : null,
+  earlyWarningLabel: model.earlyWarningLabel ?? null, ruleNote: model.ruleNote ?? null, w5MaxLength: num(model.w5MaxLength),
+  next: model.next ? { status: model.next.status ?? null, label: model.next.label ?? null } : null,
+  w3History: model.w3History ? { collapsed: true, levels: arr(model.w3History.levels).map(lvl), retracementLevels: arr(model.w3History.retracementLevels).map(lvl) } : null,
+};
 function ladder(degree, model) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
@@ -160,17 +173,21 @@ function ladder(degree, model) {
     w1: model.w1 ? { low: model.w1.low ?? null, high: model.w1.high ?? null } : null,
     ...(model.w2Low ? { w2Low: model.w2Low, structuralReference: num(model.structuralReference), earlyWarning: num(model.earlyWarning) } : {}),
     ...(model.transitionState ? { transitionState: model.transitionState, transitionId: model.transitionId ?? null,
-      watching: model.watching === true, watchStatus: model.watchStatus ?? null, ownerCountStatus: model.ownerCountStatus ?? null } : {}),
+      watching: model.watching === true, watchStatus: model.watchStatus ?? null, ownerCountStatus: model.ownerCountStatus ?? null,
+      ...(model.watchLabel ? { watchLabel: model.watchLabel, armedRules: arr(model.armedRules).map(r => ({ ruleId: r?.ruleId ?? null, rule: r?.rule ?? null, alternateType: r?.alternateType ?? null, alternateLabel: r?.alternateLabel ?? null })) } : {}) } : {}),
     ...(model.confirmedAlternate ? { confirmedAlternate: { alternateType: model.confirmedAlternate.alternateType ?? null, label: model.confirmedAlternate.label ?? null,
       decidedOn: model.confirmedAlternate.decidedOn ?? null, structuralReference: num(model.confirmedAlternate.structuralReference),
       recountPending: model.confirmedAlternate.recountPending === true,
       watchLevels: arr(model.confirmedAlternate.watchLevels).map(l => ({ key: l?.key ?? null, price: num(l?.price) })) } } : {}),
     ...(model.proposedAlternate ? { proposedAlternate: { label: model.proposedAlternate.label ?? null, alternateLabel: model.proposedAlternate.alternateLabel ?? null,
       w2Low: model.proposedAlternate.w2Low ?? null, earlyWarning: num(model.proposedAlternate.earlyWarning),
-      levels: arr(model.proposedAlternate.levels).map(l => ({ key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price) })) } } : {}),
+      levels: arr(model.proposedAlternate.levels).map(l => ({ key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price) })),
+      ...(model.proposedAlternate.w3High ? { w3High: model.proposedAlternate.w3High, stage: model.proposedAlternate.stage ?? null } : {}),
+      ...(model.proposedAlternate.alternateType === "W3_EXTENDING" ? { alternateType: "W3_EXTENDING", stage: model.proposedAlternate.stage ?? null } : {}) } } : {}),
     ...(model.originLowCandidate ? { originLow: model.originLowCandidate } : {}),
     ...(model.priorCorrectionHigh ? { priorCorrectionHigh: model.priorCorrectionHigh } : {}),
     fibMethod: model.fibMethod ?? null, touchesEvaluatedAt: model.touchesEvaluatedAt ?? null,
+    ...w4Block(model),
     levels: model.levels.map(lvl),
     // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),
@@ -262,10 +279,13 @@ function candidateEvents({ scanner, fib, engine18, closed10m, owner, transitions
   for (const t of arr(transitions?.transitions)) {
     const ms = Date.parse(t?.invalidation?.observedAtUtc);
     if (typeof t?.id !== "string" || !Number.isFinite(ms)) continue;
-    out.push({ id: `OWNER_INVALIDATED:${t.id}`, ms, type: "OWNER_COUNT_INVALIDATED", transitionId: t.id, degrees: arr(t.degrees),
+    // A14: an automatic W3-end proposal breaks no count: proposal event only (with the proposed W3 high).
+    const w3End = t.kind === "W3_END";
+    if (!w3End) out.push({ id: `OWNER_INVALIDATED:${t.id}`, ms, type: "OWNER_COUNT_INVALIDATED", transitionId: t.id, degrees: arr(t.degrees),
       ownerCount: t.ownerCount ?? null, rule: t.invalidation.rule ?? null, closePrice: num(t.invalidation.closePrice), barStart: t.invalidation.barStartUtc ?? null });
     out.push({ id: `TRANSITION_PROPOSED:${t.id}`, ms, type: "TRANSITION_PROPOSED", transitionId: t.id, degrees: arr(t.degrees),
-      transitionState: "PROPOSED_PENDING_OWNER", alternate: t.alternate?.label ?? null, w2Low: num(t.alternate?.w2Low?.price) });
+      transitionState: "PROPOSED_PENDING_OWNER", alternate: t.alternate?.label ?? null, w2Low: num(t.alternate?.w2Low?.price),
+      ...(w3End ? { kind: "W3_END", w3High: num(t.alternate?.w3High?.price), rule: t.invalidation?.rule ?? null } : {}) });
   }
   const confirmedIds = new Set();
   for (const [degree, d] of Object.entries(transitions?.degrees ?? {})) {

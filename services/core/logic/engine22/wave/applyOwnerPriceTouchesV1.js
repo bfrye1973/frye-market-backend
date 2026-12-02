@@ -112,7 +112,8 @@ function a8VisibleAt(e,now){
 // A12 phase (locked W2 retracement map only): {splitMs: W2-low bar start, w2LowPrice}. A touch from a
 // bar that starts after the W2-low bar is a W3 pullback (touchPhase W3_PULLBACK), not a W2 touch; a
 // level below the W2 low reached then is a count break (status BELOW_W2_LOW, not green).
-function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,updates,phase=null,
+// closedOnly (A14 W4 retracement): completed 10m bars only, no live quote.
+function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,updates,phase=null,closedOnly=false,
   currentPrice,previousPrice,bars10m,now}){
   if(!model||!Array.isArray(model.levels)||!model.levels.length||
     !model.levels.every(l=>validKey(l?.key)&&finite(l?.price)))return null;
@@ -135,7 +136,7 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
   const isSupport=side==="SUPPORT";
   const observed=[];
   const quote=finite(currentPrice),oldQuote=same?finite(previousPrice):null;
-  if(now>=startMs&&quote!==null)observed.push({
+  if(!closedOnly&&now>=startMs&&quote!==null)observed.push({
     low:oldQuote===null?quote:Math.min(quote,oldQuote),
     high:oldQuote===null?quote:Math.max(quote,oldQuote),
     time:new Date(now).toISOString(),source:"ES_CURRENT_PRICE"});
@@ -228,6 +229,16 @@ function a8W2LowStartMs(model){
   if(!parsed.dateValid)return A11_W2_LOW_FALLBACK_MS;
   return parsed.timeValid?parsed.ms:parsed.nextDayStartMs;
 }
+// A14: W4 retracement counts closed 10m bars from the owner W3-high time (fallback: owner
+// 2026-12-01 13:45 AZ = 20:45Z; unparseable time -> end of that AZ day, fail closed).
+const A14_W3_HIGH_FALLBACK_MS=Date.parse("2026-12-01T20:45:00Z");
+function a8W3HighStartMs(model){
+  const parsed=parseOwnerAnchorAzTimeV1(model?.w3High?.dateAz,model?.w3High?.timeAz);
+  if(!parsed.dateValid)return A14_W3_HIGH_FALLBACK_MS;
+  return parsed.timeValid?parsed.ms:parsed.nextDayStartMs;
+}
+const lowerW4Anchors=w=>w?{degree:w.degree,stage:w.stage??null,w2Low:w.w2Low?.price??null,
+  w3High:w.w3High?.price??null,w3HighDateAz:w.w3High?.dateAz??null,w3HighTimeAz:w.w3High?.timeAz??null}:null;
 const lowerW3Anchors=w=>w?{degree:w.degree,stage:w.stage??null,w1Length:w.w1?.length??null,
   w2Low:w.w2Low?.price??null,w2LowDateAz:w.w2Low?.dateAz??null,w2LowTimeAz:w.w2Low?.timeAz??null}:null;
 function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluationTimeMs,disk}){
@@ -240,7 +251,19 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
       highDateAz:w.w1?.high?.dateAz??null,highTimeAz:w.w1?.high?.timeAz??null}:null;
     if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
       for(const degree of ["micro","submicro"]){
-        const model=nov29[degree],oldModel=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
+        const card=nov29[degree],oldCard=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
+        // A14: a W4 card keeps its W3 map as history (w3History); the W3 ladders run on it with the same
+        // store ids as the W3 card (touches carry over), and the W4 retracement is a new support ladder.
+        const w4=card?.stage==="W4_DOWN_DEVELOPING";
+        const model=w4?card.w3History:card;
+        const oldModel=oldCard?.stage==="W4_DOWN_DEVELOPING"?oldCard.w3History:oldCard;
+        if(w4){
+          const oldW4=oldCard?.stage==="W4_DOWN_DEVELOPING"?oldCard:null;
+          const w4Levels=a8Ladder({name:degree+"W4",model:card,anchors:lowerW4Anchors(card),side:"SUPPORT",closedOnly:true,
+            startMs:a8W3HighStartMs(card),oldModel:oldW4,oldAnchors:lowerW4Anchors(oldW4),disk,updates,currentPrice,
+            previousPrice:previousWavelength?.currentPrice,bars10m,now});
+          if(w4Levels)assign.push([card,w4Levels]);
+        }
         // A11 (owner 2026-12-01): W3 UP extension targets are resistance, touched on a completed
         // 10m HIGH >= level (or the live quote, as in every A8 ladder), counting bars from the bar of
         // the card's W2 low on (Micro 6982.75 at 11/25 07:30 AZ, Submicro 7223.50 at 11/27 08:00 AZ).
