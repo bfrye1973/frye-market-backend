@@ -10,6 +10,14 @@
 //            - price is inside the zone or its 15% band (v7 location)
 //            - Engine 4 confirms: relative volume >= 1.0 on 2 consecutive completed
 //              5m bars, both moving in v7's direction (Engine 4 v2 participation read)
+//            - Engine 26 still authorizes Engine 3 (v7 location.engine26Authorized; Sentinel
+//              #515 7360707037, drop 1)
+//            - the Engine 26 candidate is a Strategy 1 v2 identity: setupClass and
+//              identitySetupKey NEGOTIATED_ZONE_ROTATION, candidateIdentityVersion
+//              engine26.strategy1.v2* (drop 2)
+//            - INTERIM until the independent Engine 4: no Engine 4 v2 ADVERSE participation
+//              against v7's direction on any completed 5m bar since v7's call evidence
+//              (drop 3; never the old Engine 4 contract's v5-derived direction)
 //          The old Engine 4 fast lane and Engine 3 v5 never feed an approval while ON.
 //          v7 missing / error / unhealthy / no as-of price / stale -> no approval (fail
 //          closed, health warning). No fallback to v5.
@@ -22,7 +30,7 @@
 
 import { buildEngine4V2Shadow } from "../engine4/v2/buildEngine4V2Shadow.js";
 
-export const ENGINE3_V7_LIVE_GATE_VERSION = "engine6.engine3V7LiveGate.v1";
+export const ENGINE3_V7_LIVE_GATE_VERSION = "engine6.engine3V7LiveGate.v2";
 export const ENGINE3_V7_LIVE_FLAG = "ENGINE3_V7_LIVE_ENABLED";
 
 // Every value in one place (Zone Lab / Backtester can tune the PRE_REGISTERED ones).
@@ -40,10 +48,16 @@ export const ENGINE3_V7_LIVE_CONFIG = Object.freeze({
   v7MaxAgeMs: 3 * 60 * 1000,     // PRE_REGISTERED: v7 record must be from this cycle (<= 3 min old)
   engine4MaxBarAgeMs: 10 * 60 * 1000, // PRE_REGISTERED: newest completed 5m bar closed <= 10 min ago
   warningLogIntervalMs: 60 * 1000,    // PRE_REGISTERED: [E3 V7 LIVE WARNING] at most once a minute
+  requiredSetupClass: "NEGOTIATED_ZONE_ROTATION",          // OWNER_LOCKED: Strategy 1 setup (same as the v5 contract)
+  requiredIdentityVersionPrefix: "engine26.strategy1.v2",  // OWNER_LOCKED: Strategy 1 candidate identity v2
+  engine4AdverseVetoInterim: true,   // INTERIM (until the independent Engine 4): v2 ADVERSE since the call vetoes
+  engine4AdverseMaxBars: 24,         // PRE_REGISTERED: bound on the 5m bars scanned since the call evidence
 });
 export const ENGINE3_V7_LIVE_PROVENANCE = Object.freeze({
   minHeldCycles: "OWNER_LOCKED", engine4MinRelVol: "OWNER_LOCKED", engine4BarsRequired: "OWNER_LOCKED",
   engine4Mode: "OWNER_OPEN", v7MaxAgeMs: "PRE_REGISTERED", engine4MaxBarAgeMs: "PRE_REGISTERED", warningLogIntervalMs: "PRE_REGISTERED",
+  requiredSetupClass: "OWNER_LOCKED", requiredIdentityVersionPrefix: "OWNER_LOCKED",
+  engine4AdverseVetoInterim: "INTERIM", engine4AdverseMaxBars: "PRE_REGISTERED",
 });
 
 // [E3 V7 LIVE WARNING] rate limiter: at most one line per interval (a clock that
@@ -200,6 +214,34 @@ export function evaluateEngine4V7LiveConfirm({
     if (reads.length < config.engine4BarsRequired) out.blockers.push("ENGINE4_NOT_ENOUGH_CONSECUTIVE_COMPLETED_BARS");
     if (out.bars.some((b) => !b.relVolOk)) out.blockers.push("ENGINE4_RELVOL_BELOW_1_0");
     if (out.bars.some((b) => !b.withV7Direction)) out.blockers.push("ENGINE4_BAR_NOT_WITH_V7_DIRECTION");
+    // INTERIM adverse veto (Sentinel #515 drop 3; pending the owner's OK): every completed 5m bar from the
+    // one that CONTAINS v7's call-evidence close (it completes after the call; Sentinel #518 finding 1: never
+    // the bar before it when 1m evidence is not on a 5m boundary), read against v7's own direction. Unknown call evidence or
+    // a missing bar in the window = not verified = blocked, with a health warning (finding 2).
+    if (config.engine4AdverseVetoInterim !== false) {
+      out.adverse = { interim: true, scannedBars: 0, expectedBars: 0, missingBars: 0, adverseBars: [] };
+      const evMs = Date.parse(v7Call?.evidenceBarCloseAt ?? "");
+      if (!Number.isFinite(evMs)) out.blockers.push("ENGINE4_ADVERSE_SCAN_NO_CALL_EVIDENCE");
+      else {
+        const lastEnd = latestStart + 300, maxN = config.engine4AdverseMaxBars ?? 24;
+        const firstEnd = Math.ceil(evMs / 1000 / 300) * 300; // end of the 5m bar containing the evidence close
+        out.adverse.firstBarStart = new Date((firstEnd - 300) * 1000).toISOString();
+        let endSec = Math.max(firstEnd, lastEnd - (maxN - 1) * 300);
+        out.adverse.truncated = endSec > firstEnd;
+        for (; endSec <= lastEnd; endSec += 300) {
+          out.adverse.expectedBars += 1;
+          const r = endSec === lastEnd ? latest : readEndingAt(endSec);
+          if (!r) { out.adverse.missingBars += 1; continue; }
+          out.adverse.scannedBars += 1;
+          if (r.participationState === "ADVERSE") out.adverse.adverseBars.push({ barStart: new Date(r.evidence.completedBarTime * 1000).toISOString(), relVol: r.evidence.relVol });
+        }
+        if (out.adverse.adverseBars.length) out.blockers.push("ENGINE4_V2_ADVERSE_SINCE_V7_CALL_INTERIM");
+        if (out.adverse.missingBars) {
+          out.blockers.push("ENGINE4_ADVERSE_SCAN_INCOMPLETE");
+          out.healthWarnings = [...(out.healthWarnings ?? []), "ENGINE4_ADVERSE_SCAN_INCOMPLETE"];
+        }
+      }
+    }
     out.confirmed = out.blockers.length === 0;
     return out;
   } catch (e) {
@@ -290,6 +332,18 @@ export function evaluateEngine3V7LiveGate({
     if (!e26Cand || !gate.candidateId || String(e26Cand) !== String(gate.candidateId)) gate.blockers.push("ENGINE3_V7_CANDIDATE_NOT_ENGINE26_CANDIDATE");
     if (!gate.callCandidateId || String(gate.callCandidateId) !== String(e26Cand)) gate.blockers.push("ENGINE3_V7_CALL_MADE_UNDER_OTHER_CANDIDATE");
 
+    // Sentinel #515 drop 1: Engine 26 must still authorize Engine 3 for this trip (active
+    // candidate, authorizeEngine3Evaluation, not terminal), as v7 publishes it.
+    if (v7.location?.engine26Authorized !== true) gate.blockers.push("ENGINE26_NOT_AUTHORIZING_ENGINE3");
+    // Sentinel #515 drop 2: the Engine 26 candidate itself must be a Strategy 1 v2 identity.
+    const c26 = engine26LocationCandidate ?? {};
+    if (c26.setupClass !== config.requiredSetupClass) gate.blockers.push("SETUP_CLASS_MISMATCH");
+    if (c26.identitySetupKey !== config.requiredSetupClass) gate.blockers.push("IDENTITY_SETUP_KEY_MISMATCH");
+    if (!String(c26.candidateIdentityVersion ?? "").startsWith(config.requiredIdentityVersionPrefix)) gate.blockers.push("CANDIDATE_IDENTITY_VERSION_INCOMPATIBLE");
+    for (const code of ["ENGINE4_V2_ADVERSE_SINCE_V7_CALL_INTERIM", "ENGINE4_ADVERSE_SCAN_NO_CALL_EVIDENCE", "ENGINE4_ADVERSE_SCAN_INCOMPLETE"]) {
+      if (Array.isArray(engine4Confirm?.blockers) && engine4Confirm.blockers.includes(code)) gate.blockers.push(code);
+    }
+    if (Array.isArray(engine4Confirm?.healthWarnings)) gate.healthWarnings.push(...engine4Confirm.healthWarnings);
     if (!engine4Confirm || engine4Confirm.confirmed !== true) {
       gate.blockers.push("ENGINE4_V7_LIVE_NOT_CONFIRMED");
     } else if (engine4Confirm.direction !== dir) {
