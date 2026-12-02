@@ -20,7 +20,8 @@ const { az, M } = F;
 const SID = "intraday_scalp@10m";
 const ON = { [ENGINE3_V7_LIVE_FLAG]: "yes" };
 const OFF = {};
-const CAND = { candidateId: "C1", zoneId: "Z1", laneId: "minute", strategyId: SID, symbol: "ES" };
+const CAND = { candidateId: "C1", zoneId: "Z1", laneId: "minute", strategyId: SID, symbol: "ES",
+  setupClass: "NEGOTIATED_ZONE_ROTATION", identitySetupKey: "NEGOTIATED_ZONE_ROTATION", candidateIdentityVersion: "engine26.strategy1.v2" };
 
 // v7 run over a fixture (1m cadence, whole-day bars), health attached as runEngine3V7Cycle does.
 function v7Run(fixture, zone, from, to, opts = {}) {
