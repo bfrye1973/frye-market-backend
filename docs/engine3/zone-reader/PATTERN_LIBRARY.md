@@ -142,7 +142,7 @@ Candidates are watched, not yet patterns: they get recognition rules once a seco
 |---|---|---|---|
 | 05:20 | 57.25 | 0.25R | 0.02R |
 | 07:00 | 53.25 | 0.59R | 0.09R |
-| 06:50 (live) | 56 | 0.51R | — |
+| 06:50 (live) | 56 | 0.51R | 0.13R |
 | 08:40 | 61.25 | 0.38R (0.73R to the day high) | 0.19R |
 
 None was stopped on either basis.
