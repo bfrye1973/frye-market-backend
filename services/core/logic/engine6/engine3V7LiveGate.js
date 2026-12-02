@@ -26,13 +26,43 @@ export const ENGINE3_V7_LIVE_GATE_VERSION = "engine6.engine3V7LiveGate.v1";
 export const ENGINE3_V7_LIVE_FLAG = "ENGINE3_V7_LIVE_ENABLED";
 
 // Every value in one place (Zone Lab / Backtester can tune the PRE_REGISTERED ones).
+// Engine 4 "relVol >= 1.0 for 2 cycles" readings (owner to choose; OWNER_OPEN):
+//   LAST_TWO_COMPLETED_5M     the 2 newest completed 5m bars at evaluation time (default)
+//   REACTION_BAR_PLUS_NEXT_5M spec §6: the reaction bar (v7's evidence bar, frozen at the
+//                             call; for a 10m evidence bar its second 5m half) plus the
+//                             next completed 5m bar
+export const ENGINE4_MODES = Object.freeze(["LAST_TWO_COMPLETED_5M", "REACTION_BAR_PLUS_NEXT_5M"]);
 export const ENGINE3_V7_LIVE_CONFIG = Object.freeze({
   minHeldCycles: 2,              // OWNER_LOCKED §7.5: a reaction holds 2 cycles
   engine4MinRelVol: 1.0,         // OWNER_LOCKED §7.6: relative volume >= 1.0
-  engine4BarsRequired: 2,        // OWNER_LOCKED §7.6: for 2 cycles (2 consecutive completed 5m bars)
+  engine4BarsRequired: 2,        // OWNER_LOCKED §7.6: for 2 cycles (2 completed 5m bars)
+  engine4Mode: "LAST_TWO_COMPLETED_5M", // OWNER_OPEN: which 2 bars (see ENGINE4_MODES)
   v7MaxAgeMs: 3 * 60 * 1000,     // PRE_REGISTERED: v7 record must be from this cycle (<= 3 min old)
   engine4MaxBarAgeMs: 10 * 60 * 1000, // PRE_REGISTERED: newest completed 5m bar closed <= 10 min ago
+  warningLogIntervalMs: 60 * 1000,    // PRE_REGISTERED: [E3 V7 LIVE WARNING] at most once a minute
 });
+export const ENGINE3_V7_LIVE_PROVENANCE = Object.freeze({
+  minHeldCycles: "OWNER_LOCKED", engine4MinRelVol: "OWNER_LOCKED", engine4BarsRequired: "OWNER_LOCKED",
+  engine4Mode: "OWNER_OPEN", v7MaxAgeMs: "PRE_REGISTERED", engine4MaxBarAgeMs: "PRE_REGISTERED", warningLogIntervalMs: "PRE_REGISTERED",
+});
+
+// [E3 V7 LIVE WARNING] rate limiter: at most one line per interval (a clock that
+// goes backwards logs again). Logging never throws.
+export const ENGINE3_V7_LIVE_LOG_PREFIX = "[E3 V7 LIVE WARNING]";
+let lastWarnLoggedAtMs = null;
+export function resetEngine3V7LiveLogLimiter() { lastWarnLoggedAtMs = null; }
+export function logEngine3V7LiveWarnings(warnings, { logger = (l) => console.error(l), nowMs = Date.now(), config = ENGINE3_V7_LIVE_CONFIG } = {}) {
+  try {
+    if (!Array.isArray(warnings) || warnings.length === 0) return false;
+    const t = Number.isFinite(nowMs) ? nowMs : Date.now();
+    if (lastWarnLoggedAtMs !== null && t - lastWarnLoggedAtMs < config.warningLogIntervalMs && t >= lastWarnLoggedAtMs) return false;
+    lastWarnLoggedAtMs = t;
+    logger(`${ENGINE3_V7_LIVE_LOG_PREFIX} ${warnings.join(",")}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const LANE = "minute";
 const SYMBOL = "ES";
@@ -76,10 +106,14 @@ export function evaluateEngine4V7LiveConfirm({
   zone = null,
   candidateId = null,
   zoneId = null,
+  v7Call = null,
   config = ENGINE3_V7_LIVE_CONFIG,
 } = {}) {
+  const mode = ENGINE4_MODES.includes(config?.engine4Mode) ? config.engine4Mode : null;
   const out = {
     source: "engine4.v2.participation (completed 5m relVol)",
+    mode,
+    reactionBar: null,
     fastLaneUsed: false,
     direction: isDir(up(direction)) ? up(direction) : null,
     minRelVol: config.engine4MinRelVol,
@@ -91,6 +125,7 @@ export function evaluateEngine4V7LiveConfirm({
   try {
     const now = num(evaluationTimeMs);
     const dir = out.direction;
+    if (!mode) { out.blockers.push("ENGINE4_MODE_UNKNOWN"); return out; }
     if (!dir) { out.blockers.push("ENGINE4_NO_V7_DIRECTION"); return out; }
     const inProc = engine4V2InProcess;
     const inProcRelVol = num(inProc?.evidence?.relVol);
@@ -120,17 +155,38 @@ export function evaluateEngine4V7LiveConfirm({
       out.blockers.push("ENGINE4_V2_BARS_STALE");
       return out;
     }
-    const reads = [latest];
-    let cursor = latestStart;
-    for (let k = 1; k < config.engine4BarsRequired; k++) {
-      // Evaluate as of the moment the later bar started: the earlier bar is then the
-      // newest completed one. Bars from that start on are removed (no lookahead).
-      const earlier = all.filter((b) => barStartSec(b) < cursor);
-      const r = read(earlier, cursor * 1000);
-      if (r?.available !== true || num(r?.evidence?.relVol) === null) break;
-      if (r.evidence.completedBarTime !== reads[reads.length - 1].evidence.priorCompletedBarTime) break;
-      reads.push(r);
-      cursor = r.evidence.completedBarTime;
+    // Read the bar that is the newest completed one as of `endSec` (bars from
+    // endSec on are removed first: no lookahead).
+    const readEndingAt = (endSec) => {
+      const r = read(all.filter((b) => barStartSec(b) < endSec), endSec * 1000);
+      return r?.available === true && num(r?.evidence?.relVol) !== null && r.evidence.completedBarTime === endSec - 300 ? r : null;
+    };
+    const reads = [];
+    if (mode === "LAST_TWO_COMPLETED_5M") {
+      reads.push(latest);
+      let cursor = latestStart;
+      for (let k = 1; k < config.engine4BarsRequired; k++) {
+        const r = readEndingAt(cursor);
+        if (!r) break;
+        reads.unshift(r);
+        cursor = r.evidence.completedBarTime;
+      }
+      reads.reverse();
+    } else {
+      // Spec §6: reaction bar (frozen at the call) + the next completed 5m bar(s).
+      const evMs = Date.parse(v7Call?.evidenceBarCloseAt ?? "");
+      if (!Number.isFinite(evMs)) { out.blockers.push("ENGINE4_REACTION_BAR_UNKNOWN"); return out; }
+      const evSec = Math.floor(evMs / 1000);
+      out.reactionBar = { barStart: new Date((evSec - 300) * 1000).toISOString(), evidenceTf: v7Call?.evidenceTf ?? null };
+      for (let k = 0; k < config.engine4BarsRequired; k++) {
+        const endSec = evSec + k * 300;
+        if (endSec * 1000 > now) break; // not completed yet
+        const r = readEndingAt(endSec);
+        if (!r) break;
+        reads.push(r);
+      }
+      reads.reverse(); // newest first, like the default mode
+      if (reads.length < config.engine4BarsRequired && (evSec + (config.engine4BarsRequired - 1) * 300) * 1000 > now) out.blockers.push("ENGINE4_NEXT_BAR_NOT_COMPLETED");
     }
     out.bars = reads.map((r) => ({
       barStart: new Date(r.evidence.completedBarTime * 1000).toISOString(),
@@ -176,6 +232,7 @@ export function evaluateEngine3V7LiveGate({
     priceInZoneOrBand: null,
     zoneId: null,
     candidateId: null,
+    callCandidateId: null,
     zone: null,
     v7Reason: null,
     engine4: engine4Confirm ?? null,
@@ -225,6 +282,13 @@ export function evaluateEngine3V7LiveGate({
 
     const e26Zone = engine26LocationCandidate?.zoneId ?? null;
     if (!e26Zone || !gate.zoneId || String(e26Zone) !== String(gate.zoneId)) gate.blockers.push("ENGINE3_V7_ZONE_NOT_ENGINE26_ZONE");
+    // The call must have been made under the current Engine 26 candidate (frozen at
+    // the call in v7's record). A call carried over from an earlier candidate at the
+    // same zone, or with no recorded candidate, never approves.
+    const e26Cand = engine26LocationCandidate?.candidateId ?? null;
+    gate.callCandidateId = v7.call?.candidateId ?? null;
+    if (!e26Cand || !gate.candidateId || String(e26Cand) !== String(gate.candidateId)) gate.blockers.push("ENGINE3_V7_CANDIDATE_NOT_ENGINE26_CANDIDATE");
+    if (!gate.callCandidateId || String(gate.callCandidateId) !== String(e26Cand)) gate.blockers.push("ENGINE3_V7_CALL_MADE_UNDER_OTHER_CANDIDATE");
 
     if (!engine4Confirm || engine4Confirm.confirmed !== true) {
       gate.blockers.push("ENGINE4_V7_LIVE_NOT_CONFIRMED");
@@ -316,6 +380,7 @@ export function applyEngine3V7LivePermission({ basePaper = null, gate = null, en
         heldCycles: g?.heldCycles ?? null,
         priceInZoneOrBand: g?.priceInZoneOrBand ?? null,
         zoneId: g?.zoneId ?? null,
+        callCandidateId: g?.callCandidateId ?? null,
         zone: g?.zone ?? null,
         v7Reason: g?.v7Reason ?? null,
         engine4: g?.engine4 ?? null,
@@ -364,7 +429,7 @@ export function applyEngine3V7LivePermission({ basePaper = null, gate = null, en
  * confluence.context.reaction.engine3V7 and confluence.context.volume.engine4V2Shadow.
  * Never throws (an error returns a gate that does not approve).
  */
-export function buildEngine3V7LiveGateForCycle({ confluence = null, bars5m = [], evaluationTimeMs = null, engine26LocationCandidate = null } = {}) {
+export function buildEngine3V7LiveGateForCycle({ confluence = null, bars5m = [], evaluationTimeMs = null, engine26LocationCandidate = null, config = ENGINE3_V7_LIVE_CONFIG } = {}) {
   try {
     const v7 = confluence?.context?.reaction?.engine3V7 ?? null;
     const engine4Confirm = evaluateEngine4V7LiveConfirm({
@@ -375,8 +440,10 @@ export function buildEngine3V7LiveGateForCycle({ confluence = null, bars5m = [],
       zone: v7?.location?.zone ?? null,
       candidateId: engine26LocationCandidate?.candidateId ?? null,
       zoneId: engine26LocationCandidate?.zoneId ?? null,
+      v7Call: v7?.call ?? null,
+      config,
     });
-    return evaluateEngine3V7LiveGate({ v7, engine4Confirm, engine26LocationCandidate, evaluationTimeMs });
+    return evaluateEngine3V7LiveGate({ v7, engine4Confirm, engine26LocationCandidate, evaluationTimeMs, config });
   } catch (e) {
     return { version: ENGINE3_V7_LIVE_GATE_VERSION, engine3Source: "v7", approved: false, blockers: ["ENGINE3_V7_LIVE_GATE_ERROR"],
       healthWarnings: ["ENGINE3_V7_LIVE_GATE_ERROR"], error: String(e?.message ?? e).slice(0, 200) };

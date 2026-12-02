@@ -6,7 +6,6 @@ on:
     paths:
       - "services/core/logic/engine3/v7/**"
       - "services/core/logic/engine6/engine3V7LiveGate.js"
-      - "services/core/logic/traderView/buildTraderView.js"
       - "services/core/tests/engine3V7*.js"
       - "services/core/jobs/buildStrategySnapshot.js"
       - "services/core/jobs/archiveEsReplaySnapshot.js"

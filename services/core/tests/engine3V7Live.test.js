@@ -12,6 +12,7 @@ import { buildEngine4V2Shadow } from "../logic/engine4/v2/buildEngine4V2Shadow.j
 import {
   ENGINE3_V7_LIVE_CONFIG, ENGINE3_V7_LIVE_FLAG, engine3V7LiveEnabled, evaluateEngine4V7LiveConfirm, evaluateEngine3V7LiveGate,
   applyEngine3V7LivePermission, buildEngine3V7LiveGateForCycle, selectEngine6PaperPermission,
+  ENGINE3_V7_LIVE_PROVENANCE, ENGINE4_MODES, logEngine3V7LiveWarnings, resetEngine3V7LiveLogLimiter, ENGINE3_V7_LIVE_LOG_PREFIX,
 } from "../logic/engine6/engine3V7LiveGate.js";
 import { buildTraderView } from "../logic/traderView/buildTraderView.js";
 
@@ -42,7 +43,9 @@ function confluenceAt(rec, b5) {
     },
   };
 }
-const gateAt = (rec, b5) => buildEngine3V7LiveGateForCycle({ confluence: confluenceAt(rec, b5), bars5m: b5, evaluationTimeMs: rec.now, engine26LocationCandidate: CAND });
+const gateAt = (rec, b5, config = ENGINE3_V7_LIVE_CONFIG, cand = CAND) => buildEngine3V7LiveGateForCycle({ confluence: confluenceAt(rec, b5), bars5m: b5, evaluationTimeMs: rec.now, engine26LocationCandidate: cand, config });
+const SPEC = { ...ENGINE3_V7_LIVE_CONFIG, engine4Mode: "REACTION_BAR_PLUS_NEXT_5M" };
+const approvedTimes = (outs, b5, config) => outs.filter((o) => gateAt(o, b5, config).approved).map((o) => o.hhmm);
 
 // A v5-path Engine 6 paper permission in the shape buildEngine6PaperPermission returns.
 function v5Paper(over = {}) {
@@ -316,30 +319,89 @@ test("ON: an open trade is untouched: the switch only changes new-entry permissi
   assert.deepEqual(vOn.checklist, vOff.checklist);
 });
 
-// ------------------------------------------------------------ Trader View
-
-test("Trader View shows which Engine 3 is live (engine3Source v5|v7) and v7's reason line", () => {
-  const { outs, b1 } = case001();
-  const b5 = F.to5m(b1);
-  const rec = outs.find((x) => x.hhmm === "07:11");
-  const snap = (paper) => ({ now: new Date(rec.now).toISOString(), strategies: { [SID]: { permission: { permission: "REDUCE", sizeMultiplier: 0.5, paper },
-    confluence: confluenceAt(rec, b5), engine26LocationCandidate: { ...CAND, currentPrice: 7424 } } } });
-  const off = buildTraderView({ snapshot: snap(v5Paper()), nowMs: rec.now });
-  assert.equal(off.engine3Source, "v5");
-  assert.equal(off.engine3V7.role, "SHADOW");
-  assert.match(off.engine3V7.reason, /^Decision: SHORT A\+\+/);
-  const p = permissionFor(gateAt(rec, b5));
-  const on = buildTraderView({ snapshot: snap(p), nowMs: rec.now });
-  assert.equal(on.engine3Source, "v7");
-  assert.equal(on.engine3V7.role, "LIVE");
-  assert.equal(on.engine3V7.liveApproved, true);
-  assert.equal(on.engine3V7.reason, rec.reason);
-  assert.equal(buildTraderView({ snapshot: null }).engine3Source, "v5");
-});
-
-test("config: owner-locked values are the §7 rules", () => {
+test("config: owner-locked values are the §7 rules; every value is labelled; Engine 4 default reading is owner-open", () => {
   assert.equal(ENGINE3_V7_LIVE_CONFIG.minHeldCycles, 2);
   assert.equal(ENGINE3_V7_LIVE_CONFIG.engine4MinRelVol, 1.0);
   assert.equal(ENGINE3_V7_LIVE_CONFIG.engine4BarsRequired, 2);
+  assert.equal(ENGINE3_V7_LIVE_CONFIG.engine4Mode, "LAST_TWO_COMPLETED_5M");
+  assert.equal(ENGINE3_V7_LIVE_PROVENANCE.engine4Mode, "OWNER_OPEN");
+  assert.deepEqual(Object.keys(ENGINE3_V7_LIVE_PROVENANCE).sort(), Object.keys(ENGINE3_V7_LIVE_CONFIG).sort());
+  assert.deepEqual([...ENGINE4_MODES], ["LAST_TWO_COMPLETED_5M", "REACTION_BAR_PLUS_NEXT_5M"]);
   assert.ok(Object.isFrozen(ENGINE3_V7_LIVE_CONFIG));
+  // An unknown mode never confirms.
+  const { outs, b1 } = case001();
+  const g = gateAt(outs.find((o) => o.hhmm === "07:11"), F.to5m(b1), { ...ENGINE3_V7_LIVE_CONFIG, engine4Mode: "TYPO" });
+  assert.equal(g.approved, false); assert.ok(g.engine4.blockers.includes("ENGINE4_MODE_UNKNOWN"));
+});
+
+test("Sentinel nit: a call made under an earlier Engine 26 candidate never approves under a new candidate at the same zone", () => {
+  const { outs, b1 } = case001();
+  const b5 = F.to5m(b1);
+  const rec = outs.find((o) => o.hhmm === "07:11");
+  assert.equal(rec.call.candidateId, "C1");
+  assert.equal(gateAt(rec, b5).approved, true, "control");
+  // Engine 26 rolled to a new candidate C2 at the same zone; v7's location already reads C2 but the call was made under C1.
+  const moved = { ...rec, location: { ...rec.location, candidateId: "C2" } };
+  const g = gateAt(moved, b5, ENGINE3_V7_LIVE_CONFIG, { ...CAND, candidateId: "C2" });
+  assert.equal(g.approved, false);
+  assert.deepEqual(g.blockers, ["ENGINE3_V7_CALL_MADE_UNDER_OTHER_CANDIDATE"]);
+  // v7 still on the old candidate while Engine 26 moved on.
+  assert.ok(gateAt(rec, b5, ENGINE3_V7_LIVE_CONFIG, { ...CAND, candidateId: "C2" }).blockers.includes("ENGINE3_V7_CANDIDATE_NOT_ENGINE26_CANDIDATE"));
+  // A call with no recorded candidate (e.g. a held call from v7 state saved before this field existed) fails closed.
+  assert.ok(gateAt({ ...rec, call: { ...rec.call, candidateId: null } }, b5).blockers.includes("ENGINE3_V7_CALL_MADE_UNDER_OTHER_CANDIDATE"));
+  assert.ok(gateAt({ ...rec, call: null }, b5).blockers.includes("ENGINE3_V7_CALL_MADE_UNDER_OTHER_CANDIDATE"));
+});
+
+test("Sentinel nit: [E3 V7 LIVE WARNING] logs at most once a minute", () => {
+  resetEngine3V7LiveLogLimiter();
+  const lines = [];
+  const logger = (l) => lines.push(l);
+  const t = az("2026-12-02", "07:00");
+  for (let s = 0; s < 180; s += 10) logEngine3V7LiveWarnings(["ENGINE3_V7_NO_AS_OF_PRICE"], { logger, nowMs: t + s * 1000 });
+  assert.equal(lines.length, 3, "0 s, 60 s, 120 s");
+  assert.ok(lines.every((l) => l.startsWith(ENGINE3_V7_LIVE_LOG_PREFIX)));
+  assert.equal(logEngine3V7LiveWarnings([], { logger, nowMs: t + 999999 }), false, "nothing to log");
+  assert.equal(logEngine3V7LiveWarnings(["X"], { logger: () => { throw new Error("x"); }, nowMs: t + 9999999 }), false, "never throws");
+  const src = fs.readFileSync(new URL("../jobs/buildStrategySnapshot.js", import.meta.url), "utf8");
+  assert.ok(!src.includes('console.error("[E3 V7 LIVE WARNING]"'), "the snapshot logs only through the limiter");
+  assert.ok(src.includes("logEngine3V7LiveWarnings(engine3V7LiveGate?.healthWarnings)"));
+});
+
+test("Engine 4 readings compared (owner-open): default 'last 2 completed 5m bars' vs spec 'reaction bar + next completed 5m bar'", () => {
+  const c = case001();
+  const b5 = F.to5m(c.b1);
+  const calls = c.outs.filter((o) => o.call).map((o) => o.call.publishedAt).filter((x, i, a) => a.indexOf(x) === i);
+  assert.equal(calls.length, 2, "Case 001: 2 SHORT calls (07:01, 08:01)");
+  const s1 = c.outs.find((o) => o.hhmm === "07:01"), s2 = c.outs.find((o) => o.hhmm === "08:01");
+  // The reaction (evidence) bar is frozen at the call: the 10m rejection bar before each call.
+  assert.equal(s1.call.evidenceTf, "10m"); assert.equal(s1.call.evidenceBarCloseAt, new Date(az("2026-12-02", "07:00")).toISOString());
+  assert.equal(s2.call.evidenceBarCloseAt, new Date(az("2026-12-02", "08:00")).toISOString());
+  assert.equal(c.outs.find((o) => o.hhmm === "07:11").call.evidenceBarCloseAt, s1.call.evidenceBarCloseAt, "does not move with later evidence");
+  // Default: short 1 approved 07:10-07:14 (07:00 + 07:05 bars both down, relVol 1.0), short 2 never (08:00 first half up).
+  assert.deepEqual(approvedTimes(c.outs, b5, ENGINE3_V7_LIVE_CONFIG), ["07:10", "07:11", "07:12", "07:13", "07:14"]);
+  // Spec reading: the reaction bar's second 5m half is UP for both rejections (green 06:50 bar; 07:50 bar's
+  // second half up), so neither short is approved in this fixture.
+  assert.deepEqual(approvedTimes(c.outs, b5, SPEC), []);
+  const g1 = gateAt(c.outs.find((o) => o.hhmm === "07:11"), b5, SPEC);
+  assert.equal(g1.engine4.reactionBar.barStart, new Date(az("2026-12-02", "06:55")).toISOString());
+  assert.deepEqual(g1.engine4.bars.map((b) => b.barDirection), ["DOWN", "UP"], "next bar 07:00 down, reaction bar 06:55 up");
+  // Spec reading waits for the next bar to complete.
+  assert.ok(gateAt(s1, b5, SPEC).engine4.blockers.includes("ENGINE4_NEXT_BAR_NOT_COMPLETED"));
+  // Nov 25 (+401, shape assumed): both readings approve the LONG; spec from 11:20 (11:10 reaction + 11:15 next),
+  // default from 11:17 (the call); both cover 11:31.
+  const n = v7Run(F.nov25Winner, F.NOV25W, "10:30", "11:40");
+  const nb5 = F.to5m(n.b1);
+  const d = approvedTimes(n.outs, nb5, ENGINE3_V7_LIVE_CONFIG), sp = approvedTimes(n.outs, nb5, SPEC);
+  assert.equal(d[0], "11:17"); assert.equal(sp[0], "11:20");
+  assert.ok(d.includes("11:31") && sp.includes("11:31"));
+  // Both readings use 2 distinct completed bars, relVol >= 1.0, in v7's direction; no lookahead.
+  const o = n.outs.find((x) => x.hhmm === "11:31");
+  for (const cfg of [ENGINE3_V7_LIVE_CONFIG, SPEC]) {
+    const g = gateAt(o, nb5, cfg);
+    assert.equal(g.engine4.bars.length, 2);
+    assert.notEqual(g.engine4.bars[0].barStart, g.engine4.bars[1].barStart);
+    assert.deepEqual(g, gateAt(o, nb5.filter((b) => b.time * 1000 < o.now), cfg), "future bars change nothing");
+  }
+  // Light volume on the reaction pair blocks the spec reading too.
+  assert.equal(gateAt(o, F.to5m(scaleVolume(n.b1, "11:10", "11:20", 0.7)), SPEC).approved, false);
 });

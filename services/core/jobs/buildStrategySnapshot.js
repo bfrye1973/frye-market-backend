@@ -117,6 +117,7 @@ import {
   engine3V7LiveEnabled,
   buildEngine3V7LiveGateForCycle,
   selectEngine6PaperPermission,
+  logEngine3V7LiveWarnings,
 } from "../logic/engine6/engine3V7LiveGate.js";
 import { selectEngine29ReplayContext } from "../logic/engine29/replayContextSelection.js";
 import {
@@ -9122,9 +9123,7 @@ patchedConfluence.context.reaction.paperScalpReaction =
       console.error("[E3 V7 LIVE GATE ERROR]", err);
       engine3V7LiveGate = { approved: false, engine3Source: "v7", blockers: ["ENGINE3_V7_LIVE_GATE_ERROR"], healthWarnings: ["ENGINE3_V7_LIVE_GATE_ERROR"] };
     }
-    if (engine3V7LiveGate?.healthWarnings?.length) {
-      console.error("[E3 V7 LIVE WARNING]", engine3V7LiveGate.healthWarnings.join(","));
-    }
+    logEngine3V7LiveWarnings(engine3V7LiveGate?.healthWarnings); // at most once a minute
     patchedConfluence.context.reaction.engine3V7LiveGate = engine3V7LiveGate;
   }
 }

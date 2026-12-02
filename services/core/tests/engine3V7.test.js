@@ -703,10 +703,8 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 except 
   walk(root);
   // The only reader is the flag-gated live switch (ENGINE3_V7_LIVE_ENABLED, default OFF;
   // tests/engine3V7Live.test.js). The snapshot calls it only inside the flag block.
-  // Trader View reads it for display only (engine3Source / v7 reason line; no authority).
   const LIVE = "logic/engine6/engine3V7LiveGate.js:";
-  const DISPLAY = "logic/traderView/buildTraderView.js:";
-  assert.deepEqual(hits.filter((h) => !h.startsWith("jobs/buildStrategySnapshot.js:") && !h.startsWith(LIVE) && !h.startsWith(DISPLAY)), []);
+  assert.deepEqual(hits.filter((h) => !h.startsWith("jobs/buildStrategySnapshot.js:") && !h.startsWith(LIVE)), []);
   const reads = hits.filter((h) => h.startsWith("jobs/") && !/reaction\.engine3V7 = engine3V7Run\.output|\/\//.test(h.split(":").slice(2).join(":")));
   assert.deepEqual(reads, []);
   const src = fs.readFileSync(path.join(root, "jobs", "buildStrategySnapshot.js"), "utf8");

@@ -176,6 +176,7 @@ function watchOf({ zone, visit, e22, g, held, config }) {
 function freshState(visitId) {
   return { schema: SCHEMA, visitId, held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false,
     establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, lastSupportCloseMs: null, heldCycles: 0,
+    callCandidateId: null, callEvidenceCloseMs: null, callEvidenceTf: null,
     pending: null, cancelledAtBarCloseMs: null, cancelledDir: null, cancelReason: null, exitAtMs: null, reentryAtMs: null, lastHeldView: null, lastBarCloseMs: null, calls: 0 };
 }
 
@@ -289,7 +290,7 @@ export function decide({
     const longs = (cands.LONG ?? []).filter(fresh), shorts = (cands.SHORT ?? []).filter(fresh);
     const flip = [...longs, ...shorts].find((x) => x.fastFlip);
     if (flip) {
-      establish(s, flip, flip.direction, latest, now, price, 1); // honest count; fastFlip=true is published
+      establish(s, flip, flip.direction, latest, now, price, 1, location); // honest count; fastFlip=true is published
       codes.push("FAST_FLIP_RULE19");
       why = `${flip.direction} on the bar holding after a fast approach + midline rejection (rule 19)`;
     } else if (longs.length && shorts.length) {
@@ -299,7 +300,7 @@ export function decide({
       const best = pick(longs.length ? longs : shorts, c.pathPrecedence);
       s.pending = s.pending?.dir === d ? { ...s.pending, cycles: s.pending.cycles + 1 } : { dir: d, cycles: 1 };
       if (s.pending.cycles >= c.holdCycles) {
-        establish(s, best, d, latest, now, price, s.pending.cycles);
+        establish(s, best, d, latest, now, price, s.pending.cycles, location);
         codes.push("DIRECTION_ESTABLISHED", `PATH_${best.path}_${best.subtype}`);
         why = `${d} held ${c.holdCycles} cycles`;
       } else {
@@ -321,10 +322,13 @@ export function decide({
   return finish(s, { direction, part, why, codes }, ctx);
 }
 
-function establish(s, best, d, latest, now, price, cycles) {
+function establish(s, best, d, latest, now, price, cycles, location = null) {
   Object.assign(s, { held: d, path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, anchor: best.anchor, fastFlip: best.fastFlip === true,
     establishedAtMs: now, establishedBarCloseMs: latest, establishedPrice: Number.isFinite(price) ? price : null,
-    lastSupportCloseMs: best.latestEvidenceCloseMs, heldCycles: cycles, pending: null, calls: s.calls + 1 });
+    lastSupportCloseMs: best.latestEvidenceCloseMs, heldCycles: cycles, pending: null, calls: s.calls + 1,
+    // Call identity (frozen at the call): the Engine 26 candidate it was made under and
+    // the evidence (reaction) bar that qualified it. Read by the go-live switch only.
+    callCandidateId: location?.candidateId ?? null, callEvidenceCloseMs: best.latestEvidenceCloseMs ?? null, callEvidenceTf: best.tf ?? null });
 }
 
 function finish(s, { direction, part, why, codes, unchanged = false, heldView = null }, ctx = null) {
@@ -347,6 +351,9 @@ function finish(s, { direction, part, why, codes, unchanged = false, heldView = 
     anchor: s.anchor,
     establishedPrice: s.establishedPrice,
     establishedAtMs: s.establishedAtMs,
+    callCandidateId: s.callCandidateId ?? null,
+    callEvidenceCloseMs: s.callEvidenceCloseMs ?? null,
+    callEvidenceTf: s.callEvidenceTf ?? null,
     heldView,
     lastSupportCloseMs: s.lastSupportCloseMs,
     fastFlip: s.fastFlip,

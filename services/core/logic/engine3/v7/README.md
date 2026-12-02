@@ -3,7 +3,8 @@
 Contract: `docs/engines/ENGINE3_REBUILD_SPEC.md`. Issue #511. Shadow only: published as
 `confluence.context.reaction.engine3V7`; nothing reads it; live v5, Engines 4/6/8 unchanged.
 Kill switch `ENGINE3_V7_SHADOW_ENABLED=no`. Go-live switch (default OFF): `ENGINE3_V7_LIVE_ENABLED=yes` makes v7 drive
-Engine 6 PAPER permission via `logic/engine6/engine3V7LiveGate.js` (see `docs/engines/ENGINE3.md`); with it OFF nothing reads v7. State file `ENGINE3_V7_STATE_FILE`
+Engine 6 PAPER permission via `logic/engine6/engine3V7LiveGate.js` (see `docs/engines/ENGINE3.md`); with it OFF nothing reads v7.
+The record's `call` block (`candidateId`, `evidenceBarCloseAt`, `evidenceTf`, `publishedAt`) is frozen when a call is made; the switch uses it. State file `ENGINE3_V7_STATE_FILE`
 (default `/var/data/replay/engine3/engine3-v7-shadow-es.json`). No runtime import of v5/v6.
 
 Order each cycle (`runEngine3V7.js`): Location → Visit → Zone state → Evidence → Decision → Entry checks.
