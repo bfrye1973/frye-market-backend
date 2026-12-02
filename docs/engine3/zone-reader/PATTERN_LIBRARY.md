@@ -28,7 +28,8 @@ Candidates are watched, not yet patterns: they get recognition rules once a seco
 | Case | Date | Zone | Status |
 |---|---|---|---|
 | 001 | 2026-12-02 | NEG 7,420.25–7,445.25 | DATA VERIFIED (Dec 2 after close); owner answers Q1–Q7; one open owner question (10) |
-| 002 | 2026-12-02 | NEG 7,420.25–7,445.25 | DATA VERIFIED (Dec 2 after close); owner questions 8–9 open |
+| 002 | 2026-12-02 | NEG 7,420.25–7,445.25 | DATA VERIFIED (Dec 2 after close); Q8 answered, Q9 open |
+| 003 (watch) | next session | NEG 7,325.25–7,378.50 | WATCH: possible wave C end into the lower zone |
 
 ---
 
@@ -170,7 +171,7 @@ The "P1 target hit?" column is not scored: no target is defined for these setups
 ---
 
 ### Case 002: 2026-12-02, NEG 7,420.25–7,445.25 (midline 7,432.75), midday balance → break down
-**Status:** DATA VERIFIED (Daily Trade Review + Replay 14:58 snapshot, after the close). Owner questions 8–9 open.
+**Status:** DATA VERIFIED (Daily Trade Review + Replay 14:58 snapshot, after the close). Owner Q8 answered; Q9 open.
 **Source:** owner charts through 12:49 AZ and through ~15:00 AZ (viewed only, not stored) via the Engine 3 Lead; #446.
 **Patterns:** candidate "midday balance under a defended midline resolves toward the defenders" (count 1). Related memory: Case 001 (same sellers, same midline, that morning).
 
@@ -218,7 +219,38 @@ The "P1 target hit?" column is not scored: no target is defined for these setups
 **Outcome:** the balance resolved **down**, in the direction of the sellers who defended the midline all day. Engine 3's 13:37 SHORT was in the right direction but was never confirmed.
 
 **Questions for the owner:**
-8. Engine 22 now carries your expanded flat with C down from 7,438.25. Is C still in progress toward the lower zone (7,325.25–7,378.50), or did C end at 7,393?
+8. **Answered (owner, via the Engine 22 Submicro card shared 15:10 AZ):** wave C is still in progress, down. See the Case 003 watch below.
 9. In a midday balance like this, should Engine 3 stay NEUTRAL until an edge breaks? Or is there a trade you'd take inside it, e.g. a short off the midline cap given the morning sellers? Is the afternoon break short (completed close below 7,420.25) a trade you'd take?
 
 **Not checked:** 5m bars; v7 shadow calls.
+
+---
+
+### Case 003 (WATCH, not yet a case): possible wave C end into the lower NEG zone 7,325.25–7,378.50 (midline ~7,351.875)
+**Status:** live context only, recorded Dec 2 15:10 AZ. Becomes a case only if price visits the zone or its 15% approach band.
+**Source:** owner, via the Engine 22 Submicro card (15:10 AZ; screenshot viewed only, not stored).
+
+**Engine 22 Submicro card at 15:10 AZ (owner count):**
+- W4 expanded flat, C down (owner 12/02). Parent: Micro W3.
+- W3 high 7,428.25 (12/01 13:45). A 7,428.25 → 7,380.50 (47.75 pts). B 7,438.25 (121% of A; the owner said 7,439, price to confirm).
+- **Invalid:** 10m close above 7,457.75 (flat invalid: W3 extending or W5 up, owner decides).
+- **Kill:** 10m close below 7,340.50 (W4 overlaps the W1 high: 5-wave count invalid, possible diagonal).
+- Next: W5 projection after the owner confirms the C low.
+
+**C targets from B 7,438.25 (card):**
+
+| Ratio | Target | Card confluence | Where it sits in the lower zone |
+|---|---|---|---|
+| 1.000 | 7,390.50 | (nearest to price) | about 12 pts above the zone top, inside the 15% approach band. Not yet reached: the Dec 2 low was 7,393. |
+| 1.272 | 7,377.50 | ~ Engine 26 zone top 7,378.50 | at the zone top edge |
+| 1.618 | 7,361.00 | ~ owner early warning 7,359.25 | upper half, above the midline |
+| 2.000 | 7,342.75 | ~ W4 0.382 at 7,350.00 | lower half, just above the 7,340.50 kill level |
+
+**What to watch (Reader's reading frame, not owner rules):**
+- **Arrival:** fast impulse or slow drift into the band/top edge. Does C stall at 1.000 (7,390.50) above the zone, or reach the zone?
+- **Zone memory:** build it from scratch on entry: tests of the top edge 7,378.50, the midline ~7,352, and the bottom edge.
+- **Defenders:** a C end would show buyers defending. Watch for rejected wicks at the top edge or midline that close back above (P1 in the LONG mirror, if Engine 22 is live-calling C ending at the zone, see owner question 10). Then a fast drop back into a defended level that is rejected (P2 LONG mirror).
+- **Count risk:** a 10m close below 7,340.50 kills the count and sits inside the lower zone, below its midline. A close there means the C-end idea is off, even inside the zone.
+- **Engine checks per step:** Engine 22 live stage (C down, or C low proposed), Engine 18 levels near 7,378–7,400 (BUY 7,400 defended 5x was above this zone on Dec 2), Engine 3 live and shadow calls, Engine 4.
+- **Outcome:** score afterwards only (+10/+30/+60 min, MFE/MAE in R), using the owner's entry convention.
+
