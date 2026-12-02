@@ -338,3 +338,8 @@ Newest at the bottom. One short entry per work session.
 - Fib + zone (11 swing ends): fib+zone 1, lone zone 6, live lone fib 0, stale fib 1, neither 3.
 - Finding: the three filled paper trades (Nov 30, Dec 1, Dec 2) all record the zone midline as the entry price at the approval time.
 - Next: Sentinel review; owner on refinements (a)/(b), the P3 tolerance, Q9 and Q10.
+- 12/02 Sentinel #517 PASS WITH FIXES, fixed:
+  - live zones used everywhere: the Nov 24 zone was 7,138–7,210.75 until 06:48; intraday zone changes are listed;
+  - siren #3 has no opposite-edge sweep, the sweep-cancels candidate is withdrawn, fib row 1 is "inside zone only";
+  - the 2/2 is stated as in-sample; out of sample the siren is 0 of 5 (1 of 5 on the locked stop);
+  - rejection bars listed; #2 entry explained; locked-stop results added; P3 live-entry and locked-stop R.

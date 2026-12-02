@@ -34,9 +34,8 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 | P3 | Midline pullback that holds (owner A++, §2A) | LONG | 3 (one visit) | Study Nov 30 |
 | (candidate) | Midday balance under a defended midline resolves toward the defenders | SHORT (resolved down) | 1 | 002 |
 | (candidate) | Contested midline (both sides rejecting) = chop, no siren | — | 3 visits (Nov 25, Nov 27, partly Nov 24) | Study |
-| (candidate) | Opposite-edge sweep-and-hold cancels a midline-cap siren | — | 2 | Study Nov 24, Nov 25 |
 | (candidate) | Break-retest of the top edge from above holds (with trend) | LONG | 3 retests, 1 day | Study Dec 1 |
-| (candidate) | Deep overshoot beyond the edge + fast reclaim (V) | LONG | 2 | Study Nov 24 07:30, Nov 25 07:40 |
+| (candidate) | Deep overshoot beyond the edge + fast reclaim (V) | LONG | 1 | Study Nov 25 07:40 |
 
 **Saved-days study (Nov 24 – Dec 1, plus Dec 2):** `cases/STUDY_2026-11-24_to_2026-12-01.md` covers the visit reads, the siren tally, the fib + zone confluence count and the paper-fill finding.
 
@@ -79,15 +78,14 @@ Candidates are watched, not yet patterns: they get recognition rules once a seco
 |---|---|---|---|---|---|---|---|---|---|
 | 001 | 2026-12-02 | 06:30 bar / 07:00 bar open | 7,420.25–7,445.25 / 7,432.75 | Sellers (4 rejected 10m midline wicks, 06:30–07:00 bars) | 7,432.25 | 7,440.25 | 8.0 | +39.25 (4.9R) / −6.0 (0.75R) | +8.0 / +27.5 / +7.75 |
 
-**Zone-memory-only siren tally (study, mechanical, 10m):** 7 scorable sirens; 2 won, 5 stopped.
-- **Uncontested with no opposite-edge sweep-and-hold: 2 of 2 won** (Dec 2 Cases 001 and 002).
-- Contested midline: 0 of 3. After an opposite-edge sweep-and-hold: 0 of 2.
+**Zone-memory-only siren tally (study, mechanical, 10m, live zones):**
+- 7 scorable sirens: 2 won, 5 stopped (case stop, 60 min).
+- **Both wins are in-sample:** the rejection rule was tuned on Case 001, and both wins are from that same day.
+- **Out of sample (Nov 24–27) the mechanical siren is 0 of 5** on the case stop. It is 1 of 5 on the locked Strategy 1 stop (#7, a contested siren that ran 2.34R).
+- Contested midline: 0 of 3 on the case stop.
 - Engine 22 never had a live wave-end call at any of them.
 
-**Proposed refinements (for the Lead and the owner; not adopted):**
-- (a) No siren when the other side also rejected the midline during the build-up.
-- (b) No siren after the opposite edge was swept and held in the same visit.
-- (c) Rule 1 (Engine 22) is still open: owner question 10.
+**Proposed refinement (for the Lead and the owner; not adopted):** no siren when the other side also rejected the midline during the build-up. (A second proposal, "no siren after an opposite-edge sweep", is withdrawn: after using the live zones, no siren had one.) Rule 1 (Engine 22) is still open: owner question 10.
 
 **Count:** 1 (SHORT 1, LONG 0). Stop never touched that day. Engine 3 matched: **late** (owner Q3): live SHORT from 07:16, about 11 pts below the entry, never approved. **Engine 22 condition (rule 1) not met live** in this example: at 07:00 Engine 22 had the W4 ABC scenario marked broken (see Case 001). The owner's read rested on price, zone memory and his own count.
 
@@ -133,6 +131,21 @@ Candidates are watched, not yet patterns: they get recognition rules once a seco
 | 05:00 (owner A++) | 7,319.75 | 05:20 open 7,334.75 | 17.0 | +14.5 (0.85R) / 1.0 (0.06R) | +9.25 / +6 / +3 | SHORT 05:01 (approved; Engine 8 blocked), LONG only at 05:28 after price left |
 | 06:30 (2nd test) | 7,320.25 | 07:00 open 7,330.75 | 12.5 | +31.25 (2.5R) / 4.75 (0.38R) | +0.75 / +15.5 / +4.25 | **SHORT 06:37** |
 | 08:30 (3rd test, wick through) | 7,314.5 | 08:40 open 7,338.75 | 26.25 | +23 (0.88R) / 11.75 (0.45R) | +6.5 / +1.75 / −4.25; day high +45 (1.7R) | **SHORT 08:16**, LONG 08:43 |
+
+**Under the live entry definition** (open after the 1st green candle completes):
+- 05:00 and 08:30 give the same entries.
+- 06:30 gives the **06:50 open 7,333.5** instead of 07:00: R 15.25, MFE +28.5 (1.87R), MAE 7.5 (0.49R) in 60 min; +10 / +30 / +60 = −2.75 / +1 / +17.5.
+
+**On the locked Strategy 1 stop** (7,277.50, 0.25% below the bottom edge 7,295.75):
+
+| Entry | R | MFE | MAE |
+|---|---|---|---|
+| 05:20 | 57.25 | 0.25R | 0.02R |
+| 07:00 | 53.25 | 0.59R | 0.09R |
+| 06:50 (live) | 56 | 0.51R | — |
+| 08:40 | 61.25 | 0.38R (0.73R to the day high) | 0.19R |
+
+None was stopped on either basis.
 
 **Count:** 3 (LONG 3), one visit-day. None stopped. Engine 3 matched: 0 of 3 (opposite or late each time). The 2nd and 3rd tests are also P2-like retests of a defended level (LONG mirror). Not counted as P2, because P2 requires a P1 move first.
 
