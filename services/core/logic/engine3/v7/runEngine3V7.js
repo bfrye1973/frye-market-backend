@@ -155,6 +155,9 @@ function core(args) {
     // detail for Zone Lab
     subtype: d.subtype,
     callAnchor: isCall ? d.anchor : null,
+    // Frozen at the call: Engine 26 candidate, evidence (reaction) bar close + timeframe, publish time.
+    call: isCall ? { candidateId: d.callCandidateId ?? null, evidenceBarCloseAt: Number.isFinite(d.callEvidenceCloseMs) ? new Date(d.callEvidenceCloseMs).toISOString() : null,
+      evidenceTf: d.callEvidenceTf ?? null, publishedAt: Number.isFinite(d.establishedAtMs) ? new Date(d.establishedAtMs).toISOString() : null } : null,
     heldView: d.heldView,
     decidedBy: isCall && entry.entryOk ? "Decision" : isCall ? "Entry checks" : d.part,
     pending: d.pending,

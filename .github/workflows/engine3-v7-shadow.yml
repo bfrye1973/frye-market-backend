@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "services/core/logic/engine3/v7/**"
+      - "services/core/logic/engine6/engine3V7LiveGate.js"
       - "services/core/tests/engine3V7*.js"
       - "services/core/jobs/buildStrategySnapshot.js"
       - "services/core/jobs/archiveEsReplaySnapshot.js"
@@ -32,6 +33,7 @@ jobs:
         run: |
           node --check jobs/buildStrategySnapshot.js
           for file in logic/engine3/v7/*.js; do node --check "$file"; done
+          node --check logic/engine6/engine3V7LiveGate.js
       - name: v7 shadow + B1 shadow + Engine 4 v2 shadow (synthetic)
         env:
           ENGINE3_V7_STATE_FILE: /tmp/engine3-v7-ci.json
@@ -41,6 +43,7 @@ jobs:
           node --test \
             tests/engine3V7.test.js \
             tests/engine3V7LiveFix.test.js \
+            tests/engine3V7Live.test.js \
             tests/engine3ShadowB1.test.js \
             tests/engine4V2Shadow.test.js \
             tests/engine12Engine27ReplayPreservation.test.js
