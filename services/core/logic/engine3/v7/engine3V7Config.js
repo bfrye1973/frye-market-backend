@@ -101,6 +101,11 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     momentumMinEfficiency: 0.6,
     pathBMinBeyondMidlinePctOfWidth: 0.15, // Path B holds beyond the midline band (15% of width), not the midline itself
     pathBOppositeLockoutMs: 30 * MIN,      // no Path B while the other side had Path B within this window (swing chop)
+    // Balance -> breakout (Sentinel #519 re-review 2): the two-sided / fast-arrival gates hold only while a
+    // balance lasts; a completed 5m close beyond a tight box that holds re-opens Path A/B in that direction.
+    balanceMinBars5m: 3,
+    balanceMaxPctOfWidth: 0.2,
+    balanceBreakMaxAgeBars5m: 3,
     exceptional1mEnabled: true,
     exceptionalMin1mBars: 2,
     exceptionalMinBodyToRange: 0.7,
@@ -250,6 +255,9 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "evidence.momentumMinEfficiency": "PRE_REGISTERED",
   "evidence.pathBMinBeyondMidlinePctOfWidth": "PRE_REGISTERED",
   "evidence.pathBOppositeLockoutMs": "PRE_REGISTERED",
+  "evidence.balanceMinBars5m": "PRE_REGISTERED",
+  "evidence.balanceMaxPctOfWidth": "PRE_REGISTERED",
+  "evidence.balanceBreakMaxAgeBars5m": "PRE_REGISTERED",
   "evidence.exceptional1mEnabled": "OWNER_OPEN",
   "evidence.exceptionalMin1mBars": "OWNER_LOCKED",
   "evidence.exceptionalMinBodyToRange": "PRE_REGISTERED",

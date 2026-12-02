@@ -184,7 +184,9 @@ function gradeFor(s, { g, position, e22, location, engine18, config, weakening =
   let grade = baseGrade({ path: s.path, subtype: s.subtype, level: s.level, position });
   const waveRaise = waveEndAtZone(e22, g, s.held);
   if (waveRaise) { grade = step(grade, +1); notes.push(`Engine 22 wave ${e22.waveEnd.wave ?? ""} end at the zone raises the grade`); }
-  if (config.decision.engine22MayLowerGrade && e22?.available && !e22.waveEnd && e22.phase === "CORRECTION" &&
+  // Only while the wave is still B (Sentinel #519 re-review 1): once it is C (owner B known / live), a call in
+  // C's direction is not "into a B-wave extreme", and the next-wave / trend rule below grades it once.
+  if (config.decision.engine22MayLowerGrade && e22?.available && !e22.waveEnd && e22.wave !== "C" && e22.phase === "CORRECTION" &&
       dirOfMove(e22.waveDirection) === s.held) { grade = step(grade, -1); notes.push("Engine 22: call into a B-wave extreme, grade lowered"); }
   // Rule 17 trend, grade only, never blocks. At / inside the fib-siren band of the current corrective leg (count
   // not killed), Engine 22's expected next direction is the NEXT wave's (after C down -> W5 UP): spec rule 13.

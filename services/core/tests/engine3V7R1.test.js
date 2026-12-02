@@ -541,3 +541,60 @@ test("Sentinel #519-7: owner-marked B keeps trend + label past 6 h until the cou
   }
   assert.equal(ENGINE3_V7_CONFIG.decision.ownerWavePointsNoAge, true);
 });
+
+// ------------------------------------------------------------ Sentinel #519 re-review (probes bx.mjs, fn*.mjs, c1d.mjs)
+test("Sentinel #519 re-review 1: once the wave is C (owner B live), a SHORT in the C leg is not graded down as 'into a B-wave extreme'; no double downgrade in the band", () => {
+  const G2 = zoneGeometry({ low: 7400, high: 7420 });
+  for (const hh of ["12:00", "19:00"]) {
+    const T2 = Date.parse(`2026-12-02T${hh}:00-07:00`);
+    const e22 = normalizeEngine22Submicro({ engine22WaveStrategy: R.cardWaveStrategy(), now: T2 });
+    const run = (dir, fibTurn = null) => {
+      const c = { direction: dir, path: "C", subtype: "REPEATED_DEFENSE", tf: "10m", level: "MIDLINE", anchor: 7411, facts: [{ id: "f" }], latestEvidenceCloseMs: T2 - M, earliestEvidenceCloseMs: T2 - M };
+      const a = (p, t) => ({ prior: p, visit: { active: true, visitId: "V", startedAtMs: T2 - 30 * M, approachSide: "ABOVE", newBarCloseMs: t }, location: { zone: G2, price: 7409, position: "BOTTOM_HALF", priceInZoneOrBand: true, engine26WatchSide: "NEUTRAL" }, zone: { defense: {} },
+        evidence: { candidates: { LONG: dir === "LONG" ? [c] : [], SHORT: dir === "SHORT" ? [c] : [] }, rule19: {}, blocks: {}, chop: { chop: false } }, engine22: { ...e22, fibTurn }, bars5m: [], price: 7409, now: t + 30000 });
+      return decide(a(decide(a(null, T2 - M)).state, T2));
+    };
+    const s = run("SHORT");
+    assert.equal(s.grade, "A++", hh); assert.ok(!s.gradeNotes.some((n) => /B-wave extreme/.test(n)), `${hh}: ${s.gradeNotes}`);
+    const inBand = run("SHORT", { turnDirection: "LONG" });
+    assert.equal(inBand.gradeNotes.filter((n) => /lowered/.test(n)).length, 1, `${hh}: one downgrade only: ${inBand.gradeNotes}`);
+  }
+});
+
+function balanceThenBreakout(boxMin, approachBars = 20) {
+  const t0 = az("2026-11-04", "05:00");
+  const s = [...F.quiet(6985, 120, 0.75), ...F.ramp(6986, 7023, approachBars).map((c) => ({ c, w: 0.3 }))];
+  for (let i = 0; i < boxMin; i++) s.push({ c: 7023 + (i % 2 ? 0.75 : -0.75), w: 0.4 });
+  s.push(...F.ramp(7024.5, 7036, 8).map((c) => ({ c, w: 0.3 })), ...F.quiet(7036, 10, 0.4));
+  return { t0, b1: F.series(t0, 6985, s), n: s.length, breakAt: 120 + approachBars + boxMin };
+}
+test("Sentinel #519 re-review 2: fast arrival, 15-30 min balance above the midline, then a breakout re-qualifies LONG (Path B) at 1/3/4 min cadence", () => {
+  for (const box of [15, 30]) {
+    const { t0, b1, n, breakAt } = balanceThenBreakout(box);
+    for (const cfg of CAD) {
+      const { outs } = F.walk({ b1, t0, from: 135, to: n - 1, zone: ZS, ...cfg });
+      const after = outs.filter((o) => (o.now - t0) / M >= breakAt);
+      const b = after.find((o) => o.direction === "LONG" && o.path === "B");
+      assert.ok(b, `box ${box} ${JSON.stringify(cfg)}: the breakout has no direction`);
+      assert.ok(b.evidence.blocks.LONG.balanceBreakout, "resolved by the balance-breakout read");
+      assert.ok(after.every((o) => o.direction !== "SHORT"));
+    }
+    // Every minute, the breakout is entry OK before it reaches the far-edge limit.
+    const { outs } = F.walk({ b1, t0, from: 135, to: n - 1, zone: ZS });
+    assert.ok(outs.some((o) => (o.now - t0) / M >= breakAt && o.direction === "LONG" && o.path === "B" && o.entryOk === "yes"), `box ${box}: never entry OK`);
+  }
+});
+
+test("Sentinel #519 re-review 3: Case 001's winning seller defense is not read as weakening on ANY timeframe (shallower attacker probes offset the bounce signs)", () => {
+  const { outs } = walkDay(F.case001, F.DEC2, "06:30", "07:20", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22Submicro: F.case001Engine22(now) }) });
+  for (const o of outs) for (const tf of ["5m", "10m"]) {
+    const d = o.zone?.defense?.[`${tf}|MIDLINE`];
+    if (d?.side === "SELLERS" && d.count > 0) assert.notEqual(d.quality.state, "WEAKENING", `${o.hhmm} ${tf}: ${JSON.stringify(d.quality.signs)}`);
+  }
+  const d5 = outs.find((o) => o.hhmm === "07:05").zone.defense["5m|MIDLINE"];
+  assert.ok(d5.quality.strengthSigns.includes("SHALLOWER_PROBES")); assert.equal(d5.quality.confidence, 1);
+  // The Case 002 shape (equal-depth probes, shrinking bounces, lower highs) still weakens.
+  const zone = zoneGeometry({ low: 7420.25, high: 7445.25 });
+  const bars = R.defenseBars({ weakening: true });
+  assert.equal(updateZoneState({ zone, bars5m: [], bars10m: bars, now: bars.at(-1).closeTimeMs }).view.defense["10m|BOTTOM"].quality.state, "WEAKENING");
+});

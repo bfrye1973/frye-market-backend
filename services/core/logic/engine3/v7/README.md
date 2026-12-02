@@ -128,8 +128,8 @@ A later part can only stop or downgrade a call.
 ## R1 Sentinel fixes (#519 review 7361365475)
 1. Path B / A never qualify in a two-sided range: contested midline, heavily overlapping completed 5m bars, or
    the OTHER side had Path B within 30 min (`pathBOppositeLockoutMs`). Path B must hold beyond the midline BAND
-   (15% of width, `pathBMinBeyondMidlinePctOfWidth`); this costs ~4-6 min on a clean powerful move (still caught
-   inside the zone with entry OK) and gives 0 Path B calls in Sentinel's swing-chop probes at every cadence.
+   (15% of width, `pathBMinBeyondMidlinePctOfWidth`); this costs 5-8 min on a clean powerful move (8 at the 4-min
+   cadence; still caught inside the zone with entry OK) and gives 0 Path B calls in Sentinel's swing-chop probes at every cadence.
 2. Control after a fast arrival is judged on structure since the midline cross (every close beyond it, HL / HC
    on >= 60% of pairs, efficient leg) and LATCHED for the visit while price stays beyond the midline. A
    qualified Path B stays evidence (same fact ids) while it holds, so cadence between 5m boundaries cannot lose it.
@@ -141,6 +141,13 @@ A later part can only stop or downgrade a call.
 6. An opposite defense of a zone EDGE is weakening unless the observed 5m control has flipped too.
 7. Owner-marked B does not age out for the trend / label (`ownerWavePointsNoAge`, OWNER-OPEN); a count killed by a
    10m close ends it. The 6 h limit applies only to the "wave end at the zone" raise.
+- Re-review (7361581210): (1) the "call into a B-wave extreme" downgrade applies only while the wave is still B, so
+  a SHORT in the C leg is graded once; (2) balance -> breakout (`evidence.js : balanceBreakout`): 3+ completed 5m
+  bars in a tight box (<= 20% of width), then a completed 5m close beyond it with a directional body that every
+  1m close since holds: the two-sided gate and the fast-arrival block stop applying in that direction (they hold
+  only while the balance lasts); (3) rule 3 root cause: the attackers' probes getting shallower
+  (`SHALLOWER_PROBES`) is a strength sign that offsets the bounce signs, so Case 001's winning defense reads
+  HOLDING on 5m and 10m. Research hypothesis until Zone Lab scores it.
 - `evidence.midline` (crosses, two-sided defense, contested) is published.
 - FITTED near the fixtures, Zone Lab must score: `nearMidlineMaxPctOfWidth` 0.15 (P3 at ~0.12 / 0.13; 0.10 loses 2
   of 3) and `midlineContestedCrosses5m` 3 (2 loses Case 001 short 2).

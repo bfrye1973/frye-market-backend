@@ -145,6 +145,26 @@ function sustainedControl(v1, g, cfg, config) {
     efficiency(v1, v1[0].open) >= cfg.sustainedControlMinEfficiency;
 }
 
+// Balance -> breakout (LONG view, Sentinel #519 re-review 2): 3+ completed in-visit 5m bars form a tight box
+// (range <= balanceMaxPctOfWidth of the zone width), then a later completed 5m bar closes beyond the box high
+// with an up body, recently, and every completed 1m close since holds beyond the box. While that holds, the
+// balance has resolved: the two-sided gate and the fast-arrival block no longer apply in that direction.
+function balanceBreakout(v1, v5, g, cfg) {
+  for (let k = v5.length - 1; k >= Math.max(cfg.balanceMinBars5m, v5.length - cfg.balanceBreakMaxAgeBars5m); k--) {
+    const brk = v5[k];
+    let hi = -Infinity, lo = Infinity, n = 0;
+    for (let j = k - 1; j >= 0; j--) {
+      const h = Math.max(hi, v5[j].high), l = Math.min(lo, v5[j].low);
+      if (h - l > cfg.balanceMaxPctOfWidth * g.width) break;
+      hi = h; lo = l; n++;
+    }
+    if (n < cfg.balanceMinBars5m || !(brk.close > hi && brk.close > brk.open)) continue;
+    if (!v1.filter((b) => b.startMs >= brk.closeTimeMs).every((b) => b.close > hi)) continue;
+    return { boxHigh: hi, boxLow: lo, boxBars: n, breakCloseMs: brk.closeTimeMs };
+  }
+  return null;
+}
+
 function midlineHold(vt, v5, g, approach, defenseOk, tf, cfg, tol) {
   const mid = g.midline, hb = cfg.nearMidlineMaxPctOfWidth * g.width;
   let best = null;
@@ -279,11 +299,14 @@ export function buildEvidence({
   }
   // Path B / A never qualify in a two-sided range (Sentinel #519 finding 1): a contested midline (below) or
   // heavily overlapping completed 5m bars.
+  const bo = { LONG: balanceBreakout(v1, v5, g, cfg), SHORT: (() => { const r = balanceBreakout(v1.map(flipBar), v5.map(flipBar), flipG(g), cfg);
+    return r ? { ...r, boxHigh: -r.boxLow, boxLow: -r.boxHigh } : null; })() };
+  for (const d of ["LONG", "SHORT"]) if (bo[d]) { sustained[d] = true; }
   const l5 = ladder["5m"];
   const twoSided = midline.contested || (l5.pairs >= 2 && l5.heavyOverlap && !l5.upProgress && !l5.downProgress);
   const blocks = {
-    LONG: { chop: chop.chop, twoSided: twoSided, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, rejectedPush: Boolean(rejActive && rej.direction === "UP"), midlineOffBrokenAgainst: brk?.direction === "DOWN" },
-    SHORT: { chop: chop.chop, twoSided: twoSided, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, rejectedPush: Boolean(rejActive && rej.direction === "DOWN"), midlineOffBrokenAgainst: brk?.direction === "UP" },
+    LONG: { chop: chop.chop, twoSided: twoSided && !bo.LONG, balanceBreakout: bo.LONG, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, rejectedPush: Boolean(rejActive && rej.direction === "UP"), midlineOffBrokenAgainst: brk?.direction === "DOWN" },
+    SHORT: { chop: chop.chop, twoSided: twoSided && !bo.SHORT, balanceBreakout: bo.SHORT, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, rejectedPush: Boolean(rejActive && rej.direction === "DOWN"), midlineOffBrokenAgainst: brk?.direction === "UP" },
   };
 
   const candidates = { LONG: [], SHORT: [] };

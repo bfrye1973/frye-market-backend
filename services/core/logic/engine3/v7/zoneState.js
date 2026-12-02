@@ -21,7 +21,7 @@
 //   test that shows weakening: SHRINKING_BOUNCE (move away from the test extreme
 //   smaller than the last one), LOWER_HIGHS_PRESSING (buyers' bounce highs lower;
 //   mirror: sellers' bounce lows higher), DEEPER_PENETRATION; a clearly bigger bounce
-//   (BIGGER_BOUNCE) offsets them and lifts it back. No decay by count. A
+//   (BIGGER_BOUNCE) or shallower attacker probes (SHALLOWER_PROBES) offset them. No decay by count. A
 //   close through resets; a reclaim needs fresh defense.
 // Every completed bar is processed exactly once per zone (cursors).
 
@@ -81,8 +81,13 @@ function scoreTest(d, test, b, L, config) {
   if (done.length >= 2 && size(done.at(-1)) < zc.defenseBounceShrinkRatio * size(done.at(-2))) signs.push("SHRINKING_BOUNCE");
   if (done.length >= 2 && (B ? done.at(-1).peak < done.at(-2).peak : done.at(-1).peak > done.at(-2).peak)) signs.push("LOWER_HIGHS_PRESSING");
   if (done.length >= 1 && pen > done.at(-1).penetration + zc.defensePenetrationTolPts) signs.push("DEEPER_PENETRATION"); // sub-tolerance pokes are noise
-  // A clearly bigger bounce than the last one = the defense is still strong (Case 001 P2: ~39 pts after test 4).
-  const strong = done.length >= 2 && size(done.at(-1)) * zc.defenseBounceShrinkRatio >= size(done.at(-2)) ? ["BIGGER_BOUNCE"] : [];
+  // Strength signs offset weakening: a clearly bigger bounce (Case 001 P2: ~39 pts after test 4), or the
+  // attackers' probes getting SHALLOWER (failed opposing progress: the current probe is shallower than the first
+  // of the streak by more than the tolerance). Root cause of the Case 001 5m misread (Sentinel #519 re-review 3):
+  // defender bounces were read alone while the attackers were failing harder each time (7,438 -> 7,434.5).
+  const strong = [];
+  if (done.length >= 2 && size(done.at(-1)) * zc.defenseBounceShrinkRatio >= size(done.at(-2))) strong.push("BIGGER_BOUNCE");
+  if (done.length >= 2 && pen < done[0].penetration - zc.defensePenetrationTolPts && !signs.includes("DEEPER_PENETRATION")) strong.push("SHALLOWER_PROBES");
   const by = zc.defenseConfidenceByTest;
   const late = d.count >= zc.defenseQualityFromTest;
   let conf = !late ? by[Math.min(d.count, by.length) - 1]
