@@ -114,18 +114,21 @@ function pathB(v1, v5, atr, approach, cfg) {
     facts: dirBars.map((b) => ({ family: "MOMENTUM_1M", tf: "1m", barCloseMs: b.closeTimeMs })) };
 }
 
-function midlineHold(vt, v5, g, approach, defenseOk, tf, cfg, back) {
+function midlineHold(vt, v5, g, approach, defenseOk, tf, cfg, tol) {
   const mid = g.midline, hb = g.midlineHalfBand;
   let best = null;
   for (let i = 0; i < vt.length; i++) {
     const b = vt[i];
-    if (!(b.low <= mid + hb && b.close >= mid + back && b.open > mid)) continue;
+    // Reached the midline band from the trade side; an open or close exactly AT the
+    // midline counts as a hold for the defenders (same as zone memory).
+    if (!(b.low <= mid + hb && b.close >= mid && b.open >= mid)) continue;
     const fromTradeSide = approach === "ABOVE" || vt.slice(0, i).some((x) => x.close > mid + hb) || v5.some((x) => x.closeTimeMs <= b.startMs && x.close > mid + hb);
     if (!fromTradeSide) continue;
     if (v5.some((x) => x.closeTimeMs > b.closeTimeMs && x.close < mid)) continue; // the hold failed
     // Response = the next completed bar after the pivot: the next 5m bar or the next
     // bar of the pivot's timeframe (config), whichever qualifies first.
-    const isResp = (r) => r && r.low > b.low && r.close > r.open && r.close > b.close && range(r) > 0 &&
+    // A response moves AWAY from the level: it does not touch the midline again.
+    const isResp = (r) => r && r.low > b.low && r.low > mid + tol && r.close > r.open && r.close > b.close && range(r) > 0 &&
       body(r) / range(r) >= cfg.responseMinBodyToRange && closeLoc(r) >= cfg.responseMinCloseLocation;
     const nextOf = (list) => list.find((x) => x.startMs >= b.closeTimeMs);
     const r = cfg.midlineResponseTimeframes.map((t) => (t === tf ? vt[i + 1] : t === "5m" ? nextOf(v5) : null)).filter(isResp)
@@ -136,7 +139,11 @@ function midlineHold(vt, v5, g, approach, defenseOk, tf, cfg, back) {
     const facts = [{ family: "MIDLINE_HOLD", tf, barCloseMs: b.closeTimeMs }];
     if (response) facts.push({ family: "RESPONSE", tf, barCloseMs: r.closeTimeMs });
     if (defense) facts.push({ family: "DEFENSE", tf: defense.tf, barCloseMs: defense.lastTestCloseMs });
-    best = { path: "C", subtype: "MIDLINE_HOLD", tf, level: "MIDLINE", anchor: b.low, facts, confirmedBy: response ? "RESPONSE_BAR" : "REPEATED_DEFENSE" };
+    const cand = { path: "C", subtype: "MIDLINE_HOLD", tf, level: "MIDLINE", anchor: b.low, facts, confirmedBy: response ? "RESPONSE_BAR" : "REPEATED_DEFENSE" };
+    // The real rejection pivot is the bar that went deepest toward / through the
+    // midline (ties: the latest). A bar that only reached the band edge never wins
+    // over one that reached the midline, and it is never the cancel anchor then.
+    if (!best || b.low < best.anchor || (b.low === best.anchor)) best = cand;
   }
   return best;
 }
@@ -250,7 +257,7 @@ export function buildEvidence({
     if (L || config.decision.shortMidlineMirror) {
       for (const tf of cfg.midlineHoldTimeframes) {
         if (bl.midlineOffBrokenAgainst) break;
-        const m = midlineHold(fb(tfBars[tf] ?? []), fb(v5), gv, approach, (since) => defenseAt("MIDLINE", since), tf, cfg, zc.closeBackMinPts);
+        const m = midlineHold(fb(tfBars[tf] ?? []), fb(v5), gv, approach, (since) => defenseAt("MIDLINE", since), tf, cfg, zc.touchTolPts);
         if (m) candidates[dir].push(finalize(dir, m));
       }
     }

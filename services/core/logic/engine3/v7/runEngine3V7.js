@@ -154,6 +154,7 @@ function core(args) {
     reason,
     // detail for Zone Lab
     subtype: d.subtype,
+    callAnchor: isCall ? d.anchor : null,
     heldView: d.heldView,
     decidedBy: isCall && entry.entryOk ? "Decision" : isCall ? "Entry checks" : d.part,
     pending: d.pending,

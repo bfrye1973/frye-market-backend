@@ -57,8 +57,12 @@ A later part can only stop or downgrade a call.
   Zone memory is kept.
 - Rule 20: two cancels beyond the spec list: opposite evidence that qualifies (needed for reversals) and a
   completed 5m close beyond the call's reaction anchor (the pivot extreme).
-- Rule 7: the SHORT mirror (research flag on); the pivot is a completed 10m bar, confirmed by a response bar
-  (the next completed 5m or 10m bar) or by 3+ defended tests.
+- Rule 7: the SHORT mirror (research flag on); the pivot is a completed 10m bar that reached the midline band
+  from the trade side (an open or close exactly AT the midline = hold); among pivots the one that went deepest
+  toward / through the midline wins and is the cancel anchor. Confirmed by a response bar (the next completed 5m or
+  10m bar, moving away without touching the midline again) or by 3+ defended tests. Owner question: Sentinel/Lead
+  asked for "the pivot must reach the midline itself"; that would drop the Nov 30 A++ (pullback held ~4.6 pts above
+  the midline, inside the band), so the band reach is kept and the deepest pivot wins instead.
 - Rule 15: applied only while price is in the wrong half (spec wording); B2 applied the 10m close to every SHORT.
 - Rule 17: R uses the locked Strategy 1 stop (0.25% beyond the zone edge). Target = the next owner zone from
   the #506 alarm, its MIDLINE by default (Engine 26B T2/T3; owner-open, `roomTarget`); the near-edge (T1) room is
