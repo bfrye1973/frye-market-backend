@@ -214,9 +214,9 @@ export function evaluateEngine4V7LiveConfirm({
     if (reads.length < config.engine4BarsRequired) out.blockers.push("ENGINE4_NOT_ENOUGH_CONSECUTIVE_COMPLETED_BARS");
     if (out.bars.some((b) => !b.relVolOk)) out.blockers.push("ENGINE4_RELVOL_BELOW_1_0");
     if (out.bars.some((b) => !b.withV7Direction)) out.blockers.push("ENGINE4_BAR_NOT_WITH_V7_DIRECTION");
-    // INTERIM adverse veto (Sentinel #515 drop 3; pending the owner's OK): every completed 5m bar that
-    // OPENS at or after v7's call-evidence close (Sentinel #518 finding 1: never the bar before it, also
-    // when 1m evidence is not on a 5m boundary), read against v7's own direction. Unknown call evidence or
+    // INTERIM adverse veto (Sentinel #515 drop 3; pending the owner's OK): every completed 5m bar from the
+    // one that CONTAINS v7's call-evidence close (it completes after the call; Sentinel #518 finding 1: never
+    // the bar before it when 1m evidence is not on a 5m boundary), read against v7's own direction. Unknown call evidence or
     // a missing bar in the window = not verified = blocked, with a health warning (finding 2).
     if (config.engine4AdverseVetoInterim !== false) {
       out.adverse = { interim: true, scannedBars: 0, expectedBars: 0, missingBars: 0, adverseBars: [] };
@@ -224,10 +224,10 @@ export function evaluateEngine4V7LiveConfirm({
       if (!Number.isFinite(evMs)) out.blockers.push("ENGINE4_ADVERSE_SCAN_NO_CALL_EVIDENCE");
       else {
         const lastEnd = latestStart + 300, maxN = config.engine4AdverseMaxBars ?? 24;
-        const firstStart = Math.ceil(evMs / 1000 / 300) * 300;
-        out.adverse.firstBarStart = new Date(firstStart * 1000).toISOString();
-        let endSec = Math.max(firstStart + 300, lastEnd - (maxN - 1) * 300);
-        out.adverse.truncated = endSec > firstStart + 300;
+        const firstEnd = Math.ceil(evMs / 1000 / 300) * 300; // end of the 5m bar containing the evidence close
+        out.adverse.firstBarStart = new Date((firstEnd - 300) * 1000).toISOString();
+        let endSec = Math.max(firstEnd, lastEnd - (maxN - 1) * 300);
+        out.adverse.truncated = endSec > firstEnd;
         for (; endSec <= lastEnd; endSec += 300) {
           out.adverse.expectedBars += 1;
           const r = endSec === lastEnd ? latest : readEndingAt(endSec);

@@ -127,13 +127,19 @@ const confirmAt = (bars, evidenceAz, now = AZ10 + 15 * M + 30000) => evaluateEng
   bars5m: bars, evaluationTimeMs: now, direction: "LONG", candidateId: "C1", zoneId: "Z1",
   v7Call: { evidenceBarCloseAt: new Date(evidenceAz).toISOString(), evidenceTf: "1m" } });
 
-test("Sentinel #518 finding 1: evidence at 10:07 (not on a 5m boundary): the adverse 10:00-10:05 bar before it never vetoes", () => {
+test("Sentinel #518 finding 1: evidence at 10:07 (not on a 5m boundary): the scan starts at the 10:05-10:10 bar containing it; the adverse 10:00-10:05 bar before it never vetoes", () => {
   const c = confirmAt(fiveMinBars(), AZ10 + 7 * M);
-  assert.equal(c.adverse.firstBarStart, new Date(AZ10 + 10 * M).toISOString(), "the first bar that opens at/after 10:07 is the 10:10 bar");
+  assert.equal(c.adverse.firstBarStart, new Date(AZ10 + 5 * M).toISOString(), "the scan starts at the 10:05-10:10 bar, which contains 10:07");
+  assert.equal(c.adverse.scannedBars, 2, "10:05 and 10:10 bars scanned");
   assert.deepEqual(c.adverse.adverseBars, []);
   assert.ok(!c.blockers.includes("ENGINE4_V2_ADVERSE_SINCE_V7_CALL_INTERIM"), String(c.blockers));
   assert.equal(c.confirmed, true, String(c.blockers));
-  // Evidence at 10:00: the 10:00-10:05 bar opens at the evidence close, so it is scanned and vetoes.
+  // The bar containing the evidence close completes after the call, so adverse participation in it counts:
+  // evidence at 10:03 puts the adverse 10:00-10:05 bar in the window and it vetoes.
+  const inBar = confirmAt(fiveMinBars(), AZ10 + 3 * M);
+  assert.equal(inBar.adverse.firstBarStart, new Date(AZ10).toISOString());
+  assert.ok(inBar.blockers.includes("ENGINE4_V2_ADVERSE_SINCE_V7_CALL_INTERIM"));
+  // Evidence at 10:00 (on a boundary): the scan starts at the 09:55 bar ending at it, so 10:00-10:05 vetoes too.
   const v = confirmAt(fiveMinBars(), AZ10);
   assert.ok(v.blockers.includes("ENGINE4_V2_ADVERSE_SINCE_V7_CALL_INTERIM"));
   assert.equal(v.confirmed, false);
