@@ -456,6 +456,8 @@ test("Engine 22 Submicro interface: no lookahead, stale = unavailable, in-proces
   const live = normalizeEngine22Submicro({ engine22WaveStrategy: ws, now });
   assert.equal(live.available, true); assert.equal(live.phase, "CORRECTION"); assert.equal(live.waveEnd.price, 7438.25); assert.equal(live.expectedNextDirection, "DOWN");
   assert.equal(normalizeEngine22Submicro({ engine22WaveStrategy: { currentWavelength: 5 }, now }).available, false);
+  const a16 = { currentWavelength: { ownerNov29LowerDegree: { submicro: { stage: "W4_DOWN_DEVELOPING", direction: "DOWN", w4BHigh: { price: 7438.25 } } } } };
+  assert.equal(normalizeEngine22Submicro({ engine22WaveStrategy: a16, now }).waveEnd.price, 7438.25, "A16 owner B high card role");
   assert.equal(normalizeEngine22Submicro({ engine22WaveStrategy: ws, now: now - 20 * M }).waveEnd, null);
 });
 

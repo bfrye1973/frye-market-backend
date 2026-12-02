@@ -90,6 +90,7 @@ Full text: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (§2 
 - **Engine 28:** Backtester (#435), Coach (#438) for learning from every trade, Watchdog alerts.
 
 ## 8. Code map
+- **Engine 3 v7 shadow (Builder, #511):** `services/core/logic/engine3/v7/` (see `v7/README.md`), output `confluence.context.reaction.engine3V7`.
 - Shadow Engine 3 (Builder, #465): `services/core/logic/engine3/v6/buildEngine3Shadow.js` (entry), `trackEngine3ZoneEpisode.js`, `engine3ShadowConfig.js` (all thresholds), `engine3ShadowStore.js`, `runEngine3ShadowCycle.js` (load/build/save + `health`, `[E3 SHADOW ERROR]` log max 1/min, kill switch `ENGINE3_SHADOW_ENABLED`=no/false/off/0); reuses the #389 v6 modules. Rule (Lead, PR #466): leaving the band (as-of price or completed 1m close) ends the visit; a return is a new visit that starts NEUTRAL. 5m bars that start before the visit are not in-visit evidence. Far edge (N1, Lead): an as-of wick beyond the far edge blocks entry at once but keeps the visit and its approach side (fixed at visit start); only a completed 1m close beyond the far edge ends it; the old call needs a direction established after the breach. Leaving beyond the approach-side tolerance still ends the visit at once. Pending owner confirmation: B1 misses fast touch-and-go moves until B2 adds 1-minute Path B evidence. Output: `confluence.context.reaction.engine3Shadow` (read-only; Zone Lab scores `engine3Shadow.zoneLab.e3`).
 - Engine 3 v5: `services/core/logic/engine3/v5/`
   - `state/directionStateMachine.js`: the ONLY direction authority
@@ -112,6 +113,8 @@ Full text: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (§2 
 3. Start **Zone Lab** first. You need the scorecard before changing anything, so improvements are measured, not guessed.
 4. Then **Builder** for the shadow Engine 3, using paths A/B/C and the episode tracking.
 5. Report through GitHub (label `engine3`) and update `docs/engine28/STATE.md`; the owner does not relay messages.
+
+**Status Dec 2 — Engine 3 v7 rebuild (Builder, #511, draft PR, SHADOW):** `services/core/logic/engine3/v7/` implements `docs/engines/ENGINE3_REBUILD_SPEC.md` in six parts (location, visit, zoneState, evidence, decision, entryChecks) + `engine3V7Config.js` + `runEngine3V7.js`; rule-to-file map in `v7/README.md`. Publishes `confluence.context.reaction.engine3V7` (spec §5 record with `reason` naming the deciding part); kill switch `ENGINE3_V7_SHADOW_ENABLED=no`; own state file; nothing consumes it; B1 shadow still runs. No runtime import of v5/v6. Engine 26: reads the #506 `locationAlarm` when present, else adapts from the current candidate + 15% band. Engine 22 Submicro: read from the in-process wave strategy (interface + TODO for the Engine 22 Manager to confirm the card reading). Engine 18: not in-process (interface + TODO). Every spec §7 row is a synthetic test (`tests/engine3V7.test.js`). Interpretations to confirm are listed in `v7/README.md`. Next: Sentinel on the exact SHA, ChatGPT Engine 3 audit, Zone Lab replay of saved days, owner decisions §9.
 
 ## Guardrails
 PAPER only · engines confirmation-only · no lookahead · no raw market data or secrets in the repo (it is public) · owner OK for every merge to `main` (auto-deploys), setting, cost and trading-rule change · owner zones read-only.

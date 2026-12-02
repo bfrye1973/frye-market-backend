@@ -42,7 +42,7 @@ const toMs = (x) => {
 // `engine22WaveStrategy` (built earlier in the same snapshot cycle). No network.
 // TODO(Engine 22 Manager): confirm this reading of the Submicro card
 // (currentWavelength.ownerNov29LowerDegree.submicro: stage/activeWave/direction,
-// scenarios.w4AbcBuilding.bHigh). Shapes change as the owner relabels waves;
+// scenarios.w4AbcBuilding.bHigh, A16 w4BHigh). Shapes change as the owner relabels waves;
 // anything unrecognised returns available=false and Engine 3 works on price alone.
 export function normalizeEngine22Submicro({ engine22Submicro = null, engine22WaveStrategy = null, now = null, config = ENGINE3_V7_CONFIG } = {}) {
   const off = (reason) => ({ available: false, reason, phase: "UNKNOWN", wave: null, waveDirection: null, expectedNextDirection: null, waveEnd: null });
@@ -70,7 +70,10 @@ export function normalizeEngine22Submicro({ engine22Submicro = null, engine22Wav
     const correction = /W2|W4|ABC|CORRECT/.test(stage.toUpperCase()) || ["2", "4", "W2", "W4", "A", "B", "C"].includes(wave);
     const trend = /W1|W3|W5|IMPULSE/.test(stage.toUpperCase()) || ["1", "3", "5", "W1", "W3", "W5"].includes(wave);
     const corrDir = String(m.direction ?? "").toUpperCase() === "UP" ? "UP" : "DOWN";
-    const bHigh = m.scenarios?.w4AbcBuilding?.bHigh;
+    // B high: the scenario's confirmed pivot, else the owner-labelled W4 B high
+    // (A16, a point-in-time card role: present in this cycle's card = known now).
+    const sb = m.scenarios?.w4AbcBuilding?.bHigh;
+    const bHigh = num(sb?.price) !== null ? sb : (num(m.w4BHigh?.price) !== null ? { price: m.w4BHigh.price, confirmedAtUtc: now } : null);
     const bAt = toMs(bHigh?.confirmedAtUtc);
     const bKnown = num(bHigh?.price) !== null && bAt !== null && bAt <= now;
     return {
