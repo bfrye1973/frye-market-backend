@@ -1,0 +1,27 @@
+name: Strategies S1 AMD Cycle
+on:
+  pull_request:
+    paths:
+      - 'services/core/logic/strategies/**'
+      - 'services/core/jobs/replayAmdCycleV1.js'
+      - 'services/core/logic/engine22/readInputs/**'
+      - 'services/core/tests/strategiesAmdCycleS1.test.js'
+      - '.github/workflows/strategies-amd-cycle.yml'
+permissions:
+  contents: read
+jobs:
+  test-amd-cycle:
+    runs-on: ubuntu-latest
+    steps:
+      # Actions pinned by commit SHA; no token left in the checkout's git config.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - run: node --check services/core/logic/strategies/amd/detectAmdCyclesV1.js
+      - run: node --check services/core/logic/strategies/amd/summarizeAmdReplayV1.js
+      - run: node --check services/core/jobs/replayAmdCycleV1.js
+      - run: node --check services/core/server.js
+      - run: node --test services/core/tests/strategiesAmdCycleS1.test.js services/core/tests/engine22WaveReadInputsA10.test.js services/core/tests/engine22WaveReadE26Zone.test.js

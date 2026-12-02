@@ -153,7 +153,8 @@ test("events cover every type, each with id, time and type; delivered exactly on
   const st = stateOf({ e18: e18Feed, snapshot: withTransitions() });
   const r = read(st, { since: SINCE_START });
   // Timed types on a first read (owner anchors and confirmed transitions are the baseline on a first read).
-  assert.deepEqual(types(r), EVENT_TYPES.filter(t => !["OWNER_ANCHOR_CHANGED", "TRANSITION_CONFIRMED"].includes(t)).sort());
+  // AMD_* (Strategies S1) are covered by strategiesAmdCycleS1.test.js; this synthetic tape has no AMD cycle.
+  assert.deepEqual(types(r), EVENT_TYPES.filter(t => !["OWNER_ANCHOR_CHANGED", "TRANSITION_CONFIRMED"].includes(t) && !t.startsWith("AMD_")).sort());
   assert.ok(st._candidates.some(e => e.type === "TRANSITION_CONFIRMED" && e.ms === null));
   for (const e of r.events) {
     assert.ok(EVENT_TYPES.includes(e.type) && typeof e.id === "string" && typeof e.timeAz === "string");

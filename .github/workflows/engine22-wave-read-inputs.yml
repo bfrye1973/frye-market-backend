@@ -8,6 +8,7 @@ on:
       - 'services/core/tests/engine22ScannerA1.test.js'
       - 'services/core/tests/engine22WaveReadInputsA10.test.js'
       - 'services/core/tests/engine22WaveReadE26Zone.test.js'
+      - 'services/core/logic/strategies/amd/**'
       - '.github/workflows/engine22-wave-read-inputs.yml'
 jobs:
   test-wave-read-inputs:
