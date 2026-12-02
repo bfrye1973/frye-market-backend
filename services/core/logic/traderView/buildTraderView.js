@@ -678,6 +678,29 @@ export function buildOpenPosition(trade, price) {
  * @param {object|null} p.meter  /api/v1/futures/market-meter?symbol=ES response
  * @param {number} p.nowMs
  */
+// Which Engine 3 drives Engine 6 PAPER permission (ENGINE3_V7_LIVE_ENABLED switch, PR #515).
+// Display only, from what Engine 6 published on permission.paper: "v7" only when
+// paper.engine3Source is "v7" (flag ON), else "v5". v7's reason line comes from
+// paper.engine3V7Live (published only while v7 is live).
+export function buildEngine3Live(node) {
+  const paper = node?.permission?.paper;
+  const live = paper?.engine3Source === "v7" && paper?.engine3V7Live && typeof paper.engine3V7Live === "object" ? paper.engine3V7Live : null;
+  return {
+    engine3Source: live ? "v7" : "v5",
+    engine3V7Live: live ? {
+      role: "LIVE",
+      direction: live.direction ?? null,
+      grade: live.grade ?? null,
+      entryOk: live.entryOk ?? null,
+      heldCycles: live.heldCycles ?? null,
+      reason: typeof live.v7Reason === "string" ? live.v7Reason : null,
+      approved: live.approved === true,
+      blockers: Array.isArray(paper.blockers) ? paper.blockers.slice(0, 12) : [],
+      healthWarnings: Array.isArray(live.healthWarnings) ? live.healthWarnings : [],
+    } : null,
+  };
+}
+
 export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.now(), reactionHistory = null, openTrade = null } = {}) {
   const node = snapshot?.strategies?.[TRADER_VIEW_STRATEGY] || null;
   const asOfMs = ms(snapshot?.now);
@@ -748,6 +771,7 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
     generatedAt: new Date(nowMs).toISOString(),
     price,
     freshness,
+    ...buildEngine3Live(node),
     authority: { displayOnly: true, noPermissionCreated: true, noExecution: true, finalPermission: "Engine 6" },
     verdict,
     position,
