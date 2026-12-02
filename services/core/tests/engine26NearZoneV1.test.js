@@ -321,3 +321,73 @@ test("next cycles: the near-zone LONG child is kept inside the zone and after le
   assert.notEqual(leftBand.status, "INSIDE_LOCATION");
   assert.equal(leftBand.zoneId, first.zoneId); // existing child lifecycle
 });
+
+// Sentinel review of #505 (finding 1): an open Strategy 1 PAPER trade on the
+// selected zone keeps its direction; the near-zone rule must not override it.
+test("open PAPER trade on the selected zone: flag ON does not override the direction", () => {
+  const sentinelInput = {
+    symbol: "ES",
+    strategyId: "intraday_scalp@10m",
+    timeframe: "10m",
+    manualZonesFilePath: path.join(HERE, "fixtures", "es-smz-manual-zones-strategy1.txt"),
+    currentPrice: 7502,
+    snapshotTime: "2026-07-28T18:20:00.000Z",
+    engine22WaveStrategy: {
+      currentLifecycleState: { key: "MINUTE_ROTATION_WATCH", direction: "DOWN" },
+      waveOpportunity: { setupType: "MINUTE_ROTATION_WATCH", direction: "DOWN" },
+      degreeStates: {
+        minute: { stage: "C_COMPLETION_WATCH", direction: "DOWN" },
+        subminute: { stage: "TACTICAL_ROTATION_WATCH", direction: "NEUTRAL" },
+      },
+    },
+    ema10Posture: { posture: "BULLISH", ema10: 7498, currentPrice: 7502 },
+    bars10m: [
+      { time: "2026-07-28T17:30:00.000Z", open: 7502, high: 7520, low: 7501, close: 7510, completed: true },
+      { time: "2026-07-28T17:40:00.000Z", open: 7510, high: 7512, low: 7498, close: 7502, completed: true },
+      { time: "2026-07-28T17:50:00.000Z", open: 7502, high: 7505, low: 7494, close: 7498, completed: true },
+    ],
+    memoryFilePath: MEMORY,
+    persistMemory: false,
+  };
+
+  const off = buildEngine26A({ ...sentinelInput, nearZoneV1Enabled: false }).engine26LocationCandidate;
+  assert.equal(off.entryZoneLow, 7504);
+  assert.equal(off.entryZoneHigh, 7518.25);
+  assert.equal(off.directionBias, "NEUTRAL");
+
+  // Without an open trade the near-zone rule applies (SHORT approach).
+  const onNoTrade = buildEngine26A({ ...sentinelInput, nearZoneV1Enabled: true }).engine26LocationCandidate;
+  assert.equal(onNoTrade.directionBias, "SHORT");
+
+  const openTrade = {
+    symbol: "ES",
+    strategyId: "intraday_scalp@10m",
+    status: "OPEN",
+    accountMode: "PAPER",
+    zoneId: off.zoneId,
+  };
+  const on = buildEngine26A({ ...sentinelInput, openPaperTrades: [openTrade], nearZoneV1Enabled: true });
+  const c = on.engine26LocationCandidate;
+  assert.equal(c.entryZoneLow, 7504);
+  assert.notEqual(c.directionBias, "SHORT");
+  assert.equal(c.directionBias, off.directionBias);
+  assert.equal(c.nearZoneV1.directionApplied, false);
+  assert.equal(c.nearZoneV1.blockedByOpenTrade, true);
+  assert.equal(c.nearZone, false);
+  assert.notEqual(c.status, "INSIDE_LOCATION");
+  assert.notEqual(on.engine26ReactionHandoff.direction, "SHORT");
+});
+
+// Sentinel finding 4: tie-break also matches the previous candidate's own
+// (old-basis) zoneId kept across a rollover.
+test("hysteresis tie-break accepts a list of previous zone ids (rollover basis)", () => {
+  const A = { lo: 7000, hi: 7040, zoneId: "A-NEW-BASIS" };
+  const B = { lo: 7046, hi: 7086, zoneId: "B-NEW-BASIS" };
+  const bars = barsFromCloses([7020, 7030, 7038, 7050, 7044, 7043]);
+  const base = { zones: [A, B], currentPrice: 7043, bars10m: bars, snapshotTime: SNAPSHOT_TIME };
+  assert.equal(resolveEngine26NearZone({ ...base, previousZoneId: ["B-OLD-BASIS", "B-NEW-BASIS"] }).contact.zoneId, "B-NEW-BASIS");
+  assert.equal(resolveEngine26NearZone({ ...base, previousZoneId: ["A-OLD-BASIS", "A-NEW-BASIS"] }).contact.zoneId, "A-NEW-BASIS");
+  // An old-basis id alone does not match: falls back to swing / nearest rule.
+  const fallback = resolveEngine26NearZone({ ...base, previousZoneId: ["B-OLD-BASIS"] });
+  assert.ok(["ENGINE26_NEAR_ZONE_V1_SWING_DIRECTION", "ENGINE26_NEAR_ZONE_V1_NEAREST_IN_BAND"].some((r) => fallback.reasonCodes.includes(r)));
+});

@@ -3602,8 +3602,26 @@ const nearZoneResolution =
         currentPrice: normalizedPrice,
         bars10m,
         snapshotTime,
-        previousZoneId:
-          previousLocationCandidate?.zoneId ?? null,
+        // Previous candidate's own zoneId (may be an old-basis id kept
+        // across a rollover) plus today's canonical id of the same zone.
+        previousZoneId: (() => {
+          const ids = [previousLocationCandidate?.zoneId ?? null];
+          const previousZoneToday = previousLocationCandidate
+            ? findZoneByCanonicalId({
+                zones: approvedNegotiatedZones,
+                symbol: normalizedSymbol,
+                zoneId: previousLocationCandidate?.zoneId,
+                logicalZoneKey:
+                  previousLocationCandidate?.logicalZoneKey ??
+                  previousLocationCandidate?.entryZone?.logicalZoneKey ??
+                  null,
+              })
+            : null;
+          if (previousZoneToday) {
+            ids.push(buildCanonicalZoneId(normalizedSymbol, previousZoneToday));
+          }
+          return ids.filter(Boolean);
+        })(),
       })
     : null;
 
@@ -3978,9 +3996,14 @@ const nearZoneMatchesCandidate = (candidate, logicalKey) =>
   );
 
 /*
- * Near-zone contact at a different zone supersedes the continuity child,
- * exactly like inside contact does today, except when an open Strategy 1
- * trade belongs to that child (its stops/targets are never touched).
+ * Near-zone contact at a different zone drops ANY continuity child: an
+ * immediate directional child, a promoted-contact (NEUTRAL, chain-armed)
+ * observation, or a child recovered from memory. This is broader than the
+ * existing inside-contact rule, which supersedes a promoted observation by
+ * creating a new promoted NEUTRAL identity; here the band zone starts a
+ * fresh child instead (owner question on #505). The only exception is an
+ * open Strategy 1 trade that belongs to that child (its stops/targets are
+ * never touched).
  */
 const nearZoneSupersedesContinuity =
   Boolean(nearZoneContactZone) &&
@@ -4664,8 +4687,36 @@ const nearZoneSelected =
     null
   );
 
+/*
+ * Sentinel fix (#505): never override the direction on a zone that an open
+ * Strategy 1 PAPER trade belongs to.
+ */
+const nearZoneOpenTradeOnSelectedZone =
+  nearZoneSelected &&
+  Boolean(
+    findMatchingOpenStrategy1Trade({
+      openPaperTrades,
+      symbol: normalizedSymbol,
+      strategyId: normalizedStrategyId,
+      candidateId:
+        continuityLocationCandidate?.candidateId ?? null,
+      zoneId: selectedZoneCanonicalId,
+    }) ||
+    (
+      selectedZoneId !== selectedZoneCanonicalId &&
+      findMatchingOpenStrategy1Trade({
+        openPaperTrades,
+        symbol: normalizedSymbol,
+        strategyId: normalizedStrategyId,
+        candidateId: null,
+        zoneId: selectedZoneId,
+      })
+    )
+  );
+
 const nearZoneDirectionApplied =
   nearZoneSelected &&
+  nearZoneOpenTradeOnSelectedZone !== true &&
   promotedContactLifecycle !== true &&
   preservedDirection === "NEUTRAL" &&
   ["LONG", "SHORT"].includes(nearZoneContact?.direction) &&
@@ -6089,7 +6140,9 @@ location:
           nearZoneSelected: nearZoneWake,
           nearZoneDirectionApplied,
           nearZoneSupersedesContinuity,
-          nearZoneBlockedByOpenTrade,
+          nearZoneBlockedByOpenTrade:
+            nearZoneBlockedByOpenTrade ||
+            nearZoneOpenTradeOnSelectedZone,
           selectionRule:
             absoluteMidpointTargetZone
               ? "EXISTING_MIDPOINT_COMPLETION"

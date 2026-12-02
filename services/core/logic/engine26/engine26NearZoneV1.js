@@ -32,7 +32,9 @@
 //
 // 4. Choosing between zones (hysteresis): price inside a zone is handled by
 //    the existing Engine 26 contact rule. When two bands qualify at once, keep
-//    the zone that was selected on the previous cycle; otherwise take the zone
+//    the zone that was selected on the previous cycle (matched by its current
+//    canonical id or by the previous candidate's own zoneId, so a trip whose
+//    identity was kept across a rollover still matches); otherwise take the zone
 //    in the swing direction (DOWN: zone below, UP: zone above); otherwise the
 //    smaller distance-to-edge as a share of its band. A selection therefore
 //    switches only when price leaves the zone and its band, enters another
@@ -308,8 +310,13 @@ export function resolveEngine26NearZone({
     picked = candidates[0];
     pickReason = "ENGINE26_NEAR_ZONE_V1_SINGLE_BAND_CONTACT";
   }
-  if (!picked && previousZoneId) {
-    picked = candidates.find((c) => c.zoneId === previousZoneId) || null;
+  // previousZoneId may be one id or a list (the previous candidate's own
+  // zoneId, which can be an old-basis id kept across a contract rollover,
+  // plus the canonical id of the same logical zone today).
+  const previousIds = (Array.isArray(previousZoneId) ? previousZoneId : [previousZoneId])
+    .filter((id) => id !== null && id !== undefined && id !== "");
+  if (!picked && previousIds.length > 0) {
+    picked = candidates.find((c) => previousIds.includes(c.zoneId)) || null;
     if (picked) pickReason = "ENGINE26_NEAR_ZONE_V1_KEPT_PREVIOUS_ZONE";
   }
   if (!picked && (swingDirection === "DOWN" || swingDirection === "UP")) {
