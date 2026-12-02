@@ -90,6 +90,8 @@ export function buildEngine6AdvisoryContext({snapshot=null,engine25Participation
             unconfirmed:proposed,ownerCountStatus:c.ownerCountStatus??null,
             // A14: W4 DOWN developing (owner W3 high): context only, never permission.
             ...(c.stage==="W4_DOWN_DEVELOPING"?{w3High:c.w3High?.price??null,hardFloor:c.hardFloor?.price??null,watchLabel:c.watchLabel??null}:{}),
+            // A16: owner-chosen W4 pattern (e.g. EXPANDED_FLAT, C down): context only, never permission.
+            ...(c.w4BHigh?{w4Pattern:c.w4Pattern??null,w4ActiveSubwave:c.w4ActiveSubwave??null,w4BHigh:c.w4BHigh.price??null}:{}),
             ...(proposed&&c.proposedAlternate?.w3High?{proposedW3High:c.proposedAlternate.w3High.price??null}:{}),recountPending:c.confirmedAlternate?.recountPending===true,watching:c.watching===true,watchStatus:c.watchStatus??"NO_KILL_RULE_REGISTERED",proposedAlternate:proposed&&c.proposedAlternate?{
               label:c.proposedAlternate.label??null,alternateLabel:c.proposedAlternate.alternateLabel??null,
               w2Low:c.proposedAlternate.w2Low?.price??null,stage:c.proposedAlternate.stage??null,

@@ -17,6 +17,7 @@ on:
       - 'services/core/tests/engine22W3TransitionA11.test.js'
       - 'services/core/tests/engine22DualFibMapsA12.test.js'
       - 'services/core/tests/engine22SubmicroW4A14.test.js'
+      - 'services/core/tests/engine22SubmicroW4FlatA16.test.js'
       - 'services/core/tests/engine22SubmicroW4DualScenario.test.js'
       - 'services/core/tests/engine22OwnerAnchorsRecorder.test.js'
       - 'services/core/logic/engine22/microV2/**'

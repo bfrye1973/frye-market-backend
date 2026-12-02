@@ -26,7 +26,7 @@ const ROLES_NEEDING_LABEL = ["primary.structuralReference", "intermediate.struct
 // W3 UP while one is in force. Only an OWNER_APPROVED current one is active and checked; one with any
 // other status (CANDIDATE, REJECTED, ...) is ignored for that degree only: that card keeps the W2 view
 // and the rest of the file still loads (A11 review M2).
-export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro.sequence.origin", "submicro.w5.end", "micro.w3.high", "submicro.w3.high", "micro.w4.first.low", "submicro.w4.first.low"];
+export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro.sequence.origin", "submicro.w5.end", "micro.w3.high", "submicro.w3.high", "micro.w4.first.low", "submicro.w4.first.low", "micro.w4.b.high", "submicro.w4.b.high"];
 // A14 (owner 2026-12-01 ~17:00 AZ): an owner-marked W3 high (W3 complete, W4 DOWN started). Optional,
 // point in time from publishFromUtc. Fail closed: it must sit above the degree's W2 low in force and
 // come after it in time; otherwise the file falls back (the cards never show a W4 off a bad anchor).
@@ -37,6 +37,13 @@ export const W3_HIGH_ROLES = ["micro.w3.high", "submicro.w3.high"];
 // closed: the degree's W3 high must be in force; the low must be below it, above the W1 high (a W4 below
 // the W1 high overlaps W1) and after it in time.
 export const W4_FIRST_LOW_ROLES = ["micro.w4.first.low", "submicro.w4.first.low"];
+// A16 (owner 2026-12-02 10:20 AZ): owner-marked W4 wave B high. The owner chose scenario 1 (W4 ABC) and
+// names the pattern (correctionType). Generic B rule, fail closed: ZIGZAG -> B below the A start (W3 high);
+// FLAT -> B up to 1.618 x A above the A low; EXPANDED_FLAT -> B above the A start and up to 1.618 x A.
+// B must come after the W4 first low (= the A low), which must be in force.
+export const W4_B_HIGH_ROLES = ["micro.w4.b.high", "submicro.w4.b.high"];
+export const W4_CORRECTION_TYPES = ["ZIGZAG", "FLAT", "EXPANDED_FLAT"];
+export const FLAT_B_MAX_RATIO = 1.618;
 // Owner rule 2026-12-01: degrees nest; five Submicro waves make one Micro wave (A11 Part 2).
 // submicro.sequence.origin: a new Submicro W1 starts at the start of the Micro wave it subdivides.
 // submicro.w5.end: owner-marked end of that Submicro W5 -> the transition engine proposes the next
@@ -45,6 +52,7 @@ export const NEST_PARENT = Object.freeze({submicro: "micro", micro: "minor"});
 const W2_ROLES = [["micro.w2.low", "micro.w1.low", "micro.w1.high"], ["submicro.w2.low", "submicro.w1.low", "submicro.w1.high"]];
 const W3_ROLES = [["micro.w3.high", "micro.w2.low"], ["submicro.w3.high", "submicro.w2.low"]];
 const W4_ROLES = [["micro.w4.first.low", "micro.w3.high", "micro.w1.high"], ["submicro.w4.first.low", "submicro.w3.high", "submicro.w1.high"]];
+const W4B_ROLES = [["micro.w4.b.high", "micro.w4.first.low", "micro.w3.high"], ["submicro.w4.b.high", "submicro.w4.first.low", "submicro.w3.high"]];
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?Z$/;
 
 // Built-in fallback: the same owner values as the file, with the same point-in-time slices, so a
@@ -57,6 +65,9 @@ const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?Z$/;
 const MAP_UTC = "2026-12-01T18:31:00Z", W3_UTC = "2026-12-01T17:54:00Z", W4_UTC = "2026-12-02T00:00:00Z";
 // - 12/02 11:55Z (A15): owner Submicro W4 first low 7380.50 (12/02 00:10 AZ); dual scenario (W4 A or W4 low).
 const W4_LOW_UTC = "2026-12-02T11:55:00Z";
+// - 12/02 17:25Z (A16): owner W4 wave B high 7438.25 (12/02 06:30 AZ; owner said 7439), scenario 1 chosen,
+//   relabelled W4 EXPANDED FLAT, C down.
+const W4_B_UTC = "2026-12-02T17:25:00Z";
 const FALLBACK_ANCHORS = Object.freeze([
   {cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
   {cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
@@ -74,6 +85,10 @@ const FALLBACK_ANCHORS = Object.freeze([
   {cardRole: "submicro.w3.high", price: 7428.25, dateAz: "2026-12-01", timeAz: "13:45", decisionDate: "2026-12-01", sourceId: "OWNER_20261201_SUBMICRO_W3_HIGH_7428_25", publishFromUtc: W4_UTC},
   {cardRole: "submicro.w4.first.low", price: 7380.5, dateAz: "2026-12-02", timeAz: "00:10", decisionDate: "2026-12-02", labelStatus: "DUAL_SCENARIO_OWNER_TO_DECIDE",
     sourceId: "OWNER_20261202_SUBMICRO_W4_FIRST_LOW_7380_50", publishFromUtc: W4_LOW_UTC},
+  {cardRole: "submicro.w4.b.high", price: 7438.25, dateAz: "2026-12-02", timeAz: "06:30", decisionDate: "2026-12-02", correctionType: "EXPANDED_FLAT",
+    ownerChosenScenario: "W4_ABC_BUILDING", priceToConfirm: true, ownerSaidPrice: 7439, sourceId: "OWNER_20261202_SUBMICRO_W4_B_HIGH_7438_25", publishFromUtc: W4_B_UTC,
+    confluenceReferences: [{price: 7350, label: "W4 0.382"}, {price: 7359.25, label: "Owner early warning"},
+      {price: 7378.5, label: "Engine 26 zone top (12/02)", source: "ENGINE26_ACTIVE_ZONE_AS_OF_2026-12-02"}]},
 ]);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -219,6 +234,10 @@ function checkRoleAnchor(role, a, errors) {
   if (role === "submicro.w5.end") return;
   if (W3_HIGH_ROLES.includes(role)) return checkW3High(role, a, errors);
   if (W4_FIRST_LOW_ROLES.includes(role)) return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W4_LOW");
+  if (W4_B_HIGH_ROLES.includes(role)) {
+    if (!W4_CORRECTION_TYPES.includes(a.correctionType)) errors.push(`CORRECTION_TYPE_INVALID:${role}`);
+    return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W4_B_HIGH");
+  }
   // Completed W2 low.
   const w2At = parseOwnerAnchorAzTimeV1(a.dateAz, a.timeAz);
   if (!w2At.timeValid) errors.push(`CARD_ROLE_TIME_MISSING:${role}`);
@@ -290,11 +309,33 @@ function checkCrossRoles(at, errors) {
     const w4At = parseOwnerAnchorAzTimeV1(w4.dateAz, w4.timeAz), w3At = parseOwnerAnchorAzTimeV1(w3.dateAz, w3.timeAz);
     if (!(w4At.timeValid && w3At.timeValid && w4At.ms > w3At.ms)) errors.push(`W4_LOW_NOT_AFTER_W3_HIGH:${w4Role}`);
   }
+  // A16: W4 wave B high vs the A leg (A start = W3 high, A low = W4 first low).
+  for (const [bRole, aLowRole, w3Role] of W4B_ROLES) {
+    const b = at[bRole], aLow = at[aLowRole], w3 = at[w3Role];
+    // Same as the W4 first low: without its A leg in force the B high is inactive (dropped by cardViews).
+    if (!b || !aLow || !w3) continue;
+    const err = w4BRuleError({b: b.price, aStart: w3.price, aLow: aLow.price, correctionType: b.correctionType});
+    if (err) errors.push(`${err}:${bRole}`);
+    const bAt = parseOwnerAnchorAzTimeV1(b.dateAz, b.timeAz), lowAt = parseOwnerAnchorAzTimeV1(aLow.dateAz, aLow.timeAz);
+    if (!(bAt.timeValid && lowAt.timeValid && bAt.ms > lowAt.ms)) errors.push(`W4_B_HIGH_NOT_AFTER_A_LOW:${bRole}`);
+  }
+}
+// Generic corrective B rule (A16): zigzag B stays below the A start; a flat B may go up to 1.618 x A above
+// the A low (an expanded flat's B exceeds the A start). Returns an error code or null.
+export function w4BRuleError({b, aStart, aLow, correctionType} = {}) {
+  if (![b, aStart, aLow].every(x => typeof x === "number" && Number.isFinite(x)) || !(aStart > aLow)) return "W4_B_HIGH_A_LEG_INVALID";
+  if (!(b > aLow)) return "W4_B_HIGH_NOT_ABOVE_A_LOW";
+  const max = Math.round((aLow + (aStart - aLow) * FLAT_B_MAX_RATIO) * 4) / 4;
+  if (correctionType === "ZIGZAG") return b < aStart ? null : "ZIGZAG_B_NOT_BELOW_A_START";
+  if (correctionType === "FLAT") return b <= max ? null : "FLAT_B_ABOVE_1618_OF_A";
+  if (correctionType === "EXPANDED_FLAT") return !(b > aStart) ? "EXPANDED_FLAT_B_NOT_ABOVE_A_START" : b <= max ? null : "FLAT_B_ABOVE_1618_OF_A";
+  return "CORRECTION_TYPE_INVALID";
 }
 
 const CARD_KEYS_OPTIONAL = ["earlyWarningPrice", "publishFromUtc", "decisionDate", "replacesAnchor", "supersededCountId", "w3TargetRatios",
   "activeWave", "direction", "parentWaveStart",
-  "parentDegree", "parentWave", "parentLabel", "parentConfirmed", "parentFromUtc", "labelStatus"];
+  "parentDegree", "parentWave", "parentLabel", "parentConfirmed", "parentFromUtc", "labelStatus",
+  "correctionType", "ownerChosenScenario", "priceToConfirm", "ownerSaidPrice", "confluenceReferences"];
 function cardOf(a) {
   return Object.freeze({
     price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null, label: a.label ?? null,
@@ -323,6 +364,7 @@ function cardViews(anchors) {
       if (sel["submicro.sequence.origin"]?.parentWave === "W3" && !sel["micro.w2.low"]) delete sel["submicro.sequence.origin"];
       // A15: a W4 first low needs its degree's W3 high in force (else inactive; no scenario view).
       for (const [w4Role, w3Role] of W4_ROLES) if (sel[w4Role] && !sel[w3Role]) delete sel[w4Role];
+      for (const [bRole, aLowRole, w3Role] of W4B_ROLES) if (sel[bRole] && (!sel[aLowRole] || !sel[w3Role])) delete sel[bRole];
       memo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, cardOf(a)]))));
     }
     return memo.get(key);

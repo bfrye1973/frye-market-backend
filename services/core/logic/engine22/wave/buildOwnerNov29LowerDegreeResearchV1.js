@@ -208,9 +208,9 @@ const rkey = (p, r) => p + String(Math.round(r * 1000)).padStart(4, "0");
 const scenarioLevel = (key, ratio, price, levelType, extra = {}) => ({ key, ratio, label: ratio.toFixed(3), price, status: "WATCH",
   provisional: true, touchEvidenceAvailable: false, touchEvidenceType: null, levelType, notWaveEnding: true, scenarioOnly: true, ...extra });
 // C targets after a confirmed B high (pure; the touch layer calls it once B is confirmed).
-export function buildW4CTargetsV1({ bHigh, aLength, countBreakAtOrBelow = null } = {}) {
+export function buildW4CTargetsV1({ bHigh, aLength, countBreakAtOrBelow = null, ratios = C_DOWN_RATIOS } = {}) {
   if (!(typeof bHigh === "number" && Number.isFinite(bHigh) && aLength > 0)) return [];
-  return C_DOWN_RATIOS.map(r => {
+  return ratios.map(r => {
     const price = tick(bHigh - aLength * r);
     return scenarioLevel(rkey("c", r), r, price, "W4_C_DOWN_TARGET_FROM_B_HIGH",
       typeof countBreakAtOrBelow === "number" && price <= countBreakAtOrBelow ? { countBreakZone: true, zoneLabel: COUNT_BREAK_ZONE_LABEL } : {});
@@ -275,6 +275,74 @@ const withW4FirstLow = (w, lowAnchor, t) => {
     },
   };
 };
+// A16 (owner 2026-12-02 10:20 AZ): the owner marks the W4 wave B high and chooses scenario 1, naming the
+// pattern (expanded flat). From the anchor's publishFromUtc on: scenario 1 relabelled, scenario 2 NOT CHOSEN,
+// B ceiling = the generic flat limit (1.618 x A above the A low; a zigzag keeps B below the A start), C-down
+// Fibs from B (1.0 / 1.272 / 1.618 / 2.0 x A for a flat; same engine as the A15 C targets), confluence refs.
+// Earlier evaluations are unchanged (byte-identical).
+export const FLAT_C_DOWN_RATIOS = [1, 1.272, 1.618, 2];
+export const W4_FLAT_LABEL = "W4 EXPANDED FLAT — C DOWN";
+const PATTERN_NAME = { EXPANDED_FLAT: "EXPANDED FLAT", FLAT: "FLAT", ZIGZAG: "ZIGZAG" };
+const withW4BHigh = (w, bAnchor, t) => {
+  const from = Date.parse(bAnchor?.publishFromUtc);
+  if (!bAnchor || !Number.isFinite(from) || t < from || !w?.scenarios?.w4AbcBuilding || !w.w4FirstLow) return w;
+  const sc = w.scenarios, s1 = sc.w4AbcBuilding, s2 = sc.w4CompleteW5Up;
+  const aStart = w.w3High.price, aLow = w.w4FirstLow.price, aLen = s1.waveA.length, b = bAnchor.price;
+  const type = bAnchor.correctionType, flat = type === "FLAT" || type === "EXPANDED_FLAT";
+  const f = x => x.toFixed(2);
+  const flatMax = tick(aLow + aLen * 1.618);
+  const floor = s1.floor?.price ?? w.w1?.high?.price ?? null;
+  const cLevels = buildW4CTargetsV1({ bHigh: b, aLength: aLen, countBreakAtOrBelow: floor, ratios: flat ? FLAT_C_DOWN_RATIOS : C_DOWN_RATIOS })
+    .map(l => ({ ...l, levelType: "W4_C_DOWN_FROM_OWNER_B_HIGH", scenarioOnly: false, ownerChosen: true }));
+  if (!cLevels.length) return w;
+  const md = typeof bAnchor.dateAz === "string" ? `${bAnchor.dateAz.slice(5, 7)}/${bAnchor.dateAz.slice(8, 10)}` : "";
+  const name = PATTERN_NAME[type] ?? type;
+  const label = `W4 ${name} — C DOWN`;
+  // Confluence references (owner/manager list): nearest C level and distance for each.
+  const refs = [
+    ...(w.levels ?? []).filter(l => l.key === "r382").map(l => ({ price: l.price, label: "W4 0.382" })),
+    ...(typeof w.earlyWarning === "number" ? [{ price: w.earlyWarning, label: "Owner early warning" }] : []),
+    ...(Array.isArray(bAnchor.confluenceReferences) ? bAnchor.confluenceReferences.filter(r => !/W4 0\.382|early warning/i.test(r.label ?? "")) : []),
+  ].filter(r => typeof r.price === "number");
+  const confluence = refs.map(r => {
+    const near = cLevels.reduce((m, l) => (!m || Math.abs(l.price - r.price) < Math.abs(m.price - r.price) ? l : m), null);
+    return { price: r.price, label: r.label, ...(r.source ? { source: r.source } : {}), nearestC: { label: near.label, price: near.price }, distance: tick(Math.abs(near.price - r.price)) };
+  });
+  const pct = Math.round(((b - aLow) / aLen) * 100);
+  return {
+    ...w,
+    headline: `${w.degree.toUpperCase()} W4 ${name} — C DOWN (OWNER ${md})`,
+    scenarioHeadline: `${w.degree.toUpperCase()} W4 ${name} — C DOWN (OWNER ${md}): A ${f(aStart)} -> ${f(aLow)}, B ${f(b)}`,
+    w4Pattern: type, w4ActiveSubwave: "C", w4CDown: true,
+    w4BHigh: { ...point(bAnchor), percentOfA: pct, priceToConfirm: bAnchor.priceToConfirm === true, ownerSaidPrice: bAnchor.ownerSaidPrice ?? null },
+    next: { status: "AWAITING_OWNER_C_LOW", label: "W5 projection after C low confirmed by owner", levels: [] },
+    scenarios: {
+      ...sc,
+      labelStatus: "OWNER_CHOSE_SCENARIO_1", ownerChosenScenario: bAnchor.ownerChosenScenario ?? "W4_ABC_BUILDING", ownerChosenFromUtc: bAnchor.publishFromUtc,
+      decider: {
+        status: "OWNER_CHOSE_SCENARIO_1", events: [],
+        rules: [
+          { id: "CLOSE_ABOVE_FLAT_B_MAX", price: flat ? flatMax : aStart, rule: flat
+            ? `10m close above ${f(flatMax)} (1.618 x A) -> flat invalid: W3 extending or W5 up, owner decides`
+            : `10m close above ${f(aStart)} -> zigzag B above the A start: owner recounts` },
+          { id: "CLOSE_BELOW_W1_HIGH", price: floor, rule: `10m close below ${f(floor)} -> W4 overlapped W1: count invalid (possible diagonal)` },
+        ],
+      },
+      w4AbcBuilding: {
+        ...s1, status: "OWNER_CHOSEN", label, pattern: type, waveLabel: "W4 wave B high",
+        bOwner: { price: b, dateAz: bAnchor.dateAz, timeAz: bAnchor.timeAz, percentOfA: pct, priceToConfirm: bAnchor.priceToConfirm === true,
+          ownerSaidPrice: bAnchor.ownerSaidPrice ?? null, label: `B ${f(b)} (${pct}% of A${bAnchor.ownerSaidPrice ? `; owner said ${bAnchor.ownerSaidPrice}` : ""})` },
+        bCeiling: flat
+          ? { price: flatMax, ratio: 1.618, label: `1.618 x A = ${f(flatMax)}: flat B limit (B may exceed the A start ${f(aStart)})`, rule: "FLAT_B_MAX_1618_OF_A", killRule: "FLAT_INVALID" }
+          : s1.bCeiling,
+        bHigh: { price: b, barStartUtc: null, rule: "OWNER_MARKED", locked: true, label: `B high ${f(b)} (owner)` },
+        cTargets: { status: "C_DOWN_FROM_OWNER_B", fibMethod: "W4_C_DOWN_B_HIGH_MINUS_A_LENGTH_TIMES_RATIO", ratios: flat ? FLAT_C_DOWN_RATIOS : C_DOWN_RATIOS,
+          levels: cLevels, label: `C down from B ${f(b)}: B - A ${f(aLen)} x ratio`, confluence },
+      },
+      w4CompleteW5Up: { ...s2, status: "NOT_CHOSEN", ownerDecision: "NOT_CHOSEN", label: `${s2.label} — NOT CHOSEN by the owner` },
+    },
+  };
+};
 const point = (a) => ({ price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, ...(a.cardNote ? { note: a.cardNote } : {}) });
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
@@ -292,19 +360,20 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
     anchorSource: anchors.source, anchorSourceErrors: anchors.errors,
     // Micro: until 18:31Z the 11/29 count (W1 6982.75 -> 7340.50); from the owner degree mapping
     // (12/01 18:31Z) W1 6899 -> 7314.25, W2 6982.75, W3 UP. Values come from cardAnchorsAt(t).
-    micro: withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
+    micro: withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "micro", parent: { degree: "minor", wave: "W3" },
       low: point(card["micro.w1.low"]), high: point(card["micro.w1.high"]),
       source: card["micro.w1.low"].sourceId,
-    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t), card["micro.w4.first.low"], t),
+    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t), card["micro.w4.first.low"], t), card["micro.w4.b.high"], t),
     // Submicro W1 7005.25 -> 7340.50 (owner notes 11/29); W2 7223.50 from 17:54Z, inside Micro W3 from 18:31Z.
     // A14: Submicro W3 high 7428.25 from 2026-12-02T00:00Z -> W4 DOWN developing.
     // A15: Submicro W4 first low 7380.50 from 2026-12-02T11:55Z -> dual scenario block on the W4 card.
-    submicro: withSequence(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
+    // A16: Submicro W4 wave B high 7438.25 from 2026-12-02T17:25Z -> owner scenario 1, expanded flat, C down.
+    submicro: withSequence(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "submicro", parent: { degree: "micro", wave: "W2" },
       low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
       source: card["submicro.w1.low"].sourceId,
-    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.sequence.origin"], t),
+    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.w4.b.high"], t), card["submicro.sequence.origin"], t),
     noExecution: true, noPermissionCreated: true, noWaveTransition: true, engine6ApprovalUnchanged: true,
   };
 }
