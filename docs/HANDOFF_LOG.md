@@ -365,3 +365,19 @@ Newest at the bottom. One short entry per work session.
   - close AT a level = hold for the defenders (the v7 rule), so the 06:30 wick counts;
   - live 2nd-candle entry defined on completed bars;
   - spec glosses; P2 return bar about 35.5 pts; Case 002 highs compressed.
+
+## 2026-12-02 — Engine 3 Zone Reader: saved-days study Nov 24 – Dec 1 (stacked on PR #509)
+- Off-hours, one request at a time, no errors: Daily Trade Review + times + 1 late snapshot per day (Nov 24, 25, 26, 27, 30, Dec 1), plus 8 snapshots at swing ends for the Engine 22 fibs. Working data in /tmp only.
+- New `docs/engine3/zone-reader/cases/STUDY_2026-11-24_to_2026-12-01.md`: visit reads, siren tally, fib + zone confluence count, paper-fill finding.
+- Library:
+  - P3 midline pullback that holds (count 3, Nov 30).
+  - 5 candidates.
+  - P1 tally: 7 zone-memory sirens, 2 won / 5 stopped. Uncontested with no opposite-edge sweep: 2/2.
+- Fib + zone (11 swing ends): fib+zone 1, lone zone 6, live lone fib 0, stale fib 1, neither 3.
+- Finding: the three filled paper trades (Nov 30, Dec 1, Dec 2) all record the zone midline as the entry price at the approval time.
+- Next: Sentinel review; owner on refinements (a)/(b), the P3 tolerance, Q9 and Q10.
+- 12/02 Sentinel #517 PASS WITH FIXES, fixed:
+  - live zones used everywhere: the Nov 24 zone was 7,138–7,210.75 until 06:48; intraday zone changes are listed;
+  - siren #3 has no opposite-edge sweep, the sweep-cancels candidate is withdrawn, fib row 1 is "inside zone only";
+  - the 2/2 is stated as in-sample; out of sample the siren is 0 of 5 (1 of 5 on the locked stop);
+  - rejection bars listed; #2 entry explained; locked-stop results added; P3 live-entry and locked-stop R.
