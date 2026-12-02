@@ -54,7 +54,7 @@ import {
 import {
   isEngine26LocationAlarmV2Enabled,
   resolveEngine26LocationAlarm,
-  findOpenStrategy1Trade,
+  findOpenStrategy1Trades,
   ENGINE26_LOCATION_ALARM_V2_VERSION,
 } from "./engine26LocationAlarmV2.js";
 
@@ -3407,6 +3407,10 @@ export function buildEngine26LocationCandidate({
     locationAlarmV2Active ? null : engine22WaveStrategyInput;
 
   // The V2 path reads an empty memory store, so it must never write it back.
+  // Rollback note: Engine 26 memory is FROZEN while V2 is on. Turning the
+  // flag off resumes the old design from the records as they were when V2
+  // was switched on (stale trip children may be recovered); review the
+  // memory store before switching back.
   const persistMemory =
     locationAlarmV2Active ? false : persistMemoryInput;
 
@@ -3626,16 +3630,19 @@ const nearZoneV1Active =
  * price is on, live price or the last completed 10m bar's wick), and the open
  * Strategy 1 trade's zone (kept for management). No direction.
  */
-const locationAlarmV2OpenTrade =
+const locationAlarmV2OpenTrades =
   locationAlarmV2Active
-    ? findOpenStrategy1Trade({
+    ? findOpenStrategy1Trades({
         openPaperTrades,
         symbol: normalizedSymbol,
         strategyId: normalizedStrategyId,
       })
     : null;
 
-const locationAlarmV2OpenTradeSourceZone =
+const locationAlarmV2OpenTrade =
+  locationAlarmV2OpenTrades?.selected || null;
+
+const locationAlarmV2OpenTradeInventoryZone =
   locationAlarmV2OpenTrade?.zoneId
     ? findZoneByCanonicalId({
         zones: approvedNegotiatedZones,
@@ -3644,10 +3651,45 @@ const locationAlarmV2OpenTradeSourceZone =
       })
     : null;
 
+/*
+ * Sentinel #507 finding 7: an open trade whose zone is no longer in the
+ * inventory keeps its stored zone bounds (the trade record's entry zone), so
+ * management never loses its zone. Built with the same contract as an owner
+ * negotiated zone; the owner zones file is not touched.
+ */
+const locationAlarmV2OpenTradeRecordZone =
+  locationAlarmV2OpenTrade &&
+  !locationAlarmV2OpenTradeInventoryZone &&
+  locationAlarmV2OpenTrade.zoneBounds
+    ? normalizeEngine26Zone({
+        zone: {
+          low: locationAlarmV2OpenTrade.zoneBounds.low,
+          high: locationAlarmV2OpenTrade.zoneBounds.high,
+          id: locationAlarmV2OpenTrade.zoneId,
+        },
+        source: "ENGINE26_MANUAL_NEGOTIATED",
+        sourcePath: "openStrategy1Trade.entryZone",
+        defaultType: "NEGOTIATED",
+        defaultTimeframe: "10m",
+        priority: 126,
+        tickSize,
+      })
+    : null;
+
+const locationAlarmV2OpenTradeSourceZone =
+  locationAlarmV2OpenTradeInventoryZone ||
+  locationAlarmV2OpenTradeRecordZone ||
+  null;
+
 const locationAlarmV2 =
   locationAlarmV2Active
     ? resolveEngine26LocationAlarm({
-        zones: approvedNegotiatedZones.map((zone) => ({
+        zones: [
+          ...approvedNegotiatedZones,
+          ...(locationAlarmV2OpenTradeRecordZone
+            ? [locationAlarmV2OpenTradeRecordZone]
+            : []),
+        ].map((zone) => ({
           lo: zone.lo,
           hi: zone.hi,
           zoneId: buildCanonicalZoneId(normalizedSymbol, zone),
@@ -3667,6 +3709,12 @@ const locationAlarmV2 =
               tradeZoneId: locationAlarmV2OpenTrade.zoneId,
               tradeId: locationAlarmV2OpenTrade.tradeId,
               candidateId: locationAlarmV2OpenTrade.candidateId,
+              zoneFromTradeRecord: Boolean(locationAlarmV2OpenTradeRecordZone),
+              openTradeCount: locationAlarmV2OpenTrades.all.length,
+              multipleOpenTrades: locationAlarmV2OpenTrades.multiple === true,
+              otherOpenTrades: locationAlarmV2OpenTrades.all
+                .filter((t) => t !== locationAlarmV2OpenTrade)
+                .map((t) => ({ tradeId: t.tradeId, zoneId: t.zoneId, candidateId: t.candidateId })),
             }
           : null,
       })
@@ -4903,7 +4951,34 @@ const strategyIdentity =
       })
     : null;
 
+/*
+ * Issue #506 / Sentinel #507 finding 1: Engine 8 refuses any candidateId it
+ * has ever ordered (engine8DuplicateState candidateAlreadyOrdered). Under V2
+ * the id is therefore one per alarm VISIT: zone + visit start (the carried
+ * lifecycle start), stable within the visit, new on every revisit. The open
+ * trade's zone keeps the trade's own candidateId while the trade is open.
+ */
+const locationAlarmV2OpenTradeOnSelectedZone =
+  locationAlarmV2Active &&
+  locationAlarmV2?.selectionRule === "OPEN_STRATEGY1_TRADE_ZONE_KEPT";
+
+const locationAlarmV2CandidateId =
+  !locationAlarmV2Active
+    ? null
+    : locationAlarmV2OpenTradeOnSelectedZone &&
+      locationAlarmV2?.openTradeZone?.candidateId
+    ? locationAlarmV2.openTradeZone.candidateId
+    : stableHash("E26C", [
+        normalizedSymbol,
+        normalizedStrategyId,
+        zoneId,
+        "LOCATION_ALARM_V2_VISIT",
+        locationAlarmV2CandidateActive ? "ACTIVE" : "INACTIVE",
+        candidateLifecycleStartTime,
+      ]);
+
 const candidateId =
+  locationAlarmV2CandidateId ||
   strategyIdentity?.candidateId ||
   stableHash("E26C", [
     normalizedSymbol,
@@ -5656,7 +5731,7 @@ const strategyFacts =
             directionState,
             evidenceSufficient: false,
             reasonCodes: [
-              ...(resolvedDirectionalEvidence?.reasonCodes || []),
+              ...stripDirectionalReasonCodes(resolvedDirectionalEvidence?.reasonCodes),
               "ENGINE26_LOCATION_ALARM_V2_NO_DIRECTION",
               "ENGINE3_DECIDES_DIRECTION",
             ],
@@ -6163,7 +6238,11 @@ location:
         ? "ENGINE26A_DIRECTION_BIAS_NEUTRAL"
         : `ENGINE26A_DIRECTION_${directionBias}`,
 
-      ...(resolvedDirectionalEvidence?.reasonCodes || []),
+      ...(
+        locationAlarmV2Active
+          ? stripDirectionalReasonCodes(resolvedDirectionalEvidence?.reasonCodes)
+          : resolvedDirectionalEvidence?.reasonCodes || []
+      ),
 
       candidateActive
         ? "ENGINE26A_CANDIDATE_WITHIN_MONITORING_RANGE"
@@ -6334,6 +6413,13 @@ location:
  * Issue #506: the alarm output consumers read when the flag is on: the zone
  * list, atZone, nearestAbove / nearestBelow, openTradeZone, and no direction.
  */
+// Issue #506: V2 publishes no direction, not even in reason codes.
+function stripDirectionalReasonCodes(codes) {
+  return (Array.isArray(codes) ? codes : []).filter(
+    (code) => !/(^|_)(LONG|SHORT)(_|$)/.test(String(code))
+  );
+}
+
 function buildLocationAlarmV2Fields({
   locationAlarmV2,
   zoneId,
@@ -6899,6 +6985,8 @@ zone:
             nearestAbove: candidate.locationAlarm.nearestAbove ?? null,
             nearestBelow: candidate.locationAlarm.nearestBelow ?? null,
             openTradeZone: candidate.locationAlarm.openTradeZone ?? null,
+            // One candidateId per alarm visit (Engine 8 duplicate guard).
+            visitStartedAt: candidate.candidateLifecycleStartTime ?? null,
             direction: null,
             directionAuthority: "ENGINE3",
           },

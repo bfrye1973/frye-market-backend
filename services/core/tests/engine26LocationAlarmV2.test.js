@@ -14,15 +14,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildEngine26A } from "../logic/engine26/buildEngine26LocationCandidate.js";
+import { spawnSync } from "node:child_process";
 import {
   ENGINE26_LOCATION_ALARM_PCT_OF_WIDTH,
+  ENGINE26_LOCATION_ALARM_WICK_REQUIRES_CLOSE_IN_BAND,
   findOpenStrategy1Trade,
+  findOpenStrategy1Trades,
   isEngine26LocationAlarmV2Enabled,
   resolveEngine26LocationAlarm,
 } from "../logic/engine26/engine26LocationAlarmV2.js";
 import { ENGINE3_SHADOW_CONFIG } from "../logic/engine3/v6/engine3ShadowConfig.js";
 import { buildEngine26LocationReactionContext } from "../logic/engine3/engine26LocationReactionContext.js";
 import { normalizeNegotiatedZone } from "../logic/engine3/v5/zone/normalizeNegotiatedZone.js";
+import { buildEngine3V5Shadow } from "../logic/engine3/v5/buildEngine3V5Shadow.js";
 import {
   SNAPSHOT_TIME,
   NEAR_ZONE_FIXTURE_ZONES_PATH,
@@ -136,6 +140,14 @@ function directionValues(value, trail = "", out = []) {
       directionValues(v, here, out);
     }
   }
+  return out;
+}
+
+function allStrings(value, trail = "", out = []) {
+  if (Array.isArray(value)) value.forEach((v, i) => allStrings(v, `${trail}[${i}]`, out));
+  else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) allStrings(v, trail ? `${trail}.${k}` : k, out);
+  } else if (typeof value === "string") out.push([trail, value]);
   return out;
 }
 
@@ -349,6 +361,9 @@ test("builder: no direction emitted anywhere (candidate, handoffs), all scenario
     for (const part of ["engine26LocationCandidate", "engine26ReactionHandoff", "engine26GeometryHandoff"]) {
       const found = directionValues(out[part]).filter(([, v]) => v === "LONG" || v === "SHORT");
       assert.deepEqual(found, [], `${s.name} ${part}`);
+      // No LONG/SHORT token in any string either (reason codes included).
+      const tokens = allStrings(out[part]).filter(([, v]) => /(^|_)(LONG|SHORT)(_|$)/.test(v));
+      assert.deepEqual(tokens, [], `${s.name} ${part} strings`);
     }
     const c = out.engine26LocationCandidate;
     assert.equal(c.directionBias, "NEUTRAL");
@@ -467,4 +482,150 @@ test("unflagged last bar counts once its 10 minutes have ended; completed:false 
   // Unflagged last bar still inside its 10 minutes: ignored.
   const early = alarmAt(7065, noForming, { snapshotTime: new Date(Date.parse(SNAPSHOT_TIME) - 5 * 60 * 1000).toISOString() });
   assert.notEqual(early.lastCompletedBar?.low, 7058);
+});
+
+// ---- Sentinel #507 fixes -------------------------------------------------
+
+const AWAY_BARS = () => barsFromCloses([7076, 7075, 7074, 7075, 7076]);
+
+// Visit 1 at LOWER, leave (price between zones), visit 2 at LOWER again.
+function threeCycles() {
+  const base = scenario("inside-lower");
+  const visit1 = v2(base).engine26LocationCandidate;
+  const away = v2({ ...base, currentPrice: 7075, bars10m: AWAY_BARS(), previousLocationCandidate: visit1 }).engine26LocationCandidate;
+  const visit2Time = "2026-07-15T18:31:30.000Z";
+  const visit2 = v2({ ...base, snapshotTime: visit2Time, previousLocationCandidate: away });
+  return { base, visit1, away, visit2: visit2.engine26LocationCandidate, visit2Out: visit2 };
+}
+
+test("fix 1: candidateId is one per alarm visit (stable within, new on revisit)", () => {
+  const { base, visit1, away, visit2 } = threeCycles();
+  assert.equal(visit1.zoneId, visit2.zoneId);
+  assert.notEqual(visit1.candidateId, visit2.candidateId);
+  assert.notEqual(away.candidateId, visit1.candidateId);
+  // Same visit, later cycle: same id.
+  const same = v2({ ...base, snapshotTime: "2026-07-15T18:34:00.000Z", previousLocationCandidate: visit2 }).engine26LocationCandidate;
+  assert.equal(same.candidateId, visit2.candidateId);
+  assert.equal(same.candidateLifecycleStartTime, visit2.candidateLifecycleStartTime);
+});
+
+test("fix 1: open-trade zone keeps the trade's candidateId while the trade is open", () => {
+  const input = scenario("open-trade-on-previous-short");
+  const out = v2(input).engine26LocationCandidate;
+  assert.equal(out.candidateId, input.openPaperTrades[0].candidateId);
+  const later = v2({ ...input, snapshotTime: "2026-07-15T18:40:00.000Z", previousLocationCandidate: out }).engine26LocationCandidate;
+  assert.equal(later.candidateId, input.openPaperTrades[0].candidateId);
+});
+
+function engine8Duplicate(dir, candidateId) {
+  const script = `import { getEngine8DuplicateState } from "./logic/trading/engine8DuplicateState.js";
+const r = getEngine8DuplicateState({ strategyId: "intraday_scalp@10m", candidateId: ${JSON.stringify(candidateId)}, planId: "PLAN-NEW" });
+console.log(JSON.stringify({ candidateAlreadyOrdered: r.candidateAlreadyOrdered, openTradeForStrategy: r.openTradeForStrategy }));`;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    cwd: path.join(HERE, ".."),
+    encoding: "utf8",
+    env: { ...process.env, ENGINE8_PAPER_DATA_DIR: dir, TRADE_JOURNAL_DIR: dir },
+  });
+  assert.equal(child.status, 0, child.stderr);
+  return JSON.parse(child.stdout.trim().split("\n").pop());
+}
+
+test("fix 1: Engine 8 duplicate guard: a closed trade at zone Z does not block a new visit at Z; a same-visit duplicate still does", () => {
+  const { visit1, visit2 } = threeCycles();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e26v2-e8-"));
+  try {
+    // Visit 1 traded and closed (order + journal record carry visit 1's id).
+    fs.writeFileSync(path.join(dir, "paper-orders.json"), JSON.stringify([
+      { candidateId: visit1.candidateId, planId: "PLAN-1", strategyId: "intraday_scalp@10m", status: "CLOSED" },
+    ]));
+    fs.writeFileSync(path.join(dir, "trade-journal.json"), JSON.stringify([
+      { tradeId: "T1", candidateId: visit1.candidateId, symbol: "ES", strategyId: "intraday_scalp@10m", status: "CLOSED", accountMode: "PAPER" },
+    ]));
+    fs.writeFileSync(path.join(dir, "engine8-paper-acceptance-state.json"), JSON.stringify({ acceptanceTradeCompleted: false, newPaperOrdersAllowed: true }));
+    const sameVisit = engine8Duplicate(dir, visit1.candidateId);
+    assert.equal(sameVisit.candidateAlreadyOrdered, true);
+    const newVisit = engine8Duplicate(dir, visit2.candidateId);
+    assert.equal(newVisit.candidateAlreadyOrdered, false);
+    assert.equal(newVisit.openTradeForStrategy, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("fix 2: wick rule switch: wick-only touch needs the bar to CLOSE in the zone or band when on", () => {
+  assert.equal(ENGINE26_LOCATION_ALARM_WICK_REQUIRES_CLOSE_IN_BAND, false); // owner Dec 2 design until the owner decides
+  const on = (price, barList) => alarmAt(price, barList, { wickRequiresCloseInBand: true });
+  // Bar wicked to 7058 (LOWER band) but closed at 7066 (outside the 7061.24 edge).
+  const wickedOut = [{ time: LAST_COMPLETED_START_S, open: 7068, high: 7068, low: 7058, close: 7066, volume: 1, completed: true }];
+  assert.equal(alarmAt(7066, wickedOut).atZone?.zoneId, "LOWER");
+  assert.equal(on(7066, wickedOut).state, "NONE");
+  // Same wick, bar closed at 7060 (inside the band): counts with the switch on.
+  const closedIn = [{ time: LAST_COMPLETED_START_S, open: 7068, high: 7068, low: 7058, close: 7060, volume: 1, completed: true }];
+  assert.equal(on(7065, closedIn).atZone?.source, "COMPLETED_BAR_WICK");
+  // Live-price touches are never affected by the switch.
+  assert.equal(on(7059, wickedOut).atZone?.source, "LIVE_PRICE");
+  assert.equal(on(7066, wickedOut).wickRequiresCloseInBand, true);
+});
+
+test("fix 5: zone midline is tick-rounded", () => {
+  const a = resolveEngine26LocationAlarm({ zones: [{ lo: 7000, hi: 7053.25, zoneId: "L" }], currentPrice: 7040, bars10m: [], snapshotTime: SNAPSHOT_TIME });
+  assert.equal(a.zones[0].midline, 7026.75); // 7026.625 -> nearest tick
+  assert.equal(a.zones[0].midline % 0.25, 0);
+});
+
+test("fix 7: open-trade zone missing from inventory keeps the trade's stored bounds; >1 open trade handled", () => {
+  const input = scenario("open-trade-on-previous-short");
+  const trade = {
+    symbol: "ES", strategyId: "intraday_scalp@10m", status: "OPEN", accountMode: "PAPER",
+    tradeId: "T-OLD", identity: { zoneId: "E26Z-not-in-inventory", candidateId: "C-OLD" },
+    setup: { confluence: { context: { reaction: { engine3V5: { normalizedZoneInput: { zone: { low: 7130, high: 7150 } } } } } } },
+    createdAt: "2026-07-15T17:00:00.000Z",
+  };
+  const out = v2({ ...input, openPaperTrades: [trade] }).engine26LocationCandidate;
+  assert.equal(out.entryZoneLow, 7130);
+  assert.equal(out.entryZoneHigh, 7150);
+  assert.equal(out.active, true);
+  assert.equal(out.candidateId, "C-OLD");
+  assert.equal(out.locationAlarm.openTradeZone.zoneFromTradeRecord, true);
+  assert.equal(out.locationAlarm.openTradeZone.keptForManagement, true);
+  // No stored bounds and not in inventory: reported, candidate follows the alarm.
+  const bare = v2({ ...input, openPaperTrades: [{ ...trade, setup: {} }] }).engine26LocationCandidate;
+  assert.equal(bare.locationAlarm.openTradeZone.inInventory, false);
+  assert.ok(bare.locationAlarm.reasonCodes.includes("ENGINE26_LOCATION_ALARM_V2_OPEN_TRADE_ZONE_NOT_IN_INVENTORY"));
+  // Two open trades on different zones: the most recently opened one is kept.
+  const newer = { ...input.openPaperTrades[0], tradeId: "T-NEW", createdAt: "2026-07-15T18:00:00.000Z" };
+  const both = findOpenStrategy1Trades({ openPaperTrades: [newer, trade], symbol: "ES", strategyId: "intraday_scalp@10m" });
+  assert.equal(both.multiple, true);
+  assert.equal(both.selected.tradeId, "T-NEW");
+  const two = v2({ ...input, openPaperTrades: [trade, newer] }).engine26LocationCandidate;
+  assert.equal(two.entryZoneLow, 7095);
+  assert.equal(two.locationAlarm.openTradeZone.multipleOpenTrades, true);
+  assert.equal(two.locationAlarm.openTradeZone.otherOpenTrades[0].tradeId, "T-OLD");
+});
+
+test("fix 3 (probe, Engine 3 v5 unchanged): a new visit id is seen as an identity change but v5 does not reset on it", () => {
+  // Documents current v5 behaviour for #446: the prior direction survives a
+  // new candidate id when completed 5m control still supports it
+  // (SAME_SIDE_PRICE_ACTION_CONTROL); with no support (flat bars) it is
+  // released to NEUTRAL, same as within one visit.
+  const { visit1, visit2Out } = threeCycles();
+  const T = Math.floor(Date.parse(SNAPSHOT_TIME) / 1000);
+  const series = (n, step, from, inc) => Array.from({ length: n }, (_, i) => {
+    const o = from + i * inc;
+    return { time: Math.floor(T / step) * step - (n - i) * step, open: o, high: o + inc + 0.5, low: o - 0.25, close: o + inc, volume: 500 + i * 10 };
+  });
+  const run = (prev, b1, b5) => buildEngine3V5Shadow({
+    engine26LocationCandidate: visit2Out.engine26LocationCandidate,
+    engine26ReactionHandoff: visit2Out.engine26ReactionHandoff,
+    bars1m: b1, bars5m: b5, bars10m: [], evaluationTimeMs: Date.parse(SNAPSHOT_TIME),
+    previousCanonical: prev, shadowMode: false,
+  }).canonical.canonical;
+  const priorLongOldVisit = { direction: "LONG", candidateId: visit1.candidateId };
+  const flat = run(priorLongOldVisit, series(120, 60, 7040, 0), series(40, 300, 7040, 0));
+  assert.equal(flat.direction, "NEUTRAL");
+  const supported = run(priorLongOldVisit, series(120, 60, 7020, 0.1), series(40, 300, 7020, 0.5));
+  assert.equal(supported.direction, "LONG");
+  assert.equal(supported.canonicalSource, "SAME_SIDE_PRICE_ACTION_CONTROL");
+  const fresh = run({ direction: "NEUTRAL", candidateId: null }, series(120, 60, 7020, 0.1), series(40, 300, 7020, 0.5));
+  assert.equal(fresh.canonicalSource, "PRICE_ACTION_CONTROL");
 });

@@ -75,6 +75,19 @@ export function lastCompletedBar10m(bars10m = [], snapshotTime = null) {
 
 export const ENGINE26_LOCATION_ALARM_V2_VERSION = "engine26.locationAlarm.v2";
 
+/*
+ * Wick rule switch (Sentinel #507 finding 2, pending owner). false = owner's
+ * Dec 2 design: any wick of the last completed 10m bar into the zone / band
+ * counts. true = Sentinel's alternative: a wick-only touch counts only if that
+ * bar also CLOSED inside the zone or its 15% band (either side). Live-price
+ * touches are never affected. One-line switch; tests cover both values.
+ */
+export const ENGINE26_LOCATION_ALARM_WICK_REQUIRES_CLOSE_IN_BAND = false;
+
+const TICK = 0.25;
+const roundTick = (value) =>
+  value === null || value === undefined ? null : Math.round(value / TICK) * TICK;
+
 // Single owner-locked value (0.15). Read, never redefined here.
 export const ENGINE26_LOCATION_ALARM_PCT_OF_WIDTH =
   ENGINE3_SHADOW_CONFIG.zone.approachTolerancePctOfWidth;
@@ -122,7 +135,7 @@ function strongest(a, b) {
 /**
  * Evaluate one zone against the live price and the last completed 10m bar.
  */
-function evaluateZone({ zone, zoneId, rank, g, price, lastBar }) {
+function evaluateZone({ zone, zoneId, rank, g, price, lastBar, wickRequiresCloseInBand }) {
   let relation;
   let distanceToEdgePoints;
   let bandEdge = null;
@@ -149,7 +162,11 @@ function evaluateZone({ zone, zoneId, rank, g, price, lastBar }) {
   // Wick: last completed bar range vs the zone, then vs the band on the side
   // price is on now (price inside the zone: the zone itself is enough).
   let wickTouch = null;
-  if (lastBar) {
+  const barClosedInZoneOrBand =
+    Boolean(lastBar) &&
+    lastBar.close >= g.lo - g.bandRaw - EPS &&
+    lastBar.close <= g.hi + g.bandRaw + EPS;
+  if (lastBar && (wickRequiresCloseInBand !== true || barClosedInZoneOrBand)) {
     if (overlaps(lastBar.low, lastBar.high, g.lo, g.hi)) {
       wickTouch = "AT_ZONE";
     } else if (
@@ -178,7 +195,7 @@ function evaluateZone({ zone, zoneId, rank, g, price, lastBar }) {
     zoneId,
     low: g.lo,
     high: g.hi,
-    midline: round2(g.mid),
+    midline: roundTick(g.mid),
     widthPoints: round2(g.width),
     bandPoints: round2(g.bandRaw),
     relation,
@@ -214,27 +231,59 @@ const nearestView = (row) =>
       }
     : null;
 
+const text = (v) => (v === null || v === undefined ? "" : String(v).trim());
+
+// Stored entry-zone bounds on a trade record (Engine 8 / journal shapes).
+function tradeZoneBounds(trade) {
+  const candidates = [
+    trade?.entryZone,
+    trade?.identity?.entryZone,
+    trade?.setup?.entryZone,
+    trade?.setup?.engine26?.entryZone,
+    trade?.setup?.confluence?.context?.reaction?.engine3V5?.normalizedZoneInput?.zone,
+    trade?.setup?.confluence?.context?.reaction?.engine3ReactionValidation5m?.negotiatedZone,
+  ];
+  for (const z of candidates) {
+    const a = num(z?.low ?? z?.lo);
+    const b = num(z?.high ?? z?.hi);
+    if (a !== null && b !== null && Math.max(a, b) > Math.min(a, b)) {
+      return { low: Math.min(a, b), high: Math.max(a, b) };
+    }
+  }
+  return null;
+}
+
+function tradeOpenedMs(trade) {
+  for (const v of [trade?.entry?.filledAt, trade?.entry?.time, trade?.openedAt, trade?.createdAt]) {
+    const ms = Date.parse(String(v ?? ""));
+    if (Number.isFinite(ms)) return ms;
+  }
+  return null;
+}
+
 /**
- * Find the open Strategy 1 PAPER trade (if any) and the zone id it was opened
- * on. Field names follow the Engine 8 / journal trade shapes already read by
- * Engine 26 (identity.zoneId, setup.zoneId, zoneId, ...).
+ * Open Strategy 1 PAPER trades and the one whose zone is kept.
+ * More than one open trade (Engine 8 normally allows one): all are listed;
+ * if they are on different zones the most recently opened trade's zone is
+ * kept (ties: the later one in the list) and multiple = true is reported.
  */
-export function findOpenStrategy1Trade({
+export function findOpenStrategy1Trades({
   openPaperTrades = [],
   symbol,
   strategyId,
 } = {}) {
-  const expectedSymbol = String(symbol || "").trim().toUpperCase();
-  const expectedStrategyId = String(strategyId || "").trim();
-  const text = (v) => (v === null || v === undefined ? "" : String(v).trim());
-  const trades = Array.isArray(openPaperTrades) ? openPaperTrades : [];
-  for (const trade of trades) {
-    if (text(trade?.symbol).toUpperCase() !== expectedSymbol) continue;
-    if (text(trade?.strategyId ?? trade?.identity?.strategyId) !== expectedStrategyId) continue;
-    if (text(trade?.status).toUpperCase() !== "OPEN") continue;
-    if (text(trade?.accountMode).toUpperCase() !== "PAPER") continue;
-    return {
+  const expectedSymbol = text(symbol).toUpperCase();
+  const expectedStrategyId = text(strategyId);
+  const trades = (Array.isArray(openPaperTrades) ? openPaperTrades : [])
+    .filter((trade) =>
+      text(trade?.symbol).toUpperCase() === expectedSymbol &&
+      text(trade?.strategyId ?? trade?.identity?.strategyId) === expectedStrategyId &&
+      text(trade?.status).toUpperCase() === "OPEN" &&
+      text(trade?.accountMode).toUpperCase() === "PAPER")
+    .map((trade, index) => ({
       trade,
+      index,
+      openedMs: tradeOpenedMs(trade),
       tradeId: text(trade?.tradeId ?? trade?.id) || null,
       candidateId:
         text(
@@ -252,9 +301,18 @@ export function findOpenStrategy1Trade({
             trade?.setup?.engine26?.zoneId ??
             trade?.signalEvent?.zoneId
         ) || null,
-    };
-  }
-  return null;
+      zoneBounds: tradeZoneBounds(trade),
+    }));
+  if (trades.length === 0) return { selected: null, all: [], multiple: false };
+  const selected = [...trades].sort(
+    (a, b) => (a.openedMs ?? -Infinity) - (b.openedMs ?? -Infinity) || a.index - b.index
+  )[trades.length - 1];
+  return { selected, all: trades, multiple: trades.length > 1 };
+}
+
+/** First-match helper kept for callers that need one trade. */
+export function findOpenStrategy1Trade(args = {}) {
+  return findOpenStrategy1Trades(args).selected;
 }
 
 /**
@@ -272,6 +330,7 @@ export function resolveEngine26LocationAlarm({
   snapshotTime = null,
   openTradeZone = null,
   pct = ENGINE26_LOCATION_ALARM_PCT_OF_WIDTH,
+  wickRequiresCloseInBand = ENGINE26_LOCATION_ALARM_WICK_REQUIRES_CLOSE_IN_BAND,
 } = {}) {
   const price = num(currentPrice);
   const lastBar = lastCompletedBar10m(bars10m, snapshotTime);
@@ -289,9 +348,11 @@ export function resolveEngine26LocationAlarm({
           closeTimeMs: lastBar.closeTimeMs,
           high: lastBar.high,
           low: lastBar.low,
+          close: lastBar.close,
         }
       : null,
     completedBarsUsed: lastBar ? 1 : 0,
+    wickRequiresCloseInBand: wickRequiresCloseInBand === true,
     stopsAndTargetsUseRealZoneLines: true,
     noPermissionCreated: true,
     noExecution: true,
@@ -320,7 +381,7 @@ export function resolveEngine26LocationAlarm({
     .map((zone, rank) => {
       const g = geometryOf(zone, pct);
       if (!g) return null;
-      return evaluateZone({ zone, zoneId: zone?.zoneId ?? null, rank, g, price, lastBar });
+      return evaluateZone({ zone, zoneId: zone?.zoneId ?? null, rank, g, price, lastBar, wickRequiresCloseInBand });
     })
     .filter(Boolean);
 
