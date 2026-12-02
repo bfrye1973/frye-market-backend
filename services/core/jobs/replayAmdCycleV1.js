@@ -13,6 +13,7 @@
 // --context:     optional JSON {engine26Zone, fibLevels, engine18} for confluence tags (as of that file;
 //                NOT point in time; without it every tag is UNAVAILABLE).
 // --as-of:       ISO time; bars that close after it are ignored (point in time).
+// --manipulation-mode: STRICT (default, owner v1) or BOX (sensitivity: the diagram's manipulation box).
 // --contract-code: the bars' contract code if known (e.g. ESZ26); basis is labeled unverified otherwise.
 //                Setups/ranges touching a known roll window (Dec 11-18 2026) are flagged in the output.
 import fs from "node:fs";
@@ -57,11 +58,11 @@ export function loadReplayRootBars(root) {
   return [...out.values()];
 }
 
-export function runReplay({ bars, maxRangeAtrList = [AMD_CONFIG.maxRangeAtr], context = null, asOfMs = null, contractCode = null }) {
+export function runReplay({ bars, maxRangeAtrList = [AMD_CONFIG.maxRangeAtr], context = null, asOfMs = null, contractCode = null, manipulationMode = AMD_CONFIG.manipulationMode }) {
   const contract = { code: contractCode, basis: contractCode ? "REPLAY_INPUT_DECLARED" : "REPLAY_BARS_FRONT_CONTRACT_UNVERIFIED", rollWindows: ES_ROLL_WINDOWS };
   return maxRangeAtrList.map(m => {
-    const result = detectAmdCyclesV1({ bars, asOfMs, context, contract, config: { maxRangeAtr: m } });
-    return { maxRangeAtr: m, result, summary: summarizeAmdReplay(result, bars) };
+    const result = detectAmdCyclesV1({ bars, asOfMs, context, contract, config: { maxRangeAtr: m, manipulationMode } });
+    return { maxRangeAtr: m, manipulationMode, result, summary: summarizeAmdReplay(result, bars) };
   });
 }
 
@@ -75,9 +76,10 @@ async function main() {
   const list = typeof a["max-range-atr"] === "string" ? a["max-range-atr"].split(",").map(Number).filter(Number.isFinite) : [AMD_CONFIG.maxRangeAtr];
   const asOfMs = typeof a["as-of"] === "string" ? Date.parse(a["as-of"]) : null;
   const contractCode = typeof a["contract-code"] === "string" ? a["contract-code"] : null;
-  const runs = runReplay({ bars, maxRangeAtrList: list, context, asOfMs, contractCode });
+  const manipulationMode = a["manipulation-mode"] === "BOX" ? "BOX" : "STRICT";
+  const runs = runReplay({ bars, maxRangeAtrList: list, context, asOfMs, contractCode, manipulationMode });
   for (const { maxRangeAtr, summary: s } of runs) {
-    console.log(`\n=== maxRangeAtr ${maxRangeAtr} | bars ${s.barsUsed} ${s.firstBarUtc} .. ${s.lastClosedBarUtc} | ranges ${s.ranges} (gap-interrupted ${s.rangesGapInterrupted}) | roll-window setups ${s.setupsTouchingRollWindow} ===`);
+    console.log(`\n=== maxRangeAtr ${maxRangeAtr} | mode ${manipulationMode} | bars ${s.barsUsed} ${s.firstBarUtc} .. ${s.lastClosedBarUtc} | ranges ${s.ranges} (gap-interrupted ${s.rangesGapInterrupted}) | roll-window setups ${s.setupsTouchingRollWindow} ===`);
     const line = (k, g) => console.log([k.padEnd(20), `sweeps ${g.sweeps}`, `fvg ${g.fvgSetups}`, `retest ${g.retested} (${g.retestPct}%)`,
       ...["OPPOSITE_EDGE", "X1000", "X1272", "X1618"].map(t => `${t} ${g.targets[t].hits} (${g.targets[t].pct}%, med ${g.targets[t].medianMinutesFromSweep}m; after FVG ${g.targets[t].hitAfterFvg}/${g.targets[t].openAtFvg})`),
       `inval ${g.invalidated}`, `MFE med ${g.mfeMedian}`, `MAE med ${g.maeMedian}`, g.smallSample ? "SMALL SAMPLE" : ""].join(" | "));
@@ -86,7 +88,7 @@ async function main() {
     for (const [k, g] of Object.entries(s.byZoneTag)) line(`zone:${k}`, g);
     for (const [k, g] of Object.entries(s.byFibTag)) line(`fib:${k}`, g);
   }
-  if (typeof a.json === "string") fs.writeFileSync(a.json, JSON.stringify(runs.map(r => ({ maxRangeAtr: r.maxRangeAtr, summary: r.summary, setups: r.result.setups, ranges: r.result.ranges })), null, 1));
+  if (typeof a.json === "string") fs.writeFileSync(a.json, JSON.stringify(runs.map(r => ({ maxRangeAtr: r.maxRangeAtr, manipulationMode: r.manipulationMode, summary: r.summary, setups: r.result.setups, ranges: r.result.ranges })), null, 1));
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();

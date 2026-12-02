@@ -226,8 +226,17 @@ test("M1: a data gap ends the active range (GAP_INTERRUPTED); a wick after the h
   const after = mk([[5000, 5002, 4993, 4999], ...BULL_TAIL.slice(1)], T0 + (bars.length + 6) * M); // 1 h halt
   const r = detectAmdCyclesV1({ bars: [...bars, ...after] });
   assert.equal(r.ranges[0].state, "GAP_INTERRUPTED");
-  assert.equal(r.ranges[0].endedUtc, closeIso(bars.length - 1));
+  // Knowable only when the first bar after the halt closes (review of e702d36); the last bar before the gap is kept.
+  const reopenClose = new Date(T0 + (bars.length + 7) * M).toISOString();
+  assert.equal(r.ranges[0].endedUtc, reopenClose);
+  assert.equal(r.ranges[0].lastBarBeforeGapUtc, closeIso(bars.length - 1));
   assert.equal(r.setups.length, 0);
+  // A cut inside the halt still shows the range as not ended; the full run's end is later than the cut.
+  for (const cut of [T0 + (bars.length + 1) * M, T0 + (bars.length + 4) * M, T0 + (bars.length + 7) * M - 1]) {
+    const p = detectAmdCyclesV1({ bars: [...bars, ...after], asOfMs: cut });
+    assert.equal(p.ranges[0].endedUtc, null);
+    assert.ok(Date.parse(r.ranges[0].endedUtc) > cut);
+  }
 });
 
 test("M1: windows are clock time; a lapsed FVG window expires at the deadline, even across a weekend", () => {
@@ -288,4 +297,57 @@ test("L4: near the size cap, amdCycle is trimmed first", () => {
   assert.equal(r.status, "OK");
   assert.equal(r.trimmed[0], "amdCycle");
   assert.ok(Buffer.byteLength(JSON.stringify(r)) < MAX_RESPONSE_BYTES);
+});
+
+// ---- BOX manipulation sensitivity (owner diagram 12/02, Case Study 002 shape). Default stays STRICT. ----
+// After the first sweep and reclaim, price closes below the sweep extreme and chops below the range
+// (the diagram's "manipulation box"), then displaces up through the range high and leaves an FVG.
+const BOX_TAIL = [
+  [5000, 5002, 4993, 4999], // first sweep below 4995, closes back inside (setup confirmed)
+  [4999, 5000, 4990, 4991], // closes below the sweep extreme: STRICT invalidates; BOX extends to 4990
+  [4991, 4993, 4986, 4988], // new extreme 4986
+  [4988, 4992, 4987, 4991],
+  [4991, 4996, 4990, 4995], // bar 1: high 4996
+  [4995, 5012, 4994, 5011], // displacement: body 16, closes above the range high 5005
+  [5011, 5013, 5000, 5012], // bar 3: low 5000 > 4996 -> FVG 4996-5000
+  [5012, 5012, 4999, 5004], // retest
+  [5004, 5030, 5003, 5029], // X1000 5015, X1272 5017.75, X1618 5021.25
+];
+const BOX_I = WARMUP.length + RANGE.length;
+const boxBars = () => mk([...WARMUP, ...RANGE, ...BOX_TAIL]);
+
+test("BOX sensitivity: default is STRICT, so the owner's v1 rules are unchanged", () => {
+  assert.deepEqual([AMD_CONFIG.manipulationMode, AMD_CONFIG.manipulationMaxBars], ["STRICT", 12]);
+  const st = detectAmdCyclesV1({ bars: boxBars() }).setups.find(s => s.direction === "BULLISH");
+  assert.deepEqual([st.state, st.endReason, st.fvg], ["INVALIDATED", "CLOSE_BEYOND_SWEEP_EXTREME", null]);
+});
+
+test("BOX sensitivity: a manipulation box below the range is followed, then FVG, retest and targets", () => {
+  const st = detectAmdCyclesV1({ bars: boxBars(), config: { manipulationMode: "BOX" } }).setups.find(s => s.direction === "BULLISH");
+  assert.deepEqual([st.state, st.endReason], ["COMPLETE", "ALL_TARGETS_HIT"]);
+  assert.deepEqual([st.sweep.extremeAtReclaim, st.sweep.extreme, st.sweep.extendedUtc], [4993, 4986, closeIso(BOX_I + 2)]);
+  assert.deepEqual([st.fvg.low, st.fvg.high, st.fvg.ce, st.fvg.structureBreak, st.fvg.formedUtc], [4996, 5000, 4998, "RANGE_HIGH", closeIso(BOX_I + 6)]);
+  assert.equal(st.retestUtc, closeIso(BOX_I + 7));
+  assert.deepEqual(st.targets.map(t => [t.key, t.price, !!t.hit]), [["OPPOSITE_EDGE", 5005, true], ["X1000", 5015, true], ["X1272", 5017.75, true], ["X1618", 5021.25, true]]);
+});
+
+test("BOX sensitivity: once the FVG forms, a close beyond the extreme invalidates as in STRICT", () => {
+  const tail = [...BOX_TAIL.slice(0, 7), [5012, 5012, 4984, 4985]]; // closes below 4986 after the FVG
+  const st = detectAmdCyclesV1({ bars: mk([...WARMUP, ...RANGE, ...tail]), config: { manipulationMode: "BOX" } }).setups.find(s => s.direction === "BULLISH");
+  assert.deepEqual([st.state, st.endReason], ["INVALIDATED", "CLOSE_BEYOND_SWEEP_EXTREME"]);
+});
+
+test("BOX sensitivity: a manipulation leg longer than 12 bars (2 h) is invalidated", () => {
+  const down = Array.from({ length: 13 }, (_, k) => { const l = 4990 - k; return [l + 2, l + 3, l, l + 1]; });
+  const st = detectAmdCyclesV1({ bars: mk([...WARMUP, ...RANGE, BOX_TAIL[0], ...down]), config: { manipulationMode: "BOX" } }).setups.find(s => s.direction === "BULLISH");
+  assert.deepEqual([st.state, st.endReason], ["INVALIDATED", "MANIPULATION_TOO_LONG"]);
+});
+
+test("BOX sensitivity: no lookahead; every prefix run agrees with the full run", () => {
+  const bars = boxBars(), config = { manipulationMode: "BOX" };
+  const full = detectAmdCyclesV1({ bars, config });
+  for (let i = BOX_I - 2; i < bars.length; i++) {
+    const asOfMs = T0 + (i + 1) * M;
+    assert.deepEqual(detectAmdCyclesV1({ bars, asOfMs, config }).events, full.events.filter(e => e.ms <= asOfMs));
+  }
 });

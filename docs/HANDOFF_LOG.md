@@ -272,3 +272,11 @@ Newest at the bottom. One short entry per work session.
   - Report re-run: 1.0× 1 range / 0 FVG; 1.5× 32 ranges (6 gap-interrupted) / 39 sweeps / 5 FVG; 2.0× 61 (8) / 54 / 7.
   - §3 window stability re-measured (0 discrepancies at every threshold on this sample). Case 001 12/01 invalidation time corrected to 13:50 AZ.
   - `engine22*` 624/9, same 9; Engine 6 byte-identical.
+- 12/02 update (AMD Strategy teammate, PR #500):
+  - Delta review of e702d36: PASS WITH FIXES. Fixed: a gap-ended range is now stamped at the close of the first bar after the gap (was the last bar before it), with `lastBarBeforeGapUtc`. Counts unchanged; prefix runs on the real bars now match for ranges and events (both modes, 1.0/1.5/2.0×).
+  - New sensitivity option `manipulationMode: "BOX"` (default STRICT, owner rules unchanged): the diagram's manipulation box. Tests added.
+  - Case Study 002 (12/01–12/02 overnight, the owner's model setup): sweep 7380.50 = Engine 22 Submicro W4 anchor (#504); FVG 7388.50–7393.25; retest 01:20 AZ; targets hit 04:30–04:50 AZ. STRICT misses it (first dip invalidated by the 22:40 close); BOX flags it in full at 1.5× and 2.0×. Report §6.
+  - Replay re-run on 1,394 bars (to 12/02 12:50Z): STRICT 0/5/8 FVG setups, BOX 1/7/14 at 1.0/1.5/2.0×. Small sample.
+  - Agent file `.claude/agents/amd-strategy.md` added (AMD-only teammate; `strategies.md` stays for other strategies).
+  - Waits on the owner: BOX as rule or sensitivity; accumulation width; full read-only replay; Case 001 B bar; merge after the new head's review.
+

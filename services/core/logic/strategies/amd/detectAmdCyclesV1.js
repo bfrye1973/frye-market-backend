@@ -30,6 +30,18 @@ export const AMD_CONFIG = Object.freeze({
   fvgMaxBarsAfterSweep: 12,      // the FVG must complete within 12 x 10m = 2 h of clock time after the reclaim, else EXPIRED
   setupMaxBars: 288,             // a setup closes as EXPIRED 288 x 10m = 48 h of clock time after the reclaim
   swingStrength: 2,              // "last confirmed swing" = pivot with 2 bars each side, confirmed before the sweep
+  // Sensitivity option (owner diagram 12/02, Case Study 002). NOT the owner's rule; default STRICT.
+  // STRICT: reclaim within reclaimMaxBars; before the FVG, a close beyond the sweep extreme invalidates.
+  // BOX:    the manipulation may stay outside the range like the diagram's "manipulation box":
+  //         - a sweep may reclaim within manipulationMaxBars (and the range is not ended as a break
+  //           until that many closes outside it);
+  //         - before the FVG, a close beyond the extreme does not invalidate: the extreme follows it;
+  //         - the manipulation leg (sweep start -> latest new extreme) is capped at manipulationMaxBars of
+  //           clock time; a new extreme after that invalidates (MANIPULATION_TOO_LONG);
+  //         - the FVG window runs from the latest new extreme;
+  //         - once the FVG forms, the STRICT invalidation rules apply unchanged.
+  manipulationMode: "STRICT",
+  manipulationMaxBars: 12,       // BOX only: 12 x 10m = 2 h of clock time
 });
 
 const tick = v => Math.round(v / TICK) * TICK;
@@ -126,6 +138,8 @@ const overlaps = (b, lo, hi) => Math.min(b.h, hi) - Math.max(b.l, lo) > 0;
 // contract = { code, basis, rollWindows: [{ from, to, fromContract, toContract }] } (AZ dates, inclusive).
 export function detectAmdCyclesV1({ bars: rawBars = [], asOfMs = null, config = {}, context = null, contract = null } = {}) {
   const cfg = { ...AMD_CONFIG, ...config };
+  const BOX = cfg.manipulationMode === "BOX";
+  const reclaimWin = BOX ? cfg.manipulationMaxBars : cfg.reclaimMaxBars;
   const bars = normalizeBars(rawBars, asOfMs);
   const atr = atrSeries(bars, cfg.atrPeriod);
   const contiguous = k => k > 0 && bars[k].t - bars[k - 1].t === BAR_MS;
@@ -160,7 +174,8 @@ export function detectAmdCyclesV1({ bars: rawBars = [], asOfMs = null, config = 
     // A data gap (> 10 min between bars: daily halt, weekend, missing bars) ends the active range.
     if (R && !contiguous(i)) {
       for (const sd of Object.values(R.sides)) if (sd.state === "PENDING") sd.state = "GAP_INTERRUPTED";
-      R.state = "GAP_INTERRUPTED"; R.endedUtc = closeAt(i - 1); R = null; runStart = null;
+      // Knowable only when the first bar after the gap closes (stamped there); the last bar before the gap is kept too.
+      R.state = "GAP_INTERRUPTED"; R.endedUtc = closeAt(i); R.lastBarBeforeGapUtc = closeAt(i - 1); R = null; runStart = null;
     }
     // ---- 1. ACCUMULATION (only while no range is active) ----
     if (!R) {
@@ -200,12 +215,12 @@ export function detectAmdCyclesV1({ bars: rawBars = [], asOfMs = null, config = 
           _sweepStart: sd.startIndex, _sweep: i };
         setups.push(st); live.push(st);
         ev("AMD_SWEEP", st, i, { sweep: { side, extreme: sd.extreme, extremeAtReclaim: sd.extreme, extendedUtc: null, startUtc: st.sweep.startUtc, reclaimUtc: st.sweep.reclaimUtc }, range: st.range });
-      } else if (elapsed(sd.startIndex, i) >= cfg.reclaimMaxBars * BAR_MS) sd.state = "FAILED";
+      } else if (elapsed(sd.startIndex, i) >= reclaimWin * BAR_MS) sd.state = "FAILED";
     }
-    // The range ends after more than reclaimMaxBars consecutive closes outside it (a break, not a sweep).
+    // The range ends after more than reclaimMaxBars (BOX: manipulationMaxBars) consecutive closes outside it (a break, not a sweep).
     R.outsideCloses = inside ? 0 : R.outsideCloses + 1;
     if (inside && R.sides.HIGH?.state !== "PENDING" && R.sides.LOW?.state !== "PENDING") { R.endUtc = closeAt(i); R.bars++; }
-    if (R.outsideCloses > cfg.reclaimMaxBars) { R.state = "ENDED"; R.endedUtc = closeAt(i); R = null; runStart = i; }
+    if (R.outsideCloses > reclaimWin) { R.state = "ENDED"; R.endedUtc = closeAt(i); R = null; runStart = i; }
   }
 
   function step(st, k) {
@@ -219,17 +234,22 @@ export function detectAmdCyclesV1({ bars: rawBars = [], asOfMs = null, config = 
     // Clock-time windows first: a deadline that lapsed during a data gap (halt, weekend) expires the
     // setup at the deadline itself, before the first bar after the gap is read.
     const since = bars[k].t - bars[st._sweep].t, deadline = w => closeMs(st._sweep) + w;
-    if (st.state === "AWAITING_FVG" && since > cfg.fvgMaxBarsAfterSweep * BAR_MS)
-      return finish("EXPIRED", "NO_FVG_IN_TIME", deadline(cfg.fvgMaxBarsAfterSweep * BAR_MS));
+    // BOX: the FVG window runs from the latest new extreme of the manipulation leg.
+    const fvgRef = BOX ? (st._lastExt ?? st._sweep) : st._sweep;
+    if (st.state === "AWAITING_FVG" && bars[k].t - bars[fvgRef].t > cfg.fvgMaxBarsAfterSweep * BAR_MS)
+      return finish("EXPIRED", "NO_FVG_IN_TIME", closeMs(fvgRef) + cfg.fvgMaxBarsAfterSweep * BAR_MS);
     if (st.state !== "AWAITING_FVG" && since > cfg.setupMaxBars * BAR_MS)
       return finish("EXPIRED", "SETUP_MAX_BARS", deadline(cfg.setupMaxBars * BAR_MS));
-    // Invalidation: a CLOSE beyond the sweep extreme.
-    if (bear ? bk.c > st.sweep.extreme : bk.c < st.sweep.extreme) return finish("INVALIDATED", "CLOSE_BEYOND_SWEEP_EXTREME");
+    // Invalidation: a CLOSE beyond the sweep extreme (BOX: only once the FVG has formed).
+    const closedBeyond = bear ? bk.c > st.sweep.extreme : bk.c < st.sweep.extreme;
+    if (closedBeyond && !(BOX && st.state === "AWAITING_FVG")) return finish("INVALIDATED", "CLOSE_BEYOND_SWEEP_EXTREME");
     if (st.state === "AWAITING_FVG") {
       // Until the FVG forms, a further wick beyond the extreme (closing back) is still the manipulation
-      // leg: the sweep extreme follows it (extremeAtReclaim keeps the first value).
+      // leg: the sweep extreme follows it (extremeAtReclaim keeps the first value). BOX: closes too.
       const ext = bear ? Math.max(st.sweep.extreme, bk.h) : Math.min(st.sweep.extreme, bk.l);
       if (ext !== st.sweep.extreme) {
+        if (BOX && bars[k].t - bars[st._sweepStart].t >= cfg.manipulationMaxBars * BAR_MS) return finish("INVALIDATED", "MANIPULATION_TOO_LONG");
+        st._lastExt = k;
         st.sweep.extreme = ext; st.sweep.extendedUtc = closeAt(k);
         ev("AMD_SWEEP_EXTENDED", st, k, { sweep: { side: st.sweep.side, extreme: ext, extremeAtReclaim: st.sweep.extremeAtReclaim },
           invalidation: { rule: "CLOSE_BEYOND_SWEEP_EXTREME", level: ext } });
@@ -289,7 +309,7 @@ export function detectAmdCyclesV1({ bars: rawBars = [], asOfMs = null, config = 
   // Clock time also runs with no new bar (weekend, halt): at asOf, a lapsed window expires the setup.
   if (Number.isFinite(asOfMs)) for (const st of [...live]) {
     const w = (st.state === "AWAITING_FVG" ? cfg.fvgMaxBarsAfterSweep : cfg.setupMaxBars) * BAR_MS;
-    const dl = closeMs(st._sweep) + w;
+    const dl = closeMs(st.state === "AWAITING_FVG" && BOX ? (st._lastExt ?? st._sweep) : st._sweep) + w;
     if (dl <= asOfMs) { st.state = "EXPIRED"; st.endReason = st.fvg ? "SETUP_MAX_BARS" : "NO_FVG_IN_TIME"; st.endUtc = iso(dl); live.splice(live.indexOf(st), 1); }
   }
   const lastMs = bars.length ? bars.at(-1).t + BAR_MS : null;
@@ -301,7 +321,7 @@ export function detectAmdCyclesV1({ bars: rawBars = [], asOfMs = null, config = 
     barsWithoutOpen: bars.filter(x => x.o === null).length,
     firstBarUtc: bars[0] ? iso(bars[0].t) : null, lastClosedBarUtc: bars.at(-1) ? iso(bars.at(-1).t) : null,
     config: cfg,
-    ranges: ranges.map(r => ({ ...rangePub(r), state: r.state, endedUtc: r.endedUtc ?? null, contract: r.contract,
+    ranges: ranges.map(r => ({ ...rangePub(r), state: r.state, endedUtc: r.endedUtc ?? null, ...(r.lastBarBeforeGapUtc ? { lastBarBeforeGapUtc: r.lastBarBeforeGapUtc } : {}), contract: r.contract,
       sides: Object.fromEntries(Object.entries(r.sides).map(([key, v]) => [key, { state: v.state, extreme: v.extreme }])) })),
     setups: setups.map(pub), active: live.map(pub), activeRange: R ? rangePub(R) : null, events,
     researchOnly: true, noExecution: true, noPermissionCreated: true, noTradeInstruction: true,

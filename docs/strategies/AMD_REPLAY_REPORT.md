@@ -121,7 +121,7 @@ The live `amdCycle` runs on the snapshot's rolling window of about 120 bars. The
 - The earlier version of this section compared a different set (it also counted events from before the warm-up). It reported 2 extra ids at 2.0×, which was wrong.
 - Ranges now end at every halt, which limits how far back the path dependence reaches. It is **not proven** stable on other data.
 - **Before any threshold change,** the live section must do one of two things: drop events from setups whose range starts in the window's first 20 bars (ATR(14) plus the 6-bar range), or be fed a longer history. Then re-measure on a longer sample.
-- The full-history replay remains the authority for statistics. A prefix run equals the full run up to its time at every threshold (no lookahead).
+- The full-history replay remains the authority for statistics. A prefix run equals the full run up to its time at every threshold (no lookahead). *Corrected 12/02 after the review of e702d36: a gap-ended range used to be stamped at the last bar before the gap; it is now stamped when the first bar after the gap closes. Counts are unchanged.*
 
 ## 4. Case Study 001 (11/30 to 12/01): the owner's AMD example
 **Owner's read:** "accumulation, manipulation, then move down… could move up to grab liquidity at B then move down". B = **7376.50** (Submicro B, 11/30 12:30 AZ).
@@ -154,7 +154,7 @@ The live `amdCycle` runs on the snapshot's rolling window of about 120 bars. The
 | 14:00 | AMD_SWEEP_EXTENDED: extreme **7383.75** (new invalidation level) |
 | 14:10 | AMD_FVG: **7356.75–7363.75**, CE 7360.25, sweep extreme 7383.75. Structure break = a close below the range low. The opposite edge 7353.25 and the 1.0× level 7338.75 were already hit by then (low 7336 at 14:00). |
 | 14:20 | AMD_RETEST (high 7358.25, into the FVG) |
-| 15:00 | The range ends `GAP_INTERRUPTED` at the halt; the setup keeps running on clock time |
+| 16:10 | The range ends `GAP_INTERRUPTED`: knowable when the first bar after the halt closes (the last bar before the halt closed at 15:00). The setup keeps running on clock time |
 | 16:10 | AMD_INVALIDATED: the first bar after the halt closed at 7376.25, through the FVG |
 
 - The 1.272× (7334.75) and 1.618× (7329.75) targets were not reached.
@@ -174,3 +174,129 @@ The live `amdCycle` runs on the snapshot's rolling window of about 120 bars. The
 4. Case 001: B at 7376.50 at 12:30 AZ. Which bar did you mean? This feed traded 7376–7379.50 at 10:50–11:10 AZ and 7376.25–7383.75 at 13:40–13:50 AZ.
 5. A setup that is still open runs across the daily halt (the 11/30 setup was invalidated by the first bar after the halt). Keep that, or end open setups at the halt too?
 6. OK to run the full replay on the Render Replay archive (read-only, section 1)?
+
+## 6. Case Study 002 (overnight 12/01–12/02) and the BOX sensitivity (added 12/02)
+**Status: NOT CALIBRATED. Small sample.** Descriptive counts; not probabilities; no trade instruction. Engine 6 unchanged.
+
+**Data:** 1,394 closed ES 10m bars, 2026-11-18 00:00Z to 2026-12-02 12:50Z, read-only from the backend's futures OHLC route (its 14-day window is the limit). Not in the repo. This window is 66 bars longer than sections 1–5, so the counts below differ slightly from section 2. Contract tag: front contract, unverified (pre-roll).
+
+### Why the owner picked this night
+The owner called it **exactly** the setup he wants, and one he sees often. Engine 22 Submicro had wave 4 ending near 7380 (main #504 anchors the Submicro W4 dual scenario at **7380.50**). The sweep low was **7380.50**, so the manipulation sweep and the end of wave 4 were the same event.
+
+### What the bars show (AZ time = bar start)
+| Phase | Bars | Levels |
+|---|---|---|
+| Accumulation | 21:10–22:20 | 7389.50/7389.75–7397.25 (1.5× / 2.0× range) |
+| First sweep | 22:20 | low 7389.25, closed back inside |
+| Manipulation box | 22:40–00:50 | closes below the range; low **7380.50** (00:10 bar) |
+| Displacement | 01:00 | 7388 → 7397.50 (body 9.5, ATR 4.63), close above the range high |
+| FVG | 00:50 / 01:10 | 00:50 high 7388.50 < 01:10 low 7393.25 → **FVG 7388.50–7393.25, CE 7391** |
+| Retest | 01:20 | low 7391, into the FVG; lowest later low 7390 (01:50) |
+| Expansion | 04:20 on | 7404.75 / 7406.75 / 7409.50 targets reached 04:20–04:40; 7414.50 by 05:00 |
+
+### What the detector does
+- **STRICT (owner v1), 1.0×:** no range. The accumulation is about 1.5–1.6× ATR wide.
+- **STRICT, 1.5× and 2.0×:** the range is found. The first dip to 7389.25 (22:20) becomes the sweep, and the 22:40 close at 7386.25 **invalidates it** (`CLOSE_BEYOND_SWEEP_EXTREME`). The real low comes 1½ h later. At 2.0× the detector does flag the later 04:30 push (FVG 7406.75–7411.75), which is the second leg.
+- **BOX, 1.5× and 2.0×: flagged in full, at the owner's levels.**
+
+| AZ (bar close = when knowable) | Event (BOX, 1.5×) |
+|---|---|
+| 22:30 | AMD_SWEEP (low side): wick 7389.25, closed back inside |
+| 22:50 → 00:20 | AMD_SWEEP_EXTENDED down to **7380.50** (closes below the range allowed before the FVG) |
+| 01:20 | AMD_FVG **7388.50–7393.25**, CE 7391; structure break = close above the range high 7397.25 (the opposite edge, already reached) |
+| 01:30 | AMD_RETEST |
+| 04:30 | 1.0× target 7404.75 |
+| 04:40 | 1.272× target 7406.75 |
+| 04:50 | 1.618× target 7409.50 → COMPLETE |
+
+- MAE after the FVG: 3.25 pts (close 7393.25 at formation, low 7390). The invalidation level (7380.50) was never threatened.
+- At 2.0× the levels are the same; targets 7405 / 7407 / 7409.75.
+- At 1.0× BOX does not help: there is still no range.
+
+### The BOX sensitivity (not the owner's rule; default stays STRICT)
+`manipulationMode: "BOX"` (replay flag `--manipulation-mode BOX`) models the diagram's manipulation box:
+- a sweep may reclaim within 12 bars (2 h) instead of 2, and the range is not ended as a break until 12 closes outside it;
+- before the FVG, a close beyond the sweep extreme does not invalidate: the extreme follows it;
+- the manipulation leg (sweep start → latest new extreme) is capped at 2 h; a new extreme after that invalidates (`MANIPULATION_TOO_LONG`);
+- the FVG window (2 h) runs from the latest new extreme;
+- once the FVG forms, the STRICT invalidation rules apply unchanged.
+
+### STRICT vs BOX on the whole 1,394-bar window
+`after FVG` = hits on bars after the FVG closed / setups still open at the FVG. These are the only hits the setup could point to in advance.
+
+| Mode · range limit | FVG setups | Retested | 1.0× after FVG | 1.618× after FVG | All targets | Invalidated after FVG | Median MFE / MAE |
+|---|---|---|---|---|---|---|---|
+| STRICT 1.0× | 0 | – | – | – | – | – | – |
+| STRICT 1.5× | 5 | 1 | 1/1 | 1/2 | 4 | 1 | 12.25 / 12.875 |
+| STRICT 2.0× | 8 | 3 | 3/4 | 3/5 | 6 | 2 | 10.75 / 13.5 |
+| BOX 1.0× | 1 | 1 | 0/1 | 0/1 | 0 | 1 | 1.5 / 18 |
+| BOX 1.5× | 7 | 4 | 2/3 | 1/4 | 4 | 3 | 15.25 / 21.25 |
+| BOX 2.0× | 14 | 7 | 2/7 | 4/12 | 6 | 8 | 7.75 / 21.25 |
+
+**Reading it (descriptive, small sample):**
+- BOX catches the owner's model night; STRICT does not.
+- BOX finds more FVG setups (7 vs 5 at 1.5×, 14 vs 8 at 2.0×), and more of them retest the FVG.
+- It also adds more failures: at 2.0×, 8 of 14 BOX setups closed through the FVG, against 2 of 8 under STRICT. Median MAE is higher (21.25 vs 12.875–13.5).
+- 1.5× BOX looks the more balanced of the two BOX rows, but 7 setups is far too few to rank. No row has 30 setups.
+- The full tables per direction and session are below.
+
+
+#### STRICT · maxRangeAtr 1: 1 ranges, 1 sweeps, 0 FVG setups
+
+| Group | Sweeps | FVG setups | Retested | Opp. edge | 1.0× | 1.272× | 1.618× | Invalidated | Median MFE / MAE (pts) |
+|---|---|---|---|---|---|---|---|---|---|
+| **All** | 1 | 0 | 0/0 | 0/0 (0/0), –m | 0/0 (0/0), –m | 0/0 (0/0), –m | 0/0 (0/0), –m | 0 | – / – |
+| BULLISH/OVERNIGHT | 1 | 0 | 0/0 | 0/0 (0/0), –m | 0/0 (0/0), –m | 0/0 (0/0), –m | 0/0 (0/0), –m | 0 | – / – |
+
+#### STRICT · maxRangeAtr 1.5: 34 ranges, 41 sweeps, 5 FVG setups
+
+| Group | Sweeps | FVG setups | Retested | Opp. edge | 1.0× | 1.272× | 1.618× | Invalidated | Median MFE / MAE (pts) |
+|---|---|---|---|---|---|---|---|---|---|
+| **All** | 41 | 5 | 1/5 | 5/5 (0/0), 10m | 5/5 (1/1), 50m | 4/5 (1/2), 55m | 4/5 (1/2), 60m | 1 | 12.25 / 12.875 |
+| BEARISH/OVERNIGHT | 13 | 1 | 0/1 | 1/1 (0/0), 10m | 1/1 (0/0), 70m | 1/1 (0/0), 70m | 1/1 (0/0), 70m | 0 | – / – |
+| BEARISH/RTH | 7 | 2 | 1/2 | 2/2 (0/0), 30m | 2/2 (0/0), 40m | 1/2 (0/1), 50m | 1/2 (0/1), 60m | 1 | 10.75 / 25.25 |
+| BULLISH/OVERNIGHT | 14 | 1 | 0/1 | 1/1 (0/0), 10m | 1/1 (1/1), 50m | 1/1 (1/1), 60m | 1/1 (1/1), 60m | 0 | 13.75 / 0.5 |
+| BULLISH/RTH | 7 | 1 | 0/1 | 1/1 (0/0), 10m | 1/1 (0/0), 10m | 1/1 (0/0), 10m | 1/1 (0/0), 20m | 0 | – / – |
+
+#### STRICT · maxRangeAtr 2: 64 ranges, 57 sweeps, 8 FVG setups
+
+| Group | Sweeps | FVG setups | Retested | Opp. edge | 1.0× | 1.272× | 1.618× | Invalidated | Median MFE / MAE (pts) |
+|---|---|---|---|---|---|---|---|---|---|
+| **All** | 57 | 8 | 3/8 | 8/8 (0/0), 20m | 7/8 (3/4), 70m | 6/8 (2/4), 65m | 6/8 (3/5), 70m | 2 | 10.75 / 13.5 |
+| BEARISH/OVERNIGHT | 18 | 2 | 0/2 | 2/2 (0/0), 15m | 2/2 (0/0), 55m | 2/2 (0/0), 55m | 2/2 (0/0), 55m | 0 | – / – |
+| BEARISH/RTH | 9 | 2 | 1/2 | 2/2 (0/0), 15m | 1/2 (0/1), 20m | 1/2 (0/1), 20m | 1/2 (0/1), 20m | 1 | 10.75 / 25.25 |
+| BULLISH/OVERNIGHT | 22 | 3 | 2/3 | 3/3 (0/0), 40m | 3/3 (3/3), 100m | 2/3 (2/3), 90m | 2/3 (2/3), 95m | 1 | 10.5 / 5 |
+| BULLISH/RTH | 8 | 1 | 0/1 | 1/1 (0/0), 50m | 1/1 (0/0), 60m | 1/1 (0/0), 60m | 1/1 (1/1), 100m | 0 | 36.75 / 31 |
+
+#### BOX · maxRangeAtr 1: 1 ranges, 2 sweeps, 1 FVG setups
+
+| Group | Sweeps | FVG setups | Retested | Opp. edge | 1.0× | 1.272× | 1.618× | Invalidated | Median MFE / MAE (pts) |
+|---|---|---|---|---|---|---|---|---|---|
+| **All** | 2 | 1 | 1/1 | 1/1 (0/0), 140m | 0/1 (0/1), –m | 0/1 (0/1), –m | 0/1 (0/1), –m | 1 | 1.5 / 18 |
+| BEARISH/OVERNIGHT | 1 | 0 | 0/0 | 0/0 (0/0), –m | 0/0 (0/0), –m | 0/0 (0/0), –m | 0/0 (0/0), –m | 0 | – / – |
+| BULLISH/OVERNIGHT | 1 | 1 | 1/1 | 1/1 (0/0), 140m | 0/1 (0/1), –m | 0/1 (0/1), –m | 0/1 (0/1), –m | 1 | 1.5 / 18 |
+
+#### BOX · maxRangeAtr 1.5: 25 ranges, 37 sweeps, 7 FVG setups
+
+| Group | Sweeps | FVG setups | Retested | Opp. edge | 1.0× | 1.272× | 1.618× | Invalidated | Median MFE / MAE (pts) |
+|---|---|---|---|---|---|---|---|---|---|
+| **All** | 37 | 7 | 4/7 | 7/7 (0/0), 60m | 6/7 (2/3), 70m | 4/7 (1/4), 70m | 4/7 (1/4), 80m | 3 | 15.25 / 21.25 |
+| BEARISH/OVERNIGHT | 11 | 1 | 1/1 | 1/1 (0/0), 190m | 1/1 (1/1), 250m | 0/1 (0/1), –m | 0/1 (0/1), –m | 1 | 21.5 / 24.5 |
+| BEARISH/RTH | 7 | 2 | 1/2 | 2/2 (0/0), 30m | 2/2 (0/0), 40m | 1/2 (0/1), 50m | 1/2 (0/1), 60m | 1 | 10.75 / 25.25 |
+| BULLISH/OVERNIGHT | 12 | 3 | 2/3 | 3/3 (0/0), 140m | 2/3 (1/2), 225m | 2/3 (1/2), 230m | 2/3 (1/2), 240m | 1 | 10.625 / 10.625 |
+| BULLISH/RTH | 7 | 1 | 0/1 | 1/1 (0/0), 10m | 1/1 (0/0), 10m | 1/1 (0/0), 10m | 1/1 (0/0), 20m | 0 | – / – |
+
+#### BOX · maxRangeAtr 2: 36 ranges, 48 sweeps, 14 FVG setups
+
+| Group | Sweeps | FVG setups | Retested | Opp. edge | 1.0× | 1.272× | 1.618× | Invalidated | Median MFE / MAE (pts) |
+|---|---|---|---|---|---|---|---|---|---|
+| **All** | 48 | 14 | 7/14 | 14/14 (0/0), 45m | 9/14 (2/7), 60m | 8/14 (2/8), 70m | 6/14 (4/12), 100m | 8 | 7.75 / 21.25 |
+| BEARISH/OVERNIGHT | 16 | 5 | 3/5 | 5/5 (0/0), 40m | 3/5 (0/2), 60m | 3/5 (1/3), 80m | 3/5 (2/4), 90m | 2 | 14.125 / 17.5 |
+| BEARISH/RTH | 8 | 2 | 1/2 | 2/2 (0/0), 15m | 1/2 (0/1), 10m | 1/2 (0/1), 10m | 0/2 (0/2), –m | 2 | 9.125 / 27.875 |
+| BULLISH/OVERNIGHT | 16 | 6 | 3/6 | 6/6 (0/0), 55m | 4/6 (2/4), 95m | 3/6 (1/4), 90m | 2/6 (1/5), 240m | 4 | 2.5 / 13.5 |
+| BULLISH/RTH | 8 | 1 | 0/1 | 1/1 (0/0), 50m | 1/1 (0/0), 60m | 1/1 (0/0), 60m | 1/1 (1/1), 100m | 0 | 36.75 / 31 |
+
+### Open questions this adds (owner)
+1. Is the BOX behaviour (stay below the range up to 2 h, follow the new low, invalidate only after the FVG) what you mean by manipulation? If yes, should it become the rule, or stay a sensitivity until more data is in?
+2. Is 2 h the right cap for the manipulation leg? Case 002 used 1 h 50 m (22:20 → 00:10).
+3. The 14-day OHLC window is the limit here. For a sample of 30+ setups, the Replay archive (section 1) or a longer OHLC export is needed: OK to run it read-only?

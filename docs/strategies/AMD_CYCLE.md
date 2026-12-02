@@ -6,7 +6,7 @@
 
 ## Guardrails
 - Never a buy or sell instruction. Never Engine 6 permission (outputs are byte-identical with and without this code; proven per PR).
-- Closed 10m bars only. A bar counts at bar start + 10m. Every state change is stamped at the close of the bar that caused it. A run on any prefix of the bars gives exactly the events of the full run up to that time (tested).
+- Closed 10m bars only. A bar counts at bar start + 10m. Every state change is stamped at the close of the bar that caused it. A run on any prefix of the bars gives exactly the events of the full run up to that time, and every range ends at the time it became knowable (tested on synthetic bars and on the 1,394 real bars, both modes, all three range limits).
 - No market data in the repo. Tests use synthetic bars. The replay reads stored bars from outside the repo.
 - Owner zones are read-only inputs (Engine 26 zone used only as a tag).
 - Thresholds below are the owner's v1 starting values. Changing them needs the owner's OK after he sees the replay.
@@ -25,7 +25,7 @@
 Bullish shown; bearish is the mirror image. Each setup is tagged `OVERNIGHT` (17:00–08:30 America/Chicago, DST-aware) or `RTH`, by the sweep bar.
 
 **Data gaps and contract** (review fixes M1/M2):
-- A gap of more than 10 minutes (the daily halt, weekends, missing bars) ends the active range as `GAP_INTERRUPTED`.
+- A gap of more than 10 minutes (the daily halt, weekends, missing bars) ends the active range as `GAP_INTERRUPTED`. The end is stamped at the close of the first bar after the gap (when it becomes knowable); `lastBarBeforeGapUtc` keeps the last bar before it.
 - The reclaim, FVG and expiry windows are clock time. A deadline that passes during a gap expires the setup at the deadline; with no new bar, the clock at `asOf` also expires it.
 - The bar after a gap uses its own high−low as its true range: the reopen jump is left out of ATR.
 - Every setup and range carries a `contract` tag: the basis from the read's `contract` section, plus `rollWindow` = `OUTSIDE`, `INSIDE_ROLL_WINDOW` or `SPANS_ROLL_BOUNDARY` for the Dec 11–18 2026 ESZ6 → ESH7 roll.
@@ -39,6 +39,16 @@ Bullish shown; bearish is the mirror image. Each setup is tagged `OVERNIGHT` (17
    - **Targets, in order (0.25 ticks):** the opposite range edge, then range height × **1.0 / 1.272 / 1.618** projected from that edge. Targets already reached up to and including the FVG bar are recorded with `beforeFvg: true`.
    - **Invalidation:** a **close** beyond the sweep extreme, or a close through the far side of the FVG against the move.
    - The setup ends `COMPLETE` when all targets are hit, or `EXPIRED` 48 h (clock time) after the reclaim. A setup that is already running continues across a halt.
+
+## Sensitivity option: BOX manipulation (not the owner's rule; default STRICT)
+The owner's AMD diagram shows the manipulation as a box below the range: price stays outside for several swings, then reclaims. `manipulationMode: "BOX"` (replay flag `--manipulation-mode BOX`) measures that idea without changing the v1 rules:
+- a sweep may reclaim within 12 bars (2 h, `manipulationMaxBars`) instead of 2, and the range is only ended as a break after 12 closes outside it;
+- before the FVG, a close beyond the sweep extreme does not invalidate; the extreme follows it;
+- the manipulation leg (sweep start → latest new extreme) is capped at 2 h; a new extreme after that invalidates (`MANIPULATION_TOO_LONG`);
+- the FVG window (2 h) runs from the latest new extreme;
+- once the FVG forms, the STRICT invalidation rules apply unchanged.
+
+It catches Case Study 002 (12/01–12/02 overnight) at 1.5× and 2.0×; STRICT does not. Results: report §6.
 
 ## Outputs
 - **`amdCycle` section** in wave-read-inputs: `status`, `rules`, `activeRange`, `active` setups, the last 4 finished setups (`recent`, each with its `contract` tag), `barsUsed`, `barsWithoutOpen`, and the labels `researchOnly`, `noPermissionCreated`, `noExecution`, `noTradeInstruction`. The window is the snapshot's closed 10m bars (about 120 bars, ~20 h). Near the 100 KB cap, `amdCycle` is trimmed first, before any Engine 22 section. Window stability is in report §3: it must be re-checked before any threshold change.
@@ -62,3 +72,4 @@ Bullish shown; bearish is the mirror image. Each setup is tagged `OVERNIGHT` (17
 3. Displacement ATR as of bar 1 (current) or bar 3?
 4. The 10m FVG confirms late. Should Phase 2 test a 5m FVG after a 10m sweep?
 5. Should a setup that is still open end at the daily halt, or keep running on clock time (current)?
+6. BOX manipulation (report §6): make it the rule, keep it as a sensitivity, or drop it? Is 2 h the right cap?
