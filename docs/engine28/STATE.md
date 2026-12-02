@@ -1,6 +1,6 @@
 # Engine 28 — State
 
-Updated: 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
 - Team set up: Manager, Developer and Reviewer agents (`.claude/agents/`), records, labels, assignment template, STATE check.
@@ -18,12 +18,24 @@ Updated: 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (
 | 3 | **Doctor** | Pipeline Doctor: add Engines 22 and 27 | Not started | #433 |
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |
 | 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | #435 |
+| 6 | **Engine 28 developer** | Engine 26: nearest zone in approach direction + owner §8 15% near-zone band, flag `ENGINE26_NEAR_ZONE_V1` (default OFF) | Built, PR open; waiting on Sentinel review, then owner replay review and flag decision | #503 |
 
 ## Engine 3 rebuild (coordinated, owned by the Claude Engine 3 Lead)
 - Passover: `docs/engines/ENGINE3.md`. Team: Claude Engine 3 Lead, Zone Lab, Builder, Sentinel; ChatGPT Engine 3 audits.
 - **Zone Lab A1** (#458): live Engine 3 v5 baseline scorecard on Nov 17–30 Replay; scorer in `scripts/research/engine3ZoneLab/` (draft PR, research only).
 - Gatekeeper #444 / PR #445 (zone timing gate, switch off) **parked** until the Engine 3 design is agreed; its state, config and replay harness are reused.
 - **Builder B1** (#465, draft PR): shadow Engine 3 on top of #389 (rebased). Publishes `reaction.engine3Shadow` (zone episode, 15% approach-side tolerance, entryEligible expires on departure, direction diagnostic). Read-only; kill switch `ENGINE3_SHADOW_ENABLED=NO`. Waiting on Sentinel review + owner merge OK.
+
+## Engine 26 near-zone V1 (#503, flag `ENGINE26_NEAR_ZONE_V1`, default OFF)
+- Code: `services/core/logic/engine26/engine26NearZoneV1.js` (pure rules) + gated hooks in `buildEngine26LocationCandidate.js`. Flag off: output byte-identical (golden hashes on synthetic scenarios vs main 74be8a23).
+- Band = 0.15 x zone width, read from `ENGINE3_SHADOW_CONFIG.zone.approachTolerancePctOfWidth` (value unchanged). Approach side only: LONG when price is above the zone within the band and the last completed 10m close outside zone+bands was above; SHORT mirror. Far side and unknown approach: no band.
+- Band contact on another zone drops any continuity child (directional, promoted-contact NEUTRAL observation, or memory-recovered), which is broader than today's inside-contact supersession (owner question), except when an open Strategy 1 trade belongs to that child. It selects the band zone and sets the handoff direction to the approach, unless a preserved child at that zone already has a direction, local evidence agrees, or an open Strategy 1 PAPER trade is on that zone (Sentinel fix). Status `INSIDE_LOCATION`, `active`, plus `nearZone`, `bandPoints`, `distanceToEdgePoints` (candidate and handoff) and a `nearZoneV1` diagnostic block.
+- Price not at a zone and no preserved child: nearest zone in the confirmed swing direction (two completed-bar reads agree); unconfirmed keeps the previous zone. A preserved trip child is not replaced while price travels (owner question).
+- Completed 10m bars only (no forming bar; close time <= snapshot). Stops/targets/invalidation still use the real zone lines.
+- Replay (Nov 19-Dec 2, 4,223 cycles, offline): Dec 1 lower zone 7325.25-7378.50 selected from 20:36, `nearZone` LONG 23:36-00:57 (cycle prices 7382-7386); Nov 30 04:00, Nov 25 08:01, Nov 24 07:52 not at zone; Nov 25 11:31 winner unchanged. 31 near-zone visits, zone differs on 194 cycles, 2 of 39 Engine 6 approval cycles change (status/direction only). Details in the PR.
+- Hysteresis tie-break matches the previous zone by today's canonical id or the previous candidate's own (old-basis, post-rollover) zoneId.
+- Sentinel #505 @cd3fda5c: PASS WITH FIXES; fixes 1, 2, 4 pushed. Finding 3 (Daily Trade Review) is a separate PR.
+- Owner turns the flag on only after Sentinel PASS and his replay review.
 
 ## Owner exit tool (PR #482)
 - `services/core/scripts/ownerPaperExit.js` (Render Shell): labeled OWNER_ADJUSTMENT exit for an open Strategy 1 PAPER trade through Engine 8's existing lifecycle route; price must have traded; lock-stop preview/guard. Watchdog labels it "owner adjustment".

@@ -45,6 +45,12 @@ import {
   buildEngine26LocationView,
   buildEngine26LogicalZoneKey,
 } from "./engine26ZoneContract.js";
+import {
+  isEngine26NearZoneV1Enabled,
+  resolveEngine26NearZone,
+  nearZoneGeometry,
+  ENGINE26_NEAR_ZONE_V1_VERSION,
+} from "./engine26NearZoneV1.js";
 
 const DEFAULT_TICK_SIZE = 0.25;
 const DEFAULT_MONITORING_RANGE_POINTS = 25;
@@ -3371,6 +3377,9 @@ export function buildEngine26LocationCandidate({
       .ENGINE26A_MONITORING_RANGE_POINTS ??
       DEFAULT_MONITORING_RANGE_POINTS
   ),
+
+  // Issue #503: ENGINE26_NEAR_ZONE_V1 (default OFF).
+  nearZoneV1Enabled = isEngine26NearZoneV1Enabled(),
 } = {}) {
   const normalizedSymbol =
     String(symbol || "").toUpperCase();
@@ -3556,7 +3565,7 @@ const strategy1EligibleZones =
         safeMonitoringRange
   );
 
-const currentNegotiatedZoneContact =
+const insideNegotiatedZoneContact =
   selectionPurpose === "STRATEGY1_CHILD"
     ? strategy1EligibleZones.find((zone) => {
         const low = toFiniteNumber(zone?.lo);
@@ -3570,6 +3579,66 @@ const currentNegotiatedZoneContact =
         );
       }) || null
     : null;
+
+/*
+ * Issue #503 (flag ENGINE26_NEAR_ZONE_V1, default OFF): the owner's §8
+ * near-zone band. 15% of the zone width on the approach side counts as
+ * contact with the zone, using the same contact path as price inside.
+ * With the flag off this block is inert and output is unchanged.
+ */
+const nearZoneV1Active =
+  nearZoneV1Enabled === true &&
+  selectionPurpose === "STRATEGY1_CHILD";
+
+const nearZoneResolution =
+  nearZoneV1Active
+    ? resolveEngine26NearZone({
+        zones: strategy1EligibleZones.map((zone) => ({
+          lo: zone.lo,
+          hi: zone.hi,
+          zoneId: buildCanonicalZoneId(normalizedSymbol, zone),
+          sourceZone: zone,
+        })),
+        currentPrice: normalizedPrice,
+        bars10m,
+        snapshotTime,
+        // Previous candidate's own zoneId (may be an old-basis id kept
+        // across a rollover) plus today's canonical id of the same zone.
+        previousZoneId: (() => {
+          const ids = [previousLocationCandidate?.zoneId ?? null];
+          const previousZoneToday = previousLocationCandidate
+            ? findZoneByCanonicalId({
+                zones: approvedNegotiatedZones,
+                symbol: normalizedSymbol,
+                zoneId: previousLocationCandidate?.zoneId,
+                logicalZoneKey:
+                  previousLocationCandidate?.logicalZoneKey ??
+                  previousLocationCandidate?.entryZone?.logicalZoneKey ??
+                  null,
+              })
+            : null;
+          if (previousZoneToday) {
+            ids.push(buildCanonicalZoneId(normalizedSymbol, previousZoneToday));
+          }
+          return ids.filter(Boolean);
+        })(),
+      })
+    : null;
+
+const nearZoneContact =
+  nearZoneV1Active &&
+  !insideNegotiatedZoneContact &&
+  nearZoneResolution?.contact
+    ? nearZoneResolution.contact
+    : null;
+
+const nearZoneContactZone =
+  nearZoneContact?.zone?.sourceZone || null;
+
+const currentNegotiatedZoneContact =
+  insideNegotiatedZoneContact ||
+  nearZoneContactZone ||
+  null;
 
 const resolvedEma10Posture =
   resolveEma10Posture({
@@ -3907,9 +3976,89 @@ const restoredPromotedContact =
   continuityLocationCandidate?.invalidationFacts
     ?.completedCloseInvalidationConfirmed !== true;
 
+const nearZoneContactLogicalKey =
+  nearZoneContactZone
+    ? nearZoneContactZone.logicalZoneKey ??
+      buildEngine26LogicalZoneKey(nearZoneContactZone)
+    : null;
+
+const nearZoneMatchesCandidate = (candidate, logicalKey) =>
+  Boolean(candidate) &&
+  (
+    candidate?.zoneId === nearZoneContact?.zoneId ||
+    logicalZoneKeysMatch(
+      candidate?.logicalZoneKey ??
+        candidate?.entryZone?.logicalZoneKey ??
+        logicalKey ??
+        null,
+      nearZoneContactLogicalKey
+    )
+  );
+
+/*
+ * Near-zone contact at a different zone drops ANY continuity child: an
+ * immediate directional child, a promoted-contact (NEUTRAL, chain-armed)
+ * observation, or a child recovered from memory. This is broader than the
+ * existing inside-contact rule, which supersedes a promoted observation by
+ * creating a new promoted NEUTRAL identity; here the band zone starts a
+ * fresh child instead (owner question on #505). The only exception is an
+ * open Strategy 1 trade that belongs to that child (its stops/targets are
+ * never touched).
+ */
+const nearZoneSupersedesContinuity =
+  Boolean(nearZoneContactZone) &&
+  Boolean(continuityLocationCandidate?.zoneId) &&
+  !nearZoneMatchesCandidate(
+    continuityLocationCandidate,
+    priorMemoryRecord?.logicalZoneKey ?? null
+  ) &&
+  !findMatchingOpenStrategy1Trade({
+    openPaperTrades,
+    symbol: normalizedSymbol,
+    strategyId: normalizedStrategyId,
+    candidateId:
+      continuityLocationCandidate?.candidateId,
+    zoneId:
+      continuityLocationCandidate?.zoneId,
+  });
+
+const nearZoneBlockedByOpenTrade =
+  Boolean(nearZoneContactZone) &&
+  Boolean(continuityLocationCandidate?.zoneId) &&
+  !nearZoneMatchesCandidate(
+    continuityLocationCandidate,
+    priorMemoryRecord?.logicalZoneKey ?? null
+  ) &&
+  nearZoneSupersedesContinuity !== true;
+
+/*
+ * Issue #503, price not at any zone and no preserved child: nearest zone in
+ * the confirmed swing direction; unconfirmed swing keeps the previous
+ * cycle's zone (hysteresis). Only the ranked fallback is affected.
+ */
+const nearZoneTravelZone =
+  nearZoneV1Active &&
+  !currentNegotiatedZoneContact &&
+  nearZoneResolution?.swingConfirmed === true
+    ? nearZoneResolution?.approachZoneRef?.sourceZone || null
+    : null;
+
+const nearZoneHeldPreviousZone =
+  nearZoneV1Active &&
+  !currentNegotiatedZoneContact &&
+  nearZoneResolution?.swingConfirmed !== true &&
+  immediatePreviousZone &&
+  strategy1EligibleZones.includes(immediatePreviousZone)
+    ? immediatePreviousZone
+    : null;
+
 const rankedStrategy1Zone =
-  strategy1EligibleZones[0] ||
-  null;
+  nearZoneContactZone && !nearZoneBlockedByOpenTrade
+    ? nearZoneContactZone
+    : nearZoneTravelZone ||
+      nearZoneHeldPreviousZone ||
+      strategy1EligibleZones[0] ||
+      null;
 
 /*
  * Once price touches a different approved negotiated zone, that
@@ -4007,6 +4156,7 @@ const promotedObservationSupersessionCandidate =
 const promotedObservationSupersession =
   selectionPurpose === "STRATEGY1_CHILD" &&
   restoredPromotedContact === true &&
+  nearZoneSupersedesContinuity !== true &&
   Boolean(
     promotedObservationSupersessionCandidate
   );
@@ -4021,9 +4171,11 @@ const supersedingNegotiatedZoneContactEvidence =
 
 const activeRestoredPromotedContact =
   restoredPromotedContact === true &&
-  promotedObservationSupersession !== true;
+  promotedObservationSupersession !== true &&
+  nearZoneSupersedesContinuity !== true;
 
 const previousChildPreservable =
+  nearZoneSupersedesContinuity !== true &&
   absoluteMidpointCompletion !== true &&
   Boolean(continuityLocationCandidate) &&
   Boolean(previousZone) &&
@@ -4493,7 +4645,7 @@ const observationOnlyLongWatch =
   resolvedDirectionalEvidence?.directionState ===
   "LONG_REVERSAL_WATCH";
 
-const directionBias =
+const baseDirectionBias =
   promotedContactLifecycle
     ? "NEUTRAL"
     : strategy1Eligible &&
@@ -4507,7 +4659,7 @@ const directionBias =
     ? resolvedDirectionalEvidence.direction
     : structuralDirectionBias;
 
-const directionState =
+const baseDirectionState =
   promotedContactLifecycle
     ? "NEUTRAL"
     : strategy1Eligible &&
@@ -4519,6 +4671,66 @@ const directionState =
     : observationOnlyLongWatch
     ? "LONG_REVERSAL_WATCH"
     : resolvedDirectionalEvidence.directionState;
+
+/*
+ * Issue #503: the selected zone is the near-zone contact zone (price within
+ * the approach-side band). With no preserved child there, the handoff
+ * direction is the approach direction: LONG when price is coming down onto
+ * the zone, SHORT when coming up. A preserved child keeps its own lifecycle,
+ * and local evidence that already agrees with the approach is kept as is.
+ */
+const nearZoneSelected =
+  Boolean(nearZoneContact) &&
+  strategy1Eligible === true &&
+  nearZoneMatchesCandidate(
+    { zoneId: selectedZoneCanonicalId, logicalZoneKey: selectedLogicalZoneKey },
+    null
+  );
+
+/*
+ * Sentinel fix (#505): never override the direction on a zone that an open
+ * Strategy 1 PAPER trade belongs to.
+ */
+const nearZoneOpenTradeOnSelectedZone =
+  nearZoneSelected &&
+  Boolean(
+    findMatchingOpenStrategy1Trade({
+      openPaperTrades,
+      symbol: normalizedSymbol,
+      strategyId: normalizedStrategyId,
+      candidateId:
+        continuityLocationCandidate?.candidateId ?? null,
+      zoneId: selectedZoneCanonicalId,
+    }) ||
+    (
+      selectedZoneId !== selectedZoneCanonicalId &&
+      findMatchingOpenStrategy1Trade({
+        openPaperTrades,
+        symbol: normalizedSymbol,
+        strategyId: normalizedStrategyId,
+        candidateId: null,
+        zoneId: selectedZoneId,
+      })
+    )
+  );
+
+const nearZoneDirectionApplied =
+  nearZoneSelected &&
+  nearZoneOpenTradeOnSelectedZone !== true &&
+  promotedContactLifecycle !== true &&
+  preservedDirection === "NEUTRAL" &&
+  ["LONG", "SHORT"].includes(nearZoneContact?.direction) &&
+  baseDirectionBias !== nearZoneContact.direction;
+
+const directionBias =
+  nearZoneDirectionApplied
+    ? nearZoneContact.direction
+    : baseDirectionBias;
+
+const directionState =
+  nearZoneDirectionApplied
+    ? `${nearZoneContact.direction}_DIRECTIONAL_CHILD_ACTIVE`
+    : baseDirectionState;
 
 const directionResolvedAt =
   ["LONG", "SHORT"].includes(directionBias)
@@ -4578,7 +4790,7 @@ const candidateId =
     setupType,
   ]);
 
-const active =
+const baseActive =
   activeRestoredPromotedContact ||
   promotedObservationSupersession
     ? true
@@ -4587,8 +4799,24 @@ const active =
     : selectedZone.distancePoints <=
       safeMonitoringRange;
 
+const active =
+  nearZoneSelected
+    ? true
+    : baseActive;
+
+/*
+ * Issue #503: near-zone band contact emits the same wake-up state as price
+ * inside the zone, when the handoff direction matches the approach (a
+ * preserved child of the other direction keeps its own status).
+ */
+const nearZoneWake =
+  nearZoneSelected &&
+  directionBias === nearZoneContact?.direction;
+
 const status =
-  !active
+  nearZoneWake
+    ? "INSIDE_LOCATION"
+    : !active
     ? "LOCATION_DETECTED"
     : directionBias === "NEUTRAL"
     ? (
@@ -5328,7 +5556,9 @@ const strategyFacts =
     direction: directionBias,
     tradeDirectionBias: directionBias,
     directionSource:
-      promotedContactLifecycle
+      nearZoneDirectionApplied
+        ? "ENGINE26_NEAR_ZONE_V1_APPROACH"
+        : promotedContactLifecycle
         ? "NEGOTIATED_MIDPOINT_NEUTRAL_RESET"
         : engine22StructuralTravelCarry
         ? "ENGINE22_EXPLICIT_STRUCTURAL_TRAVEL_CONTEXT"
@@ -5901,6 +6131,109 @@ location:
 
     noPermissionCreated: true,
     noExecution: true,
+
+    // Issue #503: present only when ENGINE26_NEAR_ZONE_V1 is on.
+    ...(nearZoneV1Active
+      ? buildNearZoneV1Fields({
+          nearZoneResolution,
+          nearZoneContact,
+          nearZoneSelected: nearZoneWake,
+          nearZoneDirectionApplied,
+          nearZoneSupersedesContinuity,
+          nearZoneBlockedByOpenTrade:
+            nearZoneBlockedByOpenTrade ||
+            nearZoneOpenTradeOnSelectedZone,
+          selectionRule:
+            absoluteMidpointTargetZone
+              ? "EXISTING_MIDPOINT_COMPLETION"
+              : promotedObservationSupersession
+              ? "EXISTING_PROMOTED_CONTACT_SUPERSESSION"
+              : previousChildPreservable
+              ? "EXISTING_PRESERVED_CHILD"
+              : nearZoneContactZone && !nearZoneBlockedByOpenTrade
+              ? "NEAR_ZONE_BAND_CONTACT"
+              : insideNegotiatedZoneContact
+              ? "EXISTING_RANKING_PRICE_INSIDE"
+              : nearZoneTravelZone
+              ? "NEAREST_ZONE_IN_CONFIRMED_SWING_DIRECTION"
+              : nearZoneHeldPreviousZone
+              ? "HELD_PREVIOUS_ZONE_SWING_NOT_CONFIRMED"
+              : "EXISTING_RANKING",
+          supersededZoneId:
+            nearZoneSupersedesContinuity
+              ? continuityLocationCandidate?.zoneId ?? null
+              : null,
+          selectedZone,
+          currentPrice: normalizedPrice,
+          previousZoneId:
+            previousLocationCandidate?.zoneId ?? null,
+          zoneId,
+        })
+      : {}),
+  };
+}
+
+function buildNearZoneV1Fields({
+  nearZoneResolution,
+  nearZoneContact,
+  nearZoneSelected,
+  nearZoneDirectionApplied,
+  nearZoneSupersedesContinuity,
+  nearZoneBlockedByOpenTrade,
+  selectionRule,
+  supersededZoneId,
+  selectedZone,
+  currentPrice,
+  previousZoneId,
+  zoneId,
+}) {
+  const geometry = nearZoneGeometry(selectedZone);
+  const price = toFiniteNumber(currentPrice);
+  const selectedDistance =
+    geometry && price !== null
+      ? price > geometry.hi
+        ? round2(price - geometry.hi)
+        : price < geometry.lo
+        ? round2(geometry.lo - price)
+        : 0
+      : null;
+
+  const nearZone = nearZoneSelected === true;
+
+  return {
+    nearZone,
+    bandPoints: nearZone
+      ? nearZoneContact.bandPoints
+      : geometry?.bandPoints ?? null,
+    distanceToEdgePoints: nearZone
+      ? nearZoneContact.distanceToEdgePoints
+      : selectedDistance,
+    nearZoneV1: {
+      version: ENGINE26_NEAR_ZONE_V1_VERSION,
+      enabled: true,
+      pctOfWidth: nearZoneResolution?.pctOfWidth ?? null,
+      nearZone,
+      contactZoneId: nearZoneContact?.zoneId ?? null,
+      approachSide: nearZoneContact?.approachSide ?? null,
+      approachDirection: nearZoneContact?.direction ?? null,
+      bandEdge: nearZoneContact?.bandEdge ?? null,
+      directionApplied: nearZoneDirectionApplied === true,
+      supersededContinuity: nearZoneSupersedesContinuity === true,
+      supersededZoneId: supersededZoneId ?? null,
+      previousZoneId: previousZoneId ?? null,
+      zoneChanged:
+        Boolean(previousZoneId) && previousZoneId !== zoneId,
+      blockedByOpenTrade: nearZoneBlockedByOpenTrade === true,
+      selectionRule: selectionRule ?? null,
+      swingDirection: nearZoneResolution?.swingDirection ?? null,
+      swingConfirmed: nearZoneResolution?.swingConfirmed === true,
+      approachZone: nearZoneResolution?.approachZone ?? null,
+      completedBarsUsed: nearZoneResolution?.completedBarsUsed ?? 0,
+      lastCompletedBarCloseTimeMs:
+        nearZoneResolution?.lastCompletedBarCloseTimeMs ?? null,
+      reasonCodes: nearZoneResolution?.reasonCodes || [],
+      stopsAndTargetsUseRealZoneLines: true,
+    },
   };
 }
 
@@ -6356,6 +6689,17 @@ zone:
 
     noPermissionCreated: true,
     noExecution: true,
+
+    // Issue #503: present only when the candidate carries near-zone V1 fields
+    // (flag ENGINE26_NEAR_ZONE_V1 on).
+    ...(candidate?.nearZoneV1
+      ? {
+          nearZone: candidate.nearZone === true,
+          bandPoints: candidate.bandPoints ?? null,
+          distanceToEdgePoints:
+            candidate.distanceToEdgePoints ?? null,
+        }
+      : {}),
   };
 }
 

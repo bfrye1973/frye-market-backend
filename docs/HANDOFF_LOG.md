@@ -272,3 +272,9 @@ Newest at the bottom. One short entry per work session.
 - Flag for owner: a close above 7428.25 is treated as "scenario 1 broken" per the owner rule, but an expanded-flat W4 B could also exceed the W3 high.
 - Next: reviewer on PR #504 head; then owner "merge 504". No merge/deploy by Claude.
 
+## 2026-12-02 — Engine 26 near-zone V1 (#503), Engine 28 developer
+- Owner: "fix Engine 26 right now". Built behind `ENGINE26_NEAR_ZONE_V1` (default OFF): approach-side 15% near-zone band (owner §8) as zone contact, LONG/SHORT handoff matching the approach, nearest zone in the confirmed swing direction when no Engine 26 child is active. Flag off is byte-identical (golden test).
+- New `services/core/logic/engine26/engine26NearZoneV1.js`, hooks in `buildEngine26LocationCandidate.js`, tests `services/core/tests/engine26NearZoneV1.test.js` (synthetic). Existing Engine 26 suites: same failures as main.
+- Offline replay Nov 19-Dec 2 (saved snapshots, read-only, no data committed): Dec 1-2 lower zone LONG near-zone from 23:36; Nov 30 04:00 / Nov 25 08:01 / Nov 24 07:52 not at zone; Nov 25 11:31 unchanged. Report in the PR.
+- Waits on: Sentinel review; owner replay review and flag decision; owner answer on whether a running trip child should be replaced while price travels toward another zone.
+- Sentinel fixes (#505): no direction override when an open Strategy 1 PAPER trade is on the selected zone (+ test of Sentinel's case); the docs and code comment now say band contact on another zone drops any continuity child (broader than inside contact; owner question); the tie-break also matches the previous candidate's old-basis zoneId after a rollover. Finding 3 (Daily Trade Review) goes in a separate PR.
