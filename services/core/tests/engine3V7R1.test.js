@@ -397,3 +397,44 @@ test("fib siren: mirror for shorts; Engine 22 unavailable = OFF + health flag; n
   assert.ok(withFib.every((o) => o.fibSiren && o.fibSiren.notACall === true));
   assert.ok(withFib.some((o) => o.fibSiren.state !== "OFF"), "the card is read in-process from the wave strategy");
 });
+
+test("rule 13 at the C end: inside the fib-siren band (count alive) the grading trend is the NEXT wave: LONG at 7,377.5-7,380.5 with buyers winning is graded UP, a SHORT down; elsewhere in C the C leg's direction stays", () => {
+  const card = R.cardWaveStrategy();
+  const zone = zoneGeometry(R.CARD_ZONE);
+  const e22 = normalizeEngine22Submicro({ engine22WaveStrategy: card, now: CARD_T });
+  // At 19:00 AZ the 06:30 B high is older than the 6 h wave-end limit, so the card alone gives no trend here;
+  // the test sets the C leg (DOWN) explicitly.
+  assert.equal(e22.trendDirection, null);
+  const e22C = { ...e22, available: true, trendDirection: "DOWN" }; // C leg down (B known)
+  const grade = (dir, price, closes = [7395]) => {
+    const siren = buildFibSiren({ fib: normalizeEngine22Fib({ engine22WaveStrategy: card, now: CARD_T }), zones: [zone], price, bars10m: closes.map((c, i) => bar10(i, c)), now: CARD_T });
+    const eg = { ...e22C, fibTurn: siren.state === "SIREN" ? { turnDirection: siren.turnDirection } : null };
+    const c = { direction: dir, path: "C", subtype: "REPEATED_DEFENSE", tf: "10m", level: dir === "LONG" ? "TOP" : "BOTTOM", anchor: 7376, facts: [{ id: "f" }], latestEvidenceCloseMs: CARD_T - M, earliestEvidenceCloseMs: CARD_T - M };
+    const args = (prior, t) => ({ prior, visit: { active: true, visitId: "V", startedAtMs: CARD_T - 30 * M, approachSide: "ABOVE", newBarCloseMs: t },
+      location: { zone, price, position: "TOP_HALF", priceInZoneOrBand: true, engine26WatchSide: "NEUTRAL" }, zone: { defense: {} },
+      evidence: { candidates: { LONG: dir === "LONG" ? [c] : [], SHORT: dir === "SHORT" ? [c] : [] }, rule19: {}, blocks: {}, chop: { chop: false } }, engine22: eg, bars5m: [], price, now: t + 30000 });
+    const a = decide(args(null, CARD_T - M));
+    return { siren: siren.state, r: decide(args(a.state, CARD_T)) };
+  };
+  const inBand = grade("LONG", 7379);
+  assert.equal(inBand.siren, "SIREN"); assert.equal(inBand.r.direction, "LONG");
+  assert.equal(inBand.r.grade, "A++", "base A (defense at the top edge) raised: next wave W5 UP");
+  assert.ok(inBand.r.gradeNotes.some((n) => /next wave/.test(n) && /raised/.test(n)));
+  assert.equal(grade("SHORT", 7379).r.grade, "B", "a SHORT in the band is graded down");
+  const above = grade("LONG", 7386);
+  assert.notEqual(above.siren, "SIREN"); assert.equal(above.r.grade, "B", "elsewhere in C the C leg (DOWN) is the trend");
+  assert.equal(grade("LONG", 7345, [7395, 7370, 7339]).r.grade, "B", "count killed: no next-wave raise");
+});
+
+test("rule 13 mirror: at the end of an UP corrective leg (in the band) a SHORT is graded UP and a LONG down", () => {
+  const T0 = CARD_T, G2 = zoneGeometry({ low: 7421.5, high: 7474.75 });
+  const go = (dir) => {
+    const e = { available: true, phase: "CORRECTION", trendDirection: "UP", fibTurn: { turnDirection: "SHORT" } };
+    const c = { direction: dir, path: "C", subtype: "REPEATED_DEFENSE", tf: "10m", level: "TOP", anchor: 7476, facts: [{ id: "f" }], latestEvidenceCloseMs: T0 - M, earliestEvidenceCloseMs: T0 - M };
+    const args = (prior, t) => ({ prior, visit: { active: true, visitId: "V", startedAtMs: T0 - 30 * M, approachSide: "BELOW", newBarCloseMs: t },
+      location: { zone: G2, price: 7422.5, position: "BOTTOM_HALF", priceInZoneOrBand: true, engine26WatchSide: "NEUTRAL" }, zone: { defense: {} },
+      evidence: { candidates: { LONG: dir === "LONG" ? [c] : [], SHORT: dir === "SHORT" ? [c] : [] }, rule19: {}, blocks: {}, chop: { chop: false } }, engine22: e, bars5m: [], price: 7422.5, now: t + 30000 });
+    return decide(args(decide(args(null, T0 - M)).state, T0));
+  };
+  assert.equal(go("SHORT").grade, "A++"); assert.equal(go("LONG").grade, "B");
+});

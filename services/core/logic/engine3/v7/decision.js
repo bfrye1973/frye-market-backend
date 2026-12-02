@@ -177,10 +177,14 @@ function gradeFor(s, { g, position, e22, location, engine18, config, weakening =
   if (waveRaise) { grade = step(grade, +1); notes.push(`Engine 22 wave ${e22.waveEnd.wave ?? ""} end at the zone raises the grade`); }
   if (config.decision.engine22MayLowerGrade && e22?.available && !e22.waveEnd && e22.phase === "CORRECTION" &&
       dirOfMove(e22.waveDirection) === s.held) { grade = step(grade, -1); notes.push("Engine 22: call into a B-wave extreme, grade lowered"); }
-  const trend = e22?.available ? dirOfMove(e22.trendDirection) : null; // rule 17: grade only, never blocks
+  // Rule 17 trend, grade only, never blocks. At / inside the fib-siren band of the current corrective leg (count
+  // not killed), Engine 22's expected next direction is the NEXT wave's (after C down -> W5 UP): spec rule 13.
+  const fibTurn = e22?.fibTurn?.turnDirection === "LONG" || e22?.fibTurn?.turnDirection === "SHORT" ? e22.fibTurn.turnDirection : null;
+  const trend = fibTurn ?? (e22?.available ? dirOfMove(e22.trendDirection) : null);
   if (trend && !waveRaise) {
-    if (trend === s.held) { grade = step(grade, +1); notes.push("Engine 22 trend agrees (rule 17), grade raised"); }
-    else { grade = step(grade, -1); notes.push("Engine 22 trend disagrees (rule 17), grade lowered"); }
+    const why = fibTurn ? "Engine 22 next wave at the fib + zone band (rules 13/17)" : "Engine 22 trend (rule 17)";
+    if (trend === s.held) { grade = step(grade, +1); notes.push(`${why} agrees, grade raised`); }
+    else { grade = step(grade, -1); notes.push(`${why} disagrees, grade lowered`); }
   }
   const conflicts = [];
   if (location?.engine26WatchSide === OPP[s.held]) conflicts.push("ENGINE26_WATCH_SIDE_OPPOSITE");

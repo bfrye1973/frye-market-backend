@@ -156,7 +156,10 @@ counted the same move several times) and the v5 departure / travel lifecycle tha
   Case 001 timing unchanged); `confirmations` counts distinct evidence facts and never grows on repeats.
 - "Genuine opposing control" includes an opposite path C reaction (defense / response bar / rule 19 hold).
 - Rule 17 trend reading of the card: after a known B the trend is the C leg (DOWN); in a B wave it is unknown.
-  So a LONG at tonight's C end is graded down one step until the owner confirms the C low.
+  At / inside the fib-siren band of the corrective leg's targets (count not killed), the grading trend is the NEXT
+  wave (after C down -> W5 UP; spec rule 13): a LONG there is graded up, a SHORT down. Elsewhere in C, C's direction.
+- The card's B high ages out after 6 h (`engine22WaveEndMaxAgeMs`), so late in the session the card alone may give
+  no trend outside the band.
 - Fib siren bands: band 1 = the first qualifying target +- 3 pts; after a completed 10m close through it, band 2 =
   the remaining in-zone targets merged (gives tonight's 7,342.75-7,361). `mergeLaterTargets` can split them.
 - Fast-arrival "sustained control" uses 3 completed 1m bars (pre-registered).

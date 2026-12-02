@@ -126,12 +126,14 @@ function core(args) {
   const zs = updateZoneState({ prior: prior?.zoneState, zone: g, bars5m, bars10m, now, config });
   const engine22 = normalizeEngine22Submicro({ engine22Submicro: args.engine22Submicro, engine22WaveStrategy: args.engine22WaveStrategy, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, config });
   const engine18 = readEngine18Context({ engine18Record: args.engine18Record, g, now, config });
-  const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, config });
-  const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22, engine18, bars5m, price, now, config });
-  const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, config });
-  // Fib + zone siren (R1): heads-up only, never a call; runs with or without an active visit.
+  // Fib + zone siren (R1): heads-up only, never a call; runs with or without an active visit. Computed before
+  // Decision only so grading knows when price is in the band of the corrective leg's targets (next-wave turn).
   const fib = normalizeEngine22Fib({ engine22Fib: args.engine22Fib, engine22WaveStrategy: args.engine22WaveStrategy, now, config });
   const fibSiren = buildFibSiren({ fib, zones: [g, location.nearestBelow, location.nearestAbove], price, bars10m, now, config });
+  const e22Grade = { ...engine22, fibTurn: fibSiren.state === "SIREN" ? { turnDirection: fibSiren.turnDirection, band: fibSiren.band } : null };
+  const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, config });
+  const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, price, now, config });
+  const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, config });
   // A forming 1m bar is observation only (rule 18); never evidence.
   const formingRaw = (Array.isArray(args.bars1m) ? args.bars1m : []).map((b) => ({ s: toStartMs(b), o: toNum(b?.open), c: toNum(b?.close) }))
     .find((b) => b.s !== null && b.s <= now && now < b.s + MIN && b.o !== null && b.c !== null);
