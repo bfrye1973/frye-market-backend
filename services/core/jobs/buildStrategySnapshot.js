@@ -9057,6 +9057,18 @@ patchedConfluence.context.reaction.paperScalpReaction =
           engine26ReactionHandoff,
           bars1m: engine3DiagnosticBars?.oneMinute?.bars || [],
           bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
+          // Session 10m bars already in-process (~20 h): seed zone memory from the
+          // session open on a cold start. Completed bars only (v7 filters).
+          bars10m: marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
+          // In-process as-of price used by this snapshot (first finite of these);
+          // v7 falls back to the last completed 1m close and warns if none.
+          currentPrice: [
+            price,
+            engine26LocationCandidate?.currentPrice,
+            engine26ReactionHandoff?.currentPrice,
+            marketMeter?.layers?.emaPosture?.tenMinute?.formingBar?.close,
+            marketMeter?.layers?.emaPosture?.tenMinute?.close,
+          ].map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null,
           evaluationTimeMs,
           engine22WaveStrategy,
           engine18Record: null,

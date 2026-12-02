@@ -96,6 +96,7 @@ function recordTests(z, tf, b, prev, config) {
     z.defense[key] = d;
   }
   if (z.tests.length > config.zoneState.maxTestsPerZone) z.tests = z.tests.slice(-config.zoneState.maxTestsPerZone);
+  z.tests.sort((a, b) => a.barCloseMs - b.barCloseMs || (a.tf < b.tf ? -1 : 1));
 }
 
 function pushStat(z, tf, b) {
@@ -170,6 +171,17 @@ export function updateZoneState({ prior = null, zone = null, bars5m = [], bars10
     if (keys.length > config.zoneState.maxZones) delete s.zones[keys[0] === zone.key ? keys[1] : keys[0]];
   }
   const sessionStartMs = sess.startMs;
+  // Seed / backfill (live fix): if completed 10m bars from earlier in the session
+  // than anything this zone has processed become available (cold start, or a state
+  // saved before the 10m layer was passed in), rebuild the 10m memory from the
+  // session open. Completed bars only; each bar still counted once.
+  const early10 = bars10m.find((b) => b.closeTimeMs <= now && b.startMs >= sessionStartMs);
+  if (early10 && Number.isFinite(z.first10mMs) && early10.startMs < z.first10mMs) {
+    z.tests = z.tests.filter((t) => t.tf !== "10m");
+    for (const k of Object.keys(z.defense)) if (k.startsWith("10m|")) delete z.defense[k];
+    z.cursor10m = null; z.ranges["10m"] = []; z.volumes["10m"] = []; z.first10mMs = null;
+    z.reseeded10mAtMs = now;
+  }
   for (const [tf, bars, cursorKey] of [["5m", bars5m, "cursor5m"], ["10m", bars10m, "cursor10m"]]) {
     const done = bars.filter((b) => b.closeTimeMs <= now && b.startMs >= sessionStartMs);
     let prev = null;
@@ -179,6 +191,7 @@ export function updateZoneState({ prior = null, zone = null, bars5m = [], bars10
         recordTests(z, tf, b, prev, config);
         pushStat(z, tf, b);
         z[cursorKey] = b.closeTimeMs;
+        if (tf === "10m" && !Number.isFinite(z.first10mMs)) z.first10mMs = b.startMs;
       }
       prev = b;
     }

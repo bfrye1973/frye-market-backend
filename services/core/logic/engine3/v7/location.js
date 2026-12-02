@@ -124,7 +124,8 @@ export function readLocation({
     candidateId: c?.candidateId ?? h?.candidateId ?? null,
     zoneId: g?.zoneId ?? c?.zoneId ?? h?.zoneId ?? null,
     price: num(price),
-    priceInZoneOrBand: inZoneOrBand(price, g),
+    // null = no price (unknown), never "outside".
+    priceInZoneOrBand: num(price) === null || !g ? null : inZoneOrBand(price, g),
     position: positionInZone(price, g),
     engine26Authorized: authorized,
     engine26WatchSide: watchSideOf(c, h),

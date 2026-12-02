@@ -624,7 +624,7 @@ test("never throws: garbage inputs, a throwing getter, and missing data all retu
 test("health: load/save failures are visible, logged at most once a minute, and make the row unscoreable", () => {
   resetEngine3V7LogLimiter();
   const lines = [];
-  const args = { evaluationTimeMs: T, engine26LocationCandidate: F.candidate({ low: 7000, high: 7040 }) };
+  const args = { evaluationTimeMs: T, engine26LocationCandidate: F.candidate({ low: 7000, high: 7040 }), currentPrice: 7020 };
   const r1 = runEngine3V7Cycle({ args, load: () => { throw new Error("disk"); }, save: () => ({ saved: false, reasonCode: "STATE_SAVE_FAILED" }), logger: (l) => lines.push(l), nowMs: T });
   assert.equal(r1.health.ok, false);
   assert.equal(r1.output.zoneLab.scoreable, false);
