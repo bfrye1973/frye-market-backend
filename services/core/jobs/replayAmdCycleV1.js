@@ -13,10 +13,13 @@
 // --context:     optional JSON {engine26Zone, fibLevels, engine18} for confluence tags (as of that file;
 //                NOT point in time; without it every tag is UNAVAILABLE).
 // --as-of:       ISO time; bars that close after it are ignored (point in time).
+// --contract-code: the bars' contract code if known (e.g. ESZ26); basis is labeled unverified otherwise.
+//                Setups/ranges touching a known roll window (Dec 11-18 2026) are flagged in the output.
 import fs from "node:fs";
 import path from "node:path";
 import { detectAmdCyclesV1, AMD_CONFIG } from "../logic/strategies/amd/detectAmdCyclesV1.js";
 import { summarizeAmdReplay } from "../logic/strategies/amd/summarizeAmdReplayV1.js";
+import { ES_ROLL_WINDOWS } from "../logic/engine22/readInputs/buildWaveReadInputsV1.js";
 
 export function parseArgs(argv) {
   const a = {};
@@ -54,9 +57,10 @@ export function loadReplayRootBars(root) {
   return [...out.values()];
 }
 
-export function runReplay({ bars, maxRangeAtrList = [AMD_CONFIG.maxRangeAtr], context = null, asOfMs = null }) {
+export function runReplay({ bars, maxRangeAtrList = [AMD_CONFIG.maxRangeAtr], context = null, asOfMs = null, contractCode = null }) {
+  const contract = { code: contractCode, basis: contractCode ? "REPLAY_INPUT_DECLARED" : "REPLAY_BARS_FRONT_CONTRACT_UNVERIFIED", rollWindows: ES_ROLL_WINDOWS };
   return maxRangeAtrList.map(m => {
-    const result = detectAmdCyclesV1({ bars, asOfMs, context, config: { maxRangeAtr: m } });
+    const result = detectAmdCyclesV1({ bars, asOfMs, context, contract, config: { maxRangeAtr: m } });
     return { maxRangeAtr: m, result, summary: summarizeAmdReplay(result, bars) };
   });
 }
@@ -70,9 +74,10 @@ async function main() {
   const context = typeof a.context === "string" ? JSON.parse(fs.readFileSync(a.context, "utf8")) : null;
   const list = typeof a["max-range-atr"] === "string" ? a["max-range-atr"].split(",").map(Number).filter(Number.isFinite) : [AMD_CONFIG.maxRangeAtr];
   const asOfMs = typeof a["as-of"] === "string" ? Date.parse(a["as-of"]) : null;
-  const runs = runReplay({ bars, maxRangeAtrList: list, context, asOfMs });
+  const contractCode = typeof a["contract-code"] === "string" ? a["contract-code"] : null;
+  const runs = runReplay({ bars, maxRangeAtrList: list, context, asOfMs, contractCode });
   for (const { maxRangeAtr, summary: s } of runs) {
-    console.log(`\n=== maxRangeAtr ${maxRangeAtr} | bars ${s.barsUsed} ${s.firstBarUtc} .. ${s.lastClosedBarUtc} | ranges ${s.ranges} ===`);
+    console.log(`\n=== maxRangeAtr ${maxRangeAtr} | bars ${s.barsUsed} ${s.firstBarUtc} .. ${s.lastClosedBarUtc} | ranges ${s.ranges} (gap-interrupted ${s.rangesGapInterrupted}) | roll-window setups ${s.setupsTouchingRollWindow} ===`);
     const line = (k, g) => console.log([k.padEnd(20), `sweeps ${g.sweeps}`, `fvg ${g.fvgSetups}`, `retest ${g.retested} (${g.retestPct}%)`,
       ...["OPPOSITE_EDGE", "X1000", "X1272", "X1618"].map(t => `${t} ${g.targets[t].hits} (${g.targets[t].pct}%, med ${g.targets[t].medianMinutesFromSweep}m; after FVG ${g.targets[t].hitAfterFvg}/${g.targets[t].openAtFvg})`),
       `inval ${g.invalidated}`, `MFE med ${g.mfeMedian}`, `MAE med ${g.maeMedian}`, g.smallSample ? "SMALL SAMPLE" : ""].join(" | "));

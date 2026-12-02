@@ -24,7 +24,7 @@ export const EVENT_TYPES = Object.freeze([
   "TRANSITION_PROPOSED",
   "TRANSITION_CONFIRMED",
   // Strategies S1: AMD cycle (research only; never a trade instruction)
-  "AMD_ACCUMULATION", "AMD_SWEEP", "AMD_FVG", "AMD_RETEST", "AMD_TARGET_HIT", "AMD_INVALIDATED",
+  "AMD_ACCUMULATION", "AMD_SWEEP", "AMD_SWEEP_EXTENDED", "AMD_FVG", "AMD_RETEST", "AMD_TARGET_HIT", "AMD_INVALIDATED",
 ]);
 const STRATEGY_ID = "intraday_scalp@10m";
 const AZ_OFFSET_MS = 7 * 3600 * 1000; // Arizona = UTC-7, no DST
@@ -491,12 +491,14 @@ function engine26ZoneSection(snapshot, strategyId, fib) {
 // Runs logic/strategies/amd/detectAmdCyclesV1 on the snapshot's closed 10m bars (about 120 bars, ~20 h)
 // as of the snapshot time. Confluence tags use this read's engine26Zone / fibLevels / engine18 (tags only).
 // The replay script (jobs/replayAmdCycleV1.js) is the authority for statistics; this is the live view.
-function amdSection(closed10m, asOfMs, context) {
+function amdSection(closed10m, asOfMs, context, contract) {
   try {
     const bars = arr(closed10m);
     if (!bars.length) return { section: { status: "UNAVAILABLE", reason: "NO_CLOSED_10M_BARS_IN_SNAPSHOT" }, _events: [] };
-    const r = detectAmdCyclesV1({ bars, asOfMs, context });
-    const compact = st => ({ id: st.id, direction: st.direction, session: st.session, state: st.state, endReason: st.endReason ?? null,
+    // Contract basis for every setup; ranges/setups touching the Dec 11-18 roll window are flagged.
+    const r = detectAmdCyclesV1({ bars, asOfMs, context,
+      contract: { code: contract?.code ?? null, basis: contract?.basis ?? "UNKNOWN", rollWindows: contract?.rollWindow?.knownWindows ?? ES_ROLL_WINDOWS } });
+    const compact = st => ({ id: st.id, direction: st.direction, session: st.session, contract: st.contract, state: st.state, endReason: st.endReason ?? null,
       range: st.range, sweep: st.sweep, fvg: st.fvg, targets: st.targets, retestUtc: st.retestUtc ?? null, expandingUtc: st.expandingUtc ?? null, endUtc: st.endUtc ?? null });
     const c = r.config;
     return {
@@ -551,11 +553,12 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
     const bars = barsSection(snapshot, asOfMs);
     const engine18 = engine18Section(engine18Feed);
     const engine26Zone = engine26ZoneSection(snapshot, strategyId, fib);
-    const amd = amdSection(bars._closed10m, asOfMs, { engine26Zone, fibLevels: fib, engine18 });
+    const contract = contractSection(snapshot, strategyId, asOfMs);
+    const amd = amdSection(bars._closed10m, asOfMs, { engine26Zone, fibLevels: fib, engine18 }, contract);
     const { _closed10m, ...barsOut } = bars;
     return {
       status: "OK", asOfMs, asOf: iso(asOfMs), asOfAz: azOf(asOfMs), strategyId,
-      currentPrice: num(cw.currentPrice), contract: contractSection(snapshot, strategyId, asOfMs),
+      currentPrice: num(cw.currentPrice), contract,
       ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, engine26Zone, bars: barsOut, amdCycle: amd.section,
       _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions, amd }),
     };
@@ -572,12 +575,13 @@ function fit(input, cursorEcho) {
   if (s <= MAX_RESPONSE_BYTES - 200) { input.sizeBytes = s; return input; }
   const body = structuredClone(input);
   const steps = [
+    // Research-only AMD detail goes first (Strategies S1), before any Engine 22 section is trimmed.
+    ["amdCycle", b => { if (b.amdCycle?.status === "OK") { b.amdCycle.recent = (b.amdCycle.recent || []).slice(-2); for (const st of [...(b.amdCycle.active || []), ...b.amdCycle.recent]) if (st.sweep) delete st.sweep.confluence; } }],
     ["bars", b => { b.bars.tenMinute = (b.bars.tenMinute || []).slice(-12); b.bars.thirtyMinute = (b.bars.thirtyMinute || []).slice(-8); }],
     ["scannerTargets", b => { for (const c of b.scannerShadow?.validCounts || []) c.targets = (c.targets || []).slice(0, 4); }],
     ["scannerPriceInvalidated", b => { if (b.scannerShadow?.priceInvalidated) b.scannerShadow.priceInvalidated = b.scannerShadow.priceInvalidated.slice(-10); }],
     ["pivots", b => { if (b.scannerShadow?.pivots) b.scannerShadow.pivots = b.scannerShadow.pivots.slice(-10); }],
     ["engine18", b => { if (b.engine18?.status === "OK") { b.engine18.profileNodes = b.engine18.profileNodes.slice(0, 10); b.engine18.mapLines = b.engine18.mapLines.slice(0, 8); } }],
-    ["amdCycle", b => { if (b.amdCycle?.status === "OK") { b.amdCycle.recent = (b.amdCycle.recent || []).slice(-2); for (const st of [...(b.amdCycle.active || []), ...b.amdCycle.recent]) if (st.sweep) delete st.sweep.confluence; } }],
     ["validCounts", b => { if (b.scannerShadow?.validCounts) { b.scannerShadow.validCountsReturned = Math.min(20, b.scannerShadow.validCounts.length); b.scannerShadow.validCounts = b.scannerShadow.validCounts.slice(0, 20); } }],
   ];
   const trimmed = [];

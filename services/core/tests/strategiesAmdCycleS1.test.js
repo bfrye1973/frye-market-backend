@@ -8,7 +8,8 @@ import path from "node:path";
 import { detectAmdCyclesV1, sessionOf, AMD_CONFIG, AMD_EVENT_TYPES, confluenceTags } from "../logic/strategies/amd/detectAmdCyclesV1.js";
 import { summarizeAmdReplay } from "../logic/strategies/amd/summarizeAmdReplayV1.js";
 import { runReplay, loadReplayRootBars } from "../jobs/replayAmdCycleV1.js";
-import { extractWaveReadState, buildWaveReadInputsResponse, EVENT_TYPES, SAFETY } from "../logic/engine22/readInputs/buildWaveReadInputsV1.js";
+import { extractWaveReadState, buildWaveReadInputsResponse, EVENT_TYPES, SAFETY, MAX_RESPONSE_BYTES, ES_ROLL_WINDOWS } from "../logic/engine22/readInputs/buildWaveReadInputsV1.js";
+import { atrSeries, normalizeBars } from "../logic/strategies/amd/detectAmdCyclesV1.js";
 
 const T0 = Date.parse("2026-11-30T15:00:00Z"); // 09:00 CT (RTH)
 const M = 600000;
@@ -135,6 +136,11 @@ test("confluence tags never gate; zone tolerance 15% on the approach side; Fib w
   const r = detectAmdCyclesV1({ bars: bull(), context: { engine26Zone: zone, fibLevels, engine18: { status: "UNAVAILABLE" } } });
   const c = r.setups[0].sweep.confluence;
   assert.deepEqual([c.engine26Zone.status, c.engine22Fib.status, c.engine18.status, c.contextAsOfRead], ["NONE_NEAR", "TAGGED", "UNAVAILABLE", true]);
+  // Engine 18: only a sweep or absorption state at the level counts, not a plain touch.
+  const e18 = lines => confluenceTags({ side: "LOW", extreme: 4993, sweepHigh: 5002, sweepLow: 4993 }, { engine18: { status: "OK", mapLines: lines } }).engine18.status;
+  assert.equal(e18([{ price: 4994, state: "APPROACHING" }]), "NONE_NEAR");
+  assert.equal(e18([{ price: 4994, state: "SWEPT_AND_HELD" }]), "TAGGED");
+  assert.equal(e18([{ price: 4994, state: "PENETRATED", absorbed: true }]), "TAGGED");
   assert.deepEqual(c.engine22Fib.levels.map(l => [l.key, l.distance]), [["e618", 2.5]]);
   // Same setup with no context at all: identical states and levels (tags only).
   const bare = detectAmdCyclesV1({ bars: bull() });
@@ -168,12 +174,16 @@ test("replay summary: counts with sample sizes, after-FVG hits, MFE/MAE; replay-
   // From the FVG bar close 5013: best high 5022 (+9), worst low 5007 (-6).
   assert.deepEqual([row.mfe, row.mae, row.zoneTag], [9, 6, "UNAVAILABLE"]);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "amd-root-"));
-  fs.mkdirSync(path.join(dir, "2026-11-30"));
-  const b = bull();
-  fs.writeFileSync(path.join(dir, "2026-11-30", "0900.json"), JSON.stringify({ emaPosture: { tenMinute: { completedBars: b.slice(0, 20) } } }));
-  fs.writeFileSync(path.join(dir, "2026-11-30", "1200.json"), JSON.stringify({ marketMeter: { layers: { emaPosture: { tenMinute: { bars: b.slice(10) } } } } }));
-  assert.equal(loadReplayRootBars(dir).length, b.length);
-  assert.equal(summarizeAmdReplay(detectAmdCyclesV1({ bars: loadReplayRootBars(dir) }), b).all.fvgSetups, 1);
+  try {
+    fs.mkdirSync(path.join(dir, "2026-11-30"));
+    const b = bull();
+    fs.writeFileSync(path.join(dir, "2026-11-30", "0900.json"), JSON.stringify({ emaPosture: { tenMinute: { completedBars: b.slice(0, 20) } } }));
+    fs.writeFileSync(path.join(dir, "2026-11-30", "1200.json"), JSON.stringify({ marketMeter: { layers: { emaPosture: { tenMinute: { bars: b.slice(10) } } } } }));
+    assert.equal(loadReplayRootBars(dir).length, b.length);
+    assert.equal(summarizeAmdReplay(detectAmdCyclesV1({ bars: loadReplayRootBars(dir) }), b).all.fvgSetups, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // ---------- wave-read-inputs amdCycle section ----------
@@ -208,4 +218,74 @@ test("wave-read-inputs: amdCycle fails soft (no bars -> UNAVAILABLE; missing ope
   assert.equal(r.amdCycle.barsWithoutOpen, noOpen.length);
   assert.equal(r.amdCycle.recent.length + r.amdCycle.active.length, 1);
   assert.ok([...r.amdCycle.recent, ...r.amdCycle.active].every(s => s.fvg === null)); // no body -> no displacement claimed
+});
+
+// ---------- review fixes (#500 PASS WITH FIXES) ----------
+test("M1: a data gap ends the active range (GAP_INTERRUPTED); a wick after the halt is not a sweep of the old range", () => {
+  const bars = mk([...WARMUP, ...RANGE]);
+  const after = mk([[5000, 5002, 4993, 4999], ...BULL_TAIL.slice(1)], T0 + (bars.length + 6) * M); // 1 h halt
+  const r = detectAmdCyclesV1({ bars: [...bars, ...after] });
+  assert.equal(r.ranges[0].state, "GAP_INTERRUPTED");
+  assert.equal(r.ranges[0].endedUtc, closeIso(bars.length - 1));
+  assert.equal(r.setups.length, 0);
+});
+
+test("M1: windows are clock time; a lapsed FVG window expires at the deadline, even across a weekend", () => {
+  const pre = mk([...WARMUP, ...RANGE, [5000, 5002, 4993, 4999]]); // sweep + reclaim, then the data stops
+  const reclaimClose = T0 + pre.length * M;
+  const weekend = mk([[4999, 5000, 4985, 4986]], reclaimClose + 48 * 3600000); // closes below the sweep extreme
+  const r = detectAmdCyclesV1({ bars: [...pre, ...weekend] });
+  const st = r.setups[0];
+  assert.deepEqual([st.state, st.endReason, st.endUtc], ["EXPIRED", "NO_FVG_IN_TIME", new Date(reclaimClose + 2 * 3600000).toISOString()]);
+  assert.equal(r.events.filter(e => e.type === "AMD_INVALIDATED").length, 0); // not invalidated after it lapsed
+  // Point in time with no new bar: at asOf after the deadline the setup is EXPIRED; before it, still waiting.
+  assert.equal(detectAmdCyclesV1({ bars: pre, asOfMs: reclaimClose + 2 * 3600000 }).setups[0].state, "EXPIRED");
+  assert.equal(detectAmdCyclesV1({ bars: pre, asOfMs: reclaimClose + 2 * 3600000 - 1 }).setups[0].state, "AWAITING_FVG");
+});
+
+test("M1: the reopen jump after a gap is left out of the true range", () => {
+  const a = mk([[100, 101, 99, 100], [100, 101, 99, 100]]);
+  const b = mk([[130, 131, 129, 130]], T0 + 6 * M);
+  const atr = atrSeries(normalizeBars([...a, ...b]), 1);
+  assert.deepEqual(atr, [2, 2, 2]); // not 31
+});
+
+test("M2: contract basis on every setup; ranges/setups touching the Dec 11-18 roll window are flagged", () => {
+  const contract = { code: null, basis: "FRONT_CONTRACT_UNVERIFIED", rollWindows: ES_ROLL_WINDOWS };
+  const out = detectAmdCyclesV1({ bars: bull(), contract });
+  assert.deepEqual(out.setups[0].contract, { code: null, basis: "FRONT_CONTRACT_UNVERIFIED", rollWindow: "OUTSIDE" });
+  const inside = detectAmdCyclesV1({ bars: mk([...WARMUP, ...RANGE, ...BULL_TAIL], Date.parse("2026-12-15T15:00:00Z")), contract });
+  assert.equal(inside.setups[0].contract.rollWindow, "INSIDE_ROLL_WINDOW");
+  assert.deepEqual(inside.setups[0].contract.roll, { from: "2026-12-11", to: "2026-12-18", fromContract: "ESZ26", toContract: "ESH27" });
+  // Dec 11 00:00 AZ = 07:00Z: a range starting 06:00Z spans the boundary.
+  const span = detectAmdCyclesV1({ bars: mk([...WARMUP, ...RANGE, ...BULL_TAIL], Date.parse("2026-12-11T07:00:00Z") - 27 * M), contract });
+  assert.equal(span.setups[0].contract.rollWindow, "SPANS_ROLL_BOUNDARY");
+  assert.equal(span.ranges[0].contract.rollWindow, "SPANS_ROLL_BOUNDARY");
+  assert.equal(detectAmdCyclesV1({ bars: bull() }).setups[0].contract.rollWindow, "UNKNOWN");
+  // Wave-read: the section carries the snapshot's contract basis.
+  const now = T0 + bull().length * M;
+  const r = buildWaveReadInputsResponse(extractWaveReadState({ snapshot: snapshotWith(bull(), now) }), { nowMs: now });
+  assert.deepEqual([r.amdCycle.recent[0].contract.basis, r.amdCycle.recent[0].contract.rollWindow], ["FRONT_CONTRACT_UNVERIFIED", "OUTSIDE"]);
+});
+
+test("L3: AMD_SWEEP_EXTENDED carries the new invalidation level; AMD_FVG carries the current extreme", () => {
+  const tail = [[5000, 5002, 4993, 4999], [4999, 5001, 4991, 4998], ...BULL_TAIL.slice(1)];
+  const r = detectAmdCyclesV1({ bars: mk([...WARMUP, ...RANGE, ...tail]) });
+  const x = r.events.filter(e => e.type === "AMD_SWEEP_EXTENDED");
+  assert.equal(x.length, 1);
+  assert.deepEqual([x[0].sweep.extreme, x[0].sweep.extremeAtReclaim, x[0].invalidation.level], [4991, 4993, 4991]);
+  const f = r.events.find(e => e.type === "AMD_FVG");
+  assert.deepEqual([f.sweepExtreme, f.invalidation.closeBeyond, f.invalidation.fvgClosedThrough], [4991, 4991, 5001]); // bar 1 = the extending bar (high 5001)
+  assert.ok(EVENT_TYPES.includes("AMD_SWEEP_EXTENDED"));
+});
+
+test("L4: near the size cap, amdCycle is trimmed first", () => {
+  const bars = bull();
+  const now = T0 + bars.length * M;
+  const st = extractWaveReadState({ snapshot: snapshotWith(bars, now) });
+  const big = { ...st, scannerShadow: { status: "OK", validCounts: Array.from({ length: 400 }, (_, i) => ({ id: `c${i}`, targets: Array.from({ length: 8 }, () => ({ ratio: 1, price: 7000, basis: "x".repeat(40) })) })) } };
+  const r = buildWaveReadInputsResponse(big, { nowMs: now });
+  assert.equal(r.status, "OK");
+  assert.equal(r.trimmed[0], "amdCycle");
+  assert.ok(Buffer.byteLength(JSON.stringify(r)) < MAX_RESPONSE_BYTES);
 });

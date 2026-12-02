@@ -263,3 +263,12 @@ Newest at the bottom. One short entry per work session.
 - Stored Replay history (Render disk) was not reachable. The full-replay command is in the report and waits on the owner's OK.
 - Engine 6: no file changed, its import closure does not reach the new code, outputs hash the same as main, and the `engine6*` failures match main. `engine22*`: 624/9 on both main and the branch, the same 9 by name.
 - Waits on the owner: the threshold choice (1.0 / 1.5 / 2.0), the sweep-extreme rule, the Case 001 B time, and a full replay run.
+- Review fixes (#500 PASS WITH FIXES @ 83dfa44):
+  - M1, data gaps: a gap of more than 10 min ends the active range (`GAP_INTERRUPTED`). The reclaim, FVG and expiry windows are clock time, and a lapsed deadline expires the setup at the deadline. The reopen jump is left out of ATR.
+  - M2: a `contract` tag on setups and ranges, with roll-window flags for Dec 11–18.
+  - L3: `AMD_SWEEP_EXTENDED` event, and `AMD_FVG` carries the current extreme and the invalidation levels.
+  - L4: `amdCycle` is trimmed first near the size cap.
+  - Nits: Engine 18 tags only on a sweep or absorption state; the test's temp folder is cleaned up.
+  - Report re-run: 1.0× 1 range / 0 FVG; 1.5× 32 ranges (6 gap-interrupted) / 39 sweeps / 5 FVG; 2.0× 61 (8) / 54 / 7.
+  - §3 window stability re-measured (0 discrepancies at every threshold on this sample). Case 001 12/01 invalidation time corrected to 13:50 AZ.
+  - `engine22*` 624/9, same 9; Engine 6 byte-identical.

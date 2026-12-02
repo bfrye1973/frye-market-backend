@@ -26,6 +26,7 @@ export function setupOutcomes(result, rawBars) {
       zoneTag: st.sweep.confluence?.engine26Zone?.status ?? "UNAVAILABLE",
       fibTag: st.sweep.confluence?.engine22Fib?.status ?? "UNAVAILABLE",
       engine18Tag: st.sweep.confluence?.engine18?.status ?? "UNAVAILABLE",
+      contractBasis: st.contract?.basis ?? "UNKNOWN", rollWindow: st.contract?.rollWindow ?? "UNKNOWN",
       fvg: !!st.fvg, retested: !!st.retestUtc, invalidated: st.state === "INVALIDATED",
       targets: {}, mfe: null, mae: null, mfeMaeBars: 0,
     };
@@ -35,7 +36,10 @@ export function setupOutcomes(result, rawBars) {
     }
     if (st.fvg) {
       const i0 = idxByClose.get(Date.parse(st.fvg.formedUtc));
-      const iEnd = st.endUtc ? idxByClose.get(Date.parse(st.endUtc)) : bars.length - 1;
+      // Last bar that closed at or before the end (an expiry can fall inside a data gap).
+      const endMs = st.endUtc ? Date.parse(st.endUtc) : Infinity;
+      let iEnd = bars.length - 1;
+      while (iEnd >= 0 && bars[iEnd].t + BAR_MS > endMs) iEnd--;
       if (Number.isInteger(i0) && Number.isInteger(iEnd)) {
         const ref = st.fvg.closeAtFormation;
         let mfe = 0, mae = 0;
@@ -83,8 +87,11 @@ export function summarizeAmdReplay(result, rawBars) {
   return {
     schema: "strategies.amdReplaySummary.v1", barsUsed: result.barsUsed, firstBarUtc: result.firstBarUtc, lastClosedBarUtc: result.lastClosedBarUtc,
     config: result.config, ranges: result.ranges.length,
+    rangesGapInterrupted: result.ranges.filter(r => r.state === "GAP_INTERRUPTED").length,
+    setupsTouchingRollWindow: rows.filter(r => r.rollWindow === "INSIDE_ROLL_WINDOW" || r.rollWindow === "SPANS_ROLL_BOUNDARY").length,
     all: aggregate(rows),
     byDirectionSession: by(r => `${r.direction}/${r.session}`),
+    byEndReason: Object.fromEntries(Object.entries(rows.reduce((g, r) => ((g[`${r.state}/${r.endReason}`] = (g[`${r.state}/${r.endReason}`] || 0) + 1), g), {})).sort()),
     byZoneTag: by(r => r.zoneTag), byFibTag: by(r => r.fibTag), byEngine18Tag: by(r => r.engine18Tag),
     rows,
     note: "Descriptive counts from one replay window; not probabilities. smallSample = fewer than 30 FVG setups in the group.",
