@@ -25,7 +25,16 @@ const fileDoc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
 const clone = x => JSON.parse(JSON.stringify(x));
 const LIVE = loadOwnerAnchors();
 // Pre-A14 view: the same file without the W3-high card role (and the A14 rules are then not watching).
-const noRoleDoc = () => { const d = clone(fileDoc); for (const a of d.anchors) if (a.cardRole === "submicro.w3.high") delete a.cardRole; return d; };
+// (Later W4 roles, A15 first low / A16 B high, hang off the W3 high and are stripped with it.)
+const noRoleDoc = () => { const d = clone(fileDoc); for (const a of d.anchors) if (["submicro.w3.high", "submicro.w4.first.low", "submicro.w4.b.high"].includes(a.cardRole)) delete a.cardRole; return d; };
+// Pre-A16 view: the W3-extending rule as it was before the owner rejected its proposal (A16, 12/02 17:25Z).
+const preA16Doc = () => {
+  const d = clone(fileDoc);
+  const r = d.transitionRules.find(x => x.id === "submicro-w3-extending-20261202");
+  r.state = "CURRENT";
+  for (const k of ["decidedOn", "decidedAtUtc", "decisionSource", "rejectedTransitionId"]) delete r[k];
+  return d;
+};
 const NO_ROLE = loadOwnerAnchors({filePath: writeTmp("no-role.json", noRoleDoc())});
 const W4_FROM = Date.parse("2026-12-02T00:00:00Z");
 const W3_HIGH_MS = Date.parse("2026-12-01T20:45:00Z"); // 13:45 AZ
@@ -158,7 +167,7 @@ test("kill rules armed from 00:00Z: KILL RULE ARMED; the 7223.50 rule is replace
 
 test("owner confirm: W3_EXTENDING ends the W3-high slice (card back to W3 UP); COUNT_INVALID -> INVALIDATED_CONFIRMED", () => {
   const decidedAtMs = Date.parse("2026-12-02T02:00:00Z");
-  const r = applyTransitionDecision(clone(fileDoc), {transitionId: "submicro-w3-extending-20261202@2026-12-02T00:10:00.000Z", decision: "confirm", decidedAtMs, issueNumber: 21});
+  const r = applyTransitionDecision(preA16Doc(), {transitionId: "submicro-w3-extending-20261202@2026-12-02T00:10:00.000Z", decision: "confirm", decidedAtMs, issueNumber: 21});
   assert.equal(r.ok, true, String(r.errors));
   const w3 = r.doc.anchors.find(a => a.id === "submicro-w3-high");
   assert.deepEqual([w3.status, w3.supersededFromUtc, w3.cardRole], ["SUPERSEDED", "2026-12-02T02:00:00.000Z", "submicro.w3.high"]);
