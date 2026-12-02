@@ -24,7 +24,7 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 
 | Case | Date | Zone | Status |
 |---|---|---|---|
-| 001 | 2026-12-02 | NEG 7,420.25–7,445.25 | OWNER READ, owner answers recorded (data check after 15:00 AZ) |
+| 001 | 2026-12-02 | NEG 7,420.25–7,445.25 | OWNER READ, owner answers Q1–Q6 recorded (data check after 15:00 AZ) |
 
 ---
 
@@ -41,7 +41,7 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 
 **Recognition details seen on the owner's charts (Reader observation, Case 001 only, not an owner rule):**
 - The midline wicks came on **light volume**; bodies stalled around the midline instead of closing above it.
-- An Engine 18 defended level sat just under the midline (SELL 7,428.25, defended 3x). The defense ended with a completed 10m body closing back below that level (the 07:10 bar).
+- An Engine 18 defended level sat just under the midline (SELL 7,428.25, defended 3x). The defense ended with a completed 10m body closing back below that level (the 07:00 bar, completes 07:10).
 - The flush that followed came on the **heaviest volume of the morning**, in the defenders' direction.
 
 **Then:** A++ in the defenders' direction once price holds on the defenders' side of the midline. Stop one tick beyond the round level just above the wave end (Case 001: 7,440.25). Entry per the library convention (2nd candle in the trade direction after the rejection).
@@ -55,9 +55,9 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 **Examples:**
 | Case | Date | Time (AZ) | Zone / midline | Defenders | Entry | Stop | Outcome (owner read) |
 |---|---|---|---|---|---|---|---|
-| 001 | 2026-12-02 | ~07:00–07:10 | 7,420.25–7,445.25 / 7,432.75 | Sellers (4 rejected 10m midline wicks) | open of 2nd red candle after the rejection (time/price: data check) | 7,440.25 | Fell to ~7,397 by 07:30: ~41 pts from the B high 7,438. Points/R from entry: data check |
+| 001 | 2026-12-02 | B high 06:30 bar; entry 07:00 bar open | 7,420.25–7,445.25 / 7,432.75 | Sellers (4 rejected 10m midline wicks, 06:30–07:00 bars) | open of the 07:00 10m bar (2nd candle down, owner Q6); price: data check | 7,440.25 | Fell to ~7,397 by 07:30: ~41 pts from the B high 7,438. Points/R from entry: data check |
 
-**Count:** 1 (SHORT 1, LONG 0). Engine 3 matched: **late** (owner, Q3): live SHORT ~07:16, no approval. Whether Engine 22 was calling wave B ending live at 07:00–07:10 is **unknown until the data check** (see Case 001, hindsight note).
+**Count:** 1 (SHORT 1, LONG 0). Engine 3 matched: **late** (owner, Q3): live SHORT ~07:16, no approval. Whether Engine 22 was calling wave B ending live by the 07:00 entry is **unknown until the data check** (see Case 001, hindsight note).
 
 ### P2: Second-chance retest of a defended level
 **Plain language:** after a P1 move, price runs back fast to the same level (the wave-B high or the defended midline), pokes into it, and gets thrown out again. A fast run back into a level that already rejected price is not strength; it is the retest (owner rule, Case 001 example). The second rejection by the same sellers at the same level is more confirmation than the first, not less (owner rule, Case 001 example; n=1, not validated).
@@ -82,7 +82,7 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 **Examples:**
 | Case | Date | Bar (open, AZ) / completes | Level | Return | Rejection bar | Entry | Stop | Outcome (owner read) |
 |---|---|---|---|---|---|---|---|---|
-| 001 | 2026-12-02 | 07:40 / 07:50 (return); 07:50 / 08:00 (rejection) | B high 7,438 + midline 7,432.75 | one large green 10m bar ~7,397 → ~7,428 | 10m bar wicks to 7,438, body closes below the midline | open of 2nd red candle after the 08:00 completion (time/price: data check) | 7,440.25 | Fell to ~7,398 by 08:20: ~40 pts from the 7,438 wick, ~30 pts from the ~7,428 run-up. Points/R from entry: data check |
+| 001 | 2026-12-02 | 07:40 / 07:50 (return); 07:50 / 08:00 (rejection) | B high 7,438 + midline 7,432.75 | one large green 10m bar ~7,397 → ~7,428 | 10m bar wicks to 7,438, body closes below the midline | 2nd candle down after the high: 08:00 or 08:10 bar open (owner question 7); price: data check | 7,440.25 | Fell to ~7,398 by 08:20: ~40 pts from the 7,438 wick, ~30 pts from the ~7,428 run-up. Points/R from entry: data check |
 
 **Count:** 1 (SHORT 1, LONG 0). Engine 3 matched: 0 of 1 (WATCH-time LONG at ~07:52; see Case 001).
 
@@ -91,35 +91,35 @@ Maintained by **Reader** (Engine 3 Zone Reader, `.claude/agents/engine3-zone-rea
 ## Cases
 
 ### Case 001: 2026-12-02, NEG 7,420.25–7,445.25 (midline 7,432.75)
-**Status:** OWNER READ, with the owner's answers (Dec 2, 10:28 AZ) recorded. Data check (Daily Trade Review + Replay) after 15:00 AZ.
+**Status:** OWNER READ, with the owner's answers (Dec 2, 10:28 and 10:51 AZ) recorded. Data check (Daily Trade Review + Replay) after 15:00 AZ.
 **Source:** owner's read through the Engine 3 Lead, Dec 2 10:16 AZ; #446. Sentinel review of PR #509 folded in.
 **Patterns:** P1, P2.
 
 **Context (Engine 22 first):**
 - Submicro: wave (4) correcting as an ABC.
 - Wave A low **7,380.50** at 00:10 AZ, overnight, near the top of the lower NEG zone (7,325.25–7,378.50). Owner confirmed this is the Engine 22 anchor `submicro-w4-first-low` (Q1).
-- Wave B rallied into this zone and **ended at 7,438** ("dead nuts on", owner).
+- Wave B rallied into this zone and **ended at 7,438 on the 06:30 10m bar** ("dead nuts on", owner Q5). C started from there; the 07:50 spike is the P2 retest of the B high, not the B end.
 - Engine 18: SELL 7,428.25 "defended 3x", just below the midline. The midline 7,432.75 is the big undefended liquidity level above it.
-- **Hindsight note:** 7,438 is known as *the* B high only once later bars confirm it. Whether Engine 22 Submicro was **live** calling wave B ending at 07:00–07:10 is **UNKNOWN until the data check**. If it was not, the P1 recognition moves to the first bar at which Engine 22 did call it, and the P1 count notes that.
+- **Hindsight note:** 7,438 is known as *the* B high only once later bars confirm it. Whether Engine 22 Submicro was **live** calling wave B ending by the 07:00 entry (B high bar 06:30 completes 06:40) is **UNKNOWN until the data check**. If it was not, the P1 recognition moves to the first bar at which Engine 22 did call it, and the P1 count notes that.
 
 **Owner charts (5 screenshots, Dec 2; viewed only, not stored in the repo; Reader's description, rounded prices):**
 - **1h, owner wave labels:** (4) correcting as A-B-C. A is the overnight low above the lower NEG zone. B pushed into the upper NEG zone near its top. C is projected down into the lower NEG zone (7,325.25–7,378.50), roughly its upper half.
-- **TradingView 10m:** A marked at ~7,378, chart low ~7,380.50 (the owner confirmed A = the 7,380.50 anchor, Q1). B marked at ~7,440 with chart high ~7,438.25, plus the owner's C projection line. **The B marker sits on the later spike (the 07:50 bar), not the earlier ~06:40 spike.** Both spikes reach about 7,438 (see question 5).
-- **Dashboard 10m (Engine 18 overlay):** four bars from about 06:40 to 07:10 wick to or through the midline (highs ~7,434–7,438) on light volume. Bodies sit around 7,429–7,433. The 07:10 bar closes red near ~7,424, back under the SELL 7,428.25. Flush: 07:20 and 07:30 red, down to ~7,397; the 07:30 bar has the heaviest volume of the morning. The 07:40 bar is one large green bar, ~7,397 to ~7,428. The 07:50 bar wicks to ~7,438 and its body sits ~7,428–7,422, fully below the midline. Then 08:00, 08:10 and 08:20 are red with lower highs, down to ~7,396–7,398 near the Engine 18 BUY 7,400 (defended 5x) and BUY 7,408. Volume-profile POC ~7,410.
+- **TradingView 10m:** A marked at ~7,378, chart low ~7,380.50 (the owner confirmed A = the 7,380.50 anchor, Q1). B marked at ~7,440 with chart high ~7,438.25, plus the owner's C projection line. The B marker sits on the later spike (07:50); both spikes reach about 7,438. **Owner (Q5): B ended on the 06:30 bar**; the marker placement is not the wave end.
+- **Dashboard 10m (Engine 18 overlay):** the 06:30, 06:40, 06:50 and 07:00 bars wick to or through the midline (highs ~7,434–7,438; the 06:30 bar is the B high) on light volume. Bodies sit around 7,429–7,433. The 07:00 bar opens near the midline (~7,432) and closes red near ~7,424, back under the SELL 7,428.25. Flush: 07:10, 07:20 and 07:30 red, down to ~7,397; the 07:30 bar has the heaviest volume of the morning. The 07:40 bar is one large green bar, ~7,397 to ~7,428. The 07:50 bar wicks to ~7,438 and its body sits ~7,428–7,422, fully below the midline. Then 08:00, 08:10 and 08:20 are red with lower highs, down to ~7,396–7,398 near the Engine 18 BUY 7,400 (defended 5x) and BUY 7,408. Volume-profile POC ~7,410.
 - **Dashboard at 10:12:** after 08:20, price chops ~7,400–7,425 under the zone bottom 7,420.25 and around the POC; last ~7,415.
-- **Dashboard wide view:** the Dec 1 Submicro W3 high 7,428.25 equals the Engine 18 SELL level. Overnight decline to ~7,380 (wave A), then a steady stair-step rally from ~02:00 to ~06:40 into the zone (wave B, a slow climb, not one impulse). The fast approach is the 07:40 bar (spec rule 19 / P2).
+- **Dashboard wide view:** the Dec 1 Submicro W3 high 7,428.25 equals the Engine 18 SELL level. Overnight decline to ~7,380 (wave A), then a steady stair-step rally from ~02:00 to the 06:30 bar into the zone (wave B, a slow climb, not one impulse). The fast approach is the 07:40 bar (spec rule 19 / P2).
 
-**Engine 22 conflict to check (data check, not an owner question):** on the dashboard, the 06:40–07:00 10m bodies appear to **close above 7,428.25**. Under the A14/A15 kill rules (#504), a close above 7,428.25 means "W3 extending / scenario 1 broken". So live Engine 22 may have been calling W3 extending at 07:00–07:10, not wave B ending. An expanded-flat B above the W3 high was already flagged as a gap in the A15 handoff. If that is what happened, it is an Engine 22 finding for the Engine 22 Manager, and it limits what Engine 3 could have known live.
+**Engine 22 conflict to check (data check, not an owner question):** on the dashboard, the 06:30–06:50 10m bodies appear to **close above 7,428.25**. Under the A14/A15 kill rules (#504), a close above 7,428.25 means "W3 extending / scenario 1 broken". So live Engine 22 may have been calling W3 extending at the 07:00 entry, not wave B ending. An expanded-flat B above the W3 high was already flagged as a gap in the A15 handoff. If that is what happened, it is an Engine 22 finding for the Engine 22 Manager, and it limits what Engine 3 could have known live.
 
-**Zone memory before ~07:00:** four 10m candles wicked up to or through the 7,432.75 midline; every wick was rejected. Sellers defending the midline hard. (Exact times: data check.)
+**Zone memory before 07:10:** four 10m candles (06:30, 06:40, 06:50, 07:00 bars) wicked up to or through the 7,432.75 midline; every wick was rejected. Sellers defending the midline hard. (Times from the owner's chart; data check confirms.)
 
 **Zone state:** intact through the morning (no close above the B high 7,438).
 
 **Step by step (bar labels = open time):**
 | Time (AZ) | What price did (completed bars only) | Should have said | Engine 3 live said | Engine 22 live |
 |---|---|---|---|---|
-| before ~07:00 | 4 rejected 10m midline wicks; wave B pushing into the zone | WATCH → SIREN (P1 forming) | data check | data check |
-| ~07:00–07:10 | 7,438 high in; price holds below the midline | **SHORT A++** (P1), entry 2nd red candle after the rejection, stop 7,440.25 (only if Engine 22 was calling B ending; see hindsight note) | SHORT ~07:16 (#446, 15:23Z); no approval. Owner: **late** (Q3) | data check |
+| 06:40–07:00 (06:30–06:50 bars complete) | B high 7,438 on the 06:30 bar; midline wicks rejected on light volume | WATCH → SIREN (P1 forming) | data check | data check |
+| 07:00 (07:00 bar opens) | 2nd candle down after the B high; price holding below the midline | **SHORT A++** (P1), entry at the 07:00 bar open, stop 7,440.25 (Engine 22 live state: see hindsight note) | SHORT ~07:16 (#446, 15:23Z); no approval. Owner: **late** (Q3) | data check |
 | 07:10–07:30 | Wave C down to ~7,397 | hold the view | data check | data check |
 | 07:50 (07:40 bar completes) | one large green 10m bar ~7,397 → ~7,428, fast back to the defended level | WATCH (P2 forming); not strength | data check | data check |
 | 07:52 (07:50 bar still forming) | wick to 7,438 (B high, midline-rejection area), being rejected | **WATCH / siren, not LONG** | **LONG ~07:52** as a "midline wick" long: wrong either way | data check |
@@ -132,14 +132,14 @@ Engine 3 flipped **6 times** that morning. Engine 4 never confirmed, so no appro
 **Outcomes (scored afterwards; owner read, data check pending):**
 | Entry | Rejection | Entry (owner rule) | Stop | Low after | Move | MFE / MAE (pts, R) | +10 / +30 / +60 min |
 |---|---|---|---|---|---|---|---|
-| Short 1 (P1) | 7,438 B high, ~07:00–07:10 | open of 2nd red candle after the rejection | 7,440.25 | ~7,397 by 07:30 | ~41 pts from the B high 7,438 | data check | data check |
-| Short 2 (P2) | 07:50 bar, completes 08:00 | open of 2nd red candle after 08:00 | 7,440.25 | ~7,398 by 08:20 | ~40 pts from the 7,438 wick | data check | data check |
+| Short 1 (P1) | 7,438 B high, 06:30 bar | open of the 07:00 10m bar (owner Q6) | 7,440.25 | ~7,397 by 07:30 | ~41 pts from the B high 7,438 | data check | data check |
+| Short 2 (P2) | 07:50 bar, completes 08:00 | 2nd candle down: 08:00 or 08:10 open (question 7) | 7,440.25 | ~7,398 by 08:20 | ~40 pts from the 7,438 wick | data check | data check |
 
-**Lesson (owner):** "We missed the first trade short; we'd better not miss the 2nd chance." The first short was **late**; the pullback gave a second chance with more confirmation, an A++ setup (owner, Q3).
+**Lesson (owner):** "We missed the first trade short; we'd better not miss the 2nd chance." The first short (07:00) was the main trade and Engine 3 was **late** (~07:16, no approval); the pullback gave a second chance with more confirmation, an A++ setup (owner, Q3).
 - The second touch of a level that already rejected price (B high + defended midline) is a stronger signal than the first (owner rule, Case 001 example).
 - A fast run back into a defended level is not strength; it is the setup for the retest short (owner rule, Case 001 example).
 
-**Sirens that should have gone off:** P1 siren once the 3rd rejected midline wick completed with wave B pushing into the zone (before ~07:00), subject to the Engine 22 hindsight check; P2 watch at 07:50 (07:40 bar complete) and at 07:52 while the rejection bar formed.
+**Sirens that should have gone off:** P1 siren once the 3rd rejected midline wick completed with wave B pushing into the zone (by 07:00, when the 06:50 bar completed), subject to the Engine 22 hindsight check; P2 watch at 07:50 (07:40 bar complete) and at 07:52 while the rejection bar formed.
 
 **Owner answers (Dec 2, 10:28 AZ, via the Engine 3 Lead):**
 1. Wave A low = the Engine 22 anchor 7,380.50 (same low).
@@ -147,10 +147,15 @@ Engine 3 flipped **6 times** that morning. Engine 4 never confirmed, so no appro
 3. Trade 1 = **late**, not missed. The pullback gave a second chance with more confirmation: an A++ setup.
 4. Entry = the 2nd candle down: score R from the **open of the second red candle after the rejection**, stop 7,440.25.
 
-**Open questions for the owner (after the charts):**
-5. Your TradingView 10m chart puts the B marker on the 07:50 spike (~7,438). Your read says B ended at 7,438 at about 07:00–07:10 and C started there. The ~06:40 bar also reached about 7,438. Which bar ends wave B? (If it's 07:50, the 07:10–07:30 drop was inside B, and P1/P2 change places.)
-6. Short 1: which bar is "the rejection" for the 2nd-red-candle entry? The 07:10 bar (first close back under 7,428.25) or the bar that made the high?
+**Owner answers (Dec 2, 10:51 AZ):**
+5. Wave B ended on the **06:30 10m bar at 7,438**, not at the 07:50 spike. P1 = the 07:00 short is the main trade (Engine 3 late); 07:50 = the P2 second chance retesting the B high.
+6. Short 1 entry = the 2nd candle down = the **07:00 10m bar** (07:00–07:10): enter at its open, stop 7,440.25.
 
-**Chart estimate only (data check decides):** Short 2 on 10m: rejection bar 07:50 (completes 08:00). 1st red = 08:00 bar, 2nd red = 08:10 bar, open ~7,420. With stop 7,440.25, R is about 20 pts. The low ~7,396 at 08:20 makes MFE about 24 pts, about 1.2R, with no visible stop touch.
+**Open question for the owner:**
+7. Short 2, "2nd candle down": for Short 1 the B-high bar (06:30) was green, so the 1st candle down was 06:40 and the 2nd was 07:00. For Short 2 the high bar (07:50) is itself red. Is the 2nd candle down the 08:00 bar (counting 07:50 as the 1st) or the 08:10 bar (2nd red after the rejection bar)?
 
-**Data check after 15:00 AZ (one request at a time, sanitized):** Engine 22 Submicro live state at 07:00–07:10 and at 07:50–08:00; B high time; the 4 midline wicks (times, rounded highs, in prose); both entry candles (time, rounded open); lows at 07:30 and 08:20; MFE/MAE in points and R; +10/+30/+60 min; Engine 3 live and shadow calls per step; Engine 4 states. Open: timeframe of "2nd red candle" (5m or 10m) to be read from the data and confirmed with the owner if unclear.
+**Chart estimates only (data check decides):**
+- Short 1: 07:00 open ~7,432, stop 7,440.25, so R is about 8 pts. Wick above entry about 2 pts. Low ~7,397 by 07:30 gives MFE about 35 pts, about 4R.
+- Short 2: 08:00 open ~7,423 (R about 17, MFE about 27 pts, about 1.6R) or 08:10 open ~7,420 (R about 20, MFE about 24 pts, about 1.2R). No visible stop touch either way.
+
+**Data check after 15:00 AZ (one request at a time, sanitized):** Engine 22 Submicro live state from the 06:30 bar completion to the 07:00 entry and at 07:50–08:00 (including whether the close-above-7,428.25 kill rule fired); B high time (06:30 bar); the 4 midline wicks (times, rounded highs, in prose); both entry candles (time, rounded open); lows at 07:30 and 08:20; MFE/MAE in points and R; +10/+30/+60 min; Engine 3 live and shadow calls per step; Engine 4 states. Open: timeframe of "2nd red candle" (5m or 10m) to be read from the data and confirmed with the owner if unclear.
