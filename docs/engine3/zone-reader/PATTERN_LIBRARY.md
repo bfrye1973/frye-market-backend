@@ -81,7 +81,7 @@ Candidates are watched, not yet patterns: they get recognition rules once a seco
 **Zone-memory-only siren tally (study, mechanical, 10m, live zones):**
 - 7 scorable sirens: 2 won, 5 stopped (case stop, 60 min).
 - **Both wins are in-sample:** the rejection rule was tuned on Case 001, and both wins are from that same day.
-- **Out of sample (Nov 24–27) the mechanical siren is 0 of 5** on the case stop. It is 1 of 5 on the locked Strategy 1 stop (#7, a contested siren that ran 2.34R).
+- **Out of sample (Nov 24–27) the mechanical siren is 0 of 5** on the case stop. On the locked Strategy 1 stop it is 0 of 5 at 60 minutes and 1 of 5 over the whole session (#7, a contested siren that ran 2.34R about 7 hours after entry). A win means MFE ≥ 1R before any stop touch, within the window.
 - Contested midline: 0 of 3 on the case stop.
 - Engine 22 never had a live wave-end call at any of them.
 
@@ -285,7 +285,7 @@ The "P1 target hit?" column is not scored: no target is defined for these setups
 
 **Should have said:** IN ZONE, bottom half, sellers capping the midline, bottom edge holding: NEUTRAL / balance, WATCH both edges. Through the afternoon, as the highs stepped down and the bounces shrank: SIREN on the bottom edge (defenders' direction = sellers). SHORT on the completed break below 7,420.25 (owner break rule: full-body 5m close). No LONGs at the capped midline.
 
-**Study check (mechanical, zone memory only):** the 3rd sellers' midline rejection completed at 11:10 → siren SHORT, entry 11:20 open 7,433.75, stop 7,439.25 (R 5.5). MFE +14.5 (2.6R) and MAE 0.23R in 60 min; +6 / +11 / +6. Engine 3 was NEUTRAL at the siren.
+**Study check (mechanical, zone memory only):** the 3rd sellers' midline rejection completed at 11:10 → siren SHORT, entry 11:20 open 7,433.75, stop 7,439.25 (R 5.5). MFE +14.5 (2.6R) and MAE 0.23R in 60 min; +6 / +11 / +6. Under the live entry definition (the 11:10 open, 7,430.75; R 8.5): MFE +11.5 (1.35R), MAE 4.25 (0.5R). The 11:10 bar then closed ~0.75 above the midline, which would cancel the call under spec rule 20. Engine 3 was NEUTRAL at the siren.
 
 **Outcome:** the balance resolved **down**, in the direction of the sellers who defended the midline all day. Engine 3's 13:37 SHORT was in the right direction but was never confirmed.
 
