@@ -214,22 +214,32 @@ export function evaluateEngine4V7LiveConfirm({
     if (reads.length < config.engine4BarsRequired) out.blockers.push("ENGINE4_NOT_ENOUGH_CONSECUTIVE_COMPLETED_BARS");
     if (out.bars.some((b) => !b.relVolOk)) out.blockers.push("ENGINE4_RELVOL_BELOW_1_0");
     if (out.bars.some((b) => !b.withV7Direction)) out.blockers.push("ENGINE4_BAR_NOT_WITH_V7_DIRECTION");
-    // INTERIM adverse veto (Sentinel #515 drop 3): every completed 5m bar from v7's call evidence
-    // bar to the newest, read against v7's own direction. Unknown call evidence = fail closed.
+    // INTERIM adverse veto (Sentinel #515 drop 3; pending the owner's OK): every completed 5m bar that
+    // OPENS at or after v7's call-evidence close (Sentinel #518 finding 1: never the bar before it, also
+    // when 1m evidence is not on a 5m boundary), read against v7's own direction. Unknown call evidence or
+    // a missing bar in the window = not verified = blocked, with a health warning (finding 2).
     if (config.engine4AdverseVetoInterim !== false) {
-      out.adverse = { interim: true, scannedBars: 0, adverseBars: [] };
+      out.adverse = { interim: true, scannedBars: 0, expectedBars: 0, missingBars: 0, adverseBars: [] };
       const evMs = Date.parse(v7Call?.evidenceBarCloseAt ?? "");
       if (!Number.isFinite(evMs)) out.blockers.push("ENGINE4_ADVERSE_SCAN_NO_CALL_EVIDENCE");
       else {
         const lastEnd = latestStart + 300, maxN = config.engine4AdverseMaxBars ?? 24;
-        let endSec = Math.max(Math.floor(evMs / 1000 / 300) * 300, lastEnd - (maxN - 1) * 300);
+        const firstStart = Math.ceil(evMs / 1000 / 300) * 300;
+        out.adverse.firstBarStart = new Date(firstStart * 1000).toISOString();
+        let endSec = Math.max(firstStart + 300, lastEnd - (maxN - 1) * 300);
+        out.adverse.truncated = endSec > firstStart + 300;
         for (; endSec <= lastEnd; endSec += 300) {
+          out.adverse.expectedBars += 1;
           const r = endSec === lastEnd ? latest : readEndingAt(endSec);
-          if (!r) continue;
+          if (!r) { out.adverse.missingBars += 1; continue; }
           out.adverse.scannedBars += 1;
           if (r.participationState === "ADVERSE") out.adverse.adverseBars.push({ barStart: new Date(r.evidence.completedBarTime * 1000).toISOString(), relVol: r.evidence.relVol });
         }
         if (out.adverse.adverseBars.length) out.blockers.push("ENGINE4_V2_ADVERSE_SINCE_V7_CALL_INTERIM");
+        if (out.adverse.missingBars) {
+          out.blockers.push("ENGINE4_ADVERSE_SCAN_INCOMPLETE");
+          out.healthWarnings = [...(out.healthWarnings ?? []), "ENGINE4_ADVERSE_SCAN_INCOMPLETE"];
+        }
       }
     }
     out.confirmed = out.blockers.length === 0;
@@ -330,9 +340,10 @@ export function evaluateEngine3V7LiveGate({
     if (c26.setupClass !== config.requiredSetupClass) gate.blockers.push("SETUP_CLASS_MISMATCH");
     if (c26.identitySetupKey !== config.requiredSetupClass) gate.blockers.push("IDENTITY_SETUP_KEY_MISMATCH");
     if (!String(c26.candidateIdentityVersion ?? "").startsWith(config.requiredIdentityVersionPrefix)) gate.blockers.push("CANDIDATE_IDENTITY_VERSION_INCOMPATIBLE");
-    for (const code of ["ENGINE4_V2_ADVERSE_SINCE_V7_CALL_INTERIM", "ENGINE4_ADVERSE_SCAN_NO_CALL_EVIDENCE"]) {
+    for (const code of ["ENGINE4_V2_ADVERSE_SINCE_V7_CALL_INTERIM", "ENGINE4_ADVERSE_SCAN_NO_CALL_EVIDENCE", "ENGINE4_ADVERSE_SCAN_INCOMPLETE"]) {
       if (Array.isArray(engine4Confirm?.blockers) && engine4Confirm.blockers.includes(code)) gate.blockers.push(code);
     }
+    if (Array.isArray(engine4Confirm?.healthWarnings)) gate.healthWarnings.push(...engine4Confirm.healthWarnings);
     if (!engine4Confirm || engine4Confirm.confirmed !== true) {
       gate.blockers.push("ENGINE4_V7_LIVE_NOT_CONFIRMED");
     } else if (engine4Confirm.direction !== dir) {

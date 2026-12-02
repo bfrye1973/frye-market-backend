@@ -110,3 +110,47 @@ test("flag OFF: Engine 6 permission is the same object whatever the new blockers
     assert.equal(JSON.stringify(b), snapshot);
   }
 });
+
+// ---- Sentinel #518 review fixes (synthetic 5m bars; AZ = UTC-7) ----
+import { evaluateEngine4V7LiveConfirm, evaluateEngine3V7LiveGate } from "../logic/engine6/engine3V7LiveGate.js";
+const AZ10 = Date.parse("2026-11-05T17:00:00Z"); // 10:00 AZ
+function fiveMinBars({ drop = [] } = {}) {
+  const out = [];
+  for (let i = -30; i < 0; i++) out.push({ time: AZ10 / 1000 + i * 300, open: 7000, high: 7001, low: 6999, close: 7000 + (i % 2 ? 0.25 : -0.25), volume: 100 });
+  out.push({ time: AZ10 / 1000, open: 7000, high: 7000.5, low: 6990, close: 6990.5, volume: 300 });       // 10:00-10:05 heavy push DOWN into the zone
+  out.push({ time: AZ10 / 1000 + 300, open: 6990.5, high: 6996.5, low: 6990, close: 6996, volume: 150 });  // 10:05 up
+  out.push({ time: AZ10 / 1000 + 600, open: 6996, high: 7002.5, low: 6995.5, close: 7002, volume: 150 });  // 10:10 up
+  return out.filter((b) => !drop.includes(b.time));
+}
+const confirmAt = (bars, evidenceAz, now = AZ10 + 15 * M + 30000) => evaluateEngine4V7LiveConfirm({
+  engine4V2InProcess: buildEngine4V2Shadow({ bars5m: bars, evaluationTimeMs: now, direction: "NEUTRAL", candidateId: "C1", zoneId: "Z1" }),
+  bars5m: bars, evaluationTimeMs: now, direction: "LONG", candidateId: "C1", zoneId: "Z1",
+  v7Call: { evidenceBarCloseAt: new Date(evidenceAz).toISOString(), evidenceTf: "1m" } });
+
+test("Sentinel #518 finding 1: evidence at 10:07 (not on a 5m boundary): the adverse 10:00-10:05 bar before it never vetoes", () => {
+  const c = confirmAt(fiveMinBars(), AZ10 + 7 * M);
+  assert.equal(c.adverse.firstBarStart, new Date(AZ10 + 10 * M).toISOString(), "the first bar that opens at/after 10:07 is the 10:10 bar");
+  assert.deepEqual(c.adverse.adverseBars, []);
+  assert.ok(!c.blockers.includes("ENGINE4_V2_ADVERSE_SINCE_V7_CALL_INTERIM"), String(c.blockers));
+  assert.equal(c.confirmed, true, String(c.blockers));
+  // Evidence at 10:00: the 10:00-10:05 bar opens at the evidence close, so it is scanned and vetoes.
+  const v = confirmAt(fiveMinBars(), AZ10);
+  assert.ok(v.blockers.includes("ENGINE4_V2_ADVERSE_SINCE_V7_CALL_INTERIM"));
+  assert.equal(v.confirmed, false);
+});
+
+test("Sentinel #518 finding 2: a missing 5m bar in the scan window = not verified: blocked + health warning", () => {
+  const bars = fiveMinBars();
+  // Evidence 09:50; drop the 09:55 bar (inside the window), keep the newest two so Engine 4 itself still confirms.
+  const gap = fiveMinBars({ drop: [AZ10 / 1000 - 300] });
+  const c = confirmAt(gap, AZ10 - 10 * M);
+  assert.equal(c.adverse.missingBars, 1, JSON.stringify(c.adverse));
+  assert.ok(c.blockers.includes("ENGINE4_ADVERSE_SCAN_INCOMPLETE"));
+  assert.ok(c.healthWarnings.includes("ENGINE4_ADVERSE_SCAN_INCOMPLETE"));
+  assert.equal(c.confirmed, false);
+  const g = evaluateEngine3V7LiveGate({ v7: { ...good, health: { ok: true } }, engine4Confirm: { ...c, direction: good.direction }, engine26LocationCandidate: CAND, evaluationTimeMs: good.now });
+  assert.ok(g.blockers.includes("ENGINE4_ADVERSE_SCAN_INCOMPLETE")); assert.ok(g.healthWarnings.includes("ENGINE4_ADVERSE_SCAN_INCOMPLETE"));
+  assert.equal(g.approved, false);
+  // Same window with no gap: verified.
+  assert.equal(confirmAt(bars, AZ10 - 10 * M).adverse.missingBars, 0);
+});
