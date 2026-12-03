@@ -17,7 +17,7 @@ test("Micro negotiated-midline A++ confluence is assembled after Engine22/26 and
 
   const e26a =
     source.indexOf(
-      "const engine26A = buildEngine26A({"
+      "const engine26A = engine26ABuilder({"
     );
 
   const permission =

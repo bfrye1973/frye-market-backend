@@ -1,0 +1,7 @@
+# Synthetic zones for Engine 26A location v3 tests (not owner zones).
+7000.00-7060.00 | NEG 7010.00-7053.25
+                | NEG 7095.00-7120.00
+                | NEG 7095.00-7120.00
+                | NEG 7200.00-7206.00
+                | NEG 7300.00-7340.00
+                | NEG 7320.00-7360.00

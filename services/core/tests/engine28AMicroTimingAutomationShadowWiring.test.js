@@ -17,7 +17,7 @@ test("Engine28A Micro acceptance telemetry is assembled after canonical Strategy
 
   const e26a =
     source.indexOf(
-      "const engine26A = buildEngine26A({"
+      "const engine26A = engine26ABuilder({"
     );
 
   const e3 =

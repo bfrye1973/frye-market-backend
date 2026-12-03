@@ -17,7 +17,7 @@ test("Engine26 Micro timing shadow is assembled only after canonical Engine26/En
 
   const engine26ABuild =
     source.indexOf(
-      "const engine26A = buildEngine26A({"
+      "const engine26A = engine26ABuilder({"
     );
 
   const finalPermission =
