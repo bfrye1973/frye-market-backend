@@ -37,8 +37,9 @@ import {
 
 export const ENGINE26_LOCATION_V3_VERSION = "engine26.location.v3";
 
-// Owner decision pending (Dec 2): count a wick only if the 10m bar CLOSED in
-// the zone or approach buffer. Default false = any wick counts.
+// Owner LOCKED Dec 3 11:36 AZ: a completed 10m wick that reaches the zone or
+// approach buffer notifies Engines 3/4 to start watching; the bar does NOT
+// need to close in the band. Keep false.
 export const ENGINE26_LOCATION_V3_WICK_REQUIRES_CLOSE_IN_BAND = false;
 
 const TEN_MINUTES_MS = 10 * 60 * 1000;
