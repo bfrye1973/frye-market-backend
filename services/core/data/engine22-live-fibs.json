@@ -1,0 +1,20 @@
+{
+  "note": "Engine 22 LIVE fibs for the Engine 18 confluence scorecard. Update this file when the count changes (commit to main; the backend re-reads it from GitHub every 5 min, no redeploy). Point-in-time: each cluster stores the asOf it used. Fields: maps[].levels[] = {ratio, price, label?}. Contract basis: ESZ6.",
+  "asOf": "2026-12-03T23:15:00Z",
+  "contract": "ESZ6",
+  "source": "Engine 22 Submicro read (owner chat, Dec 3)",
+  "maps": [
+    {
+      "id": "SUBMICRO_W2_RETRACE_20261203",
+      "degree": "Submicro",
+      "label": "W(2) retrace of W(1) 7318.00-7432.00",
+      "levels": [
+        {"ratio": 0.236, "price": 7405.00},
+        {"ratio": 0.382, "price": 7388.50},
+        {"ratio": 0.5, "price": 7375.00},
+        {"ratio": 0.618, "price": 7361.50},
+        {"ratio": 0.786, "price": 7342.50}
+      ]
+    }
+  ]
+}
