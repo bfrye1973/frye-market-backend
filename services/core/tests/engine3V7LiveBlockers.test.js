@@ -8,9 +8,12 @@ import assert from "node:assert/strict";
 import * as F from "./engine3V7.fixtures.js";
 import { buildEngine4V2Shadow } from "../logic/engine4/v2/buildEngine4V2Shadow.js";
 import {
-  ENGINE3_V7_LIVE_CONFIG, ENGINE3_V7_LIVE_FLAG, ENGINE3_V7_LIVE_PROVENANCE, buildEngine3V7LiveGateForCycle, selectEngine6PaperPermission,
+  ENGINE3_V7_LIVE_CONFIG as LIVE_CONFIG_DEFAULT, ENGINE3_V7_LIVE_FLAG, ENGINE3_V7_LIVE_PROVENANCE, buildEngine3V7LiveGateForCycle, selectEngine6PaperPermission,
 } from "../logic/engine6/engine3V7LiveGate.js";
 
+// These tests cover the legacy v2 stand-in Engine 4 check (still selectable with
+// engine4Source: "v2_stand_in"). The live default is now Engine 4 v8: tests/engine4V8.test.js.
+const ENGINE3_V7_LIVE_CONFIG = Object.freeze({ ...LIVE_CONFIG_DEFAULT, engine4Source: "v2_stand_in" });
 const { az, M } = F;
 const SID = "intraday_scalp@10m";
 const ON = { [ENGINE3_V7_LIVE_FLAG]: "yes" };
@@ -28,7 +31,7 @@ const confluenceAt = (rec, b5) => {
   const { k, hhmm, now, ...v7 } = rec;
   return { context: { reaction: { engine3V7: v7 }, volume: { engine4V2Shadow: buildEngine4V2Shadow({ bars5m: b5, evaluationTimeMs: now, direction: "NEUTRAL", candidateId: "C1", zoneId: "Z1" }) } } };
 };
-const gateAt = (rec, b5, cand = CAND) => buildEngine3V7LiveGateForCycle({ confluence: confluenceAt(rec, b5), bars5m: b5, evaluationTimeMs: rec.now, engine26LocationCandidate: cand });
+const gateAt = (rec, b5, cand = CAND) => buildEngine3V7LiveGateForCycle({ confluence: confluenceAt(rec, b5), bars5m: b5, evaluationTimeMs: rec.now, engine26LocationCandidate: cand, config: ENGINE3_V7_LIVE_CONFIG });
 const base = () => ({ active: true, mode: "PAPER_ONLY", laneId: "minute", decision: "PAPER_STAND_DOWN", allowed: false, symbol: "ES", strategyId: SID,
   engine15FastLaneExcluded: true, targetPoints: 10, direction: "NONE", candidateId: "C1", zoneId: "Z1", blockers: ["ENGINE3_STRATEGY1_NOT_QUALIFIED"],
   strategy1Phase4Contract: { invalidation: { candidateInvalidated: false, locationInvalidated: false } }, realExecutionAllowed: false, executable: false });
