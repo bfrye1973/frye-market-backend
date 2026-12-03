@@ -9,6 +9,7 @@
 
 export const DEFAULT_PARAMS=Object.freeze({
  tick:0.25,approachPts:5,      // within this distance = APPROACHING
+ approachClearPts:10,          // Dec 3: an APPROACHING event that moves this far away on the original side clears (LEFT)
  reclaimHoldSec:60,            // close back on the original side, then no trade beyond for N s
  acceptanceSec:300,            // continuous time beyond the level (no reclaim) = ACCEPTED_BEYOND
  maxEventSec:3*3600,           // give up tracking after this long
@@ -85,7 +86,11 @@ export function createLevelEventDetector(params={}){
     }
     if(b.t-ev.history[0].t>P.maxEventSec&&!ev.classification){ev.closed=true;transition(ev,'EXPIRED',b);continue}
     const st=ev.state;
-    if(st==='APPROACHING'){addFlow(ev.flow.approach,b);
+    if(st==='APPROACHING'){
+     // Dec 3 fix: price walked away without touching -> the approach is over (unclassified, not a sweep/poke).
+     const away=ev.side==='SUPPORT'?b.l-ev.level:ev.level-b.h;
+     if(away>P.approachClearPts){ev.closed=true;transition(ev,'LEFT',b,{distancePts:away});lv.ev=null;lv.awaitLeave=false;continue}
+     addFlow(ev.flow.approach,b);
      if(beyond(ev,extreme(ev,b))){ev.firstBeyondT=b.t;ev.beyondSinceT=back(ev,b.c)?null:b.t;
       ev.penetration=Math.abs(extreme(ev,b)-ev.level);ev.extremeT=b.t;addFlow(ev.flow.beyond,b);
       transition(ev,'PENETRATED',b,{penetrationPts:ev.penetration,approachFlow:flowOut(ev.flow.approach)})}

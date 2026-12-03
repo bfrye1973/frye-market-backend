@@ -26,31 +26,49 @@ const r2=x=>Math.round(x*100)/100;
 const median=a=>{const v=a.filter(x=>x>0).sort((x,y)=>x-y);if(!v.length)return 0;const k=v.length>>1;return v.length%2?v[k]:(v[k-1]+v[k])/2};
 
 export function createSessionProfile(params={}){
- const P={...PROFILE_DEFAULTS,...params};
- let start=null;const bins=new Map();let exactVol=0,approxVol=0,trades=0,approxMinutes=0;
+ const P={...PROFILE_DEFAULTS,keepSessions:3,...params};
+ // Dec 3: keep the last `keepSessions` sessions (each its own bins) so a 3-day profile can be built.
+ // `snapshot()` = current session only (unchanged); `snapshot({sessions:3})` = merged last 3 sessions.
+ const sessions=new Map(); // sessionStart -> {bins:Map, exactVol, approxVol, trades, approxMinutes}
+ let start=null;
  const key=p=>Math.round(Math.floor(p/P.binPts+1e-9)*P.binPts*100)/100;
- const bin=k=>{let b=bins.get(k);if(!b){b={volume:0,buy:0,sell:0,approx:0};bins.set(k,b)}return b};
- function roll(ss){if(start===null||ss>start){start=ss;bins.clear();exactVol=approxVol=trades=approxMinutes=0;return true}return ss===start}
+ const newSess=()=>({bins:new Map(),exactVol:0,approxVol:0,trades:0,approxMinutes:0});
+ const bin=(S,k)=>{let b=S.bins.get(k);if(!b){b={volume:0,buy:0,sell:0,approx:0};S.bins.set(k,b)}return b};
+ // Returns the session record for ss, or null if ss is older than the oldest kept session.
+ function sessFor(ss){
+  if(sessions.has(ss))return sessions.get(ss);
+  if(start!==null&&ss<start){const oldest=Math.min(...sessions.keys());if(sessions.size>=P.keepSessions&&ss<oldest)return null}
+  const S=newSess();sessions.set(ss,S);if(start===null||ss>start)start=ss;
+  while(sessions.size>P.keepSessions)sessions.delete(Math.min(...sessions.keys()));
+  return sessions.has(ss)?S:null;
+ }
  return {
   // tsSec: trade time (Unix s). side: 'B' (buyer aggressor) | 'S' (seller) | null.
   addTrade({tsSec,price,size,side}){
    if(!Number.isFinite(tsSec)||!Number.isFinite(price)||!Number.isFinite(size)||size<=0)return false;
-   if(!roll(sessionStartFor(tsSec)))return false;
-   const b=bin(key(price));b.volume+=size;if(side==='B')b.buy+=size;else if(side==='S')b.sell+=size;
-   exactVol+=size;trades++;return true;
+   const S=sessFor(sessionStartFor(tsSec));if(!S)return false;
+   const b=bin(S,key(price));b.volume+=size;if(side==='B')b.buy+=size;else if(side==='S')b.sell+=size;
+   S.exactVol+=size;S.trades++;return true;
   },
   // Warm-start minute {t,o,h,l,c,v,buyAtAsk,sellAtBid}: volume spread evenly over [l, h] bins (approximate).
   addMinuteApprox(m){
    if(!m||!Number.isFinite(m.t)||!Number.isFinite(m.v)||m.v<=0||!Number.isFinite(m.h)||!Number.isFinite(m.l))return false;
-   if(!roll(sessionStartFor(m.t)))return false;
+   const S=sessFor(sessionStartFor(m.t));if(!S)return false;
    const lo=key(m.l),hi=key(m.h);const n=Math.max(1,Math.round((hi-lo)/P.binPts)+1);
    const per=m.v/n,bf=Number.isFinite(m.buyAtAsk)?m.buyAtAsk/m.v:0,sf=Number.isFinite(m.sellAtBid)?m.sellAtBid/m.v:0;
-   for(let i=0;i<n;i++){const b=bin(key(lo+i*P.binPts));b.volume+=per;b.buy+=per*bf;b.sell+=per*sf;b.approx+=per}
-   approxVol+=m.v;approxMinutes++;return true;
+   for(let i=0;i<n;i++){const b=bin(S,key(lo+i*P.binPts));b.volume+=per;b.buy+=per*bf;b.sell+=per*sf;b.approx+=per}
+   S.approxVol+=m.v;S.approxMinutes++;return true;
   },
   sessionStart:()=>start,
-  snapshot({contract=null}={}){
+  sessionStarts:()=>[...sessions.keys()].sort((a,b)=>a-b),
+  snapshot({contract=null,sessions:nSess=1}={}){
+   const keys=[...sessions.keys()].sort((a,b)=>b-a).slice(0,Math.max(1,nSess));
+   if(!keys.length)return null;
+   const bins=new Map();let exactVol=0,approxVol=0,trades=0,approxMinutes=0;
+   for(const k of keys){const S=sessions.get(k);exactVol+=S.exactVol;approxVol+=S.approxVol;trades+=S.trades;approxMinutes+=S.approxMinutes;
+    for(const [p,b] of S.bins){const x=bins.get(p)||{volume:0,buy:0,sell:0,approx:0};x.volume+=b.volume;x.buy+=b.buy;x.sell+=b.sell;x.approx+=b.approx;bins.set(p,x)}}
    if(!bins.size)return null;
+   const fromStart=Math.min(...keys);
    let step=P.binPts;let rows=[...bins.entries()].map(([price,b])=>({price,...b})).sort((a,b)=>a.price-b.price);
    // Bound the payload: merge adjacent bins (2x step) until within maxBins.
    while(rows.length>P.maxBins){step*=2;const m=new Map();
@@ -76,6 +94,8 @@ export function createSessionProfile(params={}){
     if(thin){run??={lo:r.price,hi:r2(r.price+step),n:0};run.hi=r2(r.price+step);run.n++}
     else{if(run&&run.n>=P.pocketMinBins)airPockets.push({lo:run.lo,hi:run.hi});run=null}});
    return {schema:'engine18.sessionProfile.v1',contract,sessionStart:start,
+    window:nSess>1?`${keys.length}-session`:'session',label:nSess>1?`${nSess}-day`:'session',sessionsIncluded:keys.length,
+    fromSessionStart:fromStart,
     sessionStartMst:new Date((start-7*3600)*1000).toISOString().slice(0,16).replace('T',' '),
     binPts:step,bins:rows.map(r=>({price:r.price,volume:Math.round(r.volume),buyAtAsk:Math.round(r.buy),sellAtBid:Math.round(r.sell)})),
     poc:rows[pi].price,vah:r2(rows[hi].price+step),val:rows[lo].price,valueAreaPct:P.valueAreaPct,

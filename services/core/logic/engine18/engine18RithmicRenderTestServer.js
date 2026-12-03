@@ -67,7 +67,10 @@ app.listen(port,host,()=>{
    console.log('ENGINE18_LIVE_STATUS '+JSON.stringify({phase:h.phase,connected:h.connected,subscribed:h.subscribed,trades:h.trades,
     reconnects:h.reconnects,forcedLogouts:h.forcedLogouts,lastStop:h.lastStopReason,warm:h.warmStart,
     snapshotTime:s?.time??null,price:s?.price??null,lines:(s?.lines||[]).map(l=>l.side+' '+l.price+' '+(l.state||'')+(l.sweepsCounted!=null?' sweeps='+l.sweepsCounted+' pokes='+l.pokes:'')+(l.underTest?' UNDER_TEST':'')+' exOZ='+l.strengthExOwnerZone),
-    profile:s?.profile?{poc:s.profile.poc,vah:s.profile.vah,val:s.profile.val,bins:s.profile.bins.length,binPts:s.profile.binPts,approxShare:s.profile.approxShare}:null,
+    session:s?.session?{start:s.session.start,startMst:s.session.startMst,sessionsSeen:s.session.sessionsSeen,minutes:s.session.minutes}:null,
+    profile:s?.profile?{poc:s.profile.poc,vah:s.profile.vah,val:s.profile.val,bins:s.profile.bins.length,binPts:s.profile.binPts,approxShare:s.profile.approxShare,sessionStart:s.profile.sessionStart}:null,
+    profile3d:s?.profile3d?{poc:s.profile3d.poc,vah:s.profile3d.vah,val:s.profile3d.val,sessions:s.profile3d.sessionsIncluded}:null,
+    watchLines:(s?.watchLines||[]).map(w=>w.label),priorSessionLines:(s?.lines||[]).filter(l=>l.priorSession).map(l=>l.price),
     read:s?.currentRead?.type??null,watched:(s?.watchedLevels||[]).map(w=>w.id+' '+w.price+' '+w.state+' sweeps='+w.sweepCount+' pokes='+(w.pokeCount??0)+' vote='+(w.vote??'-')+(w.voteWarnings?.length?'/'+w.voteWarnings.join('+'):'')),
     votes:(s?.votes||[]).map(v=>v.kind[0]+':'+v.price+'='+v.vote+(v.warnings?.length?'/'+v.warnings.join('+'):'')),builder:h.worker?.builder}))};
   setTimeout(statusLine,90000).unref?.();setInterval(statusLine,300000).unref?.();

@@ -65,7 +65,8 @@ test('live session: warm start first (sequential), then ticker; trades reach the
  const historyReplay=async({env})=>{order.push('HISTORY');
   assert.equal(env.RITHMIC_PAPER_HISTORY_BAR,'MINUTE');assert.equal(env.RITHMIC_PAPER_HISTORY_ENABLED,'YES');
   const s=Number(env.RITHMIC_PAPER_HISTORY_START),e=Number(env.RITHMIC_PAPER_HISTORY_END);
-  assert.equal(s,Date.UTC(2026,10,29,23,0)/1000);assert.equal(e,Math.floor(now/60000)*60);
+  // Dec 3: warm start covers the last 3 sessions (current open minus 2 days)
+  assert.equal(s,Date.UTC(2026,10,29,23,0)/1000-2*86400);assert.equal(e,Math.floor(now/60000)*60);
   return {stopReason:'REPLAY_COMPLETE',minutes:[{t:e-120,o:1,h:2,l:1,c:2,v:5,sellAtBid:2,buyAtAsk:3},{t:e-60,o:2,h:3,l:2,c:3,v:5,sellAtBid:2,buyAtAsk:3},{t:e,o:3,h:3,l:3,c:3,v:1,sellAtBid:0,buyAtAsk:1}]}};
  let stopSess;
  const sess=createLiveSession({env:ENV,WebSocketImpl:FakeWS,historyReplay,now:()=>now,

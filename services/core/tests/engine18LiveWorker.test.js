@@ -101,3 +101,30 @@ test('runner + endpoint: OFF by default (404), GET only, warming-up then live sn
  assert.equal(body.status,'LIVE');assert.equal(body.snapshot.schema,'engine18.live.v2');assert.equal(body.health.messages,3);
  r.stop();assert.equal(tickFn,null);
 });
+
+// ---- Dec 3: session rollover, prior-session labels, WATCH lines ----
+test('session rollover is time-based: rolls at the 16:00 MST open with NO gap, and across two halts with gaps',()=>{
+ const open1=Date.UTC(2026,10,30,23,0)/1000; // Mon Nov 30 16:00 MST = 23:00Z (17:00 Chicago)
+ const core=createLiveCore({profileMinMinutes:5});
+ const bar=(t,p)=>({t,o:p,h:p+1,l:p-1,c:p,v:100,sellAtBid:50,buyAtAsk:50});
+ // continuous minutes 22:50Z..23:10Z (no halt gap): must still roll at 23:00Z
+ for(let t=open1-600;t<open1+600;t+=60)core.onMinute(bar(t,7400));
+ let s=core.snapshot();assert.equal(s.session.start,open1);assert.equal(s.session.sessionsSeen,2);
+ // daily halt 22:00-23:00Z next day (gap), then open
+ const open2=open1+86400;for(let t=open2-7200;t<open2-3600;t+=60)core.onMinute(bar(t,7410));
+ for(let t=open2;t<open2+600;t+=60)core.onMinute(bar(t,7420));
+ s=core.snapshot();assert.equal(s.session.start,open2);assert.equal(s.session.sessionsSeen,3);
+ assert.equal(s.session.minutes,10,'session minutes reset at the open');
+});
+
+test('WATCH lines: nearest owner zone edge below/above price when no drawn line on that side; never proof',()=>{
+ const zones=parseOwnerZones('| NEG 7325.25-7378.50\n| NEG 7159.25-7205.75\n| NEG 7420.25-7445.25');
+ const core=createLiveCore({profileMinMinutes:5,ownerZones:zones});
+ const t0=Date.UTC(2026,11,3,12,0)/1000;
+ for(let i=0;i<40;i++){const p=7324+(i%2)*0.25;core.onMinute({t:t0+i*60,o:p,h:p+0.5,l:p-0.5,c:p,v:100,sellAtBid:60,buyAtAsk:40})}
+ const s=core.snapshot();const below=s.watchLines.find(w=>w.side==='BUY');
+ assert.ok(below,'a WATCH line below price');assert.equal(below.price,7205.75);assert.equal(below.edge,'top');
+ assert.equal(below.countsAsProof,false);assert.match(below.label,/^WATCH 7205.75 · zone top · untested$/);
+ const above=s.watchLines.find(w=>w.side==='SELL');
+ if(!s.lines.some(l=>l.price>s.price)){assert.ok(above);assert.equal(above.price,7325.25)}
+});

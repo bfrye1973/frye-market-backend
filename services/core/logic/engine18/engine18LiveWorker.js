@@ -20,7 +20,7 @@
 import {createFlowReader} from './engine18FlowReader.js';
 import {createLevelEventDetector} from './engine18LevelEventDetector.js';
 import {createWatchedLevels} from './engine18WatchedLevels.js';
-import {createSessionProfile} from './engine18SessionProfile.js';
+import {createSessionProfile,sessionStartFor} from './engine18SessionProfile.js';
 import {levelVote,BREAK_RULE_TEXT} from './engine18BreakRule.js';
 import {createZoneWatcher,zoneRecordRows} from './engine18ZoneWatcher.js';
 import {createLiquidityMap,referenceCandidates,profileCandidates,provenCandidates,sweepCandidates,
@@ -99,6 +99,7 @@ export function createLiveCore(params={}){
  const det=createLevelEventDetector({reclaimHoldSec:60});
  const armed=new Set();let sweepSince=-Infinity;
  let session=[],rth=[],sessionOpen=null,prevMinute=null,zonesAdded=false,lastProfile=null;
+ let sessionId=null,sessionCount=0; // CME Globex session (17:00 Chicago open) of the current session
  let priorDay=params.priorDay&&Number.isFinite(params.priorDay.high)&&Number.isFinite(params.priorDay.low)?{...params.priorDay}:null;
  const minutes=[];const recentReads=[];const levelLog=new Map();const bodyBeyond=new Map();
  const checkpoints=[];let last=null;let lastEval=null;
@@ -121,7 +122,13 @@ export function createLiveCore(params={}){
  function onMinute(m){
   for(const k of ['t','o','h','l','c','v','sellAtBid','buyAtAsk'])if(!Number.isFinite(m[k]))throw Error('bad minute field '+k);
   if(prevMinute&&m.t<=prevMinute.t)throw Error('minutes must be strictly increasing');
-  if(P.profileSession==='SESSION'&&prevMinute&&m.t-prevMinute.t>=P.sessionGapMin*60){newSession(m);watched.newSession();zoneWatcher?.newSession()}
+  // Session rollover (Dec 3 fix): TIME-based on the CME Globex open (17:00 Chicago = 16:00 MST), so a worker that
+  // stays connected across the daily halt still rolls. A long gap (>= sessionGapMin) also rolls (legacy rule).
+  const sid=sessionStartFor(m.t);
+  const timeRoll=sessionId!==null&&sid!==sessionId;
+  const gapRoll=P.profileSession==='SESSION'&&prevMinute&&m.t-prevMinute.t>=P.sessionGapMin*60;
+  if(sessionId===null){sessionId=sid;sessionCount=1}
+  else if(timeRoll||gapRoll){newSession(m);watched.newSession();zoneWatcher?.newSession();if(timeRoll){sessionId=sid;sessionCount++}}
   prevMinute=m;minutes.push(m);if(minutes.length>600)minutes.shift();
   const snap=reader.onMinute(m);
   watched.onMinute(m);
@@ -189,7 +196,10 @@ export function createLiveCore(params={}){
    ...(h.penetrationPts!=null?{penetrationPts:h.penetrationPts}:{}),...(h.touches!=null?{touches:h.touches}:{})}));
   const near2=det.events().filter(e=>e.classification==='SWEEP_RECLAIMED'&&Math.abs(e.level-d.price)<=2);
   const sweepsCounted=near2.filter(e=>e.counted!==false).length,pokes=near2.filter(e=>e.counted===false).length;
+  const proofT=d.lastProofT??d.evidence.PROVEN?.lastT??null;
+  const priorSession=sessionId!==null&&proofT!=null&&proofT<=sessionId;
   return {id:d.id,side:d.side,price:d.price,strength:d.strength,distancePts:Math.round(dist*100)/100,
+   priorSession,...(priorSession?{priorSessionNote:'PRIOR SESSION: proof is from an earlier session'}:{}),
    independentSourceTypes:d.independentSourceTypes,strengthExOwnerZone:d.strengthExOwnerZone,
    underTest:!!d.underTest,firstSeenT:d.firstSeenT??null,lastProofT:d.lastProofT??null,
    homeSide,vote:vote.vote,voteWarnings:vote.warnings,voteEvidence:vote.evidence,
@@ -203,7 +213,7 @@ export function createLiveCore(params={}){
    ownerBreakRule:P.ownerBreakRule?{fullBodyCloseBeyondAt:lastBody?mst(lastBody):null,
     sinceLastProof:lastBody!=null&&(provenT==null||lastBody+60>provenT)}:null,
    invalidation,
-   title:`${d.side} ${d.price}: ${d.sourceTypes.join(' + ')}${d.state?` · ${d.state}`:''}`};
+   title:`${d.side} ${d.price}: ${d.sourceTypes.join(' + ')}${d.state?` · ${d.state}`:''}${priorSession?' · PRIOR SESSION':''}`};
  }
  function trend(){
   const w=minutes.slice(-15);if(w.length<15)return {lows:'NOT_ENOUGH_DATA',highs:'NOT_ENOUGH_DATA'};
@@ -211,6 +221,24 @@ export function createLiveCore(params={}){
   const lows=blocks.map(b=>Math.min(...b.map(x=>x.l))),highs=blocks.map(b=>Math.max(...b.map(x=>x.h)));
   const dir=a=>a[0]<a[1]&&a[1]<a[2]?'RISING':a[0]>a[1]&&a[1]>a[2]?'FALLING':'MIXED';
   return {lows:dir(lows),highs:dir(highs),lowsByBlock:lows,highsByBlock:highs};
+ }
+ // WATCH lines (Dec 3, owner): when no drawn map line exists on a side of price, show the nearest owner zone
+ // edge on that side as an untested WATCH line. Not proof; not counted anywhere.
+ function watchLines(ev,price){
+  const out=[];const drawn=ev?ev.drawn:[];
+  const edges=[];for(const z of ownerZones){edges.push({price:z.lo,edge:'bottom',z});edges.push({price:z.hi,edge:'top',z})}
+  const seen=new Set();
+  for(const side of ['BELOW','ABOVE']){
+   const has=drawn.some(d=>side==='BELOW'?d.price<price:d.price>price);
+   if(has)continue;
+   const cands=edges.filter(e=>side==='BELOW'?e.price<price:e.price>price)
+    .sort((a,b)=>side==='BELOW'?b.price-a.price:a.price-b.price);
+   const e=cands.find(x=>!seen.has(x.price));if(!e)continue;seen.add(e.price);
+   out.push({kind:'WATCH',side:side==='BELOW'?'BUY':'SELL',price:e.price,edge:e.edge,zone:`${e.z.kind} ${e.z.lo}-${e.z.hi}`,
+    distancePts:Math.round(Math.abs(e.price-price)*100)/100,untested:true,countsAsProof:false,
+    label:`WATCH ${e.price} · zone ${e.edge} · untested`});
+  }
+  return out;
  }
  function buildSnapshot(m,snap){
   const active=[...recentReads].reverse();
@@ -226,6 +254,7 @@ export function createLiveCore(params={}){
     activeReads:active.slice(0,6).map(r=>({type:r.type,time:mst(r.t),read:r.read,kind:READ_KIND[r.type]?.[0]??'INFO'}))},
    lines:ev?ev.drawn.map(d=>card(d,m)):[],
    watchedLevels:watched.snapshot(),
+   watchLines:watchLines(ev,m.c),
    votes:voteList(ev,m),
    ...(watchedErrors.length?{watchedLevelErrors:watchedErrors}:{}),
    noLineReason:ev?ev.noLineReason:'WARMING_UP',
@@ -235,7 +264,9 @@ export function createLiveCore(params={}){
    trend:trend(),
    airPockets:(lastProfile?.airPockets||[]).map(a=>({lo:a.lo,hi:a.hi})),
    profile:lastProfile?.profile??null,
-   session:{mode:P.profileSession,open:sessionOpen,minutes:(P.profileSession==='RTH'?rth:session).length,priorDay},
+   session:{mode:P.profileSession,open:sessionOpen,minutes:(P.profileSession==='RTH'?rth:session).length,priorDay,
+    start:sessionId,startMst:sessionId!=null?new Date((sessionId-7*3600)*1000).toISOString().slice(0,16).replace('T',' '):null,
+    sessionsSeen:sessionCount},
    rules:{ownerBreakRule:P.ownerBreakRule,breakRule:BREAK_RULE_TEXT,minSources:2,minDistancePts:8,maxPerSide:2,
     stickyUnderTest:'lines already drawn stay through their test; minDistance blocks only new lines; no bumping mid-test',
     vote:'DEFENDED / UNDEFENDED / BROKEN per level; warnings DEFENSE_FAILING (1-min full-body), NO_DEFENSE_READ'},
@@ -271,10 +302,11 @@ export function createLiveWorker(params={}){
   // `zones` = Zone Watcher cards (issue #483); `zoneRecord` = their compact rows for the per-minute level record.
   snapshot:()=>{const s=core.snapshot();if(!s)return s;
    const profile=sp.snapshot({contract:params.contract??null});
+   const profile3d=sp.snapshot({contract:params.contract??null,sessions:3});
    let zones=null,zoneError=null;
    if(core.zoneWatcher){try{zones=core.zoneWatcher.cards({profile,book:params.zoneBook?params.zoneBook():null})}
     catch(e){zoneError=String(e?.message||e).slice(0,160)}}
-   return {...s,mapProfile:s.profile,profile,...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
+   return {...s,mapProfile:s.profile,profile,profile3d,...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
     ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},
   // Owner zones file changed (owner's current file on main): rebuild the core with the new zones and replay
   // this session's minutes. Owner-zone evidence for the replayed minutes therefore uses the new file;
