@@ -159,7 +159,11 @@ const later = (a, b) => (!a ? b : !b ? a : (b.arrayIndex > a.arrayIndex ? b : a)
 // No point match but a near match (same date/time/price, different wave wording) -> mismatch
 //   WAVE_LABEL_DIFFERS and no row (avoids a duplicate); if the status also differs a status row is added.
 // skipped: anchors with timeConflict: true are never synced.
-export function planSheetSync(anchors, {since = null, existingRowsByTab = null, statuses = null} = {}) {
+// ledgerAnchors (sheet-sync-ledger.json `anchors`): {"<anchor id>": [{tab, row, status}]} = a hand-written owner row (no anchor
+// token) that already records this anchor's status (e.g. the 12/03 degree recount rows that supersede older rows). The anchor
+// is skipped only when that row is present in the read, the ledger status equals the anchor's status, and the row's column A
+// starts with the anchor's event date (supersededOn for a SUPERSEDED anchor, else decisionDate).
+export function planSheetSync(anchors, {since = null, existingRowsByTab = null, statuses = null, ledgerAnchors = null} = {}) {
   if (!Array.isArray(anchors)) throw new TypeError("anchors must be an array");
   if (since !== null && !DATE_RE.test(String(since))) throw new RangeError("since must be YYYY-MM-DD");
   const byPoint = new Map(), byNear = new Map(), byId = new Map(), next = new Map(), byRow = new Map();
@@ -199,6 +203,10 @@ export function planSheetSync(anchors, {since = null, existingRowsByTab = null, 
       ? sheetRowStatus(byRow.get(`${l.tab}|${l.row}`)) === anchor.status
       : recordsSupersede(anchor, l, loggedList, present, byRow)));
     if (logged) { skipped.push({anchorId: anchor.id, reason: "LOGGED_IN_SHEET", tab: logged.tab, sheetRow: logged.row}); continue; }
+    const eventDate = String((anchor.status === "SUPERSEDED" ? anchor.supersededOn : null) ?? anchor.decisionDate ?? "");
+    const ledgerHit = (Array.isArray(ledgerAnchors?.[anchor.id]) ? ledgerAnchors[anchor.id] : []).find(l => l && l.status === anchor.status && eventDate
+      && present(l) && String(byRow.get(`${l.tab}|${l.row}`)[0] ?? "").trim().startsWith(eventDate));
+    if (ledgerHit) { skipped.push({anchorId: anchor.id, reason: "LOGGED_IN_SHEET_LEDGER", tab: ledgerHit.tab, sheetRow: ledgerHit.row}); continue; }
     const row = anchorToRow(anchor);
     const ref = later(byPoint.get(pointKey(row.tab, row.values)), byId.get(`${row.tab}|${anchor.id}`));
     if (ref) {
@@ -439,7 +447,7 @@ export function planDecisionAndRuleSync({policyDecisions = [], transitionRules =
 export function buildAppendPlan(doc, {existingRowsByTab, ledger = null, since = null, readCap = DEFAULT_READ_CAP} = {}) {
   const {tabs: existing, rejected} = readExistingTabs(existingRowsByTab, {readCap, rejectEmpty: true});
   const rejectReason = Object.fromEntries(rejected.filter(r => r.tab !== null).map(r => [r.tab, r.reason]));
-  const a = planSheetSync(doc.anchors ?? [], {since, existingRowsByTab: existing});
+  const a = planSheetSync(doc.anchors ?? [], {since, existingRowsByTab: existing, ledgerAnchors: ledger?.anchors ?? null});
   const dr = planDecisionAndRuleSync(doc, {existingRowsByTab: existing, ledger, since});
   const nextRow = Object.fromEntries(Object.entries(existing).map(([tab, e]) => [tab, e.startRow + e.rows.length]));
   // Fail closed: a row for a tab that was not read cannot be deduped, so it is withheld, not appended.

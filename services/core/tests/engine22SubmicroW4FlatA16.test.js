@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE, ANCHOR_SOURCE_FILE, ANCHOR_SOURCE_FALLBACK, FALLBACK_CARD_ANCHORS, w4BRuleError} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {loadPreRecount} from "./fixtures/engine22PreRecount20261203.js";
 import {buildOwnerNov29LowerDegreeResearchV1} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1, validateTransitionRules} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
@@ -17,9 +18,12 @@ import {computeEngine6Permission} from "../logic/engine6Permission.js";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-a16-"));
 const writeTmp = (name, doc) => { const p = path.join(tmp, name); fs.writeFileSync(p, JSON.stringify(doc)); return p; };
-const fileDoc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+// Owner degree recount 12/03 22:44Z: this file tests the earlier count, so it runs on the anchor file as it stood before the
+// recount (fixture helper; the recount itself: engine22DegreeRecount20261203.test.js).
+const PRE_DEGREE_RECOUNT = loadPreRecount(loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE);
+const fileDoc = PRE_DEGREE_RECOUNT.doc;
 const clone = x => JSON.parse(JSON.stringify(x));
-const LIVE = loadOwnerAnchors();
+const LIVE = PRE_DEGREE_RECOUNT.anchors;
 // Pre-A16 file: no B-high role, no flat rule, W3-extending rule still CURRENT (as on main before A16).
 const preDoc = () => {
   const d = clone(fileDoc);
@@ -54,7 +58,7 @@ test("anchor: submicro.w4.b.high 7438.25 (owner said 7439, priceToConfirm) from 
   assert.deepEqual([b.price, b.dateAz, b.timeAz, b.correctionType, b.priceToConfirm, b.ownerSaidPrice, b.ownerChosenScenario],
     [7438.25, "2026-12-02", "06:30", "EXPANDED_FLAT", true, 7439, "W4_ABC_BUILDING"]);
   assert.equal(LIVE.cardAnchorsAt(PUB - 1)["submicro.w4.b.high"], undefined);
-  assert.equal(FALLBACK_CARD_ANCHORS["submicro.w4.b.high"].price, 7438.25);
+  assert.equal(loadOwnerAnchors({filePath: "/nonexistent/owner-anchors.json"}).cardAnchorsAt(Date.parse("2026-12-03T22:43:00Z"))["submicro.w4.b.high"].price, 7438.25);
   // Generic rule: zigzag B below the A start; flat B up to 1.618 x A (7457.75); expanded flat above the A start.
   const leg = {aStart: 7428.25, aLow: 7380.5};
   assert.equal(w4BRuleError({...leg, b: 7438.25, correctionType: "EXPANDED_FLAT"}), null);

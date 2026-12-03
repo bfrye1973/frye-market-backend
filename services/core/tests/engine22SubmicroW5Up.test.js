@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE, ANCHOR_SOURCE_FILE, ANCHOR_SOURCE_FALLBACK, FALLBACK_CARD_ANCHORS, w4LowRuleError} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {loadPreRecount} from "./fixtures/engine22PreRecount20261203.js";
 import {buildOwnerNov29LowerDegreeResearchV1, W5_STAGE} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1, validateTransitionRules} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
@@ -22,8 +23,11 @@ import {computeEngine6Permission} from "../logic/engine6Permission.js";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-w5-"));
 const writeTmp = (name, doc) => { const p = path.join(tmp, name); fs.writeFileSync(p, JSON.stringify(doc)); return p; };
 const clone = x => JSON.parse(JSON.stringify(x));
-const fileDoc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
-const LIVE = loadOwnerAnchors();
+// Owner degree recount 12/03 22:44Z: this file tests the earlier count, so it runs on the anchor file as it stood before the
+// recount (fixture helper; the recount itself: engine22DegreeRecount20261203.test.js).
+const PRE_DEGREE_RECOUNT = loadPreRecount(loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE);
+const fileDoc = PRE_DEGREE_RECOUNT.doc;
+const LIVE = PRE_DEGREE_RECOUNT.anchors;
 const DECIDED = ["decidedOn", "decidedAtUtc", "decisionSource", "rejectedTransitionId", "confirmedTransitionId", "resolution", "resultAnchorIds"];
 const reopen = r => { r.state = "CURRENT"; for (const k of DECIDED) delete r[k]; };
 // Pre-W5 file: no owner W4 low, no W5 kill rules, the W4 rules not replaced or decided (as on main before this PR).
@@ -96,7 +100,7 @@ test("anchor: submicro.w4.low 7376.00 (owner close-out, 12/02 17:00 AZ, ESZ6, OW
   assert.match(raw.source, /feed wick printed 7375\.50 @ 16:50 AZ/);
   assert.deepEqual([raw.feedWick.price, raw.feedWick.timeAz, raw.loggedInSheet.map(x => x.row)], [7375.5, "16:50", [38, 37, 39]]); // row 38 close-out, row 37 the 20:49 call, row 39 records the supersede
   assert.equal(LIVE.cardAnchorsAt(PUB - 1)["submicro.w4.low"], undefined);
-  assert.equal(FALLBACK_CARD_ANCHORS["submicro.w4.low"].price, 7318);
+  assert.equal(loadOwnerAnchors({filePath: "/nonexistent/owner-anchors.json"}).cardAnchorsAt(Date.parse("2026-12-03T22:43:00Z"))["submicro.w4.low"].price, 7318);
   assert.equal(w4LowRuleError({low: 7376, bHigh: 7438.25, w1High: 7340.5}), null);
   assert.equal(w4LowRuleError({low: 7440, bHigh: 7438.25, w1High: 7340.5}), "W4_LOW_NOT_BELOW_B_HIGH");
   assert.equal(w4LowRuleError({low: 7340.5, bHigh: 7438.25, w1High: 7340.5}), "W4_LOW_BREACHES_W1_HIGH");

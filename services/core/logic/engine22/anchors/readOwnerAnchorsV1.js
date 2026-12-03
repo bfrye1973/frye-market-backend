@@ -28,7 +28,20 @@ const ROLES_NEEDING_LABEL = ["primary.structuralReference", "intermediate.struct
 // other status (CANDIDATE, REJECTED, ...) is ignored for that degree only: that card keeps the W2 view
 // and the rest of the file still loads (A11 review M2).
 export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro.sequence.origin", "submicro.w5.end", "micro.w3.high", "submicro.w3.high", "micro.w4.first.low", "submicro.w4.first.low", "micro.w4.b.high", "submicro.w4.b.high", "micro.w4.low", "submicro.w4.low",
-  "micro.w5.inner1.high", "submicro.w5.inner1.high", "micro.w5.inner2.low", "submicro.w5.inner2.low", "micro.w5.inner3.high", "submicro.w5.inner3.high"];
+  "micro.w5.inner1.high", "submicro.w5.inner1.high", "micro.w5.inner2.low", "submicro.w5.inner2.low", "micro.w5.inner3.high", "submicro.w5.inner3.high",
+  "minute.w1.low", "minute.w1.high", "minute.w2.low", "minor.w1.low",
+  "micro.w2.a.low", "submicro.w2.a.low", "micro.w2.b.high", "submicro.w2.b.high"];
+// Owner 2026-12-03 16:19 AZ: a W2 that is not complete may be marked by its legs: <degree>.w2.a.low (wave A end) and
+// <degree>.w2.b.high (wave B end, with correctionType; the generic B rule applies with the W1 high as the A start).
+// Optional, point in time. Fail closed: A below the W1 high, above the W1 low, after the W1 high; B above the A low and
+// after it in time (zigzag: below the W1 high). B needs its A in force (else inactive for that degree only).
+export const W2_A_LOW_ROLES = ["micro.w2.a.low", "submicro.w2.a.low"];
+export const W2_B_HIGH_ROLES = ["micro.w2.b.high", "submicro.w2.b.high"];
+const W2AB_ROLES = [["micro.w2.a.low", "micro.w2.b.high", "micro.w1.low", "micro.w1.high"], ["submicro.w2.a.low", "submicro.w2.b.high", "submicro.w1.low", "submicro.w1.high"]];
+// Owner degree recount 2026-12-03 15:44 AZ (ladder Primary > Intermediate > Minor > Minute > Micro > Submicro): Minute (i) / (ii)
+// points and the Minor 1 start. Optional, point in time from publishFromUtc. Fail closed: a known date, a time or
+// timeUnknown: true, a publish time at or after the point; Minute (ii) inside (i) and after the (i) high.
+export const RECOUNT_POINT_ROLES = ["minute.w1.low", "minute.w1.high", "minute.w2.low", "minor.w1.low"];
 // A14 (owner 2026-12-01 ~17:00 AZ): an owner-marked W3 high (W3 complete, W4 DOWN started). Optional,
 // point in time from publishFromUtc. Fail closed: it must sit above the degree's W2 low in force and
 // come after it in time; otherwise the file falls back (the cards never show a W4 off a bad anchor).
@@ -61,7 +74,7 @@ export const W5_INNER_ROLES = ["micro.w5.inner1.high", "submicro.w5.inner1.high"
 // submicro.w5.end: owner-marked end of that Submicro W5 -> the transition engine proposes the next
 // Micro wave to the owner. Neither is set in the live file yet.
 export const NEST_PARENT = Object.freeze({submicro: "micro", micro: "minor"});
-const W2_ROLES = [["micro.w2.low", "micro.w1.low", "micro.w1.high"], ["submicro.w2.low", "submicro.w1.low", "submicro.w1.high"]];
+const W2_ROLES = [["micro.w2.low", "micro.w1.low", "micro.w1.high"], ["submicro.w2.low", "submicro.w1.low", "submicro.w1.high"], ["minute.w2.low", "minute.w1.low", "minute.w1.high"]];
 const W3_ROLES = [["micro.w3.high", "micro.w2.low"], ["submicro.w3.high", "submicro.w2.low"]];
 const W4_ROLES = [["micro.w4.first.low", "micro.w3.high", "micro.w1.high"], ["submicro.w4.first.low", "submicro.w3.high", "submicro.w1.high"]];
 const W4B_ROLES = [["micro.w4.b.high", "micro.w4.first.low", "micro.w3.high"], ["submicro.w4.b.high", "submicro.w4.first.low", "submicro.w3.high"]];
@@ -70,6 +83,9 @@ const W4END_ROLES = [["micro.w4.low", "micro.w4.b.high", "micro.w4.first.low", "
 // Owner recount 2026-12-03: an owner W4 low may carry waveStructure DIAGONAL (owner keeps the 5-wave label after W4
 // overlapped W1). Then W4 may overlap W1 but must stay above the W2 low.
 export const WAVE_STRUCTURES = ["DIAGONAL"];
+// Owner degree recount 2026-12-03: an owner W4 low may be marked as a point only (ownerPointOnly: true), without the W4 first
+// low / B high (the owner gave the end of the correction, not its legs). Needs the degree's W3 high in force; the low must be
+// below the W3 high, above the W2 low (W4 may dip into W1 territory: the owner keeps the count) and after the W3 high in time.
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?Z$/;
 
 // Built-in fallback: the same owner values as the file, with the same point-in-time slices, so a
@@ -90,35 +106,61 @@ const W4_B_UTC = "2026-12-02T17:25:00Z";
 const W4_END_UTC = "2026-12-03T03:49:00Z";
 // - 12/03 18:33Z (owner recount 11:33 AZ): the 7376.00 low failed; W4 low 7318.00 (05:15 AZ), DIAGONAL (W4 overlaps W1).
 const W4_RECOUNT_UTC = "2026-12-03T18:33:00Z";
+// - 12/03 22:44Z (owner degree recount 15:44 AZ): the old Submicro pivots 7340.50 / 7223.50 / 7438.25 / 7318 are Micro ①-④;
+//   Micro W1 6899 -> 7314.25 / W2 6982.75 are Minute (i) / (ii); Submicro (1) 7318 -> 7432.00, (2) 7394.25 inside Micro ⑤.
+export const RECOUNT_UTC = "2026-12-03T22:44:00Z";
+// - 12/03 23:19Z (owner 16:19 AZ): Submicro (2) is not complete: zigzag ABC down, A 7392.75 (12:30 AZ), B 7422.50 (14:00 AZ),
+//   C in progress. The (2) 7394.25 slice ends (22:44Z-23:19Z).
+export const W2_ABC_UTC = "2026-12-03T23:19:00Z";
 const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
   {sourceContract: "ESZ6", cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
   {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", cardNote: "MINOR W2 LOW", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50", supersededFromUtc: MAP_UTC},
-  {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: null, cardNote: "WICK LOW, TIME UNKNOWN", sourceId: "OWNER_20261201_MICRO_W1_6899_TO_7314_25", publishFromUtc: MAP_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: null, cardNote: "WICK LOW, TIME UNKNOWN", sourceId: "OWNER_20261201_MICRO_W1_6899_TO_7314_25", publishFromUtc: MAP_UTC, supersededFromUtc: RECOUNT_UTC},
   {sourceContract: "ESZ6", cardRole: "micro.w1.high", price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50", supersededFromUtc: MAP_UTC},
-  {sourceContract: "ESZ6", cardRole: "micro.w1.high", price: 7314.25, dateAz: "2026-11-23", timeAz: "08:30", sourceId: "OWNER_20261201_MICRO_W1_6899_TO_7314_25", publishFromUtc: MAP_UTC},
-  {sourceContract: "ESZ6", cardRole: "submicro.w1.low", price: 7005.25, dateAz: "2026-11-25", timeAz: "09:30", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
-  {sourceContract: "ESZ6", cardRole: "submicro.w1.high", price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
+  {sourceContract: "ESZ6", cardRole: "micro.w1.high", price: 7314.25, dateAz: "2026-11-23", timeAz: "08:30", sourceId: "OWNER_20261201_MICRO_W1_6899_TO_7314_25", publishFromUtc: MAP_UTC, supersededFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w1.low", price: 7005.25, dateAz: "2026-11-25", timeAz: "09:30", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50", supersededFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w1.high", price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50", supersededFromUtc: RECOUNT_UTC},
   {sourceContract: "ESZ6", cardRole: "micro.w2.low", price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: 7359.25, decisionDate: "2026-12-01", supersededCountId: "submicro-micro-w2-expanded-flat", sourceId: "OWNER_20261201_MICRO_W2_COMPLETE_7223_50", publishFromUtc: W3_UTC, supersededFromUtc: MAP_UTC},
   {sourceContract: "ESZ6", cardRole: "micro.w2.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", earlyWarningPrice: null, decisionDate: "2026-12-01", supersededCountId: null, w3TargetRatios: [1, 1.618, 2.618],
-    parentDegree: "minor", parentWave: null, parentLabel: "Minor (owner to confirm)", parentConfirmed: false, sourceId: "OWNER_20261201_MICRO_W2_6982_75_MAPPING", publishFromUtc: MAP_UTC},
+    parentDegree: "minor", parentWave: null, parentLabel: "Minor (owner to confirm)", parentConfirmed: false, sourceId: "OWNER_20261201_MICRO_W2_6982_75_MAPPING", publishFromUtc: MAP_UTC, supersededFromUtc: RECOUNT_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.w2.low", price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: 7359.25, decisionDate: "2026-12-01", supersededCountId: "submicro-micro-w2-expanded-flat", sourceId: "OWNER_20261201_SUBMICRO_W2_COMPLETE_7223_50", publishFromUtc: W3_UTC,
-    parentDegree: "micro", parentWave: "W3", parentLabel: "Micro W3", parentConfirmed: true, parentFromUtc: MAP_UTC},
-  {sourceContract: "ESZ6", cardRole: "submicro.w3.high", price: 7428.25, dateAz: "2026-12-01", timeAz: "13:45", decisionDate: "2026-12-01", sourceId: "OWNER_20261201_SUBMICRO_W3_HIGH_7428_25", publishFromUtc: W4_UTC},
+    parentDegree: "micro", parentWave: "W3", parentLabel: "Micro W3", parentConfirmed: true, parentFromUtc: MAP_UTC, supersededFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w3.high", price: 7428.25, dateAz: "2026-12-01", timeAz: "13:45", decisionDate: "2026-12-01", sourceId: "OWNER_20261201_SUBMICRO_W3_HIGH_7428_25", publishFromUtc: W4_UTC, supersededFromUtc: RECOUNT_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.w4.first.low", price: 7380.5, dateAz: "2026-12-02", timeAz: "00:10", decisionDate: "2026-12-02", labelStatus: "DUAL_SCENARIO_OWNER_TO_DECIDE",
-    sourceId: "OWNER_20261202_SUBMICRO_W4_FIRST_LOW_7380_50", publishFromUtc: W4_LOW_UTC},
+    sourceId: "OWNER_20261202_SUBMICRO_W4_FIRST_LOW_7380_50", publishFromUtc: W4_LOW_UTC, supersededFromUtc: RECOUNT_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.w4.b.high", price: 7438.25, dateAz: "2026-12-02", timeAz: "06:30", decisionDate: "2026-12-02", correctionType: "EXPANDED_FLAT",
-    ownerChosenScenario: "W4_ABC_BUILDING", priceToConfirm: true, ownerSaidPrice: 7439, sourceId: "OWNER_20261202_SUBMICRO_W4_B_HIGH_7438_25", publishFromUtc: W4_B_UTC,
+    ownerChosenScenario: "W4_ABC_BUILDING", priceToConfirm: true, ownerSaidPrice: 7439, sourceId: "OWNER_20261202_SUBMICRO_W4_B_HIGH_7438_25", publishFromUtc: W4_B_UTC, supersededFromUtc: RECOUNT_UTC,
     confluenceReferences: [{price: 7350, label: "W4 0.382"}, {price: 7359.25, label: "Owner early warning"},
       {price: 7378.5, label: "Engine 26 zone top (12/02)", source: "ENGINE26_ACTIVE_ZONE_AS_OF_2026-12-02"}]},
   {sourceContract: "ESZ6", cardRole: "submicro.w4.low", price: 7376, dateAz: "2026-12-02", timeAz: "17:00", decisionDate: "2026-12-02",
     correctionType: "EXPANDED_FLAT", sourceId: "OWNER_20261202_SUBMICRO_W4_LOW_7376_W5_UP", publishFromUtc: W4_END_UTC, supersededFromUtc: W4_RECOUNT_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.w4.low", price: 7318, dateAz: "2026-12-03", timeAz: "05:15", decisionDate: "2026-12-03",
     correctionType: "EXPANDED_FLAT", waveStructure: "DIAGONAL", w5MinimumMet: {high: 7432.25, highTimeAz: "10:50", close: 7429, closeTimeAz: "10:40"}, w5KillCloseBelow: 7315.5,
-    sourceId: "OWNER_20261203_SUBMICRO_W4_LOW_7318_DIAGONAL", publishFromUtc: W4_RECOUNT_UTC},
+    sourceId: "OWNER_20261203_SUBMICRO_W4_LOW_7318_DIAGONAL", publishFromUtc: W4_RECOUNT_UTC, supersededFromUtc: RECOUNT_UTC},
   // - 12/03 19:21Z (owner 12:21 AZ): Submicro W5 inner 1 high 7432.00 @ 11:00 AZ (feed 10m high 7432.25 @ 10:50).
   {sourceContract: "ESZ6", cardRole: "submicro.w5.inner1.high", price: 7432, dateAz: "2026-12-03", timeAz: "11:00", decisionDate: "2026-12-03",
-    sourceId: "OWNER_20261203_SUBMICRO_W5_INNER1_HIGH_7432", publishFromUtc: "2026-12-03T19:21:00Z"},
+    sourceId: "OWNER_20261203_SUBMICRO_W5_INNER1_HIGH_7432", publishFromUtc: "2026-12-03T19:21:00Z", supersededFromUtc: RECOUNT_UTC},
+  // - 12/03 22:44Z: owner degree recount (Micro ①-④, Submicro (1)-(2) inside Micro ⑤, Minute (i)-(ii), Minor 1 start).
+  {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", cardNote: "MINUTE (ii) LOW", sourceId: "OWNER_20261203_RECOUNT_MICRO_1_6982_75_TO_7340_50", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w1.high", price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261203_RECOUNT_MICRO_1_6982_75_TO_7340_50", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w2.low", price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: null, decisionDate: "2026-12-03",
+    parentDegree: "minute", parentWave: "W3", parentLabel: "Minute (iii)", parentConfirmed: true, parentFromUtc: RECOUNT_UTC, sourceId: "OWNER_20261203_RECOUNT_MICRO_2_7223_50", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w3.high", price: 7438.25, dateAz: "2026-12-02", timeAz: "06:30", decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MICRO_3_7438_25", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w4.low", price: 7318, dateAz: "2026-12-03", timeAz: "05:15", decisionDate: "2026-12-03", ownerPointOnly: true, w5KillCloseBelow: 7315.5,
+    sourceId: "OWNER_20261203_RECOUNT_MICRO_4_7318", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w1.low", price: 7318, dateAz: "2026-12-03", timeAz: "05:15", sourceId: "OWNER_20261203_RECOUNT_SUBMICRO_1_7318_TO_7432", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w1.high", price: 7432, dateAz: "2026-12-03", timeAz: "11:00", sourceId: "OWNER_20261203_RECOUNT_SUBMICRO_1_7318_TO_7432", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w2.low", price: 7394.25, dateAz: "2026-12-03", timeAz: "12:40", earlyWarningPrice: null, decisionDate: "2026-12-03",
+    parentDegree: "micro", parentWave: "W5", parentLabel: "Micro ⑤", parentConfirmed: true, parentFromUtc: RECOUNT_UTC, sourceId: "OWNER_20261203_RECOUNT_SUBMICRO_2_7394_25", publishFromUtc: RECOUNT_UTC, supersededFromUtc: W2_ABC_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w2.a.low", price: 7392.75, dateAz: "2026-12-03", timeAz: "12:30", decisionDate: "2026-12-03",
+    parentDegree: "micro", parentWave: "W5", parentLabel: "Micro ⑤", parentConfirmed: true, parentFromUtc: W2_ABC_UTC, sourceId: "OWNER_20261203_SUBMICRO_2_A_LOW_7392_75", publishFromUtc: W2_ABC_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w2.b.high", price: 7422.5, dateAz: "2026-12-03", timeAz: "14:00", decisionDate: "2026-12-03", correctionType: "ZIGZAG",
+    sourceId: "OWNER_20261203_SUBMICRO_2_B_HIGH_7422_50", publishFromUtc: W2_ABC_UTC},
+  {sourceContract: "ESZ6", cardRole: "minute.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: null, decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINUTE_I_6899_TO_7314_25", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "minute.w1.high", price: 7314.25, dateAz: "2026-11-23", timeAz: "08:30", decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINUTE_I_6899_TO_7314_25", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "minute.w2.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINUTE_II_6982_75", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "minor.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: null, decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINOR_1_START_6899", publishFromUtc: RECOUNT_UTC},
 ]);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -128,7 +170,7 @@ export const PRICE_MIN = 1000;
 export const PRICE_MAX = 20000;
 // W1 pairs: low and high are named by price extreme, so low < high for both up and
 // down waves (a down W1 runs high -> low; the same inequality holds).
-const W1_PAIRS = [["micro.w1.low", "micro.w1.high"], ["submicro.w1.low", "submicro.w1.high"]];
+const W1_PAIRS = [["micro.w1.low", "micro.w1.high"], ["submicro.w1.low", "submicro.w1.high"], ["minute.w1.low", "minute.w1.high"]];
 // Card anchors whose note the cards display ("MINOR W2 LOW" on the Micro W1 low).
 const ROLES_NEEDING_CARD_NOTE = ["micro.w1.low"];
 const ROLES_NEEDING_TIME = ["micro.w1.low", "micro.w1.high", "submicro.w1.low", "submicro.w1.high"];
@@ -263,11 +305,17 @@ function checkRoleAnchor(role, a, errors) {
     return;
   }
   if (role === "submicro.sequence.origin") return checkSequenceOrigin(role, a, errors);
+  if (RECOUNT_POINT_ROLES.includes(role)) return checkRecountPoint(role, a, errors);
   // submicro.w5.end is checked by the transition engine (validateW5EndV1): a bad one disables only
   // the nesting transition, never the whole file (review M4).
   if (role === "submicro.w5.end") return;
   if (W3_HIGH_ROLES.includes(role)) return checkW3High(role, a, errors);
   if (W4_FIRST_LOW_ROLES.includes(role)) return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W4_LOW");
+  if (W2_A_LOW_ROLES.includes(role)) return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W2_A_LOW");
+  if (W2_B_HIGH_ROLES.includes(role)) {
+    if (!W4_CORRECTION_TYPES.includes(a.correctionType)) errors.push(`CORRECTION_TYPE_INVALID:${role}`);
+    return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W2_B_HIGH");
+  }
   if (W4_B_HIGH_ROLES.includes(role)) {
     if (!W4_CORRECTION_TYPES.includes(a.correctionType)) errors.push(`CORRECTION_TYPE_INVALID:${role}`);
     return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W4_B_HIGH");
@@ -302,6 +350,14 @@ function checkPointRole(role, a, errors, earlyCode) {
   const from = isoMs(a.publishFromUtc);
   if (!Number.isFinite(from)) errors.push(`PUBLISH_FROM_INVALID:${role}`);
   else if (at.timeValid && from < at.ms) errors.push(`${earlyCode}:${role}`);
+}
+function checkRecountPoint(role, a, errors) {
+  if (!(typeof a.dateAz === "string" && DATE_RE.test(a.dateAz))) errors.push(`CARD_ROLE_DATE_MISSING:${role}`);
+  const at = parseOwnerAnchorAzTimeV1(a.dateAz, a.timeAz);
+  if (!at.timeValid && a.timeUnknown !== true) errors.push(`CARD_ROLE_TIME_MISSING:${role}`);
+  const from = isoMs(a.publishFromUtc);
+  if (!Number.isFinite(from)) errors.push(`PUBLISH_FROM_INVALID:${role}`);
+  else if (at.timeValid && from < at.ms) errors.push(`PUBLISH_FROM_BEFORE_POINT:${role}`);
 }
 function checkSequenceOrigin(r, seq, errors) {
   if (seq.parentDegree !== NEST_PARENT.submicro || !/^W[1-5]$/.test(String(seq.parentWave ?? ""))) errors.push(`SEQUENCE_PARENT_INVALID:${r}`);
@@ -351,6 +407,19 @@ function checkCrossRoles(at, errors) {
     const w4At = parseOwnerAnchorAzTimeV1(w4.dateAz, w4.timeAz), w3At = parseOwnerAnchorAzTimeV1(w3.dateAz, w3.timeAz);
     if (!(w4At.timeValid && w3At.timeValid && w4At.ms > w3At.ms)) errors.push(`W4_LOW_NOT_AFTER_W3_HIGH:${w4Role}`);
   }
+  // Owner 12/03 16:19 AZ: W2 legs (A start = W1 high).
+  for (const [aRole, bRole, w1LowRole, w1HighRole] of W2AB_ROLES) {
+    const a = at[aRole], b = at[bRole], lo = at[w1LowRole], hi = at[w1HighRole];
+    if (!a || !hi) continue;
+    if (!(a.price < hi.price && (!lo || a.price > lo.price))) errors.push(`W2_A_LOW_OUTSIDE_W1:${aRole}`);
+    const aAt = parseOwnerAnchorAzTimeV1(a.dateAz, a.timeAz), hiAt = parseOwnerAnchorAzTimeV1(hi.dateAz, hi.timeAz);
+    if (!(aAt.timeValid && hiAt.timeValid && aAt.ms > hiAt.ms)) errors.push(`W2_A_LOW_NOT_AFTER_W1_HIGH:${aRole}`);
+    if (!b) continue;
+    const err = w4BRuleError({b: b.price, aStart: hi.price, aLow: a.price, correctionType: b.correctionType});
+    if (err) errors.push(`${err}:${bRole}`);
+    const bAt = parseOwnerAnchorAzTimeV1(b.dateAz, b.timeAz);
+    if (!(bAt.timeValid && aAt.timeValid && bAt.ms > aAt.ms)) errors.push(`W2_B_HIGH_NOT_AFTER_A_LOW:${bRole}`);
+  }
   // A16: W4 wave B high vs the A leg (A start = W3 high, A low = W4 first low).
   for (const [bRole, aLowRole, w3Role] of W4B_ROLES) {
     const b = at[bRole], aLow = at[aLowRole], w3 = at[w3Role];
@@ -364,6 +433,16 @@ function checkCrossRoles(at, errors) {
   // W5 UP (owner 12/02 20:49 AZ): the W4 low (end of C) vs the B high and the W1 high.
   for (const [endRole, bRole, aLowRole, w3Role, w1HighRole, w2Role] of W4END_ROLES) {
     const lo = at[endRole], b = at[bRole], w1h = at[w1HighRole];
+    // Owner point only (degree recount 12/03): checked against the W3 high and the W2 low; inactive without the W3 high.
+    if (lo && lo.ownerPointOnly === true) {
+      const w3 = at[w3Role], w2 = at[w2Role];
+      if (!w3) continue;
+      if (!(lo.price < w3.price && (!w2 || lo.price > w2.price))) errors.push(`W4_POINT_LOW_OUTSIDE_W2_W3:${endRole}`);
+      const loAt = parseOwnerAnchorAzTimeV1(lo.dateAz, lo.timeAz), hiAt = parseOwnerAnchorAzTimeV1(w3.dateAz, w3.timeAz);
+      if (!(loAt.timeValid && hiAt.timeValid && loAt.ms > hiAt.ms)) errors.push(`W4_LOW_NOT_AFTER_W3_HIGH:${endRole}`);
+      continue;
+    }
+    if (lo && lo.ownerPointOnly !== undefined) errors.push(`OWNER_POINT_ONLY_INVALID:${endRole}`);
     // Without its B high / A low / W3 high in force the W4 low is inactive (dropped by cardViews).
     if (!lo || !b || !at[aLowRole] || !at[w3Role]) continue;
     const err = w4LowRuleError({low: lo.price, bHigh: b.price, w1High: w1h?.price, w2Low: at[w2Role]?.price, waveStructure: lo.waveStructure});
@@ -419,7 +498,7 @@ export function w4BRuleError({b, aStart, aLow, correctionType} = {}) {
 const CARD_KEYS_OPTIONAL = ["earlyWarningPrice", "publishFromUtc", "decisionDate", "replacesAnchor", "supersededCountId", "w3TargetRatios",
   "activeWave", "direction", "parentWaveStart",
   "parentDegree", "parentWave", "parentLabel", "parentConfirmed", "parentFromUtc", "labelStatus",
-  "correctionType", "ownerChosenScenario", "priceToConfirm", "ownerSaidPrice", "confluenceReferences", "waveStructure", "w5MinimumMet", "w5KillCloseBelow"];
+  "correctionType", "ownerChosenScenario", "priceToConfirm", "ownerSaidPrice", "confluenceReferences", "waveStructure", "w5MinimumMet", "w5KillCloseBelow", "ownerPointOnly"];
 function cardOf(a) {
   return Object.freeze({
     price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null, label: a.label ?? null,
@@ -449,7 +528,8 @@ function cardViews(anchors) {
       // A15: a W4 first low needs its degree's W3 high in force (else inactive; no scenario view).
       for (const [w4Role, w3Role] of W4_ROLES) if (sel[w4Role] && !sel[w3Role]) delete sel[w4Role];
       for (const [bRole, aLowRole, w3Role] of W4B_ROLES) if (sel[bRole] && (!sel[aLowRole] || !sel[w3Role])) delete sel[bRole];
-      for (const [endRole, bRole] of W4END_ROLES) if (sel[endRole] && !sel[bRole]) delete sel[endRole];
+      for (const [aRole, bRole] of W2AB_ROLES) if (sel[bRole] && !sel[aRole]) delete sel[bRole];
+      for (const [endRole, bRole, , w3Role] of W4END_ROLES) if (sel[endRole] && (sel[endRole].ownerPointOnly === true ? !sel[w3Role] : !sel[bRole])) delete sel[endRole];
       for (const r of W5_INNER_ROLES) if (sel[r] && !sel[`${r.split(".")[0]}.w4.low`]) delete sel[r];
       memo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, cardOf(a)]))));
       contractMemo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, a.sourceContract ?? null]))));

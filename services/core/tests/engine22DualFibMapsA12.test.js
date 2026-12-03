@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import {loadOwnerAnchors} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {preRecountDoc} from "./fixtures/engine22PreRecount20261203.js";
 import {buildOwnerNov29LowerDegreeResearchV1, DUAL_FIB_FROM_UTC} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {buildMicroW2W3TransitionFibs} from "../logic/engine22/microV2/buildMicroW2W3TransitionFibs.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
@@ -19,7 +20,8 @@ import {extractWaveReadState, buildWaveReadInputsResponse} from "../logic/engine
 // A14: from 2026-12-02T00:00Z the live Submicro card is W4 DOWN (owner W3 high 7428.25). These A12 tests
 // exercise a W3 card at later times, so they read the live file without the W3-high card role.
 const LIVE = (() => {
-  const doc = structuredClone(loadOwnerAnchors().document);
+  // Owner degree recount 12/03 22:44Z: the file as it stood before the recount (fixture helper).
+  const doc = preRecountDoc(loadOwnerAnchors().document);
   for (const a of doc.anchors) if (typeof a.cardRole === "string" && a.cardRole.endsWith(".w3.high")) delete a.cardRole;
   const p = `${fs.mkdtempSync(`${os.tmpdir()}/e22-a12-`)}/owner-anchors-w3.json`;
   fs.writeFileSync(p, JSON.stringify(doc));

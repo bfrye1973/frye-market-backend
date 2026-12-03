@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {loadOwnerAnchors, validateOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE, ANCHOR_SOURCE_FILE, ANCHOR_SOURCE_FALLBACK, FALLBACK_CARD_ANCHORS} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {loadPreRecount} from "./fixtures/engine22PreRecount20261203.js";
 import {buildOwnerNov29LowerDegreeResearchV1, buildW4RetracementLevelsV1, COUNT_BREAK_ZONE_LABEL} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1, validateTransitionRules, KILL_RULE_ARMED_LABEL, PROPOSED_LABEL} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
@@ -21,9 +22,12 @@ import {computeEngine6Permission} from "../logic/engine6Permission.js";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-a14-"));
 const writeTmp = (name, doc) => { const p = path.join(tmp, name); fs.writeFileSync(p, typeof doc === "string" ? doc : JSON.stringify(doc)); return p; };
-const fileDoc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+// Owner degree recount 12/03 22:44Z: this file tests the earlier count, so it runs on the anchor file as it stood before the
+// recount (fixture helper; the recount itself: engine22DegreeRecount20261203.test.js).
+const PRE_DEGREE_RECOUNT = loadPreRecount(loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE);
+const fileDoc = PRE_DEGREE_RECOUNT.doc;
 const clone = x => JSON.parse(JSON.stringify(x));
-const LIVE = loadOwnerAnchors();
+const LIVE = PRE_DEGREE_RECOUNT.anchors;
 // Pre-A14 view: the same file without the W3-high card role (and the A14 rules are then not watching).
 // (Later W4 roles, A15 first low / A16 B high, hang off the W3 high and are stripped with it.)
 const noRoleDoc = () => { const d = clone(fileDoc); for (const a of d.anchors) if (["submicro.w3.high", "submicro.w4.first.low", "submicro.w4.b.high"].includes(a.cardRole)) delete a.cardRole; return d; };
@@ -50,7 +54,7 @@ test("anchor role: submicro.w3.high loads; fail closed on a W3 high not above / 
   assert.deepEqual(LIVE.errors, []);
   assert.equal(LIVE.cardAnchorsAt(W4_FROM)["submicro.w3.high"].price, 7428.25);
   assert.equal(LIVE.cardAnchorsAt(W4_FROM - 1)["submicro.w3.high"], undefined);
-  assert.equal(FALLBACK_CARD_ANCHORS["submicro.w3.high"].price, 7428.25); // fallback carries the same slice
+  assert.equal(loadOwnerAnchors({filePath: "/nonexistent/owner-anchors.json"}).cardAnchorsAt(Date.parse("2026-12-03T22:43:00Z"))["submicro.w3.high"].price, 7428.25); // fallback carries the same slice
   const role = d => d.anchors.find(a => a.cardRole === "submicro.w3.high");
   const cases = [
     ["below", d => { role(d).price = 7200; }, "W3_HIGH_NOT_ABOVE_W2_LOW:submicro.w3.high"],
