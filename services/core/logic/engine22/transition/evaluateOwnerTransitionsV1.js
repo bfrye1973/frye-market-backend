@@ -457,11 +457,12 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
             innerStatus: iv.innerWaves.status, activeInnerWave: iv.innerWaves.activeInnerWave};
           // Owner 12/03 12:20 AZ: inner retrace (inner 2 / inner 4) from the owner or AUTO inner point; proposals only.
           let ir = null;
-          if (now >= Date.parse(innerRetraceFromUtc)) try { ir = evaluateInnerRetraceV1({card: nov29In[d], innerWaves: iv.innerWaves, bars10m, evaluationTimeMs: now, store: legStore, updates: legUpdates}); }
+          if (now >= Date.parse(innerRetraceFromUtc)) try { ir = evaluateInnerRetraceV1({card: nov29In[d], innerWaves: iv.innerWaves, bars10m, evaluationTimeMs: now, store: legStore, updates: legUpdates, anchorErrors: nov29In.anchorSourceErrors ?? []}); }
           catch (e) { result.errors.push(`INNER_RETRACE_ERROR:${d}:${String(e?.message || e).slice(0, 120)}`); }
           if (ir) {
             impulseViews[d].innerRetrace = ir;
-            (result.innerRetraceChecks ??= {})[d] = {status: ir.status, label: ir.label, innerWave: ir.innerWave, pivotSource: ir.pivotSource};
+            (result.innerRetraceChecks ??= {})[d] = {status: ir.status, label: ir.label, innerWave: ir.innerWave, pivotSource: ir.pivotSource ?? null,
+              ...(ir.ownerAnchorRejected ? {ownerAnchorRejected: ir.ownerAnchorRejected} : {})};
             if (ir.proposal) (result.innerRetraceEvents ??= []).push({id: ir.proposal.eventId, kind: "INNER_RETRACE", degree: d, innerWave: ir.innerWave,
               status: ir.status, label: ir.proposal.label, proposedLow: ir.proposal.proposedLow, measuredLeg: ir.measuredLeg.label,
               nextTargets: (ir.nextTargets?.levels ?? []).map(l => l.price), noExecution: true, noPermissionCreated: true});
