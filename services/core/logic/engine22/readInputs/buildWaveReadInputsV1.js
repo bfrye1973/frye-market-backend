@@ -199,6 +199,24 @@ const scenarioBlock = model => {
       noExecution: true, noPermissionCreated: true, notProbabilities: true,
     } };
 };
+// A18: inner a-b-c of each corrective leg + the correction-end check (only on cards that carry them).
+const legPt = p => p ? { price: num(p.price), barStartUtc: p.barStartUtc ?? null, timeAz: p.timeAz ?? null, confirmed: p.confirmed === true } : null;
+const legOut = L => !L || typeof L !== "object" ? null : { status: L.status ?? null, ...(L.phase ? { phase: L.phase } : {}),
+  ...(L.coverage ? { coverage: L.coverage } : {}), innerCountValid: L.innerCountValid ?? null,
+  ...(L.innerCountInvalidReason ? { innerCountInvalidReason: L.innerCountInvalidReason } : {}),
+  start: L.start ? { price: num(L.start.price), timeAz: L.start.timeAz ?? null } : null, end: L.end ? { price: num(L.end.price), timeAz: L.end.timeAz ?? null } : null,
+  inner: L.inner ? { a: legPt(L.inner.a), b: legPt(L.inner.b), c: legPt(L.inner.c),
+    cTargets: arr(L.inner.cTargets).map(t => ({ ratio: num(t?.ratio), price: num(t?.price), provisional: t?.provisional === true })),
+    clusters: arr(L.inner.clusters).map(c => ({ innerC: num(c?.innerC?.price), bigger: num(c?.bigger?.price), biggerLabel: c?.bigger?.label ?? null, distance: num(c?.distance) })) } : null,
+  ...(L.vsA ? { vsA: { cMinimum: num(L.vsA.cMinimum?.price), cLengthSoFar: num(L.vsA.cLengthSoFar), reached: L.vsA.reached === true } } : {}),
+  ...(L.completeProposal ? { completeProposal: L.completeProposal.label ?? null } : {}) };
+const legsBlock = model => {
+  const g = model?.legs;
+  if (!g || typeof g !== "object") return {};
+  const ce = model.correctionEnd ?? {};
+  return { legs: { wave: g.wave ?? null, activeLeg: g.activeLeg ?? null, aLength: num(g.aLength), minSwing: num(g.minSwing), A: legOut(g.A), B: legOut(g.B), C: legOut(g.C) },
+    correctionEnd: { status: ce.status ?? null, label: ce.label ?? null, reasons: arr(ce.gate?.reasons), reversalTest: ce.reversalTest?.status ?? null } };
+};
 function ladder(degree, model) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
@@ -226,6 +244,7 @@ function ladder(degree, model) {
     fibMethod: model.fibMethod ?? null, touchesEvaluatedAt: model.touchesEvaluatedAt ?? null,
     ...w4Block(model),
     ...scenarioBlock(model),
+    ...legsBlock(model),
     levels: model.levels.map(lvl),
     // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),

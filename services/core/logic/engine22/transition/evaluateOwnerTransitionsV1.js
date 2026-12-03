@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, PRICE_MIN, PRICE_MAX} from "../anchors/readOwnerAnchorsV1.js";
 import {evaluateW3EndTestV1, makeW3EndTransition, W3_END_KIND} from "./evaluateW3EndProposalV1.js";
+import {evaluateCorrectionEndV1, legCompleteAllowedV1, A18_INNER_LEGS_FROM_UTC, innerLegsStorePath, readInnerLegsStore, mergeInnerLegsStore, writeInnerLegsStore} from "../legs/buildCorrectionInnerLegsV1.js";
 import {buildW4RetracementLevelsV1, COUNT_BREAK_ZONE_LABEL} from "../wave/buildOwnerNov29LowerDegreeResearchV1.js";
 
 export const OWNER_TRANSITIONS_SCHEMA = "engine22.ownerTransitions.v1";
@@ -350,7 +351,9 @@ export function evaluateOwnerTransitionsV1({rules = [], bars10m = [], evaluation
 
 // Snapshot layer: adds `ownerTransitions` and per-degree `transitionState` on the Nov 29
 // Micro/Submicro cards. Input is never mutated. Never throws.
-export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [], bars5m = [], evaluationTimeMs = null, storePath = null, ownerAnchors = null} = {}) {
+// innerLegsFromUtc: A18 arming time (default A18_INNER_LEGS_FROM_UTC); Replay tests may pass an earlier one.
+export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [], bars5m = [], evaluationTimeMs = null, storePath = null, ownerAnchors = null,
+  innerLegsFromUtc = A18_INNER_LEGS_FROM_UTC} = {}) {
   try {
     if (!currentWavelength || typeof currentWavelength !== "object") return currentWavelength;
     const anchors = ownerAnchors ?? getOwnerAnchors();
@@ -410,6 +413,28 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
       result.transitions.push(t);
       result.degrees[d] = {...result.degrees[d], transitionState: "PROPOSED_PENDING_OWNER", transitionId: t.id, ruleId: t.ruleId, kind: W3_END_KIND};
     }
+    // A18 (owner rule 2026-12-02, WAVE_RULES.md section 3): every corrective leg subdivides. For a developing
+    // W2/W4 card: legs.{A,B,C}.inner from closed 10m bars, and the correction-end check. A "W2/W4 complete"
+    // proposal is BLOCKED until every leg's inner pattern is done and C >= 1.0 x A; even then it is a
+    // proposal only (owner confirms by marking the C low; never auto-confirmed, no transition state).
+    const legsArmed = now >= Date.parse(innerLegsFromUtc);
+    const legViews = {};
+    if (legsArmed) result.correctionEndChecks = {};
+    // Inner pivots persist next to the transition store (checkpoints from closed bars), so a leg stays
+    // readable after its start bar leaves the 10m window (Sentinel F1).
+    const legPath = legsArmed ? innerLegsStorePath(storePath) : null;
+    const legStore = legPath ? readInnerLegsStore(legPath) : {};
+    const legUpdates = {};
+    if (legsArmed && nov29In && typeof nov29In === "object") for (const d of LOWER_DEGREES) {
+      let v = null;
+      try { v = evaluateCorrectionEndV1({card: nov29In[d], bars10m, evaluationTimeMs: now, store: legStore, updates: legUpdates}); }
+      catch (e) { result.errors.push(`INNER_LEGS_ERROR:${d}:${String(e?.message || e).slice(0, 120)}`); }
+      if (!v) continue;
+      legViews[d] = v;
+      const {status, label, gate, reversalTest} = v.correctionEnd;
+      result.correctionEndChecks[d] = {status, label, gate, reversalTest, activeLeg: v.legs.activeLeg};
+    }
+    if (legPath && Object.keys(legUpdates).length) writeInnerLegsStore(legPath, mergeInnerLegsStore(legStore, legUpdates));
     root.ownerTransitions = result;
     const nov29 = root.ownerNov29LowerDegree;
     if (nov29 && typeof nov29 === "object") {
@@ -422,6 +447,18 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
         card.watching = s.watching;
         card.watchStatus = s.watchStatus;
         if (s.watchLabel) { card.watchLabel = s.watchLabel; card.armedRules = s.armedRules; }
+        if (legViews[d]) {
+          card.legs = legViews[d].legs; card.correctionEnd = legViews[d].correctionEnd;
+          // A18: in the A15 dual view (owner has not marked B), a confirmed swing inside B is not the B high until
+          // B's inner a-b-c is done: the pullback after B's inner a is B's inner b, never the start of C.
+          const s1 = card.scenarios?.w4AbcBuilding;
+          if (s1 && !s1.bOwner && s1.bHigh && !s1.bHigh.locked && !legCompleteAllowedV1(card.legs.B)) {
+            s1.cTargets = {...s1.cTargets, status: "B_NOT_COMPLETE_INNER_PATTERN", provisionalLevels: s1.cTargets?.levels ?? [], levels: [],
+              label: "C targets wait until B's inner a-b-c is done (owner rule 12/02): the pullback inside B is B's inner b, not C"};
+            s1.bHigh = {...s1.bHigh, innerLegGate: "B_INNER_PATTERN_INCOMPLETE",
+              label: `B high so far ${s1.bHigh.price.toFixed(2)} (B not complete: inner pattern not done)`};
+          }
+        }
         if (s.transitionState === "PROPOSED_PENDING_OWNER") {
           const t = result.transitions.find(x => x.id === s.transitionId);
           card.ownerCountStatus = t.kind === W3_END_KIND ? "W3_END_PROPOSED" : "INVALIDATED";
