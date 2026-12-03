@@ -8,6 +8,10 @@ on:
       - 'services/core/providers/futuresOhlcProvider.js'
       - 'services/core/routes/futuresOhlc.js'
       - 'services/core/jobs/updateEsSmzShelves.js'
+      - 'services/core/jobs/buildStrategySnapshot.js'
+      - 'services/core/logic/engine11/normalizeEsEngine1Context.js'
+      - 'services/streamer/routes/futuresStream.js'
+      - 'services/core/tests/esPriceFeedFailClosed.test.js'
       - 'services/core/jobs/archiveEsBars.js'
       - 'services/core/tests/futuresContractOverride.test.js'
       - '.github/workflows/futures-contract-selection.yml'
@@ -32,4 +36,7 @@ jobs:
           node --check services/core/providers/futuresOhlcProvider.js
           node --check services/core/routes/futuresOhlc.js
           node --check services/core/jobs/updateEsSmzShelves.js
-      - run: node --test services/core/tests/futuresContractOverride.test.js services/core/tests/esBarArchive.test.js services/core/tests/engine22ContractRollEsz6Esh7.test.js
+          node --check services/core/jobs/buildStrategySnapshot.js
+          node --check services/core/logic/engine11/normalizeEsEngine1Context.js
+          node --check services/streamer/routes/futuresStream.js
+      - run: node --test services/core/tests/futuresContractOverride.test.js services/core/tests/esBarArchive.test.js services/core/tests/engine22ContractRollEsz6Esh7.test.js services/core/tests/esPriceFeedFailClosed.test.js
