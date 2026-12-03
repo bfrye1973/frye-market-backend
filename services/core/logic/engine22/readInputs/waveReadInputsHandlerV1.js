@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { getOwnerAnchors } from "../anchors/readOwnerAnchorsV1.js";
+import { createEngine18LevelRecordReader } from "./readEngine18LevelRecordV1.js";
 import { extractWaveReadState, buildWaveReadInputsResponse, unavailable, echoCursor } from "./buildWaveReadInputsV1.js";
 
 export const DEFAULT_SNAPSHOT_FILE = fileURLToPath(new URL("../../../data/strategy-snapshot-es.json", import.meta.url));
@@ -20,6 +21,8 @@ export function createWaveReadInputsHandler({
   readFile = p => fs.promises.readFile(p, "utf8"),
   getAnchors = () => getOwnerAnchors(),
   getEngine18 = engine18NotOnMain,
+  // #520: Engine 18 level states, read-only from the level record on the server disk.
+  getEngine18Levels = createEngine18LevelRecordReader(),
   maxSnapshotBytes = Number(process.env.ENGINE22_WAVE_READ_MAX_SNAPSHOT_BYTES) || DEFAULT_MAX_SNAPSHOT_BYTES,
   now = () => Date.now(),
 } = {}) {
@@ -33,9 +36,11 @@ export function createWaveReadInputsHandler({
     if (Number(st?.size) > maxSnapshotBytes) return { state: { status: "UNAVAILABLE", reason: "SNAPSHOT_TOO_LARGE" } };
     let e18 = null;
     try { e18 = await getEngine18(); } catch (err) { e18 = { status: "UNAVAILABLE", reason: `ENGINE18_READ_ERROR: ${err?.message || err}` }; }
+    let e18Levels = null;
+    try { e18Levels = await getEngine18Levels(); } catch (err) { e18Levels = { status: "UNAVAILABLE", reason: `ENGINE18_LEVEL_RECORD_READ_ERROR: ${err?.message || err}` }; }
     let anchors = null;
     try { anchors = getAnchors(); } catch { anchors = null; }
-    const key = `${st?.mtimeMs}:${st?.size}:${e18?.status}:${e18?.asOf ?? ""}:${anchors?.source ?? ""}`;
+    const key = `${st?.mtimeMs}:${st?.size}:${e18?.status}:${e18?.asOf ?? ""}:${anchors?.source ?? ""}:${e18Levels?.status}:${e18Levels?.key ?? ""}:${e18Levels?.latestT ?? ""}`;
     if (cache.key === key && cache.state) return { state: cache.state };
     if (inflight?.key === key) return inflight.promise;
     const promise = (async () => {
@@ -46,7 +51,7 @@ export function createWaveReadInputsHandler({
         if (lastGood) return { state: lastGood, stale: "SNAPSHOT_READ_FAILED_SERVING_LAST_GOOD" };
         return { state: { status: "UNAVAILABLE", reason: "SNAPSHOT_INVALID_JSON_OR_UNREADABLE" } };
       }
-      const state = extractWaveReadState({ snapshot, ownerAnchors: anchors, engine18Feed: e18, symbol: "ES" });
+      const state = extractWaveReadState({ snapshot, ownerAnchors: anchors, engine18Feed: e18, engine18LevelFeed: e18Levels, symbol: "ES" });
       cache = { key, state };
       if (state.status === "OK") lastGood = state;
       return { state };

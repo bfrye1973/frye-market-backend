@@ -10,10 +10,18 @@ How the Engine 22 Wave Analyst reads Micro/Submicro ES every 30 minutes. Taught 
 3. **Fib levels and touches:** `currentWavelength.ownerNov29LowerDegree.*.levels` (TOUCHED = green).
 4. **Engine 18 liquidity:** lines on the wave anchors (APPROACHING / PENETRATED / RECLAIMED / SWEPT_AND_HELD / ACCEPTED_BEYOND), sweep count, sweep high/low, volume vs normal, buy/sell share, delta, "absorbed". Map lines (e.g. BUY 7348 swept & held 14×).
 5. **Volume profile:** POC / HVN / LVN / air pockets, preferably anchored at the last wave point.
-6. **Closed bars only** (10m/30m). The forming bar never decides anything.
+6. **Closed bars only** (10m/30m/1h). The forming bar never decides anything.
+7. **Price action (#520):** `priceAction` (swing sequence, wick rejection, close location, zone position, distances) and `engine18Levels` (Engine 18 level states) from wave-read-inputs, plus the chart below.
+
+## Draw the chart every run, then look at it (#520)
+The analyst cannot see the owner's chart images, so it draws its own from the same inputs. **Every run, before writing the read:**
+1. Save the wave-read-inputs response to a file, e.g. `/tmp/wri.json`.
+2. Run `MPLCONFIGDIR=$(mktemp -d) python3 -I services/core/scripts/engine22DrawWaveReadChart.py /tmp/wri.json /tmp/wave-read.png` (needs matplotlib; `-I` = isolated mode; `MPLCONFIGDIR` = a fresh empty matplotlib config/cache folder; run it from the repo, not from a data folder).
+3. Open `/tmp/wave-read.png` with the **Read tool** and look at it: 10m and 1h candles, the Engine 26 zone band and midline, Fib levels (green = TOUCHED), owner anchors with labels, B high / hard floor / invalidation lines, Engine 18 levels (dotted purple) and the swing labels (HH / LH / HL / LL).
+4. Write the read only after looking. Say in one line what the picture shows (e.g. "higher lows into the midline, 1h lower wicks bought"). If the script fails, say "chart unavailable" and lower confidence; never invent what the chart would show.
 
 ## The read: 6 steps, in this order
-1. **Where are we in the count?** Name the leading count and the live alternative, each with its hard invalidation price. Wick extremes; Arizona time.
+1. **Where are we in the count?** Name the leading count and the live alternative, each with its hard invalidation price. Wick extremes; Arizona time. Then **weigh the price action against the owner's count** (`priceAction.swings`, wick ratios, zone position, Engine 18 flips). When the evidence leans away from the owner's count, say so plainly ("price action leans away from the owner count: …"), but **never change the count**: the owner decides (see the 12/02 lesson below).
 2. **Measure the current leg** against its wave. Example: B as % of A (expanded flat normal 123.6–138.2%, stretched to 161.8%, beyond that the flat is unlikely).
 3. **Read liquidity at the active level.** Was it swept? How many times? Was it reclaimed (rejected back) or accepted beyond? Was the sweep **absorbed** (heavy volume, sellers ≈ half, price didn't fall), or did it get **no defense**?
    - Rejected and not absorbed → the level holds. Favors the reversal count.
@@ -44,6 +52,13 @@ Research only — no trade permission.
   - Rejection at 7375–7380 plus a break of 7348 and 7318 → C down: 7262.50 / 7230.75 / 7190.25.
   - Chop 7348–7380 → undecided.
 - **Then (30m chart):** price made a 3rd test (Engine 18: swept 3×, swept & held) exactly as the read said.
+
+## Worked example 2: price action vs the count (2026-12-02 lesson)
+- **Count (owner):** Submicro W4 expanded flat, C down. A 7428.25 → 7380.50; **B 7438.25**.
+- **What price did after B:** higher lows 7393.00 → 7396.00 → 7403.00; lower highs capped at the Engine 26 zone midline 7432.75; 1h lower wicks were bought; Engine 18 flipped 7428.25 from SELL to BUY.
+- **The trap:** all of that seemed to lean toward "W4 done, W5 up". It was not. The drop to 7393.00 (07:40 AZ) was C's inner a and the bounce to 7437.25 (10:50 AZ, below B) was C's inner b. Engine 22 leaned "W4 done" and was wrong.
+- **Why:** the rule **every corrective leg subdivides** (owner rule 2026-12-02, Engine 22 rulebook section 3) overrides that lean. While price is under the B high, C is still in progress; a sharp drop out of B and a strong bounce back toward B is C's inner b.
+- **Rule for every read:** always weigh price action against the owner's count, and **say when the evidence leans away from it, without changing the count**. Example line: "Price action leans away from C down (higher lows 7393 → 7396 → 7403, Engine 18 7428.25 flipped to BUY), but the bounce stays under B 7438.25, so by the subdivide rule this is C's inner b. Owner count unchanged; inner c 7392.00 / 7379.75 / 7364.00."
 
 ## Fib method for a developing W3 (owner 2026-12-01, A12)
 While a W3 develops, read **both** maps. This is the established Engine 22 method (`services/core/logic/engine22/microV2/buildMicroW2W3TransitionFibs.js`), and the same ratios apply to every degree:
@@ -107,6 +122,14 @@ Every W2/W4 leg (A, B, C) has an inner a-b-c (WAVE_RULES.md section 3). The card
 `GET /api/engine22/wave-read-inputs?symbol=ES&cursor=<token>` (first read: `&since=<ISO with Z>`). Read-only JSON, ES only, served from the latest cached strategy snapshot. It makes no provider calls, stays under 100 KB and never throws. Research only (`noExecution: true`, `noPermissionCreated: true`).
 - **Sections:** `ownerAnchors` (owner-anchors.json; each anchor has `flags`: basisVerified, timeKnown, timeApprox, timeConflict, priceToConfirm; plus a `digest`). `scannerShadow` (all valid counts with invalidation and targets, pivots, `priceInvalidated`). `fibLevels.micro/submicro/intermediate` (TOUCHED/WATCH from A8). `engine18` (status `UNAVAILABLE` until Engine 18 is on main). `engine26Zone` (owner 2026-12-01): the live Engine 26 location zone (`low` / `high` / `midline`, `contract`, `active`, `candidateStatus`). `confluence` lists every Fib level (both maps) within **3 points** of the midline, and those levels carry `confluence: HIGH_CONFLUENCE` in `fibLevels`. Name a HIGH CONFLUENCE level in the read. It is a flag only, not a trade signal. `bars.tenMinute` / `bars.thirtyMinute` (closed bars only, high/low/close; 30m bars are built from the closed 10m bars). `contract`: the bar basis is `FRONT_CONTRACT_UNVERIFIED`; `zoneContractCrossRef` is Engine 26's zone contract; `rollWindow.inRollWindow` is true Dec 11–18 2026. Also `asOf` and `snapshotAgeSec`.
 - **`amdCycle` (Strategies S1, research only, NOT CALIBRATED):** AMD cycle states (accumulation range, sweep, FVG, targets) from the snapshot's closed 10m bars. See `docs/strategies/AMD_CYCLE.md`. It is not part of the 6-step read until the owner approves (phase 4, through the Engine 22 manager). Events: AMD_ACCUMULATION, AMD_SWEEP, AMD_SWEEP_EXTENDED, AMD_FVG, AMD_RETEST, AMD_TARGET_HIT, AMD_INVALIDATED, each at the close of the bar that caused it.
+- **Eyes for the analyst (#520).** All from closed bars at the snapshot time (point in time); event ids and the cursor are unchanged.
+  - `bars.oneHour`: closed 1h bars built from the closed 10m bars (`o` = the hour's first 10m open when present; `incomplete` when fewer than six 10m bars; the forming hour is never shown).
+  - `priceAction.swings.tenMinute` / `.oneHour`: confirmed wick swings (2 closed 10m bars each side; 1 closed 1h bar each side, full hours only), labelled HH / LH / EH and HL / LL / EL against the previous swing of the same type; `sequence` is the trailing run in words (e.g. "lower highs 7437.25 → 7432.75; higher lows 7393.00 → 7396.00 → 7403.00").
+  - `priceAction.bars`: per 10m and 1h bar, `upperWickRatio` / `lowerWickRatio` (wick / range) and `closeLocation` ((close − low) / range, 0 = low, 1 = high). Null when the bar has no open.
+  - `priceAction.engine26Zone`: `position` 0 (bottom) to 1 (top) inside the zone, otherwise `relation` ABOVE / BELOW with `outsideBy`; distance to the midline.
+  - `priceAction.fib`: nearest live Engine 22 Fib level above / below the last closed 10m close (`distance` = level − price). `priceAction.keyLines`: W3 high, W4 A low, B high, hard floor, early warning and invalidation prices with distances.
+  - `engine18Levels`: Engine 18 level states, read-only from the Engine 18 level record on the server disk (latest record at or before the snapshot time, at most 10 min old): `level`, `side`, `state`, `flipped` (+ `flippedFrom`), `sweptCount`, `pokeCount`, `defendedCount` (null: level record v1 does not carry defense touches), `vote`, and a `text` line such as "BUY 7428.25 · flipped (was SELL) · swept 1×". UNAVAILABLE with a reason when there is no fresh record. Engine 22 never writes Engine 18 data.
+  - When the response must shrink, these shrink first (AMD detail still goes first when the response would be trimmed without them), then become `{status: "TRIMMED"}` stubs, then are removed before any other section is trimmed (`trimmed` lists `eyesStub` / `eyesRemoved`). Engine 18 levels keep the 10 nearest price.
 - **Events:** each has a stable `id`, a `type`, and a `time` = when it became **observable**:
   - NEW_CONFIRMED_PIVOT: the close of the confirming bar.
   - FIB_LEVEL_TOUCHED: the bar close, labeled `source: CLOSED_BAR`. For an intrabar snapshot price it is the snapshot time, labeled `LIVE_PRICE`.
