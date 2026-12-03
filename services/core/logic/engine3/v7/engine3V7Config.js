@@ -23,6 +23,13 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     maxNewBarsPerCycle: 240,
     initialLookbackBars1m: 30,
     priceMaxAgeMs: 2 * MIN,        // as-of price fallbacks (completed 1m close, last 10m close) must be this fresh
+    // Dec 3 2026 feed incident (published price on ESH7, bars on ESZ6, ~+70 pts). The snapshot price is checked
+    // against the 1m bars (Sentinel #543): with a FORMING 1m bar it must lie inside the high/low range of the forming
+    // bar and the completed 1m bars of the last priceMaxAgeMs, +/- priceRangeTolerancePoints; with no forming bar,
+    // within priceMismatchMaxPoints of the last completed 1m close (<= priceMaxAgeMs old). Otherwise it is unusable:
+    // v7 uses the 1m close and warns PRICE_FEED_MISMATCH. No fresh 1m bar = no check, warning PRICE_FEED_UNCHECKED.
+    priceRangeTolerancePoints: 1.0,
+    priceMismatchMaxPoints: 10.0,
   }),
 
   location: Object.freeze({
@@ -214,6 +221,8 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "input.maxNewBarsPerCycle": "PRE_REGISTERED",
   "input.initialLookbackBars1m": "PRE_REGISTERED",
   "input.priceMaxAgeMs": "PRE_REGISTERED",
+  "input.priceRangeTolerancePoints": "PRE_REGISTERED",
+  "input.priceMismatchMaxPoints": "PRE_REGISTERED",
   "location.bandPctOfWidth": "OWNER_LOCKED",
   "location.bandMinPoints": "OWNER_LOCKED",
   "location.wicksCount10m": "OWNER_LOCKED",

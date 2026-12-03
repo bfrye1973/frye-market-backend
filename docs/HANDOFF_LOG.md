@@ -464,3 +464,10 @@ Newest at the bottom. One short entry per work session.
 - Opened the Engine 4 v8 PR from the Engine 4 Lead's patch (claude.ai Project doc claude/ENGINE4_V8_PR.md), adapted to #539: v8's location/visit now pass bars10m + the prior visit like runEngine3V7, so Engine 4 uses the same approach-side buffer and per-visit buffer side as v7 (new test). engine4V8 added to the engine3-v7-shadow CI workflow.
 - Zone Lab traced Dec 2 16:50 miss (#446 comment 7369432488): v7 R1 called LONG 16:52/16:55 at the C low, then cancelled at 16:58 (anchor break, rule 20). Fixes proposed, waiting on the owner.
 - Next: Sentinel on the v8 SHA; owner "merge ###". Zone Lab tracing the Dec 3 overnight short (owner: why no SHORT after the 7,350 midline break).
+## 2026-12-03 — Builder: Engine 3 v7 price feed guard (Engine 3 half of the Dec 3 feed incident, branch `engine3-v7-price-feed-guard-20261203`)
+- Feed half = Engine 11 #545 (merged). #543 (my combined PR) superseded by the split; owner direction: Engine 11 owns provider / route / shelves / streamer.
+- v7 checks the snapshot price against the 1m bars (Sentinel #543 advice): with a forming 1m bar it must lie inside the forming bar + last-2-min completed 1m high/low +/- 1.0 pt (`input.priceRangeTolerancePoints`); without one, within 10.0 pts of the last completed 1m close <= 2 min old (`input.priceMismatchMaxPoints`); both PRE_REGISTERED. Fail = v7 uses the 1m close, warning `PRICE_FEED_MISMATCH` (unscoreable); never starts/keeps a visit. No fresh 1m bar = price kept, `priceNotes: ["PRICE_FEED_UNCHECKED"]` (informational). Null price (Engine 11 fail-closed) = unchanged fallbacks.
+- Engine 6 v7 live gate: blocker `ENGINE3_V7_PRICE_FEED_MISMATCH` when the record carries the flag.
+- Tests: new `engine3V7PriceFeedGuard.test.js` 10/10; v7 CI set 226/226 unchanged; all v7/live-gate suites 152/152.
+- Owner locked: roll to March Sun Dec 13 16:00 Phoenix (`ES_CONTRACT_OVERRIDE=ESH7`).
+- Waits on: Sentinel on the exact SHA; owner OK to merge.
