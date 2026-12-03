@@ -557,8 +557,10 @@ function retraceLevelsV1(start, end) {
 }
 const ptOut = p => p ? {price: p.price, barStartUtc: iso(barStart(p.ms)), dateAz: azDate(p.ms), timeAz: azTime(p.ms), source: p.source,
   ...(p.method ? {method: p.method} : {}), ...(p.anchorId ? {anchorId: p.anchorId} : {}), ...(p.confirmedAtUtc ? {confirmedAtUtc: p.confirmedAtUtc} : {})} : null;
+// rejectedInnerDiffersAt(ms, degree): from a rejected anchor file's fallback; true when that file's in-force inner anchors
+// differ from the fallback's at ms. Missing -> file-level inner errors always count (never hidden).
 export function evaluateInnerRetraceV1({card = null, innerWaves = null, bars10m = [], evaluationTimeMs = null, store = null, updates = null, anchorErrors = [],
-  rejectedInnerPublishFrom = {}} = {}) {
+  rejectedInnerDiffersAt = null} = {}) {
   const c = impulseContextFromCardV1(card);
   if (!c || c.dir !== 1) return null;
   const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
@@ -568,13 +570,12 @@ export function evaluateInnerRetraceV1({card = null, innerWaves = null, bars10m 
   const killLine = fin(card.killRule?.price) ? card.killRule.price : c.start.price;
   // Hotfix 12/03 (live): an OWNER inner anchor always wins. A rejected owner inner anchor (file check or the checks
   // below) is shown as ownerAnchorRejected and NO AUTO count is published in its place.
-  // Sentinel #566: only this degree's inner-anchor errors, and only once the rejected anchor would be in force.
+  // Sentinel #566/#567: only this degree's inner-anchor errors; suppressed only while the rejected file's in-force inner
+  // anchors for this degree equal the fallback's at `now` (then the card shows exactly the owner's points).
   const tag = `:${c.degree}.w5.inner`;
-  const rejected = (Array.isArray(anchorErrors) ? anchorErrors : []).filter(e => {
-    if (typeof e !== "string" || !e.includes(tag)) return false;
-    const pub = Date.parse(rejectedInnerPublishFrom?.[e.slice(e.lastIndexOf(":") + 1)]);
-    return !(Number.isFinite(pub) && pub > now);
-  }).map(e => ({reason: e}));
+  const fileErrors = (Array.isArray(anchorErrors) ? anchorErrors : []).filter(e => typeof e === "string" && e.includes(tag));
+  const differs = typeof rejectedInnerDiffersAt === "function" ? rejectedInnerDiffersAt(now, c.degree) !== false : true;
+  const rejected = (differs ? fileErrors : []).map(e => ({reason: e}));
   const o1 = ownerPt(own.inner1High), o2 = ownerPt(own.inner2Low), o3 = ownerPt(own.inner3High);
   if (own.inner1High && !o1) rejected.push({anchorId: own.inner1High.anchorId ?? null, reason: "OWNER_INNER1_TIME_INVALID"});
   if (o1 && !(o1.price > c.start.price && o1.ms > c.start.ms)) rejected.push({anchorId: o1.anchorId, reason: "OWNER_INNER1_NOT_ABOVE_AND_AFTER_W4_LOW"});

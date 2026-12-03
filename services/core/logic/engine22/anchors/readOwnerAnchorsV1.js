@@ -175,6 +175,13 @@ export function validateOwnerAnchors(doc) {
   const byRole = new Map(); // role -> active slices (anchors)
   doc.anchors.forEach((a, i) => {
     const at = `anchors[${i}]`;
+    const n0 = errors.length;
+    try { checkAnchorFields(a, i, at); } finally {
+      // Sentinel #567 L1: per-anchor errors of a W5 inner anchor carry its role (so they reach the per-degree filter).
+      if (a && W5_INNER_ROLES.includes(a.cardRole)) for (let k = n0; k < errors.length; k++) if (!errors[k].endsWith(`:${a.cardRole}`)) errors[k] = `${errors[k]}:${a.cardRole}`;
+    }
+  });
+  function checkAnchorFields(a, i, at) {
     if (!a || typeof a !== "object") { errors.push(`${at}:NOT_OBJECT`); return; }
     if (!isText(a.id)) errors.push(`${at}:ID_MISSING`);
     else if (!ID_RE.test(a.id)) errors.push(`${at}:ID_FORMAT_INVALID`);
@@ -209,12 +216,12 @@ export function validateOwnerAnchors(doc) {
       if (!byRole.has(a.cardRole)) byRole.set(a.cardRole, []);
       byRole.get(a.cardRole).push({a, at});
     }
-  });
+  }
   // Slices per role: contiguous [publishFromUtc, supersededFromUtc), exactly one current, approved.
   for (const [role, list] of byRole) {
     const slices = list.map(({a, at}) => ({a, at, ...sliceOf(a)})).sort((x, y) => x.from - y.from);
     const current = slices.filter(x => x.until === Infinity);
-    if (current.length > 1) for (const x of current.slice(1)) errors.push(`${x.at}:CARD_ROLE_DUPLICATE`);
+    if (current.length > 1) for (const x of current.slice(1)) errors.push(`${x.at}:CARD_ROLE_DUPLICATE${W5_INNER_ROLES.includes(role) ? `:${role}` : ""}`);
     if (current.length === 0) { if (REQUIRED_CARD_ROLES.includes(role)) errors.push(`CARD_ROLE_NO_CURRENT:${role}`); }
     else if (current[0].a.status !== "OWNER_APPROVED") errors.push(`CARD_ROLE_NOT_OWNER_APPROVED:${role}`);
     const ordered = slices.filter(x => x.until !== Infinity || x === current[0]); // optional roles may end (no current)
@@ -463,24 +470,35 @@ function cardViews(anchors) {
 
 export const FALLBACK_CARD_ANCHORS = cardViews(FALLBACK_ANCHORS).cardAnchors;
 
-// For a rejected file: per W5 inner role, the latest publishFromUtc of its current anchors (so a rejection is reported only
-// once that anchor would be in force; Sentinel #566). Only when the rejected file parsed.
-function rejectedInnerPublishFrom(doc) {
-  const out = {};
+// For a rejected file (Sentinel #567 H1/M1): does the rejected file put different W5 inner anchors in force for this
+// degree at `ms` than the built-in fallback does? Compared slice by slice at that moment (price, date, time per role), so a
+// file-level inner error is suppressed only while the owner's in-force inner points equal the fallback's.
+function rawInnerRoles(doc) {
+  const byRole = new Map();
   for (const a of Array.isArray(doc?.anchors) ? doc.anchors : []) {
-    if (!a || !W5_INNER_ROLES.includes(a.cardRole) || a.supersededFromUtc !== undefined) continue;
-    const ms = isoMs(a.publishFromUtc);
-    const prev = out[a.cardRole] === undefined ? -Infinity : isoMs(out[a.cardRole]);
-    if (Number.isFinite(ms) && ms > prev) out[a.cardRole] = a.publishFromUtc;
+    if (!a || typeof a !== "object" || !W5_INNER_ROLES.includes(a.cardRole)) continue;
+    if (a.supersededFromUtc === undefined && a.status !== "OWNER_APPROVED") continue;
+    if (!byRole.has(a.cardRole)) byRole.set(a.cardRole, []);
+    byRole.get(a.cardRole).push(a);
   }
-  return out;
+  return byRole;
+}
+function innerDiffersFromFallbackFn(doc, fallbackAt) {
+  const byRole = rawInnerRoles(doc);
+  const key = a => (a ? JSON.stringify([a.price ?? null, a.dateAz ?? null, a.timeAz ?? null]) : "none");
+  return (ms, degree) => {
+    const raw = selectAt(byRole, Number.isFinite(ms) ? ms : Infinity), fb = fallbackAt(ms);
+    return W5_INNER_ROLES.filter(r => r.startsWith(`${degree}.`)).some(r => key(raw[r]) !== key(fb[r]));
+  };
 }
 function fallback(errors, filePath, doc = null) {
-  const pub = doc ? rejectedInnerPublishFrom(doc) : {};
+  const views = cardViews(FALLBACK_ANCHORS);
   return {
     source: ANCHOR_SOURCE_FALLBACK, valid: false, filePath, errors,
-    document: null, anchors: [], ...cardViews(FALLBACK_ANCHORS), contractRoll: FALLBACK_CONTRACT_ROLL,
-    ...(Object.keys(pub).length ? {rejectedInnerPublishFrom: pub} : {}),
+    document: null, anchors: [], ...views, contractRoll: FALLBACK_CONTRACT_ROLL,
+    // (ms, degree) -> true when the rejected file's in-force W5 inner anchors differ from the fallback's (no parsed file:
+    // always true, so an inner error is never hidden).
+    rejectedInnerDiffersAt: doc && typeof doc === "object" ? innerDiffersFromFallbackFn(doc, views.cardAnchorsAt) : () => true,
   };
 }
 

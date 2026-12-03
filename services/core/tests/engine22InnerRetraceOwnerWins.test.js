@@ -104,32 +104,64 @@ test("Engine 6 permission byte-identical with and without the inner-retrace fiel
     computeEngine6Permission({strategyId: "intraday_scalp@10m", market: {engine22: b, snapshot: snap(b)}, setup}));
 });
 
-test("Sentinel #566: rejections are per degree and only once the rejected anchor would be in force", () => {
+const loadDoc = (name, edit) => { const d = clone(fileDoc); edit(d); const p = path.join(tmp, name); fs.writeFileSync(p, JSON.stringify(d)); return loadOwnerAnchors({filePath: p}); };
+const synthetic = (id, role, price, timeAz, publishFromUtc, extra = {}) => ({id, degree: "submicro", wave: `synthetic ${role}`, cardRole: role, price,
+  dateAz: "2026-12-03", timeAz, basis: "UNVERIFIED", sourceContract: "ESZ6", source: "synthetic", sourceId: `SYN_${id}`, decisionDate: "2026-12-03",
+  status: "OWNER_APPROVED", publishFromUtc, ...extra});
+
+test("Sentinel #566/#567: per degree; a file-level inner error is hidden only while the file's in-force inner anchors equal the fallback's", () => {
   const now = ms("2026-12-03T20:10:00Z");
   const card = view(now).ownerNov29LowerDegree.submicro, bars = upTo(TAPE, now);
   const ev = extra => evaluateInnerRetraceV1({card, innerWaves: card.innerWaves, bars10m: bars, evaluationTimeMs: now, ...extra});
   // Another degree's rejected inner anchor never blocks Submicro.
-  const other = ev({anchorErrors: ["W5_INNER1_NOT_ABOVE_W4_LOW:micro.w5.inner1.high"]});
+  const other = ev({anchorErrors: ["W5_INNER1_NOT_ABOVE_W4_LOW:micro.w5.inner1.high"], rejectedInnerDiffersAt: () => true});
   assert.deepEqual([other.status.startsWith("INNER2_"), other.pivotSource, other.ownerAnchorRejected], [true, "OWNER", undefined]);
-  // A rejected Submicro anchor published later than the evaluation is ignored until its publish time.
-  const err = "W5_INNER2_OUTSIDE_INNER1:submicro.w5.inner2.low", pub = {"submicro.w5.inner2.low": "2026-12-03T23:00:00Z"};
-  assert.equal(ev({anchorErrors: [err], rejectedInnerPublishFrom: pub}).ownerAnchorRejected, undefined);
-  const later = evaluateInnerRetraceV1({card, innerWaves: card.innerWaves, bars10m: bars, evaluationTimeMs: ms("2026-12-03T23:00:00Z"), anchorErrors: [err], rejectedInnerPublishFrom: pub});
-  assert.deepEqual([later.status, later.ownerAnchorRejected.map(x => x.reason)], ["OWNER_ANCHOR_REJECTED", [err]]);
-  // End to end: a file with a bad future Submicro inner-2 anchor falls back (owner values kept); the rejection shows only from
-  // that anchor's publish time, and the fallback exposes the publish times.
-  const d = clone(fileDoc);
-  d.anchors.push({id: "submicro-w5-inner2-low-bad", degree: "submicro", wave: "W5 inner 2 low (bad)", cardRole: "submicro.w5.inner2.low", price: 7300,
-    dateAz: "2026-12-03", timeAz: "14:00", basis: "UNVERIFIED", sourceContract: "ESZ6", source: "synthetic", sourceId: "SYNTHETIC_BAD_I2",
-    decisionDate: "2026-12-03", status: "OWNER_APPROVED", publishFromUtc: "2026-12-03T22:00:00Z"});
-  const p = path.join(tmp, "bad-i2.json"); fs.writeFileSync(p, JSON.stringify(d));
-  const l = loadOwnerAnchors({filePath: p});
+  // Without the equality information an inner error always counts (never hidden).
+  assert.equal(ev({anchorErrors: ["X:submicro.w5.inner2.low"]}).status, "OWNER_ANCHOR_REJECTED");
+  assert.equal(ev({anchorErrors: ["X:submicro.w5.inner2.low"], rejectedInnerDiffersAt: () => false}).status.startsWith("INNER2_"), true);
+});
+
+test("probe S4: valid owner inner-2 7380 (13:30 AZ, from 20:40Z) + bad inner-3 (from 22:00Z) -> OWNER_ANCHOR_REJECTED from 20:40Z, never an AUTO count", () => {
+  const l = loadDoc("s4.json", d => d.anchors.push(
+    synthetic("s4-i2", "submicro.w5.inner2.low", 7380, "13:30", "2026-12-03T20:40:00Z"),
+    synthetic("s4-i3", "submicro.w5.inner3.high", 7420, "14:50", "2026-12-03T22:00:00Z")));
   assert.equal(l.source, "FALLBACK_BUILT_IN");
-  assert.ok(l.errors.includes("W5_INNER2_OUTSIDE_INNER1:submicro.w5.inner2.low"), String(l.errors));
-  assert.deepEqual(l.rejectedInnerPublishFrom, {"submicro.w5.inner1.high": "2026-12-03T19:21:00Z", "submicro.w5.inner2.low": "2026-12-03T22:00:00Z"});
-  const before = view(now, l).ownerNov29LowerDegree.submicro.innerRetrace;
-  assert.deepEqual([before.status.startsWith("INNER2_"), before.pivotSource, before.ownerAnchorRejected], [true, "OWNER", undefined]);
-  const after = view(ms("2026-12-03T22:10:00Z"), l);
-  assert.equal(after.ownerNov29LowerDegree.submicro.innerRetrace.status, "OWNER_ANCHOR_REJECTED");
-  assert.deepEqual(after.ownerTransitions.innerRetraceChecks.submicro.ownerAnchorRejected.map(x => x.reason), ["W5_INNER2_OUTSIDE_INNER1:submicro.w5.inner2.low"]);
+  assert.ok(l.errors.includes("W5_INNER3_NOT_ABOVE_INNER1:submicro.w5.inner3.high"), String(l.errors));
+  // 20:30Z: the file's in-force inner anchors (inner 1 only) equal the fallback's -> the owner count shows.
+  const a = view(ms("2026-12-03T20:30:00Z"), l).ownerNov29LowerDegree.submicro.innerRetrace;
+  assert.deepEqual([a.status.startsWith("INNER2_"), a.pivotSource, a.ownerAnchorRejected], [true, "OWNER", undefined]);
+  // 20:50Z: the file has inner 2 in force (the fallback has not) -> rejected and shown, no AUTO count.
+  for (const iso of ["2026-12-03T20:50:00Z", "2026-12-03T22:10:00Z"]) {
+    const v = view(ms(iso), l), r = v.ownerNov29LowerDegree.submicro.innerRetrace;
+    assert.deepEqual([r.status, r.levels, r.pivotSource], ["OWNER_ANCHOR_REJECTED", [], undefined], iso);
+    assert.ok(r.ownerAnchorRejected.some(x => x.reason === "W5_INNER3_NOT_ABOVE_INNER1:submicro.w5.inner3.high"), iso);
+    assert.equal(v.ownerTransitions.innerRetraceChecks.submicro.status, "OWNER_ANCHOR_REJECTED", iso);
+  }
+});
+
+test("probe S2: a bad earlier inner-1 slice superseded by the good 7432 slice -> rejected while the bad slice is in force, owner count after", () => {
+  const l = loadDoc("s2.json", d => {
+    const good = d.anchors.find(a => a.id === "submicro-w5-inner1-high");
+    good.publishFromUtc = "2026-12-03T20:00:00Z";
+    d.anchors.push(synthetic("s2-i1-bad", "submicro.w5.inner1.high", 7300, "11:00", "2026-12-03T19:21:00Z",
+      {status: "SUPERSEDED", supersededFromUtc: "2026-12-03T20:00:00Z"}));
+  });
+  assert.equal(l.source, "FALLBACK_BUILT_IN");
+  assert.ok(l.errors.includes("W5_INNER1_NOT_ABOVE_W4_LOW:submicro.w5.inner1.high"), String(l.errors));
+  const bad = view(ms("2026-12-03T19:40:00Z"), l).ownerNov29LowerDegree.submicro.innerRetrace;
+  assert.deepEqual([bad.status, bad.levels], ["OWNER_ANCHOR_REJECTED", []]);
+  const good = view(ms("2026-12-03T20:10:00Z"), l).ownerNov29LowerDegree.submicro.innerRetrace;
+  assert.deepEqual([good.status.startsWith("INNER2_"), good.pivotSource, good.levels.map(x => x.price)], [true, "OWNER", [7405, 7388.5, 7375, 7361.5, 7342.5]]);
+});
+
+test("L1: per-anchor errors of an inner anchor carry its role and reach the degree filter", () => {
+  const l = loadDoc("l1.json", d => d.anchors.push(synthetic("l1-i2", "submicro.w5.inner2.low", 7380.1, "13:30", "2026-12-03T20:40:00Z")));
+  const e = l.errors.find(x => x.includes("PRICE_INVALID"));
+  assert.match(e, /^anchors\[\d+\]:PRICE_INVALID:submicro\.w5\.inner2\.low$/);
+  const r = view(ms("2026-12-03T20:50:00Z"), l).ownerNov29LowerDegree.submicro.innerRetrace;
+  assert.equal(r.status, "OWNER_ANCHOR_REJECTED");
+  assert.ok(r.ownerAnchorRejected.some(x => x.reason === e));
+  // Other roles keep their old error text.
+  const k = loadDoc("l1b.json", d => { d.anchors.find(a => a.id === "submicro-w4-b-high").price = 7438.1; });
+  assert.ok(k.errors.some(x => /^anchors\[\d+\]:PRICE_INVALID$/.test(x)), String(k.errors));
 });
