@@ -29,6 +29,7 @@ import {collectPublishedWorkingNodeEventsV1} from "../logic/engine22/history/col
 // - this lets Intermediate Swing move WAIT -> PREP when Engine 2 reaches IN_C
 
 import fs from "fs";
+import { normalizeEsEngine1Context } from "../logic/engine11/normalizeEsEngine1Context.js";
 import { computeConfluenceScore } from "../logic/confluenceScorer.js";
 import computeEngine15Readiness from "../logic/engine15StrategyReadiness.js";
 import { computeEngine15DecisionReferee } from "../logic/engine15DecisionReferee.js";
@@ -1323,90 +1324,6 @@ function isFuturesSymbol(sym) {
 function ohlcPathForSymbol(sym) {
   return isFuturesSymbol(sym) ? "/api/v1/futures/ohlc" : "/api/v1/ohlc";
 }
-function normalizeEsEngine1Context(esJson) {
-  const levels = Array.isArray(esJson?.levels) ? esJson.levels : [];
-
-  const price = firstNumber(
-    esJson?.current_price,
-    esJson?.currentPrice,
-    esJson?.meta?.current_price,
-    esJson?.meta?.currentPrice,
-    esJson?.meta?.current_price_anchor,
-    esJson?.meta?.currentPriceAnchor
-  );
-
-  const shelves = levels.map((z) => {
-    const lo = Number(z?.lo);
-    const hi = Number(z?.hi);
-
-    let distancePts = null;
-
-    if (Number.isFinite(price) && Number.isFinite(lo) && Number.isFinite(hi)) {
-      const a = Math.min(lo, hi);
-      const b = Math.max(lo, hi);
-
-      if (price >= a && price <= b) {
-        distancePts = 0;
-      } else {
-        distancePts = price < a ? a - price : price - b;
-      }
-    }
-
-    return {
-      ...z,
-      id: z?.id ?? null,
-      type: z?.type ?? null,
-      lo: Number.isFinite(lo) ? lo : null,
-      hi: Number.isFinite(hi) ? hi : null,
-      mid: firstNumber(z?.mid, z?.price),
-      strength: firstNumber(z?.strength, z?.strength_raw),
-      confidence: firstNumber(z?.confidence),
-      distancePts:
-        Number.isFinite(distancePts) ? Number(distancePts.toFixed(2)) : null,
-      zoneType: "SHELF",
-      source: "ES_ENGINE_1B_SHELVES",
-    };
-  });
-
-  const sortedShelves = shelves
-    .filter((z) => Number.isFinite(Number(z?.distancePts)))
-    .sort((a, b) => Number(a.distancePts) - Number(b.distancePts));
-
-  const activeShelf =
-    sortedShelves.find((z) => Number(z.distancePts) === 0) || null;
-
-  const nearestShelf =
-    sortedShelves[0] || null;
-
-  return {
-    ok: esJson?.ok !== false,
-    symbol: "ES",
-    meta: {
-      ...(esJson?.meta || {}),
-      symbol: "ES",
-      current_price: Number.isFinite(price) ? price : null,
-      currentPrice: Number.isFinite(price) ? price : null,
-      source: "ES_ENGINE_1B_SHELVES",
-    },
-    active: {
-      negotiated: null,
-      institutional: null,
-      shelf: activeShelf,
-    },
-    nearest: {
-      shelf: nearestShelf,
-    },
-    render: {
-      negotiated: [],
-      institutional: [],
-      shelves,
-    },
-    flags: {
-      source: "ES_ENGINE_1B_SHELVES",
-    },
-  };
-} 
-
 /* -----------------------------
    Safe HTTP helpers
 ------------------------------*/
