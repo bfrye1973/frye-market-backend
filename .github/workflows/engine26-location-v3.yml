@@ -1,0 +1,45 @@
+name: engine26-location-v3
+# Engine 26A location alarm v3 (flag ENGINE26_LOCATION_V3, default OFF).
+# Synthetic fixtures only.
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine26/**"
+      - "services/core/logic/engine3/v7/zoneBuffer.js"
+      - "services/core/logic/engine3/v7/location.js"
+      - "services/core/jobs/buildStrategySnapshot.js"
+      - "services/core/tests/engine26ALocationV3.test.js"
+      - "services/core/tests/fixtures/es-smz-manual-zones-location-v3.txt"
+      - ".github/workflows/engine26-location-v3.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Syntax
+        run: |
+          node --check logic/engine26/engine26ALocation.js
+          node --check logic/engine26/engine26ALegacyAdapter.js
+          node --check jobs/buildStrategySnapshot.js
+      - name: Location v3 tests
+        run: node --test tests/engine26ALocationV3.test.js
+      - name: Snapshot wiring + buffer rule (unchanged with flag off)
+        run: |
+          node --test \
+            tests/engine26MicroTimingShadowWiring.test.js \
+            tests/engine28AMicroTimingAutomationShadowWiring.test.js \
+            tests/engine22MicroPositionContextWiring.test.js \
+            tests/engine22MicroNegotiatedMidlineConfluenceWiring.test.js \
+            tests/engine3V7ZoneBuffer.test.js

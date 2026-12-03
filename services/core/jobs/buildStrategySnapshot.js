@@ -80,6 +80,8 @@ import {
   buildEngine26A,
   buildEngine26AWaitingContract,
 } from "../logic/engine26/buildEngine26LocationCandidate.js";
+import { buildEngine26AV3 } from "../logic/engine26/engine26ALegacyAdapter.js";
+import { isEngine26LocationV3Enabled } from "../logic/engine26/engine26ALocation.js";
 import {
   buildSubminuteEngine26,
 } from "../logic/engine26/subminute/buildSubminuteEngine26.js";
@@ -8126,6 +8128,7 @@ const zoneContext = buildZoneContext(
 
   let engine26GeneralLocation = null;
   let engine26LocationCandidate = null;
+  let engine26LocationV3 = null;
   let engine26ReactionHandoff = null;
   let engine26GeometryHandoff = null;
   let engine26PrePermissionWatch = null;
@@ -8544,7 +8547,13 @@ if (isEsIntradayScalp) {
    */
   if (isEsIntradayScalp) {
     try {
-      const engine26A = buildEngine26A({
+      // ENGINE26_LOCATION_V3 (default OFF): clean location alarm (owner plan Dec 3).
+      // Same input; with the flag off the legacy builder runs unchanged.
+      const engine26ABuilder = isEngine26LocationV3Enabled()
+        ? buildEngine26AV3
+        : buildEngine26A;
+
+      const engine26A = engine26ABuilder({
         symbol,
 
         strategyId: s.strategyId,
@@ -8600,6 +8609,8 @@ if (isEsIntradayScalp) {
 
         tickSize: 0.25,
       });
+
+      engine26LocationV3 = engine26A?.engine26Location || null;
 
      engine26GeneralLocation =
        engine26A?.engine26GeneralLocation ||
@@ -10186,6 +10197,8 @@ if (
     engine26LocationCandidate,
     engine26ReactionHandoff,
     engine26GeometryHandoff,
+    // engine26.location.v3 (null unless ENGINE26_LOCATION_V3 is on)
+    ...(engine26LocationV3 ? { engine26Location: engine26LocationV3 } : {}),
     engine26MicroTimingShadow,
     engine28AMicroTimingAutomationShadow,
     engine22MicroNegotiatedMidlineConfluence,

@@ -26,7 +26,7 @@ One file per engine: purpose, files, status, locked decisions, open work. Write 
 | Engine 22 (Elliott wave authority) | [ENGINE22.md](./ENGINE22.md) | Active |
 | Engine 23 | — | file not yet written |
 | Engine 25 | — | file not yet written |
-| Engine 26 | — | file not yet written |
+| Engine 26 — location alarm (26A) + geometry (26B) | [ENGINE26.md](./ENGINE26.md) | 26A v3 PR open (flag off) |
 | Engine 27 (strategy / probabilities) | — | file not yet written |
 | Engine 28 — intelligence & continuity (Manager: Claude; 28A Pipeline Doctor, #412 verification) | [ENGINE28.md](./ENGINE28.md) | Active |
 | Engine 29 | — | file not yet written |

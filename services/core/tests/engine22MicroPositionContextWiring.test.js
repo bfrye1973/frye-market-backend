@@ -17,7 +17,7 @@ test("Micro position awareness is assembled after canonical Strategy1 decisions 
 
   const engine26A =
     source.indexOf(
-      "const engine26A = buildEngine26A({"
+      "const engine26A = engine26ABuilder({"
     );
 
   const engine6 =
