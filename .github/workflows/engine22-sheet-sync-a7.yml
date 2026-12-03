@@ -1,0 +1,24 @@
+name: Engine22 Sheet Sync A7
+on:
+  pull_request:
+    paths:
+      - 'services/core/scripts/engine22SheetRowsFromAnchors.js'
+      - 'services/core/data/engine22/owner-anchors.json'
+      - 'services/core/data/engine22/sheet-sync-ledger.json'
+      - 'services/core/logic/engine22/anchors/**'
+      - 'services/core/tests/engine22SheetSyncA7.test.js'
+      - 'services/core/tests/engine22OwnerAnchorsRecorder.test.js'
+      - 'services/core/tests/fixtures/engine22MasterSheetHistory20261202.json'
+      - '.github/workflows/engine22-sheet-sync-a7.yml'
+permissions:
+  contents: read
+jobs:
+  test-sheet-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - run: node --check services/core/scripts/engine22SheetRowsFromAnchors.js
+      - run: node --test services/core/tests/engine22SheetSyncA7.test.js services/core/tests/engine22OwnerAnchorsRecorder.test.js

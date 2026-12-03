@@ -399,3 +399,10 @@ Newest at the bottom. One short entry per work session.
 - Sentinel PASS WITH FIXES @5f11aa7, fixed: decider-broken maps dropped (both ways reported), left-censored levels dropped so ledger ids do not depend on --from, controls as separate records re-evaluated until final, reference close at the level, dry-run wording, actions pinned by SHA. Confluence: 0 resolved cases; owner example 7430.75 was published (21:30Z) after the W3 top (20:40Z), so not scorable forward. Report: `docs/engine22/SCORER_REPORT.md`. NOT CALIBRATED.
 - Tests: new `engine22FibScorerA2.test.js` (18, synthetic); `engine22*` same 9 failures as main.
 - Waits on: reviewer verdict; owner OK to run on the stored archive (Render disk); owner choice 10m vs 5m bars for the reversal rule; confirm 50 resolved confluence cases as the minimum.
+
+## 2026-12-02 — Engine 22 Recorder: A7 Master Sheet sync plan (#450)
+- `scripts/engine22SheetRowsFromAnchors.js --dry-run --existing <sheet-rows.json>`: one deterministic append plan for anchors, owner decisions (`policyDecisions`) and rule changes (`transitionRules`, phases ARMED/REPLACED/CONFIRMED/REJECTED). Column F `UNVERIFIED / <STATUS> ·`, dedupe tokens `decision <id>` / `rule <id> <PHASE>`; pre-A7 hand rows in `data/engine22/sheet-sync-ledger.json`. Accepts Sheets connector `get_values` output as-is. Fail closed: no Sheet read = no rows; unread tab = withheld.
+- Live Sheet read 2026-12-02 (read-only): 0 rows to append (Sheet in sync). 5 team/process decisions have no degree tab (`unrouted`).
+- Docs + scheduled-task prompt: `docs/engine22/SHEET_SYNC.md`. GitHub Action alternative described only (needs a service-account secret, owner OK).
+- Tests `engine22SheetSyncA7.test.js` (21; Sentinel HOLD fixes: bad tab reads rejected and withheld, undated items never pass `--since`, workflow pinned + read-only). `engine22*`: same 9 failures as main. No runtime file changed (Engine 6 untouched).
+- Next: Navigator creates the scheduled task after merge.
