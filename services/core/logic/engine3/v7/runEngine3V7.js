@@ -120,9 +120,14 @@ function core(args) {
   const asOf = asOfPrice(args.currentPrice, args.bars1m, now, args.fallbackPrice, config.input.priceMaxAgeMs);
   const price = asOf.price;
 
-  const location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: prior?.visit ?? null, config });
+  let location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: prior?.visit ?? null, config });
   const g = location.zone;
-  const v = trackVisit({ prior: prior?.visit, location, bars1m, now, config });
+  const v = trackVisit({ prior: prior?.visit, location, bars1m, bars10m, now, config });
+  // A visit that started this cycle after a session gap may have a different buffer side than the one location
+  // carried from the ended visit: read location again with the new visit's side (Engine 6 gate reads it).
+  if (v.state?.active && location.zone && location.approachSide !== v.state.active.bufferSide) {
+    location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: v.state, config });
+  }
   const zs = updateZoneState({ prior: prior?.zoneState, zone: g, bars5m, bars10m, now, config });
   const engine22 = normalizeEngine22Submicro({ engine22Submicro: args.engine22Submicro, engine22WaveStrategy: args.engine22WaveStrategy, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, config });
   const engine18 = readEngine18Context({ engine18Record: args.engine18Record, g, now, approachSide: location.approachSide, config });

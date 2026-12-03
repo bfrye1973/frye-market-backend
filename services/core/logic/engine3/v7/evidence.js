@@ -443,7 +443,8 @@ export function buildEvidence({
           facts: [{ family: "MIDLINE_REJECTION", tf: t.tf, barCloseMs: t.barCloseMs }] }, { engine22WaveEnd: { price: we.price, wave: we.wave ?? null, atMs: we.atMs } }));
       }
     }
-    const e = edgeRetest(fb(v5), gv, approach, cfg);
+    // Edge retest reads the near-zone buffer, so it keys on the visit's buffer side (owner §8), mirrored for SHORT.
+    const e = edgeRetest(fb(v5), gv, L ? visit.bufferSide : flipSide(visit.bufferSide), cfg);
     if (e) candidates[dir].push(finalize(dir, e, { level: L ? "TOP" : "BOTTOM" }));
     // Rule 19 (mirror view: a fast approach against this direction rejected at the midline).
     const b1v = fb(bars1m.filter((b) => b.closeTimeMs <= now));

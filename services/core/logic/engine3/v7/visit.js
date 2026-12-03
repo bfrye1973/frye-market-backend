@@ -16,11 +16,13 @@
 // - Buffer side (`bufferSide`) = location.approachSide when the visit starts (B1 rule: completed 10m closes
 //   beyond zone + buffer). Fixed for the visit; a new visit recomputes it. Only it decides where the
 //   near-zone buffer is (location, exit, evidence, decision). UNKNOWN = no buffer (fail closed).
+//   If a SESSION_GAP ends the old visit in this same cycle, the side location carried from that visit is
+//   dropped: it is read again from completed 10m closes as of the new visit's start (no lookahead).
 // - Each completed 1m bar is processed once (cursor), so re-evaluating the same
 //   unchanged candle changes nothing.
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
-import { inZoneOrApproachBand, rangeTouchesApproachBand, normalizeApproachSide } from "./zoneBuffer.js";
+import { inZoneOrApproachBand, rangeTouchesApproachBand, normalizeApproachSide, approachSideFromCloses } from "./zoneBuffer.js";
 
 const SCHEMA = "engine3.v7.visit.v1";
 const MIN = 60000;
@@ -35,7 +37,7 @@ function endVisit(s, atMs, reason) {
   s.active = null;
 }
 
-export function trackVisit({ prior = null, location = null, bars1m = [], now = null, config = ENGINE3_V7_CONFIG } = {}) {
+export function trackVisit({ prior = null, location = null, bars1m = [], bars10m = null, now = null, config = ENGINE3_V7_CONFIG } = {}) {
   const g = location?.zone ?? null;
   const reasonCodes = [];
   let s = prior?.schema === SCHEMA ? structuredClone(prior) : null;
@@ -48,7 +50,7 @@ export function trackVisit({ prior = null, location = null, bars1m = [], now = n
   }
   // State written before the buffer side existed: adopt the side location read this cycle, then keep it.
   if (s.active && typeof s.active.bufferSide !== "string") s.active.bufferSide = normalizeApproachSide(location?.approachSide);
-  const startSide = normalizeApproachSide(location?.approachSide);
+  let startSide = normalizeApproachSide(location?.approachSide);
 
   const all = bars1m.filter((b) => b.closeTimeMs <= now);
   const cold = s.lastProcessedCloseMs === null;
@@ -62,10 +64,19 @@ export function trackVisit({ prior = null, location = null, bars1m = [], now = n
   // R2 (owner Dec 2): a visit lives on the LIVE price. A stale completed-10m wick alarm can no longer keep a
   // visit alive for hours: the visit ends as soon as the as-of price is outside the zone + band and starts only
   // while it is inside (unknown price = no change).
-  const alarmOn = (location.alarm === "AT_ZONE" || location.alarm === "NEAR_ZONE") && location.priceInZoneOrBand === true;
+  const alarmFor = (side) => (location.alarm === "AT_ZONE" || location.alarm === "NEAR_ZONE") &&
+    (side === startSide ? location.priceInZoneOrBand === true : inZoneOrApproachBand(location.price, g, side));
+  let alarmOn = alarmFor(startSide);
+  // A session gap ended the old visit: its side is not the new visit's. Re-read it from completed 10m closes
+  // as of `asOfMs` (the new visit's start; no lookahead). No 10m bars = UNKNOWN (no buffer).
+  const rereadSide = (asOfMs) => {
+    const side = Array.isArray(bars10m) ? approachSideFromCloses(bars10m, g, asOfMs, config.location.approachLookback10mBars) : "UNKNOWN";
+    alarmOn = alarmFor(side);
+    startSide = side;
+  };
   let startBar = null, approachAtStart = null;
   for (const b of fresh) {
-    if (s.active && b.startMs - s.active.lastBarCloseMs > config.visit.sessionGapMs) { endVisit(s, s.active.lastBarCloseMs, "SESSION_GAP"); reasonCodes.push("VISIT_ENDED_SESSION_GAP"); }
+    if (s.active && b.startMs - s.active.lastBarCloseMs > config.visit.sessionGapMs) { endVisit(s, s.active.lastBarCloseMs, "SESSION_GAP"); reasonCodes.push("VISIT_ENDED_SESSION_GAP"); rereadSide(b.startMs); }
     if (!s.active && alarmOn && !startBar && rangeTouchesApproachBand(b, g, startSide)) { startBar = b; approachAtStart = s.lastOutsideSide; }
     if (s.active) s.active.lastBarCloseMs = b.closeTimeMs;
     if (startBar && b.startMs >= startBar.startMs) {
@@ -76,7 +87,7 @@ export function trackVisit({ prior = null, location = null, bars1m = [], now = n
     s.lastBarCloseMs = b.closeTimeMs;
     s.lastProcessedCloseMs = b.closeTimeMs;
   }
-  if (s.active && s.lastBarCloseMs !== null && now - s.lastBarCloseMs > config.visit.sessionGapMs) { endVisit(s, s.lastBarCloseMs, "SESSION_GAP"); reasonCodes.push("VISIT_ENDED_SESSION_GAP"); }
+  if (s.active && s.lastBarCloseMs !== null && now - s.lastBarCloseMs > config.visit.sessionGapMs) { endVisit(s, s.lastBarCloseMs, "SESSION_GAP"); reasonCodes.push("VISIT_ENDED_SESSION_GAP"); rereadSide(Math.floor(now / MIN) * MIN); }
 
   // UNKNOWN (no as-of price) changes nothing: no start, no end.
   // Ends on the live price, confirmed by the last N completed 1m closes also outside (a one- or two-minute poke

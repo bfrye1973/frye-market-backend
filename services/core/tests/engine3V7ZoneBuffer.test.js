@@ -191,6 +191,43 @@ test("approach side is fixed for the visit; a new visit recomputes it", () => {
   assert.equal(loc4.priceInZoneOrBand, true);
 });
 
+test("session gap ends a visit and a new one starts in the same cycle: the new visit re-reads its side (10m closes as of its start)", () => {
+  const z = zoneOf(7000, 6);
+  const cand = { entryZone: z, active: true };
+  // Visit 1: came down (10m closes above the buffer before T).
+  const ten1 = tens([7030, 7020], T);
+  const b1 = ones([7007.5, 7004, 7003]);
+  const now1 = T + 3 * M + 30000;
+  const v1 = trackVisit({ location: readLocation({ engine26LocationCandidate: cand, price: 7003, bars10m: ten1, now: now1 }), bars1m: b1, bars10m: ten1, now: now1 });
+  assert.equal(v1.view.bufferSide, "ABOVE");
+  // Gap of ~57 min (> 30 min session gap). Meanwhile price went under the zone and came back UP.
+  // A 10m bar that closes AFTER the new visit's start (above the buffer) must not be read (no lookahead).
+  const ten2 = [...ten1,
+    { startMs: T + 40 * M, closeTimeMs: T + 50 * M, open: 6992, high: 6993, low: 6989, close: 6990 },
+    { startMs: T + 50 * M, closeTimeMs: T + 60 * M, open: 6990, high: 7004, low: 6990, close: 7003 }, // inside: skipped
+    { startMs: T + 52 * M, closeTimeMs: T + 62 * M, open: 7003, high: 7031, low: 7003, close: 7030 }, // after the start
+  ];
+  const b2 = [...b1, ...ones([7003, 7003, 7003], 60)];
+  const now2 = T + 63 * M + 30000;
+  const loc2 = readLocation({ engine26LocationCandidate: cand, price: 7003, bars10m: ten2, now: now2, priorVisit: v1.state });
+  assert.equal(loc2.approachSideSource, "VISIT"); // still carried from the old visit at this point
+  assert.equal(loc2.approachSide, "ABOVE");
+  const v2 = trackVisit({ prior: v1.state, location: loc2, bars1m: b2, bars10m: ten2, now: now2 });
+  assert.ok(v2.view.reasonCodes.includes("VISIT_ENDED_SESSION_GAP"));
+  assert.ok(v2.view.reasonCodes.includes("VISIT_STARTED"));
+  assert.notEqual(v2.view.visitId, v1.view.visitId);
+  assert.equal(v2.view.startedAtMs, T + 60 * M);
+  assert.equal(v2.view.bufferSide, "BELOW", "new visit must not inherit the old visit's side");
+  // Location read with the new visit carries BELOW: 1.5 under the zone is in the band, 1.5 above is not.
+  const loc3 = readLocation({ engine26LocationCandidate: cand, price: 6998.5, bars10m: ten2, now: now2, priorVisit: v2.state });
+  assert.equal(loc3.approachSide, "BELOW");
+  assert.equal(loc3.priceInZoneOrBand, true);
+  assert.equal(readLocation({ engine26LocationCandidate: cand, price: 7007.5, bars10m: ten2, now: now2, priorVisit: v2.state }).priceInZoneOrBand, false);
+  // No 10m bars passed: the new visit's side is UNKNOWN (no buffer), never the old one.
+  const v2u = trackVisit({ prior: v1.state, location: loc2, bars1m: b2, now: now2 });
+  assert.equal(v2u.view.bufferSide, "UNKNOWN");
+});
+
 test("far-edge wick that closes back inside does not end the visit; 2 completed 1m closes beyond the far edge do", () => {
   const z = zoneOf(7000, 6); // came down: approach ABOVE, far edge 7000
   const cand = { entryZone: z, active: true };
