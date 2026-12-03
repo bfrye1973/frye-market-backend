@@ -13,6 +13,8 @@
 //   READY   condition met        WAITING  not yet, nothing wrong
 //   BLOCKED a rule says no       INFO     context only
 
+import { isEngine3V7Live, buildReactionV7, buildParticipationV8, buildPermissionV7, checklistV7, zoneDistances } from "./engine3V7Cards.js";
+
 export const TRADER_VIEW_SCHEMA = "traderView.v1";
 export const TRADER_VIEW_STRATEGY = "intraday_scalp@10m";
 
@@ -686,7 +688,7 @@ export function buildEngine3Live(node) {
   const paper = node?.permission?.paper;
   const live = paper?.engine3Source === "v7" && paper?.engine3V7Live && typeof paper.engine3V7Live === "object" ? paper.engine3V7Live : null;
   return {
-    engine3Source: live ? "v7" : "v5",
+    engine3Source: live || isEngine3V7Live(node) ? "v7" : "v5",
     engine3V7Live: live ? {
       role: "LIVE",
       direction: live.direction ?? null,
@@ -707,12 +709,28 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   const ageMs = asOfMs != null ? Math.max(0, nowMs - asOfMs) : null;
   // A price of 0 (or below) means "not set" upstream (e.g. Engine 22 overnight); show unknown, never 0.
   const px = (v) => { const x = n(v); return x != null && x > 0 ? x : null; };
-  const price = px(node?.engine26LocationCandidate?.currentPrice) ?? px(node?.engine22WaveStrategy?.currentPrice) ?? px(snapshot?.emaPosture?.tenMinute?.close);
+  // Engine 3 v7 LIVE (ENGINE3_V7_LIVE_ENABLED=yes): the Engine 3 / 4 / 6 cards and the checklist
+  // read what drives Engine 6 PAPER approvals (v7, v8, v7 gate). v5 and the old Engine 4 stay
+  // available on the cards under "Show old Engine 3" / "Show old Engine 4". Display only.
+  const v7Live = isEngine3V7Live(node);
+  // While v7 is live the headline price is v7's as-of price (checked against the 1m bars; Dec 3 feed incident).
+  const price = (v7Live ? px(node?.confluence?.context?.reaction?.engine3V7?.location?.price) : null)
+    ?? px(node?.engine26LocationCandidate?.currentPrice) ?? px(node?.engine22WaveStrategy?.currentPrice) ?? px(snapshot?.emaPosture?.tenMinute?.close);
 
   const location = buildLocation(node, price, nowMs);
-  const reaction = buildReaction(node, nowMs, { reactionHistory });
-  const participation = buildParticipation(node, nowMs);
-  const permission = buildPermission(node, nowMs);
+  const reactionV5 = buildReaction(node, nowMs, { reactionHistory });
+  const participationOld = buildParticipation(node, nowMs);
+  const reaction = v7Live ? buildReactionV7({ node, section, nowMs, oldEngine3: reactionV5 }) : reactionV5;
+  const participation = v7Live ? buildParticipationV8({ node, section, nowMs, legacy: participationOld }) : participationOld;
+  const permission = v7Live ? buildPermissionV7({ node, section, nowMs }) : buildPermission(node, nowMs);
+  const v7Rec = v7Live ? node?.confluence?.context?.reaction?.engine3V7 ?? null : null;
+  // While v7 is live, the zone and "price at the zone" in the summary come from v7's location
+  // (the zone Engine 6 actually checks), and the Engine 26 card notes when they differ.
+  const v7Zone = v7Rec?.location?.zone && n(v7Rec.location.zone.low) != null && n(v7Rec.location.zone.high) != null ? v7Rec.location.zone : null;
+  if (v7Zone && location.zone && (n(v7Zone.low) !== location.zone.low || n(v7Zone.high) !== location.zone.high)) {
+    location.sec.facts.push({ label: "Engine 3 v7 zone", value: `${pts(n(v7Zone.low))}–${pts(n(v7Zone.high))}` });
+    location.sec.plainEnglish += ` Engine 3 v7 (live) is reading a different zone: ${pts(n(v7Zone.low))}–${pts(n(v7Zone.high))}.`;
+  }
   const structure = buildStructure(node, price, nowMs);
   const market = buildMarket(snapshot, node, meter, nowMs);
 
@@ -728,7 +746,9 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
 
   const position = buildOpenPosition(openTrade, price);
   if (position) position.openedAtAz = fmtAz(position.openedAt, nowMs);
-  const e6Text = `Engine 6: ${permission.decision === "STAND_DOWN" ? "stand down" : (permission.decision || "unavailable").toLowerCase()}.`;
+  const e6Text = v7Live
+    ? `Engine 6 (v7 gate): ${permission.sec.plainEnglish.charAt(0).toLowerCase()}${permission.sec.plainEnglish.slice(1)}`
+    : `Engine 6: ${permission.decision === "STAND_DOWN" ? "stand down" : (permission.decision || "unavailable").toLowerCase()}.`;
   const verdict = position
     ? {
         state: "IN_TRADE",
@@ -756,12 +776,19 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   const participationShown = standDown(participation, "Engine 4");
   const permissionShown = standDown(permission.sec, "Engine 6");
 
-  const z = location.zone;
+  const z = v7Zone ? { low: n(v7Zone.low), high: n(v7Zone.high), midline: n(v7Zone.midline) } : location.zone;
+  const v7Price = n(v7Rec?.location?.price);
+  const v7Dist = v7Zone ? zoneDistances(v7Price ?? price, v7Zone) : null;
+  const atZoneNow = v7Live ? v7Rec?.location?.priceInZoneOrBand === true : location.atZone;
+  const zoneLine = !z ? "No active zone."
+    : v7Dist ? (v7Dist.where === "INSIDE" ? `Price is inside the ${pts(z.low)}–${pts(z.high)} zone (${v7Dist.midText} the midline).` : `Price is ${v7Dist.edgeText.replace(" the top", "").replace(" the bottom", "")} the ${pts(z.low)}–${pts(z.high)} zone.`)
+    : (location.atZone ? `Price is inside the ${pts(z.low)}–${pts(z.high)} zone.` : `Price is ${pts(location.distance)} points ${location.where === "BELOW" ? "below" : "above"} the ${pts(z.low)}–${pts(z.high)} zone.`);
   const summary = [
     position ? `In a ${position.direction} ${position.contracts} MES from ${pts(position.entryPrice)}${position.pointsOpen != null ? ` (${position.pointsOpen >= 0 ? "+" : ""}${pts(position.pointsOpen)} pts)` : ""}; stop ${position.stop.price != null ? pts(position.stop.price) : "on 50% profit lock"}.` : null,
-    z ? (location.atZone ? `Price is inside the ${pts(z.low)}–${pts(z.high)} zone.` : `Price is ${pts(location.distance)} points ${location.where === "BELOW" ? "below" : "above"} the ${pts(z.low)}–${pts(z.high)} zone.`) : "No active zone.",
+    zoneLine,
+    v7Live && !position ? `Engine 3 v7 (live): ${reaction.plainEnglish}` : null,
     market.sec.plainEnglish,
-    position ? "Engines 3 and 4 stand down for new entries until the trade is closed." : location.atZone ? (reaction.status === "READY" ? "Engine 3 has a reaction; watching volume." : "Watching for a reaction at the zone.") : "Nothing to do until price reaches the zone.",
+    position ? "Engines 3 and 4 stand down for new entries until the trade is closed." : v7Live ? (atZoneNow ? null : "Nothing to do until price reaches the zone.") : atZoneNow ? (reaction.status === "READY" ? "Engine 3 has a reaction; watching volume." : "Watching for a reaction at the zone.") : "Nothing to do until price reaches the zone.",
   ].filter(Boolean).join(" ");
 
   return {
@@ -776,6 +803,8 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
     verdict,
     position,
     marketDirection: market.direction,
+    // The zone the live Engine 3 is reading (v7 while v7 is live, else Engine 26 / v5). Display only.
+    activeZone: z ? { low: z.low, high: z.high, midline: z.midline ?? null, source: v7Zone ? "Engine 3 v7 (live)" : "Engine 26" } : null,
     rightNow: { plainEnglish: summary },
     checklistTitle: position ? "Trade in progress" : "What turns this into a trade",
     checklist: position
@@ -784,6 +813,7 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
           { step: 2, label: position.stop.price != null ? `Stop ${pts(position.stop.price)}` : "Stop: 50% profit lock (never worse than breakeven)", done: position.stop.rule === "PROFIT_LOCK_50", source: "Engine 9" },
           ...position.targets.map((t, i) => ({ step: i + 3, label: `${t.label} ${t.price != null ? pts(t.price) : "—"}`, done: t.status === "HIT", source: "Engine 9" })),
         ]
+      : v7Live ? checklistV7({ node, reactionSec: reaction, participationSec: participation })
       : [
           { step: 1, label: z ? `Zone found (${pts(z.low)}–${pts(z.high)})` : "Zone found", done: location.sec.status === "READY", source: "Engine 26" },
           { step: 2, label: "Price reaches the zone", done: location.atZone === true, source: "Engine 26" },
