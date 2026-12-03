@@ -158,3 +158,12 @@ Docs: `docs/engine18/RECORDER_ARCHITECTURE_DECISIONS.md`, `GATE1_SPEC_AND_ACCEPT
 ## Known gaps
 - Level detector tracks one event per level (no re-arm after an event closes) — verify before live use.
 - Live worker/panel not built; nothing runs continuously yet.
+
+## Chart color legend (owner-locked 2026-12-03)
+- **Blue** = buy liquidity (lines and the MAJOR BUY band)
+- **Red** = sell liquidity (lines and the MAJOR SELL band)
+- **Green** = owner zones only (institutional zones; zone top / mid / bottom lines)
+- **Purple** = Engine 22 levels (watched levels such as B / A)
+- **Yellow** = POC
+- Also: grey = minor levels (no text), light grey = WATCH lines (untested zone edges), amber = Zone Finder AI proposals (shadow, toggle off by default).
+Never use green for Engine 18 liquidity.
