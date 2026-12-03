@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import router,{resolveFuturesContract as resolveStreamer} from
- "../..//streamer/routes/futuresStream.js";
+ "../../streamer/routes/futuresStream.js";
 import {resolveFuturesContract as resolveCore} from
  "../providers/futuresOhlcProvider.js";
 
