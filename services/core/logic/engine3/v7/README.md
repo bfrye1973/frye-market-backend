@@ -18,6 +18,7 @@ A later part can only stop or downgrade a call.
 | `structure.js` | the v5 price-action ladder (1m / 5m / 10m): HH/HL/LH/LL, closes, range, overlap, wicks, de-duplicated control, EMA10 travel (context) |
 | `evidence.js` | Part 4: paths A/B/C candidates, per-approach arrival, chop + midline chop, midline bias / forbidden side / contested, rule 19 recognition, one fact ledger |
 | `fibSiren.js` | fib + zone siren (R1): Engine 22 live fib targets (in-process) x owner zone; heads-up only |
+| `midlineR4.js` | R4 owner midline rules: zone episode bars, held 10m midline break, midline owner, sweep -> midline hold, fib-band reclaim |
 | `decision.js` | Part 5: 2-cycle hold, cancels, fast flip, grade, Engine 22 context (interface), sirens |
 | `entryChecks.js` | Part 6: entryOk blockers, entry timing (rule 25), room, too late |
 | `engine3V7Config.js` | every threshold, each labelled OWNER_LOCKED / PRE_REGISTERED / OWNER_OPEN |
@@ -238,3 +239,38 @@ counted the same move several times) and the v5 departure / travel lifecycle tha
      The next direction must be published (no guess from the side of the midline).
   3. Rule 1 same-cycle order: a held 10m close (confirmed by the 2nd 10m close) and a rejection first seen in one cycle
      are ordered by bar close time; the earlier wins, a tie = the rejection.
+
+## R4 (owner midline rules, Dec 3; rules doc §4 / §10, OWNER-LOCKED; issue #446)
+v7 is LIVE for Engine 6 PAPER since 07:55 AZ Dec 3 (`ENGINE3_V7_LIVE_ENABLED`). Every rule has its own switch in
+`engine3V7Config.js` (`r4`) (Zone Lab can replay with any rule off). State version unchanged (no cold start on deploy);
+records carry `revision: "R4"`. Fixes three misses (Zone Lab #446 comments 7379228612, 7369432488; owner live Dec 3).
+| # | Rule | Code | Miss |
+|---|---|---|---|
+| 1 | Held 10m midline break = that side's call (path C `MIDLINE_10M_BREAK_HELD`, tf 10m, `firstTarget` = zone edge). Break = a completed 10m close beyond the 0.5 pt hold band, the 10m close before it not beyond; held = the next completed 10m close is also beyond the band (a close inside the band = the defenders holding, as R3). Stands until a later 10m close back across. A NEW call only while the hold bar is the latest completed 10m bar (fresh); its evidence time is the hold bar's close; a break whose call was cancelled never calls again (`cancelledBreaks`); no new call once a completed 1m bar reached the target. | `midlineR4.js : heldBreakLong`; `evidence.js : buildEvidence` | A |
+| 2 | While the held break on the call's side stands: only a completed 10m close back across cancels (`MIDLINE_10M_CLOSE_BACK_ACROSS_R4`). Not used meanwhile: rule 20a 5m close across, reaction anchor / fib floor, R3 untested-midline rejection, 1m box, the rule 12 "crossed the midline during the hold" restart. | `decision.js : decide` (`tenOnly`, `tenOnlyPending`) | A |
+| 3 | The 5m midline-chop count restarts after the latest STANDING held break's confirming 10m close (also clears `MIDLINE_CHOP_NO_ENTRY`). | `evidence.js : crossesUpTo`, `midline.chopResetAfterMs` | A |
+| 4 | Siren SIREN (now or earlier this visit, latched in `frozen.siren`; cleared when Engine 22 kills the count or a completed 5m close goes beyond the latched band floor / ceiling), frozen on the call (`sirenAtCall`) only when price was in the band or on its approach side at the call, in the call's turn direction: no anchor cancel; a killed count removes it; cancel on a completed 5m close below band low - `fibBandFloorTolPts` (3, the siren's own tolerance) for LONG / above band high + 3 for SHORT (`FIB_BAND_FLOOR_BROKEN_RULE20_R4`); a 5m control read alone is not opposing control there. | `decision.js : decide` (`sirenGuard`) | B |
+| 5 | Fib-band reclaim GO: siren latched for this turn, a completed 5m bar trades inside the zone and the band (low < top, low <= band high) and closes back above the zone top (mirror) = path C `FIB_BAND_RECLAIM` (level TOP; counts as renewed control against an opposite call). Dropped after a 5m close below the floor; after the GO a completed 5m close back inside the zone cancels it (`FIB_BAND_RECLAIM_FAILED_R4`, switch `fibReclaimFailOnCloseInside`, OWNER_OPEN). | `midlineR4.js : fibReclaimLong` | B |
+| 6 | Midline owner beats the edge: buyers own the midline while price is above it and, since the last completed 5m/10m close below the hold band, >= 1 pullback into the midline band (15% of width) came back after price got away, every one held (or a held 10m break stands). Then SHORT evidence AT THE TOP (repeated defense / edge) is removed (`blocks.SHORT.farEdgeDefenseIsTarget`) and the top siren is marked `targetOfMidlineOwner` / `notEvidence`. Mirror for sellers / the bottom. | `midlineR4.js : midlineOwnerLong`; `evidence.js` (filter); `decision.js : watchOf` | C |
+| 7 | Bottom sweep (a 5m/10m bar after a close inside wicks below the bottom and closes back inside), climb above the hold band, price gets away from the midline band, the FIRST pullback into the midline band from above that holds, then the 2nd candle: qualifies once the candles before the owner's 2nd candle completed (the pullback bar counts as the 1st if green, as rule 25) = path C `SWEEP_MIDLINE_HOLD` (10m first, else 5m). Fresh only: the go candle closed within `sweepMidlineHoldMaxAge10mBars` (3) 10m bars of now. Reads the zone episode, so a late visit start still sees the sweep. | `midlineR4.js : sweepMidlineHoldLong, episodeBars` | C |
+Zone episode (rules 1, 6, 7): completed 5m/10m bars from the later of the session open, visit start - 240 min
+(`r4.episodeLookbackMs`) and the last completed 10m close outside zone + buffer (both sides) before the visit; never later
+than the visit start. Rule 1 is the background call: any other path of the same direction tags the signal first.
+
+R4 interpretations to confirm (Lead / owner):
+- Rule 2 keeps genuine opposing control (rule 7) and rule 19 as cancels while the break stands (needed for the Sentinel
+  #519 / R2 sweep regressions); the owner's words ("only a 10m close") would drop them too.
+- Rule 1 / 3: a held break that comes out of an already established 5m midline chop (3+ crosses at its confirming close)
+  is published (`midline.heldBreakInChop`) but gives no call, no chop reset and no 10m-only cancel (Sentinel #519-1 swing
+  chop fixture).
+- Sentinel #549 fixes (F1-F5 + minor): rule 1 / 7 freshness, no re-call of a cancelled break, siren memory scope, "held"
+  = beyond the band (same as R3 `decision.js` untested-midline check), failed reclaim, chop reset only while standing.
+  With every R4 switch off the record equals main (11,452 synthetic evaluations, all v7 + R4 fixtures, mirrors, 1m and
+  3-min cadence).
+- Rule 6 is narrow: only the far-EDGE defense stops being evidence. A broad reading (no SHORT evidence at all while buyers
+  hold the midline) also drops path A SHORTs in the top half, but it moves the existing Nov 25 +401 regression by one
+  minute, so it was not taken. Rule 15 still blocks such SHORT entries.
+- Rule 7 "then the 2nd candle": the call is ready when the owner's 2nd candle starts (entry on it, rule 25), plus the
+  rule 12 hold. Grade A by default (A++ only through the existing Engine 22 raises).
+- Rule 4: the siren latch covers "is or was SIREN in this visit"; the floor is the latest SIREN band low - 3 pts.
+- Not done (Zone Lab fix (d)): rule 16 still blocks a §10 SHORT near the bottom edge it targets.

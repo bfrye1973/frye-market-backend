@@ -8,6 +8,8 @@
 //   OWNER_OPEN      spec §9 open owner decision; the value is the spec's starting value
 
 export const ENGINE3_V7_VERSION = "engine3.v7.shadow.v5"; // R1 (Dec 2): Path B, E22 grade-only, ladder, rule 7, rule 3 quality, EMA10, fib siren
+// Revision label published on every record (R4 keeps the state version: no cold start on deploy).
+export const ENGINE3_V7_REVISION = "R4";
 
 import { ZONE_BUFFER_PCT_OF_WIDTH, ZONE_BUFFER_MIN_POINTS } from "./zoneBuffer.js";
 
@@ -198,6 +200,45 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     maxAgeMs: 15 * MIN,            // a normalized Engine 22 fib feed older than this is stale
   }),
 
+  // R4 (owner midline rules, Dec 3; rules doc §4 / §10). Each switch can turn its rule off for Zone Lab replays.
+  r4: Object.freeze({
+    // Zone episode look-back for the R4 paths: completed 5m / 10m bars since the later of the session open,
+    // the visit start minus this, and the last completed 10m close outside the zone + buffer (both sides).
+    // Lets a visit that started late (cold start, re-entry) still see the sweep / break that began the story.
+    episodeLookbackMs: 240 * MIN,
+    // Rule 1 (§10.1): a completed 10m close beyond the midline hold band, held by the next completed 10m bar
+    // (no close back across the band) = that side's call (path C MIDLINE_10M_BREAK_HELD); zone edge = 1st target.
+    midline10mBreakHeldEnabled: true,
+    // Fresh only (Sentinel #549 F1): a NEW rule 1 call only while the hold bar is the latest completed 10m bar.
+    heldBreakFreshLatestPairOnly: true,
+    // Rule 2: while that held break stands, the call is cancelled / flipped only by a completed 10m close back
+    // across the midline band (no 5m-close, anchor, opposite-evidence or 1m cancels).
+    heldBreakTenMinuteCancelOnly: true,
+    // Rule 3: the 5m midline-chop count restarts after the latest held 10m break.
+    heldBreakResetsMidlineChop: true,
+    // Rule 4: a call in the fib-siren turn direction (siren SIREN this visit) is not cancelled by its reaction
+    // anchor; only a completed 5m close beyond the band floor (LONG) / ceiling (SHORT) cancels it.
+    fibSirenAnchorGuard: true,
+    fibBandFloorTolPts: 3,         // floor = band low - this (the siren's own SIREN tolerance, fibSiren.confluenceTolPts)
+    // Rule 5: fib-band reclaim GO: siren SIREN (now or earlier this visit), a completed 5m bar dips into the band and
+    // closes back above the zone top (LONG) / below the zone bottom (SHORT) = the call (path C FIB_BAND_RECLAIM).
+    fibBandReclaimEnabled: true,
+    // Rule 6: midline owner beats the edge. While buyers hold the midline from above (price above it, at least
+    // this many completed 5m / 10m pullbacks into the midline band, every one closing back above), the sellers'
+    // defense of the zone TOP is the target: no SHORT evidence (mirror for sellers / the bottom).
+    midlineOwnerBeatsEdge: true,
+    midlineOwnerMinHeldPullbacks: 1,
+    // Rule 7 (§4): sweep of an edge that closes back inside, then the first pullback to the midline that holds from
+    // above, then the 2nd candle = LONG (mirror). Timeframes in priority order; candle count of the owner's 2nd candle.
+    sweepMidlineHoldEnabled: true,
+    sweepMidlineHoldTimeframes: Object.freeze(["10m", "5m"]),
+    sweepMidlineHoldCandles: 2,
+    // Fresh only (Sentinel #549 F1): the rule 7 go candle must have closed within this many 10m bars of now.
+    sweepMidlineHoldMaxAge10mBars: 3,
+    // Rule 5 failed reclaim (Sentinel #549): after the GO, a completed 5m close back inside the zone ends the call.
+    fibReclaimFailOnCloseInside: true,
+  }),
+
   entry: Object.freeze({
     halfZoneWaitMs: 10 * MIN,      // rule 15 wait (rule 19 skips it)
     farEdgeNoEntryPctOfWidth: 0.15, // rule 16
@@ -336,6 +377,21 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "fibSiren.strongMinLevels": "PRE_REGISTERED",
   "fibSiren.mergeLaterTargets": "PRE_REGISTERED",
   "fibSiren.maxAgeMs": "PRE_REGISTERED",
+  "r4.episodeLookbackMs": "PRE_REGISTERED",
+  "r4.midline10mBreakHeldEnabled": "OWNER_LOCKED",
+  "r4.heldBreakFreshLatestPairOnly": "PRE_REGISTERED",
+  "r4.sweepMidlineHoldMaxAge10mBars": "PRE_REGISTERED",
+  "r4.fibReclaimFailOnCloseInside": "OWNER_OPEN",
+  "r4.heldBreakTenMinuteCancelOnly": "OWNER_LOCKED",
+  "r4.heldBreakResetsMidlineChop": "OWNER_LOCKED",
+  "r4.fibSirenAnchorGuard": "OWNER_LOCKED",
+  "r4.fibBandFloorTolPts": "PRE_REGISTERED",
+  "r4.fibBandReclaimEnabled": "OWNER_LOCKED",
+  "r4.midlineOwnerBeatsEdge": "OWNER_LOCKED",
+  "r4.midlineOwnerMinHeldPullbacks": "PRE_REGISTERED",
+  "r4.sweepMidlineHoldEnabled": "OWNER_LOCKED",
+  "r4.sweepMidlineHoldTimeframes": "PRE_REGISTERED",
+  "r4.sweepMidlineHoldCandles": "OWNER_LOCKED",
   "entry.halfZoneWaitMs": "OWNER_OPEN",
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",
