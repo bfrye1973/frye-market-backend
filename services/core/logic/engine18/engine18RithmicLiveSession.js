@@ -103,12 +103,15 @@ export function createLiveSession({env=process.env,WebSocketImpl=WebSocket,onMes
   const end=Math.floor(now()/60000)*60; // complete minutes only
   if(end-ss<60){warmedSession=ss;return}
   setPhase('WARM_START_HISTORY');
+  // Dec 3: warm-start the last N sessions (default 3) so the 3-day profile and prior-session levels exist at boot.
+  const nWarm=Math.max(1,Math.min(5,Number(env.RITHMIC_LIVE_WARM_SESSIONS)||3));
+  const from=ss-(nWarm-1)*86400;
   try{
    const r=await historyReplay({env:{...env,RITHMIC_PAPER_CONNECT_ENABLED:'YES',RITHMIC_PAPER_HISTORY_ENABLED:'YES',
-    RITHMIC_PAPER_HISTORY_START:String(ss),RITHMIC_PAPER_HISTORY_END:String(end),RITHMIC_PAPER_HISTORY_BAR:'MINUTE',
+    RITHMIC_PAPER_HISTORY_START:String(from),RITHMIC_PAPER_HISTORY_END:String(end),RITHMIC_PAPER_HISTORY_BAR:'MINUTE',
     RITHMIC_PAPER_HISTORY_LEVEL:undefined},WebSocketImpl});
-   const mins=(r.minutes||[]).filter(m=>m.t>=ss&&m.t+60<=end);
-   health.warmStart={done:true,minutes:mins.length,stopReason:r.stopReason,sessionStart:ss};
+   const mins=(r.minutes||[]).filter(m=>m.t>=from&&m.t+60<=end);
+   health.warmStart={done:true,minutes:mins.length,stopReason:r.stopReason,sessionStart:ss,from,sessions:nWarm};
    if(mins.length)onWarm(mins);
   }catch{health.warmStart={done:false,minutes:0,stopReason:'WARM_START_FAILED',sessionStart:ss}}
   warmedSession=ss;

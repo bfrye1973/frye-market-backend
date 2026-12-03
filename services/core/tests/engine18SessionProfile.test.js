@@ -28,8 +28,23 @@ test('profile: exact trades in fixed 1-pt bins, POC / value area / HVN / air poc
  // a trade in the next session resets the profile
  p.addTrade({tsSec:utc('2026-11-30T23:05:00Z'),price:7400,size:1,side:'B'});
  assert.equal(p.snapshot().bins.length,1);
- // a late trade from the old session is ignored
- assert.equal(p.addTrade({tsSec:t0,price:7350,size:1,side:'B'}),false);
+ // a late trade from the previous session goes to THAT session (kept for the 3-day profile), never the current one
+ assert.equal(p.addTrade({tsSec:t0,price:7350,size:1,side:'B'}),true);
+ assert.equal(p.snapshot().bins.length,1);
+ const s3=p.snapshot({sessions:3});assert.equal(s3.sessionsIncluded,2);assert.equal(s3.label,'3-day');
+ assert.ok(s3.totalVolume>p.snapshot().totalVolume);
+});
+
+test('profile: keeps the last 3 sessions; older sessions drop; 3-day merges them',()=>{
+ const p=createSessionProfile();const base=utc('2026-11-30T23:05:00Z');
+ for(let d=0;d<5;d++)p.addTrade({tsSec:base+d*86400,price:7300+d*20,size:10,side:'S'});
+ assert.equal(p.sessionStarts().length,3);
+ const s1=p.snapshot(),s3=p.snapshot({sessions:3});
+ assert.equal(s1.poc,7380);assert.equal(s1.label,'session');
+ assert.equal(s3.sessionsIncluded,3);assert.equal(s3.totalVolume,30);
+ assert.ok(s3.bins.some(b=>b.price===7340&&b.volume===10)&&!s3.bins.some(b=>b.price===7320&&b.volume>0));
+ // a trade older than the oldest kept session is ignored
+ assert.equal(p.addTrade({tsSec:base,price:7300,size:1,side:'B'}),false);
 });
 
 test('profile: warm-start minutes spread over high-low (approx share reported); payload bounded',()=>{

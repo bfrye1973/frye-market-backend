@@ -79,3 +79,16 @@ test('re-arm: a broken support is retested as resistance (side flips)',()=>{
  assert.equal(ev[0].classification,'ACCEPTED_BEYOND');
  assert.equal(ev[1].side,'RESISTANCE');assert.equal(ev[1].classification,'SWEEP_RECLAIMED');
 });
+
+test('Dec 3: APPROACHING clears (LEFT) when price walks away without touching; a later approach starts a new event',async()=>{
+ const {createLevelEventDetector}=await import('../logic/engine18/engine18LevelEventDetector.js');
+ const d=createLevelEventDetector({approachPts:5,approachClearPts:10});
+ const t0=1796000000;d.arm({id:'B',price:7374.5,side:'RESISTANCE',source:'E22',armedAt:t0});
+ const bar=(i,h,l)=>({t:t0+60*(i+1),o:l,h,l,c:l,v:100,bid:50,ask:50});
+ d.onBar(bar(0,7371,7368));                       // within 5 -> APPROACHING
+ assert.equal(d.events().at(-1).state,'APPROACHING');
+ d.onBar(bar(1,7340,7320));                       // 34 pts away -> LEFT
+ assert.equal(d.events().at(-1).state,'LEFT');assert.equal(d.events().at(-1).classification,null);
+ d.onBar(bar(2,7372,7366));                       // comes back -> new event
+ assert.equal(d.events().length,2);assert.equal(d.events().at(-1).state,'APPROACHING');
+});

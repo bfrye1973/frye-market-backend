@@ -129,7 +129,7 @@ export function createWatchedLevels(params={}){
  function describe(L){
   const d=L.def,ev=L.det.events();
   const word=d.side==='RESISTANCE'?'above':'below';
-  const sweeps=ev.filter(e=>e.classification||e.state!=='ARMED').map(e=>{
+  const sweeps=ev.filter(e=>e.classification||(e.state!=='ARMED'&&e.state!=='LEFT')).map(e=>{
    const hs=e.history;const first=hs.find(h=>h.state==='PENETRATED');const end=hs.find(h=>h.state==='RECLAIMED'||h.state==='ACCEPTED_BEYOND');
    const extreme=first?(d.side==='RESISTANCE'?d.price+e.penetration:d.price-e.penetration):null;
    const fb=first?fullBodyBeyond(L,first.t-60,(end?.t??L.lastT)):[];
@@ -152,7 +152,7 @@ export function createWatchedLevels(params={}){
   let state='ARMED';
   if(!L.armed)state='PENDING_ARM';
   else if(d.expiresAt!==null&&lastT!==null&&lastT+60>d.expiresAt)state='EXPIRED';
-  else if(last&&!last.classification&&last.state!=='ARMED'&&last.state!=='EXPIRED')state=last.state==='RECLAIM_PENDING'?'RECLAIM_PENDING':last.state;
+  else if(last&&!last.classification&&last.state!=='ARMED'&&last.state!=='EXPIRED'&&last.state!=='LEFT')state=last.state==='RECLAIM_PENDING'?'RECLAIM_PENDING':last.state;
   else if(lastClassified?.classification==='SWEEP_RECLAIMED')state=onOriginalSide===false?'PENETRATED':'SWEPT_AND_HELD';
   else if(lastClassified?.classification==='ACCEPTED_BEYOND')state=onOriginalSide?'ACCEPTED_BEYOND_THEN_BACK':'BROKEN_FLIP';
   // Vote for Engine 6 (owner rule Nov 30): proof = last counted sweep-and-reclaim; BROKEN = completed 5-min
