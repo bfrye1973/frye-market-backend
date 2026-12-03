@@ -29,6 +29,7 @@ import {collectPublishedWorkingNodeEventsV1} from "../logic/engine22/history/col
 // - this lets Intermediate Swing move WAIT -> PREP when Engine 2 reaches IN_C
 
 import fs from "fs";
+import { normalizeEsEngine1Context } from "../logic/engine11/normalizeEsEngine1Context.js";
 import { computeConfluenceScore } from "../logic/confluenceScorer.js";
 import computeEngine15Readiness from "../logic/engine15StrategyReadiness.js";
 import { computeEngine15DecisionReferee } from "../logic/engine15DecisionReferee.js";
@@ -112,6 +113,13 @@ import {
 import { buildEngine4V2Shadow } from "../logic/engine4/v2/buildEngine4V2Shadow.js";
 import { loadEngine4V2ShadowState, saveEngine4V2ShadowState } from "../logic/engine4/v2/engine4V2ShadowStore.js";
 import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6/runEngine3ShadowCycle.js";
+import { runEngine3V7Cycle, engine3V7ShadowEnabled } from "../logic/engine3/v7/runEngine3V7.js";
+import {
+  engine3V7LiveEnabled,
+  buildEngine3V7LiveGateForCycle,
+  selectEngine6PaperPermission,
+  logEngine3V7LiveWarnings,
+} from "../logic/engine6/engine3V7LiveGate.js";
 import { selectEngine29ReplayContext } from "../logic/engine29/replayContextSelection.js";
 import {
   preserveEngine6CandidateIdentity,
@@ -1316,90 +1324,6 @@ function isFuturesSymbol(sym) {
 function ohlcPathForSymbol(sym) {
   return isFuturesSymbol(sym) ? "/api/v1/futures/ohlc" : "/api/v1/ohlc";
 }
-function normalizeEsEngine1Context(esJson) {
-  const levels = Array.isArray(esJson?.levels) ? esJson.levels : [];
-
-  const price = firstNumber(
-    esJson?.current_price,
-    esJson?.currentPrice,
-    esJson?.meta?.current_price,
-    esJson?.meta?.currentPrice,
-    esJson?.meta?.current_price_anchor,
-    esJson?.meta?.currentPriceAnchor
-  );
-
-  const shelves = levels.map((z) => {
-    const lo = Number(z?.lo);
-    const hi = Number(z?.hi);
-
-    let distancePts = null;
-
-    if (Number.isFinite(price) && Number.isFinite(lo) && Number.isFinite(hi)) {
-      const a = Math.min(lo, hi);
-      const b = Math.max(lo, hi);
-
-      if (price >= a && price <= b) {
-        distancePts = 0;
-      } else {
-        distancePts = price < a ? a - price : price - b;
-      }
-    }
-
-    return {
-      ...z,
-      id: z?.id ?? null,
-      type: z?.type ?? null,
-      lo: Number.isFinite(lo) ? lo : null,
-      hi: Number.isFinite(hi) ? hi : null,
-      mid: firstNumber(z?.mid, z?.price),
-      strength: firstNumber(z?.strength, z?.strength_raw),
-      confidence: firstNumber(z?.confidence),
-      distancePts:
-        Number.isFinite(distancePts) ? Number(distancePts.toFixed(2)) : null,
-      zoneType: "SHELF",
-      source: "ES_ENGINE_1B_SHELVES",
-    };
-  });
-
-  const sortedShelves = shelves
-    .filter((z) => Number.isFinite(Number(z?.distancePts)))
-    .sort((a, b) => Number(a.distancePts) - Number(b.distancePts));
-
-  const activeShelf =
-    sortedShelves.find((z) => Number(z.distancePts) === 0) || null;
-
-  const nearestShelf =
-    sortedShelves[0] || null;
-
-  return {
-    ok: esJson?.ok !== false,
-    symbol: "ES",
-    meta: {
-      ...(esJson?.meta || {}),
-      symbol: "ES",
-      current_price: Number.isFinite(price) ? price : null,
-      currentPrice: Number.isFinite(price) ? price : null,
-      source: "ES_ENGINE_1B_SHELVES",
-    },
-    active: {
-      negotiated: null,
-      institutional: null,
-      shelf: activeShelf,
-    },
-    nearest: {
-      shelf: nearestShelf,
-    },
-    render: {
-      negotiated: [],
-      institutional: [],
-      shelves,
-    },
-    flags: {
-      source: "ES_ENGINE_1B_SHELVES",
-    },
-  };
-} 
-
 /* -----------------------------
    Safe HTTP helpers
 ------------------------------*/
@@ -3467,7 +3391,7 @@ const setupEligible =
       );
 
 const engine25ModifierPreview = buildEngine25ModifierPreview(engine25Context);
-const engine6PaperPermission =
+const engine6PaperPermissionBuilt =
   buildEngine6PaperPermission({
     symbol,
     strategyId,
@@ -3479,6 +3403,16 @@ const engine6PaperPermission =
     engine26LocationCandidate,
     engine3AuthorizedReaction,
     engine4AuthorizedParticipation,
+  });
+// Engine 3 v7 LIVE switch (ENGINE3_V7_LIVE_ENABLED, default OFF). OFF = the
+// permission above, unchanged. ON = the v7 live gate decides (fail closed when
+// the gate is missing); v5 and the old Engine 4 fast lane cannot approve.
+const engine6PaperPermission =
+  selectEngine6PaperPermission({
+    env: process.env,
+    built: engine6PaperPermissionBuilt,
+    confluence,
+    engine26LocationCandidate,
   });
 
 const engine6FastLaneActive =
@@ -9038,6 +8972,76 @@ patchedConfluence.context.reaction.paperScalpReaction =
     } catch (err) {
       console.error("[E3 SHADOW ERROR]", err);
     }
+  }
+
+  // Engine 3 v7 SHADOW (Builder, issue #511, spec docs/engines/ENGINE3_REBUILD_SPEC.md):
+  // the rebuilt Engine 3 runs next to live v5 and B1. READ-ONLY diagnostic:
+  // nothing reads engine3V7 for permission; v5, Engine 4 and Engine 6 inputs are
+  // unchanged (it runs after Engine 4). No network calls; Engine 22 is read from
+  // the in-process wave strategy built earlier in this cycle; Engine 18 is not
+  // in-process (TODO in v7/location.js). Never breaks the cycle; failures go to
+  // engine3V7.health and stderr (E3 V7 prefix, max 1/min).
+  // Kill switch: ENGINE3_V7_SHADOW_ENABLED=no/false/off/0.
+  if (engine3V7ShadowEnabled(process.env)) {
+    try {
+      const engine3V7Run = runEngine3V7Cycle({
+        args: {
+          engine26LocationCandidate,
+          engine26ReactionHandoff,
+          bars1m: engine3DiagnosticBars?.oneMinute?.bars || [],
+          bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
+          // Session 10m bars already in-process (~20 h): seed zone memory from the
+          // session open on a cold start. Completed bars only (v7 filters).
+          bars10m: marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
+          // In-process as-of price used by this snapshot (first finite of these;
+          // the 10m forming-bar close only while that bar is forming now).
+          // v7 then falls back to the last completed 1m close (<= 2 min old), then
+          // to the last completed 10m close only if it is as fresh; else it warns.
+          currentPrice: (() => {
+            const fb = marketMeter?.layers?.emaPosture?.tenMinute?.formingBar;
+            const fbMs = Number(fb?.time) * 1000;
+            const formingNow = Number.isFinite(fbMs) && Number.isFinite(evaluationTimeMs) && fbMs <= evaluationTimeMs && evaluationTimeMs < fbMs + 600000;
+            return [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice, formingNow ? fb?.close : null]
+              .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null;
+          })(),
+          fallbackPrice: {
+            price: marketMeter?.layers?.emaPosture?.tenMinute?.close ?? null,
+            atMs: Number.isFinite(Number(marketMeter?.layers?.emaPosture?.tenMinute?.lastBarTime)) ? (Number(marketMeter.layers.emaPosture.tenMinute.lastBarTime) + 600) * 1000 : null,
+            source: "LAST_COMPLETED_10M_CLOSE",
+          },
+          evaluationTimeMs,
+          engine22WaveStrategy,
+          engine18Record: null,
+        },
+      });
+      patchedConfluence.context.reaction.engine3V7 = engine3V7Run.output;
+    } catch (err) {
+      console.error("[E3 V7 SHADOW ERROR]", err);
+    }
+  }
+
+  // Engine 3 v7 LIVE switch (owner Dec 2): ENGINE3_V7_LIVE_ENABLED, default OFF.
+  // OFF: this block does nothing and publishes nothing. ON: builds the v7 live
+  // gate (v7 record + Engine 4 relVol >= 1.0 on 2 completed 5m bars) that Engine 6
+  // reads in buildFinalPermissionFromEngine15. Fail closed: an error publishes a
+  // gate that does not approve. Never touches an open trade.
+  if (engine3V7LiveEnabled(process.env)) {
+    let engine3V7LiveGate = null;
+    try {
+      // Reads the v7 record (confluence.context.reaction.engine3V7) and the
+      // in-process Engine 4 v2 read (confluence.context.volume.engine4V2Shadow).
+      engine3V7LiveGate = buildEngine3V7LiveGateForCycle({
+        confluence: patchedConfluence,
+        bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
+        evaluationTimeMs,
+        engine26LocationCandidate,
+      });
+    } catch (err) {
+      console.error("[E3 V7 LIVE GATE ERROR]", err);
+      engine3V7LiveGate = { approved: false, engine3Source: "v7", blockers: ["ENGINE3_V7_LIVE_GATE_ERROR"], healthWarnings: ["ENGINE3_V7_LIVE_GATE_ERROR"] };
+    }
+    logEngine3V7LiveWarnings(engine3V7LiveGate?.healthWarnings); // at most once a minute
+    patchedConfluence.context.reaction.engine3V7LiveGate = engine3V7LiveGate;
   }
 }
 

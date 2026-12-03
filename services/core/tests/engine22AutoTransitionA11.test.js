@@ -26,7 +26,14 @@ import {extractWaveReadState, buildWaveReadInputsResponse} from "../logic/engine
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-a11p2-"));
 const writeTmp = (name, doc) => { const p = path.join(tmp, name); fs.writeFileSync(p, typeof doc === "string" ? doc : JSON.stringify(doc)); return p; };
-const fileDoc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+// A14: from 2026-12-02T00:00Z the live Submicro count is the W3-high count (W4 kill rules). The A11
+// scenarios below run on the W2-low counts at later synthetic times, so they use the live file without
+// the W3-high card role (pre-A14 view). A14 behaviour is covered in engine22SubmicroW4A14.test.js.
+const fileDoc = (() => {
+  const d = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+  for (const a of d.anchors) if (typeof a.cardRole === "string" && a.cardRole.endsWith(".w3.high")) delete a.cardRole;
+  return d;
+})();
 const clone = x => JSON.parse(JSON.stringify(x));
 const sec = iso => Date.parse(iso) / 1000;
 const bar = (iso, close, {high = close + 1, low = close - 1} = {}) => ({time: sec(iso), open: close, high, low, close});
@@ -352,7 +359,7 @@ test("Master Sheet: transition rows (INVALIDATED + PROPOSED per degree), deduped
 
 // ---- Nesting rule (owner 2026-12-01 11:25 AZ: five Submicro waves make one Micro wave) ----
 const w5EndAnchor = (extra = {}) => ({id: "submicro-w5-end-synthetic", degree: "submicro", wave: "W5 end (synthetic)", cardRole: "submicro.w5.end",
-  price: 7600, dateAz: "2026-12-03", timeAz: "10:00", basis: "UNVERIFIED", source: "synthetic", sourceId: "SYNTHETIC_W5_END",
+  price: 7600, dateAz: "2026-12-03", timeAz: "10:00", basis: "UNVERIFIED", sourceContract: "ESZ6", source: "synthetic", sourceId: "SYNTHETIC_W5_END",
   decisionDate: "2026-12-03", status: "OWNER_APPROVED", parentDegree: "micro", parentWave: "W3", direction: "UP",
   parentWaveStart: {price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30"}, publishFromUtc: "2026-12-03T17:00:00Z", ...extra}); // Micro W3 start (owner mapping)
 const withW5 = (extra, docExtra = {}) => { const d = clone(fileDoc); d.anchors.push(w5EndAnchor(extra)); Object.assign(d, docExtra); return d; };
@@ -434,7 +441,7 @@ test("nesting confirm/reject via the Action script", () => {
 test("generic nested sequence origin (inactive in the live file): new Submicro W1 inside the parent wave, no targets", () => {
   assert.equal(loadOwnerAnchors().cardAnchors["submicro.sequence.origin"], undefined); // live file: not set (owner to confirm mapping)
   const origin = {id: "submicro-seq-synthetic", degree: "submicro", wave: "W1 origin (synthetic)", cardRole: "submicro.sequence.origin",
-    price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", basis: "UNVERIFIED", source: "synthetic", sourceId: "SYNTHETIC_SEQ",
+    price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", basis: "UNVERIFIED", sourceContract: "ESZ6", source: "synthetic", sourceId: "SYNTHETIC_SEQ",
     decisionDate: "2026-12-01", status: "OWNER_APPROVED", parentDegree: "micro", parentWave: "W3", activeWave: "W1", direction: "UP", publishFromUtc: "2026-12-01T19:00:00Z"};
   const d = clone(fileDoc); d.anchors.push(origin);
   const l = loadOwnerAnchors({filePath: writeTmp("seq.json", d)});

@@ -2,6 +2,9 @@
 // Pure functions over the latest cached strategy snapshot and the owner-anchor file.
 // RESEARCH ONLY: no provider calls, no writes, no execution, no permission. Never throws.
 import { createHash } from "node:crypto";
+import { detectAmdCyclesV1, AMD_EVENT_TYPES } from "../../strategies/amd/detectAmdCyclesV1.js";
+import { oneHourBars, fmtOneHour, priceActionSection, engine18LevelsSection, DEFAULT_BARS_1H } from "./buildWaveReadPriceActionV1.js";
+import { resolveBarContractV1, ownerLayerContractV1, FALLBACK_CONTRACT_ROLL, translationApproved, CONTRACT_MISMATCH } from "../roll/contractRollV1.js";
 
 export const WAVE_READ_INPUTS_SCHEMA = "engine22.waveReadInputs.v1";
 export const MAX_RESPONSE_BYTES = 100 * 1024;
@@ -22,6 +25,8 @@ export const EVENT_TYPES = Object.freeze([
   "OWNER_COUNT_INVALIDATED",
   "TRANSITION_PROPOSED",
   "TRANSITION_CONFIRMED",
+  // Strategies S1: AMD cycle (research only; never a trade instruction)
+  "AMD_ACCUMULATION", "AMD_SWEEP", "AMD_SWEEP_EXTENDED", "AMD_FVG", "AMD_RETEST", "AMD_TARGET_HIT", "AMD_INVALIDATED",
 ]);
 const STRATEGY_ID = "intraday_scalp@10m";
 const AZ_OFFSET_MS = 7 * 3600 * 1000; // Arizona = UTC-7, no DST
@@ -148,7 +153,72 @@ const lvl = l => ({
   status: ["TOUCHED", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW"].includes(l?.status) ? l.status : "WATCH",
   ...(l?.touchPhase ? { touchPhase: l.touchPhase } : {}),
   levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
+  // A14 W4 retracement: priority and the count-break zone tag (only on levels that carry them).
+  ...(l?.priority ? { priority: l.priority } : {}),
+  ...(l?.countBreakZone === true ? { countBreakZone: true, zoneLabel: l.zoneLabel ?? null } : {}),
 });
+// A14: W4 DOWN developing card (owner W3 high): headline, W3 high/length, hard floor, rule note, next step and
+// the W3 map kept as history. Only on W4 cards, so earlier outputs are unchanged.
+const w4Block = model => model?.stage !== "W4_DOWN_DEVELOPING" ? {} : {
+  headline: model.headline ?? null, w3High: model.w3High ?? null, w3Length: num(model.w3?.length),
+  hardFloor: model.hardFloor ? { price: num(model.hardFloor.price), label: model.hardFloor.label ?? null } : null,
+  countBreakZone: model.countBreakZone ? { atOrBelow: num(model.countBreakZone.atOrBelow), label: model.countBreakZone.label ?? null } : null,
+  earlyWarningLabel: model.earlyWarningLabel ?? null, ruleNote: model.ruleNote ?? null, w5MaxLength: num(model.w5MaxLength),
+  next: model.next ? { status: model.next.status ?? null, label: model.next.label ?? null } : null,
+  w3History: model.w3History ? { collapsed: true, levels: arr(model.w3History.levels).map(lvl), retracementLevels: arr(model.w3History.retracementLevels).map(lvl) } : null,
+};
+// A15: dual scenario from the owner W4 first low (both maps, B high, C targets, decider). Only on cards that
+// carry it, so earlier outputs are unchanged. SCENARIO maps: never trade permission, not probabilities.
+const sLvl = l => ({ ...lvl(l), ...(l?.basis ? { basis: l.basis } : {}) });
+const scenarioBlock = model => {
+  const s = model?.scenarios;
+  if (!s || typeof s !== "object") return {};
+  const s1 = s.w4AbcBuilding ?? {}, s2 = s.w4CompleteW5Up ?? {};
+  return { scenarioHeadline: model.scenarioHeadline ?? null,
+    // A16: owner W4 wave B high + pattern (only on cards that carry it).
+    ...(model.w4BHigh ? { w4Pattern: model.w4Pattern ?? null, w4ActiveSubwave: model.w4ActiveSubwave ?? null,
+      w4BHigh: { price: num(model.w4BHigh.price), dateAz: model.w4BHigh.dateAz ?? null, timeAz: model.w4BHigh.timeAz ?? null,
+        percentOfA: num(model.w4BHigh.percentOfA), priceToConfirm: model.w4BHigh.priceToConfirm === true, ownerSaidPrice: num(model.w4BHigh.ownerSaidPrice) } } : {}),
+    w4FirstLow: model.w4FirstLow ? { price: num(model.w4FirstLow.price), dateAz: model.w4FirstLow.dateAz ?? null, timeAz: model.w4FirstLow.timeAz ?? null,
+      labelStatus: model.w4FirstLow.labelStatus ?? null } : null,
+    scenarios: {
+      label: s.label ?? null, labelStatus: s.labelStatus ?? null, ownerChosenScenario: s.ownerChosenScenario ?? null, fromUtc: s.fromUtc ?? null,
+      touchesEvaluatedAt: s.touchesEvaluatedAt ?? null,
+      decider: { status: s.decider?.status ?? null,
+        rules: arr(s.decider?.rules).map(r => ({ id: r?.id ?? null, price: num(r?.price), rule: r?.rule ?? null })),
+        events: arr(s.decider?.events).map(e => ({ id: e?.id ?? null, barStartUtc: e?.barStartUtc ?? null, close: num(e?.close), observedAtUtc: e?.observedAtUtc ?? null, effect: e?.effect ?? null })) },
+      w4AbcBuilding: { scenario: s1.scenario ?? null, status: s1.status ?? null, waveLabel: s1.waveLabel ?? null, label: s1.label ?? null,
+        waveA: s1.waveA ? { high: num(s1.waveA.high), low: num(s1.waveA.low), length: num(s1.waveA.length) } : null,
+        bUpLevels: arr(s1.bUpLevels).map(sLvl), bCeiling: s1.bCeiling ? { price: num(s1.bCeiling.price), label: s1.bCeiling.label ?? null, killRule: s1.bCeiling.killRule ?? null } : null,
+        bHigh: s1.bHigh ? { price: num(s1.bHigh.price), barStartUtc: s1.bHigh.barStartUtc ?? null, confirmedAtUtc: s1.bHigh.confirmedAtUtc ?? null, locked: s1.bHigh.locked === true } : null,
+        cTargets: { status: s1.cTargets?.status ?? null, levels: arr(s1.cTargets?.levels).map(sLvl),
+          ...(Array.isArray(s1.cTargets?.confluence) ? { confluence: s1.cTargets.confluence.map(c => ({ price: num(c?.price), label: c?.label ?? null,
+            nearestC: c?.nearestC ? { label: c.nearestC.label ?? null, price: num(c.nearestC.price) } : null, distance: num(c?.distance) })) } : {}) },
+        ...(s1.bOwner ? { pattern: s1.pattern ?? null, bOwner: { price: num(s1.bOwner.price), percentOfA: num(s1.bOwner.percentOfA), priceToConfirm: s1.bOwner.priceToConfirm === true, label: s1.bOwner.label ?? null } } : {}),
+        floor: num(s1.floor?.price), countBreakZone: num(s1.countBreakZone?.atOrBelow) },
+      w4CompleteW5Up: { scenario: s2.scenario ?? null, status: s2.status ?? null, ...(s2.ownerDecision ? { ownerDecision: s2.ownerDecision } : {}), waveLabel: s2.waveLabel ?? null, label: s2.label ?? null,
+        w5Levels: arr(s2.w5Levels).map(sLvl), capBelow: num(s2.cap?.below), minimumAbove: num(s2.minimum?.above), w5Wave2Floor: num(s2.w5Wave2Floor?.price) },
+      noExecution: true, noPermissionCreated: true, notProbabilities: true,
+    } };
+};
+// A18: inner a-b-c of each corrective leg + the correction-end check (only on cards that carry them).
+const legPt = p => p ? { price: num(p.price), barStartUtc: p.barStartUtc ?? null, timeAz: p.timeAz ?? null, confirmed: p.confirmed === true } : null;
+const legOut = L => !L || typeof L !== "object" ? null : { status: L.status ?? null, ...(L.phase ? { phase: L.phase } : {}),
+  ...(L.coverage ? { coverage: L.coverage } : {}), innerCountValid: L.innerCountValid ?? null,
+  ...(L.innerCountInvalidReason ? { innerCountInvalidReason: L.innerCountInvalidReason } : {}),
+  start: L.start ? { price: num(L.start.price), timeAz: L.start.timeAz ?? null } : null, end: L.end ? { price: num(L.end.price), timeAz: L.end.timeAz ?? null } : null,
+  inner: L.inner ? { a: legPt(L.inner.a), b: legPt(L.inner.b), c: legPt(L.inner.c),
+    cTargets: arr(L.inner.cTargets).map(t => ({ ratio: num(t?.ratio), price: num(t?.price), provisional: t?.provisional === true })),
+    clusters: arr(L.inner.clusters).map(c => ({ innerC: num(c?.innerC?.price), bigger: num(c?.bigger?.price), biggerLabel: c?.bigger?.label ?? null, distance: num(c?.distance) })) } : null,
+  ...(L.vsA ? { vsA: { cMinimum: num(L.vsA.cMinimum?.price), cLengthSoFar: num(L.vsA.cLengthSoFar), reached: L.vsA.reached === true } } : {}),
+  ...(L.completeProposal ? { completeProposal: L.completeProposal.label ?? null } : {}) };
+const legsBlock = model => {
+  const g = model?.legs;
+  if (!g || typeof g !== "object") return {};
+  const ce = model.correctionEnd ?? {};
+  return { legs: { wave: g.wave ?? null, activeLeg: g.activeLeg ?? null, aLength: num(g.aLength), minSwing: num(g.minSwing), A: legOut(g.A), B: legOut(g.B), C: legOut(g.C) },
+    correctionEnd: { status: ce.status ?? null, label: ce.label ?? null, reasons: arr(ce.gate?.reasons), reversalTest: ce.reversalTest?.status ?? null } };
+};
 function ladder(degree, model) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
@@ -160,17 +230,23 @@ function ladder(degree, model) {
     w1: model.w1 ? { low: model.w1.low ?? null, high: model.w1.high ?? null } : null,
     ...(model.w2Low ? { w2Low: model.w2Low, structuralReference: num(model.structuralReference), earlyWarning: num(model.earlyWarning) } : {}),
     ...(model.transitionState ? { transitionState: model.transitionState, transitionId: model.transitionId ?? null,
-      watching: model.watching === true, watchStatus: model.watchStatus ?? null, ownerCountStatus: model.ownerCountStatus ?? null } : {}),
+      watching: model.watching === true, watchStatus: model.watchStatus ?? null, ownerCountStatus: model.ownerCountStatus ?? null,
+      ...(model.watchLabel ? { watchLabel: model.watchLabel, armedRules: arr(model.armedRules).map(r => ({ ruleId: r?.ruleId ?? null, rule: r?.rule ?? null, alternateType: r?.alternateType ?? null, alternateLabel: r?.alternateLabel ?? null })) } : {}) } : {}),
     ...(model.confirmedAlternate ? { confirmedAlternate: { alternateType: model.confirmedAlternate.alternateType ?? null, label: model.confirmedAlternate.label ?? null,
       decidedOn: model.confirmedAlternate.decidedOn ?? null, structuralReference: num(model.confirmedAlternate.structuralReference),
       recountPending: model.confirmedAlternate.recountPending === true,
       watchLevels: arr(model.confirmedAlternate.watchLevels).map(l => ({ key: l?.key ?? null, price: num(l?.price) })) } } : {}),
     ...(model.proposedAlternate ? { proposedAlternate: { label: model.proposedAlternate.label ?? null, alternateLabel: model.proposedAlternate.alternateLabel ?? null,
       w2Low: model.proposedAlternate.w2Low ?? null, earlyWarning: num(model.proposedAlternate.earlyWarning),
-      levels: arr(model.proposedAlternate.levels).map(l => ({ key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price) })) } } : {}),
+      levels: arr(model.proposedAlternate.levels).map(l => ({ key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price) })),
+      ...(model.proposedAlternate.w3High ? { w3High: model.proposedAlternate.w3High, stage: model.proposedAlternate.stage ?? null } : {}),
+      ...(model.proposedAlternate.alternateType === "W3_EXTENDING" ? { alternateType: "W3_EXTENDING", stage: model.proposedAlternate.stage ?? null } : {}) } } : {}),
     ...(model.originLowCandidate ? { originLow: model.originLowCandidate } : {}),
     ...(model.priorCorrectionHigh ? { priorCorrectionHigh: model.priorCorrectionHigh } : {}),
     fibMethod: model.fibMethod ?? null, touchesEvaluatedAt: model.touchesEvaluatedAt ?? null,
+    ...w4Block(model),
+    ...scenarioBlock(model),
+    ...legsBlock(model),
     levels: model.levels.map(lvl),
     // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),
@@ -191,17 +267,17 @@ function fibSection(cw) {
 }
 
 // Closed 10m bars (H/L/C only) and 30m bars aggregated from them. No volume, no ticks.
-function barsSection(snapshot, asOfMs, n10 = DEFAULT_BARS_10M, n30 = DEFAULT_BARS_30M) {
+function barsSection(snapshot, asOfMs, n10 = DEFAULT_BARS_10M, n30 = DEFAULT_BARS_30M, n1h = DEFAULT_BARS_1H) {
   try {
     const ten = snapshot?.emaPosture?.tenMinute || snapshot?.marketMeter?.layers?.emaPosture?.tenMinute || null;
     const raw = Array.isArray(ten?.completedBars) && ten.completedBars.length ? ten.completedBars : arr(ten?.bars);
     const seen = new Set();
-    const closed = raw.map(b => ({ t: toMs(b?.time ?? b?.t ?? b?.tSec ?? b?.timestamp), h: num(b?.high ?? b?.h), l: num(b?.low ?? b?.l), c: num(b?.close ?? b?.c) }))
+    const closed = raw.map(b => ({ t: toMs(b?.time ?? b?.t ?? b?.tSec ?? b?.timestamp), o: num(b?.open ?? b?.o), h: num(b?.high ?? b?.h), l: num(b?.low ?? b?.l), c: num(b?.close ?? b?.c) }))
       .filter(b => Number.isFinite(b.t) && b.h !== null && b.l !== null && b.c !== null && b.l <= b.h)
       .filter(b => !Number.isFinite(asOfMs) || b.t + 600000 <= asOfMs) // completed bars only
       .sort((a, b) => a.t - b.t)
       .filter(b => (seen.has(b.t) ? false : (seen.add(b.t), true)));
-    if (!closed.length) return { status: "UNAVAILABLE", reason: "NO_CLOSED_10M_BARS_IN_SNAPSHOT", tenMinute: [], thirtyMinute: [], _closed10m: [] };
+    if (!closed.length) return { status: "UNAVAILABLE", reason: "NO_CLOSED_10M_BARS_IN_SNAPSHOT", tenMinute: [], thirtyMinute: [], oneHour: [], _closed10m: [], _oneHour: [] };
     const buckets = new Map();
     for (const b of closed) {
       const k = Math.floor(b.t / 1800000) * 1800000;
@@ -211,15 +287,19 @@ function barsSection(snapshot, asOfMs, n10 = DEFAULT_BARS_10M, n30 = DEFAULT_BAR
     }
     const thirty = [...buckets.values()].filter(b => !Number.isFinite(asOfMs) || b.t + 1800000 <= asOfMs);
     const fmt = b => ({ time: iso(b.t), timeAz: azOf(b.t), h: b.h, l: b.l, c: b.c });
+    // #520: closed 1h bars from the closed 10m bars (open carried when the hour's first 10m bar has one).
+    const hours = oneHourBars(closed, asOfMs);
     return {
       status: "OK", fields: "time (bar start, UTC), timeAz, high, low, close; closed bars only",
       tenMinute: closed.slice(-n10).map(fmt),
       thirtyMinute: thirty.slice(-n30).map(b => ({ ...fmt(b), from10mBars: b.n, ...(b.n < 3 ? { incomplete: true } : {}) })),
       thirtyMinuteSource: "AGGREGATED_FROM_CLOSED_10M",
-      _closed10m: closed,
+      oneHour: hours.slice(-n1h).map(fmtOneHour),
+      oneHourSource: "AGGREGATED_FROM_CLOSED_10M (UTC hour = AZ hour; o = the hour's first 10m open when present; incomplete when < 6 bars)",
+      _closed10m: closed, _oneHour: hours,
     };
   } catch (err) {
-    return { status: "UNAVAILABLE", reason: `BARS_SECTION_ERROR: ${err?.message || err}`, tenMinute: [], thirtyMinute: [], _closed10m: [] };
+    return { status: "UNAVAILABLE", reason: `BARS_SECTION_ERROR: ${err?.message || err}`, tenMinute: [], thirtyMinute: [], oneHour: [], _closed10m: [], _oneHour: [] };
   }
 }
 
@@ -255,17 +335,22 @@ export function engine18Section(feed) {
 const eventHash = id => createHash("sha256").update(id).digest().subarray(0, 4);
 const CLOSED_BAR_TYPES = new Set(["ES_10M_COMPLETED_OHLC"]);
 const LIVE_PRICE_TYPES = new Set(["ES_CURRENT_PRICE"]);
-function candidateEvents({ scanner, fib, engine18, closed10m, owner, transitions }) {
+function candidateEvents({ scanner, fib, engine18, closed10m, owner, transitions, amd }) {
   const out = [];
+  // Strategies S1 AMD cycle events: observable at the close of the bar that caused them (stable ids from the detector).
+  for (const e of arr(amd?._events)) if (AMD_EVENT_TYPES.includes(e.type) && Number.isFinite(e.ms)) out.push({ ...e });
   // A11 owner-count transitions: invalidation + proposal are observable at the kill bar's close;
   // a confirmation (rule CONFIRMED in owner-anchors.json) is timeless (first seen by the read).
   for (const t of arr(transitions?.transitions)) {
     const ms = Date.parse(t?.invalidation?.observedAtUtc);
     if (typeof t?.id !== "string" || !Number.isFinite(ms)) continue;
-    out.push({ id: `OWNER_INVALIDATED:${t.id}`, ms, type: "OWNER_COUNT_INVALIDATED", transitionId: t.id, degrees: arr(t.degrees),
+    // A14: an automatic W3-end proposal breaks no count: proposal event only (with the proposed W3 high).
+    const w3End = t.kind === "W3_END";
+    if (!w3End) out.push({ id: `OWNER_INVALIDATED:${t.id}`, ms, type: "OWNER_COUNT_INVALIDATED", transitionId: t.id, degrees: arr(t.degrees),
       ownerCount: t.ownerCount ?? null, rule: t.invalidation.rule ?? null, closePrice: num(t.invalidation.closePrice), barStart: t.invalidation.barStartUtc ?? null });
     out.push({ id: `TRANSITION_PROPOSED:${t.id}`, ms, type: "TRANSITION_PROPOSED", transitionId: t.id, degrees: arr(t.degrees),
-      transitionState: "PROPOSED_PENDING_OWNER", alternate: t.alternate?.label ?? null, w2Low: num(t.alternate?.w2Low?.price) });
+      transitionState: "PROPOSED_PENDING_OWNER", alternate: t.alternate?.label ?? null, w2Low: num(t.alternate?.w2Low?.price),
+      ...(w3End ? { kind: "W3_END", w3High: num(t.alternate?.w3High?.price), rule: t.invalidation?.rule ?? null } : {}) });
   }
   const confirmedIds = new Set();
   for (const [degree, d] of Object.entries(transitions?.degrees ?? {})) {
@@ -482,10 +567,66 @@ function engine26ZoneSection(snapshot, strategyId, fib) {
   }
 }
 
+// ---------- Strategies S1: AMD cycle (owner 2026-12-01; research only) ----------
+// Runs logic/strategies/amd/detectAmdCyclesV1 on the snapshot's closed 10m bars (about 120 bars, ~20 h)
+// as of the snapshot time. Confluence tags use this read's engine26Zone / fibLevels / engine18 (tags only).
+// The replay script (jobs/replayAmdCycleV1.js) is the authority for statistics; this is the live view.
+function amdSection(closed10m, asOfMs, context, contract) {
+  try {
+    const bars = arr(closed10m);
+    if (!bars.length) return { section: { status: "UNAVAILABLE", reason: "NO_CLOSED_10M_BARS_IN_SNAPSHOT" }, _events: [] };
+    // Contract basis for every setup; ranges/setups touching the Dec 11-18 roll window are flagged.
+    const r = detectAmdCyclesV1({ bars, asOfMs, context,
+      contract: { code: contract?.code ?? null, basis: contract?.basis ?? "UNKNOWN", rollWindows: contract?.rollWindow?.knownWindows ?? ES_ROLL_WINDOWS } });
+    const compact = st => ({ id: st.id, direction: st.direction, session: st.session, contract: st.contract, state: st.state, endReason: st.endReason ?? null,
+      range: st.range, sweep: st.sweep, fvg: st.fvg, targets: st.targets, retestUtc: st.retestUtc ?? null, expandingUtc: st.expandingUtc ?? null, endUtc: st.endUtc ?? null });
+    const c = r.config;
+    return {
+      section: { status: "OK", schema: r.schema, barsUsed: r.barsUsed, barsWithoutOpen: r.barsWithoutOpen, firstBarUtc: r.firstBarUtc, lastClosedBarUtc: r.lastClosedBarUtc,
+        rules: { atrPeriod: c.atrPeriod, minAccumulationBars: c.minAccumulationBars, maxRangeAtr: c.maxRangeAtr, sweepMinTicks: c.sweepMinTicks,
+          reclaimMaxBars: c.reclaimMaxBars, displacementBodyAtr: c.displacementBodyAtr, displacementAtrRef: c.displacementAtrRef,
+          fvgMaxBarsAfterSweep: c.fvgMaxBarsAfterSweep, setupMaxBars: c.setupMaxBars, zoneTolerancePct: c.zoneTolerancePct,
+          confluencePoints: c.confluencePoints, targetRatios: c.targetRatios },
+        activeRange: r.activeRange, active: r.active.map(compact), recent: r.setups.filter(s => s.endUtc).slice(-4).map(compact),
+        note: "Research and confirmation only: never Engine 6 permission, never a buy or sell instruction. Not calibrated: see docs/strategies/AMD_REPLAY_REPORT.md. Window = the snapshot's closed 10m bars; confluence tags use this read's zone / Fib / Engine 18 (contextAsOfRead).",
+        researchOnly: true, noExecution: true, noPermissionCreated: true, noTradeInstruction: true },
+      _events: r.events,
+    };
+  } catch (err) {
+    return { section: { status: "UNAVAILABLE", reason: `AMD_ERROR: ${err?.message || err}` }, _events: [] };
+  }
+}
+
 // ---------- contract ----------
 // Known ES roll windows (AZ dates, inclusive). Dec 2026: roll Dec 11, ESZ26 expires Dec 18.
 export const ES_ROLL_WINDOWS = Object.freeze([{ from: "2026-12-11", to: "2026-12-18", fromContract: "ESZ26", toContract: "ESH27" }]);
-function contractSection(snapshot, strategyId, asOfMs) {
+// Contract roll ESZ6 -> ESH7 (Engine 22 Recorder): contract of the bars and of the owner anchors at the
+// snapshot time. Bars: the snapshot's own guard when it flagged a mismatch, else the same resolver the
+// snapshot used (env override for a live snapshot, the roll schedule otherwise). Anchors: sourceContract of
+// the card anchors in force + CURRENT kill rules. Fields are additive; `code` / `basis` keep their meaning.
+function rollContracts(cw, ownerAnchors, asOfMs, nowMs = Date.now(), env = process.env) {
+  try {
+    const roll = ownerAnchors?.contractRoll ?? FALLBACK_CONTRACT_ROLL;
+    const g = cw?.ownerContractGuard && typeof cw.ownerContractGuard === "object" ? cw.ownerContractGuard : null;
+    const bars = g ? { contract: g.barContract ?? null, basis: g.barContractBasis ?? "SNAPSHOT_GUARD" } : resolveBarContractV1({ roll, evaluationTimeMs: asOfMs, nowMs, env });
+    const layer = ownerLayerContractV1({ ownerAnchors, evaluationTimeMs: asOfMs, roll });
+    const ok = Boolean(bars.contract) && bars.contract === layer.contract;
+    const approved = translationApproved(roll);
+    return {
+      barContract: { code: bars.contract ?? null, basis: bars.basis ?? "UNKNOWN", ...(bars.live !== undefined ? { live: bars.live } : {}) },
+      anchorContract: { code: layer.contract, status: layer.status, contracts: layer.contracts },
+      // Same status as the snapshot's guard (contractGuardV1): anything but a match is CONTRACT_MISMATCH.
+      contractGuard: g ? { status: g.status ?? CONTRACT_MISMATCH, touches: g.touches ?? "PAUSED", killRules: g.killRules ?? "PAUSED" }
+        : ok ? { status: "OK" } : { status: CONTRACT_MISMATCH, touches: "PAUSED", killRules: "PAUSED" },
+      roll: { id: roll.id ?? null, fromContract: roll.fromContract, toContract: roll.toContract,
+        displaySwitchUtc: roll.displaySwitchUtc, displaySwitchStatus: roll.displaySwitchStatus,
+        coefficientStatus: roll.coefficientStatus, translationEnabled: approved, coefficient: approved ? roll.coefficient : null },
+    };
+  } catch (err) {
+    return { contractGuard: { status: "UNAVAILABLE", reason: `ROLL_ERROR: ${err?.message || err}` } };
+  }
+}
+function contractSection(snapshot, strategyId, asOfMs, roll = {}) {
   const loc = snapshot?.strategies?.[strategyId]?.engine26LocationCandidate?.location
     || snapshot?.strategies?.[STRATEGY_ID]?.engine26LocationCandidate?.location || null;
   const zoneCode = typeof loc?.displayFuturesContractCode === "string" ? loc.displayFuturesContractCode.slice(0, 12) : null;
@@ -499,11 +640,12 @@ function contractSection(snapshot, strategyId, asOfMs) {
       basis: "ENGINE26_LOCATION_CONTRACT", label: "Zone contract (Engine 26 location), not a verified bar-feed contract",
     } : null,
     rollWindow: { inRollWindow: Boolean(w), ...(w ? { window: w } : {}), knownWindows: ES_ROLL_WINDOWS },
+    ...roll,
   };
 }
 
 // ---------- state (cacheable per snapshot) ----------
-export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Feed = null, symbol = "ES" } = {}) {
+export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Feed = null, engine18LevelFeed = null, symbol = "ES" } = {}) {
   try {
     if (String(symbol || "").toUpperCase() !== "ES") return { status: "UNAVAILABLE", reason: "SYMBOL_NOT_SUPPORTED" };
     if (!snapshot || typeof snapshot !== "object") return { status: "UNAVAILABLE", reason: "SNAPSHOT_NOT_READY" };
@@ -518,26 +660,69 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
     const bars = barsSection(snapshot, asOfMs);
     const engine18 = engine18Section(engine18Feed);
     const engine26Zone = engine26ZoneSection(snapshot, strategyId, fib);
-    const { _closed10m, ...barsOut } = bars;
+    const contract = contractSection(snapshot, strategyId, asOfMs, rollContracts(cw, ownerAnchors, asOfMs));
+    const amd = amdSection(bars._closed10m, asOfMs, { engine26Zone, fibLevels: fib, engine18 }, contract);
+    const { _closed10m, _oneHour, ...barsOut } = bars;
+    // #520 Wave Analyst eyes: derived from closed bars and the sections above (no event candidates added).
+    const priceAction = priceActionSection({ closed10m: _closed10m, oneHour: _oneHour, engine26Zone, fib, n10: DEFAULT_BARS_10M, n1h: DEFAULT_BARS_1H });
+    const engine18Levels = engine18LevelsSection(engine18LevelFeed, asOfMs);
     return {
       status: "OK", asOfMs, asOf: iso(asOfMs), asOfAz: azOf(asOfMs), strategyId,
-      currentPrice: num(cw.currentPrice), contract: contractSection(snapshot, strategyId, asOfMs),
-      ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, engine26Zone, bars: barsOut,
-      _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions }),
+      currentPrice: num(cw.currentPrice), contract,
+      ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, engine26Zone, bars: barsOut, amdCycle: amd.section,
+      priceAction, engine18Levels,
+      _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions, amd }),
     };
   } catch (err) {
     return { status: "UNAVAILABLE", reason: `EXTRACT_ERROR: ${err?.message || err}` };
   }
 }
 
+// #520 eyes (derived views): priceAction, engine18Levels, bars.oneHour. Removing them gives exactly main's body.
+const EYE_KEYS = ["priceAction", "engine18Levels"];
+function withoutEyes(b) {
+  const c = { ...b };
+  for (const k of EYE_KEYS) delete c[k];
+  if (c.bars && ("oneHour" in c.bars || "oneHourSource" in c.bars)) { const { oneHour, oneHourSource, ...rest } = c.bars; c.bars = rest; }
+  return c;
+}
+function dropEyes(b) {
+  for (const k of EYE_KEYS) delete b[k];
+  if (b.bars) { delete b.bars.oneHour; delete b.bars.oneHourSource; }
+}
+// Engine 18 levels nearest the price first (when trimming keeps 10).
+function nearestE18(b, n) {
+  const p = b.priceAction?.reference?.price ?? b.engine18Levels?.price ?? b.currentPrice ?? null;
+  const lv = b.engine18Levels.levels;
+  if (typeof p !== "number") return lv.slice(0, n);
+  return lv.map((l, i) => [l, i]).sort((x, y) => Math.abs(x[0].level - p) - Math.abs(y[0].level - p) || x[1] - y[1]).slice(0, n).map(x => x[0]);
+}
+
 // Shrink a COPY in steps until it fits under MAX_RESPONSE_BYTES (the cached state is never changed).
 // Events are never trimmed here: the cursor already accounts for exactly the events returned.
+// #520: the eyes never make an existing section trim earlier than on main. AMD trims only when main's body
+// (eyes removed) is over the cap; the eyes then shrink, become status stubs, and are removed entirely before
+// the bars step, so every later step sees exactly main's body.
 function fit(input, cursorEcho) {
   const size = b => Buffer.byteLength(JSON.stringify(b), "utf8");
+  const LIMIT = MAX_RESPONSE_BYTES - 200;
   let s = size(input);
-  if (s <= MAX_RESPONSE_BYTES - 200) { input.sizeBytes = s; return input; }
+  if (s <= LIMIT) { input.sizeBytes = s; return input; }
   const body = structuredClone(input);
+  const eyesPresent = b => EYE_KEYS.some(k => k in b) || Boolean(b.bars && "oneHour" in b.bars);
+  const stub = { status: "TRIMMED", reason: "RESPONSE_SIZE_CAP" };
   const steps = [
+    // Research-only AMD detail goes first (Strategies S1), before any Engine 22 section is trimmed;
+    // only when main's body (no eyes) would be trimmed too.
+    ["amdCycle", b => { if (b.amdCycle?.status === "OK") { b.amdCycle.recent = (b.amdCycle.recent || []).slice(-2); for (const st of [...(b.amdCycle.active || []), ...b.amdCycle.recent]) if (st.sweep) delete st.sweep.confluence; } },
+      b => size(withoutEyes(b)) > LIMIT],
+    // #520 eyes: per-bar shapes, swings, 1h bars, Engine 18 levels (10 nearest price), then stubs, then removed.
+    ["priceActionBars", b => { if (b.priceAction?.status === "OK") { b.priceAction.bars.tenMinute = b.priceAction.bars.tenMinute.slice(-12); b.priceAction.bars.oneHour = b.priceAction.bars.oneHour.slice(-8); } }, eyesPresent],
+    ["priceActionSwings", b => { if (b.priceAction?.status === "OK") for (const k of ["tenMinute", "oneHour"]) { const sw = b.priceAction.swings[k]; sw.swings = sw.swings.slice(-8); } }, eyesPresent],
+    ["oneHour", b => { if (Array.isArray(b.bars?.oneHour)) b.bars.oneHour = b.bars.oneHour.slice(-8); }, eyesPresent],
+    ["engine18Levels", b => { if (b.engine18Levels?.status === "OK") b.engine18Levels.levels = nearestE18(b, 10); }, eyesPresent],
+    ["eyesStub", b => { if ("priceAction" in b) b.priceAction = { ...stub }; if ("engine18Levels" in b) b.engine18Levels = { ...stub }; if (b.bars && "oneHour" in b.bars) b.bars.oneHour = []; }, eyesPresent],
+    ["eyesRemoved", dropEyes, eyesPresent],
     ["bars", b => { b.bars.tenMinute = (b.bars.tenMinute || []).slice(-12); b.bars.thirtyMinute = (b.bars.thirtyMinute || []).slice(-8); }],
     ["scannerTargets", b => { for (const c of b.scannerShadow?.validCounts || []) c.targets = (c.targets || []).slice(0, 4); }],
     ["scannerPriceInvalidated", b => { if (b.scannerShadow?.priceInvalidated) b.scannerShadow.priceInvalidated = b.scannerShadow.priceInvalidated.slice(-10); }],
@@ -546,15 +731,19 @@ function fit(input, cursorEcho) {
     ["validCounts", b => { if (b.scannerShadow?.validCounts) { b.scannerShadow.validCountsReturned = Math.min(20, b.scannerShadow.validCounts.length); b.scannerShadow.validCounts = b.scannerShadow.validCounts.slice(0, 20); } }],
   ];
   const trimmed = [];
-  for (const [name, apply] of steps) {
-    if (s <= MAX_RESPONSE_BYTES - 200) break;
+  for (const [name, apply, when] of steps) {
+    if (s <= LIMIT) break;
+    if (when && !when(body)) continue;
     apply(body); trimmed.push(name); s = size(body);
   }
   body.trimmed = trimmed;
-  if (s > MAX_RESPONSE_BYTES - 200) return unavailable("RESPONSE_TOO_LARGE", { symbol: body.symbol, asOf: body.asOf, cursor: cursorEcho });
+  if (s > LIMIT) return unavailable("RESPONSE_TOO_LARGE", { symbol: body.symbol, asOf: body.asOf, cursor: cursorEcho });
   body.sizeBytes = size(body);
   return body;
 }
+
+// For tests: the trimming step on a ready response body.
+export const fitWaveReadResponseForTest = (body, cursorEcho = null) => fit(body, cursorEcho);
 
 export function echoCursor({ since = null, cursor = null } = {}) {
   return { since: typeof since === "string" ? since.slice(0, 40) : null, nextSince: typeof since === "string" ? since.slice(0, 40) : null,
@@ -587,6 +776,9 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         contract: state.contract, currentPrice: state.currentPrice,
         ownerAnchors: state.ownerAnchors, scannerShadow: state.scannerShadow, fibLevels: state.fibLevels,
         engine18: state.engine18, engine26Zone: state.engine26Zone ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" }, bars: state.bars,
+        amdCycle: state.amdCycle ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
+        priceAction: state.priceAction ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
+        engine18Levels: state.engine18Levels ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
         events: sel.events, eventTypes: EVENT_TYPES,
         cursor: {
           mode: decoded ? "CURSOR" : "SINCE",

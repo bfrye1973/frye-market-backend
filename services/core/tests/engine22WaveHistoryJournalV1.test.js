@@ -18,7 +18,11 @@ test("captures all seven current owner-selected degrees without flattening their
  const result=buildWaveHistoryObservation({strategy:fixture(),observedAt:"2026-10-31T20:05:00Z"});
  assert.equal(result.ok,true);
  assert.equal(Object.keys(result.content.degrees).length,7);
- assert.equal(result.content.selectionRevision,6);
+ // Stale expectation fixed: owner commit 9df61275d0 (2026-11-16) moved the selection manifest from
+ // revision 6 (Micro = ownerMicroCDownOct31) to revision 7 (Micro = ownerMicroAbcDownNov16Research);
+ // PR #380 keeps revision 7 for publications before V8. The journal records the SELECTED Micro model,
+ // so revision/corruption checks now edit that model (B high 7570.75). Contract checks are unchanged.
+ assert.equal(result.content.selectionRevision,7);
  for (const degree of ["submicro","micro","subminute","minute","minor","intermediate","primary"]) {
   const data=result.content.degrees[degree];
   assert.equal(data.available,true,degree+" source model available");
@@ -35,14 +39,15 @@ test("records every changed publication, deduplicates identical state and verifi
   assert.equal(appendWaveHistoryObservation({directory,observation:a}).revision,1);
   assert.equal(appendWaveHistoryObservation({directory,observation:a}).status,"UNCHANGED");
   const revised=structuredClone(strategy);
-  revised.currentWavelength.degrees.micro.ownerMicroCDownOct31.priorBEnding.price=7819.5;
+  // Selected Micro model is ownerMicroAbcDownNov16Research since 9df61275d0 (see first test).
+  revised.currentWavelength.degrees.micro.ownerMicroAbcDownNov16Research.anchors.bHigh=7575.5;
   const b=buildWaveHistoryObservation({strategy:revised,observedAt:"2026-10-31T20:06:00Z"});
   assert.equal(appendWaveHistoryObservation({directory,observation:b}).revision,2);
   const events=readWaveHistory({directory});
   assert.equal(events.length,2);
-  assert.equal(events[0].content.degrees.micro.sourceModel.priorBEnding.price,7814.75);
-  assert.equal(events[1].content.degrees.micro.sourceModel.priorBEnding.price,7819.5);
-  assert.equal(events[0].content.selectionRevision,6);
+  assert.equal(events[0].content.degrees.micro.sourceModel.anchors.bHigh,7570.75);
+  assert.equal(events[1].content.degrees.micro.sourceModel.anchors.bHigh,7575.5);
+  assert.equal(events[0].content.selectionRevision,7);
  }finally{rmSync(directory,{recursive:true,force:true});}
 });
 test("rejects missing authority and missing event time",()=>{
@@ -76,7 +81,8 @@ test("rejects corrupt earlier chain before appending",()=>{
   appendWaveHistoryObservation({directory,observation});
   const file=join(directory,"wave-history.v1.jsonl");
   const event=JSON.parse(readFileSync(file,"utf8").trim());
-  event.content.degrees.micro.sourceModel.priorBEnding.price=9999;
+  // Selected Micro model is ownerMicroAbcDownNov16Research since 9df61275d0 (see first test).
+  event.content.degrees.micro.sourceModel.anchors.bHigh=9999;
   writeFileSync(file,JSON.stringify(event)+"\n");
   assert.throws(()=>appendWaveHistoryObservation({directory,observation}),/JOURNAL_INTEGRITY_FAILURE/);
   assert.equal(readFileSync(file,"utf8").trim().split("\n").length,1);
