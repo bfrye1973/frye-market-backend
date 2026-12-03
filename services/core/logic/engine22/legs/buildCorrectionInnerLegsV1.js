@@ -557,7 +557,11 @@ function retraceLevelsV1(start, end) {
 }
 const ptOut = p => p ? {price: p.price, barStartUtc: iso(barStart(p.ms)), dateAz: azDate(p.ms), timeAz: azTime(p.ms), source: p.source,
   ...(p.method ? {method: p.method} : {}), ...(p.anchorId ? {anchorId: p.anchorId} : {}), ...(p.confirmedAtUtc ? {confirmedAtUtc: p.confirmedAtUtc} : {})} : null;
-export function evaluateInnerRetraceV1({card = null, innerWaves = null, bars10m = [], evaluationTimeMs = null, store = null, updates = null, anchorErrors = []} = {}) {
+// rejectedInnerAt(ms, degree): given only when the anchor file was rejected (built-in fallback in use); returns
+// {differs, inForce, pending, fileErrors} for that degree at ms (see readOwnerAnchorsV1). Missing -> the file is not
+// rejected, or an older caller: then this degree's tagged inner errors in anchorErrors always count (never hidden).
+export function evaluateInnerRetraceV1({card = null, innerWaves = null, bars10m = [], evaluationTimeMs = null, store = null, updates = null, anchorErrors = [],
+  rejectedInnerAt = null} = {}) {
   const c = impulseContextFromCardV1(card);
   if (!c || c.dir !== 1) return null;
   const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
@@ -567,15 +571,31 @@ export function evaluateInnerRetraceV1({card = null, innerWaves = null, bars10m 
   const killLine = fin(card.killRule?.price) ? card.killRule.price : c.start.price;
   // Hotfix 12/03 (live): an OWNER inner anchor always wins. A rejected owner inner anchor (file check or the checks
   // below) is shown as ownerAnchorRejected and NO AUTO count is published in its place.
-  const rejected = (Array.isArray(anchorErrors) ? anchorErrors : []).filter(e => typeof e === "string" && /w5\.inner/.test(e)).map(e => ({reason: e}));
+  // Sentinel #566/#567: a rejected anchor file blocks this degree (OWNER_ANCHOR_REJECTED, whatever the errors are) while the
+  // file's in-force "<degree>.w5.*" anchors differ from the fallback's at `now`; when they are equal the card shows exactly
+  // the owner's points. Reasons: this degree's errors from slices in force now, else a generic ANCHOR_FILE_REJECTED; errors
+  // from later slices are listed apart (ownerAnchorPending), never as a reason now.
+  let rejected = [], pending = [];
+  if (typeof rejectedInnerAt === "function") {
+    const r = rejectedInnerAt(now, c.degree) ?? {};
+    if (r.differs !== false) {
+      const inForce = Array.isArray(r.inForce) ? r.inForce : [], fileErrs = Array.isArray(r.fileErrors) ? r.fileErrors : [];
+      rejected = inForce.length ? inForce.map(e => ({reason: e}))
+        : [{reason: `ANCHOR_FILE_REJECTED: ${fileErrs.length ? fileErrs.slice(0, 3).join(", ") + (fileErrs.length > 3 ? ` (+${fileErrs.length - 3} more)` : "") : "errors only in later slices"}`}];
+      pending = Array.isArray(r.pending) ? r.pending : [];
+    }
+  } else {
+    const tag = `:${c.degree}.w5.inner`;
+    rejected = (Array.isArray(anchorErrors) ? anchorErrors : []).filter(e => typeof e === "string" && e.includes(tag)).map(e => ({reason: e}));
+  }
   const o1 = ownerPt(own.inner1High), o2 = ownerPt(own.inner2Low), o3 = ownerPt(own.inner3High);
   if (own.inner1High && !o1) rejected.push({anchorId: own.inner1High.anchorId ?? null, reason: "OWNER_INNER1_TIME_INVALID"});
   if (o1 && !(o1.price > c.start.price && o1.ms > c.start.ms)) rejected.push({anchorId: o1.anchorId, reason: "OWNER_INNER1_NOT_ABOVE_AND_AFTER_W4_LOW"});
   if (o2 && !(o1 && o2.price < o1.price && o2.price >= killLine && o2.ms > o1.ms)) rejected.push({anchorId: o2.anchorId, reason: "OWNER_INNER2_OUTSIDE_INNER1_OR_KILL_LINE"});
   if (o3 && !(o2 && o1 && o3.price > o1.price && o3.ms > o2.ms)) rejected.push({anchorId: o3.anchorId, reason: "OWNER_INNER3_NOT_ABOVE_INNER1_AFTER_INNER2"});
   if (rejected.length) return {schema: INNER_RETRACE_SCHEMA, degree: c.degree, wave: "W5", innerWave: null, status: "OWNER_ANCHOR_REJECTED",
-    label: `${String(c.degree ?? "").toUpperCase()} W5 inner retrace not published: owner inner anchor rejected (${rejected.map(r => r.reason).join(", ")}); no AUTO count replaces it`,
-    ownerAnchorRejected: rejected, levels: [], researchOnly: true, note: INNER_RETRACE_NOTE, noExecution: true, noPermissionCreated: true, notProbabilities: true};
+    label: `${String(c.degree ?? "").toUpperCase()} W5 inner retrace not published: owner inner anchor rejected (${rejected.map(r => r.reason).join(", ")}); no AUTO count replaces it${pending.length ? `; also pending: ${pending.join(", ")}` : ""}`,
+    ownerAnchorRejected: rejected, ...(pending.length ? {ownerAnchorPending: pending} : {}), levels: [], researchOnly: true, note: INNER_RETRACE_NOTE, noExecution: true, noPermissionCreated: true, notProbabilities: true};
   // AUTO points must come after the previous point in time (and after the W4 extreme): an AUTO pivot at or before an owner
   // point is never used for numbering.
   const w4xMs = Number.isFinite(Date.parse(innerWaves?.w4Extreme?.barStartUtc)) ? Date.parse(innerWaves.w4Extreme.barStartUtc) : c.start.ms;

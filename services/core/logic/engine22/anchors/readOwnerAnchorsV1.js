@@ -175,6 +175,14 @@ export function validateOwnerAnchors(doc) {
   const byRole = new Map(); // role -> active slices (anchors)
   doc.anchors.forEach((a, i) => {
     const at = `anchors[${i}]`;
+    const n0 = errors.length;
+    try { checkAnchorFields(a, i, at); } finally {
+      // Sentinel #567 L1: per-anchor errors of a W5 inner anchor carry its role (so they reach the per-degree filter).
+      // Sentinel #567 L1 (2nd review): also an unknown role under "<degree>.w5." (e.g. a typo'd inner role).
+      if (a && (W5_INNER_ROLES.includes(a.cardRole) || unknownW5Role(a.cardRole))) for (let k = n0; k < errors.length; k++) if (!errors[k].endsWith(`:${a.cardRole}`)) errors[k] = `${errors[k]}:${a.cardRole}`;
+    }
+  });
+  function checkAnchorFields(a, i, at) {
     if (!a || typeof a !== "object") { errors.push(`${at}:NOT_OBJECT`); return; }
     if (!isText(a.id)) errors.push(`${at}:ID_MISSING`);
     else if (!ID_RE.test(a.id)) errors.push(`${at}:ID_FORMAT_INVALID`);
@@ -209,12 +217,12 @@ export function validateOwnerAnchors(doc) {
       if (!byRole.has(a.cardRole)) byRole.set(a.cardRole, []);
       byRole.get(a.cardRole).push({a, at});
     }
-  });
+  }
   // Slices per role: contiguous [publishFromUtc, supersededFromUtc), exactly one current, approved.
   for (const [role, list] of byRole) {
     const slices = list.map(({a, at}) => ({a, at, ...sliceOf(a)})).sort((x, y) => x.from - y.from);
     const current = slices.filter(x => x.until === Infinity);
-    if (current.length > 1) for (const x of current.slice(1)) errors.push(`${x.at}:CARD_ROLE_DUPLICATE`);
+    if (current.length > 1) for (const x of current.slice(1)) errors.push(`${x.at}:CARD_ROLE_DUPLICATE${W5_INNER_ROLES.includes(role) ? `:${role}` : ""}`);
     if (current.length === 0) { if (REQUIRED_CARD_ROLES.includes(role)) errors.push(`CARD_ROLE_NO_CURRENT:${role}`); }
     else if (current[0].a.status !== "OWNER_APPROVED") errors.push(`CARD_ROLE_NOT_OWNER_APPROVED:${role}`);
     const ordered = slices.filter(x => x.until !== Infinity || x === current[0]); // optional roles may end (no current)
@@ -236,6 +244,11 @@ export function validateOwnerAnchors(doc) {
 }
 
 const isoMs = s => (typeof s === "string" && ISO_UTC_RE.test(s) ? Date.parse(s) : NaN);
+const W5_DEGREES = [...new Set(W5_INNER_ROLES.map(r => r.split(".")[0]))];
+// A role under "<degree>.w5." that is not a known card role (e.g. "submicro.w5.inner2.lo").
+function unknownW5Role(role) {
+  return typeof role === "string" && W5_DEGREES.some(d => role.startsWith(`${d}.w5.`)) && !REQUIRED_CARD_ROLES.includes(role) && !OPTIONAL_CARD_ROLES.includes(role);
+}
 function sliceOf(a) {
   const from = a.publishFromUtc === undefined ? -Infinity : isoMs(a.publishFromUtc);
   const until = a.supersededFromUtc === undefined ? Infinity : isoMs(a.supersededFromUtc);
@@ -463,24 +476,84 @@ function cardViews(anchors) {
 
 export const FALLBACK_CARD_ANCHORS = cardViews(FALLBACK_ANCHORS).cardAnchors;
 
-function fallback(errors, filePath) {
+// For a rejected file (Sentinel #567 H1/M1, 2nd review): at moment `ms`, for one degree:
+// - differs: the rejected file's in-force "<degree>.w5.*" anchors (every status, known or unknown role) differ from the
+//   built-in fallback's (price, date, time per role). An in-force current anchor that is not OWNER_APPROVED, or any such
+//   anchor whose slice times do not parse, always differs.
+// - inForce / pending: this degree's file errors from slices in force at `ms` / from slices that start later (errors with
+//   no slice of their own, e.g. slice-structure errors, count as in force; errors only from slices already over are dropped).
+// - fileErrors: every file error that is not pending for this degree (for a generic ANCHOR_FILE_REJECTED reason).
+function rejectedInnerAtFn(doc, errors, fallbackAt) {
+  const anchors = Array.isArray(doc?.anchors) ? doc.anchors : [];
+  const all = new Map(), w5 = new Map();
+  const push = (m, k, a) => { if (!m.has(k)) m.set(k, []); m.get(k).push(a); };
+  for (const a of anchors) {
+    if (!a || typeof a !== "object" || typeof a.cardRole !== "string") continue;
+    push(all, a.cardRole, a);
+    if (W5_DEGREES.some(d => a.cardRole.startsWith(`${d}.w5.`))) push(w5, a.cardRole, a);
+  }
+  const badTime = t => t !== undefined && !Number.isFinite(isoMs(t));
+  const key = a => (a ? JSON.stringify([a.price ?? null, a.dateAz ?? null, a.timeAz ?? null]) : "none");
+  const inForceAt = (a, ms) => { const s = sliceOf(a); return s.from <= ms && ms < s.until; };
+  const bounds = [-Infinity, ...new Set([...all.values()].flat().map(a => sliceOf(a).from).filter(Number.isFinite))].sort((x, y) => x - y);
+  // Role-level errors this degree's W5 inner anchors produce at a moment (point checks + inner cross checks).
+  const momentErrors = (ms, degree) => {
+    const out = [], sel = selectAt(all, ms);
+    for (const role of W5_INNER_ROLES) if (role.startsWith(`${degree}.`) && sel[role]) checkRoleAnchor(role, sel[role], out);
+    checkW5InnerPoints(sel, out);
+    return new Set(out);
+  };
+  const tagOf = degree => `:${degree}.w5.`;
+  return (ms, degree) => {
+    const t = Number.isFinite(ms) ? ms : Infinity, tag = tagOf(degree);
+    const mine = [...w5].filter(([role]) => role.startsWith(`${degree}.w5.`));
+    const fb = fallbackAt(ms), raw = selectAt(new Map(mine), t);
+    const roles = new Set([...mine.map(([r]) => r), ...Object.keys(fb).filter(r => r.startsWith(`${degree}.w5.`))]);
+    const differs = mine.some(([, list]) => list.some(a => badTime(a.publishFromUtc) || badTime(a.supersededFromUtc)
+      || (a.supersededFromUtc === undefined && a.status !== "OWNER_APPROVED" && inForceAt(a, t))))
+      || [...roles].some(r => key(raw[r]) !== key(fb[r]));
+    const now = momentErrors(t, degree), later = bounds.filter(b => b > t).map(b => momentErrors(b, degree)),
+      earlier = bounds.filter(b => b < t).map(b => momentErrors(b, degree));
+    const inForce = [], pending = [];
+    for (const e of errors) {
+      if (typeof e !== "string" || !e.includes(tag)) continue;
+      const m = /^anchors\[(\d+)\]:/.exec(e);
+      if (m) {
+        const a = anchors[Number(m[1])];
+        if (!a || typeof a !== "object" || badTime(a.publishFromUtc) || badTime(a.supersededFromUtc) || inForceAt(a, t)) inForce.push(e);
+        else if (sliceOf(a).from > t) pending.push(e);
+        continue;
+      }
+      if (now.has(e)) inForce.push(e);
+      else if (later.some(x => x.has(e))) pending.push(e);
+      else if (!earlier.some(x => x.has(e))) inForce.push(e);
+    }
+    return {differs, inForce, pending, fileErrors: errors.filter(e => !pending.includes(e))};
+  };
+}
+function fallback(errors, filePath, doc = null) {
+  const views = cardViews(FALLBACK_ANCHORS);
   return {
     source: ANCHOR_SOURCE_FALLBACK, valid: false, filePath, errors,
-    document: null, anchors: [], ...cardViews(FALLBACK_ANCHORS), contractRoll: FALLBACK_CONTRACT_ROLL,
+    document: null, anchors: [], ...views, contractRoll: FALLBACK_CONTRACT_ROLL,
+    // (ms, degree) -> {differs, inForce, pending, fileErrors} for the rejected file (no parsed file: always differs, every
+    // error in force, so an owner inner anchor is never silently replaced by an AUTO count).
+    rejectedInnerAt: doc && typeof doc === "object" && !Array.isArray(doc) ? rejectedInnerAtFn(doc, errors, views.cardAnchorsAt)
+      : () => ({differs: true, inForce: [], pending: [], fileErrors: errors}),
   };
 }
 
 // Read and validate. Never throws. `warn` (optional) gets one line when falling back.
 export function loadOwnerAnchors({filePath = DEFAULT_OWNER_ANCHORS_FILE, readFile = readFileSync, warn = null} = {}) {
-  const fail = errors => {
+  const fail = (errors, doc = null) => {
     if (typeof warn === "function") warn(`[engine22] owner-anchors ${ANCHOR_SOURCE_FALLBACK}: ${errors.join(", ")} (${filePath})`);
-    return fallback(errors, filePath);
+    return fallback(errors, filePath, doc);
   };
   let doc;
   try { doc = JSON.parse(readFile(filePath, "utf8")); }
   catch (err) { return fail([err?.code === "ENOENT" ? "FILE_MISSING" : "FILE_UNREADABLE_OR_NOT_JSON"]); }
   const {valid, errors} = validateOwnerAnchors(doc);
-  if (!valid) return fail(errors);
+  if (!valid) return fail(errors, doc);
   return {source: ANCHOR_SOURCE_FILE, valid: true, filePath, errors: [], document: doc, anchors: doc.anchors, ...cardViews(doc.anchors), contractRoll: Object.freeze({...doc.contractRoll})};
 }
 

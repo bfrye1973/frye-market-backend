@@ -457,7 +457,7 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
             innerStatus: iv.innerWaves.status, activeInnerWave: iv.innerWaves.activeInnerWave};
           // Owner 12/03 12:20 AZ: inner retrace (inner 2 / inner 4) from the owner or AUTO inner point; proposals only.
           let ir = null;
-          if (now >= Date.parse(innerRetraceFromUtc)) try { ir = evaluateInnerRetraceV1({card: nov29In[d], innerWaves: iv.innerWaves, bars10m, evaluationTimeMs: now, store: legStore, updates: legUpdates, anchorErrors: nov29In.anchorSourceErrors ?? []}); }
+          if (now >= Date.parse(innerRetraceFromUtc)) try { ir = evaluateInnerRetraceV1({card: nov29In[d], innerWaves: iv.innerWaves, bars10m, evaluationTimeMs: now, store: legStore, updates: legUpdates, anchorErrors: nov29In.anchorSourceErrors ?? [], rejectedInnerAt: typeof anchors?.rejectedInnerAt === "function" ? anchors.rejectedInnerAt : null}); }
           catch (e) { result.errors.push(`INNER_RETRACE_ERROR:${d}:${String(e?.message || e).slice(0, 120)}`); }
           if (ir) {
             impulseViews[d].innerRetrace = ir;
