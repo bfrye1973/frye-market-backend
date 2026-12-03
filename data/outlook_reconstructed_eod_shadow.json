@@ -2,7 +2,7 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-03T12:46:18.146127+00:00",
+  "updated_at_utc": "2026-12-03T14:16:07.701150+00:00",
   "completedSessionDate": "2026-12-02",
   "score": 77.2,
   "state": "CONSTRUCTIVE",
@@ -203,14 +203,14 @@
     "ES": {
       "symbol": "ES",
       "available": true,
-      "state": "RED",
+      "state": "YELLOW",
       "sessionDate": "2026-12-02",
-      "close": 7321.0,
-      "ma10": 7262.8,
-      "ma20": 7374.5125,
+      "close": 7363.0,
+      "ma10": 7267.0,
+      "ma20": 7376.6125,
       "ma10Prior": 7264.725,
       "ma20Prior": 7395.1875,
-      "ma10Upsloping": false,
+      "ma10Upsloping": true,
       "ma20Upsloping": false
     },
     "QQQ": {
