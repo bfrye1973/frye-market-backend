@@ -121,17 +121,18 @@ test("Sentinel #566/#567: per degree; a file-level inner error is hidden only wh
   assert.equal(ev({anchorErrors: ["X:submicro.w5.inner2.low"], rejectedInnerDiffersAt: () => false}).status.startsWith("INNER2_"), true);
 });
 
-test("probe S4: valid owner inner-2 7380 (13:30 AZ, from 20:40Z) + bad inner-3 (from 22:00Z) -> OWNER_ANCHOR_REJECTED from 20:40Z, never an AUTO count", () => {
+test("probe S4: valid owner inner-2 7380 (published 20:30Z) + bad inner-3 W5_INNER3_NOT_ABOVE_INNER1 (published 22:00Z) -> OWNER_ANCHOR_REJECTED from 20:30Z, never an AUTO count", () => {
   const l = loadDoc("s4.json", d => d.anchors.push(
-    synthetic("s4-i2", "submicro.w5.inner2.low", 7380, "13:30", "2026-12-03T20:40:00Z"),
+    synthetic("s4-i2", "submicro.w5.inner2.low", 7380, "12:10", "2026-12-03T20:30:00Z"),
     synthetic("s4-i3", "submicro.w5.inner3.high", 7420, "14:50", "2026-12-03T22:00:00Z")));
   assert.equal(l.source, "FALLBACK_BUILT_IN");
   assert.ok(l.errors.includes("W5_INNER3_NOT_ABOVE_INNER1:submicro.w5.inner3.high"), String(l.errors));
-  // 20:30Z: the file's in-force inner anchors (inner 1 only) equal the fallback's -> the owner count shows.
-  const a = view(ms("2026-12-03T20:30:00Z"), l).ownerNov29LowerDegree.submicro.innerRetrace;
+  // 20:20Z: the file's in-force inner anchors (inner 1 only) equal the fallback's -> the owner count shows.
+  const a = view(ms("2026-12-03T20:20:00Z"), l).ownerNov29LowerDegree.submicro.innerRetrace;
   assert.deepEqual([a.status.startsWith("INNER2_"), a.pivotSource, a.ownerAnchorRejected], [true, "OWNER", undefined]);
-  // 20:50Z: the file has inner 2 in force (the fallback has not) -> rejected and shown, no AUTO count.
-  for (const iso of ["2026-12-03T20:50:00Z", "2026-12-03T22:10:00Z"]) {
+  // 20:50Z / 21:40Z (the Sentinel probe times; before: INNER2_RETRACE_ZONE_ACTIVE from AUTO) and 22:10Z: the file has the
+  // owner inner 2 in force (the fallback has not) -> rejected and shown, no AUTO count.
+  for (const iso of ["2026-12-03T20:50:00Z", "2026-12-03T21:40:00Z", "2026-12-03T22:10:00Z"]) {
     const v = view(ms(iso), l), r = v.ownerNov29LowerDegree.submicro.innerRetrace;
     assert.deepEqual([r.status, r.levels, r.pivotSource], ["OWNER_ANCHOR_REJECTED", [], undefined], iso);
     assert.ok(r.ownerAnchorRejected.some(x => x.reason === "W5_INNER3_NOT_ABOVE_INNER1:submicro.w5.inner3.high"), iso);
@@ -139,7 +140,34 @@ test("probe S4: valid owner inner-2 7380 (13:30 AZ, from 20:40Z) + bad inner-3 (
   }
 });
 
-test("probe S2: a bad earlier inner-1 slice superseded by the good 7432 slice -> rejected while the bad slice is in force, owner count after", () => {
+test("probe S2: bad inner-2 slice in force 20:30-22:00Z (superseded), valid current inner-2 from 22:00Z -> rejected from 20:30Z on, owner count before", () => {
+  const l = loadDoc("s2-i2.json", d => d.anchors.push(
+    synthetic("s2-i2-bad", "submicro.w5.inner2.low", 7300, "12:10", "2026-12-03T20:30:00Z", {status: "SUPERSEDED", supersededFromUtc: "2026-12-03T22:00:00Z"}),
+    synthetic("s2-i2-good", "submicro.w5.inner2.low", 7380, "12:10", "2026-12-03T22:00:00Z")));
+  assert.equal(l.source, "FALLBACK_BUILT_IN");
+  assert.ok(l.errors.includes("W5_INNER2_OUTSIDE_INNER1:submicro.w5.inner2.low"), String(l.errors));
+  // Before either slice: equal to the fallback -> owner count.
+  const pre = view(ms("2026-12-03T20:20:00Z"), l).ownerNov29LowerDegree.submicro.innerRetrace;
+  assert.deepEqual([pre.status.startsWith("INNER2_"), pre.pivotSource, pre.ownerAnchorRejected], [true, "OWNER", undefined]);
+  // While the bad slice is in force (the old publish-time window hid it here) and after the valid slice takes over (the
+  // fallback still lacks the owner inner 2, so an AUTO count would be wrong): rejected.
+  for (const iso of ["2026-12-03T20:50:00Z", "2026-12-03T21:40:00Z", "2026-12-03T22:10:00Z"]) {
+    const r = view(ms(iso), l).ownerNov29LowerDegree.submicro.innerRetrace;
+    assert.deepEqual([r.status, r.levels, r.pivotSource], ["OWNER_ANCHOR_REJECTED", [], undefined], iso);
+    assert.ok(r.ownerAnchorRejected.some(x => x.reason === "W5_INNER2_OUTSIDE_INNER1:submicro.w5.inner2.low"), iso);
+  }
+});
+
+test("an inner anchor with an unparseable publish time is never hidden behind the fallback", () => {
+  const l = loadDoc("badpub.json", d => d.anchors.push(synthetic("bp-i2", "submicro.w5.inner2.low", 7380, "12:10", "not-a-time")));
+  assert.equal(l.source, "FALLBACK_BUILT_IN");
+  assert.ok(l.errors.some(e => e.endsWith(":submicro.w5.inner2.low")), String(l.errors));
+  assert.equal(l.rejectedInnerDiffersAt(ms("2026-12-03T20:10:00Z"), "submicro"), true);
+  assert.equal(l.rejectedInnerDiffersAt(ms("2026-12-03T20:10:00Z"), "micro"), false);
+  assert.equal(view(ms("2026-12-03T20:10:00Z"), l).ownerNov29LowerDegree.submicro.innerRetrace.status, "OWNER_ANCHOR_REJECTED");
+});
+
+test("probe S2b: a bad earlier inner-1 slice superseded by the good 7432 slice -> rejected while the bad slice is in force, owner count after", () => {
   const l = loadDoc("s2.json", d => {
     const good = d.anchors.find(a => a.id === "submicro-w5-inner1-high");
     good.publishFromUtc = "2026-12-03T20:00:00Z";

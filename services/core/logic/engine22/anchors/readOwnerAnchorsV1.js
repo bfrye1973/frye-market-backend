@@ -486,7 +486,13 @@ function rawInnerRoles(doc) {
 function innerDiffersFromFallbackFn(doc, fallbackAt) {
   const byRole = rawInnerRoles(doc);
   const key = a => (a ? JSON.stringify([a.price ?? null, a.dateAz ?? null, a.timeAz ?? null]) : "none");
+  // An inner anchor whose slice times do not parse is never selected, so it could not differ; treat its degree as
+  // always different (its error is never hidden behind an AUTO count).
+  const badTime = t => t !== undefined && !Number.isFinite(isoMs(t));
+  const badDegrees = new Set([...byRole].filter(([, list]) => list.some(a => badTime(a.publishFromUtc) || badTime(a.supersededFromUtc)))
+    .map(([role]) => role.split(".")[0]));
   return (ms, degree) => {
+    if (badDegrees.has(degree)) return true;
     const raw = selectAt(byRole, Number.isFinite(ms) ? ms : Infinity), fb = fallbackAt(ms);
     return W5_INNER_ROLES.filter(r => r.startsWith(`${degree}.`)).some(r => key(raw[r]) !== key(fb[r]));
   };
