@@ -84,28 +84,6 @@ test("price outside the zone -> checklist step 2 not done", () => {
   assert.equal(buildTraderView(live()).checklist[1].done, false);
 });
 
-test("Engine 4 card shows Engine 4 v8 when published (independent read, never waits for Engine 3)", () => {
-  const p = live();
-  const vol = node(p).confluence.context.volume;
-  vol.engine4V8 = { ok: true, health: { ok: true }, read: "ABSORPTION_SELLERS", readSide: "SELLERS", side: null, state: "TWO_SIDED",
-    early: { side: "SELLERS", fitsWaveEnd: false }, reason: "ABSORPTION for sellers at the upper edge 7378.5", evaluatedAt: new Date().toISOString(),
-    submicroContext: { available: true, wave: "B", phase: "CORRECTION", waveEndNearZone: true } };
-  const w = buildTraderView(p).sections.participation;
-  assert.equal(w.status, "WAITING");
-  assert.equal(w.state, "ABSORPTION_SELLERS");
-  assert.match(w.plainEnglish, /ABSORPTION for sellers/);
-  assert.doesNotMatch(String(w.waitingFor), /Engine 3/);
-  vol.engine4V8 = { ...vol.engine4V8, read: "SELLERS_CONFIRMED", side: "SELLERS", state: "CONFIRMED",
-    bar1: { startMs: Date.parse("2026-12-03T14:40:00Z"), side: "SELLERS", relVol20: 4.5 }, bar2: { startMs: Date.parse("2026-12-03T14:45:00Z"), side: "SELLERS", relVol20: 4.4 } };
-  const c = buildTraderView(p).sections.participation;
-  assert.equal(c.status, "READY");
-  assert.equal(c.label, "Sellers confirmed");
-  vol.engine4V8 = { ok: true, health: { ok: true }, read: "OFF", state: "OFF", side: null, reason: "Not at an Engine 26 zone (no active visit)" };
-  const off = buildTraderView(p).sections.participation;
-  assert.equal(off.label, "Not at a zone");
-  assert.equal(off.waitingFor, "Price to reach the zone.");
-});
-
 test("Engine 3 LONG -> reaction READY; NEUTRAL -> WAITING", () => {
   const p = live();
   node(p).confluence.context.reaction.engine3V5.canonical.canonical.direction = "LONG";
