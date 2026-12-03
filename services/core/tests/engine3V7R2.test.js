@@ -30,7 +30,7 @@ test("Dec 2 R2: SHORT by 07:00-07:10 (midline memory: 3 sellers' 10m defences); 
   for (const [label, outs] of runs()) {
     const s1 = firstOk(outs, "SHORT", "07:00", "07:10");
     assert.ok(s1, `${label}: missed Short 1`);
-    assert.equal(s1.grade, "A++", label);
+    assert.equal(s1.grade, "A", `${label}: R3 rule 2, no Engine 22 wave end = A`);
     assert.equal(s1.evidence.midline.bias.side, "SELLERS", label);
     assert.ok(s1.evidence.midline.bias.tests >= ENGINE3_V7_CONFIG.zoneState.midlineBiasMinTests, label);
     const s2 = firstOk(outs, "SHORT", "07:50", "08:10");
@@ -38,7 +38,7 @@ test("Dec 2 R2: SHORT by 07:00-07:10 (midline memory: 3 sellers' 10m defences); 
     assert.equal(s2.entry.ownerRuleEntry.entryBarStart, new Date(az("2026-12-02", "08:00")).toISOString(), `${label}: the 08:00 bar is the entry bar`);
     const cap = firstOk(outs, "SHORT", "10:45", "11:00");
     assert.ok(cap, `${label}: missed the midday cap SHORT`);
-    assert.equal(cap.grade, "A++", label);
+    assert.equal(cap.grade, "A", label);
     // Owner windows only (Sentinel #534 finding 2): 06:50-11:50. The 06:31-06:47 path A LONG on the climb to the
     // B high comes before any midline bias exists (first sellers' defence closes 06:40) and is on main too.
     const own = outs.filter((o) => o.hhmm >= "06:50");

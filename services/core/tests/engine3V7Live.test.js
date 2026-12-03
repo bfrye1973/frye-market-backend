@@ -32,7 +32,7 @@ function v7Run(fixture, zone, from, to, opts = {}) {
   return { t0, b1, outs: r.outs.map((o) => ({ ...o, health: { ok: true, warnings: o.warnings ?? [] } })) };
 }
 const case001 = () => v7Run(F.case001, F.DEC2, "05:50", "08:20",
-  { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22Submicro: F.case001Engine22(now) }) });
+  { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22Submicro: F.case001Engine22NoBHigh(now) /* R3: as live on Dec 2 (B not known), keeps the 07:01 gate timing */ }) });
 
 // Real snapshot shape for one cycle: v7 record + in-process Engine 4 v2 read.
 function confluenceAt(rec, b5) {

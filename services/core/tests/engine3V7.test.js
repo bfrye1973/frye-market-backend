@@ -89,15 +89,25 @@ const case001 = (opts = {}) => walkDayP(F.case001, F.DEC2, "05:50", "08:20",
 function checkCase001(outs, label, { bHighKnown = true } = {}) {
   assert.ok(outs.every((o) => o.direction !== "LONG"), `${label}: never LONG`);
   assert.equal(calls(outs), 2, `${label}: 2 calls`);
-  assert.ok(outs.filter((o) => o.hhmm < "07:00").every((o) => !isCall(o)), `${label}: no call before 07:00`);
-  // Sirens (rule 24, Case 001 / P1): WATCH at 2 rejections (06:50-06:59), SIREN at 3 (from 07:00).
-  const w = outs.filter((o) => inWin(o, "06:50", "07:00"));
-  assert.ok(w.length && w.every((o) => o.watch.state === "SHORT_FORMING" && o.watch.strength === "WATCH"), `${label}: WATCH 06:50-06:59`);
   const s1 = firstCall(outs, "SHORT");
-  assert.ok(s1.hhmm >= "07:00" && s1.hhmm <= "07:09", `${label}: first SHORT at ${s1.hhmm}`);
-  outs.filter((o) => o.hhmm >= "07:00" && o.hhmm < s1.hhmm).forEach((o) => assert.equal(o.watch.strength, "SIREN", `${label} ${o.hhmm}`));
-  assert.equal(s1.grade, "A++", label); assert.equal(s1.path, "C", label); assert.equal(s1.entryOk, "yes", `${label}: ${s1.reason}`);
-  assert.equal(azTime(s1.entry.ownerRuleEntry.entryBarStart), "07:00", `${label}: owner rule entry = 07:00 bar`);
+  if (bHighKnown) {
+    // R3 rule 2 (owner "A++ GO"): Engine 22 has published the B end (06:40) at the midline and the 06:30 10m bar
+    // closed AT the midline (rejected): A++ GO on that FIRST confirmed rejection, no wait for 3 defences.
+    assert.ok(outs.filter((o) => o.hhmm < "06:40").every((o) => !isCall(o)), `${label}: nothing before the card knew B`);
+    assert.ok(s1.hhmm >= "06:41" && s1.hhmm <= "06:49", `${label}: A++ GO at ${s1.hhmm}`);
+    assert.equal(s1.subtype, "WAVE_END_REJECTION", label);
+  } else {
+    // R3 rule 2: without the wave end, repeated defense (3 sellers' 10m defences) = grade A, at the 07:00 bar.
+    assert.ok(outs.filter((o) => o.hhmm < "07:00").every((o) => !isCall(o)), `${label}: no call before 07:00`);
+    // Sirens (rule 24, Case 001 / P1): WATCH at 2 rejections (06:50-06:59), SIREN at 3 (from 07:00).
+    const w = outs.filter((o) => inWin(o, "06:50", "07:00"));
+    assert.ok(w.length && w.every((o) => o.watch.state === "SHORT_FORMING" && o.watch.strength === "WATCH"), `${label}: WATCH 06:50-06:59`);
+    assert.ok(s1.hhmm >= "07:00" && s1.hhmm <= "07:09", `${label}: first SHORT at ${s1.hhmm}`);
+    outs.filter((o) => o.hhmm >= "07:00" && o.hhmm < s1.hhmm).forEach((o) => assert.equal(o.watch.strength, "SIREN", `${label} ${o.hhmm}`));
+    assert.equal(azTime(s1.entry.ownerRuleEntry.entryBarStart), "07:00", `${label}: owner rule entry = 07:00 bar`);
+  }
+  const G = bHighKnown ? "A++" : "A";
+  assert.equal(s1.grade, G, label); assert.equal(s1.path, "C", label); assert.equal(s1.entryOk, "yes", `${label}: ${s1.reason}`);
   assert.equal(s1.entry.ownerCaseStop, 7440.25, label);
   assert.equal(s1.entry.stop, 7464, `${label}: locked Strategy 1 stop`);
   // The fast run back (07:40-07:59) is never a LONG; a SHORT watch is up before the second call.
@@ -108,7 +118,7 @@ function checkCase001(outs, label, { bHighKnown = true } = {}) {
   assert.ok(w2.every((o) => o.watch.tests >= 4 && /SHORT forming at 7432\.75/.test(o.watch.text)), `${label}: zone memory across visits`);
   const s2 = firstCall(outs, "SHORT", "07:30");
   assert.ok(s2.hhmm >= "08:00" && s2.hhmm <= "08:09", `${label}: second SHORT at ${s2.hhmm}`);
-  assert.equal(s2.grade, "A++", label); assert.equal(s2.entryOk, "yes", `${label}: ${s2.reason}`);
+  assert.equal(s2.grade, G, label); assert.equal(s2.entryOk, "yes", `${label}: ${s2.reason}`);
   assert.equal(azTime(s2.entry.ownerRuleEntry.entryBarStart), "08:00", label);
   assert.equal(s2.visit.number, 2, label);
   // R is scored from the first price at/after the call, never from before it.
@@ -120,7 +130,7 @@ function checkCase001(outs, label, { bHighKnown = true } = {}) {
   if (bHighKnown) assert.ok(outs.some((o) => o.grading?.notes?.some((n) => /wave B end/.test(n))), label);
 }
 
-test("Dec 2 Case 001 (ASSUMED Engine 22 feed: B end known at 06:40): WATCH 06:50, SIREN 07:00, SHORT A++ at the 07:00 bar, no LONG on the run back, second SHORT on the 08:00 bar, 2 calls", () => {
+test("Dec 2 Case 001 (ASSUMED Engine 22 feed: B end known at 06:40): R3 A++ GO on the first confirmed midline rejection (06:41-06:49), no LONG on the run back, second SHORT A++ on the 08:00 bar, 2 calls", () => {
   for (const [label, r] of runs("case001", (o) => case001(o))) checkCase001(r.outs, label);
 });
 
@@ -137,17 +147,17 @@ test("Sentinel #514 N1: Case 001 with other wick sizes (incl. the default 0.75 e
       const siren = outs.find((o) => o.watch.strength === "SIREN" || (isCall(o) && o.hhmm >= "06:50"));
       assert.ok(siren && siren.hhmm <= "07:04", `${label}: SIREN (or the call) by 07:01, got ${siren?.hhmm}`);
       const s1 = firstCall(outs, "SHORT"), s2 = firstCall(outs, "SHORT", "07:30");
-      assert.ok(s1.hhmm >= "06:50" && s1.hhmm <= "07:09", `${label}: first SHORT ${s1.hhmm}`);
+      assert.ok(s1.hhmm >= "06:41" && s1.hhmm <= "07:09", `${label}: first SHORT ${s1.hhmm}`); // R3: A++ GO from 06:41
       assert.ok(s1.callAnchor >= 7434, `${label}: anchor ${s1.callAnchor} is a real rejection pivot, not the 06:20 rally bar`);
       assert.ok(s2.hhmm >= "08:00" && s2.hhmm <= "08:09", `${label}: second SHORT ${s2.hhmm}`);
     }
   }
 });
 
-test("Dec 2 Case 001, 1m detail: SHORT at 07:01 scored from the 07:02 open (not the 07:00 open); second SHORT at 08:01", () => {
-  const { outs, b1 } = case001();
+test("Dec 2 Case 001 (no B known, as live), 1m detail: SHORT at 07:01 scored from the 07:02 open (not the 07:00 open); second SHORT at 08:01", () => {
+  const { outs, b1 } = case001({ extra: (k, now) => ({ engine22Submicro: F.case001Engine22NoBHigh(now) }) });
   const o = at(outs, "07:01");
-  assert.equal(o.direction, "SHORT"); assert.equal(o.heldCycles, 2); assert.match(o.reason, /^Decision: SHORT A\+\+ path C/);
+  assert.equal(o.direction, "SHORT"); assert.equal(o.heldCycles, 2); assert.match(o.reason, /^Decision: SHORT A path C/);
   const later = at(outs, "07:03").entry.scoring;
   const open = (hm) => b1.find((b) => azTime(new Date(b.time * 1000).toISOString()) === hm).open;
   assert.equal(later.entryPrice, open("07:02")); assert.equal(later.source, "NEXT_1M_OPEN_AFTER_CALL");
@@ -157,7 +167,7 @@ test("Dec 2 Case 001, 1m detail: SHORT at 07:01 scored from the 07:02 open (not 
   assert.ok(at(outs, "08:01").evidence.rule19.SHORT?.runPoints >= 20, "rule 19 sees the fast run into the 07:50 rejection");
 });
 
-test("Dec 2 Case 001 with NO Engine 22 B-high knowledge (still wave B up): same calls, no grade raise, sirens on price memory only", () => {
+test("Dec 2 Case 001 with NO Engine 22 B-high knowledge (still wave B up, as live): R3 the A path, SHORT A at the 07:00 bar after 3 defences, sirens on price memory only", () => {
   for (const [label, r] of runs("noB", (o) => case001({ ...o, extra: (k, now) => ({ engine22Submicro: F.case001Engine22NoBHigh(now) }) }))) {
     checkCase001(r.outs, label, { bHighKnown: false });
     assert.ok(r.outs.every((x) => x.engine22.waveEnd === null), label);
@@ -171,7 +181,7 @@ test("Dec 2 Case 001 without Engine 22 at all: price alone gives the same calls;
 });
 
 test("Dec 2 Case 001 with the Engine 26 adapter (no #506 alarm): same calls; room to target unknown, not blocking", () => {
-  const { outs } = case001({ v2: null });
+  const { outs } = case001({ v2: null, extra: null });
   const o = at(outs, "07:01");
   assert.equal(o.location.source, "ADAPTER_CANDIDATE");
   assert.equal(o.direction, "SHORT"); assert.equal(o.entryOk, "yes");
@@ -188,9 +198,10 @@ test("symmetry: Case 001 mirrored around the midline gives LONG A++ at the same 
   const e22 = (now) => { const e = F.case001Engine22(now); return { ...e, waveDirection: flip(e.waveDirection), expectedNextDirection: flip(e.expectedNextDirection), waveEnd: e.waveEnd ? { ...e.waveEnd, price: 2 * mid - e.waveEnd.price } : null }; };
   const { outs } = F.walk({ b1: F.mirrorBars(b1, mid), t0, from: idx(t0, "2026-12-02", "05:50"), to: idx(t0, "2026-12-02", "08:20"), zone,
     v2: { nearestAbove: { zoneId: "Z0", low: 2 * mid - nb.high, high: 2 * mid - nb.low } }, extra: (k, now) => ({ engine22Submicro: e22(now) }) });
-  for (const hm of ["07:01", "08:01"]) { const o = at(outs, hm); assert.equal(o.direction, "LONG", F.brief(o)); assert.equal(o.grade, "A++"); assert.equal(o.entryOk, "yes"); }
-  assert.equal(at(outs, "06:55").watch.state, "LONG_FORMING");
-  assert.equal(at(outs, "07:01").entry.stop, 7401.5, "Strategy 1 stop 0.25% under the zone low 7,420.25, rounded outward");
+  const l1 = outs.find(isCall);
+  assert.equal(l1.hhmm, "06:41", F.brief(l1)); assert.equal(l1.direction, "LONG"); assert.equal(l1.grade, "A++"); assert.equal(l1.subtype, "WAVE_END_REJECTION"); // R3 A++ GO mirror
+  { const o = at(outs, "08:01"); assert.equal(o.direction, "LONG", F.brief(o)); assert.equal(o.grade, "A++"); assert.equal(o.entryOk, "yes"); }
+  assert.equal(l1.entry.stop, 7401.5, "Strategy 1 stop 0.25% under the zone low 7,420.25, rounded outward");
   assert.ok(outs.every((o) => o.direction !== "SHORT"));
   assert.equal(calls(outs), 2);
 });
@@ -415,7 +426,11 @@ test("rule 13: Engine 22 raises the grade on a wave end at the zone, lowers a ca
     return r;
   };
   assert.equal(go(null).grade, "A");
-  assert.equal(go({ available: true, phase: "CORRECTION", expectedNextDirection: "UP", waveEnd: { price: 7002, wave: "B" } }).grade, "A++");
+  // Sentinel #536: the raise needs a real publish time <= now and a corrective wave end.
+  const pubB = { price: 7002, wave: "B", atMs: T - 60 * M, publishTimeKnown: true };
+  assert.equal(go({ available: true, phase: "CORRECTION", expectedNextDirection: "UP", waveEnd: pubB }).grade, "A++");
+  assert.equal(go({ available: true, phase: "CORRECTION", expectedNextDirection: "UP", waveEnd: { ...pubB, publishTimeKnown: false } }).grade, "A", "unknown publish time: no raise");
+  assert.equal(go({ available: true, phase: "CORRECTION", expectedNextDirection: "UP", waveEnd: { price: 7002, wave: "B" } }).grade, "A", "no publish time at all: no raise");
   assert.equal(go({ available: true, phase: "CORRECTION", waveDirection: "UP", waveEnd: null }).grade, "B");
   const none = go({ available: true, phase: "CORRECTION", expectedNextDirection: "UP", waveEnd: { price: 7002, wave: "B" } }, "NONE");
   assert.equal(none.direction, "NEUTRAL", "Engine 22 never calls alone");
@@ -433,9 +448,12 @@ test("rule 14: a conflict with the Engine 26 watch side lowers the grade one ste
   assert.equal(w.direction, "WAIT");
 });
 
-test("grades: midline path C (hold or bias defense) = A++, edge only = B, inside the zone = A (no STRONG label); no break-retest subtype (R2)", () => {
-  assert.equal(baseGrade({ path: "C", subtype: "MIDLINE_HOLD" }), "A++");
-  assert.equal(baseGrade({ path: "C", subtype: "MIDLINE_BIAS_DEFENSE" }), "A++");
+test("grades (R3 rule 2): midline hold with a response bar = A++; repeated defense / bias defense = A; Engine 22 wave end + rejection = A++; edge only = B; inside = A; no STRONG, no break-retest", () => {
+  assert.equal(baseGrade({ path: "C", subtype: "MIDLINE_HOLD", confirmedBy: "RESPONSE_BAR" }), "A++");
+  assert.equal(baseGrade({ path: "C", subtype: "MIDLINE_HOLD", confirmedBy: "REPEATED_DEFENSE" }), "A");
+  assert.equal(baseGrade({ path: "C", subtype: "MIDLINE_BIAS_DEFENSE" }), "A");
+  assert.equal(baseGrade({ path: "C", subtype: "REPEATED_DEFENSE", level: "MIDLINE" }), "A");
+  assert.equal(baseGrade({ path: "C", subtype: "WAVE_END_REJECTION", level: "MIDLINE" }), "A++");
   assert.notEqual(baseGrade({ path: "C", subtype: "BREAK_RETEST" }), "A++", "BREAK_RETEST was removed with the zone-broken concept");
   assert.equal(baseGrade({ path: "C", subtype: "EDGE_HOLD" }), "B");
   assert.equal(baseGrade({ path: "A", position: "TOP_HALF" }), "A");

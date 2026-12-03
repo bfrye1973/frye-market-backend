@@ -125,5 +125,7 @@ Full text: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (§2 
 
 **Dec 2 — v7 R2 (owner order, Builder, branch `engine3-v7-r2-20261202`, SHADOW):** zone-broken concept removed (no intact/swept/broken, rule 5, BREAK_RETEST, rejected-push block, zone-break cancels; sweep = evidence only); midline memory decides direction (10m, 3+ defences = bias, opposite side forbidden until a held 10m flip); ±0.5 pt hold band; contested only after a 10m flip; arrival per approach (30 min); visit ends on live price (2 completed 1m closes outside); capitulation block removed; rule 10 midline chop blocks new paths and entries. Spec rules 2/4/5/7/10/12/17/19/20/23 rewritten in `ENGINE3_REBUILD_SPEC.md`; details and Builder interpretations in `v7/README.md` "R2". Live v5 / Engines 4/6/8 unchanged.
 
+**Dec 2 — v7 R3 (owner rules, Builder, branch `engine3-v7-r3-20261202`, SHADOW):** momentum into an untested midline is allowed and drops to NEUTRAL on the first completed-bar rejection there; A++ GO = Engine 22 corrective-wave end at the midline + a confirmed rejection (first one, no 3 defences); without the wave end repeated defense = A. Spec rows 7b/7c; details in `v7/README.md` "R3".
+
 ## Guardrails
 PAPER only · engines confirmation-only · no lookahead · no raw market data or secrets in the repo (it is public) · owner OK for every merge to `main` (auto-deploys), setting, cost and trading-rule change · owner zones read-only.

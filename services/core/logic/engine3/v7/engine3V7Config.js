@@ -7,7 +7,7 @@
 //   PRE_REGISTERED  starting value set before any replay scoring; Zone Lab tunes it
 //   OWNER_OPEN      spec §9 open owner decision; the value is the spec's starting value
 
-export const ENGINE3_V7_VERSION = "engine3.v7.shadow.v4"; // R1 (Dec 2): Path B, E22 grade-only, ladder, rule 7, rule 3 quality, EMA10, fib siren
+export const ENGINE3_V7_VERSION = "engine3.v7.shadow.v5"; // R1 (Dec 2): Path B, E22 grade-only, ladder, rule 7, rule 3 quality, EMA10, fib siren
 
 const MIN = 60 * 1000;
 
@@ -124,6 +124,9 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     // Near-midline A++ (R1): pivot distance from the midline as % of zone width (research band per side).
     midlineChopCrosses5m: 3,        // R2 rule 10: 5m closes crossing the midline beyond the hold band, in the window = midline chop
     midlineChopWindow5mBars: 12,
+    // R3 rule 2: Engine 22 corrective-wave end "at or near the midline band" (owner Dec 2 B 7,438.25 vs midline
+    // 7,432.75 = 0.22 of the 25-pt width). OWNER_OPEN starting value; Zone Lab to score.
+    waveEndNearMidlinePctOfWidth: 0.25,
     nearMidlineMaxPctOfWidth: 0.15, // FITTED near the fixtures (P3 pullbacks ~0.12 / 0.13): Zone Lab must score it
     // Contested midline (R1, Engine 3D "clean hold vs repeated cross"): completed in-visit 5m closes crossing
     // the midline this many times in the window, or both sides defending it this visit = no midline path C.
@@ -156,6 +159,9 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     engine22MayLowerGrade: true,   // rule 13
     engine22MaxAgeMs: 15 * MIN,
     engine22WaveEndMaxAgeMs: 6 * 60 * MIN, // a wave end older than this is history for the "wave end at the zone" raise
+    // R3 rule 2 (owner): A++ only at the END of a corrective wave (B, C, 2, 4). Labels are normalized
+    // (case, brackets and a leading W dropped: "(b)" -> B, "W4" -> 4). Sentinel #536 finding 2.
+    engine22CorrectiveWaveEndLabels: Object.freeze(["B", "C", "2", "4"]),
     ownerWavePointsNoAge: true,    // an owner-marked wave point (B) keeps the trend / label until the count changes or is killed
     shortMidlineMirror: true,      // short-side A++ (research flag)
     watchMinTests: 2,              // rule 24: WATCH at 2 rejections (Case 001 / P1)
@@ -245,6 +251,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "evidence.atrPeriod": "PRE_REGISTERED",
   "evidence.midlineHoldTimeframes": "PRE_REGISTERED",
   "evidence.midlineResponseTimeframes": "PRE_REGISTERED",
+  "evidence.waveEndNearMidlinePctOfWidth": "OWNER_OPEN",
   "evidence.responseMinBodyToRange": "PRE_REGISTERED",
   "evidence.responseMinCloseLocation": "PRE_REGISTERED",
   "evidence.defenseTimeframes": "OWNER_LOCKED",
@@ -296,6 +303,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "decision.engine22MayLowerGrade": "OWNER_OPEN",
   "decision.engine22MaxAgeMs": "PRE_REGISTERED",
   "decision.engine22WaveEndMaxAgeMs": "PRE_REGISTERED",
+  "decision.engine22CorrectiveWaveEndLabels": "OWNER_LOCKED",
   "decision.ownerWavePointsNoAge": "OWNER_OPEN",
   "decision.shortMidlineMirror": "OWNER_OPEN",
   "decision.watchMinTests": "PRE_REGISTERED",

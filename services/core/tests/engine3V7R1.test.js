@@ -399,6 +399,8 @@ test("fib siren: mirror for shorts; Engine 22 unavailable = OFF + health flag; n
   const invalid = R.cardWaveStrategy(); invalid.currentWavelength.ownerNov29LowerDegree.submicro.ownerCountStatus = "INVALIDATED";
   assert.equal(buildFibSiren({ fib: normalizeEngine22Fib({ engine22WaveStrategy: invalid, now: CARD_T }), zones: [zoneGeometry(R.CARD_ZONE)], price: 7379, now: CARD_T }).reason, "ENGINE22_COUNT_INVALID");
   // In the pipeline: the fib siren is published and never changes a direction, grade or entry.
+  // Sentinel #536 finding 1: tonight's card (B with no publish time) fed to a morning replay no longer shows its B
+  // to the grade or to the A++ GO, so the plain card is used again (no workaround).
   const base = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW } }).outs;
   const withFib = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: { engine22WaveStrategy: R.cardWaveStrategy() } }).outs;
   assert.deepEqual(withFib.map((o) => [o.direction, o.entryOk]), base.map((o) => [o.direction, o.entryOk]));
@@ -407,7 +409,8 @@ test("fib siren: mirror for shorts; Engine 22 unavailable = OFF + health flag; n
 });
 
 test("rule 13 at the C end: inside the fib-siren band (count alive) the grading trend is the NEXT wave: LONG at 7,377.5-7,380.5 with buyers winning is graded UP, a SHORT down; elsewhere in C the C leg's direction stays", () => {
-  const card = R.cardWaveStrategy();
+  // Sentinel #536 finding 1: the C-leg trend grades only when the B has a real publish time (10:25 AZ).
+  const card = R.cardWaveStrategy({ bPublishFromUtc: R.CARD_B_PUBLISHED_UTC });
   const zone = zoneGeometry(R.CARD_ZONE);
   const e22 = normalizeEngine22Submicro({ engine22WaveStrategy: card, now: CARD_T });
   // Sentinel #519 finding 7: the owner-marked B (06:30) does not age out at 6 h: at 19:00 AZ the card still
@@ -525,12 +528,12 @@ test("Sentinel #519-3: the fib siren is bounded both sides: below the band or th
 });
 
 test("Sentinel #519-4: Case 001 short 2 keeps its whole entry window 08:01-08:10 (pullback + chop are one family)", () => {
-  const { outs } = walkDay(F.case001, F.DEC2, "05:50", "08:20", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22Submicro: F.case001Engine22(now) }) });
+  const { outs } = walkDay(F.case001, F.DEC2, "05:50", "08:20", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22Submicro: F.case001Engine22NoBHigh(now) /* R3: as live (B not known) */ }) });
   const w = outs.filter((o) => o.hhmm >= "08:01" && o.hhmm <= "08:10");
   assert.equal(w.length, 10);
   for (const o of w) assert.equal(o.entryOk, "yes", `${o.hhmm}: ${o.entry.blockers.map((b) => b.code)}`);
   const w1 = outs.filter((o) => o.hhmm >= "07:01" && o.hhmm <= "07:14");
-  for (const o of w1) { assert.equal(o.entryOk, "yes", o.hhmm); assert.equal(o.grade, "A++", `${o.hhmm}: short 1 stays A++`); }
+  for (const o of w1) { assert.equal(o.entryOk, "yes", o.hhmm); assert.equal(o.grade, "A", `${o.hhmm}: short 1 stays A (R3 rule 2: no wave end known = A)`); }
 });
 
 test("Sentinel #519-5: a sub-1-pt deeper poke is not DEEPER_PENETRATION (tolerance in config)", () => {
@@ -569,7 +572,8 @@ test("Sentinel #519 re-review 1: once the wave is C (owner B live), a SHORT in t
   const G2 = zoneGeometry({ low: 7400, high: 7420 });
   for (const hh of ["12:00", "19:00"]) {
     const T2 = Date.parse(`2026-12-02T${hh}:00-07:00`);
-    const e22 = normalizeEngine22Submicro({ engine22WaveStrategy: R.cardWaveStrategy(), now: T2 });
+    // Sentinel #536 finding 1: "owner B live" = a B with a real publish time (10:25 AZ), not first seen by v7.
+    const e22 = normalizeEngine22Submicro({ engine22WaveStrategy: R.cardWaveStrategy({ bPublishFromUtc: R.CARD_B_PUBLISHED_UTC }), now: T2 });
     const run = (dir, fibTurn = null) => {
       const c = { direction: dir, path: "C", subtype: "REPEATED_DEFENSE", tf: "10m", level: "MIDLINE", anchor: 7411, facts: [{ id: "f" }], latestEvidenceCloseMs: T2 - M, earliestEvidenceCloseMs: T2 - M };
       const a = (p, t) => ({ prior: p, visit: { active: true, visitId: "V", startedAtMs: T2 - 30 * M, approachSide: "ABOVE", newBarCloseMs: t }, location: { zone: G2, price: 7409, position: "BOTTOM_HALF", priceInZoneOrBand: true, engine26WatchSide: "NEUTRAL" }, zone: { defense: {} },
