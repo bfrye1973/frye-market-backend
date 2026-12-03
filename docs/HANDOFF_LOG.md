@@ -406,3 +406,6 @@ Newest at the bottom. One short entry per work session.
 - Docs + scheduled-task prompt: `docs/engine22/SHEET_SYNC.md`. GitHub Action alternative described only (needs a service-account secret, owner OK).
 - Tests `engine22SheetSyncA7.test.js` (21; Sentinel HOLD fixes: bad tab reads rejected and withheld, undated items never pass `--since`, workflow pinned + read-only). `engine22*`: same 9 failures as main. No runtime file changed (Engine 6 untouched).
 - Next: Navigator creates the scheduled task after merge.
+
+## 2026-12-02 — Atlas: Journal (Engine 10) design written down
+- Frontend #270 merged (today running total, per-day averages, scroll fix). New `docs/engines/ENGINE10.md` documents the journal layout, how each number is built, the owner's locked rules (tracked + owner-adjusted trades count) and the 100vh gotcha.
