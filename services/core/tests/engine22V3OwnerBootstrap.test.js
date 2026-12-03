@@ -96,3 +96,45 @@ test("V3 canonical source reaches wave builder rather than scalp opportunity",()
  assert.doesNotMatch(scalp,/engine22V3Canonical:/);
  assert.match(wave,/engine22V3Canonical:\s*engine22V3Bootstrap\?\.available === true/);
 });
+
+// Real bug fix (2026-12-02): owner commit 91fa702414 (2026-11-10, "synchronize canonical Primary and
+// Intermediate marks with owner-edited Current sheets") wrote mark times as "YYYY-MM-DD HH:MM AZ".
+// Date.parse cannot read that, so Primary/Intermediate sequenceDirection fell to null. Arizona = UTC-7.
+test("owner AZ mark times give the W1 sequence direction; other formats unchanged",()=>{
+ const raw=source();
+ const c=buildEngine22V3OwnerBootstrap({activeWaveState:raw}).canonical;
+ assert.equal(c.degrees.PRIMARY.anchors.W1_LOW.time,"2020-04-01 08:00 AZ","anchor times are not rewritten");
+ assert.equal(c.degrees.INTERMEDIATE.sequenceDirection,"UP");
+ const down=structuredClone(raw);
+ down.activeStructures.primary.marks.W1.low.time="2022-01-04 10:00 AZ";
+ down.activeStructures.primary.marks.W1.high.time="2022-01-04 09:50 AZ";
+ assert.equal(buildEngine22V3OwnerBootstrap({activeWaveState:down}).canonical.degrees.PRIMARY.sequenceDirection,"DOWN");
+ const same=structuredClone(raw);
+ same.activeStructures.primary.marks.W1.high.time="2020-04-01 08:00 AZ";
+ assert.equal(buildEngine22V3OwnerBootstrap({activeWaveState:same}).canonical.degrees.PRIMARY.sequenceDirection,null);
+ const bad=structuredClone(raw);
+ bad.activeStructures.primary.marks.W1.high.time="2022-01-04 25:00 AZ";
+ assert.equal(buildEngine22V3OwnerBootstrap({activeWaveState:bad}).canonical.degrees.PRIMARY.sequenceDirection,null);
+ // Formats that parsed before (Minor marks) give the same result as before.
+ assert.equal(c.degrees.MINOR.sequenceDirection,"UP");
+});
+
+test("V3 shadow direction fix leaves Engine 6 permission byte-identical",async()=>{
+ const {computeEngine6Permission}=await import("../logic/engine6Permission.js");
+ const {computeTradePermission}=await import("../logic/engine6TradePermission.js");
+ const fixed=buildEngine22V3OwnerBootstrap({activeWaveState:source()}).canonical;
+ const before=structuredClone(fixed);
+ before.degrees.PRIMARY.sequenceDirection=null;before.degrees.INTERMEDIATE.sequenceDirection=null;
+ const strat=canonical=>{const shadow=buildEngine22V3ShadowSnapshot({canonical});
+  return {engine22V3Shadow:shadow,engine22V3Projection:shadow.available===true?buildEngine22V3ContractProjection({shadow}):null};};
+ const a=strat(fixed),b=strat(before);
+ assert.notEqual(JSON.stringify(a),JSON.stringify(b),"the shadow itself changes");
+ const snap=e=>({strategies:{"intraday_scalp@10m":{engine22WaveStrategy:e}}});
+ const base={engine5:{total:72},marketMeter:{eod:{risk:"MIXED",psi:50,state:"NEUTRAL"},h4:{state:"EXPANDING"},h1:{state:"NEUTRAL"}},
+  zoneContext:{zoneType:"NEGOTIATED",withinZone:true,flags:{}},intent:{action:"NEW_ENTRY"},strategyType:"SCALP"};
+ assert.equal(JSON.stringify(computeTradePermission({...base,engine22:a,snapshot:snap(a)})),
+  JSON.stringify(computeTradePermission({...base,engine22:b,snapshot:snap(b)})));
+ const setup={zoneContext:base.zoneContext,engine5:base.engine5};
+ assert.equal(JSON.stringify(computeEngine6Permission({strategyId:"intraday_scalp@10m",market:{engine22:a,snapshot:snap(a)},setup})),
+  JSON.stringify(computeEngine6Permission({strategyId:"intraday_scalp@10m",market:{engine22:b,snapshot:snap(b)},setup})));
+});

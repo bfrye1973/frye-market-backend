@@ -17,7 +17,10 @@ test("actual Engine22 selected seven-degree publication feeds the existing Engin
   const strategy={symbol:"ES",currentWavelength,degreeStates,authorizedWorkingStructure,sevenDegreeInvalidations:{degrees:{}}};
   const observation=buildWaveHistoryObservation({strategy,observedAt:"2026-11-08T21:30:00Z"});
   assert.equal(observation.ok,true);
-  assert.equal(observation.content.selectionRevision,6);
+  // Stale expectation fixed: owner commit 9df61275d0 (2026-11-16) replaced revision 6 with revision 7
+  // in ownerApprovedWorkingSelectionV1.js; PR #380 (50e2751952) keeps revision 7 as the default for
+  // publications before the V8 effective time, so this 2026-11-08 publication reports 7.
+  assert.equal(observation.content.selectionRevision,7);
   const nodeEvents=collectExistingOwnerNodesV1({directory:d,publishedAt:observation.observedAt});
   assert.ok(nodeEvents.length>0);
   const result=appendWaveHistoryObservation({directory:d,observation,nodeEvents});
