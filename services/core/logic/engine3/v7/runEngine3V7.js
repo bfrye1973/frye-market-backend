@@ -160,7 +160,8 @@ function core(args) {
     grade: d.grade ?? "none",
     entryOk: isCall && entry.entryOk ? "yes" : "no",
     path: d.path,
-    zoneState: zs.view?.zoneState ?? null,
+    // R2: no zone state any more (owner: "take that out"); the midline bias / contested read is published instead.
+    midlineBias: evidence.midline?.bias ?? null,
     heldCycles: d.heldCycles,
     fastFlip: isCall && d.fastFlip === true,
     watch: d.watch,
@@ -188,7 +189,7 @@ function core(args) {
       zone: g ? { low: g.low, high: g.high, midline: g.midline, band: g.band } : null, engine26Authorized: location.engine26Authorized, engine26WatchSide: location.engine26WatchSide },
     visit: { active: v.view.active, visitId: v.view.visitId, number: v.view.number, startedAt: v.view.startedAtMs ? new Date(v.view.startedAtMs).toISOString() : null,
       approachSide: v.view.approachSide, barsInVisit: v.view.barsInVisit, lastExit: v.view.lastExit },
-    zone: zs.view ? { status: zs.view.status, brk: zs.view.brk, rejection: zs.view.rejection, lastSweep: zs.view.lastSweep, defense: zs.view.defense, memory: memorySummary(zs.view) } : null,
+    zone: zs.view ? { bias: zs.view.bias, lastBiasFlip: zs.view.lastBiasFlip, lastSweep: zs.view.lastSweep, defense: zs.view.defense, memory: memorySummary(zs.view) } : null,
     warnings,
     evidence: { arrival: evidence.arrival, chop: evidence.chop, blocks: evidence.blocks, rule19: evidence.rule19, midline: evidence.midline ?? null,
       ladder: evidence.ladder ? Object.fromEntries(["1m", "5m", "10m"].map((tf) => [tf, slimLadder(evidence.ladder[tf])])) : null,

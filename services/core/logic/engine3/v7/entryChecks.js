@@ -8,8 +8,8 @@
 // - Rule 16 (§2C): no LONG into the top of a zone from below, no SHORT into the
 //   bottom from above; unknown approach near an edge = not eligible.
 // - Rule 17: room to target >= 1.5R (target = the next owner zone, when Engine 26
-//   gives it; unknown = reported, not blocking); a capitulation spike in the call
-//   direction ends entries for the visit; trend = Engine 22 Submicro, GRADE ONLY
+//   gives it; unknown = reported, not blocking). R2: the capitulation check is REMOVED (owner Dec 2: it blocked
+//   short 2 because of short 1's own flush). Trend = Engine 22 Submicro, GRADE ONLY
 //   (Decision), reported here, never a blocker (R1).
 // - Rule 22 (R1): "too late" is trade geometry only: R:R at the current price vs the
 //   stop and the target (that is rule 17's room check); with no known target, a run
@@ -147,7 +147,7 @@ export function checkEntry({
   }
   // Rule 16 §2C.
   const far = e.farEdgeNoEntryPctOfWidth * g.width;
-  if (p !== null && decision.subtype !== "BREAK_RETEST") {
+  if (p !== null) {
     if (!S && visit.approachSide !== "ABOVE" && p >= g.high - far) block("NO_LONG_INTO_TOP_FROM_BELOW", 16, "no LONG into the top of the zone from below (or unknown approach)");
     if (S && visit.approachSide !== "BELOW" && p <= g.low + far) block("NO_SHORT_INTO_BOTTOM_FROM_ABOVE", 16, "no SHORT into the bottom of the zone from above (or unknown approach)");
   }
@@ -165,13 +165,6 @@ export function checkEntry({
   const room = { target, targetRule: e.roomTarget, riskPts: round(risk), roomR: rOf(target), roomRNearEdgeT1: rOf(nearEdge), roomRMidlineT2: rOf(nzMid),
     source: target !== null ? "ENGINE26_NEXT_ZONE" : "UNKNOWN_NOT_BLOCKING" };
   if (room.roomR !== null && room.roomR < e.minRoomR) block("ROOM_TO_TARGET_BELOW_1_5R", 17, `room to target ${room.roomR}R < ${e.minRoomR}R`);
-  // Capitulation (OWNER_OPEN, mode OUTSIDE_BAND_ONLY): a huge completed 5m bar in the
-  // call direction that closes outside the zone and band in this visit. It rarely
-  // blocks on its own (price is then usually outside the band); the owner defines it.
-  const med = zone?.medianRange5m;
-  const spike = e.capitulationMode === "OUTSIDE_BAND_ONLY" && med && bars5m.some((b) => b.startMs >= visit.startedAtMs && b.closeTimeMs <= now &&
-    (S ? b.close < b.open && b.close < g.low - g.band : b.close > b.open && b.close > g.high + g.band) && b.high - b.low >= e.capitulationRangeMult * med);
-  if (spike) block("CAPITULATION_SPIKE_ENDS_ENTRIES", 17, `capitulation spike in the ${D} direction ends entries this visit`);
   // Rule 22 too late (geometry only). Target known: R:R now = rule 17 room (one blocker, not two).
   // Target unknown: a run of tooLateR from the call price, measured against the Strategy 1 stop.
   const ref = decision.establishedPrice;
