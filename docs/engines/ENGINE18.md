@@ -180,4 +180,5 @@ Never use green for Engine 18 liquidity.
 - `engine18Confluence.js` runs inside the level-record collector (main). Flag `ENGINE18_CONFLUENCE_ENABLED` (default on; `NO` = off). Files `/var/data/replay/engine18/confluence/*.jsonl`. API `GET /api/v1/engine18/confluence?days=14`.
 - Cluster = ≥3 source types within 8 pts: Engine 18 line (strength ≥2), Engine 22 watched level, **Engine 22 live fib** (`services/core/data/engine22-live-fibs.json`, re-read from GitHub main every 5 min — Engine 22 updates it when the count changes), owner SMZ zone edge/midline, profile POC/VAH/VAL. Frozen when first formed (point-in-time).
 - Outcome on 1m closes: REACHED (±1 pt), HELD (≥10 pts back), BROKE (5 closes ≥2 pts through, or one ≥10 through), EXPIRED (24 h), UNRESOLVED (6 h). Counts are descriptive until ~30+ decided cases per bucket and an out-of-sample check.
+- Owner-recorded cases (`services/core/data/engine18-confluence-owner-cases.json`) show as `ownerCases`, not counted. First: Dec 3 7432.75 midline seller wall, high 7432.25, HELD (~30 pts).
 - First live target: 7374.50–7382 (E18 BUY 7382/7378.5, E22 fib 0.5 = 7375, E22 B 7374.50, zone top 7378.50, VAL 7380).

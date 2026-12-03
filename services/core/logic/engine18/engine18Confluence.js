@@ -160,10 +160,11 @@ export function readEvents(dir,{days=14,nowMs=Date.now()}={}){
   for(const line of fs.readFileSync(path.join(dir,f),'utf8').split('\n')){if(!line)continue;try{const e=JSON.parse(line);if(e.schema===CONFLUENCE_SCHEMA)out.push(e)}catch{}}}
  return out;
 }
-export function confluenceApi(events){
+export function readOwnerCases(dataDir=DATA_DIR){try{return JSON.parse(fs.readFileSync(path.join(dataDir,'engine18-confluence-owner-cases.json'),'utf8')).cases||[]}catch{return []}}
+export function confluenceApi(events,{ownerCases=readOwnerCases()}={}){
  const tr=createConfluenceTracker();tr.restore(events);
  const finals=tr.finals();
- return {schema:CONFLUENCE_SCHEMA,open:tr.open(),recentResolved:finals.slice(-20),summary:summarize(finals),
+ return {schema:CONFLUENCE_SCHEMA,open:tr.open(),recentResolved:finals.slice(-20),summary:summarize(finals),ownerCases,
   rules:{cluster:'>= 3 source types (E18 line strength>=2, E22 watched level, E22 live fib, owner SMZ zone edge/mid, profile POC/VAH/VAL) within 8 pts, frozen when first formed',
    reached:'1m close within the band +/- 1 pt',held:'>= 10 pts back on the approach side after reaching',broke:'5 straight 1m closes >= 2 pts through, or one >= 10 pts through',
    note:'1m closes only (no wicks). Counts are descriptive, not probabilities. Confirmation only; never a buy/sell instruction.'}};
