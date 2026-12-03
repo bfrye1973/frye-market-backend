@@ -14,10 +14,11 @@
 // Engine 6 locks a direction; that is 26B's job, not 26A's.
 //
 // Legacy fields that need ONE zone (candidateId, zoneId, entryZone):
-//   open PAPER trade zone > the only active zone > the zone visit that started
-//   first > same start bar: the outer edges of those zones (reason code
-//   ENGINE26A_COMPAT_OVERLAP_OUTER_EDGES). This is only for old field shapes;
-//   the v3 object still reports every active zone. Owner decides overlaps.
+//   open PAPER trade zone > the only active zone > the real zone whose visit
+//   clearly started first. If several zones started on the same bar the
+//   legacy fields stay UNRESOLVED (fail closed: inactive, no candidate, reason
+//   ENGINE26A_COMPAT_OVERLAP_UNRESOLVED). Never a synthetic zone. The v3 object
+//   still reports every active zone. Owner decides overlaps.
 
 import { buildEngine26AWaitingContract } from "./buildEngine26LocationCandidate.js";
 import { readEngine26ManualImbalanceZones } from "./readManualImbalanceZones.js";
@@ -70,24 +71,10 @@ function pickCompatZone(loc) {
     reasonCodes.push("ENGINE26A_COMPAT_FIRST_STARTED_ZONE_VISIT");
     return { zone: first[0], candidateId: loc.visitId, reasonCodes };
   }
-  const lo = Math.min(...first.map((z) => z.lo));
-  const hi = Math.max(...first.map((z) => z.hi));
-  reasonCodes.push("ENGINE26A_COMPAT_OVERLAP_OUTER_EDGES");
-  return {
-    zone: {
-      id: `E26Z-OVERLAP-${first.map((z) => z.id.replace(/^E26Z-/, "")).sort().join("-")}`,
-      logicalKey: null,
-      lo,
-      hi,
-      mid: Math.round(((lo + hi) / 2) * 100) / 100,
-      width: hi - lo,
-      bufferPts: Math.max(...first.map((z) => z.bufferPts)),
-      state: first[0].state,
-      upstreamIds: [],
-    },
-    candidateId: loc.visitId,
-    reasonCodes,
-  };
+  // Several real zones started on the same bar: no single legacy zone.
+  // Never invent geometry. Fail closed: the legacy fields stay unresolved.
+  reasonCodes.push("ENGINE26A_COMPAT_OVERLAP_UNRESOLVED");
+  return { unresolved: true, zones: first, reasonCodes };
 }
 
 /**
@@ -108,8 +95,9 @@ export function toLegacyEngine26A({
   const locationAlarm = {
     version: ALARM_BLOCK_VERSION,
     enabled: true,
-    state: pick ? toAlarmState(pick.zone.state ?? loc.state) : "NONE",
-    atZone: pick ? alarmZoneView(pick.zone) : null,
+    state: pick && !pick.unresolved ? toAlarmState(pick.zone.state ?? loc.state) : "NONE",
+    atZone: pick && !pick.unresolved ? alarmZoneView(pick.zone) : null,
+    unresolvedOverlap: pick?.unresolved === true,
     alarms: (loc.zones || []).map(alarmZoneView),
     nearestAbove: alarmZoneView(loc.nearestAbove),
     nearestBelow: alarmZoneView(loc.nearestBelow),
@@ -119,14 +107,14 @@ export function toLegacyEngine26A({
     directionAuthority: "ENGINE3",
   };
 
-  if (!pick) {
+  if (!pick || pick.unresolved) {
     const waiting = buildEngine26AWaitingContract({
       symbol,
       strategyId,
       timeframe,
       currentPrice: loc.price ?? null,
       snapshotTime,
-      reasonCode: "ENGINE26A_V3_LOCATION_ALARM_OFF",
+      reasonCode: pick?.unresolved ? "ENGINE26A_COMPAT_OVERLAP_UNRESOLVED" : "ENGINE26A_V3_LOCATION_ALARM_OFF",
     });
     Object.assign(waiting.engine26LocationCandidate, {
       engine: "engine26.locationCandidate.v3compat",

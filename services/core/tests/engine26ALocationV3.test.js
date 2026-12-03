@@ -320,6 +320,40 @@ test("adapter: overlap -> legacy fields use the zone visit that started first", 
   assert.ok(legacy.engine26LocationCandidate.reasonCodes.includes("ENGINE26A_COMPAT_FIRST_STARTED_ZONE_VISIT"));
 });
 
+test("adapter: overlap that starts on the same bar -> legacy fields unresolved (fail closed), never a synthetic zone", () => {
+  // Price jumps into the D/E overlap: both visits start on the same (forming) bar.
+  const loc = run([7280, 7285, 7288], 7330);
+  assert.equal(loc.alarm, true);
+  assert.deepEqual(loc.zones.map((z) => [z.lo, z.hi]), [[7300, 7340], [7320, 7360]]);
+  assert.equal(loc.zones[0].visitStartedAt, loc.zones[1].visitStartedAt);
+  const legacy = toLegacyEngine26A({ location: loc, inventory: normalizeOwnerZones(ZONES), snapshotTime: snapAfter(3) });
+  const c = legacy.engine26LocationCandidate;
+  assert.equal(c.active, false);
+  assert.equal(c.candidateId, null);
+  assert.equal(c.zoneId, null);
+  assert.equal(c.entryZone, null);
+  assert.equal(legacy.engine26ReactionHandoff.authorizeEngine3Evaluation ?? false, false);
+  assert.equal(legacy.engine26GeometryHandoff.entryZone, null);
+  assert.ok(c.reasonCodes.includes("ENGINE26A_COMPAT_OVERLAP_UNRESOLVED"));
+  assert.equal(c.locationAlarm.unresolvedOverlap, true);
+  assert.equal(c.locationAlarm.atZone, null);
+  assert.equal(c.locationAlarm.alarms.length, 2);
+  // Every zone anywhere in the output is a real owner zone.
+  const real = new Set(normalizeOwnerZones(ZONES).map((z) => `${z.lo}|${z.hi}`));
+  const seen = [];
+  (function walk(v) {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (v && typeof v === "object") {
+      const lo = v.lo ?? v.low, hi = v.hi ?? v.high;
+      if (typeof lo === "number" && typeof hi === "number" && ("zoneId" in v || "id" in v)) seen.push(`${lo}|${hi}`);
+      Object.values(v).forEach(walk);
+    }
+  })({ loc, legacy });
+  assert.ok(seen.length > 0);
+  for (const z of seen) assert.ok(real.has(z), `synthetic zone ${z}`);
+  assert.doesNotMatch(JSON.stringify(legacy), /OVERLAP_OUTER_EDGES|E26Z-OVERLAP/);
+});
+
 function engine8Duplicate(dir, candidateId) {
   const script = `import { getEngine8DuplicateState } from "./logic/trading/engine8DuplicateState.js";
 const r = getEngine8DuplicateState({ strategyId: "intraday_scalp@10m", candidateId: ${JSON.stringify(candidateId)}, planId: "PLAN-NEW" });
