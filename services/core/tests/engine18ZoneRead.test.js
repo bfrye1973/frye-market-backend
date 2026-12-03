@@ -74,8 +74,9 @@ test('pushSirens: off unless flag + existing Pushover env; deduped; token never 
  assert.equal((await pushSirens(events,{env:{},fetchImpl})).reason,'PUSH_FLAG_OFF');
  assert.equal((await pushSirens(events,{env:{ENGINE18_SIREN_PUSH_ENABLED:'YES'},fetchImpl})).reason,'MISSING_PUSHOVER_ENV');
  const env={ENGINE18_SIREN_PUSH_ENABLED:'YES',PUSHOVER_TOKEN:'tok-test',PUSHOVER_USER:'usr-test'};const sent=new Set();
- assert.equal((await pushSirens(events,{env,fetchImpl,sent,log:x=>logs.push(x)})).sent,2);
- assert.equal((await pushSirens(events,{env,fetchImpl,sent})).sent,0);
+ const nowMs=Math.max(...events.map(e=>e.barCloseMs))+60e3,maxAgeMs=Infinity;
+ assert.equal((await pushSirens(events,{env,fetchImpl,sent,nowMs,maxAgeMs,log:x=>logs.push(x)})).sent,2);
+ assert.equal((await pushSirens(events,{env,fetchImpl,sent,nowMs,maxAgeMs})).sent,0);
  assert.match(calls[0],/FORMING/);assert.match(calls[1],/GO/);
 });
 
@@ -98,10 +99,18 @@ test('pickZone prefers the zone price is inside', ()=>{
 test('push messages: midline-rejection path and ZONE_EXIT are labelled shadow; ZONE_EXIT is pushed', async ()=>{
  const {sirenMessage,pushSirens}=await import('../logic/engine18/engine18ZoneRead.js');
  const m=sirenMessage({type:'SIREN_GO_SHORT',zoneId:'NEG_7420.25_7445.25',level:'MIDLINE',price:7432.75,barCloseMs:Date.UTC(2026,11,3,18,0),path:'MIDLINE_REJECTION',shadow:true});
- assert.match(m.title,/GO SHORT · midline rejection · shadow/);
+ assert.match(m.title,/^SHADOW Engine 18 siren 🔴 GO SHORT · midline rejection$/);
  const x=sirenMessage({type:'ZONE_EXIT',zoneId:'NEG_7420.25_7445.25',level:'BOTTOM',price:7420.25,exitPrice:7414,exitType:'REJECTED',barCloseMs:Date.UTC(2026,11,3,18,15),shadow:true});
- assert.match(x.title,/ZONE EXIT \(rejected\) below · shadow/);
+ assert.match(x.title,/^SHADOW Engine 18 ⚪ ZONE EXIT \(rejected\) below$/);
  const calls=[];const r=await pushSirens([{type:'ZONE_EXIT',eventId:'a',zoneId:'Z',level:'BOTTOM',price:1,exitType:'THROUGH',barCloseMs:0},{type:'TOUCH',eventId:'b',barCloseMs:0}],
-  {env:{ENGINE18_SIREN_PUSH_ENABLED:'YES',PUSHOVER_TOKEN:'t',PUSHOVER_USER:'u'},fetchImpl:async(u,o)=>{calls.push(o);return {ok:true}}});
+  {nowMs:60e3,log:()=>{},env:{ENGINE18_SIREN_PUSH_ENABLED:'YES',PUSHOVER_TOKEN:'t',PUSHOVER_USER:'u'},fetchImpl:async(u,o)=>{calls.push(o);return {ok:true}}});
+ assert.equal(r.sent,1);assert.equal(calls.length,1);
+});
+
+test('push skips replayed (stale) events older than 10 min', async ()=>{
+ const {pushSirens}=await import('../logic/engine18/engine18ZoneRead.js');const calls=[];
+ const env={ENGINE18_SIREN_PUSH_ENABLED:'YES',PUSHOVER_TOKEN:'t',PUSHOVER_USER:'u'};const now=Date.UTC(2026,11,3,19,36);
+ const r=await pushSirens([{type:'SIREN_GO_SHORT',eventId:'old',zoneId:'Z',level:'MIDLINE',price:1,barCloseMs:Date.UTC(2026,11,3,18,0)},
+  {type:'SIREN_GO_SHORT',eventId:'new',zoneId:'Z',level:'MIDLINE',price:1,barCloseMs:now-60e3}],{env,nowMs:now,log:()=>{},fetchImpl:async(u,o)=>{calls.push(o);return {ok:true}}});
  assert.equal(r.sent,1);assert.equal(calls.length,1);
 });
