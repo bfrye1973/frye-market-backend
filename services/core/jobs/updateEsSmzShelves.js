@@ -504,9 +504,8 @@ function normalizeShelfForEs(s, nowIso) {
   };
 }
 
-// Contract the provider resolved for the bars (and so for current_price). Published in meta.contract.
-let lastResolvedContract = null;
-
+// Each source timeframe carries its own contract so Promise.all cannot race
+// to publish a mismatched last-completing resolver.
 async function fetchFuturesBars(symbol, timeframe, limit = 1000) {
   const result = await fetchFuturesBarsFromProvider({
     symbol,
@@ -514,7 +513,7 @@ async function fetchFuturesBars(symbol, timeframe, limit = 1000) {
     limit,
   });
 
-  lastResolvedContract = {
+  const contract = {
     resolvedSymbol: result?.resolvedSymbol ?? null,
     selectionRule: result?.resolver?.selectionRule ?? null,
     overrideEnv: result?.resolver?.overrideEnv ?? null,
@@ -535,14 +534,23 @@ async function fetchFuturesBars(symbol, timeframe, limit = 1000) {
     last: bars[bars.length - 1] ?? null,
   });
 
-  return bars;
+  return { bars, contract };
 }
 async function main() {
   try {
-    const [bars30m, bars1h] = await Promise.all([
+    const [source30m, source1h] = await Promise.all([
       fetchFuturesBars(SYMBOL, DETECTION_TF, LIMIT_30M),
       fetchFuturesBars(SYMBOL, CONFIRM_TF, LIMIT_1H),
     ]);
+    const bars30m=source30m.bars, bars1h=source1h.bars;
+    const resolved30m=source30m.contract?.resolvedSymbol;
+    const resolved1h=source1h.contract?.resolvedSymbol;
+    if (!resolved30m || resolved30m!==resolved1h) {
+      const error=new Error("ES_SHELVES_CONTRACT_MISMATCH: 30m and 1h must use the same physical ES contract");
+      error.code="ES_SHELVES_CONTRACT_MISMATCH";
+      throw error;
+    }
+    const lastResolvedContract=source30m.contract;
     if (!bars30m.length || !bars1h.length) {
       throw new Error(
         `[Engine1B ES] Missing ES futures bars: 30m=${bars30m.length}, 1h=${bars1h.length}`
@@ -662,9 +670,10 @@ async function main() {
   } catch (e) {
     console.error("[Engine1B ES] FAILED:", e);
     process.exitCode = 1;
-    // Fail closed on a bad contract override (expired / unrecognised): replace the shelves file so
-    // the last price of the old contract is not served as current. Other failures keep the old file.
-    if (String(e?.code || "").startsWith("CONTRACT_OVERRIDE_")) {
+    // Fail closed on contract selection/identity failures. Preserve historical
+    // shelf geometry, but never publish stale contract prices as "current".
+    if (String(e?.code || "").startsWith("CONTRACT_OVERRIDE_") ||
+        e?.code==="ES_SHELVES_CONTRACT_MISMATCH") {
       try {
         const nowIso = isoNow();
         fs.mkdirSync(path.dirname(OUTFILE), { recursive: true });
@@ -681,7 +690,7 @@ async function main() {
             current_price_anchor: null,
             health: { status: e.code, warning: String(e.message || e), details: e.details ?? null },
           },
-          levels: [],
+          levels: loadPrevShelves(),
           levels_debug: [],
         }, null, 2), "utf8");
       } catch (writeErr) {
