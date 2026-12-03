@@ -12,7 +12,12 @@ test("Micro owner ABC anchors, projections, and selection",()=>{
  assert.equal(m.waveA.low,7663.25);
  assert.equal(m.priorBEnding.price,7814.75);
  assert.deepEqual(m.levels.map(l=>l.price),[7724,7668,7628,7577.25,7521.25]);
- assert.equal(ownerApprovedWorkingSelection.degrees.micro.key,"ownerMicroCDownOct31");
+ // Stale expectation fixed: owner commit 9df61275d0 (2026-11-16, "Engine22: authorize latest Nov16
+ // 7-degree working research revision 7 for Engine6 advisory feed") moved this manifest from revision 6
+ // (Micro = ownerMicroCDownOct31) to revision 7 (Micro = ownerMicroAbcDownNov16Research). The Oct 31
+ // Micro C-down model is no longer selected but is still built; the checks above cover it.
+ assert.equal(ownerApprovedWorkingSelection.selectionRevision,7);
+ assert.equal(ownerApprovedWorkingSelection.degrees.micro.key,"ownerMicroAbcDownNov16Research");
  assert.ok(w.degrees.micro.ownerMicroW4Down);
  assert.ok(w.degrees.submicro.ownerSubmicroADownInsideMicroW4);
 });

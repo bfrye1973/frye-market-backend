@@ -80,11 +80,19 @@ export function buildEngine6AdvisoryContext({snapshot=null,engine25Participation
           const c=m[d]||{};
           const transitionState=states.includes(c.transitionState)?c.transitionState:"CURRENT";
           const proposed=transitionState==="PROPOSED_PENDING_OWNER";
-          return {activeWave:c.activeWave??null,direction:c.direction??null,stage:c.stage??null,
+          // A count the owner confirmed invalid is not a W3 (or any wave) until the recount.
+          const invalid=c.ownerCountStatus==="INVALIDATED_CONFIRMED";
+          return {activeWave:invalid?null:c.activeWave??null,direction:invalid?null:c.direction??null,
+            stage:invalid?"COUNT_INVALID_RECOUNT_PENDING":c.stage??null,
             transitionState,transitionId:c.transitionId??null,
             // true only for an owner-confirmed transition; false while proposed; null when no rule applies.
             ownerConfirmed:transitionState==="CONFIRMED"?true:proposed?false:null,
-            unconfirmed:proposed,ownerCountStatus:c.ownerCountStatus??null,recountPending:c.confirmedAlternate?.recountPending===true,watching:c.watching===true,watchStatus:c.watchStatus??"NO_KILL_RULE_REGISTERED",proposedAlternate:proposed&&c.proposedAlternate?{
+            unconfirmed:proposed,ownerCountStatus:c.ownerCountStatus??null,
+            // A14: W4 DOWN developing (owner W3 high): context only, never permission.
+            ...(c.stage==="W4_DOWN_DEVELOPING"?{w3High:c.w3High?.price??null,hardFloor:c.hardFloor?.price??null,watchLabel:c.watchLabel??null}:{}),
+            // A16: owner-chosen W4 pattern (e.g. EXPANDED_FLAT, C down): context only, never permission.
+            ...(c.w4BHigh?{w4Pattern:c.w4Pattern??null,w4ActiveSubwave:c.w4ActiveSubwave??null,w4BHigh:c.w4BHigh.price??null}:{}),
+            ...(proposed&&c.proposedAlternate?.w3High?{proposedW3High:c.proposedAlternate.w3High.price??null}:{}),recountPending:c.confirmedAlternate?.recountPending===true,watching:c.watching===true,watchStatus:c.watchStatus??"NO_KILL_RULE_REGISTERED",proposedAlternate:proposed&&c.proposedAlternate?{
               label:c.proposedAlternate.label??null,alternateLabel:c.proposedAlternate.alternateLabel??null,
               w2Low:c.proposedAlternate.w2Low?.price??null,stage:c.proposedAlternate.stage??null,
               invalidation:c.proposedAlternate.invalidation?{rule:c.proposedAlternate.invalidation.rule??null,

@@ -1,0 +1,36 @@
+name: Engine22 Contract Roll ESZ6-ESH7
+on:
+  pull_request:
+    paths:
+      - 'services/core/data/engine22/owner-anchors.json'
+      - 'services/core/logic/engine22/roll/**'
+      - 'services/core/logic/engine22/anchors/**'
+      - 'services/core/logic/engine22/transition/**'
+      - 'services/core/logic/engine22/readInputs/**'
+      - 'services/core/logic/engine22/wave/buildEngine22WaveStrategy.js'
+      - 'services/core/logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js'
+      - 'services/core/logic/engine22/wave/applyOwnerPriceTouchesV1.js'
+      - 'services/core/logic/engine6/6b-market-intelligence/buildEngine6AdvisoryContext.js'
+      - 'services/core/scripts/engine22ApplyTransitionDecision.js'
+      - 'services/core/scripts/engine22SheetRowsFromAnchors.js'
+      - 'services/core/tests/engine22ContractRollEsz6Esh7.test.js'
+      - 'services/core/tests/fixtures/engine22OwnerAnchorsMainF6e885f.json'
+      - '.github/workflows/engine22-contract-roll.yml'
+permissions:
+  contents: read
+jobs:
+  test-contract-roll:
+    runs-on: ubuntu-latest
+    env:
+      ENGINE22_TRANSITION_ALERTS_ENABLED: ''
+      PUSHOVER_ENABLED: '0'
+      ES_CONTRACT_OVERRIDE: ''
+      FUTURES_ES_CONTRACT_OVERRIDE: ''
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - run: node --check services/core/server.js
+      - run: node --check services/core/logic/engine22/wave/buildEngine22WaveStrategy.js
+      - run: node --test services/core/tests/engine22ContractRollEsz6Esh7.test.js services/core/tests/engine22OwnerAnchorsRecorder.test.js services/core/tests/engine22AutoTransitionA11.test.js services/core/tests/engine22W3TransitionA11.test.js services/core/tests/engine22WaveReadInputsA10.test.js services/core/tests/engine22SubmicroW4FlatA16.test.js services/core/tests/engine22FibTouchesA8.test.js

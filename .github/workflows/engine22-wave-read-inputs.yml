@@ -7,6 +7,11 @@ on:
       - 'services/core/logic/engine22/scanner/**'
       - 'services/core/tests/engine22ScannerA1.test.js'
       - 'services/core/tests/engine22WaveReadInputsA10.test.js'
+      - 'services/core/tests/engine22WaveReadE26Zone.test.js'
+      - 'services/core/tests/engine22WaveAnalystEyes.test.js'
+      - 'services/core/scripts/engine22DrawWaveReadChart.py'
+      - 'services/core/logic/engine18/engine18LevelRecord.js'
+      - 'services/core/logic/strategies/amd/**'
       - '.github/workflows/engine22-wave-read-inputs.yml'
 jobs:
   test-wave-read-inputs:
@@ -20,4 +25,8 @@ jobs:
       - run: node --check services/core/logic/engine22/readInputs/waveReadInputsHandlerV1.js
       - run: node --check services/core/routes/engine22WaveReadInputs.js
       - run: node --check services/core/server.js
-      - run: node --test services/core/tests/engine22WaveReadInputsA10.test.js services/core/tests/engine22ScannerA1.test.js
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install --quiet matplotlib
+      - run: node --test services/core/tests/engine22WaveReadInputsA10.test.js services/core/tests/engine22WaveReadE26Zone.test.js services/core/tests/engine22ScannerA1.test.js services/core/tests/engine22WaveAnalystEyes.test.js

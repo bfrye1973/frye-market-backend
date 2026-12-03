@@ -26,7 +26,14 @@ import {extractWaveReadState, buildWaveReadInputsResponse} from "../logic/engine
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-a11p2-"));
 const writeTmp = (name, doc) => { const p = path.join(tmp, name); fs.writeFileSync(p, typeof doc === "string" ? doc : JSON.stringify(doc)); return p; };
-const fileDoc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+// A14: from 2026-12-02T00:00Z the live Submicro count is the W3-high count (W4 kill rules). The A11
+// scenarios below run on the W2-low counts at later synthetic times, so they use the live file without
+// the W3-high card role (pre-A14 view). A14 behaviour is covered in engine22SubmicroW4A14.test.js.
+const fileDoc = (() => {
+  const d = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+  for (const a of d.anchors) if (typeof a.cardRole === "string" && a.cardRole.endsWith(".w3.high")) delete a.cardRole;
+  return d;
+})();
 const clone = x => JSON.parse(JSON.stringify(x));
 const sec = iso => Date.parse(iso) / 1000;
 const bar = (iso, close, {high = close + 1, low = close - 1} = {}) => ({time: sec(iso), open: close, high, low, close});
@@ -352,7 +359,7 @@ test("Master Sheet: transition rows (INVALIDATED + PROPOSED per degree), deduped
 
 // ---- Nesting rule (owner 2026-12-01 11:25 AZ: five Submicro waves make one Micro wave) ----
 const w5EndAnchor = (extra = {}) => ({id: "submicro-w5-end-synthetic", degree: "submicro", wave: "W5 end (synthetic)", cardRole: "submicro.w5.end",
-  price: 7600, dateAz: "2026-12-03", timeAz: "10:00", basis: "UNVERIFIED", source: "synthetic", sourceId: "SYNTHETIC_W5_END",
+  price: 7600, dateAz: "2026-12-03", timeAz: "10:00", basis: "UNVERIFIED", sourceContract: "ESZ6", source: "synthetic", sourceId: "SYNTHETIC_W5_END",
   decisionDate: "2026-12-03", status: "OWNER_APPROVED", parentDegree: "micro", parentWave: "W3", direction: "UP",
   parentWaveStart: {price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30"}, publishFromUtc: "2026-12-03T17:00:00Z", ...extra}); // Micro W3 start (owner mapping)
 const withW5 = (extra, docExtra = {}) => { const d = clone(fileDoc); d.anchors.push(w5EndAnchor(extra)); Object.assign(d, docExtra); return d; };
@@ -434,7 +441,7 @@ test("nesting confirm/reject via the Action script", () => {
 test("generic nested sequence origin (inactive in the live file): new Submicro W1 inside the parent wave, no targets", () => {
   assert.equal(loadOwnerAnchors().cardAnchors["submicro.sequence.origin"], undefined); // live file: not set (owner to confirm mapping)
   const origin = {id: "submicro-seq-synthetic", degree: "submicro", wave: "W1 origin (synthetic)", cardRole: "submicro.sequence.origin",
-    price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", basis: "UNVERIFIED", source: "synthetic", sourceId: "SYNTHETIC_SEQ",
+    price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", basis: "UNVERIFIED", sourceContract: "ESZ6", source: "synthetic", sourceId: "SYNTHETIC_SEQ",
     decisionDate: "2026-12-01", status: "OWNER_APPROVED", parentDegree: "micro", parentWave: "W3", activeWave: "W1", direction: "UP", publishFromUtc: "2026-12-01T19:00:00Z"};
   const d = clone(fileDoc); d.anchors.push(origin);
   const l = loadOwnerAnchors({filePath: writeTmp("seq.json", d)});
@@ -707,7 +714,9 @@ test("confirmed COUNT_INVALID: Micro shows INVALIDATED_CONFIRMED with 6899, no W
   const view = (a, t, bars = kill) => JSON.parse(JSON.stringify(applyOwnerTransitionsV1({currentWavelength: cwAt(t, a), bars10m: bars, evaluationTimeMs: t, ownerAnchors: a})));
   const m = view(after, decidedAtMs).ownerNov29LowerDegree.micro;
   assert.deepEqual([m.transitionState, m.ownerCountStatus, m.structuralReference, m.levels.length, m.earlyWarning], ["CONFIRMED", "INVALIDATED_CONFIRMED", 6899, 0, null]);
-  assert.deepEqual(m.invalidatedCountLevels.map(l => l.price), [7398, 7654.5, 8069.75]); // kept as history, not shown as targets
+  // Kept as history, not shown (A12 dual maps at this time: W3 extension + locked W2 retracement).
+  assert.deepEqual(m.invalidatedCountLevels.map(l => l.price), [7141.5, 7190.5, 7239.25, 7398, 7511, 7654.5, 7813.25]);
+  assert.deepEqual([m.retracementLevels, m.invalidatedRetracementLevels.map(l => l.price)], [[], [7216.25, 7155.5, 7106.75, 7057.75, 6987.75]]);
   assert.deepEqual([m.confirmedAlternate.alternateType, m.confirmedAlternate.recountPending, m.confirmedAlternate.decidedOn], ["COUNT_INVALID", true, "2026-12-02"]);
   assert.equal(m.confirmedAlternate.label, "Micro count invalid; Primary ⑤ in question, back to the 6899 structural reference");
   // Point in time: before the decision the alternate is only proposed; a day earlier the card is byte-identical.
@@ -745,4 +754,30 @@ test("confirmed W2_EXTENDING: Submicro W2-developing view keeps the owner watch 
   const now = applyOwnerTransitionsV1({currentWavelength: cwAt(decidedAtMs, live), bars10m: [], evaluationTimeMs: decidedAtMs, ownerAnchors: live}).ownerNov29LowerDegree;
   assert.equal(now.submicro.confirmedAlternate, undefined);
   assert.equal(now.micro.confirmedAlternate, undefined);
+});
+
+test("COUNT_INVALID recount pending: advisory + wave-read never read Micro as W3; a nesting proposal cannot replace it", () => {
+  const decidedAtMs = Date.parse("2026-12-02T18:00:00Z");
+  const r = applyTransitionDecision(clone(fileDoc), {transitionId: "micro-w3-from-6982-75-20261201@2026-12-02T16:00:00.000Z", decision: "confirm", decidedAtMs, issueNumber: 12});
+  // Plus an owner-marked Submicro W5 end that would otherwise propose "Micro W3 complete".
+  const doc = clone(r.doc);
+  doc.anchors.push(w5EndAnchor({publishFromUtc: "2026-12-03T17:00:00Z"}));
+  const a = loadOwnerAnchors({filePath: writeTmp("ci-nest.json", doc)});
+  assert.deepEqual(a.errors, []);
+  const t = W5_MS;
+  const cw = applyOwnerTransitionsV1({currentWavelength: cwAt(t, a), bars10m: [], evaluationTimeMs: t, ownerAnchors: a});
+  const m = cw.ownerNov29LowerDegree.micro;
+  assert.deepEqual([m.transitionState, m.ownerCountStatus, m.proposedAlternate], ["CONFIRMED", "INVALIDATED_CONFIRMED", null]);
+  assert.ok(!cw.ownerTransitions.transitions.some(x => x.kind === "NESTING"));
+  assert.ok(cw.ownerTransitions.errors.includes("NESTING_SKIPPED:MICRO_COUNT_INVALID_RECOUNT_PENDING"));
+  const adv = buildEngine6AdvisoryContext({snapshot: {strategies: {"intraday_scalp@10m": {engine22WaveStrategy: {currentWavelength: cw}}}}}).wave.ownerLowerDegreeTransition.micro;
+  assert.deepEqual([adv.activeWave, adv.direction, adv.stage, adv.ownerCountStatus], [null, null, "COUNT_INVALID_RECOUNT_PENDING", "INVALIDATED_CONFIRMED"]);
+  const snapshot = {ok: true, symbol: "ES", now: new Date(t).toISOString(), emaPosture: {tenMinute: {bars: []}}, strategies: {"intraday_scalp@10m": {engine22WaveStrategy: {currentWavelength: cw}}}};
+  const wr = buildWaveReadInputsResponse(extractWaveReadState({snapshot, ownerAnchors: a}), {nowMs: t + 60000, since: "2026-12-03T00:00:00Z"});
+  assert.deepEqual([wr.fibLevels.micro.activeWave, wr.fibLevels.micro.direction, wr.fibLevels.micro.stage], [null, null, "COUNT_INVALID_RECOUNT_PENDING"]);
+  assert.deepEqual(wr.fibLevels.micro.levels, []);
+  // Without the confirm, the same W5 end does propose the nesting transition (guard is specific).
+  const d2 = clone(fileDoc); d2.anchors.push(w5EndAnchor({publishFromUtc: "2026-12-03T17:00:00Z"}));
+  const a2 = loadOwnerAnchors({filePath: writeTmp("nest-only.json", d2)});
+  assert.equal(applyOwnerTransitionsV1({currentWavelength: cwAt(t, a2), bars10m: [], evaluationTimeMs: t, ownerAnchors: a2}).ownerNov29LowerDegree.micro.transitionState, "PROPOSED_PENDING_OWNER");
 });

@@ -151,8 +151,16 @@ function nov29W3Model(currentWavelength,degree){
   if(!w||w.degree!==degree||w.noExecution!==true)return null;
   // Nested sequence (owner rule 12/01: 5 Submicro = 1 Micro): the new W1 origin inside the parent wave.
   const seq=w.sequenceOrigin&&["W1_UP_DEVELOPING","W1_DOWN_DEVELOPING"].includes(w.stage);
-  if(w.stage!=="W3_UP_DEVELOPING"&&!seq)return null;
-  const modelVersion=NOV29_SCHEMA+"."+degree+(seq?".sequence."+String(w.parentLabel||"").replace(/\s+/g,""):".w3Up");
+  // A14: a W4 DOWN card (owner W3 high) adds the W3 High node (own model version, from its publish time).
+  const w4=w.stage==="W4_DOWN_DEVELOPING";
+  if(w.stage!=="W3_UP_DEVELOPING"&&!seq&&!w4)return null;
+  // A17 (owner 2026-12-02): once the owner marked W4 wave B and chose scenario 1 (A16 card, from the B
+  // anchor's publishFromUtc), the map adds W4 (a) Low and W4 (b) High under its own model version, plus
+  // horizontal lines for the active C leg (C targets, hard floor, flat-invalid). Earlier slices unchanged.
+  const s1=w.scenarios?.w4AbcBuilding;
+  const flat=w4&&w.scenarios?.ownerChosenScenario==="W4_ABC_BUILDING"&&w.w4BHigh&&w.w4FirstLow&&s1?.bOwner?s1:null;
+  const pattern=flat?String(flat.pattern||w.w4Pattern||"FLAT").replace(/_/g," ").toLowerCase():null;
+  const modelVersion=NOV29_SCHEMA+"."+degree+(seq?".sequence."+String(w.parentLabel||"").replace(/\s+/g,""):flat?".w4"+String(flat.pattern||"Flat").toLowerCase().replace(/(^|_)([a-z])/g,(m,a,b)=>b.toUpperCase()):w4?".w4Down":".w3Up");
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
   // Published nodes stay inside the wave-history journal contract (review H2): waveCompletionConfirmed
   // is always false and lifecycle DEVELOPING. From the owner mapping slice on (parent fields come from
@@ -161,7 +169,10 @@ function nov29W3Model(currentWavelength,degree){
   const mapped=typeof w.parentLabel==="string";
   const specs=seq
     ?[["sequenceOrigin","W1 origin (inside "+w.parentLabel+")",w.sequenceOrigin]]
-    :[["w1Low","W1 Low",w.w1?.low],["w1High","W1 High",w.w1?.high],["w2Low",mapped?"W2 Low":"W2 Low (W2 complete)",w.w2Low]];
+    :[["w1Low","W1 Low",w.w1?.low],["w1High","W1 High",w.w1?.high],["w2Low",mapped?"W2 Low":"W2 Low (W2 complete)",w.w2Low],
+      ...(w4?[["w3High","W3 High",w.w3High]]:[]),
+      ...(flat?[["w4ALow","W4 (a) Low",w.w4FirstLow],
+        ["w4BHigh","W4 (b) High"+(w.w4BHigh.priceToConfirm===true&&Number.isFinite(w.w4BHigh.ownerSaidPrice)?" (owner said "+w.w4BHigh.ownerSaidPrice+")":""),w.w4BHigh]]:[])];
   const anchors=specs
     .flatMap(([key,label,p])=>{
       const at=azPoint(p);
@@ -179,10 +190,27 @@ function nov29W3Model(currentWavelength,degree){
       }];
     });
   if(!anchors.length)return null;
+  const levelLines=flat?flatLevelLines(w,flat,pattern):[];
   return {degree,modelVersion,sourcePath,scenarioStatus:"RESEARCH_ONLY",
     selectedForResearchDisplay:true,ownerApprovedCount:true,
-    modelFingerprint:sha(anchors.map(n=>[n.nodeId,n.sourceRevision])),
-    historicalAnchors:[],anchors};
+    modelFingerprint:sha(levelLines.length?[...anchors.map(n=>[n.nodeId,n.sourceRevision]),levelLines.map(l=>[l.key,l.price,l.status])]:anchors.map(n=>[n.nodeId,n.sourceRevision])),
+    historicalAnchors:[],anchors,
+    ...(levelLines.length?{displayLabel:"W4 "+pattern+" — C down",levelLines}:{})};
+}
+// A17: horizontal lines for the active C leg of an owner-chosen W4 flat (display only, never a node, never
+// a trade level): C targets from the owner B, the hard floor (W1 high) and the flat-invalid line.
+function flatLevelLines(w,s1,pattern){
+  const name="W4 "+pattern+" — C down";
+  const c=(Array.isArray(s1.cTargets?.levels)?s1.cTargets.levels:[]).filter(l=>tick(l?.price)).map(l=>({
+    key:String(l.key),kind:"C_TARGET",label:name+" "+(Number.isFinite(l.ratio)?Number(l.ratio).toFixed(3):String(l.label??"")),
+    ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH",
+    ...(l.countBreakZone===true?{countBreakZone:true}:{})}));
+  const floor=w.hardFloor?.price??s1.floor?.price;
+  const inval=s1.bCeiling?.price;
+  return [...c,
+    ...(tick(floor)?[{key:"hardFloor",kind:"HARD_FLOOR",label:"Hard floor (W1 high): W4 must not close below",ratio:null,price:floor,status:"WATCH"}]:[]),
+    ...(tick(inval)?[{key:"flatInvalid",kind:"INVALIDATION",label:"Flat invalid (1.618 x A): 10m close above",ratio:null,price:inval,status:"WATCH"}]:[])]
+    .map(l=>({...l,displayOnly:true,noExecution:true}));
 }
 // A11 Part 2: a PROPOSED alternate (owner count broken on a closed bar) shows its W2 point on
 // the map, labeled as needing owner confirmation. It never replaces the owner's count nodes.
@@ -191,15 +219,16 @@ function nov29ProposedModel(currentWavelength,degree){
   const w=root?.schema===NOV29_SCHEMA&&root.noExecution===true?root[degree]:null;
   const alt=w?.transitionState==="PROPOSED_PENDING_OWNER"?w.proposedAlternate:null;
   const nesting=alt?.kind==="NESTING";
-  const at=azPoint(nesting?alt?.completedWave?.end:alt?.w2Low);
+  const w3End=alt?.kind==="W3_END";
+  const at=azPoint(nesting?alt?.completedWave?.end:w3End?alt?.w3High:alt?.w2Low);
   if(!alt||!at||alt.noExecution!==true)return null;
   const modelVersion=NOV29_SCHEMA+"."+degree+".proposedAlternate";
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
   const node={
     nodeId:"node-"+sha([degree,modelVersion,"w2Low",alt.transitionId]).slice(0,24),
     waveId:"wave-"+sha([degree,modelVersion,alt.transitionId]).slice(0,24),
-    countId:alt.transitionId,modelVersion,degree,sourcePath,anchorField:nesting?"proposedAlternate.completedWave.end":"proposedAlternate.w2Low",
-    label:(nesting?alt.completedWave.wave+" end":"W2 Low")+" — ALTERNATE PROPOSED, needs owner confirm",
+    countId:alt.transitionId,modelVersion,degree,sourcePath,anchorField:nesting?"proposedAlternate.completedWave.end":w3End?"proposedAlternate.w3High":"proposedAlternate.w2Low",
+    label:(nesting?alt.completedWave.wave+" end":w3End?"W3 High":"W2 Low")+" — ALTERNATE PROPOSED, needs owner confirm",
     price:at.price,marketAtUtc:at.marketAtUtc,ownerArizonaTime:at.ownerArizonaTime,
     sourceRevision:sha([at.price,at.marketAtUtc,alt.transitionId]),
     approvalStatus:"RESEARCH",lifecycle:"PROPOSED_PENDING_OWNER",transitionState:"PROPOSED_PENDING_OWNER",
@@ -233,11 +262,14 @@ export function buildEngine22WorkingWaveNodesV1({currentWavelength,degreeStates,
       ?"VALIDATED_RESEARCH_NODES"
       :dateOnlyMarkCount?"EXACT_EVENT_TIME_MISSING"
       :["minute","subminute"].includes(degree)?"NO_CURRENT_CHART_NODES_BY_OWNER":"NO_VALIDATED_CURRENT_NODES";
+    const levelLines=selected.flatMap(m=>Array.isArray(m.levelLines)?m.levelLines:[]);
     return [degree,{
       degree,
       available:nodes.length>0,
       models:models.filter(m=>m.degree===degree),
       nodes,nodeCount:nodes.length,dateOnlyMarkCount,coverageStatus,
+      // A17: active C-leg lines (only when published; otherwise the section is unchanged).
+      ...(levelLines.length?{levelLines,levelLinesLabel:selected.find(m=>m.displayLabel)?.displayLabel??null}:{}),
     }];
   }));
   const fingerprint=sha(models.map(m=>[m.sourcePath,m.modelFingerprint]));

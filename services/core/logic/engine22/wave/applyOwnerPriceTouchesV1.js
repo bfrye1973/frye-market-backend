@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
+import {buildW4CTargetsV1} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 
 const DEGREES = ["submicro", "micro", "subminute"];
 const finite = x => typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null;
@@ -93,7 +94,9 @@ function a8BarTimeMs(bar){
 const A8_OWNER_TYPE="OWNER_CHART_OBSERVATION";
 function a8ValidEntry(e){
   return Boolean(e)&&typeof e==="object"&&!Array.isArray(e)&&
-    e.status==="TOUCHED"&&validKey(e.key)&&finite(e.price)!==null&&
+    // BELOW_W2_LOW (A12 count break, closed bars only) is stored with its bar time.
+    (e.status==="TOUCHED"||(e.status==="BELOW_W2_LOW"&&typeof e.touchedAt==="string"&&Number.isFinite(Date.parse(e.touchedAt))))&&
+    validKey(e.key)&&finite(e.price)!==null&&
     typeof e.touchEvidenceType==="string"&&e.touchEvidenceType.length>0&&
     (e.touchedAt===null||e.touchedAt===undefined||
       (typeof e.touchedAt==="string"&&Number.isFinite(Date.parse(e.touchedAt))))&&
@@ -107,7 +110,11 @@ function a8VisibleAt(e,now){
   const at=typeof e.touchedAt==="string"?Date.parse(e.touchedAt):NaN;
   return Number.isFinite(at)&&at<=now;
 }
-function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,updates,
+// A12 phase (locked W2 retracement map only): {splitMs: W2-low bar start, w2LowPrice}. A touch from a
+// bar that starts after the W2-low bar is a W3 pullback (touchPhase W3_PULLBACK), not a W2 touch; a
+// level below the W2 low reached then is a count break (status BELOW_W2_LOW, not green).
+// closedOnly (A14 W4 retracement): completed 10m bars only, no live quote.
+function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,updates,phase=null,closedOnly=false,
   currentPrice,previousPrice,bars10m,now}){
   if(!model||!Array.isArray(model.levels)||!model.levels.length||
     !model.levels.every(l=>validKey(l?.key)&&finite(l?.price)))return null;
@@ -130,7 +137,7 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
   const isSupport=side==="SUPPORT";
   const observed=[];
   const quote=finite(currentPrice),oldQuote=same?finite(previousPrice):null;
-  if(now>=startMs&&quote!==null)observed.push({
+  if(!closedOnly&&now>=startMs&&quote!==null)observed.push({
     low:oldQuote===null?quote:Math.min(quote,oldQuote),
     high:oldQuote===null?quote:Math.max(quote,oldQuote),
     time:new Date(now).toISOString(),source:"ES_CURRENT_PRICE"});
@@ -145,23 +152,47 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
   observed.sort((a,b)=>a.source===b.source?Date.parse(a.time)-Date.parse(b.time):
     a.source==="ES_10M_COMPLETED_OHLC"?-1:1);
   const seeds=now>=A8_OWNER_SEEDS_FROM_MS?(A8_SEEDS[name]||[]):[];
+  const phaseOf=at=>!phase?{}:{touchPhase:Number.isFinite(Date.parse(at))&&Date.parse(at)>phase.splitMs?"W3_PULLBACK":"W2"};
   const levels=model.levels.map(level=>{
+    // A12 M1: a locked retracement level at or above the owner W2 low was reached by W2 itself
+    // (owner anchor; the live bar window never holds the W2 bars). Visible from the anchor's publish time.
+    const oa=level.ownerAnchorTouch;
+    if(oa&&oa.type==="OWNER_W2_LOW_ANCHOR"&&Date.parse(oa.visibleFromUtc)<=now&&finite(oa.w2Low)!==null&&oa.w2Low<=level.price)
+      return {...level,price:level.price,status:"TOUCHED",provisional:true,touchEvidenceAvailable:true,
+        touchEvidenceType:"OWNER_W2_LOW_ANCHOR",touchedAt:null,touchPhase:"W2",
+        touchEvidence:{verified:false,evidenceClass:"OWNER_W2_LOW_ANCHOR",rule:"LEVEL_AT_OR_ABOVE_OWNER_W2_LOW",
+          w2Low:oa.w2Low,w2LowDateAz:oa.dateAz??null,w2LowTimeAz:oa.timeAz??null,precision:"OWNER_ANCHOR"}};
     const stored=past[level.key];
-    const storedOk=stored&&stored.price===level.price&&a8VisibleAt(stored,now)?stored:null;
+    const belowOf=(at,source,closed)=>({...level,price:level.price,status:closed?"BELOW_W2_LOW":"LIVE_BELOW_W2_LOW",countBreak:true,provisional:true,
+      touchEvidenceAvailable:false,touchEvidenceType:source,touchedAt:at,touchPhase:closed?"BELOW_W2_LOW":"LIVE_BELOW_W2_LOW",
+      touchEvidence:{verified:closed,evidenceClass:closed?"COUNT_BREAK_BELOW_W2_LOW":"LIVE_QUOTE_BELOW_W2_LOW",rule:"LOW_BELOW_OWNER_W2_LOW"}});
+    // A stored closed-bar count break stays from the bar's close on (never flickers back to WATCH).
+    if(phase&&stored?.status==="BELOW_W2_LOW"&&stored.price===level.price&&Date.parse(stored.touchedAt)+600000<=now)
+      return belowOf(stored.touchedAt,stored.touchEvidenceType,true);
+    const storedOk=stored&&stored.status==="TOUCHED"&&stored.price===level.price&&a8VisibleAt(stored,now)?stored:null;
     const snap=!storedOk&&same?oldModel.levels.find(x=>x?.key===level.key&&
       x?.price===level.price&&x?.status==="TOUCHED"):null;
     const prior=storedOk||(snap&&a8ValidEntry(snap)&&a8VisibleAt(snap,now)?snap:null);
-    if(prior)return {...level,price:level.price,status:"TOUCHED",provisional:true,
+    if(prior&&!(phase&&prior.touchEvidenceType==="OWNER_W2_LOW_ANCHOR"))return {...level,price:level.price,status:"TOUCHED",provisional:true,
       touchEvidenceAvailable:true,
       touchEvidenceType:prior.touchEvidenceType||"PREVIOUS_SNAPSHOT",
-      touchedAt:prior.touchedAt||null,touchEvidence:prior.touchEvidence||null};
+      touchedAt:prior.touchedAt||null,touchEvidence:prior.touchEvidence||null,...phaseOf(prior.touchedAt)};
     const seed=seeds.find(x=>x.key===level.key&&x.price===level.price);
     if(seed)return {...level,price:level.price,status:"TOUCHED",provisional:true,
       touchEvidenceAvailable:true,touchEvidenceType:"OWNER_CHART_OBSERVATION",
       touchedAt:null,touchEvidence:{verified:false,evidenceClass:"OWNER_CHART_OBSERVATION",
         observation:seed.observation,observedPrice:seed.observedPrice,precision:"TIME_UNKNOWN"}};
     const hit=observed.find(o=>isSupport?o.low<=level.price:o.high>=level.price);
-    return {...level,price:level.price,status:hit?"TOUCHED":"WATCH",provisional:true,
+    if(phase&&hit&&Date.parse(hit.time)>phase.splitMs){
+      // Fail closed: without a usable W2 low a post-W2 hit is never shown (no green W3_PULLBACK).
+      if(finite(phase.w2LowPrice)===null)return {...level,price:level.price,status:"WATCH",provisional:true,
+        touchEvidenceAvailable:false,touchEvidenceType:null,touchedAt:null,touchPhase:"W2_LOW_UNKNOWN"};
+      if(level.price<phase.w2LowPrice){
+        const closedBreak=observed.find(o=>o.source==="ES_10M_COMPLETED_OHLC"&&Date.parse(o.time)>phase.splitMs&&o.low<=level.price);
+        return closedBreak?belowOf(closedBreak.time,closedBreak.source,true):belowOf(hit.time,hit.source,false);
+      }
+    }
+    return {...(hit?phaseOf(hit.time):{}),...level,price:level.price,status:hit?"TOUCHED":"WATCH",provisional:true,
       touchEvidenceAvailable:Boolean(hit),touchEvidenceType:hit?.source||null,
       touchedAt:hit?.time||null,
       touchEvidence:hit?{verified:hit.source==="ES_10M_COMPLETED_OHLC",
@@ -171,9 +202,9 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
   // Keep valid stored touches that are not visible yet (a Replay evaluation
   // earlier than the touch) so a past-time run never erases later history.
   const keep=Object.fromEntries(Object.entries(past).filter(([k,e])=>
-    !levels.some(l=>l.key===k&&l.status==="TOUCHED")));
-  updates[id]={...keep,...Object.fromEntries(levels.filter(l=>l.status==="TOUCHED")
-    .map(l=>[l.key,{key:l.key,price:l.price,status:"TOUCHED",
+    !levels.some(l=>l.key===k&&(l.status==="TOUCHED"||l.status==="BELOW_W2_LOW"))));
+  updates[id]={...keep,...Object.fromEntries(levels.filter(l=>l.status==="TOUCHED"||l.status==="BELOW_W2_LOW")
+    .map(l=>[l.key,{key:l.key,price:l.price,status:l.status,
       touchEvidenceType:l.touchEvidenceType,touchedAt:l.touchedAt,
       touchEvidence:l.touchEvidence}]))};
   return levels;
@@ -199,19 +230,178 @@ function a8W2LowStartMs(model){
   if(!parsed.dateValid)return A11_W2_LOW_FALLBACK_MS;
   return parsed.timeValid?parsed.ms:parsed.nextDayStartMs;
 }
+// A14: W4 retracement counts closed 10m bars from the owner W3-high time (fallback: owner
+// 2026-12-01 13:45 AZ = 20:45Z; unparseable time -> end of that AZ day, fail closed).
+const A14_W3_HIGH_FALLBACK_MS=Date.parse("2026-12-01T20:45:00Z");
+function a8W3HighStartMs(model){
+  const parsed=parseOwnerAnchorAzTimeV1(model?.w3High?.dateAz,model?.w3High?.timeAz);
+  if(!parsed.dateValid)return A14_W3_HIGH_FALLBACK_MS;
+  return parsed.timeValid?parsed.ms:parsed.nextDayStartMs;
+}
+const lowerW4Anchors=w=>w?{degree:w.degree,stage:w.stage??null,w2Low:w.w2Low?.price??null,
+  w3High:w.w3High?.price??null,w3HighDateAz:w.w3High?.dateAz??null,w3HighTimeAz:w.w3High?.timeAz??null}:null;
 const lowerW3Anchors=w=>w?{degree:w.degree,stage:w.stage??null,w1Length:w.w1?.length??null,
   w2Low:w.w2Low?.price??null,w2LowDateAz:w.w2Low?.dateAz??null,w2LowTimeAz:w.w2Low?.timeAz??null}:null;
+// A15 (owner 2026-12-02, issue #502): dual scenario on a W4 card from the owner W4 first low.
+// Closed 10m bars only (no live quote), counting bars that START AFTER the owner low's bar.
+//  - B-up (scenario 1) and W5 (scenario 2) levels: resistance, touched on a completed 10m HIGH >= level.
+//  - B high: highest confirmed wick swing high (2 closed bars each side, A14 rule), below the W3 high, from
+//    a bar before the first 10m close below the low (then it is locked). Confirmed at the close of the 2nd
+//    bar after it. Persisted in the touch store (list of confirmed swing highs, point in time).
+//  - C targets (scenario 1) only after the B high: support, touched on a completed 10m LOW <= level from
+//    bars after the B-high bar.
+//  - Decider events from completed 10m CLOSES: below the low (scenario 1 C leg / scenario 2 broken) and
+//    above the W3 high (scenario 1 broken / scenario 2 minimum met). First event per rule; persisted;
+//    visible only from the bar close on. Scenario 2 itself is never auto-confirmed (owner decides).
+export const A15_SWING_STRENGTH=2;
+const A15_BAR_MS=600000;
+const a15Iso=ms=>new Date(ms).toISOString();
+function a15ClosedBars(bars10m,fromMs,now){
+  const seen=new Set();
+  return (Array.isArray(bars10m)?bars10m:[]).map(b=>({t:a8BarTimeMs(b),h:finite(Number(b?.high??b?.h)),l:finite(Number(b?.low??b?.l)),c:finite(Number(b?.close??b?.c))}))
+    .filter(b=>Number.isFinite(b.t)&&b.h!==null&&b.l!==null&&b.c!==null&&b.l<=b.h&&b.t>=fromMs&&b.t+A15_BAR_MS<=now)
+    .sort((x,y)=>x.t-y.t).filter(b=>seen.has(b.t)?false:(seen.add(b.t),true));
+}
+const a15IsSwingHigh=(b,j,k)=>j-k>=0&&j+k<b.length&&b.slice(j-k,j).every(x=>x.h<b[j].h)&&b.slice(j+1,j+k+1).every(x=>x.h<=b[j].h);
+function a15LowBarMs(card){
+  // The owner low's 10m bar (AZ time from the owner-anchor file via the card). Unparseable -> end of that
+  // AZ day (fail closed); no usable date -> owner 2026-12-02 00:10 AZ = 07:10Z.
+  const parsed=parseOwnerAnchorAzTimeV1(card?.w4FirstLow?.dateAz,card?.w4FirstLow?.timeAz);
+  if(!parsed.dateValid)return Date.parse("2026-12-02T07:10:00Z");
+  return parsed.timeValid?parsed.ms:parsed.nextDayStartMs;
+}
+const a15Event=e=>Boolean(e)&&typeof e==="object"&&typeof e.barStartUtc==="string"&&Number.isFinite(Date.parse(e.barStartUtc))&&
+  finite(e.close)!==null&&typeof e.observedAtUtc==="string"&&Date.parse(e.observedAtUtc)===Date.parse(e.barStartUtc)+A15_BAR_MS;
+const a15Swing=e=>Boolean(e)&&typeof e==="object"&&finite(e.price)!==null&&typeof e.barStartUtc==="string"&&Number.isFinite(Date.parse(e.barStartUtc))&&
+  typeof e.confirmedAtUtc==="string"&&Date.parse(e.confirmedAtUtc)>Date.parse(e.barStartUtc);
+function a15Scenarios({degree,card,oldCard,disk,updates,assignScenario,currentPrice,previousPrice,bars10m,now}){
+  const sc=card.scenarios,s1=sc?.w4AbcBuilding,s2=sc?.w4CompleteW5Up;
+  const lo=finite(card.w4FirstLow?.price),hi=finite(card.w3High?.price),aLen=finite(s1?.waveA?.length);
+  if(!s1||!s2||lo===null||hi===null||aLen===null)return;
+  const oldSc=oldCard?.stage==="W4_DOWN_DEVELOPING"?oldCard.scenarios:null;
+  const lowBar=a15LowBarMs(card),startMs=lowBar+A15_BAR_MS;
+  const anchors={degree,w3High:hi,w4FirstLow:lo,lowDateAz:card.w4FirstLow?.dateAz??null,lowTimeAz:card.w4FirstLow?.timeAz??null};
+  const pseudo=(levels,at)=>({levels,touchesEvaluatedAt:at});
+  const ladder=(name,levels,oldLevels,oldAt,side,from,anch)=>a8Ladder({name,model:pseudo(levels,sc.touchesEvaluatedAt),anchors:anch,side,closedOnly:true,
+    startMs:from,oldModel:Array.isArray(oldLevels)?pseudo(oldLevels,oldAt):null,oldAnchors:anch,disk,updates,currentPrice,previousPrice,bars10m,now});
+  const bUp=ladder(degree+"W4B",s1.bUpLevels,oldSc?.w4AbcBuilding?.bUpLevels,oldSc?.touchesEvaluatedAt,"RESISTANCE",startMs,anchors);
+  const w5=ladder(degree+"W4W5",s2.w5Levels,oldSc?.w4CompleteW5Up?.w5Levels,oldSc?.touchesEvaluatedAt,"RESISTANCE",startMs,anchors);
+  // A16: the owner marked B and chose scenario 1 (flat/zigzag): C-down from the owner B, own rules.
+  if(sc.ownerChosenScenario==="W4_ABC_BUILDING"&&s1.bOwner)
+    return a16OwnerChosen({degree,card,sc,s1,s2,oldSc,lo,hi,aLen,anchors,ladder,bUp,w5,disk,updates,assignScenario,bars10m,now});
+  // Decider events + B-high swings (store entry of their own, validated on read).
+  const storeId=JSON.stringify(["a15",degree+"W4Scenarios",anchors]);
+  const raw=disk[storeId]&&typeof disk[storeId]==="object"&&!Array.isArray(disk[storeId])?disk[storeId]:{};
+  const storedBelow=a15Event(raw.closeBelowLow)?raw.closeBelowLow:null,storedAbove=a15Event(raw.closeAboveW3High)?raw.closeAboveW3High:null;
+  const storedSwings=(Array.isArray(raw.bSwingHighs)?raw.bSwingHighs:[]).filter(a15Swing);
+  // From k bars before the owner-low bar: those bars are only the left side of a swing (never a B high).
+  const bars=a15ClosedBars(bars10m,lowBar-A15_SWING_STRENGTH*A15_BAR_MS,now);
+  const firstClose=test=>{const b=bars.find(x=>x.t>=startMs&&test(x.c));return b?{barStartUtc:a15Iso(b.t),close:b.c,observedAtUtc:a15Iso(b.t+A15_BAR_MS)}:null;};
+  const earliest=(a,b)=>!a?b:!b?a:(Date.parse(a.barStartUtc)<=Date.parse(b.barStartUtc)?a:b);
+  const visible=e=>e&&Date.parse(e.observedAtUtc)<=now?e:null;
+  const below=earliest(visible(storedBelow),firstClose(c=>c<lo));
+  const above=earliest(visible(storedAbove),firstClose(c=>c>hi));
+  const k=A15_SWING_STRENGTH,swings=[];
+  for(let j=0;j<bars.length;j++)if(bars[j].t>=startMs&&a15IsSwingHigh(bars,j,k)&&bars[j].h<hi&&bars[j].h>lo)
+    swings.push({price:bars[j].h,barStartUtc:a15Iso(bars[j].t),confirmedAtUtc:a15Iso(bars[j+k].t+A15_BAR_MS)});
+  const allSwings=[...storedSwings,...swings].filter((x,i,a)=>a.findIndex(y=>y.barStartUtc===x.barStartUtc)===i)
+    .sort((x,y)=>Date.parse(x.barStartUtc)-Date.parse(y.barStartUtc));
+  const cut=below?Date.parse(below.barStartUtc):Infinity;
+  const eligible=allSwings.filter(x=>Date.parse(x.confirmedAtUtc)<=now&&Date.parse(x.barStartUtc)<cut&&x.price<hi&&x.price>lo);
+  const bTop=eligible.reduce((m,x)=>!m||x.price>m.price?x:m,null);
+  const bHigh=bTop?{...bTop,rule:"CONFIRMED_WICK_SWING_HIGH_2_BARS_EACH_SIDE",locked:Boolean(below),
+    label:`B high ${bTop.price.toFixed(2)} (confirmed pivot${below?", locked by the close below "+lo.toFixed(2):", may move higher until C starts"})`}:null;
+  let cLevels=[];
+  if(bHigh){
+    const c=buildW4CTargetsV1({bHigh:bHigh.price,aLength:aLen,countBreakAtOrBelow:finite(s1.countBreakZone?.atOrBelow)});
+    const cAnch={...anchors,bHigh:bHigh.price,bHighBarUtc:bHigh.barStartUtc};
+    const oldC=oldSc?.w4AbcBuilding?.bHigh?.barStartUtc===bHigh.barStartUtc?oldSc.w4AbcBuilding.cTargets?.levels:null;
+    cLevels=ladder(degree+"W4C",c,oldC,oldSc?.touchesEvaluatedAt,"SUPPORT",Date.parse(bHigh.barStartUtc)+A15_BAR_MS,cAnch)||[];
+  }
+  const events=[...(below?[{id:"CLOSE_BELOW_W4_FIRST_LOW",...below,effect:"SCENARIO_1_C_LEG; SCENARIO_2_BROKEN"}]:[]),
+    ...(above?[{id:"CLOSE_ABOVE_W3_HIGH",...above,effect:"SCENARIO_1_BROKEN; SCENARIO_2_MINIMUM_MET"}]:[])]
+    .sort((x,y)=>Date.parse(x.barStartUtc)-Date.parse(y.barStartUtc));
+  const status=below&&above?"BOTH_BROKEN_OWNER_TO_RECOUNT":below?"SCENARIO_1_C_LEG":above?"SCENARIO_1_BROKEN_OWNER_TO_DECIDE":"UNDECIDED";
+  // Persist: earliest known event per rule (later-time ones kept for Replay) and every confirmed swing.
+  const keepEvent=(stored,seen)=>earliest(stored,seen);
+  updates[storeId]={
+    ...(keepEvent(storedBelow,below)?{closeBelowLow:keepEvent(storedBelow,below)}:{}),
+    ...(keepEvent(storedAbove,above)?{closeAboveW3High:keepEvent(storedAbove,above)}:{}),
+    bSwingHighs:allSwings.map(x=>({price:x.price,barStartUtc:x.barStartUtc,confirmedAtUtc:x.confirmedAtUtc})),
+  };
+  assignScenario.push(()=>{
+    if(bUp)s1.bUpLevels=bUp;
+    if(w5)s2.w5Levels=w5;
+    s1.bHigh=bHigh;
+    s1.cTargets={...s1.cTargets,status:bHigh?(bHigh.locked?"B_HIGH_LOCKED":"B_HIGH_CONFIRMED"):"AWAITING_B_HIGH",levels:cLevels};
+    s1.status=above?"BROKEN":below?"C_LEG":"OPEN";
+    s2.status=below?"BROKEN":above?"MINIMUM_MET_OWNER_TO_DECIDE":"OPEN";
+    sc.decider={...sc.decider,status,events};
+    sc.touchesEvaluatedAt=a15Iso(now);
+  });
+}
+// A16 (owner 2026-12-02 10:20 AZ): owner-marked W4 wave B, scenario 1 chosen (e.g. expanded flat).
+// C-down Fibs from the owner B are support, TOUCHED on CLOSED 10m lows from the bar after the B bar (no
+// live quote). Scenario 1 is BROKEN only on a 10m close above its B ceiling (flat: 1.618 x A; zigzag: the A
+// start); a close above the W3 high is not a break for a flat. Scenario 2 stays NOT_CHOSEN.
+function a16OwnerChosen({degree,sc,s1,s2,oldSc,lo,hi,aLen,anchors,ladder,bUp,w5,disk,updates,assignScenario,bars10m,now}){
+  const b=finite(s1.bOwner?.price),ceil=finite(s1.bCeiling?.price);
+  const bAt=parseOwnerAnchorAzTimeV1(s1.bOwner?.dateAz,s1.bOwner?.timeAz);
+  const bBar=bAt.timeValid?bAt.ms:bAt.dateValid?bAt.nextDayStartMs:null;
+  if(b===null||ceil===null||bBar===null)return;
+  const cAnch={...anchors,bOwner:b,bDateAz:s1.bOwner.dateAz,bTimeAz:s1.bOwner.timeAz,pattern:s1.pattern??null};
+  const oldC=oldSc?.w4AbcBuilding?.bOwner?.price===b?oldSc.w4AbcBuilding.cTargets?.levels:null;
+  const cLevels=ladder(degree+"W4FlatC",s1.cTargets?.levels,oldC,oldSc?.touchesEvaluatedAt,"SUPPORT",bBar+A15_BAR_MS,cAnch);
+  const storeId=JSON.stringify(["a16",degree+"W4OwnerChosen",cAnch,ceil]);
+  const raw=disk[storeId]&&typeof disk[storeId]==="object"&&!Array.isArray(disk[storeId])?disk[storeId]:{};
+  const storedAbove=a15Event(raw.closeAboveCeiling)?raw.closeAboveCeiling:null,storedBelow=a15Event(raw.closeBelowLow)?raw.closeBelowLow:null;
+  const bars=a15ClosedBars(bars10m,bBar+A15_BAR_MS,now);
+  const firstClose=test=>{const x=bars.find(y=>test(y.c));return x?{barStartUtc:a15Iso(x.t),close:x.c,observedAtUtc:a15Iso(x.t+A15_BAR_MS)}:null;};
+  const earliest=(x,y)=>!x?y:!y?x:(Date.parse(x.barStartUtc)<=Date.parse(y.barStartUtc)?x:y);
+  const visible=e=>e&&Date.parse(e.observedAtUtc)<=now?e:null;
+  const above=earliest(visible(storedAbove),firstClose(c=>c>ceil));
+  const below=earliest(visible(storedBelow),firstClose(c=>c<lo));
+  const events=[...(below?[{id:"CLOSE_BELOW_A_LOW",...below,effect:"C_LEG_BELOW_A_LOW"}]:[]),
+    ...(above?[{id:"CLOSE_ABOVE_B_CEILING",...above,effect:"SCENARIO_1_BROKEN_OWNER_TO_DECIDE"}]:[])]
+    .sort((x,y)=>Date.parse(x.barStartUtc)-Date.parse(y.barStartUtc));
+  updates[storeId]={...(earliest(storedAbove,above)?{closeAboveCeiling:earliest(storedAbove,above)}:{}),
+    ...(earliest(storedBelow,below)?{closeBelowLow:earliest(storedBelow,below)}:{})};
+  assignScenario.push(()=>{
+    if(bUp)s1.bUpLevels=bUp;
+    if(w5)s2.w5Levels=w5;
+    if(cLevels)s1.cTargets={...s1.cTargets,levels:cLevels};
+    s1.status=above?"BROKEN":below?"C_LEG":"OWNER_CHOSEN";
+    s2.status="NOT_CHOSEN";
+    sc.decider={...sc.decider,status:above?"SCENARIO_1_BROKEN_OWNER_TO_DECIDE":"OWNER_CHOSE_SCENARIO_1",events};
+    sc.touchesEvaluatedAt=a15Iso(now);
+  });
+}
 function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluationTimeMs,disk}){
   try{
     const now=Number.isFinite(evaluationTimeMs)?evaluationTimeMs:Date.now();
-    const updates={},assign=[];
+    const updates={},assign=[],assignRet=[],assignScenario=[];
     const nov29=root.ownerNov29LowerDegree,oldNov29=previousWavelength?.ownerNov29LowerDegree;
     const lowerAnchors=w=>w?{degree:w.degree,low:w.w1?.low?.price??null,
       lowDateAz:w.w1?.low?.dateAz??null,high:w.w1?.high?.price??null,
       highDateAz:w.w1?.high?.dateAz??null,highTimeAz:w.w1?.high?.timeAz??null}:null;
     if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
       for(const degree of ["micro","submicro"]){
-        const model=nov29[degree],oldModel=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
+        const card=nov29[degree],oldCard=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
+        // A14: a W4 card keeps its W3 map as history (w3History); the W3 ladders run on it with the same
+        // store ids as the W3 card (touches carry over), and the W4 retracement is a new support ladder.
+        const w4=card?.stage==="W4_DOWN_DEVELOPING";
+        const model=w4?card.w3History:card;
+        const oldModel=oldCard?.stage==="W4_DOWN_DEVELOPING"?oldCard.w3History:oldCard;
+        if(w4){
+          const oldW4=oldCard?.stage==="W4_DOWN_DEVELOPING"?oldCard:null;
+          const w4Levels=a8Ladder({name:degree+"W4",model:card,anchors:lowerW4Anchors(card),side:"SUPPORT",closedOnly:true,
+            startMs:a8W3HighStartMs(card),oldModel:oldW4,oldAnchors:lowerW4Anchors(oldW4),disk,updates,currentPrice,
+            previousPrice:previousWavelength?.currentPrice,bars10m,now});
+          if(w4Levels)assign.push([card,w4Levels]);
+          // A15: dual scenario from the owner W4 first low (B-up / W5 resistance, B high, C support, decider).
+          if(card.scenarios)a15Scenarios({degree,card,oldCard,disk,updates,assignScenario,currentPrice,
+            previousPrice:previousWavelength?.currentPrice,bars10m,now});
+        }
         // A11 (owner 2026-12-01): W3 UP extension targets are resistance, touched on a completed
         // 10m HIGH >= level (or the live quote, as in every A8 ladder), counting bars from the bar of
         // the card's W2 low on (Micro 6982.75 at 11/25 07:30 AZ, Submicro 7223.50 at 11/27 08:00 AZ).
@@ -226,6 +416,17 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
             oldModel,oldAnchors:lowerAnchors(oldModel),disk,updates,currentPrice,
             previousPrice:previousWavelength?.currentPrice,bars10m,now});
         if(levels)assign.push([model,levels]);
+        // A12: the locked W2 retracement map of a W3 card is support, touched on a completed 10m LOW
+        // <= level from the W1 high on (levels hit during W2 stay green).
+        if(w3&&Array.isArray(model?.retracementLevels)&&model.retracementLevels.length){
+          const pseudo={levels:model.retracementLevels,touchesEvaluatedAt:model.retracementTouchesEvaluatedAt};
+          const oldPseudo=Array.isArray(oldModel?.retracementLevels)?{levels:oldModel.retracementLevels,touchesEvaluatedAt:oldModel.retracementTouchesEvaluatedAt}:null;
+          const ret=a8Ladder({name:degree+"W2Locked",model:pseudo,anchors:lowerAnchors(model),side:"SUPPORT",
+            phase:{splitMs:a8W2LowStartMs(model),w2LowPrice:model.w2Low?.price},
+            startMs:a8W1HighStartMs(model),oldModel:oldPseudo,oldAnchors:lowerAnchors(oldModel),disk,updates,currentPrice,
+            previousPrice:previousWavelength?.currentPrice,bars10m,now});
+          if(ret)assignRet.push([model,ret]);
+        }
       }
     }
     const roadmap=root.ownerWaveRoadmap,oldRoadmap=previousWavelength?.ownerWaveRoadmap;
@@ -247,6 +448,11 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
       model.levels=levels;
       model.touchesEvaluatedAt=new Date(now).toISOString();
     }
+    for(const [model,levels] of assignRet){
+      model.retracementLevels=levels;
+      model.retracementTouchesEvaluatedAt=new Date(now).toISOString();
+    }
+    for(const commit of assignScenario)commit();
     Object.assign(disk,updates);
   }catch(error){
     // Leave A8 ladders and store entries as they were; make the failure visible.

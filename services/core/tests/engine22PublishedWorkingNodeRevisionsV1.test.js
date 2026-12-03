@@ -32,6 +32,14 @@ const packet=(price=7449.25,revision="anchor-r1")=>({
 });
 const withDir=fn=>{const dir=mkdtempSync(join(tmpdir(),"engine22-working-revisions-"));
  try{return fn(dir)}finally{rmSync(dir,{recursive:true,force:true})}};
+// Stale expectation fixed: owner commit f26a703654 (2026-11-16, "Engine22: publish current Micro ABC
+// A/B nodes while retaining old W5 model as historical") made ownerMicroAbcDownNov16Research the
+// displayed Micro model and kept ownerMicroW3Nov9ReclassifiedResearch as display:false. Its nodes are
+// no longer in degrees.micro.nodes, but the model is still published in degrees.micro.models and its
+// anchors (and superseded anchors) are still journaled. These tests read the W2 anchor from that model.
+const NOV9_MICRO="currentWavelength.degrees.micro.ownerMicroW3Nov9ReclassifiedResearch";
+const nov9MicroW2=packet=>packet.degrees.micro.models.find(m=>m.sourcePath===NOV9_MICRO)
+ ?.anchors.find(n=>n.anchorField==="w2Low");
 
 test("initial publication, repeated no-op, corrected anchor: permanent immutable revisions",()=>withDir(directory=>{
  const first=collectPublishedWorkingNodeEventsV1({directory,packet:packet(),publishedAt});
@@ -75,7 +83,7 @@ test("no Engine22 packet means no invented node events, malformed authority fail
 test("owner corrected Micro W2 history preserves 15:00 and publishes 16:00 in separate immutable records",()=>withDir(directory=>{
  const source=buildCurrentWavelength({symbol:"ES",currentPrice:7540,microBars5m:[]});
  const packet=buildEngine22WorkingWaveNodesV1({currentWavelength:source,symbol:"ES"});
- const live=packet.degrees.micro.nodes.find(n=>n.anchorField==="w2Low");
+ const live=nov9MicroW2(packet);
  assert.equal(live.marketAtUtc,"2026-11-08T23:00:00.000Z");
  assert.equal(live.price,7362);
  assert.equal(packet.degrees.micro.nodes.some(n=>n.label.includes("superseded")),false);
@@ -112,7 +120,7 @@ test("real initial Micro W2 15:00 publication revises to 16:00 and journal repla
  oldMicro.w2LowAtUtc="2026-11-08T22:00:00Z";
  delete oldMicro.priorAnchorRevision;
  const firstPacket=buildEngine22WorkingWaveNodesV1({currentWavelength:oldWave,symbol:"ES"});
- const olderNode=firstPacket.degrees.micro.nodes.find(n=>n.anchorField==="w2Low");
+ const olderNode=nov9MicroW2(firstPacket);
  assert.equal(olderNode.marketAtUtc,"2026-11-08T22:00:00.000Z");
  const firstEvents=collectPublishedWorkingNodeEventsV1({directory,packet:firstPacket,publishedAt});
  assert.equal(firstEvents.find(n=>n.nodeId===olderNode.nodeId).revision,1);
@@ -120,7 +128,7 @@ test("real initial Micro W2 15:00 publication revises to 16:00 and journal repla
  const latestWave=buildCurrentWavelength({symbol:"ES",currentPrice:7525,microBars5m:[]});
  const latestPacket=buildEngine22WorkingWaveNodesV1({currentWavelength:latestWave,symbol:"ES"});
  assert.notEqual(firstPacket.fingerprint,latestPacket.fingerprint);
- const correctedNode=latestPacket.degrees.micro.nodes.find(n=>n.anchorField==="w2Low");
+ const correctedNode=nov9MicroW2(latestPacket);
  assert.equal(correctedNode.nodeId,olderNode.nodeId,"stable node identity across owner correction");
  assert.equal(correctedNode.marketAtUtc,"2026-11-08T23:00:00.000Z");
  const nextEvents=collectPublishedWorkingNodeEventsV1({

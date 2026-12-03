@@ -25,7 +25,10 @@ test("creates real XLSX package with current, history, changes, Fib and seven de
   assert.equal(xlsx.readUInt32LE(0),0x04034b50);
   assert.ok(xlsx.includes(Buffer.from("xl/workbook.xml")));
   const revised=structuredClone(source);
-  revised.currentWavelength.degrees.micro.ownerMicroCDownOct31.priorBEnding.price=7819.5;
+  // Stale expectation fixed: owner commit 9df61275d0 (2026-11-16, selection revision 7) made
+  // ownerMicroAbcDownNov16Research the selected Micro model; the journal only records the selected
+  // model, so the revision is created by editing it (B high 7570.75 -> 7575.50).
+  revised.currentWavelength.degrees.micro.ownerMicroAbcDownNov16Research.anchors.bHigh=7575.5;
   const b=buildWaveHistoryObservation({strategy:revised,observedAt:"2026-10-31T20:06:00Z"});
   appendWaveHistoryObservation({directory,observation:b});
   const second=exportWaveHistoryWorkbook({directory});

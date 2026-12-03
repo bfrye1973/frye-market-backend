@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "services/core/logic/engine3/v6/**"
+      - "services/core/logic/engine3/v7/zoneBuffer.js"
       - "services/core/tests/engine3ShadowB1.test.js"
       - "services/core/tests/engine3V6*.test.js"
       - "services/core/jobs/buildStrategySnapshot.js"

@@ -224,3 +224,234 @@ Newest at the bottom. One short entry per work session.
 - Frontend: "Daily Trade Review" sidebar item after Journal, route `/daily-trade-review`, page with date picker, tiles, tables, timeline, empty Coach section.
 - Dec 1 check on live read-only data: acceptance items present (see STATE.md). Preview screenshot made for the owner; nothing merged or deployed.
 - Next: Sentinel review, owner preview OK, then merge. Phase 2 (Coach lessons, Watchdog end-of-day alert).
+
+- A12 (owner: Micro/Submicro Fib levels way off for intraday), stacked on #491:
+  - W3 cards keep both maps of the Engine 22 method (`buildMicroW2W3TransitionFibs`, reused): locked W2 retracement (`retracementLevels`) and provisional W3 extension (`levels`, 0.382–2.0), same ratios for every degree, from 2026-12-01T21:30Z. Earlier views are byte-identical to 45b55f8 (fixture).
+  - A8 touches on both maps; published in wave-read `fibLevels`; method and worked example added to WAVE_READ_PLAYBOOK.md and the wave-reader agent file.
+  - Values match the manager's numbers exactly. Tests: `engine22*` 616/9, same 9.
+- Lows from the #491 review, folded into A12: while Micro is INVALIDATED_CONFIRMED, the Engine 6 advisory and wave-read show `activeWave`/`direction` null and stage COUNT_INVALID_RECOUNT_PENDING. A nesting proposal cannot replace that state while the recount is pending (tested). The FE hides the watch row on the COUNT INVALID card.
+- A12 review fixes (#492 PASS WITH FIXES):
+  - M1: retracement levels at or above the owner W2 low are TOUCHED by `OWNER_W2_LOW_ANCHOR` from the W2 low's publish time. On production-shaped input (120 bars ending 12/01 22:00Z) Micro r236–r786 and Submicro r236 are green.
+  - L1: retracement hits after the W2-low bar are tagged W3_PULLBACK; a level below the W2 low becomes BELOW_W2_LOW (count break).
+  - L2: the docs say live-quote touches count, labeled as such.
+  - **L3: one-time event-id change at the 2026-12-01T21:30Z cutover.** W3 target keys change from x1000/x1272/x1618 (3 levels) to the engine keys e382…e2000 (7 levels), plus r236…r786 for the retracement map. The wave-read cursor sees new FIB event ids once (Micro 7398.00 / 7654.50 reappear as e1000/e1618), and A8 touch-store keys change once.
+- A12 re-review (#492 @ 28f3aa1):
+  - BELOW_W2_LOW is now stored from closed bars, with its bar time, and visible from the bar close. It no longer flickers back to WATCH when the bar leaves the 120-bar window (reviewer repro is stable).
+  - A live-quote break shows as a transient LIVE_BELOW_W2_LOW and is never stored.
+  - Fail closed: with no W2 low price, post-W2 hits show WATCH (W2_LOW_UNKNOWN), never green.
+  - The reader `fibLevels.note` documents the anchor, pullback and below-W2 labels.
+
+## 2026-12-01 — Engine 22: Engine 26 active zone in wave-read-inputs (owner confluence rule)
+- `GET /api/engine22/wave-read-inputs` now returns `engine26Zone`: the live Engine 26 location zone (low / high / midline, contract, active, candidate status). The midline is Engine 26's `mid`, or the low/high average when missing.
+- Owner rule: a Fib level within 3 pts of the zone midline is flagged HIGH_CONFLUENCE, both in `engine26Zone.confluence` and on the level in `fibLevels`. It scans `levels` and, once A12 (#492) merges, `retracementLevels`. Research only.
+- Tests: new `engine22WaveReadE26Zone.test.js`; `engine22*` 613/9, same 9.
+- Re-review (#494): HIGH_CONFLUENCE is flagged only against an active Engine 26 zone, and each entry carries `zoneActive` / `candidateStatus`. The zone uses the same STRATEGY_ID fallback as the contract section. Stacked on #492 so the retracement confluence test is unconditional; retarget to main after #492 merges.
+
+## 2026-12-01 — Strategies S1: AMD cycle research detector (#499)
+- New **Strategies** agent (`.claude/agents/strategies.md`). First assignment: the ICT AMD cycle (accumulation → sweep → FVG → distribution) on closed 10m ES bars. Research only; shadow only, no display change.
+- It builds on the Engine 22 "A13" work in progress, which was never pushed and is now reviewed. Fixes:
+  - It moved to `logic/strategies/amd/`.
+  - Added the 15% approach-side zone tolerance, no ranges or FVGs across data gaps, and a displacement bar that must move away from the sweep, with ATR as of bar 1.
+  - Hits on or before the FVG bar are flagged `beforeFvg`, and missing opens are counted instead of guessed.
+  - The sweep extreme follows the manipulation wick until the FVG forms.
+- `amdCycle` section and 6 `AMD_*` events in wave-read-inputs. Replay script `jobs/replayAmdCycleV1.js`. Docs `docs/strategies/AMD_CYCLE.md` and `AMD_REPLAY_REPORT.md` (with Case Study 001).
+- Replay on 1,328 manager-supplied 10m bars (11/18–12/02, kept outside the repo):
+  - At the owner's 1.0×ATR default: 1 range, 0 FVG setups.
+  - 1.5×: 39 sweeps, 7 FVG setups. 2.0×: 51 sweeps, 7 FVG setups. Small sample; NOT CALIBRATED.
+  - Most target hits come before the 10m FVG confirms.
+  - Case 001: the 11/30 13:30–14:10 AZ push through B is flagged as a BEARISH cycle at 1.5×, but not at 1.0×.
+- Stored Replay history (Render disk) was not reachable. The full-replay command is in the report and waits on the owner's OK.
+- Engine 6: no file changed, its import closure does not reach the new code, outputs hash the same as main, and the `engine6*` failures match main. `engine22*`: 624/9 on both main and the branch, the same 9 by name.
+- Waits on the owner: the threshold choice (1.0 / 1.5 / 2.0), the sweep-extreme rule, the Case 001 B time, and a full replay run.
+- Review fixes (#500 PASS WITH FIXES @ 83dfa44):
+  - M1, data gaps: a gap of more than 10 min ends the active range (`GAP_INTERRUPTED`). The reclaim, FVG and expiry windows are clock time, and a lapsed deadline expires the setup at the deadline. The reopen jump is left out of ATR.
+  - M2: a `contract` tag on setups and ranges, with roll-window flags for Dec 11–18.
+  - L3: `AMD_SWEEP_EXTENDED` event, and `AMD_FVG` carries the current extreme and the invalidation levels.
+  - L4: `amdCycle` is trimmed first near the size cap.
+  - Nits: Engine 18 tags only on a sweep or absorption state; the test's temp folder is cleaned up.
+  - Report re-run: 1.0× 1 range / 0 FVG; 1.5× 32 ranges (6 gap-interrupted) / 39 sweeps / 5 FVG; 2.0× 61 (8) / 54 / 7.
+  - §3 window stability re-measured (0 discrepancies at every threshold on this sample). Case 001 12/01 invalidation time corrected to 13:50 AZ.
+  - `engine22*` 624/9, same 9; Engine 6 byte-identical.
+- 12/02 update (AMD Strategy teammate, PR #500):
+  - Delta review of e702d36: PASS WITH FIXES. Fixed: a gap-ended range is now stamped at the close of the first bar after the gap (was the last bar before it), with `lastBarBeforeGapUtc`. Counts unchanged; prefix runs on the real bars now match for ranges and events (both modes, 1.0/1.5/2.0×).
+  - New sensitivity option `manipulationMode: "BOX"` (default STRICT, owner rules unchanged): the diagram's manipulation box. Tests added.
+  - Case Study 002 (12/01–12/02 overnight, the owner's model setup): sweep 7380.50 = Engine 22 Submicro W4 anchor (#504); FVG 7388.50–7393.25; retest 01:20 AZ; targets hit 04:30–04:50 AZ. STRICT misses it (first dip invalidated by the 22:40 close); BOX flags it in full at 1.5× and 2.0×. Report §6.
+  - Replay re-run on 1,394 bars (to 12/02 12:50Z): STRICT 0/5/8 FVG setups, BOX 1/7/14 at 1.0/1.5/2.0×. Small sample.
+  - Agent file `.claude/agents/amd-strategy.md` added (AMD-only teammate; `strategies.md` stays for other strategies).
+  - Waits on the owner: BOX as rule or sensitivity; accumulation width; full read-only replay; Case 001 B bar; merge after the new head's review.
+
+## 2026-12-01 — Engine 22 Recorder: owner label Submicro W3 high 7428.25, W4 started
+- Owner (~17:00 AZ, "Yes"): Submicro W3 high 7428.25 (13:45 AZ, wick), W3 complete, W4 DOWN started. Recorded in `owner-anchors.json` (anchor `submicro-w3-high`, policy decision, rule note), OWNER_DECISIONS.md and STATE.md (A13).
+- W4 0.5 = 7325.875 → **7326.00** with the playbook rounding (the manager's 7325.75 was off by one tick).
+- No cardRole (no W3-high role in the reader; an unknown role would send the file to FALLBACK). Cards unchanged. W4 kill rules not registered: no alternate type for "W3 extending" / "overlap" yet.
+- Master Sheet: Submicro History row 34 appended and read back.
+- Tests: `engine22*` 616/9, same 9 as main.
+- Next: owner merge OK; follow-up for the W3-high card role, W4 card view and W4 kill-rule alternate types.
+
+## 2026-12-01 — Engine 22 Wave Reader: A14 Submicro W4 card (stacked on #498)
+- Owner: the Submicro card still showed W3 UP; W4 confirmed ~17:00 AZ and 20:34 AZ. Card role `submicro.w3.high` (fail closed: above and after the W2 low; publishFromUtc 2026-12-02T00:00Z; fallback carries the same slice). Earlier cards byte-identical.
+- Card `W4_DOWN_DEVELOPING`: W4 retracement 7380.00 / 7350.00 (primary), 7326.00 (secondary), 7301.75 (verified, reference); 7326.00 and 7301.75 tagged "BELOW W1 HIGH: COUNT BREAK ZONE"; hard floor 7340.50; early warning 7359.25; W5 < 204.75; "W5 projection after W4 low confirmed". A8 touches on closed 10m lows from 13:45 AZ. W3 map kept as collapsed history.
+- Kill rules armed 00:00Z (KILL RULE ARMED): close < 7340.50 → COUNT_INVALID; close > 7428.25 → new W3_EXTENDING (7430.75 / 7558.75). The 7223.50 rule no longer watches (count = W3-high count).
+- Automatic W3-end proposal (Micro/Submicro, tests (a)/(b), closed bars, armed 00:00Z) → PROPOSED, Pushover behind the existing flag, owner confirm adds the W3-high anchor. Never auto-confirmed. Micro skipped while Submicro subdivides Micro W3.
+- Outputs: wave-read-inputs + Engine 6 advisory carry the stage; Engine 6 permission identical. Tests: new `engine22SubmicroW4A14.test.js`; `engine22*` same 9 failures as main.
+- Next: owner merge OK (#498 first).
+
+## 2026-12-02 — Engine 22 Manager: A15 Submicro W4 dual scenario (#502, PR #504)
+- Owner "Yes" (live): continue #502. Owner-confirmed price 7380.50 (12/02 00:10 AZ) recorded as anchor `submicro-w4-first-low`, card role `submicro.w4.first.low`, OWNER_APPROVED price with `labelStatus` DUAL_SCENARIO_OWNER_TO_DECIDE (wave label not chosen), from 11:55Z. Submicro History row 35 was already in the Master Sheet (read back, no new row).
+- The W4 card keeps the A14 view and adds both scenario maps (exact owner prices), B high from a confirmed pivot, C targets after it, decider events from closed 10m closes (persisted, point in time). wave-read-inputs carries `fibLevels.submicro.scenarios`. Engine 6 permission identical.
+- Reader change: a W4 first low with no W3 high in force is inactive for that degree (not a file error), so an owner W3_EXTENDING confirm cannot send the file to FALLBACK.
+- Tests: new `engine22SubmicroW4DualScenario.test.js` (9); `engine22*` per-file failure set identical to main (6 files). CI green.
+- No subagent spawn tool was available this run: the manager wrote the code and self-checked. The independent engine22-reviewer pass on the head SHA is still owed before the owner is asked to merge.
+- Flag for owner: a close above 7428.25 is treated as "scenario 1 broken" per the owner rule, but an expanded-flat W4 B could also exceed the W3 high.
+- Next: reviewer on PR #504 head; then owner "merge 504". No merge/deploy by Claude.
+
+## 2026-12-02 — Engine 26 near-zone V1 (#503), Engine 28 developer
+- Owner: "fix Engine 26 right now". Built behind `ENGINE26_NEAR_ZONE_V1` (default OFF): approach-side 15% near-zone band (owner §8) as zone contact, LONG/SHORT handoff matching the approach, nearest zone in the confirmed swing direction when no Engine 26 child is active. Flag off is byte-identical (golden test).
+- New `services/core/logic/engine26/engine26NearZoneV1.js`, hooks in `buildEngine26LocationCandidate.js`, tests `services/core/tests/engine26NearZoneV1.test.js` (synthetic). Existing Engine 26 suites: same failures as main.
+- Offline replay Nov 19-Dec 2 (saved snapshots, read-only, no data committed): Dec 1-2 lower zone LONG near-zone from 23:36; Nov 30 04:00 / Nov 25 08:01 / Nov 24 07:52 not at zone; Nov 25 11:31 unchanged. Report in the PR.
+- Waits on: Sentinel review; owner replay review and flag decision; owner answer on whether a running trip child should be replaced while price travels toward another zone.
+- Sentinel fixes (#505): no direction override when an open Strategy 1 PAPER trade is on the selected zone (+ test of Sentinel's case); the docs and code comment now say band contact on another zone drops any continuity child (broader than inside contact; owner question); the tie-break also matches the previous candidate's old-basis zoneId after a rollover. Finding 3 (Daily Trade Review) goes in a separate PR.
+
+## 2026-12-02 — Engine 22 Wave Reader: A16 Submicro W4 expanded flat, C down
+- Owner 10:20 AZ: B topped 06:30 AZ at 7439 (feed 7438.25, priceToConfirm). Anchor `submicro-w4-b-high` (role `submicro.w4.b.high`, EXPANDED_FLAT, scenario 1 chosen) from 17:25Z; before that, cards, touches and transitions are byte-identical (tested against the pre-A16 file).
+- Rule fix: flat B may exceed the A start up to 1.618 x A (7457.75); zigzag B below the A start (generic `w4BRuleError`). The 06:30 close above 7428.25 no longer breaks scenario 1 under the flat label.
+- C-down Fibs 7390.50 / 7377.50 / 7361.00 / 7342.75 (closed-bar lows after the B bar); confluence 7350.00 / 7359.25 / 7378.50. Option B NOT CHOSEN. Next: W5 projection after the owner confirms the C low.
+- Rules: overlap 7340.50 kept; new flat-invalid 7457.75 (COUNT_INVALID, owner decides) replaces the 7428.25 W3-extending rule; owner REJECT of `submicro-w3-extending-20261202@2026-12-02T13:30:00.000Z` recorded via the decision script (decidedAtUtc 17:25Z).
+- Tests: new `engine22SubmicroW4FlatA16.test.js`; `engine22*` same 9 failures as main; Engine 6 permission identical.
+
+## 2026-12-02 — Engine 22 Wave Reader: A17 Submicro chart nodes for the expanded flat
+- Working-wave nodes (Submicro), from the owner B anchor's publish time 17:25Z: W4 (a) Low 7380.50 (00:10 AZ) and W4 (b) High 7438.25 (06:30 AZ, "owner said 7439"), model `engine22.ownerNov29LowerDegreeResearch.v1.submicro.w4ExpandedFlat`; journal contract kept (RESEARCH_ONLY, waveCompletionConfirmed false). The (a) label only exists once the owner chose the flat (no lookahead into 11:55-17:25Z).
+- New `levelLines` on the Submicro section (display only): C targets 7390.50 / 7377.50 / 7361.00 / 7342.75 (status from the A8 touch layer), hard floor 7340.50, flat invalid 7457.75; label "W4 expanded flat — C down". Earlier slices byte-identical; Engine 6 permission identical.
+- PR CI not triggering repo-wide: workflow test commands run locally (same results as main; journal's 4 failures are pre-existing on main).
+
+## 2026-12-02 — Engine 3 Builder: v7 rebuild in shadow (#511, draft PR #513)
+- Built Engine 3 v7 per `docs/engines/ENGINE3_REBUILD_SPEC.md` (branch `engine3-v7-rebuild-20261202`): `services/core/logic/engine3/v7/` location, visit, zoneState (with session zone memory, rule 23), evidence, decision (sirens, Engine 22 context), entryChecks (rule 25 entry timing), `engine3V7Config.js` (every value labelled), `runEngine3V7.js` (spec §5 record, reason names the deciding part). Rule-to-file map: `v7/README.md`.
+- Wire-up: one guarded block in `buildStrategySnapshot.js` publishes `confluence.context.reaction.engine3V7` after Engine 4 and B1; kill switch `ENGINE3_V7_SHADOW_ENABLED`; no network; nothing consumes it. Engine 22 read from the in-process wave strategy; Engine 18 interface + TODO.
+- Tests: `tests/engine3V7.test.js` (synthetic; every spec §7 row incl. Dec 2 Case 001 both shorts, symmetry, no-lookahead, same-candle-twice, never-throw, health, consumers-ignore-v7). CI: `engine3-v7-shadow.yml`. Related suites (engine3/4/6/26/12, trader view, investigator, strategy): same failure set as main.
+- Waits on: Sentinel review of the exact SHA, ChatGPT Engine 3 audit, Zone Lab replay of saved days, owner decisions (spec §9) and the interpretations listed in `v7/README.md`. No merge/deploy by Builder.
+
+## 2026-12-02 — Engine 3 Builder: v7 live fixes (first real snapshot 12:46 AZ)
+- Bug 1: `location.price` null (diagnostic 1m bars carry no forming bar; v7 was given no price) → WAIT "outside the band" while ES was inside. Fix: the snapshot passes the in-process price chain (engine1 current price → Engine 26 candidate/handoff currentPrice → marketMeter 10m forming/close); v7 falls back to the last completed 1m close (≤ 2 min); no price = WAIT + health warning `NO_AS_OF_PRICE`, unscoreable, never "outside", nothing cleared.
+- Bug 2: zone memory started at deploy. Fix: the snapshot passes `marketMeter.layers.emaPosture.tenMinute.bars` (~20 h); v7 seeds / back-fills 10m zone memory from the session open (completed bars only, each bar once). New `zone.memory` summary per level. Replay check on the 12:46 snapshot (read-only, not committed): price 7424.5 INSIDE / BOTTOM_HALF; midline 7432.75 defended 6x by sellers since 06:30 AZ.
+- Tests: `tests/engine3V7LiveFix.test.js` (real snapshot shape, cold start mid-session). Waits on Sentinel + owner merge OK.
+
+## 2026-12-02 — Engine 3 Builder: v7 go-live switch (owner 13:12 AZ "turn new system on now")
+- Branch `engine3-v7-golive-20261202`: flag `ENGINE3_V7_LIVE_ENABLED` (Render env var, default OFF). OFF = Engine 6 permission identical (same object). ON = Engine 6 PAPER approval only on v7 LONG/SHORT + entryOk yes + held ≥ 2 cycles + price in zone/15% band + Engine 4 relVol ≥ 1.0 on 2 consecutive completed 5m bars in v7's direction (§7.6/§7.7). v5 and the old Engine 4 fast lane cannot approve while ON. Fail closed (v7 missing/error/unhealthy/NO_AS_OF_PRICE/stale → no approval, health warning, no v5 fallback). Engine 8/9 untouched.
+- New `services/core/logic/engine6/engine3V7LiveGate.js`; two small hooks in `buildStrategySnapshot.js` (gate after v7; Engine 6 wrap). Tests `tests/engine3V7Live.test.js` (synthetic, real snapshot shape). Related suites: same failure set as main.
+- Sentinel PASS-WITH-NITS, fixes: Trader View moved to its own PR (branch `engine3-v7-traderview-20261202`); the gate also requires the call's Engine 26 candidate (v7 now publishes a `call` block frozen at the call); `[E3 V7 LIVE WARNING]` max 1/min; Engine 4 reading is a config option (`engine4Mode`, OWNER-OPEN, default last 2 completed 5m bars; spec reading = reaction bar + next). Owner to pick the Engine 4 reading.
+- Waits on: Sentinel on the exact SHA, owner merge OK, then the owner sets `ENGINE3_V7_LIVE_ENABLED=yes` in Render (rollback: `no`). Builder changed no env var and deployed nothing.
+
+
+## 2026-12-02 — Engine 3 Builder: v7 revision R1 (final), SHADOW (branch `engine3-v7-r1-20261202`)
+- Owner "program this" (15:18 AZ). Agreed by the owner, the Lead and Engine 3D (#446 7359234999 / 7360023056 / 7360078103).
+- Path B redesigned (no pivot; 5m + 2 new 1m bars, or an exceptional 2+ 1m run; fast-arrival block lifts once control holds beyond the midline). Engine 22 grade only (chop no longer reads it; rule 17 trend = Engine 22 Submicro, +1/-1/0). New `structure.js` = the v5 ladder (HH/HL/LH/LL, closes, range, overlap, wicks, weakening opposition, de-duplicated control, EMA10 travel as context); coverage map in `v7/README.md`. Rule 7 weakening vs invalidation, four views published apart. Near-midline A++ (% of width, EXACT/NEAR tags) + contested-midline read. Rule 3 defense quality (research hypothesis). EMA10 out of entry checks. New `fibSiren.js` (Engine 22 C targets x owner zone, in-process). Siren filter (a) two-sided midline (research, ON in shadow); filter (b) withdrawn by the Lead.
+- 5m midline pivots added after 10m (priority 10m): without them the Nov 30 08:30 exact pullback was missed at 3-4 min cadence.
+- Version `engine3.v7.shadow.v3`: state file cold-starts once (zone memory re-seeds from the 10m layer).
+- Tests: new `tests/engine3V7R1.test.js` (20); v7 suites 99/99; related suites: no new failures vs main.
+- Side task: PR #518 (`engine6-v7-gate-blockers-20261202`) carries Sentinel's 3 dropped live-switch protections.
+- Waits on: Sentinel on the exact SHA, owner decisions in the PR. No merge/deploy by Builder. Note: if `ENGINE3_V7_LIVE_ENABLED` is ON after a merge, R1 changes live PAPER behaviour.
+## 2026-12-02 — Engine 3 Zone Reader: pattern library + Case 001 (owner read)
+- Created `docs/engine3/zone-reader/PATTERN_LIBRARY.md`: format header, P1 (defended midline + wave end = A++, sirens), P2 (second-chance retest of a defended level), Case 001 (Dec 2, NEG 7,420.25–7,445.25, B high 7,438, two missed shorts, Engine 3 LONG ~07:52). Status OWNER READ; no market data pulled during market hours.
+- Owner answered the 4 questions (10:28 AZ): A low = 7,380.50 anchor; 07:50 bar (completes 08:00) = second-short trigger; trade 1 = late; entry = open of 2nd red candle after the rejection, stop 7,440.25. Sentinel PASS-WITH-NITS on 3282639; nits 1-7 fixed (bar-open-time convention, Short 1 = ~41 pts, Engine 22 hindsight marked unknown, owner-rule tags).
+- Next: after 15:00 AZ verify times/prices, Engine 22 live state, MFE/MAE in R from Daily Trade Review + Replay, one request at a time; Sentinel re-review of the new head.
+- 12/02 after close (Reader data pass, one request at a time: Daily Trade Review, Replay times, snapshots 14:58 and 07:01; nothing committed):
+  - Case 001 verified. Short 1 (07:00 open 7,432.25, stop 7,440.25): MFE 4.9R, MAE 0.75R. Short 2 (08:00 open 7,424.5): MFE 1.8R, MAE 0.37R. Neither stopped.
+  - Live Engine 22 at 07:01 had the W4 ABC marked broken (06:30 close above 7,428.25) and W3 extending proposed. The owner chose the expanded flat at 10:25 (A16). P1 rule 1 is under review (owner Q10).
+  - The 08:26 paper SHORT was approved out of zone. Its journal entry 7,432.75 was not a market price at 08:26 (bar range ~7,396–7,415.5); flagged for the Lead and Engine 28.
+  - Case 002: midday balance resolved down. The 13:50 bar broke the bottom edge on the heaviest 10m volume of the day. Before the break, bounces shrank and highs stepped down; probes did not get deeper.
+  - Waits on the owner: Q9, Q10 (Q8 answered 15:10 AZ: wave C still in progress, down). Sentinel re-review of PR #509 head.
+- 12/02 Sentinel PASS WITH FIXES on ce3db80, fixed:
+  - stop basis labelled (case stop vs locked Strategy 1 stop 7,464: Short 1 1.24R, Short 2 0.72R);
+  - close AT a level = hold for the defenders (the v7 rule), so the 06:30 wick counts;
+  - live 2nd-candle entry defined on completed bars;
+  - spec glosses; P2 return bar about 35.5 pts; Case 002 highs compressed.
+
+## 2026-12-02 — Engine 3 Zone Reader: saved-days study Nov 24 – Dec 1 (stacked on PR #509)
+- Off-hours, one request at a time, no errors: Daily Trade Review + times + 1 late snapshot per day (Nov 24, 25, 26, 27, 30, Dec 1), plus 8 snapshots at swing ends for the Engine 22 fibs. Working data in /tmp only.
+- New `docs/engine3/zone-reader/cases/STUDY_2026-11-24_to_2026-12-01.md`: visit reads, siren tally, fib + zone confluence count, paper-fill finding.
+- Library:
+  - P3 midline pullback that holds (count 3, Nov 30).
+  - 5 candidates.
+  - P1 tally: 7 zone-memory sirens, 2 won / 5 stopped. Uncontested with no opposite-edge sweep: 2/2.
+- Fib + zone (11 swing ends): fib+zone 1, lone zone 6, live lone fib 0, stale fib 1, neither 3.
+- Finding: the three filled paper trades (Nov 30, Dec 1, Dec 2) all record the zone midline as the entry price at the approval time.
+- Next: Sentinel review; owner on refinements (a)/(b), the P3 tolerance, Q9 and Q10.
+- 12/02 Sentinel #517 PASS WITH FIXES, fixed:
+  - live zones used everywhere: the Nov 24 zone was 7,138–7,210.75 until 06:48; intraday zone changes are listed;
+  - siren #3 has no opposite-edge sweep, the sweep-cancels candidate is withdrawn, fib row 1 is "inside zone only";
+  - the 2/2 is stated as in-sample; out of sample the siren is 0 of 5 (1 of 5 on the locked stop);
+  - rejection bars listed; #2 entry explained; locked-stop results added; P3 live-entry and locked-stop R.
+
+## 2026-12-02 — Engine 22 Wave Reader: A18 every corrective leg subdivides (#524)
+- Rulebook Part B now in the repo: `docs/engine22/WAVE_RULES.md`, linked from ENGINE22.md, WAVE_READ_PLAYBOOK.md ("read first") and every `.claude/agents/engine22-*.md`; owner rule 12/02 in OWNER_DECISIONS.md.
+- New `services/core/logic/engine22/legs/buildCorrectionInnerLegsV1.js` (generic: any degree, W2/W4, down or up correction), called from the A14 transition path: `legs.{A,B,C}` (inner a / b / c, inner c targets, clusters ≤ 3 pts, statuses) and `correctionEnd` (BLOCKED / NOT_MET / PROPOSED_NEEDS_OWNER_CONFIRM; card proposal only, owner confirms the C low). A15 auto B-high C targets wait for B's inner c. wave-read-inputs carries `legs` / `correctionEnd`. Armed from 2026-12-03T00:00Z (earlier views byte-identical).
+- Synthetic 12/02 replay: at the 10:50 AZ inner b 7437.25 the plain turn-up test is MET but the W4-complete proposal is BLOCKED (C inner pattern incomplete, C 45.25 < A 47.75); B's inner b (7405 after 7423.75) never reads as C. Inner c 7392.00 / 7379.75 / 7364.00 vs C 7390.50 / 7377.50 / 7361.00.
+- Tests: `engine22InnerLegsA18.test.js` (11); `engine22*` same 9 failures as main; Engine 6 permission identical. Sentinel PASS WITH FIXES: F1 inner pivots now persist as point-in-time checkpoints (`<transition store>-inner-legs.json`), so legs stay readable after the window slides past the leg start; proposal label follows direction. No W4-end Pushover/Action plumbing yet.
+
+## 2026-12-02 — Engine 22 developer: Wave Analyst eyes (#520)
+- wave-read-inputs gains `bars.oneHour` (closed 1h from closed 10m, open carried), `priceAction` (wick swings HH/LH/HL/LL with a sequence line, per-bar wick ratios + close location for 10m/1h, Engine 26 zone position, nearest Fib level, owner key lines: B high / hard floor / invalidation) and `engine18Levels` (read-only from the Engine 18 level record on the server disk, latest record at or before the snapshot, max 10 min old; flipped, swept counts; `defendedCount` null because level record v1 drops defense history). Trimming: the new sections shrink, become TRIMMED stubs, then are removed before any existing section is cut, so existing sections trim exactly as on main. 1h swings use full hours only (Sentinel #522 fix). Event ids and cursor unchanged (also checked against main on a saved snapshot, not committed).
+- New `services/core/scripts/engine22DrawWaveReadChart.py` (`python3 -I`, matplotlib): 10m + 1h candles, zone band/midline, Fibs (green = touched), owner anchors, B high / floor / invalidation, Engine 18 levels, swing labels. Playbook: draw it every run and look at it with Read before writing; worked example 2 = the 12/02 "C inner b" lesson (weigh price action against the owner count, say when it leans away, never change the count).
+- Tests: `engine22WaveAnalystEyes.test.js` (synthetic); `engine22*` same 9 failures as main; Engine 6 permission identical. Next: Navigator updates the scheduled-task prompts after merge.
+
+## 2026-12-02 — Engine 22 Scorer: A2 Fib level scorer (#455)
+- New research module `services/core/logic/engine22/scorer/` (published levels from the card builder, point in time, minute resolution; touch / reversal / MFE-MAE on closed 10m bars; seeded random-ratio baseline; owner confluence rule vs NEG zone midlines from the zone file's git history; append-only JSONL ledger `ENGINE22_FIB_SCORE_LEDGER_PATH`, default `/var/data/replay/engine22-fib-score-ledger.jsonl`). Script `services/core/scripts/engine22FibScorecard.js` prints the scorecard. Nothing in production imports it; Engine 6 untouched.
+- First numbers (live 10m endpoint, 14 days, bars not committed): 44 final levels, 4 touched while their map was valid (3 from one Submicro B leg), reversal 2/4 (4/6 if scenario decider breaks are ignored; B-up broken by the 13:40Z close 7432.75); Fib vs random touch 0.070 vs 0.076, reversal 0.67 (n=3) vs 0.49 (p=0.32). Publish = owner decision time; production showed A12/A14/A15/A16 only at merge (22:11Z / 04:32Z / 12:48Z / 18:01Z).
+- Sentinel PASS WITH FIXES @5f11aa7, fixed: decider-broken maps dropped (both ways reported), left-censored levels dropped so ledger ids do not depend on --from, controls as separate records re-evaluated until final, reference close at the level, dry-run wording, actions pinned by SHA. Confluence: 0 resolved cases; owner example 7430.75 was published (21:30Z) after the W3 top (20:40Z), so not scorable forward. Report: `docs/engine22/SCORER_REPORT.md`. NOT CALIBRATED.
+- Tests: new `engine22FibScorerA2.test.js` (18, synthetic); `engine22*` same 9 failures as main.
+- Waits on: reviewer verdict; owner OK to run on the stored archive (Render disk); owner choice 10m vs 5m bars for the reversal rule; confirm 50 resolved confluence cases as the minimum.
+
+## 2026-12-02 — Engine 22 Recorder: A7 Master Sheet sync plan (#450)
+- `scripts/engine22SheetRowsFromAnchors.js --dry-run --existing <sheet-rows.json>`: one deterministic append plan for anchors, owner decisions (`policyDecisions`) and rule changes (`transitionRules`, phases ARMED/REPLACED/CONFIRMED/REJECTED). Column F `UNVERIFIED / <STATUS> ·`, dedupe tokens `decision <id>` / `rule <id> <PHASE>`; pre-A7 hand rows in `data/engine22/sheet-sync-ledger.json`. Accepts Sheets connector `get_values` output as-is. Fail closed: no Sheet read = no rows; unread tab = withheld.
+- Live Sheet read 2026-12-02 (read-only): 0 rows to append (Sheet in sync). 5 team/process decisions have no degree tab (`unrouted`).
+- Docs + scheduled-task prompt: `docs/engine22/SHEET_SYNC.md`. GitHub Action alternative described only (needs a service-account secret, owner OK).
+- Tests `engine22SheetSyncA7.test.js` (21; Sentinel HOLD fixes: bad tab reads rejected and withheld, undated items never pass `--since`, workflow pinned + read-only). `engine22*`: same 9 failures as main. No runtime file changed (Engine 6 untouched).
+- Next: Navigator creates the scheduled task after merge.
+
+## 2026-12-02 — Engine 22 Wave Reader: A5 fix the 9 old failing `engine22*` tests (issue #527)
+- 8 stale expectations, updated with citations: owner commit 9df61275d0 (11/16, selection revision 6 → 7, Micro = `ownerMicroAbcDownNov16Research`) explains MicroCDownOct31Working, RealOwnerStrategyNodeFeedV1, WaveHistoryJournalV1 (3) and WaveHistoryWorkbookV1. The journal/workbook revision and corruption checks now edit the selected Micro model (same assertions, no contract weakened). Owner commit f26a703654 (11/16, Nov 9 Micro model display:false) explains PublishedWorkingNodeRevisionsV1 (2): the W2 anchor is read from that model, which is still published and journaled.
+- 1 real bug: `v3/buildOwnerBootstrap.js` could not parse the owner's "YYYY-MM-DD HH:MM AZ" mark times (format since 91fa702414, 11/10), so V3 shadow Primary/Intermediate `sequenceDirection` was null. Fixed (AZ = UTC-7; other formats unchanged; anchor times not rewritten). Shadow only; Engine 6 permission identical (tested).
+- Tests: `engine22*` 656/656 (was 645/654). Engine 6 / strategy-snapshot suites: same failure set as main.
+- Open for owner: pre-Nov-16 Replay reports selection revision 7 because revision 6 was replaced in place (by design in #380); see PR.
+
+## 2026-12-02 — Engine 22 Recorder: contract roll ESZ6 → ESH7 (#525)
+- Read first: the Engine 26 manual-zone adapter (`ES_ROLL_ADJUSTMENT_POINTS`, the ESU26 → ESZ26 owner-zone spread), `ES_ROLL_WINDOWS` in wave-read-inputs (no coefficient), the futures OHLC resolver (env override, else nearest settlement). No shared ESZ6 → ESH7 roll table or coefficient exists in the repo; the Engine 11 rollover proposal is not in the repo (D4 as relayed by the Engine 22 lead).
+- Built (branch `engine22-contract-roll-20261202`): `sourceContract: "ESZ6"` on every anchor, fail-closed; `contractRoll` config in `owner-anchors.json` (display switch 2026-12-13T23:00Z PENDING_OWNER, coefficient null PENDING_OWNER, translation OFF); new `logic/engine22/roll/contractRollV1.js` (bar-contract resolver, CONTRACT_MISMATCH guard for the A8 touch and A11 kill-rule layers, Micro/Submicro display translation labelled "translated from ESZ6 by +X.XX"); wave-read-inputs `contract` adds bar/anchor contracts; confirm Action stamps `sourceContract` on new anchors; Sheet rows show the contract.
+- Before the switch the wavelength is byte-identical (tested against the pre-PR wiring at three times before the switch). Engine 6 advisory + permission byte-identical with and without the roll fields.
+- Tests: new `engine22ContractRollEsz6Esh7.test.js` (12, synthetic bars spanning the switch); `engine22*` 666 tests, the same 9 failures as main by name. Fixture `engine22OwnerAnchorsMainF6e885f.json` gained the roll fields (prices unchanged).
+- Sentinel #529 PASS WITH FIXES, fixed: workflow `contents: read` + pinned action SHAs; MES override codes map to the same ES month (MESZ26 → ESZ6, MESH27 → ESH7); `ESZ16` rejected; wave-read guard status matches the snapshot (CONTRACT_MISMATCH).
+- Owner decisions open: (1) coefficient value + source (e.g. same-minute ESH7 − ESZ6 spread at the switch); (2) display switch time; (3) when to set `ES_CONTRACT_OVERRIDE=ESH7` in Render (feed stays ESZ6 until Dec 18 otherwise); (4) ESH7 kill rules after the roll (ESZ6 rules pause on CONTRACT_MISMATCH). Frontend card follow-up: show `displayPrice`, `contractRoll.label`, `contractGuard.label`.
+
+## 2026-12-02 — Engine 3 Builder: v7 R2 (owner order, SHADOW, branch `engine3-v7-r2-20261202`)
+- Removed the zone-broken concept (intact/swept/broken, rule 5, BREAK_RETEST, rule 6 rejected-push block, zone-break and failed-breakout cancels; sweep = evidence only) and `CAPITULATION_SPIKE_ENDS_ENTRIES`.
+- Midline memory decides direction: 10m 3+ defences = bias, next hold/rejection bar = the call, opposite side forbidden until a 10m close beyond the ±0.5 pt band that the next 10m bar holds; contested only after such a flip. Arrival per approach (30 min, measured from the approach-side extreme, reason names the side). Visit ends on live price (2 completed 1m closes outside). Rule 10 midline chop blocks new paths and entries.
+- Real-bar replay Nov 30-Dec 2 (local only, not committed), 3-min: calls 26→27, flips 6→4, wrong30 13→11, A++ missed 7/8→4/8; 1-min: wrong30 16→14, A++ missed 6/8→3/8. Degraded days: calls 11→21, wrong30 3→9 (cost). Dec 1 top-edge retests from BREAK_RETEST mostly lost (cost).
+- Tests: new `tests/engine3V7R2.test.js` + `engine3V7R2.fixtures.js` (Dec 2 day shape, sanitized); old R1 tests rewritten for the removed rules; related suites: 0 new failures vs main (Engine 3/4 ordering test fixed: it failed on main since #518).
+- Waits on: Sentinel on the exact SHA; owner decisions listed in the PR (midline chop read, 2-bar exit, equal-low response, rule 12 midline-cross restart).
+
+## 2026-12-02 — Engine 3 Builder: v7 R3 (owner rules, SHADOW, branch `engine3-v7-r3-20261202`)
+- Rule 1: momentum into an untested midline allowed; first completed-bar rejection = NEUTRAL (`FIRST_MIDLINE_REJECTION_R3`), that side off until a held 10m close beyond the band. Rule 2: A++ GO (`WAVE_END_REJECTION`) when Engine 22 has published a corrective-wave end near the midline and price is rejected there; without it repeated defense = A.
+- Real bars Dec 2 (local): LONG 06:34 → NEUTRAL 06:40 → SHORT A 07:02 (as live); with the owner's B known at 06:40: SHORT A++ GO 06:51 (1m) / 06:54 (3-min). Replay headline unchanged vs main (R2). Note: the R2 "after Sentinel fixes" replay numbers reported on #534 were stale (score not rerun); main's real numbers are in the R3 PR.
+- Waits on: Sentinel on the exact SHA; owner OK on the wave-end distance (25% of width) and the interpretations in `v7/README.md` "R3".
+
+## 2026-12-02 — Engine 3 Builder: Sentinel #536 fixes (v7 R3, SHADOW, same branch)
+- A++ GO / wave-end raise / C-leg trend raise need a real Engine 22 publish time <= now; a "first seen by v7" wave end is flagged `WAVE_END_UNKNOWN_PUBLISH_TIME` and stays A (no replay lookahead). Only corrective wave ends (B, C, 2, 4) give A++; next direction must be published. Rule 1: held 10m close vs rejection in one cycle ordered by bar time.
+- Note for Engine 22: the live card's `w4BHigh` has no `publishFromUtc`, so live A++ GO from the in-process card stays off until Engine 22 publishes it.
+- Waits on: Sentinel re-review of the new SHA; owner OK to merge.
+
+## 2026-12-03 — Engine 22 Recorder: A7 follow-up, team/process decisions to "Start Here" (#450)
+- Owner "yes to both": decisions that name no degree now go to the `Start Here` tab (A:F, append-only, token `decision <id>`); appends stay RAW. Script: `decisionTabs` / `START_HERE_TAB`; `unrouted` now only for rules without a degree.
+- Live Start Here read (8 rows, read-only) added to the Sheet copy fixture; on that copy the plan puts the 5 team/process decisions at Start Here rows 9-13. Start Here not read = withheld (fail closed).
+- SHEET_SYNC.md: Start Here added to the reads (failed/empty read = tab left out, never substituted); step 5 checks `updatedRange` vs `expectedRow`. Sentinel fixes: empty read rejected (`EMPTY_READ`). Tests: A7 suite 25 pass; `engine22*` 0 failures (same as main now).
+## 2026-12-02 — Engine 3 Builder: owner §8 near-zone buffer min 2 pts (branch `engine3-zone-buffer-min2-20261202`)
+- Owner rule (22:05 AZ): buffer = max(15% of width, 2.0 pts), approach side only; far side and stops/targets keep the real zone lines.
+- One helper `zoneBufferPoints()` (`logic/engine3/v7/zoneBuffer.js`) now feeds v7 location + fib siren (`location.bandMinPoints: 2.0`, OWNER_LOCKED), B1 episode tracker (`zone.approachToleranceMinPoints`), Engine 26 near-zone V1 `nearZoneGeometry` (flag-off golden unchanged), and through v7 location the Engine 6 v7 live gate. Midline half-band unchanged. Zone Lab's research tolerance sweep left as is.
+- Tests: new `tests/engine3V7ZoneBuffer.test.js` (13, synthetic: 6/13.33/39/73-pt zones, approach side only, Nov 30 04:00 / Nov 25 08:01 / Nov 24 07:52 stay blocked). v7 219/219, B1 132/132, Engine 26 105/105; whole repo: same failure set as before.
+- Branched from PR #536 head 9fff5d30: rebase onto main after #536 merges. Comment posted on #507 (Engine 26 alarm V2) to apply the same helper.
+- Waits on: Sentinel on the exact SHA; owner OK to merge (with `ENGINE3_V7_LIVE_ENABLED` ON this widens the Engine 6 v7 gate on thin zones).
+- Sentinel #539 fix: v7 was widening BOTH sides. Now approach side only: `inZoneOrApproachBand()` in location (alarm + `priceInZoneOrBand`, which the Engine 6 v7 gate reads), visit start/exit, evidence re-approach, decision wave-end-at-zone, Engine 18 context. Approach side stored on the visit (`bufferSide`), fixed per visit. New tests: far edge 1.5 pts out = outside, approach side 1.5 = in band, UNKNOWN = no band, side fixed during a visit, far-edge wick that closes back inside keeps the visit, gate reads it. All R1/R2/R3 real cases unchanged.
+- Sentinel #539 re-review fix: a visit that starts in the same cycle a SESSION_GAP ended the old one re-reads its buffer side from completed 10m closes as of its start (no lookahead); runner re-reads location with the new side. Evidence edge retest now keys on bufferSide (no test result changed). +1 test.
+
+## 2026-12-03 — Engine 18 live: session rollover, 3-day profile, WATCH lines
+- Backend #540 (probe branch, deployed on srv-dbue1kgjo6nc739qfkq0): time-based session rollover at the 16:00 MST open (works without a reconnect); `profile3d` (last 3 sessions) next to the session `profile`; warm start covers 3 sessions; `watchLines` = nearest owner zone edge below/above price when no drawn line on that side (untested, not proof); prior-session map lines flagged; detector APPROACHING clears (LEFT) when price walks > 10 pts away (fixed B showing APPROACHING ~50 pts away).
+- Frontend Frye-Dashboard #272: Liquidity Map submenu "Volume profile: Session (default) / 3-day"; WATCH lines; "prior session" label suffix.
+- Live check 05:58 MST: session start Dec 2 16:00 MST; session POC 7389 / VAH 7425 / VAL 7354 (this session; the earlier status field `warm.sessionStart` was only the warm-start anchor); 3-day POC 7415; WATCH 7205.75 (zone top) below price; B 7374.5 SWEPT_AND_HELD.

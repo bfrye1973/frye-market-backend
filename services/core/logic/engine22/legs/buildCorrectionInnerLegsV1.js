@@ -1,0 +1,422 @@
+// Engine 22 A18 (owner rule 2026-12-02, docs/engine22/WAVE_RULES.md section 3): EVERY CORRECTIVE LEG
+// SUBDIVIDES. Generic for every degree and for the W2 / W4 corrections, all three legs A, B and C.
+//   - Each leg has an inner a-b-c. A partway counter-move is that leg's inner b, never the next leg.
+//   - Inner c targets of a leg = inner b +/- inner a length x 1.0 / 1.272 / 1.618 (0.25 rounding), with the
+//     clusters (within 3.00 pts) against the bigger-leg targets.
+//   - C's inner b beyond the B extreme (above the B high in a down correction) = inner count invalid.
+//   - A leg is complete only when its inner pattern is done; the whole correction also needs C >= 1.0 x A.
+//   - No "leg complete" / "W2/W4 complete" proposal while that is not met (correctionEndGateV1).
+// Point in time: CLOSED 10m bars only, wick extremes, nothing after the evaluation time. Pure: no I/O,
+// never throws (callers wrap it). Research only: noExecution, noPermissionCreated.
+//
+// Inner swings (engine method, labelled; not owner values): a zigzag on closed 10m wicks from the leg
+// start. A swing point is confirmed when price reverses from it by at least
+//   max(0.382 x the swing that ends at it, minSwing),  minSwing = 0.236 x reference length (0.25 rounding),
+// reference length = A length once A is known, else 0.236 x the parent impulse (W3 for W4, W1 for W2).
+// A bar that makes a new extreme is never used for a reversal in the same bar (intrabar order unknown:
+// no early calls). Inner a = first confirmed swing in the leg direction. Inner b = the most counter-
+// extreme swing after it until a swing in the leg direction passes inner a (that swing is inner c).
+// The leg is complete (COMPLETE_PENDING_OWNER) when inner c is beyond inner a and is itself confirmed.
+import fs from "node:fs";
+import path from "node:path";
+import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
+
+export const INNER_LEGS_SCHEMA = "engine22.correctionInnerLegs.v1";
+// Published on the cards from this time on (earlier evaluations unchanged, byte-identical).
+export const A18_INNER_LEGS_FROM_UTC = "2026-12-03T00:00:00Z";
+export const INNER_C_RATIOS = Object.freeze([1, 1.272, 1.618]);
+export const BIG_C_RATIOS = Object.freeze([1, 1.272, 1.618, 2]);
+export const CLUSTER_POINTS = 3;
+export const INNER_REVERSAL_RATIO = 0.382;
+export const MIN_SWING_RATIO = 0.236;
+export const C_MIN_RATIO_OF_A = 1;
+export const REVERSAL_SWING_STRENGTH = 2;
+export const LEG_STATUS = Object.freeze({
+  NOT_STARTED: "NOT_STARTED", DEVELOPING: "DEVELOPING", INNER_C_IN_PROGRESS: "INNER_C_IN_PROGRESS",
+  COMPLETE_PENDING_OWNER: "COMPLETE_PENDING_OWNER", COMPLETE_OWNER_MARKED: "COMPLETE_OWNER_MARKED",
+});
+export const CORRECTION_END_STATUS = Object.freeze({BLOCKED: "BLOCKED", NOT_MET: "NOT_MET", PROPOSED: "PROPOSED_NEEDS_OWNER_CONFIRM"});
+export const RULE_TEXT = "Every corrective leg subdivides (owner 2026-12-02): a counter-move inside a leg is that leg's inner b, not the next leg; a leg is complete only when its inner pattern is done; the whole correction also needs C >= 1.0 x A.";
+
+const BAR_MS = 600000;
+const AZ_OFFSET_MS = 7 * 3600000;
+const tick = x => Math.round(x / 0.25) * 0.25;
+const iso = ms => new Date(ms).toISOString();
+const azTime = ms => new Date(ms - AZ_OFFSET_MS).toISOString().slice(11, 16);
+const azDate = ms => new Date(ms - AZ_OFFSET_MS).toISOString().slice(0, 10);
+const fin = x => typeof x === "number" && Number.isFinite(x);
+const f2 = x => x.toFixed(2);
+const barStart = ms => Math.floor(ms / BAR_MS) * BAR_MS;
+const beyond = (a, b, dir) => (dir > 0 ? a > b : a < b);
+
+function barTimeMs(bar) {
+  const raw = bar?.time ?? bar?.timestamp ?? bar?.t;
+  const parsed = typeof raw === "string" && !/^\d+$/.test(raw) ? Date.parse(raw) : Number(raw);
+  return Number.isFinite(parsed) ? (parsed < 1e11 ? parsed * 1000 : parsed) : NaN;
+}
+// Closed 10m bars at `now`, sorted, de-duplicated by start time.
+export function closedTenMinuteBars(bars, now) {
+  const seen = new Set();
+  return (Array.isArray(bars) ? bars : [])
+    .map(b => ({t: barTimeMs(b), h: Number(b?.high ?? b?.h), l: Number(b?.low ?? b?.l), c: Number(b?.close ?? b?.c)}))
+    .filter(b => Number.isFinite(b.t) && [b.h, b.l, b.c].every(Number.isFinite) && b.l <= b.h && b.t + BAR_MS <= now)
+    .sort((a, b) => a.t - b.t)
+    .filter(b => (seen.has(b.t) ? false : (seen.add(b.t), true)));
+}
+
+// Zigzag state machine from the leg start (resumable: the state after any closed bar is a checkpoint).
+// state = {pts (confirmed swings), cand (developing extreme), look (direction looked for), last (price of
+// the last confirmed point), breach (first bar beyond the leg start), ext (extreme so far), barMs (last bar)}.
+const initState = (dir, startPrice) => ({pts: [], cand: null, look: dir, last: startPrice, breach: null, ext: null, barMs: null});
+function stepState(st, b, dir, startPrice, minSwing) {
+  st.barMs = b.t;
+  if (!st.breach && (dir < 0 ? b.h > startPrice : b.l < startPrice)) st.breach = {t: b.t, price: dir < 0 ? b.h : b.l};
+  const x = dir > 0 ? b.h : b.l;
+  if (!st.ext || beyond(x, st.ext.price, dir)) st.ext = {price: x, t: b.t};
+  const ext = st.look > 0 ? b.h : b.l;
+  if (!st.cand || beyond(ext, st.cand.price, st.look)) { st.cand = {price: ext, t: b.t}; return; }
+  const len = Math.abs(st.cand.price - st.last);
+  const rev = st.look > 0 ? st.cand.price - b.l : b.h - st.cand.price;
+  if (len >= minSwing && rev >= Math.max(INNER_REVERSAL_RATIO * len, minSwing)) {
+    st.pts.push({...st.cand, dir: st.look, confirmedAtMs: b.t + BAR_MS});
+    st.last = st.cand.price;
+    st.look = -st.look;
+    st.cand = {price: st.look > 0 ? b.h : b.l, t: b.t};
+  }
+}
+const cloneState = st => JSON.parse(JSON.stringify(st));
+// Checkpoints are written on 30-minute bar boundaries (and for the last closed bar of the run).
+const CHECKPOINT_EVERY_MS = 1800000;
+export const LEG_STORE_SCHEMA = "engine22.innerLegsStore.v1";
+export const LEG_STORE_MAX_CHECKPOINTS = 400;
+// The key names the leg exactly: start, owner end (or "open") and minSwing. A leg that was open and is
+// later ended by the owner gets a new key (its open checkpoints may run past the end bar).
+export const legStoreKey = ({degree, wave, leg, dir, start, end = null, minSwing}) =>
+  [degree ?? "", wave ?? "", leg, dir, f2(start.price), iso(barStart(start.ms)), end ? `${f2(end.price)}@${iso(barStart(end.ms))}` : "open", f2(minSwing)].join("|");
+const validCheckpoint = c => c && typeof c === "object" && Number.isFinite(c.barMs) && Array.isArray(c.pts) && Number.isFinite(c.look) && Number.isFinite(c.last);
+
+const pointOut = (p, confirmed) => p ? {price: p.price, barStartUtc: iso(p.t), dateAz: azDate(p.t), timeAz: azTime(p.t),
+  confirmed, ...(confirmed && fin(p.confirmedAtMs) ? {confirmedAtUtc: iso(p.confirmedAtMs)} : {})} : null;
+const mostCounter = (list, dir) => list.reduce((m, p) => (!m || beyond(p.price, m.price, -dir) ? p : m), null);
+
+// One leg. start/end: {price, ms}; end = null while the leg develops. bigger: [{label, price}].
+// store (optional): {checkpoints: {<key>: [checkpoint...]}} read from disk; `updates` receives new
+// checkpoints (closed bars only). When the bars no longer reach the leg start, the leg resumes from the
+// latest checkpoint at or before the evaluation (point in time) that the bars continue without a gap.
+export function analyzeLegInnerV1({leg, dir, start, end = null, bars = [], minSwing, bigger = [], legName = leg,
+  now = Infinity, store = null, updates = null, degree = null, wave = null} = {}) {
+  const base = {leg, direction: dir > 0 ? "UP" : "DOWN",
+    start: {price: start.price, barStartUtc: iso(barStart(start.ms)), dateAz: azDate(start.ms), timeAz: azTime(start.ms)},
+    end: end ? {price: end.price, barStartUtc: iso(barStart(end.ms)), dateAz: azDate(end.ms), timeAz: azTime(end.ms), ownerMarked: true} : null};
+  const startBar = barStart(start.ms), endBar = end ? barStart(end.ms) : Infinity;
+  const key = legStoreKey({degree, wave, leg, dir, start, end, minSwing});
+  const stored = (Array.isArray(store?.[key]) ? store[key] : []).filter(validCheckpoint);
+  let st = null, coverage = "FULL";
+  const covered = bars.some(b => b.t <= startBar);
+  if (covered) {
+    st = initState(dir, start.price);
+  } else {
+    // Latest checkpoint visible at `now` (its bar closed) that the window continues without a gap.
+    const oldest = bars.length ? bars[0].t : Infinity;
+    // An owner-ended leg can also resume from its final checkpoint (written by a run that saw past the end).
+    const cp = stored.filter(c => c.barMs + BAR_MS <= now && c.barMs <= endBar && (oldest <= c.barMs + BAR_MS || (c.final === true && oldest > endBar)))
+      .sort((x, y) => y.barMs - x.barMs)[0] ?? null;
+    if (cp) { st = cloneState(cp); delete st.final; coverage = "STORE_RESUMED"; }
+  }
+  if (!st) {
+    return {...base, status: end ? LEG_STATUS.COMPLETE_OWNER_MARKED : LEG_STATUS.DEVELOPING, coverage: "INCOMPLETE",
+      coverageNote: "Closed 10m bars in the snapshot do not reach back to the leg start and no stored checkpoint continues them: inner pattern not read (fail closed).",
+      innerCountValid: null, innerPatternComplete: false, inner: null};
+  }
+  const fromMs = st.barMs ?? startBar;
+  const newCps = [];
+  for (const b of bars) {
+    if (!(b.t > fromMs && b.t > startBar && b.t <= endBar)) continue;
+    stepState(st, b, dir, start.price, minSwing);
+    if (b.t % CHECKPOINT_EVERY_MS === 0) newCps.push(cloneState(st));
+  }
+  if (st.barMs !== null && !newCps.some(c => c.barMs === st.barMs)) newCps.push(cloneState(st));
+  // Final: an owner-ended leg whose run saw a closed bar after the end bar (the state cannot change any more).
+  if (end && covered && bars.some(b => b.t > endBar)) for (const c of newCps) if (c.barMs === st.barMs) c.final = true;
+  if (updates) {
+    const have = new Set(stored.map(c => c.barMs));
+    const add = newCps.filter(c => !have.has(c.barMs));
+    if (add.length) updates[key] = add;
+  }
+  const breach = st.breach;
+  const sw = st.pts, cand = st.cand ? {...st.cand, dir: st.look} : null;
+  const innerA = sw[0] ?? null;
+  let innerB = null, innerC = null, bConfirmed = false, cConfirmed = false, aPoint = innerA, aConfirmed = Boolean(innerA);
+  if (!innerA) {
+    aPoint = cand && cand.dir === dir ? cand : null;
+  } else {
+    const k = sw.findIndex((p, i) => i >= 2 && i % 2 === 0 && beyond(p.price, innerA.price, dir));
+    const counters = sw.filter((p, i) => i % 2 === 1 && (k < 0 || i < k));
+    if (k >= 0) {
+      innerB = mostCounter(counters, dir); bConfirmed = true; innerC = sw[k]; cConfirmed = true;
+    } else if (st.look === dir) {
+      innerB = mostCounter(counters, dir); bConfirmed = true;
+      if (cand && beyond(cand.price, innerA.price, dir)) innerC = cand;
+    } else {
+      const withCand = cand ? [...counters, cand] : counters;
+      innerB = mostCounter(withCand, dir);
+      bConfirmed = innerB !== cand;
+    }
+  }
+  // Owner-marked end: the final extreme is the end of the leg (inner c when beyond inner a).
+  if (end && innerA && innerB && !innerC && cand && cand.dir === dir && beyond(cand.price, innerA.price, dir)) innerC = cand;
+  const innerPatternComplete = Boolean(innerA && innerB && innerC && (cConfirmed || end));
+  const innerCountValid = !breach;
+  let status;
+  if (end) status = LEG_STATUS.COMPLETE_OWNER_MARKED;
+  else if (!innerCountValid) status = LEG_STATUS.DEVELOPING;
+  else if (innerPatternComplete) status = LEG_STATUS.COMPLETE_PENDING_OWNER;
+  else if (innerA && innerB && bConfirmed) status = LEG_STATUS.INNER_C_IN_PROGRESS;
+  else status = LEG_STATUS.DEVELOPING;
+  // Inner c targets from inner b (provisional while inner b still develops).
+  const aLen = aPoint ? tick(Math.abs(aPoint.price - start.price)) : null;
+  const targets = innerB && aConfirmed && aLen > 0
+    ? INNER_C_RATIOS.map(r => ({key: "ic" + String(Math.round(r * 1000)).padStart(4, "0"), ratio: r, label: r.toFixed(3),
+      price: tick(innerB.price + dir * aLen * r), provisional: !bConfirmed, levelType: `${legName}_INNER_C_FROM_INNER_B`}))
+    : [];
+  const clusters = [];
+  for (const t of targets) for (const g of bigger) {
+    if (!fin(g?.price)) continue;
+    const d = Math.abs(t.price - g.price);
+    if (d <= CLUSTER_POINTS + 1e-9) clusters.push({innerC: {label: t.label, price: t.price}, bigger: {label: g.label ?? null, price: g.price}, distance: tick(d)});
+  }
+  const phase = !aConfirmed ? "INNER_A_DEVELOPING" : !bConfirmed ? "INNER_B_DEVELOPING" : innerC ? (cConfirmed || end ? "INNER_C_DONE" : "INNER_C_BEYOND_INNER_A") : "INNER_C_STARTED";
+  const extreme = st.ext;
+  return {
+    // Which checkpoint was used is not published: the view must not depend on when the store was written.
+    ...base, status, phase, coverage, minSwing,
+    innerCountValid, ...(breach ? {innerCountInvalidReason: legName === "C" ? (dir < 0 ? "C_INNER_B_ABOVE_B_HIGH" : "C_INNER_B_BELOW_B_LOW") : "INNER_B_BEYOND_LEG_START",
+      innerCountInvalidAt: {barStartUtc: iso(breach.t), price: breach.price}} : {}),
+    innerPatternComplete,
+    inner: {
+      a: aPoint ? {...pointOut(aPoint, aConfirmed), length: aLen} : null,
+      b: innerB ? pointOut(innerB, bConfirmed) : null,
+      c: innerC ? pointOut(innerC, cConfirmed) : null,
+      cTargets: targets, clusters,
+      fibMethod: "INNER_B_PLUS_OR_MINUS_INNER_A_LENGTH_TIMES_RATIO",
+    },
+    extremeSoFar: extreme ? {price: extreme.price, barStartUtc: iso(extreme.t)} : null,
+    storeKey: key,
+  };
+}
+
+const lvlList = (levels, prefix) => (Array.isArray(levels) ? levels : []).filter(l => fin(l?.price)).map(l => ({label: `${prefix} ${l.label ?? ""}`.trim(), price: l.price}));
+const ptMs = p => { const x = parseOwnerAnchorAzTimeV1(p?.dateAz, p?.timeAz); return x.timeValid ? x.ms : null; };
+
+// Correction context from a Micro/Submicro card (generic W4 and W2; down corrections in an up trend
+// and the mirror). Returns null when the card is not a developing W2/W4 correction.
+export function correctionContextFromCardV1(card) {
+  if (!card || typeof card !== "object") return null;
+  const direction = card.direction === "UP" ? "UP" : card.direction === "DOWN" ? "DOWN" : null;
+  if (!direction) return null;
+  if (card.stage === "W4_DOWN_DEVELOPING" && card.w3High && fin(card.w3High.price)) {
+    const s1 = card.scenarios?.w4AbcBuilding ?? null;
+    const aEnd = card.w4FirstLow && fin(card.w4FirstLow.price) ? {price: card.w4FirstLow.price, ms: ptMs(card.w4FirstLow)} : null;
+    const bEnd = card.w4BHigh && fin(card.w4BHigh.price) ? {price: card.w4BHigh.price, ms: ptMs(card.w4BHigh)} : null;
+    return {
+      degree: card.degree ?? null, wave: "W4", direction,
+      aStart: {price: card.w3High.price, ms: ptMs(card.w3High)}, aEnd, bEnd,
+      parentLength: card.w3?.length ?? null,
+      labelAssumption: card.scenarios?.labelStatus === "DUAL_SCENARIO_OWNER_TO_DECIDE" ? "SCENARIO_1_W4_ABC (first low = A)" : null,
+      bigger: {
+        A: lvlList(card.levels, "W4"),
+        B: [...lvlList(s1?.bUpLevels, "B"), ...(fin(s1?.bCeiling?.price) ? [{label: "B limit", price: s1.bCeiling.price}] : [])],
+        C: lvlList(s1?.cTargets?.levels, "C"),
+      },
+    };
+  }
+  if (card.stage === "W2_DOWN_DEVELOPING_NOT_COMPLETE" && card.w1?.high && fin(card.w1.high.price)) {
+    return {degree: card.degree ?? null, wave: "W2", direction, aStart: {price: card.w1.high.price, ms: ptMs(card.w1.high)},
+      aEnd: null, bEnd: null, parentLength: card.w1?.length ?? null, labelAssumption: null,
+      bigger: {A: lvlList(card.levels, "W2"), B: [], C: []}};
+  }
+  return null;
+}
+
+const notStarted = leg => ({leg, status: LEG_STATUS.NOT_STARTED, inner: null});
+// All three legs of the active correction.
+export function buildCorrectionInnerLegsV1({context = null, bars10m = [], evaluationTimeMs = null, store = null, updates = null} = {}) {
+  if (!context || !fin(context.aStart?.price) || !fin(context.aStart?.ms)) return null;
+  const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+  const corr = context.direction === "UP" ? 1 : -1;
+  const bars = closedTenMinuteBars(bars10m, now);
+  const aEnd = context.aEnd && fin(context.aEnd.price) && fin(context.aEnd.ms) && context.aEnd.ms <= now ? context.aEnd : null;
+  const bEnd = aEnd && context.bEnd && fin(context.bEnd.price) && fin(context.bEnd.ms) && context.bEnd.ms <= now ? context.bEnd : null;
+  const aLen = aEnd ? tick(Math.abs(context.aStart.price - aEnd.price)) : null;
+  const ref = aLen ?? (fin(context.parentLength) && context.parentLength > 0 ? tick(MIN_SWING_RATIO * context.parentLength) : null);
+  if (!(ref > 0)) return null;
+  const minSwing = Math.max(0.25, tick(MIN_SWING_RATIO * ref));
+  const bigC = bEnd ? (context.bigger?.C?.length ? context.bigger.C
+    : BIG_C_RATIOS.map(r => ({label: `C ${r.toFixed(3)}`, price: tick(bEnd.price + corr * aLen * r)}))) : [];
+  const common = {bars, minSwing, now, store, updates, degree: context.degree, wave: context.wave};
+  const A = analyzeLegInnerV1({...common, leg: "A", dir: corr, start: context.aStart, end: aEnd, bigger: context.bigger?.A ?? []});
+  const B = aEnd ? analyzeLegInnerV1({...common, leg: "B", dir: -corr, start: aEnd, end: bEnd, bigger: context.bigger?.B ?? []}) : notStarted("B");
+  const C = bEnd ? analyzeLegInnerV1({...common, leg: "C", dir: corr, start: bEnd, end: null, bigger: bigC}) : notStarted("C");
+  if (bEnd) {
+    const c1 = tick(bEnd.price + corr * aLen * C_MIN_RATIO_OF_A);
+    const ext = C.extremeSoFar?.price ?? null;
+    C.vsA = {aLength: aLen, cMinimum: {ratio: C_MIN_RATIO_OF_A, price: c1}, cLengthSoFar: fin(ext) ? tick(Math.abs(bEnd.price - ext)) : 0,
+      reached: fin(ext) && !beyond(c1, ext, corr), rule: `C must reach about 1.0 x A (${f2(c1)}) for the correction to be complete`};
+    C.biggerTargets = bigC;
+  }
+  const activeLeg = bEnd ? "C" : aEnd ? "B" : "A";
+  for (const L of [A, B, C]) if (L.status === LEG_STATUS.COMPLETE_PENDING_OWNER && L.leg !== "C") {
+    L.completeProposal = {status: CORRECTION_END_STATUS.PROPOSED, label: `${context.wave} LEG ${L.leg} COMPLETE PROPOSED ${f2(L.inner.c.price)} — inner a-b-c done (needs owner confirm)`};
+  }
+  return {
+    schema: INNER_LEGS_SCHEMA, degree: context.degree, wave: context.wave, direction: context.direction, activeLeg,
+    ...(context.labelAssumption ? {labelAssumption: context.labelAssumption} : {}),
+    aLength: aLen, minSwing, evaluatedAt: iso(now), rule: RULE_TEXT,
+    A, B, C,
+    noExecution: true, noPermissionCreated: true, notProbabilities: true,
+  };
+}
+
+// Gate for any "leg complete" / "W2/W4 complete" proposal (A14 auto-proposal path).
+export function legCompleteAllowedV1(leg) {
+  return Boolean(leg && leg.innerCountValid === true && leg.innerPatternComplete === true &&
+    (leg.status === LEG_STATUS.COMPLETE_PENDING_OWNER || leg.status === LEG_STATUS.COMPLETE_OWNER_MARKED));
+}
+export function correctionEndGateV1(legs) {
+  const reasons = [];
+  if (!legs) return {allowed: false, reasons: ["LEGS_UNAVAILABLE"]};
+  if (legs.activeLeg !== "C") reasons.push("C_LEG_NOT_STARTED");
+  for (const k of ["A", "B"]) {
+    const L = legs[k];
+    if (!(L?.status === LEG_STATUS.COMPLETE_OWNER_MARKED || legCompleteAllowedV1(L))) reasons.push(`${k}_INNER_PATTERN_INCOMPLETE`);
+  }
+  const C = legs.C;
+  if (legs.activeLeg === "C") {
+    if (C.coverage !== "FULL" && C.coverage !== "STORE_RESUMED") reasons.push("BARS_DO_NOT_COVER_C");
+    if (C.innerCountValid === false) reasons.push(C.innerCountInvalidReason ?? "C_INNER_COUNT_INVALID");
+    if (!legCompleteAllowedV1(C)) reasons.push("C_INNER_PATTERN_INCOMPLETE");
+    if (!C.vsA?.reached) reasons.push("C_SHORTER_THAN_1_0_A");
+  }
+  return {allowed: reasons.length === 0, reasons};
+}
+
+const isSwingLow = (b, j, k) => j - k >= 0 && j + k < b.length && b.slice(j - k, j).every(x => x.l > b[j].l) && b.slice(j + 1, j + k + 1).every(x => x.l >= b[j].l);
+const isSwingHigh = (b, j, k) => j - k >= 0 && j + k < b.length && b.slice(j - k, j).every(x => x.h < b[j].h) && b.slice(j + 1, j + k + 1).every(x => x.h <= b[j].h);
+// The plain reversal test that, alone, would call the correction over (mirror of the W3-end test (b)):
+// after the correction extreme X since the active down-leg start, a 10m close back through the latest
+// confirmed counter swing after X, then a confirmed swing that holds (higher low in a down correction).
+// It never proposes on its own: the proposal needs correctionEndGateV1 too.
+export function evaluateCorrectionReversalTestV1({context = null, legs = null, bars10m = [], evaluationTimeMs = null, swingStrength = REVERSAL_SWING_STRENGTH} = {}) {
+  const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+  if (!context || !legs) return {status: "NOT_APPLICABLE"};
+  const corr = context.direction === "UP" ? 1 : -1;
+  const from = legs.activeLeg === "C" ? context.bEnd : context.aStart;
+  if (!fin(from?.ms)) return {status: "UNAVAILABLE", reason: "LEG_START_TIME_MISSING"};
+  const b = closedTenMinuteBars(bars10m, now).filter(x => x.t > barStart(from.ms));
+  if (!b.length) return {status: "NOT_MET", reason: "NO_CLOSED_BARS"};
+  let xi = 0;
+  for (let i = 1; i < b.length; i++) if (beyond(corr < 0 ? b[i].l : b[i].h, corr < 0 ? b[xi].l : b[xi].h, corr)) xi = i;
+  const X = b[xi], xPrice = corr < 0 ? X.l : X.h, k = swingStrength;
+  const counterSwing = j => (corr < 0 ? isSwingHigh(b, j, k) : isSwingLow(b, j, k));
+  const holdSwing = j => (corr < 0 ? isSwingLow(b, j, k) : isSwingHigh(b, j, k));
+  let latest = null, brk = null;
+  for (let m = xi + 1; m < b.length && !brk; m++) {
+    for (let j = xi + 1; j + k <= m; j++) if (counterSwing(j) && (latest === null || j > latest)) latest = j;
+    const level = latest === null ? null : corr < 0 ? b[latest].h : b[latest].l;
+    if (level !== null && (corr < 0 ? b[m].c > level : b[m].c < level)) brk = {m, level};
+  }
+  const out = {extreme: {price: xPrice, barStartUtc: iso(X.t)}, rule: "10m close back through the latest confirmed counter swing after the extreme, then a confirmed swing that holds"};
+  if (!brk) return {status: "NOT_MET", ...out};
+  for (let q = brk.m + 1; q + k < b.length; q++) {
+    const px = corr < 0 ? b[q].l : b[q].h;
+    if (holdSwing(q) && beyond(px, xPrice, -corr)) {
+      return {status: "MET", ...out, breakBar: {barStartUtc: iso(b[brk.m].t), close: b[brk.m].c, through: brk.level},
+        holdSwing: {price: px, barStartUtc: iso(b[q].t)}, observedAtUtc: iso(b[q + k].t + BAR_MS)};
+    }
+  }
+  return {status: "NOT_MET", ...out, breakBar: {barStartUtc: iso(b[brk.m].t), close: b[brk.m].c, through: brk.level}};
+}
+
+const REASON_TEXT = {
+  C_LEG_NOT_STARTED: "C has not started (owner has not marked B)",
+  A_INNER_PATTERN_INCOMPLETE: "A inner a-b-c not complete",
+  B_INNER_PATTERN_INCOMPLETE: "B inner a-b-c not complete",
+  BARS_DO_NOT_COVER_C: "closed bars do not cover the C start",
+  C_INNER_B_ABOVE_B_HIGH: "C inner b above the B high: inner count invalid",
+  C_INNER_B_BELOW_B_LOW: "C inner b below the B low: inner count invalid",
+  C_INNER_PATTERN_INCOMPLETE: "C inner a-b-c not complete",
+  C_SHORTER_THAN_1_0_A: "C shorter than 1.0 x A",
+  LEGS_UNAVAILABLE: "legs unavailable",
+};
+// Card + ownerTransitions block for one degree. Never a transition state; never auto-confirmed.
+// store / updates: the inner-legs store (checkpoints per leg key; "<C key>|reversal|<extreme>" = first MET test).
+export function evaluateCorrectionEndV1({card = null, bars10m = [], evaluationTimeMs = null, store = null, updates = null} = {}) {
+  const context = correctionContextFromCardV1(card);
+  if (!context) return null;
+  const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+  const legs = buildCorrectionInnerLegsV1({context, bars10m, evaluationTimeMs: now, store, updates});
+  if (!legs) return null;
+  const gate = correctionEndGateV1(legs);
+  let test = evaluateCorrectionReversalTestV1({context, legs, bars10m, evaluationTimeMs: now});
+  // Stored per C extreme: a new extreme starts a new test (key "<C key>|reversal|<extreme>@<bar>").
+  const C = legs.C, ext = C?.extremeSoFar;
+  const rKey = C?.storeKey && ext ? `${C.storeKey}|reversal|${f2(ext.price)}@${ext.barStartUtc}` : null;
+  if (rKey && C.coverage === "FULL" && test.status === "MET" && test.extreme?.price === ext.price && updates && !store?.[rKey]) updates[rKey] = test;
+  if (rKey && C.coverage === "STORE_RESUMED") {
+    // The window no longer holds the C start: the plain test is valid only if the C extreme is still in the
+    // window; else the stored MET result (visible from its observed time, same extreme) carries over.
+    const oldest = closedTenMinuteBars(bars10m, now)[0]?.t ?? Infinity;
+    const extInWindow = C.extremeSoFar && Date.parse(C.extremeSoFar.barStartUtc) >= oldest;
+    if (!extInWindow) {
+      const s = store?.[rKey];
+      test = s && s.status === "MET" && Date.parse(s.observedAtUtc) <= now && s.extreme?.price === C.extremeSoFar?.price
+        ? {...s, fromStore: true}
+        : {status: "NOT_MET", reason: "C_EXTREME_BEFORE_BAR_WINDOW_NO_STORED_RESULT"};
+    }
+  }
+  const deg = String(context.degree ?? "").toUpperCase();
+  const status = !gate.allowed ? CORRECTION_END_STATUS.BLOCKED : test.status === "MET" ? CORRECTION_END_STATUS.PROPOSED : CORRECTION_END_STATUS.NOT_MET;
+  const end = legs.C?.inner?.c?.price ?? legs.C?.extremeSoFar?.price ?? null;
+  const label = status === CORRECTION_END_STATUS.PROPOSED
+    ? `${deg} ${context.wave} END PROPOSED ${f2(end)} — ${context.wave === "W4" ? "W5" : "W3"} ${context.direction === "UP" ? "DOWN" : "UP"} (needs owner confirm)`
+    : status === CORRECTION_END_STATUS.BLOCKED
+      ? `${deg} ${context.wave} COMPLETE NOT PROPOSED: ${gate.reasons.map(r => REASON_TEXT[r] ?? r).join("; ")}`
+      : `${deg} ${context.wave} complete allowed by the inner-leg rule; waiting for the reversal test`;
+  return {legs, correctionEnd: {status, label, gate, reversalTest: test, rule: RULE_TEXT, ownerConfirms: true,
+    noExecution: true, noPermissionCreated: true}};
+}
+
+// Store file (next to the transition store). Fail-soft: a bad or missing file = empty store.
+export const innerLegsStorePath = transitionStorePath =>
+  typeof transitionStorePath === "string" && path.isAbsolute(transitionStorePath) ? transitionStorePath.replace(/\.json$/, "") + "-inner-legs.json" : null;
+export function readInnerLegsStore(filePath) {
+  try {
+    const doc = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    return doc?.schema === LEG_STORE_SCHEMA && doc.legs && typeof doc.legs === "object" && !Array.isArray(doc.legs) ? doc.legs : {};
+  } catch { return {}; }
+}
+// Merge: checkpoints are immutable once written (first write wins per bar), capped per leg (latest kept);
+// a stored reversal result is never replaced.
+export function mergeInnerLegsStore(store, updates) {
+  const out = {...store};
+  for (const [k, v] of Object.entries(updates ?? {})) {
+    if (Array.isArray(v)) {
+      const have = Array.isArray(out[k]) ? out[k].filter(validCheckpoint) : [];
+      const seen = new Set(have.map(c => c.barMs));
+      out[k] = [...have, ...v.filter(c => validCheckpoint(c) && !seen.has(c.barMs))].sort((a, b) => a.barMs - b.barMs).slice(-LEG_STORE_MAX_CHECKPOINTS);
+    } else if (!out[k]) out[k] = v;
+  }
+  return out;
+}
+export function writeInnerLegsStore(filePath, legs) {
+  try {
+    fs.mkdirSync(path.dirname(filePath), {recursive: true});
+    const temp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify({schema: LEG_STORE_SCHEMA, legs}));
+    fs.renameSync(temp, filePath);
+    return true;
+  } catch (err) {
+    console.warn(`[engine22 A18] inner-legs store write failed: ${err?.message || err}`);
+    return false;
+  }
+}

@@ -11,6 +11,12 @@
 //             or {"<Tab name>": {"startRow": <live row of first entry>, "rows": [...]}}. Each anchor is
 //             compared with the LATEST row for its point; see planSheetSync. Mismatches carry `sheetRow`
 //             (1-based live row) and `arrayIndex`. Anchors with timeConflict: true are in `skipped`.
+//
+// A7 scheduled sync (see docs/engine22/SHEET_SYNC.md):
+//   node services/core/scripts/engine22SheetRowsFromAnchors.js --dry-run --existing sheet-rows.json
+// prints ONE deterministic JSON append plan covering anchors, owner decisions (policyDecisions) and
+// rule changes (transitionRules), deduped against the rows already in the Sheet. --existing is
+// required in --dry-run (fail closed: without the Sheet read every row would look new).
 import {readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import {resolve} from "node:path";
@@ -37,6 +43,8 @@ export function modelLabel(anchor) {
 export function evidenceText(anchor) {
   const head = anchor.status === "SCANNER_PROPOSAL" ? SCANNER_LABEL : `${anchor.basis} / ${anchor.status}`;
   const parts = [head];
+  // Contract roll (Dec 2026): the contract the price was read on, on every row.
+  if (anchor.sourceContract) parts.push(`Contract ${anchor.sourceContract}`);
   if (anchor.note) parts.push(anchor.note);
   if (anchor.replaces !== undefined) parts.push(`Replaces ${anchor.replaces}.`);
   if (anchor.supersededBy) parts.push(`Superseded by ${anchor.supersededBy}.`);
@@ -101,7 +109,7 @@ export const normDate = v => {
 //      "Owner approved 11/30; ... resolved. CANDIDATE."). "was CANDIDATE in row 23" does not count.
 //   4. Column A approval labels: "OWNER DECISION…", "OWNER APPROVED…", or exactly
 //      "[date] OWNER CONFIRMATION" / "OWNER CONFIRMED".
-const F_STATUS_PREFIX = /^\s*[A-Z][A-Z_ ]*\/\s*(OWNER_APPROVED|CANDIDATE|PENDING_OWNER_CONFIRMATION|SUPERSEDED)\s*(·|$)/;
+const F_STATUS_PREFIX = /^\s*[A-Z][A-Z_ ]*\/\s*(OWNER_APPROVED|CANDIDATE|PENDING_OWNER_CONFIRMATION|SUPERSEDED|REJECTED)\s*(·|$)/;
 const PENDING_CONFIRMATION = /\b(PENDING|AWAITING|AWAITS|NEEDS|NEED|REQUESTED|REQUEST|TO CONFIRM|UNCONFIRMED)\b[^]*\bCONFIRM|\bCONFIRM[A-Z]*\b[^]*\b(PENDING|AWAITING|NEEDED|REQUESTED|REQUIRED)\b/;
 const DATE_PREFIX = /^(\d{4}-\d{2}-\d{2}\s+)?/;
 const F_CANDIDATE_TOKEN = /(^|[.;·]\s+|[.;·]$)CANDIDATE\s*(\.|;|·|$)/;
@@ -236,14 +244,214 @@ export function transitionRows(ownerTransitions, {existingRowsByTab = null} = {}
   return rows;
 }
 
+// ---- A7: owner decisions and rule changes -> History rows ----------------------------------------
+export const MASTER_SHEET_ID = "1oLsBV4Hbzg-6jApd2k960XU_CTxmCQwAxFcot4yQKJc";
+export const DEFAULT_SHEET_LEDGER_FILE = fileURLToPath(new URL("../data/engine22/sheet-sync-ledger.json", import.meta.url));
+const SHEET_DEGREES = ["primary", "intermediate", "minor", "minute", "subminute", "micro", "submicro"];
+const azDateTime = isoUtc => (Number.isFinite(Date.parse(isoUtc)) ? azParts(isoUtc) : [null, null]);
+const NONE = "—";
+
+// Degrees of an owner decision: an explicit `degrees` array wins; otherwise the degree words in its id
+// ("micro-submicro-w2-..." -> micro, submicro). Team/process decisions name no degree: they go to the
+// "Start Here" tab (owner 2026-12-03), same A:F layout, same `decision <id>` token.
+export function decisionDegrees(decision) {
+  if (Array.isArray(decision?.degrees)) return decision.degrees.filter(d => SHEET_DEGREES.includes(d));
+  const words = String(decision?.id ?? "").split("-");
+  return SHEET_DEGREES.filter(d => words.includes(d));
+}
+// Time of the owner's call, only from the leading "Owner ... (<time> AZ)" header:
+// "Owner (10:20 AZ): ..." / "Owner (~17:00 AZ)" / "Owner (04:51-04:55 AZ)" / "Owner degree mapping (12/01 11:31 AZ)".
+// Pivot times elsewhere in the text are never used; no header -> "—".
+export function decisionTimeAz(text) {
+  const head = String(text ?? "").match(/^Owner[^(:]*\(([^)]*)\)/);
+  const m = head && head[1].match(/~?(\d{1,2}):(\d{2})(?:\s*[-–]\s*\d{1,2}:\d{2})?\s*AZ\b/);
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : NONE;
+}
+export const START_HERE_TAB = "Start Here";
+export const decisionTabs = decision => {
+  const degrees = decisionDegrees(decision);
+  return degrees.length ? degrees.map(historyTabFor) : [START_HERE_TAB];
+};
+export function decisionRows(decision) {
+  const id = decision.id;
+  return decisionTabs(decision).map(tab => ({
+    tab, kind: "decision", id,
+    values: [
+      `${decision.decisionDate} OWNER DECISION`,
+      `Owner decision: ${id}`,
+      decision.decisionDate,
+      decisionTimeAz(decision.decision),
+      NONE,
+      ["UNVERIFIED / OWNER_APPROVED", decision.decision, `Source: ${decision.source}`, `decision ${id}`].join(" · "),
+    ],
+  }));
+}
+
+// Rule phase, from the rule's own fields (never inferred from prices):
+//   CONFIRMED / REJECTED  owner decided the alternate          -> OWNER_APPROVED / REJECTED
+//   REPLACED              CURRENT but replacedFromUtc is set    -> SUPERSEDED
+//   ARMED                 CURRENT and watched                   -> OWNER_APPROVED
+export function rulePhase(rule) {
+  if (rule.state === "CONFIRMED") return {phase: "CONFIRMED", status: "OWNER_APPROVED", atUtc: rule.decidedAtUtc, eventDate: rule.decidedOn};
+  if (rule.state === "REJECTED") return {phase: "REJECTED", status: "REJECTED", atUtc: rule.decidedAtUtc, eventDate: rule.decidedOn};
+  if (rule.replacedFromUtc) return {phase: "REPLACED", status: "SUPERSEDED", atUtc: rule.replacedFromUtc, eventDate: azDateTime(rule.replacedFromUtc)[0]};
+  return {phase: "ARMED", status: "OWNER_APPROVED", atUtc: rule.watchFromUtc, eventDate: rule.registeredOn ?? azDateTime(rule.watchFromUtc)[0]};
+}
+const KILL_TEXT = {CLOSE_ABOVE: "close above", CLOSE_BELOW: "close below"};
+const PHASE_TEXT = {ARMED: "Kill rule ARMED", REPLACED: "Kill rule REPLACED", CONFIRMED: "Kill rule FIRED — alternate CONFIRMED", REJECTED: "Kill rule FIRED — alternate REJECTED"};
+export function ruleRows(rule) {
+  const {phase, status, atUtc, eventDate} = rulePhase(rule);
+  const k = rule.killRule ?? {};
+  const [dateAz, timeAz] = azDateTime(atUtc);
+  const parts = [`UNVERIFIED / ${status}`, `RULE ${phase}`, `Count: ${rule.ownerCount}`, `Alternate: ${rule.alternate?.label ?? rule.alternate?.type ?? "n/a"}`];
+  if (rule.replaces) parts.push(`Replaces rule ${rule.replaces}.`);
+  if (Array.isArray(rule.replacedByRuleIds) && phase === "REPLACED") parts.push(`Replaced by ${rule.replacedByRuleIds.join(", ")}.`);
+  if (rule.note) parts.push(rule.note);
+  parts.push(`Source: ${rule.decisionSource ?? rule.registeredSource ?? "owner-anchors.json"}`);
+  parts.push(`rule ${rule.id} ${phase}`);
+  return (Array.isArray(rule.degrees) ? rule.degrees : []).filter(d => SHEET_DEGREES.includes(d)).map(degree => ({
+    tab: historyTabFor(degree), kind: "rule", id: rule.id, phase,
+    values: [
+      `${eventDate ?? dateAz ?? "UNKNOWN"} OWNER RULE CHANGE`,
+      `${PHASE_TEXT[phase]}: ${k.timeframe ?? "10m"} ${KILL_TEXT[k.type] ?? k.type ?? ""} ${Number.isFinite(k.price) ? k.price.toFixed(2) : ""}`.replace(/\s+/g, " ").trim(),
+      dateAz ?? eventDate ?? "UNKNOWN",
+      timeAz ?? NONE,
+      Number.isFinite(k.price) ? k.price : NONE,
+      parts.join(" · "),
+    ],
+  }));
+}
+
+// Existing Sheet rows per tab, checked before use. A tab counts as READ only when its rows are a real
+// read of that tab from row 1 that was not cut off; anything else is REJECTED and its rows are withheld
+// (fail closed: an unread tab cannot be deduped). Accepted shapes:
+//   [[A..F], ...]                                   (rows from row 1)
+//   {startRow: 1, rows: [...]}
+//   {range: "'Tab'!A1:F500", values: [...]}         (Sheets connector get_values response as-is)
+// Rejected: no rows/values array (error object, empty-range response), range of another tab, read not
+// starting at row 1, row count at the read cap (default 500, or the range's last row).
+// rejectEmpty (used by buildAppendPlan): an empty values/rows array is EMPTY_READ. Every Master Sheet
+// tab the sync writes already has title/header rows (History rows 1-4, Start Here rows 1-8), so an
+// empty read of one of them is a failed or wrong read, never a real empty tab.
+export const DEFAULT_READ_CAP = 500;
+const rangeParts = range => {
+  const m = String(range).match(/^(?:'((?:[^']|'')*)'|([^!]+))!\$?[A-Z]+\$?(\d+)(?::\$?[A-Z]+\$?(\d+))?$/);
+  if (!m) return null;
+  return {tab: m[1] !== undefined ? m[1].replace(/''/g, "'") : m[2], first: Number(m[3]), last: m[4] ? Number(m[4]) : null};
+};
+export function readExistingTabs(existing, {readCap = DEFAULT_READ_CAP, rejectEmpty = false} = {}) {
+  const tabs = {}, rejected = [];
+  if (!existing || typeof existing !== "object" || Array.isArray(existing)) return {tabs, rejected: [{tab: null, reason: "EXISTING_NOT_OBJECT"}]};
+  for (const tab of Object.keys(existing).sort()) {
+    const entry = existing[tab];
+    const reject = reason => rejected.push({tab, reason});
+    if (Array.isArray(entry)) {
+      if (rejectEmpty && entry.length === 0) { reject("EMPTY_READ"); continue; }
+      if (entry.length >= readCap) { reject("READ_CAP_REACHED"); continue; }
+      tabs[tab] = {startRow: 1, rows: entry}; continue;
+    }
+    if (!entry || typeof entry !== "object") { reject("NOT_A_READ"); continue; }
+    const rows = Array.isArray(entry.rows) ? entry.rows : (Array.isArray(entry.values) ? entry.values : null);
+    if (!rows) { reject("NO_VALUES"); continue; }
+    if (rejectEmpty && rows.length === 0) { reject("EMPTY_READ"); continue; }
+    let startRow = entry.startRow, cap = readCap;
+    if (entry.range !== undefined) {
+      const r = rangeParts(entry.range);
+      if (!r) { reject("RANGE_UNPARSEABLE"); continue; }
+      if (r.tab !== tab) { reject("RANGE_TAB_MISMATCH"); continue; }
+      if (startRow !== undefined && startRow !== r.first) { reject("NOT_FROM_ROW_1"); continue; }
+      startRow = r.first;
+      if (r.last !== null) cap = r.last - r.first + 1;
+    }
+    if (startRow === undefined) startRow = 1;
+    if (startRow !== 1) { reject("NOT_FROM_ROW_1"); continue; }
+    if (rows.length >= cap) { reject("READ_CAP_REACHED"); continue; }
+    tabs[tab] = {startRow: 1, rows};
+  }
+  return {tabs, rejected};
+}
+export const normalizeExistingRows = (existing, opts) => readExistingTabs(existing, opts).tabs;
+
+const tokenOf = v => String(v?.[5] ?? "").match(/(?:·\s*|^)(decision \S+|rule \S+ (?:ARMED|REPLACED|CONFIRMED|REJECTED))\s*$/)?.[1] ?? null;
+const rowToken = r => (r.kind === "decision" ? `decision ${r.id}` : `rule ${r.id} ${r.phase}`);
+
+// Pure: decisions + rules (+ Sheet rows + legacy ledger) -> rows to append, skipped, unrouted.
+// A row is skipped when its tab already holds the same token ("decision <id>" / "rule <id> <PHASE>" at
+// the end of column F), or when the ledger names a hand-written row (written before A7, no token) that
+// is present in the read and whose column A starts with the event date.
+export function planDecisionAndRuleSync({policyDecisions = [], transitionRules = []} = {}, {existingRowsByTab = null, ledger = null, since = null} = {}) {
+  if (since !== null && !DATE_RE.test(String(since))) throw new RangeError("since must be YYYY-MM-DD");
+  const existing = normalizeExistingRows(existingRowsByTab);
+  const seen = new Set(), byRow = new Map();
+  for (const [tab, {startRow, rows}] of Object.entries(existing)) rows.forEach((r, i) => {
+    if (!Array.isArray(r)) return;
+    byRow.set(`${tab}|${startRow + i}`, r);
+    const t = tokenOf(r); if (t) seen.add(`${tab}|${t}`);
+  });
+  const logged = (entries, tab, eventDate, phase) => (Array.isArray(entries) ? entries : []).find(l => {
+    if (!l || l.tab !== tab || !Number.isInteger(l.row) || (phase && l.phase !== phase)) return false;
+    const r = byRow.get(`${tab}|${l.row}`);
+    return Array.isArray(r) && String(r[0] ?? "").trim().startsWith(String(eventDate));
+  });
+  const rows = [], skipped = [], unrouted = [];
+  const consider = (row, eventDate, ledgerEntries) => {
+    const key = `${row.tab}|${rowToken(row)}`;
+    if (seen.has(key)) { skipped.push({kind: row.kind, id: row.id, tab: row.tab, reason: "TOKEN_IN_SHEET"}); return; }
+    const hit = logged(ledgerEntries, row.tab, eventDate, row.phase);
+    if (hit) { skipped.push({kind: row.kind, id: row.id, tab: row.tab, reason: "LOGGED_IN_SHEET", sheetRow: hit.row}); return; }
+    seen.add(key);
+    rows.push(row);
+  };
+  for (const d of Array.isArray(policyDecisions) ? policyDecisions : []) {
+    if (since !== null && !(DATE_RE.test(String(d.decisionDate)) && d.decisionDate >= since)) continue;
+    const out = decisionRows(d);
+    if (out.length === 0) { unrouted.push({kind: "decision", id: d.id, reason: "NO_DEGREE_TAB"}); continue; }
+    for (const r of out) consider(r, d.decisionDate, ledger?.decisions?.[d.id]);
+  }
+  for (const rule of Array.isArray(transitionRules) ? transitionRules : []) {
+    const {eventDate} = rulePhase(rule);
+    if (since !== null && !(DATE_RE.test(String(eventDate)) && eventDate >= since)) continue; // undated never passes
+    const out = ruleRows(rule);
+    if (out.length === 0) { unrouted.push({kind: "rule", id: rule.id, reason: "NO_DEGREE_TAB"}); continue; }
+    for (const r of out) consider(r, eventDate, ledger?.rules?.[rule.id]);
+  }
+  return {rows, skipped, unrouted};
+}
+
+// One append plan for the scheduled sync: anchors first, then decisions, then rules (file order),
+// each row with the live Sheet row it is expected to land on (for the read-back).
+export function buildAppendPlan(doc, {existingRowsByTab, ledger = null, since = null, readCap = DEFAULT_READ_CAP} = {}) {
+  const {tabs: existing, rejected} = readExistingTabs(existingRowsByTab, {readCap, rejectEmpty: true});
+  const rejectReason = Object.fromEntries(rejected.filter(r => r.tab !== null).map(r => [r.tab, r.reason]));
+  const a = planSheetSync(doc.anchors ?? [], {since, existingRowsByTab: existing});
+  const dr = planDecisionAndRuleSync(doc, {existingRowsByTab: existing, ledger, since});
+  const nextRow = Object.fromEntries(Object.entries(existing).map(([tab, e]) => [tab, e.startRow + e.rows.length]));
+  // Fail closed: a row for a tab that was not read cannot be deduped, so it is withheld, not appended.
+  const all = [...a.rows.map(r => ({tab: r.tab, kind: "anchor", id: r.anchorId, values: r.values})),
+    ...dr.rows.map(r => ({tab: r.tab, kind: r.kind, id: r.id, ...(r.phase ? {phase: r.phase} : {}), values: r.values}))];
+  const append = [], withheld = [];
+  for (const r of all) {
+    if (!(r.tab in nextRow)) { withheld.push({kind: r.kind, id: r.id, tab: r.tab, reason: rejectReason[r.tab] ?? "TAB_NOT_READ"}); continue; }
+    append.push({tab: r.tab, range: `'${r.tab}'!A:F`, expectedRow: nextRow[r.tab]++, kind: r.kind, id: r.id, ...(r.phase ? {phase: r.phase} : {}), values: r.values});
+  }
+  return {
+    append, withheld, tabsRejected: rejected, mismatches: a.mismatches,
+    skipped: [...a.skipped.map(({anchorId, ...rest}) => ({kind: "anchor", id: anchorId, ...rest})), ...dr.skipped],
+    unrouted: dr.unrouted,
+    existingRowCounts: Object.fromEntries(Object.entries(existing).map(([tab, e]) => [tab, e.rows.length])),
+  };
+}
+
 export function parseArgs(argv) {
-  const opts = {since: null, file: DEFAULT_OWNER_ANCHORS_FILE, existing: null, transitions: null};
+  const opts = {since: null, file: DEFAULT_OWNER_ANCHORS_FILE, existing: null, transitions: null, dryRun: false, ledger: DEFAULT_SHEET_LEDGER_FILE};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--since") opts.since = argv[++i] ?? null;
     else if (a === "--file") opts.file = argv[++i];
     else if (a === "--existing") opts.existing = argv[++i];
     else if (a === "--transitions") opts.transitions = argv[++i];
+    else if (a === "--dry-run") opts.dryRun = true;
+    else if (a === "--ledger") opts.ledger = argv[++i];
     else throw new Error(`Unknown argument: ${a}`);
   }
   return opts;
@@ -257,6 +465,7 @@ export function runCli(argv, {log = s => process.stdout.write(s + "\n")} = {}) {
     log(JSON.stringify({ok: false, anchorSource: loaded.source, errors: loaded.errors, rows: []}, null, 2));
     return 1;
   }
+  if (opts.dryRun) return runDryRun(opts, loaded, log);
   const existingRowsByTab = opts.existing ? JSON.parse(readFileSync(opts.existing, "utf8")) : null;
   const {rows, mismatches, skipped} = planSheetSync(loaded.anchors, {since: opts.since, existingRowsByTab});
   // --transitions <file>: JSON of a snapshot's ownerTransitions (or {ownerTransitions: ...}).
@@ -265,6 +474,25 @@ export function runCli(argv, {log = s => process.stdout.write(s + "\n")} = {}) {
   log(JSON.stringify({
     ok: true, anchorSource: loaded.source, since: opts.since, columns: SHEET_HISTORY_COLUMNS,
     rowCount: rows.length, rows, mismatches, skipped, ...(tDoc ? {transitionRows: tRows} : {}), appendOnly: true, noGoogleWrite: true, noExecution: true, noPermissionCreated: true,
+  }, null, 2));
+  return 0;
+}
+
+// A7 --dry-run: deterministic append plan (no clock, no network). Same input -> byte-identical output.
+function runDryRun(opts, loaded, log) {
+  const fail = errors => { log(JSON.stringify({ok: false, mode: "dry-run", errors, append: []}, null, 2)); return 1; };
+  if (!opts.existing) return fail(["EXISTING_SHEET_ROWS_REQUIRED"]);
+  let existingRowsByTab, ledger;
+  try { existingRowsByTab = JSON.parse(readFileSync(opts.existing, "utf8")); } catch { return fail(["EXISTING_SHEET_ROWS_UNREADABLE"]); }
+  if (!existingRowsByTab || typeof existingRowsByTab !== "object" || Array.isArray(existingRowsByTab) || Object.keys(existingRowsByTab).length === 0) return fail(["EXISTING_SHEET_ROWS_EMPTY"]);
+  try { ledger = JSON.parse(readFileSync(opts.ledger, "utf8")); } catch { return fail(["SHEET_LEDGER_UNREADABLE"]); }
+  const plan = buildAppendPlan(loaded.document, {existingRowsByTab, ledger, since: opts.since});
+  log(JSON.stringify({
+    ok: true, mode: "dry-run", spreadsheetId: MASTER_SHEET_ID, anchorSource: loaded.source,
+    anchorsUpdatedAz: loaded.document.updatedAz ?? null, since: opts.since, columns: SHEET_HISTORY_COLUMNS,
+    existingRowCounts: plan.existingRowCounts, appendCount: plan.append.length, append: plan.append,
+    withheld: plan.withheld, tabsRejected: plan.tabsRejected, mismatches: plan.mismatches, skipped: plan.skipped, unrouted: plan.unrouted,
+    appendOnly: true, noGoogleWrite: true, noExecution: true, noPermissionCreated: true,
   }, null, 2));
   return 0;
 }
