@@ -7,7 +7,7 @@
 //            - Engine 3 v7 direction is LONG or SHORT
 //            - v7 entryOk = yes
 //            - v7 held the direction 2 or more cycles
-//            - price is inside the zone or its 15% band (v7 location)
+//            - price is inside the zone or its near-zone buffer, max(15% of width, 2 pts) (v7 location, v7/zoneBuffer.js)
 //            - Engine 4 confirms: relative volume >= 1.0 on 2 consecutive completed
 //              5m bars, both moving in v7's direction (Engine 4 v2 participation read)
 //            - Engine 26 still authorizes Engine 3 (v7 location.engine26Authorized; Sentinel

@@ -3582,7 +3582,7 @@ const insideNegotiatedZoneContact =
 
 /*
  * Issue #503 (flag ENGINE26_NEAR_ZONE_V1, default OFF): the owner's §8
- * near-zone band. 15% of the zone width on the approach side counts as
+ * near-zone band. max(15% of the zone width, 2.0 pts) on the approach side counts as
  * contact with the zone, using the same contact path as price inside.
  * With the flag off this block is inert and output is unchanged.
  */
@@ -6212,6 +6212,7 @@ function buildNearZoneV1Fields({
       version: ENGINE26_NEAR_ZONE_V1_VERSION,
       enabled: true,
       pctOfWidth: nearZoneResolution?.pctOfWidth ?? null,
+      minBandPoints: nearZoneResolution?.minBandPoints ?? null,
       nearZone,
       contactZoneId: nearZoneContact?.zoneId ?? null,
       approachSide: nearZoneContact?.approachSide ?? null,

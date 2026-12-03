@@ -647,8 +647,9 @@ test("location: Engine 26 alarm V2 when present, else the candidate + 15% band +
   const z = { low: 7000, high: 7040 };
   const v2 = readLocation({ engine26LocationCandidate: F.candidate(z, { locationAlarm: F.alarmV2(z, 7043, null) }), price: 7043 });
   assert.equal(v2.source, "ENGINE26_ALARM_V2"); assert.equal(v2.alarm, "NEAR_ZONE");
-  assert.equal(readLocation({ engine26LocationCandidate: F.candidate(z), price: 7047 }).alarm, "NONE");
-  const wick = readLocation({ engine26LocationCandidate: F.candidate(z), price: 7047, last10m: { high: 7050, low: 7044 } });
+  // Approach side ABOVE (price came down): the buffer is above the zone top only (owner §8).
+  assert.equal(readLocation({ engine26LocationCandidate: F.candidate(z), price: 7047, approachSide: "ABOVE" }).alarm, "NONE");
+  const wick = readLocation({ engine26LocationCandidate: F.candidate(z), price: 7047, last10m: { high: 7050, low: 7044 }, approachSide: "ABOVE" });
   assert.equal(wick.alarm, "NEAR_ZONE"); assert.equal(wick.alarmSource, "COMPLETED_10M_WICK");
   assert.equal(readLocation({}).alarm, "NONE");
 });

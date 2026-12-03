@@ -9,6 +9,8 @@
 
 export const ENGINE3_V7_VERSION = "engine3.v7.shadow.v5"; // R1 (Dec 2): Path B, E22 grade-only, ladder, rule 7, rule 3 quality, EMA10, fib siren
 
+import { ZONE_BUFFER_PCT_OF_WIDTH, ZONE_BUFFER_MIN_POINTS } from "./zoneBuffer.js";
+
 const MIN = 60 * 1000;
 
 export const ENGINE3_V7_CONFIG = Object.freeze({
@@ -24,8 +26,11 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   }),
 
   location: Object.freeze({
-    bandPctOfWidth: 0.15,          // rule 1, owner §8 15% band
+    // rule 1, owner §8 near-zone buffer = max(15% of width, 2.0 pts), approach side only (Dec 2 22:05 AZ)
+    bandPctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,   // 0.15
+    bandMinPoints: ZONE_BUFFER_MIN_POINTS,      // 2.0
     wicksCount10m: true,           // rule 1, last completed 10m bar wick counts
+    approachLookback10mBars: 200,  // approach side (B1 rule): completed 10m closes read back, at most
     midlineBandPctOfWidth: 0.15,   // midline band = midline ± 15% of width
   }),
 
@@ -210,7 +215,9 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "input.initialLookbackBars1m": "PRE_REGISTERED",
   "input.priceMaxAgeMs": "PRE_REGISTERED",
   "location.bandPctOfWidth": "OWNER_LOCKED",
+  "location.bandMinPoints": "OWNER_LOCKED",
   "location.wicksCount10m": "OWNER_LOCKED",
+  "location.approachLookback10mBars": "PRE_REGISTERED",
   "location.midlineBandPctOfWidth": "PRE_REGISTERED",
   "structure.momentumWindow5mBars": "PRE_REGISTERED",
   "structure.contactWindow5mBars": "PRE_REGISTERED",

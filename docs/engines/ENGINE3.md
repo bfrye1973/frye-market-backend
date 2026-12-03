@@ -60,6 +60,7 @@ Full text: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (§2 
   - SHORT = time in the zone + a 10m close below the midline; no shorts in the top half (mirror for longs).
   - A reaction holds 2 cycles.
   - Engine 4 needs relative volume ≥ 1.0 for 2 cycles.
+- **§8 near-zone buffer (LOCKED Dec 2 22:05 AZ):** buffer = max(15% of zone width, 2.0 pts), approach side only, every negotiated zone. Far side stays at the real zone line; stops and targets keep the real zone lines. One helper computes it everywhere: `zoneBufferPoints()` in `services/core/logic/engine3/v7/zoneBuffer.js`. v7 applies it with `inZoneOrApproachBand()` (same file): approach side from the active visit (fixed for the visit), else completed 10m closes beyond zone + buffer (B1 rule); UNKNOWN = no buffer. Price beyond the far edge is outside; a visit still ends only on live price outside + 2 completed 1m closes outside.
 - **Open owner decision:** the audit challenges a *universal* 20-minute wait (it would kill fast institutional moves). Atlas's suggestion: keep 20 min for shorts in the top half and counter-trend; let a momentum path be faster with stronger proof. **Backtesting decides; the owner approves.**
 
 ## 5. Target design (agreed direction; details to be finalized with the owner)
