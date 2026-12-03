@@ -390,7 +390,7 @@ async function fetchFuturesSnapshot(productCode, apiKey) {
   };
 }
 
-async function resolveFuturesContract(productCode) {
+export async function resolveFuturesContract(productCode) {
   const cleanCode = cleanProductCode(productCode);
   // Match Backend-1's validated override and expiry rule. An invalid or
   // expired override must never fall back silently to a different contract.
