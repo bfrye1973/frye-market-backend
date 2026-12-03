@@ -156,6 +156,8 @@ const lvl = l => ({
   // A14 W4 retracement: priority and the count-break zone tag (only on levels that carry them).
   ...(l?.priority ? { priority: l.priority } : {}),
   ...(l?.countBreakZone === true ? { countBreakZone: true, zoneLabel: l.zoneLabel ?? null } : {}),
+  // W5 UP: projection basis (W3 / W1 / W1 start -> W3 high) on W5 levels (only levels that carry it).
+  ...(l?.levelType === "W5_UP_PROJECTION_FROM_W4_LOW" && l?.basis ? { basis: l.basis } : {}),
 });
 // A14: W4 DOWN developing card (owner W3 high): headline, W3 high/length, hard floor, rule note, next step and
 // the W3 map kept as history. Only on W4 cards, so earlier outputs are unchanged.
@@ -219,6 +221,29 @@ const legsBlock = model => {
   return { legs: { wave: g.wave ?? null, activeLeg: g.activeLeg ?? null, aLength: num(g.aLength), minSwing: num(g.minSwing), A: legOut(g.A), B: legOut(g.B), C: legOut(g.C) },
     correctionEnd: { status: ce.status ?? null, label: ce.label ?? null, reasons: arr(ce.gate?.reasons), reversalTest: ce.reversalTest?.status ?? null } };
 };
+// W5 UP (owner 12/02 20:49 AZ): W5 card (owner W4 low): W4 history summary, minimum / truncation, cap, kill rule,
+// target clusters, nesting note, inner 1-2-3-4-5 and the W5-end check. Only on W5 cards (earlier outputs unchanged).
+const iwPt = p => p ? { wave: p.wave ?? null, price: num(p.price), length: num(p.length), barStartUtc: p.barStartUtc ?? null, timeAz: p.timeAz ?? null, confirmed: p.confirmed === true } : null;
+const w5Block = model => model?.stage !== "W5_UP_DEVELOPING" ? {} : {
+  headline: model.headline ?? null, w3High: model.w3High ?? null, w3Length: num(model.w3?.length),
+  w4Low: model.w4Low ? { price: num(model.w4Low.price), dateAz: model.w4Low.dateAz ?? null, timeAz: model.w4Low.timeAz ?? null } : null,
+  w4History: model.w4 ? { pattern: model.w4.pattern ?? null, label: model.w4.label ?? null,
+    a: { start: num(model.w4.a?.start), end: num(model.w4.a?.end), length: num(model.w4.a?.length) }, b: num(model.w4.b?.price),
+    c: { start: num(model.w4.c?.start), end: num(model.w4.c?.end), length: num(model.w4.c?.length), ratioOfA: typeof model.w4.c?.ratioOfA === "number" ? model.w4.c.ratioOfA : null } } : null,
+  minimum: model.minimum ? { above: num(model.minimum.above), status: model.minimum.status ?? null, label: model.minimum.label ?? null } : null,
+  truncationFlag: model.truncationFlag ? { flag: model.truncationFlag.flag ?? null, active: model.truncationFlag.active === true } : null,
+  cap: model.cap ? { below: num(model.cap.below), status: model.cap.status ?? null, label: model.cap.label ?? null } : null,
+  killRule: model.killRule ? { rule: model.killRule.rule ?? null, price: num(model.killRule.price), alternate: model.killRule.alternate ?? null } : null,
+  hardFloor: model.hardFloor ? { price: num(model.hardFloor.price), label: model.hardFloor.label ?? null } : null,
+  targetClusters: arr(model.targetClusters).map(c => ({ prices: arr(c?.prices).map(num), label: c?.label ?? null })),
+  ruleNote: model.ruleNote ?? null, w5MaxLength: num(model.w5MaxLength),
+  nesting: model.nesting ? { parentLabel: model.nesting.parentLabel ?? null, status: model.nesting.status ?? null, label: model.nesting.label ?? null } : null,
+  next: model.next ? { status: model.next.status ?? null, label: model.next.label ?? null } : null,
+  ...(model.innerWaves ? { innerWaves: { status: model.innerWaves.status ?? null, coverage: model.innerWaves.coverage ?? null, innerCountValid: model.innerWaves.innerCountValid ?? null,
+    activeInnerWave: model.innerWaves.activeInnerWave ?? null, minSwing: num(model.innerWaves.minSwing), minSwingNote: model.innerWaves.minSwingNote ?? null, waves: arr(model.innerWaves.waves).map(iwPt),
+    flags: arr(model.innerWaves.flags).map(f => f?.code ?? null), reasons: arr(model.innerWaves.innerCountInvalidReasons).map(r => r?.code ?? null) } } : {}),
+  ...(model.w5End ? { w5End: { status: model.w5End.status ?? null, label: model.w5End.label ?? null, reasons: arr(model.w5End.reasons) } } : {}),
+};
 function ladder(degree, model) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
@@ -240,13 +265,16 @@ function ladder(degree, model) {
       w2Low: model.proposedAlternate.w2Low ?? null, earlyWarning: num(model.proposedAlternate.earlyWarning),
       levels: arr(model.proposedAlternate.levels).map(l => ({ key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price) })),
       ...(model.proposedAlternate.w3High ? { w3High: model.proposedAlternate.w3High, stage: model.proposedAlternate.stage ?? null } : {}),
-      ...(model.proposedAlternate.alternateType === "W3_EXTENDING" ? { alternateType: "W3_EXTENDING", stage: model.proposedAlternate.stage ?? null } : {}) } } : {}),
+      ...(model.proposedAlternate.alternateType === "W3_EXTENDING" ? { alternateType: "W3_EXTENDING", stage: model.proposedAlternate.stage ?? null } : {}),
+      ...(model.proposedAlternate.alternateType === "W4_EXTENDING" ? { alternateType: "W4_EXTENDING", stage: model.proposedAlternate.stage ?? null,
+        structuralReference: num(model.proposedAlternate.structuralReference) } : {}) } } : {}),
     ...(model.originLowCandidate ? { originLow: model.originLowCandidate } : {}),
     ...(model.priorCorrectionHigh ? { priorCorrectionHigh: model.priorCorrectionHigh } : {}),
     fibMethod: model.fibMethod ?? null, touchesEvaluatedAt: model.touchesEvaluatedAt ?? null,
     ...w4Block(model),
     ...scenarioBlock(model),
     ...legsBlock(model),
+    ...w5Block(model),
     levels: model.levels.map(lvl),
     // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),

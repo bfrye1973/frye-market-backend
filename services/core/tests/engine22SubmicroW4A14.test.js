@@ -178,7 +178,11 @@ test("owner confirm: W3_EXTENDING ends the W3-high slice (card back to W3 UP); C
   assert.equal(lower(decidedAtMs, after).submicro.stage, "W3_UP_DEVELOPING");
   assert.equal(transitions(decidedAtMs, [], after).ownerNov29LowerDegree.submicro.transitionState, "CONFIRMED");
   // COUNT_INVALID (overlap): decision only; the W4 card turns INVALIDATED_CONFIRMED (recount pending).
-  const c = applyTransitionDecision(clone(fileDoc), {transitionId: "submicro-w4-overlap-20261202@2026-12-02T00:10:00.000Z", decision: "confirm", decidedAtMs, issueNumber: 22});
+  // The overlap rule as it stood before the owner recount 12/03 (owner later resolved it: diagonal accepted, REJECTED at 18:33Z).
+  const open = clone(fileDoc), ov = open.transitionRules.find(x => x.id === "submicro-w4-overlap-20261202");
+  ov.state = "CURRENT";
+  for (const k of ["decidedOn", "decidedAtUtc", "decisionSource", "rejectedTransitionId", "resolution"]) delete ov[k];
+  const c = applyTransitionDecision(open, {transitionId: "submicro-w4-overlap-20261202@2026-12-02T00:10:00.000Z", decision: "confirm", decidedAtMs, issueNumber: 22});
   assert.equal(c.ok, true, String(c.errors));
   const ci = loadOwnerAnchors({filePath: writeTmp("ci.json", c.doc)});
   const s = transitions(decidedAtMs, [], ci).ownerNov29LowerDegree.submicro;

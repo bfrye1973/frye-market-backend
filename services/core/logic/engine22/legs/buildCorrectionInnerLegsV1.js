@@ -108,41 +108,14 @@ export function analyzeLegInnerV1({leg, dir, start, end = null, bars = [], minSw
   const base = {leg, direction: dir > 0 ? "UP" : "DOWN",
     start: {price: start.price, barStartUtc: iso(barStart(start.ms)), dateAz: azDate(start.ms), timeAz: azTime(start.ms)},
     end: end ? {price: end.price, barStartUtc: iso(barStart(end.ms)), dateAz: azDate(end.ms), timeAz: azTime(end.ms), ownerMarked: true} : null};
-  const startBar = barStart(start.ms), endBar = end ? barStart(end.ms) : Infinity;
   const key = legStoreKey({degree, wave, leg, dir, start, end, minSwing});
-  const stored = (Array.isArray(store?.[key]) ? store[key] : []).filter(validCheckpoint);
-  let st = null, coverage = "FULL";
-  const covered = bars.some(b => b.t <= startBar);
-  if (covered) {
-    st = initState(dir, start.price);
-  } else {
-    // Latest checkpoint visible at `now` (its bar closed) that the window continues without a gap.
-    const oldest = bars.length ? bars[0].t : Infinity;
-    // An owner-ended leg can also resume from its final checkpoint (written by a run that saw past the end).
-    const cp = stored.filter(c => c.barMs + BAR_MS <= now && c.barMs <= endBar && (oldest <= c.barMs + BAR_MS || (c.final === true && oldest > endBar)))
-      .sort((x, y) => y.barMs - x.barMs)[0] ?? null;
-    if (cp) { st = cloneState(cp); delete st.final; coverage = "STORE_RESUMED"; }
-  }
-  if (!st) {
+  const run = runInnerZigzagV1({key, dir, start, end, bars, minSwing, now, store, updates});
+  if (!run) {
     return {...base, status: end ? LEG_STATUS.COMPLETE_OWNER_MARKED : LEG_STATUS.DEVELOPING, coverage: "INCOMPLETE",
       coverageNote: "Closed 10m bars in the snapshot do not reach back to the leg start and no stored checkpoint continues them: inner pattern not read (fail closed).",
       innerCountValid: null, innerPatternComplete: false, inner: null};
   }
-  const fromMs = st.barMs ?? startBar;
-  const newCps = [];
-  for (const b of bars) {
-    if (!(b.t > fromMs && b.t > startBar && b.t <= endBar)) continue;
-    stepState(st, b, dir, start.price, minSwing);
-    if (b.t % CHECKPOINT_EVERY_MS === 0) newCps.push(cloneState(st));
-  }
-  if (st.barMs !== null && !newCps.some(c => c.barMs === st.barMs)) newCps.push(cloneState(st));
-  // Final: an owner-ended leg whose run saw a closed bar after the end bar (the state cannot change any more).
-  if (end && covered && bars.some(b => b.t > endBar)) for (const c of newCps) if (c.barMs === st.barMs) c.final = true;
-  if (updates) {
-    const have = new Set(stored.map(c => c.barMs));
-    const add = newCps.filter(c => !have.has(c.barMs));
-    if (add.length) updates[key] = add;
-  }
+  const {st, coverage} = run;
   const breach = st.breach;
   const sw = st.pts, cand = st.cand ? {...st.cand, dir: st.look} : null;
   const innerA = sw[0] ?? null;
@@ -205,6 +178,43 @@ export function analyzeLegInnerV1({leg, dir, start, end = null, bars = [], minSw
   };
 }
 
+// Runs the zigzag state machine over closed bars from the leg start (or resumes from the latest stored checkpoint
+// the bars continue without a gap), writing new checkpoints to `updates[key]`. Returns {st, coverage} or null when
+// the bars do not reach the start and no checkpoint continues them (fail closed). Shared by the corrective legs
+// (A18) and the impulse inner waves (W5 UP).
+function runInnerZigzagV1({key, dir, start, end = null, bars, minSwing, now, store, updates, breachPrice = start.price}) {
+  const startBar = barStart(start.ms), endBar = end ? barStart(end.ms) : Infinity;
+  const stored = (Array.isArray(store?.[key]) ? store[key] : []).filter(validCheckpoint);
+  let st = null, coverage = "FULL";
+  const covered = bars.some(b => b.t <= startBar);
+  if (covered) {
+    st = initState(dir, start.price);
+  } else {
+    // Latest checkpoint visible at `now` (its bar closed) that the window continues without a gap.
+    const oldest = bars.length ? bars[0].t : Infinity;
+    // An owner-ended leg can also resume from its final checkpoint (written by a run that saw past the end).
+    const cp = stored.filter(c => c.barMs + BAR_MS <= now && c.barMs <= endBar && (oldest <= c.barMs + BAR_MS || (c.final === true && oldest > endBar)))
+      .sort((x, y) => y.barMs - x.barMs)[0] ?? null;
+    if (cp) { st = cloneState(cp); delete st.final; coverage = "STORE_RESUMED"; }
+  }
+  if (!st) return null;
+  const fromMs = st.barMs ?? startBar;
+  const newCps = [];
+  for (const b of bars) {
+    if (!(b.t > fromMs && b.t > startBar && b.t <= endBar)) continue;
+    stepState(st, b, dir, breachPrice, minSwing);
+    if (b.t % CHECKPOINT_EVERY_MS === 0) newCps.push(cloneState(st));
+  }
+  if (st.barMs !== null && !newCps.some(c => c.barMs === st.barMs)) newCps.push(cloneState(st));
+  // Final: an owner-ended leg whose run saw a closed bar after the end bar (the state cannot change any more).
+  if (end && covered && bars.some(b => b.t > endBar)) for (const c of newCps) if (c.barMs === st.barMs) c.final = true;
+  if (updates) {
+    const have = new Set(stored.map(c => c.barMs));
+    const add = newCps.filter(c => !have.has(c.barMs));
+    if (add.length) updates[key] = add;
+  }
+  return {st, coverage};
+}
 const lvlList = (levels, prefix) => (Array.isArray(levels) ? levels : []).filter(l => fin(l?.price)).map(l => ({label: `${prefix} ${l.label ?? ""}`.trim(), price: l.price}));
 const ptMs = p => { const x = parseOwnerAnchorAzTimeV1(p?.dateAz, p?.timeAz); return x.timeValid ? x.ms : null; };
 
@@ -384,6 +394,103 @@ export function evaluateCorrectionEndV1({card = null, bars10m = [], evaluationTi
       : `${deg} ${context.wave} complete allowed by the inner-leg rule; waiting for the reversal test`;
   return {legs, correctionEnd: {status, label, gate, reversalTest: test, rule: RULE_TEXT, ownerConfirms: true,
     noExecution: true, noPermissionCreated: true}};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// W5 UP (owner 2026-12-02 20:49 AZ): an impulse wave subdivides into 5 waves. Same engine method as the corrective
+// legs (zigzag on closed 10m wicks, same reversal / minSwing rule, same checkpoint store), read as inner 1-2-3-4-5:
+// confirmed swings are inner waves 1..5; the developing extreme is the next wave. Rules on the inner count (wicks):
+//   - nothing beyond the wave start (inner 2 or later below the start of an up W5) -> inner count invalid;
+//   - inner 3 is never the shortest of 1 / 3 / 5 -> inner count invalid;
+//   - inner 4 into inner 1 territory -> flagged (an ending diagonal is allowed in a W5), not invalid;
+//   - more than five confirmed swings -> EXTENDED, the owner reads it (no proposal).
+// The W5-end proposal (card only, never a transition state, never auto-confirmed): inner 5 confirmed with a valid
+// count. Nesting: five waves of this degree complete the parent wave (Submicro W5 = Micro W3 complete); the owner
+// confirms by marking <degree>.w5.end, which raises the existing NESTING proposal (owner confirms again).
+export const IMPULSE_INNER_SCHEMA = "engine22.impulseInnerWaves.v1";
+export const IMPULSE_STATUS = Object.freeze({
+  DEVELOPING: "DEVELOPING", COMPLETE_PENDING_OWNER: "COMPLETE_PENDING_OWNER",
+  EXTENDED_OWNER_READS: "EXTENDED_OWNER_READS", INNER_COUNT_INVALID: "INNER_COUNT_INVALID",
+});
+export const IMPULSE_END_STATUS = Object.freeze({NOT_MET: "NOT_MET", PROPOSED: "PROPOSED_NEEDS_OWNER_CONFIRM", BLOCKED: "BLOCKED"});
+// Owner 12/02 21:57 AZ (Q3): keep 0.236 x (0.236 x parent impulse) as the default, labelled as an engine choice.
+export const MIN_SWING_NOTE = "engine choice, not owner-confirmed";
+export const IMPULSE_RULE_TEXT = "An impulse wave subdivides into 5 waves: inner 2 never beyond the wave start, inner 3 never the shortest, inner 4 overlap = possible ending diagonal (flag).";
+// breachPrice: the "nothing beyond the wave start" line when it differs from the start (owner value above the feed's
+// actual low, recount 12/03: start 7318.00, actual low 7315.50 = the kill line).
+export function analyzeImpulseInnerV1({dir, start, bars = [], minSwing, now = Infinity, store = null, updates = null, degree = null, wave = null, breachPrice = null} = {}) {
+  const key = legStoreKey({degree, wave, leg: "IMPULSE", dir, start, end: null, minSwing});
+  const base = {schema: IMPULSE_INNER_SCHEMA, degree, wave, direction: dir > 0 ? "UP" : "DOWN",
+    start: {price: start.price, barStartUtc: iso(barStart(start.ms)), dateAz: azDate(start.ms), timeAz: azTime(start.ms)}, minSwing,
+    minSwingNote: MIN_SWING_NOTE, rule: IMPULSE_RULE_TEXT, ...(fin(breachPrice) && breachPrice !== start.price ? {breachPrice} : {})};
+  const bp = fin(breachPrice) && beyond(start.price, breachPrice, dir) ? breachPrice : start.price;
+  const run = runInnerZigzagV1({key, dir, start, end: null, bars, minSwing, now, store, updates, breachPrice: bp});
+  if (!run) return {...base, status: IMPULSE_STATUS.DEVELOPING, coverage: "INCOMPLETE",
+    coverageNote: "Closed 10m bars in the snapshot do not reach back to the wave start and no stored checkpoint continues them: inner waves not read (fail closed).",
+    innerCountValid: null, activeInnerWave: null, waves: null, flags: [], storeKey: key,
+    noExecution: true, noPermissionCreated: true, notProbabilities: true};
+  const {st, coverage} = run;
+  const sw = st.pts, cand = st.cand ? {...st.cand, dir: st.look} : null;
+  const n = sw.length;
+  const ends = [1, 2, 3, 4, 5].map(i => sw[i - 1] ? {p: sw[i - 1], confirmed: true}
+    : i === n + 1 && cand && cand.dir === (i % 2 ? dir : -dir) && !(i % 2 === 1 && !beyond(cand.price, i === 1 ? start.price : sw[i - 2].price, dir)) ? {p: cand, confirmed: false} : null);
+  const waves = ends.map((e, i) => {
+    if (!e) return null;
+    const from = i === 0 ? start.price : ends[i - 1]?.p?.price;
+    return {wave: i + 1, ...pointOut(e.p, e.confirmed), length: fin(from) ? tick(Math.abs(e.p.price - from)) : null, ...(e.confirmed ? {} : {developing: true})};
+  });
+  const len = i => waves[i - 1]?.length;
+  const reasons = [], flags = [];
+  if (st.breach) reasons.push({code: dir > 0 ? "INNER_WAVE_BELOW_W5_START" : "INNER_WAVE_ABOVE_W5_START", at: {barStartUtc: iso(st.breach.t), price: st.breach.price}});
+  if (n >= 5 && fin(len(1)) && fin(len(3)) && fin(len(5)) && len(3) < len(1) && len(3) < len(5)) reasons.push({code: "INNER_W3_SHORTEST"});
+  if (waves[3] && waves[0] && waves[0].confirmed && !beyond(waves[3].price, waves[0].price, dir))
+    flags.push({code: "INNER_W4_OVERLAPS_INNER_W1", label: "Inner 4 in inner 1 territory: possible ending diagonal (owner reads)"});
+  if (n >= 5 && fin(len(3)) && fin(len(1)) && len(3) < len(1)) flags.push({code: "INNER_W5_MUST_BE_SHORTER_THAN_INNER_W3", label: "Inner 3 shorter than inner 1: inner 5 must be shorter than inner 3"});
+  const innerCountValid = reasons.length === 0;
+  const status = !innerCountValid ? IMPULSE_STATUS.INNER_COUNT_INVALID : n > 5 ? IMPULSE_STATUS.EXTENDED_OWNER_READS
+    : n === 5 ? IMPULSE_STATUS.COMPLETE_PENDING_OWNER : IMPULSE_STATUS.DEVELOPING;
+  const activeInnerWave = n >= 5 ? null : n + 1;
+  return {...base, status, coverage, innerCountValid, ...(reasons.length ? {innerCountInvalidReasons: reasons} : {}),
+    activeInnerWave, phase: n >= 5 ? (n > 5 ? "MORE_THAN_FIVE_SWINGS" : "INNER_5_DONE") : `INNER_${n + 1}_${waves[n] ? "DEVELOPING" : "NOT_STARTED"}`,
+    confirmedSwings: n, waves, flags,
+    extremeSoFar: st.ext ? {price: st.ext.price, barStartUtc: iso(st.ext.t)} : null,
+    storeKey: key, noExecution: true, noPermissionCreated: true, notProbabilities: true};
+}
+// Impulse context from a W5 card (generic: any degree; up or down).
+export function impulseContextFromCardV1(card) {
+  if (!card || typeof card !== "object" || card.stage !== "W5_UP_DEVELOPING" || card.activeWave !== "W5") return null;
+  const dir = card.direction === "UP" ? 1 : card.direction === "DOWN" ? -1 : 0;
+  const ms = ptMs(card.w4Low);
+  if (!dir || !fin(card.w4Low?.price) || !fin(ms) || !(card.w3?.length > 0)) return null;
+  return {degree: card.degree ?? null, wave: "W5", dir, start: {price: card.w4Low.price, ms}, parentLength: card.w3.length,
+    breachPrice: fin(card.killRule?.price) ? card.killRule.price : null,
+    minimum: fin(card.minimum?.above) ? card.minimum.above : null, cap: fin(card.cap?.below) ? card.cap.below : null,
+    parentLabel: typeof card.nesting?.parentLabel === "string" ? card.nesting.parentLabel : typeof card.parentLabel === "string" ? card.parentLabel : null};
+}
+export function evaluateImpulseEndV1({card = null, bars10m = [], evaluationTimeMs = null, store = null, updates = null} = {}) {
+  const c = impulseContextFromCardV1(card);
+  if (!c) return null;
+  const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+  // Same minSwing rule as a corrective leg whose own length is not known yet: 0.236 x (0.236 x parent impulse).
+  const ref = tick(MIN_SWING_RATIO * c.parentLength), minSwing = Math.max(0.25, tick(MIN_SWING_RATIO * ref));
+  const iw = analyzeImpulseInnerV1({dir: c.dir, start: c.start, bars: closedTenMinuteBars(bars10m, now), minSwing, now, store, updates, degree: c.degree, wave: c.wave, breachPrice: c.breachPrice});
+  const deg = String(c.degree ?? "").toUpperCase(), parent = c.parentLabel ? c.parentLabel.toUpperCase() : "PARENT WAVE";
+  const w5 = iw.waves?.[4] ?? null;
+  const end = iw.status === IMPULSE_STATUS.COMPLETE_PENDING_OWNER && w5?.confirmed ? w5.price : null;
+  const capHit = end !== null && c.cap !== null && !beyond(c.cap, end, c.dir);
+  const truncated = end !== null && c.minimum !== null && !beyond(end, c.minimum, c.dir);
+  const reasons = iw.status === IMPULSE_STATUS.INNER_COUNT_INVALID ? (iw.innerCountInvalidReasons ?? []).map(r => r.code)
+    : iw.status === IMPULSE_STATUS.EXTENDED_OWNER_READS ? ["MORE_THAN_FIVE_INNER_SWINGS"] : iw.coverage === "INCOMPLETE" ? ["BARS_DO_NOT_COVER_W5_START"] : [];
+  if (capHit) reasons.push("W5_NOT_SHORTER_THAN_W3");
+  const status = reasons.length ? IMPULSE_END_STATUS.BLOCKED : end !== null ? IMPULSE_END_STATUS.PROPOSED : IMPULSE_END_STATUS.NOT_MET;
+  const label = status === IMPULSE_END_STATUS.PROPOSED
+    ? `${deg} W5 END PROPOSED ${f2(end)} — ${parent} COMPLETE PROPOSED (needs owner confirm)${truncated ? ` — POSSIBLE TRUNCATION (below ${f2(c.minimum)})` : ""}`
+    : status === IMPULSE_END_STATUS.BLOCKED ? `${deg} W5 END NOT PROPOSED: ${reasons.join(", ").replace(/_/g, " ").toLowerCase()}`
+      : `${deg} W5 in progress: inner ${iw.activeInnerWave ?? "?"} of 5`;
+  return {innerWaves: iw, w5End: {status, label, reasons, ...(end !== null ? {proposedEnd: end, truncation: truncated} : {}),
+    nesting: {rule: "FIVE_SUBMICRO_WAVES_MAKE_ONE_MICRO_WAVE", parentLabel: c.parentLabel,
+      onOwnerConfirm: `Owner marks the ${c.degree}.w5.end anchor -> ${c.parentLabel ?? "parent wave"} complete is proposed (owner confirms; never auto-confirmed)`},
+    ownerConfirms: true, noExecution: true, noPermissionCreated: true}};
 }
 
 // Store file (next to the transition store). Fail-soft: a bad or missing file = empty store.

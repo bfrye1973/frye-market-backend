@@ -127,6 +127,20 @@ export function sheetRowStatus(v) {
   return "UNKNOWN";
 }
 
+// A later owner row that records a SUPERSEDED anchor's supersede (owner recount 12/03, Submicro History row 39 "...
+// — supersedes row 38"). Accepted only when (a) that row's status is OWNER_APPROVED, (b) its "supersedes row N" names
+// one of this anchor's own logged rows that is present in the read, and (c) it is the row named with
+// recordsStatus: "SUPERSEDED" in loggedInSheet. Otherwise the SUPERSEDED row is appended as normal (Sentinel #538 M1).
+function recordsSupersede(anchor, entry, loggedList, present, byRow) {
+  if (anchor.status !== "SUPERSEDED" || entry.recordsStatus !== "SUPERSEDED") return false;
+  const values = byRow.get(`${entry.tab}|${entry.row}`);
+  if (sheetRowStatus(values) !== "OWNER_APPROVED") return false;
+  const m = String(values[1] ?? "").match(/\bsupersedes row (\d+)\b/i);
+  if (!m) return false;
+  const n = Number(m[1]);
+  return n !== entry.row && loggedList.some(l => l !== entry && l.recordsStatus === undefined && l.tab === entry.tab && l.row === n && present(l));
+}
+
 // Point = same wave label, date, time and price. Near = same date, time and price, any wave label.
 const nearKey = (tab, v) => [tab, normDate(v[2]), normTime(v[3]), normPrice(v[4])].join("|");
 const pointKey = (tab, v) => `${nearKey(tab, v)}|${waveCore(v[1])}`;
@@ -179,9 +193,11 @@ export function planSheetSync(anchors, {since = null, existingRowsByTab = null, 
     // A11: the owner/manager already logged this anchor's current status in a named Sheet row
     // (e.g. Submicro History row 31 records the flat A/B supersede). Skip only when that live row
     // is present in the read and states the same status.
-    const logged = (Array.isArray(anchor.loggedInSheet) ? anchor.loggedInSheet : []).find(l =>
-      l && l.tab === historyTabFor(anchor.degree) && Number.isInteger(l.row) && byRow.has(`${l.tab}|${l.row}`) &&
-      sheetRowStatus(byRow.get(`${l.tab}|${l.row}`)) === anchor.status);
+    const loggedList = Array.isArray(anchor.loggedInSheet) ? anchor.loggedInSheet : [];
+    const present = l => l && l.tab === historyTabFor(anchor.degree) && Number.isInteger(l.row) && byRow.has(`${l.tab}|${l.row}`);
+    const logged = loggedList.find(l => present(l) && (l.recordsStatus === undefined
+      ? sheetRowStatus(byRow.get(`${l.tab}|${l.row}`)) === anchor.status
+      : recordsSupersede(anchor, l, loggedList, present, byRow)));
     if (logged) { skipped.push({anchorId: anchor.id, reason: "LOGGED_IN_SHEET", tab: logged.tab, sheetRow: logged.row}); continue; }
     const row = anchorToRow(anchor);
     const ref = later(byPoint.get(pointKey(row.tab, row.values)), byId.get(`${row.tab}|${anchor.id}`));

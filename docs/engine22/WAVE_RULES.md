@@ -64,12 +64,12 @@ In the code (A18): `services/core/logic/engine22/legs/buildCorrectionInnerLegsV1
 ## 7. Confluence rule (owner, Dec 1 2026)
 When a wave Fib level sits within 3.00 points of an active Engine 26 zone midline, and price comes within 3.00 points of that cluster, flag HIGH CONFLUENCE: the wave is likely to finish near there. Logged every time so the Scorer can measure the hit rate. Not a probability until calibrated. Example: Submicro W3 0.618 at 7430.75 vs zone midline 7432.75; W3 topped at 7428.25.
 
-## 8. Current count (Dec 2, 2026 close)
+## 8. Current count (Dec 3, 2026, 11:33 AZ)
 
 | Degree | Count | Key levels |
 |---|---|---|
 | Micro | W3 up from W2 6982.75 (W1 6899 → 7314.25) | Invalid below 6982.75 |
-| Submicro | W4 expanded flat, C down in progress. W3 high 7428.25; A 7428.25 → 7380.50; B 7438.25 (owner chart up to 7445.50) | C targets 7390.50 / 7377.50 / 7361.00 / 7342.75; inner c 7392.00 / 7379.75 / 7364.00. Hard floor 7340.50. Flat invalid above 7457.75. |
+| Submicro | **W5 UP — DIAGONAL** from the W4 low **7318.00** (owner recount 12/03 11:33 AZ "12/03 C ended at 5:15 am 7318"; feed 10m low 7317.75 @ 05:10, lowest wick 7315.50 @ 05:50; card from 2026-12-03T18:33Z). The 7376.00 low (12/02 close-out) failed: 10m close 7361.25 @ 02:50 AZ, then 7328.75 @ 05:00 below the W1 high; owner keeps the label, so W4 may overlap W1 (diagonal; W4 stays above the W2 low 7223.50). W4 expanded flat: A 7428.25 → 7380.50, B 7438.25, C → 7318.00 (2.52 × A). Inner 1-2-3-4-5 on the card (swing 11.5 = engine choice, not owner-confirmed). | W5 fibs from 7318.00 (fibLevels, every engine): × W3 0.382 7396.25 / 0.5 7420.50 / 0.618 7444.50 / 0.786 7479.00; × W1 0.382 7446.00 / 0.5 7485.75; 0.382 × (7005.25→7428.25) 7479.50. Clusters 7444.50 / 7446.00 and 7479.00 / 7479.50. W3 high 7428.25 cleared (7432.25 @ 10:50, close 7429.00 @ 10:40). Cap below 7522.75. Kill: 10m close below 7315.50 → C still extending, no floor, owner recounts. W1-overlap rule does not apply. Submicro W5 complete = Micro W3 complete (owner only). |
 
 ## 9. Records
 - Master Google Sheet History tabs are append-only; every owner call gets a row.

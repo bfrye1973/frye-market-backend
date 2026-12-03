@@ -343,6 +343,129 @@ const withW4BHigh = (w, bAnchor, t) => {
     },
   };
 };
+// W5 UP (owner 2026-12-02 20:49 AZ; Engine 22 proposed "SUBMICRO W4 END PROPOSED 7375.50 — W5 UP" first): an
+// owner-marked W4 low (card role <degree>.w4.low) ends the whole W4 correction. From the anchor's publishFromUtc on:
+//   - stage W5_UP_DEVELOPING; the W4 card (expanded flat, C) is kept as collapsed history (w4History) with a summary
+//     A / B / C (C as a multiple of A).
+//   - W5 projections from the W4 low via the established Engine 22 Fib engine (microV2/buildMicroW2W3TransitionFibs,
+//     its "projected from" map: W4 low + leg length x ratio, Math.round(v/0.25)*0.25), legs: W3, W1, W1 start -> W3 high.
+//     Levels within 3.00 pts form a cluster. Levels at or above the cap are dropped (W5 shorter than W3).
+//   - W5 minimum: clear the W3 high (below it = possible truncation, flagged); cap: W5 < W3 when W3 < W1.
+//   - Kill rule (transition rules): 10m close below the W4 low -> W4 still extending (C deeper), floor = W1 high.
+//   - Nesting: five waves of this degree make one wave of the parent (Submicro W5 complete = Micro W3 complete):
+//     proposed to the owner only, never auto-confirmed.
+// Earlier evaluations are unchanged (byte-identical).
+export const W5_STAGE = "W5_UP_DEVELOPING";
+export const W5_CLUSTER_POINTS = 3;
+// Owner 12/02 (close-out 21:57 AZ): x W3 0.382 / 0.5 / 0.618 / 0.786, x W1 0.382 / 0.5, 0.382 x (W1 start -> W3 high).
+export const W5_PROJECTIONS = Object.freeze([
+  { basis: "W3", basisLabel: "W3", ratio: 0.382 }, { basis: "W3", basisLabel: "W3", ratio: 0.5 },
+  { basis: "W3", basisLabel: "W3", ratio: 0.618 }, { basis: "W3", basisLabel: "W3", ratio: 0.786 },
+  { basis: "W1", basisLabel: "W1", ratio: 0.382 }, { basis: "W1", basisLabel: "W1", ratio: 0.5 },
+  { basis: "W1_START_TO_W3_HIGH", basisLabel: "W1 start -> W3 high", ratio: 0.382 },
+]);
+const BASIS_KEY = { W3: "w3", W1: "w1", W1_START_TO_W3_HIGH: "w13" };
+export function buildW5ProjectionLevelsV1({ w4Low, lengths = {}, cap = null, projections = W5_PROJECTIONS } = {}) {
+  if (!(typeof w4Low === "number" && Number.isFinite(w4Low) && w4Low > 0)) return null;
+  const out = [];
+  for (const p of projections) {
+    const len = lengths[p.basis];
+    if (!(typeof len === "number" && Number.isFinite(len) && len > 0)) return null;
+    // Engine map "W2 low + W1 length x ratio" with the leg laid from the W4 low (origin = W4 low, W1 = W4 low + leg).
+    const fibs = buildMicroW2W3TransitionFibs({
+      canonicalState: { activeWave: "W3", countId: `ownerNov29.w5Projection.${p.basis}`, origin: { price: w4Low },
+        waves: { W1: { lockedAnchor: w4Low + len }, W2: { lockedAnchor: w4Low, lifecycle: "COMPLETE" }, W3: { lifecycle: "DEVELOPING" } } },
+    });
+    if (!fibs.available) return null;
+    const l = fibs.w3Up.levels.find(x => Number(x.label) === p.ratio);
+    // The engine's extension table has no 0.786: same formula and rounding (Math.round(v/0.25)*0.25), as A15 did for 0.9.
+    const price = l ? l.price : tick(w4Low + len * p.ratio);
+    out.push({ key: BASIS_KEY[p.basis] + "e" + String(Math.round(p.ratio * 1000)).padStart(4, "0"), ratio: p.ratio, label: p.ratio.toFixed(3),
+      price, basis: p.basis, basisLabel: p.basisLabel, basisLength: len, ...(l ? {} : { fibEngineRatio: false }), status: "WATCH", provisional: true,
+      touchEvidenceAvailable: false, touchEvidenceType: null, levelType: "W5_UP_PROJECTION_FROM_W4_LOW", notWaveEnding: true });
+  }
+  return out.filter(l => !(typeof cap === "number" && l.price >= cap)).sort((a, b) => a.price - b.price || a.key.localeCompare(b.key));
+}
+// Clusters: consecutive levels (by price) within W5_CLUSTER_POINTS of each other.
+export function w5TargetClustersV1(levels) {
+  const ls = [...(levels ?? [])].sort((a, b) => a.price - b.price), groups = [];
+  for (const l of ls) {
+    const g = groups[groups.length - 1];
+    if (g && l.price - g[g.length - 1].price <= W5_CLUSTER_POINTS + 1e-9) g.push(l); else groups.push([l]);
+  }
+  return groups.filter(g => g.length > 1).map(g => ({ prices: g.map(l => l.price), keys: g.map(l => l.key), low: g[0].price, high: g[g.length - 1].price,
+    width: tick(g[g.length - 1].price - g[0].price), label: `W5 target cluster ${g.map(l => l.price.toFixed(2)).join(" / ")}` }));
+}
+const withW4Low = (w, lowAnchor, t) => {
+  const from = Date.parse(lowAnchor?.publishFromUtc);
+  if (!lowAnchor || !Number.isFinite(from) || t < from || w?.stage !== W4_STAGE || !w.w3High || !w.w4BHigh || !w.w4FirstLow) return w;
+  const f = x => x.toFixed(2);
+  const lo = lowAnchor.price, hi = w.w3High.price, b = w.w4BHigh.price, aLow = w.w4FirstLow.price, w1High = w.w1?.high?.price, w1Low = w.w1?.low?.price;
+  const w3Len = w.w3?.length, w1Len = w.w1?.length;
+  // Fail closed (hard rules): the low must sit below B and above the W1 high; W3 not the shortest. Owner-labelled DIAGONAL
+  // (recount 12/03): W4 may overlap W1 but must stay above the W2 low.
+  const diagonal = lowAnchor.waveStructure === "DIAGONAL";
+  const w2LowPx = w.w2Low?.price;
+  const noOverlap = typeof w1High === "number" && lo > w1High;
+  const diagOk = diagonal && typeof w2LowPx === "number" && lo > w2LowPx;
+  if (!(lo < b && (noOverlap || diagOk) && w3Len > 0 && w1Len > 0 && typeof w1Low === "number" && hi > w1Low)) return w;
+  const kill = typeof lowAnchor.w5KillCloseBelow === "number" ? lowAnchor.w5KillCloseBelow : lo;
+  const met = lowAnchor.w5MinimumMet && typeof lowAnchor.w5MinimumMet.high === "number" && lowAnchor.w5MinimumMet.high > hi ? lowAnchor.w5MinimumMet : null;
+  const cap = w3Len < w1Len ? tick(lo + w3Len) : null;
+  const levels = buildW5ProjectionLevelsV1({ w4Low: lo, lengths: { W3: w3Len, W1: w1Len, W1_START_TO_W3_HIGH: tick(hi - w1Low) }, cap });
+  if (!levels || !levels.length) return w;
+  const aLen = tick(hi - aLow), cLen = tick(b - lo), cRatio = Math.round((cLen / aLen) * 100) / 100;
+  const md = typeof lowAnchor.dateAz === "string" ? `${lowAnchor.dateAz.slice(5, 7)}/${lowAnchor.dateAz.slice(8, 10)}` : "";
+  const D = w.degree.toUpperCase();
+  const pattern = w.w4Pattern ?? lowAnchor.correctionType ?? null;
+  const patternName = PATTERN_NAME[pattern] ?? pattern ?? "CORRECTION";
+  const parentLabel = typeof w.parentLabel === "string" ? w.parentLabel : null;
+  const { noExecution, noPermissionCreated, ...w4Card } = w;
+  return {
+    degree: w.degree, activeWave: "W5", direction: "UP", stage: W5_STAGE,
+    headline: `${D} W5 UP — W4 COMPLETE AT ${f(lo)} (OWNER ${md})${diagonal ? " — DIAGONAL" : ""}`,
+    ...(diagonal ? { waveStructure: "DIAGONAL", diagonalNote: `Owner keeps the 5-wave label: DIAGONAL, W4 overlaps W1 (W1-overlap rule does not apply; W4 stays above the W2 low ${f(w2LowPx)})` } : {}),
+    parentDegree: w.parentDegree ?? null, parentWave: w.parentWave ?? null,
+    ...(w.parentLabel !== undefined ? { parentLabel: w.parentLabel, parentConfirmed: w.parentConfirmed === true } : {}),
+    w1: w.w1,
+    w2Low: w.w2Low, w2CompletionConfirmed: true,
+    w3High: w.w3High, w3CompletionConfirmed: true, w3: w.w3,
+    w4Low: { ...point(lowAnchor), ownerDecisionDate: lowAnchor.decisionDate ?? null }, w4CompletionConfirmed: true, w4CompletedOwnerDecisionDate: lowAnchor.decisionDate ?? null,
+    w4: {
+      pattern, collapsed: true,
+      a: { start: hi, end: aLow, length: aLen },
+      b: { price: b, percentOfA: w.w4BHigh.percentOfA ?? null, priceToConfirm: w.w4BHigh.priceToConfirm === true, ownerSaidPrice: w.w4BHigh.ownerSaidPrice ?? null },
+      c: { start: b, end: lo, length: cLen, ratioOfA: cRatio },
+      label: `W4 ${patternName.toLowerCase()} (history): A ${f(hi)} -> ${f(aLow)}, B ${f(b)}, C -> ${f(lo)} (${cRatio.toFixed(2)} x A)`,
+    },
+    fibMethod: "W5_UP_W4_LOW_PLUS_LEG_LENGTH_TIMES_RATIO", fibSource: "engine22.microW2W3TransitionFibs.v1",
+    levels,
+    targetClusters: w5TargetClustersV1(levels),
+    fibMaps: { w5ProjectionDeveloping: "levels", w4History: "w4History", fromUtc: lowAnchor.publishFromUtc },
+    minimum: { above: hi, rule: "W5_TRUNCATION_MINIMUM", status: met ? "CLEARED" : "NOT_CLEARED",
+      label: `W5 must clear the W3 high ${f(hi)}; below it = possible truncation`,
+      ...(met ? { clearedBy: { source: "OWNER_RECORDED_FEED", high: met.high, highTimeAz: met.highTimeAz ?? null, close: met.close ?? null, closeTimeAz: met.closeTimeAz ?? null } } : {}) },
+    truncationFlag: { flag: "POSSIBLE_TRUNCATION", active: !met, label: `W5 below the W3 high ${f(hi)}: possible truncation` },
+    cap: cap === null ? null : { below: cap, rule: "W5_SHORTER_THAN_W3", status: "OK",
+      label: `W5 shorter than W3 ${f(w3Len)}: below ${f(cap)} (W3 cannot be the shortest wave)` },
+    w5MaxLength: cap === null ? null : w3Len,
+    ruleNote: cap === null ? null : `W5 must be shorter than ${f(w3Len)} because W3 may not be the shortest wave (W3 ${f(w3Len)} < W1 ${f(w1Len)})`,
+    killRule: { rule: `10m close below ${f(kill)}`, price: kill, alternate: diagonal ? "C still extending: no floor, owner recounts" : `W4 still extending (C deeper), floor ${f(w1High)}`,
+      armedFromUtc: lowAnchor.publishFromUtc },
+    hardFloor: diagonal ? null : { price: w1High, label: "W1 high: floor for the alternate (W4 C deeper must not close below)", rule: "W4_MUST_NOT_OVERLAP_W1" },
+    structuralReference: kill, structuralReferenceLabel: kill === lo ? "W4 low: W5 count invalid on a 10m close below" : `Actual low ${f(kill)} (under the owner W4 low ${f(lo)}): W5 count invalid on a 10m close below`,
+    earlyWarning: null, earlyWarningLabel: null,
+    innerWaveRule: "W5 subdivides into 5 waves (inner 1-2-3-4-5 from closed 10m bars)",
+    nesting: { rule: "FIVE_SUBMICRO_WAVES_MAKE_ONE_MICRO_WAVE", parentLabel, status: "WAITING_FOR_W5_END",
+      label: `When ${D} W5 completes, ${parentLabel ?? "the parent wave"} is complete: proposed to the owner only, never auto-confirmed` },
+    next: { status: "AWAITING_W5_END", label: `${D} W5 end -> ${parentLabel ?? "parent wave"} complete (owner confirms)`, levels: [] },
+    w4History: { ...w4Card, collapsed: true, historyLabel: `W4 ${patternName.toLowerCase()} (history): ${f(hi)} -> ${f(lo)}` },
+    completionConfirmed: false, publishFromUtc: lowAnchor.publishFromUtc,
+    supersedes: { stage: W4_STAGE, rules: "W4 kill rules (overlap, flat invalid) replaced by the W5 kill rule at publish" },
+    source: lowAnchor.sourceId,
+    noExecution: true, noPermissionCreated: true,
+  };
+};
 const point = (a) => ({ price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, ...(a.cardNote ? { note: a.cardNote } : {}) });
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
@@ -360,20 +483,22 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
     anchorSource: anchors.source, anchorSourceErrors: anchors.errors,
     // Micro: until 18:31Z the 11/29 count (W1 6982.75 -> 7340.50); from the owner degree mapping
     // (12/01 18:31Z) W1 6899 -> 7314.25, W2 6982.75, W3 UP. Values come from cardAnchorsAt(t).
-    micro: withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
+    micro: withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "micro", parent: { degree: "minor", wave: "W3" },
       low: point(card["micro.w1.low"]), high: point(card["micro.w1.high"]),
       source: card["micro.w1.low"].sourceId,
-    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t), card["micro.w4.first.low"], t), card["micro.w4.b.high"], t),
+    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t), card["micro.w4.first.low"], t), card["micro.w4.b.high"], t), card["micro.w4.low"], t),
     // Submicro W1 7005.25 -> 7340.50 (owner notes 11/29); W2 7223.50 from 17:54Z, inside Micro W3 from 18:31Z.
     // A14: Submicro W3 high 7428.25 from 2026-12-02T00:00Z -> W4 DOWN developing.
     // A15: Submicro W4 first low 7380.50 from 2026-12-02T11:55Z -> dual scenario block on the W4 card.
     // A16: Submicro W4 wave B high 7438.25 from 2026-12-02T17:25Z -> owner scenario 1, expanded flat, C down.
-    submicro: withSequence(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
+    // W5 UP: Submicro W4 low 7376.00 from 2026-12-03T03:49Z (owner 12/02 20:49 / 21:57 AZ) -> W4 complete, W5 up;
+    //        owner recount 7318.00 (DIAGONAL) from 2026-12-03T18:33Z.
+    submicro: withSequence(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "submicro", parent: { degree: "micro", wave: "W2" },
       low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
       source: card["submicro.w1.low"].sourceId,
-    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.w4.b.high"], t), card["submicro.sequence.origin"], t),
+    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.w4.b.high"], t), card["submicro.w4.low"], t), card["submicro.sequence.origin"], t),
     noExecution: true, noPermissionCreated: true, noWaveTransition: true, engine6ApprovalUnchanged: true,
   };
 }

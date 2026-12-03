@@ -38,6 +38,17 @@ const approvedDoc = (coefficient = 61.25) => {
   return d;
 };
 const APPROVED = load(approvedDoc());
+// The flat-invalid kill rule and the W4 card shape (tests below) are the Submicro count before the owner W4 low
+// 7375.50 (W5 UP, from 2026-12-03T03:49Z). Those tests read the file without that anchor (as at this PR's merge).
+const preW5 = d => {
+  d.anchors = d.anchors.filter(a => a.cardRole !== "submicro.w4.low");
+  d.transitionRules = d.transitionRules.filter(r => !r.id.startsWith("submicro-w5-"));
+  const ov = d.transitionRules.find(r => r.id === "submicro-w4-overlap-20261202");
+  ov.state = "CURRENT"; for (const k of ["decidedOn", "decidedAtUtc", "decisionSource", "rejectedTransitionId", "resolution"]) delete ov[k];
+  return d;
+};
+const PRE_W5 = load(preW5(clone(fileDoc)));
+const APPROVED_PRE_W5 = load(preW5(approvedDoc()));
 
 const ms = iso => Date.parse(iso);
 const BEFORE = ms("2026-12-02T20:00:00Z");          // today, ESZ6 everywhere
@@ -188,10 +199,10 @@ test("kill rule across the switch: ESH7 bars never fire the ESZ6 7457.75 flat-in
   const t = FEED_ROLLED;
   const esh7 = bars10m(t, 12, 7410 + SPREAD);
   // Control: the pre-PR wiring compares ESH7 closes with the ESZ6 level and fires a false kill.
-  const raw = legacy(t, {bars: esh7, price: 7410 + SPREAD});
+  const raw = legacy(t, {bars: esh7, price: 7410 + SPREAD, anchors: PRE_W5});
   assert.equal(raw.ownerNov29LowerDegree.submicro.transitionState, "PROPOSED_PENDING_OWNER");
   // Guarded: no comparison, the count stays CURRENT, flagged CONTRACT_MISMATCH.
-  const {guard, w} = pipeline(t, {bars: esh7, price: 7410 + SPREAD});
+  const {guard, w} = pipeline(t, {bars: esh7, price: 7410 + SPREAD, anchors: PRE_W5});
   assert.equal(guard.status, CONTRACT_MISMATCH);
   const s = w.ownerNov29LowerDegree.submicro;
   assert.equal(s.transitionState, "CURRENT");
@@ -201,12 +212,12 @@ test("kill rule across the switch: ESH7 bars never fire the ESZ6 7457.75 flat-in
   assert.equal(w.ownerContractGuard.barContract, "ESH7");
   // Same rule on ESZ6 bars before the roll still fires (the guard only blocks cross-contract comparisons).
   const breakEsz6 = bars10m(AFTER_SWITCH, 3, 7460);
-  const fired = pipeline(AFTER_SWITCH, {bars: breakEsz6, price: 7460});
+  const fired = pipeline(AFTER_SWITCH, {bars: breakEsz6, price: 7460, anchors: PRE_W5});
   assert.equal(fired.guard.status, "OK");
   assert.equal(fired.w.ownerNov29LowerDegree.submicro.transitionState, "PROPOSED_PENDING_OWNER");
-  assert.deepEqual(stripRoll(fired.w.ownerTransitions), stripRoll(legacy(AFTER_SWITCH, {bars: breakEsz6, price: 7460}).ownerTransitions));
+  assert.deepEqual(stripRoll(fired.w.ownerTransitions), stripRoll(legacy(AFTER_SWITCH, {bars: breakEsz6, price: 7460, anchors: PRE_W5}).ownerTransitions));
   // The reverse: ESH7 owner levels with ESZ6 bars are never compared either.
-  const d3 = clone(fileDoc); for (const a of d3.anchors) a.sourceContract = "ESH7"; for (const x of d3.transitionRules) x.sourceContract = "ESH7";
+  const d3 = preW5(clone(fileDoc)); for (const a of d3.anchors) a.sourceContract = "ESH7"; for (const x of d3.transitionRules) x.sourceContract = "ESH7";
   const rev = pipeline(AFTER_SWITCH, {bars: breakEsz6, price: 7460, anchors: load(d3)});
   assert.equal(rev.guard.status, CONTRACT_MISMATCH);
   assert.equal(rev.w.ownerNov29LowerDegree.submicro.transitionState, "CURRENT");
@@ -263,8 +274,8 @@ test("after the switch, translation OFF (pending owner): roll label on the cards
 });
 
 test("after the switch, owner-approved translation: 'translated from ESZ6 by +61.25' on Micro/Submicro only; originals kept", () => {
-  const {w} = pipeline(FEED_ROLLED, {bars: bars10m(FEED_ROLLED, 6, 7472), price: 7472, anchors: APPROVED});
-  const plain = pipeline(FEED_ROLLED, {bars: bars10m(FEED_ROLLED, 6, 7472), price: 7472}).w;
+  const {w} = pipeline(FEED_ROLLED, {bars: bars10m(FEED_ROLLED, 6, 7472), price: 7472, anchors: APPROVED_PRE_W5});
+  const plain = pipeline(FEED_ROLLED, {bars: bars10m(FEED_ROLLED, 6, 7472), price: 7472, anchors: PRE_W5}).w;
   const s = w.ownerNov29LowerDegree.submicro;
   assert.equal(s.contractRoll.status, "TRANSLATED");
   assert.equal(s.contractRoll.label, "translated from ESZ6 by +61.25");

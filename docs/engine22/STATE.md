@@ -41,3 +41,4 @@
 ## Blockers / waiting on owner
 - Merge OK for the PRs above.
 - Historical bars for backtesting: Replay snapshots omit raw bars. A1 tests use synthetic fixtures; historical evaluation will need the Engine 2C research archive (read-only, owner OK to run).
+| W5 | Submicro W5 UP — DIAGONAL (owner 12/02 20:49 / 21:57 AZ, recount 12/03 11:33 AZ): role `submicro.w4.low` slices 7376.00 (`submicro-w4-low-7376`, 03:49Z-18:33Z, SUPERSEDED, its kill fired 09:50Z and is confirmed) then 7318.00 @ 05:15 AZ (`submicro-w4-low`, DIAGONAL, from 18:33Z); overlap proposal resolved by owner (diagonal accepted); card `W5_UP_DEVELOPING` (C 2.52 × A; fibs 7396.25 / 7420.50 / 7444.50 / 7446.00 / 7479.00 / 7479.50 / 7485.75; W3 high cleared; cap 7522.75); kill `submicro-w5-below-7315-50-20261203` (no floor, owner recounts); inner 1-2-3-4-5 + W5-end / Micro W3 nesting proposal (owner only); Sheet rows 37-39 | engine22-wave-reader | PR #538 + FE #271 open |
