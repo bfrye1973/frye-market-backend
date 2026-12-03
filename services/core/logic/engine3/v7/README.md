@@ -226,3 +226,15 @@ counted the same move several times) and the v5 departure / travel lifecycle tha
   lifts an A midline call to A++ when Engine 22 knows the wave end.
 - Interpretations to confirm: "tested" = a DEFENDED midline test (a break-through is not a test); the 2nd seller candle
   of the A path is the existing rule 25 entry timing; GO still needs the rule 12 2-cycle hold.
+- Sentinel #536 fixes:
+  1. Publish time (no replay lookahead): `decision.js : normalizeEngine22Submicro` marks each wave end
+     `publishTimeKnown` / `knownAtSource`. A wave end with no Engine 22 publish time (only "first seen by v7") is kept
+     for display, flagged `WAVE_END_UNKNOWN_PUBLISH_TIME`, and never gives the A++ GO, the rule 13 raise, or a rule 17
+     trend raise derived from it (`gradeFromWaveEnd: false`). Only a real publish / known-at time <= now does
+     (`waveEndUsableForGrade`). Note: the live card's `w4BHigh` carries no `publishFromUtc` today, so live A++ GO from the
+     in-process card stays off until Engine 22 publishes that time.
+  2. Corrective only: `isCorrectiveWaveEnd` (config `decision.engine22CorrectiveWaveEndLabels` = B, C, 2, 4; labels
+     normalized, e.g. "(b)", "W4"). An impulse end (1, 3, 5) or a missing label gives no A++ GO and no wave-end raise.
+     The next direction must be published (no guess from the side of the midline).
+  3. Rule 1 same-cycle order: a held 10m close (confirmed by the 2nd 10m close) and a rejection first seen in one cycle
+     are ordered by bar close time; the earlier wins, a tie = the rejection.

@@ -399,19 +399,18 @@ test("fib siren: mirror for shorts; Engine 22 unavailable = OFF + health flag; n
   const invalid = R.cardWaveStrategy(); invalid.currentWavelength.ownerNov29LowerDegree.submicro.ownerCountStatus = "INVALIDATED";
   assert.equal(buildFibSiren({ fib: normalizeEngine22Fib({ engine22WaveStrategy: invalid, now: CARD_T }), zones: [zoneGeometry(R.CARD_ZONE)], price: 7379, now: CARD_T }).reason, "ENGINE22_COUNT_INVALID");
   // In the pipeline: the fib siren is published and never changes a direction, grade or entry.
-  // R3: the Submicro wave end now feeds rule 2 (A++ GO), so both runs get the same Submicro read (as live: B not
-  // known) and differ ONLY in the fib card. (Tonight's card would otherwise show its B to a morning replay.)
-  const sub = (now) => F.case001Engine22NoBHigh(now);
-  const base = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22Submicro: sub(now) }) }).outs;
-  const card = R.cardWaveStrategy();
-  const withFib = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22WaveStrategy: card, engine22Submicro: sub(now) }) }).outs;
+  // Sentinel #536 finding 1: tonight's card (B with no publish time) fed to a morning replay no longer shows its B
+  // to the grade or to the A++ GO, so the plain card is used again (no workaround).
+  const base = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW } }).outs;
+  const withFib = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: { engine22WaveStrategy: R.cardWaveStrategy() } }).outs;
   assert.deepEqual(withFib.map((o) => [o.direction, o.entryOk]), base.map((o) => [o.direction, o.entryOk]));
   assert.ok(withFib.every((o) => o.fibSiren && o.fibSiren.notACall === true));
   assert.ok(withFib.some((o) => o.fibSiren.state !== "OFF"), "the card is read in-process from the wave strategy");
 });
 
 test("rule 13 at the C end: inside the fib-siren band (count alive) the grading trend is the NEXT wave: LONG at 7,377.5-7,380.5 with buyers winning is graded UP, a SHORT down; elsewhere in C the C leg's direction stays", () => {
-  const card = R.cardWaveStrategy();
+  // Sentinel #536 finding 1: the C-leg trend grades only when the B has a real publish time (10:25 AZ).
+  const card = R.cardWaveStrategy({ bPublishFromUtc: R.CARD_B_PUBLISHED_UTC });
   const zone = zoneGeometry(R.CARD_ZONE);
   const e22 = normalizeEngine22Submicro({ engine22WaveStrategy: card, now: CARD_T });
   // Sentinel #519 finding 7: the owner-marked B (06:30) does not age out at 6 h: at 19:00 AZ the card still
@@ -573,7 +572,8 @@ test("Sentinel #519 re-review 1: once the wave is C (owner B live), a SHORT in t
   const G2 = zoneGeometry({ low: 7400, high: 7420 });
   for (const hh of ["12:00", "19:00"]) {
     const T2 = Date.parse(`2026-12-02T${hh}:00-07:00`);
-    const e22 = normalizeEngine22Submicro({ engine22WaveStrategy: R.cardWaveStrategy(), now: T2 });
+    // Sentinel #536 finding 1: "owner B live" = a B with a real publish time (10:25 AZ), not first seen by v7.
+    const e22 = normalizeEngine22Submicro({ engine22WaveStrategy: R.cardWaveStrategy({ bPublishFromUtc: R.CARD_B_PUBLISHED_UTC }), now: T2 });
     const run = (dir, fibTurn = null) => {
       const c = { direction: dir, path: "C", subtype: "REPEATED_DEFENSE", tf: "10m", level: "MIDLINE", anchor: 7411, facts: [{ id: "f" }], latestEvidenceCloseMs: T2 - M, earliestEvidenceCloseMs: T2 - M };
       const a = (p, t) => ({ prior: p, visit: { active: true, visitId: "V", startedAtMs: T2 - 30 * M, approachSide: "ABOVE", newBarCloseMs: t }, location: { zone: G2, price: 7409, position: "BOTTOM_HALF", priceInZoneOrBand: true, engine26WatchSide: "NEUTRAL" }, zone: { defense: {} },

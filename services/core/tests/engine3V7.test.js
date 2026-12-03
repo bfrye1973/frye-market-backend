@@ -426,7 +426,11 @@ test("rule 13: Engine 22 raises the grade on a wave end at the zone, lowers a ca
     return r;
   };
   assert.equal(go(null).grade, "A");
-  assert.equal(go({ available: true, phase: "CORRECTION", expectedNextDirection: "UP", waveEnd: { price: 7002, wave: "B" } }).grade, "A++");
+  // Sentinel #536: the raise needs a real publish time <= now and a corrective wave end.
+  const pubB = { price: 7002, wave: "B", atMs: T - 60 * M, publishTimeKnown: true };
+  assert.equal(go({ available: true, phase: "CORRECTION", expectedNextDirection: "UP", waveEnd: pubB }).grade, "A++");
+  assert.equal(go({ available: true, phase: "CORRECTION", expectedNextDirection: "UP", waveEnd: { ...pubB, publishTimeKnown: false } }).grade, "A", "unknown publish time: no raise");
+  assert.equal(go({ available: true, phase: "CORRECTION", expectedNextDirection: "UP", waveEnd: { price: 7002, wave: "B" } }).grade, "A", "no publish time at all: no raise");
   assert.equal(go({ available: true, phase: "CORRECTION", waveDirection: "UP", waveEnd: null }).grade, "B");
   const none = go({ available: true, phase: "CORRECTION", expectedNextDirection: "UP", waveEnd: { price: 7002, wave: "B" } }, "NONE");
   assert.equal(none.direction, "NEUTRAL", "Engine 22 never calls alone");

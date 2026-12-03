@@ -159,6 +159,9 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     engine22MayLowerGrade: true,   // rule 13
     engine22MaxAgeMs: 15 * MIN,
     engine22WaveEndMaxAgeMs: 6 * 60 * MIN, // a wave end older than this is history for the "wave end at the zone" raise
+    // R3 rule 2 (owner): A++ only at the END of a corrective wave (B, C, 2, 4). Labels are normalized
+    // (case, brackets and a leading W dropped: "(b)" -> B, "W4" -> 4). Sentinel #536 finding 2.
+    engine22CorrectiveWaveEndLabels: Object.freeze(["B", "C", "2", "4"]),
     ownerWavePointsNoAge: true,    // an owner-marked wave point (B) keeps the trend / label until the count changes or is killed
     shortMidlineMirror: true,      // short-side A++ (research flag)
     watchMinTests: 2,              // rule 24: WATCH at 2 rejections (Case 001 / P1)
@@ -300,6 +303,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "decision.engine22MayLowerGrade": "OWNER_OPEN",
   "decision.engine22MaxAgeMs": "PRE_REGISTERED",
   "decision.engine22WaveEndMaxAgeMs": "PRE_REGISTERED",
+  "decision.engine22CorrectiveWaveEndLabels": "OWNER_LOCKED",
   "decision.ownerWavePointsNoAge": "OWNER_OPEN",
   "decision.shortMidlineMirror": "OWNER_OPEN",
   "decision.watchMinTests": "PRE_REGISTERED",

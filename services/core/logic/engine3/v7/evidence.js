@@ -29,6 +29,7 @@
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 import { readStructure, readLadder } from "./structure.js";
+import { waveEndUsableForGrade } from "./decision.js";
 
 const round = (x) => (Number.isFinite(x) ? Math.round(x * 1e6) / 1e6 : null);
 const SIDE = { LONG: "BUYERS", SHORT: "SELLERS" };
@@ -421,9 +422,12 @@ export function buildEvidence({
     // midline, and price confirms: a completed midline test defended by this side from its own side, no completed
     // 5m close beyond the band since, price on the defenders' side. GO on that FIRST rejection (no 3 defences).
     // Engine 22 alone never calls: no defended test = no candidate.
+    // Sentinel #536: the wave end needs a real publish time <= now (a first-seen time is not one: replay lookahead)
+    // and must end a CORRECTIVE wave (B, C, 2, 4). The next direction must be published (never guessed from the
+    // side of the midline the wave end is on).
     const we = engine22?.available ? engine22.waveEnd : null;
-    if (we && Number.isFinite(we.price) && Number.isFinite(we.atMs) && we.atMs <= now && !midlineChop && !midline.contested) {
-      const nd = engine22.expectedNextDirection === "DOWN" ? "SHORT" : engine22.expectedNextDirection === "UP" ? "LONG" : we.price > g.midline ? "SHORT" : "LONG";
+    if (we && Number.isFinite(we.price) && waveEndUsableForGrade(we, now, config) && !midlineChop && !midline.contested) {
+      const nd = engine22.expectedNextDirection === "DOWN" ? "SHORT" : engine22.expectedNextDirection === "UP" ? "LONG" : null;
       if (nd === dir && Math.abs(we.price - g.midline) <= cfg.waveEndNearMidlinePctOfWidth * g.width) {
         const hb = zc.midlineHoldBandPts;
         const ts = (zone?.tests ?? []).filter((x) => x.level === "MIDLINE" && x.defended && x.winner === SIDE[dir] && x.fromSide === (L ? "ABOVE" : "BELOW") &&

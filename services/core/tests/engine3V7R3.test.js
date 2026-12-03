@@ -9,7 +9,8 @@ import assert from "node:assert/strict";
 
 import * as F from "./engine3V7.fixtures.js";
 import * as X from "./engine3V7R2.fixtures.js";
-import { decide } from "../logic/engine3/v7/decision.js";
+import * as R from "./engine3V7R1.fixtures.js";
+import { decide, normalizeEngine22Submicro, isCorrectiveWaveEnd } from "../logic/engine3/v7/decision.js";
 import { zoneGeometry } from "../logic/engine3/v7/location.js";
 
 const { az, M } = F;
@@ -92,4 +93,95 @@ test("R3 rule 1: a 10m close beyond the midline band that the next 10m bar holds
   // Without the held 10m close: the same rejection = NEUTRAL.
   const cut = step(r.state, T + 33 * M, 7019, rej, [b10(T + 22 * M, 7019)]);
   assert.equal(cut.direction, "NEUTRAL"); assert.ok(cut.reasonCodes.includes("FIRST_MIDLINE_REJECTION_R3"));
+});
+
+// ------------------------------------------------------------ Sentinel #536 fixes
+// Finding 1: a replay fed a LATER Engine 22 card (tonight's card: B 06:30, owner entered it 10:25, no publish time)
+// must not see the B before it was published. A++ GO needs a real publish / known-at time <= the evaluation time.
+const CARD = (pub) => { const c = R.cardWaveStrategy(pub ? { bPublishFromUtc: pub } : {}); return () => ({ engine22WaveStrategy: c }); };
+const noGo = (outs) => outs.every((o) => o.grade !== "A++" && o.subtype !== "WAVE_END_REJECTION" &&
+  !o.evidence.candidates.SHORT.some((c) => c.subtype === "WAVE_END_REJECTION"));
+
+test("Sentinel #536-1: replay with a later card and NO publish time on the B: no A++ GO, no grade raise, flagged unknown publish time; SHORT stays A at 07:00-07:10", () => {
+  for (const [label, outs] of runs({ e22: CARD(null) })) {
+    assert.ok(noGo(outs), `${label}: no A++ from a B with no publish time`);
+    const s = outs.find((o) => o.direction === "SHORT");
+    assert.ok(s && s.hhmm >= "07:00" && s.hhmm <= "07:10", `${label}: SHORT ${s?.hhmm}`);
+    assert.equal(s.grade, "A", label);
+    assert.ok(s.engine22.flags.includes("WAVE_END_UNKNOWN_PUBLISH_TIME"), `${label}: flagged`);
+    assert.ok(s.grading.notes.some((n) => /unknown publish time/.test(n)), `${label}: ${s.grading.notes}`);
+  }
+});
+
+test("Sentinel #536-1: replay with the card's B published AFTER the bars (10:25 AZ): nothing known yet, no A++", () => {
+  for (const [label, outs] of runs({ e22: CARD(R.CARD_B_PUBLISHED_UTC) })) {
+    assert.ok(noGo(outs), label);
+    assert.ok(outs.every((o) => o.engine22.waveEnd === null), `${label}: B not known before its publish time`);
+    assert.equal(outs.find((o) => o.direction === "SHORT")?.grade, "A", label);
+  }
+});
+
+test("Sentinel #536-1: the card's B published BEFORE the rejection (06:40 AZ): A++ GO allowed on the first confirmed rejection", () => {
+  for (const [label, outs] of runs({ e22: CARD("2026-12-02T13:40:00Z") })) {
+    const go = outs.find((o) => o.direction === "SHORT");
+    assert.ok(go && go.hhmm >= "06:41" && go.hhmm <= "06:59", `${label}: GO ${go?.hhmm}`);
+    assert.equal(go.grade, "A++", label); assert.equal(go.subtype, "WAVE_END_REJECTION", label);
+    assert.equal(go.engine22.waveEnd.publishTimeKnown, true); assert.deepEqual(go.engine22.flags, []);
+  }
+});
+
+test("Sentinel #536-1: normalizer: no publish time = kept for display, publishTimeKnown false + flag; a publish time after now = unknown; before now = known", () => {
+  const now = Date.parse("2026-12-02T14:00:00Z"); // 07:00 AZ
+  const none = normalizeEngine22Submicro({ engine22WaveStrategy: R.cardWaveStrategy(), now });
+  assert.equal(none.waveEnd.publishTimeKnown, false); assert.equal(none.waveEnd.knownAtSource, "UNKNOWN_PUBLISH_TIME");
+  assert.ok(none.flags.includes("WAVE_END_UNKNOWN_PUBLISH_TIME")); assert.equal(none.gradeFromWaveEnd, false);
+  const after = normalizeEngine22Submicro({ engine22WaveStrategy: R.cardWaveStrategy({ bPublishFromUtc: R.CARD_B_PUBLISHED_UTC }), now });
+  assert.equal(after.waveEnd, null); assert.equal(after.trendDirection, null);
+  const before = normalizeEngine22Submicro({ engine22WaveStrategy: R.cardWaveStrategy({ bPublishFromUtc: "2026-12-02T13:40:00Z" }), now });
+  assert.equal(before.waveEnd.publishTimeKnown, true); assert.equal(before.gradeFromWaveEnd, true); assert.deepEqual(before.flags, []);
+  const n = normalizeEngine22Submicro({ engine22Submicro: { asOfMs: now, phase: "CORRECTION", expectedNextDirection: "DOWN", waveEnd: { price: 7438, wave: "B", atMs: now - M, publishTimeKnown: false } }, now });
+  assert.equal(n.waveEnd.publishTimeKnown, false); assert.ok(n.flags.includes("WAVE_END_UNKNOWN_PUBLISH_TIME"));
+});
+
+// Finding 2: only the end of a CORRECTIVE wave (B, C, 2, 4) gives A++; an impulse-wave end (3, 5) does not.
+test("Sentinel #536-2: an impulse-wave end (3 / 5) at the midline gives no A++ GO and no raise; corrective labels as Engine 22 publishes them do", () => {
+  for (const w of ["B", "b", "(b)", "C", "2", "4", "W2", "W4", "w4"]) assert.equal(isCorrectiveWaveEnd(w), true, w);
+  for (const w of ["3", "5", "W3", "W5", "1", "A", "", null]) assert.equal(isCorrectiveWaveEnd(w), false, String(w));
+  for (const wave of ["3", "5", "W5"]) {
+    const e22 = (k, now) => { const e = F.case001Engine22(now); return { engine22Submicro: e.waveEnd ? { ...e, waveEnd: { ...e.waveEnd, wave } } : e }; };
+    for (const [label, outs] of runs({ e22 })) {
+      // The wave end itself gives nothing: no WAVE_END_REJECTION candidate / call, no "wave end at the zone" raise.
+      // (Engine 22's own published trend still grades by rule 17; that is not the wave end.)
+      assert.ok(outs.every((o) => o.subtype !== "WAVE_END_REJECTION" && !o.evidence.candidates.SHORT.some((c) => c.subtype === "WAVE_END_REJECTION")), `${label} wave ${wave}: no A++ GO`);
+      assert.ok(outs.every((o) => !o.grading.notes.some((n) => /end at the zone raises/.test(n))), `${label} wave ${wave}: no wave-end raise`);
+      const s = outs.find((o) => o.direction === "SHORT");
+      assert.ok(s && s.hhmm >= "07:00", `${label} wave ${wave}: no early GO ${s?.hhmm}`);
+    }
+  }
+  // No published next direction: never guessed from the side of the midline (no GO).
+  const noDir = (k, now) => { const e = F.case001Engine22(now); return { engine22Submicro: { ...e, expectedNextDirection: null, trendDirection: null, waveDirection: null } }; };
+  for (const [label, outs] of runs({ e22: noDir })) assert.ok(outs.every((o) => o.subtype !== "WAVE_END_REJECTION"), label);
+});
+
+// Finding 3: a held 10m close and a rejection that first appear in the SAME cycle are ordered by bar time.
+test("Sentinel #536-3: rule 1 same-cycle order: the earlier bar wins (rejection before the hold = NEUTRAL; hold before the rejection = kept)", () => {
+  const T = Date.parse("2026-11-03T15:00:00Z");
+  const g = zoneGeometry({ low: 7000, high: 7040 });
+  const visit = { active: true, visitId: "V", startedAtMs: T - 60 * M, approachSide: "BELOW", barsInVisit: 30, firstBarBack: false, newBars: 1, newBarCloseMs: T };
+  const loc = (p) => ({ zone: g, price: p, position: p > 7020 ? "TOP_HALF" : "BOTTOM_HALF", priceInZoneOrBand: true, engine26WatchSide: "NEUTRAL", alarm: "AT_ZONE" });
+  const cand = { direction: "LONG", path: "A", subtype: "NORMAL_DEVELOPMENT", tf: "5m", level: null, anchor: 7008, facts: [], latestEvidenceCloseMs: T, earliestEvidenceCloseMs: T };
+  const ev = { candidates: { LONG: [cand], SHORT: [] }, rule19: { LONG: null, SHORT: null }, blocks: {}, chop: { chop: false } };
+  const b10 = (s, c) => ({ startMs: s, closeTimeMs: s + 10 * M, open: c - 1, high: c + 1, low: c - 2, close: c });
+  const step = (prior, t, price, zone, tens) => decide({ prior, visit: { ...visit, newBarCloseMs: t }, location: loc(price), zone: { defense: {}, ...zone }, evidence: ev, bars5m: [], bars10m: tens, price, now: t + 30000 });
+  let r = step(null, T, 7014, { tests: [] }, []);
+  r = step(r.state, T + M, 7015, { tests: [] }, []);
+  assert.equal(r.direction, "LONG"); assert.equal(r.state.untestedMidline, true);
+  const rejAt = (closeMs) => ({ tests: [{ tf: "5m", level: "MIDLINE", winner: "SELLERS", fromSide: "BELOW", defended: true, barStartMs: closeMs - 5 * M, barCloseMs: closeMs, extreme: 7021 }] });
+  // The hold is confirmed by the 2nd 10m close beyond the band (T+22); both first seen in this one cycle (T+33).
+  const tens = [b10(T + 2 * M, 7023), b10(T + 12 * M, 7024)];
+  const early = step(r.state, T + 33 * M, 7022, rejAt(T + 17 * M), tens); // rejection bar closed before the hold was confirmed
+  assert.equal(early.direction, "NEUTRAL", early.reason); assert.ok(early.reasonCodes.includes("FIRST_MIDLINE_REJECTION_R3"));
+  const late = step(r.state, T + 33 * M, 7022, rejAt(T + 27 * M), tens); // rejection after the hold
+  assert.equal(late.direction, "LONG", late.reason); assert.equal(late.state.untestedMidline, false);
+  // Old check-order behaviour would have kept the call in the first case; it is now ordered by bar time.
 });
