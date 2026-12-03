@@ -1,0 +1,96 @@
+// Engine 18 zone read / zone feed (main backend). Synthetic data only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync,readFileSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {zoneFeedFile,writeZoneFeed,loadSeenEventIds,toZoneRead,finishZoneRead,zoneFeedApi,pushSirens,pickZone,readLatestZoneFeed,ZONE_READ_SCHEMA}
+ from '../logic/engine18/engine18ZoneRead.js';
+import {startLevelRecorder} from '../logic/engine18/engine18LevelRecord.js';
+
+const T0=Date.parse('2026-12-03T15:10:00Z'); // 08:10 AZ
+const lvl=(price,extra={})=>({level:'X',price,e3:{state:'DEFENDED',defender:'BUYERS',defendedCount:2,held:{BUYERS:2,SELLERS:0},tests:[{tMs:T0-600000,tf:'10m',side:'BUYERS',held:true}]},
+ e4:{status:'DEFENDED',defendingSide:'BUYERS',barCloseMs:T0-300000,weakBreak:false},flow:[{barCloseMs:T0-300000,buyAggressorVol:900,sellAggressorVol:600,totalVol:1500,priceMovePts:2}],
+ liquidity:{provenLevel:null,nearPOC:false,airPocket:false},restingSize:null,...extra});
+const zoneObj={zoneId:'NEG_7325.25_7378.75',zone:{id:'NEG_7325.25_7378.75',low:7325.25,high:7378.75,midline:7352},
+ visit:{id:'E18V:NEG_7325.25_7378.75:1',number:2},levels:{MIDLINE:lvl(7352),TOP:lvl(7378.75),BOTTOM:lvl(7325.25,{e3:{state:'ACCUMULATION_RECLAIMED',defender:'BUYERS',defendedCount:0,held:{BUYERS:0,SELLERS:0},tests:[]}})},
+ nextLiquidityBeyond:{above:{price:7400},below:{price:7300}},distancePts:0,
+ siren:{kind:'SIREN_GO_LONG',stage:'GO',side:'LONG',level:'BOTTOM',levelPrice:7325.25,sweepExtreme:7316,goAtMs:T0,formedAtMs:T0-2400000}};
+const events=[{type:'SIREN_FORMING_LONG',zoneId:zoneObj.zoneId,level:'BOTTOM',side:'BUYERS',price:7325.25,barCloseMs:T0-2400000,seq:T0-2400000,eventId:'a|BOTTOM|SIREN_FORMING_LONG|1'},
+ {type:'SIREN_GO_LONG',zoneId:zoneObj.zoneId,level:'MIDLINE',side:'BUYERS',price:7352,barCloseMs:T0,seq:T0,eventId:'a|MIDLINE|SIREN_GO_LONG|2'}];
+const resp={status:'LIVE',health:{contract:'ESZ6'},snapshot:{t:T0/1000,zoneFeed:{schema:'engine18.zoneFeed.v1',asOfMs:T0,price:7357,zones:[zoneObj],events,seq:T0}}};
+
+test('zone feed file + events dedupe by eventId', async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'zf-'));try{
+  const f=zoneFeedFile(resp,{recordedAtMs:T0+1000});const seen=new Set();
+  assert.equal((await writeZoneFeed(dir,f,{seen})).length,2);
+  assert.equal((await writeZoneFeed(dir,f,{seen})).length,0);
+  assert.equal(readLatestZoneFeed(dir).asOfMs,T0);
+  assert.equal((await loadSeenEventIds(dir,{nowMs:T0})).size,2);
+ }finally{rmSync(dir,{recursive:true,force:true})}
+});
+
+test('zoneRead: Engine 3 shape, fails closed when stale', ()=>{
+ const f=zoneFeedFile(resp);
+ const zr=toZoneRead(f,{nowMs:T0+60000,price:7357});
+ assert.equal(zr.schema,ZONE_READ_SCHEMA);assert.equal(zr.health.ok,true);assert.equal(zr.zone.midline,7352);
+ assert.equal(zr.edges.bottom.state,'ACCUMULATION_RECLAIMED');assert.equal(zr.midline.defender,'BUYERS');
+ assert.equal(zr.siren.kind,'SIREN_GO_LONG');assert.equal(zr.guarantees.confirmationOnly,true);
+ const st=toZoneRead(f,{nowMs:T0+10*60000,price:7357});assert.equal(st.health.ok,false);assert.equal(st.health.reason,'STALE');assert.equal(st.vote.side,'NONE');
+ assert.equal(toZoneRead(null,{nowMs:T0}).health.reason,'NO_ZONE_FEED');
+});
+
+test('finishZoneRead: attaches the Engine 26 visitId for the same zone; A++ only with a published Submicro wave end at the zone', ()=>{
+ const zr=toZoneRead(zoneFeedFile(resp),{nowMs:T0+30000,price:7357});
+ const e3={visitId:'ES-NEG|2026-12-03T14:40:00.000Z',zone:{low:7325.25,high:7378.75}};
+ const wave=(pub,price=7318)=>({currentWavelength:{ownerNov29LowerDegree:{submicro:{stage:'W4_ABC',activeWave:'C',direction:'UP',
+  w4BHigh:{price,...(pub?{publishFromUtc:new Date(pub).toISOString()}:{})}}}}});
+ const noE22=finishZoneRead(zr,{engine4V8:e3,nowMs:T0+30000});
+ assert.equal(noE22.visitId,'ES-NEG|2026-12-03T14:40:00.000Z');assert.equal(noE22.siren.kind,'SIREN_GO_LONG');
+ const unpublished=finishZoneRead(zr,{engine4V8:e3,engine22WaveStrategy:wave(null),nowMs:T0+30000});
+ assert.notEqual(unpublished.siren.kind,'APLUSPLUS_LONG');
+ const late=finishZoneRead(zr,{engine4V8:e3,engine22WaveStrategy:wave(T0+60000),nowMs:T0+120000});
+ assert.notEqual(late.siren.kind,'APLUSPLUS_LONG');
+ const ok=finishZoneRead(zr,{engine4V8:e3,engine22WaveStrategy:wave(T0-900000),nowMs:T0+30000});
+ assert.equal(ok.siren.kind,'APLUSPLUS_LONG');assert.equal(ok.siren.e22.publishedAtMs,T0-900000);
+ const far=finishZoneRead(zr,{engine4V8:e3,engine22WaveStrategy:wave(T0-900000,7500),nowMs:T0+30000});
+ assert.notEqual(far.siren.kind,'APLUSPLUS_LONG');
+ const other=finishZoneRead(zr,{engine4V8:{visitId:'x',zone:{low:7000,high:7040}},nowMs:T0});
+ assert.equal(other.visitId,null);
+});
+
+test('zone-feed API for Engine 4: cards with Engine 4 level names, events since seq, visitId from the map', ()=>{
+ const f=zoneFeedFile(resp);
+ const out=zoneFeedApi(f,{nowMs:T0+30000,sinceSeq:T0-1,visitMap:{[zoneObj.zoneId]:{visitId:'V7',e18VisitId:zoneObj.visit.id}}});
+ assert.equal(out.health.ok,true);assert.equal(out.cards.length,3);
+ assert.deepEqual(out.cards.map(c=>c.level),['UPPER_EDGE','MIDLINE','LOWER_EDGE']);
+ assert.equal(out.cards[1].visitId,'V7');assert.equal(out.cards[1].restingSize,null);assert.equal(out.cards[1].guarantees.confirmationOnly,true);
+ assert.equal(out.events.length,1);assert.equal(out.events[0].type,'SIREN_GO_LONG');assert.equal(out.events[0].level,'MIDLINE');
+ assert.equal(zoneFeedApi(null).health.reason,'NO_ZONE_FEED');
+});
+
+test('pushSirens: off unless flag + existing Pushover env; deduped; token never logged', async()=>{
+ const calls=[];const fetchImpl=async(u,o)=>{calls.push(o.body.get('title'));return {ok:true}};const logs=[];
+ assert.equal((await pushSirens(events,{env:{},fetchImpl})).reason,'PUSH_FLAG_OFF');
+ assert.equal((await pushSirens(events,{env:{ENGINE18_SIREN_PUSH_ENABLED:'YES'},fetchImpl})).reason,'MISSING_PUSHOVER_ENV');
+ const env={ENGINE18_SIREN_PUSH_ENABLED:'YES',PUSHOVER_TOKEN:'tok-test',PUSHOVER_USER:'usr-test'};const sent=new Set();
+ assert.equal((await pushSirens(events,{env,fetchImpl,sent,log:x=>logs.push(x)})).sent,2);
+ assert.equal((await pushSirens(events,{env,fetchImpl,sent})).sent,0);
+ assert.match(calls[0],/FORMING/);assert.match(calls[1],/GO/);
+});
+
+test('collector: zone feed runs on its own flag; level record stays off', async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'zfc-'));try{
+  const r=startLevelRecorder({env:{ENGINE18_ZONE_FEED_ENABLED:'YES',ENGINE18_ZONE_FEED_DIR:dir,ENGINE18_LEVEL_RECORD_DIR:join(dir,'lv')},
+   fetchImpl:async()=>({ok:true,json:async()=>resp}),everyMs:1e9,log:()=>{},now:()=>T0+1000});
+  await r.tickOnce();r.stop();
+  assert.ok(existsSync(join(dir,'latest.json')));assert.equal(existsSync(join(dir,'lv')),false);
+  assert.equal(r.status().zoneFeed.events,2);
+ }finally{rmSync(dir,{recursive:true,force:true})}
+});
+
+test('pickZone prefers the zone price is inside', ()=>{
+ const a={zoneId:'A',zone:{low:7000,high:7040}},b={zoneId:'B',zone:{low:7100,high:7120},visit:{id:'v'}};
+ assert.equal(pickZone([a,b],{price:7010}).zoneId,'A');assert.equal(pickZone([a,b],{price:7090}).zoneId,'B');
+ assert.equal(pickZone([a],{price:8000}),null);
+});

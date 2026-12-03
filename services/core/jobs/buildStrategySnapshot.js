@@ -114,6 +114,7 @@ import { buildEngine4V2Shadow } from "../logic/engine4/v2/buildEngine4V2Shadow.j
 import { loadEngine4V2ShadowState, saveEngine4V2ShadowState } from "../logic/engine4/v2/engine4V2ShadowStore.js";
 import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6/runEngine3ShadowCycle.js";
 import { runEngine3V7Cycle, engine3V7ShadowEnabled } from "../logic/engine3/v7/runEngine3V7.js";
+import { zoneFeedEnabled, zoneFeedDir, readLatestZoneFeed, toZoneRead, finishZoneRead, readVisitMap, writeVisitMap } from "../logic/engine18/engine18ZoneRead.js";
 import { runEngine4V8Cycle, engine4V8Enabled } from "../logic/engine4/v8/runEngine4V8.js";
 import {
   engine3V7LiveEnabled,
@@ -8982,6 +8983,21 @@ patchedConfluence.context.reaction.paperScalpReaction =
   // the in-process wave strategy built earlier in this cycle; Engine 18 is not
   // in-process (TODO in v7/location.js). Never breaks the cycle; failures go to
   // engine3V7.health and stderr (E3 V7 prefix, max 1/min).
+  // Engine 18 zone read (Dec 3, owner GO): published for Engine 3 at confluence.context.liquidity.engine18ZoneRead
+  // (engine18.zoneRead.v1). Read from the collector's file with a ~2 min staleness check (fails closed: health.ok=false).
+  // Data only: Engine 3/4/6 decision code is unchanged. Flag ENGINE18_ZONE_FEED_ENABLED=YES (default OFF).
+  let engine18ZoneReadDraft = null;
+  if (zoneFeedEnabled(process.env)) {
+    try {
+      const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+      engine18ZoneReadDraft = toZoneRead(readLatestZoneFeed(zoneFeedDir(process.env)), { nowMs, price: Number.isFinite(Number(price)) ? Number(price) : null });
+      patchedConfluence.context = patchedConfluence.context || {};
+      patchedConfluence.context.liquidity = { ...(patchedConfluence.context.liquidity || {}), engine18ZoneRead: engine18ZoneReadDraft };
+    } catch (err) {
+      console.error("[E18 ZONE READ ERROR]", err?.message || err);
+    }
+  }
+
   // Kill switch: ENGINE3_V7_SHADOW_ENABLED=no/false/off/0.
   if (engine3V7ShadowEnabled(process.env)) {
     try {
@@ -9047,6 +9063,25 @@ patchedConfluence.context.reaction.paperScalpReaction =
       console.error("[E4 V8 ERROR]", err);
     }
   }
+
+  // Engine 18 zone read, part 2: attach the Engine 26 visitId (Engine 4 v8 tracks visits with the same Engine 26 zone + v7 visit rule; Engine 3 v7 output is not read) and the Engine 22 A++ upgrade; share the visitId
+  // with the Engine 4 zone-feed endpoint. Never breaks the cycle.
+  if (engine18ZoneReadDraft?.zone) {
+    try {
+      const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+      const done = finishZoneRead(engine18ZoneReadDraft, { engine4V8: patchedConfluence.context?.volume?.engine4V8 || null, engine22WaveStrategy, nowMs });
+      patchedConfluence.context.liquidity = { ...(patchedConfluence.context.liquidity || {}), engine18ZoneRead: done };
+      if (done.visitId) {
+        const dir = zoneFeedDir(process.env);
+        const map = readVisitMap(dir);
+        map[done.zone.id] = { visitId: done.visitId, e18VisitId: done.engine18Visit?.id ?? null, atMs: nowMs };
+        writeVisitMap(dir, map);
+      }
+    } catch (err) {
+      console.error("[E18 ZONE READ FINISH ERROR]", err?.message || err);
+    }
+  }
+
 
   // Engine 3 v7 LIVE switch (owner Dec 2): ENGINE3_V7_LIVE_ENABLED, default OFF.
   // OFF: this block does nothing and publishes nothing. ON: builds the v7 live

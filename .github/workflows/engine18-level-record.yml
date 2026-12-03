@@ -1,4 +1,4 @@
-name: Engine 18 level record
+name: Engine 18 level record + zone feed
 
 on:
   pull_request:
@@ -7,6 +7,9 @@ on:
       - "services/core/routes/engine18LevelRecord.js"
       - "services/core/tests/engine18LevelRecord.test.js"
       - "services/core/server.js"
+      - "services/core/logic/engine18/engine18ZoneRead.js"
+      - "services/core/tests/engine18ZoneRead.test.js"
+      - "services/core/jobs/buildStrategySnapshot.js"
       - ".github/workflows/engine18-level-record.yml"
   workflow_dispatch: {}
 
@@ -24,4 +27,5 @@ jobs:
           node-version: "20"
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: node --check services/core/server.js
-      - run: node --test services/core/tests/engine18LevelRecord.test.js
+      - run: node --check services/core/jobs/buildStrategySnapshot.js
+      - run: node --test services/core/tests/engine18LevelRecord.test.js services/core/tests/engine18ZoneRead.test.js
