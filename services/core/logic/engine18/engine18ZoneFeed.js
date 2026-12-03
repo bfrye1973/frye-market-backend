@@ -29,7 +29,7 @@
 //   point under the 7432.75 midline and fell 30 pts; no sweep, so the sweep path stayed quiet):
 //     FORMING = completed 5m bar that opened on the inside of the midline, reached within 1 pt of it, and closed
 //               >= 3 pts back, against the attacker, on vol >= 1.0x, with absorption (attacker >= 50% of the
-//               aggressive volume yet price went the other way) or a defender-side bar on vol >= 1.5x.
+//               aggressive volume yet price went the other way) or a defender-side bar (Engine 4 2-of-3) on vol >= 1.0x.
 //     GO      = the 2nd candle: the next completed 5m bar closes beyond the midline on the defender side and at or
 //               beyond the FORMING close. A close back through the midline cancels; no 2nd candle in 2 bars expires.
 //   ZONE_EXIT = the visit ends after price had closed inside the zone (REJECTED = left on the side it came from;
@@ -56,7 +56,7 @@ export const FEED_DEFAULTS=Object.freeze({
  // siren
  sirenReclaimVol:1.5,sirenMaxAgeMin:240,
  // shadow: midline rejection siren, zone exit, midline absorption line
- midRejectTouchPts:1,midRejectPts:3,midRejectVol:1.0,midRejectAggShare:0.5,midRejectSideVol:1.5,midRejectGoBars:2,
+ midRejectTouchPts:1,midRejectPts:3,midRejectVol:1.0,midRejectAggShare:0.5,midRejectSideVol:1.0,midRejectGoBars:2,
  absorbAggShare:0.5,absorbLineMinTests:2,absorbLineWindowS:48*3600,
  keepTests:6,keepFlow:6,maxEvents:300,fullDetailWithinPts:200,
 });
@@ -415,7 +415,7 @@ export function createZoneFeed({zones=[],params={}}={}){
      e4:'completed 5m: touch 0.1×ATR; side 2-of-3 (CLV ±0.2, opp wick ≥40%, progress); vol ≥1.0× 20-bar median & ≥0.75× slot; DEFENDED = defense bar (vol ≥1.5×, wick ≥50%, close inside) + next bar same side; FAILING = 5m close through midline; BROKEN = 5m close outside zone (WEAK_BREAK vol <1.0×)',
      edge:'absorbed beyond an edge = ACCUMULATION/DISTRIBUTION; BROKEN only on accepted completed 5m full-body close through, not absorbed',
      siren:'FORMING = sweep + absorption + completed 5m reclaim on vol ≥1.5×; GO = midline defended (10m hold) + 2nd 10m candle; A++ = GO + Engine 22 Submicro wave end at zone (published)',
-     midlineRejection:'SHADOW: FORMING = 5m bar from inside reaches within 1 pt of the midline, closes ≥3 pts back against the attacker on vol ≥1.0× with absorption (attacker ≥50%) or a defender bar on ≥1.5×; GO = next 5m close beyond the midline at/beyond the FORMING close',
+     midlineRejection:'SHADOW: FORMING = 5m bar from inside reaches within 1 pt of the midline, closes ≥3 pts back against the attacker on vol ≥1.0× with absorption (attacker ≥50%) or a defender bar (Engine 4 2-of-3) on ≥1.0×; GO = next 5m close beyond the midline at/beyond the FORMING close',
      zoneExit:'SHADOW: visit ends after a close inside the zone; REJECTED = left the way it came, THROUGH = out the far side',
      absorptionLine:'SHADOW: 2+ midline 5m tests in 48 h where the attacker was ≥50% of aggressive volume and price did not progress = seller/buyer wall at the midline'},
     guarantees:{confirmationOnly:true,noOrders:true,engine6KeepsPermission:true},

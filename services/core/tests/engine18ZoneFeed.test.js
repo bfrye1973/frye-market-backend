@@ -172,3 +172,12 @@ test('midline rejection cancels when the next bar closes back through the midlin
  const C=evs(f,'SIREN_CANCELLED_SHORT');assert.equal(C.length,1);assert.match(C[0].reason,/MIDLINE_RECLAIMED|NEW_EXTREME_BEYOND_SWEEP/);
  assert.equal(evs(f,'SIREN_GO_SHORT').length,0);
 });
+
+test('Case 003 with sellers as the aggressors at the touch (52.5%): defender bar on vol >= 1.0x still forms', ()=>{
+ const {Z,prior}=case003();const t=hh=>MST('12-03',hh);
+ const today=build('12-03',[['07:00',7380],['09:00',7392],['09:45',7418],['10:05',7421],['10:45',7429],['10:51',7431],['10:55',7425],['11:00',7420.75],['11:10',7420],['11:20',7405]],
+  {vol:x=>x>=t('10:50')&&x<t('10:55')?650:400,sellShare:x=>x>=t('10:50')&&x<t('10:55')?0.525:0.5,high:x=>x===t('10:51')?7432.25:null});
+ const f=createZoneFeed({zones:[Z]});f.newSession('d2');for(const m of prior)f.onMinute(m);f.newSession('d3');for(const m of today)f.onMinute(m);
+ const F=evs(f,'SIREN_FORMING_SHORT');assert.equal(F.length,1);assert.equal(hm(F[0].barCloseMs),'10:55');assert.equal(F[0].siren.absorption.kind,'DEFENDER_BAR');
+ assert.equal(hm(evs(f,'SIREN_GO_SHORT')[0].barCloseMs),'11:00');
+});
