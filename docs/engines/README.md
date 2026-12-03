@@ -10,7 +10,7 @@ One file per engine: purpose, files, status, locked decisions, open work. Write 
 | Engine 2 — zone finder (Zone Finder agent `engine2-zone-finder`) | [ZONE_AI_TEAM.md](./ZONE_AI_TEAM.md) | Zone Finder started (shadow research) |
 | Engine 2C | — | file not yet written |
 | Engine 3 — price action at the zones (Lead: Claude Engine 3; Zone Lab, Builder) | [ENGINE3.md](./ENGINE3.md) | Rebuild in progress (shadow) |
-| Engine 4 | — | file not yet written |
+| Engine 4 — volume participation at the zones (Lead: Claude Engine 4; Volume Lab, Builder) | [ENGINE4.md](./ENGINE4.md) | v8 rebuild: shadow research |
 | Engine 6 | — | file not yet written |
 | Engine 7 | — | file not yet written |
 | Engine 9 | — | file not yet written |
