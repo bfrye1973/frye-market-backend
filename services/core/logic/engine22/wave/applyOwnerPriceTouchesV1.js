@@ -376,6 +376,43 @@ function a16OwnerChosen({degree,sc,s1,s2,oldSc,lo,hi,aLen,anchors,ladder,bUp,w5,
     sc.touchesEvaluatedAt=a15Iso(now);
   });
 }
+// W5 UP (owner 2026-12-02 20:49 AZ): W5 projections from the owner W4 low are resistance, TOUCHED on CLOSED 10m
+// HIGHs (no live quote) from the bar after the W4-low bar. Rule events from closed 10m bars, first per rule,
+// persisted, visible from the bar close: HIGH above the W3 high (minimum cleared: no truncation) and HIGH at or
+// above the cap (W5 not shorter than W3: count rule broken, owner recounts). The kill rule (10m close below the
+// W4 low) is in the transition rules.
+const W5_STAGE_NAME="W5_UP_DEVELOPING";
+function w5ProjectionTouches({degree,card,oldCard,disk,updates,assign,assignScenario,bars10m,now}){
+  const lo=finite(card.w4Low?.price),min=finite(card.minimum?.above),cap=finite(card.cap?.below);
+  const at=parseOwnerAnchorAzTimeV1(card.w4Low?.dateAz,card.w4Low?.timeAz);
+  const lowBar=at.timeValid?at.ms:at.dateValid?at.nextDayStartMs:null;
+  if(lo===null||lowBar===null)return;
+  const startMs=lowBar+A15_BAR_MS;
+  const anchors={degree,stage:W5_STAGE_NAME,w4Low:lo,w4LowDateAz:card.w4Low.dateAz??null,w4LowTimeAz:card.w4Low.timeAz??null};
+  const oldAnchors=oldCard?{degree,stage:W5_STAGE_NAME,w4Low:finite(oldCard.w4Low?.price),w4LowDateAz:oldCard.w4Low?.dateAz??null,w4LowTimeAz:oldCard.w4Low?.timeAz??null}:null;
+  const levels=a8Ladder({name:degree+"W5",model:card,anchors,side:"RESISTANCE",closedOnly:true,startMs,oldModel:oldCard,oldAnchors,disk,updates,
+    currentPrice:null,previousPrice:null,bars10m,now});
+  if(levels)assign.push([card,levels]);
+  const storeId=JSON.stringify(["w5",degree+"W5Rules",anchors,min,cap]);
+  const raw=disk[storeId]&&typeof disk[storeId]==="object"&&!Array.isArray(disk[storeId])?disk[storeId]:{};
+  const bars=a15ClosedBars(bars10m,startMs,now);
+  const firstHigh=test=>{const x=bars.find(y=>test(y.h));return x?{barStartUtc:a15Iso(x.t),high:x.h,observedAtUtc:a15Iso(x.t+A15_BAR_MS)}:null;};
+  const okEvent=e=>e&&typeof e==="object"&&Number.isFinite(Date.parse(e.barStartUtc))&&Number.isFinite(Date.parse(e.observedAtUtc))&&finite(e.high)!==null;
+  const earliest=(x,y)=>!x?y:!y?x:(Date.parse(x.barStartUtc)<=Date.parse(y.barStartUtc)?x:y);
+  const visible=e=>okEvent(e)&&Date.parse(e.observedAtUtc)<=now?e:null;
+  const cleared=min===null?null:earliest(visible(raw.minimumCleared),firstHigh(h=>h>min));
+  const capped=cap===null?null:earliest(visible(raw.capReached),firstHigh(h=>h>=cap));
+  const keep=(k,e)=>{const x=earliest(okEvent(raw[k])?raw[k]:null,e);return x?{[k]:x}:{};};
+  updates[storeId]={...keep("minimumCleared",cleared),...keep("capReached",capped)};
+  assignScenario.push(()=>{
+    // An owner-recorded clear (card built CLEARED) stays; closed bars can only add a clear.
+    const ownerCleared=card.minimum?.status==="CLEARED"&&card.minimum?.clearedBy?.source==="OWNER_RECORDED_FEED";
+    if(card.minimum&&!ownerCleared)card.minimum={...card.minimum,status:cleared?"CLEARED":"NOT_CLEARED",...(cleared?{clearedBy:cleared}:{})};
+    if(card.truncationFlag)card.truncationFlag={...card.truncationFlag,active:!(cleared||ownerCleared)};
+    if(card.cap)card.cap={...card.cap,status:capped?"REACHED_COUNT_RULE_BROKEN_OWNER_RECOUNTS":"OK",...(capped?{reachedBy:capped}:{})};
+    card.w5RulesEvaluatedAt=a15Iso(now);
+  });
+}
 function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluationTimeMs,disk}){
   try{
     const now=Number.isFinite(evaluationTimeMs)?evaluationTimeMs:Date.now();
@@ -386,7 +423,13 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
       highDateAz:w.w1?.high?.dateAz??null,highTimeAz:w.w1?.high?.timeAz??null}:null;
     if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
       for(const degree of ["micro","submicro"]){
-        const card=nov29[degree],oldCard=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
+        const w5Card=nov29[degree],oldW5Card=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
+        // W5 UP (owner 12/02 20:49 AZ): a W5 card keeps the W4 card as history (w4History); every W4/W3 ladder
+        // runs on it with the same store ids (touches carry over), and the W5 projections are a new ladder.
+        const w5=w5Card?.stage===W5_STAGE_NAME;
+        const card=w5?w5Card.w4History:w5Card;
+        const oldCard=oldW5Card?.stage===W5_STAGE_NAME?oldW5Card.w4History:oldW5Card;
+        if(w5)w5ProjectionTouches({degree,card:w5Card,oldCard:oldW5Card?.stage===W5_STAGE_NAME?oldW5Card:null,disk,updates,assign,assignScenario,bars10m,now});
         // A14: a W4 card keeps its W3 map as history (w3History); the W3 ladders run on it with the same
         // store ids as the W3 card (touches carry over), and the W4 retracement is a new support ladder.
         const w4=card?.stage==="W4_DOWN_DEVELOPING";

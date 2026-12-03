@@ -153,6 +153,10 @@ function nov29W3Model(currentWavelength,degree){
   const seq=w.sequenceOrigin&&["W1_UP_DEVELOPING","W1_DOWN_DEVELOPING"].includes(w.stage);
   // A14: a W4 DOWN card (owner W3 high) adds the W3 High node (own model version, from its publish time).
   const w4=w.stage==="W4_DOWN_DEVELOPING";
+  // W5 UP (owner 12/02 20:49 AZ): a W5 card (owner W4 low) keeps the W4 points (from w4History) and adds W4 Low,
+  // under its own model version, plus lines for W5 (targets, W3-high minimum, cap, kill line, floor).
+  const w5=w.stage==="W5_UP_DEVELOPING"&&w.w4Low&&w.w4History?w:null;
+  if(w5)return nov29W5Model(w,degree);
   if(w.stage!=="W3_UP_DEVELOPING"&&!seq&&!w4)return null;
   // A17 (owner 2026-12-02): once the owner marked W4 wave B and chose scenario 1 (A16 card, from the B
   // anchor's publishFromUtc), the map adds W4 (a) Low and W4 (b) High under its own model version, plus
@@ -196,6 +200,53 @@ function nov29W3Model(currentWavelength,degree){
     modelFingerprint:sha(levelLines.length?[...anchors.map(n=>[n.nodeId,n.sourceRevision]),levelLines.map(l=>[l.key,l.price,l.status])]:anchors.map(n=>[n.nodeId,n.sourceRevision])),
     historicalAnchors:[],anchors,
     ...(levelLines.length?{displayLabel:"W4 "+pattern+" — C down",levelLines}:{})};
+}
+function nov29W5Model(w,degree){
+  const h=w.w4History;
+  const modelVersion=NOV29_SCHEMA+"."+degree+".w5Up";
+  const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
+  const b=h.w4BHigh;
+  const specs=[["w1Low","W1 Low",w.w1?.low],["w1High","W1 High",w.w1?.high],["w2Low","W2 Low",w.w2Low],["w3High","W3 High",w.w3High],
+    ...(h.w4FirstLow?[["w4ALow","W4 (a) Low",h.w4FirstLow]]:[]),
+    ...(b?[["w4BHigh","W4 (b) High"+(b.priceToConfirm===true&&Number.isFinite(b.ownerSaidPrice)?" (owner said "+b.ownerSaidPrice+")":""),b]]:[]),
+    ["w4Low","W4 Low",w.w4Low]];
+  const anchors=specs.flatMap(([key,label,p])=>{
+    const at=azPoint(p);
+    if(!at)return [];
+    return [{
+      nodeId:"node-"+sha([degree,modelVersion,key]).slice(0,24),
+      waveId:"wave-"+sha([degree,modelVersion]).slice(0,24),
+      countId:modelVersion,modelVersion,degree,sourcePath,anchorField:key,label,
+      price:at.price,marketAtUtc:at.marketAtUtc,ownerArizonaTime:at.ownerArizonaTime,
+      sourceRevision:sha([at.price,at.marketAtUtc,at.ownerArizonaTime,w.source??null]),
+      approvalStatus:"RESEARCH",lifecycle:"DEVELOPING",
+      waveCompletionConfirmed:false,plotAllowed:false,presentationAllowed:true,
+      sourceTimestampConflict:false,priceBasisStatus:"UNVERIFIED",
+      selectedForResearchDisplay:true,noExecution:true,
+    }];
+  });
+  if(!anchors.length)return null;
+  const levelLines=w5LevelLines(w);
+  return {degree,modelVersion,sourcePath,scenarioStatus:"RESEARCH_ONLY",
+    selectedForResearchDisplay:true,ownerApprovedCount:true,
+    modelFingerprint:sha([...anchors.map(n=>[n.nodeId,n.sourceRevision]),levelLines.map(l=>[l.key,l.price,l.status])]),
+    historicalAnchors:[],anchors,
+    ...(levelLines.length?{displayLabel:"W5 up — targets",levelLines}:{})};
+}
+// W5 UP: display-only lines (never a node, never a trade level): W5 targets from the W4 low (status from the touch
+// layer), the W3-high minimum (below = possible truncation), the cap (W5 shorter than W3), the kill line (10m close
+// below the W4 low) and the floor of its alternate (W1 high).
+function w5LevelLines(w){
+  const t=(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({
+    key:String(l.key),kind:"W5_TARGET",label:"W5 target "+(Number.isFinite(l.ratio)?Number(l.ratio).toFixed(3):String(l.label??""))+" x "+String(l.basisLabel??l.basis??""),
+    ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"}));
+  const min=w.minimum?.above,cap=w.cap?.below,kill=w.killRule?.price,floor=w.hardFloor?.price;
+  return [...t,
+    ...(tick(min)?[{key:"w5Minimum",kind:"TRUNCATION_LINE",label:"W3 high: W5 must clear (below = possible truncation)",ratio:null,price:min,status:w.minimum?.status==="CLEARED"?"TOUCHED":"WATCH"}]:[]),
+    ...(tick(cap)?[{key:"w5Cap",kind:"CAP",label:"W5 cap: shorter than W3 (below)",ratio:null,price:cap,status:"WATCH"}]:[]),
+    ...(tick(kill)?[{key:"w5Kill",kind:"INVALIDATION",label:"W5 kill: 10m close below the W4 low",ratio:null,price:kill,status:"WATCH"}]:[]),
+    ...(tick(floor)?[{key:"hardFloor",kind:"HARD_FLOOR",label:"Floor (W1 high): W4 C deeper must not close below",ratio:null,price:floor,status:"WATCH"}]:[])]
+    .map(l=>({...l,displayOnly:true,noExecution:true}));
 }
 // A17: horizontal lines for the active C leg of an owner-chosen W4 flat (display only, never a node, never
 // a trade level): C targets from the owner B, the hard floor (W1 high) and the flat-invalid line.

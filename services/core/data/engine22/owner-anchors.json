@@ -67,6 +67,18 @@
       "decisionDate": "2026-12-02",
       "decision": "Owner (10:20 AZ): \"B topped out this morning at 6:30, 7439. Update Submicro flat for C down with fibs so the system knows what is going on.\" Scenario 1 (W4 ABC) chosen and relabelled W4 EXPANDED FLAT, C down. B = 7438.25 (ES 10m feed high, 06:30 AZ bar, repeated 07:50; owner said 7439; priceToConfirm) = 121% of A (7428.25 -> 7380.50 = 47.75). Option B (W4 done, W5 up) NOT CHOSEN. Rule fix: a flat B may exceed the A start up to 1.618 x A (7457.75); only a zigzag B must stay below the A start. C-down Fibs from B: 1.0 7390.50 / 1.272 7377.50 / 1.618 7361.00 / 2.0 7342.75. Kill rules: 10m close below 7340.50 (overlap, kept); 10m close above 7457.75 = flat invalid (W3 extending or W5 up, owner decides). The pending W3_EXTENDING proposal (13:30Z close above 7428.25) is rejected by the owner.",
       "source": "Owner chat 2026-12-02 10:20 AZ via Engine 22 manager (A16); Submicro History row 36"
+    },
+    {
+      "id": "submicro-w4-complete-7376-w5-up",
+      "decisionDate": "2026-12-02",
+      "decision": "Owner (12/02 20:49 AZ; close-out 21:57 AZ): Submicro W4 COMPLETE, W5 UP; W4 low = 7376.00 @ 17:00 AZ (owner value; feed wick 7375.50 @ 16:50 AZ). Engine 22 proposed it first (A18: \"SUBMICRO W4 END PROPOSED 7375.50 — W5 UP\"). W4 expanded flat: A 7428.25 -> 7380.50 (47.75), B 7438.25, C -> 7376.00 (62.25 = 1.30 x A). W5 rules: must clear the W3 high 7428.25 (below = possible truncation, flagged); W5 < W3 204.75 -> cap below 7580.75. W5 targets from 7376.00 (all engines read them in fibLevels): x W3 0.382 7454.25 / 0.5 7478.50 / 0.618 7502.50 / 0.786 7537.00; x W1 0.382 7504.00 / 0.5 7543.75; 0.382 x (7005.25 -> 7428.25) 7537.50; cluster 7502.50 / 7504.00. Kill rule from publish: 10m close below 7376.00 -> alternate W4 still extending (C deeper), floor 7340.50. The W4 rules (7340.50 overlap / 7457.75 flat invalid) are superseded at publish. Nesting: Submicro W5 complete = Micro W3 complete, proposed to the owner only.",
+      "source": "Owner chat 2026-12-02 20:49 AZ and 21:57 AZ (close-out) via Engine 22 Navigator; Submicro History rows 37-38"
+    },
+    {
+      "id": "submicro-w4-recount-7318-diagonal",
+      "decisionDate": "2026-12-03",
+      "decision": "Owner recount (12/03 11:33 AZ): '12/03 C ended at 5:15 am 7318.' The 7376.00 W4 low failed (10m close 7361.25 @ 02:50 AZ hit the kill line; 10m close 7328.75 @ 05:00 AZ broke the W1 high 7340.50; the overlap rule proposed COUNT INVALID / possible diagonal). The owner keeps the label: Submicro is a DIAGONAL (W4 may overlap W1); the overlap proposal is resolved by the owner (diagonal accepted), the W4-still-extending proposal confirmed. W4 low 7318.00 @ 05:15 AZ (feed 10m low 7317.75 @ 05:10, lowest wick 7315.50 @ 05:50). C = 120.25 = 2.52 x A. W5 UP from 7318: x W3 0.382 7396.25 / 0.5 7420.50 / 0.618 7444.50 / 0.786 7479.00; x W1 0.382 7446.00 / 0.5 7485.75; 0.382 x (7005.25 -> 7428.25) 7479.50; cluster 7444.50 / 7446.00. Cap below 7522.75. W3 high 7428.25 cleared (7432.25 @ 10:50, close 7429.00 @ 10:40). Kill: 10m close below 7315.50 -> C still extending, no floor, owner recounts. W1-overlap rule no longer applies.",
+      "source": "Owner chat 2026-12-03 11:33 AZ via Engine 22 Navigator; Submicro History row 39"
     }
   ],
   "anchors": [
@@ -678,6 +690,104 @@
         }
       ],
       "note": "Owner 2026-12-02 10:20 AZ, verbatim: \"B topped out this morning at 6:30, 7439. Update Submicro flat for C down with fibs so the system knows what is going on.\" The ES 10m feed high is 7438.25 (06:30 AZ bar = 13:30Z, repeated in the 07:50 bar); owner said 7439 (priceToConfirm). Scenario 1 (W4 ABC) chosen, relabelled W4 EXPANDED FLAT: A 7428.25 -> 7380.50 (47.75), B 7438.25 (121% of A, above the A start, below the flat limit 1.618 x A = 7457.75). C down from B: 1.0 7390.50 / 1.272 7377.50 / 1.618 7361.00 / 2.0 7342.75. Option B (W4 done, W5 up) not chosen. After C completes, W4 is done -> W5 up (projection after the owner confirms the C low)."
+    },
+    {
+      "id": "submicro-w4-low-7376",
+      "degree": "submicro",
+      "wave": "W4 low (W4 complete; W5 UP)",
+      "cardRole": "submicro.w4.low",
+      "price": 7376,
+      "dateAz": "2026-12-02",
+      "timeAz": "17:00",
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner chat 2026-12-02 21:57 AZ close-out ('close out wave 4 12/02 at 5:00 pm 7376'; owner value; the ES 10m feed wick printed 7375.50 @ 16:50 AZ) after the 20:49 AZ owner call; Engine 22 A18 proposal SUBMICRO W4 END PROPOSED 7375.50; Submicro History rows 37-38",
+      "sourceId": "OWNER_20261202_SUBMICRO_W4_LOW_7376_W5_UP",
+      "decisionDate": "2026-12-02",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-03T03:49:00Z",
+      "timeSource": "OWNER_CLOSE_OUT_1700_AZ_FEED_WICK_7375_50_AT_1650_AZ",
+      "correctionType": "EXPANDED_FLAT",
+      "parentDegree": "micro",
+      "parentWave": "W3",
+      "parentLabel": "Micro W3",
+      "parentConfirmed": true,
+      "loggedInSheet": [
+        {
+          "tab": "Submicro History",
+          "row": 38
+        },
+        {
+          "tab": "Submicro History",
+          "row": 37
+        },
+        {
+          "tab": "Submicro History",
+          "row": 39,
+          "recordsStatus": "SUPERSEDED"
+        }
+      ],
+      "note": "Owner 2026-12-02 20:49 AZ: Submicro W4 COMPLETE, W5 UP (Engine 22 had proposed \"SUBMICRO W4 END PROPOSED 7375.50 — W5 UP\"). Owner close-out 21:57 AZ: \"close out wave 4 12/02 at 5:00 pm 7376 — all engines now in wave 5 and can see fibs\": W4 low = 7376.00 @ 17:00 AZ (owner value; the feed wick printed 7375.50 @ 16:50 AZ). W4 expanded flat: A 7428.25 -> 7380.50 (47.75), B 7438.25, C 7438.25 -> 7376.00 (62.25 = 1.30 x A). W5 must clear the W3 high 7428.25 (below = possible truncation) and stay shorter than W3 204.75 (cap below 7580.75). W5 targets from 7376.00: x W3 0.382 7454.25 / 0.5 7478.50 / 0.618 7502.50 / 0.786 7537.00; x W1 0.382 7504.00 / 0.5 7543.75; 0.382 x (7005.25 -> 7428.25) 7537.50; cluster 7502.50 / 7504.00. Kill rule from publish: 10m close below 7376.00 -> alternate W4 still extending (C deeper), floor 7340.50. publishFromUtc = the owner statement 20:49 AZ (no Replay backfill).",
+      "feedWick": {
+        "price": 7375.5,
+        "timeAz": "16:50",
+        "note": "ES 10m feed wick low; the owner value 7376.00 @ 17:00 AZ is used"
+      },
+      "supersededFromUtc": "2026-12-03T18:33:00Z",
+      "supersededOn": "2026-12-03",
+      "supersededBy": "submicro-w4-low",
+      "supersededReason": "Owner recount 12/03 11:33 AZ ('12/03 C ended at 5:15 am 7318'): the 7376.00 W4 low failed overnight — kill rule submicro-w5-below-w4-low-20261203 fired on the 02:50 AZ 10m close 7361.25 (bar 09:50Z); the 05:00 AZ close 7328.75 (bar 12:00Z) broke the W1 high 7340.50 (overlap rule fired on main: OWNER_COUNT_INVALIDATED, possible diagonal). In force on the cards 03:49Z-18:33Z (point in time)."
+    },
+    {
+      "id": "submicro-w4-low",
+      "degree": "submicro",
+      "wave": "W4 low (W4 complete; W5 UP) — DIAGONAL (owner recount)",
+      "cardRole": "submicro.w4.low",
+      "price": 7318,
+      "dateAz": "2026-12-03",
+      "timeAz": "05:15",
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner chat 2026-12-03 11:33 AZ via Engine 22 Navigator ('12/03 C ended at 5:15 am 7318'; owner value). ES 10m feed: 10m low 7317.75 @ 05:10 AZ; lowest wick 7315.50 @ 05:50 AZ. Submicro History row 39",
+      "sourceId": "OWNER_20261203_SUBMICRO_W4_LOW_7318_DIAGONAL",
+      "decisionDate": "2026-12-03",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-03T18:33:00Z",
+      "timeSource": "OWNER_RECOUNT_0515_AZ_FEED_10M_LOW_7317_75_AT_0510_LOWEST_WICK_7315_50_AT_0550",
+      "correctionType": "EXPANDED_FLAT",
+      "waveStructure": "DIAGONAL",
+      "feedLows": [
+        {
+          "price": 7317.75,
+          "timeAz": "05:10",
+          "kind": "10m low"
+        },
+        {
+          "price": 7315.5,
+          "timeAz": "05:50",
+          "kind": "lowest wick"
+        }
+      ],
+      "w5MinimumMet": {
+        "high": 7432.25,
+        "highTimeAz": "10:50",
+        "close": 7429,
+        "closeTimeAz": "10:40",
+        "source": "ES 10m feed 2026-12-03 (owner recount message)"
+      },
+      "replacesAnchor": "submicro-w4-low-7376",
+      "parentDegree": "micro",
+      "parentWave": "W3",
+      "parentLabel": "Micro W3",
+      "parentConfirmed": true,
+      "loggedInSheet": [
+        {
+          "tab": "Submicro History",
+          "row": 39
+        }
+      ],
+      "note": "Owner recount 2026-12-03 11:33 AZ: '12/03 C ended at 5:15 am 7318.' The 7376.00 W4 low (12/02 close-out) failed overnight: 10m close 7361.25 (02:50 AZ) hit its kill line; 10m close 7328.75 (05:00 AZ) broke the W1 high 7340.50. The owner keeps the 5-wave label, so Submicro is treated as a DIAGONAL: W4 may overlap W1 (it may not go below the W2 low 7223.50). W4 expanded flat: A 7428.25 -> 7380.50 (47.75), B 7438.25, C 7438.25 -> 7318.00 (120.25 = 2.52 x A). W5 UP from 7318.00: cap below 7522.75 (W5 < W3 204.75); W3 high 7428.25 already cleared (wick 7432.25 @ 10:50 AZ, 10m close 7429.00 @ 10:40 AZ). W5 targets: x W3 0.382 7396.25 / 0.5 7420.50 / 0.618 7444.50 / 0.786 7479.00; x W1 0.382 7446.00 / 0.5 7485.75 (owner message 7485.50; Math.round(v/0.25)*0.25 of 7485.625 = 7485.75); 0.382 x (7005.25 -> 7428.25) 7479.50; cluster 7444.50 / 7446.00. Kill from publish: 10m close below 7315.50 (the actual low) -> C still extending, no floor, owner recounts. publishFromUtc = the owner confirm 11:33 AZ.",
+      "w5KillCloseBelow": 7315.5
     }
   ],
   "supersededCounts": [
@@ -862,12 +972,21 @@
         "label": "W4 overlapped W1: 5-wave count invalid, possible diagonal",
         "structuralReference": 7340.5
       },
-      "state": "CURRENT",
+      "state": "REJECTED",
       "watchLabel": "KILL RULE ARMED",
       "registeredOn": "2026-12-01",
       "registeredSource": "Owner via Engine 22 manager (A14; owner confirmed ~17:00 AZ and 20:34 AZ 12/01); armed 2026-12-02T00:00Z",
       "replaces": "submicro-w3-from-7223-50-20261201",
-      "note": "Overlap rule: a closed 10m bar closing below the Submicro W1 high 7340.50 means W4 overlapped W1; the 5-wave count is invalid (possible diagonal). A confirm records the decision only; the owner marks the recount. Structural reference 7340.50 (W1 high)."
+      "note": "Overlap rule: a closed 10m bar closing below the Submicro W1 high 7340.50 means W4 overlapped W1; the 5-wave count is invalid (possible diagonal). A confirm records the decision only; the owner marks the recount. Structural reference 7340.50 (W1 high). Superseded at 2026-12-03T03:49Z (owner 12/02 20:49 AZ: W4 complete, W5 UP; W4 low 7376.00): from then on the Submicro count in force is the W4-low count (submicro-w4-low-7376 until 18:33Z, then submicro-w4-low 7318.00), so this rule no longer watches; before then it is unchanged.",
+      "replacedByRuleIds": [
+        "submicro-w5-below-w4-low-20261203"
+      ],
+      "replacedFromUtc": "2026-12-03T03:49:00Z",
+      "decidedOn": "2026-12-03",
+      "decidedAtUtc": "2026-12-03T18:33:00Z",
+      "resolution": "DIAGONAL_ACCEPTED_BY_OWNER",
+      "decisionSource": "Owner recount 2026-12-03 11:33 AZ via Engine 22 Navigator: the owner keeps the 5-wave label; Submicro treated as a DIAGONAL (W4 may overlap W1). The overlap proposal (COUNT INVALID, possible diagonal) is resolved by the owner: diagonal accepted, count not invalidated.",
+      "rejectedTransitionId": "submicro-w4-overlap-20261202@2026-12-03T12:00:00.000Z"
     },
     {
       "id": "submicro-w3-extending-20261202",
@@ -943,7 +1062,87 @@
       "registeredOn": "2026-12-02",
       "registeredSource": "Owner via Engine 22 manager 2026-12-02 10:20 AZ (A16); armed 2026-12-02T17:25Z",
       "replaces": "submicro-w3-extending-20261202",
-      "note": "A flat B may reach 1.618 x A above the A low: 7380.50 + 47.75 x 1.618 = 7457.76 -> 7457.75. A closed 10m bar closing above it invalidates the flat; W3 extending or W5 up, owner decides. A confirm records the decision only (owner marks the recount). Structural reference 7380.50 (A low / W4 first low). Replaces the 7428.25 W3-extending rule (owner rejected its 13:30Z proposal)."
+      "note": "A flat B may reach 1.618 x A above the A low: 7380.50 + 47.75 x 1.618 = 7457.76 -> 7457.75. A closed 10m bar closing above it invalidates the flat; W3 extending or W5 up, owner decides. A confirm records the decision only (owner marks the recount). Structural reference 7380.50 (A low / W4 first low). Replaces the 7428.25 W3-extending rule (owner rejected its 13:30Z proposal). Superseded at 2026-12-03T03:49Z (owner 12/02 20:49 AZ: W4 complete, W5 UP; W4 low 7376.00): from then on the Submicro count in force is the W4-low count (submicro-w4-low-7376 until 18:33Z, then submicro-w4-low 7318.00), so this rule no longer watches; before then it is unchanged.",
+      "replacedByRuleIds": [
+        "submicro-w5-below-w4-low-20261203"
+      ],
+      "replacedFromUtc": "2026-12-03T03:49:00Z"
+    },
+    {
+      "id": "submicro-w5-below-w4-low-20261203",
+      "degrees": [
+        "submicro"
+      ],
+      "ownerCount": "Submicro W5 UP from the W4 low 7376.00 (inside Micro W3)",
+      "watchFromUtc": "2026-12-03T03:49:00Z",
+      "countAnchorIds": {
+        "submicro": "submicro-w4-low-7376"
+      },
+      "killRule": {
+        "timeframe": "10m",
+        "type": "CLOSE_BELOW",
+        "price": 7376
+      },
+      "alternate": {
+        "type": "W4_EXTENDING",
+        "label": "W4 still extending (C deeper); floor 7340.50",
+        "structuralReference": 7340.5,
+        "watchLevels": [
+          {
+            "key": "c1618",
+            "ratio": 1.618,
+            "label": "C 1.618",
+            "price": 7361
+          },
+          {
+            "key": "c2000",
+            "ratio": 2,
+            "label": "C 2.000",
+            "price": 7342.75
+          }
+        ]
+      },
+      "state": "CONFIRMED",
+      "watchLabel": "KILL RULE ARMED",
+      "registeredOn": "2026-12-02",
+      "registeredSource": "Owner via Engine 22 Navigator 2026-12-02 20:49 AZ (W4 complete, W5 UP); close-out 21:57 AZ: W4 low 7376.00; armed 2026-12-03T03:49Z",
+      "replaces": "submicro-w4-overlap-20261202, submicro-w4-flat-invalid-20261202",
+      "note": "Kill: a closed 10m bar closing below the owner W4 low 7376.00 (close-out 21:57 AZ; feed wick 7375.50) means W4 is not complete: alternate W4 still extending (C deeper), floor 7340.50 (W1 high; a W4 close below it overlaps W1). Watch levels = the remaining C-down Fibs from B 7438.25 (B - A 47.75 x 1.618 / 2.0). A confirm ends the submicro.w4.low slice at the decision (card back to the W4 expanded-flat view, whose overlap and flat-invalid rules watch again). Replaces the W4 rules 7340.50 / 7457.75 from publish.",
+      "decidedOn": "2026-12-03",
+      "decidedAtUtc": "2026-12-03T18:33:00Z",
+      "decisionSource": "Owner recount 2026-12-03 11:33 AZ via Engine 22 Navigator ('12/03 C ended at 5:15 am 7318'): C extended below 7376.00; the 7376.00 slice ends at 18:33Z (anchor submicro-w4-low-7376 SUPERSEDED), new W4 low 7318.00 (submicro-w4-low).",
+      "confirmedTransitionId": "submicro-w5-below-w4-low-20261203@2026-12-03T09:50:00.000Z",
+      "resultAnchorIds": {
+        "submicro": "submicro-w3-high"
+      }
+    },
+    {
+      "id": "submicro-w5-below-7315-50-20261203",
+      "degrees": [
+        "submicro"
+      ],
+      "ownerCount": "Submicro W5 UP from the W4 low 7318.00 (DIAGONAL; inside Micro W3)",
+      "watchFromUtc": "2026-12-03T18:33:00Z",
+      "countAnchorIds": {
+        "submicro": "submicro-w4-low"
+      },
+      "killRule": {
+        "timeframe": "10m",
+        "type": "CLOSE_BELOW",
+        "price": 7315.5
+      },
+      "alternate": {
+        "type": "W4_EXTENDING",
+        "label": "C still extending below 7315.50: no floor, owner recounts",
+        "structuralReference": 7315.5,
+        "noFloor": true
+      },
+      "state": "CURRENT",
+      "watchLabel": "KILL RULE ARMED",
+      "registeredOn": "2026-12-03",
+      "registeredSource": "Owner via Engine 22 Navigator 2026-12-03 11:33 AZ (recount, W4 low 7318.00, diagonal); armed 2026-12-03T18:33Z",
+      "replaces": "submicro-w5-below-w4-low-20261203",
+      "note": "Kill: a closed 10m bar closing below 7315.50 (the actual feed low, 05:50 AZ wick) means C is still extending: alternate proposed to the owner, no floor (the W1-overlap rule no longer applies: diagonal); the owner recounts. Structural reference 7315.50 = the kill line itself. A confirm ends the submicro.w4.low slice at the decision."
     }
   ]
 }

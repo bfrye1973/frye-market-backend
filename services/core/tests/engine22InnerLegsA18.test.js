@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
-import {loadOwnerAnchors} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
 import {buildOwnerNov29LowerDegreeResearchV1} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
@@ -18,7 +18,20 @@ import {computeEngine6Permission} from "../logic/engine6Permission.js";
 import {buildCorrectionInnerLegsV1, analyzeLegInnerV1, correctionContextFromCardV1, correctionEndGateV1, closedTenMinuteBars,
   A18_INNER_LEGS_FROM_UTC, LEG_STATUS} from "../logic/engine22/legs/buildCorrectionInnerLegsV1.js";
 
-const LIVE = loadOwnerAnchors();
+// The synthetic continuation below runs past 2026-12-03T03:49Z, when the owner W4 low (7376.00, then the 18:33Z
+// recount 7318.00) takes the Submicro card off W4. This replay checks the W4 legs, so it reads the anchor file as before
+// any owner W4 low: no W4-low anchors, no W5 kill rules, the overlap rule not yet decided (same as the contract-roll test).
+const LIVE = (() => {
+  const d = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+  d.anchors = d.anchors.filter(a => a.cardRole !== "submicro.w4.low");
+  d.transitionRules = d.transitionRules.filter(r => !r.id.startsWith("submicro-w5-"));
+  const ov = d.transitionRules.find(r => r.id === "submicro-w4-overlap-20261202");
+  ov.state = "CURRENT"; for (const k of ["decidedOn", "decidedAtUtc", "decisionSource", "rejectedTransitionId", "resolution"]) delete ov[k];
+  for (const r of d.transitionRules) if (r.replacedFromUtc === "2026-12-03T03:49:00Z") { delete r.replacedFromUtc; delete r.replacedByRuleIds; }
+  const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-a18-anchors-")), "pre-w5.json");
+  fs.writeFileSync(p, JSON.stringify(d));
+  return loadOwnerAnchors({filePath: p});
+})();
 const T = 600000, q = x => Math.round(x / 0.25) * 0.25;
 const ms = iso => Date.parse(iso);
 // 12/02 path (Z; AZ = Z - 7 h). Pivot = the 10m bar that starts at that time.

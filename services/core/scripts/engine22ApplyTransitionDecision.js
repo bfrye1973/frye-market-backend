@@ -87,6 +87,17 @@ export function applyTransitionDecision(input, {transitionId, decision, decidedA
         prev.supersededReason = `Owner confirmed transition ${transitionId}: ${rule.alternate.label}.`;
         changed.push(prev.id);
       }
+      if (rule.alternate.type === "W4_EXTENDING") {
+        // W5 UP: the owner W4 low was not the end -> its CURRENT slice ends at the decision (card back to W4).
+        const prev = doc.anchors.find(a => a.cardRole === `${degree}.w4.low` && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED");
+        if (!prev || prev.id !== rule.countAnchorIds?.[degree]) { errors.push(`COUNT_ANCHOR_NOT_CURRENT:${degree}`); continue; }
+        prev.status = "SUPERSEDED";
+        prev.supersededFromUtc = decidedIso;
+        prev.supersededBy = rule.id;
+        prev.supersededOn = day;
+        prev.supersededReason = `Owner confirmed transition ${transitionId}: ${rule.alternate.label}.`;
+        changed.push(prev.id);
+      }
       if (rule.alternate.type === "W2_EXTENDING") {
         const prev = doc.anchors.find(a => a.cardRole === `${degree}.w2.low` && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED");
         if (!prev || prev.id !== rule.countAnchorIds?.[degree]) { errors.push(`COUNT_ANCHOR_NOT_CURRENT:${degree}`); continue; }
@@ -100,8 +111,10 @@ export function applyTransitionDecision(input, {transitionId, decision, decidedA
     }
     // W3_EXTENDING: the count shown after the decision is the W2-low count again.
     const w2Current = d => doc.anchors.find(a => a.cardRole === `${d}.w2.low` && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED")?.id ?? null;
+    // W4_EXTENDING: the count shown after the decision is the W3-high (W4) count again.
+    const w3Current = d => doc.anchors.find(a => a.cardRole === `${d}.w3.high` && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED")?.id ?? null;
     rule.resultAnchorIds = Object.fromEntries(rule.degrees.map(d => [d, rule.alternate.type === "W2_EXTENDING" ? null
-      : rule.alternate.type === "W3_EXTENDING" ? w2Current(d) : (rule.countAnchorIds?.[d] ?? null)]));
+      : rule.alternate.type === "W3_EXTENDING" ? w2Current(d) : rule.alternate.type === "W4_EXTENDING" ? w3Current(d) : (rule.countAnchorIds?.[d] ?? null)]));
   }
   if (decision === "confirm" && rule.alternate.type === "W2_COMPLETE_W3_UP") {
     const alt = rule.alternate;

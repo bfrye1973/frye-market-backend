@@ -7,14 +7,18 @@
     "degree-mapping-teal-micro-red-submicro": [{"tab": "Micro History", "row": 23}, {"tab": "Submicro History", "row": 33}],
     "submicro-w3-high-7428-25-w4-started": [{"tab": "Submicro History", "row": 34}],
     "submicro-w4-first-low-7380-50-dual-scenario": [{"tab": "Submicro History", "row": 35}],
-    "submicro-w4-expanded-flat-b-7438-25": [{"tab": "Submicro History", "row": 36}]
+    "submicro-w4-expanded-flat-b-7438-25": [{"tab": "Submicro History", "row": 36}],
+    "submicro-w4-complete-7376-w5-up": [{"tab": "Submicro History", "row": 37}, {"tab": "Submicro History", "row": 38}],
+    "submicro-w4-recount-7318-diagonal": [{"tab": "Submicro History", "row": 39}]
   },
   "rules": {
     "micro-submicro-flat-to-w3-20261201": [{"tab": "Micro History", "row": 22, "phase": "CONFIRMED"}, {"tab": "Submicro History", "row": 31, "phase": "CONFIRMED"}],
     "submicro-w3-from-7223-50-20261201": [{"tab": "Submicro History", "row": 34, "phase": "REPLACED"}],
     "micro-w3-from-6982-75-20261201": [{"tab": "Micro History", "row": 25, "phase": "ARMED"}],
-    "submicro-w4-overlap-20261202": [{"tab": "Submicro History", "row": 34, "phase": "ARMED"}],
+    "submicro-w4-overlap-20261202": [{"tab": "Submicro History", "row": 34, "phase": "ARMED"}, {"tab": "Submicro History", "row": 37, "phase": "REPLACED"}, {"tab": "Submicro History", "row": 38, "phase": "REPLACED"}, {"tab": "Submicro History", "row": 39, "phase": "REJECTED"}],
     "submicro-w3-extending-20261202": [{"tab": "Submicro History", "row": 36, "phase": "REJECTED"}],
-    "submicro-w4-flat-invalid-20261202": [{"tab": "Submicro History", "row": 36, "phase": "ARMED"}]
+    "submicro-w4-flat-invalid-20261202": [{"tab": "Submicro History", "row": 36, "phase": "ARMED"}, {"tab": "Submicro History", "row": 37, "phase": "REPLACED"}, {"tab": "Submicro History", "row": 38, "phase": "REPLACED"}],
+    "submicro-w5-below-w4-low-20261203": [{"tab": "Submicro History", "row": 37, "phase": "ARMED"}, {"tab": "Submicro History", "row": 38, "phase": "ARMED"}, {"tab": "Submicro History", "row": 39, "phase": "CONFIRMED"}],
+    "submicro-w5-below-7315-50-20261203": [{"tab": "Submicro History", "row": 39, "phase": "ARMED"}]
   }
 }

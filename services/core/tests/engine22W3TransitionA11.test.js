@@ -214,7 +214,7 @@ test("point-in-time slices are validated; a non-approved W2 low is ignored for t
   }
 });
 
-test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-36): no duplicate rows", async () => {
+test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-39): no duplicate rows", async () => {
   const {planSheetSync} = await import("../scripts/engine22SheetRowsFromAnchors.js");
   // Synthetic copies of the row shapes the owner appended on 12/01.
   const ex = {
@@ -241,6 +241,12 @@ test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-36): no duplicate ro
       ["2026-12-02 OWNER DECISION (DUAL SCENARIO)", "W4 first low: W4 wave A low OR W4 low (two scenarios)", "2026-12-02", "0:10", "7380.5", "UNVERIFIED / OWNER_APPROVED (price) · two scenarios. · anchor submicro-w4-first-low"],
       // Row 36 (owner 12/02 10:20 AZ, A16): Submicro W4 wave B high 7438.25 (owner said 7439), expanded flat, C down.
       ["2026-12-02 OWNER DECISION", "W4 wave B high (expanded flat; C down next)", "2026-12-02", "6:30", "7438.25", "UNVERIFIED / OWNER_APPROVED · B high. · anchor submicro-w4-b-high"],
+      // Row 37 (owner 12/02 20:49 AZ, W5 UP): Submicro W4 low 7375.50, W4 complete (as the Navigator wrote it, no token).
+      ["2026-12-02 OWNER DECISION", "W4 low (W4 complete; W5 UP started)", "2026-12-02", "16:50", "7375.5", "UNVERIFIED / OWNER_APPROVED · W4 low, W5 up."],
+      // Row 38 (owner close-out 12/02 21:57 AZ): W4 low 7376.00 @ 17:00 AZ (owner value; feed wick 7375.50 @ 16:50).
+      ["2026-12-02 OWNER DECISION (CLOSE-OUT)", "W4 CLOSED (W4 complete; W5 UP active) — supersedes row 37 price/time", "2026-12-02", "17:00", "7376", "UNVERIFIED / OWNER_APPROVED · close-out."],
+      // Row 39 (owner recount 12/03 11:33 AZ): W4 low 7318.00 @ 05:15 AZ, diagonal; records the 7376.00 supersede.
+      ["2026-12-03 OWNER DECISION (RECOUNT)", "W4 low REVISED — C ended deeper (W4 complete; W5 UP) — supersedes row 38", "2026-12-03", "5:15", "7318", "UNVERIFIED / OWNER_APPROVED · recount, diagonal."],
     ]},
   };
   const lower2 = fileDoc.anchors.filter(a => ["micro", "submicro"].includes(a.degree));
@@ -249,5 +255,5 @@ test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-36): no duplicate ro
   assert.deepEqual(plan.mismatches, []);
   assert.deepEqual(plan.skipped.map(s => [s.anchorId, s.sheetRow]).sort(), [
     ["micro-w1-high", 26], ["micro-w1-high-7314-25", 24], ["micro-w1-low", 26], ["micro-w1-low-6899", 23], ["micro-w2-low", 26],
-    ["micro-w2-low-6982-75", 25], ["submicro-w2-flat-a-low", 31], ["submicro-w2-flat-b-high", 31], ["submicro-w2-low", 32], ["submicro-w3-high", 34], ["submicro-w4-first-low", 35], ["submicro-w4-b-high", 36]].sort());
+    ["micro-w2-low-6982-75", 25], ["submicro-w2-flat-a-low", 31], ["submicro-w2-flat-b-high", 31], ["submicro-w2-low", 32], ["submicro-w3-high", 34], ["submicro-w4-first-low", 35], ["submicro-w4-b-high", 36], ["submicro-w4-low-7376", 39], ["submicro-w4-low", 39]].sort());
 });

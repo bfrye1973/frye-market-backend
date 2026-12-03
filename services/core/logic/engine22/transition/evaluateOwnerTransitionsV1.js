@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, PRICE_MIN, PRICE_MAX} from "../anchors/readOwnerAnchorsV1.js";
 import {evaluateW3EndTestV1, makeW3EndTransition, W3_END_KIND} from "./evaluateW3EndProposalV1.js";
-import {evaluateCorrectionEndV1, legCompleteAllowedV1, A18_INNER_LEGS_FROM_UTC, innerLegsStorePath, readInnerLegsStore, mergeInnerLegsStore, writeInnerLegsStore} from "../legs/buildCorrectionInnerLegsV1.js";
+import {evaluateCorrectionEndV1, evaluateImpulseEndV1, legCompleteAllowedV1, A18_INNER_LEGS_FROM_UTC, innerLegsStorePath, readInnerLegsStore, mergeInnerLegsStore, writeInnerLegsStore} from "../legs/buildCorrectionInnerLegsV1.js";
 import {buildW4RetracementLevelsV1, COUNT_BREAK_ZONE_LABEL} from "../wave/buildOwnerNov29LowerDegreeResearchV1.js";
 
 export const OWNER_TRANSITIONS_SCHEMA = "engine22.ownerTransitions.v1";
@@ -24,7 +24,9 @@ export const KILL_RULE_TYPES = Object.freeze(["CLOSE_ABOVE", "CLOSE_BELOW"]);
 //   records the decision only (the owner marks the recount).
 // W3_EXTENDING (A14): the owner W3 high was not the end; W3 is still extending. Shows the next
 //   extension levels; a confirm ends the degree's current W3-high slice (card back to W3 UP).
-export const ALTERNATE_TYPES = Object.freeze(["W2_COMPLETE_W3_UP", "W2_EXTENDING", "COUNT_INVALID", "W3_EXTENDING"]);
+// W4_EXTENDING (W5 UP, owner 12/02 20:49 AZ): the owner W4 low was not the end; W4 is still extending (C deeper).
+//   Shows the remaining C levels and the floor; a confirm ends the degree's current W4-low slice (card back to W4).
+export const ALTERNATE_TYPES = Object.freeze(["W2_COMPLETE_W3_UP", "W2_EXTENDING", "COUNT_INVALID", "W3_EXTENDING", "W4_EXTENDING"]);
 // A14: optional per-rule watch label shown on the card while the rule watches (owner: "KILL RULE ARMED").
 export const KILL_RULE_ARMED_LABEL = "KILL RULE ARMED";
 // A14: automatic W3-end proposals are armed from this time (same moment as the W4 kill rules).
@@ -86,6 +88,7 @@ export function validateTransitionRules(rules) {
         a.watchLevels.every(l => l && typeof l.key === "string" && /^[a-z0-9]+$/i.test(l.key) && typeof l.label === "string" && okPrice(l.price)))) e.push("ALTERNATE_WATCH_LEVELS_INVALID");
       if (a.type === "W2_EXTENDING" && !r.degrees.every(d => r.countAnchorIds && typeof r.countAnchorIds[d] === "string")) e.push("W2_EXTENDING_NEEDS_COUNT_ANCHOR");
       if (a.type === "W3_EXTENDING" && !r.degrees.every(d => r.countAnchorIds && typeof r.countAnchorIds[d] === "string")) e.push("W3_EXTENDING_NEEDS_COUNT_ANCHOR");
+      if (a.type === "W4_EXTENDING" && !r.degrees.every(d => r.countAnchorIds && typeof r.countAnchorIds[d] === "string")) e.push("W4_EXTENDING_NEEDS_COUNT_ANCHOR");
     }
     if (r.watchLabel !== undefined && r.watchLabel !== KILL_RULE_ARMED_LABEL) e.push("WATCH_LABEL_INVALID");
     if (e.length) { errors.push(...e.map(x => `${at}:${x}`)); return; }
@@ -129,7 +132,8 @@ function makeTransition(rule, kill) {
     alternate: {type: rule.alternate.type, label: rule.alternate.label, w2Low: rule.alternate.w2Low ? {...rule.alternate.w2Low} : null,
       earlyWarningPrice: rule.alternate.earlyWarningPrice ?? null,
       ...(rule.alternate.type !== "W2_COMPLETE_W3_UP" ? {structuralReference: rule.alternate.structuralReference,
-        watchLevels: (rule.alternate.watchLevels ?? []).map(l => ({...l}))} : {})},
+        watchLevels: (rule.alternate.watchLevels ?? []).map(l => ({...l}))} : {}),
+      ...(rule.alternate.noFloor === true ? {noFloor: true} : {})},
   };
 }
 
@@ -257,6 +261,18 @@ function alternateCard(transition, w1Length, card = null) {
     structuralReference: at.structuralReference ?? null, earlyWarning: null,
     noExecution: true, noPermissionCreated: true,
   };
+  if (at.type === "W4_EXTENDING") return {
+    label: PROPOSED_LABEL, transitionId: transition.id, ownerConfirmRequired: true, confirmed: false,
+    alternateLabel: at.label, alternateType: at.type, invalidation: transition.invalidation,
+    activeWave: "W4", direction: "DOWN", stage: "W4_EXTENDING_PROPOSED_PENDING_OWNER", w2Low: null,
+    levels: (at.watchLevels ?? []).map(l => ({key: l.key, ratio: Number.isFinite(l.ratio) ? l.ratio : null, label: l.label, price: l.price,
+      status: "WATCH", provisional: true, levelType: "W4_C_DEEPER_WATCH_PROPOSED", notWaveEnding: true, ownerConfirmRequired: true})),
+    // Owner recount 12/03 (diagonal): a rule may say there is no floor (owner recounts).
+    hardFloor: at.noFloor === true ? null : {price: at.structuralReference ?? null, label: "W1 high: W4 must not close below", rule: "W4_MUST_NOT_OVERLAP_W1"},
+    ...(at.noFloor === true ? {noFloor: true, recountProposed: true} : {}),
+    structuralReference: at.structuralReference ?? null, earlyWarning: null,
+    noExecution: true, noPermissionCreated: true,
+  };
   if (at.type === "W2_EXTENDING" || at.type === "COUNT_INVALID") return {
     label: PROPOSED_LABEL, transitionId: transition.id, ownerConfirmRequired: true, confirmed: false,
     alternateLabel: at.label, alternateType: at.type, invalidation: transition.invalidation,
@@ -363,7 +379,8 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
     const card = typeof anchors?.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(now) : (anchors?.cardAnchors ?? {});
     // A14: while an owner W3 high is in force, the degree's count is the W3-high count (W4 kill rules);
     // the rules registered on the W2-low count no longer watch it.
-    const currentCountIds = Object.fromEntries(LOWER_DEGREES.map(d => [d, card[`${d}.w3.high`]?.anchorId ?? card[`${d}.w2.low`]?.anchorId ?? null]));
+    // W5 UP (owner 12/02 20:49 AZ): while an owner W4 low is in force, the count is the W4-low count (W5 kill rule).
+    const currentCountIds = Object.fromEntries(LOWER_DEGREES.map(d => [d, card[`${d}.w4.low`]?.anchorId ?? card[`${d}.w3.high`]?.anchorId ?? card[`${d}.w2.low`]?.anchorId ?? null]));
     const result = evaluateOwnerTransitionsV1({rules, bars10m, evaluationTimeMs: now, storePath, currentCountIds});
     result.currentCountIds = currentCountIds;
     const root = structuredClone(currentWavelength);
@@ -418,7 +435,7 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
     // proposal is BLOCKED until every leg's inner pattern is done and C >= 1.0 x A; even then it is a
     // proposal only (owner confirms by marking the C low; never auto-confirmed, no transition state).
     const legsArmed = now >= Date.parse(innerLegsFromUtc);
-    const legViews = {};
+    const legViews = {}, impulseViews = {};
     if (legsArmed) result.correctionEndChecks = {};
     // Inner pivots persist next to the transition store (checkpoints from closed bars), so a leg stays
     // readable after its start bar leaves the 10m window (Sentinel F1).
@@ -429,7 +446,18 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
       let v = null;
       try { v = evaluateCorrectionEndV1({card: nov29In[d], bars10m, evaluationTimeMs: now, store: legStore, updates: legUpdates}); }
       catch (e) { result.errors.push(`INNER_LEGS_ERROR:${d}:${String(e?.message || e).slice(0, 120)}`); }
-      if (!v) continue;
+      if (!v) {
+        // W5 UP: an impulse card reads its inner 1-2-3-4-5 (same engine method and store); W5 end = proposal only.
+        let iv = null;
+        try { iv = evaluateImpulseEndV1({card: nov29In[d], bars10m, evaluationTimeMs: now, store: legStore, updates: legUpdates}); }
+        catch (e) { result.errors.push(`INNER_WAVES_ERROR:${d}:${String(e?.message || e).slice(0, 120)}`); }
+        if (iv) {
+          impulseViews[d] = iv;
+          (result.impulseEndChecks ??= {})[d] = {status: iv.w5End.status, label: iv.w5End.label, reasons: iv.w5End.reasons,
+            innerStatus: iv.innerWaves.status, activeInnerWave: iv.innerWaves.activeInnerWave};
+        }
+        continue;
+      }
       legViews[d] = v;
       const {status, label, gate, reversalTest} = v.correctionEnd;
       result.correctionEndChecks[d] = {status, label, gate, reversalTest, activeLeg: v.legs.activeLeg};
@@ -447,6 +475,7 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
         card.watching = s.watching;
         card.watchStatus = s.watchStatus;
         if (s.watchLabel) { card.watchLabel = s.watchLabel; card.armedRules = s.armedRules; }
+        if (impulseViews[d]) { card.innerWaves = impulseViews[d].innerWaves; card.w5End = impulseViews[d].w5End; }
         if (legViews[d]) {
           card.legs = legViews[d].legs; card.correctionEnd = legViews[d].correctionEnd;
           // A18: in the A15 dual view (owner has not marked B), a confirmed swing inside B is not the B high until
