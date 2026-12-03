@@ -25,6 +25,18 @@
 //   APLUSPLUS_*         = GO + Engine 22 Submicro corrective wave completing at the zone. Computed where Engine 22
 //                         data lives (main backend; only waves with a real publishedAtMs). See engine18ZoneRead.js.
 //   Mirrored for SHORT (top edge / midline from above). A new extreme beyond the sweep extreme cancels FORMING.
+//   SHADOW path MIDLINE_REJECTION (owner, Dec 3 10:50 case: price came up into NEG 7420.25-7445.25, stalled half a
+//   point under the 7432.75 midline and fell 30 pts; no sweep, so the sweep path stayed quiet):
+//     FORMING = completed 5m bar that opened on the inside of the midline, reached within 1 pt of it, and closed
+//               >= 3 pts back, against the attacker, on vol >= 1.0x, with absorption (attacker >= 50% of the
+//               aggressive volume yet price went the other way) or a defender-side bar on vol >= 1.5x.
+//     GO      = the 2nd candle: the next completed 5m bar closes beyond the midline on the defender side and at or
+//               beyond the FORMING close. A close back through the midline cancels; no 2nd candle in 2 bars expires.
+//   ZONE_EXIT = the visit ends after price had closed inside the zone (REJECTED = left on the side it came from;
+//               THROUGH = left out the far side). MIDLINE ABSORPTION = 5m midline tests where the attacker was >= 50%
+//               of aggressive volume and price did not progress; 2+ by the same defender (48 h) = an absorption line
+//               (seller wall / buyer wall) on the map. midlineFirst = nearest midlines above/below price and whether
+//               they were tested this session (for Engine 22: an untested midline before a fib target is tested first).
 //
 // No lookahead: every timestamp is a completed-bar close (ms) at or before the snapshot. Confirmation only:
 // Engine 18 never places trades; Engine 6 keeps permission. restingSize stays null until the Plan B order book
@@ -43,6 +55,9 @@ export const FEED_DEFAULTS=Object.freeze({
  quickSweepMaxMin:5,sweepMaxMin:180,
  // siren
  sirenReclaimVol:1.5,sirenMaxAgeMin:240,
+ // shadow: midline rejection siren, zone exit, midline absorption line
+ midRejectTouchPts:1,midRejectPts:3,midRejectVol:1.0,midRejectAggShare:0.5,midRejectSideVol:1.5,midRejectGoBars:2,
+ absorbAggShare:0.5,absorbLineMinTests:2,absorbLineWindowS:48*3600,
  keepTests:6,keepFlow:6,maxEvents:300,fullDetailWithinPts:200,
 });
 const LEVELS=['MIDLINE','TOP','BOTTOM'];
@@ -120,11 +135,17 @@ export function createZoneFeed({zones=[],params={}}={}){
    const bandLo=appr==='BELOW'?z.lo-s.buf:z.lo,bandHi=appr==='ABOVE'?z.hi+s.buf:z.hi;
    const touches=m.l<=bandHi&&m.h>=bandLo;
    if(!s.visit){
-    if(touches&&appr){s.visitN++;s.visit={id:`E18V:${z.id}:${m.t}`,number:s.visitN,startS:m.t,approachSide:appr};s.outsideCount=0;
-     for(const l of Object.values(s.levels)){l.e4.touched=false;l.e4.status='UNTESTED';l.e4.pendingDefense=null;l.e4.weakBreak=false}}
+    if(touches&&appr){s.visitN++;s.visit={id:`E18V:${z.id}:${m.t}`,number:s.visitN,startS:m.t,approachSide:appr,inside1m:m.c>=z.lo&&m.c<=z.hi,closedInside5m:false};s.outsideCount=0;
+     for(const l of Object.values(s.levels)){l.e4.touched=false;l.e4.pendingDefense=null;if(l.e4.status!=='BROKEN'){l.e4.status='UNTESTED';l.e4.weakBreak=false}}}
    }else{
     const outside=m.c>bandHi||m.c<bandLo;s.outsideCount=outside?s.outsideCount+1:0;
-    if(s.outsideCount>=P.exitConfirmBars1m){s.visit.endedS=closeS;s.lastVisit=s.visit;s.visit=null;s.outsideCount=0}
+    if(m.c>=z.lo&&m.c<=z.hi)s.visit.inside1m=true;
+    if(s.outsideCount>=P.exitConfirmBars1m){
+     const v=s.visit;const exitSide=m.c>bandHi?'ABOVE':'BELOW';
+     if(v.inside1m)emit({type:'ZONE_EXIT',zoneId:z.id,visitId:v.id,level:exitSide==='BELOW'?'BOTTOM':'TOP',side:exitSide==='BELOW'?'SELLERS':'BUYERS',
+      price:exitSide==='BELOW'?z.lo:z.hi,exitPrice:m.c,exitType:exitSide===v.approachSide?'REJECTED':'THROUGH',approachSide:v.approachSide,
+      barCloseMs:closeS*1000,shadow:true});
+     v.endedS=closeS;s.lastVisit=v;s.visit=null;s.outsideCount=0}
    }
    if(side)s.lastOutside=side;
    // beyond episodes: BOTTOM (below lo), TOP (above hi), MIDLINE (both directions; side recorded)
@@ -188,6 +209,13 @@ export function createZoneFeed({zones=[],params={}}={}){
      if(e.accepted&&!e.absorbed&&!e.brokenAtS)e.brokenAtS=b.closeS;
     }
     if(!s.visit)continue;
+    // midline absorption test (attacker >= 50% of aggressive volume, no progress for the attacker)
+    if(k==='MIDLINE'&&touched&&b.v>0){
+     const att=defender==='SELLERS'?b.buy:b.sell;const share=att/Math.max(1,b.buy+b.sell);
+     const noProgress=defender==='SELLERS'?b.c<=b.o:b.c>=b.o;
+     if(share>=P.absorbAggShare&&noProgress){(l.absorb||(l.absorb=[])).push({tMs:b.closeS*1000,defender,share:r2(share),movePts:r2(b.c-b.o)});if(l.absorb.length>12)l.absorb.shift()}}
+    if(k==='MIDLINE'&&l.absorb?.length){ // wall taken out: completed 5m close beyond the midline band against the defender
+     const d=l.absorb.at(-1).defender;if((d==='SELLERS'&&b.c>L+s.midBand)||(d==='BUYERS'&&b.c<L-s.midBand))l.absorb=[]}
     if(touched){
      l.e4.flow.push({barCloseMs:b.closeS*1000,buyAggressorVol:Math.round(b.buy),sellAggressorVol:Math.round(b.sell),totalVol:Math.round(b.v),priceMovePts:r2(b.c-b.o)});
      if(l.e4.flow.length>P.keepFlow)l.e4.flow.shift();
@@ -207,10 +235,13 @@ export function createZoneFeed({zones=[],params={}}={}){
      const def=l.e4.defender||defender;
      if((def==='BUYERS'&&b.c<L-P.tick)||(def==='SELLERS'&&b.c>L+P.tick))setE4(s,l,'FAILING',b,def)}
     // e4 BROKEN (edges): completed 5m close outside the zone heading out
-    if(k==='BOTTOM'&&b.c<z.lo&&l.e4.status!=='BROKEN'){l.e4.weakBreak=!(volX>=P.e4VolMin);setE4(s,l,'BROKEN',b,'SELLERS')}
-    if(k==='TOP'&&b.c>z.hi&&l.e4.status!=='BROKEN'){l.e4.weakBreak=!(volX>=P.e4VolMin);setE4(s,l,'BROKEN',b,'BUYERS')}
+    if(k!=='MIDLINE'&&l.e4.status==='BROKEN'&&b.c>=z.lo&&b.c<=z.hi)l.e4.status='RECLAIMED'; // re-arm after a close back inside
+    if(k==='BOTTOM'&&b.c<z.lo&&l.e4.status!=='BROKEN'&&(s.visit.closedInside5m||s.visit.approachSide==='ABOVE')){l.e4.weakBreak=!(volX>=P.e4VolMin);setE4(s,l,'BROKEN',b,'SELLERS')}
+    if(k==='TOP'&&b.c>z.hi&&l.e4.status!=='BROKEN'&&(s.visit.closedInside5m||s.visit.approachSide==='BELOW')){l.e4.weakBreak=!(volX>=P.e4VolMin);setE4(s,l,'BROKEN',b,'BUYERS')}
     if(k==='MIDLINE'&&!l.e4.defender&&touched)l.e4.defender=defender;
    }
+   if(s.visit&&b.c>=z.lo&&b.c<=z.hi)s.visit.closedInside5m=true;
+   midlineRejection(s,b,volX,sideBar);
    // siren FORMING: reclaim of a swept edge / midline on a completed 5m bar with vol >= 1.5x
    if(!s.siren||s.siren.stage!=='FORMING'&&s.siren.stage!=='GO'){
     for(const k of ['BOTTOM','TOP','MIDLINE']){
@@ -232,6 +263,35 @@ export function createZoneFeed({zones=[],params={}}={}){
     }
    }
   }
+ }
+ // ---------- SHADOW: midline rejection siren (5m) ----------
+ function midlineRejection(s,b,volX,sideBar){
+  const {z}=s;const M=z.mid;const sr=s.siren;
+  if(sr&&sr.path==='MIDLINE_REJECTION'&&sr.stage==='FORMING'&&b.closeS>sr.formedAtS){
+   const short=sr.side==='SHORT';sr.barsSince=(sr.barsSince||0)+1;
+   const second=short?b.c<=M-P.e3DefenderPts&&b.c<=sr.formClose:b.c>=M+P.e3DefenderPts&&b.c>=sr.formClose;
+   const back=short?b.c>M:b.c<M;
+   if(second){sr.stage='GO';sr.goAtS=b.closeS;sr.secondBar={closeMs:b.closeS*1000,close:b.c};
+    emit({type:`SIREN_GO_${sr.side}`,zoneId:z.id,visitId:s.visit?.id??null,level:'MIDLINE',side:short?'SELLERS':'BUYERS',price:M,barCloseMs:b.closeS*1000,path:sr.path,shadow:true,siren:sirenOut(sr)})}
+   else if(back||sr.barsSince>=P.midRejectGoBars){sr.stage='CANCELLED';sr.cancelledAtS=b.closeS;
+    emit({type:`SIREN_CANCELLED_${sr.side}`,zoneId:z.id,visitId:s.visit?.id??null,level:'MIDLINE',side:short?'SELLERS':'BUYERS',price:M,barCloseMs:b.closeS*1000,
+     path:sr.path,shadow:true,reason:back?'MIDLINE_RECLAIMED':'NO_SECOND_CANDLE'});s.sirenHistory.push(sr);s.siren=null}
+   return}
+  if(!s.visit||(s.siren&&(s.siren.stage==='FORMING'||s.siren.stage==='GO'))||volX==null||volX<P.midRejectVol)return;
+  const short=b.o<M&&b.h>=M-P.midRejectTouchPts&&b.c<=M-P.midRejectPts&&b.c<b.o;
+  const long=b.o>M&&b.l<=M+P.midRejectTouchPts&&b.c>=M+P.midRejectPts&&b.c>b.o;
+  if(!short&&!long)return;
+  const ml=s.levels.MIDLINE;if(ml.ep&&ml.ep.dir===(short?'UP':'DOWN')&&ml.ep.minutes>P.quickSweepMaxMin)return; // accepted beyond the midline = not a rejection
+  const side=short?'SHORT':'LONG';const att=short?b.buy:b.sell;const share=att/Math.max(1,b.buy+b.sell);
+  const absorbed=share>=P.midRejectAggShare;const defenderBar=sideBar===(short?'SELLERS':'BUYERS')&&volX>=P.midRejectSideVol;
+  if(!absorbed&&!defenderBar)return;
+  s.siren={stage:'FORMING',side,level:'MIDLINE',path:'MIDLINE_REJECTION',shadow:true,levelPrice:M,
+   sweepExtreme:short?Math.max(b.h,M):Math.min(b.l,M),sweepStartS:b.startS,formedAtS:b.closeS,formClose:b.c,barsSince:0,
+   absorption:{kind:absorbed?'ABSORPTION':'DEFENDER_BAR',attackerShare:r2(share),volX:r2(volX),deltaVsPrice:deltaVsPrice(b),minutes:null,quickSweep:false,absorbedAtMs:b.closeS*1000},
+   reclaimBar:{startMs:b.startS*1000,closeMs:b.closeS*1000,close:b.c,volX:r2(volX)},
+   defenseBar:{closeMs:b.closeS*1000,close:b.c,low:b.l,high:b.h},goAtS:null};
+  emit({type:`SIREN_FORMING_${side}`,zoneId:z.id,visitId:s.visit.id,level:'MIDLINE',side:short?'SELLERS':'BUYERS',price:M,barCloseMs:b.closeS*1000,
+   path:'MIDLINE_REJECTION',shadow:true,siren:sirenOut(s.siren)});
  }
  function setE4(s,l,status,b,side){
   l.e4.status=status;l.e4.barCloseS=b.closeS;l.e4.statusSide=side;
@@ -261,7 +321,7 @@ export function createZoneFeed({zones=[],params={}}={}){
    else if(ml.e3.failCloseAtS&&!ml.e3.brokenAtS){ml.e3.failCloseAtS=null;ml.e3.failSide=null}
    // siren GO: midline defended (Engine 3 hold for the siren's side) + 2nd candle on that side
    const sr=s.siren;
-   if(sr&&sr.stage==='FORMING'&&b.closeS>sr.formedAtS){
+   if(sr&&sr.stage==='FORMING'&&sr.path!=='MIDLINE_REJECTION'&&b.closeS>sr.formedAtS){
     const want=sr.side==='LONG'?'BUYERS':'SELLERS';const T=P.e3HoldTolPts;
     const tests=b.l<=z.mid+T&&b.h>=z.mid-T;
     const heldNow=want==='BUYERS'?b.c>=z.mid-T:b.c<=z.mid+T;
@@ -289,10 +349,12 @@ export function createZoneFeed({zones=[],params={}}={}){
   if(le&&le.brokenAtS&&le.endedS)return 'RECLAIMED_AFTER_BREAK';
   return l.e3.held.BUYERS+l.e3.held.SELLERS>0?'DEFENDED':'NONE';
  }
+ function absorbInfo(l){const now=lastT!=null?(lastT+60)*1000:0;const xs=(l.absorb||[]).filter(x=>now-x.tMs<=P.absorbLineWindowS*1000);if(!xs.length)return null;
+  const d=xs.at(-1).defender;const same=xs.filter(x=>x.defender===d);return {defender:d,count:same.length,lastMs:same.at(-1).tMs,tests:same.slice(-4)}}
  function sirenOut(sr){if(!sr)return null;return {kind:sr.stage==='GO'?`SIREN_GO_${sr.side}`:sr.stage==='FORMING'?`SIREN_FORMING_${sr.side}`:`SIREN_${sr.stage}_${sr.side}`,
   stage:sr.stage,side:sr.side,level:sr.level,levelPrice:sr.levelPrice,sweepExtreme:sr.sweepExtreme,sweepStartMs:sr.sweepStartS*1000,
   absorption:sr.absorption,reclaimBar:sr.reclaimBar,defenseBar:sr.defenseBar,secondBar:sr.secondBar??null,
-  formedAtMs:sr.formedAtS*1000,goAtMs:sr.goAtS?sr.goAtS*1000:null,e22:null}}
+  formedAtMs:sr.formedAtS*1000,goAtMs:sr.goAtS?sr.goAtS*1000:null,path:sr.path??'SWEEP_RECLAIM',shadow:!!sr.shadow,e22:null}}
 
  return {
   onMinute(m){
@@ -327,6 +389,7 @@ export function createZoneFeed({zones=[],params={}}={}){
       beyond:ep?{dir:ep.dir,sinceMs:ep.startS*1000,minutes:ep.minutes,extreme:ep.extreme,absorbed:ep.absorbed,accepted:ep.accepted,
        brokenAtMs:ep.brokenAtS?ep.brokenAtS*1000:null,aggressorShare:r2((ep.dir==='DOWN'?ep.sell:ep.buy)/Math.max(1,ep.buy+ep.sell))}:null,
       liquidity:{provenLevel:proven?{price:proven.price,id:proven.id??null}:null,nearPOC,airPocket:air},
+      ...(k==='MIDLINE'?{absorption:absorbInfo(l)}:{}),
       restingSize:null}};
     const above=lines.filter(x=>x.price>z.hi).sort((a,b)=>a.price-b.price)[0];
     const below=lines.filter(x=>x.price<z.lo).sort((a,b)=>b.price-a.price)[0];
@@ -337,13 +400,24 @@ export function createZoneFeed({zones=[],params={}}={}){
      siren:sirenOut(s.siren),lastSiren:sirenOut(s.sirenHistory.at(-1)),
      distancePts:Number.isFinite(price)?r2(price<z.lo?z.lo-price:price>z.hi?price-z.hi:0):null});
    }
+   const absorptionLines=[];
+   for(const s of state.values()){const a=absorbInfo(s.levels.MIDLINE);if(a&&a.count>=P.absorbLineMinTests)
+    absorptionLines.push({zoneId:s.z.id,price:s.z.mid,side:a.defender==='SELLERS'?'SELL':'BUY',defender:a.defender,tests:a.count,lastMs:a.lastMs,shadow:true})}
+   const mids=[...state.values()].map(s=>({zoneId:s.z.id,midline:s.z.mid,testedThisSession:s.levels.MIDLINE.e3.tests.length>0||s.levels.MIDLINE.e4.touched,
+    distancePts:Number.isFinite(price)?r2(s.z.mid-price):null}));
+   const midlineFirst=Number.isFinite(price)?{above:mids.filter(x=>x.midline>price).sort((a,b)=>a.midline-b.midline)[0]??null,
+    below:mids.filter(x=>x.midline<price).sort((a,b)=>b.midline-a.midline)[0]??null,
+    rule:'Engine 22: an untested owner-zone midline between price and a fib target is the first decision point; the fib target is live only after price gets through the midline and holds'}:null;
    const last=events.at(-1);
    return {schema:ZONE_FEED_SCHEMA,t:t??(lastT!=null?lastT+60:null),asOfMs,price:Number.isFinite(price)?price:null,
-    zones,events:events.slice(),seq:last?last.seq:null,
+    zones,events:events.slice(),seq:last?last.seq:null,absorptionLines,midlineFirst,
     rules:{e3:'completed 10m: hold close within ±0.5 / defender side ≥0.25; 3+ held = bias; flip = 10m close beyond mid ± 15% width, held by next 10m close',
      e4:'completed 5m: touch 0.1×ATR; side 2-of-3 (CLV ±0.2, opp wick ≥40%, progress); vol ≥1.0× 20-bar median & ≥0.75× slot; DEFENDED = defense bar (vol ≥1.5×, wick ≥50%, close inside) + next bar same side; FAILING = 5m close through midline; BROKEN = 5m close outside zone (WEAK_BREAK vol <1.0×)',
      edge:'absorbed beyond an edge = ACCUMULATION/DISTRIBUTION; BROKEN only on accepted completed 5m full-body close through, not absorbed',
-     siren:'FORMING = sweep + absorption + completed 5m reclaim on vol ≥1.5×; GO = midline defended (10m hold) + 2nd 10m candle; A++ = GO + Engine 22 Submicro wave end at zone (published)'},
+     siren:'FORMING = sweep + absorption + completed 5m reclaim on vol ≥1.5×; GO = midline defended (10m hold) + 2nd 10m candle; A++ = GO + Engine 22 Submicro wave end at zone (published)',
+     midlineRejection:'SHADOW: FORMING = 5m bar from inside reaches within 1 pt of the midline, closes ≥3 pts back against the attacker on vol ≥1.0× with absorption (attacker ≥50%) or a defender bar on ≥1.5×; GO = next 5m close beyond the midline at/beyond the FORMING close',
+     zoneExit:'SHADOW: visit ends after a close inside the zone; REJECTED = left the way it came, THROUGH = out the far side',
+     absorptionLine:'SHADOW: 2+ midline 5m tests in 48 h where the attacker was ≥50% of aggressive volume and price did not progress = seller/buyer wall at the midline'},
     guarantees:{confirmationOnly:true,noOrders:true,engine6KeepsPermission:true},
     restingSize:'null until PR #400 / Plan B passes Engine 18D'};
   },
