@@ -85,7 +85,8 @@ export const PUSH_MAX_AGE_MS=10*60e3;
 export async function pushSirens(events,{env=process.env,fetchImpl=globalThis.fetch,sent=new Set(),log=console.log,nowMs=Date.now(),maxAgeMs=PUSH_MAX_AGE_MS}={}){
  const cfg=pushoverConfig(env);if(!cfg.enabled||!cfg.configured)return {sent:0,reason:!cfg.enabled?'PUSH_FLAG_OFF':'MISSING_PUSHOVER_ENV'};
  let n=0;
- for(const e of events){if(!(SIREN_RE.test(e.type||'')||e.type==='ZONE_EXIT')||/CANCELLED/.test(e.type)||sent.has(e.eventId))continue;sent.add(e.eventId);
+ // Owner (Dec 3): phone alerts only for sirens AT his SMZ zones; ZONE_EXIT (price already outside) stays in the feed only.
+ for(const e of events){if(!SIREN_RE.test(e.type||'')||/CANCELLED/.test(e.type)||sent.has(e.eventId))continue;sent.add(e.eventId);
   if(!(Number.isFinite(e.barCloseMs)&&nowMs-e.barCloseMs<=maxAgeMs)){log(`[engine18-siren-push] skipped stale ${e.type} ${e.eventId}`);continue}
   try{const {title,message}=sirenMessage(e);
    const body=new URLSearchParams({token:cfg.token,user:cfg.user,title,message,priority:/GO|APLUSPLUS/.test(e.type)?'1':'0',...(cfg.device?{device:cfg.device}:{})});

@@ -104,7 +104,7 @@ test('push messages: midline-rejection path and ZONE_EXIT are labelled shadow; Z
  assert.match(x.title,/^SHADOW Engine 18 ⚪ ZONE EXIT \(rejected\) below$/);
  const calls=[];const r=await pushSirens([{type:'ZONE_EXIT',eventId:'a',zoneId:'Z',level:'BOTTOM',price:1,exitType:'THROUGH',barCloseMs:0},{type:'TOUCH',eventId:'b',barCloseMs:0}],
   {nowMs:60e3,log:()=>{},env:{ENGINE18_SIREN_PUSH_ENABLED:'YES',PUSHOVER_TOKEN:'t',PUSHOVER_USER:'u'},fetchImpl:async(u,o)=>{calls.push(o);return {ok:true}}});
- assert.equal(r.sent,1);assert.equal(calls.length,1);
+ assert.equal(r.sent,0,'ZONE_EXIT is not pushed (price is outside the zone)');assert.equal(calls.length,0);
 });
 
 test('push skips replayed (stale) events older than 10 min', async ()=>{
