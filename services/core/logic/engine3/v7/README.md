@@ -7,16 +7,16 @@ Engine 6 PAPER permission via `logic/engine6/engine3V7LiveGate.js` (see `docs/en
 The record's `call` block (`candidateId`, `evidenceBarCloseAt`, `evidenceTf`, `publishedAt`) is frozen when a call is made; the switch uses it. State file `ENGINE3_V7_STATE_FILE`
 (default `/var/data/replay/engine3/engine3-v7-shadow-es.json`). No runtime import of v5/v6.
 
-Order each cycle (`runEngine3V7.js`): Location → Visit → Zone state → Evidence → Decision → Entry checks.
+Order each cycle (`runEngine3V7.js`): Location → Visit → Zone memory → Evidence → Decision → Entry checks.
 A later part can only stop or downgrade a call.
 
 | File | Job |
 |---|---|
-| `location.js` | Part 1: Engine 26 alarm (V2 `locationAlarm` from #506 when present, else the candidate zone + 15% band + completed 10m wick); Engine 18 location context (interface + TODO) |
+| `location.js` | Part 1: Engine 26 alarm (V2 `locationAlarm` from #506 when present, else the candidate zone + near-zone buffer max(15%, 2 pts) on the APPROACH side only + completed 10m wick; approach side from the active visit, else completed 10m closes (B1 rule), UNKNOWN = no buffer); Engine 18 location context (interface + TODO) |
 | `visit.js` | Part 2: visit start/end, approach side, first bar back |
-| `zoneState.js` | Part 3: intact / swept / broken, rejection, session zone memory + defense counters |
+| `zoneState.js` | Part 3: session zone memory + defense counters (0.5 pt hold band), 10m midline bias + flip, sweeps as evidence (R2: no intact / swept / broken) |
 | `structure.js` | the v5 price-action ladder (1m / 5m / 10m): HH/HL/LH/LL, closes, range, overlap, wicks, de-duplicated control, EMA10 travel (context) |
-| `evidence.js` | Part 4: paths A/B/C candidates, arrival speed, chop, contested midline, rule 19 recognition, one fact ledger |
+| `evidence.js` | Part 4: paths A/B/C candidates, per-approach arrival, chop + midline chop, midline bias / forbidden side / contested, rule 19 recognition, one fact ledger |
 | `fibSiren.js` | fib + zone siren (R1): Engine 22 live fib targets (in-process) x owner zone; heads-up only |
 | `decision.js` | Part 5: 2-cycle hold, cancels, fast flip, grade, Engine 22 context (interface), sirens |
 | `entryChecks.js` | Part 6: entryOk blockers, entry timing (rule 25), room, too late |
@@ -26,38 +26,38 @@ A later part can only stop or downgrade a call.
 ## Spec rule → file / function
 | # | Rule | File : function |
 |---|---|---|
-| 1 | Location from Engine 26, 15% band, 10m wicks | `location.js : readLocation, computeAlarm` |
-| 2 | Out of zone and band = no call; reset on leaving | `visit.js : trackVisit` (visit ends); `decision.js : decide` (state keyed by visitId) |
+| 1 | Location from Engine 26, approach-side buffer max(15%, 2 pts), 10m wicks | `location.js : readLocation, computeAlarm, resolveApproachSide`; `zoneBuffer.js : inZoneOrApproachBand` |
+| 2 | Out of zone and band = no call (WAIT on live price); visit ends when live price is outside AND the last 2 completed 1m closes are outside (R2) | `visit.js : trackVisit` (`exitConfirmBars1m`, `outsideUnconfirmed`); `decision.js : decide` (OUTSIDE_BAND_UNCONFIRMED WAIT, state keyed by visitId) |
 | 3 | Re-entry = new visit; no direction on the first bar back | `visit.js : trackVisit / viewOf (firstBarBack)`; `decision.js : decide` |
-| 4 | Intact / swept / broken (5m full body) | `zoneState.js : edgeEvents` |
-| 5 | Broken: midline A++ against it off; intact again = close back inside + held retest | `zoneState.js : edgeEvents`; `evidence.js : buildEvidence (blocks.midlineOffBrokenAgainst)` |
-| 6 | Sweep / short excursion closing back inside = rejection | `zoneState.js : edgeEvents (rejection)`; `evidence.js : buildEvidence (blocks.rejectedPush)` |
-| 7 | Midline pullback / wick rejection that holds = A++ | `evidence.js : midlineHold`; `decision.js : baseGrade` |
+| 4 | Arrival per approach, from the approach-side extreme, 30 min max; reason names the side (R2) | `evidence.js : arrivalOf, buildEvidence (approachKey)`; `decision.js : decide` (FAST_ARRIVAL_UP_NO_LONG / FAST_ARRIVAL_DOWN_NO_SHORT) |
+| 5 | Removed (owner R2): no zone-broken concept, no BREAK_RETEST | — |
+| 6 | Sweep closing back inside = evidence for the defenders only (R2: no rejected-push block) | `zoneState.js : edgeEvents (lastSweep)` |
+| 7 | Midline memory decides direction: 10m 3+ defences = bias; next hold/rejection bar = the call (MIDLINE_BIAS_DEFENSE / MIDLINE_HOLD, A++); opposite side forbidden until a 10m close beyond the band + the next 10m bar holds (R2) | `zoneState.js : updateBias`; `evidence.js : buildEvidence (midline, blocks.forbiddenByMidlineBias)`, `midlineHold`; `decision.js : baseGrade` |
 | 8 | Repeated defense 3+ tests, failed defense resets (5m, 10m) | `zoneState.js : recordTests (defense counters)`; `evidence.js : buildEvidence (defenseAt)` |
 | 9 | Momentum needs 2+ completed bars, never one 1m bar | `evidence.js : pathB` |
-| 10 | Chop = NEUTRAL | `evidence.js : chopOf` |
+| 10 | Chop = NEUTRAL; midline chop (3+ 5m crosses beyond the band in 12 bars) = no new path, no entry (R2) | `evidence.js : chopOf, buildEvidence (midline.chop5m)`; `entryChecks.js : checkEntry (MIDLINE_CHOP_NO_ENTRY)` |
 | 11 | Paths A / B / C | `evidence.js : pathA, pathB, midlineHold, edgeRetest`; `decision.js : pick` |
-| 12 | Hold 2 cycles; reversals through NEUTRAL | `decision.js : decide` (pending, cancel ends the evaluation) |
+| 12 | Hold 2 cycles; reversals through NEUTRAL; a candidate that crosses the midline band against itself during the hold restarts (R2) | `decision.js : decide` (pending, CANDIDATE_CROSSED_MIDLINE_DURING_HOLD_RULE12) |
 | 13 | Engine 22 Submicro context: GRADE ONLY (R1; chop no longer reads it) | `decision.js : normalizeEngine22Submicro, gradeFor, watchOf` |
 | 14 | Conflict lowers the grade one step | `decision.js : gradeFor`, `finish` (`conflictAction`) |
 | 15 | Half-zone rule with a 10m midline close (wait 10 min) | `entryChecks.js : checkEntry` |
 | 16 | §2C no LONG into the top from below (mirror) | `entryChecks.js : checkEntry` |
-| 17 | Room ≥ 1.5R, capitulation; trend = Engine 22 Submicro, grade only (R1) | `entryChecks.js : checkEntry`; `decision.js : gradeFor` |
+| 17 | Room ≥ 1.5R; trend = Engine 22 Submicro, grade only (R1); capitulation block removed (R2) | `entryChecks.js : checkEntry`; `decision.js : gradeFor` |
 | 18 | Completed bars only, no lookahead | `runEngine3V7.js : completedBars, aggregate10m`; every part filters `closeTimeMs <= now` |
-| 19 | Fast approach + violent midline rejection | `evidence.js : reversal19`; `decision.js : decide` (cancel + fast flip) |
-| 20 | Cancels = invalidation only; weakening downgrades / holds entry (R1 rule 7) | `decision.js : decide, weakeningOf`; `entryChecks.js : checkEntry` |
+| 19 | Fast approach + violent midline rejection: strengthens the defenders, never blocks (R2) | `evidence.js : reversal19`; `decision.js : decide` (cancel + fast flip) |
+| 20 | Cancels = invalidation only (midline close beyond the band, reaction anchor, genuine opposing control, rule 19; R2: no zone-break cancel); weakening downgrades / holds entry (R1 rule 7) | `decision.js : decide, weakeningOf`; `entryChecks.js : checkEntry` |
 | 21 | Arrival is evidence (fast impulse ≠ reason) | `evidence.js : arrivalOf`, `buildEvidence (blocks.fastArrival)` |
 | 22 | Too late = trade geometry only (R1; no EMA10 distance) | `entryChecks.js : checkEntry` |
-| 23 | Zone memory for the session | `zoneState.js : recordTests, updateZoneState, memoryLine` |
+| 23 | Zone memory for the session; ±0.5 pt hold band (a close within it or AT the level = a hold for the defenders); contested only after a 10m flip (R2) | `zoneState.js : recordTests, updateBias, updateZoneState, memoryLine`; `evidence.js : buildEvidence (midline.contested)` |
 | 24 | Sirens (`watch`) | `decision.js : watchOf` |
 | 25 | Entry timing (2nd candle) | `entryChecks.js : entryTiming` |
 
 ## Interpretations to confirm (Lead / auditor / owner)
 - Rule 12: a "cycle" is an evaluation with a new completed 1m bar; the direction is published on the 2nd cycle.
   A rule 19 fast flip publishes with the honest `heldCycles: 1` and `fastFlip: true` (Engine 6 decides).
-- Rule 2: when live price is outside the zone and band the direction is WAIT and the call is CLEARED, even if
-  Engine 26 still alarms on a completed 10m wick (the cleared call is shown as `heldView`). Coming back into the
-  band in the same visit is treated like a new visit for calls: rule 3 patience and evidence newer than the exit.
+- Rule 2 (R2): when live price is outside the zone and band the direction is WAIT at once (`OUTSIDE_BAND_UNCONFIRMED`,
+  the call shown as `heldView`, state kept); once the last 2 completed 1m closes are also outside, the visit ends
+  (a 1-bar poke does not lose the pivot). Coming back is a new visit: rule 3 patience, a new approach, fresh evidence.
   Zone memory is kept.
 - Rule 20: two cancels beyond the spec list: opposite evidence that qualifies (needed for reversals) and a
   completed 5m close beyond the call's reaction anchor (the pivot extreme).
@@ -177,7 +177,7 @@ heavy overlap >= 60% / low <= 30%, control >= 55 with advantage >= 15, strong >=
 | weakening opposition | 5m | `structure.js : readStructure` (weakeningOpposition) | ported R1 (was missing) |
 | compression / overlap | 1m, 5m | `structure.js : readStructure` (compression); `evidence.js : chopOf`; `decision.js : weakeningOf` | ported R1 |
 | wick rejection | 5m, 10m | `structure.js : wickRejection`; `evidence.js : midlineHold`; `evidence.js : reversal19`; `zoneState.js : recordTests` | kept + ported |
-| sweep / reclaim, failed breaks | 5m | `zoneState.js : edgeEvents` (swept / broken / reclaimed / rule 6 rejection); cancel in `decision.js : decide` | kept |
+| sweep (evidence only) | 5m | `zoneState.js : edgeEvents` (lastSweep, defenders) | R2: broken / reclaimed / rejection states and their cancels removed (owner) |
 | reaction + follow-through | 1m, 5m, 10m | `evidence.js : midlineHold` (response bar), `evidence.js : pathB` (2 new 1m bars after the 5m bar), `evidence.js : edgeRetest` | kept + R1 |
 | structural invalidation | 5m | `decision.js : decide` (cancels), `decision.js : weakeningOf` (not invalidation) | R1 split |
 | conviction | 5m | `decision.js : finish` (directionalConviction), `structure.js : readStructure` (control.strong) | R1 (published apart from entry) |
@@ -198,3 +198,43 @@ counted the same move several times) and the v5 departure / travel lifecycle tha
 - Fib siren bands: band 1 = the first qualifying target +- 3 pts; after a completed 10m close through it, band 2 =
   the remaining in-zone targets merged (gives tonight's 7,342.75-7,361). `mergeLaterTargets` can split them.
 - Fast-arrival "sustained control" uses 3 completed 1m bars (pre-registered).
+
+## R2 (owner order, Dec 2) — what changed and what to confirm
+- Removed: intact / swept / broken zone states, rule 5, BREAK_RETEST, the rule 6 rejected-push block, the zone-break
+  and failed-breakout cancels, `CAPITULATION_SPIKE_ENDS_ENTRIES`, the R1 5m-cross "contested" read.
+- Midline memory decides direction (10m, 3+ defences, opposite side forbidden until a held 10m flip); hold band 0.5 pt;
+  contested only within 60 min after a 10m flip (pre-registered); arrival per approach (30 min); live visit end.
+- Builder interpretations (Lead / owner to confirm): midline chop = 3+ 5m crosses beyond the band in 12 bars blocks
+  new paths and entries (replaces the R1 5m contested read, which the owner order removed; without it the chop probes
+  made dozens of calls); visit exit needs 2 completed 1m closes outside (accepted by the Lead); a path response bar
+  with an EQUAL low is a held retest (Nov 30 pullback 2 on real bars); a rule 12 candidate that crosses the midline
+  band against itself during the hold restarts; the approach is measured from the approach-side extreme.
+- Known cost: the first leg of a swing chop can still be called at 1m / 4m cadence before the range shows (then
+  cancelled by rule 20, no entry once the midline chop read fires). Dec 1 top-edge retests that R1 caught via
+  BREAK_RETEST are mostly not called now.
+
+## R3 (owner rules, Dec 2 night; Project doc `claude/ENGINE3_R3_QUEUE.md`)
+- Rule 1, momentum into an untested midline: `decision.js : decide` (`untestedMidline` set at the call when no defended
+  midline test exists this visit; cancel `FIRST_MIDLINE_REJECTION_R3` on the first 5m/10m midline test defended by the
+  other side; the direction stays off (`midlineRejectedDir`) until a 10m close beyond the band holds; a held 10m close
+  beyond the band before the rejection keeps the call).
+- Rule 2, A++ GO: `evidence.js : buildEvidence` (`WAVE_END_REJECTION`, path C, needs the published Engine 22 wave end
+  within `waveEndNearMidlinePctOfWidth` (0.25, OWNER_OPEN) of the midline + a defended midline test from the defenders'
+  side + no 5m close beyond the band since + price on the defenders' side; anchor = the deepest defended pivot);
+  `decision.js : baseGrade` (WAVE_END_REJECTION = A++; MIDLINE_HOLD confirmed by repeated defense, REPEATED_DEFENSE and
+  MIDLINE_BIAS_DEFENSE = A; MIDLINE_HOLD with a response bar stays A++, Nov 30 P3). The rule 13 wave-end raise still
+  lifts an A midline call to A++ when Engine 22 knows the wave end.
+- Interpretations to confirm: "tested" = a DEFENDED midline test (a break-through is not a test); the 2nd seller candle
+  of the A path is the existing rule 25 entry timing; GO still needs the rule 12 2-cycle hold.
+- Sentinel #536 fixes:
+  1. Publish time (no replay lookahead): `decision.js : normalizeEngine22Submicro` marks each wave end
+     `publishTimeKnown` / `knownAtSource`. A wave end with no Engine 22 publish time (only "first seen by v7") is kept
+     for display, flagged `WAVE_END_UNKNOWN_PUBLISH_TIME`, and never gives the A++ GO, the rule 13 raise, or a rule 17
+     trend raise derived from it (`gradeFromWaveEnd: false`). Only a real publish / known-at time <= now does
+     (`waveEndUsableForGrade`). Note: the live card's `w4BHigh` carries no `publishFromUtc` today, so live A++ GO from the
+     in-process card stays off until Engine 22 publishes that time.
+  2. Corrective only: `isCorrectiveWaveEnd` (config `decision.engine22CorrectiveWaveEndLabels` = B, C, 2, 4; labels
+     normalized, e.g. "(b)", "W4"). An impulse end (1, 3, 5) or a missing label gives no A++ GO and no wave-end raise.
+     The next direction must be published (no guess from the side of the midline).
+  3. Rule 1 same-cycle order: a held 10m close (confirmed by the 2nd 10m close) and a rejection first seen in one cycle
+     are ordered by bar close time; the earlier wins, a tie = the rejection.

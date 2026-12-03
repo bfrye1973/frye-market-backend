@@ -120,12 +120,17 @@ function core(args) {
   const asOf = asOfPrice(args.currentPrice, args.bars1m, now, args.fallbackPrice, config.input.priceMaxAgeMs);
   const price = asOf.price;
 
-  const location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, config });
+  let location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: prior?.visit ?? null, config });
   const g = location.zone;
-  const v = trackVisit({ prior: prior?.visit, location, bars1m, now, config });
+  const v = trackVisit({ prior: prior?.visit, location, bars1m, bars10m, now, config });
+  // A visit that started this cycle after a session gap may have a different buffer side than the one location
+  // carried from the ended visit: read location again with the new visit's side (Engine 6 gate reads it).
+  if (v.state?.active && location.zone && location.approachSide !== v.state.active.bufferSide) {
+    location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: v.state, config });
+  }
   const zs = updateZoneState({ prior: prior?.zoneState, zone: g, bars5m, bars10m, now, config });
   const engine22 = normalizeEngine22Submicro({ engine22Submicro: args.engine22Submicro, engine22WaveStrategy: args.engine22WaveStrategy, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, config });
-  const engine18 = readEngine18Context({ engine18Record: args.engine18Record, g, now, config });
+  const engine18 = readEngine18Context({ engine18Record: args.engine18Record, g, now, approachSide: location.approachSide, config });
   // Fib + zone siren (R1): heads-up only, never a call; runs with or without an active visit. Computed before
   // Decision only so grading knows when price is in the band of the corrective leg's targets (next-wave turn).
   const fib = normalizeEngine22Fib({ engine22Fib: args.engine22Fib, engine22WaveStrategy: args.engine22WaveStrategy, now, config });
@@ -135,8 +140,8 @@ function core(args) {
   const e22Grade = { ...engine22, ...(killed ? { trendDirection: null, waveDirection: null, expectedNextDirection: null } : {}),
     fibTurn: fibSiren.state === "SIREN" ? { turnDirection: fibSiren.turnDirection, band: fibSiren.band } : null };
   const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, config });
-  const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, price, now, config });
-  const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, config });
+  const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, bars10m, price, now, config });
+  const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null, config });
   // A forming 1m bar is observation only (rule 18); never evidence.
   const formingRaw = (Array.isArray(args.bars1m) ? args.bars1m : []).map((b) => ({ s: toStartMs(b), o: toNum(b?.open), c: toNum(b?.close) }))
     .find((b) => b.s !== null && b.s <= now && now < b.s + MIN && b.o !== null && b.c !== null);
@@ -160,7 +165,8 @@ function core(args) {
     grade: d.grade ?? "none",
     entryOk: isCall && entry.entryOk ? "yes" : "no",
     path: d.path,
-    zoneState: zs.view?.zoneState ?? null,
+    // R2: no zone state any more (owner: "take that out"); the midline bias / contested read is published instead.
+    midlineBias: evidence.midline?.bias ?? null,
     heldCycles: d.heldCycles,
     fastFlip: isCall && d.fastFlip === true,
     watch: d.watch,
@@ -184,11 +190,12 @@ function core(args) {
     decidedBy: isCall && entry.entryOk ? "Decision" : isCall ? "Entry checks" : d.part,
     pending: d.pending,
     location: { source: location.source, alarm: location.alarm, alarmSource: location.alarmSource, relation: location.relation, position: location.position, priceInZoneOrBand: location.priceInZoneOrBand,
+      approachSide: location.approachSide, approachSideSource: location.approachSideSource,
       price, priceSource: asOf.source, zoneId: location.zoneId, candidateId: location.candidateId,
       zone: g ? { low: g.low, high: g.high, midline: g.midline, band: g.band } : null, engine26Authorized: location.engine26Authorized, engine26WatchSide: location.engine26WatchSide },
     visit: { active: v.view.active, visitId: v.view.visitId, number: v.view.number, startedAt: v.view.startedAtMs ? new Date(v.view.startedAtMs).toISOString() : null,
-      approachSide: v.view.approachSide, barsInVisit: v.view.barsInVisit, lastExit: v.view.lastExit },
-    zone: zs.view ? { status: zs.view.status, brk: zs.view.brk, rejection: zs.view.rejection, lastSweep: zs.view.lastSweep, defense: zs.view.defense, memory: memorySummary(zs.view) } : null,
+      approachSide: v.view.approachSide, bufferSide: v.view.bufferSide, barsInVisit: v.view.barsInVisit, lastExit: v.view.lastExit },
+    zone: zs.view ? { bias: zs.view.bias, lastBiasFlip: zs.view.lastBiasFlip, lastSweep: zs.view.lastSweep, defense: zs.view.defense, memory: memorySummary(zs.view) } : null,
     warnings,
     evidence: { arrival: evidence.arrival, chop: evidence.chop, blocks: evidence.blocks, rule19: evidence.rule19, midline: evidence.midline ?? null,
       ladder: evidence.ladder ? Object.fromEntries(["1m", "5m", "10m"].map((tf) => [tf, slimLadder(evidence.ladder[tf])])) : null,
@@ -197,7 +204,7 @@ function core(args) {
     entry: { blockers: entry.blockers, stop: entry.stop, stopRule: "STRATEGY1_0_25PCT_BEYOND_ZONE_EDGE", scoring: entry.scoring,
       ownerRuleEntry: entry.timing, ownerCaseStop: entry.timing?.ownerCaseStop ?? null, ownerCaseStopLabel: "OWNER_OPEN_INFORMATIONAL",
       room: entry.room, tooLate: entry.tooLate, trend: entry.trend, ema10: entry.ema10 },
-    engine22: { available: engine22.available, reason: engine22.reason, phase: engine22.phase, wave: engine22.wave, waveEnd: engine22.waveEnd, trendDirection: engine22.trendDirection ?? null, gradeOnly: true },
+    engine22: { available: engine22.available, reason: engine22.reason, phase: engine22.phase, wave: engine22.wave, waveEnd: engine22.waveEnd, trendDirection: engine22.trendDirection ?? null, flags: engine22.flags ?? [], gradeOnly: true },
     engine18: { available: engine18.available, reason: engine18.reason },
     zoneLab: { e3: isCall && entry.entryOk ? d.direction : "NEUTRAL", direction: d.direction, grade: d.grade ?? null, entryOk: isCall && entry.entryOk, visitId: v.view.visitId,
       path: isCall ? d.path : null, pathMode: isCall ? d.mode ?? null : null, midlineTouch: isCall && d.subtype === "MIDLINE_HOLD" ? d.midlineTouch ?? null : null,

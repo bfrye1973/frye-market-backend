@@ -91,12 +91,15 @@ export function defenseBars({ weakening = true } = {}) {
 // Tonight's Engine 22 Submicro card (owner 12/02, numbers as published on the card): W4 expanded flat,
 // C down from B 7,438.25 (A 7,428.25 -> 7,380.50). In the in-process shape v7 reads.
 export const CARD_ZONE = { low: 7325.25, high: 7378.5, midline: 7351.875 };
-export function cardWaveStrategy() {
+// The card as built carries no publish time on w4BHigh. `bPublishFromUtc` adds one (the owner entered the B at
+// 10:25 AZ = 17:25Z on Dec 2), for tests that need the B known from a real publish time (Sentinel #536 finding 1).
+export const CARD_B_PUBLISHED_UTC = "2026-12-02T17:25:00Z";
+export function cardWaveStrategy({ bPublishFromUtc = null } = {}) {
   return { currentWavelength: { ownerNov29LowerDegree: { submicro: {
     stage: "W4_DOWN_DEVELOPING", activeWave: "W4", direction: "DOWN", w4ActiveSubwave: "C", w4CDown: true,
     levels: [{ key: "r236", ratio: 0.236, price: 7380 }, { key: "r382", ratio: 0.382, price: 7350 }, { key: "r500", ratio: 0.5, price: 7326 }, { key: "r618", ratio: 0.618, price: 7301.75 }],
     earlyWarning: 7359.25, hardFloor: { price: 7340.5 }, w4FirstLow: { price: 7380.5 },
-    w4BHigh: { price: 7438.25, dateAz: "2026-12-02", timeAz: "06:30" },
+    w4BHigh: { price: 7438.25, dateAz: "2026-12-02", timeAz: "06:30", ...(bPublishFromUtc ? { publishFromUtc: bPublishFromUtc } : {}) },
     scenarios: {
       decider: { rules: [{ id: "CLOSE_ABOVE_FLAT_B_MAX", price: 7457.75 }, { id: "CLOSE_BELOW_W1_HIGH", price: 7340.5 }] },
       w4AbcBuilding: { cTargets: { status: "C_DOWN_FROM_OWNER_B", fibMethod: "W4_C_DOWN_B_HIGH_MINUS_A_LENGTH_TIMES_RATIO",

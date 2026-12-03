@@ -40,14 +40,22 @@ const owner={
   lifecycle:"W3_STARTED_CONFIRMATION_PENDING",
  },
 };
+// Owner marks use "YYYY-MM-DD HH:MM AZ" since the Nov 10 sheet sync (91fa702414);
+// Date.parse cannot read the AZ suffix. Arizona is UTC-7 all year (no DST).
+// Any other format is parsed exactly as before.
+function markTimeMs(t){
+ const m=typeof t==="string"?/^(\d{4}-\d{2}-\d{2}) ([01]\d|2[0-3]):([0-5]\d) AZ$/.exec(t):null;
+ return m?Date.parse(m[1]+"T"+m[2]+":"+m[3]+":00-07:00"):Date.parse(t);
+}
 function waveOneSequenceDirection(anchors){
  const lo=anchors?.W1_LOW,hi=anchors?.W1_HIGH;
- if(!lo || !hi || !Number.isFinite(Date.parse(lo.time)) ||
-    !Number.isFinite(Date.parse(hi.time)) ||
-    Date.parse(lo.time)===Date.parse(hi.time))return null;
+ const loMs=markTimeMs(lo?.time),hiMs=markTimeMs(hi?.time);
+ if(!lo || !hi || !Number.isFinite(loMs) ||
+    !Number.isFinite(hiMs) ||
+    loMs===hiMs)return null;
  // Elliott impulse direction is based on the temporal W1 endpoint sequence,
  // not on price-label sorting or the current corrective market bias.
- return Date.parse(lo.time)<Date.parse(hi.time)?"UP":"DOWN";
+ return loMs<hiMs?"UP":"DOWN";
 }
 function marks(raw){
  const out={};

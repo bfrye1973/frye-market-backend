@@ -16,6 +16,7 @@
 // No permission, no execution, no authority over any other engine.
 
 import { ENGINE3_SHADOW_CONFIG } from "./engine3ShadowConfig.js";
+import { zoneBufferPoints } from "../v7/zoneBuffer.js";
 
 const MINUTE_MS = 60000;
 const STATE_SCHEMA = "engine3.shadow.episodeState.v1";
@@ -69,7 +70,7 @@ export function zoneGeometry(zone, cfg = ENGINE3_SHADOW_CONFIG) {
   const midline = mid !== null && mid >= low && mid <= high ? mid : (low + high) / 2;
   return {
     low, high, midline, width,
-    tolerance: round(width * cfg.zone.approachTolerancePctOfWidth),
+    tolerance: round(zoneBufferPoints(width, cfg.zone.approachTolerancePctOfWidth, cfg.zone.approachToleranceMinPoints)),
     midlineHalfBand: round(width * cfg.zone.midlineBandPctOfWidth),
   };
 }

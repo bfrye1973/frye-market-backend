@@ -19,6 +19,7 @@
 // kill / invalid level, or Engine 22 marks the count invalid). DOWN leg = LONG turn; UP leg = SHORT (mirror).
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
+import { zoneBufferPoints } from "./zoneBuffer.js";
 
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const toMs = (x) => (typeof x === "number" ? (x < 1e12 ? x * 1000 : x) : Number.isFinite(Date.parse(String(x ?? ""))) ? Date.parse(String(x)) : null);
@@ -88,7 +89,7 @@ export function buildFibSiren({ fib = null, zones = [], price = null, bars10m = 
     const D = fib.legDirection === "DOWN", v = (x) => (D ? x : -x);
     const zs = zones.filter((z) => z && num(z.low) !== null && num(z.high) !== null).map((z) => {
       const lo = Math.min(v(z.low), v(z.high)), hi = Math.max(v(z.low), v(z.high)), w = hi - lo;
-      return { lo, hi, mid: (lo + hi) / 2, w, band: w * config.location.bandPctOfWidth, raw: { low: z.low, high: z.high } };
+      return { lo, hi, mid: (lo + hi) / 2, w, band: zoneBufferPoints(w, config.location.bandPctOfWidth, config.location.bandMinPoints), raw: { low: z.low, high: z.high } };
     }).filter((z) => z.w > 0);
     const P = v(p);
     const tol = c.confluenceTolPts;

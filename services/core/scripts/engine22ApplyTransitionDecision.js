@@ -15,6 +15,11 @@ import {validateOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE, parseOwnerAnchorAzTime
 import {validateTransitionRules, transitionIdOf, nestingRuleId} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
 import {parseW3EndRuleId, W3_END_RULE_PREFIX} from "../logic/engine22/transition/evaluateW3EndProposalV1.js";
 
+// Contract roll (Dec 2026): a new anchor carries the contract of the prices it came from. Kill rules and
+// W3-end tests only fire when the bars and the owner levels are in the same contract (roll guard), so
+// the first defined of: the rule's sourceContract, the related anchor's, the roll's fromContract.
+const contractOf = (doc, ...cands) => cands.find(c => typeof c === "string" && c) ?? doc?.contractRoll?.fromContract ?? "ESZ6";
+
 export const OWNER_LOGIN = "bfrye1973";
 export const OWNER_MERGE_LABEL = "owner-merge";
 const MARKER_RE = /Engine 22 transition:\s*([a-z0-9-]+@\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)/;
@@ -121,6 +126,7 @@ export function applyTransitionDecision(input, {transitionId, decision, decidedA
       doc.anchors.push({
         id, degree, wave: "W2 low (W2 complete; W3 UP)", cardRole: role,
         price: alt.w2Low.price, dateAz: alt.w2Low.dateAz, timeAz: alt.w2Low.timeAz, basis: "UNVERIFIED",
+        sourceContract: contractOf(doc, rule.sourceContract, prev?.sourceContract),
         source, sourceId: `OWNER_${day.replaceAll("-", "")}_${degree.toUpperCase()}_W2_COMPLETE_${priceId(alt.w2Low.price)}`,
         decisionDate: day, status: "OWNER_APPROVED",
         ...(alt.earlyWarningPrice != null ? {earlyWarningPrice: alt.earlyWarningPrice} : {}),
@@ -176,7 +182,7 @@ function applyNestingDecision(doc, {ruleId, barMs, transitionId, decision, decid
     const id = `micro-${wave.toLowerCase()}-end-${day}`;
     if (doc.anchors.some(a => a.id === id)) return {ok: false, errors: [`ANCHOR_EXISTS:${id}`]};
     doc.anchors.push({id, degree: "micro", wave: `${wave} ${end.direction === "DOWN" ? "low" : "high"} (${wave} complete; 5 Submicro waves)`,
-      price: end.price, dateAz: end.dateAz, timeAz: end.timeAz, basis: "UNVERIFIED", source,
+      price: end.price, dateAz: end.dateAz, timeAz: end.timeAz, basis: "UNVERIFIED", sourceContract: contractOf(doc, end.sourceContract), source,
       sourceId: `OWNER_${day.replaceAll("-", "")}_MICRO_${wave}_END_${priceId(end.price)}`, decisionDate: day, status: "OWNER_APPROVED",
       transitionId, note: `Owner confirmed: Micro ${wave} complete (nesting rule). Next Micro wave anchors to be marked by the owner.`});
     changed.push(id);
@@ -206,7 +212,8 @@ function applyW3EndDecision(doc, {ruleId, barMs, transitionId, decision, decided
     const id = `${degree}-w3-high-${day}`;
     if (doc.anchors.some(a => a.id === id)) return {ok: false, errors: [`ANCHOR_EXISTS:${id}`]};
     doc.anchors.push({id, degree, wave: "W3 high (W3 complete; W4 DOWN started)", cardRole: role, price,
-      dateAz: az.slice(0, 10), timeAz: az.slice(11, 16), basis: "UNVERIFIED", source,
+      dateAz: az.slice(0, 10), timeAz: az.slice(11, 16), basis: "UNVERIFIED",
+      sourceContract: contractOf(doc, doc.anchors.find(a => a.cardRole === `${degree}.w2.low` && a.supersededFromUtc === undefined && a.status === "OWNER_APPROVED")?.sourceContract), source,
       sourceId: `OWNER_${day.replaceAll("-", "")}_${degree.toUpperCase()}_W3_HIGH_${priceId(price)}`, decisionDate: day, status: "OWNER_APPROVED",
       publishFromUtc: decidedIso, transitionId,
       note: `Owner confirmed the automatic W3-end proposal ${transitionId}: W3 complete at ${price.toFixed(2)}, W4 DOWN. Time = start of the 10m bar that made the high.`});

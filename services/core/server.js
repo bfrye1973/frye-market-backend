@@ -44,6 +44,8 @@ import scalpLabRouter from "./routes/scalpLab.js";
 
 import runAllEnginesRouter from "./routes/runAllEngines.js";
 import engine12StorageMaintenanceRouter from "./routes/engine12StorageMaintenance.js";
+import esBarArchiveRouter from "./routes/esBarArchive.js"; // shared ES bar archive (read-only research)
+import { maybeRunEsBarArchive } from "./jobs/archiveEsBars.js";
 import { fibLevelsRouter } from "./routes/fibLevels.js";
 import { activeWaveStateRouter } from "./routes/activeWaveState.js";
 import { tradePermissionRouter } from "./routes/tradePermission.js";
@@ -220,6 +222,7 @@ app.use("/api/v1", runAllEnginesRouter);
 let engine18LevelRecorder = null;
 app.use("/api/v1", makeEngine18LevelRecordRouter({ getStatus: () => engine18LevelRecorder?.status?.() ?? null }));
 app.use("/api/v1", engine12StorageMaintenanceRouter);
+app.use("/api/v1", esBarArchiveRouter);
 app.use("/api/v1", tradePermissionRouter);
 app.use("/api/v1", engine15AlertsRouter);
 app.use("/api/v1", engine21AlignmentRoute);
@@ -479,6 +482,8 @@ const HOST = "0.0.0.0";
 app.listen(PORT, HOST, () => {
   console.log(`[OK] core listening on :${PORT}`);
   try { engine18LevelRecorder = startLevelRecorder(); } catch (e) { console.error("[engine18-level-record] start failed:", e?.message || e); }
+  // Shared ES bar archive: once a day in the 14:05-14:55 AZ maintenance break; off unless ES_BAR_ARCHIVE_ENABLED=yes.
+  setInterval(() => { maybeRunEsBarArchive(); }, 5 * 60 * 1000).unref();
   console.log("- /api/health  (Render healthcheck)");
   console.log("- /healthz");
   if(process.env.ENGINE2C_GITHUB_TOKEN || process.env.LIVE_GITHUB_TOKEN || process.env.GITHUB_TOKEN || process.env.GH_TOKEN || process.env.ENGINE2C_HISTORY_BUNDLE_URL){

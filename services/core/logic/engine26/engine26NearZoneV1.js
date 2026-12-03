@@ -27,8 +27,10 @@
 // 3. Near-zone contact (price outside the zone):
 //      LONG  approach (side ABOVE): zoneHigh < price <= zoneHigh + band
 //      SHORT approach (side BELOW): zoneLow - band <= price < zoneLow
-//    band = pct * (zoneHigh - zoneLow), pct read from the single owner-locked
-//    constant ENGINE3_SHADOW_CONFIG.zone.approachTolerancePctOfWidth (0.15).
+//    band = max(pct * (zoneHigh - zoneLow), minPoints) (owner §8, 2-pt
+//    minimum locked Dec 2 22:05 AZ), computed only by zoneBufferPoints()
+//    (logic/engine3/v7/zoneBuffer.js). pct and minPoints are read from the single
+//    owner-locked ENGINE3_SHADOW_CONFIG.zone (0.15 / 2.0).
 //
 // 4. Choosing between zones (hysteresis): price inside a zone is handled by
 //    the existing Engine 26 contact rule. When two bands qualify at once, keep
@@ -56,12 +58,16 @@
 // No permission, no execution, no authority over any other engine.
 
 import { ENGINE3_SHADOW_CONFIG } from "../engine3/v6/engine3ShadowConfig.js";
+import { zoneBufferPoints } from "../engine3/v7/zoneBuffer.js";
 
 export const ENGINE26_NEAR_ZONE_V1_VERSION = "engine26.nearZone.v1";
 
 // Single owner-locked value (0.15). Read, never redefined here.
 export const ENGINE26_NEAR_ZONE_PCT_OF_WIDTH =
   ENGINE3_SHADOW_CONFIG.zone.approachTolerancePctOfWidth;
+// Single owner-locked minimum (2.0 pts). Read, never redefined here.
+export const ENGINE26_NEAR_ZONE_MIN_POINTS =
+  ENGINE3_SHADOW_CONFIG.zone.approachToleranceMinPoints;
 
 const TEN_MINUTES_MS = 10 * 60 * 1000;
 const SWING_LOOKBACK_BARS = 3;
@@ -147,7 +153,11 @@ export function resolveSwingDirection(
   return "FLAT";
 }
 
-export function nearZoneGeometry(zone, pct = ENGINE26_NEAR_ZONE_PCT_OF_WIDTH) {
+export function nearZoneGeometry(
+  zone,
+  pct = ENGINE26_NEAR_ZONE_PCT_OF_WIDTH,
+  minPoints = ENGINE26_NEAR_ZONE_MIN_POINTS
+) {
   const a = num(zone?.lo ?? zone?.low);
   const b = num(zone?.hi ?? zone?.high);
   if (a === null || b === null) return null;
@@ -156,7 +166,8 @@ export function nearZoneGeometry(zone, pct = ENGINE26_NEAR_ZONE_PCT_OF_WIDTH) {
   const width = hi - lo;
   if (!(width > 0)) return null;
   // bandRaw is used for every comparison; bandPoints is the reported value.
-  return { lo, hi, width, bandRaw: width * pct, bandPoints: round2(width * pct) };
+  const bandRaw = zoneBufferPoints(width, pct, minPoints);
+  return { lo, hi, width, bandRaw, bandPoints: round2(bandRaw) };
 }
 
 export function resolveApproachSide(geometry, completedBars = []) {
@@ -187,6 +198,7 @@ export function resolveEngine26NearZone({
   snapshotTime = null,
   previousZoneId = null,
   pct = ENGINE26_NEAR_ZONE_PCT_OF_WIDTH,
+  minPoints = ENGINE26_NEAR_ZONE_MIN_POINTS,
 } = {}) {
   const price = num(currentPrice);
   const completedBars = completedBars10mAsOf(bars10m, snapshotTime);
@@ -201,6 +213,7 @@ export function resolveEngine26NearZone({
   const base = {
     version: ENGINE26_NEAR_ZONE_V1_VERSION,
     pctOfWidth: pct,
+    minBandPoints: minPoints,
     swingDirection,
     swingConfirmed,
     completedBarsUsed: completedBars.length,
@@ -216,7 +229,7 @@ export function resolveEngine26NearZone({
 
   const measured = (Array.isArray(zones) ? zones : [])
     .map((zone, rank) => {
-      const geometry = nearZoneGeometry(zone, pct);
+      const geometry = nearZoneGeometry(zone, pct, minPoints);
       if (!geometry) return null;
       return { zone, zoneId: zone?.zoneId ?? null, rank, geometry };
     })

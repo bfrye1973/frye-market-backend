@@ -6,6 +6,9 @@ on:
     paths:
       - "services/core/logic/engine3/v7/**"
       - "services/core/logic/engine6/engine3V7LiveGate.js"
+      - "services/core/logic/engine3/v6/engine3ShadowConfig.js"
+      - "services/core/logic/engine3/v6/trackEngine3ZoneEpisode.js"
+      - "services/core/logic/engine26/engine26NearZoneV1.js"
       - "services/core/tests/engine3V7*.js"
       - "services/core/jobs/buildStrategySnapshot.js"
       - "services/core/jobs/archiveEsReplaySnapshot.js"
@@ -44,6 +47,9 @@ jobs:
             tests/engine3V7.test.js \
             tests/engine3V7LiveFix.test.js \
             tests/engine3V7R1.test.js \
+            tests/engine3V7R2.test.js \
+            tests/engine3V7R3.test.js \
+            tests/engine3V7ZoneBuffer.test.js \
             tests/engine3V7Live.test.js \
             tests/engine3V7LiveBlockers.test.js \
             tests/engine3ShadowB1.test.js \

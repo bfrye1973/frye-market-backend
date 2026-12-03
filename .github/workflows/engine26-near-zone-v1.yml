@@ -6,6 +6,9 @@ on:
     paths:
       - "services/core/logic/engine26/**"
       - "services/core/tests/engine26NearZoneV1.test.js"
+      - "services/core/tests/engine3V7ZoneBuffer.test.js"
+      - "services/core/logic/engine3/v7/zoneBuffer.js"
+      - "services/core/logic/engine3/v6/engine3ShadowConfig.js"
       - "services/core/tests/fixtures/engine26NearZoneV1Scenarios.js"
       - "services/core/tests/fixtures/es-smz-manual-zones-near-zone-v1.txt"
       - ".github/workflows/engine26-near-zone-v1.yml"
@@ -31,7 +34,7 @@ jobs:
           node --check logic/engine26/engine26NearZoneV1.js
           node --check logic/engine26/buildEngine26LocationCandidate.js
       - name: Near-zone V1 tests (flag off golden + flag on rules)
-        run: node --test tests/engine26NearZoneV1.test.js
+        run: node --test tests/engine26NearZoneV1.test.js tests/engine3V7ZoneBuffer.test.js
       - name: Engine 26 regressions (flag off)
         run: |
           node --test \

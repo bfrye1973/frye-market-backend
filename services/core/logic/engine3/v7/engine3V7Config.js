@@ -7,7 +7,9 @@
 //   PRE_REGISTERED  starting value set before any replay scoring; Zone Lab tunes it
 //   OWNER_OPEN      spec §9 open owner decision; the value is the spec's starting value
 
-export const ENGINE3_V7_VERSION = "engine3.v7.shadow.v3"; // R1 (Dec 2): Path B, E22 grade-only, ladder, rule 7, rule 3 quality, EMA10, fib siren
+export const ENGINE3_V7_VERSION = "engine3.v7.shadow.v5"; // R1 (Dec 2): Path B, E22 grade-only, ladder, rule 7, rule 3 quality, EMA10, fib siren
+
+import { ZONE_BUFFER_PCT_OF_WIDTH, ZONE_BUFFER_MIN_POINTS } from "./zoneBuffer.js";
 
 const MIN = 60 * 1000;
 
@@ -24,8 +26,11 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   }),
 
   location: Object.freeze({
-    bandPctOfWidth: 0.15,          // rule 1, owner §8 15% band
+    // rule 1, owner §8 near-zone buffer = max(15% of width, 2.0 pts), approach side only (Dec 2 22:05 AZ)
+    bandPctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,   // 0.15
+    bandMinPoints: ZONE_BUFFER_MIN_POINTS,      // 2.0
     wicksCount10m: true,           // rule 1, last completed 10m bar wick counts
+    approachLookback10mBars: 200,  // approach side (B1 rule): completed 10m closes read back, at most
     midlineBandPctOfWidth: 0.15,   // midline band = midline ± 15% of width
   }),
 
@@ -55,15 +60,18 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   visit: Object.freeze({
     sessionGapMs: 30 * MIN,
     minCompleted1mBarsBeforeDirection: 2, // rule 3: no direction on the first completed bar back
+    exitConfirmBars1m: 2,          // R2: a visit ends when the live price AND the last 2 completed 1m closes are outside zone + band
   }),
 
   zoneState: Object.freeze({
     sessionResetChicagoHour: 17,   // memory resets at the CME session open, 17:00 America/Chicago (16:00 AZ winter, 15:00 AZ summer)
     touchTolPts: 0.5,              // a wick within this of a level is a test
     closeBackMinPts: 0.25,         // rule 7 / 19: a midline-hold or rejection close is back by at least one tick (a zone-memory test closing AT the level counts as held)
-    retestTolPctOfWidth: 0.15,     // rule 5 pullback to the broken edge
-    rejectionMaxExcursionMs: 45 * MIN, // rule 6: beyond an edge this long, then back inside
-    rejectionMinExcursionPctOfWidth: 0.05,
+    // R2 (owner Dec 2): no zone states (broken / rule 5 / rule 6 removed). Midline hold band + 10m bias.
+    midlineHoldBandPts: 0.5,       // a close within +-2 ticks of a level (or AT it) = HOLD for the side defending it
+    midlineBiasTimeframe: "10m",   // setup timeframe for the midline bias and "contested"
+    midlineBiasMinTests: 3,        // 3+ defended 10m midline tests this session = that side's bias
+    midlineContestedWindowMs: 60 * MIN, // after a confirmed 10m flip, the midline is two-sided this long (until a new bias)
     fastArrivalRangeMult: 1.5,     // memory "speed": arrival bar range vs session median
     highVolumeMult: 1.5,           // memory "volume": test bar volume vs session median
     lowVolumeMult: 0.7,
@@ -119,16 +127,20 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     sustainedControlMinShare: 0.6,
     sustainedControlMinEfficiency: 0.4,
     // Near-midline A++ (R1): pivot distance from the midline as % of zone width (research band per side).
+    midlineChopCrosses5m: 3,        // R2 rule 10: 5m closes crossing the midline beyond the hold band, in the window = midline chop
+    midlineChopWindow5mBars: 12,
+    // R3 rule 2: Engine 22 corrective-wave end "at or near the midline band" (owner Dec 2 B 7,438.25 vs midline
+    // 7,432.75 = 0.22 of the 25-pt width). OWNER_OPEN starting value; Zone Lab to score.
+    waveEndNearMidlinePctOfWidth: 0.25,
     nearMidlineMaxPctOfWidth: 0.15, // FITTED near the fixtures (P3 pullbacks ~0.12 / 0.13): Zone Lab must score it
     // Contested midline (R1, Engine 3D "clean hold vs repeated cross"): completed in-visit 5m closes crossing
     // the midline this many times in the window, or both sides defending it this visit = no midline path C.
-    midlineContestedCrosses5m: 3,   // FITTED: 2 would kill Case 001 short 2; Zone Lab must score it
-    midlineContestedWindow5mBars: 6,
     // Path C edge retest / edge hold.
     edgeMaxDepthPctOfWidth: 0.15,
     edgeMinCloseLocation: 0.6,
     // Rule 21 arrival speed.
     arrivalWindowBars1m: 10,
+    arrivalMaxAgeMs: 30 * MIN,     // R2: arrival is per approach; it stops counting 30 min after that approach started
     fastArrivalNetAtr: 6,
     fastArrivalBarAtr: 3,
     fastArrivalMinPctOfWidth: 0.3,
@@ -152,6 +164,9 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     engine22MayLowerGrade: true,   // rule 13
     engine22MaxAgeMs: 15 * MIN,
     engine22WaveEndMaxAgeMs: 6 * 60 * MIN, // a wave end older than this is history for the "wave end at the zone" raise
+    // R3 rule 2 (owner): A++ only at the END of a corrective wave (B, C, 2, 4). Labels are normalized
+    // (case, brackets and a leading W dropped: "(b)" -> B, "W4" -> 4). Sentinel #536 finding 2.
+    engine22CorrectiveWaveEndLabels: Object.freeze(["B", "C", "2", "4"]),
     ownerWavePointsNoAge: true,    // an owner-marked wave point (B) keeps the trend / label until the count changes or is killed
     shortMidlineMirror: true,      // short-side A++ (research flag)
     watchMinTests: 2,              // rule 24: WATCH at 2 rejections (Case 001 / P1)
@@ -181,8 +196,6 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     farEdgeNoEntryPctOfWidth: 0.15, // rule 16
     minRoomR: 1.5,                 // rule 17
     roomTarget: "TARGET_ZONE_MIDLINE", // rule 17 target: next owner zone midline (Engine 26B T2/T3) | TARGET_ZONE_NEAR_EDGE (T1)
-    capitulationRangeMult: 3,      // rule 17 capitulation spike
-    capitulationMode: "OUTSIDE_BAND_ONLY", // only a spike that closes outside zone+band counts (rarely blocks alone; owner to define)
     trendDefinition: "ENGINE22_SUBMICRO_GRADE_ONLY", // rule 17 trend (R1): Engine 22 Submicro; agree +1, disagree -1, unknown 0; never blocks
     tooLateR: 1.0,                 // rule 22 (R1: geometry only): run from the call vs the stop, used when the target is unknown
     ema10Period: 10,               // 10m EMA10 travel: CONTEXT ONLY (R1), never an entry check
@@ -202,7 +215,9 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "input.initialLookbackBars1m": "PRE_REGISTERED",
   "input.priceMaxAgeMs": "PRE_REGISTERED",
   "location.bandPctOfWidth": "OWNER_LOCKED",
+  "location.bandMinPoints": "OWNER_LOCKED",
   "location.wicksCount10m": "OWNER_LOCKED",
+  "location.approachLookback10mBars": "PRE_REGISTERED",
   "location.midlineBandPctOfWidth": "PRE_REGISTERED",
   "structure.momentumWindow5mBars": "PRE_REGISTERED",
   "structure.contactWindow5mBars": "PRE_REGISTERED",
@@ -221,12 +236,14 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "engine18.conflictRangePctOfWidth": "PRE_REGISTERED",
   "visit.sessionGapMs": "PRE_REGISTERED",
   "visit.minCompleted1mBarsBeforeDirection": "OWNER_LOCKED",
+  "visit.exitConfirmBars1m": "PRE_REGISTERED",
   "zoneState.sessionResetChicagoHour": "OWNER_OPEN",
   "zoneState.touchTolPts": "PRE_REGISTERED",
   "zoneState.closeBackMinPts": "PRE_REGISTERED",
-  "zoneState.retestTolPctOfWidth": "OWNER_OPEN",
-  "zoneState.rejectionMaxExcursionMs": "PRE_REGISTERED",
-  "zoneState.rejectionMinExcursionPctOfWidth": "PRE_REGISTERED",
+  "zoneState.midlineHoldBandPts": "OWNER_LOCKED",
+  "zoneState.midlineBiasTimeframe": "OWNER_LOCKED",
+  "zoneState.midlineBiasMinTests": "OWNER_LOCKED",
+  "zoneState.midlineContestedWindowMs": "PRE_REGISTERED",
   "zoneState.fastArrivalRangeMult": "PRE_REGISTERED",
   "zoneState.highVolumeMult": "PRE_REGISTERED",
   "zoneState.lowVolumeMult": "PRE_REGISTERED",
@@ -241,6 +258,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "evidence.atrPeriod": "PRE_REGISTERED",
   "evidence.midlineHoldTimeframes": "PRE_REGISTERED",
   "evidence.midlineResponseTimeframes": "PRE_REGISTERED",
+  "evidence.waveEndNearMidlinePctOfWidth": "OWNER_OPEN",
   "evidence.responseMinBodyToRange": "PRE_REGISTERED",
   "evidence.responseMinCloseLocation": "PRE_REGISTERED",
   "evidence.defenseTimeframes": "OWNER_LOCKED",
@@ -267,12 +285,13 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "evidence.sustainedControlBars1m": "PRE_REGISTERED",
   "evidence.sustainedControlMinShare": "PRE_REGISTERED",
   "evidence.sustainedControlMinEfficiency": "PRE_REGISTERED",
+  "evidence.midlineChopCrosses5m": "PRE_REGISTERED",
+  "evidence.midlineChopWindow5mBars": "PRE_REGISTERED",
   "evidence.nearMidlineMaxPctOfWidth": "OWNER_OPEN",
-  "evidence.midlineContestedCrosses5m": "PRE_REGISTERED",
-  "evidence.midlineContestedWindow5mBars": "PRE_REGISTERED",
   "evidence.edgeMaxDepthPctOfWidth": "PRE_REGISTERED",
   "evidence.edgeMinCloseLocation": "PRE_REGISTERED",
   "evidence.arrivalWindowBars1m": "PRE_REGISTERED",
+  "evidence.arrivalMaxAgeMs": "OWNER_LOCKED",
   "evidence.fastArrivalNetAtr": "PRE_REGISTERED",
   "evidence.fastArrivalBarAtr": "PRE_REGISTERED",
   "evidence.fastArrivalMinPctOfWidth": "PRE_REGISTERED",
@@ -291,6 +310,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "decision.engine22MayLowerGrade": "OWNER_OPEN",
   "decision.engine22MaxAgeMs": "PRE_REGISTERED",
   "decision.engine22WaveEndMaxAgeMs": "PRE_REGISTERED",
+  "decision.engine22CorrectiveWaveEndLabels": "OWNER_LOCKED",
   "decision.ownerWavePointsNoAge": "OWNER_OPEN",
   "decision.shortMidlineMirror": "OWNER_OPEN",
   "decision.watchMinTests": "PRE_REGISTERED",
@@ -311,8 +331,6 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",
   "entry.roomTarget": "OWNER_OPEN",
-  "entry.capitulationRangeMult": "PRE_REGISTERED",
-  "entry.capitulationMode": "OWNER_OPEN",
   "entry.trendDefinition": "OWNER_LOCKED",
   "entry.tooLateR": "PRE_REGISTERED",
   "entry.ema10Period": "OWNER_LOCKED",

@@ -4,6 +4,7 @@
 // existed) and `source` says FALLBACK_BUILT_IN.
 import {readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
+import {validateContractRoll, normalizeEsContract, FALLBACK_CONTRACT_ROLL} from "../roll/contractRollV1.js";
 
 export const OWNER_ANCHORS_SCHEMA = "engine22.ownerAnchors.v1";
 export const DEFAULT_OWNER_ANCHORS_FILE = fileURLToPath(new URL("../../../data/engine22/owner-anchors.json", import.meta.url));
@@ -69,23 +70,23 @@ const W4_LOW_UTC = "2026-12-02T11:55:00Z";
 //   relabelled W4 EXPANDED FLAT, C down.
 const W4_B_UTC = "2026-12-02T17:25:00Z";
 const FALLBACK_ANCHORS = Object.freeze([
-  {cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
-  {cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
-  {cardRole: "micro.w1.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", cardNote: "MINOR W2 LOW", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50", supersededFromUtc: MAP_UTC},
-  {cardRole: "micro.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: null, cardNote: "WICK LOW, TIME UNKNOWN", sourceId: "OWNER_20261201_MICRO_W1_6899_TO_7314_25", publishFromUtc: MAP_UTC},
-  {cardRole: "micro.w1.high", price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50", supersededFromUtc: MAP_UTC},
-  {cardRole: "micro.w1.high", price: 7314.25, dateAz: "2026-11-23", timeAz: "08:30", sourceId: "OWNER_20261201_MICRO_W1_6899_TO_7314_25", publishFromUtc: MAP_UTC},
-  {cardRole: "submicro.w1.low", price: 7005.25, dateAz: "2026-11-25", timeAz: "09:30", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
-  {cardRole: "submicro.w1.high", price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
-  {cardRole: "micro.w2.low", price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: 7359.25, decisionDate: "2026-12-01", supersededCountId: "submicro-micro-w2-expanded-flat", sourceId: "OWNER_20261201_MICRO_W2_COMPLETE_7223_50", publishFromUtc: W3_UTC, supersededFromUtc: MAP_UTC},
-  {cardRole: "micro.w2.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", earlyWarningPrice: null, decisionDate: "2026-12-01", supersededCountId: null, w3TargetRatios: [1, 1.618, 2.618],
+  {sourceContract: "ESZ6", cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
+  {sourceContract: "ESZ6", cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
+  {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", cardNote: "MINOR W2 LOW", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50", supersededFromUtc: MAP_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: null, cardNote: "WICK LOW, TIME UNKNOWN", sourceId: "OWNER_20261201_MICRO_W1_6899_TO_7314_25", publishFromUtc: MAP_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w1.high", price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_MICRO_W1_6982_75_TO_7340_50", supersededFromUtc: MAP_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w1.high", price: 7314.25, dateAz: "2026-11-23", timeAz: "08:30", sourceId: "OWNER_20261201_MICRO_W1_6899_TO_7314_25", publishFromUtc: MAP_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w1.low", price: 7005.25, dateAz: "2026-11-25", timeAz: "09:30", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
+  {sourceContract: "ESZ6", cardRole: "submicro.w1.high", price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261129_NOTES_SUBMICRO_W1_7005_25_TO_7340_50"},
+  {sourceContract: "ESZ6", cardRole: "micro.w2.low", price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: 7359.25, decisionDate: "2026-12-01", supersededCountId: "submicro-micro-w2-expanded-flat", sourceId: "OWNER_20261201_MICRO_W2_COMPLETE_7223_50", publishFromUtc: W3_UTC, supersededFromUtc: MAP_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w2.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", earlyWarningPrice: null, decisionDate: "2026-12-01", supersededCountId: null, w3TargetRatios: [1, 1.618, 2.618],
     parentDegree: "minor", parentWave: null, parentLabel: "Minor (owner to confirm)", parentConfirmed: false, sourceId: "OWNER_20261201_MICRO_W2_6982_75_MAPPING", publishFromUtc: MAP_UTC},
-  {cardRole: "submicro.w2.low", price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: 7359.25, decisionDate: "2026-12-01", supersededCountId: "submicro-micro-w2-expanded-flat", sourceId: "OWNER_20261201_SUBMICRO_W2_COMPLETE_7223_50", publishFromUtc: W3_UTC,
+  {sourceContract: "ESZ6", cardRole: "submicro.w2.low", price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: 7359.25, decisionDate: "2026-12-01", supersededCountId: "submicro-micro-w2-expanded-flat", sourceId: "OWNER_20261201_SUBMICRO_W2_COMPLETE_7223_50", publishFromUtc: W3_UTC,
     parentDegree: "micro", parentWave: "W3", parentLabel: "Micro W3", parentConfirmed: true, parentFromUtc: MAP_UTC},
-  {cardRole: "submicro.w3.high", price: 7428.25, dateAz: "2026-12-01", timeAz: "13:45", decisionDate: "2026-12-01", sourceId: "OWNER_20261201_SUBMICRO_W3_HIGH_7428_25", publishFromUtc: W4_UTC},
-  {cardRole: "submicro.w4.first.low", price: 7380.5, dateAz: "2026-12-02", timeAz: "00:10", decisionDate: "2026-12-02", labelStatus: "DUAL_SCENARIO_OWNER_TO_DECIDE",
+  {sourceContract: "ESZ6", cardRole: "submicro.w3.high", price: 7428.25, dateAz: "2026-12-01", timeAz: "13:45", decisionDate: "2026-12-01", sourceId: "OWNER_20261201_SUBMICRO_W3_HIGH_7428_25", publishFromUtc: W4_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w4.first.low", price: 7380.5, dateAz: "2026-12-02", timeAz: "00:10", decisionDate: "2026-12-02", labelStatus: "DUAL_SCENARIO_OWNER_TO_DECIDE",
     sourceId: "OWNER_20261202_SUBMICRO_W4_FIRST_LOW_7380_50", publishFromUtc: W4_LOW_UTC},
-  {cardRole: "submicro.w4.b.high", price: 7438.25, dateAz: "2026-12-02", timeAz: "06:30", decisionDate: "2026-12-02", correctionType: "EXPANDED_FLAT",
+  {sourceContract: "ESZ6", cardRole: "submicro.w4.b.high", price: 7438.25, dateAz: "2026-12-02", timeAz: "06:30", decisionDate: "2026-12-02", correctionType: "EXPANDED_FLAT",
     ownerChosenScenario: "W4_ABC_BUILDING", priceToConfirm: true, ownerSaidPrice: 7439, sourceId: "OWNER_20261202_SUBMICRO_W4_B_HIGH_7438_25", publishFromUtc: W4_B_UTC,
     confluenceReferences: [{price: 7350, label: "W4 0.382"}, {price: 7359.25, label: "Owner early warning"},
       {price: 7378.5, label: "Engine 26 zone top (12/02)", source: "ENGINE26_ACTIVE_ZONE_AS_OF_2026-12-02"}]},
@@ -159,6 +160,8 @@ export function validateOwnerAnchors(doc) {
     if (!(a.dateAz === null || (typeof a.dateAz === "string" && DATE_RE.test(a.dateAz)))) errors.push(`${at}:DATE_INVALID`);
     if (!(a.timeAz === null || (typeof a.timeAz === "string" && TIME_RE.test(a.timeAz)))) errors.push(`${at}:TIME_INVALID`);
     if (!isText(a.basis)) errors.push(`${at}:BASIS_MISSING`);
+    // Contract roll ESZ6 -> ESH7 (Dec 2026): every anchor names the contract its price was read on.
+    if (normalizeEsContract(a.sourceContract) === null || normalizeEsContract(a.sourceContract) !== a.sourceContract) errors.push(`${at}:SOURCE_CONTRACT_INVALID`);
     if (!isText(a.source)) errors.push(`${at}:SOURCE_MISSING`);
     if (!(typeof a.decisionDate === "string" && DATE_RE.test(a.decisionDate))) errors.push(`${at}:DECISION_DATE_INVALID`);
     if (!STATUSES.includes(a.status)) errors.push(`${at}:STATUS_INVALID`);
@@ -198,6 +201,8 @@ export function validateOwnerAnchors(doc) {
   // Cross-role rules at every slice boundary (each moment a card value can change).
   const bounds = [-Infinity, ...new Set([...byRole.values()].flat().map(({a}) => sliceOf(a).from).filter(Number.isFinite))];
   for (const b of bounds) checkCrossRoles(selectAt(byRole, b), errors);
+  // Contract roll config (display translation OFF until the owner approves; see roll/contractRollV1.js).
+  for (const e of validateContractRoll(doc.contractRoll)) errors.push(e);
   return {valid: errors.length === 0, errors: [...new Set(errors)]};
 }
 
@@ -355,7 +360,7 @@ function cardViews(anchors) {
     if (!byRole.has(a.cardRole)) byRole.set(a.cardRole, []);
     byRole.get(a.cardRole).push(a);
   }
-  const memo = new Map();
+  const memo = new Map(), contractMemo = new Map();
   const at = ms => {
     const key = ms === null || ms === undefined || !Number.isFinite(ms) ? Infinity : ms;
     if (!memo.has(key)) {
@@ -366,10 +371,13 @@ function cardViews(anchors) {
       for (const [w4Role, w3Role] of W4_ROLES) if (sel[w4Role] && !sel[w3Role]) delete sel[w4Role];
       for (const [bRole, aLowRole, w3Role] of W4B_ROLES) if (sel[bRole] && (!sel[aLowRole] || !sel[w3Role])) delete sel[bRole];
       memo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, cardOf(a)]))));
+      contractMemo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, a.sourceContract ?? null]))));
     }
     return memo.get(key);
   };
-  return {cardAnchors: at(Infinity), cardAnchorsAt: at};
+  // Contract roll: source contract of each card anchor in force at ms (same selection as cardAnchorsAt).
+  const contractsAt = ms => { at(ms); return contractMemo.get(ms === null || ms === undefined || !Number.isFinite(ms) ? Infinity : ms); };
+  return {cardAnchors: at(Infinity), cardAnchorsAt: at, contractsAt};
 }
 
 export const FALLBACK_CARD_ANCHORS = cardViews(FALLBACK_ANCHORS).cardAnchors;
@@ -377,7 +385,7 @@ export const FALLBACK_CARD_ANCHORS = cardViews(FALLBACK_ANCHORS).cardAnchors;
 function fallback(errors, filePath) {
   return {
     source: ANCHOR_SOURCE_FALLBACK, valid: false, filePath, errors,
-    document: null, anchors: [], ...cardViews(FALLBACK_ANCHORS),
+    document: null, anchors: [], ...cardViews(FALLBACK_ANCHORS), contractRoll: FALLBACK_CONTRACT_ROLL,
   };
 }
 
@@ -392,7 +400,7 @@ export function loadOwnerAnchors({filePath = DEFAULT_OWNER_ANCHORS_FILE, readFil
   catch (err) { return fail([err?.code === "ENOENT" ? "FILE_MISSING" : "FILE_UNREADABLE_OR_NOT_JSON"]); }
   const {valid, errors} = validateOwnerAnchors(doc);
   if (!valid) return fail(errors);
-  return {source: ANCHOR_SOURCE_FILE, valid: true, filePath, errors: [], document: doc, anchors: doc.anchors, ...cardViews(doc.anchors)};
+  return {source: ANCHOR_SOURCE_FILE, valid: true, filePath, errors: [], document: doc, anchors: doc.anchors, ...cardViews(doc.anchors), contractRoll: Object.freeze({...doc.contractRoll})};
 }
 
 let cached = null;

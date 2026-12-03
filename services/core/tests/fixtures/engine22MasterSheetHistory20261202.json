@@ -124,5 +124,15 @@
     ["2026-12-01 OWNER DECISION", "W3 high (W3 complete; W4 DOWN started)", "2026-12-01", "13:45", "7428.25", "UNVERIFIED / OWNER_APPROVED · Owner 2026-12-01 ~17:00 AZ: Submicro W3 high 7428.25 (wick, 13:45 AZ, ES 5m/10m feed pivot, scanner confirmed 14:05 AZ); W3 complete, W4 DOWN started. [middle of cell shortened in this copy] No cardRole: the cards have no W3-high role yet (follow-up). · Source: Owner chat 2026-12-01 ~17:00 AZ; issue #475 comments 7329299316 and 7330030369; Submicro History row 34 · anchor submicro-w3-high"],
     ["2026-12-02 OWNER DECISION (DUAL SCENARIO)", "W4 first low: W4 wave A low OR W4 low (two scenarios)", "2026-12-02", "0:10", "7380.5", "UNVERIFIED / OWNER_APPROVED (price) · Owner 12/02 04:51 AZ: \"Yes confirm now there are two possibilities wave 4 and 2 need abc down\"; then: two options shown at once. Wave label not chosen. [middle of cell shortened in this copy] Research only, not calibrated. · Source: issue #475 comment 7344508235; issue #502 · anchor submicro-w4-first-low"],
     ["2026-12-02 OWNER DECISION", "W4 expanded flat: B high (B complete; C DOWN started)", "2026-12-02", "6:30", "7438.25", "UNVERIFIED / OWNER_APPROVED · Owner 12/02 10:20 AZ: 'b topped out this morning at 6:30 7439 — update submicro flat for C down'. Owner picks Option A (W4 ABC), relabelled as an EXPANDED FLAT. [middle of cell shortened in this copy] Option B (W4 done, W5 up) not chosen. Reject the W3_EXTENDING alternate (submicro-w3-extending-20261202@13:30Z). Source: owner chat."]
+  ]},
+  "Start Here": {"startRow": 1, "rows": [
+    ["ENGINE 22 — SEVEN-DEGREE WAVE MASTER", "Owner research and historical reference, November 5 2026"],
+    ["Authority", "Engine 22 is the wave authority; this is a synchronized reference, not a live selector."],
+    ["Primary", "UNCHANGED — W5 UP"],
+    ["Intermediate", "UNCHANGED — W3 UP"],
+    ["Minor", "PROPOSED W1/W2 RECOUNT — research only"],
+    ["Lower degrees", "Historical data retained, future recount pending"],
+    ["Production", "No automatic promotion of models from this sheet"],
+    ["Time zone", "America/Phoenix / Arizona"]
   ]}
 }

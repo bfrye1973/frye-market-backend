@@ -16,19 +16,21 @@
 //                       by a response bar or by repeated defense (rule 8)
 //      REPEATED_DEFENSE rule 8: 3+ defended tests of one level (5m or 10m, from
 //                       zone memory), latest test in this visit
-//      EDGE_HOLD / BREAK_RETEST: a completed 5m bar from outside tests the edge
-//                       and closes back outside (rule 5 break-retest allowed)
-// Blocks: chop (rule 10), a rejected push (rule 6) and a fast arrival in the call
-// direction (rule 21) suppress A and B only. R1: the fast-arrival block lifts once
-// control has developed (higher lows + higher closes held beyond the midline inside
-// the zone); fast arrival -> rejection stays rule 19. Chop never depends on Engine 22. A zone broken against a LONG
-// (or SHORT) switches off the midline candidates against the break (rule 5).
+//      EDGE_HOLD        a completed 5m bar from outside tests the edge and closes back outside
+//      MIDLINE_BIAS_DEFENSE (R2) rule 7: the 10m midline bias side (3+ defences) holds / rejects the
+//                       midline again inside the hold band: the call; the other direction is forbidden
+// Blocks: chop (rule 10, incl. R2 midline chop) and a fast arrival in the call direction (rule 21) suppress A
+// and B only. R1: the fast-arrival block lifts once control has developed (higher lows + higher closes held
+// beyond the midline inside the zone); fast arrival -> rejection stays rule 19. Chop never depends on Engine 22.
+// R2: no zone-broken / rejected-push blocks; a sweep is evidence only.
 // Rule 19 is recognised here: a fast run into the rejection bar itself + violent midline rejection.
 // SHORT = LONG on mirrored prices, so the logic is symmetric by construction.
 // Each fact has one id (family|direction|tf|bar close) in one ledger.
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
+import { inZoneOrApproachBand } from "./zoneBuffer.js";
 import { readStructure, readLadder } from "./structure.js";
+import { waveEndUsableForGrade } from "./decision.js";
 
 const round = (x) => (Number.isFinite(x) ? Math.round(x * 1e6) / 1e6 : null);
 const SIDE = { LONG: "BUYERS", SHORT: "SELLERS" };
@@ -53,7 +55,16 @@ export function atrBefore(bars, beforeMs, period) {
 function arrivalOf(bars1m, visit, atr, cfg) {
   if (!visit?.active) return { speed: "UNKNOWN", direction: null };
   const from = visit.startedAtMs - cfg.arrivalWindowBars1m * 60000, to = visit.startedAtMs + 3 * 60000;
-  const w = bars1m.filter((b) => b.startMs >= from && b.closeTimeMs <= to);
+  let w = bars1m.filter((b) => b.startMs >= from && b.closeTimeMs <= to);
+  // R2 rule 4: the approach is the move INTO the zone from its side. From above it starts at the highest bar of
+  // the look-back (from below, the lowest), so a pop out and back measures the return leg, not the pop.
+  if (visit.approachSide === "ABOVE" || visit.approachSide === "BELOW") {
+    const pre = w.filter((b) => b.closeTimeMs <= visit.startedAtMs);
+    if (pre.length) {
+      const ext = pre.reduce((a, b) => (visit.approachSide === "ABOVE" ? (b.high >= a.high ? b : a) : (b.low <= a.low ? b : a)));
+      w = w.filter((b) => b.startMs >= ext.startMs);
+    }
+  }
   if (w.length < 2 || atr === null) return { speed: "UNKNOWN", direction: null };
   const net = w.at(-1).close - w[0].open;
   const maxBar = Math.max(...w.map(range));
@@ -182,8 +193,9 @@ function midlineHold(vt, v5, g, approach, defenseOk, tf, cfg, tol) {
     if (v5.some((x) => x.closeTimeMs > b.closeTimeMs && x.close < mid)) continue; // the hold failed
     // Response = the next completed bar after the pivot: the next 5m bar or the next
     // bar of the pivot's timeframe (config), whichever qualifies first.
-    // A response moves AWAY from the level: it does not touch the midline again.
-    const isResp = (r) => r && r.low > b.low && r.low > mid + tol && r.close > r.open && r.close > b.close && range(r) > 0 &&
+    // A response moves AWAY from the level: it does not touch the midline again, and makes no lower low (R2: an
+    // equal low is a held retest, Nov 30 06:40).
+    const isResp = (r) => r && r.low >= b.low && r.low > mid + tol && r.close > r.open && r.close > b.close && range(r) > 0 &&
       body(r) / range(r) >= cfg.responseMinBodyToRange && closeLoc(r) >= cfg.responseMinCloseLocation;
     const nextOf = (list) => list.find((x) => x.startMs >= b.closeTimeMs);
     const r = cfg.midlineResponseTimeframes.map((t) => (t === tf ? vt[i + 1] : t === "5m" ? nextOf(v5) : null)).filter(isResp)
@@ -207,15 +219,15 @@ function midlineHold(vt, v5, g, approach, defenseOk, tf, cfg, tol) {
   return best;
 }
 
-function edgeRetest(v5, g, approach, brokenUp, cfg) {
-  if (!(approach === "ABOVE" || brokenUp)) return null;
+function edgeRetest(v5, g, approach, cfg) {
+  if (approach !== "ABOVE") return null;
   const depth = cfg.edgeMaxDepthPctOfWidth * g.width;
   let best = null;
   v5.forEach((b, i) => {
     const ok = b.open >= g.high && b.low <= g.high + g.band && b.low >= g.high - depth && b.close >= g.high && closeLoc(b) >= cfg.edgeMinCloseLocation;
     // Held = the next completed 5m bar also closes outside; no later close back inside.
     if (ok && v5[i + 1] && !v5.slice(i + 1).some((x) => x.close < g.high)) {
-      best = { path: "C", subtype: brokenUp ? "BREAK_RETEST" : "EDGE_HOLD", tf: "5m", level: "TOP", anchor: b.low,
+      best = { path: "C", subtype: "EDGE_HOLD", tf: "5m", level: "TOP", anchor: b.low,
         facts: [{ family: "EDGE_HOLD", tf: "5m", barCloseMs: b.closeTimeMs }, { family: "EDGE_HOLD_CONFIRM", tf: "5m", barCloseMs: v5[i + 1].closeTimeMs }] };
     }
   });
@@ -266,32 +278,49 @@ export function buildEvidence({
   if (!g || !visit?.active || !Number.isFinite(now)) return empty;
   const inVisit = (b) => b.startMs >= visit.startedAtMs && b.closeTimeMs <= now;
   const v1 = bars1m.filter(inVisit), v5 = bars5m.filter(inVisit), v10 = bars10m.filter(inVisit);
-  // Arrival and the pre-visit ATRs are frozen at the visit start (stored in the
-  // state), so the 120-bar production window cannot lose them mid-visit.
+  // The pre-visit ATRs are frozen at the visit start (stored in the state), so the 120-bar production window
+  // cannot lose them mid-visit. R2: the ARRIVAL is per approach, never frozen from the visit start: it is
+  // classified for the latest approach into the zone + band (after the last completed 1m close outside it) and
+  // stops counting `arrivalMaxAgeMs` after that approach started.
   const fz = frozen?.visitId === visit.visitId ? frozen : { visitId: visit.visitId, atr1: null, atr5: null, arrival: null, controlDeveloped: null, pathB: null, pathBSeenMs: null };
   const atr1 = fz.atr1 ?? atrBefore(bars1m, visit.startedAtMs, cfg.atrPeriod);
   const atr5 = fz.atr5 ?? atrBefore(bars5m, visit.startedAtMs, cfg.atrPeriod);
-  const arrivalDone = now >= visit.startedAtMs + 3 * 60000;
-  const arrival = fz.arrival ?? arrivalOf(bars1m, { ...visit, zoneWidth: g.width }, atr1, cfg);
-  const frozenNext = { visitId: visit.visitId, atr1, atr5, arrival: fz.arrival ?? (arrivalDone ? arrival : null), controlDeveloped: { ...(fz.controlDeveloped ?? {}) }, pathB: { ...(fz.pathB ?? {}) }, pathBSeenMs: { ...(fz.pathBSeenMs ?? {}) } };
+  // Owner §8: the buffer is on the visit's approach (buffer) side only; a close beyond the far edge is outside.
+  const outside = (c) => !inZoneOrApproachBand(c, g, visit.bufferSide);
+  const lastOut = bars1m.filter((b) => b.closeTimeMs <= now && b.startMs >= visit.startedAtMs && outside(b.close)).at(-1);
+  const approachStartMs = lastOut ? lastOut.closeTimeMs : visit.startedAtMs;
+  const approachSide = lastOut ? (lastOut.close > g.high ? "ABOVE" : "BELOW") : visit.approachSide ?? null;
+  const approachKey = `${visit.visitId}|${approachStartMs}`;
+  const arrivalDone = now >= approachStartMs + 3 * 60000;
+  const kept = fz.arrival?.approachKey === approachKey ? fz.arrival : null;
+  let arrival = kept ?? { ...arrivalOf(bars1m, { ...visit, startedAtMs: approachStartMs, approachSide, zoneWidth: g.width }, atr1, cfg), approachKey, approachStartMs, approachSide };
+  const arrivalExpired = now - approachStartMs > cfg.arrivalMaxAgeMs;
+  const frozenNext = { visitId: visit.visitId, atr1, atr5, arrival: kept ?? (arrivalDone ? arrival : null), controlDeveloped: { ...(fz.controlDeveloped ?? {}) }, pathB: { ...(fz.pathB ?? {}) }, pathBSeenMs: { ...(fz.pathBSeenMs ?? {}) } };
+  if (arrivalExpired) arrival = { ...arrival, speed: arrival.speed === "FAST" ? "FAST_EXPIRED" : arrival.speed };
   // Chop never reads Engine 22 (R1: Engine 22 is grade only; `engine22` is not used in this part).
   const chop = chopOf(v1, v5, atr1, g, zone?.medianRange5m ?? null, cfg);
   const ladder = readLadder({ v1, v5, v10, config });
   const tfBars = { "5m": v5, "10m": v10 };
 
-  // Rule 6: an unresolved rejected push blocks A/B in the push direction.
-  const rej = zone?.rejection;
-  const rejActive = rej && !bars5m.some((b) => b.closeTimeMs > rej.atMs && b.closeTimeMs <= now && (rej.direction === "UP" ? b.close > rej.edge : b.close < rej.edge));
-  const brk = zone?.brk ?? null; // includes a reclaimed break still waiting for the rule 5 retest
-  // Contested midline: repeated 5m closes across it, or both sides defended it this visit (two-sided).
+  // R2 midline (owner): the 10m bias (Part 3) decides direction; the opposite direction is forbidden until a
+  // completed 10m close beyond the band is held by the next 10m bar (the bias then ends). Contested (two-sided)
+  // only after such a confirmed flip, until a new bias forms (5m readings never make it two-sided).
+  const bias = zone?.bias ?? null;
+  const biasDir = bias ? (bias.side === "SELLERS" ? "SHORT" : "LONG") : null;
+  const flip = zone?.lastBiasFlip ?? null;
+  // Rule 10 midline chop (R2, NOT "contested"): completed in-visit 5m closes crossing the midline BEYOND the hold
+  // band 3+ times in the last midlineChopWindow5mBars (12) bars = two-way trade AT the midline: no fresh qualification of any path (held calls
+  // are not cancelled by it). Closes within the band never count (owner: they are holds).
   let crosses = 0, prevSide = 0;
-  for (const b of v5.slice(-cfg.midlineContestedWindow5mBars)) {
-    const sd = Math.sign(b.close - g.midline);
+  for (const b of v5.slice(-cfg.midlineChopWindow5mBars)) {
+    const sd = b.close > g.midline + zc.midlineHoldBandPts ? 1 : b.close < g.midline - zc.midlineHoldBandPts ? -1 : 0;
     if (sd !== 0 && prevSide !== 0 && sd !== prevSide) crosses++;
     if (sd !== 0) prevSide = sd;
   }
-  const defendedBy = new Set((zone?.tests ?? []).filter((t) => t.level === "MIDLINE" && t.defended && t.barStartMs >= visit.startedAtMs).map((t) => t.winner));
-  const midline = { crosses5m: crosses, twoSidedDefense: defendedBy.size === 2, contested: crosses >= cfg.midlineContestedCrosses5m || defendedBy.size === 2 };
+  const midlineChop = crosses >= cfg.midlineChopCrosses5m;
+  const midline = { chop5m: midlineChop, crosses5m: crosses, bias: bias ? { side: bias.side, direction: biasDir, sinceMs: bias.sinceMs, tests: bias.tests ?? null, flipPending: bias.pendingFlipMs !== null } : null,
+    lastFlip: flip, contested: !bias && Boolean(flip) && now - flip.atMs <= zc.midlineContestedWindowMs,
+    forbidden: biasDir ? (biasDir === "SHORT" ? "LONG" : "SHORT") : null };
   // Latched per visit while the latest close stays beyond the midline (inside the zone).
   const lastC = v1.at(-1)?.close;
   const beyond = { LONG: lastC > g.midline && lastC <= g.high, SHORT: lastC < g.midline && lastC >= g.low };
@@ -309,8 +338,8 @@ export function buildEvidence({
   const l5 = ladder["5m"];
   const overlapGate = l5.pairs >= 2 && l5.heavyOverlap && !l5.upProgress && !l5.downProgress;
   const blocks = {
-    LONG: { chop: chop.chop, twoSided: midline.contested || (overlapGate && !bo.LONG), balanceBreakout: bo.LONG, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, rejectedPush: Boolean(rejActive && rej.direction === "UP"), midlineOffBrokenAgainst: brk?.direction === "DOWN" },
-    SHORT: { chop: chop.chop, twoSided: midline.contested || (overlapGate && !bo.SHORT), balanceBreakout: bo.SHORT, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, rejectedPush: Boolean(rejActive && rej.direction === "DOWN"), midlineOffBrokenAgainst: brk?.direction === "UP" },
+    LONG: { chop: chop.chop, midlineChop, twoSided: midline.contested || midlineChop || (overlapGate && !bo.LONG), balanceBreakout: bo.LONG, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, forbiddenByMidlineBias: midline.forbidden === "LONG" },
+    SHORT: { chop: chop.chop, midlineChop, twoSided: midline.contested || midlineChop || (overlapGate && !bo.SHORT), balanceBreakout: bo.SHORT, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, forbiddenByMidlineBias: midline.forbidden === "SHORT" },
   };
 
   const candidates = { LONG: [], SHORT: [] };
@@ -321,7 +350,8 @@ export function buildEvidence({
     const fb = (xs) => (L ? xs : xs.map(flipBar));
     const approach = L ? visit.approachSide : flipSide(visit.approachSide);
     const bl = blocks[dir];
-    const abBlocked = bl.chop || bl.twoSided || (bl.fastArrival && !bl.controlDeveloped) || bl.rejectedPush;
+    if (bl.forbiddenByMidlineBias) continue; // R2: the side that has not defended the midline gets nothing
+    const abBlocked = bl.chop || bl.twoSided || (bl.fastArrival && !bl.controlDeveloped);
     // Repeated-defense lookup for this side (from zone memory, rule 8).
     const defenseAt = (level, sinceMs = null) => {
       let best = null;
@@ -347,7 +377,7 @@ export function buildEvidence({
     const kept = frozenNext.pathB[dir];
     const holds = (c) => beyond[dir] && !v1.some((x) => x.closeTimeMs > c.latestEvidenceCloseMs &&
       (L ? x.close < c.anchor || (c.breakoutBox && x.close <= c.breakoutBox.boxHigh) : x.close > c.anchor || (c.breakoutBox && x.close >= c.breakoutBox.boxLow)));
-    const keptOk = kept && !oppLock && !bl.twoSided && !bl.rejectedPush && !(bl.fastArrival && !bl.controlDeveloped) && holds(kept);
+    const keptOk = kept && !oppLock && !bl.twoSided && !(bl.fastArrival && !bl.controlDeveloped) && holds(kept);
     if (!abBlocked && !oppLock) {
       const a = pathA(fb(v5), atr5, gv, cfg, config);
       if (a) { candidates[dir].push(finalize(dir, a, { breakoutBox: boxOf })); frozenNext.pathBSeenMs[dir] = Math.max(frozenNext.pathBSeenMs[dir] ?? 0, ...a.facts.map((f) => f.barCloseMs)); }
@@ -355,7 +385,7 @@ export function buildEvidence({
     // Under chop only: Path B evidence whose bars all closed BEFORE the chop window is existing evidence (same
     // answer at any cadence), not fresh qualification. Every other gate still applies.
     const chopStart = v1.length >= cfg.chopWindowBars1m ? v1.at(-cfg.chopWindowBars1m).startMs : -Infinity;
-    const onlyChop = bl.chop && !bl.twoSided && !bl.rejectedPush && !(bl.fastArrival && !bl.controlDeveloped);
+    const onlyChop = bl.chop && !bl.twoSided && !(bl.fastArrival && !bl.controlDeveloped);
     let b = (!abBlocked || onlyChop) && !oppLock ? pathB(fb(v1), fb(v5), atr1, atr5, gv, cfg) : null;
     if (b && abBlocked && !(Math.max(...b.facts.map((f) => f.barCloseMs)) <= chopStart)) b = null;
     if (b) {
@@ -366,13 +396,13 @@ export function buildEvidence({
     else if (!kept || !holds(kept) || oppLock || bl.twoSided) frozenNext.pathB[dir] = null;
     if (L || config.decision.shortMidlineMirror) {
       for (const tf of cfg.midlineHoldTimeframes) {
-        if (bl.midlineOffBrokenAgainst || midline.contested) break;
+        if (midline.contested || midlineChop) break;
         const m = midlineHold(fb(tfBars[tf] ?? []), fb(v5), gv, approach, (since) => defenseAt("MIDLINE", since), tf, cfg, zc.touchTolPts);
         if (m) { candidates[dir].push(finalize(dir, m)); break; } // first timeframe in priority order wins
       }
     }
     for (const level of ["MIDLINE", "TOP", "BOTTOM"]) {
-      if (level === "MIDLINE" && (bl.midlineOffBrokenAgainst || midline.contested)) continue;
+      if (level === "MIDLINE" && (midline.contested || midlineChop)) continue;
       const d = defenseAt(level);
       if (!d) continue;
       const lp = level === "MIDLINE" ? g.midline : level === "TOP" ? g.high : g.low;
@@ -380,8 +410,41 @@ export function buildEvidence({
       candidates[dir].push(finalize(dir, { path: "C", subtype: "REPEATED_DEFENSE", tf: d.tf, level, anchor: L ? d.lastExtreme : -d.lastExtreme,
         facts: [{ family: "DEFENSE", tf: d.tf, barCloseMs: d.lastTestCloseMs }] }, { defenseCount: d.count, levelPrice: lp }));
     }
-    const brokenView = L ? brk?.direction === "UP" : brk?.direction === "DOWN";
-    const e = edgeRetest(fb(v5), gv, approach, brokenView, cfg);
+    // R2 midline bias call: the bias side's latest completed setup-timeframe rejection / hold at the midline in
+    // this visit, price still on that side (or at it) = the call (path C, never blocked by the arrival or chop).
+    if (biasDir === dir && !midlineChop) {
+      const t = (zone?.tests ?? []).filter((x) => x.tf === zc.midlineBiasTimeframe && x.level === "MIDLINE" && x.defended && x.winner === bias.side &&
+        x.fromSide === (bias.side === "SELLERS" ? "BELOW" : "ABOVE") && x.barStartMs >= visit.startedAtMs && x.barCloseMs <= now).at(-1);
+      // Sentinel #534 (1): the bias call needs price on the defenders' side of the midline (AT counts).
+      const sideOk = Number.isFinite(price) && (L ? price >= g.midline : price <= g.midline);
+      if (t && sideOk) candidates[dir].push(finalize(dir, { path: "C", subtype: "MIDLINE_BIAS_DEFENSE", tf: t.tf, level: "MIDLINE", anchor: L ? t.extreme : -t.extreme,
+        facts: [{ family: "MIDLINE_BIAS_DEFENSE", tf: t.tf, barCloseMs: t.barCloseMs }] }, { biasTests: bias.tests ?? null }));
+    }
+    // R3 rule 2 (owner "A++ GO"): Engine 22 Submicro has published (by now) a corrective-wave end at or near the
+    // midline, and price confirms: a completed midline test defended by this side from its own side, no completed
+    // 5m close beyond the band since, price on the defenders' side. GO on that FIRST rejection (no 3 defences).
+    // Engine 22 alone never calls: no defended test = no candidate.
+    // Sentinel #536: the wave end needs a real publish time <= now (a first-seen time is not one: replay lookahead)
+    // and must end a CORRECTIVE wave (B, C, 2, 4). The next direction must be published (never guessed from the
+    // side of the midline the wave end is on).
+    const we = engine22?.available ? engine22.waveEnd : null;
+    if (we && Number.isFinite(we.price) && waveEndUsableForGrade(we, now, config) && !midlineChop && !midline.contested) {
+      const nd = engine22.expectedNextDirection === "DOWN" ? "SHORT" : engine22.expectedNextDirection === "UP" ? "LONG" : null;
+      if (nd === dir && Math.abs(we.price - g.midline) <= cfg.waveEndNearMidlinePctOfWidth * g.width) {
+        const hb = zc.midlineHoldBandPts;
+        const ts = (zone?.tests ?? []).filter((x) => x.level === "MIDLINE" && x.defended && x.winner === SIDE[dir] && x.fromSide === (L ? "ABOVE" : "BELOW") &&
+          x.barStartMs >= visit.startedAtMs && x.barCloseMs <= now);
+        const t = ts.at(-1);
+        // Anchor = the real rejection pivot: the deepest defended test this visit (as midlineHold does).
+        const pivot = ts.length ? (L ? Math.min(...ts.map((x) => x.extreme)) : Math.max(...ts.map((x) => x.extreme))) : null;
+        const broke = t && bars5m.some((b) => b.closeTimeMs > t.barCloseMs && b.closeTimeMs <= now && (L ? b.close < g.midline - hb : b.close > g.midline + hb));
+        const sideOk = Number.isFinite(price) && (L ? price >= g.midline : price <= g.midline);
+        if (t && !broke && sideOk) candidates[dir].push(finalize(dir, { path: "C", subtype: "WAVE_END_REJECTION", tf: t.tf, level: "MIDLINE", anchor: L ? pivot : -pivot,
+          facts: [{ family: "MIDLINE_REJECTION", tf: t.tf, barCloseMs: t.barCloseMs }] }, { engine22WaveEnd: { price: we.price, wave: we.wave ?? null, atMs: we.atMs } }));
+      }
+    }
+    // Edge retest reads the near-zone buffer, so it keys on the visit's buffer side (owner §8), mirrored for SHORT.
+    const e = edgeRetest(fb(v5), gv, L ? visit.bufferSide : flipSide(visit.bufferSide), cfg);
     if (e) candidates[dir].push(finalize(dir, e, { level: L ? "TOP" : "BOTTOM" }));
     // Rule 19 (mirror view: a fast approach against this direction rejected at the midline).
     const b1v = fb(bars1m.filter((b) => b.closeTimeMs <= now));
@@ -391,7 +454,7 @@ export function buildEvidence({
         rule19[dir] = { direction: dir, cancels: L ? "SHORT" : "LONG", ...r, extreme: round(L ? r.extreme : -r.extreme) };
       }
     }
-    if (rule19[dir]?.holdConfirmedCloseMs && !midline.contested) {
+    if (rule19[dir]?.holdConfirmedCloseMs && !midline.contested && !midlineChop) {
       candidates[dir].push(finalize(dir, { path: "C", subtype: "FAST_REVERSAL", tf: rule19[dir].tf, level: "MIDLINE", anchor: L ? rule19[dir].extreme : -rule19[dir].extreme,
         facts: [{ family: "REVERSAL_19", tf: rule19[dir].tf, barCloseMs: rule19[dir].rejectionCloseMs }, { family: "REVERSAL_19_HOLD", tf: rule19[dir].tf, barCloseMs: rule19[dir].holdConfirmedCloseMs }] }, { fastFlip: true }));
     }
