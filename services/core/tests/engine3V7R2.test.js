@@ -20,7 +20,7 @@ function day(opts = {}) {
   const i = (hh) => Math.round((az("2026-12-02", hh) - t0) / M);
   const bars = mirror ? F.mirrorBars(b1, X.DEC2.midline) : b1;
   const v2 = mirror ? { nearestAbove: { zoneId: "Z9", low: 2 * X.DEC2.midline - X.DEC2_NEXT_BELOW.high, high: 2 * X.DEC2.midline - X.DEC2_NEXT_BELOW.low } } : { nearestBelow: X.DEC2_NEXT_BELOW };
-  return F.walk({ b1: bars, t0, from: i("05:50") + shiftMin, to: i("11:50"), zone: X.DEC2, v2, ...rest }).outs;
+  return F.walk({ b1: bars, t0, from: i("05:00") + shiftMin, to: i("11:50"), zone: X.DEC2, v2, ...rest }).outs;
 }
 const runs = (opts = {}) => [["1m full bars", day(opts)], ...PROD.map((p) => [`prod step ${p.step} shift ${p.shift}`, day({ window: 120, step: p.step, shiftMin: p.shift, secs: p.secs, ...opts })])];
 const firstOk = (outs, dir, a, b) => outs.find((o) => o.hhmm >= a && o.hhmm <= b && o.direction === dir && o.entryOk === "yes");
@@ -39,17 +39,20 @@ test("Dec 2 R2: SHORT by 07:00-07:10 (midline memory: 3 sellers' 10m defences); 
     const cap = firstOk(outs, "SHORT", "10:45", "11:00");
     assert.ok(cap, `${label}: missed the midday cap SHORT`);
     assert.equal(cap.grade, "A++", label);
-    assert.ok(outs.every((o) => o.direction !== "LONG"), `${label}: ${outs.filter((o) => o.direction === "LONG").slice(0, 2).map(F.brief).join(" | ")}`);
+    // Owner windows only (Sentinel #534 finding 2): 06:50-11:50. The 06:31-06:47 path A LONG on the climb to the
+    // B high comes before any midline bias exists (first sellers' defence closes 06:40) and is on main too.
+    const own = outs.filter((o) => o.hhmm >= "06:50");
+    assert.ok(own.every((o) => o.direction !== "LONG"), `${label}: ${own.filter((o) => o.direction === "LONG").slice(0, 2).map(F.brief).join(" | ")}`);
     assert.ok(outs.filter((o) => o.hhmm >= "10:30" && o.hhmm <= "10:50").every((o) => o.direction !== "LONG"), `${label}: no LONG at 10:30-10:50`);
   }
 });
 
-test("Dec 2 R2 mirror: the same day upside down gives LONG at the same moments and never SHORT (both directions)", () => {
+test("Dec 2 R2 mirror: the same day upside down gives LONG at the same moments and no SHORT in the owner windows (both directions)", () => {
   for (const [label, outs] of runs({ mirror: true })) {
     assert.ok(firstOk(outs, "LONG", "07:00", "07:10"), `${label}: missed mirror 1`);
     assert.ok(firstOk(outs, "LONG", "07:50", "08:10"), `${label}: missed mirror 2`);
     assert.ok(firstOk(outs, "LONG", "10:45", "11:00"), `${label}: missed the mirror cap`);
-    assert.ok(outs.every((o) => o.direction !== "SHORT"), label);
+    assert.ok(outs.filter((o) => o.hhmm >= "06:50").every((o) => o.direction !== "SHORT"), label);
     assert.ok(outs.filter((o) => o.hhmm >= "07:01" && o.visit.active).every((o) => o.evidence.midline.bias?.side === "BUYERS"), label);
   }
 });
@@ -133,4 +136,55 @@ test("R2 config: the owner-locked midline / arrival settings are labelled and re
   assert.equal(ev.arrivalMaxAgeMs, 30 * 60000);
   for (const k of ["retestTolPctOfWidth", "rejectionMaxExcursionMs", "rejectionMinExcursionPctOfWidth"]) assert.equal(zc[k], undefined, k);
   assert.equal(ENGINE3_V7_CONFIG.entry.capitulationRangeMult, undefined);
+});
+
+// ------------------------------------------------------------ Sentinel #534 regressions
+test("Sentinel #534-1: a 10m bar from ABOVE closing just above the midline (in the band) is a buyers' hold, never a sellers' defence; no wrong-way SHORT A++ on it", () => {
+  const base = [[7021, 7015], [7020.5, 7016], [7021, 7017], [7024, 7023.5]]; // sellers' bias, then a close beyond (flip pending)
+  const before = feed(base);
+  // The next bar comes down from above to 7019.9 and closes 7020.4.
+  const tens = [b10(T, 7012, 7015, 7011, 7014)];
+  let r = updateZoneState({ zone: Z, bars5m: [], bars10m: tens, now: T + 10 * M });
+  [...base, [7023.5, 7020.4]].forEach(([h, c], k) => {
+    const st = T + (k + 1) * 10 * M, o = tens.at(-1).close;
+    tens.push(k === base.length ? b10(st, o, h, 7019.9, c) : b10(st, o, Math.max(h, o, c), Math.min(o, c) - 1, c));
+    r = updateZoneState({ prior: r.state, zone: Z, bars5m: [], bars10m: tens, now: st + 10 * M });
+  });
+  const last = r.view.tests.at(-1);
+  assert.equal(last.fromSide, "ABOVE"); assert.equal(last.winner, "BUYERS");
+  assert.ok(r.view.tests.filter((t) => t.tf === "10m" && t.winner === "SELLERS" && t.fromSide === "ABOVE").length === 0, "no sellers' credit from above");
+  assert.equal(before.defense["10m|MIDLINE"].count, 0, "the close beyond the band reset the sellers");
+  assert.equal(r.view.defense["10m|MIDLINE"].side, "BUYERS", "the buyers' hold is the buyers' defence");
+  // Pipeline: the same shape on 1m bars never publishes a SHORT on the buyers' hold.
+  const t0 = az("2026-11-03", "05:00");
+  const s = [...F.quiet(7012, 120, 0.5)];
+  for (const [o, h, c] of [[7012, 7021, 7015], [7015, 7020.5, 7016], [7016, 7021, 7017], [7017, 7024, 7023.5], [7023.5, 7023.5, 7020.4]]) {
+    s.push(...F.ramp(o, h, 5).map((x) => ({ c: x, w: 0.2 })), ...F.ramp(h, c, 5).map((x) => ({ c: x, w: 0.2 })));
+  }
+  s.push(...F.quiet(7020.4, 10, 0.1));
+  const outs = F.walk({ b1: F.series(t0, 7012, s), t0, from: 115, to: s.length - 1, zone: { low: 7000, high: 7040, midline: 7020 } }).outs;
+  const tail = outs.filter((o) => o.now >= t0 + 160 * M);
+  assert.ok(tail.every((o) => !(o.direction === "SHORT" && o.subtype === "MIDLINE_BIAS_DEFENSE")), tail.filter((o) => o.direction === "SHORT").slice(0, 2).map(F.brief).join(" | "));
+});
+
+test("Sentinel #534-3: the 0.5 pt hold band is the midline's only; a 10m close 0.25 beyond a zone edge resets the edge defenders", () => {
+  const tens = [b10(T, 7030, 7035, 7029, 7034), b10(T + 10 * M, 7034, 7040.5, 7033, 7036), b10(T + 20 * M, 7036, 7040.25, 7035, 7037)];
+  let r = updateZoneState({ zone: Z, bars5m: [], bars10m: tens, now: T + 30 * M });
+  assert.equal(r.view.defense["10m|TOP"].side, "SELLERS"); assert.equal(r.view.defense["10m|TOP"].count, 2);
+  tens.push(b10(T + 30 * M, 7037, 7041, 7036.5, 7040.25)); // closes 0.25 above the top
+  r = updateZoneState({ prior: r.state, zone: Z, bars5m: [], bars10m: tens, now: T + 40 * M });
+  assert.equal(r.view.defense["10m|TOP"].count, 0, "no hold band at the edges");
+});
+
+test("Sentinel #534-5: a cold-start rebuild of the 10m memory recomputes the bias from the rebuilt tests (an old bias / flip is not carried)", () => {
+  const tens = [b10(T, 7012, 7015, 7011, 7014), b10(T + 10 * M, 7014, 7021, 7013, 7015), b10(T + 20 * M, 7015, 7020.5, 7014, 7016), b10(T + 30 * M, 7016, 7021, 7015, 7017)];
+  // Saved state that only saw the last bar, carrying a stale BUYERS bias and an old flip.
+  let r = updateZoneState({ zone: Z, bars5m: [], bars10m: tens.slice(-1), now: T + 40 * M });
+  const st = structuredClone(r.state);
+  const z = Object.values(st.zones)[0];
+  z.bias = { side: "BUYERS", sinceMs: T, pendingFlipMs: null, flippedAtMs: null }; z.lastBiasFlip = { from: "SELLERS", atMs: T + 5 * M };
+  r = updateZoneState({ prior: st, zone: Z, bars5m: [], bars10m: tens, now: T + 40 * M });
+  assert.ok(r.view.reseeded10mAtMs ?? Object.values(r.state.zones)[0].reseeded10mAtMs, "rebuilt");
+  assert.equal(r.view.bias.side, "SELLERS", "recomputed from the rebuilt tests");
+  assert.equal(r.view.lastBiasFlip ?? null, null);
 });

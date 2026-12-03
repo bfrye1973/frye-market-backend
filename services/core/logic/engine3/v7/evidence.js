@@ -411,8 +411,9 @@ export function buildEvidence({
     // this visit, price still on that side (or at it) = the call (path C, never blocked by the arrival or chop).
     if (biasDir === dir && !midlineChop) {
       const t = (zone?.tests ?? []).filter((x) => x.tf === zc.midlineBiasTimeframe && x.level === "MIDLINE" && x.defended && x.winner === bias.side &&
-        x.barStartMs >= visit.startedAtMs && x.barCloseMs <= now).at(-1);
-      const sideOk = !Number.isFinite(price) || (L ? price >= g.midline - zc.midlineHoldBandPts : price <= g.midline + zc.midlineHoldBandPts);
+        x.fromSide === (bias.side === "SELLERS" ? "BELOW" : "ABOVE") && x.barStartMs >= visit.startedAtMs && x.barCloseMs <= now).at(-1);
+      // Sentinel #534 (1): the bias call needs price on the defenders' side of the midline (AT counts).
+      const sideOk = Number.isFinite(price) && (L ? price >= g.midline : price <= g.midline);
       if (t && sideOk) candidates[dir].push(finalize(dir, { path: "C", subtype: "MIDLINE_BIAS_DEFENSE", tf: t.tf, level: "MIDLINE", anchor: L ? t.extreme : -t.extreme,
         facts: [{ family: "MIDLINE_BIAS_DEFENSE", tf: t.tf, barCloseMs: t.barCloseMs }] }, { biasTests: bias.tests ?? null }));
     }

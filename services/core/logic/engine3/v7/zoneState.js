@@ -118,20 +118,21 @@ function recordTests(z, tf, b, prev, config) {
     const atOpenOk = (beyond) => b.open !== L || beyond > tol;
     // R2 hold band: a close within the band (or AT the level) is a HOLD for the side that has been defending
     // the level (this timeframe; else the 10m setup timeframe; else the midline bias), never the other side's win.
-    const band = config.zoneState.midlineHoldBandPts;
+    // Sentinel #534 (3): the band is the MIDLINE's only; the edges keep the plain close rule.
+    const band = level === "MIDLINE" ? config.zoneState.midlineHoldBandPts : 0;
     const setupD = z.defense[`${config.zoneState.midlineBiasTimeframe}|${level}`];
     const defending = d.count > 0 ? d.side : setupD?.count > 0 ? setupD.side : level === "MIDLINE" ? z.bias?.side ?? null : null;
     const inBand = Math.abs(b.close - L) <= band;
     let test = null;
     if (ref < L && b.open <= L && b.high >= L - tol && atOpenOk(b.high - L)) {
       // From below: a close AT or under the level holds for the sellers (it did not close through).
-      test = { fromSide: "BELOW", winner: inBand && defending ? defending : b.close <= L ? "SELLERS" : "BUYERS", extreme: b.high };
+      // Sentinel #534 (1): in-band credit only for a test from the DEFENDERS' side (sellers defend from below).
+      test = { fromSide: "BELOW", winner: b.close <= L || (inBand && defending === "SELLERS") ? "SELLERS" : "BUYERS", extreme: b.high };
     } else if (ref > L && b.open >= L && b.low <= L + tol && atOpenOk(L - b.low)) {
-      test = { fromSide: "ABOVE", winner: inBand && defending ? defending : b.close >= L ? "BUYERS" : "SELLERS", extreme: b.low };
+      test = { fromSide: "ABOVE", winner: b.close >= L || (inBand && defending === "BUYERS") ? "BUYERS" : "SELLERS", extreme: b.low };
     }
     if (test) {
-      const defended = (test.fromSide === "BELOW" && test.winner === "SELLERS") || (test.fromSide === "ABOVE" && test.winner === "BUYERS") ||
-        (inBand && defending === test.winner);
+      const defended = (test.fromSide === "BELOW" && test.winner === "SELLERS") || (test.fromSide === "ABOVE" && test.winner === "BUYERS");
       z.tests.push({ tf, level, price: L, fromSide: test.fromSide, winner: test.winner, defended, barStartMs: b.startMs, barCloseMs: b.closeTimeMs, extreme: test.extreme, close: b.close, speed, volume: vol });
       if (defended) {
         if (d.side === test.winner && d.count > 0) d.count += 1; else { d.side = test.winner; d.count = 1; d.quality = freshQuality(); }
@@ -207,6 +208,8 @@ export function updateZoneState({ prior = null, zone = null, bars5m = [], bars10
     z.tests = z.tests.filter((t) => t.tf !== "10m");
     for (const k of Object.keys(z.defense)) if (k.startsWith("10m|")) delete z.defense[k];
     z.cursor10m = null; z.ranges["10m"] = []; z.volumes["10m"] = []; z.first10mMs = null;
+    // Sentinel #534 (5): the bias is recomputed from the rebuilt 10m tests, never carried over.
+    z.bias = null; z.lastBiasFlip = null;
     z.reseeded10mAtMs = now;
   }
   for (const [tf, bars, cursorKey] of [["5m", bars5m, "cursor5m"], ["10m", bars10m, "cursor10m"]]) {
