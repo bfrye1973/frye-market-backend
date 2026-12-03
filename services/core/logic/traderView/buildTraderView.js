@@ -278,8 +278,45 @@ function buildReaction(node, nowMs, opts = {}) {
   });
 }
 
+// Engine 4 v8 (independent volume read, BUYERS / SELLERS / NONE). Shown when published;
+// the old v1/v2 card below stays as the fallback until v8 is everywhere.
+function buildParticipationV8(v8, nowMs) {
+  const path = "strategies.intraday_scalp@10m.confluence.context.volume.engine4V8";
+  const side = v8.side ?? null;              // CONFIRMED side only
+  const read = String(v8.read ?? v8.state ?? "UNKNOWN");
+  const healthy = v8.health?.ok !== false && v8.ok !== false;
+  const status = !healthy ? "WAITING" : side ? "READY" : "WAITING";
+  const word = (x) => (x === "BUYERS" ? "buyers" : x === "SELLERS" ? "sellers" : null);
+  const label = side ? `${side === "BUYERS" ? "Buyers" : "Sellers"} confirmed`
+    : read === "OFF" ? "Not at a zone"
+    : v8.developingSide ? `${v8.developingSide === "BUYERS" ? "Buyers" : "Sellers"} building`
+    : v8.readSide ? read.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase())
+    : read === "TWO_SIDED" ? "Two-sided volume" : "Watching volume";
+  const bar = (b) => (b ? `${fmtAz(new Date(b.startMs).toISOString(), nowMs)} ${word(b.side) ?? "-"} ${b.relVol20 ?? "-"}× (20-bar)${b.relVolTod != null ? ` / ${b.relVolTod}× (time of day)` : ""}` : null);
+  return section({
+    key: "participation", sourceEngine: "Engine 4", sourcePath: path, nowMs,
+    status, state: read, label,
+    plainEnglish: v8.reason || "Engine 4 v8: no read yet.",
+    waitingFor: status === "WAITING"
+      ? (read === "OFF" ? "Price to reach the zone." : "Two completed 5-minute bars on the same side with normal-or-better volume.")
+      : null,
+    facts: [
+      { label: "Engine 4 read", value: read },
+      { label: "Confirmed side", value: side ?? "None" },
+      v8.early?.side && { label: "Early read (A++)", value: `${word(v8.early.side)}${v8.early.fitsWaveEnd ? " · fits the wave end" : ""}` },
+      v8.bar1 && { label: "Bar 1", value: bar(v8.bar1) },
+      v8.bar2 && { label: "Bar 2", value: bar(v8.bar2) },
+      v8.submicroContext && { label: "Engine 22 context", value: v8.submicroContext.available ? `wave ${v8.submicroContext.wave ?? "?"}, ${String(v8.submicroContext.phase || "").toLowerCase()}${v8.submicroContext.waveEndNearZone ? ", wave end at this zone" : ""}` : "unavailable (volume alone)" },
+      !healthy && { label: "Health", value: v8.health?.lastError || (v8.warnings || []).join(", ") || "unhealthy" },
+    ],
+    sourceTimestamp: Date.parse(v8.evaluatedAt ?? "") || null,
+    details: { version: v8.version ?? null, visitId: v8.visitId ?? null, named: v8.named ?? null, warnings: v8.warnings ?? [], independentOfEngine3: true },
+  });
+}
+
 function buildParticipation(node, nowMs) {
   const vol = node?.confluence?.context?.volume || {};
+  if (vol.engine4V8 && typeof vol.engine4V8 === "object") return buildParticipationV8(vol.engine4V8, nowMs);
   const v1 = vol.engine4AuthorizedReactionParticipation?.participation5m;
   const v2 = vol.engine4V2Shadow;
   const path = "strategies.intraday_scalp@10m.confluence.context.volume.engine4AuthorizedReactionParticipation.participation5m";
