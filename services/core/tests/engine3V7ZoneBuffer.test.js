@@ -13,7 +13,11 @@ import {
   ZONE_BUFFER_PCT_OF_WIDTH,
   ZONE_BUFFER_MIN_POINTS,
   zoneBufferPoints,
+  approachBand,
+  inZoneOrApproachBand,
+  approachSideFromCloses,
 } from "../logic/engine3/v7/zoneBuffer.js";
+import { trackVisit } from "../logic/engine3/v7/visit.js";
 import { ENGINE3_V7_CONFIG, ENGINE3_V7_PROVENANCE } from "../logic/engine3/v7/engine3V7Config.js";
 import { zoneGeometry as v7Geometry, readLocation } from "../logic/engine3/v7/location.js";
 import { ENGINE3_SHADOW_CONFIG } from "../logic/engine3/v6/engine3ShadowConfig.js";
@@ -72,16 +76,164 @@ for (const [width, want] of CASES) {
   });
 }
 
-test("v7 location: thin zone gets 2.0 pts on the side price is on, never more", () => {
+test("v7 location: thin zone gets 2.0 pts on the APPROACH side only, never more", () => {
   const z = zoneOf(7000, 6); // 7000-7006
-  const loc = (price) => readLocation({ engine26LocationCandidate: { entryZone: z, active: true }, price });
-  assert.equal(loc(7007.75).alarm, "NEAR_ZONE"); // 1.75 above (old 15% band was 0.9)
-  assert.equal(loc(7007.75).priceInZoneOrBand, true);
-  assert.equal(loc(7008).priceInZoneOrBand, true); // exactly 2.0
-  assert.equal(loc(7008.25).alarm, "NONE");
-  assert.equal(loc(7008.25).priceInZoneOrBand, false);
-  assert.equal(loc(6998.25).alarm, "NEAR_ZONE"); // coming up from below: 1.75 under
-  assert.equal(loc(6997.75).priceInZoneOrBand, false);
+  const loc = (price, approachSide) => readLocation({ engine26LocationCandidate: { entryZone: z, active: true }, price, approachSide });
+  // Came down (approach ABOVE): buffer above the top only.
+  assert.equal(loc(7007.75, "ABOVE").alarm, "NEAR_ZONE"); // 1.75 above (old 15% band was 0.9)
+  assert.equal(loc(7007.75, "ABOVE").priceInZoneOrBand, true);
+  assert.equal(loc(7008, "ABOVE").priceInZoneOrBand, true); // exactly 2.0
+  assert.equal(loc(7008.25, "ABOVE").alarm, "NONE");
+  assert.equal(loc(7008.25, "ABOVE").priceInZoneOrBand, false);
+  // Came up (approach BELOW): buffer below the bottom only.
+  assert.equal(loc(6998.25, "BELOW").alarm, "NEAR_ZONE"); // 1.75 under
+  assert.equal(loc(6997.75, "BELOW").priceInZoneOrBand, false);
+});
+
+test("§8 far edge: 1.5 pts beyond the far edge of a 6-pt zone is OUTSIDE; 1.5 on the approach side is in the band", () => {
+  const z = zoneOf(7000, 6); // 7000-7006, buffer 2.0
+  const g = v7Geometry(z);
+  const loc = (price, approachSide) => readLocation({ engine26LocationCandidate: { entryZone: z, active: true }, price, approachSide });
+  // Approach ABOVE: far edge is the zone low.
+  assert.equal(loc(6998.5, "ABOVE").priceInZoneOrBand, false);
+  assert.equal(loc(6998.5, "ABOVE").alarm, "NONE");
+  assert.equal(loc(7007.5, "ABOVE").priceInZoneOrBand, true);
+  assert.equal(loc(7007.5, "ABOVE").alarm, "NEAR_ZONE");
+  // Approach BELOW: far edge is the zone high.
+  assert.equal(loc(7007.5, "BELOW").priceInZoneOrBand, false);
+  assert.equal(loc(7007.5, "BELOW").alarm, "NONE");
+  assert.equal(loc(6998.5, "BELOW").priceInZoneOrBand, true);
+  // A 10m wick into the far side's (non-existent) buffer is not NEAR; into the approach buffer it is.
+  assert.equal(readLocation({ engine26LocationCandidate: { entryZone: z }, price: 6998.5, approachSide: "ABOVE", last10m: { high: 6999.5, low: 6998 } }).alarm, "NONE");
+  assert.equal(readLocation({ engine26LocationCandidate: { entryZone: z }, price: 7009, approachSide: "ABOVE", last10m: { high: 7010, low: 7007.5 } }).alarm, "NEAR_ZONE");
+  // The helper itself.
+  assert.deepEqual(approachBand(g, "ABOVE"), { low: 7000, high: 7008, approachSide: "ABOVE" });
+  assert.deepEqual(approachBand(g, "BELOW"), { low: 6998, high: 7006, approachSide: "BELOW" });
+  assert.equal(inZoneOrApproachBand(6998.5, g, "ABOVE"), false);
+  assert.equal(inZoneOrApproachBand(7007.5, g, "ABOVE"), true);
+});
+
+test("UNKNOWN approach -> no buffer on either side (fail closed), real zone still counts", () => {
+  const z = zoneOf(7000, 6);
+  const g = v7Geometry(z);
+  for (const side of ["UNKNOWN", null, undefined, "SIDEWAYS"]) {
+    assert.deepEqual(approachBand(g, side), { low: 7000, high: 7006, approachSide: "UNKNOWN" });
+    assert.equal(inZoneOrApproachBand(7007.5, g, side), false);
+    assert.equal(inZoneOrApproachBand(6998.5, g, side), false);
+    assert.equal(inZoneOrApproachBand(7003, g, side), true);
+  }
+  // No 10m closes beyond the buffer -> UNKNOWN; price 1.5 out on either side is outside.
+  const insideOnly = [7003, 7005, 7007].map((close, i) => ({ startMs: i * 600000, closeTimeMs: (i + 1) * 600000, close }));
+  const l = readLocation({ engine26LocationCandidate: { entryZone: z }, price: 7007.5, bars10m: insideOnly, now: 3 * 600000 });
+  assert.equal(l.approachSide, "UNKNOWN");
+  assert.equal(l.priceInZoneOrBand, false);
+  assert.equal(l.alarm, "NONE");
+});
+
+test("approach side from completed 10m closes (B1 rule): skip closes in the zone or either buffer; no lookahead", () => {
+  const g = v7Geometry(zoneOf(7000, 6)); // band 2.0 -> 6998..7008 skipped
+  const bars = (closes) => closes.map((close, i) => ({ startMs: i * 600000, closeTimeMs: (i + 1) * 600000, close }));
+  assert.equal(approachSideFromCloses(bars([7030, 7020, 7007.5, 7003]), g), "ABOVE");
+  assert.equal(approachSideFromCloses(bars([6970, 6990, 6998.5, 7001]), g), "BELOW");
+  assert.equal(approachSideFromCloses(bars([7030, 6990, 7004]), g), "BELOW"); // latest beyond-buffer close wins
+  assert.equal(approachSideFromCloses(bars([7003, 7007.9, 6998.1]), g), "UNKNOWN");
+  assert.equal(approachSideFromCloses([], g), "UNKNOWN");
+  // A bar that closes after `now` is never read.
+  assert.equal(approachSideFromCloses(bars([7030, 6990]), g, 600000), "ABOVE");
+  // Location reads it when no visit is active.
+  const z = zoneOf(7000, 6);
+  const l = readLocation({ engine26LocationCandidate: { entryZone: z }, price: 7007.5, bars10m: bars([7030, 7020, 7010]), now: 3 * 600000 });
+  assert.equal(l.approachSide, "ABOVE");
+  assert.equal(l.approachSideSource, "COMPLETED_10M_CLOSES");
+  assert.equal(l.priceInZoneOrBand, true);
+});
+
+// 1m bars at fixed closes, starting at T.
+const M = 60000;
+const T = Date.parse("2026-11-03T15:00:00Z");
+const ones = (closes, from = 0) => closes.map((c, i) => ({ startMs: T + (from + i) * M, closeTimeMs: T + (from + i + 1) * M, open: c, high: c + 0.25, low: c - 0.25, close: c }));
+const tens = (closes, endMs) => closes.map((close, i) => ({ startMs: endMs - (closes.length - i) * 600000, closeTimeMs: endMs - (closes.length - 1 - i) * 600000, open: close, high: close + 0.5, low: close - 0.5, close }));
+
+test("approach side is fixed for the visit; a new visit recomputes it", () => {
+  const z = zoneOf(7000, 6);
+  const cand = { entryZone: z, active: true };
+  // Visit 1: came down (10m closes above the buffer).
+  const b1 = ones([7007.5, 7005, 7004]);
+  const now1 = T + 3 * M + 30000;
+  const loc1 = readLocation({ engine26LocationCandidate: cand, price: 7004, bars10m: tens([7030, 7020], T), now: now1 });
+  assert.equal(loc1.approachSide, "ABOVE");
+  const v1 = trackVisit({ location: loc1, bars1m: b1, now: now1 });
+  assert.equal(v1.view.active, true);
+  assert.equal(v1.view.bufferSide, "ABOVE");
+  // Later in the same visit the latest 10m close is BELOW the buffer, but the visit keeps ABOVE:
+  // 1.5 above the top is still in the band, 1.5 under the bottom is not.
+  const b2 = [...b1, ...ones([7003, 7002], 3)];
+  const now2 = T + 5 * M + 30000;
+  const tenBelow = tens([7030, 7020, 6990], now2 - 30000);
+  const loc2 = readLocation({ engine26LocationCandidate: cand, price: 7007.5, bars10m: tenBelow, now: now2, priorVisit: v1.state });
+  assert.equal(loc2.approachSide, "ABOVE");
+  assert.equal(loc2.approachSideSource, "VISIT");
+  assert.equal(loc2.priceInZoneOrBand, true);
+  const loc2b = readLocation({ engine26LocationCandidate: cand, price: 6998.5, bars10m: tenBelow, now: now2, priorVisit: v1.state });
+  assert.equal(loc2b.priceInZoneOrBand, false);
+  const v2 = trackVisit({ prior: v1.state, location: loc2, bars1m: b2, now: now2 });
+  assert.equal(v2.view.visitId, v1.view.visitId);
+  assert.equal(v2.view.bufferSide, "ABOVE");
+  // Visit ends (live outside + 2 completed 1m closes outside); the next visit recomputes from 10m closes.
+  const b3 = [...b2, ...ones([7010, 7011], 5)];
+  const now3 = T + 7 * M + 30000;
+  const loc3 = readLocation({ engine26LocationCandidate: cand, price: 7011, bars10m: tenBelow, now: now3, priorVisit: v2.state });
+  const v3 = trackVisit({ prior: v2.state, location: loc3, bars1m: b3, now: now3 });
+  assert.equal(v3.view.active, false);
+  const loc4 = readLocation({ engine26LocationCandidate: cand, price: 6998.5, bars10m: tenBelow, now: now3 + M, priorVisit: v3.state });
+  assert.equal(loc4.approachSideSource, "COMPLETED_10M_CLOSES");
+  assert.equal(loc4.approachSide, "BELOW");
+  assert.equal(loc4.priceInZoneOrBand, true);
+});
+
+test("far-edge wick that closes back inside does not end the visit; 2 completed 1m closes beyond the far edge do", () => {
+  const z = zoneOf(7000, 6); // came down: approach ABOVE, far edge 7000
+  const cand = { entryZone: z, active: true };
+  const ten = tens([7030, 7020], T);
+  const b1 = ones([7007.5, 7004, 7002]);
+  const now1 = T + 3 * M + 30000;
+  const v1 = trackVisit({ location: readLocation({ engine26LocationCandidate: cand, price: 7002, bars10m: ten, now: now1 }), bars1m: b1, now: now1 });
+  assert.equal(v1.view.active, true);
+  // Live price pokes 1.5 under the far edge; the completed 1m bar wicked there but closed back inside.
+  const b2 = [...b1, { startMs: T + 3 * M, closeTimeMs: T + 4 * M, open: 7002, high: 7002.5, low: 6998.5, close: 7001 }];
+  const now2 = T + 4 * M + 30000;
+  const loc2 = readLocation({ engine26LocationCandidate: cand, price: 6998.5, last10m: { high: 7008, low: 6998.5 }, bars10m: ten, now: now2, priorVisit: v1.state });
+  assert.equal(loc2.priceInZoneOrBand, false); // beyond the far edge = outside, no band there
+  const v2 = trackVisit({ prior: v1.state, location: loc2, bars1m: b2, now: now2 });
+  assert.equal(v2.view.active, true);
+  assert.equal(v2.view.outsideUnconfirmed, true);
+  assert.ok(!v2.view.reasonCodes.includes("VISIT_ENDED_LEFT_ZONE_AND_BAND"));
+  // Two completed 1m closes 1.5 under the far edge (inside the OLD both-sides band) + live price there: ended.
+  const b3 = [...b2, ...ones([6998.5, 6998.5], 4)];
+  const now3 = T + 6 * M + 30000;
+  const loc3 = readLocation({ engine26LocationCandidate: cand, price: 6998.5, last10m: { high: 7008, low: 6998 }, bars10m: ten, now: now3, priorVisit: v2.state });
+  const v3 = trackVisit({ prior: v2.state, location: loc3, bars1m: b3, now: now3 });
+  assert.equal(v3.view.active, false);
+  assert.ok(v3.view.reasonCodes.includes("VISIT_ENDED_LEFT_ZONE_AND_BAND"));
+  // Even with the alarm off, a known-outside price needs the close confirmation.
+  const off = { ...loc2, alarm: "NONE" };
+  assert.equal(trackVisit({ prior: v1.state, location: off, bars1m: b2, now: now2 }).view.active, true);
+});
+
+test("Engine 6 v7 live gate reads the approach-side band: far side blocked, approach side passes the band check", () => {
+  const z = zoneOf(7000, 6);
+  const gate = (price) => {
+    const location = readLocation({ engine26LocationCandidate: { entryZone: z, active: true, zoneId: z.zoneId }, price, approachSide: "ABOVE" });
+    return evaluateEngine3V7LiveGate({
+      v7: { ok: true, health: { ok: true }, direction: "LONG", entryOk: "yes", heldCycles: 3, location, evaluatedAt: new Date(1e12).toISOString() },
+      engine26LocationCandidate: { zoneId: z.zoneId },
+      evaluationTimeMs: 1e12,
+    });
+  };
+  assert.ok(gate(6998.5).blockers.includes("ENGINE3_V7_PRICE_NOT_IN_ZONE_OR_BAND"));
+  assert.equal(gate(6998.5).priceInZoneOrBand, false);
+  assert.ok(!gate(7007.5).blockers.includes("ENGINE3_V7_PRICE_NOT_IN_ZONE_OR_BAND"));
+  assert.equal(gate(7007.5).priceInZoneOrBand, true);
 });
 
 test("B1 episode band: approach side only, far side stays at the real line", () => {
@@ -123,16 +275,19 @@ for (const c of INCIDENTS) {
     const z = zoneOf(7000, c.width);
     assert.ok(c.out > zoneBufferPoints(c.width));
     for (const price of [z.high + c.out, z.low - c.out]) {
-      const location = readLocation({ engine26LocationCandidate: { entryZone: z, active: true, zoneId: z.zoneId }, price });
-      assert.equal(location.priceInZoneOrBand, false, `v7 ${price}`);
-      assert.equal(location.alarm, "NONE");
-      const gate = evaluateEngine3V7LiveGate({
-        v7: { ok: true, health: { ok: true }, direction: "LONG", entryOk: "yes", heldCycles: 3, location, evaluatedAt: new Date(1e12).toISOString() },
-        engine26LocationCandidate: { zoneId: z.zoneId },
-        evaluationTimeMs: 1e12,
-      });
-      assert.equal(gate.approved, false);
-      assert.ok(gate.blockers.includes("ENGINE3_V7_PRICE_NOT_IN_ZONE_OR_BAND"), `gate ${price}`);
+      // Worst case: price on its own approach side (the side the buffer is on). Far side / UNKNOWN: no buffer at all.
+      for (const approachSide of [price > z.high ? "ABOVE" : "BELOW", price > z.high ? "BELOW" : "ABOVE", "UNKNOWN"]) {
+        const location = readLocation({ engine26LocationCandidate: { entryZone: z, active: true, zoneId: z.zoneId }, price, approachSide });
+        assert.equal(location.priceInZoneOrBand, false, `v7 ${price}`);
+        assert.equal(location.alarm, "NONE");
+        const gate = evaluateEngine3V7LiveGate({
+          v7: { ok: true, health: { ok: true }, direction: "LONG", entryOk: "yes", heldCycles: 3, location, evaluatedAt: new Date(1e12).toISOString() },
+          engine26LocationCandidate: { zoneId: z.zoneId },
+          evaluationTimeMs: 1e12,
+        });
+        assert.equal(gate.approved, false);
+        assert.ok(gate.blockers.includes("ENGINE3_V7_PRICE_NOT_IN_ZONE_OR_BAND"), `gate ${price}`);
+      }
       const g6 = v6Geometry(z);
       const b = bandFor(g6, price > z.high ? "ABOVE" : "BELOW");
       assert.ok(price > b.high || price < b.low, `B1 ${price}`);
@@ -147,7 +302,8 @@ for (const c of INCIDENTS) {
 
 test("Nov 24 07:52 boundary: inside 10.95 on a 73-pt zone is near, 12.25 is not", () => {
   const z = zoneOf(7000, 73);
-  const loc = (price) => readLocation({ engine26LocationCandidate: { entryZone: z, active: true }, price }).priceInZoneOrBand;
+  const loc = (price, approachSide = "ABOVE") => readLocation({ engine26LocationCandidate: { entryZone: z, active: true }, price, approachSide }).priceInZoneOrBand;
   assert.equal(loc(z.high + 10.75), true);
   assert.equal(loc(z.high + 12.25), false);
+  assert.equal(loc(z.high + 10.75, "BELOW"), false); // far side: no buffer
 });

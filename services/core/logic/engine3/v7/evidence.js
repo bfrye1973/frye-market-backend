@@ -28,6 +28,7 @@
 // Each fact has one id (family|direction|tf|bar close) in one ledger.
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
+import { inZoneOrApproachBand } from "./zoneBuffer.js";
 import { readStructure, readLadder } from "./structure.js";
 import { waveEndUsableForGrade } from "./decision.js";
 
@@ -284,7 +285,8 @@ export function buildEvidence({
   const fz = frozen?.visitId === visit.visitId ? frozen : { visitId: visit.visitId, atr1: null, atr5: null, arrival: null, controlDeveloped: null, pathB: null, pathBSeenMs: null };
   const atr1 = fz.atr1 ?? atrBefore(bars1m, visit.startedAtMs, cfg.atrPeriod);
   const atr5 = fz.atr5 ?? atrBefore(bars5m, visit.startedAtMs, cfg.atrPeriod);
-  const outside = (c) => c < g.low - g.band || c > g.high + g.band;
+  // Owner §8: the buffer is on the visit's approach (buffer) side only; a close beyond the far edge is outside.
+  const outside = (c) => !inZoneOrApproachBand(c, g, visit.bufferSide);
   const lastOut = bars1m.filter((b) => b.closeTimeMs <= now && b.startMs >= visit.startedAtMs && outside(b.close)).at(-1);
   const approachStartMs = lastOut ? lastOut.closeTimeMs : visit.startedAtMs;
   const approachSide = lastOut ? (lastOut.close > g.high ? "ABOVE" : "BELOW") : visit.approachSide ?? null;

@@ -1,8 +1,14 @@
 // Engine 3 v7 — Part 1: LOCATION (spec §2.1, rule 1). Pure, never throws.
 //
 // Reads the Engine 26 location alarm: is price in the owner zone or within the
-// near-zone buffer, max(15% of width, 2.0 pts) (zoneBuffer.js), on the side price is on? A wick of the last COMPLETED
-// 10m bar counts (never the forming bar). Engine 3 never picks its own zone.
+// near-zone buffer, max(15% of width, 2.0 pts) (zoneBuffer.js), on the APPROACH
+// side only (owner §8)? The far side stays at the real zone line; price beyond it
+// is outside the zone. A wick of the last COMPLETED 10m bar counts (never the
+// forming bar). Engine 3 never picks its own zone.
+//
+// Approach side: while a visit is active at this zone, the side stored on the
+// visit (fixed for the visit). Otherwise it is read from completed 10m closes
+// (B1 rule, zoneBuffer.approachSideFromCloses). UNKNOWN = no buffer (fail closed).
 //
 // Two sources behind one interface:
 //   ENGINE26_ALARM_V2   candidate.locationAlarm from the Engine 26 rebuild (#506 /
@@ -13,7 +19,7 @@
 // No network, no disk.
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
-import { zoneBufferPoints } from "./zoneBuffer.js";
+import { zoneBufferPoints, inZoneOrApproachBand, rangeTouchesApproachBand, approachSideFromCloses, normalizeApproachSide } from "./zoneBuffer.js";
 
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const round = (x) => (x === null ? null : Math.round(x * 1e6) / 1e6);
@@ -29,7 +35,7 @@ export function zoneGeometry(raw, config = ENGINE3_V7_CONFIG) {
   return {
     zoneId: raw.zoneId ?? raw.id ?? null,
     low, high, midline, width: round(width),
-    // Owner §8: max(15% of width, 2.0 pts); applied only on the side price is on (never inside the zone).
+    // Owner §8: max(15% of width, 2.0 pts); applied on the APPROACH side only (inZoneOrApproachBand).
     band: round(zoneBufferPoints(width, config.location.bandPctOfWidth, config.location.bandMinPoints)),
     midlineHalfBand: round(width * config.location.midlineBandPctOfWidth),
     key: `${low}|${high}`,
@@ -41,9 +47,21 @@ export function relationOf(price, g) {
   return price > g.high ? "ABOVE_ZONE" : price < g.low ? "BELOW_ZONE" : "INSIDE";
 }
 
-export function inZoneOrBand(price, g) {
-  const p = num(price);
-  return Boolean(g) && p !== null && p >= g.low - g.band && p <= g.high + g.band;
+// The one v7 check: zone, or the near-zone buffer on the approach side only.
+export { inZoneOrApproachBand };
+
+// Approach side for the buffer: an active visit at this zone keeps its stored side; else an explicit side
+// (tests / callers that know it); else completed 10m closes (B1 rule); else UNKNOWN (no buffer).
+export function resolveApproachSide({ g, priorVisit = null, approachSide = null, bars10m = null, now = null, config = ENGINE3_V7_CONFIG } = {}) {
+  if (!g) return { side: "UNKNOWN", source: "NO_ZONE" };
+  const a = priorVisit?.active;
+  if (a && priorVisit.zoneKey === g.key && typeof a.bufferSide === "string") return { side: normalizeApproachSide(a.bufferSide), source: "VISIT" };
+  if (approachSide !== null && approachSide !== undefined) return { side: normalizeApproachSide(approachSide), source: "PROVIDED" };
+  if (Array.isArray(bars10m)) {
+    const side = approachSideFromCloses(bars10m, g, now, config.location.approachLookback10mBars);
+    return { side, source: side === "UNKNOWN" ? "NO_10M_CLOSE_BEYOND_BAND" : "COMPLETED_10M_CLOSES" };
+  }
+  return { side: "UNKNOWN", source: "NO_APPROACH_INPUT" };
 }
 
 // Position labels for the record (same names as Zone Lab A1).
@@ -57,19 +75,19 @@ export function positionInZone(price, g) {
 }
 
 // Alarm from live price + last completed 10m bar (owner #506 rule, mirrored here).
-function computeAlarm(g, price, last10m, config) {
+function computeAlarm(g, price, last10m, approachSide, config) {
   // No as-of price: the alarm is UNKNOWN (never NONE / "outside"); the visit is left as is.
   if (num(price) === null) return { alarm: "UNKNOWN", source: "NO_AS_OF_PRICE", relation: "UNKNOWN" };
   const rel = relationOf(price, g);
+  // Near = in the buffer on the APPROACH side only; beyond the far edge is outside (no buffer there).
+  const onApproachSide = (rel === "ABOVE_ZONE" && approachSide === "ABOVE") || (rel === "BELOW_ZONE" && approachSide === "BELOW");
   let live = null;
   if (rel === "INSIDE") live = "AT_ZONE";
-  else if (rel === "ABOVE_ZONE" && price <= g.high + g.band) live = "NEAR_ZONE";
-  else if (rel === "BELOW_ZONE" && price >= g.low - g.band) live = "NEAR_ZONE";
+  else if (onApproachSide && inZoneOrApproachBand(price, g, approachSide)) live = "NEAR_ZONE";
   let wick = null;
   if (config.location.wicksCount10m && last10m) {
     if (last10m.high >= g.low && last10m.low <= g.high) wick = "AT_ZONE";
-    else if (rel === "ABOVE_ZONE" && last10m.low <= g.high + g.band) wick = "NEAR_ZONE";
-    else if (rel === "BELOW_ZONE" && last10m.high >= g.low - g.band) wick = "NEAR_ZONE";
+    else if (onApproachSide && rangeTouchesApproachBand(last10m, g, approachSide)) wick = "NEAR_ZONE";
   }
   const rank = { AT_ZONE: 2, NEAR_ZONE: 1 };
   const alarm = (rank[live] || 0) >= (rank[wick] || 0) ? live : wick;
@@ -97,6 +115,10 @@ export function readLocation({
   engine26ReactionHandoff = null,
   price = null,
   last10m = null,
+  bars10m = null,
+  now = null,
+  approachSide = null,
+  priorVisit = null,
   config = ENGINE3_V7_CONFIG,
 } = {}) {
   const c = engine26LocationCandidate && typeof engine26LocationCandidate === "object" ? engine26LocationCandidate : null;
@@ -104,6 +126,8 @@ export function readLocation({
   const la = c?.locationAlarm;
   const v2 = la && typeof la === "object" && String(la.version ?? "").startsWith("engine26.locationAlarm.v2");
   let g = null, source = "NONE", alarmInfo = { alarm: "NONE", source: null, relation: "UNKNOWN" };
+  const tenMin = Array.isArray(bars10m) ? bars10m : null;
+  const last = last10m ?? tenMin?.at(-1) ?? null;
 
   if (v2) {
     source = "ENGINE26_ALARM_V2";
@@ -112,8 +136,9 @@ export function readLocation({
     alarmInfo = { alarm, source: la.atZone?.source ?? null, relation: relationOf(price, g) };
   } else {
     g = zoneGeometry(zoneFromCandidate(c, h), config);
-    if (g) { source = "ADAPTER_CANDIDATE"; alarmInfo = computeAlarm(g, num(price), last10m, config); }
   }
+  const approach = resolveApproachSide({ g, priorVisit, approachSide, bars10m: tenMin, now, config });
+  if (!v2 && g) { source = "ADAPTER_CANDIDATE"; alarmInfo = computeAlarm(g, num(price), last, approach.side, config); }
 
   const authorized = Boolean(c && h && (c.active === true || h.candidateActive === true) &&
     h.authorizeEngine3Evaluation === true && h.terminalLifecycle !== true);
@@ -129,7 +154,10 @@ export function readLocation({
     zoneId: g?.zoneId ?? c?.zoneId ?? h?.zoneId ?? null,
     price: num(price),
     // null = no price (unknown), never "outside".
-    priceInZoneOrBand: num(price) === null || !g ? null : inZoneOrBand(price, g),
+    // Owner §8: zone or the buffer on the APPROACH side only (the Engine 6 v7 live gate reads this).
+    priceInZoneOrBand: num(price) === null || !g ? null : inZoneOrApproachBand(price, g, approach.side),
+    approachSide: g ? approach.side : null,
+    approachSideSource: approach.source,
     position: positionInZone(price, g),
     engine26Authorized: authorized,
     engine26WatchSide: watchSideOf(c, h),
@@ -142,7 +170,7 @@ export function readLocation({
 // TODO(Engine 3 Lead / owner): Engine 18 data is not in-process in the snapshot
 // child process. If approved, pass the latest engine18.levelRecord.v1 record
 // known at the evaluation instant (record.t <= now). Until then: unavailable.
-export function readEngine18Context({ engine18Record = null, g = null, now = null, config = ENGINE3_V7_CONFIG } = {}) {
+export function readEngine18Context({ engine18Record = null, g = null, now = null, approachSide = "UNKNOWN", config = ENGINE3_V7_CONFIG } = {}) {
   const off = (reason) => ({ available: false, reason, defendedAgainst: { LONG: false, SHORT: false }, defenseFailing: { LONG: false, SHORT: false } });
   try {
     if (!engine18Record) return off("NOT_IN_PROCESS_TODO");
@@ -161,7 +189,7 @@ export function readEngine18Context({ engine18Record = null, g = null, now = nul
         if (side === "SHORT" && p >= g.midline && p <= g.high + r) out.defendedAgainst.LONG = true;
         if (side === "LONG" && p <= g.midline && p >= g.low - r) out.defendedAgainst.SHORT = true;
       }
-      if (Array.isArray(l.warnings) && l.warnings.includes("DEFENSE_FAILING") && p >= g.low - g.band && p <= g.high + g.band) out.defenseFailing[side] = true;
+      if (Array.isArray(l.warnings) && l.warnings.includes("DEFENSE_FAILING") && inZoneOrApproachBand(p, g, approachSide)) out.defenseFailing[side] = true;
     }
     return out;
   } catch {

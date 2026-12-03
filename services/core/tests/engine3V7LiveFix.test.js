@@ -130,13 +130,13 @@ test("wiring passes the in-process price chain and the marketMeter 10m bars", ()
 
 test("Sentinel #514-1: no price + only a band-touching 10m bar = alarm UNKNOWN; the visit is kept, never 'outside'", () => {
   const z = F.candidate({ low: 7000, high: 7040 });
-  const last10m = { high: 7045, low: 7041 }; // wholly in the band above the zone
-  assert.equal(readLocation({ engine26LocationCandidate: z, price: 7043, last10m }).alarm, "NEAR_ZONE");
-  const loc = readLocation({ engine26LocationCandidate: z, price: null, last10m });
+  const last10m = { high: 7045, low: 7041 }; // wholly in the band above the zone. Price came down: approach side ABOVE (owner §8, buffer above only).
+  assert.equal(readLocation({ engine26LocationCandidate: z, price: 7043, last10m, approachSide: "ABOVE" }).alarm, "NEAR_ZONE");
+  const loc = readLocation({ engine26LocationCandidate: z, price: null, last10m, approachSide: "ABOVE" });
   assert.equal(loc.alarm, "UNKNOWN"); assert.equal(loc.priceInZoneOrBand, null);
   const T = Date.parse("2026-11-03T15:00:00Z");
   const bars = Array.from({ length: 5 }, (_, i) => ({ startMs: T + i * M, closeTimeMs: T + (i + 1) * M, open: 7043, high: 7044, low: 7042, close: 7043 }));
-  const open = trackVisit({ location: readLocation({ engine26LocationCandidate: z, price: 7043, last10m }), bars1m: bars.slice(0, 3), now: T + 3 * M + 30000 });
+  const open = trackVisit({ location: readLocation({ engine26LocationCandidate: z, price: 7043, last10m, approachSide: "ABOVE" }), bars1m: bars.slice(0, 3), now: T + 3 * M + 30000 });
   assert.equal(open.view.active, true);
   const kept = trackVisit({ prior: open.state, location: loc, bars1m: bars, now: T + 5 * M + 30000 });
   assert.equal(kept.view.active, true, "UNKNOWN never ends the visit");

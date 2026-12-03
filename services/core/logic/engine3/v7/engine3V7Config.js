@@ -30,6 +30,7 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     bandPctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,   // 0.15
     bandMinPoints: ZONE_BUFFER_MIN_POINTS,      // 2.0
     wicksCount10m: true,           // rule 1, last completed 10m bar wick counts
+    approachLookback10mBars: 200,  // approach side (B1 rule): completed 10m closes read back, at most
     midlineBandPctOfWidth: 0.15,   // midline band = midline ± 15% of width
   }),
 
@@ -216,6 +217,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "location.bandPctOfWidth": "OWNER_LOCKED",
   "location.bandMinPoints": "OWNER_LOCKED",
   "location.wicksCount10m": "OWNER_LOCKED",
+  "location.approachLookback10mBars": "PRE_REGISTERED",
   "location.midlineBandPctOfWidth": "PRE_REGISTERED",
   "structure.momentumWindow5mBars": "PRE_REGISTERED",
   "structure.contactWindow5mBars": "PRE_REGISTERED",
