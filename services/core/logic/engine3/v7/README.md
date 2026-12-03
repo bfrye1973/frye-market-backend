@@ -242,7 +242,7 @@ counted the same move several times) and the v5 departure / travel lifecycle tha
 
 ## R4 (owner midline rules, Dec 3; rules doc §4 / §10, OWNER-LOCKED; issue #446)
 v7 is LIVE for Engine 6 PAPER since 07:55 AZ Dec 3 (`ENGINE3_V7_LIVE_ENABLED`). Every rule has its own switch in
-`engine3V7Config.js : r4` (Zone Lab can replay with any rule off). State version unchanged (no cold start on deploy);
+`engine3V7Config.js` (`r4`) (Zone Lab can replay with any rule off). State version unchanged (no cold start on deploy);
 records carry `revision: "R4"`. Fixes three misses (Zone Lab #446 comments 7379228612, 7369432488; owner live Dec 3).
 | # | Rule | Code | Miss |
 |---|---|---|---|
