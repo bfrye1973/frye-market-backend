@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { detectAmdCyclesV1, AMD_EVENT_TYPES } from "../../strategies/amd/detectAmdCyclesV1.js";
 import { oneHourBars, fmtOneHour, priceActionSection, engine18LevelsSection, DEFAULT_BARS_1H } from "./buildWaveReadPriceActionV1.js";
+import { resolveBarContractV1, ownerLayerContractV1, FALLBACK_CONTRACT_ROLL, translationApproved, CONTRACT_MISMATCH } from "../roll/contractRollV1.js";
 
 export const WAVE_READ_INPUTS_SCHEMA = "engine22.waveReadInputs.v1";
 export const MAX_RESPONSE_BYTES = 100 * 1024;
@@ -599,7 +600,33 @@ function amdSection(closed10m, asOfMs, context, contract) {
 // ---------- contract ----------
 // Known ES roll windows (AZ dates, inclusive). Dec 2026: roll Dec 11, ESZ26 expires Dec 18.
 export const ES_ROLL_WINDOWS = Object.freeze([{ from: "2026-12-11", to: "2026-12-18", fromContract: "ESZ26", toContract: "ESH27" }]);
-function contractSection(snapshot, strategyId, asOfMs) {
+// Contract roll ESZ6 -> ESH7 (Engine 22 Recorder): contract of the bars and of the owner anchors at the
+// snapshot time. Bars: the snapshot's own guard when it flagged a mismatch, else the same resolver the
+// snapshot used (env override for a live snapshot, the roll schedule otherwise). Anchors: sourceContract of
+// the card anchors in force + CURRENT kill rules. Fields are additive; `code` / `basis` keep their meaning.
+function rollContracts(cw, ownerAnchors, asOfMs, nowMs = Date.now(), env = process.env) {
+  try {
+    const roll = ownerAnchors?.contractRoll ?? FALLBACK_CONTRACT_ROLL;
+    const g = cw?.ownerContractGuard && typeof cw.ownerContractGuard === "object" ? cw.ownerContractGuard : null;
+    const bars = g ? { contract: g.barContract ?? null, basis: g.barContractBasis ?? "SNAPSHOT_GUARD" } : resolveBarContractV1({ roll, evaluationTimeMs: asOfMs, nowMs, env });
+    const layer = ownerLayerContractV1({ ownerAnchors, evaluationTimeMs: asOfMs, roll });
+    const ok = Boolean(bars.contract) && bars.contract === layer.contract;
+    const approved = translationApproved(roll);
+    return {
+      barContract: { code: bars.contract ?? null, basis: bars.basis ?? "UNKNOWN", ...(bars.live !== undefined ? { live: bars.live } : {}) },
+      anchorContract: { code: layer.contract, status: layer.status, contracts: layer.contracts },
+      // Same status as the snapshot's guard (contractGuardV1): anything but a match is CONTRACT_MISMATCH.
+      contractGuard: g ? { status: g.status ?? CONTRACT_MISMATCH, touches: g.touches ?? "PAUSED", killRules: g.killRules ?? "PAUSED" }
+        : ok ? { status: "OK" } : { status: CONTRACT_MISMATCH, touches: "PAUSED", killRules: "PAUSED" },
+      roll: { id: roll.id ?? null, fromContract: roll.fromContract, toContract: roll.toContract,
+        displaySwitchUtc: roll.displaySwitchUtc, displaySwitchStatus: roll.displaySwitchStatus,
+        coefficientStatus: roll.coefficientStatus, translationEnabled: approved, coefficient: approved ? roll.coefficient : null },
+    };
+  } catch (err) {
+    return { contractGuard: { status: "UNAVAILABLE", reason: `ROLL_ERROR: ${err?.message || err}` } };
+  }
+}
+function contractSection(snapshot, strategyId, asOfMs, roll = {}) {
   const loc = snapshot?.strategies?.[strategyId]?.engine26LocationCandidate?.location
     || snapshot?.strategies?.[STRATEGY_ID]?.engine26LocationCandidate?.location || null;
   const zoneCode = typeof loc?.displayFuturesContractCode === "string" ? loc.displayFuturesContractCode.slice(0, 12) : null;
@@ -613,6 +640,7 @@ function contractSection(snapshot, strategyId, asOfMs) {
       basis: "ENGINE26_LOCATION_CONTRACT", label: "Zone contract (Engine 26 location), not a verified bar-feed contract",
     } : null,
     rollWindow: { inRollWindow: Boolean(w), ...(w ? { window: w } : {}), knownWindows: ES_ROLL_WINDOWS },
+    ...roll,
   };
 }
 
@@ -632,7 +660,7 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
     const bars = barsSection(snapshot, asOfMs);
     const engine18 = engine18Section(engine18Feed);
     const engine26Zone = engine26ZoneSection(snapshot, strategyId, fib);
-    const contract = contractSection(snapshot, strategyId, asOfMs);
+    const contract = contractSection(snapshot, strategyId, asOfMs, rollContracts(cw, ownerAnchors, asOfMs));
     const amd = amdSection(bars._closed10m, asOfMs, { engine26Zone, fibLevels: fib, engine18 }, contract);
     const { _closed10m, _oneHour, ...barsOut } = bars;
     // #520 Wave Analyst eyes: derived from closed bars and the sections above (no event candidates added).

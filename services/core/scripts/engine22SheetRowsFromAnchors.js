@@ -43,6 +43,8 @@ export function modelLabel(anchor) {
 export function evidenceText(anchor) {
   const head = anchor.status === "SCANNER_PROPOSAL" ? SCANNER_LABEL : `${anchor.basis} / ${anchor.status}`;
   const parts = [head];
+  // Contract roll (Dec 2026): the contract the price was read on, on every row.
+  if (anchor.sourceContract) parts.push(`Contract ${anchor.sourceContract}`);
   if (anchor.note) parts.push(anchor.note);
   if (anchor.replaces !== undefined) parts.push(`Replaces ${anchor.replaces}.`);
   if (anchor.supersededBy) parts.push(`Superseded by ${anchor.supersededBy}.`);
