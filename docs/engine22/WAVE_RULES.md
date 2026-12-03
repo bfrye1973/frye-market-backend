@@ -49,6 +49,22 @@ In the code (A18): `services/core/logic/engine22/legs/buildCorrectionInnerLegsV1
 - Fast degrees: Submicro primary 0.236 / 0.382 / 0.5; Micro primary 0.382 / 0.5 / 0.618.
 - A level turns green (TOUCHED) only when a closed bar reaches it; levels already passed during W2 stay green.
 
+### 4a. One list for every correction (owner standard, Dec 3 2026 16:29 AZ)
+Applies always, at every degree, to every W2 and W4 (cards and `fibLevels` from 2026-12-03T23:29Z; earlier views unchanged).
+- Other engines read **one list**: the retracement of the prior impulse wave (W1 for a W2, W3 for a W4) at 0.236 / 0.382 / 0.5 / 0.618 / 0.786, plus the **hard limit** (W2: the W1 start; W4: the W4 floor).
+- C targets (B − A × 1.0 / 1.272 / 1.618 / 2.0) are **not a second list**. Once B is in force, each C target only tags the nearest retracement level within **3.00 pts**: "C confirms (1.272 × A at 7372.50)". In `fibLevels` every level carries `cConfirms: {ratio, price}` or `null`.
+- Example, Submicro (2) of (1) 7318.00 → 7432.00, A 7392.75, B 7422.50:
+
+| Retrace | Level | |
+|---|---|---|
+| 0.236 | 7405.00 | |
+| 0.382 | 7388.50 | |
+| 0.5 | 7375.00 | C confirms (1.272 × A at 7372.50) |
+| 0.618 | 7361.50 | C confirms (1.618 × A at 7359.00) |
+| 0.786 | 7342.50 | C confirms (2.0 × A at 7344.00) — by the 3.00-pt rule; the owner's example left this row blank (owner to confirm) |
+
+Hard limit 7318.00.
+
 ## 5. Data and timing
 - Pivots use wick extremes at every degree.
 - Touches, kill rules and transitions use closed 10-minute bars only. No lookahead.

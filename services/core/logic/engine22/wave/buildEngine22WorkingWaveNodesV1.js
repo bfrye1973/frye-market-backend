@@ -232,9 +232,10 @@ function nov29RecountModel(w,degree,suffix){
   });
   if(!anchors.length)return null;
   const lv=abc?[
-    ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"W2_RETRACEMENT",label:mk(2)+" retrace "+Number(l.ratio).toFixed(3),
+    ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"W2_RETRACEMENT",label:mk(2)+" retrace "+Number(l.ratio).toFixed(3)+(l.cConfirms?.label?" — "+l.cConfirms.label:""),
       ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
-    ...(Array.isArray(w.cTargets?.levels)?w.cTargets.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"C_TARGET",label:mk(2)+" C "+Number(l.ratio).toFixed(3),
+    // Owner standard 12/03 16:29 AZ: under the one-list standard the C targets are tags, not lines.
+    ...(w.retraceStandard?[]:Array.isArray(w.cTargets?.levels)?w.cTargets.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"C_TARGET",label:mk(2)+" C "+Number(l.ratio).toFixed(3),
       ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
     ...(Array.isArray(w.next?.levels)?w.next.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:"n"+String(l.key),kind:"W3_EXTENSION_PROPOSED",
       label:mk(3)+" ext "+Number(l.ratio).toFixed(3)+" (from the proposed C low)"+(l.capFlag?" (above cap)":""),ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:"WATCH",...(l.capFlag?{capFlag:l.capFlag}:{})}))]

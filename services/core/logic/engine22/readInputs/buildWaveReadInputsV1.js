@@ -196,7 +196,7 @@ const scenarioBlock = model => {
         waveA: s1.waveA ? { high: num(s1.waveA.high), low: num(s1.waveA.low), length: num(s1.waveA.length) } : null,
         bUpLevels: arr(s1.bUpLevels).map(sLvl), bCeiling: s1.bCeiling ? { price: num(s1.bCeiling.price), label: s1.bCeiling.label ?? null, killRule: s1.bCeiling.killRule ?? null } : null,
         bHigh: s1.bHigh ? { price: num(s1.bHigh.price), barStartUtc: s1.bHigh.barStartUtc ?? null, confirmedAtUtc: s1.bHigh.confirmedAtUtc ?? null, locked: s1.bHigh.locked === true } : null,
-        cTargets: { status: s1.cTargets?.status ?? null, levels: arr(s1.cTargets?.levels).map(sLvl),
+        cTargets: { status: s1.cTargets?.status ?? null, levels: model.retraceStandard ? [] : arr(s1.cTargets?.levels).map(sLvl),
           ...(Array.isArray(s1.cTargets?.confluence) ? { confluence: s1.cTargets.confluence.map(c => ({ price: num(c?.price), label: c?.label ?? null,
             nearestC: c?.nearestC ? { label: c.nearestC.label ?? null, price: num(c.nearestC.price) } : null, distance: num(c?.distance) })) } : {}) },
         ...(s1.bOwner ? { pattern: s1.pattern ?? null, bOwner: { price: num(s1.bOwner.price), percentOfA: num(s1.bOwner.percentOfA), priceToConfirm: s1.bOwner.priceToConfirm === true, label: s1.bOwner.label ?? null } } : {}),
@@ -285,7 +285,8 @@ const recountBlock = model => {
     // Owner 12/03 16:19 AZ: wave 2 marked by its legs (A / B owner points, C targets, hard limit, early warning, next wave-3 levels).
     ...(model.abc ? { abc: { a: { start: num(model.abc.a?.start), end: num(model.abc.a?.end), length: num(model.abc.a?.length) },
       b: model.abc.b ? { price: num(model.abc.b.price), percentOfA: num(model.abc.b.percentOfA) } : null, c: { status: model.abc.c?.status ?? null }, label: model.abc.label ?? null } } : {}),
-    ...(model.cTargets ? { cTargets: { status: model.cTargets.status ?? null, label: model.cTargets.label ?? null, levels: arr(model.cTargets.levels).map(lvl) } } : {}),
+    // Owner standard 12/03 16:29 AZ: C targets are not a second list (they tag the retracement levels: cConfirms).
+    ...(model.cTargets && model.cTargets.internalOnly !== true ? { cTargets: { status: model.cTargets.status ?? null, label: model.cTargets.label ?? null, levels: arr(model.cTargets.levels).map(lvl) } } : {}),
     ...(model.hardLimit ? { hardLimit: { price: num(model.hardLimit.price), label: model.hardLimit.label ?? null } } : {}),
     ...(model.earlyWarningRule ? { earlyWarningRule: { price: num(model.earlyWarningRule.price), status: model.earlyWarningRule.status ?? null,
       label: model.earlyWarningLabel ?? null, triggeredBy: model.earlyWarningRule.triggeredBy ?? null } } : {}),
@@ -331,7 +332,11 @@ function ladder(degree, model) {
     ...legsBlock(model),
     ...w5Block(model),
     ...recountBlock(model),
-    levels: model.levels.map(lvl),
+    // Owner standard 12/03 16:29 AZ (from 23:29Z, every W2/W4): one list = retracement of the prior impulse + hard limit; each
+    // level carries cConfirms {ratio, price} (a C target within 3.00 pts, after B) or null.
+    levels: model.retraceStandard ? model.levels.map(l => ({ ...lvl(l), cConfirms: l?.cConfirms ? { ratio: num(l.cConfirms.ratio), price: num(l.cConfirms.price), label: l.cConfirms.label ?? null } : null })) : model.levels.map(lvl),
+    ...(model.retraceStandard ? { retraceStandard: { fromUtc: model.retraceStandard.fromUtc ?? null, confirmPoints: num(model.retraceStandard.confirmPoints), label: model.retraceStandard.label ?? null },
+      hardLimit: model.hardLimit ? { price: num(model.hardLimit.price), label: model.hardLimit.label ?? null } : null } : {}),
     // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),
   };
