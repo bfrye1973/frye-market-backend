@@ -195,14 +195,16 @@ test("symmetry: Case 001 mirrored around the midline gives LONG A++ at the same 
   assert.equal(calls(outs), 2);
 });
 
-test("Dec 1 07:30: the LONG during the push is inside the zone with entry blocked (rule 16), WAIT once price is out of the band (rule 2), never LONG after the sweep; the push is a rejection", () => {
+test("Dec 1 07:30: the LONG during the push is inside the zone with entry blocked (rule 16), WAIT once price is out of the band (rule 2), never LONG after the sweep; the push is sweep evidence (R2: no rejection state)", () => {
   for (const [label, r] of runs("dec1", (o) => walkDayP(F.dec1Rejection, F.DEC1, "06:50", "08:30", o))) {
     const longs = r.outs.filter((o) => o.direction === "LONG");
     assert.ok(longs.every((o) => o.entryOk === "no" && o.location.priceInZoneOrBand === true), `${label}: ${longs.map(F.brief).join(" | ")}`);
     assert.ok(longs.every((o) => o.entry.blockers.some((x) => x.rule === 16)), label);
     assert.ok(r.outs.filter((o) => o.location.priceInZoneOrBand === false).every((o) => !isCall(o)), `${label}: no call out of the band`);
     assert.ok(r.outs.filter((o) => o.hhmm >= "07:20").every((o) => o.direction !== "LONG"), label);
-    assert.ok(r.outs.some((o) => o.hhmm >= "07:40" && o.zone?.rejection?.direction === "UP"), label);
+    // R2: no zone-broken / rejection state; the push above the top that closes back inside is sweep evidence only.
+    assert.ok(r.outs.some((o) => o.hhmm >= "07:20" && o.zone?.lastSweep?.direction === "UP"), `${label}: the sweep is recorded`);
+    assert.ok(r.outs.every((o) => o.zone?.status === undefined && o.zone?.rejection === undefined), label);
   }
 });
 
@@ -259,13 +261,21 @@ test("Nov 24 07:52 and Nov 25 08:01: chases out of the band = no call", () => {
 
 // ------------------------------------------------------------ Sentinel #513 regressions
 
-test("Sentinel 1: arrival and the pre-visit ATR are frozen at visit start; a 3-hour visit on 120-bar windows keeps them", () => {
+test("Sentinel 1 (R2 rule 4): arrival is classified per approach and stops counting 30 min after that approach began; a 3-hour visit on 120-bar windows stays one visit", () => {
   for (const [label, r] of runs("long", (o) => walkDayP(F.longVisitProbe, F.ZPROBE, "05:20", "08:59", o))) {
     const v = r.outs.filter((o) => o.hhmm >= "05:50" && o.visit.active);
     const ids = new Set(v.map((o) => o.visit.visitId));
     assert.equal(ids.size, 1, `${label}: one visit`);
     assert.ok(v.at(-1).hhmm >= "08:50", label);
-    assert.ok(v.every((o) => o.evidence.arrival.speed === "FAST" && o.evidence.blocks.SHORT.fastArrival === true), `${label}: ${v.filter((o) => o.evidence.arrival.speed !== "FAST").map((o) => o.hhmm).join(",")}`);
+    // One approach (price never left the band): the same approach key the whole visit.
+    assert.equal(new Set(v.map((o) => o.evidence.arrival.approachKey)).size, 1, label);
+    const start = v[0].evidence.arrival.approachStartMs;
+    for (const o of v) {
+      const young = o.now - start <= ENGINE3_V7_CONFIG.evidence.arrivalMaxAgeMs;
+      assert.equal(o.evidence.arrival.speed, young ? "FAST" : "FAST_EXPIRED", `${label} ${o.hhmm}`);
+      assert.equal(o.evidence.blocks.SHORT.fastArrival, young, `${label} ${o.hhmm}: the fast-arrival block never outlives 30 min`);
+    }
+    assert.ok(v.some((o) => o.evidence.arrival.speed === "FAST") && v.some((o) => o.evidence.arrival.speed === "FAST_EXPIRED"), label);
   }
 });
 
@@ -373,12 +383,14 @@ test("rule 20: a completed 5m close back across the midline against the call can
   assert.equal(r.direction, "NEUTRAL");
 });
 
-test("rule 20: a zone break against the call cancels it", () => {
+test("R2: the zone-broken concept is gone: a zone summary with a break never cancels a call (rule 20 keeps the midline close and the reaction anchor)", () => {
   let r = step(null, T, ev([cand("LONG", "MIDLINE_HOLD", T)]));
   r = step(r.state, T + M, ev([cand("LONG", "MIDLINE_HOLD", T)]));
   r = step(r.state, T + 2 * M, ev([cand("LONG", "MIDLINE_HOLD", T)]), 7024, [], { zone: { defense: {}, brk: { direction: "DOWN", edge: 7000, atMs: T + 2 * M, reclaimedAtMs: null } } });
-  assert.equal(r.direction, "NEUTRAL");
-  assert.ok(r.reasonCodes.includes("ZONE_BROKEN_AGAINST_RULE20"));
+  assert.equal(r.direction, "LONG");
+  assert.ok(!r.reasonCodes.includes("ZONE_BROKEN_AGAINST_RULE20"));
+  const src = fs.readFileSync(new URL("../logic/engine3/v7/decision.js", import.meta.url), "utf8");
+  assert.ok(!/ZONE_BROKEN_AGAINST|FAILED_BREAKOUT_RECLAIMED|brokenNow/.test(src), "no zone-break cancel left in the decision code");
 });
 
 test("rule 19: fast approach + violent midline rejection cancels the LONG on that bar; SHORT on the next bar that holds", () => {
@@ -421,9 +433,10 @@ test("rule 14: a conflict with the Engine 26 watch side lowers the grade one ste
   assert.equal(w.direction, "WAIT");
 });
 
-test("grades: midline / break-retest path C = A++, edge only = B, inside the zone = A (no STRONG label)", () => {
+test("grades: midline path C (hold or bias defense) = A++, edge only = B, inside the zone = A (no STRONG label); no break-retest subtype (R2)", () => {
   assert.equal(baseGrade({ path: "C", subtype: "MIDLINE_HOLD" }), "A++");
-  assert.equal(baseGrade({ path: "C", subtype: "BREAK_RETEST" }), "A++");
+  assert.equal(baseGrade({ path: "C", subtype: "MIDLINE_BIAS_DEFENSE" }), "A++");
+  assert.notEqual(baseGrade({ path: "C", subtype: "BREAK_RETEST" }), "A++", "BREAK_RETEST was removed with the zone-broken concept");
   assert.equal(baseGrade({ path: "C", subtype: "EDGE_HOLD" }), "B");
   assert.equal(baseGrade({ path: "A", position: "TOP_HALF" }), "A");
   assert.equal(baseGrade({ path: "B", position: "ABOVE_ZONE" }), "B");
@@ -433,28 +446,20 @@ test("grades: midline / break-retest path C = A++, edge only = B, inside the zon
 
 // ---- zone state (rules 4, 5, 6, 23) ----
 const b5 = (startMs, o, h, l, c) => ({ startMs, closeTimeMs: startMs + 5 * M, open: o, high: h, low: l, close: c, volume: null });
-test("rules 4-6: full-body 5m close beyond = broken; back inside + held retest = intact; a wick back inside = swept / rejection", () => {
+test("R2 (rules 4-6 removed): no broken / swept / intact states; a wick beyond the edge that closes back inside is sweep EVIDENCE only", () => {
   const t = Date.parse("2026-11-03T15:00:00Z");
   const zone = zoneGeometry({ low: 7000, high: 7040 });
+  // Full-body closes below the zone: R1 called this BROKEN; R2 keeps no state for it.
   const bars = [b5(t, 7010, 7012, 7008, 7005), b5(t + 5 * M, 7005, 7006, 6995, 6998), b5(t + 10 * M, 6998, 6999, 6990, 6992)];
   let r = updateZoneState({ zone, bars5m: bars, bars10m: [], now: t + 15 * M });
-  assert.equal(r.view.status, "BROKEN"); assert.equal(r.view.brk.direction, "DOWN");
-  bars.push(b5(t + 15 * M, 6992, 7006, 6991, 7005)); // closes back inside
-  r = updateZoneState({ prior: r.state, zone, bars5m: bars, bars10m: [], now: t + 20 * M });
-  assert.equal(r.view.status, "BROKEN", "rule 5: closing back inside is not enough");
-  assert.ok(r.view.brk.reclaimedAtMs);
-  assert.equal(r.view.rejection.direction, "DOWN", "rule 6: the push down was rejected");
-  bars.push(b5(t + 20 * M, 7005, 7007, 7001, 7004)); // still at the edge: no move away yet, so no pullback
+  for (const k of ["status", "brk", "rejection"]) assert.equal(r.view[k], undefined, k);
+  assert.equal(r.view.lastSweep ?? null, null, "a full-body close outside is not a sweep");
+  bars.push(b5(t + 15 * M, 6992, 7006, 6991, 7005), b5(t + 20 * M, 7030, 7044, 7029, 7036)); // wick above the top, closes back inside
   r = updateZoneState({ prior: r.state, zone, bars5m: bars, bars10m: [], now: t + 25 * M });
-  assert.equal(r.view.status, "BROKEN", "rule 5 (Sentinel 6): price never left the edge");
-  bars.push(b5(t + 25 * M, 7004, 7013, 7003.5, 7012)); // moves away inside (close >= edge + 15% of width)
-  bars.push(b5(t + 30 * M, 7012, 7012.5, 7001, 7006)); // later pullback to the broken edge from inside that holds
-  r = updateZoneState({ prior: r.state, zone, bars5m: bars, bars10m: [], now: t + 35 * M });
-  assert.equal(r.view.status, "INTACT");
-  bars.push(b5(t + 35 * M, 7030, 7044, 7029, 7036)); // wick above the top, closes back inside
-  r = updateZoneState({ prior: r.state, zone, bars5m: bars, bars10m: [], now: t + 40 * M });
-  assert.equal(r.view.status, "SWEPT");
-  assert.equal(r.view.lastSweep.direction, "UP");
+  assert.equal(r.view.lastSweep.direction, "UP"); assert.equal(r.view.lastSweep.edge, 7040); assert.equal(r.view.lastSweep.defenders, "SELLERS");
+  assert.equal(r.view.status, undefined);
+  const src = fs.readFileSync(new URL("../logic/engine3/v7/zoneState.js", import.meta.url), "utf8");
+  assert.ok(!/"BROKEN"|"SWEPT"|"INTACT"/.test(src), "no zone status strings left");
 });
 
 test("rule 23 / rule 8: zone memory counts defended midline tests; a close through by the attackers resets it; memory resets by session", () => {
@@ -493,7 +498,7 @@ test("rule 16 (§2C): no LONG into the top from below, no SHORT into the bottom 
   assert.ok(!ent(dec("LONG"), 7037, { approach: "ABOVE" }).blockers.some((b) => b.rule === 16));
   assert.ok(ent(dec("SHORT"), 7003, { approach: "ABOVE" }).blockers.some((b) => b.code === "NO_SHORT_INTO_BOTTOM_FROM_ABOVE"));
 });
-test("rule 17: room to target >= 1.5R when the next zone is known; capitulation spike ends entries; trend reported only", () => {
+test("rule 17: room to target >= 1.5R when the next zone is known; trend reported only; R2: a capitulation spike no longer ends entries", () => {
   const tens = [{ startMs: T - 40 * M, closeTimeMs: T - 30 * M, open: 7010, high: 7026, low: 7009, close: 7015 }];
   const near = ent(dec("SHORT"), 7015, { b10: tens, nb: { low: 6980, high: 6995 } });
   assert.ok(near.blockers.some((b) => b.code === "ROOM_TO_TARGET_BELOW_1_5R"), JSON.stringify(near.room));
@@ -501,7 +506,9 @@ test("rule 17: room to target >= 1.5R when the next zone is known; capitulation 
   assert.ok(!far.blockers.some((b) => b.rule === 17));
   assert.equal(far.trend.enforced, false);
   const spike = { startMs: T - 10 * M, closeTimeMs: T - 5 * M, open: 7010, high: 7011, low: 6990, close: 6991 };
-  assert.ok(ent(dec("SHORT"), 7015, { b5: [spike] }).blockers.some((b) => b.code === "CAPITULATION_SPIKE_ENDS_ENTRIES"));
+  assert.ok(!ent(dec("SHORT"), 7015, { b5: [spike] }).blockers.some((b) => b.code === "CAPITULATION_SPIKE_ENDS_ENTRIES"), "owner R2: removed");
+  const src = fs.readFileSync(new URL("../logic/engine3/v7/entryChecks.js", import.meta.url), "utf8");
+  assert.ok(!/CAPITULATION/.test(src)); assert.equal(ENGINE3_V7_CONFIG.entry.capitulationRangeMult, undefined);
 });
 test("rule 22: too late once price ran 1R from where the call was made", () => {
   const tens = [{ startMs: T - 40 * M, closeTimeMs: T - 30 * M, open: 7010, high: 7026, low: 7009, close: 7015 }];
@@ -589,7 +596,7 @@ test("Sentinel N4: a card B high ages from its own bar time; a version bump keep
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("Sentinel N1: leaving the band clears the call; coming back in the same visit needs rule 3 patience and fresh evidence", () => {
+test("Sentinel N1 (R2 rule 2 / rule 4): leaving the band publishes WAIT at once; 2 completed 1m closes outside end the visit (live basis); coming back is a new visit with rule 3 patience, a fresh per-approach arrival and fresh evidence", () => {
   // Nov 30 shape: LONG A++ held at 05:16; price pops 9 pts above the band at 05:23-05:25
   // (WAIT), then returns at 05:26 while Engine 26 still alarms on the 10m wick.
   const { t0, b1 } = F.nov30();
@@ -603,11 +610,18 @@ test("Sentinel N1: leaving the band clears the call; coming back in the same vis
   assert.equal(at(outs, "05:22").direction, "LONG");
   const out = at(outs, "05:24");
   assert.equal(out.direction, "WAIT"); assert.equal(out.heldView, "LONG");
-  assert.ok(out.reasonCodes.includes("CALL_CLEARED_LEFT_ZONE_AND_BAND_RULE2") || at(outs, "05:23").reasonCodes.includes("CALL_CLEARED_LEFT_ZONE_AND_BAND_RULE2"));
+  for (const hm of ["05:23", "05:24"]) assert.ok(at(outs, hm).reasonCodes.includes("OUTSIDE_BAND_UNCONFIRMED"), hm);
+  // 05:23 and 05:24 closed outside: the visit ends at 05:25 (live price still outside).
+  assert.equal(at(outs, "05:25").visit.active, false);
+  assert.ok(at(outs, "05:25").reasonCodes.includes("VISIT_ENDED_LEFT_ZONE_AND_BAND"));
   const back = outs.filter((o) => o.hhmm >= "05:26");
-  assert.ok(back.every((o) => o.visit.number === at(outs, "05:22").visit.number), "same visit");
+  assert.ok(back.every((o) => o.visit.number !== at(outs, "05:22").visit.number), "a new visit");
   assert.equal(at(outs, "05:26").direction, "WAIT", "rule 3 patience on re-entry");
   assert.ok(back.every((o) => o.direction !== "LONG"), `no stale LONG: ${back.map(F.brief).join(" | ")}`);
+  // The new approach came from ABOVE: its arrival is the move DOWN (not the pop up), and the reason names it.
+  const a = at(outs, "05:28").evidence.arrival;
+  assert.equal(a.approachSide, "ABOVE"); assert.equal(a.direction, "DOWN");
+  assert.ok(back.every((o) => !o.reasonCodes.includes("FAST_ARRIVAL_UP_NO_LONG")), "never names the wrong side");
 });
 
 // ---- location ----

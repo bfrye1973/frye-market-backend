@@ -53,7 +53,16 @@ export function atrBefore(bars, beforeMs, period) {
 function arrivalOf(bars1m, visit, atr, cfg) {
   if (!visit?.active) return { speed: "UNKNOWN", direction: null };
   const from = visit.startedAtMs - cfg.arrivalWindowBars1m * 60000, to = visit.startedAtMs + 3 * 60000;
-  const w = bars1m.filter((b) => b.startMs >= from && b.closeTimeMs <= to);
+  let w = bars1m.filter((b) => b.startMs >= from && b.closeTimeMs <= to);
+  // R2 rule 4: the approach is the move INTO the zone from its side. From above it starts at the highest bar of
+  // the look-back (from below, the lowest), so a pop out and back measures the return leg, not the pop.
+  if (visit.approachSide === "ABOVE" || visit.approachSide === "BELOW") {
+    const pre = w.filter((b) => b.closeTimeMs <= visit.startedAtMs);
+    if (pre.length) {
+      const ext = pre.reduce((a, b) => (visit.approachSide === "ABOVE" ? (b.high >= a.high ? b : a) : (b.low <= a.low ? b : a)));
+      w = w.filter((b) => b.startMs >= ext.startMs);
+    }
+  }
   if (w.length < 2 || atr === null) return { speed: "UNKNOWN", direction: null };
   const net = w.at(-1).close - w[0].open;
   const maxBar = Math.max(...w.map(range));
@@ -277,10 +286,11 @@ export function buildEvidence({
   const outside = (c) => c < g.low - g.band || c > g.high + g.band;
   const lastOut = bars1m.filter((b) => b.closeTimeMs <= now && b.startMs >= visit.startedAtMs && outside(b.close)).at(-1);
   const approachStartMs = lastOut ? lastOut.closeTimeMs : visit.startedAtMs;
+  const approachSide = lastOut ? (lastOut.close > g.high ? "ABOVE" : "BELOW") : visit.approachSide ?? null;
   const approachKey = `${visit.visitId}|${approachStartMs}`;
   const arrivalDone = now >= approachStartMs + 3 * 60000;
   const kept = fz.arrival?.approachKey === approachKey ? fz.arrival : null;
-  let arrival = kept ?? { ...arrivalOf(bars1m, { ...visit, startedAtMs: approachStartMs, zoneWidth: g.width }, atr1, cfg), approachKey, approachStartMs };
+  let arrival = kept ?? { ...arrivalOf(bars1m, { ...visit, startedAtMs: approachStartMs, approachSide, zoneWidth: g.width }, atr1, cfg), approachKey, approachStartMs, approachSide };
   const arrivalExpired = now - approachStartMs > cfg.arrivalMaxAgeMs;
   const frozenNext = { visitId: visit.visitId, atr1, atr5, arrival: kept ?? (arrivalDone ? arrival : null), controlDeveloped: { ...(fz.controlDeveloped ?? {}) }, pathB: { ...(fz.pathB ?? {}) }, pathBSeenMs: { ...(fz.pathBSeenMs ?? {}) } };
   if (arrivalExpired) arrival = { ...arrival, speed: arrival.speed === "FAST" ? "FAST_EXPIRED" : arrival.speed };
@@ -295,7 +305,17 @@ export function buildEvidence({
   const bias = zone?.bias ?? null;
   const biasDir = bias ? (bias.side === "SELLERS" ? "SHORT" : "LONG") : null;
   const flip = zone?.lastBiasFlip ?? null;
-  const midline = { bias: bias ? { side: bias.side, direction: biasDir, sinceMs: bias.sinceMs, tests: bias.tests ?? null, flipPending: bias.pendingFlipMs !== null } : null,
+  // Rule 10 midline chop (R2, NOT "contested"): completed in-visit 5m closes crossing the midline BEYOND the hold
+  // band 3+ times in the last midlineChopWindow5mBars (12) bars = two-way trade AT the midline: no fresh qualification of any path (held calls
+  // are not cancelled by it). Closes within the band never count (owner: they are holds).
+  let crosses = 0, prevSide = 0;
+  for (const b of v5.slice(-cfg.midlineChopWindow5mBars)) {
+    const sd = b.close > g.midline + zc.midlineHoldBandPts ? 1 : b.close < g.midline - zc.midlineHoldBandPts ? -1 : 0;
+    if (sd !== 0 && prevSide !== 0 && sd !== prevSide) crosses++;
+    if (sd !== 0) prevSide = sd;
+  }
+  const midlineChop = crosses >= cfg.midlineChopCrosses5m;
+  const midline = { chop5m: midlineChop, crosses5m: crosses, bias: bias ? { side: bias.side, direction: biasDir, sinceMs: bias.sinceMs, tests: bias.tests ?? null, flipPending: bias.pendingFlipMs !== null } : null,
     lastFlip: flip, contested: !bias && Boolean(flip) && now - flip.atMs <= zc.midlineContestedWindowMs,
     forbidden: biasDir ? (biasDir === "SHORT" ? "LONG" : "SHORT") : null };
   // Latched per visit while the latest close stays beyond the midline (inside the zone).
@@ -315,8 +335,8 @@ export function buildEvidence({
   const l5 = ladder["5m"];
   const overlapGate = l5.pairs >= 2 && l5.heavyOverlap && !l5.upProgress && !l5.downProgress;
   const blocks = {
-    LONG: { chop: chop.chop, twoSided: midline.contested || (overlapGate && !bo.LONG), balanceBreakout: bo.LONG, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, forbiddenByMidlineBias: midline.forbidden === "LONG" },
-    SHORT: { chop: chop.chop, twoSided: midline.contested || (overlapGate && !bo.SHORT), balanceBreakout: bo.SHORT, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, forbiddenByMidlineBias: midline.forbidden === "SHORT" },
+    LONG: { chop: chop.chop, midlineChop, twoSided: midline.contested || midlineChop || (overlapGate && !bo.LONG), balanceBreakout: bo.LONG, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, forbiddenByMidlineBias: midline.forbidden === "LONG" },
+    SHORT: { chop: chop.chop, midlineChop, twoSided: midline.contested || midlineChop || (overlapGate && !bo.SHORT), balanceBreakout: bo.SHORT, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, forbiddenByMidlineBias: midline.forbidden === "SHORT" },
   };
 
   const candidates = { LONG: [], SHORT: [] };
@@ -373,13 +393,13 @@ export function buildEvidence({
     else if (!kept || !holds(kept) || oppLock || bl.twoSided) frozenNext.pathB[dir] = null;
     if (L || config.decision.shortMidlineMirror) {
       for (const tf of cfg.midlineHoldTimeframes) {
-        if (midline.contested) break;
+        if (midline.contested || midlineChop) break;
         const m = midlineHold(fb(tfBars[tf] ?? []), fb(v5), gv, approach, (since) => defenseAt("MIDLINE", since), tf, cfg, zc.touchTolPts);
         if (m) { candidates[dir].push(finalize(dir, m)); break; } // first timeframe in priority order wins
       }
     }
     for (const level of ["MIDLINE", "TOP", "BOTTOM"]) {
-      if (level === "MIDLINE" && midline.contested) continue;
+      if (level === "MIDLINE" && (midline.contested || midlineChop)) continue;
       const d = defenseAt(level);
       if (!d) continue;
       const lp = level === "MIDLINE" ? g.midline : level === "TOP" ? g.high : g.low;
@@ -389,7 +409,7 @@ export function buildEvidence({
     }
     // R2 midline bias call: the bias side's latest completed setup-timeframe rejection / hold at the midline in
     // this visit, price still on that side (or at it) = the call (path C, never blocked by the arrival or chop).
-    if (biasDir === dir) {
+    if (biasDir === dir && !midlineChop) {
       const t = (zone?.tests ?? []).filter((x) => x.tf === zc.midlineBiasTimeframe && x.level === "MIDLINE" && x.defended && x.winner === bias.side &&
         x.barStartMs >= visit.startedAtMs && x.barCloseMs <= now).at(-1);
       const sideOk = !Number.isFinite(price) || (L ? price >= g.midline - zc.midlineHoldBandPts : price <= g.midline + zc.midlineHoldBandPts);
@@ -406,7 +426,7 @@ export function buildEvidence({
         rule19[dir] = { direction: dir, cancels: L ? "SHORT" : "LONG", ...r, extreme: round(L ? r.extreme : -r.extreme) };
       }
     }
-    if (rule19[dir]?.holdConfirmedCloseMs && !midline.contested) {
+    if (rule19[dir]?.holdConfirmedCloseMs && !midline.contested && !midlineChop) {
       candidates[dir].push(finalize(dir, { path: "C", subtype: "FAST_REVERSAL", tf: rule19[dir].tf, level: "MIDLINE", anchor: L ? rule19[dir].extreme : -rule19[dir].extreme,
         facts: [{ family: "REVERSAL_19", tf: rule19[dir].tf, barCloseMs: rule19[dir].rejectionCloseMs }, { family: "REVERSAL_19_HOLD", tf: rule19[dir].tf, barCloseMs: rule19[dir].holdConfirmedCloseMs }] }, { fastFlip: true }));
     }

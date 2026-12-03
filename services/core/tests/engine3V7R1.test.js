@@ -202,18 +202,19 @@ test("rule 7: one lower low does not cancel a LONG; weakening downgrades (1 sign
   assert.equal(r.direction, "LONG"); assert.ok(r.weakening.includes("MIXED_EVIDENCE"));
 });
 
-test("rule 7 invalidation cancels at once: genuine opposing control, reaction anchor, opposing break, failed breakout + reclaim (not a wick sweep)", () => {
+test("rule 7 invalidation cancels at once: genuine opposing control, reaction anchor; R2: no zone-break / failed-breakout cancel, a sweep is evidence only", () => {
   let r = stepD(longHeld().state, T + 6 * M, evd([], [cnd("SHORT", "NORMAL_DEVELOPMENT", T + 6 * M, { path: "A" })], { observedControl: { side: "SELLERS", tf: "5m" } }), 7023);
   assert.equal(r.direction, "NEUTRAL"); assert.ok(r.reasonCodes.includes("GENUINE_OPPOSING_CONTROL_RULE7"));
   r = stepD(longHeld().state, T + 6 * M, evd([], [cnd("SHORT", "MIDLINE_HOLD", T + 6 * M)]), 7023);
   assert.ok(r.reasonCodes.includes("GENUINE_OPPOSING_CONTROL_RULE7"), "a path C reaction is renewed control");
   r = stepD(longHeld().state, T + 6 * M, evd(), 7021, [b5(T + M, 7022, 7022.5, 7016, 7017.5)]);
   assert.ok(r.reasonCodes.includes("REACTION_ANCHOR_BROKEN_RULE20"));
+  // R2: a zone summary carrying an old break + reclaim, or a sweep, changes nothing on its own.
   const fb = { defense: {}, brk: { direction: "UP", edge: 7040, atMs: T + 3 * M, reclaimedAtMs: T + 6 * M } };
   r = stepD(longHeld().state, T + 6 * M, evd(), 7036, [], { zone: fb });
-  assert.ok(r.reasonCodes.includes("FAILED_BREAKOUT_RECLAIMED_RULE7"));
-  r = stepD(longHeld().state, T + 6 * M, evd(), 7036, [], { zone: { defense: {}, rejection: { direction: "UP", atMs: T + 6 * M, kind: "SWEEP" } } });
-  assert.equal(r.direction, "LONG", "a wick above the top (sweep) is not a failed breakout");
+  assert.equal(r.direction, "LONG"); assert.ok(!r.reasonCodes.includes("FAILED_BREAKOUT_RECLAIMED_RULE7"));
+  r = stepD(longHeld().state, T + 6 * M, evd(), 7036, [], { zone: { defense: {}, lastSweep: { direction: "UP", edge: 7040, atMs: T + 6 * M, defenders: "SELLERS" } } });
+  assert.equal(r.direction, "LONG", "a wick above the top (sweep) is evidence, not a cancel");
 });
 
 test("published separately: observedControl, directionalConviction, entryEligibility, openTradeDirection (v7 never changes it)", () => {
@@ -277,12 +278,18 @@ test("rule 3 defense quality: rises over tests 1-3; from test 4 falls on shrinki
 });
 
 // ------------------------------------------------------------ 7. sweep / failed break / consolidation / double counting
-test("a successful sweep -> fresh qualification: the push down is rejected, the SHORT ends, a fresh LONG qualifies; never SHORT after", () => {
-  for (const [label, r] of runs((o) => walkDay(R.sweepThenLong, R.ZB, "06:30", "07:49", o))) {
+test("a successful sweep -> fresh qualification (R2): the sweep is evidence only; the SHORT ends on genuine opposing control at the midline (rule 7), a fresh LONG qualifies by 07:50; never SHORT after", () => {
+  for (const [label, r] of runs((o) => walkDay(R.sweepThenLong, R.ZB, "06:30", "07:59", o))) {
     const l = r.outs.find((o) => o.hhmm >= "07:15" && o.direction === "LONG");
-    assert.ok(l, `${label}: no fresh LONG after the sweep`);
+    assert.ok(l && l.hhmm <= "07:50", `${label}: no fresh LONG after the sweep`);
     assert.ok(r.outs.filter((o) => o.hhmm >= l.hhmm).every((o) => o.direction !== "SHORT"), label);
     assert.ok(r.outs.some((o) => o.zone?.lastSweep?.direction === "DOWN"), `${label}: the sweep is recorded`);
+    // R2: no zone-broken / rejection state; the sweep never cancels by itself.
+    const end = r.outs.find((o) => /SHORT cancelled/.test(o.reason ?? ""));
+    assert.ok(end && end.hhmm < l.hhmm, `${label}: the SHORT is cancelled before the LONG`);
+    assert.match(end.reason, /rule 7|rule 20/, label);
+    assert.ok(r.outs.filter((o) => o.hhmm < end.hhmm && o.zone?.lastSweep).every((o) => o.direction === "SHORT"), `${label}: the sweep alone does not cancel`);
+    assert.ok(r.outs.every((o) => o.zone?.status === undefined), `${label}: no zone status in R2`);
     assert.ok(r.outs.some((o) => o.direction === "LONG" && o.entryOk === "yes"), `${label}: never entry OK`);
   }
 });
@@ -316,7 +323,8 @@ test("the same evidence across cycles never double-counts: heldCycles = persiste
 // ------------------------------------------------------------ 8. Engine 3 / Engine 4 ordering
 test("Engine 3 / 4 ordering: approval needs both held, either first; Engine 3 cancelling before Engine 4 confirms never approves", () => {
   const { outs } = walkDay(F.case001, F.DEC2, "06:50", "07:20", { v2: { nearestBelow: F.DEC2_NEXT_BELOW } });
-  const CAND = { candidateId: "C1", zoneId: "Z1" };
+  // Valid Strategy 1 identity (the #518 gate checks it; the old fixture lacked it and failed on main too).
+  const CAND = { candidateId: "C1", zoneId: "Z1", setupClass: "NEGOTIATED_ZONE_ROTATION", identitySetupKey: "NEGOTIATED_ZONE_ROTATION", candidateIdentityVersion: "engine26.strategy1.v2" };
   const e4 = (dir, ok) => ({ confirmed: ok, direction: dir, blockers: ok ? [] : ["ENGINE4_NOT_YET"] });
   const gate = (o, conf) => evaluateEngine3V7LiveGate({ v7: { ...o, health: { ok: true } }, engine4Confirm: conf, engine26LocationCandidate: CAND, evaluationTimeMs: o.now });
   const e3first = outs.map((o) => gate(o, e4("SHORT", o.hhmm >= "07:06")).approved);
@@ -463,18 +471,32 @@ function noisyPowerfulMove(noise) {
 }
 const CAD = [{}, { window: 120, step: 3, secs: 30 }, { window: 120, step: 3, secs: 50 }, { window: 120, step: 4, secs: 15 }];
 
-test("Sentinel #519-1: swing chop around the midline (+-6, 5- and 4-bar legs) gives 0 Path B calls at every cadence; no momentum calls in heavy overlap", () => {
+test("Sentinel #519-1 (R2): swing chop around the midline (+-6/+-8, 5- and 4-bar legs): at most one call, on the first legs only, cancelled by rule 20; nothing new and no entry once the range shows (rule 10 midline chop); the flag is published", () => {
+  // R2 (owner Dec 2): "contested" is only a 10m test won by the other side. The R1 5m-cross contested read that
+  // blocked the very first leg is gone; the first leg up off the arrival can be called (1m / 4m cadences), and it
+  // must be cancelled by rule 20 when the leg fails. Once the 5m closes cross the midline (beyond the 0.5 pt hold
+  // band) 3+ times in 12 bars (rule 10 midline chop) nothing new qualifies.
   for (const [amp, leg] of [[6, 5], [6, 4], [8, 5]]) {
     const { t0, b1, n } = swingChop(amp, leg);
     for (const cfg of CAD) {
       const { outs } = F.walk({ b1, t0, from: 125, to: n - 1, zone: ZS, ...cfg });
-      // New call episodes established by Path B (a held call re-tagged to B is the same signal, not a new call).
-      const b = outs.filter((o, i) => isCall(o) && o.path === "B" && (i === 0 || outs[i - 1].direction !== o.direction));
-      assert.equal(b.length, 0, `+-${amp}/${leg} ${JSON.stringify(cfg)}: ${b.slice(0, 2).map(F.brief).join(" | ")}`);
-      // After the first swing has shown the range, nothing new qualifies.
+      const eps = outs.filter((o, i) => isCall(o) && (i === 0 || outs[i - 1].direction !== o.direction));
+      const tag = `+-${amp}/${leg} ${JSON.stringify(cfg)}: ${eps.slice(0, 3).map(F.brief).join(" | ")}`;
+      assert.ok(eps.length <= 1, tag);
+      for (const e of eps) {
+        assert.ok(e.hhmm <= "07:40" && e.direction === "LONG", `first leg only: ${tag}`);
+        const end = outs.find((o) => o.now > e.now && !isCall(o));
+        // 4-min cadence on 4-bar legs samples the same leg phase every cycle (aliasing): the cancel can take
+        // until the next 5m close beyond the band, still before the range repeats a third time.
+        assert.ok(end && end.hhmm <= "07:55", `the failed first leg is cancelled: ${tag}`);
+      }
+      // After the first swing has shown the range nothing new qualifies, and a call held from before gives no
+      // entry (rule 10 midline chop blocks entries).
+      assert.ok(outs.filter((o, i) => o.hhmm >= "07:45" && isCall(o) && (i === 0 || outs[i - 1].direction !== o.direction)).length === 0, `${tag}: new call after 07:45`);
       const later = outs.filter((o) => o.hhmm >= "07:45" && isCall(o) && o.entryOk === "yes");
-      assert.equal(later.length, 0, `+-${amp}/${leg} ${JSON.stringify(cfg)}: ${later.slice(0, 2).map(F.brief).join(" | ")}`);
-      assert.ok(outs.some((o) => o.evidence?.midline?.contested === true), "the contested flag is published");
+      assert.equal(later.length, 0, `${tag} later: ${later.slice(0, 2).map(F.brief).join(" | ")}`);
+      assert.ok(outs.some((o) => o.evidence?.midline?.chop5m === true), "the midline chop flag is published");
+      assert.ok(outs.every((o) => o.evidence?.midline?.contested !== true), "no 10m flip in the fixture: never contested");
     }
   }
 });

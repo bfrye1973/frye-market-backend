@@ -395,7 +395,14 @@ export function decide({
     } else if (longs.length || shorts.length) {
       const d = longs.length ? "LONG" : "SHORT";
       const best = pick(longs.length ? longs : shorts, c.pathPrecedence);
-      s.pending = s.pending?.dir === d ? { ...s.pending, cycles: s.pending.cycles + 1 } : { dir: d, cycles: 1 };
+      // R2 rule 12: a candidate raised with price on its side of the midline (beyond the hold band) has not held
+      // if price is beyond the band on the OTHER side when it would be confirmed: the hold restarts (no call).
+      const hb = config.zoneState.midlineHoldBandPts, mid = g.midline;
+      const sideOf = (p) => (!Number.isFinite(p) ? 0 : p > mid + hb ? 1 : p < mid - hb ? -1 : 0);
+      const want = d === "LONG" ? 1 : -1;
+      const crossedBack = s.pending?.dir === d && s.pending.midSide === want && sideOf(price) === -want;
+      s.pending = s.pending?.dir === d && !crossedBack ? { ...s.pending, cycles: s.pending.cycles + 1 } : { dir: d, cycles: 1, midSide: sideOf(price) };
+      if (crossedBack) codes.push("CANDIDATE_CROSSED_MIDLINE_DURING_HOLD_RULE12");
       if (s.pending.cycles === 1) s.evidenceIds = [];
       addIds(s, longs.length ? longs : shorts);
       if (s.pending.cycles >= c.holdCycles) {
@@ -448,7 +455,7 @@ function finish(s, { direction, part, why, codes, unchanged = false, heldView = 
     ({ grade, conflicts, notes } = gradeFor(s, ctx));
     if (conflicts.length && ctx.config.decision.conflictAction === "WAIT") { dir = "WAIT"; part = "Decision"; why = `conflict (${conflicts.join(", ")}), WAIT (rule 14)`; }
   }
-  const watch = ctx ? watchOf({ zone: ctx.zone, visit: ctx.visit, e22: ctx.e22, g: ctx.g, held: dir === "LONG" || dir === "SHORT" ? dir : null, config: ctx.config, now: ctx.now, contested: ctx.evidence?.midline?.contested === true }) : { state: "NONE" };
+  const watch = ctx ? watchOf({ zone: ctx.zone, visit: ctx.visit, e22: ctx.e22, g: ctx.g, held: dir === "LONG" || dir === "SHORT" ? dir : null, config: ctx.config, now: ctx.now, contested: ctx.evidence?.midline?.contested === true || ctx.evidence?.midline?.chop5m === true }) : { state: "NONE" };
   const isDir = dir === "LONG" || dir === "SHORT";
   const weakening = isDir ? ctx?.weakening ?? [] : [];
   const oc = ctx?.evidence?.observedControl ?? { side: "NONE", tf: null };

@@ -113,7 +113,7 @@ export function scoringEntry({ decision, timing, bars1m, now, prior = null }) {
 
 export function checkEntry({
   decision = null, visit = null, location = null, zone = null, engine18 = null, engine22 = null,
-  bars1m = [], bars5m = [], bars10m = [], price = null, now = null, priorScoring = null, config = ENGINE3_V7_CONFIG,
+  bars1m = [], bars5m = [], bars10m = [], price = null, now = null, priorScoring = null, midline = null, config = ENGINE3_V7_CONFIG,
 } = {}) {
   const e = config.entry, g = location?.zone ?? null;
   const D = decision?.direction;
@@ -137,6 +137,9 @@ export function checkEntry({
   // Rule 19 fast flip is the one allowed exception (published honestly as heldCycles=1, fastFlip=true).
   if ((decision.heldCycles ?? 0) < config.decision.holdCycles && !decision.fastFlip) block("HELD_LESS_THAN_2_CYCLES", 12, "call not held 2 cycles yet");
 
+  // R2 rule 10 midline chop: two-way trade at the midline (5m closes crossing beyond the hold band 3+ times in
+  // 12 bars) gives no entry; a call held from before keeps its direction (rule 20 decides when it ends).
+  if (midline?.chop5m) block("MIDLINE_CHOP_NO_ENTRY", 10, `two-way trade at the midline (${midline.crosses5m} 5m crosses beyond the hold band)`);
   // Rule 15 half-zone.
   if (p !== null && !decision.fastFlip && (S ? p > mid : p < mid)) {
     const tens = bars10m.filter((b) => b.startMs >= visit.startedAtMs && b.closeTimeMs <= now && b.closeTimeMs >= visit.startedAtMs + e.halfZoneWaitMs);

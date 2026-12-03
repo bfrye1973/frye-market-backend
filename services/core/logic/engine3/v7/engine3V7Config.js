@@ -122,6 +122,8 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     sustainedControlMinShare: 0.6,
     sustainedControlMinEfficiency: 0.4,
     // Near-midline A++ (R1): pivot distance from the midline as % of zone width (research band per side).
+    midlineChopCrosses5m: 3,        // R2 rule 10: 5m closes crossing the midline beyond the hold band, in the window = midline chop
+    midlineChopWindow5mBars: 12,
     nearMidlineMaxPctOfWidth: 0.15, // FITTED near the fixtures (P3 pullbacks ~0.12 / 0.13): Zone Lab must score it
     // Contested midline (R1, Engine 3D "clean hold vs repeated cross"): completed in-visit 5m closes crossing
     // the midline this many times in the window, or both sides defending it this visit = no midline path C.
@@ -269,6 +271,8 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "evidence.sustainedControlBars1m": "PRE_REGISTERED",
   "evidence.sustainedControlMinShare": "PRE_REGISTERED",
   "evidence.sustainedControlMinEfficiency": "PRE_REGISTERED",
+  "evidence.midlineChopCrosses5m": "PRE_REGISTERED",
+  "evidence.midlineChopWindow5mBars": "PRE_REGISTERED",
   "evidence.nearMidlineMaxPctOfWidth": "OWNER_OPEN",
   "evidence.edgeMaxDepthPctOfWidth": "PRE_REGISTERED",
   "evidence.edgeMinCloseLocation": "PRE_REGISTERED",
