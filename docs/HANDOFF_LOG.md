@@ -381,3 +381,10 @@ Newest at the bottom. One short entry per work session.
   - siren #3 has no opposite-edge sweep, the sweep-cancels candidate is withdrawn, fib row 1 is "inside zone only";
   - the 2/2 is stated as in-sample; out of sample the siren is 0 of 5 (1 of 5 on the locked stop);
   - rejection bars listed; #2 entry explained; locked-stop results added; P3 live-entry and locked-stop R.
+
+## 2026-12-02 — Engine 22 Wave Reader: A18 every corrective leg subdivides (#524)
+- Rulebook Part B now in the repo: `docs/engine22/WAVE_RULES.md`, linked from ENGINE22.md, WAVE_READ_PLAYBOOK.md ("read first") and every `.claude/agents/engine22-*.md`; owner rule 12/02 in OWNER_DECISIONS.md.
+- New `services/core/logic/engine22/legs/buildCorrectionInnerLegsV1.js` (generic: any degree, W2/W4, down or up correction), called from the A14 transition path: `legs.{A,B,C}` (inner a / b / c, inner c targets, clusters ≤ 3 pts, statuses) and `correctionEnd` (BLOCKED / NOT_MET / PROPOSED_NEEDS_OWNER_CONFIRM; card proposal only, owner confirms the C low). A15 auto B-high C targets wait for B's inner c. wave-read-inputs carries `legs` / `correctionEnd`. Armed from 2026-12-03T00:00Z (earlier views byte-identical).
+- Synthetic 12/02 replay: at the 10:50 AZ inner b 7437.25 the plain turn-up test is MET but the W4-complete proposal is BLOCKED (C inner pattern incomplete, C 45.25 < A 47.75); B's inner b (7405 after 7423.75) never reads as C. Inner c 7392.00 / 7379.75 / 7364.00 vs C 7390.50 / 7377.50 / 7361.00.
+- Tests: `engine22InnerLegsA18.test.js` (11); `engine22*` same 9 failures as main; Engine 6 permission identical. Sentinel PASS WITH FIXES: F1 inner pivots now persist as point-in-time checkpoints (`<transition store>-inner-legs.json`), so legs stay readable after the window slides past the leg start; proposal label follows direction. No W4-end Pushover/Action plumbing yet.
+

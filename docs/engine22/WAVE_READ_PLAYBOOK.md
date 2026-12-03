@@ -1,5 +1,7 @@
 # Engine 22: 30-minute Wave Read playbook
 
+**Read `docs/engine22/WAVE_RULES.md` first** (the rulebook: every corrective leg subdivides, one Fib method, kill rules). This playbook only says how to apply it in a read.
+
 How the Engine 22 Wave Analyst reads Micro/Submicro ES every 30 minutes. Taught from the owner's live session on 2026-11-30. **Research only. A wave read never creates trade permission** (Engine 3 reaction, Engine 4 volume, Engine 6 permission are unchanged).
 
 ## Inputs (read, never guess)
@@ -87,6 +89,13 @@ When the owner confirms a first W4 low as a price but leaves the wave label open
 **W4 wave B and the owner's choice (A16).** When the owner marks a W4 wave B high (card role `<degree>.w4.b.high`, with `correctionType`), the chosen scenario replaces the dual view. B rule (generic): ZIGZAG B below the A start; FLAT B up to 1.618 × A above the A low; EXPANDED_FLAT B above the A start and up to 1.618 × A. C-down Fibs from B (flat: 1.0 / 1.272 / 1.618 / 2.0 × A), TOUCHED on closed 10m lows after the B bar. Submicro 12/02: A 7428.25 → 7380.50, B 7438.25 (121%), C 7390.50 / 7377.50 / 7361.00 / 7342.75; flat invalid on a 10m close above 7457.75; overlap floor 7340.50. Next: W5 projection after the owner confirms the C low.
 
 **Automatic W3-end proposal (A14).** While a Micro/Submicro card is still W3 UP (no owner W3 high), each snapshot runs the W3-end test on closed bars: (a) a close at or below high − 10% of W1 within 3 closed bars of the high (5m when available), or (b) a 10m close below the latest confirmed swing low after the high, followed by a confirmed lower swing high. When it passes, the card shows "W3 END PROPOSED <price> — W4 DOWN (needs owner confirm)" as a PROPOSED alternate (A11 path, Pushover behind the same flag, owner confirm/reject Action). It is never auto-confirmed. Micro W3 is not proposed while a Submicro sequence subdivides it (nesting). Armed from 2026-12-02T00:00Z.
+
+## Inner legs (owner rule 2026-12-02, A18)
+Every W2/W4 leg (A, B, C) has an inner a-b-c (WAVE_RULES.md section 3). The card and wave-read-inputs carry `legs.{A,B,C}` and `correctionEnd`.
+- **Read the active leg's inner a / inner b / inner c targets** and name the clusters. Submicro 12/02: C inner a 7393.00 (07:40 AZ), inner b 7437.25 (10:50 AZ, below B 7438.25); inner c 7392.00 / 7379.75 / 7364.00 cluster with C 7390.50 (1.50) / 7377.50 (2.25) / 7361.00 (3.00).
+- **Method (engine):** zigzag on closed 10m wicks from the leg start; a swing counts when price reverses from it by max(0.382 × that swing, minSwing), minSwing = 0.236 × A length (0.236 × 0.236 × the parent impulse before A is known). Inner b = most counter-extreme swing until a swing passes inner a (= inner c). Leg COMPLETE_PENDING_OWNER when inner c passes inner a and is itself confirmed. A bar that makes a new extreme never confirms a reversal in the same bar. When the snapshot's bars no longer reach the leg start, the leg resumes from its stored checkpoints (`coverage: STORE_RESUMED`); with no store it is not read (coverage INCOMPLETE, fail closed).
+- **Never say "W2/W4 done" or "C started" early.** `correctionEnd.status` is BLOCKED until A and B are complete, C's inner pattern is complete, C's inner b stayed inside the B extreme, and C ≥ 1.0 × A. A turn-up alone (close above a swing high + higher low) is not enough.
+- **Proposal only:** `PROPOSED_NEEDS_OWNER_CONFIRM` is shown on the card; the owner confirms by marking the C low. Never auto-confirmed.
 
 ## Rules
 - List every valid count; never pick silently. Never label from screenshots alone if feed data exists.
