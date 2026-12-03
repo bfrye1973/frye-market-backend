@@ -17,6 +17,7 @@
 // beyond it (matches Engine 3). A completed 1-minute full-body close beyond = DEFENSE_FAILING (early warning;
 // may block new entries; not a break). See engine18BreakRule.js. Each line/watched level carries a vote for
 // Engine 6: DEFENDED / UNDEFENDED / BROKEN. Detector evidence (Track B) is unchanged.
+import {rankLevels} from './engine18MajorLevels.js';
 import {createFlowReader} from './engine18FlowReader.js';
 import {createLevelEventDetector} from './engine18LevelEventDetector.js';
 import {createWatchedLevels} from './engine18WatchedLevels.js';
@@ -321,7 +322,9 @@ export function createLiveWorker(params={}){
      for(const k of ['low','high']){const e=c.edges[k];const fs=f[k];if(!e)continue;e.flowState=fs;
       if(/^(ACCUMULATION|DISTRIBUTION)/.test(fs)&&e.vote==='BROKEN'){e.voteBeforeAbsorption='BROKEN';e.vote=fs;e.absorptionOverride=true}}}}
    }catch(e){zoneFeedError=String(e?.message||e).slice(0,160)}}
-   return {...s,mapProfile:s.profile,profile,profile3d,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
+   let majorLevels=null;try{const rk=rankLevels({lines:s.lines||[],price:s.price,profile});
+    majorLevels={...rk.majors,ranked:rk.ranked}}catch(e){majorLevels={error:String(e?.message||e).slice(0,160)}}
+   return {...s,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
     ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},
   // Owner zones file changed (owner's current file on main): rebuild the core with the new zones and replay
   // this session's minutes. Owner-zone evidence for the replayed minutes therefore uses the new file;
