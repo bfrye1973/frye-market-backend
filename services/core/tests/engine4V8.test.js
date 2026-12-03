@@ -1,0 +1,240 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readBar, buildTodTable, todBaseline, slotOf } from "../logic/engine4/v8/volumeRead.js";
+import { updateVerdict } from "../logic/engine4/v8/verdict.js";
+import { ENGINE4_V8_CONFIG } from "../logic/engine4/v8/engine4V8Config.js";
+import { buildEngine4V8, runEngine4V8Cycle, resetEngine4V8TodCache } from "../logic/engine4/v8/runEngine4V8.js";
+import { engine4ConfirmFromV8, buildEngine3V7LiveGateForCycle, ENGINE3_V7_LIVE_CONFIG } from "../logic/engine6/engine3V7LiveGate.js";
+
+const MIN = 60000, FIVE = 5 * MIN;
+const T0 = Date.parse("2026-12-02T14:00:00Z"); // 07:00 AZ
+// 20 quiet bars (volume 1000, range 4) then the test bars
+function base(n = 20, start = T0 - 20 * FIVE) {
+  const out = [];
+  let c = 7430;
+  for (let i = 0; i < n; i++) {
+    const s = start + i * FIVE;
+    out.push({ startMs: s, closeTimeMs: s + FIVE, open: c, high: c + 2, low: c - 2, close: c + (i % 2 ? 0.5 : -0.5), volume: 1000 });
+  }
+  return out;
+}
+const add = (bars, o, h, l, c, v) => { const s = bars.at(-1).startMs + FIVE; bars.push({ startMs: s, closeTimeMs: s + FIVE, open: o, high: h, low: l, close: c, volume: v }); return bars; };
+const cfg = { ...ENGINE4_V8_CONFIG, volumeRule: "MEDIAN20_ONLY" };
+const visitFor = (bars, id = "7420|7445|v1") => ({ active: true, visitId: id, startedAtMs: bars[20].startMs });
+
+test("a green bar that closes low with a big upper wick reads SELLERS (colour never used)", () => {
+  const bars = add(base(), 7425, 7438, 7424, 7429, 3000); // green, CLV -0.29, upper wick 64%
+  const r = readBar({ bars, i: bars.length - 1, config: cfg });
+  assert.equal(r.side, "SELLERS");
+  assert.equal(r.qualifies, true);
+});
+
+test("never one candle: one qualifying bar is DEVELOPING only, side stays NONE", () => {
+  const bars = add(base(), 7430, 7431, 7420, 7421, 3000);
+  const { view } = updateVerdict({ visit: visitFor(bars), bars5m: bars, config: cfg });
+  assert.equal(view.state, "SELLERS_DEVELOPING");
+  assert.equal(view.side, null);
+  assert.equal(view.heldCount, 1);
+});
+
+test("two adjacent qualifying bars on the same side confirm; the same bars again never count twice", () => {
+  const bars = add(add(base(), 7430, 7431, 7420, 7421, 3000), 7421, 7422, 7410, 7411, 2500);
+  const v = visitFor(bars);
+  const one = updateVerdict({ visit: v, bars5m: bars, config: cfg });
+  assert.equal(one.view.state, "SELLERS_CONFIRMED");
+  assert.equal(one.view.side, "SELLERS");
+  assert.equal(one.view.confirmedAtBarCloseMs, bars.at(-1).closeTimeMs);
+  const again = updateVerdict({ prior: one.state, visit: v, bars5m: bars, config: cfg });
+  assert.equal(again.view.newBarsRead, 0);
+  assert.equal(again.view.state, "SELLERS_CONFIRMED");
+});
+
+test("low volume never qualifies (relVol < 1.0)", () => {
+  const bars = add(add(base(), 7430, 7431, 7420, 7421, 900), 7421, 7422, 7410, 7411, 900);
+  const { view } = updateVerdict({ visit: visitFor(bars), bars5m: bars, config: cfg });
+  assert.equal(view.state, "WATCHING");
+});
+
+test("a qualifying opposite bar replaces bar 1; both sides inside the window is TWO_SIDED", () => {
+  const bars = add(add(base(), 7430, 7431, 7420, 7421, 3000), 7421, 7432, 7420, 7431, 3000);
+  const { view } = updateVerdict({ visit: visitFor(bars), bars5m: bars, config: cfg });
+  assert.equal(view.state, "TWO_SIDED");
+  assert.equal(view.side, null);
+});
+
+test("a missing 5m bar is never paired over (data gap)", () => {
+  const bars = add(base(), 7430, 7431, 7420, 7421, 3000);
+  const s = bars.at(-1).startMs + 2 * FIVE; // skip one bar
+  bars.push({ startMs: s, closeTimeMs: s + FIVE, open: 7421, high: 7422, low: 7410, close: 7411, volume: 3000 });
+  const { view } = updateVerdict({ visit: visitFor(bars), bars5m: bars, config: cfg });
+  assert.equal(view.state, "SELLERS_DEVELOPING"); // the later bar starts a new count
+  assert.ok(view.history.some((h) => h.event === "DEVELOPING_ENDED_DATA_GAP"));
+});
+
+test("a new visit starts fresh (state keyed by visitId, never by Engine 3 direction)", () => {
+  const bars = add(add(base(), 7430, 7431, 7420, 7421, 3000), 7421, 7422, 7410, 7411, 2500);
+  const one = updateVerdict({ visit: visitFor(bars, "A"), bars5m: bars, config: cfg });
+  const other = updateVerdict({ prior: one.state, visit: { ...visitFor(bars, "B"), startedAtMs: bars.at(-1).closeTimeMs }, bars5m: bars, config: cfg });
+  assert.equal(other.view.state, "WATCHING");
+  const none = updateVerdict({ prior: one.state, visit: { active: false }, bars5m: bars, config: cfg });
+  assert.equal(none.view.state, "OFF");
+});
+
+test("dual rule: time-of-day floor 0.75 blocks a bar that is big vs 20 bars but thin for its time of day", () => {
+  const bars = add(base(), 7430, 7431, 7420, 7421, 3000);
+  const b = bars.at(-1);
+  const hist = [];
+  for (let d = 1; d <= 8; d++) hist.push({ time: (b.startMs - d * 86400e3) / 1000, volume: 10000 });
+  const table = buildTodTable(hist);
+  assert.equal(todBaseline(table, b.startMs).value, 10000);
+  const r = readBar({ bars, i: bars.length - 1, todTable: table, config: ENGINE4_V8_CONFIG });
+  assert.equal(r.relVolTod, 0.3);
+  assert.equal(r.qualifies, false);
+  assert.equal(r.rules.MEDIAN20_ONLY, true);
+});
+
+test("session slot: 15:00 AZ belongs to the next session", () => {
+  assert.deepEqual(slotOf(Date.parse("2026-12-02T22:00:00Z")), { slot: "15:00", session: "2026-12-03" });
+});
+
+test("orchestrator never throws on garbage input and reports health", () => {
+  resetEngine4V8TodCache();
+  const r = runEngine4V8Cycle({ args: { evaluationTimeMs: "x", bars5m: "nope" }, load: () => ({ found: false, reasonCode: "NO_STATE" }), save: () => ({ saved: true }), env: {}, readArchiveFn: () => [] });
+  assert.equal(r.output.side ?? null, null);
+  assert.ok(r.output.health);
+});
+
+test("orchestrator does not accept or use Engine 3 direction", () => {
+  resetEngine4V8TodCache();
+  const bars = add(add(base(), 7430, 7431, 7420, 7421, 3000), 7421, 7422, 7410, 7411, 2500);
+  const now = bars.at(-1).closeTimeMs + 30000;
+  const args = { evaluationTimeMs: now, bars5m: bars.map((b) => ({ time: b.startMs / 1000, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume })),
+    engine26LocationCandidate: { candidateId: "c1", zoneId: "z1", entryZoneLow: 7405, entryZoneHigh: 7440 }, currentPrice: 7411 };
+  const a = buildEngine4V8(args, { env: {}, readArchiveFn: () => [] });
+  const b = buildEngine4V8({ ...args, engine3Direction: "LONG", v7: { direction: "LONG" } }, { env: {}, readArchiveFn: () => [] });
+  assert.equal(JSON.stringify({ ...a.output, evaluatedAt: 0 }), JSON.stringify({ ...b.output, evaluatedAt: 0 }));
+  assert.equal(a.output.readsEngine3Direction, false);
+});
+
+test("gate: v8 confirms only in the same visit, fresh and healthy; BUYERS -> LONG, SELLERS -> SHORT", () => {
+  const now = Date.parse("2026-12-02T15:10:00Z");
+  const v8 = { ok: true, health: { ok: true }, evaluatedAt: new Date(now).toISOString(), state: "SELLERS_CONFIRMED", side: "SELLERS", visitId: "z|t1" };
+  const v7 = { visit: { visitId: "z|t1" } };
+  const ok = engine4ConfirmFromV8({ v8, v7, evaluationTimeMs: now });
+  assert.equal(ok.confirmed, true); assert.equal(ok.direction, "SHORT");
+  assert.ok(engine4ConfirmFromV8({ v8, v7: { visit: { visitId: "z|t2" } }, evaluationTimeMs: now }).blockers.includes("ENGINE4_V8_VISIT_NOT_V7_VISIT"));
+  assert.ok(engine4ConfirmFromV8({ v8: { ...v8, side: null, state: "SELLERS_DEVELOPING" }, v7, evaluationTimeMs: now }).blockers.includes("ENGINE4_V8_NOT_CONFIRMED"));
+  assert.ok(engine4ConfirmFromV8({ v8, v7, evaluationTimeMs: now + 10 * MIN }).blockers.includes("ENGINE4_V8_STALE"));
+  assert.ok(engine4ConfirmFromV8({ v8: { ...v8, health: { ok: false } }, v7, evaluationTimeMs: now }).blockers.includes("ENGINE4_V8_UNHEALTHY"));
+  assert.ok(engine4ConfirmFromV8({ v8: null, v7, evaluationTimeMs: now }).blockers.includes("ENGINE4_V8_MISSING"));
+});
+
+test("gate for the cycle reads engine4V8 (not the v2 stand-in) and blocks when it is missing", () => {
+  assert.equal(ENGINE3_V7_LIVE_CONFIG.engine4Source, "v8");
+  const now = Date.now();
+  const g = buildEngine3V7LiveGateForCycle({ confluence: { context: { reaction: { engine3V7: { direction: "SHORT", visit: { visitId: "a" } } }, volume: {} } }, evaluationTimeMs: now });
+  assert.equal(g.approved, false);
+  assert.ok(g.blockers.includes("ENGINE4_V8_MISSING"));
+  assert.equal(g.engine4.source, "engine4.v8");
+});
+
+// ---- owner §8 buffer: Engine 4 v8 uses the same approach-side buffer as Engine 3 v7 (added on rebase onto #539) ----
+test("v8 location uses the v7 approach-side buffer: approach side from completed 10m closes, far side not widened", () => {
+  resetEngine4V8TodCache();
+  // 6-pt zone 7400-7406 -> buffer 2.0 pts (owner min). Price came down from above (10m closes above 7408).
+  const cand = { candidateId: "c6", zoneId: "z6", entryZone: { low: 7400, high: 7406 } };
+  const t10 = T0 - 30 * 10 * MIN;
+  const bars10m = Array.from({ length: 12 }, (_, i) => ({ time: (t10 + i * 10 * MIN) / 1000, open: 7412, high: 7413, low: 7410, close: 7411, volume: 500 }));
+  const now = T0 + 30000;
+  const b5 = base(20, T0 - 20 * FIVE).map((b) => ({ time: b.startMs / 1000, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }));
+  const near = buildEngine4V8({ evaluationTimeMs: now, bars5m: b5, bars10m, engine26LocationCandidate: cand, currentPrice: 7407.5 }, { env: {}, readArchiveFn: () => [] });
+  assert.equal(near.output.zone.band, 2);
+  assert.equal(near.output.bufferSide, "ABOVE");
+  assert.equal(near.output.visitActive, true, "1.5 pts above the top on the approach side is at the zone");
+  resetEngine4V8TodCache();
+  const far = buildEngine4V8({ evaluationTimeMs: now, bars5m: b5, bars10m, engine26LocationCandidate: cand, currentPrice: 7398.5 }, { env: {}, readArchiveFn: () => [] });
+  assert.equal(far.output.visitActive, false, "1.5 pts below the far edge is outside");
+});
+
+// ---- owner context rules (claude/ENGINE4_CONTEXT_RULES.md): named reads, both sides (mirror) ----
+import { namedReads } from "../logic/engine4/v8/verdict.js";
+import { readWaveContext } from "../logic/engine4/v8/context.js";
+
+const ZONE = { low: 7420, high: 7445, midline: 7432.5, band: 3.75 };
+const P0 = 7432.5; // mirror axis = midline, so the mirrored zone is the same zone
+const mirrorBar = (b) => ({ ...b, open: 2 * P0 - b.open, close: 2 * P0 - b.close, high: 2 * P0 - b.low, low: 2 * P0 - b.high });
+const flip = { BUYERS: "SELLERS", SELLERS: "BUYERS" };
+// quiet bars below the midline inside the zone, then the scenario bars
+function scen(extra) {
+  const bars = [];
+  for (let i = 0; i < 20; i++) { const s = T0 + i * FIVE; bars.push({ startMs: s, closeTimeMs: s + FIVE, open: 7428, high: 7430, low: 7426, close: 7428, volume: 1000 }); } // doji: no side
+  for (const [o, h, l, c, v] of extra) add(bars, o, h, l, c, v);
+  return bars;
+}
+function runScen(bars) {
+  return updateVerdict({ visit: { active: true, visitId: "z|v", startedAtMs: bars[0].startMs }, bars5m: bars, zone: ZONE, config: cfg }).view;
+}
+function bothSides(name, extra, check) {
+  test(`${name} (sellers side and mirrored buyers side)`, () => {
+    check(runScen(scen(extra)), "SELLERS");
+    check(runScen(scen(extra).map(mirrorBar)), "BUYERS");
+  });
+}
+
+bothSides("NOT_AGAINST: light pushes into the midline that fail -> not against the defenders",
+  [[7429, 7433, 7428, 7430, 700], [7430, 7433.5, 7429, 7430.5, 650]],
+  (v, side) => { assert.equal(v.read, `NOT_AGAINST_${side}`); assert.equal(v.readSide, side); assert.equal(v.side, null); });
+
+bothSides("ABSORPTION: heavy volume pokes through the midline and closes back -> the defenders",
+  [[7429, 7436, 7428, 7430, 4000]],
+  (v, side) => { assert.equal(v.read, `ABSORPTION_${side}`); assert.equal(v.readSide, side); });
+
+bothSides("TRAP: a heavy break above the zone that closes back inside within 2 bars -> the other side",
+  [[7440, 7452, 7439, 7450, 3000], [7450, 7451, 7438, 7440, 1500]],
+  (v, side) => { assert.equal(v.named.trap?.side, side); });
+
+bothSides("WEAK BREAK: a light-volume break of the edge is flagged and never confirms the break side",
+  [[7442, 7449, 7441, 7448, 600], [7448, 7450, 7446, 7449, 600]],
+  (v, side) => { assert.ok(v.named.weakBreak); assert.equal(v.named.weakBreak.breakSide, flip[side]); assert.notEqual(v.side, flip[side]); });
+
+test("CLIMAX: extreme volume after an extended move is flagged as exhaustion, both sides", () => {
+  const up = scen([[7428, 7432, 7427, 7431, 1000], [7431, 7436, 7430, 7435, 1000], [7435, 7440, 7434, 7439, 1000], [7439, 7444, 7438, 7443, 1000], [7443, 7448, 7442, 7447, 1000], [7447, 7452, 7446, 7451, 5000]]);
+  const v = runScen(up);
+  assert.equal(v.named.climax?.exhaustedSide, "BUYERS");
+  assert.equal(runScen(up.map(mirrorBar)).named.climax?.exhaustedSide, "SELLERS");
+});
+
+test("A++ early flag: an early read only 'fits the wave end' when Engine 22 expects that side next at this zone", () => {
+  const bars = scen([[7429, 7433, 7428, 7430, 700], [7430, 7433.5, 7429, 7430.5, 650]]);
+  const fit = updateVerdict({ visit: { active: true, visitId: "z|v", startedAtMs: bars[0].startMs }, bars5m: bars, zone: ZONE, config: cfg,
+    wave: { available: true, waveEndNearZone: true, expectedNextSide: "SELLERS", summary: "Submicro: wave B ending" } }).view;
+  assert.deepEqual(fit.early, { side: "SELLERS", fitsWaveEnd: true });
+  assert.match(fit.reason, /wave B ending/);
+  const noFit = updateVerdict({ visit: { active: true, visitId: "z|v", startedAtMs: bars[0].startMs }, bars5m: bars, zone: ZONE, config: cfg,
+    wave: { available: true, waveEndNearZone: true, expectedNextSide: "BUYERS", summary: "x" } }).view;
+  assert.equal(noFit.early.fitsWaveEnd, false);
+});
+
+test("Submicro missing or broken: volume is read alone and the reason says so", () => {
+  const w = readWaveContext({ engine22WaveStrategy: null, zone: ZONE, now: Date.now() });
+  assert.equal(w.available, false);
+  assert.match(w.summary, /volume read alone/);
+  const broken = readWaveContext({ engine22WaveStrategy: { currentWavelength: { ownerNov29LowerDegree: { submicro: { ownerCountStatus: "INVALIDATED_CONFIRMED" } } } }, zone: ZONE, now: Date.now() });
+  assert.equal(broken.countHealth, "BROKEN_WAITING_FOR_OWNER");
+});
+
+test("gate early A++ rule is OFF by default; when ON, A++ + early same-side read confirms, an opposite CONFIRMED always blocks", () => {
+  const now = Date.parse("2026-12-02T15:10:00Z");
+  const base8 = { ok: true, health: { ok: true }, evaluatedAt: new Date(now).toISOString(), visitId: "z|t1" };
+  const v7 = { direction: "SHORT", grade: "A++", visit: { visitId: "z|t1" } };
+  const early = { ...base8, side: null, read: "NOT_AGAINST_SELLERS", early: { side: "SELLERS", fitsWaveEnd: true } };
+  assert.equal(engine4ConfirmFromV8({ v8: early, v7, evaluationTimeMs: now }).confirmed, false);
+  const ON = { ...ENGINE3_V7_LIVE_CONFIG, engine4EarlyGoAplusplus: true };
+  const ok = engine4ConfirmFromV8({ v8: early, v7, evaluationTimeMs: now, config: ON });
+  assert.equal(ok.confirmed, true); assert.equal(ok.mode, "EARLY_APLUSPLUS"); assert.equal(ok.direction, "SHORT");
+  assert.equal(engine4ConfirmFromV8({ v8: early, v7: { ...v7, grade: "A" }, evaluationTimeMs: now, config: ON }).confirmed, false);
+  // the early read must fit the Engine 22 wave end at this zone (default)
+  assert.equal(engine4ConfirmFromV8({ v8: { ...early, early: { side: "SELLERS", fitsWaveEnd: false } }, v7, evaluationTimeMs: now, config: ON }).confirmed, false);
+  const opp = engine4ConfirmFromV8({ v8: { ...base8, side: "BUYERS", early: { side: "SELLERS" } }, v7, evaluationTimeMs: now, config: ON });
+  assert.equal(opp.confirmed, false); assert.ok(opp.blockers.includes("ENGINE4_V8_OPPOSITE_CONFIRMED"));
+});

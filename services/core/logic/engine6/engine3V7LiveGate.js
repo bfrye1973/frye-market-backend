@@ -8,8 +8,9 @@
 //            - v7 entryOk = yes
 //            - v7 held the direction 2 or more cycles
 //            - price is inside the zone or its near-zone buffer, max(15% of width, 2 pts) (v7 location, v7/zoneBuffer.js)
-//            - Engine 4 confirms: relative volume >= 1.0 on 2 consecutive completed
-//              5m bars, both moving in v7's direction (Engine 4 v2 participation read)
+//            - Engine 4 v8 confirms on its own volume read (never v7's direction): BUYERS
+//              for LONG / SELLERS for SHORT, two distinct completed 5m bars, same visitId
+//              (engine4Source "v8"; the old v2 rerun is only "v2_stand_in")
 //            - Engine 26 still authorizes Engine 3 (v7 location.engine26Authorized; Sentinel
 //              #515 7360707037, drop 1)
 //            - the Engine 26 candidate is a Strategy 1 v2 identity: setupClass and
@@ -50,15 +51,67 @@ export const ENGINE3_V7_LIVE_CONFIG = Object.freeze({
   warningLogIntervalMs: 60 * 1000,    // PRE_REGISTERED: [E3 V7 LIVE WARNING] at most once a minute
   requiredSetupClass: "NEGOTIATED_ZONE_ROTATION",          // OWNER_LOCKED: Strategy 1 setup (same as the v5 contract)
   requiredIdentityVersionPrefix: "engine26.strategy1.v2",  // OWNER_LOCKED: Strategy 1 candidate identity v2
-  engine4AdverseVetoInterim: true,   // INTERIM (until the independent Engine 4): v2 ADVERSE since the call vetoes
+  engine4AdverseVetoInterim: true,   // INTERIM (legacy v2 path only; unused when engine4Source = "v8")
   engine4AdverseMaxBars: 24,         // PRE_REGISTERED: bound on the 5m bars scanned since the call evidence
+  // Engine 4 source for the live gate. "v8" = the independent Engine 4 v8 verdict
+  // (confluence.context.volume.engine4V8). "v2_stand_in" = the old rerun of v2 in v7's direction.
+  engine4Source: "v8",
+  engine4V8MaxAgeMs: 3 * 60 * 1000,  // PRE_REGISTERED: the v8 record must be from this cycle
+  // Owner rules §5 (proposed, OFF until the owner says yes): on a v7 A++ call, an EARLY Engine 4
+  // read for the same side (DEVELOPING, NOT_AGAINST, ABSORPTION, TRAP) is enough; grade A still
+  // needs CONFIRMED; an opposite CONFIRMED always blocks.
+  engine4EarlyGoAplusplus: false,
+  engine4EarlyGoRequiresWaveEnd: true, // the early read must also fit the Engine 22 wave end at this zone
 });
 export const ENGINE3_V7_LIVE_PROVENANCE = Object.freeze({
   minHeldCycles: "OWNER_LOCKED", engine4MinRelVol: "OWNER_LOCKED", engine4BarsRequired: "OWNER_LOCKED",
   engine4Mode: "OWNER_OPEN", v7MaxAgeMs: "PRE_REGISTERED", engine4MaxBarAgeMs: "PRE_REGISTERED", warningLogIntervalMs: "PRE_REGISTERED",
   requiredSetupClass: "OWNER_LOCKED", requiredIdentityVersionPrefix: "OWNER_LOCKED",
   engine4AdverseVetoInterim: "INTERIM", engine4AdverseMaxBars: "PRE_REGISTERED",
+  engine4Source: "OWNER (Dec 2: replace the old Engine 4 asap)", engine4V8MaxAgeMs: "PRE_REGISTERED",
+  engine4EarlyGoAplusplus: "OWNER_OPEN (ENGINE4_CONTEXT_RULES.md §5)", engine4EarlyGoRequiresWaveEnd: "PRE_REGISTERED (Engine 4 Lead: stricter than §5)",
 });
+
+/**
+ * Engine 4 confirmation from the independent Engine 4 v8 verdict. Pure; never throws.
+ * Confirmed only when v8 is healthy, from this cycle, CONFIRMED (two distinct completed
+ * 5m bars), and in the SAME visit as Engine 3 v7. BUYERS -> LONG, SELLERS -> SHORT.
+ * The gate then requires that side to match v7's direction (either engine can come first).
+ */
+export function engine4ConfirmFromV8({ v8 = null, v7 = null, evaluationTimeMs = null, config = ENGINE3_V7_LIVE_CONFIG } = {}) {
+  const out = { source: "engine4.v8", confirmed: false, direction: null, side: null, state: null, visitId: null,
+    confirmedAtBarCloseMs: null, bar1: null, bar2: null, reason: null, blockers: [], healthWarnings: [] };
+  try {
+    if (!v8 || typeof v8 !== "object") { out.blockers.push("ENGINE4_V8_MISSING"); out.healthWarnings.push("ENGINE4_V8_MISSING_WHILE_LIVE"); return out; }
+    Object.assign(out, { side: v8.side ?? null, state: v8.state ?? null, visitId: v8.visitId ?? null,
+      confirmedAtBarCloseMs: v8.confirmedAtBarCloseMs ?? null, bar1: v8.bar1 ?? null, bar2: v8.bar2 ?? null, reason: v8.reason ?? null });
+    if (v8.ok !== true || v8.health?.ok !== true) { out.blockers.push("ENGINE4_V8_UNHEALTHY"); out.healthWarnings.push("ENGINE4_V8_UNHEALTHY_WHILE_LIVE"); }
+    const evalMs = Date.parse(v8.evaluatedAt ?? "");
+    const now = num(evaluationTimeMs);
+    if (now === null || !Number.isFinite(evalMs) || now - evalMs > config.engine4V8MaxAgeMs || evalMs > now + 1000) {
+      out.blockers.push("ENGINE4_V8_STALE"); out.healthWarnings.push("ENGINE4_V8_STALE_WHILE_LIVE");
+    }
+    const v7Visit = v7?.visit?.visitId ?? null;
+    if (!v8.visitId || !v7Visit || String(v8.visitId) !== String(v7Visit)) out.blockers.push("ENGINE4_V8_VISIT_NOT_V7_VISIT");
+    const v7Side = v7?.direction === "LONG" ? "BUYERS" : v7?.direction === "SHORT" ? "SELLERS" : null;
+    const opposite = v7Side && (v8.side === "BUYERS" || v8.side === "SELLERS") && v8.side !== v7Side;
+    if (opposite) out.blockers.push("ENGINE4_V8_OPPOSITE_CONFIRMED");
+    const early = config.engine4EarlyGoAplusplus === true && v7?.grade === "A++" && v7Side && v8.early?.side === v7Side && !opposite
+      && (config.engine4EarlyGoRequiresWaveEnd === false || v8.early?.fitsWaveEnd === true);
+    out.mode = v8.side === "BUYERS" || v8.side === "SELLERS" ? "CONFIRMED" : early ? "EARLY_APLUSPLUS" : null;
+    if (!out.mode) out.blockers.push("ENGINE4_V8_NOT_CONFIRMED");
+    out.read = v8.read ?? null;
+    const sideUsed = out.mode === "CONFIRMED" ? v8.side : out.mode === "EARLY_APLUSPLUS" ? v8.early.side : null;
+    out.direction = sideUsed === "BUYERS" ? "LONG" : sideUsed === "SELLERS" ? "SHORT" : null;
+    out.confirmed = out.blockers.length === 0;
+    return out;
+  } catch (e) {
+    out.confirmed = false;
+    out.blockers.push("ENGINE4_V8_CONFIRM_ERROR");
+    out.healthWarnings.push("ENGINE4_V8_CONFIRM_ERROR");
+    return out;
+  }
+}
 
 // [E3 V7 LIVE WARNING] rate limiter: at most one line per interval (a clock that
 // goes backwards logs again). Logging never throws.
@@ -343,6 +396,8 @@ export function evaluateEngine3V7LiveGate({
     for (const code of ["ENGINE4_V2_ADVERSE_SINCE_V7_CALL_INTERIM", "ENGINE4_ADVERSE_SCAN_NO_CALL_EVIDENCE", "ENGINE4_ADVERSE_SCAN_INCOMPLETE"]) {
       if (Array.isArray(engine4Confirm?.blockers) && engine4Confirm.blockers.includes(code)) gate.blockers.push(code);
     }
+    // Engine 4 v8 reasons are shown in the gate so the owner sees why volume did not confirm.
+    if (Array.isArray(engine4Confirm?.blockers)) for (const code of engine4Confirm.blockers) if (String(code).startsWith("ENGINE4_V8_")) gate.blockers.push(code);
     if (Array.isArray(engine4Confirm?.healthWarnings)) gate.healthWarnings.push(...engine4Confirm.healthWarnings);
     if (!engine4Confirm || engine4Confirm.confirmed !== true) {
       gate.blockers.push("ENGINE4_V7_LIVE_NOT_CONFIRMED");
@@ -486,7 +541,9 @@ export function applyEngine3V7LivePermission({ basePaper = null, gate = null, en
 export function buildEngine3V7LiveGateForCycle({ confluence = null, bars5m = [], evaluationTimeMs = null, engine26LocationCandidate = null, config = ENGINE3_V7_LIVE_CONFIG } = {}) {
   try {
     const v7 = confluence?.context?.reaction?.engine3V7 ?? null;
-    const engine4Confirm = evaluateEngine4V7LiveConfirm({
+    const engine4Confirm = config.engine4Source === "v8"
+      ? engine4ConfirmFromV8({ v8: confluence?.context?.volume?.engine4V8 ?? null, v7, evaluationTimeMs, config })
+      : evaluateEngine4V7LiveConfirm({
       engine4V2InProcess: confluence?.context?.volume?.engine4V2Shadow ?? null,
       bars5m,
       evaluationTimeMs,

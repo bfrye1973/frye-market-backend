@@ -10,12 +10,15 @@ import * as F from "./engine3V7.fixtures.js";
 import { runEngine3V7Cycle, resetEngine3V7LogLimiter } from "../logic/engine3/v7/runEngine3V7.js";
 import { buildEngine4V2Shadow } from "../logic/engine4/v2/buildEngine4V2Shadow.js";
 import {
-  ENGINE3_V7_LIVE_CONFIG, ENGINE3_V7_LIVE_FLAG, engine3V7LiveEnabled, evaluateEngine4V7LiveConfirm, evaluateEngine3V7LiveGate,
+  ENGINE3_V7_LIVE_CONFIG as LIVE_CONFIG_DEFAULT, ENGINE3_V7_LIVE_FLAG, engine3V7LiveEnabled, evaluateEngine4V7LiveConfirm, evaluateEngine3V7LiveGate,
   applyEngine3V7LivePermission, buildEngine3V7LiveGateForCycle, selectEngine6PaperPermission,
   ENGINE3_V7_LIVE_PROVENANCE, ENGINE4_MODES, logEngine3V7LiveWarnings, resetEngine3V7LiveLogLimiter, ENGINE3_V7_LIVE_LOG_PREFIX,
 } from "../logic/engine6/engine3V7LiveGate.js";
 import { buildTraderView } from "../logic/traderView/buildTraderView.js";
 
+// These tests cover the legacy v2 stand-in Engine 4 check (still selectable with
+// engine4Source: "v2_stand_in"). The live default is now Engine 4 v8: tests/engine4V8.test.js.
+const ENGINE3_V7_LIVE_CONFIG = Object.freeze({ ...LIVE_CONFIG_DEFAULT, engine4Source: "v2_stand_in" });
 const { az, M } = F;
 const SID = "intraday_scalp@10m";
 const ON = { [ENGINE3_V7_LIVE_FLAG]: "yes" };

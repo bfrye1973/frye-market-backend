@@ -114,6 +114,7 @@ import { buildEngine4V2Shadow } from "../logic/engine4/v2/buildEngine4V2Shadow.j
 import { loadEngine4V2ShadowState, saveEngine4V2ShadowState } from "../logic/engine4/v2/engine4V2ShadowStore.js";
 import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6/runEngine3ShadowCycle.js";
 import { runEngine3V7Cycle, engine3V7ShadowEnabled } from "../logic/engine3/v7/runEngine3V7.js";
+import { runEngine4V8Cycle, engine4V8Enabled } from "../logic/engine4/v8/runEngine4V8.js";
 import {
   engine3V7LiveEnabled,
   buildEngine3V7LiveGateForCycle,
@@ -9017,6 +9018,33 @@ patchedConfluence.context.reaction.paperScalpReaction =
       patchedConfluence.context.reaction.engine3V7 = engine3V7Run.output;
     } catch (err) {
       console.error("[E3 V7 SHADOW ERROR]", err);
+    }
+  }
+
+  // Engine 4 v8 (owner Dec 2): independent volume participation, BUYERS / SELLERS / NONE.
+  // Same Engine 26 zone + visit rule as Engine 3 v7, own state file; NEVER reads Engine 3's
+  // direction. Published at confluence.context.volume.engine4V8. The v7 LIVE switch below
+  // reads it as its Engine 4 check (only when ENGINE3_V7_LIVE_ENABLED is on). Never breaks
+  // the cycle. Kill switch: ENGINE4_V8_ENABLED=no/false/off/0.
+  if (engine4V8Enabled(process.env)) {
+    try {
+      const engine4V8Run = runEngine4V8Cycle({
+        args: {
+          engine26LocationCandidate,
+          engine26ReactionHandoff,
+          bars1m: engine3DiagnosticBars?.oneMinute?.bars || [],
+          bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
+          bars10m: marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
+          engine22WaveStrategy, // Submicro context only (owner rules), never the side
+          currentPrice: [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice]
+            .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null,
+          evaluationTimeMs,
+        },
+      });
+      patchedConfluence.context.volume = patchedConfluence.context.volume || {};
+      patchedConfluence.context.volume.engine4V8 = engine4V8Run.output;
+    } catch (err) {
+      console.error("[E4 V8 ERROR]", err);
     }
   }
 
