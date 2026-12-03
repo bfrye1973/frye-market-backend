@@ -249,6 +249,7 @@ const w5Block = model => model?.stage !== "W5_UP_DEVELOPING" ? {} : {
 const irPt = p => p ? { price: num(p.price), timeAz: p.timeAz ?? null, dateAz: p.dateAz ?? null, source: p.source ?? null } : null;
 const innerRetraceOut = r => ({
   innerWave: r.innerWave ?? null, status: r.status ?? null, label: r.label ?? null, pivotSource: r.pivotSource ?? null,
+  ...(Array.isArray(r.ownerAnchorRejected) ? { ownerAnchorRejected: r.ownerAnchorRejected.map(x => ({ anchorId: x?.anchorId ?? null, reason: x?.reason ?? null })) } : {}),
   measuredLeg: r.measuredLeg ? { from: irPt(r.measuredLeg.from), to: irPt(r.measuredLeg.to), length: num(r.measuredLeg.length), label: r.measuredLeg.label ?? null } : null,
   levels: arr(r.levels).map(l => ({ key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price), status: ["TOUCHED", "BROKEN"].includes(l?.status) ? l.status : "WATCH",
     touchedAt: l?.touchedAt ?? null, brokenAt: l?.brokenAt ?? null })),

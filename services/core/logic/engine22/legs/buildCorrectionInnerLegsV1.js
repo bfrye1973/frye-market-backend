@@ -419,11 +419,32 @@ export const MIN_SWING_NOTE = "engine choice, not owner-confirmed";
 export const IMPULSE_RULE_TEXT = "An impulse wave subdivides into 5 waves: inner 2 never beyond the wave start, inner 3 never the shortest, inner 4 overlap = possible ending diagonal (flag).";
 // breachPrice: the "nothing beyond the wave start" line when it differs from the start (owner value above the feed's
 // actual low, recount 12/03: start 7318.00, actual low 7315.50 = the kill line).
-export function analyzeImpulseInnerV1({dir, start, bars = [], minSwing, now = Infinity, store = null, updates = null, degree = null, wave = null, breachPrice = null} = {}) {
+// Hotfix 12/03 (live): a wick beyond the owner W4 low but not beyond the kill line, before the inner-1 high, belongs to
+// W4/C (the W4 extreme), never to an inner wave. Inner-1 high = the owner inner-1 anchor's bar when given, else the
+// extreme bar of the move so far. The zigzag starts after the W4 extreme; lengths are still measured from the owner start.
+export function w4ExtremeAfterStartV1({dir, start, bars = [], breachPrice = null, inner1Ms = null}) {
+  if (!fin(breachPrice) || !beyond(start.price, breachPrice, dir)) return null;
+  const b = bars.filter(x => x.t > barStart(start.ms));
+  if (!b.length) return null;
+  let until = Number.isFinite(inner1Ms) ? barStart(inner1Ms) : null;
+  if (until === null) { let j = 0; for (let i = 1; i < b.length; i++) if (dir > 0 ? b[i].h > b[j].h : b[i].l < b[j].l) j = i; until = b[j].t; }
+  let best = null;
+  for (const x of b) {
+    if (x.t >= until) break;
+    const p = dir > 0 ? x.l : x.h;
+    if (beyond(start.price, p, dir) && !beyond(breachPrice, p, dir) && (!best || beyond(best.price, p, dir))) best = {price: p, t: x.t};
+  }
+  return best;
+}
+export function analyzeImpulseInnerV1({dir, start: ownerStart, bars = [], minSwing, now = Infinity, store = null, updates = null, degree = null, wave = null, breachPrice = null, inner1Ms = null} = {}) {
+  const w4x = w4ExtremeAfterStartV1({dir, start: ownerStart, bars, breachPrice, inner1Ms});
+  const start = w4x ? {price: ownerStart.price, ms: w4x.t} : ownerStart;
   const key = legStoreKey({degree, wave, leg: "IMPULSE", dir, start, end: null, minSwing});
   const base = {schema: IMPULSE_INNER_SCHEMA, degree, wave, direction: dir > 0 ? "UP" : "DOWN",
     start: {price: start.price, barStartUtc: iso(barStart(start.ms)), dateAz: azDate(start.ms), timeAz: azTime(start.ms)}, minSwing,
-    minSwingNote: MIN_SWING_NOTE, rule: IMPULSE_RULE_TEXT, ...(fin(breachPrice) && breachPrice !== start.price ? {breachPrice} : {})};
+    minSwingNote: MIN_SWING_NOTE, rule: IMPULSE_RULE_TEXT, ...(fin(breachPrice) && breachPrice !== start.price ? {breachPrice} : {}),
+    ...(w4x ? {start: {price: ownerStart.price, barStartUtc: iso(barStart(ownerStart.ms)), dateAz: azDate(ownerStart.ms), timeAz: azTime(ownerStart.ms)},
+      w4Extreme: {price: w4x.price, barStartUtc: iso(w4x.t), rule: "Wick beyond the owner W4 low (not beyond the kill line) before W5 moved: W4/C extreme, not an inner wave"}} : {})};
   const bp = fin(breachPrice) && beyond(start.price, breachPrice, dir) ? breachPrice : start.price;
   const run = runInnerZigzagV1({key, dir, start, end: null, bars, minSwing, now, store, updates, breachPrice: bp});
   if (!run) return {...base, status: IMPULSE_STATUS.DEVELOPING, coverage: "INCOMPLETE",
@@ -465,6 +486,7 @@ export function impulseContextFromCardV1(card) {
   if (!dir || !fin(card.w4Low?.price) || !fin(ms) || !(card.w3?.length > 0)) return null;
   return {degree: card.degree ?? null, wave: "W5", dir, start: {price: card.w4Low.price, ms}, parentLength: card.w3.length,
     breachPrice: fin(card.killRule?.price) ? card.killRule.price : null,
+    inner1Ms: ptMs(card.innerOwnerAnchors?.inner1High),
     minimum: fin(card.minimum?.above) ? card.minimum.above : null, cap: fin(card.cap?.below) ? card.cap.below : null,
     parentLabel: typeof card.nesting?.parentLabel === "string" ? card.nesting.parentLabel : typeof card.parentLabel === "string" ? card.parentLabel : null};
 }
@@ -474,7 +496,7 @@ export function evaluateImpulseEndV1({card = null, bars10m = [], evaluationTimeM
   const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
   // Same minSwing rule as a corrective leg whose own length is not known yet: 0.236 x (0.236 x parent impulse).
   const ref = tick(MIN_SWING_RATIO * c.parentLength), minSwing = Math.max(0.25, tick(MIN_SWING_RATIO * ref));
-  const iw = analyzeImpulseInnerV1({dir: c.dir, start: c.start, bars: closedTenMinuteBars(bars10m, now), minSwing, now, store, updates, degree: c.degree, wave: c.wave, breachPrice: c.breachPrice});
+  const iw = analyzeImpulseInnerV1({dir: c.dir, start: c.start, bars: closedTenMinuteBars(bars10m, now), minSwing, now, store, updates, degree: c.degree, wave: c.wave, breachPrice: c.breachPrice, inner1Ms: c.inner1Ms});
   const deg = String(c.degree ?? "").toUpperCase(), parent = c.parentLabel ? c.parentLabel.toUpperCase() : "PARENT WAVE";
   const w5 = iw.waves?.[4] ?? null;
   const end = iw.status === IMPULSE_STATUS.COMPLETE_PENDING_OWNER && w5?.confirmed ? w5.price : null;
@@ -535,19 +557,36 @@ function retraceLevelsV1(start, end) {
 }
 const ptOut = p => p ? {price: p.price, barStartUtc: iso(barStart(p.ms)), dateAz: azDate(p.ms), timeAz: azTime(p.ms), source: p.source,
   ...(p.method ? {method: p.method} : {}), ...(p.anchorId ? {anchorId: p.anchorId} : {}), ...(p.confirmedAtUtc ? {confirmedAtUtc: p.confirmedAtUtc} : {})} : null;
-export function evaluateInnerRetraceV1({card = null, innerWaves = null, bars10m = [], evaluationTimeMs = null, store = null, updates = null} = {}) {
+export function evaluateInnerRetraceV1({card = null, innerWaves = null, bars10m = [], evaluationTimeMs = null, store = null, updates = null, anchorErrors = []} = {}) {
   const c = impulseContextFromCardV1(card);
   if (!c || c.dir !== 1) return null;
   const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
   const bars = closedTenMinuteBars(bars10m, now);
   const minSwing = fin(innerWaves?.minSwing) ? innerWaves.minSwing : Math.max(0.25, tick(MIN_SWING_RATIO * tick(MIN_SWING_RATIO * c.parentLength)));
   const own = card.innerOwnerAnchors ?? {}, zw = Array.isArray(innerWaves?.waves) ? innerWaves.waves : [];
-  const i1 = ownerPt(own.inner1High) ?? zigPt(zw[0]) ?? swingPivot(bars, c.start.ms, 1, c.start.price, minSwing);
+  const killLine = fin(card.killRule?.price) ? card.killRule.price : c.start.price;
+  // Hotfix 12/03 (live): an OWNER inner anchor always wins. A rejected owner inner anchor (file check or the checks
+  // below) is shown as ownerAnchorRejected and NO AUTO count is published in its place.
+  const rejected = (Array.isArray(anchorErrors) ? anchorErrors : []).filter(e => typeof e === "string" && /w5\.inner/.test(e)).map(e => ({reason: e}));
+  const o1 = ownerPt(own.inner1High), o2 = ownerPt(own.inner2Low), o3 = ownerPt(own.inner3High);
+  if (own.inner1High && !o1) rejected.push({anchorId: own.inner1High.anchorId ?? null, reason: "OWNER_INNER1_TIME_INVALID"});
+  if (o1 && !(o1.price > c.start.price && o1.ms > c.start.ms)) rejected.push({anchorId: o1.anchorId, reason: "OWNER_INNER1_NOT_ABOVE_AND_AFTER_W4_LOW"});
+  if (o2 && !(o1 && o2.price < o1.price && o2.price >= killLine && o2.ms > o1.ms)) rejected.push({anchorId: o2.anchorId, reason: "OWNER_INNER2_OUTSIDE_INNER1_OR_KILL_LINE"});
+  if (o3 && !(o2 && o1 && o3.price > o1.price && o3.ms > o2.ms)) rejected.push({anchorId: o3.anchorId, reason: "OWNER_INNER3_NOT_ABOVE_INNER1_AFTER_INNER2"});
+  if (rejected.length) return {schema: INNER_RETRACE_SCHEMA, degree: c.degree, wave: "W5", innerWave: null, status: "OWNER_ANCHOR_REJECTED",
+    label: `${String(c.degree ?? "").toUpperCase()} W5 inner retrace not published: owner inner anchor rejected (${rejected.map(r => r.reason).join(", ")}); no AUTO count replaces it`,
+    ownerAnchorRejected: rejected, levels: [], researchOnly: true, note: INNER_RETRACE_NOTE, noExecution: true, noPermissionCreated: true, notProbabilities: true};
+  // AUTO points must come after the previous point in time (and after the W4 extreme): an AUTO pivot at or before an owner
+  // point is never used for numbering.
+  const w4xMs = Number.isFinite(Date.parse(innerWaves?.w4Extreme?.barStartUtc)) ? Date.parse(innerWaves.w4Extreme.barStartUtc) : c.start.ms;
+  const autoAfter = (p, afterMs) => (p && p.ms > afterMs ? p : null);
+  const i1 = o1 ?? autoAfter(zigPt(zw[0]), w4xMs) ?? swingPivot(bars, w4xMs, 1, c.start.price, minSwing);
   if (!i1 || !(i1.price > c.start.price)) return null;
-  const i2 = ownerPt(own.inner2Low) ?? zigPt(zw[1]);
-  // An AUTO inner 3 must go beyond the inner-1 high (impulse rule); a lower zigzag swing is not inner 3.
-  const zig3 = zigPt(zw[2]);
-  const i3 = i2 ? (ownerPt(own.inner3High) ?? (zig3 && zig3.price > i1.price ? zig3 : null) ?? (() => { const p = swingPivot(bars, i2.ms, 1, i2.price, minSwing); return p && p.price > i1.price ? p : null; })()) : null;
+  const autoI2 = autoAfter(zigPt(zw[1]), i1.ms);
+  const i2 = o2 ?? (autoI2 && autoI2.price < i1.price && autoI2.price >= killLine ? autoI2 : null);
+  // An AUTO inner 3 must go beyond the inner-1 high (impulse rule) and come after inner 2.
+  const zig3 = i2 ? autoAfter(zigPt(zw[2]), i2.ms) : null;
+  const i3 = i2 ? (o3 ?? (zig3 && zig3.price > i1.price ? zig3 : null) ?? (() => { const p = swingPivot(bars, i2.ms, 1, i2.price, minSwing); return p && p.price > i1.price ? p : null; })()) : null;
   const diagonal = card.waveStructure === "DIAGONAL";
   const n = i3 ? 4 : 2;
   const legStart = n === 4 ? i2 : {price: c.start.price, ms: c.start.ms, source: "OWNER"}, legEnd = n === 4 ? i3 : i1;
