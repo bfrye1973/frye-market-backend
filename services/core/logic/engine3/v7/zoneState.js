@@ -1,28 +1,20 @@
-// Engine 3 v7 — Part 3: ZONE STATE + ZONE MEMORY (spec §2.3, rules 4, 5, 6, 23).
-// Pure, never throws (the orchestrator catches).
+// Engine 3 v7 — Part 3: ZONE MEMORY (spec §2.3, rules 4, 8, 23; R2 Dec 2). Pure, never throws.
 //
-// Zone state from COMPLETED 5m bars (rule 4):
-//   BROKEN  a completed 5m bar whose whole body is beyond an edge.
-//   SWEPT   a completed 5m bar wicked beyond an edge and closed back inside.
-//   INTACT  otherwise.
-// Rule 5: while broken, the midline A++ against the break is off; a break-retest
-//   is allowed. Intact again = a completed 5m close back inside AND then a
-//   pullback to the broken edge from inside that holds on a completed 5m bar.
-// Rule 6: price that ran beyond an edge (a sweep, or a short excursion/break)
-//   and then closed back inside on a completed 5m bar = REJECTION of that push,
-//   never strength. Published as `rejection` (direction = the rejected push).
-// Rule 23 (zone memory): calls reset on leaving, zone history does not. For the
-//   session, every midline / edge test on completed 5m and 10m bars is kept:
-//   who won, how fast price arrived, volume. A per-level defense counter
-//   (rule 8 input) counts consecutive defended tests; a close through the level
-//   by the attackers (failed defense) resets it.
-// Rule 3 defense QUALITY (R1, research hypothesis): confidence rises over defended
-//   tests 1 -> 3; from test 4 it stays (bounces stay strong) or falls one step per
-//   test that shows weakening: SHRINKING_BOUNCE (move away from the test extreme
-//   smaller than the last one), LOWER_HIGHS_PRESSING (buyers' bounce highs lower;
-//   mirror: sellers' bounce lows higher), DEEPER_PENETRATION; a clearly bigger bounce
-//   (BIGGER_BOUNCE) or shallower attacker probes (SHALLOWER_PROBES) offset them. No decay by count. A
-//   close through resets; a reclaim needs fresh defense.
+// R2 (owner, "take that out"): there is NO zone state any more: no intact / swept / broken, no rule 5 retest,
+// no rule 6 rejected-push block. Leaving the zone + band is the visit (rule 2); losing the defended midline is
+// the midline bias below. A sweep (a completed 5m bar wicks beyond an edge and closes back inside) is kept only
+// as EVIDENCE for that edge's defenders (`lastSweep`), never as a state that blocks a call.
+// Rule 23 (zone memory): calls reset on leaving, zone history does not. For the session, every midline / edge
+//   test on completed 5m and 10m bars is kept (who won, speed, volume). A per-level defense counter (rule 8)
+//   counts consecutive defended tests; a close THROUGH the level beyond the hold band resets it.
+// R2 hold band: a close within `midlineHoldBandPts` of a level (or AT it) is a HOLD for the side that has been
+//   defending it (this timeframe, else the 10m setup timeframe), never a win for the other side.
+// R2 midline bias (owner principle, setup timeframe 10m): once one side has defended the midline 3+ times this
+//   session, the bias is that side. It survives a single 10m close beyond the band; it ends (flips) only when a
+//   completed 10m bar closes beyond the band AND the next completed 10m bar holds there.
+// R2 contested: only when the OTHER side wins a recent 10m test decisively (close beyond the band) and the next
+//   10m bar holds it. 5m readings never make the midline two-sided.
+// Rule 3 defense QUALITY (R1, research hypothesis): see scoreTest.
 // Every completed bar is processed exactly once per zone (cursors).
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
@@ -55,11 +47,8 @@ function freshZone(g) {
   return {
     key: g.key, low: g.low, high: g.high, midline: g.midline, width: g.width,
     cursor5m: null, cursor10m: null,
-    status: "INTACT",
-    brk: null,            // { direction: UP|DOWN, edge, atMs, reclaimedAtMs }
-    lastSweep: null,      // { direction, edge, atMs, extreme }
-    rejection: null,      // { direction, edge, atMs, extreme, kind }
-    excursion: null,      // { direction, startedAtMs, extreme } beyond an edge, not yet resolved
+    lastSweep: null,      // { direction, edge, atMs, extreme, defenders } evidence only
+    bias: null,           // 10m midline bias { side, sinceMs, tests, pendingFlipMs, flippedAtMs }
     lastClose5m: null,
     tests: [],
     defense: {},          // `${tf}|${level}` -> { side: SELLERS|BUYERS, count, lastTestCloseMs, lastTestStartMs, resetAtMs }
@@ -127,12 +116,20 @@ function recordTests(z, tf, b, prev, config) {
     // A bar that opens exactly at the level is a new test only if it pokes through
     // by more than the touch tolerance (otherwise it is the same touch continuing).
     const atOpenOk = (beyond) => b.open !== L || beyond > tol;
+    // R2 hold band: a close within the band (or AT the level) is a HOLD for the side that has been defending
+    // the level (this timeframe; else the 10m setup timeframe; else the midline bias), never the other side's win.
+    // Sentinel #534 (3): the band is the MIDLINE's only; the edges keep the plain close rule.
+    const band = level === "MIDLINE" ? config.zoneState.midlineHoldBandPts : 0;
+    const setupD = z.defense[`${config.zoneState.midlineBiasTimeframe}|${level}`];
+    const defending = d.count > 0 ? d.side : setupD?.count > 0 ? setupD.side : level === "MIDLINE" ? z.bias?.side ?? null : null;
+    const inBand = Math.abs(b.close - L) <= band;
     let test = null;
     if (ref < L && b.open <= L && b.high >= L - tol && atOpenOk(b.high - L)) {
       // From below: a close AT or under the level holds for the sellers (it did not close through).
-      test = { fromSide: "BELOW", winner: b.close <= L ? "SELLERS" : "BUYERS", extreme: b.high };
+      // Sentinel #534 (1): in-band credit only for a test from the DEFENDERS' side (sellers defend from below).
+      test = { fromSide: "BELOW", winner: b.close <= L || (inBand && defending === "SELLERS") ? "SELLERS" : "BUYERS", extreme: b.high };
     } else if (ref > L && b.open >= L && b.low <= L + tol && atOpenOk(L - b.low)) {
-      test = { fromSide: "ABOVE", winner: b.close >= L ? "BUYERS" : "SELLERS", extreme: b.low };
+      test = { fromSide: "ABOVE", winner: b.close >= L || (inBand && defending === "BUYERS") ? "BUYERS" : "SELLERS", extreme: b.low };
     }
     if (test) {
       const defended = (test.fromSide === "BELOW" && test.winner === "SELLERS") || (test.fromSide === "ABOVE" && test.winner === "BUYERS");
@@ -143,9 +140,9 @@ function recordTests(z, tf, b, prev, config) {
         scoreTest(d, test, b, L, config);
       }
     }
-    // Failed defense: a completed close through the level by the attackers resets it.
-    if (d.side === "SELLERS" && b.close > L && d.count > 0) { d.count = 0; d.resetAtMs = b.closeTimeMs; d.quality = freshQuality(); }
-    if (d.side === "BUYERS" && b.close < L && d.count > 0) { d.count = 0; d.resetAtMs = b.closeTimeMs; d.quality = freshQuality(); }
+    // Failed defense: a completed close THROUGH the level beyond the hold band by the attackers resets it.
+    if (d.side === "SELLERS" && b.close > L + band && d.count > 0) { d.count = 0; d.resetAtMs = b.closeTimeMs; d.quality = freshQuality(); }
+    if (d.side === "BUYERS" && b.close < L - band && d.count > 0) { d.count = 0; d.resetAtMs = b.closeTimeMs; d.quality = freshQuality(); }
     z.defense[key] = d;
   }
   if (z.tests.length > config.zoneState.maxTestsPerZone) z.tests = z.tests.slice(-config.zoneState.maxTestsPerZone);
@@ -157,57 +154,31 @@ function pushStat(z, tf, b) {
   if (Number.isFinite(b.volume)) z.volumes[tf] = [...z.volumes[tf], b.volume].slice(-60);
 }
 
-// One completed 5m bar: break / sweep / rejection / rule 5 retest.
-function edgeEvents(z, b, prev, config) {
+// One completed 5m bar: sweep EVIDENCE only (R2: no broken / retest / rejected-push state).
+function edgeEvents(z, b) {
   const inside = (c) => c >= z.low && c <= z.high;
-  const bodyLo = Math.min(b.open, b.close), bodyHi = Math.max(b.open, b.close);
-  const minExc = config.zoneState.rejectionMinExcursionPctOfWidth * z.width;
-  // Track a push beyond an edge that started from inside (prior 5m close inside).
-  // Arriving from outside is an approach, not a push.
-  const fromInside = Boolean(prev) && inside(prev.close);
-  if (b.high > z.high && fromInside && z.excursion?.direction !== "UP") z.excursion = { direction: "UP", startedAtMs: b.startMs, extreme: b.high };
-  else if (b.low < z.low && fromInside && z.excursion?.direction !== "DOWN") z.excursion = { direction: "DOWN", startedAtMs: b.startMs, extreme: b.low };
-  if (z.excursion?.direction === "UP") z.excursion.extreme = Math.max(z.excursion.extreme, b.high);
-  if (z.excursion?.direction === "DOWN") z.excursion.extreme = Math.min(z.excursion.extreme, b.low);
+  if (!inside(b.close)) return;
+  if (b.high > z.high) z.lastSweep = { direction: "UP", edge: z.high, atMs: b.closeTimeMs, extreme: b.high, defenders: "SELLERS" };
+  if (b.low < z.low) z.lastSweep = { direction: "DOWN", edge: z.low, atMs: b.closeTimeMs, extreme: b.low, defenders: "BUYERS" };
+}
 
-  // A break leaves the zone: the previous completed 5m bar closed or opened
-  // inside it (an approach from outside, or a dip in and back out, is not a break).
-  const prevTouched = Boolean(prev) && (inside(prev.close) || inside(prev.open));
-  if (bodyLo > z.high && (prevTouched || z.brk?.direction === "UP")) {
-    if (z.brk?.direction !== "UP" || z.brk.reclaimedAtMs) z.brk = { direction: "UP", edge: z.high, atMs: b.closeTimeMs, reclaimedAtMs: null, awayAtMs: null };
-    z.status = "BROKEN";
-  } else if (bodyHi < z.low && (prevTouched || z.brk?.direction === "DOWN")) {
-    if (z.brk?.direction !== "DOWN" || z.brk.reclaimedAtMs) z.brk = { direction: "DOWN", edge: z.low, atMs: b.closeTimeMs, reclaimedAtMs: null, awayAtMs: null };
-    z.status = "BROKEN";
-  } else if (inside(b.close)) {
-    const tol = config.zoneState.retestTolPctOfWidth * z.width;
-    const away = (x) => (z.brk.direction === "DOWN" ? x.close >= z.low + tol : x.close <= z.high - tol);
-    if (z.brk && !z.brk.reclaimedAtMs) {
-      z.brk.reclaimedAtMs = b.closeTimeMs; // rule 5 part 1: closed back inside
-      if (away(b)) z.brk.awayAtMs = b.closeTimeMs;
-    } else if (z.brk && z.brk.reclaimedAtMs && !z.brk.awayAtMs) {
-      // A pullback needs price to have moved away from the edge first.
-      if (away(b)) z.brk.awayAtMs = b.closeTimeMs;
-    } else if (z.brk && z.brk.awayAtMs && b.closeTimeMs > z.brk.awayAtMs) {
-      // rule 5 part 2: a LATER pullback to the broken edge from inside that holds on a completed bar.
-      const held = z.brk.direction === "DOWN" ? b.low <= z.low + tol && b.close >= z.low : b.high >= z.high - tol && b.close <= z.high;
-      if (held) { z.brk = null; z.status = "INTACT"; }
-    }
-    // Rule 6: back inside after an excursion beyond an edge = rejection of that push.
-    const e = z.excursion;
-    if (e && b.closeTimeMs - e.startedAtMs <= config.zoneState.rejectionMaxExcursionMs) {
-      const beyond = e.direction === "UP" ? e.extreme - z.high : z.low - e.extreme;
-      const sameBar = e.startedAtMs === b.startMs;
-      if (beyond >= minExc || sameBar) {
-        z.rejection = { direction: e.direction, edge: e.direction === "UP" ? z.high : z.low, atMs: b.closeTimeMs, extreme: e.extreme, kind: sameBar ? "SWEEP" : "FAILED_EXCURSION" };
-      }
-      if (sameBar) { z.lastSweep = { direction: e.direction, edge: z.rejection?.edge ?? null, atMs: b.closeTimeMs, extreme: e.extreme }; if (z.status !== "BROKEN") z.status = "SWEPT"; }
-    }
-    if (e) z.excursion = null;
+// R2 10m midline bias + contested (setup timeframe), after the bar's tests are recorded.
+function updateBias(z, b, config) {
+  const c = config.zoneState, L = z.midline, band = c.midlineHoldBandPts;
+  const d = z.defense[`${c.midlineBiasTimeframe}|MIDLINE`];
+  let bias = z.bias;
+  if (!bias && d && d.count >= c.midlineBiasMinTests) bias = { side: d.side, sinceMs: b.closeTimeMs, pendingFlipMs: null, flippedAtMs: null };
+  if (bias) {
+    if (d?.side === bias.side) bias.tests = Math.max(bias.tests ?? 0, d.count);
+    const beyond = bias.side === "SELLERS" ? b.close > L + band : b.close < L - band;
+    if (bias.pendingFlipMs !== null) {
+      if (beyond) { // the next 10m bar holds beyond: the flip is confirmed, the bias ends
+        z.lastBiasFlip = { from: bias.side, atMs: b.closeTimeMs };
+        bias = null;
+      } else bias.pendingFlipMs = null; // back on the defenders' side: the close beyond did not hold
+    } else if (beyond) bias.pendingFlipMs = b.closeTimeMs;
   }
-  // A reclaimed break stays BROKEN until the rule 5 retest holds.
-  if (!z.brk && z.status === "BROKEN") z.status = "INTACT";
-  z.lastClose5m = b.close;
+  z.bias = bias;
 }
 
 export function updateZoneState({ prior = null, zone = null, bars5m = [], bars10m = [], now = null, config = ENGINE3_V7_CONFIG } = {}) {
@@ -237,6 +208,8 @@ export function updateZoneState({ prior = null, zone = null, bars5m = [], bars10
     z.tests = z.tests.filter((t) => t.tf !== "10m");
     for (const k of Object.keys(z.defense)) if (k.startsWith("10m|")) delete z.defense[k];
     z.cursor10m = null; z.ranges["10m"] = []; z.volumes["10m"] = []; z.first10mMs = null;
+    // Sentinel #534 (5): the bias is recomputed from the rebuilt 10m tests, never carried over.
+    z.bias = null; z.lastBiasFlip = null;
     z.reseeded10mAtMs = now;
   }
   for (const [tf, bars, cursorKey] of [["5m", bars5m, "cursor5m"], ["10m", bars10m, "cursor10m"]]) {
@@ -244,8 +217,9 @@ export function updateZoneState({ prior = null, zone = null, bars5m = [], bars10
     let prev = null;
     for (const b of done) {
       if (z[cursorKey] === null || b.closeTimeMs > z[cursorKey]) {
-        if (tf === "5m") edgeEvents(z, b, prev, config);
+        if (tf === "5m") edgeEvents(z, b);
         recordTests(z, tf, b, prev, config);
+        if (tf === config.zoneState.midlineBiasTimeframe) updateBias(z, b, config);
         pushStat(z, tf, b);
         z[cursorKey] = b.closeTimeMs;
         if (tf === "10m" && !Number.isFinite(z.first10mMs)) z.first10mMs = b.startMs;
@@ -259,11 +233,9 @@ export function updateZoneState({ prior = null, zone = null, bars5m = [], bars10
 export function zoneView(z) {
   if (!z) return null;
   return {
-    status: z.status,
-    zoneState: z.status.toLowerCase(),
-    brk: z.brk ? { ...z.brk } : null,
+    bias: z.bias ? { ...z.bias } : null,
+    lastBiasFlip: z.lastBiasFlip ? { ...z.lastBiasFlip } : null,
     lastSweep: z.lastSweep ? { ...z.lastSweep } : null,
-    rejection: z.rejection ? { ...z.rejection } : null,
     defense: structuredClone(z.defense),
     tests: z.tests,
     medianRange5m: median(z.ranges["5m"]),

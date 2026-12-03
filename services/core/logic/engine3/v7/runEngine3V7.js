@@ -136,7 +136,7 @@ function core(args) {
     fibTurn: fibSiren.state === "SIREN" ? { turnDirection: fibSiren.turnDirection, band: fibSiren.band } : null };
   const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, config });
   const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, price, now, config });
-  const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, config });
+  const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null, config });
   // A forming 1m bar is observation only (rule 18); never evidence.
   const formingRaw = (Array.isArray(args.bars1m) ? args.bars1m : []).map((b) => ({ s: toStartMs(b), o: toNum(b?.open), c: toNum(b?.close) }))
     .find((b) => b.s !== null && b.s <= now && now < b.s + MIN && b.o !== null && b.c !== null);
@@ -160,7 +160,8 @@ function core(args) {
     grade: d.grade ?? "none",
     entryOk: isCall && entry.entryOk ? "yes" : "no",
     path: d.path,
-    zoneState: zs.view?.zoneState ?? null,
+    // R2: no zone state any more (owner: "take that out"); the midline bias / contested read is published instead.
+    midlineBias: evidence.midline?.bias ?? null,
     heldCycles: d.heldCycles,
     fastFlip: isCall && d.fastFlip === true,
     watch: d.watch,
@@ -188,7 +189,7 @@ function core(args) {
       zone: g ? { low: g.low, high: g.high, midline: g.midline, band: g.band } : null, engine26Authorized: location.engine26Authorized, engine26WatchSide: location.engine26WatchSide },
     visit: { active: v.view.active, visitId: v.view.visitId, number: v.view.number, startedAt: v.view.startedAtMs ? new Date(v.view.startedAtMs).toISOString() : null,
       approachSide: v.view.approachSide, barsInVisit: v.view.barsInVisit, lastExit: v.view.lastExit },
-    zone: zs.view ? { status: zs.view.status, brk: zs.view.brk, rejection: zs.view.rejection, lastSweep: zs.view.lastSweep, defense: zs.view.defense, memory: memorySummary(zs.view) } : null,
+    zone: zs.view ? { bias: zs.view.bias, lastBiasFlip: zs.view.lastBiasFlip, lastSweep: zs.view.lastSweep, defense: zs.view.defense, memory: memorySummary(zs.view) } : null,
     warnings,
     evidence: { arrival: evidence.arrival, chop: evidence.chop, blocks: evidence.blocks, rule19: evidence.rule19, midline: evidence.midline ?? null,
       ladder: evidence.ladder ? Object.fromEntries(["1m", "5m", "10m"].map((tf) => [tf, slimLadder(evidence.ladder[tf])])) : null,

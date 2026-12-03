@@ -2,7 +2,7 @@
 // (the orchestrator catches). One visit = one stay of price at ONE zone while
 // the Engine 26 location alarm is on (zone or 15% band, 10m wicks count).
 //
-// - Rule 2: alarm off (out of zone and band) ends the visit at once. Every call
+// - Rule 2: price out of zone and band (live as-of price, R2) ends the visit at once. Every call
 //   resets with it (the decision state is keyed by visitId); nothing is held.
 // - Rule 3: a return is a NEW visit; no direction on the first completed bar back.
 // - Visit start = start of the first completed 1m bar that touched the zone or
@@ -50,7 +50,10 @@ export function trackVisit({ prior = null, location = null, bars1m = [], now = n
   }
   if (fresh.length > config.input.maxNewBarsPerCycle) { fresh = fresh.slice(-config.input.maxNewBarsPerCycle); reasonCodes.push("NEW_BARS_TRUNCATED_TO_BOUND"); }
 
-  const alarmOn = location.alarm === "AT_ZONE" || location.alarm === "NEAR_ZONE";
+  // R2 (owner Dec 2): a visit lives on the LIVE price. A stale completed-10m wick alarm can no longer keep a
+  // visit alive for hours: the visit ends as soon as the as-of price is outside the zone + band and starts only
+  // while it is inside (unknown price = no change).
+  const alarmOn = (location.alarm === "AT_ZONE" || location.alarm === "NEAR_ZONE") && location.priceInZoneOrBand === true;
   let startBar = null, approachAtStart = null;
   for (const b of fresh) {
     if (s.active && b.startMs - s.active.lastBarCloseMs > config.visit.sessionGapMs) { endVisit(s, s.active.lastBarCloseMs, "SESSION_GAP"); reasonCodes.push("VISIT_ENDED_SESSION_GAP"); }
@@ -67,7 +70,12 @@ export function trackVisit({ prior = null, location = null, bars1m = [], now = n
   if (s.active && s.lastBarCloseMs !== null && now - s.lastBarCloseMs > config.visit.sessionGapMs) { endVisit(s, s.lastBarCloseMs, "SESSION_GAP"); reasonCodes.push("VISIT_ENDED_SESSION_GAP"); }
 
   // UNKNOWN (no as-of price) changes nothing: no start, no end.
-  if (s.active && location.alarm === "NONE") {
+  // Ends on the live price, confirmed by the last N completed 1m closes also outside (a one- or two-minute poke
+  // past the band edge is not leaving; Nov 30 08:38-08:48 real bars).
+  const outsideBand = (c) => c < g.low - g.band || c > g.high + g.band;
+  const tail = all.slice(-config.visit.exitConfirmBars1m);
+  const leftConfirmed = location.priceInZoneOrBand === false && tail.every((b) => outsideBand(b.close));
+  if (s.active && (location.alarm === "NONE" || leftConfirmed)) {
     endVisit(s, now, "LEFT_ZONE_AND_BAND");
     reasonCodes.push("VISIT_ENDED_LEFT_ZONE_AND_BAND");
   }
@@ -87,7 +95,9 @@ export function trackVisit({ prior = null, location = null, bars1m = [], now = n
   }
   // Outside a visit the approach-side memory keeps following completed closes.
   if (!s.active) for (const b of fresh) { const o = sideOutside(b.close, g); if (o) s.lastOutsideSide = o; }
-  return { state: s, view: viewOf(s, all, now, fresh.length, fresh.at(-1)?.closeTimeMs ?? null, reasonCodes, config) };
+  const view = viewOf(s, all, now, fresh.length, fresh.at(-1)?.closeTimeMs ?? null, reasonCodes, config);
+  view.outsideUnconfirmed = Boolean(s.active) && location.priceInZoneOrBand === false; // poke past the band: entry blocked, call kept
+  return { state: s, view };
 }
 
 function viewOf(s, bars, now, newBars, newBarCloseMs, reasonCodes, config) {
