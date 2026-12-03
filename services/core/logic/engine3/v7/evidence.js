@@ -31,11 +31,10 @@ import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 import { inZoneOrApproachBand } from "./zoneBuffer.js";
 import { readStructure, readLadder } from "./structure.js";
 import { waveEndUsableForGrade } from "./decision.js";
+import { episodeBars, heldBreakLong, midlineOwnerLong, sweepMidlineHoldLong, fibReclaimLong, flipBar, flipG } from "./midlineR4.js";
 
 const round = (x) => (Number.isFinite(x) ? Math.round(x * 1e6) / 1e6 : null);
 const SIDE = { LONG: "BUYERS", SHORT: "SELLERS" };
-const flipBar = (b) => ({ ...b, open: -b.open, high: -b.low, low: -b.high, close: -b.close });
-const flipG = (g) => ({ ...g, low: -g.high, high: -g.low, midline: -g.midline });
 const flipSide = (s) => (s === "ABOVE" ? "BELOW" : s === "BELOW" ? "ABOVE" : s);
 const range = (b) => b.high - b.low;
 const closeLoc = (b) => (range(b) > 0 ? (b.close - b.low) / range(b) : 0);
@@ -270,7 +269,7 @@ function finalize(dir, c, extra = {}) {
 
 export function buildEvidence({
   g = null, visit = null, zone = null, bars1m = [], bars5m = [], bars10m = [], price = null, now = null,
-  engine22 = null, frozen = null, config = ENGINE3_V7_CONFIG,
+  engine22 = null, frozen = null, fibSiren = null, config = ENGINE3_V7_CONFIG,
 } = {}) {
   const cfg = config.evidence, zc = config.zoneState;
   const empty = { candidates: { LONG: [], SHORT: [] }, ledger: [], arrival: { speed: "UNKNOWN" }, chop: { chop: false }, rule19: { LONG: null, SHORT: null }, blocks: {}, latestBarCloseMs: null,
@@ -282,7 +281,7 @@ export function buildEvidence({
   // cannot lose them mid-visit. R2: the ARRIVAL is per approach, never frozen from the visit start: it is
   // classified for the latest approach into the zone + band (after the last completed 1m close outside it) and
   // stops counting `arrivalMaxAgeMs` after that approach started.
-  const fz = frozen?.visitId === visit.visitId ? frozen : { visitId: visit.visitId, atr1: null, atr5: null, arrival: null, controlDeveloped: null, pathB: null, pathBSeenMs: null };
+  const fz = frozen?.visitId === visit.visitId ? frozen : { visitId: visit.visitId, atr1: null, atr5: null, arrival: null, controlDeveloped: null, pathB: null, pathBSeenMs: null, siren: null };
   const atr1 = fz.atr1 ?? atrBefore(bars1m, visit.startedAtMs, cfg.atrPeriod);
   const atr5 = fz.atr5 ?? atrBefore(bars5m, visit.startedAtMs, cfg.atrPeriod);
   // Owner §8: the buffer is on the visit's approach (buffer) side only; a close beyond the far edge is outside.
@@ -295,7 +294,43 @@ export function buildEvidence({
   const kept = fz.arrival?.approachKey === approachKey ? fz.arrival : null;
   let arrival = kept ?? { ...arrivalOf(bars1m, { ...visit, startedAtMs: approachStartMs, approachSide, zoneWidth: g.width }, atr1, cfg), approachKey, approachStartMs, approachSide };
   const arrivalExpired = now - approachStartMs > cfg.arrivalMaxAgeMs;
-  const frozenNext = { visitId: visit.visitId, atr1, atr5, arrival: kept ?? (arrivalDone ? arrival : null), controlDeveloped: { ...(fz.controlDeveloped ?? {}) }, pathB: { ...(fz.pathB ?? {}) }, pathBSeenMs: { ...(fz.pathBSeenMs ?? {}) } };
+  const frozenNext = { visitId: visit.visitId, atr1, atr5, arrival: kept ?? (arrivalDone ? arrival : null), controlDeveloped: { ...(fz.controlDeveloped ?? {}) }, pathB: { ...(fz.pathB ?? {}) }, pathBSeenMs: { ...(fz.pathBSeenMs ?? {}) },
+    siren: fz.siren ?? null };
+  // R4 rules 4 / 5: the fib siren is latched per visit while it is SIREN ("is or was SIREN in this visit");
+  // the latest SIREN band is kept. Heads-up input only, computed causally before this part.
+  if (fibSiren?.state === "SIREN" && (fibSiren.turnDirection === "LONG" || fibSiren.turnDirection === "SHORT") && Number.isFinite(fibSiren.band?.low) && Number.isFinite(fibSiren.band?.high)) {
+    const same = frozenNext.siren?.turn === fibSiren.turnDirection;
+    frozenNext.siren = { turn: fibSiren.turnDirection, low: fibSiren.band.low, high: fibSiren.band.high,
+      firstAtMs: same ? frozenNext.siren.firstAtMs : now, lastAtMs: now };
+  }
+  // R4 zone episode (completed bars; a late visit start still sees the sweep / break that began the story).
+  const r4 = config.r4;
+  const ep = episodeBars({ g, visit, bars5m, bars10m, now, config });
+  const all10 = bars10m.filter((b) => b.closeTimeMs <= now);
+  const hbL = heldBreakLong({ e10: ep.e10, all10, g, now, config });
+  const hbS = heldBreakLong({ e10: ep.e10.map(flipBar), all10: all10.map(flipBar), g: flipG(g), now, config });
+  // 5m midline crosses beyond the hold band in the last midlineChopWindow5mBars completed in-visit 5m bars up to `toMs`.
+  const crossesUpTo = (toMs, fromMs = -Infinity) => {
+    let n = 0, prev = 0;
+    for (const b of v5.filter((x) => x.closeTimeMs <= toMs && x.closeTimeMs > fromMs).slice(-cfg.midlineChopWindow5mBars)) {
+      const sd = b.close > g.midline + zc.midlineHoldBandPts ? 1 : b.close < g.midline - zc.midlineHoldBandPts ? -1 : 0;
+      if (sd !== 0 && prev !== 0 && sd !== prev) n++;
+      if (sd !== 0) prev = sd;
+    }
+    return n;
+  };
+  // A held break that came out of an already established 5m midline chop (rule 10 at its confirming 10m close) is
+  // not a break of the midline but more of the same two-way trade: it is published (inChop) but gives no call, no
+  // chop reset and no 10m-only cancel rule (Builder interpretation: swing chop, Sentinel #519-1 fixture).
+  const usable = (x) => (x ? { ...x, inChop: crossesUpTo(x.confirmCloseMs) >= cfg.midlineChopCrosses5m } : null);
+  const hbAll = { LONG: usable(hbL), SHORT: usable(hbS) };
+  const heldBreak = { LONG: r4.midline10mBreakHeldEnabled && hbAll.LONG && !hbAll.LONG.inChop ? hbAll.LONG : null,
+    SHORT: r4.midline10mBreakHeldEnabled && hbAll.SHORT && !hbAll.SHORT.inChop ? hbAll.SHORT : null };
+  const latestBreakConfirmMs = Math.max(-Infinity, ...[heldBreak.LONG, heldBreak.SHORT].filter(Boolean).map((x) => x.confirmCloseMs));
+  const owner = !r4.midlineOwnerBeatsEdge ? { LONG: null, SHORT: null } : {
+    LONG: midlineOwnerLong({ e5: ep.e5, e10: ep.e10, g, price, ownBreak: heldBreak.LONG, opposingBreak: heldBreak.SHORT, config }),
+    SHORT: midlineOwnerLong({ e5: ep.e5.map(flipBar), e10: ep.e10.map(flipBar), g: flipG(g), price: Number.isFinite(price) ? -price : null, ownBreak: heldBreak.SHORT, opposingBreak: heldBreak.LONG, config }),
+  };
   if (arrivalExpired) arrival = { ...arrival, speed: arrival.speed === "FAST" ? "FAST_EXPIRED" : arrival.speed };
   // Chop never reads Engine 22 (R1: Engine 22 is grade only; `engine22` is not used in this part).
   const chop = chopOf(v1, v5, atr1, g, zone?.medianRange5m ?? null, cfg);
@@ -311,16 +346,16 @@ export function buildEvidence({
   // Rule 10 midline chop (R2, NOT "contested"): completed in-visit 5m closes crossing the midline BEYOND the hold
   // band 3+ times in the last midlineChopWindow5mBars (12) bars = two-way trade AT the midline: no fresh qualification of any path (held calls
   // are not cancelled by it). Closes within the band never count (owner: they are holds).
-  let crosses = 0, prevSide = 0;
-  for (const b of v5.slice(-cfg.midlineChopWindow5mBars)) {
-    const sd = b.close > g.midline + zc.midlineHoldBandPts ? 1 : b.close < g.midline - zc.midlineHoldBandPts ? -1 : 0;
-    if (sd !== 0 && prevSide !== 0 && sd !== prevSide) crosses++;
-    if (sd !== 0) prevSide = sd;
-  }
+  // R4 rule 3: the count restarts after the latest held 10m break (5m bars closing after its confirming 10m bar).
+  const crosses = crossesUpTo(now, r4.heldBreakResetsMidlineChop && Number.isFinite(latestBreakConfirmMs) ? latestBreakConfirmMs : -Infinity);
   const midlineChop = crosses >= cfg.midlineChopCrosses5m;
   const midline = { chop5m: midlineChop, crosses5m: crosses, bias: bias ? { side: bias.side, direction: biasDir, sinceMs: bias.sinceMs, tests: bias.tests ?? null, flipPending: bias.pendingFlipMs !== null } : null,
     lastFlip: flip, contested: !bias && Boolean(flip) && now - flip.atMs <= zc.midlineContestedWindowMs,
-    forbidden: biasDir ? (biasDir === "SHORT" ? "LONG" : "SHORT") : null };
+    forbidden: biasDir ? (biasDir === "SHORT" ? "LONG" : "SHORT") : null,
+    // R4: held 10m breaks (rule 1/2), chop reset point (rule 3), midline owner (rule 6), episode start.
+    heldBreak, heldBreakInChop: { LONG: hbAll.LONG?.inChop ? hbAll.LONG : null, SHORT: hbAll.SHORT?.inChop ? hbAll.SHORT : null }, chopResetAfterMs: r4.heldBreakResetsMidlineChop && Number.isFinite(latestBreakConfirmMs) ? latestBreakConfirmMs : null,
+    owner: { LONG: owner.LONG ? { side: "BUYERS", ...owner.LONG } : null, SHORT: owner.SHORT ? { side: "SELLERS", ...owner.SHORT } : null },
+    episodeStartMs: ep.startMs };
   // Latched per visit while the latest close stays beyond the midline (inside the zone).
   const lastC = v1.at(-1)?.close;
   const beyond = { LONG: lastC > g.midline && lastC <= g.high, SHORT: lastC < g.midline && lastC >= g.low };
@@ -338,8 +373,8 @@ export function buildEvidence({
   const l5 = ladder["5m"];
   const overlapGate = l5.pairs >= 2 && l5.heavyOverlap && !l5.upProgress && !l5.downProgress;
   const blocks = {
-    LONG: { chop: chop.chop, midlineChop, twoSided: midline.contested || midlineChop || (overlapGate && !bo.LONG), balanceBreakout: bo.LONG, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, forbiddenByMidlineBias: midline.forbidden === "LONG" },
-    SHORT: { chop: chop.chop, midlineChop, twoSided: midline.contested || midlineChop || (overlapGate && !bo.SHORT), balanceBreakout: bo.SHORT, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, forbiddenByMidlineBias: midline.forbidden === "SHORT" },
+    LONG: { chop: chop.chop, midlineChop, twoSided: midline.contested || midlineChop || (overlapGate && !bo.LONG), balanceBreakout: bo.LONG, fastArrival: arrival.speed === "FAST" && arrival.direction === "UP", controlDeveloped: sustained.LONG, forbiddenByMidlineBias: midline.forbidden === "LONG", midlineOwnedByOtherSide: Boolean(owner.SHORT) },
+    SHORT: { chop: chop.chop, midlineChop, twoSided: midline.contested || midlineChop || (overlapGate && !bo.SHORT), balanceBreakout: bo.SHORT, fastArrival: arrival.speed === "FAST" && arrival.direction === "DOWN", controlDeveloped: sustained.SHORT, forbiddenByMidlineBias: midline.forbidden === "SHORT", midlineOwnedByOtherSide: Boolean(owner.LONG) },
   };
 
   const candidates = { LONG: [], SHORT: [] };
@@ -351,6 +386,35 @@ export function buildEvidence({
     const approach = L ? visit.approachSide : flipSide(visit.approachSide);
     const bl = blocks[dir];
     if (bl.forbiddenByMidlineBias) continue; // R2: the side that has not defended the midline gets nothing
+    // R4 rule 1 (§10.1): a held 10m break of the midline (standing) = this side's call. Like rule 2, a 5m / 1m poke back
+    // over the midline does not remove it (only a completed 10m close back across ends the break). Never blocked by
+    // chop / arrival / contested (the break IS the flip). The zone edge ahead is the first target (published; rule 17
+    // room is unchanged); once a completed 1m bar reaches it, the break gives no new call.
+    const hbD = heldBreak[dir];
+    const hold = zc.midlineHoldBandPts;
+    // The first target (the zone edge ahead) reached by a completed 1m bar since `sinceMs`: that story's call is done
+    // (a call already held stays; no new call from the same break / sweep after its target).
+    const targetHit = (sinceMs) => bars1m.some((b) => b.closeTimeMs > sinceMs && b.closeTimeMs <= now && (L ? b.high >= g.high : b.low <= g.low));
+    if (hbD?.standing && !targetHit(hbD.confirmCloseMs)) {
+      const f = [{ family: "MIDLINE_10M_BREAK", tf: "10m", barCloseMs: hbD.breakCloseMs }, { family: "MIDLINE_10M_BREAK_HOLD", tf: "10m", barCloseMs: hbD.confirmCloseMs }];
+      if (hbD.lastHoldCloseMs > hbD.confirmCloseMs) f.push({ family: "MIDLINE_10M_BREAK_STANDING", tf: "10m", barCloseMs: hbD.lastHoldCloseMs });
+      candidates[dir].push(finalize(dir, { path: "C", subtype: "MIDLINE_10M_BREAK_HELD", tf: "10m", level: "MIDLINE", anchor: L ? g.midline : -g.midline, facts: f },
+        { firstTarget: L ? g.high : g.low, heldBreak: { breakCloseMs: hbD.breakCloseMs, confirmCloseMs: hbD.confirmCloseMs } }));
+    }
+    // R4 rule 7 (§4): edge sweep closing back inside, then the first midline pullback that holds from this side, then
+    // the 2nd candle. Reads the zone episode (late visit start safe). Not blocked by arrival / contested; midline chop
+    // (after the rule 3 reset) blocks it like the other midline paths.
+    if (r4.sweepMidlineHoldEnabled && !midlineChop) {
+      const sm = sweepMidlineHoldLong({ e5: fb(ep.e5), e10: fb(ep.e10), g: gv, config });
+      if (sm && !targetHit(sm.latestCloseMs) && Number.isFinite(price) && (L ? price >= g.midline - hold : price <= g.midline + hold)) candidates[dir].push(finalize(dir, sm, { firstTarget: L ? g.high : g.low }));
+    }
+    // R4 rule 5: fib-band reclaim GO (siren SIREN now or earlier this visit, turn = this direction).
+    const sr = frozenNext.siren;
+    if (r4.fibBandReclaimEnabled && sr?.turn === dir) {
+      const band = L ? { low: sr.low, high: sr.high } : { low: -sr.high, high: -sr.low };
+      const fr = fibReclaimLong({ v5: fb(v5), g: gv, band, sinceMs: sr.firstAtMs, price: Number.isFinite(price) ? (L ? price : -price) : null, config });
+      if (fr) candidates[dir].push(finalize(dir, fr, { fibBand: { low: sr.low, high: sr.high } }));
+    }
     const abBlocked = bl.chop || bl.twoSided || (bl.fastArrival && !bl.controlDeveloped);
     // Repeated-defense lookup for this side (from zone memory, rule 8).
     const defenseAt = (level, sinceMs = null) => {
@@ -460,6 +524,18 @@ export function buildEvidence({
     }
   }
 
+  // R4 rule 6: while the other side holds the midline (price beyond it, every pullback into the midline band held),
+  // this side's defense of the far edge (sellers at the TOP while buyers hold; buyers at the BOTTOM while sellers
+  // hold) is the owner's TARGET: it is not evidence for this side, so it can neither call nor cancel / conflict
+  // with the owner's evidence. It counts again once the midline is lost.
+  for (const dir of ["LONG", "SHORT"]) {
+    if (!blocks[dir].midlineOwnedByOtherSide) continue;
+    const edge = dir === "SHORT" ? "TOP" : "BOTTOM";
+    const before = candidates[dir].length;
+    candidates[dir] = candidates[dir].filter((c) => c.level !== edge);
+    blocks[dir].farEdgeDefenseIsTarget = before !== candidates[dir].length;
+  }
+
   const ledger = new Map();
   for (const dir of ["LONG", "SHORT"]) for (const c of candidates[dir]) for (const f of c.facts) {
     if (!ledger.has(f.id)) ledger.set(f.id, { id: f.id, family: f.family, direction: f.direction, tf: f.tf, barCloseMs: f.barCloseMs, usedBy: [c.subtype] });
@@ -469,7 +545,7 @@ export function buildEvidence({
     candidates,
     ledger: [...ledger.values()].sort((a, b) => a.barCloseMs - b.barCloseMs || a.id.localeCompare(b.id)),
     arrival, chop, rule19, blocks, ladder, observedControl: ladder.observedControl, midline,
-    atr1m: atr1, atr5m: atr5, frozen: frozenNext,
+    atr1m: atr1, atr5m: atr5, frozen: frozenNext, fibSirenLatch: frozenNext.siren,
     visitBars: { "1m": v1.length, "5m": v5.length, "10m": v10.length },
     latestBarCloseMs: v1.length ? v1.at(-1).closeTimeMs : null,
   };

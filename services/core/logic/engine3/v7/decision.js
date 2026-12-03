@@ -248,7 +248,7 @@ function midlineSirenFilter(zone, visit, dir, tf, now, c, contested = false) {
   return c.sirenSuppressTwoSidedMidline && contested ? "TWO_SIDED_MIDLINE" : null;
 }
 
-function watchOf({ zone, visit, e22, g, held, config, now, contested = false }) {
+function watchOf({ zone, visit, e22, g, held, config, now, contested = false, owner = null }) {
   if (!visit?.active || !zone) return { state: "NONE" };
   const c = config.decision;
   let best = null;
@@ -271,9 +271,13 @@ function watchOf({ zone, visit, e22, g, held, config, now, contested = false }) 
   const levelPrice = best.level === "MIDLINE" ? g.midline : best.level === "TOP" ? g.high : g.low;
   const memory = [memoryLine(zone, best.level, best.dir === "LONG" ? "BUYERS" : "SELLERS", best.tf)];
   if (wave) memory.push(`Engine 22 wave ${e22.waveEnd.wave ?? ""} end at ${e22.waveEnd.price}`);
+  // R4 rule 6: the far-edge defense while the other side holds the midline is that side's TARGET, not a signal.
+  const ownerSide = best.dir === "SHORT" && best.level === "TOP" ? owner?.LONG : best.dir === "LONG" && best.level === "BOTTOM" ? owner?.SHORT : null;
+  if (ownerSide) memory.push(`${best.dir === "SHORT" ? "buyers" : "sellers"} hold the midline: this edge is their target, not ${best.dir} evidence (R4 rule 6)`);
   return {
     state: `${best.dir}_FORMING`, strength, side: best.dir, level: best.level, levelPrice, timeframe: best.tf, tests: best.count,
     defenseConfidence: confidence, defenseState: best.quality?.state ?? null, ...(suppressed.length ? { suppressed } : {}),
+    ...(ownerSide ? { targetOfMidlineOwner: ownerSide.side ?? (best.dir === "SHORT" ? "BUYERS" : "SELLERS"), notEvidence: true } : {}),
     memory: memory.filter(Boolean).join("; "),
     text: `${best.dir} forming at ${levelPrice}: ${memory.filter(Boolean).join("; ")}`,
     notACall: true,
@@ -287,7 +291,11 @@ function freshState(visitId) {
     pending: null, cancelledAtBarCloseMs: null, cancelledDir: null, cancelReason: null, exitAtMs: null, reentryAtMs: null, lastHeldView: null, lastBarCloseMs: null, calls: 0, evidenceIds: [], weakening: [] };
 }
 
-const pick = (list, prec) => [...list].sort((a, b) => prec.indexOf(a.path) - prec.indexOf(b.path) || b.latestEvidenceCloseMs - a.latestEvidenceCloseMs)[0];
+// R4: the held 10m midline break (rule 1) is the background call: any other qualified path of the same direction
+// tags the signal first (the reaction that is happening now), the break tags it only when it stands alone.
+const BACKGROUND = new Set(["MIDLINE_10M_BREAK_HELD"]);
+const pick = (list, prec) => [...list].sort((a, b) => (BACKGROUND.has(a.subtype) ? 1 : 0) - (BACKGROUND.has(b.subtype) ? 1 : 0) ||
+  prec.indexOf(a.path) - prec.indexOf(b.path) || b.latestEvidenceCloseMs - a.latestEvidenceCloseMs)[0];
 
 export function decide({
   prior = null, visit = null, location = null, zone = null, evidence = null, engine22 = null, engine18 = null,
@@ -374,38 +382,57 @@ export function decide({
   if (s.held) {
     const D = s.held, mid = g.midline, est = s.establishedBarCloseMs;
     const cancels = [];
-    // Rule 20a: completed close back across the midline against the call.
-    let tradeSeen = D === "LONG" ? s.establishedPrice >= mid : s.establishedPrice <= mid;
-    for (const b of bars5m) {
-      if (b.closeTimeMs <= est || b.closeTimeMs > now) continue;
-      // R2 hold band: a close within the band (or AT the midline) is a hold, never a close back across.
-      const hb = config.zoneState.midlineHoldBandPts;
-      const onTrade = D === "LONG" ? b.close > mid : b.close < mid;
-      const against = D === "LONG" ? b.close < mid - hb : b.close > mid + hb;
-      if (onTrade) tradeSeen = true;
-      else if (against && tradeSeen) { cancels.push("CLOSE_BACK_ACROSS_MIDLINE_RULE20"); break; }
-    }
-    // Rule 20 (interpretation, see README): a completed 5m close beyond the
-    // call's reaction anchor (the pivot extreme) means the reaction failed.
-    if (Number.isFinite(s.anchor) && bars5m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close < s.anchor : b.close > s.anchor))) cancels.push("REACTION_ANCHOR_BROKEN_RULE20");
-    // Failed balance breakout (Sentinel #519 re-review 3): a call made on a breakout from a tight box is
-    // invalidated by a completed 1m close back into the box.
-    const bx = s.breakoutBox;
-    if (bx && bars1m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close <= bx.boxHigh : b.close >= bx.boxLow))) cancels.push("FAILED_BREAKOUT_BACK_IN_BOX_RULE7");
-    // R3 rule 1 (owner): a call made while price pushed toward a midline nobody had tested this visit drops to
-    // NEUTRAL on the FIRST completed-bar rejection there (a 5m / 10m midline test defended by the other side),
-    // unless a 10m close beyond the midline band held first (the next 10m bar also beyond): then it is kept.
-    // Sentinel #536 finding 3: when both first appear in the same cycle, the EARLIER bar wins (by bar close
-    // time, not check order). The hold counts from the close of the 10m bar that confirms it; a tie = rejection.
-    if (s.untestedMidline) {
-      const hb = config.zoneState.midlineHoldBandPts;
-      const beyond = (b) => (D === "LONG" ? b.close > mid + hb : b.close < mid - hb);
-      const tens = (ctx.bars10m ?? []).filter((b) => b.closeTimeMs > est && b.closeTimeMs <= now);
-      const heldIdx = tens.findIndex((b, i) => beyond(b) && tens[i + 1] && beyond(tens[i + 1]));
-      const heldAtMs = heldIdx >= 0 ? tens[heldIdx + 1].closeTimeMs : Infinity;
-      const rejAtMs = Math.min(Infinity, ...(zone?.tests ?? []).filter((t) => t.level === "MIDLINE" && t.defended && t.winner === SIDE[OPP[D]] && t.barCloseMs > est && t.barCloseMs <= now).map((t) => t.barCloseMs));
-      if (rejAtMs <= heldAtMs && Number.isFinite(rejAtMs)) cancels.push("FIRST_MIDLINE_REJECTION_R3");
-      else if (Number.isFinite(heldAtMs)) s.untestedMidline = false;
+    // R4 rule 2 (owner §10.1): while a held 10m midline break on the call's side STANDS, the midline decides on 10m
+    // closes only: a completed 10m close back across the midline band cancels the call; the 5m-close checks (rule
+    // 20a close back across, reaction anchor / fib floor, R3 untested-midline rejection) and the 1m box check are not
+    // used. Genuine opposing control (rule 7) and rule 19 still cancel (Builder interpretation, see README R4).
+    const hbD = evidence?.midline?.heldBreak?.[D] ?? null;
+    const tenOnly = config.r4.heldBreakTenMinuteCancelOnly && hbD?.standing === true;
+    if (config.r4.heldBreakTenMinuteCancelOnly && hbD && !hbD.standing && hbD.endedAtMs > est && hbD.endedAtMs <= now) cancels.push("MIDLINE_10M_CLOSE_BACK_ACROSS_R4");
+    if (tenOnly) codes.push("HELD_10M_BREAK_STANDS_10M_CANCEL_ONLY_R4");
+    // R4 rule 4: a call in the fib-siren turn direction (siren SIREN now or earlier this visit) is not cancelled by
+    // its reaction anchor (nor by a 5m control read alone, below); a completed 5m close beyond the band floor (LONG) /
+    // ceiling (SHORT) cancels it.
+    const sr = evidence?.fibSirenLatch ?? null;
+    const sirenGuard = config.r4.fibSirenAnchorGuard && sr?.turn === D && Number.isFinite(sr.low) && Number.isFinite(sr.high);
+    const floor = sirenGuard ? (D === "LONG" ? sr.low - config.r4.fibBandFloorTolPts : sr.high + config.r4.fibBandFloorTolPts) : null;
+    if (!tenOnly) {
+      // Rule 20a: completed close back across the midline against the call.
+      let tradeSeen = D === "LONG" ? s.establishedPrice >= mid : s.establishedPrice <= mid;
+      for (const b of bars5m) {
+        if (b.closeTimeMs <= est || b.closeTimeMs > now) continue;
+        // R2 hold band: a close within the band (or AT the midline) is a hold, never a close back across.
+        const hb = config.zoneState.midlineHoldBandPts;
+        const onTrade = D === "LONG" ? b.close > mid : b.close < mid;
+        const against = D === "LONG" ? b.close < mid - hb : b.close > mid + hb;
+        if (onTrade) tradeSeen = true;
+        else if (against && tradeSeen) { cancels.push("CLOSE_BACK_ACROSS_MIDLINE_RULE20"); break; }
+      }
+      // Rule 20 (interpretation, see README): a completed 5m close beyond the
+      // call's reaction anchor (the pivot extreme) means the reaction failed.
+      if (sirenGuard) {
+        if (bars5m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close < floor : b.close > floor))) cancels.push("FIB_BAND_FLOOR_BROKEN_RULE20_R4");
+        else if (Number.isFinite(s.anchor) && bars5m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close < s.anchor : b.close > s.anchor))) codes.push("ANCHOR_BREAK_INSIDE_FIB_SIREN_BAND_KEPT_R4");
+      } else if (Number.isFinite(s.anchor) && bars5m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close < s.anchor : b.close > s.anchor))) cancels.push("REACTION_ANCHOR_BROKEN_RULE20");
+      // Failed balance breakout (Sentinel #519 re-review 3): a call made on a breakout from a tight box is
+      // invalidated by a completed 1m close back into the box.
+      const bx = s.breakoutBox;
+      if (bx && bars1m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close <= bx.boxHigh : b.close >= bx.boxLow))) cancels.push("FAILED_BREAKOUT_BACK_IN_BOX_RULE7");
+      // R3 rule 1 (owner): a call made while price pushed toward a midline nobody had tested this visit drops to
+      // NEUTRAL on the FIRST completed-bar rejection there (a 5m / 10m midline test defended by the other side),
+      // unless a 10m close beyond the midline band held first (the next 10m bar also beyond): then it is kept.
+      // Sentinel #536 finding 3: when both first appear in the same cycle, the EARLIER bar wins (by bar close
+      // time, not check order). The hold counts from the close of the 10m bar that confirms it; a tie = rejection.
+      if (s.untestedMidline) {
+        const hb = config.zoneState.midlineHoldBandPts;
+        const beyond = (b) => (D === "LONG" ? b.close > mid + hb : b.close < mid - hb);
+        const tens = (ctx.bars10m ?? []).filter((b) => b.closeTimeMs > est && b.closeTimeMs <= now);
+        const heldIdx = tens.findIndex((b, i) => beyond(b) && tens[i + 1] && beyond(tens[i + 1]));
+        const heldAtMs = heldIdx >= 0 ? tens[heldIdx + 1].closeTimeMs : Infinity;
+        const rejAtMs = Math.min(Infinity, ...(zone?.tests ?? []).filter((t) => t.level === "MIDLINE" && t.defended && t.winner === SIDE[OPP[D]] && t.barCloseMs > est && t.barCloseMs <= now).map((t) => t.barCloseMs));
+        if (rejAtMs <= heldAtMs && Number.isFinite(rejAtMs)) cancels.push("FIRST_MIDLINE_REJECTION_R3");
+        else if (Number.isFinite(heldAtMs)) s.untestedMidline = false;
+      }
     }
     const r19 = evidence?.rule19?.[OPP[D]];
     if (r19 && r19.rejectionCloseMs > est) cancels.push("FAST_APPROACH_MIDLINE_REJECTION_RULE19");
@@ -417,12 +444,17 @@ export function decide({
     const oc = evidence?.observedControl;
     // An opposite defense of a zone EDGE (resistance / support on the way to target) is weakening unless the
     // observed 5m control has also flipped (Sentinel #519 finding 6). Midline / rule 19 reactions are renewed control.
-    const flipped = oc?.side === SIDE[OPP[D]] && oc.tf === "5m";
-    const midlineReaction = (x) => x.path === "C" && !["TOP", "BOTTOM"].includes(x.level) && !["EDGE_HOLD"].includes(x.subtype);
+    // R4 rule 4: inside a fib siren band in the call's turn direction only the band floor (or a path C reaction)
+    // ends the call: a 5m control read from the poke itself is not opposing control there.
+    const flipped = oc?.side === SIDE[OPP[D]] && oc.tf === "5m" && !sirenGuard;
+    // R4 rule 5: a fib-band reclaim of the edge is the owner's GO (renewed control), not an edge defense on the way.
+    const midlineReaction = (x) => x.path === "C" && ((!["TOP", "BOTTOM"].includes(x.level) && !["EDGE_HOLD"].includes(x.subtype)) || x.subtype === "FIB_BAND_RECLAIM");
     if (oppNew && (opp.some(midlineReaction) || flipped)) cancels.push("GENUINE_OPPOSING_CONTROL_RULE7");
     ctx.oppositeWithoutControl = oppNew && !cancels.includes("GENUINE_OPPOSING_CONTROL_RULE7");
     if (cancels.length) {
       why = cancels[0] === "FIRST_MIDLINE_REJECTION_R3" ? `${D} cancelled: first completed-bar rejection at an untested midline (R3 rule 1)`
+        : cancels[0] === "MIDLINE_10M_CLOSE_BACK_ACROSS_R4" ? `${D} cancelled: completed 10m close back across the midline band after the held 10m break (R4 rule 2)`
+        : cancels[0] === "FIB_BAND_FLOOR_BROKEN_RULE20_R4" ? `${D} cancelled: completed 5m close beyond the fib siren band ${D === "LONG" ? "floor" : "ceiling"} (R4 rule 4)`
         : `${D} cancelled: ${cancels[0].replace(/_RULE(\d+)$/, " (rule $1)").replace(/_/g, " ").toLowerCase()}`;
       Object.assign(s, { held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false, heldCycles: 0, pending: null,
         establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, cancelledAtBarCloseMs: latest, cancelledDir: D, cancelReason: cancels[0], evidenceIds: [], weakening: [], breakoutBox: null });
@@ -461,7 +493,9 @@ export function decide({
       const hb = config.zoneState.midlineHoldBandPts, mid = g.midline;
       const sideOf = (p) => (!Number.isFinite(p) ? 0 : p > mid + hb ? 1 : p < mid - hb ? -1 : 0);
       const want = d === "LONG" ? 1 : -1;
-      const crossedBack = s.pending?.dir === d && s.pending.midSide === want && sideOf(price) === -want;
+      // R4 rule 2: while a held 10m break on this side stands, a price poke back over the midline does not restart it.
+      const tenOnlyPending = config.r4.heldBreakTenMinuteCancelOnly && evidence?.midline?.heldBreak?.[d]?.standing === true;
+      const crossedBack = !tenOnlyPending && s.pending?.dir === d && s.pending.midSide === want && sideOf(price) === -want;
       s.pending = s.pending?.dir === d && !crossedBack ? { ...s.pending, cycles: s.pending.cycles + 1 } : { dir: d, cycles: 1, midSide: sideOf(price) };
       if (crossedBack) codes.push("CANDIDATE_CROSSED_MIDLINE_DURING_HOLD_RULE12");
       if (s.pending.cycles === 1) s.evidenceIds = [];
@@ -519,7 +553,7 @@ function finish(s, { direction, part, why, codes, unchanged = false, heldView = 
     ({ grade, conflicts, notes } = gradeFor(s, ctx));
     if (conflicts.length && ctx.config.decision.conflictAction === "WAIT") { dir = "WAIT"; part = "Decision"; why = `conflict (${conflicts.join(", ")}), WAIT (rule 14)`; }
   }
-  const watch = ctx ? watchOf({ zone: ctx.zone, visit: ctx.visit, e22: ctx.e22, g: ctx.g, held: dir === "LONG" || dir === "SHORT" ? dir : null, config: ctx.config, now: ctx.now, contested: ctx.evidence?.midline?.contested === true || ctx.evidence?.midline?.chop5m === true }) : { state: "NONE" };
+  const watch = ctx ? watchOf({ zone: ctx.zone, visit: ctx.visit, e22: ctx.e22, g: ctx.g, held: dir === "LONG" || dir === "SHORT" ? dir : null, config: ctx.config, now: ctx.now, contested: ctx.evidence?.midline?.contested === true || ctx.evidence?.midline?.chop5m === true, owner: ctx.evidence?.midline?.owner ?? null }) : { state: "NONE" };
   const isDir = dir === "LONG" || dir === "SHORT";
   const weakening = isDir ? ctx?.weakening ?? [] : [];
   const oc = ctx?.evidence?.observedControl ?? { side: "NONE", tf: null };

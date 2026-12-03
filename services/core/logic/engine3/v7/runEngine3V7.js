@@ -12,7 +12,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { ENGINE3_V7_CONFIG, ENGINE3_V7_VERSION } from "./engine3V7Config.js";
+import { ENGINE3_V7_CONFIG, ENGINE3_V7_VERSION, ENGINE3_V7_REVISION } from "./engine3V7Config.js";
 import { readLocation, readEngine18Context } from "./location.js";
 import { trackVisit } from "./visit.js";
 import { updateZoneState } from "./zoneState.js";
@@ -172,7 +172,7 @@ function core(args) {
   const killed = fibSiren.reason === "COUNT_KILLED_10M_CLOSE" || fibSiren.reason === "ENGINE22_COUNT_INVALID";
   const e22Grade = { ...engine22, ...(killed ? { trendDirection: null, waveDirection: null, expectedNextDirection: null } : {}),
     fibTurn: fibSiren.state === "SIREN" ? { turnDirection: fibSiren.turnDirection, band: fibSiren.band } : null };
-  const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, config });
+  const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, fibSiren, config });
   const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, bars10m, price, now, config });
   const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null, config });
   // A forming 1m bar is observation only (rule 18); never evidence.
@@ -192,7 +192,7 @@ function core(args) {
   const priceNotes = asOf.unchecked ? ["PRICE_FEED_UNCHECKED"] : [];
 
   const output = {
-    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, ...GUARANTEES, ok: true,
+    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, revision: ENGINE3_V7_REVISION, ...GUARANTEES, ok: true,
     evaluatedAt: new Date(now).toISOString(),
     session: sessionLabel(now),
     // spec §5 record
@@ -209,6 +209,8 @@ function core(args) {
     // detail for Zone Lab
     subtype: d.subtype,
     callAnchor: isCall ? d.anchor : null,
+    // R4: first target of a midline call (rule 1 / 7: the zone edge ahead). Informational; rule 17 room is unchanged.
+    firstTarget: isCall && ["MIDLINE_10M_BREAK_HELD", "SWEEP_MIDLINE_HOLD"].includes(d.subtype) && g ? (d.direction === "LONG" ? g.high : g.low) : null,
     // Frozen at the call: Engine 26 candidate, evidence (reaction) bar close + timeframe, publish time.
     call: isCall ? { candidateId: d.callCandidateId ?? null, evidenceBarCloseAt: Number.isFinite(d.callEvidenceCloseMs) ? new Date(d.callEvidenceCloseMs).toISOString() : null,
       evidenceTf: d.callEvidenceTf ?? null, publishedAt: Number.isFinite(d.establishedAtMs) ? new Date(d.establishedAtMs).toISOString() : null } : null,

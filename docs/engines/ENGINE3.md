@@ -128,5 +128,7 @@ Full text: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (§2 
 
 **Dec 2 — v7 R3 (owner rules, Builder, branch `engine3-v7-r3-20261202`, SHADOW):** momentum into an untested midline is allowed and drops to NEUTRAL on the first completed-bar rejection there; A++ GO = Engine 22 corrective-wave end at the midline + a confirmed rejection (first one, no 3 defences); without the wave end repeated defense = A. Spec rows 7b/7c; details in `v7/README.md` "R3".
 
+**Dec 3 — v7 R4 (owner midline rules §4 / §10, Builder, branch `engine3-v7-r4-20261203`).** Owner turned `ENGINE3_V7_LIVE_ENABLED` ON (PAPER) at 07:55 AZ Dec 3, so v7 now drives Engine 6 PAPER approvals; R4 merges only after Sentinel + Zone Lab replay + owner OK. Seven rules, each with a switch in `engine3V7Config.js : r4`: (1) held 10m midline break = call, (2) while it stands only a 10m close back across cancels, (3) midline-chop count restarts after it, (4) no anchor cancel inside a fib SIREN band (floor cancel only), (5) fib-band reclaim GO, (6) midline owner beats the far-edge defense, (7) sweep -> first held midline pullback -> 2nd candle. Fixes Dec 3 04:50 SHORT (1-3), Dec 2 C-low LONG (4-5), Dec 3 07:00 LONG (6-7). Details and open interpretations: `v7/README.md` "R4".
+
 ## Guardrails
 PAPER only · engines confirmation-only · no lookahead · no raw market data or secrets in the repo (it is public) · owner OK for every merge to `main` (auto-deploys), setting, cost and trading-rule change · owner zones read-only.
