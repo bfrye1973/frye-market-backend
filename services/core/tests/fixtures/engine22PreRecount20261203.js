@@ -8,6 +8,7 @@ export const W2_ABC_UTC = "2026-12-03T23:19:00Z";
 const RECOUNT_DAY = [RECOUNT_UTC, W2_ABC_UTC];
 export const RECOUNT_DECISION_IDS = ["degree-ladder-and-chart-colours-20261203", "owner-degree-recount-20261203", "submicro-2-zigzag-abc-c-down-20261203"];
 export const W2_ABC_DECISION_IDS = ["submicro-2-zigzag-abc-c-down-20261203"];
+export const W2_ABC_RULE_IDS = ["submicro-w2-below-7318-20261203"];
 export const RECOUNT_SUPERSEDED_COUNT_ID = "submicro-w5-diagonal-and-micro-w3-from-6982-75";
 export function preRecountDoc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
@@ -16,7 +17,7 @@ export function preRecountDoc(doc) {
     const {supersededFromUtc, supersededOn, supersededBy, supersededReason, ...rest} = a;
     return {...rest, status: "OWNER_APPROVED"};
   });
-  d.transitionRules = d.transitionRules.filter(r => !RECOUNT_DAY.includes(r.watchFromUtc)).map(r => {
+  d.transitionRules = d.transitionRules.filter(r => !RECOUNT_DAY.includes(r.watchFromUtc) && !W2_ABC_RULE_IDS.includes(r.id)).map(r => {
     if (r.replacedFromUtc !== RECOUNT_UTC) return r;
     const {replacedFromUtc, replacedByRuleIds, ...rest} = r;
     return rest;
@@ -34,7 +35,7 @@ export function preW2AbcDoc(doc) {
     const {supersededFromUtc, supersededOn, supersededBy, supersededReason, ...rest} = a;
     return {...rest, status: "OWNER_APPROVED"};
   });
-  d.transitionRules = d.transitionRules.filter(r => r.watchFromUtc !== W2_ABC_UTC).map(r => {
+  d.transitionRules = d.transitionRules.filter(r => !W2_ABC_RULE_IDS.includes(r.id)).map(r => {
     if (r.replacedFromUtc !== W2_ABC_UTC) return r;
     const {replacedFromUtc, replacedByRuleIds, ...rest} = r;
     return rest;
