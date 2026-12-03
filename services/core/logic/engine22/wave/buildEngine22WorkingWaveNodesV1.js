@@ -245,8 +245,24 @@ function w5LevelLines(w){
     ...(tick(min)?[{key:"w5Minimum",kind:"TRUNCATION_LINE",label:"W3 high: W5 must clear (below = possible truncation)",ratio:null,price:min,status:w.minimum?.status==="CLEARED"?"TOUCHED":"WATCH"}]:[]),
     ...(tick(cap)?[{key:"w5Cap",kind:"CAP",label:"W5 cap: shorter than W3 (below)",ratio:null,price:cap,status:"WATCH"}]:[]),
     ...(tick(kill)?[{key:"w5Kill",kind:"INVALIDATION",label:"W5 kill: 10m close below the W4 low",ratio:null,price:kill,status:"WATCH"}]:[]),
-    ...(tick(floor)?[{key:"hardFloor",kind:"HARD_FLOOR",label:"Floor (W1 high): W4 C deeper must not close below",ratio:null,price:floor,status:"WATCH"}]:[])]
+    ...(tick(floor)?[{key:"hardFloor",kind:"HARD_FLOOR",label:"Floor (W1 high): W4 C deeper must not close below",ratio:null,price:floor,status:"WATCH"}]:[]),
+    ...innerRetraceLines(w)]
     .map(l=>({...l,displayOnly:true,noExecution:true}));
+}
+// Owner 12/03 12:20 AZ: W5 inner retrace lines (inner 2 / inner 4 levels, inner-4 hard limit, next inner targets).
+// Display only; only when the card carries innerRetrace (earlier outputs unchanged).
+function innerRetraceLines(w){
+  const r=w.innerRetrace;
+  if(!r||!Array.isArray(r.levels))return [];
+  const n=r.innerWave;
+  const st=l=>l.status==="BROKEN"?"BROKEN":l.status==="TOUCHED"?"TOUCHED":"WATCH";
+  // Sentinel #562 L2: every line carries the pivot source; AUTO pivots say so in the label.
+  const src=r.pivotSource==="OWNER"?"OWNER":"AUTO",tag=src==="AUTO"?" (AUTO)":"";
+  return [...r.levels.filter(l=>tick(l?.price)).map(l=>({key:"ir"+n+String(l.key),kind:"INNER_RETRACE",label:"Inner "+n+" retrace "+Number(l.ratio).toFixed(3)+tag,
+      ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:st(l),pivotSource:src})),
+    ...(n===4&&tick(r.hardLimit?.price)?[{key:"ir4Limit",kind:"INNER_HARD_LIMIT",label:String(r.hardLimit.label??"Inner 4 hard limit")+tag,ratio:null,price:r.hardLimit.price,status:"WATCH",pivotSource:src}]:[]),
+    ...(Array.isArray(r.nextTargets?.levels)?r.nextTargets.levels.filter(l=>tick(l?.price)).map(l=>({key:"it"+r.nextTargets.innerWave+String(l.key),kind:"INNER_TARGET",
+      label:"Inner "+r.nextTargets.innerWave+" target "+Number(l.ratio).toFixed(3)+(l.provisional?" (provisional)":"")+tag,ratio:l.ratio,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH",pivotSource:src})):[])];
 }
 // A17: horizontal lines for the active C leg of an owner-chosen W4 flat (display only, never a node, never
 // a trade level): C targets from the owner B, the hard floor (W1 high) and the flat-invalid line.

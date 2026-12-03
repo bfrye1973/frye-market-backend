@@ -39,8 +39,24 @@ export function confirmIssueUrl(transition, {repoUrl = DEFAULT_REPO_URL} = {}) {
   return short.length <= PUSHOVER_URL_MAX ? short : `${repoUrl}/issues`;
 }
 
+// Owner 12/03 12:20 AZ: one alert per W5 inner-retrace proposal event (e.g. INNER2_COMPLETE_PROPOSED). Research only.
+export function buildInnerRetraceAlert(ev) {
+  const D = String(ev.degree ?? "").charAt(0).toUpperCase() + String(ev.degree ?? "").slice(1);
+  return {
+    title: `Engine 22: ${D} W5 inner ${ev.innerWave} complete proposed`,
+    message: [
+      `${D} W5: ${ev.label}.`,
+      `Measured: ${ev.measuredLeg}.`,
+      ...(Array.isArray(ev.nextTargets) && ev.nextTargets.length ? [`Inner ${ev.innerWave + 1} targets (provisional): ${ev.nextTargets.map(p2).join(" / ")}.`] : []),
+      "Proposal for the owner and other engines; nothing is confirmed.",
+      "Research only, not a trade signal.",
+    ].join("\n"),
+    url: `${DEFAULT_REPO_URL}/issues`,
+  };
+}
 // Message: degree, what broke (price/time), proposed count, key levels, confirm link.
 export function buildTransitionAlert(transition, cards = {}, opts = {}) {
+  if (transition?.kind === "INNER_RETRACE") return buildInnerRetraceAlert(transition);
   const inv = transition.invalidation;
   const degrees = transition.degrees.map(d => d.charAt(0).toUpperCase() + d.slice(1)).join(" + ");
   const levelLines = transition.degrees.map(d => {
@@ -157,7 +173,10 @@ export async function dispatchTransitionAlertsV1({
     if (!Number.isFinite(evaluationTimeMs) || Math.abs(nowMs - evaluationTimeMs) > LIVE_WINDOW_MS) { out.skipped.push({reason: "NOT_LIVE_EVALUATION"}); return out; }
     const persist = typeof statePath === "string" && path.isAbsolute(statePath);
     const seen = new Set();
-    for (const t of Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []) {
+    // W5 inner-retrace proposals ride the same path (one alert per event id; never a transition state).
+    const innerEvents = (Array.isArray(ownerTransitions?.innerRetraceEvents) ? ownerTransitions.innerRetraceEvents : [])
+      .filter(e => e && typeof e.id === "string").map(e => ({...e, ruleId: `inner-retrace:${e.id}`, transitionState: "PROPOSED_PENDING_OWNER"}));
+    for (const t of [...(Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []), ...innerEvents]) {
       if (t?.transitionState !== "PROPOSED_PENDING_OWNER" || typeof t.id !== "string") continue;
       const key = typeof t.ruleId === "string" ? t.ruleId : t.id;
       if (seen.has(key)) { out.skipped.push({id: t.id, reason: "SAME_RULE"}); continue; }

@@ -53,7 +53,7 @@ test("live Sheet copy: History tabs already hold every anchor, decision and rule
   assert.deepEqual(buildAppendPlan(doc(), {existingRowsByTab: applyPlan(sheet(), plan.append), ledger}).append, []);
   assert.deepEqual(plan.withheld, []);
   assert.deepEqual(plan.mismatches, []);
-  assert.deepEqual(plan.existingRowCounts, {"Primary History": 15, "Intermediate History": 9, "Minor History": 30, "Micro History": 26, "Submicro History": 39, "Start Here": 8});
+  assert.deepEqual(plan.existingRowCounts, {"Primary History": 15, "Intermediate History": 9, "Minor History": 30, "Micro History": 26, "Submicro History": 40, "Start Here": 8});
   const ruleSkips = plan.skipped.filter(s => s.kind === "rule").map(s => [s.id, s.tab, s.sheetRow]);
   assert.deepEqual(ruleSkips, [
     ["micro-submicro-flat-to-w3-20261201", "Micro History", 22], ["micro-submicro-flat-to-w3-20261201", "Submicro History", 31],
@@ -65,15 +65,15 @@ test("live Sheet copy: History tabs already hold every anchor, decision and rule
 
 test("without the legacy ledger every decision/rule gets a row; F starts 'UNVERIFIED / <STATUS> ·'; token at the end", () => {
   const plan = buildAppendPlan(doc(), {existingRowsByTab: sheet(), ledger: EMPTY_LEDGER});
-  assert.equal(plan.append.length, 23);
-  assert.equal(notStartHere(plan.append).length, 18);
+  assert.equal(plan.append.length, 24);
+  assert.equal(notStartHere(plan.append).length, 19);
   for (const r of plan.append) {
     assert.equal(r.values.length, 6);
     assert.match(r.values[5], /^UNVERIFIED \/ (OWNER_APPROVED|SUPERSEDED|REJECTED) · /);
     assert.match(r.values[5], r.kind === "decision" ? new RegExp(`· decision ${r.id}$`) : new RegExp(`· rule ${r.id} ${r.phase}$`));
     assert.equal(r.range, `'${r.tab}'!A:F`);
   }
-  assert.deepEqual(plan.append.filter(r => r.tab === "Submicro History").map(r => r.expectedRow), [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53]);
+  assert.deepEqual(plan.append.filter(r => r.tab === "Submicro History").map(r => r.expectedRow), [41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55]);
   assert.deepEqual(plan.append.filter(r => r.tab === "Micro History").map(r => r.expectedRow), [27, 28, 29, 30]);
   const rej = plan.append.find(r => r.id === "submicro-w3-extending-20261202");
   assert.deepEqual(rej.values.slice(0, 5), ["2026-12-02 OWNER RULE CHANGE", "Kill rule FIRED — alternate REJECTED: 10m close above 7428.25", "2026-12-02", "10:25", 7428.25]);
@@ -108,9 +108,9 @@ test("new anchor, decision and rule change append once, at the end, existing row
   assert.equal(JSON.stringify(before), frozen, "Sheet copy not mutated");
   const plan = {append: notStartHere(all.append)};
   assert.deepEqual(plan.append.map(r => [r.kind, r.id, r.phase ?? null, r.expectedRow]), [
-    ["anchor", "submicro-w4-c-low-synthetic", null, 40],
-    ["decision", "submicro-w4-complete-synthetic", null, 41],
-    ["rule", "submicro-w4-flat-invalid-20261202", "REJECTED", 42]]);
+    ["anchor", "submicro-w4-c-low-synthetic", null, 41],
+    ["decision", "submicro-w4-complete-synthetic", null, 42],
+    ["rule", "submicro-w4-flat-invalid-20261202", "REJECTED", 43]]);
   assert.equal(plan.append[0].values[5].startsWith("UNVERIFIED / OWNER_APPROVED · "), true);
   assert.deepEqual(plan.append[2].values.slice(0, 4), ["2026-12-03 OWNER RULE CHANGE", "Kill rule FIRED — alternate REJECTED: 10m close above 7457.75", "2026-12-03", "11:00"]);
   const after = applyPlan(before, all.append);
@@ -229,7 +229,7 @@ test("CLI --dry-run: deterministic JSON, needs the Sheet read, never writes", ()
   const raw = Object.fromEntries(Object.entries(sheet()).map(([tab, e]) => [tab, {range: `'${tab}'!A1:F500`, values: e.rows}]));
   assert.equal(cli(["--dry-run", "--existing", writeTmp("raw.json", raw)]).out, a.out);
   const withEmpty = cli(["--dry-run", "--existing", existing, "--ledger", writeTmp("ledger.json", EMPTY_LEDGER)]);
-  assert.equal(withEmpty.json.appendCount, 23);
+  assert.equal(withEmpty.json.appendCount, 24);
   // fail closed
   assert.deepEqual([cli(["--dry-run"]).code, cli(["--dry-run"]).json.errors], [1, ["EXISTING_SHEET_ROWS_REQUIRED"]]);
   assert.deepEqual(cli(["--dry-run", "--existing", writeTmp("empty.json", {})]).json.errors, ["EXISTING_SHEET_ROWS_EMPTY"]);

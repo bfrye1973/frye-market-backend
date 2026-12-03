@@ -2017,7 +2017,7 @@ export function buildEngine22WaveStrategy(input = {}) {
       evaluationTimeMs:rollEvaluationMs, guard:contractGuard});
     // Pushover: flag ENGINE22_TRANSITION_ALERTS_ENABLED (default off), live evaluations only,
     // one alert per transition id. Fire-and-forget; the snapshot never waits on it.
-    if (currentWavelength?.ownerTransitions?.transitions?.length) {
+    if (currentWavelength?.ownerTransitions?.transitions?.length || currentWavelength?.ownerTransitions?.innerRetraceEvents?.length) {
       dispatchTransitionAlertsV1({
         ownerTransitions:currentWavelength.ownerTransitions,
         cards:currentWavelength.ownerNov29LowerDegree,

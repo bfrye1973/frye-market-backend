@@ -20,6 +20,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
+import {buildMicroW2W3TransitionFibs} from "../microV2/buildMicroW2W3TransitionFibs.js";
 
 export const INNER_LEGS_SCHEMA = "engine22.correctionInnerLegs.v1";
 // Published on the cards from this time on (earlier evaluations unchanged, byte-identical).
@@ -491,6 +492,139 @@ export function evaluateImpulseEndV1({card = null, bars10m = [], evaluationTimeM
     nesting: {rule: "FIVE_SUBMICRO_WAVES_MAKE_ONE_MICRO_WAVE", parentLabel: c.parentLabel,
       onOwnerConfirm: `Owner marks the ${c.degree}.w5.end anchor -> ${c.parentLabel ?? "parent wave"} complete is proposed (owner confirms; never auto-confirmed)`},
     ownerConfirms: true, noExecution: true, noPermissionCreated: true}};
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// W5 inner retrace (owner 2026-12-03 12:20 AZ: "update the retrace level so system knows when to get in"). Inside an
+// active W5, once inner 1 (or inner 3) has a point, publish the retracement of that inner leg for the next inner wave
+// (inner 2 / inner 4): 0.236 / 0.382 / 0.5 / 0.618 / 0.786 from the established Engine 22 Fib engine (locked-retracement
+// map, Math.round(v/0.25)*0.25). Points: an OWNER inner-wave anchor first; else the engine's AUTO pivot (the impulse
+// zigzag's confirmed point, or a swing pivot on closed 10m wicks with REVERSAL_SWING_STRENGTH bars each side that moved at
+// least the inner minSwing). Generic: nothing hard-coded, it follows the points as they confirm.
+//   Level status (closed 10m bars after the pivot bar): WATCH; TOUCHED (low at or below); BROKEN (close below).
+//   Hard limit: inner 2 -> the W5 kill line (the W4-low wick); inner 4 -> the inner-1 high (DIAGONAL: the inner-2 low).
+//   Status: INNER<n>_RETRACE_WATCH -> INNER<n>_RETRACE_ZONE_ACTIVE (a closed bar traded into 0.382-0.618) ->
+//   INNER<n>_COMPLETE_PROPOSED (the inner leg's a-b-c done and the reversal test met; owner and other engines decide);
+//   INNER<n>_HARD_LIMIT_BROKEN (closed bar closed beyond the hard limit). After inner 2 (owner, AUTO or proposed), the
+//   inner-3 targets: inner-2 low + inner-1 length x 1.0 / 1.618 / 2.0 / 2.618.
+// RESEARCH ONLY: levels and statuses describe the wave; never a buy/sell instruction, never Engine 6 permission.
+export const INNER_RETRACE_SCHEMA = "engine22.w5InnerRetrace.v1";
+// Published from the owner request time (12/03 12:20 AZ) on; earlier evaluations are unchanged (byte-identical).
+export const INNER_RETRACE_FROM_UTC = "2026-12-03T19:20:00Z";
+export const INNER_RETRACE_RATIOS = Object.freeze([0.236, 0.382, 0.5, 0.618, 0.786]);
+export const INNER_NEXT_RATIOS = Object.freeze([1, 1.618, 2, 2.618]);
+export const INNER_RETRACE_NOTE = "Research only: describes the inner wave for the owner and other engines; not a buy or sell instruction, never Engine 6 permission.";
+const RKEY = r => "r" + String(Math.round(r * 1000)).padStart(4, "0");
+const ownerPt = p => { const x = parseOwnerAnchorAzTimeV1(p?.dateAz, p?.timeAz); return fin(p?.price) && x.timeValid ? {price: p.price, ms: x.ms, source: "OWNER", anchorId: p.anchorId ?? null} : null; };
+const zigPt = w => w && w.confirmed === true && fin(w.price) && Number.isFinite(Date.parse(w.barStartUtc)) ? {price: w.price, ms: Date.parse(w.barStartUtc), source: "AUTO", method: "IMPULSE_ZIGZAG"} : null;
+// Highest high (dir up) after fromMs, confirmed as a swing pivot (k closed bars each side), at least minMove beyond `ref`.
+function swingPivot(bars, fromMs, dir, ref, minMove, k = REVERSAL_SWING_STRENGTH) {
+  const b = bars.filter(x => x.t > barStart(fromMs));
+  if (!b.length) return null;
+  let j = 0;
+  for (let i = 1; i < b.length; i++) if (dir > 0 ? b[i].h > b[j].h : b[i].l < b[j].l) j = i;
+  const px = dir > 0 ? b[j].h : b[j].l;
+  if (!(dir > 0 ? isSwingHigh(b, j, k) : isSwingLow(b, j, k)) || !(Math.abs(px - ref) >= minMove)) return null;
+  return {price: px, ms: b[j].t, source: "AUTO", method: "SWING_PIVOT", confirmedAtUtc: iso(b[j + k].t + BAR_MS)};
+}
+function retraceLevelsV1(start, end) {
+  const fibs = buildMicroW2W3TransitionFibs({canonicalState: {activeWave: "W3", countId: "ownerNov29.w5InnerRetrace", origin: {price: start},
+    waves: {W1: {lockedAnchor: end}, W2: {lockedAnchor: start, lifecycle: "COMPLETE"}, W3: {lifecycle: "DEVELOPING"}}}});
+  if (!fibs.available) return null;
+  return INNER_RETRACE_RATIOS.map(r => { const l = fibs.w2Down.levels.find(x => Number(x.label) === r); return l ? {key: RKEY(r), ratio: r, label: r.toFixed(3), price: l.price} : null; }).filter(Boolean);
+}
+const ptOut = p => p ? {price: p.price, barStartUtc: iso(barStart(p.ms)), dateAz: azDate(p.ms), timeAz: azTime(p.ms), source: p.source,
+  ...(p.method ? {method: p.method} : {}), ...(p.anchorId ? {anchorId: p.anchorId} : {}), ...(p.confirmedAtUtc ? {confirmedAtUtc: p.confirmedAtUtc} : {})} : null;
+export function evaluateInnerRetraceV1({card = null, innerWaves = null, bars10m = [], evaluationTimeMs = null, store = null, updates = null} = {}) {
+  const c = impulseContextFromCardV1(card);
+  if (!c || c.dir !== 1) return null;
+  const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+  const bars = closedTenMinuteBars(bars10m, now);
+  const minSwing = fin(innerWaves?.minSwing) ? innerWaves.minSwing : Math.max(0.25, tick(MIN_SWING_RATIO * tick(MIN_SWING_RATIO * c.parentLength)));
+  const own = card.innerOwnerAnchors ?? {}, zw = Array.isArray(innerWaves?.waves) ? innerWaves.waves : [];
+  const i1 = ownerPt(own.inner1High) ?? zigPt(zw[0]) ?? swingPivot(bars, c.start.ms, 1, c.start.price, minSwing);
+  if (!i1 || !(i1.price > c.start.price)) return null;
+  const i2 = ownerPt(own.inner2Low) ?? zigPt(zw[1]);
+  // An AUTO inner 3 must go beyond the inner-1 high (impulse rule); a lower zigzag swing is not inner 3.
+  const zig3 = zigPt(zw[2]);
+  const i3 = i2 ? (ownerPt(own.inner3High) ?? (zig3 && zig3.price > i1.price ? zig3 : null) ?? (() => { const p = swingPivot(bars, i2.ms, 1, i2.price, minSwing); return p && p.price > i1.price ? p : null; })()) : null;
+  const diagonal = card.waveStructure === "DIAGONAL";
+  const n = i3 ? 4 : 2;
+  const legStart = n === 4 ? i2 : {price: c.start.price, ms: c.start.ms, source: "OWNER"}, legEnd = n === 4 ? i3 : i1;
+  const len = tick(legEnd.price - legStart.price);
+  const levels = retraceLevelsV1(legStart.price, legEnd.price);
+  if (!levels || !(len > 0)) return null;
+  const hardLimit = n === 2 ? (fin(card.killRule?.price) ? card.killRule.price : c.start.price) : diagonal ? i2.price : i1.price;
+  const hardLimitLabel = n === 2 ? `W5 kill line ${f2(hardLimit)}: inner 2 must hold above (10m close)`
+    : diagonal ? `Inner-2 low ${f2(hardLimit)} (DIAGONAL: inner 4 may overlap inner 1, not the inner-2 low)` : `Inner-1 high ${f2(hardLimit)}: inner 4 must stay above`;
+  const after = bars.filter(b => b.t > barStart(legEnd.ms));
+  const first = test => { const b = after.find(test); return b ? iso(b.t) : null; };
+  const lv = levels.map(l => {
+    const touchedAt = first(b => b.l <= l.price), brokenAt = first(b => b.c < l.price);
+    return {...l, status: brokenAt ? "BROKEN" : touchedAt ? "TOUCHED" : "WATCH", touchedAt, brokenAt, provisional: true,
+      levelType: `W5_INNER${n}_RETRACE_OF_INNER${n - 1}`, evidence: touchedAt ? "ES_10M_COMPLETED_OHLC" : null};
+  });
+  const L = r => lv.find(l => l.ratio === r)?.price;
+  const zoneAt = first(b => b.l <= L(0.382));
+  // Sentinel #562 L3: where the latest closed bar closed relative to the 0.382-0.618 zone (first touch kept apart).
+  const lastClose = after.length ? after[after.length - 1].c : null;
+  const zonePosition = lastClose === null ? null : lastClose < hardLimit ? "BELOW_HARD_LIMIT" : lastClose > L(0.382) ? "ABOVE_ZONE"
+    : lastClose >= L(0.618) ? "IN_ZONE" : "BELOW_ZONE";
+  const limitBrokenAt = first(b => b.c < hardLimit);
+  // The next point marked by the OWNER: this inner wave is done. An AUTO (zigzag) inner-2 low does not end the check: the
+  // a-b-c + reversal proposal still runs (owner decides); the AUTO low is used for the next targets only if no proposal.
+  const ownerI2 = ownerPt(own.inner2Low);
+  const nextPt = n === 2 ? ownerI2 : null;
+  // Completion check: the inner leg's own a-b-c (A18 engine) + the reversal test (both on closed bars).
+  const legMinSwing = Math.max(0.25, tick(MIN_SWING_RATIO * MIN_SWING_RATIO * len));
+  let leg = null, test = {status: "NOT_APPLICABLE"};
+  if (!nextPt) {
+    leg = analyzeLegInnerV1({leg: `INNER${n}`, legName: `INNER${n}`, dir: -1, start: {price: legEnd.price, ms: legEnd.ms}, bars, minSwing: legMinSwing, now, store, updates,
+      degree: c.degree, wave: `W5.INNER${n}`});
+    test = evaluateCorrectionReversalTestV1({context: {direction: "DOWN", aStart: {price: legEnd.price, ms: legEnd.ms}}, legs: {activeLeg: "A"}, bars10m, evaluationTimeMs: now});
+  }
+  // Sentinel #562 M1: the proposal low is the reversal test's extreme (the lowest low since the inner-leg start), not the
+  // first inner c: a deeper low after c moves the proposed low, the next targets and the event id (new id = new alert).
+  const ext = test.status === "MET" && fin(test.extreme?.price) ? test.extreme : null;
+  const proposedLow = leg && legCompleteAllowedV1(leg) && ext && !limitBrokenAt ? ext.price : null;
+  const proposedBar = proposedLow !== null ? ext.barStartUtc : null;
+  const status = limitBrokenAt ? `INNER${n}_HARD_LIMIT_BROKEN` : nextPt ? `INNER${n}_COMPLETE_OWNER_MARKED`
+    : proposedLow !== null ? `INNER${n}_COMPLETE_PROPOSED` : zoneAt ? `INNER${n}_RETRACE_ZONE_ACTIVE` : `INNER${n}_RETRACE_WATCH`;
+  const lowForNext = n === 2 ? (nextPt ?? (proposedLow !== null ? {price: proposedLow, ms: Date.parse(proposedBar), source: "PROPOSED"} : null) ?? i2) : null;
+  const len1 = tick(i1.price - c.start.price);
+  const nextTargets = lowForNext && fin(lowForNext.price) ? INNER_NEXT_RATIOS.map(r => {
+    const price = tick(lowForNext.price + len1 * r);
+    const at = Number.isFinite(lowForNext.ms) ? bars.filter(b => b.t > barStart(lowForNext.ms)).find(b => b.h >= price) : null;
+    return {key: "x" + String(Math.round(r * 1000)).padStart(4, "0"), ratio: r, label: r.toFixed(3), price, status: at ? "TOUCHED" : "WATCH", touchedAt: at ? iso(at.t) : null,
+      provisional: lowForNext.source !== "OWNER", levelType: "W5_INNER3_TARGET_FROM_INNER2_LOW", ...(fin(card.cap?.below) && price >= card.cap.below ? {beyondW5Cap: true} : {})};
+  }) : [];
+  const deg = String(c.degree ?? "").toUpperCase();
+  const eventId = proposedLow !== null ? `${c.degree}-w5-inner${n}-complete@${f2(proposedLow)}@${proposedBar}` : null;
+  const posText = {ABOVE_ZONE: "above the 0.382-0.618 zone", IN_ZONE: "in the 0.382-0.618 zone", BELOW_ZONE: "below the 0.382-0.618 zone (above the hard limit)",
+    BELOW_HARD_LIMIT: "below the hard limit"};
+  return {
+    schema: INNER_RETRACE_SCHEMA, degree: c.degree, wave: "W5", innerWave: n, status,
+    label: status.endsWith("COMPLETE_PROPOSED") ? `${deg} W5 INNER ${n} COMPLETE PROPOSED ${f2(proposedLow)} — inner ${n} a-b-c done, reversal test met (owner decides)`
+      : status.endsWith("ZONE_ACTIVE") ? `${deg} W5 inner ${n} zone touched; last close ${posText[zonePosition] ?? "n/a"} (zone ${f2(L(0.618))}-${f2(L(0.382))})`
+      : status.endsWith("HARD_LIMIT_BROKEN") ? `${deg} W5 inner ${n}: 10m close beyond the hard limit ${f2(hardLimit)}`
+      : status.includes("_COMPLETE_") ? `${deg} W5 inner ${n} complete at ${f2(nextPt.price)} (OWNER)`
+      : `${deg} W5 inner ${n} retrace levels (watch)`,
+    measuredLeg: {from: ptOut(legStart), to: ptOut(legEnd), length: len, label: `inner ${n - 1}: ${f2(legStart.price)} -> ${f2(legEnd.price)} (${f2(len)})`},
+    pivotSource: legEnd.source, ownerOverridesAuto: true,
+    points: {inner1High: ptOut(i1), inner2Low: ptOut(i2), inner3High: ptOut(i3)},
+    fibMethod: "INNER_LEG_END_MINUS_LENGTH_TIMES_RATIO", fibSource: "engine22.microW2W3TransitionFibs.v1",
+    levels: lv, zone: {from: L(0.618), to: L(0.382), label: "0.382-0.618 retrace zone", firstTradedAt: zoneAt},
+    zoneTouched: zoneAt ? {at: zoneAt, level: L(0.382)} : null, zonePosition, lastCloseAt: after.length ? iso(after[after.length - 1].t) : null,
+    hardLimit: {price: hardLimit, label: hardLimitLabel, brokenAt: limitBrokenAt},
+    ...(leg ? {innerLeg: {status: leg.status, phase: leg.phase ?? null, innerCountValid: leg.innerCountValid ?? null, coverage: leg.coverage ?? null, minSwing: legMinSwing,
+      minSwingNote: MIN_SWING_NOTE, inner: leg.inner ? {a: leg.inner.a, b: leg.inner.b, c: leg.inner.c} : null}, reversalTest: test.status} : {}),
+    ...(proposedLow !== null ? {proposal: {eventId, proposedLow, proposedLowBarStartUtc: proposedBar, innerC: leg.inner?.c?.price ?? null,
+      lowerThanInnerC: fin(leg.inner?.c?.price) && proposedLow < leg.inner.c.price,
+      label: `${deg} W5 INNER ${n} COMPLETE PROPOSED ${f2(proposedLow)} (owner decides)`, ownerConfirms: true}} : {}),
+    nextTargets: nextTargets.length ? {innerWave: n + 1, from: ptOut(lowForNext), inner1Length: len1, ratios: INNER_NEXT_RATIOS, levels: nextTargets,
+      label: `inner ${n + 1} targets: ${f2(lowForNext.price)} + ${f2(len1)} x 1.0 / 1.618 / 2.0 / 2.618`} : null,
+    researchOnly: true, note: INNER_RETRACE_NOTE, noExecution: true, noPermissionCreated: true, notProbabilities: true,
+  };
 }
 
 // Store file (next to the transition store). Fail-soft: a bad or missing file = empty store.

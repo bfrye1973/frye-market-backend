@@ -466,6 +466,19 @@ const withW4Low = (w, lowAnchor, t) => {
     noExecution: true, noPermissionCreated: true,
   };
 };
+// W5 inner-wave owner anchors (owner 12/03 12:21 AZ): attached to a W5 card from each anchor's publishFromUtc on. The
+// inner-retrace layer uses them before its own auto pivots (owner overrides AUTO). Earlier evaluations unchanged.
+const W5_INNER_KEYS = [["inner1High", "w5.inner1.high"], ["inner2Low", "w5.inner2.low"], ["inner3High", "w5.inner3.high"]];
+const withW5InnerAnchors = (w, card, t) => {
+  if (w?.stage !== W5_STAGE || !card) return w;
+  const out = {};
+  for (const [k, role] of W5_INNER_KEYS) {
+    const a = card[`${w.degree}.${role}`];
+    const from = Date.parse(a?.publishFromUtc);
+    if (a && Number.isFinite(from) && t >= from) out[k] = { ...point(a), source: "OWNER", anchorId: a.anchorId ?? null, publishFromUtc: a.publishFromUtc };
+  }
+  return Object.keys(out).length ? { ...w, innerOwnerAnchors: out } : w;
+};
 const point = (a) => ({ price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, ...(a.cardNote ? { note: a.cardNote } : {}) });
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
@@ -483,22 +496,22 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
     anchorSource: anchors.source, anchorSourceErrors: anchors.errors,
     // Micro: until 18:31Z the 11/29 count (W1 6982.75 -> 7340.50); from the owner degree mapping
     // (12/01 18:31Z) W1 6899 -> 7314.25, W2 6982.75, W3 UP. Values come from cardAnchorsAt(t).
-    micro: withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
+    micro: withW5InnerAnchors(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "micro", parent: { degree: "minor", wave: "W3" },
       low: point(card["micro.w1.low"]), high: point(card["micro.w1.high"]),
       source: card["micro.w1.low"].sourceId,
-    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t), card["micro.w4.first.low"], t), card["micro.w4.b.high"], t), card["micro.w4.low"], t),
+    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t), card["micro.w4.first.low"], t), card["micro.w4.b.high"], t), card["micro.w4.low"], t), card, t),
     // Submicro W1 7005.25 -> 7340.50 (owner notes 11/29); W2 7223.50 from 17:54Z, inside Micro W3 from 18:31Z.
     // A14: Submicro W3 high 7428.25 from 2026-12-02T00:00Z -> W4 DOWN developing.
     // A15: Submicro W4 first low 7380.50 from 2026-12-02T11:55Z -> dual scenario block on the W4 card.
     // A16: Submicro W4 wave B high 7438.25 from 2026-12-02T17:25Z -> owner scenario 1, expanded flat, C down.
     // W5 UP: Submicro W4 low 7376.00 from 2026-12-03T03:49Z (owner 12/02 20:49 / 21:57 AZ) -> W4 complete, W5 up;
     //        owner recount 7318.00 (DIAGONAL) from 2026-12-03T18:33Z.
-    submicro: withSequence(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
+    submicro: withSequence(withW5InnerAnchors(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "submicro", parent: { degree: "micro", wave: "W2" },
       low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
       source: card["submicro.w1.low"].sourceId,
-    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.w4.b.high"], t), card["submicro.w4.low"], t), card["submicro.sequence.origin"], t),
+    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.w4.b.high"], t), card["submicro.w4.low"], t), card, t), card["submicro.sequence.origin"], t),
     noExecution: true, noPermissionCreated: true, noWaveTransition: true, engine6ApprovalUnchanged: true,
   };
 }
