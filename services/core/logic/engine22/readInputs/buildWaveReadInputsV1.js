@@ -3,6 +3,7 @@
 // RESEARCH ONLY: no provider calls, no writes, no execution, no permission. Never throws.
 import { createHash } from "node:crypto";
 import { detectAmdCyclesV1, AMD_EVENT_TYPES } from "../../strategies/amd/detectAmdCyclesV1.js";
+import { oneHourBars, fmtOneHour, priceActionSection, engine18LevelsSection, DEFAULT_BARS_1H } from "./buildWaveReadPriceActionV1.js";
 
 export const WAVE_READ_INPUTS_SCHEMA = "engine22.waveReadInputs.v1";
 export const MAX_RESPONSE_BYTES = 100 * 1024;
@@ -265,7 +266,7 @@ function fibSection(cw) {
 }
 
 // Closed 10m bars (H/L/C only) and 30m bars aggregated from them. No volume, no ticks.
-function barsSection(snapshot, asOfMs, n10 = DEFAULT_BARS_10M, n30 = DEFAULT_BARS_30M) {
+function barsSection(snapshot, asOfMs, n10 = DEFAULT_BARS_10M, n30 = DEFAULT_BARS_30M, n1h = DEFAULT_BARS_1H) {
   try {
     const ten = snapshot?.emaPosture?.tenMinute || snapshot?.marketMeter?.layers?.emaPosture?.tenMinute || null;
     const raw = Array.isArray(ten?.completedBars) && ten.completedBars.length ? ten.completedBars : arr(ten?.bars);
@@ -275,7 +276,7 @@ function barsSection(snapshot, asOfMs, n10 = DEFAULT_BARS_10M, n30 = DEFAULT_BAR
       .filter(b => !Number.isFinite(asOfMs) || b.t + 600000 <= asOfMs) // completed bars only
       .sort((a, b) => a.t - b.t)
       .filter(b => (seen.has(b.t) ? false : (seen.add(b.t), true)));
-    if (!closed.length) return { status: "UNAVAILABLE", reason: "NO_CLOSED_10M_BARS_IN_SNAPSHOT", tenMinute: [], thirtyMinute: [], _closed10m: [] };
+    if (!closed.length) return { status: "UNAVAILABLE", reason: "NO_CLOSED_10M_BARS_IN_SNAPSHOT", tenMinute: [], thirtyMinute: [], oneHour: [], _closed10m: [], _oneHour: [] };
     const buckets = new Map();
     for (const b of closed) {
       const k = Math.floor(b.t / 1800000) * 1800000;
@@ -285,15 +286,19 @@ function barsSection(snapshot, asOfMs, n10 = DEFAULT_BARS_10M, n30 = DEFAULT_BAR
     }
     const thirty = [...buckets.values()].filter(b => !Number.isFinite(asOfMs) || b.t + 1800000 <= asOfMs);
     const fmt = b => ({ time: iso(b.t), timeAz: azOf(b.t), h: b.h, l: b.l, c: b.c });
+    // #520: closed 1h bars from the closed 10m bars (open carried when the hour's first 10m bar has one).
+    const hours = oneHourBars(closed, asOfMs);
     return {
       status: "OK", fields: "time (bar start, UTC), timeAz, high, low, close; closed bars only",
       tenMinute: closed.slice(-n10).map(fmt),
       thirtyMinute: thirty.slice(-n30).map(b => ({ ...fmt(b), from10mBars: b.n, ...(b.n < 3 ? { incomplete: true } : {}) })),
       thirtyMinuteSource: "AGGREGATED_FROM_CLOSED_10M",
-      _closed10m: closed,
+      oneHour: hours.slice(-n1h).map(fmtOneHour),
+      oneHourSource: "AGGREGATED_FROM_CLOSED_10M (UTC hour = AZ hour; o = the hour's first 10m open when present; incomplete when < 6 bars)",
+      _closed10m: closed, _oneHour: hours,
     };
   } catch (err) {
-    return { status: "UNAVAILABLE", reason: `BARS_SECTION_ERROR: ${err?.message || err}`, tenMinute: [], thirtyMinute: [], _closed10m: [] };
+    return { status: "UNAVAILABLE", reason: `BARS_SECTION_ERROR: ${err?.message || err}`, tenMinute: [], thirtyMinute: [], oneHour: [], _closed10m: [], _oneHour: [] };
   }
 }
 
@@ -612,7 +617,7 @@ function contractSection(snapshot, strategyId, asOfMs) {
 }
 
 // ---------- state (cacheable per snapshot) ----------
-export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Feed = null, symbol = "ES" } = {}) {
+export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Feed = null, engine18LevelFeed = null, symbol = "ES" } = {}) {
   try {
     if (String(symbol || "").toUpperCase() !== "ES") return { status: "UNAVAILABLE", reason: "SYMBOL_NOT_SUPPORTED" };
     if (!snapshot || typeof snapshot !== "object") return { status: "UNAVAILABLE", reason: "SNAPSHOT_NOT_READY" };
@@ -629,11 +634,15 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
     const engine26Zone = engine26ZoneSection(snapshot, strategyId, fib);
     const contract = contractSection(snapshot, strategyId, asOfMs);
     const amd = amdSection(bars._closed10m, asOfMs, { engine26Zone, fibLevels: fib, engine18 }, contract);
-    const { _closed10m, ...barsOut } = bars;
+    const { _closed10m, _oneHour, ...barsOut } = bars;
+    // #520 Wave Analyst eyes: derived from closed bars and the sections above (no event candidates added).
+    const priceAction = priceActionSection({ closed10m: _closed10m, oneHour: _oneHour, engine26Zone, fib, n10: DEFAULT_BARS_10M, n1h: DEFAULT_BARS_1H });
+    const engine18Levels = engine18LevelsSection(engine18LevelFeed, asOfMs);
     return {
       status: "OK", asOfMs, asOf: iso(asOfMs), asOfAz: azOf(asOfMs), strategyId,
       currentPrice: num(cw.currentPrice), contract,
       ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, engine26Zone, bars: barsOut, amdCycle: amd.section,
+      priceAction, engine18Levels,
       _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions, amd }),
     };
   } catch (err) {
@@ -641,16 +650,51 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
   }
 }
 
+// #520 eyes (derived views): priceAction, engine18Levels, bars.oneHour. Removing them gives exactly main's body.
+const EYE_KEYS = ["priceAction", "engine18Levels"];
+function withoutEyes(b) {
+  const c = { ...b };
+  for (const k of EYE_KEYS) delete c[k];
+  if (c.bars && ("oneHour" in c.bars || "oneHourSource" in c.bars)) { const { oneHour, oneHourSource, ...rest } = c.bars; c.bars = rest; }
+  return c;
+}
+function dropEyes(b) {
+  for (const k of EYE_KEYS) delete b[k];
+  if (b.bars) { delete b.bars.oneHour; delete b.bars.oneHourSource; }
+}
+// Engine 18 levels nearest the price first (when trimming keeps 10).
+function nearestE18(b, n) {
+  const p = b.priceAction?.reference?.price ?? b.engine18Levels?.price ?? b.currentPrice ?? null;
+  const lv = b.engine18Levels.levels;
+  if (typeof p !== "number") return lv.slice(0, n);
+  return lv.map((l, i) => [l, i]).sort((x, y) => Math.abs(x[0].level - p) - Math.abs(y[0].level - p) || x[1] - y[1]).slice(0, n).map(x => x[0]);
+}
+
 // Shrink a COPY in steps until it fits under MAX_RESPONSE_BYTES (the cached state is never changed).
 // Events are never trimmed here: the cursor already accounts for exactly the events returned.
+// #520: the eyes never make an existing section trim earlier than on main. AMD trims only when main's body
+// (eyes removed) is over the cap; the eyes then shrink, become status stubs, and are removed entirely before
+// the bars step, so every later step sees exactly main's body.
 function fit(input, cursorEcho) {
   const size = b => Buffer.byteLength(JSON.stringify(b), "utf8");
+  const LIMIT = MAX_RESPONSE_BYTES - 200;
   let s = size(input);
-  if (s <= MAX_RESPONSE_BYTES - 200) { input.sizeBytes = s; return input; }
+  if (s <= LIMIT) { input.sizeBytes = s; return input; }
   const body = structuredClone(input);
+  const eyesPresent = b => EYE_KEYS.some(k => k in b) || Boolean(b.bars && "oneHour" in b.bars);
+  const stub = { status: "TRIMMED", reason: "RESPONSE_SIZE_CAP" };
   const steps = [
-    // Research-only AMD detail goes first (Strategies S1), before any Engine 22 section is trimmed.
-    ["amdCycle", b => { if (b.amdCycle?.status === "OK") { b.amdCycle.recent = (b.amdCycle.recent || []).slice(-2); for (const st of [...(b.amdCycle.active || []), ...b.amdCycle.recent]) if (st.sweep) delete st.sweep.confluence; } }],
+    // Research-only AMD detail goes first (Strategies S1), before any Engine 22 section is trimmed;
+    // only when main's body (no eyes) would be trimmed too.
+    ["amdCycle", b => { if (b.amdCycle?.status === "OK") { b.amdCycle.recent = (b.amdCycle.recent || []).slice(-2); for (const st of [...(b.amdCycle.active || []), ...b.amdCycle.recent]) if (st.sweep) delete st.sweep.confluence; } },
+      b => size(withoutEyes(b)) > LIMIT],
+    // #520 eyes: per-bar shapes, swings, 1h bars, Engine 18 levels (10 nearest price), then stubs, then removed.
+    ["priceActionBars", b => { if (b.priceAction?.status === "OK") { b.priceAction.bars.tenMinute = b.priceAction.bars.tenMinute.slice(-12); b.priceAction.bars.oneHour = b.priceAction.bars.oneHour.slice(-8); } }, eyesPresent],
+    ["priceActionSwings", b => { if (b.priceAction?.status === "OK") for (const k of ["tenMinute", "oneHour"]) { const sw = b.priceAction.swings[k]; sw.swings = sw.swings.slice(-8); } }, eyesPresent],
+    ["oneHour", b => { if (Array.isArray(b.bars?.oneHour)) b.bars.oneHour = b.bars.oneHour.slice(-8); }, eyesPresent],
+    ["engine18Levels", b => { if (b.engine18Levels?.status === "OK") b.engine18Levels.levels = nearestE18(b, 10); }, eyesPresent],
+    ["eyesStub", b => { if ("priceAction" in b) b.priceAction = { ...stub }; if ("engine18Levels" in b) b.engine18Levels = { ...stub }; if (b.bars && "oneHour" in b.bars) b.bars.oneHour = []; }, eyesPresent],
+    ["eyesRemoved", dropEyes, eyesPresent],
     ["bars", b => { b.bars.tenMinute = (b.bars.tenMinute || []).slice(-12); b.bars.thirtyMinute = (b.bars.thirtyMinute || []).slice(-8); }],
     ["scannerTargets", b => { for (const c of b.scannerShadow?.validCounts || []) c.targets = (c.targets || []).slice(0, 4); }],
     ["scannerPriceInvalidated", b => { if (b.scannerShadow?.priceInvalidated) b.scannerShadow.priceInvalidated = b.scannerShadow.priceInvalidated.slice(-10); }],
@@ -659,15 +703,19 @@ function fit(input, cursorEcho) {
     ["validCounts", b => { if (b.scannerShadow?.validCounts) { b.scannerShadow.validCountsReturned = Math.min(20, b.scannerShadow.validCounts.length); b.scannerShadow.validCounts = b.scannerShadow.validCounts.slice(0, 20); } }],
   ];
   const trimmed = [];
-  for (const [name, apply] of steps) {
-    if (s <= MAX_RESPONSE_BYTES - 200) break;
+  for (const [name, apply, when] of steps) {
+    if (s <= LIMIT) break;
+    if (when && !when(body)) continue;
     apply(body); trimmed.push(name); s = size(body);
   }
   body.trimmed = trimmed;
-  if (s > MAX_RESPONSE_BYTES - 200) return unavailable("RESPONSE_TOO_LARGE", { symbol: body.symbol, asOf: body.asOf, cursor: cursorEcho });
+  if (s > LIMIT) return unavailable("RESPONSE_TOO_LARGE", { symbol: body.symbol, asOf: body.asOf, cursor: cursorEcho });
   body.sizeBytes = size(body);
   return body;
 }
+
+// For tests: the trimming step on a ready response body.
+export const fitWaveReadResponseForTest = (body, cursorEcho = null) => fit(body, cursorEcho);
 
 export function echoCursor({ since = null, cursor = null } = {}) {
   return { since: typeof since === "string" ? since.slice(0, 40) : null, nextSince: typeof since === "string" ? since.slice(0, 40) : null,
@@ -701,6 +749,8 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         ownerAnchors: state.ownerAnchors, scannerShadow: state.scannerShadow, fibLevels: state.fibLevels,
         engine18: state.engine18, engine26Zone: state.engine26Zone ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" }, bars: state.bars,
         amdCycle: state.amdCycle ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
+        priceAction: state.priceAction ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
+        engine18Levels: state.engine18Levels ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
         events: sel.events, eventTypes: EVENT_TYPES,
         cursor: {
           mode: decoded ? "CURSOR" : "SINCE",
