@@ -178,7 +178,8 @@ export function validateOwnerAnchors(doc) {
     const n0 = errors.length;
     try { checkAnchorFields(a, i, at); } finally {
       // Sentinel #567 L1: per-anchor errors of a W5 inner anchor carry its role (so they reach the per-degree filter).
-      if (a && W5_INNER_ROLES.includes(a.cardRole)) for (let k = n0; k < errors.length; k++) if (!errors[k].endsWith(`:${a.cardRole}`)) errors[k] = `${errors[k]}:${a.cardRole}`;
+      // Sentinel #567 L1 (2nd review): also an unknown role under "<degree>.w5." (e.g. a typo'd inner role).
+      if (a && (W5_INNER_ROLES.includes(a.cardRole) || unknownW5Role(a.cardRole))) for (let k = n0; k < errors.length; k++) if (!errors[k].endsWith(`:${a.cardRole}`)) errors[k] = `${errors[k]}:${a.cardRole}`;
     }
   });
   function checkAnchorFields(a, i, at) {
@@ -243,6 +244,11 @@ export function validateOwnerAnchors(doc) {
 }
 
 const isoMs = s => (typeof s === "string" && ISO_UTC_RE.test(s) ? Date.parse(s) : NaN);
+const W5_DEGREES = [...new Set(W5_INNER_ROLES.map(r => r.split(".")[0]))];
+// A role under "<degree>.w5." that is not a known card role (e.g. "submicro.w5.inner2.lo").
+function unknownW5Role(role) {
+  return typeof role === "string" && W5_DEGREES.some(d => role.startsWith(`${d}.w5.`)) && !REQUIRED_CARD_ROLES.includes(role) && !OPTIONAL_CARD_ROLES.includes(role);
+}
 function sliceOf(a) {
   const from = a.publishFromUtc === undefined ? -Infinity : isoMs(a.publishFromUtc);
   const until = a.supersededFromUtc === undefined ? Infinity : isoMs(a.supersededFromUtc);
@@ -470,31 +476,59 @@ function cardViews(anchors) {
 
 export const FALLBACK_CARD_ANCHORS = cardViews(FALLBACK_ANCHORS).cardAnchors;
 
-// For a rejected file (Sentinel #567 H1/M1): does the rejected file put different W5 inner anchors in force for this
-// degree at `ms` than the built-in fallback does? Compared slice by slice at that moment (price, date, time per role), so a
-// file-level inner error is suppressed only while the owner's in-force inner points equal the fallback's.
-function rawInnerRoles(doc) {
-  const byRole = new Map();
-  for (const a of Array.isArray(doc?.anchors) ? doc.anchors : []) {
-    if (!a || typeof a !== "object" || !W5_INNER_ROLES.includes(a.cardRole)) continue;
-    if (a.supersededFromUtc === undefined && a.status !== "OWNER_APPROVED") continue;
-    if (!byRole.has(a.cardRole)) byRole.set(a.cardRole, []);
-    byRole.get(a.cardRole).push(a);
+// For a rejected file (Sentinel #567 H1/M1, 2nd review): at moment `ms`, for one degree:
+// - differs: the rejected file's in-force "<degree>.w5.*" anchors (every status, known or unknown role) differ from the
+//   built-in fallback's (price, date, time per role). An in-force current anchor that is not OWNER_APPROVED, or any such
+//   anchor whose slice times do not parse, always differs.
+// - inForce / pending: this degree's file errors from slices in force at `ms` / from slices that start later (errors with
+//   no slice of their own, e.g. slice-structure errors, count as in force; errors only from slices already over are dropped).
+// - fileErrors: every file error that is not pending for this degree (for a generic ANCHOR_FILE_REJECTED reason).
+function rejectedInnerAtFn(doc, errors, fallbackAt) {
+  const anchors = Array.isArray(doc?.anchors) ? doc.anchors : [];
+  const all = new Map(), w5 = new Map();
+  const push = (m, k, a) => { if (!m.has(k)) m.set(k, []); m.get(k).push(a); };
+  for (const a of anchors) {
+    if (!a || typeof a !== "object" || typeof a.cardRole !== "string") continue;
+    push(all, a.cardRole, a);
+    if (W5_DEGREES.some(d => a.cardRole.startsWith(`${d}.w5.`))) push(w5, a.cardRole, a);
   }
-  return byRole;
-}
-function innerDiffersFromFallbackFn(doc, fallbackAt) {
-  const byRole = rawInnerRoles(doc);
-  const key = a => (a ? JSON.stringify([a.price ?? null, a.dateAz ?? null, a.timeAz ?? null]) : "none");
-  // An inner anchor whose slice times do not parse is never selected, so it could not differ; treat its degree as
-  // always different (its error is never hidden behind an AUTO count).
   const badTime = t => t !== undefined && !Number.isFinite(isoMs(t));
-  const badDegrees = new Set([...byRole].filter(([, list]) => list.some(a => badTime(a.publishFromUtc) || badTime(a.supersededFromUtc)))
-    .map(([role]) => role.split(".")[0]));
+  const key = a => (a ? JSON.stringify([a.price ?? null, a.dateAz ?? null, a.timeAz ?? null]) : "none");
+  const inForceAt = (a, ms) => { const s = sliceOf(a); return s.from <= ms && ms < s.until; };
+  const bounds = [-Infinity, ...new Set([...all.values()].flat().map(a => sliceOf(a).from).filter(Number.isFinite))].sort((x, y) => x - y);
+  // Role-level errors this degree's W5 inner anchors produce at a moment (point checks + inner cross checks).
+  const momentErrors = (ms, degree) => {
+    const out = [], sel = selectAt(all, ms);
+    for (const role of W5_INNER_ROLES) if (role.startsWith(`${degree}.`) && sel[role]) checkRoleAnchor(role, sel[role], out);
+    checkW5InnerPoints(sel, out);
+    return new Set(out);
+  };
+  const tagOf = degree => `:${degree}.w5.`;
   return (ms, degree) => {
-    if (badDegrees.has(degree)) return true;
-    const raw = selectAt(byRole, Number.isFinite(ms) ? ms : Infinity), fb = fallbackAt(ms);
-    return W5_INNER_ROLES.filter(r => r.startsWith(`${degree}.`)).some(r => key(raw[r]) !== key(fb[r]));
+    const t = Number.isFinite(ms) ? ms : Infinity, tag = tagOf(degree);
+    const mine = [...w5].filter(([role]) => role.startsWith(`${degree}.w5.`));
+    const fb = fallbackAt(ms), raw = selectAt(new Map(mine), t);
+    const roles = new Set([...mine.map(([r]) => r), ...Object.keys(fb).filter(r => r.startsWith(`${degree}.w5.`))]);
+    const differs = mine.some(([, list]) => list.some(a => badTime(a.publishFromUtc) || badTime(a.supersededFromUtc)
+      || (a.supersededFromUtc === undefined && a.status !== "OWNER_APPROVED" && inForceAt(a, t))))
+      || [...roles].some(r => key(raw[r]) !== key(fb[r]));
+    const now = momentErrors(t, degree), later = bounds.filter(b => b > t).map(b => momentErrors(b, degree)),
+      earlier = bounds.filter(b => b < t).map(b => momentErrors(b, degree));
+    const inForce = [], pending = [];
+    for (const e of errors) {
+      if (typeof e !== "string" || !e.includes(tag)) continue;
+      const m = /^anchors\[(\d+)\]:/.exec(e);
+      if (m) {
+        const a = anchors[Number(m[1])];
+        if (!a || typeof a !== "object" || badTime(a.publishFromUtc) || badTime(a.supersededFromUtc) || inForceAt(a, t)) inForce.push(e);
+        else if (sliceOf(a).from > t) pending.push(e);
+        continue;
+      }
+      if (now.has(e)) inForce.push(e);
+      else if (later.some(x => x.has(e))) pending.push(e);
+      else if (!earlier.some(x => x.has(e))) inForce.push(e);
+    }
+    return {differs, inForce, pending, fileErrors: errors.filter(e => !pending.includes(e))};
   };
 }
 function fallback(errors, filePath, doc = null) {
@@ -502,9 +536,10 @@ function fallback(errors, filePath, doc = null) {
   return {
     source: ANCHOR_SOURCE_FALLBACK, valid: false, filePath, errors,
     document: null, anchors: [], ...views, contractRoll: FALLBACK_CONTRACT_ROLL,
-    // (ms, degree) -> true when the rejected file's in-force W5 inner anchors differ from the fallback's (no parsed file:
-    // always true, so an inner error is never hidden).
-    rejectedInnerDiffersAt: doc && typeof doc === "object" ? innerDiffersFromFallbackFn(doc, views.cardAnchorsAt) : () => true,
+    // (ms, degree) -> {differs, inForce, pending, fileErrors} for the rejected file (no parsed file: always differs, every
+    // error in force, so an owner inner anchor is never silently replaced by an AUTO count).
+    rejectedInnerAt: doc && typeof doc === "object" && !Array.isArray(doc) ? rejectedInnerAtFn(doc, errors, views.cardAnchorsAt)
+      : () => ({differs: true, inForce: [], pending: [], fileErrors: errors}),
   };
 }
 
