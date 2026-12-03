@@ -1,0 +1,35 @@
+name: Futures contract selection (ES override)
+# Dec 3 2026 data bug: the shelves provider ignored ES_CONTRACT_OVERRIDE. Route + provider now share
+# providers/futuresContractSelection.js. Synthetic snapshot rows only; fetch is stubbed (no network).
+on:
+  pull_request:
+    paths:
+      - 'services/core/providers/futuresContractSelection.js'
+      - 'services/core/providers/futuresOhlcProvider.js'
+      - 'services/core/routes/futuresOhlc.js'
+      - 'services/core/jobs/updateEsSmzShelves.js'
+      - 'services/core/jobs/archiveEsBars.js'
+      - 'services/core/tests/futuresContractOverride.test.js'
+      - '.github/workflows/futures-contract-selection.yml'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ES_CONTRACT_OVERRIDE: ''
+      FUTURES_ES_CONTRACT_OVERRIDE: ''
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '20'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: |
+          node --check services/core/providers/futuresContractSelection.js
+          node --check services/core/providers/futuresOhlcProvider.js
+          node --check services/core/routes/futuresOhlc.js
+          node --check services/core/jobs/updateEsSmzShelves.js
+      - run: node --test services/core/tests/futuresContractOverride.test.js services/core/tests/esBarArchive.test.js services/core/tests/engine22ContractRollEsz6Esh7.test.js

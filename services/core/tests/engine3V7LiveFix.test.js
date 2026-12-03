@@ -185,6 +185,7 @@ test("Sentinel #514-4: price order = in-process price, forming 1m, completed 1m 
   assert.equal(r.output.location.priceSource, "UNAVAILABLE", "a 9-min-old 10m close is too stale");
   r = buildEngine3V7({ engine26LocationCandidate: z, bars1m: [], fallbackPrice: { ...stale10, atMs: now - 60000 }, evaluationTimeMs: now });
   assert.equal(r.output.location.priceSource, "LAST_COMPLETED_10M_CLOSE");
-  r = buildEngine3V7({ engine26LocationCandidate: z, bars1m: fresh1m, currentPrice: 7025, evaluationTimeMs: now });
+  // Within the Dec 3 feed guard (<= 3.0 pts from the fresh 1m close) the in-process price still wins.
+  r = buildEngine3V7({ engine26LocationCandidate: z, bars1m: fresh1m, currentPrice: 7023, evaluationTimeMs: now });
   assert.equal(r.output.location.priceSource, "CURRENT_PRICE");
 });

@@ -23,6 +23,13 @@
 //   FUTURES_NQ_CONTRACT_OVERRIDE=NQU6
 
 import express from "express";
+import {
+  cleanProductCode,
+  parseExplicitFuturesContract,
+  resolveContractPreference,
+  pickNearestContract,
+  polygonTickerOfExplicit,
+} from "../providers/futuresContractSelection.js";
 
 const router = express.Router();
 export default router;
@@ -70,48 +77,6 @@ const resolveCache = new Map();
 
 function nowIso() {
   return new Date().toISOString();
-}
-
-function cleanProductCode(v) {
-  const s = String(v || "ES").trim().toUpperCase();
-  return s || "ES";
-}
-
-function parseExplicitFuturesContract(v) {
-  const clean = cleanProductCode(v)
-    .replace(/:.*$/, "")
-    .replace(/^\//, "");
-
-  const match = clean.match(
-    /^([A-Z0-9]+?)([FGHJKMNQUVXZ])(\d{1,2})$/
-  );
-
-  if (!match) return null;
-
-  return {
-    requestedContract: clean,
-    productCode: match[1],
-    monthCode: match[2],
-    yearCode: match[3],
-  };
-}
-
-function getContractOverride(productCode) {
-  const cleanCode = cleanProductCode(productCode);
-
-  if (cleanCode === "ES") {
-    return String(
-      process.env.ES_CONTRACT_OVERRIDE ||
-        process.env.FUTURES_ES_CONTRACT_OVERRIDE ||
-        ""
-    )
-      .trim()
-      .toUpperCase();
-  }
-
-  return String(process.env[`FUTURES_${cleanCode}_CONTRACT_OVERRIDE`] || "")
-    .trim()
-    .toUpperCase();
 }
 
 function clampInt(n, lo, hi, fallback) {
@@ -204,29 +169,20 @@ async function readJsonResponse(response, label) {
   }
 }
 
-async function resolveFuturesContract(productCode) {
-  const requestedCode = cleanProductCode(productCode);
-  const explicitContract = parseExplicitFuturesContract(requestedCode);
-
-  const cleanCode =
-    explicitContract?.productCode ||
-    requestedCode;
-
-  const requestedContract =
-    explicitContract?.requestedContract ||
-    null;
-
-  // Preserve existing root/front-contract behavior exactly.
-  // Explicit requests such as MESZ26 bypass root contract overrides.
-  const contractOverride = requestedContract
-    ? ""
-    : getContractOverride(cleanCode);
+export async function resolveFuturesContract(productCode) {
+  // Shared rule with providers/futuresOhlcProvider.js (explicit > env override > nearest).
+  // An expired / unrecognised override throws (fail closed -> 502 with the reason).
+  const pref = resolveContractPreference(productCode);
+  const explicitContract = pref.kind === "EXPLICIT" ? pref.explicit : null;
+  const cleanCode = pref.productCode;
+  const requestedContract = explicitContract?.requestedContract || null;
 
   const cacheKey = requestedContract
     ? `EXPLICIT:${requestedContract}`
     : `ROOT:${cleanCode}`;
 
-  if (contractOverride) {
+  if (pref.kind === "OVERRIDE") {
+    const contractOverride = pref.resolvedSymbol;
     const value = {
       productCode: cleanCode,
       requestedContract: null,
@@ -237,6 +193,8 @@ async function resolveFuturesContract(productCode) {
         source: "env_override",
       },
       selectionRule: "env_contract_override",
+      overrideEnv: pref.envName,
+      overrideExpiresAtUtc: pref.expiresAtUtc,
       candidateCount: 0,
       checkedAt: nowIso(),
     };
@@ -299,10 +257,7 @@ async function resolveFuturesContract(productCode) {
      *   MESZ26 -> MESZ6
      *   MESH27 -> MESH7
      */
-    const polygonRequestedContract =
-      explicitContract?.yearCode?.length === 2
-        ? `${explicitContract.productCode}${explicitContract.monthCode}${explicitContract.yearCode.slice(-1)}`
-        : requestedContract;
+    const polygonRequestedContract = polygonTickerOfExplicit(explicitContract);
 
     selected =
       candidates.find(
@@ -320,25 +275,7 @@ async function resolveFuturesContract(productCode) {
       );
     }
   } else {
-    const sorted = candidates
-      .filter((candidate) => !candidate.isExpired)
-      .sort((a, b) => {
-        const aSettle = Number(
-          a.settlementMs || Number.MAX_SAFE_INTEGER
-        );
-
-        const bSettle = Number(
-          b.settlementMs || Number.MAX_SAFE_INTEGER
-        );
-
-        if (aSettle !== bSettle) {
-          return aSettle - bSettle;
-        }
-
-        return Number(b.volume || 0) - Number(a.volume || 0);
-      });
-
-    selected = sorted[0] || null;
+    selected = pickNearestContract(candidates).selected;
 
     selectionRule =
       "plain_non_spread_contract_nearest_settlement_then_volume";

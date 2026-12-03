@@ -76,17 +76,29 @@ export function aggregate10m(bars5m) {
 // As-of price, in order: the snapshot's in-process price; the forming 1m close;
 // the last completed 1m close (<= priceMaxAgeMs old); a passed-in fallback (the
 // last completed 10m close) only if it is just as fresh. Else UNAVAILABLE.
-function asOfPrice(currentPrice, rawBars1m, now, fallback = null, maxAgeMs = 2 * MIN) {
+// Feed guard (Dec 3 2026): a snapshot price more than priceMismatchMaxPoints away from
+// the last completed 1m close (<= priceMaxAgeMs old) is unusable; that close is used
+// instead and `mismatch` is set (warning PRICE_FEED_MISMATCH). It never starts or keeps a visit.
+function asOfPrice(currentPrice, rawBars1m, now, fallback = null, maxAgeMs = 2 * MIN, maxDiffPts = 3.0) {
   const p = toNum(currentPrice);
-  if (p !== null && p > 0) return { price: p, source: "CURRENT_PRICE" };
+  const done = completedBars(rawBars1m, MIN, now, 5).at(-1);
+  const freshDone = done && now - done.closeTimeMs <= maxAgeMs ? done : null;
+  if (p !== null && p > 0) {
+    const max = toNum(maxDiffPts);
+    if (freshDone && max !== null && Math.abs(p - freshDone.close) > max) {
+      return { price: freshDone.close, source: "LAST_COMPLETED_1M_CLOSE",
+        mismatch: { rejectedPrice: p, lastCompleted1mClose: freshDone.close, lastCompleted1mCloseAt: new Date(freshDone.closeTimeMs).toISOString(),
+          diffPts: Math.round((p - freshDone.close) * 100) / 100, maxPts: max } };
+    }
+    return { price: p, source: "CURRENT_PRICE" };
+  }
   let best = null;
   for (const b of Array.isArray(rawBars1m) ? rawBars1m : []) {
     const s = toStartMs(b), c = toNum(b?.close);
     if (s !== null && c !== null && s <= now && now < s + MIN && (!best || s > best.s)) best = { s, c };
   }
   if (best) return { price: best.c, source: "FORMING_1M_CLOSE_AS_OF" };
-  const done = completedBars(rawBars1m, MIN, now, 5).at(-1);
-  if (done && now - done.closeTimeMs <= maxAgeMs) return { price: done.close, source: "LAST_COMPLETED_1M_CLOSE" };
+  if (freshDone) return { price: freshDone.close, source: "LAST_COMPLETED_1M_CLOSE" };
   const fp = toNum(fallback?.price), fat = toNum(fallback?.atMs);
   if (fp !== null && fp > 0 && fat !== null && fat <= now && now - fat <= maxAgeMs) return { price: fp, source: fallback?.source ?? "FALLBACK_PRICE" };
   return { price: null, source: "UNAVAILABLE" };
@@ -117,7 +129,7 @@ function core(args) {
   const bars1m = completedBars(args.bars1m, MIN, now, config.input.maxBars1m);
   const bars5m = completedBars(args.bars5m, 5 * MIN, now, config.input.maxBars5m);
   const bars10m = merge10m(aggregate10m(bars5m), completedBars(args.bars10m, 10 * MIN, now, 200));
-  const asOf = asOfPrice(args.currentPrice, args.bars1m, now, args.fallbackPrice, config.input.priceMaxAgeMs);
+  const asOf = asOfPrice(args.currentPrice, args.bars1m, now, args.fallbackPrice, config.input.priceMaxAgeMs, config.input.priceMismatchMaxPoints);
   const price = asOf.price;
 
   let location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: prior?.visit ?? null, config });
@@ -154,7 +166,7 @@ function core(args) {
   else reason = `${d.part}: ${d.why}`;
   const missing = [!engine22.available && "Engine 22 unavailable", !engine18.available && "Engine 18 unavailable"].filter(Boolean);
   if (missing.length) reason += ` [price only: ${missing.join(", ")}]`;
-  const warnings = price === null ? ["NO_AS_OF_PRICE"] : [];
+  const warnings = [...(price === null ? ["NO_AS_OF_PRICE"] : []), ...(asOf.mismatch ? ["PRICE_FEED_MISMATCH"] : [])];
 
   const output = {
     schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, ...GUARANTEES, ok: true,
@@ -191,7 +203,7 @@ function core(args) {
     pending: d.pending,
     location: { source: location.source, alarm: location.alarm, alarmSource: location.alarmSource, relation: location.relation, position: location.position, priceInZoneOrBand: location.priceInZoneOrBand,
       approachSide: location.approachSide, approachSideSource: location.approachSideSource,
-      price, priceSource: asOf.source, zoneId: location.zoneId, candidateId: location.candidateId,
+      price, priceSource: asOf.source, priceFeedMismatch: asOf.mismatch ?? null, zoneId: location.zoneId, candidateId: location.candidateId,
       zone: g ? { low: g.low, high: g.high, midline: g.midline, band: g.band } : null, engine26Authorized: location.engine26Authorized, engine26WatchSide: location.engine26WatchSide },
     visit: { active: v.view.active, visitId: v.view.visitId, number: v.view.number, startedAt: v.view.startedAtMs ? new Date(v.view.startedAtMs).toISOString() : null,
       approachSide: v.view.approachSide, bufferSide: v.view.bufferSide, barsInVisit: v.view.barsInVisit, lastExit: v.view.lastExit },

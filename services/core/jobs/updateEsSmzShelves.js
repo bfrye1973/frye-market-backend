@@ -504,12 +504,21 @@ function normalizeShelfForEs(s, nowIso) {
   };
 }
 
+// Contract the provider resolved for the bars (and so for current_price). Published in meta.contract.
+let lastResolvedContract = null;
+
 async function fetchFuturesBars(symbol, timeframe, limit = 1000) {
   const result = await fetchFuturesBarsFromProvider({
     symbol,
     timeframe,
     limit,
   });
+
+  lastResolvedContract = {
+    resolvedSymbol: result?.resolvedSymbol ?? null,
+    selectionRule: result?.resolver?.selectionRule ?? null,
+    overrideEnv: result?.resolver?.overrideEnv ?? null,
+  };
 
   const bars = normalizeBars(result?.bars || []);
 
@@ -628,6 +637,7 @@ async function main() {
         band_points: BAND_POINTS,
         tick_size: ES_TICK_SIZE,
         current_price_anchor: currentPriceAnchor,
+        contract: lastResolvedContract,
         shelf_persist_hours: SHELF_PERSIST_HOURS,
         replace_margin_pts: REPLACE_MARGIN_PTS,
         min_hold_minutes: MIN_HOLD_MINUTES,
@@ -652,6 +662,32 @@ async function main() {
   } catch (e) {
     console.error("[Engine1B ES] FAILED:", e);
     process.exitCode = 1;
+    // Fail closed on a bad contract override (expired / unrecognised): replace the shelves file so
+    // the last price of the old contract is not served as current. Other failures keep the old file.
+    if (String(e?.code || "").startsWith("CONTRACT_OVERRIDE_")) {
+      try {
+        const nowIso = isoNow();
+        fs.mkdirSync(path.dirname(OUTFILE), { recursive: true });
+        fs.writeFileSync(OUTFILE, JSON.stringify({
+          ok: false,
+          symbol: SYMBOL,
+          current_price: null,
+          generated_at_utc: nowIso,
+          error: e.code,
+          meta: {
+            generated_at_utc: nowIso,
+            symbol: SYMBOL,
+            mode: "ES_ENGINE_1B_IMBALANCE_V1",
+            current_price_anchor: null,
+            health: { status: e.code, warning: String(e.message || e), details: e.details ?? null },
+          },
+          levels: [],
+          levels_debug: [],
+        }, null, 2), "utf8");
+      } catch (writeErr) {
+        console.error("[Engine1B ES] could not write fail-closed shelves file:", writeErr);
+      }
+    }
   }
 }
 
