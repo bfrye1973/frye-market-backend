@@ -44,6 +44,7 @@ jobs:
             tests/engine3V7.test.js \
             tests/engine3V7LiveFix.test.js \
             tests/engine3V7R1.test.js \
+            tests/engine3V7R2.test.js \
             tests/engine3V7Live.test.js \
             tests/engine3V7LiveBlockers.test.js \
             tests/engine3ShadowB1.test.js \

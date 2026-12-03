@@ -16,13 +16,13 @@
 //                       by a response bar or by repeated defense (rule 8)
 //      REPEATED_DEFENSE rule 8: 3+ defended tests of one level (5m or 10m, from
 //                       zone memory), latest test in this visit
-//      EDGE_HOLD / BREAK_RETEST: a completed 5m bar from outside tests the edge
-//                       and closes back outside (rule 5 break-retest allowed)
-// Blocks: chop (rule 10), a rejected push (rule 6) and a fast arrival in the call
-// direction (rule 21) suppress A and B only. R1: the fast-arrival block lifts once
-// control has developed (higher lows + higher closes held beyond the midline inside
-// the zone); fast arrival -> rejection stays rule 19. Chop never depends on Engine 22. A zone broken against a LONG
-// (or SHORT) switches off the midline candidates against the break (rule 5).
+//      EDGE_HOLD        a completed 5m bar from outside tests the edge and closes back outside
+//      MIDLINE_BIAS_DEFENSE (R2) rule 7: the 10m midline bias side (3+ defences) holds / rejects the
+//                       midline again inside the hold band: the call; the other direction is forbidden
+// Blocks: chop (rule 10, incl. R2 midline chop) and a fast arrival in the call direction (rule 21) suppress A
+// and B only. R1: the fast-arrival block lifts once control has developed (higher lows + higher closes held
+// beyond the midline inside the zone); fast arrival -> rejection stays rule 19. Chop never depends on Engine 22.
+// R2: no zone-broken / rejected-push blocks; a sweep is evidence only.
 // Rule 19 is recognised here: a fast run into the rejection bar itself + violent midline rejection.
 // SHORT = LONG on mirrored prices, so the logic is symmetric by construction.
 // Each fact has one id (family|direction|tf|bar close) in one ledger.
