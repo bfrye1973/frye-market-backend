@@ -23,6 +23,7 @@ import {createWatchedLevels} from './engine18WatchedLevels.js';
 import {createSessionProfile,sessionStartFor} from './engine18SessionProfile.js';
 import {levelVote,BREAK_RULE_TEXT} from './engine18BreakRule.js';
 import {createZoneWatcher,zoneRecordRows} from './engine18ZoneWatcher.js';
+import {createZoneFeed} from './engine18ZoneFeed.js';
 import {createLiquidityMap,referenceCandidates,profileCandidates,provenCandidates,sweepCandidates,
  ownerZoneCandidates,zonesContaining} from './engine18LiquidityMap.js';
 
@@ -108,6 +109,9 @@ export function createLiveCore(params={}){
  // Zone Watcher (issue #483): owner NEG + parent zones, edges and midline. Read-only zones; off when no zone text.
  const zoneWatcher=params.zoneWatcher===false||!(params.ownerZoneText||params.ownerZonePairs)?null
   :createZoneWatcher({...(params.zoneWatcherParams||{}),tick:P.tick,text:params.ownerZoneText||'',pairs:params.ownerZonePairs||null});
+ // Zone feed + siren (Dec 3, owner GO): e3/e4 statuses per NEG zone level, absorption, two-stage siren. Never blocks the core.
+ let zoneFeed=null;
+ if(zoneWatcher&&params.zoneFeed!==false){try{zoneFeed=createZoneFeed({zones:zoneWatcher.pairs().neg,params:{tick:P.tick,...(params.zoneFeedParams||{})}})}catch{zoneFeed=null}}
  const watchedErrors=[];for(const w of params.watchedLevels||[]){try{watched.add(w)}catch(e){watchedErrors.push(String(e.message).slice(0,120))}}
  const key=p=>Math.round(p/P.tick);
  const logAt=(price,item)=>{const k=key(price);const a=levelLog.get(k)||[];a.push(item);if(a.length>P.historyPerLevel)a.shift();levelLog.set(k,a)};
@@ -127,12 +131,13 @@ export function createLiveCore(params={}){
   const sid=sessionStartFor(m.t);
   const timeRoll=sessionId!==null&&sid!==sessionId;
   const gapRoll=P.profileSession==='SESSION'&&prevMinute&&m.t-prevMinute.t>=P.sessionGapMin*60;
-  if(sessionId===null){sessionId=sid;sessionCount=1}
-  else if(timeRoll||gapRoll){newSession(m);watched.newSession();zoneWatcher?.newSession();if(timeRoll){sessionId=sid;sessionCount++}}
+  if(sessionId===null){sessionId=sid;sessionCount=1;if(zoneFeed)try{zoneFeed.newSession(sid)}catch{}}
+  else if(timeRoll||gapRoll){newSession(m);watched.newSession();zoneWatcher?.newSession();if(zoneFeed)try{zoneFeed.newSession(sid)}catch{};if(timeRoll){sessionId=sid;sessionCount++}}
   prevMinute=m;minutes.push(m);if(minutes.length>600)minutes.shift();
   const snap=reader.onMinute(m);
   watched.onMinute(m);
   if(zoneWatcher)try{zoneWatcher.onMinute(m,snap.reads)}catch{} // never blocks the core
+  if(zoneFeed)try{zoneFeed.onMinute(m)}catch{}
   for(const r of snap.reads)recentReads.push({t:m.t,...r});
   while(recentReads.length&&recentReads[0].t<m.t-P.readMemoryMin*60)recentReads.shift();
   session.push(m);
@@ -274,7 +279,7 @@ export function createLiveCore(params={}){
  }
  return {onMinute,watched,addWatchedLevel:x=>{const id=watched.add(x);if(last)last={...last,watchedLevels:watched.snapshot()};return id},
   removeWatchedLevel:id=>{const r=watched.remove(id);if(last)last={...last,watchedLevels:watched.snapshot()};return r},
-  zoneWatcher,snapshot:()=>last,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification),
+  zoneWatcher,zoneFeed,snapshot:()=>last,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification),
   // used to rebuild the core when the owner zones file changes (replays this session's minutes)
   sessionMinutes:()=>session.slice(),priorDayInfo:()=>priorDay?{...priorDay}:null};
 }
@@ -306,7 +311,17 @@ export function createLiveWorker(params={}){
    let zones=null,zoneError=null;
    if(core.zoneWatcher){try{zones=core.zoneWatcher.cards({profile,book:params.zoneBook?params.zoneBook():null})}
     catch(e){zoneError=String(e?.message||e).slice(0,160)}}
-   return {...s,mapProfile:s.profile,profile,profile3d,...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
+   let zoneFeed=null,zoneFeedError=null;
+   if(core.zoneFeed){try{
+    const lines=[...(s.lines||[]).map(l=>({price:l.price,sources:l.sources||[],label:(l.labels||[])[0]??null,id:l.id})),
+     ...(s.watchLines||[]).filter(l=>Number.isFinite(l?.price)).map(l=>({price:l.price,sources:['OWNER_ZONE'],label:l.label??'owner zone',id:l.id??null}))];
+    zoneFeed=core.zoneFeed.snapshot({t:s.t,price:s.price,lines,profile});
+    // Owner absorption fix: absorbed beyond an edge = ACCUMULATION / DISTRIBUTION, not BROKEN.
+    if(zones){const st=core.zoneFeed.edgeStates();for(const c of (zones.neg||[])){if(!c||!c.edges)continue;const f=st[c.id];if(!f)continue;
+     for(const k of ['low','high']){const e=c.edges[k];const fs=f[k];if(!e)continue;e.flowState=fs;
+      if(/^(ACCUMULATION|DISTRIBUTION)/.test(fs)&&e.vote==='BROKEN'){e.voteBeforeAbsorption='BROKEN';e.vote=fs;e.absorptionOverride=true}}}}
+   }catch(e){zoneFeedError=String(e?.message||e).slice(0,160)}}
+   return {...s,mapProfile:s.profile,profile,profile3d,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
     ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},
   // Owner zones file changed (owner's current file on main): rebuild the core with the new zones and replay
   // this session's minutes. Owner-zone evidence for the replayed minutes therefore uses the new file;
