@@ -114,3 +114,61 @@ test('live worker publishes zoneFeed and overrides an absorbed edge vote', ()=>{
  const card=s.zones.neg[0];assert.ok(card.edges.low.flowState);
  if(card.edges.low.absorptionOverride)assert.match(card.edges.low.vote,/ACCUMULATION/);
 });
+
+// Case 003 (Dec 3, owner, SHADOW midline-rejection path). SYNTHETIC shape: NEG 7420.25-7445.25 (mid 7432.75).
+// Prior session: sellers absorbed buying at the midline for ~2 h (flat bars, buyers ~54%). Today price came up from
+// below, the 10:50-10:55 bar stalled half a point under the midline and closed ~7425 with buyers ~53% (absorption),
+// the next bar closed ~7420.75, and price left the zone out the bottom ~11:15.
+function case003(){
+ const Z=zone(7420.25,7445.25);
+ const prior=build('12-02',[['09:00',7400],['11:15',7431],['11:20',7432.25],['13:30',7432.25],['14:30',7426],['15:00',7410]],
+  {vol:()=>300,sellShare:x=>x>=MST('12-02','11:20')&&x<MST('12-02','13:30')?0.46:0.6});
+ const t=hh=>MST('12-03',hh);
+ const today=build('12-03',[['07:00',7380],['09:00',7392],['09:45',7418],['10:05',7421],['10:45',7429],['10:51',7431],['10:55',7425],['11:00',7420.75],['11:10',7420],['11:20',7405],['11:50',7408]],
+  {vol:x=>x>=t('10:50')&&x<t('10:55')?650:x>=t('11:15')&&x<t('11:25')?700:400,
+   sellShare:x=>x>=t('10:50')&&x<t('10:55')?0.47:x>=t('10:55')&&x<t('11:25')?0.58:0.5,
+   high:x=>x===t('10:51')?7432.25:null});
+ return {Z,prior,today,t}}
+function runCase003(cut=Infinity){
+ const {Z,prior,today,t}=case003();const f=createZoneFeed({zones:[Z]});
+ f.newSession('d2');for(const m of prior)f.onMinute(m);
+ f.newSession('d3');for(const m of today.filter(x=>x.t+60<=cut))f.onMinute(m);
+ return {f,t,Z}}
+
+test('Case 003: midline rejection FORMING_SHORT at the 10:55 close, GO at the 11:00 close (shadow path)', ()=>{
+ const {f}=runCase003();
+ const F=evs(f,'SIREN_FORMING_SHORT');assert.equal(F.length,1);assert.equal(hm(F[0].barCloseMs),'10:55');
+ assert.equal(F[0].path,'MIDLINE_REJECTION');assert.equal(F[0].shadow,true);assert.equal(F[0].level,'MIDLINE');
+ assert.equal(F[0].siren.absorption.kind,'ABSORPTION');assert.ok(F[0].siren.absorption.attackerShare>=0.5);
+ const G=evs(f,'SIREN_GO_SHORT');assert.equal(G.length,1);assert.equal(hm(G[0].barCloseMs),'11:00');assert.equal(G[0].siren.path,'MIDLINE_REJECTION');
+ assert.equal(evs(f,'SIREN_FORMING_LONG').length,0);
+});
+
+test('Case 003 is point-in-time: cutting at 10:54 gives no FORMING', ()=>{
+ const {f,t}=runCase003(MST('12-03','10:54'));assert.equal(evs(f,'SIREN_FORMING_SHORT').length,0);
+});
+
+test('Case 003: zone exit out the bottom is announced (BROKEN + ZONE_EXIT REJECTED); no false break on the way in', ()=>{
+ const {f}=runCase003();
+ const br=evs(f,'BROKEN').filter(e=>e.level==='BOTTOM'&&e.zoneId==='NEG_7420.25_7445.25'&&e.barCloseMs>=MST('12-03','09:00')*1000);
+ assert.equal(br.length,1);assert.ok(hm(br[0].barCloseMs)>='11:05'&&hm(br[0].barCloseMs)<='11:25',hm(br[0].barCloseMs));
+ const X=evs(f,'ZONE_EXIT').filter(e=>e.barCloseMs>=MST('12-03','09:00')*1000);assert.equal(X.length,1);
+ assert.equal(X[0].exitType,'REJECTED');assert.equal(X[0].level,'BOTTOM');assert.ok(hm(X[0].barCloseMs)<='11:25');
+});
+
+test('Case 003: prior-session midline absorption = SELL wall before today\'s test; midlineFirst flags the untested midline', ()=>{
+ const {f}=runCase003(MST('12-03','10:30'));const s=f.snapshot({price:7421});
+ const w=s.absorptionLines.find(x=>x.zoneId==='NEG_7420.25_7445.25');assert.ok(w,'wall present');
+ assert.equal(w.side,'SELL');assert.equal(w.price,7432.75);assert.ok(w.tests>=2);
+ assert.equal(s.midlineFirst.above.midline,7432.75);assert.equal(s.midlineFirst.above.testedThisSession,false);
+});
+
+test('midline rejection cancels when the next bar closes back through the midline', ()=>{
+ const {Z,prior,today,t}=case003();const f=createZoneFeed({zones:[Z]});
+ f.newSession('d2');for(const m of prior)f.onMinute(m);f.newSession('d3');
+ for(const m of today.filter(x=>x.t<t('10:55')))f.onMinute(m);
+ assert.equal(evs(f,'SIREN_FORMING_SHORT').length,1);
+ for(let i=0;i<5;i++){const c=7426+i*2;f.onMinute({t:t('10:55')+i*60,o:c-2,h:c+0.5,l:c-2,c,v:400,sellAtBid:150,buyAtAsk:250})}
+ const C=evs(f,'SIREN_CANCELLED_SHORT');assert.equal(C.length,1);assert.match(C[0].reason,/MIDLINE_RECLAIMED|NEW_EXTREME_BEYOND_SWEEP/);
+ assert.equal(evs(f,'SIREN_GO_SHORT').length,0);
+});

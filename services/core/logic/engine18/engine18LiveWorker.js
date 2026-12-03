@@ -322,9 +322,16 @@ export function createLiveWorker(params={}){
      for(const k of ['low','high']){const e=c.edges[k];const fs=f[k];if(!e)continue;e.flowState=fs;
       if(/^(ACCUMULATION|DISTRIBUTION)/.test(fs)&&e.vote==='BROKEN'){e.voteBeforeAbsorption='BROKEN';e.vote=fs;e.absorptionOverride=true}}}}
    }catch(e){zoneFeedError=String(e?.message||e).slice(0,160)}}
-   let majorLevels=null;try{const rk=rankLevels({lines:s.lines||[],price:s.price,profile});
+   // SHADOW (owner, Dec 3): repeated midline absorption = a seller / buyer wall line on the map (Engine 18 missed 7432.75)
+   const absLines=(zoneFeed?.absorptionLines||[]).filter(w=>!(s.lines||[]).some(l=>Math.abs(l.price-w.price)<=1&&l.side===w.side)).map(w=>({
+    id:`ABS_${w.zoneId}`,side:w.side,homeSide:w.side,price:w.price,state:null,vote:null,warnings:[],strength:2,strengthExOwnerZone:1,
+    sources:['MIDLINE_ABSORPTION','OWNER_ZONE'],independentSourceTypes:['MIDLINE_ABSORPTION'],
+    labels:[`${w.side==='SELL'?'seller':'buyer'} wall · midline absorption x${w.tests}`],underTest:false,shadow:true,absorption:{tests:w.tests,lastMs:w.lastMs,zoneId:w.zoneId},
+    distancePts:Number.isFinite(s.price)?Math.round(Math.abs(w.price-s.price)*100)/100:null}));
+   const linesOut=absLines.length?[...(s.lines||[]),...absLines]:s.lines;
+   let majorLevels=null;try{const rk=rankLevels({lines:linesOut||[],price:s.price,profile});
     majorLevels={...rk.majors,ranked:rk.ranked}}catch(e){majorLevels={error:String(e?.message||e).slice(0,160)}}
-   return {...s,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
+   return {...s,lines:linesOut,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
     ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},
   // Owner zones file changed (owner's current file on main): rebuild the core with the new zones and replay
   // this session's minutes. Owner-zone evidence for the replayed minutes therefore uses the new file;
