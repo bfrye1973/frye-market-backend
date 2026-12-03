@@ -10,6 +10,8 @@ on:
       - "services/core/logic/engine3/v6/trackEngine3ZoneEpisode.js"
       - "services/core/logic/engine26/engine26NearZoneV1.js"
       - "services/core/tests/engine3V7*.js"
+      - "services/core/logic/engine4/v8/**"
+      - "services/core/tests/engine4V8.test.js"
       - "services/core/jobs/buildStrategySnapshot.js"
       - "services/core/jobs/archiveEsReplaySnapshot.js"
       - "docs/engines/ENGINE3_REBUILD_SPEC.md"
@@ -37,11 +39,13 @@ jobs:
           node --check jobs/buildStrategySnapshot.js
           for file in logic/engine3/v7/*.js; do node --check "$file"; done
           node --check logic/engine6/engine3V7LiveGate.js
-      - name: v7 shadow + B1 shadow + Engine 4 v2 shadow (synthetic)
+          for file in logic/engine4/v8/*.js; do node --check "$file"; done
+      - name: v7 shadow + B1 shadow + Engine 4 v2 + v8 (synthetic)
         env:
           ENGINE3_V7_STATE_FILE: /tmp/engine3-v7-ci.json
           ENGINE3_SHADOW_STATE_FILE: /tmp/engine3-shadow-ci.json
           ENGINE4_V2_SHADOW_STATE_FILE: /tmp/engine4-v2-ci.json
+          ENGINE4_V8_STATE_FILE: /tmp/engine4-v8-ci.json
         run: |
           node --test \
             tests/engine3V7.test.js \
@@ -54,4 +58,5 @@ jobs:
             tests/engine3V7LiveBlockers.test.js \
             tests/engine3ShadowB1.test.js \
             tests/engine4V2Shadow.test.js \
+            tests/engine4V8.test.js \
             tests/engine12Engine27ReplayPreservation.test.js

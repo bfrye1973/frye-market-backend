@@ -458,3 +458,9 @@ Newest at the bottom. One short entry per work session.
 - Backend #540 (probe branch, deployed on srv-dbue1kgjo6nc739qfkq0): time-based session rollover at the 16:00 MST open (works without a reconnect); `profile3d` (last 3 sessions) next to the session `profile`; warm start covers 3 sessions; `watchLines` = nearest owner zone edge below/above price when no drawn line on that side (untested, not proof); prior-session map lines flagged; detector APPROACHING clears (LEFT) when price walks > 10 pts away (fixed B showing APPROACHING ~50 pts away).
 - Frontend Frye-Dashboard #272: Liquidity Map submenu "Volume profile: Session (default) / 3-day"; WATCH lines; "prior session" label suffix.
 - Live check 05:58 MST: session start Dec 2 16:00 MST; session POC 7389 / VAH 7425 / VAL 7354 (this session; the earlier status field `warm.sessionStart` was only the warm-start anchor); 3-day POC 7415; WATCH 7205.75 (zone top) below price; B 7374.5 SWEPT_AND_HELD.
+
+## 2026-12-03 — Engine 3 Lead: #539 merged; Engine 4 v8 PR opened
+- Merged #536 (v7 R3) at 22:43 Dec 2 and #539 (owner §8 buffer = max(15% width, 2 pts), approach side only) at ~06:05 Dec 3, both after Sentinel PASS on the exact SHA, owner "merge ###".
+- Opened the Engine 4 v8 PR from the Engine 4 Lead's patch (claude.ai Project doc claude/ENGINE4_V8_PR.md), adapted to #539: v8's location/visit now pass bars10m + the prior visit like runEngine3V7, so Engine 4 uses the same approach-side buffer and per-visit buffer side as v7 (new test). engine4V8 added to the engine3-v7-shadow CI workflow.
+- Zone Lab traced Dec 2 16:50 miss (#446 comment 7369432488): v7 R1 called LONG 16:52/16:55 at the C low, then cancelled at 16:58 (anchor break, rule 20). Fixes proposed, waiting on the owner.
+- Next: Sentinel on the v8 SHA; owner "merge ###". Zone Lab tracing the Dec 3 overnight short (owner: why no SHORT after the 7,350 midline break).
