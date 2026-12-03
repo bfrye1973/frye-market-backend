@@ -73,17 +73,20 @@ export function pushoverConfig(env=process.env){
 }
 export function sirenMessage(e){
  const t=new Date(e.barCloseMs-7*3600e3).toISOString().slice(11,16);
- if(e.type==='ZONE_EXIT')return {title:`Engine 18 ⚪ ZONE EXIT ${e.exitType==='REJECTED'?'(rejected)':'(through)'} ${e.level==='BOTTOM'?'below':'above'}${e.shadow?' · shadow':''}`,
+ if(e.type==='ZONE_EXIT')return {title:`${e.shadow?'SHADOW ':''}Engine 18 ⚪ ZONE EXIT ${e.exitType==='REJECTED'?'(rejected)':'(through)'} ${e.level==='BOTTOM'?'below':'above'}`,
   message:`${e.zoneId} left at ${e.exitPrice??e.price} · 1m confirm ${t} AZ · confirmation only (Engine 6 keeps permission)`};
  const kind=e.type.startsWith('APLUSPLUS')?'🔴🔴 A++':/_GO_/.test(e.type)?'🔴 GO':/_FORMING_/.test(e.type)?'🟡 FORMING':'⚪ CANCELLED';
  const side=/_LONG$/.test(e.type)?'LONG':'SHORT';
  const path=e.path==='MIDLINE_REJECTION'?' · midline rejection':'';
- return {title:`Engine 18 siren ${kind} ${side}${path}${e.shadow?' · shadow':''}`,message:`${e.zoneId} ${e.level} ${e.price} · bar close ${t} AZ · confirmation only (Engine 6 keeps permission)`};
+ return {title:`${e.shadow?'SHADOW ':''}Engine 18 siren ${kind} ${side}${path}`,message:`${e.zoneId} ${e.level} ${e.price} · bar close ${t} AZ · confirmation only (Engine 6 keeps permission)`};
 }
-export async function pushSirens(events,{env=process.env,fetchImpl=globalThis.fetch,sent=new Set(),log=console.log}={}){
+// Only fresh events are pushed: a worker restart replays history and re-emits old events (owner saw 10:55/11:00 alerts at 12:36).
+export const PUSH_MAX_AGE_MS=10*60e3;
+export async function pushSirens(events,{env=process.env,fetchImpl=globalThis.fetch,sent=new Set(),log=console.log,nowMs=Date.now(),maxAgeMs=PUSH_MAX_AGE_MS}={}){
  const cfg=pushoverConfig(env);if(!cfg.enabled||!cfg.configured)return {sent:0,reason:!cfg.enabled?'PUSH_FLAG_OFF':'MISSING_PUSHOVER_ENV'};
  let n=0;
  for(const e of events){if(!(SIREN_RE.test(e.type||'')||e.type==='ZONE_EXIT')||/CANCELLED/.test(e.type)||sent.has(e.eventId))continue;sent.add(e.eventId);
+  if(!(Number.isFinite(e.barCloseMs)&&nowMs-e.barCloseMs<=maxAgeMs)){log(`[engine18-siren-push] skipped stale ${e.type} ${e.eventId}`);continue}
   try{const {title,message}=sirenMessage(e);
    const body=new URLSearchParams({token:cfg.token,user:cfg.user,title,message,priority:/GO|APLUSPLUS/.test(e.type)?'1':'0',...(cfg.device?{device:cfg.device}:{})});
    const r=await fetchImpl('https://api.pushover.net/1/messages.json',{method:'POST',body});if(!r.ok)throw Error('HTTP '+r.status);n++}
