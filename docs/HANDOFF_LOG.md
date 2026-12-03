@@ -406,3 +406,9 @@ Newest at the bottom. One short entry per work session.
 - Docs + scheduled-task prompt: `docs/engine22/SHEET_SYNC.md`. GitHub Action alternative described only (needs a service-account secret, owner OK).
 - Tests `engine22SheetSyncA7.test.js` (21; Sentinel HOLD fixes: bad tab reads rejected and withheld, undated items never pass `--since`, workflow pinned + read-only). `engine22*`: same 9 failures as main. No runtime file changed (Engine 6 untouched).
 - Next: Navigator creates the scheduled task after merge.
+
+## 2026-12-02 — Engine 22 Wave Reader: A5 fix the 9 old failing `engine22*` tests (issue #527)
+- 8 stale expectations, updated with citations: owner commit 9df61275d0 (11/16, selection revision 6 → 7, Micro = `ownerMicroAbcDownNov16Research`) explains MicroCDownOct31Working, RealOwnerStrategyNodeFeedV1, WaveHistoryJournalV1 (3) and WaveHistoryWorkbookV1. The journal/workbook revision and corruption checks now edit the selected Micro model (same assertions, no contract weakened). Owner commit f26a703654 (11/16, Nov 9 Micro model display:false) explains PublishedWorkingNodeRevisionsV1 (2): the W2 anchor is read from that model, which is still published and journaled.
+- 1 real bug: `v3/buildOwnerBootstrap.js` could not parse the owner's "YYYY-MM-DD HH:MM AZ" mark times (format since 91fa702414, 11/10), so V3 shadow Primary/Intermediate `sequenceDirection` was null. Fixed (AZ = UTC-7; other formats unchanged; anchor times not rewritten). Shadow only; Engine 6 permission identical (tested).
+- Tests: `engine22*` 656/656 (was 645/654). Engine 6 / strategy-snapshot suites: same failure set as main.
+- Open for owner: pre-Nov-16 Replay reports selection revision 7 because revision 6 was replaced in place (by design in #380); see PR.
