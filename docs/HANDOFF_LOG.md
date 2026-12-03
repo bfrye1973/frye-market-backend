@@ -437,3 +437,8 @@ Newest at the bottom. One short entry per work session.
 - A++ GO / wave-end raise / C-leg trend raise need a real Engine 22 publish time <= now; a "first seen by v7" wave end is flagged `WAVE_END_UNKNOWN_PUBLISH_TIME` and stays A (no replay lookahead). Only corrective wave ends (B, C, 2, 4) give A++; next direction must be published. Rule 1: held 10m close vs rejection in one cycle ordered by bar time.
 - Note for Engine 22: the live card's `w4BHigh` has no `publishFromUtc`, so live A++ GO from the in-process card stays off until Engine 22 publishes it.
 - Waits on: Sentinel re-review of the new SHA; owner OK to merge.
+
+## 2026-12-03 — Engine 22 Recorder: A7 follow-up, team/process decisions to "Start Here" (#450)
+- Owner "yes to both": decisions that name no degree now go to the `Start Here` tab (A:F, append-only, token `decision <id>`); appends stay RAW. Script: `decisionTabs` / `START_HERE_TAB`; `unrouted` now only for rules without a degree.
+- Live Start Here read (8 rows, read-only) added to the Sheet copy fixture; on that copy the plan puts the 5 team/process decisions at Start Here rows 9-13. Start Here not read = withheld (fail closed).
+- SHEET_SYNC.md: Start Here added to the reads (failed/empty read = tab left out, never substituted); step 5 checks `updatedRange` vs `expectedRow`. Sentinel fixes: empty read rejected (`EMPTY_READ`). Tests: A7 suite 25 pass; `engine22*` 0 failures (same as main now).

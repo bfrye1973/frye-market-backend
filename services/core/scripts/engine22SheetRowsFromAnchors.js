@@ -252,7 +252,8 @@ const azDateTime = isoUtc => (Number.isFinite(Date.parse(isoUtc)) ? azParts(isoU
 const NONE = "—";
 
 // Degrees of an owner decision: an explicit `degrees` array wins; otherwise the degree words in its id
-// ("micro-submicro-w2-..." -> micro, submicro). Team/process decisions name no degree: `unrouted`.
+// ("micro-submicro-w2-..." -> micro, submicro). Team/process decisions name no degree: they go to the
+// "Start Here" tab (owner 2026-12-03), same A:F layout, same `decision <id>` token.
 export function decisionDegrees(decision) {
   if (Array.isArray(decision?.degrees)) return decision.degrees.filter(d => SHEET_DEGREES.includes(d));
   const words = String(decision?.id ?? "").split("-");
@@ -266,10 +267,15 @@ export function decisionTimeAz(text) {
   const m = head && head[1].match(/~?(\d{1,2}):(\d{2})(?:\s*[-–]\s*\d{1,2}:\d{2})?\s*AZ\b/);
   return m ? `${m[1].padStart(2, "0")}:${m[2]}` : NONE;
 }
+export const START_HERE_TAB = "Start Here";
+export const decisionTabs = decision => {
+  const degrees = decisionDegrees(decision);
+  return degrees.length ? degrees.map(historyTabFor) : [START_HERE_TAB];
+};
 export function decisionRows(decision) {
   const id = decision.id;
-  return decisionDegrees(decision).map(degree => ({
-    tab: historyTabFor(degree), kind: "decision", id,
+  return decisionTabs(decision).map(tab => ({
+    tab, kind: "decision", id,
     values: [
       `${decision.decisionDate} OWNER DECISION`,
       `Owner decision: ${id}`,
@@ -324,25 +330,30 @@ export function ruleRows(rule) {
 //   {range: "'Tab'!A1:F500", values: [...]}         (Sheets connector get_values response as-is)
 // Rejected: no rows/values array (error object, empty-range response), range of another tab, read not
 // starting at row 1, row count at the read cap (default 500, or the range's last row).
+// rejectEmpty (used by buildAppendPlan): an empty values/rows array is EMPTY_READ. Every Master Sheet
+// tab the sync writes already has title/header rows (History rows 1-4, Start Here rows 1-8), so an
+// empty read of one of them is a failed or wrong read, never a real empty tab.
 export const DEFAULT_READ_CAP = 500;
 const rangeParts = range => {
   const m = String(range).match(/^(?:'((?:[^']|'')*)'|([^!]+))!\$?[A-Z]+\$?(\d+)(?::\$?[A-Z]+\$?(\d+))?$/);
   if (!m) return null;
   return {tab: m[1] !== undefined ? m[1].replace(/''/g, "'") : m[2], first: Number(m[3]), last: m[4] ? Number(m[4]) : null};
 };
-export function readExistingTabs(existing, {readCap = DEFAULT_READ_CAP} = {}) {
+export function readExistingTabs(existing, {readCap = DEFAULT_READ_CAP, rejectEmpty = false} = {}) {
   const tabs = {}, rejected = [];
   if (!existing || typeof existing !== "object" || Array.isArray(existing)) return {tabs, rejected: [{tab: null, reason: "EXISTING_NOT_OBJECT"}]};
   for (const tab of Object.keys(existing).sort()) {
     const entry = existing[tab];
     const reject = reason => rejected.push({tab, reason});
     if (Array.isArray(entry)) {
+      if (rejectEmpty && entry.length === 0) { reject("EMPTY_READ"); continue; }
       if (entry.length >= readCap) { reject("READ_CAP_REACHED"); continue; }
       tabs[tab] = {startRow: 1, rows: entry}; continue;
     }
     if (!entry || typeof entry !== "object") { reject("NOT_A_READ"); continue; }
     const rows = Array.isArray(entry.rows) ? entry.rows : (Array.isArray(entry.values) ? entry.values : null);
     if (!rows) { reject("NO_VALUES"); continue; }
+    if (rejectEmpty && rows.length === 0) { reject("EMPTY_READ"); continue; }
     let startRow = entry.startRow, cap = readCap;
     if (entry.range !== undefined) {
       const r = rangeParts(entry.range);
@@ -410,7 +421,7 @@ export function planDecisionAndRuleSync({policyDecisions = [], transitionRules =
 // One append plan for the scheduled sync: anchors first, then decisions, then rules (file order),
 // each row with the live Sheet row it is expected to land on (for the read-back).
 export function buildAppendPlan(doc, {existingRowsByTab, ledger = null, since = null, readCap = DEFAULT_READ_CAP} = {}) {
-  const {tabs: existing, rejected} = readExistingTabs(existingRowsByTab, {readCap});
+  const {tabs: existing, rejected} = readExistingTabs(existingRowsByTab, {readCap, rejectEmpty: true});
   const rejectReason = Object.fromEntries(rejected.filter(r => r.tab !== null).map(r => [r.tab, r.reason]));
   const a = planSheetSync(doc.anchors ?? [], {since, existingRowsByTab: existing});
   const dr = planDecisionAndRuleSync(doc, {existingRowsByTab: existing, ledger, since});
