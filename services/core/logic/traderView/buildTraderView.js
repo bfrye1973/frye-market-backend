@@ -282,7 +282,7 @@ function buildReaction(node, nowMs, opts = {}) {
 
 // Engine 4 v8 (independent volume read, BUYERS / SELLERS / NONE). Shown when published;
 // the old v1/v2 card below stays as the fallback until v8 is everywhere.
-function buildParticipationV8(v8, nowMs) {
+function buildParticipationV8Card(v8, nowMs) {
   const path = "strategies.intraday_scalp@10m.confluence.context.volume.engine4V8";
   const side = v8.side ?? null;              // CONFIRMED side only
   const read = String(v8.read ?? v8.state ?? "UNKNOWN");
@@ -318,7 +318,7 @@ function buildParticipationV8(v8, nowMs) {
 
 function buildParticipation(node, nowMs) {
   const vol = node?.confluence?.context?.volume || {};
-  if (vol.engine4V8 && typeof vol.engine4V8 === "object") return buildParticipationV8(vol.engine4V8, nowMs);
+  if (vol.engine4V8 && typeof vol.engine4V8 === "object") return buildParticipationV8Card(vol.engine4V8, nowMs);
   const v1 = vol.engine4AuthorizedReactionParticipation?.participation5m;
   const v2 = vol.engine4V2Shadow;
   const path = "strategies.intraday_scalp@10m.confluence.context.volume.engine4AuthorizedReactionParticipation.participation5m";
