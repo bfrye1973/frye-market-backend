@@ -4,6 +4,7 @@
 // GET /api/v1/engine18/level-record/status
 import express from 'express';
 import {readRecords,recordDir,LEVEL_RECORD_SCHEMA} from '../logic/engine18/engine18LevelRecord.js';
+import {zoneFeedEnabled,zoneFeedDir,readLatestZoneFeed,readVisitMap,zoneFeedApi,ZONE_FEED_API_SCHEMA} from '../logic/engine18/engine18ZoneRead.js';
 
 export function makeEngine18LevelRecordRouter({getStatus=()=>null,env=process.env}={}){
  const router=express.Router();
@@ -17,6 +18,17 @@ export function makeEngine18LevelRecordRouter({getStatus=()=>null,env=process.en
    const out=await readRecords(recordDir(env),{date,from,to});
    res.json({schema:LEVEL_RECORD_SCHEMA,dateBasis:'UTC date of snapshot t (bar close, unix s)',count:out.records.length,...out});
   }catch(e){res.status(400).json({error:String(e?.message||e).slice(0,160)})}
+ });
+ // Engine 4 zone feed (Dec 3): GET /api/v1/engine18/zone-feed?symbol=ES&sinceSeq=<n>. Flag ENGINE18_ZONE_FEED_ENABLED=YES.
+ router.get('/engine18/zone-feed',(req,res)=>{res.set('cache-control','no-store');
+  try{
+   if(!zoneFeedEnabled(env))return res.status(503).json({schema:ZONE_FEED_API_SCHEMA,health:{ok:false,reason:'ZONE_FEED_DISABLED'},cards:[],events:[]});
+   const sym=String(req.query?.symbol||'ES').toUpperCase();if(sym!=='ES')return res.status(400).json({error:'symbol must be ES'});
+   const q=req.query?.sinceSeq;const sinceSeq=q!=null&&q!==''?Number(q):null;
+   if(sinceSeq!=null&&!Number.isFinite(sinceSeq))return res.status(400).json({error:'sinceSeq must be a number'});
+   const dir=zoneFeedDir(env);
+   res.json(zoneFeedApi(readLatestZoneFeed(dir),{sinceSeq,nowMs:Date.now(),visitMap:readVisitMap(dir)}));
+  }catch(e){res.status(500).json({error:String(e?.message||e).slice(0,160)})}
  });
  return router;
 }

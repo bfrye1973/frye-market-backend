@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import {zoneFeedEnabled,zoneFeedDir,zoneFeedFile,writeZoneFeed,loadSeenEventIds,pruneZoneFeed,pushSirens,pushoverConfig} from './engine18ZoneRead.js';
 
 export const LEVEL_RECORD_SCHEMA='engine18.levelRecord.v1';
 export const DEFAULT_LIVE_URL='https://frye-engine18-rithmic-test-probe.onrender.com/engine18/live';
@@ -77,14 +78,31 @@ export async function readRecords(dir,{date=null,from=null,to=null,limit=20000}=
 // Collector. Returns {stop, tickOnce, status}. Never throws into the caller.
 export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,everyMs=60000,log=console.log,now=()=>Date.now()}={}){
  const status={enabled:env.ENGINE18_LEVEL_RECORD_ENABLED==='YES',dir:recordDir(env),url:env.ENGINE18_LIVE_URL||DEFAULT_LIVE_URL,
-  written:0,skippedSame:0,errors:0,lastT:null,lastError:null,lastPruneDay:null};
- if(!status.enabled){return {stop(){},tickOnce:async()=>null,status:()=>({...status})}}
+  written:0,skippedSame:0,errors:0,lastT:null,lastError:null,lastPruneDay:null,
+  zoneFeed:{enabled:zoneFeedEnabled(env),dir:zoneFeedDir(env),written:0,events:0,lastAsOfMs:null,lastError:null,
+   push:(()=>{const c=pushoverConfig(env);return {enabled:c.enabled,configured:c.configured,sent:0,lastReason:null}})()}};
+ if(!status.enabled&&!status.zoneFeed.enabled){return {stop(){},tickOnce:async()=>null,status:()=>({...status})}}
+ // Zone feed (Dec 3): same poll, separate flag. Its failures never affect the level record and vice versa.
+ let seen=null;const sent=new Set();
+ async function zoneFeedTick(resp){
+  const zs=status.zoneFeed;if(!zs.enabled)return;
+  try{
+   if(!seen){seen=await loadSeenEventIds(zs.dir,{nowMs:now()});for(const k of seen)sent.add(k)} // no re-push after restart
+   const file=zoneFeedFile(resp,{recordedAtMs:now()});if(!file){zs.lastError='NO_ZONE_FEED_IN_SNAPSHOT';return}
+   if(file.asOfMs===zs.lastAsOfMs)return;
+   const fresh=await writeZoneFeed(zs.dir,file,{seen});zs.written++;zs.events+=fresh.length;zs.lastAsOfMs=file.asOfMs;zs.lastError=null;
+   if(fresh.length){const r=await pushSirens(fresh,{env,fetchImpl,sent,log});zs.push.sent+=r.sent||0;zs.push.lastReason=r.reason??null}
+   const day=new Date(now()).toISOString().slice(0,10);if(zs.lastPruneDay!==day){zs.lastPruneDay=day;await pruneZoneFeed(zs.dir,{nowMs:now()})}
+  }catch(e){zs.lastError=String(e?.message||e).slice(0,160);log('[engine18-zone-feed] error: '+zs.lastError)}
+ }
  const keepDays=Number(env.ENGINE18_LEVEL_RECORD_KEEP_DAYS)||120;
  async function tickOnce(){
   try{
    const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),20000);
    let resp;try{const r=await fetchImpl(status.url,{signal:ctl.signal,headers:{accept:'application/json'}});
     if(!r.ok)throw Error('HTTP '+r.status);resp=await r.json()}finally{clearTimeout(to)}
+   await zoneFeedTick(resp);
+   if(!status.enabled)return null;
    const rec=compactRecord(resp,{recordedAt:Math.floor(now()/1000)});
    if(!rec){status.skippedSame++;return null}
    if(rec.t===status.lastT){status.skippedSame++;return null}
@@ -96,7 +114,7 @@ export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,e
    if(status.errors<=3||status.errors%60===0)log('[engine18-level-record] error: '+status.lastError);return null}
  }
  const timer=setInterval(tickOnce,everyMs);timer.unref?.();
- log('[engine18-level-record] enabled dir='+status.dir);
+ log('[engine18-level-record] enabled level='+status.enabled+' zoneFeed='+status.zoneFeed.enabled);
  setTimeout(tickOnce,5000).unref?.();
  return {stop(){clearInterval(timer)},tickOnce,status:()=>({...status})};
 }
