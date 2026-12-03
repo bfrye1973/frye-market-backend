@@ -15,6 +15,16 @@
 // - Does NOT use Express
 // - Does NOT call local backend HTTP
 // - Safe for cron/job usage
+// - Contract choice is the shared rule in ./futuresContractSelection.js (explicit contract >
+//   ES_CONTRACT_OVERRIDE / FUTURES_ES_CONTRACT_OVERRIDE > nearest settlement then volume), the same
+//   rule /api/v1/futures/ohlc uses. An expired override fails closed (CONTRACT_OVERRIDE_EXPIRED).
+
+import {
+  cleanProductCode as sharedCleanProductCode,
+  resolveContractPreference,
+  pickNearestContract,
+  polygonTickerOfExplicit,
+} from "./futuresContractSelection.js";
 
 const POLY_KEY =
   process.env.POLYGON_API ||
@@ -65,8 +75,7 @@ function nowIso() {
 }
 
 export function cleanProductCode(v) {
-  const s = String(v || "ES").trim().toUpperCase();
-  return s || "ES";
+  return sharedCleanProductCode(v);
 }
 
 function clampInt(n, lo, hi, fallback) {
@@ -164,13 +173,32 @@ async function readJsonResponse(response, label) {
   }
 }
 
-export async function resolveFuturesContract(productCodeInput = "ES") {
+export async function resolveFuturesContract(productCodeInput = "ES", { env = process.env, nowMs = Date.now() } = {}) {
+  // Explicit > env override > nearest (shared with routes/futuresOhlc.js). Throws CONTRACT_OVERRIDE_*
+  // when the override is expired or not a contract of this root (fail closed, nothing served).
+  const pref = resolveContractPreference(productCodeInput, { env, nowMs });
+  const productCode = pref.productCode;
+
+  if (pref.kind === "OVERRIDE") {
+    return {
+      productCode,
+      requestedContract: null,
+      resolvedSymbol: pref.resolvedSymbol,
+      selected: { ticker: pref.resolvedSymbol, productCode, source: "env_override" },
+      selectionRule: "env_contract_override",
+      overrideEnv: pref.envName,
+      overrideExpiresAtUtc: pref.expiresAtUtc,
+      candidateCount: 0,
+      checkedAt: nowIso(),
+    };
+  }
+
   if (!POLY_KEY) {
     throw new Error("Missing Polygon API key");
   }
 
-  const productCode = cleanProductCode(productCodeInput);
-  const cacheKey = productCode;
+  const requestedContract = pref.kind === "EXPLICIT" ? pref.requestedContract : null;
+  const cacheKey = requestedContract ? `EXPLICIT:${requestedContract}` : `ROOT:${productCode}`;
   const cached = resolveCache.get(cacheKey);
 
   if (cached && Date.now() - cached.cachedAtMs < RESOLVE_CACHE_MS) {
@@ -180,6 +208,7 @@ export async function resolveFuturesContract(productCodeInput = "ES") {
   const base = String(POLYGON_REST_BASE || "").replace(/\/+$/, "");
   const url = new URL(`${base}${FUTURES_SNAPSHOT_PATH}`);
 
+  // Polygon snapshot expects the ROOT product code (MES), not MESZ26.
   url.searchParams.set("product_code", productCode);
   url.searchParams.set("apiKey", POLY_KEY);
 
@@ -198,32 +227,39 @@ export async function resolveFuturesContract(productCodeInput = "ES") {
 
   const candidates = results
     .map((row) => normalizeCandidate(row, productCode))
-    .filter(Boolean)
-    .filter((c) => !c.isExpired);
+    .filter(Boolean);
 
-  // Pick nearest valid plain contract first, then volume.
-  // This keeps ES on the current front contract like ESM6.
-  const sorted = [...candidates].sort((a, b) => {
-    const aSettle = Number(a.settlementMs || Number.MAX_SAFE_INTEGER);
-    const bSettle = Number(b.settlementMs || Number.MAX_SAFE_INTEGER);
+  let selected = null;
+  let selectionRule = null;
+  let candidateCount = candidates.length;
 
-    if (aSettle !== bSettle) return aSettle - bSettle;
-
-    return Number(b.volume || 0) - Number(a.volume || 0);
-  });
-
-  const selected = sorted[0] || null;
-
-  if (!selected?.ticker) {
-    throw new Error(`Could not resolve futures contract for ${productCode}`);
+  if (requestedContract) {
+    const polygonTicker = polygonTickerOfExplicit(pref.explicit);
+    selected = candidates.find((c) => c.ticker === polygonTicker) || null;
+    selectionRule = "explicit_contract_exact_ticker_year_normalized";
+    if (!selected?.ticker) {
+      throw new Error(
+        `Could not resolve explicit futures contract ${requestedContract} as Polygon ticker ${polygonTicker} from product ${productCode}`
+      );
+    }
+  } else {
+    // Nearest valid plain contract first, then volume (keeps ES on the front contract).
+    const nearest = pickNearestContract(candidates);
+    selected = nearest.selected;
+    candidateCount = nearest.eligibleCount; // as before: non-expired candidates
+    selectionRule = "plain_non_spread_contract_nearest_settlement_then_volume";
+    if (!selected?.ticker) {
+      throw new Error(`Could not resolve futures contract for ${productCode}`);
+    }
   }
 
   const value = {
     productCode,
+    requestedContract,
     resolvedSymbol: selected.ticker,
     selected,
-    selectionRule: "plain_non_spread_contract_nearest_settlement_then_volume",
-    candidateCount: sorted.length,
+    selectionRule,
+    candidateCount,
     checkedAt: nowIso(),
   };
 
