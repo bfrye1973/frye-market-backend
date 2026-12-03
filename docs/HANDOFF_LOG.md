@@ -381,3 +381,10 @@ Newest at the bottom. One short entry per work session.
   - siren #3 has no opposite-edge sweep, the sweep-cancels candidate is withdrawn, fib row 1 is "inside zone only";
   - the 2/2 is stated as in-sample; out of sample the siren is 0 of 5 (1 of 5 on the locked stop);
   - rejection bars listed; #2 entry explained; locked-stop results added; P3 live-entry and locked-stop R.
+
+## 2026-12-02 — Zone Lab: paired replay, Engine 3 v7 R1 vs live v5 (and vs `fe780d0`)
+- Off-hours, one request at a time: OHLC 1m/5m/10m + Daily Trade Review for Nov 24–Dec 2 (one 502 during a deploy, backed off, then clean). Working data in /tmp only; nothing committed but the sanitized summary.
+- New `docs/engine3/zone-lab/V7R1_PAIRED_REPLAY_2026-11-25_to_2026-12-02.md`. Full data (1m) only Nov 30, Dec 1, Dec 2; Nov 25–27 degraded (5m); Nov 24 not run (10m only).
+- Headline (full days, 3-min): v5 69 calls / 27 flips / 13 calls beyond the band; R1 26 / 6 / 0. R1 avoids the bad v5 approvals. R1 misses both Case 001 shorts and Nov 30 pullbacks 2 and 3 on the real bars (zone-broken state, fast-arrival block, 5m contested midline, capitulation block); it catches Nov 30 pullback 1 and keeps the Nov 25 +401 (degraded).
+- Sentinel's question: on real days R1 vs `fe780d0` entry-OK is −5% (not −28%); lost moments 5 bad / 3 neither / 1 good; no owner setup changes.
+- Next: Lead to decide on the Case 001 real-shape fixture and the capitulation / contested-midline findings; Sentinel review of the PR. Owner: `ENGINE3_V7_LIVE_ENABLED` stays OFF until he decides.

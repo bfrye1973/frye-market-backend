@@ -123,5 +123,7 @@ Full text: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (§2 
 
 **Dec 2 — v7 R1 (final revision, Builder, branch `engine3-v7-r1-20261202`, SHADOW):** Path B without a pivot (5m + 2 new 1m bars or an exceptional 1m run; fast arrival lifts once control holds), Engine 22 grade only (rule 17 trend = Engine 22 Submicro), the v5 ladder in `v7/structure.js` with a coverage map in `v7/README.md`, rule 7 weakening vs invalidation, near-midline A++ by % of width, rule 3 defense quality (research), EMA10 out of entry checks, fib + zone siren (`v7/fibSiren.js`), two-sided-midline siren filter. Details and open interpretations: `v7/README.md` "R1".
 
+**Dec 2 — Zone Lab paired replay (R1 vs live v5, saved days):** `docs/engine3/zone-lab/V7R1_PAIRED_REPLAY_2026-11-25_to_2026-12-02.md`. R1 is calmer than v5 and avoids its bad approvals, but on real bars misses both Case 001 shorts and Nov 30 pullbacks 2 and 3 (the synthetic Case 001 fixture passes; the real bars do not). R1 vs `fe780d0`: −5% entry-OK on real days, mostly bad moments dropped.
+
 ## Guardrails
 PAPER only · engines confirmation-only · no lookahead · no raw market data or secrets in the repo (it is public) · owner OK for every merge to `main` (auto-deploys), setting, cost and trading-rule change · owner zones read-only.
