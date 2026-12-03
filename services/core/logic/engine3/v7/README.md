@@ -212,3 +212,17 @@ counted the same move several times) and the v5 departure / travel lifecycle tha
 - Known cost: the first leg of a swing chop can still be called at 1m / 4m cadence before the range shows (then
   cancelled by rule 20, no entry once the midline chop read fires). Dec 1 top-edge retests that R1 caught via
   BREAK_RETEST are mostly not called now.
+
+## R3 (owner rules, Dec 2 night; Project doc `claude/ENGINE3_R3_QUEUE.md`)
+- Rule 1, momentum into an untested midline: `decision.js : decide` (`untestedMidline` set at the call when no defended
+  midline test exists this visit; cancel `FIRST_MIDLINE_REJECTION_R3` on the first 5m/10m midline test defended by the
+  other side; the direction stays off (`midlineRejectedDir`) until a 10m close beyond the band holds; a held 10m close
+  beyond the band before the rejection keeps the call).
+- Rule 2, A++ GO: `evidence.js : buildEvidence` (`WAVE_END_REJECTION`, path C, needs the published Engine 22 wave end
+  within `waveEndNearMidlinePctOfWidth` (0.25, OWNER_OPEN) of the midline + a defended midline test from the defenders'
+  side + no 5m close beyond the band since + price on the defenders' side; anchor = the deepest defended pivot);
+  `decision.js : baseGrade` (WAVE_END_REJECTION = A++; MIDLINE_HOLD confirmed by repeated defense, REPEATED_DEFENSE and
+  MIDLINE_BIAS_DEFENSE = A; MIDLINE_HOLD with a response bar stays A++, Nov 30 P3). The rule 13 wave-end raise still
+  lifts an A midline call to A++ when Engine 22 knows the wave end.
+- Interpretations to confirm: "tested" = a DEFENDED midline test (a break-through is not a test); the 2nd seller candle
+  of the A path is the existing rule 25 entry timing; GO still needs the rule 12 2-cycle hold.

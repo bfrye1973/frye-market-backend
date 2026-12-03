@@ -399,8 +399,12 @@ test("fib siren: mirror for shorts; Engine 22 unavailable = OFF + health flag; n
   const invalid = R.cardWaveStrategy(); invalid.currentWavelength.ownerNov29LowerDegree.submicro.ownerCountStatus = "INVALIDATED";
   assert.equal(buildFibSiren({ fib: normalizeEngine22Fib({ engine22WaveStrategy: invalid, now: CARD_T }), zones: [zoneGeometry(R.CARD_ZONE)], price: 7379, now: CARD_T }).reason, "ENGINE22_COUNT_INVALID");
   // In the pipeline: the fib siren is published and never changes a direction, grade or entry.
-  const base = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW } }).outs;
-  const withFib = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: { engine22WaveStrategy: R.cardWaveStrategy() } }).outs;
+  // R3: the Submicro wave end now feeds rule 2 (A++ GO), so both runs get the same Submicro read (as live: B not
+  // known) and differ ONLY in the fib card. (Tonight's card would otherwise show its B to a morning replay.)
+  const sub = (now) => F.case001Engine22NoBHigh(now);
+  const base = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22Submicro: sub(now) }) }).outs;
+  const card = R.cardWaveStrategy();
+  const withFib = walkDay(F.case001, F.DEC2, "06:50", "08:10", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22WaveStrategy: card, engine22Submicro: sub(now) }) }).outs;
   assert.deepEqual(withFib.map((o) => [o.direction, o.entryOk]), base.map((o) => [o.direction, o.entryOk]));
   assert.ok(withFib.every((o) => o.fibSiren && o.fibSiren.notACall === true));
   assert.ok(withFib.some((o) => o.fibSiren.state !== "OFF"), "the card is read in-process from the wave strategy");
@@ -525,12 +529,12 @@ test("Sentinel #519-3: the fib siren is bounded both sides: below the band or th
 });
 
 test("Sentinel #519-4: Case 001 short 2 keeps its whole entry window 08:01-08:10 (pullback + chop are one family)", () => {
-  const { outs } = walkDay(F.case001, F.DEC2, "05:50", "08:20", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22Submicro: F.case001Engine22(now) }) });
+  const { outs } = walkDay(F.case001, F.DEC2, "05:50", "08:20", { v2: { nearestBelow: F.DEC2_NEXT_BELOW }, extra: (k, now) => ({ engine22Submicro: F.case001Engine22NoBHigh(now) /* R3: as live (B not known) */ }) });
   const w = outs.filter((o) => o.hhmm >= "08:01" && o.hhmm <= "08:10");
   assert.equal(w.length, 10);
   for (const o of w) assert.equal(o.entryOk, "yes", `${o.hhmm}: ${o.entry.blockers.map((b) => b.code)}`);
   const w1 = outs.filter((o) => o.hhmm >= "07:01" && o.hhmm <= "07:14");
-  for (const o of w1) { assert.equal(o.entryOk, "yes", o.hhmm); assert.equal(o.grade, "A++", `${o.hhmm}: short 1 stays A++`); }
+  for (const o of w1) { assert.equal(o.entryOk, "yes", o.hhmm); assert.equal(o.grade, "A", `${o.hhmm}: short 1 stays A (R3 rule 2: no wave end known = A)`); }
 });
 
 test("Sentinel #519-5: a sub-1-pt deeper poke is not DEEPER_PENETRATION (tolerance in config)", () => {

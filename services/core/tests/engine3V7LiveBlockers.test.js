@@ -21,7 +21,7 @@ function case001() {
   const { t0, b1 } = F.case001();
   const i = (hh) => Math.round((az("2026-12-02", hh) - t0) / M);
   const r = F.walk({ b1, t0, from: i("05:50"), to: i("08:20"), zone: F.DEC2, v2: { nearestBelow: F.DEC2_NEXT_BELOW },
-    extra: (k, now) => ({ engine22Submicro: F.case001Engine22(now) }) });
+    extra: (k, now) => ({ engine22Submicro: F.case001Engine22NoBHigh(now) /* R3: as live (B not known) */ }) });
   return { b1, outs: r.outs.map((o) => ({ ...o, health: { ok: true, warnings: o.warnings ?? [] } })) };
 }
 const confluenceAt = (rec, b5) => {

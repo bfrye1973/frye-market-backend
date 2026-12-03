@@ -169,10 +169,14 @@ function waveEndAtZone(e22, g, dir) {
 // ---- grade ----------------------------------------------------------------
 const STEPS = ["B", "A", "A++"];
 const step = (g, k) => (g ? STEPS[Math.max(0, Math.min(2, STEPS.indexOf(g) + k))] : g);
-export function baseGrade({ path, subtype, level, position }) {
+export function baseGrade({ path, subtype, level, position, confirmedBy = null }) {
   if (path === "C") {
-    if (subtype === "MIDLINE_HOLD" || subtype === "MIDLINE_BIAS_DEFENSE") return "A++";
-    if (subtype === "REPEATED_DEFENSE") return level === "MIDLINE" ? "A++" : "A";
+    // R3 rule 2 (owner): a midline call that rests on repeated defense (no response bar) is grade A; the
+    // Engine 22 corrective-wave end at the midline makes it A++ (WAVE_END_REJECTION, or the rule 13 raise).
+    if (subtype === "WAVE_END_REJECTION") return "A++";
+    if (subtype === "MIDLINE_BIAS_DEFENSE") return "A";
+    if (subtype === "MIDLINE_HOLD") return confirmedBy === "REPEATED_DEFENSE" ? "A" : "A++";
+    if (subtype === "REPEATED_DEFENSE") return "A";
     if (subtype === "EDGE_HOLD") return "B";
     return "A";
   }
@@ -181,7 +185,7 @@ export function baseGrade({ path, subtype, level, position }) {
 
 function gradeFor(s, { g, position, e22, location, engine18, config, weakening = [] }) {
   const notes = [];
-  let grade = baseGrade({ path: s.path, subtype: s.subtype, level: s.level, position });
+  let grade = baseGrade({ path: s.path, subtype: s.subtype, level: s.level, position, confirmedBy: s.confirmedBy });
   const waveRaise = waveEndAtZone(e22, g, s.held);
   if (waveRaise) { grade = step(grade, +1); notes.push(`Engine 22 wave ${e22.waveEnd.wave ?? ""} end at the zone raises the grade`); }
   // Only while the wave is still B (Sentinel #519 re-review 1): once it is C (owner B known / live), a call in
@@ -256,7 +260,7 @@ const pick = (list, prec) => [...list].sort((a, b) => prec.indexOf(a.path) - pre
 
 export function decide({
   prior = null, visit = null, location = null, zone = null, evidence = null, engine22 = null, engine18 = null,
-  bars5m = [], bars1m = [], price = null, now = null, config = ENGINE3_V7_CONFIG,
+  bars5m = [], bars1m = [], bars10m = [], price = null, now = null, config = ENGINE3_V7_CONFIG,
 } = {}) {
   const c = config.decision;
   const g = location?.zone ?? null;
@@ -273,7 +277,7 @@ export function decide({
   if (prior?.visitId && prior.visitId !== visit.visitId) codes.push("NEW_VISIT_STARTS_NEUTRAL");
   const latest = visit.newBarCloseMs;
   const newBar = latest !== null && (s.lastBarCloseMs === null || latest > s.lastBarCloseMs);
-  const ctx = { g, position: location?.position, e22: engine22, location, engine18, config, zone, visit, now, evidence, weakening: [] };
+  const ctx = { g, position: location?.position, e22: engine22, location, engine18, config, zone, visit, now, evidence, bars10m, weakening: [] };
 
   // No as-of price: location is unknown, not "outside". No decision, no cycle
   // counted, nothing cleared; the orchestrator raises a health warning.
@@ -322,7 +326,16 @@ export function decide({
   const cands = evidence?.candidates ?? { LONG: [], SHORT: [] };
   // After a cancel, the cancelled direction needs evidence newer than the cancel;
   // the opposite direction may use any fresh evidence (it still holds 2 cycles).
-  const fresh = (x) => (s.cancelledAtBarCloseMs === null || x.direction !== s.cancelledDir || x.latestEvidenceCloseMs > s.cancelledAtBarCloseMs) &&
+  // R3 rule 1: after the first midline rejection cancelled a call, that direction needs the midline WON first (a
+  // 10m close beyond the band that the next 10m bar holds); until then the defenders own it (R2 memory decides).
+  const wonSince = (dir, since) => {
+    const hb = config.zoneState.midlineHoldBandPts, mid = g?.midline;
+    const tens = bars10m.filter((b) => b.closeTimeMs > since && b.closeTimeMs <= now);
+    const by = (b) => (dir === "LONG" ? b.close > mid + hb : b.close < mid - hb);
+    return tens.some((b, i) => by(b) && tens[i + 1] && by(tens[i + 1]));
+  };
+  const rejLocked = (x) => s.midlineRejectedDir === x.direction && !wonSince(x.direction, s.midlineRejectedAtMs);
+  const fresh = (x) => !rejLocked(x) && (s.cancelledAtBarCloseMs === null || x.direction !== s.cancelledDir || x.latestEvidenceCloseMs > s.cancelledAtBarCloseMs) &&
     (!Number.isFinite(s.exitAtMs) || x.latestEvidenceCloseMs > s.exitAtMs) &&
     now - x.latestEvidenceCloseMs <= c.staleAfterMs;
   let part = "Decision", why = null, cancelledNow = false;
@@ -348,6 +361,18 @@ export function decide({
     // invalidated by a completed 1m close back into the box.
     const bx = s.breakoutBox;
     if (bx && bars1m.some((b) => b.closeTimeMs > est && b.closeTimeMs <= now && (D === "LONG" ? b.close <= bx.boxHigh : b.close >= bx.boxLow))) cancels.push("FAILED_BREAKOUT_BACK_IN_BOX_RULE7");
+    // R3 rule 1 (owner): a call made while price pushed toward a midline nobody had tested this visit drops to
+    // NEUTRAL on the FIRST completed-bar rejection there (a 5m / 10m midline test defended by the other side),
+    // unless a 10m close beyond the midline band held first (the next 10m bar also beyond): then it is kept.
+    if (s.untestedMidline) {
+      const hb = config.zoneState.midlineHoldBandPts;
+      const beyond = (b) => (D === "LONG" ? b.close > mid + hb : b.close < mid - hb);
+      const tens = (ctx.bars10m ?? []).filter((b) => b.closeTimeMs > est && b.closeTimeMs <= now);
+      if (tens.some((b, i) => beyond(b) && tens[i + 1] && beyond(tens[i + 1]))) s.untestedMidline = false;
+      else if ((zone?.tests ?? []).some((t) => t.level === "MIDLINE" && t.defended && t.winner === SIDE[OPP[D]] && t.barCloseMs > est && t.barCloseMs <= now)) {
+        cancels.push("FIRST_MIDLINE_REJECTION_R3");
+      }
+    }
     const r19 = evidence?.rule19?.[OPP[D]];
     if (r19 && r19.rejectionCloseMs > est) cancels.push("FAST_APPROACH_MIDLINE_REJECTION_RULE19");
     // Opposite evidence cancels only when it is genuine opposing control: a path C reaction (completed
@@ -363,9 +388,11 @@ export function decide({
     if (oppNew && (opp.some(midlineReaction) || flipped)) cancels.push("GENUINE_OPPOSING_CONTROL_RULE7");
     ctx.oppositeWithoutControl = oppNew && !cancels.includes("GENUINE_OPPOSING_CONTROL_RULE7");
     if (cancels.length) {
-      why = `${D} cancelled: ${cancels[0].replace(/_RULE(\d+)$/, " (rule $1)").replace(/_/g, " ").toLowerCase()}`;
+      why = cancels[0] === "FIRST_MIDLINE_REJECTION_R3" ? `${D} cancelled: first completed-bar rejection at an untested midline (R3 rule 1)`
+        : `${D} cancelled: ${cancels[0].replace(/_RULE(\d+)$/, " (rule $1)").replace(/_/g, " ").toLowerCase()}`;
       Object.assign(s, { held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false, heldCycles: 0, pending: null,
         establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, cancelledAtBarCloseMs: latest, cancelledDir: D, cancelReason: cancels[0], evidenceIds: [], weakening: [], breakoutBox: null });
+      if (cancels[0] === "FIRST_MIDLINE_REJECTION_R3") Object.assign(s, { midlineRejectedDir: D, midlineRejectedAtMs: latest });
       codes.push("DIRECTION_CANCELLED_TO_NEUTRAL", ...cancels);
       cancelledNow = true;
     } else {
@@ -373,7 +400,7 @@ export function decide({
       if (same.length) {
         const best = pick(same, c.pathPrecedence);
         s.lastSupportCloseMs = Math.max(s.lastSupportCloseMs ?? -Infinity, ...same.map((x) => x.latestEvidenceCloseMs));
-        if (best.path !== s.path || best.subtype !== s.subtype) { Object.assign(s, { breakoutBox: s.breakoutBox ?? best.breakoutBox ?? null, path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, mode: best.mode ?? null, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null }); codes.push("PATH_RETAGGED_SAME_SIGNAL"); }
+        if (best.path !== s.path || best.subtype !== s.subtype) { Object.assign(s, { breakoutBox: s.breakoutBox ?? best.breakoutBox ?? null, path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, mode: best.mode ?? null, confirmedBy: best.confirmedBy ?? null, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null }); codes.push("PATH_RETAGGED_SAME_SIGNAL"); }
         addIds(s, same);
       } else codes.push("HELD_NO_NEW_SUPPORT");
       s.heldCycles += 1;
@@ -407,6 +434,9 @@ export function decide({
       addIds(s, longs.length ? longs : shorts);
       if (s.pending.cycles >= c.holdCycles) {
         establish(s, best, d, latest, now, price, s.pending.cycles, location);
+        // R3 rule 1: made while nobody has tested the midline this visit (completed bars); it is not won until a
+        // 10m close beyond the band holds (checked in the cancel block).
+        s.untestedMidline = !(zone?.tests ?? []).some((t) => t.level === "MIDLINE" && t.defended && t.barStartMs >= (visit?.startedAtMs ?? Infinity) && t.barCloseMs <= now);
         codes.push("DIRECTION_ESTABLISHED", `PATH_${best.path}_${best.subtype}`);
         why = `${d} held ${c.holdCycles} cycles`;
       } else {
@@ -439,7 +469,7 @@ function addIds(s, list) {
 
 function establish(s, best, d, latest, now, price, cycles, location = null) {
   Object.assign(s, { held: d, path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, anchor: best.anchor, fastFlip: best.fastFlip === true,
-    mode: best.mode ?? null, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null, breakoutBox: best.breakoutBox ?? null,
+    mode: best.mode ?? null, confirmedBy: best.confirmedBy ?? null, untestedMidline: false, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null, breakoutBox: best.breakoutBox ?? null,
     establishedAtMs: now, establishedBarCloseMs: latest, establishedPrice: Number.isFinite(price) ? price : null,
     lastSupportCloseMs: best.latestEvidenceCloseMs, heldCycles: cycles, pending: null, calls: s.calls + 1, weakening: [],
     // Call identity (frozen at the call): the Engine 26 candidate it was made under and

@@ -417,6 +417,26 @@ export function buildEvidence({
       if (t && sideOk) candidates[dir].push(finalize(dir, { path: "C", subtype: "MIDLINE_BIAS_DEFENSE", tf: t.tf, level: "MIDLINE", anchor: L ? t.extreme : -t.extreme,
         facts: [{ family: "MIDLINE_BIAS_DEFENSE", tf: t.tf, barCloseMs: t.barCloseMs }] }, { biasTests: bias.tests ?? null }));
     }
+    // R3 rule 2 (owner "A++ GO"): Engine 22 Submicro has published (by now) a corrective-wave end at or near the
+    // midline, and price confirms: a completed midline test defended by this side from its own side, no completed
+    // 5m close beyond the band since, price on the defenders' side. GO on that FIRST rejection (no 3 defences).
+    // Engine 22 alone never calls: no defended test = no candidate.
+    const we = engine22?.available ? engine22.waveEnd : null;
+    if (we && Number.isFinite(we.price) && Number.isFinite(we.atMs) && we.atMs <= now && !midlineChop && !midline.contested) {
+      const nd = engine22.expectedNextDirection === "DOWN" ? "SHORT" : engine22.expectedNextDirection === "UP" ? "LONG" : we.price > g.midline ? "SHORT" : "LONG";
+      if (nd === dir && Math.abs(we.price - g.midline) <= cfg.waveEndNearMidlinePctOfWidth * g.width) {
+        const hb = zc.midlineHoldBandPts;
+        const ts = (zone?.tests ?? []).filter((x) => x.level === "MIDLINE" && x.defended && x.winner === SIDE[dir] && x.fromSide === (L ? "ABOVE" : "BELOW") &&
+          x.barStartMs >= visit.startedAtMs && x.barCloseMs <= now);
+        const t = ts.at(-1);
+        // Anchor = the real rejection pivot: the deepest defended test this visit (as midlineHold does).
+        const pivot = ts.length ? (L ? Math.min(...ts.map((x) => x.extreme)) : Math.max(...ts.map((x) => x.extreme))) : null;
+        const broke = t && bars5m.some((b) => b.closeTimeMs > t.barCloseMs && b.closeTimeMs <= now && (L ? b.close < g.midline - hb : b.close > g.midline + hb));
+        const sideOk = Number.isFinite(price) && (L ? price >= g.midline : price <= g.midline);
+        if (t && !broke && sideOk) candidates[dir].push(finalize(dir, { path: "C", subtype: "WAVE_END_REJECTION", tf: t.tf, level: "MIDLINE", anchor: L ? pivot : -pivot,
+          facts: [{ family: "MIDLINE_REJECTION", tf: t.tf, barCloseMs: t.barCloseMs }] }, { engine22WaveEnd: { price: we.price, wave: we.wave ?? null, atMs: we.atMs } }));
+      }
+    }
     const e = edgeRetest(fb(v5), gv, approach, cfg);
     if (e) candidates[dir].push(finalize(dir, e, { level: L ? "TOP" : "BOTTOM" }));
     // Rule 19 (mirror view: a fast approach against this direction rejected at the midline).

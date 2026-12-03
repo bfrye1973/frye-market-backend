@@ -1,4 +1,4 @@
-# Engine 3 Rebuild Spec (v1, Dec 2 2026; R2 owner order applied)
+# Engine 3 Rebuild Spec (v1, Dec 2 2026; R2 and R3 owner orders applied)
 
 Owner-reviewed draft. Living copy (with comments): claude.ai doc "Engine 3 Rebuild Spec (v1 draft)". Requirements ledger: Project doc `claude/ENGINE3_CODE_AUDIT_2026-12-02.md` §3. Pattern evidence: `docs/engine3/zone-reader/PATTERN_LIBRARY.md`.
 
@@ -42,6 +42,8 @@ Missing/stale Engine 22 or 18 → work on price alone and say so in the reason. 
 | 5 | *Removed (owner R2, Dec 2): no zone-broken concept, no break-retest path.* | — | Dec 2 owner R2 |
 | 6 | A run that sweeps an edge and closes back inside is sweep evidence for the defenders, never strength. (R2: no rejected-push block) | Zone memory | Dec 1, R2 |
 | 7 | **Midline memory decides direction (R2)**: on 10m, 3+ defences of the midline by one side in the session = that side's bias; the next completed rejection/hold bar at the midline is the call (path C, A++). The opposite direction is forbidden until a 10m close beyond the midline hold band AND the next 10m bar holds there. A midline pullback that holds (incl. a wick rejection closing back on the trade side) = A++. Engine 22 only grades | Evidence | §2A, §7.3, Dec 2 owner R2 |
+| 7b | **R3 rule 1 — momentum into an untested midline**: a LONG (mirror SHORT) is allowed while price pushes toward a midline nobody has defended this visit; the FIRST completed-bar rejection there (a 5m/10m midline test defended by the other side) = NEUTRAL at once, and that direction stays off until a 10m close beyond the band holds (next 10m bar too). Repeated rejections by the other side flip it (rule 7 memory). A 10m close beyond the midline that holds keeps the original call | Decision | Dec 2 owner R3 |
+| 7c | **R3 rule 2 — A++ GO**: Engine 22 Submicro has published (by then) a corrective-wave end at / near the midline (within 25% of the zone width, OWNER_OPEN) AND a completed candle is rejected at the midline by that side, no completed 5m close beyond the band since, price on the defenders' side → A++, GO on that FIRST confirmed rejection (no 3 defences). Without the wave end: repeated defense = grade A (rule 25 timing = the 2nd candle). Engine 22 alone never calls | Evidence + Decision | Dec 2 owner R3 |
 | 8 | Repeated defense: 3+ real tests of one level that each recover; failed defense resets (5m and 10m) | Evidence | Dec 1–2 |
 | 9 | Momentum (path B) needs 2+ completed bars, never one 1m bar | Evidence | §9 |
 | 10 | Choppy, overlapping or huge two-way bars = NEUTRAL. **Midline chop (R2)**: completed 5m closes crossing the midline beyond the hold band 3+ times in the last 12 bars = no new path and no entry (a held call keeps its direction; rule 20 ends it) | Evidence + Entry checks | Dec 1–2, R2 |

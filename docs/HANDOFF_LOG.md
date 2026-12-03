@@ -427,3 +427,8 @@ Newest at the bottom. One short entry per work session.
 - Real-bar replay Nov 30-Dec 2 (local only, not committed), 3-min: calls 26→27, flips 6→4, wrong30 13→11, A++ missed 7/8→4/8; 1-min: wrong30 16→14, A++ missed 6/8→3/8. Degraded days: calls 11→21, wrong30 3→9 (cost). Dec 1 top-edge retests from BREAK_RETEST mostly lost (cost).
 - Tests: new `tests/engine3V7R2.test.js` + `engine3V7R2.fixtures.js` (Dec 2 day shape, sanitized); old R1 tests rewritten for the removed rules; related suites: 0 new failures vs main (Engine 3/4 ordering test fixed: it failed on main since #518).
 - Waits on: Sentinel on the exact SHA; owner decisions listed in the PR (midline chop read, 2-bar exit, equal-low response, rule 12 midline-cross restart).
+
+## 2026-12-02 — Engine 3 Builder: v7 R3 (owner rules, SHADOW, branch `engine3-v7-r3-20261202`)
+- Rule 1: momentum into an untested midline allowed; first completed-bar rejection = NEUTRAL (`FIRST_MIDLINE_REJECTION_R3`), that side off until a held 10m close beyond the band. Rule 2: A++ GO (`WAVE_END_REJECTION`) when Engine 22 has published a corrective-wave end near the midline and price is rejected there; without it repeated defense = A.
+- Real bars Dec 2 (local): LONG 06:34 → NEUTRAL 06:40 → SHORT A 07:02 (as live); with the owner's B known at 06:40: SHORT A++ GO 06:51 (1m) / 06:54 (3-min). Replay headline unchanged vs main (R2). Note: the R2 "after Sentinel fixes" replay numbers reported on #534 were stale (score not rerun); main's real numbers are in the R3 PR.
+- Waits on: Sentinel on the exact SHA; owner OK on the wave-end distance (25% of width) and the interpretations in `v7/README.md` "R3".
