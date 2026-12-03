@@ -432,3 +432,8 @@ Newest at the bottom. One short entry per work session.
 - Rule 1: momentum into an untested midline allowed; first completed-bar rejection = NEUTRAL (`FIRST_MIDLINE_REJECTION_R3`), that side off until a held 10m close beyond the band. Rule 2: A++ GO (`WAVE_END_REJECTION`) when Engine 22 has published a corrective-wave end near the midline and price is rejected there; without it repeated defense = A.
 - Real bars Dec 2 (local): LONG 06:34 → NEUTRAL 06:40 → SHORT A 07:02 (as live); with the owner's B known at 06:40: SHORT A++ GO 06:51 (1m) / 06:54 (3-min). Replay headline unchanged vs main (R2). Note: the R2 "after Sentinel fixes" replay numbers reported on #534 were stale (score not rerun); main's real numbers are in the R3 PR.
 - Waits on: Sentinel on the exact SHA; owner OK on the wave-end distance (25% of width) and the interpretations in `v7/README.md` "R3".
+
+## 2026-12-02 — Engine 3 Builder: Sentinel #536 fixes (v7 R3, SHADOW, same branch)
+- A++ GO / wave-end raise / C-leg trend raise need a real Engine 22 publish time <= now; a "first seen by v7" wave end is flagged `WAVE_END_UNKNOWN_PUBLISH_TIME` and stays A (no replay lookahead). Only corrective wave ends (B, C, 2, 4) give A++; next direction must be published. Rule 1: held 10m close vs rejection in one cycle ordered by bar time.
+- Note for Engine 22: the live card's `w4BHigh` has no `publishFromUtc`, so live A++ GO from the in-process card stays off until Engine 22 publishes it.
+- Waits on: Sentinel re-review of the new SHA; owner OK to merge.
