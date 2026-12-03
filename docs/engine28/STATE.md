@@ -66,3 +66,4 @@ Updated: 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previous
 - Pipeline Doctor does not cover Engines 22 / 27.
 - Lifecycle job looks back ~3 days of 1-minute bars (OHLC route window); older open trades fail safe.
 - Many existing test suites fail on `main` (stale fixtures); developers compare before/after failure sets.
+- 2026-12-03: Owner decisions Dec 1 recorded in OWNER_DECISIONS.md (#496, owner OK to merge).
