@@ -12,7 +12,8 @@
     "submicro-w4-recount-7318-diagonal": [{"tab": "Submicro History", "row": 39}],
     "submicro-w5-inner1-high-7432": [{"tab": "Submicro History", "row": 40}],
     "degree-ladder-and-chart-colours-20261203": [{"tab": "Start Here", "row": 9}],
-    "owner-degree-recount-20261203": [{"tab": "Intermediate History", "row": 10}, {"tab": "Minor History", "row": 31}, {"tab": "Minute History", "row": 14}, {"tab": "Micro History", "row": 27}, {"tab": "Submicro History", "row": 41}]
+    "owner-degree-recount-20261203": [{"tab": "Intermediate History", "row": 10}, {"tab": "Minor History", "row": 31}, {"tab": "Minute History", "row": 14}, {"tab": "Micro History", "row": 27}, {"tab": "Submicro History", "row": 41}],
+    "submicro-2-zigzag-abc-c-down-20261203": [{"tab": "Submicro History", "row": 45}]
   },
   "rules": {
     "micro-submicro-flat-to-w3-20261201": [{"tab": "Micro History", "row": 22, "phase": "CONFIRMED"}, {"tab": "Submicro History", "row": 31, "phase": "CONFIRMED"}],
@@ -23,7 +24,9 @@
     "submicro-w4-flat-invalid-20261202": [{"tab": "Submicro History", "row": 36, "phase": "ARMED"}, {"tab": "Submicro History", "row": 37, "phase": "REPLACED"}, {"tab": "Submicro History", "row": 38, "phase": "REPLACED"}],
     "submicro-w5-below-w4-low-20261203": [{"tab": "Submicro History", "row": 37, "phase": "ARMED"}, {"tab": "Submicro History", "row": 38, "phase": "ARMED"}, {"tab": "Submicro History", "row": 39, "phase": "CONFIRMED"}],
     "submicro-w5-below-7315-50-20261203": [{"tab": "Submicro History", "row": 39, "phase": "ARMED"}, {"tab": "Submicro History", "row": 41, "phase": "REPLACED"}],
-    "micro-w5-below-7315-50-20261203": [{"tab": "Micro History", "row": 31, "phase": "ARMED"}]
+    "micro-w5-below-7315-50-20261203": [{"tab": "Micro History", "row": 31, "phase": "ARMED"}],
+    "submicro-3-below-7318-20261203": [{"tab": "Submicro History", "row": 43, "phase": "ARMED"}, {"tab": "Submicro History", "row": 45, "phase": "REPLACED"}],
+    "submicro-w2-below-7318-20261203": [{"tab": "Submicro History", "row": 46, "phase": "ARMED"}]
   },
   "anchors": {
     "micro-w1-low-6899": [{"tab": "Micro History", "row": 27, "status": "SUPERSEDED"}],
@@ -39,6 +42,7 @@
     "submicro-w5-inner1-high": [{"tab": "Submicro History", "row": 41, "status": "SUPERSEDED"}],
     "minor-w1-low": [{"tab": "Minor History", "row": 31, "status": "SUPERSEDED"}],
     "minor-w1-high": [{"tab": "Minor History", "row": 31, "status": "SUPERSEDED"}],
-    "minor-w2-low": [{"tab": "Minor History", "row": 31, "status": "SUPERSEDED"}]
+    "minor-w2-low": [{"tab": "Minor History", "row": 31, "status": "SUPERSEDED"}],
+    "submicro-w2-low-7394-25-recount": [{"tab": "Submicro History", "row": 45, "status": "SUPERSEDED"}]
   }
 }

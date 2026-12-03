@@ -1,7 +1,7 @@
 // Engine 22 Recorder A7 (issue #450): scheduled Master Sheet sync, dry-run append plan.
 // Sheet rows: a copy of the live History tabs read 2026-12-02 (three very long cells shortened in the
 // middle; prefix and the trailing "anchor <id>" token kept), plus the owner's 12/03 degree-recount rows read
-// 2026-12-03 (Micro 27-32, Submicro 41-44, Minute 1-18, Minor 31-32, Intermediate 10, Start Here 9). Anchors/decisions/rules: the repo file,
+// 2026-12-03 (Micro 27-32, Submicro 41-46, Minute 1-18, Minor 31-32, Intermediate 10, Start Here 9). Anchors/decisions/rules: the repo file,
 // plus synthetic entries. No market data, no network.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -54,35 +54,39 @@ test("live Sheet copy: History tabs already hold every anchor, decision and rule
   assert.deepEqual(buildAppendPlan(doc(), {existingRowsByTab: applyPlan(sheet(), plan.append), ledger}).append, []);
   assert.deepEqual(plan.withheld, []);
   assert.deepEqual(plan.mismatches, []);
-  assert.deepEqual(plan.existingRowCounts, {"Primary History": 15, "Intermediate History": 10, "Minor History": 32, "Minute History": 18, "Micro History": 32, "Submicro History": 44, "Start Here": 9});
+  assert.deepEqual(plan.existingRowCounts, {"Primary History": 15, "Intermediate History": 10, "Minor History": 32, "Minute History": 18, "Micro History": 32, "Submicro History": 46, "Start Here": 9});
   const ruleSkips = plan.skipped.filter(s => s.kind === "rule").map(s => [s.id, s.tab, s.sheetRow]);
   assert.deepEqual(ruleSkips, [
     ["micro-submicro-flat-to-w3-20261201", "Micro History", 22], ["micro-submicro-flat-to-w3-20261201", "Submicro History", 31],
     ["submicro-w3-from-7223-50-20261201", "Submicro History", 34], ["micro-w3-from-6982-75-20261201", "Micro History", 27],
     ["submicro-w4-overlap-20261202", "Submicro History", 39], ["submicro-w3-extending-20261202", "Submicro History", 36],
     ["submicro-w4-flat-invalid-20261202", "Submicro History", 37], ["submicro-w5-below-w4-low-20261203", "Submicro History", 39],
-    ["submicro-w5-below-7315-50-20261203", "Submicro History", 41], ["micro-w5-below-7315-50-20261203", "Micro History", 31]]);
+    ["submicro-w5-below-7315-50-20261203", "Submicro History", 41], ["micro-w5-below-7315-50-20261203", "Micro History", 31],
+    ["submicro-3-below-7318-20261203", "Submicro History", 45], ["submicro-w2-below-7318-20261203", "Submicro History", 46]]);
   // Owner degree recount 12/03: every new and superseded anchor is already in the owner's rows (loggedInSheet / ledger anchors).
   const anchorSkips = Object.fromEntries(plan.skipped.filter(x => x.kind === "anchor").map(x => [x.id, [x.reason, x.tab, x.sheetRow]]));
   assert.deepEqual(anchorSkips["micro-w4-low-7318-recount"], ["LOGGED_IN_SHEET", "Micro History", 30]);
-  assert.deepEqual(anchorSkips["submicro-w2-low-7394-25-recount"], ["LOGGED_IN_SHEET", "Submicro History", 43]);
   assert.deepEqual(anchorSkips["minute-w2-low"], ["LOGGED_IN_SHEET", "Minute History", 16]);
   assert.deepEqual(anchorSkips["submicro-w4-low"], ["LOGGED_IN_SHEET_LEDGER", "Submicro History", 41]);
   assert.deepEqual(anchorSkips["micro-w2-low-6982-75"], ["LOGGED_IN_SHEET_LEDGER", "Micro History", 27]);
   assert.deepEqual(anchorSkips["minor-w1-high"], ["LOGGED_IN_SHEET_LEDGER", "Minor History", 31]);
+  // Owner 12/03 16:19 AZ: Submicro (2) ABC (rows 45-46); the (2) 7394.25 end is superseded by row 45.
+  assert.deepEqual(anchorSkips["submicro-w2-a-low-7392-75"], ["LOGGED_IN_SHEET", "Submicro History", 45]);
+  assert.deepEqual(anchorSkips["submicro-w2-b-high-7422-50"], ["LOGGED_IN_SHEET", "Submicro History", 46]);
+  assert.deepEqual(anchorSkips["submicro-w2-low-7394-25-recount"], ["LOGGED_IN_SHEET_LEDGER", "Submicro History", 45]);
 });
 
 test("without the legacy ledger every decision/rule gets a row; F starts 'UNVERIFIED / <STATUS> ·'; token at the end", () => {
   const plan = buildAppendPlan(doc(), {existingRowsByTab: sheet(), ledger: EMPTY_LEDGER});
-  assert.equal(plan.append.length, 45);
-  assert.equal(notStartHere(plan.append).length, 39);
+  assert.equal(plan.append.length, 49);
+  assert.equal(notStartHere(plan.append).length, 43);
   for (const r of plan.append) {
     assert.equal(r.values.length, 6);
     assert.match(r.values[5], /^UNVERIFIED \/ (OWNER_APPROVED|SUPERSEDED|REJECTED) · /);
     assert.match(r.values[5], r.kind === "decision" ? new RegExp(`· decision ${r.id}$`) : r.kind === "anchor" ? new RegExp(`· anchor ${r.id}$`) : new RegExp(`· rule ${r.id} ${r.phase}$`));
     assert.equal(r.range, `'${r.tab}'!A:F`);
   }
-  assert.deepEqual(plan.append.filter(r => r.tab === "Submicro History").map(r => r.expectedRow), Array.from({length: 24}, (_, i) => 45 + i));
+  assert.deepEqual(plan.append.filter(r => r.tab === "Submicro History").map(r => r.expectedRow), Array.from({length: 28}, (_, i) => 47 + i));
   assert.deepEqual(plan.append.filter(r => r.tab === "Micro History").map(r => r.expectedRow), [33, 34, 35, 36, 37, 38, 39, 40, 41]);
   const rej = plan.append.find(r => r.id === "submicro-w3-extending-20261202");
   assert.deepEqual(rej.values.slice(0, 5), ["2026-12-02 OWNER RULE CHANGE", "Kill rule FIRED — alternate REJECTED: 10m close above 7428.25", "2026-12-02", "10:25", 7428.25]);
@@ -122,9 +126,9 @@ test("new anchor, decision and rule change append once, at the end, existing row
   assert.equal(JSON.stringify(before), frozen, "Sheet copy not mutated");
   const plan = {append: notStartHere(all.append)};
   assert.deepEqual(plan.append.map(r => [r.kind, r.id, r.phase ?? null, r.expectedRow]), [
-    ["anchor", "submicro-w4-c-low-synthetic", null, 45],
-    ["decision", "submicro-w4-complete-synthetic", null, 46],
-    ["rule", "submicro-w4-flat-invalid-20261202", "REJECTED", 47]]);
+    ["anchor", "submicro-w4-c-low-synthetic", null, 47],
+    ["decision", "submicro-w4-complete-synthetic", null, 48],
+    ["rule", "submicro-w4-flat-invalid-20261202", "REJECTED", 49]]);
   assert.equal(plan.append[0].values[5].startsWith("UNVERIFIED / OWNER_APPROVED · "), true);
   assert.deepEqual(plan.append[2].values.slice(0, 4), ["2026-12-03 OWNER RULE CHANGE", "Kill rule FIRED — alternate REJECTED: 10m close above 7457.75", "2026-12-03", "11:00"]);
   const after = applyPlan(before, all.append);
@@ -243,7 +247,7 @@ test("CLI --dry-run: deterministic JSON, needs the Sheet read, never writes", ()
   const raw = Object.fromEntries(Object.entries(sheet()).map(([tab, e]) => [tab, {range: `'${tab}'!A1:F500`, values: e.rows}]));
   assert.equal(cli(["--dry-run", "--existing", writeTmp("raw.json", raw)]).out, a.out);
   const withEmpty = cli(["--dry-run", "--existing", existing, "--ledger", writeTmp("ledger.json", EMPTY_LEDGER)]);
-  assert.equal(withEmpty.json.appendCount, 45);
+  assert.equal(withEmpty.json.appendCount, 49);
   // fail closed
   assert.deepEqual([cli(["--dry-run"]).code, cli(["--dry-run"]).json.errors], [1, ["EXISTING_SHEET_ROWS_REQUIRED"]]);
   assert.deepEqual(cli(["--dry-run", "--existing", writeTmp("empty.json", {})]).json.errors, ["EXISTING_SHEET_ROWS_EMPTY"]);

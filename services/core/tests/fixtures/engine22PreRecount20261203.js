@@ -3,16 +3,20 @@
 // they keep testing what they were written for; the recount itself is covered in engine22DegreeRecount20261203.test.js.
 // Pure: returns a new document; the input is not mutated.
 export const RECOUNT_UTC = "2026-12-03T22:44:00Z";
-export const RECOUNT_DECISION_IDS = ["degree-ladder-and-chart-colours-20261203", "owner-degree-recount-20261203"];
+// Owner 12/03 16:19 AZ: Submicro (2) is an ABC (from 23:19Z).
+export const W2_ABC_UTC = "2026-12-03T23:19:00Z";
+const RECOUNT_DAY = [RECOUNT_UTC, W2_ABC_UTC];
+export const RECOUNT_DECISION_IDS = ["degree-ladder-and-chart-colours-20261203", "owner-degree-recount-20261203", "submicro-2-zigzag-abc-c-down-20261203"];
+export const W2_ABC_DECISION_IDS = ["submicro-2-zigzag-abc-c-down-20261203"];
 export const RECOUNT_SUPERSEDED_COUNT_ID = "submicro-w5-diagonal-and-micro-w3-from-6982-75";
 export function preRecountDoc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
-  d.anchors = d.anchors.filter(a => a.publishFromUtc !== RECOUNT_UTC).map(a => {
+  d.anchors = d.anchors.filter(a => !RECOUNT_DAY.includes(a.publishFromUtc)).map(a => {
     if (a.supersededFromUtc !== RECOUNT_UTC) return a;
     const {supersededFromUtc, supersededOn, supersededBy, supersededReason, ...rest} = a;
     return {...rest, status: "OWNER_APPROVED"};
   });
-  d.transitionRules = d.transitionRules.filter(r => r.watchFromUtc !== RECOUNT_UTC).map(r => {
+  d.transitionRules = d.transitionRules.filter(r => !RECOUNT_DAY.includes(r.watchFromUtc)).map(r => {
     if (r.replacedFromUtc !== RECOUNT_UTC) return r;
     const {replacedFromUtc, replacedByRuleIds, ...rest} = r;
     return rest;
@@ -20,6 +24,22 @@ export function preRecountDoc(doc) {
   d.policyDecisions = d.policyDecisions.filter(p => !RECOUNT_DECISION_IDS.includes(p.id));
   d.supersededCounts = d.supersededCounts.filter(c => c.id !== RECOUNT_SUPERSEDED_COUNT_ID);
   d.updatedAz = "2026-12-02";
+  return d;
+}
+// The file as it stood before the owner's 16:19 AZ update (23:19Z): the degree recount without the Submicro (2) ABC.
+export function preW2AbcDoc(doc) {
+  const d = JSON.parse(JSON.stringify(doc));
+  d.anchors = d.anchors.filter(a => a.publishFromUtc !== W2_ABC_UTC).map(a => {
+    if (a.supersededFromUtc !== W2_ABC_UTC) return a;
+    const {supersededFromUtc, supersededOn, supersededBy, supersededReason, ...rest} = a;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  d.transitionRules = d.transitionRules.filter(r => r.watchFromUtc !== W2_ABC_UTC).map(r => {
+    if (r.replacedFromUtc !== W2_ABC_UTC) return r;
+    const {replacedFromUtc, replacedByRuleIds, ...rest} = r;
+    return rest;
+  });
+  d.policyDecisions = d.policyDecisions.filter(p => !W2_ABC_DECISION_IDS.includes(p.id));
   return d;
 }
 // Loads the pre-recount document through the real reader (written to a temp file): {doc, anchors, filePath}.

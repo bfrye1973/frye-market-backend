@@ -160,6 +160,8 @@ function nov29W3Model(currentWavelength,degree){
   // Owner degree recount 12/03 (from 22:44Z): a W5 end-zone card (owner W4 low as a point only) and a recount W3 card.
   if(w.stage==="W5_UP_END_ZONE"&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w5EndZone");
   if(w.stage==="W3_UP_DEVELOPING"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w3UpRecount");
+  // Owner 12/03 16:19 AZ: wave 2 marked by its legs (A low, B high), C in progress.
+  if(w.stage==="W2_DOWN_DEVELOPING_NOT_COMPLETE"&&w.recountFromUtc&&w.w2ALow&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w2Abc");
   if(w.stage!=="W3_UP_DEVELOPING"&&!seq&&!w4)return null;
   // A17 (owner 2026-12-02): once the owner marked W4 wave B and chose scenario 1 (A16 card, from the B
   // anchor's publishFromUtc), the map adds W4 (a) Low and W4 (b) High under its own model version, plus
@@ -209,8 +211,9 @@ function nov29RecountModel(w,degree,suffix){
   const modelVersion=NOV29_SCHEMA+"."+degree+suffix;
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
   const mk=n=>String(w.waves.find(x=>x?.wave===n)?.mark??("W"+n));
-  const end=suffix===".w5EndZone";
-  const specs=[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2Low",mk(2)+" Low",w.w2Low],
+  const end=suffix===".w5EndZone",abc=suffix===".w2Abc";
+  const specs=abc?[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2ALow",mk(2)+" A Low",w.w2ALow],...(w.w2BHigh?[["w2BHigh",mk(2)+" B High",w.w2BHigh]]:[])]
+    :[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2Low",mk(2)+" Low",w.w2Low],
     ...(end?[["w3High",mk(3)+" High",w.w3High],["w4Low",mk(4)+" Low",w.w4Low]]:[])];
   const anchors=specs.flatMap(([key,label,p])=>{
     const at=azPoint(p);
@@ -228,7 +231,14 @@ function nov29RecountModel(w,degree,suffix){
     }];
   });
   if(!anchors.length)return null;
-  const lv=(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({
+  const lv=abc?[
+    ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"W2_RETRACEMENT",label:mk(2)+" retrace "+Number(l.ratio).toFixed(3),
+      ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
+    ...(Array.isArray(w.cTargets?.levels)?w.cTargets.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"C_TARGET",label:mk(2)+" C "+Number(l.ratio).toFixed(3),
+      ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
+    ...(Array.isArray(w.next?.levels)?w.next.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:"n"+String(l.key),kind:"W3_EXTENSION_PROPOSED",
+      label:mk(3)+" ext "+Number(l.ratio).toFixed(3)+" (from the proposed C low)"+(l.capFlag?" (above cap)":""),ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:"WATCH",...(l.capFlag?{capFlag:l.capFlag}:{})}))]
+  :(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({
     key:String(l.key),kind:end?"W5_END_LEVEL":"W3_EXTENSION",
     label:(end?mk(5)+" end ":mk(3)+" ext ")+(Number.isFinite(l.ratio)?Number(l.ratio).toFixed(3):String(l.label??""))+(end?" x "+String(l.basisLabel??l.basis??""):"")+(l.capFlag?" ("+(l.aboveCap||l.aboveParentCap?"above cap":"cap")+")":""),
     ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH",...(l.capFlag?{capFlag:l.capFlag}:{})}));
@@ -236,7 +246,9 @@ function nov29RecountModel(w,degree,suffix){
   const levelLines=[...lv,
     ...(tick(cap)?[{key:"w5Cap",kind:"CAP",label:end?mk(5)+" cap: shorter than "+mk(3)+" (below)":String(w.parentCap?.label??"Parent cap (below)"),ratio:null,price:cap,status:"WATCH"}]:[]),
     ...(end&&tick(bound?.low)?[{key:"endZoneLow",kind:"END_ZONE",label:String(bound.lowSource??"End zone low"),ratio:null,price:bound.low,status:"WATCH"}]:[]),
-    ...(end&&tick(kill)?[{key:"w5Kill",kind:"INVALIDATION",label:mk(5)+" kill: 10m close below "+mk(4),ratio:null,price:kill,status:"WATCH"}]:[])]
+    ...(end&&tick(kill)?[{key:"w5Kill",kind:"INVALIDATION",label:mk(5)+" kill: 10m close below "+Number(kill).toFixed(2),ratio:null,price:kill,status:"WATCH"}]:[]),
+    ...(abc&&tick(w.earlyWarning)?[{key:"w2EarlyWarning",kind:"EARLY_WARNING",label:mk(2)+" early warning: 10m close below "+Number(w.earlyWarning).toFixed(2),ratio:null,price:w.earlyWarning,status:"WATCH"}]:[]),
+    ...(abc&&tick(kill)?[{key:"w2Kill",kind:"INVALIDATION",label:mk(2)+" kill: 10m close below "+Number(kill).toFixed(2)+" ("+mk(1)+" start)",ratio:null,price:kill,status:"WATCH"}]:[])]
     .map(l=>({...l,displayOnly:true,noExecution:true}));
   return {degree,modelVersion,sourcePath,scenarioStatus:"RESEARCH_ONLY",
     selectedForResearchDisplay:true,ownerApprovedCount:true,

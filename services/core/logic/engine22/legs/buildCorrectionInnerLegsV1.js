@@ -242,9 +242,12 @@ export function correctionContextFromCardV1(card) {
     };
   }
   if (card.stage === "W2_DOWN_DEVELOPING_NOT_COMPLETE" && card.w1?.high && fin(card.w1.high.price)) {
+    // Owner 12/03 16:19 AZ: a W2 marked by its legs (owner A low / B high on the card) ends A and B there; C targets from the card.
+    const aEnd = card.w2ALow && fin(card.w2ALow.price) ? {price: card.w2ALow.price, ms: ptMs(card.w2ALow)} : null;
+    const bEnd = aEnd && card.w2BHigh && fin(card.w2BHigh.price) ? {price: card.w2BHigh.price, ms: ptMs(card.w2BHigh)} : null;
     return {degree: card.degree ?? null, wave: "W2", direction, aStart: {price: card.w1.high.price, ms: ptMs(card.w1.high)},
-      aEnd: null, bEnd: null, parentLength: card.w1?.length ?? null, labelAssumption: null,
-      bigger: {A: lvlList(card.levels, "W2"), B: [], C: []}};
+      aEnd, bEnd, parentLength: card.w1?.length ?? null, labelAssumption: null,
+      bigger: {A: lvlList(card.levels, "W2"), B: [], C: lvlList(card.cTargets?.levels, "C")}};
   }
   return null;
 }

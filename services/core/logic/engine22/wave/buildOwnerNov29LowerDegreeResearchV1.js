@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {getOwnerAnchors, RECOUNT_UTC} from "../anchors/readOwnerAnchorsV1.js";
+import {getOwnerAnchors, RECOUNT_UTC, W2_ABC_UTC} from "../anchors/readOwnerAnchorsV1.js";
 import {buildMicroW2W3TransitionFibs} from "../microV2/buildMicroW2W3TransitionFibs.js";
 export const OWNER_NOV29_LOWER_DEGREE_SCHEMA = "engine22.ownerNov29LowerDegreeResearch.v1";
 const RATIOS = [0.236, 0.382, 0.5, 0.618, 0.786, 1];
@@ -585,6 +585,73 @@ const withRecountW3 = (w, t) => {
     recountFromUtc: RECOUNT_UTC,
   };
 };
+// Owner 2026-12-03 16:19 AZ (from 23:19Z): a W2 that is not complete, marked by its legs (<degree>.w2.a.low, <degree>.w2.b.high):
+// "(2) DOWN — ABC, C IN PROGRESS". Fibs from the established engine: W2 retracement of W1 (0.382 / 0.5 / 0.618) and C = B - A x
+// 1.0 / 1.272 / 1.618 / 2.0. Hard limit: the W1 start (kill: 10m close below it). Early warning: 10m close below C 1.618. The
+// stage stays W2_DOWN_DEVELOPING_NOT_COMPLETE so the A18 legs (legs.{A,B,C}.inner, correctionEnd) run on the owner A / B.
+export const W2_ABC_FROM_UTC = W2_ABC_UTC;
+const W2_KEEP = ["r382", "r500", "r618"];
+const withW2Abc = (w, aAnchor, bAnchor, t) => {
+  const from = Date.parse(aAnchor?.publishFromUtc);
+  if (!aAnchor || !Number.isFinite(from) || t < from || w?.stage !== "W2_DOWN_DEVELOPING_NOT_COMPLETE") return w;
+  const lo = w.w1?.low?.price, hi = w.w1?.high?.price, len = w.w1?.length, a = aAnchor.price;
+  if (![lo, hi, len].every(x => typeof x === "number" && Number.isFinite(x)) || !(a < hi && a > lo)) return w;
+  const b = bAnchor && Date.parse(bAnchor.publishFromUtc) <= t && bAnchor.price > a ? bAnchor : null;
+  const m = marks(w.degree), D = w.degree.toUpperCase(), name = degreeName(w.degree);
+  const aLen = tick(hi - a);
+  const fibs = buildMicroW2W3TransitionFibs({
+    canonicalState: { activeWave: "W3", countId: `ownerNov29.${w.degree}.w2Abc`, origin: { price: lo },
+      waves: { W1: { lockedAnchor: hi }, W2: { lockedAnchor: lo, lifecycle: "COMPLETE" }, W3: { lifecycle: "DEVELOPING" } } },
+  });
+  if (!fibs.available) return w;
+  const levels = fibs.w2Down.levels.filter(l => W2_KEEP.includes(l.key)).map(l => ({ ...strip(l), levelType: "W2_DOWN_RETRACEMENT_OF_W1", notWaveEnding: true }));
+  const cLevels = b ? buildW4CTargetsV1({ bHigh: b.price, aLength: aLen, ratios: FLAT_C_DOWN_RATIOS })
+    .map(l => ({ ...l, levelType: "W2_C_DOWN_FROM_OWNER_B_HIGH", scenarioOnly: false, ownerChosen: true })) : [];
+  const warn = cLevels.find(l => l.ratio === 1.618)?.price ?? null;
+  const pf = typeof aAnchor.parentLabel === "string" && !(t < Date.parse(aAnchor.parentFromUtc ?? "")) ? aAnchor : null;
+  const pct = b ? Math.round(((b.price - a) / aLen) * 100) : null;
+  return {
+    degree: w.degree, activeWave: "W2", direction: "DOWN", stage: "W2_DOWN_DEVELOPING_NOT_COMPLETE",
+    headline: `${D} ${m[1]} DOWN — ABC, ${b ? "C" : "B"} IN PROGRESS`,
+    parentDegree: pf ? pf.parentDegree ?? null : w.parentDegree ?? null, parentWave: pf ? pf.parentWave ?? null : w.parentWave ?? null,
+    ...(pf ? { parentLabel: pf.parentLabel, parentConfirmed: pf.parentConfirmed === true } : {}),
+    w1: w.w1, w2Low: null, w2CompletionConfirmed: false,
+    w2ALow: { ...point(aAnchor), ownerValue: true, publishFromUtc: aAnchor.publishFromUtc },
+    w2BHigh: b ? { ...point(b), ownerValue: true, correctionType: b.correctionType ?? null, percentOfA: pct, publishFromUtc: b.publishFromUtc } : null,
+    w2Pattern: b?.correctionType ?? null,
+    waves: [
+      { wave: 1, mark: m[0], from: { price: lo, dateAz: w.w1.low.dateAz ?? null, timeAz: w.w1.low.timeAz ?? null }, to: { price: hi, dateAz: w.w1.high.dateAz ?? null, timeAz: w.w1.high.timeAz ?? null }, length: len, status: "COMPLETE" },
+      { wave: 2, mark: m[1], from: { price: hi }, to: null, length: null, status: "IN_PROGRESS" },
+    ],
+    abc: { a: { start: hi, end: a, length: aLen }, b: b ? { price: b.price, percentOfA: pct } : null, c: { status: b ? "IN_PROGRESS" : "NOT_STARTED" },
+      label: `${m[1]} ${String(b?.correctionType ?? "ABC").replace(/_/g, " ").toLowerCase()}: A ${f2(hi)} -> ${f2(a)} (${f2(aLen)})${b ? `, B ${f2(b.price)}, C down` : ", B up"}` },
+    fibMethod: "W2_DOWN_W1_HIGH_MINUS_W1_LENGTH_TIMES_RATIO", fibSource: fibs.version,
+    levels,
+    cTargets: b ? { status: "C_DOWN_FROM_OWNER_B", fibMethod: "W2_C_DOWN_B_HIGH_MINUS_A_LENGTH_TIMES_RATIO", ratios: FLAT_C_DOWN_RATIOS, levels: cLevels,
+      label: `C down from B ${f2(b.price)}: B - A ${f2(aLen)} x ratio` } : null,
+    hardLimit: { price: lo, rule: "W2_NEVER_BEYOND_W1_START", label: `${m[1]} must hold above the ${m[0]} start ${f2(lo)}` },
+    killRule: { rule: `10m close below ${f2(lo)}`, price: lo, alternate: `${name} ${m[1]} broke the ${m[0]} start: owner recounts`, armedFromUtc: aAnchor.publishFromUtc },
+    structuralReference: lo, structuralReferenceLabel: `${m[0]} start ${f2(lo)}: ${m[1]} must hold above (count invalid on a 10m close below)`,
+    earlyWarning: warn, earlyWarningLabel: warn === null ? null : `10m close below ${f2(warn)}: C past 1.618 x A (early warning, not a kill)`,
+    ...(warn === null ? {} : { earlyWarningRule: { timeframe: "10m", type: "CLOSE_BELOW", price: warn, fromBarUtc: null, status: "WATCHING" } }),
+    completionRule: `${m[1]} is complete only when C's inner a-b-c is done and C reaches about 1.0 x A (owner confirms)`,
+    next: { status: "AWAITING_C_END", label: `${m[2]} W2 extension from the C low x ${m[0]} ${f2(len)} once C ends (proposed with the correction end)`, levels: [] },
+    completionConfirmed: false, recountFromUtc: RECOUNT_UTC, publishFromUtc: aAnchor.publishFromUtc,
+    supersedes: { stage: "W3_UP_DEVELOPING" },
+    source: aAnchor.sourceId, noExecution: true, noPermissionCreated: true,
+  };
+};
+// W3 extension levels from a (proposed) W2 low: W2 low + W1 length x 0.382 ... 2.0 (established engine), flagged at or above cap.
+export function buildW3ExtensionFromW2LowV1({ w1Low, w1High, w2Low, cap = null, capLabel = null } = {}) {
+  if (![w1Low, w1High, w2Low].every(x => typeof x === "number" && Number.isFinite(x)) || !(w1High > w1Low) || !(w2Low < w1High)) return [];
+  const fibs = buildMicroW2W3TransitionFibs({
+    canonicalState: { activeWave: "W3", countId: "ownerNov29.w3FromProposedW2Low", origin: { price: w1Low },
+      waves: { W1: { lockedAnchor: w1High }, W2: { lockedAnchor: w2Low, lifecycle: "COMPLETE" }, W3: { lifecycle: "DEVELOPING" } } },
+  });
+  if (!fibs.available) return [];
+  return fibs.w3Up.levels.map(l => ({ ...strip(l), levelType: "W3_UP_EXTENSION_FROM_PROPOSED_W2_LOW", notWaveEnding: true,
+    ...(typeof cap === "number" && l.price >= cap ? { aboveParentCap: true, capFlag: "AT_OR_ABOVE_PARENT_CAP", capLabel: capLabel ?? `at or above the cap ${f2(cap)}` } : {}) }));
+}
 // Minute / Minor cards from the recount anchors (no Fib levels published: the owner gave none).
 const recountMinute = (card, micro) => {
   const lo = card["minute.w1.low"], hi = card["minute.w1.high"], w2 = card["minute.w2.low"];
@@ -630,9 +697,21 @@ const recountMinor = card => {
 };
 // Cross-degree links of the recount: a child W3 card nested in a parent W5 end-zone card flags its levels at or above the
 // parent cap; the parent end zone is bounded by the child wave-3 1.000 level and the cap. Inputs are not mutated.
-function linkRecountDegrees({ micro, submicro, card, t }) {
+function linkRecountDegrees({ micro, submicro, card, t, builtAt = null }) {
   let mi = micro, sub = submicro;
   const cap = mi?.stage === W5_END_ZONE_STAGE && typeof mi.cap?.below === "number" ? mi.cap.below : null;
+  // Owner 12/03 16:19 AZ: while the child wave 2 is an ABC (not complete), the end zone stays as built at the recount (child
+  // wave-3 1.000 measured from the 22:44Z wave-2 low), with a note that it is re-measured once child wave 3 starts.
+  const abc = sub?.stage === "W2_DOWN_DEVELOPING_NOT_COMPLETE" && sub.recountFromUtc && sub.parentDegree === "micro" && sub.parentWave === "W5";
+  if (cap !== null && abc && builtAt) {
+    const pm = marks("micro")[4], sm = marks("submicro");
+    const w2 = builtAt["submicro.w2.low"], lo = builtAt["submicro.w1.low"], hi = builtAt["submicro.w1.high"];
+    const one = w2 && lo && hi ? tick(w2.price + (hi.price - lo.price)) : null;
+    mi = { ...mi, endZone: { ...mi.endZone,
+      ...(one !== null && one < cap ? { bound: { low: one, high: cap, lowSource: `Submicro ${sm[2]} 1.000 as built from ${sm[1]} ${f2(w2.price)}`, highSource: `Micro ${pm} cap (below)`, asBuilt: true,
+        label: `Likely end zone (as built from Submicro ${sm[1]} ${f2(w2.price)}): Submicro ${sm[2]} 1.000 ${f2(one)} up to the cap ${f2(cap)} (below)` } } : {}),
+      remeasure: { status: "PENDING_SUBMICRO_W3", label: `Re-measured once Submicro ${sm[2]} starts (Submicro ${sm[1]} is an ABC, C in progress; owner 12/03 16:19 AZ)` } } };
+  }
   const nested = sub?.stage === "W3_UP_DEVELOPING" && sub.recountFromUtc && sub.parentDegree === "micro" && sub.parentWave === "W5";
   if (cap !== null && nested) {
     const pm = marks("micro")[4], sm = marks("submicro");
@@ -658,11 +737,11 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Micro: until 18:31Z the 11/29 count (W1 6982.75 -> 7340.50); from the owner degree mapping
   // (12/01 18:31Z) W1 6899 -> 7314.25, W2 6982.75, W3 UP; from the owner degree recount (12/03 22:44Z) ① 6982.75 -> 7340.50,
   // ② 7223.50, ③ 7438.25, ④ 7318.00 (point only) -> ⑤ UP end zone. Values come from cardAnchorsAt(t).
-  const micro = withRecountW3(withW5InnerAnchors(withW4LowPointOnly(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
+  const micro = withW2Abc(withRecountW3(withW5InnerAnchors(withW4LowPointOnly(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "micro", parent: { degree: "minor", wave: "W3" },
       low: point(card["micro.w1.low"]), high: point(card["micro.w1.high"]),
       source: card["micro.w1.low"].sourceId,
-    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t), card["micro.w4.first.low"], t), card["micro.w4.b.high"], t), card["micro.w4.low"], t), card["micro.w4.low"], t), card, t), t);
+    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t), card["micro.w4.first.low"], t), card["micro.w4.b.high"], t), card["micro.w4.low"], t), card["micro.w4.low"], t), card, t), t), card["micro.w2.a.low"], card["micro.w2.b.high"], t);
   // Submicro W1 7005.25 -> 7340.50 (owner notes 11/29); W2 7223.50 from 17:54Z, inside Micro W3 from 18:31Z.
   // A14: Submicro W3 high 7428.25 from 2026-12-02T00:00Z -> W4 DOWN developing.
   // A15: Submicro W4 first low 7380.50 from 2026-12-02T11:55Z -> dual scenario block on the W4 card.
@@ -670,14 +749,15 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // W5 UP: Submicro W4 low 7376.00 from 2026-12-03T03:49Z (owner 12/02 20:49 / 21:57 AZ) -> W4 complete, W5 up;
   //        owner recount 7318.00 (DIAGONAL) from 2026-12-03T18:33Z.
   // Degree recount 12/03 22:44Z: Submicro (1) 7318.00 -> 7432.00, (2) 7394.25 inside Micro ⑤ -> (3) UP with the W2 extension only.
-  const submicro = withSequence(withRecountW3(withW5InnerAnchors(withW4LowPointOnly(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
+  const submicro = withSequence(withW2Abc(withRecountW3(withW5InnerAnchors(withW4LowPointOnly(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "submicro", parent: { degree: "micro", wave: "W2" },
       low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
       source: card["submicro.w1.low"].sourceId,
-    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.w4.b.high"], t), card["submicro.w4.low"], t), card["submicro.w4.low"], t), card, t), t), card["submicro.sequence.origin"], t);
+    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.w4.b.high"], t), card["submicro.w4.low"], t), card["submicro.w4.low"], t), card, t), t), card["submicro.w2.a.low"], card["submicro.w2.b.high"], t), card["submicro.sequence.origin"], t);
   // Degree recount 12/03 22:44Z: Minute (iii) / Minor 1 cards and the cross-degree links (Submicro levels vs the Micro ⑤ cap;
   // Micro ⑤ end zone bounded by the Submicro (3) 1.000). Before 22:44Z nothing here is added (byte-identical).
-  const recount = t >= Date.parse(RECOUNT_UTC) ? linkRecountDegrees({ micro, submicro, card, t }) : null;
+  const recount = t >= Date.parse(RECOUNT_UTC) ? linkRecountDegrees({ micro, submicro, card, t,
+    builtAt: typeof anchors.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(Date.parse(RECOUNT_UTC)) : null }) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",

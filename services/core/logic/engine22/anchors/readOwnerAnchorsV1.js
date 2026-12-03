@@ -29,7 +29,15 @@ const ROLES_NEEDING_LABEL = ["primary.structuralReference", "intermediate.struct
 // and the rest of the file still loads (A11 review M2).
 export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro.sequence.origin", "submicro.w5.end", "micro.w3.high", "submicro.w3.high", "micro.w4.first.low", "submicro.w4.first.low", "micro.w4.b.high", "submicro.w4.b.high", "micro.w4.low", "submicro.w4.low",
   "micro.w5.inner1.high", "submicro.w5.inner1.high", "micro.w5.inner2.low", "submicro.w5.inner2.low", "micro.w5.inner3.high", "submicro.w5.inner3.high",
-  "minute.w1.low", "minute.w1.high", "minute.w2.low", "minor.w1.low"];
+  "minute.w1.low", "minute.w1.high", "minute.w2.low", "minor.w1.low",
+  "micro.w2.a.low", "submicro.w2.a.low", "micro.w2.b.high", "submicro.w2.b.high"];
+// Owner 2026-12-03 16:19 AZ: a W2 that is not complete may be marked by its legs: <degree>.w2.a.low (wave A end) and
+// <degree>.w2.b.high (wave B end, with correctionType; the generic B rule applies with the W1 high as the A start).
+// Optional, point in time. Fail closed: A below the W1 high, above the W1 low, after the W1 high; B above the A low and
+// after it in time (zigzag: below the W1 high). B needs its A in force (else inactive for that degree only).
+export const W2_A_LOW_ROLES = ["micro.w2.a.low", "submicro.w2.a.low"];
+export const W2_B_HIGH_ROLES = ["micro.w2.b.high", "submicro.w2.b.high"];
+const W2AB_ROLES = [["micro.w2.a.low", "micro.w2.b.high", "micro.w1.low", "micro.w1.high"], ["submicro.w2.a.low", "submicro.w2.b.high", "submicro.w1.low", "submicro.w1.high"]];
 // Owner degree recount 2026-12-03 15:44 AZ (ladder Primary > Intermediate > Minor > Minute > Micro > Submicro): Minute (i) / (ii)
 // points and the Minor 1 start. Optional, point in time from publishFromUtc. Fail closed: a known date, a time or
 // timeUnknown: true, a publish time at or after the point; Minute (ii) inside (i) and after the (i) high.
@@ -101,6 +109,9 @@ const W4_RECOUNT_UTC = "2026-12-03T18:33:00Z";
 // - 12/03 22:44Z (owner degree recount 15:44 AZ): the old Submicro pivots 7340.50 / 7223.50 / 7438.25 / 7318 are Micro ①-④;
 //   Micro W1 6899 -> 7314.25 / W2 6982.75 are Minute (i) / (ii); Submicro (1) 7318 -> 7432.00, (2) 7394.25 inside Micro ⑤.
 export const RECOUNT_UTC = "2026-12-03T22:44:00Z";
+// - 12/03 23:19Z (owner 16:19 AZ): Submicro (2) is not complete: zigzag ABC down, A 7392.75 (12:30 AZ), B 7422.50 (14:00 AZ),
+//   C in progress. The (2) 7394.25 slice ends (22:44Z-23:19Z).
+export const W2_ABC_UTC = "2026-12-03T23:19:00Z";
 const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
   {sourceContract: "ESZ6", cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
@@ -141,7 +152,11 @@ const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "submicro.w1.low", price: 7318, dateAz: "2026-12-03", timeAz: "05:15", sourceId: "OWNER_20261203_RECOUNT_SUBMICRO_1_7318_TO_7432", publishFromUtc: RECOUNT_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.w1.high", price: 7432, dateAz: "2026-12-03", timeAz: "11:00", sourceId: "OWNER_20261203_RECOUNT_SUBMICRO_1_7318_TO_7432", publishFromUtc: RECOUNT_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.w2.low", price: 7394.25, dateAz: "2026-12-03", timeAz: "12:40", earlyWarningPrice: null, decisionDate: "2026-12-03",
-    parentDegree: "micro", parentWave: "W5", parentLabel: "Micro ⑤", parentConfirmed: true, parentFromUtc: RECOUNT_UTC, sourceId: "OWNER_20261203_RECOUNT_SUBMICRO_2_7394_25", publishFromUtc: RECOUNT_UTC},
+    parentDegree: "micro", parentWave: "W5", parentLabel: "Micro ⑤", parentConfirmed: true, parentFromUtc: RECOUNT_UTC, sourceId: "OWNER_20261203_RECOUNT_SUBMICRO_2_7394_25", publishFromUtc: RECOUNT_UTC, supersededFromUtc: W2_ABC_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w2.a.low", price: 7392.75, dateAz: "2026-12-03", timeAz: "12:30", decisionDate: "2026-12-03",
+    parentDegree: "micro", parentWave: "W5", parentLabel: "Micro ⑤", parentConfirmed: true, parentFromUtc: W2_ABC_UTC, sourceId: "OWNER_20261203_SUBMICRO_2_A_LOW_7392_75", publishFromUtc: W2_ABC_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.w2.b.high", price: 7422.5, dateAz: "2026-12-03", timeAz: "14:00", decisionDate: "2026-12-03", correctionType: "ZIGZAG",
+    sourceId: "OWNER_20261203_SUBMICRO_2_B_HIGH_7422_50", publishFromUtc: W2_ABC_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: null, decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINUTE_I_6899_TO_7314_25", publishFromUtc: RECOUNT_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w1.high", price: 7314.25, dateAz: "2026-11-23", timeAz: "08:30", decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINUTE_I_6899_TO_7314_25", publishFromUtc: RECOUNT_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w2.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINUTE_II_6982_75", publishFromUtc: RECOUNT_UTC},
@@ -296,6 +311,11 @@ function checkRoleAnchor(role, a, errors) {
   if (role === "submicro.w5.end") return;
   if (W3_HIGH_ROLES.includes(role)) return checkW3High(role, a, errors);
   if (W4_FIRST_LOW_ROLES.includes(role)) return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W4_LOW");
+  if (W2_A_LOW_ROLES.includes(role)) return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W2_A_LOW");
+  if (W2_B_HIGH_ROLES.includes(role)) {
+    if (!W4_CORRECTION_TYPES.includes(a.correctionType)) errors.push(`CORRECTION_TYPE_INVALID:${role}`);
+    return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W2_B_HIGH");
+  }
   if (W4_B_HIGH_ROLES.includes(role)) {
     if (!W4_CORRECTION_TYPES.includes(a.correctionType)) errors.push(`CORRECTION_TYPE_INVALID:${role}`);
     return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W4_B_HIGH");
@@ -386,6 +406,19 @@ function checkCrossRoles(at, errors) {
     if (!(w1h && typeof w1h.price === "number" && w4.price > w1h.price)) errors.push(`W4_LOW_OVERLAPS_W1:${w4Role}`);
     const w4At = parseOwnerAnchorAzTimeV1(w4.dateAz, w4.timeAz), w3At = parseOwnerAnchorAzTimeV1(w3.dateAz, w3.timeAz);
     if (!(w4At.timeValid && w3At.timeValid && w4At.ms > w3At.ms)) errors.push(`W4_LOW_NOT_AFTER_W3_HIGH:${w4Role}`);
+  }
+  // Owner 12/03 16:19 AZ: W2 legs (A start = W1 high).
+  for (const [aRole, bRole, w1LowRole, w1HighRole] of W2AB_ROLES) {
+    const a = at[aRole], b = at[bRole], lo = at[w1LowRole], hi = at[w1HighRole];
+    if (!a || !hi) continue;
+    if (!(a.price < hi.price && (!lo || a.price > lo.price))) errors.push(`W2_A_LOW_OUTSIDE_W1:${aRole}`);
+    const aAt = parseOwnerAnchorAzTimeV1(a.dateAz, a.timeAz), hiAt = parseOwnerAnchorAzTimeV1(hi.dateAz, hi.timeAz);
+    if (!(aAt.timeValid && hiAt.timeValid && aAt.ms > hiAt.ms)) errors.push(`W2_A_LOW_NOT_AFTER_W1_HIGH:${aRole}`);
+    if (!b) continue;
+    const err = w4BRuleError({b: b.price, aStart: hi.price, aLow: a.price, correctionType: b.correctionType});
+    if (err) errors.push(`${err}:${bRole}`);
+    const bAt = parseOwnerAnchorAzTimeV1(b.dateAz, b.timeAz);
+    if (!(bAt.timeValid && aAt.timeValid && bAt.ms > aAt.ms)) errors.push(`W2_B_HIGH_NOT_AFTER_A_LOW:${bRole}`);
   }
   // A16: W4 wave B high vs the A leg (A start = W3 high, A low = W4 first low).
   for (const [bRole, aLowRole, w3Role] of W4B_ROLES) {
@@ -495,6 +528,7 @@ function cardViews(anchors) {
       // A15: a W4 first low needs its degree's W3 high in force (else inactive; no scenario view).
       for (const [w4Role, w3Role] of W4_ROLES) if (sel[w4Role] && !sel[w3Role]) delete sel[w4Role];
       for (const [bRole, aLowRole, w3Role] of W4B_ROLES) if (sel[bRole] && (!sel[aLowRole] || !sel[w3Role])) delete sel[bRole];
+      for (const [aRole, bRole] of W2AB_ROLES) if (sel[bRole] && !sel[aRole]) delete sel[bRole];
       for (const [endRole, bRole, , w3Role] of W4END_ROLES) if (sel[endRole] && (sel[endRole].ownerPointOnly === true ? !sel[w3Role] : !sel[bRole])) delete sel[endRole];
       for (const r of W5_INNER_ROLES) if (sel[r] && !sel[`${r.split(".")[0]}.w4.low`]) delete sel[r];
       memo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, cardOf(a)]))));

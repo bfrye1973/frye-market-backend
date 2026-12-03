@@ -17,7 +17,7 @@ import {extractWaveReadState, buildWaveReadInputsResponse} from "../logic/engine
 import {computeTradePermission} from "../logic/engine6TradePermission.js";
 import {computeEngine6Permission} from "../logic/engine6Permission.js";
 import {planSheetSync} from "../scripts/engine22SheetRowsFromAnchors.js";
-import {loadPreRecount} from "./fixtures/engine22PreRecount20261203.js";
+import {loadPreRecount, preW2AbcDoc} from "./fixtures/engine22PreRecount20261203.js";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-recount-"));
 const clone = x => JSON.parse(JSON.stringify(x));
@@ -52,7 +52,8 @@ const view = (t, a = LIVE, bars = TAPE) => {
 const fib = (t, v, a = LIVE) => buildWaveReadInputsResponse(extractWaveReadState({snapshot: {ok: true, symbol: "ES", now: new Date(t).toISOString(),
   emaPosture: {tenMinute: {bars: []}}, strategies: {"intraday_scalp@10m": {engine22WaveStrategy: {currentWavelength: v}}}}, ownerAnchors: a}),
   {nowMs: t + 60000, since: "2026-11-20T00:00:00Z"}).fibLevels;
-const AFTER = ms("2026-12-03T23:30:00Z");
+const AFTER = ms("2026-12-03T23:30:00Z"); // after the owner's 16:19 AZ update (23:19Z): Submicro (2) is an ABC
+const W3T = ms("2026-12-03T23:00:00Z"); // inside 22:44Z-23:19Z: the Submicro (3) card as built from (2) 7394.25
 
 test("anchor file: recount slices from 22:44Z; superseded anchors keep their windows; fallback carries the same slices", () => {
   assert.equal(RECOUNT_UTC, "2026-12-03T22:44:00Z");
@@ -82,7 +83,8 @@ test("anchor file: recount slices from 22:44Z; superseded anchors keep their win
     assert.ok(byId[byId[id].supersededBy], id);
   }
   for (const a of fileDoc.anchors.filter(x => x.publishFromUtc === RECOUNT_UTC))
-    assert.deepEqual([a.status, a.decisionDate, a.sourceContract, a.basis, Array.isArray(a.loggedInSheet)], ["OWNER_APPROVED", "2026-12-03", "ESZ6", "UNVERIFIED", true], a.id);
+    assert.deepEqual([a.status === "SUPERSEDED" ? a.supersededFromUtc : a.status, a.decisionDate, a.sourceContract, a.basis, Array.isArray(a.loggedInSheet)],
+      [a.id === "submicro-w2-low-7394-25-recount" ? "2026-12-03T23:19:00Z" : "OWNER_APPROVED", "2026-12-03", "ESZ6", "UNVERIFIED", true], a.id);
 });
 
 test("validation fails closed on a bad recount anchor (whole file falls back, same cards)", () => {
@@ -108,7 +110,7 @@ test("validation fails closed on a bad recount anchor (whole file falls back, sa
 });
 
 test("SUBMICRO card: only (1) 7432.00 / (2) 7394.25 and the W2 extension for (3); levels at or above the Micro ⑤ cap 7532.75 flagged", () => {
-  for (const t of [RC, AFTER]) {
+  for (const t of [RC, W3T]) {
     const s = lower(t).submicro;
     assert.deepEqual([s.stage, s.activeWave, s.direction, s.headline], ["W3_UP_DEVELOPING", "W3", "UP", "SUBMICRO (3) UP — (2) COMPLETE AT 7394.25 (OWNER 12/03)"]);
     assert.deepEqual([s.w1.low.price, s.w1.high.price, s.w1.length, s.w2Low.price], [7318, 7432, 114, 7394.25]);
@@ -129,7 +131,7 @@ test("SUBMICRO card: only (1) 7432.00 / (2) 7394.25 and the W2 extension for (3)
 });
 
 test("MICRO card: ⑤ UP — ④ COMPLETE AT 7318.00; ①-④, cap below 7532.75, kill line, WHERE MICRO ⑤ ENDS from the Fib engine", () => {
-  const m = lower(AFTER).micro;
+  const m = lower(W3T).micro;
   assert.deepEqual([m.stage, m.activeWave, m.direction, m.headline], [W5_END_ZONE_STAGE, "W5", "UP", "MICRO ⑤ UP — ④ COMPLETE AT 7318.00 (OWNER 12/03)"]);
   assert.deepEqual(m.waves.map(w => [w.mark, w.from.price, w.to?.price ?? null, w.length, w.status]), [
     ["①", 6982.75, 7340.5, 357.75, "COMPLETE"], ["②", 7340.5, 7223.5, 117, "COMPLETE"], ["③", 7223.5, 7438.25, 214.75, "COMPLETE"],
@@ -188,12 +190,14 @@ test("#562 inner retrace stops for Submicro from 22:44Z (module kept)", () => {
 });
 
 test("kill rules: Micro ⑤ watched (10m close below 7315.50) from 22:44Z; the Submicro W5 rule is replaced", () => {
-  const v = view(AFTER), o = v.ownerTransitions;
+  const v = view(W3T), o = v.ownerTransitions;
   assert.deepEqual(o.currentCountIds, {micro: "micro-w4-low-7318-recount", submicro: "submicro-w2-low-7394-25-recount"});
   const m = v.ownerNov29LowerDegree.micro, s = v.ownerNov29LowerDegree.submicro;
   assert.deepEqual([m.transitionState, m.watching, m.watchStatus, m.armedRules.map(r => [r.ruleId, r.rule, r.alternateType])],
     ["CURRENT", true, "WATCHING", [["micro-w5-below-7315-50-20261203", "10m close below 7315.50", "W4_EXTENDING"]]]);
-  assert.deepEqual([s.transitionState, s.watching, s.watchStatus], ["CURRENT", false, "NO_KILL_RULE_REGISTERED"]);
+  // Sentinel #569: the owner's "(2) must hold above 7318.00" (row 43) is a kill on the 22:44Z count too.
+  assert.deepEqual([s.transitionState, s.watching, s.armedRules.map(r => [r.ruleId, r.rule, r.alternateType])],
+    ["CURRENT", true, [["submicro-3-below-7318-20261203", "10m close below 7318.00", "COUNT_INVALID"]]]);
   assert.deepEqual(o.errors, []);
   // A 10m close below 7315.50 after 22:44Z proposes the alternate (owner confirms; never auto-confirmed).
   const drop = tape([["2026-12-03T12:10:00Z", 7318], ["2026-12-03T17:50:00Z", 7432.25], ["2026-12-03T19:40:00Z", 7394.25], ["2026-12-03T22:40:00Z", 7400], ["2026-12-04T01:00:00Z", 7310]]);
@@ -212,12 +216,14 @@ test("touches: Micro ⑤ end levels are resistance from the ④ bar (closed 10m 
   assert.equal(m.cap.status, "OK");
   const high = tape([["2026-12-03T12:10:00Z", 7318], ["2026-12-03T19:40:00Z", 7394.25], ["2026-12-04T00:00:00Z", 7533]]);
   assert.equal(view(ms("2026-12-04T00:20:00Z"), LIVE, high).ownerNov29LowerDegree.micro.cap.status, "REACHED_COUNT_RULE_BROKEN_OWNER_RECOUNTS");
-  const s = view(ms("2026-12-04T02:10:00Z")).ownerNov29LowerDegree.submicro;
-  assert.deepEqual(s.levels.slice(0, 2).map(l => [l.price, l.status]), [[7437.75, "TOUCHED"], [7451.25, "TOUCHED"]]);
+  // Submicro (3) card (22:44Z-23:19Z): resistance from the (2) bar.
+  const tall = tape([["2026-12-03T12:10:00Z", 7318], ["2026-12-03T17:50:00Z", 7432.25], ["2026-12-03T19:40:00Z", 7394.25], ["2026-12-03T22:50:00Z", 7452]]);
+  const s = view(ms("2026-12-03T23:10:00Z"), LIVE, tall).ownerNov29LowerDegree.submicro;
+  assert.deepEqual(s.levels.slice(0, 3).map(l => [l.price, l.status]), [[7437.75, "TOUCHED"], [7451.25, "TOUCHED"], [7464.75, "WATCH"]]);
 });
 
 test("fibLevels publish the recount for all engines (micro, submicro, minute, minor); nothing before 22:44Z", () => {
-  const f = fib(AFTER, view(AFTER));
+  const f = fib(W3T, view(W3T));
   assert.deepEqual([f.micro.stage, f.micro.headline, f.micro.levels.map(l => [l.price, l.capFlag ?? null])],
     [W5_END_ZONE_STAGE, "MICRO ⑤ UP — ④ COMPLETE AT 7318.00 (OWNER 12/03)", [[7450.75, null], [7532.75, "AT_CAP"], [7539, "ABOVE_CAP"]]]);
   assert.deepEqual([f.micro.cap.below, f.micro.killRule.price, f.micro.endZone.bound.low, f.micro.endZone.bound.high], [7532.75, 7315.5, 7508.25, 7532.75]);
@@ -230,11 +236,12 @@ test("fibLevels publish the recount for all engines (micro, submicro, minute, mi
 });
 
 test("chart nodes: Micro ①-④ with the end zone, cap and kill lines; Submicro (1) / (2) with the extension lines", () => {
-  const n = buildEngine22WorkingWaveNodesV1({currentWavelength: {symbol: "ES", degrees: {}, ...view(AFTER)}});
+  const n = buildEngine22WorkingWaveNodesV1({currentWavelength: {symbol: "ES", degrees: {}, ...view(W3T)}});
   const mi = n.degrees.micro, sm = n.degrees.submicro;
   assert.deepEqual(mi.nodes.map(x => [x.label, x.price]), [["① start", 6982.75], ["① High", 7340.5], ["② Low", 7223.5], ["③ High", 7438.25], ["④ Low", 7318]]);
   assert.deepEqual(mi.models[0].levelLines.map(l => [l.kind, l.price]), [["W5_END_LEVEL", 7450.75], ["W5_END_LEVEL", 7532.75], ["W5_END_LEVEL", 7539],
     ["CAP", 7532.75], ["END_ZONE", 7508.25], ["INVALIDATION", 7315.5]]);
+  assert.equal(mi.models[0].levelLines.at(-1).label, "⑤ kill: 10m close below 7315.50");
   assert.deepEqual(sm.nodes.map(x => [x.label, x.price]), [["(1) start", 7318], ["(1) High", 7432], ["(2) Low", 7394.25]]);
   assert.ok(mi.models[0].levelLines.every(l => l.displayOnly === true && l.noExecution === true));
 });
@@ -263,4 +270,111 @@ test("Sheet ledger anchors: an owner row records a supersede only when present, 
   assert.equal(planSheetSync([a], {existingRowsByTab: sheet(["2026-12-02 OWNER DECISION", ...row.slice(1)]), ledgerAnchors: L}).rows.length, 1, "other date");
   assert.equal(planSheetSync([a], {existingRowsByTab: {"Submicro History": Array.from({length: 40}, filler)}, ledgerAnchors: L}).rows.length, 1, "row not read");
   assert.equal(planSheetSync([a], {existingRowsByTab: sheet(row), ledgerAnchors: {[a.id]: [{tab: "Submicro History", row: 41, status: "OWNER_APPROVED"}]}}).rows.length, 1, "status");
+});
+
+// ---- Owner 12/03 16:19 AZ (from 23:19Z): Submicro (2) is NOT complete — zigzag ABC down, C in progress (Submicro rows 45-46) ----
+const ABC = ms("2026-12-03T23:19:00Z");
+const PRE_ABC = (() => { const p = path.join(tmp, "pre-abc.json"); fs.writeFileSync(p, JSON.stringify(preW2AbcDoc(fileDoc))); return loadOwnerAnchors({filePath: p}); })();
+// (1) 7432 (18:00Z), A 7392.75 (19:30Z), B 7422.50 (21:00Z), C: inner a 7396, inner b 7408, inner c 7378, then the turn up (below B).
+const CTAPE = tape([["2026-12-03T12:10:00Z", 7318], ["2026-12-03T17:50:00Z", 7432.25], ["2026-12-03T18:00:00Z", 7432], ["2026-12-03T19:30:00Z", 7392.75], ["2026-12-03T21:00:00Z", 7422.5],
+  ["2026-12-03T21:50:00Z", 7396], ["2026-12-03T22:30:00Z", 7408], ["2026-12-03T23:40:00Z", 7378], ["2026-12-04T00:40:00Z", 7398], ["2026-12-04T01:10:00Z", 7390],
+  ["2026-12-04T02:30:00Z", 7412], ["2026-12-04T03:00:00Z", 7404], ["2026-12-04T04:00:00Z", 7418]]);
+
+test("(2) ABC anchors from 23:19Z: owner A 7392.75 @ 12:30 / B 7422.50 @ 14:00 (feed values in the source); the (2) 7394.25 slice ends at 23:19Z", () => {
+  const before = LIVE.cardAnchorsAt(ABC - 1), at = LIVE.cardAnchorsAt(ABC);
+  assert.deepEqual([before["submicro.w2.low"].price, before["submicro.w2.a.low"]], [7394.25, undefined]);
+  assert.deepEqual([at["submicro.w2.low"], at["submicro.w2.a.low"].price, at["submicro.w2.a.low"].timeAz, at["submicro.w2.b.high"].price, at["submicro.w2.b.high"].timeAz, at["submicro.w2.b.high"].correctionType],
+    [undefined, 7392.75, "12:30", 7422.5, "14:00", "ZIGZAG"]);
+  const byId = Object.fromEntries(fileDoc.anchors.map(a => [a.id, a]));
+  assert.match(byId["submicro-w2-a-low-7392-75"].source, /feed low 7394\.25 @ 12:40/);
+  assert.match(byId["submicro-w2-b-high-7422-50"].source, /feed high 7422\.25 @ 14:20/);
+  assert.deepEqual(byId["submicro-w2-low-7394-25-recount"].supersededFromUtc, "2026-12-03T23:19:00Z");
+  const noRefs = c => Object.fromEntries(Object.entries(c).filter(([r]) => !r.includes("structuralReference")).map(([r, a]) => [r, [a.price, a.dateAz, a.timeAz]]));
+  assert.deepEqual(noRefs(FALLBACK.cardAnchorsAt(ABC)), noRefs(at));
+  // Fail closed (whole file falls back, same cards).
+  for (const [name, edit, error] of [
+    ["A above (1) high", d => { d.anchors.find(a => a.id === "submicro-w2-a-low-7392-75").price = 7440; }, "W2_A_LOW_OUTSIDE_W1:submicro.w2.a.low"],
+    ["A before (1) high", d => { d.anchors.find(a => a.id === "submicro-w2-a-low-7392-75").timeAz = "10:30"; }, "W2_A_LOW_NOT_AFTER_W1_HIGH:submicro.w2.a.low"],
+    ["zigzag B above the A start", d => { d.anchors.find(a => a.id === "submicro-w2-b-high-7422-50").price = 7433; }, "ZIGZAG_B_NOT_BELOW_A_START:submicro.w2.b.high"],
+    ["B before A", d => { d.anchors.find(a => a.id === "submicro-w2-b-high-7422-50").timeAz = "12:00"; }, "W2_B_HIGH_NOT_AFTER_A_LOW:submicro.w2.b.high"],
+  ]) {
+    const d = clone(fileDoc); edit(d);
+    const p = path.join(tmp, `abc-${name.replace(/\W+/g, "-")}.json`); fs.writeFileSync(p, JSON.stringify(d));
+    const l = loadOwnerAnchors({filePath: p});
+    assert.equal(l.source, ANCHOR_SOURCE_FALLBACK, name);
+    assert.ok(l.errors.includes(error), `${name}: ${l.errors}`);
+  }
+});
+
+test("SUBMICRO (2) DOWN — ABC, C IN PROGRESS: A / B, C targets, (2) retracements, hard limit, kill, early warning; before 23:19Z unchanged", () => {
+  const s = lower(AFTER).submicro;
+  assert.deepEqual([s.stage, s.activeWave, s.direction, s.headline, s.parentLabel], ["W2_DOWN_DEVELOPING_NOT_COMPLETE", "W2", "DOWN", "SUBMICRO (2) DOWN — ABC, C IN PROGRESS", "Micro ⑤"]);
+  assert.deepEqual([s.abc.a.start, s.abc.a.end, s.abc.a.length, s.abc.b.price, s.w2Pattern], [7432, 7392.75, 39.25, 7422.5, "ZIGZAG"]);
+  assert.deepEqual(s.cTargets.levels.map(l => [l.ratio, l.price]), [[1, 7383.25], [1.272, 7372.5], [1.618, 7359], [2, 7344]]);
+  assert.deepEqual(s.cTargets.levels.map(l => l.price), [1, 1.272, 1.618, 2].map(r => q(7422.5 - 39.25 * r)));
+  assert.deepEqual(s.levels.map(l => [l.ratio, l.price]), [[0.382, 7388.5], [0.5, 7375], [0.618, 7361.5]]);
+  assert.deepEqual([s.hardLimit.price, s.killRule.rule, s.earlyWarning, s.earlyWarningRule.price], [7318, "10m close below 7318.00", 7359, 7359]);
+  assert.match(s.hardLimit.label, /\(2\) must hold above the \(1\) start 7318\.00/);
+  assert.deepEqual([s.next.status, s.next.levels], ["AWAITING_C_END", []]);
+  assert.equal(s.retracementLevels, undefined);
+  // Point in time: 22:44Z-23:19Z keeps the (3) levels from (2) 7394.25 as built; every view before 23:19Z is the pre-update one.
+  assert.deepEqual(lower(ABC - 1).submicro.levels.map(l => l.price), [7437.75, 7451.25, 7464.75, 7508.25, 7539.25, 7578.75, 7622.25]);
+  for (const iso of ["2026-12-03T20:10:00Z", "2026-12-03T22:44:00Z", "2026-12-03T23:00:00Z", "2026-12-03T23:18:59Z"]) {
+    const t = ms(iso);
+    assert.equal(JSON.stringify(view(t)), JSON.stringify(view(t, PRE_ABC)), iso);
+    assert.equal(JSON.stringify(fib(t, view(t))), JSON.stringify(fib(t, view(t, PRE_ABC), PRE_ABC)), iso);
+  }
+});
+
+test("A18 legs run on the owner A / B: C subdivides; (2) complete only after C's inner a-b-c and C >= 1.0 x A; then (3) levels from the C low", () => {
+  const early = view(ms("2026-12-04T00:00:00Z"), LIVE, CTAPE).ownerNov29LowerDegree.submicro;
+  assert.deepEqual([early.legs.wave, early.legs.activeLeg, early.legs.aLength, early.legs.A.end.price, early.legs.B.end.price], ["W2", "C", 39.25, 7392.75, 7422.5]);
+  assert.deepEqual(early.legs.C.biggerTargets.map(l => l.price), [7383.25, 7372.5, 7359, 7344]);
+  assert.equal(early.correctionEnd.status, "BLOCKED");
+  assert.deepEqual(early.next.levels, []);
+  const v = view(ms("2026-12-04T04:10:00Z"), LIVE, CTAPE), s = v.ownerNov29LowerDegree.submicro;
+  assert.deepEqual([s.legs.C.inner.a.price, s.legs.C.inner.b.price, s.legs.C.inner.c.price, s.legs.C.vsA.reached], [7396, 7408, 7378, true]);
+  assert.deepEqual([s.correctionEnd.status, s.correctionEnd.label], ["PROPOSED_NEEDS_OWNER_CONFIRM", "SUBMICRO (2) END PROPOSED 7378.00 — (3) UP (needs owner confirm)"]);
+  assert.deepEqual([s.next.status, s.next.cLow], ["C_END_PROPOSED_NEEDS_OWNER_CONFIRM", 7378]);
+  assert.deepEqual(s.next.levels.map(l => l.price), [0.382, 0.5, 0.618, 1, 1.272, 1.618, 2].map(r => q(7378 + 114 * r)));
+  assert.deepEqual(s.next.levels.filter(l => l.aboveParentCap).map(l => l.price), [7562.5, 7606]);
+  const f = fib(ms("2026-12-04T04:10:00Z"), v);
+  assert.deepEqual([f.submicro.next.status, f.submicro.next.levels.map(l => [l.price, l.capFlag ?? null]).slice(-3)],
+    ["C_END_PROPOSED_NEEDS_OWNER_CONFIRM", [[7523, null], [7562.5, "AT_OR_ABOVE_PARENT_CAP"], [7606, "AT_OR_ABOVE_PARENT_CAP"]]]);
+  assert.deepEqual([f.submicro.abc.a.end, f.submicro.cTargets.levels.length, f.submicro.hardLimit.price, f.submicro.earlyWarningRule.price], [7392.75, 4, 7318, 7359]);
+});
+
+test("kill (10m close below 7318.00) and early warning (10m close below 7359.00); no W3-end proposal on a broken count", () => {
+  const v = view(AFTER), s = v.ownerNov29LowerDegree.submicro;
+  assert.deepEqual(v.ownerTransitions.currentCountIds.submicro, "submicro-w2-b-high-7422-50");
+  assert.deepEqual([s.watching, s.armedRules.map(r => [r.ruleId, r.rule, r.alternateType])], [true, [["submicro-w2-below-7318-20261203", "10m close below 7318.00", "COUNT_INVALID"]]]);
+  assert.equal(s.earlyWarningRule.status, "WATCHING");
+  const deep = tape([["2026-12-03T12:10:00Z", 7318], ["2026-12-03T17:50:00Z", 7432.25], ["2026-12-03T19:30:00Z", 7392.75], ["2026-12-03T21:00:00Z", 7422.5], ["2026-12-04T00:00:00Z", 7355]]);
+  const w = view(ms("2026-12-04T00:10:00Z"), LIVE, deep).ownerNov29LowerDegree.submicro;
+  assert.deepEqual([w.transitionState, w.earlyWarningRule.status, w.earlyWarningRule.triggeredBy.close < 7359], ["CURRENT", "TRIGGERED", true]);
+  const broke = tape([["2026-12-03T12:10:00Z", 7318], ["2026-12-03T17:50:00Z", 7432.25], ["2026-12-03T19:30:00Z", 7392.75], ["2026-12-03T21:00:00Z", 7422.5], ["2026-12-04T01:00:00Z", 7310]]);
+  const k = view(ms("2026-12-04T01:10:00Z"), LIVE, broke).ownerNov29LowerDegree.submicro;
+  assert.deepEqual([k.transitionState, k.ownerCountStatus, k.proposedAlternate.alternateType], ["PROPOSED_PENDING_OWNER", "INVALIDATED", "COUNT_INVALID"]);
+  // The 22:44Z (3) card: broken -> no W3-end proposal (PROPOSED pending; and after an owner-confirmed COUNT_INVALID).
+  const b3 = tape([["2026-12-03T12:10:00Z", 7318], ["2026-12-03T17:50:00Z", 7432.25], ["2026-12-03T19:40:00Z", 7394.25], ["2026-12-03T22:40:00Z", 7315], ["2026-12-03T22:50:00Z", 7312]]);
+  const p = view(ms("2026-12-03T23:00:00Z"), LIVE, b3);
+  assert.deepEqual([p.ownerNov29LowerDegree.submicro.transitionState, p.ownerTransitions.w3EndChecks.submicro], ["PROPOSED_PENDING_OWNER", {status: "SKIPPED", reason: "OTHER_PROPOSAL_PENDING"}]);
+  const d = clone(fileDoc), r = d.transitionRules.find(x => x.id === "submicro-3-below-7318-20261203");
+  Object.assign(r, {state: "CONFIRMED", decidedOn: "2026-12-03", decidedAtUtc: "2026-12-03T22:55:00Z"});
+  const cp = path.join(tmp, "confirmed-invalid.json"); fs.writeFileSync(cp, JSON.stringify(d));
+  const c = view(ms("2026-12-03T23:00:00Z"), loadOwnerAnchors({filePath: cp}), b3);
+  assert.deepEqual(c.ownerTransitions.w3EndChecks.submicro, {status: "SKIPPED", reason: "COUNT_INVALID_RECOUNT_PENDING"});
+  assert.ok(!c.ownerTransitions.transitions.some(t => t.kind === "W3_END"));
+});
+
+test("MICRO end zone stays as built (from Submicro (2) 7394.25) with a re-measure note from 23:19Z; chart nodes for the (2) ABC", () => {
+  assert.equal(lower(W3T).micro.endZone.remeasure, undefined);
+  const m = lower(AFTER).micro;
+  assert.deepEqual(m.levels.map(l => l.price), [7450.75, 7532.75, 7539]);
+  assert.deepEqual([m.endZone.bound.low, m.endZone.bound.high, m.endZone.bound.asBuilt], [7508.25, 7532.75, true]);
+  assert.equal(m.endZone.remeasure.label, "Re-measured once Submicro (3) starts (Submicro (2) is an ABC, C in progress; owner 12/03 16:19 AZ)");
+  const n = buildEngine22WorkingWaveNodesV1({currentWavelength: {symbol: "ES", degrees: {}, ...view(AFTER)}});
+  assert.deepEqual(n.degrees.submicro.nodes.map(x => [x.label, x.price]), [["(1) start", 7318], ["(1) High", 7432], ["(2) A Low", 7392.75], ["(2) B High", 7422.5]]);
+  assert.deepEqual(n.degrees.submicro.models[0].levelLines.filter(l => l.kind === "C_TARGET").map(l => l.price), [7383.25, 7372.5, 7359, 7344]);
+  assert.deepEqual(n.degrees.submicro.models[0].levelLines.filter(l => ["EARLY_WARNING", "INVALIDATION"].includes(l.kind)).map(l => [l.kind, l.price]), [["EARLY_WARNING", 7359], ["INVALIDATION", 7318]]);
 });
