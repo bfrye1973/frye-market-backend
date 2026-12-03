@@ -10,7 +10,7 @@ import {join} from "node:path";
 import {DEFAULT_OWNER_ANCHORS_FILE} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
 import {
   buildAppendPlan, planDecisionAndRuleSync, decisionRows, ruleRows, rulePhase, decisionDegrees, decisionTimeAz,
-  normalizeExistingRows, readExistingTabs, sheetRowStatus, runCli, MASTER_SHEET_ID, DEFAULT_SHEET_LEDGER_FILE,
+  normalizeExistingRows, readExistingTabs, sheetRowStatus, decisionTabs, START_HERE_TAB, runCli, MASTER_SHEET_ID, DEFAULT_SHEET_LEDGER_FILE,
 } from "../scripts/engine22SheetRowsFromAnchors.js";
 
 const read = p => JSON.parse(readFileSync(p, "utf8"));
@@ -33,14 +33,27 @@ const applyPlan = (existing, append) => {
   return next;
 };
 
-test("live Sheet copy: anchors, decisions and rules are already logged -> nothing to append", () => {
+const GENERIC = ["wick-extremes-all-degrees", "master-sheet-append-only", "engine22-team", "engine22-recorder", "sync-schedule-globex"];
+const notStartHere = rows => rows.filter(r => r.tab !== START_HERE_TAB);
+
+test("live Sheet copy: History tabs already hold every anchor, decision and rule; only Start Here rows are new", () => {
   const plan = buildAppendPlan(doc(), {existingRowsByTab: sheet(), ledger});
-  assert.deepEqual(plan.append, []);
+  assert.deepEqual(notStartHere(plan.append), []);
+  // owner 2026-12-03: team/process decisions (no degree) go to "Start Here". On this 2026-12-02 copy
+  // (8 Start Here rows) the plan puts them at rows 9-13; a live run plans from its own read.
+  assert.deepEqual(plan.append.map(r => [r.tab, r.expectedRow, r.kind, r.id]), GENERIC.map((id, i) => [START_HERE_TAB, 9 + i, "decision", id]));
+  for (const r of plan.append) {
+    assert.equal(r.range, "'Start Here'!A:F");
+    assert.equal(r.values.length, 6);
+    assert.match(r.values[5], new RegExp(`^UNVERIFIED / OWNER_APPROVED · .* · decision ${r.id}$`));
+  }
+  assert.deepEqual(plan.append[0].values.slice(0, 5), ["2026-11-29 OWNER DECISION", "Owner decision: wick-extremes-all-degrees", "2026-11-29", "—", "—"]);
+  assert.deepEqual(plan.unrouted, []);
+  // idempotent: once appended, nothing more
+  assert.deepEqual(buildAppendPlan(doc(), {existingRowsByTab: applyPlan(sheet(), plan.append), ledger}).append, []);
   assert.deepEqual(plan.withheld, []);
   assert.deepEqual(plan.mismatches, []);
-  assert.deepEqual(plan.existingRowCounts, {"Primary History": 15, "Intermediate History": 9, "Minor History": 30, "Micro History": 26, "Submicro History": 36});
-  // team/process decisions name no degree: reported, never guessed into a tab
-  assert.deepEqual(plan.unrouted.map(u => u.id), ["wick-extremes-all-degrees", "master-sheet-append-only", "engine22-team", "engine22-recorder", "sync-schedule-globex"]);
+  assert.deepEqual(plan.existingRowCounts, {"Primary History": 15, "Intermediate History": 9, "Minor History": 30, "Micro History": 26, "Submicro History": 36, "Start Here": 8});
   const ruleSkips = plan.skipped.filter(s => s.kind === "rule").map(s => [s.id, s.tab, s.sheetRow]);
   assert.deepEqual(ruleSkips, [
     ["micro-submicro-flat-to-w3-20261201", "Micro History", 22], ["micro-submicro-flat-to-w3-20261201", "Submicro History", 31],
@@ -51,7 +64,8 @@ test("live Sheet copy: anchors, decisions and rules are already logged -> nothin
 
 test("without the legacy ledger every decision/rule gets a row; F starts 'UNVERIFIED / <STATUS> ·'; token at the end", () => {
   const plan = buildAppendPlan(doc(), {existingRowsByTab: sheet(), ledger: EMPTY_LEDGER});
-  assert.equal(plan.append.length, 14);
+  assert.equal(plan.append.length, 19);
+  assert.equal(notStartHere(plan.append).length, 14);
   for (const r of plan.append) {
     assert.equal(r.values.length, 6);
     assert.match(r.values[5], /^UNVERIFIED \/ (OWNER_APPROVED|SUPERSEDED|REJECTED) · /);
@@ -81,15 +95,16 @@ test("new anchor, decision and rule change append once, at the end, existing row
   Object.assign(d.transitionRules.find(r => r.id === "submicro-w4-flat-invalid-20261202"), {decidedOn: "2026-12-03", decidedAtUtc: "2026-12-03T18:00:00Z"});
   const before = sheet();
   const frozen = JSON.stringify(before);
-  const plan = buildAppendPlan(d, {existingRowsByTab: before, ledger});
+  const all = buildAppendPlan(d, {existingRowsByTab: before, ledger});
   assert.equal(JSON.stringify(before), frozen, "Sheet copy not mutated");
+  const plan = {append: notStartHere(all.append)};
   assert.deepEqual(plan.append.map(r => [r.kind, r.id, r.phase ?? null, r.expectedRow]), [
     ["anchor", "submicro-w4-c-low-synthetic", null, 37],
     ["decision", "submicro-w4-complete-synthetic", null, 38],
     ["rule", "submicro-w4-flat-invalid-20261202", "REJECTED", 39]]);
   assert.equal(plan.append[0].values[5].startsWith("UNVERIFIED / OWNER_APPROVED · "), true);
   assert.deepEqual(plan.append[2].values.slice(0, 4), ["2026-12-03 OWNER RULE CHANGE", "Kill rule FIRED — alternate REJECTED: 10m close above 7457.75", "2026-12-03", "11:00"]);
-  const after = applyPlan(before, plan.append);
+  const after = applyPlan(before, all.append);
   for (const [tab, e] of Object.entries(before)) assert.deepEqual(after[tab].rows.slice(0, e.rows.length), e.rows, `${tab}: existing rows unchanged`);
   assert.deepEqual(buildAppendPlan(d, {existingRowsByTab: after, ledger}).append, []);
 });
@@ -121,6 +136,16 @@ test("legacy ledger only skips when that row is in the read and its column A car
   assert.equal(planDecisionAndRuleSync(only, {existingRowsByTab: sheet(), ledger: wrong}).rows.length, 1);
 });
 
+test("Start Here not read (tab missing or read failed): its decision rows are withheld, never appended", () => {
+  const s = sheet(); delete s[START_HERE_TAB];
+  const plan = buildAppendPlan(doc(), {existingRowsByTab: s, ledger});
+  assert.deepEqual(plan.append, []);
+  assert.deepEqual(plan.withheld.map(w => [w.tab, w.id, w.reason]), GENERIC.map(id => [START_HERE_TAB, id, "TAB_NOT_READ"]));
+  // a read with no values (failed, or a substituted empty tab) is rejected: never "values: []" instead
+  s[START_HERE_TAB] = {range: "'Start Here'!A1:F500", majorDimension: "ROWS"};
+  assert.deepEqual(buildAppendPlan(doc(), {existingRowsByTab: s, ledger}).tabsRejected, [{tab: START_HERE_TAB, reason: "NO_VALUES"}]);
+});
+
 test("rows for a tab that was not read are withheld (fail closed), not appended", () => {
   const s = sheet(); delete s["Submicro History"];
   const plan = buildAppendPlan(doc(), {existingRowsByTab: s, ledger});
@@ -138,7 +163,9 @@ test("decision degree routing and owner-time parsing", () => {
   assert.equal(decisionTimeAz("Owner (04:51-04:55 AZ): W4 low"), "04:51");
   assert.equal(decisionTimeAz("Owner degree mapping (12/01 11:31 AZ): teal"), "11:31");
   assert.equal(decisionTimeAz("Micro W2 complete at 7223.50 (2026-11-27 08:00 AZ)"), "—"); // pivot time, not the call time
-  assert.equal(decisionRows({id: "engine22-team", decisionDate: "2026-11-30", decision: "x", source: "y"}).length, 0);
+  assert.deepEqual(decisionRows({id: "engine22-team", decisionDate: "2026-11-30", decision: "x", source: "y"}).map(r => r.tab), [START_HERE_TAB]);
+  assert.deepEqual(decisionTabs({id: "micro-submicro-w2-complete-w3-up"}), ["Micro History", "Submicro History"]);
+  assert.deepEqual(decisionTabs({id: "x", degrees: []}), [START_HERE_TAB]);
 });
 
 test("connector get_values responses are accepted as-is (read from row 1)", () => {
@@ -151,7 +178,7 @@ test("connector get_values responses are accepted as-is (read from row 1)", () =
 const badRead = (name, entry, reason) => test(`fail closed: ${name} -> Submicro rows withheld (${reason})`, () => {
   const s = sheet(); s["Submicro History"] = typeof entry === "function" ? entry() : entry;
   const plan = buildAppendPlan(doc(), {existingRowsByTab: s, ledger});
-  assert.deepEqual(plan.append, []);
+  assert.deepEqual(notStartHere(plan.append), []);
   assert.deepEqual(plan.tabsRejected, [{tab: "Submicro History", reason}]);
   assert.ok(plan.withheld.length > 0);
   assert.ok(plan.withheld.every(w => w.tab === "Submicro History" && w.reason === reason));
@@ -166,6 +193,9 @@ badRead("startRow 20", () => ({startRow: 20, rows: sheet()["Submicro History"].r
 badRead("read cut off at the 500-row cap", () => ({range: "'Submicro History'!A1:F500", values: Array.from({length: 500}, (_, i) => sheet()["Submicro History"].rows[i] ?? ["x"])}), "READ_CAP_REACHED");
 badRead("plain array at the cap", () => Array.from({length: 500}, () => ["x"]), "READ_CAP_REACHED");
 badRead("read cut off at its own range end", () => ({range: "'Submicro History'!A1:F36", values: sheet()["Submicro History"].rows}), "READ_CAP_REACHED");
+badRead("empty values array (substituted for a failed read)", {range: "'Submicro History'!A1:F500", values: []}, "EMPTY_READ");
+badRead("empty rows array", {startRow: 1, rows: []}, "EMPTY_READ");
+badRead("empty plain array", [], "EMPTY_READ");
 badRead("unparseable range", () => ({range: "Submicro History", values: sheet()["Submicro History"].rows}), "RANGE_UNPARSEABLE");
 
 test("--since: undated decisions and rules never pass the filter", () => {
@@ -184,19 +214,19 @@ test("CLI --dry-run: deterministic JSON, needs the Sheet read, never writes", ()
   assert.equal(a.out, b.out, "byte-identical output for the same input");
   assert.equal(a.json.mode, "dry-run");
   assert.equal(a.json.spreadsheetId, MASTER_SHEET_ID);
-  assert.equal(a.json.appendCount, 0);
+  assert.equal(a.json.appendCount, 5); // the five Start Here decisions
   assert.equal(a.json.noGoogleWrite, true);
   // connector-shaped input works too and gives the same plan
   const raw = Object.fromEntries(Object.entries(sheet()).map(([tab, e]) => [tab, {range: `'${tab}'!A1:F500`, values: e.rows}]));
   assert.equal(cli(["--dry-run", "--existing", writeTmp("raw.json", raw)]).out, a.out);
   const withEmpty = cli(["--dry-run", "--existing", existing, "--ledger", writeTmp("ledger.json", EMPTY_LEDGER)]);
-  assert.equal(withEmpty.json.appendCount, 14);
+  assert.equal(withEmpty.json.appendCount, 19);
   // fail closed
   assert.deepEqual([cli(["--dry-run"]).code, cli(["--dry-run"]).json.errors], [1, ["EXISTING_SHEET_ROWS_REQUIRED"]]);
   assert.deepEqual(cli(["--dry-run", "--existing", writeTmp("empty.json", {})]).json.errors, ["EXISTING_SHEET_ROWS_EMPTY"]);
   assert.deepEqual(cli(["--dry-run", "--existing", writeTmp("bad.json", "{")]).json.errors, ["EXISTING_SHEET_ROWS_UNREADABLE"]);
   const errTab = cli(["--dry-run", "--existing", writeTmp("errtab.json", {...sheet(), "Submicro History": {error: "PERMISSION_DENIED"}})]).json;
-  assert.deepEqual([errTab.appendCount, errTab.tabsRejected], [0, [{tab: "Submicro History", reason: "NO_VALUES"}]]);
+  assert.deepEqual([errTab.appendCount, errTab.tabsRejected], [5, [{tab: "Submicro History", reason: "NO_VALUES"}]]);
   const badAnchors = cli(["--dry-run", "--existing", existing, "--file", writeTmp("badanchors.json", "{")]);
   assert.equal(badAnchors.code, 1);
   assert.deepEqual(badAnchors.json.rows, []);
