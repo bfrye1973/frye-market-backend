@@ -39,3 +39,9 @@ test('no cluster formed while price already sits in it; summary counts and API r
  const s=summarize(tr2.finals()).find(b=>b.bucket==='ALL');assert.equal(s.held,1);assert.match(s.note,/descriptive/);
  const api=confluenceApi(all);assert.equal(api.summary.find(b=>b.bucket==='ALL').held,1);
 });
+
+test('owner-recorded cases are shown but not counted', ()=>{
+ const api=confluenceApi([],{ownerCases:[{id:'X',outcome:'HELD'}]});
+ assert.equal(api.ownerCases.length,1);assert.equal(api.summary.length,0);
+ const real=confluenceApi([]);assert.ok(real.ownerCases.some(c=>c.id==='OWNER_2026-12-03_7432'));
+});

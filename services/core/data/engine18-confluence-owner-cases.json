@@ -1,0 +1,18 @@
+{
+  "note": "Owner-recorded confluence cases. Shown by GET /api/v1/engine18/confluence as ownerCases. NOT counted in the live point-in-time stats (recorded after the fact).",
+  "cases": [
+    {
+      "id": "OWNER_2026-12-03_7432",
+      "date": "2026-12-03",
+      "recordedBy": "owner",
+      "level": 7432.75,
+      "what": "NEG 7420.25-7445.25 midline 7432.75 = seller wall (midline absorption since Dec 2, 11:20-13:25)",
+      "expected": "RESISTANCE",
+      "outcome": "HELD",
+      "touch": "10:50-10:55 MST bar high 7432.25 (0.5 pt under the midline); owner saw it ~10:30-10:50",
+      "after": "Closed 7425, next bar 7420.75, out the zone bottom 11:15, low 7402.5 by 11:20 (~30 pts)",
+      "engine22": "Submicro fib target 7444.50 was NOT hit: the untested midline was tested first (midline-first rule)",
+      "ownerNote": "We were dead on when price hit 7432 today"
+    }
+  ]
+}
