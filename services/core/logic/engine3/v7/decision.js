@@ -374,7 +374,9 @@ export function decide({
     return tens.some((b, i) => by(b) && tens[i + 1] && by(tens[i + 1]));
   };
   const rejLocked = (x) => s.midlineRejectedDir === x.direction && !wonSince(x.direction, s.midlineRejectedAtMs);
-  const fresh = (x) => !rejLocked(x) && (s.cancelledAtBarCloseMs === null || x.direction !== s.cancelledDir || x.latestEvidenceCloseMs > s.cancelledAtBarCloseMs) &&
+  // Sentinel #549 F2: a held 10m break whose call was cancelled never calls again (only a NEW held break can).
+  const usedBreak = (x) => x.subtype === "MIDLINE_10M_BREAK_HELD" && (s.cancelledBreaks ?? []).includes(x.heldBreak?.confirmCloseMs);
+  const fresh = (x) => !rejLocked(x) && !usedBreak(x) && (s.cancelledAtBarCloseMs === null || x.direction !== s.cancelledDir || x.latestEvidenceCloseMs > s.cancelledAtBarCloseMs) &&
     (!Number.isFinite(s.exitAtMs) || x.latestEvidenceCloseMs > s.exitAtMs) &&
     now - x.latestEvidenceCloseMs <= c.staleAfterMs;
   let part = "Decision", why = null, cancelledNow = false;
@@ -393,7 +395,10 @@ export function decide({
     // R4 rule 4: a call in the fib-siren turn direction (siren SIREN now or earlier this visit) is not cancelled by
     // its reaction anchor (nor by a 5m control read alone, below); a completed 5m close beyond the band floor (LONG) /
     // ceiling (SHORT) cancels it.
-    const sr = evidence?.fibSirenLatch ?? null;
+    // Sentinel #549 F3: only a call made while price was in the band or on its approach side (`sirenAtCall`, frozen at
+    // the call) gets the guard; Engine 22 killing the count removes it (normal anchor cancel returns).
+    if (evidence?.fibSirenCleared === "ENGINE22_COUNT_KILLED") s.sirenAtCall = null;
+    const sr = s.sirenAtCall ?? null;
     const sirenGuard = config.r4.fibSirenAnchorGuard && sr?.turn === D && Number.isFinite(sr.low) && Number.isFinite(sr.high);
     const floor = sirenGuard ? (D === "LONG" ? sr.low - config.r4.fibBandFloorTolPts : sr.high + config.r4.fibBandFloorTolPts) : null;
     if (!tenOnly) {
@@ -434,6 +439,8 @@ export function decide({
         else if (Number.isFinite(heldAtMs)) s.untestedMidline = false;
       }
     }
+    // R4 rule 5 failed reclaim (Sentinel #549): after the reclaim GO a completed 5m close back inside the zone ends it.
+    if (config.r4.fibReclaimFailOnCloseInside && Number.isFinite(s.reclaimCloseMs) && bars5m.some((b) => b.closeTimeMs > s.reclaimCloseMs && b.closeTimeMs <= now && (D === "LONG" ? b.close < g.high : b.close > g.low))) cancels.push("FIB_BAND_RECLAIM_FAILED_R4");
     const r19 = evidence?.rule19?.[OPP[D]];
     if (r19 && r19.rejectionCloseMs > est) cancels.push("FAST_APPROACH_MIDLINE_REJECTION_RULE19");
     // Opposite evidence cancels only when it is genuine opposing control: a path C reaction (completed
@@ -454,11 +461,14 @@ export function decide({
     if (cancels.length) {
       why = cancels[0] === "FIRST_MIDLINE_REJECTION_R3" ? `${D} cancelled: first completed-bar rejection at an untested midline (R3 rule 1)`
         : cancels[0] === "MIDLINE_10M_CLOSE_BACK_ACROSS_R4" ? `${D} cancelled: completed 10m close back across the midline band after the held 10m break (R4 rule 2)`
+        : cancels[0] === "FIB_BAND_RECLAIM_FAILED_R4" ? `${D} cancelled: completed 5m close back inside the zone after the fib-band reclaim (R4 rule 5)`
         : cancels[0] === "FIB_BAND_FLOOR_BROKEN_RULE20_R4" ? `${D} cancelled: completed 5m close beyond the fib siren band ${D === "LONG" ? "floor" : "ceiling"} (R4 rule 4)`
         : `${D} cancelled: ${cancels[0].replace(/_RULE(\d+)$/, " (rule $1)").replace(/_/g, " ").toLowerCase()}`;
       Object.assign(s, { held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false, heldCycles: 0, pending: null,
         establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, cancelledAtBarCloseMs: latest, cancelledDir: D, cancelReason: cancels[0], evidenceIds: [], weakening: [], breakoutBox: null });
       if (cancels[0] === "FIRST_MIDLINE_REJECTION_R3") Object.assign(s, { midlineRejectedDir: D, midlineRejectedAtMs: latest });
+      if (hbD) s.cancelledBreaks = [...(s.cancelledBreaks ?? []), hbD.confirmCloseMs].slice(-20);
+      Object.assign(s, { reclaimCloseMs: null, sirenAtCall: null });
       codes.push("DIRECTION_CANCELLED_TO_NEUTRAL", ...cancels);
       cancelledNow = true;
     } else {
@@ -466,6 +476,7 @@ export function decide({
       if (same.length) {
         const best = pick(same, c.pathPrecedence);
         s.lastSupportCloseMs = Math.max(s.lastSupportCloseMs ?? -Infinity, ...same.map((x) => x.latestEvidenceCloseMs));
+        if (best.subtype === "FIB_BAND_RECLAIM" && best.subtype !== s.subtype) s.reclaimCloseMs = best.latestEvidenceCloseMs;
         if (best.path !== s.path || best.subtype !== s.subtype) { Object.assign(s, { breakoutBox: s.breakoutBox ?? best.breakoutBox ?? null, path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, mode: best.mode ?? null, confirmedBy: best.confirmedBy ?? null, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null }); codes.push("PATH_RETAGGED_SAME_SIGNAL"); }
         addIds(s, same);
       } else codes.push("HELD_NO_NEW_SUPPORT");
@@ -481,6 +492,7 @@ export function decide({
     if (flip) {
       s.evidenceIds = []; addIds(s, [flip]);
       establish(s, flip, flip.direction, latest, now, price, 1, location); // honest count; fastFlip=true is published
+      r4AtCall(s, flip, evidence, price, config);
       codes.push("FAST_FLIP_RULE19");
       why = `${flip.direction} on the bar holding after a fast approach + midline rejection (rule 19)`;
     } else if (longs.length && shorts.length) {
@@ -502,6 +514,7 @@ export function decide({
       addIds(s, longs.length ? longs : shorts);
       if (s.pending.cycles >= c.holdCycles) {
         establish(s, best, d, latest, now, price, s.pending.cycles, location);
+        r4AtCall(s, best, evidence, price, config);
         // R3 rule 1: made while nobody has tested the midline this visit (completed bars); it is not won until a
         // 10m close beyond the band holds (checked in the cancel block).
         s.untestedMidline = !(zone?.tests ?? []).some((t) => t.level === "MIDLINE" && t.defended && t.barStartMs >= (visit?.startedAtMs ?? Infinity) && t.barCloseMs <= now);
@@ -526,6 +539,15 @@ export function decide({
   s.lastBarCloseMs = latest;
   const direction = s.held ?? "NEUTRAL";
   return finish(s, { direction, part, why, codes }, ctx);
+}
+
+// R4 state frozen at the call (Sentinel #549): the fib siren band when price was in it or on its approach side
+// (rule 4 guard scope) and the reclaim bar of a rule 5 call (failed-reclaim check).
+function r4AtCall(s, best, evidence, price, config) {
+  const sr = evidence?.fibSirenLatch, t = config.r4.fibBandFloorTolPts, d = s.held;
+  const inScope = sr && sr.turn === d && Number.isFinite(price) && (d === "LONG" ? price >= sr.low - t : price <= sr.high + t);
+  s.sirenAtCall = inScope ? { ...sr } : null;
+  s.reclaimCloseMs = best.subtype === "FIB_BAND_RECLAIM" ? best.latestEvidenceCloseMs : null;
 }
 
 // Distinct evidence (ledger ids) behind the current pending / held direction; never counts a fact twice.

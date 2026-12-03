@@ -267,6 +267,8 @@ function finalize(dir, c, extra = {}) {
     earliestEvidenceCloseMs: Math.min(...t), latestEvidenceCloseMs: Math.max(...t), ...extra };
 }
 
+const r4tol = (config) => config.r4.fibBandFloorTolPts;
+
 export function buildEvidence({
   g = null, visit = null, zone = null, bars1m = [], bars5m = [], bars10m = [], price = null, now = null,
   engine22 = null, frozen = null, fibSiren = null, config = ENGINE3_V7_CONFIG,
@@ -298,7 +300,16 @@ export function buildEvidence({
     siren: fz.siren ?? null };
   // R4 rules 4 / 5: the fib siren is latched per visit while it is SIREN ("is or was SIREN in this visit");
   // the latest SIREN band is kept. Heads-up input only, computed causally before this part.
-  if (fibSiren?.state === "SIREN" && (fibSiren.turnDirection === "LONG" || fibSiren.turnDirection === "SHORT") && Number.isFinite(fibSiren.band?.low) && Number.isFinite(fibSiren.band?.high)) {
+  // Sentinel #549 F3: the memory is cleared when Engine 22 kills the count, or when a completed in-visit 5m close goes
+  // beyond the latched band floor (turn LONG) / ceiling (turn SHORT): that band is invalidated.
+  let sirenCleared = null;
+  if (frozenNext.siren && (fibSiren?.reason === "COUNT_KILLED_10M_CLOSE" || fibSiren?.reason === "ENGINE22_COUNT_INVALID")) sirenCleared = "ENGINE22_COUNT_KILLED";
+  else if (frozenNext.siren) {
+    const t = r4tol(config), sl = frozenNext.siren;
+    if (v5.some((b) => b.closeTimeMs > sl.firstAtMs - 5 * 60000 && (sl.turn === "LONG" ? b.close < sl.low - t : b.close > sl.high + t))) sirenCleared = "BAND_INVALIDATED_5M_CLOSE";
+  }
+  if (sirenCleared) frozenNext.siren = null;
+  if (!sirenCleared && fibSiren?.state === "SIREN" && (fibSiren.turnDirection === "LONG" || fibSiren.turnDirection === "SHORT") && Number.isFinite(fibSiren.band?.low) && Number.isFinite(fibSiren.band?.high)) {
     const same = frozenNext.siren?.turn === fibSiren.turnDirection;
     frozenNext.siren = { turn: fibSiren.turnDirection, low: fibSiren.band.low, high: fibSiren.band.high,
       firstAtMs: same ? frozenNext.siren.firstAtMs : now, lastAtMs: now };
@@ -326,7 +337,8 @@ export function buildEvidence({
   const hbAll = { LONG: usable(hbL), SHORT: usable(hbS) };
   const heldBreak = { LONG: r4.midline10mBreakHeldEnabled && hbAll.LONG && !hbAll.LONG.inChop ? hbAll.LONG : null,
     SHORT: r4.midline10mBreakHeldEnabled && hbAll.SHORT && !hbAll.SHORT.inChop ? hbAll.SHORT : null };
-  const latestBreakConfirmMs = Math.max(-Infinity, ...[heldBreak.LONG, heldBreak.SHORT].filter(Boolean).map((x) => x.confirmCloseMs));
+  // Rule 3 reset point: the latest STANDING held break only (Sentinel #549 minor).
+  const latestBreakConfirmMs = Math.max(-Infinity, ...[heldBreak.LONG, heldBreak.SHORT].filter((x) => x?.standing).map((x) => x.confirmCloseMs));
   const owner = !r4.midlineOwnerBeatsEdge ? { LONG: null, SHORT: null } : {
     LONG: midlineOwnerLong({ e5: ep.e5, e10: ep.e10, g, price, ownBreak: heldBreak.LONG, opposingBreak: heldBreak.SHORT, config }),
     SHORT: midlineOwnerLong({ e5: ep.e5.map(flipBar), e10: ep.e10.map(flipBar), g: flipG(g), price: Number.isFinite(price) ? -price : null, ownBreak: heldBreak.SHORT, opposingBreak: heldBreak.LONG, config }),
@@ -395,9 +407,10 @@ export function buildEvidence({
     // The first target (the zone edge ahead) reached by a completed 1m bar since `sinceMs`: that story's call is done
     // (a call already held stays; no new call from the same break / sweep after its target).
     const targetHit = (sinceMs) => bars1m.some((b) => b.closeTimeMs > sinceMs && b.closeTimeMs <= now && (L ? b.high >= g.high : b.low <= g.low));
-    if (hbD?.standing && !targetHit(hbD.confirmCloseMs)) {
+    // Sentinel #549 F1/F2: only a FRESH break calls (its hold bar is the latest completed 10m bar), and its evidence
+    // time is the hold bar's close (never refreshed), so after a cancel the same break cannot call again.
+    if (hbD?.standing && (!r4.heldBreakFreshLatestPairOnly || hbD.latestPair) && !targetHit(hbD.confirmCloseMs)) {
       const f = [{ family: "MIDLINE_10M_BREAK", tf: "10m", barCloseMs: hbD.breakCloseMs }, { family: "MIDLINE_10M_BREAK_HOLD", tf: "10m", barCloseMs: hbD.confirmCloseMs }];
-      if (hbD.lastHoldCloseMs > hbD.confirmCloseMs) f.push({ family: "MIDLINE_10M_BREAK_STANDING", tf: "10m", barCloseMs: hbD.lastHoldCloseMs });
       candidates[dir].push(finalize(dir, { path: "C", subtype: "MIDLINE_10M_BREAK_HELD", tf: "10m", level: "MIDLINE", anchor: L ? g.midline : -g.midline, facts: f },
         { firstTarget: L ? g.high : g.low, heldBreak: { breakCloseMs: hbD.breakCloseMs, confirmCloseMs: hbD.confirmCloseMs } }));
     }
@@ -405,7 +418,7 @@ export function buildEvidence({
     // the 2nd candle. Reads the zone episode (late visit start safe). Not blocked by arrival / contested; midline chop
     // (after the rule 3 reset) blocks it like the other midline paths.
     if (r4.sweepMidlineHoldEnabled && !midlineChop) {
-      const sm = sweepMidlineHoldLong({ e5: fb(ep.e5), e10: fb(ep.e10), g: gv, config });
+      const sm = sweepMidlineHoldLong({ e5: fb(ep.e5), e10: fb(ep.e10), g: gv, now, config });
       if (sm && !targetHit(sm.latestCloseMs) && Number.isFinite(price) && (L ? price >= g.midline - hold : price <= g.midline + hold)) candidates[dir].push(finalize(dir, sm, { firstTarget: L ? g.high : g.low }));
     }
     // R4 rule 5: fib-band reclaim GO (siren SIREN now or earlier this visit, turn = this direction).
@@ -545,7 +558,7 @@ export function buildEvidence({
     candidates,
     ledger: [...ledger.values()].sort((a, b) => a.barCloseMs - b.barCloseMs || a.id.localeCompare(b.id)),
     arrival, chop, rule19, blocks, ladder, observedControl: ladder.observedControl, midline,
-    atr1m: atr1, atr5m: atr5, frozen: frozenNext, fibSirenLatch: frozenNext.siren,
+    atr1m: atr1, atr5m: atr5, frozen: frozenNext, fibSirenLatch: frozenNext.siren, fibSirenCleared: sirenCleared,
     visitBars: { "1m": v1.length, "5m": v5.length, "10m": v10.length },
     latestBarCloseMs: v1.length ? v1.at(-1).closeTimeMs : null,
   };

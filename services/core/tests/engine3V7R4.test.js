@@ -212,3 +212,121 @@ test("R4: no lookahead (future bars change nothing), the record carries revision
   assert.ok(Object.isFrozen(C.r4));
   void t0;
 });
+
+// ---------------------------------------------------------------- Sentinel #549 fixes
+import { decide } from "../logic/engine3/v7/decision.js";
+import { zoneGeometry } from "../logic/engine3/v7/location.js";
+import { heldBreakLong } from "../logic/engine3/v7/midlineR4.js";
+
+test("Sentinel #549 F1: an old sweep / held break gives no fresh call: case C flat above the midline (never touching the top), engine started late at 08:40 = no R4 call, no entry OK; mirror too", () => {
+  for (const mirror of [false, true]) {
+    for (const cfg of CAD) {
+      const outs = run(X.caseC({ tail: 14 }), { from: "08:40", to: "09:10", mirror, ...cfg });
+      const lbl = `${mirror ? "mirror " : ""}${JSON.stringify(cfg)}`;
+      assert.ok(outs.some((o) => o.visit.active), lbl);
+      assert.ok(outs.every((o) => o.entryOk === "no"), `${lbl}: ${tag(outs.filter((o) => o.entryOk === "yes"))}`);
+      assert.ok(outs.every((o) => !["MIDLINE_10M_BREAK_HELD", "SWEEP_MIDLINE_HOLD"].includes(o.subtype)), lbl);
+      assert.ok(outs.every((o) => !(o.evidence?.candidates?.[L(mirror)] ?? []).some((c) => ["MIDLINE_10M_BREAK_HELD", "SWEEP_MIDLINE_HOLD"].includes(c.subtype))), `${lbl}: no stale R4 candidate`);
+    }
+  }
+  // Same fixture, live from 05:45: rule 7 still fires on time (the age limit is 3 completed 10m bars).
+  const live = run(X.caseC({ tail: 14 }), { from: "05:45", to: "07:30" });
+  assert.ok(live.some((o) => o.hhmm <= "06:50" && o.direction === "LONG" && o.entryOk === "yes"));
+  assert.ok(between(live, "07:21", "07:30").every((o) => !(o.evidence.candidates.LONG ?? []).some((c) => c.subtype === "SWEEP_MIDLINE_HOLD")), "rule 7 candidate expires after 30 min");
+});
+
+const T = Date.parse("2026-11-03T15:00:00Z");
+const gz = zoneGeometry({ low: 7000, high: 7040 });
+const vis = { active: true, visitId: "V", startedAtMs: T - 60 * M, approachSide: "BELOW", bufferSide: "BELOW", barsInVisit: 30, firstBarBack: false, newBars: 1, newBarCloseMs: T };
+const locz = (p) => ({ zone: gz, price: p, position: p > 7020 ? "TOP_HALF" : "BOTTOM_HALF", priceInZoneOrBand: true, engine26WatchSide: "NEUTRAL", alarm: "AT_ZONE" });
+const stepD = (prior, t, price, ev, bars5m = []) => decide({ prior, visit: { ...vis, newBarCloseMs: t }, location: locz(price), zone: { defense: {}, tests: [] }, evidence: ev, bars5m, bars10m: [], price, now: t + 30000 });
+const evOf = (cands, extra = {}) => ({ candidates: { LONG: cands, SHORT: [] }, rule19: { LONG: null, SHORT: null }, blocks: {}, chop: { chop: false }, ...extra });
+
+test("Sentinel #549 F2: after a held-break call is cancelled (rule 19 here), the SAME break never calls again, even with newer evidence; a NEW held break can", () => {
+  const brk = (confirm, latest) => ({ direction: "LONG", path: "C", subtype: "MIDLINE_10M_BREAK_HELD", tf: "10m", level: "MIDLINE", anchor: 7020, facts: [{ id: `B|${confirm}` }],
+    heldBreak: { breakCloseMs: confirm - 10 * M, confirmCloseMs: confirm }, latestEvidenceCloseMs: latest, earliestEvidenceCloseMs: confirm - 10 * M });
+  const hb = (confirm) => ({ midline: { heldBreak: { LONG: { standing: true, confirmCloseMs: confirm }, SHORT: null } } });
+  let r = stepD(null, T, 7024, evOf([brk(T, T)], hb(T)));
+  r = stepD(r.state, T + M, 7025, evOf([brk(T, T)], hb(T)));
+  assert.equal(r.direction, "LONG");
+  r = stepD(r.state, T + 2 * M, 7024, evOf([brk(T, T)], { ...hb(T), rule19: { LONG: null, SHORT: { rejectionCloseMs: T + 2 * M } } }));
+  assert.equal(r.direction, "NEUTRAL"); assert.ok(r.reasonCodes.includes("FAST_APPROACH_MIDLINE_REJECTION_RULE19"));
+  for (let k = 3; k <= 8; k++) {
+    r = stepD(r.state, T + k * M, 7025, evOf([brk(T, T + k * M)], hb(T))); // same break, evidence time pushed forward
+    assert.equal(r.direction, "NEUTRAL", `k=${k}: ${r.why}`);
+  }
+  const Y = T + 20 * M;
+  r = stepD(r.state, Y, 7026, evOf([brk(Y, Y)], hb(Y)));
+  r = stepD(r.state, Y + M, 7026, evOf([brk(Y, Y)], hb(Y)));
+  assert.equal(r.direction, "LONG", "a new held break calls");
+});
+
+test("Sentinel #549 F3: the siren guard applies only to calls made in / above the band (LONG turn), and a killed Engine 22 count brings the normal anchor cancel back", () => {
+  const latch = { turn: "LONG", low: 7017.5, high: 7020.5, firstAtMs: T - 10 * M, lastAtMs: T };
+  const cand = { direction: "LONG", path: "C", subtype: "EDGE_HOLD", tf: "5m", level: "TOP", anchor: 7012, facts: [{ id: "E" }], latestEvidenceCloseMs: T, earliestEvidenceCloseMs: T };
+  const b5 = (closeMs, c) => ({ startMs: closeMs - 5 * M, closeTimeMs: closeMs, open: c + 1, high: c + 2, low: c - 1, close: c });
+  const call = (price) => { let r = stepD(null, T, price, evOf([cand], { fibSirenLatch: latch })); return stepD(r.state, T + M, price, evOf([cand], { fibSirenLatch: latch })); };
+  // Made BELOW the band floor (7,014.5): the band rule does not apply; its first 5m close (7,013.5, above the anchor) keeps it.
+  let r = call(7010);
+  assert.equal(r.direction, "LONG"); assert.equal(r.state.sirenAtCall, null);
+  r = stepD(r.state, T + 5 * M, 7013.5, evOf([cand], { fibSirenLatch: latch }), [b5(T + 5 * M, 7013.5)]);
+  assert.equal(r.direction, "LONG", r.why); assert.ok(!r.reasonCodes.includes("FIB_BAND_FLOOR_BROKEN_RULE20_R4"));
+  // Made IN the band: the same close below the floor cancels by the band rule.
+  r = call(7019);
+  assert.ok(r.state.sirenAtCall);
+  const f = stepD(r.state, T + 5 * M, 7013.5, evOf([cand], { fibSirenLatch: latch }), [b5(T + 5 * M, 7013.5)]);
+  assert.equal(f.direction, "NEUTRAL"); assert.ok(f.reasonCodes.includes("FIB_BAND_FLOOR_BROKEN_RULE20_R4"));
+  // Made in the band, close under the anchor but above the floor: kept ... unless Engine 22 killed the count.
+  const under = [b5(T + 5 * M, 7016)];
+  const anchorHi = { ...cand, anchor: 7018 };
+  r = stepD(null, T, 7019, evOf([anchorHi], { fibSirenLatch: latch })); r = stepD(r.state, T + M, 7019, evOf([anchorHi], { fibSirenLatch: latch }));
+  assert.equal(stepD(r.state, T + 5 * M, 7016, evOf([anchorHi], { fibSirenLatch: latch }), under).direction, "LONG");
+  const k = stepD(r.state, T + 5 * M, 7016, evOf([anchorHi], { fibSirenLatch: null, fibSirenCleared: "ENGINE22_COUNT_KILLED" }), under);
+  assert.equal(k.direction, "NEUTRAL"); assert.ok(k.reasonCodes.includes("REACTION_ANCHOR_BROKEN_RULE20"), k.why);
+});
+
+test("Sentinel #549 F3: case B1 with the Engine 22 count marked invalid before the poke: memory cleared, the anchor cancel returns", () => {
+  const { t0, b1 } = X.caseB1();
+  const i = (hh) => Math.round((az("2026-12-02", hh) - t0) / M);
+  const kill = az("2026-12-02", "16:58");
+  const outs = F.walk({ b1, t0, from: i("16:00"), to: i("17:10"), zone: X.ZR4, extra: (k, now) => { const e = X.fibB(now); if (now >= kill) e.engine22Fib.countInvalid = true; return e; } }).outs;
+  const cut = outs.find((o) => o.reasonCodes.includes("REACTION_ANCHOR_BROKEN_RULE20"));
+  assert.ok(cut && cut.hhmm >= "17:05" && cut.hhmm <= "17:06", tag(outs.filter((o) => o.hhmm >= "17:04")));
+  assert.ok(!outs.some((o) => o.reasonCodes.includes("ANCHOR_BREAK_INSIDE_FIB_SIREN_BAND_KEPT_R4")));
+});
+
+test("Sentinel #549 F4: rule 1 'held' = the hold bar's 10m close is ALSO beyond the band; a close back inside the band is the defenders holding (no break)", () => {
+  const g = zoneGeometry(X.ZR4), b = (s, c) => ({ startMs: s, closeTimeMs: s + 10 * M, open: c, high: c + 1, low: c - 1, close: c });
+  const T0 = az("2026-12-03", "04:00");
+  const tens = (hold) => [b(T0, MID - 5), b(T0 + 10 * M, MID + 3), b(T0 + 20 * M, hold)];
+  assert.ok(heldBreakLong({ e10: tens(MID + 0.75), all10: tens(MID + 0.75), g, now: T0 + 31 * M }), "beyond the band = held");
+  assert.equal(heldBreakLong({ e10: tens(MID + 0.25), all10: tens(MID + 0.25), g, now: T0 + 31 * M }), null, "inside the band = not held");
+  assert.equal(heldBreakLong({ e10: tens(MID), all10: tens(MID), g, now: T0 + 31 * M }), null, "at the midline = not held");
+  const outs = run(X.caseA({ holdClose: 7351.5 }), { from: "03:30", to: "05:05" });
+  assert.ok(between(outs, "04:50", "05:05").every((o) => !o.evidence?.midline?.heldBreak?.SHORT && !(o.evidence?.candidates?.SHORT ?? []).some((c) => c.subtype === "MIDLINE_10M_BREAK_HELD")));
+});
+
+test("Sentinel #549 F5: a fib-band reclaim LONG ends at the first completed 5m close back inside the zone (before the band floor); mirror too", () => {
+  for (const mirror of [false, true]) {
+    for (const cfg of CAD) {
+      const outs = run(X.caseB2({ failClose: 7377 }), { from: "16:00", to: "17:20", mirror, fib: true, ...cfg });
+      const lbl = `${mirror ? "mirror " : ""}${JSON.stringify(cfg)}`;
+      const go = outs.find((o) => o.direction === L(mirror) && o.subtype === "FIB_BAND_RECLAIM");
+      // At the 4-min cadence the opposite call's cancel + the 2-cycle hold take until 17:16: the failed reclaim is
+      // never published there (checked below); every other cadence publishes it and then cancels it.
+      if (cfg.step === 4 && !go) { assert.ok(outs.filter((o) => o.hhmm >= "17:15").every((o) => !(isCall(o) && o.subtype === "FIB_BAND_RECLAIM")), lbl); continue; }
+      assert.ok(go && go.hhmm <= "17:13", `${lbl}: ${tag(between(outs, "17:05", "17:14"))}`);
+      const cut = outs.find((o) => o.reasonCodes.includes("FIB_BAND_RECLAIM_FAILED_R4"));
+      assert.ok(cut && cut.hhmm >= "17:15" && cut.hhmm <= "17:18", `${lbl}: ${tag(outs.filter((o) => o.hhmm >= "17:14"))}`);
+      assert.equal(cut.direction, "NEUTRAL");
+      assert.ok(outs.filter((o) => o.now > cut.now).every((o) => !(o.direction === L(mirror) && o.subtype === "FIB_BAND_RECLAIM")), `${lbl}: no re-call from the failed reclaim`);
+    }
+  }
+});
+
+test("Sentinel #549 minor: the rule 3 chop reset applies only while its break stands", () => {
+  const noAB = { ...C, evidence: { ...C.evidence, pathAMin5mBars: 999, momentumMinBodyToRange: 2, exceptional1mEnabled: false } };
+  const outs = run(X.caseA({ backAcross: true }), { from: "03:30", to: "05:06", config: noAB });
+  assert.equal(outs.find((o) => o.hhmm === "04:58").evidence.midline.chopResetAfterMs, az("2026-12-03", "04:50"));
+  assert.ok(between(outs, "05:00", "05:06").filter((o) => o.visit.active).every((o) => o.evidence.midline.chopResetAfterMs === null));
+});

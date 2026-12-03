@@ -209,6 +209,8 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     // Rule 1 (§10.1): a completed 10m close beyond the midline hold band, held by the next completed 10m bar
     // (no close back across the band) = that side's call (path C MIDLINE_10M_BREAK_HELD); zone edge = 1st target.
     midline10mBreakHeldEnabled: true,
+    // Fresh only (Sentinel #549 F1): a NEW rule 1 call only while the hold bar is the latest completed 10m bar.
+    heldBreakFreshLatestPairOnly: true,
     // Rule 2: while that held break stands, the call is cancelled / flipped only by a completed 10m close back
     // across the midline band (no 5m-close, anchor, opposite-evidence or 1m cancels).
     heldBreakTenMinuteCancelOnly: true,
@@ -231,6 +233,10 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     sweepMidlineHoldEnabled: true,
     sweepMidlineHoldTimeframes: Object.freeze(["10m", "5m"]),
     sweepMidlineHoldCandles: 2,
+    // Fresh only (Sentinel #549 F1): the rule 7 go candle must have closed within this many 10m bars of now.
+    sweepMidlineHoldMaxAge10mBars: 3,
+    // Rule 5 failed reclaim (Sentinel #549): after the GO, a completed 5m close back inside the zone ends the call.
+    fibReclaimFailOnCloseInside: true,
   }),
 
   entry: Object.freeze({
@@ -373,6 +379,9 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "fibSiren.maxAgeMs": "PRE_REGISTERED",
   "r4.episodeLookbackMs": "PRE_REGISTERED",
   "r4.midline10mBreakHeldEnabled": "OWNER_LOCKED",
+  "r4.heldBreakFreshLatestPairOnly": "PRE_REGISTERED",
+  "r4.sweepMidlineHoldMaxAge10mBars": "PRE_REGISTERED",
+  "r4.fibReclaimFailOnCloseInside": "OWNER_OPEN",
   "r4.heldBreakTenMinuteCancelOnly": "OWNER_LOCKED",
   "r4.heldBreakResetsMidlineChop": "OWNER_LOCKED",
   "r4.fibSirenAnchorGuard": "OWNER_LOCKED",

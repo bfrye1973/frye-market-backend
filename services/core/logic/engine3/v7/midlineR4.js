@@ -8,8 +8,9 @@
 //                     + buffer (both sides); never later than the visit start. A visit that started late (cold
 //                     start, re-entry after a sweep) still sees the sweep / break that began the story.
 //   heldBreakLong     rule 1 (§10.1): a completed 10m close above the midline hold band (the previous 10m close
-//                     was not above it), held by the next completed 10m bar (it does not close back below the
-//                     band). It STANDS until a later completed 10m close below the band (rule 2).
+//                     was not above it), held by the next completed 10m bar (it also closes above the band; a
+//                     close back inside the band is not held). It STANDS until a later completed 10m close below
+//                     the band (rule 2). `latestPair`: the hold bar is the latest completed 10m bar (fresh).
 //   midlineOwnerLong  rule 6: buyers hold the midline from above: price above the midline and, since the last
 //                     completed 5m / 10m close below the band, at least N pullbacks into the midline band
 //                     (15% of the width) from above, every one closing back above (within the hold band = held).
@@ -48,7 +49,9 @@ export function heldBreakLong({ e10, all10 = [], g, now, config = ENGINE3_V7_CON
   let found = null;
   for (let i = 0; i < e10.length - 1; i++) {
     const b = e10[i], n = e10[i + 1];
-    if (n.closeTimeMs > now || !above(b) || below(n)) continue;
+    // Held = the next completed 10m close is ALSO beyond the band (R3 / owner: a close at or within the hold band of
+    // the midline is the defenders holding, not a held break).
+    if (n.closeTimeMs > now || !above(b) || !above(n)) continue;
     const p = i > 0 ? e10[i - 1] : prevOf(b);
     if (!p || above(p)) continue; // a break crosses: the 10m close before it was not above the band
     found = { i, b, n };
@@ -61,6 +64,7 @@ export function heldBreakLong({ e10, all10 = [], g, now, config = ENGINE3_V7_CON
     breakCloseMs: found.b.closeTimeMs, confirmCloseMs: found.n.closeTimeMs, breakClose: found.b.close, holdClose: found.n.close,
     standing: !backAt, endedAtMs: backAt ? backAt.closeTimeMs : null,
     lastHoldCloseMs: holding.length ? holding.at(-1).closeTimeMs : found.n.closeTimeMs,
+    latestPair: found.i + 1 === e10.filter((x) => x.closeTimeMs <= now).length - 1,
   };
 }
 
@@ -86,7 +90,7 @@ export function midlineOwnerLong({ e5, e10, g, price, ownBreak = null, opposingB
 }
 
 // Rule 7 (LONG view). Returns the candidate core (or null) on the first timeframe in priority order that qualifies.
-export function sweepMidlineHoldLong({ e5, e10, g, config = ENGINE3_V7_CONFIG }) {
+export function sweepMidlineHoldLong({ e5, e10, g, now = null, config = ENGINE3_V7_CONFIG }) {
   const hb = config.zoneState.midlineHoldBandPts, mid = g.midline;
   const all = [...e5, ...e10].sort(byClose);
   // A sweep: the bar before it (same timeframe) closed inside the zone; it wicks below the bottom and closes back inside.
@@ -102,6 +106,7 @@ export function sweepMidlineHoldLong({ e5, e10, g, config = ENGINE3_V7_CONFIG })
   // Price got away from the midline band after the climb; the pullback comes back to it after that.
   const away = post.find((b) => b.closeTimeMs >= climb.closeTimeMs && b.high > mid + g.midlineHalfBand && b.close > mid + hb);
   if (!away) return null;
+  const maxAgeMs = config.r4.sweepMidlineHoldMaxAge10mBars * 600000;
   for (const tf of config.r4.sweepMidlineHoldTimeframes) {
     const vt = tf === "10m" ? e10 : e5;
     const after = vt.filter((b) => b.startMs >= away.closeTimeMs);
@@ -113,6 +118,7 @@ export function sweepMidlineHoldLong({ e5, e10, g, config = ENGINE3_V7_CONFIG })
     const trade = after.slice(pi).filter(green);
     if (trade.length < need) continue;
     const go = trade[need - 1];
+    if (Number.isFinite(now) && now - go.closeTimeMs > maxAgeMs) continue; // old setup: no fresh call (Sentinel #549 F1)
     return {
       path: "C", subtype: "SWEEP_MIDLINE_HOLD", tf, level: "MIDLINE", anchor: pb.low,
       facts: [{ family: "EDGE_SWEEP", tf: sw.closeTimeMs - sw.startMs === 600000 ? "10m" : "5m", barCloseMs: sw.closeTimeMs },
@@ -133,7 +139,7 @@ export function fibReclaimLong({ v5, g, band, sinceMs, price, config = ENGINE3_V
   const bars = v5.filter((b) => b.closeTimeMs >= sinceMs - 5 * 60000 && b.low <= band.high && b.low < g.high && b.close > g.high);
   const r = bars.at(-1);
   if (!r) return null;
-  if (v5.some((b) => b.closeTimeMs > r.closeTimeMs && b.close < floor)) return null;
+  if (v5.some((b) => b.closeTimeMs > r.closeTimeMs && (b.close < floor || (config.r4.fibReclaimFailOnCloseInside && b.close < g.high)))) return null;
   return { path: "C", subtype: "FIB_BAND_RECLAIM", tf: "5m", level: "TOP", anchor: Math.min(r.low, floor),
     facts: [{ family: "FIB_BAND_RECLAIM", tf: "5m", barCloseMs: r.closeTimeMs }], band: { low: band.low, high: band.high } };
 }

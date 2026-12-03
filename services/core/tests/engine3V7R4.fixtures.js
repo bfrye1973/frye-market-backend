@@ -13,7 +13,8 @@ const q = (p, w = 1) => ({ o: p, h: p + w, l: p - w, c: p, m: p + w / 2 });
 
 // ---- A: SHORT kept through a single 5m close above the midline ----
 // backAcross: the 04:50 10m bar closes back ABOVE the midline band instead (the held break ends there).
-export function caseA({ backAcross = false } = {}) {
+// holdClose: the 04:40 10m close (default 7,350.75: beyond the hold band; 7,351.5 = inside the band = not held).
+export function caseA({ backAcross = false, holdClose = 7350.75 } = {}) {
   const t0 = az("2026-12-03", "02:00");
   const s = [];
   for (let i = 0; i < 12; i++) s.push(q(7392));                                  // 02:00-03:50 above the zone + buffer
@@ -21,7 +22,7 @@ export function caseA({ backAcross = false } = {}) {
   s.push({ o: 7372, h: 7374, l: 7360, c: 7362, m: 7366 });                         // 04:10
   s.push({ o: 7362, h: 7365, l: 7356, c: 7358, m: 7360 });                         // 04:20 still above the midline
   s.push({ o: 7358, h: 7359, l: 7341, c: 7343.75, m: 7350 });                      // 04:30 10m close below the band (break)
-  s.push({ o: 7343.75, h: 7351.25, l: 7342, c: 7350.75, m: 7348, hiMin: 8 });      // 04:40 retest, closes below: held (confirmed 04:50)
+  s.push({ o: 7343.75, h: Math.max(7351.25, holdClose + 0.25), l: 7342, c: holdClose, m: 7348, hiMin: 8 }); // 04:40 retest, closes below: held (confirmed 04:50)
   s.push(backAcross
     ? { o: 7350.75, h: 7357, l: 7350, c: 7356.5, m: 7353.5, hiMin: 8 }             // 04:50 variant: the 10m closes back above the band
     : { o: 7350.75, h: 7355, l: 7341.5, c: 7342.5, m: 7353.5, hiMin: 3 });         // 04:50 5m closes 7,353.50 (1.6 above), 10m closes below
@@ -51,7 +52,8 @@ export function caseB1({ pokeClose = 7376.5 } = {}) {
 }
 // B2: fast drop through the band into the zone top (no call), two-way just under the top (C low 7,375.5), then the
 // 17:00 5m bar dips to 7,376.25 and closes back above the zone top = the reclaim GO.
-export function caseB2() {
+// failClose: the 17:10 5m close (default 7,385: holds above the top; 7,377 = back inside the zone, above the floor).
+export function caseB2({ failClose = null } = {}) {
   const t0 = az("2026-12-02", "14:00");
   const s = [];
   for (let i = 0; i < 14; i++) s.push(q(7395, 2.5));                             // 14:00-16:10 above the zone + buffer
@@ -60,7 +62,8 @@ export function caseB2() {
   s.push({ o: 7377.75, h: 7378.4, l: 7375.5, c: 7378, m: 7376.5, loMin: 4, w: 0.5 }); // 16:40 C low 7,375.5
   s.push({ o: 7378, h: 7378.4, l: 7376.25, c: 7377.75, m: 7377, w: 0.5 });         // 16:50
   s.push({ o: 7377.75, h: 7386, l: 7376.25, c: 7385, m: 7385.75, loMin: 0 });      // 17:00 5m dips to 7,376.25, closes 7,385.75 (reclaim)
-  s.push({ o: 7385, h: 7386.25, l: 7383.5, c: 7384.5, m: 7385 });                  // 17:10
+  s.push(failClose === null ? { o: 7385, h: 7386.25, l: 7383.5, c: 7384.5, m: 7385 }   // 17:10
+    : { o: 7385, h: 7386.25, l: failClose - 0.5, c: failClose + 1, m: failClose, loMin: 4 }); // 17:10 variant: 5m closes back inside the zone
   s.push(q(7384.5, 1), q(7384.5, 1));                                              // 17:20-17:30
   return { t0, b1: from10m(t0, s) };
 }
@@ -71,7 +74,8 @@ export const fibB = (now, mirror = false, mid = ZR4.midline) => ({
 });
 
 // ---- C: bottom sweep, climb, 3 sellers' rejections of the top, midline pullback that holds, 2nd candle ----
-export function caseC() {
+// tail: number of flat 10m bars at 7,366 after 06:50 (above the midline, never touching the top).
+export function caseC({ tail = 2 } = {}) {
   const t0 = az("2026-12-03", "02:00");
   const s = [];
   for (let i = 0; i < 18; i++) s.push(q(7335, 0.75));                            // 02:00-04:50 bottom half, quiet
@@ -87,6 +91,6 @@ export function caseC() {
   s.push({ o: 7362, h: 7362.5, l: 7353.5, c: 7357.5, m: 7355, loMin: 6 });         // 06:30 pullback into the midline band, holds above
   s.push({ o: 7357.5, h: 7364, l: 7357, c: 7363.5, m: 7360 });                     // 06:40 1st trade candle
   s.push({ o: 7363.5, h: 7366.5, l: 7363, c: 7366, m: 7365 });                     // 06:50 2nd candle (the owner's entry candle)
-  s.push(q(7366, 0.75), q(7366, 0.75));                                            // 07:00-07:10
+  for (let i = 0; i < tail; i++) s.push(q(7366, 0.75));                          // 07:00-... flat above the midline
   return { t0, b1: from10m(t0, s) };
 }
