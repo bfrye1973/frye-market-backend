@@ -158,6 +158,9 @@ const lvl = l => ({
   ...(l?.countBreakZone === true ? { countBreakZone: true, zoneLabel: l.zoneLabel ?? null } : {}),
   // W5 UP: projection basis (W3 / W1 / W1 start -> W3 high) on W5 levels (only levels that carry it).
   ...(l?.levelType === "W5_UP_PROJECTION_FROM_W4_LOW" && l?.basis ? { basis: l.basis } : {}),
+  // Owner degree recount 12/03: W5 end-zone levels (basis) and cap flags (only on levels that carry them).
+  ...(l?.levelType === "W5_END_ZONE_FROM_W4_LOW" && l?.basis ? { basis: l.basis, basisLabel: l.basisLabel ?? null } : {}),
+  ...(l?.capFlag ? { capFlag: l.capFlag, capLabel: l.capLabel ?? null } : {}),
 });
 // A14: W4 DOWN developing card (owner W3 high): headline, W3 high/length, hard floor, rule note, next step and
 // the W3 map kept as history. Only on W4 cards, so earlier outputs are unchanged.
@@ -262,6 +265,31 @@ const innerRetraceOut = r => ({
     levels: arr(r.nextTargets.levels).map(l => ({ ratio: num(l?.ratio), price: num(l?.price), status: l?.status === "TOUCHED" ? "TOUCHED" : "WATCH", provisional: l?.provisional === true })) } : null,
   researchOnly: true, noExecution: true, noPermissionCreated: true,
 });
+// Owner degree recount 12/03 (from 22:44Z): the wave list, W5 end zone (cap, kill rule, end-zone bound), the nested parent cap
+// and the Minute / Minor recount cards. Only on cards that carry them (earlier outputs unchanged).
+const rcPt = p => p ? { price: num(p.price), dateAz: p.dateAz ?? null, timeAz: p.timeAz ?? null } : null;
+const recountBlock = model => {
+  if (!Array.isArray(model?.waves) && !model?.start) return {};
+  return {
+    headline: model.headline ?? null, parentLabel: model.parentLabel ?? null,
+    ...(Array.isArray(model.waves) ? { waves: model.waves.map(w => ({ wave: w?.wave ?? null, mark: w?.mark ?? null, from: rcPt(w?.from), to: rcPt(w?.to), length: num(w?.length), status: w?.status ?? null })) } : {}),
+    ...(model.start ? { start: rcPt(model.start) } : {}),
+    ...(model.w4Low ? { w4Low: rcPt(model.w4Low) } : {}),
+    ...(model.overlap ? { overlap: { w1High: num(model.overlap.w1High), label: model.overlap.label ?? null } } : {}),
+    ...(model.cap ? { cap: { below: num(model.cap.below), status: model.cap.status ?? null, label: model.cap.label ?? null } } : {}),
+    ...(model.killRule ? { killRule: { rule: model.killRule.rule ?? null, price: num(model.killRule.price), alternate: model.killRule.alternate ?? null } } : {}),
+    ...(model.endZone ? { endZone: { title: model.endZone.title ?? null, label: model.endZone.label ?? null, levelKeys: arr(model.endZone.levelKeys),
+      bound: model.endZone.bound ? { low: num(model.endZone.bound.low), high: num(model.endZone.bound.high), label: model.endZone.bound.label ?? null } : null } } : {}),
+    ...(model.parentCap ? { parentCap: { degree: model.parentCap.degree ?? null, below: num(model.parentCap.below), label: model.parentCap.label ?? null } } : {}),
+    ...(model.levelsLabel ? { levelsLabel: model.levelsLabel } : {}),
+    ...(model.ruleNote !== undefined ? { ruleNote: model.ruleNote ?? null } : {}),
+    ...(model.innerDegree ? { innerDegree: { degree: model.innerDegree.degree ?? null, label: model.innerDegree.label ?? null } } : {}),
+    ...(model.endNote ? { endNote: model.endNote } : {}),
+    ...(model.note ? { note: model.note } : {}),
+    ...(model.nesting ? { nesting: { parentLabel: model.nesting.parentLabel ?? null, status: model.nesting.status ?? null, label: model.nesting.label ?? null } } : {}),
+    structuralReferenceLabel: model.structuralReferenceLabel ?? null,
+  };
+};
 function ladder(degree, model) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
@@ -293,6 +321,7 @@ function ladder(degree, model) {
     ...scenarioBlock(model),
     ...legsBlock(model),
     ...w5Block(model),
+    ...recountBlock(model),
     levels: model.levels.map(lvl),
     // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),
@@ -303,6 +332,9 @@ function fibSection(cw) {
     const nov29 = cw?.ownerNov29LowerDegree, roadmap = cw?.ownerWaveRoadmap;
     return {
       micro: ladder("micro", nov29?.micro), submicro: ladder("submicro", nov29?.submicro),
+      // Owner degree recount 12/03 (from 22:44Z): Minute (iii) and Minor 1 (no Fib levels published by the owner).
+      ...(nov29?.minute ? { minute: ladder("minute", nov29.minute) } : {}),
+      ...(nov29?.minor ? { minor: ladder("minor", nov29.minor) } : {}),
       intermediate: ladder("intermediate", roadmap?.intermediate),
       ...(cw?.touchLayerError ? { touchLayerError: String(cw.touchLayerError).slice(0, 300) } : {}),
       note: "TOUCHED = green (A8). Evidence: CLOSED_BAR (completed 10m bar) or LIVE_PRICE (snapshot quote, ES_CURRENT_PRICE). W2 support ladders: 10m LOW <= level. Intermediate resistance and Micro/Submicro W3 UP extension map `levels`: 10m HIGH >= level from the W2 low. Micro/Submicro W3 cards also carry `retracementLevels` (locked W2 retracement map, support from the W1 high): levels at or above the owner W2 low are TOUCHED by OWNER_W2_LOW_ANCHOR (touchPhase W2); a hit from a bar after the W2-low bar is touchPhase W3_PULLBACK (not a W2 touch); a level below the W2 low reached after the W2 low is BELOW_W2_LOW (closed bar, count break, stored, never green) or LIVE_BELOW_W2_LOW (live quote only, transient). Near levels 0.382/0.5/0.618 are the intraday levels.",

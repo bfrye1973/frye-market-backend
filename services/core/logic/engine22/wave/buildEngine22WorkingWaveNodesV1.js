@@ -157,6 +157,9 @@ function nov29W3Model(currentWavelength,degree){
   // under its own model version, plus lines for W5 (targets, W3-high minimum, cap, kill line, floor).
   const w5=w.stage==="W5_UP_DEVELOPING"&&w.w4Low&&w.w4History?w:null;
   if(w5)return nov29W5Model(w,degree);
+  // Owner degree recount 12/03 (from 22:44Z): a W5 end-zone card (owner W4 low as a point only) and a recount W3 card.
+  if(w.stage==="W5_UP_END_ZONE"&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w5EndZone");
+  if(w.stage==="W3_UP_DEVELOPING"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w3UpRecount");
   if(w.stage!=="W3_UP_DEVELOPING"&&!seq&&!w4)return null;
   // A17 (owner 2026-12-02): once the owner marked W4 wave B and chose scenario 1 (A16 card, from the B
   // anchor's publishFromUtc), the map adds W4 (a) Low and W4 (b) High under its own model version, plus
@@ -200,6 +203,46 @@ function nov29W3Model(currentWavelength,degree){
     modelFingerprint:sha(levelLines.length?[...anchors.map(n=>[n.nodeId,n.sourceRevision]),levelLines.map(l=>[l.key,l.price,l.status])]:anchors.map(n=>[n.nodeId,n.sourceRevision])),
     historicalAnchors:[],anchors,
     ...(levelLines.length?{displayLabel:"W4 "+pattern+" — C down",levelLines}:{})};
+}
+// Owner degree recount 12/03: nodes from the card's own wave marks (① ... / (1) ...), lines for the levels it publishes.
+function nov29RecountModel(w,degree,suffix){
+  const modelVersion=NOV29_SCHEMA+"."+degree+suffix;
+  const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
+  const mk=n=>String(w.waves.find(x=>x?.wave===n)?.mark??("W"+n));
+  const end=suffix===".w5EndZone";
+  const specs=[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2Low",mk(2)+" Low",w.w2Low],
+    ...(end?[["w3High",mk(3)+" High",w.w3High],["w4Low",mk(4)+" Low",w.w4Low]]:[])];
+  const anchors=specs.flatMap(([key,label,p])=>{
+    const at=azPoint(p);
+    if(!at)return [];
+    return [{
+      nodeId:"node-"+sha([degree,modelVersion,key]).slice(0,24),
+      waveId:"wave-"+sha([degree,modelVersion]).slice(0,24),
+      countId:modelVersion,modelVersion,degree,sourcePath,anchorField:key,label,
+      price:at.price,marketAtUtc:at.marketAtUtc,ownerArizonaTime:at.ownerArizonaTime,
+      sourceRevision:sha([at.price,at.marketAtUtc,at.ownerArizonaTime,w.source??null]),
+      approvalStatus:"RESEARCH",lifecycle:"DEVELOPING",
+      waveCompletionConfirmed:false,plotAllowed:false,presentationAllowed:true,
+      sourceTimestampConflict:false,priceBasisStatus:"UNVERIFIED",
+      selectedForResearchDisplay:true,noExecution:true,
+    }];
+  });
+  if(!anchors.length)return null;
+  const lv=(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({
+    key:String(l.key),kind:end?"W5_END_LEVEL":"W3_EXTENSION",
+    label:(end?mk(5)+" end ":mk(3)+" ext ")+(Number.isFinite(l.ratio)?Number(l.ratio).toFixed(3):String(l.label??""))+(end?" x "+String(l.basisLabel??l.basis??""):"")+(l.capFlag?" ("+(l.aboveCap||l.aboveParentCap?"above cap":"cap")+")":""),
+    ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH",...(l.capFlag?{capFlag:l.capFlag}:{})}));
+  const cap=end?w.cap?.below:w.parentCap?.below,kill=w.killRule?.price,bound=end?w.endZone?.bound:null;
+  const levelLines=[...lv,
+    ...(tick(cap)?[{key:"w5Cap",kind:"CAP",label:end?mk(5)+" cap: shorter than "+mk(3)+" (below)":String(w.parentCap?.label??"Parent cap (below)"),ratio:null,price:cap,status:"WATCH"}]:[]),
+    ...(end&&tick(bound?.low)?[{key:"endZoneLow",kind:"END_ZONE",label:String(bound.lowSource??"End zone low"),ratio:null,price:bound.low,status:"WATCH"}]:[]),
+    ...(end&&tick(kill)?[{key:"w5Kill",kind:"INVALIDATION",label:mk(5)+" kill: 10m close below "+mk(4),ratio:null,price:kill,status:"WATCH"}]:[])]
+    .map(l=>({...l,displayOnly:true,noExecution:true}));
+  return {degree,modelVersion,sourcePath,scenarioStatus:"RESEARCH_ONLY",
+    selectedForResearchDisplay:true,ownerApprovedCount:true,
+    modelFingerprint:sha([...anchors.map(n=>[n.nodeId,n.sourceRevision]),levelLines.map(l=>[l.key,l.price,l.status])]),
+    historicalAnchors:[],anchors,
+    ...(levelLines.length?{displayLabel:String(w.headline??""),levelLines}:{})};
 }
 function nov29W5Model(w,degree){
   const h=w.w4History;

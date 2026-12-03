@@ -14,6 +14,7 @@ import {
   loadOwnerAnchors, getOwnerAnchors, resetOwnerAnchorsCacheForTests, DEFAULT_OWNER_ANCHORS_FILE,
   ANCHOR_SOURCE_FILE, ANCHOR_SOURCE_FALLBACK, FALLBACK_CARD_ANCHORS, OPTIONAL_CARD_ROLES,
 } from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {preRecountDoc} from "./fixtures/engine22PreRecount20261203.js";
 import {buildOwnerNov29LowerDegreeResearchV1} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {buildHigherDegreeBearishProtectionV1} from "../logic/engine22/wave/buildHigherDegreeBearishProtectionV1.js";
 import {buildOwnerWaveRoadmapV1} from "../logic/engine22/wave/buildOwnerWaveRoadmapV1.js";
@@ -22,7 +23,8 @@ import {buildEngine22WorkingWaveNodesV1} from "../logic/engine22/wave/buildEngin
 import {buildCurrentWavelength} from "../logic/engine22/wave/buildCurrentWavelength.js";
 
 const golden = JSON.parse(fs.readFileSync(new URL("./fixtures/engine22OwnerAnchorsPreChangeGolden.json", import.meta.url), "utf8"));
-const fileDoc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+// Owner degree recount 12/03 22:44Z: the mutation cases below edit the file as it stood before the recount (fixture helper).
+const fileDoc = preRecountDoc(JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8")));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-a11-"));
 const writeTmp = (name, doc) => { const p = path.join(tmp, name); fs.writeFileSync(p, typeof doc === "string" ? doc : JSON.stringify(doc)); return p; };
 const clone = () => JSON.parse(JSON.stringify(fileDoc));

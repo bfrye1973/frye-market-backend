@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
+import {getOwnerAnchors, RECOUNT_UTC} from "../anchors/readOwnerAnchorsV1.js";
 import {buildMicroW2W3TransitionFibs} from "../microV2/buildMicroW2W3TransitionFibs.js";
 export const OWNER_NOV29_LOWER_DEGREE_SCHEMA = "engine22.ownerNov29LowerDegreeResearch.v1";
 const RATIOS = [0.236, 0.382, 0.5, 0.618, 0.786, 1];
@@ -480,6 +480,173 @@ const withW5InnerAnchors = (w, card, t) => {
   return Object.keys(out).length ? { ...w, innerOwnerAnchors: out } : w;
 };
 const point = (a) => ({ price: a.price, dateAz: a.dateAz, timeAz: a.timeAz, ...(a.cardNote ? { note: a.cardNote } : {}) });
+// Owner degree recount (2026-12-03 15:44 AZ, from RECOUNT_UTC 22:44Z). Ladder: Primary > Intermediate > Minor > Minute > Micro >
+// Submicro; five waves of one degree make one wave of the next. Every pivot is kept and re-degreed one level up:
+//   Minute (i) 6899 -> 7314.25, (ii) 6982.75, (iii) UP = Micro ①-⑤; Minor 1 UP from 6899 (= Minute i-v).
+//   Micro ① 6982.75 -> 7340.50, ② 7223.50, ③ 7438.25, ④ 7318.00 (owner point only), ⑤ UP = Submicro (1)-(5).
+//   Submicro (1) 7318.00 -> 7432.00, (2) 7394.25, (3) UP next: W2 extension only.
+// Point in time: everything here applies from the anchors' publishFromUtc (22:44Z); earlier views are byte-identical.
+export const DEGREE_RECOUNT_FROM_UTC = RECOUNT_UTC;
+export const W5_END_ZONE_STAGE = "W5_UP_END_ZONE";
+export const WAVE_MARKS = Object.freeze({
+  minor: ["1", "2", "3", "4", "5"], minute: ["(i)", "(ii)", "(iii)", "(iv)", "(v)"],
+  micro: ["①", "②", "③", "④", "⑤"], submicro: ["(1)", "(2)", "(3)", "(4)", "(5)"],
+});
+const NEST_CHILD = Object.freeze({ minor: "minute", minute: "micro", micro: "submicro" });
+const degreeName = d => d.charAt(0).toUpperCase() + d.slice(1);
+const marks = d => WAVE_MARKS[d] ?? ["W1", "W2", "W3", "W4", "W5"];
+const mmdd = a => (typeof a?.dateAz === "string" ? `${a.dateAz.slice(5, 7)}/${a.dateAz.slice(8, 10)}` : "");
+const f2 = x => x.toFixed(2);
+// Where W5 ends (owner 12/03): from the W4 low, W3 x 0.618 / 1.0 (= the cap when W3 < W1) and W1 x 0.618, from the Fib engine.
+export const W5_END_ZONE_PROJECTIONS = Object.freeze([
+  { basis: "W3", basisLabel: "W3", ratio: 0.618 }, { basis: "W3", basisLabel: "W3", ratio: 1 },
+  { basis: "W1", basisLabel: "W1", ratio: 0.618 },
+]);
+const capFlag = (price, cap, label) => (typeof cap !== "number" ? {}
+  : price === cap ? { capLevel: true, capFlag: "AT_CAP", capLabel: `= the cap ${f2(cap)} (${label} must stay below)` }
+  : price > cap ? { aboveCap: true, capFlag: "ABOVE_CAP", capLabel: `above the cap ${f2(cap)}: out of reach while the count holds` } : {});
+// Owner W4 low marked as a point only (card role <degree>.w4.low, ownerPointOnly): W4 complete, W5 UP with its end zone.
+// Fail closed: the W4 view stays unless the low sits below the W3 high and above the W2 low.
+const withW4LowPointOnly = (w, lowAnchor, t) => {
+  const from = Date.parse(lowAnchor?.publishFromUtc);
+  if (!lowAnchor || lowAnchor.ownerPointOnly !== true || !Number.isFinite(from) || t < from || w?.stage !== W4_STAGE || !w.w3High || !w.w2Low) return w;
+  const lo = lowAnchor.price, w2 = w.w2Low.price, w3hi = w.w3High.price, w1Low = w.w1?.low?.price, w1High = w.w1?.high?.price;
+  const w1Len = w.w1?.length, w3Len = w.w3?.length;
+  if (!(lo < w3hi && lo > w2 && w1Len > 0 && w3Len > 0)) return w;
+  const m = marks(w.degree), D = w.degree.toUpperCase(), name = degreeName(w.degree);
+  const cap = w3Len < w1Len ? tick(lo + w3Len) : null;
+  const raw = buildW5ProjectionLevelsV1({ w4Low: lo, lengths: { W3: w3Len, W1: w1Len }, cap: null, projections: W5_END_ZONE_PROJECTIONS });
+  if (!raw || !raw.length) return w;
+  const levels = raw.map(l => ({ ...l, levelType: "W5_END_ZONE_FROM_W4_LOW", basisLabel: l.basis === "W3" ? m[2] : m[0],
+    ...capFlag(l.price, cap, m[4]) }));
+  const kill = typeof lowAnchor.w5KillCloseBelow === "number" ? lowAnchor.w5KillCloseBelow : lo;
+  const parentLabel = typeof w.parentLabel === "string" ? w.parentLabel : null;
+  const child = NEST_CHILD[w.degree] ?? null;
+  const pt = p => ({ price: p.price, dateAz: p.dateAz ?? null, timeAz: p.timeAz ?? null });
+  const waves = [
+    { wave: 1, mark: m[0], from: { price: w1Low }, to: pt(w.w1.high), length: w1Len, status: "COMPLETE" },
+    { wave: 2, mark: m[1], from: { price: w1High }, to: pt(w.w2Low), length: tick(w1High - w2), status: "COMPLETE" },
+    { wave: 3, mark: m[2], from: { price: w2 }, to: pt(w.w3High), length: w3Len, status: "COMPLETE" },
+    { wave: 4, mark: m[3], from: { price: w3hi }, to: pt(lowAnchor), length: tick(w3hi - lo), status: "COMPLETE" },
+    { wave: 5, mark: m[4], from: { price: lo }, to: null, length: null, status: "IN_PROGRESS" },
+  ];
+  return {
+    degree: w.degree, activeWave: "W5", direction: "UP", stage: W5_END_ZONE_STAGE,
+    headline: `${D} ${m[4]} UP — ${m[3]} COMPLETE AT ${f2(lo)} (OWNER ${mmdd(lowAnchor)})`,
+    parentDegree: w.parentDegree ?? null, parentWave: w.parentWave ?? null,
+    ...(w.parentLabel !== undefined ? { parentLabel: w.parentLabel, parentConfirmed: w.parentConfirmed === true } : {}),
+    w1: w.w1, w2Low: w.w2Low, w2CompletionConfirmed: true, w3High: w.w3High, w3CompletionConfirmed: true, w3: w.w3,
+    w4Low: { ...point(lowAnchor), ownerDecisionDate: lowAnchor.decisionDate ?? null, ownerPointOnly: true }, w4CompletionConfirmed: true,
+    waves,
+    overlap: typeof w1High === "number" && lo < w1High
+      ? { w1High, label: `${m[3]} dipped below the ${m[0]} high ${f2(w1High)} (overlap): the owner keeps the count` } : null,
+    fibMethod: "W5_END_W4_LOW_PLUS_LEG_LENGTH_TIMES_RATIO", fibSource: "engine22.microW2W3TransitionFibs.v1",
+    levels,
+    endZone: { title: `WHERE ${D} ${m[4]} ENDS`, levelKeys: levels.map(l => l.key), bound: null,
+      label: `${m[4]} from ${m[3]} ${f2(lo)}: ${m[2]} x 0.618 / 1.000${cap === null ? "" : " (cap)"} and ${m[0]} x 0.618` },
+    cap: cap === null ? null : { below: cap, rule: "W5_SHORTER_THAN_W3", status: "OK",
+      label: `${m[4]} shorter than ${m[2]} ${f2(w3Len)} (${m[2]} shorter than ${m[0]} ${f2(w1Len)}): below ${f2(cap)}` },
+    w5MaxLength: cap === null ? null : w3Len,
+    ruleNote: cap === null ? null : `${m[2]} (${f2(w3Len)}) is shorter than ${m[0]} (${f2(w1Len)}), so ${m[4]} must be shorter than ${m[2]}: below ${f2(cap)}`,
+    killRule: { rule: `10m close below ${f2(kill)}`, price: kill, alternate: `${name} ${m[3]} still extending: owner recounts`, armedFromUtc: lowAnchor.publishFromUtc },
+    structuralReference: kill,
+    structuralReferenceLabel: kill === lo ? `${m[3]} low: ${name} ${m[4]} count invalid on a 10m close below`
+      : `${m[3]} feed low ${f2(kill)} (under the owner ${m[3]} ${f2(lo)}): ${name} ${m[4]} count invalid on a 10m close below`,
+    earlyWarning: null, earlyWarningLabel: null,
+    ...(child ? { innerDegree: { degree: child, label: `${name} ${m[4]} = ${degreeName(child)} ${marks(child)[0]}-${marks(child)[4]} from ${f2(lo)}` } } : {}),
+    nesting: { parentLabel, status: "WAITING_FOR_W5_END",
+      label: `${name} ${m[4]} end = ${parentLabel ?? "parent wave"} end: proposed to the owner only, never auto-confirmed` },
+    next: { status: "AWAITING_W5_END", label: `${name} ${m[4]} end -> ${parentLabel ?? "parent wave"} complete (owner confirms)`, levels: [] },
+    completionConfirmed: false, publishFromUtc: lowAnchor.publishFromUtc,
+    supersedes: { stage: W4_STAGE },
+    source: lowAnchor.sourceId,
+    noExecution: true, noPermissionCreated: true,
+  };
+};
+// A W3 UP card of a count the recount published (W2 low from RECOUNT_UTC on): the W2 extension for wave 3 only, the waves
+// so far, and the wave-1 start as the count's invalidation line ("(2) must hold above 7318.00").
+const withRecountW3 = (w, t) => {
+  if (w?.stage !== "W3_UP_DEVELOPING" || !(t >= Date.parse(RECOUNT_UTC)) || !(Date.parse(w.publishFromUtc) >= Date.parse(RECOUNT_UTC)) || !w.w2Low) return w;
+  const m = marks(w.degree), D = w.degree.toUpperCase(), name = degreeName(w.degree);
+  const lo = w.w1?.low?.price, hi = w.w1?.high?.price, w2 = w.w2Low.price, len = w.w1?.length;
+  if (![lo, hi, w2, len].every(x => typeof x === "number" && Number.isFinite(x))) return w;
+  const { retracementLevels, fibMaps, ...rest } = w;
+  return {
+    ...rest,
+    headline: `${D} ${m[2]} UP — ${m[1]} COMPLETE AT ${f2(w2)} (OWNER ${mmdd(w.w2Low)})`,
+    waves: [
+      { wave: 1, mark: m[0], from: { price: lo, dateAz: w.w1.low.dateAz ?? null, timeAz: w.w1.low.timeAz ?? null }, to: { price: hi, dateAz: w.w1.high.dateAz ?? null, timeAz: w.w1.high.timeAz ?? null }, length: len, status: "COMPLETE" },
+      { wave: 2, mark: m[1], from: { price: hi }, to: { price: w2, dateAz: w.w2Low.dateAz ?? null, timeAz: w.w2Low.timeAz ?? null }, length: tick(hi - w2), status: "COMPLETE" },
+      { wave: 3, mark: m[2], from: { price: w2 }, to: null, length: null, status: "NEXT" },
+    ],
+    levelsLabel: `W2 EXTENSION FOR ${m[2]}: ${m[1]} LOW ${f2(w2)} + ${m[0]} ${f2(len)} x RATIO`,
+    fibMaps: { w2ExtensionProvisional: "levels", fromUtc: w.publishFromUtc },
+    structuralReference: lo, structuralReferenceLabel: `${m[0]} start ${f2(lo)}: ${m[1]} must hold above (${name} count invalid below)`,
+    recountFromUtc: RECOUNT_UTC,
+  };
+};
+// Minute / Minor cards from the recount anchors (no Fib levels published: the owner gave none).
+const recountMinute = (card, micro) => {
+  const lo = card["minute.w1.low"], hi = card["minute.w1.high"], w2 = card["minute.w2.low"];
+  if (!lo || !hi || !w2 || !(hi.price > lo.price && w2.price > lo.price && w2.price < hi.price)) return null;
+  const m = marks("minute"), mm = marks("micro");
+  const at = a => ({ price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null });
+  const cap = micro?.stage === W5_END_ZONE_STAGE ? micro.cap?.below ?? null : null;
+  return {
+    degree: "minute", activeWave: "W3", direction: "UP", stage: "W3_UP_DEVELOPING",
+    headline: `MINUTE ${m[2]} UP — ${m[1]} COMPLETE AT ${f2(w2.price)}`,
+    parentDegree: "minor", parentWave: "W1", parentLabel: "Minor 1", parentConfirmed: true,
+    w1: { low: at(lo), high: at(hi), length: tick(hi.price - lo.price) }, w2Low: at(w2), w2CompletionConfirmed: true,
+    waves: [
+      { wave: 1, mark: m[0], from: at(lo), to: at(hi), length: tick(hi.price - lo.price), status: "COMPLETE" },
+      { wave: 2, mark: m[1], from: { price: hi.price }, to: at(w2), length: tick(hi.price - w2.price), status: "COMPLETE" },
+      { wave: 3, mark: m[2], from: { price: w2.price }, to: null, length: null, status: "IN_PROGRESS" },
+    ],
+    innerDegree: { degree: "micro", label: `Minute ${m[2]} = Micro ${mm[0]}-${mm[4]} from ${f2(w2.price)}` },
+    endNote: `${m[2]} ends where Micro ${mm[4]} ends` + (typeof cap === "number" ? ` (Micro ${mm[4]} cap below ${f2(cap)})` : ""),
+    w3EndsWith: { degree: "micro", wave: "W5", ...(typeof cap === "number" ? { capBelow: cap } : {}) },
+    structuralReference: lo.price, structuralReferenceLabel: `${m[0]} start ${f2(lo.price)}: ${m[1]} must hold above`,
+    levels: [], targetsPublished: false,
+    completionConfirmed: false, publishFromUtc: w2.publishFromUtc ?? null, source: w2.sourceId,
+    noExecution: true, noPermissionCreated: true,
+  };
+};
+const recountMinor = card => {
+  const lo = card["minor.w1.low"];
+  if (!lo) return null;
+  const m = marks("minute");
+  return {
+    degree: "minor", activeWave: "W1", direction: "UP", stage: "W1_UP_DEVELOPING",
+    headline: `MINOR 1 UP — IN PROGRESS FROM ${String(lo.price)} (= Minute i–v)`,
+    parentDegree: "intermediate", parentWave: "W1", parentLabel: "Intermediate (1)", parentConfirmed: true,
+    start: { price: lo.price, dateAz: lo.dateAz ?? null, timeAz: lo.timeAz ?? null },
+    innerDegree: { degree: "minute", label: `Minor 1 = Minute ${m[0]}-${m[4]} from ${f2(lo.price)}`, activeWave: "W3", activeMark: m[2] },
+    note: `Minor 1 completes when Minute ${m[4]} completes; then Minor 2 down`,
+    structuralReference: lo.price, structuralReferenceLabel: `Minor 1 start ${f2(lo.price)} (Primary W4 low)`,
+    levels: [], targetsPublished: false,
+    completionConfirmed: false, publishFromUtc: lo.publishFromUtc ?? null, source: lo.sourceId,
+    noExecution: true, noPermissionCreated: true,
+  };
+};
+// Cross-degree links of the recount: a child W3 card nested in a parent W5 end-zone card flags its levels at or above the
+// parent cap; the parent end zone is bounded by the child wave-3 1.000 level and the cap. Inputs are not mutated.
+function linkRecountDegrees({ micro, submicro, card, t }) {
+  let mi = micro, sub = submicro;
+  const cap = mi?.stage === W5_END_ZONE_STAGE && typeof mi.cap?.below === "number" ? mi.cap.below : null;
+  const nested = sub?.stage === "W3_UP_DEVELOPING" && sub.recountFromUtc && sub.parentDegree === "micro" && sub.parentWave === "W5";
+  if (cap !== null && nested) {
+    const pm = marks("micro")[4], sm = marks("submicro");
+    sub = { ...sub,
+      levels: sub.levels.map(l => (l.price >= cap ? { ...l, aboveParentCap: true, capFlag: "AT_OR_ABOVE_PARENT_CAP",
+        capLabel: `at or above the Micro ${pm} cap ${f2(cap)}` } : l)),
+      parentCap: { degree: "micro", wave: "W5", below: cap, label: `Micro ${pm} cap below ${f2(cap)}: ${sm[2]} levels at or above it are flagged` } };
+    const one = sub.levels.find(l => l.ratio === 1);
+    if (one && one.price < cap) mi = { ...mi, endZone: { ...mi.endZone,
+      bound: { low: one.price, high: cap, lowSource: `Submicro ${sm[2]} 1.000`, highSource: `Micro ${pm} cap (below)`,
+        label: `Likely end zone: Submicro ${sm[2]} 1.000 ${f2(one.price)} up to the cap ${f2(cap)} (below)` } } };
+  }
+  return { micro: mi, submicro: sub, minute: recountMinute(card, mi), minor: recountMinor(card), t };
+}
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
   const effectiveAtUtc = "2026-11-29T20:54:00Z";
@@ -488,30 +655,39 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   const anchors = ownerAnchors ?? getOwnerAnchors();
   // Point in time: the anchors in force at the evaluation time (later owner decisions never show early).
   const card = typeof anchors.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(t) : anchors.cardAnchors;
+  // Micro: until 18:31Z the 11/29 count (W1 6982.75 -> 7340.50); from the owner degree mapping
+  // (12/01 18:31Z) W1 6899 -> 7314.25, W2 6982.75, W3 UP; from the owner degree recount (12/03 22:44Z) ① 6982.75 -> 7340.50,
+  // ② 7223.50, ③ 7438.25, ④ 7318.00 (point only) -> ⑤ UP end zone. Values come from cardAnchorsAt(t).
+  const micro = withRecountW3(withW5InnerAnchors(withW4LowPointOnly(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
+      degree: "micro", parent: { degree: "minor", wave: "W3" },
+      low: point(card["micro.w1.low"]), high: point(card["micro.w1.high"]),
+      source: card["micro.w1.low"].sourceId,
+    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t), card["micro.w4.first.low"], t), card["micro.w4.b.high"], t), card["micro.w4.low"], t), card["micro.w4.low"], t), card, t), t);
+  // Submicro W1 7005.25 -> 7340.50 (owner notes 11/29); W2 7223.50 from 17:54Z, inside Micro W3 from 18:31Z.
+  // A14: Submicro W3 high 7428.25 from 2026-12-02T00:00Z -> W4 DOWN developing.
+  // A15: Submicro W4 first low 7380.50 from 2026-12-02T11:55Z -> dual scenario block on the W4 card.
+  // A16: Submicro W4 wave B high 7438.25 from 2026-12-02T17:25Z -> owner scenario 1, expanded flat, C down.
+  // W5 UP: Submicro W4 low 7376.00 from 2026-12-03T03:49Z (owner 12/02 20:49 / 21:57 AZ) -> W4 complete, W5 up;
+  //        owner recount 7318.00 (DIAGONAL) from 2026-12-03T18:33Z.
+  // Degree recount 12/03 22:44Z: Submicro (1) 7318.00 -> 7432.00, (2) 7394.25 inside Micro ⑤ -> (3) UP with the W2 extension only.
+  const submicro = withSequence(withRecountW3(withW5InnerAnchors(withW4LowPointOnly(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
+      degree: "submicro", parent: { degree: "micro", wave: "W2" },
+      low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
+      source: card["submicro.w1.low"].sourceId,
+    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.w4.b.high"], t), card["submicro.w4.low"], t), card["submicro.w4.low"], t), card, t), t), card["submicro.sequence.origin"], t);
+  // Degree recount 12/03 22:44Z: Minute (iii) / Minor 1 cards and the cross-degree links (Submicro levels vs the Micro ⑤ cap;
+  // Micro ⑤ end zone bounded by the Submicro (3) 1.000). Before 22:44Z nothing here is added (byte-identical).
+  const recount = t >= Date.parse(RECOUNT_UTC) ? linkRecountDegrees({ micro, submicro, card, t }) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",
     effectiveAtUtc, pointInTimeSourceVerified: false, priceBasisVerified: false,
     convention: "WICK_EXTREMES_ALL_DEGREES",
     anchorSource: anchors.source, anchorSourceErrors: anchors.errors,
-    // Micro: until 18:31Z the 11/29 count (W1 6982.75 -> 7340.50); from the owner degree mapping
-    // (12/01 18:31Z) W1 6899 -> 7314.25, W2 6982.75, W3 UP. Values come from cardAnchorsAt(t).
-    micro: withW5InnerAnchors(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
-      degree: "micro", parent: { degree: "minor", wave: "W3" },
-      low: point(card["micro.w1.low"]), high: point(card["micro.w1.high"]),
-      source: card["micro.w1.low"].sourceId,
-    }), card["micro.w2.low"], t), t), card["micro.w3.high"], t), card["micro.w4.first.low"], t), card["micro.w4.b.high"], t), card["micro.w4.low"], t), card, t),
-    // Submicro W1 7005.25 -> 7340.50 (owner notes 11/29); W2 7223.50 from 17:54Z, inside Micro W3 from 18:31Z.
-    // A14: Submicro W3 high 7428.25 from 2026-12-02T00:00Z -> W4 DOWN developing.
-    // A15: Submicro W4 first low 7380.50 from 2026-12-02T11:55Z -> dual scenario block on the W4 card.
-    // A16: Submicro W4 wave B high 7438.25 from 2026-12-02T17:25Z -> owner scenario 1, expanded flat, C down.
-    // W5 UP: Submicro W4 low 7376.00 from 2026-12-03T03:49Z (owner 12/02 20:49 / 21:57 AZ) -> W4 complete, W5 up;
-    //        owner recount 7318.00 (DIAGONAL) from 2026-12-03T18:33Z.
-    submicro: withSequence(withW5InnerAnchors(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
-      degree: "submicro", parent: { degree: "micro", wave: "W2" },
-      low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
-      source: card["submicro.w1.low"].sourceId,
-    }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.w4.b.high"], t), card["submicro.w4.low"], t), card, t), card["submicro.sequence.origin"], t),
+    micro: recount ? recount.micro : micro,
+    submicro: recount ? recount.submicro : submicro,
+    ...(recount?.minute ? { minute: recount.minute } : {}),
+    ...(recount?.minor ? { minor: recount.minor } : {}),
     noExecution: true, noPermissionCreated: true, noWaveTransition: true, engine6ApprovalUnchanged: true,
   };
 }

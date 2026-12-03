@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE, validateOwnerAnchors} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {preRecountDoc} from "./fixtures/engine22PreRecount20261203.js";
 import {
   evaluateOwnerTransitionsV1, applyOwnerTransitionsV1, validateTransitionRules, findKillBar, PROPOSED_LABEL, defaultTransitionStorePath,
 } from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
@@ -29,8 +30,9 @@ const writeTmp = (name, doc) => { const p = path.join(tmp, name); fs.writeFileSy
 // A14: from 2026-12-02T00:00Z the live Submicro count is the W3-high count (W4 kill rules). The A11
 // scenarios below run on the W2-low counts at later synthetic times, so they use the live file without
 // the W3-high card role (pre-A14 view). A14 behaviour is covered in engine22SubmicroW4A14.test.js.
+// Owner degree recount 12/03 22:44Z: these scenarios run on the file as it stood before the recount (fixture helper).
 const fileDoc = (() => {
-  const d = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+  const d = preRecountDoc(JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8")));
   for (const a of d.anchors) if (typeof a.cardRole === "string" && a.cardRole.endsWith(".w3.high")) delete a.cardRole;
   return d;
 })();

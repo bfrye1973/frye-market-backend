@@ -382,6 +382,7 @@ function a16OwnerChosen({degree,sc,s1,s2,oldSc,lo,hi,aLen,anchors,ladder,bUp,w5,
 // above the cap (W5 not shorter than W3: count rule broken, owner recounts). The kill rule (10m close below the
 // W4 low) is in the transition rules.
 const W5_STAGE_NAME="W5_UP_DEVELOPING";
+const W5_END_ZONE_STAGE_NAME="W5_UP_END_ZONE";
 function w5ProjectionTouches({degree,card,oldCard,disk,updates,assign,assignScenario,bars10m,now}){
   const lo=finite(card.w4Low?.price),min=finite(card.minimum?.above),cap=finite(card.cap?.below);
   const at=parseOwnerAnchorAzTimeV1(card.w4Low?.dateAz,card.w4Low?.timeAz);
@@ -424,6 +425,12 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
       for(const degree of ["micro","submicro"]){
         const w5Card=nov29[degree],oldW5Card=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
+        // Owner degree recount 12/03 (from 22:44Z): a W5 end-zone card (owner W4 low as a point only). Its levels are
+        // resistance from the W4-low bar on (closed 10m HIGH >= level), and the cap is watched; nothing else runs on it.
+        if(w5Card?.stage===W5_END_ZONE_STAGE_NAME){
+          w5ProjectionTouches({degree,card:w5Card,oldCard:oldW5Card?.stage===W5_END_ZONE_STAGE_NAME?oldW5Card:null,disk,updates,assign,assignScenario,bars10m,now});
+          continue;
+        }
         // W5 UP (owner 12/02 20:49 AZ): a W5 card keeps the W4 card as history (w4History); every W4/W3 ladder
         // runs on it with the same store ids (touches carry over), and the W5 projections are a new ladder.
         const w5=w5Card?.stage===W5_STAGE_NAME;

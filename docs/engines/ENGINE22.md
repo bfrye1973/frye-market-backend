@@ -65,3 +65,5 @@ The constant reading is **code** (runs every bar, same rules every time). AI age
 - Nov 23 Minor History rows call the Nov 20 low "Minor W2 6900", while the Nov 29 notes call it Minor W1 low. Label to reconcile.
 - Contract roll (#525): anchors tagged ESZ6; open owner decisions: roll coefficient (value + source), display switch time, when to roll the bar feed (`ES_CONTRACT_OVERRIDE`), ESH7 kill rules after the roll.
 - 10 pre-existing failing `engine22*` tests on main (unrelated to Nov 29 changes).
+
+**Owner degree recount (2026-12-03 15:44 AZ, from 22:44Z):** ladder Primary > Intermediate > Minor > Minute > Micro > Submicro. Cards: Minor 1 (from 6899), Minute (iii), Micro ⑤ end zone (stage `W5_UP_END_ZONE`: ①-④, cap, kill, "WHERE MICRO ⑤ ENDS"), Submicro (3) with the W2 extension only. Anchor roles `minute.*`, `minor.w1.low`; an owner W4 low may be a point only (`ownerPointOnly`). Current count: `docs/engine22/WAVE_RULES.md` section 8. Tests on older counts run on the pre-recount file (`tests/fixtures/engine22PreRecount20261203.js`).

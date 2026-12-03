@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE, ANCHOR_SOURCE_FILE, ANCHOR_SOURCE_FALLBACK, FALLBACK_CARD_ANCHORS} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {loadPreRecount} from "./fixtures/engine22PreRecount20261203.js";
 import {buildOwnerNov29LowerDegreeResearchV1, buildW4CTargetsV1, buildW4DualScenarioV1, COUNT_BREAK_ZONE_LABEL, SCENARIO_LABEL} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
@@ -18,10 +19,13 @@ import {computeEngine6Permission} from "../logic/engine6Permission.js";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-a15-"));
 const writeTmp = (name, doc) => { const p = path.join(tmp, name); fs.writeFileSync(p, typeof doc === "string" ? doc : JSON.stringify(doc)); return p; };
-const fileDoc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+// Owner degree recount 12/03 22:44Z: this file tests the earlier count, so it runs on the anchor file as it stood before the
+// recount (fixture helper; the recount itself: engine22DegreeRecount20261203.test.js).
+const PRE_DEGREE_RECOUNT = loadPreRecount(loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE);
+const fileDoc = PRE_DEGREE_RECOUNT.doc;
 const clone = x => JSON.parse(JSON.stringify(x));
 const J = x => JSON.parse(JSON.stringify(x));
-const LIVE = loadOwnerAnchors();
+const LIVE = PRE_DEGREE_RECOUNT.anchors;
 const noRoleDoc = () => { const d = clone(fileDoc); for (const a of d.anchors) if (a.cardRole === "submicro.w4.first.low") delete a.cardRole; return d; };
 const NO_ROLE = loadOwnerAnchors({filePath: writeTmp("no-role.json", noRoleDoc())});
 const FROM = Date.parse("2026-12-02T11:55:00Z");
@@ -39,7 +43,7 @@ test("anchor: submicro.w4.first.low 7380.50 loads (OWNER_APPROVED price, dual-sc
   const a = LIVE.cardAnchorsAt(FROM)["submicro.w4.first.low"];
   assert.deepEqual([a.price, a.dateAz, a.timeAz, a.labelStatus, a.publishFromUtc], [7380.5, "2026-12-02", "00:10", "DUAL_SCENARIO_OWNER_TO_DECIDE", "2026-12-02T11:55:00Z"]);
   assert.equal(LIVE.cardAnchorsAt(FROM - 1)["submicro.w4.first.low"], undefined);
-  assert.equal(FALLBACK_CARD_ANCHORS["submicro.w4.first.low"].price, 7380.5);
+  assert.equal(loadOwnerAnchors({filePath: "/nonexistent/owner-anchors.json"}).cardAnchorsAt(Date.parse("2026-12-03T22:43:00Z"))["submicro.w4.first.low"].price, 7380.5);
   const doc = fileDoc.anchors.find(x => x.cardRole === "submicro.w4.first.low");
   assert.equal(doc.status, "OWNER_APPROVED");
   assert.deepEqual(doc.scenarioLabels.map(s => s.wave), ["W4 wave A low", "W4 low"]);

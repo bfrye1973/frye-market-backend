@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {loadOwnerAnchors, validateOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE, ANCHOR_SOURCE_FILE, ANCHOR_SOURCE_FALLBACK} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {loadPreRecount} from "./fixtures/engine22PreRecount20261203.js";
 import {
   normalizeEsContract, resolveBarContractV1, ownerLayerContractV1, contractGuardV1, ownerLayerInputsV1, markContractGuardV1,
   applyContractRollDisplayV1, validateContractRoll, translationLabel, FALLBACK_CONTRACT_ROLL, CONTRACT_MISMATCH,
@@ -27,8 +28,11 @@ import {anchorToRow} from "../scripts/engine22SheetRowsFromAnchors.js";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-roll-"));
 const writeTmp = (name, doc) => { const p = path.join(tmp, name); fs.writeFileSync(p, JSON.stringify(doc)); return p; };
 const clone = x => JSON.parse(JSON.stringify(x));
-const fileDoc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
-const LIVE = loadOwnerAnchors();
+// Owner degree recount 12/03 22:44Z: this file tests the earlier count, so it runs on the anchor file as it stood before the
+// recount (fixture helper; the recount itself: engine22DegreeRecount20261203.test.js).
+const PRE_DEGREE_RECOUNT = loadPreRecount(loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE);
+const fileDoc = PRE_DEGREE_RECOUNT.doc;
+const LIVE = PRE_DEGREE_RECOUNT.anchors;
 const load = doc => loadOwnerAnchors({filePath: writeTmp(`a${Math.random().toString(36).slice(2)}.json`, doc)});
 // Owner-approved variant (synthetic coefficient; the real one is an open owner decision).
 const approvedDoc = (coefficient = 61.25) => {
