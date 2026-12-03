@@ -39,7 +39,7 @@ export const FEED_DEFAULTS=Object.freeze({
  e4MedianBars:20,e4SlotSessions:10,e4SlotMinSessions:3,e4SlotMin:0.75,e4VolMin:1.0,
  e4DefenseVol:1.5,e4DefenseWick:0.5,e4OppWick:0.4,e4Clv:0.2,e4TouchAtr:0.1,atrBars:14,
  // edge absorption / acceptance
- absorbMinMin:10,absorbQuietMin:10,absorbSellShare:0.45,acceptPts:2,midAbsorbMinMin:5,midAbsorbQuietMin:5,
+ absorbMinMin:10,absorbQuietMin:10,absorbSellShare:0.55,acceptPts:2,midAbsorbMinMin:5,midAbsorbQuietMin:5,
  quickSweepMaxMin:5,sweepMaxMin:180,
  // siren
  sirenReclaimVol:1.5,sirenMaxAgeMin:240,
