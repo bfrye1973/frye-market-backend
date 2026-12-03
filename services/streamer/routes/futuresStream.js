@@ -20,6 +20,7 @@
 import express from "express";
 import WebSocket from "ws";
 import { DateTime } from "luxon";
+import { resolveContractPreference } from "../../core/providers/futuresContractSelection.js";
 
 const router = express.Router();
 export default router;
@@ -391,7 +392,18 @@ async function fetchFuturesSnapshot(productCode, apiKey) {
 
 async function resolveFuturesContract(productCode) {
   const cleanCode = cleanProductCode(productCode);
-  const contractOverride = getContractOverride(cleanCode);
+  // Match Backend-1's validated override and expiry rule. An invalid or
+  // expired override must never fall back silently to a different contract.
+  let preference;
+  try {
+    preference = resolveContractPreference(cleanCode);
+  } catch (error) {
+    return {ok:false,error:error?.code||"CONTRACT_SELECTION_INVALID",
+      detail:String(error?.message||error),productCode:cleanCode,
+      checkedAt:nowIso()};
+  }
+  const contractOverride = preference.kind==="OVERRIDE"
+    ? preference.resolvedSymbol : null;
 
   if (contractOverride) {
     const value = {
@@ -400,6 +412,8 @@ async function resolveFuturesContract(productCode) {
       resolvedSymbol: contractOverride,
       source: "env_override",
       selectionRule: "env_contract_override",
+      overrideEnv:preference.envName,
+      overrideExpiresAtUtc:preference.expiresAtUtc,
       needsInspection: false,
       selected: {
         ticker: contractOverride,
@@ -643,10 +657,9 @@ router.get("/resolve", async (req, res) => {
 
     const result = await resolveFuturesContract(productCode);
 
-    if (!result.ok && result.error === "missing_polygon_api_key") {
-      return res.status(500).json(result);
+    if (!result.ok) {
+      return res.status(result.error==="missing_polygon_api_key"?500:502).json(result);
     }
-
     return res.json(result);
   } catch (err) {
     console.error("[futures.resolve] error:", err?.stack || err);
