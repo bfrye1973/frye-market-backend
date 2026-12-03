@@ -365,6 +365,17 @@ export function evaluateEngine3V7LiveGate({
       gate.blockers.push("ENGINE3_V7_NO_AS_OF_PRICE");
       gate.healthWarnings.push("ENGINE3_V7_NO_AS_OF_PRICE");
     }
+    // Dec 3 2026 feed incident: v7 replaced a snapshot price that disagreed with the 1m bars.
+    // Engine 26's candidate/alarm was built from that price, so never approve on it.
+    if (warnings.includes("PRICE_FEED_MISMATCH") || v7.location?.priceFeedMismatch) {
+      gate.blockers.push("ENGINE3_V7_PRICE_FEED_MISMATCH");
+      gate.healthWarnings.push("ENGINE3_V7_PRICE_FEED_MISMATCH");
+    }
+    // No fresh 1m bar: v7 could not check the snapshot price at all. Never approve on an unchecked price.
+    if (Array.isArray(v7.priceNotes) && v7.priceNotes.includes("PRICE_FEED_UNCHECKED")) {
+      gate.blockers.push("ENGINE3_V7_PRICE_FEED_UNCHECKED");
+      gate.healthWarnings.push("ENGINE3_V7_PRICE_FEED_UNCHECKED");
+    }
     const evalMs = Date.parse(v7.evaluatedAt ?? "");
     if (now === null || !Number.isFinite(evalMs) || now - evalMs > config.v7MaxAgeMs || evalMs > now + 1000) {
       gate.blockers.push("ENGINE3_V7_STALE");
