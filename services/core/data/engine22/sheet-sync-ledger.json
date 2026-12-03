@@ -9,7 +9,8 @@
     "submicro-w4-first-low-7380-50-dual-scenario": [{"tab": "Submicro History", "row": 35}],
     "submicro-w4-expanded-flat-b-7438-25": [{"tab": "Submicro History", "row": 36}],
     "submicro-w4-complete-7376-w5-up": [{"tab": "Submicro History", "row": 37}, {"tab": "Submicro History", "row": 38}],
-    "submicro-w4-recount-7318-diagonal": [{"tab": "Submicro History", "row": 39}]
+    "submicro-w4-recount-7318-diagonal": [{"tab": "Submicro History", "row": 39}],
+    "submicro-w5-inner1-high-7432": [{"tab": "Submicro History", "row": 40}]
   },
   "rules": {
     "micro-submicro-flat-to-w3-20261201": [{"tab": "Micro History", "row": 22, "phase": "CONFIRMED"}, {"tab": "Submicro History", "row": 31, "phase": "CONFIRMED"}],

@@ -214,7 +214,7 @@ test("point-in-time slices are validated; a non-approved W2 low is ignored for t
   }
 });
 
-test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-39): no duplicate rows", async () => {
+test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-40): no duplicate rows", async () => {
   const {planSheetSync} = await import("../scripts/engine22SheetRowsFromAnchors.js");
   // Synthetic copies of the row shapes the owner appended on 12/01.
   const ex = {
@@ -247,6 +247,8 @@ test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-39): no duplicate ro
       ["2026-12-02 OWNER DECISION (CLOSE-OUT)", "W4 CLOSED (W4 complete; W5 UP active) — supersedes row 37 price/time", "2026-12-02", "17:00", "7376", "UNVERIFIED / OWNER_APPROVED · close-out."],
       // Row 39 (owner recount 12/03 11:33 AZ): W4 low 7318.00 @ 05:15 AZ, diagonal; records the 7376.00 supersede.
       ["2026-12-03 OWNER DECISION (RECOUNT)", "W4 low REVISED — C ended deeper (W4 complete; W5 UP) — supersedes row 38", "2026-12-03", "5:15", "7318", "UNVERIFIED / OWNER_APPROVED · recount, diagonal."],
+      // Row 40 (owner 12/03 12:21 AZ): W5 inner 1 high 7432.00 @ 11:00 AZ.
+      ["2026-12-03 OWNER DECISION", "W5 inner wave 1 high (inner 1 complete; inner 2 DOWN started)", "2026-12-03", "11:00", "7432", "UNVERIFIED / OWNER_APPROVED · inner 1."],
     ]},
   };
   const lower2 = fileDoc.anchors.filter(a => ["micro", "submicro"].includes(a.degree));
@@ -255,5 +257,5 @@ test("Sheet dry run vs owner rows (Micro 22-26, Submicro 31-39): no duplicate ro
   assert.deepEqual(plan.mismatches, []);
   assert.deepEqual(plan.skipped.map(s => [s.anchorId, s.sheetRow]).sort(), [
     ["micro-w1-high", 26], ["micro-w1-high-7314-25", 24], ["micro-w1-low", 26], ["micro-w1-low-6899", 23], ["micro-w2-low", 26],
-    ["micro-w2-low-6982-75", 25], ["submicro-w2-flat-a-low", 31], ["submicro-w2-flat-b-high", 31], ["submicro-w2-low", 32], ["submicro-w3-high", 34], ["submicro-w4-first-low", 35], ["submicro-w4-b-high", 36], ["submicro-w4-low-7376", 39], ["submicro-w4-low", 39]].sort());
+    ["micro-w2-low-6982-75", 25], ["submicro-w2-flat-a-low", 31], ["submicro-w2-flat-b-high", 31], ["submicro-w2-low", 32], ["submicro-w3-high", 34], ["submicro-w4-first-low", 35], ["submicro-w4-b-high", 36], ["submicro-w4-low-7376", 39], ["submicro-w4-low", 39], ["submicro-w5-inner1-high", 40]].sort());
 });

@@ -27,7 +27,8 @@ const ROLES_NEEDING_LABEL = ["primary.structuralReference", "intermediate.struct
 // W3 UP while one is in force. Only an OWNER_APPROVED current one is active and checked; one with any
 // other status (CANDIDATE, REJECTED, ...) is ignored for that degree only: that card keeps the W2 view
 // and the rest of the file still loads (A11 review M2).
-export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro.sequence.origin", "submicro.w5.end", "micro.w3.high", "submicro.w3.high", "micro.w4.first.low", "submicro.w4.first.low", "micro.w4.b.high", "submicro.w4.b.high", "micro.w4.low", "submicro.w4.low"];
+export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro.sequence.origin", "submicro.w5.end", "micro.w3.high", "submicro.w3.high", "micro.w4.first.low", "submicro.w4.first.low", "micro.w4.b.high", "submicro.w4.b.high", "micro.w4.low", "submicro.w4.low",
+  "micro.w5.inner1.high", "submicro.w5.inner1.high", "micro.w5.inner2.low", "submicro.w5.inner2.low", "micro.w5.inner3.high", "submicro.w5.inner3.high"];
 // A14 (owner 2026-12-01 ~17:00 AZ): an owner-marked W3 high (W3 complete, W4 DOWN started). Optional,
 // point in time from publishFromUtc. Fail closed: it must sit above the degree's W2 low in force and
 // come after it in time; otherwise the file falls back (the cards never show a W4 off a bad anchor).
@@ -50,6 +51,11 @@ export const FLAT_B_MAX_RATIO = 1.618;
 // high must be in force (without them the W4 low is inactive for that degree only); the low must be below the
 // B high, above the W1 high (no overlap) and after the B high in time.
 export const W4_LOW_ROLES = ["micro.w4.low", "submicro.w4.low"];
+// W5 inner-wave owner anchors (owner 2026-12-03 12:21 AZ: "7432 at 11:00 was wave 1 end point"). An owner inner-wave
+// anchor overrides the engine's auto pivot. Optional, point in time. Need the degree's W4 low in force (else inactive for
+// that degree only). Fail closed: inner 1 high above the W4 low; inner 2 low below inner 1 high and above the W4-low kill
+// line (or the W4 low); inner 3 high above inner 1 high; each after the previous point in time.
+export const W5_INNER_ROLES = ["micro.w5.inner1.high", "submicro.w5.inner1.high", "micro.w5.inner2.low", "submicro.w5.inner2.low", "micro.w5.inner3.high", "submicro.w5.inner3.high"];
 // Owner rule 2026-12-01: degrees nest; five Submicro waves make one Micro wave (A11 Part 2).
 // submicro.sequence.origin: a new Submicro W1 starts at the start of the Micro wave it subdivides.
 // submicro.w5.end: owner-marked end of that Submicro W5 -> the transition engine proposes the next
@@ -110,6 +116,9 @@ const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "submicro.w4.low", price: 7318, dateAz: "2026-12-03", timeAz: "05:15", decisionDate: "2026-12-03",
     correctionType: "EXPANDED_FLAT", waveStructure: "DIAGONAL", w5MinimumMet: {high: 7432.25, highTimeAz: "10:50", close: 7429, closeTimeAz: "10:40"}, w5KillCloseBelow: 7315.5,
     sourceId: "OWNER_20261203_SUBMICRO_W4_LOW_7318_DIAGONAL", publishFromUtc: W4_RECOUNT_UTC},
+  // - 12/03 19:21Z (owner 12:21 AZ): Submicro W5 inner 1 high 7432.00 @ 11:00 AZ (feed 10m high 7432.25 @ 10:50).
+  {sourceContract: "ESZ6", cardRole: "submicro.w5.inner1.high", price: 7432, dateAz: "2026-12-03", timeAz: "11:00", decisionDate: "2026-12-03",
+    sourceId: "OWNER_20261203_SUBMICRO_W5_INNER1_HIGH_7432", publishFromUtc: "2026-12-03T19:21:00Z"},
 ]);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -263,6 +272,7 @@ function checkRoleAnchor(role, a, errors) {
     if (!W4_CORRECTION_TYPES.includes(a.correctionType)) errors.push(`CORRECTION_TYPE_INVALID:${role}`);
     return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W4_B_HIGH");
   }
+  if (W5_INNER_ROLES.includes(role)) return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_W5_INNER_POINT");
   if (W4_LOW_ROLES.includes(role)) {
     if (a.waveStructure !== undefined && !WAVE_STRUCTURES.includes(a.waveStructure)) errors.push(`WAVE_STRUCTURE_INVALID:${role}`);
     // Optional owner kill line (10m close below) at or below the low, e.g. the actual feed low under the owner value.
@@ -361,6 +371,29 @@ function checkCrossRoles(at, errors) {
     const loAt = parseOwnerAnchorAzTimeV1(lo.dateAz, lo.timeAz), bAt = parseOwnerAnchorAzTimeV1(b.dateAz, b.timeAz);
     if (!(loAt.timeValid && bAt.timeValid && loAt.ms > bAt.ms)) errors.push(`W4_LOW_NOT_AFTER_B_HIGH:${endRole}`);
   }
+  checkW5InnerPoints(at, errors);
+}
+// W5 inner points: [degree] -> W4 low, inner1 high, inner2 low, inner3 high (each optional after the W4 low).
+function checkW5InnerPoints(at, errors) {
+  for (const d of ["micro", "submicro"]) {
+    const lo = at[`${d}.w4.low`], i1 = at[`${d}.w5.inner1.high`], i2 = at[`${d}.w5.inner2.low`], i3 = at[`${d}.w5.inner3.high`];
+    if (!lo) continue; // inactive without the W4 low (dropped by cardViews)
+    const ms = p => parseOwnerAnchorAzTimeV1(p.dateAz, p.timeAz);
+    const after = (p, q, code) => { const x = ms(p), y = ms(q); if (!(x.timeValid && y.timeValid && x.ms > y.ms)) errors.push(code); };
+    if (i1) { if (!(i1.price > lo.price)) errors.push(`W5_INNER1_NOT_ABOVE_W4_LOW:${d}.w5.inner1.high`); after(i1, lo, `W5_INNER1_NOT_AFTER_W4_LOW:${d}.w5.inner1.high`); }
+    if (i2) {
+      if (!i1) errors.push(`W5_INNER2_WITHOUT_INNER1:${d}.w5.inner2.low`);
+      else {
+        const floor = typeof lo.w5KillCloseBelow === "number" ? lo.w5KillCloseBelow : lo.price;
+        if (!(i2.price < i1.price && i2.price >= floor)) errors.push(`W5_INNER2_OUTSIDE_INNER1:${d}.w5.inner2.low`);
+        after(i2, i1, `W5_INNER2_NOT_AFTER_INNER1:${d}.w5.inner2.low`);
+      }
+    }
+    if (i3) {
+      if (!i2) errors.push(`W5_INNER3_WITHOUT_INNER2:${d}.w5.inner3.high`);
+      else { if (!(i3.price > i1.price)) errors.push(`W5_INNER3_NOT_ABOVE_INNER1:${d}.w5.inner3.high`); after(i3, i2, `W5_INNER3_NOT_AFTER_INNER2:${d}.w5.inner3.high`); }
+    }
+  }
 }
 // W4 low (end of the correction) rule: below the B high, above the W1 high (a W4 at or below it overlaps W1).
 // DIAGONAL (owner-labelled): W4 may overlap W1, but must stay above the W2 low.
@@ -417,6 +450,7 @@ function cardViews(anchors) {
       for (const [w4Role, w3Role] of W4_ROLES) if (sel[w4Role] && !sel[w3Role]) delete sel[w4Role];
       for (const [bRole, aLowRole, w3Role] of W4B_ROLES) if (sel[bRole] && (!sel[aLowRole] || !sel[w3Role])) delete sel[bRole];
       for (const [endRole, bRole] of W4END_ROLES) if (sel[endRole] && !sel[bRole]) delete sel[endRole];
+      for (const r of W5_INNER_ROLES) if (sel[r] && !sel[`${r.split(".")[0]}.w4.low`]) delete sel[r];
       memo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, cardOf(a)]))));
       contractMemo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, a.sourceContract ?? null]))));
     }

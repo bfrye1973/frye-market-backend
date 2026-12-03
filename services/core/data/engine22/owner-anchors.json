@@ -79,6 +79,12 @@
       "decisionDate": "2026-12-03",
       "decision": "Owner recount (12/03 11:33 AZ): '12/03 C ended at 5:15 am 7318.' The 7376.00 W4 low failed (10m close 7361.25 @ 02:50 AZ hit the kill line; 10m close 7328.75 @ 05:00 AZ broke the W1 high 7340.50; the overlap rule proposed COUNT INVALID / possible diagonal). The owner keeps the label: Submicro is a DIAGONAL (W4 may overlap W1); the overlap proposal is resolved by the owner (diagonal accepted), the W4-still-extending proposal confirmed. W4 low 7318.00 @ 05:15 AZ (feed 10m low 7317.75 @ 05:10, lowest wick 7315.50 @ 05:50). C = 120.25 = 2.52 x A. W5 UP from 7318: x W3 0.382 7396.25 / 0.5 7420.50 / 0.618 7444.50 / 0.786 7479.00; x W1 0.382 7446.00 / 0.5 7485.75; 0.382 x (7005.25 -> 7428.25) 7479.50; cluster 7444.50 / 7446.00. Cap below 7522.75. W3 high 7428.25 cleared (7432.25 @ 10:50, close 7429.00 @ 10:40). Kill: 10m close below 7315.50 -> C still extending, no floor, owner recounts. W1-overlap rule no longer applies.",
       "source": "Owner chat 2026-12-03 11:33 AZ via Engine 22 Navigator; Submicro History row 39"
+    },
+    {
+      "id": "submicro-w5-inner1-high-7432",
+      "decisionDate": "2026-12-03",
+      "decision": "Owner (12/03 12:21 AZ): '7432 at 11:00 was wave 1 end point' — Submicro W5 inner 1 high 7432.00 @ 11:00 AZ (feed 10m high 7432.25 @ 10:50). Inner 2 retracement of 7318.00 -> 7432.00 (114.00): 7405.00 / 7388.50 / 7375.00 / 7361.50 / 7342.50; hard limit 7315.50. Inner 3 after the inner-2 low: low + 114.00 x 1.0 / 1.618 / 2.0 / 2.618. Owner request 12:20 AZ: 'update the retrace level so system knows when to get in' -> inner retrace levels published for the owner and other engines (research only, never Engine 6 permission). An owner inner-wave anchor overrides the auto pivot; without one, the engine's confirmed pivot is used, labelled AUTO.",
+      "source": "Owner chat 2026-12-03 12:20-12:21 AZ via Engine 22 Navigator; Submicro History row 40"
     }
   ],
   "anchors": [
@@ -788,6 +794,33 @@
       ],
       "note": "Owner recount 2026-12-03 11:33 AZ: '12/03 C ended at 5:15 am 7318.' The 7376.00 W4 low (12/02 close-out) failed overnight: 10m close 7361.25 (02:50 AZ) hit its kill line; 10m close 7328.75 (05:00 AZ) broke the W1 high 7340.50. The owner keeps the 5-wave label, so Submicro is treated as a DIAGONAL: W4 may overlap W1 (it may not go below the W2 low 7223.50). W4 expanded flat: A 7428.25 -> 7380.50 (47.75), B 7438.25, C 7438.25 -> 7318.00 (120.25 = 2.52 x A). W5 UP from 7318.00: cap below 7522.75 (W5 < W3 204.75); W3 high 7428.25 already cleared (wick 7432.25 @ 10:50 AZ, 10m close 7429.00 @ 10:40 AZ). W5 targets: x W3 0.382 7396.25 / 0.5 7420.50 / 0.618 7444.50 / 0.786 7479.00; x W1 0.382 7446.00 / 0.5 7485.75 (owner message 7485.50; Math.round(v/0.25)*0.25 of 7485.625 = 7485.75); 0.382 x (7005.25 -> 7428.25) 7479.50; cluster 7444.50 / 7446.00. Kill from publish: 10m close below 7315.50 (the actual low) -> C still extending, no floor, owner recounts. publishFromUtc = the owner confirm 11:33 AZ.",
       "w5KillCloseBelow": 7315.5
+    },
+    {
+      "id": "submicro-w5-inner1-high",
+      "degree": "submicro",
+      "wave": "W5 inner wave 1 high (inner 1 complete; inner 2 DOWN started)",
+      "cardRole": "submicro.w5.inner1.high",
+      "price": 7432,
+      "dateAz": "2026-12-03",
+      "timeAz": "11:00",
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner chat 2026-12-03 12:21 AZ via Engine 22 Navigator ('7432 at 11:00 was wave 1 end point'; owner typed 12/02, means 12/03). Feed: 10m high 7432.25 @ 10:50 AZ; owner value 7432.00 used. Submicro History row 40",
+      "sourceId": "OWNER_20261203_SUBMICRO_W5_INNER1_HIGH_7432",
+      "decisionDate": "2026-12-03",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-03T19:21:00Z",
+      "timeSource": "OWNER_1100_AZ_FEED_10M_HIGH_7432_25_AT_1050",
+      "parentDegree": "submicro",
+      "parentWave": "W5",
+      "parentLabel": "Submicro W5",
+      "loggedInSheet": [
+        {
+          "tab": "Submicro History",
+          "row": 40
+        }
+      ],
+      "note": "Owner 2026-12-03 12:21 AZ: Submicro W5 inner wave 1 ended at 7432.00 @ 11:00 AZ (feed 10m high 7432.25 @ 10:50). Inner 1 = 7318.00 -> 7432.00 = 114.00 (0.75 under the Engine 26 midline 7432.75). Inner 2 retracement: 0.236 7405.00 / 0.382 7388.50 / 0.5 7375.00 / 0.618 7361.50 / 0.786 7342.50; hard limit 7315.50. Inner 3 after the inner-2 low: low + 114.00 x 1.0 / 1.618 / 2.0 / 2.618. An owner inner-wave anchor overrides the engine's auto pivot."
     }
   ],
   "supersededCounts": [

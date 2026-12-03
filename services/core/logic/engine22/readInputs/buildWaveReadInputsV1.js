@@ -243,7 +243,24 @@ const w5Block = model => model?.stage !== "W5_UP_DEVELOPING" ? {} : {
     activeInnerWave: model.innerWaves.activeInnerWave ?? null, minSwing: num(model.innerWaves.minSwing), minSwingNote: model.innerWaves.minSwingNote ?? null, waves: arr(model.innerWaves.waves).map(iwPt),
     flags: arr(model.innerWaves.flags).map(f => f?.code ?? null), reasons: arr(model.innerWaves.innerCountInvalidReasons).map(r => r?.code ?? null) } } : {}),
   ...(model.w5End ? { w5End: { status: model.w5End.status ?? null, label: model.w5End.label ?? null, reasons: arr(model.w5End.reasons) } } : {}),
+  ...(model.innerRetrace ? { innerRetrace: innerRetraceOut(model.innerRetrace) } : {}),
 };
+// Owner 12/03 12:20 AZ: W5 inner retrace (inner 2 / inner 4) for the owner and other engines. Research only.
+const irPt = p => p ? { price: num(p.price), timeAz: p.timeAz ?? null, dateAz: p.dateAz ?? null, source: p.source ?? null } : null;
+const innerRetraceOut = r => ({
+  innerWave: r.innerWave ?? null, status: r.status ?? null, label: r.label ?? null, pivotSource: r.pivotSource ?? null,
+  measuredLeg: r.measuredLeg ? { from: irPt(r.measuredLeg.from), to: irPt(r.measuredLeg.to), length: num(r.measuredLeg.length), label: r.measuredLeg.label ?? null } : null,
+  levels: arr(r.levels).map(l => ({ key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price), status: ["TOUCHED", "BROKEN"].includes(l?.status) ? l.status : "WATCH",
+    touchedAt: l?.touchedAt ?? null, brokenAt: l?.brokenAt ?? null })),
+  zone: r.zone ? { from: num(r.zone.from), to: num(r.zone.to), firstTradedAt: r.zone.firstTradedAt ?? null } : null,
+  zoneTouched: r.zoneTouched ? { at: r.zoneTouched.at ?? null, level: num(r.zoneTouched.level) } : null, zonePosition: r.zonePosition ?? null,
+  hardLimit: r.hardLimit ? { price: num(r.hardLimit.price), label: r.hardLimit.label ?? null, brokenAt: r.hardLimit.brokenAt ?? null } : null,
+  ...(r.proposal ? { proposal: { eventId: r.proposal.eventId ?? null, proposedLow: num(r.proposal.proposedLow), innerC: num(r.proposal.innerC),
+    lowerThanInnerC: r.proposal.lowerThanInnerC === true, label: r.proposal.label ?? null } } : {}),
+  nextTargets: r.nextTargets ? { innerWave: r.nextTargets.innerWave ?? null, from: irPt(r.nextTargets.from), label: r.nextTargets.label ?? null,
+    levels: arr(r.nextTargets.levels).map(l => ({ ratio: num(l?.ratio), price: num(l?.price), status: l?.status === "TOUCHED" ? "TOUCHED" : "WATCH", provisional: l?.provisional === true })) } : null,
+  researchOnly: true, noExecution: true, noPermissionCreated: true,
+});
 function ladder(degree, model) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
@@ -565,14 +582,17 @@ function engine26ZoneSection(snapshot, strategyId, fib) {
     // HIGH_CONFLUENCE only against an ACTIVE Engine 26 zone (re-review); an inactive zone is shown, not flagged.
     const zoneActive = cand.active === true;
     if (zoneActive) for (const degree of ["micro", "submicro", "intermediate"]) {
-      for (const map of ["levels", "retracementLevels"]) {
-        for (const l of arr(fib?.[degree]?.[map])) {
+      for (const map of ["levels", "retracementLevels", "innerRetrace"]) {
+        // innerRetrace (owner 12/03): its levels list; absent on every other card (output unchanged).
+        for (const l of arr(map === "innerRetrace" ? fib?.[degree]?.innerRetrace?.levels : fib?.[degree]?.[map])) {
           const price = num(l?.price);
           if (price === null) continue;
           const distance = Math.round(Math.abs(price - midline) * 100) / 100;
           if (distance <= HIGH_CONFLUENCE_POINTS) {
             confluence.push({ degree, map, key: l.key ?? null, ratio: num(l.ratio), price, status: l.status ?? null, distanceToMidline: distance, flag: "HIGH_CONFLUENCE",
-              zoneActive, candidateStatus: cand.status ?? null });
+              zoneActive, candidateStatus: cand.status ?? null,
+              // Sentinel #562 L2: inner-retrace entries say whose pivot they come from.
+              ...(map === "innerRetrace" ? { pivotSource: fib?.[degree]?.innerRetrace?.pivotSource === "OWNER" ? "OWNER" : "AUTO" } : {}) });
             l.confluence = "HIGH_CONFLUENCE"; l.distanceToZoneMidline = distance; // on this state's copy only
           }
         }

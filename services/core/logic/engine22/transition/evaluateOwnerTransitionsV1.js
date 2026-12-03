@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, PRICE_MIN, PRICE_MAX} from "../anchors/readOwnerAnchorsV1.js";
 import {evaluateW3EndTestV1, makeW3EndTransition, W3_END_KIND} from "./evaluateW3EndProposalV1.js";
-import {evaluateCorrectionEndV1, evaluateImpulseEndV1, legCompleteAllowedV1, A18_INNER_LEGS_FROM_UTC, innerLegsStorePath, readInnerLegsStore, mergeInnerLegsStore, writeInnerLegsStore} from "../legs/buildCorrectionInnerLegsV1.js";
+import {evaluateCorrectionEndV1, evaluateImpulseEndV1, evaluateInnerRetraceV1, INNER_RETRACE_FROM_UTC, legCompleteAllowedV1, A18_INNER_LEGS_FROM_UTC, innerLegsStorePath, readInnerLegsStore, mergeInnerLegsStore, writeInnerLegsStore} from "../legs/buildCorrectionInnerLegsV1.js";
 import {buildW4RetracementLevelsV1, COUNT_BREAK_ZONE_LABEL} from "../wave/buildOwnerNov29LowerDegreeResearchV1.js";
 
 export const OWNER_TRANSITIONS_SCHEMA = "engine22.ownerTransitions.v1";
@@ -369,7 +369,7 @@ export function evaluateOwnerTransitionsV1({rules = [], bars10m = [], evaluation
 // Micro/Submicro cards. Input is never mutated. Never throws.
 // innerLegsFromUtc: A18 arming time (default A18_INNER_LEGS_FROM_UTC); Replay tests may pass an earlier one.
 export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [], bars5m = [], evaluationTimeMs = null, storePath = null, ownerAnchors = null,
-  innerLegsFromUtc = A18_INNER_LEGS_FROM_UTC} = {}) {
+  innerLegsFromUtc = A18_INNER_LEGS_FROM_UTC, innerRetraceFromUtc = INNER_RETRACE_FROM_UTC} = {}) {
   try {
     if (!currentWavelength || typeof currentWavelength !== "object") return currentWavelength;
     const anchors = ownerAnchors ?? getOwnerAnchors();
@@ -455,6 +455,17 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
           impulseViews[d] = iv;
           (result.impulseEndChecks ??= {})[d] = {status: iv.w5End.status, label: iv.w5End.label, reasons: iv.w5End.reasons,
             innerStatus: iv.innerWaves.status, activeInnerWave: iv.innerWaves.activeInnerWave};
+          // Owner 12/03 12:20 AZ: inner retrace (inner 2 / inner 4) from the owner or AUTO inner point; proposals only.
+          let ir = null;
+          if (now >= Date.parse(innerRetraceFromUtc)) try { ir = evaluateInnerRetraceV1({card: nov29In[d], innerWaves: iv.innerWaves, bars10m, evaluationTimeMs: now, store: legStore, updates: legUpdates}); }
+          catch (e) { result.errors.push(`INNER_RETRACE_ERROR:${d}:${String(e?.message || e).slice(0, 120)}`); }
+          if (ir) {
+            impulseViews[d].innerRetrace = ir;
+            (result.innerRetraceChecks ??= {})[d] = {status: ir.status, label: ir.label, innerWave: ir.innerWave, pivotSource: ir.pivotSource};
+            if (ir.proposal) (result.innerRetraceEvents ??= []).push({id: ir.proposal.eventId, kind: "INNER_RETRACE", degree: d, innerWave: ir.innerWave,
+              status: ir.status, label: ir.proposal.label, proposedLow: ir.proposal.proposedLow, measuredLeg: ir.measuredLeg.label,
+              nextTargets: (ir.nextTargets?.levels ?? []).map(l => l.price), noExecution: true, noPermissionCreated: true});
+          }
         }
         continue;
       }
@@ -475,7 +486,8 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
         card.watching = s.watching;
         card.watchStatus = s.watchStatus;
         if (s.watchLabel) { card.watchLabel = s.watchLabel; card.armedRules = s.armedRules; }
-        if (impulseViews[d]) { card.innerWaves = impulseViews[d].innerWaves; card.w5End = impulseViews[d].w5End; }
+        if (impulseViews[d]) { card.innerWaves = impulseViews[d].innerWaves; card.w5End = impulseViews[d].w5End;
+          if (impulseViews[d].innerRetrace) card.innerRetrace = impulseViews[d].innerRetrace; }
         if (legViews[d]) {
           card.legs = legViews[d].legs; card.correctionEnd = legViews[d].correctionEnd;
           // A18: in the A15 dual view (owner has not marked B), a confirmed swing inside B is not the B high until
