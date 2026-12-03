@@ -463,24 +463,38 @@ function cardViews(anchors) {
 
 export const FALLBACK_CARD_ANCHORS = cardViews(FALLBACK_ANCHORS).cardAnchors;
 
-function fallback(errors, filePath) {
+// For a rejected file: per W5 inner role, the latest publishFromUtc of its current anchors (so a rejection is reported only
+// once that anchor would be in force; Sentinel #566). Only when the rejected file parsed.
+function rejectedInnerPublishFrom(doc) {
+  const out = {};
+  for (const a of Array.isArray(doc?.anchors) ? doc.anchors : []) {
+    if (!a || !W5_INNER_ROLES.includes(a.cardRole) || a.supersededFromUtc !== undefined) continue;
+    const ms = isoMs(a.publishFromUtc);
+    const prev = out[a.cardRole] === undefined ? -Infinity : isoMs(out[a.cardRole]);
+    if (Number.isFinite(ms) && ms > prev) out[a.cardRole] = a.publishFromUtc;
+  }
+  return out;
+}
+function fallback(errors, filePath, doc = null) {
+  const pub = doc ? rejectedInnerPublishFrom(doc) : {};
   return {
     source: ANCHOR_SOURCE_FALLBACK, valid: false, filePath, errors,
     document: null, anchors: [], ...cardViews(FALLBACK_ANCHORS), contractRoll: FALLBACK_CONTRACT_ROLL,
+    ...(Object.keys(pub).length ? {rejectedInnerPublishFrom: pub} : {}),
   };
 }
 
 // Read and validate. Never throws. `warn` (optional) gets one line when falling back.
 export function loadOwnerAnchors({filePath = DEFAULT_OWNER_ANCHORS_FILE, readFile = readFileSync, warn = null} = {}) {
-  const fail = errors => {
+  const fail = (errors, doc = null) => {
     if (typeof warn === "function") warn(`[engine22] owner-anchors ${ANCHOR_SOURCE_FALLBACK}: ${errors.join(", ")} (${filePath})`);
-    return fallback(errors, filePath);
+    return fallback(errors, filePath, doc);
   };
   let doc;
   try { doc = JSON.parse(readFile(filePath, "utf8")); }
   catch (err) { return fail([err?.code === "ENOENT" ? "FILE_MISSING" : "FILE_UNREADABLE_OR_NOT_JSON"]); }
   const {valid, errors} = validateOwnerAnchors(doc);
-  if (!valid) return fail(errors);
+  if (!valid) return fail(errors, doc);
   return {source: ANCHOR_SOURCE_FILE, valid: true, filePath, errors: [], document: doc, anchors: doc.anchors, ...cardViews(doc.anchors), contractRoll: Object.freeze({...doc.contractRoll})};
 }
 

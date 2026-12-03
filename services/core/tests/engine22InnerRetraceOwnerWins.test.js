@@ -103,3 +103,33 @@ test("Engine 6 permission byte-identical with and without the inner-retrace fiel
   assert.deepEqual(computeEngine6Permission({strategyId: "intraday_scalp@10m", market: {engine22: v, snapshot: snap(v)}, setup}),
     computeEngine6Permission({strategyId: "intraday_scalp@10m", market: {engine22: b, snapshot: snap(b)}, setup}));
 });
+
+test("Sentinel #566: rejections are per degree and only once the rejected anchor would be in force", () => {
+  const now = ms("2026-12-03T20:10:00Z");
+  const card = view(now).ownerNov29LowerDegree.submicro, bars = upTo(TAPE, now);
+  const ev = extra => evaluateInnerRetraceV1({card, innerWaves: card.innerWaves, bars10m: bars, evaluationTimeMs: now, ...extra});
+  // Another degree's rejected inner anchor never blocks Submicro.
+  const other = ev({anchorErrors: ["W5_INNER1_NOT_ABOVE_W4_LOW:micro.w5.inner1.high"]});
+  assert.deepEqual([other.status.startsWith("INNER2_"), other.pivotSource, other.ownerAnchorRejected], [true, "OWNER", undefined]);
+  // A rejected Submicro anchor published later than the evaluation is ignored until its publish time.
+  const err = "W5_INNER2_OUTSIDE_INNER1:submicro.w5.inner2.low", pub = {"submicro.w5.inner2.low": "2026-12-03T23:00:00Z"};
+  assert.equal(ev({anchorErrors: [err], rejectedInnerPublishFrom: pub}).ownerAnchorRejected, undefined);
+  const later = evaluateInnerRetraceV1({card, innerWaves: card.innerWaves, bars10m: bars, evaluationTimeMs: ms("2026-12-03T23:00:00Z"), anchorErrors: [err], rejectedInnerPublishFrom: pub});
+  assert.deepEqual([later.status, later.ownerAnchorRejected.map(x => x.reason)], ["OWNER_ANCHOR_REJECTED", [err]]);
+  // End to end: a file with a bad future Submicro inner-2 anchor falls back (owner values kept); the rejection shows only from
+  // that anchor's publish time, and the fallback exposes the publish times.
+  const d = clone(fileDoc);
+  d.anchors.push({id: "submicro-w5-inner2-low-bad", degree: "submicro", wave: "W5 inner 2 low (bad)", cardRole: "submicro.w5.inner2.low", price: 7300,
+    dateAz: "2026-12-03", timeAz: "14:00", basis: "UNVERIFIED", sourceContract: "ESZ6", source: "synthetic", sourceId: "SYNTHETIC_BAD_I2",
+    decisionDate: "2026-12-03", status: "OWNER_APPROVED", publishFromUtc: "2026-12-03T22:00:00Z"});
+  const p = path.join(tmp, "bad-i2.json"); fs.writeFileSync(p, JSON.stringify(d));
+  const l = loadOwnerAnchors({filePath: p});
+  assert.equal(l.source, "FALLBACK_BUILT_IN");
+  assert.ok(l.errors.includes("W5_INNER2_OUTSIDE_INNER1:submicro.w5.inner2.low"), String(l.errors));
+  assert.deepEqual(l.rejectedInnerPublishFrom, {"submicro.w5.inner1.high": "2026-12-03T19:21:00Z", "submicro.w5.inner2.low": "2026-12-03T22:00:00Z"});
+  const before = view(now, l).ownerNov29LowerDegree.submicro.innerRetrace;
+  assert.deepEqual([before.status.startsWith("INNER2_"), before.pivotSource, before.ownerAnchorRejected], [true, "OWNER", undefined]);
+  const after = view(ms("2026-12-03T22:10:00Z"), l);
+  assert.equal(after.ownerNov29LowerDegree.submicro.innerRetrace.status, "OWNER_ANCHOR_REJECTED");
+  assert.deepEqual(after.ownerTransitions.innerRetraceChecks.submicro.ownerAnchorRejected.map(x => x.reason), ["W5_INNER2_OUTSIDE_INNER1:submicro.w5.inner2.low"]);
+});
