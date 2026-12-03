@@ -9037,24 +9037,6 @@ patchedConfluence.context.reaction.paperScalpReaction =
     }
   }
 
-  // Engine 18 zone read, part 2: attach the Engine 26 / v7 visitId and the Engine 22 A++ upgrade; share the visitId
-  // with the Engine 4 zone-feed endpoint. Never breaks the cycle.
-  if (engine18ZoneReadDraft?.zone) {
-    try {
-      const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
-      const done = finishZoneRead(engine18ZoneReadDraft, { engine3V7: patchedConfluence.context?.reaction?.engine3V7 || null, engine22WaveStrategy, nowMs });
-      patchedConfluence.context.liquidity = { ...(patchedConfluence.context.liquidity || {}), engine18ZoneRead: done };
-      if (done.visitId) {
-        const dir = zoneFeedDir(process.env);
-        const map = readVisitMap(dir);
-        map[done.zone.id] = { visitId: done.visitId, e18VisitId: done.engine18Visit?.id ?? null, atMs: nowMs };
-        writeVisitMap(dir, map);
-      }
-    } catch (err) {
-      console.error("[E18 ZONE READ FINISH ERROR]", err?.message || err);
-    }
-  }
-
   // Engine 4 v8 (owner Dec 2): independent volume participation, BUYERS / SELLERS / NONE.
   // Same Engine 26 zone + visit rule as Engine 3 v7, own state file; NEVER reads Engine 3's
   // direction. Published at confluence.context.volume.engine4V8. The v7 LIVE switch below
@@ -9081,6 +9063,25 @@ patchedConfluence.context.reaction.paperScalpReaction =
       console.error("[E4 V8 ERROR]", err);
     }
   }
+
+  // Engine 18 zone read, part 2: attach the Engine 26 visitId (Engine 4 v8 tracks visits with the same Engine 26 zone + v7 visit rule; Engine 3 v7 output is not read) and the Engine 22 A++ upgrade; share the visitId
+  // with the Engine 4 zone-feed endpoint. Never breaks the cycle.
+  if (engine18ZoneReadDraft?.zone) {
+    try {
+      const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+      const done = finishZoneRead(engine18ZoneReadDraft, { engine4V8: patchedConfluence.context?.volume?.engine4V8 || null, engine22WaveStrategy, nowMs });
+      patchedConfluence.context.liquidity = { ...(patchedConfluence.context.liquidity || {}), engine18ZoneRead: done };
+      if (done.visitId) {
+        const dir = zoneFeedDir(process.env);
+        const map = readVisitMap(dir);
+        map[done.zone.id] = { visitId: done.visitId, e18VisitId: done.engine18Visit?.id ?? null, atMs: nowMs };
+        writeVisitMap(dir, map);
+      }
+    } catch (err) {
+      console.error("[E18 ZONE READ FINISH ERROR]", err?.message || err);
+    }
+  }
+
 
   // Engine 3 v7 LIVE switch (owner Dec 2): ENGINE3_V7_LIVE_ENABLED, default OFF.
   // OFF: this block does nothing and publishes nothing. ON: builds the v7 live

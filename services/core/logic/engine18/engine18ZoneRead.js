@@ -7,7 +7,7 @@
 //      env is present; deduped by eventId).
 // The snapshot job (child process) reads latest.json with a ~2 min staleness check and publishes
 // `confluence.context.liquidity.engine18ZoneRead` (engine18.zoneRead.v1, Engine 3's shape) for the zone in process,
-// then attaches the Engine 26 / v7 visitId and Engine 22 A++ after Engine 3 v7 runs, and writes visit-map.json so
+// then attaches the Engine 26 visitId (same rule as Engine 3 v7, via Engine 4 v8) and Engine 22 A++, and writes visit-map.json so
 // GET /api/v1/engine18/zone-feed (Engine 4) carries the same visitId.
 // Confirmation only: Engine 18 never places trades; Engine 6 keeps permission. Failures are logged and swallowed.
 // No lookahead: every time is a completed-bar close <= the feed's asOf; A++ uses only Engine 22 wave ends with a real
@@ -129,12 +129,14 @@ export function toZoneRead(file,{nowMs=Date.now(),price=null,engine3Zone=null,ma
 }
 
 // After Engine 3 v7 runs: attach its visitId (same Engine 26 zone) and the Engine 22 A++ upgrade.
-export function finishZoneRead(zr,{engine3V7=null,engine22WaveStrategy=null,nowMs=Date.now()}={}){
+// visitId: Engine 4 v8 tracks visits with the same Engine 26 zone and the Engine 3 v7 visit rule (trackVisit), so its
+// visitId is the one Engine 3 v7 and Engine 26 use. Engine 3 v7's own output is never read here (v7 consumer guard).
+export function finishZoneRead(zr,{engine4V8=null,engine22WaveStrategy=null,nowMs=Date.now()}={}){
  if(!zr||!zr.zone)return zr;
  const out={...zr};
- const v=engine3V7?.visit;const ez=engine3V7?.location?.zone;
- if(v?.visitId&&ez&&Math.abs(ez.low-zr.zone.low)<=0.5&&Math.abs(ez.high-zr.zone.high)<=0.5){out.visitId=v.visitId;out.visitIdSource='ENGINE3_V7_ENGINE26'}
- else out.visitIdSource=ez?'ENGINE3_V7_DIFFERENT_ZONE':'ENGINE3_V7_NOT_AVAILABLE';
+ const ez=engine4V8?.zone;
+ if(engine4V8?.visitId&&ez&&Math.abs(ez.low-zr.zone.low)<=0.5&&Math.abs(ez.high-zr.zone.high)<=0.5){out.visitId=engine4V8.visitId;out.visitIdSource='ENGINE26_VISIT_RULE_VIA_ENGINE4_V8'}
+ else out.visitIdSource=ez?'ENGINE26_DIFFERENT_ZONE':'ENGINE26_VISIT_NOT_AVAILABLE';
  if(out.siren&&out.siren.stage==='GO'){
   const a=aPlusPlus(out,{engine22WaveStrategy,nowMs});out.siren={...out.siren,e22:a.e22};
   if(a.ok){out.siren.kind=`APLUSPLUS_${out.siren.side}`;out.siren.aPlusPlus=true;out.vote={...out.vote,stage:'APLUSPLUS'}}

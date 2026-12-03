@@ -40,22 +40,22 @@ test('zoneRead: Engine 3 shape, fails closed when stale', ()=>{
  assert.equal(toZoneRead(null,{nowMs:T0}).health.reason,'NO_ZONE_FEED');
 });
 
-test('finishZoneRead: attaches the v7 visitId for the same zone; A++ only with a published Submicro wave end at the zone', ()=>{
+test('finishZoneRead: attaches the Engine 26 visitId for the same zone; A++ only with a published Submicro wave end at the zone', ()=>{
  const zr=toZoneRead(zoneFeedFile(resp),{nowMs:T0+30000,price:7357});
- const e3={visit:{visitId:'ES-NEG|2026-12-03T14:40:00.000Z'},location:{zone:{low:7325.25,high:7378.75}}};
+ const e3={visitId:'ES-NEG|2026-12-03T14:40:00.000Z',zone:{low:7325.25,high:7378.75}};
  const wave=(pub,price=7318)=>({currentWavelength:{ownerNov29LowerDegree:{submicro:{stage:'W4_ABC',activeWave:'C',direction:'UP',
   w4BHigh:{price,...(pub?{publishFromUtc:new Date(pub).toISOString()}:{})}}}}});
- const noE22=finishZoneRead(zr,{engine3V7:e3,nowMs:T0+30000});
+ const noE22=finishZoneRead(zr,{engine4V8:e3,nowMs:T0+30000});
  assert.equal(noE22.visitId,'ES-NEG|2026-12-03T14:40:00.000Z');assert.equal(noE22.siren.kind,'SIREN_GO_LONG');
- const unpublished=finishZoneRead(zr,{engine3V7:e3,engine22WaveStrategy:wave(null),nowMs:T0+30000});
+ const unpublished=finishZoneRead(zr,{engine4V8:e3,engine22WaveStrategy:wave(null),nowMs:T0+30000});
  assert.notEqual(unpublished.siren.kind,'APLUSPLUS_LONG');
- const late=finishZoneRead(zr,{engine3V7:e3,engine22WaveStrategy:wave(T0+60000),nowMs:T0+120000});
+ const late=finishZoneRead(zr,{engine4V8:e3,engine22WaveStrategy:wave(T0+60000),nowMs:T0+120000});
  assert.notEqual(late.siren.kind,'APLUSPLUS_LONG');
- const ok=finishZoneRead(zr,{engine3V7:e3,engine22WaveStrategy:wave(T0-900000),nowMs:T0+30000});
+ const ok=finishZoneRead(zr,{engine4V8:e3,engine22WaveStrategy:wave(T0-900000),nowMs:T0+30000});
  assert.equal(ok.siren.kind,'APLUSPLUS_LONG');assert.equal(ok.siren.e22.publishedAtMs,T0-900000);
- const far=finishZoneRead(zr,{engine3V7:e3,engine22WaveStrategy:wave(T0-900000,7500),nowMs:T0+30000});
+ const far=finishZoneRead(zr,{engine4V8:e3,engine22WaveStrategy:wave(T0-900000,7500),nowMs:T0+30000});
  assert.notEqual(far.siren.kind,'APLUSPLUS_LONG');
- const other=finishZoneRead(zr,{engine3V7:{visit:{visitId:'x'},location:{zone:{low:7000,high:7040}}},nowMs:T0});
+ const other=finishZoneRead(zr,{engine4V8:{visitId:'x',zone:{low:7000,high:7040}},nowMs:T0});
  assert.equal(other.visitId,null);
 });
 
