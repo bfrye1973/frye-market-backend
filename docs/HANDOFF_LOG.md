@@ -464,3 +464,11 @@ Newest at the bottom. One short entry per work session.
 - Opened the Engine 4 v8 PR from the Engine 4 Lead's patch (claude.ai Project doc claude/ENGINE4_V8_PR.md), adapted to #539: v8's location/visit now pass bars10m + the prior visit like runEngine3V7, so Engine 4 uses the same approach-side buffer and per-visit buffer side as v7 (new test). engine4V8 added to the engine3-v7-shadow CI workflow.
 - Zone Lab traced Dec 2 16:50 miss (#446 comment 7369432488): v7 R1 called LONG 16:52/16:55 at the C low, then cancelled at 16:58 (anchor break, rule 20). Fixes proposed, waiting on the owner.
 - Next: Sentinel on the v8 SHA; owner "merge ###". Zone Lab tracing the Dec 3 overnight short (owner: why no SHORT after the 7,350 midline break).
+
+## 2026-12-03 — Atlas: Engine 26 rewrite plan written
+- New `docs/engines/ENGINE26.md`, owner-approved Dec 3:
+  - 26A = small location alarm (no direction).
+  - 26B = one pure geometry calculator, called by Engine 6 (room-to-target check) and by Engine 9 (official plan from the real market fill).
+- Engine 9 no longer computes levels. Start from PR #507.
+- Handed to the new Claude Engine 26 Manager.
+- Open owner decisions: duplicate/overlapping zones, wick close rule, Dec 13 roll.
