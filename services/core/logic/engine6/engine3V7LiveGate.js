@@ -8,8 +8,9 @@
 //            - v7 entryOk = yes
 //            - v7 held the direction 2 or more cycles
 //            - price is inside the zone or its near-zone buffer, max(15% of width, 2 pts) (v7 location, v7/zoneBuffer.js)
-//            - Engine 4 confirms: relative volume >= 1.0 on 2 consecutive completed
-//              5m bars, both moving in v7's direction (Engine 4 v2 participation read)
+//            - Engine 4 v8 confirms on its own volume read (never v7's direction): BUYERS
+//              for LONG / SELLERS for SHORT, two distinct completed 5m bars, same visitId
+//              (engine4Source "v8"; the old v2 rerun is only "v2_stand_in")
 //            - Engine 26 still authorizes Engine 3 (v7 location.engine26Authorized; Sentinel
 //              #515 7360707037, drop 1)
 //            - the Engine 26 candidate is a Strategy 1 v2 identity: setupClass and
