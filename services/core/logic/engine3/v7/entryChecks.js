@@ -133,7 +133,7 @@ export function checkEntry({
   const S = D === "SHORT", mid = g.midline, p = Number.isFinite(price) ? price : null;
 
   if (p === null) block("NO_PRICE", null, "no as-of price");
-  if (p !== null && !location.priceInZoneOrBand) block("PRICE_OUTSIDE_ZONE_AND_BAND", 2, "price outside the zone and its 15% band");
+  if (p !== null && !location.priceInZoneOrBand) block("PRICE_OUTSIDE_ZONE_AND_BAND", 2, "price outside the zone and its near-zone buffer (15%, min 2 pts)");
   // Rule 19 fast flip is the one allowed exception (published honestly as heldCycles=1, fastFlip=true).
   if ((decision.heldCycles ?? 0) < config.decision.holdCycles && !decision.fastFlip) block("HELD_LESS_THAN_2_CYCLES", 12, "call not held 2 cycles yet");
 

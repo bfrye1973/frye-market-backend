@@ -7,15 +7,20 @@
 //   RESEARCH      = research parameter, not an owner rule (tunable)
 //   INHERITED_389 = PR #389 research defaults, carried unchanged
 
+import { ZONE_BUFFER_PCT_OF_WIDTH, ZONE_BUFFER_MIN_POINTS } from "../v7/zoneBuffer.js";
+
 export const ENGINE3_SHADOW_VERSION = "engine3.shadow.b1.v1";
 
 export const ENGINE3_SHADOW_CONFIG = Object.freeze({
   version: ENGINE3_SHADOW_VERSION,
 
   zone: Object.freeze({
-    // OWNER_LOCKED (Nov 30, #446): 15% of zone width, approach side only,
+    // OWNER_LOCKED (Nov 30, #446; 2-pt minimum Dec 2 22:05 AZ, rules doc §8):
+    // buffer = max(15% of zone width, 2.0 pts), approach side only,
     // touch/interaction only. Never moves stops/targets, never allows a chase.
-    approachTolerancePctOfWidth: 0.15,
+    // Computed only by zoneBufferPoints() in ../v7/zoneBuffer.js.
+    approachTolerancePctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,  // 0.15
+    approachToleranceMinPoints: ZONE_BUFFER_MIN_POINTS,     // 2.0
     // RESEARCH: midline band = midline ± 15% of width (same as Zone Lab A1).
     midlineBandPctOfWidth: 0.15,
   }),

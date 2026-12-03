@@ -1,18 +1,19 @@
 // Engine 3 v7 — Part 1: LOCATION (spec §2.1, rule 1). Pure, never throws.
 //
 // Reads the Engine 26 location alarm: is price in the owner zone or within the
-// 15% band of its width on the side price is on? A wick of the last COMPLETED
+// near-zone buffer, max(15% of width, 2.0 pts) (zoneBuffer.js), on the side price is on? A wick of the last COMPLETED
 // 10m bar counts (never the forming bar). Engine 3 never picks its own zone.
 //
 // Two sources behind one interface:
 //   ENGINE26_ALARM_V2   candidate.locationAlarm from the Engine 26 rebuild (#506 /
 //                       PR #507, flag ENGINE26_LOCATION_ALARM_V2). Used when present.
 //   ADAPTER_CANDIDATE   until #506 is live: the current Engine 26 candidate zone
-//                       plus the same 15% band + 10m wick rule, computed here.
+//                       plus the same buffer + 10m wick rule, computed here.
 // Engine 18 levels are LOCATION CONTEXT ONLY (spec §3); never Engine 3 evidence.
 // No network, no disk.
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
+import { zoneBufferPoints } from "./zoneBuffer.js";
 
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const round = (x) => (x === null ? null : Math.round(x * 1e6) / 1e6);
@@ -28,7 +29,8 @@ export function zoneGeometry(raw, config = ENGINE3_V7_CONFIG) {
   return {
     zoneId: raw.zoneId ?? raw.id ?? null,
     low, high, midline, width: round(width),
-    band: round(width * config.location.bandPctOfWidth),
+    // Owner §8: max(15% of width, 2.0 pts); applied only on the side price is on (never inside the zone).
+    band: round(zoneBufferPoints(width, config.location.bandPctOfWidth, config.location.bandMinPoints)),
     midlineHalfBand: round(width * config.location.midlineBandPctOfWidth),
     key: `${low}|${high}`,
   };
