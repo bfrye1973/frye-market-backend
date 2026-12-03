@@ -46,6 +46,8 @@ import { buildEngine22WorkingWaveNodesV1 } from "./buildEngine22WorkingWaveNodes
 import { buildCurrentWavelength } from "./buildCurrentWavelength.js";
 import { applyOwnerPriceTouchesV1 } from "./applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1, defaultTransitionStorePath} from "../transition/evaluateOwnerTransitionsV1.js";
+import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
+import {contractGuardV1, ownerLayerInputsV1, markContractGuardV1, applyContractRollDisplayV1} from "../roll/contractRollV1.js";
 import {dispatchTransitionAlertsV1} from "../transition/transitionAlertsV1.js";
 import { buildSevenDegreeInvalidationsV1 } from "./buildSevenDegreeInvalidationsV1.js";
 import { buildHigherDegreeBearishProtectionV1 } from "./buildHigherDegreeBearishProtectionV1.js";
@@ -1973,12 +1975,28 @@ export function buildEngine22WaveStrategy(input = {}) {
   // permission, lifecycle, execution and replay. ES quote and existing 10m
   // candles are the only observations used by this read-only display packet.
   if (context.marketType === "FUTURES" && context.symbol === "ES") {
+    // Contract roll ESZ6 -> ESH7: owner levels are never compared with bars (or the quote) of another
+    // contract. On CONTRACT_MISMATCH the touch and kill-rule layers get no observations (stored touches and
+    // kills stay; nothing new fires) and the cards carry contractGuard. When the contracts match (every
+    // evaluation before the roll) the inputs below are exactly the previous ones.
+    let rollAnchors = null, contractGuard = null;
+    // Same default as the transition layer (Date.now() when the snapshot gives no evaluation time).
+    const rollEvaluationMs = Number.isFinite(context.evaluationTimeMs) ? context.evaluationTimeMs : Date.now();
+    try {
+      // input.ownerAnchors / input.nowMs / input.env: test hooks only (the snapshot passes none of them).
+      rollAnchors = input?.ownerAnchors ?? getOwnerAnchors();
+      contractGuard = contractGuardV1({ownerAnchors:rollAnchors, evaluationTimeMs:rollEvaluationMs, nowMs:input?.nowMs ?? Date.now(), env:input?.env ?? process.env});
+    } catch (error) {
+      contractGuard = {status:"CONTRACT_MISMATCH", barContract:null, anchorContract:null, reason:`GUARD_ERROR: ${error?.message || error}`, touches:"PAUSED", killRules:"PAUSED"};
+    }
+    const ownerIn = ownerLayerInputsV1({guard:contractGuard, barsByTf:context.barsByTf ?? {}, currentPrice:context.currentPrice,
+      previousOwnerWavelength:context.previousOwnerWavelength ?? null});
     currentWavelength = applyOwnerPriceTouchesV1({
       currentWavelength,
-      previousWavelength:context.previousOwnerWavelength ?? null,
-      currentPrice:context.currentPrice,
-      bars10m:context.barsByTf?.["10m"] ?? [],
-      bars1d:context.barsByTf?.["1d"] ?? context.barsByTf?.["1D"] ?? [],
+      previousWavelength:ownerIn.previousOwnerWavelength,
+      currentPrice:ownerIn.currentPrice,
+      bars10m:ownerIn.bars10m,
+      bars1d:ownerIn.bars1d,
       evaluationTimeMs:context.evaluationTimeMs,
       storePath:context.ownerPriceTouchStorePath ?? null,
     });
@@ -1987,11 +2005,16 @@ export function buildEngine22WaveStrategy(input = {}) {
     const transitionStorePath = defaultTransitionStorePath(context.ownerPriceTouchStorePath);
     currentWavelength = applyOwnerTransitionsV1({
       currentWavelength,
-      bars10m:context.barsByTf?.["10m"] ?? [],
-      bars5m:context.barsByTf?.["5m"] ?? [], // A14 W3-end test (a) on 5m bars when present
+      bars10m:ownerIn.bars10m,
+      bars5m:ownerIn.bars5m, // A14 W3-end test (a) on 5m bars when present
       evaluationTimeMs:context.evaluationTimeMs,
       storePath:transitionStorePath,
     });
+    // Roll: guard flags (only on a mismatch) and the Micro/Submicro display translation (only from the
+    // display switch on; OFF until the owner approves). Before the switch both return the input unchanged.
+    currentWavelength = markContractGuardV1(currentWavelength, contractGuard);
+    if (rollAnchors) currentWavelength = applyContractRollDisplayV1({currentWavelength, ownerAnchors:rollAnchors,
+      evaluationTimeMs:rollEvaluationMs, guard:contractGuard});
     // Pushover: flag ENGINE22_TRANSITION_ALERTS_ENABLED (default off), live evaluations only,
     // one alert per transition id. Fire-and-forget; the snapshot never waits on it.
     if (currentWavelength?.ownerTransitions?.transitions?.length) {
