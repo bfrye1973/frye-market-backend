@@ -493,3 +493,8 @@ Newest at the bottom. One short entry per work session.
 - Waits on: reviewer + Sentinel on the exact SHA; owner decisions (wick rule, overlaps); owner OK to merge and to flip the flag. Close #507 when this replaces it.
 - Reviewer (ChatGPT Engine 26A manager) on 74983b0: one blocker, fixed in 8e212c4. A same-bar overlap now leaves the legacy single-zone fields unresolved (fail closed), and no synthetic zone is created. Tests 20/20. Reviewer recommends turning the wick-close rule ON; that waits on the owner.
 - Found while rebasing: main cannot boot after #553 (duplicate `buildParticipationV8`, Render deploy `update_failed`, production still on #552). One-line fix in PR #558; it needs the owner's OK before merging. #554 must not deploy before #558.
+
+### 2026-12-03 (pm) — Engine 18: zone feed live + shadow midline-rejection siren
+- Live: zone feed + two-stage siren (#556 worker, #557 main, #278 chart); Pushover on. Main had been crash-looping since #552/#553 (fixed by #558/#559).
+- Owner case at 10:50 (NEG 7420.25-7445.25): siren silent (no sweep), map missed the 7432.75 seller wall, no exit alert. Built in shadow: midline-rejection siren, ZONE_EXIT, absorption wall line, midlineFirst for Engine 22 (#560 worker, main push labels in this PR).
+- Next: replay more midline visits; Engines 3/4 start shadow logging; 18D final check on #415 (resting size / HUGE); Dec 13 roll prep.
