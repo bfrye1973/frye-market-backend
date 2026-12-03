@@ -5,7 +5,7 @@
 //   forming 1m bar present -> price must lie in the high/low of the forming bar and the completed
 //     1m bars of the last 2 min, +/- input.priceRangeTolerancePoints (1.0);
 //   else last completed 1m close (<= 2 min) -> within input.priceMismatchMaxPoints (10.0);
-//   else no check (priceNotes PRICE_FEED_UNCHECKED, price kept).
+//   else no check (priceNotes PRICE_FEED_UNCHECKED, price kept; the Engine 6 v7 gate blocks).
 // Failed check: v7 uses the 1m close, warns PRICE_FEED_MISMATCH; never starts or keeps a visit;
 // the Engine 6 v7 live gate blocks (ENGINE3_V7_PRICE_FEED_MISMATCH).
 import test from "node:test";
@@ -68,6 +68,33 @@ test("a +70 pt price is rejected with a forming bar: forming 1m close used, PRIC
   assert.equal(r.output.zoneLab.scoreable, false);
 });
 
+test("Sentinel #546 repro: forming high 7091 (one bad print), all else 7020, price 7090 -> MISMATCH, 1m close used", () => {
+  const b1 = closes(T, Array(20).fill(7020));
+  b1.push(bar(T + 20 * M, 7020, 7091, 7019.75, 7020));
+  const now = T + 20 * M + 20000;
+  const r = run({ bars1m: b1, currentPrice: 7090, now });
+  assert.deepEqual(r.output.warnings, ["PRICE_FEED_MISMATCH"]);
+  assert.equal(r.output.location.price, 7020);
+  assert.equal(r.output.location.priceFeedMismatch.rule, "FAR_FROM_FORMING_1M_CLOSE");
+  assert.equal(r.output.location.priceFeedMismatch.diffPts, 70);
+});
+
+test("an invalid forming bar is ignored (high < low, close outside high/low, non-finite): the completed-close rule applies", () => {
+  const base = closes(T, Array(20).fill(7020));
+  const now = T + 20 * M + 20000;
+  const bads = [
+    bar(T + 20 * M, 7090, 7080, 7095),          // high < low
+    bar(T + 20 * M, 7090, 7021, 7019),          // close above high
+    { ...bar(T + 20 * M, 7090), high: "x" },    // non-finite high
+  ];
+  for (const fb of bads) {
+    const r = run({ bars1m: [...base, fb], currentPrice: 7090, now });
+    assert.equal(r.output.location.priceSource, "LAST_COMPLETED_1M_CLOSE", JSON.stringify(fb));
+    assert.equal(r.output.location.price, 7020);
+    assert.equal(r.output.location.priceFeedMismatch.rule, "FAR_FROM_LAST_COMPLETED_1M_CLOSE");
+  }
+});
+
 test("no forming bar: +70 vs the fresh completed 1m close is rejected; a 6-pt gap (<= 10) is accepted", () => {
   const b1 = closes(T, Array(20).fill(7020));
   const now = T + 20 * M + 15000; // bar 19 completed 15 s ago, bar 20 not in the data
@@ -85,7 +112,7 @@ test("no forming bar: +70 vs the fresh completed 1m close is rejected; a 6-pt ga
   assert.equal(run({ bars1m: b1, currentPrice: 7030.25, now }).output.location.priceSource, "LAST_COMPLETED_1M_CLOSE");
 });
 
-test("stale 1m bars (> 2 min): no substitution, PRICE_FEED_UNCHECKED note, not a scoring blocker", () => {
+test("stale 1m bars (> 2 min): no substitution, PRICE_FEED_UNCHECKED note (not a v7 warning; gate blocks, see below)", () => {
   const b1 = closes(T, Array(20).fill(7020));
   const now = T + 20 * M + 3 * M;
   const r = run({ bars1m: b1, currentPrice: 7090, now });
@@ -171,6 +198,19 @@ test("Engine 6 v7 live gate blocks with ENGINE3_V7_PRICE_FEED_MISMATCH when the 
   // The detail field alone also blocks.
   const detail = { ...a.rec, location: { ...a.rec.location, priceFeedMismatch: { rule: "OUTSIDE_FORMING_1M_RANGE" } } };
   assert.deepEqual(eval_(detail).blockers, ["ENGINE3_V7_PRICE_FEED_MISMATCH"]);
-  // An UNCHECKED note does not block.
-  assert.equal(eval_({ ...a.rec, priceNotes: ["PRICE_FEED_UNCHECKED"] }).approved, true);
+  // An UNCHECKED note blocks too (Sentinel #546).
+  const unchecked = eval_({ ...a.rec, priceNotes: ["PRICE_FEED_UNCHECKED"] });
+  assert.equal(unchecked.approved, false);
+  assert.deepEqual(unchecked.blockers, ["ENGINE3_V7_PRICE_FEED_UNCHECKED"]);
+});
+
+test("Sentinel #546 repro: no 1m bars, price 7090 -> v7 keeps it UNCHECKED and the gate blocks", () => {
+  const a = approvedRecord();
+  const r = run({ bars1m: [], currentPrice: 7090, now: a.now });
+  assert.deepEqual(r.output.priceNotes, ["PRICE_FEED_UNCHECKED"]);
+  assert.deepEqual(r.output.warnings, [], "health / scoring unchanged");
+  const rec = { ...a.rec, priceNotes: r.output.priceNotes };
+  const g = evaluateEngine3V7LiveGate({ v7: rec, engine4Confirm: a.e4, engine26LocationCandidate: CAND, evaluationTimeMs: a.now });
+  assert.equal(g.approved, false);
+  assert.ok(g.blockers.includes("ENGINE3_V7_PRICE_FEED_UNCHECKED"));
 });

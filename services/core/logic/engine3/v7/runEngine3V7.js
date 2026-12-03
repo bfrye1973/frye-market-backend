@@ -77,8 +77,9 @@ export function aggregate10m(bars5m) {
 // the last completed 1m close (<= priceMaxAgeMs old); a passed-in fallback (the
 // last completed 10m close) only if it is just as fresh. Else UNAVAILABLE.
 // Feed check (Dec 3 2026 incident, Sentinel #543) on the snapshot price:
-//   forming 1m bar present -> price must be inside the high/low of the forming bar and the
-//     completed 1m bars of the last maxAgeMs, +/- rangeTol (a real fast move stays inside it);
+//   valid forming 1m bar present -> price must be inside the high/low of the forming bar and the
+//     completed 1m bars of the last maxAgeMs, +/- rangeTol (a real fast move stays inside it),
+//     AND within maxDiff of the forming close;
 //   else fresh completed 1m close (<= maxAgeMs) -> within maxDiff of that close;
 //   else -> no check (`unchecked`, warning PRICE_FEED_UNCHECKED, price kept).
 // A failed check: the 1m close (forming, else completed) is used and `mismatch` is set
@@ -89,7 +90,9 @@ function asOfPrice(currentPrice, rawBars1m, now, fallback = null, maxAgeMs = 2 *
   let forming = null;
   for (const b of raw) {
     const s = toStartMs(b), h = toNum(b?.high), l = toNum(b?.low), c = toNum(b?.close);
-    if (s !== null && c !== null && s <= now && now < s + MIN && (!forming || s > forming.s)) forming = { s, c, h: h ?? c, l: l ?? c };
+    // Sentinel #546: an invalid forming bar (non-finite, high < low, close outside high/low) is ignored.
+    if (s === null || c === null || h === null || l === null || h < l || c > h || c < l) continue;
+    if (s <= now && now < s + MIN && (!forming || s > forming.s)) forming = { s, c, h, l };
   }
   const recent = completedBars(raw, MIN, now, 5).filter((b) => now - b.closeTimeMs <= maxAgeMs);
   const freshDone = recent.at(-1) ?? null;
@@ -98,10 +101,13 @@ function asOfPrice(currentPrice, rawBars1m, now, fallback = null, maxAgeMs = 2 *
     const r2 = (x) => Math.round(x * 100) / 100;
     if (forming) {
       const lo = Math.min(forming.l, ...recent.map((b) => b.low)), hi = Math.max(forming.h, ...recent.map((b) => b.high));
-      if (p >= lo - tol && p <= hi + tol) return { price: p, source: "CURRENT_PRICE", feedCheck: "IN_FORMING_1M_RANGE" };
+      const inRange = p >= lo - tol && p <= hi + tol;
+      // Sentinel #546: inside the range is not enough (one bad print can stretch it); also within maxDiff of the forming close.
+      const nearClose = Math.abs(p - forming.c) <= maxDiff;
+      if (inRange && nearClose) return { price: p, source: "CURRENT_PRICE", feedCheck: "IN_FORMING_1M_RANGE" };
       return { price: forming.c, source: "FORMING_1M_CLOSE_AS_OF",
-        mismatch: { rule: "OUTSIDE_FORMING_1M_RANGE", rejectedPrice: p, rangeLow: lo, rangeHigh: hi, tolerancePts: tol,
-          diffPts: r2(p > hi ? p - hi : p - lo), usedPrice: forming.c } };
+        mismatch: { rule: inRange ? "FAR_FROM_FORMING_1M_CLOSE" : "OUTSIDE_FORMING_1M_RANGE", rejectedPrice: p, rangeLow: lo, rangeHigh: hi, tolerancePts: tol,
+          formingClose: forming.c, maxPts: maxDiff, diffPts: r2(inRange ? p - forming.c : p > hi ? p - hi : p - lo), usedPrice: forming.c } };
     }
     if (freshDone) {
       if (Math.abs(p - freshDone.close) <= maxDiff) return { price: p, source: "CURRENT_PRICE", feedCheck: "NEAR_LAST_COMPLETED_1M_CLOSE" };
@@ -182,7 +188,7 @@ function core(args) {
   const missing = [!engine22.available && "Engine 22 unavailable", !engine18.available && "Engine 18 unavailable"].filter(Boolean);
   if (missing.length) reason += ` [price only: ${missing.join(", ")}]`;
   const warnings = [...(price === null ? ["NO_AS_OF_PRICE"] : []), ...(asOf.mismatch ? ["PRICE_FEED_MISMATCH"] : [])];
-  // Informational (not a scoring or gate blocker): the snapshot price could not be checked, no fresh 1m bar.
+  // Not a v7 warning (scoring/health unchanged), but the Engine 6 v7 live gate blocks on it (Sentinel #546).
   const priceNotes = asOf.unchecked ? ["PRICE_FEED_UNCHECKED"] : [];
 
   const output = {

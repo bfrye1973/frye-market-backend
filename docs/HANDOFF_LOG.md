@@ -471,3 +471,4 @@ Newest at the bottom. One short entry per work session.
 - Tests: new `engine3V7PriceFeedGuard.test.js` 10/10; v7 CI set 226/226 unchanged; all v7/live-gate suites 152/152.
 - Owner locked: roll to March Sun Dec 13 16:00 Phoenix (`ES_CONTRACT_OVERRIDE=ESH7`).
 - Waits on: Sentinel on the exact SHA; owner OK to merge.
+- Sentinel #546 fixes: invalid forming 1m bar ignored; inside the forming range the price must also be within 10.0 pts of the forming close (one bad print can no longer widen it); Engine 6 v7 gate also blocks on `PRICE_FEED_UNCHECKED` (`ENGINE3_V7_PRICE_FEED_UNCHECKED`), still not a v7 warning. Guard tests 13/13, v7 CI set 226/226, v7/live-gate suites 155/155.
