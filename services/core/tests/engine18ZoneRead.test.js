@@ -94,3 +94,14 @@ test('pickZone prefers the zone price is inside', ()=>{
  assert.equal(pickZone([a,b],{price:7010}).zoneId,'A');assert.equal(pickZone([a,b],{price:7090}).zoneId,'B');
  assert.equal(pickZone([a],{price:8000}),null);
 });
+
+test('push messages: midline-rejection path and ZONE_EXIT are labelled shadow; ZONE_EXIT is pushed', async ()=>{
+ const {sirenMessage,pushSirens}=await import('../logic/engine18/engine18ZoneRead.js');
+ const m=sirenMessage({type:'SIREN_GO_SHORT',zoneId:'NEG_7420.25_7445.25',level:'MIDLINE',price:7432.75,barCloseMs:Date.UTC(2026,11,3,18,0),path:'MIDLINE_REJECTION',shadow:true});
+ assert.match(m.title,/GO SHORT · midline rejection · shadow/);
+ const x=sirenMessage({type:'ZONE_EXIT',zoneId:'NEG_7420.25_7445.25',level:'BOTTOM',price:7420.25,exitPrice:7414,exitType:'REJECTED',barCloseMs:Date.UTC(2026,11,3,18,15),shadow:true});
+ assert.match(x.title,/ZONE EXIT \(rejected\) below · shadow/);
+ const calls=[];const r=await pushSirens([{type:'ZONE_EXIT',eventId:'a',zoneId:'Z',level:'BOTTOM',price:1,exitType:'THROUGH',barCloseMs:0},{type:'TOUCH',eventId:'b',barCloseMs:0}],
+  {env:{ENGINE18_SIREN_PUSH_ENABLED:'YES',PUSHOVER_TOKEN:'t',PUSHOVER_USER:'u'},fetchImpl:async(u,o)=>{calls.push(o);return {ok:true}}});
+ assert.equal(r.sent,1);assert.equal(calls.length,1);
+});
