@@ -177,10 +177,22 @@ test("P0: real protected HTTP bridge, Engine8 persisted fill, Engine10 OPEN/clos
     const app=express();
     app.use(express.json());
     app.use("/api/trading",tradingRouter);
+    // Synthetic live 1m ES bars (no licensed data): last CLOSED bar closes at 7683.50,
+    // deliberately different from the plan entry 7680 to prove the fill is the market price.
+    app.get("/api/v1/futures/ohlc",(req,res)=>{
+      const nowMin=Math.floor(Date.now()/60000)*60000;
+      res.json({ok:true,resolvedSymbol:"ESZ6",timeframe:"1m",bars:[
+        {time:(nowMin-120000)/1000,open:7681,high:7684,low:7680,close:7682.25},
+        {time:(nowMin-60000)/1000,open:7682.25,high:7685,low:7682,close:7683.5},
+        {time:nowMin/1000,open:7683.5,high:7690,low:7683,close:7689},
+      ]});
+    });
     server=await new Promise(resolve=>{
       const s=app.listen(0,"127.0.0.1",()=>resolve(s));
     });
     const base="http://127.0.0.1:"+server.address().port;
+    process.env.CORE_BASE_URL=base;
+    process.env.ES_CONTRACT_OVERRIDE="ESZ6";
     const response=await fetch(base+"/api/trading/paper/execute-canonical",{
       method:"POST",headers:{"content-type":"application/json"},body:"{}",
     });
@@ -233,6 +245,18 @@ test("P0: real protected HTTP bridge, Engine8 persisted fill, Engine10 OPEN/clos
     assert.equal(firstOrders[0].sourceSignal.candidateId,"CAND-A");
     assert.equal(firstOrders[0].qty,3);
     const opened=await journal.getTradeById(tradeId);
+    // Owner decision #425 (Dec 3): MARKET entry at the real price, never the plan price.
+    const orderA=durable.readPaperStore("paper-orders.json",[])[0];
+    assert.equal(orderA.orderType,"MARKET");
+    assert.equal(orderA.avgPrice,7683.5,"fill = close of the last CLOSED 1m bar (forming bar ignored)");
+    assert.equal(orderA.plannedEntryPrice,7680,"plan price kept for review");
+    assert.equal(orderA.marketEntry.entryDeviationPoints,3.5);
+    assert.equal(orderA.marketEntry.contract,"ESZ6");
+    assert.equal(orderA.marketEntry.stopDistancePointsFromFill,6.5,"stop level 7677 kept, distance recomputed from the fill");
+    assert.equal(orderA.marketEntry.riskDollarsAtFill,975,"6.5 pts x Engine 7 dollarsPerPoint (fixture 50) x 3");
+    assert.equal(opened.trade.entry.price,7683.5,"Journal entry price = real fill");
+    assert.equal(opened.trade.entry.orderType,"MARKET");
+    assert.equal(opened.trade.entry.plannedEntryPrice,7680,"Journal keeps the plan price for review");
     assert.equal(opened.trade.status,"OPEN");
     assert.equal(opened.trade.qty.originalQty,3);
     assert.equal(opened.trade.qty.remainingQty,3);

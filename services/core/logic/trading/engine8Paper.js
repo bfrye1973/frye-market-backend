@@ -3,6 +3,7 @@ import path from "path";
 import crypto from "crypto";
 import { readPaperStore, writePaperStore, withPaperInstructionLock } from "./engine8PaperDurableStore.js";
 import { fileURLToPath } from "url";
+import { fetchMarketFill, recheckFreshness } from "./engine8MarketPrice.js";
 import {
   createTradeJournalEntryFromEngine8Fill,
   applyEngine8ExecutionToJournal,
@@ -355,8 +356,24 @@ export async function executeTradeTicket(ticket) {
   const key = String(ticket?.idempotencyKey || "").trim();
   if (!key) return { ok: false, rejected: true, reason: "MISSING_IDEMPOTENCY_KEY" };
   // Serialize the shared JSON-ledger read/modify/write across ALL processes and keys.
+  // Owner decision (#425, Dec 3): futures entries are MARKET orders filled at the real
+  // market price. Read it before taking the write lock; it is re-checked for freshness
+  // inside the lock, right before the fill.
+  let marketFill = null;
+  if (isFuturesEntryTicket(ticket)) {
+    marketFill = await fetchMarketFill();
+  }
   return withPaperInstructionLock("__ENGINE8_PAPER_GLOBAL_WRITE__", () =>
-    withPaperInstructionLock(key, () => executeTradeTicketLocked(ticket)));
+    withPaperInstructionLock(key, () => executeTradeTicketLocked(ticket, marketFill)));
+}
+
+function isFuturesEntryTicket(ticket) {
+  const direction = normalizeDirection(ticket);
+  return (
+    normalizeAssetType(ticket) === "FUTURES" &&
+    normalizeIntent(ticket) === "ENTRY" &&
+    (direction === "LONG" || direction === "SHORT")
+  );
 }
 
 function testCrashAt(stage) {
@@ -365,7 +382,7 @@ function testCrashAt(stage) {
   }
 }
 
-async function executeTradeTicketLocked(ticket) {
+async function executeTradeTicketLocked(ticket, marketFillObservation = null) {
   const c = cfg();
 
   const idempotencyKey = String(ticket?.idempotencyKey || "").trim();
@@ -527,33 +544,91 @@ async function executeTradeTicketLocked(ticket) {
     };
   }
 
-const futuresEntryPrice =
+// The plan's entry price is kept for review only; it is never the fill.
+const plannedEntryPrice =
   assetType === "FUTURES" ? toNumberOrNull(ticket?.entry?.price) : null;
 
-if (
+const futuresMarketEntry =
   assetType === "FUTURES" &&
   intent === "ENTRY" &&
-  (direction === "LONG" || direction === "SHORT") &&
-  (futuresEntryPrice == null || futuresEntryPrice <= 0)
-) {
+  (direction === "LONG" || direction === "SHORT");
+
+let marketFill = null;
+
+if (futuresMarketEntry) {
+  // Fail closed and visibly: no fresh market price -> no fill, no fallback to the plan.
+  // Not written to the ledger, so the next cycle can retry once a fresh price exists.
+  marketFill = recheckFreshness(marketFillObservation);
+  if (!marketFill || marketFill.ok !== true) {
+    return {
+      ok: false,
+      rejected: true,
+      reason: marketFill?.reason || "MARKET_PRICE_UNAVAILABLE",
+      detail: marketFill?.detail ?? null,
+      message:
+        "PAPER market entry needs a fresh last-closed 1m ES price of the live contract; no fill was booked and the plan price is never used.",
+      plannedEntryPrice,
+      idempotencyKey,
+      symbol,
+      strategyId,
+    };
+  }
+}
+
+const fillPrice =
+  assetType === "OPTION"
+    ? option?.midPrice ?? null
+    : futuresMarketEntry
+      ? marketFill.price
+      : assetType === "FUTURES"
+        ? plannedEntryPrice
+        : intendedMid;
+
+if (assetType === "FUTURES" && (fillPrice == null || fillPrice <= 0)) {
   return {
     ok: false,
     rejected: true,
-    reason: "MISSING_FUTURES_ENTRY_PRICE",
-    message:
-      "ES futures paper entry requires entry.price so avgPrice is non-null.",
+    reason: "MISSING_FUTURES_FILL_PRICE",
     idempotencyKey,
     symbol,
     strategyId,
   };
 }
 
-const fillPrice =
-  assetType === "OPTION"
-    ? option?.midPrice ?? null
-    : assetType === "FUTURES"
-      ? futuresEntryPrice
-      : intendedMid;
+// Review metadata: plan vs real fill, and stop distance / risk recomputed from the fill.
+let marketEntry = null;
+if (futuresMarketEntry) {
+  const stopPrice = toNumberOrNull(ticket?.stop?.price);
+  const pointValue = toNumberOrNull(ticket?.engine7?.dollarsPerPoint ?? ticket?.engine7?.pointValue);
+  const stopDistancePoints =
+    stopPrice === null ? null : Math.abs(fillPrice - stopPrice);
+  const entryDeviationPoints =
+    plannedEntryPrice === null ? null : Math.round((fillPrice - plannedEntryPrice) * 100) / 100;
+  marketEntry = {
+    orderType: "MARKET",
+    requestedOrderType: orderType,
+    fillPrice,
+    plannedEntryPrice,
+    entryDeviationPoints,
+    stopPrice,
+    stopDistancePointsFromFill: stopDistancePoints,
+    riskDollarsAtFill:
+      stopDistancePoints === null || pointValue === null ? null : Math.round(stopDistancePoints * pointValue * qty * 100) / 100,
+    pointValue,
+    priceSource: marketFill.source,
+    contract: marketFill.contract,
+    barOpenTime: marketFill.barOpenTime,
+    barCloseTime: marketFill.barCloseTime,
+    priceObservedAt: marketFill.observedAt,
+    priceAgeSeconds: marketFill.ageSeconds,
+  };
+  if (entryDeviationPoints !== null && Math.abs(entryDeviationPoints) > 3) {
+    console.warn(JSON.stringify({
+      event: "ENGINE8_MARKET_FILL_DIFFERS_FROM_PLAN",
+      fillPrice, plannedEntryPrice, entryDeviationPoints, symbol, strategyId,
+    }));
+  }
+}
 
   testCrashAt("BEFORE_RESERVATION");
   // Reserve the instruction identity on durable storage before any fill records.
@@ -580,7 +655,7 @@ const fillPrice =
     assetType,
     action,
     side: String(side).toUpperCase(),
-    orderType,
+    orderType: marketEntry ? "MARKET" : orderType,
     timeInForce,
     qty,
     intendedMidpoint: intendedMid,
@@ -599,6 +674,9 @@ const fillPrice =
     filledQty: qty,
     avgPrice: fillPrice,
     filledAt,
+    plannedEntryPrice: marketEntry ? plannedEntryPrice : undefined,
+    fillPrice: marketEntry ? fillPrice : undefined,
+    marketEntry,
   };
 
   const orders = readJson(ORDERS_FILE, []);
@@ -627,7 +705,9 @@ const fillPrice =
     ourceSignal: ticket?.sourceSignal || null,
     option: assetType === "OPTION" ? option : null,
     signalEvent: ticket?.signalEvent || null,
-    status: "filled",    
+    status: "filled",
+    plannedEntryPrice: marketEntry ? plannedEntryPrice : undefined,
+    marketEntry,
   });
   writeJson(EXEC_FILE, executions);
   testCrashAt("AFTER_EXECUTION_RECORD");
@@ -640,6 +720,9 @@ const fillPrice =
     status: "filled",
     filledQty: qty,
     avgPrice: fillPrice,
+    fillPrice: marketEntry ? fillPrice : undefined,
+    plannedEntryPrice: marketEntry ? plannedEntryPrice : undefined,
+    marketEntry,
     idempotencyKey,
     paper: true,
     assetType: order.assetType,

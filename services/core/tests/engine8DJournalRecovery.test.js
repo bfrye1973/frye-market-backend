@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "engine8d-journal-retry-"));
 process.env.NODE_ENV = "test";
+process.env.ENGINE8_TEST_MARKET_FILL_PRICE = "6000"; // synthetic market price (test-only hook)
 process.env.ENGINE8_PAPER_DATA_DIR = dir;
 process.env.ENGINE8_PAPER_ONLY = "0";
 delete process.env.ENGINE8_KILL_SWITCH;
@@ -105,7 +106,19 @@ test("pending identity survives separate-process restart for Journal-only replay
 test("invalid quantity and price fail closed with no new simulated fills", async () => {
   const count=executions().length;
   assert.equal((await executeTradeTicket({...ticket("ZERO"),qty:0,contracts:0})).reason,"SIZE_ZERO_OR_MISSING_QTY");
-  assert.equal((await executeTradeTicket({...ticket("BAD-PRICE"),entry:{price:0}})).reason,"MISSING_FUTURES_ENTRY_PRICE");
+  // Market entries: a missing market price fails closed; the plan price is never a fallback.
+  const savedPrice=process.env.ENGINE8_TEST_MARKET_FILL_PRICE, savedBase=process.env.CORE_BASE_URL;
+  delete process.env.ENGINE8_TEST_MARKET_FILL_PRICE;
+  process.env.CORE_BASE_URL="http://127.0.0.1:9"; // nothing listens: OHLC unavailable
+  try {
+    const noPrice=await executeTradeTicket(ticket("NO-MARKET-PRICE"));
+    assert.equal(noPrice.reason,"MARKET_PRICE_UNAVAILABLE");
+    assert.equal(noPrice.plannedEntryPrice,6000);
+    assert.equal(ledger()["NO-MARKET-PRICE"],undefined,"not written to the ledger, so the next cycle can retry");
+  } finally {
+    process.env.ENGINE8_TEST_MARKET_FILL_PRICE=savedPrice;
+    if (savedBase===undefined) delete process.env.CORE_BASE_URL; else process.env.CORE_BASE_URL=savedBase;
+  }
   assert.equal((await executeTradeTicket({...ticket("FRACTIONAL"),qty:1.5,contracts:1.5})).reason,"SIZE_ZERO_OR_MISSING_QTY");
   assert.equal(executions().length,count);
 });
