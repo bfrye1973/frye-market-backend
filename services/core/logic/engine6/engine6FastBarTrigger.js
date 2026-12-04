@@ -152,6 +152,11 @@ export function startEngine6FastBarTrigger({
       env.REPLAY_MODE === "1" || env.ENGINE12_REPLAY_MODE === "1") {
     return {enabled:false,reason:"ES_FAST_BAR_SAFETY_ENV_NOT_VALID"};
   }
+  const v7Live = ["1","yes","true","on"].includes(String(env.ENGINE3_V7_LIVE_ENABLED??"").toLowerCase());
+  const v8Enabled = !["0","no","false","off"].includes(String(env.ENGINE4_V8_ENABLED??"").toLowerCase());
+  if (!v7Live || !v8Enabled) {
+    return {enabled:false,reason:"ES_FAST_BAR_E3V7_E4V8_AUTHORITY_NOT_ACTIVE"};
+  }
   const token = String(env.ENGINE_CRON_TOKEN ?? "");
   if (!token) return {enabled:false,reason:"ES_FAST_BAR_CRON_AUTH_MISSING"};
   const seconds = Math.min(30,Math.max(5,integer(env.ENGINE6_FAST_BAR_POLL_SECONDS,10)));
