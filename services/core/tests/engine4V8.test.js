@@ -256,3 +256,20 @@ test("owner Submicro card: (2) C down into the zone = sellers' move, buyers expe
   const bad = readWaveContext({ engine22WaveStrategy: { currentWavelength: { ownerNov29LowerDegree: { submicro: { ...submicro, ownerCountStatus: "INVALIDATED_CONFIRMED" } } } }, zone: Z, now: Date.now() });
   assert.equal(bad.available, false); assert.equal(bad.countHealth, "BROKEN_WAITING_FOR_OWNER");
 });
+
+import { readLiquidityContext } from "../logic/engine4/v8/liquidity.js";
+test("Engine 18 liquidity: sellers heading into a BIG midline defended by buyers = hard to break (context only)", () => {
+  const now = Date.parse("2026-12-04T03:00:00Z");
+  const Z = { low: 7325.25, high: 7364.25, midline: 7344.75, band: 5.85 };
+  const feed = { asOfMs: now - 30000, zones: [{ zone: { low: 7325.25, high: 7364.25, midline: 7344.75 }, sizeClass: "BIG", levels: {
+    TOP: { price: 7364.25, e4: { defendingSide: "SELLERS", status: "UNTESTED" } },
+    MIDLINE: { price: 7344.75, e4: { defendingSide: "BUYERS", status: "UNTESTED" }, vote: "UNDEFENDED" },
+    BOTTOM: { price: 7325.25, e4: { defendingSide: "BUYERS", status: "UNTESTED" } } } }] };
+  const l = readLiquidityContext({ feed, zone: Z, price: 7350, moveSide: "SELLERS", now });
+  assert.equal(l.available, true); assert.equal(l.sizeClass, "BIG");
+  assert.equal(l.ahead.level, "MIDLINE"); assert.equal(l.ahead.price, 7344.75);
+  assert.equal(l.tough, true); assert.match(l.summary, /hard for sellers to break/);
+  assert.equal(readLiquidityContext({ feed: { ...feed, zones: [{ ...feed.zones[0], sizeClass: "NORMAL" }] }, zone: Z, price: 7350, moveSide: "SELLERS", now }).tough, false);
+  assert.equal(readLiquidityContext({ feed: { ...feed, asOfMs: now - 10 * 60000 }, zone: Z, price: 7350, moveSide: "SELLERS", now }).reason, "ENGINE18_FEED_STALE");
+  assert.equal(readLiquidityContext({ feed: null, zone: Z, price: 7350, moveSide: "SELLERS", now }).available, false);
+});
