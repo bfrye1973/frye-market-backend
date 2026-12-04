@@ -1,0 +1,261 @@
+// Engine 3 v7 — SOURCE READERS for Engine 22 (R5 read-order structure). Moved here unchanged from decision.js
+// (normalizeEngine22Submicro) and fibSiren.js (normalizeEngine22Fib) so that only v7/context.js reads Engine 22.
+// decision.js / fibSiren.js re-export them for Engine 4 v8, Engine 18 and the tests (same behaviour).
+import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
+
+const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
+// decision.js helper (used by normalizeEngine22Submicro)
+const toMs = (x) => {
+  if (x === null || x === undefined || x === "") return null;
+  if (typeof x === "number") return x < 1e12 ? x * 1000 : x;
+  const p = Date.parse(String(x));
+  return Number.isFinite(p) ? p : null;
+};
+// fibSiren.js helper (used by normalizeEngine22Fib)
+const toMsF = (x) => (typeof x === "number" ? (x < 1e12 ? x * 1000 : x) : Number.isFinite(Date.parse(String(x ?? ""))) ? Date.parse(String(x)) : null);
+
+// ---- Engine 22 Submicro context (rule 13) ---------------------------------
+// Clean interface: pass `engine22Submicro` already normalized, or the in-process
+// `engine22WaveStrategy` (built earlier in the same snapshot cycle). No network.
+// Point in time: a wave end counts only from when Engine 22 published it
+// (scenario bHigh.confirmedAtUtc, or a publishFromUtc on the card; else the first
+// cycle v7 saw it, kept in `seen`), and only for engine22WaveEndMaxAgeMs.
+// R3 fix (Sentinel #536 finding 1): "first seen by v7" is NOT a publish time. A replay
+// fed a later card would see the wave end hours before Engine 22 published it. Such a
+// wave end is kept for display, flagged UNKNOWN_PUBLISH_TIME, and never raises a grade
+// or gives the A++ GO (neither does the C label / trend derived from it). Only an
+// explicit publish / known-at time <= the evaluation time does (`publishTimeKnown`).
+// Normalized input: waveEnd.publishedAtMs / knownAtMs / atMs is the caller's known-at
+// time (an as-of feed); `publishTimeKnown: false` on it marks it unknown.
+// A missing wave direction is UNKNOWN (never defaults to DOWN).
+// TODO(Engine 22 Manager): confirm this reading of the Submicro card
+// (currentWavelength.ownerNov29LowerDegree.submicro: stage/activeWave/direction,
+// scenarios.w4AbcBuilding.bHigh, A16 w4BHigh). Shapes change as the owner relabels waves;
+// anything unrecognised returns available=false and Engine 3 works on price alone.
+const dirWord = (x) => { const v = String(x ?? "").toUpperCase(); return v === "UP" || v === "DOWN" ? v : null; };
+export function normalizeEngine22Submicro({ engine22Submicro = null, engine22WaveStrategy = null, now = null, seen = null, config = ENGINE3_V7_CONFIG } = {}) {
+  const seenNext = seen && typeof seen === "object" ? { ...seen } : {};
+  const off = (reason) => ({ available: false, reason, phase: "UNKNOWN", wave: null, waveDirection: null, expectedNextDirection: null, waveEnd: null, trendDirection: null, gradeFromWaveEnd: false, flags: [], seen: seenNext });
+  // known: Engine 22 had published it by now; age: from the wave-end bar itself when
+  // the card gives its time (Sentinel N4), else from when it was published.
+  const fresh = (knownAt, ageFrom = knownAt) => knownAt !== null && knownAt <= now && Number.isFinite(ageFrom) && now - ageFrom <= config.decision.engine22WaveEndMaxAgeMs;
+  const azBarEnd = (dateAz, timeAz, barMs = 10 * 60000) => {
+    const t = /^\d{4}-\d{2}-\d{2}$/.test(String(dateAz ?? "")) && /^\d{1,2}:\d{2}/.test(String(timeAz ?? "")) ? Date.parse(`${dateAz}T${String(timeAz).padStart(5, "0").slice(0, 5)}:00-07:00`) : NaN;
+    return Number.isFinite(t) ? t + barMs : null;
+  };
+  try {
+    if (!Number.isFinite(now)) return off("NO_EVALUATION_TIME");
+    if (engine22Submicro && typeof engine22Submicro === "object") {
+      const asOf = toMs(engine22Submicro.asOfMs ?? engine22Submicro.asOf);
+      if (asOf === null || asOf > now) return off("ENGINE22_TIME_INVALID_OR_FUTURE");
+      if (now - asOf > config.decision.engine22MaxAgeMs) return off("ENGINE22_STALE");
+      const we = engine22Submicro.waveEnd;
+      const weAt = toMs(we?.publishedAtMs ?? we?.knownAtMs ?? we?.atMs ?? we?.at);
+      const weKnown = we?.publishTimeKnown !== false && weAt !== null;
+      const weOk = we && num(we.price) !== null && fresh(weAt);
+      return {
+        available: true, reason: "ENGINE22_SUBMICRO_CONTEXT", source: "NORMALIZED_INPUT",
+        phase: ["CORRECTION", "TREND"].includes(engine22Submicro.phase) ? engine22Submicro.phase : "UNKNOWN",
+        wave: engine22Submicro.wave ?? null,
+        waveDirection: dirWord(engine22Submicro.waveDirection),
+        expectedNextDirection: dirWord(engine22Submicro.expectedNextDirection),
+        waveEnd: weOk ? { price: num(we.price), wave: we.wave ?? null, atMs: weAt, publishTimeKnown: weKnown, knownAtSource: weKnown ? "NORMALIZED_INPUT" : "UNKNOWN_PUBLISH_TIME" } : null,
+        trendDirection: dirWord(engine22Submicro.trendDirection) ?? dirWord(engine22Submicro.expectedNextDirection) ?? (engine22Submicro.phase === "TREND" ? dirWord(engine22Submicro.waveDirection) : null),
+        // The normalized feed's trend is its own published read, not derived from an unknown-time wave end.
+        gradeFromWaveEnd: true,
+        flags: weOk && !weKnown ? ["WAVE_END_UNKNOWN_PUBLISH_TIME"] : [],
+        seen: seenNext,
+      };
+    }
+    const m = engine22WaveStrategy?.currentWavelength?.ownerNov29LowerDegree?.submicro;
+    if (!m || typeof m !== "object") return off("SUBMICRO_NOT_IN_SNAPSHOT");
+    if (m.ownerCountStatus === "INVALIDATED_CONFIRMED") return off("SUBMICRO_COUNT_INVALID_RECOUNT_PENDING");
+    const stage = String(m.stage ?? ""), wave = String(m.activeWave ?? "").toUpperCase();
+    const correction = /W2|W4|ABC|CORRECT/.test(stage.toUpperCase()) || ["2", "4", "W2", "W4", "A", "B", "C"].includes(wave);
+    const trend = /W1|W3|W5|IMPULSE/.test(stage.toUpperCase()) || ["1", "3", "5", "W1", "W3", "W5"].includes(wave);
+    const corrDir = dirWord(m.direction); // UNKNOWN when absent
+    const sb = m.scenarios?.w4AbcBuilding?.bHigh;
+    let bPrice = null, bAt = null, bAge = null, bPublished = false;
+    if (num(sb?.price) !== null) {
+      bPrice = num(sb.price); bAt = toMs(sb.confirmedAtUtc); bPublished = bAt !== null;
+      const bs = toMs(sb.barStartUtc); bAge = bs !== null ? bs + 10 * 60000 : bAt;
+    } else if (num(m.w4BHigh?.price) !== null) {
+      bPrice = num(m.w4BHigh.price);
+      const key = `w4BHigh|${bPrice}`;
+      const pub = toMs(m.w4BHigh.publishFromUtc ?? m.w4BHigh.visibleFromUtc);
+      if (pub !== null) { bAt = pub; bPublished = true; }
+      // First cycle v7 saw it: correct live (causal), a lookahead in a replay fed a later card. Display only.
+      else { if (!Number.isFinite(seenNext[key])) seenNext[key] = now; bAt = seenNext[key]; }
+      bAge = azBarEnd(m.w4BHigh.dateAz, m.w4BHigh.timeAz) ?? bAt; // the card's own bar time never restarts
+      bAt = Math.max(bAt, bAge ?? -Infinity);
+    }
+    // Owner-marked wave points (R1, OWNER-OPEN `ownerWavePointsNoAge`): the owner's B stays valid for the
+    // trend and the wave label until Engine 22 changes the count (or the kill level hits, Part 5 input);
+    // the 6 h age limit applies only to the "wave end at the zone" grade raise.
+    const ownerMarked = bPrice !== null && (Boolean(m.w4BHigh) || m.scenarios?.w4AbcBuilding?.bHigh?.rule === "OWNER_MARKED");
+    const bKnown = bPrice !== null && fresh(bAt, bAge);
+    const bLive = bKnown || (config.decision.ownerWavePointsNoAge && ownerMarked && bAt !== null && bAt <= now);
+    return {
+      available: true, reason: "ENGINE22_SUBMICRO_CONTEXT", source: "ENGINE22_WAVE_STRATEGY_IN_PROCESS",
+      phase: correction ? "CORRECTION" : trend ? "TREND" : "UNKNOWN",
+      wave: bLive ? "C" : correction ? "B_OR_UNKNOWN" : wave || null,
+      waveDirection: bLive ? corrDir : null,
+      expectedNextDirection: bLive ? corrDir : null,
+      waveEnd: bKnown ? { price: bPrice, wave: "B", atMs: bAt, publishTimeKnown: bPublished, knownAtSource: bPublished ? "ENGINE22_PUBLISH_TIME" : "UNKNOWN_PUBLISH_TIME" } : null,
+      // Rule 17 trend (R1): the direction Engine 22 expects now (C leg after a known B; an impulse's own direction).
+      trendDirection: bLive ? corrDir : trend && !correction ? dirWord(m.direction) : null,
+      // A C-leg trend that rests on a B with no publish time may not move the grade (Sentinel #536 finding 1).
+      gradeFromWaveEnd: !bLive || bPublished,
+      flags: bPrice !== null && (bKnown || bLive) && !bPublished ? ["WAVE_END_UNKNOWN_PUBLISH_TIME"] : [],
+      seen: seenNext,
+    };
+  } catch {
+    return off("ENGINE22_CONTEXT_ERROR_IGNORED");
+  }
+}
+
+export function normalizeEngine22Fib({ engine22Fib = null, engine22WaveStrategy = null, now = null, config = ENGINE3_V7_CONFIG } = {}) {
+  const off = (reason) => ({ available: false, reason });
+  try {
+    if (!Number.isFinite(now)) return off("NO_EVALUATION_TIME");
+    if (engine22Fib && typeof engine22Fib === "object") {
+      const asOf = toMsF(engine22Fib.asOfMs ?? engine22Fib.asOf);
+      if (asOf === null || asOf > now) return off("ENGINE22_FIB_TIME_INVALID_OR_FUTURE");
+      if (now - asOf > config.fibSiren.maxAgeMs) return off("ENGINE22_FIB_STALE");
+      if (toMsF(engine22Fib.fromMs) !== null && toMsF(engine22Fib.fromMs) > now) return off("ENGINE22_FIB_CARD_FROM_THE_FUTURE");
+      const leg = String(engine22Fib.legDirection ?? "").toUpperCase();
+      const targets = (engine22Fib.targets ?? []).map((t) => ({ ratio: num(t.ratio), price: num(t.price), label: t.label ?? `fib ${t.ratio}` })).filter((t) => t.ratio !== null && t.price !== null);
+      if (!["UP", "DOWN"].includes(leg) || !targets.length) return off("ENGINE22_FIB_SHAPE_UNKNOWN");
+      return { available: true, reason: "ENGINE22_FIB_NORMALIZED_INPUT", legDirection: leg, wave: engine22Fib.wave ?? null, targets,
+        refs: (engine22Fib.refs ?? []).map((r) => ({ price: num(r.price), label: r.label ?? "ref" })).filter((r) => r.price !== null),
+        kills: (engine22Fib.kills ?? []).map((k) => ({ price: num(k.price), when: k.when, id: k.id ?? null })).filter((k) => k.price !== null && ["CLOSE_BELOW", "CLOSE_ABOVE"].includes(k.when)),
+        fromMs: toMsF(engine22Fib.fromMs), countInvalid: engine22Fib.countInvalid === true };
+    }
+    const m = engine22WaveStrategy?.currentWavelength?.ownerNov29LowerDegree?.submicro;
+    const s1 = m?.scenarios?.w4AbcBuilding, cT = s1?.cTargets;
+    if (!m || !Array.isArray(cT?.levels) || !cT.levels.length) return off("ENGINE22_FIB_NOT_IN_SNAPSHOT");
+    const method = String(cT.fibMethod ?? "");
+    const leg = /C_DOWN/.test(method) ? "DOWN" : /C_UP/.test(method) ? "UP" : null;
+    if (!leg) return off("ENGINE22_FIB_SHAPE_UNKNOWN");
+    const refs = [
+      ...(Array.isArray(m.levels) ? m.levels : []).map((l) => ({ price: num(l.price), label: `W4 ${num(l.ratio)}` })),
+      { price: num(m.earlyWarning), label: "owner early warning" },
+      { price: num(m.w4FirstLow?.price), label: "A low" },
+      ...(Array.isArray(cT.confluence) ? cT.confluence : []).map((c) => ({ price: num(c.price), label: c.label ?? "card confluence" })),
+    ].filter((r) => r.price !== null);
+    const kills = (Array.isArray(m.scenarios?.decider?.rules) ? m.scenarios.decider.rules : [])
+      .map((r) => ({ price: num(r.price), when: /^CLOSE_BELOW/.test(r.id ?? "") ? "CLOSE_BELOW" : /^CLOSE_ABOVE/.test(r.id ?? "") ? "CLOSE_ABOVE" : null, id: r.id }))
+      .filter((k) => k.price !== null && k.when);
+    if (num(m.hardFloor?.price) !== null && !kills.some((k) => k.price === num(m.hardFloor.price))) kills.push({ price: num(m.hardFloor.price), when: "CLOSE_BELOW", id: "HARD_FLOOR" });
+    const b = m.w4BHigh;
+    const pub = toMsF(b?.publishFromUtc ?? s1?.bOwner?.publishFromUtc ?? m.publishFromUtc);
+    if (pub !== null && pub > now) return off("ENGINE22_FIB_CARD_FROM_THE_FUTURE");
+    const bEnd = /^\d{4}-\d{2}-\d{2}$/.test(String(b?.dateAz ?? "")) && /^\d{1,2}:\d{2}/.test(String(b?.timeAz ?? ""))
+      ? Date.parse(`${b.dateAz}T${String(b.timeAz).padStart(5, "0").slice(0, 5)}:00-07:00`) + 10 * 60000 : null;
+    if (bEnd !== null && bEnd > now) return off("ENGINE22_FIB_CARD_FROM_THE_FUTURE"); // replay-safe: no later card
+    return { available: true, reason: "ENGINE22_SUBMICRO_CARD_IN_PROCESS", legDirection: leg, wave: m.w4ActiveSubwave ?? "C",
+      targets: cT.levels.map((l) => ({ ratio: num(l.ratio), price: num(l.price), label: `C ${Number(l.ratio).toFixed(3)}` })).filter((t) => t.ratio !== null && t.price !== null),
+      refs, kills, fromMs: bEnd, countInvalid: /INVALID/.test(String(m.ownerCountStatus ?? "")) };
+  } catch {
+    return off("ENGINE22_FIB_READ_ERROR_IGNORED");
+  }
+}
+
+// ---- R5 (owner §11, Dec 3 19:49 AZ): the Engine 22 SUBMICRO CARD, read FIRST every cycle ----------------------
+// Source = the object the owner's dashboard card is drawn from: the in-process Engine 22 wave strategy of
+// intraday_scalp@10m, currentWavelength.ownerNov29LowerDegree.submicro (built by
+// logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js, touches from applyOwnerPriceTouchesV1.js; the Frontend
+// reads strategies["intraday_scalp@10m"].engine22WaveStrategy.currentWavelength in Engine22MarketStructureCard.jsx).
+// Generic: wave label + direction + levels + invalidation, whatever the stage (W2 / W4 / W3 / W5 ...).
+// Nothing is guessed: an unknown shape is "Submicro not read". Point in time: a card published after `now` is not
+// read; a level counts as touched only with a touch time <= now; a publish time is only what Engine 22 wrote.
+export const SUBMICRO_CARD_SOURCE = "strategies[intraday_scalp@10m].engine22WaveStrategy.currentWavelength.ownerNov29LowerDegree.submicro";
+const CORRECTIVE = new Set(["W2", "W4", "A", "B", "C"]);
+const NEXT_WAVE = { W1: "W2", W2: "W3", W3: "W4", W4: "W5", W5: "NEXT_CORRECTION", A: "B", B: "C", C: "NEXT_IMPULSE" };
+const flip = (d) => (d === "UP" ? "DOWN" : d === "DOWN" ? "UP" : null);
+const azMs = (p) => (/^\d{4}-\d{2}-\d{2}$/.test(String(p?.dateAz ?? "")) && /^\d{1,2}:\d{2}/.test(String(p?.timeAz ?? ""))
+  ? Date.parse(`${p.dateAz}T${String(p.timeAz).padStart(5, "0").slice(0, 5)}:00-07:00`) : null);
+const pt = (p) => (p && num(p.price) !== null ? { price: num(p.price), dateAz: p.dateAz ?? null, timeAz: p.timeAz ?? null,
+  publishedAt: toMs(p.publishFromUtc) !== null ? new Date(toMs(p.publishFromUtc)).toISOString() : null } : null);
+const waveKey = (x) => { const k = String(x ?? "").toUpperCase().replace(/[^A-Z0-9]/g, ""); return /^\d$/.test(k) ? `W${k}` : k; };
+
+export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars10m = [] } = {}) {
+  const notRead = (reason) => ({ read: false, reasonIfNot: reason, text: "Submicro not read", source: SUBMICRO_CARD_SOURCE });
+  try {
+    if (!Number.isFinite(now)) return notRead("NO_EVALUATION_TIME");
+    const cw = engine22WaveStrategy?.currentWavelength;
+    if (!cw || typeof cw !== "object") return notRead("ENGINE22_WAVE_STRATEGY_NOT_IN_PROCESS");
+    const pack = cw.ownerNov29LowerDegree;
+    if (!pack || pack.schema !== "engine22.ownerNov29LowerDegreeResearch.v1") return notRead("SUBMICRO_CARD_NOT_IN_SNAPSHOT");
+    const m = pack.submicro;
+    if (!m || typeof m !== "object") return notRead("SUBMICRO_CARD_NOT_IN_SNAPSHOT");
+    const pub = toMs(m.publishFromUtc);
+    if (pub !== null && pub > now) return notRead("SUBMICRO_CARD_FROM_THE_FUTURE");
+    const wave = waveKey(m.activeWave);
+    const direction = ["UP", "DOWN"].includes(String(m.direction ?? "").toUpperCase()) ? String(m.direction).toUpperCase() : null;
+    if (!wave || !NEXT_WAVE[wave] || !direction) return notRead("SUBMICRO_CARD_SHAPE_UNKNOWN");
+    const corrective = CORRECTIVE.has(wave);
+    const complete = m.completionConfirmed === true || (wave === "W2" && m.w2CompletionConfirmed === true);
+    const mark = Array.isArray(m.waves) ? m.waves.find((w) => waveKey(`W${w?.wave}`) === wave)?.mark ?? null : null;
+    // Origin of the leg the card measures (the prior wave for a correction).
+    const origin = wave === "W2" && m.w1 ? { wave: "W1", from: pt(m.w1.low), to: pt(m.w1.high), length: num(m.w1.length) }
+      : wave === "W4" && (m.w3High || m.w2Low) ? { wave: "W3", from: pt(m.w2Low), to: pt(m.w3High), length: null }
+      : wave === "W3" && m.w2Low ? { wave: "W2", from: pt(m.w2Low), to: null, length: null }
+      : wave === "W5" && (m.w4Low || m.w4LowPoint) ? { wave: "W4", from: pt(m.w4Low ?? m.w4LowPoint), to: null, length: null } : null;
+    // The wave started at the end of its origin leg (owner bar time); no time -> the card publish time.
+    const waveStartMs = azMs(origin?.to) ?? (origin?.to ? null : azMs(origin?.from)) ?? pub;
+    const levels = (Array.isArray(m.levels) ? m.levels : []).map((l) => {
+      const at = toMs(l.touchedAt);
+      const touched = String(l.status ?? "") === "TOUCHED" && at !== null && at <= now;
+      return { key: l.key ?? null, ratio: num(l.ratio ?? l.label), price: num(l.price), cardStatus: l.status ?? null,
+        touched, touchedAt: touched ? new Date(at).toISOString() : null, verified: touched && l.touchEvidence?.verified === true,
+        levelType: l.levelType ?? null, cConfirms: l.cConfirms?.label ?? null };
+    }).filter((l) => l.price !== null && l.ratio !== null);
+    // In the wave direction: a DOWN wave reaches the highest level first.
+    levels.sort((a, b) => (direction === "DOWN" ? b.price - a.price : a.price - b.price));
+    const nx = levels.find((l) => !l.touched);
+    if (nx) nx.next = true;
+    const inv = num(m.hardLimit?.price) ?? num(m.killRule?.price) ?? (corrective ? num(m.hardFloor?.price) : null) ?? num(m.structuralReference);
+    // A corrective DOWN wave is invalid on a 10m close BELOW its limit; UP mirror. An impulse: against its direction.
+    const when = direction === "DOWN" ? "CLOSE_BELOW" : "CLOSE_ABOVE";
+    const done = (bars10m ?? []).filter((b) => b.closeTimeMs <= now && (waveStartMs === null || b.startMs >= waveStartMs));
+    const broken = inv === null || waveStartMs === null ? null : done.find((b) => (when === "CLOSE_BELOW" ? b.close < inv : b.close > inv)) ?? null;
+    const e22Broken = m.ownerCountStatus === "INVALIDATED_CONFIRMED" ? "ENGINE22_COUNT_INVALID_CONFIRMED"
+      : m.transitionState === "PROPOSED_PENDING_OWNER" ? "ENGINE22_COUNT_BROKEN_ALTERNATE_PROPOSED" : null;
+    const expectation = broken ? { state: "CANCELLED", reason: "INVALIDATION_BROKEN_10M_CLOSE", at: new Date(broken.closeTimeMs).toISOString(), close: broken.close }
+      : e22Broken ? { state: "CANCELLED", reason: e22Broken } : { state: "ACTIVE", reason: null };
+    const nextWave = NEXT_WAVE[wave], nextDir = flip(direction);
+    const status = complete ? "COMPLETE" : "DEVELOPING";
+    const end = direction === "DOWN" ? "LOW" : "HIGH";
+    const headline = `SUBMICRO ${wave} ${direction} ${status}${!complete ? ` — ${wave} ${end} NOT ESTABLISHED` : ""}`;
+    const points = [
+      ["card", m.publishFromUtc], ["w2ALow", m.w2ALow?.publishFromUtc], ["w2BHigh", m.w2BHigh?.publishFromUtc], ["w2Low", m.w2Low?.publishFromUtc],
+      ["w4BHigh", m.w4BHigh?.publishFromUtc], ["w4Low", m.w4Low?.publishFromUtc],
+    ].filter(([, v]) => v !== undefined).map(([role, v]) => ({ role, publishedAt: toMs(v) !== null ? new Date(toMs(v)).toISOString() : null }));
+    const publishTimeKnown = pub !== null && pub <= now;
+    const fmt2 = (x) => (x === null ? "?" : Number(x).toFixed(2));
+    const lvText = levels.map((l) => `${l.ratio} ${fmt2(l.price)}${l.touched ? " touched" : l.next ? " next" : ""}`).join(" / ");
+    return {
+      read: true, reasonIfNot: null, source: SUBMICRO_CARD_SOURCE, stage: m.stage ?? null, headline, engine22Headline: m.headline ?? null,
+      wave, mark, direction, status, corrective, complete,
+      parent: { degree: m.parentDegree ?? null, wave: m.parentWave ?? null, label: m.parentLabel ?? null },
+      origin, method: m.fibMethod ?? null, waveStartAt: waveStartMs !== null ? new Date(waveStartMs).toISOString() : null,
+      legs: m.abc ? { label: m.abc.label ?? null, pattern: m.w2Pattern ?? null, a: m.abc.a ?? null, b: m.abc.b ?? null, c: m.abc.c ?? null } : null,
+      levels, nextLevel: nx ? { ratio: nx.ratio, price: nx.price } : null,
+      invalidation: inv === null ? null : { price: inv, when, timeframe: "10m", label: m.hardLimit?.label ?? m.structuralReferenceLabel ?? null,
+        checked: waveStartMs !== null, brokenAt: broken ? new Date(broken.closeTimeMs).toISOString() : null },
+      earlyWarning: num(m.earlyWarning) !== null ? { price: num(m.earlyWarning), label: m.earlyWarningLabel ?? null } : null,
+      expectedNext: { wave: nextWave, direction: nextDir, after: complete ? "NOW" : `${wave} COMPLETE`,
+        label: `${nextWave.replace(/_/g, " ")} ${nextDir} after ${wave} completes`, engine22Next: m.next?.label ?? null },
+      // The side Engine 3 should expect at a level of this wave: the turn after a corrective wave; none for an impulse.
+      expectedSide: corrective && expectation.state === "ACTIVE" ? (nextDir === "UP" ? "LONG" : "SHORT") : null,
+      expectation,
+      publishedAt: pub !== null ? new Date(pub).toISOString() : null, publishTimeKnown, points,
+      text: `Submicro ${wave} ${direction} ${status.toLowerCase()}${origin ? ` from ${origin.wave} ${fmt2(origin.from?.price ?? null)} -> ${fmt2(origin.to?.price ?? null)}` : ""}` +
+        `${lvText ? `; levels ${lvText}` : ""}${inv !== null ? `; invalid on a 10m ${when === "CLOSE_BELOW" ? "close below" : "close above"} ${fmt2(inv)}` : ""}` +
+        `; next: ${nextWave.replace(/_/g, " ")} ${nextDir} after ${wave} completes${expectation.state === "CANCELLED" ? ` [expectation CANCELLED: ${expectation.reason.toLowerCase().replace(/_/g, " ")}]` : ""}`,
+    };
+  } catch (e) {
+    return notRead("SUBMICRO_CARD_READ_ERROR_IGNORED");
+  }
+}

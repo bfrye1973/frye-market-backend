@@ -239,6 +239,21 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     fibReclaimFailOnCloseInside: true,
   }),
 
+  // R5 (owner §11, Dec 3 19:49 / 19:55 AZ): READ ORDER + generic level confluence (context.js, confluence.js).
+  // Switch OFF (default): the record equals R4 byte for byte. ON: v7 reads, in this fixed order, (1) the Engine 22
+  // Submicro card, (2) Engine 26 location, (3) Engine 18 liquidity, (4) price action, (5) Engine 4 v8 (record only),
+  // publishes `context`, and turns the fib siren on from the generic confluence rule when the C-target siren is off.
+  r5: Object.freeze({
+    enabled: false,                // the switch (snapshot: ENGINE3_V7_READ_ORDER_ENABLED=yes)
+    engine18MaxAgeMs: 150000,      // Engine 18 zone feed older than this = "Engine 18 not read" (same as the feed's own check)
+    confluenceMinSources: 2,       // independent sources that must agree at one level (Submicro, Engine 26 zone, Engine 18)
+    confluenceRequireSubmicroLevel: true, // a Submicro level must be one of them (owner §11.2); off = zone + Engine 18 alone may agree
+    confluenceTolPts: 3,           // price is "testing" a level cluster within this of its band (same as fibSiren.confluenceTolPts)
+    engine18BigSizeClasses: Object.freeze(["BIG"]), // Engine 18 size classes that count as liquidity at the midline
+    engine18CancelStates: Object.freeze(["FAILING", "BROKEN"]), // an Engine 18 level in these states cancels the expectation there
+    gradeNeedsPublishTime: true,   // the confluence grade raise (toward A++) needs a real Engine 22 card publish time <= now
+  }),
+
   entry: Object.freeze({
     halfZoneWaitMs: 10 * MIN,      // rule 15 wait (rule 19 skips it)
     farEdgeNoEntryPctOfWidth: 0.15, // rule 16
@@ -392,6 +407,14 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "r4.sweepMidlineHoldEnabled": "OWNER_LOCKED",
   "r4.sweepMidlineHoldTimeframes": "PRE_REGISTERED",
   "r4.sweepMidlineHoldCandles": "OWNER_LOCKED",
+  "r5.enabled": "OWNER_OPEN",
+  "r5.engine18MaxAgeMs": "PRE_REGISTERED",
+  "r5.confluenceMinSources": "PRE_REGISTERED",
+  "r5.confluenceRequireSubmicroLevel": "OWNER_OPEN",
+  "r5.confluenceTolPts": "PRE_REGISTERED",
+  "r5.engine18BigSizeClasses": "PRE_REGISTERED",
+  "r5.engine18CancelStates": "OWNER_LOCKED",
+  "r5.gradeNeedsPublishTime": "OWNER_LOCKED",
   "entry.halfZoneWaitMs": "OWNER_OPEN",
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",

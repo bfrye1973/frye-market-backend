@@ -532,3 +532,18 @@ Newest at the bottom. One short entry per work session.
 - One-list standard, down impulses: each level = tick(low + length x ratio) directly (the mirror of the rounded up map was one tick off for some lengths). Tests for the W4 branch (retraceStandard, cConfirms only with the owner B, hard limit = W4 floor).
 - 22:44Z-23:19Z window: the (2) ABC kill rule (7318.00) watches bars from 22:44Z, so a break inside the window stays covered after 23:19Z (before: dropped at 23:19Z); test added. Earlier views unchanged.
 - FE: "Hard limit 7318.00" shown once in the (2) ABC group. Engine 3 untouched.
+
+## 2026-12-03 — Engine 3 Builder: R5 read order + Submicro card first + Engine 18 liquidity (draft PR, branch `engine3-v7-r5-submicro-20261203`)
+- Owner §11 (19:49 AZ) "Submicro first", 19:54 (Engine 18 big bids at the midline), 19:55 ("long-term fix, not band-aids").
+- Card source found: dashboard Submicro card = `strategies["intraday_scalp@10m"].engine22WaveStrategy.currentWavelength.ownerNov29LowerDegree.submicro`
+  (backend `logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js`, touches `applyOwnerPriceTouchesV1.js`, called from
+  `buildEngine22WaveStrategy`; FE `Engine22MarketStructureCard.jsx`). v7 already received that object in-process; its old
+  reader only understood the W4 / B-high shape, so the W2 card read as "B_OR_UNKNOWN" and the fib siren was off.
+- New: `v7/context.js` (read order, only reader of other engines), `sourceEngine22.js`, `sourceEngine18.js`, `confluence.js`;
+  record `context`, `engine22.submicroCard`, `engine18.liquidity`; Engine 4 v8 `submicroContext.card`; Engine 18 collector keeps
+  the Zone Watcher cards (`negZones`); Trader View details `lookedAt`. Switch `ENGINE3_V7_READ_ORDER_ENABLED` (default OFF).
+- Tests: `tests/engine3V7R5.test.js` 15/15; full suite main 2356 pass / 183 fail vs branch 2371 / 183, identical failure list;
+  main-vs-branch replay with the switch OFF: 6,673 evaluations, output + state identical.
+- Not done: `.claude/agents/engine3-builder.md` / `engine3-zone-lab.md` "Read order" section (agent configuration: needs the
+  owner's own OK; text is in ENGINE3.md §10). No env change, no merge.
+- Waits on: Sentinel on the exact SHA, Zone Lab replay of Dec 3 evening, owner OK (v7 is LIVE for PAPER).

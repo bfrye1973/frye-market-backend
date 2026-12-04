@@ -22,55 +22,10 @@ import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 import { zoneBufferPoints } from "./zoneBuffer.js";
 
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
-const toMs = (x) => (typeof x === "number" ? (x < 1e12 ? x * 1000 : x) : Number.isFinite(Date.parse(String(x ?? ""))) ? Date.parse(String(x)) : null);
 const fmt = (x) => String(Math.round(x * 100) / 100);
 
-export function normalizeEngine22Fib({ engine22Fib = null, engine22WaveStrategy = null, now = null, config = ENGINE3_V7_CONFIG } = {}) {
-  const off = (reason) => ({ available: false, reason });
-  try {
-    if (!Number.isFinite(now)) return off("NO_EVALUATION_TIME");
-    if (engine22Fib && typeof engine22Fib === "object") {
-      const asOf = toMs(engine22Fib.asOfMs ?? engine22Fib.asOf);
-      if (asOf === null || asOf > now) return off("ENGINE22_FIB_TIME_INVALID_OR_FUTURE");
-      if (now - asOf > config.fibSiren.maxAgeMs) return off("ENGINE22_FIB_STALE");
-      if (toMs(engine22Fib.fromMs) !== null && toMs(engine22Fib.fromMs) > now) return off("ENGINE22_FIB_CARD_FROM_THE_FUTURE");
-      const leg = String(engine22Fib.legDirection ?? "").toUpperCase();
-      const targets = (engine22Fib.targets ?? []).map((t) => ({ ratio: num(t.ratio), price: num(t.price), label: t.label ?? `fib ${t.ratio}` })).filter((t) => t.ratio !== null && t.price !== null);
-      if (!["UP", "DOWN"].includes(leg) || !targets.length) return off("ENGINE22_FIB_SHAPE_UNKNOWN");
-      return { available: true, reason: "ENGINE22_FIB_NORMALIZED_INPUT", legDirection: leg, wave: engine22Fib.wave ?? null, targets,
-        refs: (engine22Fib.refs ?? []).map((r) => ({ price: num(r.price), label: r.label ?? "ref" })).filter((r) => r.price !== null),
-        kills: (engine22Fib.kills ?? []).map((k) => ({ price: num(k.price), when: k.when, id: k.id ?? null })).filter((k) => k.price !== null && ["CLOSE_BELOW", "CLOSE_ABOVE"].includes(k.when)),
-        fromMs: toMs(engine22Fib.fromMs), countInvalid: engine22Fib.countInvalid === true };
-    }
-    const m = engine22WaveStrategy?.currentWavelength?.ownerNov29LowerDegree?.submicro;
-    const s1 = m?.scenarios?.w4AbcBuilding, cT = s1?.cTargets;
-    if (!m || !Array.isArray(cT?.levels) || !cT.levels.length) return off("ENGINE22_FIB_NOT_IN_SNAPSHOT");
-    const method = String(cT.fibMethod ?? "");
-    const leg = /C_DOWN/.test(method) ? "DOWN" : /C_UP/.test(method) ? "UP" : null;
-    if (!leg) return off("ENGINE22_FIB_SHAPE_UNKNOWN");
-    const refs = [
-      ...(Array.isArray(m.levels) ? m.levels : []).map((l) => ({ price: num(l.price), label: `W4 ${num(l.ratio)}` })),
-      { price: num(m.earlyWarning), label: "owner early warning" },
-      { price: num(m.w4FirstLow?.price), label: "A low" },
-      ...(Array.isArray(cT.confluence) ? cT.confluence : []).map((c) => ({ price: num(c.price), label: c.label ?? "card confluence" })),
-    ].filter((r) => r.price !== null);
-    const kills = (Array.isArray(m.scenarios?.decider?.rules) ? m.scenarios.decider.rules : [])
-      .map((r) => ({ price: num(r.price), when: /^CLOSE_BELOW/.test(r.id ?? "") ? "CLOSE_BELOW" : /^CLOSE_ABOVE/.test(r.id ?? "") ? "CLOSE_ABOVE" : null, id: r.id }))
-      .filter((k) => k.price !== null && k.when);
-    if (num(m.hardFloor?.price) !== null && !kills.some((k) => k.price === num(m.hardFloor.price))) kills.push({ price: num(m.hardFloor.price), when: "CLOSE_BELOW", id: "HARD_FLOOR" });
-    const b = m.w4BHigh;
-    const pub = toMs(b?.publishFromUtc ?? s1?.bOwner?.publishFromUtc ?? m.publishFromUtc);
-    if (pub !== null && pub > now) return off("ENGINE22_FIB_CARD_FROM_THE_FUTURE");
-    const bEnd = /^\d{4}-\d{2}-\d{2}$/.test(String(b?.dateAz ?? "")) && /^\d{1,2}:\d{2}/.test(String(b?.timeAz ?? ""))
-      ? Date.parse(`${b.dateAz}T${String(b.timeAz).padStart(5, "0").slice(0, 5)}:00-07:00`) + 10 * 60000 : null;
-    if (bEnd !== null && bEnd > now) return off("ENGINE22_FIB_CARD_FROM_THE_FUTURE"); // replay-safe: no later card
-    return { available: true, reason: "ENGINE22_SUBMICRO_CARD_IN_PROCESS", legDirection: leg, wave: m.w4ActiveSubwave ?? "C",
-      targets: cT.levels.map((l) => ({ ratio: num(l.ratio), price: num(l.price), label: `C ${Number(l.ratio).toFixed(3)}` })).filter((t) => t.ratio !== null && t.price !== null),
-      refs, kills, fromMs: bEnd, countInvalid: /INVALID/.test(String(m.ownerCountStatus ?? "")) };
-  } catch {
-    return off("ENGINE22_FIB_READ_ERROR_IGNORED");
-  }
-}
+// normalizeEngine22Fib moved to sourceEngine22.js (R5); read only through context.js.
+export { normalizeEngine22Fib } from "./sourceEngine22.js";
 
 export function buildFibSiren({ fib = null, zones = [], price = null, bars10m = [], now = null, config = ENGINE3_V7_CONFIG } = {}) {
   const c = config.fibSiren;

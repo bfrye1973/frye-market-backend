@@ -170,31 +170,7 @@ export function readLocation({
 // TODO(Engine 3 Lead / owner): Engine 18 data is not in-process in the snapshot
 // child process. If approved, pass the latest engine18.levelRecord.v1 record
 // known at the evaluation instant (record.t <= now). Until then: unavailable.
-export function readEngine18Context({ engine18Record = null, g = null, now = null, approachSide = "UNKNOWN", config = ENGINE3_V7_CONFIG } = {}) {
-  const off = (reason) => ({ available: false, reason, defendedAgainst: { LONG: false, SHORT: false }, defenseFailing: { LONG: false, SHORT: false } });
-  try {
-    if (!engine18Record) return off("NOT_IN_PROCESS_TODO");
-    const tMs = num(engine18Record.t) !== null ? engine18Record.t * 1000 : null;
-    if (num(now) === null || tMs === null || !g) return off("RECORD_OR_ZONE_INVALID");
-    if (tMs > now) return off("FUTURE_RECORD_REJECTED");
-    if (now - tMs > config.engine18.maxRecordAgeMs) return off("RECORD_STALE");
-    const protects = (s) => (String(s).toUpperCase() === "BUY" ? "LONG" : String(s).toUpperCase() === "SELL" ? "SHORT" : null);
-    const r = config.engine18.conflictRangePctOfWidth * g.width;
-    const out = { available: true, reason: "LOCATION_CONTEXT_ONLY", defendedAgainst: { LONG: false, SHORT: false }, defenseFailing: { LONG: false, SHORT: false } };
-    const lines = [...(Array.isArray(engine18Record.lines) ? engine18Record.lines : []), ...(Array.isArray(engine18Record.watched) ? engine18Record.watched : [])];
-    for (const l of lines) {
-      const p = num(l?.price), side = protects(l?.side);
-      if (p === null || !side) continue;
-      if (String(l.vote).toUpperCase() === "DEFENDED") {
-        if (side === "SHORT" && p >= g.midline && p <= g.high + r) out.defendedAgainst.LONG = true;
-        if (side === "LONG" && p <= g.midline && p >= g.low - r) out.defendedAgainst.SHORT = true;
-      }
-      if (Array.isArray(l.warnings) && l.warnings.includes("DEFENSE_FAILING") && inZoneOrApproachBand(p, g, approachSide)) out.defenseFailing[side] = true;
-    }
-    return out;
-  } catch {
-    return off("ENGINE18_CONTEXT_ERROR_IGNORED");
-  }
-}
+// readEngine18Context moved to sourceEngine18.js (R5); read only through context.js.
+export { readEngine18Context } from "./sourceEngine18.js";
 
 export default readLocation;
