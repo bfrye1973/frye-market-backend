@@ -275,3 +275,13 @@ test("Engine 6 permission unchanged with the live-fibs / midline / alert inputs 
     computeEngine6Permission({strategyId: "intraday_scalp@10m", market: {engine22: v, snapshot: snap}, setup: {zoneContext: base.zoneContext, engine5: base.engine5}})]);
   assert.equal(after, before);
 });
+
+test("live fibs: Intermediate W1 map (retracement of the prior correction) is RETRACE / RESISTANCE; structure stays on the lowest active degree", () => {
+  const st = stateAt(NOW);
+  const inter = {degree: "intermediate", status: "OK", activeWave: "W1", direction: "UP", stage: "W1_UP_DEVELOPING_CANDIDATE",
+    levels: [0.5, 0.618].map(r => ({key: `r${r}`, ratio: r, price: q(6899 + 986 * r), status: "WATCH", levelType: "UP_PRIOR_CORRECTION_RETRACEMENT"}))};
+  const b = buildLiveFibsV1({...st, fibLevels: {...st.fibLevels, intermediate: inter}}, {nowMs: NOW}).body;
+  assert.deepEqual(b.maps[0], {id: "INTERMEDIATE_W1_PRIOR_CORRECTION_RETRACE", degree: "Intermediate", wave: "W1", leg: null, expectedRole: "RESISTANCE",
+    levels: [{ratio: 0.5, price: 7392, label: "0.5", role: "RETRACE", expectedRole: "RESISTANCE"}, {ratio: 0.618, price: 7508.25, label: "0.618", role: "RETRACE", expectedRole: "RESISTANCE"}]});
+  assert.equal(b.structure.degree, "Submicro");
+});
