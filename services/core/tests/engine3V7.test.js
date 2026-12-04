@@ -729,7 +729,8 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 except 
       const p = path.join(dir, e.name);
       if (e.isDirectory()) walk(p);
       else if (/\.(c|m)?js$/.test(e.name) && !p.startsWith(allowed)) {
-        fs.readFileSync(p, "utf8").split("\n").forEach((line, i) => { if (/engine3V7\b/.test(line)) hits.push(`${path.relative(root, p)}:${i + 1}:${line.trim()}`); });
+        // Comment-only lines are not reads (e.g. Engine 18 explaining why it reads the neutral visit instead).
+        fs.readFileSync(p, "utf8").split("\n").forEach((line, i) => { if (/engine3V7\b/.test(line) && !/^\s*(\/\/|\*|\/\*)/.test(line)) hits.push(`${path.relative(root, p)}:${i + 1}:${line.trim()}`); });
       }
     }
   };
