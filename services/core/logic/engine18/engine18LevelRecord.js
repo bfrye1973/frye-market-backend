@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import {zoneHistoryEnabled,zoneHistoryDir,buildZoneHistoryRecords,appendZoneHistory,pruneZoneHistory,readRegistry} from './engine18ZoneHistory.js';
 import {confluenceEnabled,confluenceDir,createConfluenceTracker,makeInputs,appendEvents,readEvents,pushConfluence} from './engine18Confluence.js';
 import {zoneFeedEnabled,zoneFeedDir,zoneFeedFile,writeZoneFeed,loadSeenEventIds,pruneZoneFeed,pushSirens,pushoverConfig} from './engine18ZoneRead.js';
 
@@ -83,6 +84,17 @@ export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,e
   zoneFeed:{enabled:zoneFeedEnabled(env),dir:zoneFeedDir(env),written:0,events:0,lastAsOfMs:null,lastError:null,
    push:(()=>{const c=pushoverConfig(env);return {enabled:c.enabled,configured:c.configured,sent:0,lastReason:null}})()}};
  if(!status.enabled&&!status.zoneFeed.enabled){return {stop(){},tickOnce:async()=>null,status:()=>({...status})}}
+ // Zone history for Engine 1 (Dec 4): one record per zone (+/-150 pts) per closed 10m bar. Its own try/catch.
+ const zh={enabled:zoneHistoryEnabled(env),dir:zoneHistoryDir(env),written:0,lastBucket:null,lastMs:null,lastError:null,lastPruneDay:null};status.zoneHistory=zh;
+ async function zoneHistoryTick(file){
+  if(!zh.enabled||!file)return;
+  try{const bucket=Math.floor(file.asOfMs/600e3);if(zh.lastBucket===null){zh.lastBucket=bucket;zh.lastMs=file.asOfMs;return}
+   if(bucket===zh.lastBucket)return;
+   const recs=buildZoneHistoryRecords(file,{prevMs:zh.lastMs,registry:readRegistry()});
+   await appendZoneHistory(zh.dir,recs);zh.written+=recs.length;zh.lastBucket=bucket;zh.lastMs=file.asOfMs;zh.lastError=null;
+   const day=new Date(now()).toISOString().slice(0,10);if(zh.lastPruneDay!==day){zh.lastPruneDay=day;await pruneZoneHistory(zh.dir,{nowMs:now()})}
+  }catch(e){zh.lastError=String(e?.message||e).slice(0,160);log('[engine18-zone-history] error: '+zh.lastError)}
+ }
  // Zone feed (Dec 3): same poll, separate flag. Its failures never affect the level record and vice versa.
  let seen=null;const sent=new Set();
  async function zoneFeedTick(resp){
@@ -93,6 +105,7 @@ export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,e
    if(file.asOfMs===zs.lastAsOfMs)return;
    const fresh=await writeZoneFeed(zs.dir,file,{seen});zs.written++;zs.events+=fresh.length;zs.lastAsOfMs=file.asOfMs;zs.lastError=null;
    if(fresh.length){const r=await pushSirens(fresh,{env,fetchImpl,sent,log});zs.push.sent+=r.sent||0;zs.push.lastReason=r.reason??null}
+   await zoneHistoryTick(file);
    const day=new Date(now()).toISOString().slice(0,10);if(zs.lastPruneDay!==day){zs.lastPruneDay=day;await pruneZoneFeed(zs.dir,{nowMs:now()})}
   }catch(e){zs.lastError=String(e?.message||e).slice(0,160);log('[engine18-zone-feed] error: '+zs.lastError)}
  }
