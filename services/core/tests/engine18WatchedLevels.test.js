@@ -81,6 +81,18 @@ test('accepted beyond -> BROKEN_FLIP; expiry; support mirror',()=>{
  assert.equal(s.S.state,'EXPIRED');
 });
 
+test('flip rule: 2 completed 5m full-body closes through -> side flips and the level re-arms (Dec 3, 7374.50)',()=>{
+ const w=createWatchedLevels({flipOnBreak:true});w.add({id:'B',price:7374.5,side:'RESISTANCE',source:'E22_WAVE_B',armedAt:at(9,0)});
+ const bars=[];for(let i=0;i<40;i++){const c=i<10?7370:7380+i*0.25;bars.push({t:at(10,i),o:c-0.5,h:c+1,l:c-1,c,v:100,buyAtAsk:60,sellAtBid:40})}
+ for(const m of bars)w.onMinute(m);
+ const b=w.snapshot()[0];
+ assert.equal(b.side,'SUPPORT');assert.equal(b.originalSide,'RESISTANCE');assert.equal(b.flips.length,1);
+ assert.equal(b.flips[0].to,'SUPPORT');assert.match(b.title,/flipped to support/);assert.match(b.invalidation,/close below 7374.5/);
+ // later dip back through as support: new events are tracked on the new side
+ for(let i=40;i<50;i++){const c=7378-(i-40)*0.5;w.onMinute({t:at(10,i),o:c+0.5,h:c+1,l:c-1,c,v:100,buyAtAsk:40,sellAtBid:60})}
+ assert.equal(w.snapshot()[0].side,'SUPPORT');
+});
+
 test('live core carries watchedLevels in the snapshot (separate from the map 2+2 / 8-pt rule)',()=>{
  const core=createLiveCore({watchedLevels:[LEVEL_B,{id:'BAD',price:1,side:'X'}],profileMinMinutes:5});
  let snap=null;for(const m of sweepDay())snap=core.onMinute(m);

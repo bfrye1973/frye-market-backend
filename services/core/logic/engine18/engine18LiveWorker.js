@@ -106,7 +106,7 @@ export function createLiveCore(params={}){
  const minutes=[];const recentReads=[];const levelLog=new Map();const bodyBeyond=new Map();
  const checkpoints=[];let last=null;let lastEval=null;
  // Owner / Engine 22 watched levels (separate channel; not subject to the map's 2+2 / 8-pt rules).
- const watched=createWatchedLevels({tick:P.tick});
+ const watched=createWatchedLevels({tick:P.tick,flipOnBreak:true}); // Engine 22 / owner watched levels flip after a confirmed break (Dec 3); zone edges do not
  // Zone Watcher (issue #483): owner NEG + parent zones, edges and midline. Read-only zones; off when no zone text.
  const zoneWatcher=params.zoneWatcher===false||!(params.ownerZoneText||params.ownerZonePairs)?null
   :createZoneWatcher({...(params.zoneWatcherParams||{}),tick:P.tick,text:params.ownerZoneText||'',pairs:params.ownerZonePairs||null});
