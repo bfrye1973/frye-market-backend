@@ -130,3 +130,13 @@ test('inZone API: Engine 26 visitId from the visit map, sinceMs / limit (default
  assert.equal(inZoneApi(file,{nowMs:T+300e3}).health.ok,false);
  const zr=toZoneRead(file,{nowMs:T+30e3,price:7347});assert.equal(zr.inZone.minutes.length,60);assert.equal(zr.sizeClass,'BIG');assert.equal(zr.votes.midline,'FAILING');
 });
+
+test('visitId: Engine 3 v7 neutral visit record wins over Engine 4 v8; wrong zone or source falls back', async ()=>{
+ const {finishZoneRead}=await import('../logic/engine18/engine18ZoneRead.js');
+ const zr={zone:{id:'Z',low:7325.25,high:7364.25}};const e4={visitId:'E4ID',zone:{low:7325.25,high:7364.25}};
+ const v={visitId:'7325.25|7364.25|2026-12-04T03:51:00.000Z',zoneLow:7325.25,zoneHigh:7364.25,source:'engine3.v7'};
+ const a=finishZoneRead(zr,{engine4V8:e4,visit:v});assert.equal(a.visitId,v.visitId);assert.equal(a.visitIdSource,'ENGINE3_V7_NEUTRAL_VISIT');
+ assert.equal(finishZoneRead(zr,{engine4V8:e4,visit:{...v,zoneLow:7000,zoneHigh:7040}}).visitId,'E4ID');
+ assert.equal(finishZoneRead(zr,{engine4V8:e4,visit:{...v,source:'other'}}).visitId,'E4ID');
+ assert.equal(finishZoneRead(zr,{engine4V8:e4}).visitIdSource,'ENGINE26_VISIT_RULE_VIA_ENGINE4_V8');
+});
