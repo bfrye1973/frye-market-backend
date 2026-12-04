@@ -9,14 +9,12 @@
 //     expectedNext {wave, direction, after}, summary (one line).
 //   - on levels: touchedAtUtc = start of the first completed 10m bar that touched it (closed-bar evidence only), and
 //     touchedAt where a level has none.
-// waveEnd: CANDIDATE = correctionEnd PROPOSED (publishedAtUtc = close of the bar that met the reversal test, as in the
-// live-fibs proposedAtUtc); else CONFIRMED = the latest owner-marked wave end on the card (W1/W2/W3/W4 ends, A / B);
-// else null. completionConfirmed / w2CompletionConfirmed are not changed (they already mean "owner confirmed").
+// waveEnd: the active wave's end only (see waveEndOf): CANDIDATE = correctionEnd PROPOSED (publishedAtUtc = close of the
+// bar that met the reversal test, as in the live-fibs proposedAtUtc); CONFIRMED = owner W2 / W4 low; else null. completionConfirmed / w2CompletionConfirmed are not changed (they already mean "owner confirmed").
 // Research only: never Engine 6 permission, never a buy/sell instruction.
 export const POINT_TIMES_VERSION = "engine22.pointTimes.v1";
 const DEGREES = ["micro", "submicro", "minute", "minor"];
 const NEXT_WAVE = { W1: "W2", W2: "W3", W3: "W4", W4: "W5", W5: "NEXT_CORRECTION" };
-const END_KEYS = [["w2ALow", "A"], ["w2BHigh", "B"], ["w4BHigh", "B"], ["w2Low", "W2"], ["w3High", "W3"], ["w4Low", "W4"]];
 const CLOSED_BAR = "ES_10M_COMPLETED_OHLC";
 const fin = x => typeof x === "number" && Number.isFinite(x);
 const iso = ms => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
@@ -91,26 +89,33 @@ function decorateLevels(list) {
     if (!("touchedAt" in l)) l.touchedAt = l.touchedAtUtc;
   }
 }
+// waveEnd is about the ACTIVE wave of the card's degree, never an A / B / C leg end and never an earlier impulse end:
+//   corrective card (W2 / W4): CANDIDATE when correctionEnd is PROPOSED for it; CONFIRMED only if the owner marked its end
+//     (owner W2 low / W4 low anchor on the card); else null (a C still in progress -> null).
+//   impulse card (W1 / W3 / W5): CANDIDATE when its inner 5 end is proposed (w5End PROPOSED); else, right after the owner
+//     marked the preceding correction's end (owner W2 low on a W3 card, owner W4 low on a W5 card), that correction's end
+//     CONFIRMED; else null.
+const CORRECTION_LOW = { W2: "w2Low", W4: "w4Low" };
+const PRECEDING_CORRECTION = { W3: "W2", W5: "W4" };
+const confirmed = (wave, p) => (p && fin(p.price) ? { wave, price: p.price, atUtc: p.printedAtUtc ?? null, status: "CONFIRMED", publishedAtUtc: p.publishedAtUtc ?? null } : null);
 function waveEndOf(card) {
-  const ce = card.correctionEnd;
-  if (ce?.status === "PROPOSED_NEEDS_OWNER_CONFIRM") {
-    const C = card.legs?.C, p = C?.inner?.c ?? C?.extremeSoFar ?? null;
-    if (p && fin(p.price)) return { wave: card.activeWave ?? null, leg: card.legs?.activeLeg ?? null, price: p.price,
-      atUtc: typeof p.barStartUtc === "string" ? p.barStartUtc : null, status: "CANDIDATE",
-      publishedAtUtc: typeof ce.reversalTest?.observedAtUtc === "string" ? ce.reversalTest.observedAtUtc : null };
+  const wave = card.activeWave;
+  if (wave === "W2" || wave === "W4") {
+    const ce = card.correctionEnd;
+    if (ce?.status === "PROPOSED_NEEDS_OWNER_CONFIRM") {
+      const C = card.legs?.C, p = C?.inner?.c ?? C?.extremeSoFar ?? null;
+      if (p && fin(p.price)) return { wave, price: p.price, atUtc: typeof p.barStartUtc === "string" ? p.barStartUtc : null, status: "CANDIDATE",
+        publishedAtUtc: typeof ce.reversalTest?.observedAtUtc === "string" ? ce.reversalTest.observedAtUtc : null };
+    }
+    return confirmed(wave, card[CORRECTION_LOW[wave]]);
   }
-  const ends = [];
-  const corrective = card.activeWave === "W2" || card.activeWave === "W4";
-  const countUp = corrective ? card.direction === "DOWN" : card.direction === "UP";
-  // W1 end (owner): the W1 high of an up count (the low of a down count), once the card is past W1.
-  const w1End = card.w1 && card.activeWave !== "W1" ? (countUp ? card.w1.high : card.w1.low) : null;
-  if (w1End && fin(w1End.price)) ends.push([w1End, "W1"]);
-  for (const [k, wave] of END_KEYS) if (card[k] && fin(card[k].price)) ends.push([card[k], wave]);
-  // Latest by bar time (owner points only; a point with no bar time cannot be ordered and is left out).
-  const owned = ends.filter(([p]) => typeof p.printedAtUtc === "string").sort((a, b) => Date.parse(a[0].printedAtUtc) - Date.parse(b[0].printedAtUtc));
-  const last = owned.at(-1);
-  if (!last) return null;
-  return { wave: last[1], price: last[0].price, atUtc: last[0].printedAtUtc, status: "CONFIRMED", publishedAtUtc: last[0].publishedAtUtc ?? null };
+  if (card.w5End?.status === "PROPOSED_NEEDS_OWNER_CONFIRM" && wave === "W5" && fin(card.w5End.proposedEnd)) {
+    const w5 = (Array.isArray(card.innerWaves?.waves) ? card.innerWaves.waves : []).find(w => w?.wave === 5);
+    return { wave, price: card.w5End.proposedEnd, atUtc: typeof w5?.barStartUtc === "string" ? w5.barStartUtc : null, status: "CANDIDATE",
+      publishedAtUtc: w5?.publishedAtUtc ?? null };
+  }
+  const prev = PRECEDING_CORRECTION[wave];
+  return prev ? confirmed(prev, card[CORRECTION_LOW[prev]]) : null;
 }
 function expectedNextOf(card) {
   const wave = card.activeWave, dir = card.direction === "UP" || card.direction === "DOWN" ? card.direction : null;

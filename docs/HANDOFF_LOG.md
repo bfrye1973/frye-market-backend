@@ -553,3 +553,4 @@ Newest at the bottom. One short entry per work session.
 - Publish time of a gated anchor = later of its own and the anchor it needs (`publishTimesAt` in readOwnerAnchorsV1). Scan test: no point shows before its publish time, and each shows at exactly that time.
 - History: the Engine 12 Replay archive (`/var/data/replay/es/YYYY-MM-DD/HHMM.json`) keeps `engine22WaveStrategy` whole, so the fields are saved there (test). No new store.
 - `completionConfirmed` unchanged (owner-only; Engine 6 advisory reads it). Existing `touchedAt` values unchanged.
+- Coordinator fix: waveEnd = the active corrective wave only (A/B owner points never a waveEnd); tonight's Submicro waveEnd = null (W2, C in progress).

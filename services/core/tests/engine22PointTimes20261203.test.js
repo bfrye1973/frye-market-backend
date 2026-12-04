@@ -156,26 +156,57 @@ test("publish time of a gated anchor: never earlier than the anchor it needs (B 
   assert.deepEqual([s.w2BHigh.publishedAtUtc, s.w2ALow.publishedAtUtc], ["2026-12-03T23:50:00Z", "2026-12-03T23:50:00Z"]);
 });
 
-test("waveEnd: CONFIRMED = latest owner-marked end; CANDIDATE = correction end proposed (publish = reversal-test bar close); none -> null", () => {
+test("waveEnd: the active corrective wave only; tonight's Submicro (W2, C in progress) has none", () => {
   const n = view(NOW).ownerNov29LowerDegree;
-  assert.deepEqual(n.submicro.waveEnd, {wave: "B", price: 7422.5, atUtc: "2026-12-03T21:00:00.000Z", status: "CONFIRMED", publishedAtUtc: "2026-12-03T23:19:00Z"});
+  assert.equal(n.submicro.waveEnd, null);
+  // Impulse card right after the owner marked the preceding correction's end: that end, CONFIRMED.
   assert.deepEqual(n.micro.waveEnd, {wave: "W4", price: 7318, atUtc: "2026-12-03T12:15:00.000Z", status: "CONFIRMED", publishedAtUtc: "2026-12-03T22:44:00Z"});
   assert.deepEqual(n.minute.waveEnd, {wave: "W2", price: 6982.75, atUtc: "2026-11-25T14:30:00.000Z", status: "CONFIRMED", publishedAtUtc: "2026-12-03T22:44:00Z"});
   assert.equal(n.minor.waveEnd, null);
-  // 22:44Z-23:19Z: Submicro (3) card from the owner (2) low 7394.25.
-  assert.deepEqual(view(ms("2026-12-03T23:00:00.000Z")).ownerNov29LowerDegree.submicro.waveEnd,
-    {wave: "W2", price: 7394.25, atUtc: "2026-12-03T19:40:00.000Z", status: "CONFIRMED", publishedAtUtc: "2026-12-03T22:44:00Z"});
-  // C end proposed at 03:30Z (closed bars): CANDIDATE; one bar earlier: still the owner B.
-  const t = ms("2026-12-04T03:30:00.000Z"), c = view(t, CTAPE).ownerNov29LowerDegree.submicro;
-  assert.equal(c.correctionEnd.status, "PROPOSED_NEEDS_OWNER_CONFIRM");
-  assert.deepEqual(c.waveEnd, {wave: "W2", leg: "C", price: 7378, atUtc: "2026-12-03T23:40:00.000Z", status: "CANDIDATE", publishedAtUtc: "2026-12-04T03:30:00.000Z"});
-  assert.equal(view(t + T, CTAPE).ownerNov29LowerDegree.submicro.waveEnd.publishedAtUtc, "2026-12-04T03:30:00.000Z"); // stable
-  assert.equal(view(t - T, CTAPE).ownerNov29LowerDegree.submicro.waveEnd.status, "CONFIRMED");
   // completionConfirmed is not changed: the active wave is never owner-complete on its own card.
-  for (const d of ["micro", "submicro", "minute", "minor"]) assert.equal(c.completionConfirmed === true || n[d].completionConfirmed === true, false);
-  assert.equal(view(ms("2026-12-03T23:00:00.000Z")).ownerNov29LowerDegree.submicro.w2CompletionConfirmed, true);
-  // A card with no owner end and no proposal.
-  assert.equal(decorateCardTimesV1({degree: "submicro", activeWave: "W1", direction: "UP", stage: "W1_UP_DEVELOPING", levels: []}, {degree: "submicro"}).waveEnd, null);
+  for (const d of ["micro", "submicro", "minute", "minor"]) assert.equal(n[d].completionConfirmed === true, false);
+  assert.equal(view(ms("2026-12-03T23:00:00Z")).ownerNov29LowerDegree.submicro.w2CompletionConfirmed, true);
+});
+
+test("waveEnd: owner A / B anchors never produce a waveEnd (they stay points with their own times)", () => {
+  for (const iso of ["2026-12-03T23:19:00Z", "2026-12-03T23:40:00Z", "2026-12-04T02:00:00Z"]) {
+    for (const bars of [TAPE, CTAPE]) {
+      const s = view(ms(iso), bars).ownerNov29LowerDegree.submicro;
+      if (s.correctionEnd?.status === "PROPOSED_NEEDS_OWNER_CONFIRM") continue;
+      assert.ok(s.w2ALow && s.w2BHigh, iso);
+      assert.equal(s.waveEnd, null, iso);
+      assert.equal(s.w2BHigh.publishedAtUtc, "2026-12-03T23:19:00Z");
+    }
+  }
+  // A16-style W4 card with owner A low / B high: still none. Same for a W2 card with only A / B.
+  const pt = (price, dateAz, timeAz) => ({price, dateAz, timeAz});
+  const w4 = decorateCardTimesV1({degree: "submicro", activeWave: "W4", direction: "DOWN", stage: "W4_DOWN_DEVELOPING", w3High: pt(7428.25, "2026-12-01", "16:40"),
+    w4FirstLow: pt(7380.5, "2026-12-02", "02:30"), w4BHigh: pt(7438.25, "2026-12-02", "06:30"), levels: []}, {degree: "submicro"});
+  assert.equal(w4.waveEnd, null);
+  const w2 = decorateCardTimesV1({degree: "submicro", activeWave: "W2", direction: "DOWN", stage: "W2_DOWN_DEVELOPING_NOT_COMPLETE",
+    w1: {low: pt(7318, "2026-12-03", "05:15"), high: pt(7432, "2026-12-03", "11:00")}, w2ALow: pt(7392.75, "2026-12-03", "12:30"), w2BHigh: pt(7422.5, "2026-12-03", "14:00"), levels: []}, {degree: "submicro"});
+  assert.equal(w2.waveEnd, null);
+});
+
+test("waveEnd: the owner W2-low anchor produces CONFIRMED", () => {
+  // 22:44Z-23:19Z: Submicro (2) low 7394.25 marked by the owner (bar 12:40 AZ = 19:40Z, published 22:44Z).
+  const s = view(ms("2026-12-03T23:00:00Z")).ownerNov29LowerDegree.submicro;
+  assert.equal(s.activeWave, "W3");
+  assert.deepEqual(s.waveEnd, {wave: "W2", price: 7394.25, atUtc: "2026-12-03T19:40:00.000Z", status: "CONFIRMED", publishedAtUtc: "2026-12-03T22:44:00Z"});
+  // Not before the anchor's publish time: at 22:43Z the card has no such point.
+  assert.notEqual(view(ms("2026-12-03T22:43:00Z")).ownerNov29LowerDegree.submicro.waveEnd?.price, 7394.25);
+  // A W2 card carrying an owner W2 low (generic shape): CONFIRMED for W2.
+  const c = decorateCardTimesV1({degree: "micro", activeWave: "W2", direction: "DOWN", w2Low: {price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00"}, levels: []}, {degree: "micro"});
+  assert.deepEqual([c.waveEnd.wave, c.waveEnd.status, c.waveEnd.price, c.waveEnd.atUtc, c.waveEnd.publishedAtUtc], ["W2", "CONFIRMED", 7223.5, "2026-11-27T15:00:00.000Z", null]);
+});
+
+test("waveEnd: a proposed correctionEnd produces CANDIDATE with publishedAtUtc = the proposal close (stable)", () => {
+  const t = ms("2026-12-04T03:30:00Z"), c = view(t, CTAPE).ownerNov29LowerDegree.submicro;
+  assert.equal(c.correctionEnd.status, "PROPOSED_NEEDS_OWNER_CONFIRM");
+  assert.equal(c.correctionEnd.reversalTest.observedAtUtc, "2026-12-04T03:30:00.000Z");
+  assert.deepEqual(c.waveEnd, {wave: "W2", price: 7378, atUtc: "2026-12-03T23:40:00.000Z", status: "CANDIDATE", publishedAtUtc: "2026-12-04T03:30:00.000Z"});
+  assert.deepEqual(view(t + 3 * T, CTAPE).ownerNov29LowerDegree.submicro.waveEnd, c.waveEnd);
+  assert.equal(view(t - T, CTAPE).ownerNov29LowerDegree.submicro.waveEnd, null);
 });
 
 test("levels: touchedAtUtc = start of the first completed 10m bar that touched it (closed-bar evidence only)", () => {
