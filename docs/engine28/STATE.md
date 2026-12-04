@@ -1,6 +1,6 @@
 # Engine 28 — State
 
-Updated: 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-04 (Backtester, #435 early profit protection + stop caps). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
 - Team set up: Manager, Developer and Reviewer agents (`.claude/agents/`), records, labels, assignment template, STATE check.
@@ -17,7 +17,7 @@ Updated: 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previous
 | 2 | **Reversal** | Engine 25/29 reversal-exit engine (research first; check trades 1–2 for false exits) | Not started | #432 |
 | 3 | **Doctor** | Pipeline Doctor: add Engines 22 and 27 | Not started | #433 |
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |
-| 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | #435 |
+| 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals; Dec 4 add-on: early profit protection before P1 (L15–L30, L20-33/66, BE20, P1F20) and stop caps S15–S30 | Early-lock + stop-cap backtest done, PR open (research only; results `docs/engine28/backtests/EARLY_LOCK_STOP_CAP_2026-12-04.md`). No variant beat live on net; P1F20 kept most; S25 cheaper than S20. Waiting on owner pick, then Sentinel. Original Nov 28 rules comparison still open | #435 |
 | 6 | **Engine 28 developer** | Engine 26: nearest zone in approach direction + owner §8 15% near-zone band, flag `ENGINE26_NEAR_ZONE_V1` (default OFF) | Built, PR open; waiting on Sentinel review, then owner replay review and flag decision | #503 |
 
 ## Engine 3 rebuild (coordinated, owned by the Claude Engine 3 Lead)

@@ -562,3 +562,8 @@ Newest at the bottom. One short entry per work session.
   40-pt drop); rule 20 still cancels on a 5m close back across the midline.
 - Waits on: Engine 4 Lead (switch Engine 4 `submicroContext` to `readEngine22SubmicroCard`), Sentinel on the exact SHAs, owner OK
   for the switch and the frontend preview.
+
+## 2026-12-04 — Engine 28 Backtester: early profit protection + stop caps (#435)
+- Replayed 8 Strategy 1 trades (4 bad fills flagged) + 27 zone-visit proxy trades under live rules, L15–L30, L20-33/66, BE20, P1F20 (+ P1F20-BE) and stop caps S15–S30 crossed with the locks. Research only; tables in `docs/engine28/backtests/EARLY_LOCK_STOP_CAP_2026-12-04.md`, script in `scripts/research/engine28EarlyLock/`.
+- Finding: no early lock or cap beat live on net; the trailing 50% lock before P1 cuts most big runners; P1F20 keeps ~80%; S25 costs far less than S20.
+- Waits on: owner pick; Sentinel review. Next: forward PAPER shadow (log only) of the chosen rule.
