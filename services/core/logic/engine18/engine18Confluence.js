@@ -212,7 +212,8 @@ export async function pushConfluence(events,{env=process.env,fetchImpl=globalThi
  if(!cfg.enabled||!cfg.configured)return {sent:0,reason:!cfg.enabled?'PUSH_FLAG_OFF':'MISSING_PUSHOVER_ENV'};
  let n=0;
  for(const e of events){
-  if(!(e.kind==='APPROACHING'||e.kind==='REACHED')||!e.cluster?.alertable)continue;
+  const c=e.cluster;const alertable=c?.alertable??(c?.typeCount>=CONF_CFG.alertMinTypes&&(c?.types||[]).includes('OWNER_ZONE')); // clusters frozen before Dec 3 alert code
+  if(!(e.kind==='APPROACHING'||e.kind==='REACHED')||!alertable)continue;
   const key=`${e.id}|${e.kind}`;if(sent.has(key))continue;sent.add(key);
   if(!(nowMs-e.t*1000<=maxAgeMs)){log(`[engine18-confluence-push] skipped stale ${key}`);continue}
   try{const {title,message}=confluenceMessage(e);

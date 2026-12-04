@@ -69,3 +69,11 @@ test('a C tag on its retracement level is one point; wave context and watched-le
  const tr=createConfluenceTracker();const c=tr.onRecord(rec(1796340000,7410),{zones,fibs:f2}).find(e=>e.kind==='FORMED'&&e.cluster.lo===7374.5).cluster;
  assert.equal(c.waveContext[0].wave,'(2)');assert.equal(c.waveContext[0].leg,'C');
 });
+
+test('clusters frozen before the alert field existed still alert when they qualify', async ()=>{
+ const {pushConfluence}=await import('../logic/engine18/engine18Confluence.js');const calls=[];
+ const c={id:'C1',lo:7374.5,hi:7382,expected:'SUPPORT',typeCount:4,types:['E18_LINE','E22_FIB','E22_LEVEL','OWNER_ZONE'],members:[{type:'E18_LINE',price:7382,label:'BUY 7382'}]};
+ const r=await pushConfluence([{kind:'APPROACHING',id:'C1',t:1000,price:7386,cluster:c}],{env:{ENGINE18_SIREN_PUSH_ENABLED:'YES',PUSHOVER_TOKEN:'t',PUSHOVER_USER:'u'},
+  fetchImpl:async(u,o)=>{calls.push(1);return {ok:true}},nowMs:1000e3+60e3,log:()=>{}});
+ assert.equal(r.sent,1);
+});
