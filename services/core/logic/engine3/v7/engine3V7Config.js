@@ -254,6 +254,24 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     gradeNeedsPublishTime: true,   // the confluence grade raise (toward A++) needs a real Engine 22 card publish time <= now
   }),
 
+  // R6 (Dec 3 evening): Engine 18 inZone minute read in the read order (step 3), neutral visit id, Engine 22 card
+  // publish times, midline chop vs a defended midline. Needs R5 on. Snapshot: ENGINE3_V7_R6_ENABLED=yes.
+  r6: Object.freeze({
+    enabled: false,                // the switch (default OFF = the R5 record unchanged)
+    inZoneMaxAgeMs: 150000,        // inZone older than this = "Engine 18 not read" (the feed's own check)
+    sameZonePts: 0.5,              // inZone lo/hi must match the Engine 26 zone within this
+    requireContract: true,         // inZone must name the bar feed's contract (other / unknown = "Engine 18 not read")
+    // Engine 18 liquidity-map kinds that count as a confluence level for each turn side (inside zone + buffer only).
+    levelKindsLong: Object.freeze(["BUY_FLOOR", "POC", "VAH", "VAL"]),
+    levelKindsShort: Object.freeze(["SELL_WALL", "POC", "VAH", "VAL"]),
+    levelCancelStates: Object.freeze(["FAILING", "BROKEN"]), // a liquidity level in these states cancels the expectation there
+    clusterAroundSubmicroLevel: true, // a cluster also takes levels within the zone buffer of its Submicro level
+    sustainedFailingMinutes: 2,    // DEFENSE_FAILING at the midline on this many straight completed 1m bars = failure proof
+    ownMidlineDefenseMinTests: 3,  // v7's own held midline tests (5m / 10m) for the call's side that count as "defended"
+    chopDefendedGradeSteps: 1,     // midline chop while the midline is defended for the call: grade down this many steps
+    shadowEventsMax: 20,           // Engine 18 shadow early events kept on the record
+  }),
+
   entry: Object.freeze({
     halfZoneWaitMs: 10 * MIN,      // rule 15 wait (rule 19 skips it)
     farEdgeNoEntryPctOfWidth: 0.15, // rule 16
@@ -415,6 +433,18 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "r5.engine18BigSizeClasses": "PRE_REGISTERED",
   "r5.engine18CancelStates": "OWNER_LOCKED",
   "r5.gradeNeedsPublishTime": "OWNER_LOCKED",
+  "r6.enabled": "OWNER_OPEN",
+  "r6.inZoneMaxAgeMs": "PRE_REGISTERED",
+  "r6.sameZonePts": "PRE_REGISTERED",
+  "r6.requireContract": "OWNER_LOCKED",
+  "r6.levelKindsLong": "PRE_REGISTERED",
+  "r6.levelKindsShort": "PRE_REGISTERED",
+  "r6.levelCancelStates": "OWNER_LOCKED",
+  "r6.clusterAroundSubmicroLevel": "PRE_REGISTERED",
+  "r6.sustainedFailingMinutes": "PRE_REGISTERED",
+  "r6.ownMidlineDefenseMinTests": "PRE_REGISTERED",
+  "r6.chopDefendedGradeSteps": "OWNER_LOCKED",
+  "r6.shadowEventsMax": "PRE_REGISTERED",
   "entry.halfZoneWaitMs": "OWNER_OPEN",
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",

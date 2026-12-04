@@ -320,3 +320,30 @@ R5 interpretations to confirm (Lead / owner):
   visit one step down (rule 17 disagree).
 - Known (not R5): on the midline fixture v7's path A SHORT evidence still conflicts for ~4 min after the midline reclaim
   (NEUTRAL "LONG and SHORT evidence"); with the switch OFF that SHORT is published (20:12-20:14).
+
+## R6 (Dec 3 evening; draft PR, switch `ENGINE3_V7_R6_ENABLED`, default OFF, needs R5)
+Switch: `config.r6.enabled` / `args.r6Enabled`; the snapshot sets it from `ENGINE3_V7_R6_ENABLED` (yes/true/on/1).
+OFF = the R5 record byte for byte (main-vs-branch replay, every R6 input present: 4,276 synthetic evaluations, identical hash).
+1. **Engine 18 inZone** (`sourceEngine18.js : readEngine18InZone`, through `context.js : readEngine18Step`). Read order step 3
+   reads `engine18.inZone.v1` first: in-process `engine18ZoneRead.inZone`, then the zone-feed API object (what
+   `GET /api/v1/engine18/zone-feed` serves, built in-process by the snapshot, no network). Fails closed: missing, stale
+   (> 150 s), health not ok, other zone, other / unknown contract (vs `resolveBarContractV1`), unknown schema. Absent / other
+   zone = the R5 zone card is the fallback; a stale / other-contract feed fails the card too (same file).
+   Liquidity-map levels inside zone + buffer (BUY FLOOR / POC / VAH / VAL for a LONG turn, SELL WALL / POC / VAH / VAL for a
+   SHORT) join `confluence.js : levelList`; a cluster also takes the levels within the zone buffer of its Submicro level.
+   inZone FAILING / BROKEN votes and levels cancel there (R5 rule). The 1m tag is evidence only: `engine18Alert`
+   WATCH / AT_RISK (never a trigger, never cancels); `engine18Shadow` = what v7 would have said on SHADOW_EARLY_* (no effect).
+   `barSoFar` is never read.
+2. **Midline chop vs a defended midline** (owner §10 core principle; `context.js : midlineDefenseRead`, `entryChecks.js`).
+   Rule 10 chop no longer blocks entry while the midline is defended for the call's side (Engine 18 midline DEFENDED / holder,
+   zone card DEFENDED, or v7's own 10m bias / owner / 3 held tests) and there is no failure proof (v7 held 10m break against,
+   Engine 18 midline BROKEN, DEFENSE_FAILING at the midline 2 straight completed minutes). Then: caution + grade one step
+   down (A++ -> A, A -> B). With proof the block stays (its text names the proof).
+3. **Engine 22 publish times** (`sourceEngine22.js : readSubmicroCard`, r6): `publishedAtUtc`, per point `publishedAtUtc` /
+   `printedAtUtc`, per level `touchedAtUtc`, `waveEnd { status, publishedAtUtc }`, `summary`, `expectedNext`. CANDIDATE =
+   siren only (no raise); CONFIRMED with a publish time <= now = A++ eligible; an A++ from the confluence turn drops to A when
+   the wave end was published after the call's evidence bar close. Missing times stay null.
+4. **Neutral visit** (`runEngine3V7.js : neutralVisitOf`): `confluence.context.visit = { visitId, zoneId, zoneLow, zoneHigh,
+   startedAt, bufferSide, source: "engine3.v7" }`, outside the v7 record (consumer guard unchanged in spirit).
+Open: rule 20 still cancels a call on a 5m close back across the midline (seen in the chop fixture 20:25); the §10 principle
+may want that to be a grade cut too — owner decision, not changed here.

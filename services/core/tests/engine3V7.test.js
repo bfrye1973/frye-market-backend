@@ -719,7 +719,7 @@ test("snapshot wiring: one guarded block after Engine 4 and B1, try/catch, kill 
   assert.ok(!/permission\b|engine6|allowed\s*=|paperScalpReaction\s*=/.test(block.replace(/for permission/g, "")));
 });
 
-test("consumers ignore v7: no production code outside v7 reads engine3V7 except the flag-gated live switch (only the publish line writes it)", () => {
+test("consumers ignore v7: no production code outside v7 reads engine3V7 except the flag-gated live switch and the known gated / display-only readers (only the publish line writes it)", () => {
   const root = path.resolve(new URL("..", import.meta.url).pathname);
   const allowed = path.join(root, "logic", "engine3", "v7");
   const hits = [];
@@ -734,10 +734,13 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 except 
     }
   };
   walk(root);
-  // The only reader is the flag-gated live switch (ENGINE3_V7_LIVE_ENABLED, default OFF;
-  // tests/engine3V7Live.test.js). The snapshot calls it only inside the flag block.
-  const LIVE = "logic/engine6/engine3V7LiveGate.js:";
-  assert.deepEqual(hits.filter((h) => !h.startsWith("jobs/buildStrategySnapshot.js:") && !h.startsWith(LIVE)), []);
+  // Known readers, each checked below for how it is gated (a NEW reader anywhere else fails this test):
+  //   1. the flag-gated live switch (ENGINE3_V7_LIVE_ENABLED, default OFF; tests/engine3V7Live.test.js);
+  //   2. the Trader View (display only; reads v7 only while the live gate is published, isEngine3V7Live);
+  //   3. the Engine 6 immediate SHADOW observer (ENGINE6_IMMEDIATE_SHADOW_ENABLED=1 only; reuses the live gate on a
+  //      local copy; the snapshot drops its output if permission / the Engine 8 order changed).
+  const KNOWN = ["logic/engine6/engine3V7LiveGate.js:", "logic/traderView/", "logic/engine6/engine6ImmediateShadow.js:"];
+  assert.deepEqual(hits.filter((h) => !h.startsWith("jobs/buildStrategySnapshot.js:") && !KNOWN.some((k) => h.startsWith(k))), []);
   const reads = hits.filter((h) => h.startsWith("jobs/") && !/reaction\.engine3V7 = engine3V7Run\.output|\/\//.test(h.split(":").slice(2).join(":")));
   assert.deepEqual(reads, []);
   const src = fs.readFileSync(path.join(root, "jobs", "buildStrategySnapshot.js"), "utf8");
@@ -745,6 +748,38 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 except 
   const flagAt = src.lastIndexOf("if (engine3V7LiveEnabled(process.env)) {", callAt);
   assert.ok(callAt > 0 && flagAt > 0 && callAt - flagAt < 600, "the live gate is built only inside the live-flag block");
   assert.equal(/^engine3V6/i.test("engine3V7"), false, "generic v6 shadow readers do not pick it up");
+  // 2. Trader View: display only (no engine6 / engine8 / trading imports, no writes); every v7 read in the builder is
+  //    behind `v7Live` (isEngine3V7Live), and isEngine3V7Live keys on the live gate / paper v7 fields only.
+  for (const f of ["buildTraderView.js", "engine3V7Cards.js"]) {
+    const code = fs.readFileSync(path.join(root, "logic", "traderView", f), "utf8");
+    assert.ok(!/from\s+"[^"]*(engine6|engine8|engine9|trading\/)/.test(code) && !/writeFileSync|fetch\(/.test(code), `${f} is display only`);
+  }
+  const tv = fs.readFileSync(path.join(root, "logic", "traderView", "buildTraderView.js"), "utf8").split("\n").filter((l) => /engine3V7\b/.test(l) && !/^\s*\/\//.test(l));
+  assert.ok(tv.length && tv.every((l) => /v7Live \?/.test(l)), tv.join("\n"));
+  const cards = fs.readFileSync(path.join(root, "logic", "traderView", "engine3V7Cards.js"), "utf8");
+  assert.match(cards, /export function isEngine3V7Live\(node\) \{\s*const paper = node\?\.permission\?\.paper;[\s\S]{0,300}engine3V7LiveGate/);
+  // 3. Engine 6 immediate shadow: called only inside its own flag block, with the authority-mutation invariant.
+  const obsAt = src.indexOf("observeEngine6ImmediateShadowFromStrategy({");
+  const obsFlag = src.lastIndexOf('process.env.ENGINE6_IMMEDIATE_SHADOW_ENABLED === "1"', obsAt);
+  assert.ok(obsAt > 0 && obsFlag > 0 && obsAt - obsFlag < 600, "the immediate shadow observer runs only inside its flag block");
+  assert.ok(src.indexOf("AUTHORITY_MUTATION_REJECTED", obsAt) > obsAt, "observer output is dropped if it touched permission / the Engine 8 order");
+  const shadow = fs.readFileSync(path.join(root, "logic", "engine6", "engine6ImmediateShadow.js"), "utf8");
+  assert.ok(!/writeFileSync|fetch\(|from\s+"[^"]*(engine8|engine9|trading\/)/.test(shadow), "the shadow observer writes nothing and never imports Engine 8 / 9");
+  // R6 neutral visit (Engine 18's request): published OUTSIDE the v7 record, from the neutral object only.
+  assert.match(src, /patchedConfluence\.context\.visit = engine3V7Run\.neutralVisit;/);
+  assert.ok(!/context\.visit = [^;]*engine3V7\b/.test(src), "the neutral visit is never built from the v7 record in the snapshot");
+});
+
+test("R6 neutral visit: only the allow-listed neutral fields (no direction / grade / entry), null without an active visit", async () => {
+  const { neutralVisitOf, NEUTRAL_VISIT_KEYS } = await import("../logic/engine3/v7/runEngine3V7.js");
+  const rec = { direction: "LONG", grade: "A++", entryOk: "yes", location: { zoneId: "Z1", zone: { low: 7325.25, high: 7364.25, midline: 7344.75 } },
+    visit: { active: true, visitId: "7325.25|7364.25|2026-12-04T02:35:00.000Z", startedAt: "2026-12-04T02:35:00.000Z", bufferSide: "ABOVE", approachSide: "ABOVE" } };
+  const v = neutralVisitOf(rec);
+  assert.deepEqual(Object.keys(v).sort(), [...NEUTRAL_VISIT_KEYS].sort());
+  assert.deepEqual(v, { visitId: rec.visit.visitId, zoneId: "Z1", zoneLow: 7325.25, zoneHigh: 7364.25, startedAt: rec.visit.startedAt, bufferSide: "ABOVE", source: "engine3.v7" });
+  assert.ok(!JSON.stringify(v).match(/LONG|SHORT|A\+\+|"yes"/));
+  assert.equal(neutralVisitOf({ ...rec, visit: { ...rec.visit, active: false } }), null);
+  assert.equal(neutralVisitOf(null), null);
 });
 
 const SHOUTY_V7 = { schema: "engine3.v7.record.v1", direction: "SHORT", grade: "A++", entryOk: "yes", heldCycles: 9,

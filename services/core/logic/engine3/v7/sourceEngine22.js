@@ -175,11 +175,17 @@ const NEXT_WAVE = { W1: "W2", W2: "W3", W3: "W4", W4: "W5", W5: "NEXT_CORRECTION
 const flip = (d) => (d === "UP" ? "DOWN" : d === "DOWN" ? "UP" : null);
 const azMs = (p) => (/^\d{4}-\d{2}-\d{2}$/.test(String(p?.dateAz ?? "")) && /^\d{1,2}:\d{2}/.test(String(p?.timeAz ?? ""))
   ? Date.parse(`${p.dateAz}T${String(p.timeAz).padStart(5, "0").slice(0, 5)}:00-07:00`) : null);
-const pt = (p) => (p && num(p.price) !== null ? { price: num(p.price), dateAz: p.dateAz ?? null, timeAz: p.timeAz ?? null,
-  publishedAt: toMs(p.publishFromUtc) !== null ? new Date(toMs(p.publishFromUtc)).toISOString() : null } : null);
+const isoOf = (x) => (toMs(x) !== null ? new Date(toMs(x)).toISOString() : null);
+const pt = (p, r6 = false) => (p && num(p.price) !== null ? { price: num(p.price), dateAz: p.dateAz ?? null, timeAz: p.timeAz ?? null,
+  publishedAt: isoOf(r6 ? p.publishedAtUtc ?? p.publishFromUtc : p.publishFromUtc), ...(r6 ? { printedAt: isoOf(p.printedAtUtc) } : {}) } : null);
 const waveKey = (x) => { const k = String(x ?? "").toUpperCase().replace(/[^A-Z0-9]/g, ""); return /^\d$/.test(k) ? `W${k}` : k; };
 
-export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars10m = [] } = {}) {
+// R6 (r6 = true): tolerant reading of the Engine 22 publish-time fields (Engine 22 is adding them): card
+// publishedAtUtc, per point publishedAtUtc / printedAtUtc, per level touchedAtUtc, waveEnd { status CANDIDATE |
+// CONFIRMED, publishedAtUtc, price }, expectedNext, summary. Old names still read. A time is only what Engine 22 wrote:
+// a missing time stays null (never assumed). CANDIDATE = siren / expectation only; CONFIRMED with a publish time <= now
+// = A++ eligible (the confirming bar check is in runEngine3V7: publish time <= the call's evidence bar close).
+export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars10m = [], r6 = false } = {}) {
   const notRead = (reason) => ({ read: false, reasonIfNot: reason, text: "Submicro not read", source: SUBMICRO_CARD_SOURCE });
   try {
     if (!Number.isFinite(now)) return notRead("NO_EVALUATION_TIME");
@@ -189,23 +195,32 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     if (!pack || pack.schema !== "engine22.ownerNov29LowerDegreeResearch.v1") return notRead("SUBMICRO_CARD_NOT_IN_SNAPSHOT");
     const m = pack.submicro;
     if (!m || typeof m !== "object") return notRead("SUBMICRO_CARD_NOT_IN_SNAPSHOT");
-    const pub = toMs(m.publishFromUtc);
+    const pub = toMs(r6 ? m.publishedAtUtc ?? m.publishFromUtc : m.publishFromUtc);
     if (pub !== null && pub > now) return notRead("SUBMICRO_CARD_FROM_THE_FUTURE");
     const wave = waveKey(m.activeWave);
     const direction = ["UP", "DOWN"].includes(String(m.direction ?? "").toUpperCase()) ? String(m.direction).toUpperCase() : null;
     if (!wave || !NEXT_WAVE[wave] || !direction) return notRead("SUBMICRO_CARD_SHAPE_UNKNOWN");
     const corrective = CORRECTIVE.has(wave);
-    const complete = m.completionConfirmed === true || (wave === "W2" && m.w2CompletionConfirmed === true);
+    // R6 wave end: CONFIRMED with a publish time <= now completes the wave; CANDIDATE never does.
+    const weRaw = r6 && m.waveEnd && typeof m.waveEnd === "object" ? m.waveEnd : null;
+    const weStatus = weRaw ? (["CANDIDATE", "CONFIRMED"].includes(String(weRaw.status ?? "").toUpperCase()) ? String(weRaw.status).toUpperCase() : "UNKNOWN") : null;
+    const weAt = weRaw ? toMs(weRaw.publishedAtUtc ?? weRaw.publishFromUtc) : null;
+    const weVisible = weRaw && (weAt === null || weAt <= now); // a wave end published after now is not seen
+    const waveEnd = weRaw ? (weVisible ? { status: weStatus, price: num(weRaw.price), publishedAt: weAt !== null ? new Date(weAt).toISOString() : null,
+      publishTimeKnown: weAt !== null, aPlusPlusEligible: weStatus === "CONFIRMED" && weAt !== null && weAt <= now,
+      note: weStatus === "CANDIDATE" ? "candidate: siren / expectation only" : weStatus === "CONFIRMED" && weAt === null ? "confirmed without a publish time: no A++" : null }
+      : { status: "NOT_YET_PUBLISHED", price: null, publishedAt: null, publishTimeKnown: false, aPlusPlusEligible: false, note: "published after now" }) : null;
+    const complete = m.completionConfirmed === true || (wave === "W2" && m.w2CompletionConfirmed === true) || (waveEnd?.status === "CONFIRMED" && waveEnd.aPlusPlusEligible);
     const mark = Array.isArray(m.waves) ? m.waves.find((w) => waveKey(`W${w?.wave}`) === wave)?.mark ?? null : null;
     // Origin of the leg the card measures (the prior wave for a correction).
-    const origin = wave === "W2" && m.w1 ? { wave: "W1", from: pt(m.w1.low), to: pt(m.w1.high), length: num(m.w1.length) }
-      : wave === "W4" && (m.w3High || m.w2Low) ? { wave: "W3", from: pt(m.w2Low), to: pt(m.w3High), length: null }
-      : wave === "W3" && m.w2Low ? { wave: "W2", from: pt(m.w2Low), to: null, length: null }
-      : wave === "W5" && (m.w4Low || m.w4LowPoint) ? { wave: "W4", from: pt(m.w4Low ?? m.w4LowPoint), to: null, length: null } : null;
+    const origin = wave === "W2" && m.w1 ? { wave: "W1", from: pt(m.w1.low, r6), to: pt(m.w1.high, r6), length: num(m.w1.length) }
+      : wave === "W4" && (m.w3High || m.w2Low) ? { wave: "W3", from: pt(m.w2Low, r6), to: pt(m.w3High, r6), length: null }
+      : wave === "W3" && m.w2Low ? { wave: "W2", from: pt(m.w2Low, r6), to: null, length: null }
+      : wave === "W5" && (m.w4Low || m.w4LowPoint) ? { wave: "W4", from: pt(m.w4Low ?? m.w4LowPoint, r6), to: null, length: null } : null;
     // The wave started at the end of its origin leg (owner bar time); no time -> the card publish time.
     const waveStartMs = azMs(origin?.to) ?? (origin?.to ? null : azMs(origin?.from)) ?? pub;
     const levels = (Array.isArray(m.levels) ? m.levels : []).map((l) => {
-      const at = toMs(l.touchedAt);
+      const at = toMs(r6 ? l.touchedAtUtc ?? l.touchedAt : l.touchedAt);
       const touched = String(l.status ?? "") === "TOUCHED" && at !== null && at <= now;
       return { key: l.key ?? null, ratio: num(l.ratio ?? l.label), price: num(l.price), cardStatus: l.status ?? null,
         touched, touchedAt: touched ? new Date(at).toISOString() : null, verified: touched && l.touchEvidence?.verified === true,
@@ -228,10 +243,11 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     const status = complete ? "COMPLETE" : "DEVELOPING";
     const end = direction === "DOWN" ? "LOW" : "HIGH";
     const headline = `SUBMICRO ${wave} ${direction} ${status}${!complete ? ` — ${wave} ${end} NOT ESTABLISHED` : ""}`;
+    const pp = (o) => (r6 ? o?.publishedAtUtc ?? o?.publishFromUtc : o?.publishFromUtc);
     const points = [
-      ["card", m.publishFromUtc], ["w2ALow", m.w2ALow?.publishFromUtc], ["w2BHigh", m.w2BHigh?.publishFromUtc], ["w2Low", m.w2Low?.publishFromUtc],
-      ["w4BHigh", m.w4BHigh?.publishFromUtc], ["w4Low", m.w4Low?.publishFromUtc],
-    ].filter(([, v]) => v !== undefined).map(([role, v]) => ({ role, publishedAt: toMs(v) !== null ? new Date(toMs(v)).toISOString() : null }));
+      ["card", pp(m)], ["w2ALow", pp(m.w2ALow)], ["w2BHigh", pp(m.w2BHigh)], ["w2Low", pp(m.w2Low)],
+      ["w4BHigh", pp(m.w4BHigh)], ["w4Low", pp(m.w4Low)],
+    ].filter(([, v]) => v !== undefined).map(([role, v]) => ({ role, publishedAt: isoOf(v) }));
     const publishTimeKnown = pub !== null && pub <= now;
     const fmt2 = (x) => (x === null ? "?" : Number(x).toFixed(2));
     const lvText = levels.map((l) => `${l.ratio} ${fmt2(l.price)}${l.touched ? " touched" : l.next ? " next" : ""}`).join(" / ");
@@ -251,6 +267,9 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
       expectedSide: corrective && expectation.state === "ACTIVE" ? (nextDir === "UP" ? "LONG" : "SHORT") : null,
       expectation,
       publishedAt: pub !== null ? new Date(pub).toISOString() : null, publishTimeKnown, points,
+      ...(r6 ? { waveEnd, summary: typeof m.summary === "string" ? m.summary : m.summary && typeof m.summary === "object" ? (m.summary.text ?? m.summary.label ?? null) : null,
+        engine22ExpectedNext: m.expectedNext && typeof m.expectedNext === "object" ? { wave: m.expectedNext.wave ?? null, direction: m.expectedNext.direction ?? null,
+          label: m.expectedNext.label ?? null } : typeof m.expectedNext === "string" ? { label: m.expectedNext } : null } : {}),
       text: `Submicro ${wave} ${direction} ${status.toLowerCase()}${origin ? ` from ${origin.wave} ${fmt2(origin.from?.price ?? null)} -> ${fmt2(origin.to?.price ?? null)}` : ""}` +
         `${lvText ? `; levels ${lvText}` : ""}${inv !== null ? `; invalid on a 10m ${when === "CLOSE_BELOW" ? "close below" : "close above"} ${fmt2(inv)}` : ""}` +
         `; next: ${nextWave.replace(/_/g, " ")} ${nextDir} after ${wave} completes${expectation.state === "CANCELLED" ? ` [expectation CANCELLED: ${expectation.reason.toLowerCase().replace(/_/g, " ")}]` : ""}`,

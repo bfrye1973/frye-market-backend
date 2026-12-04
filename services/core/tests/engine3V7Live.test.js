@@ -318,7 +318,15 @@ test("ON: an open trade is untouched: the switch only changes new-entry permissi
     confluence: confluenceAt(rec, b5), engine26LocationCandidate: { ...CAND, currentPrice: 7410 } } } });
   const vOff = buildTraderView({ snapshot: snap(base), nowMs: rec.now, openTrade });
   const vOn = buildTraderView({ snapshot: snap(permissionFor(gateAt(rec, b5), ON, base)), nowMs: rec.now, openTrade });
-  assert.deepEqual(vOn.position, vOff.position);
+  // Since #552 the Trader View marks the position at v7's feed-checked price while v7 is live (Dec 3 feed incident), and
+  // at the Engine 26 price while it is off; this fixture gives the two different prices on purpose. The trade itself
+  // (entry, size, stop, targets, exits) must be identical: only the mark-to-market fields may follow the price.
+  const MARK = ["currentPrice", "pointsOpen", "dollarsOpen"];
+  const trade = (p) => Object.fromEntries(Object.entries(p).filter(([k]) => !MARK.includes(k)));
+  assert.deepEqual(trade(vOn.position), trade(vOff.position));
+  assert.deepEqual(vOn.position.stop, vOff.position.stop); assert.deepEqual(vOn.position.targets, vOff.position.targets);
+  assert.equal(vOff.position.currentPrice, 7410);
+  assert.equal(vOn.position.currentPrice, confluenceAt(rec, b5).context.reaction.engine3V7.location.price);
   assert.equal(vOn.verdict.state, "IN_TRADE");
   assert.deepEqual(vOn.checklist, vOff.checklist);
 });
