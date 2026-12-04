@@ -19,8 +19,10 @@ Script: `scripts/research/engine28EarlyLock/` (`node scripts/research/engine28Ea
 - Variant notes: L-variants lock the given share of the best open profit from the trigger on (at the trigger that is already above breakeven). After P1 the live BE + 50% lock takes over; stops only tighten.
   P1F20 = C1 out at +20, C2/C3 keep the original stop until the original P1 level. P1F20-BE = the C1 exit arms BE + 50% (what Engine 8 would do if only the C1 target changed).
   `X-` rows were not on the owner's list: hybrids checked on the same small sample, so hypotheses only.
+- Zone-width stops (owner addition 08:29 AZ): ZW10/15/20 = that share of the entry-zone width beyond the far edge, min 2 pts. Entry zone for journal trades = the owner zone (as of entry) whose 0.25% stop equals the official stop.
 - Resolution check: with every trade forced onto 10m bars the ranking holds (LIVE first, P1F20 second among owner variants).
 
+Data as of 12-04 15:17Z (last completed 1m bar). 3 MES at $5/pt. Stop first when stop and target share a bar. Stop moves use completed bars only.
 Data as of 12-04 15:17Z (last completed 1m bar). 3 MES at $5/pt. Stop first when stop and target share a bar. Stop moves use completed bars only.
 
 ### Sample 1: Strategy 1 PAPER trades since Nov 25 + tracked Engine 8 errors
@@ -261,6 +263,31 @@ Stop = zone stop (0.25% beyond the far edge) but never more than N points from e
 | S20 | -$300 (stopped 7324.75) | $386 | $386 | $386 | $386 | $0 | -$100 |
 | S25 | -$375 (stopped 7319.75) | $386 | $386 | $386 | $386 | $0 | -$150 |
 | S30 | -$450 (stopped 7314.75) | $386 | $386 | $386 | $386 | $0 | -$200 |
+
+### Zone-width stops (owner addition, Dec 4 08:29 AZ)
+
+Stop = 10/15/20% of the entry zone width beyond the far edge (min 2 pts, outward to the tick), alone and with cap 25. P1F20 = C1 at +20, no breakeven jump for C2/C3. Shakeout = stopped on all 3 contracts where the live zone stop with the same lock finished positive.
+
+Entry zones (sample 1): 11-25 15:15Z LONG: 7002.75-7040 (as of entry); 11-25 18:35Z LONG: 7145-7205 (as of entry); 11-27 12:55Z SHORT: 7295.75-7334.5 (as of entry); 11-30 11:00Z LONG: 7295.75-7334.5 (as of entry); 12-01 03:01Z LONG: 7325.25-7378.5 (as of entry); 12-02 15:26Z SHORT: 7420.25-7445.25 (as of entry); 12-03 06:01Z SHORT: 7420.25-7445.25 (as of entry); 12-04 09:02Z LONG: 7325.25-7364.25 (as of entry)
+
+| Stop + lock | Net $ (real) | Net $ (all) | Win rate (all) | Shakeouts (all) | Avg loss / contract (all) | Big winners cut (all) | Max drawdown (all) | Today |
+|---|---|---|---|---|---|---|---|---|
+| ZONE+LIVE | $4,971 | $7,274 | 54.84% | 0 | -$227 | 0 of 17 | $3,511 | -$124 open |
+| ZONE+P1F20 | $3,745 | $5,689 | 58.06% | 0 | -$196 | 0 of 17 | $3,154 | $18 open |
+| ZONE+S25+LIVE | $4,720 | $5,825 | 35.48% | 0 | -$125 | 6 of 17 | $3,570 | -$375 (stopped 7319.75) |
+| ZONE+S25+P1F20 | $3,578 | $4,550 | 35.48% | 0 | -$99 | 6 of 17 | $3,025 | -$150 |
+| ZW10+LIVE | $4,743 | $9,355 | 54.84% | 0 | -$178 | 0 of 17 | $2,351 | -$352 (stopped 7321.25) |
+| ZW10+P1F20 | $3,593 | $7,645 | 54.84% | 0 | -$135 | 0 of 17 | $1,908 | -$135 |
+| ZW10+S25+LIVE | $4,743 | $6,320 | 35.48% | 6 | -$117 | 6 of 17 | $3,488 | -$352 (stopped 7321.25) |
+| ZW10+S25+P1F20 | $3,593 | $5,019 | 35.48% | 4 | -$91 | 6 of 17 | $2,943 | -$135 |
+| ZW15+LIVE | $4,713 | $8,943 | 54.84% | 0 | -$188 | 0 of 17 | $2,524 | -$382 (stopped 7319.25) |
+| ZW15+P1F20 | $3,573 | $7,295 | 54.84% | 0 | -$143 | 0 of 17 | $2,061 | -$155 |
+| ZW15+S25+LIVE | $4,720 | $6,193 | 35.48% | 6 | -$119 | 6 of 17 | $3,540 | -$375 (stopped 7319.75) |
+| ZW15+S25+P1F20 | $3,578 | $4,905 | 35.48% | 4 | -$93 | 6 of 17 | $2,995 | -$150 |
+| ZW20+LIVE | $4,683 | $8,508 | 54.84% | 0 | -$198 | 0 of 17 | $2,711 | -$412 (stopped 7317.25) |
+| ZW20+P1F20 | $3,553 | $6,924 | 54.84% | 0 | -$152 | 0 of 17 | $2,264 | -$175 |
+| ZW20+S25+LIVE | $4,720 | $6,110 | 35.48% | 6 | -$120 | 6 of 17 | $3,570 | -$375 (stopped 7319.75) |
+| ZW20+S25+P1F20 | $3,578 | $4,828 | 35.48% | 4 | -$94 | 6 of 17 | $3,025 | -$150 |
 
 ### Today: 12-04 09:02Z LONG @7344.75, stop 7306.75, targets 7411 / 7427 / 7427
 

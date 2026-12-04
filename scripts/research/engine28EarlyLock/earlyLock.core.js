@@ -63,6 +63,31 @@ export function capVariants() {
   return out;
 }
 
+// Owner addition (Dec 4 08:29 AZ): zone-width stop. Stop = pct x entry-zone width beyond the
+// far edge (minimum 2 pts), rounded outward to the tick. Crossed with live, P1F20 and cap 25.
+export const ZW_PCTS = Object.freeze([0.10, 0.15, 0.20]);
+
+export function zoneWidthStop({ direction, zone, pct, minPoints = 2 }) {
+  const buf = Math.max(minPoints, (zone.hi - zone.lo) * pct);
+  if (direction === "SHORT") return r2(Math.ceil((zone.hi + buf) / ES_TICK - 1e-9) * ES_TICK);
+  return r2(Math.floor((zone.lo - buf) / ES_TICK + 1e-9) * ES_TICK);
+}
+
+export function zwVariants() {
+  const live = VARIANTS.find((v) => v.id === "LIVE");
+  const p1f = VARIANTS.find((v) => v.id === "P1F20");
+  const out = [];
+  for (const zw of [null, ...ZW_PCTS]) {
+    for (const cap of [null, 25]) {
+      for (const base of [live, p1f]) {
+        const stopName = `${zw == null ? "ZONE" : `ZW${Math.round(zw * 100)}`}${cap ? "+S25" : ""}`;
+        out.push({ ...base, id: `${stopName}+${base.id}`, stopName, lockId: base.id, stopZoneWidthPct: zw, stopCapPoints: cap });
+      }
+    }
+  }
+  return out;
+}
+
 // Zone stop, capped at N points from entry (tighter of the two).
 export function cappedStop({ direction, entryPrice, stopPrice, cap }) {
   if (cap == null) return stopPrice;
@@ -122,7 +147,11 @@ function targetTouched(direction, target, bar) {
  * @param {object} p.variant     one of VARIANTS
  * @param {number} [p.dollarsPerPoint=5]
  */
-export function simulateTrade({ direction, entryPrice, stopPrice, targets, bars, variant, dollarsPerPoint = 5 }) {
+export function simulateTrade({ direction, entryPrice, stopPrice, targets, bars, variant, dollarsPerPoint = 5, entryZone = null }) {
+  if (variant.stopZoneWidthPct != null) {
+    if (!entryZone) throw new Error("zone-width stop needs entryZone");
+    stopPrice = zoneWidthStop({ direction, zone: entryZone, pct: variant.stopZoneWidthPct });
+  }
   const s = sign(direction);
   const [t1, t2, t3] = targets;
   const c1Target = variant.c1FixedPoints

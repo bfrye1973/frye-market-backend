@@ -15,7 +15,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  VARIANTS as OWNER_VARIANTS, EXPLORATORY_VARIANTS, capVariants, STOP_CAPS, CAP_LOCK_IDS, simulateTrade, summarize, parseNegZones, findZoneVisits,
+  VARIANTS as OWNER_VARIANTS, EXPLORATORY_VARIANTS, capVariants, zwVariants, STOP_CAPS, CAP_LOCK_IDS, simulateTrade, summarize, parseNegZones, findZoneVisits,
 } from "./earlyLock.core.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -160,6 +160,17 @@ async function main() {
     });
   }
   s1.sort((a, b) => a.entrySec - b.entrySec);
+  const zoneStop = (dir, z) => (dir === "SHORT"
+    ? Math.ceil((z.hi * 1.0025) / 0.25 - 1e-9) * 0.25
+    : Math.floor((z.lo * 0.9975) / 0.25 + 1e-9) * 0.25);
+  for (const t of s1) {
+    const cands = [...versions].filter((v) => v.t <= t.entrySec).reverse().concat(versions.filter((v) => v.t > t.entrySec));
+    for (const v of cands) {
+      const z = v.zones.find((x) => Math.abs(zoneStop(t.direction, x) - t.stopPrice) <= 0.5
+        && (t.direction === "SHORT" ? x.hi >= t.entryPrice - 1 : x.lo <= t.entryPrice + 1));
+      if (z) { t.entryZone = z; t.entryZoneAsOf = v.t <= t.entrySec ? "as of entry" : "later version"; break; }
+    }
+  }
 
   // ---- Sample 2: zone-visit proxy (owner NEG zones as of each time, same plan rules) ----
   const det = [
@@ -190,6 +201,7 @@ async function main() {
       stopPrice: v.stop,
       targets: v.targets,
       badFill: false,
+      entryZone: v.zone,
     });
   }
 
@@ -201,12 +213,12 @@ async function main() {
       const { tf, bars: mb } = barsAfter(t.entrySec);
       t.tf = tf;
       for (const v of variants) {
-        const r = simulateTrade({ direction: t.direction, entryPrice: t.entryPrice, stopPrice: t.stopPrice, targets: t.targets, bars: mb, variant: v, dollarsPerPoint: DPP });
+        const r = simulateTrade({ direction: t.direction, entryPrice: t.entryPrice, stopPrice: t.stopPrice, targets: t.targets, bars: mb, variant: v, dollarsPerPoint: DPP, entryZone: t.entryZone });
         r.key = t.key;
         byVariant.get(v.id).push(r);
       }
     }
-    const baseId = byVariant.has("LIVE") ? "LIVE" : "NOCAP+LIVE";
+    const baseId = ["LIVE", "NOCAP+LIVE", "ZONE+LIVE"].find((k) => byVariant.has(k));
     const base = new Map(byVariant.get(baseId).map((r) => [r.key, r]));
     return { byVariant, base, summaries: variants.map((v) => ({ v, s: summarize(byVariant.get(v.id), base) })) };
   };
@@ -305,6 +317,38 @@ async function main() {
     md.push("");
   }
   void capAll;
+
+  // ---- Zone-width stops ZW10/15/20 (owner addition Dec 4 08:29 AZ) ----
+  const ZV = zwVariants();
+  md.push("### Zone-width stops (owner addition, Dec 4 08:29 AZ)", "");
+  md.push("Stop = 10/15/20% of the entry zone width beyond the far edge (min 2 pts, outward to the tick), alone and with cap 25. P1F20 = C1 at +20, no breakeven jump for C2/C3. Shakeout = stopped on all 3 contracts where the live zone stop with the same lock finished positive.", "");
+  md.push("Entry zones (sample 1): " + s1.map((t) => `${t.label.split(" @")[0]}: ${t.entryZone ? `${t.entryZone.lo}-${t.entryZone.hi} (${t.entryZoneAsOf})` : "not found"}`).join("; "), "");
+  const zwStats = (trades) => {
+    const res = run(trades.filter((t) => t.entryZone), ZV);
+    const out = new Map();
+    for (const { v, s } of res.summaries) {
+      const list = res.byVariant.get(v.id);
+      const ref = new Map(res.byVariant.get(`ZONE+${v.lockId}`).map((r) => [r.key, r]));
+      const shake = v.id.startsWith("ZONE+") ? 0 : list.filter((r) => r.protectiveStopOut && ref.get(r.key).dollars > 0).length;
+      const losers = list.filter((r) => r.dollars < 0);
+      const alp = losers.length ? losers.reduce((a, r) => a + r.dollars, 0) / losers.length / 3 : 0;
+      out.set(v.id, { v, s, shake, alp, list });
+    }
+    return out;
+  };
+  const zReal = zwStats(good);
+  const zAll = zwStats([...good, ...s2].sort((a, b) => a.entrySec - b.entrySec));
+  const zToday = zwStats(s1.filter((t) => t.key === TODAY_ID));
+  md.push("| Stop + lock | Net $ (real) | Net $ (all) | Win rate (all) | Shakeouts (all) | Avg loss / contract (all) | Big winners cut (all) | Max drawdown (all) | Today |");
+  md.push("|---|---|---|---|---|---|---|---|---|");
+  for (const v of ZV) {
+    const a = zAll.get(v.id);
+    const rl = zReal.get(v.id);
+    const td = zToday.get(v.id)?.list[0];
+    const tdTxt = td ? `${money(td.dollars)}${td.open ? " open" : ""}${td.protectiveStopOut ? ` (stopped ${td.initialStop})` : ""}` : "n/a";
+    md.push(`| ${v.id} | ${money(rl.s.netDollars)} | ${money(a.s.netDollars)} | ${a.s.winRate}% | ${a.shake} | ${money(a.alp)} | ${a.s.bigWinnersCut} of ${a.s.bigWinners} | ${money(a.s.maxDrawdownDollars)} | ${tdTxt} |`);
+  }
+  md.push("");
 
   // Today's trade line by line.
   const today = s1.find((t) => t.key === TODAY_ID);

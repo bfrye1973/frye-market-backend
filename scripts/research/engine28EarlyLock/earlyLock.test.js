@@ -169,3 +169,17 @@ test("stop caps: never more than N from entry; a closer zone stop is kept", asyn
   const zone = simulateTrade({ ...LONG, bars, variant: cv.find((v) => v.id === "NOCAP+LIVE") });
   assert.equal(zone.totalPoints, 60 + 80 + 80);
 });
+
+test("ZW15: Dec 4 check (zone 7325.25-7364.25 -> 7319.25), min 2 pts, SHORT mirror, cap 25 on top", async () => {
+  const { zoneWidthStop, zwVariants } = await import("./earlyLock.core.js");
+  assert.equal(zoneWidthStop({ direction: "LONG", zone: { lo: 7325.25, hi: 7364.25 }, pct: 0.15 }), 7319.25);
+  assert.equal(zoneWidthStop({ direction: "LONG", zone: { lo: 100, hi: 108 }, pct: 0.15 }), 98);
+  assert.equal(zoneWidthStop({ direction: "SHORT", zone: { lo: 100, hi: 140 }, pct: 0.15 }), 146);
+  const zv = zwVariants();
+  assert.equal(zv.length, 16);
+  const v = zv.find((x) => x.id === "ZW20+S25+LIVE");
+  // zone 0-100, width 100 -> ZW20 stop at -20 (120 from entry 100); cap 25 -> 75.
+  const r = simulateTrade({ direction: "LONG", entryPrice: 100, stopPrice: -1, targets: [160, 180, 180],
+    bars: mk([[100, 101, 70, 72]]), variant: v, entryZone: { lo: 0, hi: 100 } });
+  assert.equal(r.initialStop, 75);
+});
