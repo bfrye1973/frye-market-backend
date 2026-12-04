@@ -41,10 +41,12 @@
 // No lookahead: every timestamp is a completed-bar close (ms) at or before the snapshot. Confirmation only:
 // Engine 18 never places trades; Engine 6 keeps permission. restingSize stays null until the Plan B order book
 // passes Engine 18D (PR #400 / #415).
+import {createVisitRead,createPace,IN_ZONE_DEFAULTS} from './engine18InZone.js';
 export const ZONE_FEED_SCHEMA='engine18.zoneFeed.v1';
 export const FEED_DEFAULTS=Object.freeze({
  tick:0.25,
- bufferPct:0.15,bufferMinPts:2,exitConfirmBars1m:3,
+ bufferPct:0.15,bufferMinPts:2,exitConfirmBars1m:2, // Engine 3 v7 visit end: 2 completed 1m closes outside zone + buffer
+ approachMaxBars10:200,
  // e3 (Engine 3 v7)
  e3HoldTolPts:0.5,e3DefenderPts:0.25,e3BiasTests:3,midBandPct:0.15,
  // e4 (Engine 4 v8)
@@ -97,6 +99,7 @@ export function e4BarSide(b,prevClose,P=FEED_DEFAULTS){
 export function createZoneFeed({zones=[],params={}}={}){
  const P={...FEED_DEFAULTS,...params};
  const a1=[];const a5=createAgg(300),a10=createAgg(600);
+ const IZ={...IN_ZONE_DEFAULTS,...(params.inZone||{})};const pace1=createPace(60,IZ),pace5=createPace(300,IZ);let rate1=null;
  const slotHist=new Map();let sessionKey=null;let seqUsed=new Map();
  const events=[];let lastT=null;
  const state=new Map(zones.map(z=>[z.id,newZoneState(z)]));
@@ -106,7 +109,7 @@ export function createZoneFeed({zones=[],params={}}={}){
    e3:{tests:[],held:{BUYERS:0,SELLERS:0},failCloseAtS:null,brokenAtS:null,lastStateS:null},
    e4:{status:'UNTESTED',barCloseS:null,touched:false,pendingDefense:null,weakBreak:false,flow:[],lastEvent:null},
    ep:null,lastEp:null});
-  return {z,width,buf,midBand:P.midBandPct*width,visit:null,lastOutside:null,outsideCount:0,visitN:0,
+  return {z,width,buf,midBand:P.midBandPct*width,visit:null,lastOutside:null,lastOutside10:null,lastOutside10S:null,outsideCount:0,visitN:0,
    levels:Object.fromEntries(LEVELS.map(k=>[k,lv(k)])),siren:null,sirenHistory:[]};
  }
  function emit(ev){
@@ -124,6 +127,27 @@ export function createZoneFeed({zones=[],params={}}={}){
   if(prior.length<P.e4SlotMinSessions)return {ratio:null,sessions:prior.length};const m=median(prior);return {ratio:m?b.v/m:null,sessions:prior.length}}
  function recordSlot(b){const k=slotOf(b);const h=slotHist.get(k)||[];h.push({session:sessionKey,v:b.v});if(h.length>12)h.shift();slotHist.set(k,h)}
 
+ // ---------- in-zone minute read (engine18.inZone.v1) ----------
+ function atr1(){const xs=a1.slice(-(IZ.atrBars+1));if(xs.length<2)return null;let s=0;for(let i=1;i<xs.length;i++){const p=xs[i-1].c,x=xs[i];s+=Math.max(x.h-x.l,Math.abs(x.h-p),Math.abs(x.l-p))}return s/(xs.length-1)}
+ function finishVisits(){
+  for(const s of state.values()){const ep=s.endPending;if(!ep)continue;s.endPending=null;const v=s.visit;if(!v)continue;const {z}=s;
+   if(v.inside1m)emit({type:'ZONE_EXIT',zoneId:z.id,visitId:v.id,level:ep.exitSide==='BELOW'?'BOTTOM':'TOP',side:ep.exitSide==='BELOW'?'SELLERS':'BUYERS',
+    price:ep.exitSide==='BELOW'?z.lo:z.hi,exitPrice:ep.m.c,exitType:ep.exitSide===v.approachSide?'REJECTED':'THROUGH',approachSide:v.approachSide,
+    barCloseMs:ep.closeS*1000,shadow:true});
+   v.endedS=ep.closeS;s.lastVisit=v;s.visit=null;s.outsideCount=0}}
+ function inZoneMinute(s,m){const rd=s.visit?.read;if(!rd)return;
+  const prev=a1.length>=2?a1[a1.length-2].c:null;
+  const n0=rd.events().length;rd.onMinute(m,{prevClose:prev,atr:atr1(),rate:rate1,mode:m.src==='HISTORY'?'HISTORY':'LIVE'});
+  for(const e of rd.events().slice(n0))emit({...e,zoneId:s.z.id,visitId:s.visit.id})}
+ function barSoFar(sec,def,mid){if(lastT==null)return null;const k=Math.floor((lastT+60)/sec)*sec;const ms=a1.filter(x=>x.t>=k);if(!ms.length)return null;
+  const b={startMs:k*1000,o:ms[0].o,h:Math.max(...ms.map(x=>x.h)),l:Math.min(...ms.map(x=>x.l)),c:ms.at(-1).c,vol:ms.reduce((a,x)=>a+x.v,0),
+   buy:ms.reduce((a,x)=>a+x.buyAtAsk,0),sell:ms.reduce((a,x)=>a+x.sellAtBid,0),minutes:ms.length,complete:false};
+  b.buyPct=b.buy+b.sell?Math.round(b.buy/(b.buy+b.sell)*100):null;b.closesDefenderSide=def==='BUYERS'?b.c>=mid:def==='SELLERS'?b.c<=mid:null;return b}
+ function pickVisit(price){const act=[...state.values()].filter(s=>s.visit?.read);if(!act.length)return null;
+  if(Number.isFinite(price)){const inside=act.find(s=>price>=s.z.lo&&price<=s.z.hi);if(inside)return inside;
+   const d=s=>price<s.z.lo?s.z.lo-price:price>s.z.hi?price-s.z.hi:0;return act.sort((a,b)=>d(a)-d(b))[0]}
+  return act[0]}
+
  // ---------- per 1m: visits + edge/midline "beyond" episodes (absorption) ----------
  function on1m(m){
   const closeS=m.t+60;
@@ -131,23 +155,24 @@ export function createZoneFeed({zones=[],params={}}={}){
    const {z}=s;
    // visit (Engine 3 v7 style: zone or near-zone buffer on the approach side only)
    const side=m.c>z.hi?'ABOVE':m.c<z.lo?'BELOW':null;
-   const appr=s.visit?s.visit.approachSide:s.lastOutside;
+   // approach side (Engine 3 zoneBuffer): last completed 10m close outside zone + buffer; none within 200 bars = UNKNOWN (no buffer)
+   const a10s=s.lastOutside10&&closeS-s.lastOutside10S<=P.approachMaxBars10*600?s.lastOutside10:null;
+   const appr=s.visit?s.visit.approachSide:(a10s||'UNKNOWN');
    const bandLo=appr==='BELOW'?z.lo-s.buf:z.lo,bandHi=appr==='ABOVE'?z.hi+s.buf:z.hi;
    const touches=m.l<=bandHi&&m.h>=bandLo;
    if(!s.visit){
-    if(touches&&appr){s.visitN++;s.visit={id:`E18V:${z.id}:${m.t}`,number:s.visitN,startS:m.t,approachSide:appr,inside1m:m.c>=z.lo&&m.c<=z.hi,closedInside5m:false};s.outsideCount=0;
+    if(touches){s.visitN++;s.visit={id:`E18V:${z.id}:${m.t}`,number:s.visitN,startS:m.t,approachSide:appr,inside1m:m.c>=z.lo&&m.c<=z.hi,closedInside5m:false};s.outsideCount=0;
+     s.visit.read=createVisitRead({zone:{id:z.id,lo:z.lo,hi:z.hi,mid:z.mid},visitId:s.visit.id,approachSide:appr,buf:s.buf,startS:m.t,P:IZ});
      for(const l of Object.values(s.levels)){l.e4.touched=false;l.e4.pendingDefense=null;if(l.e4.status!=='BROKEN'){l.e4.status='UNTESTED';l.e4.weakBreak=false}}}
    }else{
     const outside=m.c>bandHi||m.c<bandLo;s.outsideCount=outside?s.outsideCount+1:0;
+    inZoneMinute(s,m);
     if(m.c>=z.lo&&m.c<=z.hi)s.visit.inside1m=true;
-    if(s.outsideCount>=P.exitConfirmBars1m){
-     const v=s.visit;const exitSide=m.c>bandHi?'ABOVE':'BELOW';
-     if(v.inside1m)emit({type:'ZONE_EXIT',zoneId:z.id,visitId:v.id,level:exitSide==='BELOW'?'BOTTOM':'TOP',side:exitSide==='BELOW'?'SELLERS':'BUYERS',
-      price:exitSide==='BELOW'?z.lo:z.hi,exitPrice:m.c,exitType:exitSide===v.approachSide?'REJECTED':'THROUGH',approachSide:v.approachSide,
-      barCloseMs:closeS*1000,shadow:true});
-     v.endedS=closeS;s.lastVisit=v;s.visit=null;s.outsideCount=0}
+    // the visit ends after this minute's 5m / 10m bars are processed (a bar closing now still belongs to the visit)
+    if(s.outsideCount>=P.exitConfirmBars1m)s.endPending={exitSide:m.c>bandHi?'ABOVE':'BELOW',m,closeS};
    }
    if(side)s.lastOutside=side;
+   if(s.visit&&s.visit.startS===m.t)inZoneMinute(s,m);
    // beyond episodes: BOTTOM (below lo), TOP (above hi), MIDLINE (both directions; side recorded)
    episode(s,s.levels.BOTTOM,m,m.c<z.lo,'DOWN',P.absorbMinMin,P.absorbQuietMin);
    episode(s,s.levels.TOP,m,m.c>z.hi,'UP',P.absorbMinMin,P.absorbQuietMin);
@@ -187,6 +212,7 @@ export function createZoneFeed({zones=[],params={}}={}){
  // ---------- per completed 5m bar: e4 statuses, edge acceptance, siren FORMING ----------
  function on5m(b){
   recordSlot(b);
+  {const r=pace5.rate({t:b.startS,v:b.v});pace5.add({t:b.startS,v:b.v});for(const s of state.values())s.visit?.read?.onBar(b,'5m',r)}
   const md=med5Incl(b),atr=atr5(b),sr=slotRatio(b);
   const prev=a5.bars().filter(x=>x.closeS<b.closeS).at(-1);
   const sideBar=e4BarSide(b,prev?.c,P);
@@ -301,6 +327,8 @@ export function createZoneFeed({zones=[],params={}}={}){
  // ---------- per completed 10m bar: e3 tests / bias / flip; siren GO ----------
  function on10m(b){
   const md=med10Prior(b);
+  for(const s of state.values()){s.visit?.read?.onBar(b,'10m',null);
+   const {z}=s;if(b.c>z.hi+s.buf){s.lastOutside10='ABOVE';s.lastOutside10S=b.closeS}else if(b.c<z.lo-s.buf){s.lastOutside10='BELOW';s.lastOutside10S=b.closeS}}
   for(const s of state.values()){
    const {z}=s;
    for(const k of LEVELS){
@@ -361,14 +389,16 @@ export function createZoneFeed({zones=[],params={}}={}){
    for(const k of ['t','o','h','l','c','v','buyAtAsk','sellAtBid'])if(!Number.isFinite(m[k]))return;
    if(lastT!==null&&m.t<=lastT)return;lastT=m.t;
    a1.push(m);if(a1.length>900)a1.shift();
+   rate1=pace1.rate({t:m.t,v:m.v});pace1.add({t:m.t,v:m.v});
    on1m(m);
    for(const b of a5.add(m))on5m(b);
    for(const b of a10.add(m))on10m(b);
+   finishVisits();
   },
   newSession(sid){sessionKey=sid;for(const s of state.values())for(const l of Object.values(s.levels)){l.e3.tests=[];l.e3.held={BUYERS:0,SELLERS:0};l.e3.failCloseAtS=null;l.e3.brokenAtS=null}},
   edgeStates(){const out={};for(const s of state.values())out[s.z.id]={low:e3State(s,'BOTTOM'),mid:e3State(s,'MIDLINE'),high:e3State(s,'TOP')};return out},
   // lines/profile: from the live snapshot (point-in-time, same minute) for "liquidity at the line" + next liquidity
-  snapshot({t,price,lines=[],profile=null}={}){
+  snapshot({t,price,lines=[],profile=null,inZone:izOpts={}}={}){
    const asOfMs=lastT!=null?(lastT+60)*1000:null;
    const zones=[];
    for(const s of state.values()){
@@ -408,9 +438,14 @@ export function createZoneFeed({zones=[],params={}}={}){
    const midlineFirst=Number.isFinite(price)?{above:mids.filter(x=>x.midline>price).sort((a,b)=>a.midline-b.midline)[0]??null,
     below:mids.filter(x=>x.midline<price).sort((a,b)=>b.midline-a.midline)[0]??null,
     rule:'Engine 22: an untested owner-zone midline between price and a fib target is the first decision point; the fib target is live only after price gets through the midline and holds'}:null;
+   const vs=pickVisit(price);let inZone=null;
+   if(vs){const def=vs.visit.approachSide==='ABOVE'?'BUYERS':vs.visit.approachSide==='BELOW'?'SELLERS':'NONE';
+    inZone=vs.visit.read.out({nowMs:asOfMs,price:Number.isFinite(price)?price:null,
+     barSoFar:{m5:barSoFar(300,def,vs.z.mid),m10:barSoFar(600,def,vs.z.mid),note:'display only, never a final bar'},sinceMs:izOpts.sinceMs??null,limit:izOpts.limit??IZ.maxMinutes});
+    inZone.asOfMs=asOfMs;inZone.midlineBand={lo:r2(vs.z.mid-vs.midBand),hi:r2(vs.z.mid+vs.midBand),rule:'midline +/- 15% of full zone width'}}
    const last=events.at(-1);
    return {schema:ZONE_FEED_SCHEMA,t:t??(lastT!=null?lastT+60:null),asOfMs,price:Number.isFinite(price)?price:null,
-    zones,events:events.slice(),seq:last?last.seq:null,absorptionLines,midlineFirst,
+    zones,events:events.slice(),seq:last?last.seq:null,absorptionLines,midlineFirst,inZone,
     rules:{e3:'completed 10m: hold close within ±0.5 / defender side ≥0.25; 3+ held = bias; flip = 10m close beyond mid ± 15% width, held by next 10m close',
      e4:'completed 5m: touch 0.1×ATR; side 2-of-3 (CLV ±0.2, opp wick ≥40%, progress); vol ≥1.0× 20-bar median & ≥0.75× slot; DEFENDED = defense bar (vol ≥1.5×, wick ≥50%, close inside) + next bar same side; FAILING = 5m close through midline; BROKEN = 5m close outside zone (WEAK_BREAK vol <1.0×)',
      edge:'absorbed beyond an edge = ACCUMULATION/DISTRIBUTION; BROKEN only on accepted completed 5m full-body close through, not absorbed',

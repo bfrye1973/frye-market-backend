@@ -24,6 +24,36 @@ import {createWatchedLevels} from './engine18WatchedLevels.js';
 import {createSessionProfile,sessionStartFor} from './engine18SessionProfile.js';
 import {levelVote,BREAK_RULE_TEXT} from './engine18BreakRule.js';
 import {createZoneWatcher,zoneRecordRows} from './engine18ZoneWatcher.js';
+
+// Engine 3 / Engine 4 contract (Dec 3):
+// - midline vote BROKEN only when the feed's Engine 3 rule says so (completed 10m close beyond mid +/- 15% width, held by
+//   the next 10m close); a 5m full-body close through the midline alone = FAILING. Edges keep the 5m full-body rule.
+// - zones[].sizeClass and zones[].levels.<K>.vote for Engine 4; inZone gets contract, size class, votes and the
+//   liquidity-map levels inside the zone + buffer (the same objects the chart labels, e.g. "7,338.5 · BUY FLOOR · held 10x").
+export function enrichZoneFeed({zoneFeed,zones,lines=[],majorLevels=null,profile=null,contract=null,price=null}){
+ const cards=new Map((zones?.neg||[]).map(c=>[c.id,c]));
+ const map={MIDLINE:'mid',TOP:'high',BOTTOM:'low'};
+ for(const z of zoneFeed.zones||[]){const c=cards.get(z.zoneId);if(!c)continue;
+  const e3mid=z.levels?.MIDLINE?.e3?.state;const mid=c.edges?.mid;
+  if(mid&&mid.vote==='BROKEN'&&e3mid!=='BROKEN'){mid.voteBefore10mRule='BROKEN';mid.vote='FAILING';mid.voteRule='MIDLINE_BROKEN_NEEDS_HELD_10M_CLOSE'}
+  else if(mid&&e3mid==='BROKEN'&&mid.vote!=='BROKEN'){mid.voteBefore10mRule=mid.vote;mid.vote='BROKEN';mid.voteRule='HELD_10M_CLOSE_BEYOND_BAND'}
+  z.sizeClass=c.sizeClass??null;z.sizeClassReason=c.sizeClassReason??null;
+  for(const k of Object.keys(map)){const l=z.levels?.[k];const e=c.edges?.[map[k]];if(l)l.vote=e?.vote??null}}
+ const iz=zoneFeed.inZone;if(!iz)return zoneFeed;
+ const zf=(zoneFeed.zones||[]).find(z=>z.zoneId===iz.zoneId);
+ iz.contract=contract;iz.source='RITHMIC';iz.sizeClass=zf?.sizeClass??null;iz.sizeClassReason=zf?.sizeClassReason??null;
+ iz.votes={TOP:zf?.levels?.TOP?.vote??null,MIDLINE:zf?.levels?.MIDLINE?.vote??null,BOTTOM:zf?.levels?.BOTTOM?.vote??null};
+ const lo=iz.lo-iz.bufferPts,hi=iz.hi+iz.bufferPts;
+ const ranked=new Map((majorLevels?.ranked||[]).map(r=>[r.id,r]));const majors=[majorLevels?.above,majorLevels?.below].filter(Boolean);
+ const lv=[];
+ for(const l of lines){if(!Number.isFinite(l.price)||l.price<lo||l.price>hi)continue;const r=ranked.get(l.id);const mj=majors.find(m=>m.id===l.id);
+  const kind=(l.sources||[]).includes('MIDLINE_ABSORPTION')?(l.side==='SELL'?'SELL_WALL':'BUY_FLOOR'):l.side==='BUY'?'BUY_FLOOR':l.side==='SELL'?'SELL_WALL':'LINE';
+  lv.push({price:l.price,kind,id:l.id??null,strength:l.strength??null,heldCount:r?.parts?.held??null,state:l.vote??l.state??null,
+   major:!!mj,label:mj?.shortLabel??(l.labels||[])[0]??null,sources:l.sources||[]})}
+ for(const k of ['poc','vah','val'])if(Number.isFinite(profile?.[k])&&profile[k]>=lo&&profile[k]<=hi)lv.push({price:profile[k],kind:k.toUpperCase(),label:`${k.toUpperCase()} ${profile[k]}`,sources:['PROFILE']});
+ iz.levels=lv.sort((a,b)=>b.price-a.price);
+ return zoneFeed;
+}
 import {createZoneFeed} from './engine18ZoneFeed.js';
 import {createLiquidityMap,referenceCandidates,profileCandidates,provenCandidates,sweepCandidates,
  ownerZoneCandidates,zonesContaining} from './engine18LiquidityMap.js';
@@ -300,7 +330,7 @@ export function createLiveWorker(params={}){
  return {ingest:msg=>feed(builder.ingest(msg)),tick:now=>feed(builder.tick(now)),
   // Warm start: complete minutes from the HISTORY plant, oldest first.
   warm:minutes=>{const ms=[...minutes].sort((a,b)=>a.t-b.t).map(m=>({t:m.t,o:m.o,h:m.h,l:m.l,c:m.c,v:m.v,
-   sellAtBid:m.sellAtBid,buyAtAsk:m.buyAtAsk,trades:m.trades??0}));
+   sellAtBid:m.sellAtBid,buyAtAsk:m.buyAtAsk,trades:m.trades??0,src:'HISTORY'}));
    for(const m of ms){if(warmLastT===null||m.t>warmLastT){sp.addMinuteApprox(m);warmLastT=m.t}}
    return feed(ms)},
   // `profile` = session volume profile (fixed bins + POC/VAH/VAL/HVN/air pockets). The map's own 120-row
@@ -331,6 +361,8 @@ export function createLiveWorker(params={}){
    const linesOut=absLines.length?[...(s.lines||[]),...absLines]:s.lines;
    let majorLevels=null;try{const rk=rankLevels({lines:linesOut||[],price:s.price,profile});
     majorLevels={...rk.majors,ranked:rk.ranked}}catch(e){majorLevels={error:String(e?.message||e).slice(0,160)}}
+   // Engine 3 / Engine 4 alignment (Dec 3): one meaning of BROKEN, size class + votes in the feed, inZone context.
+   if(zoneFeed){try{enrichZoneFeed({zoneFeed,zones,lines:linesOut||[],majorLevels,profile,contract:params.contract??null,price:s.price})}catch(e){zoneFeed.enrichError=String(e?.message||e).slice(0,160)}}
    return {...s,lines:linesOut,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
     ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},
   // Owner zones file changed (owner's current file on main): rebuild the core with the new zones and replay
