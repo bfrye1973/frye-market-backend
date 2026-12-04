@@ -5985,6 +5985,22 @@ export async function createTradeJournalEntryFromEngine8Fill({
 
       idempotencyKey:
         identity.idempotencyKey,
+
+      // Engine 8 MARKET entry (owner decision #425, Dec 3): the plan price is kept
+      // for review beside the real fill above; null for non-market entries.
+      plannedEntryPrice:
+        toNumberOrNull(
+          firstDefined(
+            result?.plannedEntryPrice,
+            order?.plannedEntryPrice
+          )
+        ),
+
+      marketEntry:
+        firstDefined(
+          result?.marketEntry,
+          order?.marketEntry
+        ) ?? null,
     },
 
     option:

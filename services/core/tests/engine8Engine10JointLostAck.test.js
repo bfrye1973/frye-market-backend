@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 const root=fs.mkdtempSync(path.join(os.tmpdir(),"engine8-engine10-lost-ack-"));
 process.env.NODE_ENV="test";
+process.env.ENGINE8_TEST_MARKET_FILL_PRICE="100"; // synthetic market price (test-only hook)
 process.env.ENGINE8_PAPER_DATA_DIR=path.join(root,"paper");
 process.env.TRADE_JOURNAL_DIR=path.join(root,"journal");
 process.env.ENGINE8_PAPER_ONLY="1";

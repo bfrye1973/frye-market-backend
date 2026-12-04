@@ -8,6 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "e8d-lock-"));
 process.env.ENGINE8_PAPER_DATA_DIR = root;
 process.env.NODE_ENV = "test";
+process.env.ENGINE8_TEST_MARKET_FILL_PRICE = "6000"; // synthetic market price (test-only hook)
 const moduleUrl = new URL("../logic/trading/engine8PaperDurableStore.js", import.meta.url).href;
 const { withPaperInstructionLock, readPaperStore, writePaperStore } = await import(moduleUrl);
 
