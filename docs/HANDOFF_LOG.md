@@ -547,3 +547,10 @@ Newest at the bottom. One short entry per work session.
 - Not done: `.claude/agents/engine3-builder.md` / `engine3-zone-lab.md` "Read order" section (agent configuration: needs the
   owner's own OK; text is in ENGINE3.md §10). No env change, no merge.
 - Waits on: Sentinel on the exact SHA, Zone Lab replay of Dec 3 evening, owner OK (v7 is LIVE for PAPER).
+
+## 2026-12-03 evening — Engine 4 Lead (Claude)
+- Merged #580: v8 reads the owner's current Engine 22 Submicro card (wave, move side, next side, wave end at zone, kill price); Engine 18 zone-feed liquidity as context only (`liquidityContext`, shadow); Engine 4 card shows Engine 4's own GO (no Engine 3 in its read/waiting text), checklist step 4 = same-side agreement. Kept Engine 3's #581 R5 card field in the same spot.
+- #553 duplicated #552 and broke main load; #558 fixed it; #555 (revert) closed unmerged.
+- Replied to Engine 18 on the zone feed (fields, confirmed-reaction rule, poll, shadow log path `/var/data/replay/engine4/shadow-engine18/<AZ-date>.jsonl`). Asked Engine 18 to add `sizeClass`/`score`/`evidence` per zone and `vote` per level to `engine18.zoneFeed.v1` (Engine 4 shows "size unknown" until then).
+- Waiting on owner: (1) bar-count fix — 2 same-side bars in a row after the other side's last bar = confirmed; TWO_SIDED only when sides alternate (owner dislikes the 3-bar window); (2) midline rule — heavy-volume close back above a BIG/HUGE DEFENDED midline = buyers' bar 1, early flag when Engine 22 wave end is there, confirm still needs bar 2; (3) `waveEndNearZone` should count levels touched on this visit (now false after the 0.786 touch).
+- Known CI: 3 old tests fail on main (v7 consumer guard, open-trade switch, "v7 live OFF … v5 view") — Engine 3 area.
