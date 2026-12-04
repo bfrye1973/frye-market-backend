@@ -128,7 +128,7 @@ test("v7 live ON, SHORT A entry OK + v8 sellers confirmed: cards read v7 / v8, p
 
   assert.deepEqual(v.checklist.map((c) => c.done), [true, true, true, true]);
   assert.equal(v.checklist[2].label, "Reaction confirms: Engine 3 v7 (SHORT A, entry OK)");
-  assert.equal(v.checklist[3].label, "Volume backs it on 2 completed bars: Engine 4 v8 (sellers confirmed)");
+  assert.equal(v.checklist[3].label, "Volume confirms the same side on 2 completed bars: Engine 4 v8 (sellers confirmed)");
   assert.match(v.rightNow.plainEnglish, /Engine 3 v7 \(live\)/);
 });
 
@@ -190,8 +190,12 @@ test("Engine 4 v8 states and named reads in trader words", () => {
   assert.equal(read({ state: "TWO_SIDED", side: null, read: "TWO_SIDED", bar1: null, bar2: null }).label, "Two-sided volume");
   assert.equal(read({ state: "FADED", side: null, read: "FADED", bar1: null, bar2: null }).label, "Volume faded");
   const opp = read({ side: "BUYERS", state: "BUYERS_CONFIRMED", read: "BUYERS_CONFIRMED" });
-  assert.equal(opp.status, "BLOCKED");
-  assert.match(opp.plainEnglish, /against Engine 3's SHORT/);
+  assert.equal(opp.status, "READY"); // Engine 4's own GO: never depends on Engine 3
+  assert.doesNotMatch(opp.plainEnglish, /Engine 3/);
+  assert.equal(Object.fromEntries(opp.facts.map((x) => [x.label, x.value]))["vs Engine 3"], "Against SHORT");
+  const watching = read({ state: "WATCHING", side: null, read: "WATCHING", bar1: null, bar2: null });
+  assert.doesNotMatch(watching.waitingFor, /Engine 3/);
+  assert.match(watching.waitingFor, /same side \(buyers or sellers\)/);
   const trap = read({ state: "WATCHING", side: null, read: "TRAP_FOR_SELLERS", bar1: null, bar2: null, named: { trap: { side: "SELLERS", text: "TRAP: ..." }, climax: { text: "CLIMAX" } } });
   assert.equal(Object.fromEntries(trap.facts.map((x) => [x.label, x.value])).Read, "Trap → sellers · Climax");
   assert.match(trap.plainEnglish, /Early read: Trap → sellers\./);

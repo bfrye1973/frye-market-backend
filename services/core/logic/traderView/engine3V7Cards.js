@@ -355,11 +355,10 @@ export function buildParticipationV8({ node, section, nowMs, legacy = null }) {
   let status, label, plain;
   if (unhealthy) { status = "BLOCKED"; label = "Engine 4 health problem"; plain = "Engine 4 health check failed — volume cannot confirm."; }
   else if (side) {
-    const against = v7Side && side !== v7Side;
-    status = against ? "BLOCKED" : v7Side ? "READY" : "WAITING";
+    // Engine 4's own GO: volume only. Engine 3 is shown in its own fact row, never part of this read.
+    status = "READY";
     label = `${cap(lower(side))} confirmed`;
-    plain = `${cap(lower(side))}' volume confirmed on 2 completed 5m bars (${[relX(v8.bar1?.relVol20), relX(v8.bar2?.relVol20)].filter(Boolean).join(", ") || "relVol n/a"})`
-      + (against ? ` — against Engine 3's ${v7Dir}.` : v7Side ? ` — backs Engine 3's ${v7Dir}.` : " — Engine 3 has no call yet.");
+    plain = `${cap(lower(side))}' volume confirmed on 2 completed 5m bars in a row (${[relX(v8.bar1?.relVol20), relX(v8.bar2?.relVol20)].filter(Boolean).join(", ") || "relVol n/a"}).`;
   } else if (state.endsWith("_DEVELOPING")) {
     status = "WAITING";
     label = `${cap(lower(devSide))} developing`;
@@ -367,7 +366,7 @@ export function buildParticipationV8({ node, section, nowMs, legacy = null }) {
   } else if (state === "TWO_SIDED") { status = "WAITING"; label = "Two-sided volume"; plain = "Heavy volume on both sides — no side yet."; }
   else if (state === "FADED") { status = "WAITING"; label = "Volume faded"; plain = "Volume went quiet after confirming — no side now."; }
   else if (state === "OFF") { status = "WAITING"; label = "Not at a zone"; plain = "Engine 4 reads volume only at an Engine 26 zone."; }
-  else { status = "WAITING"; label = "No volume side yet"; plain = "At the zone, no bar with enough volume yet."; }
+  else { status = "WAITING"; label = "No volume side yet"; plain = "At the zone — no side has a heavy-volume 5m bar building right now."; }
   if (!side && /^(TRAP|ABSORPTION|NOT_AGAINST)/.test(String(v8.read ?? ""))) plain += ` Early read: ${readWord}.`;
   if (notUsable) { status = "BLOCKED"; plain += " Not usable this cycle (old bars or no price)."; }
 
@@ -382,7 +381,11 @@ export function buildParticipationV8({ node, section, nowMs, legacy = null }) {
   return section({
     key: "participation", sourceEngine: "Engine 4 v8", sourcePath: path, nowMs,
     status, state: v8.read ?? state, label, plainEnglish: plain,
-    waitingFor: status === "READY" ? null : side ? null : "Two completed 5m bars with heavy volume on Engine 3's side.",
+    waitingFor: status === "READY" || side ? null
+      : state.endsWith("_DEVELOPING") ? `One more completed 5m bar on the ${lower(devSide)}' side at normal volume or more.`
+      : state === "TWO_SIDED" ? "Heavy bars on both sides in the last 3 bars — waiting for one side to drop out of that window."
+      : state === "OFF" ? "Price to reach an Engine 26 zone."
+      : "Two completed 5m bars in a row on the same side (buyers or sellers), each at normal volume or more.",
     facts,
     sourceTimestamp: v8.evaluatedAt ?? null,
     details: {
@@ -454,6 +457,8 @@ export function checklistV7({ node, reactionSec, participationSec }) {
     { step: 1, label: zoneTxt ? `Zone found (${zoneTxt})` : "Zone found", done: Boolean(zoneTxt), source: "Engine 26 → Engine 3 v7" },
     { step: 2, label: "Price reaches the zone (or its buffer)", done: v7?.location?.priceInZoneOrBand === true, source: "Engine 3 v7" },
     { step: 3, label: `Reaction confirms: Engine 3 v7${isDir(dir) ? ` (${dir}${v7.grade && v7.grade !== "none" ? ` ${v7.grade}` : ""}, entry ${v7.entryOk === "yes" ? "OK" : "not OK"})` : ""}`, done: reactionSec?.status === "READY", source: "Engine 3 v7" },
-    { step: 4, label: `Volume backs it on 2 completed bars: Engine 4 v8${participationSec?.v8?.side ? ` (${lower(participationSec.v8.side)} confirmed)` : ""}`, done: participationSec?.status === "READY", source: "Engine 4 v8" },
+    // Step 4 is the agreement check Engine 6 makes: Engine 4's own GO on the same side as Engine 3's call.
+    { step: 4, label: `Volume confirms the same side on 2 completed bars: Engine 4 v8${participationSec?.v8?.side ? ` (${lower(participationSec.v8.side)} confirmed)` : ""}`,
+      done: participationSec?.status === "READY" && isDir(dir) && participationSec?.v8?.side === (dir === "LONG" ? "BUYERS" : "SELLERS"), source: "Engine 4 v8" },
   ];
 }
