@@ -78,16 +78,24 @@ test("unverified dispatched result is never automatically retried",async()=>{
 });
 test("gate default-off and hard safety flags prevent startup",()=>{
   assert.equal(startEngine6FastBarTrigger({env:{}}).enabled,false);
-  assert.equal(startEngine6FastBarTrigger({env:{ENGINE6_FAST_BAR_TRIGGER_ENABLED:"1",ENGINE8_PAPER_ONLY:"1"}}).reason,"ES_FAST_BAR_CRON_AUTH_MISSING");
+  assert.equal(startEngine6FastBarTrigger({env:{ENGINE6_FAST_BAR_TRIGGER_ENABLED:"1",ENGINE8_PAPER_ONLY:"1",ENGINE3_V7_LIVE_ENABLED:"1"}}).reason,"ES_FAST_BAR_CRON_AUTH_MISSING");
   assert.equal(startEngine6FastBarTrigger({env:{
     ENGINE6_FAST_BAR_TRIGGER_ENABLED:"1",ENGINE8_PAPER_ONLY:"1",
     ENGINE_CRON_TOKEN:"dummy",ENGINE8_LIVE_TRADING_ENABLED:"1",
   }}).reason,"ES_FAST_BAR_SAFETY_ENV_NOT_VALID");
 });
+test("cannot fast-trigger historical v5 authority when E3 v7 is disabled",()=>{
+  const state=startEngine6FastBarTrigger({env:{
+    ENGINE6_FAST_BAR_TRIGGER_ENABLED:"1", ENGINE8_PAPER_ONLY:"1",
+    ENGINE_CRON_TOKEN:"test",
+  }});
+  assert.equal(state.enabled,false);
+  assert.equal(state.reason,"ES_FAST_BAR_E3V7_E4V8_AUTHORITY_NOT_ACTIVE");
+});
 test("enabled periodic source polling dispatches only through same protected local route",async()=>{
   let tick;
   const calls=[];
-  const env={ENGINE6_FAST_BAR_TRIGGER_ENABLED:"1",ENGINE8_PAPER_ONLY:"1",ENGINE_CRON_TOKEN:"test-only",ENGINE6_FAST_BAR_POLL_SECONDS:"10"};
+  const env={ENGINE6_FAST_BAR_TRIGGER_ENABLED:"1",ENGINE8_PAPER_ONLY:"1",ENGINE_CRON_TOKEN:"test-only",ENGINE6_FAST_BAR_POLL_SECONDS:"10",ENGINE3_V7_LIVE_ENABLED:"1"};
   const trigger=startEngine6FastBarTrigger({
     env,port:8088,
     logger:{log:()=>{},error:()=>{}},
@@ -111,6 +119,7 @@ test("enabled service path GETs bounded ES 1m and POSTs protected cron exactly o
       ENGINE6_FAST_BAR_TRIGGER_ENABLED:"1",
       ENGINE8_PAPER_ONLY:"1",ENGINE_CRON_TOKEN:"ci-test-token",
       ENGINE6_FAST_BAR_POLL_SECONDS:"10",
+      ENGINE3_V7_LIVE_ENABLED:"1",
     },
     now:()=>T,
     logger:{log:()=>{},error:()=>{}},
