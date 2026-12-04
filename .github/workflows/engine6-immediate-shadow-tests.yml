@@ -20,3 +20,35 @@ jobs:
         run: node --check services/core/logic/engine6/engine6ImmediateShadow.js
       - name: Confirm isolated shadow event implementation
         run: node --test services/core/tests/engine6ImmediateShadow.test.js
+
+      - name: Read-only live ES snapshot bridge smoke test (no orders)
+        env:
+          SNAPSHOT_URL: https://frye-market-backend-1.onrender.com/api/v1/dashboard-snapshot?symbol=ES
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { observeEngine6ImmediateShadowFromStrategy } from "./services/core/logic/engine6/engine6ImmediateShadow.js";
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 18000);
+          try {
+            const response = await fetch(process.env.SNAPSHOT_URL, { signal: controller.signal });
+            assert.equal(response.status, 200, "read-only ES snapshot must be accessible");
+            const snapshot = await response.json();
+            const strategy = snapshot.strategies?.["intraday_scalp@10m"];
+            assert.ok(strategy, "canonical ES Strategy1 lane must exist");
+            const beforePermission = JSON.stringify(strategy.permission ?? null);
+            const beforeOrder = JSON.stringify(strategy.engine8PaperOrder ?? null);
+            const receipt = observeEngine6ImmediateShadowFromStrategy({ strategy, nowMs: Date.now() });
+            assert.equal(receipt.shadowOnly, true);
+            assert.equal(receipt.officialPermissionUnaffected, true);
+            assert.equal(receipt.eventPublishersConnected, "BATCH_IN_PROCESS_ONLY");
+            assert.equal(JSON.stringify(strategy.permission ?? null), beforePermission);
+            assert.equal(JSON.stringify(strategy.engine8PaperOrder ?? null), beforeOrder);
+            console.log(JSON.stringify({
+              schema: receipt.schema, decision: receipt.decision,
+              source: receipt.source, publisher: receipt.eventPublishersConnected,
+              blockerCount: receipt.blockers?.length ?? 0,
+              blockers: (receipt.blockers ?? []).slice(0, 8),
+            }));
+          } finally { clearTimeout(timer); }
+          NODE
