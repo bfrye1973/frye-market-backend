@@ -38,7 +38,7 @@ export function zoneFeedFile(resp,{recordedAtMs=Date.now()}={}){
  const s=resp?.snapshot;const zf=s?.zoneFeed;
  if(!zf||zf.schema!=='engine18.zoneFeed.v1'||!Number.isFinite(zf.asOfMs))return null;
  return {schema:'engine18.zoneFeedFile.v1',asOfMs:zf.asOfMs,recordedAtMs,price:num(zf.price),contract:resp.health?.contract??null,
-  workerStatus:resp.status??null,zones:arr(zf.zones),events:arr(zf.events),seq:zf.seq??null,rules:zf.rules??null,inZone:zf.inZone??null,
+  workerStatus:resp.status??null,zones:arr(zf.zones),events:arr(zf.events),seq:zf.seq??null,rules:zf.rules??null,inZone:zf.inZone??null,zoneProfiles:arr(zf.zoneProfiles),contract:zf.inZone?.contract??arr(zf.zoneProfiles)[0]?.contract??null,
   // R5 (Engine 3 read order): the Zone Watcher cards (size class + edge votes, the chart's "mid · BIG · UNDEFENDED"), slim.
   negZones:negZonesOf(s?.zones?.neg),
   guarantees:{confirmationOnly:true,noOrders:true,engine6KeepsPermission:true}};

@@ -4,6 +4,7 @@
 // GET /api/v1/engine18/level-record/status
 import express from 'express';
 import {readRecords,recordDir,LEVEL_RECORD_SCHEMA} from '../logic/engine18/engine18LevelRecord.js';
+import {zoneHistoryDir,zoneHistoryApi} from '../logic/engine18/engine18ZoneHistory.js';
 import {confluenceDir,readEvents,confluenceApi} from '../logic/engine18/engine18Confluence.js';
 import {zoneFeedEnabled,zoneFeedDir,readLatestZoneFeed,readVisitMap,zoneFeedApi,ZONE_FEED_API_SCHEMA} from '../logic/engine18/engine18ZoneRead.js';
 
@@ -32,6 +33,13 @@ export function makeEngine18LevelRecordRouter({getStatus=()=>null,env=process.en
    const lq=req.query?.limit;const limit=lq!=null&&lq!==''?Number(lq):undefined;if(limit!==undefined&&!Number.isFinite(limit))return res.status(400).json({error:'limit must be a number'});
    res.json(zoneFeedApi(readLatestZoneFeed(dir),{sinceSeq,sinceMs,...(limit!==undefined?{limit}:{}),nowMs:Date.now(),visitMap:readVisitMap(dir)}));
   }catch(e){res.status(500).json({error:String(e?.message||e).slice(0,160)})}
+ });
+ // Zone history for Engine 1 (Dec 4): GET /api/v1/engine18/zone-history[?zoneId=|stableId=&from=YYYY-MM-DD&to=&limit=]
+ router.get('/engine18/zone-history',(req,res)=>{res.set('cache-control','no-store');
+  try{const q=req.query||{};const d=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)?x:null;
+   const limit=Math.min(Math.max(Number(q.limit)||2000,1),20000);
+   res.json(zoneHistoryApi(zoneHistoryDir(env),{zoneId:q.zoneId?String(q.zoneId):null,stableId:q.stableId?String(q.stableId):null,from:d(q.from),to:d(q.to),limit}))}
+  catch(e){res.status(500).json({error:String(e?.message||e).slice(0,160)})}
  });
  // Confluence scorecard (Dec 3): GET /api/v1/engine18/confluence?days=14
  router.get('/engine18/confluence',(req,res)=>{res.set('cache-control','no-store');
