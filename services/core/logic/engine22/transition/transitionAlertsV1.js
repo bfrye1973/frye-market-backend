@@ -158,6 +158,44 @@ function markSent(statePath, key) {
   catch (err) { if (err?.code !== "EEXIST") console.warn(`[engine22 A11] alert sent-marker write failed: ${err?.message || err}`); }
 }
 
+// Owner 12/03 19:09 AZ: before an INNER2_COMPLETE_PROPOSED (and INNER4_COMPLETE_PROPOSED) push, ask Engine 18 for an open alertable confluence cluster
+// (>= 4 source types including an owner SMZ zone) that contains the last closed 10m close. If one is found Engine 18 sends
+// the combined "WAVE END LIKELY" alert, so ours is skipped (SKIPPED_E18_COMBINED, kept in the dedupe so it never sends
+// later). Engine 18 unreachable, slow or unreadable -> fail open: ours is sent as before.
+export const E18_COMBINED_EVENT_STATUSES = Object.freeze(["INNER2_COMPLETE_PROPOSED", "INNER4_COMPLETE_PROPOSED"]); // owner 12/03: inner 4 too
+export const E18_COMBINED_MIN_TYPES = 4;
+export const E18_CONFLUENCE_TIMEOUT_MS = 3000;
+export const SKIPPED_E18_COMBINED = "SKIPPED_E18_COMBINED";
+export function e18ConfluenceUrl(env = process.env) {
+  return env?.ENGINE22_E18_CONFLUENCE_URL || `${env?.CORE_BASE || "http://127.0.0.1:10000"}/api/v1/engine18/confluence?days=1`;
+}
+// Pure: the open alertable cluster whose band [lo, hi] contains the close, or null.
+export function findE18CombinedCluster(confluence, close) {
+  if (typeof close !== "number" || !Number.isFinite(close)) return null;
+  for (const c of Array.isArray(confluence?.open) ? confluence.open : []) {
+    const types = Array.isArray(c?.types) ? c.types : [];
+    const lo = Number(c?.lo), hi = Number(c?.hi);
+    if (!Number.isFinite(lo) || !Number.isFinite(hi)) continue;
+    if (new Set(types).size >= E18_COMBINED_MIN_TYPES && types.includes("OWNER_ZONE") && close >= lo && close <= hi) return c;
+  }
+  return null;
+}
+export async function checkE18CombinedV1({close, env = process.env, fetchImpl = globalThis.fetch, timeoutMs = E18_CONFLUENCE_TIMEOUT_MS} = {}) {
+  if (typeof close !== "number" || !Number.isFinite(close)) return {combined: false, failOpen: true, reason: "NO_LAST_CLOSE"};
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  let timer = null;
+  try {
+    const timeout = new Promise((_, rej) => { timer = setTimeout(() => { try { ctl?.abort(); } catch {} rej(new Error("TIMEOUT")); }, timeoutMs); });
+    const res = await Promise.race([fetchImpl(e18ConfluenceUrl(env), {headers: {accept: "application/json"}, ...(ctl ? {signal: ctl.signal} : {})}), timeout]);
+    if (!res?.ok) return {combined: false, failOpen: true, reason: `HTTP_${res?.status ?? "ERROR"}`};
+    const body = await Promise.race([res.json(), timeout]);
+    const c = findE18CombinedCluster(body, close);
+    return c ? {combined: true, clusterId: c.id ?? null, band: [c.lo, c.hi], types: c.types} : {combined: false, reason: "NO_ALERTABLE_CLUSTER_AT_CLOSE"};
+  } catch (err) {
+    return {combined: false, failOpen: true, reason: String(err?.message || err).slice(0, 80)};
+  } finally { if (timer) clearTimeout(timer); }
+}
+
 const memorySent = new Map(); // ruleId -> record
 const inFlight = new Set();
 export function resetTransitionAlertsForTests() { memorySent.clear(); inFlight.clear(); }
@@ -166,6 +204,7 @@ export function resetTransitionAlertsForTests() { memorySent.clear(); inFlight.c
 export async function dispatchTransitionAlertsV1({
   ownerTransitions = null, cards = null, env = process.env, send = sendPushover,
   statePath = null, evaluationTimeMs = null, nowMs = Date.now(), repoUrl = DEFAULT_REPO_URL,
+  lastClose = null, checkE18Combined = checkE18CombinedV1, log = console.log,
 } = {}) {
   const out = {enabled: transitionAlertsEnabled(env), sent: [], skipped: [], failed: []};
   try {
@@ -185,9 +224,9 @@ export async function dispatchTransitionAlertsV1({
       // Most advanced of: state file, memory, claim files (a claim beyond the recorded attempts = made, outcome unknown).
       const recorded = disk[key] ?? memorySent.get(key);
       const claimed = persist ? claimsState(statePath, key) : null;
-      const prior = recorded?.status === "SENT" || claimed?.status === "SENT" ? {status: "SENT"}
+      const prior = recorded?.status === SKIPPED_E18_COMBINED ? recorded : recorded?.status === "SENT" || claimed?.status === "SENT" ? {status: "SENT"}
         : claimed && claimed.attempts > (recorded?.attempts ?? 0) ? claimed : recorded;
-      if (prior?.status === "SENT") { out.skipped.push({id: t.id, reason: "ALREADY_SENT"}); continue; }
+      if (prior?.status === "SENT" || prior?.status === SKIPPED_E18_COMBINED) { out.skipped.push({id: t.id, reason: prior.status === "SENT" ? "ALREADY_SENT" : SKIPPED_E18_COMBINED}); continue; }
       if ((prior?.attempts ?? 0) >= MAX_SEND_ATTEMPTS) { out.skipped.push({id: t.id, reason: "MAX_ATTEMPTS"}); continue; }
       if (prior?.nextAttemptAt && Date.parse(prior.nextAttemptAt) > nowMs) { out.skipped.push({id: t.id, reason: "BACKOFF"}); continue; }
       if (inFlight.has(key)) { out.skipped.push({id: t.id, reason: "IN_FLIGHT"}); continue; }
@@ -195,6 +234,20 @@ export async function dispatchTransitionAlertsV1({
       if (!claim(statePath, key, attempt, nowMs)) { out.skipped.push({id: t.id, reason: "CLAIMED_BY_OTHER_RUN"}); continue; }
       inFlight.add(key);
       try {
+        if (t.kind === "INNER_RETRACE" && E18_COMBINED_EVENT_STATUSES.includes(t.status)) {
+          let chk;
+          try { chk = await checkE18Combined({close: lastClose, env}); } catch (err) { chk = {combined: false, failOpen: true, reason: String(err?.message || err).slice(0, 80)}; }
+          if (chk?.combined) {
+            const rec = {transitionId: t.id, attempts: attempt, lastAttemptAt: new Date(nowMs).toISOString(), status: SKIPPED_E18_COMBINED,
+              e18ClusterId: chk.clusterId ?? null, lastClose};
+            out.skipped.push({id: t.id, reason: SKIPPED_E18_COMBINED, e18ClusterId: chk.clusterId ?? null});
+            try { log(`[engine22 A11] ${SKIPPED_E18_COMBINED} ${t.id} cluster=${chk.clusterId ?? "?"} close=${lastClose}`); } catch {}
+            memorySent.set(key, rec); markSent(statePath, key);
+            if (persist) { const latest = readSent(statePath); if (!writeSent(statePath, {...latest, [key]: rec})) out.stateWriteFailed = true; }
+            continue;
+          }
+          if (chk?.failOpen) (out.e18FailOpen ??= []).push({id: t.id, reason: chk.reason ?? null});
+        }
         let res;
         try { res = await send(buildTransitionAlert(t, cards ?? {}, {repoUrl})); } catch (err) { res = {ok: false, error: String(err?.message || err)}; }
         const base = {transitionId: t.id, attempts: attempt, lastAttemptAt: new Date(nowMs).toISOString()};

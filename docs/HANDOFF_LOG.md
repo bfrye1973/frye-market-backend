@@ -532,3 +532,11 @@ Newest at the bottom. One short entry per work session.
 - One-list standard, down impulses: each level = tick(low + length x ratio) directly (the mirror of the rounded up map was one tick off for some lengths). Tests for the W4 branch (retraceStandard, cConfirms only with the owner B, hard limit = W4 floor).
 - 22:44Z-23:19Z window: the (2) ABC kill rule (7318.00) watches bars from 22:44Z, so a break inside the window stays covered after 23:19Z (before: dropped at 23:19Z); test added. Earlier views unchanged.
 - FE: "Hard limit 7318.00" shown once in the (2) ABC group. Engine 3 untouched.
+
+## 2026-12-03 (evening) — Engine 22: live fibs for Engine 18, midline first, combined wave-end alert (#578)
+- `GET /api/v1/engine22/live-fibs?symbol=ES` (+ `/api/engine22/live-fibs`): built per request from the cached wave-read state (same handler/cache as wave-read-inputs). Maps now: Micro ⑤ end zone (0.618 7450.75, cap 7532.75, kill 7315.50) and Submicro (2) one list (0.236…0.786 with C tags in the labels, hard limit + kill 7318.00). 503 on unavailable / last-good / snapshot older than 15 min / contract mismatch / no maps.
+- `structure.waveEndLikely` = correction end PROPOSED (impulse: inner 5 confirmed) AND last closed 10m close within 3.00 of a level (or C tag) of that leg. wave-read-inputs `correctionEnd.proposedAtUtc` added only when PROPOSED.
+- `engine26Zone.midlineFirst` from the Engine 18 zone feed (latest.json; reading at or before the snapshot time, max ~2.5 min old). Engine 18 `zoneFeedFile` now keeps the worker's `midlineFirst` (additive).
+- INNER2_COMPLETE_PROPOSED and INNER4_COMPLETE_PROPOSED pushes (inner 4 per coordinator answer): skipped (SKIPPED_E18_COMBINED, kept in the dedupe) when Engine 18 has an open alertable cluster at the last close; Engine 18 down / timeout 3 s -> ours sent.
+- Coordinator answers: exclusions confirmed ((3) unconfirmed levels, ① x 0.618 above the cap, 7359 early warning stay out); Intermediate W1 map kept as labelled.
+- Next: Engine 18 switches LIVE_FIBS_URL to the endpoint (the static engine22-live-fibs.json stays until then).
