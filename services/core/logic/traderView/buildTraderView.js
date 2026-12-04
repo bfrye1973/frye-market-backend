@@ -67,7 +67,54 @@ function zoneOf(node) {
   return { low: lo, high: hi, midline: r2(mid), zoneId: z?.zone?.zoneId ?? loc?.zoneId ?? null, type: z?.zone?.type ?? null };
 }
 
+// Engine 26A location alarm v3 (ENGINE26_LOCATION_V3). Owner wording Dec 3:
+// "GO" here means Engines 3, 4 and 6 start working at the zone. It is NOT a
+// trade permission; only Engine 6's own card says whether a trade may go.
+const V3_STATE_WORDS = { IN_ZONE: "inside the zone", IN_BUFFER: "in the buffer", WICK_TOUCH: "a 10-minute wick reached the buffer" };
+function buildLocationV3(node, v3, price, nowMs) {
+  const path = "strategies.intraday_scalp@10m.engine26Location";
+  const zones = Array.isArray(v3.zones) ? v3.zones : [];
+  const zoneTxt = (z) => `${pts(z.lo)}–${pts(z.hi)}`;
+  const bufferEdge = (z, side) => (side === "BELOW" ? r2(z.lo - z.bufferPts) : r2(z.hi + z.bufferPts));
+  const near = (z, side) => {
+    if (!z) return null;
+    const edge = z.approachSide === side || z.approachSide === "UNKNOWN" ? bufferEdge(z, side) : null;
+    const gap = edge != null && price != null ? r2(Math.abs(price - edge)) : null;
+    return `${zoneTxt(z)}${edge != null ? ` · buffer starts ${pts(edge)}${gap != null ? ` (${pts(gap)} pts away)` : ""}` : " · past its far edge, no buffer"}`;
+  };
+  const first = zones[0] ?? null;
+  const zone = first ? { low: first.lo, high: first.hi, midline: first.mid, zoneId: first.id ?? null, type: "NEGOTIATED" } : null;
+  const atZone = v3.alarm === true;
+  const where = atZone ? "INSIDE" : null;
+  const plain = atZone
+    ? `GO: price is ${V3_STATE_WORDS[v3.state] ?? "at the zone"} (${zones.map(zoneTxt).join(" + ")}). Engines 3, 4 and 6 are working this zone. Engine 6 decides if a trade can go.`
+    : `WAIT: price ${pts(price)} is not at a zone or its buffer. Engines 3, 4 and 6 wait.`;
+  return {
+    zone, atZone, where, distance: atZone ? 0 : null,
+    sec: section({
+      key: "location", sourceEngine: "Engine 26", sourcePath: path, nowMs,
+      status: atZone ? "READY" : "WAITING",
+      state: v3.state ?? null,
+      label: atZone ? "GO — Engines 3, 4 & 6 working" : "WAIT — not at a zone",
+      plainEnglish: plain,
+      waitingFor: atZone ? null : "Price to reach a zone or its buffer.",
+      facts: [
+        ...zones.map((z) => ({ label: zones.length > 1 ? `Zone (${z.state})` : "Zone", value: `${zoneTxt(z)} · midline ${pts(z.mid)} · buffer ${pts(z.bufferPts)} pts` })),
+        atZone && { label: "Why GO", value: V3_STATE_WORDS[v3.state] ?? v3.state },
+        zones.length > 1 && { label: "Overlap", value: "Several zones active; owner has not picked a winner." },
+        !atZone && v3.nearestAbove && { label: "Nearest above", value: near(v3.nearestAbove, "BELOW") },
+        !atZone && v3.nearestBelow && { label: "Nearest below", value: near(v3.nearestBelow, "ABOVE") },
+        v3.openTradeZoneId && { label: "Open trade zone", value: v3.openTradeZone?.lo != null ? zoneTxt(v3.openTradeZone) : v3.openTradeZoneId },
+      ],
+      sourceTimestamp: v3.priceAsOf ?? null,
+      details: { engine: v3.engine ?? null, visitId: v3.visitId ?? null, visitStartedAt: v3.visitStartedAt ?? null, reasonCodes: v3.reasonCodes ?? [], noDirection: true },
+    }),
+  };
+}
+
 function buildLocation(node, price, nowMs) {
+  const v3 = node?.engine26Location;
+  if (v3 && v3.engine === "engine26.location.v3") return buildLocationV3(node, v3, n(v3.price) ?? price, nowMs);
   const loc = node?.engine26LocationCandidate;
   const zone = zoneOf(node);
   const path = "strategies.intraday_scalp@10m.engine26LocationCandidate";

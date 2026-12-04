@@ -4,6 +4,7 @@
 // GET /api/v1/engine18/level-record/status
 import express from 'express';
 import {readRecords,recordDir,LEVEL_RECORD_SCHEMA} from '../logic/engine18/engine18LevelRecord.js';
+import {confluenceDir,readEvents,confluenceApi} from '../logic/engine18/engine18Confluence.js';
 import {zoneFeedEnabled,zoneFeedDir,readLatestZoneFeed,readVisitMap,zoneFeedApi,ZONE_FEED_API_SCHEMA} from '../logic/engine18/engine18ZoneRead.js';
 
 export function makeEngine18LevelRecordRouter({getStatus=()=>null,env=process.env}={}){
@@ -29,6 +30,11 @@ export function makeEngine18LevelRecordRouter({getStatus=()=>null,env=process.en
    const dir=zoneFeedDir(env);
    res.json(zoneFeedApi(readLatestZoneFeed(dir),{sinceSeq,nowMs:Date.now(),visitMap:readVisitMap(dir)}));
   }catch(e){res.status(500).json({error:String(e?.message||e).slice(0,160)})}
+ });
+ // Confluence scorecard (Dec 3): GET /api/v1/engine18/confluence?days=14
+ router.get('/engine18/confluence',(req,res)=>{res.set('cache-control','no-store');
+  try{const days=Math.min(Math.max(Number(req.query?.days)||14,1),120);res.json(confluenceApi(readEvents(confluenceDir(env),{days,nowMs:Date.now()})))}
+  catch(e){res.status(500).json({error:String(e?.message||e).slice(0,160)})}
  });
  return router;
 }

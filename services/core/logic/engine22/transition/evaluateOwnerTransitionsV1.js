@@ -10,7 +10,9 @@ import path from "node:path";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, PRICE_MIN, PRICE_MAX} from "../anchors/readOwnerAnchorsV1.js";
 import {evaluateW3EndTestV1, makeW3EndTransition, W3_END_KIND} from "./evaluateW3EndProposalV1.js";
 import {evaluateCorrectionEndV1, evaluateImpulseEndV1, evaluateInnerRetraceV1, INNER_RETRACE_FROM_UTC, legCompleteAllowedV1, A18_INNER_LEGS_FROM_UTC, innerLegsStorePath, readInnerLegsStore, mergeInnerLegsStore, writeInnerLegsStore} from "../legs/buildCorrectionInnerLegsV1.js";
-import {buildW4RetracementLevelsV1, COUNT_BREAK_ZONE_LABEL} from "../wave/buildOwnerNov29LowerDegreeResearchV1.js";
+import {buildW4RetracementLevelsV1, COUNT_BREAK_ZONE_LABEL, buildW3ExtensionFromW2LowV1, WAVE_MARKS} from "../wave/buildOwnerNov29LowerDegreeResearchV1.js";
+// Owner degree recount 12/03: recount cards name their waves with the degree's marks ((1)-(5) / ①-⑤), never W1-W5.
+const markWaves = (text, degree) => { const m = WAVE_MARKS[degree]; return typeof text === "string" && m ? text.replace(/\bW([1-5])\b/g, (x, n) => m[Number(n) - 1]) : text; };
 
 export const OWNER_TRANSITIONS_SCHEMA = "engine22.ownerTransitions.v1";
 export const TRANSITION_STATES = Object.freeze(["CURRENT", "PROPOSED_PENDING_OWNER", "CONFIRMED"]);
@@ -380,7 +382,9 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
     // A14: while an owner W3 high is in force, the degree's count is the W3-high count (W4 kill rules);
     // the rules registered on the W2-low count no longer watch it.
     // W5 UP (owner 12/02 20:49 AZ): while an owner W4 low is in force, the count is the W4-low count (W5 kill rule).
-    const currentCountIds = Object.fromEntries(LOWER_DEGREES.map(d => [d, card[`${d}.w4.low`]?.anchorId ?? card[`${d}.w3.high`]?.anchorId ?? card[`${d}.w2.low`]?.anchorId ?? null]));
+    // Owner 12/03 16:19 AZ: a W2 marked by its legs (no W2 low yet) is the B-high (else A-low) count.
+    const currentCountIds = Object.fromEntries(LOWER_DEGREES.map(d => [d, card[`${d}.w4.low`]?.anchorId ?? card[`${d}.w3.high`]?.anchorId ?? card[`${d}.w2.low`]?.anchorId ??
+      card[`${d}.w2.b.high`]?.anchorId ?? card[`${d}.w2.a.low`]?.anchorId ?? null]));
     const result = evaluateOwnerTransitionsV1({rules, bars10m, evaluationTimeMs: now, storePath, currentCountIds});
     result.currentCountIds = currentCountIds;
     const root = structuredClone(currentWavelength);
@@ -414,6 +418,9 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
       const c = nov29In[d];
       if (c?.stage !== "W3_UP_DEVELOPING") continue;
       if (result.degrees[d].transitionState === "PROPOSED_PENDING_OWNER") { result.w3EndChecks[d] = {status: "SKIPPED", reason: "OTHER_PROPOSAL_PENDING"}; continue; }
+      // A broken count the owner confirmed invalid (recount pending) never gets a W3-end proposal.
+      const conf = result.degrees[d].transitionState === "CONFIRMED" ? rules.find(r => r?.id === result.degrees[d].ruleId) : null;
+      if (conf?.alternate?.type === "COUNT_INVALID") { result.w3EndChecks[d] = {status: "SKIPPED", reason: "COUNT_INVALID_RECOUNT_PENDING"}; continue; }
       // Nesting (5 Submicro = 1 Micro): while a Submicro sequence subdivides Micro W3, Micro W3 cannot end.
       const sub = nov29In.submicro;
       if (d === "micro" && sub?.parentDegree === "micro" && sub?.parentWave === "W3" && sub?.parentConfirmed === true) {
@@ -424,6 +431,7 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
       result.w3EndChecks[d] = shown;
       if (test.status !== "MET") continue;
       const t = makeW3EndTransition(d, c, test);
+      if (c.recountFromUtc) t.alternate = {...t.alternate, label: markWaves(t.alternate.label, d)};
       const decided = w3EndDecisions.find(x => x?.transitionId === t.id && Number.isFinite(isoMs(x.decidedAtUtc)) && isoMs(x.decidedAtUtc) <= now);
       if (decided) { result.w3EndChecks[d].decision = decided.state; continue; }
       t.transitionState = "PROPOSED_PENDING_OWNER";
@@ -491,6 +499,27 @@ export function applyOwnerTransitionsV1({currentWavelength = null, bars10m = [],
           if (impulseViews[d].innerRetrace) card.innerRetrace = impulseViews[d].innerRetrace; }
         if (legViews[d]) {
           card.legs = legViews[d].legs; card.correctionEnd = legViews[d].correctionEnd;
+          if (card.recountFromUtc) card.correctionEnd = {...card.correctionEnd, label: markWaves(card.correctionEnd.label, d)};
+          // Owner 12/03 16:19 AZ: a W2 marked by its legs (recount card). When the correction end is proposed, publish the
+          // wave-3 W2 extension from the proposed C low (flagged at/above the parent cap); the owner confirms the low.
+          if (card.recountFromUtc && card.cTargets && card.next && card.correctionEnd.status === "PROPOSED_NEEDS_OWNER_CONFIRM") {
+            const C = card.legs.C, cLow = C?.inner?.c?.price ?? C?.extremeSoFar?.price ?? null;
+            const pc = nov29.micro?.stage === "W5_UP_END_ZONE" && d === "submicro" && Number.isFinite(nov29.micro?.cap?.below) ? nov29.micro.cap.below : null;
+            const lv = Number.isFinite(cLow) ? buildW3ExtensionFromW2LowV1({w1Low: card.w1?.low?.price, w1High: card.w1?.high?.price, w2Low: cLow, cap: pc,
+              capLabel: pc === null ? null : `at or above the Micro ⑤ cap ${pc.toFixed(2)}`}) : [];
+            if (lv.length) card.next = {status: "C_END_PROPOSED_NEEDS_OWNER_CONFIRM", cLow,
+              label: `C end proposed ${cLow.toFixed(2)} (needs owner confirm): wave-3 W2 extension from the C low x W1 ${Number(card.w1.length).toFixed(2)}`, levels: lv,
+              ...(pc === null ? {} : {parentCap: pc})};
+          }
+          // Early warning (not a kill): first closed 10m close beyond the line after the B-high bar.
+          const ew = card.earlyWarningRule;
+          if (ew && ew.type === "CLOSE_BELOW" && Number.isFinite(ew.price)) {
+            const bMs = parseOwnerAnchorAzTimeV1(card.w2BHigh?.dateAz, card.w2BHigh?.timeAz);
+            const hit = (Array.isArray(bars10m) ? bars10m : []).map(b => ({t: barTimeMs(b), c: Number(b?.close ?? b?.c)}))
+              .filter(b => Number.isFinite(b.t) && Number.isFinite(b.c) && b.t + 600000 <= now && (!bMs.timeValid || b.t > bMs.ms) && b.c < ew.price)
+              .sort((x, y) => x.t - y.t)[0] ?? null;
+            card.earlyWarningRule = {...ew, status: hit ? "TRIGGERED" : "WATCHING", ...(hit ? {triggeredBy: {barStartUtc: iso(hit.t), close: hit.c, observedAtUtc: iso(hit.t + 600000)}} : {})};
+          }
           // A18: in the A15 dual view (owner has not marked B), a confirmed swing inside B is not the B high until
           // B's inner a-b-c is done: the pullback after B's inner a is B's inner b, never the start of C.
           const s1 = card.scenarios?.w4AbcBuilding;

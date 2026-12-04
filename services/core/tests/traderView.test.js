@@ -680,3 +680,45 @@ test("Engine 3 source: v5 unless Engine 6 published engine3Source v7; v7 shows i
   void a; void b; void c; void d; void g1; void g2;
 });
 
+
+/* ---------------- Engine 26A location v3 card (owner wording Dec 3) ---------------- */
+
+function withV3(v3) {
+  const p = live();
+  node(p).engine26Location = { engine: "engine26.location.v3", reasonCodes: [], ...v3 };
+  return p;
+}
+const ZA = { id: "E26Z-A", lo: 7420.25, hi: 7445.25, mid: 7432.75, width: 25, bufferPts: 3.75 };
+const ZB = { id: "E26Z-B", lo: 7325.25, hi: 7378.5, mid: 7351.88, width: 53.25, bufferPts: 7.99 };
+
+test("Engine 26 v3 card: alarm on -> GO, Engines 3, 4 & 6 working (not a trade permission)", () => {
+  const v = buildTraderView(withV3({ alarm: true, state: "IN_BUFFER", price: 7418, visitId: "E26V-x", zones: [{ ...ZA, state: "IN_BUFFER", approachSide: "BELOW" }] }));
+  const s = v.sections.location;
+  assert.equal(s.sourceEngine, "Engine 26");
+  assert.equal(s.status, "READY");
+  assert.equal(s.label, "GO — Engines 3, 4 & 6 working");
+  assert.match(s.plainEnglish, /Engine 6 decides if a trade can go/);
+  assert.ok(s.facts.some((f) => f.label === "Zone" && f.value.startsWith("7,420.25–7,445.25")));
+  assert.equal(s.details.noDirection, true);
+  assert.equal(v.sections.permission.label === "GO — Engines 3, 4 & 6 working", false);
+});
+
+test("Engine 26 v3 card: alarm off -> WAIT with nearest zones and buffer distance", () => {
+  const v = buildTraderView(withV3({
+    alarm: false, state: "AWAY", price: 7407.5, zones: [],
+    nearestAbove: { ...ZA, state: "AWAY", approachSide: "BELOW" },
+    nearestBelow: { ...ZB, state: "AWAY", approachSide: "ABOVE" },
+  }));
+  const s = v.sections.location;
+  assert.equal(s.status, "WAITING");
+  assert.equal(s.label, "WAIT — not at a zone");
+  const above = s.facts.find((f) => f.label === "Nearest above").value;
+  assert.match(above, /7,420\.25–7,445\.25 · buffer starts 7,416\.50 \(9\.00 pts away\)/);
+  assert.match(s.facts.find((f) => f.label === "Nearest below").value, /buffer starts 7,386\.49/);
+});
+
+test("Engine 26 card without v3 (flag off) is unchanged", () => {
+  const base = buildTraderView(live());
+  const p = live(); delete node(p).engine26Location;
+  assert.deepEqual(buildTraderView(p).sections.location, base.sections.location);
+});

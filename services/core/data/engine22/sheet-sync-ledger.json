@@ -1,7 +1,7 @@
 {
   "schema": "engine22.sheetSyncLedger.v1",
-  "description": "Master Sheet History rows written by hand BEFORE the A7 sync, which carry no 'decision <id>' / 'rule <id> <PHASE>' token. The sync skips a decision or rule phase listed here only when that row is present in the Sheet read and its column A starts with the event date. Rows written by the sync carry the token and need no entry. Read only by scripts/engine22SheetRowsFromAnchors.js.",
-  "checkedAgainstSheetAz": "2026-12-02",
+  "description": "Master Sheet History rows written by hand BEFORE the A7 sync, which carry no 'decision <id>' / 'rule <id> <PHASE>' token. The sync skips a decision or rule phase listed here only when that row is present in the Sheet read and its column A starts with the event date. Rows written by the sync carry the token and need no entry. Read only by scripts/engine22SheetRowsFromAnchors.js. anchors: {\"<anchor id>\": [{tab, row, status}]} = an owner row that already records that anchor's status (the 12/03 degree recount rows that supersede older rows); skipped only when present in the read, the status matches and column A starts with the anchor's event date (supersededOn / decisionDate).",
+  "checkedAgainstSheetAz": "2026-12-03",
   "decisions": {
     "micro-submicro-w2-complete-w3-up": [{"tab": "Micro History", "row": 22}, {"tab": "Submicro History", "row": 32}],
     "degree-mapping-teal-micro-red-submicro": [{"tab": "Micro History", "row": 23}, {"tab": "Submicro History", "row": 33}],
@@ -10,16 +10,39 @@
     "submicro-w4-expanded-flat-b-7438-25": [{"tab": "Submicro History", "row": 36}],
     "submicro-w4-complete-7376-w5-up": [{"tab": "Submicro History", "row": 37}, {"tab": "Submicro History", "row": 38}],
     "submicro-w4-recount-7318-diagonal": [{"tab": "Submicro History", "row": 39}],
-    "submicro-w5-inner1-high-7432": [{"tab": "Submicro History", "row": 40}]
+    "submicro-w5-inner1-high-7432": [{"tab": "Submicro History", "row": 40}],
+    "degree-ladder-and-chart-colours-20261203": [{"tab": "Start Here", "row": 9}],
+    "owner-degree-recount-20261203": [{"tab": "Intermediate History", "row": 10}, {"tab": "Minor History", "row": 31}, {"tab": "Minute History", "row": 14}, {"tab": "Micro History", "row": 27}, {"tab": "Submicro History", "row": 41}],
+    "submicro-2-zigzag-abc-c-down-20261203": [{"tab": "Submicro History", "row": 45}]
   },
   "rules": {
     "micro-submicro-flat-to-w3-20261201": [{"tab": "Micro History", "row": 22, "phase": "CONFIRMED"}, {"tab": "Submicro History", "row": 31, "phase": "CONFIRMED"}],
     "submicro-w3-from-7223-50-20261201": [{"tab": "Submicro History", "row": 34, "phase": "REPLACED"}],
-    "micro-w3-from-6982-75-20261201": [{"tab": "Micro History", "row": 25, "phase": "ARMED"}],
+    "micro-w3-from-6982-75-20261201": [{"tab": "Micro History", "row": 25, "phase": "ARMED"}, {"tab": "Micro History", "row": 27, "phase": "REPLACED"}],
     "submicro-w4-overlap-20261202": [{"tab": "Submicro History", "row": 34, "phase": "ARMED"}, {"tab": "Submicro History", "row": 37, "phase": "REPLACED"}, {"tab": "Submicro History", "row": 38, "phase": "REPLACED"}, {"tab": "Submicro History", "row": 39, "phase": "REJECTED"}],
     "submicro-w3-extending-20261202": [{"tab": "Submicro History", "row": 36, "phase": "REJECTED"}],
     "submicro-w4-flat-invalid-20261202": [{"tab": "Submicro History", "row": 36, "phase": "ARMED"}, {"tab": "Submicro History", "row": 37, "phase": "REPLACED"}, {"tab": "Submicro History", "row": 38, "phase": "REPLACED"}],
     "submicro-w5-below-w4-low-20261203": [{"tab": "Submicro History", "row": 37, "phase": "ARMED"}, {"tab": "Submicro History", "row": 38, "phase": "ARMED"}, {"tab": "Submicro History", "row": 39, "phase": "CONFIRMED"}],
-    "submicro-w5-below-7315-50-20261203": [{"tab": "Submicro History", "row": 39, "phase": "ARMED"}]
+    "submicro-w5-below-7315-50-20261203": [{"tab": "Submicro History", "row": 39, "phase": "ARMED"}, {"tab": "Submicro History", "row": 41, "phase": "REPLACED"}],
+    "micro-w5-below-7315-50-20261203": [{"tab": "Micro History", "row": 31, "phase": "ARMED"}],
+    "submicro-3-below-7318-20261203": [{"tab": "Submicro History", "row": 43, "phase": "ARMED"}, {"tab": "Submicro History", "row": 45, "phase": "REPLACED"}],
+    "submicro-w2-below-7318-20261203": [{"tab": "Submicro History", "row": 46, "phase": "ARMED"}]
+  },
+  "anchors": {
+    "micro-w1-low-6899": [{"tab": "Micro History", "row": 27, "status": "SUPERSEDED"}],
+    "micro-w1-high-7314-25": [{"tab": "Micro History", "row": 27, "status": "SUPERSEDED"}],
+    "micro-w2-low-6982-75": [{"tab": "Micro History", "row": 27, "status": "SUPERSEDED"}],
+    "submicro-w1-low": [{"tab": "Submicro History", "row": 41, "status": "SUPERSEDED"}],
+    "submicro-w1-high": [{"tab": "Submicro History", "row": 41, "status": "SUPERSEDED"}],
+    "submicro-w2-low": [{"tab": "Submicro History", "row": 41, "status": "SUPERSEDED"}],
+    "submicro-w3-high": [{"tab": "Submicro History", "row": 41, "status": "SUPERSEDED"}],
+    "submicro-w4-first-low": [{"tab": "Submicro History", "row": 41, "status": "SUPERSEDED"}],
+    "submicro-w4-b-high": [{"tab": "Submicro History", "row": 41, "status": "SUPERSEDED"}],
+    "submicro-w4-low": [{"tab": "Submicro History", "row": 41, "status": "SUPERSEDED"}],
+    "submicro-w5-inner1-high": [{"tab": "Submicro History", "row": 41, "status": "SUPERSEDED"}],
+    "minor-w1-low": [{"tab": "Minor History", "row": 31, "status": "SUPERSEDED"}],
+    "minor-w1-high": [{"tab": "Minor History", "row": 31, "status": "SUPERSEDED"}],
+    "minor-w2-low": [{"tab": "Minor History", "row": 31, "status": "SUPERSEDED"}],
+    "submicro-w2-low-7394-25-recount": [{"tab": "Submicro History", "row": 45, "status": "SUPERSEDED"}]
   }
 }

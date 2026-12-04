@@ -49,6 +49,22 @@ In the code (A18): `services/core/logic/engine22/legs/buildCorrectionInnerLegsV1
 - Fast degrees: Submicro primary 0.236 / 0.382 / 0.5; Micro primary 0.382 / 0.5 / 0.618.
 - A level turns green (TOUCHED) only when a closed bar reaches it; levels already passed during W2 stay green.
 
+### 4a. One list for every correction (owner standard, Dec 3 2026 16:29 AZ)
+Applies always, at every degree, to every W2 and W4 (cards and `fibLevels` from 2026-12-03T23:29Z; earlier views unchanged).
+- Other engines read **one list**: the retracement of the prior impulse wave (W1 for a W2, W3 for a W4) at 0.236 / 0.382 / 0.5 / 0.618 / 0.786, plus the **hard limit** (W2: the W1 start; W4: the W4 floor).
+- C targets (B − A × 1.0 / 1.272 / 1.618 / 2.0) are **not a second list**. Once B is in force, each C target only tags the nearest retracement level within **3.00 pts**: "C confirms (1.272 × A at 7372.50)". In `fibLevels` every level carries `cConfirms: {ratio, price}` or `null`.
+- Example, Submicro (2) of (1) 7318.00 → 7432.00, A 7392.75, B 7422.50:
+
+| Retrace | Level | |
+|---|---|---|
+| 0.236 | 7405.00 | |
+| 0.382 | 7388.50 | |
+| 0.5 | 7375.00 | C confirms (1.272 × A at 7372.50) |
+| 0.618 | 7361.50 | C confirms (1.618 × A at 7359.00) |
+| 0.786 | 7342.50 | C confirms (2.0 × A at 7344.00) — by the 3.00-pt rule; the owner's example left this row blank (owner to confirm) |
+
+Hard limit 7318.00.
+
 ## 5. Data and timing
 - Pivots use wick extremes at every degree.
 - Touches, kill rules and transitions use closed 10-minute bars only. No lookahead.
@@ -64,12 +80,20 @@ In the code (A18): `services/core/logic/engine22/legs/buildCorrectionInnerLegsV1
 ## 7. Confluence rule (owner, Dec 1 2026)
 When a wave Fib level sits within 3.00 points of an active Engine 26 zone midline, and price comes within 3.00 points of that cluster, flag HIGH CONFLUENCE: the wave is likely to finish near there. Logged every time so the Scorer can measure the hit rate. Not a probability until calibrated. Example: Submicro W3 0.618 at 7430.75 vs zone midline 7432.75; W3 topped at 7428.25.
 
-## 8. Current count (Dec 3, 2026, 11:33 AZ)
+## 8. Current count (Dec 3, 2026, 15:44 AZ — owner degree recount)
+
+Degree ladder (owner): Primary > Intermediate > Minor > Minute > Micro > Submicro. Five waves of one degree make one wave of the next. Chart colours: Primary black (large circled), Intermediate blue (parentheses), Minor cyan (1-5), Minute red (i-v), Micro black (small circled), Submicro lime. Subminute is not in the ladder (owner to confirm). On the cards from 2026-12-03T22:44Z; earlier views unchanged.
 
 | Degree | Count | Key levels |
 |---|---|---|
-| Micro | W3 up from W2 6982.75 (W1 6899 → 7314.25) | Invalid below 6982.75 |
-| Submicro | **W5 UP — DIAGONAL** from the W4 low **7318.00** (owner recount 12/03 11:33 AZ "12/03 C ended at 5:15 am 7318"; feed 10m low 7317.75 @ 05:10, lowest wick 7315.50 @ 05:50; card from 2026-12-03T18:33Z). The 7376.00 low (12/02 close-out) failed: 10m close 7361.25 @ 02:50 AZ, then 7328.75 @ 05:00 below the W1 high; owner keeps the label, so W4 may overlap W1 (diagonal; W4 stays above the W2 low 7223.50). W4 expanded flat: A 7428.25 → 7380.50, B 7438.25, C → 7318.00 (2.52 × A). Inner 1-2-3-4-5 on the card (swing 11.5 = engine choice, not owner-confirmed). | W5 fibs from 7318.00 (fibLevels, every engine): × W3 0.382 7396.25 / 0.5 7420.50 / 0.618 7444.50 / 0.786 7479.00; × W1 0.382 7446.00 / 0.5 7485.75; 0.382 × (7005.25→7428.25) 7479.50. Clusters 7444.50 / 7446.00 and 7479.00 / 7479.50. W3 high 7428.25 cleared (7432.25 @ 10:50, close 7429.00 @ 10:40). Cap below 7522.75. Kill: 10m close below 7315.50 → C still extending, no floor, owner recounts. W1-overlap rule does not apply. Submicro W5 complete = Micro W3 complete (owner only). |
+| Primary | W4 6899 done, W5 up | unchanged |
+| Intermediate | (1) up from 6899 | unchanged |
+| Minor | 1 up in progress from 6899 (= Minute i–v) | — |
+| Minute | (i) 6899 → 7314.25 (11/23 08:30); (ii) 6982.75 (11/25 07:30); (iii) up | (iii) ends where Micro ⑤ ends |
+| Micro (inside Minute iii) | ① 7340.50 (11/27 ~01:50), ② 7223.50 (11/27 08:00), ③ 7438.25 (12/02 06:30), ④ 7318.00 (12/03 05:15; feed wick 7315.50 @ 05:50; dipped below the ① high 7340.50), ⑤ up | ③ 214.75 < ① 357.75 → ⑤ shorter than ③: cap below 7532.75. Where ⑤ ends (from 7318, Fib engine): ③ × 0.618 7450.75 / ③ × 1.0 7532.75 (= cap) / ① × 0.618 7539.00 (above the cap). Likely end zone: Submicro (3) 1.0 7508.25 up to the cap (as built from (2) 7394.25; re-measured once Submicro (3) starts). Kill: 10m close below 7315.50. |
+| Submicro (inside Micro ⑤) | (1) 7318.00 → 7432.00 (12/03 11:00); **(2) DOWN — zigzag ABC, C in progress** (owner 16:19 AZ, cards from 23:19Z): A 7432.00 → 7392.75 (12:30; feed 10m low 7394.25 @ 12:40), B 7422.50 (14:00; feed 7422.25 @ 14:20) | C = B − A (39.25) × 1.0 7383.25 / 1.272 7372.50 / 1.618 7359.00 / 2.0 7344.00; (2) retracement of (1): 0.382 7388.50 / 0.5 7375.00 / 0.618 7361.50. (2) must hold above 7318.00 (kill: 10m close below 7318.00 → owner recount); early warning: 10m close below 7359.00. (2) complete only when C's inner a-b-c is done and C ≥ ~1.0 × A (owner confirms); then (3) = C low + 114.00 × 0.382 … 2.0, flagged at/above 7532.75. 22:44Z–23:19Z the card showed (3) from (2) 7394.25 (history). |
+
+Retired from 22:44Z (kept as history): the Submicro W1-W5 / DIAGONAL / W5 inner count (its pivots are Micro ①-④), Micro W1 6899 → 7314.25 / W2 6982.75 and Minor W1/W2 (now Minute (i)/(ii)). The 8a inner retrace no longer publishes for Submicro (module kept).
 
 ## 8a. W5 inner retrace (owner, Dec 3 2026)
 Inside an active W5, the next inner wave's retracement is published once the inner leg has a point: inner 2 = retracement of inner 1 (0.236 / 0.382 / 0.5 / 0.618 / 0.786, same Fib method and rounding), hard limit = the W5 kill line; inner 4 = retracement of inner 3, hard limit = the inner-1 high (DIAGONAL: the inner-2 low). Owner inner-wave anchors override the engine's AUTO pivot. Levels turn TOUCHED on a closed 10m wick, BROKEN on a closed 10m close through. Statuses: RETRACE_ZONE_ACTIVE (closed bar into 0.382-0.618), COMPLETE_PROPOSED (inner a-b-c done + reversal test met; owner decides). After inner 2: inner-3 targets = inner-2 low + inner-1 length × 1.0 / 1.618 / 2.0 / 2.618. Research only; never buy/sell wording, never Engine 6 permission.

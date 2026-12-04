@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import {confluenceEnabled,confluenceDir,createConfluenceTracker,makeInputs,appendEvents,readEvents,pushConfluence} from './engine18Confluence.js';
 import {zoneFeedEnabled,zoneFeedDir,zoneFeedFile,writeZoneFeed,loadSeenEventIds,pruneZoneFeed,pushSirens,pushoverConfig} from './engine18ZoneRead.js';
 
 export const LEVEL_RECORD_SCHEMA='engine18.levelRecord.v1';
@@ -96,6 +97,18 @@ export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,e
   }catch(e){zs.lastError=String(e?.message||e).slice(0,160);log('[engine18-zone-feed] error: '+zs.lastError)}
  }
  const keepDays=Number(env.ENGINE18_LEVEL_RECORD_KEEP_DAYS)||120;
+ // Confluence scorecard (Dec 3): clusters of Engine 18 lines + Engine 22 fibs/levels + owner SMZ zones + profile.
+ status.confluence={enabled:confluenceEnabled(env),dir:confluenceDir(env),formed:0,resolved:0,lastError:null};
+ let conf=null;const confSent=new Set();const confInputs=makeInputs({env,fetchImpl,now,log});
+ async function confluenceTick(rec){
+  const cs=status.confluence;if(!cs.enabled)return;
+  try{
+   if(!conf){conf=createConfluenceTracker();const old=readEvents(cs.dir,{nowMs:now()});conf.restore(old);for(const e of old)confSent.add(`${e.id}|${e.kind}`)}
+   const evs=conf.onRecord(rec,await confInputs.get());
+   await appendEvents(cs.dir,evs);
+   if(evs.length){const r=await pushConfluence(evs,{env,fetchImpl,sent:confSent,log,nowMs:now()});cs.pushed=(cs.pushed||0)+(r.sent||0);cs.pushReason=r.reason??null}cs.formed+=evs.filter(e=>e.kind==='FORMED').length;cs.resolved+=evs.filter(e=>e.kind==='RESOLVED').length;cs.lastError=null;
+  }catch(e){cs.lastError=String(e?.message||e).slice(0,160);log('[engine18-confluence] error: '+cs.lastError)}
+ }
  async function tickOnce(){
   try{
    const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),20000);
@@ -107,6 +120,7 @@ export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,e
    if(!rec){status.skippedSame++;return null}
    if(rec.t===status.lastT){status.skippedSame++;return null}
    await appendRecord(status.dir,rec);status.written++;status.lastT=rec.t;
+   await confluenceTick(rec);
    const day=new Date(now()).toISOString().slice(0,10);
    if(status.lastPruneDay!==day){status.lastPruneDay=day;await pruneRecords(status.dir,{keepDays,now:now()})}
    return rec;
