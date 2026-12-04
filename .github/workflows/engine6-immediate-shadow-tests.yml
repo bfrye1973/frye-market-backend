@@ -16,7 +16,7 @@ jobs:
           node-version: "22"
       - name: Parse-check production snapshot builder with default-off bridge
         run: node --check services/core/jobs/buildStrategySnapshot.js
-      - name: Parse-check shadow event evaluator
+      - name: Parse-check fast completed-bar trigger\n        run: node --check services/core/logic/engine6/engine6FastBarTrigger.js\n      - name: Parse-check backend server startup\n        run: node --check services/core/server.js\n      - name: Test source-valid fast bar dispatch with no real orders\n        run: node --test services/core/tests/engine6FastBarTrigger.test.js\n      - name: Parse-check shadow event evaluator
         run: node --check services/core/logic/engine6/engine6ImmediateShadow.js
       - name: Confirm isolated shadow event implementation
         run: node --test services/core/tests/engine6ImmediateShadow.test.js
