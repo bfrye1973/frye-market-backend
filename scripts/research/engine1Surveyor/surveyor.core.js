@@ -466,7 +466,7 @@ export function ownerNote(r) {
     const L = p.evidence.recurrence;
     if (L) {
       const un = L.unadjusted.filter((u) => u.episodes).map((u) => `${u.basis} ${u.episodes} (${u.monthList.join(", ")})`);
-      lines.push(`   Look left: ${L.scored.episodes} episodes (${L.scored.sessions} sessions) over ${L.scored.spanMonths} months back, score ${L.scored.score}, on ${L.basis}${un.length ? `; older contracts, NOT adjusted, not scored: ${un.join("; ")}` : ""}.`);
+      lines.push(`   Look left: ${L.scored.episodes} episodes (${L.scored.sessions} sessions) spanning ${L.scored.spanMonths} months (first to last), score ${L.scored.score}, on ${L.basis}${un.length ? `; older contracts, NOT adjusted, not scored: ${un.join("; ")}` : ""}.`);
     }
   }
   for (const z of r.missedOwnerZones || []) lines.push(`MISSED ${z.stableId} ${z.low}-${z.high}: no node or wick cluster found.`);
@@ -515,11 +515,12 @@ export function onBasis(bars, basis) {
 // bodies crossing mid +- tol) or turned (swing high/low inside the band). OHLC only.
 //
 // Owner rule (Dec 4 11:37 AZ): "The longer you go back, the more powerful the midline."
-// score = log2(1 + spanMonths) * log2(1 + episodes): span (first episode -> as-of) dominates, so
-// a level seen in 2021, 2023 and now (3 episodes, ~60 months) outranks 5 episodes this month.
-// Starting formula; change only with the Engine 1 Manager + owner.
+// score = log2(1 + spanMonths) * log2(1 + episodes), span = FIRST -> LAST qualifying episode
+// (how long the level kept being defended, not its age). A level needs >= 2 episodes to score
+// above zero: one old visit is not a recurrence (Sentinel / Engine 1 Manager, Dec 4: repeated
+// defenses matter; age alone does not). Starting formula; change only with the Manager + owner.
 export function recurrenceScore(spanMonths, episodes) {
-  return episodes > 0 ? +(Math.log2(1 + Math.max(0, spanMonths)) * Math.log2(1 + episodes)).toFixed(3) : 0;
+  return episodes >= 2 ? +(Math.log2(1 + Math.max(0, spanMonths)) * Math.log2(1 + episodes)).toFixed(3) : 0;
 }
 
 export function recurrence(bars, mid, cfg = SURVEYOR_CONFIG, asOfSec = null) {
@@ -540,14 +541,14 @@ export function recurrence(bars, mid, cfg = SURVEYOR_CONFIG, asOfSec = null) {
   const episodes = [];
   for (const t of touches) {
     const e = episodes[episodes.length - 1];
-    if (e && t.time - e.to <= cfg.recurGapDays * 86400) { e.to = t.time; e.bars += t.body ? 1 : 0; e.turns += t.swing ? 1 : 0; }
-    else episodes.push({ from: t.time, to: t.time, bars: t.body ? 1 : 0, turns: t.swing ? 1 : 0 });
+    if (e && t.time - e.to <= cfg.recurGapDays * 86400) { e.to = t.time; e.bars += t.body ? 1 : 0; e.turns += t.swing ? 1 : 0; e.sessions.add(cmeSession(t.time)); }
+    else episodes.push({ from: t.time, to: t.time, bars: t.body ? 1 : 0, turns: t.swing ? 1 : 0, sessions: new Set([cmeSession(t.time)]) });
   }
   const real = episodes.filter((e) => e.bars >= cfg.recurMinBars || e.turns > 0);
   const months = [...new Set(real.map((e) => cmeSession(e.from).slice(0, 7)))]; // session month
-  const sessions = new Set(touches.map((t) => cmeSession(t.time))).size;
-  const endSec = asOfSec ?? (bars.length ? bars[bars.length - 1].time : 0);
-  const spanDays = real.length ? (endSec - real[0].from) / 86400 : 0;
+  // Sessions only from qualifying episodes; span = first -> last qualifying episode.
+  const sessions = new Set(real.flatMap((e) => [...e.sessions])).size;
+  const spanDays = real.length ? (real[real.length - 1].to - real[0].from) / 86400 : 0;
   const spanMonths = spanDays / 30.44;
   return {
     mid, tolPts: cfg.recurTolPts,
@@ -558,7 +559,8 @@ export function recurrence(bars, mid, cfg = SURVEYOR_CONFIG, asOfSec = null) {
     spanMonths: +spanMonths.toFixed(2),
     score: recurrenceScore(spanMonths, real.length),
     monthList: months,
-    episodeList: real.map((e) => ({ fromSession: cmeSession(e.from), toSession: cmeSession(e.to), bodyBars: e.bars, turns: e.turns })),
+    episodeList: real.map((e) => ({ fromSession: cmeSession(e.from), toSession: cmeSession(e.to), bodyBars: e.bars, turns: e.turns, sessions: e.sessions.size })),
+    lastSeen: real.length ? cmeSession(real[real.length - 1].to) : null,
     firstSeen: real.length ? cmeSession(real[0].from) : null,
   };
 }

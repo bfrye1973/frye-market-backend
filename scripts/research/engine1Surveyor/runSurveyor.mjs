@@ -14,7 +14,7 @@
 //   Every left bar gets --left-tf; a bar without a timeframe is never treated as closed.
 // - Price basis: every bar is tagged with its contract (--segments, or the ES 2026 default below,
 //   INFERRED from roll jumps in the backend series, no offsets). Other contracts without a known
-//   offset are never mixed in. UNKNOWN-contract bars are counted and warned about, and the run
+//   offset are never mixed in. The map ends at the assumed Mar 11 2027 roll. UNKNOWN-contract bars are counted and warned about, and the run
 //   refuses to survey when the newest bars are UNKNOWN or on another contract.
 //   --basis defaults to the contract of the newest bar.
 //
@@ -37,7 +37,10 @@ export const ES_DEFAULT_SEGMENTS = [
   { basis: "ESM6", fromSec: 0, toSec: iso("2026-06-13T00:00:00Z"), offsetTo: {}, source: "inferred from roll jump" },
   { basis: "ESU6", fromSec: iso("2026-06-13T00:00:00Z"), toSec: iso("2026-09-12T00:00:00Z"), offsetTo: {}, source: "inferred from roll jump" },
   { basis: "ESZ6", fromSec: iso("2026-09-12T00:00:00Z"), toSec: iso("2026-12-13T23:00:00Z"), offsetTo: {}, source: "inferred from roll jump; ends at the Dec 13 2026 16:00 AZ roll" },
-  { basis: "ESH7", fromSec: iso("2026-12-13T23:00:00Z"), toSec: null, offsetTo: {}, source: "Dec 13 2026 16:00 AZ roll; unadjusted vs ESZ6" },
+  // ESH7 ends at the ASSUMED Mar 2027 roll (standard: Thursday 8 days before the 3rd-Friday
+  // expiry Mar 19 2027 = Mar 11 2027 16:00 AZ). Confirm with Engine 11. Later bars are UNKNOWN,
+  // so the run exits 3 until the map is extended.
+  { basis: "ESH7", fromSec: iso("2026-12-13T23:00:00Z"), toSec: iso("2027-03-11T23:00:00Z"), offsetTo: {}, source: "Dec 13 2026 16:00 AZ roll; unadjusted vs ESZ6; end = ASSUMED standard roll Mar 11 2027 16:00 AZ, confirm with Engine 11" },
 ];
 
 // 00:00 local on a date in UTC / AZ (UTC-7, no DST) / CT (America/Chicago).
@@ -137,7 +140,7 @@ if (ownerLookLeft) {
   result.ownerNote.push("Look left at your zones (4h OHLC, midline +-" + cfg.recurTolPts + "):");
   for (const z of ownerLookLeft) {
     const un = z.unadjusted.filter((u) => u.episodes).map((u) => `${u.basis} ${u.episodes} in ${u.monthList.join("/")}`).join("; ");
-    result.ownerNote.push(`   ${z.stableId} ${z.low}-${z.high} mid ${z.mid}: ${z.scored.episodes} episodes (${z.scored.sessions} sessions) over ${z.scored.spanMonths} months back, score ${z.scored.score}, on ${basis}${un ? `; older contracts NOT adjusted (not scored): ${un}` : ""}.`);
+    result.ownerNote.push(`   ${z.stableId} ${z.low}-${z.high} mid ${z.mid}: ${z.scored.episodes} episodes (${z.scored.sessions} sessions) spanning ${z.scored.spanMonths} months (first to last), score ${z.scored.score}, on ${basis}${un ? `; older contracts NOT adjusted (not scored): ${un}` : ""}.`);
   }
 }
 fs.mkdirSync(out, { recursive: true });

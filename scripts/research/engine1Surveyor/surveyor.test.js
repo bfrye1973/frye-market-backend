@@ -3,6 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -286,4 +288,48 @@ test("Owner note explains a TIME midline offset from the owner's midline", () =>
   const note = ownerNote({ price: 1400, scope: { low: 1250, high: 1550 }, proposals: [p], gaps: [], notes: [], fromSec: T0 }).join("\n");
   assert.match(note, /CLOSE to Z/);
   assert.match(note, /1414.*1407.*all below your midline 1427/);
+});
+
+test("Look left: span = first -> last episode; one old episode scores below 3 episodes over 6 months", () => {
+  const D = 86400;
+  const ep = (day) => rotate(0, 6, 1000).map((b, k) => ({ ...b, time: T0 + day * D + k * 4 * H, tfSec: 4 * H }));
+  const asOf = T0 + 1900 * D;
+  const single = lookLeft(ep(0), 1000, null, asOf).scored; // one episode ~62 months before as-of
+  const three = lookLeft([...ep(1700), ...ep(1790), ...ep(1883)], 1000, null, asOf).scored; // 3 over ~6 months
+  assert.equal(single.episodes, 1);
+  assert.equal(single.score, 0);
+  assert.ok(single.spanMonths < 0.1, "span is first -> last episode, not to the survey time");
+  assert.equal(three.episodes, 3);
+  assert.ok(three.spanMonths > 5.5 && three.spanMonths < 6.5, String(three.spanMonths));
+  assert.ok(three.score > single.score);
+  assert.equal(recurrenceScore(60, 1), 0);
+});
+
+test("Look left: sessions are counted only from qualifying episodes", () => {
+  const D = 86400;
+  const real = rotate(0, 6, 1000).map((b, k) => ({ ...b, time: T0 + 10 * D + k * 4 * H, tfSec: 4 * H }));
+  // One stray body cross 20 days later (1 bar, no swing turn) = not an episode, its session is not counted.
+  const stray = { ...bar(0, 995, 1015, 985, 1005), time: T0 + 30 * D, tfSec: 4 * H };
+  const pad = [{ ...bar(0, 1100, 1102, 1098, 1101), time: T0 + 30 * D - 8 * H, tfSec: 4 * H }, { ...bar(0, 1050, 1052, 1048, 1051), time: T0 + 30 * D - 4 * H, tfSec: 4 * H },
+    { ...bar(0, 1050, 1052, 1048, 1051), time: T0 + 30 * D + 4 * H, tfSec: 4 * H }, { ...bar(0, 1100, 1102, 1098, 1101), time: T0 + 30 * D + 8 * H, tfSec: 4 * H }];
+  const r = lookLeft([...real, ...pad.slice(0, 2), stray, ...pad.slice(2)], 1000, null, T0 + 60 * D).scored;
+  assert.equal(r.episodes, 1);
+  assert.equal(r.sessions, new Set(real.map((b) => cmeSession(b.time))).size);
+});
+
+test("Runner: bars after the assumed Mar 11 2027 roll are UNKNOWN -> exit 3", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surveyor-test-"));
+  const t0 = Date.parse("2027-04-05T14:00:00Z") / 1000;
+  const synthetic = Array.from({ length: 40 }, (_, k) => ({ time: t0 + k * H, open: 100, high: 102, low: 98, close: 101, volume: 10 }));
+  fs.writeFileSync(path.join(dir, "bars.json"), JSON.stringify(synthetic));
+  const r = spawnSync(process.execPath, [path.join(here, "runSurveyor.mjs"), "--bars", path.join(dir, "bars.json"), "--from", "2027-04-01", "--out", path.join(dir, "out")]);
+  assert.equal(r.status, 3, String(r.stderr));
+  assert.match(String(r.stderr), /UNKNOWN contract/);
+  // Same synthetic bars dated inside the ESH7 segment run (exit 0).
+  const t1 = Date.parse("2027-02-01T14:00:00Z") / 1000;
+  fs.writeFileSync(path.join(dir, "bars2.json"), JSON.stringify(synthetic.map((b, k) => ({ ...b, time: t1 + k * H }))));
+  const ok = spawnSync(process.execPath, [path.join(here, "runSurveyor.mjs"), "--bars", path.join(dir, "bars2.json"), "--from", "2027-02-01", "--asof", "2027-02-03T00:00:00Z", "--out", path.join(dir, "out2")]);
+  assert.equal(ok.status, 0, String(ok.stderr));
+  fs.rmSync(dir, { recursive: true, force: true });
 });

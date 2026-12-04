@@ -48,12 +48,14 @@ Bars = `[{time (unix s, bar start), open, high, low, close, volume}]`. Licensed 
   episodes (≥ 3 bodies crossing the midline ±10, or a swing high/low there; > 3 days apart = new episode) and the
   CME sessions and months they fall in. OHLC only (no volume needed), no cap on the lookback. A left bar needs a
   timeframe (`--left-tf`) to count as closed. **The longer back, the more powerful (owner, 11:37 AZ):**
-  score = log2(1 + span months) × log2(1 + episodes), span = first episode → as-of; reported with span, episodes
-  and sessions. Unadjusted contracts are reported with `score: null`.
+  score = log2(1 + span months) × log2(1 + episodes), span = first → **last** qualifying episode (how long the
+  level kept being defended, not its age); fewer than 2 episodes = score 0. Reported with span, episodes and
+  sessions (sessions counted from qualifying episodes only). Unadjusted contracts are reported with `score: null`.
 - **Price basis:** every bar is tagged with its contract (`--basis` defaults to the newest bar's contract). Bars on
   another contract are used only with a known offset (`offsetTo` in the segment map); without one they are left out
   of the survey and reported in look-left as `UNADJUSTED_CONTRACT_NOT_SCORED`. Default map: ESM6 < Jun 13, ESU6 <
-  Sep 12 (both inferred from roll jumps), ESZ6 < Dec 13 2026 16:00 AZ, then ESH7 (open-ended, unadjusted vs ESZ6).
+  Sep 12 (both inferred from roll jumps), ESZ6 < Dec 13 2026 16:00 AZ, ESH7 (unadjusted vs ESZ6) < Mar 11 2027 16:00 AZ (**assumed** standard roll:
+  Thursday 8 days before the 3rd-Friday expiry; confirm with Engine 11). Later bars are UNKNOWN until the map is extended.
   **Fails loudly:** UNKNOWN-contract bars are counted with a top-level warning, and the run refuses (exit 3) when the
   newest bars are UNKNOWN or on an unadjusted other contract.
 - **No lookahead:** a survey at T reads only bars whose whole interval ended by T. The runner walks forward bar by
