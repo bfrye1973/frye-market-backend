@@ -518,7 +518,7 @@ function cardViews(anchors) {
     if (!byRole.has(a.cardRole)) byRole.set(a.cardRole, []);
     byRole.get(a.cardRole).push(a);
   }
-  const memo = new Map(), contractMemo = new Map();
+  const memo = new Map(), contractMemo = new Map(), pubMemo = new Map();
   const at = ms => {
     const key = ms === null || ms === undefined || !Number.isFinite(ms) ? Infinity : ms;
     if (!memo.has(key)) {
@@ -533,12 +533,42 @@ function cardViews(anchors) {
       for (const r of W5_INNER_ROLES) if (sel[r] && !sel[`${r.split(".")[0]}.w4.low`]) delete sel[r];
       memo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, cardOf(a)]))));
       contractMemo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, a.sourceContract ?? null]))));
+      pubMemo.set(key, publishTimesOf(sel));
     }
     return memo.get(key);
   };
   // Contract roll: source contract of each card anchor in force at ms (same selection as cardAnchorsAt).
   const contractsAt = ms => { at(ms); return contractMemo.get(ms === null || ms === undefined || !Number.isFinite(ms) ? Infinity : ms); };
-  return {cardAnchors: at(Infinity), cardAnchorsAt: at, contractsAt};
+  // Publish times (owner 12/03 21:18 AZ): when each card anchor in force at ms first showed on the cards (same selection).
+  const publishTimesAt = ms => { at(ms); return pubMemo.get(ms === null || ms === undefined || !Number.isFinite(ms) ? Infinity : ms); };
+  return {cardAnchors: at(Infinity), cardAnchorsAt: at, contractsAt, publishTimesAt};
+}
+// Effective publish time of each selected role: its own publishFromUtc, or later if it is shown only once a role it needs
+// (the gates above) is in force. Unknown own publish time -> null (never guessed, never the bar time).
+function gatesOf(role, sel) {
+  const g = [];
+  for (const [w4, w3] of W4_ROLES) if (role === w4) g.push(w3);
+  for (const [b, aLow, w3] of W4B_ROLES) if (role === b) g.push(aLow, w3);
+  for (const [a, b] of W2AB_ROLES) if (role === b) g.push(a);
+  for (const [end, b, , w3] of W4END_ROLES) if (role === end) g.push(sel[end]?.ownerPointOnly === true ? w3 : b);
+  if (W5_INNER_ROLES.includes(role)) g.push(`${role.split(".")[0]}.w4.low`);
+  if (role === "submicro.sequence.origin" && sel[role]?.parentWave === "W3") g.push("micro.w2.low");
+  return g;
+}
+function publishTimesOf(sel) {
+  const memo = {};
+  const eff = (role, depth = 0) => {
+    if (role in memo) return memo[role];
+    const a = sel[role];
+    const own = a ? Date.parse(a.publishFromUtc) : NaN;
+    if (!a || !Number.isFinite(own) || depth > 8) return (memo[role] = null);
+    // The anchor's own string (as written in the file), or the later gate's.
+    let ms = own, out = a.publishFromUtc;
+    for (const g of gatesOf(role, sel)) { const v = sel[g] ? eff(g, depth + 1) : null; if (v !== null && Date.parse(v) > ms) { ms = Date.parse(v); out = v; } }
+    return (memo[role] = out);
+  };
+  for (const r of Object.keys(sel)) eff(r);
+  return Object.freeze({...memo});
 }
 
 export const FALLBACK_CARD_ANCHORS = cardViews(FALLBACK_ANCHORS).cardAnchors;

@@ -1,0 +1,237 @@
+// Engine 22 point times on the owner lower-degree cards (owner-approved 12/03 21:18 AZ, Engine 3 Lead request).
+// Every wave point keeps its bar time (printedAtUtc / atUtc / localTime) and its publish time (publishedAtUtc /
+// publishFromUtc); waveEnd CANDIDATE / CONFIRMED; expectedNext; summary; level touchedAtUtc. Synthetic bars only.
+// Point in time: a point is shown only from its publish time, and its publish time is the time it first showed.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {buildOwnerNov29LowerDegreeResearchV1} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
+import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
+import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
+import {applyPointPublishTimesV1, decorateCardTimesV1} from "../logic/engine22/wave/applyPointPublishTimesV1.js";
+import {computeTradePermission} from "../logic/engine6TradePermission.js";
+import {computeEngine6Permission} from "../logic/engine6Permission.js";
+import {buildEngine6AdvisoryContext} from "../logic/engine6/6b-market-intelligence/buildEngine6AdvisoryContext.js";
+import {runReplayArchive} from "../jobs/archiveEsReplaySnapshot.js";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-pointtimes-"));
+const LIVE = loadOwnerAnchors();
+const FALLBACK = loadOwnerAnchors({filePath: path.join(tmp, "missing.json")});
+const T = 600000, q = v => Math.round(v / 0.25) * 0.25, ms = iso => Date.parse(iso);
+function tape(pivots) {
+  const [t0, p0] = pivots[0];
+  const out = [{time: ms(t0) / 1000, open: p0 + 1, high: p0 + 2, low: p0, close: p0 + 1.5}];
+  for (let i = 1; i < pivots.length; i++) {
+    const a = ms(pivots[i - 1][0]), p = pivots[i - 1][1], b = ms(pivots[i][0]), v = pivots[i][1], n = (b - a) / T;
+    for (let j = 1; j <= n; j++) {
+      const x0 = q(p + (v - p) * (j - 1) / n), x1 = j === n ? v : q(p + (v - p) * j / n);
+      out.push({time: (a + j * T) / 1000, open: x0, high: Math.max(x0, x1), low: Math.min(x0, x1), close: x1});
+    }
+  }
+  return out;
+}
+// Same synthetic 12/03 shapes as engine22DegreeRecount20261203.test.js.
+const TAPE = tape([["2026-12-03T12:10:00.000Z", 7318], ["2026-12-03T12:30:00.000Z", 7334], ["2026-12-03T12:50:00.000Z", 7315.5], ["2026-12-03T17:50:00.000Z", 7432.25],
+  ["2026-12-03T18:00:00.000Z", 7432], ["2026-12-03T19:40:00.000Z", 7394.25], ["2026-12-03T21:30:00.000Z", 7425], ["2026-12-03T23:30:00.000Z", 7440], ["2026-12-04T02:00:00.000Z", 7455]]);
+const CTAPE = tape([["2026-12-03T12:10:00.000Z", 7318], ["2026-12-03T17:50:00.000Z", 7432.25], ["2026-12-03T18:00:00.000Z", 7432], ["2026-12-03T19:30:00.000Z", 7392.75], ["2026-12-03T21:00:00.000Z", 7422.5],
+  ["2026-12-03T21:50:00.000Z", 7396], ["2026-12-03T22:30:00.000Z", 7408], ["2026-12-03T23:40:00.000Z", 7378], ["2026-12-04T00:40:00.000Z", 7398], ["2026-12-04T01:10:00.000Z", 7390],
+  ["2026-12-04T02:30:00.000Z", 7412], ["2026-12-04T03:00:00.000Z", 7404], ["2026-12-04T04:00:00.000Z", 7418]]);
+const upTo = (bars, t) => bars.filter(b => b.time * 1000 + T <= t);
+const raw = (t, bars = TAPE, a = LIVE) => {
+  const b = upTo(bars, t), px = b.length ? b[b.length - 1].close : 7390;
+  const lower = buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluationTimeMs: t, ownerAnchors: a});
+  return applyOwnerTransitionsV1({currentWavelength: applyOwnerPriceTouchesV1({currentWavelength: {symbol: "ES", degrees: {}, currentPrice: px,
+    ownerNov29LowerDegree: lower}, currentPrice: px, bars10m: b, evaluationTimeMs: t}), bars10m: b, evaluationTimeMs: t, ownerAnchors: a});
+};
+const view = (t, bars = TAPE, a = LIVE) => applyPointPublishTimesV1({currentWavelength: raw(t, bars, a), ownerAnchors: a, evaluationTimeMs: t});
+const NOW = ms("2026-12-03T23:40:00.000Z");
+const NEW_POINT_KEYS = ["printedAtUtc", "atUtc", "localTime", "publishedAtUtc", "publishFromUtc"];
+// Every decorated point on a card: [path, point].
+function points(card, prefix = "") {
+  const out = [];
+  const walk = (o, p) => {
+    if (!o || typeof o !== "object") return;
+    if (typeof o.price === "number" && "printedAtUtc" in o) out.push([p, o]);
+    for (const [k, v] of Object.entries(o)) if (k !== "levels") walk(v, `${p}.${k}`);
+  };
+  walk(card, prefix);
+  return out;
+}
+// `after` holds every field of `before` with the same value; any extra field is one this layer adds.
+const ADDED = new Set(["waveEnd", "expectedNext", "summary", "pointTimes", "touchedAtUtc", "touchedAt", ...NEW_POINT_KEYS]);
+function assertAdditive(after, before, where) {
+  if (Array.isArray(before)) {
+    assert.ok(Array.isArray(after) && after.length === before.length, where);
+    before.forEach((b, i) => assertAdditive(after[i], b, `${where}[${i}]`));
+    return;
+  }
+  if (!before || typeof before !== "object") { assert.deepEqual(after, before, where); return; }
+  for (const [k, v] of Object.entries(before)) {
+    if (v === undefined) continue;
+    assert.ok(k in after, `${where}.${k} missing`);
+    assertAdditive(after[k], v, `${where}.${k}`);
+  }
+  for (const k of Object.keys(after)) if (!(k in before) || before[k] === undefined) assert.ok(ADDED.has(k), `${where}.${k} is not an allowed new field`);
+}
+
+test("additive only: removing the new fields gives the card exactly as before (every degree, many times, file and fallback)", () => {
+  for (const a of [LIVE, FALLBACK]) for (const iso of ["2026-11-30T12:00:00.000Z", "2026-12-01T20:00:00.000Z", "2026-12-02T20:00:00.000Z", "2026-12-03T05:00:00.000Z",
+    "2026-12-03T19:30:00.000Z", "2026-12-03T22:44:00Z", "2026-12-03T23:40:00.000Z", "2026-12-04T03:30:00.000Z"]) {
+    for (const bars of [TAPE, CTAPE]) {
+      const t = ms(iso), before = raw(t, bars, a), after = view(t, bars, a);
+      const b = before.ownerNov29LowerDegree, d = after.ownerNov29LowerDegree;
+      assertAdditive(d, b, `${iso}`);
+      for (const k of ["micro", "submicro", "minute", "minor"]) if (b[k]) assert.equal(d[k].publishFromUtc, b[k].publishFromUtc ?? null, `${iso} ${k}`);
+      // The input is not mutated.
+      assert.equal(JSON.stringify(before), JSON.stringify(raw(t, bars, a)));
+    }
+  }
+});
+
+test("a point marked later than its bar keeps both times; existing publishFromUtc = publishedAtUtc; unknown stays null", () => {
+  const n = view(NOW).ownerNov29LowerDegree, s = n.submicro, m = n.micro;
+  // (1) start 7318.00 (bar 05:15 AZ = 12:15Z), published by the owner recount at 22:44Z.
+  assert.deepEqual(NEW_POINT_KEYS.map(k => s.w1.low[k]), ["2026-12-03T12:15:00.000Z", "2026-12-03T12:15:00.000Z", "2026-12-03 05:15 AZ", "2026-12-03T22:44:00Z", "2026-12-03T22:44:00Z"]);
+  assert.deepEqual([s.w1.high.printedAtUtc, s.w1.high.publishedAtUtc], ["2026-12-03T18:00:00.000Z", "2026-12-03T22:44:00Z"]);
+  // A / B (owner 16:19 AZ = 23:19Z): the existing publishFromUtc is the same time.
+  for (const p of [s.w2ALow, s.w2BHigh]) assert.equal(p.publishedAtUtc, p.publishFromUtc);
+  assert.deepEqual([s.w2ALow.printedAtUtc, s.w2ALow.publishedAtUtc, s.w2BHigh.printedAtUtc], ["2026-12-03T19:30:00.000Z", "2026-12-03T23:19:00Z", "2026-12-03T21:00:00.000Z"]);
+  // Wave list: a wave's start is the previous wave's end (same point, same times).
+  assert.deepEqual(NEW_POINT_KEYS.map(k => s.waves[1].from[k]), NEW_POINT_KEYS.map(k => s.waves[0].to[k]));
+  // Owner leg ends carry the owner publish time; automatic (unconfirmed) pivots: null.
+  assert.equal(s.legs.A.end.publishedAtUtc, "2026-12-03T23:19:00Z");
+  assert.deepEqual([s.legs.C.inner.a.printedAtUtc, s.legs.C.inner.a.publishedAtUtc], ["2026-12-03T21:10:00.000Z", null]);
+  // Micro ④ 7318 (owner point only) and the Micro W1 points (recount slice).
+  assert.deepEqual([m.w4Low.printedAtUtc, m.w4Low.publishedAtUtc, m.w1.low.publishedAtUtc], ["2026-12-03T12:15:00.000Z", "2026-12-03T22:44:00Z", "2026-12-03T22:44:00Z"]);
+  // Minute (i) start 6899: date only (no time) -> bar time null, publish time known.
+  assert.deepEqual([n.minute.w1.low.printedAtUtc, n.minute.w1.low.localTime, n.minute.w1.low.publishedAtUtc], [null, null, "2026-12-03T22:44:00Z"]);
+  // Before the 12/01 owner mapping the 11/29 card points have no publish time in the anchor file: null (never the bar time).
+  const old = view(ms("2026-11-30T12:00:00.000Z")).ownerNov29LowerDegree.micro;
+  assert.deepEqual([old.w1.low.printedAtUtc, old.w1.low.publishedAtUtc, old.publishFromUtc], ["2026-11-25T14:30:00.000Z", null, null]);
+  for (const [p, o] of points(old, "micro")) assert.equal(o.publishedAtUtc === o.printedAtUtc && o.printedAtUtc !== null, false, p);
+});
+
+test("point in time: a point never shows before its publish time, and its publish time is when it first showed", () => {
+  // A point = degree + price + bar time (the same point can sit under several paths, e.g. a W2 low kept in a W3 history).
+  const seen = new Map();
+  const listOf = (d, c) => [...points(c, d), ...(c.waveEnd ? [[`${d}.waveEnd`, {...c.waveEnd, printedAtUtc: c.waveEnd.atUtc}]] : [])];
+  const keyOf = (d, o) => `${d}|${o.price}|${o.printedAtUtc}|${o.publishedAtUtc}`;
+  for (const bars of [TAPE, CTAPE]) for (let t = ms("2026-11-29T21:00:00.000Z"); t <= ms("2026-12-04T04:30:00.000Z"); t += T) {
+    const cw = view(t, bars);
+    for (const d of ["micro", "submicro", "minute", "minor"]) {
+      const c = cw.ownerNov29LowerDegree?.[d];
+      if (!c) continue;
+      for (const [p, o] of listOf(d, c)) {
+        if (o.publishedAtUtc === null) continue;
+        assert.ok(Date.parse(o.publishedAtUtc) <= t, `${p} ${o.price} published ${o.publishedAtUtc} shown at ${new Date(t).toISOString()}`);
+        if (!seen.has(keyOf(d, o))) seen.set(keyOf(d, o), {d, pub: Date.parse(o.publishedAtUtc), p, o});
+      }
+    }
+  }
+  assert.ok(seen.size > 20);
+  // At exactly its publish time each point is shown (so it first showed then, not later).
+  for (const [key, {d, pub, p}] of seen) {
+    const shownAt = [TAPE, CTAPE].some(bars => {
+      const c = view(pub, bars).ownerNov29LowerDegree?.[d];
+      return Boolean(c) && listOf(d, c).some(([, o]) => keyOf(d, o) === key);
+    });
+    assert.ok(shownAt, `${p} (${key}) not shown at its publish time ${new Date(pub).toISOString()}`);
+  }
+});
+
+test("publish time of a gated anchor: never earlier than the anchor it needs (B high waits for its A)", () => {
+  const doc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
+  // Owner marks B at 23:19Z but A only at 23:50Z: B shows from 23:50Z, so its publish time is 23:50Z.
+  for (const a of doc.anchors) if (a.cardRole === "submicro.w2.a.low" && !a.supersededFromUtc) a.publishFromUtc = "2026-12-03T23:50:00Z";
+  const file = path.join(tmp, "gated.json");
+  fs.writeFileSync(file, JSON.stringify(doc));
+  const A = loadOwnerAnchors({filePath: file});
+  assert.deepEqual(A.errors, []);
+  assert.equal(A.publishTimesAt(ms("2026-12-03T23:55:00.000Z"))["submicro.w2.b.high"], "2026-12-03T23:50:00Z");
+  assert.equal(A.cardAnchorsAt(ms("2026-12-03T23:40:00.000Z"))["submicro.w2.b.high"], undefined);
+  const s = view(ms("2026-12-03T23:55:00.000Z"), TAPE, A).ownerNov29LowerDegree.submicro;
+  assert.deepEqual([s.w2BHigh.publishedAtUtc, s.w2ALow.publishedAtUtc], ["2026-12-03T23:50:00Z", "2026-12-03T23:50:00Z"]);
+});
+
+test("waveEnd: CONFIRMED = latest owner-marked end; CANDIDATE = correction end proposed (publish = reversal-test bar close); none -> null", () => {
+  const n = view(NOW).ownerNov29LowerDegree;
+  assert.deepEqual(n.submicro.waveEnd, {wave: "B", price: 7422.5, atUtc: "2026-12-03T21:00:00.000Z", status: "CONFIRMED", publishedAtUtc: "2026-12-03T23:19:00Z"});
+  assert.deepEqual(n.micro.waveEnd, {wave: "W4", price: 7318, atUtc: "2026-12-03T12:15:00.000Z", status: "CONFIRMED", publishedAtUtc: "2026-12-03T22:44:00Z"});
+  assert.deepEqual(n.minute.waveEnd, {wave: "W2", price: 6982.75, atUtc: "2026-11-25T14:30:00.000Z", status: "CONFIRMED", publishedAtUtc: "2026-12-03T22:44:00Z"});
+  assert.equal(n.minor.waveEnd, null);
+  // 22:44Z-23:19Z: Submicro (3) card from the owner (2) low 7394.25.
+  assert.deepEqual(view(ms("2026-12-03T23:00:00.000Z")).ownerNov29LowerDegree.submicro.waveEnd,
+    {wave: "W2", price: 7394.25, atUtc: "2026-12-03T19:40:00.000Z", status: "CONFIRMED", publishedAtUtc: "2026-12-03T22:44:00Z"});
+  // C end proposed at 03:30Z (closed bars): CANDIDATE; one bar earlier: still the owner B.
+  const t = ms("2026-12-04T03:30:00.000Z"), c = view(t, CTAPE).ownerNov29LowerDegree.submicro;
+  assert.equal(c.correctionEnd.status, "PROPOSED_NEEDS_OWNER_CONFIRM");
+  assert.deepEqual(c.waveEnd, {wave: "W2", leg: "C", price: 7378, atUtc: "2026-12-03T23:40:00.000Z", status: "CANDIDATE", publishedAtUtc: "2026-12-04T03:30:00.000Z"});
+  assert.equal(view(t + T, CTAPE).ownerNov29LowerDegree.submicro.waveEnd.publishedAtUtc, "2026-12-04T03:30:00.000Z"); // stable
+  assert.equal(view(t - T, CTAPE).ownerNov29LowerDegree.submicro.waveEnd.status, "CONFIRMED");
+  // completionConfirmed is not changed: the active wave is never owner-complete on its own card.
+  for (const d of ["micro", "submicro", "minute", "minor"]) assert.equal(c.completionConfirmed === true || n[d].completionConfirmed === true, false);
+  assert.equal(view(ms("2026-12-03T23:00:00.000Z")).ownerNov29LowerDegree.submicro.w2CompletionConfirmed, true);
+  // A card with no owner end and no proposal.
+  assert.equal(decorateCardTimesV1({degree: "submicro", activeWave: "W1", direction: "UP", stage: "W1_UP_DEVELOPING", levels: []}, {degree: "submicro"}).waveEnd, null);
+});
+
+test("levels: touchedAtUtc = start of the first completed 10m bar that touched it (closed-bar evidence only)", () => {
+  const s = view(NOW).ownerNov29LowerDegree.submicro;
+  assert.deepEqual(s.levels.map(l => [l.ratio, l.touchedAtUtc, l.touchedAt]),
+    [[0.236, "2026-12-03T19:20:00.000Z", "2026-12-03T19:20:00.000Z"], [0.382, null, null], [0.5, null, null], [0.618, null, null], [0.786, null, null]]);
+  // The bar is closed by the evaluation time; a later bar never changes the first touch.
+  for (const l of s.levels.filter(x => x.touchedAtUtc)) assert.ok(Date.parse(l.touchedAtUtc) + T <= NOW);
+  assert.equal(view(NOW + 6 * T).ownerNov29LowerDegree.submicro.levels[0].touchedAtUtc, "2026-12-03T19:20:00.000Z");
+  // Live-quote or owner-seeded touches are not closed-bar touches.
+  const card = {degree: "submicro", activeWave: "W2", direction: "DOWN", levels: [
+    {ratio: 0.5, price: 7375, status: "TOUCHED", touchedAt: "2026-12-03T23:41:12.000Z", touchEvidenceType: "ES_CURRENT_PRICE"},
+    {ratio: 0.618, price: 7361.5, status: "TOUCHED", touchedAt: "2026-12-03T23:30:00.000Z", touchEvidenceType: "ES_10M_COMPLETED_OHLC"},
+    {ratio: 0.786, price: 7342.5, status: "WATCH"}]};
+  const d = decorateCardTimesV1(card, {degree: "submicro"});
+  assert.deepEqual(d.levels.map(l => [l.touchedAtUtc, l.touchedAt]), [[null, "2026-12-03T23:41:12.000Z"], ["2026-12-03T23:30:00.000Z", "2026-12-03T23:30:00.000Z"], [null, null]]);
+});
+
+test("expectedNext and summary", () => {
+  const n = view(NOW).ownerNov29LowerDegree;
+  assert.deepEqual(n.submicro.expectedNext, {wave: "W3", direction: "UP", after: "W2 COMPLETE"});
+  assert.equal(n.submicro.summary, "W2 DOWN developing · at 0.236 7405.00 · invalid below 7318.00 · next W3 UP");
+  assert.deepEqual(n.micro.expectedNext, {wave: "W4", degree: "minute", direction: "DOWN", after: "W5 COMPLETE"});
+  assert.equal(n.micro.summary, "W5 UP developing · next level 0.618 7450.75 · invalid below 7315.50 · next Minute W4 DOWN");
+  assert.equal(n.minute.summary, "W3 UP developing · invalid below 6899.00 · next W4 DOWN");
+  assert.equal(n.minor.summary, "W1 UP developing · invalid below 6899.00 · next W2 DOWN");
+  const c = view(ms("2026-12-04T03:30:00.000Z"), CTAPE).ownerNov29LowerDegree.submicro;
+  assert.equal(c.summary, "W2 DOWN developing · at 0.382 7388.50 · end proposed 7378.00 · invalid below 7318.00 · next W3 UP");
+  for (const d of ["micro", "submicro", "minute", "minor"]) assert.doesNotMatch(n[d].summary, /\b(buy|sell)\b/i);
+});
+
+test("history: the Engine 12 Replay archive keeps the new fields unchanged", () => {
+  const cw = view(NOW);
+  const src = {ok: true, schema: "strategy.snapshot.test.v1", generatedAtUtc: "2026-08-28T17:30:00.000Z", snapshotTime: "2026-08-28T17:30:00.000Z", symbol: "ES",
+    strategies: {"intraday_scalp@10m": {strategyId: "intraday_scalp@10m", engine22WaveStrategy: {currentWavelength: cw}}}};
+  const root = fs.mkdtempSync(path.join(tmp, "replay-"));
+  const sourceFile = path.join(root, "strategy-snapshot-es.json"), replayRoot = path.join(root, "replay", "es");
+  fs.writeFileSync(sourceFile, JSON.stringify(src));
+  const r = runReplayArchive({now: new Date("2026-08-28T17:30:00.000Z"), sourceFile, replayRoot, markerIndexFile: path.join(replayRoot, "markers", "m.jsonl")});
+  assert.equal(r.replayWritten, true);
+  const saved = JSON.parse(fs.readFileSync(r.file, "utf8")).strategies["intraday_scalp@10m"].engine22WaveStrategy.currentWavelength.ownerNov29LowerDegree;
+  assert.deepEqual(saved, JSON.parse(JSON.stringify(cw.ownerNov29LowerDegree)));
+  assert.equal(saved.submicro.w1.low.publishedAtUtc, "2026-12-03T22:44:00Z");
+});
+
+test("Engine 6 permission and advisory unchanged by the new fields", () => {
+  const base = {engine5: {total: 72}, marketMeter: {eod: {risk: "MIXED", psi: 50, state: "NEUTRAL"}, h4: {state: "EXPANDING"}, h1: {state: "NEUTRAL"}},
+    zoneContext: {zoneType: "NEGOTIATED", withinZone: true, flags: {}}, intent: {action: "NEW_ENTRY"}, strategyType: "SCALP"};
+  for (const iso of ["2026-12-02T20:00:00.000Z", "2026-12-03T23:40:00.000Z", "2026-12-04T03:30:00.000Z"]) {
+    const t = ms(iso);
+    const run = v => {
+      const snap = {ok: true, symbol: "ES", now: iso, strategies: {"intraday_scalp@10m": {engine22WaveStrategy: {currentWavelength: v}}}};
+      return JSON.stringify([computeTradePermission({...base, engine22: v, snapshot: snap}),
+        ["intraday_scalp@10m", "minor_swing@1h"].map(s => computeEngine6Permission({strategyId: s, market: {engine22: v, snapshot: snap}, setup: {zoneContext: base.zoneContext, engine5: base.engine5}})),
+        buildEngine6AdvisoryContext({snapshot: snap})]);
+    };
+    assert.equal(run(view(t, CTAPE)), run(raw(t, CTAPE)), iso);
+  }
+});
