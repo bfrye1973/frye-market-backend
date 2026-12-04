@@ -145,11 +145,14 @@ export function toZoneRead(file,{nowMs=Date.now(),price=null,engine3Zone=null,ma
 // After Engine 3 v7 runs: attach its visitId (same Engine 26 zone) and the Engine 22 A++ upgrade.
 // visitId: Engine 4 v8 tracks visits with the same Engine 26 zone and the Engine 3 v7 visit rule (trackVisit), so its
 // visitId is the one Engine 3 v7 and Engine 26 use. Engine 3 v7's own output is never read here (v7 consumer guard).
-export function finishZoneRead(zr,{engine4V8=null,engine22WaveStrategy=null,nowMs=Date.now()}={}){
+// Preferred: Engine 3 v7's neutral visit record confluence.context.visit (source "engine3.v7", published outside the
+// engine3V7 record so the v7 consumer guard holds). Fallback: Engine 4 v8 (same trackVisit rule).
+export function finishZoneRead(zr,{engine4V8=null,engine22WaveStrategy=null,nowMs=Date.now(),visit=null}={}){
  if(!zr||!zr.zone)return zr;
  const out={...zr};
  const ez=engine4V8?.zone;
- if(engine4V8?.visitId&&ez&&Math.abs(ez.low-zr.zone.low)<=0.5&&Math.abs(ez.high-zr.zone.high)<=0.5){out.visitId=engine4V8.visitId;out.visitIdSource='ENGINE26_VISIT_RULE_VIA_ENGINE4_V8'}
+ if(visit?.visitId&&visit.source==='engine3.v7'&&Number.isFinite(visit.zoneLow)&&Math.abs(visit.zoneLow-zr.zone.low)<=0.5&&Math.abs(visit.zoneHigh-zr.zone.high)<=0.5){out.visitId=visit.visitId;out.visitIdSource='ENGINE3_V7_NEUTRAL_VISIT'}
+ else if(engine4V8?.visitId&&ez&&Math.abs(ez.low-zr.zone.low)<=0.5&&Math.abs(ez.high-zr.zone.high)<=0.5){out.visitId=engine4V8.visitId;out.visitIdSource='ENGINE26_VISIT_RULE_VIA_ENGINE4_V8'}
  else out.visitIdSource=ez?'ENGINE26_DIFFERENT_ZONE':'ENGINE26_VISIT_NOT_AVAILABLE';
  if(out.siren&&out.siren.stage==='GO'){
   const a=aPlusPlus(out,{engine22WaveStrategy,nowMs});out.siren={...out.siren,e22:a.e22};
@@ -180,7 +183,7 @@ export function inZoneApi(file,{nowMs=Date.now(),visitMap={},sinceMs=null,limit=
  const m=visitMap[iz.zoneId];const visitId=m&&(m.e18VisitId==null||m.e18VisitId===iz.engine18VisitId)?m.visitId:null;
  const lim=Math.min(Math.max(Number.isFinite(limit)?Math.floor(limit):IN_ZONE_DEFAULT_LIMIT,1),IN_ZONE_MAX_LIMIT);
  const minutes=arr(iz.minutes).filter(x=>!Number.isFinite(sinceMs)||x.t>sinceMs).slice(-lim);
- return {...iz,visitId,visitIdSource:visitId?'ENGINE26_VISIT_RULE_VIA_ENGINE4_V8':'PENDING_ENGINE26_VISIT',minutes,minutesReturned:minutes.length,
+ return {...iz,visitId,visitIdSource:visitId?(m.source??'ENGINE26_VISIT_RULE_VIA_ENGINE4_V8'):'PENDING_ENGINE26_VISIT',minutes,minutesReturned:minutes.length,
   asOfMs:file.asOfMs,ageMs,health,version:iz.version??1};
 }
 

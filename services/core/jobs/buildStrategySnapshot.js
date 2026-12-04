@@ -9104,12 +9104,12 @@ patchedConfluence.context.reaction.paperScalpReaction =
   if (engine18ZoneReadDraft?.zone) {
     try {
       const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
-      const done = finishZoneRead(engine18ZoneReadDraft, { engine4V8: patchedConfluence.context?.volume?.engine4V8 || null, engine22WaveStrategy, nowMs });
+      const done = finishZoneRead(engine18ZoneReadDraft, { engine4V8: patchedConfluence.context?.volume?.engine4V8 || null, engine22WaveStrategy, nowMs, visit: patchedConfluence.context?.visit || null });
       patchedConfluence.context.liquidity = { ...(patchedConfluence.context.liquidity || {}), engine18ZoneRead: done };
       if (done.visitId) {
         const dir = zoneFeedDir(process.env);
         const map = readVisitMap(dir);
-        map[done.zone.id] = { visitId: done.visitId, e18VisitId: done.engine18Visit?.id ?? null, atMs: nowMs };
+        map[done.zone.id] = { visitId: done.visitId, e18VisitId: done.engine18Visit?.id ?? null, atMs: nowMs, source: done.visitIdSource };
         writeVisitMap(dir, map);
       }
     } catch (err) {
