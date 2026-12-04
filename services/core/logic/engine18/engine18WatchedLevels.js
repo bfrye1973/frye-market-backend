@@ -62,16 +62,29 @@ export function createWatchedLevels(params={}){
    if(t<=L.def.armedAt)return;
    // arm at the later of armedAt and the previous bar close, so the detector never sees older bars
    const armT=Math.max(L.def.armedAt,L.lastT??L.def.armedAt);
-   L.det.arm({id:L.def.id,price:L.def.price,side:L.def.side,source:L.def.source,armedAt:armT});L.armed=true;
+   L.det.arm({id:L.def.id,price:L.def.price,side:L.side,source:L.def.source,armedAt:armT});L.armed=true;
    if(t<=armT){L.lastT=t;return}
   }
   L.det.onBar(bar(m));L.lastT=t;
   L.bars.push({t,o:m.o,c:m.c,h:m.h,l:m.l});if(L.bars.length>P.maxSessionMinutes)L.bars.shift();
+  if(P.flipOnBreak&&t%300===0)checkFlip(L,t);
  }
+ // Flip rule (owner + Engine 22, Dec 3): 2 completed 5-min bars with full bodies through the level = confirmed break;
+ // the level switches SUPPORT <-> RESISTANCE and is re-armed on the new side (history before the flip is kept as a count).
+ function checkFlip(L,t){
+  const five=[];for(const end of [t-300,t]){const bs=L.bars.filter(b=>b.t>end-300&&b.t<=end);if(bs.length<3)return;five.push({o:bs[0].o,c:bs.at(-1).c})}
+  const through=b=>L.side==='RESISTANCE'?Math.min(b.o,b.c)>L.def.price:Math.max(b.o,b.c)<L.def.price;
+  if(!five.every(through))return;
+  const from=L.side,to=from==='RESISTANCE'?'SUPPORT':'RESISTANCE';
+  const prev=describeSweeps(L);L.beforeFlip.sweeps+=prev.filter(x=>x.classification==='SWEEP_RECLAIMED'&&x.counted!==false).length;
+  L.flips.push({at:mst(t-60),t,from,to});L.side=to;
+  L.det=newDet();L.det.arm({id:L.def.id,price:L.def.price,side:to,source:L.def.source,armedAt:t});
+ }
+ const describeSweeps=L=>L.det.events().filter(e=>e.classification);
  function add(x){
   const def=validateWatchedLevel(x,{tick:P.tick});
   if(!levels.has(def.id)&&levels.size>=P.maxLevels)throw Error('too many watched levels');
-  const L={def,det:newDet(),armed:false,lastT:null,bars:[]};
+  const L={def,det:newDet(),armed:false,lastT:null,bars:[],side:def.side,flips:[],beforeFlip:{sweeps:0}};
   levels.set(def.id,L);
   for(const m of minutes)feedLevel(L,m);   // replay the session minutes we hold (no lookahead: armedAt gate)
   return def.id;
@@ -110,7 +123,7 @@ export function createWatchedLevels(params={}){
    baseline:base?{volMedPerMin:Math.round(base.volMedPerMin),minutes:base.n,basis:base.basis}:{basis:'NOT_ENOUGH_SESSION_MINUTES'}};
  }
  function fullBodyBeyond(L,from,to){
-  const beyond=b=>L.def.side==='RESISTANCE'?Math.min(b.o,b.c)>L.def.price:Math.max(b.o,b.c)<L.def.price;
+  const beyond=b=>L.side==='RESISTANCE'?Math.min(b.o,b.c)>L.def.price:Math.max(b.o,b.c)<L.def.price;
   return L.bars.filter(b=>b.t>=from&&b.t<=to&&beyond(b)).map(b=>mst(b.t-60));
  }
  // All of today's sweeps combined, rated against the most recent sweep's baseline.
@@ -127,7 +140,7 @@ export function createWatchedLevels(params={}){
    absorbed:sweeps.some(s=>s.relative?.absorbed)||rel.absorbed}:null;
  }
  function describe(L){
-  const d=L.def,ev=L.det.events();
+  const d={...L.def,side:L.side},ev=L.det.events();
   const word=d.side==='RESISTANCE'?'above':'below';
   const sweeps=ev.filter(e=>e.classification||(e.state!=='ARMED'&&e.state!=='LEFT')).map(e=>{
    const hs=e.history;const first=hs.find(h=>h.state==='PENETRATED');const end=hs.find(h=>h.state==='RECLAIMED'||h.state==='ACCEPTED_BEYOND');
@@ -155,6 +168,7 @@ export function createWatchedLevels(params={}){
   else if(last&&!last.classification&&last.state!=='ARMED'&&last.state!=='EXPIRED'&&last.state!=='LEFT')state=last.state==='RECLAIM_PENDING'?'RECLAIM_PENDING':last.state;
   else if(lastClassified?.classification==='SWEEP_RECLAIMED')state=onOriginalSide===false?'PENETRATED':'SWEPT_AND_HELD';
   else if(lastClassified?.classification==='ACCEPTED_BEYOND')state=onOriginalSide?'ACCEPTED_BEYOND_THEN_BACK':'BROKEN_FLIP';
+  if(L.flips.length&&!lastClassified&&['ARMED','APPROACHING'].includes(state))state='BROKEN_FLIP'; // confirmed break, retest not started
   // Vote for Engine 6 (owner rule Nov 30): proof = last counted sweep-and-reclaim; BROKEN = completed 5-min
   // full-body close beyond after it (or accepted beyond, not reclaimed); 1-min full-body = DEFENSE_FAILING.
   const lastHeld=[...ev].reverse().find(e=>e.classification==='SWEEP_RECLAIMED'&&e.counted!==false)||null;
@@ -165,7 +179,7 @@ export function createWatchedLevels(params={}){
    bars1:L.bars,now:lastT==null?null:lastT+60}):null;
   const sweptExtreme=sweeps.filter(s=>s.extreme!=null).reduce((a,s)=>a==null?s.extreme:(d.side==='RESISTANCE'?Math.max(a,s.extreme):Math.min(a,s.extreme)),null);
   const bandHi=d.side==='RESISTANCE'?(sweptExtreme??d.price):d.price, bandLo=d.side==='RESISTANCE'?d.price:(sweptExtreme??d.price);
-  return {id:d.id,price:d.price,side:d.side,source:d.source,degree:d.degree,label:d.label,
+  return {id:d.id,price:d.price,side:d.side,originalSide:L.def.side,flips:L.flips.map(({t,...f})=>f),sweepsBeforeFlip:L.beforeFlip.sweeps,source:d.source,degree:d.degree,label:d.label,
    armedAt:mst(d.armedAt),expiresAt:d.expiresAt?mst(d.expiresAt):null,state,
    distancePts:price==null?null:Math.round(Math.abs(price-d.price)*100)/100,
    sweepExtreme:sweptExtreme,sweepCount:sweeps.filter(s=>s.classification==='SWEEP_RECLAIMED'&&s.counted!==false).length,
@@ -178,7 +192,7 @@ export function createWatchedLevels(params={}){
     :`Break = completed 5-min full-body close below ${d.price}; 1-min full-body close below = defense failing (early warning)`,
    restingOrders:null,restingOrdersReason:'ORDER_BOOK_NOT_LIVE',
    restingOrdersBand:{lo:bandLo,hi:bandHi},
-   title:`${d.label||d.id} ${d.price} · ${state.replace(/_/g,' ').toLowerCase()} (${d.source})`};
+   title:`${d.label||d.id} ${d.price} · ${L.flips.length?`flipped to ${d.side.toLowerCase()} · `:''}${state.replace(/_/g,' ').toLowerCase()} (${d.source})`};
  }
  return {add,remove,onMinute,newSession,
   list:()=>[...levels.values()].map(L=>({...L.def})),
