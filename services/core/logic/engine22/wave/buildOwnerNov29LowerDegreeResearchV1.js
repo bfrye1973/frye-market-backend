@@ -667,9 +667,11 @@ export function retraceStandardLevelsV1({ impulseStart, impulseEnd, cTargets = [
       waves: { W1: { lockedAnchor: hi }, W2: { lockedAnchor: lo, lifecycle: "COMPLETE" }, W3: { lifecycle: "DEVELOPING" } } },
   });
   if (!fibs.available) return null;
-  // Up impulse: retracement down from the high (the engine's locked map). Down impulse: the mirror, up from the low.
+  // Up impulse: retracement down from the high (the engine's locked map). Down impulse: up from the low, computed directly as
+  // tick(low + length x ratio) (Sentinel #569: mirroring the already-rounded up map is one tick off for some lengths).
+  const len = hi - lo;
   const levels = fibs.w2Down.levels.filter(l => RETRACE_STANDARD_KEYS.includes(l.key))
-    .map(l => ({ ...strip(l), price: up ? l.price : tick(lo + (hi - l.price)), levelType, notWaveEnding: true, cConfirms: null }));
+    .map(l => ({ ...strip(l), price: up ? l.price : tick(lo + len * Number(l.label)), levelType, notWaveEnding: true, cConfirms: null }));
   const tags = new Map();
   for (const c of cTargets ?? []) {
     if (!(typeof c?.price === "number" && Number.isFinite(c.price) && typeof c?.ratio === "number")) continue;
@@ -682,6 +684,8 @@ export function retraceStandardLevelsV1({ impulseStart, impulseEnd, cTargets = [
   return levels.map(l => { const tg = tags.get(l.key); return tg ? { ...l, cConfirms: { ratio: tg.ratio, price: tg.price,
     label: `C confirms (${Number.isInteger(tg.ratio) ? tg.ratio.toFixed(1) : String(tg.ratio)} × A at ${f2(tg.price)})` } } : l; });
 }
+// Exported for tests (W2 and W4 branches of the one-list standard); used by the card builder below.
+export const applyRetraceStandardV1 = (w, t) => withRetraceStandard(w, t);
 const withRetraceStandard = (w, t) => {
   if (!(t >= Date.parse(RETRACE_STANDARD_FROM_UTC)) || !w) return w;
   let start, end, cTargets = [], hard, hardLabel;

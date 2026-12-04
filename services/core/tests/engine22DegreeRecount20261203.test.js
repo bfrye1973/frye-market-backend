@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE, ANCHOR_SOURCE_FILE, ANCHOR_SOURCE_FALLBACK, RECOUNT_UTC} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
-import {buildOwnerNov29LowerDegreeResearchV1, W5_END_ZONE_STAGE, DEGREE_RECOUNT_FROM_UTC} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
+import {buildOwnerNov29LowerDegreeResearchV1, W5_END_ZONE_STAGE, DEGREE_RECOUNT_FROM_UTC, retraceStandardLevelsV1, applyRetraceStandardV1} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
 import {evaluateInnerRetraceV1} from "../logic/engine22/legs/buildCorrectionInnerLegsV1.js";
@@ -415,4 +415,55 @@ test("one-list standard: (2) retracement of (1) 0.236-0.786 + hard limit 7318.00
   const setup = {zoneContext: {zoneType: "NEGOTIATED", withinZone: true, flags: {}}, engine5: {total: 72}};
   assert.deepEqual(computeEngine6Permission({strategyId: "intraday_scalp@10m", market: {engine22: v, snapshot: snap(v)}, setup}),
     computeEngine6Permission({strategyId: "intraday_scalp@10m", market: {engine22: b, snapshot: snap(b)}, setup}));
+});
+
+// ---- Sentinel #569 follow-ups ----
+test("one-list standard, down impulse: each level = tick(low + length x ratio) directly (no one-tick mirror error)", () => {
+  let n = 0;
+  for (let lo = 7000; lo < 7004; lo += 0.25) for (let len = 40; len < 140; len += 0.25) {
+    const L = retraceStandardLevelsV1({impulseStart: lo + len, impulseEnd: lo});
+    assert.deepEqual(L.map(l => l.price), [0.236, 0.382, 0.5, 0.618, 0.786].map(r => q(lo + len * r)), `${lo} ${len}`);
+    n++;
+  }
+  assert.equal(n, 6400);
+  // Up impulse unchanged (the engine's locked map: high - length x ratio).
+  assert.deepEqual(retraceStandardLevelsV1({impulseStart: 7318, impulseEnd: 7432}).map(l => l.price), [7405, 7388.5, 7375, 7361.5, 7342.5]);
+});
+
+test("one-list standard, W4 branch: retracement of W3, hard limit = the W4 floor, C tags only with the owner B in force", () => {
+  const w4 = {degree: "submicro", stage: "W4_DOWN_DEVELOPING", w2Low: {price: 7223.5}, w3High: {price: 7428.25},
+    hardFloor: {price: 7340.5, label: "W1 high: W4 must not close below"}, levels: [{key: "r236", price: 7380}],
+    scenarios: {w4AbcBuilding: {cTargets: {levels: [1, 1.272, 1.618, 2].map(r => ({ratio: r, price: q(7438.25 - 47.75 * r)}))}}}};
+  assert.equal(applyRetraceStandardV1(w4, STD - 1), w4); // before the standard: unchanged
+  const noB = applyRetraceStandardV1(w4, STD);
+  const want = [0.236, 0.382, 0.5, 0.618, 0.786].map(r => q(7428.25 - 204.75 * r));
+  assert.deepEqual(noB.levels.map(l => [l.price, l.cConfirms]), want.map(p => [p, null]));
+  assert.deepEqual([noB.hardLimit.price, noB.retraceStandard.confirmPoints], [7340.5, 3]);
+  const withB = applyRetraceStandardV1({...w4, w4BHigh: {price: 7438.25}}, STD);
+  // C 1.272 x A 7377.50 is 2.50 from 0.236 7380.00; C 1.0 / 1.618 / 2.0 are more than 3.00 from every level.
+  assert.deepEqual(withB.levels.filter(l => l.cConfirms).map(l => [l.ratio, l.price, l.cConfirms.ratio, l.cConfirms.price, l.cConfirms.label]),
+    [[0.236, 7380, 1.272, 7377.5, "C confirms (1.272 × A at 7377.50)"]]);
+  // End to end: a Micro W4 card (file without the ④ point) after 23:29Z carries the standard; fibLevels cConfirms null (no B).
+  const d = clone(fileDoc); d.anchors = d.anchors.filter(a => a.id !== "micro-w4-low-7318-recount");
+  d.transitionRules = d.transitionRules.filter(r => r.id !== "micro-w5-below-7315-50-20261203");
+  const p = path.join(tmp, "micro-w4.json"); fs.writeFileSync(p, JSON.stringify(d));
+  const l = loadOwnerAnchors({filePath: p});
+  const mi = lower(AFTER, l).micro;
+  assert.deepEqual([mi.stage, mi.levels.map(x => x.price), mi.hardLimit.price], ["W4_DOWN_DEVELOPING", [0.236, 0.382, 0.5, 0.618, 0.786].map(r => q(7438.25 - 214.75 * r)), 7340.5]);
+  const f = fib(AFTER, view(AFTER, l), l).micro;
+  assert.deepEqual([f.levels.length, f.levels.every(x => x.cConfirms === null), f.hardLimit.price, f.retraceStandard.confirmPoints], [5, true, 7340.5, 3]);
+});
+
+test("22:44Z-23:19Z window: a 10m close below 7318.00 is covered by the 22:44Z rule, and stays covered after 23:19Z", () => {
+  const brk = tape([["2026-12-03T12:10:00Z", 7318], ["2026-12-03T17:50:00Z", 7432.25], ["2026-12-03T19:40:00Z", 7394.25], ["2026-12-03T22:50:00Z", 7325], ["2026-12-03T23:00:00Z", 7312],
+    ["2026-12-03T23:10:00Z", 7330], ["2026-12-03T23:50:00Z", 7340]]);
+  const inWin = view(ms("2026-12-03T23:10:00Z"), LIVE, brk).ownerNov29LowerDegree.submicro;
+  assert.deepEqual([inWin.transitionState, inWin.proposedAlternate.alternateType, inWin.invalidation.closePrice < 7318],
+    ["PROPOSED_PENDING_OWNER", "COUNT_INVALID", true]);
+  assert.match(inWin.transitionId, /^submicro-3-below-7318-20261203@/);
+  const after = view(ms("2026-12-03T23:40:00Z"), LIVE, brk).ownerNov29LowerDegree.submicro;
+  assert.deepEqual([after.stage, after.transitionState, after.invalidation.barStartUtc], ["W2_DOWN_DEVELOPING_NOT_COMPLETE", "PROPOSED_PENDING_OWNER", inWin.invalidation.barStartUtc]);
+  assert.match(after.transitionId, /^submicro-w2-below-7318-20261203@/);
+  // Before 22:44Z nothing watches 7318.00 on the old count (earlier views unchanged).
+  assert.equal(view(ms("2026-12-03T22:43:00Z"), LIVE, brk).ownerNov29LowerDegree.submicro.transitionState, view(ms("2026-12-03T22:43:00Z"), PRE, brk).ownerNov29LowerDegree.submicro.transitionState);
 });

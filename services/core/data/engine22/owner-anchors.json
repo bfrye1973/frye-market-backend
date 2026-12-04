@@ -1739,7 +1739,7 @@
         "submicro"
       ],
       "ownerCount": "Submicro (2) DOWN — zigzag ABC, C in progress (inside Micro ⑤)",
-      "watchFromUtc": "2026-12-03T23:19:00Z",
+      "watchFromUtc": "2026-12-03T22:44:00Z",
       "countAnchorIds": {
         "submicro": "submicro-w2-b-high-7422-50"
       },
@@ -1756,7 +1756,7 @@
       "state": "CURRENT",
       "watchLabel": "KILL RULE ARMED",
       "registeredOn": "2026-12-03",
-      "registeredSource": "Owner via Engine 22 Navigator 2026-12-03 16:19 AZ ((2) ABC); armed 2026-12-03T23:19Z; Submicro History row 46",
+      "registeredSource": "Owner via Engine 22 Navigator 2026-12-03 16:19 AZ ((2) ABC; count in force from 23:19Z); Submicro History row 46. Watches 10m bars from 2026-12-03T22:44Z (the owner's '(2) must hold above 7318.00' since the recount, row 43), so a break inside 22:44Z-23:19Z stays covered after 23:19Z (Sentinel #569)",
       "note": "Kill: a closed 10m bar closing below 7318.00 means (2) went beyond the start of (1): owner recount. Early warning (not a kill): a closed 10m close below 7359.00 (C past 1.618 x A).",
       "replaces": "submicro-3-below-7318-20261203"
     }

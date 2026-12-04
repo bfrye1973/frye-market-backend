@@ -527,3 +527,8 @@ Newest at the bottom. One short entry per work session.
 - Update (owner 12/03 16:19 AZ, from 23:19Z): Submicro (2) is a zigzag ABC (A 7392.75, B 7422.50, C down): new roles `<degree>.w2.a.low` / `.w2.b.high`; card "(2) DOWN — ABC, C IN PROGRESS" runs the A18 legs on the owner A / B; C targets 7383.25 / 7372.50 / 7359.00 / 7344.00; kill 10m close below 7318.00, early warning 7359.00; (3) levels from the C low once the correction end is proposed. 22:44Z-23:19Z unchanged. Sentinel #569 / #281 fixes folded in (7318.00 kill on the 22:44Z count, W3-end suppressed on a broken count, wave marks, row 32 reference, node kill label; FE strips). `engine22*` 781/781.
 - Owner one-list standard (12/03 16:29 AZ, from 23:29Z, every W2/W4 card): levels = retracement of the prior impulse 0.236-0.786 + hard limit; C targets only tag the nearest level within 3.00 (`cConfirms`); no C list in fibLevels. Open: the rule also tags 0.786 7342.50 with 2.0 × A 7344.00 (owner table left it blank).
 
+
+## 2026-12-03 — Engine 22 Wave Reader: Sentinel #569 / #281 follow-ups
+- One-list standard, down impulses: each level = tick(low + length x ratio) directly (the mirror of the rounded up map was one tick off for some lengths). Tests for the W4 branch (retraceStandard, cConfirms only with the owner B, hard limit = W4 floor).
+- 22:44Z-23:19Z window: the (2) ABC kill rule (7318.00) watches bars from 22:44Z, so a break inside the window stays covered after 23:19Z (before: dropped at 23:19Z); test added. Earlier views unchanged.
+- FE: "Hard limit 7318.00" shown once in the (2) ABC group. Engine 3 untouched.
