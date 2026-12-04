@@ -106,6 +106,7 @@ Full text: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (§2 
 - Engine 4 fast lane: `services/core/jobs/buildStrategySnapshot.js` → `buildEngine4FastImbalanceParticipation`. It takes Engine 3's direction; it confirms on one candle with any volume pickup and has no relative-volume floor.
 - Engine 6 Strategy 1 contract: `services/core/logic/engine6/strategy1PermissionContract.js` (NEUTRAL participation counted as a match).
 - Engine 26A location candidate: `engine26LocationCandidate` in the strategy snapshot (`location.distancePoints`, `directionalBoundaries`).
+- **v7 read order (R5):** `v7/context.js` (the only reader of other engines), `v7/sourceEngine22.js` (Submicro card, legacy Engine 22 normalizers), `v7/sourceEngine18.js` (Engine 18 liquidity, legacy level-record input), `v7/confluence.js` (generic level confluence). See §10.
 - Do not edit Engine 8 files (Claude Engine 8 teammate, #425) or owner zone files.
 
 ## 9. First steps for the Lead
@@ -129,6 +130,17 @@ Full text: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (§2 
 **Dec 2 — v7 R3 (owner rules, Builder, branch `engine3-v7-r3-20261202`, SHADOW):** momentum into an untested midline is allowed and drops to NEUTRAL on the first completed-bar rejection there; A++ GO = Engine 22 corrective-wave end at the midline + a confirmed rejection (first one, no 3 defences); without the wave end repeated defense = A. Spec rows 7b/7c; details in `v7/README.md` "R3".
 
 **Dec 3 — v7 R4 (owner midline rules §4 / §10, Builder, branch `engine3-v7-r4-20261203`).** Owner turned `ENGINE3_V7_LIVE_ENABLED` ON (PAPER) at 07:55 AZ Dec 3, so v7 now drives Engine 6 PAPER approvals; R4 merges only after Sentinel + Zone Lab replay + owner OK. Seven rules, each with a switch in `engine3V7Config.js` (`r4`): (1) held 10m midline break = call, (2) while it stands only a 10m close back across cancels, (3) midline-chop count restarts after it, (4) no anchor cancel inside a fib SIREN band (floor cancel only), (5) fib-band reclaim GO, (6) midline owner beats the far-edge defense, (7) sweep -> first held midline pullback -> 2nd candle. Fixes Dec 3 04:50 SHORT (1-3), Dec 2 C-low LONG (4-5), Dec 3 07:00 LONG (6-7). Details and open interpretations: `v7/README.md` "R4".
+
+## 10. Read order — always first (owner §11, OWNER-LOCKED Dec 3 19:49 AZ; standing design from R5)
+Owner: "the first thing your engine needs to understand is Engine 22 Submicro" / "no band-aid fixes, this needs to be a long-term fix."
+Every Engine 3 cycle reads its sources in this fixed order before any decision, through ONE module (`v7/context.js`), and publishes what it read (`engine3V7.context`):
+1. **Engine 22 Submicro card** — the same object the owner's dashboard card is drawn from (`strategies["intraday_scalp@10m"].engine22WaveStrategy.currentWavelength.ownerNov29LowerDegree.submicro`, built by `logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js`, touches from `applyOwnerPriceTouchesV1.js`; drawn by Frontend `Engine22MarketStructureCard.jsx`). Wave, direction, developing/complete, origin, levels touched/next, invalidation, expected next wave, publish times. Reader: `v7/sourceEngine22.js : readSubmicroCard`.
+2. **Engine 26 location** — zone, midline, buffer side (`v7/location.js`).
+3. **Engine 18 liquidity** — size class at the midline (Zone Watcher, e.g. "mid · BIG · UNDEFENDED"), defended state per level (DEFENDED / UNDEFENDED / FAILING / BROKEN, count), sirens. Source: the zone-feed file the snapshot reads each cycle (`logic/engine18/engine18ZoneRead.js`), max 150 s old. Reader: `v7/sourceEngine18.js : readEngine18Liquidity`.
+4. **Price action** — who holds the midline, tests, sweeps (§10; `zoneState.js`, `evidence.js`).
+5. **Engine 4 v8** — record / panel only; Engine 3's decision never depends on it (independence). In the snapshot Engine 4 v8 runs after Engine 3, so it is normally "not read" here.
+Rules: each source has one shape `{ read, reasonIfNot, ageMs, data }`; missing or stale = "<source> not read", never guessed. No other v7 file reads another engine. **Confluence is generic** (`v7/confluence.js`): one level list from all sources; when ≥ 2 independent sources agree within the zone buffer (and one is a Submicro level) at the level price is testing, the siren turns on for the side the Submicro card expects (the turn after its corrective wave). Price still confirms (§10.3); the grade rises one step only with a real Engine 22 publish time; a 10m close beyond the card's invalidation, or Engine 18 FAILING/BROKEN at that level, cancels the expectation. Switch: `ENGINE3_V7_READ_ORDER_ENABLED` (default OFF = R4 record unchanged). Details: `v7/README.md` "R5".
+Every future Engine 3 change keeps this order: add a source to `context.js`, add its levels to `confluence.js : levelList`; no special branches for one night's case.
 
 ## Guardrails
 PAPER only · engines confirmation-only · no lookahead · no raw market data or secrets in the repo (it is public) · owner OK for every merge to `main` (auto-deploys), setting, cost and trading-rule change · owner zones read-only.

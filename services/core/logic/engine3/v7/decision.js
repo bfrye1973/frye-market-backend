@@ -69,112 +69,10 @@ function weakeningOf(s, { bars5m, evidence, zone, now, config, oppositeWithoutCo
   return signs;
 }
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
-const toMs = (x) => {
-  if (x === null || x === undefined || x === "") return null;
-  if (typeof x === "number") return x < 1e12 ? x * 1000 : x;
-  const p = Date.parse(String(x));
-  return Number.isFinite(p) ? p : null;
-};
 
-// ---- Engine 22 Submicro context (rule 13) ---------------------------------
-// Clean interface: pass `engine22Submicro` already normalized, or the in-process
-// `engine22WaveStrategy` (built earlier in the same snapshot cycle). No network.
-// Point in time: a wave end counts only from when Engine 22 published it
-// (scenario bHigh.confirmedAtUtc, or a publishFromUtc on the card; else the first
-// cycle v7 saw it, kept in `seen`), and only for engine22WaveEndMaxAgeMs.
-// R3 fix (Sentinel #536 finding 1): "first seen by v7" is NOT a publish time. A replay
-// fed a later card would see the wave end hours before Engine 22 published it. Such a
-// wave end is kept for display, flagged UNKNOWN_PUBLISH_TIME, and never raises a grade
-// or gives the A++ GO (neither does the C label / trend derived from it). Only an
-// explicit publish / known-at time <= the evaluation time does (`publishTimeKnown`).
-// Normalized input: waveEnd.publishedAtMs / knownAtMs / atMs is the caller's known-at
-// time (an as-of feed); `publishTimeKnown: false` on it marks it unknown.
-// A missing wave direction is UNKNOWN (never defaults to DOWN).
-// TODO(Engine 22 Manager): confirm this reading of the Submicro card
-// (currentWavelength.ownerNov29LowerDegree.submicro: stage/activeWave/direction,
-// scenarios.w4AbcBuilding.bHigh, A16 w4BHigh). Shapes change as the owner relabels waves;
-// anything unrecognised returns available=false and Engine 3 works on price alone.
-const dirWord = (x) => { const v = String(x ?? "").toUpperCase(); return v === "UP" || v === "DOWN" ? v : null; };
-export function normalizeEngine22Submicro({ engine22Submicro = null, engine22WaveStrategy = null, now = null, seen = null, config = ENGINE3_V7_CONFIG } = {}) {
-  const seenNext = seen && typeof seen === "object" ? { ...seen } : {};
-  const off = (reason) => ({ available: false, reason, phase: "UNKNOWN", wave: null, waveDirection: null, expectedNextDirection: null, waveEnd: null, trendDirection: null, gradeFromWaveEnd: false, flags: [], seen: seenNext });
-  // known: Engine 22 had published it by now; age: from the wave-end bar itself when
-  // the card gives its time (Sentinel N4), else from when it was published.
-  const fresh = (knownAt, ageFrom = knownAt) => knownAt !== null && knownAt <= now && Number.isFinite(ageFrom) && now - ageFrom <= config.decision.engine22WaveEndMaxAgeMs;
-  const azBarEnd = (dateAz, timeAz, barMs = 10 * 60000) => {
-    const t = /^\d{4}-\d{2}-\d{2}$/.test(String(dateAz ?? "")) && /^\d{1,2}:\d{2}/.test(String(timeAz ?? "")) ? Date.parse(`${dateAz}T${String(timeAz).padStart(5, "0").slice(0, 5)}:00-07:00`) : NaN;
-    return Number.isFinite(t) ? t + barMs : null;
-  };
-  try {
-    if (!Number.isFinite(now)) return off("NO_EVALUATION_TIME");
-    if (engine22Submicro && typeof engine22Submicro === "object") {
-      const asOf = toMs(engine22Submicro.asOfMs ?? engine22Submicro.asOf);
-      if (asOf === null || asOf > now) return off("ENGINE22_TIME_INVALID_OR_FUTURE");
-      if (now - asOf > config.decision.engine22MaxAgeMs) return off("ENGINE22_STALE");
-      const we = engine22Submicro.waveEnd;
-      const weAt = toMs(we?.publishedAtMs ?? we?.knownAtMs ?? we?.atMs ?? we?.at);
-      const weKnown = we?.publishTimeKnown !== false && weAt !== null;
-      const weOk = we && num(we.price) !== null && fresh(weAt);
-      return {
-        available: true, reason: "ENGINE22_SUBMICRO_CONTEXT", source: "NORMALIZED_INPUT",
-        phase: ["CORRECTION", "TREND"].includes(engine22Submicro.phase) ? engine22Submicro.phase : "UNKNOWN",
-        wave: engine22Submicro.wave ?? null,
-        waveDirection: dirWord(engine22Submicro.waveDirection),
-        expectedNextDirection: dirWord(engine22Submicro.expectedNextDirection),
-        waveEnd: weOk ? { price: num(we.price), wave: we.wave ?? null, atMs: weAt, publishTimeKnown: weKnown, knownAtSource: weKnown ? "NORMALIZED_INPUT" : "UNKNOWN_PUBLISH_TIME" } : null,
-        trendDirection: dirWord(engine22Submicro.trendDirection) ?? dirWord(engine22Submicro.expectedNextDirection) ?? (engine22Submicro.phase === "TREND" ? dirWord(engine22Submicro.waveDirection) : null),
-        // The normalized feed's trend is its own published read, not derived from an unknown-time wave end.
-        gradeFromWaveEnd: true,
-        flags: weOk && !weKnown ? ["WAVE_END_UNKNOWN_PUBLISH_TIME"] : [],
-        seen: seenNext,
-      };
-    }
-    const m = engine22WaveStrategy?.currentWavelength?.ownerNov29LowerDegree?.submicro;
-    if (!m || typeof m !== "object") return off("SUBMICRO_NOT_IN_SNAPSHOT");
-    if (m.ownerCountStatus === "INVALIDATED_CONFIRMED") return off("SUBMICRO_COUNT_INVALID_RECOUNT_PENDING");
-    const stage = String(m.stage ?? ""), wave = String(m.activeWave ?? "").toUpperCase();
-    const correction = /W2|W4|ABC|CORRECT/.test(stage.toUpperCase()) || ["2", "4", "W2", "W4", "A", "B", "C"].includes(wave);
-    const trend = /W1|W3|W5|IMPULSE/.test(stage.toUpperCase()) || ["1", "3", "5", "W1", "W3", "W5"].includes(wave);
-    const corrDir = dirWord(m.direction); // UNKNOWN when absent
-    const sb = m.scenarios?.w4AbcBuilding?.bHigh;
-    let bPrice = null, bAt = null, bAge = null, bPublished = false;
-    if (num(sb?.price) !== null) {
-      bPrice = num(sb.price); bAt = toMs(sb.confirmedAtUtc); bPublished = bAt !== null;
-      const bs = toMs(sb.barStartUtc); bAge = bs !== null ? bs + 10 * 60000 : bAt;
-    } else if (num(m.w4BHigh?.price) !== null) {
-      bPrice = num(m.w4BHigh.price);
-      const key = `w4BHigh|${bPrice}`;
-      const pub = toMs(m.w4BHigh.publishFromUtc ?? m.w4BHigh.visibleFromUtc);
-      if (pub !== null) { bAt = pub; bPublished = true; }
-      // First cycle v7 saw it: correct live (causal), a lookahead in a replay fed a later card. Display only.
-      else { if (!Number.isFinite(seenNext[key])) seenNext[key] = now; bAt = seenNext[key]; }
-      bAge = azBarEnd(m.w4BHigh.dateAz, m.w4BHigh.timeAz) ?? bAt; // the card's own bar time never restarts
-      bAt = Math.max(bAt, bAge ?? -Infinity);
-    }
-    // Owner-marked wave points (R1, OWNER-OPEN `ownerWavePointsNoAge`): the owner's B stays valid for the
-    // trend and the wave label until Engine 22 changes the count (or the kill level hits, Part 5 input);
-    // the 6 h age limit applies only to the "wave end at the zone" grade raise.
-    const ownerMarked = bPrice !== null && (Boolean(m.w4BHigh) || m.scenarios?.w4AbcBuilding?.bHigh?.rule === "OWNER_MARKED");
-    const bKnown = bPrice !== null && fresh(bAt, bAge);
-    const bLive = bKnown || (config.decision.ownerWavePointsNoAge && ownerMarked && bAt !== null && bAt <= now);
-    return {
-      available: true, reason: "ENGINE22_SUBMICRO_CONTEXT", source: "ENGINE22_WAVE_STRATEGY_IN_PROCESS",
-      phase: correction ? "CORRECTION" : trend ? "TREND" : "UNKNOWN",
-      wave: bLive ? "C" : correction ? "B_OR_UNKNOWN" : wave || null,
-      waveDirection: bLive ? corrDir : null,
-      expectedNextDirection: bLive ? corrDir : null,
-      waveEnd: bKnown ? { price: bPrice, wave: "B", atMs: bAt, publishTimeKnown: bPublished, knownAtSource: bPublished ? "ENGINE22_PUBLISH_TIME" : "UNKNOWN_PUBLISH_TIME" } : null,
-      // Rule 17 trend (R1): the direction Engine 22 expects now (C leg after a known B; an impulse's own direction).
-      trendDirection: bLive ? corrDir : trend && !correction ? dirWord(m.direction) : null,
-      // A C-leg trend that rests on a B with no publish time may not move the grade (Sentinel #536 finding 1).
-      gradeFromWaveEnd: !bLive || bPublished,
-      flags: bPrice !== null && (bKnown || bLive) && !bPublished ? ["WAVE_END_UNKNOWN_PUBLISH_TIME"] : [],
-      seen: seenNext,
-    };
-  } catch {
-    return off("ENGINE22_CONTEXT_ERROR_IGNORED");
-  }
-}
+// Engine 22 Submicro context (rule 13): moved to sourceEngine22.js (R5); read only through context.js.
+export { normalizeEngine22Submicro } from "./sourceEngine22.js";
+
 
 const dirOfMove = (d) => (d === "UP" ? "LONG" : d === "DOWN" ? "SHORT" : null);
 // R3 (Sentinel #536 finding 2): only the END of a corrective wave (owner: B, C, 2, 4) may give A++.
@@ -440,7 +338,7 @@ export function decide({
       }
     }
     // R4 rule 5 failed reclaim (Sentinel #549): after the reclaim GO a completed 5m close back inside the zone ends it.
-    if (config.r4.fibReclaimFailOnCloseInside && Number.isFinite(s.reclaimCloseMs) && bars5m.some((b) => b.closeTimeMs > s.reclaimCloseMs && b.closeTimeMs <= now && (D === "LONG" ? b.close < g.high : b.close > g.low))) cancels.push("FIB_BAND_RECLAIM_FAILED_R4");
+    if (config.r4.fibReclaimFailOnCloseInside && Number.isFinite(s.reclaimCloseMs) && bars5m.some((b) => b.closeTimeMs > s.reclaimCloseMs && b.closeTimeMs <= now && (D === "LONG" ? b.close < (s.reclaimLine ?? g.high) : b.close > (s.reclaimLine ?? g.low)))) cancels.push("FIB_BAND_RECLAIM_FAILED_R4");
     const r19 = evidence?.rule19?.[OPP[D]];
     if (r19 && r19.rejectionCloseMs > est) cancels.push("FAST_APPROACH_MIDLINE_REJECTION_RULE19");
     // Opposite evidence cancels only when it is genuine opposing control: a path C reaction (completed
@@ -476,7 +374,7 @@ export function decide({
       if (same.length) {
         const best = pick(same, c.pathPrecedence);
         s.lastSupportCloseMs = Math.max(s.lastSupportCloseMs ?? -Infinity, ...same.map((x) => x.latestEvidenceCloseMs));
-        if (best.subtype === "FIB_BAND_RECLAIM" && best.subtype !== s.subtype) s.reclaimCloseMs = best.latestEvidenceCloseMs;
+        if (best.subtype === "FIB_BAND_RECLAIM" && best.subtype !== s.subtype) { s.reclaimCloseMs = best.latestEvidenceCloseMs; reclaimLineOf(s, best); }
         if (best.path !== s.path || best.subtype !== s.subtype) { Object.assign(s, { breakoutBox: s.breakoutBox ?? best.breakoutBox ?? null, path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, mode: best.mode ?? null, confirmedBy: best.confirmedBy ?? null, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null }); codes.push("PATH_RETAGGED_SAME_SIGNAL"); }
         addIds(s, same);
       } else codes.push("HELD_NO_NEW_SUPPORT");
@@ -548,6 +446,13 @@ function r4AtCall(s, best, evidence, price, config) {
   const inScope = sr && sr.turn === d && Number.isFinite(price) && (d === "LONG" ? price >= sr.low - t : price <= sr.high + t);
   s.sirenAtCall = inScope ? { ...sr } : null;
   s.reclaimCloseMs = best.subtype === "FIB_BAND_RECLAIM" ? best.latestEvidenceCloseMs : null;
+  reclaimLineOf(s, best);
+}
+// R5: the reclaim line of a confluence-siren reclaim (a level inside the zone, e.g. the midline). Only set when the
+// candidate carries one, so an R4 state is unchanged.
+function reclaimLineOf(s, best) {
+  if (Number.isFinite(best?.reclaimLine) && best.subtype === "FIB_BAND_RECLAIM") s.reclaimLine = best.reclaimLine;
+  else if ("reclaimLine" in s) s.reclaimLine = null;
 }
 
 // Distinct evidence (ledger ids) behind the current pending / held direction; never counts a fact twice.

@@ -13,13 +13,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE3_V7_CONFIG, ENGINE3_V7_VERSION, ENGINE3_V7_REVISION } from "./engine3V7Config.js";
-import { readLocation, readEngine18Context } from "./location.js";
+import { readLocation } from "./location.js";
 import { trackVisit } from "./visit.js";
 import { updateZoneState } from "./zoneState.js";
 import { buildEvidence } from "./evidence.js";
-import { decide, normalizeEngine22Submicro } from "./decision.js";
+import { decide } from "./decision.js";
 import { checkEntry } from "./entryChecks.js";
-import { normalizeEngine22Fib, buildFibSiren } from "./fibSiren.js";
+import { buildFibSiren } from "./fibSiren.js";
+import { readOrderEnabled, readEngine22Step, readEngine18Step, readEngine4Step, buildContextRecord } from "./context.js";
+import { buildConfluence, confluenceSiren } from "./confluence.js";
 
 export const ENGINE3_V7_SCHEMA = "engine3.v7.record.v1";
 const STATE_SCHEMA = "engine3.v7.state.v1";
@@ -31,6 +33,12 @@ const GUARANTEES = Object.freeze({
   mode: "SHADOW_READ_ONLY", noPermissionCreated: true, noExecution: true, confirmationOnly: true,
   authoritativeDownstream: false, consumedByEngine4: false, consumedByEngine6: false, v5RemainsLive: true,
 });
+
+// R5 read-order switch (default OFF): ENGINE3_V7_READ_ORDER_ENABLED = yes/true/on/1.
+const ON = new Set(["yes", "true", "on", "1"]);
+export function engine3V7ReadOrderEnabled(env = process.env) {
+  return ON.has(String(env?.ENGINE3_V7_READ_ORDER_ENABLED ?? "").trim().toLowerCase());
+}
 
 export function engine3V7ShadowEnabled(env = process.env) {
   const raw = env?.ENGINE3_V7_SHADOW_ENABLED;
@@ -152,6 +160,10 @@ function core(args) {
   const asOf = asOfPrice(args.currentPrice, args.bars1m, now, args.fallbackPrice, config.input.priceMaxAgeMs,
     { rangeTol: config.input.priceRangeTolerancePoints, maxDiff: config.input.priceMismatchMaxPoints });
   const price = asOf.price;
+  // R5 read order, step 1 (owner §11): the Engine 22 Submicro card is read FIRST, before any other part runs.
+  const r5 = readOrderEnabled(args, config);
+  const e22Read = readEngine22Step({ args, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, bars10m, config, r5 });
+  const card = e22Read.card;
 
   let location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: prior?.visit ?? null, config });
   const g = location.zone;
@@ -162,16 +174,28 @@ function core(args) {
     location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: v.state, config });
   }
   const zs = updateZoneState({ prior: prior?.zoneState, zone: g, bars5m, bars10m, now, config });
-  const engine22 = normalizeEngine22Submicro({ engine22Submicro: args.engine22Submicro, engine22WaveStrategy: args.engine22WaveStrategy, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, config });
-  const engine18 = readEngine18Context({ engine18Record: args.engine18Record, g, now, approachSide: location.approachSide, config });
+  const engine22 = e22Read.engine22;
+  // Read order step 3: Engine 18 (legacy rule 14 input unchanged; R5 liquidity at the midline / edges).
+  const e18Read = readEngine18Step({ args, g, now, approachSide: location.approachSide, config, r5 });
+  const engine18 = e18Read.legacy;
   // Fib + zone siren (R1): heads-up only, never a call; runs with or without an active visit. Computed before
   // Decision only so grading knows when price is in the band of the corrective leg's targets (next-wave turn).
-  const fib = normalizeEngine22Fib({ engine22Fib: args.engine22Fib, engine22WaveStrategy: args.engine22WaveStrategy, now, config });
-  const fibSiren = buildFibSiren({ fib, zones: [g, location.nearestBelow, location.nearestAbove], price, bars10m, now, config });
+  const fib = e22Read.fib;
+  const fibSirenC = buildFibSiren({ fib, zones: [g, location.nearestBelow, location.nearestAbove], price, bars10m, now, config });
+  // R5: generic level confluence (Submicro levels x zone x Engine 18). It drives the siren when the Engine 22
+  // C-target siren has no data (legacy shape kept while Engine 22 publishes it; Zone Lab compares).
+  const confluence = r5 ? buildConfluence({ card, g, liquidity: e18Read.liquidity, price, bars10m, now, config }) : null;
+  const useConfluence = r5 && !fib.available;
+  const latchedTurn = useConfluence && prior?.frozen?.visitId && prior.frozen.visitId === v.view.visitId ? prior.frozen.siren ?? null : null;
+  const fibSiren = useConfluence ? confluenceSiren(confluence, card) : fibSirenC;
   // A count killed by a completed 10m close (kill / invalid level) ends the owner wave point's trend too.
   const killed = fibSiren.reason === "COUNT_KILLED_10M_CLOSE" || fibSiren.reason === "ENGINE22_COUNT_INVALID";
   const e22Grade = { ...engine22, ...(killed ? { trendDirection: null, waveDirection: null, expectedNextDirection: null } : {}),
-    fibTurn: fibSiren.state === "SIREN" ? { turnDirection: fibSiren.turnDirection, band: fibSiren.band } : null };
+    fibTurn: !useConfluence ? (fibSiren.state === "SIREN" ? { turnDirection: fibSiren.turnDirection, band: fibSiren.band } : null)
+      // R5: the confluence turn grades while SIREN now or latched earlier this visit (R4 rule 4 latch: cleared by a 10m
+      // kill or a 5m close beyond the band), so the grade does not depend on the cycle a call is published in.
+      : confluence.gradeRaise || (latchedTurn && confluence.side === latchedTurn.turn && confluence.state !== "OFF" && card?.publishTimeKnown === true)
+        ? { turnDirection: confluence.side, band: confluence.gradeRaise ? fibSiren.band : { low: latchedTurn.low, high: latchedTurn.high } } : null };
   const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, fibSiren, config });
   const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, bars10m, price, now, config });
   const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null, config });
@@ -185,14 +209,22 @@ function core(args) {
   if (isCall && entry.entryOk) reason = `Decision: ${d.direction} ${d.grade} path ${d.path} (${d.subtype.toLowerCase().replace(/_/g, " ")}), held ${d.heldCycles} cycles; entry OK`;
   else if (isCall) reason = `Entry checks: ${d.direction} ${d.grade} path ${d.path} held, entry not OK now: ${entry.blockers[0]?.text}${entry.blockers[0]?.rule ? ` (rule ${entry.blockers[0].rule})` : ""}`;
   else reason = `${d.part}: ${d.why}`;
-  const missing = [!engine22.available && "Engine 22 unavailable", !engine18.available && "Engine 18 unavailable"].filter(Boolean);
-  if (missing.length) reason += ` [price only: ${missing.join(", ")}]`;
+  if (r5) {
+    // R5: the reason says what Engine 3 looked at first (owner §11.4: "Submicro not read" instead of guessing).
+    const parts = [card?.read ? `Submicro ${card.wave} ${card.direction} ${card.status.toLowerCase()}${card.expectation.state === "CANCELLED" ? " (expectation cancelled)" : ""}` : "Submicro not read",
+      ...(fibSiren.text && ["SIREN", "WATCH"].includes(fibSiren.state) ? [fibSiren.text] : []),
+      ...(e18Read.liquidity?.read ? [] : ["Engine 18 not read"])];
+    reason += ` [${parts.join("; ")}]`;
+  } else {
+    const missing = [!engine22.available && "Engine 22 unavailable", !engine18.available && "Engine 18 unavailable"].filter(Boolean);
+    if (missing.length) reason += ` [price only: ${missing.join(", ")}]`;
+  }
   const warnings = [...(price === null ? ["NO_AS_OF_PRICE"] : []), ...(asOf.mismatch ? ["PRICE_FEED_MISMATCH"] : [])];
   // Not a v7 warning (scoring/health unchanged), but the Engine 6 v7 live gate blocks on it (Sentinel #546).
   const priceNotes = asOf.unchecked ? ["PRICE_FEED_UNCHECKED"] : [];
 
   const output = {
-    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, revision: ENGINE3_V7_REVISION, ...GUARANTEES, ok: true,
+    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, revision: r5 ? `${ENGINE3_V7_REVISION}+R5` : ENGINE3_V7_REVISION, ...GUARANTEES, ok: true,
     evaluatedAt: new Date(now).toISOString(),
     session: sessionLabel(now),
     // spec §5 record
@@ -242,8 +274,12 @@ function core(args) {
     entry: { blockers: entry.blockers, stop: entry.stop, stopRule: "STRATEGY1_0_25PCT_BEYOND_ZONE_EDGE", scoring: entry.scoring,
       ownerRuleEntry: entry.timing, ownerCaseStop: entry.timing?.ownerCaseStop ?? null, ownerCaseStopLabel: "OWNER_OPEN_INFORMATIONAL",
       room: entry.room, tooLate: entry.tooLate, trend: entry.trend, ema10: entry.ema10 },
-    engine22: { available: engine22.available, reason: engine22.reason, phase: engine22.phase, wave: engine22.wave, waveEnd: engine22.waveEnd, trendDirection: engine22.trendDirection ?? null, flags: engine22.flags ?? [], gradeOnly: true },
-    engine18: { available: engine18.available, reason: engine18.reason },
+    engine22: { available: engine22.available, reason: engine22.reason, phase: engine22.phase, wave: engine22.wave, waveEnd: engine22.waveEnd, trendDirection: engine22.trendDirection ?? null, flags: engine22.flags ?? [], gradeOnly: true,
+      ...(r5 ? { submicroCard: card } : {}) },
+    engine18: { available: engine18.available, reason: engine18.reason, ...(r5 ? { liquidity: e18Read.liquidity } : {}) },
+    // R5: what Engine 3 looked at, in the owner's read order (Trader View "What Engine 3 looked at").
+    ...(r5 ? { context: buildContextRecord({ now, card, location, liquidity: e18Read.liquidity, zoneView: zs.view, evidence, engine4: readEngine4Step({ args, now }),
+      confluence, siren: fibSiren, sirenSource: useConfluence ? "ENGINE3_V7_R5_CONFLUENCE" : "ENGINE22_C_TARGETS" }) } : {}),
     zoneLab: { e3: isCall && entry.entryOk ? d.direction : "NEUTRAL", direction: d.direction, grade: d.grade ?? null, entryOk: isCall && entry.entryOk, visitId: v.view.visitId,
       path: isCall ? d.path : null, pathMode: isCall ? d.mode ?? null : null, midlineTouch: isCall && d.subtype === "MIDLINE_HOLD" ? d.midlineTouch ?? null : null,
       fibSiren: fibSiren.state, watch: d.watch?.strength ?? null,

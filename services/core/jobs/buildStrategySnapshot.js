@@ -115,7 +115,7 @@ import {
 import { buildEngine4V2Shadow } from "../logic/engine4/v2/buildEngine4V2Shadow.js";
 import { loadEngine4V2ShadowState, saveEngine4V2ShadowState } from "../logic/engine4/v2/engine4V2ShadowStore.js";
 import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6/runEngine3ShadowCycle.js";
-import { runEngine3V7Cycle, engine3V7ShadowEnabled } from "../logic/engine3/v7/runEngine3V7.js";
+import { runEngine3V7Cycle, engine3V7ShadowEnabled, engine3V7ReadOrderEnabled } from "../logic/engine3/v7/runEngine3V7.js";
 import { zoneFeedEnabled, zoneFeedDir, readLatestZoneFeed, toZoneRead, finishZoneRead, readVisitMap, writeVisitMap } from "../logic/engine18/engine18ZoneRead.js";
 import { runEngine4V8Cycle, engine4V8Enabled } from "../logic/engine4/v8/runEngine4V8.js";
 import {
@@ -8998,10 +8998,12 @@ patchedConfluence.context.reaction.paperScalpReaction =
   // (engine18.zoneRead.v1). Read from the collector's file with a ~2 min staleness check (fails closed: health.ok=false).
   // Data only: Engine 3/4/6 decision code is unchanged. Flag ENGINE18_ZONE_FEED_ENABLED=YES (default OFF).
   let engine18ZoneReadDraft = null;
+  let engine18ZoneFeedFile = null; // R5: the same file read, handed to Engine 3 v7's read order (step 3)
   if (zoneFeedEnabled(process.env)) {
     try {
       const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
-      engine18ZoneReadDraft = toZoneRead(readLatestZoneFeed(zoneFeedDir(process.env)), { nowMs, price: Number.isFinite(Number(price)) ? Number(price) : null });
+      engine18ZoneFeedFile = readLatestZoneFeed(zoneFeedDir(process.env));
+      engine18ZoneReadDraft = toZoneRead(engine18ZoneFeedFile, { nowMs, price: Number.isFinite(Number(price)) ? Number(price) : null });
       patchedConfluence.context = patchedConfluence.context || {};
       patchedConfluence.context.liquidity = { ...(patchedConfluence.context.liquidity || {}), engine18ZoneRead: engine18ZoneReadDraft };
     } catch (err) {
@@ -9040,6 +9042,11 @@ patchedConfluence.context.reaction.paperScalpReaction =
           evaluationTimeMs,
           engine22WaveStrategy,
           engine18Record: null,
+          // R5 read order (owner §11), default OFF: ENGINE3_V7_READ_ORDER_ENABLED=yes. v7 then reads the Submicro card
+          // first (engine22WaveStrategy above = the object the dashboard card is drawn from) and Engine 18 liquidity
+          // from the zone-feed file read this cycle (fails closed when the feed is off, missing or stale).
+          r5Enabled: engine3V7ReadOrderEnabled(process.env),
+          engine18Feed: engine18ZoneFeedFile ? { asOfMs: engine18ZoneFeedFile.asOfMs, zoneRead: engine18ZoneReadDraft, negZones: engine18ZoneFeedFile.negZones ?? [] } : null,
         },
       });
       patchedConfluence.context.reaction.engine3V7 = engine3V7Run.output;
@@ -9063,6 +9070,7 @@ patchedConfluence.context.reaction.paperScalpReaction =
           bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
           bars10m: marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
           engine22WaveStrategy, // Submicro context only (owner rules), never the side
+          r5Enabled: engine3V7ReadOrderEnabled(process.env), // R5: publish the same Submicro card (context only)
           currentPrice: [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice]
             .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null,
           evaluationTimeMs,

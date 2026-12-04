@@ -7,6 +7,9 @@ Engine 6 PAPER permission via `logic/engine6/engine3V7LiveGate.js` (see `docs/en
 The record's `call` block (`candidateId`, `evidenceBarCloseAt`, `evidenceTf`, `publishedAt`) is frozen when a call is made; the switch uses it. State file `ENGINE3_V7_STATE_FILE`
 (default `/var/data/replay/engine3/engine3-v7-shadow-es.json`). No runtime import of v5/v6.
 
+**Read order (R5, owner §11, standing design):** before any part runs, v7 reads (1) the Engine 22 Submicro card, (2) Engine 26
+location, (3) Engine 18 liquidity, (4) price action, (5) Engine 4 v8 (record only), all through `context.js`. See "R5" below.
+
 Order each cycle (`runEngine3V7.js`): Location → Visit → Zone memory → Evidence → Decision → Entry checks.
 A later part can only stop or downgrade a call.
 
@@ -21,6 +24,10 @@ A later part can only stop or downgrade a call.
 | `midlineR4.js` | R4 owner midline rules: zone episode bars, held 10m midline break, midline owner, sweep -> midline hold, fib-band reclaim |
 | `decision.js` | Part 5: 2-cycle hold, cancels, fast flip, grade, Engine 22 context (interface), sirens |
 | `entryChecks.js` | Part 6: entryOk blockers, entry timing (rule 25), room, too late |
+| `context.js` | R5 read order: the ONLY file that reads other engines; publishes `context` |
+| `sourceEngine22.js` | Engine 22 readers: Submicro card (R5), legacy `normalizeEngine22Submicro` / `normalizeEngine22Fib` (moved unchanged) |
+| `sourceEngine18.js` | Engine 18 readers: liquidity at the midline / edges (R5), legacy `readEngine18Context` (moved unchanged) |
+| `confluence.js` | R5 generic level confluence (Submicro x zone x Engine 18) -> the siren when the C-target siren has no data |
 | `engine3V7Config.js` | every threshold, each labelled OWNER_LOCKED / PRE_REGISTERED / OWNER_OPEN |
 | `runEngine3V7.js` | orchestrator, spec §5 record + `reason`, store, health, kill switch |
 
@@ -39,7 +46,7 @@ A later part can only stop or downgrade a call.
 | 10 | Chop = NEUTRAL; midline chop (3+ 5m crosses beyond the band in 12 bars) = no new path, no entry (R2) | `evidence.js : chopOf, buildEvidence (midline.chop5m)`; `entryChecks.js : checkEntry (MIDLINE_CHOP_NO_ENTRY)` |
 | 11 | Paths A / B / C | `evidence.js : pathA, pathB, midlineHold, edgeRetest`; `decision.js : pick` |
 | 12 | Hold 2 cycles; reversals through NEUTRAL; a candidate that crosses the midline band against itself during the hold restarts (R2) | `decision.js : decide` (pending, CANDIDATE_CROSSED_MIDLINE_DURING_HOLD_RULE12) |
-| 13 | Engine 22 Submicro context: GRADE ONLY (R1; chop no longer reads it) | `decision.js : normalizeEngine22Submicro, gradeFor, watchOf` |
+| 13 | Engine 22 Submicro context: GRADE ONLY (R1; chop no longer reads it) | `sourceEngine22.js : normalizeEngine22Submicro`; `decision.js : gradeFor, watchOf` |
 | 14 | Conflict lowers the grade one step | `decision.js : gradeFor`, `finish` (`conflictAction`) |
 | 15 | Half-zone rule with a 10m midline close (wait 10 min) | `entryChecks.js : checkEntry` |
 | 16 | §2C no LONG into the top from below (mirror) | `entryChecks.js : checkEntry` |
@@ -228,7 +235,7 @@ counted the same move several times) and the v5 departure / travel lifecycle tha
 - Interpretations to confirm: "tested" = a DEFENDED midline test (a break-through is not a test); the 2nd seller candle
   of the A path is the existing rule 25 entry timing; GO still needs the rule 12 2-cycle hold.
 - Sentinel #536 fixes:
-  1. Publish time (no replay lookahead): `decision.js : normalizeEngine22Submicro` marks each wave end
+  1. Publish time (no replay lookahead): `sourceEngine22.js : normalizeEngine22Submicro` marks each wave end
      `publishTimeKnown` / `knownAtSource`. A wave end with no Engine 22 publish time (only "first seen by v7") is kept
      for display, flagged `WAVE_END_UNKNOWN_PUBLISH_TIME`, and never gives the A++ GO, the rule 13 raise, or a rule 17
      trend raise derived from it (`gradeFromWaveEnd: false`). Only a real publish / known-at time <= now does
@@ -274,3 +281,42 @@ R4 interpretations to confirm (Lead / owner):
   rule 12 hold. Grade A by default (A++ only through the existing Engine 22 raises).
 - Rule 4: the siren latch covers "is or was SIREN in this visit"; the floor is the latest SIREN band low - 3 pts.
 - Not done (Zone Lab fix (d)): rule 16 still blocks a §10 SHORT near the bottom edge it targets.
+
+## R5 (owner §11 "Submicro first", Dec 3 19:49 / 19:54 / 19:55 AZ; draft PR, switch default OFF)
+Switch: `config.r5.enabled` / `args.r5Enabled`; the snapshot sets it from `ENGINE3_V7_READ_ORDER_ENABLED` (yes/true/on/1).
+OFF = the R4 record byte for byte (main-vs-branch replay: 6,673 synthetic evaluations, output and state identical).
+1. **Read order** (`context.js : readEngine22Step, readEngine18Step, readEngine4Step, buildContextRecord`). Step 1 runs
+   first in `core`. Every source: `{ step, source, read, reasonIfNot, ageMs, data, text }`; missing / stale = "not read".
+   Published as `context` (read order, each source, the agreeing levels, `lookedAt` lines for the Trader View) plus
+   `engine22.submicroCard` and `engine18.liquidity`; the `reason` ends with `[Submicro ...; <siren text>; Engine 18 not read]`.
+2. **Submicro card** (`sourceEngine22.js : readSubmicroCard`): source = the object the dashboard card is drawn from
+   (`currentWavelength.ownerNov29LowerDegree.submicro`). Generic on wave label + direction (W2 / W4 / W3 / W5 / A / B / C).
+   Wave start = the end of its origin leg (owner bar time), else the card publish time; invalidation = hard limit / kill /
+   structural reference, checked on completed 10m closes since the wave start; Engine 22's own "count invalid / alternate
+   proposed" also cancels. Touch = card TOUCHED with a touch time <= now. Publish times only as Engine 22 wrote them
+   (the W1 points carry none today: published as null).
+3. **Engine 18 liquidity** (`sourceEngine18.js : readEngine18Liquidity`): the zone-feed file the snapshot reads each cycle
+   (`latest.json`; the collector now also keeps the Zone Watcher cards `negZones`: size class + edge votes). Same zone
+   (±0.5 pt), max `r5.engine18MaxAgeMs` (150 s) old, fails closed. The legacy rule 14 input (`engine18Record`) is unchanged
+   and still not wired: Engine 18 does not move the grade or the entry checks in R5 (framing only).
+4. **Generic confluence** (`confluence.js : levelList, buildConfluence, confluenceSiren`): see the file header. Tonight:
+   0.618 7,361.5 = zone top 7,364.25 (2 sources); 0.786 7,342.5 = midline 7,344.75 = Engine 18 BIG bids (3 sources).
+   The confluence siren replaces the C-target siren only when Engine 22 publishes no C targets (`normalizeEngine22Fib`
+   unavailable), so the W4 shape keeps its R4 behaviour. Its `reclaimLine` (the agreeing level's far side) generalises the
+   R4 rule 5 reclaim: at the top band it is the zone top (unchanged); at the midline it is the midline (a completed 5m bar
+   that trades into the band and closes back above the midline; failed on a 5m close back below it).
+5. **Grade:** one step up (rule 13/17 turn) while the confluence is SIREN now or latched this visit, only with the card's
+   publish time <= now (`r5.gradeNeedsPublishTime`); otherwise grade A at most from it. Engine 22 never calls.
+6. **Engine 4 v8** publishes the same card at `submicroContext.card` (switch ON only); its verdict does not read it.
+
+R5 interpretations to confirm (Lead / owner):
+- Engine 26 zone levels and Engine 18 levels sit at the same owner prices; they count as separate sources because Engine
+  18's vote is the independent part (size / defense). With `r5.confluenceRequireSubmicroLevel` (default ON) a zone +
+  Engine 18 agreement alone never turns the siren on; the Submicro card gives the side.
+- Engine 18 BIG = the zone's Zone Watcher size class, attached to the midline only (as the chart labels it).
+- Engine 18 FAILING / BROKEN at the active level cancels the expectation for the visit while it lasts (no move to the
+  next level).
+- A grade raise latched for the visit (cleared by the 10m kill or a 5m close beyond the band) also gives a SHORT in that
+  visit one step down (rule 17 disagree).
+- Known (not R5): on the midline fixture v7's path A SHORT evidence still conflicts for ~4 min after the midline reclaim
+  (NEUTRAL "LONG and SHORT evidence"); with the switch OFF that SHORT is published (20:12-20:14).

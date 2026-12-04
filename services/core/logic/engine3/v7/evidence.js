@@ -312,7 +312,10 @@ export function buildEvidence({
   if (!sirenCleared && fibSiren?.state === "SIREN" && (fibSiren.turnDirection === "LONG" || fibSiren.turnDirection === "SHORT") && Number.isFinite(fibSiren.band?.low) && Number.isFinite(fibSiren.band?.high)) {
     const same = frozenNext.siren?.turn === fibSiren.turnDirection;
     frozenNext.siren = { turn: fibSiren.turnDirection, low: fibSiren.band.low, high: fibSiren.band.high,
-      firstAtMs: same ? frozenNext.siren.firstAtMs : now, lastAtMs: now };
+      firstAtMs: same ? frozenNext.siren.firstAtMs : now, lastAtMs: now,
+      // R5 generic confluence: the line a reclaim must close back beyond (the agreeing level's far side). The
+      // C-target siren has none: its reclaim line stays the zone edge (R4 rule 5, unchanged).
+      ...(Number.isFinite(fibSiren.reclaimLine) ? { reclaimLine: fibSiren.reclaimLine } : {}) };
   }
   // R4 zone episode (completed bars; a late visit start still sees the sweep / break that began the story).
   const r4 = config.r4;
@@ -425,8 +428,11 @@ export function buildEvidence({
     const sr = frozenNext.siren;
     if (r4.fibBandReclaimEnabled && sr?.turn === dir) {
       const band = L ? { low: sr.low, high: sr.high } : { low: -sr.high, high: -sr.low };
-      const fr = fibReclaimLong({ v5: fb(v5), g: gv, band, sinceMs: sr.firstAtMs, price: Number.isFinite(price) ? (L ? price : -price) : null, config });
-      if (fr) candidates[dir].push(finalize(dir, fr, { fibBand: { low: sr.low, high: sr.high } }));
+      const line = Number.isFinite(sr.reclaimLine) ? sr.reclaimLine : null; // R5: reclaim the agreeing level itself
+      const edge = line === null || line === (L ? g.high : g.low);
+      const fr = fibReclaimLong({ v5: fb(v5), g: edge ? gv : { ...gv, high: L ? line : -line }, band, sinceMs: sr.firstAtMs, price: Number.isFinite(price) ? (L ? price : -price) : null, config });
+      if (fr) candidates[dir].push(finalize(dir, edge ? fr : { ...fr, level: line === g.midline ? "MIDLINE" : "BAND" },
+        { fibBand: { low: sr.low, high: sr.high }, ...(line !== null ? { reclaimLine: line } : {}) }));
     }
     const abBlocked = bl.chop || bl.twoSided || (bl.fastArrival && !bl.controlDeveloped);
     // Repeated-defense lookup for this side (from zone memory, rule 8).
