@@ -11,6 +11,8 @@ import path from "node:path";
 export const ZONE_FEED_DIR_DEFAULT = "/var/data/replay/engine18/zone-feed";
 export const LIQUIDITY_MAX_AGE_MS = 150000;
 const STRONG = new Set(["BIG", "HUGE"]);
+// Agreed with Engines 3 and 18 (Dec 3): any other vote value = "Engine 18 not read" for that level (fail closed).
+export const KNOWN_VOTES = new Set(["DEFENDED", "UNDEFENDED", "FAILING", "BROKEN", "ACCUMULATION"]);
 const LV = { MIDLINE: "MIDLINE", TOP: "UPPER_EDGE", BOTTOM: "LOWER_EDGE" };
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const up = (x) => (x == null ? null : String(x).toUpperCase());
@@ -42,17 +44,21 @@ export function readLiquidityContext({ feed = null, zone = null, price = null, m
     const levels = Object.entries(LV).map(([k, name]) => {
       const l = z.levels?.[k];
       if (!l || num(l.price) === null) return null;
+      const raw = up(l.vote) ?? null;
+      const known = raw !== null && KNOWN_VOTES.has(raw);
       return { level: name, price: num(l.price), sizeClass: up(l.sizeClass ?? l.liquidity?.sizeClass) ?? sizeClass,
-        defendingSide: up(l.e4?.defendingSide ?? l.defendingSide) ?? null, vote: up(l.vote ?? l.e4?.status) ?? null };
+        defendingSide: up(l.e4?.defendingSide ?? l.defendingSide) ?? null, vote: known ? raw : null,
+        engine18Read: known, voteRaw: raw, ...(raw !== null && !known ? { note: "Engine 18 not read (unknown vote)" } : {}) };
     }).filter(Boolean);
     const p = num(price);
     const cand = p === null ? [] : moveSide === "SELLERS" ? levels.filter((l) => l.price < p).sort((a, b) => b.price - a.price)
       : moveSide === "BUYERS" ? levels.filter((l) => l.price > p).sort((a, b) => a.price - b.price) : [];
     const ahead = cand[0] ?? null;
     const other = moveSide === "SELLERS" ? "BUYERS" : moveSide === "BUYERS" ? "SELLERS" : null;
-    const tough = Boolean(ahead && STRONG.has(ahead.sizeClass) && (ahead.defendingSide === null || ahead.defendingSide === other));
+    // "Hard to break" only for a BIG/HUGE level that Engine 18 votes DEFENDED and the other side defends.
+    const tough = Boolean(ahead && STRONG.has(ahead.sizeClass) && ahead.vote === "DEFENDED" && (ahead.defendingSide === null || ahead.defendingSide === other));
     const parts = [`zone ${sizeClass ?? "size unknown"}`];
-    if (ahead) parts.push(`next ${ahead.level.toLowerCase().replace("_", " ")} ${ahead.price}${ahead.sizeClass ? ` ${ahead.sizeClass}` : ""}${ahead.vote ? ` ${ahead.vote}` : ""}`);
+    if (ahead) parts.push(`next ${ahead.level.toLowerCase().replace("_", " ")} ${ahead.price}${ahead.sizeClass ? ` ${ahead.sizeClass}` : ""}${ahead.vote ? ` ${ahead.vote}` : ahead.voteRaw ? " (Engine 18 not read)" : ""}`);
     if (tough) parts.push(`hard for ${moveSide.toLowerCase()} to break`);
     return { available: true, reason: "ENGINE18_ZONE_FEED", sizeClass, levels, ahead, tough, summary: `Liquidity: ${parts.join(", ")}` };
   } catch {
