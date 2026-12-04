@@ -1,0 +1,18 @@
+name: Engine6 immediate shadow event tests
+on:
+  push:
+    branches:
+      - engine6-vnext-event-driven-shadow-582
+  workflow_dispatch:
+jobs:
+  test-engine6-event:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Confirm isolated shadow event implementation
+        run: node --test services/core/tests/engine6ImmediateShadow.test.js
