@@ -114,3 +114,19 @@ test('push skips replayed (stale) events older than 10 min', async ()=>{
   {type:'SIREN_GO_SHORT',eventId:'new',zoneId:'Z',level:'MIDLINE',price:1,barCloseMs:now-60e3}],{env,nowMs:now,log:()=>{},fetchImpl:async(u,o)=>{calls.push(o);return {ok:true}}});
  assert.equal(r.sent,1);assert.equal(calls.length,1);
 });
+
+test('inZone API: Engine 26 visitId from the visit map, sinceMs / limit (default 60, max 400), stale fails closed', async ()=>{
+ const {zoneFeedApi,inZoneApi,toZoneRead}=await import('../logic/engine18/engine18ZoneRead.js');
+ const T=Date.UTC(2026,11,4,3,0);const minutes=Array.from({length:450},(_,i)=>({t:T-(450-i)*60e3,tag:'NEUTRAL'}));
+ const file={asOfMs:T,contract:'ESZ6',zones:[{zoneId:'Z',zone:{low:7325.25,high:7364.25,midline:7344.75},visit:{id:'E18V:Z:1'},sizeClass:'BIG',
+  levels:{MIDLINE:{price:7344.75,vote:'FAILING',e3:{},e4:{status:'FAILING'},flow:[]},TOP:{price:7364.25,vote:'DEFENDED',e3:{},e4:{},flow:[]},BOTTOM:{price:7325.25,vote:null,e3:{},e4:{},flow:[]}},distancePts:0}],
+  events:[],inZone:{schema:'engine18.inZone.v1',version:1,zoneId:'Z',engine18VisitId:'E18V:Z:1',minutes,tests:[],counters:{}}};
+ const vm={Z:{visitId:'7325.25|7364.25|2026-12-04T02:35:00.000Z',e18VisitId:'E18V:Z:1'}};
+ const api=zoneFeedApi(file,{nowMs:T+30e3,visitMap:vm});
+ assert.equal(api.inZone.visitId,'7325.25|7364.25|2026-12-04T02:35:00.000Z');assert.equal(api.inZone.minutes.length,60);assert.equal(api.inZone.minutesTotal,undefined);
+ assert.equal(api.contract,'ESZ6');assert.equal(api.cards.find(c=>c.level==='MIDLINE').vote,'FAILING');assert.equal(api.cards[0].sizeClass,'BIG');
+ assert.equal(inZoneApi(file,{nowMs:T,limit:1000}).minutes.length,400);
+ assert.equal(inZoneApi(file,{nowMs:T,sinceMs:T-3*60e3,limit:400}).minutes.length,2);
+ assert.equal(inZoneApi(file,{nowMs:T+300e3}).health.ok,false);
+ const zr=toZoneRead(file,{nowMs:T+30e3,price:7347});assert.equal(zr.inZone.minutes.length,60);assert.equal(zr.sizeClass,'BIG');assert.equal(zr.votes.midline,'FAILING');
+});

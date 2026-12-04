@@ -38,7 +38,7 @@ export function zoneFeedFile(resp,{recordedAtMs=Date.now()}={}){
  const s=resp?.snapshot;const zf=s?.zoneFeed;
  if(!zf||zf.schema!=='engine18.zoneFeed.v1'||!Number.isFinite(zf.asOfMs))return null;
  return {schema:'engine18.zoneFeedFile.v1',asOfMs:zf.asOfMs,recordedAtMs,price:num(zf.price),contract:resp.health?.contract??null,
-  workerStatus:resp.status??null,zones:arr(zf.zones),events:arr(zf.events),seq:zf.seq??null,rules:zf.rules??null,
+  workerStatus:resp.status??null,zones:arr(zf.zones),events:arr(zf.events),seq:zf.seq??null,rules:zf.rules??null,inZone:zf.inZone??null,
   // R5 (Engine 3 read order): the Zone Watcher cards (size class + edge votes, the chart's "mid · BIG · UNDEFENDED"), slim.
   negZones:negZonesOf(s?.zones?.neg),
   guarantees:{confirmationOnly:true,noOrders:true,engine6KeepsPermission:true}};
@@ -137,6 +137,8 @@ export function toZoneRead(file,{nowMs=Date.now(),price=null,engine3Zone=null,ma
   engine18Visit:z.visit??null,visitId:null,visitIdSource:'PENDING_ENGINE3_V7',
   midline:lvl3(L.MIDLINE),edges:{top:lvl3(L.TOP),bottom:lvl3(L.BOTTOM)},
   nextLiquidityBeyond:z.nextLiquidityBeyond??null,siren,lastSiren:z.lastSiren??null,vote,
+  sizeClass:z.sizeClass??null,votes:{top:L.TOP?.vote??null,midline:L.MIDLINE?.vote??null,bottom:L.BOTTOM?.vote??null},
+  inZone:file.inZone&&file.inZone.zoneId===z.zoneId?inZoneApi(file,{nowMs,maxAgeMs}):null,
   restingSize:null};
 }
 
@@ -168,9 +170,23 @@ export function aPlusPlus(zr,{engine22WaveStrategy=null,nowMs=Date.now()}={}){
  return {ok:true,e22:{...e22,why:'GO_PLUS_SUBMICRO_WAVE_END_AT_ZONE'}};
 }
 
+// inZone (engine18.inZone.v1, Dec 3): the minute read for the zone visit in process. visitId = the Engine 26 visit id
+// shared by Engine 3 v7 / Engine 4 v8 (visit-map.json, written by the snapshot). Minutes since `sinceMs`, at most `limit`
+// (default 60, max 400); counters / tests / bars5 always cover the whole visit. Fails closed when stale.
+export const IN_ZONE_DEFAULT_LIMIT=60,IN_ZONE_MAX_LIMIT=400;
+export function inZoneApi(file,{nowMs=Date.now(),visitMap={},sinceMs=null,limit=IN_ZONE_DEFAULT_LIMIT,maxAgeMs=ZONE_FEED_MAX_AGE_MS}={}){
+ const iz=file?.inZone;if(!iz)return null;
+ const ageMs=nowMs-file.asOfMs;const health={ok:ageMs>=0&&ageMs<=maxAgeMs,ageMs,reason:ageMs<0?'FEED_IN_FUTURE':ageMs>maxAgeMs?'STALE':'OK'};
+ const m=visitMap[iz.zoneId];const visitId=m&&(m.e18VisitId==null||m.e18VisitId===iz.engine18VisitId)?m.visitId:null;
+ const lim=Math.min(Math.max(Number.isFinite(limit)?Math.floor(limit):IN_ZONE_DEFAULT_LIMIT,1),IN_ZONE_MAX_LIMIT);
+ const minutes=arr(iz.minutes).filter(x=>!Number.isFinite(sinceMs)||x.t>sinceMs).slice(-lim);
+ return {...iz,visitId,visitIdSource:visitId?'ENGINE26_VISIT_RULE_VIA_ENGINE4_V8':'PENDING_ENGINE26_VISIT',minutes,minutesReturned:minutes.length,
+  asOfMs:file.asOfMs,ageMs,health,version:iz.version??1};
+}
+
 // Engine 4: cards + events since seq. visitId from visit-map.json (written by the snapshot after Engine 3 v7).
 const LV4={MIDLINE:'MIDLINE',TOP:'UPPER_EDGE',BOTTOM:'LOWER_EDGE'};
-export function zoneFeedApi(file,{sinceSeq=null,nowMs=Date.now(),visitMap={},maxAgeMs=ZONE_FEED_MAX_AGE_MS}={}){
+export function zoneFeedApi(file,{sinceSeq=null,nowMs=Date.now(),visitMap={},maxAgeMs=ZONE_FEED_MAX_AGE_MS,sinceMs=null,limit=IN_ZONE_DEFAULT_LIMIT}={}){
  if(!file)return {schema:ZONE_FEED_API_SCHEMA,symbol:'ES',health:{ok:false,ageMs:null,reason:'NO_ZONE_FEED'},cards:[],events:[],seq:null,guarantees:{confirmationOnly:true}};
  const ageMs=nowMs-file.asOfMs;const health={ok:ageMs>=0&&ageMs<=maxAgeMs,ageMs,reason:ageMs<0?'FEED_IN_FUTURE':ageMs>maxAgeMs?'STALE':'OK'};
  const vid=(z)=>{const m=visitMap[z.zoneId];if(m&&(!z.visit||m.e18VisitId===z.visit.id||m.e18VisitId==null))return m.visitId;return null};
@@ -178,11 +194,12 @@ export function zoneFeedApi(file,{sinceSeq=null,nowMs=Date.now(),visitMap={},max
  for(const z of arr(file.zones)){if(!z.visit&&!(z.distancePts!=null&&z.distancePts<=30))continue;
   for(const k of ['TOP','MIDLINE','BOTTOM']){const l=z.levels?.[k];if(!l)continue;const fl=arr(l.flow);
    cards.push({zoneId:z.zoneId,visitId:vid(z),engine18VisitId:z.visit?.id??null,level:LV4[k],price:l.price,status:l.e4?.status??'UNTESTED',
-    defendingSide:l.e4?.defendingSide??'NONE',weakBreak:!!l.e4?.weakBreak,flow:fl,restingSize:null,
+    defendingSide:l.e4?.defendingSide??'NONE',weakBreak:!!l.e4?.weakBreak,flow:fl,restingSize:null,vote:l.vote??null,sizeClass:z.sizeClass??null,
     barCloseMs:l.e4?.barCloseMs??fl.at(-1)?.barCloseMs??null,asOfMs:file.asOfMs,health,guarantees:{confirmationOnly:true}})}}
  const since=Number.isFinite(sinceSeq)?sinceSeq:null;
  const events=arr(file.events).filter(e=>since==null||e.seq>since).map(e=>({...e,level:LV4[e.level]??e.level,
   visitId:vid(arr(file.zones).find(z=>z.zoneId===e.zoneId)||{zoneId:e.zoneId}),engine18VisitId:e.visitId??null}));
- return {schema:ZONE_FEED_API_SCHEMA,symbol:'ES',asOfMs:file.asOfMs,health,cards,events,seq:file.seq??null,
+ return {schema:ZONE_FEED_API_SCHEMA,symbol:'ES',asOfMs:file.asOfMs,health,cards,events,seq:file.seq??null,contract:file.contract??null,
+  inZone:inZoneApi(file,{nowMs,visitMap,sinceMs,limit,maxAgeMs}),
   levels:'UPPER_EDGE / MIDLINE / LOWER_EDGE',guarantees:{confirmationOnly:true,noOrders:true,engine6KeepsPermission:true}};
 }

@@ -28,7 +28,9 @@ export function makeEngine18LevelRecordRouter({getStatus=()=>null,env=process.en
    const q=req.query?.sinceSeq;const sinceSeq=q!=null&&q!==''?Number(q):null;
    if(sinceSeq!=null&&!Number.isFinite(sinceSeq))return res.status(400).json({error:'sinceSeq must be a number'});
    const dir=zoneFeedDir(env);
-   res.json(zoneFeedApi(readLatestZoneFeed(dir),{sinceSeq,nowMs:Date.now(),visitMap:readVisitMap(dir)}));
+   const sm=req.query?.sinceMs;const sinceMs=sm!=null&&sm!==''?Number(sm):null;if(sinceMs!=null&&!Number.isFinite(sinceMs))return res.status(400).json({error:'sinceMs must be a number'});
+   const lq=req.query?.limit;const limit=lq!=null&&lq!==''?Number(lq):undefined;if(limit!==undefined&&!Number.isFinite(limit))return res.status(400).json({error:'limit must be a number'});
+   res.json(zoneFeedApi(readLatestZoneFeed(dir),{sinceSeq,sinceMs,...(limit!==undefined?{limit}:{}),nowMs:Date.now(),visitMap:readVisitMap(dir)}));
   }catch(e){res.status(500).json({error:String(e?.message||e).slice(0,160)})}
  });
  // Confluence scorecard (Dec 3): GET /api/v1/engine18/confluence?days=14
