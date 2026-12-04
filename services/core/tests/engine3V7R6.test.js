@@ -100,6 +100,39 @@ test("R6 step 3: inZone first, zone card as the fallback; a fail-closed feed fai
   }
 });
 
+test("R6 Engine 18 votes: only DEFENDED / UNDEFENDED / FAILING / BROKEN / ACCUMULATION are read; anything else (e.g. DISTRIBUTION_RECLAIMED) = that level not read; big bids only BIG / HUGE + DEFENDED", () => {
+  const iz = readEngine18InZone({ engine18ZoneRead: Y.engine18ZoneRead(NOW, { mid: "DISTRIBUTION_RECLAIMED",
+    levels: [{ price: 7338.5, kind: "BUY_FLOOR", state: "DISTRIBUTION_RECLAIMED", label: "x" }, { price: 7347, kind: "POC", label: "POC 7347" }] }), g: G, now: NOW, barContract: "ESZ6" });
+  assert.equal(iz.read, true);
+  assert.equal(iz.data.votes.MIDLINE, "NOT_READ"); assert.equal(iz.data.rawVotes.MIDLINE, "DISTRIBUTION_RECLAIMED");
+  assert.match(iz.text, /midline not read \(vote DISTRIBUTION_RECLAIMED\)/);
+  assert.deepEqual(iz.data.levels.map((l) => l.kind), ["POC"], "unknown-vote level dropped; profile level (no vote) kept");
+  assert.equal(midlineDefenseRead({ side: "LONG", inZone: iz, evidence: { midline: {} } }).by.some((x) => /DEFENDED/.test(x)), false);
+  for (const v of ["DEFENDED", "UNDEFENDED", "FAILING", "BROKEN", "ACCUMULATION"]) {
+    assert.equal(readEngine18InZone({ engine18ZoneRead: Y.engine18ZoneRead(NOW, { mid: v }), g: G, now: NOW, barContract: "ESZ6" }).data.votes.MIDLINE, v);
+  }
+  // Zone card (R6): DISTRIBUTION_RECLAIMED midline = not read; BIG + UNDEFENDED is no longer "big bids"; HUGE + DEFENDED is.
+  const card = readSubmicroCard({ engine22WaveStrategy: X.submicroCard(), now: NOW, r6: true });
+  const step = (feed) => readEngine18Step({ args: { engine18Feed: feed, engine18ZoneRead: Y.engine18ZoneRead(NOW, { absent: true }), barContract: "ESZ6" }, g: G, now: NOW, r5: true, r6: true });
+  const odd = step(X.engine18Feed(NOW, { mid: "DISTRIBUTION_RECLAIMED" }));
+  assert.equal(odd.liquidity.data.levels.find((l) => l.level === "MIDLINE").state, "NOT_READ");
+  const lbl = (feed) => buildConfluence({ card, g: G, liquidity: step(feed).liquidity, inZone: { read: false }, price: 7343, bars10m: TOP_FAILED(), now: NOW }).levels.map((x) => x.label).join(" | ");
+  assert.doesNotMatch(lbl(X.engine18Feed(NOW, { mid: "UNDEFENDED" })), /big bids/);
+  assert.doesNotMatch(lbl(X.engine18Feed(NOW, { mid: "DISTRIBUTION_RECLAIMED" })), /Engine 18/);
+  assert.match(lbl(X.engine18Feed(NOW, { mid: "DEFENDED", sizeClass: "HUGE" })), /big bids \(Engine 18 HUGE, defended\)/);
+  // R5 (R6 off) reading unchanged: BIG + UNDEFENDED still counts there.
+  const r5 = readEngine18Step({ args: { engine18Feed: X.engine18Feed(NOW, { mid: "UNDEFENDED" }) }, g: G, now: NOW, r5: true, r6: false });
+  assert.match(buildConfluence({ card, g: G, liquidity: r5.liquidity, price: 7343, bars10m: TOP_FAILED(), now: NOW }).levels.map((x) => x.label).join(" | "), /big bids \(Engine 18 BIG, undefended\)/);
+});
+
+test("R6 one shared Submicro reader: readSubmicroCard is the stable export Engine 3 and Engine 4 v8 both use (same card object for the same input)", async () => {
+  const s22 = await import("../logic/engine3/v7/sourceEngine22.js");
+  assert.equal(s22.readEngine22SubmicroCard, s22.readSubmicroCard);
+  assert.equal(typeof s22.SUBMICRO_READER_CONTRACT, "string");
+  const e4 = fs.readFileSync(new URL("../logic/engine4/v8/runEngine4V8.js", import.meta.url), "utf8");
+  assert.match(e4, /import \{ readSubmicroCard \} from "\.\.\/\.\.\/engine3\/v7\/sourceEngine22\.js"/);
+});
+
 // ------------------------------------------------------------------ A. confluence (generic rule)
 test("R6 buy-floor confluence: Submicro 0.786 7,342.5 + midline 7,344.75 + Engine 18 buy floors 7,344.75 / 7,338.5 = one level, siren for the Submicro side; mirror; no card = no siren", () => {
   for (const mirror of [false, true]) {

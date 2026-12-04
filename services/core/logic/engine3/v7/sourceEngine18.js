@@ -50,7 +50,17 @@ export function defenseState(vote, warnings = [], e3State = null) {
   if (e === "DEFENDED") return "DEFENDED";
   return v || e ? (v || e) : "UNKNOWN";
 }
-export function readEngine18Liquidity({ engine18Feed = null, g = null, now = null, config = ENGINE3_V7_CONFIG } = {}) {
+// R6 strict vote (agreed Dec 3 21:47 AZ): only r6.engine18Votes are read (a DEFENDED vote with a DEFENSE_FAILING
+// warning reads FAILING, as before); anything else (e.g. "DISTRIBUTION_RECLAIMED", missing) = NOT_READ for that level.
+export function strictVote(vote, warnings = [], config = ENGINE3_V7_CONFIG) {
+  const v = String(vote ?? "").trim().toUpperCase();
+  if (!config.r6.engine18Votes.includes(v)) return "NOT_READ";
+  const w = (Array.isArray(warnings) ? warnings : []).map((x) => String(x).toUpperCase());
+  if (v === "DEFENDED" && w.some((x) => /BROKEN/.test(x))) return "BROKEN";
+  if (v === "DEFENDED" && w.some((x) => /FAILING/.test(x))) return "FAILING";
+  return v;
+}
+export function readEngine18Liquidity({ engine18Feed = null, g = null, now = null, config = ENGINE3_V7_CONFIG, r6 = false } = {}) {
   const notRead = (reason, ageMs = null) => ({ read: false, reasonIfNot: reason, ageMs, text: "Engine 18 not read" });
   try {
     if (!engine18Feed || typeof engine18Feed !== "object") return notRead("ENGINE18_ZONE_FEED_NOT_IN_PROCESS");
@@ -67,7 +77,7 @@ export function readEngine18Liquidity({ engine18Feed = null, g = null, now = nul
     if (!nz && !zr) return notRead("ZONE_NOT_IN_ENGINE18_FEED", ageMs);
     const lv = (key, edge, e3) => {
       const price = key === "MIDLINE" ? g.midline : key === "TOP" ? g.high : g.low;
-      const state = defenseState(edge?.vote, edge?.voteWarnings, e3?.state);
+      const state = r6 ? strictVote(edge?.vote, edge?.voteWarnings, config) : defenseState(edge?.vote, edge?.voteWarnings, e3?.state);
       return { level: key, price, sizeClass: key === "MIDLINE" ? nz?.sizeClass ?? null : null, state,
         vote: edge?.vote ?? null, warnings: Array.isArray(edge?.voteWarnings) ? edge.voteWarnings : [],
         defenseCount: num(e3?.defendedCount) ?? num(edge?.sweepsCounted), defender: e3?.defender ?? null,
@@ -152,12 +162,16 @@ export function readEngine18InZone({ engine18ZoneRead = null, engine18ZoneFeedAp
       holders[k] = h && typeof h === "object" ? { side: ["BUYERS", "SELLERS"].includes(h.side) ? h.side : "NONE", leader: h.leader ?? null,
         heldBuyers: num(h.heldBuyers) ?? 0, heldSellers: num(h.heldSellers) ?? 0, ofTests: num(h.ofTests) ?? 0, confidence: num(h.confidence) ?? 0, text: h.text ?? null } : null;
     }
-    const votes = Object.fromEntries(LV_KEYS.map((k) => [k, iz.votes?.[k] ?? null]));
+    // Strict votes: an unknown value is "not read" for that level (fail closed); the raw value is kept for display.
+    const votes = Object.fromEntries(LV_KEYS.map((k) => [k, strictVote(iz.votes?.[k], [], config)]));
+    const rawVotes = Object.fromEntries(LV_KEYS.map((k) => [k, iz.votes?.[k] ?? null]));
     // Sustained failing at the midline: the last N completed minutes all DEFENSE_FAILING at the MIDLINE.
     const lastN = minutes.slice(-c.sustainedFailingMinutes);
     const sustainedFailing = lastN.length === c.sustainedFailingMinutes && lastN.every((m) => m.tag === "DEFENSE_FAILING" && m.level === "MIDLINE");
     const buf = num(iz.bufferPts) ?? 0;
+    // A level with a vote outside r6.engine18Votes is not read (dropped); profile levels (POC / VAH / VAL) carry no vote.
     const levels = (Array.isArray(iz.levels) ? iz.levels : []).filter((l) => num(l?.price) !== null && l.price >= g.low - buf && l.price <= g.high + buf)
+      .filter((l) => l.state === null || l.state === undefined || strictVote(l.state, [], config) !== "NOT_READ")
       .map((l) => ({ price: Number(l.price), kind: String(l.kind ?? "LINE").toUpperCase(), label: l.label ?? `${String(l.kind ?? "level").replace(/_/g, " ")} ${l.price}`,
         heldCount: num(l.heldCount), state: l.state ? String(l.state).toUpperCase() : null, major: l.major === true }));
     const cn = iz.counters ?? {};
@@ -172,7 +186,7 @@ export function readEngine18InZone({ engine18ZoneRead = null, engine18ZoneFeedAp
     const data = {
       via, schema: IN_ZONE_SCHEMA, zoneId: iz.zoneId ?? null, visitId: iz.visitId ?? null, engine18VisitId: iz.engine18VisitId ?? null,
       lo: num(iz.lo), mid: num(iz.mid), hi: num(iz.hi), bufferPts: buf, approachSide: iz.approachSide ?? null, expectedDefender: iz.expectedDefender ?? null,
-      contract: normContract(iz.contract), sizeClass: iz.sizeClass ?? null, votes, holders, tag, alert, evidenceText,
+      contract: normContract(iz.contract), sizeClass: iz.sizeClass ?? null, votes, rawVotes, holders, tag, alert, evidenceText,
       counters: { minutes: nMin, defenseInProgress: num(cn.DEFENSE_IN_PROGRESS) ?? 0, defenseFailing: num(cn.DEFENSE_FAILING) ?? 0, neutral: num(cn.NEUTRAL) ?? 0,
         buyPct: num(cn.buyPct), maxSweepDepth: cn.maxSweepDepth ?? null },
       sweep: iz.sweep && typeof iz.sweep === "object" ? { level: iz.sweep.level ?? null, depthPts: num(iz.sweep.depthPts), defender: iz.sweep.defender ?? null, closedBack: iz.sweep.closedBack === true } : null,
@@ -185,7 +199,7 @@ export function readEngine18InZone({ engine18ZoneRead = null, engine18ZoneFeedAp
         .map((t) => ({ level: t.level, tf: t.tf, defender: t.defender, held: t.held === true, depthPts: num(t.depthPts), buyPct: num(t.buyPct), volPace: num(t.volPace), endMs: t.endMs })),
       asOfMs: num(iz.asOfMs),
     };
-    const text = `Engine 18 in zone: midline ${votes.MIDLINE ? lower(votes.MIDLINE) : "no vote"}${iz.sizeClass ? ` (${iz.sizeClass})` : ""}` +
+    const text = `Engine 18 in zone: midline ${votes.MIDLINE === "NOT_READ" ? `not read (vote ${rawVotes.MIDLINE ?? "missing"})` : lower(votes.MIDLINE)}${iz.sizeClass ? ` (${iz.sizeClass})` : ""}` +
       `${mh?.text ? `; ${mh.text}` : ""}${tag && tag.tag !== "NEUTRAL" ? `; ${tag.tag === "DEFENSE_IN_PROGRESS" ? "WATCH" : "AT RISK"}: ${lower(tag.tag).replace(/_/g, " ")} at ${lower(tag.level ?? "")}` : ""}` +
       `${evidenceText ? `; ${evidenceText}` : ""}${levels.length ? `; levels ${levels.map((l) => l.label).join(" / ")}` : ""}`;
     return { read: true, reasonIfNot: null, ageMs, data, text };

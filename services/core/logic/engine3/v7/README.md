@@ -343,7 +343,19 @@ OFF = the R5 record byte for byte (main-vs-branch replay, every R6 input present
    `printedAtUtc`, per level `touchedAtUtc`, `waveEnd { status, publishedAtUtc }`, `summary`, `expectedNext`. CANDIDATE =
    siren only (no raise); CONFIRMED with a publish time <= now = A++ eligible; an A++ from the confluence turn drops to A when
    the wave end was published after the call's evidence bar close. Missing times stay null.
-4. **Neutral visit** (`runEngine3V7.js : neutralVisitOf`): `confluence.context.visit = { visitId, zoneId, zoneLow, zoneHigh,
-   startedAt, bufferSide, source: "engine3.v7" }`, outside the v7 record (consumer guard unchanged in spirit).
+4. **Neutral visit** (`runEngine3V7.js : neutralVisitOf`): `confluence.context.visit = { engine26VisitId, visitId (same value),
+   zoneId, zoneLow, zoneHigh, startedAt, bufferSide, source: "engine3.v7" }`, outside the v7 record. Engine 18 and Engine 4 read
+   `engine26VisitId` (agreed with the Engine 4 Lead, Dec 3 21:47 AZ).
+5. **Strict Engine 18 votes** (`sourceEngine18.js : strictVote`, r6): only DEFENDED / UNDEFENDED / FAILING / BROKEN /
+   ACCUMULATION are read; anything else (e.g. DISTRIBUTION_RECLAIMED, missing) = that level NOT_READ (fail closed: neither
+   support nor cancel). Big bids / offers (the "hard to break" confluence) only for size class BIG / HUGE with a DEFENDED vote.
+6. **One shared Submicro reader**: `sourceEngine22.js : readEngine22SubmicroCard` (= `readSubmicroCard`, contract
+   `engine3.v7.submicroCard.v1`). Engine 4 v8 uses it for its R5 card; its `submicroContext` (`engine4/v8/context.js`) still
+   uses `normalizeEngine22Submicro` — the Engine 4 Lead switches it (Engine 3 does not edit Engine 4 files).
+Flag (no change): the pre-visit ATR14 baselines (`evidence.js : atrBefore`, frozen at the visit start) include the drop
+into the zone. Synthetic climax (calm 1m bars of 1 pt, then a 40-pt drop in 12 min): ATR1 1.00 -> 3.38. Thresholds
+for the whole visit scale with it: fast arrival net 6 -> 20.3 pts (bar 3 -> 10.1), chop max net 0.75 -> 2.54, exceptional
+run 3 -> 10.1, plus path A / B (ATR5) and rule 19 min run. 20-pt drop: ATR1 1.95 (net needed 11.7). Same inflation as
+Engine 4's 20-bar volume median. Zone memory uses session medians of range / volume (less sensitive).
 Open: rule 20 still cancels a call on a 5m close back across the midline (seen in the chop fixture 20:25); the §10 principle
 may want that to be a grade cut too — owner decision, not changed here.

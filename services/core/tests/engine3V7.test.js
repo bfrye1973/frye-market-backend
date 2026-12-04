@@ -776,7 +776,8 @@ test("R6 neutral visit: only the allow-listed neutral fields (no direction / gra
     visit: { active: true, visitId: "7325.25|7364.25|2026-12-04T02:35:00.000Z", startedAt: "2026-12-04T02:35:00.000Z", bufferSide: "ABOVE", approachSide: "ABOVE" } };
   const v = neutralVisitOf(rec);
   assert.deepEqual(Object.keys(v).sort(), [...NEUTRAL_VISIT_KEYS].sort());
-  assert.deepEqual(v, { visitId: rec.visit.visitId, zoneId: "Z1", zoneLow: 7325.25, zoneHigh: 7364.25, startedAt: rec.visit.startedAt, bufferSide: "ABOVE", source: "engine3.v7" });
+  assert.equal(v.engine26VisitId, v.visitId, "Engine 18 / Engine 4 read engine26VisitId; same value as visitId");
+  assert.deepEqual(v, { engine26VisitId: rec.visit.visitId, visitId: rec.visit.visitId, zoneId: "Z1", zoneLow: 7325.25, zoneHigh: 7364.25, startedAt: rec.visit.startedAt, bufferSide: "ABOVE", source: "engine3.v7" });
   assert.ok(!JSON.stringify(v).match(/LONG|SHORT|A\+\+|"yes"/));
   assert.equal(neutralVisitOf({ ...rec, visit: { ...rec.visit, active: false } }), null);
   assert.equal(neutralVisitOf(null), null);

@@ -270,6 +270,10 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     ownMidlineDefenseMinTests: 3,  // v7's own held midline tests (5m / 10m) for the call's side that count as "defended"
     chopDefendedGradeSteps: 1,     // midline chop while the midline is defended for the call: grade down this many steps
     shadowEventsMax: 20,           // Engine 18 shadow early events kept on the record
+    // Engine 18 vote values v7 accepts (agreed with Engine 4 Lead, Dec 3 21:47 AZ); anything else = that level not read.
+    engine18Votes: Object.freeze(["DEFENDED", "UNDEFENDED", "FAILING", "BROKEN", "ACCUMULATION"]),
+    // "Hard to break" / big bids-offers confluence: only these size classes AND a DEFENDED vote.
+    engine18BigSizeClasses: Object.freeze(["BIG", "HUGE"]),
   }),
 
   entry: Object.freeze({
@@ -445,6 +449,8 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "r6.ownMidlineDefenseMinTests": "PRE_REGISTERED",
   "r6.chopDefendedGradeSteps": "OWNER_LOCKED",
   "r6.shadowEventsMax": "PRE_REGISTERED",
+  "r6.engine18Votes": "OWNER_LOCKED",
+  "r6.engine18BigSizeClasses": "PRE_REGISTERED",
   "entry.halfZoneWaitMs": "OWNER_OPEN",
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",

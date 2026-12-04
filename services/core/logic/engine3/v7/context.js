@@ -41,7 +41,7 @@ export function readEngine22Step({ args = {}, now, seen = null, bars10m = [], co
 // size class). A feed that fails closed (stale, other contract, health) fails the card read too: same file.
 export function readEngine18Step({ args = {}, g = null, now, approachSide = "UNKNOWN", config = ENGINE3_V7_CONFIG, r5 = false, r6 = false } = {}) {
   const legacy = readEngine18Context({ engine18Record: args.engine18Record, g, now, approachSide, config });
-  let liquidity = r5 ? readEngine18Liquidity({ engine18Feed: args.engine18Feed ?? null, g, now, config }) : null;
+  let liquidity = r5 ? readEngine18Liquidity({ engine18Feed: args.engine18Feed ?? null, g, now, config, ...(r6 ? { r6: true } : {}) }) : null;
   if (!r6) return { legacy, liquidity };
   const inZone = readEngine18InZone({ engine18ZoneRead: args.engine18ZoneRead ?? null, engine18ZoneFeedApi: args.engine18ZoneFeedApi ?? null, g, now,
     barContract: args.barContract ?? null, config });
@@ -67,7 +67,7 @@ export function midlineDefenseRead({ side, inZone = null, liquidity = null, evid
     const mv = String(iz.votes?.MIDLINE ?? "").toUpperCase();
     const h = iz.holders?.MIDLINE;
     const defender = h?.side && h.side !== "NONE" ? h.side : iz.expectedDefender;
-    if (mv.startsWith("DEFENDED") && defender === who) by.push(`Engine 18 midline DEFENDED (${who.toLowerCase()})`);
+    if (mv === "DEFENDED" && defender === who) by.push(`Engine 18 midline DEFENDED (${who.toLowerCase()})`);
     if (h?.side === who) by.push(`Engine 18: ${h.text ?? `${who.toLowerCase()} hold the midline`}`);
     if (iz.midlineBroken) proof.push("Engine 18 midline BROKEN (held 10m close beyond the band)");
     if (iz.sustainedFailingAtMidline) proof.push(`Engine 18 defense failing at the midline ${config.r6.sustainedFailingMinutes} straight minutes`);

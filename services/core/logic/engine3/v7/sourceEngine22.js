@@ -278,3 +278,16 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     return notRead("SUBMICRO_CARD_READ_ERROR_IGNORED");
   }
 }
+
+// ---- SHARED READER (R6, agreed with the Engine 4 Lead, Dec 3 21:47 AZ) --------------------------------------------
+// ONE Submicro reader for every engine, so Engine 3 and Engine 4 can never disagree on the wave. Stable contract:
+//   readEngine22SubmicroCard({ engine22WaveStrategy, now, bars10m = [], r6 = false }) -> card
+//   card = { read, reasonIfNot, source, wave, direction, status, corrective, complete, origin, levels[], nextLevel,
+//            invalidation, expectedNext, expectedSide, expectation, publishedAt, publishTimeKnown, points, text,
+//            (r6) waveEnd, summary, engine22ExpectedNext }
+// Pure, never throws, no lookahead (a card / touch / wave end published after `now` is not seen). Same function as
+// readSubmicroCard (kept for existing callers). Engine 4 v8 already uses readSubmicroCard for its R5 card; its
+// submicroContext (logic/engine4/v8/context.js) still uses the older normalizeEngine22Submicro: the Engine 4 Lead
+// switches it to this reader (Engine 3 does not edit Engine 4 files).
+export const SUBMICRO_READER_CONTRACT = "engine3.v7.submicroCard.v1";
+export const readEngine22SubmicroCard = readSubmicroCard;

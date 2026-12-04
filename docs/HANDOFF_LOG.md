@@ -547,3 +547,18 @@ Newest at the bottom. One short entry per work session.
 - Not done: `.claude/agents/engine3-builder.md` / `engine3-zone-lab.md` "Read order" section (agent configuration: needs the
   owner's own OK; text is in ENGINE3.md §10). No env change, no merge.
 - Waits on: Sentinel on the exact SHA, Zone Lab replay of Dec 3 evening, owner OK (v7 is LIVE for PAPER).
+
+## 2026-12-03 — Engine 3 Builder: R6 (draft PRs, switch `ENGINE3_V7_R6_ENABLED` default OFF)
+- Backend #590 (`engine3-v7-r6-20261203`): Engine 18 inZone = read-order step 3 (zone card fallback, fails closed on stale /
+  other zone / other contract / health / schema; strict votes; big bids only BIG/HUGE + DEFENDED); inZone levels in the generic
+  confluence; 1m tag = WATCH / AT RISK evidence only; `engine18Shadow`; owner §10: midline chop while the midline is defended =
+  grade one step down + caution (failure proof keeps the block); Engine 22 waveEnd CANDIDATE / CONFIRMED + publish times;
+  neutral visit `confluence.context.visit` (engine26VisitId); shared Submicro reader export. Replay main vs branch (switch OFF,
+  every R6 input present): 4,276 evaluations identical. Fixed pre-existing failures: consumer guard (known gated readers),
+  open-trade Trader View assertion (#552 price).
+- Trader View backend PR (Submicro box = what v7 read, "What Engine 3 looked at"; fixes the "v7 live OFF" test after the
+  Engine 4 v8 card change). Frontend preview PR (synthetic `?mock=v7` only).
+- Flagged (no change): pre-visit ATR14 frozen at the visit start is inflated by a climax drop (1.00 -> 3.38 on a synthetic
+  40-pt drop); rule 20 still cancels on a 5m close back across the midline.
+- Waits on: Engine 4 Lead (switch Engine 4 `submicroContext` to `readEngine22SubmicroCard`), Sentinel on the exact SHAs, owner OK
+  for the switch and the frontend preview.

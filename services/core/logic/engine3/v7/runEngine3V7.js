@@ -47,11 +47,12 @@ export function engine3V7R6Enabled(env = process.env) {
 
 // R6 (Engine 18's request): the NEUTRAL visit id other engines may read without reading Engine 3's call.
 // Only these fields; never a direction, grade or entry. Published by the snapshot at confluence.context.visit.
-export const NEUTRAL_VISIT_KEYS = Object.freeze(["visitId", "zoneId", "zoneLow", "zoneHigh", "startedAt", "bufferSide", "source"]);
+// engine26VisitId = visitId (same value; Engine 18 and Engine 4 read confluence.context.visit.engine26VisitId).
+export const NEUTRAL_VISIT_KEYS = Object.freeze(["engine26VisitId", "visitId", "zoneId", "zoneLow", "zoneHigh", "startedAt", "bufferSide", "source"]);
 export function neutralVisitOf(output) {
   const v = output?.visit, z = output?.location?.zone;
   if (!v?.active || !v.visitId) return null;
-  return { visitId: v.visitId, zoneId: output.location?.zoneId ?? null, zoneLow: z?.low ?? null, zoneHigh: z?.high ?? null,
+  return { engine26VisitId: v.visitId, visitId: v.visitId, zoneId: output.location?.zoneId ?? null, zoneLow: z?.low ?? null, zoneHigh: z?.high ?? null,
     startedAt: v.startedAt ?? null, bufferSide: v.bufferSide ?? null, source: "engine3.v7" };
 }
 

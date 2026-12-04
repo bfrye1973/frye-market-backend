@@ -25,7 +25,6 @@
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 import { zoneBufferPoints } from "./zoneBuffer.js";
-import { defenseState } from "./sourceEngine18.js";
 
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const fmt = (x) => String(Math.round(x * 100) / 100);
@@ -42,7 +41,9 @@ export function levelList({ card = null, g = null, liquidity = null, inZone = nu
     out.push({ source: "ENGINE26_ZONE", price: g.low, label: "zone bottom", level: "BOTTOM" });
   }
   if (liquidity?.read) for (const l of liquidity.data?.levels ?? []) {
-    const big = l.sizeClass && config.r5.engine18BigSizeClasses.includes(String(l.sizeClass).toUpperCase());
+    // R6 (inZone passed): big bids / offers only for r6.engine18BigSizeClasses AND a DEFENDED vote; NOT_READ = skipped.
+    const big = l.sizeClass && (inZone ? config.r6.engine18BigSizeClasses.includes(String(l.sizeClass).toUpperCase()) && l.state === "DEFENDED"
+      : config.r5.engine18BigSizeClasses.includes(String(l.sizeClass).toUpperCase()));
     const cancel = config.r5.engine18CancelStates.includes(l.state);
     const word = side === "SHORT" ? "offers" : "bids";
     if (cancel) out.push({ source: "ENGINE18_LIQUIDITY", price: l.price, label: `Engine 18 ${l.level.toLowerCase()} ${l.state}`, level: l.level, state: l.state, cancels: true });
@@ -52,7 +53,7 @@ export function levelList({ card = null, g = null, liquidity = null, inZone = nu
   if (inZone?.read && g) {
     // The inZone votes are the same Engine 18 edge / midline votes as the zone card: FAILING / BROKEN cancels there.
     for (const [k, price] of [["TOP", g.high], ["MIDLINE", g.midline], ["BOTTOM", g.low]]) {
-      const st = defenseState(inZone.data?.votes?.[k]);
+      const st = inZone.data?.votes?.[k];
       if (config.r5.engine18CancelStates.includes(st)) out.push({ source: "ENGINE18_LIQUIDITY", price, label: `Engine 18 ${k.toLowerCase()} ${st}`, level: k, state: st, cancels: true });
     }
   }
