@@ -532,3 +532,9 @@ Newest at the bottom. One short entry per work session.
 - One-list standard, down impulses: each level = tick(low + length x ratio) directly (the mirror of the rounded up map was one tick off for some lengths). Tests for the W4 branch (retraceStandard, cConfirms only with the owner B, hard limit = W4 floor).
 - 22:44Z-23:19Z window: the (2) ABC kill rule (7318.00) watches bars from 22:44Z, so a break inside the window stays covered after 23:19Z (before: dropped at 23:19Z); test added. Earlier views unchanged.
 - FE: "Hard limit 7318.00" shown once in the (2) ABC group. Engine 3 untouched.
+
+### 2026-12-03 (evening) — Engine 18: confluence scorecard + alerts, Engine 22 alignment
+- Live: confluence scorecard (#570), owner cases (#572; Dec 3 7432.75 dead on), phone alert 🟣 approaching / reached for clusters ≥4 types incl. an owner SMZ zone (#574, #576), push only fresh sirens (#564), sirens only to phone (#565).
+- Worker: midline-rejection siren + zone exit + absorption wall (#560, #563); Engine 22 watched levels flip after 2 completed 5m full-body closes through (#575) — E22_MICRO_W2_B 7374.50 now SUPPORT.
+- Engine 22 (agreed): builds live-fibs endpoint (replaces engine22-live-fibs.json), midline-first rule, wave-end-likely flag. Engine 18 then switches source, stores wave context, sends ONE combined phone alert, feeds outcomes to the Engine 22 ledger.
+- Waiting on owner: chart preview for cluster bands + scorecard panel (later); 18D audit for wiring the Plan B book into the live worker; Dec 13 roll prep.
