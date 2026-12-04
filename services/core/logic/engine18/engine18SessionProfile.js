@@ -61,6 +61,16 @@ export function createSessionProfile(params={}){
   },
   sessionStart:()=>start,
   sessionStarts:()=>[...sessions.keys()].sort((a,b)=>a-b),
+  // Engine 1 zone history (Dec 4): raw bins inside [lo, hi] for the current session (sessions=1) or the last N,
+  // re-binned to stepPts. Exact trade bins plus approximate warm-start minutes (flagged by `approx`).
+  rangeBins({lo,hi,sessions:nSess=1,stepPts=1}={}){
+   if(!Number.isFinite(lo)||!Number.isFinite(hi)||hi<lo)return [];
+   const keys=[...sessions.keys()].sort((a,b)=>b-a).slice(0,Math.max(1,nSess));const m=new Map();
+   for(const k of keys)for(const [p,b] of sessions.get(k).bins){if(p<lo-1e-9||p>hi+1e-9)continue;
+    const q=Math.round(Math.floor(p/stepPts+1e-9)*stepPts*100)/100;const x=m.get(q)||{price:q,volume:0,buy:0,sell:0,approx:0};
+    x.volume+=b.volume;x.buy+=b.buy;x.sell+=b.sell;x.approx+=b.approx;m.set(q,x)}
+   return [...m.values()].sort((a,b)=>a.price-b.price);
+  },
   snapshot({contract=null,sessions:nSess=1}={}){
    const keys=[...sessions.keys()].sort((a,b)=>b-a).slice(0,Math.max(1,nSess));
    if(!keys.length)return null;

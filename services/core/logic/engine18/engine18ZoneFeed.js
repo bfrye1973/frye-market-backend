@@ -109,7 +109,7 @@ export function createZoneFeed({zones=[],params={}}={}){
    e3:{tests:[],held:{BUYERS:0,SELLERS:0},failCloseAtS:null,brokenAtS:null,lastStateS:null},
    e4:{status:'UNTESTED',barCloseS:null,touched:false,pendingDefense:null,weakBreak:false,flow:[],lastEvent:null},
    ep:null,lastEp:null});
-  return {z,width,buf,midBand:P.midBandPct*width,visit:null,lastOutside:null,lastOutside10:null,lastOutside10S:null,outsideCount:0,visitN:0,
+  return {z,width,buf,midBand:P.midBandPct*width,turns:[],visit:null,lastOutside:null,lastOutside10:null,lastOutside10S:null,outsideCount:0,visitN:0,
    levels:Object.fromEntries(LEVELS.map(k=>[k,lv(k)])),siren:null,sirenHistory:[]};
  }
  function emit(ev){
@@ -126,6 +126,25 @@ export function createZoneFeed({zones=[],params={}}={}){
  function slotRatio(b){const h=slotHist.get(slotOf(b))||[];const prior=h.filter(x=>x.session!==sessionKey).slice(-P.e4SlotSessions).map(x=>x.v);
   if(prior.length<P.e4SlotMinSessions)return {ratio:null,sessions:prior.length};const m=median(prior);return {ratio:m?b.v/m:null,sessions:prior.length}}
  function recordSlot(b){const k=slotOf(b);const h=slotHist.get(k)||[];h.push({session:sessionKey,v:b.v});if(h.length>12)h.shift();slotHist.set(k,h)}
+
+ // ---------- candle turns at the zone (closed 5m / 10m only; Engine 1 zone history, Dec 4) ----------
+ // WICK_REJECTION = a wick through a level (edge or midline) of >= max(1 pt, 25% of the bar range) and a close back on the
+ // other side; MIDLINE_TEST = the bar touches the midline +/-0.5 (held = close on the open's side or within 0.5);
+ // BODY_CLOSE_BEYOND_TOP / _BOTTOM = full body beyond the edge. Zones within +/-150 pts of the close only.
+ function recordTurns(b,tf){
+  for(const s of state.values()){const {z}=s;if(Math.abs(b.c-z.mid)>150)continue;
+   if(!(b.l<=z.hi+s.buf&&b.h>=z.lo-s.buf))continue;
+   const kinds=[];const rng=Math.max(b.h-b.l,0.25);const minW=Math.max(1,0.25*rng);
+   for(const [k,L] of [['TOP',z.hi],['MIDLINE',z.mid],['BOTTOM',z.lo]]){
+    if(b.h-L>=minW&&b.c<L&&Math.max(b.o,b.c)<=L+0.25)kinds.push({kind:'WICK_REJECTION',level:k,price:L,side:'ABOVE',wickPts:r2(b.h-Math.max(L,Math.max(b.o,b.c)))});
+    if(L-b.l>=minW&&b.c>L&&Math.min(b.o,b.c)>=L-0.25)kinds.push({kind:'WICK_REJECTION',level:k,price:L,side:'BELOW',wickPts:r2(Math.min(L,Math.min(b.o,b.c))-b.l)})}
+   if(b.l<=z.mid+0.5&&b.h>=z.mid-0.5){const def=b.o>=z.mid?'BUYERS':'SELLERS';kinds.push({kind:'MIDLINE_TEST',level:'MIDLINE',price:z.mid,defender:def,held:def==='BUYERS'?b.c>=z.mid-0.5:b.c<=z.mid+0.5})}
+   if(Math.min(b.o,b.c)>z.hi)kinds.push({kind:'BODY_CLOSE_BEYOND_TOP',level:'TOP',price:z.hi});
+   if(Math.max(b.o,b.c)<z.lo)kinds.push({kind:'BODY_CLOSE_BEYOND_BOTTOM',level:'BOTTOM',price:z.lo});
+   if(!kinds.length)continue;const tb=b.buy+b.sell;
+   s.turns.push({tf,startMs:b.startS*1000,closeMs:b.closeS*1000,o:b.o,h:b.h,l:b.l,c:b.c,vol:b.v,buyPct:tb?Math.round(b.buy/tb*100):null,kinds});
+   if(s.turns.length>80)s.turns.shift()}
+ }
 
  // ---------- in-zone minute read (engine18.inZone.v1) ----------
  function atr1(){const xs=a1.slice(-(IZ.atrBars+1));if(xs.length<2)return null;let s=0;for(let i=1;i<xs.length;i++){const p=xs[i-1].c,x=xs[i];s+=Math.max(x.h-x.l,Math.abs(x.h-p),Math.abs(x.l-p))}return s/(xs.length-1)}
@@ -211,7 +230,7 @@ export function createZoneFeed({zones=[],params={}}={}){
 
  // ---------- per completed 5m bar: e4 statuses, edge acceptance, siren FORMING ----------
  function on5m(b){
-  recordSlot(b);
+  recordSlot(b);recordTurns(b,'5m');
   {const r=pace5.rate({t:b.startS,v:b.v});pace5.add({t:b.startS,v:b.v});for(const s of state.values())s.visit?.read?.onBar(b,'5m',r)}
   const md=med5Incl(b),atr=atr5(b),sr=slotRatio(b);
   const prev=a5.bars().filter(x=>x.closeS<b.closeS).at(-1);
@@ -326,7 +345,7 @@ export function createZoneFeed({zones=[],params={}}={}){
 
  // ---------- per completed 10m bar: e3 tests / bias / flip; siren GO ----------
  function on10m(b){
-  const md=med10Prior(b);
+  const md=med10Prior(b);recordTurns(b,'10m');
   for(const s of state.values()){s.visit?.read?.onBar(b,'10m',null);
    const {z}=s;if(b.c>z.hi+s.buf){s.lastOutside10='ABOVE';s.lastOutside10S=b.closeS}else if(b.c<z.lo-s.buf){s.lastOutside10='BELOW';s.lastOutside10S=b.closeS}}
   for(const s of state.values()){
@@ -423,7 +442,7 @@ export function createZoneFeed({zones=[],params={}}={}){
       restingSize:null}};
     const above=lines.filter(x=>x.price>z.hi).sort((a,b)=>a.price-b.price)[0];
     const below=lines.filter(x=>x.price<z.lo).sort((a,b)=>b.price-a.price)[0];
-    zones.push({zoneId:z.id,zone:{id:z.id,low:z.lo,high:z.hi,midline:z.mid},
+    zones.push({zoneId:z.id,zone:{id:z.id,low:z.lo,high:z.hi,midline:z.mid},bufferPts:r2(s.buf),turns:s.turns.slice(-30),
      visit:s.visit?{id:s.visit.id,number:s.visit.number,startedAtMs:s.visit.startS*1000,approachSide:s.visit.approachSide}:null,
      levels:Object.fromEntries(LEVELS.map(k=>[k,lvOut(k)])),
      nextLiquidityBeyond:{above:above?{price:above.price,label:above.label??null}:null,below:below?{price:below.price,label:below.label??null}:null},

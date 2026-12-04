@@ -30,6 +30,26 @@ import {createZoneWatcher,zoneRecordRows} from './engine18ZoneWatcher.js';
 //   the next 10m close); a 5m full-body close through the midline alone = FAILING. Edges keep the 5m full-body rule.
 // - zones[].sizeClass and zones[].levels.<K>.vote for Engine 4; inZone gets contract, size class, votes and the
 //   liquidity-map levels inside the zone + buffer (the same objects the chart labels, e.g. "7,338.5 · BUY FLOOR · held 10x").
+// Engine 1 zone history (Dec 4): in-zone volume profile for each owner NEG zone within +/-150 pts of price,
+// current session, 1-pt bins over zone +/- buffer (max(15% width, 2)). POC in the zone; edge drop-off = the first price
+// from the in-zone POC toward each edge where volume falls below 30% of the POC's (the profile "falls off").
+export function zoneProfiles({zones,sp,price,contract=null,windowPts=150,dropFrac=0.3}){
+ const out=[];if(!sp||!Number.isFinite(price))return out;
+ for(const c of zones?.neg||[]){const lo=c.low??c.lo,hi=c.high??c.hi;if(!Number.isFinite(lo)||!Number.isFinite(hi))continue;
+  const mid=Math.round((lo+hi)/2*100)/100;if(Math.abs(mid-price)>windowPts)continue;
+  const buf=Math.max(0.15*(hi-lo),2);const bins=sp.rangeBins({lo:lo-buf,hi:hi+buf,sessions:1,stepPts:1});
+  const inZ=bins.filter(b=>b.price>=lo-1e-9&&b.price<=hi+1e-9);const tot=inZ.reduce((a,b)=>a+b.volume,0);
+  let poc=null;for(const b of inZ)if(!poc||b.volume>poc.volume)poc=b;
+  const drop=dir=>{if(!poc)return null;const xs=inZ.filter(b=>dir>0?b.price>poc.price:b.price<poc.price).sort((a,b)=>dir>0?a.price-b.price:b.price-a.price);
+   const f=xs.find(b=>b.volume<dropFrac*poc.volume);return f?f.price:null};
+  const buy=inZ.reduce((a,b)=>a+b.buy,0),sell=inZ.reduce((a,b)=>a+b.sell,0),approx=inZ.reduce((a,b)=>a+b.approx,0);
+  out.push({zoneId:c.id,lo,hi,mid,bufferPts:Math.round(buf*100)/100,contract,session:'current',stepPts:1,
+   bins:bins.map(b=>({p:b.price,v:Math.round(b.volume),b:Math.round(b.buy),s:Math.round(b.sell)})),
+   totalVol:Math.round(tot),buyPct:buy+sell?Math.round(buy/(buy+sell)*100):null,approxShare:tot?Math.round(approx/tot*100)/100:null,
+   poc:poc?poc.price:null,pocVsMidPts:poc?Math.round((poc.price-mid)*100)/100:null,dropOff:{top:drop(1),bottom:drop(-1)}})}
+ return out;
+}
+
 export function enrichZoneFeed({zoneFeed,zones,lines=[],majorLevels=null,profile=null,contract=null,price=null}){
  const cards=new Map((zones?.neg||[]).map(c=>[c.id,c]));
  const map={MIDLINE:'mid',TOP:'high',BOTTOM:'low'};
@@ -363,6 +383,7 @@ export function createLiveWorker(params={}){
     majorLevels={...rk.majors,ranked:rk.ranked}}catch(e){majorLevels={error:String(e?.message||e).slice(0,160)}}
    // Engine 3 / Engine 4 alignment (Dec 3): one meaning of BROKEN, size class + votes in the feed, inZone context.
    if(zoneFeed){try{enrichZoneFeed({zoneFeed,zones,lines:linesOut||[],majorLevels,profile,contract:params.contract??null,price:s.price})}catch(e){zoneFeed.enrichError=String(e?.message||e).slice(0,160)}}
+   if(zoneFeed){try{zoneFeed.zoneProfiles=zoneProfiles({zones,sp,price:s.price,contract:params.contract??null})}catch(e){zoneFeed.zoneProfilesError=String(e?.message||e).slice(0,160)}}
    return {...s,lines:linesOut,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
     ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},
   // Owner zones file changed (owner's current file on main): rebuild the core with the new zones and replay
