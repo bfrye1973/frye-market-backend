@@ -139,17 +139,31 @@ export function checkEntry({
 
   // R2 rule 10 midline chop: two-way trade at the midline (5m closes crossing beyond the hold band 3+ times in
   // 12 bars) gives no entry; a call held from before keeps its direction (rule 20 decides when it ends).
-  // R6 (owner §10 core principle, OWNER-LOCKED): chop on smaller bars can LOWER THE GRADE, never overrule a defended
-  // midline. With `midlineDefense` (R6 only) defended for the call's side and no failure proof, the chop is a caution
-  // and the grade goes down r6.chopDefendedGradeSteps (runEngine3V7); real failure proof keeps the block.
+  // R6 (owner §10 core principle; Sentinel #590), `midlineDefense` given only with R6 on, r6.chopMode:
+  //   A (default) = the R2 rule above, unchanged; B = chop is a caution + grade down while the midline is independently
+  //   defended; C = after the chop, entry once ONE completed 10m close is beyond the midline hold band in the call's
+  //   direction since the last 5m cross against it, with >= 2 independent sources agreeing (grade down). B and C keep
+  //   the block on failure proof, when Engine 18 is not read, or when Engine 18 shows the other side holding.
   const cautions = [];
   let gradeStepsDown = 0;
   if (midline?.chop5m) {
-    const md = midlineDefense;
-    if (md && md.side === D && md.defended && !md.failureProof.length) {
-      cautions.push({ code: "MIDLINE_CHOP_CAUTION_MIDLINE_DEFENDED", rule: 10, text: `two-way trade at the midline (${midline.crosses5m} 5m crosses beyond the hold band) while the midline is defended (${md.by[0]}): grade lowered` });
+    const md = midlineDefense, mode = config.r6.chopMode;
+    const base = `two-way trade at the midline (${midline.crosses5m} 5m crosses beyond the hold band)`;
+    const stop = md?.failureProof?.length ? `; defense failed: ${md.failureProof[0]}` : md?.against?.length ? `; ${md.against[0]}` : "";
+    let ok = null;
+    if (md && md.side === D && !md.failureProof.length && !md.against.length && (mode === "B" || mode === "C")) {
+      if (mode === "B" && md.defended) ok = `while the midline is defended (${md.by[0]})`;
+      if (mode === "C" && md.agreeing.length >= 2) {
+        const hb = config.zoneState.midlineHoldBandPts, mid = g.midline, beyondAgainst = (b) => (S ? b.close > mid + hb : b.close < mid - hb);
+        const lastCross = bars5m.filter((b) => b.closeTimeMs <= now && b.startMs >= visit.startedAtMs && beyondAgainst(b)).at(-1);
+        const conf = lastCross ? bars10m.find((b) => b.closeTimeMs <= now && b.startMs >= lastCross.closeTimeMs && (S ? b.close < mid - hb : b.close > mid + hb)) : null;
+        if (conf) ok = `after a completed 10m close beyond the midline band (${new Date(conf.closeTimeMs).toISOString().slice(11, 16)}Z) with ${md.agreeing.length} sources agreeing`;
+      }
+    }
+    if (ok) {
+      cautions.push({ code: `MIDLINE_CHOP_CAUTION_MODE_${mode}`, rule: 10, text: `${base} ${ok}: grade lowered` });
       gradeStepsDown = config.r6.chopDefendedGradeSteps;
-    } else block("MIDLINE_CHOP_NO_ENTRY", 10, `two-way trade at the midline (${midline.crosses5m} 5m crosses beyond the hold band)${md?.failureProof?.length ? `; defense failed: ${md.failureProof[0]}` : ""}`);
+    } else block("MIDLINE_CHOP_NO_ENTRY", 10, `${base}${md ? stop : ""}`);
   }
   // Rule 15 half-zone.
   if (p !== null && !decision.fastFlip && (S ? p > mid : p < mid)) {

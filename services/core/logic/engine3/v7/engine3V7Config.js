@@ -266,6 +266,11 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     levelKindsShort: Object.freeze(["SELL_WALL", "POC", "VAH", "VAL"]),
     levelCancelStates: Object.freeze(["FAILING", "BROKEN"]), // a liquidity level in these states cancels the expectation there
     clusterAroundSubmicroLevel: true, // a cluster also takes levels within the zone buffer of its Submicro level
+    // Midline chop vs a defended midline (Sentinel #590): "A" = today's rule (chop blocks entry until the held-break reset /
+    // the crosses age out); "B" = chop lowers the grade one step while the midline is independently defended; "C" = after
+    // the chop, entry once ONE completed 10m close is beyond the midline hold band in the call's direction since the last
+    // cross, with >= 2 independent sources agreeing (grade one step down). Every mode keeps the block on failure proof.
+    chopMode: "A",
     sustainedFailingMinutes: 2,    // DEFENSE_FAILING at the midline on this many straight completed 1m bars = failure proof
     ownMidlineDefenseMinTests: 3,  // v7's own held midline tests (5m / 10m) for the call's side that count as "defended"
     chopDefendedGradeSteps: 1,     // midline chop while the midline is defended for the call: grade down this many steps
@@ -445,6 +450,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "r6.levelKindsShort": "PRE_REGISTERED",
   "r6.levelCancelStates": "OWNER_LOCKED",
   "r6.clusterAroundSubmicroLevel": "PRE_REGISTERED",
+  "r6.chopMode": "OWNER_OPEN",
   "r6.sustainedFailingMinutes": "PRE_REGISTERED",
   "r6.ownMidlineDefenseMinTests": "PRE_REGISTERED",
   "r6.chopDefendedGradeSteps": "OWNER_LOCKED",

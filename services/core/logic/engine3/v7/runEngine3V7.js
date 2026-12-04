@@ -161,6 +161,24 @@ function sessionLabel(now) {
   return m >= 390 && m < 510 ? "OPEN" : m >= 510 && m < 840 ? "MIDDAY" : "OVERNIGHT";
 }
 
+// R6 grade adjustments (only lower). An A++ from the Engine 22 confluence turn needs a known confirming (evidence) bar
+// close and, when Engine 22 published a wave end, its publish time <= that close (Sentinel #590: unknown time = no A++).
+// Midline chop allowed by r6.chopMode B / C: grade down gradeStepsDown.
+const GRADE_STEPS = ["B", "A", "A++"];
+export function r6GradeAdjust({ grade, fibTurn = false, waveEnd = null, callEvidenceCloseMs = null, gradeStepsDown = 0 } = {}) {
+  const down = (gr, k) => (GRADE_STEPS.includes(gr) ? GRADE_STEPS[Math.max(0, GRADE_STEPS.indexOf(gr) - k)] : gr);
+  const notes = [];
+  let g = grade;
+  const weMs = Date.parse(waveEnd?.publishedAt ?? "");
+  if (g === "A++" && fibTurn && !Number.isFinite(callEvidenceCloseMs)) {
+    g = down(g, 1); notes.push("confirming bar time unknown: no A++ from the Engine 22 turn, grade lowered");
+  } else if (g === "A++" && fibTurn && waveEnd?.aPlusPlusEligible && weMs > callEvidenceCloseMs) {
+    g = down(g, 1); notes.push("Engine 22 wave end published after the confirming bar: no A++ from it, grade lowered");
+  }
+  if (gradeStepsDown) { const g0 = g; g = down(g, gradeStepsDown); notes.push(`midline chop allowed (r6.chopMode): grade ${g0} -> ${g} (caution, not a block)`); }
+  return { grade: g, notes };
+}
+
 // ---- one pure evaluation ---------------------------------------------------
 function core(args) {
   const config = args.config ?? ENGINE3_V7_CONFIG;
@@ -217,7 +235,7 @@ function core(args) {
   const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, fibSiren, config });
   const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, bars10m, price, now, config });
   // R6: who defends the midline for the call's side (read order steps 3 + 4); chop then lowers the grade instead of blocking.
-  const midDefense = r6 ? midlineDefenseRead({ side: d.direction, inZone: e18Read.inZone, liquidity: e18Read.liquidity, evidence, zoneView: zs.view, config }) : null;
+  const midDefense = r6 ? midlineDefenseRead({ side: d.direction, inZone: e18Read.inZone, liquidity: e18Read.liquidity, evidence, zoneView: zs.view, card, config }) : null;
   const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null,
     ...(r6 ? { midlineDefense: midDefense } : {}), config });
   // A forming 1m bar is observation only (rule 18); never evidence.
@@ -230,16 +248,9 @@ function core(args) {
   // never overrules a defended midline); an A++ from the confluence turn needs the Engine 22 wave end published by the
   // call's confirming (evidence) bar close.
   let grade = d.grade ?? "none";
-  const r6Notes = [];
-  if (r6 && isCall) {
-    const STEPS = ["B", "A", "A++"];
-    const down = (gr, k) => (STEPS.includes(gr) ? STEPS[Math.max(0, STEPS.indexOf(gr) - k)] : gr);
-    const we = card?.waveEnd, weMs = Date.parse(we?.publishedAt ?? "");
-    if (grade === "A++" && e22Grade.fibTurn && we?.aPlusPlusEligible && Number.isFinite(d.callEvidenceCloseMs) && weMs > d.callEvidenceCloseMs) {
-      grade = down(grade, 1); r6Notes.push("Engine 22 wave end published after the confirming bar: no A++ from it, grade lowered");
-    }
-    if (entry.gradeStepsDown) { const g0 = grade; grade = down(grade, entry.gradeStepsDown); r6Notes.push(`midline chop while the midline is defended: grade ${g0} -> ${grade} (caution, not a block)`); }
-  }
+  let r6Notes = [];
+  if (r6 && isCall) ({ grade, notes: r6Notes } = r6GradeAdjust({ grade, fibTurn: Boolean(e22Grade.fibTurn), waveEnd: card?.waveEnd ?? null,
+    callEvidenceCloseMs: d.callEvidenceCloseMs, gradeStepsDown: entry.gradeStepsDown ?? 0 }));
   let reason;
   if (isCall && entry.entryOk) reason = `Decision: ${d.direction} ${grade} path ${d.path} (${d.subtype.toLowerCase().replace(/_/g, " ")}), held ${d.heldCycles} cycles; entry OK${entry.cautions?.length ? ` (caution: ${entry.cautions[0].text})` : ""}`;
   else if (isCall) reason = `Entry checks: ${d.direction} ${grade} path ${d.path} held, entry not OK now: ${entry.blockers[0]?.text}${entry.blockers[0]?.rule ? ` (rule ${entry.blockers[0].rule})` : ""}`;
@@ -447,7 +458,10 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
   const base = output && typeof output === "object" ? output : emptyRecord(null, "V7_ERROR_CAUGHT", "no output");
   const zoneLab = !health.ok ? { ...(base.zoneLab ?? {}), scoreable: false, unscoreableReason: "V7_HEALTH_NOT_OK" } : base.zoneLab;
   const out = { ...base, zoneLab, health };
-  return { output: out, health, ...(args?.r6Enabled === true ? { neutralVisit: neutralVisitOf(out) } : {}) };
+  // Published only when R5 and R6 are both on (Sentinel #590).
+  let r6on = false;
+  try { r6on = r6Enabled(args || {}, args?.config ?? ENGINE3_V7_CONFIG); } catch { r6on = false; }
+  return { output: out, health, ...(r6on ? { neutralVisit: neutralVisitOf(out) } : {}) };
 }
 
 export default runEngine3V7Cycle;

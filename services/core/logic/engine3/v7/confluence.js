@@ -63,7 +63,12 @@ export function levelList({ card = null, g = null, liquidity = null, inZone = nu
       if (num(l.price) === null) continue;
       const cancel = l.state && config.r6.levelCancelStates.includes(l.state);
       if (cancel) out.push({ source: "ENGINE18_LIQUIDITY", price: l.price, label: `Engine 18 ${l.label} ${l.state}`, kind: l.kind, state: l.state, cancels: true });
-      else if (kinds.includes(l.kind)) out.push({ source: "ENGINE18_LIQUIDITY", price: l.price, label: `${l.label} (Engine 18)`, kind: l.kind, heldCount: l.heldCount ?? null });
+      // Sentinel #590: only a DEFENDED (or held, no vote) Engine 18 level counts as an agreeing source; a POC / VAH / VAL
+      // with no vote or an UNDEFENDED / ACCUMULATION floor is shown in the cluster, never counted.
+      else if (kinds.includes(l.kind)) {
+        const counts = l.state === "DEFENDED" || ((l.state === null || l.state === undefined) && (l.heldCount ?? 0) >= 1);
+        out.push({ source: "ENGINE18_LIQUIDITY", price: l.price, label: `${l.label} (Engine 18${counts ? "" : ", shown, not counted"})`, kind: l.kind, heldCount: l.heldCount ?? null, ...(counts ? {} : { displayOnly: true }) });
+      }
     }
   }
   return out;
@@ -96,7 +101,7 @@ export function buildConfluence({ card = null, g = null, liquidity = null, inZon
       if (aroundSub) for (const sub of members.filter((x) => x.source === "ENGINE22_SUBMICRO")) {
         for (const x of ordered) if (!used.has(x) && Math.abs(x.price - sub.price) <= buffer + 1e-9 && (L ? x.price <= seed.price + 1e-9 : x.price >= seed.price - 1e-9)) { used.add(x); members.push(x); }
       }
-      const sources = [...new Set(members.map((x) => x.source))].sort((a, b) => SRC_ORDER.indexOf(a) - SRC_ORDER.indexOf(b));
+      const sources = [...new Set(members.filter((x) => !x.displayOnly).map((x) => x.source))].sort((a, b) => SRC_ORDER.indexOf(a) - SRC_ORDER.indexOf(b));
       const low = Math.min(...members.map((x) => x.price)), high = Math.max(...members.map((x) => x.price));
       const qualifies = sources.length >= c.confluenceMinSources && (!c.confluenceRequireSubmicroLevel || sources.includes("ENGINE22_SUBMICRO"));
       clusters.push({ low, high, sources, agreeing: sources.length, qualifies,

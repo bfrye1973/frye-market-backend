@@ -9,7 +9,7 @@ import * as F from "./engine3V7.fixtures.js";
 import * as X from "./engine3V7R5.fixtures.js";
 import * as Y from "./engine3V7R6.fixtures.js";
 import { ENGINE3_V7_CONFIG as C } from "../logic/engine3/v7/engine3V7Config.js";
-import { buildEngine3V7, engine3V7R6Enabled, runEngine3V7Cycle } from "../logic/engine3/v7/runEngine3V7.js";
+import { buildEngine3V7, engine3V7R6Enabled, runEngine3V7Cycle, r6GradeAdjust } from "../logic/engine3/v7/runEngine3V7.js";
 import { readEngine18InZone } from "../logic/engine3/v7/sourceEngine18.js";
 import { readSubmicroCard } from "../logic/engine3/v7/sourceEngine22.js";
 import { readEngine18Step, midlineDefenseRead, r6Enabled } from "../logic/engine3/v7/context.js";
@@ -157,6 +157,25 @@ test("R6 buy-floor confluence: Submicro 0.786 7,342.5 + midline 7,344.75 + Engin
   assert.ok(!r5.levels.some((x) => x.kind));
 });
 
+test("R6 only DEFENDED / held Engine 18 levels count as an agreeing source (Sentinel repro: Submicro 7,333 + POC 7,333 = no cluster); shown, not counted", () => {
+  const card = readSubmicroCard({ engine22WaveStrategy: X.submicroCard(), now: NOW, r6: true });
+  const c7333 = { ...card, levels: [{ ratio: 0.9, price: 7333, touched: false }] };
+  const izWith = (levels) => readEngine18InZone({ engine18ZoneRead: Y.engine18ZoneRead(NOW, { levels }), g: G, now: NOW, barContract: "ESZ6" });
+  const conf = (levels) => buildConfluence({ card: c7333, g: G, liquidity: { read: false }, inZone: izWith(levels), price: 7333, bars10m: TOP_FAILED(), now: NOW });
+  const poc = conf([{ price: 7333, kind: "POC", label: "POC 7333" }]);
+  const k = poc.clusters.find((x) => x.members.some((m) => m.price === 7333));
+  assert.deepEqual(k.sources, ["ENGINE22_SUBMICRO"]); assert.equal(k.qualifies, false);
+  assert.ok(k.members.some((m) => /POC 7333 \(Engine 18, shown, not counted\)/.test(m.label)));
+  for (const st of ["UNDEFENDED", "ACCUMULATION"]) {
+    const x = conf([{ price: 7333, kind: "BUY_FLOOR", state: st, heldCount: 4, label: "floor 7333" }]).clusters.find((c) => c.members.some((m) => m.price === 7333));
+    assert.equal(x.qualifies, false, st);
+  }
+  for (const lv of [{ price: 7333, kind: "BUY_FLOOR", state: "DEFENDED", label: "floor 7333" }, { price: 7333, kind: "BUY_FLOOR", heldCount: 3, label: "floor 7333 held 3x" }]) {
+    const x = conf([lv]).clusters.find((c) => c.members.some((m) => m.price === 7333));
+    assert.deepEqual(x.sources, ["ENGINE22_SUBMICRO", "ENGINE18_LIQUIDITY"]); assert.equal(x.qualifies, true, JSON.stringify(lv));
+  }
+});
+
 test("R6 Engine 18 BROKEN / FAILING levels and votes cancel the expectation at that level (same rule as the zone card)", () => {
   const card = readSubmicroCard({ engine22WaveStrategy: X.submicroCard(), now: NOW, r6: true });
   for (const o of [{ mid: "BROKEN" }, { mid: "FAILING" }, { levels: [{ price: 7344.75, kind: "BUY_FLOOR", state: "BROKEN", label: "7,344.75 · BUY FLOOR" }] }]) {
@@ -208,65 +227,126 @@ test("R6 shadow log: Engine 18 SHADOW_EARLY_FORMING / FAILING -> engine18Shadow 
 });
 
 // ------------------------------------------------------------------ owner §10 core principle: chop vs a defended midline
-test("R6 Dec 3 21:30 shape: midline chop while buyers defend + Engine 18 midline DEFENDED -> LONG entry OK, grade A++ -> A, chop shown as a caution; mirror; switch off = blocked (today's live)", () => {
+const MODE = (m) => ({ ...C, r6: { ...C.r6, chopMode: m } });
+test("R6 chop mode A (default): R6 on does not change the chop rule: LONG A++ held, entry blocked, same as switch OFF; mirror", () => {
+  assert.equal(C.r6.chopMode, "A");
   for (const mirror of [false, true]) {
     const on = chopRun({ mirror }), off = chopRun({ mirror, r6: false });
-    const pick = (outs) => outs.find((o) => o.hhmm === "20:37");
-    const a = pick(on), b = pick(off);
+    on.forEach((o, i) => { for (const k of ["direction", "grade", "entryOk", "path", "subtype", "heldCycles"]) assert.deepEqual(o[k], off[i][k], `${o.hhmm} ${k}`); });
+    const a = on.find((o) => o.hhmm === "20:37");
+    assert.equal(a.direction, L(mirror)); assert.equal(a.grade, "A++"); assert.equal(a.entryOk, "no");
+    assert.ok(a.entry.blockers.some((b) => b.code === "MIDLINE_CHOP_NO_ENTRY")); assert.deepEqual(a.entry.cautions, []);
+  }
+});
+
+test("R6 chop mode B, Dec 3 21:30 shape: chop while Engine 18 midline DEFENDED with buyers holding -> LONG entry OK, grade A++ -> A, caution; mirror; switch off = blocked (today's live)", () => {
+  for (const mirror of [false, true]) {
+    const on = chopRun({ mirror, config: MODE("B") }), off = chopRun({ mirror, r6: false });
+    const a = on.find((o) => o.hhmm === "20:37"), b = off.find((o) => o.hhmm === "20:37");
     assert.equal(b.direction, L(mirror)); assert.equal(b.grade, "A++"); assert.equal(b.entryOk, "no");
     assert.match(b.reason, /two-way trade at the midline \(\d 5m crosses beyond the hold band\) \(rule 10\)/, "switch OFF = today's live block");
     assert.equal(a.direction, L(mirror)); assert.equal(a.subtype, "FIB_BAND_RECLAIM"); assert.equal(a.path, "C");
     assert.equal(a.grade, "A", a.grading.notes.join("; ")); assert.equal(a.entryOk, "yes", a.reason);
-    assert.ok(!a.entry.blockers.some((x) => x.code === "MIDLINE_CHOP_NO_ENTRY"));
-    assert.equal(a.entry.cautions[0].code, "MIDLINE_CHOP_CAUTION_MIDLINE_DEFENDED");
-    assert.match(a.reason, /entry OK \(caution: two-way trade at the midline .* while the midline is defended \(Engine 18 midline DEFENDED \((buyers|sellers)\)\): grade lowered\)/);
-    assert.ok(a.grading.notes.some((n) => /midline chop while the midline is defended: grade A\+\+ -> A/.test(n)));
+    assert.equal(a.entry.cautions[0].code, "MIDLINE_CHOP_CAUTION_MODE_B");
+    assert.match(a.reason, /entry OK \(caution: two-way trade at the midline .* while the midline is defended \(Engine 18 midline DEFENDED, (buyers|sellers) hold it\): grade lowered\)/);
+    assert.ok(a.grading.notes.some((n) => /midline chop allowed \(r6\.chopMode\): grade A\+\+ -> A/.test(n)));
     assert.equal(a.zoneLab.grade, "A"); assert.equal(a.revision, "R4+R5+R6");
-    // Same crosses: the call (direction / held / path) is identical with the switch off; only entry + grade differ.
     on.forEach((o, i) => { for (const k of ["direction", "path", "subtype", "heldCycles"]) assert.deepEqual(o[k], off[i][k], `${o.hhmm} ${k}`); });
   }
 });
 
-test("R6 same crosses with real failure proof stay blocked: Engine 18 midline BROKEN (held 10m rule) after the call, DEFENSE_FAILING sustained at the midline; mirror", () => {
-  const after = az("2026-12-03", "20:33");
+test("R6 chop mode B keeps the block without INDEPENDENT proof: Engine 18 not read, other side holding, or only v7's own 10m bias; mirror", () => {
   for (const mirror of [false, true]) {
-    // BROKEN from 20:33 (after the call): the inZone vote only; the call stays, the entry is blocked by the chop.
-    const br = chopRun({ mirror, e18: (now) => (now >= after ? { mid: "BROKEN", holder: "NONE" } : {}), from: "20:28", to: "20:45" });
-    const x = br.find((o) => o.hhmm === "20:37");
-    assert.equal(x.entryOk, "no", F.brief(x));
-    assert.ok(x.entry.midlineDefense.failureProof.some((t) => /midline BROKEN/.test(t)));
-    assert.ok(x.entry.blockers.some((b) => b.code === "MIDLINE_CHOP_NO_ENTRY" && /defense failed: Engine 18 midline BROKEN/.test(b.text)));
-    const su = chopRun({ mirror, e18: (now) => ({ tag: "DEFENSE_FAILING", minutes: [{ t: now - 90000, tag: "DEFENSE_FAILING", level: "MIDLINE" }, { t: now - 30000, tag: "DEFENSE_FAILING", level: "MIDLINE" }] }), from: "20:28", to: "20:45" });
-    const y = su.find((o) => o.hhmm === "20:37");
-    assert.equal(y.direction, L(mirror)); assert.equal(y.entryOk, "no"); assert.equal(y.grade, "A++", "no grade cut when the block stands");
-    assert.ok(y.entry.midlineDefense.failureProof.some((t) => /defense failing at the midline 2 straight minutes/.test(t)));
+    const at = (outs) => outs.find((o) => o.hhmm === "20:37");
+    // Engine 18 not read at all (no minute read, card stale): v7's 10m bias alone is not proof.
+    const nr = at(chopRun({ mirror, config: MODE("B"), e18: { absent: true }, feed: { ageMs: 10 * 60000 } }));
+    assert.equal(nr.entryOk, "no"); assert.ok(nr.entry.midlineDefense.against.includes("Engine 18 not read"));
+    assert.ok(nr.entry.blockers.some((b) => b.code === "MIDLINE_CHOP_NO_ENTRY" && /Engine 18 not read/.test(b.text)));
+    // Engine 18 read but the other side holds the midline.
+    const os = at(chopRun({ mirror, config: MODE("B"), e18: { holder: "SELLERS" } }));
+    assert.equal(os.entryOk, "no"); assert.match(os.entry.blockers.find((b) => b.code === "MIDLINE_CHOP_NO_ENTRY").text, /(sellers|buyers) hold the midline/);
+    // Engine 18 read, midline UNDEFENDED, no holder, card not defended, fewer than the required held tests (v7's 3 held 5m
+    // tests are independent proof, so the count is raised here): no independent proof -> blocked.
+    const strict = { ...MODE("B"), r6: { ...MODE("B").r6, ownMidlineDefenseMinTests: 99 } };
+    const nd = at(chopRun({ mirror, config: strict, e18: { mid: "UNDEFENDED", holder: "NONE" }, feed: { mid: "UNDEFENDED" } }));
+    // ... while v7's 3 held midline tests (Engine 18 read, neutral) are independent proof.
+    const t3 = at(chopRun({ mirror, config: MODE("B"), e18: { mid: "UNDEFENDED", holder: "NONE" }, feed: { mid: "UNDEFENDED" } }));
+    assert.equal(t3.entryOk, "yes", t3.reason); assert.match(t3.entry.midlineDefense.by[0], /v7: (buyers|sellers) held 3 midline tests/);
+    assert.equal(nd.entryOk, "no"); assert.equal(nd.entry.midlineDefense.defended, false);
   }
 });
 
-test("R6 midline defense read (unit): defended by Engine 18 vote / holder / zone card / v7's own tests; no defense = chop blocks; a single FAILING minute is not proof", () => {
+test("R6 chop mode C: entry only after ONE completed 10m close beyond the midline band in the call's direction since the last cross, with >= 2 independent sources; mirror", () => {
+  for (const mirror of [false, true]) {
+    const outs = chopRun({ mirror, config: MODE("C"), from: "20:28", to: "20:50" });
+    const a = outs.find((o) => o.hhmm === "20:41");
+    assert.equal(a.entryOk, "yes", a.reason); assert.equal(a.grade, "A");
+    assert.equal(a.entry.cautions[0].code, "MIDLINE_CHOP_CAUTION_MODE_C");
+    assert.match(a.entry.cautions[0].text, /after a completed 10m close beyond the midline band \(03:40Z\) with 3 sources agreeing/);
+    assert.deepEqual(a.entry.midlineDefense.agreeing.sort(), ["ENGINE18", "ENGINE22_SUBMICRO", "V7_HELD_TESTS"]);
+    // Before that 10m close (the 20:30 bar closes 20:40 AZ = 03:40Z) the chop still blocks.
+    for (const o of outs.filter((x) => x.direction === L(mirror) && x.now < az("2026-12-03", "20:40"))) assert.equal(o.entryOk, "no", F.brief(o));
+    // Fewer than 2 independent sources (Engine 18 read but neutral, no Submicro card): blocked.
+    const one = chopRun({ mirror, config: MODE("C"), e18: { mid: "UNDEFENDED", holder: "NONE" }, feed: { mid: "UNDEFENDED" }, card: { wave: "W3" }, from: "20:41", to: "20:41" })[0];
+    assert.equal(one.entryOk === "yes", false, F.brief(one));
+  }
+});
+
+test("R6 real failure proof keeps the block in every mode: Engine 18 midline BROKEN from either source (even when the other vote is unknown), DEFENSE_FAILING sustained; mirror", () => {
+  const after = az("2026-12-03", "20:33");
+  for (const mode of ["B", "C"]) for (const mirror of [false, true]) {
+    // Minute read BROKEN after the call, zone card DEFENDED.
+    const br = chopRun({ mirror, config: MODE(mode), e18: (now) => (now >= after ? { mid: "BROKEN", holder: "NONE" } : {}), from: "20:28", to: "20:45" });
+    const x = br.find((o) => o.hhmm === "20:41");
+    assert.equal(x.entryOk, "no", `${mode} ${F.brief(x)}`);
+    assert.ok(x.entry.blockers.some((b) => b.code === "MIDLINE_CHOP_NO_ENTRY" && /defense failed: Engine 18 midline BROKEN/.test(b.text)));
+    // Zone card BROKEN after the call while the minute read's vote is unknown (DISTRIBUTION_RECLAIMED).
+    const cb = chopRun({ mirror, config: MODE(mode), e18: (now) => (now >= after ? { mid: "DISTRIBUTION_RECLAIMED" } : {}), feed: (now) => (now >= after ? { mid: "BROKEN" } : {}), from: "20:28", to: "20:45" });
+    const y = cb.find((o) => o.hhmm === "20:41");
+    assert.equal(y.entryOk, "no", `${mode} ${F.brief(y)}`);
+    assert.ok(y.entry.midlineDefense.failureProof.includes("Engine 18 zone card: midline BROKEN"));
+    // Sustained DEFENSE_FAILING at the midline.
+    const su = chopRun({ mirror, config: MODE(mode), e18: (now) => ({ tag: "DEFENSE_FAILING", minutes: [{ t: now - 90000, tag: "DEFENSE_FAILING", level: "MIDLINE" }, { t: now - 30000, tag: "DEFENSE_FAILING", level: "MIDLINE" }] }), from: "20:28", to: "20:45" });
+    const z = su.find((o) => o.hhmm === "20:41");
+    assert.equal(z.direction, L(mirror)); assert.equal(z.entryOk, "no"); assert.equal(z.grade, "A++", "no grade cut when the block stands");
+    assert.ok(z.entry.midlineDefense.failureProof.some((t) => /defense failing at the midline 2 straight minutes/.test(t)));
+  }
+});
+
+test("R6 midline defense read (unit): independent proof only; v7 bias / owner alone is not proof; a single FAILING minute is not proof", () => {
   const iz = (o) => readEngine18InZone({ engine18ZoneRead: Y.engine18ZoneRead(NOW, o), g: G, now: NOW, barContract: "ESZ6" });
   const ev = (o = {}) => ({ midline: { bias: null, owner: { LONG: null, SHORT: null }, heldBreak: { LONG: null, SHORT: null }, ...o } });
   assert.equal(midlineDefenseRead({ side: "LONG", inZone: iz({}), evidence: ev() }).defended, true);
-  assert.equal(midlineDefenseRead({ side: "SHORT", inZone: iz({}), evidence: ev() }).defended, false, "buyers defending does not defend a SHORT");
+  assert.equal(midlineDefenseRead({ side: "SHORT", inZone: iz({}), evidence: ev() }).defended, false, "buyers holding does not defend a SHORT");
+  assert.ok(midlineDefenseRead({ side: "SHORT", inZone: iz({}), evidence: ev() }).against.includes("Engine 18: buyers hold the midline"));
   assert.equal(midlineDefenseRead({ side: "LONG", inZone: iz({ mid: "UNDEFENDED", holder: "NONE" }), evidence: ev() }).defended, false);
-  assert.equal(midlineDefenseRead({ side: "LONG", inZone: iz({ mid: "UNDEFENDED", holder: "BUYERS" }), evidence: ev() }).defended, true);
-  assert.equal(midlineDefenseRead({ side: "LONG", inZone: { read: false }, evidence: ev({ bias: { direction: "LONG" } }) }).defended, true);
-  assert.equal(midlineDefenseRead({ side: "LONG", inZone: { read: false }, evidence: ev(), zoneView: { defense: { "5m|MIDLINE": { side: "BUYERS", count: 3 } } } }).defended, true);
-  assert.equal(midlineDefenseRead({ side: "LONG", inZone: { read: false }, evidence: ev(), zoneView: { defense: { "5m|MIDLINE": { side: "BUYERS", count: 2 } } } }).defended, false);
+  assert.equal(midlineDefenseRead({ side: "LONG", inZone: iz({ mid: "DEFENDED", holder: "NONE" }), evidence: ev() }).defended, false, "DEFENDED needs the holder = that side");
+  assert.equal(midlineDefenseRead({ side: "LONG", inZone: iz({ mid: "UNDEFENDED", holder: "BUYERS" }), evidence: ev() }).defended, true, "holder with 7 held tests");
+  // v7's own 10m bias / owner alone: not proof (and Engine 18 not read = blocked anyway).
+  assert.equal(midlineDefenseRead({ side: "LONG", inZone: { read: false }, evidence: ev({ bias: { direction: "LONG" }, owner: { LONG: {}, SHORT: null } }) }).defended, false);
+  assert.equal(midlineDefenseRead({ side: "LONG", inZone: iz({ mid: "UNDEFENDED", holder: "NONE" }), evidence: ev({ bias: { direction: "LONG" } }) }).defended, false);
+  // >= 3 held v7 tests count, with Engine 18 read and not against.
+  assert.equal(midlineDefenseRead({ side: "LONG", inZone: iz({ mid: "UNDEFENDED", holder: "NONE" }), evidence: ev(), zoneView: { defense: { "5m|MIDLINE": { side: "BUYERS", count: 3 } } } }).defended, true);
+  assert.equal(midlineDefenseRead({ side: "LONG", inZone: iz({ mid: "UNDEFENDED", holder: "NONE" }), evidence: ev(), zoneView: { defense: { "5m|MIDLINE": { side: "BUYERS", count: 2 } } } }).defended, false);
+  assert.equal(midlineDefenseRead({ side: "LONG", inZone: { read: false }, evidence: ev(), zoneView: { defense: { "10m|MIDLINE": { side: "BUYERS", count: 5 } } } }).defended, false, "Engine 18 not read");
   assert.equal(midlineDefenseRead({ side: "LONG", liquidity: { read: true, data: { levels: [{ level: "MIDLINE", state: "DEFENDED", protects: "LONG" }] } }, evidence: ev() }).defended, true);
+  // BROKEN from either source is proof.
+  assert.ok(midlineDefenseRead({ side: "LONG", inZone: iz({ mid: "DISTRIBUTION_RECLAIMED" }), liquidity: { read: true, data: { levels: [{ level: "MIDLINE", state: "BROKEN" }] } }, evidence: ev() }).failureProof.length);
+  assert.ok(midlineDefenseRead({ side: "LONG", inZone: iz({ mid: "BROKEN" }), liquidity: { read: true, data: { levels: [{ level: "MIDLINE", state: "NOT_READ" }] } }, evidence: ev() }).failureProof.length);
   const one = midlineDefenseRead({ side: "LONG", inZone: iz({ tag: "DEFENSE_FAILING", minutes: [{ t: NOW - 90000, tag: "NEUTRAL" }, { t: NOW - 30000, tag: "DEFENSE_FAILING", level: "MIDLINE" }] }), evidence: ev() });
   assert.deepEqual(one.failureProof, []);
   assert.ok(midlineDefenseRead({ side: "LONG", inZone: iz({}), evidence: ev({ heldBreak: { LONG: null, SHORT: { standing: true } } }) }).failureProof.length);
-  // checkEntry: no defense -> the chop blocks exactly as before; defended -> caution + 1 step; no midlineDefense (R6 off) -> R2 rule, no new fields.
+  // checkEntry: mode A ignores midlineDefense; B with independent proof -> caution; R6 off -> no new fields.
   const g = { ...G, width: G.high - G.low };
   const base = { decision: { direction: "LONG", heldCycles: 3, establishedPrice: 7350, weakening: [] }, visit: { active: true, approachSide: "ABOVE", startedAtMs: NOW - 3600000 },
     location: { zone: g, priceInZoneOrBand: true }, price: 7350, now: NOW, midline: { chop5m: true, crosses5m: 4 } };
-  const none = checkEntry({ ...base, midlineDefense: { side: "LONG", defended: false, by: [], failureProof: [] } });
-  assert.ok(none.blockers.some((b) => b.code === "MIDLINE_CHOP_NO_ENTRY")); assert.equal(none.gradeStepsDown, 0);
-  const def = checkEntry({ ...base, midlineDefense: { side: "LONG", defended: true, by: ["x"], failureProof: [] } });
-  assert.ok(!def.blockers.some((b) => b.code === "MIDLINE_CHOP_NO_ENTRY")); assert.equal(def.gradeStepsDown, 1); assert.equal(def.cautions.length, 1);
+  const md = { side: "LONG", defended: true, by: ["x"], against: [], failureProof: [], agreeing: ["ENGINE18", "ENGINE22_SUBMICRO"] };
+  const a = checkEntry({ ...base, midlineDefense: md });
+  assert.ok(a.blockers.some((b) => b.code === "MIDLINE_CHOP_NO_ENTRY")); assert.equal(a.gradeStepsDown, 0);
+  const b = checkEntry({ ...base, midlineDefense: md, config: MODE("B") });
+  assert.ok(!b.blockers.some((x) => x.code === "MIDLINE_CHOP_NO_ENTRY")); assert.equal(b.gradeStepsDown, 1); assert.equal(b.cautions.length, 1);
   const off = checkEntry(base);
-  assert.ok(off.blockers.some((b) => b.code === "MIDLINE_CHOP_NO_ENTRY")); assert.equal("cautions" in off, false); assert.equal("gradeStepsDown" in off, false);
+  assert.ok(off.blockers.some((x) => x.code === "MIDLINE_CHOP_NO_ENTRY")); assert.equal("cautions" in off, false); assert.equal("gradeStepsDown" in off, false);
 });
 
 // ------------------------------------------------------------------ C. Engine 22 card publish times
@@ -330,7 +410,17 @@ test("R6 A++ needs the wave end published by the confirming bar: CONFIRMED befor
 });
 
 // ------------------------------------------------------------------ B. neutral visit, switch
-test("R6 neutral visit: runEngine3V7Cycle returns it only with the R6 switch; the snapshot publishes it at confluence.context.visit (outside engine3V7)", () => {
+test("R6 grade: unknown confirming-bar time = no A++ from the Engine 22 turn; wave end after the bar = A; chop steps (unit)", () => {
+  const we = { aPlusPlusEligible: true, publishedAt: "2026-12-04T03:06:00.000Z" };
+  assert.equal(r6GradeAdjust({ grade: "A++", fibTurn: true, callEvidenceCloseMs: null }).grade, "A");
+  assert.match(r6GradeAdjust({ grade: "A++", fibTurn: true, callEvidenceCloseMs: undefined }).notes[0], /confirming bar time unknown/);
+  assert.equal(r6GradeAdjust({ grade: "A++", fibTurn: true, waveEnd: we, callEvidenceCloseMs: Date.parse("2026-12-04T03:05:00Z") }).grade, "A");
+  assert.equal(r6GradeAdjust({ grade: "A++", fibTurn: true, waveEnd: we, callEvidenceCloseMs: Date.parse("2026-12-04T03:10:00Z") }).grade, "A++");
+  assert.equal(r6GradeAdjust({ grade: "A++", fibTurn: false, callEvidenceCloseMs: null }).grade, "A++", "an A++ not from the Engine 22 turn is untouched");
+  assert.equal(r6GradeAdjust({ grade: "A", gradeStepsDown: 1 }).grade, "B"); assert.equal(r6GradeAdjust({ grade: "B", gradeStepsDown: 1 }).grade, "B");
+});
+
+test("R6 neutral visit: runEngine3V7Cycle returns it only with R5 AND R6 on; the snapshot publishes it at confluence.context.visit (outside engine3V7)", () => {
   const { t0, b1 } = Y.chopReclaim();
   const now = az("2026-12-03", "20:31") + 30000;
   const args = { engine26LocationCandidate: F.candidate(X.Z5), engine26ReactionHandoff: F.handoff(), bars1m: b1.filter((b) => b.time * 1000 < now), bars5m: F.to5m(b1).filter((b) => b.time * 1000 < now), evaluationTimeMs: now };
@@ -340,6 +430,9 @@ test("R6 neutral visit: runEngine3V7Cycle returns it only with the R6 switch; th
   assert.deepEqual([on.neutralVisit.zoneLow, on.neutralVisit.zoneHigh], [X.Z5.low, X.Z5.high]);
   const off = runEngine3V7Cycle({ args, ...io });
   assert.equal("neutralVisit" in off, false);
+  assert.equal("neutralVisit" in runEngine3V7Cycle({ args: { ...args, r6Enabled: true }, ...io }), false, "R6 without R5: not published");
+  assert.equal("neutralVisit" in runEngine3V7Cycle({ args: { ...args, r5Enabled: true }, ...io }), false, "R5 without R6: not published");
+  assert.equal(on.neutralVisit.engine26VisitId, on.neutralVisit.visitId);
   const src = fs.readFileSync(new URL("../jobs/buildStrategySnapshot.js", import.meta.url), "utf8");
   const at = src.indexOf("patchedConfluence.context.visit = engine3V7Run.neutralVisit;");
   assert.ok(at > 0 && src.lastIndexOf("if (engine3V7Run.neutralVisit !== undefined)", at) > at - 120);

@@ -49,41 +49,47 @@ export function readEngine18Step({ args = {}, g = null, now, approachSide = "UNK
   return { legacy, liquidity, inZone };
 }
 
-// R6 (owner §10 core principle, OWNER-LOCKED): "small details (speed of arrival, a 5m close a hair across the midline,
-// chop on smaller bars) can LOWER THE GRADE, NEVER OVERRULE a defended midline. Only real proof that the defense failed
-// changes the direction." Generic for both sides. Defended for `side` when any of:
-//   Engine 18 midline vote DEFENDED with the defender of that side (inZone expected defender / holder), Engine 18
-//   currentHolder at the midline = that side, Engine 18 zone-card midline DEFENDED for that side, or v7's own held
-//   midline tests for that side (10m bias / midline owner / >= r6.ownMidlineDefenseMinTests held 5m or 10m tests).
-// Failure proof (any): a held 10m close beyond the band against the side (v7), Engine 18 midline BROKEN (held 10m rule),
-//   DEFENSE_FAILING at the midline on r6.sustainedFailingMinutes straight completed 1m bars. A FAILING tag alone is not proof.
+// R6 (owner §10 core principle, OWNER-LOCKED; Sentinel #590): "small details (speed of arrival, a 5m close a hair
+// across the midline, chop on smaller bars) can LOWER THE GRADE, NEVER OVERRULE a defended midline. Only real proof that
+// the defense failed changes the direction." Generic for both sides. INDEPENDENT proof of defence for `side` only:
+//   Engine 18 midline DEFENDED with its current holder = that side (minute read), Engine 18 zone card midline DEFENDED for
+//   that side, or >= r6.ownMidlineDefenseMinTests held midline tests for that side (Engine 18 holder counts or v7's 5m / 10m
+//   tests). v7's own 10m bias / midline owner alone is NOT proof. Engine 18 must be read, and must not show the other side
+//   holding the midline.
+// Failure proof (any): a held 10m close beyond the band against the side (v7), a BROKEN midline from EITHER Engine 18
+//   source (minute read or zone card, whatever the other says), DEFENSE_FAILING at the midline on
+//   r6.sustainedFailingMinutes straight completed 1m bars. A FAILING tag alone is not proof.
+// `agreeing`: distinct independent sources for `side` (Engine 18, v7 held tests, the Engine 22 Submicro expected side).
 const DEFENDER = { LONG: "BUYERS", SHORT: "SELLERS" };
-export function midlineDefenseRead({ side, inZone = null, liquidity = null, evidence = null, zoneView = null, config = ENGINE3_V7_CONFIG } = {}) {
-  if (side !== "LONG" && side !== "SHORT") return { side: null, defended: false, by: [], failureProof: [] };
-  const who = DEFENDER[side], opp = side === "LONG" ? "SHORT" : "LONG";
-  const by = [], proof = [];
+export function midlineDefenseRead({ side, inZone = null, liquidity = null, evidence = null, zoneView = null, card = null, config = ENGINE3_V7_CONFIG } = {}) {
+  const empty = { side: null, defended: false, by: [], against: [], failureProof: [], engine18Read: false, agreeing: [] };
+  if (side !== "LONG" && side !== "SHORT") return empty;
+  const who = DEFENDER[side], oppWho = side === "LONG" ? "SELLERS" : "BUYERS", opp = side === "LONG" ? "SHORT" : "LONG";
+  const minT = config.r6.ownMidlineDefenseMinTests;
+  const by = [], against = [], proof = [];
   const iz = inZone?.read ? inZone.data : null;
+  const lm = liquidity?.read ? (liquidity.data?.levels ?? []).find((l) => l.level === "MIDLINE") : null;
+  const engine18Read = Boolean(iz) || Boolean(liquidity?.read);
   if (iz) {
-    const mv = String(iz.votes?.MIDLINE ?? "").toUpperCase();
-    const h = iz.holders?.MIDLINE;
-    const defender = h?.side && h.side !== "NONE" ? h.side : iz.expectedDefender;
-    if (mv === "DEFENDED" && defender === who) by.push(`Engine 18 midline DEFENDED (${who.toLowerCase()})`);
-    if (h?.side === who) by.push(`Engine 18: ${h.text ?? `${who.toLowerCase()} hold the midline`}`);
+    const mv = iz.votes?.MIDLINE, h = iz.holders?.MIDLINE;
+    if (mv === "DEFENDED" && h?.side === who) by.push({ source: "ENGINE18", text: `Engine 18 midline DEFENDED, ${who.toLowerCase()} hold it` });
+    const n = who === "BUYERS" ? h?.heldBuyers ?? 0 : h?.heldSellers ?? 0;
+    if (n >= minT) by.push({ source: "ENGINE18", text: `Engine 18: ${who.toLowerCase()} held ${n} midline tests` });
+    if (h?.side === oppWho) against.push(`Engine 18: ${oppWho.toLowerCase()} hold the midline`);
     if (iz.midlineBroken) proof.push("Engine 18 midline BROKEN (held 10m close beyond the band)");
     if (iz.sustainedFailingAtMidline) proof.push(`Engine 18 defense failing at the midline ${config.r6.sustainedFailingMinutes} straight minutes`);
   }
-  const lm = liquidity?.read ? (liquidity.data?.levels ?? []).find((l) => l.level === "MIDLINE") : null;
-  if (lm && lm.state === "DEFENDED" && lm.protects === side) by.push(`Engine 18 zone card: midline DEFENDED (${who.toLowerCase()})`);
-  if (lm && lm.state === "BROKEN" && !iz) proof.push("Engine 18 zone card: midline BROKEN");
-  const m = evidence?.midline ?? null;
-  if (m?.bias?.direction === side) by.push(`v7: ${who.toLowerCase()} hold the midline (10m bias)`);
-  else if (m?.owner?.[side]) by.push(`v7: ${who.toLowerCase()} own the midline`);
-  else {
-    const held = Object.entries(zoneView?.defense ?? {}).filter(([k, d]) => /^(5m|10m)\|MIDLINE$/.test(k) && d?.side === who).reduce((a, [, d]) => Math.max(a, d.count ?? 0), 0);
-    if (held >= config.r6.ownMidlineDefenseMinTests) by.push(`v7: ${who.toLowerCase()} held ${held} midline tests`);
+  if (lm) {
+    if (lm.state === "DEFENDED" && lm.protects === side) by.push({ source: "ENGINE18", text: `Engine 18 zone card: midline DEFENDED (${who.toLowerCase()})` });
+    if (lm.state === "DEFENDED" && lm.protects === opp) against.push(`Engine 18 zone card: midline DEFENDED for ${oppWho.toLowerCase()}`);
+    if (lm.state === "BROKEN") proof.push("Engine 18 zone card: midline BROKEN");
   }
-  if (m?.heldBreak?.[opp]?.standing) proof.push("v7: held 10m close beyond the midline band against the call");
-  return { side, defender: who, defended: by.length > 0, by, failureProof: proof };
+  const held = Object.entries(zoneView?.defense ?? {}).filter(([k, d]) => /^(5m|10m)\|MIDLINE$/.test(k) && d?.side === who).reduce((a, [, d]) => Math.max(a, d.count ?? 0), 0);
+  if (held >= minT) by.push({ source: "V7_HELD_TESTS", text: `v7: ${who.toLowerCase()} held ${held} midline tests` });
+  if (evidence?.midline?.heldBreak?.[opp]?.standing) proof.push("v7: held 10m close beyond the midline band against the call");
+  if (!engine18Read) against.push("Engine 18 not read");
+  const agreeing = [...new Set([...by.map((x) => x.source), ...(card?.read && card.expectedSide === side ? ["ENGINE22_SUBMICRO"] : [])])];
+  return { side, defender: who, defended: by.length > 0 && engine18Read && !against.length, by: by.map((x) => x.text), against, failureProof: proof, engine18Read, agreeing };
 }
 
 // Step 5: Engine 4 v8 for the record only. In the snapshot Engine 4 v8 runs AFTER Engine 3 v7, so it is normally not

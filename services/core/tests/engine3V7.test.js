@@ -740,7 +740,7 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 except 
   //   2. the Trader View (display only; reads v7 only while the live gate is published, isEngine3V7Live);
   //   3. the Engine 6 immediate SHADOW observer (ENGINE6_IMMEDIATE_SHADOW_ENABLED=1 only; reuses the live gate on a
   //      local copy; the snapshot drops its output if permission / the Engine 8 order changed).
-  const KNOWN = ["logic/engine6/engine3V7LiveGate.js:", "logic/traderView/", "logic/engine6/engine6ImmediateShadow.js:"];
+  const KNOWN = ["logic/engine6/engine3V7LiveGate.js:", "logic/traderView/buildTraderView.js:", "logic/traderView/engine3V7Cards.js:", "logic/engine6/engine6ImmediateShadow.js:"];
   assert.deepEqual(hits.filter((h) => !h.startsWith("jobs/buildStrategySnapshot.js:") && !KNOWN.some((k) => h.startsWith(k))), []);
   const reads = hits.filter((h) => h.startsWith("jobs/") && !/reaction\.engine3V7 = engine3V7Run\.output|\/\//.test(h.split(":").slice(2).join(":")));
   assert.deepEqual(reads, []);

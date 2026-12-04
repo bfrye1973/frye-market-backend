@@ -331,20 +331,28 @@ OFF = the R5 record byte for byte (main-vs-branch replay, every R6 input present
    zone = the R5 zone card is the fallback; a stale / other-contract feed fails the card too (same file).
    Liquidity-map levels inside zone + buffer (BUY FLOOR / POC / VAH / VAL for a LONG turn, SELL WALL / POC / VAH / VAL for a
    SHORT) join `confluence.js : levelList`; a cluster also takes the levels within the zone buffer of its Submicro level.
+   Only a DEFENDED (or held, no-vote) Engine 18 level counts as an agreeing source; POC / VAH / VAL without a vote and
+   UNDEFENDED / ACCUMULATION floors are shown in the cluster, not counted (Submicro 7,333 + POC 7,333 = no cluster).
    inZone FAILING / BROKEN votes and levels cancel there (R5 rule). The 1m tag is evidence only: `engine18Alert`
    WATCH / AT_RISK (never a trigger, never cancels); `engine18Shadow` = what v7 would have said on SHADOW_EARLY_* (no effect).
    `barSoFar` is never read.
-2. **Midline chop vs a defended midline** (owner §10 core principle; `context.js : midlineDefenseRead`, `entryChecks.js`).
-   Rule 10 chop no longer blocks entry while the midline is defended for the call's side (Engine 18 midline DEFENDED / holder,
-   zone card DEFENDED, or v7's own 10m bias / owner / 3 held tests) and there is no failure proof (v7 held 10m break against,
-   Engine 18 midline BROKEN, DEFENSE_FAILING at the midline 2 straight completed minutes). Then: caution + grade one step
-   down (A++ -> A, A -> B). With proof the block stays (its text names the proof).
+2. **Midline chop** (owner §10 core principle; Sentinel #590; `context.js : midlineDefenseRead`, `entryChecks.js`), setting
+   `r6.chopMode` (OWNER_OPEN, default **"A"**: R6 on does not change the chop rule):
+   - A = rule 10 as before (chop blocks entry until the held-break reset / the crosses age out);
+   - B = chop is a caution + grade one step down (A++ -> A, A -> B) while the midline is INDEPENDENTLY defended for the call;
+   - C = after the chop, entry once ONE completed 10m close is beyond the midline hold band in the call's direction since the
+     last 5m cross against it, with >= 2 independent sources agreeing (Engine 18 defence, v7 held tests, Submicro side); grade down.
+   Independent proof = Engine 18 midline DEFENDED with its current holder = that side, Engine 18 zone card midline DEFENDED for
+   that side, or >= 3 held midline tests for that side (Engine 18 holder or v7 5m / 10m tests). v7's 10m bias / midline owner
+   alone is not proof. B / C keep the block when Engine 18 is not read, shows the other side holding, or on failure proof:
+   v7 held 10m break against, a BROKEN midline from EITHER Engine 18 source, DEFENSE_FAILING at the midline 2 straight minutes.
 3. **Engine 22 publish times** (`sourceEngine22.js : readSubmicroCard`, r6): `publishedAtUtc`, per point `publishedAtUtc` /
    `printedAtUtc`, per level `touchedAtUtc`, `waveEnd { status, publishedAtUtc }`, `summary`, `expectedNext`. CANDIDATE =
    siren only (no raise); CONFIRMED with a publish time <= now = A++ eligible; an A++ from the confluence turn drops to A when
    the wave end was published after the call's evidence bar close. Missing times stay null.
 4. **Neutral visit** (`runEngine3V7.js : neutralVisitOf`): `confluence.context.visit = { engine26VisitId, visitId (same value),
-   zoneId, zoneLow, zoneHigh, startedAt, bufferSide, source: "engine3.v7" }`, outside the v7 record. Engine 18 and Engine 4 read
+   zoneId, zoneLow, zoneHigh, startedAt, bufferSide, source: "engine3.v7" }`, outside the v7 record, published only when
+   R5 and R6 are both on. Engine 18 and Engine 4 read
    `engine26VisitId` (agreed with the Engine 4 Lead, Dec 3 21:47 AZ).
 5. **Strict Engine 18 votes** (`sourceEngine18.js : strictVote`, r6): only DEFENDED / UNDEFENDED / FAILING / BROKEN /
    ACCUMULATION are read; anything else (e.g. DISTRIBUTION_RECLAIMED, missing) = that level NOT_READ (fail closed: neither
