@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   evaluateEngine6ImmediateShadow,
   createEngine6ImmediateShadowCoordinator,
+  observeEngine6ImmediateShadowFromStrategy,
 } from "../logic/engine6/engine6ImmediateShadow.js";
 
 const NOW = Date.parse("2026-12-03T20:00:30Z");
@@ -152,4 +153,49 @@ test("actual Engine6 v7+v8 evaluator WOULD_ALLOW only on full valid matching inp
   assert.equal(clean.decision, "WOULD_ALLOW");
   assert.equal(clean.direction, "LONG");
   assert.equal(clean.shadowOnly, true);
+});
+
+test("real Strategy1 snapshot bridge reads E3 and E4 without mutating trading authority", () => {
+  const originalPermission = {
+    paper: base({
+      laneId: "minute",
+      strategy1Phase4Contract: { invalidation: { candidateInvalidated: false, locationInvalidated: false } },
+    }),
+  };
+  const originalOrder = { status: "WAITING_FOR_ENGINE6_PERMISSION", executable: false };
+  const strategy = {
+    engine26LocationCandidate: candidate({ laneId: "minute", currentPrice: 7342.5 }),
+    confluence: { context: {
+      reaction: { engine3V7: e3({
+        health: { ok: true }, entryOk: "yes", heldCycles: 2, grade: "A++", warnings: [],
+        location: { candidateId: "cand-A", zoneId: "zone-A",
+          priceInZoneOrBand: true, price: 7342.5, engine26Authorized: true },
+        visit: { visitId: "visit-1" }, call: { candidateId: "cand-A" },
+      }) },
+      volume: { engine4V8: e4({
+        health: { ok: true }, visitId: "visit-1", state: "CONFIRMED", side: "BUYERS",
+      }) },
+    } },
+    permission: originalPermission, engine8PaperOrder: originalOrder,
+  };
+  const before = structuredClone(strategy);
+  const receipt = observeEngine6ImmediateShadowFromStrategy({strategy, nowMs: NOW});
+  assert.equal(receipt.shadowOnly, true);
+  assert.equal(receipt.decision, "WOULD_ALLOW", JSON.stringify(receipt.blockers));
+  assert.equal(receipt.eventPublishersConnected, "BATCH_IN_PROCESS_ONLY");
+  assert.deepEqual(strategy, before);
+});
+
+test("batch observer fails closed on missing upstream E4, without touching permission", () => {
+  const strategy = {
+    engine26LocationCandidate: candidate(),
+    confluence: { context: { reaction: {engine3V7: e3()}, volume: {} } },
+    permission: {paper: base()},
+  };
+  const before = structuredClone(strategy);
+  const result = observeEngine6ImmediateShadowFromStrategy({strategy, nowMs: NOW});
+  assert.equal(result.allowed, false);
+  assert.equal(result.decision, "WAIT");
+  assert.ok(result.missingInputs.includes("engine4"));
+  assert.deepEqual(strategy, before);
 });
