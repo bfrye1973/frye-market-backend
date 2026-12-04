@@ -342,6 +342,8 @@ async function fetchFuturesAggs({
   startDate,
   endDate,
   limit,
+  fastSignalProbe = false,
+  probeNowMs = Date.now(),
 }) {
   if (!POLY_KEY) {
     throw new Error("Missing Polygon API key");
@@ -353,10 +355,18 @@ async function fetchFuturesAggs({
   );
 
   url.searchParams.set("resolution", resolution);
-  url.searchParams.set("window_start.gte", startDate);
-  url.searchParams.set("window_start.lte", endDate);
+  if (fastSignalProbe) {
+    // Massive futures aggregates accepts nanosecond Unix timestamps.
+    // A bounded 15-minute lookback avoids re-fetching 3 days every 10s.
+    const windowStart = Math.max(0, Math.floor(probeNowMs - 15 * 60000));
+    url.searchParams.set("window_start.gte", (BigInt(windowStart) * 1000000n).toString());
+    url.searchParams.set("window_start.lte", (BigInt(Math.floor(probeNowMs)) * 1000000n).toString());
+  } else {
+    url.searchParams.set("window_start.gte", startDate);
+    url.searchParams.set("window_start.lte", endDate);
+  }
   url.searchParams.set("sort", "asc");
-  url.searchParams.set("limit", "50000");
+  url.searchParams.set("limit", fastSignalProbe ? "100" : "50000");
   url.searchParams.set("apiKey", POLY_KEY);
 
   const r = await fetch(url.toString(), {
@@ -403,6 +413,10 @@ router.get("/", async (req, res) => {
     const resolution = TF_MAP[tf];
 
     const limit = clampInt(req.query.limit, 1, 50000, 1500);
+    // An isolated, bounded read-only market-event probe. Normal OHLC unchanged.
+    const fastSignalProbe =
+      String(req.query.fastSignalProbe || "") === "1" &&
+      requestedSymbol === "ES" && tf === "1m";
 
     const resolver = await resolveFuturesContract(requestedSymbol);
     const resolvedSymbol = resolver.resolvedSymbol;
@@ -420,6 +434,8 @@ router.get("/", async (req, res) => {
       startDate,
       endDate,
       limit,
+      fastSignalProbe,
+      probeNowMs: endMs,
     });
 
     if (String(req.query.debug || "") === "1") {
@@ -434,6 +450,7 @@ router.get("/", async (req, res) => {
         startDate,
         endDate,
         resolver,
+        fastSignalProbe,
         count: bars.length,
         firstBar: bars[0] || null,
         lastBar: bars[bars.length - 1] || null,

@@ -129,6 +129,7 @@ import {
   preserveEngine6CandidateIdentity,
 } from "../logic/engine6/preserveCandidateIdentity.js";
 import {buildEngine6AdvisoryContext} from "../logic/engine6/6b-market-intelligence/buildEngine6AdvisoryContext.js";
+import {observeEngine6ImmediateShadowFromStrategy} from "../logic/engine6/engine6ImmediateShadow.js";
 import {
   evaluateEngine6Strategy1Phase4Contract,
   filterEngine15ArtifactsForFastLane,
@@ -11918,6 +11919,34 @@ if (String(symbol || "").toUpperCase() === "ES") {
           noPermissionCreated: true, noEntryVeto: true,
           reasonCodes: ["ENGINE6_ADVISORY_CONTEXT_UNAVAILABLE"],
         };
+      }
+    }
+  }
+
+  // Engine6 vNext event observer: production-OFF by default.
+  // Reads actual in-process Engine3 v7 / Engine4 v8 publications only.
+  // This is an additive shadow receipt and NEVER mutates permission or Engine8.
+  // This batch hook is NOT the eventual event-driven publisher/worker.
+  if (String(symbol || "").toUpperCase() === "ES" &&
+      process.env.ENGINE6_IMMEDIATE_SHADOW_ENABLED === "1") {
+    const strategy1 = result.strategies?.["intraday_scalp@10m"];
+    if (strategy1 && typeof strategy1 === "object") {
+      try {
+        const beforePermission = JSON.stringify(strategy1.permission ?? null);
+        const beforeOrder = JSON.stringify(strategy1.engine8PaperOrder ?? null);
+        const shadow = observeEngine6ImmediateShadowFromStrategy({
+          strategy: strategy1,
+          nowMs: Date.now(),
+        });
+        strategy1.engine6ImmediateShadow = shadow;
+        if (JSON.stringify(strategy1.permission ?? null) !== beforePermission ||
+            JSON.stringify(strategy1.engine8PaperOrder ?? null) !== beforeOrder) {
+          // Explicit invariant: a shadow observer may NEVER affect live authority.
+          delete strategy1.engine6ImmediateShadow;
+          console.error("[ENGINE6 IMMEDIATE SHADOW] AUTHORITY_MUTATION_REJECTED");
+        }
+      } catch (error) {
+        console.error("[ENGINE6 IMMEDIATE SHADOW] best-effort observer failed", error?.message || error);
       }
     }
   }

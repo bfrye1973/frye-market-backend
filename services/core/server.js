@@ -43,6 +43,7 @@ import { momentumContextRouter } from "./routes/momentumContext.js";
 import scalpLabRouter from "./routes/scalpLab.js";
 
 import runAllEnginesRouter from "./routes/runAllEngines.js";
+import {startEngine6FastBarTrigger} from "./logic/engine6/engine6FastBarTrigger.js";
 import engine12StorageMaintenanceRouter from "./routes/engine12StorageMaintenance.js";
 import esBarArchiveRouter from "./routes/esBarArchive.js"; // shared ES bar archive (read-only research)
 import { maybeRunEsBarArchive } from "./jobs/archiveEsBars.js";
@@ -481,6 +482,19 @@ const HOST = "0.0.0.0";
 
 app.listen(PORT, HOST, () => {
   console.log(`[OK] core listening on :${PORT}`);
+  // Engine6 P0: new source-valid completed-1m bar can wake the existing
+  // protected canonical run-all-engines pipeline ahead of the 3-minute cron.
+  // Disabled unless explicitly opted in; never creates an alternate order path.
+  try {
+    const fastBar = startEngine6FastBarTrigger({port:PORT});
+    console.log("[engine6-fast-bar] startup",JSON.stringify({
+      enabled:fastBar.enabled===true,reason:fastBar.reason??null,
+      intervalSeconds:fastBar.intervalSeconds??null,
+    }));
+  } catch (error) {
+    console.error("[engine6-fast-bar] unable to start",String(error?.message??error).slice(0,180));
+  }
+
   try { engine18LevelRecorder = startLevelRecorder(); } catch (e) { console.error("[engine18-level-record] start failed:", e?.message || e); }
   // Shared ES bar archive: once a day in the 14:05-14:55 AZ maintenance break; off unless ES_BAR_ARCHIVE_ENABLED=yes.
   setInterval(() => { maybeRunEsBarArchive(); }, 5 * 60 * 1000).unref();
