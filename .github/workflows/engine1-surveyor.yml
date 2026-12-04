@@ -1,0 +1,27 @@
+name: Engine 1 Surveyor
+
+on:
+  pull_request:
+    paths:
+      - "scripts/research/engine1Surveyor/**"
+      - ".github/workflows/engine1-surveyor.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax
+        run: |
+          node --check scripts/research/engine1Surveyor/surveyor.core.js
+          node --check scripts/research/engine1Surveyor/runSurveyor.mjs
+      - name: Unit tests (synthetic fixtures)
+        run: node --test scripts/research/engine1Surveyor/surveyor.test.js
