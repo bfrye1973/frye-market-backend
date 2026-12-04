@@ -102,3 +102,39 @@ test("enabled periodic source polling dispatches only through same protected loc
   trigger.stop();
   assert.equal(calls.length,0);
 });
+
+test("enabled service path GETs bounded ES 1m and POSTs protected cron exactly once",async()=>{
+  let data=payload("ESZ6",[one(T-75000)]);
+  const requests=[];
+  const start=startEngine6FastBarTrigger({
+    env:{
+      ENGINE6_FAST_BAR_TRIGGER_ENABLED:"1",
+      ENGINE8_PAPER_ONLY:"1",ENGINE_CRON_TOKEN:"ci-test-token",
+      ENGINE6_FAST_BAR_POLL_SECONDS:"10",
+    },
+    now:()=>T,
+    logger:{log:()=>{},error:()=>{}},
+    setIntervalImpl:()=>({unref:()=>{}}),
+    fetchImpl:async (url,options={})=>{
+      requests.push({url,headers:options.headers??{},method:options.method??"GET"});
+      if(url.includes("/futures/ohlc"))return {ok:true,json:async()=>data};
+      if(url.includes("/run-all-engines"))return {ok:true,json:async()=>({ok:true})};
+      throw Error("UNEXPECTED_ENDPOINT");
+    },
+  });
+  try {
+    const a=await start.controller.poll();
+    assert.equal(a.reason,"ES_FAST_BAR_CONTRACT_SEEDED");
+    assert.equal(requests.filter(x=>x.method==="POST").length,0);
+    data=payload("ESZ6",[one(T-15000)]);
+    const b=await start.controller.poll();
+    assert.equal(b.reason,"ES_FAST_BAR_PIPELINE_DISPATCHED");
+    await start.controller.poll();
+    const posts=requests.filter(x=>x.method==="POST");
+    assert.equal(posts.length,1);
+    assert.ok(requests.every(x=>x.url.startsWith("http://127.0.0.1:8080/")));
+    assert.ok(requests.some(x=>x.url.includes("fastSignalProbe=1")));
+    assert.equal(posts[0].headers["X-ENGINE-CRON-TOKEN"],"ci-test-token");
+    assert.equal(posts[0].url,"http://127.0.0.1:8080/api/v1/run-all-engines");
+  } finally {start.stop()}
+});
