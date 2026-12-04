@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import { getOwnerAnchors } from "../anchors/readOwnerAnchorsV1.js";
 import { createEngine18LevelRecordReader } from "./readEngine18LevelRecordV1.js";
 import { extractWaveReadState, buildWaveReadInputsResponse, unavailable, echoCursor } from "./buildWaveReadInputsV1.js";
+import { buildLiveFibsV1, liveFibsUnavailable, DEFAULT_LIVE_FIBS_MAX_AGE_MS } from "./buildLiveFibsV1.js";
+import { createMidlineFirstReader } from "./readEngine18MidlineFirstV1.js";
 
 export const DEFAULT_SNAPSHOT_FILE = fileURLToPath(new URL("../../../data/strategy-snapshot-es.json", import.meta.url));
 export const DEFAULT_MAX_SNAPSHOT_BYTES = 120 * 1024 * 1024;
@@ -23,6 +25,9 @@ export function createWaveReadInputsHandler({
   getEngine18 = engine18NotOnMain,
   // #520: Engine 18 level states, read-only from the level record on the server disk.
   getEngine18Levels = createEngine18LevelRecordReader(),
+  // Live fibs / midline first (owner 12/03 19:09 AZ): Engine 18 zone-feed `midlineFirst` (latest.json on the server disk).
+  getMidlineFirst = createMidlineFirstReader(),
+  liveFibsMaxAgeMs = Number(process.env.ENGINE22_LIVE_FIBS_MAX_AGE_SEC) * 1000 || DEFAULT_LIVE_FIBS_MAX_AGE_MS,
   maxSnapshotBytes = Number(process.env.ENGINE22_WAVE_READ_MAX_SNAPSHOT_BYTES) || DEFAULT_MAX_SNAPSHOT_BYTES,
   now = () => Date.now(),
 } = {}) {
@@ -68,10 +73,25 @@ export function createWaveReadInputsHandler({
       const symbol = (str(query.symbol) ?? "ES").trim().toUpperCase() || "ES";
       if (symbol !== "ES") return { status: 200, body: unavailable("SYMBOL_NOT_SUPPORTED", { symbol: symbol.slice(0, 12), cursor: echoCursor({ since, cursor }) }) };
       const { state, stale = null } = await loadState();
-      return { status: 200, body: buildWaveReadInputsResponse(state, { since, cursor, stale, nowMs: now() }) };
+      let midlineFirst;
+      try { midlineFirst = state?.status === "OK" ? await getMidlineFirst(state.asOfMs) : undefined; }
+      catch (err) { midlineFirst = { status: "UNAVAILABLE", reason: `MIDLINE_FIRST_READ_ERROR: ${err?.message || err}` }; }
+      return { status: 200, body: buildWaveReadInputsResponse(state, { since, cursor, stale, nowMs: now(), midlineFirst }) };
     } catch (err) {
       return { status: 200, body: unavailable(`HANDLER_ERROR: ${err?.message || err}`, { symbol: "ES", cursor: echoCursor({ since, cursor }) }) };
     }
   }
-  return { handle, _cache: () => cache };
+  // GET /api/v1/engine22/live-fibs?symbol=ES: { status, body }; 503 whenever no usable snapshot (never stale maps as OK).
+  async function liveFibs(rawQuery = {}) {
+    try {
+      const query = rawQuery && typeof rawQuery === "object" ? rawQuery : {};
+      const symbol = (str(query.symbol) ?? "ES").trim().toUpperCase() || "ES";
+      if (symbol !== "ES") return { status: 400, body: { ...liveFibsUnavailable("SYMBOL_NOT_SUPPORTED").body, status: "BAD_REQUEST" } };
+      const { state, stale = null } = await loadState();
+      return buildLiveFibsV1(state, { stale, nowMs: now(), maxAgeMs: liveFibsMaxAgeMs });
+    } catch (err) {
+      return liveFibsUnavailable(`HANDLER_ERROR: ${err?.message || err}`);
+    }
+  }
+  return { handle, liveFibs, _cache: () => cache };
 }

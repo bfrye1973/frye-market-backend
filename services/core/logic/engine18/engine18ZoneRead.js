@@ -36,6 +36,7 @@ export function zoneFeedFile(resp,{recordedAtMs=Date.now()}={}){
  if(!zf||zf.schema!=='engine18.zoneFeed.v1'||!Number.isFinite(zf.asOfMs))return null;
  return {schema:'engine18.zoneFeedFile.v1',asOfMs:zf.asOfMs,recordedAtMs,price:num(zf.price),contract:resp.health?.contract??null,
   workerStatus:resp.status??null,zones:arr(zf.zones),events:arr(zf.events),seq:zf.seq??null,rules:zf.rules??null,
+  ...(zf.midlineFirst&&typeof zf.midlineFirst==='object'?{midlineFirst:zf.midlineFirst}:{}), // Engine 22 wave-read pass-through (Dec 3 19:09 AZ)
   guarantees:{confirmationOnly:true,noOrders:true,engine6KeepsPermission:true}};
 }
 async function writeAtomic(file,obj){await fsp.mkdir(path.dirname(file),{recursive:true});const tmp=file+'.'+process.pid+'.tmp';

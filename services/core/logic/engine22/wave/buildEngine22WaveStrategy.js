@@ -49,6 +49,7 @@ import {applyOwnerTransitionsV1, defaultTransitionStorePath} from "../transition
 import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
 import {contractGuardV1, ownerLayerInputsV1, markContractGuardV1, applyContractRollDisplayV1} from "../roll/contractRollV1.js";
 import {dispatchTransitionAlertsV1} from "../transition/transitionAlertsV1.js";
+import {closedTenMinuteBars} from "../legs/buildCorrectionInnerLegsV1.js";
 import { buildSevenDegreeInvalidationsV1 } from "./buildSevenDegreeInvalidationsV1.js";
 import { buildHigherDegreeBearishProtectionV1 } from "./buildHigherDegreeBearishProtectionV1.js";
 import { buildCanonicalMicroMigrationShadow } from "../microV2/buildCanonicalMicroMigrationShadow.js";
@@ -2023,6 +2024,8 @@ export function buildEngine22WaveStrategy(input = {}) {
         cards:currentWavelength.ownerNov29LowerDegree,
         evaluationTimeMs:context.evaluationTimeMs,
         statePath:transitionStorePath ? transitionStorePath.replace(/\.json$/, "") + "-alerts.json" : null,
+        // Owner 12/03 19:09 AZ: last closed 10m close for the Engine 18 combined-alert check (INNER2_COMPLETE_PROPOSED).
+        lastClose:closedTenMinuteBars(ownerIn.bars10m, context.evaluationTimeMs).at(-1)?.c ?? null,
       }).catch(() => {});
     }
   }

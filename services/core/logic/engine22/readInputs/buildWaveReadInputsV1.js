@@ -222,7 +222,9 @@ const legsBlock = model => {
   if (!g || typeof g !== "object") return {};
   const ce = model.correctionEnd ?? {};
   return { legs: { wave: g.wave ?? null, activeLeg: g.activeLeg ?? null, aLength: num(g.aLength), minSwing: num(g.minSwing), A: legOut(g.A), B: legOut(g.B), C: legOut(g.C) },
-    correctionEnd: { status: ce.status ?? null, label: ce.label ?? null, reasons: arr(ce.gate?.reasons), reversalTest: ce.reversalTest?.status ?? null } };
+    correctionEnd: { status: ce.status ?? null, label: ce.label ?? null, reasons: arr(ce.gate?.reasons), reversalTest: ce.reversalTest?.status ?? null,
+      // Live fibs (12/03 19:09 AZ): when the end is proposed, the close of the bar that completed the reversal test.
+      ...(ce.status === "PROPOSED_NEEDS_OWNER_CONFIRM" && typeof ce.reversalTest?.observedAtUtc === "string" ? { proposedAtUtc: ce.reversalTest.observedAtUtc } : {}) } };
 };
 // W5 UP (owner 12/02 20:49 AZ): W5 card (owner W4 low): W4 history summary, minimum / truncation, cap, kill rule,
 // target clusters, nesting note, inner 1-2-3-4-5 and the W5-end check. Only on W5 cards (earlier outputs unchanged).
@@ -846,7 +848,9 @@ export function echoCursor({ since = null, cursor = null } = {}) {
 }
 
 // Build the response for one request from a (cached) state. Never throws; never mutates state.
-export function buildWaveReadInputsResponse(state, { since = null, cursor = null, nowMs = Date.now(), limit = MAX_EVENTS, stale = null } = {}) {
+// midlineFirst (owner 12/03 19:09 AZ): Engine 18 zone-feed nearest owner midlines above / below price, passed through as
+// engine26Zone.midlineFirst when the handler supplies it (undefined = field absent, body unchanged).
+export function buildWaveReadInputsResponse(state, { since = null, cursor = null, nowMs = Date.now(), limit = MAX_EVENTS, stale = null, midlineFirst = undefined } = {}) {
   const echo = echoCursor({ since, cursor });
   try {
     if (!state || state.status !== "OK") {
@@ -870,7 +874,8 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         ...(stale ? { stale: true, staleReason: stale } : {}),
         contract: state.contract, currentPrice: state.currentPrice,
         ownerAnchors: state.ownerAnchors, scannerShadow: state.scannerShadow, fibLevels: state.fibLevels,
-        engine18: state.engine18, engine26Zone: state.engine26Zone ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" }, bars: state.bars,
+        engine18: state.engine18, engine26Zone: midlineFirst === undefined ? state.engine26Zone ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" }
+          : { ...(state.engine26Zone ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" }), midlineFirst }, bars: state.bars,
         amdCycle: state.amdCycle ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
         priceAction: state.priceAction ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
         engine18Levels: state.engine18Levels ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
