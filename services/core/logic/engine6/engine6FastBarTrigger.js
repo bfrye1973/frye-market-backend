@@ -167,7 +167,7 @@ export function startEngine6FastBarTrigger({
   };
   const controller=createEngine6FastBarController({
     readBars: ()=>request(
-      `${base}/api/v1/futures/ohlc?symbol=ES&timeframe=1m&limit=3&debug=1`
+      `${base}/api/v1/futures/ohlc?symbol=ES&timeframe=1m&limit=3&debug=1&fastSignalProbe=1`
     ),
     runCycle: bar=>request(`${base}/api/v1/run-all-engines`, {
       method:"POST",
