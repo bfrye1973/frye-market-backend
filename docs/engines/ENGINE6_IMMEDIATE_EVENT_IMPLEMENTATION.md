@@ -42,3 +42,21 @@ When displaying a decision, read authorized Submicro/Micro plus separately label
 ## In-repository publisher integration now implemented (batch shadow)
 The existing `services/core/jobs/buildStrategySnapshot.js` now imports `observeEngine6ImmediateShadowFromStrategy` and, **only** when `ENGINE6_IMMEDIATE_SHADOW_ENABLED=1`, passes the actual completed Strategy1 snapshot's E26 candidate, `confluence.context.reaction.engine3V7`, `confluence.context.volume.engine4V8`, and `permission.paper` into the coordinator. Its output is attached at `strategy.engine6ImmediateShadow` as a non-authoritative observer receipt. The code explicitly checks that authoritative permission and Engine8 order JSON values are unchanged, and catches observer failure.
 **Default OFF. No production env was changed.** Its events are delivered during the existing ~3-minute snapshot construction, NOT continuously. A separate true market-event producer and durable inter-worker notification are still prerequisites for sub-cycle live permission/entry. No safe production activation is implied.
+
+
+## New opt-in fast source-bar trigger (same official pipeline)
+The new \`services/core/logic/engine6/engine6FastBarTrigger.js\` and \`server.js\` connection can wake the **existing authoritative run-all-engines workflow** when a newly completed ES 1m bar arrives. This is a latency improvement **without** a second trading permission implementation: the regular builder still computes E26, E3 v7, E4 v8 and official E6, then the same protected Engine8 auto-entry job runs. The existing three-minute cron remains active as fallback.
+
+**Flags (disabled in production by default):**
+- \`ENGINE6_FAST_BAR_TRIGGER_ENABLED=1\` opts into the loop (default OFF).
+- \`ENGINE6_FAST_BAR_POLL_SECONDS=10\` (5–30 seconds) controls the market-data probe frequency.
+- Requires effective \`ENGINE8_PAPER_ONLY=1\`, REAL flags both not 1, replay off, and a nonempty \`ENGINE_CRON_TOKEN\`. Fail-closed if absent.
+- The *read-only* GET \`/api/v1/futures/ohlc?symbol=ES&timeframe=1m&limit=3&debug=1&fastSignalProbe=1\` uses a bounded 15-minute Massive/POLYGON lookback. The standard OHLC request behavior is unchanged.
+- The trigger requires correct ES contract, finite OHLCV, a source-completed bar older than a 2.5s close settling lag and younger than 150s, and exact monotonic bar identity. A contract roll only seeds the cursor.
+- On a fresh bar it calls the existing local, cron-token-protected \`POST /api/v1/run-all-engines\` route. If already running, retry same bar while fresh. A timeout/unknown dispatch does not auto-retry the same bar, preventing a second ambiguous request. There is no direct broker call from Engine6.
+- Production Render service was observed with **one instance** at the time of review. Adding instances requires a distributed scheduler leader lock before enabling on a scaled service.
+- Backend startup logs \`[engine6-fast-bar] startup\` with enabled status; normal bar dispatch logs a receipt without secrets.
+
+**Latency limitation:** This is *bar-driven re-evaluation* rather than true per-trade tick/bid update. Engine3/4 still require their own completed-bar rules. Once a fresh 1m bar is published, detection latency is bounded by poll interval, source lag and the runtime of full run-all-engines. It is faster than fixed 3-minute polling when service workload permits, but it cannot guarantee <100ms end-to-end. A source-push/decoupled fast market engine remains future research and requires an independent acceptance run.
+
+**Release acceptance before production enabled:** CI green; bounded source probe verified against provider, at least one live 1m-close trigger receipt with \`run-all-engines\` full completion, no duplicate or retroactive E3/4 qualification, entry source freshness and one-to-one official E6 decision and E8/10 receipt if GO. Confirm PAPER-only / REAL-off flags; ensure existing cron/pipeline lock and account risk safeguards. Explicit owner acceptance applies only to this candidate deployment; operational reversal is setting \`ENGINE6_FAST_BAR_TRIGGER_ENABLED=0\` and the normal 3-minute cron continues. This is a controlled quicker cadence, not an Engine6 override.
