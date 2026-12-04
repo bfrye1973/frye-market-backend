@@ -26,6 +26,8 @@ jobs:
         run: node --test services/core/tests/engine6FastBarTrigger.test.js
       - name: Parse-check shadow event evaluator
         run: node --check services/core/logic/engine6/engine6ImmediateShadow.js
+      - name: Regression test canonical Engine3, Engine4 and Engine6 qualification
+        run: node --test services/core/tests/engine3V7Live.test.js services/core/tests/engine4V8.test.js services/core/tests/engine6Strategy1Phase4.test.js
       - name: Confirm isolated shadow event implementation
         run: node --test services/core/tests/engine6ImmediateShadow.test.js
 
