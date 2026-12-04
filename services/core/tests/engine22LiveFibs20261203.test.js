@@ -238,14 +238,14 @@ test("alerts: no cluster, Engine 18 down, timeout or bad answer -> our push is s
     assert.equal(sent[0].title, "Engine 22: Micro W5 inner 2 complete proposed", name);
     assert.equal(Boolean(out.e18FailOpen?.length), name !== "none", name);
   }
-  // A transition (not an inner-2 proposal) never asks Engine 18.
+  // A transition (not an inner-2 / inner-4 proposal) never asks Engine 18.
   resetTransitionAlertsForTests();
   let asked = 0;
   const tr = {id: "t1", kind: "COUNT", transitionState: "PROPOSED_PENDING_OWNER", degrees: ["micro"], invalidation: {rule: "10m close below 7315.50", barStartAz: "05:00", closePrice: 7310, observedAtUtc: new Date(LIVE_T).toISOString()},
     alternate: {label: "recount", structuralReference: 7315.5}};
-  const out = await dispatchTransitionAlertsV1({ownerTransitions: {transitions: [tr], innerRetraceEvents: [{...INNER2, id: "i4", status: "INNER4_COMPLETE_PROPOSED", innerWave: 4}]}, env,
+  const out = await dispatchTransitionAlertsV1({ownerTransitions: {transitions: [tr], innerRetraceEvents: [{...INNER2, id: "i3", status: "INNER2_RETRACE_ZONE_ACTIVE"}]}, env,
     evaluationTimeMs: LIVE_T, nowMs: LIVE_T, lastClose: 7401, send: async () => ({ok: true}), checkE18Combined: async () => { asked++; return {combined: true}; }});
-  assert.deepEqual([out.sent, asked], [["t1", "i4"], 0]);
+  assert.deepEqual([out.sent, asked], [["t1", "i3"], 0]);
   // Default checker: URL from CORE_BASE, real cluster rule.
   let url = null;
   const r = await checkE18CombinedV1({close: 7401, env: {CORE_BASE: "http://core"}, fetchImpl: async u => { url = u; return {ok: true, json: async () => ({open: [cluster()]})}; }});
@@ -284,4 +284,28 @@ test("live fibs: Intermediate W1 map (retracement of the prior correction) is RE
   assert.deepEqual(b.maps[0], {id: "INTERMEDIATE_W1_PRIOR_CORRECTION_RETRACE", degree: "Intermediate", wave: "W1", leg: null, expectedRole: "RESISTANCE",
     levels: [{ratio: 0.5, price: 7392, label: "0.5", role: "RETRACE", expectedRole: "RESISTANCE"}, {ratio: 0.618, price: 7508.25, label: "0.618", role: "RETRACE", expectedRole: "RESISTANCE"}]});
   assert.equal(b.structure.degree, "Submicro");
+});
+
+test("alerts: INNER4_COMPLETE_PROPOSED gets the same Engine 18 combined skip (dedupe kept) and fails open", async () => {
+  const env = {ENGINE22_TRANSITION_ALERTS_ENABLED: "1"};
+  const INNER4 = {...INNER2, id: "micro-w5-inner4-complete@7420.00@2026-12-04T01:00:00.000Z", innerWave: 4, status: "INNER4_COMPLETE_PROPOSED",
+    label: "MICRO W5 INNER 4 COMPLETE PROPOSED 7420.00", proposedLow: 7420, nextTargets: []};
+  resetTransitionAlertsForTests();
+  const sent = [], logs = [];
+  const statePath = path.join(fs.mkdtempSync(path.join(tmp, "al4-")), "alerts.json");
+  const run = fetchImpl => dispatchTransitionAlertsV1({ownerTransitions: {innerRetraceEvents: [INNER4]}, env, evaluationTimeMs: LIVE_T, nowMs: LIVE_T, statePath, lastClose: 7421,
+    send: async m => { sent.push(m); return {ok: true}; }, log: l => logs.push(l),
+    checkE18Combined: a => checkE18CombinedV1({...a, env: {CORE_BASE: "http://core"}, fetchImpl, timeoutMs: 50})});
+  const hit = async () => ({ok: true, json: async () => ({open: [cluster({id: "E18C:7420:1", lo: 7418, hi: 7424})]})});
+  const a = await run(hit);
+  assert.deepEqual([a.sent, a.skipped, sent.length], [[], [{id: INNER4.id, reason: SKIPPED_E18_COMBINED, e18ClusterId: "E18C:7420:1"}], 0]);
+  assert.match(logs[0], /SKIPPED_E18_COMBINED/);
+  resetTransitionAlertsForTests(); // restart: the state file keeps the skip
+  assert.deepEqual([(await run(async () => ({ok: true, json: async () => ({open: []})}))).sent, sent.length], [[], 0]);
+  // Fail open: Engine 18 down -> ours is sent.
+  resetTransitionAlertsForTests();
+  const out = await dispatchTransitionAlertsV1({ownerTransitions: {innerRetraceEvents: [INNER4]}, env, evaluationTimeMs: LIVE_T, nowMs: LIVE_T, lastClose: 7421,
+    send: async m => { sent.push(m); return {ok: true}; }, log: () => {},
+    checkE18Combined: a => checkE18CombinedV1({...a, fetchImpl: async () => { throw new Error("ECONNREFUSED"); }, timeoutMs: 50})});
+  assert.deepEqual([out.sent, sent.length, sent[0].title, out.e18FailOpen.length], [[INNER4.id], 1, "Engine 22: Micro W5 inner 4 complete proposed", 1]);
 });

@@ -158,11 +158,11 @@ function markSent(statePath, key) {
   catch (err) { if (err?.code !== "EEXIST") console.warn(`[engine22 A11] alert sent-marker write failed: ${err?.message || err}`); }
 }
 
-// Owner 12/03 19:09 AZ: before an INNER2_COMPLETE_PROPOSED push, ask Engine 18 for an open alertable confluence cluster
+// Owner 12/03 19:09 AZ: before an INNER2_COMPLETE_PROPOSED (and INNER4_COMPLETE_PROPOSED) push, ask Engine 18 for an open alertable confluence cluster
 // (>= 4 source types including an owner SMZ zone) that contains the last closed 10m close. If one is found Engine 18 sends
 // the combined "WAVE END LIKELY" alert, so ours is skipped (SKIPPED_E18_COMBINED, kept in the dedupe so it never sends
 // later). Engine 18 unreachable, slow or unreadable -> fail open: ours is sent as before.
-export const E18_COMBINED_EVENT_STATUS = "INNER2_COMPLETE_PROPOSED";
+export const E18_COMBINED_EVENT_STATUSES = Object.freeze(["INNER2_COMPLETE_PROPOSED", "INNER4_COMPLETE_PROPOSED"]); // owner 12/03: inner 4 too
 export const E18_COMBINED_MIN_TYPES = 4;
 export const E18_CONFLUENCE_TIMEOUT_MS = 3000;
 export const SKIPPED_E18_COMBINED = "SKIPPED_E18_COMBINED";
@@ -234,7 +234,7 @@ export async function dispatchTransitionAlertsV1({
       if (!claim(statePath, key, attempt, nowMs)) { out.skipped.push({id: t.id, reason: "CLAIMED_BY_OTHER_RUN"}); continue; }
       inFlight.add(key);
       try {
-        if (t.kind === "INNER_RETRACE" && t.status === E18_COMBINED_EVENT_STATUS) {
+        if (t.kind === "INNER_RETRACE" && E18_COMBINED_EVENT_STATUSES.includes(t.status)) {
           let chk;
           try { chk = await checkE18Combined({close: lastClose, env}); } catch (err) { chk = {combined: false, failOpen: true, reason: String(err?.message || err).slice(0, 80)}; }
           if (chk?.combined) {
