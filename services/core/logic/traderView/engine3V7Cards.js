@@ -163,6 +163,15 @@ const submicroLineV7 = (e22) => {
     num(e22.waveEnd?.price) != null ? `wave end ${pts(num(e22.waveEnd.price))}` : null].filter(Boolean);
   return parts.length ? cap(parts.join(", ")) : "Read, no wave detail";
 };
+// R5/R6: when v7 publishes its read order (`context`), the Submicro box shows what v7 actually read first: the
+// Engine 22 card summary when Engine 22 publishes one, else v7's own line 1 ("Submicro W2 DOWN developing from ...").
+const submicroLineContext = (v7) => {
+  const src = Array.isArray(v7?.context?.sources) ? v7.context.sources.find((x) => x?.source === "ENGINE22_SUBMICRO") : null;
+  if (!src) return null;
+  if (!src.read) return `Not read (${lower(String(src.reasonIfNot ?? "unavailable").replace(/_/g, " "))})`;
+  const summary = v7.engine22?.submicroCard?.summary;
+  return typeof summary === "string" && summary.trim() ? summary.trim() : src.text ?? null;
+};
 const submicroLineV8 = (s) => {
   if (!s) return null;
   if (!s.available) return `Not read (${lower(String(s.reason ?? "unavailable").replace(/_/g, " "))})`;
@@ -272,8 +281,10 @@ export function buildReactionV7({ node, section, nowMs, oldEngine3 = null }) {
     plan && { label: "Plan (info)", value: plan.text },
     call && { label: "Held", value: `${held} cycle${held === 1 ? "" : "s"}` },
     pl && { label: "Path", value: pl },
-    { label: "Submicro", value: submicroLineV7(v7.engine22) ?? "—" },
+    { label: "Submicro", value: submicroLineContext(v7) ?? submicroLineV7(v7.engine22) ?? "—" },
   ];
+  // R5/R6: "What Engine 3 looked at" (the 5 read-order lines, in order), shown on the card.
+  const lookedAt = Array.isArray(v7.context?.lookedAt) ? v7.context.lookedAt.filter((x) => typeof x === "string").slice(0, 5) : null;
 
   return section({
     key: "reaction", sourceEngine: "Engine 3 v7", sourcePath: path, nowMs,
@@ -310,6 +321,7 @@ export function buildReactionV7({ node, section, nowMs, oldEngine3 = null }) {
       engine3Version: "v7",
       v7: { direction: dir, grade, entryOk, heldCycles: held, path: v7.path ?? null, pathLabel: pl, siren, midline: mh, price, zone,
         bufferSide: v7.visit?.bufferSide ?? null, distances: dist, plan, priceNotes: notes, entryBlockers: entryBlockers.slice(0, 3).map((b) => b.text) },
+      ...(lookedAt && lookedAt.length ? { lookedAt } : {}),
       oldEngine3: old,
       explain: oldEngine3?.explain ?? null,
     },

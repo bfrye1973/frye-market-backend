@@ -70,13 +70,22 @@ const noCodes = (v) => {
 test("v7 live OFF: Engine 3 / 4 / 6 cards and the checklist are exactly the v5 view", () => {
   const p = { snapshot: clone(input.snapshot), meter: input.meter, nowMs: NOW };
   const base = buildTraderView(p);
-  // A v7 shadow record and a v8 record alone (no gate, no paper v7) change nothing.
+  // A v7 shadow record alone (no gate, no paper v7) changes nothing.
   const s = clone(input.snapshot);
-  s.strategies[NODE].confluence.context.reaction.engine3V7 = v7Record();
-  s.strategies[NODE].confluence.context.volume.engine4V8 = v8Record();
+  s.strategies[NODE].confluence.context.reaction.engine3V7 = v7Record({ context: { lookedAt: ["1. Submicro W2 DOWN developing"], sources: [{ step: 1, source: "ENGINE22_SUBMICRO", read: true, text: "x" }] } });
   const shadow = buildTraderView({ ...p, snapshot: s });
   const strip = ({ generatedAt, ...rest }) => { void generatedAt; return rest; };
   assert.deepEqual(strip(shadow), strip(base));
+  // Since the Engine 4 v8 card change (Trader View, Dec 3: "Engine 4 card shows Engine 4 v8 when published") a v8
+  // record DOES change the Engine 4 card and its checklist step, whether or not v7 is live. Everything else is the v5
+  // view: the Engine 3 card, the Engine 6 card, the verdict and the other checklist steps.
+  s.strategies[NODE].confluence.context.volume.engine4V8 = v8Record();
+  const withV8 = buildTraderView({ ...p, snapshot: s });
+  assert.equal(withV8.sections.participation.sourcePath, "strategies.intraday_scalp@10m.confluence.context.volume.engine4V8");
+  const noE4 = (v) => { const { generatedAt, sections, checklist, pipeline, ...rest } = v; void generatedAt;
+    const { participation, ...sec } = sections; void participation;
+    return { ...rest, sections: sec, checklist: checklist.filter((c) => c.source !== "Engine 4"), pipeline: pipeline.filter((c) => c.sourceEngine !== "Engine 4") }; };
+  assert.deepEqual(noE4(withV8), noE4(base));
   assert.equal(base.engine3Source, "v5");
   assert.equal(base.sections.reaction.sourceEngine, "Engine 3");
   assert.equal(base.checklist[2].label, "Reaction confirms: Engine 3");
@@ -258,4 +267,31 @@ test("never throws on junk v7 / v8 / gate shapes", () => {
   for (const junk of [{}, { location: null }, { direction: 5, entry: { blockers: "x" } }, "bad"]) {
     assert.doesNotThrow(() => buildTraderView(withV7({ v7: junk, v8: junk })));
   }
+});
+
+// R6 D (owner Dec 3): the Submicro box shows what Engine 3 v7 actually read first (the Engine 22 card summary when
+// Engine 22 publishes one, else v7's read-order line 1), never the old normalized "wave B or unknown"; the card carries
+// "What Engine 3 looked at" (the 5 read-order lines). Built from a real v7 R5 run on synthetic fixtures.
+test("v7 card: Submicro box = what v7 read (summary / read-order line 1 / not read); 'What Engine 3 looked at' = the 5 lines", async () => {
+  const F = await import("./engine3V7.fixtures.js");
+  const X = await import("./engine3V7R5.fixtures.js");
+  const { buildReactionV7 } = await import("../logic/traderView/engine3V7Cards.js");
+  const { t0, b1 } = X.dec3Evening({ variant: "midline" });
+  const i = (hh) => Math.round((F.az("2026-12-03", hh) - t0) / F.M);
+  const o = F.walk({ b1, t0, from: i("20:00"), to: i("20:12"), zone: X.Z5,
+    extra: (k, now) => ({ r5Enabled: true, engine22WaveStrategy: X.submicroCard(), engine18Feed: X.engine18Feed(now) }) }).outs.at(-1);
+  const section = (x) => ({ ...x, facts: (x.facts || []).filter(Boolean) });
+  const submicroOf = (rec) => Object.fromEntries(buildReactionV7({ node: { confluence: { context: { reaction: { engine3V7: rec } } } }, section, nowMs: o.now }).facts.map((x) => [x.label, x.value])).Submicro;
+  assert.equal(o.engine22.wave, "B_OR_UNKNOWN", "the old normalized field the box used to show");
+  assert.equal(submicroOf(o), o.context.sources[0].text);
+  assert.match(submicroOf(o), /^Submicro W2 DOWN developing from W1 7318\.00 -> 7432\.00/);
+  const r = buildReactionV7({ node: { confluence: { context: { reaction: { engine3V7: o } } } }, section, nowMs: o.now });
+  assert.deepEqual(r.extra.lookedAt, o.context.lookedAt); assert.equal(r.extra.lookedAt.length, 5);
+  assert.match(r.extra.lookedAt[0], /^1\. Submicro W2 DOWN/);
+  assert.equal(submicroOf({ ...o, engine22: { ...o.engine22, submicroCard: { ...o.engine22.submicroCard, summary: "W2 down developing — 0.786 7,342.5 next" } } }), "W2 down developing — 0.786 7,342.5 next");
+  assert.equal(submicroOf({ ...o, context: { ...o.context, sources: [{ ...o.context.sources[0], read: false, reasonIfNot: "SUBMICRO_CARD_NOT_IN_SNAPSHOT" }, ...o.context.sources.slice(1)] } }), "Not read (submicro card not in snapshot)");
+  // No context (read order off): the old line, no lookedAt.
+  const { context, ...noCtx } = o; void context;
+  assert.match(submicroOf(noCtx), /^Wave b_or_unknown|^Wave B_OR_UNKNOWN/i);
+  assert.equal("lookedAt" in buildReactionV7({ node: { confluence: { context: { reaction: { engine3V7: noCtx } } } }, section, nowMs: o.now }).extra, false);
 });
