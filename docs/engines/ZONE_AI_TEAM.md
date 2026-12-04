@@ -30,6 +30,8 @@ Both are research/confirmation only. Neither trades, edits owner zones, or chang
 
 ## Zone Finder
 
+> **Dec 4 2026:** the Zone Finder proposer and scoring moved to the **Engine 1** team (Surveyor + Grader, `docs/engines/ENGINE1.md`), agreed by Engine 18 and the owner. Engine 18 keeps the live-worker plumbing and the amber chart toggle. The section below is the original Dec 1 charter.
+
 **Inputs:**
 - point-in-time owner-zone history (zones file git history + HAND-zone history data)
 - Engine 11 ES candles
