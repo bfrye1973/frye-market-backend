@@ -1,0 +1,27 @@
+name: Engine 28 early-lock backtest
+
+on:
+  pull_request:
+    paths:
+      - "scripts/research/engine28EarlyLock/**"
+      - ".github/workflows/engine28-early-lock-backtest.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax
+        run: |
+          node --check scripts/research/engine28EarlyLock/earlyLock.core.js
+          node --check scripts/research/engine28EarlyLock/runEarlyLock.mjs
+      - name: Unit tests (synthetic fixtures)
+        run: node --test scripts/research/engine28EarlyLock/earlyLock.test.js
