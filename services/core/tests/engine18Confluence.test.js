@@ -45,3 +45,27 @@ test('owner-recorded cases are shown but not counted', ()=>{
  assert.equal(api.ownerCases.length,1);assert.equal(api.summary.length,0);
  const real=confluenceApi([]);assert.ok(real.ownerCases.some(c=>c.id==='OWNER_2026-12-03_7432'));
 });
+
+test('APPROACHING within 5 pts, then REACHED; one phone alert per stage, alertable only with >=4 types incl owner zone', async ()=>{
+ const {pushConfluence}=await import('../logic/engine18/engine18Confluence.js');
+ const tr=createConfluenceTracker();const t0=1796340000;const evs=[...tr.onRecord(rec(t0,7410),{zones,fibs})];
+ let k=1;for(const p of [7395,7386,7385,7380])evs.push(...tr.onRecord(rec(t0+60*k++,p),{zones,fibs}));
+ const mine=evs.filter(e=>e.cluster?.lo===7374.5);
+ assert.deepEqual(mine.map(e=>e.kind),['FORMED','APPROACHING','REACHED']);assert.equal(mine[0].cluster.alertable,true);
+ const calls=[];const env={ENGINE18_SIREN_PUSH_ENABLED:'YES',PUSHOVER_TOKEN:'t',PUSHOVER_USER:'u'};const sent=new Set();
+ const fetchImpl=async(u,o)=>{calls.push(o.body.get('title'));return {ok:true}};
+ const r=await pushConfluence(evs,{env,fetchImpl,sent,nowMs:(t0+300)*1000,log:()=>{}});
+ assert.ok(r.sent>=2);assert.ok(calls.some(x=>/CONFLUENCE approaching 7374.5–7382 \(support\)/.test(x)));assert.ok(calls.some(x=>/CONFLUENCE reached/.test(x)));
+ assert.equal((await pushConfluence(evs,{env,fetchImpl,sent,nowMs:(t0+300)*1000,log:()=>{}})).sent,0,'deduped');
+ assert.equal((await pushConfluence(evs,{env,fetchImpl,sent:new Set(),nowMs:(t0+3600)*1000,log:()=>{}})).sent,0,'stale skipped');
+ assert.equal((await pushConfluence(evs,{env:{...env,ENGINE18_CONFLUENCE_PUSH_ENABLED:'NO'},fetchImpl,sent:new Set(),nowMs:(t0+300)*1000})).reason,'CONFLUENCE_PUSH_OFF');
+});
+
+test('a C tag on its retracement level is one point; wave context and watched-level name are kept', ()=>{
+ const f2={maps:[{id:'W2',degree:'Submicro',wave:'(2)',leg:'C',expectedRole:'SUPPORT',levels:[{ratio:0.5,price:7375,role:'RETRACE'},{label:'C target',price:7375,role:'C_TARGET'}]}]};
+ const pts=pointsFor(rec(1,7410),{zones,fibs:f2}).filter(p=>p.type==='E22_FIB');
+ assert.equal(pts.length,1);assert.equal(pts[0].context.length,2);assert.match(pts[0].label,/C target/);
+ const w=pointsFor(rec(1,7410),{zones,fibs:f2}).find(p=>p.type==='E22_LEVEL');assert.match(w.label,/E22 watched E22_B 7374.5/);
+ const tr=createConfluenceTracker();const c=tr.onRecord(rec(1796340000,7410),{zones,fibs:f2}).find(e=>e.kind==='FORMED'&&e.cluster.lo===7374.5).cluster;
+ assert.equal(c.waveContext[0].wave,'(2)');assert.equal(c.waveContext[0].leg,'C');
+});
