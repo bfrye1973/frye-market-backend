@@ -547,3 +547,11 @@ Newest at the bottom. One short entry per work session.
 - Not done: `.claude/agents/engine3-builder.md` / `engine3-zone-lab.md` "Read order" section (agent configuration: needs the
   owner's own OK; text is in ENGINE3.md §10). No env change, no merge.
 - Waits on: Sentinel on the exact SHA, Zone Lab replay of Dec 3 evening, owner OK (v7 is LIVE for PAPER).
+
+## 2026-12-03 (late) — Engine 22: point publish times for Engine 3 v7 / Zone Lab
+- Cards (Micro, Submicro, Minute, Minor) now carry on every wave point `printedAtUtc`/`atUtc`/`localTime` (bar) and `publishedAtUtc` (+ `publishFromUtc` where missing); card `waveEnd` (CONFIRMED / CANDIDATE), `expectedNext`, `summary`; level `touchedAtUtc`. Layer `applyPointPublishTimesV1` after the transitions layer; additive only (test removes nothing but the new fields).
+- Publish time of a gated anchor = later of its own and the anchor it needs (`publishTimesAt` in readOwnerAnchorsV1). Scan test: no point shows before its publish time, and each shows at exactly that time.
+- History: the Engine 12 Replay archive (`/var/data/replay/es/YYYY-MM-DD/HHMM.json`) keeps `engine22WaveStrategy` whole, so the fields are saved there (test). No new store.
+- `completionConfirmed` unchanged (owner-only; Engine 6 advisory reads it). Existing `touchedAt` values unchanged.
+- Coordinator fix: waveEnd = the active corrective wave only (A/B owner points never a waveEnd); tonight's Submicro waveEnd = null (W2, C in progress).
+- Sentinel PASS WITH FIXES: publishBasis (OWNER_DECISION_TIME / ENGINE_CONFIRMATION_TIME / null) on points and waveEnd; auto pivots and CANDIDATE floored to the owner points their leg depends on (leg start; A/B for C; W4 low for W5 inner waves); waveEnd.scope ACTIVE_WAVE / PRECEDING_CORRECTION; card-level publishFromUtc left absent where absent; summary in display prices after the roll switch; Replay archive = as-known-live record (WAVE_RULES 8b).
