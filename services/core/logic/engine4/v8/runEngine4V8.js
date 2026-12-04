@@ -16,6 +16,7 @@ import { ENGINE4_V8_CONFIG, ENGINE4_V8_VERSION, ENGINE4_V8_LABELS } from "./engi
 import { buildTodTable } from "./volumeRead.js";
 import { updateVerdict } from "./verdict.js";
 import { readWaveContext } from "./context.js";
+import { readLiquidityContext, readZoneFeedFile } from "./liquidity.js";
 import { readSubmicroCard } from "../../engine3/v7/sourceEngine22.js";
 import { readLocation } from "../../engine3/v7/location.js";
 import { trackVisit } from "../../engine3/v7/visit.js";
@@ -59,7 +60,7 @@ function asOfPrice(currentPrice, bars1m, now) {
   return { price: null, source: "NO_AS_OF_PRICE" };
 }
 
-export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = readArchive } = {}) {
+export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = readArchive, readZoneFeedFn = readZoneFeedFile } = {}) {
   const now = Number(args.evaluationTimeMs);
   const config = args.config ?? ENGINE4_V8_CONFIG;
   const warnings = [];
@@ -93,6 +94,9 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
   // Engine 22 Submicro: context only (what volume means), never Engine 4's side (owner rules §1-2).
   const wave = readWaveContext({ engine22WaveStrategy: args.engine22WaveStrategy ?? null, zone, now, seen: prior?.waveSeen ?? null });
   if (!wave.available) warnings.push(`SUBMICRO_${wave.reason}`);
+  // Engine 18 liquidity at the midline / edges: context only (shadow), never the side (owner Dec 3).
+  const liquidity = readLiquidityContext({ feed: readZoneFeedFn(env), zone, price: asOf.price,
+    moveSide: wave.moveSide ?? null, now });
   const verdict = updateVerdict({ prior: prior?.verdict, visit: v.view, bars5m, zone, todTable: tod.table, wave, config });
   const vw = verdict.view;
   const usable = !stale && asOf.price !== null && v.view.active;
@@ -104,17 +108,18 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
     early: usable ? vw.early : { side: null, fitsWaveEnd: false }, // owner rules §5 (A++)
     named: vw.named ?? null,
     submicroContext: { available: wave.available, reason: wave.reason, wave: wave.wave, phase: wave.phase, moveSide: wave.moveSide,
-      expectedNextSide: wave.expectedNextSide, waveEndNearZone: wave.waveEndNearZone, waveEndPrice: wave.waveEndPrice, fibNearZone: wave.fibNearZone, countHealth: wave.countHealth,
+      expectedNextSide: wave.expectedNextSide, waveEndNearZone: wave.waveEndNearZone, waveEndPrice: wave.waveEndPrice, fibNearZone: wave.fibNearZone, killPrice: wave.killPrice ?? null, countHealth: wave.countHealth, summary: wave.summary ?? null,
       // R5 (owner §11.5): the same Engine 22 Submicro card Engine 3 v7 reads first. Context only: the verdict does not
       // read it (Engine 4 team to decide how volume uses it). Only with the read-order switch on (args.r5Enabled).
       ...(args.r5Enabled === true ? { card: submicroCardForEngine4(readSubmicroCard({ engine22WaveStrategy: args.engine22WaveStrategy ?? null, now, bars10m })) } : {}) },
+    liquidityContext: { available: liquidity.available, reason: liquidity.reason, sizeClass: liquidity.sizeClass, ahead: liquidity.ahead, tough: liquidity.tough, levels: liquidity.levels, summary: liquidity.summary },
     state: vw.state,
     side: usable ? vw.side : null,                 // BUYERS | SELLERS | null (NONE): CONFIRMED only
     developingSide: vw.developingSide ?? null,
     heldCount: vw.heldCount ?? 0,
     confirmedAtBarCloseMs: vw.confirmedAtBarCloseMs ?? null,
     bar1: vw.bar1 ?? null, bar2: vw.bar2 ?? null,
-    reason: usable || vw.state === "OFF" ? vw.reason : `${vw.reason} [not usable: ${warnings.join(",")}]`,
+    reason: (usable || vw.state === "OFF" ? vw.reason : `${vw.reason} [not usable: ${warnings.join(",")}]`) + (liquidity.available ? `; ${liquidity.summary}` : ""),
     visitId: v.view.visitId, visitActive: v.view.active, visitStartedAt: v.view.startedAtMs ? new Date(v.view.startedAtMs).toISOString() : null,
     candidateId: args.engine26LocationCandidate?.candidateId ?? null, zoneId: location.zoneId ?? null,
     zone, alarm: location.alarm, approachSide: v.view.approachSide ?? null, bufferSide: v.state?.active?.bufferSide ?? location.approachSide ?? null,
