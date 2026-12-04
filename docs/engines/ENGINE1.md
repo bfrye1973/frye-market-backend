@@ -16,7 +16,9 @@ The old Engine 1 / SMZ code (`services/core/logic/engine1/`, `services/core/logi
    - **REJECTION** — repeated big wicks rejecting one price within days, then a fast move away (e.g. 7002.75–7040).
 4. **Spacing (midline to midline):** average ~81 pts. **40–60 only with heavy price action; 60–85 normal; > 85 only through sparse volume** (an **AIR POCKET** — price moves fast; good for zone-to-zone targets).
 5. **Why:** small zones → high hit rate; ~81 pts × $5/MES pt ≈ the owner's ~$400 per contract target.
-6. **Scope now:** owner zones within **±150 pts of current price**, analyzed every closed 10m bar. When price nears the window edge (~1 spacing away) or passes the last zone, Surveyor proposes zones for the next 150 pts.
+6. **Always look left (owner, Dec 4 11:29 AZ):** a real institutional level is a negotiated price that shows up again and again across months/years. Recurrence across time is a core score, not a bonus. Old data needs no volume (time at price + candle bodies crossing, OHLC only). Every input series carries its contract basis; contracts are never mixed unadjusted.
+7. **The longer you go back, the more powerful the midline (owner, Dec 4 11:37 AZ):** strength grows with (a) how far back the first recurrence is (span, months → years) and (b) the number of separate sessions/episodes — a level seen in 2021, 2023 and now outranks one seen 5 times this month. Surveyor v1: score = log2(1 + span months) × log2(1 + episodes), reported with span and episode/session counts; unscored when the contract offset is unknown.
+8. **Scope now:** owner zones within **±150 pts of current price**, analyzed every closed 10m bar. When price nears the window edge (~1 spacing away) or passes the last zone, Surveyor proposes zones for the next 150 pts.
 
 ## Evidence (Dec 4, ES 1h bars, approximate)
 - Volume peak vs owner midline: 7,345 vs 7,344.75; 7,181 vs 7,182.50; 7,414 vs 7,427 (−13). Hours in zone vs volume per point: r = 0.94.

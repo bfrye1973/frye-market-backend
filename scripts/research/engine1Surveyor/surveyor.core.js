@@ -3,10 +3,10 @@
 // Owner method (docs/engines/ENGINE1.md, locked Dec 4 2026):
 //   1. TIME zone: volume + time profile node. Midline = blend of the volume peak and the
 //      price most crossed by candle bodies. Edges where the profile drops off.
-//   2. REJECTION zone: >= 3 big wicks (on >= 2 days) rejecting one price within days, then a
+//   2. REJECTION zone: >= 3 big wicks (on >= 2 CME sessions) rejecting one price within days, then a
 //      fast move away. Edges = wick cluster to body cluster. Midline = where the wicks stall.
 //   3. Spacing (midline to midline): < 40 merge (keep stronger); 40-60 only with heavy price
-//      action; 60-85 normal; > 85 = missing zone unless the gap volume is sparse
+//      action proven at both zones (else merge); 60-85 normal; > 85 = missing zone unless the gap volume is sparse
 //      (< ~0.30 of the biggest peak) = AIR POCKET.
 //   4. Scope: +-150 pts of price; extend 150 pts past the last zone when it sits within one
 //      spacing of the window edge.
@@ -34,12 +34,13 @@ export const SURVEYOR_CONFIG = Object.freeze({
   wickClusterTolPts: 40,  // wick extreme within 40 pts (the merge spacing) of the nearest cluster median
   wickClusterMaxSpanDays: 6,
   minWicks: 3,
-  minWickDays: 2,
+  minWickDays: 2,         // distinct CME sessions (17:00 CT boundary)
   fastMoveBars: 8,
   fastMovePts: 50,
   // spacing (owner)
   mergeBelowPts: 40,
   heavyActionBelowPts: 60,
+  heavyMinBodyCrossings: 10, // 40-60 pts kept only if BOTH zones prove heavy action (see heavyAction)
   normalMaxPts: 85,
   airPocketMaxRel: 0.3,
   airPocketBorderline: 0.05, // |gap volume - 0.30| < 0.05 = borderline, say so
@@ -61,6 +62,12 @@ export const SURVEYOR_CONFIG = Object.freeze({
 });
 
 export const tick = (x) => Math.round(x * 4) / 4;
+
+// CME trading session date (America/Chicago, session opens 17:00 CT = 16:00 AZ and belongs to
+// the next calendar date). Shift by +7 h, then take the Chicago calendar date (DST-safe: the
+// clocks change at 02:00 CT Sunday, when no session is open).
+const CHI = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" });
+export const cmeSession = (timeSec) => CHI.format(new Date((timeSec + 7 * 3600) * 1000));
 const median = (a) => {
   if (!a.length) return NaN;
   const s = [...a].sort((x, y) => x - y);
@@ -200,7 +207,7 @@ export function findRejectionZones(bars, cfg = SURVEYOR_CONFIG) {
       else clusters.push([w]);
     }
     for (const c of clusters) {
-      const days = new Set(c.map((w) => new Date(w.time * 1000).toISOString().slice(0, 10)));
+      const days = new Set(c.map((w) => cmeSession(w.time))); // CME sessions, not UTC days
       if (c.length < cfg.minWicks || days.size < cfg.minWickDays) continue;
       const wickEdge = median(c.map((w) => w.extreme));
       const bodyEdge = median(c.map((w) => w.bodyEdge));
@@ -230,7 +237,7 @@ export function findRejectionZones(bars, cfg = SURVEYOR_CONFIG) {
           wickSide: side,
           wicks: c.map((w) => ({ time: w.time, extreme: w.extreme, bodyEdge: w.bodyEdge, wickPts: +w.wick.toFixed(2) })),
           wickCount: c.length,
-          days: [...days],
+          sessions: [...days],
           minWickPts: +minWick.toFixed(2),
           wickStallBand: [from, to],
           wicksAtStall: bestN,
@@ -243,17 +250,31 @@ export function findRejectionZones(bars, cfg = SURVEYOR_CONFIG) {
   return out;
 }
 
-// Owner spacing. Merges < 40 (keep stronger; TIME beats REJECTION at equal footing and keeps
-// the rejection as evidence), labels every neighbour gap.
+// Heavy price action at a zone (ENGINE1.md: 40-60 pt spacing only with heavy price action):
+// a REJECTION cluster (>= minWicks wicks, or a TIME node carrying one), or a TIME node with
+// strength >= minNodeStrength AND >= heavyMinBodyCrossings candle bodies crossing its midline.
+export function heavyAction(z, cfg = SURVEYOR_CONFIG) {
+  if (z.type === "REJECTION" && z.evidence.wickCount >= cfg.minWicks) return "REJECTION_WICKS";
+  if (z.evidence?.alsoRejection) return "REJECTION_WICKS";
+  if (z.type === "TIME" && z.strength >= cfg.minNodeStrength && (z.evidence.bodyCrossingsAtMid ?? 0) >= cfg.heavyMinBodyCrossings) return "BODY_CROSSINGS";
+  return null;
+}
+
+// Owner spacing. Merges < 40, and 40-60 unless both zones prove heavy action (keep stronger;
+// TIME beats REJECTION and keeps the rejection as evidence). Labels every neighbour gap.
 export function applySpacing(zones, profile, cfg = SURVEYOR_CONFIG) {
   // TIME nodes first (strongest first), then REJECTION clusters (most wicks first).
   const rank = (z) => (z.type === "TIME" ? 10 + z.strength : z.evidence.wickCount);
   const kept = [];
   for (const z of [...zones].sort((a, b) => rank(b) - rank(a))) {
-    const near = kept.find((k) => Math.abs(k.mid - z.mid) < cfg.mergeBelowPts);
+    const near = kept.find((k) => {
+      const d = Math.abs(k.mid - z.mid);
+      return d < cfg.mergeBelowPts || (d < cfg.heavyActionBelowPts && !(heavyAction(k, cfg) && heavyAction(z, cfg)));
+    });
     if (near) {
       near.merged = near.merged || [];
-      near.merged.push({ type: z.type, low: z.low, high: z.high, mid: z.mid });
+      const d = Math.abs(near.mid - z.mid);
+      near.merged.push({ type: z.type, low: z.low, high: z.high, mid: z.mid, reason: d < cfg.mergeBelowPts ? "UNDER_40" : "40_60_NO_HEAVY_ACTION" });
       if (z.type === "REJECTION" && near.type === "TIME") near.evidence.alsoRejection = z.evidence;
     } else kept.push({ ...z });
   }
@@ -267,10 +288,10 @@ export function applySpacing(zones, profile, cfg = SURVEYOR_CONFIG) {
     const trim = cfg.smoothBins >> 1;
     const rel = up.low - dn.high > 2 * trim ? gapVolumeRel(profile, dn.high + trim, up.low - trim) : gapVolumeRel(profile, dn.high, up.low);
     let label;
-    if (dist < cfg.heavyActionBelowPts) label = "TIGHT_NEEDS_HEAVY_ACTION";
+    if (dist < cfg.heavyActionBelowPts) label = "TIGHT_HEAVY_ACTION";
     else if (dist <= cfg.normalMaxPts) label = "NORMAL";
     else label = rel !== null && rel < cfg.airPocketMaxRel ? "AIR_POCKET" : "MISSING_ZONE";
-    const heavy = dist < cfg.heavyActionBelowPts ? (up.type === "REJECTION" || dn.type === "REJECTION" || (up.evidence.alsoRejection || dn.evidence.alsoRejection) ? "REJECTION_WICKS" : null) : undefined;
+    const heavy = dist < cfg.heavyActionBelowPts ? { upper: heavyAction(up, cfg), lower: heavyAction(dn, cfg) } : undefined;
     const borderline = label === "AIR_POCKET" || label === "MISSING_ZONE" ? Math.abs(rel - cfg.airPocketMaxRel) < cfg.airPocketBorderline : false;
     gaps.push({ upperMid: up.mid, lowerMid: dn.mid, spacing: +dist.toFixed(2), gapFrom: dn.high, gapTo: up.low, gapVolumeRel: rel === null ? null : +rel.toFixed(3), label, borderline, ...(heavy !== undefined ? { heavyAction: heavy } : {}) });
     if (label === "AIR_POCKET") { up.airPocketBelow = true; dn.airPocketAbove = true; }
@@ -302,27 +323,45 @@ const overlapOfSmaller = (a, b) => {
   return s > 0 ? i / s : 0;
 };
 
-// Registry rule 2 = match; rule 3 band = borderline (owner decides).
-export function matchRegistry(z, registry, cfg = SURVEYOR_CONFIG) {
+// Registry entries usable for a survey basis: ACTIVE NEG on the same price basis. Entries on
+// another basis are skipped (counted, never compared).
+export function registryOnBasis(registry, basis) {
   const active = (registry?.zones || []).filter((r) => r.status === "ACTIVE" && r.kind === "NEG");
-  let best = null;
-  for (const r of active) {
+  if (!basis) return { usable: active, mismatched: [] };
+  return { usable: active.filter((r) => !r.priceBasis || r.priceBasis === basis), mismatched: active.filter((r) => r.priceBasis && r.priceBasis !== basis).map((r) => r.stableId) };
+}
+
+// ZONE_REGISTRY rules: one MATCH (mid <= 10, overlap >= 50%) = matched. One BORDERLINE (mid
+// 10-20 or overlap 30-50%) = owner decides. More than one candidate = owner decides
+// (needsOwnerMatch with all candidates; never pick the nearest).
+export function matchRegistry(z, registry, cfg = SURVEYOR_CONFIG, basis = null) {
+  const { usable, mismatched } = registryOnBasis(registry, basis);
+  const cands = [];
+  for (const r of usable) {
     const dm = z.mid - r.mid;
     const ov = overlapOfSmaller(z, r);
     let q = null;
     if (Math.abs(dm) <= cfg.matchMidPts && ov >= cfg.matchOverlap) q = "MATCH";
     else if (Math.abs(dm) <= cfg.borderlineMidPts && ov >= cfg.borderlineOverlap) q = "BORDERLINE";
-    if (q && (!best || (q === "MATCH" && best.quality !== "MATCH") || (q === best.quality && Math.abs(dm) < Math.abs(best.midOffset)))) {
-      best = { stableId: r.stableId, quality: q, ownerLow: r.low, ownerHigh: r.high, ownerMid: r.mid, midOffset: +dm.toFixed(2), overlapOfSmaller: +ov.toFixed(2) };
-    }
+    if (q) cands.push({ stableId: r.stableId, quality: q, ownerLow: r.low, ownerHigh: r.high, ownerMid: r.mid, midOffset: +dm.toFixed(2), overlapOfSmaller: +ov.toFixed(2) });
   }
-  return best;
+  const extra = mismatched.length ? { skippedOtherBasis: mismatched } : {};
+  if (!cands.length) return mismatched.length ? { stableId: null, quality: "NONE", needsOwnerMatch: false, candidates: [], ...extra } : null;
+  if (cands.length > 1) return { stableId: null, quality: "NEEDS_OWNER_MATCH", needsOwnerMatch: true, candidates: cands, ...extra };
+  const c = cands[0];
+  return { ...c, needsOwnerMatch: c.quality !== "MATCH", candidates: cands, ...extra };
 }
 
 export function surveyAsOf({ bars, asOfSec, fromSec = -Infinity, registry = null, cfg = SURVEYOR_CONFIG, basis = null, leftBars = null }) {
   const B0 = closedBarsAsOf(bars, asOfSec, cfg.tfSec, fromSec);
+  const unknown = B0.filter((b) => b.basis === "UNKNOWN").length;
+  const latest = B0[B0.length - 1];
+  // Fail loudly: never survey stale data when the newest bars are on an unknown or other contract.
+  if (basis && latest && latest.basis && latest.basis !== basis && (latest.basis === "UNKNOWN" || latest.offsetToCurrent === null || latest.offsetToCurrent === undefined)) {
+    throw new Error(`surveyor: latest closed bar (${new Date(latest.time * 1000).toISOString()}) is on ${latest.basis}, survey basis is ${basis}; refusing to survey stale data (update the contract map)`);
+  }
   const B = basis ? onBasis(B0, basis) : B0; // never mix contracts unadjusted
-  if (B.length < 10) return { asOf: asOfSec, barsUsed: B.length, proposals: [], gaps: [], notes: ["not enough closed bars"] };
+  if (B.length < 10) return { asOf: asOfSec, basis, fromSec, barsUsed: B.length, price: latest?.close ?? null, scope: { low: null, high: null, notes: [] }, proposals: [], gaps: [], missedOwnerZones: [], warnings: [], notes: ["not enough closed bars"] };
   const profile = buildProfile(B, cfg);
   const raw = [...findTimeNodes(profile, cfg), ...findRejectionZones(B, cfg)];
   const { zones, gaps } = applySpacing(raw, profile, cfg);
@@ -334,24 +373,29 @@ export function surveyAsOf({ bars, asOfSec, fromSec = -Infinity, registry = null
   const proposals = zones
     .filter((z) => z.high >= scope.low && z.low <= scope.high)
     .map((z) => {
-      const m = matchRegistry(z, registry, cfg);
+      const m = matchRegistry(z, registry, cfg, basis);
       const out = { ...z, matchedStableId: m && m.quality === "MATCH" ? m.stableId : null, registryMatch: m };
       if (leftBars) {
         const L = lookLeft(leftBars, z.mid, basis, asOfSec, cfg);
         out.evidence = { ...z.evidence, recurrence: L };
         out.recurrenceMonths = L.scored.months;
         out.recurrenceEpisodes = L.scored.episodes;
+        out.recurrenceSpanMonths = L.scored.spanMonths;
+        out.recurrenceScore = L.scored.score;
       }
       return out;
     });
   const inScopeGaps = gaps.filter((g) => g.upperMid >= scope.low && g.lowerMid <= scope.high);
   // Owner zones in scope that no proposal matches = missed.
-  const missed = (registry?.zones || [])
-    .filter((r) => r.status === "ACTIVE" && r.kind === "NEG" && r.high >= scope.low && r.low <= scope.high)
-    .filter((r) => !proposals.some((p) => p.registryMatch?.stableId === r.stableId))
+  const { usable: regUsable, mismatched } = registryOnBasis(registry, basis);
+  if (mismatched.length) notes.push(`${mismatched.length} registry zones are on another price basis than ${basis} and were not compared: ${mismatched.join(", ")}`);
+  const missed = regUsable
+    .filter((r) => r.high >= scope.low && r.low <= scope.high)
+    .filter((r) => !proposals.some((p) => (p.registryMatch?.candidates || []).some((c) => c.stableId === r.stableId)))
     .map((r) => ({ stableId: r.stableId, low: r.low, high: r.high, mid: r.mid }));
   if (basis && B.length < B0.length) notes.push(`${B0.length - B.length} bars on another contract without a known offset were left out (basis ${basis})`);
-  return { asOf: asOfSec, basis, barsUsed: B.length, firstBar: B[0].time, lastBar: B[B.length - 1].time, price, scope, proposals, gaps: inScopeGaps, missedOwnerZones: missed, notes };
+  const warnings = unknown ? [`${unknown} closed bars have an UNKNOWN contract and were left out`] : [];
+  return { asOf: asOfSec, basis, fromSec, unknownBars: unknown, warnings, barsUsed: B.length, firstBar: B[0].time, lastBar: B[B.length - 1].time, price, scope, proposals, gaps: inScopeGaps, missedOwnerZones: missed, notes };
 }
 
 // Walk forward bar by bar (no lookahead) and keep proposal identity: same type and midline
@@ -392,6 +436,9 @@ export function toShadowRecord(p) {
     airPocketAbove: p.airPocketAbove, airPocketBelow: p.airPocketBelow,
     matchedStableId: p.matchedStableId,
     recurrenceMonths: p.recurrenceMonths ?? null,
+    recurrenceEpisodes: p.recurrenceEpisodes ?? null,
+    recurrenceSpanMonths: p.recurrenceSpanMonths ?? null,
+    recurrenceScore: p.recurrenceScore ?? null,
     firstProposedAt: p.firstProposedAt ?? null,
   };
 }
@@ -404,31 +451,50 @@ export function ownerNote(r) {
     const m = p.registryMatch;
     const kind = p.type === "TIME" ? `time zone (volume node${p.evidence.alsoRejection ? `, plus ${p.evidence.alsoRejection.wickCount} rejection wicks` : ""})` : `rejection zone (${p.evidence.wickCount} wicks)`;
     if (m && m.quality === "MATCH") lines.push(`FOUND ${m.stableId} ${m.ownerLow}-${m.ownerHigh}: ${kind} ${p.low}-${p.high}, midline ${p.mid} (${m.midOffset >= 0 ? "+" : ""}${m.midOffset} vs yours).`);
-    else if (m) lines.push(`CLOSE to ${m.stableId} ${m.ownerLow}-${m.ownerHigh}: ${kind} ${p.low}-${p.high}, midline ${p.mid} is ${m.midOffset} pts from yours (${m.ownerMid}); your call.`);
+    else if (m && m.quality === "NEEDS_OWNER_MATCH") lines.push(`MORE THAN ONE of your zones fits ${kind} ${p.low}-${p.high} (midline ${p.mid}): ${m.candidates.map((c) => `${c.stableId} ${c.ownerLow}-${c.ownerHigh} (${c.midOffset >= 0 ? "+" : ""}${c.midOffset})`).join(", ")}; your call which one.`);
+    else if (m && m.quality === "BORDERLINE") lines.push(`CLOSE to ${m.stableId} ${m.ownerLow}-${m.ownerHigh}: ${kind} ${p.low}-${p.high}, midline ${p.mid} is ${m.midOffset} pts from yours (${m.ownerMid}); your call.`);
     else lines.push(`NEW: ${kind} ${p.low}-${p.high}, midline ${p.mid}; no zone of yours here.`);
+    const offs = (m?.candidates || []).filter((c) => Math.abs(c.midOffset) > 5);
+    if (p.type === "TIME" && offs.length) {
+      const e = p.evidence;
+      for (const c of offs) {
+        const pts = [e.profilePeak, e.volumeOnlyPeak, e.mostBodyCrossed];
+        const side = pts.every((x) => x < c.ownerMid) ? "below" : pts.every((x) => x > c.ownerMid) ? "above" : "around";
+        lines.push(`   Why the offset vs ${c.stableId}: the volume+time peak is ${e.profilePeak}, the volume-only peak ${e.volumeOnlyPeak} and the most body-crossed price ${e.mostBodyCrossed}, all ${side} your midline ${c.ownerMid}.`);
+      }
+    }
     const L = p.evidence.recurrence;
     if (L) {
       const un = L.unadjusted.filter((u) => u.episodes).map((u) => `${u.basis} ${u.episodes} (${u.monthList.join(", ")})`);
-      lines.push(`   Look left: ${L.scored.episodes} episodes in ${L.scored.months} month(s) on ${L.basis}${un.length ? `; older contracts, NOT adjusted, not scored: ${un.join("; ")}` : ""}.`);
+      lines.push(`   Look left: ${L.scored.episodes} episodes (${L.scored.sessions} sessions) over ${L.scored.spanMonths} months back, score ${L.scored.score}, on ${L.basis}${un.length ? `; older contracts, NOT adjusted, not scored: ${un.join("; ")}` : ""}.`);
     }
   }
   for (const z of r.missedOwnerZones || []) lines.push(`MISSED ${z.stableId} ${z.low}-${z.high}: no node or wick cluster found.`);
   for (const g of r.gaps) {
     if (g.label === "AIR_POCKET") lines.push(`AIR POCKET ${g.gapFrom}-${g.gapTo} (${g.spacing} pts between midlines, volume ${g.gapVolumeRel} of the biggest peak${g.borderline ? ", borderline" : ""}).`);
     if (g.label === "MISSING_ZONE") lines.push(`GAP ${g.lowerMid}->${g.upperMid} is ${g.spacing} pts with volume ${g.gapVolumeRel} of the peak${g.borderline ? " (borderline air pocket)" : ""}: a zone may be missing.`);
-    if (g.label === "TIGHT_NEEDS_HEAVY_ACTION") lines.push(`TIGHT ${g.lowerMid}->${g.upperMid} only ${g.spacing} pts (${g.heavyAction ? "heavy price action: " + g.heavyAction : "no heavy price action found"}).`);
+    if (g.label === "TIGHT_HEAVY_ACTION") lines.push(`TIGHT ${g.lowerMid}->${g.upperMid} only ${g.spacing} pts, kept because both show heavy price action (${g.heavyAction.upper} / ${g.heavyAction.lower}).`);
   }
   for (const n of r.notes) lines.push(`Note: ${n}.`);
+  for (const w of r.warnings || []) lines.push(`WARNING: ${w}.`);
+  if (Number.isFinite(r.fromSec)) lines.push(`Note: results depend on where the lookback starts (${new Date(r.fromSec * 1000).toISOString()}); a different start can merge or move nodes.`);
   return lines;
 }
 
 // ---------------------------------------------------------------------------------------
 // Price basis. Every input series carries its contract basis; contracts are never mixed
 // unadjusted. segments: [{ basis, fromSec, toSec, offsetToCurrent|null }] (null = unadjusted).
-export function tagBasis(bars, segments) {
+// segments: [{ basis, fromSec, toSec (null = open-ended), offsetTo: { <basis>: pts } }]. The
+// offset to the survey basis is 0 on the same contract, the listed offset if known, else null
+// (unadjusted: never mixed in). A legacy offsetToCurrent field is honoured when no basis is given.
+export function tagBasis(bars, segments, basis = null) {
   return bars.map((b) => {
-    const seg = segments.find((s) => b.time >= s.fromSec && b.time < s.toSec);
-    return { ...b, basis: seg ? seg.basis : "UNKNOWN", offsetToCurrent: seg ? seg.offsetToCurrent ?? null : null };
+    const seg = segments.find((s) => b.time >= s.fromSec && (s.toSec === null || s.toSec === undefined || b.time < s.toSec));
+    if (!seg) return { ...b, basis: "UNKNOWN", offsetToCurrent: null };
+    let off;
+    if (basis) off = seg.basis === basis ? 0 : seg.offsetTo?.[basis] ?? null;
+    else off = seg.offsetToCurrent ?? null;
+    return { ...b, basis: seg.basis, offsetToCurrent: off };
   });
 }
 
@@ -447,7 +513,16 @@ export function onBasis(bars, basis) {
 
 // Recurrence of a negotiated midline: separate episodes where price consolidated (>= recurMinBars
 // bodies crossing mid +- tol) or turned (swing high/low inside the band). OHLC only.
-export function recurrence(bars, mid, cfg = SURVEYOR_CONFIG) {
+//
+// Owner rule (Dec 4 11:37 AZ): "The longer you go back, the more powerful the midline."
+// score = log2(1 + spanMonths) * log2(1 + episodes): span (first episode -> as-of) dominates, so
+// a level seen in 2021, 2023 and now (3 episodes, ~60 months) outranks 5 episodes this month.
+// Starting formula; change only with the Engine 1 Manager + owner.
+export function recurrenceScore(spanMonths, episodes) {
+  return episodes > 0 ? +(Math.log2(1 + Math.max(0, spanMonths)) * Math.log2(1 + episodes)).toFixed(3) : 0;
+}
+
+export function recurrence(bars, mid, cfg = SURVEYOR_CONFIG, asOfSec = null) {
   const lo = mid - cfg.recurTolPts, hi = mid + cfg.recurTolPts;
   const k = cfg.recurSwingBars;
   const touches = [];
@@ -469,25 +544,38 @@ export function recurrence(bars, mid, cfg = SURVEYOR_CONFIG) {
     else episodes.push({ from: t.time, to: t.time, bars: t.body ? 1 : 0, turns: t.swing ? 1 : 0 });
   }
   const real = episodes.filter((e) => e.bars >= cfg.recurMinBars || e.turns > 0);
-  const months = [...new Set(real.map((e) => new Date(e.from * 1000).toISOString().slice(0, 7)))];
+  const months = [...new Set(real.map((e) => cmeSession(e.from).slice(0, 7)))]; // session month
+  const sessions = new Set(touches.map((t) => cmeSession(t.time))).size;
+  const endSec = asOfSec ?? (bars.length ? bars[bars.length - 1].time : 0);
+  const spanDays = real.length ? (endSec - real[0].from) / 86400 : 0;
+  const spanMonths = spanDays / 30.44;
   return {
     mid, tolPts: cfg.recurTolPts,
     episodes: real.length,
+    sessions,
     months: months.length,
+    spanDays: +spanDays.toFixed(1),
+    spanMonths: +spanMonths.toFixed(2),
+    score: recurrenceScore(spanMonths, real.length),
     monthList: months,
-    episodeList: real.map((e) => ({ from: new Date(e.from * 1000).toISOString().slice(0, 10), to: new Date(e.to * 1000).toISOString().slice(0, 10), bodyBars: e.bars, turns: e.turns })),
-    firstSeen: real.length ? new Date(real[0].from * 1000).toISOString().slice(0, 10) : null,
+    episodeList: real.map((e) => ({ fromSession: cmeSession(e.from), toSession: cmeSession(e.to), bodyBars: e.bars, turns: e.turns })),
+    firstSeen: real.length ? cmeSession(real[0].from) : null,
   };
 }
 
 // Look-left report: recurrence on the current basis (scored) and, separately, raw hits on
 // older contracts with no known offset (flagged UNADJUSTED, never scored).
 export function lookLeft(leftBars, mid, basis, asOfSec, cfg = SURVEYOR_CONFIG) {
-  const past = leftBars.filter((b) => b.time + (b.tfSec || 0) <= asOfSec);
-  const scored = recurrence(onBasis(past, basis), mid, cfg);
+  // A bar is usable only if its timeframe is known and its whole interval ended by T.
+  const noTf = leftBars.filter((b) => !(b.tfSec > 0)).length;
+  const past = leftBars.filter((b) => b.tfSec > 0 && b.time + b.tfSec <= asOfSec);
+  const scored = recurrence(onBasis(past, basis), mid, cfg, asOfSec);
   const other = past.filter((b) => b.basis && b.basis !== basis && (b.offsetToCurrent === null || b.offsetToCurrent === undefined));
   const byBasis = {};
   for (const b of other) (byBasis[b.basis] = byBasis[b.basis] || []).push(b);
-  const unadjusted = Object.entries(byBasis).map(([bs, B]) => ({ basis: bs, flag: "UNADJUSTED_CONTRACT_NOT_SCORED", ...recurrence(B, mid, cfg) }));
-  return { basis, scored, unadjusted };
+  const unadjusted = Object.entries(byBasis).map(([bs, B]) => {
+    const r = recurrence(B, mid, cfg, asOfSec);
+    return { basis: bs, flag: "UNADJUSTED_CONTRACT_NOT_SCORED", ...r, score: null };
+  });
+  return { basis, scored, unadjusted, excludedNoTimeframe: noTf };
 }

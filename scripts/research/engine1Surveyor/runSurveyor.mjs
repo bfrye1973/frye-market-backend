@@ -2,14 +2,21 @@
 // Engine 1 Surveyor v1 — SHADOW run (research only, issue #598).
 //
 //   node scripts/research/engine1Surveyor/runSurveyor.mjs --bars /path/es_1h.json \
-//     --from 2026-11-13 [--asof 2026-12-04T17:00:00Z] [--tf 3600] [--step 3600] \
-//     [--left /path/es_4h.json --left-tf 14400] [--basis ESZ6] [--segments /path/segments.json] \
-//     --out /path/outside/repo
+//     --from 2026-11-13 [--from-tz UTC|AZ|CT] [--compare-from 2026-11-01] [--asof ISO] \
+//     [--tf 3600] [--step 3600] [--left /path/es_4h.json --left-tf 14400] [--basis ESZ6] \
+//     [--segments /path/segments.json] --out /path/outside/repo
 //
+// - --from: a date-only value is 00:00 in --from-tz (default UTC: 2026-11-13 = 17:00 AZ on Nov 12).
+//   --from-tz AZ = 00:00 Arizona (07:00Z); CT = 00:00 America/Chicago. A full ISO time with an
+//   offset is used as is. --compare-from re-runs the final survey with another start and lists
+//   what changes (results depend on the lookback start).
 // - --left: LOOK LEFT series (any length, no cap; OHLC only, volume not used) for recurrence.
+//   Every left bar gets --left-tf; a bar without a timeframe is never treated as closed.
 // - Price basis: every bar is tagged with its contract (--segments, or the ES 2026 default below,
-//   which is INFERRED from roll jumps in the backend series and has no offsets). Bars on another
-//   contract with no offset are never mixed in: left out of the survey, reported UNADJUSTED.
+//   INFERRED from roll jumps in the backend series, no offsets). Other contracts without a known
+//   offset are never mixed in. UNKNOWN-contract bars are counted and warned about, and the run
+//   refuses to survey when the newest bars are UNKNOWN or on another contract.
+//   --basis defaults to the contract of the newest bar.
 //
 // - bars: JSON array [{time (unix s, bar start), open, high, low, close, volume}], ascending.
 //   Licensed data: read from a local file, never committed. --out must be OUTSIDE the repo.
@@ -20,15 +27,31 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { SURVEYOR_CONFIG, walkForward, toShadowRecord, ownerNote, tagBasis, lookLeft } from "./surveyor.core.js";
+import { SURVEYOR_CONFIG, walkForward, surveyAsOf, toShadowRecord, ownerNote, tagBasis, lookLeft, registryOnBasis } from "./surveyor.core.js";
 
-// Default ES 2026 basis map. Boundaries inferred from the roll jumps in the backend series
-// (weekend of Jun 12-14 and Sep 11-13 2026). offsetToCurrent null = unadjusted (not scored).
-const ES_2026_SEGMENTS = [
-  { basis: "ESM6", fromSec: 0, toSec: Date.parse("2026-06-13T00:00:00Z") / 1000, offsetToCurrent: null, source: "inferred" },
-  { basis: "ESU6", fromSec: Date.parse("2026-06-13T00:00:00Z") / 1000, toSec: Date.parse("2026-09-12T00:00:00Z") / 1000, offsetToCurrent: null, source: "inferred" },
-  { basis: "ESZ6", fromSec: Date.parse("2026-09-12T00:00:00Z") / 1000, toSec: Date.parse("2026-12-12T00:00:00Z") / 1000, offsetToCurrent: 0, source: "inferred" },
+const iso = (x) => Date.parse(x) / 1000;
+// Default ES basis map. Jun/Sep boundaries INFERRED from roll jumps in the backend series
+// (weekends of Jun 12-14 and Sep 11-13 2026). ESH7 starts at the Dec 13 2026 16:00 AZ roll and
+// is UNADJUSTED vs ESZ6 (no offset known). Nothing is hard-ended: the last segment is open.
+export const ES_DEFAULT_SEGMENTS = [
+  { basis: "ESM6", fromSec: 0, toSec: iso("2026-06-13T00:00:00Z"), offsetTo: {}, source: "inferred from roll jump" },
+  { basis: "ESU6", fromSec: iso("2026-06-13T00:00:00Z"), toSec: iso("2026-09-12T00:00:00Z"), offsetTo: {}, source: "inferred from roll jump" },
+  { basis: "ESZ6", fromSec: iso("2026-09-12T00:00:00Z"), toSec: iso("2026-12-13T23:00:00Z"), offsetTo: {}, source: "inferred from roll jump; ends at the Dec 13 2026 16:00 AZ roll" },
+  { basis: "ESH7", fromSec: iso("2026-12-13T23:00:00Z"), toSec: null, offsetTo: {}, source: "Dec 13 2026 16:00 AZ roll; unadjusted vs ESZ6" },
 ];
+
+// 00:00 local on a date in UTC / AZ (UTC-7, no DST) / CT (America/Chicago).
+export function startOfDay(date, tz = "UTC") {
+  const utc0 = Date.parse(date + "T00:00:00Z") / 1000;
+  if (tz === "UTC") return utc0;
+  if (tz === "AZ") return utc0 + 7 * 3600;
+  if (tz === "CT") {
+    const f = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Chicago", hour: "2-digit", hourCycle: "h23" });
+    for (const h of [5, 6]) if (f.format(new Date((utc0 + h * 3600) * 1000)) === "00") return utc0 + h * 3600;
+  }
+  throw new Error(`unknown --from-tz ${tz}`);
+}
+const parseFrom = (x, tz) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? startOfDay(x, tz) : Math.floor(Date.parse(x) / 1000));
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../../..");
@@ -40,20 +63,45 @@ const out = path.resolve(a.out);
 if (out === repo || out.startsWith(repo + path.sep)) { console.error("--out must be outside the repository (licensed data)"); process.exit(2); }
 
 const cfg = { ...SURVEYOR_CONFIG, tfSec: Number(a.tf || 3600) };
-const basis = a.basis || "ESZ6";
-const segments = a.segments ? JSON.parse(fs.readFileSync(a.segments, "utf8")) : ES_2026_SEGMENTS;
-const bars = tagBasis(JSON.parse(fs.readFileSync(a.bars, "utf8")).sort((x, y) => x.time - y.time), segments);
+const segments = a.segments ? JSON.parse(fs.readFileSync(a.segments, "utf8")) : ES_DEFAULT_SEGMENTS;
+const rawBars = JSON.parse(fs.readFileSync(a.bars, "utf8")).sort((x, y) => x.time - y.time);
+const latestBasis = tagBasis(rawBars.slice(-1), segments)[0]?.basis;
+const basis = a.basis || latestBasis;
+const warnings = [];
+if (!basis || basis === "UNKNOWN") { console.error("surveyor: the newest bar has an UNKNOWN contract; update the contract map (--segments)"); process.exit(3); }
+const bars = tagBasis(rawBars, segments, basis);
 const leftTf = Number(a["left-tf"] || 14400);
-const leftBars = a.left ? tagBasis(JSON.parse(fs.readFileSync(a.left, "utf8")).sort((x, y) => x.time - y.time), segments).map((b) => ({ ...b, tfSec: leftTf })) : null;
+const leftBars = a.left ? tagBasis(JSON.parse(fs.readFileSync(a.left, "utf8")).sort((x, y) => x.time - y.time), segments, basis).map((b) => ({ ...b, tfSec: leftTf })) : null;
+for (const [name, B] of [["bars", bars], ["left", leftBars]]) {
+  const n = (B || []).filter((b) => b.basis === "UNKNOWN").length;
+  if (n) warnings.push(`${n} ${name} bars have an UNKNOWN contract (outside the contract map) and were left out`);
+}
 const registry = JSON.parse(fs.readFileSync(path.join(repo, "services/core/data/engine1-zone-registry.json"), "utf8"));
-const fromSec = Math.floor(Date.parse(a.from.length === 10 ? a.from + "T00:00:00Z" : a.from) / 1000);
+const fromTz = a["from-tz"] || "UTC";
+const fromSec = parseFrom(a.from, fromTz);
 const lastClose = bars[bars.length - 1].time + cfg.tfSec;
 const nowSec = Math.floor(Date.now() / 1000);
 const toSec = a.asof ? Math.floor(Date.parse(a.asof) / 1000) : Math.min(lastClose, nowSec);
 
-const r = walkForward({ bars, fromSec, toSec, stepSec: Number(a.step || cfg.tfSec), registry, cfg, basis, leftBars });
+let r;
+try {
+  r = walkForward({ bars, fromSec, toSec, stepSec: Number(a.step || cfg.tfSec), registry, cfg, basis, leftBars });
+} catch (e) { console.error(String(e.message || e)); process.exit(3); }
+warnings.push(...(r.warnings || []));
+// Lookback sensitivity: same final survey from another start.
+let compare = null;
+if (a["compare-from"]) {
+  const cFrom = parseFrom(a["compare-from"], fromTz);
+  const c = surveyAsOf({ bars, asOfSec: r.asOf, fromSec: cFrom, registry, cfg, basis });
+  const same = (p, q) => p.type === q.type && Math.abs(p.mid - q.mid) <= cfg.trackMidPts;
+  compare = {
+    from: new Date(cFrom * 1000).toISOString(),
+    changed: r.proposals.filter((p) => !c.proposals.some((q) => same(p, q))).map((p) => ({ type: p.type, low: p.low, high: p.high, mid: p.mid, nearestOther: c.proposals.filter((q) => Math.abs(q.mid - p.mid) < 40).map((q) => ({ type: q.type, low: q.low, high: q.high, mid: q.mid })) })),
+    onlyWithOtherStart: c.proposals.filter((q) => !r.proposals.some((p) => same(p, q))).map((q) => ({ type: q.type, low: q.low, high: q.high, mid: q.mid })),
+  };
+}
 // Look left for every owner zone in scope too (does the owner's midline recur further left?).
-const ownerLookLeft = leftBars ? (registry.zones || []).filter((z) => z.status === "ACTIVE" && z.high >= r.scope.low && z.low <= r.scope.high)
+const ownerLookLeft = leftBars ? registryOnBasis(registry, basis).usable.filter((z) => z.high >= r.scope.low && z.low <= r.scope.high)
   .map((z) => ({ stableId: z.stableId, kind: z.kind, low: z.low, high: z.high, mid: z.mid, ...lookLeft(leftBars, z.mid, basis, r.asOf, cfg) })) : null;
 const span = (B) => B && B.length ? { from: new Date(B[0].time * 1000).toISOString(), to: new Date(B[B.length - 1].time * 1000).toISOString(), bases: [...new Set(B.map((b) => b.basis))] } : null;
 const result = {
@@ -61,6 +109,8 @@ const result = {
   generatedAt: new Date().toISOString(),
   asOf: new Date(r.asOf * 1000).toISOString(),
   from: new Date(fromSec * 1000).toISOString(),
+  fromInput: { value: a.from, tz: fromTz },
+  warnings,
   barsUsed: r.barsUsed,
   basis,
   inputs: { bars: { tfSec: cfg.tfSec, ...span(bars) }, left: leftBars ? { tfSec: leftTf, volumeUsed: false, ...span(leftBars) } : null, segments },
@@ -73,13 +123,21 @@ const result = {
   missedOwnerZones: r.missedOwnerZones,
   notes: r.notes,
   ownerLookLeft,
+  compare,
   ownerNote: ownerNote(r),
 };
+for (const w of warnings) if (!result.ownerNote.includes(`WARNING: ${w}.`)) result.ownerNote.push(`WARNING: ${w}.`);
+if (compare) {
+  result.ownerNote.push(`Lookback check: starting at ${compare.from} instead changes:`);
+  for (const p of compare.changed) result.ownerNote.push(`   ${p.type} ${p.low}-${p.high} mid ${p.mid} is not found the same way${p.nearestOther.length ? `; instead ${p.nearestOther.map((q) => `${q.type} ${q.low}-${q.high} mid ${q.mid}`).join(", ")}` : ""}.`);
+  for (const q of compare.onlyWithOtherStart) result.ownerNote.push(`   only with that start: ${q.type} ${q.low}-${q.high} mid ${q.mid}.`);
+  if (!compare.changed.length && !compare.onlyWithOtherStart.length) result.ownerNote.push("   nothing.");
+}
 if (ownerLookLeft) {
   result.ownerNote.push("Look left at your zones (4h OHLC, midline +-" + cfg.recurTolPts + "):");
   for (const z of ownerLookLeft) {
     const un = z.unadjusted.filter((u) => u.episodes).map((u) => `${u.basis} ${u.episodes} in ${u.monthList.join("/")}`).join("; ");
-    result.ownerNote.push(`   ${z.stableId} ${z.low}-${z.high} mid ${z.mid}: ${z.scored.episodes} episodes in ${z.scored.months} month(s) on ${basis}${un ? `; older contracts NOT adjusted (not scored): ${un}` : ""}.`);
+    result.ownerNote.push(`   ${z.stableId} ${z.low}-${z.high} mid ${z.mid}: ${z.scored.episodes} episodes (${z.scored.sessions} sessions) over ${z.scored.spanMonths} months back, score ${z.scored.score}, on ${basis}${un ? `; older contracts NOT adjusted (not scored): ${un}` : ""}.`);
   }
 }
 fs.mkdirSync(out, { recursive: true });
