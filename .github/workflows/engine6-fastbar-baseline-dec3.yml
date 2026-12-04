@@ -1,0 +1,16 @@
+name: Engine6 fastbar baseline regression read-only
+on:
+  push:
+    branches:
+      - engine6-fastbar-main-baseline-dec3
+jobs:
+  baseline-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/core/tests/engine3V7Live.test.js services/core/tests/engine4V8.test.js services/core/tests/engine6Strategy1Phase4.test.js
