@@ -562,3 +562,9 @@ Newest at the bottom. One short entry per work session.
   40-pt drop); rule 20 still cancels on a 5m close back across the midline.
 - Waits on: Engine 4 Lead (switch Engine 4 `submicroContext` to `readEngine22SubmicroCard`), Sentinel on the exact SHAs, owner OK
   for the switch and the frontend preview.
+
+## 2026-12-04 — Engine 8 (Claude, Engine 8 manager)
+- Owner asked why the Dec 4 2:02 AM trade was not a market order: the Dec 3 MARKET-entry decision (#425) had never been built; production still books futures fills at the plan price at submission.
+- Built PR #593 (draft): MARKET entry at the last closed 1m ES close of the live contract; stale/missing/wrong contract → refused with a reason, no plan-price fallback; Journal keeps entry.price (real) + plannedEntryPrice. CI green (except the known broken engine6e workflow); 248 CI test files identical to main.
+- Waiting on: independent review at the exact SHA, owner OK to merge (= deploy). #427 also still unmerged.
+- Next: answer Engine 6 Manager's #582/#583 event-handoff design questions.
