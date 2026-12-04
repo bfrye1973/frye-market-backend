@@ -164,3 +164,84 @@ export function createEngine6ImmediateShadowCoordinator({
   }
   return { publish, clear: () => { state.clear(); seen.clear(); } };
 }
+
+
+/**
+ * Connects the genuine Strategy 1 snapshot publishers to the shadow event
+ * coordinator. Each upstream record is taken from the current processStrategy
+ * result rather than fixture or previous Replay. Only additive output:
+ * NEVER write this record to permission.paper or Engine8's adapter.
+ *
+ * Inputs are evaluated once per existing snapshot build. THIS DOES NOT
+ * accelerate upstream delivery; it is the instrumentation bridge needed before
+ * a durable cross-worker push transport can safely replace batch scheduling.
+ */
+export function observeEngine6ImmediateShadowFromStrategy({
+  strategy = null,
+  nowMs = Date.now(),
+  onObservation = () => {},
+  evaluator = evaluateEngine6ImmediateShadow,
+} = {}) {
+  try {
+    const candidate = strategy?.engine26LocationCandidate ?? null;
+    const engine3 = strategy?.confluence?.context?.reaction?.engine3V7 ?? null;
+    const engine4 = strategy?.confluence?.context?.volume?.engine4V8 ?? null;
+    const sourceBase = strategy?.permission?.paper ?? null;
+
+    // An Engine6 permission is an output of this snapshot build, not a
+    // separately timestamped independent market observation. Label the
+    // envelope timestamp explicitly as the snapshot publication time.
+    const basePermission = sourceBase
+      ? { ...sourceBase, evaluatedAt: new Date(nowMs).toISOString() }
+      : null;
+    const coordinator = createEngine6ImmediateShadowCoordinator({
+      now: () => nowMs,
+      evaluate: evaluator,
+      onObservation,
+    });
+    const published = [
+      ["engine26", candidate],
+      ["engine3", engine3],
+      ["engine4", engine4],
+      ["basePermission", basePermission],
+    ];
+    const accepted = [];
+    const missing = [];
+    for (const [type, payload] of published) {
+      if (!payload) {
+        missing.push(type);
+        continue;
+      }
+      const p = coordinator.publish({ type, payload, receivedAtMs: nowMs });
+      accepted.push({ type, accepted: p.accepted, reason: p.reason ?? null });
+      if (p.evaluated && p.observation) {
+        return {
+          ...p.observation,
+          source: "CURRENT_COMPLETED_STRATEGY_SNAPSHOT",
+          basePermissionTimestampType: "SNAPSHOT_OBSERVED_AT",
+          officialPermissionUnaffected: true,
+          eventPublishersConnected: "BATCH_IN_PROCESS_ONLY",
+        };
+      }
+    }
+    return {
+      schema: "engine6.immediateShadow.v1", shadowOnly: true,
+      allowed: false, decision: "WAIT", candidateId: candidate?.candidateId ?? null,
+      zoneId: candidate?.zoneId ?? null,
+      blockers: ["E6_SHADOW_INPUT_PAIR_INCOMPLETE"],
+      missingInputs: missing, publicationResults: accepted,
+      measuredAt: new Date(nowMs).toISOString(),
+      source: "CURRENT_COMPLETED_STRATEGY_SNAPSHOT",
+      officialPermissionUnaffected: true,
+      eventPublishersConnected: "BATCH_IN_PROCESS_ONLY",
+    };
+  } catch (e) {
+    return {
+      schema: "engine6.immediateShadow.v1", shadowOnly: true,
+      allowed: false, decision: "WAIT", blockers: ["E6_SHADOW_BRIDGE_ERROR"],
+      error: String(e?.message ?? e).slice(0,160),
+      officialPermissionUnaffected: true,
+      eventPublishersConnected: "BATCH_IN_PROCESS_ONLY",
+    };
+  }
+}
