@@ -141,6 +141,7 @@ export function startEngine6FastBarTrigger({
   logger = console,
   fetchImpl = fetch,
   setIntervalImpl = setInterval,
+  now = () => Date.now(),
 } = {}) {
   if (env.ENGINE6_FAST_BAR_TRIGGER_ENABLED !== "1") {
     return {enabled:false,reason:"ES_FAST_BAR_TRIGGER_DISABLED"};
@@ -166,6 +167,7 @@ export function startEngine6FastBarTrigger({
     } finally { clearTimeout(handle); }
   };
   const controller=createEngine6FastBarController({
+    now,
     readBars: ()=>request(
       `${base}/api/v1/futures/ohlc?symbol=ES&timeframe=1m&limit=3&debug=1&fastSignalProbe=1`
     ),
