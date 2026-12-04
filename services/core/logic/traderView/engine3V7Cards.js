@@ -298,6 +298,9 @@ export function buildReactionV7({ node, section, nowMs, oldEngine3 = null }) {
       subtype: v7.subtype ?? null,
       entryBlockers: entryBlockers.map((b) => ({ code: b.code, text: b.text, rule: b.rule ?? null })),
       watch: watch ? { state: watch.state, strength: watch.strength, level: watch.level, levelPrice: watch.levelPrice, tests: watch.tests, text: watch.text } : null,
+      // R5 (owner §11): "What Engine 3 looked at", in the owner's read order (backend field only; Frontend later, preview first).
+      ...(v7.context && Array.isArray(v7.context.sources) ? { lookedAt: v7.context.sources.map((x) => ({ step: x.step, source: x.source, read: x.read === true,
+        text: x.text ?? null, reasonIfNot: x.reasonIfNot ?? null })), confluence: v7.context.confluence?.text ?? null, confluenceState: v7.context.confluence?.state ?? null } : {}),
       midline: { holder: mh.text, bias: v7.evidence?.midline?.bias ?? null, contested: v7.evidence?.midline?.contested ?? null, chop5m: v7.evidence?.midline?.chop5m ?? null },
       plan,
       engine22: v7.engine22 ?? null,

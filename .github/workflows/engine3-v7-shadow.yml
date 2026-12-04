@@ -54,6 +54,7 @@ jobs:
             tests/engine3V7R2.test.js \
             tests/engine3V7R3.test.js \
             tests/engine3V7R4.test.js \
+            tests/engine3V7R5.test.js \
             tests/engine3V7ZoneBuffer.test.js \
             tests/engine3V7PriceFeedGuard.test.js \
             tests/engine3V7Live.test.js \

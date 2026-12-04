@@ -17,6 +17,7 @@ import { buildTodTable } from "./volumeRead.js";
 import { updateVerdict } from "./verdict.js";
 import { readWaveContext } from "./context.js";
 import { readLiquidityContext, readZoneFeedFile } from "./liquidity.js";
+import { readSubmicroCard } from "../../engine3/v7/sourceEngine22.js";
 import { readLocation } from "../../engine3/v7/location.js";
 import { trackVisit } from "../../engine3/v7/visit.js";
 import { completedBars } from "../../engine3/v7/runEngine3V7.js";
@@ -107,7 +108,10 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
     early: usable ? vw.early : { side: null, fitsWaveEnd: false }, // owner rules §5 (A++)
     named: vw.named ?? null,
     submicroContext: { available: wave.available, reason: wave.reason, wave: wave.wave, phase: wave.phase, moveSide: wave.moveSide,
-      expectedNextSide: wave.expectedNextSide, waveEndNearZone: wave.waveEndNearZone, waveEndPrice: wave.waveEndPrice, fibNearZone: wave.fibNearZone, killPrice: wave.killPrice ?? null, countHealth: wave.countHealth, summary: wave.summary ?? null },
+      expectedNextSide: wave.expectedNextSide, waveEndNearZone: wave.waveEndNearZone, waveEndPrice: wave.waveEndPrice, fibNearZone: wave.fibNearZone, killPrice: wave.killPrice ?? null, countHealth: wave.countHealth, summary: wave.summary ?? null,
+      // R5 (owner §11.5): the same Engine 22 Submicro card Engine 3 v7 reads first. Context only: the verdict does not
+      // read it (Engine 4 team to decide how volume uses it). Only with the read-order switch on (args.r5Enabled).
+      ...(args.r5Enabled === true ? { card: submicroCardForEngine4(readSubmicroCard({ engine22WaveStrategy: args.engine22WaveStrategy ?? null, now, bars10m })) } : {}) },
     liquidityContext: { available: liquidity.available, reason: liquidity.reason, sizeClass: liquidity.sizeClass, ahead: liquidity.ahead, tough: liquidity.tough, levels: liquidity.levels, summary: liquidity.summary },
     state: vw.state,
     side: usable ? vw.side : null,                 // BUYERS | SELLERS | null (NONE): CONFIRMED only
@@ -128,6 +132,13 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
   };
   const nextState = { schema: STATE_SCHEMA, version: ENGINE4_V8_VERSION, lastEvaluatedAtMs: now, visit: v.state, verdict: verdict.state, waveSeen: wave.seen ?? {} };
   return { output, nextState };
+}
+
+function submicroCardForEngine4(c) {
+  if (!c?.read) return { read: false, reasonIfNot: c?.reasonIfNot ?? "NOT_READ", text: "Submicro not read" };
+  return { read: true, wave: c.wave, direction: c.direction, status: c.status, corrective: c.corrective, origin: c.origin,
+    levels: c.levels.map((l) => ({ ratio: l.ratio, price: l.price, touched: l.touched, next: l.next === true })), invalidation: c.invalidation,
+    expectedNext: c.expectedNext, expectedSide: c.expectedSide, expectation: c.expectation, publishedAt: c.publishedAt, text: c.text };
 }
 
 function emptyRecord(now, status, error = null) {

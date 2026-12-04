@@ -19,3 +19,12 @@ Build the improved Engine 3 as a **shadow** that runs next to the live Engine 3 
 - No lookahead; synthetic test fixtures; compare related suites before/after.
 - One branch, one PR per assignment; Sentinel reviews the exact SHA; the owner approves any switch to live. You never merge.
 - Commits/PR bodies end with the session's attribution lines.
+
+## Read order — always first (OWNER-LOCKED Dec 3, 2026, rules §11)
+Every Engine 3 decision, rule change, replay or study reads the sources in this order, every cycle, before anything else. Long-term structure — never add a per-case special branch around it ("no band-aids").
+1. **Engine 22 Submicro card** — the same card the owner sees (`engine22WaveStrategy.currentWavelength.ownerNov29LowerDegree.submicro`): wave, direction, status, origin, levels touched/next, invalidation, expected next, publish times.
+2. **Engine 26 location** — zone, edges, midline, buffer side (max(15% width, 2 pts), approach side only).
+3. **Engine 18 liquidity** — size (e.g. BIG) at the midline/edges, DEFENDED / UNDEFENDED / FAILING / BROKEN, sirens.
+4. **Price action** at the midline and edges (§10: who holds the midline, tests, sweeps).
+5. **Engine 4 volume** — shown, never part of Engine 3's decision (independent engines).
+Each source reports what it says or "not read" — never guess. One general confluence rule: 2+ sources agreeing on the level price is testing = siren for the side Submicro expects; price confirmation (§10) still makes the call. Code: `services/core/logic/engine3/v7/context.js`; design: `docs/engines/ENGINE3.md` §10.

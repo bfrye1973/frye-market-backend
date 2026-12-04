@@ -31,11 +31,16 @@ export const zoneFeedDir=(env=process.env)=>env.ENGINE18_ZONE_FEED_DIR||DEFAULT_
 const azDate=ms=>new Date(ms-7*3600e3).toISOString().slice(0,10);
 
 // ---------- collector side ----------
+const edgeOf=e=>e&&typeof e==='object'?{price:num(e.price),vote:e.vote??null,voteWarnings:arr(e.voteWarnings),sweepsCounted:e.sweepsCounted??null,actsAs:e.actsAs??null}:null;
+export function negZonesOf(neg){return arr(neg).filter(c=>Number.isFinite(c?.lo)&&Number.isFinite(c?.hi)).map(c=>({id:c.id??null,lo:c.lo,hi:c.hi,mid:num(c.mid),
+ sizeClass:c.sizeClass??null,score:c.score??null,edges:{low:edgeOf(c.edges?.low),mid:edgeOf(c.edges?.mid),high:edgeOf(c.edges?.high)}}))}
 export function zoneFeedFile(resp,{recordedAtMs=Date.now()}={}){
  const s=resp?.snapshot;const zf=s?.zoneFeed;
  if(!zf||zf.schema!=='engine18.zoneFeed.v1'||!Number.isFinite(zf.asOfMs))return null;
  return {schema:'engine18.zoneFeedFile.v1',asOfMs:zf.asOfMs,recordedAtMs,price:num(zf.price),contract:resp.health?.contract??null,
   workerStatus:resp.status??null,zones:arr(zf.zones),events:arr(zf.events),seq:zf.seq??null,rules:zf.rules??null,
+  // R5 (Engine 3 read order): the Zone Watcher cards (size class + edge votes, the chart's "mid · BIG · UNDEFENDED"), slim.
+  negZones:negZonesOf(s?.zones?.neg),
   guarantees:{confirmationOnly:true,noOrders:true,engine6KeepsPermission:true}};
 }
 async function writeAtomic(file,obj){await fsp.mkdir(path.dirname(file),{recursive:true});const tmp=file+'.'+process.pid+'.tmp';
