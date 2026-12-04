@@ -238,3 +238,21 @@ test("gate early A++ rule is OFF by default; when ON, A++ + early same-side read
   const opp = engine4ConfirmFromV8({ v8: { ...base8, side: "BUYERS", early: { side: "SELLERS" } }, v7, evaluationTimeMs: now, config: ON });
   assert.equal(opp.confirmed, false); assert.ok(opp.blockers.includes("ENGINE4_V8_OPPOSITE_CONFIRMED"));
 });
+
+test("owner Submicro card: (2) C down into the zone = sellers' move, buyers expected next, wave end at the zone", () => {
+  const Z = { low: 7325.25, high: 7364.25, band: 5.85 };
+  const submicro = { activeWave: "W2", direction: "DOWN", stage: "W2_DOWN_DEVELOPING_NOT_COMPLETE", ownerCountStatus: "CURRENT",
+    legs: { activeLeg: "C" }, killRule: { price: 7318 }, hardLimit: { price: 7318 },
+    levels: [{ ratio: 0.382, price: 7388.5, status: "TOUCHED" }, { ratio: 0.618, price: 7361.5, status: "TOUCHED" }, { ratio: 0.786, price: 7342.5, status: "WATCH" }] };
+  const w = readWaveContext({ engine22WaveStrategy: { currentWavelength: { ownerNov29LowerDegree: { submicro } } }, zone: Z, now: Date.now() });
+  assert.equal(w.available, true);
+  assert.equal(w.wave, "(2) C"); assert.equal(w.phase, "CORRECTION");
+  assert.equal(w.moveSide, "SELLERS"); assert.equal(w.expectedNextSide, "BUYERS");
+  assert.equal(w.waveEndNearZone, true); assert.equal(w.waveEndPrice, 7342.5);
+  assert.equal(w.killPrice, 7318);
+  assert.match(w.summary, /next: buyers/);
+  const imp = readWaveContext({ engine22WaveStrategy: { currentWavelength: { ownerNov29LowerDegree: { submicro: { ...submicro, activeWave: "W3", direction: "UP", levels: [] } } } }, zone: Z, now: Date.now() });
+  assert.equal(imp.phase, "IMPULSE"); assert.equal(imp.expectedNextSide, "BUYERS"); assert.equal(imp.waveEndNearZone, false);
+  const bad = readWaveContext({ engine22WaveStrategy: { currentWavelength: { ownerNov29LowerDegree: { submicro: { ...submicro, ownerCountStatus: "INVALIDATED_CONFIRMED" } } } }, zone: Z, now: Date.now() });
+  assert.equal(bad.available, false); assert.equal(bad.countHealth, "BROKEN_WAITING_FOR_OWNER");
+});

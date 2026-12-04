@@ -103,7 +103,7 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
     early: usable ? vw.early : { side: null, fitsWaveEnd: false }, // owner rules §5 (A++)
     named: vw.named ?? null,
     submicroContext: { available: wave.available, reason: wave.reason, wave: wave.wave, phase: wave.phase, moveSide: wave.moveSide,
-      expectedNextSide: wave.expectedNextSide, waveEndNearZone: wave.waveEndNearZone, waveEndPrice: wave.waveEndPrice, fibNearZone: wave.fibNearZone, countHealth: wave.countHealth },
+      expectedNextSide: wave.expectedNextSide, waveEndNearZone: wave.waveEndNearZone, waveEndPrice: wave.waveEndPrice, fibNearZone: wave.fibNearZone, killPrice: wave.killPrice ?? null, countHealth: wave.countHealth, summary: wave.summary ?? null },
     state: vw.state,
     side: usable ? vw.side : null,                 // BUYERS | SELLERS | null (NONE): CONFIRMED only
     developingSide: vw.developingSide ?? null,
