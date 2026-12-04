@@ -1,0 +1,19 @@
+name: Engine 11 Massive access probe (read-only, 2 requests)
+on:
+  push:
+    branches: [engine11-massive-access-probe-20261204]
+    paths: [.github/workflows/engine11-massive-access-probe.yml, services/core/scripts/probeEngine11MassiveAccess.mjs]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '20'}
+      - run: node services/core/scripts/probeEngine11MassiveAccess.mjs
+        env:
+          POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
