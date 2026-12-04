@@ -49,7 +49,7 @@ import {applyOwnerTransitionsV1, defaultTransitionStorePath} from "../transition
 import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
 import {contractGuardV1, ownerLayerInputsV1, markContractGuardV1, applyContractRollDisplayV1} from "../roll/contractRollV1.js";
 import {dispatchTransitionAlertsV1} from "../transition/transitionAlertsV1.js";
-import {applyPointPublishTimesV1} from "./applyPointPublishTimesV1.js";
+import {applyPointPublishTimesV1, refreshCardSummariesV1} from "./applyPointPublishTimesV1.js";
 import { buildSevenDegreeInvalidationsV1 } from "./buildSevenDegreeInvalidationsV1.js";
 import { buildHigherDegreeBearishProtectionV1 } from "./buildHigherDegreeBearishProtectionV1.js";
 import { buildCanonicalMicroMigrationShadow } from "../microV2/buildCanonicalMicroMigrationShadow.js";
@@ -2021,6 +2021,8 @@ export function buildEngine22WaveStrategy(input = {}) {
     currentWavelength = markContractGuardV1(currentWavelength, contractGuard);
     if (rollAnchors) currentWavelength = applyContractRollDisplayV1({currentWavelength, ownerAnchors:rollAnchors,
       evaluationTimeMs:rollEvaluationMs, guard:contractGuard});
+    // Point-times summary in display prices once the roll display translated the cards (unchanged before the switch).
+    currentWavelength = refreshCardSummariesV1(currentWavelength);
     // Pushover: flag ENGINE22_TRANSITION_ALERTS_ENABLED (default off), live evaluations only,
     // one alert per transition id. Fire-and-forget; the snapshot never waits on it.
     if (currentWavelength?.ownerTransitions?.transitions?.length || currentWavelength?.ownerTransitions?.innerRetraceEvents?.length) {

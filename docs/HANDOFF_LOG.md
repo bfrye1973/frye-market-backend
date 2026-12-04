@@ -554,3 +554,4 @@ Newest at the bottom. One short entry per work session.
 - History: the Engine 12 Replay archive (`/var/data/replay/es/YYYY-MM-DD/HHMM.json`) keeps `engine22WaveStrategy` whole, so the fields are saved there (test). No new store.
 - `completionConfirmed` unchanged (owner-only; Engine 6 advisory reads it). Existing `touchedAt` values unchanged.
 - Coordinator fix: waveEnd = the active corrective wave only (A/B owner points never a waveEnd); tonight's Submicro waveEnd = null (W2, C in progress).
+- Sentinel PASS WITH FIXES: publishBasis (OWNER_DECISION_TIME / ENGINE_CONFIRMATION_TIME / null) on points and waveEnd; auto pivots and CANDIDATE floored to the owner points their leg depends on (leg start; A/B for C; W4 low for W5 inner waves); waveEnd.scope ACTIVE_WAVE / PRECEDING_CORRECTION; card-level publishFromUtc left absent where absent; summary in display prices after the roll switch; Replay archive = as-known-live record (WAVE_RULES 8b).
