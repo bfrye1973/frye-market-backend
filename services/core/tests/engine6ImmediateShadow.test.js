@@ -124,3 +124,32 @@ test("cross-candidate GO inputs are not joined", () => {
   c.publish({ type: "engine4", payload: e4({ candidateId: "cand-B" }) });
   assert.equal(calls.length, 0);
 });
+
+test("actual Engine6 v7+v8 evaluator WOULD_ALLOW only on full valid matching inputs (never authoritative)", () => {
+  const clean = evaluateEngine6ImmediateShadow(sample({
+    candidate: candidate({
+      laneId: "minute", currentPrice: 7342.5,
+      entryZoneMidline: 7344.75, authorizeEngine3Evaluation: true,
+    }),
+    engine3: e3({
+      health: { ok: true }, entryOk: "yes", heldCycles: 2, grade: "A++",
+      warnings: [], location: {
+        candidateId: "cand-A", zoneId: "zone-A", priceInZoneOrBand: true,
+        price: 7342.5, engine26Authorized: true,
+      },
+      visit: { visitId: "visit-1" }, call: { candidateId: "cand-A" },
+    }),
+    engine4: e4({
+      health: { ok: true }, visitId: "visit-1",
+      side: "BUYERS", state: "CONFIRMED", warnings: [],
+    }),
+    basePermission: base({
+      laneId: "minute",
+      strategy1Phase4Contract: { invalidation: { candidateInvalidated: false, locationInvalidated: false } },
+    }),
+  }));
+  assert.equal(clean.allowed, true, JSON.stringify(clean.blockers));
+  assert.equal(clean.decision, "WOULD_ALLOW");
+  assert.equal(clean.direction, "LONG");
+  assert.equal(clean.shadowOnly, true);
+});
