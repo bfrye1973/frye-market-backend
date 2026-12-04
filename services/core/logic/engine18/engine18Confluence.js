@@ -18,13 +18,14 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {pushoverConfig,PUSH_MAX_AGE_MS} from './engine18ZoneRead.js';
 const DATA_DIR=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../data');
 
 export const CONFLUENCE_SCHEMA='engine18.confluence.v1';
 export const DEFAULT_CONFLUENCE_DIR='/var/data/replay/engine18/confluence';
 export const LIVE_FIBS_URL='https://raw.githubusercontent.com/bfrye1973/frye-market-backend/main/services/core/data/engine22-live-fibs.json';
 export const CONF_CFG=Object.freeze({windowPts:8,minTypes:3,minLineStrength:2,reachPts:1,holdPts:10,breakPts:2,breakBars:5,breakHardPts:10,
- sameClusterPts:4,expireUnreachedS:24*3600,expireUnresolvedS:6*3600,maxDistancePts:120});
+ sameClusterPts:4,approachPts:5,alertMinTypes:4,expireUnreachedS:24*3600,expireUnresolvedS:6*3600,maxDistancePts:120});
 const r2=x=>Math.round(x*100)/100;
 const tick=x=>Math.round(x/0.25)*0.25;
 
@@ -41,11 +42,17 @@ export function parseSmzZones(text){
 }
 
 // Live fibs file: {asOf, contract, maps:[{id, degree, label, note?, levels:[{ratio, price, label?}]}]}
+// Optional context (Engine 22): map {degree, wave, leg, expectedRole}; level {role: RETRACE|EXTENSION|C_TARGET|KILL|CAP|LIMIT}.
+// Points at the same price (within 0.25, e.g. a C tag on its retracement level) merge into ONE point.
 export function fibPoints(fibs){
  const pts=[];
  for(const m of Array.isArray(fibs?.maps)?fibs.maps:[])for(const l of Array.isArray(m.levels)?m.levels:[]){
   if(!Number.isFinite(l?.price))continue;
-  pts.push({type:'E22_FIB',price:l.price,label:`${m.degree??''} ${m.label??m.id} ${l.label??l.ratio}`.trim(),ref:`${m.id}|${l.ratio}`});
+  const label=`${m.degree??''} ${m.label??m.id} ${l.label??l.ratio??l.role??''}`.trim();
+  const ctx={mapId:m.id??null,degree:m.degree??null,wave:m.wave??null,leg:m.leg??null,expectedRole:l.expectedRole??m.expectedRole??null,role:l.role??null,ratio:l.ratio??null};
+  const same=pts.find(p=>Math.abs(p.price-l.price)<=0.25);
+  if(same){same.label+=' = '+(l.label??l.ratio??l.role);same.context.push(ctx);continue}
+  pts.push({type:'E22_FIB',price:l.price,label,ref:`${m.id}|${l.ratio??l.role}`,context:[ctx]});
  }
  return pts;
 }
@@ -55,7 +62,7 @@ export function pointsFor(rec,{zones=[],fibs=null,cfg=CONF_CFG}={}){
  const pts=[];
  for(const l of rec.lines||[])if((l.strength??0)>=cfg.minLineStrength&&l.vote!=='BROKEN')
   pts.push({type:'E18_LINE',price:l.price,label:`${l.side} ${l.price}`,ref:l.id,side:l.side});
- for(const w of rec.watched||[])if(Number.isFinite(w.price))pts.push({type:'E22_LEVEL',price:w.price,label:`${w.id} ${w.price}`,ref:w.id});
+ for(const w of rec.watched||[])if(Number.isFinite(w.price))pts.push({type:'E22_LEVEL',price:w.price,label:`E22 watched ${w.id}${w.source?` (${w.source})`:''} ${w.price}${w.side?` ${w.side}`:''}`,ref:w.id});
  pts.push(...fibPoints(fibs));
  for(const z of zones){
   pts.push({type:'OWNER_ZONE',price:z.lo,label:`${z.id} bottom`,ref:`${z.id}|bottom`});
@@ -92,6 +99,10 @@ export function createConfluenceTracker({cfg=CONF_CFG}={}){
   for(const c of [...open.values()]){
    if(t<=c.formedT)continue;
    const inBand=px>=c.lo-cfg.reachPts&&px<=c.hi+cfg.reachPts;
+   if(!c.reachedT&&!c.approachT){
+    const dist=c.approach==='FROM_ABOVE'?px-c.hi:c.lo-px;
+    if(dist>cfg.reachPts&&dist<=cfg.approachPts){c.approachT=t;c.approachPrice=px;out.push(ev('APPROACHING',c,t,px))}
+   }
    if(!c.reachedT){
     if(inBand||(c.approach==='FROM_ABOVE'?px<c.lo:px>c.hi)){c.reachedT=t;c.reachPrice=px;out.push(ev('REACHED',c,t,px))}
     else if(t-c.formedT>=cfg.expireUnreachedS){finish(c,'EXPIRED_UNREACHED',t,px,out);continue}
@@ -113,7 +124,8 @@ export function createConfluenceTracker({cfg=CONF_CFG}={}){
    const c={id:`E18C:${center}:${t}`,formedT:t,formedTime:rec.time??null,formedPrice:px,lo:k.lo,hi:k.hi,center,
     approach:px>k.hi?'FROM_ABOVE':'FROM_BELOW',expected:px>k.hi?'SUPPORT':'RESISTANCE',
     types:k.types.sort(),typeCount:k.types.length,hasFib:k.types.includes('E22_FIB'),hasOwnerZone:k.types.includes('OWNER_ZONE'),
-    members:k.members.map(m=>({type:m.type,price:m.price,label:m.label})),
+    members:k.members.map(m=>({type:m.type,price:m.price,label:m.label,...(m.context?{context:m.context}:{})})),
+    waveContext:k.members.filter(m=>m.context).flatMap(m=>m.context),alertable:k.types.length>=cfg.alertMinTypes&&k.types.includes('OWNER_ZONE'),approachT:null,
     fibsAsOf:fibs?.asOf??null,reachedT:null,reachPrice:null,mae:0,mfe:0,throughRun:0};
    open.set(c.id,c);out.push(ev('FORMED',c,t,px));
   }
@@ -165,7 +177,7 @@ export function confluenceApi(events,{ownerCases=readOwnerCases()}={}){
  const tr=createConfluenceTracker();tr.restore(events);
  const finals=tr.finals();
  return {schema:CONFLUENCE_SCHEMA,open:tr.open(),recentResolved:finals.slice(-20),summary:summarize(finals),ownerCases,
-  rules:{cluster:'>= 3 source types (E18 line strength>=2, E22 watched level, E22 live fib, owner SMZ zone edge/mid, profile POC/VAH/VAL) within 8 pts, frozen when first formed',
+  rules:{alert:'phone: APPROACHING (within 5 pts) and REACHED, once each, clusters with >= 4 types incl. an owner SMZ zone; live only',cluster:'>= 3 source types (E18 line strength>=2, E22 watched level, E22 live fib, owner SMZ zone edge/mid, profile POC/VAH/VAL) within 8 pts, frozen when first formed',
    reached:'1m close within the band +/- 1 pt',held:'>= 10 pts back on the approach side after reaching',broke:'5 straight 1m closes >= 2 pts through, or one >= 10 pts through',
    note:'1m closes only (no wicks). Counts are descriptive, not probabilities. Confirmation only; never a buy/sell instruction.'}};
 }
@@ -184,4 +196,29 @@ export function makeInputs({env=process.env,fetchImpl=globalThis.fetch,dataDir=D
   return {zones,fibs};
  }
  return {get};
+}
+
+// ---------- phone: one alert per stage per cluster (APPROACHING, REACHED), clusters with >= 4 types incl. an owner zone ----------
+const short={E18_LINE:'E18',E22_FIB:'fib',E22_LEVEL:'E22 lvl',OWNER_ZONE:'zone',PROFILE:'profile'};
+export function confluenceMessage(e){
+ const c=e.cluster;const t=new Date((e.t-7*3600)*1000).toISOString().slice(11,16);
+ const what=e.kind==='APPROACHING'?'approaching':'reached';
+ const srcs=c.members.map(m=>`${short[m.type]||m.type} ${m.label.replace(/^E22 watched /,'')}`).slice(0,6).join(' · ');
+ return {title:`SHADOW Engine 18 🟣 CONFLUENCE ${what} ${c.lo}–${c.hi} (${c.expected==='SUPPORT'?'support':'resistance'})`,
+  message:`${c.typeCount} sources: ${srcs} · price ${e.price} · ${t} AZ · location only; sirens confirm · confirmation only (Engine 6 keeps permission)`};
+}
+export async function pushConfluence(events,{env=process.env,fetchImpl=globalThis.fetch,sent=new Set(),log=console.log,nowMs=Date.now(),maxAgeMs=PUSH_MAX_AGE_MS}={}){
+ const cfg=pushoverConfig(env);if(env.ENGINE18_CONFLUENCE_PUSH_ENABLED==='NO')return {sent:0,reason:'CONFLUENCE_PUSH_OFF'};
+ if(!cfg.enabled||!cfg.configured)return {sent:0,reason:!cfg.enabled?'PUSH_FLAG_OFF':'MISSING_PUSHOVER_ENV'};
+ let n=0;
+ for(const e of events){
+  if(!(e.kind==='APPROACHING'||e.kind==='REACHED')||!e.cluster?.alertable)continue;
+  const key=`${e.id}|${e.kind}`;if(sent.has(key))continue;sent.add(key);
+  if(!(nowMs-e.t*1000<=maxAgeMs)){log(`[engine18-confluence-push] skipped stale ${key}`);continue}
+  try{const {title,message}=confluenceMessage(e);
+   const body=new URLSearchParams({token:cfg.token,user:cfg.user,title,message,priority:'0',...(cfg.device?{device:cfg.device}:{})});
+   const r=await fetchImpl('https://api.pushover.net/1/messages.json',{method:'POST',body});if(!r.ok)throw Error('HTTP '+r.status);n++}
+  catch(err){log('[engine18-confluence-push] error: '+String(err?.message||err).slice(0,120))}
+ }
+ return {sent:n};
 }
