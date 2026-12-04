@@ -562,3 +562,9 @@ Newest at the bottom. One short entry per work session.
   40-pt drop); rule 20 still cancels on a 5m close back across the midline.
 - Waits on: Engine 4 Lead (switch Engine 4 `submicroContext` to `readEngine22SubmicroCard`), Sentinel on the exact SHAs, owner OK
   for the switch and the frontend preview.
+
+## 2026-12-04 — Engine 1 Manager (Claude): Engine 1 team + zone registry (docs-only PR)
+- Owner made Claude the Engine 1 Manager (find/grade/tune zones the way he draws them). New `docs/engines/ENGINE1.md` (owner method locked: midline first, then volume profile; TIME vs REJECTION zones; spacing 40–60 heavy action / 60–85 normal / >85 only through air pockets; ±150-pt window), agents `engine1-surveyor` and `engine1-grader`, registry format `docs/engine1/ZONE_REGISTRY.md` and initial `services/core/data/engine1-zone-registry.json` (15 entries, E1Z-0001…0015, from the current owner file; owner file untouched).
+- Agreed with Engine 18: Engine 18 builds the zone-history file + endpoint, rolling 5-day profile, stableId stamping (reads the registry), resting size after 18D + owner. Zone Finder logic (#484/#487) moves to Engine 1; Engine 18 keeps the worker + amber toggle. Owner approved one bounded read-only Rithmic history test.
+- Evidence (ES 1h, approximate): volume peaks 7,345 / 7,181 / 7,414 vs owner midlines 7,344.75 / 7,182.50 / 7,427; missing zone ~7,231–7,256 (owner confirmed, he adds it). Grader v0: 7411–7443 held 10/11, 7325.25–7364.25 held 14/16.
+- Waits on owner: merge this PR; add the ~7,246 zone; answer 7,427 midline and 7490–7525 "main buy fill". Waits on Engine 18: zone history (a).

@@ -1,0 +1,50 @@
+# Engine 1 — owner-style zones (find, grade, tune)
+
+**Manager:** Claude Engine 1 Manager (own chat; owner decision Dec 4 2026). **Developers:** Surveyor (zone finder), Grader (zone health), Tuner (later). **Reviewer:** Sentinel. **Data partner:** Engine 18 (zone feed + zone history).
+Project doc with the full evidence: `claude/ENGINE1_ZONE_METHOD_AND_TUNER_PLAN.md`.
+
+## Purpose
+Find and maintain negotiated zones the way the owner draws them. The automated system trades zone to zone, so a missing or misplaced zone = a wrong target. Engine 1 is **confirmation/research only**: it proposes and grades; it never edits the owner zones file and never trades.
+
+The old Engine 1 / SMZ code (`services/core/logic/engine1/`, `services/core/logic/smz*.js`) is the owner's earlier attempt — a hint only, not ground truth (owner, Dec 1).
+
+## Owner method (locked Dec 4 2026)
+1. **Midline first:** the negotiated price — an old sideways area on the 2h chart where price kept turning and later came back and reacted again.
+2. **Then the volume profile:** the area must be a thick block; **edges sit where the profile drops off**. Width is not a fixed percentage.
+3. **Two zone types:**
+   - **TIME** — price spent time there → volume-profile peak.
+   - **REJECTION** — repeated big wicks rejecting one price within days, then a fast move away (e.g. 7002.75–7040).
+4. **Spacing (midline to midline):** average ~81 pts. **40–60 only with heavy price action; 60–85 normal; > 85 only through sparse volume** (an **AIR POCKET** — price moves fast; good for zone-to-zone targets).
+5. **Why:** small zones → high hit rate; ~81 pts × $5/MES pt ≈ the owner's ~$400 per contract target.
+6. **Scope now:** owner zones within **±150 pts of current price**, analyzed every closed 10m bar. When price nears the window edge (~1 spacing away) or passes the last zone, Surveyor proposes zones for the next 150 pts.
+
+## Evidence (Dec 4, ES 1h bars, approximate)
+- Volume peak vs owner midline: 7,345 vs 7,344.75; 7,181 vs 7,182.50; 7,414 vs 7,427 (−13). Hours in zone vs volume per point: r = 0.94.
+- Missing zone found at ~7,231–7,256 (peak 7,245); owner confirmed his 7253.25–7279 zone should move to ~7,246 (owner adds it to the file himself).
+- Best midline signal so far: the price most crossed by candle bodies ("fought over"); swing highs/lows sit at the edges.
+
+## Team
+| Name | Agent file | Job | Never |
+|---|---|---|---|
+| Engine 1 Manager | (own chat) | Owns the method + plan; assignments; registry; agrees design with the owner | Merges, deploys, edits owner zones |
+| Surveyor | `.claude/agents/engine1-surveyor.md` | Proposes zones in SHADOW (TIME + REJECTION + spacing rules). Takes over the proposer/scoring logic of `engine2ZoneFinderLive` / `engine2-zone-finder` (#484, #487). Engine 18 keeps the worker plumbing and the amber toggle. | Writes owner zones; LIVE chart without owner OK |
+| Grader | `.claude/agents/engine1-grader.md` | Health card per in-window owner zone every closed 10m bar; scores Surveyor proposals vs owner zones | Changes behavior |
+| Tuner | later | Display-only midline/edge nudges while price is inside a zone | See Tuner rules |
+| Sentinel | `.claude/agents/engine28-reviewer.md` | Reviews the exact head SHA of every PR | Fixes or merges |
+
+## Tuner rules (agreed Dec 4 with the owner and Engine 28)
+Display-only amber line; small moves only (bigger = new zone the owner draws); every change logged (time + reason) and scored; engines use owner lines only — tuned lines only after owner approval; **an open trade's zone is locked at entry**; closed 5m/10m candles only; **stable zone ID never changes**; midline is the priority.
+
+## Stable zone IDs — registry
+`services/core/data/engine1-zone-registry.json` (owner approved the location, Dec 4). Format and matching rules: `docs/engine1/ZONE_REGISTRY.md`. Engine 1 owns it; the owner zones file stays read-only and unchanged. Engine 18 stamps every zone record with both `stableId` and the price-based id (`NEG_<low>_<high>`).
+
+## Engine 18 feed (Engine 18 builds; Engine 1 reads) — agreed Dec 4
+a) Daily zone-history file `/var/data/replay/engine18/zones/YYYY-MM-DD.jsonl` + `GET /api/v1/engine18/zone-history?zoneId=&from=&to=` (in-zone 1-pt profile + POC + edge drop-off; closed 5m/10m candle turns; absorption; sweeps/reclaims; ZONE_EXIT; full closed-5m bars per visit with aggressor split). b) Rolling 5-day in-zone profile. c) `stableId` stamping. d) Resting size after Engine 18D audit + owner OK (`restingSize: null`, labelled, until then).
+Owner approved one bounded read-only Rithmic history test to find how far back ES bars with real volume go (backend 1h bars start Sep 7 2026).
+
+## Status (Dec 4)
+- Grader v0 (manual, 1h/30m bars): 7411–7443 held 10/11 visits, volume peak 7,414 (−13 vs midline); 7325.25–7364.25 held 14/16, peak 7,345 (+0.2); proposed 7233–7258 held 7/11, in-zone volume only 1.1× surroundings.
+- Waiting: Engine 18 (a); owner adds the ~7,246 zone; owner answers on the 7,427 midline and the 7490–7525 "main buy fill" zones.
+
+## Guardrails
+PAPER only; confirmation only, no buy/sell wording. Owner zones read-only. No lookahead. No secrets or licensed data in the repo (synthetic test fixtures only). One branch, one PR per assignment; Sentinel reviews; owner says "merge ###". No new paid data or infrastructure without owner OK.
