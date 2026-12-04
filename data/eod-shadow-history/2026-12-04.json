@@ -1,0 +1,361 @@
+{
+  "ok": true,
+  "engine": "engine25.reconstructedEod.v1",
+  "mode": "SHADOW_ONLY",
+  "updated_at_utc": "2026-12-04T21:33:18.314942+00:00",
+  "completedSessionDate": "2026-12-04",
+  "score": 68.3,
+  "state": "CONSTRUCTIVE",
+  "breadthScore": 70.0,
+  "momentumScore": 66.7,
+  "sectorCards": [
+    {
+      "sector": "Communication Services",
+      "breadth_pct": 66.0,
+      "momentum_pct": 75.0,
+      "nh": 66,
+      "nl": 34,
+      "up": 3,
+      "down": 1
+    },
+    {
+      "sector": "Consumer Discretionary",
+      "breadth_pct": 50.44,
+      "momentum_pct": 40.0,
+      "nh": 115,
+      "nl": 113,
+      "up": 6,
+      "down": 9
+    },
+    {
+      "sector": "Consumer Staples",
+      "breadth_pct": 67.96,
+      "momentum_pct": 60.0,
+      "nh": 70,
+      "nl": 33,
+      "up": 6,
+      "down": 4
+    },
+    {
+      "sector": "Energy",
+      "breadth_pct": 68.75,
+      "momentum_pct": 100.0,
+      "nh": 44,
+      "nl": 20,
+      "up": 2,
+      "down": 0
+    },
+    {
+      "sector": "Financials",
+      "breadth_pct": 28.39,
+      "momentum_pct": 65.96,
+      "nh": 132,
+      "nl": 333,
+      "up": 31,
+      "down": 16
+    },
+    {
+      "sector": "Healthcare",
+      "breadth_pct": 78.19,
+      "momentum_pct": 70.97,
+      "nh": 380,
+      "nl": 106,
+      "up": 22,
+      "down": 9
+    },
+    {
+      "sector": "Industrials",
+      "breadth_pct": 85.63,
+      "momentum_pct": 80.0,
+      "nh": 304,
+      "nl": 51,
+      "up": 16,
+      "down": 4
+    },
+    {
+      "sector": "Materials",
+      "breadth_pct": 93.43,
+      "momentum_pct": 50.0,
+      "nh": 128,
+      "nl": 9,
+      "up": 1,
+      "down": 1
+    },
+    {
+      "sector": "Real Estate",
+      "breadth_pct": 53.27,
+      "momentum_pct": 50.0,
+      "nh": 57,
+      "nl": 50,
+      "up": 2,
+      "down": 2
+    },
+    {
+      "sector": "Utilities",
+      "breadth_pct": 98.36,
+      "momentum_pct": 66.67,
+      "nh": 60,
+      "nl": 1,
+      "up": 4,
+      "down": 2
+    },
+    {
+      "sector": "tech",
+      "breadth_pct": 79.06,
+      "momentum_pct": 75.0,
+      "nh": 287,
+      "nl": 76,
+      "up": 21,
+      "down": 7
+    }
+  ],
+  "sectorPrior": {
+    "Communication Services": {
+      "nh": 65,
+      "nl": 31,
+      "up": 3,
+      "down": 4,
+      "breadth_pct": 67.71,
+      "momentum_pct": 42.86
+    },
+    "Consumer Discretionary": {
+      "nh": 105,
+      "nl": 112,
+      "up": 12,
+      "down": 14,
+      "breadth_pct": 48.39,
+      "momentum_pct": 46.15
+    },
+    "Consumer Staples": {
+      "nh": 42,
+      "nl": 32,
+      "up": 6,
+      "down": 2,
+      "breadth_pct": 56.76,
+      "momentum_pct": 75.0
+    },
+    "Energy": {
+      "nh": 88,
+      "nl": 11,
+      "up": 2,
+      "down": 0,
+      "breadth_pct": 88.89,
+      "momentum_pct": 100.0
+    },
+    "Financials": {
+      "nh": 136,
+      "nl": 327,
+      "up": 28,
+      "down": 15,
+      "breadth_pct": 29.37,
+      "momentum_pct": 65.12
+    },
+    "Healthcare": {
+      "nh": 406,
+      "nl": 96,
+      "up": 34,
+      "down": 12,
+      "breadth_pct": 80.88,
+      "momentum_pct": 73.91
+    },
+    "Industrials": {
+      "nh": 295,
+      "nl": 44,
+      "up": 15,
+      "down": 9,
+      "breadth_pct": 87.02,
+      "momentum_pct": 62.5
+    },
+    "Materials": {
+      "nh": 115,
+      "nl": 10,
+      "up": 4,
+      "down": 1,
+      "breadth_pct": 92.0,
+      "momentum_pct": 80.0
+    },
+    "Real Estate": {
+      "nh": 33,
+      "nl": 47,
+      "up": 0,
+      "down": 3,
+      "breadth_pct": 41.25,
+      "momentum_pct": 0.0
+    },
+    "Utilities": {
+      "nh": 52,
+      "nl": 1,
+      "up": 6,
+      "down": 0,
+      "breadth_pct": 98.11,
+      "momentum_pct": 100.0
+    },
+    "tech": {
+      "nh": 290,
+      "nl": 63,
+      "up": 37,
+      "down": 8,
+      "breadth_pct": 82.15,
+      "momentum_pct": 82.22
+    }
+  },
+  "indicesVsMAs": {
+    "ES": {
+      "symbol": "ES",
+      "available": true,
+      "state": "YELLOW",
+      "sessionDate": "2026-12-03",
+      "close": 7300.5,
+      "ma10": 7283.6,
+      "ma20": 7376.3875,
+      "ma10Prior": 7271.8,
+      "ma20Prior": 7379.0125,
+      "ma10Upsloping": true,
+      "ma20Upsloping": false
+    },
+    "QQQ": {
+      "symbol": "QQQ",
+      "available": true,
+      "state": "GREEN",
+      "sessionDate": "2026-12-04",
+      "close": 654.41,
+      "ma10": 650.349,
+      "ma20": 659.7695,
+      "ma10Prior": 649.412,
+      "ma20Prior": 659.4015,
+      "ma10Upsloping": true,
+      "ma20Upsloping": true
+    },
+    "MDY": {
+      "symbol": "MDY",
+      "available": true,
+      "state": "GREEN",
+      "sessionDate": "2026-12-04",
+      "close": 672.49,
+      "ma10": 658.395,
+      "ma20": 662.053,
+      "ma10Prior": 655.449,
+      "ma20Prior": 661.1125,
+      "ma10Upsloping": true,
+      "ma20Upsloping": true
+    },
+    "IWM": {
+      "symbol": "IWM",
+      "available": true,
+      "state": "GREEN",
+      "sessionDate": "2026-12-04",
+      "close": 275.8,
+      "ma10": 271.075,
+      "ma20": 273.1455,
+      "ma10Prior": 269.917,
+      "ma20Prior": 272.9045,
+      "ma10Upsloping": true,
+      "ma20Upsloping": true
+    }
+  },
+  "capGroups": {
+    "all": {
+      "members": 5470,
+      "nh": 1643,
+      "nl": 826,
+      "up": 114,
+      "down": 55,
+      "breadth_pct": 66.55,
+      "momentum_pct": 67.46,
+      "prior": {
+        "nh": 1627,
+        "nl": 774,
+        "up": 147,
+        "down": 68,
+        "breadth_pct": 67.76,
+        "momentum_pct": 68.37
+      }
+    },
+    "large": {
+      "members": 901,
+      "nh": 409,
+      "nl": 92,
+      "up": 20,
+      "down": 7,
+      "breadth_pct": 81.64,
+      "momentum_pct": 74.07,
+      "prior": {
+        "nh": 381,
+        "nl": 91,
+        "up": 25,
+        "down": 10,
+        "breadth_pct": 80.72,
+        "momentum_pct": 71.43
+      }
+    },
+    "mid": {
+      "members": 1095,
+      "nh": 420,
+      "nl": 190,
+      "up": 11,
+      "down": 9,
+      "breadth_pct": 68.85,
+      "momentum_pct": 55.0,
+      "prior": {
+        "nh": 356,
+        "nl": 182,
+        "up": 17,
+        "down": 15,
+        "breadth_pct": 66.17,
+        "momentum_pct": 53.12
+      }
+    },
+    "small": {
+      "members": 3455,
+      "nh": 809,
+      "nl": 542,
+      "up": 83,
+      "down": 38,
+      "breadth_pct": 59.88,
+      "momentum_pct": 68.6,
+      "prior": {
+        "nh": 886,
+        "nl": 499,
+        "up": 103,
+        "down": 43,
+        "breadth_pct": 63.97,
+        "momentum_pct": 70.55
+      }
+    },
+    "unknown": {
+      "members": 19,
+      "nh": 5,
+      "nl": 2,
+      "up": 0,
+      "down": 1,
+      "breadth_pct": 71.43,
+      "momentum_pct": 0.0,
+      "prior": {
+        "nh": 4,
+        "nl": 2,
+        "up": 2,
+        "down": 0,
+        "breadth_pct": 66.67,
+        "momentum_pct": 100.0
+      }
+    },
+    "thresholds": {
+      "largeMin": 10000000000,
+      "midMin": 2000000000,
+      "smallMaxExclusive": 2000000000
+    },
+    "classifiedMembers": 5451,
+    "classificationCoveragePct": 99.65,
+    "marketCapSource": "FMP_BATCH_MARKET_CAP",
+    "marketCapAvailable": true,
+    "marketCapReason": null
+  },
+  "formula": {
+    "breadth": "10-session HIGH/LOW event with 2-session carry",
+    "momentum": "4-session close move vs +/-3x ADR20",
+    "adr": "20-session average daily HIGH-LOW, current completed day included",
+    "indexMA": "10-session and 20-session simple moving-average slope",
+    "capBuckets": "Large >= $10B; Mid $2B-$10B; Small < $2B"
+  },
+  "productionAuthority": false
+}
