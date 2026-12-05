@@ -28,8 +28,13 @@ import {
 import {
   favorablePoints,
   profitLockStop,
+  preTarget1Stop,
   lockedStopLabels,
 } from "../logic/engine9/profitLock.js";
+import {
+  halfwayBreakevenArmedAfterMs,
+  armHalfwayBreakeven,
+} from "../logic/engine9/halfwayBreakevenState.js";
 
 const STRATEGY_ID = "intraday_scalp@10m";
 const SYMBOL = "ES";
@@ -971,12 +976,52 @@ async function manageTrade({
     }
   }
 
+  // Before P1: halfway-to-P1 breakeven (owner rule Dec 5). After P1: 50% profit lock.
+  const officialStop = num(plan?.officialStopPrice);
+  const target1Price =
+    blocks.find((block) => block.blockId === "BLOCK_1")?.targetPrice ?? null;
+  // Once armed, breakeven is durable (survives the 1m bar window) and alerted once.
+  // It applies only to bars AFTER the arming bar: replaying older bars never backdates it.
+  let armedAfterMs = halfwayBreakevenArmedAfterMs(identity.tradeId);
+  // currentBarMs = the bar this stop will be checked against; triggerBarMs = the latest
+  // bar whose extreme is included in bestFavorable.
+  const stopBeforeTarget1 = async (currentBarMs, triggerBarMs) => {
+    const stop = preTarget1Stop({
+      direction,
+      entryPrice,
+      officialStopPrice: officialStop,
+      target1Price,
+      bestFavorablePoints: bestFavorable,
+      alreadyArmed:
+        armedAfterMs !== null &&
+        currentBarMs !== null &&
+        currentBarMs > armedAfterMs,
+    });
+    if (armedAfterMs === null && stop === entryPrice && stop !== officialStop) {
+      armedAfterMs = triggerBarMs;
+      await armHalfwayBreakeven({
+        tradeId: identity.tradeId,
+        direction,
+        entryPrice,
+        target1Price,
+        barTime: triggerBarMs === null ? null : new Date(triggerBarMs).toISOString(),
+      });
+    }
+    return stop;
+  };
+
   if (lockArmed) {
     effectiveStop = profitLockStop({
       direction,
       entryPrice,
       bestFavorablePoints: bestFavorable,
     });
+  } else if (officialStop !== null) {
+    // Pre-loop stop is checked against the first new bar; it includes every bar before it.
+    effectiveStop = await stopBeforeTarget1(
+      eligibleBars[0]?.timeMs ?? null,
+      (eligibleBars[0]?.timeMs ?? startMs) - 60000
+    );
   }
 
   const actions = [];
@@ -1002,6 +1047,8 @@ async function manageTrade({
           entryPrice,
           bestFavorablePoints: bestFavorable,
         });
+      } else if (officialStop !== null) {
+        effectiveStop = await stopBeforeTarget1(bar.timeMs, previousBar.timeMs);
       }
     }
     previousBar = bar;

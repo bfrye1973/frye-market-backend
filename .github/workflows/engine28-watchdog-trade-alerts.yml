@@ -8,6 +8,9 @@ on:
       - "services/core/logic/alerts/paperTradeAlertLauncher.js"
       - "services/core/logic/alerts/pushover.js"
       - "services/core/logic/engine9/profitLock.js"
+      - "services/core/jobs/autoManageCanonicalPaperLifecycle.js"
+      - "services/core/tests/engine9HalfwayBreakeven.test.js"
+      - "services/core/logic/engine9/halfwayBreakevenState.js"
       - "services/core/routes/runAllEngines.js"
       - "services/core/tests/engine28WatchdogPaperTradeAlerts.test.js"
       - ".github/workflows/engine28-watchdog-trade-alerts.yml"
@@ -33,4 +36,4 @@ jobs:
           node --check services/core/routes/runAllEngines.js
       - name: Watchdog alert tests and scheduler regressions
         run: |
-          node --test services/core/tests/engine28WatchdogPaperTradeAlerts.test.js services/core/tests/engine28AAutoPaperLifecycle.test.js services/core/tests/engine28AAutoPaperEntryBridge.test.js services/core/tests/engine13MicroPositionAlertWiring.test.js services/core/tests/engine9ProfitLockAndWideGapTarget.test.js
+          node --test services/core/tests/engine28WatchdogPaperTradeAlerts.test.js services/core/tests/engine28AAutoPaperLifecycle.test.js services/core/tests/engine28AAutoPaperEntryBridge.test.js services/core/tests/engine13MicroPositionAlertWiring.test.js services/core/tests/engine9ProfitLockAndWideGapTarget.test.js services/core/tests/engine9HalfwayBreakeven.test.js

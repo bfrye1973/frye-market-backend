@@ -614,3 +614,6 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-04/05 — Engine 8 (Claude, Engine 8 manager)
 - Built PR #593: Strategy 1 PAPER entries are MARKET orders at the real price (last closed 1m ES close of the live contract); stale/missing/wrong contract → refused with a reason, no plan-price fallback; Journal keeps entry.price (real) + plannedEntryPrice.
 - Owner decisions Dec 5 (#623): one Strategy 1 trade at a time (Engine 8's open-trade guard stays; #427 to be amended); merge #593 after Sentinel review, before Sunday's open; Sunday starts on the 0.25% stop. Owner mirrors every PAPER trade by hand with 2 MES (C1 at P1, C2 at P2). #621 closed: alerts go to Watchdog (#439).
+
+## 2026-12-05 — Engine 8 (Claude): halfway-to-P1 breakeven
+- Owner rule (Dec 5): before P1, once price has gone halfway from entry to P1, the stop on all open contracts moves to breakeven (next 1m bar on, never loosens, durable record, one priority-1 MOVE STOP alert). Case: Dec 4 02:02 LONG 7344.75, P1 7411, high 7395.75, stopped at 7306.75 on Dec 5 (−38 × 3). Off switch: ENGINE9_HALFWAY_BREAKEVEN_DISABLED=1. Sentinel PASS @eeba68a. Merged with owner OK together with #627 (MARKET entries).
