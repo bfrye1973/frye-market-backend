@@ -1,0 +1,32 @@
+name: Engine 11 history v2
+
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine11/historyV2/**"
+      - "services/core/tests/engine11HistoryV2/**"
+      - "services/core/logic/engine2c/researchHistoricalServingV2.js"
+      - "services/core/routes/engine2cResearchHistory.js"
+      - "services/core/server.js"
+      - ".github/workflows/engine11-history-v2.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax
+        run: |
+          for f in services/core/logic/engine11/historyV2/*.js services/core/logic/engine11/historyV2/*.mjs services/core/server.js services/core/routes/engine2cResearchHistory.js; do node --check "$f"; done
+      - name: Unit tests (synthetic fixtures only)
+        run: |
+          node --test services/core/tests/engine11HistoryV2/historyV2.test.mjs
+          node --test services/core/tests/engine2c/researchHistoricalServingV2.test.mjs

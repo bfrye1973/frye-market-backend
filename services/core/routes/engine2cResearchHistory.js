@@ -5,12 +5,13 @@ const digest=v=>createHash('sha256').update(String(v)).digest();
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length>0&&b.length>0&&timingSafeEqual(digest(a),digest(b));
 const flag=x=>x==='true';
 export function makeEngine2cResearchRoute({settings=process.env,privateRoot=settings.ENGINE2C_PRIVATE_ROOT?
-  settings.ENGINE2C_PRIVATE_ROOT.replace(/\/+$/,'')+'/pages':undefined}={}){
+  settings.ENGINE2C_PRIVATE_ROOT.replace(/\/+$/,'')+'/pages':undefined,
+  engine11Root=(settings.ENGINE11_HISTORY_ROOT||'/var/data/replay/engine11').replace(/\/+$/,'')+'/pages'}={}){
  const key=settings.ENGINE2C_HISTORY_OWNER_KEY;
  const configured=flag(settings.ENGINE2C_HISTORY_ENABLED)&&flag(settings.ENGINE2C_HISTORY_LICENSED)&&
     typeof key==='string'&&key.length>=32;
  const handler=createResearchHistoricalHandler({
-   enabled:configured,licensedAudience:configured,privateRoot,
+   enabled:configured,licensedAudience:configured,privateRoot,viewRoots:{engine11:engine11Root},
    verifySession:async({headers})=>{
      const header=String(headers['x-engine2c-access']??'');
      return equal(header,key)?{authenticated:true,subject:'owner-research-test'}:null;
