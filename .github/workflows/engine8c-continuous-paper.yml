@@ -8,6 +8,9 @@ on:
       - "services/core/logic/trading/engine8DuplicateState.js"
       - "services/core/logic/trading/engine8CanonicalPaperAdapter.js"
       - "services/core/logic/trading/engine8PaperExecutor.js"
+      - "services/core/logic/trading/engine8Paper.js"
+      - "services/core/logic/trading/engine8MarketPrice.js"
+      - "services/core/tests/engine8MarketEntry.test.js"
       - "services/core/tests/engine8ContinuousPaperAcceptance.test.js"
       - "services/core/tests/engine8ContinuousPaperDurable.test.js"
       - "services/core/tests/engine8ContinuousPaperHttp.test.js"
@@ -40,6 +43,8 @@ jobs:
           node --check services/core/logic/trading/engine8DuplicateState.js
           node --check services/core/logic/trading/engine8CanonicalPaperAdapter.js
           node --check services/core/logic/trading/engine8PaperExecutor.js
+          node --check services/core/logic/trading/engine8MarketPrice.js
+          node --test services/core/tests/engine8MarketEntry.test.js
           node --test services/core/tests/engine8ContinuousPaperAcceptance.test.js
           node --test services/core/tests/engine8ContinuousPaperDurable.test.js
       - name: Simulated authorized fresh-store regression
