@@ -10,6 +10,8 @@
 // - --zone-history: Engine 18 zone history (evidence only, optional, fails soft): the endpoint
 //   https://frye-market-backend-1.onrender.com/api/v1/engine18/zone-history (index + ?zoneId=),
 //   a directory of per-zone JSON files, or one per-zone/combined JSON file.
+// - --answer-key FILE (default answerKey.owner-2026-12-04.json next to this script): owner chart
+//   zones; the run reports scoreAgainstOwner per zone. Every change must keep or improve it.
 //
 // - --from: a date-only value is 00:00 in --from-tz (default UTC: 2026-11-13 = 17:00 AZ on Nov 12).
 //   --from-tz AZ = 00:00 Arizona (07:00Z); CT = 00:00 America/Chicago. A full ISO time with an
@@ -32,7 +34,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { SURVEYOR_CONFIG, walkForward, surveyAsOf, toShadowRecord, ownerNote, tagBasis, lookLeft, registryOnBasis, summarizeZoneHistory } from "./surveyor.core.js";
+import { SURVEYOR_CONFIG, walkForward, surveyAsOf, toShadowRecord, ownerNote, tagBasis, lookLeft, registryOnBasis, summarizeZoneHistory, scoreAgainstOwner } from "./surveyor.core.js";
 
 const iso = (x) => Date.parse(x) / 1000;
 // Default ES basis map. Jun/Sep boundaries INFERRED from roll jumps in the backend series
@@ -143,6 +145,9 @@ const ownerZoneEvidence = zoneHistory ? registryOnBasis(registry, basis).usable.
   const h = zoneHistory.find((x) => (x.stableId && x.stableId === z.stableId) || (x.lo === z.low && x.hi === z.high));
   return h ? { stableId: z.stableId, low: z.low, high: z.high, mid: z.mid, engine18: h } : null;
 }).filter(Boolean) : null;
+const keyFile = a["answer-key"] || path.join(here, "answerKey.owner-2026-12-04.json");
+const answerKey = fs.existsSync(keyFile) ? JSON.parse(fs.readFileSync(keyFile, "utf8")) : null;
+const answerScore = answerKey ? { key: path.basename(keyFile), ...scoreAgainstOwner(r.proposals, answerKey.zones, { ...cfg, answerKeyMidPts: answerKey.midTolPts ?? cfg.answerKeyMidPts }) } : null;
 const span = (B) => B && B.length ? { from: new Date(B[0].time * 1000).toISOString(), to: new Date(B[B.length - 1].time * 1000).toISOString(), bases: [...new Set(B.map((b) => b.basis))] } : null;
 const result = {
   schema: "engine1.surveyor.shadow.v1",
@@ -165,11 +170,18 @@ const result = {
   ownerLookLeft,
   ownerZoneEvidence,
   roundNumberLevels: r.roundNumberLevels,
+  bigPictureAirPockets: r.bigPictureAirPockets,
+  windows: r.windows,
+  answerScore,
   range,
   compare,
   ownerNote: ownerNote(r),
 };
 for (const w of warnings) if (!result.ownerNote.includes(`WARNING: ${w}.`)) result.ownerNote.push(`WARNING: ${w}.`);
+if (answerScore) {
+  result.ownerNote.push(`Answer key (${answerScore.key}): ${answerScore.hits}/${answerScore.total} of your chart zones found (midline within ${answerKey.midTolPts ?? cfg.answerKeyMidPts} + overlap):`);
+  for (const x of answerScore.rows) result.ownerNote.push(`   ${x.owner.low}-${x.owner.high} (mid ${x.owner.mid}): ${x.hit ? "FOUND" : "not found"}; nearest ${x.nearest ? `${x.nearest.tier ?? ""} ${x.nearest.type} ${x.nearest.low}-${x.nearest.high} mid ${x.nearest.mid}` : "none"} (${x.midOffset >= 0 ? "+" : ""}${x.midOffset}).`);
+}
 if (compare) {
   result.ownerNote.push(`Lookback check: starting at ${compare.from} instead changes:`);
   for (const p of compare.changed) result.ownerNote.push(`   ${p.type} ${p.low}-${p.high} mid ${p.mid} is not found the same way${p.nearestOther.length ? `; instead ${p.nearestOther.map((q) => `${q.type} ${q.low}-${q.high} mid ${q.mid}`).join(", ")}` : ""}.`);
@@ -177,7 +189,7 @@ if (compare) {
   if (!compare.changed.length && !compare.onlyWithOtherStart.length) result.ownerNote.push("   nothing.");
 }
 if (ownerLookLeft) {
-  result.ownerNote.push("Look left at your zones (4h OHLC, midline +-" + cfg.recurTolPts + "):");
+  result.ownerNote.push(`Look left at your zones (${leftTf / 3600}h OHLC, midline +-${cfg.recurTolPts}):`);
   for (const z of ownerLookLeft) {
     const un = z.unadjusted.filter((u) => u.episodes).map((u) => `${u.basis} ${u.episodes} in ${u.monthList.join("/")}`).join("; ");
     result.ownerNote.push(`   ${z.stableId} ${z.low}-${z.high} mid ${z.mid}: ${z.scored.episodes} episodes (${z.scored.sessions} sessions) spanning ${z.scored.spanMonths} months (first to last), score ${z.scored.score}, on ${basis}${un ? `; older contracts NOT adjusted (not scored): ${un}` : ""}.`);

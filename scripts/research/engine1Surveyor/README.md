@@ -66,7 +66,7 @@ Bars = `[{time (unix s, bar start), open, high, low, close, volume}]`. Licensed 
 - **No lookahead:** a survey at T reads only bars whose whole interval ended by T. The runner walks forward bar by
   bar; a proposal keeps its `proposalId` and `firstProposedAt` while its midline stays within 10 pts.
 
-## Owner geometry (v1.1, ENGINE1.md items 9–10; takes priority over the spacing labels)
+## Owner geometry (ENGINE1.md items 8–10; takes priority over the spacing labels)
 Order after the midline merges: trim to the preferred ~40 width around the midline (`maxZoneWidthPts`, owner
 "preferred up to ~40") → widen to the **35-pt minimum** symmetrically around the midline (`widthAdjusted`) →
 **40-pt edge-to-edge minimum**: tighten both facing edges toward each zone's volume peak (never past the peak or
@@ -78,11 +78,35 @@ if the 40-pt gap still holds (else logged `ROUND_EXTEND_REJECTED`). Every 100-le
 Every step is logged in `geometry[]` and the owner note. Together the rules force midlines ≥ ~75 pts apart, so a
 40–60 pair always merges.
 
+## v1.2: three windows, tiers, shift before merge, answer key (owner, Dec 4 22:12–22:19 AZ; ENGINE1.md item 9)
+- **Candidates** from three windows of closed bars: `recent` (last 20 CME sessions), `medium` (~182 days), `all`
+  (from `--from`). Each window gives TIME nodes, REJECTION clusters and **departure bases** (a 1–5 bar base 2–20 pts
+  high, then a close ≥ max(3 × base, 30 pts) away within 6 bars; same level on ≥ 2 sessions). Candidates within 10 pts
+  are one level (primary = recent first, then TIME > REJECTION > DEPARTURE). Edges come from the recent window's volume
+  drop-off (medium fallback); a REJECTION-only level keeps its wick/body edges.
+- **Never delete for the big picture.** Merges only happen through the owner rules (< 40 midlines, 40–60 without heavy
+  action, edge gap impossible after tighten + shift). The stronger zone = found by more windows, then TIME > REJECTION >
+  DEPARTURE, then strength. Zones are placed strongest first; each new zone must fit between placed neighbours.
+- **Tier (label only):** MAJOR = TIME node on the medium/all profile and look-left score ≥ `majorMinLookLeftScore` (8);
+  otherwise MINOR (`tierReason`, `inBigPictureAirPocket`). `bigPictureAirPockets` = ≥ 40-pt runs of all/medium
+  profile volume < 0.30 of the in-range peak. Air-pocket / missing-zone labels between zones use the recent profile.
+- **Shift before merge:** after tightening, both facing zones slide apart (width kept, midline fixed and inside the
+  zone, zone centre ≤ `maxShiftPts` 10 off the midline, never into a neighbour's 40-pt room). Logged as `SHIFT`.
+- **Width:** min 35, max `maxZoneWidthPts` 40; a MAJOR zone may keep volume edges up to `majorMaxWidthPts` 50
+  (logged `WIDE_MAJOR`).
+- **Round numbers:** `WATCH` = a 100 that cannot sit in a zone without breaking the geometry (extension rejected, or it
+  is in a room < 35 + 2 × 40 between two zones).
+- **Answer key (golden test):** `answerKey.owner-2026-12-04.json` = the owner's current chart zones (owner-drawn levels,
+  no market data). The runner reports `answerScore` (`scoreAgainstOwner`: midline within 10 pts + overlap). **Every
+  change must keep or improve this score on the real-data run** (kept outside the repo; synthetic unit tests stay in).
+  v1.2 on 2 years of ES 1h (6840–7550): 5/6.
+
 ## Output (shadow, for the Engine 18 amber toggle later)
 `surveyor_shadow.json`: `proposals[]` = `{proposalId, type TIME|REJECTION, low, high, mid, width, evidence,
-widthAdjusted, geometry, airPocketAbove,
+widthAdjusted, tier, windows, geometry, airPocketAbove,
 airPocketBelow, matchedStableId|null, recurrenceMonths, firstProposedAt}`, plus `gaps`, `missedOwnerZones`,
-`ownerLookLeft`, `ownerZoneEvidence` (Engine 18), `roundNumberLevels`, input spans and bases. `surveyor_owner_note.txt`: plain-language found / missed / new.
+`ownerLookLeft`, `ownerZoneEvidence` (Engine 18), `roundNumberLevels`, `bigPictureAirPockets`, `windows`,
+`answerScore`, input spans and bases. `surveyor_owner_note.txt`: plain-language found / missed / new.
 
 Not wired yet: the live zone feed; older contracts' roll offsets (a back-adjusted series can be passed with its own
 `--segments`).

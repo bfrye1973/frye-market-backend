@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import {
   SURVEYOR_CONFIG as C, closedBarsAsOf, buildProfile, findTimeNodes, findRejectionZones, applySpacing,
   scopeFor, matchRegistry, surveyAsOf, walkForward, toShadowRecord, ownerNote, tagBasis, onBasis, recurrence, lookLeft,
-  cmeSession, heavyAction, recurrenceScore, ensureMinWidth, trimToPreferredWidth, enforceEdgeGaps, applyRoundExtensions,
+  cmeSession, heavyAction, recurrenceScore, ensureMinWidth, findDepartureBases, splitWindows, unionLevels,
+  multiWindowZones, scoreAgainstOwner, bigPictureAirPockets, trimToPreferredWidth, enforceEdgeGaps, applyRoundExtensions,
   roundNumberLevels, summarizeZoneHistory,
 } from "./surveyor.core.js";
 
@@ -172,7 +173,7 @@ test("walkForward keeps proposalId and firstProposedAt; shadow record shape", ()
   assert.ok(p.proposalId.startsWith("E1S-T-"));
   assert.ok(Date.parse(p.firstProposedAt) < (T0 + 90 * H) * 1000);
   const rec = toShadowRecord(p);
-  assert.deepEqual(Object.keys(rec), ["proposalId", "type", "low", "high", "mid", "width", "evidence", "widthAdjusted", "geometry", "airPocketAbove", "airPocketBelow", "matchedStableId", "recurrenceMonths", "recurrenceEpisodes", "recurrenceSpanMonths", "recurrenceScore", "firstProposedAt"]);
+  assert.deepEqual(Object.keys(rec), ["proposalId", "type", "low", "high", "mid", "width", "evidence", "widthAdjusted", "tier", "windows", "geometry", "airPocketAbove", "airPocketBelow", "matchedStableId", "recurrenceMonths", "recurrenceEpisodes", "recurrenceSpanMonths", "recurrenceScore", "firstProposedAt"]);
   assert.equal(rec.matchedStableId, "E1Z-9001");
   const note = ownerNote(r).join("\n");
   assert.match(note, /FOUND E1Z-9001/);
@@ -339,7 +340,7 @@ test("Runner: bars after the assumed Mar 11 2027 roll are UNKNOWN -> exit 3", ()
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// ---- v1.1 owner geometry (ENGINE1.md items 9-10) ----
+// ---- v1.1 owner geometry (ENGINE1.md items 8 and 10) ----
 const Z = (low, high, mid, extra = {}) => ({ type: "TIME", low, high, mid, strength: 0.5, evidence: { profilePeak: mid, bodyCrossingsAtMid: 20 }, ...extra });
 
 test("Geometry a: a zone narrower than 35 is widened symmetrically around its midline (widthAdjusted)", () => {
@@ -363,13 +364,21 @@ test("Geometry b: edge gap < 40 -> tighten toward the volume peaks (never < 35 w
   assert.equal(out[0].low - out[1].high, 40);
   assert.ok(out[0].high - out[0].low >= 35 && out[1].high - out[1].low >= 35);
   assert.ok(out[0].geometry.some((g) => g.step === "TIGHTEN") && out[1].geometry.some((g) => g.step === "TIGHTEN"));
-  // Midlines 60 apart with 35-wide zones cannot reach a 40 gap -> merged; the stronger (TIME) stays,
-  // the rejection is kept as evidence.
-  const t = Z(1100, 1135, 1117, { strength: 0.9 });
-  const rj = { type: "REJECTION", low: 1040, high: 1075, mid: 1057, strength: 1, evidence: { wickCount: 4 } };
+  // Shift before merge: midlines 60 apart, 35-wide centred zones (gap 25) slide 7.5 each, midlines fixed.
+  const s1 = Z(1100, 1135, 1117.5), s2 = { type: "REJECTION", low: 1040, high: 1075, mid: 1057.5, strength: 1, evidence: { wickCount: 4 } };
+  const sh = enforceEdgeGaps([s1, s2]);
+  assert.equal(sh.length, 2);
+  assert.equal(sh[0].low - sh[1].high, 40);
+  assert.deepEqual([sh[0].low, sh[0].high, sh[0].mid], [1107.5, 1142.5, 1117.5]);
+  assert.deepEqual([sh[1].low, sh[1].high, sh[1].mid], [1032.5, 1067.5, 1057.5]);
+  assert.ok(sh[0].geometry.some((g) => g.step === "SHIFT") && sh[1].geometry.some((g) => g.step === "SHIFT"));
+  // Midlines 50 apart: shifting would need > 10 pts off the midline -> merged; the stronger (TIME)
+  // stays, the rejection is kept as evidence.
+  const t = Z(1100, 1135, 1117.5, { strength: 0.9 });
+  const rj = { type: "REJECTION", low: 1050, high: 1085, mid: 1067.5, strength: 1, evidence: { wickCount: 4 } };
   const m = enforceEdgeGaps([t, rj]);
   assert.equal(m.length, 1);
-  assert.equal(m[0].mid, 1117);
+  assert.equal(m[0].mid, 1117.5);
   assert.equal(m[0].merged[0].reason, "EDGE_GAP_UNDER_40");
   assert.equal(m[0].evidence.alsoRejection.wickCount, 4);
   assert.ok(m[0].geometry.some((g) => g.step === "MERGE"));
@@ -396,8 +405,13 @@ test("Round numbers d: a 100-level within 10 pts extends the nearest edge, re-ch
   // Accounting: every 100 in range is IN_ZONE or FLAGGED with the nearest-edge distance.
   const lv = roundNumberLevels(tight, { low: 1050, high: 1350 });
   assert.deepEqual(lv.map((x) => x.level), [1100, 1200, 1300]);
-  assert.equal(lv[1].status, "FLAGGED_ROUND_LEVEL");
+  assert.equal(lv[1].status, "WATCH"); // extension was rejected by the 40-pt gap
   assert.equal(lv[1].nearestEdgeDistPts, 6);
+  assert.equal(lv[2].status, "FLAGGED_ROUND_LEVEL");
+  // A 100 inside a too-small room between two zones (< 35 + 2 x 40) = WATCH line.
+  const room = roundNumberLevels([Z(1330, 1365, 1350), Z(1230, 1265, 1250)], { low: 1250, high: 1350 });
+  assert.equal(room.find((x) => x.level === 1300).status, "WATCH");
+  assert.match(room.find((x) => x.level === 1300).reason, /too small for its own zone/);
   assert.equal(lv[2].nearestEdgeDistPts, 55);
 });
 
@@ -437,4 +451,88 @@ test("Engine 18 zone history summary (evidence only): POC, buyPct, votes, candle
   assert.deepEqual(h.votes, { TOP: "BROKEN", MIDLINE: "DEFENDED" });
   assert.deepEqual(h.sessions, ["2026-12-04", "2026-12-05"]);
   assert.equal(summarizeZoneHistory({ records: [] }), null);
+});
+
+// ---- v1.2 owner decisions (Dec 4 22:12-22:19 AZ) ----
+// Owner's current chart zones (answer key, Dec 4 2026). Owner-drawn levels, not market data.
+export const OWNER_CHART_ZONES_2026_12_04 = [
+  { low: 7490, high: 7525.5 }, { low: 7395.75, high: 7432 }, { low: 7336.5, high: 7371.25 },
+  { low: 7247, high: 7280 }, { low: 7159.25, high: 7205.75 }, { low: 7002.75, high: 7040 },
+];
+
+test("Answer key: scoreAgainstOwner = midline within 10 pts + overlap, per owner zone", () => {
+  const props = [
+    { low: 7495, high: 7530, mid: 7510, type: "TIME" },     // hit 7490-7525.5 (mid 7507.75)
+    { low: 7385, high: 7425, mid: 7405, type: "TIME" },     // 7395.75-7432 mid 7413.875: -8.9 hit
+    { low: 7255, high: 7290, mid: 7290, type: "TIME" },     // 7247-7280 mid 7263.5: +26.5 miss
+    { low: 7000, high: 7040, mid: 7019, type: "REJECTION" },
+  ];
+  const r = scoreAgainstOwner(props, OWNER_CHART_ZONES_2026_12_04);
+  assert.equal(r.total, 6);
+  assert.equal(r.hits, 3);
+  assert.equal(r.rows[3].hit, false);
+  assert.equal(r.rows[3].midOffset, 26.5);
+  assert.equal(r.rows[4].nearest.mid, 7290); // nothing near 7182.5: nearest reported, not a hit
+  assert.equal(r.rows[4].hit, false);
+});
+
+test("Departure bases: tight 1-5 bar base then a move >= 3x its height, repeated on 2 sessions", () => {
+  const D = 86400;
+  const mk = (t, o, h, l, c) => ({ time: t, open: o, high: h, low: l, close: c, volume: 100 });
+  const B = [];
+  for (const day of [0, 2]) {
+    const t0 = T0 + day * D + 15 * H;
+    B.push(mk(t0, 1003, 1006, 1000, 1004), mk(t0 + H, 1004, 1007, 1001, 1005)); // base 1000-1007 (7 pts)
+    for (let k = 1; k <= 4; k++) B.push(mk(t0 + (1 + k) * H, 1005 + (k - 1) * 10, 1006 + k * 10, 1004 + (k - 1) * 10, 1005 + k * 10)); // +40
+    for (let k = 1; k <= 6; k++) B.push(mk(t0 + (5 + k) * H, 1045 - (k - 1) * 7, 1046 - (k - 1) * 7, 1038 - k * 7, 1045 - k * 7)); // back down
+  }
+  const d = findDepartureBases(B);
+  const lv = d.find((x) => Math.abs(x.mid - 1003.5) <= 3);
+  assert.ok(lv, JSON.stringify(d));
+  assert.equal(lv.type, "DEPARTURE");
+  assert.equal(lv.evidence.sessions, 2);
+  assert.equal(findDepartureBases(B.slice(0, 12)).filter((x) => Math.abs(x.mid - 1003.5) <= 3).length, 0, "one session only");
+});
+
+test("Multi-window: recent 20 sessions / ~6 months / all; union within 10 pts; a recent-only zone is kept as MINOR", () => {
+  const D = 86400;
+  // Long ago: heavy rotation at 1000 (big-profile node). Recently: rotation at 1150 only.
+  const old = rotate(0, 120, 1000).map((b, k) => ({ ...b, time: T0 + k * H }));
+  const gap = trend(0, 30, 1000, 1150).map((b, k) => ({ ...b, time: T0 + 200 * D + k * H }));
+  const recent = rotate(0, 60, 1150).map((b, k) => ({ ...b, time: T0 + 205 * D + Math.floor(k / 2) * D + (k % 2) * H }));
+  const B = [...old, ...gap, ...recent];
+  const asOf = B[B.length - 1].time + H;
+  const W = splitWindows(B, asOf);
+  assert.ok(W.recent.length < W.medium.length && W.medium.length < W.all.length);
+  const mw = multiWindowZones(B, asOf, { low: 900, high: 1250 });
+  const z1150 = mw.zones.find((z) => Math.abs(z.mid - 1150) <= 10);
+  const z1000 = mw.zones.find((z) => Math.abs(z.mid - 1000) <= 10);
+  assert.ok(z1150 && z1000, JSON.stringify(mw.zones.map((z) => [z.mid, z.windows])));
+  assert.ok(z1150.windows.includes("recent"));
+  assert.equal(z1000.tier, "MAJOR"); // all-history node (no look-left input -> node rule only)
+  assert.ok(z1150.evidence.edgesFrom.startsWith("recent"));
+  const u = unionLevels([{ window: "all", type: "TIME", mid: 1005 }, { window: "recent", type: "REJECTION", mid: 1000 }, { window: "medium", type: "TIME", mid: 1030 }]);
+  assert.equal(u.length, 2);
+  assert.equal(u[0].primary.window, "recent");
+  // Survey keeps both zones (never deleted for the big picture) and reports big-picture air pockets.
+  const r = surveyAsOf({ bars: B, asOfSec: asOf, range: { low: 900, high: 1250 } });
+  assert.ok(r.proposals.some((p) => Math.abs(p.mid - 1150) <= 10) && r.proposals.some((p) => Math.abs(p.mid - 1000) <= 10));
+  assert.ok(Array.isArray(r.bigPictureAirPockets));
+});
+
+test("Width: MAJOR zone may keep volume edges up to 50 (logged); others trimmed to 40", () => {
+  const maj = trimToPreferredWidth(Z(1000, 1048, 1024, { tier: "MAJOR" }));
+  assert.deepEqual([maj.low, maj.high], [1000, 1048]);
+  assert.equal(maj.geometry[0].step, "WIDE_MAJOR");
+  const maj2 = trimToPreferredWidth(Z(1000, 1080, 1030, { tier: "MAJOR" }));
+  assert.equal(maj2.high - maj2.low, 50);
+  const min = trimToPreferredWidth(Z(1000, 1048, 1024, { tier: "MINOR" }));
+  assert.equal(min.high - min.low, 40);
+});
+
+test("Big-picture air pockets: >= 40 pts of profile volume below 0.30 of the peak", () => {
+  const B = [...rotate(0, 60, 1000), ...trend(60, 3, 1000, 1150), ...rotate(63, 60, 1150)];
+  const P = buildProfile(B);
+  const a = bigPictureAirPockets(P, { low: 950, high: 1200 }, "all");
+  assert.ok(a.some((x) => x.low > 1005 && x.high < 1145 && x.high - x.low >= 40), JSON.stringify(a));
 });

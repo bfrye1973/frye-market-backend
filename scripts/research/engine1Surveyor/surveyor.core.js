@@ -44,7 +44,7 @@ export const SURVEYOR_CONFIG = Object.freeze({
   normalMaxPts: 85,
   airPocketMaxRel: 0.3,
   airPocketBorderline: 0.05, // |gap volume - 0.30| < 0.05 = borderline, say so
-  // geometry (OWNER-LOCKED Dec 4 2026 17:04 AZ, ENGINE1.md item 9) — takes priority over spacing labels
+  // geometry (OWNER-LOCKED Dec 4 2026 17:04 AZ, ENGINE1.md items 8-9) — takes priority over spacing labels
   minZoneWidthPts: 35,    // top to bottom
   maxZoneWidthPts: 40,    // owner "preferred up to ~40": wider nodes are trimmed to 40 around the midline (null = off)
   minEdgeGapPts: 40,      // top of one zone -> bottom of the next
@@ -53,6 +53,28 @@ export const SURVEYOR_CONFIG = Object.freeze({
   roundEdgeExtendPts: 10, // a 100-level within 10 pts outside an edge extends that edge to include it
   roundMidPts: 5,         // midline candidates within 5 pts of a 100 ...
   roundMidBonus: 0.05,    // ... get this bonus on the 0..1 midline score (logged)
+  // multi-window candidates (owner decision Dec 4 22:12-22:19 AZ)
+  multiWindow: true,
+  recentSessions: 20,     // recent window = last 20 CME sessions
+  mediumDays: 182,        // medium window = last ~6 months; "all" = all history from --from
+  sameLevelPts: 10,       // candidates within 10 pts (midline) = same level
+  recentMinRel: 0.1,      // recent profile must reach 0.1 of its in-range max at the level to give edges
+  // departure bases: tight 1-5 bar base, then a move away >= 3x the base height
+  departureMaxBaseBars: 5,
+  departureMinBasePts: 2,
+  departureMaxBasePts: 20,
+  departureMoveMult: 3,
+  departureMinMovePts: 30,
+  departureBars: 6,
+  minDepartures: 2,       // same-level departures (distinct sessions) needed in a window
+  // tiers (labels only; never delete a rule-passing zone)
+  majorMinLookLeftScore: 8,
+  majorMaxWidthPts: 50,   // a MAJOR zone may keep volume edges up to 50 wide (owner "50 or more if need")
+  bigAirPocketMinPts: 40, // big-picture air pocket: >= 40 pts of all-history/medium profile volume < airPocketMaxRel
+  // shift before merge (owner approved)
+  maxShiftPts: 10,        // a zone's centre may sit at most 10 pts off its midline/volume peak after a shift
+  // answer key
+  answerKeyMidPts: 10,
   // scope (owner)
   windowPts: 150,
   typicalSpacingPts: 81,
@@ -289,7 +311,11 @@ export function heavyAction(z, cfg = SURVEYOR_CONFIG) {
 
 // Owner spacing. Merges < 40, and 40-60 unless both zones prove heavy action (keep stronger;
 // TIME beats REJECTION and keeps the rejection as evidence). Labels every neighbour gap.
-const rankZone = (z) => (z.type === "TIME" ? 10 + z.strength : z.evidence.wickCount);
+// Strength for merges (keep the stronger): how many windows found the level (recent / medium /
+// all; v1 single-window = 1), then type (TIME > REJECTION > DEPARTURE), then strength. The tier is
+// a label only and never decides a merge (owner, Dec 4 22:12 AZ).
+const typeRank = (z) => (z.type === "TIME" ? 10 + Math.min(1, z.strength || 0) : z.type === "REJECTION" ? 5 + Math.min(1, (z.evidence?.wickCount || 0) / 100) : 2 + Math.min(1, (z.evidence?.departures || 0) / 100));
+export const rankZone = (z) => 100 * (z.windows ? z.windows.length : 1) + typeRank(z);
 const peakOf = (z) => (z.type === "TIME" ? z.evidence.profilePeak ?? z.mid : z.mid);
 const logGeo = (z, step, detail) => { (z.geometry = z.geometry || []).push({ step, ...detail }); };
 const absorb = (keep, gone, reason) => {
@@ -339,15 +365,22 @@ export function applyRoundExtensions(zones, cfg = SURVEYOR_CONFIG) {
 
 // Width: preferred maximum (owner: "up to ~40 where the volume edges support it"). A wider zone is
 // trimmed to maxZoneWidthPts centred on its midline, kept inside the original edges.
+// A MAJOR zone may keep its volume edges up to majorMaxWidthPts (logged as WIDE_MAJOR).
 export function trimToPreferredWidth(z, cfg = SURVEYOR_CONFIG) {
   if (!cfg.maxZoneWidthPts) return z;
   const w = z.high - z.low;
-  if (w <= cfg.maxZoneWidthPts) return z;
-  const half = cfg.maxZoneWidthPts / 2;
+  const cap = z.tier === "MAJOR" && cfg.majorMaxWidthPts ? cfg.majorMaxWidthPts : cfg.maxZoneWidthPts;
+  if (w > cfg.maxZoneWidthPts && w <= cap) {
+    logGeo(z, "WIDE_MAJOR", { width: +w.toFixed(2), reason: `MAJOR zone: volume edges need ${+w.toFixed(2)} pts (> ${cfg.maxZoneWidthPts}, allowed up to ${cap})` });
+    return z;
+  }
+  if (w <= cap) return z;
+  const half = cap / 2;
   let lo = Math.max(z.low, z.mid - half);
-  let hi = lo + cfg.maxZoneWidthPts;
-  if (hi > z.high) { hi = z.high; lo = hi - cfg.maxZoneWidthPts; }
-  logGeo(z, "TRIM", { from: [z.low, z.high], to: [tick(lo), tick(hi)], reason: `width ${+w.toFixed(2)} > ${cfg.maxZoneWidthPts}: trimmed around the midline ${z.mid}` });
+  let hi = lo + cap;
+  if (hi > z.high) { hi = z.high; lo = hi - cap; }
+  logGeo(z, "TRIM", { from: [z.low, z.high], to: [tick(lo), tick(hi)], reason: `width ${+w.toFixed(2)} > ${cap}${cap > cfg.maxZoneWidthPts ? " (MAJOR cap)" : ""}: trimmed around the midline ${z.mid}` });
+  if (cap > cfg.maxZoneWidthPts) logGeo(z, "WIDE_MAJOR", { width: cap, reason: `MAJOR zone kept ${cap} wide (volume edges were ${+w.toFixed(2)})` });
   z.low = tick(lo); z.high = tick(hi);
   return z;
 }
@@ -365,40 +398,74 @@ export function ensureMinWidth(z, cfg = SURVEYOR_CONFIG) {
   return z;
 }
 
-// Edge gap: minimum minEdgeGapPts between neighbours (sorted high -> low). Tighten both facing
-// edges toward each zone's volume peak (never past the peak or midline, never below the minimum
-// width); if still short, merge and keep the stronger zone.
-export function enforceEdgeGaps(zones, cfg = SURVEYOR_CONFIG) {
-  const list = [...zones].sort((a, b) => b.mid - a.mid);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (let i = 0; i + 1 < list.length; i++) {
-      const up = list[i], dn = list[i + 1];
-      let gap = up.low - dn.high;
-      if (gap >= cfg.minEdgeGapPts) continue;
-      const capUp = Math.max(0, Math.min(peakOf(up), up.mid, up.high - cfg.minZoneWidthPts) - up.low);
-      const capDn = Math.max(0, dn.high - Math.max(peakOf(dn), dn.mid, dn.low + cfg.minZoneWidthPts));
-      const need = cfg.minEdgeGapPts - gap;
-      if (capUp + capDn >= need) {
-        let takeUp = Math.min(capUp, need / 2), takeDn = Math.min(capDn, need / 2);
-        if (takeUp + takeDn < need) { const rest = need - takeUp - takeDn; if (capUp - takeUp >= rest) takeUp += rest; else takeDn += rest; }
-        takeUp = Math.ceil(takeUp * 4) / 4; takeDn = Math.ceil(takeDn * 4) / 4;
-        if (takeUp) { logGeo(up, "TIGHTEN", { edge: "low", from: up.low, to: up.low + takeUp, reason: `edge gap ${+gap.toFixed(2)} < ${cfg.minEdgeGapPts}` }); up.low = tick(up.low + takeUp); }
-        if (takeDn) { logGeo(dn, "TIGHTEN", { edge: "high", from: dn.high, to: dn.high - takeDn, reason: `edge gap ${+gap.toFixed(2)} < ${cfg.minEdgeGapPts}` }); dn.high = tick(dn.high - takeDn); }
-        gap = up.low - dn.high;
-      }
-      if (gap < cfg.minEdgeGapPts - 1e-9) {
-        const [keep, gone] = rankZone(up) >= rankZone(dn) ? [up, dn] : [dn, up];
-        absorb(keep, gone, `EDGE_GAP_UNDER_${cfg.minEdgeGapPts}`);
-        logGeo(keep, "MERGE", { absorbed: { type: gone.type, low: gone.low, high: gone.high, mid: gone.mid }, reason: `edge gap ${+gap.toFixed(2)} < ${cfg.minEdgeGapPts} after tightening` });
-        list.splice(list.indexOf(gone), 1);
-        changed = true;
-        break;
-      }
+// Resolve one neighbour pair on copies (up above dn). upper = zone above up, lower = zone below dn.
+// Tighten toward the volume peaks first (never below the minimum width), then shift (owner
+// approved: slide apart, width kept, midline fixed and inside, centre at most maxShiftPts off the
+// midline, never into a neighbour's 40-pt room). Returns { ok, up, dn } (copies with logs).
+export function fixPair(up0, dn0, upper, lower, cfg = SURVEYOR_CONFIG) {
+  const U = { ...up0, geometry: [...(up0.geometry || [])] }, D = { ...dn0, geometry: [...(dn0.geometry || [])] };
+  let gap = U.low - D.high;
+  if (gap >= cfg.minEdgeGapPts - 1e-9) return { ok: true, up: U, dn: D };
+  const split = (need, cU, cD) => {
+    let x = Math.min(cU, need / 2), y = Math.min(cD, need / 2);
+    if (x + y < need) { const rest = need - x - y; if (cU - x >= rest) x += rest; else y += Math.min(rest, cD - y); }
+    return [Math.min(cU, Math.ceil(x * 4) / 4), Math.min(cD, Math.ceil(y * 4) / 4)];
+  };
+  const g0 = gap;
+  {
+    const need = cfg.minEdgeGapPts - gap;
+    const cU = Math.max(0, Math.min(peakOf(U), U.mid, U.high - cfg.minZoneWidthPts) - U.low);
+    const cD = Math.max(0, D.high - Math.max(peakOf(D), D.mid, D.low + cfg.minZoneWidthPts));
+    const [tU, tD] = split(need, cU, cD);
+    if (tU) { logGeo(U, "TIGHTEN", { edge: "low", from: U.low, to: tick(U.low + tU), reason: `edge gap ${+g0.toFixed(2)} < ${cfg.minEdgeGapPts}` }); U.low = tick(U.low + tU); }
+    if (tD) { logGeo(D, "TIGHTEN", { edge: "high", from: D.high, to: tick(D.high - tD), reason: `edge gap ${+g0.toFixed(2)} < ${cfg.minEdgeGapPts}` }); D.high = tick(D.high - tD); }
+    gap = U.low - D.high;
+  }
+  if (gap < cfg.minEdgeGapPts - 1e-9 && cfg.maxShiftPts > 0) {
+    const need = cfg.minEdgeGapPts - gap;
+    const cUp = (U.low + U.high) / 2, cDn = (D.low + D.high) / 2;
+    const sU = Math.max(0, Math.min(cfg.maxShiftPts - (cUp - U.mid), U.mid - U.low, upper ? upper.low - U.high - cfg.minEdgeGapPts : Infinity));
+    const sD = Math.max(0, Math.min(cfg.maxShiftPts - (D.mid - cDn), D.high - D.mid, lower ? D.low - lower.high - cfg.minEdgeGapPts : Infinity));
+    if (sU + sD >= need - 1e-9) {
+      const [x, y] = split(need, sU, sD);
+      if (x) { logGeo(U, "SHIFT", { by: x, from: [U.low, U.high], to: [tick(U.low + x), tick(U.high + x)], reason: `edge gap ${+g0.toFixed(2)} < ${cfg.minEdgeGapPts}; midline ${U.mid} kept` }); U.low = tick(U.low + x); U.high = tick(U.high + x); }
+      if (y) { logGeo(D, "SHIFT", { by: -y, from: [D.low, D.high], to: [tick(D.low - y), tick(D.high - y)], reason: `edge gap ${+g0.toFixed(2)} < ${cfg.minEdgeGapPts}; midline ${D.mid} kept` }); D.low = tick(D.low - y); D.high = tick(D.high - y); }
+      gap = U.low - D.high;
     }
   }
-  return list;
+  return { ok: gap >= cfg.minEdgeGapPts - 1e-9, up: U, dn: D, gap: +gap.toFixed(2) };
+}
+
+// Edge gap: minimum minEdgeGapPts between neighbours. Zones are placed strongest first; each new
+// zone must fit between its placed neighbours (tighten, then shift, see fixPair). A zone that
+// cannot fit is merged into the stronger neighbour it collides with (rejection kept as evidence).
+export function enforceEdgeGaps(zones, cfg = SURVEYOR_CONFIG) {
+  const placed = []; // sorted high -> low by mid
+  for (const z0 of [...zones].sort((a, b) => rankZone(b) - rankZone(a) || b.mid - a.mid)) {
+    const z = { ...z0, geometry: [...(z0.geometry || [])] };
+    let k = placed.findIndex((p) => p.mid < z.mid);
+    if (k < 0) k = placed.length;
+    const above = placed[k - 1] || null, below = placed[k] || null;
+    let A = above, Z = z, Bz = below, fail = null;
+    if (A) {
+      const r = fixPair(A, Z, placed[k - 2] || null, Bz, cfg);
+      if (r.ok) { A = r.up; Z = r.dn; } else fail = { with: above, gap: r.gap };
+    }
+    if (!fail && Bz) {
+      const r = fixPair(Z, Bz, A, placed[k + 1] || null, cfg);
+      if (r.ok) { Z = r.up; Bz = r.dn; } else fail = { with: below, gap: r.gap };
+    }
+    if (fail) {
+      const keep = fail.with;
+      absorb(keep, z0, `EDGE_GAP_UNDER_${cfg.minEdgeGapPts}`);
+      logGeo(keep, "MERGE", { absorbed: { type: z0.type, tier: z0.tier ?? null, low: z0.low, high: z0.high, mid: z0.mid }, reason: `edge gap ${fail.gap} < ${cfg.minEdgeGapPts} even after tightening and shifting; kept the stronger zone` });
+      continue;
+    }
+    if (above) Object.assign(above, { low: A.low, high: A.high, geometry: A.geometry });
+    if (below) Object.assign(below, { low: Bz.low, high: Bz.high, geometry: Bz.geometry });
+    placed.splice(k, 0, Z);
+  }
+  return placed;
 }
 
 // Owner geometry (priority) then midline spacing labels.
@@ -449,9 +516,180 @@ export function roundNumberLevels(zones, scope, cfg = SURVEYOR_CONFIG) {
     if (inside) { out.push({ level: L, status: "IN_ZONE", zone: [inside.low, inside.high], mid: inside.mid }); continue; }
     let near = null, dist = Infinity;
     for (const z of zones) { const d = L < z.low ? z.low - L : L - z.high; if (d < dist) { dist = d; near = z; } }
-    out.push({ level: L, status: "FLAGGED_ROUND_LEVEL", nearestZone: near ? [near.low, near.high] : null, nearestEdgeDistPts: near ? +dist.toFixed(2) : null });
+    // WATCH: extending a zone to this 100 would have broken the 40-pt edge gap.
+    // WATCH line: the level cannot be inside a zone without breaking the owner geometry, i.e. an
+    // extension to it was rejected, or it sits in a gap between two zones that is too small to
+    // hold its own zone (< minZoneWidth + 2 x minEdgeGap) and is too far to extend to.
+    const rejected = zones.some((z) => (z.geometry || []).some((g) => g.step === "ROUND_EXTEND_REJECTED" && g.level === L));
+    const above = zones.filter((z) => z.low > L).sort((a, b) => a.low - b.low)[0];
+    const below = zones.filter((z) => z.high < L).sort((a, b) => b.high - a.high)[0];
+    const room = above && below ? above.low - below.high : Infinity;
+    const noRoom = room < cfg.minZoneWidthPts + 2 * cfg.minEdgeGapPts;
+    const watch = rejected || noRoom;
+    const reason = rejected ? "extending the nearest zone to it would break the 40-pt edge gap" : noRoom ? `inside the ${+room.toFixed(2)}-pt room between ${below.low}-${below.high} and ${above.low}-${above.high}: too small for its own zone (needs ${cfg.minZoneWidthPts + 2 * cfg.minEdgeGapPts}) and more than ${cfg.roundEdgeExtendPts} pts from an edge` : undefined;
+    out.push({ level: L, status: watch ? "WATCH" : "FLAGGED_ROUND_LEVEL", nearestZone: near ? [near.low, near.high] : null, nearestEdgeDistPts: near ? +dist.toFixed(2) : null, ...(reason ? { reason } : {}) });
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------------------
+// Multi-window candidates (owner decision Dec 4 22:12-22:19 AZ).
+
+// Departure bases: a tight 1-5 bar base (height departureMinBasePts..departureMaxBasePts) followed
+// within departureBars by a close >= max(3 x height, departureMinMovePts) beyond the base.
+// Same-level bases (mid within sameLevelPts) on >= minDepartures distinct sessions = a candidate.
+export function findDepartureBases(bars, cfg = SURVEYOR_CONFIG) {
+  const bases = [];
+  for (let i = 0; i < bars.length; i++) {
+    for (let L = cfg.departureMaxBaseBars; L >= 1; L--) {
+      if (i + L > bars.length) continue;
+      const base = bars.slice(i, i + L);
+      const hi = Math.max(...base.map((b) => b.high)), lo = Math.min(...base.map((b) => b.low));
+      const h = hi - lo;
+      if (h < cfg.departureMinBasePts || h > cfg.departureMaxBasePts) continue;
+      const after = bars.slice(i + L, i + L + cfg.departureBars);
+      if (!after.length) continue;
+      const need = Math.max(cfg.departureMoveMult * h, cfg.departureMinMovePts);
+      const up = Math.max(...after.map((b) => b.close)) - hi, dn = lo - Math.min(...after.map((b) => b.close));
+      if (up >= need || dn >= need) {
+        bases.push({ time: base[0].time, low: lo, high: hi, mid: (lo + hi) / 2, height: h, move: +Math.max(up, dn).toFixed(2), dir: up >= need ? "UP" : "DOWN" });
+        i += L - 1;
+        break;
+      }
+    }
+  }
+  const clusters = [];
+  for (const b of bases.sort((x, y) => x.mid - y.mid)) {
+    const c = clusters.find((k) => Math.abs(median(k.map((x) => x.mid)) - b.mid) <= cfg.sameLevelPts);
+    if (c) c.push(b); else clusters.push([b]);
+  }
+  return clusters
+    .filter((c) => new Set(c.map((b) => cmeSession(b.time))).size >= cfg.minDepartures)
+    .map((c) => ({
+      type: "DEPARTURE",
+      low: tick(median(c.map((b) => b.low))), high: tick(median(c.map((b) => b.high))), mid: tick(median(c.map((b) => b.mid))),
+      strength: +(c.length / cfg.minDepartures).toFixed(2),
+      evidence: { departures: c.length, sessions: new Set(c.map((b) => cmeSession(b.time))).size, medianBasePts: +median(c.map((b) => b.height)).toFixed(2), medianMovePts: +median(c.map((b) => b.move)).toFixed(2), last: new Date(c[c.length - 1].time * 1000).toISOString() },
+    }));
+}
+
+// Recent (last N CME sessions), medium (~6 months) and all-history windows of closed bars.
+export function splitWindows(B, asOfSec, cfg = SURVEYOR_CONFIG) {
+  const sess = [...new Set(B.map((b) => cmeSession(b.time)))];
+  const keep = new Set(sess.slice(-cfg.recentSessions));
+  return {
+    recent: B.filter((b) => keep.has(cmeSession(b.time))),
+    medium: B.filter((b) => b.time >= asOfSec - cfg.mediumDays * 86400),
+    all: B,
+  };
+}
+
+// Edges from a profile's volume drop-off around a midline (local peak within +-5 pts).
+export function edgesAt(profile, mid, cfg = SURVEYOR_CONFIG) {
+  if (!profile) return null;
+  const m = profile.idx(mid);
+  if (m < 0 || m >= profile.n) return null;
+  let p = m;
+  for (let k = Math.max(0, m - 5); k <= Math.min(profile.n - 1, m + 5); k++) if (profile.S[k] > profile.S[p]) p = k;
+  if (profile.S[p] < cfg.recentMinRel) return null;
+  const S = profile.S;
+  let a = p, z = p;
+  while (a > 0 && S[a - 1] >= cfg.edgeDrop * S[p] && S[a - 1] <= S[a] * cfg.edgeRiseTol) a--;
+  while (z < S.length - 1 && S[z + 1] >= cfg.edgeDrop * S[p] && S[z + 1] <= S[z] * cfg.edgeRiseTol) z++;
+  return { low: profile.price(a), high: profile.price(z), peak: profile.price(p), peakRel: +S[p].toFixed(3) };
+}
+
+// Runs of the profile below airPocketMaxRel inside the range, >= bigAirPocketMinPts long.
+export function bigPictureAirPockets(profile, range, windowName, cfg = SURVEYOR_CONFIG) {
+  const out = [];
+  let start = null, sum = 0;
+  const lo = Math.ceil(range.low), hi = Math.floor(range.high);
+  for (let p = lo; p <= hi + 1; p++) {
+    const i = profile.idx(p);
+    const v = p <= hi && i >= 0 && i < profile.n ? profile.volN[i] : Infinity;
+    if (v < cfg.airPocketMaxRel) { if (start === null) { start = p; sum = 0; } sum += v; }
+    else if (start !== null) {
+      if (p - start >= cfg.bigAirPocketMinPts) out.push({ window: windowName, low: start, high: p - 1, avgVolumeRel: +(sum / (p - start)).toFixed(3) });
+      start = null;
+    }
+  }
+  return out;
+}
+
+const WINDOW_ORDER = ["recent", "medium", "all"];
+const TYPE_ORDER = ["TIME", "REJECTION", "DEPARTURE"];
+
+// Union of every window's candidates; within sameLevelPts = one level. The level keeps every
+// source; its primary source (midline, type) is the first by window (recent first) then type.
+export function unionLevels(cands, cfg = SURVEYOR_CONFIG) {
+  const levels = [];
+  const prio = (c) => WINDOW_ORDER.indexOf(c.window) * 10 + TYPE_ORDER.indexOf(c.type);
+  for (const c of [...cands].sort((a, b) => prio(a) - prio(b))) {
+    const lv = levels.find((l) => Math.abs(l.primary.mid - c.mid) <= cfg.sameLevelPts);
+    if (lv) lv.sources.push(c); else levels.push({ primary: c, sources: [c] });
+  }
+  return levels;
+}
+
+// Build zones from three windows: midline from the primary source, edges from the RECENT
+// window's volume drop-off (medium fallback; a REJECTION-only level keeps its wick/body edges).
+export function multiWindowZones(B, asOfSec, range, cfg = SURVEYOR_CONFIG, leftBars = null, basis = null) {
+  const W = splitWindows(B, asOfSec, cfg);
+  const prof = {};
+  const cands = [];
+  for (const w of WINDOW_ORDER) {
+    const bars = W[w];
+    if (bars.length < 10) { prof[w] = null; continue; }
+    prof[w] = buildProfile(bars, cfg, range ? { lo: range.low - 50, hi: range.high + 50 } : null);
+    for (const c of [...findTimeNodes(prof[w], cfg), ...findRejectionZones(bars, cfg), ...findDepartureBases(bars, cfg)]) cands.push({ ...c, window: w });
+  }
+  const levels = unionLevels(cands, cfg);
+  const zones = levels.map((lv) => {
+    const p = lv.primary;
+    const z = { type: p.type, low: p.low, high: p.high, mid: p.mid, strength: p.strength, evidence: { ...p.evidence } };
+    if (p.type === "REJECTION") z.side = p.side;
+    const alsoRej = lv.sources.find((s) => s.type === "REJECTION" && p.type !== "REJECTION");
+    if (alsoRej) z.evidence.alsoRejection = alsoRej.evidence;
+    const onlyRejection = lv.sources.every((s) => s.type === "REJECTION");
+    let edges = null, edgeWindow = null;
+    if (!onlyRejection) {
+      for (const w of ["recent", "medium"]) { edges = edgesAt(prof[w], z.mid, cfg); if (edges) { edgeWindow = w; break; } }
+      if (edges) {
+        z.low = Math.min(edges.low, z.mid); z.high = Math.max(edges.high, z.mid);
+        z.evidence.profilePeak = edges.peak;
+      }
+    }
+    z.evidence.edgesFrom = edges ? `${edgeWindow} volume drop-off` : p.type === "REJECTION" ? "wick cluster to body cluster" : `${p.window} ${p.type.toLowerCase()} candidate`;
+    z.windows = [...new Set(lv.sources.map((s) => s.window))];
+    z.sources = lv.sources.map((s) => ({ window: s.window, type: s.type, low: s.low, high: s.high, mid: s.mid, strength: s.strength }));
+    // Tier (label only): MAJOR = TIME node on the medium/all-history profile + look-left score >= parameter.
+    const bigNode = lv.sources.some((s) => s.type === "TIME" && (s.window === "medium" || s.window === "all"));
+    let ll = null;
+    if (leftBars) { ll = lookLeft(leftBars, z.mid, basis, asOfSec, cfg); z.evidence.recurrence = ll; z.recurrenceMonths = ll.scored.months; z.recurrenceEpisodes = ll.scored.episodes; z.recurrenceSpanMonths = ll.scored.spanMonths; z.recurrenceScore = ll.scored.score; }
+    z.tier = bigNode && (!leftBars || ll.scored.score >= cfg.majorMinLookLeftScore) ? "MAJOR" : "MINOR";
+    z.tierReason = z.tier === "MAJOR" ? `node on the ${lv.sources.filter((s) => s.type === "TIME" && s.window !== "recent").map((s) => s.window).join("+")} profile${leftBars ? ` and look-left score ${ll.scored.score} >= ${cfg.majorMinLookLeftScore}` : ""}` : bigNode ? `big-profile node but look-left score ${ll?.scored.score} < ${cfg.majorMinLookLeftScore}` : `recent-structure ${p.type.toLowerCase()} (${z.windows.join("+")})`;
+    return z;
+  });
+  return { zones, profiles: prof, windows: Object.fromEntries(WINDOW_ORDER.map((w) => [w, W[w].length ? { bars: W[w].length, from: new Date(W[w][0].time * 1000).toISOString(), to: new Date(W[w][W[w].length - 1].time * 1000).toISOString() } : null])) };
+}
+
+// Answer key: owner zones vs proposals. HIT = a proposal overlaps the owner zone and its midline
+// is within answerKeyMidPts. Every change must keep or improve this score on real data.
+export function scoreAgainstOwner(proposals, ownerZones, cfg = SURVEYOR_CONFIG) {
+  const rows = ownerZones.map((o) => {
+    const om = o.mid ?? (o.low + o.high) / 2;
+    let best = null;
+    for (const p of proposals) {
+      const ov = Math.max(0, Math.min(p.high, o.high) - Math.max(p.low, o.low));
+      const d = p.mid - om;
+      const hit = ov > 0 && Math.abs(d) <= cfg.answerKeyMidPts;
+      const key = (hit ? 0 : 1e6) + Math.abs(d);
+      if (!best || key < best.key) best = { key, hit, proposal: { low: p.low, high: p.high, mid: p.mid, type: p.type, tier: p.tier ?? null }, midOffset: +d.toFixed(2), overlapPts: +ov.toFixed(2) };
+    }
+    return { owner: { low: o.low, high: o.high, mid: om }, hit: !!best?.hit, nearest: best ? best.proposal : null, midOffset: best?.midOffset ?? null, overlapPts: best?.overlapPts ?? null };
+  });
+  const hits = rows.filter((r) => r.hit).length;
+  return { hits, total: rows.length, score: rows.length ? +(hits / rows.length).toFixed(3) : 0, rows };
 }
 
 // +-150 window; extend 150 pts past the outermost in-window zone when it is within one spacing
@@ -519,8 +757,15 @@ export function surveyAsOf({ bars, asOfSec, fromSec = -Infinity, registry = null
   const price = B[B.length - 1].close;
   // Normalize the profile inside the survey range (fixed --range, else price +- 2 windows).
   const normWin = range ? { lo: range.low - 50, hi: range.high + 50 } : { lo: price - 2 * cfg.windowPts, hi: price + 2 * cfg.windowPts };
-  const profile = buildProfile(B, cfg, normWin);
-  const raw = [...findTimeNodes(profile, cfg), ...findRejectionZones(B, cfg)];
+  let profile, raw, mw = null;
+  if (cfg.multiWindow) {
+    mw = multiWindowZones(B, asOfSec, { low: normWin.lo + 50, high: normWin.hi - 50 }, cfg, leftBars, basis);
+    raw = mw.zones;
+    profile = mw.profiles.recent || mw.profiles.medium || mw.profiles.all; // labels between zones: recent window
+  } else {
+    profile = buildProfile(B, cfg, normWin);
+    raw = [...findTimeNodes(profile, cfg), ...findRejectionZones(B, cfg)];
+  }
   const { zones, gaps } = applySpacing(raw, profile, cfg);
   const scope = range ? { low: range.low, high: range.high, notes: [`fixed range ${range.low}-${range.high}`] } : scopeFor(price, zones, cfg);
   const notes = [...scope.notes];
@@ -531,7 +776,7 @@ export function surveyAsOf({ bars, asOfSec, fromSec = -Infinity, registry = null
     .map((z) => {
       const m = matchRegistry(z, registry, cfg, basis);
       const out = { ...z, matchedStableId: m && m.quality === "MATCH" ? m.stableId : null, registryMatch: m };
-      if (leftBars) {
+      if (leftBars && !out.evidence?.recurrence) {
         const L = lookLeft(leftBars, z.mid, basis, asOfSec, cfg);
         out.evidence = { ...z.evidence, recurrence: L };
         out.recurrenceMonths = L.scored.months;
@@ -552,7 +797,17 @@ export function surveyAsOf({ bars, asOfSec, fromSec = -Infinity, registry = null
   if (basis && B.length < B0.length) notes.push(`${B0.length - B.length} bars on another contract without a known offset were left out (basis ${basis})`);
   const warnings = unknown ? [`${unknown} closed bars have an UNKNOWN contract and were left out`] : [];
   const rounds = roundNumberLevels(proposals, scope, cfg);
-  return { asOf: asOfSec, basis, fromSec, unknownBars: unknown, warnings, barsUsed: B.length, firstBar: B[0].time, lastBar: B[B.length - 1].time, price, scope, proposals, gaps: inScopeGaps, roundNumberLevels: rounds, missedOwnerZones: missed, notes };
+  let bigAir = null;
+  if (mw) {
+    bigAir = [];
+    for (const w of ["all", "medium"]) if (mw.profiles[w]) bigAir.push(...bigPictureAirPockets(mw.profiles[w], scope, w, cfg));
+    for (const p of proposals) {
+      const inside = bigAir.filter((a) => p.mid >= a.low && p.mid <= a.high).map((a) => a.window);
+      p.inBigPictureAirPocket = inside.length ? inside : null;
+      if (p.tier === "MINOR" && inside.length) p.tierReason += `; inside the ${inside.join("/")} big-profile air pocket`;
+    }
+  }
+  return { asOf: asOfSec, basis, fromSec, unknownBars: unknown, warnings, barsUsed: B.length, firstBar: B[0].time, lastBar: B[B.length - 1].time, price, scope, proposals, gaps: inScopeGaps, roundNumberLevels: rounds, bigPictureAirPockets: bigAir, windows: mw ? mw.windows : null, missedOwnerZones: missed, notes };
 }
 
 // Walk forward bar by bar (no lookahead) and keep proposal identity: same type and midline
@@ -591,6 +846,8 @@ export function toShadowRecord(p) {
     low: p.low, high: p.high, mid: p.mid, width: p.width ?? +(p.high - p.low).toFixed(2),
     evidence: p.evidence,
     widthAdjusted: p.widthAdjusted ?? null,
+    tier: p.tier ?? null,
+    windows: p.windows ?? null,
     geometry: p.geometry ?? [],
     airPocketAbove: p.airPocketAbove, airPocketBelow: p.airPocketBelow,
     matchedStableId: p.matchedStableId,
@@ -608,7 +865,7 @@ export function ownerNote(r) {
   lines.push(`Price ${r.price}. Looked at ${r.scope.low}-${r.scope.high}.`);
   for (const p of [...r.proposals].sort((a, b) => b.mid - a.mid)) {
     const m = p.registryMatch;
-    const kind = p.type === "TIME" ? `time zone (volume node${p.evidence.alsoRejection ? `, plus ${p.evidence.alsoRejection.wickCount} rejection wicks` : ""})` : `rejection zone (${p.evidence.wickCount} wicks)`;
+    const kind = (p.tier ? `${p.tier} ` : "") + (p.type === "TIME" ? `time zone (volume node${p.evidence.alsoRejection ? `, plus ${p.evidence.alsoRejection.wickCount} rejection wicks` : ""})` : p.type === "DEPARTURE" ? `departure base (${p.evidence.departures} departures)` : `rejection zone (${p.evidence.wickCount} wicks)`);
     if (m && m.quality === "MATCH") lines.push(`FOUND ${m.stableId} ${m.ownerLow}-${m.ownerHigh}: ${kind} ${p.low}-${p.high}, midline ${p.mid} (${m.midOffset >= 0 ? "+" : ""}${m.midOffset} vs yours).`);
     else if (m && m.quality === "NEEDS_OWNER_MATCH") lines.push(`MORE THAN ONE of your zones fits ${kind} ${p.low}-${p.high} (midline ${p.mid}): ${m.candidates.map((c) => `${c.stableId} ${c.ownerLow}-${c.ownerHigh} (${c.midOffset >= 0 ? "+" : ""}${c.midOffset})`).join(", ")}; your call which one.`);
     else if (m && m.quality === "BORDERLINE") lines.push(`CLOSE to ${m.stableId} ${m.ownerLow}-${m.ownerHigh}: ${kind} ${p.low}-${p.high}, midline ${p.mid} is ${m.midOffset} pts from yours (${m.ownerMid}); your call.`);
@@ -630,6 +887,8 @@ export function ownerNote(r) {
   }
   for (const g of r.proposals.flatMap((p) => (p.geometry || []).map((x) => ({ p, x })))) {
     const { p, x } = g;
+    if (x.step === "SHIFT") lines.push(`   Geometry ${p.mid}: shifted ${x.by > 0 ? "up" : "down"} ${Math.abs(x.by)} to ${x.to[0]}-${x.to[1]} (${x.reason}).`);
+    if (x.step === "WIDE_MAJOR") lines.push(`   Geometry ${p.mid}: wider than 40 (${x.reason}).`);
     if (x.step === "TRIM") lines.push(`   Geometry ${p.mid}: trimmed to ${x.to[0]}-${x.to[1]} (${x.reason}).`);
     if (x.step === "WIDEN") lines.push(`   Geometry ${p.mid}: widened to ${x.to[0]}-${x.to[1]} (${x.reason}).`);
     if (x.step === "TIGHTEN") lines.push(`   Geometry ${p.mid}: ${x.edge} edge ${x.from} -> ${x.to} (${x.reason}).`);
@@ -637,7 +896,8 @@ export function ownerNote(r) {
     if (x.step === "ROUND_EXTEND_REJECTED") lines.push(`   Geometry ${p.mid}: did not extend to ${x.level} (${x.reason}).`);
     if (x.step === "ROUND_EXTEND") lines.push(`   Geometry ${p.mid}: ${x.edge} edge ${x.from} -> ${x.to} to include the round number.`);
   }
-  for (const L of r.roundNumberLevels || []) if (L.status !== "IN_ZONE") lines.push(`ROUND ${L.level}: not in a zone (nearest zone ${L.nearestZone ? L.nearestZone.join("-") : "none"}, ${L.nearestEdgeDistPts} pts from its edge).`);
+  for (const a of r.bigPictureAirPockets || []) lines.push(`BIG-PICTURE AIR POCKET (${a.window} profile) ${a.low}-${a.high}, volume ${a.avgVolumeRel} of the peak.`);
+  for (const L of r.roundNumberLevels || []) if (L.status !== "IN_ZONE") lines.push(`ROUND ${L.level}${L.status === "WATCH" ? " WATCH LINE" : ""}: not in a zone (nearest zone ${L.nearestZone ? L.nearestZone.join("-") : "none"}, ${L.nearestEdgeDistPts} pts from its edge)${L.reason ? `; ${L.reason}` : ""}.`);
   for (const z of r.missedOwnerZones || []) lines.push(`MISSED ${z.stableId} ${z.low}-${z.high}: no node or wick cluster found.`);
   for (const g of r.gaps) {
     if (g.label === "AIR_POCKET") lines.push(`AIR POCKET ${g.gapFrom}-${g.gapTo} (${g.spacing} pts between midlines, volume ${g.gapVolumeRel} of the biggest peak${g.borderline ? ", borderline" : ""}).`);
