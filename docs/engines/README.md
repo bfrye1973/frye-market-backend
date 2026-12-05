@@ -15,7 +15,7 @@ One file per engine: purpose, files, status, locked decisions, open work. Write 
 | Engine 7 | — | file not yet written |
 | Engine 9 | — | file not yet written |
 | Engine 10 — Trade Journal (scoreboard; PAPER/REAL totals, tracked trades) | [ENGINE10.md](./ENGINE10.md) | Active |
-| Engine 11 (ES candles) | — | file not yet written |
+| Engine 11 (ES candles) | Claude (lead), ChatGPT Engine 11 Manager (review) | [ENGINE11.md](ENGINE11.md) |
 | Engine 12 | — | file not yet written |
 | Engine 13 | — | file not yet written |
 | Engine 14 | — | file not yet written |
