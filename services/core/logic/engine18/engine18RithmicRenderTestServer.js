@@ -14,6 +14,7 @@ import {createOwnerZoneSource} from './engine18OwnerZoneSource.js';
 import {createZoneFinderLive,makeOhlcFetcher} from './engine2ZoneFinderLive.js';
 import {createLiveSession,isGlobexOpen} from './engine18RithmicLiveSession.js';
 import {runHistoryDepthTest} from './engine18HistoryDepthTest.js';
+import {createLiveBook,createBookMinuteStep,enrichSnapshotForOwner,publicOrderBookStub,ownerAuthorized,orderBookEnabled} from './engine18LiveBook.js';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 // Owner hand-drawn zones: read-only; never written or modified here.
@@ -26,9 +27,14 @@ function limitedText(x){return typeof x==='string'&&/^[0-9]{1,6}$/.test(x)?x:'UN
 const LIVE=process.env.RITHMIC_LIVE_WORKER_ENABLED==='YES';
 let live=null;
 if(LIVE){
- const runner=createLiveRunner();
+ // Order book (Plan B): OFF unless ENGINE18_ORDER_BOOK_ENABLED=YES (requires Engine 18D pass of this SHA + owner OK).
+ // Wall tracking runs once per completed minute from the runner (never from HTTP); live prints feed the minute tape.
+ const liveBook=orderBookEnabled()?createLiveBook({symbol:process.env.RITHMIC_PAPER_SYMBOL||'ESZ6'}):null;
+ const minuteStep=liveBook?createBookMinuteStep({liveBook}):null;
+ const runner=createLiveRunner(minuteStep?{workerParams:{onLiveTrade:tr=>minuteStep.tape.add(tr)},
+  onMinute:s=>minuteStep.step(s,{sessionKey:s?.session?.start??null})}:{});
  let session=null;
- try{session=createLiveSession({onMessage:m=>runner.onMessage(m),onWarm:mins=>runner.warm(mins),onLog:x=>console.log(x)})}
+ try{session=createLiveSession({onMessage:m=>runner.onMessage(m),onWarm:mins=>runner.warm(mins),onLog:x=>console.log(x),book:liveBook})}
  catch(e){console.log('ENGINE18_LIVE_CONFIG_FAILED '+(/missing|only|explicit|invalid/.test(e?.message||'')?String(e.message).replace(/[^\w ,()\/.-]/g,''):'sanitized'))}
  // Owner zones: the owner's CURRENT file on main (owner decision Dec 1 2026); bundled copy = fallback only. Read-only.
  const zoneSource=createOwnerZoneSource({parse:parseOwnerZones,fallbackText:loadOwnerZoneText(),onLog:x=>console.log(x),
@@ -39,9 +45,11 @@ if(LIVE){
   getSessionProfile:()=>runner.snapshot()?.profile||null,getPrice:()=>runner.snapshot()?.price??null,
   getOwnerZones:()=>zoneSource.current().zones,onLog:x=>console.log(x)});
  const health=()=>({...(session?session.health():{phase:'CONFIG_FAILED'}),worker:runner.health(),ownerZones:zoneSource.health()});
- const fullSnapshot=()=>{const s=runner.snapshot();if(!s)return s;
+ const fullSnapshot=(req=null)=>{let s=runner.snapshot();if(!s)return s;
+  // Resting quantities and wall readings only for the owner key (18D: CORS is not authentication).
+  if(liveBook){try{s=ownerAuthorized(req)?enrichSnapshotForOwner(s,{liveBook,minuteStep}):publicOrderBookStub(s,liveBook)}catch(e){s.orderBook={enabled:true,error:String(e?.message||e).slice(0,120)}}}
   return {...s,ownerZonesSource:zoneSource.health(),...(zoneFinder?{zoneFinder:zoneFinder.snapshot()}:{})}};
- live={runner,session,health,zoneSource,zoneFinder,handler:createLiveHttpHandler({getSnapshot:fullSnapshot,getHealth:health,
+ live={runner,session,health,zoneSource,zoneFinder,handler:createLiveHttpHandler({getSnapshot:req=>fullSnapshot(req),getHealth:health,
   getWatched:()=>runner.watchedLevels(),addWatched:x=>runner.addWatchedLevel(x),
   env:{...process.env,ENGINE18_LIVE_ENDPOINT_ENABLED:'YES'}})};
 }
@@ -61,7 +69,7 @@ const app=http.createServer((req,res)=>{
 app.listen(port,host,()=>{
  console.log('RITHMIC_TEST_SERVICE_READY readOnly=true noRecorder=true noTrading=true');
  if(LIVE){
-  console.log('ENGINE18_LIVE_WORKER_START readOnly=true trading=false recording=false orderBook=false');
+  console.log('ENGINE18_LIVE_WORKER_START readOnly=true trading=false recording=false orderBook='+(orderBookEnabled()?'PLAN_B_UNVERIFIED':'false'));
   live.zoneSource.start();setTimeout(()=>live.zoneFinder?.start(),120000).unref?.(); // finder after warm start so the session profile exists
   // One-time history depth test (owner GO Dec 4): only with ENGINE18_HISTORY_DEPTH_TEST=YES and Globex CLOSED, and it
   // finishes BEFORE the live session starts, so there is never a second market-data session. Summary only.
@@ -116,7 +124,12 @@ app.listen(port,host,()=>{
   console.log(label+'_START readOnly=true trading=false recording=false');
   const onStatus=s=>{status.phase='PAPER_'+s.phase;status.connected=s.phase==='STREAMING'};
   (dbo?runPaperDboStepB({onStatus}):runPaperStepA({onStatus}))
-   .then(r=>{status.phase='PAPER_'+r.verdict;console.log(label+'_RESULT '+JSON.stringify(r))})
+   .then(r=>{status.phase='PAPER_'+r.verdict;
+    // Render truncates very long log lines: Plan B goes on its own line; failure lists are capped.
+    const {planB,...rest}=r;const cap=b=>{const f=b?.stats?.failures;if(Array.isArray(f)&&f.length>20){b.stats.failuresTotal=f.length;b.stats.failures=f.slice(0,20)}};
+    cap(rest.observeBook);cap(rest.strictBook);
+    if(planB)console.log(label+'_PLANB '+JSON.stringify(planB));
+    console.log(label+'_RESULT '+JSON.stringify(rest))})
    .catch(e=>{status.phase='PAPER_FAILED';
     const disabled=/disabled|missing/.test(e?.message||'');
     console.log(label+'_FAILED '+(disabled?(e.message.match(/\(([A-Z_/]+)\)/)?.[1]||'CONFIG'):'sanitized'))})
