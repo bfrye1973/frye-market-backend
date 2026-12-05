@@ -103,7 +103,7 @@ export function indicatorRecord(survey, { shift = 0, windowOnly = false, windowP
         stableId: p.matchedStableId || null,
         type: p.type,
         tier: p.tier || null,
-        low: s(p.low), high: s(p.high), mid: s(p.mid),
+        low: s(p.low), high: s(p.high), mid: s((p.low + p.high) / 2), surveyorMid: s(p.mid), // rule 11: midline = dead center
         width: r2(p.high - p.low),
         lookLeft: p.recurrenceScore === undefined ? null : r2(p.recurrenceScore),
         lookLeftEpisodes: p.recurrenceEpisodes ?? null,
