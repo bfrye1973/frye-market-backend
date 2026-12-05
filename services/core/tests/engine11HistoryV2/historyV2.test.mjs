@@ -301,3 +301,32 @@ test('serving: the v2 view is read from the persistent-disk root, with or withou
   assert.equal(wrong.status, 400);
   await rm(viewRoot, { recursive: true, force: true });
 });
+
+test('route: open by default (owner decision Dec 5); REQUIRE_KEY=true restores the key', async () => {
+  const { makeEngine2cResearchRoute } = await import('../../routes/engine2cResearchHistory.js');
+  const { ENGINE11_V2_PINS: P } = await import('../../logic/engine11/historyV2/pins.js');
+  const root = await mkdtemp(path.join(tmpdir(), 'e11v2-route-')), dir = path.join(root, 'pages', FOLDER);
+  await mkdir(dir, { recursive: true });
+  const row = { researchCandleId: 'engine11-v2:x', frame: '1d', timestampUtc: '2026-12-03T00:00:00.000Z', timestampNs: ns('2026-12-03T00:00:00.000Z'), prices: { open: 1, high: 2, low: 0.5, close: 1.5 }, volume: 1, adjustment: 0, priceBasisVersion: P.priceBasisVersion, structuralEligible: false, executionPriceAuthority: false };
+  const page = JSON.stringify({ datasetVersion: P.datasetVersion, priceBasisVersion: P.priceBasisVersion, frame: '1d', direction: 'DESC', requestCursor: null, nextCursor: null, researchOnly: true, structuralEligible: false, executionPriceAuthority: false, rows: [row] });
+  await writeFile(path.join(dir, 'p.json'), page);
+  await writeFile(path.join(dir, FOLDER + '-catalog.json'), JSON.stringify({ datasetVersion: P.datasetVersion, priceBasisVersion: P.priceBasisVersion, researchOnly: true, structuralEligible: false, executionPriceAuthority: false,
+    frames: { '1d': { pages: [{ name: 'p.json', requestCursor: null, nextCursor: null, rows: 1, sha256: sha(page) }] } } }));
+  const query = { view: 'UNADJUSTED', frame: '1d', direction: 'DESC', limit: '1000', datasetVersion: P.datasetVersion, priceBasisVersion: P.priceBasisVersion };
+  const call = async (settings, headers = {}) => {
+    const route = makeEngine2cResearchRoute({ settings: { ENGINE2C_HISTORY_ENABLED: 'true', ENGINE2C_HISTORY_LICENSED: 'true', ENGINE11_HISTORY_ROOT: root, ...settings } });
+    const out = { headers: {} };
+    const res = { setHeader: (k, v) => { out.headers[k] = v; }, removeHeader: (k) => { delete out.headers[k]; }, status(c) { out.status = c; return this; }, send(b) { out.body = b; } };
+    await route({ method: 'GET', query, headers, ip: '1', get: (h) => headers[h.toLowerCase()] }, res);
+    return out;
+  };
+  const open = await call({}, { origin: 'https://frye-dashboard-git-preview.vercel.app' });
+  assert.equal(open.status, 200);
+  assert.equal(JSON.parse(open.body).rows[0].researchCandleId, 'engine11-v2:x');
+  assert.equal(open.headers['Access-Control-Allow-Origin'], '*');
+  const key = 'k'.repeat(40);
+  assert.equal((await call({ ENGINE2C_HISTORY_REQUIRE_KEY: 'true', ENGINE2C_HISTORY_OWNER_KEY: key })).status, 401);
+  assert.equal((await call({ ENGINE2C_HISTORY_REQUIRE_KEY: 'true', ENGINE2C_HISTORY_OWNER_KEY: key }, { 'x-engine2c-access': key })).status, 200);
+  assert.notEqual((await call({ ENGINE2C_HISTORY_ENABLED: 'false' })).status, 200);
+  await rm(root, { recursive: true, force: true });
+});
