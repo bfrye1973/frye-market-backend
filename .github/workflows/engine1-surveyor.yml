@@ -27,5 +27,7 @@ jobs:
           node --check scripts/research/engine1Surveyor/runSurveyor.mjs
           node --check scripts/research/engine1Surveyor/engine1Rules.js
           node --check scripts/research/engine1Grader/midlineError.js
+          node --check scripts/research/engine1Grader/replay.core.js
+          node --check scripts/research/engine1Grader/runReplay.mjs
       - name: Unit tests (synthetic fixtures)
-        run: node --test scripts/research/engine1Surveyor/surveyor.test.js scripts/research/engine1Surveyor/engine1Rules.test.js scripts/research/engine1Grader/midlineError.test.js
+        run: node --test scripts/research/engine1Surveyor/surveyor.test.js scripts/research/engine1Surveyor/engine1Rules.test.js scripts/research/engine1Grader/midlineError.test.js scripts/research/engine1Grader/replay.test.js

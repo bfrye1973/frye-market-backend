@@ -596,3 +596,9 @@ Newest at the bottom. One short entry per work session.
   - Answer key on the 2020+ adjusted dataset (`es_v2adj_1h`): 5/6, midline error 1.98 avg on found zones. No history in 6840–7550 before Sep 2025, so it matches the 2-year run.
   - Agent files `.claude/agents/engine1-*.md` still unchanged: the owner's OK came through the Manager, and agent configuration needs the owner's own message.
 - Sentinel @68abda8 fixed: pass-through visits are NO_FIGHT (unscored, no band fallback); the 10m band measure also needs the next close to hold; whole-zone points weighted by relative volume per timeframe (10m bar without volume = median baseline).
+
+## 2026-12-05 — Engine 1 Grader: 6-year walk-forward replay of the Surveyor (branch `engine1-replay-test-20261205`)
+- Owner approved (Dec 5 09:02 AZ). New `scripts/research/engine1Grader/replay.core.js` + `runReplay.mjs` + 16 synthetic tests (CI). 71 monthly surveys (2021-01 → 2026-11), point in time, 10m visits over the following month, random control (10 copies per real zone, same width / midline position / target distance, fixed seed).
+- Headline (descriptive): real vs random hold 81.8% vs 81.1%, break 16.6% vs 17.4%, pass-through 1.7% vs 1.6%; avg reaction +30/+60 −0.27/−0.47 vs −0.54/−0.88; zone to zone from HELD (stop 20% width) 53.6% vs 51.5%; midline error median 10.7 vs 10.8 pts. Proposed zones are not distinguishable from random levels on these measures. Whole-zone fights land ~20% into the zone from the edge price came from, so the whole-zone error mostly measures penetration depth; Surveyor midline ≈ geometric centre ≈ volume POC.
+- No 5m bars: the 5m measure is absent. Licensed data and outputs stay in `/home/claude/out/replay/`.
+- Waits on: Sentinel on the exact SHA; Engine 1 Manager + owner on what to change (visit definition, midline measure, zone finder).

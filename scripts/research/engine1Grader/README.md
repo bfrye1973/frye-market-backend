@@ -53,3 +53,30 @@ Engines 3 and 4 record and show it only. Nothing gates on it without the owner's
 - `midlineChangeNotice()` is the record that notifies Engines 3 and 4.
 
 Tests use synthetic fixtures only: `node --test scripts/research/engine1Grader/midlineError.test.js`.
+
+## Walk-forward replay test (`replay.core.js`, `runReplay.mjs`; owner approved Dec 5 2026 09:02 AZ)
+```
+node scripts/research/engine1Grader/runReplay.mjs --bars1h /path/es_v2adj_1h.json \
+  --bars10m /path/ES_10m_2020_to_2026-12-04.csv --from 2021-01 --to 2026-11 --out /path/outside/repo \
+  [--seed 20261205] [--stop-pct-width 0.2] [--stop-pct-price 0.0025]
+```
+- **Survey time T** = first 10m bar of the first CME session of each month. `surveyAsOf` (all owner-locked rules, three
+  windows, look-left on the same 1h bars) reads only 1h bars closed by T. Zones = proposals overlapping price ± 150.
+- **Prices:** the 1h/10m series are back-adjusted (Engine 11 history v2). The survey runs on the series shifted by
+  −`adjustment(T)` (= the traded contract's own prices at T, so round-100 rules see real prices); zones are shifted
+  back for the 10m measurement. A constant shift known at T: no lookahead.
+- **Visit** (10m closes, approach buffer max(15% width, 2)): armed by a close outside zone + buffer; starts when a bar
+  touches the zone. `HELD` = close back beyond the near edge + buffer; `BROKE` = two consecutive closes beyond the
+  far edge after a fight; `PASS_THROUGH` = the same with no fight (NO_FIGHT); `IN_PROGRESS` at month end.
+- **Measures:** reaction at +10/+30/+60 min from the near edge in the bounce direction; MFE/MAE touch → exit;
+  whole-zone midline error (`fightPriceZone`, 10m only: **no 5m bars exist**, so the Engine 4 5m measure is absent),
+  relVol baseline = the 20 CME sessions before the visit's session.
+- **Zone to zone:** target = next zone's near edge in the bounce direction; stop = far edge + 20% of width, and far edge
+  + 0.25% of price; a bar hitting both = stop; cap 10 sessions (UNRESOLVED). Reported from HELD visits (conditioned on
+  an outcome known only at exit) and from every visit.
+- **Control:** 10 random copies per real zone per month (fixed seed), same width, same midline position, same
+  zone-to-zone target distance, placed in the same ± 150 window ≥ 20 pts from every real zone. Same measurement.
+- **Breakdowns:** type, tier, width, look-left score, round 100 inside (traded prices), year, approach side; midline
+  alternatives (Surveyor midline vs geometric centre vs pure-volume POC, recent 20 sessions and ~6 months).
+- Outputs (outside the repo): `replay_summary.json`, `replay_visits.json`, `replay_headline.txt`. Descriptive counts,
+  buckets < 30 visits flagged `small`. Tests: `node --test scripts/research/engine1Grader/replay.test.js`.
