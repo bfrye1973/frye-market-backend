@@ -39,9 +39,9 @@ A changed price can't pass, even if its page and catalog entry are re-hashed (te
    - `ENGINE11_HISTORY_REBUILD=offline`: rebuild from receipts already at `<root>/receipts`. No key, no network.
    - `ENGINE11_HISTORY_REBUILD=yes`: download any missing receipts from Massive (about 980 requests if none are on disk), then rebuild. Use only if the backup is unavailable, and only with the owner's OK.
 4. **Guards:**
-   - Exclusive lock with owner token: atomic `link()` create, staleness judged by file age, stale locks moved aside and checked, release only by the owner. Tested with 25 concurrent acquirers.
+   - Exclusive lock with owner token: atomic `link()` create, released only by its owner. **There is no automatic stale takeover.** If `/var/data/replay/engine11/.rebuild.lock` exists, prepare does nothing and logs `NOT_READY LOCK_PRESENT`. Tested with 25 concurrent acquirers, with old/empty/malformed locks (left intact), and to show a loser never touches `.staging`.
    - At least 2 GB of free disk.
-   - At least 600 MB of container memory for rebuilds (cgroup-aware).
+   - At least 600 MB of container memory for rebuilds and 200 MB for a restore (cgroup-aware).
    - RSS watchdog at 800 MB.
    - Memory logged per frame (measured peak 325 MB).
 5. **Never installed:** a result that doesn't match the pins. It's kept as `rejected-<time>`, and the log shows its IDs and counts.
@@ -71,6 +71,14 @@ No Massive requests are needed.
 8. **Optional:** delete `incoming/backup.tar.gz` and its parts once the copy has been confirmed READY. Keep `../receipts`.
 
 **Fallback:** if SSH/SCP isn't possible, use `ENGINE11_HISTORY_REBUILD=yes` during the weekend close, with the owner's OK. It downloads from Massive, rebuilds and must reproduce the same pins, or nothing installs.
+
+## Leftover lock after a crash (owner/operator only)
+If the logs show `LOCK_PRESENT` and no install is running:
+1. Confirm no prepare process is running on Backend-1: `ps aux | grep historyV2/prepare.mjs` shows nothing.
+2. Then delete the leftover lock: `rm /var/data/replay/engine11/.rebuild.lock`.
+3. Restart the service.
+
+Never delete the lock while a prepare process is running.
 
 ## Rollback
 - **Frontend:** revert #284. The chart returns to its fallback (recent candles only).

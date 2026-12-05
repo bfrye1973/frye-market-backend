@@ -20,8 +20,8 @@ import { verifyPages } from './verify.js';
 export const DEFAULT_ROOT = '/var/data/replay/engine11';
 export const MIN_FREE_DISK_BYTES = 2 * 1024 ** 3;   // receipts (~0.25 GB) + staging (~0.5 GB) + installed (~0.5 GB) + margin
 export const MIN_FREE_MEMORY_BYTES = 600 * 1024 ** 2; // measured build peak ~340 MB RSS
+export const MIN_FREE_MEMORY_BYTES_RESTORE = 200 * 1024 ** 2; // restore = verify + copy only
 export const MAX_RSS_BYTES = 800 * 1024 ** 2;         // watchdog: abort the rebuild rather than pressure LIVE
-const LOCK_STALE_MS = 3 * 3600000;
 
 /** True from Friday 16:00 to Sunday 17:00 America/Chicago (CME weekend close). */
 export function cmeWeekendClosed(now = new Date()) {
@@ -32,35 +32,21 @@ export function cmeWeekendClosed(now = new Date()) {
 }
 
 /**
- * Exclusive lock with ownership.
- * The full lock body (with a random token) is written to a private temp file first and then hard-linked
- * into place: link() is atomic and fails if the lock exists, so no process ever sees a partial lock.
- * Staleness is judged by the lock file's own age (mtime), never by an unreadable body. A stale lock is
- * moved aside with an atomic rename to a unique name before retrying, so two recoverers cannot both
- * delete each other's fresh lock. Release removes the lock only when its token is still ours.
+ * Exclusive lock with ownership (no automatic stale takeover).
+ * The full lock body (pid, random token) is written to a private temp file and hard-linked into place:
+ * link() is atomic and fails if the lock exists, so no process ever sees a partial lock.
+ * If a lock exists, this process does nothing (fails closed), whatever the lock's age or content.
+ * A leftover lock after a crash is cleared by the owner/operator only, after confirming no prepare process
+ * is running (see the runbook). Release removes the lock only when its token is ours.
  * Returns { token } on success, or null.
  */
-export async function acquireLock(lock, now = new Date(), staleMs = LOCK_STALE_MS) {
+export async function acquireLock(lock, now = new Date()) {
   const token = randomBytes(16).toString('hex');
   const tmp = `${lock}.${process.pid}.${token}.tmp`;
   await writeFile(tmp, JSON.stringify({ pid: process.pid, token, startedAt: now.toISOString() }), { flag: 'wx', mode: 0o600 });
   try {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try { await link(tmp, lock); return { token }; }
-      catch (e) { if (e.code !== 'EEXIST') throw e; }
-      let mtimeMs;
-      try { mtimeMs = (await stat(lock)).mtimeMs; } catch (e) { if (e.code === 'ENOENT') continue; throw e; }
-      if (now.getTime() - mtimeMs < staleMs) return null;            // fresh lock (readable or not): someone holds it
-      const aside = `${lock}.stale.${token}.${attempt}`;
-      try { await rename(lock, aside); } catch (e) { if (e.code === 'ENOENT') continue; throw e; }
-      // Another process may have replaced the stale lock between stat() and rename(): if what was moved is
-      // fresh, put it back (link fails if yet another owner exists) and give up; never delete a fresh lock.
-      let movedMtime = 0;
-      try { movedMtime = (await stat(aside)).mtimeMs; } catch {}
-      if (now.getTime() - movedMtime < staleMs) { await link(aside, lock).catch(() => {}); await unlink(aside).catch(() => {}); return null; }
-      await unlink(aside).catch(() => {});
-    }
-    return null;
+    try { await link(tmp, lock); return { token }; }
+    catch (e) { if (e.code === 'EEXIST') return null; throw e; }
   } finally {
     await unlink(tmp).catch(() => {});
   }
@@ -119,10 +105,10 @@ export async function prepareEngine11HistoryV2({ root = DEFAULT_ROOT, rebuild = 
   const disk = await freeDisk(root);
   if (disk < MIN_FREE_DISK_BYTES) return { status: 'NOT_READY', reason: 'INSUFFICIENT_DISK', freeBytes: disk };
   const mem = await freeMemory();
-  if (mode !== 'restore' && mem < MIN_FREE_MEMORY_BYTES) return { status: 'NOT_READY', reason: 'INSUFFICIENT_MEMORY', freeBytes: mem };
+  if (mem < (mode === 'restore' ? MIN_FREE_MEMORY_BYTES_RESTORE : MIN_FREE_MEMORY_BYTES)) return { status: 'NOT_READY', reason: 'INSUFFICIENT_MEMORY', freeBytes: mem };
   const lock = path.join(root, '.rebuild.lock');
   const held = await acquireLock(lock, now);
-  if (!held) return { status: 'NOT_READY', reason: 'REBUILD_ALREADY_RUNNING' };
+  if (!held) return { status: 'NOT_READY', reason: 'LOCK_PRESENT', lock, action: 'another prepare is running, or a leftover lock: owner clears it only after confirming no prepare process is running' };
   const staging = path.join(root, '.staging');
   try {
     await rm(staging, { recursive: true, force: true });

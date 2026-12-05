@@ -202,24 +202,37 @@ test('prepare: reuses verified pages; waits for weekend; never rebuilds unless e
   const noNet = { acquire: async () => { throw Error('NETWORK_USED'); } };
   assert.equal((await prepareEngine11HistoryV2({ root: g, pins, rebuild: 'force', freeDisk: async () => 10, ...noNet })).reason, 'INSUFFICIENT_DISK');
   assert.equal((await prepareEngine11HistoryV2({ root: g, pins, rebuild: 'force', freeMemory: () => 10, ...noNet })).reason, 'INSUFFICIENT_MEMORY');
+  assert.equal((await prepareEngine11HistoryV2({ root: g, pins, restoreFrom: path.join(root, 'pages', FOLDER), allowWeekday: true, freeMemory: () => 10, ...noNet })).reason, 'INSUFFICIENT_MEMORY');
   const lockFile = path.join(g, '.rebuild.lock');
   const mine = await acquireLock(lockFile);
   assert.ok(mine?.token);
   assert.equal(await acquireLock(lockFile), null);
-  assert.equal((await prepareEngine11HistoryV2({ root: g, pins, rebuild: 'force', ...noNet })).reason, 'REBUILD_ALREADY_RUNNING');
+  assert.equal((await prepareEngine11HistoryV2({ root: g, pins, rebuild: 'force', ...noNet })).reason, 'LOCK_PRESENT');
   assert.equal(await releaseLock(lockFile, { token: 'someone-else' }), false); // never removes a lock it does not own
   assert.equal(await releaseLock(lockFile, mine), true);
   // 25 concurrent acquirers: exactly one wins.
   const race = await Promise.all(Array.from({ length: 25 }, () => acquireLock(lockFile)));
   assert.equal(race.filter(Boolean).length, 1);
   await releaseLock(lockFile, race.find(Boolean));
-  // A fresh but empty/malformed lock is respected (not treated as stale); an old one is moved aside and replaced.
-  await writeFile(lockFile, '');
-  assert.equal(await acquireLock(lockFile), null);
-  const old = new Date(Date.now() - 4 * 3600000); await utimes(lockFile, old, old);
-  const replaced = await acquireLock(lockFile);
-  assert.ok(replaced?.token);
-  assert.equal(await releaseLock(lockFile, replaced), true);
+  // No automatic stale takeover: an old, empty or malformed lock stays intact and blocks (fail closed).
+  for (const body of ['', 'not json', JSON.stringify({ pid: 1, token: 'old', startedAt: '2020-01-01T00:00:00Z' })]) {
+    await writeFile(lockFile, body);
+    const old = new Date(Date.now() - 48 * 3600000); await utimes(lockFile, old, old);
+    assert.equal(await acquireLock(lockFile), null);
+    assert.equal(await acquireLock(lockFile, new Date(Date.now() + 365 * 86400000)), null);
+    assert.equal(await readFile(lockFile, 'utf8'), body);
+    assert.equal(await releaseLock(lockFile, { token: 'someone-else' }), false);
+    await rm(lockFile);
+  }
+  // A losing prepare never touches the shared staging folder.
+  const holder = await acquireLock(lockFile);
+  await mkdir(path.join(g, '.staging'), { recursive: true });
+  await writeFile(path.join(g, '.staging', 'owner-work.txt'), 'in progress');
+  const loser = await prepareEngine11HistoryV2({ root: g, pins, rebuild: 'force', ...noNet });
+  assert.equal(loser.reason, 'LOCK_PRESENT');
+  assert.equal(await readFile(path.join(g, '.staging', 'owner-work.txt'), 'utf8'), 'in progress');
+  assert.equal(await releaseLock(lockFile, holder), true);
+  await rm(path.join(g, '.staging'), { recursive: true, force: true });
   // A live owner's fresh lock is never removed or replaced by other acquirers (25 concurrent tries).
   const live = await acquireLock(lockFile);
   const contenders = await Promise.all(Array.from({ length: 25 }, () => acquireLock(lockFile)));
