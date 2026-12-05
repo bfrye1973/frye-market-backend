@@ -45,7 +45,8 @@ test('wall: unknown quantity never becomes PULL/SWEEP; HELD / PULL / SWEEP candi
  const w=createWallTracker();
  w.update(obs([L('A',1000)]),{minuteStartT:60,tradedAt:()=>0});assert.equal(w.forId('A').status,WALL.RESTING);
  w.update(obs([L('A',null)]),{minuteStartT:120,tradedAt:()=>0});assert.equal(w.forId('A').status,WALL.UNKNOWN,'NOT_OBSERVED -> UNKNOWN, not PULL');
- w.update(obs([L('A',950)]),{minuteStartT:180,tradedAt:()=>300,lastPrice:7432.75});assert.equal(w.forId('A').status,WALL.HELD);
+ w.update(obs([L('A',950)]),{minuteStartT:180,tradedAt:()=>300,lastPrice:7432.75});assert.equal(w.forId('A').status,WALL.RESTING,'one observation after a reset is not enough for HELD');
+ w.update(obs([L('A',940)]),{minuteStartT:240,tradedAt:()=>200,lastPrice:7432.75});assert.equal(w.forId('A').status,WALL.HELD,'two positive comparable observations');
  const w2=createWallTracker();w2.update(obs([L('B',1000)]),{minuteStartT:60,tradedAt:()=>0});w2.update(obs([L('B',300)]),{minuteStartT:120,tradedAt:()=>50,lastPrice:7430});
  assert.equal(w2.forId('B').status,WALL.PULL);
  const w3=createWallTracker();w3.update(obs([L('C',1000)]),{minuteStartT:60,tradedAt:()=>0});w3.update(obs([L('C',100)]),{minuteStartT:120,tradedAt:()=>800,lastPrice:7433.5});
@@ -107,4 +108,27 @@ test('live book: DBO freshness monitoring (independent of minutes)', ()=>{
  assert.equal(b.liveness().reason,'NOT_ARMED');b.startFrames();b.onFrame(ack('e18-g1-dbo-sub'));
  n=100000;assert.notEqual(b.liveness().reason,'DBO_STALE','grace since arming');
  n=200000;assert.equal(b.liveness().reason,'DBO_STALE');assert.equal(b.restingAt([{id:'x',price:7400}]).reason,'DBO_STALE');
+});
+
+test('18D Dec 5 read guard: exact current price, off-tick, NOT_OBSERVED; walls UNKNOWN unless enabled', ()=>{
+ const t=10000;const liveBook={status:()=>({enabled:true,generation:1}),liveness:()=>({ok:true,generation:1}),
+  restingAt:keys=>obs(keys.map(k=>k.id==='LINE:n'?L(k.id,null,{price:k.price}):L(k.id,700,{price:k.price})),{observedAtMs:t})};
+ const step=createBookMinuteStep({liveBook});
+ const base={t:660,price:7430,lines:[{id:'1',price:7432.75},{id:'n',price:7431}],zoneFeed:{zones:[{zoneId:'Z',levels:{MIDLINE:{price:7432.75}}}]}};
+ step.step(base);
+ const moved=structuredClone(base);moved.zoneFeed.zones[0].levels.MIDLINE.price=7428.5;moved.lines[0].price=7432.8;
+ const r=enrichSnapshotForOwner(moved,{liveBook,minuteStep:step,now:()=>t+1000});
+ assert.equal(r.zoneFeed.zones[0].levels.MIDLINE.restingSize.reason,'PRICE_CHANGED_SINCE_OBSERVATION');
+ assert.equal(r.lines[0].restingSize.reason,'OFF_TICK_PRICE');assert.equal(r.lines[1].restingSize.reason,'NOT_OBSERVED');
+ const ok=enrichSnapshotForOwner(base,{liveBook,minuteStep:step,now:()=>t+1000});
+ assert.equal(ok.lines[0].restingSize.qty,700);assert.equal(ok.lines[0].restingSize.wall,WALL.UNKNOWN);assert.match(ok.lines[0].restingSize.wallReason,/WALLS_DISABLED/);
+ assert.deepEqual(ok.orderBook.walls,[]);assert.equal(ok.orderBook.wallsEnabled,false);
+ const on=enrichSnapshotForOwner(base,{liveBook,minuteStep:step,now:()=>t+1000,walls:true});assert.equal(on.orderBook.wallsEnabled,true);assert.equal(on.lines[0].restingSize.wallReason,null);
+});
+
+test('18D Dec 5: a malformed DBO frame blocks readings until a clean refresh; malformed frames never refresh freshness', ()=>{
+ let n=0;const b=createLiveBook({symbol:'ESZ6',now:()=>n});b.startFrames();b.onFrame(ack('e18-g1-dbo-sub'));
+ const bad=Buffer.concat([num(154467,160),v(2*8+2),v(50)]); n=1000;b.onFrame(bad); // truncated length
+ assert.equal(b.status().malformed,1);assert.equal(b.status().lastDboFrameAgeMs,null,'malformed frame did not refresh freshness');
+ assert.equal(b.liveness().reason,'MALFORMED_DBO_FRAME_AWAITING_CLEAN_REFRESH');
 });

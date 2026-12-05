@@ -76,7 +76,10 @@ function runTickerSession({cfg,gateway,WebSocketImpl,onMessage,onState,shouldSto
    if(book&&!closing){const f=book.tickFrame();if(f)sendBook(f)}
   },5000);
   ws.on('message',data=>{
-   if(book){let handled=false;try{handled=book.onFrame(data)}catch{handled=false}if(handled){lastData=now();return}}
+   if(done)return; // 18D: no callbacks from a finished socket
+   if(book){let id=null;try{id=templateOf(data)}catch{}
+    if(id!=null&&[116,118,160,161].includes(id)){if(closing&&id!==118)return; // while closing only the unsubscribe ACK
+     let handled=false;try{handled=book.onFrame(data)}catch{handled=false}if(handled){lastData=now();return}}}
    let m;try{m=parseInbound(data)}catch{return}
    if(m.kind==='LOGIN'){let L;try{L=parsePaperLogin(data)}catch{return finish('LOGIN_INVALID')}
     clearTimeout(loginT);if(!L.accepted){onState({loginRpCode:L.rpCode});return finish('LOGIN_REJECTED')}

@@ -35,6 +35,8 @@ import {encodeDboSnapshotRequest,encodeDboUpdatesRequest,parseSnapshotPart,parse
 
 export const LIVE_BOOK_TEMPLATES=Object.freeze({snapshotRequest:115,snapshotPart:116,updatesRequest:117,updatesAck:118,update:160,endEvent:161});
 export function orderBookEnabled(env=process.env){return env.ENGINE18_ORDER_BOOK_ENABLED==='YES'}
+// 18D (Dec 5, accuracy-first): wall candidates stay UNKNOWN in the first shadow rollout (complete tape not yet proven).
+export function wallsEnabled(env=process.env){return env.ENGINE18_BOOK_WALLS_ENABLED==='YES'}
 export const BOOK_DEFAULTS=Object.freeze({hugeX:3,hugePct:0.9,refBandPts:8,minRefPerSide:20,wallDropFrac:0.5,pulledTradeFrac:0.25,sweptTradeFrac:0.5,
  heldMinFrac:0.5,wallWindowMin:15,maxLevels:48,tick:0.25,dboStaleMs:150000,obsMaxAgeMs:150000,bookMaxAgeMs:150000});
 export const WALL=Object.freeze({RESTING:'RESTING',HELD:'HELD_CANDIDATE',PULL:'PULL_CANDIDATE',SWEEP:'SWEEP_CANDIDATE',THINNING:'THINNING',UNKNOWN:'UNKNOWN'});
@@ -48,7 +50,7 @@ export function createLiveBook({symbol,exchange='CME',now=Date.now,params={}}={}
  let book=createAutoSyncBook({symbol,exchange,now});let generation=1,snapN=0;
  let armed=false,subscribed=null,rejected=null; // armed = authenticated + market-data subscription accepted (this generation)
  const st={snapshotsRequested:0,updates:0,snapshotParts:0,acks:0,uncorrelatedAcks:0,reseeds:0,lastError:null,blockedRequests:0,ignoredBeforeArm:0};
- let lastDboAt=null,armedAt=null;
+ let lastDboAt=null,armedAt=null,dirtyAt=null;
  const next=()=>`e18-g${generation}-snap-${++snapN}`;
  return {
   get generation(){return generation},
@@ -59,25 +61,28 @@ export function createLiveBook({symbol,exchange='CME',now=Date.now,params={}}={}
   tickFrame(){if(!armed){st.blockedRequests++;return null}if(rejected||!book.refresh.refreshDue())return null;const id=next();
    if(!book.beginRefresh(id))return null;st.snapshotsRequested++;return encodeDboSnapshotRequest({symbol,exchange,requestId:id})},
   stopFrame(){return armed?encodeDboUpdatesRequest({symbol,exchange,subscribe:false,requestId:`e18-g${generation}-dbo-unsub`}):null},
-  onFrame(data){let id;try{id=templateOf(data)}catch{return false}
+  onFrame(data){let id;try{id=templateOf(data)}catch{if(armed){st.malformed=(st.malformed||0)+1;dirtyAt=now()}return false} // an unreadable frame may be a lost DBO update
    if(![116,118,160,161].includes(id))return false;
    if(!armed){st.ignoredBeforeArm++;return true} // DBO frames before this generation is armed are ignored
    try{
-    if(id===116){st.snapshotParts++;lastDboAt=now();book.onSnapshotPart(parseSnapshotPart(data));return true}
-    if(id===160){st.updates++;lastDboAt=now();let et=null;try{et=parseExchangeTime(data)}catch{}book.onUpdate(parseUpdate(data),{exchangeTime:et});return true}
+    // freshness advances only AFTER a frame parsed and was handled; a 116 counts via the completed refresh (Plan B)
+    if(id===116){st.snapshotParts++;book.onSnapshotPart(parseSnapshotPart(data));return true}
+    if(id===160){st.updates++;let et=null;try{et=parseExchangeTime(data)}catch{}const u=parseUpdate(data);book.onUpdate(u,{exchangeTime:et});lastDboAt=now();return true}
     if(id===118){st.acks++;const a=parseUpdatesAck(data);
      if(a.userMsg===`e18-g${generation}-dbo-unsub`)return true;
      if(a.userMsg!==`e18-g${generation}-dbo-sub`){st.uncorrelatedAcks++;return true}  // correlated ACK only
      subscribed=!!a.accepted;if(!a.accepted)rejected=a.rpCode??'REJECTED';return true}
     return true;
-   }catch(e){st.lastError=String(e?.message||e).slice(0,120);book.refresh.noteFailure('PARSE_ERROR');return true}},
+   }catch(e){st.lastError=String(e?.message||e).slice(0,120);st.malformed=(st.malformed||0)+1;dirtyAt=now();book.refresh.noteFailure('PARSE_ERROR');return true}},
   // New generation on every disconnect: fresh Plan B book, subscription state cleared.
-  onDisconnect(reason='RECONNECT'){generation++;book=createAutoSyncBook({symbol,exchange,now});armed=false;subscribed=null;rejected=null;lastDboAt=null;armedAt=null;st.reseeds++;st.lastDisconnect=String(reason).slice(0,40)},
+  onDisconnect(reason='RECONNECT'){generation++;book=createAutoSyncBook({symbol,exchange,now});armed=false;subscribed=null;rejected=null;lastDboAt=null;armedAt=null;dirtyAt=null;st.reseeds++;st.lastDisconnect=String(reason).slice(0,40)},
   status(){return {enabled:true,generation,armed,subscribed,rejected,...st,lastDboFrameAgeMs:lastDboAt==null?null:now()-lastDboAt,
    sync:book.status(),quality:book.refresh.quality(),label:book.refresh.label()}},
   // Independent DBO freshness: armed + ACKed + a 116/160 frame within dboStaleMs (or since arming, a grace of dboStaleMs).
   liveness(){if(!armed)return {ok:false,reason:'NOT_ARMED',generation};if(subscribed!==true)return {ok:false,reason:rejected?'DBO_SUBSCRIPTION_REJECTED':'DBO_SUBSCRIPTION_NOT_ACKED',generation};
-   const ref=lastDboAt??armedAt;if(ref==null||now()-ref>P.dboStaleMs)return {ok:false,reason:'DBO_STALE',generation};
+   const lr=book.refresh.liquidity({keyLevels:[]});const refreshAt=Number.isFinite(lr?.lastRefreshAgeMs)?now()-lr.lastRefreshAgeMs:null;
+   if(dirtyAt!=null){if(refreshAt!=null&&refreshAt>dirtyAt)dirtyAt=null;else return {ok:false,reason:'MALFORMED_DBO_FRAME_AWAITING_CLEAN_REFRESH',generation}}
+   const ref=Math.max(lastDboAt??-Infinity,refreshAt??-Infinity,armedAt??-Infinity);if(!Number.isFinite(ref)||now()-ref>P.dboStaleMs)return {ok:false,reason:'DBO_STALE',generation};
    const q=book.refresh.quality();if(q==='STALE'||q==='INVALID'||q==='UNSEEDED')return {ok:false,reason:'BOOK_'+q,generation};
    return {ok:true,generation}},
   // Resting size at named levels. Suppressed until the correlated DBO ACK was accepted for this generation.
@@ -102,7 +107,7 @@ export function createLiveBook({symbol,exchange='CME',now=Date.now,params={}}={}
      out.push({id:k.name,price:k.price,where:k.where,distanceFromTouchPts:k.distanceFromTouchPts,side,observation:k.observation,
       qty,orders:observed?(k.bidOrders||0)+(k.askOrders||0):null,huge:hm!=null&&qty!=null?qty>=hm:null,...common})}}
    return {suppressed:false,verified:false,evidence:'MIXED_ESTIMATE',midpoint:mid,observedAtMs,...common,
-    hugeRule:{basis:`non-zero ticks within +/-${P.refBandPts} pts of the touch, per side, same snapshot`,bid:rule.BID,ask:rule.ASK,
+    hugeRule:{basis:`non-zero ticks within +/-${P.refBandPts} pts of the MIXED_ESTIMATE midpoint, per side, same read (not a single raw snapshot)`,bid:rule.BID,ask:rule.ASK,
      text:`HUGE = qty >= max(${P.hugeX} x median, p${Math.round(P.hugePct*100)}) of that side; needs >= ${P.minRefPerSide} samples (provisional shadow; not institutional identity, not a probability)`},levels:out};
   },
  };
@@ -158,10 +163,10 @@ export function createWallTracker(params={}){
      const drop=peak-l.qty;
      const through=Number.isFinite(lastPrice)&&(w.side==='BID'?lastPrice<l.price:w.side==='ASK'?lastPrice>l.price:false);
      const heldTrades=w.hist.filter(h=>h.qty>=P.heldMinFrac*peak).reduce((a,h)=>a+h.traded,0);
-     if(w.hist.length<2&&drop===0)s=heldTrades>0&&l.qty>0?WALL.HELD:l.qty>0?WALL.RESTING:WALL.UNKNOWN;
+     if(w.hist.length<2)s=l.qty>0?WALL.RESTING:WALL.UNKNOWN; // HELD needs two positive comparable observations
      else if(peak>0&&drop>=P.wallDropFrac*peak&&pi<w.hist.length-1)
       s=afterPeak>=P.sweptTradeFrac*drop&&through?WALL.SWEEP:afterPeak<P.pulledTradeFrac*drop?WALL.PULL:WALL.THINNING;
-     else if(heldTrades>0&&l.qty>=P.heldMinFrac*peak)s=WALL.HELD;
+     else if(heldTrades>0&&l.qty>0&&l.qty>=P.heldMinFrac*peak&&w.hist.filter(h=>h.qty>0).length>=2)s=WALL.HELD;
      else s=l.qty>0?WALL.RESTING:WALL.UNKNOWN;
      Object.assign(w,{qty:l.qty,peakQty:peak,tradedAfterPeak:afterPeak,bookObservedAtMs:l.bookObservedAtMs??obs.observedAtMs??null})}
     if(s!==w.status){w.status=s;w.statusAtT=minuteStartT}
@@ -202,7 +207,7 @@ export function createBookMinuteStep({liveBook,wall=createWallTracker(),tape=cre
 // Read-side enrichment for an AUTHORIZED owner request only. Works on a DEEP COPY: the shared snapshot is never modified,
 // so a later unauthorized request can never see quantities attached here. Every read re-checks generation, subscription,
 // DBO freshness and observation age; anything stale is suppressed immediately (even with no new completed minute).
-export function enrichSnapshotForOwner(shared,{liveBook,minuteStep,now=Date.now,params={}}){
+export function enrichSnapshotForOwner(shared,{liveBook,minuteStep,now=Date.now,params={},walls=wallsEnabled()}){
  if(!shared)return shared;const P={...BOOK_DEFAULTS,...params};const s=structuredClone(shared);
  const obs=minuteStep.lastObservation();const wall=minuteStep.wall;const live=liveBook.liveness();
  let block=null;
@@ -212,19 +217,25 @@ export function enrichSnapshotForOwner(shared,{liveBook,minuteStep,now=Date.now,
  else if(obs.suppressed)block=obs.reason;
  else if(obs.observedAtMs==null||now()-obs.observedAtMs>P.obsMaxAgeMs)block='OBSERVATION_STALE';
  else if(obs.lastRefreshAgeMs==null||obs.lastRefreshAgeMs>P.bookMaxAgeMs)block='BOOK_REFRESH_STALE';
- const at=id=>{if(block)return {available:false,reason:block};
-  const x=obs.levels.find(v=>v.id===id);if(!x)return null;const w=wall.forId(id,{price:x.price,side:x.side});
+ // 18D: the cached observation must be for the EXACT current price of the line / zone level (fixed 0.25 tick).
+ const onTick=p=>Number.isFinite(p)&&Math.abs(p/0.25-Math.round(p/0.25))<1e-9;
+ const at=(id,curPrice)=>{if(block)return {available:false,reason:block};
+  if(!onTick(curPrice))return {available:false,reason:'OFF_TICK_PRICE'};
+  const x=obs.levels.find(v=>v.id===id);if(!x)return null;
+  if(x.price!==curPrice)return {available:false,reason:'PRICE_CHANGED_SINCE_OBSERVATION',observedPrice:x.price};
+  if(x.qty==null)return {available:false,reason:'NOT_OBSERVED',observation:x.observation};
+  const w=walls?wall.forId(id,{price:curPrice,side:x.side}):null;
   return {available:true,qty:x.qty,orders:x.orders,side:x.side,observation:x.observation,huge:x.huge,where:x.where,
-   wall:w?.status??WALL.UNKNOWN,wallSinceMinuteT:w?.statusAtT??null,peakQty:w?.peakQty??null,tradedAfterPeak:w?.tradedAfterPeak??null,
+   wall:walls?(w?.status??WALL.UNKNOWN):WALL.UNKNOWN,wallReason:walls?null:'WALLS_DISABLED_TAPE_COMPLETENESS_NOT_PROVEN',wallSinceMinuteT:w?.statusAtT??null,peakQty:w?.peakQty??null,tradedAfterPeak:w?.tradedAfterPeak??null,
    label:x.label,quality:x.quality,lastRefreshAgeMs:x.lastRefreshAgeMs,ambiguousOverlapOrders:x.ambiguousOverlapOrders,generation:x.generation,
    bookObservedAtMs:x.bookObservedAtMs??obs.observedAtMs,stepMinuteClose:obs.minuteClose,verified:false,descriptiveOnly:true}};
- for(const l of s.lines||[]){const r=at(`LINE:${l.id}`);if(r)l.restingSize=r}
- for(const z of s.zoneFeed?.zones||[])for(const k of ['TOP','MIDLINE','BOTTOM']){const L=z.levels?.[k];if(!L)continue;const r=at(`ZONE:${z.zoneId}:${k}`);if(r)L.restingSize=r}
- const iz=s.zoneFeed?.inZone;if(iz&&Array.isArray(iz.levels))for(const l of iz.levels){const r=l.id?at(`LINE:${l.id}`):null;if(r)l.restingSize=r}
- s.orderBook={...liveBook.status(),access:'OWNER',suppressed:!!block,reason:block,hugeRule:block?null:obs.hugeRule??null,midpoint:block?null:obs.midpoint??null,
+ for(const l of s.lines||[]){const r=at(`LINE:${l.id}`,l.price);if(r)l.restingSize=r}
+ for(const z of s.zoneFeed?.zones||[])for(const k of ['TOP','MIDLINE','BOTTOM']){const L=z.levels?.[k];if(!L)continue;const r=at(`ZONE:${z.zoneId}:${k}`,L.price);if(r)L.restingSize=r}
+ const iz=s.zoneFeed?.inZone;if(iz&&Array.isArray(iz.levels))for(const l of iz.levels){const r=l.id?at(`LINE:${l.id}`,l.price):null;if(r)l.restingSize=r}
+ s.orderBook={...liveBook.status(),access:'OWNER',wallsEnabled:!!walls,suppressed:!!block,reason:block,hugeRule:block?null:obs.hugeRule??null,midpoint:block?null:obs.midpoint??null,
   bookObservedAtMs:obs?.observedAtMs??null,stepMinuteClose:obs?.minuteClose??null,lastRefreshAgeMs:obs?.lastRefreshAgeMs??null,
   ambiguousOverlapOrders:obs?.ambiguousOverlapOrders??null,
-  walls:block?[]:wall.all().filter(w=>w.generation===live.generation&&(w.status!==WALL.RESTING||w.huge)).slice(0,20),
+  walls:block||!walls?[]:wall.all().filter(w=>w.generation===live.generation&&(w.status!==WALL.RESTING||w.huge)).slice(0,20),
   rule:'Plan B MIXED_ESTIMATE, EMPIRICALLY_RECONCILED_UNVERIFIED at best, never VERIFIED; HUGE and wall classes are provisional descriptive evidence, not engine votes'};
  return s;
 }
