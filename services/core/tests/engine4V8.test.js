@@ -287,3 +287,12 @@ test("Engine 18 votes fail closed: unknown value = not read, and FAILING / unkno
   assert.equal(b.tough, false); assert.match(b.summary, /Engine 18 not read/);
   assert.equal(readLiquidityContext({ feed: mk("DEFENDED"), zone: Z, price: 7350, moveSide: "SELLERS", now }).tough, true);
 });
+
+test("Engine 22 proposes an alternate count (expectation CANCELLED) = count broken, no next side, volume alone", () => {
+  const submicro = { activeWave: "W2", direction: "DOWN", ownerCountStatus: "CURRENT", transitionState: "PROPOSED_PENDING_OWNER",
+    killRule: { price: 7318 }, hardLimit: { price: 7318 }, levels: [] };
+  const ws = { currentWavelength: { ownerNov29LowerDegree: { schema: "engine22.ownerNov29LowerDegreeResearch.v1", submicro } } };
+  const w = readWaveContext({ engine22WaveStrategy: ws, zone: { low: 7325.25, high: 7364.25, band: 5.85 }, now: Date.now() });
+  assert.equal(w.countHealth, "BROKEN_WAITING_FOR_OWNER"); assert.equal(w.expectedNextSide, null); assert.equal(w.available, false);
+  assert.match(w.summary, /count broken \(engine22 count broken alternate proposed\)/);
+});
