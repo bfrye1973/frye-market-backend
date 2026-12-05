@@ -28,6 +28,7 @@ import {
 import {
   favorablePoints,
   profitLockStop,
+  preTarget1Stop,
   lockedStopLabels,
 } from "../logic/engine9/profitLock.js";
 
@@ -971,12 +972,27 @@ async function manageTrade({
     }
   }
 
+  // Before P1: halfway-to-P1 breakeven (owner rule Dec 5). After P1: 50% profit lock.
+  const officialStop = num(plan?.officialStopPrice);
+  const target1Price =
+    blocks.find((block) => block.blockId === "BLOCK_1")?.targetPrice ?? null;
+  const stopBeforeTarget1 = () =>
+    preTarget1Stop({
+      direction,
+      entryPrice,
+      officialStopPrice: officialStop,
+      target1Price,
+      bestFavorablePoints: bestFavorable,
+    });
+
   if (lockArmed) {
     effectiveStop = profitLockStop({
       direction,
       entryPrice,
       bestFavorablePoints: bestFavorable,
     });
+  } else if (officialStop !== null) {
+    effectiveStop = stopBeforeTarget1();
   }
 
   const actions = [];
@@ -1002,6 +1018,8 @@ async function manageTrade({
           entryPrice,
           bestFavorablePoints: bestFavorable,
         });
+      } else if (officialStop !== null) {
+        effectiveStop = stopBeforeTarget1();
       }
     }
     previousBar = bar;

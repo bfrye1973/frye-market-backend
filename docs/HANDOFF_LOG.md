@@ -610,3 +610,6 @@ Newest at the bottom. One short entry per work session.
 - Measured 100-level overshoot on ES 10m 2020–2026 raw: no different from 25/50/75 levels.
 - Rule 12 (PROVISIONAL, owner judgment): a 100 inside any zone sits ≥ 8 pts inside both edges; widen evenly → shift ≤ 5 → flag. Re-check ~Dec 26 with live trades.
 - Next: round 5 of the picture-bot training (zone above 7557.5–7612); decide whether the picture bot becomes a paid service (owner approved paying if it clearly beats the number bot); owner updates his zones file himself.
+
+## 2026-12-05 — Engine 8 (Claude): halfway-to-P1 breakeven
+- Owner rule (Dec 5): before P1, once price has gone halfway from entry to P1, the stop on all open contracts moves to breakeven (next 1m bar on, never loosens). Case: Dec 4 02:02 LONG 7344.75, P1 7411, high 7395.75, stopped at 7306.75 on Dec 5 (−38 × 3). Off switch: ENGINE9_HALFWAY_BREAKEVEN_DISABLED=1. Watchdog's MOVE STOP alert (#623/#439) should fire at this point too.

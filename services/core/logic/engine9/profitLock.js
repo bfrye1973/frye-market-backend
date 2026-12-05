@@ -39,3 +39,35 @@ export function lockedStopLabels(effectiveStop, entryPrice, lockArmed) {
   return stopLabels(effectiveStop, entryPrice);
 }
 
+
+// Owner rule (Dec 5, 2026): before P1, once price has gone at least HALFWAY from the
+// entry to P1 (Target 1), the stop on ALL open contracts moves to breakeven. Same timing
+// as the profit lock: a closed 1m bar's extreme moves the stop from the NEXT bar on.
+// Never loosens a stop. Case: Dec 4 02:02 LONG 7344.75, P1 ~7411, high 7395.75, then
+// stopped at 7306.75 on Dec 5 (-38 x 3) instead of breakeven.
+// Off switch (no deploy needed): ENGINE9_HALFWAY_BREAKEVEN_DISABLED=1.
+export const HALFWAY_BREAKEVEN_FRACTION = 0.5;
+
+export function halfwayBreakevenEnabled(env = process.env) {
+  return String(env.ENGINE9_HALFWAY_BREAKEVEN_DISABLED || "") !== "1";
+}
+
+export function halfwayBreakevenReached({ entryPrice, target1Price, bestFavorablePoints }) {
+  const entry = Number(entryPrice);
+  const t1 = Number(target1Price);
+  if (!Number.isFinite(entry) || !Number.isFinite(t1)) return false;
+  const distance = Math.abs(t1 - entry);
+  if (!(distance > 0)) return false;
+  return (Number(bestFavorablePoints) || 0) >= distance * HALFWAY_BREAKEVEN_FRACTION;
+}
+
+// The stop before P1: breakeven once halfway was reached, else the official stop.
+// Breakeven is only used when it is tighter than the official stop.
+export function preTarget1Stop({ direction, entryPrice, officialStopPrice, target1Price, bestFavorablePoints, env = process.env }) {
+  const official = Number(officialStopPrice);
+  if (!halfwayBreakevenEnabled(env)) return official;
+  if (!halfwayBreakevenReached({ entryPrice, target1Price, bestFavorablePoints })) return official;
+  const entry = Number(entryPrice);
+  const tighter = direction === "SHORT" ? entry < official : entry > official;
+  return tighter ? entry : official;
+}
