@@ -64,4 +64,5 @@ export const ENGINE1_RULES = Object.freeze({
   // trade is active (whole file frozen); parser + locked-rule checks before, owner note after.
   zoneFileEditAllowed: true,
   zoneFileFrozenDuringActiveTrade: true,
+  noEditZonePriceIsIn: true, // owner Dec 5 14:55 AZ, for now: zone + approach buffer is locked while price is in it
 });
