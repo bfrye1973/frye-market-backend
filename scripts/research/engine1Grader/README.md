@@ -53,3 +53,62 @@ Engines 3 and 4 record and show it only. Nothing gates on it without the owner's
 - `midlineChangeNotice()` is the record that notifies Engines 3 and 4.
 
 Tests use synthetic fixtures only: `node --test scripts/research/engine1Grader/midlineError.test.js`.
+
+## Walk-forward replay test (`replay.core.js`, `runReplay.mjs`; owner approved Dec 5 2026 09:02 AZ)
+```
+node scripts/research/engine1Grader/runReplay.mjs --bars1h /path/es_v2adj_1h.json \
+  --bars10m /path/ES_10m_2020_to_2026-12-04.csv --from 2021-01 --to 2026-11 --out /path/outside/repo \
+  [--seed 20261205] [--stop-pct-width 0.2] [--stop-pct-price 0.0025]
+```
+- **Survey time T** = first 10m bar of the first CME session of each month. `surveyAsOf` (all owner-locked rules, three
+  windows, look-left on the same 1h bars) reads only 1h bars closed by T. Zones = proposals overlapping price ± 150.
+- **Prices:** the 1h/10m series are back-adjusted (Engine 11 history v2). The survey runs on the series shifted by
+  −`adjustment(T)` (= the traded contract's own prices at T, so round-100 rules see real prices); zones are shifted
+  back for the 10m measurement. A constant shift known at T: no lookahead.
+- **Visit** (10m closes, approach buffer max(15% width, 2)): armed by a close outside zone + buffer; starts when a bar
+  touches the zone. `HELD` = close back beyond the near edge + buffer; `BROKE` = two consecutive closes beyond the
+  far edge after a fight; `PASS_THROUGH` = the same with no fight (NO_FIGHT); `IN_PROGRESS` at month end.
+- **Measures:** reaction at +10/+30/+60 min from the near edge in the bounce direction; MFE/MAE touch → exit;
+  whole-zone midline error (`fightPriceZone`, 10m only: **no 5m bars exist**, so the Engine 4 5m measure is absent),
+  relVol baseline = the 20 CME sessions before the visit's session.
+- **Zone to zone:** target = next zone's near edge in the bounce direction; stop = far edge + 20% of width, and far edge
+  + 0.25% of price; a bar hitting both = stop; cap 10 sessions (UNRESOLVED). Reported from HELD visits (conditioned on
+  an outcome known only at exit) and from every visit.
+- **Control:** 10 random copies per real zone per month (fixed seed), same width, same midline position, same
+  zone-to-zone target distance, placed in the same ± 150 window ≥ 20 pts from every real zone. Same measurement.
+- **Breakdowns:** type, tier, width, look-left score, round 100 inside (traded prices), year, approach side; midline
+  alternatives (Surveyor midline vs geometric centre vs pure-volume POC, recent 20 sessions and ~6 months).
+- Outputs (outside the repo): `replay_summary.json`, `replay_visits.json`, `replay_headline.txt`. Descriptive counts,
+  buckets < 30 visits flagged `small`. Tests: `node --test scripts/research/engine1Grader/replay.test.js`.
+
+**v1 reading (Sentinel review of #609):** no difference was detected on measures with a strong geometric baseline. A pure
+random walk gives ~86% HELD with the v1 visit rule, and the v1 whole-zone midline error mostly measures how deep price got
+into the zone. v1 does not show that the zones have no edge; use v2.
+
+## Replay v2 (`replay2.core.js`, `runReplayV2.mjs`; Sentinel review of #609)
+```
+node scripts/research/engine1Grader/runReplayV2.mjs --bars1h /path/es_v2adj_1h.json \
+  --bars10m /path/ES_10m_2020_to_2026-12-04.csv --from 2021-01 --to 2026-11 --out /path/outside/repo \
+  [--held-move 0.5] [--walk-draws 10] [--random-draws 10] [--bootstrap 1000] [--seed 20261205]
+```
+- **Adjustment check first:** every 1h open/close must equal the 10m open at the same start and the 10m close 50 min
+  later, per source contract; any mismatch = exit 3.
+- **Visits:** first touch per zone per approach; re-arm only after a close ≥ 1 zone width beyond an edge. Visits per
+  zone-day reported (the `n` column of that row = zone-days).
+- **Outcome:** HELD = a bar after the touch reaches the near edge + 0.5 × width in the bounce direction before a held
+  break (two consecutive 10m closes beyond the far edge, checked first on the same bar) = BROKE; neither by month end =
+  UNRESOLVED.
+- **Midline-first entry (owner method, Engine 3 rule):** the first 10m close inside mid ± 15% of width that holds (within
+  0.5 pt of the midline or on the defender's side) and whose next close holds. The defense is known only at that next
+  close, so **entry = the close of the confirming bar**. From entry: reactions +30/+60/+120 min, MFE/MAE over 120 min,
+  zone to zone (next zone's near edge vs far edge + 20% of width, and + 0.25% of price; same-bar = stop; 10-session cap).
+  Not conditioned on the outcome.
+- **Midline error** (whole-zone, 10m only) only on visits that reached the band; Surveyor midline vs centre vs volume POC.
+- **Three sets:** REAL zones; RANDOM levels (10 copies per zone: same width and midline position, same |distance from
+  price at T| bucket 0–50/50–100/100–150/150+, the candidate with the closest 6-month local volume among 40, midline ≥ half
+  a width from every real midline, i.e. outside every real zone; an edge-to-edge rule cannot fit between real zones and
+  pushed the control away from price); WALK (the real zones on the month's own 10m bars shuffled: matched volatility, no
+  structure; 10 paths per month).
+- **95% intervals:** month bootstrap (1000 resamples of the 71 months, ratio of sums) on real − random and real − walk.
+- Outputs (outside the repo): `replay2_summary.json`, `replay2_visits.json`, `replay2_headline.txt`.
+  Tests: `node --test scripts/research/engine1Grader/replay2.test.js`.
