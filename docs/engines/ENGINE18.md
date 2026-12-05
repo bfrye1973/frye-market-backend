@@ -198,3 +198,8 @@ Never use green for Engine 18 liquidity.
 - API `GET /api/v1/engine18/zone-history` (index) and `?zoneId=|stableId=&from=&to=&limit=` → records + `profile5d` (last record of each of the last 5 CME sessions, bins summed).
 - Stable IDs: `stableId` from Engine 1's registry `services/core/data/engine1-zone-registry.json` (Engine 1 owns it; read tolerantly: `zones[{stableId, zoneId?, low, high}]`) when present.
 - Owner approved one bounded read-only Rithmic history test (depth of minute history). Not run yet.
+
+## Free structural levels in the confluence scorecard (owner GO Dec 4)
+- `engine18Structural.js` (main): ROUND_100 / ROUND_50 (±120 pts), PRIOR_SETTLE (proxy: close of the 13:59 AZ 1m bar), PRIOR_HIGH / PRIOR_LOW, ON_HIGH / ON_LOW (session start → 07:30 AZ; developing before), WEEK_OPEN / MONTH_OPEN (1h bars), session VWAP. Polygon front-month bars, completed only. Refresh 1m every 5 min, 1h every 30 min. Off: `ENGINE18_STRUCTURAL_LEVELS_ENABLED=NO`.
+- One source type STRUCTURAL in clusters (several kinds at one price never inflate); buckets: with round 00 / prior-day / overnight / VWAP / week-month open.
+- Not yet: CME ES options OI by strike (free Daily Bulletin PDFs, sections 47/48 — needs a parser); FlashAlpha ES levels are Growth tier ($299) — free tier can only test SPX levels via the basis.

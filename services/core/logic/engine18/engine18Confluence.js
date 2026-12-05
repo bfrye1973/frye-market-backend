@@ -19,6 +19,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {pushoverConfig,PUSH_MAX_AGE_MS} from './engine18ZoneRead.js';
+import {makeStructuralInputs} from './engine18Structural.js';
 const DATA_DIR=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../data');
 
 export const CONFLUENCE_SCHEMA='engine18.confluence.v1';
@@ -58,8 +59,18 @@ export function fibPoints(fibs){
 }
 
 // All points known at this minute.
-export function pointsFor(rec,{zones=[],fibs=null,cfg=CONF_CFG}={}){
+// Free structural levels (Dec 4): one source type STRUCTURAL; same price (+/-0.25) merges into one point with all kinds.
+export function structuralPoints(st){
  const pts=[];
+ for(const l of Array.isArray(st?.levels)?st.levels:[]){if(!Number.isFinite(l.price))continue;
+  const same=pts.find(p=>Math.abs(p.price-l.price)<=0.25);
+  if(same){same.kinds.push(l.kind);same.label+=' + '+l.kind;continue}
+  pts.push({type:'STRUCTURAL',price:l.price,label:`${l.kind} ${l.price}`,ref:l.kind,kinds:[l.kind]})}
+ return pts;
+}
+export function pointsFor(rec,{zones=[],fibs=null,structural=null,cfg=CONF_CFG}={}){
+ const pts=[];
+ pts.push(...structuralPoints(structural));
  for(const l of rec.lines||[])if((l.strength??0)>=cfg.minLineStrength&&l.vote!=='BROKEN')
   pts.push({type:'E18_LINE',price:l.price,label:`${l.side} ${l.price}`,ref:l.id,side:l.side});
  for(const w of rec.watched||[])if(Number.isFinite(w.price))pts.push({type:'E22_LEVEL',price:w.price,label:`E22 watched ${w.id}${w.source?` (${w.source})`:''} ${w.price}${w.side?` ${w.side}`:''}`,ref:w.id});
@@ -93,7 +104,7 @@ export function findClusters(pts,cfg=CONF_CFG){
 export function createConfluenceTracker({cfg=CONF_CFG}={}){
  const open=new Map(); // id -> cluster
  const finals=[];
- function onRecord(rec,{zones=[],fibs=null}={}){
+ function onRecord(rec,{zones=[],fibs=null,structural=null}={}){
   const out=[];const t=rec.t;const px=rec.price;if(!Number.isSafeInteger(t)||!Number.isFinite(px))return out;
   // 1) score open clusters with this minute's close (formed earlier only)
   for(const c of [...open.values()]){
@@ -117,14 +128,15 @@ export function createConfluenceTracker({cfg=CONF_CFG}={}){
    if(t-c.reachedT>=cfg.expireUnresolvedS)finish(c,'UNRESOLVED',t,px,out);
   }
   // 2) new clusters at this minute
-  for(const k of findClusters(pointsFor(rec,{zones,fibs,cfg}),cfg)){
+  for(const k of findClusters(pointsFor(rec,{zones,fibs,structural,cfg}),cfg)){
    const center=r2((k.lo+k.hi)/2);
    if([...open.values()].some(c=>Math.abs(c.center-center)<=cfg.sameClusterPts))continue;
    if(px>=k.lo-cfg.reachPts&&px<=k.hi+cfg.reachPts)continue; // already at it: no clean "before" snapshot
    const c={id:`E18C:${center}:${t}`,formedT:t,formedTime:rec.time??null,formedPrice:px,lo:k.lo,hi:k.hi,center,
     approach:px>k.hi?'FROM_ABOVE':'FROM_BELOW',expected:px>k.hi?'SUPPORT':'RESISTANCE',
     types:k.types.sort(),typeCount:k.types.length,hasFib:k.types.includes('E22_FIB'),hasOwnerZone:k.types.includes('OWNER_ZONE'),
-    members:k.members.map(m=>({type:m.type,price:m.price,label:m.label,...(m.context?{context:m.context}:{})})),
+    members:k.members.map(m=>({type:m.type,price:m.price,label:m.label,...(m.context?{context:m.context}:{}),...(m.kinds?{kinds:m.kinds}:{})})),
+    structuralKinds:[...new Set(k.members.flatMap(m=>m.kinds||[]))],
     waveContext:k.members.filter(m=>m.context).flatMap(m=>m.context),alertable:k.types.length>=cfg.alertMinTypes&&k.types.includes('OWNER_ZONE'),approachT:null,
     fibsAsOf:fibs?.asOf??null,reachedT:null,reachPrice:null,mae:0,mfe:0,throughRun:0};
    open.set(c.id,c);out.push(ev('FORMED',c,t,px));
@@ -153,6 +165,10 @@ export function summarize(finals){
   add('ALL',f);add(`${Math.min(f.typeCount,5)}${f.typeCount>=5?'+':''} source types`,f);
   add(f.hasFib?'with E22 fib':'no E22 fib',f);add(f.hasOwnerZone?'with owner zone':'no owner zone',f);
   if(f.hasFib&&f.hasOwnerZone&&f.types.includes('E18_LINE'))add('fib + owner zone + E18 line',f);
+  const sk=f.structuralKinds||[];if(f.types.includes('STRUCTURAL'))add('with structural level',f);
+  if(sk.includes('ROUND_100'))add('with round 00',f);if(sk.some(k=>k.startsWith('PRIOR_')))add('with prior-day level',f);
+  if(sk.some(k=>k.startsWith('ON_')))add('with overnight high/low',f);if(sk.includes('VWAP'))add('with VWAP',f);
+  if(sk.includes('WEEK_OPEN')||sk.includes('MONTH_OPEN'))add('with week/month open',f);
  }
  const med=a=>a.length?r2([...a].sort((x,y)=>x-y)[Math.floor(a.length/2)]):null;
  return [...buckets.values()].map(b=>{const dec=b.held+b.broke;return {bucket:b.bucket,formed:b.formed,reached:b.reached,held:b.held,broke:b.broke,unresolved:b.unresolved,
@@ -177,29 +193,30 @@ export function confluenceApi(events,{ownerCases=readOwnerCases()}={}){
  const tr=createConfluenceTracker();tr.restore(events);
  const finals=tr.finals();
  return {schema:CONFLUENCE_SCHEMA,open:tr.open(),recentResolved:finals.slice(-20),summary:summarize(finals),ownerCases,
-  rules:{alert:'phone: APPROACHING (within 5 pts) and REACHED, once each, clusters with >= 4 types incl. an owner SMZ zone; live only',cluster:'>= 3 source types (E18 line strength>=2, E22 watched level, E22 live fib, owner SMZ zone edge/mid, profile POC/VAH/VAL) within 8 pts, frozen when first formed',
+  rules:{structural:'STRUCTURAL = one source type for round 00/50, prior-day settle proxy/high/low, overnight high/low, week/month open, session VWAP (Polygon ESZ6 bars, completed only)',alert:'phone: APPROACHING (within 5 pts) and REACHED, once each, clusters with >= 4 types incl. an owner SMZ zone; live only',cluster:'>= 3 source types (E18 line strength>=2, E22 watched level, E22 live fib, owner SMZ zone edge/mid, profile POC/VAH/VAL) within 8 pts, frozen when first formed',
    reached:'1m close within the band +/- 1 pt',held:'>= 10 pts back on the approach side after reaching',broke:'5 straight 1m closes >= 2 pts through, or one >= 10 pts through',
    note:'1m closes only (no wicks). Counts are descriptive, not probabilities. Confirmation only; never a buy/sell instruction.'}};
 }
 
 // ---------- live inputs ----------
-export function makeInputs({env=process.env,fetchImpl=globalThis.fetch,dataDir=DATA_DIR,now=()=>Date.now(),log=console.log}={}){
+export function makeInputs({env=process.env,fetchImpl=globalThis.fetch,dataDir=DATA_DIR,now=()=>Date.now(),log=console.log,fetchBars=null}={}){
+ const st=fetchBars?makeStructuralInputs({fetchBars,now,log}):null;
  let fibs=null,fibsAt=0,zones=[],zonesAt=0;
  const zonesFile=env.ENGINE18_SMZ_ZONES_FILE||path.join(dataDir,'es-smz-manual-zones.txt');
  const localFibs=path.join(dataDir,'engine22-live-fibs.json');
- async function get(){
-  const n=now();
+ async function get(price=null){
+  const n=now();let structural=null;if(st&&env.ENGINE18_STRUCTURAL_LEVELS_ENABLED!=='NO'){try{structural=await st.get(price)}catch{}}
   if(n-zonesAt>5*60e3){zonesAt=n;try{zones=parseSmzZones(fs.readFileSync(zonesFile,'utf8'))}catch(e){log('[engine18-confluence] zones read failed: '+String(e?.message||e).slice(0,120))}}
   if(n-fibsAt>5*60e3){fibsAt=n;
    try{const r=await fetchImpl(env.ENGINE22_LIVE_FIBS_URL||LIVE_FIBS_URL,{headers:{accept:'application/json'}});if(!r.ok)throw Error('HTTP '+r.status);fibs=await r.json()}
    catch(e){try{fibs=JSON.parse(fs.readFileSync(localFibs,'utf8'))}catch{}}}
-  return {zones,fibs};
+  return {zones,fibs,structural};
  }
  return {get};
 }
 
 // ---------- phone: one alert per stage per cluster (APPROACHING, REACHED), clusters with >= 4 types incl. an owner zone ----------
-const short={E18_LINE:'E18',E22_FIB:'fib',E22_LEVEL:'E22 lvl',OWNER_ZONE:'zone',PROFILE:'profile'};
+const short={E18_LINE:'E18',E22_FIB:'fib',E22_LEVEL:'E22 lvl',OWNER_ZONE:'zone',PROFILE:'profile',STRUCTURAL:'lvl'};
 export function confluenceMessage(e){
  const c=e.cluster;const t=new Date((e.t-7*3600)*1000).toISOString().slice(11,16);
  const what=e.kind==='APPROACHING'?'approaching':'reached';
