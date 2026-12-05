@@ -17,7 +17,7 @@ node scripts/research/engine1Surveyor/runSurveyor.mjs --bars /path/es_1h.json --
   [--zone-history https://frye-market-backend-1.onrender.com/api/v1/engine18/zone-history] --out /path/outside/repo
 ```
 - `--range LO-HI` surveys a fixed price range instead of ±150 around price (the profile is normalized inside it).
-- `--zone-history` (optional, fails soft with a warning): Engine 18 zone history (index + `?zoneId=`, a folder of
+- `--zone-history` (optional, fails soft with a warning; records after the survey time `--asof` are dropped): Engine 18 zone history (index + `?zoneId=`, a folder of
   per-zone JSON files, or one file). Attached per owner zone as evidence only (in-zone POC, buyPct, level votes,
   candle turns); it starts Dec 4 2026 10:30 AZ and never drives a proposal.
 - `--from` date-only = **00:00 UTC** by default (= 17:00 AZ the day before). `--from-tz AZ` = 00:00 Arizona,
@@ -88,13 +88,15 @@ Every step is logged in `geometry[]` and the owner note. Together the rules forc
   action, edge gap impossible after tighten + shift). The stronger zone = found by more windows, then TIME > REJECTION >
   DEPARTURE, then strength. Zones are placed strongest first; each new zone must fit between placed neighbours.
 - **Tier (label only):** MAJOR = TIME node on the medium/all profile and look-left score ≥ `majorMinLookLeftScore` (8);
-  otherwise MINOR (`tierReason`, `inBigPictureAirPocket`). `bigPictureAirPockets` = ≥ 40-pt runs of all/medium
+  otherwise MINOR (`tierReason`, `inBigPictureAirPocket`). Without `--left` no look-left score exists, so MAJOR is never
+  granted: tier `UNSCORED` with reason "no look-left input". `bigPictureAirPockets` = ≥ 40-pt runs of all/medium
   profile volume < 0.30 of the in-range peak. Air-pocket / missing-zone labels between zones use the recent profile.
 - **Shift before merge:** after tightening, both facing zones slide apart (width kept, midline fixed and inside the
   zone, zone centre ≤ `maxShiftPts` 10 off the midline, never into a neighbour's 40-pt room). Logged as `SHIFT`.
 - **Width:** min 35, max `maxZoneWidthPts` 40; a MAJOR zone may keep volume edges up to `majorMaxWidthPts` 50
   (logged `WIDE_MAJOR`).
-- **Round numbers:** `WATCH` = a 100 that cannot sit in a zone without breaking the geometry (extension rejected, or it
+- **Round numbers:** an extension is rejected if it breaks the 40-pt gap **or the width limit** (40, MAJOR 50).
+  `WATCH` = a 100 that cannot sit in a zone without breaking the geometry (extension rejected, or it
   is in a room < 35 + 2 × 40 between two zones).
 - **Answer key (golden test):** `answerKey.owner-2026-12-04.json` = the owner's current chart zones (owner-drawn levels,
   no market data). The runner reports `answerScore` (`scoreAgainstOwner`: midline within 10 pts + overlap). **Every

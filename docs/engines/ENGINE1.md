@@ -22,7 +22,7 @@ The old Engine 1 / SMZ code (`services/core/logic/engine1/`, `services/core/logi
    - **Zone width (top line to bottom line): minimum 35 pts.** Preferred up to ~40 where the volume edges support it (owner may raise the minimum to 40 after testing; Grader compares 35 vs 40 on hit rate, stop-outs and +10/+30/+60 results once history is rebuilt).
    - **Edge to edge (top of one zone → bottom of the next): minimum 40 pts** — the open room the zone-to-zone trade earns in.
    - Together these put midlines ≥ ~75 pts apart (owner average ~81).
-   - When a pair fails the 40-pt gap: tighten edges toward each zone's volume peak first (never below 35 wide); if it still fails, merge and keep the stronger zone.
+   - When a pair fails the 40-pt gap: (1) tighten edges toward each zone's volume peak (never below 35 wide); (2) shift the zones apart, midlines fixed (item 9); (3) merge and keep the stronger zone only as the last step, when tightening and shifting cannot reach 40.
    - Wider zones are preferred over thinner ones because they give Engines 3 and 4 room to read price action at the midline and edges (owner, Dec 4).
 9. **Zone decisions (owner, Dec 4 22:12–22:19 AZ):**
    - **Three windows:** candidates come from a recent window (~last 20 CME sessions), a medium window (~6 months) and all history — TIME nodes, REJECTION clusters and departure bases (tight 1–5 bar base, then a move away ≥ 3× the base height). Union them; within 10 pts = the same level. A zone exists if ANY window shows a real node that meets the owner rules. Edges come from the recent window's volume drop-off (medium if the recent window has no data there).

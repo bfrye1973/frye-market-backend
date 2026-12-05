@@ -112,7 +112,7 @@ async function loadZoneHistory(src) {
     const d = JSON.parse(fs.readFileSync(src, "utf8"));
     docs.push(...(Array.isArray(d) ? d : d.records ? [d] : Object.values(d)));
   }
-  return docs.map(summarizeZoneHistory).filter(Boolean);
+  return docs.map((d) => summarizeZoneHistory(d, toSec * 1000)).filter(Boolean); // cut at the survey time
 }
 let zoneHistory = null;
 if (a["zone-history"]) {

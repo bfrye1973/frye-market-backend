@@ -393,7 +393,7 @@ test("Geometry c: midline-spacing labels still reported after geometry", () => {
 });
 
 test("Round numbers d: a 100-level within 10 pts extends the nearest edge, re-checked against the 40-pt gap", () => {
-  const zs = [Z(1206, 1245, 1225), Z(1105, 1140, 1120)];
+  const zs = [Z(1206, 1240, 1222), Z(1105, 1140, 1120)]; // 34 wide -> 40 after the extension (within the limit)
   applyRoundExtensions(zs);
   assert.equal(zs[0].low, 1200); // 1200 is 6 below 1206 and 60 above the next zone
   assert.equal(zs[0].geometry[0].step, "ROUND_EXTEND");
@@ -509,7 +509,15 @@ test("Multi-window: recent 20 sessions / ~6 months / all; union within 10 pts; a
   const z1000 = mw.zones.find((z) => Math.abs(z.mid - 1000) <= 10);
   assert.ok(z1150 && z1000, JSON.stringify(mw.zones.map((z) => [z.mid, z.windows])));
   assert.ok(z1150.windows.includes("recent"));
-  assert.equal(z1000.tier, "MAJOR"); // all-history node (no look-left input -> node rule only)
+  // No look-left input -> MAJOR is never granted (Sentinel #602).
+  assert.equal(z1000.tier, "UNSCORED");
+  assert.match(z1000.tierReason, /no look-left input/);
+  // With look-left input (two episodes months apart at 1000) the all-history node becomes MAJOR.
+  const left = [...old, ...rotate(0, 12, 1000).map((b, k) => ({ ...b, time: T0 + 120 * D + k * H }))].map((b) => ({ ...b, tfSec: H }));
+  const mwL = multiWindowZones(B, asOf, { low: 900, high: 1250 }, { ...C, majorMinLookLeftScore: 1 }, left, null);
+  const z1000L = mwL.zones.find((z) => Math.abs(z.mid - 1000) <= 10);
+  assert.equal(z1000L.tier, "MAJOR", z1000L.tierReason);
+  assert.equal(mwL.zones.find((z) => Math.abs(z.mid - 1150) <= 10).tier, "MINOR");
   assert.ok(z1150.evidence.edgesFrom.startsWith("recent"));
   const u = unionLevels([{ window: "all", type: "TIME", mid: 1005 }, { window: "recent", type: "REJECTION", mid: 1000 }, { window: "medium", type: "TIME", mid: 1030 }]);
   assert.equal(u.length, 2);
@@ -535,4 +543,36 @@ test("Big-picture air pockets: >= 40 pts of profile volume below 0.30 of the pea
   const P = buildProfile(B);
   const a = bigPictureAirPockets(P, { low: 950, high: 1200 }, "all");
   assert.ok(a.some((x) => x.low > 1005 && x.high < 1145 && x.high - x.low >= 40), JSON.stringify(a));
+});
+
+test("Round numbers: an extension that would break the width limit is rejected -> WATCH line", () => {
+  // 1105-1145 is already 40 wide; 1100 is 5 below its low edge -> 45 wide > 40 -> rejected.
+  const zs = [Z(1105, 1145, 1125), Z(1000, 1035, 1017)];
+  applyRoundExtensions(zs);
+  assert.equal(zs[0].low, 1105);
+  const rej = zs[0].geometry.find((g) => g.step === "ROUND_EXTEND_REJECTED");
+  assert.match(rej.reason, /45 wide \(> 40\)/);
+  const lv = roundNumberLevels(zs, { low: 1050, high: 1150 }).find((x) => x.level === 1100);
+  assert.equal(lv.status, "WATCH");
+  // A MAJOR zone may extend up to 50.
+  const maj = [Z(1105, 1145, 1125, { tier: "MAJOR" }), Z(1000, 1035, 1017)];
+  applyRoundExtensions(maj);
+  assert.equal(maj[0].low, 1100);
+});
+
+test("Engine 18 zone history is cut at the survey time (no records after --asof)", () => {
+  const doc = { zoneId: "NEG_100_140", records: [
+    { t: 1000, sessionDate: "2026-12-04", profile: { poc: 118, buyPct: 55 }, turns: [{}], levels: { TOP: { vote: "DEFENDED" } } },
+    { t: 2000, sessionDate: "2026-12-05", profile: { poc: 131, buyPct: 70 }, turns: [{}, {}], levels: { TOP: { vote: "BROKEN" } } },
+  ], profile5d: { poc: 131 } };
+  const cut = summarizeZoneHistory(doc, 1500);
+  assert.equal(cut.records, 1);
+  assert.equal(cut.inZonePoc, 118);
+  assert.equal(cut.buyPct, 55);
+  assert.equal(cut.candleTurns, 1);
+  assert.deepEqual(cut.votes, { TOP: "DEFENDED" });
+  assert.equal(cut.droppedAfterAsOf, 1);
+  assert.equal(cut.profile5dPoc, null);
+  assert.equal(summarizeZoneHistory(doc, 500), null);
+  assert.equal(summarizeZoneHistory(doc).records, 2);
 });

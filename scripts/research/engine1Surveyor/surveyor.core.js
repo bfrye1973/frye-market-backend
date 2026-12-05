@@ -355,6 +355,13 @@ export function applyRoundExtensions(zones, cfg = SURVEYOR_CONFIG) {
         logGeo(c.z, "ROUND_EXTEND_REJECTED", { edge: c.edge, level: L, reason: `would leave ${+gapAfter.toFixed(2)} pts to the next zone (< ${cfg.minEdgeGapPts})` });
         continue;
       }
+      // Width re-check (Sentinel #602): the extended zone must stay within the width limit.
+      const cap = maxWidthFor(c.z, cfg);
+      const widthAfter = c.edge === "low" ? c.z.high - L : L - c.z.low;
+      if (cap && widthAfter > cap + 1e-9) {
+        logGeo(c.z, "ROUND_EXTEND_REJECTED", { edge: c.edge, level: L, reason: `would make the zone ${+widthAfter.toFixed(2)} wide (> ${cap}${c.z.tier === "MAJOR" ? ", MAJOR cap" : ""})` });
+        continue;
+      }
       logGeo(c.z, "ROUND_EXTEND", { edge: c.edge, from: c.z[c.edge], to: L });
       c.z[c.edge] = L;
       break;
@@ -365,6 +372,8 @@ export function applyRoundExtensions(zones, cfg = SURVEYOR_CONFIG) {
 
 // Width: preferred maximum (owner: "up to ~40 where the volume edges support it"). A wider zone is
 // trimmed to maxZoneWidthPts centred on its midline, kept inside the original edges.
+export const maxWidthFor = (z, cfg = SURVEYOR_CONFIG) => (z.tier === "MAJOR" && cfg.majorMaxWidthPts ? Math.max(cfg.majorMaxWidthPts, cfg.maxZoneWidthPts || 0) : cfg.maxZoneWidthPts);
+
 // A MAJOR zone may keep its volume edges up to majorMaxWidthPts (logged as WIDE_MAJOR).
 export function trimToPreferredWidth(z, cfg = SURVEYOR_CONFIG) {
   if (!cfg.maxZoneWidthPts) return z;
@@ -526,7 +535,8 @@ export function roundNumberLevels(zones, scope, cfg = SURVEYOR_CONFIG) {
     const room = above && below ? above.low - below.high : Infinity;
     const noRoom = room < cfg.minZoneWidthPts + 2 * cfg.minEdgeGapPts;
     const watch = rejected || noRoom;
-    const reason = rejected ? "extending the nearest zone to it would break the 40-pt edge gap" : noRoom ? `inside the ${+room.toFixed(2)}-pt room between ${below.low}-${below.high} and ${above.low}-${above.high}: too small for its own zone (needs ${cfg.minZoneWidthPts + 2 * cfg.minEdgeGapPts}) and more than ${cfg.roundEdgeExtendPts} pts from an edge` : undefined;
+    const rejReason = rejected ? zones.flatMap((z) => (z.geometry || []).filter((g) => g.step === "ROUND_EXTEND_REJECTED" && g.level === L).map((g) => g.reason))[0] : null;
+    const reason = rejected ? `extending the nearest zone to it ${rejReason ? rejReason.replace(/^would /, "would ") : "would break the owner geometry"}` : noRoom ? `inside the ${+room.toFixed(2)}-pt room between ${below.low}-${below.high} and ${above.low}-${above.high}: too small for its own zone (needs ${cfg.minZoneWidthPts + 2 * cfg.minEdgeGapPts}) and more than ${cfg.roundEdgeExtendPts} pts from an edge` : undefined;
     out.push({ level: L, status: watch ? "WATCH" : "FLAGGED_ROUND_LEVEL", nearestZone: near ? [near.low, near.high] : null, nearestEdgeDistPts: near ? +dist.toFixed(2) : null, ...(reason ? { reason } : {}) });
   }
   return out;
@@ -666,8 +676,14 @@ export function multiWindowZones(B, asOfSec, range, cfg = SURVEYOR_CONFIG, leftB
     const bigNode = lv.sources.some((s) => s.type === "TIME" && (s.window === "medium" || s.window === "all"));
     let ll = null;
     if (leftBars) { ll = lookLeft(leftBars, z.mid, basis, asOfSec, cfg); z.evidence.recurrence = ll; z.recurrenceMonths = ll.scored.months; z.recurrenceEpisodes = ll.scored.episodes; z.recurrenceSpanMonths = ll.scored.spanMonths; z.recurrenceScore = ll.scored.score; }
-    z.tier = bigNode && (!leftBars || ll.scored.score >= cfg.majorMinLookLeftScore) ? "MAJOR" : "MINOR";
-    z.tierReason = z.tier === "MAJOR" ? `node on the ${lv.sources.filter((s) => s.type === "TIME" && s.window !== "recent").map((s) => s.window).join("+")} profile${leftBars ? ` and look-left score ${ll.scored.score} >= ${cfg.majorMinLookLeftScore}` : ""}` : bigNode ? `big-profile node but look-left score ${ll?.scored.score} < ${cfg.majorMinLookLeftScore}` : `recent-structure ${p.type.toLowerCase()} (${z.windows.join("+")})`;
+    // Without look-left input MAJOR is never granted: tier UNSCORED (Sentinel #602).
+    if (!leftBars) {
+      z.tier = "UNSCORED";
+      z.tierReason = `no look-left input${bigNode ? " (big-profile node present)" : ""}; ${p.type.toLowerCase()} (${z.windows.join("+")})`;
+    } else {
+      z.tier = bigNode && ll.scored.score >= cfg.majorMinLookLeftScore ? "MAJOR" : "MINOR";
+      z.tierReason = z.tier === "MAJOR" ? `node on the ${lv.sources.filter((s) => s.type === "TIME" && s.window !== "recent").map((s) => s.window).join("+")} profile and look-left score ${ll.scored.score} >= ${cfg.majorMinLookLeftScore}` : bigNode ? `big-profile node but look-left score ${ll.scored.score} < ${cfg.majorMinLookLeftScore}` : `recent-structure ${p.type.toLowerCase()} (${z.windows.join("+")})`;
+    }
     return z;
   });
   return { zones, profiles: prof, windows: Object.fromEntries(WINDOW_ORDER.map((w) => [w, W[w].length ? { bars: W[w].length, from: new Date(W[w][0].time * 1000).toISOString(), to: new Date(W[w][W[w].length - 1].time * 1000).toISOString() } : null])) };
@@ -804,7 +820,7 @@ export function surveyAsOf({ bars, asOfSec, fromSec = -Infinity, registry = null
     for (const p of proposals) {
       const inside = bigAir.filter((a) => p.mid >= a.low && p.mid <= a.high).map((a) => a.window);
       p.inBigPictureAirPocket = inside.length ? inside : null;
-      if (p.tier === "MINOR" && inside.length) p.tierReason += `; inside the ${inside.join("/")} big-profile air pocket`;
+      if (p.tier !== "MAJOR" && inside.length) p.tierReason += `; inside the ${inside.join("/")} big-profile air pocket`;
     }
   }
   return { asOf: asOfSec, basis, fromSec, unknownBars: unknown, warnings, barsUsed: B.length, firstBar: B[0].time, lastBar: B[B.length - 1].time, price, scope, proposals, gaps: inScopeGaps, roundNumberLevels: rounds, bigPictureAirPockets: bigAir, windows: mw ? mw.windows : null, missedOwnerZones: missed, notes };
@@ -826,7 +842,7 @@ export function walkForward({ bars, fromSec, toSec, stepSec, registry = null, cf
       let k = live.find((x) => x.type === p.type && Math.abs(x.mid - p.mid) <= cfg.trackMidPts);
       if (!k) {
         seq += 1;
-        k = { proposalId: `E1S-${p.type === "TIME" ? "T" : "R"}-${String(seq).padStart(3, "0")}`, type: p.type, mid: p.mid, firstProposedAt: new Date(t * 1000).toISOString() };
+        k = { proposalId: `E1S-${p.type === "TIME" ? "T" : p.type === "DEPARTURE" ? "D" : "R"}-${String(seq).padStart(3, "0")}`, type: p.type, mid: p.mid, firstProposedAt: new Date(t * 1000).toISOString() };
         live.push(k);
       }
       k.mid = p.mid;
@@ -1013,8 +1029,10 @@ export function lookLeft(leftBars, mid, basis, asOfSec, cfg = SURVEYOR_CONFIG) {
 
 // Engine 18 zone history (evidence only; covers Dec 4 2026 10:30 AZ onward). doc = the per-zone
 // response of GET /api/v1/engine18/zone-history?zoneId=... Returns a compact summary or null.
-export function summarizeZoneHistory(doc) {
-  const recs = Array.isArray(doc?.records) ? doc.records : [];
+// asOfMs: records after the survey time are dropped (no lookahead).
+export function summarizeZoneHistory(doc, asOfMs = Infinity) {
+  const all = Array.isArray(doc?.records) ? doc.records : [];
+  const recs = all.filter((r) => Number.isFinite(r.t) && r.t <= asOfMs);
   if (!recs.length) return null;
   const last = recs[recs.length - 1];
   const withPoc = [...recs].reverse().find((r) => r.profile && r.profile.poc !== null && r.profile.poc !== undefined) || last;
@@ -1035,7 +1053,8 @@ export function summarizeZoneHistory(doc) {
     buyPct: withPoc.profile?.buyPct ?? null,
     votes,
     candleTurns: turns,
-    profile5dPoc: doc.profile5d?.poc ?? null,
+    profile5dPoc: Number.isFinite(asOfMs) ? null : doc.profile5d?.poc ?? null, // rolling 5-day profile has no time stamp: dropped when cut at --asof
+    droppedAfterAsOf: all.length - recs.length,
     note: "Engine 18 live evidence only (from Dec 4 2026 10:30 AZ); not used for proposals",
   };
 }
