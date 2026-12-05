@@ -12,7 +12,8 @@ import {parseOwnerZones} from './engine18LiquidityMap.js';
 import {createLiveRunner,createLiveHttpHandler,loadOwnerZoneText} from './engine18LiveRunner.js';
 import {createOwnerZoneSource} from './engine18OwnerZoneSource.js';
 import {createZoneFinderLive,makeOhlcFetcher} from './engine2ZoneFinderLive.js';
-import {createLiveSession} from './engine18RithmicLiveSession.js';
+import {createLiveSession,isGlobexOpen} from './engine18RithmicLiveSession.js';
+import {runHistoryDepthTest} from './engine18HistoryDepthTest.js';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 // Owner hand-drawn zones: read-only; never written or modified here.
@@ -45,6 +46,7 @@ if(LIVE){
   env:{...process.env,ENGINE18_LIVE_ENDPOINT_ENABLED:'YES'}})};
 }
 const app=http.createServer((req,res)=>{
+ if(live&&req.url==='/engine18/history-depth'&&req.method==='GET'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(live.depthTest||{phase:'NOT_RUN'}));return}
  if(live&&live.handler(req,res))return;
  if(live&&req.url==='/health'&&req.method==='GET'){const h=live.health();
   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
@@ -61,7 +63,15 @@ app.listen(port,host,()=>{
  if(LIVE){
   console.log('ENGINE18_LIVE_WORKER_START readOnly=true trading=false recording=false orderBook=false');
   live.zoneSource.start();setTimeout(()=>live.zoneFinder?.start(),120000).unref?.(); // finder after warm start so the session profile exists
-  if(live.session){live.runner.start();live.session.start().catch(()=>console.log('ENGINE18_LIVE_LOOP_FAILED sanitized'))}
+  // One-time history depth test (owner GO Dec 4): only with ENGINE18_HISTORY_DEPTH_TEST=YES and Globex CLOSED, and it
+  // finishes BEFORE the live session starts, so there is never a second market-data session. Summary only.
+  const startLive=()=>{if(live.session){live.runner.start();live.session.start().catch(()=>console.log('ENGINE18_LIVE_LOOP_FAILED sanitized'))}};
+  if(process.env.ENGINE18_HISTORY_DEPTH_TEST==='YES'&&!isGlobexOpen(Date.now())){
+   live.depthTest={phase:'RUNNING'};console.log('ENGINE18_HISTORY_DEPTH_TEST_START readOnly=true');
+   runHistoryDepthTest({onLog:x=>console.log(x)}).then(r=>{live.depthTest=r;console.log('ENGINE18_HISTORY_DEPTH_TEST_DONE '+JSON.stringify({earliestWithVolume:r.earliestWithVolume,
+     probes:r.probes.map(p=>[p.symbol,p.date,p.bar,p.stopReason,p.bars??0,p.totalVolume??0])}))})
+    .catch(()=>{live.depthTest={phase:'FAILED'};console.log('ENGINE18_HISTORY_DEPTH_TEST_FAILED sanitized')}).finally(startLive);
+  }else startLive();
   // Compact status line every 5 minutes (no market data values beyond price/time).
   const statusLine=()=>{const h=live.health();const s=live.runner.snapshot();
    console.log('ENGINE18_LIVE_STATUS '+JSON.stringify({phase:h.phase,connected:h.connected,subscribed:h.subscribed,trades:h.trades,
