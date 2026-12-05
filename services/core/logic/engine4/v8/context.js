@@ -21,7 +21,8 @@ const pts = (x) => String(Math.round(x * 100) / 100);
 export function readOwnerSubmicroCard({ engine22WaveStrategy = null, zone = null, now = null, bars10m = [] } = {}) {
   const c = readSubmicroCard({ engine22WaveStrategy, now, bars10m });
   if (!c?.read) return null;
-  const broken = Boolean(c.invalidation?.brokenAt);
+  // Count broken: a 10m close beyond the card limit, or Engine 22 itself says the count is broken (expectation CANCELLED).
+  const broken = Boolean(c.invalidation?.brokenAt) || c.expectation?.state === "CANCELLED";
   const correction = c.corrective === true;
   const moveSide = sideOfDir(c.direction);
   const cancelled = c.expectation?.state === "CANCELLED";
@@ -45,7 +46,7 @@ export function readOwnerSubmicroCard({ engine22WaveStrategy = null, zone = null
     phase: correction ? "CORRECTION" : "IMPULSE", wave, moveSide: broken ? null : moveSide, expectedNextSide,
     waveEndNearZone, waveEndPrice, fibNearZone: inZone.map(({ price, label, touched }) => ({ price, label, touched })), killPrice: kill,
     countHealth: broken ? "BROKEN_WAITING_FOR_OWNER" : "LIVE",
-    summary: broken ? `Submicro: count broken on a 10m close beyond ${pts(kill)}, waiting for owner recount (volume read alone)` : `Submicro: ${parts.join(", ")}`,
+    summary: broken ? `Submicro: wave ${wave} count broken (${c.invalidation?.brokenAt ? `10m close beyond ${pts(kill)}` : String(c.expectation?.reason ?? "Engine 22").toLowerCase().replace(/_/g, " ")}), waiting for owner recount (volume read alone)` : `Submicro: ${parts.join(", ")}`,
   };
 }
 
