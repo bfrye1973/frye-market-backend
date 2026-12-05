@@ -60,7 +60,7 @@ function runTickerSession({cfg,gateway,WebSocketImpl,onMessage,onState,shouldSto
    if(!BOOK_SEND_ALLOWLIST.includes(id)){onState({bookError:'TEMPLATE_NOT_ALLOWED'});return false}
    try{ws.send(buf);sent.push(id);return true}catch{finish('SEND_FAILED');return false}};
   const close=why=>{if(closing)return;closing=true;clearInterval(hb);
-   if(book)sendBook(book.stopFrame());
+   if(book){const f=book.stopFrame();if(f)sendBook(f)}
    send(encodeMarketDataRequest({symbol:cfg.symbol,exchange:cfg.exchange,subscribe:false}));send(encodeLogout());
    setTimeout(()=>finish(why),2000)};
   loginT=setTimeout(()=>finish('LOGIN_TIMEOUT'),loginTimeoutMs);
@@ -85,7 +85,7 @@ function runTickerSession({cfg,gateway,WebSocketImpl,onMessage,onState,shouldSto
     hb=setInterval(()=>send(encodeConformanceHeartbeat()),Math.max(1000,Math.min(30000,Math.floor((L.heartbeatSec||10)*650))));
     send(encodeMarketDataRequest({symbol:cfg.symbol,exchange:cfg.exchange,subscribe:true}));lastData=now();return}
    if(m.kind==='SUBSCRIPTION'){onState({subscribed:m.accepted});if(!m.accepted&&!closing)close('SUBSCRIPTION_REJECTED');
-    else if(m.accepted&&book&&!book.__started){book.__started=true;for(const f of book.startFrames())sendBook(f)}return}
+    else if(m.accepted&&book){for(const f of book.startFrames())sendBook(f)}return} // armed only after login + market-data subscription
    if(m.kind==='HEARTBEAT'){if(!m.accepted&&!closing)close('HEARTBEAT_REJECTED');return}
    if(m.kind==='FORCED_LOGOUT')return finish('FORCED_LOGOUT');
    if(m.kind==='LOGOUT'){if(closing)finish('CLOSED');return}
@@ -138,7 +138,6 @@ export function createLiveSession({env=process.env,WebSocketImpl=WebSocket,onMes
     if(!d.ok){health.lastStopReason=d.reason;await sleep(backoffMs[Math.min(fails++,backoffMs.length-1)]);continue}
     gateway=d.gateway;health.gatewayName=r.gatewayName||null}
    setPhase('STREAMING');
-   if(book)book.__started=false;
    const why=await runTickerSession({cfg,gateway,WebSocketImpl,onMessage:feed,
     onState:s=>Object.assign(health,s),shouldStop:()=>stopping,loginTimeoutMs,staleMs,now,book});
    health.connected=false;health.subscribed=false;health.lastStopReason=why;onLog('ENGINE18_LIVE_SESSION_END '+why);

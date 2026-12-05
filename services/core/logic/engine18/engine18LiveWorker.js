@@ -341,7 +341,7 @@ export function createLiveWorker(params={}){
  params={...params};
  // Session volume profile (price-by-volume): exact live trades + approximate warm-start minutes.
  const sp=createSessionProfile(params.sessionProfile||{});let warmLastT=null;
- const builder=createMinuteBuilder({tick:params.tick??0.25,onTrade:tr=>{if(warmLastT!==null&&tr.minute<=warmLastT)return;sp.addTrade(tr)}});
+ const builder=createMinuteBuilder({tick:params.tick??0.25,onTrade:tr=>{if(warmLastT!==null&&tr.minute<=warmLastT)return;sp.addTrade(tr);if(params.onLiveTrade)try{params.onLiveTrade(tr)}catch{}}});
  let core=createLiveCore(params);let ownerZonesInfo=params.ownerZonesInfo||null;
  let lastT=null,dropped=0,errors=0;
  // Minutes must reach the core strictly increasing; a live minute that overlaps the warm-start history

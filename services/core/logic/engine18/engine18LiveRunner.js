@@ -32,12 +32,13 @@ export function loadWatchedLevels({path=fileURLToPath(new URL('../../data/engine
  catch(e){return {levels:[],error:String(e?.message||'unreadable').slice(0,120)}}
 }
 
-export function createLiveRunner({worker=null,workerParams={},now=Date.now,setIntervalImpl=setInterval,clearIntervalImpl=clearInterval,tickMs=1000}={}){
+export function createLiveRunner({worker=null,workerParams={},now=Date.now,setIntervalImpl=setInterval,clearIntervalImpl=clearInterval,tickMs=1000,onMinute=null}={}){
  const wl=workerParams.watchedLevels?{levels:workerParams.watchedLevels,error:null}:loadWatchedLevels();
  const w=worker||createLiveWorker({ownerZones:loadOwnerZones(),
   ownerZoneText:process.env.ENGINE18_ZONE_WATCHER_ENABLED==='NO'?'':loadOwnerZoneText(),contract:process.env.RITHMIC_PAPER_SYMBOL||'ESZ6',...workerParams,watchedLevels:wl.levels});
  let timer=null,started=null,messages=0,lastMinuteAt=null;
- const onSnap=s=>{if(s)lastMinuteAt=now()};
+ // onMinute (Dec 5, order book): called once per COMPLETED minute with the full worker snapshot (never from HTTP).
+ const onSnap=s=>{if(s){lastMinuteAt=now();if(onMinute)try{onMinute(w.snapshot())}catch{}}};
  return {
   start(){if(timer)return;started=now();timer=setIntervalImpl(()=>onSnap(w.tick(Math.floor(now()/1000))),tickMs)},
   stop(){if(timer){clearIntervalImpl(timer);timer=null}},
@@ -87,7 +88,7 @@ export function createLiveHttpHandler({getSnapshot,getHealth=()=>null,getWatched
     return true}
    res.writeHead(405,{allow:'GET, POST',...cors});res.end();return true}
   if(req.method!=='GET'){res.writeHead(405,{allow:'GET',...cors});res.end();return true}
-  const snap=getSnapshot();
+  const snap=getSnapshot(req);
   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store',...cors});
   res.end(JSON.stringify(snap?{status:'LIVE',snapshot:snap,health:getHealth()}:{status:'WARMING_UP',snapshot:null,health:getHealth()}));
   return true;
