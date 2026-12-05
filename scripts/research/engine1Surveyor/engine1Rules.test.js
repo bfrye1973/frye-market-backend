@@ -76,6 +76,7 @@ test("ENGINE1.md rule text states the same numbers as the code", () => {
     `at least ${R.roundInsidePts} pts inside BOTH edges`,
     `shift the whole zone ≤ ${R.roundShiftMaxPts} pts`,
     "PROVISIONAL",
+    "except while any trade is active — then the whole file is frozen",
     "built **evenly** around it",
     `moves ≤ ${R.maxShiftPts} pts`,
   ];

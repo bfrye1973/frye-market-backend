@@ -4,7 +4,7 @@
 Project doc with the full evidence: `claude/ENGINE1_ZONE_METHOD_AND_TUNER_PLAN.md`.
 
 ## Purpose
-Find and maintain negotiated zones the way the owner draws them. The automated system trades zone to zone, so a missing or misplaced zone = a wrong target. Engine 1 is **confirmation/research only**: it proposes and grades; it never edits the owner zones file and never trades.
+Find and maintain negotiated zones the way the owner draws them. The automated system trades zone to zone, so a missing or misplaced zone = a wrong target. Engine 1 is **confirmation/research only**: it proposes, grades and (rule 13) maintains the owner zones file; it never trades.
 
 The old Engine 1 / SMZ code (`services/core/logic/engine1/`, `services/core/logic/smz*.js`) is the owner's earlier attempt — a hint only, not ground truth (owner, Dec 1).
 
@@ -22,7 +22,7 @@ Owner, Dec 4 23:49 AZ: "lock these rules in now and change code so you don't for
 7. **Geometry:** width ≥ 35 (max 40 by default, MAJOR up to 50+); edge to edge ≥ 40; tighten → shift → merge last; MINOR zones are kept; tiers are labels.
 8. **Round numbers are accounted for:** a 100 within 10 pts of an edge extends that edge if the rules still hold, else it is a WATCH line; midline candidates within 5 pts of a 100 get a bonus.
 9. **Look left months–years;** strength = repeated defenses over time.
-10. **Confirmation only;** owner zones file read-only; no lookahead; Sentinel reviews; the owner merges.
+10. **Confirmation only;** owner zones file read-only except as rule 13 allows; no lookahead; Sentinel reviews; the owner merges.
 11. **Midline from the LEFT, width from the RIGHT (owner, Dec 5 12:14 AZ — "lock in those rules").**
     - **Midline = look left:** the center of ALL the price action in the area across older visits — the price the candle bodies cross back and forth the most, counted over every visit from either side (not the volume peak, not a box top/bottom, not one sideways patch). Volume only confirms.
     - **Width = look right:** sized from where recent price turns around that midline, built **evenly** around it (35–40, MAJOR up to 50+).
@@ -32,6 +32,7 @@ Owner, Dec 4 23:49 AZ: "lock these rules in now and change code so you don't for
     - **Keeping it centered (replaces older volume-peak wording below):** tighten = both edges evenly; shift = the whole zone (edges and midline together) moves ≤ 10 pts; merge last; a 100 is added only by widening evenly within the width limits, else it is a WATCH line; an approved nudge moves the whole zone. If the volume peak or fight price sits > 5 pts off the midline, the zone is tagged UNCERTAIN (warning only, no move).
 12. **100-levels sit inside the zone (owner, Dec 5 14:41 AZ — PROVISIONAL, "lock in for now until we test next few weeks"; re-check ~Dec 26 2026 with live trades).** Any zone (all tiers) with a 100-level inside it keeps the 100 at least 8 pts inside BOTH edges (e.g. 7600 → top ≥ 7608, bottom ≤ 7592), so a stop raid past the 100 lands inside the zone where Engines 3 and 4 can read it. Fix order: (1) widen both edges evenly, midline fixed, within the width limits; (2) else shift the whole zone ≤ 5 pts; (3) else flag for the owner. This is the owner's judgment call, not a proven edge: on ES 10m 2020–2026 (raw contract prices) turns overshoot 100-levels no more than 25/50/75-levels (typical overshoot ~8–10 pts at every level); the 15% zone buffer stays the main overshoot protection. Supersedes rule 8's edge-extension for a 100 already inside a zone.
 
+13. **Engine 1 edits the owner zones file (owner, Dec 5 14:50–14:51 AZ: "if the bot needs to change the level it just edits this file"; "edits can be made during trading"; "edits can not be made when a trade is active").** Engine 1 (the Engine 1 Manager or its scheduled maintenance task; Surveyor and Grader still only propose) may change `services/core/data/es-smz-manual-zones.txt` directly, at any time of day, **except while any trade is active — then the whole file is frozen** until the trade closes. **Trade-active check:** read `GET /api/v1/trader-view?symbol=ES` (the dashboard's **Trade View panel**) right before the edit and again right before saving; `verdict.state === "IN_TRADE"` (the Trade View panel shows green "TRADE TAKEN") = frozen; if the endpoint can't be read, treat it as frozen. Before every edit: the engines' own parser (`buildEsManualStructuresFromTxt.js`) must read it cleanly and the locked rules (7, 11, 12) must pass, else no edit and the owner is told. After every edit: a one-line note to the owner (old → new, reason); the git history is the change log; the owner can revert with one word. Rule 3 (a midline never changes during a visit) still applies. No other agent edits the file.
 Locked numbers (machine-checked against `engine1Rules.js`):
 
 | key | value | rule |
@@ -69,6 +70,8 @@ Locked numbers (machine-checked against `engine1Rules.js`):
 | roundInsidePts | 8 | 12 |
 | roundShiftMaxPts | 5 | 12 |
 | roundRuleProvisional | true | 12 |
+| zoneFileEditAllowed | true | 13 |
+| zoneFileFrozenDuringActiveTrade | true | 13 |
 
 **Delivery (Engine 3 Lead, Dec 4 23:53 AZ):** the midline confidence tag and the midline-change notice will be delivered on Engine 26's zone object and Engine 18's zone record, keyed by the E1Z `stableId`. Engines 3 and 4 record and show them only; no gating on them without the owner's approval. Record per zone (Engine 4 Lead): `zoneId` (E1Z stableId), `midlineConfidence` (CONFIRMED / UNCERTAIN / NEW), `midlineErrorPts`, `suggestedMidline` { price, status: NONE | SUGGESTED | OWNER_APPROVED | OWNER_REJECTED }.
 

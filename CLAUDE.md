@@ -21,7 +21,7 @@ Automated ES trading research platform (backend: this repo; frontend: bfrye1973/
 - **No raw licensed market data in the repo.** Tests use synthetic fixtures.
 - **Rithmic:** after every run set `RITHMIC_PAPER_CONNECT_ENABLED=NO` and `RITHMIC_PAPER_HISTORY_ENABLED=NO`. R Trader Pro must be closed for API sessions (market-data session limit is 1). Read-only plants only.
 - **No LIVE chart change** before the owner approves a preview.
-- **Owner zones are read-only** (`services/core/data/es-smz-manual-zones.txt` and related). Never move, create or edit them.
+- **Owner zones** (`services/core/data/es-smz-manual-zones.txt` and related): read-only for every agent **except Engine 1** (owner, Dec 5 2026). Engine 1 may edit the zones file at any time **except while a trade is active** (then the whole file is frozen), with the checks in `docs/engines/ENGINE1.md` rule 13. No other agent moves, creates or edits them.
 - **No new paid infrastructure** without owner OK.
 - **PR #400 (Rithmic DBO book):** no merge/deploy/network activation until Engine 18D re-audit.
 - No lookahead in research; evidence counts are descriptive, not probabilities, until validated.
