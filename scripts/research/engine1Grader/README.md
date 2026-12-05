@@ -9,9 +9,14 @@ Leads (Dec 4 23:53 AZ). Midline error is Engine 1's main score. All locked numbe
   inside the zone (low–high), volume-weighted. It combines two kinds of point:
   - Defended closed 10m closes: the next closed 10m close holds within ± 0.5 pt, in the approach direction.
   - Heavy-volume (relVol ≥ 1.0) completed 5m turns.
-  A visit with no defense at the owner midline but a fight elsewhere in the zone counts as a miss with that error.
+  Points are weighted by relative volume: bar volume ÷ its own timeframe's prior-20-session average (`baseline10m` /
+  `prior10m`, `baseline5m` / `prior5m`), so 10m and 5m points are comparable. A 10m bar without volume uses the median
+  baseline volume. A visit with no defense at the owner midline but a fight elsewhere in the zone counts as a miss
+  with that error. A visit with no fight anywhere in the zone (price passes straight through) is **NO_FIGHT**: it is
+  unscored, and the band measures never stand in for it.
   Engines 3 and 4 keep their ± 15% band measures, which stay here as matched evidence:
-- **`fightPrice10m` (Engine 3 method):** the median of the defended closed 10m closes. A **defense** is a 10m close inside
+- **`fightPrice10m` (Engine 3 method):** the median of the defended closed 10m closes. As in the whole-zone measure,
+  the next close must hold. A **defense** is a 10m close inside
   midline ± 0.15 × zone width that holds: it is within ± 0.5 pt of the midline, or on the defender's side (above the
   midline when price came down into the zone, below when it came up). Closes count, wicks do not.
 - **`fightPriceVolW` (Engine 4 method):** the volume-weighted typical price of completed 5m bars with relVol ≥ 1.0 that
@@ -21,7 +26,7 @@ Leads (Dec 4 23:53 AZ). Midline error is Engine 1's main score. All locked numbe
 - **Baseline:** relVol and ATR come from the prior 20 sessions of the same timeframe (`baseline5m`, or `prior5m`
   bars), never from the visit's own bars. With no baseline and no per-bar relVol, it fails closed. The Engine 4 Lead
   may refine this.
-- **Error per visit:** the whole-zone error when present; otherwise the mean of the two band errors (or whichever exists).
+- **Error per visit:** the whole-zone error only (NO_FIGHT when there is none).
 - **Secondary evidence only:** the Engine 18 in-zone POC and the order-book wall price. They never move the fight price.
 
 ## Per zone: `midlineError(zone, visits)`

@@ -595,4 +595,4 @@ Newest at the bottom. One short entry per work session.
   - Sentinel minor notes fixed: completed bars only (`closed === true`); relVol/ATR baseline = prior 20 sessions; turn vs touch separated; open-trade block from the current `tradeState`; drift test also covers "Method detail"; RETAINED_NOT_REDRAWN only after ≥ 5 sessions, shorter-lived proposals listed separately as TRANSIENT.
   - Answer key on the 2020+ adjusted dataset (`es_v2adj_1h`): 5/6, midline error 1.98 avg on found zones. No history in 6840–7550 before Sep 2025, so it matches the 2-year run.
   - Agent files `.claude/agents/engine1-*.md` still unchanged: the owner's OK came through the Manager, and agent configuration needs the owner's own message.
-
+- Sentinel @68abda8 fixed: pass-through visits are NO_FIGHT (unscored, no band fallback); the 10m band measure also needs the next close to hold; whole-zone points weighted by relative volume per timeframe (10m bar without volume = median baseline).

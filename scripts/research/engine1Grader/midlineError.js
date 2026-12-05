@@ -42,11 +42,12 @@ export function atr(bars, period) {
 // relVol / ATR baseline = the PRIOR 20 sessions of the same timeframe (supplied by the caller as
 // baseline5m, or computed from prior5m). Never from the visit's own bars. Without a baseline, a bar
 // counts as heavy only if it carries its own relVol (fails closed otherwise).
-export function baselineOf(visit, rules = R) {
-  if (visit.baseline5m && Number.isFinite(visit.baseline5m.avgVolume)) return { avgVolume: visit.baseline5m.avgVolume, atr14: Number.isFinite(visit.baseline5m.atr14) ? visit.baseline5m.atr14 : null, source: "baseline5m" };
-  const prior = completed(visit.prior5m).filter((b) => Number.isFinite(b.volume));
-  if (prior.length) return { avgVolume: mean(prior.map((b) => b.volume)), atr14: atr(prior, rules.atrPeriod), source: `prior ${rules.baselineSessions} sessions (${prior.length} bars)` };
-  return { avgVolume: null, atr14: null, source: "none" };
+export function baselineOf(visit, rules = R, tf = "5m") {
+  const given = visit[`baseline${tf}`];
+  if (given && Number.isFinite(given.avgVolume)) return { avgVolume: given.avgVolume, medianVolume: Number.isFinite(given.medianVolume) ? given.medianVolume : given.avgVolume, atr14: Number.isFinite(given.atr14) ? given.atr14 : null, source: `baseline${tf}` };
+  const prior = completed(visit[`prior${tf}`]).filter((b) => Number.isFinite(b.volume));
+  if (prior.length) return { avgVolume: mean(prior.map((b) => b.volume)), medianVolume: median(prior.map((b) => b.volume)), atr14: atr(prior, rules.atrPeriod), source: `prior ${rules.baselineSessions} sessions of ${tf} (${prior.length} bars)` };
+  return { avgVolume: null, medianVolume: null, atr14: null, source: "none" };
 }
 const relVolOf = (b, base) => (Number.isFinite(b.relVol) ? b.relVol : base.avgVolume > 0 && Number.isFinite(b.volume) ? b.volume / base.avgVolume : null);
 
@@ -65,14 +66,19 @@ function turnsOf(bars, k) {
 // Engine 3 method (evidence): median of defended closed 10m closes inside the midline band
 // (mid +- midlineBandPctOfWidth x width) that hold (within holdTolPts of the midline or on the
 // defender's side of it).
+// A close "held" when the NEXT closed 10m close is no further than holdTolPts beyond it in the
+// approach direction (price stopped there). The last bar of a visit has no next close: not held.
+const heldAt = (bars, i, side, rules) => i + 1 < bars.length && (side === "ABOVE" ? bars[i + 1].close >= bars[i].close - rules.holdTolPts : bars[i + 1].close <= bars[i].close + rules.holdTolPts);
+
 export function fightPrice10m(zone, visit, rules = R) {
   const mid = midOf(zone);
   const band = rules.midlineBandPctOfWidth * (zone.high - zone.low);
   const bars = completed(visit.bars10m);
   if (!bars.length) return null;
   const side = approachOf(visit, bars, mid);
-  const defended = bars.filter((b) => {
+  const defended = bars.filter((b, i) => {
     if (Math.abs(b.close - mid) > band) return false;
+    if (!heldAt(bars, i, side, rules)) return false; // Sentinel #606: the next close must hold too
     if (Math.abs(b.close - mid) <= rules.holdTolPts) return true;
     return side === "ABOVE" ? b.close > mid : b.close < mid;
   });
@@ -107,22 +113,31 @@ export function fightPriceZone(zone, visit, rules = R) {
   const pts = [];
   const b10 = completed(visit.bars10m);
   const side = approachOf(visit, b10, mid);
-  for (let i = 0; i + 1 < b10.length; i++) {
-    const c = b10[i].close, next = b10[i + 1].close;
+  // Weights are RELATIVE volume (bar volume / its own timeframe's prior-20-session average), so 10m
+  // and 5m points are comparable. A 10m bar without volume uses the median baseline volume. Without
+  // a 10m baseline, a 10m point weighs 1 (an average bar) and this is flagged.
+  const base10 = baselineOf(visit, rules, "10m");
+  const w10 = (b) => {
+    if (!(base10.avgVolume > 0)) return 1;
+    const vol = Number.isFinite(b.volume) && b.volume > 0 ? b.volume : base10.medianVolume;
+    return vol / base10.avgVolume;
+  };
+  for (let i = 0; i < b10.length; i++) {
+    const c = b10[i].close;
     if (c < zone.low || c > zone.high) continue;
-    const held = side === "ABOVE" ? next >= c - rules.holdTolPts : next <= c + rules.holdTolPts;
-    if (held) pts.push({ price: c, w: Number.isFinite(b10[i].volume) && b10[i].volume > 0 ? b10[i].volume : 1, src: "10m" });
+    if (heldAt(b10, i, side, rules)) pts.push({ price: c, w: w10(b10[i]), src: "10m" });
   }
   const b5 = completed(visit.bars5m).filter((b) => Number.isFinite(b.volume));
-  const base = baselineOf(visit, rules);
+  const base = baselineOf(visit, rules, "5m");
   for (const t of turnsOf(b5, rules.turnPivotBars)) {
     if (t.price < zone.low || t.price > zone.high) continue;
-    if ((relVolOf(t.bar, base) ?? 0) < rules.minRelVol) continue;
-    pts.push({ price: t.price, w: t.bar.volume, src: "5m" });
+    const rv = relVolOf(t.bar, base);
+    if ((rv ?? 0) < rules.minRelVol) continue;
+    pts.push({ price: t.price, w: rv, src: "5m" });
   }
   const W = pts.reduce((s, p) => s + p.w, 0);
   if (!pts.length || W <= 0) return null;
-  return { price: pts.reduce((s, p) => s + p.price * p.w, 0) / W, points: pts.length, from10m: pts.filter((p) => p.src === "10m").length, from5m: pts.filter((p) => p.src === "5m").length };
+  return { price: pts.reduce((s, p) => s + p.price * p.w, 0) / W, points: pts.length, from10m: pts.filter((p) => p.src === "10m").length, from5m: pts.filter((p) => p.src === "5m").length, weights: base10.avgVolume > 0 ? "relative volume (10m and 5m baselines)" : "10m baseline missing: 10m points weigh 1" };
 }
 
 export function midlineError(zone, visits = [], opts = {}) {
@@ -136,9 +151,9 @@ export function midlineError(zone, visits = [], opts = {}) {
     const ez = fz ? fz.price - mid : null;
     const e10 = f10 ? f10.price - mid : null;
     const evw = fvw ? fvw.price - mid : null;
-    const ev = [e10, evw].filter((x) => x !== null);
-    // Primary: whole-zone error when present; else the mean of the Engine 3/4 measures.
-    const error = ez !== null ? ez : ev.length ? mean(ev) : null;
+    // Primary: the whole-zone error only. No fight in the zone (price passed straight through) =
+    // NO_FIGHT, unscored; the band measures never stand in for it (Sentinel #606).
+    const error = rules.wholeZoneMeasure ? ez : [e10, evw].filter((x) => x !== null).length ? mean([e10, evw].filter((x) => x !== null)) : null;
     const side = error === null ? null : Math.abs(error) < rules.nudgeMinPts ? "AT_MID" : error > 0 ? "ABOVE" : "BELOW";
     return {
       id: v.id ?? i,
@@ -150,7 +165,7 @@ export function midlineError(zone, visits = [], opts = {}) {
       errorVolW: evw === null ? null : r2(evw),
       error: error === null ? null : r2(error),
       absError: error === null ? null : r2(Math.abs(error)),
-      primary: ez !== null ? "ZONE" : ev.length ? "BAND_MEASURES" : null,
+      primary: error === null ? "NO_FIGHT" : rules.wholeZoneMeasure ? "ZONE" : "BAND_MEASURES",
       side,
       detail: { wholeZone: fz, tenMinute: f10, volumeWeighted: fvw },
       evidence: { engine18Poc: Number.isFinite(v.engine18Poc) ? v.engine18Poc : null, wallPrice: Number.isFinite(v.wallPrice) ? v.wallPrice : null }, // secondary only

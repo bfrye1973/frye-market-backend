@@ -27,7 +27,7 @@ const fightAt = (at, extra = {}) => ({
 test("Completed bars only: closed must be true", () => {
   const v = { approachSide: "ABOVE", bars10m: [b10(1021, { closed: undefined }), b10(1022, { closed: false })] };
   assert.equal(fightPrice10m(Z, v), null);
-  assert.equal(fightPrice10m(Z, { approachSide: "ABOVE", bars10m: [b10(1021)] }).price, 1021);
+  assert.equal(fightPrice10m(Z, { approachSide: "ABOVE", bars10m: [b10(1021), b10(1021)] }).price, 1021);
 });
 
 test("Whole-zone: fight at +10 on a 35-wide zone over 4 visits -> UNCERTAIN + nudge suggested", () => {
@@ -51,9 +51,9 @@ test("Whole-zone: fight at +2 over 4 visits -> CONFIRMED", () => {
   assert.equal(r.nudgeSuggestion, null);
 });
 
-test("fightPriceZone: held 10m closes and heavy 5m turns anywhere inside the zone, volume-weighted", () => {
-  const v = { approachSide: "ABOVE", baseline5m: BASE,
-    bars10m: [b10(1030, { volume: 200 }), b10(1030.25), b10(1012), b10(1004), b10(1050) /* outside */, b10(1049)],
+test("fightPriceZone: held 10m closes and heavy 5m turns anywhere inside the zone, weighted by relative volume", () => {
+  const v = { approachSide: "ABOVE", baseline5m: BASE, baseline10m: { avgVolume: 200, medianVolume: 100 },
+    bars10m: [b10(1030, { volume: 400 }), b10(1030.25), b10(1012), b10(1004, { volume: undefined }), b10(1050) /* outside */, b10(1049)],
     bars5m: [b5(1012, 1016, 1014, 100), b5(1008, 1012, 1010, 400), b5(1011, 1015, 1013, 90), b5(1009, 1013, 1012, 50), b5(1006, 1010, 1008, 50), b5(1009, 1012, 1011, 50)],
   };
   const f = fightPriceZone(Z, v);
@@ -61,17 +61,22 @@ test("fightPriceZone: held 10m closes and heavy 5m turns anywhere inside the zon
   // 5m turns: pivot low 1008 (vol 400, relVol 4) counts; pivot low 1006 (vol 50, relVol 0.5) does not; highs at 1016 edge bar not a pivot.
   assert.equal(f.from10m, 2);
   assert.equal(f.from5m, 1);
-  const expected = (1030 * 200 + 1004 * 100 + 1008 * 400) / 700;
+  // Weights: 1030 -> 400/200 = 2; 1004 (no volume) -> median 100/200 = 0.5; 5m turn 1008 -> relVol 400/100 = 4.
+  const expected = (1030 * 2 + 1004 * 0.5 + 1008 * 4) / 6.5;
+  assert.equal(f.weights, "relative volume (10m and 5m baselines)");
   assert.ok(Math.abs(f.price - expected) < 1e-9, `${f.price} vs ${expected}`);
 });
 
-test("fightPrice10m (Engine 3 evidence): defended closes in the +-15% band; wicks ignored", () => {
+test("fightPrice10m (Engine 3 evidence): defended closes in the +-15% band that the next close holds; wicks ignored", () => {
   const v = { approachSide: "ABOVE", bars10m: [b10(1022), b10(1023), b10(1019.6), b10(1017), b10(1030), b10(1021, { closed: false }),
-    { time: 0, open: 1022, high: 1022, low: 1001, close: 1022.5, closed: true }] };
+    { time: 0, open: 1022, high: 1022, low: 1001, close: 1022.5, closed: true }, b10(1024)] };
+  // 1022 held (next 1023); 1023 not held (next 1019.6 < 1022.5); 1019.6 not held (next 1017);
+  // 1017 below the midline on an approach from above; 1030 outside the band; the open bar is dropped;
+  // 1022.5 held (next 1024, the long wick does not count); 1024 last bar (no next close).
   const f = fightPrice10m(Z, v);
-  assert.equal(f.defendedCloses, 4);
+  assert.equal(f.defendedCloses, 2);
   assert.equal(f.price, 1022.25);
-  assert.equal(fightPrice10m(Z, { approachSide: "BELOW", bars10m: [b10(1017), b10(1018), b10(1022)] }).price, 1017.5);
+  assert.equal(fightPrice10m(Z, { approachSide: "BELOW", bars10m: [b10(1017), b10(1017.25), b10(1018), b10(1018.25)] }).price, 1017.5);
 });
 
 test("fightPriceVolW (Engine 4 evidence): relVol >= 1 bars that CROSS or TURN at the midline; prior-session baseline", () => {
@@ -96,14 +101,24 @@ test("fightPriceVolW (Engine 4 evidence): relVol >= 1 bars that CROSS or TURN at
   assert.equal(baselineOf({ prior5m: prior }).avgVolume, 100);
 });
 
-test("Primary error: whole-zone when present; otherwise the mean of the band measures", () => {
+test("Primary error is whole-zone only: no fight in the zone = NO_FIGHT (band measures never stand in)", () => {
   const noZone = { approachSide: "ABOVE", baseline5m: BASE, bars10m: [b10(1022)], bars5m: [b5(1015, 1021, 1018, 400)] };
-  const r = midlineError(Z, [noZone]); // one 10m bar: no next close -> no whole-zone point; no 5m pivot (1 bar)
+  const r = midlineError(Z, [noZone]); // one 10m bar: no next close; one 5m bar: no pivot
   assert.equal(r.perVisit[0].errorZone, null);
-  assert.equal(r.perVisit[0].error10m, 2);
-  assert.equal(r.perVisit[0].errorVolW, -2);
-  assert.equal(r.perVisit[0].error, 0);
-  assert.equal(r.perVisit[0].primary, "BAND_MEASURES");
+  assert.equal(r.perVisit[0].errorVolW, -2); // Engine 4 evidence still reported
+  assert.equal(r.perVisit[0].error, null);
+  assert.equal(r.perVisit[0].primary, "NO_FIGHT");
+  assert.equal(r.scoredVisits, 0);
+});
+
+test("Straight pass-through (closes 7014 -> 7008 -> 7002 -> 6996 on a 35-wide zone, 3 visits) = NO_FIGHT, stays NEW", () => {
+  const Zp = { stableId: "E1Z-9100", low: 6990, high: 7025, mid: 7007.5 };
+  const pass = () => ({ approachSide: "ABOVE", baseline5m: BASE, bars10m: [b10(7014), b10(7008), b10(7002), b10(6996)] });
+  const r = midlineError(Zp, [pass(), pass(), pass()]);
+  for (const v of r.perVisit) { assert.equal(v.primary, "NO_FIGHT"); assert.equal(v.fightPrice10m, null); assert.equal(v.fightPriceZone, null); }
+  assert.equal(r.scoredVisits, 0);
+  assert.equal(r.confidence, "NEW");
+  assert.equal(r.nudgeSuggestion, null);
 });
 
 test("NEW: fewer than 3 scored visits", () => {
