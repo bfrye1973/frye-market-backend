@@ -610,3 +610,10 @@ Newest at the bottom. One short entry per work session.
 - Measured 100-level overshoot on ES 10m 2020–2026 raw: no different from 25/50/75 levels.
 - Rule 12 (PROVISIONAL, owner judgment): a 100 inside any zone sits ≥ 8 pts inside both edges; widen evenly → shift ≤ 5 → flag. Re-check ~Dec 26 with live trades.
 - Next: round 5 of the picture-bot training (zone above 7557.5–7612); decide whether the picture bot becomes a paid service (owner approved paying if it clearly beats the number bot); owner updates his zones file himself.
+
+## 2026-12-05 (late) — Engine 1 Manager (Claude)
+- Owner zones file switched to the trained levels (#615; old file saved in docs/engine1/zone-history/, #619). Rule 13: Engine 1 may edit the zones file, frozen while a trade is active (Trade View panel IN_TRADE), never the zone price is in (#616, #617).
+- Engine 1 chart indicator: green, midlines dead center (FE #287, BE #618).
+- Analyst (zone keeper, #620): first run Sun Dec 6 16:20 AZ, REPORT-ONLY (scheduled task). After the owner checks its calls: switch to editing and set cadence (suggest every 2 h in session).
+- Learner (#622, rule 14): weekdays 15:15 AZ, auto-adds lessons on 3+ repeated misses, tagged for owner review. Team doc: "Engine 1: How the Zone Team Is Built" (claude.ai artifact).
+- Open: training round for 7159.25–7205.75 (7200 only 5.75 inside top); Dec 13 ESZ6→ESH7 roll shift; rule 12 re-check ~Dec 26; PR #613 (rule-11 Surveyor) stays unmerged; #609 replay v2 open.
