@@ -371,11 +371,13 @@ export async function executeTradeTicket(ticket) {
 // /api/trading/execute route) is a MARKET entry. Exits and reductions are not.
 function isFuturesMarketEntry(ticket, action) {
   const intent = normalizeIntent(ticket);
+  const act = String(action || "").toUpperCase();
+  const isExitLike = (v) => v === "EXIT" || v === "REDUCE";
   return (
     normalizeAssetType(ticket) === "FUTURES" &&
-    action === "NEW_ENTRY" &&
-    intent !== "EXIT" &&
-    intent !== "REDUCE"
+    (act === "NEW_ENTRY" || intent === "ENTRY") &&
+    !isExitLike(act) &&
+    !isExitLike(intent)
   );
 }
 

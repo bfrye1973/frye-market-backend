@@ -131,6 +131,14 @@ test("executor: stale market price -> no order, no fill, no ledger entry; fresh 
     assert.equal(adminEntry.ok, true, JSON.stringify(adminEntry));
     assert.equal(adminEntry.avgPrice, 7344.75, "never the 7000 plan price");
     assert.equal(adminEntry.marketEntry.orderType, "MARKET");
+    // R1: intent ENTRY with any other explicit action is still a MARKET entry.
+    for (const act of ["ENTRY", "BUY", "OPEN"]) {
+      const r = await paper.executeTradeTicket({ idempotencyKey: "ADMIN-" + act, symbol: "ES", strategyId: "manual",
+        assetType: "FUTURES", intent: "ENTRY", direction: "LONG", action: act, side: "BUY", paper: true, qty: 1, contracts: 1, entry: { price: 7000 } });
+      assert.equal(r.ok, true, JSON.stringify(r));
+      assert.equal(r.avgPrice, 7344.75, act + ": never the 7000 plan price");
+      assert.equal(r.marketEntry?.orderType, "MARKET");
+    }
     const order = JSON.parse(fs.readFileSync(path.join(dir, "paper-orders.json"), "utf8"))[0];
     assert.equal(order.orderType, "MARKET");
     assert.equal(order.avgPrice, 7344.75);
