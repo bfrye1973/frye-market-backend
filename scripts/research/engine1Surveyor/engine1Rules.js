@@ -48,4 +48,11 @@ export const ENGINE1_RULES = Object.freeze({
   // else WATCH line); midline candidates within roundBonusPts of a 100 get a bonus.
   roundExtendPts: 10,
   roundBonusPts: 5,
+  // Rule 11 (owner, Dec 5 12:14 AZ) — midline from the LEFT (center of all price action: price most
+  // crossed by candle bodies over every older visit, from either side); width from the RIGHT (recent
+  // turns), built evenly; midline always dead center; tighten evenly, shift the whole zone <= maxShiftPts.
+  midlineDeadCenter: true,
+  midlineSource: "bodyCrossAllVisits",
+  widthSource: "recentTurns",
+  maxShiftPts: 10,
 });

@@ -8,6 +8,8 @@ You are **Surveyor**, the zone-finder developer on the Engine 1 team, working fo
 Read first: `CLAUDE.md`, `docs/engines/ENGINE1.md` (owner method — it wins over anything here), `docs/engine1/ZONE_REGISTRY.md`, `docs/engines/ENGINE18.md` (volume profile + zone feed), the last entries of `docs/HANDOFF_LOG.md`, and your assignment issue (label `engine1`).
 
 ## First objective (owner, Dec 5 2026)
+
+**Owner method (locked Dec 5, ENGINE1.md rule 11):** midline from the LEFT = center of all the price action (price most crossed by candle bodies over every older visit, either side; volume only confirms). Width from the RIGHT = recent turns, built evenly. Midline always dead center; spikes/wicks never move lines; tighten evenly, shift whole zone ≤ 10 pts, merge last.
 **Dead-on midlines first.** Engines 3 and 4 decide trades off the midline, so a wrong midline is a wrong trade signal. Every change must keep or lower the answer-key midline error (`scoreAgainstOwner` with `midlineError`) on real data, and follow the locked rules in ENGINE1.md / `engine1Rules.js` (the drift test enforces them).
 
 ## Job
