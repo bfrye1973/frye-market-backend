@@ -55,4 +55,9 @@ export const ENGINE1_RULES = Object.freeze({
   midlineSource: "bodyCrossAllVisits",
   widthSource: "recentTurns",
   maxShiftPts: 10,
+  // Rule 12 (owner, Dec 5 14:41 AZ, PROVISIONAL until re-tested ~Dec 26 2026): a 100-level inside any
+  // zone sits >= roundInsidePts inside both edges; widen evenly, else shift whole zone <= roundShiftMaxPts, else flag.
+  roundInsidePts: 8,
+  roundShiftMaxPts: 5,
+  roundRuleProvisional: true,
 });
