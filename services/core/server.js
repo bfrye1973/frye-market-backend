@@ -506,15 +506,17 @@ app.listen(PORT, HOST, () => {
     const legacy=spawn("node",["./logic/engine2c/prepareHistoryPages.mjs"],{cwd:__dirname,env:process.env,stdio:["ignore","ignore","pipe"]});
     legacy.stderr.on("data",b=>console.error("[engine2c-history-legacy]",String(b).slice(0,500)));
     legacy.on("error",error=>console.error("[engine2c-history-legacy] startup unavailable",error.message));
-    legacy.on("close",code=>{
-      console.log("[engine2c-history-legacy] preparation exit",code);
-      const combined=spawn("node",["./logic/engine2c/prepareEngine11CombinedHistory.mjs"],{cwd:__dirname,env:process.env,stdio:["ignore","pipe","pipe"]});
-      combined.stdout.on("data",b=>console.log("[engine11-2020plus]",String(b).slice(0,1200)));
-      combined.stderr.on("data",b=>console.error("[engine11-2020plus]",String(b).slice(0,1200)));
-      combined.on("close",combinedCode=>console.log("[engine11-2020plus] preparation exit",combinedCode));
-      combined.on("error",error=>console.error("[engine11-2020plus] startup unavailable",error.message));
-    });
+    legacy.on("close",code=>console.log("[engine2c-history-legacy] preparation exit",code));
   }
+  // Engine 11 history v2: verified 2020+ pages on the persistent disk (no GitHub artifact).
+  // Low-priority child process; reuses installed pages, rebuilds only when ENGINE11_HISTORY_REBUILD allows.
+  try {
+    const e11=spawn("node",["--max-old-space-size=512","./logic/engine11/historyV2/prepare.mjs"],{cwd:__dirname,env:process.env,stdio:["ignore","pipe","pipe"]});
+    e11.stdout.on("data",b=>console.log("[engine11-v2]",String(b).slice(0,1500)));
+    e11.stderr.on("data",b=>console.error("[engine11-v2]",String(b).slice(0,1500)));
+    e11.on("close",c=>console.log("[engine11-v2] preparation exit",c));
+    e11.on("error",error=>console.error("[engine11-v2] startup unavailable",error.message));
+  } catch (error) { console.error("[engine11-v2] startup unavailable",String(error?.message??error).slice(0,180)); }
   console.log("- /api/v1/ohlc");
   console.log("- /api/sectorcards-10m");
   console.log("- /api/v1/smz-levels");
