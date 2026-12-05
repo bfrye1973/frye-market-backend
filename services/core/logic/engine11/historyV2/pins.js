@@ -6,6 +6,7 @@ export const ENGINE11_V2_PINS = Object.freeze({
   datasetVersion: 'research-dataset:8fdd3630e1e9746de8cdf05c0e2edc1fd45dace24cad5ca804d9e29ec9897965',
   priceBasisVersion: 'price-basis:5e3c36ed524aabbf8e73011cdcc705bbd6740728de4a6ccc5689f1f0de8c9b5c',
   asOf: '2026-12-05T00:00:00.000Z',
+  catalogSha256: 'f63345b705f342b758538a171b4579ddf7386d931a10768446447ffcf7b6b959',
   totalRows: 768364,
   pageCount: 772,
   frameRows: Object.freeze({ '5m': 477815, '10m': 239119, '1h': 39929, '4h': 9452, '1d': 1670, '1w': 325, '1mo': 54 }),

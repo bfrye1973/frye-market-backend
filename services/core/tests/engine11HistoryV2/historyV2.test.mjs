@@ -9,7 +9,7 @@ import { contract, switchOutMs, switchInMs, selectedContractAt, transitionsBetwe
 import { planRequests, requestUrl, receiptPath, acquireContracts } from '../../logic/engine11/historyV2/acquire.js';
 import { buildUnit, buildHistory, FOLDER, FRAMES, PRE_FROM, SEAM } from '../../logic/engine11/historyV2/build.js';
 import { verifyPages } from '../../logic/engine11/historyV2/verify.js';
-import { prepareEngine11HistoryV2, cmeWeekendClosed } from '../../logic/engine11/historyV2/prepare.mjs';
+import { prepareEngine11HistoryV2, cmeWeekendClosed, acquireLock } from '../../logic/engine11/historyV2/prepare.mjs';
 
 const sha = b => createHash('sha256').update(b).digest('hex');
 const ASOF = '2026-12-05T00:00:00.000Z', ASOF_MS = Date.parse(ASOF);
@@ -143,6 +143,28 @@ test('pages: DESC, 1000-row pages, cursor chain, deterministic, verified, tamper
   const pins = pinsOf(a);
   assert.equal((await verifyPages(dirA, pins)).totalRows, a.totalRows);
   await assert.rejects(verifyPages(dirA, { ...pins, datasetVersion: 'research-dataset:' + '0'.repeat(64) }), /CATALOG_IDENTITY/);
+  // Manager blocker 1: change one OHLC price AND re-hash that page in the catalog. Must still fail against the pins.
+  const tamperDir = path.join(root, 't', FOLDER); await mkdir(tamperDir, { recursive: true });
+  for (const n of await readdir(dirA)) await writeFile(path.join(tamperDir, n), await readFile(path.join(dirA, n)));
+  const tCat = JSON.parse(await readFile(path.join(tamperDir, FOLDER + '-catalog.json'), 'utf8'));
+  const entry = tCat.frames['5m'].pages[1], tPage = JSON.parse(await readFile(path.join(tamperDir, entry.name), 'utf8'));
+  tPage.rows[3].prices.high += 0.25;
+  const tBody = JSON.stringify(tPage); entry.sha256 = sha(tBody);
+  await writeFile(path.join(tamperDir, entry.name), tBody);
+  const tCatBytes = JSON.stringify(tCat, null, 1);
+  await writeFile(path.join(tamperDir, FOLDER + '-catalog.json'), tCatBytes);
+  await assert.rejects(verifyPages(tamperDir, pins), /CANDLE_ID|ROW_VECTOR/);
+  // ...even when the attacker also recomputes the candle id: the pinned row-vector digest catches it.
+  const { researchCandleId, priceBasisVersion: _b, structuralEligible: _s, executionPriceAuthority: _e, ...orig } = tPage.rows[3];
+  tPage.rows[3].researchCandleId = 'engine11-v2:' + sha(JSON.stringify(['5m', orig.timestampNs, orig.sourceContract, orig.prices.open, orig.prices.high, orig.prices.low, orig.prices.close, orig.volume, orig.sourceSessionLabel, orig.settlementPrice]));
+  const tBody2 = JSON.stringify(tPage); entry.sha256 = sha(tBody2);
+  await writeFile(path.join(tamperDir, entry.name), tBody2);
+  await writeFile(path.join(tamperDir, FOLDER + '-catalog.json'), JSON.stringify(tCat, null, 1));
+  await assert.rejects(verifyPages(tamperDir, pins), /ROW_VECTOR/);
+  // With the catalog digest pinned too, any catalog edit is rejected first.
+  const catPinned = { ...pins, catalogSha256: sha(await readFile(path.join(dirA, FOLDER + '-catalog.json'))) };
+  assert.equal((await verifyPages(dirA, catPinned)).totalRows, a.totalRows);
+  await assert.rejects(verifyPages(tamperDir, catPinned), /CATALOG_HASH/);
   const victim = path.join(dirA, cat.frames['1d'].pages[0].name);
   await writeFile(victim, (await readFile(victim, 'utf8')).replace('"volume":10', '"volume":11'));
   await assert.rejects(verifyPages(dirA, pins), /PAGE_HASH/);
@@ -172,7 +194,27 @@ test('prepare: reuses verified pages; waits for weekend; never rebuilds unless e
   assert.equal(bad.status, 'FAILED');
   assert.equal(bad.reason, 'PIN_MISMATCH');
   await assert.rejects(readFile(path.join(other, 'pages', FOLDER, FOLDER + '-catalog.json')));
-  for (const d of [root, empty, other]) await rm(d, { recursive: true, force: true });
+  // Guards: low disk, low memory, concurrent rebuild (exclusive lock), restore from a backup without any network.
+  const g = await mkdtemp(path.join(tmpdir(), 'e11v2-'));
+  const noNet = { acquire: async () => { throw Error('NETWORK_USED'); } };
+  assert.equal((await prepareEngine11HistoryV2({ root: g, pins, rebuild: 'force', freeDisk: async () => 10, ...noNet })).reason, 'INSUFFICIENT_DISK');
+  assert.equal((await prepareEngine11HistoryV2({ root: g, pins, rebuild: 'force', freeMemory: () => 10, ...noNet })).reason, 'INSUFFICIENT_MEMORY');
+  assert.equal(await acquireLock(path.join(g, '.rebuild.lock')), true);
+  assert.equal(await acquireLock(path.join(g, '.rebuild.lock')), false);
+  assert.equal((await prepareEngine11HistoryV2({ root: g, pins, rebuild: 'force', ...noNet })).reason, 'REBUILD_ALREADY_RUNNING');
+  assert.equal(await acquireLock(path.join(g, '.rebuild.lock'), new Date(Date.now() + 4 * 3600000)), true); // stale lock replaced
+  await rm(path.join(g, '.rebuild.lock'));
+  const restored = await prepareEngine11HistoryV2({ root: g, pins, restoreFrom: path.join(root, 'pages', FOLDER), ...noNet });
+  assert.equal(restored.status, 'READY'); assert.equal(restored.restored, true);
+  assert.equal((await prepareEngine11HistoryV2({ root: g, pins, ...noNet })).reused, true);
+  // A corrupted backup is never installed.
+  const badRoot = await mkdtemp(path.join(tmpdir(), 'e11v2-'));
+  await assert.rejects(prepareEngine11HistoryV2({ root: badRoot, pins: { ...pins, frameRowVectorSha256: { ...pins.frameRowVectorSha256, '5m': '0'.repeat(64) } }, restoreFrom: path.join(root, 'pages', FOLDER), ...noNet }), /FRAME_PIN|ROW_VECTOR/);
+  // Offline rebuild uses receipts on disk only.
+  const off = await prepareEngine11HistoryV2({ root: empty === g ? g : await mkdtemp(path.join(tmpdir(), 'e11v2-')), pins, rebuild: 'offline', ...noNet,
+    build: async ({ outDir }) => buildHistory({ receiptsRoot: path.join(root, 'receipts'), outDir, asOf: ASOF, unitList }) });
+  assert.equal(off.status, 'READY'); assert.equal(off.offline, true);
+  for (const d of [root, empty, other, g, badRoot]) await rm(d, { recursive: true, force: true });
 });
 
 test('CME weekend window (America/Chicago)', () => {

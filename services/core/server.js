@@ -511,7 +511,7 @@ app.listen(PORT, HOST, () => {
   // Engine 11 history v2: verified 2020+ pages on the persistent disk (no GitHub artifact).
   // Low-priority child process; reuses installed pages, rebuilds only when ENGINE11_HISTORY_REBUILD allows.
   try {
-    const e11=spawn("node",["./logic/engine11/historyV2/prepare.mjs"],{cwd:__dirname,env:process.env,stdio:["ignore","pipe","pipe"]});
+    const e11=spawn("node",["--max-old-space-size=512","./logic/engine11/historyV2/prepare.mjs"],{cwd:__dirname,env:process.env,stdio:["ignore","pipe","pipe"]});
     e11.stdout.on("data",b=>console.log("[engine11-v2]",String(b).slice(0,1500)));
     e11.stderr.on("data",b=>console.error("[engine11-v2]",String(b).slice(0,1500)));
     e11.on("close",c=>console.log("[engine11-v2] preparation exit",c));
