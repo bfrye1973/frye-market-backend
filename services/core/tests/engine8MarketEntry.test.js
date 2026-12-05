@@ -83,14 +83,21 @@ test("executor: stale market price -> no order, no fill, no ledger entry; fresh 
     const ticket = (k) => ({ idempotencyKey: k, symbol: "ES", strategyId: "intraday_scalp@10m", assetType: "FUTURES",
       intent: "ENTRY", direction: "SHORT", side: "SELL", paper: true, qty: 3, contracts: 3, orderType: "LIMIT",
       entry: { price: 7360 }, stop: { price: 7380 }, engine7: { dollarsPerPoint: 5 } });
-    const stale = await paper.executeTradeTicket(ticket("STALE-1"));
+    const logs = [];
+    const origLog = console.log;
+    console.log = (...a) => { logs.push(a.join(" ")); };
+    let stale;
+    try { stale = await paper.executeTradeTicket(ticket("STALE-1")); } finally { console.log = origLog; }
+    assert.equal(logs.filter((l) => l.includes("ENGINE8_TRADE_SIGNAL_ALERT")).length, 0, "no alert when no fill");
     assert.equal(stale.ok, false);
     assert.equal(stale.reason, "MARKET_PRICE_STALE");
     assert.equal(stale.plannedEntryPrice, 7360);
     const ledger = () => JSON.parse(fs.readFileSync(path.join(dir, "paper-idempotency-ledger.json"), "utf8"));
     assert.equal(fs.existsSync(path.join(dir, "paper-idempotency-ledger.json")) ? ledger()["STALE-1"] : undefined, undefined);
     barsAgeMs = 0;
-    const filled = await paper.executeTradeTicket(ticket("STALE-1"));
+    console.log = (...a) => { logs.push(a.join(" ")); };
+    let filled;
+    try { filled = await paper.executeTradeTicket(ticket("STALE-1")); } finally { console.log = origLog; }
     assert.equal(filled.ok, true, JSON.stringify(filled));
     assert.equal(filled.avgPrice, 7344.75, "fill = market price, not the 7360 plan");
     assert.equal(filled.plannedEntryPrice, 7360);
@@ -99,6 +106,8 @@ test("executor: stale market price -> no order, no fill, no ledger entry; fresh 
     assert.equal(filled.marketEntry.entryDeviationPoints, -15.25);
     assert.equal(filled.marketEntry.stopDistancePointsFromFill, 35.25, "stop level 7380 kept; distance from the real fill");
     assert.equal(filled.marketEntry.riskDollarsAtFill, 528.75, "35.25 x $5 x 3");
+    assert.ok(logs.some((l) => l.includes("ENGINE8_TRADE_SIGNAL_ALERT") && l.includes("SHORT ES signal: PAPER filled 7344.75")),
+      "a new PAPER entry fill sends the owner's trade signal alert");
     const order = JSON.parse(fs.readFileSync(path.join(dir, "paper-orders.json"), "utf8"))[0];
     assert.equal(order.orderType, "MARKET");
     assert.equal(order.avgPrice, 7344.75);

@@ -23,11 +23,12 @@ export function pushoverConfig() {
 }
 
 /**
- * sendPushover({ title, message, url })
+ * sendPushover({ title, message, url, priority })
+ * - priority (optional) overrides PUSHOVER_PRIORITY for this message (-2..1; 2 is not used)
  * - Returns { ok:true } or { ok:false, error }
  * - NEVER throws
  */
-export function sendPushover({ title, message, url }) {
+export function sendPushover({ title, message, url, priority }) {
   const cfg = pushoverConfig();
 
   if (!cfg.enabled) return Promise.resolve({ ok: true, skipped: "disabled" });
@@ -40,7 +41,9 @@ export function sendPushover({ title, message, url }) {
     user: cfg.user,
     title: title || "GO Alert",
     message: message || "",
-    priority: String(cfg.priority ?? 0),
+    priority: String(
+      Number.isInteger(priority) && priority >= -2 && priority <= 1 ? priority : cfg.priority ?? 0
+    ),
   };
 
   if (cfg.sound) payload.sound = cfg.sound;

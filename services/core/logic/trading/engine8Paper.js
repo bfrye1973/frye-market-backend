@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { readPaperStore, writePaperStore, withPaperInstructionLock } from "./engine8PaperDurableStore.js";
 import { fileURLToPath } from "url";
 import { fetchMarketFill, recheckFreshness } from "./engine8MarketPrice.js";
+import { sendTradeSignalAlert } from "./engine8TradeSignalAlert.js";
 import {
   createTradeJournalEntryFromEngine8Fill,
   applyEngine8ExecutionToJournal,
@@ -835,6 +836,12 @@ try {
     journalDelivery: completed ? null : { ticket, order, result: { ...result }, action },
   };
   writeJson(LEDGER_FILE, currentLedger);
+
+  // Semi-automatic trading (owner request, Dec 5): phone alert for a new PAPER futures
+  // entry so the owner can take the same trade by hand. Fire-and-forget; never blocks.
+  if (marketEntry) {
+    sendTradeSignalAlert({ ticket, result });
+  }
 
   return result;
 }
