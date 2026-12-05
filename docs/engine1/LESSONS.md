@@ -29,3 +29,7 @@ Lesson 5 (zone above 7470–7510 — bot proposed 7557.5–7602.5 mid 7580; trad
 - RULE (trader, Dec 5): on every MAJOR zone that contains a 100-level, the 100 must sit at least 8 pts inside BOTH edges (e.g. 7600 inside → top ≥ 7608 and bottom ≤ 7592). If that makes the zone too big, move the far edge in (e.g. raise the bottom) so the top can sit around 7610, and recenter the midline in the middle.
 
 Current owner zones (Dec 5 2026, PR #615) are the trained levels above; the pre-#615 file is saved in docs/engine1/zone-history/.
+
+## Auto lessons (Learner)
+
+Added automatically by the Learner when a miss repeats 3+ times (ENGINE1.md rule 14). Marked [AUTO, pending owner review] until Brian reviews them (daily or weekly); he keeps, rewords or removes each one. The Analyst applies them right away, but owner lessons above win any conflict.

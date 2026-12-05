@@ -65,4 +65,6 @@ export const ENGINE1_RULES = Object.freeze({
   zoneFileEditAllowed: true,
   zoneFileFrozenDuringActiveTrade: true,
   noEditZonePriceIsIn: true, // owner Dec 5 14:55 AZ, for now: zone + approach buffer is locked while price is in it
+  // Rule 14 (owner, Dec 5 15:19 AZ): Learner auto-adds a lesson when the same miss repeats this many times.
+  autoLessonMinRepeats: 3,
 });
