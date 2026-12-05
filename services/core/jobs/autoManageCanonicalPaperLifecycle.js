@@ -31,6 +31,10 @@ import {
   preTarget1Stop,
   lockedStopLabels,
 } from "../logic/engine9/profitLock.js";
+import {
+  halfwayBreakevenArmed,
+  armHalfwayBreakeven,
+} from "../logic/engine9/halfwayBreakevenState.js";
 
 const STRATEGY_ID = "intraday_scalp@10m";
 const SYMBOL = "ES";
@@ -976,14 +980,29 @@ async function manageTrade({
   const officialStop = num(plan?.officialStopPrice);
   const target1Price =
     blocks.find((block) => block.blockId === "BLOCK_1")?.targetPrice ?? null;
-  const stopBeforeTarget1 = () =>
-    preTarget1Stop({
+  // Once armed, breakeven is durable (survives the 1m bar window) and alerted once.
+  let halfwayArmed = halfwayBreakevenArmed(identity.tradeId);
+  const stopBeforeTarget1 = async (barTimeMs = null) => {
+    const stop = preTarget1Stop({
       direction,
       entryPrice,
       officialStopPrice: officialStop,
       target1Price,
       bestFavorablePoints: bestFavorable,
+      alreadyArmed: halfwayArmed,
     });
+    if (!halfwayArmed && stop === entryPrice && stop !== officialStop) {
+      halfwayArmed = true;
+      await armHalfwayBreakeven({
+        tradeId: identity.tradeId,
+        direction,
+        entryPrice,
+        target1Price,
+        barTime: barTimeMs === null ? null : new Date(barTimeMs).toISOString(),
+      });
+    }
+    return stop;
+  };
 
   if (lockArmed) {
     effectiveStop = profitLockStop({
@@ -992,7 +1011,7 @@ async function manageTrade({
       bestFavorablePoints: bestFavorable,
     });
   } else if (officialStop !== null) {
-    effectiveStop = stopBeforeTarget1();
+    effectiveStop = await stopBeforeTarget1();
   }
 
   const actions = [];
@@ -1019,7 +1038,7 @@ async function manageTrade({
           bestFavorablePoints: bestFavorable,
         });
       } else if (officialStop !== null) {
-        effectiveStop = stopBeforeTarget1();
+        effectiveStop = await stopBeforeTarget1(previousBar.timeMs);
       }
     }
     previousBar = bar;

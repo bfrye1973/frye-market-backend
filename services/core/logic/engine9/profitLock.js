@@ -52,10 +52,13 @@ export function halfwayBreakevenEnabled(env = process.env) {
   return String(env.ENGINE9_HALFWAY_BREAKEVEN_DISABLED || "") !== "1";
 }
 
-export function halfwayBreakevenReached({ entryPrice, target1Price, bestFavorablePoints }) {
+export function halfwayBreakevenReached({ direction, entryPrice, target1Price, bestFavorablePoints }) {
   const entry = Number(entryPrice);
   const t1 = Number(target1Price);
   if (!Number.isFinite(entry) || !Number.isFinite(t1)) return false;
+  // P1 must be on the profit side (bad plan data never arms breakeven).
+  if (direction === "LONG" && !(t1 > entry)) return false;
+  if (direction === "SHORT" && !(t1 < entry)) return false;
   const distance = Math.abs(t1 - entry);
   if (!(distance > 0)) return false;
   return (Number(bestFavorablePoints) || 0) >= distance * HALFWAY_BREAKEVEN_FRACTION;
@@ -63,10 +66,10 @@ export function halfwayBreakevenReached({ entryPrice, target1Price, bestFavorabl
 
 // The stop before P1: breakeven once halfway was reached, else the official stop.
 // Breakeven is only used when it is tighter than the official stop.
-export function preTarget1Stop({ direction, entryPrice, officialStopPrice, target1Price, bestFavorablePoints, env = process.env }) {
+export function preTarget1Stop({ direction, entryPrice, officialStopPrice, target1Price, bestFavorablePoints, alreadyArmed = false, env = process.env }) {
   const official = Number(officialStopPrice);
   if (!halfwayBreakevenEnabled(env)) return official;
-  if (!halfwayBreakevenReached({ entryPrice, target1Price, bestFavorablePoints })) return official;
+  if (!alreadyArmed && !halfwayBreakevenReached({ direction, entryPrice, target1Price, bestFavorablePoints })) return official;
   const entry = Number(entryPrice);
   const tighter = direction === "SHORT" ? entry < official : entry > official;
   return tighter ? entry : official;

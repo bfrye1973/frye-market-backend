@@ -33,6 +33,11 @@ test("halfway rule: pure function, both directions, never loosens", () => {
   // bad inputs -> official stop
   assert.equal(preTarget1Stop({ ...L, target1Price: null, bestFavorablePoints: 60 }), 7306.75);
   assert.equal(preTarget1Stop({ ...L, target1Price: 7344.75, bestFavorablePoints: 60 }), 7306.75);
+  // P1 on the wrong side (bad plan data) never arms breakeven
+  assert.equal(preTarget1Stop({ ...L, target1Price: 7300, bestFavorablePoints: 60 }), 7306.75);
+  assert.equal(preTarget1Stop({ ...S, target1Price: 7500, bestFavorablePoints: 60 }), 7464);
+  // already armed (durable record) keeps breakeven even with no qualifying bars in the window
+  assert.equal(preTarget1Stop({ ...L, bestFavorablePoints: 0, alreadyArmed: true }), 7344.75);
   // off switch
   assert.equal(preTarget1Stop({ ...L, bestFavorablePoints: 60, env: { ENGINE9_HALFWAY_BREAKEVEN_DISABLED: "1" } }), 7306.75);
 });
@@ -72,15 +77,19 @@ const trade = {
   events: [],
 };
 
-async function runLifecycle(extraEnv) {
+async function runLifecycle(extraEnv, { seedArmed = false, barsFn = bars } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e9-halfway-"));
+  if (seedArmed) {
+    fs.mkdirSync(path.join(dir, "paper", "engine9"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "paper", "engine9", "halfway-breakeven-armed.json"), JSON.stringify({ "TRD-DEC4": { armedAt: "2026-12-04T10:00:00Z" } }));
+  }
   fs.mkdirSync(path.join(dir, "journal"));
   fs.writeFileSync(path.join(dir, "journal", "trade-journal.json"), JSON.stringify([trade]));
   const preload = path.join(dir, "fixed-clock.mjs");
   fs.writeFileSync(preload, `const R=Date; const N=${NOW};
 globalThis.Date = class extends R { constructor(...a){ super(...(a.length?a:[N])); } static now(){ return N; } };`);
   const posts = [];
-  const data = bars();
+  const data = barsFn();
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -107,8 +116,10 @@ globalThis.Date = class extends R { constructor(...a){ super(...(a.length?a:[N])
     child.stdout.on("data", (x) => (out += x));
     child.stderr.on("data", (x) => (err += x));
     const code = await new Promise((r) => child.on("exit", r));
-    const parsed = (() => { try { return JSON.parse(out); } catch { return null; } })();
-    return { code, out, err, parsed, posts };
+    const parsed = (() => { try { return JSON.parse(out.slice(out.indexOf("{\n"))); } catch { return null; } })();
+    const stateFile = path.join(dir, "paper", "engine9", "halfway-breakeven-armed.json");
+    const armedState = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : null;
+    return { code, out, err, parsed, posts, armedState };
   } finally {
     server.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -125,6 +136,25 @@ test("Dec 4 shape: halfway to P1 reached -> exit all 3 at breakeven, not the -38
   assert.equal(exit.stopReason, "BREAKEVEN_STOP");
   assert.equal(exit.fillQuantity, 3);
   assert.equal(exit.fillPrice, 7344.75, "stopped at breakeven (entry)");
+  assert.ok(r.armedState?.["TRD-DEC4"], "breakeven recorded durably");
+  assert.equal((r.out.match(/ENGINE9_HALFWAY_BREAKEVEN_ARMED/g) || []).length, 1, "one MOVE STOP alert");
+});
+
+test("durable: once armed, breakeven holds even if the high left the 1m bar window", async () => {
+  // bars that never reach halfway, then dip below entry
+  const flat = () => {
+    const out = []; let t = ENTRY_MS + 60000;
+    for (; t <= NOW - 60000; t += 60000) out.push({ time: t / 1000, open: 7350, high: 7352, low: 7348, close: 7350 });
+    out[out.length - 5] = { ...out[out.length - 5], low: 7340, close: 7341 };
+    return out;
+  };
+  const notArmed = await runLifecycle({}, { barsFn: flat });
+  assert.equal(notArmed.posts.length, 0, "not armed: official stop 7306.75 untouched");
+  const armed = await runLifecycle({}, { barsFn: flat, seedArmed: true });
+  assert.equal(armed.posts.length, 1, JSON.stringify(armed.parsed));
+  assert.equal(armed.posts[0].stopReason, "BREAKEVEN_STOP");
+  assert.equal(armed.posts[0].fillPrice, 7344.75);
+  assert.equal((armed.out.match(/ENGINE9_HALFWAY_BREAKEVEN_ARMED/g) || []).length, 0, "no second alert");
 });
 
 test("off switch restores the old behaviour: stop stays at 7306.75, nothing exits", async () => {

@@ -10,6 +10,7 @@ on:
       - "services/core/logic/engine9/profitLock.js"
       - "services/core/jobs/autoManageCanonicalPaperLifecycle.js"
       - "services/core/tests/engine9HalfwayBreakeven.test.js"
+      - "services/core/logic/engine9/halfwayBreakevenState.js"
       - "services/core/routes/runAllEngines.js"
       - "services/core/tests/engine28WatchdogPaperTradeAlerts.test.js"
       - ".github/workflows/engine28-watchdog-trade-alerts.yml"
