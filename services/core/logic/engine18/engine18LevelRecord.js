@@ -78,7 +78,7 @@ export async function readRecords(dir,{date=null,from=null,to=null,limit=20000}=
 }
 
 // Collector. Returns {stop, tickOnce, status}. Never throws into the caller.
-export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,everyMs=60000,log=console.log,now=()=>Date.now()}={}){
+export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,everyMs=60000,log=console.log,now=()=>Date.now(),...opts}={}){
  const status={enabled:env.ENGINE18_LEVEL_RECORD_ENABLED==='YES',dir:recordDir(env),url:env.ENGINE18_LIVE_URL||DEFAULT_LIVE_URL,
   written:0,skippedSame:0,errors:0,lastT:null,lastError:null,lastPruneDay:null,
   zoneFeed:{enabled:zoneFeedEnabled(env),dir:zoneFeedDir(env),written:0,events:0,lastAsOfMs:null,lastError:null,
@@ -112,12 +112,12 @@ export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,e
  const keepDays=Number(env.ENGINE18_LEVEL_RECORD_KEEP_DAYS)||120;
  // Confluence scorecard (Dec 3): clusters of Engine 18 lines + Engine 22 fibs/levels + owner SMZ zones + profile.
  status.confluence={enabled:confluenceEnabled(env),dir:confluenceDir(env),formed:0,resolved:0,lastError:null};
- let conf=null;const confSent=new Set();const confInputs=makeInputs({env,fetchImpl,now,log});
+ let conf=null;const confSent=new Set();const confInputs=makeInputs({env,fetchImpl,now,log,fetchBars:opts.fetchBars??(async(a)=>(await import('../../providers/futuresOhlcProvider.js')).fetchFuturesBars(a))});
  async function confluenceTick(rec){
   const cs=status.confluence;if(!cs.enabled)return;
   try{
    if(!conf){conf=createConfluenceTracker();const old=readEvents(cs.dir,{nowMs:now()});conf.restore(old);for(const e of old)confSent.add(`${e.id}|${e.kind}`)}
-   const evs=conf.onRecord(rec,await confInputs.get());
+   const evs=conf.onRecord(rec,await confInputs.get(rec.price));
    await appendEvents(cs.dir,evs);
    if(evs.length){const r=await pushConfluence(evs,{env,fetchImpl,sent:confSent,log,nowMs:now()});cs.pushed=(cs.pushed||0)+(r.sent||0);cs.pushReason=r.reason??null}cs.formed+=evs.filter(e=>e.kind==='FORMED').length;cs.resolved+=evs.filter(e=>e.kind==='RESOLVED').length;cs.lastError=null;
   }catch(e){cs.lastError=String(e?.message||e).slice(0,160);log('[engine18-confluence] error: '+cs.lastError)}
