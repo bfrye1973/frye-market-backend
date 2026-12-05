@@ -28,6 +28,8 @@ Lesson 5 (zone above 7470–7510 — bot proposed 7557.5–7602.5 mid 7580; trad
 - WHY (trader, Dec 5): price overshoots a 100-level to run the stops parked just past it (a liquidity raid), then turns. The raid must land INSIDE the zone so Engines 3 and 4 have room to read the price action (they also use a 15% buffer around each zone because zones are never perfect).
 - RULE (trader, Dec 5): on every MAJOR zone that contains a 100-level, the 100 must sit at least 8 pts inside BOTH edges (e.g. 7600 inside → top ≥ 7608 and bottom ≤ 7592). If that makes the zone too big, move the far edge in (e.g. raise the bottom) so the top can sit around 7610, and recenter the midline in the middle.
 
+
+Lesson 6 (7300, Dec 5): the zone below tops at 7289, so 7300 sat 11 pts outside any zone and the bot made it a WATCH line. Trader: "a mistake — not following the rule." Every 100-level belongs INSIDE a zone, at least 8 pts from both edges. Fix by shifting the nearest zone (here 7251–7289 → 7268–7308, midline 7288; Friday Dec 4 closed 7299.5 after a wick to 7278). Never leave a 100 between zones.
 Current owner zones (Dec 5 2026, PR #615) are the trained levels above; the pre-#615 file is saved in docs/engine1/zone-history/.
 
 ## Auto lessons (Learner)

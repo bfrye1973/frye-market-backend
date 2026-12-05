@@ -20,7 +20,7 @@ Owner, Dec 4 23:49 AZ: "lock these rules in now and change code so you don't for
 5. **Owner corrections join the answer key** (approve/reject a nudge, move/add a zone). Every code change must keep or lower midline error on the answer key, or it doesn't merge.
 6. **Zones are never retired** (owner, Dec 4 23:30 AZ): once formed they stay; only the owner removes one from his file. Departure zones are tracked on each return, never auto-dropped.
 7. **Geometry:** width ≥ 35 (max 40 by default, MAJOR up to 50+); edge to edge ≥ 40; tighten → shift → merge last; MINOR zones are kept; tiers are labels.
-8. **Round numbers are accounted for:** a 100 within 10 pts of an edge extends that edge if the rules still hold, else it is a WATCH line; midline candidates within 5 pts of a 100 get a bonus.
+8. **Round numbers are accounted for:** a 100 within 10 pts of an edge extends that edge if the rules still hold; midline candidates within 5 pts of a 100 get a bonus. **Every 100-level must sit inside a zone (owner, Dec 5 15:46 AZ)** — at least 8 pts from both edges (rule 12); a 100 left between zones is a mistake to fix (shift the nearest zone), not a WATCH line. A WATCH line is only a temporary flag for the owner when no zone can take the 100 within the rules (e.g. 7300 on Dec 5 → zone moved 7251–7289 → 7268–7308).
 9. **Look left months–years;** strength = repeated defenses over time.
 10. **Confirmation only;** owner zones file read-only except as rule 13 allows; no lookahead; Sentinel reviews; the owner merges.
 11. **Midline from the LEFT, width from the RIGHT (owner, Dec 5 12:14 AZ — "lock in those rules").**
