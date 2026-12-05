@@ -92,7 +92,7 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
 
   const zone = g ? { low: g.low, high: g.high, midline: g.midline, band: g.band } : null;
   // Engine 22 Submicro: context only (what volume means), never Engine 4's side (owner rules §1-2).
-  const wave = readWaveContext({ engine22WaveStrategy: args.engine22WaveStrategy ?? null, zone, now, seen: prior?.waveSeen ?? null });
+  const wave = readWaveContext({ engine22WaveStrategy: args.engine22WaveStrategy ?? null, zone, now, seen: prior?.waveSeen ?? null, bars10m });
   if (!wave.available) warnings.push(`SUBMICRO_${wave.reason}`);
   // Engine 18 liquidity at the midline / edges: context only (shadow), never the side (owner Dec 3).
   const liquidity = readLiquidityContext({ feed: readZoneFeedFn(env), zone, price: asOf.price,
