@@ -577,3 +577,10 @@ Newest at the bottom. One short entry per work session.
 - Sentinel PASS WITH NOTES fixes (same PR): CME sessions (17:00 CT) instead of UTC days; open-ended contract map with ESH7 after the Dec 13 16:00 AZ roll, UNKNOWN bars counted + warned, survey refuses stale/unknown latest bars; registry matching by `priceBasis` and rule 3 (`needsOwnerMatch` with candidates); look-left requires a timeframe; 40–60 spacing kept only with proven heavy action at both zones; owner note explains offsets and lookback dependence (`--compare-from`); `--from` documented as 00:00 UTC, `--from-tz AZ|CT` added.
 - Owner rule Dec 4 11:37 AZ "the longer you go back, the more powerful the midline" added to ENGINE1.md and the look-left score (span × episodes, basis-aware). Multi-year data from the owner pending.
 - Sentinel re-review notes: ESH7 ends at the ASSUMED Mar 11 2027 16:00 AZ roll (confirm with Engine 11; later bars UNKNOWN -> exit 3); look-left span = first -> last episode and < 2 episodes scores 0 (repeated defenses, not age alone); sessions counted from qualifying episodes only.
+
+## 2026-12-04 — Engine 11 lead (Claude): history rebuilt from Massive; Dec 13 roll locked (issue #600)
+- Recovered ZIP verified (SHA-256 + 480 page hashes). Owner-approved Massive download, private only: Phase A ESZ4–ESH7 (314 req) + Phase B ESH0–ESU4 (669 req), 0 failures.
+- Original builders on new receipts: 226,931/226,950 identical to the ZIP (rest = provider revisions); roll offsets identical; 19-roll audit 0 flags; pre-seam 524,395 rows = original exactly; seam clean.
+- Owner locked: roll at **Sun Dec 13 16:00 AZ (23:00Z)**; acceptance = every difference explained, small provider revisions OK. New `docs/engines/ENGINE11.md`.
+- Backup on owner PC (`Engine 11\backup-2026-12-04`). Nothing deployed.
+- Next: gap list, Oct 30 → now, new pipeline with persistent storage, node check, roll code (Dec 7–9). Waits on owner: D1–D5 by Dec 6, Render Shell checks, 2440 low.
