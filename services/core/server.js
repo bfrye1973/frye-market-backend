@@ -7,6 +7,7 @@ import engine27MicroAlignmentHistoryRouter from "./routes/engine27MicroAlignment
 import express from "express";
 import fs from "fs";
 import {makeEngine2cResearchRoute} from "./routes/engine2cResearchHistory.js";
+import { makeEngine1ZonesRouter, startEngine1ZonesJob } from "./routes/engine1Zones.js";
 import path from "path";
 import { fileURLToPath } from "url";
 import { spawn } from "child_process";
@@ -242,6 +243,8 @@ app.use("/api/v1", engine28APipelineDoctorRouter);
 // Engine 12 Trade Investigator: GET-only, read-only, off unless TRADE_INVESTIGATOR_ENABLED=true.
 app.use("/api/v1", makeTradeInvestigatorRouter());
 app.use("/api/v1", engine6ENoTradeFunnelRouter);
+// Engine 1 Zone Finder chart indicator (SHADOW, derived levels only): off unless ENGINE1_ZONES_ENABLED=true.
+app.use("/api/v1", makeEngine1ZonesRouter());
 app.use("/api/v1/execution-state", executionStateRouter);
 app.use("/api/v1", engine26ManualHardSignalRouter);
 app.use("/api/v1/futures/market-meter", futuresMarketMeterRouter);
@@ -508,6 +511,8 @@ app.listen(PORT, HOST, () => {
     legacy.on("error",error=>console.error("[engine2c-history-legacy] startup unavailable",error.message));
     legacy.on("close",code=>console.log("[engine2c-history-legacy] preparation exit",code));
   }
+  try { const e1z = startEngine1ZonesJob({ port: PORT }); console.log("[engine1-zones] startup", JSON.stringify({ enabled: e1z.enabled })); }
+  catch (error) { console.error("[engine1-zones] startup unavailable", String(error?.message ?? error).slice(0, 180)); }
   // Engine 11 history v2: verified 2020+ pages on the persistent disk (no GitHub artifact).
   // Low-priority child process; reuses installed pages, rebuilds only when ENGINE11_HISTORY_REBUILD allows.
   try {
