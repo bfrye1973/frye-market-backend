@@ -1,0 +1,353 @@
+{
+  "schema": "engine1.zoneRegistry.v1",
+  "updatedAt": "2026-12-04T17:30:00Z",
+  "sourceFile": "services/core/data/es-smz-manual-zones.txt",
+  "sourceFileSha256": "1f94fa18df27c5b62e0ac353a6ea6ff18e023491328dbcce1dad2f522b19021d",
+  "zones": [
+    {
+      "stableId": "E1Z-0001",
+      "kind": "PARENT",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7487.25,
+      "high": 7541.0,
+      "mid": 7514.125,
+      "priceBasis": "ESZ6",
+      "priceId": "PARENT_7487.25_7541",
+      "fileLine": " 7487.25-7541.0 | NEG 7501.25-7525.00 # main buy fill",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7487.25,
+          "high": 7541.0,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0002",
+      "kind": "NEG",
+      "parentStableId": "E1Z-0001",
+      "status": "ACTIVE",
+      "low": 7501.25,
+      "high": 7525.0,
+      "mid": 7513.125,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7501.25_7525",
+      "fileLine": " 7487.25-7541.0 | NEG 7501.25-7525.00 # main buy fill",
+      "note": "main buy fill",
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7501.25,
+          "high": 7525.0,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0003",
+      "kind": "NEG",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7325.25,
+      "high": 7364.25,
+      "mid": 7344.75,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7325.25_7364.25",
+      "fileLine": "                | NEG 7325.25-7364.25",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7325.25,
+          "high": 7364.25,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0004",
+      "kind": "PARENT",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 6968.25,
+      "high": 7068.0,
+      "mid": 7018.125,
+      "priceBasis": "ESZ6",
+      "priceId": "PARENT_6968.25_7068",
+      "fileLine": "6968.25-7068.00 | NEG 7002.75-7040.00",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 6968.25,
+          "high": 7068.0,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0005",
+      "kind": "NEG",
+      "parentStableId": "E1Z-0004",
+      "status": "ACTIVE",
+      "low": 7002.75,
+      "high": 7040.0,
+      "mid": 7021.375,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7002.75_7040",
+      "fileLine": "6968.25-7068.00 | NEG 7002.75-7040.00",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7002.75,
+          "high": 7040.0,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0006",
+      "kind": "NEG",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7159.25,
+      "high": 7205.75,
+      "mid": 7182.5,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7159.25_7205.75",
+      "fileLine": "                | NEG 7159.25-7205.75",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7159.25,
+          "high": 7205.75,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0007",
+      "kind": "NEG",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7599.0,
+      "high": 7638.0,
+      "mid": 7618.5,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7599_7638",
+      "fileLine": "                | NEG 7599.00-7638.00",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7599.0,
+          "high": 7638.0,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0008",
+      "kind": "NEG",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7578.0,
+      "high": 7626.25,
+      "mid": 7602.125,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7578_7626.25",
+      "fileLine": "                | NEG 7578.00-7626.25",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7578.0,
+          "high": 7626.25,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0009",
+      "kind": "NEG",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7694.0,
+      "high": 7713.75,
+      "mid": 7703.875,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7694_7713.75",
+      "fileLine": "                | NEG 7694.00-7713.75",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7694.0,
+          "high": 7713.75,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0010",
+      "kind": "NEG",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7730.25,
+      "high": 7758.0,
+      "mid": 7744.125,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7730.25_7758",
+      "fileLine": "                | NEG 7730.25-7758.00",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7730.25,
+          "high": 7758.0,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0011",
+      "kind": "NEG",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7789.75,
+      "high": 7814.25,
+      "mid": 7802.0,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7789.75_7814.25",
+      "fileLine": "                | NEG 7789.75-7814.25",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7789.75,
+          "high": 7814.25,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0012",
+      "kind": "NEG",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7888.5,
+      "high": 7896.75,
+      "mid": 7892.625,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7888.5_7896.75",
+      "fileLine": "                | NEG 7888.50-7896.75",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7888.5,
+          "high": 7896.75,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0013",
+      "kind": "NEG",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7655.25,
+      "high": 7677.0,
+      "mid": 7666.125,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7655.25_7677",
+      "fileLine": "                | NEG 7655.25-7677.00",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7655.25,
+          "high": 7677.0,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0014",
+      "kind": "NEG",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7411.0,
+      "high": 7443.0,
+      "mid": 7427.0,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7411_7443",
+      "fileLine": "                | NEG 7411.00-7443.00",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7411.0,
+          "high": 7443.0,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    },
+    {
+      "stableId": "E1Z-0015",
+      "kind": "NEG",
+      "parentStableId": null,
+      "status": "ACTIVE",
+      "low": 7490.0,
+      "high": 7520.0,
+      "mid": 7505.0,
+      "priceBasis": "ESZ6",
+      "priceId": "NEG_7490_7520",
+      "fileLine": "                | NEG 7490.00-7520.00",
+      "note": null,
+      "history": [
+        {
+          "at": "2026-12-04T17:30:00Z",
+          "event": "ADDED",
+          "low": 7490.0,
+          "high": 7520.0,
+          "by": "owner-file",
+          "detail": "initial registry from the owner zones file"
+        }
+      ]
+    }
+  ]
+}

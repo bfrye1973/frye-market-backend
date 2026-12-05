@@ -1,0 +1,39 @@
+name: Engine 1 Surveyor
+
+on:
+  pull_request:
+    paths:
+      - "scripts/research/engine1Surveyor/**"
+      - "scripts/research/engine1Grader/**"
+      - "docs/engines/ENGINE1.md"
+      - ".github/workflows/engine1-surveyor.yml"
+      - "services/core/logic/engine1Zones/**"
+      - "services/core/routes/engine1Zones.js"
+      - "services/core/tests/engine1Zones.test.js"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax
+        run: |
+          node --check scripts/research/engine1Surveyor/surveyor.core.js
+          node --check scripts/research/engine1Surveyor/runSurveyor.mjs
+          node --check scripts/research/engine1Surveyor/engine1Rules.js
+          node --check scripts/research/engine1Grader/midlineError.js
+      - name: Unit tests (synthetic fixtures)
+        run: node --test scripts/research/engine1Surveyor/surveyor.test.js scripts/research/engine1Surveyor/engine1Rules.test.js scripts/research/engine1Grader/midlineError.test.js
+      - name: Zone indicator tests (synthetic fixtures)
+        run: |
+          npm install --no-audit --no-fund
+          node --check services/core/logic/engine1Zones/job.mjs
+          node --test services/core/tests/engine1Zones.test.js

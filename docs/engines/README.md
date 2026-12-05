@@ -6,8 +6,8 @@ One file per engine: purpose, files, status, locked decisions, open work. Write 
 |---|---|---|
 | Engine 18 — liquidity intelligence (Rithmic, flow reader, sweep detector, Liquidity Map) | [ENGINE18.md](./ENGINE18.md) | Active |
 | Zone AI team — Zone Watcher (E18) + Zone Finder (E2) | [ZONE_AI_TEAM.md](./ZONE_AI_TEAM.md) | Started Dec 1 2026 |
-| Engine 1 | — | file not yet written |
-| Engine 2 — zone finder (Zone Finder agent `engine2-zone-finder`) | [ZONE_AI_TEAM.md](./ZONE_AI_TEAM.md) | Zone Finder started (shadow research) |
+| Engine 1 — owner-style zones: find, grade, tune (Manager: Claude Engine 1; Surveyor, Grader; zone registry) | [ENGINE1.md](./ENGINE1.md) | Started Dec 4 2026 (research) |
+| Engine 2 — zone finder (`engine2-zone-finder`) | [ZONE_AI_TEAM.md](./ZONE_AI_TEAM.md) | Logic moved to Engine 1 Surveyor (Dec 4); Engine 18 keeps the worker plumbing + amber toggle |
 | Engine 2C | — | file not yet written |
 | Engine 3 — price action at the zones (Lead: Claude Engine 3; Zone Lab, Builder) | [ENGINE3.md](./ENGINE3.md) | Rebuild in progress (shadow) |
 | Engine 4 — volume participation at the zones (Lead: Claude Engine 4; Volume Lab, Builder) | [ENGINE4.md](./ENGINE4.md) | v8 rebuild: shadow research |

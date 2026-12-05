@@ -191,3 +191,15 @@ Never use green for Engine 18 liquidity.
 - Aligned to Engine 3: approach side from completed 10m closes (UNKNOWN = no buffer); buffer max(15% width, 2); midline band ±15% of full width; visit end after 2 completed 1m closes outside zone + buffer; midline vote BROKEN only with a held 10m close beyond the band (5m full body alone = FAILING); edges BROKEN on 5m full-body.
 - visitId: Engine 26 id via Engine 4 v8 (`visit-map.json`). Engine 3 wants its own v7 id, but its guard test forbids reading `engine3V7` outside v7 — open question to Engine 3 (publish the id somewhere neutral).
 - Engine 4's buy/sell is estimated from bar shape; Engine 18's is real aggressor data — both published side by side via `bars5`.
+
+## Zone history for Engine 1 (owner GO Dec 4; Engine 1 Manager requests (a) + (b))
+- Worker (#595): `zoneFeed.zoneProfiles` (current-session 1-pt bins over zone ± max(15% width, 2), in-zone POC, POC vs midline, edge drop-off < 30% of POC volume) and `zones[].turns` (closed 5m/10m: WICK_REJECTION per level, MIDLINE_TEST held, BODY_CLOSE_BEYOND_TOP/BOTTOM). Zones within ±150 pts.
+- Main: `engine18ZoneHistory.js` writes one record per zone per closed 10m bar to `/var/data/replay/engine18/zones/<CME date>.jsonl` (profile, turns + events since last record, size class, votes, e3/e4, visit, inZone counters/holder/tests). Flag `ENGINE18_ZONE_HISTORY_ENABLED` (default on; `NO` = off). Kept 365 days.
+- API `GET /api/v1/engine18/zone-history` (index) and `?zoneId=|stableId=&from=&to=&limit=` → records + `profile5d` (last record of each of the last 5 CME sessions, bins summed).
+- Stable IDs: `stableId` from Engine 1's registry `services/core/data/engine1-zone-registry.json` (Engine 1 owns it; read tolerantly: `zones[{stableId, zoneId?, low, high}]`) when present.
+- Owner approved one bounded read-only Rithmic history test (depth of minute history). Not run yet.
+
+## Free structural levels in the confluence scorecard (owner GO Dec 4)
+- `engine18Structural.js` (main): ROUND_100 / ROUND_50 (±120 pts), PRIOR_SETTLE (proxy: close of the 13:59 AZ 1m bar), PRIOR_HIGH / PRIOR_LOW, ON_HIGH / ON_LOW (session start → 07:30 AZ; developing before), WEEK_OPEN / MONTH_OPEN (1h bars), session VWAP. Polygon front-month bars, completed only. Refresh 1m every 5 min, 1h every 30 min. Off: `ENGINE18_STRUCTURAL_LEVELS_ENABLED=NO`.
+- One source type STRUCTURAL in clusters (several kinds at one price never inflate); buckets: with round 00 / prior-day / overnight / VWAP / week-month open.
+- Not yet: CME ES options OI by strike (free Daily Bulletin PDFs, sections 47/48 — needs a parser); FlashAlpha ES levels are Growth tier ($299) — free tier can only test SPX levels via the basis.

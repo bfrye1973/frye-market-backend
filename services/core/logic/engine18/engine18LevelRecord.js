@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import {zoneHistoryEnabled,zoneHistoryDir,buildZoneHistoryRecords,appendZoneHistory,pruneZoneHistory,readRegistry} from './engine18ZoneHistory.js';
 import {confluenceEnabled,confluenceDir,createConfluenceTracker,makeInputs,appendEvents,readEvents,pushConfluence} from './engine18Confluence.js';
 import {zoneFeedEnabled,zoneFeedDir,zoneFeedFile,writeZoneFeed,loadSeenEventIds,pruneZoneFeed,pushSirens,pushoverConfig} from './engine18ZoneRead.js';
 
@@ -77,12 +78,23 @@ export async function readRecords(dir,{date=null,from=null,to=null,limit=20000}=
 }
 
 // Collector. Returns {stop, tickOnce, status}. Never throws into the caller.
-export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,everyMs=60000,log=console.log,now=()=>Date.now()}={}){
+export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,everyMs=60000,log=console.log,now=()=>Date.now(),...opts}={}){
  const status={enabled:env.ENGINE18_LEVEL_RECORD_ENABLED==='YES',dir:recordDir(env),url:env.ENGINE18_LIVE_URL||DEFAULT_LIVE_URL,
   written:0,skippedSame:0,errors:0,lastT:null,lastError:null,lastPruneDay:null,
   zoneFeed:{enabled:zoneFeedEnabled(env),dir:zoneFeedDir(env),written:0,events:0,lastAsOfMs:null,lastError:null,
    push:(()=>{const c=pushoverConfig(env);return {enabled:c.enabled,configured:c.configured,sent:0,lastReason:null}})()}};
  if(!status.enabled&&!status.zoneFeed.enabled){return {stop(){},tickOnce:async()=>null,status:()=>({...status})}}
+ // Zone history for Engine 1 (Dec 4): one record per zone (+/-150 pts) per closed 10m bar. Its own try/catch.
+ const zh={enabled:zoneHistoryEnabled(env),dir:zoneHistoryDir(env),written:0,lastBucket:null,lastMs:null,lastError:null,lastPruneDay:null};status.zoneHistory=zh;
+ async function zoneHistoryTick(file){
+  if(!zh.enabled||!file)return;
+  try{const bucket=Math.floor(file.asOfMs/600e3);if(zh.lastBucket===null){zh.lastBucket=bucket;zh.lastMs=file.asOfMs;return}
+   if(bucket===zh.lastBucket)return;
+   const recs=buildZoneHistoryRecords(file,{prevMs:zh.lastMs,registry:readRegistry()});
+   await appendZoneHistory(zh.dir,recs);zh.written+=recs.length;zh.lastBucket=bucket;zh.lastMs=file.asOfMs;zh.lastError=null;
+   const day=new Date(now()).toISOString().slice(0,10);if(zh.lastPruneDay!==day){zh.lastPruneDay=day;await pruneZoneHistory(zh.dir,{nowMs:now()})}
+  }catch(e){zh.lastError=String(e?.message||e).slice(0,160);log('[engine18-zone-history] error: '+zh.lastError)}
+ }
  // Zone feed (Dec 3): same poll, separate flag. Its failures never affect the level record and vice versa.
  let seen=null;const sent=new Set();
  async function zoneFeedTick(resp){
@@ -93,18 +105,19 @@ export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,e
    if(file.asOfMs===zs.lastAsOfMs)return;
    const fresh=await writeZoneFeed(zs.dir,file,{seen});zs.written++;zs.events+=fresh.length;zs.lastAsOfMs=file.asOfMs;zs.lastError=null;
    if(fresh.length){const r=await pushSirens(fresh,{env,fetchImpl,sent,log});zs.push.sent+=r.sent||0;zs.push.lastReason=r.reason??null}
+   await zoneHistoryTick(file);
    const day=new Date(now()).toISOString().slice(0,10);if(zs.lastPruneDay!==day){zs.lastPruneDay=day;await pruneZoneFeed(zs.dir,{nowMs:now()})}
   }catch(e){zs.lastError=String(e?.message||e).slice(0,160);log('[engine18-zone-feed] error: '+zs.lastError)}
  }
  const keepDays=Number(env.ENGINE18_LEVEL_RECORD_KEEP_DAYS)||120;
  // Confluence scorecard (Dec 3): clusters of Engine 18 lines + Engine 22 fibs/levels + owner SMZ zones + profile.
  status.confluence={enabled:confluenceEnabled(env),dir:confluenceDir(env),formed:0,resolved:0,lastError:null};
- let conf=null;const confSent=new Set();const confInputs=makeInputs({env,fetchImpl,now,log});
+ let conf=null;const confSent=new Set();const confInputs=makeInputs({env,fetchImpl,now,log,fetchBars:opts.fetchBars??(async(a)=>(await import('../../providers/futuresOhlcProvider.js')).fetchFuturesBars(a))});
  async function confluenceTick(rec){
   const cs=status.confluence;if(!cs.enabled)return;
   try{
    if(!conf){conf=createConfluenceTracker();const old=readEvents(cs.dir,{nowMs:now()});conf.restore(old);for(const e of old)confSent.add(`${e.id}|${e.kind}`)}
-   const evs=conf.onRecord(rec,await confInputs.get());
+   const evs=conf.onRecord(rec,await confInputs.get(rec.price));
    await appendEvents(cs.dir,evs);
    if(evs.length){const r=await pushConfluence(evs,{env,fetchImpl,sent:confSent,log,nowMs:now()});cs.pushed=(cs.pushed||0)+(r.sent||0);cs.pushReason=r.reason??null}cs.formed+=evs.filter(e=>e.kind==='FORMED').length;cs.resolved+=evs.filter(e=>e.kind==='RESOLVED').length;cs.lastError=null;
   }catch(e){cs.lastError=String(e?.message||e).slice(0,160);log('[engine18-confluence] error: '+cs.lastError)}

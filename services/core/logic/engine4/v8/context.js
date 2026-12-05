@@ -4,55 +4,49 @@
 
 import { normalizeEngine22Submicro } from "../../engine3/v7/decision.js";
 import { normalizeEngine22Fib } from "../../engine3/v7/fibSiren.js";
+import { readSubmicroCard } from "../../engine3/v7/sourceEngine22.js";
 
 const sideOfDir = (d) => (d === "UP" ? "BUYERS" : d === "DOWN" ? "SELLERS" : null);
-const otherSide = (s) => (s === "BUYERS" ? "SELLERS" : s === "SELLERS" ? "BUYERS" : null);
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const pts = (x) => String(Math.round(x * 100) / 100);
 
 /**
- * Reads the owner's Submicro card as Engine 22 publishes it now
- * (engine22WaveStrategy.currentWavelength.ownerNov29LowerDegree.submicro):
- * activeWave W1..W5, direction UP/DOWN, legs.activeLeg A/B/C, levels[] (TOUCHED/WATCH), killRule, hardLimit.
- * Correction (W2/W4): the move side is the correction's direction; the side expected next is the
- * opposite (the trend resumes). Impulse (W1/W3/W5): both are the impulse's own side.
- * Wave end at the zone = an untouched level of the active card (or the hard limit) inside the zone ± band.
- * Returns null when the card is not in that shape, so the older reader is used.
+ * Owner's Submicro card through the ONE shared reader (Engine 3 v7 sourceEngine22.readSubmicroCard), so Engine 3
+ * and Engine 4 can never disagree on the wave. Mapped to Engine 4's context:
+ * correction = move side is the wave's direction, side expected next = the reader's expected next direction
+ * (none when its expectation is CANCELLED); impulse = both its own side.
+ * Wave end at the zone = any card level inside the zone ± band: untouched (still ahead) or touched (reached here).
+ * Returns null when the reader could not read the card, so the older reader is used.
  */
-export function readOwnerSubmicroCard({ engine22WaveStrategy = null, zone = null, now = null } = {}) {
-  const m = engine22WaveStrategy?.currentWavelength?.ownerNov29LowerDegree?.submicro;
-  if (!m || typeof m !== "object") return null;
-  const w = String(m.activeWave ?? "").toUpperCase().replace(/^\(?(\d)\)?$/, "W$1");
-  const dir = String(m.direction ?? "").toUpperCase();
-  if (!/^W[1-5]$/.test(w) || !["UP", "DOWN"].includes(dir)) return null;
-  const invalid = /INVALID/.test(String(m.ownerCountStatus ?? ""));
-  const correction = w === "W2" || w === "W4";
-  const moveSide = sideOfDir(dir);
-  const expectedNextSide = correction ? otherSide(moveSide) : moveSide;
-  const leg = m.legs?.activeLeg ? String(m.legs.activeLeg).toUpperCase() : null;
-  const wave = `(${w.slice(1)})${leg && correction ? ` ${leg}` : ""}`;
+export function readOwnerSubmicroCard({ engine22WaveStrategy = null, zone = null, now = null, bars10m = [] } = {}) {
+  const c = readSubmicroCard({ engine22WaveStrategy, now, bars10m });
+  if (!c?.read) return null;
+  // Count broken: a 10m close beyond the card limit, or Engine 22 itself says the count is broken (expectation CANCELLED).
+  const broken = Boolean(c.invalidation?.brokenAt) || c.expectation?.state === "CANCELLED";
+  const correction = c.corrective === true;
+  const moveSide = sideOfDir(c.direction);
+  const cancelled = c.expectation?.state === "CANCELLED";
+  const expectedNextSide = broken || cancelled ? null : correction ? sideOfDir(c.expectedNext?.direction) : moveSide;
+  const leg = c.legs?.c && !c.legs.c.end && correction ? " C" : "";
+  const wave = `(${String(c.wave).replace(/^W/, "")})${leg}`;
   const inArea = (p) => zone && Number.isFinite(p) && p >= zone.low - (zone.band ?? 0) && p <= zone.high + (zone.band ?? 0);
-  const levels = (Array.isArray(m.levels) ? m.levels : [])
-    .map((l) => ({ price: num(l?.price), ratio: num(l?.ratio), touched: l?.status === "TOUCHED" || l?.status === "BELOW_W2_LOW" }))
-    .filter((l) => l.price !== null);
-  const ahead = levels.filter((l) => !l.touched && inArea(l.price)).map((l) => ({ price: l.price, label: l.ratio !== null ? `${w} ${l.ratio}` : w }));
-  const hard = num(m.hardLimit?.price);
-  if (hard !== null && inArea(hard) && !ahead.some((a) => a.price === hard)) ahead.push({ price: hard, label: "hard limit" });
-  // nearest to price-direction first: for a DOWN wave the highest untouched level is next, UP the lowest.
-  ahead.sort((a, b) => (dir === "DOWN" ? b.price - a.price : a.price - b.price));
-  const kill = num(m.killRule?.price);
-  const waveEndNearZone = !invalid && ahead.length > 0;
-  const waveEndPrice = waveEndNearZone ? ahead[0].price : null;
-  const parts = [`wave ${wave} ${dir.toLowerCase()}`, correction ? "correction" : "impulse"];
-  if (waveEndNearZone) parts.push(`wave end at this zone ${ahead.map((a) => `${pts(a.price)} (${a.label})`).join(", ")}`);
-  if (expectedNextSide && !invalid) parts.push(`next: ${expectedNextSide.toLowerCase()}`);
-  if (kill !== null) parts.push(`count breaks on a 10m close ${dir === "DOWN" ? "below" : "above"} ${pts(kill)}`);
+  const inZone = (Array.isArray(c.levels) ? c.levels : []).filter((l) => inArea(l.price))
+    .map((l) => ({ price: l.price, label: `${c.wave} ${l.ratio}`, touched: l.touched === true }));
+  const ahead = inZone.filter((l) => !l.touched), reached = inZone.filter((l) => l.touched);
+  const kill = c.invalidation?.price ?? null;
+  const waveEndNearZone = !broken && inZone.length > 0;
+  const waveEndPrice = !waveEndNearZone ? null : (ahead[0] ?? reached.at(-1)).price;
+  const parts = [`wave ${wave} ${String(c.direction).toLowerCase()}`, correction ? "correction" : "impulse"];
+  if (reached.length) parts.push(`wave end reached at this zone ${reached.map((l) => `${pts(l.price)} (${l.label})`).join(", ")}`);
+  if (ahead.length) parts.push(`wave end ahead at this zone ${ahead.map((l) => `${pts(l.price)} (${l.label})`).join(", ")}`);
+  if (expectedNextSide) parts.push(`next: ${expectedNextSide.toLowerCase()}`);
+  if (kill !== null) parts.push(`count breaks on a 10m close ${c.invalidation.when === "CLOSE_BELOW" ? "below" : "above"} ${pts(kill)}`);
   return {
-    available: !invalid, reason: invalid ? "SUBMICRO_COUNT_INVALID_RECOUNT_PENDING" : "ENGINE22_OWNER_SUBMICRO_CARD",
-    phase: correction ? "CORRECTION" : "IMPULSE", wave, moveSide: invalid ? null : moveSide, expectedNextSide: invalid ? null : expectedNextSide,
-    waveEndNearZone, waveEndPrice, fibNearZone: ahead, killPrice: kill,
-    countHealth: invalid ? "BROKEN_WAITING_FOR_OWNER" : "LIVE",
-    summary: invalid ? "Submicro: count invalid, waiting for owner recount (volume read alone)" : `Submicro: ${parts.join(", ")}`,
+    available: !broken, reason: broken ? "SUBMICRO_COUNT_BROKEN_WAITING_FOR_OWNER" : "ENGINE22_SUBMICRO_CARD_SHARED_READER",
+    phase: correction ? "CORRECTION" : "IMPULSE", wave, moveSide: broken ? null : moveSide, expectedNextSide,
+    waveEndNearZone, waveEndPrice, fibNearZone: inZone.map(({ price, label, touched }) => ({ price, label, touched })), killPrice: kill,
+    countHealth: broken ? "BROKEN_WAITING_FOR_OWNER" : "LIVE",
+    summary: broken ? `Submicro: wave ${wave} count broken (${c.invalidation?.brokenAt ? `10m close beyond ${pts(kill)}` : String(c.expectation?.reason ?? "Engine 22").toLowerCase().replace(/_/g, " ")}), waiting for owner recount (volume read alone)` : `Submicro: ${parts.join(", ")}`,
   };
 }
 
@@ -61,12 +55,12 @@ export function readOwnerSubmicroCard({ engine22WaveStrategy = null, zone = null
  *           waveEndNearZone, waveEndPrice, fibNearZone[], countHealth, seen, summary }.
  * moveSide = the side driving the current wave; expectedNextSide = the side Engine 22 expects next.
  */
-export function readWaveContext({ engine22WaveStrategy = null, zone = null, now = null, seen = null } = {}) {
+export function readWaveContext({ engine22WaveStrategy = null, zone = null, now = null, seen = null, bars10m = [] } = {}) {
   const off = (reason, s = seen) => ({ available: false, reason, phase: "UNKNOWN", wave: null, moveSide: null, expectedNextSide: null,
     waveEndNearZone: false, waveEndPrice: null, fibNearZone: [], countHealth: "UNKNOWN", seen: s ?? {}, summary: `Submicro: ${reason.toLowerCase().replace(/_/g, " ")} (volume read alone)` });
   try {
     // Owner card first (current Engine 22 shape: activeWave / direction / legs / levels / killRule).
-    const card = readOwnerSubmicroCard({ engine22WaveStrategy, zone, now });
+    const card = readOwnerSubmicroCard({ engine22WaveStrategy, zone, now, bars10m });
     if (card) return { ...card, seen: seen ?? {} };
     const m = normalizeEngine22Submicro({ engine22WaveStrategy, now, seen });
     if (!m?.available) {

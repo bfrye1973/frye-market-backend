@@ -242,16 +242,16 @@ test("gate early A++ rule is OFF by default; when ON, A++ + early same-side read
 test("owner Submicro card: (2) C down into the zone = sellers' move, buyers expected next, wave end at the zone", () => {
   const Z = { low: 7325.25, high: 7364.25, band: 5.85 };
   const submicro = { activeWave: "W2", direction: "DOWN", stage: "W2_DOWN_DEVELOPING_NOT_COMPLETE", ownerCountStatus: "CURRENT",
-    legs: { activeLeg: "C" }, killRule: { price: 7318 }, hardLimit: { price: 7318 },
-    levels: [{ ratio: 0.382, price: 7388.5, status: "TOUCHED" }, { ratio: 0.618, price: 7361.5, status: "TOUCHED" }, { ratio: 0.786, price: 7342.5, status: "WATCH" }] };
-  const w = readWaveContext({ engine22WaveStrategy: { currentWavelength: { ownerNov29LowerDegree: { submicro } } }, zone: Z, now: Date.now() });
+    abc: { a: { start: 7432, end: 7392.75 }, b: { price: 7422.5 }, c: { status: "IN_PROGRESS" } }, killRule: { price: 7318 }, hardLimit: { price: 7318 },
+    levels: [{ ratio: 0.382, price: 7388.5, status: "TOUCHED", touchedAt: "2026-12-04T02:20:00.000Z" }, { ratio: 0.618, price: 7361.5, status: "TOUCHED", touchedAt: "2026-12-04T02:30:00.000Z" }, { ratio: 0.786, price: 7342.5, status: "WATCH" }] };
+  const w = readWaveContext({ engine22WaveStrategy: { currentWavelength: { ownerNov29LowerDegree: { schema: "engine22.ownerNov29LowerDegreeResearch.v1", submicro } } }, zone: Z, now: Date.now() });
   assert.equal(w.available, true);
   assert.equal(w.wave, "(2) C"); assert.equal(w.phase, "CORRECTION");
   assert.equal(w.moveSide, "SELLERS"); assert.equal(w.expectedNextSide, "BUYERS");
   assert.equal(w.waveEndNearZone, true); assert.equal(w.waveEndPrice, 7342.5);
   assert.equal(w.killPrice, 7318);
   assert.match(w.summary, /next: buyers/);
-  const imp = readWaveContext({ engine22WaveStrategy: { currentWavelength: { ownerNov29LowerDegree: { submicro: { ...submicro, activeWave: "W3", direction: "UP", levels: [] } } } }, zone: Z, now: Date.now() });
+  const imp = readWaveContext({ engine22WaveStrategy: { currentWavelength: { ownerNov29LowerDegree: { schema: "engine22.ownerNov29LowerDegreeResearch.v1", submicro: { ...submicro, activeWave: "W3", direction: "UP", levels: [] } } } }, zone: Z, now: Date.now() });
   assert.equal(imp.phase, "IMPULSE"); assert.equal(imp.expectedNextSide, "BUYERS"); assert.equal(imp.waveEndNearZone, false);
   const bad = readWaveContext({ engine22WaveStrategy: { currentWavelength: { ownerNov29LowerDegree: { submicro: { ...submicro, ownerCountStatus: "INVALIDATED_CONFIRMED" } } } }, zone: Z, now: Date.now() });
   assert.equal(bad.available, false); assert.equal(bad.countHealth, "BROKEN_WAITING_FOR_OWNER");
@@ -263,7 +263,7 @@ test("Engine 18 liquidity: sellers heading into a BIG midline defended by buyers
   const Z = { low: 7325.25, high: 7364.25, midline: 7344.75, band: 5.85 };
   const feed = { asOfMs: now - 30000, zones: [{ zone: { low: 7325.25, high: 7364.25, midline: 7344.75 }, sizeClass: "BIG", levels: {
     TOP: { price: 7364.25, e4: { defendingSide: "SELLERS", status: "UNTESTED" } },
-    MIDLINE: { price: 7344.75, e4: { defendingSide: "BUYERS", status: "UNTESTED" }, vote: "UNDEFENDED" },
+    MIDLINE: { price: 7344.75, e4: { defendingSide: "BUYERS", status: "UNTESTED" }, vote: "DEFENDED" },
     BOTTOM: { price: 7325.25, e4: { defendingSide: "BUYERS", status: "UNTESTED" } } } }] };
   const l = readLiquidityContext({ feed, zone: Z, price: 7350, moveSide: "SELLERS", now });
   assert.equal(l.available, true); assert.equal(l.sizeClass, "BIG");
@@ -272,4 +272,27 @@ test("Engine 18 liquidity: sellers heading into a BIG midline defended by buyers
   assert.equal(readLiquidityContext({ feed: { ...feed, zones: [{ ...feed.zones[0], sizeClass: "NORMAL" }] }, zone: Z, price: 7350, moveSide: "SELLERS", now }).tough, false);
   assert.equal(readLiquidityContext({ feed: { ...feed, asOfMs: now - 10 * 60000 }, zone: Z, price: 7350, moveSide: "SELLERS", now }).reason, "ENGINE18_FEED_STALE");
   assert.equal(readLiquidityContext({ feed: null, zone: Z, price: 7350, moveSide: "SELLERS", now }).available, false);
+});
+
+test("Engine 18 votes fail closed: unknown value = not read, and FAILING / unknown never 'hard to break'", () => {
+  const now = Date.parse("2026-12-04T03:00:00Z");
+  const Z = { low: 7325.25, high: 7364.25, midline: 7344.75, band: 5.85 };
+  const mk = (vote) => ({ asOfMs: now - 30000, zones: [{ zone: { low: 7325.25, high: 7364.25 }, sizeClass: "BIG", levels: {
+    TOP: { price: 7364.25, vote: "DISTRIBUTION_RECLAIMED" }, MIDLINE: { price: 7344.75, e4: { defendingSide: "BUYERS" }, vote } } }] });
+  const a = readLiquidityContext({ feed: mk("FAILING"), zone: Z, price: 7350, moveSide: "SELLERS", now });
+  assert.equal(a.tough, false);
+  const top = a.levels.find((l) => l.level === "UPPER_EDGE");
+  assert.equal(top.vote, null); assert.equal(top.engine18Read, false); assert.equal(top.voteRaw, "DISTRIBUTION_RECLAIMED");
+  const b = readLiquidityContext({ feed: mk("SOMETHING_NEW"), zone: Z, price: 7350, moveSide: "SELLERS", now });
+  assert.equal(b.tough, false); assert.match(b.summary, /Engine 18 not read/);
+  assert.equal(readLiquidityContext({ feed: mk("DEFENDED"), zone: Z, price: 7350, moveSide: "SELLERS", now }).tough, true);
+});
+
+test("Engine 22 proposes an alternate count (expectation CANCELLED) = count broken, no next side, volume alone", () => {
+  const submicro = { activeWave: "W2", direction: "DOWN", ownerCountStatus: "CURRENT", transitionState: "PROPOSED_PENDING_OWNER",
+    killRule: { price: 7318 }, hardLimit: { price: 7318 }, levels: [] };
+  const ws = { currentWavelength: { ownerNov29LowerDegree: { schema: "engine22.ownerNov29LowerDegreeResearch.v1", submicro } } };
+  const w = readWaveContext({ engine22WaveStrategy: ws, zone: { low: 7325.25, high: 7364.25, band: 5.85 }, now: Date.now() });
+  assert.equal(w.countHealth, "BROKEN_WAITING_FOR_OWNER"); assert.equal(w.expectedNextSide, null); assert.equal(w.available, false);
+  assert.match(w.summary, /count broken \(engine22 count broken alternate proposed\)/);
 });

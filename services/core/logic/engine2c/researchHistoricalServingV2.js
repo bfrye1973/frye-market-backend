@@ -4,11 +4,14 @@
 import {createHash, timingSafeEqual} from 'node:crypto';
 import {readFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
+import {ENGINE11_V2_PINS} from '../engine11/historyV2/pins.js';
 
 export const RESEARCH_VIEWS=Object.freeze({
   UNADJUSTED:Object.freeze([
     {folder:'continuousRaw',dataset:'research-dataset:a0c81ce398869440b1b9cd42b94ced0101923356c4c860a9c13232a1f98f3c91',basis:'price-basis:fcbfa10815555415c8afdfddbbc28a96a4f42207db162a0db853b549546b3908',rollback:true},
     {folder:'continuousRaw2020plus',dataset:'research-dataset:2e555ba83cbf25466d3e8d157371cc423401f30a25ed35b33a95fca5f81aaae2',basis:'price-basis:04ec3639248269336f8df3626c6c9a3eb119ac18cbc39429addbbb2f24d22b15',research2020plus:true},
+    // Engine 11 history v2 (Dec 2026 rebuild): served from the persistent disk root, not the ephemeral one.
+    {folder:'continuousRaw2020plusV2',dataset:ENGINE11_V2_PINS.datasetVersion,basis:ENGINE11_V2_PINS.priceBasisVersion,research2020plus:true,root:'engine11'},
   ]),
 
   ADJUSTED_RESEARCH:{folder:'continuousAdjustedClose',dataset:'research-dataset:5d880a0fddf98e0db3d90c2262ab4f5febcf37d3deed83fc3d45426158863b14',basis:'price-basis:94b25a5e2dc04574a59966c369243300d205a50527800b63876641a6023e9f63'},
@@ -21,9 +24,9 @@ function sameHash(a,b){
  if(!/^[a-f0-9]{64}$/.test(String(a))||!/^[a-f0-9]{64}$/.test(String(b)))return false;
  return timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'));
 }
-export function createResearchHistoricalHandler({enabled=false,verifySession,authorizeViewer,privateRoot,licensedAudience=false}={}){
+export function createResearchHistoricalHandler({enabled=false,verifySession,authorizeViewer,privateRoot,viewRoots={},licensedAudience=false}={}){
  // Fail closed on startup when inactive or incomplete. No default allow.
- const configured=enabled===true&&licensedAudience===true&&typeof verifySession==='function'&&typeof authorizeViewer==='function'&&typeof privateRoot==='string'&&path.isAbsolute(privateRoot);
+ const configured=enabled===true&&licensedAudience===true&&typeof verifySession==='function'&&typeof authorizeViewer==='function'&&(typeof privateRoot==='string'&&path.isAbsolute(privateRoot)||Object.values(viewRoots||{}).some(r=>typeof r==='string'&&path.isAbsolute(r)));
  return async function handle({method='GET',query={},headers={},context={}}={}){
   const responseHeaders={'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache','X-Content-Type-Options':'nosniff','Vary':'Cookie, Authorization','Content-Type':'application/json; charset=utf-8'};
   const output=(r)=>({...r,headers:responseHeaders});
@@ -41,7 +44,9 @@ export function createResearchHistoricalHandler({enabled=false,verifySession,aut
   if(query.cursor&&query.cursor.length>2048)return output(fail(400,'INVALID_CURSOR'));
   const requestedCursor=query.cursor??null;
   try{
-   const root=await realpath(privateRoot),dir=await realpath(path.resolve(root,view.folder));
+   const base=view.root?viewRoots?.[view.root]:privateRoot;
+   if(typeof base!=='string'||!path.isAbsolute(base))return output(fail(503,'STORAGE_UNCONFIGURED'));
+   const root=await realpath(base),dir=await realpath(path.resolve(root,view.folder));
    if(!dir.startsWith(root+path.sep))return output(fail(503,'STORAGE_INVALID'));
    const catalog=JSON.parse(await readFile(path.join(dir,view.folder+'-catalog.json'),'utf8'));
    if(catalog.datasetVersion!==view.dataset||catalog.priceBasisVersion!==view.basis||catalog.researchOnly!==true||catalog.structuralEligible!==false||catalog.executionPriceAuthority!==false)return output(fail(503,'DATASET_INVALID'));

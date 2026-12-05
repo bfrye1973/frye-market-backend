@@ -1,0 +1,35 @@
+# Engine 1 — zone-reading lessons from the owner
+
+The Analyst reads this before every run. Append a new lesson whenever the owner corrects or approves a zone (date, zone, what the bot said, what the owner said, the lesson). Derived levels only — no bars.
+
+Lesson 1 (orange zone 7245.75–7280.75; the picture bot later drew 7251–7289 mid 7270 and the owner adopted it: "better than mine"):
+- Look LEFT for the midline: the dead center of ALL the price action in the area (sideways chop, a-b-c swings, retests), where candle bodies cross back and forth. Not the volume spot, not one sideways patch, not a box top/bottom.
+- The same zone works from both sides: first a ceiling (price stalls under it, chops along the bottom edge), later a floor (retest holds), then price leaves fast to the next zone.
+- Spikes and wicks poking past the edges (like a b-wave above or a c-wave below) do NOT move the edges or the midline.
+- Look RIGHT (recent price action) for the width: where recent price turns above/below the midline. Build evenly, 35–40 wide.
+- The trader's own zones can sit closer than 40 pts edge to edge when price action earns it; don't distort a zone to force spacing.
+
+Lesson 2 (cyan zone 7336.5–7371.25 — bot proposed 7335.25–7373.25 mid 7354.25; trader: "perfect"):
+- Confirmed method: midline = center of the repeated chops (Nov 17–18 and Nov 29–30 both centered ~7355); width = recent closed-candle turns (up at ~7333–7336, down at ~7372–7375).
+- Wicks to 7316–7320 that poke past the bottom edge stay pokes; they do not widen the zone.
+
+Lesson 3 (zone above the cyan — bot proposed 7390–7428 mid 7409; trader's old zone had its bottom near 7405):
+- Real trade, Dec 4: long from the cyan midline 7355; price rallied, stalled ~7396–7398 just under 7400, and fell back. With the trader's old bottom edge at ~7405 the first target (bottom edge of the next zone) was never reached and the trade lost $550. The bot's bottom edge at 7390 would have filled P1, moved the stop up 50%, and won.
+- So: the edge facing the trade must sit where recent price ACTUALLY turned (closed candles), never above it. An edge drawn a few points too far away makes the target unreachable.
+- Round numbers: price stalled right under 7400 — a 100-level near an edge belongs inside the zone.
+
+Lesson 4 (zone above 7390–7428 — bot proposed 7470–7510 mid 7490; trader: "perfect", preferred over his own 7490–7525.5):
+- Confirmed: midline from where older price keeps returning (Jun–Jul 2026 chop/retests ~7480–7500, Nov 4 stall ~7490); width from recent closed-candle turns (down ~7468–7470, up ~7505–7510); 7500 inside the zone.
+- Pokes just above a zone (wicks to 7436–7440) and a small chop sitting too close to an existing zone do not make a new zone.
+
+Lesson 5 (zone above 7470–7510 — bot proposed 7557.5–7602.5 mid 7580; trader drew 7557.5–7612 independently):
+- Bottom edge matched exactly. Only difference: the trader's top is 7612, the bot's 7602.5.
+- The trader includes the turn just above the 100-level (the ~7612 high) in the zone instead of calling it a poke, so 7600 is not the edge itself. A major zone may run wider than 40 (here ~55) when the turns call for it.
+- WHY (trader, Dec 5): price overshoots a 100-level to run the stops parked just past it (a liquidity raid), then turns. The raid must land INSIDE the zone so Engines 3 and 4 have room to read the price action (they also use a 15% buffer around each zone because zones are never perfect).
+- RULE (trader, Dec 5): on every MAJOR zone that contains a 100-level, the 100 must sit at least 8 pts inside BOTH edges (e.g. 7600 inside → top ≥ 7608 and bottom ≤ 7592). If that makes the zone too big, move the far edge in (e.g. raise the bottom) so the top can sit around 7610, and recenter the midline in the middle.
+
+Current owner zones (Dec 5 2026, PR #615) are the trained levels above; the pre-#615 file is saved in docs/engine1/zone-history/.
+
+## Auto lessons (Learner)
+
+Added automatically by the Learner when a miss repeats 3+ times (ENGINE1.md rule 14). Marked [AUTO, pending owner review] until Brian reviews them (daily or weekly); he keeps, rewords or removes each one. The Analyst applies them right away, but owner lessons above win any conflict.
