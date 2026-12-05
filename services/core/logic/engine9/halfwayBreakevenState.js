@@ -23,9 +23,15 @@ function readAll(env) {
   }
 }
 
-export function halfwayBreakevenArmed(tradeId, env = process.env) {
-  if (!tradeId) return false;
-  return Boolean(readAll(env)[String(tradeId)]);
+// The bar (open time, ms) whose extreme first reached halfway. Breakeven applies only to
+// bars AFTER it, so a replay never backdates a breakeven exit (Sentinel #626 re-check B1).
+// null = not armed.
+export function halfwayBreakevenArmedAfterMs(tradeId, env = process.env) {
+  if (!tradeId) return null;
+  const rec = readAll(env)[String(tradeId)];
+  if (!rec) return null;
+  const t = Date.parse(rec.barTime ?? rec.armedAt);
+  return Number.isFinite(t) ? t : null;
 }
 
 // Returns true only the first time a trade is armed (and then alerts once).

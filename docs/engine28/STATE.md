@@ -1,8 +1,9 @@
 # Engine 28 — State
 
-Updated: 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
+- **Dec 5 (owner):** halfway-to-P1 breakeven (#626: durable per-trade record, applies only to bars after the arming bar, one priority-1 MOVE STOP alert, off switch `ENGINE9_HALFWAY_BREAKEVEN_DISABLED=1`). Owner mirrors PAPER by hand with 2 MES from Sunday Dec 6 (#623). Watchdog MOVE STOP alerts for the profit lock still to be assigned.
 - Team set up: Manager, Developer and Reviewer agents (`.claude/agents/`), records, labels, assignment template, STATE check.
 - Live since Nov 28: 0.25% stop (#428), not-executed journal (#429/#430), 80% C1 target + 50% profit lock (#431), Journal PAPER tab tracking (frontend #242–#244).
 - First live PAPER test of the new rules: next Engine 6 approval after Sunday's open. Engine 8 fix (#426) still unproven until an approval shows `AUTO_PAPER_EXECUTION_COMPLETED`.

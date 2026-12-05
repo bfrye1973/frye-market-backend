@@ -77,11 +77,12 @@ const trade = {
   events: [],
 };
 
-async function runLifecycle(extraEnv, { seedArmed = false, barsFn = bars } = {}) {
+async function runLifecycle(extraEnv, { seedArmed = false, seedState = null, barsFn = bars } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e9-halfway-"));
-  if (seedArmed) {
+  if (seedArmed || seedState) {
     fs.mkdirSync(path.join(dir, "paper", "engine9"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "paper", "engine9", "halfway-breakeven-armed.json"), JSON.stringify({ "TRD-DEC4": { armedAt: "2026-12-04T10:00:00Z" } }));
+    fs.writeFileSync(path.join(dir, "paper", "engine9", "halfway-breakeven-armed.json"),
+      JSON.stringify(seedState || { "TRD-DEC4": { armedAt: "2026-12-04T10:00:00Z", barTime: "2026-12-04T10:00:00.000Z" } }));
   }
   fs.mkdirSync(path.join(dir, "journal"));
   fs.writeFileSync(path.join(dir, "journal", "trade-journal.json"), JSON.stringify([trade]));
@@ -162,4 +163,23 @@ test("off switch restores the old behaviour: stop stays at 7306.75, nothing exit
   assert.ok(r.parsed, r.out + r.err);
   assert.equal(r.posts.length, 0, JSON.stringify(r.parsed));
   assert.equal(r.parsed.results[0].effectiveStop, 7306.75);
+});
+
+test("two cycles: an early dip below entry BEFORE halfway is never turned into a backdated breakeven exit", async () => {
+  // 02:03 dip to 7343 (below entry), climb to halfway (7378+) by ~02:20, then hold ~7360
+  const shape = () => {
+    const out = []; let t = ENTRY_MS + 60000;
+    out.push({ time: t / 1000, open: 7345, high: 7346, low: 7343, close: 7345.5 }); t += 60000;
+    for (let p = 7346; p < 7380; p += 2, t += 60000) out.push({ time: t / 1000, open: p, high: p + 2, low: p - 0.5, close: p + 2 });
+    for (; t <= NOW - 60000; t += 60000) out.push({ time: t / 1000, open: 7360, high: 7362, low: 7358, close: 7360 });
+    return out;
+  };
+  const cycle1 = await runLifecycle({}, { barsFn: shape });
+  assert.equal(cycle1.posts.length, 0, "cycle 1: no exit " + JSON.stringify(cycle1.parsed));
+  const rec = cycle1.armedState?.["TRD-DEC4"];
+  assert.ok(rec?.barTime, "armed with the arming bar time");
+  assert.ok(Date.parse(rec.barTime) > ENTRY_MS + 60000, "arming bar is after the early dip");
+  const cycle2 = await runLifecycle({}, { barsFn: shape, seedState: cycle1.armedState });
+  assert.equal(cycle2.posts.length, 0, "cycle 2 replays the same bars: still no exit " + JSON.stringify(cycle2.parsed));
+  assert.equal(cycle2.parsed.results[0].effectiveStop, 7344.75, "stop is breakeven now");
 });
