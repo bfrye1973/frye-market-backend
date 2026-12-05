@@ -39,12 +39,14 @@ export function verifyHistoryEnvironment(env){
   throw Error('history window must be Unix seconds, end>start, span<=9900 bars');
  if(level!==null&&(!Number.isFinite(level)||Math.abs(level/0.25-Math.round(level/0.25))>1e-9))
   throw Error('level must be an ES tick price');
- return {...cfg,start,end,level,barUnit};
+ const period=env.RITHMIC_PAPER_HISTORY_PERIOD===undefined?1:Number(env.RITHMIC_PAPER_HISTORY_PERIOD);
+ return {...cfg,start,end,level,barUnit,period};
 }
-export function encodeSecondBarReplay({symbol,exchange,start,end,barUnit='SECOND'}){
+export function encodeSecondBarReplay({symbol,exchange,start,end,barUnit='SECOND',period=1}){
  if(!/^ES[HMUZ]\d$/.test(symbol)||exchange!=='CME')throw Error('ES/CME only');
+ if(!Number.isSafeInteger(period)||period<1||period>60)throw Error('period must be 1..60');
  return Buffer.concat([num(F.templateId,202),str(F.symbol,symbol),str(F.exchange,exchange),
-  num(F.barType,barUnit==='MINUTE'?2:1),num(F.period,1),num(F.start,start),num(F.finish,end),
+  num(F.barType,barUnit==='MINUTE'?2:1),num(F.period,period),num(F.start,start),num(F.finish,end),
   num(F.direction,1),num(F.timeOrder,1)]); // SECOND_BAR x1, FIRST, FORWARDS
 }
 export function parseTimeBar(frame){
