@@ -137,7 +137,8 @@ test("a replay month does not change when later bars change (no lookahead)", () 
 
 test("indicatorRecord keeps only levels and shifts them", () => {
   const rec = indicatorRecord({ price: 100, proposals: [{ type: "TIME", tier: "MINOR", low: 80, high: 115, mid: 98, recurrenceScore: 3.2 }], gaps: [{ label: "AIR_POCKET", gapFrom: 115, gapTo: 200, gapVolumeRel: 0.1 }], roundNumberLevels: [{ level: 200, status: "WATCH" }, { level: 100, status: "IN_ZONE" }] }, { shift: 10 });
-  assert.equal(rec.zones[0].mid, 108);
+  assert.equal(rec.zones[0].mid, 107.5); // rule 11: dead center of 90–125
+  assert.equal(rec.zones[0].surveyorMid, 108);
   assert.equal(rec.zones[0].width, 35);
   assert.deepEqual(rec.watchLines.map((w) => w.price), [210]);
   assert.deepEqual(rec.airPockets[0], { low: 125, high: 210, gapVolumeRel: 0.1, borderline: false });
