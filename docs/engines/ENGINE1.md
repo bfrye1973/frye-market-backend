@@ -23,6 +23,13 @@ Owner, Dec 4 23:49 AZ: "lock these rules in now and change code so you don't for
 8. **Round numbers are accounted for:** a 100 within 10 pts of an edge extends that edge if the rules still hold, else it is a WATCH line; midline candidates within 5 pts of a 100 get a bonus.
 9. **Look left months–years;** strength = repeated defenses over time.
 10. **Confirmation only;** owner zones file read-only; no lookahead; Sentinel reviews; the owner merges.
+11. **Midline from the LEFT, width from the RIGHT (owner, Dec 5 12:14 AZ — "lock in those rules").**
+    - **Midline = look left:** the center of ALL the price action in the area across older visits — the price the candle bodies cross back and forth the most, counted over every visit from either side (not the volume peak, not a box top/bottom, not one sideways patch). Volume only confirms.
+    - **Width = look right:** sized from where recent price turns around that midline, built **evenly** around it (35–40, MAJOR up to 50+).
+    - **Midline always dead center** of the zone. Spikes and wicks past the edges never move the edges or the midline (Engine 3 reads them as price action).
+    - **Same zone works from both sides:** a ceiling first and a floor after; fights from above and from below both count.
+    - **Every new visit is checked** (midline fight + turns near the edges); changes are only suggested and the owner approves.
+    - **Keeping it centered (replaces older volume-peak wording below):** tighten = both edges evenly; shift = the whole zone (edges and midline together) moves ≤ 10 pts; merge last; a 100 is added only by widening evenly within the width limits, else it is a WATCH line; an approved nudge moves the whole zone. If the volume peak or fight price sits > 5 pts off the midline, the zone is tagged UNCERTAIN (warning only, no move).
 
 Locked numbers (machine-checked against `engine1Rules.js`):
 
@@ -54,12 +61,16 @@ Locked numbers (machine-checked against `engine1Rules.js`):
 | touchMinPts | 0.25 | 2 |
 | touchAtrMult | 0.1 | 2 |
 | atrPeriod | 14 | 2 |
+| midlineDeadCenter | true | 11 |
+| midlineSource | bodyCrossAllVisits | 11 |
+| widthSource | recentTurns | 11 |
+| maxShiftPts | 10 | 11 |
 
 **Delivery (Engine 3 Lead, Dec 4 23:53 AZ):** the midline confidence tag and the midline-change notice will be delivered on Engine 26's zone object and Engine 18's zone record, keyed by the E1Z `stableId`. Engines 3 and 4 record and show them only; no gating on them without the owner's approval. Record per zone (Engine 4 Lead): `zoneId` (E1Z stableId), `midlineConfidence` (CONFIRMED / UNCERTAIN / NEW), `midlineErrorPts`, `suggestedMidline` { price, status: NONE | SUGGESTED | OWNER_APPROVED | OWNER_REJECTED }.
 
 ### Method detail
-1. **Midline first:** the negotiated price — an old sideways area on the 2h chart where price kept turning and later came back and reacted again.
-2. **Then the volume profile:** the area must be a thick block; **edges sit where the profile drops off**. Width is not a fixed percentage.
+1. **Midline first (look left):** the negotiated price — the center of all the price action in the area, where candle bodies cross most across older visits (locked rule 11).
+2. **Then width (look right):** sized from where recent price turns around the midline, built evenly; the volume profile only confirms the area is a real block (it no longer sets the edges — superseded Dec 5 by rule 11).
 3. **Two zone types:**
    - **TIME** — price spent time there → volume-profile peak.
    - **REJECTION** — repeated big wicks rejecting one price within days, then a fast move away (e.g. 7002.75–7040).
@@ -71,17 +82,17 @@ Locked numbers (machine-checked against `engine1Rules.js`):
    - **Zone width (top line to bottom line): minimum 35 pts.** Preferred up to ~40 where the volume edges support it (owner may raise the minimum to 40 after testing; Grader compares 35 vs 40 on hit rate, stop-outs and +10/+30/+60 results once history is rebuilt).
    - **Edge to edge (top of one zone → bottom of the next): minimum 40 pts** — the open room the zone-to-zone trade earns in.
    - Together these put midlines ≥ ~75 pts apart (owner average ~81).
-   - When a pair fails the 40-pt gap: (1) tighten edges toward each zone's volume peak (never below 35 wide); (2) shift the zones apart, midlines fixed (item 9); (3) merge and keep the stronger zone only as the last step, when tightening and shifting cannot reach 40.
+   - When a pair fails the 40-pt gap: (1) tighten both edges evenly, midline stays centered (never below 35 wide); (2) shift the whole zone apart, edges and midline together, ≤ 10 pts (item 9); (3) merge and keep the stronger zone only as the last step, when tightening and shifting cannot reach 40.
    - Wider zones are preferred over thinner ones because they give Engines 3 and 4 room to read price action at the midline and edges (owner, Dec 4).
 9. **Zone decisions (owner, Dec 4 22:12–22:19 AZ):**
-   - **Three windows:** candidates come from a recent window (~last 20 CME sessions), a medium window (~6 months) and all history — TIME nodes, REJECTION clusters and departure bases (tight 1–5 bar base, then a move away ≥ 3× the base height). Union them; within 10 pts = the same level. A zone exists if ANY window shows a real node that meets the owner rules. Edges come from the recent window's volume drop-off (medium if the recent window has no data there).
+   - **Three windows:** candidates come from a recent window (~last 20 CME sessions), a medium window (~6 months) and all history — TIME nodes, REJECTION clusters and departure bases (tight 1–5 bar base, then a move away ≥ 3× the base height). Union them; within 10 pts = the same level. A zone exists if ANY window shows a real node that meets the owner rules. The midline comes from the look-left windows (medium + all history, recent only if nothing older); width comes from recent turns, built evenly (rule 11).
    - **Never delete a rule-passing zone because of the big picture** — the automated trading needs zone-to-zone targets every ~80 pts. MINOR zones are kept.
    - **Tiers are labels only:** MAJOR = node on the medium/all-history profile + look-left score ≥ a parameter; MINOR = recent-structure zone (often inside a big-profile air pocket, e.g. 7247–7280 and 7159–7206 inside the 7000–7325 daily air pocket). Big-profile air pockets are reported separately; air-pocket / missing-zone labels between zones use the recent window.
-   - **Shift before merge:** when edge to edge < 40, tighten, then slide the facing zones apart (midlines fixed, each zone ≥ 35 wide); merge (keep the stronger) only if that is impossible or a zone would sit > 10 pts off its midline/volume peak. Every shift is logged.
+   - **Shift before merge:** when edge to edge < 40, tighten evenly, then slide the facing zones apart as whole zones (edges and midline move together, ≤ 10 pts, each zone ≥ 35 wide); merge (keep the stronger) only if that is impossible. Every shift is logged.
    - **Width:** minimum 35 (locked); maximum 40 by default; a MAJOR zone may go to 50 or more when its volume edges need it. Both are parameters; any zone > 40 is logged with the reason.
    - **Round numbers:** if extending a zone to a 100 would break the 40-pt gap, the 100 is a WATCH line (e.g. 7300 on Dec 4).
    - **Answer key:** the owner's current chart zones are the golden test (`scoreAgainstOwner`: midline within 10 + overlap). Every Surveyor change must keep or improve this score on real data (real-data run outside the repo).
-10. **Round numbers (owner, Dec 4):** every 100-level (7,000, 7,100 … 7,400 …) must be accounted for — inside/touching a zone or flagged as a round-number level; a 100-level within ~10 pts of a zone edge extends the edge to include it; midline candidates near a 100 get a bonus. Evidence: on 2 yrs of ES 1h (raw prices) day-size swing turns land within ±2.5 pts of a 100 8.0% vs 5% random (n=336); small 1h turns show no effect. Case: Dec 4 high 7,396–7,398 stalled under 7,400 while the owner zone started at 7,411.
+10. **Round numbers (owner, Dec 4):** every 100-level (7,000, 7,100 … 7,400 …) must be accounted for — inside/touching a zone or flagged as a round-number level; a 100-level within ~10 pts of a zone edge is included by widening the zone evenly (midline stays centered) when the width limits allow, else it is a WATCH line; midline candidates near a 100 get a bonus. Evidence: on 2 yrs of ES 1h (raw prices) day-size swing turns land within ±2.5 pts of a 100 8.0% vs 5% random (n=336); small 1h turns show no effect. Case: Dec 4 high 7,396–7,398 stalled under 7,400 while the owner zone started at 7,411.
 11. **Scope now:** owner zones within **±150 pts of current price**, analyzed every closed 10m bar. When price nears the window edge (~1 spacing away) or passes the last zone, Surveyor proposes zones for the next 150 pts.
 
 ## Evidence (Dec 4, ES 1h bars, approximate)

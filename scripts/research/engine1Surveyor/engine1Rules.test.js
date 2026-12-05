@@ -70,6 +70,10 @@ test("ENGINE1.md rule text states the same numbers as the code", () => {
     `relVol ≥ ${R.minRelVol.toFixed(1)}) completed 5m turns land anywhere inside the zone`,
     `prior ${R.baselineSessions} sessions of the same timeframe`,
     `5m pivot (low/high over ± ${R.turnPivotBars} bar)`,
+    "Midline from the LEFT, width from the RIGHT",
+    "Midline always dead center",
+    "built **evenly** around it",
+    `moves ≤ ${R.maxShiftPts} pts`,
   ];
   for (const m of must) assert.ok(s.includes(m), `ENGINE1.md locked rules must contain: "${m}"`);
   assert.equal(R.neverRetire, true);
