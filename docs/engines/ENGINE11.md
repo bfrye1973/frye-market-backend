@@ -43,10 +43,21 @@ Engine 11 is research and data only. It never gives trade permission, and it nev
   - **Seam:** ESZ2024 on both sides, no overlap.
 - **Backups:** owner PC `C:\Users\brian\Engine 11\backup-2026-12-04` (receipts, rebuilt rows, scripts; checksums verified). Licensed data: never on GitHub.
 
+## History v2 (Dec 4 evening) — fix for the outage, awaiting review
+- **PRs:** backend #603 (history v2) and frontend Frye-Dashboard #284 (pins). Runbook: `docs/engine11/HISTORY_V2_RUNBOOK.md`.
+- **Storage:** the 2020+ history is rebuilt from Massive on Backend-1 and kept on the persistent disk `/var/data/replay/engine11`. A boot reuses it in about 2 s. No GitHub artifact is involved.
+- **Builder equivalence:** the new streaming builder (about 340 MB peak) gives 757,477 / 757,477 rows identical to the original builders.
+- **Pinned dataset:** `research-dataset:8fdd3630…`, asOf 2026-12-05T00:00Z, 768,364 rows / 772 pages. A second independent rebuild reproduced it byte for byte.
+- **Install, owner OK:**
+  1. Merge #603 and #284.
+  2. Set `ENGINE11_HISTORY_REBUILD=yes` during the weekend close (Sun Dec 6, before 16:00 AZ).
+  3. Wait for `ENGINE11_V2_HISTORY_READY`.
+  4. Set it back to `no`.
+- **Owner node check (read-only):** private project doc `ENGINE11_NODE_CHECK_2026-12-04.md`, summary on #600. 12 of 15 approved owner nodes are exact on raw candles. The old Nov 8 tabs are on a back-adjusted (ESU2026) basis.
+- **Roll code:** the backend provider already honors the override and fails closed on an expired one (merged Dec 3). The chart's ESH7 acceptance waits for D1–D5.
+
 ## Next
-1. Daily gap list for 2020–2024 (known so far: Feb 27 – Mar 3 2020).
-2. Extend Oct 30 2026 → now.
-3. New single pipeline (acquire → build → verify → package → persistent `/var/data/replay/engine11/` + independent backup → serve). Boot reuses verified local pages and never depends on a GitHub artifact.
-4. Read-only owner-node check. Daily nodes are matched by `sourceSessionLabel`, with a ±2 pt tolerance (owner). The 2440 low waits on the owner.
-5. Roll code per the schedule above.
-6. Install and restore the dashboard only after owner approval.
+1. Review of #603 / #284 (ChatGPT Engine 11 Manager), then owner merge and the Sunday install.
+2. Chart roll acceptance (ESH7 after Dec 13 23:00Z) and roll marker, after D1–D5 and a preview the owner approves.
+3. History v3 after the roll: new asOf including ESH2027, a new dataset version, owner approval.
+4. Adjusted research view on the persistent disk, if wanted (D2).

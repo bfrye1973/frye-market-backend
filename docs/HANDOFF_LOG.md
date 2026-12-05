@@ -584,3 +584,9 @@ Newest at the bottom. One short entry per work session.
 - Owner locked: roll at **Sun Dec 13 16:00 AZ (23:00Z)**; acceptance = every difference explained, small provider revisions OK. New `docs/engines/ENGINE11.md`.
 - Backup on owner PC (`Engine 11\backup-2026-12-04`). Nothing deployed.
 - Next: gap list, Oct 30 → now, new pipeline with persistent storage, node check, roll code (Dec 7–9). Waits on owner: D1–D5 by Dec 6, Render Shell checks, 2440 low.
+
+## 2026-12-04 (evening) — Engine 11 lead (Claude): history v2 fix ready for review (#603 backend, Frye-Dashboard #284)
+- Outage cause: the 2020+ pages lived only in an expiring GitHub artifact and an ephemeral folder. Fix: Backend-1 rebuilds from Massive itself into the persistent disk `/var/data/replay/engine11`, verifies against pinned values and reuses the result on every boot.
+- New streaming builder: 757,477/757,477 rows identical to the original builders; pinned dataset `8fdd3630…` (asOf Dec 5 00:00Z, 768,364 rows); a second independent rebuild is byte-identical; 9 synthetic-fixture tests.
+- Node check (read-only) posted; daily-gap list posted; owner PC backup made.
+- Waits on: Manager review, owner merge, `ENGINE11_HISTORY_REBUILD=yes` on Sunday before 16:00 AZ, D1–D5 by Dec 6, owner answers on the 7 unmatched proposed nodes and the 2440 low.
