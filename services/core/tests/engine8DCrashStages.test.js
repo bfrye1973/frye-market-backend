@@ -28,7 +28,7 @@ console.log(JSON.stringify(p.inspectPaperInstructionRecovery({idempotencyKey:"CR
 for (const [stage, expected, orders, fills] of stages) {
   test("interruption " + stage + " fails closed and classifies original fill on restart", () => {
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),"engine8d-interrupt-"));
-    const env={...process.env,NODE_ENV:"test",ENGINE8_PAPER_DATA_DIR:dir,
+    const env={...process.env,NODE_ENV:"test",ENGINE8_TEST_MARKET_FILL_PRICE:"6000",ENGINE8_PAPER_DATA_DIR:dir,
       ENGINE8_PAPER_TEST_CRASH_AT:stage, ENGINE8_PAPER_ONLY:"0"};
     delete env.ENGINE8_KILL_SWITCH;
     try {

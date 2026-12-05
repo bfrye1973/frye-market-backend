@@ -610,3 +610,7 @@ Newest at the bottom. One short entry per work session.
 - Measured 100-level overshoot on ES 10m 2020–2026 raw: no different from 25/50/75 levels.
 - Rule 12 (PROVISIONAL, owner judgment): a 100 inside any zone sits ≥ 8 pts inside both edges; widen evenly → shift ≤ 5 → flag. Re-check ~Dec 26 with live trades.
 - Next: round 5 of the picture-bot training (zone above 7557.5–7612); decide whether the picture bot becomes a paid service (owner approved paying if it clearly beats the number bot); owner updates his zones file himself.
+
+## 2026-12-04/05 — Engine 8 (Claude, Engine 8 manager)
+- Built PR #593: Strategy 1 PAPER entries are MARKET orders at the real price (last closed 1m ES close of the live contract); stale/missing/wrong contract → refused with a reason, no plan-price fallback; Journal keeps entry.price (real) + plannedEntryPrice.
+- Owner decisions Dec 5 (#623): one Strategy 1 trade at a time (Engine 8's open-trade guard stays; #427 to be amended); merge #593 after Sentinel review, before Sunday's open; Sunday starts on the 0.25% stop. Owner mirrors every PAPER trade by hand with 2 MES (C1 at P1, C2 at P2). #621 closed: alerts go to Watchdog (#439).
