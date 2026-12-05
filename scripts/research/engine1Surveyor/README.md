@@ -108,6 +108,24 @@ Every step is logged in `geometry[]` and the owner note. Together the rules forc
   `scripts/research/engine1Grader/midlineError.js` (Grader). Locked numbers live in `engine1Rules.js` and are checked
   against ENGINE1.md by `engine1Rules.test.js`.
 
+## Rule 11 (owner, Dec 5 12:14 AZ): midline from the left, width from the right (`rule11.core.js`)
+Rule 11 is ON by default (`SURVEYOR_CONFIG.rule11` is derived from `engine1Rules.js`). The candidate levels still come
+from the three-window finder. Each candidate is then rebuilt in four steps:
+1. **Midline (look left).** The centre of the candle-body crossings (open→close; wicks ignored) within ±20 pts of the
+   candidate, over every OLDER visit. Older = bars before the recent 20 sessions. Recent bars are used only if the
+   area has no older visit. Each visit is normalised, so one long sideways patch counts the same as one visit.
+   Candidates whose new midlines land within 10 pts are united.
+2. **Width (look right).** Twice the 75th-percentile distance of recent closed-candle turns (1h pivots, ±2 bars)
+   from the midline. The zone is built evenly around the midline and clamped to 35–40 (MAJOR up to 50). With no
+   recent turns, the width defaults to 40. The midline is always exactly (low + high) / 2.
+3. **Spacing.** Strongest zones are placed first. If two zones are closer than 40 pts edge to edge: tighten both
+   facing zones evenly (never below 35), then shift each whole zone by up to 10 pts (the midline moves with it),
+   then merge as the last step. A 100-level is included only by widening evenly within the width limit and the gap;
+   otherwise it is a WATCH line.
+4. **UNCERTAIN tag** (warning only; the zone does not move) when the volume peak inside the zone, or the recent fight
+   price, is more than 5 pts from the midline. The recent fight price is the median of the per-visit whole-zone
+   measures on closed 10m bars, from the optional `--bars10m` input.
+
 ## Output (shadow, for the Engine 18 amber toggle later)
 `surveyor_shadow.json`: `proposals[]` = `{proposalId, type TIME|REJECTION, low, high, mid, width, evidence,
 widthAdjusted, tier, windows, geometry, airPocketAbove,
