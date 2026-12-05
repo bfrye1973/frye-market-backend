@@ -60,4 +60,8 @@ export const ENGINE1_RULES = Object.freeze({
   roundInsidePts: 8,
   roundShiftMaxPts: 5,
   roundRuleProvisional: true,
+  // Rule 13 (owner, Dec 5 14:51 AZ): Engine 1 may edit the owner zones file at any time, except while a
+  // trade is active (whole file frozen); parser + locked-rule checks before, owner note after.
+  zoneFileEditAllowed: true,
+  zoneFileFrozenDuringActiveTrade: true,
 });
