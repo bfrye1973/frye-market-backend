@@ -1,0 +1,14 @@
+{
+  "schema": "engine1.answerKey.v1",
+  "source": "Owner's current chart zones, Dec 5 2026 (Engine 1 Manager, rule-11 assignment). Owner-drawn levels on the ESZ6 (ESZ2026) basis, not market data.",
+  "basis": "ESZ6",
+  "midTolPts": 10,
+  "zones": [
+    { "low": 7490, "high": 7525.5 },
+    { "low": 7395.75, "high": 7432 },
+    { "low": 7336.5, "high": 7371.25 },
+    { "low": 7245.75, "high": 7280.75 },
+    { "low": 7159.25, "high": 7205.75 },
+    { "low": 7002.75, "high": 7040 }
+  ]
+}

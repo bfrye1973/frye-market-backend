@@ -10,7 +10,8 @@
 // - --zone-history: Engine 18 zone history (evidence only, optional, fails soft): the endpoint
 //   https://frye-market-backend-1.onrender.com/api/v1/engine18/zone-history (index + ?zoneId=),
 //   a directory of per-zone JSON files, or one per-zone/combined JSON file.
-// - --answer-key FILE (default answerKey.owner-2026-12-04.json next to this script): owner chart
+// - --bars10m FILE: closed 10m bars (same basis), optional, for the rule-11 UNCERTAIN fight check.
+// - --answer-key FILE (default answerKey.owner-2026-12-05.json next to this script): owner chart
 //   zones; the run reports scoreAgainstOwner per zone. Every change must keep or improve it.
 //
 // - --from: a date-only value is 00:00 in --from-tz (default UTC: 2026-11-13 = 17:00 AZ on Nov 12).
@@ -86,6 +87,8 @@ for (const [name, B] of [["bars", bars], ["left", leftBars]]) {
   const n = (B || []).filter((b) => b.basis === "UNKNOWN").length;
   if (n) warnings.push(`${n} ${name} bars have an UNKNOWN contract (outside the contract map) and were left out`);
 }
+// Optional closed 10m bars (same basis) for the rule-11 recent fight-price check.
+const bars10m = a.bars10m ? JSON.parse(fs.readFileSync(a.bars10m, "utf8")).sort((x, y) => x.time - y.time) : null;
 const registry = JSON.parse(fs.readFileSync(path.join(repo, "services/core/data/engine1-zone-registry.json"), "utf8"));
 const fromTz = a["from-tz"] || "UTC";
 const fromSec = parseFrom(a.from, fromTz);
@@ -122,7 +125,7 @@ if (a["zone-history"]) {
 
 let r;
 try {
-  r = walkForward({ bars, fromSec, toSec, stepSec: Number(a.step || cfg.tfSec), registry, cfg, basis, leftBars, range });
+  r = walkForward({ bars, fromSec, toSec, stepSec: Number(a.step || cfg.tfSec), registry, cfg, basis, leftBars, range, bars10m });
 } catch (e) { console.error(String(e.message || e)); process.exit(3); }
 warnings.push(...(r.warnings || []));
 // Lookback sensitivity: same final survey from another start.
@@ -145,7 +148,7 @@ const ownerZoneEvidence = zoneHistory ? registryOnBasis(registry, basis).usable.
   const h = zoneHistory.find((x) => (x.stableId && x.stableId === z.stableId) || (x.lo === z.low && x.hi === z.high));
   return h ? { stableId: z.stableId, low: z.low, high: z.high, mid: z.mid, engine18: h } : null;
 }).filter(Boolean) : null;
-const keyFile = a["answer-key"] || path.join(here, "answerKey.owner-2026-12-04.json");
+const keyFile = a["answer-key"] || path.join(here, "answerKey.owner-2026-12-05.json");
 const answerKey = fs.existsSync(keyFile) ? JSON.parse(fs.readFileSync(keyFile, "utf8")) : null;
 const answerScore = answerKey ? { key: path.basename(keyFile), ...scoreAgainstOwner(r.proposals, answerKey.zones, { ...cfg, answerKeyMidPts: answerKey.midTolPts ?? cfg.answerKeyMidPts }) } : null;
 const span = (B) => B && B.length ? { from: new Date(B[0].time * 1000).toISOString(), to: new Date(B[B.length - 1].time * 1000).toISOString(), bases: [...new Set(B.map((b) => b.basis))] } : null;

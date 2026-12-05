@@ -602,3 +602,14 @@ Newest at the bottom. One short entry per work session.
 - Backend: `services/core/logic/engine1Zones/` (pure core + child job) and `routes/engine1Zones.js`, off unless `ENGINE1_ZONES_ENABLED=true`. Bars from the Engine 11 v2 1h pages on the disk + the server's own futures OHLC; roll offsets from the Engine 11 receipts already on the disk (no new access, no new cost). Writes derived levels only to `/var/data/replay/engine1/zones` (current hourly, 71 replay months once). Endpoints `/api/v1/engine1/zones`, `/zones/replay/months`, `/zones/replay?month=`. Real-data check outside the repo: 71/71 replay months identical to the #609 replay log. 7 synthetic tests in CI.
 - Frontend: Indicators panel group "Engine 1 — Zone Finder (shadow)", all default OFF (current zones, replay month + picker, WATCH lines, air pockets). Orange bands, grey WATCH, faint grey air pockets. Replay drawn from the survey time in that month's contract prices (the chart's Engine 11 history is unadjusted, so they line up); optional shift to today's contract.
 - Waits on: Sentinel on both SHAs; owner preview approval; owner sets `ENGINE1_ZONES_ENABLED=true` on frye-market-backend-1 after merge.
+
+## 2026-12-05 — Engine 1 Surveyor: rule 11 in code (branch `engine1-surveyor-rule11-20261205`)
+- `scripts/research/engine1Surveyor/rule11.core.js` (default ON):
+  - Midline = per-visit body-crossing centre over older visits (wicks ignored).
+  - Width = recent turns, built evenly, 35–40 (MAJOR 50); midline exactly centred.
+  - Spacing: tighten evenly, then shift the whole zone ≤ 10, then merge last; 100-levels only by even widening, else WATCH.
+  - UNCERTAIN when the volume peak or the recent fight price is > 5 pts off the midline.
+- New answer key `answerKey.owner-2026-12-05.json`. `--bars10m` option added. 9 new synthetic tests.
+- Real data (Engine 11 v2 export, ESZ2026-adjusted, 6840–7550): 5/6 found, average midline error 7.0 pts on found zones (v1.2 was 1.98). Not reproduced: 7245.75–7280.75 (bot 7233.75–7268.75, mid 7251.25, −12).
+- Waits on: Manager/owner decision on the regression; Sentinel; owner merge.
+

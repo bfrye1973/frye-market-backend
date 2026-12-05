@@ -16,6 +16,8 @@
 // by T. Thresholds are starting values (change only with the Engine 1 Manager + owner).
 
 import { ENGINE1_RULES as R } from "./engine1Rules.js";
+import { applyRule11 } from "./rule11.core.js";
+import { fightPriceZone } from "../engine1Grader/midlineError.js";
 
 export const SURVEYOR_CONFIG = Object.freeze({
   tfSec: 3600,
@@ -87,6 +89,7 @@ export const SURVEYOR_CONFIG = Object.freeze({
   borderlineMidPts: 20,
   borderlineOverlap: 0.3,
   trackMidPts: 10,        // walk-forward: same proposal if same type and midline within 10 pts
+  rule11: R.midlineDeadCenter && R.midlineSource === "bodyCrossAllVisits" && R.widthSource === "recentTurns", // owner rule 11
   neverRetire: R.neverRetire, // owner-locked rule 6: formed proposals are kept (RETAINED_NOT_REDRAWN), never dropped
   retainMinSessions: 5,   // a proposal is "formed" once it lasted >= 5 CME sessions (Sentinel #606); shorter = TRANSIENT
   // LOOK LEFT (owner rule Dec 4 11:29 AZ): recurrence of the same negotiated midline across
@@ -500,6 +503,11 @@ export function applySpacing(zones, profile, cfg = SURVEYOR_CONFIG) {
   for (const z of merged0) { trimToPreferredWidth(z, cfg); ensureMinWidth(z, cfg); }
   const kept = enforceEdgeGaps(merged0, cfg);
   applyRoundExtensions(kept, cfg);
+  return labelGaps(kept, profile, cfg);
+}
+
+// Midline-spacing labels between neighbouring zones (gap volume from the given profile).
+export function labelGaps(kept, profile, cfg = SURVEYOR_CONFIG) {
   kept.sort((a, b) => b.mid - a.mid);
   const gaps = [];
   for (let i = 0; i + 1 < kept.length; i++) {
@@ -771,7 +779,29 @@ export function matchRegistry(z, registry, cfg = SURVEYOR_CONFIG, basis = null) 
   return { ...c, needsOwnerMatch: c.quality !== "MATCH", candidates: cands, ...extra };
 }
 
-export function surveyAsOf({ bars, asOfSec, fromSec = -Infinity, registry = null, cfg = SURVEYOR_CONFIG, basis = null, leftBars = null, range = null }) {
+// Recent fight price per zone (rule 11 UNCERTAIN check): median over recent visits of the whole-zone
+// measure on closed 10m bars; relative-volume baseline = the 20 sessions before the recent window.
+export function recentFightPrice(z, bars10m, recentStartSec, cfg = SURVEYOR_CONFIG) {
+  if (!bars10m || !bars10m.length) return null;
+  const recent = bars10m.filter((b) => b.time >= recentStartSec);
+  const prior = bars10m.filter((b) => b.time < recentStartSec);
+  const sess = [...new Set(prior.map((b) => cmeSession(b.time)))].slice(-R.baselineSessions);
+  const keep = new Set(sess);
+  const pv = prior.filter((b) => keep.has(cmeSession(b.time))).map((b) => b.volume).filter(Number.isFinite);
+  const baseline10m = pv.length ? { avgVolume: pv.reduce((a, b) => a + b, 0) / pv.length, medianVolume: median(pv) } : undefined;
+  const fights = [];
+  let cur = [], last = null;
+  const flush = () => { if (cur.length) { const f = fightPriceZone(z, { bars10m: cur.map((b) => ({ ...b, closed: true })), baseline10m }); if (f) fights.push(f.price); } cur = []; };
+  for (const b of recent) {
+    if (b.high < z.low || b.low > z.high) { if (last !== null && b.time - last > 3600) { flush(); last = null; } continue; }
+    if (last !== null && b.time - last > 3600) flush();
+    cur.push(b); last = b.time;
+  }
+  flush();
+  return fights.length ? median(fights) : null;
+}
+
+export function surveyAsOf({ bars, asOfSec, fromSec = -Infinity, registry = null, cfg = SURVEYOR_CONFIG, basis = null, leftBars = null, range = null, bars10m = null }) {
   const B0 = closedBarsAsOf(bars, asOfSec, cfg.tfSec, fromSec);
   const unknown = B0.filter((b) => b.basis === "UNKNOWN").length;
   const latest = B0[B0.length - 1];
@@ -793,7 +823,19 @@ export function surveyAsOf({ bars, asOfSec, fromSec = -Infinity, registry = null
     profile = buildProfile(B, cfg, normWin);
     raw = [...findTimeNodes(profile, cfg), ...findRejectionZones(B, cfg)];
   }
-  const { zones, gaps } = applySpacing(raw, profile, cfg);
+  let zones, gaps;
+  if (cfg.rule11 && mw) {
+    // Owner rule 11: midline from the left (older visits), width from the right (recent turns),
+    // dead center; spacing tighten evenly -> shift whole zone -> merge.
+    const W = splitWindows(B, asOfSec, cfg);
+    const recentStart = W.recent.length ? W.recent[0].time : asOfSec;
+    const older = B.filter((b) => b.time < recentStart);
+    const closed10 = bars10m ? bars10m.filter((b) => b.time + 600 <= asOfSec && b.time >= fromSec) : null;
+    const cands = raw.filter((z) => !range || (z.mid >= range.low - 60 && z.mid <= range.high + 60));
+    const r11 = applyRule11(cands, { older, recent: W.recent, volumeBars: B, rank: rankZone, fightPriceOf: closed10 ? (z) => recentFightPrice(z, closed10, recentStart, cfg) : null });
+    ({ zones, gaps } = labelGaps(r11, profile, cfg));
+    for (const z of zones) z.width = +(z.high - z.low).toFixed(2);
+  } else ({ zones, gaps } = applySpacing(raw, profile, cfg));
   const scope = range ? { low: range.low, high: range.high, notes: [`fixed range ${range.low}-${range.high}`] } : scopeFor(price, zones, cfg);
   const notes = [...scope.notes];
   if (scope.high > profile.high) notes.push(`no history above ${profile.high}: only REJECTION zones and air pockets can be proposed there`);
@@ -839,7 +881,7 @@ export function surveyAsOf({ bars, asOfSec, fromSec = -Infinity, registry = null
 
 // Walk forward bar by bar (no lookahead) and keep proposal identity: same type and midline
 // within trackMidPts of a live proposal = same proposalId, keeps firstProposedAt.
-export function walkForward({ bars, fromSec, toSec, stepSec, registry = null, cfg = SURVEYOR_CONFIG, warmupBars = 24, basis = null, leftBars = null, range = null }) {
+export function walkForward({ bars, fromSec, toSec, stepSec, registry = null, cfg = SURVEYOR_CONFIG, warmupBars = 24, basis = null, leftBars = null, range = null, bars10m = null }) {
   const live = [];
   let seq = 0;
   let last = null;
@@ -848,7 +890,7 @@ export function walkForward({ bars, fromSec, toSec, stepSec, registry = null, cf
   if (!times.length || times[times.length - 1] !== toSec) times.push(toSec);
   for (const t of times) {
     // Look-left recurrence is only computed at the final step (it does not change identity).
-    const r = surveyAsOf({ bars, asOfSec: t, fromSec, registry, cfg, basis, range, leftBars: t === times[times.length - 1] ? leftBars : null });
+    const r = surveyAsOf({ bars, asOfSec: t, fromSec, registry, cfg, basis, range, leftBars: t === times[times.length - 1] ? leftBars : null, bars10m: t === times[times.length - 1] ? bars10m : null });
     for (const p of r.proposals) {
       let k = live.find((x) => x.type === p.type && Math.abs(x.mid - p.mid) <= cfg.trackMidPts);
       if (!k) {
