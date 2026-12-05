@@ -146,3 +146,15 @@ test('order book (Plan B): 117 subscribe + 115 snapshot only after the market-da
  await Promise.race([s2.start(),new Promise((_,j)=>setTimeout(()=>j(Error('timeout')),15000))]);
  assert.ok(!l2.sends.some(s=>s.id===115||s.id===117));assert.equal(s2.health().orderBook.enabled,false);
 });
+
+test('order book: a market-data subscription ACK before authentication is ignored; DBO starts only after login + subscription',async()=>{
+ const {createLiveBook}=await import('../logic/engine18/engine18LiveBook.js');
+ const {FakeWS,log}=fakeFactory({onTicker:ws=>ws.reply(trade(7400.25))});
+ class Early extends FakeWS{constructor(u){super(u);if(u!==MULTI)queueMicrotask(()=>this.emit('message',frame(101,[ok])))}}
+ const book=createLiveBook({symbol:'ESZ6',now:()=>MON_NOON});let sess;
+ sess=createLiveSession({env:ENV,WebSocketImpl:Early,warmStart:false,now:()=>MON_NOON,book,onMessage:()=>setTimeout(()=>sess.stop(),50),sleep:async()=>{sess.stop()}});
+ await Promise.race([sess.start(),new Promise((_,j)=>setTimeout(()=>j(Error('timeout')),15000))]);
+ const t=log.sends.filter(s=>!s.url.startsWith(MULTI)).map(s=>s.id);
+ assert.ok(t.indexOf(117)>t.indexOf(10)&&t.indexOf(117)>t.indexOf(100),'117 only after login and 100');
+ assert.equal(sess.health().ackBeforeLogin,true);
+});

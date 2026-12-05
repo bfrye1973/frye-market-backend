@@ -52,7 +52,7 @@ const boundedLog=(max=200)=>{const a=[];return {push(x){a.push(x);if(a.length>ma
 export const BOOK_SEND_ALLOWLIST=Object.freeze([115,117]);
 function runTickerSession({cfg,gateway,WebSocketImpl,onMessage,onState,shouldStop,loginTimeoutMs,staleMs,now,book=null}){
  return new Promise(resolve=>{
-  let ws,hb,loginT,staleT,done=false,closing=false,lastData=now();
+  let ws,hb,loginT,staleT,done=false,closing=false,lastData=now(),authed=false;
   const sent=boundedLog();
   const finish=why=>{if(done)return;done=true;clearInterval(hb);clearInterval(staleT);clearTimeout(loginT);closeQuietly(ws);try{book?.onDisconnect(why)}catch{}resolve(why)};
   const send=buf=>{try{guardedSend(ws,buf,sent);return true}catch{finish('SEND_FAILED');return false}};
@@ -80,12 +80,13 @@ function runTickerSession({cfg,gateway,WebSocketImpl,onMessage,onState,shouldSto
    let m;try{m=parseInbound(data)}catch{return}
    if(m.kind==='LOGIN'){let L;try{L=parsePaperLogin(data)}catch{return finish('LOGIN_INVALID')}
     clearTimeout(loginT);if(!L.accepted){onState({loginRpCode:L.rpCode});return finish('LOGIN_REJECTED')}
-    onState({connected:true,authenticated:true,heartbeatSec:L.heartbeatSec});
+    authed=true;onState({connected:true,authenticated:true,heartbeatSec:L.heartbeatSec});
     send(encodeConformanceHeartbeat());
     hb=setInterval(()=>send(encodeConformanceHeartbeat()),Math.max(1000,Math.min(30000,Math.floor((L.heartbeatSec||10)*650))));
     send(encodeMarketDataRequest({symbol:cfg.symbol,exchange:cfg.exchange,subscribe:true}));lastData=now();return}
-   if(m.kind==='SUBSCRIPTION'){onState({subscribed:m.accepted});if(!m.accepted&&!closing)close('SUBSCRIPTION_REJECTED');
-    else if(m.accepted&&book){for(const f of book.startFrames())sendBook(f)}return} // armed only after login + market-data subscription
+   if(m.kind==='SUBSCRIPTION'){if(!authed){onState({ackBeforeLogin:true});return} // never accept a subscription ACK before authentication
+    onState({subscribed:m.accepted});if(!m.accepted&&!closing)close('SUBSCRIPTION_REJECTED');
+    else if(m.accepted&&book&&authed&&!closing){for(const f of book.startFrames())sendBook(f)}return} // DBO only after authenticated login + accepted market-data subscription
    if(m.kind==='HEARTBEAT'){if(!m.accepted&&!closing)close('HEARTBEAT_REJECTED');return}
    if(m.kind==='FORCED_LOGOUT')return finish('FORCED_LOGOUT');
    if(m.kind==='LOGOUT'){if(closing)finish('CLOSED');return}

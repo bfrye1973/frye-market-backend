@@ -38,7 +38,7 @@ test('reconnect: new generation, state cleared, old ACK ids no longer count', ()
  assert.equal(templateOf(b.stopFrame()),117);
 });
 
-const obs=(levels,extra={})=>({suppressed:false,generation:1,label:'EMPIRICALLY_RECONCILED_UNVERIFIED',quality:'RECONCILED',lastRefreshAgeMs:5000,ambiguousOverlapOrders:0,levels,...extra});
+const obs=(levels,extra={})=>({suppressed:false,generation:1,label:'EMPIRICALLY_RECONCILED_UNVERIFIED',quality:'RECONCILED',lastRefreshAgeMs:5000,ambiguousOverlapOrders:0,observedAtMs:1000,levels,...extra});
 const L=(id,qty,{price=7432.75,side='ASK',huge=false}={})=>({id,price,side,qty,huge,observation:qty==null?'NOT_OBSERVED':'OBSERVED_ORDERS'});
 
 test('wall: unknown quantity never becomes PULL/SWEEP; HELD / PULL / SWEEP candidates with exact tape; one evaluation per price', ()=>{
@@ -57,27 +57,54 @@ test('wall: unknown quantity never becomes PULL/SWEEP; HELD / PULL / SWEEP candi
  assert.equal(calls,1);assert.deepEqual(w5.forId('LINE:1'),w5.forId('ZONE:Z:MIDLINE'));
 });
 
-test('wall resets: generation change, session rollover, price/side change; stale/suppressed -> UNKNOWN; expiry', ()=>{
+test('wall resets: generation change, session rollover, id rebinding to a new price; suppressed -> UNKNOWN; expiry', ()=>{
  const w=createWallTracker();w.update(obs([L('A',1000)]),{minuteStartT:60,tradedAt:()=>0,sessionKey:'s1'});assert.equal(w.size(),1);
- w.update(obs([L('A',1000)],{generation:2}),{minuteStartT:120,tradedAt:()=>0,sessionKey:'s1'});assert.equal(w.size(),1);assert.equal(w.forId('A').peakQty,1000);
+ w.update(obs([L('A',900)],{generation:2}),{minuteStartT:120,tradedAt:()=>0,sessionKey:'s1'});assert.equal(w.forId('A').peakQty,900,'generation reset');
  w.update(obs([L('A',800)],{generation:2}),{minuteStartT:180,tradedAt:()=>0,sessionKey:'s2'});assert.equal(w.forId('A').peakQty,800,'session rollover reset');
- w.update(obs([L('A',800,{price:7431.75})],{generation:2}),{minuteStartT:240,tradedAt:()=>0,sessionKey:'s2'});assert.equal(w.forId('A').price,7432.75,'old key keeps the old price until it expires');
- w.update({suppressed:true,reason:'STALE',generation:2,levels:[]},{minuteStartT:300,sessionKey:'s2'});assert.ok(w.all().every(x=>x.status===WALL.UNKNOWN));
+ w.update(obs([L('A',500,{price:7431.75})],{generation:2}),{minuteStartT:240,tradedAt:()=>0,sessionKey:'s2'});
+ assert.equal(w.forId('A').price,7431.75,'id now bound to the new price');assert.equal(w.forId('A').peakQty,500,'no history from the old price');
+ assert.equal(w.forId('A',{price:7432.75}),null,'old price never returned for this id');
+ w.update({suppressed:true,reason:'DBO_STALE',generation:2,levels:[]},{minuteStartT:300,sessionKey:'s2'});assert.ok(w.all().every(x=>x.status===WALL.UNKNOWN&&x.evidenceMinutes===0));
  w.update(obs([],{generation:2}),{minuteStartT:300+31*60,sessionKey:'s2'});assert.equal(w.size(),0,'expired');
 });
 
-test('tape: exact prints per completed minute and tick; minute step once per minute; GETs never change walls; public stub has no quantities', ()=>{
- const tape=createMinuteTape();tape.add({minute:600,price:7432.75,size:5});tape.add({minute:600,price:7432.75,size:3});tape.add({minute:660,price:7432.75,size:9});
- assert.equal(tape.at(600,7432.75),8);assert.equal(tape.at(600,7433),0);assert.equal(tape.at(720,7432.75),null);
- let n=0;const liveBook={status:()=>({enabled:true,generation:1}),restingAt:keys=>{n++;return obs(keys.map(k=>L(k.id,700,{price:k.price})))}};
- const step=createBookMinuteStep({liveBook,tape});
- const snap=()=>({t:660,price:7430,lines:[{id:'1',price:7432.75}],zoneFeed:{zones:[{zoneId:'Z',levels:{MIDLINE:{price:7432.75},TOP:{price:7445.25},BOTTOM:{price:7420.25}}}],inZone:{levels:[{id:'1',price:7432.75}]}}});
- assert.equal(step.step(snap()),true);assert.equal(step.step(snap()),false,'same minute twice');assert.equal(n,1);
- const before=JSON.stringify(step.wall.all());for(let i=0;i<5;i++)enrichSnapshotForOwner(snap(),{liveBook,minuteStep:step});
+test('wall evidence: missing current tape -> UNKNOWN (never PULL); trades before the peak excluded; gap resets', ()=>{
+ const w=createWallTracker();
+ w.update(obs([L('A',1000)]),{minuteStartT:60,tradedAt:()=>0});w.update(obs([L('A',200)]),{minuteStartT:120,tradedAt:()=>null});
+ assert.equal(w.forId('A').status,WALL.UNKNOWN,'missing tape this minute');assert.equal(w.forId('A').evidenceMinutes,0,'evidence reset');
+ const w2=createWallTracker(); // heavy trades BEFORE the peak, none after: a drop is a PULL candidate, not a SWEEP
+ w2.update(obs([L('B',400)]),{minuteStartT:60,tradedAt:()=>900});w2.update(obs([L('B',1000)]),{minuteStartT:120,tradedAt:()=>900});
+ w2.update(obs([L('B',100)]),{minuteStartT:180,tradedAt:()=>0,lastPrice:7433.5});assert.equal(w2.forId('B').status,WALL.PULL);assert.equal(w2.forId('B').tradedAfterPeak,0);
+ const w3=createWallTracker(); // a 2-minute gap resets the evidence, so the later drop is not compared with the old peak
+ w3.update(obs([L('C',1000)]),{minuteStartT:60,tradedAt:()=>0});w3.update(obs([L('C',100)]),{minuteStartT:240,tradedAt:()=>0});
+ assert.notEqual(w3.forId('C').status,WALL.PULL);assert.equal(w3.forId('C').peakQty,100);
+});
+
+test('reads: stale / old-generation / disconnected suppress immediately; authorized read never leaks into a later public read', ()=>{
+ let live={ok:true,generation:1};let t=10000;
+ const liveBook={status:()=>({enabled:true,generation:live.generation}),liveness:()=>live,
+  restingAt:keys=>obs(keys.map(k=>L(k.id,700,{price:k.price})),{observedAtMs:t})};
+ const tape=createMinuteTape();const step=createBookMinuteStep({liveBook,tape});
+ const shared={t:660,price:7430,lines:[{id:'1',price:7432.75}],zoneFeed:{zones:[{zoneId:'Z',levels:{MIDLINE:{price:7432.75},TOP:{price:7445.25},BOTTOM:{price:7420.25}}}],inZone:{levels:[{id:'1',price:7432.75}]}}};
+ assert.equal(step.step(shared),true);assert.equal(step.step(shared),false,'same minute twice');
+ const own=enrichSnapshotForOwner(shared,{liveBook,minuteStep:step,now:()=>t+1000});
+ assert.equal(own.lines[0].restingSize.qty,700);assert.equal(own.zoneFeed.zones[0].levels.MIDLINE.restingSize.qty,700);assert.equal(own.zoneFeed.inZone.levels[0].restingSize.qty,700);
+ assert.equal(own.lines[0].restingSize.bookObservedAtMs,t);assert.equal(own.lines[0].restingSize.stepMinuteClose,660);
+ assert.ok(!JSON.stringify(shared).includes('restingSize'),'shared snapshot untouched');
+ const pub=publicOrderBookStub(shared,liveBook);assert.ok(!JSON.stringify(pub).includes('restingSize'));assert.equal(pub.orderBook.access,'OWNER_KEY_REQUIRED');
+ assert.equal(shared.orderBook,undefined,'public stub does not modify the shared object');
+ assert.equal(enrichSnapshotForOwner(shared,{liveBook,minuteStep:step,now:()=>t+200000}).lines[0].restingSize.reason,'OBSERVATION_STALE');
+ live={ok:false,reason:'NOT_ARMED',generation:2};const dis=enrichSnapshotForOwner(shared,{liveBook,minuteStep:step,now:()=>t+1000});
+ assert.equal(dis.lines[0].restingSize.available,false);assert.equal(dis.lines[0].restingSize.reason,'NOT_ARMED');assert.deepEqual(dis.orderBook.walls,[]);
+ live={ok:true,generation:2};assert.equal(enrichSnapshotForOwner(shared,{liveBook,minuteStep:step,now:()=>t+1000}).lines[0].restingSize.reason,'OBSERVATION_FROM_OLD_GENERATION');
+ const before=JSON.stringify(step.wall.all());for(let i=0;i<5;i++)enrichSnapshotForOwner(shared,{liveBook,minuteStep:step,now:()=>t+1000});
  assert.equal(JSON.stringify(step.wall.all()),before,'reads do not change state');
- const s=enrichSnapshotForOwner(snap(),{liveBook,minuteStep:step});
- assert.equal(s.lines[0].restingSize.qty,700);assert.equal(s.zoneFeed.zones[0].levels.MIDLINE.restingSize.qty,700);assert.equal(s.lines[0].restingSize.verified,false);
- assert.equal(s.zoneFeed.inZone.levels[0].restingSize.qty,700);assert.equal(s.orderBook.access,'OWNER');
- const pub=publicOrderBookStub(snap(),liveBook);assert.equal(pub.orderBook.access,'OWNER_KEY_REQUIRED');assert.ok(!JSON.stringify(pub).includes('restingSize'));
- assert.equal(bookKeys(snap()).length,4);
+ assert.equal(bookKeys(shared).length,4);
+});
+
+test('live book: DBO freshness monitoring (independent of minutes)', ()=>{
+ let n=0;const b=createLiveBook({symbol:'ESZ6',now:()=>n});
+ assert.equal(b.liveness().reason,'NOT_ARMED');b.startFrames();b.onFrame(ack('e18-g1-dbo-sub'));
+ n=100000;assert.notEqual(b.liveness().reason,'DBO_STALE','grace since arming');
+ n=200000;assert.equal(b.liveness().reason,'DBO_STALE');assert.equal(b.restingAt([{id:'x',price:7400}]).reason,'DBO_STALE');
 });

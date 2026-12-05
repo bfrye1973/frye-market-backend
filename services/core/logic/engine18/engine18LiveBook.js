@@ -21,13 +21,22 @@
 //    updated for 2 windows expire.
 //  - Private access: the server strips resting quantities and wall readings from /engine18/live unless the request
 //    carries the owner key (ENGINE18_OWNER_KEY, protected env var, >= 24 chars). CORS is not authentication.
+// 18D re-audit of b21d5e10 (Dec 5), three focused corrections:
+//  - Stale liquidity: every READ re-checks generation, subscription and freshness (book refresh age, independent DBO
+//    frame age, observation age) and suppresses cached quantities and walls immediately; a level id is bound to one
+//    price/side wall at a time, so a reused id never returns another price's history.
+//  - Walls: depletion uses only trades AFTER the observed peak, and needs complete live tape for every minute from the
+//    peak to now; a missing minute, an unknown observation or a gap resets the evidence (-> UNKNOWN). The book
+//    observation time is kept separately from the candle close.
+//  - Private access: owner enrichment works on a deep copy, never on the shared snapshot; DBO starts only after the
+//    session is authenticated AND the market-data subscription is accepted; independent DBO freshness monitoring.
 import {createAutoSyncBook,parseExchangeTime} from './engine18RithmicRefreshBook.js';
 import {encodeDboSnapshotRequest,encodeDboUpdatesRequest,parseSnapshotPart,parseUpdate,parseUpdatesAck,templateOf} from './engine18RithmicDboBook.js';
 
 export const LIVE_BOOK_TEMPLATES=Object.freeze({snapshotRequest:115,snapshotPart:116,updatesRequest:117,updatesAck:118,update:160,endEvent:161});
 export function orderBookEnabled(env=process.env){return env.ENGINE18_ORDER_BOOK_ENABLED==='YES'}
 export const BOOK_DEFAULTS=Object.freeze({hugeX:3,hugePct:0.9,refBandPts:8,minRefPerSide:20,wallDropFrac:0.5,pulledTradeFrac:0.25,sweptTradeFrac:0.5,
- heldMinFrac:0.5,wallWindowMin:15,maxLevels:48,tick:0.25});
+ heldMinFrac:0.5,wallWindowMin:15,maxLevels:48,tick:0.25,dboStaleMs:150000,obsMaxAgeMs:150000,bookMaxAgeMs:150000});
 export const WALL=Object.freeze({RESTING:'RESTING',HELD:'HELD_CANDIDATE',PULL:'PULL_CANDIDATE',SWEEP:'SWEEP_CANDIDATE',THINNING:'THINNING',UNKNOWN:'UNKNOWN'});
 const r2=x=>Math.round(x*100)/100;
 const median=a=>{const v=[...a].sort((x,y)=>x-y);if(!v.length)return null;const k=v.length>>1;return v.length%2?v[k]:(v[k-1]+v[k])/2};
@@ -39,11 +48,12 @@ export function createLiveBook({symbol,exchange='CME',now=Date.now,params={}}={}
  let book=createAutoSyncBook({symbol,exchange,now});let generation=1,snapN=0;
  let armed=false,subscribed=null,rejected=null; // armed = authenticated + market-data subscription accepted (this generation)
  const st={snapshotsRequested:0,updates:0,snapshotParts:0,acks:0,uncorrelatedAcks:0,reseeds:0,lastError:null,blockedRequests:0,ignoredBeforeArm:0};
+ let lastDboAt=null,armedAt=null;
  const next=()=>`e18-g${generation}-snap-${++snapN}`;
  return {
   get generation(){return generation},
   // Called by the session ONLY after login accepted + market-data subscription accepted.
-  startFrames(){if(armed)return [];armed=true;const id=next();const out=[encodeDboUpdatesRequest({symbol,exchange,subscribe:true,requestId:`e18-g${generation}-dbo-sub`})];
+  startFrames(){if(armed)return [];armed=true;armedAt=now();const id=next();const out=[encodeDboUpdatesRequest({symbol,exchange,subscribe:true,requestId:`e18-g${generation}-dbo-sub`})];
    if(book.beginRefresh(id)){st.snapshotsRequested++;out.push(encodeDboSnapshotRequest({symbol,exchange,requestId:id}))}return out},
   // Periodic: a 115 only when armed, not rejected, and Plan B says a refresh is due (60 s default, 15 s floor, one in flight).
   tickFrame(){if(!armed){st.blockedRequests++;return null}if(rejected||!book.refresh.refreshDue())return null;const id=next();
@@ -53,8 +63,8 @@ export function createLiveBook({symbol,exchange='CME',now=Date.now,params={}}={}
    if(![116,118,160,161].includes(id))return false;
    if(!armed){st.ignoredBeforeArm++;return true} // DBO frames before this generation is armed are ignored
    try{
-    if(id===116){st.snapshotParts++;book.onSnapshotPart(parseSnapshotPart(data));return true}
-    if(id===160){st.updates++;let et=null;try{et=parseExchangeTime(data)}catch{}book.onUpdate(parseUpdate(data),{exchangeTime:et});return true}
+    if(id===116){st.snapshotParts++;lastDboAt=now();book.onSnapshotPart(parseSnapshotPart(data));return true}
+    if(id===160){st.updates++;lastDboAt=now();let et=null;try{et=parseExchangeTime(data)}catch{}book.onUpdate(parseUpdate(data),{exchangeTime:et});return true}
     if(id===118){st.acks++;const a=parseUpdatesAck(data);
      if(a.userMsg===`e18-g${generation}-dbo-unsub`)return true;
      if(a.userMsg!==`e18-g${generation}-dbo-sub`){st.uncorrelatedAcks++;return true}  // correlated ACK only
@@ -62,15 +72,22 @@ export function createLiveBook({symbol,exchange='CME',now=Date.now,params={}}={}
     return true;
    }catch(e){st.lastError=String(e?.message||e).slice(0,120);book.refresh.noteFailure('PARSE_ERROR');return true}},
   // New generation on every disconnect: fresh Plan B book, subscription state cleared.
-  onDisconnect(reason='RECONNECT'){generation++;book=createAutoSyncBook({symbol,exchange,now});armed=false;subscribed=null;rejected=null;st.reseeds++;st.lastDisconnect=String(reason).slice(0,40)},
-  status(){return {enabled:true,generation,armed,subscribed,rejected,...st,sync:book.status(),quality:book.refresh.quality(),label:book.refresh.label()}},
+  onDisconnect(reason='RECONNECT'){generation++;book=createAutoSyncBook({symbol,exchange,now});armed=false;subscribed=null;rejected=null;lastDboAt=null;armedAt=null;st.reseeds++;st.lastDisconnect=String(reason).slice(0,40)},
+  status(){return {enabled:true,generation,armed,subscribed,rejected,...st,lastDboFrameAgeMs:lastDboAt==null?null:now()-lastDboAt,
+   sync:book.status(),quality:book.refresh.quality(),label:book.refresh.label()}},
+  // Independent DBO freshness: armed + ACKed + a 116/160 frame within dboStaleMs (or since arming, a grace of dboStaleMs).
+  liveness(){if(!armed)return {ok:false,reason:'NOT_ARMED',generation};if(subscribed!==true)return {ok:false,reason:rejected?'DBO_SUBSCRIPTION_REJECTED':'DBO_SUBSCRIPTION_NOT_ACKED',generation};
+   const ref=lastDboAt??armedAt;if(ref==null||now()-ref>P.dboStaleMs)return {ok:false,reason:'DBO_STALE',generation};
+   const q=book.refresh.quality();if(q==='STALE'||q==='INVALID'||q==='UNSEEDED')return {ok:false,reason:'BOOK_'+q,generation};
+   return {ok:true,generation}},
   // Resting size at named levels. Suppressed until the correlated DBO ACK was accepted for this generation.
   restingAt(levels){
    const lv=(levels||[]).filter(l=>l&&Number.isFinite(l.price)).slice(0,P.maxLevels);
-   if(!armed||subscribed!==true)return {suppressed:true,reason:!armed?'NOT_ARMED':rejected?'DBO_SUBSCRIPTION_REJECTED':'DBO_SUBSCRIPTION_NOT_ACKED',generation,levels:[]};
+   const live=this.liveness();if(!live.ok)return {suppressed:true,reason:live.reason,generation,levels:[],observedAtMs:now()};
    const base=book.refresh.liquidity({keyLevels:[]});
-   if(base.suppressed)return {suppressed:true,reason:base.reason,label:base.label,quality:base.quality,generation,levels:[]};
-   const common={label:base.label,quality:base.quality,lastRefreshAgeMs:base.lastRefreshAgeMs,ambiguousOverlapOrders:base.ambiguousOverlap?.orders??0,generation};
+   if(base.suppressed)return {suppressed:true,reason:base.reason,label:base.label,quality:base.quality,generation,levels:[],observedAtMs:now()};
+   const observedAtMs=base.computedAtMs??now();
+   const common={label:base.label,quality:base.quality,lastRefreshAgeMs:base.lastRefreshAgeMs,ambiguousOverlapOrders:base.ambiguousOverlap?.orders??0,generation,bookObservedAtMs:observedAtMs};
    const mid=base.midpoint;const grid=[];for(let p=Math.round((mid-P.refBandPts)*4)/4;p<=mid+P.refBandPts+1e-9;p+=0.25)grid.push({name:'ref',price:r2(p)});
    const ref={BID:[],ASK:[]};
    for(let i=0;i<grid.length;i+=64){const g=book.refresh.liquidity({keyLevels:grid.slice(i,i+64)});
@@ -84,7 +101,7 @@ export function createLiveBook({symbol,exchange='CME',now=Date.now,params={}}={}
      const hm=side?rule[side].hugeMinQty:null;
      out.push({id:k.name,price:k.price,where:k.where,distanceFromTouchPts:k.distanceFromTouchPts,side,observation:k.observation,
       qty,orders:observed?(k.bidOrders||0)+(k.askOrders||0):null,huge:hm!=null&&qty!=null?qty>=hm:null,...common})}}
-   return {suppressed:false,verified:false,evidence:'MIXED_ESTIMATE',midpoint:mid,...common,
+   return {suppressed:false,verified:false,evidence:'MIXED_ESTIMATE',midpoint:mid,observedAtMs,...common,
     hugeRule:{basis:`non-zero ticks within +/-${P.refBandPts} pts of the touch, per side, same snapshot`,bid:rule.BID,ask:rule.ASK,
      text:`HUGE = qty >= max(${P.hugeX} x median, p${Math.round(P.hugePct*100)}) of that side; needs >= ${P.minRefPerSide} samples (provisional shadow; not institutional identity, not a probability)`},levels:out};
   },
@@ -105,45 +122,60 @@ export function createMinuteTape({tick=0.25,keepMinutes=30}={}){
 }
 
 // Wall classification over completed minutes. Keyed by generation|side|price (a price or side change starts fresh).
+// Evidence (18D re-audit): each minute needs an observed quantity AND complete live tape for that minute; otherwise the
+// evidence resets (status UNKNOWN). A gap between minutes also resets. Depletion counts only trades AFTER the minute in
+// which the peak quantity was observed. A level id is bound to exactly one wall at a time.
 export function createWallTracker(params={}){
- const P={...BOOK_DEFAULTS,...params};let walls=new Map();let gen=null,session=null;
+ const P={...BOOK_DEFAULTS,...params};let walls=new Map();const idToKey=new Map();let gen=null,session=null;
+ const resetAll=()=>{walls=new Map();idToKey.clear()};
  return {
   // obs = restingAt(); minuteStartT = start (s) of the completed minute; tradedAt(price) -> exact prints that minute or null;
   // lastPrice = that minute's close; sessionKey = current session id
   update(obs,{minuteStartT,tradedAt=()=>null,lastPrice=null,sessionKey=null}={}){
-   if(gen!==null&&obs?.generation!=null&&obs.generation!==gen)walls=new Map();
-   if(session!==null&&sessionKey!==null&&sessionKey!==session)walls=new Map();
+   if(gen!==null&&obs?.generation!=null&&obs.generation!==gen)resetAll();
+   if(session!==null&&sessionKey!==null&&sessionKey!==session)resetAll();
    if(obs?.generation!=null)gen=obs.generation;if(sessionKey!==null)session=sessionKey;
-   for(const [k,w] of walls)if(minuteStartT-w.lastT>2*P.wallWindowMin*60)walls.delete(k);
-   if(!obs||obs.suppressed){for(const w of walls.values())w.status=WALL.UNKNOWN;return}
+   for(const [k,w] of walls)if(minuteStartT-w.lastT>2*P.wallWindowMin*60){walls.delete(k);for(const id of w.ids)if(idToKey.get(id)===k)idToKey.delete(id)}
+   if(!obs||obs.suppressed){for(const w of walls.values()){w.status=WALL.UNKNOWN;w.hist=[]}return}
    const tvCache=new Map();const tv=p=>{const k=tickKey(p,P.tick);if(!tvCache.has(k))tvCache.set(k,tradedAt(p));return tvCache.get(k)};
    const done=new Set();
    for(const l of obs.levels){
-    const key=`${obs.generation}|${l.side??'NONE'}|${l.price}`;const w=walls.get(key)||{key,ids:new Set(),price:l.price,side:l.side,hist:[],status:WALL.UNKNOWN,statusAtT:null,lastT:minuteStartT};
-    w.ids.add(String(l.id));w.lastT=minuteStartT;walls.set(key,w);
+    const id=String(l.id);const key=`${obs.generation}|${l.side??'NONE'}|${l.price}`;
+    const prevKey=idToKey.get(id);if(prevKey&&prevKey!==key){const old=walls.get(prevKey);if(old)old.ids.delete(id)}idToKey.set(id,key);
+    const w=walls.get(key)||{key,ids:new Set(),price:l.price,side:l.side,hist:[],status:WALL.UNKNOWN,statusAtT:null,lastT:minuteStartT};
+    w.ids.add(id);walls.set(key,w);
     if(done.has(key))continue;done.add(key); // one evaluation per unique price/side per minute
-    const traded=tv(l.price);
-    w.hist.push({t:minuteStartT,qty:l.qty,traded,obs:l.observation});
-    while(w.hist.length&&minuteStartT-w.hist[0].t>=P.wallWindowMin*60)w.hist.shift();
-    const seen=w.hist.filter(h=>h.qty!=null);const peak=seen.length?Math.max(...seen.map(h=>h.qty)):null;
-    const tradedKnown=w.hist.filter(h=>h.traded!=null);const tradedWin=tradedKnown.reduce((a,h)=>a+h.traded,0);
-    const through=Number.isFinite(lastPrice)&&(w.side==='BID'?lastPrice<l.price:w.side==='ASK'?lastPrice>l.price:false);
+    const traded=tv(l.price);const last=w.hist.at(-1);
+    if(last&&minuteStartT-last.t>60)w.hist=[];                                   // connection / data gap: evidence resets
+    w.lastT=minuteStartT;
     let s;
-    if(l.qty==null||peak==null||!tradedKnown.length)s=WALL.UNKNOWN;               // missing evidence never becomes PULL/SWEEP
-    else{const drop=peak-l.qty;
-     if(peak>0&&drop>=P.wallDropFrac*peak){s=tradedWin>=P.sweptTradeFrac*drop&&through?WALL.SWEEP:tradedWin<P.pulledTradeFrac*drop?WALL.PULL:WALL.THINNING}
-     else if(tradedWin>0&&l.qty>=P.heldMinFrac*peak)s=WALL.HELD;
-     else s=l.qty>0?WALL.RESTING:WALL.UNKNOWN}
+    if(l.qty==null||traded==null){w.hist=[];s=WALL.UNKNOWN}                     // unknown observation or missing tape
+    else{
+     w.hist.push({t:minuteStartT,qty:l.qty,traded,bookObservedAtMs:l.bookObservedAtMs??obs.observedAtMs??null});
+     while(w.hist.length&&minuteStartT-w.hist[0].t>=P.wallWindowMin*60)w.hist.shift();
+     let pi=0;w.hist.forEach((h,i)=>{if(h.qty>=w.hist[pi].qty)pi=i});const peak=w.hist[pi].qty;
+     const afterPeak=w.hist.slice(pi+1).reduce((a,h)=>a+h.traded,0);              // trades after the peak minute only
+     const drop=peak-l.qty;
+     const through=Number.isFinite(lastPrice)&&(w.side==='BID'?lastPrice<l.price:w.side==='ASK'?lastPrice>l.price:false);
+     const heldTrades=w.hist.filter(h=>h.qty>=P.heldMinFrac*peak).reduce((a,h)=>a+h.traded,0);
+     if(w.hist.length<2&&drop===0)s=heldTrades>0&&l.qty>0?WALL.HELD:l.qty>0?WALL.RESTING:WALL.UNKNOWN;
+     else if(peak>0&&drop>=P.wallDropFrac*peak&&pi<w.hist.length-1)
+      s=afterPeak>=P.sweptTradeFrac*drop&&through?WALL.SWEEP:afterPeak<P.pulledTradeFrac*drop?WALL.PULL:WALL.THINNING;
+     else if(heldTrades>0&&l.qty>=P.heldMinFrac*peak)s=WALL.HELD;
+     else s=l.qty>0?WALL.RESTING:WALL.UNKNOWN;
+     Object.assign(w,{qty:l.qty,peakQty:peak,tradedAfterPeak:afterPeak,bookObservedAtMs:l.bookObservedAtMs??obs.observedAtMs??null})}
     if(s!==w.status){w.status=s;w.statusAtT=minuteStartT}
-    Object.assign(w,{qty:l.qty,peakQty:peak,tradedWin,huge:l.huge,label:obs.label,quality:obs.quality,ageMs:obs.lastRefreshAgeMs,ambiguous:obs.ambiguousOverlapOrders})}
+    Object.assign(w,{huge:l.huge,label:obs.label,quality:obs.quality,ageMs:obs.lastRefreshAgeMs,ambiguous:obs.ambiguousOverlapOrders,generation:obs.generation})}
   },
-  forId(id){for(const w of walls.values())if(w.ids.has(String(id)))return pubWall(w,P);return null},
+  // the wall currently bound to this id (and only if it is still at this price / side when given)
+  forId(id,{price=null,side}={}){const k=idToKey.get(String(id));const w=k?walls.get(k):null;if(!w)return null;
+   if(price!=null&&w.price!==price)return null;if(side!==undefined&&w.side!==side)return null;return pubWall(w,P)},
   all(){return [...walls.values()].map(w=>pubWall(w,P))},
   size(){return walls.size},
  };
 }
 const pubWall=(w,P)=>({price:w.price,side:w.side??null,status:w.status,statusAtT:w.statusAtT,qty:w.qty??null,peakQty:w.peakQty??null,
- tradedAtPriceWindow:w.tradedWin??null,windowMin:P.wallWindowMin,huge:w.huge??null,label:w.label??null,quality:w.quality??null,
+ tradedAfterPeak:w.tradedAfterPeak??null,evidenceMinutes:w.hist.length,bookObservedAtMs:w.bookObservedAtMs??null,generation:w.generation??null,windowMin:P.wallWindowMin,huge:w.huge??null,label:w.label??null,quality:w.quality??null,
  lastRefreshAgeMs:w.ageMs??null,ambiguousOverlapOrders:w.ambiguous??null,verified:false,descriptiveOnly:true});
 
 // Keys for the book: every Liquidity Map line + owner-zone TOP / MIDLINE / BOTTOM within +/-windowPts of price.
@@ -161,31 +193,43 @@ export function createBookMinuteStep({liveBook,wall=createWallTracker(),tape=cre
   tape,wall,
   step(s,{sessionKey=null}={}){ // s = worker snapshot after a completed minute (s.t = minute close, s)
    if(!s||!Number.isFinite(s.t))return false;const minuteStartT=s.t-60;if(lastStep===minuteStartT)return false;lastStep=minuteStartT;
-   const obs=liveBook.restingAt(bookKeys(s,{windowPts}));lastObs={...obs,minuteClose:s.t};
+   const obs=liveBook.restingAt(bookKeys(s,{windowPts}));lastObs={...obs,minuteClose:s.t}; // book observation time stays obs.observedAtMs
    wall.update(obs,{minuteStartT,tradedAt:p=>tape.at(minuteStartT,p),lastPrice:s.price,sessionKey});return true},
   lastObservation(){return lastObs},
  };
 }
 
-// Read-side enrichment for an AUTHORIZED owner request only (pure read; no state changes).
-export function enrichSnapshotForOwner(s,{liveBook,minuteStep}){
- if(!s)return s;const obs=minuteStep.lastObservation();const wall=minuteStep.wall;
- const at=id=>{if(!obs)return {available:false,reason:'NO_COMPLETED_MINUTE_YET'};if(obs.suppressed)return {available:false,reason:obs.reason,label:obs.label??null,generation:obs.generation};
-  const x=obs.levels.find(v=>v.id===id);if(!x)return null;const w=wall.forId(id);
+// Read-side enrichment for an AUTHORIZED owner request only. Works on a DEEP COPY: the shared snapshot is never modified,
+// so a later unauthorized request can never see quantities attached here. Every read re-checks generation, subscription,
+// DBO freshness and observation age; anything stale is suppressed immediately (even with no new completed minute).
+export function enrichSnapshotForOwner(shared,{liveBook,minuteStep,now=Date.now,params={}}){
+ if(!shared)return shared;const P={...BOOK_DEFAULTS,...params};const s=structuredClone(shared);
+ const obs=minuteStep.lastObservation();const wall=minuteStep.wall;const live=liveBook.liveness();
+ let block=null;
+ if(!obs)block='NO_COMPLETED_MINUTE_YET';
+ else if(!live.ok)block=live.reason;
+ else if(obs.generation!==live.generation)block='OBSERVATION_FROM_OLD_GENERATION';
+ else if(obs.suppressed)block=obs.reason;
+ else if(obs.observedAtMs==null||now()-obs.observedAtMs>P.obsMaxAgeMs)block='OBSERVATION_STALE';
+ else if(obs.lastRefreshAgeMs==null||obs.lastRefreshAgeMs>P.bookMaxAgeMs)block='BOOK_REFRESH_STALE';
+ const at=id=>{if(block)return {available:false,reason:block};
+  const x=obs.levels.find(v=>v.id===id);if(!x)return null;const w=wall.forId(id,{price:x.price,side:x.side});
   return {available:true,qty:x.qty,orders:x.orders,side:x.side,observation:x.observation,huge:x.huge,where:x.where,
-   wall:w?.status??WALL.UNKNOWN,wallSinceT:w?.statusAtT??null,peakQty:w?.peakQty??null,label:x.label,quality:x.quality,
-   lastRefreshAgeMs:x.lastRefreshAgeMs,ambiguousOverlapOrders:x.ambiguousOverlapOrders,generation:x.generation,asOfMinuteClose:obs.minuteClose,verified:false,descriptiveOnly:true}};
+   wall:w?.status??WALL.UNKNOWN,wallSinceMinuteT:w?.statusAtT??null,peakQty:w?.peakQty??null,tradedAfterPeak:w?.tradedAfterPeak??null,
+   label:x.label,quality:x.quality,lastRefreshAgeMs:x.lastRefreshAgeMs,ambiguousOverlapOrders:x.ambiguousOverlapOrders,generation:x.generation,
+   bookObservedAtMs:x.bookObservedAtMs??obs.observedAtMs,stepMinuteClose:obs.minuteClose,verified:false,descriptiveOnly:true}};
  for(const l of s.lines||[]){const r=at(`LINE:${l.id}`);if(r)l.restingSize=r}
  for(const z of s.zoneFeed?.zones||[])for(const k of ['TOP','MIDLINE','BOTTOM']){const L=z.levels?.[k];if(!L)continue;const r=at(`ZONE:${z.zoneId}:${k}`);if(r)L.restingSize=r}
  const iz=s.zoneFeed?.inZone;if(iz&&Array.isArray(iz.levels))for(const l of iz.levels){const r=l.id?at(`LINE:${l.id}`):null;if(r)l.restingSize=r}
- s.orderBook={...liveBook.status(),access:'OWNER',suppressed:!!obs?.suppressed,reason:obs?.reason??null,hugeRule:obs?.hugeRule??null,midpoint:obs?.midpoint??null,
-  lastRefreshAgeMs:obs?.lastRefreshAgeMs??null,ambiguousOverlapOrders:obs?.ambiguousOverlapOrders??null,asOfMinuteClose:obs?.minuteClose??null,
-  walls:wall.all().filter(w=>w.status!==WALL.RESTING||w.huge).slice(0,20),
+ s.orderBook={...liveBook.status(),access:'OWNER',suppressed:!!block,reason:block,hugeRule:block?null:obs.hugeRule??null,midpoint:block?null:obs.midpoint??null,
+  bookObservedAtMs:obs?.observedAtMs??null,stepMinuteClose:obs?.minuteClose??null,lastRefreshAgeMs:obs?.lastRefreshAgeMs??null,
+  ambiguousOverlapOrders:obs?.ambiguousOverlapOrders??null,
+  walls:block?[]:wall.all().filter(w=>w.generation===live.generation&&(w.status!==WALL.RESTING||w.huge)).slice(0,20),
   rule:'Plan B MIXED_ESTIMATE, EMPIRICALLY_RECONCILED_UNVERIFIED at best, never VERIFIED; HUGE and wall classes are provisional descriptive evidence, not engine votes'};
  return s;
 }
-// Public (unauthorized) snapshot: no resting quantities or wall readings at all.
-export function publicOrderBookStub(s,liveBook){if(!s)return s;s.orderBook={enabled:true,access:'OWNER_KEY_REQUIRED',generation:liveBook.status().generation};return s}
+// Public (unauthorized) snapshot: a shallow copy with no resting quantities or wall readings (shared object untouched).
+export function publicOrderBookStub(shared,liveBook){if(!shared)return shared;return {...shared,orderBook:{enabled:true,access:'OWNER_KEY_REQUIRED',generation:liveBook.status().generation}}}
 export function ownerAuthorized(req,env=process.env){const key=env.ENGINE18_OWNER_KEY;if(typeof key!=='string'||key.length<24)return false;
  const h=req?.headers?.['x-engine18-owner-key'];if(typeof h!=='string'||h.length!==key.length)return false;
  let d=0;for(let i=0;i<h.length;i++)d|=h.charCodeAt(i)^key.charCodeAt(i);return d===0}
