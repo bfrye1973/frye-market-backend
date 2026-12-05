@@ -367,13 +367,22 @@ export async function executeTradeTicket(ticket) {
     withPaperInstructionLock(key, () => executeTradeTicketLocked(ticket, marketFill)));
 }
 
-function isFuturesEntryTicket(ticket) {
-  const direction = normalizeDirection(ticket);
+// A futures ENTRY on any path (canonical intent ENTRY, or action NEW_ENTRY on the admin
+// /api/trading/execute route) is a MARKET entry. Exits and reductions are not.
+function isFuturesMarketEntry(ticket, action) {
+  const intent = normalizeIntent(ticket);
   return (
     normalizeAssetType(ticket) === "FUTURES" &&
-    normalizeIntent(ticket) === "ENTRY" &&
-    (direction === "LONG" || direction === "SHORT")
+    action === "NEW_ENTRY" &&
+    intent !== "EXIT" &&
+    intent !== "REDUCE"
   );
+}
+
+function isFuturesEntryTicket(ticket) {
+  const side = normalizeSide(ticket);
+  if (!side) return false;
+  return isFuturesMarketEntry(ticket, normalizeAction(ticket, side));
 }
 
 function testCrashAt(stage) {
@@ -549,9 +558,7 @@ const plannedEntryPrice =
   assetType === "FUTURES" ? toNumberOrNull(ticket?.entry?.price) : null;
 
 const futuresMarketEntry =
-  assetType === "FUTURES" &&
-  intent === "ENTRY" &&
-  (direction === "LONG" || direction === "SHORT");
+  isFuturesMarketEntry(ticket, action);
 
 let marketFill = null;
 

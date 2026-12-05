@@ -42,6 +42,26 @@ test("freshness is re-checked at fill time (e.g. after waiting for the write loc
   assert.equal(recheckFreshness(null).reason, "MARKET_PRICE_UNAVAILABLE");
 });
 
+test("a bare bar list (route called without debug=1) has no contract: refused, never guessed", async () => {
+  const saved = process.env.ENGINE8_TEST_MARKET_FILL_PRICE;
+  delete process.env.ENGINE8_TEST_MARKET_FILL_PRICE;
+  try {
+    const nowMs = Date.now();
+    const closedOpen = Math.floor(nowMs / 60000) * 60000 - 60000;
+    const bare = [{ time: closedOpen / 1000, open: 1, high: 2, low: 1, close: 7344.75 }];
+    let asked = null;
+    const r = await fetchMarketFill({ nowMs, fetchImpl: async (url) => { asked = url; return { ok: true, text: async () => JSON.stringify(bare) }; } });
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, "MARKET_PRICE_WRONG_CONTRACT");
+    assert.match(asked, /fastSignalProbe=1&debug=1/);
+    const withContract = await fetchMarketFill({ nowMs, fetchImpl: async () => ({ ok: true, text: async () => JSON.stringify({ ok: true, resolvedSymbol: process.env.ES_CONTRACT_OVERRIDE || "ESZ6", bars: bare }) }) });
+    assert.equal(withContract.ok, true, JSON.stringify(withContract));
+    assert.equal(withContract.price, 7344.75);
+  } finally {
+    if (saved === undefined) delete process.env.ENGINE8_TEST_MARKET_FILL_PRICE; else process.env.ENGINE8_TEST_MARKET_FILL_PRICE = saved;
+  }
+});
+
 test("OHLC route failures become MARKET_PRICE_UNAVAILABLE, never a throw", async () => {
   const saved = { b: process.env.CORE_BASE_URL, e: process.env.NODE_ENV, p: process.env.ENGINE8_TEST_MARKET_FILL_PRICE };
   delete process.env.ENGINE8_TEST_MARKET_FILL_PRICE;
@@ -64,10 +84,15 @@ test("OHLC route failures become MARKET_PRICE_UNAVAILABLE, never a throw", async
 test("executor: stale market price -> no order, no fill, no ledger entry; fresh -> MARKET fill at the market price", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e8-market-"));
   let barsAgeMs = 4 * 60000;
+  const urls = [];
   const server = http.createServer((req, res) => {
+    urls.push(req.url);
     const closedOpen = Math.floor((Date.now() - barsAgeMs) / 60000) * 60000 - 60000;
+    const bars = [{ time: closedOpen / 1000, open: 7344, high: 7345, low: 7341.25, close: 7344.75 }];
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ ok: true, resolvedSymbol: "ESZ6", bars: [{ time: closedOpen / 1000, open: 7344, high: 7345, low: 7341.25, close: 7344.75 }] }));
+    // Same shapes as routes/futuresOhlc.js: a bare bar list, or {resolvedSymbol, bars} only with debug=1.
+    const q = new URL(req.url, "http://x").searchParams;
+    res.end(JSON.stringify(q.get("debug") === "1" ? { ok: true, resolvedSymbol: "ESZ6", fastSignalProbe: q.get("fastSignalProbe") === "1", bars } : bars));
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const env = {
@@ -99,6 +124,13 @@ test("executor: stale market price -> no order, no fill, no ledger entry; fresh 
     assert.equal(filled.marketEntry.entryDeviationPoints, -15.25);
     assert.equal(filled.marketEntry.stopDistancePointsFromFill, 35.25, "stop level 7380 kept; distance from the real fill");
     assert.equal(filled.marketEntry.riskDollarsAtFill, 528.75, "35.25 x $5 x 3");
+    assert.ok(urls.every((u) => /fastSignalProbe=1/.test(u) && /debug=1/.test(u)), "bounded probe + debug shape: " + urls.join(" "));
+    // S1: a futures NEW_ENTRY on the admin route (no intent/direction) is also a MARKET entry.
+    const adminEntry = await paper.executeTradeTicket({ idempotencyKey: "ADMIN-1", symbol: "ES", strategyId: "manual",
+      assetType: "FUTURES", action: "NEW_ENTRY", side: "BUY", paper: true, qty: 1, contracts: 1, entry: { price: 7000 } });
+    assert.equal(adminEntry.ok, true, JSON.stringify(adminEntry));
+    assert.equal(adminEntry.avgPrice, 7344.75, "never the 7000 plan price");
+    assert.equal(adminEntry.marketEntry.orderType, "MARKET");
     const order = JSON.parse(fs.readFileSync(path.join(dir, "paper-orders.json"), "utf8"))[0];
     assert.equal(order.orderType, "MARKET");
     assert.equal(order.avgPrice, 7344.75);

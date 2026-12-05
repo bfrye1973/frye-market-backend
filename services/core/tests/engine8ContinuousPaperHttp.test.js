@@ -181,11 +181,13 @@ test("P0: real protected HTTP bridge, Engine8 persisted fill, Engine10 OPEN/clos
     // deliberately different from the plan entry 7680 to prove the fill is the market price.
     app.get("/api/v1/futures/ohlc",(req,res)=>{
       const nowMin=Math.floor(Date.now()/60000)*60000;
-      res.json({ok:true,resolvedSymbol:"ESZ6",timeframe:"1m",bars:[
+      // Real route shape: bare list unless debug=1 (routes/futuresOhlc.js).
+      const list=[
         {time:(nowMin-120000)/1000,open:7681,high:7684,low:7680,close:7682.25},
         {time:(nowMin-60000)/1000,open:7682.25,high:7685,low:7682,close:7683.5},
         {time:nowMin/1000,open:7683.5,high:7690,low:7683,close:7689},
-      ]});
+      ];
+      res.json(req.query.debug==="1"?{ok:true,resolvedSymbol:"ESZ6",timeframe:"1m",bars:list}:list);
     });
     server=await new Promise(resolve=>{
       const s=app.listen(0,"127.0.0.1",()=>resolve(s));

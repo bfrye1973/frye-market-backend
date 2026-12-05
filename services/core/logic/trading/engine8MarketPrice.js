@@ -98,9 +98,10 @@ function coreBaseUrl(env = process.env) {
   return String(env.CORE_BASE_URL || env.CORE_BASE || `http://127.0.0.1:${port}`).replace(/\/+$/, "");
 }
 
-// Reads recent 1m ES bars from the same OHLC route the protective lifecycle uses.
+// Reads recent 1m ES bars from the same OHLC route the protective lifecycle uses
+// (bounded fast probe + debug shape so the live contract is known).
 // Never throws: failures become MARKET_PRICE_UNAVAILABLE with a short detail.
-export async function fetchMarketFill({ fetchImpl = globalThis.fetch, nowMs = null, timeoutMs = 8000 } = {}) {
+export async function fetchMarketFill({ fetchImpl = globalThis.fetch, nowMs = null, timeoutMs = 6000 } = {}) {
   // Test-only synthetic price for legacy synthetic suites without an OHLC stub.
   // Double-gated (NODE_ENV=test AND an explicit test variable), same pattern as the
   // existing ENGINE8_PAPER_TEST_CRASH_AT hook; unreachable in production.
@@ -113,7 +114,9 @@ export async function fetchMarketFill({ fetchImpl = globalThis.fetch, nowMs = nu
       observedAt: new Date(t).toISOString(), ageSeconds: 0,
     };
   }
-  const url = `${coreBaseUrl()}/api/v1/futures/ohlc?symbol=ES&timeframe=1m&limit=10`;
+  // debug=1 makes the route return { resolvedSymbol, bars } (the plain response is a bare
+  // bar list with no contract); fastSignalProbe=1 bounds the upstream read to 15 minutes.
+  const url = `${coreBaseUrl()}/api/v1/futures/ohlc?symbol=ES&timeframe=1m&limit=10&fastSignalProbe=1&debug=1`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
