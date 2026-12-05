@@ -112,5 +112,16 @@ Owner approved one bounded read-only Rithmic history test to find how far back E
 - Grader v0 (manual, 1h/30m bars): 7411–7443 held 10/11 visits, volume peak 7,414 (−13 vs midline); 7325.25–7364.25 held 14/16, peak 7,345 (+0.2); proposed 7233–7258 held 7/11, in-zone volume only 1.1× surroundings.
 - Waiting: Engine 18 (a); owner adds the ~7,246 zone; owner answers on the 7,427 midline and the 7490–7525 "main buy fill" zones.
 
+## Chart indicator — Engine 1 zones (SHADOW; owner request Dec 5 09:44 AZ)
+"Make an indicator in the chart section. I can turn these on and off so I can test them."
+- **Backend** (`services/core/logic/engine1Zones/`, `routes/engine1Zones.js`), off unless `ENGINE1_ZONES_ENABLED=true`:
+  - Low-priority child job (512 MB heap cap). Bars: Engine 11 history v2 1h pages on the persistent disk (hash-checked) + this server's own `/api/v1/futures/ohlc` 1h bars after the pages. Roll offsets from the Engine 11 Massive receipts already on the disk (same method as the Engine 11 export: new close − old close on the last 5m bar both contracts traded before the switch). No new access path, no new cost.
+  - `current.json` every hour (:03 UTC) on closed 1h bars, on the LIVE chart's contract prices, matched against the registry (read-only).
+  - `replay/YYYY-MM.json` for 2021-01 → 2026-11 (PR #609 method: survey at the first bar of the month's first CME session, 1h bars closed before it, in that month's traded contract prices, zones overlapping price ± 150; `offsetToCurrent` given). Built once; rebuilt only when the Surveyor code or the dataset changes. Checked on the real export (outside the repo): all 71 months identical to the #609 replay log, ~46 s total.
+  - Output = derived levels only (zones, WATCH lines, air pockets). No bars. Files under `/var/data/replay/engine1/zones` (`ENGINE1_ZONES_ROOT`).
+  - `GET /api/v1/engine1/zones`, `GET /api/v1/engine1/zones/replay/months`, `GET /api/v1/engine1/zones/replay?month=YYYY-MM`.
+- **Frontend** (Indicators panel, "Engine 1 — Zone Finder (shadow)", all default OFF): E1 zones (current), E1 replay month + month picker, E1 round-number WATCH lines, E1 air pockets. Orange dashed bands (mid solid), grey WATCH lines, faint grey air-pocket shading.
+- Display only. Engines never read these levels. Owner zones and the registry are unchanged.
+
 ## Guardrails
 PAPER only; confirmation only, no buy/sell wording. Owner zones read-only. No lookahead. No secrets or licensed data in the repo (synthetic test fixtures only). One branch, one PR per assignment; Sentinel reviews; owner says "merge ###". No new paid data or infrastructure without owner OK.
