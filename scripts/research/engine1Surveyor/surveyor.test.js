@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import {
   SURVEYOR_CONFIG as C, closedBarsAsOf, buildProfile, findTimeNodes, findRejectionZones, applySpacing,
   scopeFor, matchRegistry, surveyAsOf, walkForward, toShadowRecord, ownerNote, tagBasis, onBasis, recurrence, lookLeft,
-  cmeSession, heavyAction, recurrenceScore,
+  cmeSession, heavyAction, recurrenceScore, ensureMinWidth, trimToPreferredWidth, enforceEdgeGaps, applyRoundExtensions,
+  roundNumberLevels, summarizeZoneHistory,
 } from "./surveyor.core.js";
 
 const H = 3600;
@@ -72,11 +73,15 @@ test("Spacing: < 40 merge; 40-60 kept only when both zones prove heavy action, e
   assert.deepEqual(r.zones.map((x) => x.mid), [1080, 1000]);
   assert.equal(r.zones[1].merged[0].mid, 1025);
   assert.equal(r.zones[1].merged[0].reason, "UNDER_40");
-  // 50 apart, both heavy (strength >= 0.25 and >= 10 body crossings) -> kept, labelled.
+  // 50 apart, both heavy: survives the midline rule, but the owner geometry (35 wide, 40 apart
+  // edge to edge = midlines >= 75) has priority -> merged on the edge gap.
   const r2 = applySpacing([z(1000, 0.9), z(1050, 0.5)], P);
-  assert.equal(r2.zones.length, 2);
-  assert.equal(r2.gaps[0].label, "TIGHT_HEAVY_ACTION");
-  assert.deepEqual(r2.gaps[0].heavyAction, { upper: "BODY_CROSSINGS", lower: "BODY_CROSSINGS" });
+  assert.equal(r2.zones.length, 1);
+  assert.equal(r2.zones[0].merged[0].reason, "EDGE_GAP_UNDER_40");
+  // Heavy-action label still used when geometry allows it (custom smaller geometry).
+  const r2b = applySpacing([z(1000, 0.9), z(1050, 0.5)], P, { ...C, minZoneWidthPts: 0, minEdgeGapPts: 0 });
+  assert.equal(r2b.gaps[0].label, "TIGHT_HEAVY_ACTION");
+  assert.deepEqual(r2b.gaps[0].heavyAction, { upper: "BODY_CROSSINGS", lower: "BODY_CROSSINGS" });
   // 50 apart, the weaker has only 4 body crossings -> merged into the stronger.
   const r3 = applySpacing([z(1000, 0.9), z(1050, 0.5, 4)], P);
   assert.deepEqual(r3.zones.map((x) => x.mid), [1000]);
@@ -167,7 +172,7 @@ test("walkForward keeps proposalId and firstProposedAt; shadow record shape", ()
   assert.ok(p.proposalId.startsWith("E1S-T-"));
   assert.ok(Date.parse(p.firstProposedAt) < (T0 + 90 * H) * 1000);
   const rec = toShadowRecord(p);
-  assert.deepEqual(Object.keys(rec), ["proposalId", "type", "low", "high", "mid", "evidence", "airPocketAbove", "airPocketBelow", "matchedStableId", "recurrenceMonths", "recurrenceEpisodes", "recurrenceSpanMonths", "recurrenceScore", "firstProposedAt"]);
+  assert.deepEqual(Object.keys(rec), ["proposalId", "type", "low", "high", "mid", "width", "evidence", "widthAdjusted", "geometry", "airPocketAbove", "airPocketBelow", "matchedStableId", "recurrenceMonths", "recurrenceEpisodes", "recurrenceSpanMonths", "recurrenceScore", "firstProposedAt"]);
   assert.equal(rec.matchedStableId, "E1Z-9001");
   const note = ownerNote(r).join("\n");
   assert.match(note, /FOUND E1Z-9001/);
@@ -332,4 +337,104 @@ test("Runner: bars after the assumed Mar 11 2027 roll are UNKNOWN -> exit 3", ()
   const ok = spawnSync(process.execPath, [path.join(here, "runSurveyor.mjs"), "--bars", path.join(dir, "bars2.json"), "--from", "2027-02-01", "--asof", "2027-02-03T00:00:00Z", "--out", path.join(dir, "out2")]);
   assert.equal(ok.status, 0, String(ok.stderr));
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- v1.1 owner geometry (ENGINE1.md items 9-10) ----
+const Z = (low, high, mid, extra = {}) => ({ type: "TIME", low, high, mid, strength: 0.5, evidence: { profilePeak: mid, bodyCrossingsAtMid: 20 }, ...extra });
+
+test("Geometry a: a zone narrower than 35 is widened symmetrically around its midline (widthAdjusted)", () => {
+  const z = ensureMinWidth(Z(1010, 1030, 1022));
+  assert.equal(z.low, 1004.5);
+  assert.equal(z.high, 1039.5);
+  assert.equal(z.high - z.low, 35);
+  assert.match(z.widthAdjusted.reason, /width 20 < 35/);
+  assert.equal(ensureMinWidth(Z(1000, 1040, 1020)).widthAdjusted, undefined);
+  // Preferred maximum ~40: a 100-wide node is trimmed to 40 around its midline.
+  const w = trimToPreferredWidth(Z(1000, 1100, 1030));
+  assert.deepEqual([w.low, w.high], [1010, 1050]);
+  assert.equal(w.geometry[0].step, "TRIM");
+});
+
+test("Geometry b: edge gap < 40 -> tighten toward the volume peaks (never < 35 wide), else merge keeping the stronger", () => {
+  // Gap 30; each zone 45 wide with peaks away from the facing edges -> tightened to a 40 gap.
+  const up = Z(1100, 1145, 1125), dn = Z(1025, 1070, 1045);
+  const out = enforceEdgeGaps([up, dn]);
+  assert.equal(out.length, 2);
+  assert.equal(out[0].low - out[1].high, 40);
+  assert.ok(out[0].high - out[0].low >= 35 && out[1].high - out[1].low >= 35);
+  assert.ok(out[0].geometry.some((g) => g.step === "TIGHTEN") && out[1].geometry.some((g) => g.step === "TIGHTEN"));
+  // Midlines 60 apart with 35-wide zones cannot reach a 40 gap -> merged; the stronger (TIME) stays,
+  // the rejection is kept as evidence.
+  const t = Z(1100, 1135, 1117, { strength: 0.9 });
+  const rj = { type: "REJECTION", low: 1040, high: 1075, mid: 1057, strength: 1, evidence: { wickCount: 4 } };
+  const m = enforceEdgeGaps([t, rj]);
+  assert.equal(m.length, 1);
+  assert.equal(m[0].mid, 1117);
+  assert.equal(m[0].merged[0].reason, "EDGE_GAP_UNDER_40");
+  assert.equal(m[0].evidence.alsoRejection.wickCount, 4);
+  assert.ok(m[0].geometry.some((g) => g.step === "MERGE"));
+});
+
+test("Geometry c: midline-spacing labels still reported after geometry", () => {
+  const P = buildProfile(rotate(0, 20, 1000));
+  const r = applySpacing([Z(1000, 1035, 1017), Z(1100, 1135, 1117)], P);
+  assert.equal(r.zones.length, 2);
+  assert.equal(r.gaps[0].edgeGap, 65);
+  assert.equal(r.gaps[0].label, "MISSING_ZONE"); // 100 apart through heavy (synthetic) volume
+});
+
+test("Round numbers d: a 100-level within 10 pts extends the nearest edge, re-checked against the 40-pt gap", () => {
+  const zs = [Z(1206, 1245, 1225), Z(1105, 1140, 1120)];
+  applyRoundExtensions(zs);
+  assert.equal(zs[0].low, 1200); // 1200 is 6 below 1206 and 60 above the next zone
+  assert.equal(zs[0].geometry[0].step, "ROUND_EXTEND");
+  // Extension that would leave < 40 to the neighbour is rejected and logged.
+  const tight = [Z(1206, 1245, 1225), Z(1130, 1165, 1150)];
+  applyRoundExtensions(tight);
+  assert.equal(tight[0].low, 1206);
+  assert.equal(tight[0].geometry[0].step, "ROUND_EXTEND_REJECTED");
+  // Accounting: every 100 in range is IN_ZONE or FLAGGED with the nearest-edge distance.
+  const lv = roundNumberLevels(tight, { low: 1050, high: 1350 });
+  assert.deepEqual(lv.map((x) => x.level), [1100, 1200, 1300]);
+  assert.equal(lv[1].status, "FLAGGED_ROUND_LEVEL");
+  assert.equal(lv[1].nearestEdgeDistPts, 6);
+  assert.equal(lv[2].nearestEdgeDistPts, 55);
+});
+
+test("Round numbers d: midline candidates within 5 pts of a 100 get the logged bonus", () => {
+  // Flat node 1188-1212 (bodies cross evenly) -> without the bonus the midline is off the 100.
+  const B = [];
+  for (let k = 0; k < 60; k++) { const c = 1190 + (k % 13) * 1.7; B.push(bar(k, c - 1, c + 4, c - 4, c + 1)); }
+  const n = findTimeNodes(buildProfile(B)).find((x) => Math.abs(x.mid - 1200) < 15);
+  assert.ok(n, "node near 1200");
+  assert.ok(n.evidence.roundBonus, JSON.stringify(n.evidence));
+  assert.equal(n.evidence.roundBonus.level, 1200);
+  assert.equal(n.evidence.roundBonus.bonus, C.roundMidBonus);
+  const off = findTimeNodes(buildProfile(B), { ...C, roundMidBonus: 0 }).find((x) => Math.abs(x.mid - 1200) < 15);
+  assert.ok(Math.abs(n.mid - 1200) <= Math.abs(off.mid - 1200));
+});
+
+test("Range e: --range surveys a fixed price range instead of +-150 around price", () => {
+  const B = [...rotate(0, 60, 1000), ...trend(60, 4, 1000, 1400), ...rotate(64, 60, 1400)];
+  const r = surveyAsOf({ bars: B, asOfSec: T0 + 124 * H, range: { low: 900, high: 1100 } });
+  assert.deepEqual([r.scope.low, r.scope.high], [900, 1100]);
+  assert.ok(r.proposals.length >= 1 && r.proposals.every((p) => p.high >= 900 && p.low <= 1100));
+  assert.ok(r.roundNumberLevels.some((x) => x.level === 1000));
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const bad = spawnSync(process.execPath, [path.join(here, "runSurveyor.mjs"), "--bars", "/nonexistent.json", "--from", "2026-01-01", "--range", "7550-6840", "--out", os.tmpdir()]);
+  assert.notEqual(bad.status, 0);
+});
+
+test("Engine 18 zone history summary (evidence only): POC, buyPct, votes, candle turns", () => {
+  const doc = { zoneId: "NEG_100_140", stableId: "E1Z-9", records: [
+    { t: 1, sessionDate: "2026-12-04", contract: "ESZ6", lo: 100, hi: 140, mid: 120, profile: { poc: 118, pocVsMidPts: -2, buyPct: 55, dropOff: { top: 135 } }, turns: [{}, {}], levels: { TOP: { vote: "DEFENDED" } } },
+    { t: 2, sessionDate: "2026-12-05", contract: "ESZ6", lo: 100, hi: 140, mid: 120, profile: { poc: null }, turns: [{}], levels: { TOP: { vote: "BROKEN" }, MIDLINE: { vote: "DEFENDED" } } },
+  ] };
+  const h = summarizeZoneHistory(doc);
+  assert.equal(h.inZonePoc, 118);
+  assert.equal(h.buyPct, 55);
+  assert.equal(h.candleTurns, 3);
+  assert.deepEqual(h.votes, { TOP: "BROKEN", MIDLINE: "DEFENDED" });
+  assert.deepEqual(h.sessions, ["2026-12-04", "2026-12-05"]);
+  assert.equal(summarizeZoneHistory({ records: [] }), null);
 });

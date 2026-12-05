@@ -13,8 +13,13 @@ buy/sell wording.
 ```
 node scripts/research/engine1Surveyor/runSurveyor.mjs --bars /path/es_1h.json --from 2026-11-13 \
   [--from-tz UTC|AZ|CT] [--compare-from 2026-11-01] --left /path/es_4h.json --left-tf 14400 \
-  [--basis ESZ6] [--segments /path/segments.json] --out /path/outside/repo
+  [--basis ESZ6] [--segments /path/segments.json] [--range 6840-7550] \
+  [--zone-history https://frye-market-backend-1.onrender.com/api/v1/engine18/zone-history] --out /path/outside/repo
 ```
+- `--range LO-HI` surveys a fixed price range instead of ±150 around price (the profile is normalized inside it).
+- `--zone-history` (optional, fails soft with a warning): Engine 18 zone history (index + `?zoneId=`, a folder of
+  per-zone JSON files, or one file). Attached per owner zone as evidence only (in-zone POC, buyPct, level votes,
+  candle turns); it starts Dec 4 2026 10:30 AZ and never drives a proposal.
 - `--from` date-only = **00:00 UTC** by default (= 17:00 AZ the day before). `--from-tz AZ` = 00:00 Arizona,
   `--from-tz CT` = 00:00 America/Chicago; a full ISO time with an offset is used as is.
 - `--compare-from` re-runs the final survey from another start and lists what changes (results depend on the
@@ -61,9 +66,23 @@ Bars = `[{time (unix s, bar start), open, high, low, close, volume}]`. Licensed 
 - **No lookahead:** a survey at T reads only bars whose whole interval ended by T. The runner walks forward bar by
   bar; a proposal keeps its `proposalId` and `firstProposedAt` while its midline stays within 10 pts.
 
-## Output (shadow, for the Engine 18 amber toggle later)
-`surveyor_shadow.json`: `proposals[]` = `{proposalId, type TIME|REJECTION, low, high, mid, evidence, airPocketAbove,
-airPocketBelow, matchedStableId|null, recurrenceMonths, firstProposedAt}`, plus `gaps`, `missedOwnerZones`,
-`ownerLookLeft`, input spans and bases. `surveyor_owner_note.txt`: plain-language found / missed / new.
+## Owner geometry (v1.1, ENGINE1.md items 9–10; takes priority over the spacing labels)
+Order after the midline merges: trim to the preferred ~40 width around the midline (`maxZoneWidthPts`, owner
+"preferred up to ~40") → widen to the **35-pt minimum** symmetrically around the midline (`widthAdjusted`) →
+**40-pt edge-to-edge minimum**: tighten both facing edges toward each zone's volume peak (never past the peak or
+midline, never below 35 wide); if still short, merge and keep the stronger zone (TIME beats REJECTION; the rejection
+stays as evidence) → **round numbers**: a 100-level within 10 pts outside an edge extends the nearest edge, kept only
+if the 40-pt gap still holds (else logged `ROUND_EXTEND_REJECTED`). Every 100-level in the range is reported in
+`roundNumberLevels` as `IN_ZONE` or `FLAGGED_ROUND_LEVEL` with the nearest-edge distance. Midline candidates within
+5 pts of a 100 get a +0.05 bonus on the 0–1 midline score (`evidence.roundBonus`, parameter `roundMidBonus`).
+Every step is logged in `geometry[]` and the owner note. Together the rules force midlines ≥ ~75 pts apart, so a
+40–60 pair always merges.
 
-Not wired yet: Engine 18 zone history / live zone feed (waits on Engine 18 (a)); older contracts' roll offsets.
+## Output (shadow, for the Engine 18 amber toggle later)
+`surveyor_shadow.json`: `proposals[]` = `{proposalId, type TIME|REJECTION, low, high, mid, width, evidence,
+widthAdjusted, geometry, airPocketAbove,
+airPocketBelow, matchedStableId|null, recurrenceMonths, firstProposedAt}`, plus `gaps`, `missedOwnerZones`,
+`ownerLookLeft`, `ownerZoneEvidence` (Engine 18), `roundNumberLevels`, input spans and bases. `surveyor_owner_note.txt`: plain-language found / missed / new.
+
+Not wired yet: the live zone feed; older contracts' roll offsets (a back-adjusted series can be passed with its own
+`--segments`).
