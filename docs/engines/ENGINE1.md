@@ -114,6 +114,7 @@ Locked numbers (machine-checked against `engine1Rules.js`):
 | Engine 1 Manager | (own chat) | Owns the method + plan; assignments; registry; agrees design with the owner | Merges, deploys, edits owner zones |
 | Surveyor | `.claude/agents/engine1-surveyor.md` | Proposes zones in SHADOW (TIME + REJECTION + spacing rules). Takes over the proposer/scoring logic of `engine2ZoneFinderLive` / `engine2-zone-finder` (#484, #487). Engine 18 keeps the worker plumbing and the amber toggle. | Writes owner zones; LIVE chart without owner OK |
 | Grader | `.claude/agents/engine1-grader.md` | Health card per in-window owner zone every closed 10m bar; scores Surveyor proposals vs owner zones | Changes behavior |
+| Analyst | `.claude/agents/engine1-analyst.md` | Zone keeper: analyzes every owner zone within ±150 of price on a schedule (candle charts from the live backend + `docs/engine1/LESSONS.md`), KEEP / ADJUST / NEW ZONE NEEDED, edits the zones file under rule 13, reports to the owner | Edits during an active trade or the zone price is in; deletes zones; commits charts/bars |
 | Tuner | later | Display-only midline/edge nudges while price is inside a zone | See Tuner rules |
 | Sentinel | `.claude/agents/engine28-reviewer.md` | Reviews the exact head SHA of every PR | Fixes or merges |
 
