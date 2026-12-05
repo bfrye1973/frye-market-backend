@@ -26,6 +26,12 @@ Engine 11 is research and data only. It never gives trade permission, and it nev
 - Every difference between a rebuild and the reference must be found and explained (zero tolerance for unexplained differences).
 - Small differences explained as provider-side revisions are accepted. Owner: "it can't be perfect … there can be a little deviance."
 
+### Dec 4 2026, 22:52 AZ: ZIP differences approved
+- Owner approved all 21 differences between the recovered ZIP and the v2 rebuild (listed item by item on #600):
+  - 17 small: 0–4 pts, volume-only, 2 newly served daily bars, and 3 four-hour bars no longer served.
+  - 4 large, each replacing a candle that was incomplete in the ZIP: 1d Oct 12, 1w Oct 11, 1mo Oct 2026, 1w Mar 22.
+- v2 (`research-dataset:8fdd3630…`) is a new versioned dataset, approved to replace the lost one as the displayed research history. The ZIP stays unchanged as the reference.
+
 ## Current state (Dec 4 2026)
 - **Recovered reference:** owner's `engine2c-windows-real-history-test.zip`.
   - SHA-256 `4f306d7c…c47b19d`; 480/480 page hashes OK.
