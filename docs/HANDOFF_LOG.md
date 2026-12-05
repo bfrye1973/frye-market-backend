@@ -568,3 +568,4 @@ Newest at the bottom. One short entry per work session.
 - Built PR #593 (draft): MARKET entry at the last closed 1m ES close of the live contract; stale/missing/wrong contract → refused with a reason, no plan-price fallback; Journal keeps entry.price (real) + plannedEntryPrice. CI green (except the known broken engine6e workflow); 248 CI test files identical to main.
 - Waiting on: independent review at the exact SHA, owner OK to merge (= deploy). #427 also still unmerged.
 - Next: answer Engine 6 Manager's #582/#583 event-handoff design questions.
+- 2026-12-05 (Engine 8): owner wants semi-automatic trading: a PAPER entry fill alerts his phone and he takes the trade by hand in thinkorswim, choosing 1 or 3 MES. Schwab's API cannot place futures orders, so nothing is routed. PR #621 (stacked on #593). Waiting on: review, owner merge of #593 then #621, Pushover settings on Render.
