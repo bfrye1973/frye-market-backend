@@ -166,6 +166,7 @@ const result = {
   detail: r.proposals,
   gaps: r.gaps,
   missedOwnerZones: r.missedOwnerZones,
+  retainedProposals: r.retainedProposals ?? [],
   notes: r.notes,
   ownerLookLeft,
   ownerZoneEvidence,
@@ -179,7 +180,7 @@ const result = {
 };
 for (const w of warnings) if (!result.ownerNote.includes(`WARNING: ${w}.`)) result.ownerNote.push(`WARNING: ${w}.`);
 if (answerScore) {
-  result.ownerNote.push(`Answer key (${answerScore.key}): ${answerScore.hits}/${answerScore.total} of your chart zones found (midline within ${answerKey.midTolPts ?? cfg.answerKeyMidPts} + overlap):`);
+  result.ownerNote.push(`Answer key (${answerScore.key}): ${answerScore.hits}/${answerScore.total} of your chart zones found (midline within ${answerKey.midTolPts ?? cfg.answerKeyMidPts} + overlap); midline error ${answerScore.midlineError.avgAbsFound} pts avg on found zones, ${answerScore.midlineError.avgAbsAll} over all:`);
   for (const x of answerScore.rows) result.ownerNote.push(`   ${x.owner.low}-${x.owner.high} (mid ${x.owner.mid}): ${x.hit ? "FOUND" : "not found"}; nearest ${x.nearest ? `${x.nearest.tier ?? ""} ${x.nearest.type} ${x.nearest.low}-${x.nearest.high} mid ${x.nearest.mid}` : "none"} (${x.midOffset >= 0 ? "+" : ""}${x.midOffset}).`);
 }
 if (compare) {

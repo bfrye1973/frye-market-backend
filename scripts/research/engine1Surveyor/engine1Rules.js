@@ -1,0 +1,45 @@
+// Engine 1 owner-locked rules (Dec 4 2026, owner: "lock these rules in now and change code so you
+// don't forget"). ONE frozen source of truth for every locked number. Each value is restated in
+// docs/engines/ENGINE1.md, section "Owner-locked rules (Dec 4 2026)"; engine1Rules.test.js fails
+// if the doc and this file disagree. Change a value only with the owner, in both places, in one PR.
+export const ENGINE1_RULES = Object.freeze({
+  // Rule 2 — midline error is Engine 1's main score; target average error (pts). Measured on closed
+  // errorTf candles: a defense = a close inside midline +- midlineBandPctOfWidth x width that holds
+  // (within holdTolPts of the midline or on the defender's side); fight = median defended close.
+  midlineTargetErr: 3,
+  errorTf: "10m",
+  midlineBandPctOfWidth: 0.15,
+  holdTolPts: 0.5,
+  // Rule 2 (Engine 4 method) — fightPriceVolW: volume-weighted price of completed volWTf bars with
+  // relVol >= minRelVol that turn at or cross the midline; touch = within
+  // max(touchMinPts, touchAtrMult x ATR(atrPeriod)) on volWTf bars.
+  volWTf: "5m",
+  minRelVol: 1,
+  touchMinPts: 0.25,
+  touchAtrMult: 0.1,
+  atrPeriod: 14,
+  // Rule 3 — nudge: fight on the same side by >= nudgeMinPts on >= nudgeMinVisits separate visits.
+  nudgeMinPts: 5,
+  nudgeMinVisits: 3,
+  // Rule 3 — a midline never changes during a visit: an approved change applies only with price
+  // outside the zone + max(approachBufferPctOfWidth x width, approachBufferMinPts).
+  applyOnlyOutsideZone: true,
+  approachBufferPctOfWidth: 0.15,
+  approachBufferMinPts: 2,
+  // Rule 4 — confidence tag: CONFIRMED avg error <= confirmedMaxErr over >= nudgeMinVisits visits;
+  // UNCERTAIN avg error > uncertainErr or a consistent one-side miss; NEW < nudgeMinVisits visits.
+  confirmedMaxErr: 3,
+  uncertainErr: 5,
+  // Rule 6 — zones are never retired by code (only the owner removes one from his file).
+  neverRetire: true,
+  // Rule 7 — geometry: width >= minWidth, max maxWidth by default, MAJOR up to majorMaxWidth;
+  // edge to edge >= minEdgeGap; tighten -> shift -> merge last.
+  minWidth: 35,
+  maxWidth: 40,
+  majorMaxWidth: 50,
+  minEdgeGap: 40,
+  // Rule 8 — round numbers: a 100 within roundExtendPts of an edge extends it (if the rules hold,
+  // else WATCH line); midline candidates within roundBonusPts of a 100 get a bonus.
+  roundExtendPts: 10,
+  roundBonusPts: 5,
+});

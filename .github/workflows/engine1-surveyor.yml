@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "scripts/research/engine1Surveyor/**"
+      - "scripts/research/engine1Grader/**"
+      - "docs/engines/ENGINE1.md"
       - ".github/workflows/engine1-surveyor.yml"
   workflow_dispatch: {}
 
@@ -23,5 +25,7 @@ jobs:
         run: |
           node --check scripts/research/engine1Surveyor/surveyor.core.js
           node --check scripts/research/engine1Surveyor/runSurveyor.mjs
+          node --check scripts/research/engine1Surveyor/engine1Rules.js
+          node --check scripts/research/engine1Grader/midlineError.js
       - name: Unit tests (synthetic fixtures)
-        run: node --test scripts/research/engine1Surveyor/surveyor.test.js
+        run: node --test scripts/research/engine1Surveyor/surveyor.test.js scripts/research/engine1Surveyor/engine1Rules.test.js scripts/research/engine1Grader/midlineError.test.js

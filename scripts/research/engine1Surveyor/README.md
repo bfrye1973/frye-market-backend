@@ -102,6 +102,11 @@ Every step is logged in `geometry[]` and the owner note. Together the rules forc
   no market data). The runner reports `answerScore` (`scoreAgainstOwner`: midline within 10 pts + overlap). **Every
   change must keep or improve this score on the real-data run** (kept outside the repo; synthetic unit tests stay in).
   v1.2 on 2 years of ES 1h (6840–7550): 5/6.
+- **Midline error first (owner-locked rules, Dec 4 23:49 AZ):** `answerScore.midlineError` = average |proposal midline −
+  owner midline| over the found zones (`avgAbsFound`) and over all owner zones (`avgAbsAll`). A change must keep or
+  lower it, as well as keep the hit count. Per-visit midline error for owner zones is in
+  `scripts/research/engine1Grader/midlineError.js` (Grader). Locked numbers live in `engine1Rules.js` and are checked
+  against ENGINE1.md by `engine1Rules.test.js`.
 
 ## Output (shadow, for the Engine 18 amber toggle later)
 `surveyor_shadow.json`: `proposals[]` = `{proposalId, type TIME|REJECTION, low, high, mid, width, evidence,

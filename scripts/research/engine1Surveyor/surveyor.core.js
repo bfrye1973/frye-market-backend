@@ -15,6 +15,8 @@
 // buy/sell wording. No lookahead: surveyAsOf(T) only reads bars whose whole interval ended
 // by T. Thresholds are starting values (change only with the Engine 1 Manager + owner).
 
+import { ENGINE1_RULES as R } from "./engine1Rules.js";
+
 export const SURVEYOR_CONFIG = Object.freeze({
   tfSec: 3600,
   binPts: 1,
@@ -45,13 +47,14 @@ export const SURVEYOR_CONFIG = Object.freeze({
   airPocketMaxRel: 0.3,
   airPocketBorderline: 0.05, // |gap volume - 0.30| < 0.05 = borderline, say so
   // geometry (OWNER-LOCKED Dec 4 2026 17:04 AZ, ENGINE1.md items 8-9) — takes priority over spacing labels
-  minZoneWidthPts: 35,    // top to bottom
-  maxZoneWidthPts: 40,    // owner "preferred up to ~40": wider nodes are trimmed to 40 around the midline (null = off)
-  minEdgeGapPts: 40,      // top of one zone -> bottom of the next
+  // Locked numbers come from engine1Rules.js (single source of truth; ENGINE1.md locked rules).
+  minZoneWidthPts: R.minWidth,   // top to bottom
+  maxZoneWidthPts: R.maxWidth,   // wider nodes are trimmed around the midline (null = off)
+  minEdgeGapPts: R.minEdgeGap,   // top of one zone -> bottom of the next
   // round numbers (owner, ENGINE1.md item 10)
   roundStepPts: 100,
-  roundEdgeExtendPts: 10, // a 100-level within 10 pts outside an edge extends that edge to include it
-  roundMidPts: 5,         // midline candidates within 5 pts of a 100 ...
+  roundEdgeExtendPts: R.roundExtendPts, // a 100 within this many pts outside an edge extends that edge
+  roundMidPts: R.roundBonusPts,         // midline candidates within this many pts of a 100 ...
   roundMidBonus: 0.05,    // ... get this bonus on the 0..1 midline score (logged)
   // multi-window candidates (owner decision Dec 4 22:12-22:19 AZ)
   multiWindow: true,
@@ -69,7 +72,7 @@ export const SURVEYOR_CONFIG = Object.freeze({
   minDepartures: 2,       // same-level departures (distinct sessions) needed in a window
   // tiers (labels only; never delete a rule-passing zone)
   majorMinLookLeftScore: 8,
-  majorMaxWidthPts: 50,   // a MAJOR zone may keep volume edges up to 50 wide (owner "50 or more if need")
+  majorMaxWidthPts: R.majorMaxWidth, // a MAJOR zone may keep volume edges up to this width (owner "50 or more if need")
   bigAirPocketMinPts: 40, // big-picture air pocket: >= 40 pts of all-history/medium profile volume < airPocketMaxRel
   // shift before merge (owner approved)
   maxShiftPts: 10,        // a zone's centre may sit at most 10 pts off its midline/volume peak after a shift
@@ -84,6 +87,7 @@ export const SURVEYOR_CONFIG = Object.freeze({
   borderlineMidPts: 20,
   borderlineOverlap: 0.3,
   trackMidPts: 10,        // walk-forward: same proposal if same type and midline within 10 pts
+  neverRetire: R.neverRetire, // owner-locked rule 6: formed proposals are kept (RETAINED_NOT_REDRAWN), never dropped
   // LOOK LEFT (owner rule Dec 4 11:29 AZ): recurrence of the same negotiated midline across
   // months/years. OHLC only (no volume needed). No cap on the lookback.
   recurTolPts: 10,        // a bar is "at" the midline if its body crosses mid +-10
@@ -705,7 +709,13 @@ export function scoreAgainstOwner(proposals, ownerZones, cfg = SURVEYOR_CONFIG) 
     return { owner: { low: o.low, high: o.high, mid: om }, hit: !!best?.hit, nearest: best ? best.proposal : null, midOffset: best?.midOffset ?? null, overlapPts: best?.overlapPts ?? null };
   });
   const hits = rows.filter((r) => r.hit).length;
-  return { hits, total: rows.length, score: rows.length ? +(hits / rows.length).toFixed(3) : 0, rows };
+  // Midline error vs the answer key (owner-locked rules 2 and 5): average |proposal mid - owner mid|
+  // over the found zones and over every owner zone (nearest proposal). Every code change must keep or
+  // lower it on the real-data run.
+  const abs = (list) => (list.length ? +(list.reduce((t, r) => t + Math.abs(r.midOffset), 0) / list.length).toFixed(2) : null);
+  const withNearest = rows.filter((r) => r.midOffset !== null);
+  const midlineError = { avgAbsFound: abs(rows.filter((r) => r.hit)), avgAbsAll: abs(withNearest), perZone: rows.map((r) => ({ ownerMid: r.owner.mid, midOffset: r.midOffset, hit: r.hit })) };
+  return { hits, total: rows.length, score: rows.length ? +(hits / rows.length).toFixed(3) : 0, midlineError, rows };
 }
 
 // +-150 window; extend 150 pts past the outermost in-window zone when it is within one spacing
@@ -846,10 +856,22 @@ export function walkForward({ bars, fromSec, toSec, stepSec, registry = null, cf
         live.push(k);
       }
       k.mid = p.mid;
+      k.low = p.low; k.high = p.high; k.tier = p.tier ?? null;
+      k.lastSeenAt = new Date(t * 1000).toISOString();
+      k.timesSeen = (k.timesSeen || 0) + 1;
       p.proposalId = k.proposalId;
       p.firstProposedAt = k.firstProposedAt;
     }
     last = r;
+  }
+  // Zones are never retired (owner-locked rule 6, engine1Rules.neverRetire): a proposal that was
+  // formed earlier but is not redrawn in the final survey is kept and listed, never dropped.
+  if (last && cfg.neverRetire !== false) {
+    const ids = new Set(last.proposals.map((p) => p.proposalId));
+    last.retainedProposals = live
+      .filter((k) => !ids.has(k.proposalId))
+      .map((k) => ({ proposalId: k.proposalId, type: k.type, low: k.low, high: k.high, mid: k.mid, tier: k.tier, firstProposedAt: k.firstProposedAt, lastSeenAt: k.lastSeenAt, timesSeen: k.timesSeen, status: "RETAINED_NOT_REDRAWN" }))
+      .sort((a, b) => b.mid - a.mid);
   }
   return last;
 }

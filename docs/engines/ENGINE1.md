@@ -9,6 +9,52 @@ Find and maintain negotiated zones the way the owner draws them. The automated s
 The old Engine 1 / SMZ code (`services/core/logic/engine1/`, `services/core/logic/smz*.js`) is the owner's earlier attempt — a hint only, not ground truth (owner, Dec 1).
 
 ## Owner method (locked Dec 4 2026)
+
+### Owner-locked rules (Dec 4 2026)
+Owner, Dec 4 23:49 AZ: "lock these rules in now and change code so you don't forget". The numbers below live in code in `scripts/research/engine1Surveyor/engine1Rules.js` (one frozen object); `engine1Rules.test.js` fails if this section and the code disagree. Change a number only with the owner, in both places, in one PR.
+
+1. **MIDLINE FIRST.** Engine 1's #1 job is dead-on midlines. Engines 3 and 4 decide trades off the midline while reading price action and volume inside the zone, so a wrong midline = a wrong trade signal.
+2. **Midline error is Engine 1's main score.** Per zone visit: the distance (pts) between the owner midline and where the defense actually happened, measured on closed 10m candles (closes, not wicks). A **defense** = a closed 10m candle whose close is inside the midline band (midline ± 0.15 × full zone width) and holds: it closes within ± 0.5 pt of the midline or on the defender's side (above the midline when price came down into the zone, below when it came up). Two fight measures per visit, completed bars only: **`fightPrice10m`** (Engine 3 method) = the median of the visit's defended 10m closes; **`fightPriceVolW`** (Engine 4 method) = the volume-weighted price of completed 5m bars with relVol ≥ 1.0 that turn at or cross the midline (touch = within max(0.25, 0.1 × 5m ATR14) pts). Both errors are reported; the primary `midlineErrorPts` = the mean of the two when both exist, else whichever exists. The Engine 18 in-zone POC and the order-book wall price (once Plan B exists) are secondary evidence fields only (Engine 3 and Engine 4 Leads, Dec 4 23:53 AZ). Target: average error ≤ 3 pts (owner: 2–3).
+3. **Nudge rule.** Only when the fight lands on the same side by ≥ 5 pts on ≥ 3 separate visits does the Tuner suggest an amber midline. The owner approves; engines never use it before approval; never during an open trade; closed candles only; the stable zone ID never changes. **A midline never changes during a visit:** an approved change applies only when price is outside the zone plus the approach buffer, max(0.15 × width, 2 pts) (`applyWhen: OUTSIDE_ZONE`). On an approved change, Engines 3 and 4 are notified (notice record).
+4. **Midline confidence tag on every zone:** CONFIRMED (average error ≤ 3 over ≥ 3 visits, and each measure present within 3), UNCERTAIN (average error > 5, or a consistent one-side miss), NEW (< 3 visits). Shown as context to Engines 3/4.
+5. **Owner corrections join the answer key** (approve/reject a nudge, move/add a zone). Every code change must keep or lower midline error on the answer key, or it doesn't merge.
+6. **Zones are never retired** (owner, Dec 4 23:30 AZ): once formed they stay; only the owner removes one from his file. Departure zones are tracked on each return, never auto-dropped.
+7. **Geometry:** width ≥ 35 (max 40 by default, MAJOR up to 50+); edge to edge ≥ 40; tighten → shift → merge last; MINOR zones are kept; tiers are labels.
+8. **Round numbers are accounted for:** a 100 within 10 pts of an edge extends that edge if the rules still hold, else it is a WATCH line; midline candidates within 5 pts of a 100 get a bonus.
+9. **Look left months–years;** strength = repeated defenses over time.
+10. **Confirmation only;** owner zones file read-only; no lookahead; Sentinel reviews; the owner merges.
+
+Locked numbers (machine-checked against `engine1Rules.js`):
+
+| key | value | rule |
+|---|---|---|
+| midlineTargetErr | 3 | 2 |
+| nudgeMinPts | 5 | 3 |
+| nudgeMinVisits | 3 | 3, 4 |
+| confirmedMaxErr | 3 | 4 |
+| uncertainErr | 5 | 4 |
+| neverRetire | true | 6 |
+| minWidth | 35 | 7 |
+| maxWidth | 40 | 7 |
+| majorMaxWidth | 50 | 7 |
+| minEdgeGap | 40 | 7 |
+| roundExtendPts | 10 | 8 |
+| roundBonusPts | 5 | 8 |
+| errorTf | 10m | 2 |
+| midlineBandPctOfWidth | 0.15 | 2 |
+| holdTolPts | 0.5 | 2 |
+| applyOnlyOutsideZone | true | 3 |
+| approachBufferPctOfWidth | 0.15 | 3 |
+| approachBufferMinPts | 2 | 3 |
+| volWTf | 5m | 2 |
+| minRelVol | 1 | 2 |
+| touchMinPts | 0.25 | 2 |
+| touchAtrMult | 0.1 | 2 |
+| atrPeriod | 14 | 2 |
+
+**Delivery (Engine 3 Lead, Dec 4 23:53 AZ):** the midline confidence tag and the midline-change notice will be delivered on Engine 26's zone object and Engine 18's zone record, keyed by the E1Z `stableId`. Engines 3 and 4 record and show them only; no gating on them without the owner's approval. Record per zone (Engine 4 Lead): `zoneId` (E1Z stableId), `midlineConfidence` (CONFIRMED / UNCERTAIN / NEW), `midlineErrorPts`, `suggestedMidline` { price, status: NONE | SUGGESTED | OWNER_APPROVED | OWNER_REJECTED }.
+
+### Method detail
 1. **Midline first:** the negotiated price — an old sideways area on the 2h chart where price kept turning and later came back and reacted again.
 2. **Then the volume profile:** the area must be a thick block; **edges sit where the profile drops off**. Width is not a fixed percentage.
 3. **Two zone types:**

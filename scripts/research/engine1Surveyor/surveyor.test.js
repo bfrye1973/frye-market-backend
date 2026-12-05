@@ -474,6 +474,9 @@ test("Answer key: scoreAgainstOwner = midline within 10 pts + overlap, per owner
   assert.equal(r.rows[3].midOffset, 26.5);
   assert.equal(r.rows[4].nearest.mid, 7290); // nothing near 7182.5: nearest reported, not a hit
   assert.equal(r.rows[4].hit, false);
+  // Midline error on the answer key (locked rules 2 and 5).
+  assert.equal(r.midlineError.avgAbsFound, +((Math.abs(7510 - 7507.75) + Math.abs(7405 - 7413.875) + Math.abs(7019 - 7021.375)) / 3).toFixed(2));
+  assert.equal(r.midlineError.perZone.length, 6);
 });
 
 test("Departure bases: tight 1-5 bar base then a move >= 3x its height, repeated on 2 sessions", () => {
@@ -575,4 +578,14 @@ test("Engine 18 zone history is cut at the survey time (no records after --asof)
   assert.equal(cut.profile5dPoc, null);
   assert.equal(summarizeZoneHistory(doc, 500), null);
   assert.equal(summarizeZoneHistory(doc).records, 2);
+});
+
+test("Zones are never retired: a proposal formed earlier but not redrawn at the end is kept (RETAINED_NOT_REDRAWN)", () => {
+  // Early: rotation at 1000 forms a node. Later: heavy rotation at 1150 dominates and price stays there.
+  const B = [...rotate(0, 40, 1000), ...trend(40, 3, 1000, 1150), ...rotate(43, 400, 1150, 6, 5000)];
+  const r = walkForward({ bars: B, fromSec: T0, toSec: T0 + 443 * H, stepSec: 10 * H, range: { low: 900, high: 1250 } });
+  const all = [...r.proposals, ...(r.retainedProposals || [])];
+  assert.ok(all.some((p) => Math.abs(p.mid - 1000) <= 10), JSON.stringify({ p: r.proposals.map((x) => x.mid), k: r.retainedProposals }));
+  for (const k of r.retainedProposals) assert.equal(k.status, "RETAINED_NOT_REDRAWN");
+  assert.equal(C.neverRetire, true);
 });
