@@ -41,5 +41,15 @@ report.wrongKey = await expect(() => A.fetchEngine11ContinuousUnadjusted2020Plus
 report.noKey = await expect(() => A.fetchEngine11ContinuousUnadjusted2020PlusPage({ frame: '1d' }), /ACCESS_REQUIRED/);
 report.legacyDatasetNotServedFromV2 = await expect(() => A.fetchEngine11ContinuousUnadjustedPage({ frame: '1d', accessKey: key }), /HTTP_(404|503)|PAGE_CONTRACT/);
 report.httpRequests = requests;
+// Assertions: any failure exits non-zero.
+const { ENGINE11_V2_PINS: P } = await import('../logic/engine11/historyV2/pins.js');
+const failures = [];
+for (const [f, n] of Object.entries(P.frameRows)) if (report.frames[f]?.rows !== n) failures.push(`rows ${f} ${report.frames[f]?.rows} != ${n}`);
+if (report.totalRows !== P.totalRows) failures.push(`totalRows ${report.totalRows} != ${P.totalRows}`);
+if (report.totalPages !== P.pageCount) failures.push(`totalPages ${report.totalPages} != ${P.pageCount}`);
+for (const k of ['wrongKey', 'noKey', 'legacyDatasetNotServedFromV2']) if (!String(report[k]).startsWith('rejected:')) failures.push(`${k}: ${report[k]}`);
+report.result = failures.length ? 'FAIL' : 'PASS';
+report.failures = failures;
 console.log(JSON.stringify(report, null, 1));
 server.close();
+process.exitCode = failures.length ? 1 : 0;

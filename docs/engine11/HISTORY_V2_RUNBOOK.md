@@ -1,55 +1,98 @@
 # Engine 11 history v2 — runbook
 
 ## What it is
-- **2020+ Continuous ES UNADJUSTED research history.** It's rebuilt from Massive and stored on Backend-1's **persistent disk** at `/var/data/replay/engine11`. It no longer depends on a GitHub Actions artifact; the artifact expired on 2026-12-02 and the chart lost its history.
-- **Coverage:** 2020-03-01 → `asOf` 2026-12-05T00:00Z, which is the Friday Dec 4 close.
+- **2020+ Continuous ES UNADJUSTED research history** on Backend-1's **persistent disk** at `/var/data/replay/engine11`. It replaces the GitHub-artifact copy, which expired on 2026-12-02.
+- **Coverage:** 2020-03-01 → `asOf` 2026-12-05T00:00Z (the Friday Dec 4 close).
 - **Size:** 768,364 rows in 772 pages: 5m 477,815 · 10m 239,119 · 1h 39,929 · 4h 9,452 · 1d 1,670 · 1w 325 · 1mo 54.
-- **Pinned dataset:** `research-dataset:8fdd3630…9897965` / `price-basis:5e3c36ed…c9b5c`. The backend pin lives in `services/core/logic/engine11/historyV2/pins.js`; the frontend pin is the same values.
+- **Pinned dataset:** `research-dataset:8fdd3630…9897965` / `price-basis:5e3c36ed…c9b5c` / catalog `f63345b7…`. The backend pin is in `services/core/logic/engine11/historyV2/pins.js`; the frontend pin has the same values.
 - **Research only:** no trading authority. It's not used by Engine 3/6, Replay or LIVE OHLC.
 
 ## Proof
-- **Data:** the owner-approved Massive download of Dec 4 2026 (Phase A ESZ4–ESH7, Phase B ESH0–ESU4), plus 10 tail requests to `asOf`. 0 failures.
-- **vs the original builders:** the new streaming builder's output is **row-for-row identical**, on every frame, to the original pre-2024 builder (524,395 rows) and to `series.js` @45a351f through 2026-10-31 (233,082 rows).
-- **vs the recovered ZIP:** 226,931 of 226,950 rows are identical. The rest are provider revisions accepted by the owner (see #600).
-- **Repeatability:** a second full rebuild from the same receipts (boot simulation) reproduces the pinned dataset byte for byte.
+- **Data:** the owner-approved Massive download of Dec 4 2026 (Phase A ESZ4–ESH7, Phase B ESH0–ESU4), plus 10 tail requests to `asOf`. 993 receipts, 0 failures.
+- **vs the original builders:** row-for-row identical on every frame: the pre-2024 builder (524,395 rows) and `series.js` @45a351f through 2026-10-31 (233,082 rows).
+- **vs the recovered Oct 13 ZIP:** 226,931 of 226,950 rows are identical. That leaves **19** of the ZIP's rows not identical (16 changed, 3 no longer served), and the rebuild has **2** extra rows: **21 items** in all.
+  - They're listed one by one on #600.
+  - The **owner approved all 21** on 2026-12-04 (#600 comment 7432944134).
+  - v2 is a **new versioned dataset**. The ZIP stays unchanged as the reference.
+- **Repeatability:** three independent full builds produced the identical pinned dataset: the workspace build, a boot simulation, and an offline rebuild from the PC backup.
 - **Change from the original:** a bar whose nominal period ends after `asOf` (still forming) is left out. That keeps rebuilds byte-identical.
 
-## Boot behaviour (`historyV2/prepare.mjs`, spawned by `server.js` at low priority)
-1. If verified pages exist on the disk, reuse them. This is the normal case and takes seconds. Log: `ENGINE11_V2_HISTORY_READY {"reused":true,...}`.
-2. If they're missing or fail verification, and `ENGINE11_HISTORY_REBUILD` is not set: log `ENGINE11_V2_HISTORY_NOT_READY REBUILD_NOT_ENABLED`. The chart falls back to recent candles, which is safe.
-3. With `ENGINE11_HISTORY_REBUILD=yes`, and **only during the CME weekend close** (Fri 16:00 → Sun 17:00 Chicago):
-   - Download any missing Massive receipts (resumable; about 980 requests the first time, 0 afterwards).
-   - Rebuild, which takes about 6 minutes and uses about 340 MB of memory.
-   - Verify against the pins.
-   - Install atomically.
-4. `ENGINE11_HISTORY_REBUILD=force` skips the weekend guard. Use it only with the owner's OK.
-- `ENGINE11_HISTORY_REBUILD=offline` rebuilds from the receipts already in `<root>/receipts`. No key, no network.
-- `ENGINE11_HISTORY_RESTORE_FROM=<folder>` installs a backed-up page folder, after it verifies against the pins. No key, no network.
-- Guards checked before any rebuild:
-  - one rebuild at a time (exclusive lock; a lock older than 3 h is replaced)
-  - at least 2 GB of free disk and 600 MB of free memory
-  - the child's heap is capped at 512 MB, and an RSS watchdog stops it above 800 MB
-  - memory is logged for each frame
-- **Verification:** for every row the verifier recomputes the candle id and the per-frame row-vector digest from the page content, and compares them with the pins. The catalog hash is pinned too.
-- **Backup copy 2:** `C:\Users\brian\Engine 11\backup-2026-12-05-v2` on the owner's PC: all 993 receipts and the pinned pages, 84 MB, with SHA256SUMS.
-- **Restore tested on 2026-12-05** from that PC copy, with no key and no network:
-  - page restore: READY
-  - offline rebuild: READY, an identical pinned dataset, 325 MB peak memory
-5. If a rebuild doesn't match the pins, it's **not installed**. It's kept as `rejected-<time>` and the log line shows its counts and IDs.
+## Verification ("verified" means all of this)
+Every page:
+- page hash, cursor chain, row contract and DESC order
 
-## First install (owner approval required)
-1. Merge the backend PR and the frontend PR. Both repos auto-deploy from `main`.
-2. On Backend-1, set the env var `ENGINE11_HISTORY_REBUILD=yes`. That restarts the service.
-3. If it's the weekend close, the rebuild starts right away. Watch the logs for `ENGINE11_V2_HISTORY_READY` (about 10–15 minutes).
-4. Set `ENGINE11_HISTORY_REBUILD=no` again. Later boots reuse the pages.
-5. Open the chart and check that history loads back to March 2020.
+Every row:
+- **recomputed** candle id from the row's own prices
+- **recomputed** per-frame row-vector digest, compared with the pinned digest
 
-Uses the existing `POLYGON_API_KEY` / `MASSIVE_API_KEY`, `ENGINE2C_HISTORY_*` access settings and the route `/engine2c-private-history/page`.
+Also:
+- pinned catalog digest
+- pinned per-frame counts and totals
 
-## Backups
-- Copy 1: Backend-1 persistent disk, `/var/data/replay/engine11` (receipts and pages).
-- Copy 2: owner PC, `C:\Users\brian\Engine 11\backup-2026-12-04`. It holds the receipts, the rebuilt rows and the scripts. The receipts are enough to rebuild the exact pinned pages.
-- Licensed data: never on GitHub.
+A changed price can't pass, even if its page and catalog entry are re-hashed (tested).
+
+## Boot behaviour (`historyV2/prepare.mjs`, spawned by `server.js` at low priority with a 512 MB heap cap)
+1. **Normal boot:** if verified pages are on the disk, reuse them (about 2–15 s). Log: `ENGINE11_V2_HISTORY_READY {"reused":true,...}`.
+2. **Missing or invalid and nothing enabled:** log `ENGINE11_V2_HISTORY_NOT_READY REBUILD_NOT_ENABLED`. The chart keeps its safe fallback (recent candles only).
+3. **Install paths.** Each one is owner-enabled by an env var, runs **only during the CME weekend close** (Fri 16:00 → Sun 17:00 Chicago) unless `ENGINE11_HISTORY_ALLOW_WEEKDAY=yes`, and verifies against the pins before installing:
+   - `ENGINE11_HISTORY_RESTORE_FROM=<folder>` (**preferred**): install a backed-up page folder. No key, no network, no rebuild.
+   - `ENGINE11_HISTORY_REBUILD=offline`: rebuild from receipts already at `<root>/receipts`. No key, no network.
+   - `ENGINE11_HISTORY_REBUILD=yes`: download any missing receipts from Massive (about 980 requests if none are on disk), then rebuild. Use only if the backup is unavailable, and only with the owner's OK.
+4. **Guards:**
+   - Exclusive lock with owner token: atomic `link()` create, staleness judged by file age, stale locks moved aside and checked, release only by the owner. Tested with 25 concurrent acquirers.
+   - At least 2 GB of free disk.
+   - At least 600 MB of container memory for rebuilds (cgroup-aware).
+   - RSS watchdog at 800 MB.
+   - Memory logged per frame (measured peak 325 MB).
+5. **Never installed:** a result that doesn't match the pins. It's kept as `rejected-<time>`, and the log shows its IDs and counts.
+
+## First install: restore from the verified backup (owner approval required)
+No Massive requests are needed.
+1. **Owner merges** backend #603 and frontend Frye-Dashboard #284. Both auto-deploy from `main`.
+   - After the deploy, the logs show `ENGINE11_V2_HISTORY_NOT_READY REBUILD_NOT_ENABLED`. That's expected, and the chart keeps its fallback.
+2. **Copy the backup to the disk,** during the weekend close:
+   1. Set up Render SSH for Backend-1 (add your SSH public key to your Render account, as described in Render's SSH docs).
+   2. From the PC, in the `backup-2026-12-05-v2` folder:
+      - `ssh srv-d2ds5nodl3ps73b7i2og@ssh.oregon.render.com "mkdir -p /var/data/replay/engine11/incoming"`
+      - `scp e11_v2_backup_20261205.tar.gz.part0* SHA256SUMS.txt srv-d2ds5nodl3ps73b7i2og@ssh.oregon.render.com:/var/data/replay/engine11/incoming/`
+3. **On Backend-1** (Render Shell or ssh):
+   ```
+   cd /var/data/replay/engine11/incoming
+   sha256sum -c <(head -4 SHA256SUMS.txt)
+   cat e11_v2_backup_20261205.tar.gz.part0* > backup.tar.gz
+   sha256sum backup.tar.gz        # must equal the last line of SHA256SUMS.txt (9a7cd150…)
+   tar -xzf backup.tar.gz         # creates v2receipts/ and continuousRaw2020plusV2/
+   mkdir -p ../receipts && cp -a v2receipts/. ../receipts/   # keeps the receipts for any later offline rebuild
+   ```
+4. **Enable the restore:** set `ENGINE11_HISTORY_RESTORE_FROM=/var/data/replay/engine11/incoming/continuousRaw2020plusV2`. Render restarts.
+5. **Watch for** `ENGINE11_V2_HISTORY_READY {"restored":true,"totalRows":768364,"pages":772,...}`.
+6. **Remove** `ENGINE11_HISTORY_RESTORE_FROM`. Render restarts, and the log must show `READY {"reused":true}`.
+7. **Check the chart:** 5m/10m/1h/4h/1d history back to March 2020. The LIVE bridge appends after Dec 4.
+8. **Optional:** delete `incoming/backup.tar.gz` and its parts once the copy has been confirmed READY. Keep `../receipts`.
+
+**Fallback:** if SSH/SCP isn't possible, use `ENGINE11_HISTORY_REBUILD=yes` during the weekend close, with the owner's OK. It downloads from Massive, rebuilds and must reproduce the same pins, or nothing installs.
+
+## Rollback
+- **Frontend:** revert #284. The chart returns to its fallback (recent candles only).
+- **Backend:** revert #603. The old (broken) state comes back: there's no 2020+ history either way, and nothing else depends on v2.
+- **Disk:** pages stay in `/var/data/replay/engine11`, separate from Replay. Deleting that folder removes v2 completely.
+- **Disk snapshots:** Render takes a daily snapshot of the persistent disk, so a pre-install snapshot exists automatically.
+
+## Backups (single list)
+- **Copy 1:** Backend-1 persistent disk, `/var/data/replay/engine11` (`pages/` plus `receipts/` after install).
+- **Copy 2:** owner PC, `C:\Users\brian\Engine 11\backup-2026-12-05-v2`.
+  - Holds all 993 receipts **and** the pinned pages: 84 MB in 4 parts, plus SHA256SUMS.
+  - **Restore tested 2026-12-05**, with no key and the network blocked:
+    - page restore: READY
+    - offline rebuild: READY, the identical pinned dataset
+- **Reference:** the recovered original ZIP (unchanged, SHA-256 `4f306d7c…`), in the owner's Downloads plus a copy in `C:\Users\brian\Engine 11`.
+- The older `backup-2026-12-04` folder holds the Phase A/B receipts in their pre-v2 layout. It's superseded by `backup-2026-12-05-v2`, but kept.
+- Licensed data never goes on GitHub or in artifacts.
+
+## CI note: `trader-view`
+- The Trader View workflow runs on any PR that touches `services/core/server.js`, and its *display-only guard* fails when a PR changes files outside Trader View.
+- The tests in that job pass on this PR. The same guard failed on other teams' server.js PRs (engine22-live-fibs, engine3-v7-r5, engine4-e22-context, engine6-vnext; Dec 3–4).
+- Engine 11 does **not** modify that guard. **Disposition:** the owner decides whether to accept this failure for #603 (as for those PRs), or to ask the Trader View owner to scope the guard to trader-view branches.
 
 ## Extending past `asOf`
 A newer `asOf`, including ESH2027 after the Dec 13 roll, is a **new dataset version**: new pins, a new frontend pin and owner approval. Until then the chart bridges from the archive end to now with the bounded recent-futures request.

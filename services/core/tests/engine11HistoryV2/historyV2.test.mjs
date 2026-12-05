@@ -9,7 +9,8 @@ import { contract, switchOutMs, switchInMs, selectedContractAt, transitionsBetwe
 import { planRequests, requestUrl, receiptPath, acquireContracts } from '../../logic/engine11/historyV2/acquire.js';
 import { buildUnit, buildHistory, FOLDER, FRAMES, PRE_FROM, SEAM } from '../../logic/engine11/historyV2/build.js';
 import { verifyPages } from '../../logic/engine11/historyV2/verify.js';
-import { prepareEngine11HistoryV2, cmeWeekendClosed, acquireLock } from '../../logic/engine11/historyV2/prepare.mjs';
+import { prepareEngine11HistoryV2, cmeWeekendClosed, acquireLock, releaseLock } from '../../logic/engine11/historyV2/prepare.mjs';
+import { utimes } from 'node:fs/promises';
 
 const sha = b => createHash('sha256').update(b).digest('hex');
 const ASOF = '2026-12-05T00:00:00.000Z', ASOF_MS = Date.parse(ASOF);
@@ -179,7 +180,9 @@ test('prepare: reuses verified pages; waits for weekend; never rebuilds unless e
   assert.equal((await prepareEngine11HistoryV2({ root, pins })).status, 'READY');
   const empty = await mkdtemp(path.join(tmpdir(), 'e11v2-'));
   assert.equal((await prepareEngine11HistoryV2({ root: empty, pins, rebuild: 'no' })).reason, 'REBUILD_NOT_ENABLED');
-  assert.equal((await prepareEngine11HistoryV2({ root: empty, pins, rebuild: 'yes', now: new Date('2026-12-08T18:00:00Z') })).reason, 'REBUILD_WAITS_FOR_WEEKEND_CLOSE');
+  assert.equal((await prepareEngine11HistoryV2({ root: empty, pins, rebuild: 'yes', now: new Date('2026-12-08T18:00:00Z') })).reason, 'INSTALL_WAITS_FOR_WEEKEND_CLOSE');
+  assert.equal((await prepareEngine11HistoryV2({ root: empty, pins, rebuild: 'offline', now: new Date('2026-12-08T18:00:00Z') })).reason, 'INSTALL_WAITS_FOR_WEEKEND_CLOSE');
+  assert.equal((await prepareEngine11HistoryV2({ root: empty, pins, restoreFrom: path.join(root, 'pages', FOLDER), now: new Date('2026-12-08T18:00:00Z') })).reason, 'INSTALL_WAITS_FOR_WEEKEND_CLOSE');
   // Weekend rebuild with injected acquire/build: installs only after pins verify.
   const r = await prepareEngine11HistoryV2({ root: empty, pins, rebuild: 'yes', now: new Date('2026-12-05T18:00:00Z'), apiKey: 'x'.repeat(32),
     acquire: async () => ({ requests: 0, reused: 0, saved: 0, retries: 0, failures: [] }),
@@ -199,19 +202,39 @@ test('prepare: reuses verified pages; waits for weekend; never rebuilds unless e
   const noNet = { acquire: async () => { throw Error('NETWORK_USED'); } };
   assert.equal((await prepareEngine11HistoryV2({ root: g, pins, rebuild: 'force', freeDisk: async () => 10, ...noNet })).reason, 'INSUFFICIENT_DISK');
   assert.equal((await prepareEngine11HistoryV2({ root: g, pins, rebuild: 'force', freeMemory: () => 10, ...noNet })).reason, 'INSUFFICIENT_MEMORY');
-  assert.equal(await acquireLock(path.join(g, '.rebuild.lock')), true);
-  assert.equal(await acquireLock(path.join(g, '.rebuild.lock')), false);
+  const lockFile = path.join(g, '.rebuild.lock');
+  const mine = await acquireLock(lockFile);
+  assert.ok(mine?.token);
+  assert.equal(await acquireLock(lockFile), null);
   assert.equal((await prepareEngine11HistoryV2({ root: g, pins, rebuild: 'force', ...noNet })).reason, 'REBUILD_ALREADY_RUNNING');
-  assert.equal(await acquireLock(path.join(g, '.rebuild.lock'), new Date(Date.now() + 4 * 3600000)), true); // stale lock replaced
-  await rm(path.join(g, '.rebuild.lock'));
-  const restored = await prepareEngine11HistoryV2({ root: g, pins, restoreFrom: path.join(root, 'pages', FOLDER), ...noNet });
+  assert.equal(await releaseLock(lockFile, { token: 'someone-else' }), false); // never removes a lock it does not own
+  assert.equal(await releaseLock(lockFile, mine), true);
+  // 25 concurrent acquirers: exactly one wins.
+  const race = await Promise.all(Array.from({ length: 25 }, () => acquireLock(lockFile)));
+  assert.equal(race.filter(Boolean).length, 1);
+  await releaseLock(lockFile, race.find(Boolean));
+  // A fresh but empty/malformed lock is respected (not treated as stale); an old one is moved aside and replaced.
+  await writeFile(lockFile, '');
+  assert.equal(await acquireLock(lockFile), null);
+  const old = new Date(Date.now() - 4 * 3600000); await utimes(lockFile, old, old);
+  const replaced = await acquireLock(lockFile);
+  assert.ok(replaced?.token);
+  assert.equal(await releaseLock(lockFile, replaced), true);
+  // A live owner's fresh lock is never removed or replaced by other acquirers (25 concurrent tries).
+  const live = await acquireLock(lockFile);
+  const contenders = await Promise.all(Array.from({ length: 25 }, () => acquireLock(lockFile)));
+  assert.equal(contenders.filter(Boolean).length, 0);
+  assert.equal(JSON.parse(await readFile(lockFile, 'utf8')).token, live.token);
+  assert.equal(await releaseLock(lockFile, live), true);
+  assert.deepEqual((await readdir(g)).filter(n => n.includes('.stale.') || n.endsWith('.tmp')), []); // no leftovers
+  const restored = await prepareEngine11HistoryV2({ root: g, pins, restoreFrom: path.join(root, 'pages', FOLDER), allowWeekday: true, ...noNet });
   assert.equal(restored.status, 'READY'); assert.equal(restored.restored, true);
   assert.equal((await prepareEngine11HistoryV2({ root: g, pins, ...noNet })).reused, true);
   // A corrupted backup is never installed.
   const badRoot = await mkdtemp(path.join(tmpdir(), 'e11v2-'));
-  await assert.rejects(prepareEngine11HistoryV2({ root: badRoot, pins: { ...pins, frameRowVectorSha256: { ...pins.frameRowVectorSha256, '5m': '0'.repeat(64) } }, restoreFrom: path.join(root, 'pages', FOLDER), ...noNet }), /FRAME_PIN|ROW_VECTOR/);
+  await assert.rejects(prepareEngine11HistoryV2({ root: badRoot, pins: { ...pins, frameRowVectorSha256: { ...pins.frameRowVectorSha256, '5m': '0'.repeat(64) } }, restoreFrom: path.join(root, 'pages', FOLDER), allowWeekday: true, ...noNet }), /FRAME_PIN|ROW_VECTOR/);
   // Offline rebuild uses receipts on disk only.
-  const off = await prepareEngine11HistoryV2({ root: empty === g ? g : await mkdtemp(path.join(tmpdir(), 'e11v2-')), pins, rebuild: 'offline', ...noNet,
+  const off = await prepareEngine11HistoryV2({ root: empty === g ? g : await mkdtemp(path.join(tmpdir(), 'e11v2-')), pins, rebuild: 'offline', allowWeekday: true, ...noNet,
     build: async ({ outDir }) => buildHistory({ receiptsRoot: path.join(root, 'receipts'), outDir, asOf: ASOF, unitList }) });
   assert.equal(off.status, 'READY'); assert.equal(off.offline, true);
   for (const d of [root, empty, other, g, badRoot]) await rm(d, { recursive: true, force: true });
