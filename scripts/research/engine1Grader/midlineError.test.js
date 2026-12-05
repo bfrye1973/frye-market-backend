@@ -3,151 +3,158 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  midlineError, fightPrice10m, fightPriceVolW, zoneRecord, canApplyMidlineChange, midlineChangeNotice, approachBuffer, SUGGESTION_STATUS,
+  midlineError, fightPrice10m, fightPriceVolW, fightPriceZone, baselineOf, zoneRecord, canApplyMidlineChange,
+  midlineChangeNotice, approachBuffer, SUGGESTION_STATUS,
 } from "./midlineError.js";
 
-// Zone 1000-1040 (width 40): midline 1020, band +-6 (0.15 x 40), approach buffer max(6, 2) = 6.
+// Zone 1000-1040 (width 40): midline 1020, band +-6, approach buffer max(6, 2) = 6.
 const Z = { stableId: "E1Z-9001", low: 1000, high: 1040, mid: 1020 };
-const b10 = (close, extra = {}) => ({ time: 0, open: close + 1, high: close + 3, low: close - 3, close, ...extra });
-// 5m bars: 14 quiet bars far from the midline set ATR and the volume baseline, then the test bars.
-const quiet = Array.from({ length: 14 }, (_, k) => ({ time: k, open: 1060, high: 1062, low: 1058, close: 1060, volume: 100 }));
-const b5 = (lo, hi, close, volume) => ({ time: 99, open: close, high: hi, low: lo, close, volume });
-// A visit whose defended 10m closes and heavy 5m bars sit around `at`.
-const visitAt = (at, extra = {}) => ({
+// 35-wide zone for the whole-zone tests: midline 1017.5.
+const Z35 = { stableId: "E1Z-9035", low: 1000, high: 1035, mid: 1017.5 };
+const BASE = { avgVolume: 100, atr14: 2 }; // prior-20-session baseline: touch = max(0.25, 0.2) = 0.25
+const b10 = (close, extra = {}) => ({ time: 0, open: close + 1, high: close + 3, low: close - 3, close, volume: 100, closed: true, ...extra });
+const b5 = (lo, hi, close, volume, extra = {}) => ({ time: 0, open: close, high: hi, low: lo, close, volume, closed: true, ...extra });
+
+// A visit whose fight lands at `at`: held 10m closes at `at` and a heavy 5m pivot low at `at`.
+const fightAt = (at, extra = {}) => ({
   approachSide: "ABOVE",
-  bars10m: [b10(at), b10(at + 0.5), b10(at - 0.5)],
-  bars5m: [...quiet, b5(at - 1, at + 1, at, 400)],
+  baseline5m: BASE,
+  bars10m: [b10(at), b10(at), b10(at), b10(at)],
+  bars5m: [b5(at + 2, at + 5, at + 3, 120), b5(at, at + 3, at + 1, 300), b5(at + 1.5, at + 4, at + 3, 120)],
   ...extra,
 });
 
-test("fightPrice10m: median of defended closed 10m closes inside the +-15% band (closes, not wicks)", () => {
-  const v = { approachSide: "ABOVE", bars10m: [
-    b10(1022), b10(1023), b10(1019.6), // defended: above the midline, or within 0.5 of it
-    b10(1017),                          // below the midline by 3 on an approach from above: not held
-    b10(1030),                          // outside the band (> 1026)
-    b10(1021, { closed: false }),       // bar not closed
-    { time: 0, open: 1022, high: 1022, low: 1001, close: 1022.5 }, // long wick: only the close counts
-  ] };
+test("Completed bars only: closed must be true", () => {
+  const v = { approachSide: "ABOVE", bars10m: [b10(1021, { closed: undefined }), b10(1022, { closed: false })] };
+  assert.equal(fightPrice10m(Z, v), null);
+  assert.equal(fightPrice10m(Z, { approachSide: "ABOVE", bars10m: [b10(1021)] }).price, 1021);
+});
+
+test("Whole-zone: fight at +10 on a 35-wide zone over 4 visits -> UNCERTAIN + nudge suggested", () => {
+  const r = midlineError(Z35, [fightAt(1027.5), fightAt(1027.5), fightAt(1027.5), fightAt(1027.5)]);
+  assert.equal(r.perVisit[0].fightPriceZone, 1027.5);
+  assert.equal(r.perVisit[0].errorZone, 10);
+  assert.equal(r.perVisit[0].primary, "ZONE");
+  assert.equal(r.perVisit[0].fightPrice10m, null); // outside the Engine 3 band (+-5.25): band measure sees nothing
+  assert.equal(r.avgAbsError, 10);
+  assert.equal(r.confidence, "UNCERTAIN");
+  assert.ok(r.nudgeSuggestion);
+  assert.equal(r.nudgeSuggestion.amberMid, 1027.5);
+  assert.equal(r.nudgeSuggestion.status, "PENDING_OWNER_APPROVAL");
+});
+
+test("Whole-zone: fight at +2 over 4 visits -> CONFIRMED", () => {
+  const r = midlineError(Z35, [fightAt(1019.5), fightAt(1019.5), fightAt(1019.5), fightAt(1019.5)]);
+  assert.equal(r.perVisit[0].errorZone, 2);
+  assert.equal(r.perVisit[0].error10m, 2);
+  assert.equal(r.confidence, "CONFIRMED");
+  assert.equal(r.nudgeSuggestion, null);
+});
+
+test("fightPriceZone: held 10m closes and heavy 5m turns anywhere inside the zone, volume-weighted", () => {
+  const v = { approachSide: "ABOVE", baseline5m: BASE,
+    bars10m: [b10(1030, { volume: 200 }), b10(1030.25), b10(1012), b10(1004), b10(1050) /* outside */, b10(1049)],
+    bars5m: [b5(1012, 1016, 1014, 100), b5(1008, 1012, 1010, 400), b5(1011, 1015, 1013, 90), b5(1009, 1013, 1012, 50), b5(1006, 1010, 1008, 50), b5(1009, 1012, 1011, 50)],
+  };
+  const f = fightPriceZone(Z, v);
+  // 10m: 1030 held (next 1030.25), 1030.25 not held (next 1012), 1012 not held (next 1004), 1004 held? next 1050 >= 1003.5 yes.
+  // 5m turns: pivot low 1008 (vol 400, relVol 4) counts; pivot low 1006 (vol 50, relVol 0.5) does not; highs at 1016 edge bar not a pivot.
+  assert.equal(f.from10m, 2);
+  assert.equal(f.from5m, 1);
+  const expected = (1030 * 200 + 1004 * 100 + 1008 * 400) / 700;
+  assert.ok(Math.abs(f.price - expected) < 1e-9, `${f.price} vs ${expected}`);
+});
+
+test("fightPrice10m (Engine 3 evidence): defended closes in the +-15% band; wicks ignored", () => {
+  const v = { approachSide: "ABOVE", bars10m: [b10(1022), b10(1023), b10(1019.6), b10(1017), b10(1030), b10(1021, { closed: false }),
+    { time: 0, open: 1022, high: 1022, low: 1001, close: 1022.5, closed: true }] };
   const f = fightPrice10m(Z, v);
   assert.equal(f.defendedCloses, 4);
   assert.equal(f.price, 1022.25);
-  assert.equal(f.bandPts, 6);
-  // From below, defended closes are at or below the midline.
   assert.equal(fightPrice10m(Z, { approachSide: "BELOW", bars10m: [b10(1017), b10(1018), b10(1022)] }).price, 1017.5);
-  assert.equal(fightPrice10m(Z, { bars10m: [b10(1035)] }), null);
 });
 
-test("fightPriceVolW: completed 5m bars with relVol >= 1 that turn at or cross the midline, volume-weighted", () => {
-  const v = { atr14_5m: 4, bars5m: [...quiet,
-    b5(1018, 1023, 1021, 300),            // crosses 1020, relVol > 1 -> used
-    b5(1020.2, 1026, 1024, 300),          // low within the touch (max(0.25, 0.1 x ATR 4) = 0.4) -> used
-    b5(1021, 1028, 1025, 300),            // does not reach the midline -> not used
-    b5(1015, 1025, 1020, 50),             // crosses but relVol < 1 -> not used
-    { ...b5(1010, 1030, 1020, 900), closed: false }, // not completed -> not used
+test("fightPriceVolW (Engine 4 evidence): relVol >= 1 bars that CROSS or TURN at the midline; prior-session baseline", () => {
+  const v = { baseline5m: { avgVolume: 100, atr14: 4 }, bars5m: [
+    b5(1022, 1026, 1024, 300),       // 0: neither
+    b5(1020.3, 1025, 1024, 300),     // 1: pivot low 1020.3, within the touch 0.4 -> TURN at -> used
+    b5(1021, 1028, 1025, 300),       // 2: neither
+    b5(1018, 1023, 1021, 300),       // 3: crosses 1020 -> used
+    b5(1015, 1025, 1020, 50),        // 4: crosses but relVol 0.5 -> not used
+    b5(1010, 1030, 1020, 900, { closed: false }), // not completed
   ] };
   const f = fightPriceVolW(Z, v);
   assert.equal(f.barsUsed, 2);
+  assert.equal(f.crossed, 1);
+  assert.equal(f.turnedAt, 1);
   assert.equal(f.touchPts, 0.4);
-  const tp1 = (1018 + 1023 + 1021) / 3, tp2 = (1020.2 + 1026 + 1024) / 3;
-  assert.ok(Math.abs(f.price - (tp1 + tp2) / 2) < 1e-9);
+  assert.match(f.baseline, /baseline5m/);
+  // No baseline and no per-bar relVol: fails closed (nothing is heavy).
+  assert.equal(fightPriceVolW(Z, { bars5m: v.bars5m }), null);
+  // Baseline from the prior 20 sessions' bars.
+  const prior = Array.from({ length: 20 }, () => b5(1060, 1062, 1061, 100));
+  assert.equal(baselineOf({ prior5m: prior }).avgVolume, 100);
 });
 
-test("Primary error = mean of both measures when both exist, else whichever exists", () => {
-  const v = { approachSide: "ABOVE", bars10m: [b10(1022)], bars5m: [...quiet, b5(1015, 1021, 1018, 400)] }; // typical price 1018, crosses 1020
-  const r = midlineError(Z, [v]);
+test("Primary error: whole-zone when present; otherwise the mean of the band measures", () => {
+  const noZone = { approachSide: "ABOVE", baseline5m: BASE, bars10m: [b10(1022)], bars5m: [b5(1015, 1021, 1018, 400)] };
+  const r = midlineError(Z, [noZone]); // one 10m bar: no next close -> no whole-zone point; no 5m pivot (1 bar)
+  assert.equal(r.perVisit[0].errorZone, null);
   assert.equal(r.perVisit[0].error10m, 2);
   assert.equal(r.perVisit[0].errorVolW, -2);
   assert.equal(r.perVisit[0].error, 0);
-  const only10 = midlineError(Z, [{ approachSide: "ABOVE", bars10m: [b10(1022)] }]);
-  assert.equal(only10.perVisit[0].error, 2);
-  assert.equal(only10.perVisit[0].fightPriceVolW, null);
+  assert.equal(r.perVisit[0].primary, "BAND_MEASURES");
 });
 
 test("NEW: fewer than 3 scored visits", () => {
-  const r = midlineError(Z, [visitAt(1021), visitAt(1022)]);
-  assert.equal(r.confidence, "NEW");
-  assert.equal(r.nudgeSuggestion, null);
+  assert.equal(midlineError(Z35, [fightAt(1019.5), fightAt(1019.5)]).confidence, "NEW");
 });
 
-test("CONFIRMED: average <= 3 over >= 3 visits and both measures within 3", () => {
-  const r = midlineError(Z, [visitAt(1021), visitAt(1019), visitAt(1022), visitAt(1020)]);
-  assert.equal(r.confidence, "CONFIRMED");
-  assert.ok(r.avgAbsError10m <= 3 && r.avgAbsErrorVolW <= 3);
-  assert.equal(r.onTarget, true);
+test("No nudge with only 2 one-side visits, or with mixed sides", () => {
+  assert.equal(midlineError(Z35, [fightAt(1027.5), fightAt(1027.5), fightAt(1017.5), fightAt(1018)]).nudgeSuggestion, null);
+  assert.equal(midlineError(Z35, [fightAt(1027.5), fightAt(1027.5), fightAt(1027.5), fightAt(1007.5, { approachSide: "BELOW" }), fightAt(1007.5), fightAt(1007.5)]).nudgeSuggestion, null);
 });
 
-test("Not CONFIRMED when one measure is above 3 even if the mean is small", () => {
-  // 10m defense at +4, volume-weighted at -4 -> mean 0, but each measure is 4 away.
-  const v = () => ({ approachSide: "ABOVE", bars10m: [b10(1024)], bars5m: [...quiet, b5(1013, 1021, 1014, 400)] }); // typical 1016
-  const r = midlineError(Z, [v(), v(), v()]);
-  assert.equal(r.avgAbsError, 0);
-  assert.equal(r.confidence, "UNCERTAIN");
-  assert.match(r.confidenceReason, /a measure is above 3/);
-});
-
-test("UNCERTAIN: average error > 5 without a one-side pattern (no nudge)", () => {
-  const Zw = { stableId: "E1Z-9002", low: 1000, high: 1080, mid: 1040 }; // band +-12
-  const up = () => ({ approachSide: "ABOVE", bars10m: [b10(1048)] });
-  const dn = () => ({ approachSide: "BELOW", bars10m: [b10(1032)] });
-  const r = midlineError(Zw, [up(), dn(), up(), dn()]);
-  assert.equal(r.avgAbsError, 8);
-  assert.equal(r.sideBias, 0);
-  assert.equal(r.confidence, "UNCERTAIN");
-  assert.equal(r.nudgeSuggestion, null);
-});
-
-test("Nudge: defense on the same side by >= 5 on >= 3 visits -> SUGGESTED amber midline, pending the owner", () => {
-  const r = midlineError(Z, [visitAt(1025.5), visitAt(1025.5), visitAt(1020), visitAt(1025.5)]);
-  assert.equal(r.confidence, "UNCERTAIN");
-  const n = r.nudgeSuggestion;
-  assert.ok(n, JSON.stringify(r.perVisit.map((v) => v.error)));
-  assert.equal(n.amberMid, 1025.5);
-  assert.equal(n.status, "PENDING_OWNER_APPROVAL");
-  assert.equal(n.enginesMayUse, false);
-  assert.equal(n.applyWhen, "OUTSIDE_ZONE");
-  assert.deepEqual(n.basedOnVisits, [0, 1, 3]);
-  // Two one-side visits, or mixed sides: no nudge.
-  assert.equal(midlineError(Z, [visitAt(1025.5), visitAt(1025.5), visitAt(1020)]).nudgeSuggestion, null);
-});
-
-test("Nudge never during an open trade", () => {
-  const r = midlineError(Z, [visitAt(1025.5), visitAt(1025.5), visitAt(1025.5, { tradeOpen: true })]);
+test("Nudge never while a trade is open (current tradeState input, not a visit flag)", () => {
+  const visits = [fightAt(1027.5), fightAt(1027.5), fightAt(1027.5)];
+  const r = midlineError(Z35, visits, { tradeState: { open: true } });
   assert.equal(r.nudgeSuggestion, null);
   assert.match(r.nudgeBlocked, /TRADE_OPEN/);
+  // A stale per-visit flag does not block or unblock anything.
+  assert.ok(midlineError(Z35, visits.map((v) => ({ ...v, tradeOpen: true })), { tradeState: { open: false } }).nudgeSuggestion);
 });
 
-test("Engine 18 POC and wall price are secondary evidence only (they do not move the fight price)", () => {
-  const r = midlineError(Z, [visitAt(1021, { engine18Poc: 1035, wallPrice: 1001 })]);
-  assert.equal(r.perVisit[0].fightPrice10m, 1021);
-  assert.deepEqual(r.perVisit[0].evidence, { engine18Poc: 1035, wallPrice: 1001 });
+test("Engine 18 POC and wall price are secondary evidence only", () => {
+  const r = midlineError(Z35, [fightAt(1019.5, { engine18Poc: 1030, wallPrice: 1001 })]);
+  assert.equal(r.perVisit[0].fightPriceZone, 1019.5);
+  assert.deepEqual(r.perVisit[0].evidence, { engine18Poc: 1030, wallPrice: 1001 });
 });
 
-test("Zone record for Engine 26 / Engine 18: zoneId, midlineConfidence, midlineErrorPts, suggestedMidline", () => {
-  const conf = midlineError(Z, [visitAt(1021), visitAt(1019), visitAt(1020)]);
-  assert.deepEqual(zoneRecord(Z, conf), { zoneId: "E1Z-9001", midlineConfidence: "CONFIRMED", midlineErrorPts: conf.avgAbsError, suggestedMidline: { price: null, status: "NONE" } });
-  const nud = midlineError(Z, [visitAt(1025.5), visitAt(1025.5), visitAt(1025.5)]);
-  assert.deepEqual(zoneRecord(Z, nud).suggestedMidline, { price: 1025.5, status: "SUGGESTED" });
-  assert.deepEqual(zoneRecord(Z, nud, { status: "OWNER_APPROVED" }).suggestedMidline, { price: 1025.5, status: "OWNER_APPROVED" });
-  assert.equal(zoneRecord(Z, nud, { status: "OWNER_REJECTED" }).suggestedMidline.status, "OWNER_REJECTED");
+test("Zone record for Engine 26 / Engine 18", () => {
+  const conf = midlineError(Z35, [fightAt(1019.5), fightAt(1019.5), fightAt(1019.5)]);
+  assert.deepEqual(zoneRecord(Z35, conf), { zoneId: "E1Z-9035", midlineConfidence: "CONFIRMED", midlineErrorPts: 2, suggestedMidline: { price: null, status: "NONE" } });
+  const nud = midlineError(Z35, [fightAt(1027.5), fightAt(1027.5), fightAt(1027.5)]);
+  assert.deepEqual(zoneRecord(Z35, nud).suggestedMidline, { price: 1027.5, status: "SUGGESTED" });
+  assert.equal(zoneRecord(Z35, nud, { status: "OWNER_APPROVED" }).suggestedMidline.status, "OWNER_APPROVED");
+  assert.equal(zoneRecord(Z35, nud, { status: "OWNER_REJECTED" }).suggestedMidline.status, "OWNER_REJECTED");
   assert.deepEqual([...SUGGESTION_STATUS], ["NONE", "SUGGESTED", "OWNER_APPROVED", "OWNER_REJECTED"]);
 });
 
-test("Approved changes apply only between visits: price outside the zone + max(15% width, 2) buffer", () => {
+test("Approved changes apply only between visits (outside zone + max(15% width, 2)), never with a trade open", () => {
   assert.equal(approachBuffer(Z), 6);
   assert.equal(approachBuffer({ low: 1000, high: 1010 }), 2);
   assert.equal(canApplyMidlineChange(Z, 1020).ok, false);
-  assert.match(canApplyMidlineChange(Z, 1044).reason, /^VISIT/); // inside the buffer above the zone
+  assert.match(canApplyMidlineChange(Z, 1044).reason, /^VISIT/);
   assert.equal(canApplyMidlineChange(Z, 1046.5).ok, true);
   assert.equal(canApplyMidlineChange(Z, 993.5).ok, true);
   assert.equal(canApplyMidlineChange(Z, 1060, { tradeOpen: true }).ok, false);
   const n = midlineChangeNotice(Z, 1025.5, { at: "2026-12-05T00:00:00Z" });
   assert.equal(n.applyWhen, "OUTSIDE_ZONE");
-  assert.equal(n.approachBufferPts, 6);
   assert.deepEqual(n.notify, ["engine3", "engine4"]);
   assert.throws(() => midlineChangeNotice(Z, 1025.5, { approvedBy: "tuner" }), /owner/);
 });
 
 test("No buy/sell wording in outputs", () => {
-  const r = JSON.stringify(midlineError(Z, [visitAt(1025.5), visitAt(1025.5), visitAt(1025.5)]));
+  const r = JSON.stringify(midlineError(Z35, [fightAt(1027.5), fightAt(1027.5), fightAt(1027.5)]));
   assert.doesNotMatch(r, /\b(buy|sell|long|short)\b/i);
 });

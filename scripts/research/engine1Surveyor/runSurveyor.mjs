@@ -167,6 +167,7 @@ const result = {
   gaps: r.gaps,
   missedOwnerZones: r.missedOwnerZones,
   retainedProposals: r.retainedProposals ?? [],
+  transientProposals: r.transientProposals ?? [],
   notes: r.notes,
   ownerLookLeft,
   ownerZoneEvidence,

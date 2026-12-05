@@ -88,6 +88,7 @@ export const SURVEYOR_CONFIG = Object.freeze({
   borderlineOverlap: 0.3,
   trackMidPts: 10,        // walk-forward: same proposal if same type and midline within 10 pts
   neverRetire: R.neverRetire, // owner-locked rule 6: formed proposals are kept (RETAINED_NOT_REDRAWN), never dropped
+  retainMinSessions: 5,   // a proposal is "formed" once it lasted >= 5 CME sessions (Sentinel #606); shorter = TRANSIENT
   // LOOK LEFT (owner rule Dec 4 11:29 AZ): recurrence of the same negotiated midline across
   // months/years. OHLC only (no volume needed). No cap on the lookback.
   recurTolPts: 10,        // a bar is "at" the midline if its body crosses mid +-10
@@ -859,6 +860,7 @@ export function walkForward({ bars, fromSec, toSec, stepSec, registry = null, cf
       k.low = p.low; k.high = p.high; k.tier = p.tier ?? null;
       k.lastSeenAt = new Date(t * 1000).toISOString();
       k.timesSeen = (k.timesSeen || 0) + 1;
+      (k.sessions = k.sessions || new Set()).add(cmeSession(t - 1));
       p.proposalId = k.proposalId;
       p.firstProposedAt = k.firstProposedAt;
     }
@@ -868,10 +870,11 @@ export function walkForward({ bars, fromSec, toSec, stepSec, registry = null, cf
   // formed earlier but is not redrawn in the final survey is kept and listed, never dropped.
   if (last && cfg.neverRetire !== false) {
     const ids = new Set(last.proposals.map((p) => p.proposalId));
-    last.retainedProposals = live
-      .filter((k) => !ids.has(k.proposalId))
-      .map((k) => ({ proposalId: k.proposalId, type: k.type, low: k.low, high: k.high, mid: k.mid, tier: k.tier, firstProposedAt: k.firstProposedAt, lastSeenAt: k.lastSeenAt, timesSeen: k.timesSeen, status: "RETAINED_NOT_REDRAWN" }))
-      .sort((a, b) => b.mid - a.mid);
+    // Only proposals that lasted >= retainMinSessions CME sessions count as formed; shorter-lived
+    // ones are reported separately as transient.
+    const gone = live.filter((k) => !ids.has(k.proposalId)).map((k) => ({ proposalId: k.proposalId, type: k.type, low: k.low, high: k.high, mid: k.mid, tier: k.tier, firstProposedAt: k.firstProposedAt, lastSeenAt: k.lastSeenAt, timesSeen: k.timesSeen, sessionsSeen: k.sessions.size }));
+    last.retainedProposals = gone.filter((k) => k.sessionsSeen >= cfg.retainMinSessions).map((k) => ({ ...k, status: "RETAINED_NOT_REDRAWN" })).sort((a, b) => b.mid - a.mid);
+    last.transientProposals = gone.filter((k) => k.sessionsSeen < cfg.retainMinSessions).map((k) => ({ ...k, status: "TRANSIENT" })).sort((a, b) => b.mid - a.mid);
   }
   return last;
 }

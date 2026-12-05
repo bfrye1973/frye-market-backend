@@ -65,7 +65,10 @@ test("ENGINE1.md rule text states the same numbers as the code", () => {
     "keyed by the E1Z `stableId`",
     `relVol ≥ ${R.minRelVol.toFixed(1)}`,
     `within max(${R.touchMinPts}, ${R.touchAtrMult} × ${R.volWTf} ATR${R.atrPeriod})`,
-    "`midlineErrorPts` = the mean of the two when both exist",
+    "`midlineErrorPts` = the whole-zone error when present",
+    `relVol ≥ ${R.minRelVol.toFixed(1)}) completed 5m turns land anywhere inside the zone`,
+    `prior ${R.baselineSessions} sessions of the same timeframe`,
+    `5m pivot (low/high over ± ${R.turnPivotBars} bar)`,
   ];
   for (const m of must) assert.ok(s.includes(m), `ENGINE1.md locked rules must contain: "${m}"`);
   assert.equal(R.neverRetire, true);
@@ -83,4 +86,24 @@ test("Surveyor config derives its locked numbers from engine1Rules.js", () => {
   for (const k of ["minZoneWidthPts", "maxZoneWidthPts", "majorMaxWidthPts", "minEdgeGapPts", "roundEdgeExtendPts", "roundMidPts"]) {
     assert.match(src, new RegExp(`${k}: R\\.`), `${k} must be derived from engine1Rules.js, not hard-coded`);
   }
+});
+
+// The older "Method detail" section restates some locked numbers: they must match too.
+test("ENGINE1.md Method detail restates the same locked numbers", () => {
+  const start = doc.indexOf("### Method detail");
+  assert.ok(start >= 0, "missing '### Method detail'");
+  const end = doc.indexOf("\n## ", start + 5);
+  const s = doc.slice(start, end < 0 ? undefined : end);
+  const R = ENGINE1_RULES;
+  const must = [
+    `minimum ${R.minWidth} pts`,
+    `minimum ${R.minEdgeGap} pts`,
+    `never below ${R.minWidth} wide`,
+    `cannot reach ${R.minEdgeGap}`,
+    `each zone ≥ ${R.minWidth} wide`,
+    `**Width:** minimum ${R.minWidth} (locked); maximum ${R.maxWidth} by default; a MAJOR zone may go to ${R.majorMaxWidth}`,
+    `would break the ${R.minEdgeGap}-pt gap`,
+    `within ~${R.roundExtendPts} pts of a zone edge`,
+  ];
+  for (const m of must) assert.ok(s.includes(m), `Method detail must contain: "${m}"`);
 });

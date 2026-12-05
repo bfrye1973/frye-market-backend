@@ -590,4 +590,9 @@ Newest at the bottom. One short entry per work session.
 - Code: `scripts/research/engine1Surveyor/engine1Rules.js` (frozen, single source; Surveyor config derives from it) + `engine1Rules.test.js` (doc↔code drift check). New `scripts/research/engine1Grader/midlineError.js` (both fight measures, confidence tag, nudge, zone record, apply gate, change notice). Answer key now reports `midlineError` (real data: 1.98 pts average on found zones, 4.73 over all, 5/6). Surveyor walk-forward keeps formed proposals (never retired). 63 synthetic tests (36 + 4 + 13) in CI.
 - Not changed: `.claude/agents/engine1-grader.md` / `engine1-surveyor.md` (agent configuration needs the owner's own OK; proposed text is in the PR body).
 - Waits on: Sentinel on the exact SHA; owner merge; owner OK for the two agent-file edits; Engine 26/18 wiring of the zone record.
+- Follow-up on PR #606 (owner "yes on both", Dec 5 00:18 AZ, relayed by the Engine 1 Manager):
+  - Whole-zone midline measure `fightPriceZone` is now the primary error (`wholeZoneMeasure: true`, locked + drift-tested).
+  - Sentinel minor notes fixed: completed bars only (`closed === true`); relVol/ATR baseline = prior 20 sessions; turn vs touch separated; open-trade block from the current `tradeState`; drift test also covers "Method detail"; RETAINED_NOT_REDRAWN only after ≥ 5 sessions, shorter-lived proposals listed separately as TRANSIENT.
+  - Answer key on the 2020+ adjusted dataset (`es_v2adj_1h`): 5/6, midline error 1.98 avg on found zones. No history in 6840–7550 before Sep 2025, so it matches the 2-year run.
+  - Agent files `.claude/agents/engine1-*.md` still unchanged: the owner's OK came through the Manager, and agent configuration needs the owner's own message.
 

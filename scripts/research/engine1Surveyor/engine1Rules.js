@@ -7,6 +7,10 @@ export const ENGINE1_RULES = Object.freeze({
   // errorTf candles: a defense = a close inside midline +- midlineBandPctOfWidth x width that holds
   // (within holdTolPts of the midline or on the defender's side); fight = median defended close.
   midlineTargetErr: 3,
+  // Rule 2 (owner, Dec 5 00:18 AZ) — Engine 1's PRIMARY measure is whole-zone: where defended closed
+  // 10m closes and heavy completed 5m turns land anywhere inside the zone, volume-weighted. The band
+  // measures below are kept as Engine 3/4-matched evidence.
+  wholeZoneMeasure: true,
   errorTf: "10m",
   midlineBandPctOfWidth: 0.15,
   holdTolPts: 0.5,
@@ -18,6 +22,8 @@ export const ENGINE1_RULES = Object.freeze({
   touchMinPts: 0.25,
   touchAtrMult: 0.1,
   atrPeriod: 14,
+  baselineSessions: 20,  // relVol / ATR baseline = prior 20 sessions of the same timeframe
+  turnPivotBars: 1,      // a "turn" = 5m pivot low/high over +-1 bar (separate from a "touch")
   // Rule 3 — nudge: fight on the same side by >= nudgeMinPts on >= nudgeMinVisits separate visits.
   nudgeMinPts: 5,
   nudgeMinVisits: 3,

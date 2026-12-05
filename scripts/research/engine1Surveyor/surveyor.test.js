@@ -586,6 +586,11 @@ test("Zones are never retired: a proposal formed earlier but not redrawn at the 
   const r = walkForward({ bars: B, fromSec: T0, toSec: T0 + 443 * H, stepSec: 10 * H, range: { low: 900, high: 1250 } });
   const all = [...r.proposals, ...(r.retainedProposals || [])];
   assert.ok(all.some((p) => Math.abs(p.mid - 1000) <= 10), JSON.stringify({ p: r.proposals.map((x) => x.mid), k: r.retainedProposals }));
-  for (const k of r.retainedProposals) assert.equal(k.status, "RETAINED_NOT_REDRAWN");
+  for (const k of r.retainedProposals) { assert.equal(k.status, "RETAINED_NOT_REDRAWN"); assert.ok(k.sessionsSeen >= C.retainMinSessions); }
+  for (const k of r.transientProposals) { assert.equal(k.status, "TRANSIENT"); assert.ok(k.sessionsSeen < C.retainMinSessions); }
   assert.equal(C.neverRetire, true);
+  // Retained vs transient split by sessions lived (>= 5 CME sessions).
+  const r2 = walkForward({ bars: B, fromSec: T0, toSec: T0 + 443 * H, stepSec: 10 * H, range: { low: 900, high: 1250 }, cfg: { ...C, retainMinSessions: 1000 } });
+  assert.equal(r2.retainedProposals.length, 0);
+  assert.equal(r2.transientProposals.length, r.retainedProposals.length + r.transientProposals.length);
 });
