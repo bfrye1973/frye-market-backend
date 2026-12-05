@@ -12,6 +12,7 @@
 // - SIGTERM / stop(): unsubscribe + logout, then close.
 // Credentials come only from protected environment variables and are never logged or returned.
 import WebSocket from 'ws';
+import {templateOf} from './engine18RithmicDboBook.js';
 import {verifyPaperEnvironment,discoverPaperGateway,encodePaperLogin,parsePaperLogin,encodeMarketDataRequest,
  encodeLogout,parseInbound,guardedSend,closeQuietly,socketOpts} from './engine18RithmicPaperProbe.js';
 import {encodeConformanceHeartbeat} from './engine18RithmicConformanceTest.js';
@@ -46,13 +47,20 @@ export function msUntilOpen(nowMs){
 const boundedLog=(max=200)=>{const a=[];return {push(x){a.push(x);if(a.length>max)a.shift()},list:()=>a.slice()}};
 
 // One ticker session. Resolves with a stop reason when the socket ends.
-function runTickerSession({cfg,gateway,WebSocketImpl,onMessage,onState,shouldStop,loginTimeoutMs,staleMs,now}){
+// Order book (Plan B, owner GO Dec 4; OFF unless ENGINE18_ORDER_BOOK_ENABLED=YES and 18D + owner approved): only
+// templates 115 (DBO snapshot request) and 117 (DBO updates subscribe/unsubscribe) are added to the ticker session.
+export const BOOK_SEND_ALLOWLIST=Object.freeze([115,117]);
+function runTickerSession({cfg,gateway,WebSocketImpl,onMessage,onState,shouldStop,loginTimeoutMs,staleMs,now,book=null}){
  return new Promise(resolve=>{
   let ws,hb,loginT,staleT,done=false,closing=false,lastData=now();
   const sent=boundedLog();
-  const finish=why=>{if(done)return;done=true;clearInterval(hb);clearInterval(staleT);clearTimeout(loginT);closeQuietly(ws);resolve(why)};
+  const finish=why=>{if(done)return;done=true;clearInterval(hb);clearInterval(staleT);clearTimeout(loginT);closeQuietly(ws);try{book?.onDisconnect(why)}catch{}resolve(why)};
   const send=buf=>{try{guardedSend(ws,buf,sent);return true}catch{finish('SEND_FAILED');return false}};
+  const sendBook=buf=>{if(!book||!buf)return false;let id;try{id=templateOf(buf)}catch{return false}
+   if(!BOOK_SEND_ALLOWLIST.includes(id)){onState({bookError:'TEMPLATE_NOT_ALLOWED'});return false}
+   try{ws.send(buf);sent.push(id);return true}catch{finish('SEND_FAILED');return false}};
   const close=why=>{if(closing)return;closing=true;clearInterval(hb);
+   if(book)sendBook(book.stopFrame());
    send(encodeMarketDataRequest({symbol:cfg.symbol,exchange:cfg.exchange,subscribe:false}));send(encodeLogout());
    setTimeout(()=>finish(why),2000)};
   loginT=setTimeout(()=>finish('LOGIN_TIMEOUT'),loginTimeoutMs);
@@ -65,8 +73,10 @@ function runTickerSession({cfg,gateway,WebSocketImpl,onMessage,onState,shouldSto
    if(shouldStop())return close('STOP_REQUESTED');
    if(!isGlobexOpen(now()))return close('MARKET_CLOSED');
    if(now()-lastData>staleMs)return close('STALE_NO_DATA');
+   if(book&&!closing){const f=book.tickFrame();if(f)sendBook(f)}
   },5000);
   ws.on('message',data=>{
+   if(book){let handled=false;try{handled=book.onFrame(data)}catch{handled=false}if(handled){lastData=now();return}}
    let m;try{m=parseInbound(data)}catch{return}
    if(m.kind==='LOGIN'){let L;try{L=parsePaperLogin(data)}catch{return finish('LOGIN_INVALID')}
     clearTimeout(loginT);if(!L.accepted){onState({loginRpCode:L.rpCode});return finish('LOGIN_REJECTED')}
@@ -74,7 +84,8 @@ function runTickerSession({cfg,gateway,WebSocketImpl,onMessage,onState,shouldSto
     send(encodeConformanceHeartbeat());
     hb=setInterval(()=>send(encodeConformanceHeartbeat()),Math.max(1000,Math.min(30000,Math.floor((L.heartbeatSec||10)*650))));
     send(encodeMarketDataRequest({symbol:cfg.symbol,exchange:cfg.exchange,subscribe:true}));lastData=now();return}
-   if(m.kind==='SUBSCRIPTION'){onState({subscribed:m.accepted});if(!m.accepted&&!closing)close('SUBSCRIPTION_REJECTED');return}
+   if(m.kind==='SUBSCRIPTION'){onState({subscribed:m.accepted});if(!m.accepted&&!closing)close('SUBSCRIPTION_REJECTED');
+    else if(m.accepted&&book&&!book.__started){book.__started=true;for(const f of book.startFrames())sendBook(f)}return}
    if(m.kind==='HEARTBEAT'){if(!m.accepted&&!closing)close('HEARTBEAT_REJECTED');return}
    if(m.kind==='FORCED_LOGOUT')return finish('FORCED_LOGOUT');
    if(m.kind==='LOGOUT'){if(closing)finish('CLOSED');return}
@@ -88,7 +99,7 @@ function runTickerSession({cfg,gateway,WebSocketImpl,onMessage,onState,shouldSto
 export function createLiveSession({env=process.env,WebSocketImpl=WebSocket,onMessage,onWarm=()=>{},onLog=()=>{},
  now=Date.now,sleep=ms=>new Promise(r=>setTimeout(r,ms)),historyReplay=runPaperHistoryReplay,
  backoffMs=[5000,10000,20000,40000,60000,120000],forcedLogoutBackoffMs=300000,loginTimeoutMs=15000,
- staleMs=180000,warmStart=true}={}){
+ staleMs=180000,warmStart=true,book=null}={}){
  // Live mode enables the Paper connection internally; the probe flag itself stays NO.
  const cfg=verifyPaperEnvironment({...env,RITHMIC_PAPER_CONNECT_ENABLED:'YES'});
  const health={mode:'LIVE_WORKER',contract:cfg.symbol,exchange:cfg.exchange,phase:'STARTING',connected:false,
@@ -127,8 +138,9 @@ export function createLiveSession({env=process.env,WebSocketImpl=WebSocket,onMes
     if(!d.ok){health.lastStopReason=d.reason;await sleep(backoffMs[Math.min(fails++,backoffMs.length-1)]);continue}
     gateway=d.gateway;health.gatewayName=r.gatewayName||null}
    setPhase('STREAMING');
+   if(book)book.__started=false;
    const why=await runTickerSession({cfg,gateway,WebSocketImpl,onMessage:feed,
-    onState:s=>Object.assign(health,s),shouldStop:()=>stopping,loginTimeoutMs,staleMs,now});
+    onState:s=>Object.assign(health,s),shouldStop:()=>stopping,loginTimeoutMs,staleMs,now,book});
    health.connected=false;health.subscribed=false;health.lastStopReason=why;onLog('ENGINE18_LIVE_SESSION_END '+why);
    if(stopping)break;
    health.reconnects++;
@@ -141,5 +153,5 @@ export function createLiveSession({env=process.env,WebSocketImpl=WebSocket,onMes
  }
  let running=null;
  return {start(){if(!running)running=loop();return running},
-  async stop(){stopping=true;return running},health:()=>({...health,warmStart:{...health.warmStart}})};
+  async stop(){stopping=true;return running},health:()=>({...health,warmStart:{...health.warmStart},...(book?{orderBook:book.status()}:{orderBook:{enabled:false}})})};
 }

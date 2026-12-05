@@ -48,6 +48,7 @@ export function createLiveRunner({worker=null,workerParams={},now=Date.now,setIn
   addWatchedLevel(x){return w.core.addWatchedLevel(x)},
   setOwnerZones(x){return w.setOwnerZones({...x,text:process.env.ENGINE18_ZONE_WATCHER_ENABLED==='NO'?'':x.text})},
   health(){return {running:!!timer,startedAt:started,messages,lastMinuteAt,builder:w.stats()}},
+  sessionProfile(){return w.sessionProfile??null},
  };
 }
 

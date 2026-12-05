@@ -14,6 +14,7 @@ import {createOwnerZoneSource} from './engine18OwnerZoneSource.js';
 import {createZoneFinderLive,makeOhlcFetcher} from './engine2ZoneFinderLive.js';
 import {createLiveSession,isGlobexOpen} from './engine18RithmicLiveSession.js';
 import {runHistoryDepthTest} from './engine18HistoryDepthTest.js';
+import {createLiveBook,createBookEnricher,orderBookEnabled} from './engine18LiveBook.js';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 // Owner hand-drawn zones: read-only; never written or modified here.
@@ -28,7 +29,10 @@ let live=null;
 if(LIVE){
  const runner=createLiveRunner();
  let session=null;
- try{session=createLiveSession({onMessage:m=>runner.onMessage(m),onWarm:mins=>runner.warm(mins),onLog:x=>console.log(x)})}
+ // Order book (Plan B): OFF unless ENGINE18_ORDER_BOOK_ENABLED=YES (requires Engine 18D audit of this SHA + owner OK).
+ const liveBook=orderBookEnabled()?createLiveBook({symbol:process.env.RITHMIC_PAPER_SYMBOL||'ESZ6'}):null;
+ var bookEnrich=liveBook?createBookEnricher({liveBook,sp:runner.sessionProfile()}):null;
+ try{session=createLiveSession({onMessage:m=>runner.onMessage(m),onWarm:mins=>runner.warm(mins),onLog:x=>console.log(x),book:liveBook})}
  catch(e){console.log('ENGINE18_LIVE_CONFIG_FAILED '+(/missing|only|explicit|invalid/.test(e?.message||'')?String(e.message).replace(/[^\w ,()\/.-]/g,''):'sanitized'))}
  // Owner zones: the owner's CURRENT file on main (owner decision Dec 1 2026); bundled copy = fallback only. Read-only.
  const zoneSource=createOwnerZoneSource({parse:parseOwnerZones,fallbackText:loadOwnerZoneText(),onLog:x=>console.log(x),
@@ -39,7 +43,8 @@ if(LIVE){
   getSessionProfile:()=>runner.snapshot()?.profile||null,getPrice:()=>runner.snapshot()?.price??null,
   getOwnerZones:()=>zoneSource.current().zones,onLog:x=>console.log(x)});
  const health=()=>({...(session?session.health():{phase:'CONFIG_FAILED'}),worker:runner.health(),ownerZones:zoneSource.health()});
- const fullSnapshot=()=>{const s=runner.snapshot();if(!s)return s;
+ const fullSnapshot=()=>{let s=runner.snapshot();if(!s)return s;
+  if(bookEnrich){try{s=bookEnrich(s)}catch(e){s.orderBook={enabled:true,error:String(e?.message||e).slice(0,120)}}}
   return {...s,ownerZonesSource:zoneSource.health(),...(zoneFinder?{zoneFinder:zoneFinder.snapshot()}:{})}};
  live={runner,session,health,zoneSource,zoneFinder,handler:createLiveHttpHandler({getSnapshot:fullSnapshot,getHealth:health,
   getWatched:()=>runner.watchedLevels(),addWatched:x=>runner.addWatchedLevel(x),
@@ -61,7 +66,7 @@ const app=http.createServer((req,res)=>{
 app.listen(port,host,()=>{
  console.log('RITHMIC_TEST_SERVICE_READY readOnly=true noRecorder=true noTrading=true');
  if(LIVE){
-  console.log('ENGINE18_LIVE_WORKER_START readOnly=true trading=false recording=false orderBook=false');
+  console.log('ENGINE18_LIVE_WORKER_START readOnly=true trading=false recording=false orderBook='+(orderBookEnabled()?'PLAN_B_UNVERIFIED':'false'));
   live.zoneSource.start();setTimeout(()=>live.zoneFinder?.start(),120000).unref?.(); // finder after warm start so the session profile exists
   // One-time history depth test (owner GO Dec 4): only with ENGINE18_HISTORY_DEPTH_TEST=YES and Globex CLOSED, and it
   // finishes BEFORE the live session starts, so there is never a second market-data session. Summary only.

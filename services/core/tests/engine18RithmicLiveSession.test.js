@@ -128,3 +128,21 @@ test('HTTP: CORS only for listed dashboard origins; preflight; env list validate
  assert.deepEqual(corsOriginsFromEnv({LIVE_CORS_ORIGINS:'https://a.example.com, javascript:alert(1) ,http://localhost:3000'}),
   ['https://a.example.com','http://localhost:3000']);
 });
+
+test('order book (Plan B): 117 subscribe + 115 snapshot only after the market-data subscription; DBO frames go to the book; 117 unsubscribe on close; nothing without a book',async()=>{
+ const {createLiveBook}=await import('../logic/engine18/engine18LiveBook.js');
+ const {FakeWS,log}=fakeFactory({onTicker:ws=>{ws.reply(trade(7400.25));ws.reply(frame(160,[]))}});
+ const book=createLiveBook({symbol:'ESZ6',now:()=>MON_NOON});let frames=0;const orig=book.onFrame;book.onFrame=d=>{const h=orig(d);if(h)frames++;return h};
+ let sess;const sess0=createLiveSession({env:ENV,WebSocketImpl:FakeWS,warmStart:false,now:()=>MON_NOON,book,
+  onMessage:()=>setTimeout(()=>sess.stop(),50),sleep:async()=>{sess.stop()}});sess=sess0;
+ await Promise.race([sess.start(),new Promise((_,j)=>setTimeout(()=>j(Error('timeout')),15000))]);
+ const ids=log.sends.filter(s=>!s.url.startsWith(MULTI)).map(s=>s.id);
+ assert.ok(ids.indexOf(117)>ids.indexOf(100),'117 after 100');assert.ok(ids.includes(115));
+ assert.ok(ids.filter(x=>x===117).length>=2,'subscribe + unsubscribe');assert.ok(frames>=1,'160 handled by the book');
+ assert.ok(ids.every(id=>[...SEND_ALLOWLIST,115,117].includes(id)));
+ assert.equal(sess.health().orderBook.enabled,true);
+ const {FakeWS:F2,log:l2}=fakeFactory({onTicker:ws=>ws.reply(trade(7400.25))});let s2;
+ s2=createLiveSession({env:ENV,WebSocketImpl:F2,warmStart:false,now:()=>MON_NOON,onMessage:()=>setTimeout(()=>s2.stop(),50),sleep:async()=>{s2.stop()}});
+ await Promise.race([s2.start(),new Promise((_,j)=>setTimeout(()=>j(Error('timeout')),15000))]);
+ assert.ok(!l2.sends.some(s=>s.id===115||s.id===117));assert.equal(s2.health().orderBook.enabled,false);
+});
