@@ -23,6 +23,18 @@
    - Verify against the pins.
    - Install atomically.
 4. `ENGINE11_HISTORY_REBUILD=force` skips the weekend guard. Use it only with the owner's OK.
+- `ENGINE11_HISTORY_REBUILD=offline` rebuilds from the receipts already in `<root>/receipts`. No key, no network.
+- `ENGINE11_HISTORY_RESTORE_FROM=<folder>` installs a backed-up page folder, after it verifies against the pins. No key, no network.
+- Guards checked before any rebuild:
+  - one rebuild at a time (exclusive lock; a lock older than 3 h is replaced)
+  - at least 2 GB of free disk and 600 MB of free memory
+  - the child's heap is capped at 512 MB, and an RSS watchdog stops it above 800 MB
+  - memory is logged for each frame
+- **Verification:** for every row the verifier recomputes the candle id and the per-frame row-vector digest from the page content, and compares them with the pins. The catalog hash is pinned too.
+- **Backup copy 2:** `C:\Users\brian\Engine 11\backup-2026-12-05-v2` on the owner's PC: all 993 receipts and the pinned pages, 84 MB, with SHA256SUMS.
+- **Restore tested on 2026-12-05** from that PC copy, with no key and no network:
+  - page restore: READY
+  - offline rebuild: READY, an identical pinned dataset, 325 MB peak memory
 5. If a rebuild doesn't match the pins, it's **not installed**. It's kept as `rejected-<time>` and the log line shows its counts and IDs.
 
 ## First install (owner approval required)
