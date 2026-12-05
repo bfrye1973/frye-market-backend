@@ -30,6 +30,7 @@ Owner, Dec 4 23:49 AZ: "lock these rules in now and change code so you don't for
     - **Same zone works from both sides:** a ceiling first and a floor after; fights from above and from below both count.
     - **Every new visit is checked** (midline fight + turns near the edges); changes are only suggested and the owner approves.
     - **Keeping it centered (replaces older volume-peak wording below):** tighten = both edges evenly; shift = the whole zone (edges and midline together) moves ≤ 10 pts; merge last; a 100 is added only by widening evenly within the width limits, else it is a WATCH line; an approved nudge moves the whole zone. If the volume peak or fight price sits > 5 pts off the midline, the zone is tagged UNCERTAIN (warning only, no move).
+12. **100-levels sit inside the zone (owner, Dec 5 14:41 AZ — PROVISIONAL, "lock in for now until we test next few weeks"; re-check ~Dec 26 2026 with live trades).** Any zone (all tiers) with a 100-level inside it keeps the 100 at least 8 pts inside BOTH edges (e.g. 7600 → top ≥ 7608, bottom ≤ 7592), so a stop raid past the 100 lands inside the zone where Engines 3 and 4 can read it. Fix order: (1) widen both edges evenly, midline fixed, within the width limits; (2) else shift the whole zone ≤ 5 pts; (3) else flag for the owner. This is the owner's judgment call, not a proven edge: on ES 10m 2020–2026 (raw contract prices) turns overshoot 100-levels no more than 25/50/75-levels (typical overshoot ~8–10 pts at every level); the 15% zone buffer stays the main overshoot protection. Supersedes rule 8's edge-extension for a 100 already inside a zone.
 
 Locked numbers (machine-checked against `engine1Rules.js`):
 
@@ -65,6 +66,9 @@ Locked numbers (machine-checked against `engine1Rules.js`):
 | midlineSource | bodyCrossAllVisits | 11 |
 | widthSource | recentTurns | 11 |
 | maxShiftPts | 10 | 11 |
+| roundInsidePts | 8 | 12 |
+| roundShiftMaxPts | 5 | 12 |
+| roundRuleProvisional | true | 12 |
 
 **Delivery (Engine 3 Lead, Dec 4 23:53 AZ):** the midline confidence tag and the midline-change notice will be delivered on Engine 26's zone object and Engine 18's zone record, keyed by the E1Z `stableId`. Engines 3 and 4 record and show them only; no gating on them without the owner's approval. Record per zone (Engine 4 Lead): `zoneId` (E1Z stableId), `midlineConfidence` (CONFIRMED / UNCERTAIN / NEW), `midlineErrorPts`, `suggestedMidline` { price, status: NONE | SUGGESTED | OWNER_APPROVED | OWNER_REJECTED }.
 

@@ -72,6 +72,10 @@ test("ENGINE1.md rule text states the same numbers as the code", () => {
     `5m pivot (low/high over ± ${R.turnPivotBars} bar)`,
     "Midline from the LEFT, width from the RIGHT",
     "Midline always dead center",
+    "100-levels sit inside the zone",
+    `at least ${R.roundInsidePts} pts inside BOTH edges`,
+    `shift the whole zone ≤ ${R.roundShiftMaxPts} pts`,
+    "PROVISIONAL",
     "built **evenly** around it",
     `moves ≤ ${R.maxShiftPts} pts`,
   ];
