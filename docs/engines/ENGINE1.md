@@ -18,7 +18,14 @@ The old Engine 1 / SMZ code (`services/core/logic/engine1/`, `services/core/logi
 5. **Why:** small zones → high hit rate; ~81 pts × $5/MES pt ≈ the owner's ~$400 per contract target.
 6. **Always look left (owner, Dec 4 11:29 AZ):** a real institutional level is a negotiated price that shows up again and again across months/years. Recurrence across time is a core score, not a bonus. Old data needs no volume (time at price + candle bodies crossing, OHLC only). Every input series carries its contract basis; contracts are never mixed unadjusted.
 7. **The longer you go back, the more powerful the midline (owner, Dec 4 11:37 AZ):** strength grows with (a) how far back the first recurrence is (span, months → years) and (b) the number of separate sessions/episodes — a level seen in 2021, 2023 and now outranks one seen 5 times this month. Surveyor v1: score = log2(1 + span months) × log2(1 + episodes), span = first → last episode (repeated defenses, not age alone); fewer than 2 episodes = 0; reported with span and episode/session counts; unscored when the contract offset is unknown.
-8. **Scope now:** owner zones within **±150 pts of current price**, analyzed every closed 10m bar. When price nears the window edge (~1 spacing away) or passes the last zone, Surveyor proposes zones for the next 150 pts.
+9. **Zone geometry (OWNER-LOCKED Dec 4 2026, 17:04 AZ):**
+   - **Zone width (top line to bottom line): minimum 35 pts.** Preferred up to ~40 where the volume edges support it (owner may raise the minimum to 40 after testing; Grader compares 35 vs 40 on hit rate, stop-outs and +10/+30/+60 results once history is rebuilt).
+   - **Edge to edge (top of one zone → bottom of the next): minimum 40 pts** — the open room the zone-to-zone trade earns in.
+   - Together these put midlines ≥ ~75 pts apart (owner average ~81).
+   - When a pair fails the 40-pt gap: tighten edges toward each zone's volume peak first (never below 35 wide); if it still fails, merge and keep the stronger zone.
+   - Wider zones are preferred over thinner ones because they give Engines 3 and 4 room to read price action at the midline and edges (owner, Dec 4).
+10. **Round numbers (owner, Dec 4):** every 100-level (7,000, 7,100 … 7,400 …) must be accounted for — inside/touching a zone or flagged as a round-number level; a 100-level within ~10 pts of a zone edge extends the edge to include it; midline candidates near a 100 get a bonus. Evidence: on 2 yrs of ES 1h (raw prices) day-size swing turns land within ±2.5 pts of a 100 8.0% vs 5% random (n=336); small 1h turns show no effect. Case: Dec 4 high 7,396–7,398 stalled under 7,400 while the owner zone started at 7,411.
+11. **Scope now:** owner zones within **±150 pts of current price**, analyzed every closed 10m bar. When price nears the window edge (~1 spacing away) or passes the last zone, Surveyor proposes zones for the next 150 pts.
 
 ## Evidence (Dec 4, ES 1h bars, approximate)
 - Volume peak vs owner midline: 7,345 vs 7,344.75; 7,181 vs 7,182.50; 7,414 vs 7,427 (−13). Hours in zone vs volume per point: r = 0.94.
