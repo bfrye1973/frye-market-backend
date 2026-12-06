@@ -641,3 +641,14 @@ Newest at the bottom. One short entry per work session.
 - W4 hard limit = W1 top (6982.75 was wrong). From 22:19Z: floor / kill = C low 7278.75 (count dead below, owner recounts); (iv) rows below the C low and Submicro 1.618 / 2.0 shown as not live. Engine 3/4 shared reader now invalidates on a 10m close below 7278.75; no next level below it. Engine 3/4/6 code unchanged.
 - Waits on: Sentinel + owner merge of the backend / frontend pair.
 - Same PR: owner 15:39 AZ point corrections (from 22:39Z) and the owner's chart request (Minute (0)-(iv) labels, (iv) A/B/C as Minute, retired 7671 hidden). Chart needs the owner's preview OK before merge.
+
+## 2026-12-06 23:22Z — Engine 1 Analyst: first run (REPORT-ONLY, owner's Engine 1 Manager decision)
+- Trade View: NO_TRADE. ES 7318 (Sunday open dipped to ~7278 inside 7268–7308, back above it). Zones file not changed.
+- In scope (±150): 7186–7226, 7268–7308, 7335.25–7373.25, 7390–7428 all KEEP; 7470–7510 just outside (1.25 pts), KEEP. 100s 7200/7300/7400/7500 all ≥ 8 inside.
+- Flags for owner: 7308 → 7335.25 is only 27 pts edge to edge (< 40) with repeated turns at ~7315–7320 in that gap; LESSONS.md lesson 7 says "final 7188.75–7230" but the file (#633, later) has 7186–7226 — which is right?
+- Next: owner checks this judgment; then the Analyst may edit under rule 13.
+
+## 2026-12-06 — Engine 1 Manager: zone width test for Engine 3 Lead (research only, no zone changes)
+- Owner midlines fixed, widths 35/45/55/65, 10m Nov 19–Dec 6 (+5m Nov 26–Dec 6; 30m Oct 22–Dec 6 cross-check). Derived numbers only; bars stayed outside the repo. In-sample: zones were drawn Dec 5–6 on the same bars.
+- Wider zones did not cut fakeouts (0.85 → 1.16–1.25 per visit), barely changed midline ownership (10% → 13%), and raised visits lasting over 3h (22% → 34%). Room to the next edge with the stop beyond the zone: 58 / 41 / 3 / 0%; with the stop just past the midline band: 100 / 74 / 63 / 43%.
+- Pick: keep 35–45 (40 default); no 55/65. Moving the stop to just past the midline fixes most room problems. Keep P1 = next edge; next midline only as an owner-approved fallback for tight pairs (7288/7354, 7354/7409). Owner decides.
