@@ -1,6 +1,6 @@
 # Engine 4 — Volume participation at the negotiated zones (passover, Dec 2 2026)
 
-**Owner:** Brian · **Lead:** Claude Engine 4 Lead (own chat) · **Auditor/reviewer:** ChatGPT Engine 4 (Engine 4 Manager) · **Independent code review:** Sentinel (`.claude/agents/engine28-reviewer.md`) · **Developers:** Volume Lab (`engine4-volume-lab`), Builder (`engine4-builder`), Session Clock (`engine4-session-clock`).
+**Owner:** Brian · **Lead:** Claude Engine 4 Lead (own chat) · **Auditor/reviewer:** ChatGPT Engine 4 (Engine 4 Manager) · **Independent code review:** Sentinel (`.claude/agents/engine28-reviewer.md`) · **Developers:** Volume Lab (`engine4-volume-lab`), Builder (`engine4-builder`), Session Clock (`engine4-session-clock`), Learner (`engine4-learner`, daily after the close).
 Umbrella issue: **#365** (label `engine4`). Coordinate with Engine 3 on **#446**. Status of all work: `docs/engine28/STATE.md`.
 
 ## 1. Engine 4's one job
