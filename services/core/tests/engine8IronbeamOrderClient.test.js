@@ -58,20 +58,26 @@ async function stub() {
 }
 
 const envFor = (base, extra = {}) => ({
-  IRONBEAM_ORDERS_ENABLED: "1", IRONBEAM_ACCOUNT_ID: "A1", IRONBEAM_USERNAME: "u", IRONBEAM_PASSWORD: "pw",
-  IRONBEAM_API_KEY: "k", IRONBEAM_BASE_URL_OVERRIDE: base, ...extra,
+  IRONBEAM_DEMO_ORDERS_ENABLED: "1", IRONBEAM_DEMO_ACCOUNT_ID: "A1", IRONBEAM_DEMO_USERNAME: "u", IRONBEAM_DEMO_PASSWORD: "pw",
+  IRONBEAM_DEMO_API_KEY: "k", IRONBEAM_DEMO_BASE_URL_OVERRIDE: base, ...extra,
 });
 
-test("config: demo by default; live needs IRONBEAM_ENV=live AND IRONBEAM_LIVE_CONFIRMED=YES", () => {
-  assert.equal(ironbeamConfig({}).mode, "DEMO");
-  assert.equal(ironbeamConfig({}).enabled, false);
-  assert.equal(ironbeamConfig({}).baseUrl, "https://demo.ironbeamapi.com/v2");
-  const half = ironbeamConfig({ IRONBEAM_ENV: "live" });
-  assert.equal(half.mode, "DEMO");
+test("config: two accounts, each with its own switch; live needs two settings", () => {
+  const off = ironbeamConfig({});
+  assert.equal(off.account, "DEMO");
+  assert.equal(off.enabled, false);
+  assert.equal(off.baseUrl, "https://demo.ironbeamapi.com/v2");
+  const demo = ironbeamConfig({ IRONBEAM_DEMO_ORDERS_ENABLED: "1", IRONBEAM_DEMO_USERNAME: "12345" });
+  assert.equal(demo.enabled, true);
+  assert.equal(demo.accountId, "12345", "account ID defaults to the username");
+  const half = ironbeamConfig({ IRONBEAM_LIVE_ORDERS_ENABLED: "1" }, "LIVE");
+  assert.equal(half.enabled, false);
   assert.equal(half.liveRequestedButNotConfirmed, true);
-  const live = ironbeamConfig({ IRONBEAM_ENV: "live", IRONBEAM_LIVE_CONFIRMED: "YES" });
-  assert.equal(live.mode, "LIVE");
+  const live = ironbeamConfig({ IRONBEAM_LIVE_ORDERS_ENABLED: "1", IRONBEAM_LIVE_CONFIRMED: "YES" }, "LIVE");
+  assert.equal(live.enabled, true);
   assert.equal(live.baseUrl, "https://live.ironbeamapi.com/v2");
+  assert.equal(ironbeamConfig({ IRONBEAM_DEMO_ORDERS_ENABLED: "1", LIVE_TRADING_ENABLED: "1" }, "LIVE").enabled, false,
+    "the generic LIVE_TRADING_ENABLED setting is never read");
   assert.equal(IRONBEAM_MAX_CONTRACTS, 2);
 });
 
@@ -86,15 +92,16 @@ test("guards: nothing is sent when disabled, live unconfirmed, or credentials mi
   const s = await stub();
   try {
     for (const env of [
-      envFor(s.base, { IRONBEAM_ORDERS_ENABLED: "0" }),
-      envFor(s.base, { IRONBEAM_ENV: "live" }),
-      envFor(s.base, { IRONBEAM_PASSWORD: "" }),
-      envFor(s.base, { IRONBEAM_ACCOUNT_ID: "" }),
+      envFor(s.base, { IRONBEAM_DEMO_ORDERS_ENABLED: "0" }),
+      envFor(s.base, { IRONBEAM_DEMO_PASSWORD: "" }),
+      envFor(s.base, { IRONBEAM_DEMO_ACCOUNT_ID: "", IRONBEAM_DEMO_USERNAME: "" }),
     ]) {
       const c = createIronbeamClient({ env });
       const r = await c.placeMarketBracket({ exchSym: "XCME:MES.Z26", side: "BUY", stopLoss: 7306.75, takeProfit: 7411 });
       assert.equal(r.ok, false);
     }
+    const liveOff = createIronbeamClient({ env: envFor(s.base, { IRONBEAM_LIVE_ORDERS_ENABLED: "1" }), account: "LIVE" });
+    assert.equal((await liveOff.getPositions()).ok, false, "live without IRONBEAM_LIVE_CONFIRMED=YES sends nothing");
     assert.equal(s.calls.length, 0, "no request reached Ironbeam");
   } finally { s.server.close(); }
 });

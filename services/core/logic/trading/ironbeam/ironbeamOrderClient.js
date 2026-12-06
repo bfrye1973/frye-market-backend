@@ -2,8 +2,8 @@
 // 2026, issue #629). Demo first; live only with an explicit double confirmation.
 //
 // Safety:
-// - Nothing is sent unless IRONBEAM_ORDERS_ENABLED === "1".
-// - Environment defaults to DEMO. LIVE needs IRONBEAM_ENV=live AND IRONBEAM_LIVE_CONFIRMED=YES.
+// - Nothing is sent unless that account's switch is on (see ironbeamConfig).
+// - LIVE needs IRONBEAM_LIVE_ORDERS_ENABLED=1 AND IRONBEAM_LIVE_CONFIRMED=YES.
 // - Hard cap: 2 contracts per order. MES only.
 // - Credentials come only from the environment (Render). They are never logged or returned.
 // - Every call is bounded in time and returns { ok, status, data | error }; it never throws.
@@ -27,17 +27,28 @@ const TIMEOUT_MS = 8000;
 const ORDER_TYPE = Object.freeze({ MARKET: "1", LIMIT: "2", STOP: "3", STOP_LIMIT: "4" });
 const DURATION = Object.freeze({ DAY: "0", GTC: "1" });
 
-export function ironbeamConfig(env = process.env) {
-  const wantLive = String(env.IRONBEAM_ENV || "demo").toLowerCase() === "live";
-  const liveConfirmed = env.IRONBEAM_LIVE_CONFIRMED === "YES";
-  const mode = wantLive && liveConfirmed ? "LIVE" : "DEMO";
+// Two accounts, each with its own login and its own on/off switch:
+//   DEMO: IRONBEAM_DEMO_USERNAME / _PASSWORD / _API_KEY [/ _ACCOUNT_ID],
+//         on with IRONBEAM_DEMO_ORDERS_ENABLED=1
+//   LIVE: IRONBEAM_LIVE_USERNAME / _PASSWORD / _API_KEY [/ _ACCOUNT_ID],
+//         on only with IRONBEAM_LIVE_ORDERS_ENABLED=1 AND IRONBEAM_LIVE_CONFIRMED=YES
+// The account ID defaults to the username (Ironbeam logs in with the account number).
+// Never reads the generic LIVE_TRADING_ENABLED setting.
+export function ironbeamConfig(env = process.env, account = "DEMO") {
+  const acc = String(account).toUpperCase() === "LIVE" ? "LIVE" : "DEMO";
+  const k = (name) => env[`IRONBEAM_${acc}_${name}`];
+  const enabled =
+    acc === "LIVE"
+      ? env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED === "YES"
+      : env.IRONBEAM_DEMO_ORDERS_ENABLED === "1";
   return {
-    enabled: env.IRONBEAM_ORDERS_ENABLED === "1",
-    mode,
-    liveRequestedButNotConfirmed: wantLive && !liveConfirmed,
-    baseUrl: String(env.IRONBEAM_BASE_URL_OVERRIDE || (mode === "LIVE" ? LIVE_BASE : DEMO_BASE)).replace(/\/+$/, ""),
-    accountId: String(env.IRONBEAM_ACCOUNT_ID || "").trim(),
-    hasCredentials: Boolean(env.IRONBEAM_USERNAME && env.IRONBEAM_PASSWORD && env.IRONBEAM_API_KEY),
+    account: acc,
+    mode: acc,
+    enabled,
+    liveRequestedButNotConfirmed: acc === "LIVE" && env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED !== "YES",
+    baseUrl: String(env[`IRONBEAM_${acc}_BASE_URL_OVERRIDE`] || (acc === "LIVE" ? LIVE_BASE : DEMO_BASE)).replace(/\/+$/, ""),
+    accountId: String(k("ACCOUNT_ID") || k("USERNAME") || "").trim(),
+    hasCredentials: Boolean(k("USERNAME") && k("PASSWORD") && k("API_KEY")),
   };
 }
 
@@ -55,8 +66,9 @@ function num(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-export function createIronbeamClient({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
-  const cfg = ironbeamConfig(env);
+export function createIronbeamClient({ env = process.env, account = "DEMO", fetchImpl = globalThis.fetch } = {}) {
+  const cfg = ironbeamConfig(env, account);
+  const cred = (name) => env[`IRONBEAM_${cfg.account}_${name}`];
   let token = null;
 
   async function http(method, path, body, { auth = true } = {}) {
@@ -89,7 +101,7 @@ export function createIronbeamClient({ env = process.env, fetchImpl = globalThis
 
   async function login() {
     const r = await http("POST", "/auth", {
-      username: env.IRONBEAM_USERNAME, password: env.IRONBEAM_PASSWORD, apiKey: env.IRONBEAM_API_KEY,
+      username: cred("USERNAME"), password: cred("PASSWORD"), apiKey: cred("API_KEY"),
     }, { auth: false });
     if (!r.ok || !r.data?.token) return { ok: false, status: r.status, error: "IRONBEAM_AUTH_FAILED" };
     token = r.data.token;
@@ -134,6 +146,19 @@ export function createIronbeamClient({ env = process.env, fetchImpl = globalThis
       });
       if (!r.ok) return r;
       return { ok: true, orderId: r.data?.orderId ?? null, strategyId: r.data?.strategyId ?? null, status: r.data?.status ?? null, message: r.data?.message ?? null };
+    },
+
+    // Plain MARKET order with no bracket: only for flattening (kill switch / emergency).
+    async placeFlattenOrder({ exchSym, side, quantity }) {
+      const qty = num(quantity);
+      if (!exchSym || !/^XCME:MES\./.test(exchSym)) return { ok: false, error: "IRONBEAM_SYMBOL_NOT_MES" };
+      if (side !== "BUY" && side !== "SELL") return { ok: false, error: "IRONBEAM_SIDE_INVALID" };
+      if (!(qty >= 1) || qty > IRONBEAM_MAX_CONTRACTS || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
+      const r = await call("POST", `/order/${acct()}/place`, {
+        accountId: cfg.accountId, exchSym, side, quantity: qty, orderType: ORDER_TYPE.MARKET, duration: DURATION.DAY, waitForOrderId: true,
+      });
+      if (!r.ok) return r;
+      return { ok: true, orderId: r.data?.orderId ?? null };
     },
 
     async getOrders(orderStatus = "ANY") {
