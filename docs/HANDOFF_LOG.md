@@ -620,3 +620,9 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-05 (night) — Engine 8 (Claude): profit-lock MOVE STOP alerts
 - Owner trades Schwab by hand until Ironbeam API keys arrive (Ironbeam demo login fails: "Invalid api key for this user"; owner gets a key Monday; Ironbeam needs a funded account for API access). Added a priority-1 "MOVE STOP to X" phone alert each time the PAPER 50% profit lock tightens >= 2 pts after P1. With the halfway breakeven alert and Watchdog's taken/exit alerts, every stop change now reaches the phone.
+
+## 2026-12-06 — Engine 22: Emergency phone alerts (owner 10:25 AZ)
+- pushover.js: priority 2 (Emergency) only when a caller passes 2 + retry + expire (retry >= 30 s, expire <= 10800 s); receipt returned when the API gives one. Every other call is byte-identical (test vs the old payload rule).
+- Engine 22 transition + inner-retrace alerts: ENGINE22_ALERT_PRIORITY (unset = as before), _RETRY_SEC (60), _EXPIRE_SEC (3600); one log line per send attempt, no secrets. COUNT_INVALID body lists kill line, hard limit and the one-list levels (C tags) instead of "n/a".
+- Boot TEST alert: ENGINE22_ALERT_TEST_ONCE=YES + PUSHOVER_ENABLED=1 -> one "Engine 22 TEST alert" per AZ day (marker in ENGINE22_ALERT_TEST_STATE_DIR, default /var/data/replay/engine22-alert-test).
+- Waits on: Sentinel review, owner merge, then the env vars (coordinator).

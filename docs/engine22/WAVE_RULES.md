@@ -76,6 +76,7 @@ Hard limit 7318.00.
 - When a kill rule fires, the card shows "ALTERNATE PROPOSED, needs owner confirm"; Brian confirms or rejects. Nothing auto-confirms.
 - A W3-end or W4-end proposal is never made until the leg's inner pattern is complete (section 3).
 - Pushover alerts stay off until Brian turns them on in Render.
+- Phone priority (owner, Dec 6 2026): ENGINE22_ALERT_PRIORITY (unset = Pushover default, as before; 2 = Emergency, repeats every ENGINE22_ALERT_RETRY_SEC (60, min 30) until acknowledged or ENGINE22_ALERT_EXPIRE_SEC (3600, max 10800)). One log line per send: `[engine22 alert] SENT|FAILED|SKIPPED <id> priority=<p> receipt=<r>`. A count-broken alert lists the degree's kill line, hard limit and levels (C tags on their level), or "none published". ENGINE22_ALERT_TEST_ONCE=YES sends one TEST alert on boot, once per AZ day.
 
 ## 7. Confluence rule (owner, Dec 1 2026)
 When a wave Fib level sits within 3.00 points of an active Engine 26 zone midline, and price comes within 3.00 points of that cluster, flag HIGH CONFLUENCE: the wave is likely to finish near there. Logged every time so the Scorer can measure the hit rate. Not a probability until calibrated. Example: Submicro W3 0.618 at 7430.75 vs zone midline 7432.75; W3 topped at 7428.25.

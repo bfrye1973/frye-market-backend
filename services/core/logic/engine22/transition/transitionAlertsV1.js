@@ -39,6 +39,46 @@ export function confirmIssueUrl(transition, {repoUrl = DEFAULT_REPO_URL} = {}) {
   return short.length <= PUSHOVER_URL_MAX ? short : `${repoUrl}/issues`;
 }
 
+// Owner 12/06 10:25 AZ: phone priority for Engine 22 alerts. ENGINE22_ALERT_PRIORITY unset -> no priority is passed (the
+// Pushover default applies, exactly as before). 2 = Emergency (repeats every RETRY s until acknowledged or EXPIRE s pass).
+export function engine22AlertPriorityConfig(env = process.env) {
+  const raw = env?.ENGINE22_ALERT_PRIORITY;
+  const num = (v, d) => { const n = Number(v); return v === undefined || v === null || v === "" || !Number.isFinite(n) ? d : n; };
+  const set = raw !== undefined && raw !== null && String(raw).trim() !== "" && Number.isInteger(Number(raw));
+  const priority = set ? Number(raw) : 0;
+  return { set, priority, retrySec: num(env?.ENGINE22_ALERT_RETRY_SEC, 60), expireSec: num(env?.ENGINE22_ALERT_EXPIRE_SEC, 3600) };
+}
+// Extra fields for sendPushover: none when the env priority is not set (byte-identical to before).
+export function alertPriorityFields(env = process.env) {
+  const c = engine22AlertPriorityConfig(env);
+  if (!c.set) return {};
+  return c.priority === 2 ? { priority: 2, retry: c.retrySec, expire: c.expireSec } : { priority: c.priority };
+}
+export function alertLogLine(result, id, priorityShown, receipt) {
+  return `[engine22 alert] ${result} ${String(id ?? "?").slice(0, 160)} priority=${priorityShown} receipt=${receipt || "none"}`;
+}
+
+// The degree's published levels for the alert body (one list, C tags on the levels they confirm): kill line, hard limit and
+// the active retracement / target levels of the card. "none published" when the card has none.
+const LEVEL_INVALID = new Set(["BELOW_W2_LOW", "LIVE_BELOW_W2_LOW", "BROKEN"]);
+const ratioTxt = r => (typeof r === "number" && Number.isFinite(r) ? (Number.isInteger(r) ? r.toFixed(1) : String(r)) : null);
+export function cardLevelsText(card) {
+  if (!card || typeof card !== "object") return "none published";
+  const parts = [];
+  const kill = card.killRule;
+  if (kill && typeof kill.price === "number") parts.push(`kill ${kill.rule ?? `10m close through ${p2(kill.price)}`}`);
+  const hard = card.hardLimit ?? card.hardFloor ?? null;
+  if (hard && typeof hard.price === "number") parts.push(`hard limit ${p2(hard.price)}`);
+  const lv = (Array.isArray(card.levels) ? card.levels : [])
+    .filter(l => typeof l?.price === "number" && Number.isFinite(l.price) && !LEVEL_INVALID.has(l.status) && l.capFlag !== "ABOVE_CAP")
+    .map(l => {
+      const c = l.cConfirms && typeof l.cConfirms.price === "number" ? ` (C confirms ${ratioTxt(l.cConfirms.ratio) ?? "C"}×A ${p2(l.cConfirms.price)})` : "";
+      return `${ratioTxt(l.ratio) ?? l.key ?? "level"} ${p2(l.price)}${c}${l.capFlag === "AT_CAP" ? " (cap)" : ""}`;
+    });
+  if (lv.length) parts.push(lv.join(" / "));
+  return parts.length ? parts.join(" · ") : "none published";
+}
+
 // Owner 12/03 12:20 AZ: one alert per W5 inner-retrace proposal event (e.g. INNER2_COMPLETE_PROPOSED). Research only.
 export function buildInnerRetraceAlert(ev) {
   const D = String(ev.degree ?? "").charAt(0).toUpperCase() + String(ev.degree ?? "").slice(1);
@@ -61,7 +101,8 @@ export function buildTransitionAlert(transition, cards = {}, opts = {}) {
   const degrees = transition.degrees.map(d => d.charAt(0).toUpperCase() + d.slice(1)).join(" + ");
   const levelLines = transition.degrees.map(d => {
     const alt = cards?.[d]?.proposedAlternate;
-    const targets = Array.isArray(alt?.levels) && alt.levels.length ? alt.levels.map(l => p2(l.price)).join(" / ") : "n/a";
+    // No alternate levels (e.g. COUNT_INVALID): the degree's published levels (kill, hard limit, one list with C tags).
+    const targets = Array.isArray(alt?.levels) && alt.levels.length ? alt.levels.map(l => p2(l.price)).join(" / ") : cardLevelsText(cards?.[d]);
     const what = alt?.kind === "NESTING" ? `${alt.activeWave} levels` : alt?.kind === "W3_END" ? "W4 levels" : alt?.alternateType === "W2_EXTENDING" ? "W2 support watch"
       : alt?.alternateType === "W3_EXTENDING" ? "next levels" : alt?.alternateType === "COUNT_INVALID" ? "levels" : "W3 targets";
     return `${d.charAt(0).toUpperCase() + d.slice(1)} ${what}: ${targets}`;
@@ -165,7 +206,7 @@ export function resetTransitionAlertsForTests() { memorySent.clear(); inFlight.c
 // Sends at most one alert per rule. Returns a summary; never throws.
 export async function dispatchTransitionAlertsV1({
   ownerTransitions = null, cards = null, env = process.env, send = sendPushover,
-  statePath = null, evaluationTimeMs = null, nowMs = Date.now(), repoUrl = DEFAULT_REPO_URL,
+  statePath = null, evaluationTimeMs = null, nowMs = Date.now(), repoUrl = DEFAULT_REPO_URL, log = console.log,
 } = {}) {
   const out = {enabled: transitionAlertsEnabled(env), sent: [], skipped: [], failed: []};
   try {
@@ -196,7 +237,10 @@ export async function dispatchTransitionAlertsV1({
       inFlight.add(key);
       try {
         let res;
-        try { res = await send(buildTransitionAlert(t, cards ?? {}, {repoUrl})); } catch (err) { res = {ok: false, error: String(err?.message || err)}; }
+        const pf = alertPriorityFields(env);
+        try { res = await send({...buildTransitionAlert(t, cards ?? {}, {repoUrl}), ...pf}); } catch (err) { res = {ok: false, error: String(err?.message || err)}; }
+        // One line per send attempt (never the token or the user key).
+        try { log(alertLogLine(res?.ok && !res.skipped ? "SENT" : res?.skipped ? "SKIPPED" : "FAILED", t.id, pf.priority ?? "default", res?.receipt)); } catch {}
         const base = {transitionId: t.id, attempts: attempt, lastAttemptAt: new Date(nowMs).toISOString()};
         let rec;
         if (res?.ok && !res.skipped) { rec = {...base, status: "SENT"}; out.sent.push(t.id); markSent(statePath, key); }
@@ -221,4 +265,40 @@ export async function dispatchTransitionAlertsV1({
     out.error = String(err?.message || err);
   }
   return out;
+}
+
+// Owner 12/06 10:25 AZ: one TEST alert on boot (ENGINE22_ALERT_TEST_ONCE=YES and PUSHOVER_ENABLED=1) at the configured
+// Engine 22 priority, so the owner can check the phone (Emergency: tap Acknowledge). Deduped per AZ day by a marker file
+// created with O_EXCL: restarts the same day never re-send. A marker that cannot be written -> nothing is sent. Never throws.
+export const TEST_ONCE_TITLE = "Engine 22 TEST alert";
+export const TEST_ONCE_MESSAGE = "Tap Acknowledge to stop. Research only.";
+export const DEFAULT_TEST_ONCE_STATE_DIR = "/var/data/replay/engine22-alert-test";
+export async function sendEngine22TestAlertOnce({env = process.env, send = sendPushover, stateDir = null, nowMs = Date.now(), log = console.log} = {}) {
+  const pf = alertPriorityFields(env);
+  const say = (result, receipt = null, why = null) => { try { log(`${alertLogLine(result, "TEST_ONCE", pf.priority ?? "default", receipt)}${why ? ` reason=${why}` : ""}`); } catch {} };
+  try {
+    if (String(env?.ENGINE22_ALERT_TEST_ONCE ?? "").trim().toUpperCase() !== "YES") return {sent: false, reason: "TEST_ONCE_OFF"};
+    if (String(env?.PUSHOVER_ENABLED ?? "0") !== "1") { say("SKIPPED", null, "PUSHOVER_DISABLED"); return {sent: false, reason: "PUSHOVER_DISABLED"}; }
+    const day = new Date(nowMs - AZ_OFFSET_MS).toISOString().slice(0, 10);
+    const dir = stateDir ?? env?.ENGINE22_ALERT_TEST_STATE_DIR ?? DEFAULT_TEST_ONCE_STATE_DIR;
+    const marker = path.join(dir, `engine22-alert-test-once-${day}.marker`);
+    let fd;
+    let mkdirFailed = false;
+    try { fs.mkdirSync(dir, {recursive: true}); } catch { mkdirFailed = true; }
+    try { if (mkdirFailed) throw new Error("STATE_DIR"); fd = fs.openSync(marker, "wx"); }
+    catch (err) {
+      const why = !mkdirFailed && err?.code === "EEXIST" ? "ALREADY_SENT_TODAY" : "MARKER_UNWRITABLE";
+      say("SKIPPED", null, why);
+      return {sent: false, reason: why, marker};
+    }
+    let res;
+    try { res = await send({title: TEST_ONCE_TITLE, message: TEST_ONCE_MESSAGE, ...pf}); } catch (err) { res = {ok: false, error: String(err?.message || err)}; }
+    const result = res?.ok && !res.skipped ? "SENT" : res?.skipped ? "SKIPPED" : "FAILED";
+    try { fs.writeSync(fd, JSON.stringify({at: new Date(nowMs).toISOString(), result, priority: pf.priority ?? null, receipt: res?.receipt ?? null})); fs.closeSync(fd); } catch {}
+    say(result, res?.receipt ?? null);
+    return {sent: result === "SENT", result, receipt: res?.receipt ?? null, marker};
+  } catch (err) {
+    say("FAILED", null, "TEST_ONCE_ERROR");
+    return {sent: false, reason: "TEST_ONCE_ERROR"};
+  }
 }
