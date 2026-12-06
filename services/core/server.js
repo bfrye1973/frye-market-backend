@@ -1,5 +1,6 @@
 import engine22WaveHistoryRouter,{nodeHistoryPreflight} from "./routes/engine22WaveHistory.js";
 import engine22WaveReadInputsRouter from "./routes/engine22WaveReadInputs.js";
+import { sendEngine22TestAlertOnce } from "./logic/engine22/transition/transitionAlertsV1.js";
 import engine27MicroAlignmentHistoryRouter from "./routes/engine27MicroAlignmentHistory.js";
 // services/core/server.js
 // Backend-1 (Core API) — Express entry (ESM)
@@ -485,6 +486,8 @@ const HOST = "0.0.0.0";
 
 app.listen(PORT, HOST, () => {
   console.log(`[OK] core listening on :${PORT}`);
+  // Engine 22 (owner 12/06): one TEST phone alert per AZ day when ENGINE22_ALERT_TEST_ONCE=YES and PUSHOVER_ENABLED=1.
+  sendEngine22TestAlertOnce().catch(() => {});
   // Engine6 P0: new source-valid completed-1m bar can wake the existing
   // protected canonical run-all-engines pipeline ahead of the 3-minute cron.
   // Disabled unless explicitly opted in; never creates an alternate order path.

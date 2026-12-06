@@ -22,13 +22,20 @@ export function pushoverConfig() {
   };
 }
 
+// Pushover Emergency (priority 2) limits: retry >= 30 s, expire <= 10800 s.
+export const PUSHOVER_EMERGENCY_MIN_RETRY_SEC = 30;
+export const PUSHOVER_EMERGENCY_MAX_EXPIRE_SEC = 10800;
+const finiteNum = (x) => typeof x === "number" && Number.isFinite(x);
+
 /**
- * sendPushover({ title, message, url, priority })
+ * sendPushover({ title, message, url, priority, retry, expire })
  * - priority (optional) overrides PUSHOVER_PRIORITY for this message (-2..1)
- * - Returns { ok:true } or { ok:false, error }
+ * - priority 2 (Emergency) is opt-in: only when the caller passes priority 2 AND numeric retry and expire
+ *   (retry clamped to >= 30 s, expire to 1..10800 s). Otherwise the old -2..1 rule applies unchanged.
+ * - Returns { ok:true, status } (plus receipt when the API returns one) or { ok:false, error }
  * - NEVER throws
  */
-export function sendPushover({ title, message, url, priority }) {
+export function sendPushover({ title, message, url, priority, retry, expire }, { request = https.request } = {}) {
   const cfg = pushoverConfig();
 
   if (!cfg.enabled) return Promise.resolve({ ok: true, skipped: "disabled" });
@@ -45,6 +52,12 @@ export function sendPushover({ title, message, url, priority }) {
       Number.isInteger(priority) && priority >= -2 && priority <= 1 ? priority : cfg.priority ?? 0
     ),
   };
+
+  if (priority === 2 && finiteNum(retry) && finiteNum(expire)) {
+    payload.priority = "2";
+    payload.retry = String(Math.max(PUSHOVER_EMERGENCY_MIN_RETRY_SEC, Math.round(retry)));
+    payload.expire = String(Math.min(PUSHOVER_EMERGENCY_MAX_EXPIRE_SEC, Math.max(1, Math.round(expire))));
+  }
 
   if (cfg.sound) payload.sound = cfg.sound;
   if (url) payload.url = url;
@@ -63,12 +76,17 @@ export function sendPushover({ title, message, url, priority }) {
   };
 
   return new Promise((resolve) => {
-    const req = https.request(options, (res) => {
+    const req = request(options, (res) => {
       let data = "";
       res.on("data", (chunk) => (data += chunk));
       res.on("end", () => {
         const ok = res.statusCode >= 200 && res.statusCode < 300;
-        if (ok) return resolve({ ok: true, status: res.statusCode });
+        if (ok) {
+          // Emergency messages: the API returns a receipt (used to check acknowledgement). Only added when present.
+          let receipt = null;
+          try { const j = JSON.parse(data); if (typeof j?.receipt === "string" && j.receipt) receipt = j.receipt; } catch {}
+          return resolve(receipt ? { ok: true, status: res.statusCode, receipt } : { ok: true, status: res.statusCode });
+        }
         return resolve({ ok: false, status: res.statusCode, error: data?.slice(0, 400) || "pushover error" });
       });
     });
