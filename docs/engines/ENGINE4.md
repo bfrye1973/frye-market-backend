@@ -1,6 +1,6 @@
 # Engine 4 — Volume participation at the negotiated zones (passover, Dec 2 2026)
 
-**Owner:** Brian · **Lead:** Claude Engine 4 Lead (own chat) · **Auditor/reviewer:** ChatGPT Engine 4 (Engine 4 Manager) · **Independent code review:** Sentinel (`.claude/agents/engine28-reviewer.md`) · **Developers:** Volume Lab (`engine4-volume-lab`), Builder (`engine4-builder`).
+**Owner:** Brian · **Lead:** Claude Engine 4 Lead (own chat) · **Auditor/reviewer:** ChatGPT Engine 4 (Engine 4 Manager) · **Independent code review:** Sentinel (`.claude/agents/engine28-reviewer.md`) · **Developers:** Volume Lab (`engine4-volume-lab`), Builder (`engine4-builder`), Session Clock (`engine4-session-clock`).
 Umbrella issue: **#365** (label `engine4`). Coordinate with Engine 3 on **#446**. Status of all work: `docs/engine28/STATE.md`.
 
 ## 1. Engine 4's one job
@@ -37,3 +37,11 @@ Audit → freeze live Engine 4 (no band-aid patches; a bad trade becomes a test 
 
 ## 7. Guardrails
 PAPER only; confirmation only. Completed bars only; no lookahead. No secrets or licensed market data in the repo. Owner zones read-only; don't edit Engine 3 or Engine 8 files. Merging to main auto-deploys, so merge off-hours and only on the owner's word. Be gentle with the production backend when pulling Replay (one request at a time).
+
+
+## Volume baseline: same time of day (owner, Dec 6 2026)
+- Volume is always compared with the **same time of day in the same part of the day** (`volumeRule: TOD_PRIMARY`), never with the last 20 bars. Cause: the Dec 6 Sunday-open miss (Sunday bars at 1.3-2.0x normal for the time read 0.2-0.3x against Friday's day session).
+- Parts of the day (`marketClock.js`, New York clock so daylight saving is automatic): Sunday open (Sun 18:00 NY = 16:00 AZ), overnight / after hours (18:00-08:00 NY), pre-market (08:00-09:30 NY), regular (09:30-16:00 NY = 07:30-14:00 AZ winter, 06:30-13:00 AZ summer), post-close (16:00-17:00 NY), halt (17:00-18:00 NY), weekend closed.
+- Normal = median of the same 5m slot over the last 10 valid sessions (>= 5 needed). Sunday open vs past Sunday opens (>= 3 needed; until then the same slot on weeknights, labelled). No history yet: median of the prior bars of the same session and part of the day (>= 6), never across a break.
+- A bar passes at >= 1.0x of its own normal. Side still from bar shape (close location, wick, close-to-close), never colour.
+- Session Clock (`engine4-session-clock`) watches the clock, tracks volume per part of the day and keeps the baselines healthy. Holidays and early closes are not modelled in code yet.

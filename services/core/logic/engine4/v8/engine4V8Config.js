@@ -10,7 +10,11 @@ export const ENGINE4_V8_CONFIG = Object.freeze({
   //  DUAL_20BAR_AND_TOD_FLOOR: >= minRelVol vs the 20-bar median AND >= todFloor vs time of day
   //  TOD_ONLY: >= minRelVol vs time of day (20-bar fallback when no history)
   //  MEDIAN20_ONLY: >= minRelVol vs the 20-bar median
-  volumeRule: "DUAL_20BAR_AND_TOD_FLOOR",
+  //  TOD_PRIMARY (owner Dec 6): >= minRelVol vs the SAME TIME on past sessions (Sunday open vs past Sunday opens);
+  //    no time-of-day history yet -> vs the prior bars of the same session and segment, never across a break.
+  volumeRule: "TOD_PRIMARY",
+  todMinSundays: 3,         // Sunday-open bars compare with past Sunday opens once 3 exist; weekday slot until then
+  segMinBars: 6,            // same-segment fallback needs 6 prior bars in that session + segment
   todFloor: 0.75,
   median20Bars: 20,
   median20MinBars: 10,
@@ -43,7 +47,8 @@ export const ENGINE4_V8_CONFIG = Object.freeze({
 
 export const ENGINE4_V8_LABELS = Object.freeze({
   barsRequired: "OWNER_LOCKED", minRelVol: "OWNER_LOCKED",
-  volumeRule: "OWNER_OPEN (Engine 3 Lead + Engine 4 Lead research default, Dec 2; owner approved TOD_ONLY for Path A)",
+  volumeRule: "OWNER (Dec 6: always compare with the same time of day; never quiet hours vs day session)",
+  todMinSundays: "ENGINE4_LEAD_DEFAULT (owner to confirm)", segMinBars: "ENGINE4_LEAD_DEFAULT",
   todFloor: "PRE_REGISTERED (0.70/0.75/0.80 identical on Dec 2 cases)",
   median20Bars: "PRE_REGISTERED", median20MinBars: "PRE_REGISTERED",
   todSessions: "OWNER", todMinSessions: "OWNER", excludedSessions: "PRE_REGISTERED",

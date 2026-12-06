@@ -4,8 +4,8 @@
 // Inferred from OHLCV only (not real order flow).
 
 import { ENGINE4_V8_CONFIG } from "./engine4V8Config.js";
+import { marketSlotOf } from "./marketClock.js";
 
-const AZ_MS = 7 * 3600 * 1000;
 const median = (xs) => {
   const v = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
   if (!v.length) return null;
@@ -13,40 +13,67 @@ const median = (xs) => {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 };
 
-/** Arizona HH:MM slot and CME session date (bars from 15:00 AZ belong to the next date). */
+/**
+ * Time-of-day slot, CME session date and part of the day, on the New York clock (marketClock.js), so a slot is
+ * the same market moment in summer and winter (owner Dec 6). Bars from 18:00 ET belong to the next session.
+ */
 export function slotOf(startMs) {
-  const az = new Date(startMs - AZ_MS);
-  const slot = az.toISOString().slice(11, 16);
-  if (az.getUTCHours() >= 15) az.setUTCDate(az.getUTCDate() + 1);
-  return { slot, session: az.toISOString().slice(0, 10) };
+  return marketSlotOf(startMs);
 }
 
-/** Time-of-day table from archived 5m bars: slot -> [{session, volume}] (prior sessions only at read time). */
+/** Time-of-day table from archived 5m bars: slot -> Map(session -> { volume, segment }) (prior sessions only at read time). */
 export function buildTodTable(archived5m = []) {
   const table = new Map();
   for (const b of archived5m) {
     const t = Number(b?.time);
     const v = Number(b?.volume);
     if (!Number.isFinite(t) || !Number.isFinite(v)) continue;
-    const { slot, session } = slotOf(t * 1000);
+    const { slot, session, segment } = slotOf(t * 1000);
     if (!table.has(slot)) table.set(slot, new Map());
-    table.get(slot).set(session, v);
+    table.get(slot).set(session, { volume: v, segment });
   }
   return table;
 }
 
+/**
+ * Normal volume for this bar's time: median of the same slot over the last N valid prior sessions, same part
+ * of the day only. Sunday-open bars compare with past Sunday opens; until todMinSundays exist, with the same
+ * slot on weekday nights (basis says so). Other bars never compare with a Sunday open.
+ */
 export function todBaseline(table, startMs, config = ENGINE4_V8_CONFIG) {
-  if (!table) return { value: null, sessions: 0 };
-  const { slot, session } = slotOf(startMs);
+  const { slot, session, segment } = slotOf(startMs);
+  const none = (basis, sessions = 0) => ({ value: null, sessions, basis, segment });
+  if (!table) return none("NO_TABLE");
   const row = table.get(slot);
-  if (!row) return { value: null, sessions: 0 };
+  if (!row) return none("NO_SLOT_HISTORY");
   const excluded = new Set(config.excludedSessions);
-  const vals = [...row.entries()]
-    .filter(([s, v]) => s < session && !excluded.has(s) && v > 0)
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .slice(-config.todSessions)
-    .map(([, v]) => v);
-  return { value: vals.length >= config.todMinSessions ? median(vals) : null, sessions: vals.length };
+  const prior = [...row.entries()]
+    .map(([s, x]) => [s, typeof x === "number" ? { volume: x, segment: null } : x])
+    .filter(([s, x]) => s < session && !excluded.has(s) && x.volume > 0)
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  const pick = (rows, min, basis) => {
+    const vals = rows.slice(-config.todSessions).map(([, x]) => x.volume);
+    return vals.length >= min ? { value: median(vals), sessions: vals.length, basis, segment } : null;
+  };
+  const weekday = prior.filter(([, x]) => x.segment !== "SUNDAY_OPEN");
+  if (segment === "SUNDAY_OPEN") {
+    const sundays = prior.filter(([, x]) => x.segment === "SUNDAY_OPEN");
+    return pick(sundays, config.todMinSundays ?? 3, "SUNDAY_SLOT") ?? pick(weekday, config.todMinSessions, "WEEKDAY_SLOT_UNTIL_ENOUGH_SUNDAYS")
+      ?? none("TOD_NOT_ENOUGH_SESSIONS", weekday.length);
+  }
+  return pick(weekday, config.todMinSessions, "SAME_SLOT") ?? none("TOD_NOT_ENOUGH_SESSIONS", weekday.length);
+}
+
+/** Fallback when time of day is unavailable: median of the prior bars of the SAME session and segment (never across a break). */
+export function sameSegmentBaseline(bars, i, config = ENGINE4_V8_CONFIG) {
+  const here = slotOf(bars[i].startMs);
+  const vals = [];
+  for (let j = i - 1; j >= 0 && vals.length < config.median20Bars; j--) {
+    const s = slotOf(bars[j].startMs);
+    if (s.session !== here.session || s.segment !== here.segment) break;
+    vals.push(Number(bars[j].volume));
+  }
+  return vals.length >= (config.segMinBars ?? 6) ? median(vals) : null;
 }
 
 export function atrAt(bars, i, n) {
@@ -71,6 +98,12 @@ export function readBar({ bars, i, zone = null, todTable = null, config = ENGINE
   const vol = Number(b.volume);
   const relVol20 = m20 && Number.isFinite(vol) ? vol / m20 : null;
   const relVolTod = tod.value && Number.isFinite(vol) ? vol / tod.value : null;
+  // Primary measure (owner Dec 6, TOD_PRIMARY): normal FOR THIS TIME; else same session + segment; never across a break.
+  const seg = relVolTod === null ? sameSegmentBaseline(bars, i, config) : null;
+  const relVolSeg = seg && Number.isFinite(vol) ? vol / seg : null;
+  const todPrimary = config.volumeRule === "TOD_PRIMARY";
+  const relVol = todPrimary ? (relVolTod ?? relVolSeg) : relVol20;
+  const volBasis = !todPrimary ? "MEDIAN20" : relVolTod !== null ? tod.basis : relVolSeg !== null ? "SAME_SEGMENT_MEDIAN" : "NO_BASELINE";
 
   const range = b.high - b.low;
   const atr = i > 0 ? atrAt(bars, i, config.atrBars) : null;
@@ -82,9 +115,9 @@ export function readBar({ bars, i, zone = null, todTable = null, config = ENGINE
     const loWick = (Math.min(b.open, b.close) - b.low) / range;
     Object.assign(ev, { clv: round(clv), upWick: round(upWick), loWick: round(loWick), progress: prev ? round(b.close - prev.close) : null });
     const inside = zone && b.close >= zone.low && b.close <= zone.high;
-    if (zone && inside && relVol20 !== null && relVol20 >= config.defenseRelVol && upWick >= config.defenseWick && b.high >= zone.high - zone.band) {
+    if (zone && inside && relVol !== null && relVol >= config.defenseRelVol && upWick >= config.defenseWick && b.high >= zone.high - zone.band) {
       side = "SELLERS"; how = "DEFENSE_UPPER";
-    } else if (zone && inside && relVol20 !== null && relVol20 >= config.defenseRelVol && loWick >= config.defenseWick && b.low <= zone.low + zone.band) {
+    } else if (zone && inside && relVol !== null && relVol >= config.defenseRelVol && loWick >= config.defenseWick && b.low <= zone.low + zone.band) {
       side = "BUYERS"; how = "DEFENSE_LOWER";
     } else {
       const votes = [];
@@ -105,18 +138,19 @@ export function readBar({ bars, i, zone = null, todTable = null, config = ENGINE
     MEDIAN20_ONLY: relVol20 !== null && relVol20 >= config.minRelVol,
     TOD_ONLY: (relVolTod ?? relVol20) !== null && (relVolTod ?? relVol20) >= config.minRelVol,
     DUAL_20BAR_AND_TOD_FLOOR: relVol20 !== null && relVol20 >= config.minRelVol && (relVolTod === null || relVolTod >= config.todFloor),
+    TOD_PRIMARY: (relVolTod ?? relVolSeg) !== null && (relVolTod ?? relVolSeg) >= config.minRelVol,
   };
   const volumeOk = rules[config.volumeRule] === true;
-  const events = levelEvents({ bar: b, prev, zone, atr, relVol20, relVolTod, config });
+  const events = levelEvents({ bar: b, prev, zone, atr, relVol20: relVol, relVolTod: todPrimary ? null : relVolTod, config });
   // CLIMAX: extreme volume after an extended move (owner §4) = possible exhaustion of that move.
   let climax = null;
-  if (relVol20 !== null && relVol20 >= config.climaxRelVol && atr && i >= config.climaxLookbackBars) {
+  if (relVol !== null && relVol >= config.climaxRelVol && atr && i >= config.climaxLookbackBars) {
     const move = b.close - bars[i - config.climaxLookbackBars].close;
-    if (Math.abs(move) >= config.climaxMoveAtr * atr) climax = { moveSide: move > 0 ? "BUYERS" : "SELLERS", relVol20: round(relVol20), move: round(move) };
+    if (Math.abs(move) >= config.climaxMoveAtr * atr) climax = { moveSide: move > 0 ? "BUYERS" : "SELLERS", relVol20: round(relVol), move: round(move) };
   }
   return {
     startMs: b.startMs, closeTimeMs: b.closeTimeMs, close: b.close, volume: vol,
-    side, how, relVol20: round(relVol20), relVolTod: round(relVolTod), todSessions: tod.sessions,
+    side, how, relVol: round(relVol), volBasis, segment: tod.segment, relVol20: round(relVol20), relVolTod: round(relVolTod), relVolSeg: round(relVolSeg), todSessions: tod.sessions,
     volumeOk, qualifies: Boolean(side && volumeOk), rules, evidence: ev, events, climax,
   };
 }
