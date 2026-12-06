@@ -631,3 +631,8 @@ Newest at the bottom. One short entry per work session.
 - Read-only `GET /api/v1/learning/engines` and `/api/v1/learning/engines/:id`. Registry `services/core/logic/learning/learningRegistry.js` (one entry per engine; 8 today). Docs read from GitHub main (5-min cache, deployed file fallback); missing source = "NO DATA YET" / "NOT LEARNING YET" with the reason. Frontend LEARNING nav item + page (separate PR).
 - Sources: Engine 1 `docs/engine1/LEARNING_LOG.md` + `LESSONS.md`; Engine 22 Learner `docs/engine22/LEARNING_LOG.md` (created, placeholder); Engine 22 Trade Learning `services/core/data/engine22-trade-learning-log.json` (manual job, deploy folder); Engine 3 `docs/engine3/zone-reader/PATTERN_LIBRARY.md`; Engine 18 confluence files on the server disk. Engine 28 Coach, Engine 4, Engine 6: no learning output yet.
 - Waits on: owner merge (backend first, then frontend).
+
+## 2026-12-06 — Engine 22 Recorder: owner recount Minute (iv) (owner 13:26 / 14:01 AZ)
+- Owner-anchor file: Micro red ③ 7428.25 / ④ 7380.50 / ⑤ 7437, Minute (iii) 7437 (time pending), Minute (iv) flat A 7315.50 / B 7433.50 / C 7278.75 (CANDIDATE), from 21:01Z; black Micro ③ / ④ and Submicro (1)/(2) superseded; `retiredRoles` for `submicro.w1.*`.
+- Cards: Minute (iv) one list (7329.75 / 7263.50 / 7210.00 / 7156.25 / 7080.00, hard limit 6982.75), Micro ①-⑤ complete, Submicro = (iv) C targets (7312.00 / 7279.00 HIT / 7237.00 / 7190.50). Engine 3/4/6 code unchanged; Engine 6 permission byte-identical (test).
+- Waits on: Sentinel review and owner merge of the backend + frontend PRs. Owner to confirm the (iii) top time (06:30 vs 10:30).

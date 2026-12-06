@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {getOwnerAnchors, RECOUNT_UTC, W2_ABC_UTC} from "../anchors/readOwnerAnchorsV1.js";
+import {getOwnerAnchors, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC} from "../anchors/readOwnerAnchorsV1.js";
 import {buildMicroW2W3TransitionFibs} from "../microV2/buildMicroW2W3TransitionFibs.js";
 export const OWNER_NOV29_LOWER_DEGREE_SCHEMA = "engine22.ownerNov29LowerDegreeResearch.v1";
 const RATIOS = [0.236, 0.382, 0.5, 0.618, 0.786, 1];
@@ -733,7 +733,7 @@ const recountMinute = (card, micro) => {
     noExecution: true, noPermissionCreated: true,
   };
 };
-const recountMinor = card => {
+const recountMinor = (card, active = { wave: "W3", mark: 2 }) => {
   const lo = card["minor.w1.low"];
   if (!lo) return null;
   const m = marks("minute");
@@ -742,7 +742,7 @@ const recountMinor = card => {
     headline: `MINOR 1 UP — IN PROGRESS FROM ${String(lo.price)} (= Minute i–v)`,
     parentDegree: "intermediate", parentWave: "W1", parentLabel: "Intermediate (1)", parentConfirmed: true,
     start: { price: lo.price, dateAz: lo.dateAz ?? null, timeAz: lo.timeAz ?? null },
-    innerDegree: { degree: "minute", label: `Minor 1 = Minute ${m[0]}-${m[4]} from ${f2(lo.price)}`, activeWave: "W3", activeMark: m[2] },
+    innerDegree: { degree: "minute", label: `Minor 1 = Minute ${m[0]}-${m[4]} from ${f2(lo.price)}`, activeWave: active.wave, activeMark: m[active.mark] },
     note: `Minor 1 completes when Minute ${m[4]} completes; then Minor 2 down`,
     structuralReference: lo.price, structuralReferenceLabel: `Minor 1 start ${f2(lo.price)} (Primary W4 low)`,
     levels: [], targetsPublished: false,
@@ -781,6 +781,160 @@ function linkRecountDegrees({ micro, submicro, card, t, builtAt = null }) {
   }
   return { micro: mi, submicro: sub, minute: recountMinute(card, mi), minor: recountMinor(card), t };
 }
+// Owner recount 2026-12-06 (13:26 AZ "our call is good, lets roll with that"; 14:01 AZ Submicro card choice), from
+// RECOUNT_1206_UTC (21:01Z). Red Micro count = what happened: ① 7340.50, ② 7223.50, ③ 7428.25, ④ 7380.50, ⑤ 7437 = Minute
+// (iii) end (time 06:30 kept, 10:30 pending owner). Minute (iv) DOWN = regular flat A 7315.50, B 7433.50, C 7278.75 (end
+// CANDIDATE: done if price does not close lower). Cards:
+//   Minute  : (iv) one list (retracement of (iii) 6982.75 -> 7437, 0.236-0.786) + hard limit 6982.75; C targets only tag a level
+//             within 3.00 pts (none do); confirm 10m close > B, kill of "(iv) done" 10m close < the C low; R2 overlap flagged.
+//   Micro   : ①-⑤ complete (= Minute (iii)); no levels (the owner labelled nothing inside (iv)).
+//   Submicro: the C TARGETS of the (iv) C leg (owner chose this card): B - A x 1.0 / 1.272 / 1.618 / 2.0.
+//   Next    : Minute (v) UP from the C low: (i) x 0.618, ((i) start -> (iii) end) x 0.618, (i) x 1.0 (provisional).
+// The black Micro ⑤ (from 7318, cap 7532.75, kill 7315.50) and the Submicro (1)/(2) count end at 21:01Z (earlier views unchanged).
+export const MINUTE_W4_RECOUNT_FROM_UTC = RECOUNT_1206_UTC;
+export const MINUTE_W4_STAGE = "W4_DOWN_END_CANDIDATE";
+export const MICRO_W5_COMPLETE_STAGE = "W5_COMPLETE_PARENT_W3_END";
+export const SUBMICRO_PARENT_C_STAGE = "PARENT_W4_C_TARGETS";
+export const PARENT_C_RATIOS = Object.freeze([1, 1.272, 1.618, 2]);
+const azBarCloseIso = p => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(p?.timeAz ?? ""));
+  if (!m || !/^\d{4}-\d{2}-\d{2}$/.test(String(p?.dateAz ?? ""))) return null;
+  const ms = Date.parse(`${p.dateAz}T${m[1].padStart(2, "0")}:${m[2]}:00-07:00`) + 10 * 60000;
+  return Number.isFinite(ms) ? new Date(ms).toISOString().replace(".000Z", "Z") : null;
+};
+export function buildMinuteW4Recount1206V1({ card = {}, t = null } = {}) {
+  if (!(Number(t) >= Date.parse(RECOUNT_1206_UTC))) return null;
+  const need = ["minute.w1.low", "minute.w1.high", "minute.w2.low", "minute.w3.high", "minute.w4.a.low", "minute.w4.b.high", "minute.w4.c.low",
+    "micro.w1.low", "micro.w1.high", "micro.w2.low", "micro.w3.high", "micro.w4.low", "micro.w5.high"];
+  if (!need.every(r => card[r] && typeof card[r].price === "number" && Number.isFinite(card[r].price))) return null;
+  const P = r => card[r].price;
+  const i0 = P("minute.w1.low"), i1 = P("minute.w1.high"), ii = P("minute.w2.low"), iii = P("minute.w3.high");
+  const a = P("minute.w4.a.low"), b = P("minute.w4.b.high"), c = P("minute.w4.c.low");
+  if (!(i1 > i0 && ii > i0 && ii < i1 && iii > ii && a < iii && b > a && c < b && c > ii)) return null;
+  const m = marks("minute"), mm = marks("micro");
+  const R = RECOUNT_1206_UTC;
+  const at = r => { const x = card[r]; return { price: x.price, dateAz: x.dateAz ?? null, timeAz: x.timeAz ?? null,
+    ...(x.timePending === true ? { timePending: true, ownerAlternateTimeAz: x.ownerAlternateTimeAz ?? null } : {}),
+    ...(x.feedValue ? { feedValue: { price: x.feedValue.price ?? null, timeAz: x.feedValue.timeAz ?? null, kind: x.feedValue.kind ?? null } } : {}) }; };
+  const iLen = tick(i1 - i0), iiiLen = tick(iii - ii), aLen = tick(iii - a), cLen = tick(b - c);
+  const pctB = Math.round(((b - a) / aLen) * 100), cOfA = Math.round((cLen / aLen) * 100) / 100;
+  const pattern = card["minute.w4.b.high"].correctionType ?? null;
+  // C targets of the (iv) C leg (B - A x ratio, established rounding); C reached the levels at or above its low.
+  const cBar = azBarCloseIso(card["minute.w4.c.low"]);
+  const cTargets = buildW4CTargetsV1({ bHigh: b, aLength: aLen, ratios: PARENT_C_RATIOS }).map(l => {
+    const reached = c <= l.price; // the 1.272 level 7279.00 vs the C low 7278.75: reached (HIT)
+    return { ...l, scenarioOnly: false, ownerChosen: true, levelType: "MINUTE_W4_C_TARGET_FROM_B_HIGH",
+      ownerAnchorTouch: { type: "OWNER_C_LOW", cLow: c, dateAz: card["minute.w4.c.low"].dateAz ?? null, timeAz: card["minute.w4.c.low"].timeAz ?? null,
+        visibleFromUtc: RECOUNT_1206_UTC, touchedAt: cBar },
+      ...(reached ? { status: "TOUCHED", touchedAt: cBar, touchedAtUtc: cBar, touchEvidenceType: "OWNER_C_LOW", touchEvidence: { verified: false, source: "OWNER_MINUTE_IV_C_LOW",
+        label: `owner C low ${f2(c)} (${card["minute.w4.c.low"].dateAz} ${card["minute.w4.c.low"].timeAz} AZ)` } } : {}),
+      ...(reached && Math.abs(l.price - c) <= 0.25 + 1e-9 ? { hit: true, hitLabel: `HIT: C low ${f2(c)}` } : {}) };
+  });
+  const retraceRaw = retraceStandardLevelsV1({ impulseStart: ii, impulseEnd: iii, cTargets, levelType: "W4_RETRACEMENT_OF_W3" });
+  if (!retraceRaw) return null;
+  // (iv) reached every level at or above the owner C low (0.236 7329.75); the touch layer does not run on the Minute card.
+  const retrace = retraceRaw.map(l => (c <= l.price ? { ...l, status: "TOUCHED", touchedAt: cBar, touchEvidenceType: "OWNER_C_LOW",
+    touchEvidence: { verified: false, evidenceClass: "OWNER_C_LOW", rule: "LEVEL_AT_OR_ABOVE_OWNER_C_LOW", cLow: c } } : l));
+  const vFrom = c, vLen2 = tick(iii - i0);
+  const vTargets = [
+    { key: "v_i_0618", ratio: 0.618, basis: "W1", basisLabel: `${m[0]} ${f2(iLen)}`, price: tick(vFrom + iLen * 0.618) },
+    { key: "v_i_iii_0618", ratio: 0.618, basis: "W1_START_TO_W3_END", basisLabel: `${m[0]} start -> ${m[2]} end ${f2(vLen2)}`, price: tick(vFrom + vLen2 * 0.618) },
+    { key: "v_i_1000", ratio: 1, basis: "W1", basisLabel: `${m[0]} ${f2(iLen)}`, price: tick(vFrom + iLen) },
+  ].map(l => ({ ...l, label: l.ratio.toFixed(3), status: "WATCH", provisional: true, levelType: "W5_UP_TARGET_FROM_W4_LOW", notWaveEnding: true }));
+  const waveEnd = { status: card["minute.w4.c.low"].waveEndStatus === "CONFIRMED" ? "CONFIRMED" : "CANDIDATE", price: c, wave: "W4",
+    dateAz: card["minute.w4.c.low"].dateAz ?? null, timeAz: card["minute.w4.c.low"].timeAz ?? null, publishedAtUtc: R, publishFromUtc: R,
+    label: `${m[3]} end CANDIDATE ${f2(c)}: done if price does not close lower` };
+  const confirmRule = { timeframe: "10m", type: "CLOSE_ABOVE", price: b, rule: `10m close above ${f2(b)}`, label: `${m[3]} end confirms on a 10m close above B ${f2(b)}`, armedFromUtc: R };
+  const below = cTargets.filter(l => l.price < c).map(l => f2(l.price));
+  const killRule = { timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(c)}`, price: c, armedFromUtc: R,
+    alternate: `${m[3]} not done: C extending${below.length ? ` (next C targets ${below.join(" / ")})` : ""}`, wiredToTransitionEngine: false };
+  const hardLimit = { price: ii, rule: "W4_NEVER_BEYOND_W3_START", label: `Hard limit ${f2(ii)} (${m[2]} start): every up count is invalid on a 10m close below` };
+  const overlap = c < i1 ? { w1High: i1, ownerAccepted: card["minute.w4.c.low"].overlapAccepted === true, flag: "R2_OVERLAP_OWNER_ACCEPTED",
+    label: `${m[3]} C ${f2(c)} is below the ${m[0]} high ${f2(i1)} (R2 overlap): owner accepted — flagged, not blocking` } : null;
+  const abc = { a: { start: iii, end: a, length: aLen }, b: { price: b, percentOfA: pctB }, c: { status: "END_CANDIDATE", end: c, length: cLen, ratioOfA: cOfA },
+    label: `${m[3]} ${String(pattern ?? "ABC").replace(/_/g, " ").toLowerCase()}: A ${f2(iii)} -> ${f2(a)} (${f2(aLen)}), B ${f2(b)} (${pctB}% of A), C ${f2(c)} (${cOfA.toFixed(2)} x A)` };
+  const legs = { aLow: { ...at("minute.w4.a.low"), ownerValue: true, publishFromUtc: R }, bHigh: { ...at("minute.w4.b.high"), ownerValue: true, correctionType: pattern, publishFromUtc: R },
+    cLow: { ...at("minute.w4.c.low"), ownerValue: true, publishFromUtc: R } };
+  const common = { recountFromUtc: R, publishFromUtc: R, publishedAtUtc: R, noExecution: true, noPermissionCreated: true };
+  const minute = {
+    degree: "minute", activeWave: "W4", direction: "DOWN", stage: MINUTE_W4_STAGE,
+    // Owner wording (12/06): the headline is the (iv) down fibs and the "might be done" status, not (v) up.
+    headline: `MINUTE ${m[3]} DOWN — FIBS IN, MIGHT BE DONE (CANDIDATE)`,
+    patternLabel: String(pattern ?? "ABC").replace(/_/g, " ").toUpperCase() === "FLAT" ? "REGULAR FLAT" : String(pattern ?? "ABC").replace(/_/g, " "),
+    parentDegree: "minor", parentWave: "W1", parentLabel: "Minor 1", parentConfirmed: true,
+    w1: { low: at("minute.w1.low"), high: at("minute.w1.high"), length: iLen }, w2Low: at("minute.w2.low"), w2CompletionConfirmed: true,
+    w3High: at("minute.w3.high"), w3: { length: iiiLen }, w3CompletionConfirmed: true,
+    w4Pattern: pattern, w4ALow: legs.aLow, w4BHigh: legs.bHigh, w4CLow: legs.cLow,
+    waves: [
+      { wave: 1, mark: m[0], from: at("minute.w1.low"), to: at("minute.w1.high"), length: iLen, status: "COMPLETE" },
+      { wave: 2, mark: m[1], from: { price: i1 }, to: at("minute.w2.low"), length: tick(i1 - ii), status: "COMPLETE" },
+      { wave: 3, mark: m[2], from: { price: ii }, to: at("minute.w3.high"), length: iiiLen, status: "COMPLETE" },
+      { wave: 4, mark: m[3], from: { price: iii }, to: at("minute.w4.c.low"), length: tick(iii - c), status: "END_CANDIDATE" },
+      { wave: 5, mark: m[4], from: { price: c }, to: null, length: null, status: "NEXT" },
+    ],
+    abc, fibMethod: "W4_DOWN_RETRACEMENT_OF_W3", fibSource: "engine22.microW2W3TransitionFibs.v1",
+    levelsLabel: `${m[3]} RETRACE OF ${m[2]} ${f2(ii)} -> ${f2(iii)} (${f2(iiiLen)})`,
+    levels: retrace,
+    retraceStandard: { fromUtc: R, ratios: [0.236, 0.382, 0.5, 0.618, 0.786], confirmPoints: C_CONFIRM_POINTS, cTagsAfterB: true,
+      label: "One list: retracement of the prior impulse + hard limit; C targets only tag the nearest level within 3.00 pts" },
+    cTargets: { status: "C_DOWN_FROM_OWNER_B", fibMethod: "W4_C_DOWN_B_HIGH_MINUS_A_LENGTH_TIMES_RATIO", ratios: [...PARENT_C_RATIOS], levels: cTargets,
+      label: `C down from B ${f2(b)}: B - A ${f2(aLen)} x ratio (shown on the Submicro card)`, internalOnly: true },
+    hardLimit, waveEnd, confirmRule, killRule, overlap,
+    structuralReference: ii, structuralReferenceLabel: `${m[2]} start ${f2(ii)}: hard limit`,
+    earlyWarning: null, earlyWarningLabel: null,
+    innerDegree: { degree: "micro", label: `Minute ${m[2]} = Micro ${mm[0]}-${mm[4]} (${f2(ii)} -> ${f2(iii)}); Micro inside ${m[3]} not labelled by the owner` },
+    ruleNote: `${m[2]} ${f2(iiiLen)} is longer than ${m[0]} ${f2(iLen)}: no length cap on ${m[4]}`,
+    next: { status: "AWAITING_W4_CONFIRM", label: `Next if ${m[3]} holds: Minute ${m[4]} UP (completes Minor 1); targets from the ${m[3]} low ${f2(c)} (provisional)`, cLow: c, levels: vTargets },
+    completionConfirmed: false, source: card["minute.w4.c.low"].sourceId, ...common,
+  };
+  const p5 = card["micro.w5.high"], p4 = card["micro.w4.low"], p3 = card["micro.w3.high"], p2 = card["micro.w2.low"], p1h = card["micro.w1.high"], p1l = card["micro.w1.low"];
+  const mlen = { 1: tick(p1h.price - p1l.price), 3: tick(p3.price - p2.price), 5: tick(p5.price - p4.price) };
+  const micro = {
+    degree: "micro", activeWave: "W5", direction: "UP", stage: MICRO_W5_COMPLETE_STAGE,
+    headline: `MICRO ${mm[4]} COMPLETE AT ${f2(p5.price)} = MINUTE ${m[2]} END — MINUTE ${m[3]} DOWN`,
+    parentDegree: "minute", parentWave: "W3", parentLabel: `Minute ${m[2]}`, parentConfirmed: true,
+    w1: { low: at("micro.w1.low"), high: at("micro.w1.high"), length: mlen[1] }, w2Low: at("micro.w2.low"), w2CompletionConfirmed: true,
+    w3High: at("micro.w3.high"), w3: { length: mlen[3] }, w3CompletionConfirmed: true, w4Low: at("micro.w4.low"), w4CompletionConfirmed: true, w5High: at("micro.w5.high"),
+    waves: [
+      { wave: 1, mark: mm[0], from: at("micro.w1.low"), to: at("micro.w1.high"), length: mlen[1], status: "COMPLETE" },
+      { wave: 2, mark: mm[1], from: { price: p1h.price }, to: at("micro.w2.low"), length: tick(p1h.price - p2.price), status: "COMPLETE" },
+      { wave: 3, mark: mm[2], from: { price: p2.price }, to: at("micro.w3.high"), length: mlen[3], status: "COMPLETE" },
+      { wave: 4, mark: mm[3], from: { price: p3.price }, to: at("micro.w4.low"), length: tick(p3.price - p4.price), status: "COMPLETE" },
+      { wave: 5, mark: mm[4], from: { price: p4.price }, to: at("micro.w5.high"), length: mlen[5], status: "COMPLETE" },
+    ],
+    ruleNote: `${mm[2]} ${f2(mlen[3])} < ${mm[0]} ${f2(mlen[1])}, so ${mm[4]} < ${mm[2]}: ${mm[4]} ${f2(mlen[5])} passes; ${mm[3]} ${f2(p4.price)} stayed above the ${mm[0]} high ${f2(p1h.price)} (no overlap)`,
+    fibMethod: null, levels: [], targetsPublished: false,
+    waveEnd: { status: "COMPLETE", price: p5.price, wave: "W5", dateAz: p5.dateAz ?? null, timeAz: p5.timeAz ?? null, publishedAtUtc: R, publishFromUtc: R,
+      label: `Micro ${mm[4]} high ${f2(p5.price)} = Minute ${m[2]} end (time 06:30 kept; owner to confirm 06:30 vs 10:30)` },
+    structuralReference: null, structuralReferenceLabel: `Micro count complete; the next Micro waves sit inside Minute ${m[3]} (not labelled by the owner)`,
+    nesting: { parentLabel: `Minute ${m[2]}`, status: "PARENT_WAVE_COMPLETE_CANDIDATE", label: `Micro ${mm[0]}-${mm[4]} = Minute ${m[2]}` },
+    next: { status: "INSIDE_PARENT_W4", label: `Micro waves inside Minute ${m[3]}: not labelled by the owner`, levels: [] },
+    completionConfirmed: false, source: p5.sourceId, ...common,
+  };
+  const submicro = {
+    degree: "submicro", activeWave: "C", direction: "DOWN", stage: SUBMICRO_PARENT_C_STAGE,
+    headline: `SUBMICRO — MINUTE ${m[3]} C TARGETS: C LOW ${f2(c)} HIT 1.272 x A (END CANDIDATE)`,
+    parentDegree: "minute", parentWave: "W4", parentLabel: `Minute ${m[3]} C`, parentConfirmed: true,
+    ownerCardChoice: { decidedAz: "2026-12-06 14:01", label: `Submicro card = the C target fibs of Minute ${m[3]}'s C leg (owner)` },
+    // The (iv) legs sit under parentLegs (not w4BHigh): this card is not a Submicro W4, and a C end CANDIDATE is not a live
+    // C-down trend for readers that key on w4BHigh.
+    abc, parentPattern: pattern, parentLegs: legs,
+    waves: [
+      { wave: "A", mark: "A", from: { price: iii }, to: at("minute.w4.a.low"), length: aLen, status: "COMPLETE" },
+      { wave: "B", mark: "B", from: { price: a }, to: at("minute.w4.b.high"), length: tick(b - a), status: "COMPLETE" },
+      { wave: "C", mark: "C", from: { price: b }, to: at("minute.w4.c.low"), length: cLen, status: "END_CANDIDATE" },
+    ],
+    fibMethod: "W4_C_DOWN_B_HIGH_MINUS_A_LENGTH_TIMES_RATIO", fibSource: "engine22.buildW4CTargetsV1",
+    levelsLabel: `C TARGETS: B ${f2(b)} - A ${f2(aLen)} x RATIO`,
+    levels: cTargets,
+    hardLimit: { ...hardLimit, label: `Minute ${m[3]} hard limit ${f2(ii)} (${m[2]} start)` }, waveEnd: { ...waveEnd, wave: "C" }, confirmRule, killRule, overlap,
+    structuralReference: ii, structuralReferenceLabel: `Minute ${m[2]} start ${f2(ii)}: hard limit`,
+    earlyWarning: null, earlyWarningLabel: null,
+    next: { status: "AWAITING_W4_CONFIRM", label: `Minute ${m[4]} UP after Minute ${m[3]} confirms (10m close above ${f2(b)})`, cLow: c, levels: vTargets },
+    completionConfirmed: false, source: card["minute.w4.c.low"].sourceId, ...common,
+  };
+  return { minute, micro, submicro, minor: recountMinor(card, { wave: "W4", mark: 3 }) };
+}
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
   const effectiveAtUtc = "2026-11-29T20:54:00Z";
@@ -804,14 +958,16 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // W5 UP: Submicro W4 low 7376.00 from 2026-12-03T03:49Z (owner 12/02 20:49 / 21:57 AZ) -> W4 complete, W5 up;
   //        owner recount 7318.00 (DIAGONAL) from 2026-12-03T18:33Z.
   // Degree recount 12/03 22:44Z: Submicro (1) 7318.00 -> 7432.00, (2) 7394.25 inside Micro ⑤ -> (3) UP with the W2 extension only.
-  const submicro = withRetraceStandard(withSequence(withW2Abc(withRecountW3(withW5InnerAnchors(withW4LowPointOnly(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
+  const submicro = !card["submicro.w1.low"] || !card["submicro.w1.high"] ? null : withRetraceStandard(withSequence(withW2Abc(withRecountW3(withW5InnerAnchors(withW4LowPointOnly(withW4Low(withW4BHigh(withW4FirstLow(withW3Complete(withDualFibMaps(withW2Complete(wave({
       degree: "submicro", parent: { degree: "micro", wave: "W2" },
       low: point(card["submicro.w1.low"]), high: point(card["submicro.w1.high"]),
       source: card["submicro.w1.low"].sourceId,
     }), card["submicro.w2.low"], t), t), card["submicro.w3.high"], t), card["submicro.w4.first.low"], t), card["submicro.w4.b.high"], t), card["submicro.w4.low"], t), card["submicro.w4.low"], t), card, t), t), card["submicro.w2.a.low"], card["submicro.w2.b.high"], t), card["submicro.sequence.origin"], t), t);
   // Degree recount 12/03 22:44Z: Minute (iii) / Minor 1 cards and the cross-degree links (Submicro levels vs the Micro ⑤ cap;
   // Micro ⑤ end zone bounded by the Submicro (3) 1.000). Before 22:44Z nothing here is added (byte-identical).
-  const recount = t >= Date.parse(RECOUNT_UTC) ? linkRecountDegrees({ micro, submicro, card, t,
+  // Owner recount 12/06 (from 21:01Z): Minute (iv) / Micro ①-⑤ complete / Submicro = (iv) C targets. Before: unchanged.
+  const r1206 = buildMinuteW4Recount1206V1({ card, t });
+  const recount = r1206 ? { ...r1206, t } : t >= Date.parse(RECOUNT_UTC) ? linkRecountDegrees({ micro, submicro, card, t,
     builtAt: typeof anchors.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(Date.parse(RECOUNT_UTC)) : null }) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,

@@ -292,6 +292,13 @@ const recountBlock = model => {
       label: model.earlyWarningLabel ?? null, triggeredBy: model.earlyWarningRule.triggeredBy ?? null } } : {}),
     ...(model.completionRule ? { completionRule: model.completionRule } : {}),
     ...(model.recountFromUtc && model.next ? { next: { status: model.next.status ?? null, label: model.next.label ?? null, cLow: num(model.next.cLow), levels: arr(model.next.levels).map(lvl) } } : {}),
+    // Owner recount 12/06 (from 21:01Z): (iv) end CANDIDATE, confirm / kill lines, the C low vs A, the owner's card choice.
+    ...(model.waveEnd ? { waveEnd: { status: model.waveEnd.status ?? null, price: num(model.waveEnd.price), wave: model.waveEnd.wave ?? null,
+      dateAz: model.waveEnd.dateAz ?? null, timeAz: model.waveEnd.timeAz ?? null, publishedAtUtc: model.waveEnd.publishedAtUtc ?? null, label: model.waveEnd.label ?? null } } : {}),
+    ...(model.confirmRule ? { confirmRule: { rule: model.confirmRule.rule ?? null, price: num(model.confirmRule.price), label: model.confirmRule.label ?? null } } : {}),
+    ...(model.abc?.c?.end !== undefined ? { cLow: { price: num(model.abc.c.end), length: num(model.abc.c.length), ratioOfA: num(model.abc.c.ratioOfA) } } : {}),
+    ...(model.ownerCardChoice ? { ownerCardChoice: { decidedAz: model.ownerCardChoice.decidedAz ?? null, label: model.ownerCardChoice.label ?? null } } : {}),
+    ...(model.overlap?.flag ? { overlapFlag: model.overlap.flag, overlapOwnerAccepted: model.overlap.ownerAccepted === true } : {}),
     ...(model.ruleNote !== undefined ? { ruleNote: model.ruleNote ?? null } : {}),
     ...(model.innerDegree ? { innerDegree: { degree: model.innerDegree.degree ?? null, label: model.innerDegree.label ?? null } } : {}),
     ...(model.endNote ? { endNote: model.endNote } : {}),
