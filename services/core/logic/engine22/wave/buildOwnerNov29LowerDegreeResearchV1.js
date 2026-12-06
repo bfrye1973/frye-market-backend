@@ -933,7 +933,47 @@ export function buildMinuteW4Recount1206V1({ card = {}, t = null } = {}) {
     next: { status: "AWAITING_W4_CONFIRM", label: `Minute ${m[4]} UP after Minute ${m[3]} confirms (10m close above ${f2(b)})`, cLow: c, levels: vTargets },
     completionConfirmed: false, source: card["minute.w4.c.low"].sourceId, ...common,
   };
-  return { minute, micro, submicro, minor: recountMinor(card, { wave: "W4", mark: 3 }) };
+  const out = { minute, micro, submicro, minor: recountMinor(card, { wave: "W4", mark: 3 }) };
+  return Number(t) >= Date.parse(MINUTE_W4_FLOOR_FROM_UTC) ? withMinuteW4FloorV1(out, { w1High: i1, cLow: c, ii }) : out;
+}
+// Owner correction 2026-12-06 15:19 AZ (from 22:19Z; earlier views unchanged): a wave 4's hard limit is the wave 1 TOP, not
+// the wave 3 start (6982.75 was wrong). The (i) top 7314.25 is already passed by the owner-accepted overlap, so the operative
+// FLOOR / KILL is the C low: a 10m close below it = COUNT DEAD (owner recounts), not "C extending". Levels below the C low are
+// not live: Minute (iv) retrace rows are BELOW_FLOOR (count dead); Submicro C targets below the floor move to belowFloorLevels
+// (never offered as next levels). hardLimit.price = the operative floor; the passed (i) top is published as w1TopLimit.
+// Bear case only: 7210.00 (0.5) / 6982.75 ((iii) start) may confirm a bear count; they are not wave levels.
+export const MINUTE_W4_FLOOR_FROM_UTC = "2026-12-06T22:19:00Z";
+export function withMinuteW4FloorV1(cards, { w1High, cLow, ii }) {
+  const mk = marks("minute");
+  const R = MINUTE_W4_FLOOR_FROM_UTC;
+  const passedBy = tick(w1High - cLow);
+  const w1TopLimit = { price: w1High, rule: "W4_NEVER_INTO_W1_TERRITORY", status: "PASSED_OWNER_ACCEPTED_OVERLAP", passedBy,
+    label: `${mk[3]} hard limit = ${mk[0]} top ${f2(w1High)}: already passed by ${f2(passedBy)} (owner-accepted overlap)`, fromUtc: R };
+  const floor = { price: cLow, rule: "W4_FLOOR_C_LOW_COUNT_DEAD_BELOW", fromUtc: R,
+    label: `Floor / kill ${f2(cLow)} (C low): a 10m close below = count dead, owner recounts (${mk[0]} top ${f2(w1High)} already passed)` };
+  const killRule = { timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(cLow)}`, price: cLow, armedFromUtc: R,
+    alternate: "Count dead: owner to recount", alternateType: "COUNT_DEAD", wiredToTransitionEngine: false };
+  const bearCase = { label: `Bear case only (if the count dies): ${f2(7210)} / ${f2(ii)} would confirm a bear count; not wave levels`,
+    levels: [{ price: 7210, label: `${mk[3]} 0.500` }, { price: ii, label: `${mk[2]} start` }], notWaveLevels: true };
+  const dead = (l, label) => ({ ...l, status: "BELOW_FLOOR", belowFloor: true, live: false, floorLabel: label });
+  const m = cards.minute, sb = cards.submicro;
+  const minute = { ...m,
+    levels: m.levels.map(l => (l.price < cLow ? dead(l, "below the C low: count dead") : l)),
+    hardLimit: { ...floor }, floor, w1TopLimit, killRule, bearCase,
+    structuralReference: cLow, structuralReferenceLabel: floor.label,
+    levelsLabel: `${mk[3]} RETRACE OF ${mk[2]} ${f2(ii)} -> ${f2(m.w3High.price)} (${f2(m.w3.length)}); FLOOR ${f2(cLow)}`,
+    floorFix: { fromUtc: R, label: `Owner 12/06 15:19 AZ: ${mk[3]} hard limit is the ${mk[0]} top, not the ${mk[2]} start` } };
+  const live = sb.levels.filter(l => !(l.price < cLow));
+  const submicro = { ...sb,
+    levels: live,
+    belowFloorLevels: sb.levels.filter(l => l.price < cLow).map(l => {
+      const { ownerAnchorTouch, ...rest } = l;
+      return dead(rest, "below the floor: not valid");
+    }),
+    hardLimit: { ...floor, label: `Minute ${mk[3]} floor ${f2(cLow)} (C low): 10m close below = count dead; ${mk[0]} top ${f2(w1High)} already passed` },
+    floor, w1TopLimit, killRule, structuralReference: cLow, structuralReferenceLabel: floor.label,
+    floorFix: minute.floorFix };
+  return { ...cards, minute, submicro };
 }
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.

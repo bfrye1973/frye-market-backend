@@ -241,7 +241,7 @@ function nov29RecountModel(w,degree,suffix){
   const lv=done?[]:pc?[
     ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"C_TARGET",label:pm+" C "+Number(l.ratio).toFixed(3)+(l.hit?" (HIT)":""),
       ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
-    ...(tick(w.killRule?.price)?[{key:"parentCKill",kind:"INVALIDATION",label:pm+" end kill: 10m close below "+Number(w.killRule.price).toFixed(2),ratio:null,price:w.killRule.price,status:"WATCH"}]:[]),
+    ...(tick(w.killRule?.price)?[{key:"parentCKill",kind:"INVALIDATION",label:(w.killRule.alternateType==="COUNT_DEAD"?pm+" floor: 10m close below "+Number(w.killRule.price).toFixed(2)+" = count dead":pm+" end kill: 10m close below "+Number(w.killRule.price).toFixed(2)),ratio:null,price:w.killRule.price,status:"WATCH"}]:[]),
     ...(tick(w.confirmRule?.price)?[{key:"parentConfirm",kind:"CONFIRM",label:pm+" end confirms: 10m close above "+Number(w.confirmRule.price).toFixed(2),ratio:null,price:w.confirmRule.price,status:"WATCH"}]:[])]
   :abc?[
     ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"W2_RETRACEMENT",label:mk(2)+" retrace "+Number(l.ratio).toFixed(3)+(l.cConfirms?.label?" — "+l.cConfirms.label:""),
