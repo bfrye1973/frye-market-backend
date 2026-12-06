@@ -153,6 +153,17 @@
       ],
       "decision": "Owner (15:39 AZ): Minute (0) / (i) start 6899 at 11/20 14:00; (ii) 6983.75 at 11/25 07:00 (was 6982.75 @ 07:30); (iii) = Micro ⑤ 7437.25 at 12/02 10:00 (was 7437 @ 06:30). (iii) = 453.50; (iv) retrace 0.236 7330.25 (touched) / 0.382 7264.00 / 0.5 7210.50 / 0.618 7157.00 / 0.786 7080.75 (below the C low: count dead). (iv) A 121.75, B 7433.50 = 97% of A, C 7278.75 = 1.27 x A. C targets 7311.75 / 7278.75 (C confirms 1.272 x A at the C low) / 7236.50 / 7190.00 (last two below the floor, not valid). Hard limit (i) top 7314.25 (overlapped, owner-accepted) -> floor / kill 10m close < 7278.75. (v) 7535.25 / 7611.50 / 7694.00. Bear-case / every-up-count line 6983.75. Cards from 22:39Z.",
       "source": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27"
+    },
+    {
+      "id": "minute-chart-labels-20261206",
+      "decisionDate": "2026-12-06",
+      "degrees": [
+        "minute",
+        "micro",
+        "submicro"
+      ],
+      "decision": "Owner (15:36 AZ, chart screenshot): remove the retired Nov 23 Minute W1 7671 label from the current chart; label the (iv) legs as MINUTE (iv) A / B / C (Submicro is only the C-target card); add Minute labels in the owner's red: (0) 6899, (i) 7314.25, (ii), (iii), (iv) C (CANDIDATE); Micro ①-⑤ inside (iii) if supported. Chart change behind a preview the owner checks before merge.",
+      "source": "Owner 2026-12-06 15:36 AZ (chart screenshot) via Engine 22 Navigator; PR #640 / FE #291"
     }
   ],
   "anchors": [
@@ -1619,7 +1630,8 @@
           "row": 26
         }
       ],
-      "note": "Follows the owner's Minute (ii) correction (Micro ① starts at the Minute (ii) low)."
+      "note": "Follows the owner's Minute (ii) correction (Micro ① starts at the Minute (ii) low). PENDING OWNER OK: the owner corrected the Minute (ii) low; moving the Micro ① start with it is the Recorder's mapping, to be confirmed.",
+      "priceToConfirm": true
     },
     {
       "basis": "UNVERIFIED",

@@ -16,7 +16,7 @@ export const RECOUNT_1206_UTC = "2026-12-06T21:01:00Z";
 // Owner point corrections 2026-12-06 15:39 AZ (22:39Z), stripped together with the 12/06 recount.
 export const POINTS_1206_UTC = "2026-12-06T22:39:00Z";
 const DAY_1206 = [RECOUNT_1206_UTC, POINTS_1206_UTC];
-export const RECOUNT_1206_DECISION_IDS = ["owner-recount-minute-iv-20261206", "submicro-card-minute-iv-c-targets-20261206", "minute-iv-hard-limit-w1-top-20261206", "minute-points-correction-20261206"];
+export const RECOUNT_1206_DECISION_IDS = ["owner-recount-minute-iv-20261206", "submicro-card-minute-iv-c-targets-20261206", "minute-iv-hard-limit-w1-top-20261206", "minute-points-correction-20261206", "minute-chart-labels-20261206"];
 export const RECOUNT_1206_SUPERSEDED_COUNT_ID = "micro-5-up-from-7318-and-submicro-1-2";
 // Sheet rows the 12/06 change added to loggedInSheet of earlier anchors (Micro History rows 33-34).
 const ROWS_1206 = new Set(["Micro History#33", "Micro History#34"]);
