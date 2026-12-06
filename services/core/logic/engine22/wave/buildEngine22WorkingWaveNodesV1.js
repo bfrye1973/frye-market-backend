@@ -161,6 +161,9 @@ function nov29W3Model(currentWavelength,degree){
   if(w.stage==="W5_UP_END_ZONE"&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w5EndZone");
   // Owner recount 12/06 (from 21:01Z): Micro ①-⑤ complete (= Minute (iii)); Submicro card = the Minute (iv) C leg and its targets.
   if(w.stage==="W5_COMPLETE_PARENT_W3_END"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w5Complete");
+  // Owner chart request 12/06 15:36 AZ (with the 22:19Z floor fix, card field floorFix): Minute (0)-(iv) labels and the (iv) A / B / C
+  // legs on the Minute degree; the Submicro C-targets card keeps only its lines (no leg nodes).
+  if(w.stage==="W4_DOWN_END_CANDIDATE"&&w.floorFix&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w4EndCandidate");
   if(w.stage==="PARENT_W4_C_TARGETS"&&w.recountFromUtc&&w.parentLegs&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".parentW4C");
   if(w.stage==="W3_UP_DEVELOPING"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w3UpRecount");
   // Owner 12/03 16:19 AZ: wave 2 marked by its legs (A low, B high), C in progress.
@@ -214,9 +217,16 @@ function nov29RecountModel(w,degree,suffix){
   const modelVersion=NOV29_SCHEMA+"."+degree+suffix;
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
   const mk=n=>String(w.waves.find(x=>x?.wave===n)?.mark??("W"+n));
-  const end=suffix===".w5EndZone",abc=suffix===".w2Abc",done=suffix===".w5Complete",pc=suffix===".parentW4C";
+  const end=suffix===".w5EndZone",abc=suffix===".w2Abc",done=suffix===".w5Complete",pc=suffix===".parentW4C",m4=suffix===".w4EndCandidate";
+  const pcLines=pc&&w.floorFix; // after the floor fix the (iv) legs are Minute nodes; Submicro shows lines only
   const pm=String(w.parentLabel??"").replace(/\s*C$/,"");
-  const specs=pc?[["parentALow",pm+" A Low",w.parentLegs.aLow],["parentBHigh",pm+" B High",w.parentLegs.bHigh],["parentCLow",pm+" C Low (end candidate)",w.parentLegs.cLow]]
+  // (0) = the owner-marked Primary W4 low 6899 (11/20, time ~12:00 AZ as used by the Intermediate touch window; date-only on the
+  // anchor), so the label carries "time ~12:00".
+  const zero=w.w1?.low&&w.w1.low.timeAz==null&&w.w1.low.dateAz?{price:w.w1.low.price,dateAz:w.w1.low.dateAz,timeAz:"12:00"}:w.w1?.low;
+  const specs=m4?[["w0Low",w.w1?.low?.timeAz==null?"(0) — time approx.":"(0)",zero],["w1High",mk(1),w.w1?.high],["w2Low",mk(2),w.w2Low],["w3High",mk(3),w.w3High],
+      ["w4ALow",mk(4)+" A",w.w4ALow],["w4BHigh",mk(4)+" B",w.w4BHigh],["w4CLow",mk(4)+" C = "+mk(4)+" end (CANDIDATE)",w.w4CLow]]
+    :pcLines?[]
+    :pc?[["parentALow",pm+" A Low",w.parentLegs.aLow],["parentBHigh",pm+" B High",w.parentLegs.bHigh],["parentCLow",pm+" C Low (end candidate)",w.parentLegs.cLow]]
     :done?[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2Low",mk(2)+" Low",w.w2Low],["w3High",mk(3)+" High",w.w3High],
       ["w4Low",mk(4)+" Low",w.w4Low],["w5High",mk(5)+" High",w.w5High]]
     :abc?[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2ALow",mk(2)+" A Low",w.w2ALow],...(w.w2BHigh?[["w2BHigh",mk(2)+" B High",w.w2BHigh]]:[])]
@@ -237,11 +247,11 @@ function nov29RecountModel(w,degree,suffix){
       selectedForResearchDisplay:true,noExecution:true,
     }];
   });
-  if(!anchors.length)return null;
-  const lv=done?[]:pc?[
+  if(!anchors.length&&!pcLines)return null;
+  const lv=done||m4?[]:pc?[
     ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"C_TARGET",label:pm+" C "+Number(l.ratio).toFixed(3)+(l.hit?" (HIT)":""),
       ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
-    ...(tick(w.killRule?.price)?[{key:"parentCKill",kind:"INVALIDATION",label:pm+" end kill: 10m close below "+Number(w.killRule.price).toFixed(2),ratio:null,price:w.killRule.price,status:"WATCH"}]:[]),
+    ...(tick(w.killRule?.price)?[{key:"parentCKill",kind:"INVALIDATION",label:(w.killRule.alternateType==="COUNT_DEAD"?pm+" floor: 10m close below "+Number(w.killRule.price).toFixed(2)+" = count dead":pm+" end kill: 10m close below "+Number(w.killRule.price).toFixed(2)),ratio:null,price:w.killRule.price,status:"WATCH"}]:[]),
     ...(tick(w.confirmRule?.price)?[{key:"parentConfirm",kind:"CONFIRM",label:pm+" end confirms: 10m close above "+Number(w.confirmRule.price).toFixed(2),ratio:null,price:w.confirmRule.price,status:"WATCH"}]:[])]
   :abc?[
     ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"W2_RETRACEMENT",label:mk(2)+" retrace "+Number(l.ratio).toFixed(3)+(l.cConfirms?.label?" — "+l.cConfirms.label:""),
@@ -378,7 +388,9 @@ export function buildEngine22WorkingWaveNodesV1({currentWavelength,degreeStates,
   if(symbol!=="ES"||currentWavelength?.symbol!=="ES")
     return {schema:SCHEMA,available:false,reason:"ES_ONLY",readOnly:true,
       historicalAsOfSupported:false,noExecution:true};
-  const nov29Models=["micro","submicro"].map(d=>nov29W3Model(currentWavelength,d)).filter(Boolean);
+  // Minute joins only with the owner's 12/06 (iv) card after the floor fix (earlier outputs unchanged).
+  const nov29Models=["micro","submicro","minute"].map(d=>nov29W3Model(currentWavelength,d))
+    .filter(m=>m&&(m.degree!=="minute"||m.modelVersion.endsWith(".w4EndCandidate")));
   const nov29Degrees=new Set(nov29Models.map(m=>m.degree));
   const models=[...REVIEW_SOURCES.map(r=>fromModel(currentWavelength,
       nov29Degrees.has(r.degree)?{...r,display:false}:r)).filter(Boolean),

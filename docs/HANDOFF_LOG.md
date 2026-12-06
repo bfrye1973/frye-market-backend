@@ -636,3 +636,8 @@ Newest at the bottom. One short entry per work session.
 - Owner-anchor file: Micro red ③ 7428.25 / ④ 7380.50 / ⑤ 7437, Minute (iii) 7437 (time pending), Minute (iv) flat A 7315.50 / B 7433.50 / C 7278.75 (CANDIDATE), from 21:01Z; black Micro ③ / ④ and Submicro (1)/(2) superseded; `retiredRoles` for `submicro.w1.*`.
 - Cards: Minute (iv) one list (7329.75 / 7263.50 / 7210.00 / 7156.25 / 7080.00, hard limit 6982.75), Micro ①-⑤ complete, Submicro = (iv) C targets (7312.00 / 7279.00 HIT / 7237.00 / 7190.50). Engine 3/4/6 code unchanged; Engine 6 permission byte-identical (test).
 - Waits on: Sentinel review and owner merge of the backend + frontend PRs. Owner to confirm the (iii) top time (06:30 vs 10:30).
+
+## 2026-12-06 (later) — Engine 22 Recorder: Minute (iv) floor fix (owner 15:19 AZ)
+- W4 hard limit = W1 top (6982.75 was wrong). From 22:19Z: floor / kill = C low 7278.75 (count dead below, owner recounts); (iv) rows below the C low and Submicro 1.618 / 2.0 shown as not live. Engine 3/4 shared reader now invalidates on a 10m close below 7278.75; no next level below it. Engine 3/4/6 code unchanged.
+- Waits on: Sentinel + owner merge of the backend / frontend pair.
+- Same PR: owner 15:39 AZ point corrections (from 22:39Z) and the owner's chart request (Minute (0)-(iv) labels, (iv) A/B/C as Minute, retired 7671 hidden). Chart needs the owner's preview OK before merge.
