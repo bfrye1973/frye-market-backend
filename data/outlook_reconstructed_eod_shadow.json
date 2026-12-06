@@ -2,7 +2,7 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-05T03:30:48.352311+00:00",
+  "updated_at_utc": "2026-12-06T22:49:06.153050+00:00",
   "completedSessionDate": "2026-12-04",
   "score": 68.3,
   "state": "CONSTRUCTIVE",
@@ -272,7 +272,7 @@
       }
     },
     "large": {
-      "members": 901,
+      "members": 904,
       "nh": 409,
       "nl": 92,
       "up": 20,
@@ -289,36 +289,36 @@
       }
     },
     "mid": {
-      "members": 1095,
-      "nh": 420,
-      "nl": 190,
+      "members": 1092,
+      "nh": 419,
+      "nl": 191,
       "up": 11,
       "down": 9,
-      "breadth_pct": 68.85,
+      "breadth_pct": 68.69,
       "momentum_pct": 55.0,
       "prior": {
-        "nh": 356,
-        "nl": 182,
+        "nh": 355,
+        "nl": 183,
         "up": 17,
         "down": 15,
-        "breadth_pct": 66.17,
+        "breadth_pct": 65.99,
         "momentum_pct": 53.12
       }
     },
     "small": {
       "members": 3455,
-      "nh": 809,
-      "nl": 542,
+      "nh": 810,
+      "nl": 541,
       "up": 83,
       "down": 38,
-      "breadth_pct": 59.88,
+      "breadth_pct": 59.96,
       "momentum_pct": 68.6,
       "prior": {
-        "nh": 886,
-        "nl": 499,
+        "nh": 887,
+        "nl": 498,
         "up": 103,
         "down": 43,
-        "breadth_pct": 63.97,
+        "breadth_pct": 64.04,
         "momentum_pct": 70.55
       }
     },
