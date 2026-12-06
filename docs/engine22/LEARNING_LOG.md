@@ -1,5 +1,11 @@
 # Engine 22 — wave-call learning log (Learner)
 
+## 2026-12-06 (Sun) — Run 4 (scheduled, 12:48 AZ)
+
+Market closed (Sunday; ES reopens 16:00 AZ). No new bars, bot reads or owner rows since Run 3. Nothing graded; count unchanged (Minute (iv) CANDIDATE, R2 broken → owner to recount). Waiting items 1–3 from Run 3 still pending owner review.
+
+---
+
 ## 2026-12-06 (Sun) — Run 3 (scheduled, 12:42 AZ)
 
 Market closed (Sunday; ES reopens 16:00 AZ). No new bars, no new bot reads (last 12/04 06:21 AZ) and no new owner rows since Run 2. Nothing new to grade; count status unchanged (Minute (iv) CANDIDATE, R2 broken → owner to recount).
