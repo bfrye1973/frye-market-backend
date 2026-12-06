@@ -77,6 +77,7 @@ import engine26ManualHardSignalRouter from "./routes/engine26ManualHardSignal.js
 import futuresOhlcRouter from "./routes/futuresOhlc.js";
 import futuresMarketMeterRouter from "./routes/futuresMarketMeter.js";
 import { makeEngine18LevelRecordRouter } from "./routes/engine18LevelRecord.js";
+import { makeLearningEnginesRouter } from "./routes/learningEngines.js"; // Engine Learning page (read-only)
 import { startLevelRecorder } from "./logic/engine18/engine18LevelRecord.js";
 import esReactionScore from "./routes/esReactionScore.js";
 import { esVolumeBehaviorRouter } from "./routes/esVolumeBehavior.js";
@@ -241,6 +242,8 @@ app.use("/api/v1", engine29CrossMarketStressRouter);
 app.use("/api/v1", engine29ReceiptVerifyRouter);
 app.use("/api/v1", engine27MicroAlignmentHistoryRouter);
 app.use("/api/v1", engine28APipelineDoctorRouter);
+// Engine Learning page: GET /api/v1/learning/engines[/:id] — read-only.
+app.use("/api/v1", makeLearningEnginesRouter());
 // Engine 12 Trade Investigator: GET-only, read-only, off unless TRADE_INVESTIGATOR_ENABLED=true.
 app.use("/api/v1", makeTradeInvestigatorRouter());
 app.use("/api/v1", engine6ENoTradeFunnelRouter);
