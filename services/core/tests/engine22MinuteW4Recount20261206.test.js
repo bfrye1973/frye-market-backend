@@ -293,3 +293,22 @@ test("floor fix outputs: Engine 3/4 reader invalidation 7278.75, no next level 7
     assert.deepEqual(computeEngine6Permission({strategyId, market: {engine22: v, snapshot: snap(v)}, setup}),
       computeEngine6Permission({strategyId, market: {engine22: b, snapshot: snap(b)}, setup}), strategyId);
 });
+
+test("chart (owner 15:36 AZ, with the floor fix): Minute (0)-(iii) + (iv) A / B / C nodes; Submicro lines only; retired Minute 7671 model hidden", () => {
+  const legacy = {selectionStatus: "RESEARCH_ONLY", degree: "minute", version: "engine22.minuteW1FormingNov9Research.v1",
+    anchors: {w1EndingHigh: 7671, w1EndingHighLocalTime: "2026-11-11 08:00 AZ"}};
+  const cw = t => ({symbol: "ES", ...view(t), degrees: {minute: {ownerMinuteW1FormingNov9Research: legacy}}});
+  const n = buildEngine22WorkingWaveNodesV1({currentWavelength: cw(POST)});
+  assert.deepEqual(n.degrees.minute.nodes.map(x => [x.label, x.price, x.ownerArizonaTime]), [
+    ["(0) — time approx.", 6899, "2026-11-20 12:00 AZ"], ["(i)", 7314.25, "2026-11-23 08:30 AZ"], ["(ii)", 6982.75, "2026-11-25 07:30 AZ"],
+    ["(iii)", 7437, "2026-12-02 06:30 AZ"], ["(iv) A", 7315.5, "2026-12-03 05:30 AZ"], ["(iv) B", 7433.5, "2026-12-03 10:30 AZ"],
+    ["(iv) C = (iv) end (CANDIDATE)", 7278.75, "2026-12-04 13:00 AZ"]]);
+  assert.ok(n.degrees.minute.nodes.every(x => x.sourcePath === "currentWavelength.ownerNov29LowerDegree.minute" && x.waveCompletionConfirmed === false && x.noExecution === true));
+  assert.deepEqual(n.degrees.submicro.nodes, []);
+  assert.deepEqual(n.degrees.submicro.levelLines.map(l => l.kind), ["C_TARGET", "C_TARGET", "INVALIDATION", "CONFIRM"]);
+  assert.deepEqual(n.degrees.micro.nodes.map(x => x.price), [6982.75, 7340.5, 7223.5, 7428.25, 7380.5, 7437]);
+  // Before the floor fix: the old view (legacy Minute 7671 shown, Submicro (iv) leg nodes) is unchanged.
+  const pre = buildEngine22WorkingWaveNodesV1({currentWavelength: cw(FIX - 60000)});
+  assert.deepEqual(pre.degrees.minute.nodes.map(x => [x.label, x.price]), [["W1 ending high", 7671]]);
+  assert.deepEqual(pre.degrees.submicro.nodes.map(x => x.price), [7315.5, 7433.5, 7278.75]);
+});
