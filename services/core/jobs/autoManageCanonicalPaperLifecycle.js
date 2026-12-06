@@ -31,6 +31,7 @@ import {
   preTarget1Stop,
   lockedStopLabels,
 } from "../logic/engine9/profitLock.js";
+import { maybeAlertProfitLockMove } from "../logic/engine9/profitLockMoveAlert.js";
 import {
   halfwayBreakevenArmedAfterMs,
   armHalfwayBreakeven,
@@ -1464,6 +1465,19 @@ async function manageTrade({
     remainingQty:
       remaining,
     effectiveStop,
+    // The profit-lock stop PAPER will use on the NEXT bar (includes the last processed
+    // bar's extreme). Used only for the owner's MOVE STOP alert; trading is unchanged.
+    nextProfitLockStop:
+      lockArmed && remaining > 0 && previousBar
+        ? profitLockStop({
+            direction,
+            entryPrice,
+            bestFavorablePoints: Math.max(
+              bestFavorable,
+              favorablePoints({ direction, entryPrice, bar: previousBar })
+            ),
+          })
+        : null,
     actions,
   };
 }
@@ -1549,6 +1563,19 @@ for (const trade of openTrades) {
       adminSecret,
     })
   );
+}
+
+// Owner request (Dec 5): phone "MOVE STOP" alert when the 50% profit lock tightens the
+// stop by >= 2 pts, so his hand-placed Schwab trade can follow PAPER.
+for (const [index, result] of results.entries()) {
+  const trade = openTrades[index];
+  await maybeAlertProfitLockMove({
+    tradeId: result?.tradeId ?? trade?.tradeId,
+    direction: upper(trade?.direction ?? trade?.identity?.direction),
+    entryPrice: num(trade?.entry?.price),
+    stop: num(result?.nextProfitLockStop),
+    remainingQty: num(result?.remainingQty),
+  });
 }
 
 const hasError =

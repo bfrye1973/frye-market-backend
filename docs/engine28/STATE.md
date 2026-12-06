@@ -1,8 +1,9 @@
 # Engine 28 — State
 
-Updated: 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
+- **Dec 5 (owner):** phone "MOVE STOP to X" alert each time the 50% profit lock tightens the stop by >= 2 pts after P1 (owner copies PAPER by hand at Schwab; Schwab's API cannot place futures orders). Completes the stop alerts with the halfway breakeven alert (#628) and Watchdog's taken/exit alerts.
 - **Dec 5 (owner):** halfway-to-P1 breakeven (#626: durable per-trade record, applies only to bars after the arming bar, one priority-1 MOVE STOP alert, off switch `ENGINE9_HALFWAY_BREAKEVEN_DISABLED=1`). Owner mirrors PAPER by hand with 2 MES from Sunday Dec 6 (#623). Watchdog MOVE STOP alerts for the profit lock still to be assigned.
 - Team set up: Manager, Developer and Reviewer agents (`.claude/agents/`), records, labels, assignment template, STATE check.
 - Live since Nov 28: 0.25% stop (#428), not-executed journal (#429/#430), 80% C1 target + 50% profit lock (#431), Journal PAPER tab tracking (frontend #242–#244).
