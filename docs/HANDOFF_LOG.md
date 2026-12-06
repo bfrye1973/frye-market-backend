@@ -641,3 +641,9 @@ Newest at the bottom. One short entry per work session.
 - W4 hard limit = W1 top (6982.75 was wrong). From 22:19Z: floor / kill = C low 7278.75 (count dead below, owner recounts); (iv) rows below the C low and Submicro 1.618 / 2.0 shown as not live. Engine 3/4 shared reader now invalidates on a 10m close below 7278.75; no next level below it. Engine 3/4/6 code unchanged.
 - Waits on: Sentinel + owner merge of the backend / frontend pair.
 - Same PR: owner 15:39 AZ point corrections (from 22:39Z) and the owner's chart request (Minute (0)-(iv) labels, (iv) A/B/C as Minute, retired 7671 hidden). Chart needs the owner's preview OK before merge.
+
+## 2026-12-06 23:22Z — Engine 1 Analyst: first run (REPORT-ONLY, owner's Engine 1 Manager decision)
+- Trade View: NO_TRADE. ES 7318 (Sunday open dipped to ~7278 inside 7268–7308, back above it). Zones file not changed.
+- In scope (±150): 7186–7226, 7268–7308, 7335.25–7373.25, 7390–7428 all KEEP; 7470–7510 just outside (1.25 pts), KEEP. 100s 7200/7300/7400/7500 all ≥ 8 inside.
+- Flags for owner: 7308 → 7335.25 is only 27 pts edge to edge (< 40) with repeated turns at ~7315–7320 in that gap; LESSONS.md lesson 7 says "final 7188.75–7230" but the file (#633, later) has 7186–7226 — which is right?
+- Next: owner checks this judgment; then the Analyst may edit under rule 13.
