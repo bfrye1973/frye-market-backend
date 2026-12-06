@@ -13,16 +13,19 @@ export const RECOUNT_SUPERSEDED_COUNT_ID = "submicro-w5-diagonal-and-micro-w3-fr
 // Owner recount 2026-12-06 (21:01Z): Micro red count, Minute (iv), Submicro (1)/(2) retired. Tests of the earlier counts run on
 // the file as it stood before it (pre1206Doc); the 12/06 change is covered in engine22MinuteW4Recount20261206.test.js.
 export const RECOUNT_1206_UTC = "2026-12-06T21:01:00Z";
-export const RECOUNT_1206_DECISION_IDS = ["owner-recount-minute-iv-20261206", "submicro-card-minute-iv-c-targets-20261206", "minute-iv-hard-limit-w1-top-20261206"];
+// Owner point corrections 2026-12-06 15:39 AZ (22:39Z), stripped together with the 12/06 recount.
+export const POINTS_1206_UTC = "2026-12-06T22:39:00Z";
+const DAY_1206 = [RECOUNT_1206_UTC, POINTS_1206_UTC];
+export const RECOUNT_1206_DECISION_IDS = ["owner-recount-minute-iv-20261206", "submicro-card-minute-iv-c-targets-20261206", "minute-iv-hard-limit-w1-top-20261206", "minute-points-correction-20261206"];
 export const RECOUNT_1206_SUPERSEDED_COUNT_ID = "micro-5-up-from-7318-and-submicro-1-2";
 // Sheet rows the 12/06 change added to loggedInSheet of earlier anchors (Micro History rows 33-34).
 const ROWS_1206 = new Set(["Micro History#33", "Micro History#34"]);
 export function pre1206Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
-  d.anchors = d.anchors.filter(a => a.publishFromUtc !== RECOUNT_1206_UTC).map(a => {
+  d.anchors = d.anchors.filter(a => !DAY_1206.includes(a.publishFromUtc)).map(a => {
     const out = {...a};
     if (Array.isArray(out.loggedInSheet)) out.loggedInSheet = out.loggedInSheet.filter(x => !ROWS_1206.has(`${x.tab}#${x.row}`));
-    if (out.supersededFromUtc !== RECOUNT_1206_UTC) return out;
+    if (!DAY_1206.includes(out.supersededFromUtc)) return out;
     const {supersededFromUtc, supersededBy, ...rest} = out;
     return {...rest, status: "OWNER_APPROVED"};
   });

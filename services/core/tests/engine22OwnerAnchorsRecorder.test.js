@@ -188,7 +188,9 @@ test("sheet rows: A:F History layout, one row per anchor, tab by degree", () => 
   // duplicate; degree recount 12/03): Submicro W2 7223.50 vs the flat A low, Micro W2 6982.75 vs the 11/29 Micro W1 low.
   // Owner recount 12/06: the retired Submicro (1) 7318 / 7432 points match the earlier SUPERSEDED Submicro W4 low 7318 / W5 inner 1
   // 7432 rows (same point, same status): review only.
-  const reviewOnly = ["submicro-w2-low", "micro-w2-low-6982-75", "submicro-w1-low-7318-recount", "submicro-w1-high-7432-recount"];
+  const reviewOnly = ["submicro-w2-low", "micro-w2-low-6982-75", "submicro-w1-low-7318-recount", "submicro-w1-high-7432-recount",
+    // 12/06 15:39 AZ: Micro ① start 6982.75 superseded by 6983.75; same point / status as the earlier SUPERSEDED Micro W2 6982.75 row.
+    "micro-w1-low-6982-75-recount"];
   assert.deepEqual(sheetRowsFromAnchors(fileDoc.anchors).map(r => r.anchorId), fileDoc.anchors.filter(a => !a.timeConflict && !reviewOnly.includes(a.id)).map(a => a.id));
   assert.equal(SHEET_HISTORY_COLUMNS.length, 6);
   for (const r of rows) assert.equal(r.values.length, 6);
@@ -246,19 +248,21 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
   assert.equal(parsed.noGoogleWrite, true);
   assert.deepEqual(parsed.rows.map(r => r.anchorId), ["micro-w1-low", "micro-w1-high", "submicro-w2-flat-a-low", "submicro-w2-flat-b-high", "micro-w2-low",
     "micro-w1-low-6899", "micro-w1-high-7314-25", "submicro-w3-high", "submicro-w4-first-low", "submicro-w4-b-high", "submicro-w4-low-7376", "submicro-w4-low", "submicro-w5-inner1-high",
-    "minute-w1-low", "minute-w1-high", "minute-w2-low", "minor-1-start-6899-recount", "micro-w1-low-6982-75-recount", "micro-w1-high-7340-50-recount", "micro-w2-low-7223-50-recount",
+    "minute-w1-low", "minute-w1-high", "minute-w2-low", "minor-1-start-6899-recount", "micro-w1-high-7340-50-recount", "micro-w2-low-7223-50-recount",
     "micro-w3-high-7438-25-recount", "micro-w4-low-7318-recount", "submicro-w2-low-7394-25-recount",
     "submicro-w2-a-low-7392-75", "submicro-w2-b-high-7422-50",
     // Owner recount 12/06 (21:01Z): Micro red ③-⑤ and Minute (iii) / (iv) legs.
     "micro-w3-high-7428-25-red", "micro-w4-low-7380-50-red", "micro-w5-high-7437-red", "minute-w3-high-7437", "minute-w4-a-low-7315-50",
-    "minute-w4-b-high-7433-50", "minute-w4-c-low-7278-75"]); // no Sheet read given: every 12/01-12/06 change is proposed
+    "minute-w4-b-high-7433-50", "minute-w4-c-low-7278-75",
+    // Owner point corrections 12/06 15:39 AZ.
+    "minute-w1-low-6899-1400", "minute-w2-low-6983-75", "micro-w1-low-6983-75", "minute-w3-high-7437-25", "micro-w5-high-7437-25"]); // no Sheet read given: every 12/01-12/06 change is proposed
   assert.deepEqual(parsed.skipped, []);
   // Same point as an earlier row (date/time/price): a new status -> its own row, reported for review; the same status (both
   // SUPERSEDED after the 12/03 degree recount) -> review only, no duplicate row.
   assert.deepEqual(parsed.mismatches.map(m => [m.anchorId, m.kind, m.sheetStatus, m.fileStatus, m.action]),
     [["submicro-w2-low", "WAVE_LABEL_DIFFERS", "SUPERSEDED", "SUPERSEDED", "REVIEW_ONLY_NO_ROW"],
      ["micro-w2-low-6982-75", "WAVE_LABEL_DIFFERS", "SUPERSEDED", "SUPERSEDED", "REVIEW_ONLY_NO_ROW"],
-     ["micro-w1-low-6982-75-recount", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"],
+     ["micro-w1-low-6982-75-recount", "WAVE_LABEL_DIFFERS", "SUPERSEDED", "SUPERSEDED", "REVIEW_ONLY_NO_ROW"],
      ["micro-w1-high-7340-50-recount", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"],
      ["micro-w2-low-7223-50-recount", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"],
      // 12/06: the retired Submicro (1) points match earlier SUPERSEDED rows with the same status -> review only.

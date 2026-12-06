@@ -84,7 +84,7 @@ When a wave Fib level sits within 3.00 points of an active Engine 26 zone midlin
 
 ## 8. Current count (Dec 6, 2026 — owner recount, 13:26 / 14:01 AZ)
 
-On the cards from 2026-12-06T21:01Z; earlier views unchanged. Master Sheet: Minute History rows 19-23, Micro History rows 33-38. All CANDIDATE unless stated.
+On the cards from 2026-12-06T21:01Z; earlier views unchanged. **Owner corrections 15:39 AZ (cards from 22:39Z; Minute History rows 25-27): (0) 6899 @ 11/20 14:00; (ii) 6983.75 @ 11/25 07:00 (= Micro ① start); (iii) = Micro ⑤ 7437.25 @ 12/02 10:00 → (iii) 453.50; (iv) table 0.236 7330.25 (touched) / 0.382 7264.00 / 0.5 7210.50 / 0.618 7157.00 / 0.786 7080.75 (below the C low: count dead); A 121.75; C targets 7311.75 / 7278.75 (C confirms 1.272 × A at the C low) / 7236.50 / 7190.00 (last two not valid); (v) 7535.25 / 7611.50 / 7694.00; bear-case line 6983.75. The numbers in the table below are the 21:01Z values.** Master Sheet: Minute History rows 19-23, Micro History rows 33-38. All CANDIDATE unless stated.
 
 | Degree | Count | Key levels |
 |---|---|---|

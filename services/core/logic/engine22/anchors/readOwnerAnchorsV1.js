@@ -129,6 +129,9 @@ export const W2_ABC_UTC = "2026-12-03T23:19:00Z";
 //   count ③ 7428.25 / ④ 7380.50 / ⑤ 7437 = Minute (iii) end; Minute (iv) flat A 7315.50, B 7433.50, C 7278.75 (end CANDIDATE).
 //   The black Micro ③ 7438.25 / ④ 7318 and the Submicro (1) 7318 -> 7432 / (2) ABC count end here.
 export const RECOUNT_1206_UTC = "2026-12-06T21:01:00Z";
+// - 12/06 22:39Z (owner 15:39 AZ): Minute (0) 6899 @ 11/20 14:00; (ii) 6983.75 @ 11/25 07:00 (= Micro ① start); (iii) = Micro ⑤
+//   7437.25 @ 12/02 10:00.
+export const POINTS_1206_UTC = "2026-12-06T22:39:00Z";
 const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
   {sourceContract: "ESZ6", cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
@@ -159,7 +162,7 @@ const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "submicro.w5.inner1.high", price: 7432, dateAz: "2026-12-03", timeAz: "11:00", decisionDate: "2026-12-03",
     sourceId: "OWNER_20261203_SUBMICRO_W5_INNER1_HIGH_7432", publishFromUtc: "2026-12-03T19:21:00Z", supersededFromUtc: RECOUNT_UTC},
   // - 12/03 22:44Z: owner degree recount (Micro ①-④, Submicro (1)-(2) inside Micro ⑤, Minute (i)-(ii), Minor 1 start).
-  {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", cardNote: "MINUTE (ii) LOW", sourceId: "OWNER_20261203_RECOUNT_MICRO_1_6982_75_TO_7340_50", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", cardNote: "MINUTE (ii) LOW", sourceId: "OWNER_20261203_RECOUNT_MICRO_1_6982_75_TO_7340_50", publishFromUtc: RECOUNT_UTC, supersededFromUtc: POINTS_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "micro.w1.high", price: 7340.5, dateAz: "2026-11-27", timeAz: "01:50", sourceId: "OWNER_20261203_RECOUNT_MICRO_1_6982_75_TO_7340_50", publishFromUtc: RECOUNT_UTC},
   {sourceContract: "ESZ6", cardRole: "micro.w2.low", price: 7223.5, dateAz: "2026-11-27", timeAz: "08:00", earlyWarningPrice: null, decisionDate: "2026-12-03",
     parentDegree: "minute", parentWave: "W3", parentLabel: "Minute (iii)", parentConfirmed: true, parentFromUtc: RECOUNT_UTC, sourceId: "OWNER_20261203_RECOUNT_MICRO_2_7223_50", publishFromUtc: RECOUNT_UTC},
@@ -174,21 +177,27 @@ const FALLBACK_ANCHORS = Object.freeze([
     parentDegree: "micro", parentWave: "W5", parentLabel: "Micro ⑤", parentConfirmed: true, parentFromUtc: W2_ABC_UTC, sourceId: "OWNER_20261203_SUBMICRO_2_A_LOW_7392_75", publishFromUtc: W2_ABC_UTC, supersededFromUtc: RECOUNT_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.w2.b.high", price: 7422.5, dateAz: "2026-12-03", timeAz: "14:00", decisionDate: "2026-12-03", correctionType: "ZIGZAG",
     sourceId: "OWNER_20261203_SUBMICRO_2_B_HIGH_7422_50", publishFromUtc: W2_ABC_UTC, supersededFromUtc: RECOUNT_1206_UTC},
-  {sourceContract: "ESZ6", cardRole: "minute.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: null, decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINUTE_I_6899_TO_7314_25", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "minute.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: null, decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINUTE_I_6899_TO_7314_25", publishFromUtc: RECOUNT_UTC, supersededFromUtc: POINTS_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w1.high", price: 7314.25, dateAz: "2026-11-23", timeAz: "08:30", decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINUTE_I_6899_TO_7314_25", publishFromUtc: RECOUNT_UTC},
-  {sourceContract: "ESZ6", cardRole: "minute.w2.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINUTE_II_6982_75", publishFromUtc: RECOUNT_UTC},
+  {sourceContract: "ESZ6", cardRole: "minute.w2.low", price: 6982.75, dateAz: "2026-11-25", timeAz: "07:30", decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINUTE_II_6982_75", publishFromUtc: RECOUNT_UTC, supersededFromUtc: POINTS_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "minor.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: null, decisionDate: "2026-12-03", sourceId: "OWNER_20261203_RECOUNT_MINOR_1_START_6899", publishFromUtc: RECOUNT_UTC},
   // - 12/06 21:01Z: Micro red count (③ 7428.25, ④ 7380.50, ⑤ 7437) and Minute (iii) 7437 / (iv) flat A / B / C (CANDIDATE).
   {sourceContract: "ESZ6", cardRole: "micro.w3.high", price: 7428.25, dateAz: "2026-12-01", timeAz: "13:45", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MICRO_RED_3_7428_25", publishFromUtc: RECOUNT_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "micro.w4.low", price: 7380.5, dateAz: "2026-12-02", timeAz: "00:10", decisionDate: "2026-12-06", ownerPointOnly: true, sourceId: "OWNER_20261206_MICRO_RED_4_7380_50", publishFromUtc: RECOUNT_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "micro.w5.high", price: 7437, dateAz: "2026-12-02", timeAz: "06:30", decisionDate: "2026-12-06", timePending: true, ownerAlternateTimeAz: "10:30",
-    feedValue: {price: 7438.25, timeAz: "06:30", kind: "10m high"}, sourceId: "OWNER_20261206_MICRO_RED_5_7437_MINUTE_III_END", publishFromUtc: RECOUNT_1206_UTC},
+    feedValue: {price: 7438.25, timeAz: "06:30", kind: "10m high"}, sourceId: "OWNER_20261206_MICRO_RED_5_7437_MINUTE_III_END", publishFromUtc: RECOUNT_1206_UTC, supersededFromUtc: POINTS_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w3.high", price: 7437, dateAz: "2026-12-02", timeAz: "06:30", decisionDate: "2026-12-06", timePending: true, ownerAlternateTimeAz: "10:30", waveEndStatus: "CANDIDATE",
-    feedValue: {price: 7438.25, timeAz: "06:30", kind: "10m high"}, sourceId: "OWNER_20261206_MINUTE_III_HIGH_7437", publishFromUtc: RECOUNT_1206_UTC},
+    feedValue: {price: 7438.25, timeAz: "06:30", kind: "10m high"}, sourceId: "OWNER_20261206_MINUTE_III_HIGH_7437", publishFromUtc: RECOUNT_1206_UTC, supersededFromUtc: POINTS_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w4.a.low", price: 7315.5, dateAz: "2026-12-03", timeAz: "05:30", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MINUTE_IV_A_LOW_7315_50", publishFromUtc: RECOUNT_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w4.b.high", price: 7433.5, dateAz: "2026-12-03", timeAz: "10:30", decisionDate: "2026-12-06", correctionType: "FLAT", sourceId: "OWNER_20261206_MINUTE_IV_B_HIGH_7433_50", publishFromUtc: RECOUNT_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w4.c.low", price: 7278.75, dateAz: "2026-12-04", timeAz: "13:00", decisionDate: "2026-12-06", waveEndStatus: "CANDIDATE", overlapAccepted: true,
     feedValue: {price: 7278.25, timeAz: "13:20", kind: "10m low"}, sourceId: "OWNER_20261206_MINUTE_IV_C_LOW_7278_75_END_CANDIDATE", publishFromUtc: RECOUNT_1206_UTC},
+  // - 12/06 22:39Z: owner point corrections (15:39 AZ).
+  {sourceContract: "ESZ6", cardRole: "minute.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: "14:00", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MINUTE_0_6899_1400", publishFromUtc: POINTS_1206_UTC},
+  {sourceContract: "ESZ6", cardRole: "minute.w2.low", price: 6983.75, dateAz: "2026-11-25", timeAz: "07:00", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MINUTE_II_6983_75", publishFromUtc: POINTS_1206_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6983.75, dateAz: "2026-11-25", timeAz: "07:00", cardNote: "MINUTE (ii) LOW", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MICRO_1_START_6983_75", publishFromUtc: POINTS_1206_UTC},
+  {sourceContract: "ESZ6", cardRole: "minute.w3.high", price: 7437.25, dateAz: "2026-12-02", timeAz: "10:00", decisionDate: "2026-12-06", waveEndStatus: "CANDIDATE", sourceId: "OWNER_20261206_MINUTE_III_HIGH_7437_25", publishFromUtc: POINTS_1206_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w5.high", price: 7437.25, dateAz: "2026-12-02", timeAz: "10:00", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MICRO_5_7437_25", publishFromUtc: POINTS_1206_UTC},
 ]);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

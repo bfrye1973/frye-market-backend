@@ -640,3 +640,4 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-06 (later) — Engine 22 Recorder: Minute (iv) floor fix (owner 15:19 AZ)
 - W4 hard limit = W1 top (6982.75 was wrong). From 22:19Z: floor / kill = C low 7278.75 (count dead below, owner recounts); (iv) rows below the C low and Submicro 1.618 / 2.0 shown as not live. Engine 3/4 shared reader now invalidates on a 10m close below 7278.75; no next level below it. Engine 3/4/6 code unchanged.
 - Waits on: Sentinel + owner merge of the backend / frontend pair.
+- Same PR: owner 15:39 AZ point corrections (from 22:39Z) and the owner's chart request (Minute (0)-(iv) labels, (iv) A/B/C as Minute, retired 7671 hidden). Chart needs the owner's preview OK before merge.

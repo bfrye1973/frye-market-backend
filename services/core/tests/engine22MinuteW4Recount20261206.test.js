@@ -67,7 +67,7 @@ test("anchor file: 12/06 slices from 21:01Z; earlier windows identical to the pr
   for (const id of ["micro-w3-high-7438-25-recount", "micro-w4-low-7318-recount", "submicro-w1-low-7318-recount", "submicro-w1-high-7432-recount", "submicro-w2-a-low-7392-75", "submicro-w2-b-high-7422-50"])
     assert.deepEqual([byId[id].status, byId[id].supersededFromUtc], ["SUPERSEDED", RECOUNT_1206_UTC], id);
   assert.deepEqual(fileDoc.retiredRoles.map(r => [r.roles, r.fromUtc]), [[["submicro.w1.low", "submicro.w1.high"], RECOUNT_1206_UTC]]);
-  for (const a of fileDoc.anchors.filter(x => x.publishFromUtc === RECOUNT_1206_UTC))
+  for (const a of fileDoc.anchors.filter(x => x.publishFromUtc === RECOUNT_1206_UTC && x.supersededFromUtc === undefined))
     assert.deepEqual([a.status, a.decisionDate, a.sourceContract, a.basis, a.loggedInSheet.length > 0], ["OWNER_APPROVED", "2026-12-06", "ESZ6", "UNVERIFIED", true], a.id);
   // Fallback: same points at every time (structural references carry no date in the fallback).
   const noRefs = c => { const {"primary.structuralReference": p, "intermediate.structuralReference": i, ...rest} = pt(c); return rest; };
@@ -236,18 +236,21 @@ test("Sheet: owner rows already logged (Minute 19-23, Micro 33-37) are not appen
     ["2026-12-06 OWNER DECISION (RED = ACTUAL)", "Micro ④ low", "2026-12-02", "0:10", "7380.5", "UNVERIFIED / OWNER_APPROVED · no overlap"],
     ["2026-12-06 OWNER DECISION (RED = ACTUAL)", "Micro ⑤ high = Minute (iii) end", "2026-12-02", "6:30", "7437", "UNVERIFIED / OWNER_APPROVED · owner value 7437"],
     ["2026-12-06 SUPERSEDED (BLACK = WHAT WE THOUGHT)", "Black Micro count rows 30-33", "2026-12-03", "—", "—", "SUPERSEDED · black ③ / ④ / ⑤"]];
-  const ids = fileDoc.anchors.filter(a => a.publishFromUtc === RECOUNT_1206_UTC || a.supersededFromUtc === RECOUNT_1206_UTC).filter(a => a.degree !== "submicro");
+  // The 21:01Z change only (the 22:39Z owner point corrections are logged in Minute History rows 25-27).
+  const ids = fileDoc.anchors.filter(a => (a.publishFromUtc === RECOUNT_1206_UTC && a.supersededFromUtc === undefined) || a.supersededFromUtc === RECOUNT_1206_UTC)
+    .filter(a => a.degree !== "submicro");
   const plan = planSheetSync(ids, {existingRowsByTab: {"Minute History": minute, "Micro History": micro}});
   // Micro row 38 records the black count in words (no "supersedes row N" on an OWNER_APPROVED row), so the two SUPERSEDED status
   // rows are appended (append-only, never an edit).
   assert.deepEqual(plan.rows.map(r => [r.anchorId, r.tab, r.values[0]]), [
     ["micro-w3-high-7438-25-recount", "Micro History", "2026-12-03 OWNER DECISION (SUPERSEDED)"],
     ["micro-w4-low-7318-recount", "Micro History", "2026-12-03 OWNER DECISION (SUPERSEDED)"]]);
-  assert.deepEqual(plan.skipped.map(s => s.sheetRow).sort((x, y) => x - y), [19, 20, 21, 22, 35, 36, 37]);
+  assert.deepEqual(plan.skipped.map(s => s.sheetRow).sort((x, y) => x - y), [20, 21, 22, 35, 36]);
 });
 
 // ---- Owner correction 2026-12-06 15:19 AZ (from 22:19Z): a wave 4's hard limit is the wave 1 top, not the wave 3 start ----
-const FIX = ms("2026-12-06T22:19:00Z"), POST = ms("2026-12-06T23:00:00Z");
+// POST: after the floor fix, before the owner point corrections (22:39Z; see the last test).
+const FIX = ms("2026-12-06T22:19:00Z"), POST = ms("2026-12-06T22:30:00Z");
 test("floor fix: from 22:19Z the (iv) floor / kill = C low 7278.75 (count dead below); (i) top 7314.25 passed; no 6982.75 hard limit", () => {
   assert.equal(MINUTE_W4_FLOOR_FROM_UTC, "2026-12-06T22:19:00Z");
   const m = lower(POST).minute, s = lower(POST).submicro;
@@ -311,4 +314,40 @@ test("chart (owner 15:36 AZ, with the floor fix): Minute (0)-(iii) + (iv) A / B 
   const pre = buildEngine22WorkingWaveNodesV1({currentWavelength: cw(FIX - 60000)});
   assert.deepEqual(pre.degrees.minute.nodes.map(x => [x.label, x.price]), [["W1 ending high", 7671]]);
   assert.deepEqual(pre.degrees.submicro.nodes.map(x => x.price), [7315.5, 7433.5, 7278.75]);
+});
+
+// ---- Owner point corrections 2026-12-06 15:39 AZ (from 22:39Z; Minute History rows 25-27) ----
+test("owner corrections 22:39Z: (0) 6899 @ 14:00, (ii) 6983.75 @ 07:00, (iii) = ⑤ 7437.25 @ 10:00; every number rechecked", () => {
+  const T2 = ms("2026-12-06T22:39:00Z"), AT = ms("2026-12-06T23:00:00Z");
+  const c = LIVE.cardAnchorsAt(AT);
+  assert.deepEqual(["minute.w1.low", "minute.w2.low", "minute.w3.high", "micro.w5.high", "micro.w1.low"].map(r => [c[r].price, c[r].dateAz, c[r].timeAz]),
+    [[6899, "2026-11-20", "14:00"], [6983.75, "2026-11-25", "07:00"], [7437.25, "2026-12-02", "10:00"], [7437.25, "2026-12-02", "10:00"], [6983.75, "2026-11-25", "07:00"]]);
+  const noRefs = x => Object.fromEntries(Object.entries(x).filter(([r]) => !r.includes("structuralReference")).map(([r, a]) => [r, [a.price, a.dateAz, a.timeAz]]));
+  assert.deepEqual(noRefs(FALLBACK.cardAnchorsAt(AT)), noRefs(c));
+  assert.equal(LIVE.cardAnchorsAt(T2 - 1)["minute.w2.low"].price, 6982.75); // earlier window unchanged
+  const L = lower(AT), m = L.minute, s = L.submicro;
+  assert.equal(m.w3.length, 453.5);
+  const table = [[0.236, 7330.25], [0.382, 7264], [0.5, 7210.5], [0.618, 7157], [0.786, 7080.75]];
+  assert.deepEqual(m.levels.map(l => [l.ratio, l.price]), table);
+  for (const [r, p] of table) assert.equal(q(7437.25 - 453.5 * r), p, String(r));
+  assert.deepEqual(m.levels.map(l => l.status ?? "WATCH"), ["TOUCHED", "BELOW_FLOOR", "BELOW_FLOOR", "BELOW_FLOOR", "BELOW_FLOOR"]);
+  assert.deepEqual([m.abc.a.length, m.abc.b.percentOfA, m.abc.c.ratioOfA], [121.75, 97, 1.27]);
+  assert.deepEqual([m.hardLimit.price, m.w1TopLimit.price, m.killRule.price, m.killRule.alternate], [7278.75, 7314.25, 7278.75, "Count dead: owner to recount"]);
+  assert.deepEqual(m.next.levels.map(l => l.price), [7535.25, 7611.5, 7694]);
+  assert.deepEqual(m.next.levels.map(l => l.price), [q(7278.75 + 415.25 * 0.618), q(7278.75 + 538.25 * 0.618), q(7278.75 + 415.25)]);
+  assert.deepEqual(m.bearCase.levels.map(l => l.price), [7210.5, 6983.75]);
+  // Submicro C targets: B 7433.50 - A 121.75 x ratio; 1.272 = the C low exactly (C confirms); 1.618 / 2.0 below the floor.
+  assert.deepEqual(s.levels.map(l => [l.ratio, l.price, l.hitLabel ?? null]), [[1, 7311.75, null], [1.272, 7278.75, "C confirms (1.272 × A at 7278.75)"]]);
+  assert.deepEqual(s.belowFloorLevels.map(l => [l.ratio, l.price]), [[1.618, 7236.5], [2, 7190]]);
+  for (const l of [...s.levels, ...s.belowFloorLevels]) assert.equal(l.price, q(7433.5 - 121.75 * l.ratio));
+  assert.deepEqual(L.micro.waves.map(w => [w.mark, w.to.price, w.length]), [["①", 7340.5, 356.75], ["②", 7223.5, 117], ["③", 7428.25, 204.75], ["④", 7380.5, 47.75], ["⑤", 7437.25, 56.75]]);
+  // Engine 3/4 shared reader and the chart after the corrections.
+  const v = view(AT);
+  const rc = readSubmicroCard({engine22WaveStrategy: {currentWavelength: v}, now: AT, bars10m: [], r6: true});
+  assert.deepEqual([rc.invalidation.price, rc.nextLevel, rc.levels.map(l => [l.price, l.touched])], [7278.75, null, [[7311.75, true], [7278.75, true]]]);
+  const n = buildEngine22WorkingWaveNodesV1({currentWavelength: {symbol: "ES", degrees: {}, ...v}});
+  assert.deepEqual(n.degrees.minute.nodes.map(x => [x.label, x.price, x.ownerArizonaTime]), [
+    ["(0)", 6899, "2026-11-20 14:00 AZ"], ["(i)", 7314.25, "2026-11-23 08:30 AZ"], ["(ii)", 6983.75, "2026-11-25 07:00 AZ"], ["(iii)", 7437.25, "2026-12-02 10:00 AZ"],
+    ["(iv) A", 7315.5, "2026-12-03 05:30 AZ"], ["(iv) B", 7433.5, "2026-12-03 10:30 AZ"], ["(iv) C = (iv) end (CANDIDATE)", 7278.75, "2026-12-04 13:00 AZ"]]);
+  assert.deepEqual(n.degrees.micro.nodes.map(x => x.price), [6983.75, 7340.5, 7223.5, 7428.25, 7380.5, 7437.25]);
 });

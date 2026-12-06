@@ -828,7 +828,8 @@ export function buildMinuteW4Recount1206V1({ card = {}, t = null } = {}) {
         visibleFromUtc: RECOUNT_1206_UTC, touchedAt: cBar },
       ...(reached ? { status: "TOUCHED", touchedAt: cBar, touchedAtUtc: cBar, touchEvidenceType: "OWNER_C_LOW", touchEvidence: { verified: false, source: "OWNER_MINUTE_IV_C_LOW",
         label: `owner C low ${f2(c)} (${card["minute.w4.c.low"].dateAz} ${card["minute.w4.c.low"].timeAz} AZ)` } } : {}),
-      ...(reached && Math.abs(l.price - c) <= 0.25 + 1e-9 ? { hit: true, hitLabel: `HIT: C low ${f2(c)}` } : {}) };
+      ...(reached && Math.abs(l.price - c) <= 0.25 + 1e-9 ? { hit: true, hitLabel: l.price === c
+        ? `C confirms (${Number.isInteger(l.ratio) ? l.ratio.toFixed(1) : String(l.ratio)} × A at ${f2(c)})` : `HIT: C low ${f2(c)}` } : {}) };
   });
   const retraceRaw = retraceStandardLevelsV1({ impulseStart: ii, impulseEnd: iii, cTargets, levelType: "W4_RETRACEMENT_OF_W3" });
   if (!retraceRaw) return null;
@@ -953,8 +954,9 @@ export function withMinuteW4FloorV1(cards, { w1High, cLow, ii }) {
     label: `Floor / kill ${f2(cLow)} (C low): a 10m close below = count dead, owner recounts (${mk[0]} top ${f2(w1High)} already passed)` };
   const killRule = { timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(cLow)}`, price: cLow, armedFromUtc: R,
     alternate: "Count dead: owner to recount", alternateType: "COUNT_DEAD", wiredToTransitionEngine: false };
-  const bearCase = { label: `Bear case only (if the count dies): ${f2(7210)} / ${f2(ii)} would confirm a bear count; not wave levels`,
-    levels: [{ price: 7210, label: `${mk[3]} 0.500` }, { price: ii, label: `${mk[2]} start` }], notWaveLevels: true };
+  const half = cards.minute.levels.find(l => l.ratio === 0.5)?.price ?? null;
+  const bearCase = { label: `Bear case only (if the count dies): ${half === null ? "" : `${f2(half)} / `}${f2(ii)} would confirm a bear count; not wave levels`,
+    levels: [...(half === null ? [] : [{ price: half, label: `${mk[3]} 0.500` }]), { price: ii, label: `${mk[2]} start` }], notWaveLevels: true };
   const dead = (l, label) => ({ ...l, status: "BELOW_FLOOR", belowFloor: true, live: false, floorLabel: label });
   const m = cards.minute, sb = cards.submicro;
   const minute = { ...m,
