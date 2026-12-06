@@ -1,0 +1,197 @@
+// Ironbeam mirror (#629): entry after a PAPER fill, stops follow PAPER (only tighter),
+// reconciliation, kill switch. Local stub of the documented Ironbeam v2 API; no network,
+// no credentials, no market data.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { mirrorPaperEntry, syncIronbeamMirrors, readMirrorState } from "../logic/trading/ironbeam/ironbeamMirror.js";
+
+async function ironbeamStub() {
+  const calls = [];
+  const orders = [];
+  const positions = [];
+  let n = 0;
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const b = body ? JSON.parse(body) : null;
+      calls.push({ method: req.method, url: req.url, body: b });
+      const send = (code, data) => { res.statusCode = code; res.setHeader("content-type", "application/json"); res.end(JSON.stringify(data)); };
+      let m;
+      if (req.url === "/v2/auth") return send(200, { token: "T" });
+      if ((m = req.url.match(/\/order\/[^/]+\/place$/))) {
+        if (stubState.failPlaceAfter !== null && n >= stubState.failPlaceAfter) return send(400, { error: "rejected" });
+        const id = "O" + ++n;
+        if (b.stopLoss !== undefined) {
+          const sl = { orderId: id + "-SL", parentOrderId: id, orderType: "3", stopPrice: b.stopLoss, quantity: b.quantity, status: "NEW" };
+          const tp = { orderId: id + "-TP", parentOrderId: id, orderType: "2", limitPrice: b.takeProfit, quantity: b.quantity, status: "NEW" };
+          orders.push({ orderId: id, orderType: "1", status: "FILLED" }, sl, tp);
+          const p = positions.find((x) => x.exchSym === b.exchSym);
+          if (p) p.quantity += b.quantity; else positions.push({ exchSym: b.exchSym, quantity: b.quantity, side: b.side === "BUY" ? "LONG" : "SHORT" });
+        } else {
+          orders.push({ orderId: id, orderType: "1", status: "FILLED", flatten: true, side: b.side, quantity: b.quantity });
+          const p = positions.find((x) => x.exchSym === b.exchSym);
+          if (p) p.quantity -= b.quantity;
+        }
+        return send(200, { orderId: id, strategyId: n, status: "OK" });
+      }
+      if ((m = req.url.match(/\/order\/[^/]+\/update\/(.+)$/))) {
+        const o = orders.find((x) => x.orderId === decodeURIComponent(m[1]));
+        if (o && !stubState.ignoreUpdates) o.stopPrice = b.stopPrice;
+        return send(200, { orders: [o] });
+      }
+      if ((m = req.url.match(/\/order\/[^/]+\/cancel\/(.+)$/))) {
+        const o = orders.find((x) => x.orderId === decodeURIComponent(m[1]));
+        if (o) o.status = "CANCELLED";
+        return send(200, {});
+      }
+      if (req.url.match(/\/order\/[^/]+\/ANY$/)) return send(200, { orders });
+      if (req.url.match(/\/positions$/)) return send(200, { positions: positions.filter((p) => p.quantity > 0) });
+      return send(404, {});
+    });
+  });
+  const stubState = { failPlaceAfter: null, ignoreUpdates: false };
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  return { calls, orders, positions, server, stubState, base: `http://127.0.0.1:${server.address().port}/v2` };
+}
+
+function setup(base, extra = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e8-ib-mirror-"));
+  const env = {
+    ENGINE8_PAPER_DATA_DIR: dir, IRONBEAM_DEMO_ORDERS_ENABLED: "1", IRONBEAM_DEMO_USERNAME: "DEMO123",
+    IRONBEAM_DEMO_PASSWORD: "pw", IRONBEAM_DEMO_API_KEY: "k", IRONBEAM_DEMO_BASE_URL_OVERRIDE: base, ...extra,
+  };
+  const alerts = [];
+  const send = async (m) => { alerts.push(m); return { ok: true }; };
+  return { dir, env, alerts, send };
+}
+const NOW = Date.parse("2026-12-07T15:00:00Z");
+const entry = (over = {}) => ({ paperKey: "K1", direction: "LONG", contract: "ESZ6", stop: 7306.75, p1: 7411, p2: 7424.5, paperFilledAt: new Date(NOW - 20000).toISOString(), nowMs: NOW, ...over });
+
+test("off by default: no account switch on -> nothing sent, nothing written", async () => {
+  const s = await ironbeamStub();
+  const { dir, alerts, send } = setup(s.base);
+  try {
+    const env = { ENGINE8_PAPER_DATA_DIR: dir, IRONBEAM_DEMO_USERNAME: "x", IRONBEAM_DEMO_PASSWORD: "y", IRONBEAM_DEMO_API_KEY: "z",
+      IRONBEAM_LIVE_ORDERS_ENABLED: "1", LIVE_TRADING_ENABLED: "1", IRONBEAM_DEMO_BASE_URL_OVERRIDE: s.base };
+    assert.deepEqual(await mirrorPaperEntry({ ...entry(), env, send }), []);
+    assert.deepEqual(await syncIronbeamMirrors({ env, send }), []);
+    assert.equal(s.calls.length, 0);
+    assert.equal(alerts.length, 0);
+  } finally { s.server.close(); }
+});
+
+test("entry: 2 x 1-contract MARKET brackets on DEMO (P1 / P2, same stop); never twice; one trade at a time; never late", async () => {
+  const s = await ironbeamStub();
+  const { env, alerts, send } = setup(s.base);
+  try {
+    const r = await mirrorPaperEntry({ ...entry(), env, send });
+    assert.deepEqual(r.map((x) => [x.account, x.status]), [["DEMO", "OPEN"]]);
+    const places = s.calls.filter((c) => c.url.endsWith("/place"));
+    assert.equal(places.length, 2);
+    assert.deepEqual(places.map((p) => [p.body.side, p.body.quantity, p.body.stopLoss, p.body.takeProfit, p.body.exchSym]),
+      [["BUY", 1, 7306.75, 7411, "XCME:MES.Z26"], ["BUY", 1, 7306.75, 7424.5, "XCME:MES.Z26"]]);
+    assert.match(alerts.at(-1).title, /DEMO: LONG 2 MES entered/);
+    assert.equal(alerts.at(-1).priority, 1);
+    assert.equal(readMirrorState(env, "DEMO").trades.K1.status, "OPEN");
+    // same PAPER fill again -> no second entry
+    assert.equal((await mirrorPaperEntry({ ...entry(), env, send }))[0].skipped, "ALREADY_MIRRORED");
+    // another PAPER trade while one is open -> not mirrored, alerted
+    assert.equal((await mirrorPaperEntry({ ...entry({ paperKey: "K2" }), env, send }))[0].skipped, "POSITION_ALREADY_OPEN");
+    // a fill older than 2 minutes is never chased
+    const late = setup(s.base);
+    assert.equal((await mirrorPaperEntry({ ...entry({ paperFilledAt: new Date(NOW - 180000).toISOString() }), env: late.env, send: late.send }))[0].skipped, "PAPER_FILL_TOO_OLD");
+    assert.equal(s.calls.filter((c) => c.url.endsWith("/place")).length, 2, "still only the first two orders");
+  } finally { s.server.close(); }
+});
+
+test("partial entry: bracket B rejected -> PARTIAL, alert, contract 1 keeps its own stop", async () => {
+  const s = await ironbeamStub();
+  s.stubState.failPlaceAfter = 1;
+  const { env, alerts, send } = setup(s.base);
+  try {
+    const r = await mirrorPaperEntry({ ...entry(), env, send });
+    assert.equal(r[0].status, "PARTIAL");
+    assert.match(alerts.at(-1).title, /only 1 of 2/);
+  } finally { s.server.close(); }
+});
+
+test("stops follow PAPER: only tighter, confirmed by read-back; a failed move keeps the old stop and alerts", async () => {
+  const s = await ironbeamStub();
+  const { env, alerts, send } = setup(s.base);
+  try {
+    await mirrorPaperEntry({ ...entry(), env, send });
+    // halfway to P1 -> PAPER stop = breakeven 7344.75
+    await syncIronbeamMirrors({ paperStops: { K1: { stop: 7344.75, paperStatus: "OPEN" } }, env, send });
+    assert.deepEqual(s.orders.filter((o) => o.orderType === "3").map((o) => o.stopPrice), [7344.75, 7344.75]);
+    assert.match(alerts.at(-1).title, /stop moved to 7344.75/);
+    // a looser PAPER stop is never applied
+    const before = s.calls.length;
+    await syncIronbeamMirrors({ paperStops: { K1: { stop: 7330, paperStatus: "OPEN" } }, env, send });
+    assert.equal(s.calls.filter((c, i) => i >= before && c.url.includes("/update/")).length, 0);
+    // Ironbeam does not apply the update -> not confirmed: alert, recorded stop unchanged
+    s.stubState.ignoreUpdates = true;
+    await syncIronbeamMirrors({ paperStops: { K1: { stop: 7370.25, paperStatus: "OPEN" } }, env, send });
+    assert.match(alerts.at(-1).title, /STOP MOVE FAILED/);
+    assert.equal(readMirrorState(env, "DEMO").trades.K1.currentStop, 7344.75);
+    // next cycle it works -> profit lock applied
+    s.stubState.ignoreUpdates = false;
+    await syncIronbeamMirrors({ paperStops: { K1: { stop: 7370.25, paperStatus: "OPEN" } }, env, send });
+    assert.equal(readMirrorState(env, "DEMO").trades.K1.currentStop, 7370.25);
+  } finally { s.server.close(); }
+});
+
+test("reconcile: position without a working stop -> ATTENTION alert; flat with no stops -> CLOSED", async () => {
+  const s = await ironbeamStub();
+  const { env, alerts, send } = setup(s.base);
+  try {
+    await mirrorPaperEntry({ ...entry(), env, send });
+    for (const o of s.orders) if (o.orderType === "3") o.status = "CANCELLED";
+    await syncIronbeamMirrors({ paperStops: {}, env, send });
+    assert.match(alerts.at(-1).title, /POSITION WITHOUT STOP/);
+    assert.equal(readMirrorState(env, "DEMO").trades.K1.status, "ATTENTION");
+    // position later flat (closed at Ironbeam) -> CLOSED
+    s.positions[0].quantity = 0;
+    await syncIronbeamMirrors({ paperStops: {}, env, send });
+    assert.equal(readMirrorState(env, "DEMO").trades.K1.status, "CLOSED");
+  } finally { s.server.close(); }
+});
+
+test("interrupted entry (PLACING) is never retried; it is flagged for the owner", async () => {
+  const s = await ironbeamStub();
+  const { env, alerts, send } = setup(s.base);
+  try {
+    fs.mkdirSync(path.join(env.ENGINE8_PAPER_DATA_DIR, "ironbeam"), { recursive: true });
+    fs.writeFileSync(path.join(env.ENGINE8_PAPER_DATA_DIR, "ironbeam", "demo-mirror.json"),
+      JSON.stringify({ trades: { K9: { status: "PLACING", direction: "LONG", stop: 7300 } } }));
+    await syncIronbeamMirrors({ paperStops: {}, env, send });
+    assert.equal(readMirrorState(env, "DEMO").trades.K9.status, "ATTENTION");
+    assert.match(alerts.at(-1).title, /entry state unknown/);
+    assert.equal(s.calls.filter((c) => c.url.endsWith("/place")).length, 0);
+    assert.equal((await mirrorPaperEntry({ ...entry({ paperKey: "K10" }), env, send }))[0].skipped, "POSITION_ALREADY_OPEN");
+  } finally { s.server.close(); }
+});
+
+test("kill switch: cancels working orders, flattens, blocks new entries; quiet once flat", async () => {
+  const s = await ironbeamStub();
+  const { env, alerts, send } = setup(s.base);
+  try {
+    await mirrorPaperEntry({ ...entry(), env, send });
+    const killEnv = { ...env, IRONBEAM_KILL_SWITCH: "1" };
+    const r = await syncIronbeamMirrors({ paperStops: {}, env: killEnv, send });
+    assert.equal(r[0].status, "KILL_SWITCH");
+    assert.equal(r[0].flattened, 1);
+    assert.ok(s.orders.filter((o) => o.orderType !== "1").every((o) => o.status === "CANCELLED"));
+    const flatten = s.calls.filter((c) => c.url.endsWith("/place") && c.body.stopLoss === undefined);
+    assert.deepEqual(flatten.map((c) => [c.body.side, c.body.quantity]), [["SELL", 2]]);
+    assert.match(alerts.at(-1).title, /KILL SWITCH/);
+    assert.equal((await mirrorPaperEntry({ ...entry({ paperKey: "K3" }), env: killEnv, send }))[0].skipped, "KILL_SWITCH");
+    const n = alerts.length;
+    await syncIronbeamMirrors({ paperStops: {}, env: killEnv, send });
+    assert.equal(alerts.length, n, "no repeated alert once everything is flat");
+  } finally { s.server.close(); }
+});

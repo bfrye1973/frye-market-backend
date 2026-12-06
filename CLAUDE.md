@@ -17,6 +17,7 @@ Automated ES trading research platform (backend: this repo; frontend: bfrye1973/
 
 ## Guardrails (never break)
 - Engines are **independent and confirmation-only**. They never tell the owner to buy or sell. No order plant, no order routing, no trading authority.
+  - **One owner-approved exception (Dec 5 2026, #629):** Engine 8 may place and manage Strategy 1 orders at **Ironbeam** (MES, max 2 contracts, one trade at a time), only to mirror a Strategy 1 PAPER entry that actually filled, using the PAPER stop/target rules. DEMO by default; LIVE only with `IRONBEAM_LIVE_ORDERS_ENABLED=1` and `IRONBEAM_LIVE_CONFIRMED=YES`. Kill switch `IRONBEAM_KILL_SWITCH=1`. No other engine, broker or path may route orders.
 - **No credentials, usernames, API keys or secrets on GitHub** (code, docs, PRs, logs). Secrets live only in protected Render env vars.
 - **No raw licensed market data in the repo.** Tests use synthetic fixtures.
 - **Rithmic:** after every run set `RITHMIC_PAPER_CONNECT_ENABLED=NO` and `RITHMIC_PAPER_HISTORY_ENABLED=NO`. R Trader Pro must be closed for API sessions (market-data session limit is 1). Read-only plants only.

@@ -31,6 +31,7 @@ import {
   preTarget1Stop,
   lockedStopLabels,
 } from "../logic/engine9/profitLock.js";
+import { syncIronbeamMirrors } from "../logic/trading/ironbeam/ironbeamMirror.js";
 import {
   halfwayBreakevenArmedAfterMs,
   armHalfwayBreakeven,
@@ -1531,6 +1532,9 @@ const openTrades =
     : [];
 
 if (openTrades.length === 0) {
+  // Ironbeam mirror (#629): still reconcile / kill-switch when PAPER is flat.
+  // Does nothing unless an Ironbeam account switch is on.
+  await syncIronbeamMirrors({ paperStops: {} }).catch(() => null);
   skip(
     "NO_OPEN_STRATEGY1_PAPER_TRADES"
   );
@@ -1550,6 +1554,20 @@ for (const trade of openTrades) {
     })
   );
 }
+
+// Ironbeam mirror (#629): the real/demo stops follow this cycle's PAPER stop, only tighter.
+const ironbeamPaperStops = {};
+for (const [index, result] of results.entries()) {
+  const key = openTrades[index]?.entry?.idempotencyKey;
+  if (key && num(result?.effectiveStop) !== null) {
+    ironbeamPaperStops[key] = {
+      stop: num(result.effectiveStop),
+      paperStatus: num(result?.remainingQty) === 0 ? "CLOSED" : "OPEN",
+    };
+  }
+}
+const ironbeam =
+  await syncIronbeamMirrors({ paperStops: ironbeamPaperStops }).catch(() => null);
 
 const hasError =
   results.some(
@@ -1574,6 +1592,7 @@ console.log(
       openTradeCount:
         openTrades.length,
       results,
+      ironbeam,
       safety: {
         paperOnly: true,
         liveExecutionAllowed:

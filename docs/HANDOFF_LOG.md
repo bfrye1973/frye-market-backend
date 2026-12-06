@@ -617,3 +617,10 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-05 — Engine 8 (Claude): halfway-to-P1 breakeven
 - Owner rule (Dec 5): before P1, once price has gone halfway from entry to P1, the stop on all open contracts moves to breakeven (next 1m bar on, never loosens, durable record, one priority-1 MOVE STOP alert). Case: Dec 4 02:02 LONG 7344.75, P1 7411, high 7395.75, stopped at 7306.75 on Dec 5 (−38 × 3). Off switch: ENGINE9_HALFWAY_BREAKEVEN_DISABLED=1. Sentinel PASS @eeba68a. Merged with owner OK together with #627 (MARKET entries).
+
+## 2026-12-05 (evening) — Engine 8 (Claude): Ironbeam REAL trading, steps 1–2 (#629, PR #630)
+- Owner decision: mirror every Strategy 1 PAPER trade at Ironbeam with 2 MES; run the Ironbeam DEMO account as realistic paper alongside; LIVE after demo passes; no daily loss limit. Schwab can't move futures stops via API; Ironbeam can.
+- Built: order client (auth, MARKET brackets, move stop with read-back, cancel, positions/fills, flatten) and mirror (entry after PAPER fill: two 1-contract brackets A→P1 / B→P2, same stop; stops follow the PAPER stop each lifecycle cycle, only tighter; reconciliation; kill switch). All off unless `IRONBEAM_DEMO_ORDERS_ENABLED=1` / live double switch.
+- CLAUDE.md guardrail amended for this one path (owner to approve in the PR).
+- Waiting on: Sentinel review; owner merge; owner turns on `IRONBEAM_DEMO_ORDERS_ENABLED=1` (demo creds already on backend-1); demo run on real PAPER signals; then live creds + live switches.
+- Not yet: recording Ironbeam fills in the Engine 10 Journal (REAL/DEMO) — next step.
