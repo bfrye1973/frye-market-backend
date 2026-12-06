@@ -224,19 +224,30 @@ export function remainingStop(trade, exitState) {
   return { price: officialStop, text: `stop ${fmtPrice(officialStop)} (original stop)` };
 }
 
+// Owner (Dec 6, 2026): the owner copies every trade by hand with 2 MES, so the "taken" text
+// shows HIS trade: 2 contracts, risk for 2, P1 for contract 1 and P2 for contract 2.
+// (PAPER itself trades 3; P3 is always the same price as P2, so it is not shown.)
+export function ownerContracts(env = process.env) {
+  const n = Number(env.WATCHDOG_OWNER_CONTRACTS);
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 2;
+}
+
 export function buildEntryAlert(trade) {
   const dir = direction(trade);
-  const qty = num(trade?.entry?.qty) ?? num(trade?.qty?.originalQty);
+  const qty = ownerContracts();
   const entryPrice = num(trade?.entry?.price);
   const stop = num(trade?.openingPlan?.officialStopPrice);
   const risk = entryPrice !== null && stop !== null ? round2(Math.abs(entryPrice - stop)) : null;
   const targets = targetList(trade);
-  const title = `PAPER TRADE TAKEN: ${dir} ${qty ?? "NA"} @ ${fmtPrice(entryPrice)}`;
+  const p1 = targets[0]?.price ?? null;
+  const p2 = targets[1]?.price ?? null;
+  const title = `TRADE TAKEN: ${dir} ${qty} MES @ ${fmtPrice(entryPrice)}`;
   const lines = [
-    "Strategy 1 PAPER entry filled",
-    `${dir} ${qty ?? "NA"} contracts @ ${fmtPrice(entryPrice)}`,
-    `Stop: ${fmtPrice(stop)}${risk !== null ? ` (risk ${risk.toFixed(2)} pts/contract, ${fmtUsd(-risk * MES_DOLLARS_PER_POINT * (qty || 0))} MES)` : ""}`,
-    `Targets: ${targets.length ? targets.map((t) => `${t.label} ${fmtPrice(t.price)}`).join(" | ") : "NA"}`,
+    `Your trade: ${dir} ${qty} MES now`,
+    `Entry: ${fmtPrice(entryPrice)}`,
+    `Stop: ${fmtPrice(stop)}${risk !== null ? ` (risk ${risk.toFixed(2)} pts = ${fmtUsd(-risk * MES_DOLLARS_PER_POINT * qty)} for ${qty} MES)` : ""}`,
+    `P1 (contract 1): ${fmtPrice(p1)}`,
+    `P2 (contract ${qty >= 2 ? 2 : 1}): ${fmtPrice(p2)}`,
     `Filled: ${fmtAz(trade?.entry?.time)}`,
   ];
   return { title, message: lines.join("\n") };
