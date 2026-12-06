@@ -9,6 +9,7 @@ import http from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { maybeAlertProfitLockMove, MIN_STEP_POINTS } from "../logic/engine9/profitLockMoveAlert.js";
+import { profitLockStop } from "../logic/engine9/profitLock.js";
 
 const coreDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -36,7 +37,12 @@ test("alerts only beyond breakeven, only every >= 2 pts tighter, durable per tra
     assert.equal(sent.at(-1).title, "MOVE STOP: SHORT ES to 7420.00");
     assert.equal(await maybeAlertProfitLockMove({ ...S, stop: 7440 }), null, "beyond entry the wrong way: no alert");
     assert.equal(sent.length, 3);
-    assert.equal(await maybeAlertProfitLockMove({ ...L, stop: 7400, send: () => { throw new Error("x"); } }).then((r) => r?.alerted), true, "send failure never throws");
+    // failed or hung sends never throw, never block > 3 s, and the level is retried next cycle
+    assert.equal((await maybeAlertProfitLockMove({ ...L, stop: 7400, send: () => { throw new Error("x"); } })).alerted, false);
+    const t0 = Date.now();
+    assert.equal((await maybeAlertProfitLockMove({ ...L, stop: 7400, send: () => new Promise(() => {}) })).alerted, false);
+    assert.ok(Date.now() - t0 < 3500, "hung send capped at 3 s");
+    assert.equal((await maybeAlertProfitLockMove({ ...L, stop: 7400 })).alerted, true, "retried after failures");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -89,6 +95,8 @@ test("lifecycle job after P1: profit lock tightens -> MOVE STOP alert line, no e
     assert.equal(alerts.length, 1, out + err);
     const a = JSON.parse(alerts[0]);
     assert.equal(a.tradeId, "TRD-PL");
-    assert.ok(a.stop > 7344.75, "stop beyond breakeven");
+    // the alert gives the stop PAPER uses on the NEXT bar: 50% of the best high incl. the last bar
+    const best = Math.max(...bars.filter((b) => b.time * 1000 >= ENTRY_MS).map((b) => b.high)) - 7344.75;
+    assert.equal(a.stop, profitLockStop({ direction: "LONG", entryPrice: 7344.75, bestFavorablePoints: best }));
   } finally { server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

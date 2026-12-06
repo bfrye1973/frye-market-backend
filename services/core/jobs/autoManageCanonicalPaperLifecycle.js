@@ -1465,6 +1465,19 @@ async function manageTrade({
     remainingQty:
       remaining,
     effectiveStop,
+    // The profit-lock stop PAPER will use on the NEXT bar (includes the last processed
+    // bar's extreme). Used only for the owner's MOVE STOP alert; trading is unchanged.
+    nextProfitLockStop:
+      lockArmed && remaining > 0 && previousBar
+        ? profitLockStop({
+            direction,
+            entryPrice,
+            bestFavorablePoints: Math.max(
+              bestFavorable,
+              favorablePoints({ direction, entryPrice, bar: previousBar })
+            ),
+          })
+        : null,
     actions,
   };
 }
@@ -1560,7 +1573,7 @@ for (const [index, result] of results.entries()) {
     tradeId: result?.tradeId ?? trade?.tradeId,
     direction: upper(trade?.direction ?? trade?.identity?.direction),
     entryPrice: num(trade?.entry?.price),
-    stop: num(result?.effectiveStop),
+    stop: num(result?.nextProfitLockStop),
     remainingQty: num(result?.remainingQty),
   });
 }

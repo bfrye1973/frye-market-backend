@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { sendPushover } from "../alerts/pushover.js";
+import { sendCapped } from "./profitLockMoveAlert.js";
 
 function stateFile(env = process.env) {
   const root = path.resolve(env.ENGINE8_PAPER_DATA_DIR || "/var/data/replay/engine8-paper");
@@ -47,11 +48,11 @@ export async function armHalfwayBreakeven({ tradeId, direction, entryPrice, targ
     fs.writeFileSync(tmp, JSON.stringify(all));
     fs.renameSync(tmp, file);
     console.log(JSON.stringify({ event: "ENGINE9_HALFWAY_BREAKEVEN_ARMED", tradeId, direction, entryPrice, target1Price }));
-    const r = await Promise.resolve(send({
+    const r = await sendCapped(() => send({
       title: `MOVE STOP: ${direction} ES to breakeven ${Number(entryPrice).toFixed(2)}`,
       message: `Price is halfway to P1 (${Number(target1Price).toFixed(2)}). PAPER stop on all contracts is now breakeven ${Number(entryPrice).toFixed(2)}. Move your real stops to your entry.`,
       priority: 1,
-    })).catch(() => ({ ok: false }));
+    }));
     if (r?.ok !== true) console.error(JSON.stringify({ event: "ENGINE9_HALFWAY_BREAKEVEN_ALERT_FAILED", tradeId }));
     return true;
   } catch {
