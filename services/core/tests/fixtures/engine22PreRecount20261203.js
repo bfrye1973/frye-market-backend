@@ -10,8 +10,30 @@ export const RECOUNT_DECISION_IDS = ["degree-ladder-and-chart-colours-20261203",
 export const W2_ABC_DECISION_IDS = ["submicro-2-zigzag-abc-c-down-20261203"];
 export const W2_ABC_RULE_IDS = ["submicro-w2-below-7318-20261203"];
 export const RECOUNT_SUPERSEDED_COUNT_ID = "submicro-w5-diagonal-and-micro-w3-from-6982-75";
-export function preRecountDoc(doc) {
+// Owner recount 2026-12-06 (21:01Z): Micro red count, Minute (iv), Submicro (1)/(2) retired. Tests of the earlier counts run on
+// the file as it stood before it (pre1206Doc); the 12/06 change is covered in engine22MinuteW4Recount20261206.test.js.
+export const RECOUNT_1206_UTC = "2026-12-06T21:01:00Z";
+export const RECOUNT_1206_DECISION_IDS = ["owner-recount-minute-iv-20261206", "submicro-card-minute-iv-c-targets-20261206"];
+export const RECOUNT_1206_SUPERSEDED_COUNT_ID = "micro-5-up-from-7318-and-submicro-1-2";
+// Sheet rows the 12/06 change added to loggedInSheet of earlier anchors (Micro History rows 33-34).
+const ROWS_1206 = new Set(["Micro History#33", "Micro History#34"]);
+export function pre1206Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
+  d.anchors = d.anchors.filter(a => a.publishFromUtc !== RECOUNT_1206_UTC).map(a => {
+    const out = {...a};
+    if (Array.isArray(out.loggedInSheet)) out.loggedInSheet = out.loggedInSheet.filter(x => !ROWS_1206.has(`${x.tab}#${x.row}`));
+    if (out.supersededFromUtc !== RECOUNT_1206_UTC) return out;
+    const {supersededFromUtc, supersededBy, ...rest} = out;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  delete d.retiredRoles;
+  d.policyDecisions = d.policyDecisions.filter(p => !RECOUNT_1206_DECISION_IDS.includes(p.id));
+  d.supersededCounts = d.supersededCounts.filter(c => c.id !== RECOUNT_1206_SUPERSEDED_COUNT_ID);
+  d.updatedAz = "2026-12-03";
+  return d;
+}
+export function preRecountDoc(doc) {
+  const d = pre1206Doc(doc);
   d.anchors = d.anchors.filter(a => !RECOUNT_DAY.includes(a.publishFromUtc)).map(a => {
     if (a.supersededFromUtc !== RECOUNT_UTC) return a;
     const {supersededFromUtc, supersededOn, supersededBy, supersededReason, ...rest} = a;
@@ -29,7 +51,7 @@ export function preRecountDoc(doc) {
 }
 // The file as it stood before the owner's 16:19 AZ update (23:19Z): the degree recount without the Submicro (2) ABC.
 export function preW2AbcDoc(doc) {
-  const d = JSON.parse(JSON.stringify(doc));
+  const d = pre1206Doc(doc);
   d.anchors = d.anchors.filter(a => a.publishFromUtc !== W2_ABC_UTC).map(a => {
     if (a.supersededFromUtc !== W2_ABC_UTC) return a;
     const {supersededFromUtc, supersededOn, supersededBy, supersededReason, ...rest} = a;
@@ -50,6 +72,13 @@ import path from "node:path";
 export function loadPreRecount(loadOwnerAnchors, liveFilePath) {
   const doc = preRecountDoc(JSON.parse(fs.readFileSync(liveFilePath, "utf8")));
   const filePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-pre-recount-")), "owner-anchors.pre-recount.json");
+  fs.writeFileSync(filePath, JSON.stringify(doc, null, 2) + "\n");
+  return {doc, anchors: loadOwnerAnchors({filePath}), filePath};
+}
+// Loads the file as it stood before the owner recount of 2026-12-06 (21:01Z): {doc, anchors, filePath}.
+export function loadPre1206(loadOwnerAnchors, liveFilePath) {
+  const doc = pre1206Doc(JSON.parse(fs.readFileSync(liveFilePath, "utf8")));
+  const filePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-pre-1206-")), "owner-anchors.pre-1206.json");
   fs.writeFileSync(filePath, JSON.stringify(doc, null, 2) + "\n");
   return {doc, anchors: loadOwnerAnchors({filePath}), filePath};
 }

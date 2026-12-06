@@ -9,6 +9,7 @@ import {readFileSync, writeFileSync, mkdtempSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {DEFAULT_OWNER_ANCHORS_FILE} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {pre1206Doc} from "./fixtures/engine22PreRecount20261203.js";
 import {
   buildAppendPlan, planDecisionAndRuleSync, decisionRows, ruleRows, rulePhase, decisionDegrees, decisionTimeAz,
   normalizeExistingRows, readExistingTabs, sheetRowStatus, decisionTabs, START_HERE_TAB, runCli, MASTER_SHEET_ID, DEFAULT_SHEET_LEDGER_FILE,
@@ -17,7 +18,9 @@ import {
 const read = p => JSON.parse(readFileSync(p, "utf8"));
 const SHEET_FILE = new URL("./fixtures/engine22MasterSheetHistory20261203.json", import.meta.url);
 const sheet = () => read(SHEET_FILE);
-const doc = () => read(DEFAULT_OWNER_ANCHORS_FILE);
+// The anchor file as it stood when this Sheet copy was read (before the owner recount of 2026-12-06, 21:01Z; that change and its
+// Sheet rows are covered in engine22MinuteW4Recount20261206.test.js).
+const doc = () => pre1206Doc(read(DEFAULT_OWNER_ANCHORS_FILE));
 const ledger = read(DEFAULT_SHEET_LEDGER_FILE);
 const EMPTY_LEDGER = {decisions: {}, rules: {}};
 const tmp = mkdtempSync(join(tmpdir(), "e22-a7-"));
@@ -235,8 +238,9 @@ test("--since: undated decisions and rules never pass the filter", () => {
 
 test("CLI --dry-run: deterministic JSON, needs the Sheet read, never writes", () => {
   const existing = writeTmp("sheet.json", sheet());
-  const a = cli(["--dry-run", "--existing", existing]);
-  const b = cli(["--dry-run", "--existing", existing]);
+  const pre = writeTmp("anchors-pre-1206.json", doc()); // the file this Sheet copy belongs to
+  const a = cli(["--dry-run", "--existing", existing, "--file", pre]);
+  const b = cli(["--dry-run", "--existing", existing, "--file", pre]);
   assert.equal(a.code, 0);
   assert.equal(a.out, b.out, "byte-identical output for the same input");
   assert.equal(a.json.mode, "dry-run");
@@ -245,14 +249,14 @@ test("CLI --dry-run: deterministic JSON, needs the Sheet read, never writes", ()
   assert.equal(a.json.noGoogleWrite, true);
   // connector-shaped input works too and gives the same plan
   const raw = Object.fromEntries(Object.entries(sheet()).map(([tab, e]) => [tab, {range: `'${tab}'!A1:F500`, values: e.rows}]));
-  assert.equal(cli(["--dry-run", "--existing", writeTmp("raw.json", raw)]).out, a.out);
-  const withEmpty = cli(["--dry-run", "--existing", existing, "--ledger", writeTmp("ledger.json", EMPTY_LEDGER)]);
+  assert.equal(cli(["--dry-run", "--existing", writeTmp("raw.json", raw), "--file", pre]).out, a.out);
+  const withEmpty = cli(["--dry-run", "--existing", existing, "--file", pre, "--ledger", writeTmp("ledger.json", EMPTY_LEDGER)]);
   assert.equal(withEmpty.json.appendCount, 49);
   // fail closed
   assert.deepEqual([cli(["--dry-run"]).code, cli(["--dry-run"]).json.errors], [1, ["EXISTING_SHEET_ROWS_REQUIRED"]]);
   assert.deepEqual(cli(["--dry-run", "--existing", writeTmp("empty.json", {})]).json.errors, ["EXISTING_SHEET_ROWS_EMPTY"]);
   assert.deepEqual(cli(["--dry-run", "--existing", writeTmp("bad.json", "{")]).json.errors, ["EXISTING_SHEET_ROWS_UNREADABLE"]);
-  const errTab = cli(["--dry-run", "--existing", writeTmp("errtab.json", {...sheet(), "Submicro History": {error: "PERMISSION_DENIED"}})]).json;
+  const errTab = cli(["--dry-run", "--file", pre, "--existing", writeTmp("errtab.json", {...sheet(), "Submicro History": {error: "PERMISSION_DENIED"}})]).json;
   assert.deepEqual([errTab.appendCount, errTab.tabsRejected], [5, [{tab: "Submicro History", reason: "NO_VALUES"}]]);
   const badAnchors = cli(["--dry-run", "--existing", existing, "--file", writeTmp("badanchors.json", "{")]);
   assert.equal(badAnchors.code, 1);

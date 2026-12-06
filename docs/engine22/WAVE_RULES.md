@@ -81,7 +81,20 @@ Hard limit 7318.00.
 ## 7. Confluence rule (owner, Dec 1 2026)
 When a wave Fib level sits within 3.00 points of an active Engine 26 zone midline, and price comes within 3.00 points of that cluster, flag HIGH CONFLUENCE: the wave is likely to finish near there. Logged every time so the Scorer can measure the hit rate. Not a probability until calibrated. Example: Submicro W3 0.618 at 7430.75 vs zone midline 7432.75; W3 topped at 7428.25.
 
-## 8. Current count (Dec 3, 2026, 15:44 AZ — owner degree recount)
+## 8. Current count (Dec 6, 2026 — owner recount, 13:26 / 14:01 AZ)
+
+On the cards from 2026-12-06T21:01Z; earlier views unchanged. Master Sheet: Minute History rows 19-23, Micro History rows 33-38. All CANDIDATE unless stated.
+
+| Degree | Count | Key levels |
+|---|---|---|
+| Minor | 1 up in progress from 6899 (= Minute i–v); now inside Minute (iv) | — |
+| Minute | (i) 6899 → 7314.25 (11/23 08:30); (ii) 6982.75 (11/25 07:30); (iii) 6982.75 → **7437** (12/02 06:30; feed 7438.25; owner time 06:30 vs 10:30 **pending**); **(iv) DOWN = regular flat**: A 7315.50 (12/03 05:30), B 7433.50 (12/03 10:30, 97% of A), C 7278.75 (12/04 13:00; feed 7278.25 @ 13:20) = **(iv) end CANDIDATE** (C = 1.27 × A); next **(v) UP** | (iv) one list (retrace of (iii), 454.25): 0.236 7329.75 / 0.382 7263.50 / 0.5 7210.00 / 0.618 7156.25 / 0.786 7080.00 (no C tags within 3.00 pts); hard limit 6982.75. Confirms on a 10m close > 7433.50; "(iv) done" killed on a 10m close < 7278.75. R2 overlap with the (i) high 7314.25: owner accepted, flagged, not blocking. (v) from 7278.75 (provisional): 7535.25 ((i) × 0.618) / 7611.25 ((i) start → (iii) end × 0.618) / 7694.00 ((i) × 1.0). |
+| Micro (inside Minute iii, red = what happened) | ① 7340.50 (11/27 ~01:50), ② 7223.50 (11/27 08:00), ③ 7428.25 (12/01 13:45), ④ 7380.50 (12/02 00:10, above the ① high), ⑤ 7437 (12/02 06:30) = Minute (iii) end | ③ 204.75 < ① 357.75, ⑤ 56.50 < ③. Micro waves inside (iv) not labelled by the owner. |
+| Submicro card | = the **C TARGETS** of Minute (iv)'s C leg (owner 14:01 AZ): B 7433.50 − A 121.50 × 1.0 7312.00 / 1.272 7279.00 (**HIT**: C low 7278.75) / 1.618 7237.00 / 2.0 7190.50 | Hard limit 6982.75; kill / confirm as Minute (iv). |
+
+Retired from 21:01Z (kept as history): black Micro ③ 7438.25 / ④ 7318 / ⑤ UP from 7318 (cap 7532.75, end zone 7508.25-7532.75, kill 7315.50); Submicro (1) 7318 → 7432, (2) 7394.25 and the (2) zigzag ABC A 7392.75 / B 7422.50 (kill 7318). In code: anchor roles `minute.w3.high`, `minute.w4.a.low`, `minute.w4.b.high`, `minute.w4.c.low`, `micro.w5.high`; `retiredRoles` ends `submicro.w1.low/high`. The Minute (iv) kill / confirm lines are on the cards, not yet in the A11 transition engine (it watches Micro / Submicro only).
+
+## 8b. Previous count (Dec 3, 2026, 15:44 AZ — owner degree recount; retired from 2026-12-06T21:01Z, history)
 
 Degree ladder (owner): Primary > Intermediate > Minor > Minute > Micro > Submicro. Five waves of one degree make one wave of the next. Chart colours: Primary black (large circled), Intermediate blue (parentheses), Minor cyan (1-5), Minute red (i-v), Micro black (small circled), Submicro lime. Subminute is not in the ladder (owner to confirm). On the cards from 2026-12-03T22:44Z; earlier views unchanged.
 

@@ -159,6 +159,9 @@ function nov29W3Model(currentWavelength,degree){
   if(w5)return nov29W5Model(w,degree);
   // Owner degree recount 12/03 (from 22:44Z): a W5 end-zone card (owner W4 low as a point only) and a recount W3 card.
   if(w.stage==="W5_UP_END_ZONE"&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w5EndZone");
+  // Owner recount 12/06 (from 21:01Z): Micro ①-⑤ complete (= Minute (iii)); Submicro card = the Minute (iv) C leg and its targets.
+  if(w.stage==="W5_COMPLETE_PARENT_W3_END"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w5Complete");
+  if(w.stage==="PARENT_W4_C_TARGETS"&&w.recountFromUtc&&w.parentLegs&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".parentW4C");
   if(w.stage==="W3_UP_DEVELOPING"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w3UpRecount");
   // Owner 12/03 16:19 AZ: wave 2 marked by its legs (A low, B high), C in progress.
   if(w.stage==="W2_DOWN_DEVELOPING_NOT_COMPLETE"&&w.recountFromUtc&&w.w2ALow&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w2Abc");
@@ -211,8 +214,12 @@ function nov29RecountModel(w,degree,suffix){
   const modelVersion=NOV29_SCHEMA+"."+degree+suffix;
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
   const mk=n=>String(w.waves.find(x=>x?.wave===n)?.mark??("W"+n));
-  const end=suffix===".w5EndZone",abc=suffix===".w2Abc";
-  const specs=abc?[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2ALow",mk(2)+" A Low",w.w2ALow],...(w.w2BHigh?[["w2BHigh",mk(2)+" B High",w.w2BHigh]]:[])]
+  const end=suffix===".w5EndZone",abc=suffix===".w2Abc",done=suffix===".w5Complete",pc=suffix===".parentW4C";
+  const pm=String(w.parentLabel??"").replace(/\s*C$/,"");
+  const specs=pc?[["parentALow",pm+" A Low",w.parentLegs.aLow],["parentBHigh",pm+" B High",w.parentLegs.bHigh],["parentCLow",pm+" C Low (end candidate)",w.parentLegs.cLow]]
+    :done?[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2Low",mk(2)+" Low",w.w2Low],["w3High",mk(3)+" High",w.w3High],
+      ["w4Low",mk(4)+" Low",w.w4Low],["w5High",mk(5)+" High",w.w5High]]
+    :abc?[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2ALow",mk(2)+" A Low",w.w2ALow],...(w.w2BHigh?[["w2BHigh",mk(2)+" B High",w.w2BHigh]]:[])]
     :[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2Low",mk(2)+" Low",w.w2Low],
     ...(end?[["w3High",mk(3)+" High",w.w3High],["w4Low",mk(4)+" Low",w.w4Low]]:[])];
   const anchors=specs.flatMap(([key,label,p])=>{
@@ -231,7 +238,12 @@ function nov29RecountModel(w,degree,suffix){
     }];
   });
   if(!anchors.length)return null;
-  const lv=abc?[
+  const lv=done?[]:pc?[
+    ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"C_TARGET",label:pm+" C "+Number(l.ratio).toFixed(3)+(l.hit?" (HIT)":""),
+      ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
+    ...(tick(w.killRule?.price)?[{key:"parentCKill",kind:"INVALIDATION",label:pm+" end kill: 10m close below "+Number(w.killRule.price).toFixed(2),ratio:null,price:w.killRule.price,status:"WATCH"}]:[]),
+    ...(tick(w.confirmRule?.price)?[{key:"parentConfirm",kind:"CONFIRM",label:pm+" end confirms: 10m close above "+Number(w.confirmRule.price).toFixed(2),ratio:null,price:w.confirmRule.price,status:"WATCH"}]:[])]
+  :abc?[
     ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"W2_RETRACEMENT",label:mk(2)+" retrace "+Number(l.ratio).toFixed(3)+(l.cConfirms?.label?" — "+l.cConfirms.label:""),
       ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
     // Owner standard 12/03 16:29 AZ: under the one-list standard the C targets are tags, not lines.

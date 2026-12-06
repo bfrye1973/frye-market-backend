@@ -157,6 +157,14 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
     // A12 M1: a locked retracement level at or above the owner W2 low was reached by W2 itself
     // (owner anchor; the live bar window never holds the W2 bars). Visible from the anchor's publish time.
     const oa=level.ownerAnchorTouch;
+    // Owner recount 12/06: a C target at or above the owner C low was reached by C (owner point; the live bar window may not
+    // hold the C bars). Visible from the card's publish time; touchedAt = close of the owner C-low bar.
+    if(oa&&oa.type==="OWNER_C_LOW"&&Date.parse(oa.visibleFromUtc)<=now&&finite(oa.cLow)!==null&&oa.cLow<=level.price&&
+      Number.isFinite(Date.parse(oa.touchedAt))&&Date.parse(oa.touchedAt)<=now)
+      return {...level,price:level.price,status:"TOUCHED",provisional:true,touchEvidenceAvailable:true,
+        touchEvidenceType:"OWNER_C_LOW",touchedAt:oa.touchedAt,
+        touchEvidence:{verified:false,evidenceClass:"OWNER_C_LOW",rule:"LEVEL_AT_OR_ABOVE_OWNER_C_LOW",
+          cLow:oa.cLow,cLowDateAz:oa.dateAz??null,cLowTimeAz:oa.timeAz??null,precision:"OWNER_ANCHOR"}};
     if(oa&&oa.type==="OWNER_W2_LOW_ANCHOR"&&Date.parse(oa.visibleFromUtc)<=now&&finite(oa.w2Low)!==null&&oa.w2Low<=level.price)
       return {...level,price:level.price,status:"TOUCHED",provisional:true,touchEvidenceAvailable:true,
         touchEvidenceType:"OWNER_W2_LOW_ANCHOR",touchedAt:null,touchPhase:"W2",
@@ -383,6 +391,11 @@ function a16OwnerChosen({degree,sc,s1,s2,oldSc,lo,hi,aLen,anchors,ladder,bUp,w5,
 // W4 low) is in the transition rules.
 const W5_STAGE_NAME="W5_UP_DEVELOPING";
 const W5_END_ZONE_STAGE_NAME="W5_UP_END_ZONE";
+// Owner recount 2026-12-06 (from 21:01Z): the Submicro card = the C targets of the Minute (iv) C leg (support, B - A x ratio).
+const PARENT_C_STAGE_NAME="PARENT_W4_C_TARGETS";
+const parentCAnchors=w=>w?{degree:w.degree,stage:w.stage??null,a:w.abc?.a?.end??null,b:w.parentLegs?.bHigh?.price??null,bDateAz:w.parentLegs?.bHigh?.dateAz??null,
+  bTimeAz:w.parentLegs?.bHigh?.timeAz??null,c:w.parentLegs?.cLow?.price??null}:null;
+const parentCStartMs=w=>{const p=parseOwnerAnchorAzTimeV1(w?.parentLegs?.bHigh?.dateAz,w?.parentLegs?.bHigh?.timeAz);return p.timeValid?p.ms:Infinity;};
 function w5ProjectionTouches({degree,card,oldCard,disk,updates,assign,assignScenario,bars10m,now}){
   const lo=finite(card.w4Low?.price),min=finite(card.minimum?.above),cap=finite(card.cap?.below);
   const at=parseOwnerAnchorAzTimeV1(card.w4Low?.dateAz,card.w4Low?.timeAz);
@@ -425,6 +438,18 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
       for(const degree of ["micro","submicro"]){
         const w5Card=nov29[degree],oldW5Card=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
+        // Owner recount 12/06 (from 21:01Z): C targets of the Minute (iv) C leg = support, completed 10m LOW <= level from the
+        // B-high bar on; levels at or above the owner C low are TOUCHED by OWNER_C_LOW. Nothing else runs on this card.
+        if(w5Card?.stage===PARENT_C_STAGE_NAME){
+          const old=oldW5Card?.stage===PARENT_C_STAGE_NAME?oldW5Card:null;
+          const lv=a8Ladder({name:degree+"ParentC",model:w5Card,anchors:parentCAnchors(w5Card),side:"SUPPORT",closedOnly:true,
+            startMs:parentCStartMs(w5Card),oldModel:old,oldAnchors:parentCAnchors(old),disk,updates,currentPrice,
+            previousPrice:previousWavelength?.currentPrice,bars10m,now});
+          if(lv)assign.push([w5Card,lv]);
+          continue;
+        }
+        // Micro ①-⑤ complete (12/06): no levels, no ladder.
+        if(w5Card?.stage==="W5_COMPLETE_PARENT_W3_END")continue;
         // Owner degree recount 12/03 (from 22:44Z): a W5 end-zone card (owner W4 low as a point only). Its levels are
         // resistance from the W4-low bar on (closed 10m HIGH >= level), and the cap is watched; nothing else runs on it.
         if(w5Card?.stage===W5_END_ZONE_STAGE_NAME){
