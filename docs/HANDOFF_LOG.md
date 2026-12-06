@@ -617,3 +617,6 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-05 — Engine 8 (Claude): halfway-to-P1 breakeven
 - Owner rule (Dec 5): before P1, once price has gone halfway from entry to P1, the stop on all open contracts moves to breakeven (next 1m bar on, never loosens, durable record, one priority-1 MOVE STOP alert). Case: Dec 4 02:02 LONG 7344.75, P1 7411, high 7395.75, stopped at 7306.75 on Dec 5 (−38 × 3). Off switch: ENGINE9_HALFWAY_BREAKEVEN_DISABLED=1. Sentinel PASS @eeba68a. Merged with owner OK together with #627 (MARKET entries).
+
+## 2026-12-05 (night) — Engine 8 (Claude): profit-lock MOVE STOP alerts
+- Owner trades Schwab by hand until Ironbeam API keys arrive (Ironbeam demo login fails: "Invalid api key for this user"; owner gets a key Monday; Ironbeam needs a funded account for API access). Added a priority-1 "MOVE STOP to X" phone alert each time the PAPER 50% profit lock tightens >= 2 pts after P1. With the halfway breakeven alert and Watchdog's taken/exit alerts, every stop change now reaches the phone.
