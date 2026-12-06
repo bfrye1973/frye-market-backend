@@ -104,7 +104,7 @@ test("validation fails closed on a bad 12/06 anchor (whole file falls back)", ()
 test("Minute card: (iv) DOWN regular flat, one list (owner table), hard limit, confirm / kill, R2 overlap flagged, (v) targets", () => {
   const m = lower(AFTER).minute;
   assert.equal(m.stage, MINUTE_W4_STAGE);
-  assert.deepEqual([m.activeWave, m.direction, m.headline], ["W4", "DOWN", "MINUTE (iv) DOWN — REGULAR FLAT, END CANDIDATE 7278.75"]);
+  assert.deepEqual([m.activeWave, m.direction, m.headline], ["W4", "DOWN", "MINUTE (iv) DOWN — FIBS IN, MIGHT BE DONE (CANDIDATE)"]);
   // Owner one-list format: retrace of (iii) 6982.75 -> 7437 (454.25); every level checked against Math.round(v/0.25)*0.25.
   const owner = [[0.236, 7329.75], [0.382, 7263.5], [0.5, 7210], [0.618, 7156.25], [0.786, 7080]];
   assert.deepEqual(m.levels.map(l => [l.ratio, l.price]), owner);
@@ -120,6 +120,8 @@ test("Minute card: (iv) DOWN regular flat, one list (owner table), hard limit, c
     [["(i)", 7314.25, "COMPLETE"], ["(ii)", 6982.75, "COMPLETE"], ["(iii)", 7437, "COMPLETE"], ["(iv)", 7278.75, "END_CANDIDATE"], ["(v)", null, "NEXT"]]);
   assert.deepEqual([m.w3High.timePending, m.w3High.ownerAlternateTimeAz, m.w3High.timeAz], [true, "10:30", "06:30"]);
   // (v) UP from 7278.75 (provisional): (i) x 0.618, ((i) start -> (iii) end) x 0.618, (i) x 1.0.
+  assert.equal(m.patternLabel, "REGULAR FLAT");
+  assert.match(m.next.label, /^Next if \(iv\) holds: Minute \(v\) UP/);
   assert.deepEqual(m.next.levels.map(l => l.price), [7535.25, 7611.25, 7694]);
   assert.deepEqual(m.next.levels.map(l => l.price), [q(7278.75 + 415.25 * 0.618), q(7278.75 + 538 * 0.618), q(7278.75 + 415.25)]);
   assert.deepEqual([m.publishFromUtc, m.noExecution, m.noPermissionCreated, m.completionConfirmed], [RECOUNT_1206_UTC, true, true, false]);

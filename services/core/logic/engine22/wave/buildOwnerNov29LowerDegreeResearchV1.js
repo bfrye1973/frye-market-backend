@@ -858,7 +858,9 @@ export function buildMinuteW4Recount1206V1({ card = {}, t = null } = {}) {
   const common = { recountFromUtc: R, publishFromUtc: R, publishedAtUtc: R, noExecution: true, noPermissionCreated: true };
   const minute = {
     degree: "minute", activeWave: "W4", direction: "DOWN", stage: MINUTE_W4_STAGE,
-    headline: `MINUTE ${m[3]} DOWN — ${String(pattern ?? "ABC").replace(/_/g, " ").toUpperCase() === "FLAT" ? "REGULAR FLAT" : String(pattern ?? "ABC").replace(/_/g, " ")}, END CANDIDATE ${f2(c)}`,
+    // Owner wording (12/06): the headline is the (iv) down fibs and the "might be done" status, not (v) up.
+    headline: `MINUTE ${m[3]} DOWN — FIBS IN, MIGHT BE DONE (CANDIDATE)`,
+    patternLabel: String(pattern ?? "ABC").replace(/_/g, " ").toUpperCase() === "FLAT" ? "REGULAR FLAT" : String(pattern ?? "ABC").replace(/_/g, " "),
     parentDegree: "minor", parentWave: "W1", parentLabel: "Minor 1", parentConfirmed: true,
     w1: { low: at("minute.w1.low"), high: at("minute.w1.high"), length: iLen }, w2Low: at("minute.w2.low"), w2CompletionConfirmed: true,
     w3High: at("minute.w3.high"), w3: { length: iiiLen }, w3CompletionConfirmed: true,
@@ -882,7 +884,7 @@ export function buildMinuteW4Recount1206V1({ card = {}, t = null } = {}) {
     earlyWarning: null, earlyWarningLabel: null,
     innerDegree: { degree: "micro", label: `Minute ${m[2]} = Micro ${mm[0]}-${mm[4]} (${f2(ii)} -> ${f2(iii)}); Micro inside ${m[3]} not labelled by the owner` },
     ruleNote: `${m[2]} ${f2(iiiLen)} is longer than ${m[0]} ${f2(iLen)}: no length cap on ${m[4]}`,
-    next: { status: "AWAITING_W4_CONFIRM", label: `Minute ${m[4]} UP next (completes Minor 1); targets from the ${m[3]} low ${f2(c)} (provisional)`, cLow: c, levels: vTargets },
+    next: { status: "AWAITING_W4_CONFIRM", label: `Next if ${m[3]} holds: Minute ${m[4]} UP (completes Minor 1); targets from the ${m[3]} low ${f2(c)} (provisional)`, cLow: c, levels: vTargets },
     completionConfirmed: false, source: card["minute.w4.c.low"].sourceId, ...common,
   };
   const p5 = card["micro.w5.high"], p4 = card["micro.w4.low"], p3 = card["micro.w3.high"], p2 = card["micro.w2.low"], p1h = card["micro.w1.high"], p1l = card["micro.w1.low"];
