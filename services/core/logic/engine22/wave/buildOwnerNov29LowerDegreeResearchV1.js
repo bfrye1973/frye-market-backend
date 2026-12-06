@@ -856,7 +856,14 @@ export function buildMinuteW4Recount1206V1({ card = {}, t = null } = {}) {
     label: `${m[3]} ${String(pattern ?? "ABC").replace(/_/g, " ").toLowerCase()}: A ${f2(iii)} -> ${f2(a)} (${f2(aLen)}), B ${f2(b)} (${pctB}% of A), C ${f2(c)} (${cOfA.toFixed(2)} x A)` };
   const legs = { aLow: { ...at("minute.w4.a.low"), ownerValue: true, publishFromUtc: R }, bHigh: { ...at("minute.w4.b.high"), ownerValue: true, correctionType: pattern, publishFromUtc: R },
     cLow: { ...at("minute.w4.c.low"), ownerValue: true, publishFromUtc: R } };
-  const common = { recountFromUtc: R, publishFromUtc: R, publishedAtUtc: R, noExecution: true, noPermissionCreated: true };
+  // publishedAtUtc (Minute / Micro) = the last time the card content changed: the latest publish time of the anchors it is built
+  // from, or the owner floor fix (22:19Z) once in force (Sentinel #640 follow-up). publishFromUtc stays the 12/06 recount time.
+  // The Submicro card keeps publishedAtUtc = 21:01Z (Engine 3/4 measure the C leg's 10m closes from it) and carries
+  // contentUpdatedAtUtc instead, so a close below the floor after the C low is never skipped.
+  const lastMs = Math.max(Date.parse(R), ...need.map(r => Date.parse(card[r].publishFromUtc ?? "")).filter(Number.isFinite),
+    ...(Number(t) >= Date.parse(MINUTE_W4_FLOOR_FROM_UTC) ? [Date.parse(MINUTE_W4_FLOOR_FROM_UTC)] : []));
+  const publishedAt = new Date(lastMs).toISOString().replace(".000Z", "Z");
+  const common = { recountFromUtc: R, publishFromUtc: R, publishedAtUtc: publishedAt, noExecution: true, noPermissionCreated: true };
   const minute = {
     degree: "minute", activeWave: "W4", direction: "DOWN", stage: MINUTE_W4_STAGE,
     // Owner wording (12/06): the headline is the (iv) down fibs and the "might be done" status, not (v) up.
@@ -905,8 +912,10 @@ export function buildMinuteW4Recount1206V1({ card = {}, t = null } = {}) {
     ],
     ruleNote: `${mm[2]} ${f2(mlen[3])} < ${mm[0]} ${f2(mlen[1])}, so ${mm[4]} < ${mm[2]}: ${mm[4]} ${f2(mlen[5])} passes; ${mm[3]} ${f2(p4.price)} stayed above the ${mm[0]} high ${f2(p1h.price)} (no overlap)`,
     fibMethod: null, levels: [], targetsPublished: false,
-    waveEnd: { status: "COMPLETE", price: p5.price, wave: "W5", dateAz: p5.dateAz ?? null, timeAz: p5.timeAz ?? null, publishedAtUtc: R, publishFromUtc: R,
-      label: `Micro ${mm[4]} high ${f2(p5.price)} = Minute ${m[2]} end (time 06:30 kept; owner to confirm 06:30 vs 10:30)` },
+    waveEnd: { status: "COMPLETE", price: p5.price, wave: "W5", dateAz: p5.dateAz ?? null, timeAz: p5.timeAz ?? null,
+      publishedAtUtc: p5.publishFromUtc ?? R, publishFromUtc: R,
+      label: p5.timePending === true ? `Micro ${mm[4]} high ${f2(p5.price)} = Minute ${m[2]} end (time 06:30 kept; owner to confirm 06:30 vs 10:30)`
+        : `Micro ${mm[4]} high ${f2(p5.price)} = Minute ${m[2]} end (${mmdd(p5)} ${p5.timeAz ?? "time unknown"} AZ, owner-set)` },
     structuralReference: null, structuralReferenceLabel: `Micro count complete; the next Micro waves sit inside Minute ${m[3]} (not labelled by the owner)`,
     nesting: { parentLabel: `Minute ${m[2]}`, status: "PARENT_WAVE_COMPLETE_CANDIDATE", label: `Micro ${mm[0]}-${mm[4]} = Minute ${m[2]}` },
     next: { status: "INSIDE_PARENT_W4", label: `Micro waves inside Minute ${m[3]}: not labelled by the owner`, levels: [] },
@@ -932,7 +941,7 @@ export function buildMinuteW4Recount1206V1({ card = {}, t = null } = {}) {
     structuralReference: ii, structuralReferenceLabel: `Minute ${m[2]} start ${f2(ii)}: hard limit`,
     earlyWarning: null, earlyWarningLabel: null,
     next: { status: "AWAITING_W4_CONFIRM", label: `Minute ${m[4]} UP after Minute ${m[3]} confirms (10m close above ${f2(b)})`, cLow: c, levels: vTargets },
-    completionConfirmed: false, source: card["minute.w4.c.low"].sourceId, ...common,
+    completionConfirmed: false, source: card["minute.w4.c.low"].sourceId, ...common, publishedAtUtc: R, contentUpdatedAtUtc: publishedAt,
   };
   const out = { minute, micro, submicro, minor: recountMinor(card, { wave: "W4", mark: 3 }) };
   return Number(t) >= Date.parse(MINUTE_W4_FLOOR_FROM_UTC) ? withMinuteW4FloorV1(out, { w1High: i1, cLow: c, ii }) : out;

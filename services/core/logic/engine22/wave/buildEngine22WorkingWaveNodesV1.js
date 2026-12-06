@@ -222,8 +222,8 @@ function nov29RecountModel(w,degree,suffix){
   const pm=String(w.parentLabel??"").replace(/\s*C$/,"");
   // (0) = the owner-marked Primary W4 low 6899 (11/20, time ~12:00 AZ as used by the Intermediate touch window; date-only on the
   // anchor), so the label carries "time ~12:00".
-  const zero=w.w1?.low&&w.w1.low.timeAz==null&&w.w1.low.dateAz?{price:w.w1.low.price,dateAz:w.w1.low.dateAz,timeAz:"12:00"}:w.w1?.low;
-  const specs=m4?[["w0Low",w.w1?.low?.timeAz==null?"(0) — time approx.":"(0)",zero],["w1High",mk(1),w.w1?.high],["w2Low",mk(2),w.w2Low],["w3High",mk(3),w.w3High],
+  // (0): only with the owner's time (11/20 14:00 from 22:39Z); before that no node (no invented time; Sentinel #640 follow-up).
+  const specs=m4?[...(w.w1?.low?.timeAz?[["w0Low","(0)",w.w1.low]]:[]),["w1High",mk(1),w.w1?.high],["w2Low",mk(2),w.w2Low],["w3High",mk(3),w.w3High],
       ["w4ALow",mk(4)+" A",w.w4ALow],["w4BHigh",mk(4)+" B",w.w4BHigh],["w4CLow",mk(4)+" C = "+mk(4)+" end (CANDIDATE)",w.w4CLow]]
     :pcLines?[]
     :pc?[["parentALow",pm+" A Low",w.parentLegs.aLow],["parentBHigh",pm+" B High",w.parentLegs.bHigh],["parentCLow",pm+" C Low (end candidate)",w.parentLegs.cLow]]

@@ -302,8 +302,9 @@ test("chart (owner 15:36 AZ, with the floor fix): Minute (0)-(iii) + (iv) A / B 
     anchors: {w1EndingHigh: 7671, w1EndingHighLocalTime: "2026-11-11 08:00 AZ"}};
   const cw = t => ({symbol: "ES", ...view(t), degrees: {minute: {ownerMinuteW1FormingNov9Research: legacy}}});
   const n = buildEngine22WorkingWaveNodesV1({currentWavelength: cw(POST)});
+  // Before the owner gave the (0) time (22:39Z) there is no (0) node (no invented time).
   assert.deepEqual(n.degrees.minute.nodes.map(x => [x.label, x.price, x.ownerArizonaTime]), [
-    ["(0) — time approx.", 6899, "2026-11-20 12:00 AZ"], ["(i)", 7314.25, "2026-11-23 08:30 AZ"], ["(ii)", 6982.75, "2026-11-25 07:30 AZ"],
+    ["(i)", 7314.25, "2026-11-23 08:30 AZ"], ["(ii)", 6982.75, "2026-11-25 07:30 AZ"],
     ["(iii)", 7437, "2026-12-02 06:30 AZ"], ["(iv) A", 7315.5, "2026-12-03 05:30 AZ"], ["(iv) B", 7433.5, "2026-12-03 10:30 AZ"],
     ["(iv) C = (iv) end (CANDIDATE)", 7278.75, "2026-12-04 13:00 AZ"]]);
   assert.ok(n.degrees.minute.nodes.every(x => x.sourcePath === "currentWavelength.ownerNov29LowerDegree.minute" && x.waveCompletionConfirmed === false && x.noExecution === true));
@@ -350,4 +351,14 @@ test("owner corrections 22:39Z: (0) 6899 @ 14:00, (ii) 6983.75 @ 07:00, (iii) = 
     ["(0)", 6899, "2026-11-20 14:00 AZ"], ["(i)", 7314.25, "2026-11-23 08:30 AZ"], ["(ii)", 6983.75, "2026-11-25 07:00 AZ"], ["(iii)", 7437.25, "2026-12-02 10:00 AZ"],
     ["(iv) A", 7315.5, "2026-12-03 05:30 AZ"], ["(iv) B", 7433.5, "2026-12-03 10:30 AZ"], ["(iv) C = (iv) end (CANDIDATE)", 7278.75, "2026-12-04 13:00 AZ"]]);
   assert.deepEqual(n.degrees.micro.nodes.map(x => x.price), [6983.75, 7340.5, 7223.5, 7428.25, 7380.5, 7437.25]);
+});
+
+test("Sentinel #640 follow-ups: Micro ⑤ label owner-set from 22:39Z; card publishedAtUtc follows content (Submicro keeps 21:01Z for Engine 3/4)", () => {
+  const pre = lower(ms("2026-12-06T22:30:00Z")), post = lower(ms("2026-12-06T23:00:00Z")), first = lower(ms("2026-12-06T22:00:00Z"));
+  assert.equal(pre.micro.waveEnd.label, "Micro ⑤ high 7437.00 = Minute (iii) end (time 06:30 kept; owner to confirm 06:30 vs 10:30)");
+  assert.equal(post.micro.waveEnd.label, "Micro ⑤ high 7437.25 = Minute (iii) end (12/02 10:00 AZ, owner-set)");
+  assert.deepEqual([first.minute.publishedAtUtc, pre.minute.publishedAtUtc, post.minute.publishedAtUtc, post.micro.publishedAtUtc, post.micro.waveEnd.publishedAtUtc],
+    ["2026-12-06T21:01:00Z", "2026-12-06T22:19:00Z", "2026-12-06T22:39:00Z", "2026-12-06T22:39:00Z", "2026-12-06T22:39:00Z"]);
+  assert.deepEqual([post.submicro.publishedAtUtc, post.submicro.contentUpdatedAtUtc, pre.submicro.contentUpdatedAtUtc], ["2026-12-06T21:01:00Z", "2026-12-06T22:39:00Z", "2026-12-06T22:19:00Z"]);
+  assert.equal(post.minute.publishFromUtc, "2026-12-06T21:01:00Z");
 });
