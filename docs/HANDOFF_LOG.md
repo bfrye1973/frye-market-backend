@@ -626,3 +626,8 @@ Newest at the bottom. One short entry per work session.
 - Engine 22 transition + inner-retrace alerts: ENGINE22_ALERT_PRIORITY (unset = as before), _RETRY_SEC (60), _EXPIRE_SEC (3600); one log line per send attempt, no secrets. COUNT_INVALID body lists kill line, hard limit and the one-list levels (C tags) instead of "n/a".
 - Boot TEST alert: ENGINE22_ALERT_TEST_ONCE=YES + PUSHOVER_ENABLED=1 -> one "Engine 22 TEST alert" per AZ day (marker in ENGINE22_ALERT_TEST_STATE_DIR, default /var/data/replay/engine22-alert-test).
 - Waits on: Sentinel review, owner merge, then the env vars (coordinator).
+
+## 2026-12-06 — Engine Learning page (Navigator / Engine 22 lead dev)
+- Read-only `GET /api/v1/learning/engines` and `/api/v1/learning/engines/:id`. Registry `services/core/logic/learning/learningRegistry.js` (one entry per engine; 8 today). Docs read from GitHub main (5-min cache, deployed file fallback); missing source = "NO DATA YET" / "NOT LEARNING YET" with the reason. Frontend LEARNING nav item + page (separate PR).
+- Sources: Engine 1 `docs/engine1/LEARNING_LOG.md` + `LESSONS.md`; Engine 22 Learner `docs/engine22/LEARNING_LOG.md` (created, placeholder); Engine 22 Trade Learning `services/core/data/engine22-trade-learning-log.json` (manual job, deploy folder); Engine 3 `docs/engine3/zone-reader/PATTERN_LIBRARY.md`; Engine 18 confluence files on the server disk. Engine 28 Coach, Engine 4, Engine 6: no learning output yet.
+- Waits on: owner merge (backend first, then frontend).
