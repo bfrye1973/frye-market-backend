@@ -94,7 +94,8 @@ test("dual rule: time-of-day floor 0.75 blocks a bar that is big vs 20 bars but 
 });
 
 test("session slot: 15:00 AZ belongs to the next session", () => {
-  assert.deepEqual(slotOf(Date.parse("2026-12-02T22:00:00Z")), { slot: "15:00", session: "2026-12-03" });
+  // 22:00Z Dec 2 = 17:00 NY = the daily halt; 23:05Z = 18:05 NY = next session (Dec 3), overnight.
+  assert.deepEqual(slotOf(Date.parse("2026-12-02T23:05:00Z")), { slot: "18:05", session: "2026-12-03", segment: "OVERNIGHT" });
 });
 
 test("orchestrator never throws on garbage input and reports health", () => {
@@ -295,4 +296,41 @@ test("Engine 22 proposes an alternate count (expectation CANCELLED) = count brok
   const w = readWaveContext({ engine22WaveStrategy: ws, zone: { low: 7325.25, high: 7364.25, band: 5.85 }, now: Date.now() });
   assert.equal(w.countHealth, "BROKEN_WAITING_FOR_OWNER"); assert.equal(w.expectedNextSide, null); assert.equal(w.available, false);
   assert.match(w.summary, /count broken \(engine22 count broken alternate proposed\)/);
+});
+
+import { segmentAt, marketClock } from "../logic/engine4/v8/marketClock.js";
+test("market clock: Sunday open, overnight, pre-market, regular (07:30 AZ in winter, 06:30 AZ in summer), post-close, halt, weekend", () => {
+  const at = (iso) => segmentAt(Date.parse(iso));
+  assert.equal(at("2026-12-06T22:59:00Z"), "CLOSED");       // Sun 15:59 AZ
+  assert.equal(at("2026-12-06T23:00:00Z"), "SUNDAY_OPEN");  // Sun 16:00 AZ = 18:00 NY
+  assert.equal(at("2026-12-07T05:00:00Z"), "OVERNIGHT");    // Mon 00:00 NY
+  assert.equal(at("2026-12-07T13:00:00Z"), "PREMARKET");    // 08:00 NY = 06:00 AZ
+  assert.equal(at("2026-12-07T14:29:00Z"), "PREMARKET");
+  assert.equal(at("2026-12-07T14:30:00Z"), "REGULAR");      // 09:30 NY = 07:30 AZ (winter)
+  assert.equal(at("2026-07-06T13:30:00Z"), "REGULAR");      // 09:30 EDT = 06:30 AZ (summer)
+  assert.equal(at("2026-12-07T21:00:00Z"), "POST_CLOSE");   // 16:00 NY = 14:00 AZ
+  assert.equal(at("2026-12-07T22:00:00Z"), "HALT");         // 17:00 NY = 15:00 AZ
+  assert.equal(at("2026-12-07T23:00:00Z"), "OVERNIGHT");    // 18:00 NY = 16:00 AZ (weeknight reopen)
+  assert.equal(at("2026-12-11T22:00:00Z"), "CLOSED");       // Fri 17:00 NY
+  const c = marketClock(Date.parse("2026-12-07T14:00:00Z"));
+  assert.equal(c.esOpen, true); assert.equal(c.regularOpen, false); assert.equal(c.next.segment, "REGULAR"); assert.match(c.text, /07:30 AZ/);
+});
+
+test("TOD_PRIMARY: Sunday-open bars are judged against the same time on past sessions, never against Friday's day session", () => {
+  const MIN = 60000, mk = (ms, v, close, o, h, l) => ({ startMs: ms, closeTimeMs: ms + 5 * MIN, open: o ?? close - 1, high: h ?? close + 0.5, low: l ?? close - 3, close, volume: v });
+  // history: 5 prior weeknight sessions, 18:05 NY slot ~800 contracts
+  const hist = [];
+  for (const d of ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"]) hist.push({ time: Date.parse(`${d}T23:05:00Z`) / 1000, volume: 800 });
+  const todTable = buildTodTable(hist);
+  // Friday day-session bars (huge), then the Sunday 18:00/18:05 NY bars (light but normal for the time)
+  const bars = [];
+  let t = Date.parse("2026-12-04T19:20:00Z");
+  for (let k = 0; k < 20; k++, t += 5 * MIN) bars.push(mk(t, 20000, 7300 + (k % 2)));
+  bars.push(mk(Date.parse("2026-12-06T23:00:00Z"), 1700, 7302, 7300, 7303, 7296));
+  bars.push(mk(Date.parse("2026-12-06T23:05:00Z"), 1541, 7310, 7302, 7311, 7299.75));
+  const r = readBar({ bars, i: bars.length - 1, zone: null, todTable });
+  assert.ok(r.relVol20 < 0.2, "the old 20-bar measure calls it tiny");
+  assert.equal(r.volBasis, "WEEKDAY_SLOT_UNTIL_ENOUGH_SUNDAYS");
+  assert.ok(r.relVol > 1.9 && r.relVol < 1.95);
+  assert.equal(r.side, "BUYERS"); assert.equal(r.qualifies, true);
 });

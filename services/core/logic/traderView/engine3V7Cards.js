@@ -342,7 +342,7 @@ const READ_WORDS = (read) => {
   if (r === "OFF") return "Off (not at a zone)";
   return r ? cap(lower(r.replace(/_/g, " "))) : "—";
 };
-const barText = (b) => (b ? `${hhmmAz(b.startMs) ?? "?"} ${lower(b.side ?? "")} ${relX(b.relVol20) ?? "relVol n/a"}`.replace(/\s+/g, " ").trim() : null);
+const barText = (b) => (b ? `${hhmmAz(b.startMs) ?? "?"} ${lower(b.side ?? "")} ${relX(b.relVol ?? b.relVol20) ?? "relVol n/a"}`.replace(/\s+/g, " ").trim() : null);
 
 export function buildParticipationV8({ node, section, nowMs, legacy = null }) {
   const v8 = node?.confluence?.context?.volume?.engine4V8 ?? null;
@@ -373,11 +373,11 @@ export function buildParticipationV8({ node, section, nowMs, legacy = null }) {
     // Engine 4's own GO: volume only. Engine 3 is shown in its own fact row, never part of this read.
     status = "READY";
     label = `${cap(lower(side))} confirmed`;
-    plain = `${cap(lower(side))}' volume confirmed on 2 completed 5m bars in a row (${[relX(v8.bar1?.relVol20), relX(v8.bar2?.relVol20)].filter(Boolean).join(", ") || "relVol n/a"}).`;
+    plain = `${cap(lower(side))}' volume confirmed on 2 completed 5m bars in a row (${[relX(v8.bar1?.relVol ?? v8.bar1?.relVol20), relX(v8.bar2?.relVol ?? v8.bar2?.relVol20)].filter(Boolean).join(", ") || "relVol n/a"}).`;
   } else if (state.endsWith("_DEVELOPING")) {
     status = "WAITING";
     label = `${cap(lower(devSide))} developing`;
-    plain = `${cap(lower(devSide))}' volume on 1 bar (${relX(v8.bar1?.relVol20) ?? "relVol n/a"}) — waiting for the next completed 5m bar.`;
+    plain = `${cap(lower(devSide))}' volume on 1 bar (${relX(v8.bar1?.relVol ?? v8.bar1?.relVol20) ?? "relVol n/a"}) — waiting for the next completed 5m bar.`;
   } else if (state === "TWO_SIDED") { status = "WAITING"; label = "Two-sided volume"; plain = "Heavy volume on both sides — no side yet."; }
   else if (state === "FADED") { status = "WAITING"; label = "Volume faded"; plain = "Volume went quiet after confirming — no side now."; }
   else if (state === "OFF") { status = "WAITING"; label = "Not at a zone"; plain = "Engine 4 reads volume only at an Engine 26 zone."; }
