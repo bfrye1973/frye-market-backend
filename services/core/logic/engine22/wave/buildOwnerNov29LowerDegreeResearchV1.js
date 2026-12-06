@@ -904,7 +904,7 @@ export function buildMinuteW4Recount1206V1({ card = {}, t = null } = {}) {
     ],
     ruleNote: `${mm[2]} ${f2(mlen[3])} < ${mm[0]} ${f2(mlen[1])}, so ${mm[4]} < ${mm[2]}: ${mm[4]} ${f2(mlen[5])} passes; ${mm[3]} ${f2(p4.price)} stayed above the ${mm[0]} high ${f2(p1h.price)} (no overlap)`,
     fibMethod: null, levels: [], targetsPublished: false,
-    waveEnd: { status: "CANDIDATE", price: p5.price, wave: "W5", dateAz: p5.dateAz ?? null, timeAz: p5.timeAz ?? null, publishedAtUtc: R, publishFromUtc: R,
+    waveEnd: { status: "COMPLETE", price: p5.price, wave: "W5", dateAz: p5.dateAz ?? null, timeAz: p5.timeAz ?? null, publishedAtUtc: R, publishFromUtc: R,
       label: `Micro ${mm[4]} high ${f2(p5.price)} = Minute ${m[2]} end (time 06:30 kept; owner to confirm 06:30 vs 10:30)` },
     structuralReference: null, structuralReferenceLabel: `Micro count complete; the next Micro waves sit inside Minute ${m[3]} (not labelled by the owner)`,
     nesting: { parentLabel: `Minute ${m[2]}`, status: "PARENT_WAVE_COMPLETE_CANDIDATE", label: `Micro ${mm[0]}-${mm[4]} = Minute ${m[2]}` },

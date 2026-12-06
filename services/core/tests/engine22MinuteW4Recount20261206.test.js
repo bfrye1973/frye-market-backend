@@ -142,7 +142,7 @@ test("Submicro card = (iv) C targets: B 7433.50 - A 121.50 x 1.0 / 1.272 (HIT) /
   const m = lower(AFTER).micro;
   assert.equal(m.stage, MICRO_W5_COMPLETE_STAGE);
   assert.deepEqual(m.waves.map(w => [w.mark, w.to.price, w.length]), [["①", 7340.5, 357.75], ["②", 7223.5, 117], ["③", 7428.25, 204.75], ["④", 7380.5, 47.75], ["⑤", 7437, 56.5]]);
-  assert.deepEqual([m.levels, m.waveEnd.status, m.waveEnd.price, m.headline], [[], "CANDIDATE", 7437, "MICRO ⑤ COMPLETE AT 7437.00 = MINUTE (iii) END — MINUTE (iv) DOWN"]);
+  assert.deepEqual([m.levels, m.waveEnd.status, m.waveEnd.price, m.headline], [[], "COMPLETE", 7437, "MICRO ⑤ COMPLETE AT 7437.00 = MINUTE (iii) END — MINUTE (iv) DOWN"]);
   // Pure builder fails closed without a full count.
   const c = LIVE.cardAnchorsAt(AFTER);
   assert.equal(buildMinuteW4Recount1206V1({card: c, t: R - 1}), null);
