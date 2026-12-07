@@ -28,6 +28,7 @@ jobs:
           node --check services/core/logic/engine28WhatIf/whatIfCore.js
           node --check services/core/logic/engine28WhatIf/whatIfRun.js
           node --check services/core/logic/engine28WhatIf/whatIfStore.js
+          node --check services/core/logic/engine28WhatIf/whatIfBars.js
           node --check services/core/logic/engine28WhatIf/job.mjs
           node --check services/core/routes/engine28WhatIf.js
           node --check services/core/server.js

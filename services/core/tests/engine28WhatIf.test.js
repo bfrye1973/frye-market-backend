@@ -9,10 +9,11 @@ import express from "express";
 
 import {
   WHAT_IF_LABEL, VARIANTS, contractsFor, simulate, edge20Stop, zw15Stop, resolveZones, parseNegZones,
-  buildWhatIfRecord, summarize, barCoverage, liveZoneStop, KNOWN_BAD_FILL,
+  buildWhatIfRecord, summarize, barCoverage, liveZoneStop, KNOWN_BAD_FILL, contractBars,
 } from "../logic/engine28WhatIf/whatIfCore.js";
 import { runWhatIf, mergeBars, CODE_VERSION } from "../logic/engine28WhatIf/whatIfRun.js";
 import { writeWhatIfLog, readWhatIfLog, whatIfEnabled } from "../logic/engine28WhatIf/whatIfStore.js";
+import { emptyBarCache, refreshBarCache, cachedBars, addBars } from "../logic/engine28WhatIf/whatIfBars.js";
 import { makeEngine28WhatIfRouter, startEngine28WhatIfJob, RUN_EVERY_MS } from "../routes/engine28WhatIf.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -304,11 +305,101 @@ test("scheduler: OFF by default; when on, every 5 min and after a journal change
 });
 
 test("observer boundary: What-If code has no order, journal-write or trading imports", () => {
-  const files = ["../logic/engine28WhatIf/whatIfCore.js", "../logic/engine28WhatIf/whatIfRun.js", "../logic/engine28WhatIf/whatIfStore.js", "../logic/engine28WhatIf/job.mjs", "../routes/engine28WhatIf.js"];
+  const files = ["../logic/engine28WhatIf/whatIfCore.js", "../logic/engine28WhatIf/whatIfRun.js", "../logic/engine28WhatIf/whatIfStore.js", "../logic/engine28WhatIf/whatIfBars.js", "../logic/engine28WhatIf/job.mjs", "../routes/engine28WhatIf.js"];
   for (const f of files) {
     const src = fs.readFileSync(path.join(here, f), "utf8");
     assert.doesNotMatch(src, /engine8|tradeJournalStore|schwab|ironbeam|rithmic|placeOrder|cancelOrder/i, f);
     assert.doesNotMatch(src, /method:\s*["'](POST|PUT|PATCH|DELETE)/i, f);
     assert.doesNotMatch(src, /es-smz-manual-zones\.txt["'][^\n]*write/i, f);
   }
+});
+
+// ---------------- Sentinel fixes (Dec 7) ----------------
+
+test("fix 1: a halt AFTER the simulated exit does not make the trade UNKNOWN", () => {
+  // Stopped in the 3rd minute; a 4-hour data gap comes later (e.g. the next day's halt).
+  const b = [...bars([[7000, 7001, 6995, 6998], [6998, 6999, 6980, 6985], [6985, 6986, 6950, 6955]]), ...bars(flat(6950, 3), T0 + 5 * 3600)];
+  const r = buildWhatIfRecord({ trade: journalTrade(), bars: b, ownerZones: [] });
+  assert.equal(r.variants.SIZE300_ONLY.status, "CLOSED");
+  assert.equal(r.variants.SIZE300_ONLY.contracts[0].reason, "PROTECTIVE_STOP");
+  assert.equal(r.bars.coverage, "OK");
+  // still UNKNOWN when the gap is BEFORE the exit
+  const g = [...bars(flat(7000, 3)), ...bars([[6950, 6951, 6940, 6945]], T0 + 5 * 3600)];
+  assert.equal(buildWhatIfRecord({ trade: journalTrade(), bars: g, ownerZones: [] }).variants.SIZE300_ONLY.status, "UNKNOWN");
+});
+
+test("fix 2: contracts never mix; the entry contract is used; roll while open -> UNAVAILABLE_CONTRACT_ROLL", () => {
+  const z6 = bars([[7000, 7001, 6999, 7000], [7000, 7001, 6999, 7000], [7000, 7101, 6999, 7100], [7100, 7151, 7099, 7150]]).map((x) => ({ ...x, contract: "ESZ6" }));
+  // the next contract trades ~60 pts higher at the same minutes; its low would hit the ESZ6 stop if mixed
+  const h7 = bars([[7060, 7061, 6950, 7060], [7060, 7061, 7059, 7060], [7060, 7061, 7059, 7060], [7060, 7061, 7059, 7060]]).map((x) => ({ ...x, contract: "ESH7" }));
+  const merged = mergeBars([z6, h7], T0 + 3600);
+  assert.equal(merged.length, 8, "both contracts kept at the same minutes");
+  const pick = contractBars(merged, { entrySec: T0 + 30, entryPrice: 7000 });
+  assert.equal(pick.contract, "ESZ6");
+  assert.ok(pick.bars.every((x) => x.contract === "ESZ6"));
+  const r = buildWhatIfRecord({ trade: journalTrade(), bars: merged, ownerZones: [] });
+  assert.equal(r.bars.contract, "ESZ6");
+  assert.equal(r.variants.SIZE300_ONLY.status, "CLOSED");
+  assert.equal(r.variants.SIZE300_ONLY.contracts[0].reason, "TARGET_P1");
+  // ESZ6 stops printing while the trade is open, ESH7 keeps going > 15 min
+  const z6b = bars(flat(7000, 3)).map((x) => ({ ...x, contract: "ESZ6" }));
+  const h7b = bars(flat(7060, 40)).map((x) => ({ ...x, contract: "ESH7" }));
+  const rr = buildWhatIfRecord({ trade: journalTrade(), bars: mergeBars([z6b, h7b], T0 + 7200), ownerZones: [] });
+  assert.equal(rr.variants.SIZE300_ONLY.status, "UNAVAILABLE_CONTRACT_ROLL");
+  assert.equal(rr.final, false);
+  // mergeBars keeps the contract tag; a later untagged bar keeps the earlier tag
+  const m = mergeBars([[{ time: T0, open: 1, high: 1, low: 1, close: 1, contract: "ESZ6" }], [{ time: T0, open: 2, high: 2, low: 2, close: 2 }]], T0 + 600);
+  assert.deepEqual(m.map((x) => [x.contract, x.open]), [["ESZ6", 2]]);
+});
+
+test("fix 3: variants still open are left out of net $ and win rate and reported apart", () => {
+  const rec = (id, v) => ({ status: "OK", tradeId: id, live: { status: "CLOSED", dollars: 100 }, variants: { ZW15_STOP: v } });
+  const s = summarize([rec("a", { status: "CLOSED", dollars: 300, startContracts: 3 }), rec("b", { status: "OPEN", dollars: -900, startContracts: 3 })]);
+  assert.equal(s.ZW15_STOP.taken, 1);
+  assert.equal(s.ZW15_STOP.netDollars, 300);
+  assert.equal(s.ZW15_STOP.winRatePct, 100);
+  assert.equal(s.ZW15_STOP.largestLoss, 0);
+  assert.deepEqual([s.ZW15_STOP.open.count, s.ZW15_STOP.open.markDollarsAtLastClose], [1, -900]);
+});
+
+test("fix 4: bar cache: full read only when empty or gapped (max once per 30 min), else only the newest bars", async () => {
+  const now = (T0 + 3600) * 1000;
+  const urls = [];
+  const live = bars(flat(7000, 50), T0); // T0 .. T0+49m
+  const getJson = async (url) => {
+    urls.push(url);
+    if (url.includes("fastSignalProbe=1")) return { resolvedSymbol: "ESZ6", bars: live.slice(-10) };
+    if (url.includes("symbol=ES&")) return { resolvedSymbol: "ESZ6", bars: live };
+    if (url.includes("symbol=ESZ6")) return { resolvedSymbol: "ESZ6", bars: live };
+    throw new Error("unexpected " + url);
+  };
+  const cache = emptyBarCache();
+  let r = await refreshBarCache({ cache, getJson, base: "http://x", nowMs: now });
+  assert.deepEqual(r.reads, ["probe", "full"]);
+  assert.equal(cachedBars(cache).length, 50);
+  assert.ok(cachedBars(cache).every((b) => b.contract === "ESZ6"));
+  r = await refreshBarCache({ cache, getJson, base: "http://x", nowMs: now + 300000 });
+  assert.deepEqual(r.reads, ["probe"], "contiguous cache: probe only");
+  // a gap the probe cannot bridge, but a full read happened < 30 min ago -> wait
+  cache.contracts.ESZ6 = cache.contracts.ESZ6.slice(0, 20);
+  r = await refreshBarCache({ cache, getJson, base: "http://x", nowMs: now + 600000 });
+  assert.deepEqual(r.reads, ["probe"]);
+  r = await refreshBarCache({ cache, getJson, base: "http://x", nowMs: now + 31 * 60000 });
+  assert.deepEqual(r.reads, ["probe", "full"]);
+  // an old contract still needed (open trade before the roll) is read by name, at most every 15 min
+  const getJson2 = async (url) => {
+    urls.push(url);
+    if (url.includes("fastSignalProbe=1")) return { resolvedSymbol: "ESH7", bars: [] };
+    if (url.includes("symbol=ESZ6")) return { resolvedSymbol: "ESZ6", bars: live };
+    return { resolvedSymbol: "ESH7", bars: [] };
+  };
+  r = await refreshBarCache({ cache, getJson: getJson2, base: "http://x", nowMs: now + 50 * 60000, extraContracts: ["ESZ6"] });
+  assert.ok(r.reads.includes("contract:ESZ6"));
+  r = await refreshBarCache({ cache, getJson: getJson2, base: "http://x", nowMs: now + 55 * 60000, extraContracts: ["ESZ6"] });
+  assert.ok(!r.reads.includes("contract:ESZ6"));
+  assert.ok(urls.every((u) => u.startsWith("http://x/api/v1/futures/ohlc?")));
+  // pruning
+  const c2 = emptyBarCache();
+  addBars(c2, "ESZ6", live, { nowSec: T0 + 3600, keepFromSec: T0 + 40 * 60 });
+  assert.equal(c2.contracts.ESZ6.length, 10);
 });

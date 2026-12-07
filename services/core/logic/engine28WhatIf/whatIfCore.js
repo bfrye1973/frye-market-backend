@@ -362,6 +362,32 @@ export function marketClosedGap(aSec, bSec) {
 }
 
 /**
+ * Bars for one trade from ONE contract. Bars may carry `contract`. If the window after entry holds more
+ * than one known contract, the entry contract is the one whose bar nearest the fill opens closest to the
+ * fill price; only its bars are used. `rolledAt` = time after which only the other contract printed
+ * (> 15 min), so an open variant there cannot be finished on the entry contract.
+ */
+export function contractBars(bars, plan) {
+  const after = (bars || []).filter((b) => b.time >= plan.entrySec).sort((a, b) => a.time - b.time);
+  const known = [...new Set(after.map((b) => b.contract).filter(Boolean))];
+  const dedupe = (list) => { const m = new Map(); for (const b of list) if (!m.has(b.time) || (b.contract && !m.get(b.time).contract)) m.set(b.time, b); return [...m.values()].sort((a, b) => a.time - b.time); };
+  if (known.length <= 1) return { bars: dedupe(after), contract: known[0] || null, rule: known.length ? "SINGLE_CONTRACT" : "CONTRACT_NOT_TAGGED", rolledAt: null };
+  let best = null;
+  for (const c of known) {
+    const first = after.find((b) => b.contract === c && b.time <= plan.entrySec + 600);
+    if (!first) continue;
+    const d = Math.abs(first.open - plan.entryPrice);
+    if (!best || d < best.d) best = { c, d };
+  }
+  if (!best) return { bars: [], contract: null, rule: "ENTRY_CONTRACT_UNKNOWN", rolledAt: null };
+  const own = after.filter((b) => b.contract === best.c);
+  const lastOwn = own.length ? own[own.length - 1].time : null;
+  const lastAny = after[after.length - 1].time;
+  const rolledAt = lastOwn != null && lastAny - lastOwn > 15 * 60 ? lastOwn : null;
+  return { bars: dedupe(own), contract: best.c, rule: "ENTRY_CONTRACT_BY_FILL_PRICE", rolledAt };
+}
+
+/**
  * One What-If record for one journal trade.
  * @param {object} p.trade journal trade
  * @param {Array} p.bars completed 1m bars, ascending (any range; filtered here)
@@ -388,9 +414,10 @@ export function buildWhatIfRecord({ trade, bars, ownerZones, frozenZones = null,
     zones: { entryZone: zones.entryZone || null, targetZone: zones.targetZone || null, source: zones.source || null, reason: zones.entryZone ? null : zones.reason || null },
     management: { halfwayBreakeven, profitLockAfterP1: "max(breakeven, 50% of best), tighten only", stopFirstSameBar: true, firstBar: "first 1m bar starting at/after the fill" },
   });
-  const after = bars.filter((b) => b.time >= plan.entrySec);
-  const cov = barCoverage(after, plan.entrySec);
-  base.bars = { count: after.length, first: after[0]?.time ?? null, last: after[after.length - 1]?.time ?? null, coverage: cov.ok ? "OK" : cov.reason };
+  // One contract per trade (never mix contracts across a roll).
+  const pick = contractBars(bars, plan);
+  const after = pick.bars;
+  base.bars = { count: after.length, first: after[0]?.time ?? null, last: after[after.length - 1]?.time ?? null, contract: pick.contract, contractRule: pick.rule, coverage: "OK" };
   const variants = {};
   for (const v of VARIANTS) {
     if (v.id === "LIVE") continue;
@@ -400,23 +427,35 @@ export function buildWhatIfRecord({ trade, bars, ownerZones, frozenZones = null,
     const stopPoints = r2(Math.abs(plan.entryPrice - st.stop));
     const n = contractsFor(v, stopPoints);
     if (n === 0) { variants[v.id] = { ...head, status: "SKIPPED", reason: "SIZE_0_AT_300_RISK", stopPrice: st.stop, stopPoints, startContracts: 0, dollars: 0, totalPoints: 0 }; continue; }
-    if (!cov.ok) { variants[v.id] = { ...head, status: "UNKNOWN", reason: cov.reason, stopPrice: st.stop, stopPoints, startContracts: n }; continue; }
     const sim = simulate({ direction: plan.direction, entryPrice: plan.entryPrice, stopPrice: st.stop, targets: [plan.p1, plan.p2, plan.p2], bars: after, startContracts: n, addTrigger: v.addTrigger ?? null, halfwayBreakeven });
+    // Bar gaps matter only from the entry to this variant's simulated exit (a later halt is irrelevant).
+    const used = sim.lastBarTime == null ? [] : after.filter((b) => b.time <= sim.lastBarTime);
+    const cov = barCoverage(used, plan.entrySec);
+    if (!cov.ok) {
+      variants[v.id] = { ...head, status: "UNKNOWN", reason: cov.reason, stopPrice: st.stop, stopPoints, startContracts: n };
+      if (base.bars.coverage === "OK") base.bars.coverage = cov.reason;
+      continue;
+    }
+    if (sim.status === "OPEN" && pick.rolledAt != null) {
+      // Entry contract stopped printing (roll) while this variant was still open: cannot continue on it.
+      variants[v.id] = { ...head, status: "UNAVAILABLE_CONTRACT_ROLL", reason: `entry contract ${pick.contract} has no bars after the roll; other contract continues`, stopPrice: st.stop, stopPoints, startContracts: n, markedAtLastEntryContractBar: { totalPoints: sim.totalPoints, dollars: sim.dollars, time: sim.lastBarTime } };
+      continue;
+    }
     variants[v.id] = { ...head, stopRule: st.rule, ...sim };
   }
-  const settled = Object.values(variants).every((x) => x.status !== "OPEN" && x.status !== "UNKNOWN");
+  const settled = Object.values(variants).every((x) => !["OPEN", "UNKNOWN", "UNAVAILABLE_CONTRACT_ROLL"].includes(x.status));
   return { ...base, status: "OK", final: base.live.status === "CLOSED" && settled, variants };
 }
 
 // ---------------- totals ----------------
 
-/** Running totals per variant over trades whose LIVE trade is closed (known bad fills left out). */
+/** Running totals per variant over trades whose LIVE trade is closed (known bad fills left out). Variants still open are reported apart. */
 export function summarize(records) {
   const rows = records.filter((r) => r && r.status === "OK" && r.live?.status === "CLOSED" && !r.knownBadFill);
   const out = {};
   for (const v of VARIANTS) {
     const taken = [];
-    let skipped = 0, scaledIn = 0, reducedSize = 0, stillOpen = 0, unknown = 0;
+    let skipped = 0, scaledIn = 0, reducedSize = 0, stillOpen = 0, unknown = 0, openMark = 0;
     for (const r of rows) {
       if (v.id === "LIVE") {
         if (r.live.dollars !== null) taken.push(r.live.dollars); else unknown += 1;
@@ -425,7 +464,8 @@ export function summarize(records) {
       const x = r.variants?.[v.id];
       if (!x || x.status === "UNAVAILABLE" || x.status === "UNKNOWN") { unknown += 1; continue; }
       if (x.status === "SKIPPED") { skipped += 1; continue; }
-      if (x.status === "OPEN") stillOpen += 1;
+      if (x.status === "UNAVAILABLE_CONTRACT_ROLL") { unknown += 1; continue; }
+      if (x.status === "OPEN") { stillOpen += 1; openMark += x.dollars || 0; continue; } // reported apart, not in net $ / win rate
       if (x.scaledIn > 0) scaledIn += 1;
       if (x.startContracts < MAX_CONTRACTS) reducedSize += 1;
       taken.push(x.dollars);
@@ -444,7 +484,7 @@ export function summarize(records) {
       skipped,
       scaledIn,
       reducedSize,
-      stillOpenMarkedToLastClose: stillOpen,
+      open: { count: stillOpen, markDollarsAtLastClose: r2(openMark), note: "still open after the live trade closed; not in net $ or win rate" },
       unknownOrUnavailable: unknown,
     };
   }

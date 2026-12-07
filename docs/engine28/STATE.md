@@ -48,6 +48,7 @@ Updated: 2026-12-07 (Engine 28 developer, What-If Log, shadow). Previously 2026-
 - Entry zone: openingPlan if it carries one (it does not today), else the owner zones file zone whose 0.25% stop equals the trade's stop (read-only); frozen in the log once found. Not found -> EDGE20/ZW15 UNAVAILABLE. Bar gap that is not the market close -> UNKNOWN.
 - Store: `/var/data/replay/engine28/what-if/what-if-log.json` (override `ENGINE28_WHAT_IF_DIR`). Totals per variant (net $, win rate, largest loss, skipped, scaled in, reduced size) for all trades and since Dec 7; known bad fills (#659 list) flagged and left out.
 - Flag `ENGINE28_WHAT_IF_LOG_ENABLED` default OFF; the owner sets it on Render after merge. Endpoint is read-only and answers NOT_RUN_YET until the first run.
+- Sentinel fixes (Dec 7): bar-gap check only from entry to each variant's simulated exit; one contract per trade (entry contract by fill price; roll while open -> UNAVAILABLE_CONTRACT_ROLL); variants still open are reported apart from net $ / win rate; 1m bars cached on the disk between runs (`bars-1m-cache.json`), each run reads only the newest bars (15-min probe), a full read only on an empty or gapped cache (max every 30 min).
 
 ## Owner exit tool (PR #482)
 - `services/core/scripts/ownerPaperExit.js` (Render Shell): labeled OWNER_ADJUSTMENT exit for an open Strategy 1 PAPER trade through Engine 8's existing lifecycle route; price must have traded; lock-stop preview/guard. Watchdog labels it "owner adjustment".

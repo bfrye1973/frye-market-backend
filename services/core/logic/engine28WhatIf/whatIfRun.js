@@ -11,21 +11,28 @@ export function isStrategy1Paper(trade) {
   return String(trade?.strategyId || "") === STRATEGY1_ID && String(trade?.accountMode || "").toUpperCase() === "PAPER";
 }
 
-/** Merge bar lists (later lists win on the same time); keep completed bars only. */
+/**
+ * Merge bar lists, keeping each bar's contract (later lists win on the same contract + time; a later bar
+ * without a contract keeps the earlier bar's contract). Bars of different contracts at the same time are
+ * both kept; the simulation picks one contract per trade. Completed bars only.
+ */
 export function mergeBars(lists, nowSec) {
-  const byTime = new Map();
+  const byKey = new Map();
+  const knownAt = new Map(); // time -> contract seen
   for (const list of lists) {
     for (const b of list || []) {
       let t = Number(b?.time ?? b?.t);
       if (!Number.isFinite(t)) continue;
       if (t > 1e12) t = Math.floor(t / 1000);
+      if (t + 60 > nowSec) continue; // forming bar: never used
       const bar = { time: t, open: Number(b.open ?? b.o), high: Number(b.high ?? b.h), low: Number(b.low ?? b.l), close: Number(b.close ?? b.c) };
       if (![bar.open, bar.high, bar.low, bar.close].every(Number.isFinite)) continue;
-      if (t + 60 > nowSec) continue; // forming bar: never used
-      byTime.set(t, bar);
+      const contract = b.contract ? String(b.contract) : knownAt.get(t) || null;
+      if (contract) { bar.contract = contract; knownAt.set(t, contract); byKey.delete(`?:${t}`); }
+      byKey.set(`${contract || "?"}:${t}`, bar);
     }
   }
-  return [...byTime.values()].sort((a, b) => a.time - b.time);
+  return [...byKey.values()].sort((a, b) => a.time - b.time || String(a.contract).localeCompare(String(b.contract)));
 }
 
 /**
