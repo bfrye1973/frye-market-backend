@@ -84,7 +84,14 @@ test("anchor file: recount slices from 22:44Z; superseded anchors keep their win
   }
   for (const a of fileDoc.anchors.filter(x => x.publishFromUtc === RECOUNT_UTC))
     assert.deepEqual([a.status === "SUPERSEDED" ? a.supersededFromUtc : a.status, a.decisionDate, a.sourceContract, a.basis, Array.isArray(a.loggedInSheet)],
-      [a.id === "submicro-w2-low-7394-25-recount" ? "2026-12-03T23:19:00Z" : "OWNER_APPROVED", "2026-12-03", "ESZ6", "UNVERIFIED", true], a.id);
+      [a.id === "submicro-w2-low-7394-25-recount" ? "2026-12-03T23:19:00Z"
+        // Owner recount 2026-12-06 (21:01Z): black Micro ③ / ④ and Submicro (1) retired (engine22MinuteW4Recount20261206.test.js).
+        : ["micro-w3-high-7438-25-recount", "micro-w4-low-7318-recount", "submicro-w1-low-7318-recount", "submicro-w1-high-7432-recount"].includes(a.id) ? "2026-12-06T21:01:00Z"
+        // Owner point corrections 2026-12-06 15:39 AZ (22:39Z): Minute (0) time, (ii) 6983.75 (= Micro ① start).
+        : ["micro-w1-low-6982-75-recount", "minute-w1-low", "minute-w2-low"].includes(a.id) ? "2026-12-06T22:39:00Z"
+        // Owner degree shift 2026-12-07 (15:32Z): the old Minute (i) high moves up to Minor 1 (engine22MinuteW2Recount20261207.test.js).
+        : a.id === "minute-w1-high" ? "2026-12-07T15:32:00Z"
+        : "OWNER_APPROVED", "2026-12-03", "ESZ6", "UNVERIFIED", true], a.id);
 });
 
 test("validation fails closed on a bad recount anchor (whole file falls back, same cards)", () => {

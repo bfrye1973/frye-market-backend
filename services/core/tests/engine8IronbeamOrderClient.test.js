@@ -178,3 +178,12 @@ test("network failure never throws", async () => {
   const r = await c.getPositions();
   assert.equal(r.ok, false);
 });
+
+test("MES tick rounding never makes the real order worse than PAPER", async () => {
+  const { toMesTick } = await import("../logic/trading/ironbeam/ironbeamOrderClient.js");
+  assert.equal(toMesTick(7017.5, "SHORT"), 7017.5);      // already on a tick
+  assert.equal(toMesTick(7017.6, "SHORT"), 7017.75);     // SHORT rounds up
+  assert.equal(toMesTick(7017.6, "LONG"), 7017.5);       // LONG rounds down
+  assert.equal(toMesTick(6980.13, "SHORT"), 6980.25);
+  assert.equal(toMesTick(null, "LONG"), null);
+});

@@ -618,6 +618,48 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-05 — Engine 8 (Claude): halfway-to-P1 breakeven
 - Owner rule (Dec 5): before P1, once price has gone halfway from entry to P1, the stop on all open contracts moves to breakeven (next 1m bar on, never loosens, durable record, one priority-1 MOVE STOP alert). Case: Dec 4 02:02 LONG 7344.75, P1 7411, high 7395.75, stopped at 7306.75 on Dec 5 (−38 × 3). Off switch: ENGINE9_HALFWAY_BREAKEVEN_DISABLED=1. Sentinel PASS @eeba68a. Merged with owner OK together with #627 (MARKET entries).
 
+## 2026-12-05 (night) — Engine 8 (Claude): profit-lock MOVE STOP alerts
+- Owner trades Schwab by hand until Ironbeam API keys arrive (Ironbeam demo login fails: "Invalid api key for this user"; owner gets a key Monday; Ironbeam needs a funded account for API access). Added a priority-1 "MOVE STOP to X" phone alert each time the PAPER 50% profit lock tightens >= 2 pts after P1. With the halfway breakeven alert and Watchdog's taken/exit alerts, every stop change now reaches the phone.
+
+## 2026-12-06 — Engine 22: Emergency phone alerts (owner 10:25 AZ)
+- pushover.js: priority 2 (Emergency) only when a caller passes 2 + retry + expire (retry >= 30 s, expire <= 10800 s); receipt returned when the API gives one. Every other call is byte-identical (test vs the old payload rule).
+- Engine 22 transition + inner-retrace alerts: ENGINE22_ALERT_PRIORITY (unset = as before), _RETRY_SEC (60), _EXPIRE_SEC (3600); one log line per send attempt, no secrets. COUNT_INVALID body lists kill line, hard limit and the one-list levels (C tags) instead of "n/a".
+- Boot TEST alert: ENGINE22_ALERT_TEST_ONCE=YES + PUSHOVER_ENABLED=1 -> one "Engine 22 TEST alert" per AZ day (marker in ENGINE22_ALERT_TEST_STATE_DIR, default /var/data/replay/engine22-alert-test).
+- Waits on: Sentinel review, owner merge, then the env vars (coordinator).
+
+## 2026-12-06 — Engine Learning page (Navigator / Engine 22 lead dev)
+- Read-only `GET /api/v1/learning/engines` and `/api/v1/learning/engines/:id`. Registry `services/core/logic/learning/learningRegistry.js` (one entry per engine; 8 today). Docs read from GitHub main (5-min cache, deployed file fallback); missing source = "NO DATA YET" / "NOT LEARNING YET" with the reason. Frontend LEARNING nav item + page (separate PR).
+- Sources: Engine 1 `docs/engine1/LEARNING_LOG.md` + `LESSONS.md`; Engine 22 Learner `docs/engine22/LEARNING_LOG.md` (created, placeholder); Engine 22 Trade Learning `services/core/data/engine22-trade-learning-log.json` (manual job, deploy folder); Engine 3 `docs/engine3/zone-reader/PATTERN_LIBRARY.md`; Engine 18 confluence files on the server disk. Engine 28 Coach, Engine 4, Engine 6: no learning output yet.
+- Waits on: owner merge (backend first, then frontend).
+
+## 2026-12-06 — Engine 22 Recorder: owner recount Minute (iv) (owner 13:26 / 14:01 AZ)
+- Owner-anchor file: Micro red ③ 7428.25 / ④ 7380.50 / ⑤ 7437, Minute (iii) 7437 (time pending), Minute (iv) flat A 7315.50 / B 7433.50 / C 7278.75 (CANDIDATE), from 21:01Z; black Micro ③ / ④ and Submicro (1)/(2) superseded; `retiredRoles` for `submicro.w1.*`.
+- Cards: Minute (iv) one list (7329.75 / 7263.50 / 7210.00 / 7156.25 / 7080.00, hard limit 6982.75), Micro ①-⑤ complete, Submicro = (iv) C targets (7312.00 / 7279.00 HIT / 7237.00 / 7190.50). Engine 3/4/6 code unchanged; Engine 6 permission byte-identical (test).
+- Waits on: Sentinel review and owner merge of the backend + frontend PRs. Owner to confirm the (iii) top time (06:30 vs 10:30).
+
+## 2026-12-06 (later) — Engine 22 Recorder: Minute (iv) floor fix (owner 15:19 AZ)
+- W4 hard limit = W1 top (6982.75 was wrong). From 22:19Z: floor / kill = C low 7278.75 (count dead below, owner recounts); (iv) rows below the C low and Submicro 1.618 / 2.0 shown as not live. Engine 3/4 shared reader now invalidates on a 10m close below 7278.75; no next level below it. Engine 3/4/6 code unchanged.
+- Waits on: Sentinel + owner merge of the backend / frontend pair.
+- Same PR: owner 15:39 AZ point corrections (from 22:39Z) and the owner's chart request (Minute (0)-(iv) labels, (iv) A/B/C as Minute, retired 7671 hidden). Chart needs the owner's preview OK before merge.
+- Sentinel #640 follow-ups (PR engine22-minute-iv-sentinel-20261206): Micro ⑤ label owner-set 7437.25 @ 12/02 10:00 from 22:39Z; no (0) chart node before the owner's time; Minute / Micro `publishedAtUtc` follow content changes (Submicro keeps 21:01Z, adds `contentUpdatedAtUtc`). Sheet rows for the 15:19 / 15:39 AZ decisions appended.
+- Engine 3 Lead (12/06 16:09 AZ, PR engine22-minute-iv-wave-end-20261206, based on the #641 branch): Submicro card publishes the Minute (iv) C wave end as its own state from 23:09Z — waveEnd CANDIDATE 7278.75 "C 1.272", touchedAt 2026-12-04T20:20Z (bar start; ES bar archive: first 10m bar ≤ 7278.75 is 13:20 AZ, not the owner's 13:00 bar), observedAtUtc 20:30Z (bar close), publishFromUtc 2026-12-06T21:59:13Z (#639 deploy finished; #639 labelled 21:01Z). CONFIRMED on a 10m close > 7433.50 / KILLED on a 10m close < 7278.75 (stored). Card status END_CANDIDATE; expectedNext Minute (v) UP active; kill / confirm. Overlaps #588 (it would overwrite waveEnd): #588 must keep a card-published `waveEnd.scope` = MINUTE_W4_C.
+
+## 2026-12-07 — Engine 22 Recorder: owner degree shift, Minute (ii) DOWN (owner 08:18–08:34 AZ; lines OK 08:46 AZ)
+- Owner-anchor file (from 15:32Z): Minute (i) 6982.50 → 7438.25, (ii) A 7315.50 / B 7433.50 (C low so far 7241.25), Micro ⑤ 7438.25, Minor 1 7314.25 / Minor 2 6983.75; old Minute (i)/(ii)/(iii) and (iv) A/B/C superseded. Minute (iv) count (killed 12/06 18:00 AZ) retired.
+- Cards: Minute "MINUTE (ii) DOWN — CANDIDATE" (7330.75 / 7264.25 / 7210.50 / 7156.50 / 7080.00, hard limit 6982.50, kill < 6982.50, confirm 5 waves up + > 7319.75, owner-approved); Micro ①-⑤ = Minute (i); Submicro = every C fib 7357.75 / 7310.75 / 7277.25 (passed) / 7235.00 (next) / 7188.00 / 7112.25, waveEnd DEVELOPING; Minor 1 / 2. Chart nodes Minute (0)/(i)/(ii) A/B/C, Minor 1/2. Engine 3/4 reader: invalidation 6982.50, next 7235, LONG expectation (owner OK). Engine 3/4/6 code unchanged.
+- Sheet rows: already written by Navigator (Minute 34-36); not duplicated. Next scheduled sync will append the SUPERSEDED rows and the Minor / Micro tab rows (normal practice).
+- Waits on: Sentinel + owner merge. Owner to confirm 6982.50 vs 6983.75 (Minor 2 / Micro ① start) and the Minor names.
+- Sentinel #655 fix: Minute (ii) kill / confirm lines PROPOSED 15:32Z-15:46Z, OWNER_APPROVED from 15:46Z (owner OK 08:46 AZ), point in time.
+
+## 2026-12-07 — Engine 22 Recorder: everything uses 6982.50 (owner 09:04 AZ)
+- From 16:04Z: Minor 2 low and Micro ① start 6983.75 -> 6982.50 (11/25 07:00 wick) = Minute (0) = (ii) hard limit. Micro ① 358.00; ③ 204.75 < ① 358.00, ⑤ 57.75 < ③ holds. "Owner to confirm" notes gone (cards build them only when the prices differ).
+- Sheet: Minute History row 38 written by Navigator; ledger entry added so the sync does not repeat it on the Minute tab. Waits on Sentinel + owner merge.
+
+## 2026-12-07 — Engine 22 Wave Reader: Minute (ii) C wave-end CANDIDATE + phone alert (owner 13:03 AZ)
+- From 20:03Z: the Submicro (Minute (ii) C) card follows the running C low (owner 7241.25 point, then closed 10m lows), marks C-ladder / (ii) retrace levels TOUCHED at the bar close, and publishes `waveEnd` CANDIDATE within 3.00 pts of a level (C >= 1.0 x A; owner confirms), DEVELOPING between levels, KILLED on a 10m close < 6982.50. Today's 7209.50 (12:50 AZ bar) = CANDIDATE at (ii) 0.5 7210.50, published 20:03Z.
+- `WAVE_END_CANDIDATE` Pushover alert (per level, `PUSHOVER_MIN_INTERVAL_SEC`, behind `ENGINE22_TRANSITION_ALERTS_ENABLED`). Engine 3/4 reader passes `waveEnd.scope` / `level` / `wave`. Engine 6 permission unchanged (test).
+- Waits on: Sentinel + owner merge. Open: zone confluence needs Engine 26 data in the Engine 22 builder (null now); touchedAt = bar close here vs bar start in #642.
+
 ## 2026-12-05 (evening) — Engine 8 (Claude): Ironbeam REAL trading, steps 1–2 (#629, PR #630)
 - Owner decision: mirror every Strategy 1 PAPER trade at Ironbeam with 2 MES; run the Ironbeam DEMO account as realistic paper alongside; LIVE after demo passes; no daily loss limit. Schwab can't move futures stops via API; Ironbeam can.
 - Built: order client (auth, MARKET brackets, move stop with read-back, cancel, positions/fills, flatten) and mirror (entry after PAPER fill: two 1-contract brackets A→P1 / B→P2, same stop; stops follow the PAPER stop each lifecycle cycle, only tighter; reconciliation; kill switch). All off unless `IRONBEAM_DEMO_ORDERS_ENABLED=1` / live double switch.

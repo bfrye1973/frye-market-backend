@@ -150,7 +150,7 @@ function scannerSection(shadow, targetsCap = 8) {
 
 const lvl = l => ({
   key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price),
-  status: ["TOUCHED", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW"].includes(l?.status) ? l.status : "WATCH",
+  status: ["TOUCHED", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW", "BELOW_FLOOR"].includes(l?.status) ? l.status : "WATCH",
   ...(l?.touchPhase ? { touchPhase: l.touchPhase } : {}),
   levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
   // A14 W4 retracement: priority and the count-break zone tag (only on levels that carry them).
@@ -292,6 +292,21 @@ const recountBlock = model => {
       label: model.earlyWarningLabel ?? null, triggeredBy: model.earlyWarningRule.triggeredBy ?? null } } : {}),
     ...(model.completionRule ? { completionRule: model.completionRule } : {}),
     ...(model.recountFromUtc && model.next ? { next: { status: model.next.status ?? null, label: model.next.label ?? null, cLow: num(model.next.cLow), levels: arr(model.next.levels).map(lvl) } } : {}),
+    // Owner recount 12/06 (from 21:01Z): (iv) end CANDIDATE, confirm / kill lines, the C low vs A, the owner's card choice.
+    ...(model.waveEnd ? { waveEnd: { status: model.waveEnd.status ?? null, price: num(model.waveEnd.price), wave: model.waveEnd.wave ?? null,
+      dateAz: model.waveEnd.dateAz ?? null, timeAz: model.waveEnd.timeAz ?? null, publishedAtUtc: model.waveEnd.publishedAtUtc ?? null, label: model.waveEnd.label ?? null } } : {}),
+    ...(model.confirmRule ? { confirmRule: { rule: model.confirmRule.rule ?? null, price: num(model.confirmRule.price), label: model.confirmRule.label ?? null } } : {}),
+    ...(model.abc?.c?.end !== undefined ? { cLow: { price: num(model.abc.c.end), length: num(model.abc.c.length), ratioOfA: num(model.abc.c.ratioOfA) } } : {}),
+    // Owner 12/06 15:19 AZ (from 22:19Z): (iv) floor / kill = the C low (count dead below); the passed (i) top; levels below the floor.
+    ...(model.floor ? { floor: { price: num(model.floor.price), label: model.floor.label ?? null } } : {}),
+    ...(model.w1TopLimit ? { w1TopLimit: { price: num(model.w1TopLimit.price), status: model.w1TopLimit.status ?? null, passedBy: num(model.w1TopLimit.passedBy), label: model.w1TopLimit.label ?? null } } : {}),
+    ...(Array.isArray(model.belowFloorLevels) ? { belowFloorLevels: model.belowFloorLevels.map(lvl) } : {}),
+    ...(model.bearCase ? { bearCase: { label: model.bearCase.label ?? null, levels: arr(model.bearCase.levels).map(l => ({ price: num(l?.price), label: l?.label ?? null })) } } : {}),
+    // Owner degree shift 12/07 (from 15:32Z): the Minute (ii) C low so far (owner point, not a wave end) and the Minor label status.
+    ...(model.abc?.c?.lowSoFar !== undefined ? { cLowSoFar: { price: num(model.abc.c.lowSoFar), dateAz: model.abc.c.lowSoFarDateAz ?? null, timeAz: model.abc.c.lowSoFarTimeAz ?? null, waveEnd: false } } : {}),
+    ...(model.labelStatus ? { labelStatus: model.labelStatus } : {}),
+    ...(model.ownerCardChoice ? { ownerCardChoice: { decidedAz: model.ownerCardChoice.decidedAz ?? null, label: model.ownerCardChoice.label ?? null } } : {}),
+    ...(model.overlap?.flag ? { overlapFlag: model.overlap.flag, overlapOwnerAccepted: model.overlap.ownerAccepted === true } : {}),
     ...(model.ruleNote !== undefined ? { ruleNote: model.ruleNote ?? null } : {}),
     ...(model.innerDegree ? { innerDegree: { degree: model.innerDegree.degree ?? null, label: model.innerDegree.label ?? null } } : {}),
     ...(model.endNote ? { endNote: model.endNote } : {}),

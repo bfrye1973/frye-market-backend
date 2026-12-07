@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
 import {buildW4CTargetsV1} from "./buildOwnerNov29LowerDegreeResearchV1.js";
+import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
 
 const DEGREES = ["submicro", "micro", "subminute"];
 const finite = x => typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null;
@@ -105,10 +106,17 @@ function a8ValidEntry(e){
 }
 // Point-in-time: a saved touch is visible only at or after its touch time.
 // Owner chart observations have no time; they are visible from the seed time.
+// A closed 10m bar touch is visible only from the bar CLOSE (bar start + 10 min; touchBarStartUtc when a display layer
+// already reports touchedAt at the close), never from the bar start (Sentinel #662).
+const A8_BAR_TYPE="ES_10M_COMPLETED_OHLC";
+function a8BarStartIso(e){
+  return e.touchEvidenceType===A8_BAR_TYPE&&typeof e.touchBarStartUtc==="string"&&Number.isFinite(Date.parse(e.touchBarStartUtc))?e.touchBarStartUtc:e.touchedAt;
+}
 function a8VisibleAt(e,now){
   if(e.touchEvidenceType===A8_OWNER_TYPE)return now>=A8_OWNER_SEEDS_FROM_MS;
-  const at=typeof e.touchedAt==="string"?Date.parse(e.touchedAt):NaN;
-  return Number.isFinite(at)&&at<=now;
+  const raw=a8BarStartIso(e);
+  const at=typeof raw==="string"?Date.parse(raw):NaN;
+  return Number.isFinite(at)&&(e.touchEvidenceType===A8_BAR_TYPE?at+600000:at)<=now;
 }
 // A12 phase (locked W2 retracement map only): {splitMs: W2-low bar start, w2LowPrice}. A touch from a
 // bar that starts after the W2-low bar is a W3 pullback (touchPhase W3_PULLBACK), not a W2 touch; a
@@ -157,6 +165,14 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
     // A12 M1: a locked retracement level at or above the owner W2 low was reached by W2 itself
     // (owner anchor; the live bar window never holds the W2 bars). Visible from the anchor's publish time.
     const oa=level.ownerAnchorTouch;
+    // Owner recount 12/06: a C target at or above the owner C low was reached by C (owner point; the live bar window may not
+    // hold the C bars). Visible from the card's publish time; touchedAt = close of the owner C-low bar.
+    if(oa&&oa.type==="OWNER_C_LOW"&&Date.parse(oa.visibleFromUtc)<=now&&finite(oa.cLow)!==null&&oa.cLow<=level.price&&
+      Number.isFinite(Date.parse(oa.touchedAt))&&Date.parse(oa.touchedAt)<=now)
+      return {...level,price:level.price,status:"TOUCHED",provisional:true,touchEvidenceAvailable:true,
+        touchEvidenceType:"OWNER_C_LOW",touchedAt:oa.touchedAt,...(oa.observedAtUtc?{touchedAtUtc:oa.touchedAt,touchObservedAtUtc:oa.observedAtUtc}:{}),
+        touchEvidence:{verified:false,evidenceClass:"OWNER_C_LOW",rule:"LEVEL_AT_OR_ABOVE_OWNER_C_LOW",
+          cLow:oa.cLow,cLowDateAz:oa.dateAz??null,cLowTimeAz:oa.timeAz??null,precision:"OWNER_ANCHOR"}};
     if(oa&&oa.type==="OWNER_W2_LOW_ANCHOR"&&Date.parse(oa.visibleFromUtc)<=now&&finite(oa.w2Low)!==null&&oa.w2Low<=level.price)
       return {...level,price:level.price,status:"TOUCHED",provisional:true,touchEvidenceAvailable:true,
         touchEvidenceType:"OWNER_W2_LOW_ANCHOR",touchedAt:null,touchPhase:"W2",
@@ -176,7 +192,9 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
     if(prior&&!(phase&&prior.touchEvidenceType==="OWNER_W2_LOW_ANCHOR"))return {...level,price:level.price,status:"TOUCHED",provisional:true,
       touchEvidenceAvailable:true,
       touchEvidenceType:prior.touchEvidenceType||"PREVIOUS_SNAPSHOT",
-      touchedAt:prior.touchedAt||null,touchEvidence:prior.touchEvidence||null,...phaseOf(prior.touchedAt)};
+      // Native A8 convention: touchedAt = bar start (a display layer that shifted it to the close keeps touchBarStartUtc;
+      // normalised back here so a chained snapshot never shifts twice).
+      touchedAt:a8BarStartIso(prior)||null,touchEvidence:prior.touchEvidence||null,...phaseOf(a8BarStartIso(prior))};
     const seed=seeds.find(x=>x.key===level.key&&x.price===level.price);
     if(seed)return {...level,price:level.price,status:"TOUCHED",provisional:true,
       touchEvidenceAvailable:true,touchEvidenceType:"OWNER_CHART_OBSERVATION",
@@ -383,6 +401,98 @@ function a16OwnerChosen({degree,sc,s1,s2,oldSc,lo,hi,aLen,anchors,ladder,bUp,w5,
 // W4 low) is in the transition rules.
 const W5_STAGE_NAME="W5_UP_DEVELOPING";
 const W5_END_ZONE_STAGE_NAME="W5_UP_END_ZONE";
+// Owner recount 2026-12-06 (from 21:01Z): the Submicro card = the C targets of the Minute (iv) C leg (support, B - A x ratio).
+const PARENT_C_STAGE_NAME="PARENT_W4_C_TARGETS";
+// Owner degree shift 2026-12-07 (from 15:32Z): the Submicro card = every C fib of the Minute (ii) C leg (same ladder rules).
+const PARENT_W2_C_STAGE_NAME="PARENT_W2_C_TARGETS";
+const PARENT_C_STAGES=new Set([PARENT_C_STAGE_NAME,PARENT_W2_C_STAGE_NAME]);
+// Display tags on the Minute (ii) C ladder after the touches: TOUCHED = "passed", the highest untouched level = "next".
+function parentW2CNextTags(card){
+  return()=>{
+    if(!Array.isArray(card.levels))return;
+    const next=[...card.levels].filter(l=>l?.status!=="TOUCHED").sort((x,y)=>y.price-x.price)[0]??null;
+    card.levels=card.levels.map(l=>{const {passed,next:_n,displayTag,...rest}=l;
+      return l.status==="TOUCHED"?{...rest,passed:true,displayTag:"passed"}:l===next?{...rest,next:true,displayTag:"next"}:rest;});
+  };
+}
+const parentCAnchors=w=>w?{degree:w.degree,stage:w.stage??null,a:w.abc?.a?.end??null,b:w.parentLegs?.bHigh?.price??null,bDateAz:w.parentLegs?.bHigh?.dateAz??null,
+  bTimeAz:w.parentLegs?.bHigh?.timeAz??null,c:w.parentLegs?.cLow?.price??null}:null;
+// Minute (iv) C wave end (Engine 3 Lead 12/06 16:09 AZ): the first closed 10m bar from the first-touch bar on that closes
+// above the confirm line (CONFIRMED) or below the kill line (KILLED) decides; the event is stored and never reverts. Returns a
+// commit function (applied with the other A8 commits). Never earlier than the bar close.
+function parentCWaveEndState({degree,card,disk,updates,bars10m,now}){
+  const we=card.waveEnd,kill=finite(card.kill?.price),conf=finite(card.confirm?.price),from=Date.parse(we?.touchedAt??"");
+  const id=JSON.stringify(["a8",degree+"ParentCEnd",{price:finite(we?.price),kill,conf,touchedAt:we?.touchedAt??null}]);
+  let ev=null;
+  const st=disk[id];
+  if(st&&typeof st==="object"&&["CONFIRMED","KILLED"].includes(st.status)&&Date.parse(st.closeUtc)<=now&&Date.parse(st.barStartUtc)>=from)ev=st;
+  if(!ev&&kill!==null&&conf!==null&&Number.isFinite(from)){
+    const bars=(Array.isArray(bars10m)?bars10m:[]).map(b=>({at:a8BarTimeMs(b),close:finite(Number(b?.close??b?.c))}))
+      .filter(b=>Number.isFinite(b.at)&&b.at>=from&&b.at+600000<=now&&b.close!==null).sort((a,b)=>a.at-b.at);
+    const hit=bars.find(b=>b.close<kill||b.close>conf);
+    if(hit){
+      ev={status:hit.close<kill?"KILLED":"CONFIRMED",barStartUtc:new Date(hit.at).toISOString(),closeUtc:new Date(hit.at+600000).toISOString(),close:hit.close};
+      updates[id]=ev;
+    }
+  }
+  return()=>{
+    if(!ev)return;
+    const pub=Date.parse(we.publishFromUtc??"");
+    card.waveEnd={...we,status:ev.status,statusChangedAtUtc:ev.closeUtc,statusBar:{startUtc:ev.barStartUtc,close:ev.close},
+      publishedAtUtc:new Date(Math.max(Number.isFinite(pub)?pub:0,Date.parse(ev.closeUtc))).toISOString(),
+      label:ev.status==="CONFIRMED"?`Minute (iv) C end CONFIRMED ${Number(we.price).toFixed(2)}: 10m close ${Number(ev.close).toFixed(2)} above ${Number(conf).toFixed(2)}`
+        :`Minute (iv) C end KILLED: 10m close ${Number(ev.close).toFixed(2)} below ${Number(kill).toFixed(2)} — count dead, owner to recount`};
+    card.status=ev.status==="CONFIRMED"?"END_CONFIRMED":"COUNT_DEAD";
+    card.expectedNext={...card.expectedNext,active:ev.status==="CONFIRMED",after:ev.status==="CONFIRMED"?"NOW":"COUNT DEAD (owner recounts)",
+      label:ev.status==="CONFIRMED"?"Minute (v) UP — Minute (iv) end confirmed":"None — count dead, owner to recount"};
+  };
+}
+// Owner 12/07 13:03 AZ ("build the wave end alert"), from 20:03Z: the Minute (ii) C card follows the running C low (owner point,
+// then closed 10m lows after it), marks C-ladder and Minute (ii) retrace levels TOUCHED at the close of the first bar that
+// reached them, and publishes waveEnd CANDIDATE / DEVELOPING / KILLED. Steps and the kill event persist in the touch store.
+function minuteW2CWaveEndCommit({card,minute,disk,updates,bars10m,now}){
+  const ctx=minuteW2CContextV1(card);
+  if(!ctx)return null;
+  const id=minuteW2CStoreIdV1(ctx);
+  const stored=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
+  const r=evaluateMinuteW2CWaveEndV1({submicro:card,minute,bars10m,now,stored});
+  if(!r)return null;
+  updates[id]=r.store;
+  const touch=(l,list)=>{
+    const t=r.levelTouch(l.price);
+    if(t&&!(l.status==="TOUCHED"&&String(l.touchEvidenceType??"").startsWith("OWNER_")))
+      return {...l,status:"TOUCHED",provisional:true,touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",
+        touchedAt:t.touchedAt,touchedAtUtc:t.touchedAtUtc,touchObservedAtUtc:t.touchObservedAtUtc,touchBarStartUtc:t.touchBarStartUtc,
+        touchEvidence:{verified:true,evidenceClass:"RUNNING_C_LOW_CLOSED_10M",rule:"RUNNING_C_LOW_AT_OR_BELOW_LEVEL",list,cLow:t.low}};
+    // A closed-bar touch from the ladder layer (native: touchedAt = bar start) is reported at the bar close (same rule),
+    // and only once the bar has closed (Replay: a later stored touch is WATCH, never TOUCHED in the future).
+    if(!t&&l.status==="TOUCHED"&&l.touchEvidenceType==="ES_10M_COMPLETED_OHLC"){
+      const st=Date.parse(l.touchBarStartUtc??l.touchedAt??"");
+      if(!Number.isFinite(st)||st+A15_BAR_MS>now){
+        const {touchedAtUtc,touchObservedAtUtc,touchBarStartUtc,...rest}=l;
+        return {...rest,status:"WATCH",touchEvidenceAvailable:false,touchEvidenceType:null,touchedAt:null,touchEvidence:null};
+      }
+      const z=ms=>new Date(ms).toISOString().replace(".000Z","Z"),c=z(st+A15_BAR_MS),b=z(st);
+      return {...l,touchedAt:c,touchedAtUtc:c,touchObservedAtUtc:c,touchBarStartUtc:b};
+    }
+    return l;
+  };
+  return()=>{
+    const we=r.waveEnd,lo=r.cLow.price;
+    if(Array.isArray(card.levels))card.levels=card.levels.map(l=>touch(l,"C_LADDER"));
+    if(minute&&Array.isArray(minute.levels))minute.levels=minute.levels.map(l=>touch(l,"MINUTE_W2_RETRACE"));
+    const abc=a=>a&&a.c?{...a,c:{...a.c,lowSoFar:lo,lowSoFarSource:r.cLow.source,lowSoFarAtUtc:r.cLow.touchedAt},
+      label:typeof a.label==="string"?a.label.replace(/low so far [0-9.]+/,`low so far ${lo.toFixed(2)}`):a.label}:a;
+    card.abc=abc(card.abc);
+    card.cLowRunning=r.cLow;
+    card.waveEnd={...card.waveEnd,...we};
+    card.status=we.status==="CANDIDATE"?"END_CANDIDATE":we.status==="KILLED"?"COUNT_DEAD":"DEVELOPING";
+    if(we.status==="KILLED")card.expectedNext={...card.expectedNext,active:false,after:"COUNT DEAD (owner recounts)",label:"None — count dead, owner to recount"};
+    else if(we.status==="CANDIDATE")card.expectedNext={...card.expectedNext,after:`MINUTE (ii) END (C end candidate ${lo.toFixed(2)}; owner confirms)`};
+    if(minute){minute.abc=abc(minute.abc);minute.w2CLowRunning=r.cLow;}
+  };
+}
+const parentCStartMs=w=>{const p=parseOwnerAnchorAzTimeV1(w?.parentLegs?.bHigh?.dateAz,w?.parentLegs?.bHigh?.timeAz);return p.timeValid?p.ms:Infinity;};
 function w5ProjectionTouches({degree,card,oldCard,disk,updates,assign,assignScenario,bars10m,now}){
   const lo=finite(card.w4Low?.price),min=finite(card.minimum?.above),cap=finite(card.cap?.below);
   const at=parseOwnerAnchorAzTimeV1(card.w4Low?.dateAz,card.w4Low?.timeAz);
@@ -425,6 +535,27 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
       for(const degree of ["micro","submicro"]){
         const w5Card=nov29[degree],oldW5Card=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
+        // Owner recount 12/06 (from 21:01Z): C targets of the Minute (iv) C leg = support, completed 10m LOW <= level from the
+        // B-high bar on; levels at or above the owner C low are TOUCHED by OWNER_C_LOW. Nothing else runs on this card.
+        if(PARENT_C_STAGES.has(w5Card?.stage)){
+          const old=oldW5Card?.stage===w5Card.stage?oldW5Card:null;
+          const lv=a8Ladder({name:degree+"ParentC",model:w5Card,anchors:parentCAnchors(w5Card),side:"SUPPORT",closedOnly:true,
+            startMs:parentCStartMs(w5Card),oldModel:old,oldAnchors:parentCAnchors(old),disk,updates,currentPrice,
+            previousPrice:previousWavelength?.currentPrice,bars10m,now});
+          if(lv)assign.push([w5Card,lv]);
+          // From 23:09Z: the (iv) C wave-end state (CANDIDATE -> CONFIRMED / KILLED) on closed 10m bars, stored once seen.
+          if(w5Card.waveEnd?.scope==="MINUTE_W4_C")assignScenario.push(parentCWaveEndState({degree,card:w5Card,disk,updates,bars10m,now}));
+          // From 15:32Z (Minute (ii) C): passed / next tags. From 20:03Z (owner 12/07 13:03 AZ): running C low on closed 10m
+          // bars, level touches at the bar close and the C wave-end CANDIDATE / KILLED state (minuteW2CWaveEndV1.js).
+          if(w5Card.stage===PARENT_W2_C_STAGE_NAME){
+            const we=minuteW2CWaveEndCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
+            if(we)assignScenario.push(we);
+            assignScenario.push(parentW2CNextTags(w5Card));
+          }
+          continue;
+        }
+        // Micro ①-⑤ complete (12/06): no levels, no ladder.
+        if(w5Card?.stage==="W5_COMPLETE_PARENT_W3_END"||w5Card?.stage==="W5_COMPLETE_PARENT_W1_END")continue;
         // Owner degree recount 12/03 (from 22:44Z): a W5 end-zone card (owner W4 low as a point only). Its levels are
         // resistance from the W4-low bar on (closed 10m HIGH >= level), and the cap is watched; nothing else runs on it.
         if(w5Card?.stage===W5_END_ZONE_STAGE_NAME){

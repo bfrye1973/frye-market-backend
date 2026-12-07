@@ -159,6 +159,18 @@ function nov29W3Model(currentWavelength,degree){
   if(w5)return nov29W5Model(w,degree);
   // Owner degree recount 12/03 (from 22:44Z): a W5 end-zone card (owner W4 low as a point only) and a recount W3 card.
   if(w.stage==="W5_UP_END_ZONE"&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w5EndZone");
+  // Owner recount 12/06 (from 21:01Z): Micro ①-⑤ complete (= Minute (iii)); Submicro card = the Minute (iv) C leg and its targets.
+  if(w.stage==="W5_COMPLETE_PARENT_W3_END"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w5Complete");
+  // Owner degree shift 12/07 (from 15:32Z): Minute (0) / (i) / (ii) A / B / C, Micro ①-⑤ = Minute (i), Submicro = the (ii) C ladder
+  // (lines only), Minor 1 / 2 (Navigator default; owner may rename). Short labels (degree + wave) are made by the frontend from these.
+  if(w.stage==="W5_COMPLETE_PARENT_W1_END"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w5CompleteMinuteI");
+  if(w.stage==="W2_DOWN_CANDIDATE"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w2Candidate");
+  if(w.stage==="PARENT_W2_C_TARGETS"&&w.recountFromUtc&&w.parentLegs&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".parentW2C");
+  if(w.stage==="MINOR_1_2_DEGREE_SHIFT"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".minorShift");
+  // Owner chart request 12/06 15:36 AZ (with the 22:19Z floor fix, card field floorFix): Minute (0)-(iv) labels and the (iv) A / B / C
+  // legs on the Minute degree; the Submicro C-targets card keeps only its lines (no leg nodes).
+  if(w.stage==="W4_DOWN_END_CANDIDATE"&&w.floorFix&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w4EndCandidate");
+  if(w.stage==="PARENT_W4_C_TARGETS"&&w.recountFromUtc&&w.parentLegs&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".parentW4C");
   if(w.stage==="W3_UP_DEVELOPING"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w3UpRecount");
   // Owner 12/03 16:19 AZ: wave 2 marked by its legs (A low, B high), C in progress.
   if(w.stage==="W2_DOWN_DEVELOPING_NOT_COMPLETE"&&w.recountFromUtc&&w.w2ALow&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w2Abc");
@@ -211,8 +223,24 @@ function nov29RecountModel(w,degree,suffix){
   const modelVersion=NOV29_SCHEMA+"."+degree+suffix;
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
   const mk=n=>String(w.waves.find(x=>x?.wave===n)?.mark??("W"+n));
-  const end=suffix===".w5EndZone",abc=suffix===".w2Abc";
-  const specs=abc?[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2ALow",mk(2)+" A Low",w.w2ALow],...(w.w2BHigh?[["w2BHigh",mk(2)+" B High",w.w2BHigh]]:[])]
+  const end=suffix===".w5EndZone",abc=suffix===".w2Abc",done=suffix===".w5Complete"||suffix===".w5CompleteMinuteI",pc=suffix===".parentW4C",m4=suffix===".w4EndCandidate";
+  const m2=suffix===".w2Candidate",pc2=suffix===".parentW2C",mn=suffix===".minorShift";
+  const pcLines=pc&&w.floorFix; // after the floor fix the (iv) legs are Minute nodes; Submicro shows lines only
+  const pm=String(w.parentLabel??"").replace(/\s*C$/,"");
+  // (0) = the owner-marked Primary W4 low 6899 (11/20, time ~12:00 AZ as used by the Intermediate touch window; date-only on the
+  // anchor), so the label carries "time ~12:00".
+  // (0): only with the owner's time (11/20 14:00 from 22:39Z); before that no node (no invented time; Sentinel #640 follow-up).
+  const specs=m2?[["w0Low","(0)",w.w1?.low],["w1High",mk(1),w.w1?.high],["w2ALow",mk(2)+" A",w.w2ALow],["w2BHigh",mk(2)+" B",w.w2BHigh],
+      ...(w.w2CLowSoFar?[["w2CLowSoFar",mk(2)+" C (low so far)",w.w2CLowSoFar]]:[])]
+    :mn?w.waves.filter(x=>x?.to).map(x=>["minor"+x.wave,String(x.mark),x.to])
+    :pc2?[]
+    :m4?[...(w.w1?.low?.timeAz?[["w0Low","(0)",w.w1.low]]:[]),["w1High",mk(1),w.w1?.high],["w2Low",mk(2),w.w2Low],["w3High",mk(3),w.w3High],
+      ["w4ALow",mk(4)+" A",w.w4ALow],["w4BHigh",mk(4)+" B",w.w4BHigh],["w4CLow",mk(4)+" C = "+mk(4)+" end (CANDIDATE)",w.w4CLow]]
+    :pcLines?[]
+    :pc?[["parentALow",pm+" A Low",w.parentLegs.aLow],["parentBHigh",pm+" B High",w.parentLegs.bHigh],["parentCLow",pm+" C Low (end candidate)",w.parentLegs.cLow]]
+    :done?[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2Low",mk(2)+" Low",w.w2Low],["w3High",mk(3)+" High",w.w3High],
+      ["w4Low",mk(4)+" Low",w.w4Low],["w5High",mk(5)+" High",w.w5High]]
+    :abc?[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2ALow",mk(2)+" A Low",w.w2ALow],...(w.w2BHigh?[["w2BHigh",mk(2)+" B High",w.w2BHigh]]:[])]
     :[["w1Low",mk(1)+" start",w.w1?.low],["w1High",mk(1)+" High",w.w1?.high],["w2Low",mk(2)+" Low",w.w2Low],
     ...(end?[["w3High",mk(3)+" High",w.w3High],["w4Low",mk(4)+" Low",w.w4Low]]:[])];
   const anchors=specs.flatMap(([key,label,p])=>{
@@ -230,8 +258,18 @@ function nov29RecountModel(w,degree,suffix){
       selectedForResearchDisplay:true,noExecution:true,
     }];
   });
-  if(!anchors.length)return null;
-  const lv=abc?[
+  if(!anchors.length&&!pcLines&&!pc2)return null;
+  const lv=done||m4||m2||mn?[]:pc2?[
+    ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"C_TARGET",label:pm+" C "+Number(l.ratio).toFixed(3)+(l.status==="TOUCHED"?" (passed)":l.next?" (next)":""),
+      ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
+    ...(tick(w.hardLimit?.price)?[{key:"parentHardLimit",kind:"HARD_LIMIT",label:pm+" hard limit "+Number(w.hardLimit.price).toFixed(2)+" (wave 2 never below the wave 1 start)",ratio:null,price:w.hardLimit.price,status:"WATCH"}]:[]),
+    ...(tick(w.confirmRule?.price)?[{key:"parentConfirm",kind:"CONFIRM",label:pm+" confirm: 5 waves up + 10m close above "+Number(w.confirmRule.price).toFixed(2)+(w.confirmRule.status==="OWNER_APPROVED"?" (owner OK 12/07)":" (proposed, pending owner OK)"),ratio:null,price:w.confirmRule.price,status:"WATCH"}]:[])]
+  :pc?[
+    ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"C_TARGET",label:pm+" C "+Number(l.ratio).toFixed(3)+(l.hit?" (HIT)":""),
+      ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
+    ...(tick(w.killRule?.price)?[{key:"parentCKill",kind:"INVALIDATION",label:(w.killRule.alternateType==="COUNT_DEAD"?pm+" floor: 10m close below "+Number(w.killRule.price).toFixed(2)+" = count dead":pm+" end kill: 10m close below "+Number(w.killRule.price).toFixed(2)),ratio:null,price:w.killRule.price,status:"WATCH"}]:[]),
+    ...(tick(w.confirmRule?.price)?[{key:"parentConfirm",kind:"CONFIRM",label:pm+" end confirms: 10m close above "+Number(w.confirmRule.price).toFixed(2),ratio:null,price:w.confirmRule.price,status:"WATCH"}]:[])]
+  :abc?[
     ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"W2_RETRACEMENT",label:mk(2)+" retrace "+Number(l.ratio).toFixed(3)+(l.cConfirms?.label?" — "+l.cConfirms.label:""),
       ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
     // Owner standard 12/03 16:29 AZ: under the one-list standard the C targets are tags, not lines.
@@ -366,13 +404,19 @@ export function buildEngine22WorkingWaveNodesV1({currentWavelength,degreeStates,
   if(symbol!=="ES"||currentWavelength?.symbol!=="ES")
     return {schema:SCHEMA,available:false,reason:"ES_ONLY",readOnly:true,
       historicalAsOfSupported:false,noExecution:true};
-  const nov29Models=["micro","submicro"].map(d=>nov29W3Model(currentWavelength,d)).filter(Boolean);
+  // Minute joins only with the owner's 12/06 (iv) card after the floor fix (earlier outputs unchanged).
+  // Minor joins only with the owner's 12/07 degree shift (Minor 1 / 2); then the older Minor degree-state
+  // nodes are hidden (kept as models, not displayed), as for Minute.
+  const nov29Models=["micro","submicro","minute","minor"].map(d=>nov29W3Model(currentWavelength,d))
+    .filter(m=>m&&(m.degree!=="minute"||m.modelVersion.endsWith(".w4EndCandidate")||m.modelVersion.endsWith(".w2Candidate"))
+      &&(m.degree!=="minor"||m.modelVersion.endsWith(".minorShift")));
   const nov29Degrees=new Set(nov29Models.map(m=>m.degree));
   const models=[...REVIEW_SOURCES.map(r=>fromModel(currentWavelength,
       nov29Degrees.has(r.degree)?{...r,display:false}:r)).filter(Boolean),
     ...nov29Models,
     ...["micro","submicro"].map(d=>nov29ProposedModel(currentWavelength,d)).filter(Boolean),
-    ...buildSelectedDegreeNodeModelsV1({currentWavelength,degreeStates})];
+    ...buildSelectedDegreeNodeModelsV1({currentWavelength,degreeStates})
+      .map(m=>m.degree==="minor"&&nov29Degrees.has("minor")?{...m,selectedForResearchDisplay:false}:m)];
   const degrees=Object.fromEntries(DEGREE_ORDER.map(degree=>{
     const selected=models.filter(m=>m.degree===degree&&m.selectedForResearchDisplay);
     const nodes=selected.flatMap(m=>m.anchors);

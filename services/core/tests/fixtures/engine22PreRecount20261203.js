@@ -10,8 +10,74 @@ export const RECOUNT_DECISION_IDS = ["degree-ladder-and-chart-colours-20261203",
 export const W2_ABC_DECISION_IDS = ["submicro-2-zigzag-abc-c-down-20261203"];
 export const W2_ABC_RULE_IDS = ["submicro-w2-below-7318-20261203"];
 export const RECOUNT_SUPERSEDED_COUNT_ID = "submicro-w5-diagonal-and-micro-w3-from-6982-75";
-export function preRecountDoc(doc) {
+// Owner recount 2026-12-06 (21:01Z): Micro red count, Minute (iv), Submicro (1)/(2) retired. Tests of the earlier counts run on
+// the file as it stood before it (pre1206Doc); the 12/06 change is covered in engine22MinuteW4Recount20261206.test.js.
+export const RECOUNT_1206_UTC = "2026-12-06T21:01:00Z";
+// Owner point corrections 2026-12-06 15:39 AZ (22:39Z), stripped together with the 12/06 recount.
+export const POINTS_1206_UTC = "2026-12-06T22:39:00Z";
+const DAY_1206 = [RECOUNT_1206_UTC, POINTS_1206_UTC];
+export const RECOUNT_1206_DECISION_IDS = ["owner-recount-minute-iv-20261206", "submicro-card-minute-iv-c-targets-20261206", "minute-iv-hard-limit-w1-top-20261206", "minute-points-correction-20261206", "minute-chart-labels-20261206"];
+export const RECOUNT_1206_SUPERSEDED_COUNT_ID = "micro-5-up-from-7318-and-submicro-1-2";
+// Sheet rows the 12/06 change added to loggedInSheet of earlier anchors (Micro History rows 33-34).
+const ROWS_1206 = new Set(["Micro History#33", "Micro History#34"]);
+// Owner degree shift 2026-12-07 08:18-08:34 AZ (15:32Z): Minute (i) 6982.50 -> 7438.25, Minute (ii) DOWN candidate, Minor 1 / 2.
+// Tests of the 12/06 count run on the file as it stood before it (pre1207Doc); the 12/07 change is covered in
+// engine22MinuteW2Recount20261207.test.js.
+export const RECOUNT_1207_UTC = "2026-12-07T15:32:00Z";
+export const RECOUNT_1207_DECISION_IDS = ["minute-ii-degree-shift-20261207", "minute-ii-lines-approved-20261207"];
+// Owner 09:04 AZ (16:04Z): everything uses 6982.50 (Minor 2 low, Micro ① start). Stripped together with the 12/07 shift.
+export const POINTS_1207_UTC = "2026-12-07T16:04:00Z";
+export const POINTS_1207_DECISION_IDS = ["low-6982-50-everywhere-20261207"];
+export function pre1604Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
+  d.anchors = d.anchors.filter(a => a.publishFromUtc !== POINTS_1207_UTC).map(a => {
+    if (a.supersededFromUtc !== POINTS_1207_UTC) return a;
+    const {supersededFromUtc, ...rest} = a;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  d.policyDecisions = d.policyDecisions.filter(p => !POINTS_1207_DECISION_IDS.includes(p.id));
+  return d;
+}
+export function loadPre1604(loadOwnerAnchors, liveFilePath) {
+  const doc = pre1604Doc(JSON.parse(fs.readFileSync(liveFilePath, "utf8")));
+  const filePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-pre-1604-")), "owner-anchors.pre-1604.json");
+  fs.writeFileSync(filePath, JSON.stringify(doc, null, 2) + "\n");
+  return {doc, anchors: loadOwnerAnchors({filePath}), filePath};
+}
+export function pre1207Doc(doc) {
+  const d = pre1604Doc(doc);
+  d.anchors = d.anchors.filter(a => a.publishFromUtc !== RECOUNT_1207_UTC).map(a => {
+    if (a.supersededFromUtc !== RECOUNT_1207_UTC) return a;
+    const {supersededFromUtc, ...rest} = a;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  d.policyDecisions = d.policyDecisions.filter(p => !RECOUNT_1207_DECISION_IDS.includes(p.id));
+  d.updatedAz = "2026-12-06";
+  return d;
+}
+export function loadPre1207(loadOwnerAnchors, liveFilePath) {
+  const doc = pre1207Doc(JSON.parse(fs.readFileSync(liveFilePath, "utf8")));
+  const filePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-pre-1207-")), "owner-anchors.pre-1207.json");
+  fs.writeFileSync(filePath, JSON.stringify(doc, null, 2) + "\n");
+  return {doc, anchors: loadOwnerAnchors({filePath}), filePath};
+}
+export function pre1206Doc(doc) {
+  const d = pre1207Doc(doc);
+  d.anchors = d.anchors.filter(a => !DAY_1206.includes(a.publishFromUtc)).map(a => {
+    const out = {...a};
+    if (Array.isArray(out.loggedInSheet)) out.loggedInSheet = out.loggedInSheet.filter(x => !ROWS_1206.has(`${x.tab}#${x.row}`));
+    if (!DAY_1206.includes(out.supersededFromUtc)) return out;
+    const {supersededFromUtc, supersededBy, ...rest} = out;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  delete d.retiredRoles;
+  d.policyDecisions = d.policyDecisions.filter(p => !RECOUNT_1206_DECISION_IDS.includes(p.id));
+  d.supersededCounts = d.supersededCounts.filter(c => c.id !== RECOUNT_1206_SUPERSEDED_COUNT_ID);
+  d.updatedAz = "2026-12-03";
+  return d;
+}
+export function preRecountDoc(doc) {
+  const d = pre1206Doc(doc);
   d.anchors = d.anchors.filter(a => !RECOUNT_DAY.includes(a.publishFromUtc)).map(a => {
     if (a.supersededFromUtc !== RECOUNT_UTC) return a;
     const {supersededFromUtc, supersededOn, supersededBy, supersededReason, ...rest} = a;
@@ -29,7 +95,7 @@ export function preRecountDoc(doc) {
 }
 // The file as it stood before the owner's 16:19 AZ update (23:19Z): the degree recount without the Submicro (2) ABC.
 export function preW2AbcDoc(doc) {
-  const d = JSON.parse(JSON.stringify(doc));
+  const d = pre1206Doc(doc);
   d.anchors = d.anchors.filter(a => a.publishFromUtc !== W2_ABC_UTC).map(a => {
     if (a.supersededFromUtc !== W2_ABC_UTC) return a;
     const {supersededFromUtc, supersededOn, supersededBy, supersededReason, ...rest} = a;
@@ -50,6 +116,13 @@ import path from "node:path";
 export function loadPreRecount(loadOwnerAnchors, liveFilePath) {
   const doc = preRecountDoc(JSON.parse(fs.readFileSync(liveFilePath, "utf8")));
   const filePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-pre-recount-")), "owner-anchors.pre-recount.json");
+  fs.writeFileSync(filePath, JSON.stringify(doc, null, 2) + "\n");
+  return {doc, anchors: loadOwnerAnchors({filePath}), filePath};
+}
+// Loads the file as it stood before the owner recount of 2026-12-06 (21:01Z): {doc, anchors, filePath}.
+export function loadPre1206(loadOwnerAnchors, liveFilePath) {
+  const doc = pre1206Doc(JSON.parse(fs.readFileSync(liveFilePath, "utf8")));
+  const filePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-pre-1206-")), "owner-anchors.pre-1206.json");
   fs.writeFileSync(filePath, JSON.stringify(doc, null, 2) + "\n");
   return {doc, anchors: loadOwnerAnchors({filePath}), filePath};
 }

@@ -1,7 +1,7 @@
 {
   "schema": "engine22.ownerAnchors.v1",
   "description": "Single source of truth for Engine 22 owner wave anchors and structural references. Cards read this file; the Master Sheet History rows are generated from it. Research only.",
-  "updatedAz": "2026-12-03",
+  "updatedAz": "2026-12-07",
   "timezone": "America/Phoenix",
   "convention": "WICK_EXTREMES_ALL_DEGREES",
   "researchOnly": true,
@@ -113,6 +113,90 @@
       ],
       "decision": "Owner (16:19 AZ): Submicro (2) is NOT complete; zigzag ABC down. A 7392.75 @ 12:30 (feed 10m low 7394.25 @ 12:40), B 7422.50 @ 14:00 (feed 10m high 7422.25 @ 14:20), C down in progress. C targets 7383.25 / 7372.50 / 7359.00 / 7344.00; (2) retracements 7388.50 / 7375.00 / 7361.50; (2) must hold above 7318.00 (kill: 10m close below 7318.00; early warning: 10m close below 7359.00). (3) extensions from the C low once C ends. The (2) 7394.25 low (row 43) is superseded as the (2) end from 23:19Z.",
       "source": "Owner 2026-12-03 16:19 AZ via Engine 22 Navigator ('(2) is NOT complete: zigzag ABC down'); Submicro History rows 45-46"
+    },
+    {
+      "id": "owner-recount-minute-iv-20261206",
+      "decisionDate": "2026-12-06",
+      "degrees": [
+        "minute",
+        "micro",
+        "submicro"
+      ],
+      "decision": "Owner (13:26 AZ): 'our call is good, lets roll with that'. Red Micro count = what happened: ① 7340.50, ② 7223.50, ③ 7428.25 (12/01 13:45), ④ 7380.50 (12/02 00:10), ⑤ 7437 (12/02 06:30; feed 7438.25; time 06:30 vs 10:30 pending owner) = Minute (iii) end (6982.75 -> 7437 = 454.25). Minute (iv) DOWN = regular flat: A 7315.50 (12/03 05:30), B 7433.50 (12/03 10:30, 97% of A), C 7278.75 (12/04 13:00; feed 7278.25 @ 13:20) = (iv) end CANDIDATE (C 1.27 x A). (iv) one list (retrace of (iii)): 0.236 7329.75 / 0.382 7263.50 / 0.5 7210.00 / 0.618 7156.25 / 0.786 7080.00, hard limit 6982.75. Confirms on a 10m close > 7433.50; '(iv) done' killed on a 10m close < 7278.75. R2 overlap with the (i) high 7314.25 owner-accepted (flagged, not blocking). Next: Minute (v) UP (provisional 7535.25 / 7611.25 / 7694.00). Black Micro ⑤ from 7318 (cap 7532.75, kill 7315.50) and Submicro (1)/(2) ABC (7392.75 / 7422.50 / 7394.25; kill 7318) retired from 21:01Z.",
+      "source": "Owner 2026-12-06 13:26 / 14:01 AZ via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-38"
+    },
+    {
+      "id": "submicro-card-minute-iv-c-targets-20261206",
+      "decisionDate": "2026-12-06",
+      "degrees": [
+        "submicro"
+      ],
+      "decision": "Owner (14:01 AZ): the Submicro card shows the C TARGET fibs of Minute (iv)'s C leg: B 7433.50 - A 121.50 x 1.0 7312.00 / 1.272 7279.00 (HIT: C low 7278.75) / 1.618 7237.00 / 2.0 7190.50 (Math.round(v/0.25)*0.25). Hard limit 6982.75; (iv) end CANDIDATE 7278.75 (confirm 10m close > 7433.50, kill 10m close < 7278.75).",
+      "source": "Owner 2026-12-06 13:26 / 14:01 AZ via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-38"
+    },
+    {
+      "id": "minute-iv-hard-limit-w1-top-20261206",
+      "decisionDate": "2026-12-06",
+      "degrees": [
+        "minute",
+        "submicro"
+      ],
+      "decision": "Owner (15:19 AZ): a wave 4's hard limit is the wave 1 TOP, not the wave 3 start; 6982.75 was wrong. Minute (iv): hard limit = (i) top 7314.25, already passed by 35.50 (owner-accepted overlap), so the floor / kill = the C low 7278.75: a 10m close below = count dead, owner to recount (not 'C extending'). (iv) retrace 0.236 7329.75 touched; 0.382 7263.50 / 0.5 7210.00 / 0.618 7156.25 / 0.786 7080.00 are below the C low (count dead), not live. Submicro C targets: 1.0 7312.00 reached, 1.272 7279.00 HIT; 1.618 7237.00 / 2.0 7190.50 below the floor, not valid. 7210 / 6982.75 only as bear-case confirm levels. Cards from 22:19Z.",
+      "source": "Owner 2026-12-06 15:19 AZ via Engine 22 Navigator"
+    },
+    {
+      "id": "minute-points-correction-20261206",
+      "decisionDate": "2026-12-06",
+      "degrees": [
+        "minute",
+        "micro"
+      ],
+      "decision": "Owner (15:39 AZ): Minute (0) / (i) start 6899 at 11/20 14:00; (ii) 6983.75 at 11/25 07:00 (was 6982.75 @ 07:30); (iii) = Micro ⑤ 7437.25 at 12/02 10:00 (was 7437 @ 06:30). (iii) = 453.50; (iv) retrace 0.236 7330.25 (touched) / 0.382 7264.00 / 0.5 7210.50 / 0.618 7157.00 / 0.786 7080.75 (below the C low: count dead). (iv) A 121.75, B 7433.50 = 97% of A, C 7278.75 = 1.27 x A. C targets 7311.75 / 7278.75 (C confirms 1.272 x A at the C low) / 7236.50 / 7190.00 (last two below the floor, not valid). Hard limit (i) top 7314.25 (overlapped, owner-accepted) -> floor / kill 10m close < 7278.75. (v) 7535.25 / 7611.50 / 7694.00. Bear-case / every-up-count line 6983.75. Cards from 22:39Z.",
+      "source": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27"
+    },
+    {
+      "id": "minute-chart-labels-20261206",
+      "decisionDate": "2026-12-06",
+      "degrees": [
+        "minute",
+        "micro",
+        "submicro"
+      ],
+      "decision": "Owner (15:36 AZ, chart screenshot): remove the retired Nov 23 Minute W1 7671 label from the current chart; label the (iv) legs as MINUTE (iv) A / B / C (Submicro is only the C-target card); add Minute labels in the owner's red: (0) 6899, (i) 7314.25, (ii), (iii), (iv) C (CANDIDATE); Micro ①-⑤ inside (iii) if supported. Chart change behind a preview the owner checks before merge.",
+      "source": "Owner 2026-12-06 15:36 AZ (chart screenshot) via Engine 22 Navigator; PR #640 / FE #291"
+    },
+    {
+      "id": "minute-ii-degree-shift-20261207",
+      "decisionDate": "2026-12-07",
+      "degrees": [
+        "minor",
+        "minute",
+        "micro",
+        "submicro"
+      ],
+      "decision": "Owner (08:18-08:34 AZ): the Minute (iv) count was killed 12/06 18:00 AZ. Degree shift: Minute (i) = 6982.50 (11/25 07:00, wick) -> 7438.25 (12/02 10:00) = 455.75, Micro ①-⑤ inside (⑤ = 7438.25). Minute (ii) DOWN in progress, CANDIDATE: A 7315.50 (12/03 05:30), B 7433.50 (12/03 10:30), C falling (low so far 7241.25, 12/07 07:30). (ii) retrace 7330.75 / 7264.25 / 7210.50 / 7156.50 / 7080.00; hard limit 6982.50. Submicro = all C fibs (B - A 122.75 x 0.618 / 1.0 / 1.272 / 1.618 / 2.0 / 2.618): 7357.75 / 7310.75 / 7277.25 / 7235.00 / 7188.00 / 7112.25. Old Minute (i)/(ii) 6899 -> 7314.25 -> 6983.75 = Minor 1 / 2 (Navigator default, owner may rename). Lines: kill 10m close < 6982.50; confirm 5 waves up + 10m close > 7319.75. Minute (iv)/(v) retired. Cards from 15:32Z.",
+      "source": "Owner 2026-12-07 08:18-08:34 AZ (degree shift; Minute (ii) DOWN candidate) via Engine 22 Navigator; Master Sheet Minute History rows 34-36"
+    },
+    {
+      "id": "minute-ii-lines-approved-20261207",
+      "decisionDate": "2026-12-07",
+      "degrees": [
+        "minute",
+        "submicro"
+      ],
+      "decision": "Owner (08:46 AZ, via the Engine 22 coordinator): 'lets do it, I am pretty sure our wave count is right. They can take long at that point.' The Minute (ii) lines are owner-approved: kill = 10m close < 6982.50 (count dead, owner recounts); confirm = 5 waves up + 10m close > 7319.75. Engines 3/4 may show a LONG setup at the C end zone (7235 / 7210): owner-approved, not blocked. Minor 1 / Minor 2 = Navigator default names (owner may rename). Cards from 15:32Z.",
+      "source": "Owner 2026-12-07 08:46 AZ via Engine 22 coordinator (Navigator)"
+    },
+    {
+      "id": "low-6982-50-everywhere-20261207",
+      "decisionDate": "2026-12-07",
+      "degrees": [
+        "minor",
+        "minute",
+        "micro"
+      ],
+      "decision": "Owner (09:04 AZ, via the Engine 22 coordinator): 'yes everything use 6982.50'. Minor 2 low and Micro ① start move from 6983.75 to 6982.50 (11/25 07:00, wick), matching Minute (0) and the Minute (ii) hard limit. Micro ① = 6982.50 -> 7340.50 = 358.00; ③ 204.75 < ① 358.00, so ⑤ < ③ (⑤ 57.75) holds. Cards from 16:04Z.",
+      "source": "Owner 2026-12-07 09:04 AZ ('yes everything use 6982.50') via Engine 22 coordinator; Master Sheet Minute History row 38"
     }
   ],
   "anchors": [
@@ -920,7 +1004,7 @@
       "source": "Owner degree recount 2026-12-03 15:44 AZ (charts 15:40/15:42) via Engine 22 Navigator; Master Sheet rows: Micro History 27-32, Submicro History 41-44, Minute History 14-18, Minor History 31-32, Intermediate History 10, Start Here 9",
       "sourceId": "OWNER_20261203_RECOUNT_MINUTE_I_6899_TO_7314_25",
       "decisionDate": "2026-12-03",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-03T22:44:00Z",
       "loggedInSheet": [
         {
@@ -928,7 +1012,9 @@
           "row": 14
         }
       ],
-      "note": "Minute (i) = 6899 -> 7314.25 (415.25). Minute i-v builds Minor 1. Wick low, time unknown."
+      "note": "Minute (i) = 6899 -> 7314.25 (415.25). Minute i-v builds Minor 1. Wick low, time unknown.",
+      "supersededFromUtc": "2026-12-06T22:39:00Z",
+      "supersededBy": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27"
     },
     {
       "id": "minute-w1-high",
@@ -943,7 +1029,7 @@
       "source": "Owner degree recount 2026-12-03 15:44 AZ (charts 15:40/15:42) via Engine 22 Navigator; Master Sheet rows: Micro History 27-32, Submicro History 41-44, Minute History 14-18, Minor History 31-32, Intermediate History 10, Start Here 9",
       "sourceId": "OWNER_20261203_RECOUNT_MINUTE_I_6899_TO_7314_25",
       "decisionDate": "2026-12-03",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-03T22:44:00Z",
       "replacesAnchor": "micro-w1-high-7314-25",
       "loggedInSheet": [
@@ -952,7 +1038,8 @@
           "row": 15
         }
       ],
-      "note": "Previously Micro W1 high (Micro History row 24) and Minor W1 high (Minor History row 29)."
+      "note": "Previously Micro W1 high (Micro History row 24) and Minor W1 high (Minor History row 29).",
+      "supersededFromUtc": "2026-12-07T15:32:00Z"
     },
     {
       "id": "minute-w2-low",
@@ -967,7 +1054,7 @@
       "source": "Owner degree recount 2026-12-03 15:44 AZ (charts 15:40/15:42) via Engine 22 Navigator; Master Sheet rows: Micro History 27-32, Submicro History 41-44, Minute History 14-18, Minor History 31-32, Intermediate History 10, Start Here 9",
       "sourceId": "OWNER_20261203_RECOUNT_MINUTE_II_6982_75",
       "decisionDate": "2026-12-03",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-03T22:44:00Z",
       "replacesAnchor": "micro-w2-low-6982-75",
       "loggedInSheet": [
@@ -976,7 +1063,9 @@
           "row": 16
         }
       ],
-      "note": "Minute (ii) held above 6899. Minute (iii) UP in progress from 6982.75 = Micro ①-⑤; (iii) ends where Micro ⑤ ends. Previously Micro W2 (Micro History row 25) and Minor W2 (Minor History row 30)."
+      "note": "Minute (ii) held above 6899. Minute (iii) UP in progress from 6982.75 = Micro ①-⑤; (iii) ends where Micro ⑤ ends. Previously Micro W2 (Micro History row 25) and Minor W2 (Minor History row 30).",
+      "supersededFromUtc": "2026-12-06T22:39:00Z",
+      "supersededBy": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27"
     },
     {
       "id": "minor-1-start-6899-recount",
@@ -1016,7 +1105,7 @@
       "source": "Owner degree recount 2026-12-03 15:44 AZ (charts 15:40/15:42) via Engine 22 Navigator; Master Sheet rows: Micro History 27-32, Submicro History 41-44, Minute History 14-18, Minor History 31-32, Intermediate History 10, Start Here 9",
       "sourceId": "OWNER_20261203_RECOUNT_MICRO_1_6982_75_TO_7340_50",
       "decisionDate": "2026-12-03",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-03T22:44:00Z",
       "loggedInSheet": [
         {
@@ -1024,7 +1113,9 @@
           "row": 27
         }
       ],
-      "note": "Micro ① = 6982.75 -> 7340.50 = 357.75 (inside Minute (iii))."
+      "note": "Micro ① = 6982.75 -> 7340.50 = 357.75 (inside Minute (iii)).",
+      "supersededFromUtc": "2026-12-06T22:39:00Z",
+      "supersededBy": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27"
     },
     {
       "id": "micro-w1-high-7340-50-recount",
@@ -1046,6 +1137,10 @@
         {
           "tab": "Micro History",
           "row": 27
+        },
+        {
+          "tab": "Micro History",
+          "row": 33
         }
       ],
       "note": "Micro ① high (feed time ~01:50 AZ). Previously the Submicro W1 high."
@@ -1076,6 +1171,10 @@
         {
           "tab": "Micro History",
           "row": 28
+        },
+        {
+          "tab": "Micro History",
+          "row": 34
         }
       ],
       "note": "Micro ② held above 6982.75. Previously the Submicro W2 low."
@@ -1093,7 +1192,7 @@
       "source": "Owner degree recount 2026-12-03 15:44 AZ (charts 15:40/15:42) via Engine 22 Navigator; Master Sheet rows: Micro History 27-32, Submicro History 41-44, Minute History 14-18, Minor History 31-32, Intermediate History 10, Start Here 9",
       "sourceId": "OWNER_20261203_RECOUNT_MICRO_3_7438_25",
       "decisionDate": "2026-12-03",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-03T22:44:00Z",
       "replacesAnchor": "submicro-w4-b-high",
       "loggedInSheet": [
@@ -1102,7 +1201,9 @@
           "row": 29
         }
       ],
-      "note": "Micro ③ = 7223.50 -> 7438.25 = 214.75, shorter than ① 357.75, so ⑤ must be shorter than ③. Previously the Submicro W4 B high (owner said 7439)."
+      "note": "Micro ③ = 7223.50 -> 7438.25 = 214.75, shorter than ① 357.75, so ⑤ must be shorter than ③. Previously the Submicro W4 B high (owner said 7439).",
+      "supersededFromUtc": "2026-12-06T21:01:00Z",
+      "supersededBy": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37"
     },
     {
       "id": "micro-w4-low-7318-recount",
@@ -1117,7 +1218,7 @@
       "source": "Owner degree recount 2026-12-03 15:44 AZ (charts 15:40/15:42) via Engine 22 Navigator; Master Sheet rows: Micro History 27-32, Submicro History 41-44, Minute History 14-18, Minor History 31-32, Intermediate History 10, Start Here 9",
       "sourceId": "OWNER_20261203_RECOUNT_MICRO_4_7318",
       "decisionDate": "2026-12-03",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-03T22:44:00Z",
       "replacesAnchor": "submicro-w4-low",
       "ownerPointOnly": true,
@@ -1140,7 +1241,9 @@
           "row": 30
         }
       ],
-      "note": "Owner value 7318.00 (feed wick 7315.50 @ 05:50). ④ dipped below the ① high 7340.50 (overlap); the owner keeps the count. Micro ⑤ UP from 7318 = Submicro (1)-(5): cap below 7532.75 (⑤ < ③ 214.75); likely end 7508-7532; ⑤ end = Minute (iii) end. Kill: 10m close below 7315.50."
+      "note": "Owner value 7318.00 (feed wick 7315.50 @ 05:50). ④ dipped below the ① high 7340.50 (overlap); the owner keeps the count. Micro ⑤ UP from 7318 = Submicro (1)-(5): cap below 7532.75 (⑤ < ③ 214.75); likely end 7508-7532; ⑤ end = Minute (iii) end. Kill: 10m close below 7315.50.",
+      "supersededFromUtc": "2026-12-06T21:01:00Z",
+      "supersededBy": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37"
     },
     {
       "id": "submicro-w1-low-7318-recount",
@@ -1155,7 +1258,7 @@
       "source": "Owner degree recount 2026-12-03 15:44 AZ (charts 15:40/15:42) via Engine 22 Navigator; Master Sheet rows: Micro History 27-32, Submicro History 41-44, Minute History 14-18, Minor History 31-32, Intermediate History 10, Start Here 9",
       "sourceId": "OWNER_20261203_RECOUNT_SUBMICRO_1_7318_TO_7432",
       "decisionDate": "2026-12-03",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-03T22:44:00Z",
       "loggedInSheet": [
         {
@@ -1163,7 +1266,9 @@
           "row": 42
         }
       ],
-      "note": "Submicro (1) = 7318.00 -> 7432.00 = 114.00, inside Micro ⑤."
+      "note": "Submicro (1) = 7318.00 -> 7432.00 = 114.00, inside Micro ⑤.",
+      "supersededFromUtc": "2026-12-06T21:01:00Z",
+      "supersededBy": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37"
     },
     {
       "id": "submicro-w1-high-7432-recount",
@@ -1178,7 +1283,7 @@
       "source": "Owner degree recount 2026-12-03 15:44 AZ (charts 15:40/15:42) via Engine 22 Navigator; Master Sheet rows: Micro History 27-32, Submicro History 41-44, Minute History 14-18, Minor History 31-32, Intermediate History 10, Start Here 9",
       "sourceId": "OWNER_20261203_RECOUNT_SUBMICRO_1_7318_TO_7432",
       "decisionDate": "2026-12-03",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-03T22:44:00Z",
       "replacesAnchor": "submicro-w5-inner1-high",
       "loggedInSheet": [
@@ -1187,7 +1292,9 @@
           "row": 42
         }
       ],
-      "note": "Feed 10m high 7432.25 @ 10:50; owner value 7432.00."
+      "note": "Feed 10m high 7432.25 @ 10:50; owner value 7432.00.",
+      "supersededFromUtc": "2026-12-06T21:01:00Z",
+      "supersededBy": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37"
     },
     {
       "id": "submicro-w2-low-7394-25-recount",
@@ -1235,7 +1342,7 @@
       "source": "Owner 2026-12-03 16:19 AZ via Engine 22 Navigator ('(2) is NOT complete: zigzag ABC down'); Submicro History rows 45-46. Owner value 7392.75 @ 12:30 AZ; ES 10m feed low 7394.25 @ 12:40 AZ.",
       "sourceId": "OWNER_20261203_SUBMICRO_2_A_LOW_7392_75",
       "decisionDate": "2026-12-03",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-03T23:19:00Z",
       "timeSource": "OWNER_1230_AZ_FEED_10M_LOW_7394_25_AT_1240",
       "feedValue": {
@@ -1255,7 +1362,9 @@
           "row": 45
         }
       ],
-      "note": "Submicro (2) is a zigzag ABC down. A = 7432.00 -> 7392.75 = 39.25. (2) must hold above the (1) start 7318.00."
+      "note": "Submicro (2) is a zigzag ABC down. A = 7432.00 -> 7392.75 = 39.25. (2) must hold above the (1) start 7318.00.",
+      "supersededFromUtc": "2026-12-06T21:01:00Z",
+      "supersededBy": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37"
     },
     {
       "id": "submicro-w2-b-high-7422-50",
@@ -1270,7 +1379,7 @@
       "source": "Owner 2026-12-03 16:19 AZ via Engine 22 Navigator ('(2) is NOT complete: zigzag ABC down'); Submicro History rows 45-46. Owner value 7422.50 @ 14:00 AZ; ES 10m feed high 7422.25 @ 14:20 AZ.",
       "sourceId": "OWNER_20261203_SUBMICRO_2_B_HIGH_7422_50",
       "decisionDate": "2026-12-03",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-03T23:19:00Z",
       "timeSource": "OWNER_1400_AZ_FEED_10M_HIGH_7422_25_AT_1420",
       "feedValue": {
@@ -1285,7 +1394,561 @@
           "row": 46
         }
       ],
-      "note": "Zigzag: B stayed below the (1) high 7432.00. C down from B: 1.0 7383.25 / 1.272 7372.50 / 1.618 7359.00 / 2.0 7344.00. (2) retracement of (1): 0.382 7388.50 / 0.5 7375.00 / 0.618 7361.50. C subdivides (a-b-c); (2) is complete only when C's inner a-b-c is done and C >= about 1.0 x A. (3) extensions are measured from the C low once it ends."
+      "note": "Zigzag: B stayed below the (1) high 7432.00. C down from B: 1.0 7383.25 / 1.272 7372.50 / 1.618 7359.00 / 2.0 7344.00. (2) retracement of (1): 0.382 7388.50 / 0.5 7375.00 / 0.618 7361.50. C subdivides (a-b-c); (2) is complete only when C's inner a-b-c is done and C >= about 1.0 x A. (3) extensions are measured from the C low once it ends.",
+      "supersededFromUtc": "2026-12-06T21:01:00Z",
+      "supersededBy": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37",
+      "decisionDate": "2026-12-06",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-06T21:01:00Z",
+      "id": "micro-w3-high-7428-25-red",
+      "degree": "micro",
+      "wave": "Micro ③ high (red count = what happened)",
+      "cardRole": "micro.w3.high",
+      "price": 7428.25,
+      "dateAz": "2026-12-01",
+      "timeAz": "13:45",
+      "sourceId": "OWNER_20261206_MICRO_RED_3_7428_25",
+      "replacesAnchor": "micro-w3-high-7438-25-recount",
+      "loggedInSheet": [
+        {
+          "tab": "Micro History",
+          "row": 35
+        }
+      ],
+      "note": "③ = 7223.50 -> 7428.25 = 204.75. Black ③ 7438.25 swallowed red ③-④-⑤ as one wave (Micro History row 38)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37",
+      "decisionDate": "2026-12-06",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-06T21:01:00Z",
+      "id": "micro-w4-low-7380-50-red",
+      "degree": "micro",
+      "wave": "Micro ④ low (red count)",
+      "cardRole": "micro.w4.low",
+      "price": 7380.5,
+      "dateAz": "2026-12-02",
+      "timeAz": "00:10",
+      "ownerPointOnly": true,
+      "sourceId": "OWNER_20261206_MICRO_RED_4_7380_50",
+      "replacesAnchor": "micro-w4-low-7318-recount",
+      "loggedInSheet": [
+        {
+          "tab": "Micro History",
+          "row": 36
+        }
+      ],
+      "note": "Stayed above the ① high 7340.50 (no overlap); 0.23 of ③. The black ④ 7318 was really A of Minute (iv)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37",
+      "decisionDate": "2026-12-06",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-06T21:01:00Z",
+      "id": "micro-w5-high-7437-red",
+      "degree": "micro",
+      "wave": "Micro ⑤ high = Minute (iii) end",
+      "cardRole": "micro.w5.high",
+      "price": 7437,
+      "dateAz": "2026-12-02",
+      "timeAz": "06:30",
+      "timePending": true,
+      "ownerAlternateTimeAz": "10:30",
+      "feedValue": {
+        "price": 7438.25,
+        "timeAz": "06:30",
+        "kind": "10m high"
+      },
+      "sourceId": "OWNER_20261206_MICRO_RED_5_7437_MINUTE_III_END",
+      "loggedInSheet": [
+        {
+          "tab": "Micro History",
+          "row": 37
+        }
+      ],
+      "note": "Owner value 7437 (feed 7438.25 @ 06:30). ⑤ shorter than ③. Time 06:30 kept; owner said 10:30 at 12:54 AZ (Minute History row 23): time pending owner. Row 37 lists (iv) A 7318 / B 7432 from the earlier read; the owner's (iv) legs are Minute rows 20-21 (A 7315.50, B 7433.50).",
+      "supersededFromUtc": "2026-12-06T22:39:00Z",
+      "supersededBy": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37",
+      "decisionDate": "2026-12-06",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-06T21:01:00Z",
+      "id": "minute-w3-high-7437",
+      "degree": "minute",
+      "wave": "Minute (iii) high ((iii) complete; (iv) DOWN)",
+      "cardRole": "minute.w3.high",
+      "price": 7437,
+      "dateAz": "2026-12-02",
+      "timeAz": "06:30",
+      "timePending": true,
+      "ownerAlternateTimeAz": "10:30",
+      "waveEndStatus": "CANDIDATE",
+      "feedValue": {
+        "price": 7438.25,
+        "timeAz": "06:30",
+        "kind": "10m high"
+      },
+      "sourceId": "OWNER_20261206_MINUTE_III_HIGH_7437",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 19
+        },
+        {
+          "tab": "Minute History",
+          "row": 23
+        }
+      ],
+      "note": "(iii) = 6982.75 -> 7437 = 454.25 (longer than (i) 415.25). Owner price 7437 (feed 7438.25 @ 06:30). Time 06:30 vs 10:30 unconfirmed by the owner: 06:30 kept, pending.",
+      "supersededFromUtc": "2026-12-06T22:39:00Z",
+      "supersededBy": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37",
+      "decisionDate": "2026-12-06",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-06T21:01:00Z",
+      "id": "minute-w4-a-low-7315-50",
+      "degree": "minute",
+      "wave": "Minute (iv) A low",
+      "cardRole": "minute.w4.a.low",
+      "price": 7315.5,
+      "dateAz": "2026-12-03",
+      "timeAz": "05:30",
+      "sourceId": "OWNER_20261206_MINUTE_IV_A_LOW_7315_50",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 20
+        }
+      ],
+      "note": "A = 7437 -> 7315.50 = 121.50. Owner handwritten 12/06 12:58 AZ (dates written 11/03-11/04, read as 12/03-12/04).",
+      "supersededFromUtc": "2026-12-07T15:32:00Z"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37",
+      "decisionDate": "2026-12-06",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-06T21:01:00Z",
+      "id": "minute-w4-b-high-7433-50",
+      "degree": "minute",
+      "wave": "Minute (iv) B high (regular flat)",
+      "cardRole": "minute.w4.b.high",
+      "price": 7433.5,
+      "dateAz": "2026-12-03",
+      "timeAz": "10:30",
+      "correctionType": "FLAT",
+      "sourceId": "OWNER_20261206_MINUTE_IV_B_HIGH_7433_50",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 21
+        }
+      ],
+      "note": "B = 97% of A: regular flat (failed retest under the 7437 top). C = B - A 121.50 x 1.0 7312.00 / 1.272 7279.00 / 1.618 7237.00 / 2.0 7190.50.",
+      "supersededFromUtc": "2026-12-07T15:32:00Z"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37",
+      "decisionDate": "2026-12-06",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-06T21:01:00Z",
+      "id": "minute-w4-c-low-7278-75",
+      "degree": "minute",
+      "wave": "Minute (iv) C low = (iv) end CANDIDATE",
+      "cardRole": "minute.w4.c.low",
+      "price": 7278.75,
+      "dateAz": "2026-12-04",
+      "timeAz": "13:00",
+      "waveEndStatus": "CANDIDATE",
+      "overlapAccepted": true,
+      "feedValue": {
+        "price": 7278.25,
+        "timeAz": "13:20",
+        "kind": "10m low"
+      },
+      "sourceId": "OWNER_20261206_MINUTE_IV_C_LOW_7278_75_END_CANDIDATE",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 22
+        }
+      ],
+      "note": "C = 154.75 = 1.27 x A (1.272 x A = 7279.00, HIT). (iv) depth 0.35 of (iii). R2 OVERLAP: below the Minute (i) high 7314.25, OWNER ACCEPTED (flagged, not blocking). Confirms: 10m close > 7433.50 (B). Kill of '(iv) done': 10m close < 7278.75. Hard limit 6982.75. Then Minute (v) UP.",
+      "firstTouchBar": {
+        "startUtc": "2026-12-04T20:20:00Z",
+        "low": 7278.25,
+        "source": "ES_BAR_ARCHIVE_10M_ESZ6"
+      },
+      "supersededFromUtc": "2026-12-07T15:32:00Z"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27",
+      "decisionDate": "2026-12-06",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-06T22:39:00Z",
+      "id": "minute-w1-low-6899-1400",
+      "degree": "minute",
+      "wave": "Minute (0) / (i) start (= Primary W4 low)",
+      "cardRole": "minute.w1.low",
+      "price": 6899,
+      "dateAz": "2026-11-20",
+      "timeAz": "14:00",
+      "sourceId": "OWNER_20261206_MINUTE_0_6899_1400",
+      "replacesAnchor": "minute-w1-low",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 25
+        }
+      ],
+      "note": "Owner: 'W1 low time is 2:00 PM'. Replaces time UNKNOWN (Minute History row 14).",
+      "supersededFromUtc": "2026-12-07T15:32:00Z"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27",
+      "decisionDate": "2026-12-06",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-06T22:39:00Z",
+      "id": "minute-w2-low-6983-75",
+      "degree": "minute",
+      "wave": "Minute (ii) low",
+      "cardRole": "minute.w2.low",
+      "price": 6983.75,
+      "dateAz": "2026-11-25",
+      "timeAz": "07:00",
+      "sourceId": "OWNER_20261206_MINUTE_II_6983_75",
+      "replacesAnchor": "minute-w2-low",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 26
+        }
+      ],
+      "note": "Owner: 'W2 11/25 7:00am 6983.75'. Replaces 6982.75 @ 07:30. (iii) start = 6983.75.",
+      "supersededFromUtc": "2026-12-07T15:32:00Z"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27",
+      "decisionDate": "2026-12-06",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-06T22:39:00Z",
+      "id": "micro-w1-low-6983-75",
+      "degree": "micro",
+      "wave": "Micro ① start (= Minute (ii) low)",
+      "cardRole": "micro.w1.low",
+      "price": 6983.75,
+      "dateAz": "2026-11-25",
+      "timeAz": "07:00",
+      "cardNote": "MINUTE (ii) LOW",
+      "sourceId": "OWNER_20261206_MICRO_1_START_6983_75",
+      "replacesAnchor": "micro-w1-low-6982-75-recount",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 26
+        }
+      ],
+      "note": "Follows the owner's Minute (ii) correction (Micro ① starts at the Minute (ii) low). PENDING OWNER OK: the owner corrected the Minute (ii) low; moving the Micro ① start with it is the Recorder's mapping, to be confirmed.",
+      "priceToConfirm": true,
+      "supersededFromUtc": "2026-12-07T16:04:00Z"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27",
+      "decisionDate": "2026-12-06",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-06T22:39:00Z",
+      "id": "minute-w3-high-7437-25",
+      "degree": "minute",
+      "wave": "Minute (iii) high ((iii) complete; (iv) DOWN)",
+      "cardRole": "minute.w3.high",
+      "price": 7437.25,
+      "dateAz": "2026-12-02",
+      "timeAz": "10:00",
+      "waveEndStatus": "CANDIDATE",
+      "sourceId": "OWNER_20261206_MINUTE_III_HIGH_7437_25",
+      "replacesAnchor": "minute-w3-high-7437",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 27
+        }
+      ],
+      "note": "Owner: 'W3 12/02 7437.25 at 10:00am'. Replaces 7437 @ 06:30 (settles 06:30 vs 10:30). (iii) = 453.50.",
+      "supersededFromUtc": "2026-12-07T15:32:00Z"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27",
+      "decisionDate": "2026-12-06",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-06T22:39:00Z",
+      "id": "micro-w5-high-7437-25",
+      "degree": "micro",
+      "wave": "Micro ⑤ high = Minute (iii) end",
+      "cardRole": "micro.w5.high",
+      "price": 7437.25,
+      "dateAz": "2026-12-02",
+      "timeAz": "10:00",
+      "sourceId": "OWNER_20261206_MICRO_5_7437_25",
+      "replacesAnchor": "micro-w5-high-7437-red",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 27
+        }
+      ],
+      "note": "Owner 15:39 AZ: (iii) = Micro ⑤ = 7437.25 @ 10:00. ⑤ = 56.75.",
+      "supersededFromUtc": "2026-12-07T15:32:00Z"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-07 08:18-08:34 AZ (degree shift; Minute (ii) DOWN candidate) via Engine 22 Navigator; Master Sheet Minute History rows 34-36",
+      "decisionDate": "2026-12-07",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-07T15:32:00Z",
+      "id": "minute-w1-low-6982-50",
+      "degree": "minute",
+      "wave": "Minute (0) = Minute (i) start (wick)",
+      "cardRole": "minute.w1.low",
+      "price": 6982.5,
+      "dateAz": "2026-11-25",
+      "timeAz": "07:00",
+      "sourceId": "OWNER_20261207_MINUTE_0_6982_50",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 34
+        }
+      ],
+      "note": "Owner: 'count wick down 11/25 7:00am 6982.50'. Degree shift: Minute (i) = 6982.50 -> 7438.25. Replaces the 12/06 Minute (0) 6899 (now Minor 1 start). Minute (ii) hard limit (W2 never below the W1 start)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-07 08:18-08:34 AZ (degree shift; Minute (ii) DOWN candidate) via Engine 22 Navigator; Master Sheet Minute History rows 34-36",
+      "decisionDate": "2026-12-07",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-07T15:32:00Z",
+      "id": "minute-w1-high-7438-25",
+      "degree": "minute",
+      "wave": "Minute (i) high (= Micro ⑤ end)",
+      "cardRole": "minute.w1.high",
+      "price": 7438.25,
+      "dateAz": "2026-12-02",
+      "timeAz": "10:00",
+      "sourceId": "OWNER_20261207_MINUTE_I_HIGH_7438_25",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 35
+        }
+      ],
+      "note": "(i) = 455.75 (Micro ①-⑤ inside). Replaces 7437.25."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-07 08:18-08:34 AZ (degree shift; Minute (ii) DOWN candidate) via Engine 22 Navigator; Master Sheet Minute History rows 34-36",
+      "decisionDate": "2026-12-07",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-07T15:32:00Z",
+      "id": "minute-w2-a-low-7315-50",
+      "degree": "minute",
+      "wave": "Minute (ii) A low",
+      "cardRole": "minute.w2.a.low",
+      "price": 7315.5,
+      "dateAz": "2026-12-03",
+      "timeAz": "05:30",
+      "sourceId": "OWNER_20261207_MINUTE_II_A_7315_50",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 36
+        }
+      ],
+      "note": "Minute (ii) DOWN, in progress, CANDIDATE. A = 7438.25 - 7315.50 = 122.75."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-07 08:18-08:34 AZ (degree shift; Minute (ii) DOWN candidate) via Engine 22 Navigator; Master Sheet Minute History rows 34-36",
+      "decisionDate": "2026-12-07",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-07T15:32:00Z",
+      "id": "minute-w2-b-high-7433-50",
+      "degree": "minute",
+      "wave": "Minute (ii) B high",
+      "cardRole": "minute.w2.b.high",
+      "price": 7433.5,
+      "dateAz": "2026-12-03",
+      "timeAz": "10:30",
+      "legLowSoFar": {
+        "price": 7241.25,
+        "dateAz": "2026-12-07",
+        "timeAz": "07:30",
+        "kind": "C low so far (owner)"
+      },
+      "sourceId": "OWNER_20261207_MINUTE_II_B_7433_50",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 36
+        }
+      ],
+      "note": "B 7433.50 (96% of A, below the A start 7438.25; pattern not named by the owner). C falling: low so far 7241.25 (12/07 07:30 AZ, owner; not a wave end)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-07 08:18-08:34 AZ (degree shift; Minute (ii) DOWN candidate) via Engine 22 Navigator; Master Sheet Minute History rows 34-36",
+      "decisionDate": "2026-12-07",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-07T15:32:00Z",
+      "id": "micro-w5-high-7438-25",
+      "degree": "micro",
+      "wave": "Micro ⑤ high = Minute (i) end",
+      "cardRole": "micro.w5.high",
+      "price": 7438.25,
+      "dateAz": "2026-12-02",
+      "timeAz": "10:00",
+      "sourceId": "OWNER_20261207_MICRO_5_7438_25",
+      "replacesAnchor": "micro-w5-high-7437-25",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 35
+        }
+      ],
+      "note": "Owner 12/07: Micro ①-⑤ unchanged inside Minute (i); ⑤ = 7438.25 at 10:00 (was 7437.25)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-07 08:18-08:34 AZ (degree shift; Minute (ii) DOWN candidate) via Engine 22 Navigator; Master Sheet Minute History rows 34-36",
+      "decisionDate": "2026-12-07",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-07T15:32:00Z",
+      "id": "minor-w1-high-7314-25",
+      "degree": "minor",
+      "wave": "Minor 1 high (Navigator default; owner may rename)",
+      "cardRole": "minor.w1.high",
+      "price": 7314.25,
+      "dateAz": "2026-11-23",
+      "timeAz": "08:30",
+      "labelStatus": "NAVIGATOR_DEFAULT_OWNER_MAY_RENAME",
+      "sourceId": "OWNER_20261207_MINOR_1_HIGH_7314_25",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 34
+        }
+      ],
+      "note": "Old Minute (i) 6899 -> 7314.25 moves up a degree: Minor 1 (Navigator default 12/07 08:46 AZ; owner may rename)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-07 08:18-08:34 AZ (degree shift; Minute (ii) DOWN candidate) via Engine 22 Navigator; Master Sheet Minute History rows 34-36",
+      "decisionDate": "2026-12-07",
+      "status": "SUPERSEDED",
+      "publishFromUtc": "2026-12-07T15:32:00Z",
+      "id": "minor-w2-low-6983-75",
+      "degree": "minor",
+      "wave": "Minor 2 low (Navigator default; owner may rename)",
+      "cardRole": "minor.w2.low",
+      "price": 6983.75,
+      "dateAz": "2026-11-25",
+      "timeAz": "07:00",
+      "labelStatus": "NAVIGATOR_DEFAULT_OWNER_MAY_RENAME",
+      "sourceId": "OWNER_20261207_MINOR_2_LOW_6983_75",
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 34
+        }
+      ],
+      "note": "Old Minute (ii) 6983.75 moves up a degree: Minor 2 (Navigator default 12/07 08:46 AZ; owner may rename). Same 11/25 07:00 pivot as the new Minute (0) 6982.50 (wick): 1.25 apart, owner to confirm which price.",
+      "supersededFromUtc": "2026-12-07T16:04:00Z"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-07 09:04 AZ ('yes everything use 6982.50') via Engine 22 coordinator; Master Sheet Minute History row 38",
+      "decisionDate": "2026-12-07",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-07T16:04:00Z",
+      "dateAz": "2026-11-25",
+      "timeAz": "07:00",
+      "price": 6982.5,
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 38
+        }
+      ],
+      "id": "minor-w2-low-6982-50",
+      "degree": "minor",
+      "wave": "Minor 2 low (wick; = Minute (0))",
+      "cardRole": "minor.w2.low",
+      "labelStatus": "NAVIGATOR_DEFAULT_OWNER_MAY_RENAME",
+      "sourceId": "OWNER_20261207_MINOR_2_LOW_6982_50",
+      "replacesAnchor": "minor-w2-low-6983-75",
+      "note": "Owner 09:04 AZ: everything uses 6982.50 (11/25 07:00 wick). Minor 2 = 7314.25 -> 6982.50 = 331.75; matches Minute (0) and the Minute (ii) hard limit."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-07 09:04 AZ ('yes everything use 6982.50') via Engine 22 coordinator; Master Sheet Minute History row 38",
+      "decisionDate": "2026-12-07",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-07T16:04:00Z",
+      "dateAz": "2026-11-25",
+      "timeAz": "07:00",
+      "price": 6982.5,
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 38
+        }
+      ],
+      "id": "micro-w1-low-6982-50",
+      "degree": "micro",
+      "wave": "Micro ① start (wick; = Minute (0))",
+      "cardRole": "micro.w1.low",
+      "cardNote": "MINUTE (0) LOW",
+      "sourceId": "OWNER_20261207_MICRO_1_START_6982_50",
+      "replacesAnchor": "micro-w1-low-6983-75",
+      "note": "Owner 09:04 AZ: everything uses 6982.50 (11/25 07:00 wick). Micro ① = 6982.50 -> 7340.50 = 358.00; ③ 204.75 < ① 358.00, so ⑤ < ③ (⑤ 57.75) still holds."
     }
   ],
   "supersededCounts": [
@@ -1334,6 +1997,33 @@
       ],
       "note": "Owner degree recount, not a kill rule: every pivot is kept and re-degreed one level up. From 22:44Z (point in time); earlier windows unchanged.",
       "source": "Owner degree recount 2026-12-03 15:44 AZ (charts 15:40/15:42) via Engine 22 Navigator; Master Sheet rows: Micro History 27-32, Submicro History 41-44, Minute History 14-18, Minor History 31-32, Intermediate History 10, Start Here 9"
+    },
+    {
+      "id": "micro-5-up-from-7318-and-submicro-1-2",
+      "degrees": [
+        "minute",
+        "micro",
+        "submicro"
+      ],
+      "count": "Minute (iii) UP in progress; black Micro ① 7340.50, ② 7223.50, ③ 7438.25, ④ 7318.00, ⑤ UP (cap 7532.75, end zone 7508.25-7532.75, kill 10m close below 7315.50); Submicro (1) 7318.00 -> 7432.00, (2) 7394.25 then zigzag ABC A 7392.75 / B 7422.50 (kill 10m close below 7318.00)",
+      "status": "SUPERSEDED",
+      "supersededOn": "2026-12-06",
+      "invalidation": {
+        "rule": "10m close below 7318.00 (Submicro) / 7315.50 (Micro)",
+        "barTimeAz": "2026-12-04 08:00 (Submicro) / 2026-12-04 10:30 (Micro)",
+        "closePrice": null
+      },
+      "replacedBy": [
+        "micro-w3-high-7428-25-red",
+        "micro-w4-low-7380-50-red",
+        "micro-w5-high-7437-red",
+        "minute-w3-high-7437",
+        "minute-w4-a-low-7315-50",
+        "minute-w4-b-high-7433-50",
+        "minute-w4-c-low-7278-75"
+      ],
+      "note": "Owner recount (red = what happened). From 21:01Z (point in time); earlier windows unchanged. Kill times as logged in Minute History row 19; close prices not recorded. Kill rules micro-w5-below-7315-50-20261203, submicro-w2-below-7318-20261203 and submicro-3-below-7318-20261203 stop covering from 21:01Z (their count anchors are no longer in force); their rule state is unchanged (owner decision via the transition Action).",
+      "source": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37"
     }
   ],
   "contractRollNote": "Contract roll ESZ6 -> ESH7 (Dec 11-18 2026). Every anchor carries sourceContract (the contract its price was read on); original prices never change. Per D4 (Engine 11 rollover proposal): Micro/Submicro card levels may show a DISPLAY translation (price + coefficient, labelled 'translated from ESZ6 by +X.XX') after the display switch; Primary/Intermediate/Minor are never translated. Translation stays OFF until the owner approves the coefficient (ESH7 - ESZ6 spread; no shared roll table exists in the repo) and the switch time, and sets translationEnabled. Touches and kill rules never compare ESZ6 levels with ESH7 bars: CONTRACT_MISMATCH. Transition rules without sourceContract are in fromContract prices. See logic/engine22/roll/contractRollV1.js.",
@@ -1759,6 +2449,18 @@
       "registeredSource": "Owner via Engine 22 Navigator 2026-12-03 16:19 AZ ((2) ABC; count in force from 23:19Z); Submicro History row 46. Watches 10m bars from 2026-12-03T22:44Z (the owner's '(2) must hold above 7318.00' since the recount, row 43), so a break inside 22:44Z-23:19Z stays covered after 23:19Z (Sentinel #569)",
       "note": "Kill: a closed 10m bar closing below 7318.00 means (2) went beyond the start of (1): owner recount. Early warning (not a kill): a closed 10m close below 7359.00 (C past 1.618 x A).",
       "replaces": "submicro-3-below-7318-20261203"
+    }
+  ],
+  "retiredRoles": [
+    {
+      "id": "submicro-1-2-count-retired-20261206",
+      "roles": [
+        "submicro.w1.low",
+        "submicro.w1.high"
+      ],
+      "fromUtc": "2026-12-06T21:01:00Z",
+      "reason": "Owner 2026-12-06: Submicro (1) 7318 -> 7432 / (2) ABC (7392.75 / 7422.50 / 7394.25) never happened (7432 was B of Minute (iv)); from 21:01Z the Submicro card shows the Minute (iv) C targets (owner 14:01 AZ).",
+      "source": "Owner 2026-12-06 13:26 AZ ('our call is good, lets roll with that') and 14:01 AZ (Submicro card = Minute (iv) C targets) via Engine 22 Navigator; Master Sheet Minute History rows 19-23, Micro History rows 33-37"
     }
   ]
 }

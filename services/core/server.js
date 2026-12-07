@@ -1,5 +1,6 @@
 import engine22WaveHistoryRouter,{nodeHistoryPreflight} from "./routes/engine22WaveHistory.js";
 import engine22WaveReadInputsRouter from "./routes/engine22WaveReadInputs.js";
+import { sendEngine22TestAlertOnce } from "./logic/engine22/transition/transitionAlertsV1.js";
 import engine27MicroAlignmentHistoryRouter from "./routes/engine27MicroAlignmentHistory.js";
 // services/core/server.js
 // Backend-1 (Core API) — Express entry (ESM)
@@ -76,6 +77,7 @@ import engine26ManualHardSignalRouter from "./routes/engine26ManualHardSignal.js
 import futuresOhlcRouter from "./routes/futuresOhlc.js";
 import futuresMarketMeterRouter from "./routes/futuresMarketMeter.js";
 import { makeEngine18LevelRecordRouter } from "./routes/engine18LevelRecord.js";
+import { makeLearningEnginesRouter } from "./routes/learningEngines.js"; // Engine Learning page (read-only)
 import { startLevelRecorder } from "./logic/engine18/engine18LevelRecord.js";
 import esReactionScore from "./routes/esReactionScore.js";
 import { esVolumeBehaviorRouter } from "./routes/esVolumeBehavior.js";
@@ -240,6 +242,8 @@ app.use("/api/v1", engine29CrossMarketStressRouter);
 app.use("/api/v1", engine29ReceiptVerifyRouter);
 app.use("/api/v1", engine27MicroAlignmentHistoryRouter);
 app.use("/api/v1", engine28APipelineDoctorRouter);
+// Engine Learning page: GET /api/v1/learning/engines[/:id] — read-only.
+app.use("/api/v1", makeLearningEnginesRouter());
 // Engine 12 Trade Investigator: GET-only, read-only, off unless TRADE_INVESTIGATOR_ENABLED=true.
 app.use("/api/v1", makeTradeInvestigatorRouter());
 app.use("/api/v1", engine6ENoTradeFunnelRouter);
@@ -485,6 +489,8 @@ const HOST = "0.0.0.0";
 
 app.listen(PORT, HOST, () => {
   console.log(`[OK] core listening on :${PORT}`);
+  // Engine 22 (owner 12/06): one TEST phone alert per AZ day when ENGINE22_ALERT_TEST_ONCE=YES and PUSHOVER_ENABLED=1.
+  sendEngine22TestAlertOnce().catch(() => {});
   // Engine6 P0: new source-valid completed-1m bar can wake the existing
   // protected canonical run-all-engines pipeline ahead of the 3-minute cron.
   // Disabled unless explicitly opted in; never creates an alternate order path.

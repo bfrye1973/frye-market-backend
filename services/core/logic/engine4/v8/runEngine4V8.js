@@ -17,6 +17,7 @@ import { buildTodTable } from "./volumeRead.js";
 import { updateVerdict } from "./verdict.js";
 import { readWaveContext } from "./context.js";
 import { readLiquidityContext, readZoneFeedFile } from "./liquidity.js";
+import { marketClock } from "./marketClock.js";
 import { readSubmicroCard } from "../../engine3/v7/sourceEngine22.js";
 import { readLocation } from "../../engine3/v7/location.js";
 import { trackVisit } from "../../engine3/v7/visit.js";
@@ -112,6 +113,7 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
       // R5 (owner §11.5): the same Engine 22 Submicro card Engine 3 v7 reads first. Context only: the verdict does not
       // read it (Engine 4 team to decide how volume uses it). Only with the read-order switch on (args.r5Enabled).
       ...(args.r5Enabled === true ? { card: submicroCardForEngine4(readSubmicroCard({ engine22WaveStrategy: args.engine22WaveStrategy ?? null, now, bars10m })) } : {}) },
+    marketClock: marketClock(now),
     liquidityContext: { available: liquidity.available, reason: liquidity.reason, sizeClass: liquidity.sizeClass, ahead: liquidity.ahead, tough: liquidity.tough, levels: liquidity.levels, summary: liquidity.summary },
     state: vw.state,
     side: usable ? vw.side : null,                 // BUYERS | SELLERS | null (NONE): CONFIRMED only

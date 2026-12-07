@@ -15,7 +15,7 @@ function fresh(visitId) {
     bar1: null, bar2: null, paused: 0, recent: [], fade: 0, confirmedAtBarCloseMs: null, history: [], bars: [] };
 }
 
-const brief = (r) => (r ? { startMs: r.startMs, closeTimeMs: r.closeTimeMs, side: r.side, how: r.how, relVol20: r.relVol20, relVolTod: r.relVolTod, close: r.close } : null);
+const brief = (r) => (r ? { startMs: r.startMs, closeTimeMs: r.closeTimeMs, side: r.side, how: r.how, relVol: r.relVol ?? r.relVol20, volBasis: r.volBasis ?? null, relVol20: r.relVol20, relVolTod: r.relVolTod, close: r.close } : null);
 
 /**
  * prior: previous verdict state; visit: Engine 4's own visit view ({active, visitId, startedAtMs});
@@ -40,7 +40,7 @@ export function updateVerdict({ prior = null, visit = null, bars5m = [], zone = 
     reads.push(r);
     step(s, r, config);
     s.bars = [...(s.bars ?? []), { startMs: r.startMs, closeTimeMs: r.closeTimeMs, close: r.close, side: r.side, how: r.how, qualifies: r.qualifies,
-      relVol20: r.relVol20, relVolTod: r.relVolTod, events: r.events ?? [], climax: r.climax ?? null }].slice(-8);
+      relVol: r.relVol ?? r.relVol20, volBasis: r.volBasis ?? null, relVol20: r.relVol20, relVolTod: r.relVolTod, events: r.events ?? [], climax: r.climax ?? null }].slice(-8);
     s.cursorStartMs = r.startMs;
   }
   return { state: s, view: viewOf(s, reads, config, namedReads(s, zone, wave, config), wave) };
@@ -66,10 +66,10 @@ export function namedReads(s, zone, wave, config = ENGINE4_V8_CONFIG) {
   }
   for (const b of [...win].reverse()) {
     const a = b.events.find((e) => e.type === "ABSORPTION");
-    if (a && !out.absorption) out.absorption = { side: a.defenders, atBarCloseMs: b.closeTimeMs, text: `ABSORPTION for ${a.defenders.toLowerCase()} at the ${lvl(a)} (${hhmm(b.startMs)}, relVol ${b.relVol20}x, closed back)` };
+    if (a && !out.absorption) out.absorption = { side: a.defenders, atBarCloseMs: b.closeTimeMs, text: `ABSORPTION for ${a.defenders.toLowerCase()} at the ${lvl(a)} (${hhmm(b.startMs)}, ${b.relVol ?? b.relVol20}x normal, closed back)` };
     const w = b.events.find((e) => e.type === "WEAK_BREAK");
     if (w && !out.weakBreak) out.weakBreak = { breakSide: OPP[w.defenders], atBarCloseMs: b.closeTimeMs, text: `WEAK BREAK ${w.direction.toLowerCase()} through the ${lvl(w)} on light volume (${hhmm(b.startMs)}): not confirming ${OPP[w.defenders].toLowerCase()}` };
-    if (b.climax && !out.climax) out.climax = { exhaustedSide: b.climax.moveSide, atBarCloseMs: b.closeTimeMs, text: `CLIMAX: relVol ${b.climax.relVol20}x after a ${b.climax.move}-pt move (${hhmm(b.startMs)}): possible ${b.climax.moveSide.toLowerCase()} exhaustion` };
+    if (b.climax && !out.climax) out.climax = { exhaustedSide: b.climax.moveSide, atBarCloseMs: b.closeTimeMs, text: `CLIMAX: ${b.climax.relVol20}x normal after a ${b.climax.move}-pt move (${hhmm(b.startMs)}): possible ${b.climax.moveSide.toLowerCase()} exhaustion` };
   }
   // NOT_AGAINST: light pushes into a defended level that fail, with no qualifying attacker bar in the window.
   const pushes = win.flatMap((b) => b.events.filter((e) => e.type === "LIGHT_PUSH_FAILED").map((e) => ({ ...e, b })));
@@ -79,7 +79,7 @@ export function namedReads(s, zone, wave, config = ENGINE4_V8_CONFIG) {
     if (!win.some((b) => b.qualifies && b.side === attackers)) {
       const n = pushes.filter((p) => p.defenders === last.defenders).length;
       out.notAgainst = { side: last.defenders, atBarCloseMs: last.b.closeTimeMs, pushes: n,
-        text: `NOT_AGAINST ${last.defenders.toLowerCase()}: ${n} light push${n > 1 ? "es" : ""} ${last.direction.toLowerCase()} into the ${lvl(last)} failed (last ${hhmm(last.b.startMs)}, relVol ${last.b.relVol20}x)` };
+        text: `NOT_AGAINST ${last.defenders.toLowerCase()}: ${n} light push${n > 1 ? "es" : ""} ${last.direction.toLowerCase()} into the ${lvl(last)} failed (last ${hhmm(last.b.startMs)}, ${last.b.relVol ?? last.b.relVol20}x normal)` };
     }
   }
   return out;
@@ -122,7 +122,8 @@ function step(s, r, config) {
   }
   if (s.state === "CONFIRMED") {
     if (qual && qual !== s.side) { log("CONFIRMED_ENDED_OPPOSITE"); startDev(); return; }
-    const quiet = (r.relVol20 ?? Infinity) < config.fadeRelVol && (r.relVolTod ?? Infinity) < config.fadeRelVol;
+    const quiet = r.relVol !== undefined && config.volumeRule === "TOD_PRIMARY" ? (r.relVol ?? Infinity) < config.fadeRelVol
+      : (r.relVol20 ?? Infinity) < config.fadeRelVol && (r.relVolTod ?? Infinity) < config.fadeRelVol;
     s.fade = quiet ? s.fade + 1 : 0;
     if (s.fade >= config.fadeBars) { Object.assign(s, { state: "FADED", side: null }); log("FADED"); }
   }
@@ -130,7 +131,7 @@ function step(s, r, config) {
 
 function viewOf(s, reads, config, named = {}, wave = null) {
   const state = s.state === "DEVELOPING" || s.state === "CONFIRMED" ? `${s.side}_${s.state}` : s.state;
-  const fmt = (b) => (b ? `${new Date(b.startMs - 7 * 3600e3).toISOString().slice(11, 16)} AZ ${b.side} relVol ${b.relVol20 ?? "-"}× vs 20 bars, ${b.relVolTod === null || b.relVolTod === undefined ? "n/a" : b.relVolTod + "×"} vs time of day [${b.how}]` : "");
+  const fmt = (b) => (b ? `${new Date(b.startMs - 7 * 3600e3).toISOString().slice(11, 16)} AZ ${b.side} ${b.relVol ?? b.relVol20 ?? "-"}× normal for this time${b.volBasis ? ` (${String(b.volBasis).toLowerCase().replace(/_/g, " ")})` : ""} [${b.how}]` : "");
   const reason = s.state === "CONFIRMED" ? `${state}: ${fmt(s.bar1)} + ${fmt(s.bar2)}`
     : s.state === "DEVELOPING" ? `${state}: bar 1 ${fmt(s.bar1)}; waiting for the next completed 5m bar`
     : s.state === "TWO_SIDED" ? "TWO_SIDED: qualifying volume on both sides; no side"

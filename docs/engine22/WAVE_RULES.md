@@ -52,6 +52,7 @@ In the code (A18): `services/core/logic/engine22/legs/buildCorrectionInnerLegsV1
 ### 4a. One list for every correction (owner standard, Dec 3 2026 16:29 AZ)
 Applies always, at every degree, to every W2 and W4 (cards and `fibLevels` from 2026-12-03T23:29Z; earlier views unchanged).
 - Other engines read **one list**: the retracement of the prior impulse wave (W1 for a W2, W3 for a W4) at 0.236 / 0.382 / 0.5 / 0.618 / 0.786, plus the **hard limit** (W2: the W1 start; W4: the W4 floor).
+- **W4 hard limit = the W1 TOP** (owner, Dec 6 2026 15:19 AZ), never the W3 start. When the owner accepts an overlap that already went below the W1 top, the W4 **floor / kill = the C low**: a 10m close below it = count dead, owner recounts. Retrace rows below the floor are shown as "below the C low: count dead", not WATCH; C targets below the floor are "not valid" and are never offered as next levels.
 - C targets (B − A × 1.0 / 1.272 / 1.618 / 2.0) are **not a second list**. Once B is in force, each C target only tags the nearest retracement level within **3.00 pts**: "C confirms (1.272 × A at 7372.50)". In `fibLevels` every level carries `cConfirms: {ratio, price}` or `null`.
 - Example, Submicro (2) of (1) 7318.00 → 7432.00, A 7392.75, B 7422.50:
 
@@ -76,11 +77,59 @@ Hard limit 7318.00.
 - When a kill rule fires, the card shows "ALTERNATE PROPOSED, needs owner confirm"; Brian confirms or rejects. Nothing auto-confirms.
 - A W3-end or W4-end proposal is never made until the leg's inner pattern is complete (section 3).
 - Pushover alerts stay off until Brian turns them on in Render.
+- Phone priority (owner, Dec 6 2026): ENGINE22_ALERT_PRIORITY (unset = Pushover default, as before; 2 = Emergency, repeats every ENGINE22_ALERT_RETRY_SEC (60, min 30) until acknowledged or ENGINE22_ALERT_EXPIRE_SEC (3600, max 10800)). One log line per send: `[engine22 alert] SENT|FAILED|SKIPPED <id> priority=<p> receipt=<r>`. A count-broken alert lists the degree's kill line, hard limit and levels (C tags on their level), or "none published". ENGINE22_ALERT_TEST_ONCE=YES sends one TEST alert on boot, once per AZ day.
+
+## 6a. RULE C1: Count Uncertain = No New Trades (owner, Dec 7 2026, 08:10 AZ)
+1. If any live owner count, at any degree, has a 10m close past its kill line, the Engine 22 status is **KILLED**. "Wave extending" kills count too. Kill rules on retired or replaced counts never count.
+2. If Engine 22 data is missing or stale, the status is **UNKNOWN**.
+3. While the status is KILLED or UNKNOWN, **no new trades are opened, long or short**. Scale-ins count as new trades. Open trades keep their own stops, targets, breakeven and profit lock.
+4. The status goes back to **OK** only when the owner confirms a new count, with its kill line, for every dead degree. There is no timer. When the block starts, a phone alert says "NO NEW TRADES – recount needed", and reminders follow.
+5. Engine 22 can take permission away. It never gives permission. If its data is missing or stale, the answer is to stand down.
+6. Every skipped trade is logged with the result it would have had. The weekly report shows the win rate with the gate and without it, using every approval. Goal: above 75%, on paper trades for now.
+7. Phase 2: an outside shock (a hard Bitcoin move, confirmed by VIX or NQ) means **everything stands down**. The threshold comes from the Engine 28 Bitcoin-vs-broken-count study.
+8. Contract roll: the block holds until the owner re-registers the count in the new contract's prices.
+- Why: a dead count means we don't know the count, and not knowing is never a reason to trade ("let the market commit to you"). Case: on 12/06 the kill fired at 18:00 AZ, and at 21:35 a paper SHORT opened at 7279, aimed into the C-end zone (Lessons Learned #13).
+- Design (agreed with Engine 28 / Atlas): Engine 22 publishes one status (OK / KILLED / UNKNOWN), with the reason, degree, kill line and kill time. Engine 6 adds a final COUNT_UNCERTAIN check with an off switch; with the switch off, the output is byte-identical. The check does not go in Engine 8 or 7B. Building it needs the owner's "build the count gate".
+
+## 6b. Wave-end CANDIDATE + phone alert (owner, Dec 7 2026, 13:03 AZ: "build the wave end alert")
+Applies to the Minute (ii) C card (Submicro card, `waveEnd.scope` `MINUTE_W2_C`), from 2026-12-07T20:03Z; earlier views unchanged.
+- **Running C low:** the owner C-low point, then every closed 10m bar after the owner bar that prints a lower low. A step exists only from its bar close (never backdated); steps persist in the touch store.
+- **Touches:** a C-ladder or Minute (ii) retrace level the running low reached is TOUCHED, `touchedAt` = the close of the first bar that reached it (`touchBarStartUtc` = its start). A stored closed-bar touch (every A8 ladder) is visible only from its bar close, never from the bar start (Sentinel #662).
+- **CANDIDATE:** the running low is within 3.00 pts of a C-ladder or Minute (ii) retrace level, and C >= 1.0 x A. Publish time = the close of the bar that made it true (never before 20:03Z). A lower low in the same band updates price and publish time; a new rung updates the level; a low more than 3.00 pts from every level = DEVELOPING (last candidate kept). It is a siren, not a "(ii) complete" call: the inner a-b-c is not checked and the owner confirms. Never CONFIRMED automatically.
+- **KILLED:** a 10m close below 6982.50 (stored, never reverts).
+- **Zone:** Engine 26 / owner zones are not reachable where the card is built, so `zoneConfluence` is null (shape `{zoneId, low, high, midline, distanceToMid}` when a caller passes zones).
+- **Phone:** one Pushover `WAVE_END_CANDIDATE` alert when the candidate first appears and one per new rung (dedupe per level), at most one per `PUSHOVER_MIN_INTERVAL_SEC`, behind `ENGINE22_TRANSITION_ALERTS_ENABLED`. Dedupe key = scope + C-leg identity (B + owner C-low point) + level, so a re-anchored leg alerts again. A rung that is skipped by the minimum interval and then passed by a lower rung before the next snapshot is not sent (acceptable for a siren; the card always shows the current rung). Priority follows `ENGINE22_ALERT_PRIORITY` like every Engine 22 alert (owner question pending). Text: "ES Engine 22: Minute (ii) C end CANDIDATE 7209.50 at (ii) 0.5 (7210.50), zone not checked. Confirm >7319.75 (5 waves up), kill <6982.50. Owner confirms. Research only."
 
 ## 7. Confluence rule (owner, Dec 1 2026)
 When a wave Fib level sits within 3.00 points of an active Engine 26 zone midline, and price comes within 3.00 points of that cluster, flag HIGH CONFLUENCE: the wave is likely to finish near there. Logged every time so the Scorer can measure the hit rate. Not a probability until calibrated. Example: Submicro W3 0.618 at 7430.75 vs zone midline 7432.75; W3 topped at 7428.25.
 
-## 8. Current count (Dec 3, 2026, 15:44 AZ — owner degree recount)
+## 8. Current count (Dec 7, 2026 — owner degree shift, 08:18–08:34 AZ; lines approved 08:46 AZ)
+
+On the cards from 2026-12-07T15:32Z; earlier views unchanged. Master Sheet Minute History rows 34-36. The Minute (iv) count (8c) was killed 12/06 18:00 AZ and is retired (no "(iv)" / "(v)" wording from 15:32Z). All CANDIDATE unless stated.
+
+| Degree | Count | Key levels |
+|---|---|---|
+| Minor | **Minor 1** 6899 → 7314.25 (11/23 08:30), **Minor 2** 6982.50 (11/25 07:00, wick; 6983.75 until 16:04Z) = the old Minute (i)/(ii) moved up a degree (names = Navigator default 08:46 AZ; owner may rename) | Owner 09:04 AZ: everything uses 6982.50 (= Minute (0) = (ii) hard limit) |
+| Minute | **(i)** 6982.50 (11/25 07:00, wick) → 7438.25 (12/02 10:00) = 455.75; **(ii) DOWN — CANDIDATE**: A 7315.50 (12/03 05:30), B 7433.50 (12/03 10:30, 96% of A, pattern not named), C falling (low so far 7241.25 @ 12/07 07:30, owner point, not a wave end) | One list (retrace of (i)): 0.236 7330.75 (touched by A) / 0.382 7264.25 (touched by C) / 0.5 7210.50 / 0.618 7156.50 / 0.786 7080.00; no C tag within 3.00 pts. **HARD LIMIT 6982.50** (wave 2 never below the wave 1 start). PROPOSED from 15:32Z, owner-approved from 15:46Z (08:46 AZ): **kill** 10m close < 6982.50 (count dead, owner recounts); **confirm** 5 waves up + 10m close > 7319.75. On the cards only; not in the A11 transition engine. |
+| Micro (inside Minute (i)) | ① 7340.50, ② 7223.50, ③ 7428.25, ④ 7380.50, ⑤ **7438.25** @ 12/02 10:00 = Minute (i) end | ① start 6982.50 from 16:04Z (owner 09:04 AZ; 6983.75 before): ① 358.00; ③ 204.75 < ① 358.00, so ⑤ < ③ (⑤ 57.75) holds |
+| Submicro card | = **every C fib of Minute (ii) C** (owner: "keep same ABC levels, put ALL the fib levels for C down"): B 7433.50 − A 122.75 × 0.618 7357.75 / 1.0 7310.75 / 1.272 7277.25 (passed) / **1.618 7235.00 (next)** / 2.0 7188.00 / 2.618 7112.25; all live | waveEnd DEVELOPING until 20:03Z; from then CANDIDATE when the running C low is within 3.00 pts of a C-ladder / (ii) retrace level (section 6b; owner confirms); hard limit 6982.50. Engines 3/4 may read a LONG setup at the C end zone (7235 / 7210): owner OK 08:46 AZ. |
+
+In code: roles `minute.w2.a.low`, `minute.w2.b.high` (optional `correctionType`; `legLowSoFar`), `minor.w1.high`, `minor.w2.low`; stages `W2_DOWN_CANDIDATE` (Minute), `W5_COMPLETE_PARENT_W1_END` (Micro), `PARENT_W2_C_TARGETS` (Submicro), `MINOR_1_2_DEGREE_SHIFT` (Minor).
+
+## 8c. Previous count (Dec 6, 2026 — owner recount, 13:26 / 14:01 AZ; killed 12/06 18:00 AZ, retired from 2026-12-07T15:32Z, history)
+
+On the cards from 2026-12-06T21:01Z; earlier views unchanged. **Owner corrections 15:39 AZ (cards from 22:39Z; Minute History rows 25-27): (0) 6899 @ 11/20 14:00; (ii) 6983.75 @ 11/25 07:00 (= Micro ① start); (iii) = Micro ⑤ 7437.25 @ 12/02 10:00 → (iii) 453.50; (iv) table 0.236 7330.25 (touched) / 0.382 7264.00 / 0.5 7210.50 / 0.618 7157.00 / 0.786 7080.75 (below the C low: count dead); A 121.75; C targets 7311.75 / 7278.75 (C confirms 1.272 × A at the C low) / 7236.50 / 7190.00 (last two not valid); (v) 7535.25 / 7611.50 / 7694.00; bear-case line 6983.75. The numbers in the table below are the 21:01Z values.** Master Sheet: Minute History rows 19-23, Micro History rows 33-38. All CANDIDATE unless stated.
+
+| Degree | Count | Key levels |
+|---|---|---|
+| Minor | 1 up in progress from 6899 (= Minute i–v); now inside Minute (iv) | — |
+| Minute | (i) 6899 → 7314.25 (11/23 08:30); (ii) 6982.75 (11/25 07:30); (iii) 6982.75 → **7437** (12/02 06:30; feed 7438.25; owner time 06:30 vs 10:30 **pending**); **(iv) DOWN = regular flat**: A 7315.50 (12/03 05:30), B 7433.50 (12/03 10:30, 97% of A), C 7278.75 (12/04 13:00; feed 7278.25 @ 13:20) = **(iv) end CANDIDATE** (C = 1.27 × A); next **(v) UP** | (iv) one list (retrace of (iii), 454.25): 0.236 7329.75 / 0.382 7263.50 / 0.5 7210.00 / 0.618 7156.25 / 0.786 7080.00 (no C tags within 3.00 pts); ~~hard limit 6982.75~~ (wrong; owner 15:19 AZ). From 22:19Z: hard limit = (i) top 7314.25, already passed by 35.50 (owner-accepted overlap) → **floor / kill = C low 7278.75: a 10m close below = count dead, owner recounts**. 0.382-0.786 are below the C low (count dead). Confirms on a 10m close > 7433.50. 7210 / 6982.75 only as bear-case confirm levels. R2 overlap with the (i) high 7314.25: owner accepted, flagged, not blocking. (v) from 7278.75 (provisional): 7535.25 ((i) × 0.618) / 7611.25 ((i) start → (iii) end × 0.618) / 7694.00 ((i) × 1.0). |
+| Micro (inside Minute iii, red = what happened) | ① 7340.50 (11/27 ~01:50), ② 7223.50 (11/27 08:00), ③ 7428.25 (12/01 13:45), ④ 7380.50 (12/02 00:10, above the ① high), ⑤ 7437 (12/02 06:30) = Minute (iii) end | ③ 204.75 < ① 357.75, ⑤ 56.50 < ③. Micro waves inside (iv) not labelled by the owner. |
+| Submicro card | = the **C TARGETS** of Minute (iv)'s C leg (owner 14:01 AZ): B 7433.50 − A 121.50 × 1.0 7312.00 / 1.272 7279.00 (**HIT**: C low 7278.75) / 1.618 7237.00 / 2.0 7190.50 | From 22:19Z: 1.618 / 2.0 below the floor (not valid); floor / kill 7278.75 = count dead; confirm as Minute (iv). |
+
+Retired from 21:01Z (kept as history): black Micro ③ 7438.25 / ④ 7318 / ⑤ UP from 7318 (cap 7532.75, end zone 7508.25-7532.75, kill 7315.50); Submicro (1) 7318 → 7432, (2) 7394.25 and the (2) zigzag ABC A 7392.75 / B 7422.50 (kill 7318). In code: anchor roles `minute.w3.high`, `minute.w4.a.low`, `minute.w4.b.high`, `minute.w4.c.low`, `micro.w5.high`; `retiredRoles` ends `submicro.w1.low/high`. The Minute (iv) kill / confirm lines are on the cards, not yet in the A11 transition engine (it watches Micro / Submicro only).
+
+## 8b. Previous count (Dec 3, 2026, 15:44 AZ — owner degree recount; retired from 2026-12-06T21:01Z, history)
 
 Degree ladder (owner): Primary > Intermediate > Minor > Minute > Micro > Submicro. Five waves of one degree make one wave of the next. Chart colours: Primary black (large circled), Intermediate blue (parentheses), Minor cyan (1-5), Minute red (i-v), Micro black (small circled), Submicro lime. Subminute is not in the ladder (owner to confirm). On the cards from 2026-12-03T22:44Z; earlier views unchanged.
 

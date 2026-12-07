@@ -18,7 +18,7 @@ function toNum(value) {
   return Number.isFinite(n) ? n : null;
 }
 
-export const WIDE_GAP_MIDLINE_POINTS = 90;
+export const WIDE_GAP_MIDLINE_POINTS = 80; // owner Dec 7 2026: was 90
 export const WIDE_GAP_TARGET1_FRACTION = 0.8;
 
 // LONG target below the raw level (floor), SHORT target above it (ceil):
@@ -381,8 +381,8 @@ export function evaluateStrategy1Geometry({
       ? roundToTick(targetZone?.high)
       : roundToTick(targetZone?.low);
 
-  // Owner decision (Nov 28, 2026): on wide gaps (entry-zone midline to
-  // target-zone midline more than 90 points) contract 1 takes profit at 80%
+  // Owner decision (Nov 28, 2026; threshold lowered 90 -> 80 on Dec 7, 2026):
+  // on wide gaps (entry-zone midline to target-zone midline more than 80 points) contract 1 takes profit at 80%
   // of the distance from entry to the target zone edge, rounded toward entry,
   // instead of waiting for the zone touch. Targets 2/3 stay at the midline.
   const zoneMidlineGapPoints =

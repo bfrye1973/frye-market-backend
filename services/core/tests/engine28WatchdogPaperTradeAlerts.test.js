@@ -90,11 +90,15 @@ test("entry alert: direction, price, contracts, stop, targets, Arizona time", as
   const out = await run([baseTrade()], { ledgerPath, send });
   assert.equal(out.sent, 1);
   assert.equal(calls.length, 1);
-  assert.match(calls[0].title, /PAPER TRADE TAKEN: SHORT 3 @ 7000\.00/);
+  // Owner (Dec 6): the text shows HIS trade, 2 MES, risk for 2, P1 and P2 only.
+  assert.equal(calls[0].title, "TRADE TAKEN: SHORT 2 MES @ 7000.00");
   const m = calls[0].message;
-  assert.match(m, /SHORT 3 contracts @ 7000\.00/);
-  assert.match(m, /Stop: 7017\.50 \(risk 17\.50 pts\/contract, -\$262\.50 MES\)/);
-  assert.match(m, /Targets: P1 6980\.00 \| P2 6970\.00 \| P3 6960\.00/);
+  assert.match(m, /Your trade: SHORT 2 MES now/);
+  assert.match(m, /Entry: 7000\.00/);
+  assert.match(m, /Stop: 7017\.50 \(risk 17\.50 pts = -\$175\.00 for 2 MES\)/);
+  assert.match(m, /P1 \(contract 1\): 6980\.00/);
+  assert.match(m, /P2 \(contract 2\): 6970\.00/);
+  assert.doesNotMatch(m, /P3|3 contracts/);
   assert.match(m, /Filled: Mon, Nov 30, 8:00 AM AZ/);
   assert.equal(fmtAz("2026-07-01T15:00:00.000Z"), "Wed, Jul 1, 8:00 AM AZ"); // Arizona has no DST
 });

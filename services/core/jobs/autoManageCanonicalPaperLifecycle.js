@@ -32,6 +32,7 @@ import {
   lockedStopLabels,
 } from "../logic/engine9/profitLock.js";
 import { syncIronbeamMirrors } from "../logic/trading/ironbeam/ironbeamMirror.js";
+import { maybeAlertProfitLockMove } from "../logic/engine9/profitLockMoveAlert.js";
 import {
   halfwayBreakevenArmedAfterMs,
   armHalfwayBreakeven,
@@ -1465,6 +1466,19 @@ async function manageTrade({
     remainingQty:
       remaining,
     effectiveStop,
+    // The profit-lock stop PAPER will use on the NEXT bar (includes the last processed
+    // bar's extreme). Used only for the owner's MOVE STOP alert; trading is unchanged.
+    nextProfitLockStop:
+      lockArmed && remaining > 0 && previousBar
+        ? profitLockStop({
+            direction,
+            entryPrice,
+            bestFavorablePoints: Math.max(
+              bestFavorable,
+              favorablePoints({ direction, entryPrice, bar: previousBar })
+            ),
+          })
+        : null,
     actions,
   };
 }
@@ -1555,13 +1569,31 @@ for (const trade of openTrades) {
   );
 }
 
+// Owner request (Dec 5): phone "MOVE STOP" alert when the 50% profit lock tightens the
+// stop by >= 2 pts, so his hand-placed Schwab trade can follow PAPER.
+for (const [index, result] of results.entries()) {
+  const trade = openTrades[index];
+  await maybeAlertProfitLockMove({
+    tradeId: result?.tradeId ?? trade?.tradeId,
+    direction: upper(trade?.direction ?? trade?.identity?.direction),
+    entryPrice: num(trade?.entry?.price),
+    stop: num(result?.nextProfitLockStop),
+    remainingQty: num(result?.remainingQty),
+  });
+}
+
 // Ironbeam mirror (#629): the real/demo stops follow this cycle's PAPER stop, only tighter.
 const ironbeamPaperStops = {};
 for (const [index, result] of results.entries()) {
   const key = openTrades[index]?.entry?.idempotencyKey;
-  if (key && num(result?.effectiveStop) !== null) {
+  // Tightest of this bar's PAPER stop and the profit-lock stop PAPER uses on the next bar,
+  // so the real stop never runs one bar behind (same level as the owner's MOVE STOP text).
+  const stops = [num(result?.effectiveStop), num(result?.nextProfitLockStop)].filter((v) => v !== null);
+  const dir = upper(openTrades[index]?.direction ?? openTrades[index]?.identity?.direction);
+  const tightest = stops.length === 0 ? null : dir === "SHORT" ? Math.min(...stops) : Math.max(...stops);
+  if (key && tightest !== null) {
     ironbeamPaperStops[key] = {
-      stop: num(result.effectiveStop),
+      stop: tightest,
       paperStatus: num(result?.remainingQty) === 0 ? "CLOSED" : "OPEN",
     };
   }

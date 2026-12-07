@@ -200,6 +200,19 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
   };
 }
 
+// MES trades in 0.25 steps; Ironbeam rejects other prices. Round so the real order is never
+// worse than PAPER's level: LONG rounds down (stop a hair looser, targets a hair closer),
+// SHORT rounds up. Same rule for every later stop move.
+export const MES_TICK = 0.25;
+export function toMesTick(price, direction) {
+  const p = num(price);
+  if (p === null) return null;
+  const ticks = p / MES_TICK;
+  const near = Math.round(ticks);
+  const t = Math.abs(ticks - near) < 1e-9 ? near : direction === "SHORT" ? Math.ceil(ticks) : Math.floor(ticks);
+  return Math.round(t * MES_TICK * 100) / 100;
+}
+
 // Strategy 1 entry: two 1-contract brackets (A -> P1, B -> P2), same stop.
 // If B fails after A was placed, returns partial so the caller can alert and protect.
 export async function placeStrategy1Brackets(client, { direction, contract, stop, p1, p2 }) {
@@ -207,6 +220,8 @@ export async function placeStrategy1Brackets(client, { direction, contract, stop
   if (!exchSym) return { ok: false, error: "IRONBEAM_CONTRACT_UNMAPPED" };
   const side = direction === "LONG" ? "BUY" : direction === "SHORT" ? "SELL" : null;
   if (!side) return { ok: false, error: "IRONBEAM_DIRECTION_INVALID" };
+  stop = toMesTick(stop, direction); p1 = toMesTick(p1, direction); p2 = toMesTick(p2, direction);
+  if (stop === null || p1 === null || p2 === null) return { ok: false, error: "IRONBEAM_PRICE_MISSING" };
   const a = await client.placeMarketBracket({ exchSym, side, quantity: 1, stopLoss: stop, takeProfit: p1 });
   if (!a.ok) return { ok: false, error: a.error, stage: "BRACKET_A", a };
   const b = await client.placeMarketBracket({ exchSym, side, quantity: 1, stopLoss: stop, takeProfit: p2 });

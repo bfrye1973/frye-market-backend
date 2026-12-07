@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { sendPushover } from "../../alerts/pushover.js";
 import {
-  createIronbeamClient, ironbeamConfig, mesExchSymFromContract, placeStrategy1Brackets, findBracketStopChild,
+  createIronbeamClient, ironbeamConfig, mesExchSymFromContract, placeStrategy1Brackets, findBracketStopChild, toMesTick,
 } from "./ironbeamOrderClient.js";
 
 export const IRONBEAM_ACCOUNTS = Object.freeze(["DEMO", "LIVE"]);
@@ -89,7 +89,7 @@ export async function mirrorPaperEntry({
         await alert(send, account, "trade NOT mirrored (late)", `PAPER ${direction} fill is older than 2 minutes; not chasing.`);
         continue;
       }
-      const record = { status: "PLACING", direction, contract, stop: num(stop), p1: num(p1), p2: num(p2), currentStop: num(stop), startedAt: new Date(nowMs).toISOString() };
+      const record = { status: "PLACING", direction, contract, stop: toMesTick(stop, direction), p1: toMesTick(p1, direction), p2: toMesTick(p2, direction), currentStop: toMesTick(stop, direction), startedAt: new Date(nowMs).toISOString() };
       state.trades[paperKey] = record;
       writeMirrorState(env, account, state); // before any order: a crash can never cause a second entry
 
@@ -167,7 +167,7 @@ export async function syncIronbeamMirrors({
           continue;
         }
 
-        const want = num(paperStops[key]?.stop);
+        const want = toMesTick(paperStops[key]?.stop, t.direction);
         if (want !== null && isTighter(t.direction, want, num(t.currentStop))) {
           let allOk = true;
           for (const child of children) {
