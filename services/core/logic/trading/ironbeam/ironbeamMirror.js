@@ -107,26 +107,37 @@ export function isAutomaticCanonicalTicket(ticket) {
 }
 
 // ---- entry: called right after an automatic Strategy 1 PAPER entry fill -----------------
+// One entry at a time per account inside this process (two fills seconds apart can never
+// both pass the flat-account check).
+const entryLocks = new Map();
+function withAccountLock(account, fn) {
+  const prev = entryLocks.get(account) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  entryLocks.set(account, next.catch(() => null));
+  return next;
+}
+
 export async function mirrorPaperEntry({
   paperKey, direction, contract, stop, p1, p2, paperFilledAt,
   env = process.env, send = sendPushover, clientFor = (account) => createIronbeamClient({ env, account }), nowMs = Date.now(),
 } = {}) {
   const results = [];
   for (const account of enabledAccounts(env)) {
+    await withAccountLock(account, async () => {
     try {
-      if (env.IRONBEAM_KILL_SWITCH === "1") { results.push({ account, skipped: "KILL_SWITCH" }); continue; }
+      if (env.IRONBEAM_KILL_SWITCH === "1") { results.push({ account, skipped: "KILL_SWITCH" }); return; }
       const state = readMirrorState(env, account);
-      if (state.trades[paperKey]) { results.push({ account, skipped: "ALREADY_MIRRORED" }); continue; }
+      if (state.trades[paperKey]) { results.push({ account, skipped: "ALREADY_MIRRORED" }); return; }
       if (Object.values(state.trades).some((t) => ACTIVE.has(t.status))) {
         results.push({ account, skipped: "POSITION_ALREADY_OPEN" });
         await alert(send, account, "new trade NOT mirrored", `A ${direction} PAPER trade filled but ${account} still has an open mirrored trade. One trade at a time.`);
-        continue;
+        return;
       }
       const filledMs = Date.parse(paperFilledAt);
       if (!Number.isFinite(filledMs) || nowMs - filledMs > ENTRY_MAX_LAG_MS) {
         results.push({ account, skipped: "PAPER_FILL_TOO_OLD" });
         await alert(send, account, "trade NOT mirrored (late)", `PAPER ${direction} fill is older than 2 minutes; not chasing.`);
-        continue;
+        return;
       }
       const exchSym = mesExchSymFromContract(contract);
       const client = clientFor(account);
@@ -136,14 +147,14 @@ export async function mirrorPaperEntry({
       if (!posR.ok || !ordR.ok) {
         results.push({ account, skipped: "PREFLIGHT_READ_FAILED" });
         await alert(send, account, "trade NOT mirrored", `Could not read the Ironbeam account before entry (${posR.error || ordR.error}). Nothing was placed.`);
-        continue;
+        return;
       }
       const openQty = posR.positions.filter((p) => isMes(p?.exchSym)).reduce((s, p) => s + Math.abs(num(p.quantity) || 0), 0);
       const working = flattenOrders(ordR.orders).filter((o) => isWorking(o) && isMes(o?.exchSym));
       if (openQty > 0 || working.length > 0) {
         results.push({ account, skipped: "ACCOUNT_NOT_FLAT" });
         await alert(send, account, "trade NOT mirrored", `Ironbeam already shows ${openQty} MES open and ${working.length} working MES orders. One trade at a time; nothing was placed.`);
-        continue;
+        return;
       }
 
       const record = {
@@ -176,6 +187,7 @@ export async function mirrorPaperEntry({
     } catch {
       results.push({ account, error: "IRONBEAM_MIRROR_ENTRY_EXCEPTION" });
     }
+    });
   }
   return results;
 }
@@ -235,6 +247,7 @@ export async function syncIronbeamMirrors({
           continue;
         }
         if (posQty === 0 && stops.length === 0) {
+          if (t.status === "ATTENTION" && !t.openedAt && nowMs - Date.parse(t.startedAt) < 10 * 60 * 1000) continue; // unclear entry: give Ironbeam time to show it
           t.status = "CLOSED";
           t.closedAt = new Date(nowMs).toISOString();
           changed[key] = t;
@@ -261,7 +274,8 @@ export async function syncIronbeamMirrors({
             t.currentStop = want;
             t.stopMovedAt = new Date(nowMs).toISOString();
             await alert(send, account, `stop moved to ${want}`, `${t.direction} stop ${from} -> ${want} (follows PAPER).`);
-          } else {
+          } else if (t.lastFailedStop !== want) {
+            t.lastFailedStop = want;
             await alert(send, account, "STOP MOVE FAILED",
               `Could not confirm ${failed.length} of ${stops.length} stops at ${want}${moved.length ? ` (${moved.length} moved)` : ""}. The others are still at their earlier stop. Retrying next cycle.`);
           }
@@ -298,9 +312,10 @@ export async function runIronbeamKillSwitch({
       let cancelled = 0, flattened = 0, failed = 0;
       if (ordersR.ok) {
         for (const o of flattenOrders(ordersR.orders)) {
-          if (!isWorking(o)) continue;
+          if (!isWorking(o) || !isMes(o?.exchSym)) continue; // never touch the owner's other orders
           const r = await client.cancelOrder(o.orderId);
-          r.ok ? cancelled++ : failed++;
+          if (r.ok) cancelled++;
+          else if (o.parentOrderId) { /* usually already cancelled with its parent */ } else failed++;
         }
       } else failed++;
       // Read positions AFTER cancelling, so a bracket that filled meanwhile is not doubled.
@@ -311,7 +326,7 @@ export async function runIronbeamKillSwitch({
           const side = positionSide(p);
           if (!qty || !isMes(p?.exchSym) || !side) { if (qty && isMes(p?.exchSym)) failed++; continue; }
           const r = await client.placeFlattenOrder({ exchSym: p.exchSym, side: side === "LONG" ? "SELL" : "BUY", quantity: Math.min(qty, 2) });
-          r.ok ? flattened++ : failed++;
+          if (r.ok && qty <= 2) flattened++; else if (r.ok) { flattened++; failed++; /* more left: next run */ } else failed++;
         }
       } else failed++;
       const state = readMirrorState(env, account);

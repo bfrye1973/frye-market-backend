@@ -265,3 +265,51 @@ test("an entry still being placed is left alone by the sync; its result is not o
     assert.equal(readMirrorState(env, "DEMO").trades.K7.status, "PLACING");
   } finally { s.server.close(); }
 });
+
+test("nested bracket stops without symbol/parent fields are still found and moved", async () => {
+  const s = await ironbeamStub();
+  const { env, alerts, send } = setup(s.base);
+  try {
+    await mirrorPaperEntry({ ...entry(), env, send });
+    // Re-shape the stub's book Ironbeam-style: children nested, no exchSym / parentOrderId on them.
+    const parents = s.orders.filter((o) => o.orderType === "1");
+    const kids = s.orders.filter((o) => o.orderType !== "1");
+    s.orders.length = 0;
+    for (const p of parents) {
+      s.orders.push({ ...p, exchSym: "XCME:MES.Z26",
+        childOrders: kids.filter((k) => k.parentOrderId === p.orderId).map(({ exchSym, parentOrderId, ...k }) => k) });
+    }
+    const childList = s.orders.flatMap((o) => o.childOrders);
+    // updates go to the nested objects
+    for (const c of childList) s.orders.push(Object.assign(c, {})); // also findable by the stub's update route
+    s.orders.splice(parents.length); // keep only parents at top level for GET
+    const origFind = s.orders.find.bind(s.orders);
+    s.orders.find = (fn) => origFind(fn) || childList.find(fn);
+    await syncIronbeamMirrors({ paperStops: { K1: { stop: 7344.75, paperStatus: "OPEN" } }, env, send });
+    assert.deepEqual(childList.filter((o) => o.orderType === "3").map((o) => o.stopPrice), [7344.75, 7344.75]);
+    assert.ok(!alerts.some((a) => /POSITION WITHOUT STOP/.test(a.title)));
+  } finally { s.server.close(); }
+});
+
+test("kill switch never cancels the owner's non-MES orders", async () => {
+  const s = await ironbeamStub();
+  const { env, send } = setup(s.base);
+  try {
+    s.orders.push({ orderId: "ES-STOP", exchSym: "XCME:ES.Z26", orderType: "3", stopPrice: 7000, status: "NEW" });
+    await runIronbeamKillSwitch({ env: { ...env, IRONBEAM_KILL_SWITCH: "1" }, send });
+    assert.equal(s.orders.find((o) => o.orderId === "ES-STOP").status, "NEW");
+  } finally { s.server.close(); }
+});
+
+test("two PAPER fills seconds apart: only one Ironbeam entry (2-contract cap holds)", async () => {
+  const s = await ironbeamStub();
+  const { env, send } = setup(s.base);
+  try {
+    const [r1, r2] = await Promise.all([
+      mirrorPaperEntry({ ...entry(), env, send }),
+      mirrorPaperEntry({ ...entry({ paperKey: "K2" }), env, send }),
+    ]);
+    assert.equal(s.calls.filter((c) => c.url.endsWith("/place")).length, 2);
+    assert.deepEqual([r1[0].status ?? r1[0].skipped, r2[0].status ?? r2[0].skipped].sort(), ["OPEN", "POSITION_ALREADY_OPEN"]);
+  } finally { s.server.close(); }
+});

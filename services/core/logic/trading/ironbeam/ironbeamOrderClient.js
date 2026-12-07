@@ -238,7 +238,12 @@ export async function placeStrategy1Brackets(client, { direction, contract, stop
 // Orders as one flat list: top-level orders plus their nested childOrders.
 export function flattenOrders(orders) {
   const list = Array.isArray(orders) ? orders : [];
-  return list.flatMap((o) => [o, ...(Array.isArray(o?.childOrders) ? o.childOrders : [])]);
+  // Children inherit the parent's symbol and id when Ironbeam leaves them out.
+  return list.flatMap((o) => [o, ...(Array.isArray(o?.childOrders) ? o.childOrders : []).map((c) => ({
+    ...c,
+    exchSym: c?.exchSym ?? o?.exchSym,
+    parentOrderId: c?.parentOrderId ?? o?.orderId,
+  }))]);
 }
 
 // Find the working STOP child of a bracket parent.
