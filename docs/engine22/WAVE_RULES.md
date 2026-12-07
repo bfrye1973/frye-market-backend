@@ -79,6 +79,18 @@ Hard limit 7318.00.
 - Pushover alerts stay off until Brian turns them on in Render.
 - Phone priority (owner, Dec 6 2026): ENGINE22_ALERT_PRIORITY (unset = Pushover default, as before; 2 = Emergency, repeats every ENGINE22_ALERT_RETRY_SEC (60, min 30) until acknowledged or ENGINE22_ALERT_EXPIRE_SEC (3600, max 10800)). One log line per send: `[engine22 alert] SENT|FAILED|SKIPPED <id> priority=<p> receipt=<r>`. A count-broken alert lists the degree's kill line, hard limit and levels (C tags on their level), or "none published". ENGINE22_ALERT_TEST_ONCE=YES sends one TEST alert on boot, once per AZ day.
 
+## 6a. RULE C1: Count Uncertain = No New Trades (owner, Dec 7 2026, 08:10 AZ)
+1. If any live owner count, at any degree, has a 10m close past its kill line, the Engine 22 status is **KILLED**. "Wave extending" kills count too. Kill rules on retired or replaced counts never count.
+2. If Engine 22 data is missing or stale, the status is **UNKNOWN**.
+3. While the status is KILLED or UNKNOWN, **no new trades are opened, long or short**. Scale-ins count as new trades. Open trades keep their own stops, targets, breakeven and profit lock.
+4. The status goes back to **OK** only when the owner confirms a new count, with its kill line, for every dead degree. There is no timer. When the block starts, a phone alert says "NO NEW TRADES – recount needed", and reminders follow.
+5. Engine 22 can take permission away. It never gives permission. If its data is missing or stale, the answer is to stand down.
+6. Every skipped trade is logged with the result it would have had. The weekly report shows the win rate with the gate and without it, using every approval. Goal: above 75%, on paper trades for now.
+7. Phase 2: an outside shock (a hard Bitcoin move, confirmed by VIX or NQ) means **everything stands down**. The threshold comes from the Engine 28 Bitcoin-vs-broken-count study.
+8. Contract roll: the block holds until the owner re-registers the count in the new contract's prices.
+- Why: a dead count means we don't know the count, and not knowing is never a reason to trade ("let the market commit to you"). Case: on 12/06 the kill fired at 18:00 AZ, and at 21:35 a paper SHORT opened at 7279, aimed into the C-end zone (Lessons Learned #13).
+- Design (agreed with Engine 28 / Atlas): Engine 22 publishes one status (OK / KILLED / UNKNOWN), with the reason, degree, kill line and kill time. Engine 6 adds a final COUNT_UNCERTAIN check with an off switch; with the switch off, the output is byte-identical. The check does not go in Engine 8 or 7B. Building it needs the owner's "build the count gate".
+
 ## 7. Confluence rule (owner, Dec 1 2026)
 When a wave Fib level sits within 3.00 points of an active Engine 26 zone midline, and price comes within 3.00 points of that cluster, flag HIGH CONFLUENCE: the wave is likely to finish near there. Logged every time so the Scorer can measure the hit rate. Not a probability until calibrated. Example: Submicro W3 0.618 at 7430.75 vs zone midline 7432.75; W3 topped at 7428.25.
 
