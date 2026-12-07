@@ -191,7 +191,8 @@ const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "minute.w4.a.low", price: 7315.5, dateAz: "2026-12-03", timeAz: "05:30", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MINUTE_IV_A_LOW_7315_50", publishFromUtc: RECOUNT_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w4.b.high", price: 7433.5, dateAz: "2026-12-03", timeAz: "10:30", decisionDate: "2026-12-06", correctionType: "FLAT", sourceId: "OWNER_20261206_MINUTE_IV_B_HIGH_7433_50", publishFromUtc: RECOUNT_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w4.c.low", price: 7278.75, dateAz: "2026-12-04", timeAz: "13:00", decisionDate: "2026-12-06", waveEndStatus: "CANDIDATE", overlapAccepted: true,
-    feedValue: {price: 7278.25, timeAz: "13:20", kind: "10m low"}, sourceId: "OWNER_20261206_MINUTE_IV_C_LOW_7278_75_END_CANDIDATE", publishFromUtc: RECOUNT_1206_UTC},
+    feedValue: {price: 7278.25, timeAz: "13:20", kind: "10m low"}, firstTouchBar: {startUtc: "2026-12-04T20:20:00Z", low: 7278.25, source: "ES_BAR_ARCHIVE_10M_ESZ6"},
+    sourceId: "OWNER_20261206_MINUTE_IV_C_LOW_7278_75_END_CANDIDATE", publishFromUtc: RECOUNT_1206_UTC},
   // - 12/06 22:39Z: owner point corrections (15:39 AZ).
   {sourceContract: "ESZ6", cardRole: "minute.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: "14:00", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MINUTE_0_6899_1400", publishFromUtc: POINTS_1206_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w2.low", price: 6983.75, dateAz: "2026-11-25", timeAz: "07:00", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MINUTE_II_6983_75", publishFromUtc: POINTS_1206_UTC},
@@ -586,7 +587,7 @@ const CARD_KEYS_OPTIONAL = ["earlyWarningPrice", "publishFromUtc", "decisionDate
   "activeWave", "direction", "parentWaveStart",
   "parentDegree", "parentWave", "parentLabel", "parentConfirmed", "parentFromUtc", "labelStatus",
   "correctionType", "ownerChosenScenario", "priceToConfirm", "ownerSaidPrice", "confluenceReferences", "waveStructure", "w5MinimumMet", "w5KillCloseBelow", "ownerPointOnly",
-  "timePending", "ownerAlternateTimeAz", "waveEndStatus", "overlapAccepted", "feedValue"];
+  "timePending", "ownerAlternateTimeAz", "waveEndStatus", "overlapAccepted", "feedValue", "firstTouchBar"];
 function cardOf(a) {
   return Object.freeze({
     price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null, label: a.label ?? null,

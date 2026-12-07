@@ -162,7 +162,7 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
     if(oa&&oa.type==="OWNER_C_LOW"&&Date.parse(oa.visibleFromUtc)<=now&&finite(oa.cLow)!==null&&oa.cLow<=level.price&&
       Number.isFinite(Date.parse(oa.touchedAt))&&Date.parse(oa.touchedAt)<=now)
       return {...level,price:level.price,status:"TOUCHED",provisional:true,touchEvidenceAvailable:true,
-        touchEvidenceType:"OWNER_C_LOW",touchedAt:oa.touchedAt,
+        touchEvidenceType:"OWNER_C_LOW",touchedAt:oa.touchedAt,...(oa.observedAtUtc?{touchedAtUtc:oa.touchedAt,touchObservedAtUtc:oa.observedAtUtc}:{}),
         touchEvidence:{verified:false,evidenceClass:"OWNER_C_LOW",rule:"LEVEL_AT_OR_ABOVE_OWNER_C_LOW",
           cLow:oa.cLow,cLowDateAz:oa.dateAz??null,cLowTimeAz:oa.timeAz??null,precision:"OWNER_ANCHOR"}};
     if(oa&&oa.type==="OWNER_W2_LOW_ANCHOR"&&Date.parse(oa.visibleFromUtc)<=now&&finite(oa.w2Low)!==null&&oa.w2Low<=level.price)
@@ -395,6 +395,36 @@ const W5_END_ZONE_STAGE_NAME="W5_UP_END_ZONE";
 const PARENT_C_STAGE_NAME="PARENT_W4_C_TARGETS";
 const parentCAnchors=w=>w?{degree:w.degree,stage:w.stage??null,a:w.abc?.a?.end??null,b:w.parentLegs?.bHigh?.price??null,bDateAz:w.parentLegs?.bHigh?.dateAz??null,
   bTimeAz:w.parentLegs?.bHigh?.timeAz??null,c:w.parentLegs?.cLow?.price??null}:null;
+// Minute (iv) C wave end (Engine 3 Lead 12/06 16:09 AZ): the first closed 10m bar from the first-touch bar on that closes
+// above the confirm line (CONFIRMED) or below the kill line (KILLED) decides; the event is stored and never reverts. Returns a
+// commit function (applied with the other A8 commits). Never earlier than the bar close.
+function parentCWaveEndState({degree,card,disk,updates,bars10m,now}){
+  const we=card.waveEnd,kill=finite(card.kill?.price),conf=finite(card.confirm?.price),from=Date.parse(we?.touchedAt??"");
+  const id=JSON.stringify(["a8",degree+"ParentCEnd",{price:finite(we?.price),kill,conf,touchedAt:we?.touchedAt??null}]);
+  let ev=null;
+  const st=disk[id];
+  if(st&&typeof st==="object"&&["CONFIRMED","KILLED"].includes(st.status)&&Date.parse(st.closeUtc)<=now&&Date.parse(st.barStartUtc)>=from)ev=st;
+  if(!ev&&kill!==null&&conf!==null&&Number.isFinite(from)){
+    const bars=(Array.isArray(bars10m)?bars10m:[]).map(b=>({at:a8BarTimeMs(b),close:finite(Number(b?.close??b?.c))}))
+      .filter(b=>Number.isFinite(b.at)&&b.at>=from&&b.at+600000<=now&&b.close!==null).sort((a,b)=>a.at-b.at);
+    const hit=bars.find(b=>b.close<kill||b.close>conf);
+    if(hit){
+      ev={status:hit.close<kill?"KILLED":"CONFIRMED",barStartUtc:new Date(hit.at).toISOString(),closeUtc:new Date(hit.at+600000).toISOString(),close:hit.close};
+      updates[id]=ev;
+    }
+  }
+  return()=>{
+    if(!ev)return;
+    const pub=Date.parse(we.publishFromUtc??"");
+    card.waveEnd={...we,status:ev.status,statusChangedAtUtc:ev.closeUtc,statusBar:{startUtc:ev.barStartUtc,close:ev.close},
+      publishedAtUtc:new Date(Math.max(Number.isFinite(pub)?pub:0,Date.parse(ev.closeUtc))).toISOString(),
+      label:ev.status==="CONFIRMED"?`Minute (iv) C end CONFIRMED ${Number(we.price).toFixed(2)}: 10m close ${Number(ev.close).toFixed(2)} above ${Number(conf).toFixed(2)}`
+        :`Minute (iv) C end KILLED: 10m close ${Number(ev.close).toFixed(2)} below ${Number(kill).toFixed(2)} — count dead, owner to recount`};
+    card.status=ev.status==="CONFIRMED"?"END_CONFIRMED":"COUNT_DEAD";
+    card.expectedNext={...card.expectedNext,active:ev.status==="CONFIRMED",after:ev.status==="CONFIRMED"?"NOW":"COUNT DEAD (owner recounts)",
+      label:ev.status==="CONFIRMED"?"Minute (v) UP — Minute (iv) end confirmed":"None — count dead, owner to recount"};
+  };
+}
 const parentCStartMs=w=>{const p=parseOwnerAnchorAzTimeV1(w?.parentLegs?.bHigh?.dateAz,w?.parentLegs?.bHigh?.timeAz);return p.timeValid?p.ms:Infinity;};
 function w5ProjectionTouches({degree,card,oldCard,disk,updates,assign,assignScenario,bars10m,now}){
   const lo=finite(card.w4Low?.price),min=finite(card.minimum?.above),cap=finite(card.cap?.below);
@@ -446,6 +476,8 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
             startMs:parentCStartMs(w5Card),oldModel:old,oldAnchors:parentCAnchors(old),disk,updates,currentPrice,
             previousPrice:previousWavelength?.currentPrice,bars10m,now});
           if(lv)assign.push([w5Card,lv]);
+          // From 23:09Z: the (iv) C wave-end state (CANDIDATE -> CONFIRMED / KILLED) on closed 10m bars, stored once seen.
+          if(w5Card.waveEnd?.scope==="MINUTE_W4_C")assignScenario.push(parentCWaveEndState({degree,card:w5Card,disk,updates,bars10m,now}));
           continue;
         }
         // Micro ①-⑤ complete (12/06): no levels, no ladder.

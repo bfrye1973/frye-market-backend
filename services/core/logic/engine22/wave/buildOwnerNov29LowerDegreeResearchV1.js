@@ -944,7 +944,42 @@ export function buildMinuteW4Recount1206V1({ card = {}, t = null } = {}) {
     completionConfirmed: false, source: card["minute.w4.c.low"].sourceId, ...common, publishedAtUtc: R, contentUpdatedAtUtc: publishedAt,
   };
   const out = { minute, micro, submicro, minor: recountMinor(card, { wave: "W4", mark: 3 }) };
-  return Number(t) >= Date.parse(MINUTE_W4_FLOOR_FROM_UTC) ? withMinuteW4FloorV1(out, { w1High: i1, cLow: c, ii }) : out;
+  const floored = Number(t) >= Date.parse(MINUTE_W4_FLOOR_FROM_UTC) ? withMinuteW4FloorV1(out, { w1High: i1, cLow: c, ii }) : out;
+  return Number(t) >= Date.parse(C_WAVE_END_STATE_FROM_UTC) && floored.submicro?.floor
+    ? withCWaveEndStateV1(floored, { cLow: c, confirm: b, touchBar: card["minute.w4.c.low"].firstTouchBar ?? null }) : floored;
+}
+// Engine 3 Lead via the owner, 2026-12-06 16:09 AZ (from 23:09Z; earlier views unchanged): the Minute (iv) C wave end as its
+// own state on the Submicro card, so Engines 3 / 4 see the end now (not only after a 10m close above B).
+//   waveEnd.status CANDIDATE -> CONFIRMED on a 10m close above the confirm line (B) / KILLED on a 10m close below the kill line
+//   (the C low); the touch layer decides on closed 10m bars after the first touch bar and stores the event (never reverts).
+//   Time convention: touchedAt = START of the first 10m bar that printed at or below the level (ES bar archive: 12/04 13:20 AZ,
+//   not the owner's 13:00 bar, which did not reach it); observedAtUtc = that bar's CLOSE (when the touch was knowable). The
+//   ladder level at or below the C low uses the same bar (point in time from 23:09Z). waveEnd.publishFromUtc = when the
+//   candidate first went live: the #639 deploy finished 2026-12-06T21:59:12.313Z -> 21:59:13Z (#639 labelled it 21:01Z, the
+//   owner decision time). Never earlier, never later than now.
+//   Card status END_CANDIDATE once the level is hit and the kill line holds; expectedNext Minute (v) UP, active while it stands.
+export const C_WAVE_END_STATE_FROM_UTC = "2026-12-06T23:09:00Z";
+export const C_WAVE_END_FIRST_PUBLISHED_UTC = "2026-12-06T21:59:13Z";
+export function withCWaveEndStateV1(cards, { cLow, confirm, touchBar = null }) {
+  const sb = cards.submicro;
+  const touchedAt = typeof touchBar?.startUtc === "string" && Number.isFinite(Date.parse(touchBar.startUtc)) ? touchBar.startUtc : null;
+  const observedAtUtc = touchedAt ? new Date(Date.parse(touchedAt) + 600000).toISOString().replace(".000Z", "Z") : null;
+  // Ladder levels at or below the C low were first reached by the first-touch bar: same bar as waveEnd (Sentinel #642).
+  const levels = (sb.levels ?? []).map(l => (touchedAt && l.price <= cLow && l.ownerAnchorTouch?.type === "OWNER_C_LOW"
+    ? { ...l, touchedAt, touchedAtUtc: touchedAt, touchObservedAtUtc: observedAtUtc, ownerAnchorTouch: { ...l.ownerAnchorTouch, touchedAt, observedAtUtc } } : l));
+  const hit = levels.find(l => l.price === cLow) ?? null;
+  const kill = { price: cLow, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(cLow)}`, result: "KILLED: count dead, owner to recount" };
+  const conf = { price: confirm, timeframe: "10m", type: "CLOSE_ABOVE", rule: `10m close above ${f2(confirm)}`, result: "CONFIRMED: Minute (iv) complete, Minute (v) UP" };
+  const waveEnd = { ...sb.waveEnd, wave: "C", status: "CANDIDATE", price: cLow, level: hit ? `C ${hit.ratio === 1 ? "1.0" : String(hit.ratio)}` : null,
+    touchedAt, observedAtUtc, timeConvention: "touchedAt = 10m bar start; observedAtUtc = that bar's close",
+    touchBar: touchBar ? { startUtc: touchBar.startUtc, low: touchBar.low ?? null, source: touchBar.source ?? null } : null,
+    publishFromUtc: C_WAVE_END_FIRST_PUBLISHED_UTC, publishedAtUtc: C_WAVE_END_FIRST_PUBLISHED_UTC, statusChangedAtUtc: null,
+    publishBasis: "CANDIDATE_FIRST_LIVE_DEPLOY_639", scope: "MINUTE_W4_C", stateFromUtc: C_WAVE_END_STATE_FROM_UTC,
+    label: `Minute (iv) C end CANDIDATE ${f2(cLow)} (${hit ? `C ${hit.ratio} level` : "C low"}): confirms on a 10m close above ${f2(confirm)}, killed on a 10m close below ${f2(cLow)}` };
+  const expectedNext = { wave: "(v)", degree: "minute", direction: "UP", active: true, after: "MINUTE (iv) END",
+    label: `Minute (v) UP — active while the (iv) C end candidate ${f2(cLow)} stands` };
+  const submicro = { ...sb, levels, status: touchedAt ? "END_CANDIDATE" : "DEVELOPING", waveEnd, expectedNext, kill, confirm: conf };
+  return { ...cards, submicro };
 }
 // Owner correction 2026-12-06 15:19 AZ (from 22:19Z; earlier views unchanged): a wave 4's hard limit is the wave 1 TOP, not
 // the wave 3 start (6982.75 was wrong). The (i) top 7314.25 is already passed by the owner-accepted overlap, so the operative
