@@ -70,7 +70,13 @@ function zoneOf(node) {
 // Engine 26A location alarm v3 (ENGINE26_LOCATION_V3). Owner wording Dec 3:
 // "GO" here means Engines 3, 4 and 6 start working at the zone. It is NOT a
 // trade permission; only Engine 6's own card says whether a trade may go.
-const V3_STATE_WORDS = { IN_ZONE: "inside the zone", IN_BUFFER: "in the buffer", WICK_TOUCH: "a 10-minute wick reached the buffer" };
+const V3_STATE_WORDS = {
+  IN_ZONE: "inside the zone",
+  IN_BUFFER: "in the buffer",
+  WICK_TOUCH: "a 10-minute wick reached the buffer",
+  IN_TRADE_ZONE: "inside the trading zone (midline ± 20)",
+  IN_READ_BAND: "in the reading area (midline ± 30)",
+};
 function buildLocationV3(node, v3, price, nowMs) {
   const path = "strategies.intraday_scalp@10m.engine26Location";
   const zones = Array.isArray(v3.zones) ? v3.zones : [];
@@ -78,6 +84,11 @@ function buildLocationV3(node, v3, price, nowMs) {
   const bufferEdge = (z, side) => (side === "BELOW" ? r2(z.lo - z.bufferPts) : r2(z.hi + z.bufferPts));
   const near = (z, side) => {
     if (!z) return null;
+    if (v3.midlineZones === true && z.readBand) {
+      const edge = side === "BELOW" ? z.readBand.low : z.readBand.high;
+      const gap = price != null ? r2(Math.abs(price - edge)) : null;
+      return `${zoneTxt(z)} · midline ${pts(z.midline)} · reading area starts ${pts(edge)}${gap != null ? ` (${pts(gap)} pts away)` : ""}`;
+    }
     const edge = z.approachSide === side || z.approachSide === "UNKNOWN" ? bufferEdge(z, side) : null;
     const gap = edge != null && price != null ? r2(Math.abs(price - edge)) : null;
     return `${zoneTxt(z)}${edge != null ? ` · buffer starts ${pts(edge)}${gap != null ? ` (${pts(gap)} pts away)` : ""}` : " · past its far edge, no buffer"}`;
@@ -99,7 +110,13 @@ function buildLocationV3(node, v3, price, nowMs) {
       plainEnglish: plain,
       waitingFor: atZone ? null : "Price to reach a zone or its buffer.",
       facts: [
-        ...zones.map((z) => ({ label: zones.length > 1 ? `Zone (${z.state})` : "Zone", value: `${zoneTxt(z)} · midline ${pts(z.mid)} · buffer ${pts(z.bufferPts)} pts` })),
+        ...zones.map((z) => ({
+          label: zones.length > 1 ? `Zone (${z.state})` : "Zone",
+          value: v3.midlineZones === true && z.tradeZone
+            ? `${zoneTxt(z)} · midline ${pts(z.midline)} · trading ${pts(z.tradeZone.low)}–${pts(z.tradeZone.high)} · reading ${pts(z.readBand.low)}–${pts(z.readBand.high)}`
+            : `${zoneTxt(z)} · midline ${pts(z.mid)} · buffer ${pts(z.bufferPts)} pts`,
+        })),
+        v3.handoffFrom && { label: "Handed off from", value: `zone at midline ${pts(v3.handoffFrom.midline)}` },
         atZone && { label: "Why GO", value: V3_STATE_WORDS[v3.state] ?? v3.state },
         zones.length > 1 && { label: "Overlap", value: "Several zones active; owner has not picked a winner." },
         !atZone && v3.nearestAbove && { label: "Nearest above", value: near(v3.nearestAbove, "BELOW") },

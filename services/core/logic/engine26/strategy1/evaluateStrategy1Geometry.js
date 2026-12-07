@@ -374,12 +374,21 @@ export function evaluateStrategy1Geometry({
       ? roundToTick(locationInvalidationBoundary)
       : null;
 
+  // ENGINE26_MIDLINE_ZONES ON: P1 edge = the target zone's trading edge
+  // (midline -/+ 20), and targets are checked against the entry TRADING zone.
+  // The stop is unchanged (0.25% beyond the far DRAWN edge, owner-locked §12).
+  const midlineZonesOn =
+    entryZone?.midlineZones === true && Boolean(entryZone?.tradeZone) &&
+    targetZone?.midlineZones === true && Boolean(targetZone?.tradeZone);
+  const target1EdgeZone = midlineZonesOn ? targetZone.tradeZone : targetZone;
+  const entryTargetCheckZone = midlineZonesOn ? entryZone.tradeZone : entryZone;
+
   const target1ZoneEdgePrice =
     !directionalResolved
       ? null
       : direction === "SHORT"
-      ? roundToTick(targetZone?.high)
-      : roundToTick(targetZone?.low);
+      ? roundToTick(target1EdgeZone?.high)
+      : roundToTick(target1EdgeZone?.low);
 
   // Owner decision (Nov 28, 2026; threshold lowered 90 -> 80 on Dec 7, 2026):
   // on wide gaps (entry-zone midline to target-zone midline more than 80 points) contract 1 takes profit at 80%
@@ -437,8 +446,8 @@ export function evaluateStrategy1Geometry({
           target1Price != null &&
           target2Price != null &&
           proposedEntryPrice != null &&
-          toNum(entryZone?.high) != null &&
-          target1Price > toNum(entryZone.high) &&
+          toNum(entryTargetCheckZone?.high) != null &&
+          target1Price > toNum(entryTargetCheckZone.high) &&
           target1Price > proposedEntryPrice &&
           target2Price >= target1Price
         )
@@ -447,8 +456,8 @@ export function evaluateStrategy1Geometry({
           target1Price != null &&
           target2Price != null &&
           proposedEntryPrice != null &&
-          toNum(entryZone?.low) != null &&
-          target1Price < toNum(entryZone.low) &&
+          toNum(entryTargetCheckZone?.low) != null &&
+          target1Price < toNum(entryTargetCheckZone.low) &&
           target1Price < proposedEntryPrice &&
           target2Price <= target1Price
         )
@@ -695,6 +704,8 @@ export function evaluateStrategy1Geometry({
     status,
 
     engine: "engine26B.proposedGeometry.v2",
+    midlineZonesApplied: midlineZonesOn,
+    target1Rule: midlineZonesOn ? "NEXT_ZONE_TRADING_EDGE_MIDLINE_20" : "NEXT_ZONE_DRAWN_NEAR_EDGE",
     contractVersion:
       "engine26.proposedGeometry.v2",
     geometryContractVersion:

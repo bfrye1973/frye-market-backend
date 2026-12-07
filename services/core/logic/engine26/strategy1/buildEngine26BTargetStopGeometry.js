@@ -93,6 +93,17 @@ export function selectEngine26BTargetZone({
 
   const candidates = zones.filter((zone) => !sameZone(zone, entry));
 
+  // ENGINE26_MIDLINE_ZONES ON (entry zone carries tradeZone): the next zone is
+  // the next MIDLINE in the trade direction (owner Dec 6-7). Drawn overlaps no
+  // longer hide a neighbour; P1 is that zone's trading edge.
+  if (entry.tradeZone && entry.midlineZones === true) {
+    const byMid = candidates.filter((zone) => zone.tradeZone && zone.midline !== entry.midline);
+    if (dir === "LONG") {
+      return byMid.filter((zone) => zone.midline > entry.midline).sort((a, b) => a.midline - b.midline)[0] || null;
+    }
+    return byMid.filter((zone) => zone.midline < entry.midline).sort((a, b) => b.midline - a.midline)[0] || null;
+  }
+
   if (dir === "LONG") {
     return (
       candidates
@@ -169,10 +180,12 @@ export function buildEngine26BTargetStopGeometry({
     approvedNegotiatedZones,
   });
 
+  // P1 = the target zone's trading edge when midline zones are ON, else its drawn near edge.
+  const target1Edge = targetZone?.tradeZone && targetZone?.midlineZones === true ? targetZone.tradeZone : targetZone;
   const target1Price = targetZone
     ? dir === "LONG"
-      ? roundToTick(targetZone.low, tickSize)
-      : roundToTick(targetZone.high, tickSize)
+      ? roundToTick(target1Edge.low, tickSize)
+      : roundToTick(target1Edge.high, tickSize)
     : null;
 
   const target2Price = targetZone
@@ -201,8 +214,10 @@ export function buildEngine26BTargetStopGeometry({
       toNum(stopBufferPct) != null && toNum(stopBufferPct) >= 0 && toNum(stopBufferPct) < 0.05
         ? toNum(stopBufferPct)
         : DEFAULT_STOP_BUFFER_PCT,
-    targetSelectionRule:
-      dir === "LONG"
+    target1Rule: target1Edge !== targetZone ? "NEXT_ZONE_TRADING_EDGE_MIDLINE_20" : "NEXT_ZONE_DRAWN_NEAR_EDGE",
+    targetSelectionRule: entry.midlineZones === true && entry.tradeZone
+      ? (dir === "LONG" ? "NEXT_MIDLINE_ABOVE_ENTRY_MIDLINE" : "NEXT_MIDLINE_BELOW_ENTRY_MIDLINE")
+      : dir === "LONG"
         ? "NEAREST_APPROVED_NEGOTIATED_ZONE_COMPLETELY_ABOVE_ENTRY"
         : "NEAREST_APPROVED_NEGOTIATED_ZONE_COMPLETELY_BELOW_ENTRY",
     stopRule:

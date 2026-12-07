@@ -23,6 +23,7 @@
 import { buildEngine26AWaitingContract } from "./buildEngine26LocationCandidate.js";
 import { readEngine26ManualImbalanceZones } from "./readManualImbalanceZones.js";
 import { resolveEngine26ALocation, normalizeOwnerZones } from "./engine26ALocation.js";
+import { buildZoneGeometry, isEngine26MidlineZonesEnabled } from "./zoneGeometry.js";
 
 const SETUP_CLASS = "NEGOTIATED_ZONE_ROTATION";
 const IDENTITY_VERSION = "engine26.strategy1.v2"; // Engine 6 requires this exact value
@@ -31,7 +32,25 @@ const LANE_ID = "minute";
 // The v2-compatible alarm block Engine 3 v7 location.js reads (it accepts any
 // version starting with "engine26.locationAlarm.v2").
 const ALARM_BLOCK_VERSION = "engine26.locationAlarm.v2+engine26.location.v3";
-const toAlarmState = (s) => (s === "IN_ZONE" ? "AT_ZONE" : s === "IN_BUFFER" || s === "WICK_TOUCH" ? "NEAR_ZONE" : "NONE");
+const toAlarmState = (s) =>
+  s === "IN_ZONE" || s === "IN_TRADE_ZONE"
+    ? "AT_ZONE"
+    : s === "IN_BUFFER" || s === "WICK_TOUCH" || s === "IN_READ_BAND"
+    ? "NEAR_ZONE"
+    : "NONE";
+
+// Midline geometry fields (ENGINE26_MIDLINE_ZONES). Engines 3/4 read these;
+// 26B uses tradeZone for P1 only when the switch is ON (fields absent when OFF).
+const geometryOf = (z) =>
+  z && z.tradeZone
+    ? {
+        midline: z.midline ?? z.mid ?? null,
+        tradeZone: z.tradeZone,
+        readBand: z.readBand ?? null,
+        nextZoneUp: z.nextZoneUp ?? null,
+        nextZoneDown: z.nextZoneDown ?? null,
+      }
+    : {};
 
 function legacyZone(z, extra = {}) {
   if (!z) return null;
@@ -50,12 +69,24 @@ function legacyZone(z, extra = {}) {
     hi: z.hi,
     mid: z.mid,
     priceSource: "es-smz-manual-zones.txt",
+    ...(z.midlineZones === true && z.tradeZone ? { midlineZones: true, ...geometryOf(z) } : {}),
     ...extra,
   };
 }
 
 const alarmZoneView = (z) =>
-  z ? { zoneId: z.id, low: z.lo, high: z.hi, midline: z.mid, bandPoints: z.bufferPts, source: z.state ?? null } : null;
+  z
+    ? {
+        zoneId: z.id,
+        low: z.lo,
+        high: z.hi,
+        midline: z.mid,
+        bandPoints: z.bufferPts,
+        source: z.state ?? null,
+        ...geometryOf(z),
+        ...(z.midline != null ? { midline: z.midline } : {}),
+      }
+    : null;
 
 function pickCompatZone(loc) {
   const reasonCodes = [];
@@ -103,6 +134,20 @@ export function toLegacyEngine26A({
     nearestBelow: alarmZoneView(loc.nearestBelow),
     openTradeZone: loc.openTradeZone ?? null,
     visitStartedAt: loc.visitStartedAt ?? null,
+    midlineZones: loc.midlineZones === true,
+    handoffFrom: loc.handoffFrom ?? null,
+    midlineShadow: loc.midlineShadow
+      ? {
+          alarm: loc.midlineShadow.alarm,
+          state: toAlarmState(loc.midlineShadow.state),
+          visitId: loc.midlineShadow.visitId,
+          visitStartedAt: loc.midlineShadow.visitStartedAt,
+          alarms: (loc.midlineShadow.zones || []).map(alarmZoneView),
+          nearestAbove: alarmZoneView(loc.midlineShadow.nearestAbove),
+          nearestBelow: alarmZoneView(loc.midlineShadow.nearestBelow),
+          shadowOnly: true,
+        }
+      : null,
     direction: null,
     directionAuthority: "ENGINE3",
   };
@@ -128,7 +173,7 @@ export function toLegacyEngine26A({
     return waiting;
   }
 
-  const z = pick.zone;
+  const z = loc.midlineZones === true ? { ...pick.zone, midlineZones: true } : pick.zone;
   const entryZone = legacyZone(z);
   const startedAt = loc.visitStartedAt ?? snapshotTime;
   const reasonCodes = [
@@ -221,7 +266,7 @@ export function toLegacyEngine26A({
     approvedNegotiatedZoneInventory: inventoryLegacy,
     bandPoints: z.bufferPts ?? null,
     distanceToEdgePoints: z.distancePts ?? 0,
-    nearZone: z.state === "IN_BUFFER" || z.state === "WICK_TOUCH",
+    nearZone: z.state === "IN_BUFFER" || z.state === "WICK_TOUCH" || z.state === "IN_READ_BAND",
     expectedReactions: [],
     locationAlarm,
     engine26LocationV3: loc,
@@ -302,6 +347,18 @@ export function toLegacyEngine26A({
   return { engine26GeneralLocation, engine26LocationCandidate, engine26ReactionHandoff, engine26GeometryHandoff };
 }
 
+/** Owner zones + midline geometry; the geometry is attached for 26B only when the switch is ON. */
+export function withGeometry(zones, midlineZones) {
+  if (!midlineZones) return zones;
+  const geo = buildZoneGeometry(zones);
+  return zones.map((z) => {
+    const g = geo.get(z.id);
+    return g
+      ? { ...z, midlineZones: true, midline: g.midline, tradeZone: g.tradeZone, readBand: g.readBand, nextZoneUp: g.nextZoneUp, nextZoneDown: g.nextZoneDown }
+      : z;
+  });
+}
+
 /**
  * Snapshot entry point behind ENGINE26_LOCATION_V3: read owner zones, run the
  * v3 location alarm, return the legacy four objects plus engine26Location (v3).
@@ -323,6 +380,7 @@ export function buildEngine26AV3({
     manualZonesFilePath ? { filePath: manualZonesFilePath } : {}
   );
   const negotiatedZones = Array.isArray(inventory?.negotiatedZones) ? inventory.negotiatedZones : [];
+  const midlineZones = isEngine26MidlineZonesEnabled(env);
   const contract =
     String(env?.ES_CONTRACT_OVERRIDE || "").trim() ||
     inventory?.displayFuturesContractCode ||
@@ -337,13 +395,14 @@ export function buildEngine26AV3({
     snapshotTime,
     openPaperTrades,
     previousLocation: previousLocationCandidate?.engine26LocationV3 ?? null,
+    midlineZones,
   });
   if (inventory?.ok === false) {
     engine26Location.reasonCodes.push(...(inventory.reasonCodes || ["ENGINE26A_OWNER_ZONES_UNAVAILABLE"]));
   }
   const legacy = toLegacyEngine26A({
     location: engine26Location,
-    inventory: normalizeOwnerZones(negotiatedZones, symbol),
+    inventory: withGeometry(normalizeOwnerZones(negotiatedZones, symbol), midlineZones),
     symbol,
     strategyId,
     timeframe,

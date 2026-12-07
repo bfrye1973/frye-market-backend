@@ -32,5 +32,17 @@ Adapter (temporary): rebuilds the old field names for current consumers. Directi
 Open owner decisions:
 - Overlapping / duplicate zones in the owner file.
 
+## Midline zones (`ENGINE26_MIDLINE_ZONES`, default OFF) — owner Dec 6-7 2026
+Code: `logic/engine26/zoneGeometry.js` (pure, one source for Engines 3, 4, 6 and 26B), used by `engine26ALocation.js`, the adapter and 26B.
+- Midline = (low + high) / 2 of each owner zone (owner zones file only; Engine 1 writes it).
+- **Trading zone** = midline ± 20. **Reading area** = midline ± 30. Neither goes past halfway to the next zone's midline; midlines < 40 apart → trading zones meet halfway. The halfway price belongs to the upper zone (bands never overlap, so one zone at a time; drawn overlaps resolve themselves).
+- **Visit:** starts when live price enters a reading area. **Ends only when a completed 10m bar lies fully outside it** (Dec 7 replay: the literal live-price rule flickered at the edge, 34 visits / 33 shut-offs on Dec 6-7; with the bar-end rule 4 visits / 0 shut-offs). The hold only keeps an existing visit alive, never starts one. Live presence in a neighbour's area wins over a hold; between two areas only the zone that had the visit stays held.
+- **Hand-off:** crossing the halfway line ends zone A's visit and starts zone B's with a new id and `handoffFrom` (`ENGINE26A_HANDOFF_AT_HALFWAY`).
+- §8 far-side rule and the 15%/2-pt approach buffer do not apply to Engines 3/4 when ON (owner Dec 6).
+- **26B (ON):** next zone = next midline in the trade direction; **P1 = its trading edge** (midline ∓ 20); wide-gap rule unchanged (midline gap > 80 pts → 80%, #658). **Stop unchanged: 0.25% beyond the entry zone's far DRAWN edge** (owner-locked §12, Dec 7).
+- One order per visit (Engine 8) is OK with longer visits (owner Dec 6).
+- OFF: everything as before; the midline view is published as `engine26Location.midlineShadow` and the geometry fields (`midline`, `tradeZone`, `readBand`, `nextZoneUp/Down`) ride on every zone and on `locationAlarm` for Engine 3 to compare. 26B ignores them while OFF.
+- Week replay (Dec 2-7, today's zones): buffer 24 visits / 14 shut-offs; midline bar-end 75 visits / 1 shut-off. With zones every ~60-80 pts the alarm is on ~100% of the time.
+
 ## 26B — geometry
 Current code `logic/engine26/strategy1/` (unchanged in the 26A PR). Rewrite into one pure `engine26bGeometry.js` comes after 26A.

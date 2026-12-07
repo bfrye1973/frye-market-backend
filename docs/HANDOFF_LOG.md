@@ -663,3 +663,8 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-07 — Engine 1 Learner (scheduled daily run)
 - First daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 5.3 pts over 3 scored visits (7268–7308 good at −1.5/−3.4; 7186–7226 fight +11 above mid 7206). Short 7279 → T1 7226 hit, T2 7206 missed by 3.5, +$920.
 - No auto lesson (no miss repeated 3+). Flag for Analyst/owner: lesson 7 says 7188.75–7230.00 final, zones file still 7186–7226.
+
+## 2026-12-07 — Engine 26 Manager (Claude): midline zones (`ENGINE26_MIDLINE_ZONES`, default OFF)
+- Built the Engine 3 Lead's midline zone geometry with Brian's Dec 6/7 answers: trading zone ±20, reading area ±30 (capped halfway), P1 = next zone's trading edge, wide gap 80 (#658), stop unchanged on the drawn edge (§12), far-side rule and wick carry retired for Engines 3/4 when ON, owner zones file only.
+- Replay finding: ending a visit on the live price flickers at the edge (Dec 6-7: 34 visits / 33 shut-offs). Built the end rule as "a completed 10m bar fully outside the reading area" (4 visits / 0 shut-offs). This needs owner OK.
+- Waits on: Engine 3 Lead review, Sentinel, then Brian (end rule + merge + switch).
