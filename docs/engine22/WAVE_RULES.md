@@ -82,7 +82,20 @@ Hard limit 7318.00.
 ## 7. Confluence rule (owner, Dec 1 2026)
 When a wave Fib level sits within 3.00 points of an active Engine 26 zone midline, and price comes within 3.00 points of that cluster, flag HIGH CONFLUENCE: the wave is likely to finish near there. Logged every time so the Scorer can measure the hit rate. Not a probability until calibrated. Example: Submicro W3 0.618 at 7430.75 vs zone midline 7432.75; W3 topped at 7428.25.
 
-## 8. Current count (Dec 6, 2026 — owner recount, 13:26 / 14:01 AZ)
+## 8. Current count (Dec 7, 2026 — owner degree shift, 08:18–08:34 AZ; lines approved 08:46 AZ)
+
+On the cards from 2026-12-07T15:32Z; earlier views unchanged. Master Sheet Minute History rows 34-36. The Minute (iv) count (8c) was killed 12/06 18:00 AZ and is retired (no "(iv)" / "(v)" wording from 15:32Z). All CANDIDATE unless stated.
+
+| Degree | Count | Key levels |
+|---|---|---|
+| Minor | **Minor 1** 6899 → 7314.25 (11/23 08:30), **Minor 2** 6983.75 (11/25 07:00) = the old Minute (i)/(ii) moved up a degree (names = Navigator default 08:46 AZ; owner may rename) | Minor 2 6983.75 vs Minute (0) 6982.50 = same 11/25 07:00 pivot, 1.25 apart: owner to confirm |
+| Minute | **(i)** 6982.50 (11/25 07:00, wick) → 7438.25 (12/02 10:00) = 455.75; **(ii) DOWN — CANDIDATE**: A 7315.50 (12/03 05:30), B 7433.50 (12/03 10:30, 96% of A, pattern not named), C falling (low so far 7241.25 @ 12/07 07:30, owner point, not a wave end) | One list (retrace of (i)): 0.236 7330.75 (touched by A) / 0.382 7264.25 (touched by C) / 0.5 7210.50 / 0.618 7156.50 / 0.786 7080.00; no C tag within 3.00 pts. **HARD LIMIT 6982.50** (wave 2 never below the wave 1 start). PROPOSED from 15:32Z, owner-approved from 15:46Z (08:46 AZ): **kill** 10m close < 6982.50 (count dead, owner recounts); **confirm** 5 waves up + 10m close > 7319.75. On the cards only; not in the A11 transition engine. |
+| Micro (inside Minute (i)) | ① 7340.50, ② 7223.50, ③ 7428.25, ④ 7380.50, ⑤ **7438.25** @ 12/02 10:00 = Minute (i) end | ① start on file 6983.75 (owner to confirm vs 6982.50) |
+| Submicro card | = **every C fib of Minute (ii) C** (owner: "keep same ABC levels, put ALL the fib levels for C down"): B 7433.50 − A 122.75 × 0.618 7357.75 / 1.0 7310.75 / 1.272 7277.25 (passed) / **1.618 7235.00 (next)** / 2.0 7188.00 / 2.618 7112.25; all live | waveEnd DEVELOPING, no candidate (no C end until C's inner a-b-c completes); hard limit 6982.50. Engines 3/4 may read a LONG setup at the C end zone (7235 / 7210): owner OK 08:46 AZ. |
+
+In code: roles `minute.w2.a.low`, `minute.w2.b.high` (optional `correctionType`; `legLowSoFar`), `minor.w1.high`, `minor.w2.low`; stages `W2_DOWN_CANDIDATE` (Minute), `W5_COMPLETE_PARENT_W1_END` (Micro), `PARENT_W2_C_TARGETS` (Submicro), `MINOR_1_2_DEGREE_SHIFT` (Minor).
+
+## 8c. Previous count (Dec 6, 2026 — owner recount, 13:26 / 14:01 AZ; killed 12/06 18:00 AZ, retired from 2026-12-07T15:32Z, history)
 
 On the cards from 2026-12-06T21:01Z; earlier views unchanged. **Owner corrections 15:39 AZ (cards from 22:39Z; Minute History rows 25-27): (0) 6899 @ 11/20 14:00; (ii) 6983.75 @ 11/25 07:00 (= Micro ① start); (iii) = Micro ⑤ 7437.25 @ 12/02 10:00 → (iii) 453.50; (iv) table 0.236 7330.25 (touched) / 0.382 7264.00 / 0.5 7210.50 / 0.618 7157.00 / 0.786 7080.75 (below the C low: count dead); A 121.75; C targets 7311.75 / 7278.75 (C confirms 1.272 × A at the C low) / 7236.50 / 7190.00 (last two not valid); (v) 7535.25 / 7611.50 / 7694.00; bear-case line 6983.75. The numbers in the table below are the 21:01Z values.** Master Sheet: Minute History rows 19-23, Micro History rows 33-38. All CANDIDATE unless stated.
 

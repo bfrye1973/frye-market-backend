@@ -20,12 +20,13 @@ import {buildEngine6AdvisoryContext} from "../logic/engine6/6b-market-intelligen
 import {computeTradePermission} from "../logic/engine6TradePermission.js";
 import {computeEngine6Permission} from "../logic/engine6Permission.js";
 import {planSheetSync} from "../scripts/engine22SheetRowsFromAnchors.js";
-import {loadPre1206} from "./fixtures/engine22PreRecount20261203.js";
+import {loadPre1206, loadPre1207, pre1207Doc} from "./fixtures/engine22PreRecount20261203.js";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-1206-"));
 const clone = x => JSON.parse(JSON.stringify(x));
-const fileDoc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
-const LIVE = loadOwnerAnchors();
+// The anchor file as it stood before the owner degree shift of 2026-12-07 (15:32Z; covered in engine22MinuteW2Recount20261207.test.js).
+const fileDoc = pre1207Doc(JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8")));
+const LIVE = loadPre1207(loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE).anchors;
 const PRE = loadPre1206(loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE).anchors;
 const FALLBACK = loadOwnerAnchors({filePath: path.join(tmp, "missing.json")});
 const T = 600000, q = v => Math.round(v / 0.25) * 0.25, ms = iso => Date.parse(iso);
@@ -71,7 +72,7 @@ test("anchor file: 12/06 slices from 21:01Z; earlier windows identical to the pr
     assert.deepEqual([a.status, a.decisionDate, a.sourceContract, a.basis, a.loggedInSheet.length > 0], ["OWNER_APPROVED", "2026-12-06", "ESZ6", "UNVERIFIED", true], a.id);
   // Fallback: same points at every time (structural references carry no date in the fallback).
   const noRefs = c => { const {"primary.structuralReference": p, "intermediate.structuralReference": i, ...rest} = pt(c); return rest; };
-  for (const iso of ["2026-12-06T21:00:00Z", RECOUNT_1206_UTC, "2026-12-08T00:00:00Z"]) assert.deepEqual(noRefs(FALLBACK.cardAnchorsAt(ms(iso))), noRefs(LIVE.cardAnchorsAt(ms(iso))), iso);
+  for (const iso of ["2026-12-06T21:00:00Z", RECOUNT_1206_UTC, "2026-12-07T15:31:59Z"]) assert.deepEqual(noRefs(FALLBACK.cardAnchorsAt(ms(iso))), noRefs(LIVE.cardAnchorsAt(ms(iso))), iso);
 });
 
 test("validation fails closed on a bad 12/06 anchor (whole file falls back)", () => {

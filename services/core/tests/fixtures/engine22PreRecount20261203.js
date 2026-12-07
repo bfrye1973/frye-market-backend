@@ -20,8 +20,30 @@ export const RECOUNT_1206_DECISION_IDS = ["owner-recount-minute-iv-20261206", "s
 export const RECOUNT_1206_SUPERSEDED_COUNT_ID = "micro-5-up-from-7318-and-submicro-1-2";
 // Sheet rows the 12/06 change added to loggedInSheet of earlier anchors (Micro History rows 33-34).
 const ROWS_1206 = new Set(["Micro History#33", "Micro History#34"]);
-export function pre1206Doc(doc) {
+// Owner degree shift 2026-12-07 08:18-08:34 AZ (15:32Z): Minute (i) 6982.50 -> 7438.25, Minute (ii) DOWN candidate, Minor 1 / 2.
+// Tests of the 12/06 count run on the file as it stood before it (pre1207Doc); the 12/07 change is covered in
+// engine22MinuteW2Recount20261207.test.js.
+export const RECOUNT_1207_UTC = "2026-12-07T15:32:00Z";
+export const RECOUNT_1207_DECISION_IDS = ["minute-ii-degree-shift-20261207", "minute-ii-lines-approved-20261207"];
+export function pre1207Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
+  d.anchors = d.anchors.filter(a => a.publishFromUtc !== RECOUNT_1207_UTC).map(a => {
+    if (a.supersededFromUtc !== RECOUNT_1207_UTC) return a;
+    const {supersededFromUtc, ...rest} = a;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  d.policyDecisions = d.policyDecisions.filter(p => !RECOUNT_1207_DECISION_IDS.includes(p.id));
+  d.updatedAz = "2026-12-06";
+  return d;
+}
+export function loadPre1207(loadOwnerAnchors, liveFilePath) {
+  const doc = pre1207Doc(JSON.parse(fs.readFileSync(liveFilePath, "utf8")));
+  const filePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-pre-1207-")), "owner-anchors.pre-1207.json");
+  fs.writeFileSync(filePath, JSON.stringify(doc, null, 2) + "\n");
+  return {doc, anchors: loadOwnerAnchors({filePath}), filePath};
+}
+export function pre1206Doc(doc) {
+  const d = pre1207Doc(doc);
   d.anchors = d.anchors.filter(a => !DAY_1206.includes(a.publishFromUtc)).map(a => {
     const out = {...a};
     if (Array.isArray(out.loggedInSheet)) out.loggedInSheet = out.loggedInSheet.filter(x => !ROWS_1206.has(`${x.tab}#${x.row}`));
