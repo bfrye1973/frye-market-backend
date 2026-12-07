@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
 import {buildW4CTargetsV1} from "./buildOwnerNov29LowerDegreeResearchV1.js";
+import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
 
 const DEGREES = ["submicro", "micro", "subminute"];
 const finite = x => typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null;
@@ -437,6 +438,45 @@ function parentCWaveEndState({degree,card,disk,updates,bars10m,now}){
       label:ev.status==="CONFIRMED"?"Minute (v) UP — Minute (iv) end confirmed":"None — count dead, owner to recount"};
   };
 }
+// Owner 12/07 13:03 AZ ("build the wave end alert"), from 20:03Z: the Minute (ii) C card follows the running C low (owner point,
+// then closed 10m lows after it), marks C-ladder and Minute (ii) retrace levels TOUCHED at the close of the first bar that
+// reached them, and publishes waveEnd CANDIDATE / DEVELOPING / KILLED. Steps and the kill event persist in the touch store.
+function minuteW2CWaveEndCommit({card,minute,disk,updates,bars10m,now}){
+  const ctx=minuteW2CContextV1(card);
+  if(!ctx)return null;
+  const id=minuteW2CStoreIdV1(ctx);
+  const stored=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
+  const r=evaluateMinuteW2CWaveEndV1({submicro:card,minute,bars10m,now,stored});
+  if(!r)return null;
+  updates[id]=r.store;
+  const touch=(l,list)=>{
+    const t=r.levelTouch(l.price);
+    if(t&&!(l.status==="TOUCHED"&&String(l.touchEvidenceType??"").startsWith("OWNER_")))
+      return {...l,status:"TOUCHED",provisional:true,touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",
+        touchedAt:t.touchedAt,touchedAtUtc:t.touchedAtUtc,touchObservedAtUtc:t.touchObservedAtUtc,touchBarStartUtc:t.touchBarStartUtc,
+        touchEvidence:{verified:true,evidenceClass:"RUNNING_C_LOW_CLOSED_10M",rule:"RUNNING_C_LOW_AT_OR_BELOW_LEVEL",list,cLow:t.low}};
+    // A closed-bar touch from the ladder layer (bar start) is reported at the bar close (same rule).
+    if(!t&&l.status==="TOUCHED"&&l.touchEvidenceType==="ES_10M_COMPLETED_OHLC"&&Number.isFinite(Date.parse(l.touchedAt??""))&&!l.touchBarStartUtc){
+      const c=new Date(Date.parse(l.touchedAt)+A15_BAR_MS).toISOString();
+      return {...l,touchedAt:c,touchedAtUtc:c,touchObservedAtUtc:c,touchBarStartUtc:l.touchedAt};
+    }
+    return l;
+  };
+  return()=>{
+    const we=r.waveEnd,lo=r.cLow.price;
+    if(Array.isArray(card.levels))card.levels=card.levels.map(l=>touch(l,"C_LADDER"));
+    if(minute&&Array.isArray(minute.levels))minute.levels=minute.levels.map(l=>touch(l,"MINUTE_W2_RETRACE"));
+    const abc=a=>a&&a.c?{...a,c:{...a.c,lowSoFar:lo,lowSoFarSource:r.cLow.source,lowSoFarAtUtc:r.cLow.touchedAt},
+      label:typeof a.label==="string"?a.label.replace(/low so far [0-9.]+/,`low so far ${lo.toFixed(2)}`):a.label}:a;
+    card.abc=abc(card.abc);
+    card.cLowRunning=r.cLow;
+    card.waveEnd={...card.waveEnd,...we};
+    card.status=we.status==="CANDIDATE"?"END_CANDIDATE":we.status==="KILLED"?"COUNT_DEAD":"DEVELOPING";
+    if(we.status==="KILLED")card.expectedNext={...card.expectedNext,active:false,after:"COUNT DEAD (owner recounts)",label:"None — count dead, owner to recount"};
+    else if(we.status==="CANDIDATE")card.expectedNext={...card.expectedNext,after:`MINUTE (ii) END (C end candidate ${lo.toFixed(2)}; owner confirms)`};
+    if(minute){minute.abc=abc(minute.abc);minute.w2CLowRunning=r.cLow;}
+  };
+}
 const parentCStartMs=w=>{const p=parseOwnerAnchorAzTimeV1(w?.parentLegs?.bHigh?.dateAz,w?.parentLegs?.bHigh?.timeAz);return p.timeValid?p.ms:Infinity;};
 function w5ProjectionTouches({degree,card,oldCard,disk,updates,assign,assignScenario,bars10m,now}){
   const lo=finite(card.w4Low?.price),min=finite(card.minimum?.above),cap=finite(card.cap?.below);
@@ -490,8 +530,13 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
           if(lv)assign.push([w5Card,lv]);
           // From 23:09Z: the (iv) C wave-end state (CANDIDATE -> CONFIRMED / KILLED) on closed 10m bars, stored once seen.
           if(w5Card.waveEnd?.scope==="MINUTE_W4_C")assignScenario.push(parentCWaveEndState({degree,card:w5Card,disk,updates,bars10m,now}));
-          // From 15:32Z (Minute (ii) C): no wave-end state machine (C waveEnd DEVELOPING); passed / next tags only.
-          if(w5Card.stage===PARENT_W2_C_STAGE_NAME)assignScenario.push(parentW2CNextTags(w5Card));
+          // From 15:32Z (Minute (ii) C): passed / next tags. From 20:03Z (owner 12/07 13:03 AZ): running C low on closed 10m
+          // bars, level touches at the bar close and the C wave-end CANDIDATE / KILLED state (minuteW2CWaveEndV1.js).
+          if(w5Card.stage===PARENT_W2_C_STAGE_NAME){
+            const we=minuteW2CWaveEndCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
+            if(we)assignScenario.push(we);
+            assignScenario.push(parentW2CNextTags(w5Card));
+          }
           continue;
         }
         // Micro ①-⑤ complete (12/06): no levels, no ladder.

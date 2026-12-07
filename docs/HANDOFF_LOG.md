@@ -654,3 +654,8 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-07 — Engine 22 Recorder: everything uses 6982.50 (owner 09:04 AZ)
 - From 16:04Z: Minor 2 low and Micro ① start 6983.75 -> 6982.50 (11/25 07:00 wick) = Minute (0) = (ii) hard limit. Micro ① 358.00; ③ 204.75 < ① 358.00, ⑤ 57.75 < ③ holds. "Owner to confirm" notes gone (cards build them only when the prices differ).
 - Sheet: Minute History row 38 written by Navigator; ledger entry added so the sync does not repeat it on the Minute tab. Waits on Sentinel + owner merge.
+
+## 2026-12-07 — Engine 22 Wave Reader: Minute (ii) C wave-end CANDIDATE + phone alert (owner 13:03 AZ)
+- From 20:03Z: the Submicro (Minute (ii) C) card follows the running C low (owner 7241.25 point, then closed 10m lows), marks C-ladder / (ii) retrace levels TOUCHED at the bar close, and publishes `waveEnd` CANDIDATE within 3.00 pts of a level (C >= 1.0 x A; owner confirms), DEVELOPING between levels, KILLED on a 10m close < 6982.50. Today's 7209.50 (12:50 AZ bar) = CANDIDATE at (ii) 0.5 7210.50, published 20:03Z.
+- `WAVE_END_CANDIDATE` Pushover alert (per level, `PUSHOVER_MIN_INTERVAL_SEC`, behind `ENGINE22_TRANSITION_ALERTS_ENABLED`). Engine 3/4 reader passes `waveEnd.scope` / `level` / `wave`. Engine 6 permission unchanged (test).
+- Waits on: Sentinel + owner merge. Open: zone confluence needs Engine 26 data in the Engine 22 builder (null now); touchedAt = bar close here vs bar start in #642.

@@ -94,9 +94,37 @@ export function buildInnerRetraceAlert(ev) {
     url: `${DEFAULT_REPO_URL}/issues`,
   };
 }
+// Owner 12/07 13:03 AZ ("build the wave end alert"): one alert when a card's waveEnd first becomes CANDIDATE and one each time
+// its level steps down a rung (dedupe key = scope + level). Only the Minute (ii) C scope today. Research only: never buy / sell.
+export const WAVE_END_CANDIDATE_KIND = "WAVE_END_CANDIDATE";
+export const WAVE_END_ALERT_SCOPES = Object.freeze({MINUTE_W2_C: "Minute (ii) C"});
+export function waveEndCandidateEvents(cards) {
+  const out = [];
+  try {
+    for (const d of ["submicro", "micro"]) {
+      const we = cards?.[d]?.waveEnd;
+      if (!we || we.status !== "CANDIDATE" || !WAVE_END_ALERT_SCOPES[we.scope] || typeof we.price !== "number" || !we.levelDetail) continue;
+      const lv = we.levelDetail;
+      out.push({id: `${WAVE_END_CANDIDATE_KIND}:${we.scope}:${lv.list}:${lv.key ?? p2(lv.price)}`, kind: WAVE_END_CANDIDATE_KIND, degree: d, scope: we.scope,
+        price: we.price, level: we.level, levelPrice: lv.price, zone: we.zoneConfluence ?? null, kill: we.kill ?? null, confirm: we.confirm ?? null,
+        publishedAtUtc: we.publishedAtUtc ?? we.publishFromUtc ?? null, transitionState: "PROPOSED_PENDING_OWNER", noExecution: true, noPermissionCreated: true});
+    }
+  } catch { return []; }
+  return out;
+}
+export function buildWaveEndCandidateAlert(ev) {
+  const what = WAVE_END_ALERT_SCOPES[ev.scope] ?? ev.scope;
+  const zone = ev.zone && typeof ev.zone.low === "number" ? `in zone ${p2(ev.zone.low)}-${p2(ev.zone.high)}` : "zone not checked";
+  return {
+    title: `Engine 22: ${what} end CANDIDATE`,
+    message: `ES Engine 22: ${what} end CANDIDATE ${p2(ev.price)} at ${ev.level} (${p2(ev.levelPrice)}), ${zone}. Confirm >${p2(ev.confirm)} (5 waves up), kill <${p2(ev.kill)}. Owner confirms. Research only.`,
+    url: `${DEFAULT_REPO_URL}/issues`,
+  };
+}
 // Message: degree, what broke (price/time), proposed count, key levels, confirm link.
 export function buildTransitionAlert(transition, cards = {}, opts = {}) {
   if (transition?.kind === "INNER_RETRACE") return buildInnerRetraceAlert(transition);
+  if (transition?.kind === WAVE_END_CANDIDATE_KIND) return buildWaveEndCandidateAlert(transition);
   const inv = transition.invalidation;
   const degrees = transition.degrees.map(d => d.charAt(0).toUpperCase() + d.slice(1)).join(" + ");
   const levelLines = transition.degrees.map(d => {
@@ -203,7 +231,7 @@ const memorySent = new Map(); // ruleId -> record
 const inFlight = new Set();
 export function resetTransitionAlertsForTests() { memorySent.clear(); inFlight.clear(); }
 
-// Sends at most one alert per rule. Returns a summary; never throws.
+// Sends at most one alert per rule (wave-end candidates: per scope + level). Returns a summary; never throws.
 export async function dispatchTransitionAlertsV1({
   ownerTransitions = null, cards = null, env = process.env, send = sendPushover,
   statePath = null, evaluationTimeMs = null, nowMs = Date.now(), repoUrl = DEFAULT_REPO_URL, log = console.log,
@@ -217,12 +245,22 @@ export async function dispatchTransitionAlertsV1({
     // W5 inner-retrace proposals ride the same path (one alert per event id; never a transition state).
     const innerEvents = (Array.isArray(ownerTransitions?.innerRetraceEvents) ? ownerTransitions.innerRetraceEvents : [])
       .filter(e => e && typeof e.id === "string").map(e => ({...e, ruleId: `inner-retrace:${e.id}`, transitionState: "PROPOSED_PENDING_OWNER"}));
-    for (const t of [...(Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []), ...innerEvents]) {
+    // Wave-end candidates (from the cards): one alert per scope + level, never before the candidate's publish time, and at
+    // most one per PUSHOVER_MIN_INTERVAL_SEC (default 60 s; a skipped one is retried on a later snapshot).
+    const waveEndEvents = waveEndCandidateEvents(cards).filter(e => !(Date.parse(e.publishedAtUtc ?? "") > evaluationTimeMs)).map(e => ({...e, ruleId: e.id}));
+    const minGapMs = Math.max(0, Number.isFinite(Number(env?.PUSHOVER_MIN_INTERVAL_SEC)) && String(env?.PUSHOVER_MIN_INTERVAL_SEC ?? "").trim() !== "" ? Number(env.PUSHOVER_MIN_INTERVAL_SEC) : 60) * 1000;
+    for (const t of [...(Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []), ...innerEvents, ...waveEndEvents]) {
       if (t?.transitionState !== "PROPOSED_PENDING_OWNER" || typeof t.id !== "string") continue;
       const key = typeof t.ruleId === "string" ? t.ruleId : t.id;
       if (seen.has(key)) { out.skipped.push({id: t.id, reason: "SAME_RULE"}); continue; }
       seen.add(key);
       const disk = persist ? readSent(statePath) : {};
+      if (t.kind === WAVE_END_CANDIDATE_KIND) {
+        const isWe = ([k, r]) => k.startsWith(`${WAVE_END_CANDIDATE_KIND}:`) && r?.status === "SENT" && Number.isFinite(Date.parse(r.lastAttemptAt ?? ""));
+        const last = Math.max(0, ...[...Object.entries(disk), ...memorySent.entries()].filter(isWe).map(([, r]) => Date.parse(r.lastAttemptAt)));
+        const recordedSent = (disk[key] ?? memorySent.get(key))?.status === "SENT";
+        if (!recordedSent && last && nowMs - last < minGapMs) { out.skipped.push({id: t.id, reason: "MIN_INTERVAL"}); continue; }
+      }
       // Most advanced of: state file, memory, claim files (a claim beyond the recorded attempts = made, outcome unknown).
       const recorded = disk[key] ?? memorySent.get(key);
       const claimed = persist ? claimsState(statePath, key) : null;
