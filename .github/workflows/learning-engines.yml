@@ -6,6 +6,7 @@ on:
       - "services/core/logic/learning/**"
       - "services/core/routes/learningEngines.js"
       - "services/core/tests/learningEngines.test.js"
+      - "docs/engine28/backtests/README.md"
       - "services/core/server.js"
       - ".github/workflows/learning-engines.yml"
   workflow_dispatch: {}

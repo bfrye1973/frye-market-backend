@@ -654,3 +654,9 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-07 — Engine 22 Recorder: everything uses 6982.50 (owner 09:04 AZ)
 - From 16:04Z: Minor 2 low and Micro ① start 6983.75 -> 6982.50 (11/25 07:00 wick) = Minute (0) = (ii) hard limit. Micro ① 358.00; ③ 204.75 < ① 358.00, ⑤ 57.75 < ③ holds. "Owner to confirm" notes gone (cards build them only when the prices differ).
 - Sheet: Minute History row 38 written by Navigator; ledger entry added so the sync does not repeat it on the Minute tab. Waits on Sentinel + owner merge.
+
+## 2026-12-07 — Engine 28 developer: Learning tab shows every bot (branch `engine28-learning-tab-all-bots-20261207`, backend + frontend PRs)
+- Owner (Dec 7 12:00 AZ): show every learning/research bot on the Learning tab. Registry now 26 entries in 5 groups (Zones, Price action, Volume, Waves, Strategy & trades); `githubDoc` only where a real file is on main (Engine 22 Scorer report, AMD replay report, new Backtester index), otherwise `none` with the reason.
+- New `docs/engine28/backtests/README.md`: one row per backtest (#594, #648, #649, #651, #656, #659).
+- Frontend: group headings; fixed a MiniMarkdown hang on table rows without a header line (would have frozen the Backtester detail page). Local preview screenshots only; no LIVE change.
+- Next: when #660 merges and the flag is on, point the What-If card at `/api/v1/engine28/what-if` (needs an endpoint source type). Add each new backtest as a row in the index.
