@@ -1,6 +1,6 @@
 # Engine 28 — State
 
-Updated: 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-06 (Backtester, #446 other-side evidence veto). Previously 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
 - **Dec 6 (owner):** Watchdog "TRADE TAKEN" text now shows the owner's own trade: 2 MES, risk for 2, P1 (contract 1) and P2 (contract 2); no P3 (same price as P2). `WATCHDOG_OWNER_CONTRACTS` can change the count.
@@ -21,6 +21,7 @@ Updated: 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previ
 | 3 | **Doctor** | Pipeline Doctor: add Engines 22 and 27 | Not started | #433 |
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |
 | 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | #435 |
+| 5b | **Backtester** | #446 block/downgrade an Engine 3 call on the other side's evidence at the edge (owner redirect Dec 6: no Engine 22; (a) Engine 18 defended, (b) Engine 4 absorption ≥ 2× TOD, (c) §10.4 sweep; P0–P3) | Done, research only. 149 calls, only 21 with full data (~5 zone visits). P1 (2 of 3) blocked 5, saved 158 pts (3 still open); sweep alone is a bad blocker (+1,003 pts on 23 calls). Recommendation: no block; at most a shadow B tag. See `docs/engine28/backtests/WAVE_VETO_2026-12-06.md` | #446 |
 | 6 | **Engine 28 developer** | Engine 26: nearest zone in approach direction + owner §8 15% near-zone band, flag `ENGINE26_NEAR_ZONE_V1` (default OFF) | Built, PR open; waiting on Sentinel review, then owner replay review and flag decision | #503 |
 
 ## Engine 3 rebuild (coordinated, owned by the Claude Engine 3 Lead)
