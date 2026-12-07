@@ -32,11 +32,11 @@ const tape = (drops = {}, until = "2026-12-08T02:00:00Z") => {
   }
   return out;
 };
-const view = (t, bars, {storePath = null, transitions = false} = {}) => {
+const view = (t, bars, {storePath = null, transitions = false, prev = null} = {}) => {
   const b = bars.filter(x => x.time * 1000 + T <= t), px = b.length ? b[b.length - 1].close : 7250;
   const v = applyOwnerPriceTouchesV1({currentWavelength: {symbol: "ES", degrees: {}, currentPrice: px,
     ownerNov29LowerDegree: buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluationTimeMs: t, ownerAnchors: LIVE})},
-    currentPrice: px, bars10m: b, evaluationTimeMs: t, storePath});
+    currentPrice: px, bars10m: b, evaluationTimeMs: t, storePath, previousWavelength: prev});
   return transitions ? applyOwnerTransitionsV1({currentWavelength: v, bars10m: b, evaluationTimeMs: t, ownerAnchors: LIVE}) : v;
 };
 const sub = v => v.ownerNov29LowerDegree.submicro, min = v => v.ownerNov29LowerDegree.minute;
@@ -153,12 +153,12 @@ test("phone alert: one WAVE_END_CANDIDATE per level, min interval, switch off = 
   assert.deepEqual([off.enabled, sent.length], [false, 0]);
   assert.equal(waveEndCandidateEvents(view(FROM - 60000, bars).ownerNov29LowerDegree).length, 0); // before the state start: no event
   const r1 = await go(FROM + 7 * 60000, bars);
-  assert.deepEqual([r1.sent, sent.length], [["WAVE_END_CANDIDATE:MINUTE_W2_C:MINUTE_W2_RETRACE:r500"], 1]);
+  assert.deepEqual([r1.sent, sent.length], [["WAVE_END_CANDIDATE:MINUTE_W2_C:B7433.50-C7241.25-20261207T1440Z:MINUTE_W2_RETRACE:r500"], 1]);
   assert.equal(sent[0].message, "ES Engine 22: Minute (ii) C end CANDIDATE 7209.50 at (ii) 0.5 (7210.50), zone not checked. Confirm >7319.75 (5 waves up), kill <6982.50. Owner confirms. Research only.");
   const r2 = await go(ms("2026-12-07T22:10:00Z"), bars); // lower low, same rung: no new alert
   assert.deepEqual([r2.sent, r2.skipped.map(x => x.reason), sent.length], [[], ["ALREADY_SENT"], 1]);
   const r3 = await go(ms("2026-12-07T23:10:00Z"), bars); // new rung C 2.0
-  assert.deepEqual([r3.sent, sent.length], [["WAVE_END_CANDIDATE:MINUTE_W2_C:C_LADDER:c2000"], 2]);
+  assert.deepEqual([r3.sent, sent.length], [["WAVE_END_CANDIDATE:MINUTE_W2_C:B7433.50-C7241.25-20261207T1440Z:C_LADDER:c2000"], 2]);
   assert.match(sent[1].message, /CANDIDATE 7187.00 at C 2.0 \(7188.00\)/);
   // Min interval: a new rung within PUSHOVER_MIN_INTERVAL_SEC of the last wave-end send waits (retried later).
   resetTransitionAlertsForTests();
@@ -167,10 +167,18 @@ test("phone alert: one WAVE_END_CANDIDATE per level, min interval, switch off = 
   await g2(FROM + 7 * 60000); // 0.5 sent at 20:10Z; 900 s gap -> next wave-end send from 20:25Z
   const wait = await g2(ms("2026-12-07T20:20:00Z"));
   assert.deepEqual(wait.skipped.map(x => x.reason), ["MIN_INTERVAL"]);
-  assert.deepEqual((await g2(ms("2026-12-07T20:25:00Z"))).sent, ["WAVE_END_CANDIDATE:MINUTE_W2_C:C_LADDER:c2000"]);
+  assert.deepEqual((await g2(ms("2026-12-07T20:25:00Z"))).sent, ["WAVE_END_CANDIDATE:MINUTE_W2_C:B7433.50-C7241.25-20261207T1440Z:C_LADDER:c2000"]);
   const all = JSON.stringify([sent, logs]);
   assert.ok(!all.includes("tok-secret") && !all.includes("user-secret") && !/\b(buy|sell)\b/i.test(all));
   assert.ok(logs.every(l => /^\[engine22 alert\] (SENT|FAILED|SKIPPED) WAVE_END_CANDIDATE:/.test(l)));
+  // A re-anchored C leg (new owner C-low point / B) is a new leg: the same rung alerts again (Sentinel #662).
+  resetTransitionAlertsForTests();
+  const st3 = path.join(tmp, "alerts3.json"), t3 = FROM + 7 * 60000, cards3 = view(t3, tape({[D1]: 7209.5})).ownerNov29LowerDegree;
+  const g3 = c => dispatchTransitionAlertsV1({cards: c, env: {...env, PUSHOVER_MIN_INTERVAL_SEC: "0"}, send, statePath: st3, evaluationTimeMs: t3, nowMs: t3, log: x => logs.push(x)});
+  assert.equal((await g3(cards3)).sent.length, 1);
+  assert.deepEqual((await g3(cards3)).skipped.map(x => x.reason), ["ALREADY_SENT"]);
+  const reanchored = {...cards3, submicro: {...cards3.submicro, waveEnd: {...cards3.submicro.waveEnd, legId: "B7433.50-C7230.00-20261207T2100Z"}}};
+  assert.deepEqual((await g3(reanchored)).sent, ["WAVE_END_CANDIDATE:MINUTE_W2_C:B7433.50-C7230.00-20261207T2100Z:MINUTE_W2_RETRACE:r500"]);
   // Zone text when a caller has zone info.
   assert.match(buildWaveEndCandidateAlert({scope: "MINUTE_W2_C", price: 7209.5, level: "(ii) 0.5", levelPrice: 7210.5, zone: {low: 7186, high: 7226}, kill: 6982.5, confirm: 7319.75}).message,
     /in zone 7186.00-7226.00/);
@@ -187,4 +195,35 @@ test("Engine 6 permission byte-identical with or without the wave-end state", ()
   for (const strategyId of ["intraday_scalp@10m", "minor_swing@1h"])
     assert.deepEqual(computeEngine6Permission({strategyId, market: {engine22: v, snapshot: snap(v)}, setup}),
       computeEngine6Permission({strategyId, market: {engine22: b, snapshot: snap(b)}, setup}), strategyId);
+});
+
+test("Sentinel #662: a stored closed-bar touch is never shown before its bar closes (Replay)", () => {
+  const store = path.join(tmp, "replay-touches.json"), b = "2026-12-07T21:00:00Z", bars = tape({[b]: 7233});
+  const live = sub(view(ms("2026-12-07T21:20:00Z"), bars, {storePath: store}));
+  assert.deepEqual([live.levels.find(l => l.ratio === 1.618).status, live.levels.find(l => l.ratio === 1.618).touchedAt], ["TOUCHED", "2026-12-07T21:10:00Z"]);
+  for (const t of [ms("2026-12-07T21:05:00Z"), ms("2026-12-07T21:10:00Z") - 1]) {
+    const r = sub(view(t, [], {storePath: store})), l = r.levels.find(x => x.ratio === 1.618);
+    assert.deepEqual([l.status, l.touchedAt ?? null, r.waveEnd.status, r.cLowRunning.price], ["WATCH", null, "DEVELOPING", 7241.25], iso(t));
+  }
+  const at = sub(view(ms("2026-12-07T21:10:00Z"), [], {storePath: store})).levels.find(x => x.ratio === 1.618);
+  assert.deepEqual([at.status, at.touchedAt, at.touchBarStartUtc], ["TOUCHED", "2026-12-07T21:10:00Z", "2026-12-07T21:00:00Z"]);
+});
+
+test("Sentinel #662: chained snapshots without a touch store never shift touchedAt twice", () => {
+  // A ladder-layer touch the running low does not own (synthetic bar before the owner point, after B): shifted once to its close.
+  const early = [{time: ms("2026-12-07T14:00:00Z") / 1000, open: 7250, high: 7256, low: 7233, close: 7250}, ...tape()];
+  let prev = null;
+  const seen = [];
+  for (let i = 0; i < 4; i++) {
+    const v = view(FROM + (7 + 10 * i) * 60000, early, {prev});
+    const l = sub(v).levels.find(x => x.ratio === 1.618);
+    seen.push([l.status, l.touchedAt, l.touchBarStartUtc]);
+    prev = v;
+  }
+  assert.ok(seen.every(x => JSON.stringify(x) === JSON.stringify(["TOUCHED", "2026-12-07T14:10:00Z", "2026-12-07T14:00:00Z"])), JSON.stringify(seen));
+  // Same with running-low touches (step bars).
+  prev = null;
+  const st = [];
+  for (let i = 0; i < 3; i++) { const v = view(FROM + (7 + 10 * i) * 60000, tape({[D1]: 7209.5}), {prev}); st.push(sub(v).levels.find(x => x.ratio === 1.618).touchedAt); prev = v; }
+  assert.deepEqual(st, ["2026-12-07T20:00:00Z", "2026-12-07T20:00:00Z", "2026-12-07T20:00:00Z"]);
 });

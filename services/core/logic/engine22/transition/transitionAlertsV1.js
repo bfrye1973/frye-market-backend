@@ -95,7 +95,7 @@ export function buildInnerRetraceAlert(ev) {
   };
 }
 // Owner 12/07 13:03 AZ ("build the wave end alert"): one alert when a card's waveEnd first becomes CANDIDATE and one each time
-// its level steps down a rung (dedupe key = scope + level). Only the Minute (ii) C scope today. Research only: never buy / sell.
+// its level steps down a rung (dedupe key = scope + C-leg identity (B + owner C-low point) + level). Only the Minute (ii) C scope today. Research only: never buy / sell.
 export const WAVE_END_CANDIDATE_KIND = "WAVE_END_CANDIDATE";
 export const WAVE_END_ALERT_SCOPES = Object.freeze({MINUTE_W2_C: "Minute (ii) C"});
 export function waveEndCandidateEvents(cards) {
@@ -105,7 +105,7 @@ export function waveEndCandidateEvents(cards) {
       const we = cards?.[d]?.waveEnd;
       if (!we || we.status !== "CANDIDATE" || !WAVE_END_ALERT_SCOPES[we.scope] || typeof we.price !== "number" || !we.levelDetail) continue;
       const lv = we.levelDetail;
-      out.push({id: `${WAVE_END_CANDIDATE_KIND}:${we.scope}:${lv.list}:${lv.key ?? p2(lv.price)}`, kind: WAVE_END_CANDIDATE_KIND, degree: d, scope: we.scope,
+      out.push({id: `${WAVE_END_CANDIDATE_KIND}:${we.scope}:${we.legId ?? "leg?"}:${lv.list}:${lv.key ?? p2(lv.price)}`, kind: WAVE_END_CANDIDATE_KIND, degree: d, scope: we.scope,
         price: we.price, level: we.level, levelPrice: lv.price, zone: we.zoneConfluence ?? null, kill: we.kill ?? null, confirm: we.confirm ?? null,
         publishedAtUtc: we.publishedAtUtc ?? we.publishFromUtc ?? null, transitionState: "PROPOSED_PENDING_OWNER", noExecution: true, noPermissionCreated: true});
     }

@@ -117,7 +117,9 @@ export function evaluateMinuteW2CWaveEndV1({submicro = null, minute = null, bars
   const cLow = {price: low.price, barStartUtc: low.barStartUtc, touchedAt: low.closeUtc, source: low.source, steps: visible.length,
     ownerPoint: {price: ctx.seed, dateAz: ctx.seedDateAz, timeAz: ctx.seedTimeAz, closeUtc: iso(ctx.seedCloseMs)},
     rule: "min of the owner C-low point and closed 10m lows after it (point in time)"};
-  const base = {wave: "C", scope: MINUTE_W2_C_SCOPE, stateFromUtc: MINUTE_W2_C_WAVE_END_FROM_UTC, kill: ctx.kill, confirm: ctx.confirm,
+  // C-leg identity (B + owner C-low point): a re-anchored leg is a new leg (alert dedupe, Sentinel #662).
+  const legId = `B${f2(ctx.b)}-C${f2(ctx.seed)}-${iso(ctx.seedCloseMs).replace(/[-:]/g, "").replace(/00Z$/, "Z")}`;
+  const base = {wave: "C", scope: MINUTE_W2_C_SCOPE, legId, stateFromUtc: MINUTE_W2_C_WAVE_END_FROM_UTC, kill: ctx.kill, confirm: ctx.confirm,
     expectedNext: WAVE_END_EXPECTED_NEXT, cLow, cVsA, zoneConfluence: zc,
     zoneConfluenceStatus: zc ? "IN_ZONE" : Array.isArray(zones) ? "NOT_IN_ZONE" : "ZONES_NOT_REACHABLE_IN_BUILDER",
     timeConvention: "touchedAt / observedAtUtc = close of the 10m bar that made the low; touchBar.startUtc = its start",

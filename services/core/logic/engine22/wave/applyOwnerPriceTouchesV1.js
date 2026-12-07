@@ -106,10 +106,17 @@ function a8ValidEntry(e){
 }
 // Point-in-time: a saved touch is visible only at or after its touch time.
 // Owner chart observations have no time; they are visible from the seed time.
+// A closed 10m bar touch is visible only from the bar CLOSE (bar start + 10 min; touchBarStartUtc when a display layer
+// already reports touchedAt at the close), never from the bar start (Sentinel #662).
+const A8_BAR_TYPE="ES_10M_COMPLETED_OHLC";
+function a8BarStartIso(e){
+  return e.touchEvidenceType===A8_BAR_TYPE&&typeof e.touchBarStartUtc==="string"&&Number.isFinite(Date.parse(e.touchBarStartUtc))?e.touchBarStartUtc:e.touchedAt;
+}
 function a8VisibleAt(e,now){
   if(e.touchEvidenceType===A8_OWNER_TYPE)return now>=A8_OWNER_SEEDS_FROM_MS;
-  const at=typeof e.touchedAt==="string"?Date.parse(e.touchedAt):NaN;
-  return Number.isFinite(at)&&at<=now;
+  const raw=a8BarStartIso(e);
+  const at=typeof raw==="string"?Date.parse(raw):NaN;
+  return Number.isFinite(at)&&(e.touchEvidenceType===A8_BAR_TYPE?at+600000:at)<=now;
 }
 // A12 phase (locked W2 retracement map only): {splitMs: W2-low bar start, w2LowPrice}. A touch from a
 // bar that starts after the W2-low bar is a W3 pullback (touchPhase W3_PULLBACK), not a W2 touch; a
@@ -185,7 +192,9 @@ function a8Ladder({name,model,anchors,side,startMs,oldModel,oldAnchors,disk,upda
     if(prior&&!(phase&&prior.touchEvidenceType==="OWNER_W2_LOW_ANCHOR"))return {...level,price:level.price,status:"TOUCHED",provisional:true,
       touchEvidenceAvailable:true,
       touchEvidenceType:prior.touchEvidenceType||"PREVIOUS_SNAPSHOT",
-      touchedAt:prior.touchedAt||null,touchEvidence:prior.touchEvidence||null,...phaseOf(prior.touchedAt)};
+      // Native A8 convention: touchedAt = bar start (a display layer that shifted it to the close keeps touchBarStartUtc;
+      // normalised back here so a chained snapshot never shifts twice).
+      touchedAt:a8BarStartIso(prior)||null,touchEvidence:prior.touchEvidence||null,...phaseOf(a8BarStartIso(prior))};
     const seed=seeds.find(x=>x.key===level.key&&x.price===level.price);
     if(seed)return {...level,price:level.price,status:"TOUCHED",provisional:true,
       touchEvidenceAvailable:true,touchEvidenceType:"OWNER_CHART_OBSERVATION",
@@ -455,10 +464,16 @@ function minuteW2CWaveEndCommit({card,minute,disk,updates,bars10m,now}){
       return {...l,status:"TOUCHED",provisional:true,touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",
         touchedAt:t.touchedAt,touchedAtUtc:t.touchedAtUtc,touchObservedAtUtc:t.touchObservedAtUtc,touchBarStartUtc:t.touchBarStartUtc,
         touchEvidence:{verified:true,evidenceClass:"RUNNING_C_LOW_CLOSED_10M",rule:"RUNNING_C_LOW_AT_OR_BELOW_LEVEL",list,cLow:t.low}};
-    // A closed-bar touch from the ladder layer (bar start) is reported at the bar close (same rule).
-    if(!t&&l.status==="TOUCHED"&&l.touchEvidenceType==="ES_10M_COMPLETED_OHLC"&&Number.isFinite(Date.parse(l.touchedAt??""))&&!l.touchBarStartUtc){
-      const c=new Date(Date.parse(l.touchedAt)+A15_BAR_MS).toISOString();
-      return {...l,touchedAt:c,touchedAtUtc:c,touchObservedAtUtc:c,touchBarStartUtc:l.touchedAt};
+    // A closed-bar touch from the ladder layer (native: touchedAt = bar start) is reported at the bar close (same rule),
+    // and only once the bar has closed (Replay: a later stored touch is WATCH, never TOUCHED in the future).
+    if(!t&&l.status==="TOUCHED"&&l.touchEvidenceType==="ES_10M_COMPLETED_OHLC"){
+      const st=Date.parse(l.touchBarStartUtc??l.touchedAt??"");
+      if(!Number.isFinite(st)||st+A15_BAR_MS>now){
+        const {touchedAtUtc,touchObservedAtUtc,touchBarStartUtc,...rest}=l;
+        return {...rest,status:"WATCH",touchEvidenceAvailable:false,touchEvidenceType:null,touchedAt:null,touchEvidence:null};
+      }
+      const z=ms=>new Date(ms).toISOString().replace(".000Z","Z"),c=z(st+A15_BAR_MS),b=z(st);
+      return {...l,touchedAt:c,touchedAtUtc:c,touchObservedAtUtc:c,touchBarStartUtc:b};
     }
     return l;
   };
