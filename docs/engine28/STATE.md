@@ -70,3 +70,4 @@ Updated: 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previ
 - Lifecycle job looks back ~3 days of 1-minute bars (OHLC route window); older open trades fail safe.
 - Many existing test suites fail on `main` (stale fixtures); developers compare before/after failure sets.
 - 2026-12-03: Owner decisions Dec 1 recorded in OWNER_DECISIONS.md (#496, owner OK to merge).
+- 2026-12-07: Owner decision: wide-gap P1 threshold 90 -> 80 pts (PR #658).
