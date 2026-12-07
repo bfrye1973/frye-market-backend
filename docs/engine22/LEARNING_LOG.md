@@ -1,5 +1,89 @@
 # Engine 22 — wave-call learning log (Learner)
 
+## 2026-12-07 (Mon) — Run 10 (scheduled, 14:23 AZ)
+
+**Data:** wave-read-inputs since 14:00Z (24 closed 10m bars 10:20–14:10 AZ, 16 × 1h, no more pages). Archive 10m 11/18 17:00 → 12/07 14:00 (the archive now needs `from`/`to`; nothing before 11/18). Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from 6899, 10m 12/04 → now, plus the wave-read chart. Projects tool OK. Sheet: new owner rows Minute History 34–38 (08:18–09:04 AZ) and 10 bot Wave Reads (09:09–14:07 AZ). The bots are writing again; the Run 6/8 flag about missing reads is closed.
+
+**What happened:** the owner adopted the degree shift at 08:18–08:46 AZ. Minute (i) = 6982.50 → 7438.25 (455.75). Minute (ii) DOWN: A 7315.50 / B 7433.50 / C down. Kill: 10m close < 6982.50. Confirm: 5 waves up + 10m close > 7319.75. The owner also gave LONG OK in the C end zone 7235.00 / 7210.50. Price went through 7235 (08:50) and made a double bottom at **7209.75 (10:50) / 7209.50 (12:50)** on the (ii) 0.5 retrace (7210.50). The lowest 10m close was 7210.50, so no close went below the level. PR #662 (merged 13:43 AZ) publishes **CANDIDATE 7209.50** with a phone alert. Since then: a higher low at 7216.00 (13:30), the first 10m close above the 7230.25 lower high (13:50, 7231.50), last close 7228.50.
+
+### Calls graded (since Run 9, 08:30 AZ)
+| # | Call (made) | Degree | Status at call | Outcome | Ratio | Tags | Miss type |
+|---|---|---|---|---|---|---|---|
+| 1 | Degree shift: Minute (i) 6982.50→7438.25, (ii) down, hard limit 6982.50 (owner 08:18–08:46; Learner best fit Runs 5–9) | Minute | CANDIDATE | **HOLDING**: no rule broken, price 228 pts above the limit | (ii) depth 0.502 | OPEN | none |
+| 2 | C end zone 7235.00 (1.618×A) / 7210.50 (0.5) (owner 08:46) | Minute | CANDIDATE zone | 7235 rung **passed** (−25.50, low 7209.50). The zone as a whole **held**: no 10m close < 7210.50 | C/A 1.825 | OPEN→MIDDAY; E26 zone 7186–7226 (mid 7206); E18 7223.50 / 7226 flipped twice | none as a zone; the single 7235 rung was early |
+| 3 | waveEnd CANDIDATE 7209.50 at 0.5 (PR #662, published 13:03 AZ) | Minute (ii) C | CANDIDATE (owner confirms) | **HOLDING** 1h20m: higher low 7216, close > 7230.25 | depth 0.502; C 1.825×A | MIDDAY; 0.5 is 4.50 from E26 mid 7206 (no confluence under the 3.00 rule) | none so far |
+| 4 | Bot reads 09:09 → 14:07 (10 rows): bear case first, every one CANDIDATE, kill 6982.50 | Minute / Submicro | CANDIDATE | Levels behaved as written. 11:38 "C a-b-c possibly complete" was followed by a lower low only 0.25 lower | — | — | none (wording correct, L#8 applied) |
+| 5 | Learner Run 8/9 levels: 7236.50/7235 next, then 7210.50 normal (ii) | Minute | level | both reached; held at 0.5 | — | — | none |
+
+Totals: 3 wave/level calls holding, 0 failed, 10 bot reads correct. **No new miss.**
+Lesson check: L#2/#4 (CANDIDATE) applied everywhere ✓. L#6 depth (W2 ≥ 0.382) met at 0.502 ✓. L#8 bear case first: in every bot read ✓. L#3: no rescue ✓. L#12 (degree size test): proposal still open. The new count's Minute (i) (455.75 / 7 days) is bigger than Minor 1 (415.25 / 3 days) — still a flag.
+RULE C1: the count was dead 12/06 18:00 → 12/07 08:46 (owner confirmed the new count). One known trade opened in that window: paper SHORT 3 @ 7279, 12/06 21:35 (Lesson #13) = **1 C1 violation**. Its targets 7226 / 7206 were reachable today (low 7209.50). The trade outcome is not in the Sheet, so a with/without-gate win rate can't be computed yet. The gate is not built.
+
+### Repeat-miss count (no new Lessons row)
+too early 5 · rule break kept alive 3 · wrong degree 4+ (row 12 pending). Nothing new reached 3+ without a lesson.
+
+### Ratio table additions
+| Degree | Wave | Ratio | Case |
+|---|---|---|---|
+| Minute | (ii) depth | **0.502 of (i)** | low 7209.50 vs 6982.50→7438.25 (455.75); textbook 0.5–0.618 ✓ |
+| Minute | (ii) C vs A | **1.825** | 224.00 / 122.75. Regular flat (B 97%) norm is C ≈ A |
+| Minute | (ii) B vs A | 0.965 | regular flat |
+| Minute (ii) C inner (one reading) | 3 vs 1 | 1.60 | 1 = 7433.50→7316.75 (116.75); 2 = 7396.25; 3 = →7209.50 (186.75) |
+| Note for Friday | flat C length | 1.27 → 1.39 → 1.83 × A | the same leg measured three times as it ran. On ES this flat's C ran far past the textbook C ≈ A. One correction only, so no proposal yet |
+
+### Current count check (4h, 30m, 10m)
+- **Higher degree (4h):** a staircase of lower highs from 7438.25 (7433.50 → 7331 → 7319.75 → 7277 → 7245.75 → 7238.50). Today's 10m chart shows the first close above a lower high (7230.25). Price is at the 0.5 of (i) and on top of the E26 zone 7186–7226. Far above 6982.50.
+- **BEAR CASE first:** 6899→7438.25 is a 3-wave zigzag under the 11/19 high 7440.50, and the drop is wave 3 down (1.825 × wave 1 so far). Step 1 confirms on a 10m close < 7209.50 (not yet). Bots use < 7156.50. Kill: > 7440.50.
+- **Rules:** R1 pass (above 6982.50). R2 n/a. R3 pass inside (i) (① 358 / ③ 204.75 / ⑤ 57.75). R4 open: C has to be 5 waves, and its inner count is not clear.
+- **Second up reading (watch):** the bounce from 7209.50 is only **wave 4 inside C** (1 = 7316.75, 3 = 7209.50 at 1.60 × wave 1), so a 5th wave of C to a new low is still due. The best fit is **7188.00 (C = 2.0 × A), 2.00 pts from the E26 zone low 7186.00, a confluence under the owner's rule 4**. 0.5 at 7210.50 has no confluence (4.50 from the midline). The wave 4 of C limit is 7316.75.
+- **Status: Minute (ii) end 7209.50 = CANDIDATE. Not CONFIRMED.** Needs 5 waves up from 7209.50 (the bounce so far is small and overlapping) and a 10m close > 7319.75. No owner-to-recount: no kill line has fired.
+- **Levels (10m closes):** up 7238.50 → 7245.75 (lower highs; above = wave-4-of-C reading weakens) → 7268.75 / 7277 → 7319.75 (confirms (ii) over) → 7440.50 (kills bear). Down 7209.50 (new low = C still running) → 7188.00 (C 2.0×A + zone edge 7186) → 7156.50 (0.618; bear gains) → 6982.50 (kills every up count; owner recount + C1).
+
+### Waiting for Brian
+1. Lesson wording from Run 9 ("start wave 1 at the end of the correction, but call the low C only if the A-B-C passes its rules"): yes or no. — pending owner review
+2. Lessons Learned row 12 (wrong degree: size/time test before locking a degree): yes or no. — pending owner review
+3. Confirm the (ii) end at 7209.50, or wait for a 5th wave of C toward 7188 / 7186 (Learner: CANDIDATE, not confirmed). — pending owner review
+4. Dashboard wave header showing the stale "(iv) C LOW 7278.75 … END CANDIDATE" (Run 8 flag): not rechecked this run. — pending owner review
+
+---
+
+## 2026-12-07 (Mon) — Run 9 (manual LESSON CHECK, 08:30 AZ)
+
+No grading and no repo log PR (requested by whoever fired this run manually); this entry goes to the repo with the next scheduled run. Charts: 1h for 11/19 → 11/25 (archive 10m; the weekend gap 11/20 15:00 → 11/22 16:00 is squeezed out), 30m and 4h from Run 8. /tmp only.
+
+**Owner's idea:** blue ABC down: (0) 7440.50 → (A) 6899 → (B) 7314.25 → (C) 6983.75. Then a new Minute count: (i) 6983.75 → 7437.25, (ii) now. Lesson: "when price bottoms out, label the ABC, then start wave 1 from the end of C."
+
+### 1. Is 7440.50 → 6899 → 7314.25 → 6983.75 an A-B-C? Not by the rules.
+- A 541.50; B 415.25 = 76.7% of A; C 330.50 = 0.61 × A, ending **84.75 above** A's end.
+- Flat: needs B ≥ 90%. **Fails.** Running flat: needs B ≥ 105%. **Fails.**
+- Zigzag: B 76.7% is fine, but C stops far short of A's end. That is a truncated C. Truncation is rare and needs C to be a clear 5 waves. On the 1h chart the drop 7314.25 → 6983.75 looks like **3 waves**: a = 7144.75 (168.50), b = 7240.75 (a big overlapping bounce), c = 6983.75 (257 = 1.53 × a). A C leg has to be 5 waves (R4), so as a C it **fails**.
+- Inside 6899 → 7314.25 the picture can be read either way: 5 waves (1 = 6974.75, 2 = 6924.50, 3 → 7142.50, 4 = 7082.50 with no overlap, 5 → 7314.25, 5 extended; R1–R3 pass) or 3 waves (a → 7142.50, b 7082.50, c → 7314.25, c ≈ a). The weekend gap hides part of it.
+- Context: 6899 is the owner's Primary ④ low. Calling 6983.75 the end of the correction moves the end of Primary ④ to a higher low and leaves the true low in the middle of the pattern.
+
+### 2. The other reading fits better.
+6899 = end of Primary ④ (the lowest point). 6899 → 7314.25 = Minor 1 (a valid 5-wave read). 7314.25 → 6983.75 = Minor 2: a 3-wave zigzag (c = 1.53 × a), 0.80 deep, R1 passes. Minute (i) of Minor 3 starts at 6983.75.
+- No rule broken, no truncation, and the correction ends at its own extreme.
+- Caveats: the Minor 2 depth of 0.80 is at the deep end of the normal W2 range (0.382–0.786). Minute (i) (453.50) is bigger than Minor 1 (415.25), which is allowed but unusual (Lesson row 12 flag).
+
+### 3. Current count: the same under both readings.
+- Minute (i) = 6983.75 → 7437.25 (Micro ① 357.75 / ③ 204.75 / ⑤ 56.75; ④ 7380.50 stays above ① 7340.50: valid impulse, shrinking waves).
+- (ii) now. **Hard limit 6983.75** (R1: wave 2 never goes below the wave 1 start).
+- It also clears the old R2 problem, because there is no wave 4 overlapping a wave 1 any more.
+- (ii) so far: regular flat, A 7315.50 / B 7433.50 (97%) / C low 7241.25 = 1.58 × A, depth 0.432. Normal W2 levels: 7236.50 (C = 1.618 × A), 7210.50 (0.5), 7157.00 (0.618), 7080.75 (0.786).
+- **CANDIDATE.** It needs C's own a-b-c to finish and a 10m close back above a lower high (7277, then 7319.75 / 7331; 7433.50 confirms).
+- **Bear case still first:** 6899 → 7437.25 is 3 waves under the 11/19 high 7440.50. A 10m close < 7210.50 is the first warning; < 6983.75 kills every up count. Kill of the bear case: > 7440.50.
+
+### 4. The lesson, in one true sentence (proposed wording)
+"When price bottoms out, start wave 1 at the end of the correction, but only call the low the end of C if the A-B-C passes its rules (a zigzag's C goes beyond A's end; a flat's B is at least 90% of A); if the decline stops at a higher low in 3 waves, that low is wave 2 of the new trend, and wave 1 started at the true low."
+Applied today it gives the same live count: Minute (i) from 6983.75, (ii) now, hard limit 6983.75. It just names 6983.75 Minor 2, not "C".
+
+### Waiting for Brian
+1. Lesson wording above: yes or no (Navigator writes it into Lessons Learned after your OK). — pending owner review
+2. Labels: 6983.75 = Minor 2 (Learner) or blue (C) (owner chart)? The live count is the same either way. — pending owner review
+3. Lessons Learned row 12 (wrong degree): yes or no. — pending owner review
+
+---
+
 ## 2026-12-07 (Mon) — Run 8 (scheduled, 08:24 AZ)
 
 **Data:** wave-read-inputs since 12/06 22:00Z (24 closed 10m bars from 04:20 AZ, 16 × 1h, 16 × 30m, no more pages). Archive 10m 11/18 → 12/04 13:50 (archive has nothing before 11/18, so the 4h chart starts there). Charts 4h, 30m (from 6899) and 10m/1h drawn in /tmp and checked by eye. Projects tool OK. Sheet: no new owner rows and no new Wave Reads since Run 7 (bots still silent since 12/04 06:21).
