@@ -659,3 +659,7 @@ Newest at the bottom. One short entry per work session.
 - From 20:03Z: the Submicro (Minute (ii) C) card follows the running C low (owner 7241.25 point, then closed 10m lows), marks C-ladder / (ii) retrace levels TOUCHED at the bar close, and publishes `waveEnd` CANDIDATE within 3.00 pts of a level (C >= 1.0 x A; owner confirms), DEVELOPING between levels, KILLED on a 10m close < 6982.50. Today's 7209.50 (12:50 AZ bar) = CANDIDATE at (ii) 0.5 7210.50, published 20:03Z.
 - `WAVE_END_CANDIDATE` Pushover alert (per level, `PUSHOVER_MIN_INTERVAL_SEC`, behind `ENGINE22_TRANSITION_ALERTS_ENABLED`). Engine 3/4 reader passes `waveEnd.scope` / `level` / `wave`. Engine 6 permission unchanged (test).
 - Waits on: Sentinel + owner merge. Open: zone confluence needs Engine 26 data in the Engine 22 builder (null now); touchedAt = bar close here vs bar start in #642.
+
+## 2026-12-07 — Engine 1 Learner (scheduled daily run)
+- First daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 5.3 pts over 3 scored visits (7268–7308 good at −1.5/−3.4; 7186–7226 fight +11 above mid 7206). Short 7279 → T1 7226 hit, T2 7206 missed by 3.5, +$920.
+- No auto lesson (no miss repeated 3+). Flag for Analyst/owner: lesson 7 says 7188.75–7230.00 final, zones file still 7186–7226.
