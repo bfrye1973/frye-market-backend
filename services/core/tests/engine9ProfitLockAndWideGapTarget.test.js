@@ -16,7 +16,7 @@ import {
 
 test("constants match the owner decision", () => {
   assert.equal(PROFIT_LOCK_FRACTION, 0.5);
-  assert.equal(WIDE_GAP_MIDLINE_POINTS, 90);
+  assert.equal(WIDE_GAP_MIDLINE_POINTS, 80);
   assert.equal(WIDE_GAP_TARGET1_FRACTION, 0.8);
 });
 
@@ -43,4 +43,10 @@ test("stop labels: profit lock, breakeven, initial", () => {
   assert.deepEqual(lockedStopLabels(1050, 1000, true), { lifecycleEventId: "AUTO_PROFIT_LOCK_STOP_EXIT", stopReason: "PROFIT_LOCK_STOP" });
   assert.deepEqual(lockedStopLabels(1000, 1000, true), { lifecycleEventId: "AUTO_BREAKEVEN_STOP_EXIT", stopReason: "BREAKEVEN_STOP" });
   assert.deepEqual(lockedStopLabels(980, 1000, false), { lifecycleEventId: "AUTO_INITIAL_STOP_EXIT", stopReason: "PROTECTIVE_STOP" });
+});
+
+test("owner Dec 7: an 82-pt gap now uses the 80% P1 (Dec 7 short case)", async () => {
+  const mod = await import("../logic/engine26/strategy1/evaluateStrategy1Geometry.js");
+  assert.ok(82 > mod.WIDE_GAP_MIDLINE_POINTS);
+  assert.ok(!(78 > mod.WIDE_GAP_MIDLINE_POINTS));
 });
