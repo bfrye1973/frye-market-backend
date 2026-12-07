@@ -660,6 +660,10 @@ Newest at the bottom. One short entry per work session.
 - `WAVE_END_CANDIDATE` Pushover alert (per level, `PUSHOVER_MIN_INTERVAL_SEC`, behind `ENGINE22_TRANSITION_ALERTS_ENABLED`). Engine 3/4 reader passes `waveEnd.scope` / `level` / `wave`. Engine 6 permission unchanged (test).
 - Waits on: Sentinel + owner merge. Open: zone confluence needs Engine 26 data in the Engine 22 builder (null now); touchedAt = bar close here vs bar start in #642.
 
+## 2026-12-07 — Engine 1 Learner (scheduled daily run)
+- First daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 5.3 pts over 3 scored visits (7268–7308 good at −1.5/−3.4; 7186–7226 fight +11 above mid 7206). Short 7279 → T1 7226 hit, T2 7206 missed by 3.5, +$920.
+- No auto lesson (no miss repeated 3+). Flag for Analyst/owner: lesson 7 says 7188.75–7230.00 final, zones file still 7186–7226.
+
 ## 2026-12-05 (evening) — Engine 8 (Claude): Ironbeam REAL trading, steps 1–2 (#629, PR #630)
 - Owner decision: mirror every Strategy 1 PAPER trade at Ironbeam with 2 MES; run the Ironbeam DEMO account as realistic paper alongside; LIVE after demo passes; no daily loss limit. Schwab can't move futures stops via API; Ironbeam can.
 - Built: order client (auth, MARKET brackets, move stop with read-back, cancel, positions/fills, flatten) and mirror (entry after PAPER fill: two 1-contract brackets A→P1 / B→P2, same stop; stops follow the PAPER stop each lifecycle cycle, only tighter; reconciliation; kill switch). All off unless `IRONBEAM_DEMO_ORDERS_ENABLED=1` / live double switch.
