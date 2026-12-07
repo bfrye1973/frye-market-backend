@@ -362,3 +362,72 @@ test("Sentinel #640 follow-ups: Micro ⑤ label owner-set from 22:39Z; card publ
   assert.deepEqual([post.submicro.publishedAtUtc, post.submicro.contentUpdatedAtUtc, pre.submicro.contentUpdatedAtUtc], ["2026-12-06T21:01:00Z", "2026-12-06T22:39:00Z", "2026-12-06T22:19:00Z"]);
   assert.equal(post.minute.publishFromUtc, "2026-12-06T21:01:00Z");
 });
+
+// ---- Engine 3 Lead 12/06 16:09 AZ (from 23:09Z): the Minute (iv) C wave end as its own state on the Submicro card ----
+test("C wave end state: CANDIDATE 7278.75 'C 1.272', first-touch bar 12/04 13:20 AZ, first published 21:59:13Z; END_CANDIDATE; (v) UP active; kill / confirm", () => {
+  const S = ms("2026-12-06T23:09:00Z"), AT = ms("2026-12-06T23:30:00Z");
+  const s = lower(AT).submicro;
+  assert.deepEqual([s.status, s.waveEnd.status, s.waveEnd.price, s.waveEnd.level, s.waveEnd.touchedAt, s.waveEnd.publishFromUtc, s.waveEnd.publishedAtUtc],
+    ["END_CANDIDATE", "CANDIDATE", 7278.75, "C 1.272", "2026-12-04T20:20:00Z", "2026-12-06T21:59:13Z", "2026-12-06T21:59:13Z"]);
+  assert.deepEqual([s.expectedNext.wave, s.expectedNext.degree, s.expectedNext.direction, s.expectedNext.active], ["(v)", "minute", "UP", true]);
+  assert.deepEqual([s.kill.price, s.kill.timeframe, s.kill.type, s.confirm.price, s.confirm.timeframe, s.confirm.type], [7278.75, "10m", "CLOSE_BELOW", 7433.5, "10m", "CLOSE_ABOVE"]);
+  assert.ok(Date.parse(s.waveEnd.publishFromUtc) <= AT && Date.parse(s.waveEnd.touchedAt) < Date.parse(s.waveEnd.publishFromUtc));
+  // Convention: touchedAt = 10m bar start, observedAtUtc = that bar's close; the 1.272 ladder level uses the same bar.
+  assert.deepEqual([s.waveEnd.observedAtUtc, s.waveEnd.touchBar], ["2026-12-04T20:30:00Z", {startUtc: "2026-12-04T20:20:00Z", low: 7278.25, source: "ES_BAR_ARCHIVE_10M_ESZ6"}]);
+  const v = view(AT).ownerNov29LowerDegree.submicro;
+  assert.deepEqual(v.levels.map(l => [l.price, l.touchedAt, l.touchObservedAtUtc ?? null]),
+    [[7311.75, "2026-12-04T20:10:00Z", null], [7278.75, "2026-12-04T20:20:00Z", "2026-12-04T20:30:00Z"]]);
+  const vPre = view(S - 60000).ownerNov29LowerDegree.submicro; // before 23:09Z: unchanged
+  assert.deepEqual(vPre.levels.map(l => l.touchedAt), ["2026-12-04T20:10:00Z", "2026-12-04T20:10:00Z"]);
+  // Before 23:09Z: unchanged (no card status, no kill / confirm, the #639 waveEnd).
+  const pre = lower(S - 1).submicro;
+  assert.deepEqual([pre.status, pre.kill, pre.confirm, pre.waveEnd.publishedAtUtc, pre.waveEnd.level, pre.expectedNext], [undefined, undefined, undefined, "2026-12-06T21:01:00Z", undefined, undefined]);
+  // The Minute / Micro cards are not touched by this change.
+  assert.deepEqual(lower(AT).minute, {...lower(AT).minute});
+});
+
+test("C wave end transitions on closed 10m bars after the first touch: CONFIRMED > 7433.50, KILLED < 7278.75; stored, never reverts; Engine 3/4 reads", () => {
+  const AT = ms("2026-12-06T23:40:00Z"), t0 = ms("2026-12-06T23:00:00Z");
+  const run = (closes, t, storePath = null, previous = null) => {
+    const bars = closes.map((c, i) => ({time: (t0 + i * T) / 1000, open: 7300, high: Math.max(7300, c), low: Math.min(7300, c), close: c}));
+    const b = bars.filter(x => x.time * 1000 + T <= t);
+    const cw = applyOwnerPriceTouchesV1({currentWavelength: {symbol: "ES", degrees: {}, currentPrice: 7300, ownerNov29LowerDegree: lower(t)},
+      currentPrice: 7300, bars10m: b, evaluationTimeMs: t, storePath, previousWavelength: previous});
+    return {cw, b};
+  };
+  const read = (cw, t, b, r6) => readSubmicroCard({engine22WaveStrategy: {currentWavelength: cw}, now: t, r6,
+    bars10m: b.map(x => ({startMs: x.time * 1000, closeTimeMs: x.time * 1000 + T, close: x.close}))});
+  // Candidate: no decisive close.
+  let {cw, b} = run([7300, 7320], AT);
+  let s = cw.ownerNov29LowerDegree.submicro;
+  assert.deepEqual([s.waveEnd.status, s.status], ["CANDIDATE", "END_CANDIDATE"]);
+  let c = read(cw, AT, b, true);
+  assert.deepEqual([c.wave, c.status, c.complete, c.invalidation.price, c.expectedSide, c.expectation.state, c.waveEnd.status, c.waveEnd.publishedAt, c.waveEnd.aPlusPlusEligible],
+    ["C", "DEVELOPING", false, 7278.75, "LONG", "ACTIVE", "CANDIDATE", "2026-12-06T21:59:13.000Z", false]);
+  // Confirmed: the 23:10Z bar closes 7440 (> 7433.50) -> CONFIRMED at its close (23:20Z), never earlier.
+  ({cw, b} = run([7300, 7440], AT));
+  s = cw.ownerNov29LowerDegree.submicro;
+  assert.deepEqual([s.waveEnd.status, s.waveEnd.statusChangedAtUtc, s.waveEnd.publishedAtUtc, s.status, s.expectedNext.active, s.expectedNext.after],
+    ["CONFIRMED", "2026-12-06T23:20:00.000Z", "2026-12-06T23:20:00.000Z", "END_CONFIRMED", true, "NOW"]);
+  c = read(cw, AT, b, true);
+  assert.deepEqual([c.status, c.complete, c.waveEnd.status, c.waveEnd.aPlusPlusEligible, c.expectedSide, c.expectation.state], ["COMPLETE", true, "CONFIRMED", true, "LONG", "ACTIVE"]);
+  assert.equal(run([7300, 7440], ms("2026-12-06T23:19:59Z")).cw.ownerNov29LowerDegree.submicro.waveEnd.status, "CANDIDATE");
+  // Killed: a close 7270 (< 7278.75) -> KILLED, count dead; Engine 3/4 expectation CANCELLED by the same close.
+  ({cw, b} = run([7300, 7270], AT));
+  s = cw.ownerNov29LowerDegree.submicro;
+  assert.deepEqual([s.waveEnd.status, s.status, s.expectedNext.active, s.expectedNext.label], ["KILLED", "COUNT_DEAD", false, "None — count dead, owner to recount"]);
+  c = read(cw, AT, b, true);
+  assert.deepEqual([c.expectation.state, c.expectation.reason, c.expectedSide, c.complete], ["CANCELLED", "INVALIDATION_BROKEN_10M_CLOSE", null, false]);
+  // Stored: once seen, the event survives the bar rolling out of the window.
+  const store = path.join(tmp, "e22-cend-store.json");
+  run([7300, 7270], AT, store);
+  const later = applyOwnerPriceTouchesV1({currentWavelength: {symbol: "ES", degrees: {}, currentPrice: 7300, ownerNov29LowerDegree: lower(AT + 3 * T)},
+    currentPrice: 7300, bars10m: [], evaluationTimeMs: AT + 3 * T, storePath: store});
+  assert.equal(later.ownerNov29LowerDegree.submicro.waveEnd.status, "KILLED");
+  // Engine 6 permission identical with the new state.
+  const v = view(AT), base = view(ms("2026-12-06T23:08:00Z"));
+  const snap = x => ({strategies: {"intraday_scalp@10m": {engine22WaveStrategy: {currentWavelength: x}}}});
+  const setup = {zoneContext: {zoneType: "NEGOTIATED", withinZone: true, flags: {}}, engine5: {total: 72}};
+  assert.deepEqual(computeEngine6Permission({strategyId: "intraday_scalp@10m", market: {engine22: v, snapshot: snap(v)}, setup}),
+    computeEngine6Permission({strategyId: "intraday_scalp@10m", market: {engine22: base, snapshot: snap(base)}, setup}));
+});

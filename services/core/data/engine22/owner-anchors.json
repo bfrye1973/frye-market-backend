@@ -1557,7 +1557,12 @@
           "row": 22
         }
       ],
-      "note": "C = 154.75 = 1.27 x A (1.272 x A = 7279.00, HIT). (iv) depth 0.35 of (iii). R2 OVERLAP: below the Minute (i) high 7314.25, OWNER ACCEPTED (flagged, not blocking). Confirms: 10m close > 7433.50 (B). Kill of '(iv) done': 10m close < 7278.75. Hard limit 6982.75. Then Minute (v) UP."
+      "note": "C = 154.75 = 1.27 x A (1.272 x A = 7279.00, HIT). (iv) depth 0.35 of (iii). R2 OVERLAP: below the Minute (i) high 7314.25, OWNER ACCEPTED (flagged, not blocking). Confirms: 10m close > 7433.50 (B). Kill of '(iv) done': 10m close < 7278.75. Hard limit 6982.75. Then Minute (v) UP.",
+      "firstTouchBar": {
+        "startUtc": "2026-12-04T20:20:00Z",
+        "low": 7278.25,
+        "source": "ES_BAR_ARCHIVE_10M_ESZ6"
+      }
     },
     {
       "basis": "UNVERIFIED",
