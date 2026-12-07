@@ -1,6 +1,6 @@
 # Engine 28 — State
 
-Updated: 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-06 (Backtester, #645 retest limit replay). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
 - **Dec 5 (owner):** phone "MOVE STOP to X" alert each time the 50% profit lock tightens the stop by >= 2 pts after P1 (owner copies PAPER by hand at Schwab; Schwab's API cannot place futures orders). Completes the stop alerts with the halfway breakeven alert (#628) and Watchdog's taken/exit alerts.
@@ -20,6 +20,7 @@ Updated: 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously
 | 3 | **Doctor** | Pipeline Doctor: add Engines 22 and 27 | Not started | #433 |
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |
 | 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | #435 |
+| 5a | **Backtester** | #645 retest limit orders after a missed move: replay Nov 23–Dec 6 (arm, fill on closed 1m bars, S-A/S-B × T-A/T-B/T-C, life 1h/2h/session, owner volume rule 60/70/80%) | Done, research only. 6 rule-compliant cases (+5 coarse, Dec 4 counterfactual). Strict volume rule filled 0; see `docs/engine28/backtests/RETEST_LIMIT_2026-12-06.md`. Waiting on owner decisions in #645 | #645 |
 | 6 | **Engine 28 developer** | Engine 26: nearest zone in approach direction + owner §8 15% near-zone band, flag `ENGINE26_NEAR_ZONE_V1` (default OFF) | Built, PR open; waiting on Sentinel review, then owner replay review and flag decision | #503 |
 
 ## Engine 3 rebuild (coordinated, owned by the Claude Engine 3 Lead)
