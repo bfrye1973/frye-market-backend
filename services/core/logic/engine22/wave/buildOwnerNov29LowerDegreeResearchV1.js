@@ -1025,7 +1025,7 @@ export function withMinuteW4FloorV1(cards, { w1High, cLow, ii }) {
 // unchanged. The Minute (iv) count was killed 12/06 18:00 AZ and is retired here (no "(iv)" / "(v)" wording from 15:32Z).
 //   Minute  : (i) 6982.50 (11/25 07:00, wick) -> 7438.25 (12/02 10:00) = 455.75; "MINUTE (ii) DOWN — CANDIDATE": one list = retrace of
 //             (i) 0.236-0.786 (C targets only tag a level within 3.00 pts), HARD LIMIT 6982.50 (wave 2 never below the wave 1 start).
-//             Lines (owner OK 08:46 AZ via the coordinator): kill 10m close < 6982.50; confirm 5 waves up + 10m close > 7319.75 (on the
+//             Lines (PROPOSED from 15:32Z, OWNER_APPROVED from 15:46Z = owner OK 08:46 AZ via the coordinator): kill 10m close < 6982.50; confirm 5 waves up + 10m close > 7319.75 (on the
 //             cards; not wired into the A11 transition engine, which watches Micro / Submicro only).
 //   Micro   : ①-⑤ complete (= Minute (i)); ⑤ = 7438.25.
 //   Submicro: the Minute (ii) C leg, owner "keep same ABC levels, put ALL the fib levels for C down": B - A x 0.618 / 1.0 / 1.272 /
@@ -1039,6 +1039,7 @@ export const MICRO_W5_COMPLETE_W1_STAGE = "W5_COMPLETE_PARENT_W1_END";
 export const SUBMICRO_PARENT_W2_C_STAGE = "PARENT_W2_C_TARGETS";
 export const MINOR_SHIFT_STAGE = "MINOR_1_2_DEGREE_SHIFT";
 export const PARENT_W2_C_RATIOS = Object.freeze([0.618, 1, 1.272, 1.618, 2, 2.618]);
+export const MINUTE_W2_LINES_APPROVED_FROM_UTC = "2026-12-07T15:46:00Z"; // owner OK 08:46 AZ (via the coordinator)
 export const MINUTE_W2_PROPOSED_CONFIRM = 7319.75; // owner confirm line (owner OK 08:46 AZ); given by the owner, not derived from a ratio here
 const rlabel = r => (Number.isInteger(r) ? r.toFixed(1) : String(r));
 export function buildMinuteW2Recount1207V1({ card = {}, t = null } = {}) {
@@ -1079,11 +1080,16 @@ export function buildMinuteW2Recount1207V1({ card = {}, t = null } = {}) {
     return l;
   });
   const hardLimit = { price: i0, rule: "W2_NEVER_BEYOND_W1_START", label: `HARD LIMIT ${f2(i0)}: ${m[1]} never below the ${m[0]} start (wave 2 never below the wave 1 start)` };
-  // Owner 08:46 AZ (via the coordinator): the proposed lines are owner-approved. On the cards from 15:32Z; not in the A11 transition engine.
-  const killRule = { timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(i0)}`, price: i0, status: "OWNER_APPROVED", ownerApprovedAz: "2026-12-07 08:46",
-    label: `Kill: 10m close below ${f2(i0)} = count dead, owner recounts`, alternate: "Count dead: owner to recount", alternateType: "COUNT_DEAD", wiredToTransitionEngine: false, armedFromUtc: R };
-  const confirmRule = { timeframe: "10m", type: "FIVE_WAVES_UP_AND_CLOSE_ABOVE", price: MINUTE_W2_PROPOSED_CONFIRM, status: "OWNER_APPROVED", ownerApprovedAz: "2026-12-07 08:46",
-    rule: `5 waves up + 10m close above ${f2(MINUTE_W2_PROPOSED_CONFIRM)}`, label: `Confirm: 5 waves up + 10m close above ${f2(MINUTE_W2_PROPOSED_CONFIRM)}`, wiredToTransitionEngine: false, armedFromUtc: R };
+  // Point in time (Sentinel #655): the lines are PROPOSED from 15:32Z and OWNER_APPROVED from the owner's 08:46 AZ OK (15:46Z, via the
+  // coordinator). On the cards only; not in the A11 transition engine.
+  const ok = Number(t) >= Date.parse(MINUTE_W2_LINES_APPROVED_FROM_UTC);
+  const lineStatus = ok ? "OWNER_APPROVED" : "PROPOSED";
+  const lineTag = ok ? "" : " (proposed, pending owner OK)";
+  const approval = ok ? { ownerApprovedAz: "2026-12-07 08:46", ownerApprovedFromUtc: MINUTE_W2_LINES_APPROVED_FROM_UTC } : { pendingOwnerOk: true };
+  const killRule = { timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(i0)}`, price: i0, status: lineStatus, ...approval, proposedFromUtc: R,
+    label: `Kill: 10m close below ${f2(i0)} = count dead, owner recounts${lineTag}`, alternate: "Count dead: owner to recount", alternateType: "COUNT_DEAD", wiredToTransitionEngine: false };
+  const confirmRule = { timeframe: "10m", type: "FIVE_WAVES_UP_AND_CLOSE_ABOVE", price: MINUTE_W2_PROPOSED_CONFIRM, status: lineStatus, ...approval, proposedFromUtc: R,
+    rule: `5 waves up + 10m close above ${f2(MINUTE_W2_PROPOSED_CONFIRM)}`, label: `Confirm: 5 waves up + 10m close above ${f2(MINUTE_W2_PROPOSED_CONFIRM)}${lineTag}`, wiredToTransitionEngine: false };
   const abc = { a: { start: i1, end: a, length: aLen }, b: { price: b, percentOfA: pctB },
     c: { status: "IN_PROGRESS", lowSoFar: lowSoFar ? lowSoFar.price : null, lowSoFarDateAz: lowSoFar?.dateAz ?? null, lowSoFarTimeAz: lowSoFar?.timeAz ?? null },
     label: `${m[1]} ABC: A ${f2(i1)} -> ${f2(a)} (${f2(aLen)}), B ${f2(b)} (${pctB}% of A), C down${lowSoFar ? ` (low so far ${f2(lowSoFar.price)})` : ""}` };
@@ -1158,8 +1164,8 @@ export function buildMinuteW2Recount1207V1({ card = {}, t = null } = {}) {
     levelsLabel: `C TARGETS: B ${f2(b)} - A ${f2(aLen)} x RATIO (all live)`,
     levels: cLadder,
     hardLimit: { ...hardLimit, label: `Minute ${m[1]} hard limit ${f2(i0)} (${m[0]} start)` }, killRule, confirmRule,
-    kill: { price: i0, timeframe: "10m", type: "CLOSE_BELOW", rule: killRule.rule, status: "OWNER_APPROVED", result: "Count dead: owner to recount" },
-    confirm: { price: MINUTE_W2_PROPOSED_CONFIRM, timeframe: "10m", type: "FIVE_WAVES_UP_AND_CLOSE_ABOVE", rule: confirmRule.rule, status: "OWNER_APPROVED", result: `Minute ${m[1]} complete, Minute ${m[2]} UP` },
+    kill: { price: i0, timeframe: "10m", type: "CLOSE_BELOW", rule: killRule.rule, status: lineStatus, result: "Count dead: owner to recount" },
+    confirm: { price: MINUTE_W2_PROPOSED_CONFIRM, timeframe: "10m", type: "FIVE_WAVES_UP_AND_CLOSE_ABOVE", rule: confirmRule.rule, status: lineStatus, result: `Minute ${m[1]} complete, Minute ${m[2]} UP` },
     waveEnd: { ...waveEndDev, wave: "C", scope: "MINUTE_W2_C", stateFromUtc: R,
       label: `Minute ${m[1]} C: DEVELOPING, no end candidate (no C end until C's inner a-b-c completes)` },
     status: "DEVELOPING",

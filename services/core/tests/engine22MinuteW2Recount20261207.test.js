@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {loadOwnerAnchors, validateOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE, ANCHOR_SOURCE_FILE, ANCHOR_SOURCE_FALLBACK, RECOUNT_1207_UTC} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
-import {buildOwnerNov29LowerDegreeResearchV1, MINUTE_W2_STAGE, MICRO_W5_COMPLETE_W1_STAGE, SUBMICRO_PARENT_W2_C_STAGE, MINOR_SHIFT_STAGE} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
+import {buildOwnerNov29LowerDegreeResearchV1, MINUTE_W2_LINES_APPROVED_FROM_UTC, MINUTE_W2_STAGE, MICRO_W5_COMPLETE_W1_STAGE, SUBMICRO_PARENT_W2_C_STAGE, MINOR_SHIFT_STAGE} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
 import {buildEngine22WorkingWaveNodesV1} from "../logic/engine22/wave/buildEngine22WorkingWaveNodesV1.js";
@@ -90,8 +90,9 @@ test("cards from 15:32Z: Minute (ii) one list + hard limit 6982.50; Micro â‘ -â‘
   assert.deepEqual(m.levels.map(l => l.cConfirms), [null, null, null, null, null]); // no C target within 3.00 pts of a (ii) level
   assert.deepEqual(m.levels.map(l => l.status), ["TOUCHED", "TOUCHED", "WATCH", "WATCH", "WATCH"]); // A reached 0.236; C so far reached 0.382
   assert.deepEqual([m.hardLimit.price, m.hardLimit.rule], [6982.5, "W2_NEVER_BEYOND_W1_START"]);
+  // Point in time: PROPOSED from 15:32Z, OWNER_APPROVED from the owner's 08:46 AZ OK (15:46Z).
   assert.deepEqual([m.killRule.rule, m.killRule.status, m.confirmRule.rule, m.confirmRule.status, m.killRule.wiredToTransitionEngine],
-    ["10m close below 6982.50", "OWNER_APPROVED", "5 waves up + 10m close above 7319.75", "OWNER_APPROVED", false]);
+    ["10m close below 6982.50", "PROPOSED", "5 waves up + 10m close above 7319.75", "PROPOSED", false]);
   assert.deepEqual([m.abc.a.length, m.abc.b.percentOfA, m.abc.c.status, m.abc.c.lowSoFar], [122.75, 96, "IN_PROGRESS", 7241.25]);
   assert.deepEqual([m.waveEnd.status, m.waveEnd.price], ["DEVELOPING", null]);
   assert.ok(!JSON.stringify([m.headline, m.levelsLabel, m.next, m.waves]).includes("(iv)"));
@@ -175,4 +176,20 @@ test("Engine 6 permission byte-identical with the 12/07 degree shift (research c
   for (const strategyId of ["intraday_scalp@10m", "minor_swing@1h"])
     assert.deepEqual(computeEngine6Permission({strategyId, market: {engine22: v, snapshot: snap(v)}, setup}),
       computeEngine6Permission({strategyId, market: {engine22: b, snapshot: snap(b)}, setup}), strategyId);
+});
+
+test("Minute (ii) kill / confirm lines: PROPOSED 15:32Z-15:46Z, OWNER_APPROVED from 15:46Z (owner OK 08:46 AZ); prices unchanged", () => {
+  assert.equal(MINUTE_W2_LINES_APPROVED_FROM_UTC, "2026-12-07T15:46:00Z");
+  const OK = ms(MINUTE_W2_LINES_APPROVED_FROM_UTC);
+  const at = t => { const c = lower(t); return [c.minute.killRule.status, c.minute.confirmRule.status, c.submicro.killRule.status, c.submicro.kill.status, c.submicro.confirm.status,
+    c.minute.killRule.price, c.minute.confirmRule.price, /pending owner OK/.test(c.minute.killRule.label)]; };
+  assert.deepEqual(at(ms("2026-12-07T15:40:00Z")), ["PROPOSED", "PROPOSED", "PROPOSED", "PROPOSED", "PROPOSED", 6982.5, 7319.75, true]);
+  assert.deepEqual(at(OK - 1), ["PROPOSED", "PROPOSED", "PROPOSED", "PROPOSED", "PROPOSED", 6982.5, 7319.75, true]);
+  assert.deepEqual(at(OK), ["OWNER_APPROVED", "OWNER_APPROVED", "OWNER_APPROVED", "OWNER_APPROVED", "OWNER_APPROVED", 6982.5, 7319.75, false]);
+  assert.equal(lower(OK).minute.killRule.ownerApprovedFromUtc, MINUTE_W2_LINES_APPROVED_FROM_UTC);
+  const f = fib(ms("2026-12-07T15:40:00Z"), view(ms("2026-12-07T15:40:00Z")));
+  assert.match(f.minute.confirmRule.label, /pending owner OK/);
+  const n = t => buildEngine22WorkingWaveNodesV1({currentWavelength: {symbol: "ES", degrees: {}, ...view(t)}}).degrees.submicro.levelLines.find(l => l.kind === "CONFIRM").label;
+  assert.match(n(ms("2026-12-07T15:40:00Z")), /proposed, pending owner OK/);
+  assert.match(n(AFTER), /owner OK 12\/07/);
 });

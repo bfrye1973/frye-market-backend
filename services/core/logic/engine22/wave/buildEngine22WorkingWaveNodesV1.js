@@ -263,7 +263,7 @@ function nov29RecountModel(w,degree,suffix){
     ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"C_TARGET",label:pm+" C "+Number(l.ratio).toFixed(3)+(l.status==="TOUCHED"?" (passed)":l.next?" (next)":""),
       ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
     ...(tick(w.hardLimit?.price)?[{key:"parentHardLimit",kind:"HARD_LIMIT",label:pm+" hard limit "+Number(w.hardLimit.price).toFixed(2)+" (wave 2 never below the wave 1 start)",ratio:null,price:w.hardLimit.price,status:"WATCH"}]:[]),
-    ...(tick(w.confirmRule?.price)?[{key:"parentConfirm",kind:"CONFIRM",label:pm+" confirm: 5 waves up + 10m close above "+Number(w.confirmRule.price).toFixed(2)+" (owner OK 12/07)",ratio:null,price:w.confirmRule.price,status:"WATCH"}]:[])]
+    ...(tick(w.confirmRule?.price)?[{key:"parentConfirm",kind:"CONFIRM",label:pm+" confirm: 5 waves up + 10m close above "+Number(w.confirmRule.price).toFixed(2)+(w.confirmRule.status==="OWNER_APPROVED"?" (owner OK 12/07)":" (proposed, pending owner OK)"),ratio:null,price:w.confirmRule.price,status:"WATCH"}]:[])]
   :pc?[
     ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"C_TARGET",label:pm+" C "+Number(l.ratio).toFixed(3)+(l.hit?" (HIT)":""),
       ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
