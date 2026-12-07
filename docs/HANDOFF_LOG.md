@@ -650,3 +650,7 @@ Newest at the bottom. One short entry per work session.
 - Sheet rows: already written by Navigator (Minute 34-36); not duplicated. Next scheduled sync will append the SUPERSEDED rows and the Minor / Micro tab rows (normal practice).
 - Waits on: Sentinel + owner merge. Owner to confirm 6982.50 vs 6983.75 (Minor 2 / Micro ① start) and the Minor names.
 - Sentinel #655 fix: Minute (ii) kill / confirm lines PROPOSED 15:32Z-15:46Z, OWNER_APPROVED from 15:46Z (owner OK 08:46 AZ), point in time.
+
+## 2026-12-07 — Engine 22 Recorder: everything uses 6982.50 (owner 09:04 AZ)
+- From 16:04Z: Minor 2 low and Micro ① start 6983.75 -> 6982.50 (11/25 07:00 wick) = Minute (0) = (ii) hard limit. Micro ① 358.00; ③ 204.75 < ① 358.00, ⑤ 57.75 < ③ holds. "Owner to confirm" notes gone (cards build them only when the prices differ).
+- Sheet: Minute History row 38 written by Navigator; ledger entry added so the sync does not repeat it on the Minute tab. Waits on Sentinel + owner merge.

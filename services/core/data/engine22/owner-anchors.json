@@ -186,6 +186,17 @@
       ],
       "decision": "Owner (08:46 AZ, via the Engine 22 coordinator): 'lets do it, I am pretty sure our wave count is right. They can take long at that point.' The Minute (ii) lines are owner-approved: kill = 10m close < 6982.50 (count dead, owner recounts); confirm = 5 waves up + 10m close > 7319.75. Engines 3/4 may show a LONG setup at the C end zone (7235 / 7210): owner-approved, not blocked. Minor 1 / Minor 2 = Navigator default names (owner may rename). Cards from 15:32Z.",
       "source": "Owner 2026-12-07 08:46 AZ via Engine 22 coordinator (Navigator)"
+    },
+    {
+      "id": "low-6982-50-everywhere-20261207",
+      "decisionDate": "2026-12-07",
+      "degrees": [
+        "minor",
+        "minute",
+        "micro"
+      ],
+      "decision": "Owner (09:04 AZ, via the Engine 22 coordinator): 'yes everything use 6982.50'. Minor 2 low and Micro ① start move from 6983.75 to 6982.50 (11/25 07:00, wick), matching Minute (0) and the Minute (ii) hard limit. Micro ① = 6982.50 -> 7340.50 = 358.00; ③ 204.75 < ① 358.00, so ⑤ < ③ (⑤ 57.75) holds. Cards from 16:04Z.",
+      "source": "Owner 2026-12-07 09:04 AZ ('yes everything use 6982.50') via Engine 22 coordinator; Master Sheet Minute History row 38"
     }
   ],
   "anchors": [
@@ -1645,7 +1656,7 @@
       "sourceContract": "ESZ6",
       "source": "Owner corrections 2026-12-06 15:39 AZ via Engine 22 Navigator; Master Sheet Minute History rows 25-27",
       "decisionDate": "2026-12-06",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-06T22:39:00Z",
       "id": "micro-w1-low-6983-75",
       "degree": "micro",
@@ -1664,7 +1675,8 @@
         }
       ],
       "note": "Follows the owner's Minute (ii) correction (Micro ① starts at the Minute (ii) low). PENDING OWNER OK: the owner corrected the Minute (ii) low; moving the Micro ① start with it is the Recorder's mapping, to be confirmed.",
-      "priceToConfirm": true
+      "priceToConfirm": true,
+      "supersededFromUtc": "2026-12-07T16:04:00Z"
     },
     {
       "basis": "UNVERIFIED",
@@ -1868,7 +1880,7 @@
       "sourceContract": "ESZ6",
       "source": "Owner 2026-12-07 08:18-08:34 AZ (degree shift; Minute (ii) DOWN candidate) via Engine 22 Navigator; Master Sheet Minute History rows 34-36",
       "decisionDate": "2026-12-07",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-07T15:32:00Z",
       "id": "minor-w2-low-6983-75",
       "degree": "minor",
@@ -1885,7 +1897,58 @@
           "row": 34
         }
       ],
-      "note": "Old Minute (ii) 6983.75 moves up a degree: Minor 2 (Navigator default 12/07 08:46 AZ; owner may rename). Same 11/25 07:00 pivot as the new Minute (0) 6982.50 (wick): 1.25 apart, owner to confirm which price."
+      "note": "Old Minute (ii) 6983.75 moves up a degree: Minor 2 (Navigator default 12/07 08:46 AZ; owner may rename). Same 11/25 07:00 pivot as the new Minute (0) 6982.50 (wick): 1.25 apart, owner to confirm which price.",
+      "supersededFromUtc": "2026-12-07T16:04:00Z"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-07 09:04 AZ ('yes everything use 6982.50') via Engine 22 coordinator; Master Sheet Minute History row 38",
+      "decisionDate": "2026-12-07",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-07T16:04:00Z",
+      "dateAz": "2026-11-25",
+      "timeAz": "07:00",
+      "price": 6982.5,
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 38
+        }
+      ],
+      "id": "minor-w2-low-6982-50",
+      "degree": "minor",
+      "wave": "Minor 2 low (wick; = Minute (0))",
+      "cardRole": "minor.w2.low",
+      "labelStatus": "NAVIGATOR_DEFAULT_OWNER_MAY_RENAME",
+      "sourceId": "OWNER_20261207_MINOR_2_LOW_6982_50",
+      "replacesAnchor": "minor-w2-low-6983-75",
+      "note": "Owner 09:04 AZ: everything uses 6982.50 (11/25 07:00 wick). Minor 2 = 7314.25 -> 6982.50 = 331.75; matches Minute (0) and the Minute (ii) hard limit."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-07 09:04 AZ ('yes everything use 6982.50') via Engine 22 coordinator; Master Sheet Minute History row 38",
+      "decisionDate": "2026-12-07",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-07T16:04:00Z",
+      "dateAz": "2026-11-25",
+      "timeAz": "07:00",
+      "price": 6982.5,
+      "loggedInSheet": [
+        {
+          "tab": "Minute History",
+          "row": 38
+        }
+      ],
+      "id": "micro-w1-low-6982-50",
+      "degree": "micro",
+      "wave": "Micro ① start (wick; = Minute (0))",
+      "cardRole": "micro.w1.low",
+      "cardNote": "MINUTE (0) LOW",
+      "sourceId": "OWNER_20261207_MICRO_1_START_6982_50",
+      "replacesAnchor": "micro-w1-low-6983-75",
+      "note": "Owner 09:04 AZ: everything uses 6982.50 (11/25 07:00 wick). Micro ① = 6982.50 -> 7340.50 = 358.00; ③ 204.75 < ① 358.00, so ⑤ < ③ (⑤ 57.75) still holds."
     }
   ],
   "supersededCounts": [
