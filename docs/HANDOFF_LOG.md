@@ -666,3 +666,9 @@ Newest at the bottom. One short entry per work session.
 - CLAUDE.md guardrail amended for this one path (owner to approve in the PR).
 - Waiting on: Sentinel review; owner merge; owner turns on `IRONBEAM_DEMO_ORDERS_ENABLED=1` (demo creds already on backend-1); demo run on real PAPER signals; then live creds + live switches.
 - Not yet: recording Ironbeam fills in the Engine 10 Journal (REAL/DEMO) — next step.
+
+## 2026-12-07 — Engine 8 (Claude): Ironbeam mirror fixes after Sentinel FAIL (PR #630)
+- Live Ironbeam login works (Engine 18 check). Owner wants the Ironbeam DEMO (paper) account traded alongside PAPER first; demo key still needed from Ironbeam.
+- Fixed Sentinel @17a6bf8: kill switch closes SHORTs (side field first, was adding to them); kill switch runs first in the lifecycle job, on every account with credentials, even with the orders switch off; unclear entries (timeout/5xx) become ATTENTION and are managed, not "failed"; entry needs a flat Ironbeam account (no MES position/working order); entry and sync merge their file writes (no lost order IDs; sync leaves an in-flight entry alone 3 min); stop read-back searches nested child orders; stops found by symbol (covers missing IDs); only automatic canonical PAPER trades are mirrored (manual/test never); Ironbeam sync capped at 45 s; alert when a stop has nothing to follow; partial-move alert wording.
+- Not done (owner to decide/defer before LIVE): auto-place a protective stop when one is missing, cancel-and-replace on a failed move, admin-route kill switch, quantity vs expected check. Breakeven = PAPER entry price (slippage can make it a small loss).
+- Next: Sentinel re-review; owner merge; demo key in Render; read-only demo login; owner turns on IRONBEAM_DEMO_ORDERS_ENABLED=1.

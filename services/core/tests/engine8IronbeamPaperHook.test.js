@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 
-test("PAPER entry fill -> Ironbeam DEMO brackets (switch on); a non-Strategy-1 fill is not mirrored", async () => {
+test("automatic PAPER entry fill -> Ironbeam DEMO brackets (switch on); non-Strategy-1 and manual fills are not mirrored", async () => {
   const calls = [];
   const server = http.createServer((req, res) => {
     let body = ""; req.on("data", (c) => (body += c));
@@ -31,15 +31,20 @@ test("PAPER entry fill -> Ironbeam DEMO brackets (switch on); a non-Strategy-1 f
   for (const [k, v] of Object.entries(env)) { saved[k] = process.env[k]; process.env[k] = v; }
   try {
     const paper = await import("../logic/trading/engine8Paper.js?hook=" + Date.now());
-    const ticket = (key, strategyId) => ({ idempotencyKey: key, symbol: "ES", strategyId, assetType: "FUTURES", intent: "ENTRY",
+    const ticket = (key, strategyId, extra = {}) => ({ idempotencyKey: key, symbol: "ES", strategyId, assetType: "FUTURES", intent: "ENTRY",
       direction: "LONG", side: "BUY", paper: true, qty: 3, contracts: 3, entry: { price: 7344.75 }, stop: { price: 7306.75 },
       targets: [{ targetId: "T1", price: 7411 }, { targetId: "T2", price: 7424.5 }, { targetId: "T3", price: 7424.5 }],
-      engine7: { dollarsPerPoint: 5 } });
+      engine7: { dollarsPerPoint: 5 }, ...extra });
+    const canonical = { sourceSignal: { engine: "engine8", executionId: "E8X-1" } };
     const other = await paper.executeTradeTicket(ticket("MANUAL-1", "manual"));
     assert.equal(other.ok, true, JSON.stringify(other));
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(calls.length, 0, "only Strategy 1 is mirrored");
-    const r = await paper.executeTradeTicket(ticket("S1-1", "intraday_scalp@10m"));
+    const manual = await paper.executeTradeTicket(ticket("S1-MANUAL", "intraday_scalp@10m", { sourceSignal: "ENGINE28A_MANUAL_PAPER_TEST" }));
+    assert.equal(manual.ok, true, JSON.stringify(manual));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(calls.length, 0, "manual/test Strategy 1 PAPER trades are never mirrored");
+    const r = await paper.executeTradeTicket(ticket("S1-1", "intraday_scalp@10m", canonical));
     assert.equal(r.ok, true, JSON.stringify(r));
     for (let i = 0; i < 40 && calls.filter((c) => c.url.endsWith("/place")).length < 2; i++) await new Promise((x) => setTimeout(x, 50));
     const places = calls.filter((c) => c.url.endsWith("/place"));

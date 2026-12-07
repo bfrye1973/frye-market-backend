@@ -31,7 +31,7 @@ import {
   preTarget1Stop,
   lockedStopLabels,
 } from "../logic/engine9/profitLock.js";
-import { syncIronbeamMirrors } from "../logic/trading/ironbeam/ironbeamMirror.js";
+import { syncIronbeamMirrors, runIronbeamKillSwitch } from "../logic/trading/ironbeam/ironbeamMirror.js";
 import { maybeAlertProfitLockMove } from "../logic/engine9/profitLockMoveAlert.js";
 import {
   halfwayBreakevenArmedAfterMs,
@@ -1483,6 +1483,18 @@ async function manageTrade({
   };
 }
 
+// Ironbeam kill switch (#629) runs first, before any skip/fail can exit this job.
+// Does nothing unless IRONBEAM_KILL_SWITCH=1.
+await runIronbeamKillSwitch().catch(() => null);
+
+// Ironbeam calls never hold up the engine pipeline for long (Sentinel #630 item 8).
+function boundedIronbeamSync(args) {
+  return Promise.race([
+    syncIronbeamMirrors(args).catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve([{ status: "IRONBEAM_SYNC_TIME_LIMIT" }]), 45_000).unref()),
+  ]);
+}
+
 const {
   adminSecret,
 } = validateEnvironment();
@@ -1548,7 +1560,7 @@ const openTrades =
 if (openTrades.length === 0) {
   // Ironbeam mirror (#629): still reconcile / kill-switch when PAPER is flat.
   // Does nothing unless an Ironbeam account switch is on.
-  await syncIronbeamMirrors({ paperStops: {} }).catch(() => null);
+  await boundedIronbeamSync({ paperStops: {} });
   skip(
     "NO_OPEN_STRATEGY1_PAPER_TRADES"
   );
@@ -1599,7 +1611,7 @@ for (const [index, result] of results.entries()) {
   }
 }
 const ironbeam =
-  await syncIronbeamMirrors({ paperStops: ironbeamPaperStops }).catch(() => null);
+  await boundedIronbeamSync({ paperStops: ironbeamPaperStops });
 
 const hasError =
   results.some(

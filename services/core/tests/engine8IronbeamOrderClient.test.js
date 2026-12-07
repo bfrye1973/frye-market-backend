@@ -187,3 +187,10 @@ test("MES tick rounding never makes the real order worse than PAPER", async () =
   assert.equal(toMesTick(6980.13, "SHORT"), 6980.25);
   assert.equal(toMesTick(null, "LONG"), null);
 });
+
+test("orders list is flattened: nested bracket children are found (stop read-back)", async () => {
+  const { flattenOrders } = await import("../logic/trading/ironbeam/ironbeamOrderClient.js");
+  const flat = flattenOrders([{ orderId: "P", childOrders: [{ orderId: "P-SL", stopPrice: 7300 }] }, { orderId: "Q" }]);
+  assert.deepEqual(flat.map((o) => o.orderId), ["P", "P-SL", "Q"]);
+  assert.deepEqual(flattenOrders(null), []);
+});

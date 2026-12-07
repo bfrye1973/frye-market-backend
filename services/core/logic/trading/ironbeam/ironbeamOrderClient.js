@@ -24,7 +24,7 @@ export const IRONBEAM_MAX_CONTRACTS = 2;
 const DEMO_BASE = "https://demo.ironbeamapi.com/v2";
 const LIVE_BASE = "https://live.ironbeamapi.com/v2";
 const TIMEOUT_MS = 8000;
-const ORDER_TYPE = Object.freeze({ MARKET: "1", LIMIT: "2", STOP: "3", STOP_LIMIT: "4" });
+export const ORDER_TYPE = Object.freeze({ MARKET: "1", LIMIT: "2", STOP: "3", STOP_LIMIT: "4" });
 const DURATION = Object.freeze({ DAY: "0", GTC: "1" });
 
 // Two accounts, each with its own login and its own on/off switch:
@@ -91,9 +91,12 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
     }
   }
 
-  function guard() {
-    if (!cfg.enabled) return { ok: false, error: "IRONBEAM_ORDERS_DISABLED" };
-    if (cfg.liveRequestedButNotConfirmed) return { ok: false, error: "IRONBEAM_LIVE_NOT_CONFIRMED" };
+  // riskReducing: reads, cancels and kill-switch flattens. Allowed with credentials even when
+  // the orders switch is off, so IRONBEAM_KILL_SWITCH=1 always works. New entries and stop
+  // moves need the switch (and both live switches on LIVE).
+  function guard(riskReducing = false) {
+    if (!riskReducing && !cfg.enabled) return { ok: false, error: "IRONBEAM_ORDERS_DISABLED" };
+    if (!riskReducing && cfg.liveRequestedButNotConfirmed) return { ok: false, error: "IRONBEAM_LIVE_NOT_CONFIRMED" };
     if (!cfg.accountId) return { ok: false, error: "IRONBEAM_ACCOUNT_ID_MISSING" };
     if (!cfg.hasCredentials) return { ok: false, error: "IRONBEAM_CREDENTIALS_MISSING" };
     return null;
@@ -109,8 +112,8 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
   }
 
   // Authenticated call with one re-login on 401.
-  async function call(method, path, body) {
-    const blocked = guard();
+  async function call(method, path, body, { riskReducing = false } = {}) {
+    const blocked = guard(riskReducing);
     if (blocked) return blocked;
     if (!token) {
       const l = await login();
@@ -122,7 +125,10 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
       if (!l.ok) return l;
       r = await http(method, path, body);
     }
-    return r.ok ? { ok: true, status: r.status, data: r.data } : { ok: false, status: r.status, data: r.data, error: r.error || `IRONBEAM_HTTP_${r.status}` };
+    if (r.ok) return { ok: true, status: r.status, data: r.data };
+    // Timeout, network error or 5xx: Ironbeam may still have accepted the request.
+    const unclear = r.status === null || r.status === undefined || r.status >= 500;
+    return { ok: false, status: r.status, data: r.data, unclear, error: r.error || `IRONBEAM_HTTP_${r.status}` };
   }
 
   const acct = () => encodeURIComponent(cfg.accountId);
@@ -156,13 +162,13 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
       if (!(qty >= 1) || qty > IRONBEAM_MAX_CONTRACTS || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
       const r = await call("POST", `/order/${acct()}/place`, {
         accountId: cfg.accountId, exchSym, side, quantity: qty, orderType: ORDER_TYPE.MARKET, duration: DURATION.DAY, waitForOrderId: true,
-      });
+      }, { riskReducing: true });
       if (!r.ok) return r;
       return { ok: true, orderId: r.data?.orderId ?? null };
     },
 
     async getOrders(orderStatus = "ANY") {
-      const r = await call("GET", `/order/${acct()}/${encodeURIComponent(orderStatus)}`);
+      const r = await call("GET", `/order/${acct()}/${encodeURIComponent(orderStatus)}`, undefined, { riskReducing: true });
       if (!r.ok) return r;
       const orders = Array.isArray(r.data?.orders) ? r.data.orders : Array.isArray(r.data) ? r.data : [];
       return { ok: true, orders };
@@ -176,33 +182,33 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
       if (!r.ok) return r;
       const back = await this.getOrders("ANY");
       if (!back.ok) return { ok: false, error: "IRONBEAM_MOVE_STOP_READBACK_FAILED" };
-      const found = back.orders.find((o) => String(o?.orderId) === String(orderId));
+      const found = flattenOrders(back.orders).find((o) => String(o?.orderId) === String(orderId));
       const confirmed = found && num(found.stopPrice) === sp && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
       return confirmed ? { ok: true, orderId, stopPrice: sp } : { ok: false, error: "IRONBEAM_MOVE_STOP_NOT_CONFIRMED", observed: found ? { status: found.status ?? null, stopPrice: num(found.stopPrice) } : null };
     },
 
     async cancelOrder(orderId) {
       if (!orderId) return { ok: false, error: "IRONBEAM_ORDER_ID_MISSING" };
-      return call("DELETE", `/order/${acct()}/cancel/${encodeURIComponent(orderId)}`);
+      return call("DELETE", `/order/${acct()}/cancel/${encodeURIComponent(orderId)}`, undefined, { riskReducing: true });
     },
 
     async getPositions() {
-      const r = await call("GET", `/account/${acct()}/positions`);
+      const r = await call("GET", `/account/${acct()}/positions`, undefined, { riskReducing: true });
       if (!r.ok) return r;
       return { ok: true, positions: Array.isArray(r.data?.positions) ? r.data.positions : [] };
     },
 
     async getFills() {
-      const r = await call("GET", `/account/${acct()}/fills`);
+      const r = await call("GET", `/account/${acct()}/fills`, undefined, { riskReducing: true });
       if (!r.ok) return r;
       return { ok: true, fills: Array.isArray(r.data?.fills) ? r.data.fills : Array.isArray(r.data) ? r.data : [] };
     },
   };
 }
 
-// MES trades in 0.25 steps; Ironbeam rejects other prices. Round so the real order is never
-// worse than PAPER's level: LONG rounds down (stop a hair looser, targets a hair closer),
-// SHORT rounds up. Same rule for every later stop move.
+// MES trades in 0.25 steps; Ironbeam rejects other prices. LONG rounds down, SHORT rounds up:
+// targets end a hair closer (easier to fill) and the stop a hair looser (never stopped out
+// before PAPER would be). Same rule for every later stop move.
 export const MES_TICK = 0.25;
 export function toMesTick(price, direction) {
   const p = num(price);
@@ -223,10 +229,16 @@ export async function placeStrategy1Brackets(client, { direction, contract, stop
   stop = toMesTick(stop, direction); p1 = toMesTick(p1, direction); p2 = toMesTick(p2, direction);
   if (stop === null || p1 === null || p2 === null) return { ok: false, error: "IRONBEAM_PRICE_MISSING" };
   const a = await client.placeMarketBracket({ exchSym, side, quantity: 1, stopLoss: stop, takeProfit: p1 });
-  if (!a.ok) return { ok: false, error: a.error, stage: "BRACKET_A", a };
+  if (!a.ok) return { ok: false, error: a.error, stage: "BRACKET_A", unclear: Boolean(a.unclear), exchSym, a };
   const b = await client.placeMarketBracket({ exchSym, side, quantity: 1, stopLoss: stop, takeProfit: p2 });
-  if (!b.ok) return { ok: false, error: b.error, stage: "BRACKET_B", partial: true, a, b };
+  if (!b.ok) return { ok: false, error: b.error, stage: "BRACKET_B", partial: true, unclear: Boolean(b.unclear), exchSym, a, b };
   return { ok: true, exchSym, side, a, b };
+}
+
+// Orders as one flat list: top-level orders plus their nested childOrders.
+export function flattenOrders(orders) {
+  const list = Array.isArray(orders) ? orders : [];
+  return list.flatMap((o) => [o, ...(Array.isArray(o?.childOrders) ? o.childOrders : [])]);
 }
 
 // Find the working STOP child of a bracket parent.

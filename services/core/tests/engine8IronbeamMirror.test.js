@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import { mirrorPaperEntry, syncIronbeamMirrors, readMirrorState } from "../logic/trading/ironbeam/ironbeamMirror.js";
+import { mirrorPaperEntry, syncIronbeamMirrors, readMirrorState, runIronbeamKillSwitch, positionSide } from "../logic/trading/ironbeam/ironbeamMirror.js";
 
 async function ironbeamStub() {
   const calls = [];
@@ -24,18 +24,28 @@ async function ironbeamStub() {
       let m;
       if (req.url === "/v2/auth") return send(200, { token: "T" });
       if ((m = req.url.match(/\/order\/[^/]+\/place$/))) {
-        if (stubState.failPlaceAfter !== null && n >= stubState.failPlaceAfter) return send(400, { error: "rejected" });
+        if (stubState.failPlaceAfter !== null && n >= stubState.failPlaceAfter) {
+          if (stubState.unclearAccept) { // 502 back, but Ironbeam did take the order
+            stubState.failPlaceAfter = null; stubState.unclearAccept = false;
+            const id = "O" + ++n;
+            orders.push({ orderId: id + "-SL", parentOrderId: id, exchSym: b.exchSym, orderType: "3", stopPrice: b.stopLoss, quantity: 1, status: "NEW" });
+            const p = positions.find((x) => x.exchSym === b.exchSym); if (p) p.quantity += 1; else positions.push({ exchSym: b.exchSym, quantity: 1, side: b.side === "BUY" ? "LONG" : "SHORT" });
+            return send(502, { error: "bad gateway" });
+          }
+          return send(400, { error: "rejected" });
+        }
         const id = "O" + ++n;
         if (b.stopLoss !== undefined) {
-          const sl = { orderId: id + "-SL", parentOrderId: id, orderType: "3", stopPrice: b.stopLoss, quantity: b.quantity, status: "NEW" };
-          const tp = { orderId: id + "-TP", parentOrderId: id, orderType: "2", limitPrice: b.takeProfit, quantity: b.quantity, status: "NEW" };
+          const sl = { orderId: id + "-SL", parentOrderId: id, exchSym: b.exchSym, orderType: "3", stopPrice: b.stopLoss, quantity: b.quantity, status: "NEW" };
+          const tp = { orderId: id + "-TP", parentOrderId: id, exchSym: b.exchSym, orderType: "2", limitPrice: b.takeProfit, quantity: b.quantity, status: "NEW" };
           orders.push({ orderId: id, orderType: "1", status: "FILLED" }, sl, tp);
           const p = positions.find((x) => x.exchSym === b.exchSym);
           if (p) p.quantity += b.quantity; else positions.push({ exchSym: b.exchSym, quantity: b.quantity, side: b.side === "BUY" ? "LONG" : "SHORT" });
         } else {
           orders.push({ orderId: id, orderType: "1", status: "FILLED", flatten: true, side: b.side, quantity: b.quantity });
           const p = positions.find((x) => x.exchSym === b.exchSym);
-          if (p) p.quantity -= b.quantity;
+          // Ironbeam-style: positive size + side. A flatten on the wrong side ADDS to the position.
+          if (p) { const closes = (p.side === "LONG") === (b.side === "SELL"); p.quantity += closes ? -b.quantity : b.quantity; }
         }
         return send(200, { orderId: id, strategyId: n, status: "OK" });
       }
@@ -54,7 +64,7 @@ async function ironbeamStub() {
       return send(404, {});
     });
   });
-  const stubState = { failPlaceAfter: null, ignoreUpdates: false };
+  const stubState = { failPlaceAfter: null, ignoreUpdates: false, unclearAccept: false };
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   return { calls, orders, positions, server, stubState, base: `http://127.0.0.1:${server.address().port}/v2` };
 }
@@ -182,16 +192,76 @@ test("kill switch: cancels working orders, flattens, blocks new entries; quiet o
   try {
     await mirrorPaperEntry({ ...entry(), env, send });
     const killEnv = { ...env, IRONBEAM_KILL_SWITCH: "1" };
-    const r = await syncIronbeamMirrors({ paperStops: {}, env: killEnv, send });
+    const r = await runIronbeamKillSwitch({ env: killEnv, send });
     assert.equal(r[0].status, "KILL_SWITCH");
     assert.equal(r[0].flattened, 1);
     assert.ok(s.orders.filter((o) => o.orderType !== "1").every((o) => o.status === "CANCELLED"));
     const flatten = s.calls.filter((c) => c.url.endsWith("/place") && c.body.stopLoss === undefined);
     assert.deepEqual(flatten.map((c) => [c.body.side, c.body.quantity]), [["SELL", 2]]);
     assert.match(alerts.at(-1).title, /KILL SWITCH/);
+    assert.equal(readMirrorState(env, "DEMO").trades.K1.status, "KILLED");
     assert.equal((await mirrorPaperEntry({ ...entry({ paperKey: "K3" }), env: killEnv, send }))[0].skipped, "KILL_SWITCH");
+    assert.deepEqual(await syncIronbeamMirrors({ paperStops: {}, env: killEnv, send }), [{ status: "KILL_SWITCH_ON" }]);
     const n = alerts.length;
-    await syncIronbeamMirrors({ paperStops: {}, env: killEnv, send });
+    await runIronbeamKillSwitch({ env: killEnv, send });
     assert.equal(alerts.length, n, "no repeated alert once everything is flat");
+  } finally { s.server.close(); }
+});
+
+test("kill switch on a SHORT buys to close (never adds), and works with the orders switch off", async () => {
+  const s = await ironbeamStub();
+  const { env, send } = setup(s.base);
+  try {
+    await mirrorPaperEntry({ ...entry({ direction: "SHORT", stop: 7340, p1: 7300, p2: 7290 }), env, send });
+    assert.deepEqual(s.positions.map((p) => [p.side, p.quantity]), [["SHORT", 2]]);
+    const killEnv = { ...env, IRONBEAM_KILL_SWITCH: "1", IRONBEAM_DEMO_ORDERS_ENABLED: "0" };
+    await runIronbeamKillSwitch({ env: killEnv, send });
+    const flatten = s.calls.filter((c) => c.url.endsWith("/place") && c.body.stopLoss === undefined);
+    assert.deepEqual(flatten.map((c) => [c.body.side, c.body.quantity]), [["BUY", 2]]);
+    assert.equal(s.positions[0].quantity, 0, "flat, not SHORT 4");
+    assert.equal(positionSide({ quantity: 2, side: "SHORT" }), "SHORT");
+    assert.equal(positionSide({ quantity: -1 }), "SHORT");
+    assert.equal(positionSide({ quantity: 1 }), "LONG");
+  } finally { s.server.close(); }
+});
+
+test("entry needs a flat account: an MES position or working MES order -> nothing placed", async () => {
+  const s = await ironbeamStub();
+  const { env, alerts, send } = setup(s.base);
+  try {
+    s.positions.push({ exchSym: "XCME:MES.Z26", quantity: 1, side: "LONG" });
+    const r = await mirrorPaperEntry({ ...entry(), env, send });
+    assert.equal(r[0].skipped, "ACCOUNT_NOT_FLAT");
+    assert.equal(s.calls.filter((c) => c.url.endsWith("/place")).length, 0);
+    assert.match(alerts.at(-1).title, /NOT mirrored/);
+  } finally { s.server.close(); }
+});
+
+test("unclear answer (5xx) is never 'failed': ATTENTION, and the next cycle manages what Ironbeam shows", async () => {
+  const s = await ironbeamStub();
+  s.stubState.failPlaceAfter = 0;
+  s.stubState.unclearAccept = true;
+  const { env, alerts, send } = setup(s.base);
+  try {
+    const r = await mirrorPaperEntry({ ...entry(), env, send });
+    assert.equal(r[0].status, "ATTENTION");
+    assert.match(alerts.at(-1).title, /entry UNCLEAR/);
+    // a new PAPER trade is not mirrored on top of it
+    assert.equal((await mirrorPaperEntry({ ...entry({ paperKey: "K2" }), env, send }))[0].skipped, "POSITION_ALREADY_OPEN");
+    // the order Ironbeam did take gets its stop moved like any other
+    await syncIronbeamMirrors({ paperStops: { K1: { stop: 7344.75, paperStatus: "OPEN" } }, env, send });
+    assert.deepEqual(s.orders.filter((o) => o.orderType === "3").map((o) => o.stopPrice), [7344.75]);
+  } finally { s.server.close(); }
+});
+
+test("an entry still being placed is left alone by the sync; its result is not overwritten", async () => {
+  const s = await ironbeamStub();
+  const { env, send } = setup(s.base);
+  try {
+    fs.mkdirSync(path.join(env.ENGINE8_PAPER_DATA_DIR, "ironbeam"), { recursive: true });
+    fs.writeFileSync(path.join(env.ENGINE8_PAPER_DATA_DIR, "ironbeam", "demo-mirror.json"),
+      JSON.stringify({ trades: { K7: { status: "PLACING", direction: "LONG", exchSym: "XCME:MES.Z26", startedAt: new Date(NOW - 10000).toISOString() } } }));
+    await syncIronbeamMirrors({ paperStops: {}, env, send, nowMs: NOW });
+    assert.equal(readMirrorState(env, "DEMO").trades.K7.status, "PLACING");
   } finally { s.server.close(); }
 });
