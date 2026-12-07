@@ -141,6 +141,8 @@ export const POINTS_1206_UTC = "2026-12-06T22:39:00Z";
 // - 12/07 15:32Z (owner 08:18-08:34 AZ; the Minute (iv) count was killed 12/06 18:00 AZ): degree shift. Minute (i) 6982.50 -> 7438.25
 //   (= Micro ①-⑤, ⑤ 7438.25), Minute (ii) DOWN candidate A 7315.50 / B 7433.50 / C falling; old Minute (i)/(ii) = Minor 1 / 2.
 export const RECOUNT_1207_UTC = "2026-12-07T15:32:00Z";
+// - 12/07 16:04Z (owner 09:04 AZ "yes everything use 6982.50"): Minor 2 low and Micro ① start 6983.75 -> 6982.50 (11/25 07:00, wick).
+export const POINTS_1207_UTC = "2026-12-07T16:04:00Z";
 const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
   {sourceContract: "ESZ6", cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
@@ -205,7 +207,7 @@ const FALLBACK_ANCHORS = Object.freeze([
   // - 12/06 22:39Z: owner point corrections (15:39 AZ).
   {sourceContract: "ESZ6", cardRole: "minute.w1.low", price: 6899, dateAz: "2026-11-20", timeAz: "14:00", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MINUTE_0_6899_1400", publishFromUtc: POINTS_1206_UTC, supersededFromUtc: RECOUNT_1207_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w2.low", price: 6983.75, dateAz: "2026-11-25", timeAz: "07:00", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MINUTE_II_6983_75", publishFromUtc: POINTS_1206_UTC, supersededFromUtc: RECOUNT_1207_UTC},
-  {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6983.75, dateAz: "2026-11-25", timeAz: "07:00", cardNote: "MINUTE (ii) LOW", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MICRO_1_START_6983_75", publishFromUtc: POINTS_1206_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6983.75, dateAz: "2026-11-25", timeAz: "07:00", cardNote: "MINUTE (ii) LOW", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MICRO_1_START_6983_75", publishFromUtc: POINTS_1206_UTC, supersededFromUtc: POINTS_1207_UTC},
   {sourceContract: "ESZ6", cardRole: "minute.w3.high", price: 7437.25, dateAz: "2026-12-02", timeAz: "10:00", decisionDate: "2026-12-06", waveEndStatus: "CANDIDATE", sourceId: "OWNER_20261206_MINUTE_III_HIGH_7437_25", publishFromUtc: POINTS_1206_UTC, supersededFromUtc: RECOUNT_1207_UTC},
   {sourceContract: "ESZ6", cardRole: "micro.w5.high", price: 7437.25, dateAz: "2026-12-02", timeAz: "10:00", decisionDate: "2026-12-06", sourceId: "OWNER_20261206_MICRO_5_7437_25", publishFromUtc: POINTS_1206_UTC, supersededFromUtc: RECOUNT_1207_UTC},
   // - 12/07 15:32Z: owner degree shift (08:18-08:34 AZ): Minute (i) 6982.50 -> 7438.25, (ii) A / B (C low so far 7241.25); Minor 1 / 2.
@@ -216,7 +218,10 @@ const FALLBACK_ANCHORS = Object.freeze([
     legLowSoFar: {price: 7241.25, dateAz: "2026-12-07", timeAz: "07:30", kind: "C low so far (owner)"}, sourceId: "OWNER_20261207_MINUTE_II_B_7433_50", publishFromUtc: RECOUNT_1207_UTC},
   {sourceContract: "ESZ6", cardRole: "micro.w5.high", price: 7438.25, dateAz: "2026-12-02", timeAz: "10:00", decisionDate: "2026-12-07", sourceId: "OWNER_20261207_MICRO_5_7438_25", publishFromUtc: RECOUNT_1207_UTC},
   {sourceContract: "ESZ6", cardRole: "minor.w1.high", price: 7314.25, dateAz: "2026-11-23", timeAz: "08:30", decisionDate: "2026-12-07", labelStatus: "NAVIGATOR_DEFAULT_OWNER_MAY_RENAME", sourceId: "OWNER_20261207_MINOR_1_HIGH_7314_25", publishFromUtc: RECOUNT_1207_UTC},
-  {sourceContract: "ESZ6", cardRole: "minor.w2.low", price: 6983.75, dateAz: "2026-11-25", timeAz: "07:00", decisionDate: "2026-12-07", labelStatus: "NAVIGATOR_DEFAULT_OWNER_MAY_RENAME", sourceId: "OWNER_20261207_MINOR_2_LOW_6983_75", publishFromUtc: RECOUNT_1207_UTC},
+  {sourceContract: "ESZ6", cardRole: "minor.w2.low", price: 6983.75, dateAz: "2026-11-25", timeAz: "07:00", decisionDate: "2026-12-07", labelStatus: "NAVIGATOR_DEFAULT_OWNER_MAY_RENAME", sourceId: "OWNER_20261207_MINOR_2_LOW_6983_75", publishFromUtc: RECOUNT_1207_UTC, supersededFromUtc: POINTS_1207_UTC},
+  // - 12/07 16:04Z: owner 09:04 AZ, everything uses 6982.50.
+  {sourceContract: "ESZ6", cardRole: "minor.w2.low", price: 6982.5, dateAz: "2026-11-25", timeAz: "07:00", decisionDate: "2026-12-07", labelStatus: "NAVIGATOR_DEFAULT_OWNER_MAY_RENAME", sourceId: "OWNER_20261207_MINOR_2_LOW_6982_50", publishFromUtc: POINTS_1207_UTC},
+  {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6982.5, dateAz: "2026-11-25", timeAz: "07:00", cardNote: "MINUTE (0) LOW", decisionDate: "2026-12-07", sourceId: "OWNER_20261207_MICRO_1_START_6982_50", publishFromUtc: POINTS_1207_UTC},
 ]);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

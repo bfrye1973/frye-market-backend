@@ -13,7 +13,8 @@
     "submicro-w5-inner1-high-7432": [{"tab": "Submicro History", "row": 40}],
     "degree-ladder-and-chart-colours-20261203": [{"tab": "Start Here", "row": 9}],
     "owner-degree-recount-20261203": [{"tab": "Intermediate History", "row": 10}, {"tab": "Minor History", "row": 31}, {"tab": "Minute History", "row": 14}, {"tab": "Micro History", "row": 27}, {"tab": "Submicro History", "row": 41}],
-    "submicro-2-zigzag-abc-c-down-20261203": [{"tab": "Submicro History", "row": 45}]
+    "submicro-2-zigzag-abc-c-down-20261203": [{"tab": "Submicro History", "row": 45}],
+    "low-6982-50-everywhere-20261207": [{"tab": "Minute History", "row": 38}]
   },
   "rules": {
     "micro-submicro-flat-to-w3-20261201": [{"tab": "Micro History", "row": 22, "phase": "CONFIRMED"}, {"tab": "Submicro History", "row": 31, "phase": "CONFIRMED"}],

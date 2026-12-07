@@ -25,8 +25,27 @@ const ROWS_1206 = new Set(["Micro History#33", "Micro History#34"]);
 // engine22MinuteW2Recount20261207.test.js.
 export const RECOUNT_1207_UTC = "2026-12-07T15:32:00Z";
 export const RECOUNT_1207_DECISION_IDS = ["minute-ii-degree-shift-20261207", "minute-ii-lines-approved-20261207"];
-export function pre1207Doc(doc) {
+// Owner 09:04 AZ (16:04Z): everything uses 6982.50 (Minor 2 low, Micro ① start). Stripped together with the 12/07 shift.
+export const POINTS_1207_UTC = "2026-12-07T16:04:00Z";
+export const POINTS_1207_DECISION_IDS = ["low-6982-50-everywhere-20261207"];
+export function pre1604Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
+  d.anchors = d.anchors.filter(a => a.publishFromUtc !== POINTS_1207_UTC).map(a => {
+    if (a.supersededFromUtc !== POINTS_1207_UTC) return a;
+    const {supersededFromUtc, ...rest} = a;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  d.policyDecisions = d.policyDecisions.filter(p => !POINTS_1207_DECISION_IDS.includes(p.id));
+  return d;
+}
+export function loadPre1604(loadOwnerAnchors, liveFilePath) {
+  const doc = pre1604Doc(JSON.parse(fs.readFileSync(liveFilePath, "utf8")));
+  const filePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-pre-1604-")), "owner-anchors.pre-1604.json");
+  fs.writeFileSync(filePath, JSON.stringify(doc, null, 2) + "\n");
+  return {doc, anchors: loadOwnerAnchors({filePath}), filePath};
+}
+export function pre1207Doc(doc) {
+  const d = pre1604Doc(doc);
   d.anchors = d.anchors.filter(a => a.publishFromUtc !== RECOUNT_1207_UTC).map(a => {
     if (a.supersededFromUtc !== RECOUNT_1207_UTC) return a;
     const {supersededFromUtc, ...rest} = a;

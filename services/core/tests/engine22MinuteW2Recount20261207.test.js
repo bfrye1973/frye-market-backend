@@ -17,7 +17,7 @@ import {extractWaveReadState, buildWaveReadInputsResponse} from "../logic/engine
 import {readSubmicroCard, normalizeEngine22Submicro, normalizeEngine22Fib} from "../logic/engine3/v7/sourceEngine22.js";
 import {computeTradePermission} from "../logic/engine6TradePermission.js";
 import {computeEngine6Permission} from "../logic/engine6Permission.js";
-import {loadPre1207} from "./fixtures/engine22PreRecount20261203.js";
+import {loadPre1207, loadPre1604} from "./fixtures/engine22PreRecount20261203.js";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e22-1207-"));
 const fileDoc = JSON.parse(fs.readFileSync(DEFAULT_OWNER_ANCHORS_FILE, "utf8"));
@@ -58,8 +58,9 @@ test("anchor file: 12/07 slices from 15:32Z; earlier windows identical to the pr
     "minute-w4-a-low-7315-50", "minute-w4-b-high-7433-50", "minute-w4-c-low-7278-75"])
     assert.deepEqual([byId[id].status, byId[id].supersededFromUtc], ["SUPERSEDED", RECOUNT_1207_UTC], id);
   for (const a of fileDoc.anchors.filter(x => x.publishFromUtc === RECOUNT_1207_UTC))
-    assert.deepEqual([a.status, a.decisionDate, a.sourceContract, a.basis, a.loggedInSheet.every(l => l.tab === "Minute History" && [34, 35, 36].includes(l.row))],
-      ["OWNER_APPROVED", "2026-12-07", "ESZ6", "UNVERIFIED", true], a.id);
+    assert.deepEqual([a.status === "SUPERSEDED" ? a.supersededFromUtc : a.status, a.decisionDate, a.sourceContract, a.basis, a.loggedInSheet.every(l => l.tab === "Minute History" && [34, 35, 36].includes(l.row))],
+      // Owner 09:04 AZ (16:04Z): Minor 2 low 6983.75 -> 6982.50 (test at the end of this file).
+      [a.id === "minor-w2-low-6983-75" ? "2026-12-07T16:04:00Z" : "OWNER_APPROVED", "2026-12-07", "ESZ6", "UNVERIFIED", true], a.id);
   const noRefs = c => { const {"primary.structuralReference": p, "intermediate.structuralReference": i, ...rest} = pt(c); return rest; };
   for (const iso of ["2026-12-07T15:31:00Z", RECOUNT_1207_UTC, "2026-12-08T00:00:00Z"]) assert.deepEqual(noRefs(FALLBACK.cardAnchorsAt(ms(iso))), noRefs(LIVE.cardAnchorsAt(ms(iso))), iso);
 });
@@ -192,4 +193,30 @@ test("Minute (ii) kill / confirm lines: PROPOSED 15:32Z-15:46Z, OWNER_APPROVED f
   const n = t => buildEngine22WorkingWaveNodesV1({currentWavelength: {symbol: "ES", degrees: {}, ...view(t)}}).degrees.submicro.levelLines.find(l => l.kind === "CONFIRM").label;
   assert.match(n(ms("2026-12-07T15:40:00Z")), /proposed, pending owner OK/);
   assert.match(n(AFTER), /owner OK 12\/07/);
+});
+
+test("owner 09:04 AZ (from 16:04Z): everything uses 6982.50 — Minor 2 low and Micro ① start; Micro ① 358.00, ⑤ < ③ holds; no 'owner to confirm' note", () => {
+  const P16 = ms("2026-12-07T16:04:00Z");
+  const PRE1604 = loadPre1604(loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE).anchors;
+  for (const iso of ["2026-12-07T15:32:00Z", "2026-12-07T16:03:59Z"]) {
+    assert.deepEqual(LIVE.cardAnchorsAt(ms(iso)), PRE1604.cardAnchorsAt(ms(iso)), iso);
+    assert.equal(JSON.stringify(view(ms(iso))), JSON.stringify(view(ms(iso), PRE1604)), iso);
+  }
+  const c = LIVE.cardAnchorsAt(P16);
+  assert.deepEqual([c["minor.w2.low"].price, c["minor.w2.low"].timeAz, c["micro.w1.low"].price, c["micro.w1.low"].timeAz, c["minute.w1.low"].price], [6982.5, "07:00", 6982.5, "07:00", 6982.5]);
+  const l = lower(P16);
+  assert.deepEqual([l.micro.w1.length, l.micro.waves[0].from.price, l.micro.startNote, l.minor.waves[1].to.price, l.minor.waves[1].length], [358, 6982.5, undefined, 6982.5, 331.75]);
+  assert.equal(l.micro.ruleNote, "③ 204.75 < ① 358.00, so ⑤ < ③: ⑤ 57.75 passes; ④ 7380.50 stayed above the ① high 7340.50 (no overlap)");
+  assert.ok(!/owner to confirm/.test(l.minor.note));
+  assert.equal(l.minute.innerDegree.label, "Minute (i) = Micro ①-⑤ (6982.50 -> 7438.25)");
+  assert.equal(l.minute.hardLimit.price, l.minor.waves[1].to.price);
+  const byId = Object.fromEntries(fileDoc.anchors.map(a => [a.id, a]));
+  for (const id of ["minor-w2-low-6982-50", "micro-w1-low-6982-50"]) {
+    assert.deepEqual([byId[id].status, byId[id].publishFromUtc, byId[id].loggedInSheet], ["OWNER_APPROVED", "2026-12-07T16:04:00Z", [{tab: "Minute History", row: 38}]], id);
+    assert.ok(!/owner to confirm/i.test(byId[id].note), id);
+  }
+  for (const id of ["minor-w2-low-6983-75", "micro-w1-low-6983-75"]) assert.deepEqual([byId[id].status, byId[id].supersededFromUtc], ["SUPERSEDED", "2026-12-07T16:04:00Z"], id);
+  const n = buildEngine22WorkingWaveNodesV1({currentWavelength: {symbol: "ES", degrees: {}, ...view(P16 + T)}});
+  assert.deepEqual(n.degrees.minor.nodes.map(x => [x.label, x.price]), [["1", 7314.25], ["2", 6982.5]]);
+  assert.equal(n.degrees.micro.nodes[0].price, 6982.5);
 });
