@@ -1,6 +1,6 @@
 # Engine 28 — State
 
-Updated: 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-07 (Engine 28 developer, What-If Log, shadow). Previously 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
 - **Dec 6 (owner):** Watchdog "TRADE TAKEN" text now shows the owner's own trade: 2 MES, risk for 2, P1 (contract 1) and P2 (contract 2); no P3 (same price as P2). `WATCHDOG_OWNER_CONTRACTS` can change the count.
@@ -22,6 +22,7 @@ Updated: 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previ
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |
 | 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | #435 |
 | 6 | **Engine 28 developer** | Engine 26: nearest zone in approach direction + owner §8 15% near-zone band, flag `ENGINE26_NEAR_ZONE_V1` (default OFF) | Built, PR open; waiting on Sentinel review, then owner replay review and flag decision | #503 |
+| 7 | **Engine 28 developer** | What-If Log (owner Dec 7 12:00 AZ): every Strategy 1 PAPER trade also scored under SIZE300_ADD40, SIZE300_ONLY (V1b), EDGE20_HALFSTOP, ZW15_STOP. SHADOW — not traded. `GET /api/v1/engine28/what-if`; flag `ENGINE28_WHAT_IF_LOG_ENABLED` default OFF (owner flips) | Built, PR open; waiting on Sentinel + owner merge, then owner sets the flag | branch `engine28-what-if-log-20261207` |
 
 ## Engine 3 rebuild (coordinated, owned by the Claude Engine 3 Lead)
 - Passover: `docs/engines/ENGINE3.md`. Team: Claude Engine 3 Lead, Zone Lab, Builder, Sentinel; ChatGPT Engine 3 audits.
@@ -40,6 +41,13 @@ Updated: 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previ
 - Hysteresis tie-break matches the previous zone by today's canonical id or the previous candidate's own (old-basis, post-rollover) zoneId.
 - Sentinel #505 @cd3fda5c: PASS WITH FIXES; fixes 1, 2, 4 pushed. Finding 3 (Daily Trade Review) is a separate PR.
 - Owner turns the flag on only after Sentinel PASS and his replay review.
+
+## What-If Log (owner Dec 7, SHADOW — not traded)
+- Code: `services/core/logic/engine28WhatIf/` (pure core, run, store, child job) + `routes/engine28WhatIf.js`. Logic reused from Backtester #594/#656/#659 (copied, not imported).
+- Every ~5 min and within ~1 min of a journal change (trade close), for each Strategy 1 PAPER journal trade since Nov 25 (open or closed): LIVE read from the journal; variants simulated on completed 1m bars starting at/after the fill, stop first in a shared bar, stops move only from the next bar, halfway-to-P1 breakeven and 50% lock after P1 kept in every variant (owner question below). C1 -> P1, C2/C3 -> P2 (journal openingPlan).
+- Entry zone: openingPlan if it carries one (it does not today), else the owner zones file zone whose 0.25% stop equals the trade's stop (read-only); frozen in the log once found. Not found -> EDGE20/ZW15 UNAVAILABLE. Bar gap that is not the market close -> UNKNOWN.
+- Store: `/var/data/replay/engine28/what-if/what-if-log.json` (override `ENGINE28_WHAT_IF_DIR`). Totals per variant (net $, win rate, largest loss, skipped, scaled in, reduced size) for all trades and since Dec 7; known bad fills (#659 list) flagged and left out.
+- Flag `ENGINE28_WHAT_IF_LOG_ENABLED` default OFF; the owner sets it on Render after merge. Endpoint is read-only and answers NOT_RUN_YET until the first run.
 
 ## Owner exit tool (PR #482)
 - `services/core/scripts/ownerPaperExit.js` (Render Shell): labeled OWNER_ADJUSTMENT exit for an open Strategy 1 PAPER trade through Engine 8's existing lifecycle route; price must have traded; lock-stop preview/guard. Watchdog labels it "owner adjustment".

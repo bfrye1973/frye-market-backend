@@ -654,3 +654,8 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-07 — Engine 22 Recorder: everything uses 6982.50 (owner 09:04 AZ)
 - From 16:04Z: Minor 2 low and Micro ① start 6983.75 -> 6982.50 (11/25 07:00 wick) = Minute (0) = (ii) hard limit. Micro ① 358.00; ③ 204.75 < ① 358.00, ⑤ 57.75 < ③ holds. "Owner to confirm" notes gone (cards build them only when the prices differ).
 - Sheet: Minute History row 38 written by Navigator; ledger entry added so the sync does not repeat it on the Minute tab. Waits on Sentinel + owner merge.
+
+## 2026-12-07 — Engine 28 developer: What-If Log (shadow), branch `engine28-what-if-log-20261207`
+- Owner (Dec 7 12:00 AZ): keep trading fixed 3 MES with the live stops/targets; log what other rules would have done on every Strategy 1 PAPER trade.
+- Built `services/core/logic/engine28WhatIf/` + `GET /api/v1/engine28/what-if`: LIVE (journal) vs SIZE300_ADD40, SIZE300_ONLY (V1b), EDGE20_HALFSTOP, ZW15_STOP on completed 1m bars, every record "SHADOW — not traded". Child-process job every 5 min + after journal changes, behind `ENGINE28_WHAT_IF_LOG_ENABLED` (default OFF). 20 synthetic tests.
+- Waits on: Sentinel, owner merge, owner sets the flag. Owner questions: halfway breakeven inside the variants; add fill when a bar gaps past +40.
