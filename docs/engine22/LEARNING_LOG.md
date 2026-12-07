@@ -1,5 +1,75 @@
 # Engine 22 — wave-call learning log (Learner)
 
+## 2026-12-07 (Mon) — Run 8 (scheduled, 08:24 AZ)
+
+**Data:** wave-read-inputs since 12/06 22:00Z (24 closed 10m bars from 04:20 AZ, 16 × 1h, 16 × 30m, no more pages). Archive 10m 11/18 → 12/04 13:50 (archive has nothing before 11/18, so the 4h chart starts there). Charts 4h, 30m (from 6899) and 10m/1h drawn in /tmp and checked by eye. Projects tool OK. Sheet: no new owner rows and no new Wave Reads since Run 7 (bots still silent since 12/04 06:21).
+
+**What happened:** the 07:30 open bar fell 7277 → **7241.25** (10m close 7249.00), through 0.382 (7264.00) and the E18 levels 7268 / 7265.50 that were marked DEFENDED. Since then: sideways 7244–7270, lower highs 7277 → 7270.25 → 7268.75. Last close 7252.75.
+
+### Calls graded (since Run 7, 07:22 AZ)
+| # | Call (made) | Degree | Status at call | Outcome | Ratio | Tags | Miss type |
+|---|---|---|---|---|---|---|---|
+| 1 | Bounce 7271.25 → 7319.75 is corrective, more down first (Learner Run 7) | Minute | CANDIDATE | **HELD** — new low 7241.25 at 07:30 | — | OPEN 07:30; no big news; wick, close 7249 | none |
+| 2 | 10m close < 7264.00 → C extending toward 7236.50 (Run 7) | Minute | level | **HELD** — close 7249 (07:30 bar), low 7241.25, 4.75 short of 7236.50 | C/A 1.58 | OPEN; through E18 7268 / 7265.50 | none |
+| 3 | E18 BUY 7265.50 "defended" (tag used in Runs 6–7) | location | — | **FAILED** at 07:30 | — | OPEN | not a wave call; flag only |
+
+Totals: 2 Learner level calls held; 0 owner or bot wave-end calls (none made). No new miss.
+
+### Repeat-miss count (no new Lessons row)
+- too early 5, rule break kept alive 3, wrong degree 4+ (row 12 pending). Nothing new at 3+ without a lesson.
+
+### Ratio table additions
+| Degree | Wave | Ratio | Case |
+|---|---|---|---|
+| Minute | (iv)/(ii) depth so far | **0.432 of (iii)** | low 7241.25 (12/07 07:30) vs 453.50 |
+| Minute | C vs A (from B 7433.50) | **1.58** | 192.25 / 121.75 (1.618 = 7236.50) |
+| Bear case | wave 3 vs wave 1 so far | 1.58 | same legs; 1.618 = 7236.50 |
+
+### Current count check (charts 4h, 30m, 10m/1h)
+- **Higher degree (4h):** clean down-staircase from 7437.25; every bounce a lower high (7433.50 → 7331 → 7319.75 → 7314.50 → 7277). Price is between 0.382 (7264) and 0.5 (7210.50). Far above 6983.75.
+- **Owner count:** still KILLED since 12/06 18:00 (10m close < 7278.75). No recount in the Sheet. **Owner to recount.** RULE C1 is in force (no new trades until the owner confirms a new count).
+- **BEAR CASE first:** 6899 → 7437.25 = 3-wave zigzag under the 11/19 high 7440.50; now wave 3 down from 7433.50, 1.58 × wave 1 so far, 1.618 = **7236.50** (4.75 away). Then a wave 4 bounce and a wave 5 down would be normal. Confirms: 10m close < 7210.50, then < 6983.75. Kill: > 7440.50.
+- **Best up fit (degree shift, Minute (ii) of Minor 3):** depth 0.432 is now inside the normal W2 range (≥ 0.382 met); C ≥ 0.618 × A met (1.58). Not met: C's own a-b-c is not clean (the drop from 7314.50 overlaps: 7276 bounce above the 7273 low), no 10m close above a lower high, higher degree still pointing down. A normal (ii) can still reach 7210.50 / 7157.00. Kill: < 6983.75.
+- **Rules:** R2 still broken for any count that keeps 7437.25 as (iii) at the owner degree. Expanding diagonal needs < 7105.50 first.
+- **Status: CANDIDATE for every count. Nothing CONFIRMED.** 7236.50 alone is not an end signal (no confluence within 3 pts at the low).
+- **Levels (10m closes):** down 7241.25 → 7236.50 (C = 1.618 × A / bear wave 3 target) → 7210.50 (0.5; bear step 1) → 7157.00 (0.618; (ii) too deep) → 7105.50 (opens diagonal) → 6983.75 (kills every up count). Up 7277.00 (07:35 lower high; first sign) → 7319.75 → 7331.00 → 7433.50 (confirms a low) → 7440.50 (kills bear case).
+
+### Flags
+- Dashboard wave chart header still reads "C LOW 7278.75 HIT … END CANDIDATE" though the kill fired 12/06 18:00 (Navigator to check the header source). — pending owner review
+- Wave bots: still no Wave Reads rows since 12/04 06:21. — pending owner review
+
+### Waiting for Brian
+1. Recount Minute (iv): count dead since 12/06 18:00; price now 0.432 deep, C = 1.58 × A. Learner best up fit = degree shift; bear case leads on the 4h. — pending owner review
+2. Lessons Learned row 12 (wrong degree): yes or no. — pending owner review
+
+---
+
+## 2026-12-07 (Mon) — Run 7 (manual COUNT SESSION, 07:22 AZ)
+
+No grading, no repo log PR (owner request). Live bar feed went UNAVAILABLE at 07:28 (retried once after 60 s); charts (30m, 4h, 1h) drawn from the 07:23 snapshot + archive, /tmp only. Owner facts: kill fired 12/06 18:00 AZ (10m close 7275.00 < 7278.75); card waveEnd = KILLED.
+Note: the feed's Sunday 18:00 hour wick low is **7264.00** (= 0.382 of (iii) to the tick), not ~7270.50 (that was the 22:55 low). Today's 7265.50 is a slightly higher low than that wick.
+
+1. **Bear case first.** 6899→7437.25 = 3-wave zigzag under the 11/19 high 7440.50. From 7437.25: wave 1 = 7315.50 (121.75), wave 2 = 7433.50 (97%, deep), wave 3 down now. Wave 3 ≥ 1.618×wave 1 = **7236.50**. The 1h chart is a clean down-staircase since 7433.50 (lower highs 7396.25 → 7331 → 7319.75 → 7314.50), and price keeps failing at the old (i) top 7314.25 (old support now resistance). Confirms: 10m close < 7210.50, then < 6983.75. Kill: > 7440.50.
+2. **Bounce 7271.25 → 7319.75 = corrective (3 waves), yes.** Small legs overlap (7295 high, then 7291 low), it ended with a spike only 5.50 over the (i) top, and it was **fully retraced** by 06:50 (7265.50). A rally that is fully given back is a correction, not a new impulse.
+3. **Best count.** The owner-degree "(iv) then (v)" is dead (R2 + kill). The only valid up count left is the **Learner degree shift (Minute (ii) of Minor 3, hard limit 6983.75)**. It is the main UP count, but it is **not ahead of the bear case**: both expect more down first, and they only split later. C is extending: C/A = 1.39 (169.50 / 121.75). The ladder is the same for both counts: 7236.50 (C = 1.618×A = bear wave 3) → 7210.50 (0.5) → 7157.00 (0.618). A normal W2 ends at 0.5–0.618, so 7210–7157 is "normal" for (ii). A 10m close under 7157 makes (ii) too deep and favours the bear case. C's own inner a-b-c is not clean yet (no 5 down from 7331), so there is no end signal at 7264/7265.50. **CANDIDATE only; nothing CONFIRMED.**
+4. **10m-close levels today**
+   - < 7264.00: Sunday wick and 0.382 give way → C extending, heading for 7236.50.
+   - < 7236.50: C = 1.618×A done / bear wave 3 on target; watch for a 5-wave finish there.
+   - < 7210.50: bear case step 1 confirmed (0.5); (ii) still allowed.
+   - < 7157.00: past 0.618 → (ii) too deep; bear case leads.
+   - < 7105.50: expanding diagonal only (owner degree).
+   - < 6983.75: kills every up count.
+   - > 7319.75: breaks the overnight lower high; first sign a low is in (still CANDIDATE).
+   - > 7331.00: breaks the Sunday high and the lower-high chain.
+   - > 7433.50: confirms (ii)/(iv) is over.
+   - > 7440.50: kills the bear case.
+
+### Waiting for Brian
+1. Recount: the degree shift is the only valid up count (owner decides). — pending owner review
+2. Lessons Learned row 12 (wrong degree): yes or no. — pending owner review
+
+---
+
 ## 2026-12-07 (Mon) — Run 6 (scheduled, 07:24 AZ)
 
 **Data:** wave-read-inputs since 12/06 22:00Z (24 closed 10m bars from 03:20 AZ, 16 1h bars from closed 10m, no more pages). Archive 10m to 12/04 13:50. **Gap:** no 10m bars for Sun 16:00 → Mon 03:10 (feed gives only the last 24 × 10m; archive not yet written for 12/06–07), so Sunday was judged on 1h bars (each 1h close = its last 10m close). Charts 10m/1h, 30m, 4h drawn in /tmp and checked by eye. Projects tool OK.
