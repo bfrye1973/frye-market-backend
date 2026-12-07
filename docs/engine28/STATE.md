@@ -1,6 +1,6 @@
 # Engine 28 — State
 
-Updated: 2026-12-07 (Backtester, #435 P1 placement test). Previously 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-07 (Backtester, #435 $300 sizing + scale-in test). Previously 2026-12-07 (Backtester, #435 P1 placement test). Previously 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
 - **Dec 6 (owner):** Watchdog "TRADE TAKEN" text now shows the owner's own trade: 2 MES, risk for 2, P1 (contract 1) and P2 (contract 2); no P3 (same price as P2). `WATCHDOG_OWNER_CONTRACTS` can change the count.
@@ -20,7 +20,7 @@ Updated: 2026-12-07 (Backtester, #435 P1 placement test). Previously 2026-12-06 
 | 2 | **Reversal** | Engine 25/29 reversal-exit engine (research first; check trades 1–2 for false exits) | Not started | #432 |
 | 3 | **Doctor** | Pipeline Doctor: add Engines 22 and 27 | Not started | #433 |
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |
-| 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals; Dec 7 add-on: P1 placement P90 (live) / P80T / A80 / A70 | P1 test done, PR open (research only; `docs/engine28/backtests/P1_PCT_2026-12-07.md`). Live P90 best on all 32 trades (3 MES $6,753, 2 MES $4,223); A70 best on the 5 real trades only via the Dec 4 long. Early-lock/stop-cap test in PR #594. Waiting on owner | #435 |
+| 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals; Dec 7 add-ons: P1 placement (P90/P80T/A80/A70) and $300 sizing + scale-in (V0-V2b) | Sizing test done, PR open (research only; `docs/engine28/backtests/SIZING_SCALEIN_2026-12-07.md`). Fixed 3 MES best net on all 32 ($6,668) and real 5 ($5,143); $300 sizing cuts max drawdown $3,843 -> ~$1,160 but net -80-90%; scale-in +40 best of the sizing variants ($4,960) but rests on 2 trades. P1 test in PR #656, early-lock in #594. Waiting on owner | #435 |
 | 6 | **Engine 28 developer** | Engine 26: nearest zone in approach direction + owner §8 15% near-zone band, flag `ENGINE26_NEAR_ZONE_V1` (default OFF) | Built, PR open; waiting on Sentinel review, then owner replay review and flag decision | #503 |
 
 ## Engine 3 rebuild (coordinated, owned by the Claude Engine 3 Lead)
