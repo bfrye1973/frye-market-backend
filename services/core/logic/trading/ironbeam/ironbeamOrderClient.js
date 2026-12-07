@@ -1,0 +1,257 @@
+// Engine 8: Ironbeam API v2 order client for REAL Strategy 1 trading (owner decision Dec 5,
+// 2026, issue #629). Demo first; live only with an explicit double confirmation.
+//
+// Safety:
+// - Nothing is sent unless that account's switch is on (see ironbeamConfig).
+// - LIVE needs IRONBEAM_LIVE_ORDERS_ENABLED=1 AND IRONBEAM_LIVE_CONFIRMED=YES.
+// - Hard cap: 2 contracts per order. MES only.
+// - Credentials come only from the environment (Render). They are never logged or returned.
+// - Every call is bounded in time and returns { ok, status, data | error }; it never throws.
+//
+// API (docs.ironbeamapi.com, v2.1):
+//   POST /auth {username,password,apiKey} -> {token}; Authorization: Bearer <token>
+//   POST /order/{accountId}/place   {exchSym, side BUY|SELL, quantity, orderType "1" MARKET |
+//        "2" LIMIT | "3" STOP | "4" STOP_LIMIT, duration "0" DAY | "1" GTC, limitPrice,
+//        stopPrice, stopLoss, takeProfit, waitForOrderId} -> {orderId, strategyId, status, message}
+//   PUT  /order/{accountId}/update/{orderId} {orderId, quantity, stopPrice, limitPrice, ...}
+//   DELETE /order/{accountId}/cancel/{orderId}
+//   GET  /order/{accountId}/{orderStatus}  (ANY, NEW, FILLED, ...)
+//   GET  /account/{accountId}/positions, GET /account/{accountId}/fills
+// Brackets: "The quantity is the same for all orders in the bracket", so Strategy 1 uses two
+// 1-contract brackets (A: take-profit P1, B: take-profit P2) with the same stop.
+
+export const IRONBEAM_MAX_CONTRACTS = 2;
+const DEMO_BASE = "https://demo.ironbeamapi.com/v2";
+const LIVE_BASE = "https://live.ironbeamapi.com/v2";
+const TIMEOUT_MS = 8000;
+export const ORDER_TYPE = Object.freeze({ MARKET: "1", LIMIT: "2", STOP: "3", STOP_LIMIT: "4" });
+const DURATION = Object.freeze({ DAY: "0", GTC: "1" });
+
+// Two accounts, each with its own login and its own on/off switch:
+//   DEMO: IRONBEAM_DEMO_USERNAME / _PASSWORD / _API_KEY [/ _ACCOUNT_ID],
+//         on with IRONBEAM_DEMO_ORDERS_ENABLED=1
+//   LIVE: IRONBEAM_LIVE_USERNAME / _PASSWORD / _API_KEY [/ _ACCOUNT_ID],
+//         on only with IRONBEAM_LIVE_ORDERS_ENABLED=1 AND IRONBEAM_LIVE_CONFIRMED=YES
+// The account ID defaults to the username (Ironbeam logs in with the account number).
+// Never reads the generic LIVE_TRADING_ENABLED setting.
+export function ironbeamConfig(env = process.env, account = "DEMO") {
+  const acc = String(account).toUpperCase() === "LIVE" ? "LIVE" : "DEMO";
+  const k = (name) => env[`IRONBEAM_${acc}_${name}`];
+  const enabled =
+    acc === "LIVE"
+      ? env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED === "YES"
+      : env.IRONBEAM_DEMO_ORDERS_ENABLED === "1";
+  return {
+    account: acc,
+    mode: acc,
+    enabled,
+    liveRequestedButNotConfirmed: acc === "LIVE" && env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED !== "YES",
+    baseUrl: String(env[`IRONBEAM_${acc}_BASE_URL_OVERRIDE`] || (acc === "LIVE" ? LIVE_BASE : DEMO_BASE)).replace(/\/+$/, ""),
+    accountId: String(k("ACCOUNT_ID") || k("USERNAME") || "").trim(),
+    hasCredentials: Boolean(k("USERNAME") && k("PASSWORD") && k("API_KEY")),
+  };
+}
+
+// "ESZ6" / "MESZ6" / "ESZ26" -> "XCME:MES.Z26". Returns null if it can't map.
+export function mesExchSymFromContract(contract) {
+  const m = String(contract || "").trim().toUpperCase().match(/^M?ES([FGHJKMNQUVXZ])(\d{1,2})$/);
+  if (!m) return null;
+  const yy = m[2].length === 1 ? `2${m[2]}` : m[2];
+  return `XCME:MES.${m[1]}${yy}`;
+}
+
+function num(v) {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function createIronbeamClient({ env = process.env, account = "DEMO", fetchImpl = globalThis.fetch } = {}) {
+  const cfg = ironbeamConfig(env, account);
+  const cred = (name) => env[`IRONBEAM_${cfg.account}_${name}`];
+  let token = null;
+
+  async function http(method, path, body, { auth = true } = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const headers = { "Content-Type": "application/json", accept: "application/json" };
+      if (auth) headers.Authorization = `Bearer ${token}`;
+      const res = await fetchImpl(`${cfg.baseUrl}${path}`, {
+        method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal,
+      });
+      const text = await res.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+      return { ok: res.ok, status: res.status, data };
+    } catch (e) {
+      return { ok: false, status: null, error: e?.name === "AbortError" ? "IRONBEAM_TIMEOUT" : "IRONBEAM_REQUEST_FAILED" };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // riskReducing: reads, cancels and kill-switch flattens. Allowed with credentials even when
+  // the orders switch is off, so IRONBEAM_KILL_SWITCH=1 always works. New entries and stop
+  // moves need the switch (and both live switches on LIVE).
+  function guard(riskReducing = false) {
+    if (!riskReducing && !cfg.enabled) return { ok: false, error: "IRONBEAM_ORDERS_DISABLED" };
+    if (!riskReducing && cfg.liveRequestedButNotConfirmed) return { ok: false, error: "IRONBEAM_LIVE_NOT_CONFIRMED" };
+    if (!cfg.accountId) return { ok: false, error: "IRONBEAM_ACCOUNT_ID_MISSING" };
+    if (!cfg.hasCredentials) return { ok: false, error: "IRONBEAM_CREDENTIALS_MISSING" };
+    return null;
+  }
+
+  async function login() {
+    const r = await http("POST", "/auth", {
+      username: cred("USERNAME"), password: cred("PASSWORD"), apiKey: cred("API_KEY"),
+    }, { auth: false });
+    if (!r.ok || !r.data?.token) return { ok: false, status: r.status, error: "IRONBEAM_AUTH_FAILED" };
+    token = r.data.token;
+    return { ok: true };
+  }
+
+  // Authenticated call with one re-login on 401.
+  async function call(method, path, body, { riskReducing = false } = {}) {
+    const blocked = guard(riskReducing);
+    if (blocked) return blocked;
+    if (!token) {
+      const l = await login();
+      if (!l.ok) return l;
+    }
+    let r = await http(method, path, body);
+    if (r.status === 401) {
+      const l = await login();
+      if (!l.ok) return l;
+      r = await http(method, path, body);
+    }
+    if (r.ok) return { ok: true, status: r.status, data: r.data };
+    // Timeout, network error or 5xx: Ironbeam may still have accepted the request.
+    const unclear = r.status === null || r.status === undefined || r.status >= 500;
+    return { ok: false, status: r.status, data: r.data, unclear, error: r.error || `IRONBEAM_HTTP_${r.status}` };
+  }
+
+  const acct = () => encodeURIComponent(cfg.accountId);
+
+  return {
+    config: () => ({ ...cfg }),
+
+    // One 1-contract MARKET bracket: stop-loss + take-profit held together at Ironbeam.
+    async placeMarketBracket({ exchSym, side, quantity = 1, stopLoss, takeProfit }) {
+      const qty = num(quantity);
+      if (!exchSym || !/^XCME:MES\./.test(exchSym)) return { ok: false, error: "IRONBEAM_SYMBOL_NOT_MES" };
+      if (side !== "BUY" && side !== "SELL") return { ok: false, error: "IRONBEAM_SIDE_INVALID" };
+      if (!(qty >= 1) || qty > IRONBEAM_MAX_CONTRACTS || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
+      const sl = num(stopLoss), tp = num(takeProfit);
+      if (sl === null || tp === null) return { ok: false, error: "IRONBEAM_BRACKET_PRICES_MISSING" };
+      // A BUY's stop must be below and target above (mirror for SELL), never a reversed bracket.
+      if (side === "BUY" ? !(sl < tp) : !(sl > tp)) return { ok: false, error: "IRONBEAM_BRACKET_PRICES_REVERSED" };
+      const r = await call("POST", `/order/${acct()}/place`, {
+        accountId: cfg.accountId, exchSym, side, quantity: qty, orderType: ORDER_TYPE.MARKET,
+        duration: DURATION.GTC, stopLoss: sl, takeProfit: tp, waitForOrderId: true,
+      });
+      if (!r.ok) return r;
+      return { ok: true, orderId: r.data?.orderId ?? null, strategyId: r.data?.strategyId ?? null, status: r.data?.status ?? null, message: r.data?.message ?? null };
+    },
+
+    // Plain MARKET order with no bracket: only for flattening (kill switch / emergency).
+    async placeFlattenOrder({ exchSym, side, quantity }) {
+      const qty = num(quantity);
+      if (!exchSym || !/^XCME:MES\./.test(exchSym)) return { ok: false, error: "IRONBEAM_SYMBOL_NOT_MES" };
+      if (side !== "BUY" && side !== "SELL") return { ok: false, error: "IRONBEAM_SIDE_INVALID" };
+      if (!(qty >= 1) || qty > IRONBEAM_MAX_CONTRACTS || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
+      const r = await call("POST", `/order/${acct()}/place`, {
+        accountId: cfg.accountId, exchSym, side, quantity: qty, orderType: ORDER_TYPE.MARKET, duration: DURATION.DAY, waitForOrderId: true,
+      }, { riskReducing: true });
+      if (!r.ok) return r;
+      return { ok: true, orderId: r.data?.orderId ?? null };
+    },
+
+    async getOrders(orderStatus = "ANY") {
+      const r = await call("GET", `/order/${acct()}/${encodeURIComponent(orderStatus)}`, undefined, { riskReducing: true });
+      if (!r.ok) return r;
+      const orders = Array.isArray(r.data?.orders) ? r.data.orders : Array.isArray(r.data) ? r.data : [];
+      return { ok: true, orders };
+    },
+
+    // Move a working STOP order (a bracket's stop child) and read it back.
+    async moveStop({ orderId, quantity, stopPrice }) {
+      const sp = num(stopPrice), q = num(quantity);
+      if (!orderId || sp === null || !(q >= 1) || q > IRONBEAM_MAX_CONTRACTS) return { ok: false, error: "IRONBEAM_MOVE_STOP_INPUT_INVALID" };
+      const r = await call("PUT", `/order/${acct()}/update/${encodeURIComponent(orderId)}`, { orderId: String(orderId), quantity: q, stopPrice: sp });
+      if (!r.ok) return r;
+      const back = await this.getOrders("ANY");
+      if (!back.ok) return { ok: false, error: "IRONBEAM_MOVE_STOP_READBACK_FAILED" };
+      const found = flattenOrders(back.orders).find((o) => String(o?.orderId) === String(orderId));
+      const confirmed = found && num(found.stopPrice) === sp && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
+      return confirmed ? { ok: true, orderId, stopPrice: sp } : { ok: false, error: "IRONBEAM_MOVE_STOP_NOT_CONFIRMED", observed: found ? { status: found.status ?? null, stopPrice: num(found.stopPrice) } : null };
+    },
+
+    async cancelOrder(orderId) {
+      if (!orderId) return { ok: false, error: "IRONBEAM_ORDER_ID_MISSING" };
+      return call("DELETE", `/order/${acct()}/cancel/${encodeURIComponent(orderId)}`, undefined, { riskReducing: true });
+    },
+
+    async getPositions() {
+      const r = await call("GET", `/account/${acct()}/positions`, undefined, { riskReducing: true });
+      if (!r.ok) return r;
+      return { ok: true, positions: Array.isArray(r.data?.positions) ? r.data.positions : [] };
+    },
+
+    async getFills() {
+      const r = await call("GET", `/account/${acct()}/fills`, undefined, { riskReducing: true });
+      if (!r.ok) return r;
+      return { ok: true, fills: Array.isArray(r.data?.fills) ? r.data.fills : Array.isArray(r.data) ? r.data : [] };
+    },
+  };
+}
+
+// MES trades in 0.25 steps; Ironbeam rejects other prices. LONG rounds down, SHORT rounds up:
+// targets end a hair closer (easier to fill) and the stop a hair looser (never stopped out
+// before PAPER would be). Same rule for every later stop move.
+export const MES_TICK = 0.25;
+export function toMesTick(price, direction) {
+  const p = num(price);
+  if (p === null) return null;
+  const ticks = p / MES_TICK;
+  const near = Math.round(ticks);
+  const t = Math.abs(ticks - near) < 1e-9 ? near : direction === "SHORT" ? Math.ceil(ticks) : Math.floor(ticks);
+  return Math.round(t * MES_TICK * 100) / 100;
+}
+
+// Strategy 1 entry: two 1-contract brackets (A -> P1, B -> P2), same stop.
+// If B fails after A was placed, returns partial so the caller can alert and protect.
+export async function placeStrategy1Brackets(client, { direction, contract, stop, p1, p2 }) {
+  const exchSym = mesExchSymFromContract(contract);
+  if (!exchSym) return { ok: false, error: "IRONBEAM_CONTRACT_UNMAPPED" };
+  const side = direction === "LONG" ? "BUY" : direction === "SHORT" ? "SELL" : null;
+  if (!side) return { ok: false, error: "IRONBEAM_DIRECTION_INVALID" };
+  stop = toMesTick(stop, direction); p1 = toMesTick(p1, direction); p2 = toMesTick(p2, direction);
+  if (stop === null || p1 === null || p2 === null) return { ok: false, error: "IRONBEAM_PRICE_MISSING" };
+  const a = await client.placeMarketBracket({ exchSym, side, quantity: 1, stopLoss: stop, takeProfit: p1 });
+  if (!a.ok) return { ok: false, error: a.error, stage: "BRACKET_A", unclear: Boolean(a.unclear), exchSym, a };
+  const b = await client.placeMarketBracket({ exchSym, side, quantity: 1, stopLoss: stop, takeProfit: p2 });
+  if (!b.ok) return { ok: false, error: b.error, stage: "BRACKET_B", partial: true, unclear: Boolean(b.unclear), exchSym, a, b };
+  return { ok: true, exchSym, side, a, b };
+}
+
+// Orders as one flat list: top-level orders plus their nested childOrders.
+export function flattenOrders(orders) {
+  const list = Array.isArray(orders) ? orders : [];
+  // Children inherit the parent's symbol and id when Ironbeam leaves them out.
+  return list.flatMap((o) => [o, ...(Array.isArray(o?.childOrders) ? o.childOrders : []).map((c) => ({
+    ...c,
+    exchSym: c?.exchSym ?? o?.exchSym,
+    parentOrderId: c?.parentOrderId ?? o?.orderId,
+  }))]);
+}
+
+// Find the working STOP child of a bracket parent.
+export function findBracketStopChild(orders, parentOrderId) {
+  const list = Array.isArray(orders) ? orders : [];
+  const fromChildren = list
+    .filter((o) => String(o?.orderId) === String(parentOrderId))
+    .flatMap((o) => (Array.isArray(o?.childOrders) ? o.childOrders : []));
+  const all = [...fromChildren, ...list.filter((o) => String(o?.parentOrderId) === String(parentOrderId))];
+  return all.find((o) => String(o?.orderType) === ORDER_TYPE.STOP || String(o?.orderType).toUpperCase() === "STOP") || null;
+}

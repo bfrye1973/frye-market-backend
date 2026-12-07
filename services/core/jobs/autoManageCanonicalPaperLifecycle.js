@@ -31,6 +31,7 @@ import {
   preTarget1Stop,
   lockedStopLabels,
 } from "../logic/engine9/profitLock.js";
+import { syncIronbeamMirrors, runIronbeamKillSwitch } from "../logic/trading/ironbeam/ironbeamMirror.js";
 import { maybeAlertProfitLockMove } from "../logic/engine9/profitLockMoveAlert.js";
 import {
   halfwayBreakevenArmedAfterMs,
@@ -1482,6 +1483,18 @@ async function manageTrade({
   };
 }
 
+// Ironbeam kill switch (#629) runs first, before any skip/fail can exit this job.
+// Does nothing unless IRONBEAM_KILL_SWITCH=1.
+await runIronbeamKillSwitch().catch(() => null);
+
+// Ironbeam calls never hold up the engine pipeline for long (Sentinel #630 item 8).
+function boundedIronbeamSync(args) {
+  return Promise.race([
+    syncIronbeamMirrors(args).catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve([{ status: "IRONBEAM_SYNC_TIME_LIMIT" }]), 45_000).unref()),
+  ]);
+}
+
 const {
   adminSecret,
 } = validateEnvironment();
@@ -1545,6 +1558,9 @@ const openTrades =
     : [];
 
 if (openTrades.length === 0) {
+  // Ironbeam mirror (#629): still reconcile / kill-switch when PAPER is flat.
+  // Does nothing unless an Ironbeam account switch is on.
+  await boundedIronbeamSync({ paperStops: {} });
   skip(
     "NO_OPEN_STRATEGY1_PAPER_TRADES"
   );
@@ -1578,6 +1594,25 @@ for (const [index, result] of results.entries()) {
   });
 }
 
+// Ironbeam mirror (#629): the real/demo stops follow this cycle's PAPER stop, only tighter.
+const ironbeamPaperStops = {};
+for (const [index, result] of results.entries()) {
+  const key = openTrades[index]?.entry?.idempotencyKey;
+  // Tightest of this bar's PAPER stop and the profit-lock stop PAPER uses on the next bar,
+  // so the real stop never runs one bar behind (same level as the owner's MOVE STOP text).
+  const stops = [num(result?.effectiveStop), num(result?.nextProfitLockStop)].filter((v) => v !== null);
+  const dir = upper(openTrades[index]?.direction ?? openTrades[index]?.identity?.direction);
+  const tightest = stops.length === 0 ? null : dir === "SHORT" ? Math.min(...stops) : Math.max(...stops);
+  if (key && tightest !== null) {
+    ironbeamPaperStops[key] = {
+      stop: tightest,
+      paperStatus: num(result?.remainingQty) === 0 ? "CLOSED" : "OPEN",
+    };
+  }
+}
+const ironbeam =
+  await boundedIronbeamSync({ paperStops: ironbeamPaperStops });
+
 const hasError =
   results.some(
     (result) =>
@@ -1601,6 +1636,7 @@ console.log(
       openTradeCount:
         openTrades.length,
       results,
+      ironbeam,
       safety: {
         paperOnly: true,
         liveExecutionAllowed:

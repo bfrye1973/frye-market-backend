@@ -663,3 +663,17 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-07 — Engine 1 Learner (scheduled daily run)
 - First daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 5.3 pts over 3 scored visits (7268–7308 good at −1.5/−3.4; 7186–7226 fight +11 above mid 7206). Short 7279 → T1 7226 hit, T2 7206 missed by 3.5, +$920.
 - No auto lesson (no miss repeated 3+). Flag for Analyst/owner: lesson 7 says 7188.75–7230.00 final, zones file still 7186–7226.
+
+## 2026-12-05 (evening) — Engine 8 (Claude): Ironbeam REAL trading, steps 1–2 (#629, PR #630)
+- Owner decision: mirror every Strategy 1 PAPER trade at Ironbeam with 2 MES; run the Ironbeam DEMO account as realistic paper alongside; LIVE after demo passes; no daily loss limit. Schwab can't move futures stops via API; Ironbeam can.
+- Built: order client (auth, MARKET brackets, move stop with read-back, cancel, positions/fills, flatten) and mirror (entry after PAPER fill: two 1-contract brackets A→P1 / B→P2, same stop; stops follow the PAPER stop each lifecycle cycle, only tighter; reconciliation; kill switch). All off unless `IRONBEAM_DEMO_ORDERS_ENABLED=1` / live double switch.
+- CLAUDE.md guardrail amended for this one path (owner to approve in the PR).
+- Waiting on: Sentinel review; owner merge; owner turns on `IRONBEAM_DEMO_ORDERS_ENABLED=1` (demo creds already on backend-1); demo run on real PAPER signals; then live creds + live switches.
+- Not yet: recording Ironbeam fills in the Engine 10 Journal (REAL/DEMO) — next step.
+
+## 2026-12-07 — Engine 8 (Claude): Ironbeam mirror fixes after Sentinel FAIL (PR #630)
+- Live Ironbeam login works (Engine 18 check). Owner wants the Ironbeam DEMO (paper) account traded alongside PAPER first; demo key still needed from Ironbeam.
+- Fixed Sentinel @17a6bf8: kill switch closes SHORTs (side field first, was adding to them); kill switch runs first in the lifecycle job, on every account with credentials, even with the orders switch off; unclear entries (timeout/5xx) become ATTENTION and are managed, not "failed"; entry needs a flat Ironbeam account (no MES position/working order); entry and sync merge their file writes (no lost order IDs; sync leaves an in-flight entry alone 3 min); stop read-back searches nested child orders; stops found by symbol (covers missing IDs); only automatic canonical PAPER trades are mirrored (manual/test never); Ironbeam sync capped at 45 s; alert when a stop has nothing to follow; partial-move alert wording.
+- Not done (owner to decide/defer before LIVE): auto-place a protective stop when one is missing, cancel-and-replace on a failed move, admin-route kill switch, quantity vs expected check. Breakeven = PAPER entry price (slippage can make it a small loss).
+- Next: Sentinel re-review; owner merge; demo key in Render; read-only demo login; owner turns on IRONBEAM_DEMO_ORDERS_ENABLED=1.
+- Sentinel re-review @0fd1986: PASS WITH NITS. Then fixed: nested stop children inherit symbol/parent (A), kill switch cancels only MES orders (B), one entry at a time per account in-process (D), STOP MOVE FAILED alert once per level (E), kill-switch counts, unclear entry not closed for 10 min (G). Left: C (sync skipped while Engine 10 / bars are down; reconcile resumes next good cycle). Kill switch acts on LIVE as soon as LIVE credentials exist in Render.
