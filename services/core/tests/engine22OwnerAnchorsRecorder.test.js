@@ -255,7 +255,10 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
     "micro-w3-high-7428-25-red", "micro-w4-low-7380-50-red", "micro-w5-high-7437-red", "minute-w3-high-7437", "minute-w4-a-low-7315-50",
     "minute-w4-b-high-7433-50", "minute-w4-c-low-7278-75",
     // Owner point corrections 12/06 15:39 AZ.
-    "minute-w1-low-6899-1400", "minute-w2-low-6983-75", "micro-w1-low-6983-75", "minute-w3-high-7437-25", "micro-w5-high-7437-25"]); // no Sheet read given: every 12/01-12/06 change is proposed
+    "minute-w1-low-6899-1400", "minute-w2-low-6983-75", "micro-w1-low-6983-75", "minute-w3-high-7437-25", "micro-w5-high-7437-25",
+    // Owner degree shift 12/07 (15:32Z): Minute (i) / (ii) legs, Micro ⑤ 7438.25, Minor 1 / 2.
+    "minute-w1-low-6982-50", "minute-w1-high-7438-25", "minute-w2-a-low-7315-50", "minute-w2-b-high-7433-50", "micro-w5-high-7438-25",
+    "minor-w1-high-7314-25", "minor-w2-low-6983-75"]); // no Sheet read given: every 12/01-12/07 change is proposed
   assert.deepEqual(parsed.skipped, []);
   // Same point as an earlier row (date/time/price): a new status -> its own row, reported for review; the same status (both
   // SUPERSEDED after the 12/03 degree recount) -> review only, no duplicate row.
@@ -267,7 +270,10 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
      ["micro-w2-low-7223-50-recount", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"],
      // 12/06: the retired Submicro (1) points match earlier SUPERSEDED rows with the same status -> review only.
      ["submicro-w1-low-7318-recount", "WAVE_LABEL_DIFFERS", "SUPERSEDED", "SUPERSEDED", "REVIEW_ONLY_NO_ROW"],
-     ["submicro-w1-high-7432-recount", "WAVE_LABEL_DIFFERS", "SUPERSEDED", "SUPERSEDED", "REVIEW_ONLY_NO_ROW"]]);
+     ["submicro-w1-high-7432-recount", "WAVE_LABEL_DIFFERS", "SUPERSEDED", "SUPERSEDED", "REVIEW_ONLY_NO_ROW"],
+     // 12/07: Minute (ii) A / B sit on the same points as the retired (iv) A / B (planned SUPERSEDED above): new status -> own row.
+     ["minute-w2-a-low-7315-50", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"],
+     ["minute-w2-b-high-7433-50", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"]]);
   out = "";
   assert.equal(runCli(["--file", writeTmp("bad.json", "{")], {log: s => { out += s; }}), 1);
   assert.deepEqual(JSON.parse(out), {ok: false, anchorSource: ANCHOR_SOURCE_FALLBACK, errors: ["FILE_UNREADABLE_OR_NOT_JSON"], rows: []});

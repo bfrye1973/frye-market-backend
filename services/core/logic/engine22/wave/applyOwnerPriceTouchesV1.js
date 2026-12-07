@@ -393,6 +393,18 @@ const W5_STAGE_NAME="W5_UP_DEVELOPING";
 const W5_END_ZONE_STAGE_NAME="W5_UP_END_ZONE";
 // Owner recount 2026-12-06 (from 21:01Z): the Submicro card = the C targets of the Minute (iv) C leg (support, B - A x ratio).
 const PARENT_C_STAGE_NAME="PARENT_W4_C_TARGETS";
+// Owner degree shift 2026-12-07 (from 15:32Z): the Submicro card = every C fib of the Minute (ii) C leg (same ladder rules).
+const PARENT_W2_C_STAGE_NAME="PARENT_W2_C_TARGETS";
+const PARENT_C_STAGES=new Set([PARENT_C_STAGE_NAME,PARENT_W2_C_STAGE_NAME]);
+// Display tags on the Minute (ii) C ladder after the touches: TOUCHED = "passed", the highest untouched level = "next".
+function parentW2CNextTags(card){
+  return()=>{
+    if(!Array.isArray(card.levels))return;
+    const next=[...card.levels].filter(l=>l?.status!=="TOUCHED").sort((x,y)=>y.price-x.price)[0]??null;
+    card.levels=card.levels.map(l=>{const {passed,next:_n,displayTag,...rest}=l;
+      return l.status==="TOUCHED"?{...rest,passed:true,displayTag:"passed"}:l===next?{...rest,next:true,displayTag:"next"}:rest;});
+  };
+}
 const parentCAnchors=w=>w?{degree:w.degree,stage:w.stage??null,a:w.abc?.a?.end??null,b:w.parentLegs?.bHigh?.price??null,bDateAz:w.parentLegs?.bHigh?.dateAz??null,
   bTimeAz:w.parentLegs?.bHigh?.timeAz??null,c:w.parentLegs?.cLow?.price??null}:null;
 // Minute (iv) C wave end (Engine 3 Lead 12/06 16:09 AZ): the first closed 10m bar from the first-touch bar on that closes
@@ -470,18 +482,20 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         const w5Card=nov29[degree],oldW5Card=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
         // Owner recount 12/06 (from 21:01Z): C targets of the Minute (iv) C leg = support, completed 10m LOW <= level from the
         // B-high bar on; levels at or above the owner C low are TOUCHED by OWNER_C_LOW. Nothing else runs on this card.
-        if(w5Card?.stage===PARENT_C_STAGE_NAME){
-          const old=oldW5Card?.stage===PARENT_C_STAGE_NAME?oldW5Card:null;
+        if(PARENT_C_STAGES.has(w5Card?.stage)){
+          const old=oldW5Card?.stage===w5Card.stage?oldW5Card:null;
           const lv=a8Ladder({name:degree+"ParentC",model:w5Card,anchors:parentCAnchors(w5Card),side:"SUPPORT",closedOnly:true,
             startMs:parentCStartMs(w5Card),oldModel:old,oldAnchors:parentCAnchors(old),disk,updates,currentPrice,
             previousPrice:previousWavelength?.currentPrice,bars10m,now});
           if(lv)assign.push([w5Card,lv]);
           // From 23:09Z: the (iv) C wave-end state (CANDIDATE -> CONFIRMED / KILLED) on closed 10m bars, stored once seen.
           if(w5Card.waveEnd?.scope==="MINUTE_W4_C")assignScenario.push(parentCWaveEndState({degree,card:w5Card,disk,updates,bars10m,now}));
+          // From 15:32Z (Minute (ii) C): no wave-end state machine (C waveEnd DEVELOPING); passed / next tags only.
+          if(w5Card.stage===PARENT_W2_C_STAGE_NAME)assignScenario.push(parentW2CNextTags(w5Card));
           continue;
         }
         // Micro ①-⑤ complete (12/06): no levels, no ladder.
-        if(w5Card?.stage==="W5_COMPLETE_PARENT_W3_END")continue;
+        if(w5Card?.stage==="W5_COMPLETE_PARENT_W3_END"||w5Card?.stage==="W5_COMPLETE_PARENT_W1_END")continue;
         // Owner degree recount 12/03 (from 22:44Z): a W5 end-zone card (owner W4 low as a point only). Its levels are
         // resistance from the W4-low bar on (closed 10m HIGH >= level), and the cap is watched; nothing else runs on it.
         if(w5Card?.stage===W5_END_ZONE_STAGE_NAME){

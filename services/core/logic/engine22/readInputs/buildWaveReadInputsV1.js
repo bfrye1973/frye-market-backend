@@ -302,6 +302,9 @@ const recountBlock = model => {
     ...(model.w1TopLimit ? { w1TopLimit: { price: num(model.w1TopLimit.price), status: model.w1TopLimit.status ?? null, passedBy: num(model.w1TopLimit.passedBy), label: model.w1TopLimit.label ?? null } } : {}),
     ...(Array.isArray(model.belowFloorLevels) ? { belowFloorLevels: model.belowFloorLevels.map(lvl) } : {}),
     ...(model.bearCase ? { bearCase: { label: model.bearCase.label ?? null, levels: arr(model.bearCase.levels).map(l => ({ price: num(l?.price), label: l?.label ?? null })) } } : {}),
+    // Owner degree shift 12/07 (from 15:32Z): the Minute (ii) C low so far (owner point, not a wave end) and the Minor label status.
+    ...(model.abc?.c?.lowSoFar !== undefined ? { cLowSoFar: { price: num(model.abc.c.lowSoFar), dateAz: model.abc.c.lowSoFarDateAz ?? null, timeAz: model.abc.c.lowSoFarTimeAz ?? null, waveEnd: false } } : {}),
+    ...(model.labelStatus ? { labelStatus: model.labelStatus } : {}),
     ...(model.ownerCardChoice ? { ownerCardChoice: { decidedAz: model.ownerCardChoice.decidedAz ?? null, label: model.ownerCardChoice.label ?? null } } : {}),
     ...(model.overlap?.flag ? { overlapFlag: model.overlap.flag, overlapOwnerAccepted: model.overlap.ownerAccepted === true } : {}),
     ...(model.ruleNote !== undefined ? { ruleNote: model.ruleNote ?? null } : {}),
