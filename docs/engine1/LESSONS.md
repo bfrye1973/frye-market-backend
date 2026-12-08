@@ -38,3 +38,5 @@ Current owner zones (Dec 5 2026, PR #615) are the trained levels above; the pre-
 ## Auto lessons (Learner)
 
 Added automatically by the Learner when a miss repeats 3+ times (ENGINE1.md rule 14). Marked [AUTO, pending owner review] until Brian reviews them (daily or weekly); he keeps, rewords or removes each one. The Analyst applies them right away, but owner lessons above win any conflict.
+
+Lesson A1 [AUTO 2026-12-08, pending owner review] — Zone 7186–7226 (mid 7206): price has never defended the midline; on every visit it held in the upper half with lows stopping 7209.5–7212.75. Treat the midline as UNCERTAIN (rule 4) and raise a rule-3 nudge suggestion for the owner; first reconcile the file with lesson 7's owner final 7188.75–7230.00 (mid 7209.375), which sits closer. Do not move it without the owner (rules 3 and 11). (evidence: Dec 7 fight 7217.0 err +11.0; Dec 8 overnight 7221.1 err +15.1; Dec 8 RTH 7222.0 err +16.0)

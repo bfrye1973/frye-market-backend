@@ -782,3 +782,7 @@ Newest at the bottom. One short entry per work session.
 - `.claude/agents/engine3-zone-lab.md`: short "daily learner run" section (grade the day → note → proposals → docs-only PR + summary to Brian). No rules or numbers in the prompt.
 - Learning tab: `learningRegistry.js` Zone Lab entry now reads the log + counts open proposals (was "NOT LEARNING YET"). Tests 15/15.
 - Rulebook §7 updated. Waits on owner: merge; OK to create the daily scheduled run after the close; whether Zone Lab may merge its own docs-only log PRs.
+
+## 2026-12-08 — Engine 1 Learner (scheduled daily run)
+- Daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 16.7 pts over 5 visits today (running 12.5 over 8). 7186–7226 held twice in its upper half (+15 / +16); 7268–7308 turned price at its bottom edge three times (−16 to −18). No trades today.
+- Auto lesson A1 added (7186–7226 midline never defended, 3 visits) — pending owner review. Lesson 7 vs zones-file mismatch still open.
