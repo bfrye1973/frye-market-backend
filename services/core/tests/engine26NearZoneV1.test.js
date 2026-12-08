@@ -22,6 +22,11 @@ import {
 } from "../logic/engine26/engine26NearZoneV1.js";
 import { ENGINE3_SHADOW_CONFIG } from "../logic/engine3/v6/engine3ShadowConfig.js";
 import {
+  ZONE_BUFFER_MIN_POINTS,
+  ZONE_BUFFER_PCT_OF_WIDTH,
+  zoneBufferPoints,
+} from "../logic/engine3/v7/zoneBuffer.js";
+import {
   SNAPSHOT_TIME,
   barsFromCloses,
   scenarios,
@@ -36,6 +41,24 @@ const MEMORY = "/tmp/engine26-near-zone-v1-test-nonexistent/memory.json";
 
 const LOWER = { lo: 7000, hi: 7053.25, zoneId: "LOWER" };
 const UPPER = { lo: 7095, hi: 7120, zoneId: "UPPER" };
+
+// §8 buffer, derived from the shared constant (never typed): max(pct x width, min pts).
+const TICK = 0.25;
+const round2 = (v) => Math.round(v * 100) / 100;
+const bandOf = (z) => zoneBufferPoints(z.hi - z.lo);
+const ticksIn = (z) => Math.floor(bandOf(z) / TICK + 1e-9) * TICK;
+// LONG (approach ABOVE): last tick price inside the band, and one tick beyond.
+const longBandEdge = (z) => z.hi + ticksIn(z);
+const longBeyond = (z) => longBandEdge(z) + TICK;
+// SHORT (approach BELOW): last tick price inside the band, and one tick beyond.
+const shortBandEdge = (z) => z.lo - ticksIn(z);
+const shortBeyond = (z) => shortBandEdge(z) - TICK;
+// Came up through LOWER: the fixture closes plus one earlier close clearly
+// below LOWER's approach band, so the approach reads BELOW for any buffer size.
+const RISING_THROUGH_LOWER_CLEAR = [
+  Math.floor((LOWER.lo - bandOf(LOWER) - 10) / TICK) * TICK,
+  ...RISING_THROUGH_LOWER,
+];
 
 const sha = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -74,14 +97,17 @@ test("flag parsing: default OFF, explicit on values only", () => {
   }
 });
 
-test("band pct is the single owner-locked 15% constant", () => {
-  assert.equal(ENGINE26_NEAR_ZONE_PCT_OF_WIDTH, 0.15);
+test("band pct is the single owner-locked §8 buffer constant", () => {
+  assert.equal(ENGINE26_NEAR_ZONE_PCT_OF_WIDTH, ZONE_BUFFER_PCT_OF_WIDTH);
   assert.equal(
     ENGINE26_NEAR_ZONE_PCT_OF_WIDTH,
     ENGINE3_SHADOW_CONFIG.zone.approachTolerancePctOfWidth
   );
   const g = nearZoneGeometry(LOWER);
-  assert.equal(g.bandPoints, 7.99); // 0.15 x 53.25 = 7.9875
+  assert.equal(g.bandPoints, round2(Math.max(ZONE_BUFFER_PCT_OF_WIDTH * 53.25, ZONE_BUFFER_MIN_POINTS)));
+  // Thin zone: the 2-pt minimum wins.
+  const thinWidth = ZONE_BUFFER_MIN_POINTS / ZONE_BUFFER_PCT_OF_WIDTH / 2;
+  assert.equal(nearZoneGeometry({ lo: 7000, hi: 7000 + thinWidth }).bandPoints, ZONE_BUFFER_MIN_POINTS);
 });
 
 test("flag OFF: output byte-identical to main for every synthetic scenario", () => {
@@ -102,11 +128,12 @@ test("LONG band edge: zoneHigh + band inclusive, one tick beyond is out", () => 
   const bars = barsFromCloses(DESCENDING_ONTO_LOWER);
   const at = (price) =>
     resolveEngine26NearZone({ zones: [LOWER, UPPER], currentPrice: price, bars10m: bars, snapshotTime: SNAPSHOT_TIME });
-  // band 7.9875: 7061.00 is in (7.75), 7061.25 is out (8.00).
-  assert.equal(at(7061).contact?.zoneId, "LOWER");
-  assert.equal(at(7061).contact?.direction, "LONG");
-  assert.equal(at(7061).contact?.distanceToEdgePoints, 7.75);
-  assert.equal(at(7061.25).contact, null);
+  // Last tick inside the §8 band is in; one tick beyond is out.
+  const edge = longBandEdge(LOWER);
+  assert.equal(at(edge).contact?.zoneId, "LOWER");
+  assert.equal(at(edge).contact?.direction, "LONG");
+  assert.equal(at(edge).contact?.distanceToEdgePoints, round2(edge - LOWER.hi));
+  assert.equal(at(longBeyond(LOWER)).contact, null);
   assert.equal(at(7053.5).contact?.distanceToEdgePoints, 0.25);
 });
 
@@ -114,19 +141,21 @@ test("SHORT band edge: zoneLow - band inclusive, beyond is out", () => {
   const bars = barsFromCloses(RISING_ONTO_UPPER);
   const at = (price) =>
     resolveEngine26NearZone({ zones: [LOWER, UPPER], currentPrice: price, bars10m: bars, snapshotTime: SNAPSHOT_TIME });
-  // band 3.75 exactly: 7091.25 in, 7091.00 out.
-  assert.equal(at(7091.25).contact?.zoneId, "UPPER");
-  assert.equal(at(7091.25).contact?.direction, "SHORT");
-  assert.equal(at(7091.25).contact?.bandPoints, 3.75);
-  assert.equal(at(7091).contact, null);
+  // Last tick inside the §8 band is in; one tick beyond is out.
+  const edge = shortBandEdge(UPPER);
+  assert.equal(at(edge).contact?.zoneId, "UPPER");
+  assert.equal(at(edge).contact?.direction, "SHORT");
+  assert.equal(at(edge).contact?.bandPoints, round2(bandOf(UPPER)));
+  assert.equal(at(shortBeyond(UPPER)).contact, null);
 });
 
 test("far side is never widened; approach unknown applies no band", () => {
   // Came up from below through the lower zone: above it is the far side.
   const far = resolveEngine26NearZone({
     zones: [LOWER, UPPER], currentPrice: 7058,
-    bars10m: barsFromCloses(RISING_THROUGH_LOWER), snapshotTime: SNAPSHOT_TIME,
+    bars10m: barsFromCloses(RISING_THROUGH_LOWER_CLEAR), snapshotTime: SNAPSHOT_TIME,
   });
+  assert.ok(7058 - LOWER.hi <= bandOf(LOWER)); // inside the band distance, but far side
   assert.equal(far.contact, null);
   assert.ok(far.reasonCodes.includes("ENGINE26_NEAR_ZONE_V1_FAR_SIDE_NO_BAND"));
 
@@ -156,9 +185,10 @@ test("price inside a zone is left to the existing inside-contact rule", () => {
 test("no forming candle: the forming bar and bars closing after the snapshot are ignored", () => {
   // Completed closes came up through the zone (far side). A forming bar
   // closing far above would make the approach look ABOVE if it were read.
-  const bars = barsFromCloses(RISING_THROUGH_LOWER, { formingClose: 7080 });
+  const formingClose = longBeyond(LOWER) + 10; // beyond LOWER's band
+  const bars = barsFromCloses(RISING_THROUGH_LOWER_CLEAR, { formingClose });
   const completed = completedBars10mAsOf(bars, SNAPSHOT_TIME);
-  assert.equal(completed.length, RISING_THROUGH_LOWER.length);
+  assert.equal(completed.length, RISING_THROUGH_LOWER_CLEAR.length);
   assert.equal(completed.at(-1).close, 7058);
   assert.equal(resolveApproachSide(nearZoneGeometry(LOWER), completed), "BELOW");
   const r = resolveEngine26NearZone({ zones: [LOWER], currentPrice: 7058, bars10m: bars, snapshotTime: SNAPSHOT_TIME });
@@ -167,10 +197,10 @@ test("no forming candle: the forming bar and bars closing after the snapshot are
   // A bar flagged completed:true but closing after the snapshot is not used.
   const lateBar = { ...bars.at(-1), completed: true };
   const withLate = [...bars.slice(0, -1), lateBar];
-  assert.equal(completedBars10mAsOf(withLate, SNAPSHOT_TIME).length, RISING_THROUGH_LOWER.length);
+  assert.equal(completedBars10mAsOf(withLate, SNAPSHOT_TIME).length, RISING_THROUGH_LOWER_CLEAR.length);
 
   // Same input with an extra future bar: identical result.
-  const future = [...bars, { time: bars.at(-1).time + 600, open: 7080, high: 7090, low: 7079, close: 7090, completed: true }];
+  const future = [...bars, { time: bars.at(-1).time + 600, open: formingClose, high: formingClose + 10, low: formingClose - 1, close: formingClose + 10, completed: true }];
   assert.deepEqual(
     resolveEngine26NearZone({ zones: [LOWER], currentPrice: 7058, bars10m: future, snapshotTime: SNAPSHOT_TIME }).contact,
     null
@@ -230,7 +260,7 @@ test("Dec 1-2 shape: previous SHORT child at the upper zone, price in the lower 
   assert.equal(c.directionBias, "LONG");
   assert.equal(c.directionSource, "ENGINE26_NEAR_ZONE_V1_APPROACH");
   assert.equal(c.nearZone, true);
-  assert.equal(c.bandPoints, 7.99);
+  assert.equal(c.bandPoints, round2(bandOf(LOWER)));
   assert.equal(c.distanceToEdgePoints, 5.25);
   assert.equal(c.nearZoneV1.zoneChanged, true);
   assert.equal(c.nearZoneV1.previousZoneId, off.engine26LocationCandidate.zoneId);
@@ -239,7 +269,7 @@ test("Dec 1-2 shape: previous SHORT child at the upper zone, price in the lower 
   assert.equal(h.status, "ACTIVE_DIRECTIONAL_EVALUATION");
   assert.equal(h.authorizeEngine3Evaluation, true);
   assert.equal(h.nearZone, true);
-  assert.equal(h.bandPoints, 7.99);
+  assert.equal(h.bandPoints, round2(bandOf(LOWER)));
   assert.equal(h.distanceToEdgePoints, 5.25);
   // Stops/targets keep the real zone lines (no band in the boundaries).
   assert.equal(c.locationInvalidationBoundary, 6999.75);
@@ -257,14 +287,17 @@ test("SHORT approach below a zone wakes with SHORT handoff", () => {
 });
 
 test("outside the band, far side, and open trade: no near-zone wake-up", () => {
-  const outside = run("just-outside-band", true).engine26LocationCandidate;
+  // One tick beyond LOWER's §8 band (approach ABOVE).
+  const beyond = { currentPrice: longBeyond(LOWER) };
+  const outside = run("just-outside-band", true, beyond).engine26LocationCandidate;
   assert.equal(outside.nearZone, false);
   assert.notEqual(outside.status, "INSIDE_LOCATION");
-  assert.equal(outside.distanceToEdgePoints, 8.25);
+  assert.equal(outside.distanceToEdgePoints, round2(longBeyond(LOWER) - LOWER.hi));
 
-  const far = run("far-side-above-lower", true).engine26LocationCandidate;
+  const farBars = { bars10m: barsFromCloses(RISING_THROUGH_LOWER_CLEAR) };
+  const far = run("far-side-above-lower", true, farBars).engine26LocationCandidate;
   assert.equal(far.nearZone, false);
-  assert.equal(far.status, run("far-side-above-lower", false).engine26LocationCandidate.status);
+  assert.equal(far.status, run("far-side-above-lower", false, farBars).engine26LocationCandidate.status);
 
   const open = run("open-trade-on-previous-short", true).engine26LocationCandidate;
   assert.equal(open.entryZoneLow, 7095); // open trade's child is kept
