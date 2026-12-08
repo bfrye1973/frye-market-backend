@@ -86,9 +86,11 @@ export function namedReads(s, zone, wave, config = ENGINE4_V8_CONFIG) {
 }
 
 function step(s, r, config) {
-  const qual = r.qualifies ? r.side : null;
+  // §10.7 (research flag): a light dip into the defended midline that holds = the defenders' bar 1 (never alone a GO).
+  const qual = r.qualifies ? r.side : config.lightDipCounts && r.lightDipHeld ? r.lightDipHeld : null;
   s.recent = [...s.recent, qual].slice(-config.twoSidedWindowBars);
   const log = (event) => { s.history = [...s.history, { event, atBarCloseMs: r.closeTimeMs, side: s.side }].slice(-20); };
+  if (config.twoSidedMode === "ALTERNATING") return stepAlternating(s, r, qual, config, log);
   if (s.state === "TWO_SIDED" && !(s.recent.includes("BUYERS") && s.recent.includes("SELLERS"))) {
     Object.assign(s, { state: "WATCHING" }); log("TWO_SIDED_ENDED"); // both sides no longer inside the window
   }
@@ -127,6 +129,32 @@ function step(s, r, config) {
     s.fade = quiet ? s.fade + 1 : 0;
     if (s.fade >= config.fadeBars) { Object.assign(s, { state: "FADED", side: null }); log("FADED"); }
   }
+}
+
+/**
+ * Owner (Dec 3/6): two adjacent qualifying bars on the same side after the other side's last bar = CONFIRMED;
+ * no waiting for old bars to leave a window. TWO_SIDED only when the sides alternate bar by bar (B,S,B / S,B,S),
+ * and even then the newest bar stays bar 1 of its side, so the next same-side bar confirms.
+ */
+function stepAlternating(s, r, qual, config, log) {
+  const adjacent = (a) => a && r.startMs === a.startMs + FIVE;
+  const rq = s.recent;
+  const alternating = rq.length >= 3 && rq.every(Boolean) && rq.at(-1) !== rq.at(-2) && rq.at(-2) !== rq.at(-3);
+  const dev = (state) => { Object.assign(s, { state, side: qual, bar1: brief(r), bar2: null, paused: 0, confirmedAtBarCloseMs: null }); log(state); };
+  if (s.state === "CONFIRMED") {
+    if (qual && qual !== s.side) { log("CONFIRMED_ENDED_OPPOSITE"); dev(alternating ? "TWO_SIDED" : "DEVELOPING"); return; }
+    const quiet = config.volumeRule === "TOD_PRIMARY" ? (r.relVol ?? Infinity) < config.fadeRelVol
+      : (r.relVol20 ?? Infinity) < config.fadeRelVol && (r.relVolTod ?? Infinity) < config.fadeRelVol;
+    s.fade = quiet ? s.fade + 1 : 0;
+    if (s.fade >= config.fadeBars) { Object.assign(s, { state: "FADED", side: null }); log("FADED"); }
+    return;
+  }
+  if ((s.state === "DEVELOPING" || s.state === "TWO_SIDED") && s.side && qual === s.side && adjacent(s.bar1)) {
+    Object.assign(s, { state: "CONFIRMED", bar2: brief(r), fade: 0, confirmedAtBarCloseMs: r.closeTimeMs }); log("CONFIRMED");
+    return;
+  }
+  if (qual) { dev(alternating ? "TWO_SIDED" : "DEVELOPING"); return; }
+  if (s.state === "DEVELOPING" || s.state === "TWO_SIDED") { Object.assign(s, { state: "WATCHING", side: null, bar1: null, paused: 0 }); log("DEVELOPING_ENDED"); }
 }
 
 function viewOf(s, reads, config, named = {}, wave = null) {
