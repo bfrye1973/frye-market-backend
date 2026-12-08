@@ -67,7 +67,7 @@ export function createLiveHttpHandler({getSnapshot,getHealth=()=>null,getWatched
   const path=(req.url||'').split('?')[0];
   if(path!==LIVE_ENDPOINT_PATH&&path!==WATCHED_LEVELS_PATH)return false;
   const origin=req.headers?.origin;const cors=origin&&allowed.includes(origin)
-   ?{'access-control-allow-origin':origin,vary:'Origin','access-control-allow-methods':'GET, POST','access-control-allow-headers':'authorization, content-type','access-control-max-age':'600'}:{};
+   ?{'access-control-allow-origin':origin,vary:'Origin','access-control-allow-methods':'GET, POST','access-control-allow-headers':'authorization, content-type, x-engine18-owner-key','access-control-max-age':'600'}:{};
   if(env.ENGINE18_LIVE_ENDPOINT_ENABLED!=='YES'){res.writeHead(404);res.end();return true}
   if(req.method==='OPTIONS'){res.writeHead(cors['access-control-allow-origin']?204:403,cors);res.end();return true}
   if(path===WATCHED_LEVELS_PATH){
