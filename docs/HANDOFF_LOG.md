@@ -757,3 +757,22 @@ Newest at the bottom. One short entry per work session.
 - Not edited (other owners): Engine 26 tests `engine26NearZoneV1.test.js` (7), `engine26ALocationV3.test.js` (1) and Engine 28 `engine28DailyTradeReview.test.js` (2) still expect 15% and fail until their owners update them.
 - Update 10:06 AZ: owner OK'd (this task only) editing those three TEST files; they now derive the band from `ZONE_BUFFER_PCT_OF_WIDTH` / `zoneBufferPoints` (no typed 15%/20%), same intents (inclusive edge vs one tick beyond, far side, approach unknown, no forming candle, Dec 1-2 shape). No engine logic changed. Note: Engine 28 `zoneCheck` uses pct x width without the 2-pt minimum (pre-existing; for its owner).
 - Waits on: Sentinel, owner merge.
+
+## 2026-12-08 — Engine 22 Wave Reader: owner invalidation 7190.00 (owner 08:41 AZ)
+- Owner: "lets make the invalidation zone 7190 not 7209". Branch `engine22-owner-invalidation-7190-20261208`, rebased on main after #672 merged (cc6bf04); PR #690 open, not merged.
+- From 15:41Z (owner time; earlier views unchanged): owner anchor `minute.w2.invalidation` 7190.00 overrides the 7209.50 line on both cards (Minute mustHold, Submicro hardLimit / killRule / kill; same fields the count gate reads). 7209.50 kept as the C low (rule-based). 10m close < 7190 = Minute (ii) C not done / count wrong, owner to recount (gate KILLED); wick = flag only; 7190-7209.50 = C extending (running C low, "Submicro count restarts from the new C low (owner to confirm)", (iii) targets provisional from 7209.50). The #672 60 s close-finalisation rule applies to the 7190 line. Minute kill 6982.50 unchanged. Engine 6 byte-identical.
+- Frontend: small label PR so the cards say OWNER INVALIDATION instead of HARD LIMIT / Submicro 1 broken.
+- Waits on owner: merge; confirm the Submicro count restart point if C extends below 7209.50.
+- Sentinel #690 CHANGES NEEDED @44663d3 fixed: (B1) C extending voids the Submicro 1 / 2 count (`countVoid`, status SUBMICRO_COUNT_VOID_C_EXTENDING, headline "SUBMICRO COUNT VOID — MINUTE (ii) C EXTENDING ...", retrace kept in `voidedLevels`, no Submicro 3 targets); `readSubmicroCard` cancels the expectation on `countVoid` (ENGINE22_SUBMICRO_COUNT_VOID; transitionState is owned by the A11 engine, so not reused). (B3) 7190 line watched from 15:41Z on both cards. (B4) count gate alert episode carried when the kill bars (degree + bar close) are the same and only the line changed. (B6) Minute headline / waveEnd "(ii) C EXTENDING — C low so far X (was 7209.50)". (B2/B7) WAVE_RULES P10 / P9 wording. (B5) price never closed below 7209.50 between 13:12Z and 15:41Z (lows ~7235), nothing lost.
+
+## 2026-12-08 — Engine 3 Lead: Engine 3 rulebook rewrite (step 1 of the long-run rebuild)
+- Owner (Dec 8 09:55–09:56 AZ): rebuild Engine 3's bots for the long run under the bot standard; step 1 = one rulebook.
+- `docs/engines/ENGINE3.md` rewritten as the single Engine 3 rulebook: job, read order, principles P1–P13 (general, not per-case), grades, where numbers live, switch table (live values as last set), team + learners-propose, how Engine 3 is changed, short code map.
+- Old content moved unchanged to `docs/engines/ENGINE3_HISTORY.md` (passover, v5 audit, R1–R6 log, cases).
+- P13 (base after a fast move) recorded as an OPEN owner proposal, not a rule.
+- Next: step 2 (cut the Engine 3 agent instructions to "read the rulebook, read the published data, report"), step 3 (Zone Lab as the daily Engine 3 learner + Learning-tab entry). New Engine 3 fixes wait until then. Waits on owner: merge of this docs PR.
+
+## 2026-12-08 — Engine 3 Lead: Engine 3 bot instructions cut to the standard (long-run rebuild step 2)
+- Owner "do step 2" (10:02 AZ). `.claude/agents/engine3-builder.md`, `engine3-zone-lab.md`, `engine3-zone-reader.md` rewritten: read CLAUDE.md + bot standard + the Engine 3 rulebook (`docs/engines/ENGINE3.md`), read the published data, look at the chart, report.
+- Removed from the prompts: the copied read-order block (Dec 3; now rulebook §2), typed numbers (15% buffer, "four rejected wicks"), and the stale "intact / swept / broken" zone state (owner removed zone-broken Dec 2). Learners propose principle changes; never patch.
+- Next: step 3 — Zone Lab as the daily Engine 3 learner + Learning-tab entry. Waits on owner: merge.
