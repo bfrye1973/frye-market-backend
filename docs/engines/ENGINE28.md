@@ -67,3 +67,11 @@ Every trade → Coach records what each engine saw, the plan, entry, exits, best
 
 ## Pipeline order (one engine per question)
 22 → 26A → 27 (setup) → 3 → 4 → 6 → 26B → 27 (readiness) → 7 → 9 → 8 → 10 → Replay. Engine 27 is one engine with stages A–E.
+
+## Engine 6 count gate — Rule C1 (#668, PR #673; Engine 22 side #672)
+Rule: `docs/engine22/WAVE_RULES.md` §6a (owned by Engine 22). Engine 6 side, owned here as in #645:
+- Code: `services/core/logic/engine6/countUncertainGate.js`. Switch `ENGINE6_COUNT_GATE_ENABLED`, default OFF (same object back, byte-identical).
+- Reads `engine22WaveStrategy.countGate.status` (one constant, `ENGINE22_COUNT_GATE_STATUS_PATH`). Only an exact `OK` passes. `KILLED` (whatever its age), `UNKNOWN`, missing, unrecognised or stale = no new LONG / SHORT / scale-in, reason `COUNT_UNCERTAIN`. Never creates permission; open trades untouched.
+- Freshness: age of Engine 22's newest closed 10m bar (`lastClosed10mBarCloseUtc`, else `publishedAtUtc - dataAgeSec`), max = Engine 22 `staleAfterSec` when published, never looser than 20 min (`ENGINE22_COUNT_GATE_MAX_AGE_MS`), RTH and overnight. Missing / invalid / future times = UNKNOWN. **Reopen:** new trades stay blocked until the first post-open 10m bar closes and Engine 22 republishes.
+- Two checks in `buildStrategySnapshot.js`: after `selectEngine6PaperPermission`, and after the final recalculation + approved-permission lock (the lock cannot restore a GO; the top level is stamped STAND_DOWN when the paper was blocked).
+- Skip log: `/var/data/engine6/count-gate-skips/YYYY-MM-DD.jsonl` (env `ENGINE6_COUNT_GATE_SKIP_LOG_DIR`), outside Replay retention. One line per episode per Arizona day; episodeKey = direction | candidate | zone | Engine 22 `statusSinceUtc`. Cap 2000 lines / 2 MB per day. The #669 report dedupes by `episodeKey`.

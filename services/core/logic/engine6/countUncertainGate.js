@@ -39,7 +39,8 @@ export const ENGINE6_COUNT_GATE_CONFIG = Object.freeze({
   maxAgeMs: ENGINE22_COUNT_GATE_MAX_AGE_MS,    // PRE_REGISTERED: 20 min, RTH and overnight
   futureSkewMs: 60 * 1000,      // PRE_REGISTERED: an as-of time more than 1 min in the future is not usable (no lookahead)
   requirePublishedAt: true,     // PRE_REGISTERED: OK without a usable publishedAtUtc = UNKNOWN (fail closed, §6a.2/§6a.5)
-  episodeGapMs: 10 * 60 * 1000, // PRE_REGISTERED: same direction/candidate/zone blocked again within 10 min = same episode
+  maxSkipRecordsPerDay: 2000,   // PRE_REGISTERED: skip-log size cap (episodes per Arizona day)
+  maxSkipLogBytesPerDay: 2 * 1024 * 1024, // PRE_REGISTERED: skip-log size cap (bytes per day file)
   okStatus: "OK",               // OWNER_LOCKED §6a: only OK lets an approval through
   knownStatuses: Object.freeze(["OK", "KILLED", "UNKNOWN"]),
 });
@@ -90,7 +91,7 @@ export function readEngine22CountStatus({ engine22WaveStrategy = null, nowMs = n
     path: config.statusPath, rawStatus: null, effectiveStatus: "UNKNOWN", statusProblem: null,
     reason: null, degree: null, killLine: null, killTime: null,
     publishedAtUtc: null, dataAgeSec: null, lastClosed10mBarCloseUtc: null, statusSinceUtc: null,
-    ageSec: null, stale: false,
+    staleAfterSec: null, maxAgeSecUsed: null, ageSec: null, stale: false,
   };
   try {
     const root = { engine22WaveStrategy };
@@ -113,6 +114,7 @@ export function readEngine22CountStatus({ engine22WaveStrategy = null, nowMs = n
       dataAgeSec: g.dataAgeSec ?? null,
       lastClosed10mBarCloseUtc: g.lastClosed10mBarCloseUtc ?? null,
       statusSinceUtc: g.statusSinceUtc ?? null,
+      staleAfterSec: g.staleAfterSec ?? null,
     });
 
     if (raw === undefined || raw === null || raw === "") {
@@ -129,6 +131,8 @@ export function readEngine22CountStatus({ engine22WaveStrategy = null, nowMs = n
     //   evidence time = lastClosed10mBarCloseUtc when published, else publishedAtUtc - dataAgeSec.
     // Point in time: an as-of time after the decision is not usable (no lookahead). One max age
     // for RTH and overnight. Missing / unparseable / negative age = UNKNOWN (fail closed).
+    // Reopen (Sunday / daily Globex reopen): the newest closed bar is from before the break, so
+    // new trades stay blocked until the first post-open 10m bar closes and Engine 22 republishes.
     const now = num(nowMs);
     const publishedMs = typeof out.publishedAtUtc === "string" ? Date.parse(out.publishedAtUtc) : NaN;
     const barCloseMs = typeof out.lastClosed10mBarCloseUtc === "string" ? Date.parse(out.lastClosed10mBarCloseUtc) : NaN;
@@ -147,9 +151,13 @@ export function readEngine22CountStatus({ engine22WaveStrategy = null, nowMs = n
     if (!staleProblem && Number.isFinite(evidenceMs)) {
       if (evidenceMs > publishedMs + config.futureSkewMs || evidenceMs > now + config.futureSkewMs) staleProblem = "EVIDENCE_TIME_IN_FUTURE";
       else {
+        // Engine 22's own staleAfterSec when published (never looser than the 20-min bound).
+        const e22 = num(out.staleAfterSec);
+        const maxAgeMs = e22 !== null && e22 > 0 ? Math.min(e22 * 1000, config.maxAgeMs) : config.maxAgeMs;
+        out.maxAgeSecUsed = Math.round(maxAgeMs / 1000);
         const ageMs = Math.max(0, now - evidenceMs);
         out.ageSec = Math.round(ageMs / 1000);
-        if (ageMs > config.maxAgeMs) staleProblem = "STALE";
+        if (ageMs > maxAgeMs) staleProblem = "STALE";
       }
     }
     out.stale = staleProblem !== null;
@@ -312,24 +320,29 @@ export function readCountGateSkips(date, { dir = countGateSkipLogDir() } = {}) {
   return out;
 }
 
-// One record per approval episode. The snapshot runs Engine 6 twice per cycle (first pass and
-// final recalculation) and every cycle repeats a blocked approval, so the episode is
-// (direction, candidate, zone) seen again within episodeGapMs. An approval that goes through
-// (status OK) ends the episode. After a restart the newest record of the day seeds the state.
-let episode = null; // { key, lastSeenMs }
-let seededFor = null;
-export function resetCountGateEpisodeState() { episode = null; seededFor = null; }
+// One record per approval episode, per Arizona trading day. Episode key = direction + canonical
+// candidate + zone + Engine 22 status revision (statusSinceUtc). The snapshot runs Engine 6 twice
+// per cycle and every cycle repeats a blocked approval, and each snapshot run can be a fresh
+// process, so the set of keys already written today is read back from the day file (bounded by
+// the cap below). The #669 with/without-gate report also dedupes by episodeKey.
+// Size cap: at most maxSkipRecordsPerDay lines and maxSkipLogBytesPerDay per day file; past the
+// cap nothing more is written that day (one console line); the block itself is unchanged.
+const dayKeys = new Map(); // `${dir}|${date}` -> { keys: Set(episodeKey), capLogged }
+export function resetCountGateEpisodeState() { dayKeys.clear(); }
 
-function seedEpisode(dir, nowMs) {
-  const date = countGateSkipDate(iso(nowMs));
-  const seedKey = `${dir}|${date}`;
-  if (episode || seededFor === seedKey) return;
-  seededFor = seedKey;
-  try {
-    const last = readCountGateSkips(date, { dir }).at(-1);
-    const t = Date.parse(last?.evaluatedAtUtc ?? "");
-    if (last?.episodeKey && Number.isFinite(t)) episode = { key: last.episodeKey, lastSeenMs: t };
-  } catch { /* no seed */ }
+function dayState(dir, date) {
+  const k = `${dir}|${date}`;
+  if (!dayKeys.has(k)) {
+    if (dayKeys.size > 4) dayKeys.clear(); // only today (and a day boundary) matter
+    let keys = new Set();
+    try { keys = new Set(readCountGateSkips(date, { dir }).map((r) => r.episodeKey).filter(Boolean)); } catch { /* empty */ }
+    dayKeys.set(k, { keys, capLogged: false });
+  }
+  return dayKeys.get(k);
+}
+
+function dayFileBytes(dir, date) {
+  try { return fs.statSync(path.join(dir, `${date}.jsonl`)).size; } catch { return 0; }
 }
 
 /**
@@ -341,16 +354,21 @@ export function recordCountGateSkip(result, {
   logger = (l) => console.warn(l), config = ENGINE6_COUNT_GATE_CONFIG,
 } = {}) {
   try {
-    if (!result?.blocked) {
-      if (result?.status?.effectiveStatus === "OK" && engine6PermissionApproves(result?.permission)) episode = null;
-      return { written: false, reason: "NOT_BLOCKED" };
-    }
+    if (!result?.blocked) return { written: false, reason: "NOT_BLOCKED" };
     const rec = result.skipRecord;
     if (!rec) return { written: false, reason: "NO_RECORD" };
-    seedEpisode(dir, nowMs);
-    const same = episode && episode.key === rec.episodeKey && nowMs - episode.lastSeenMs <= config.episodeGapMs && nowMs >= episode.lastSeenMs;
-    if (same) { episode.lastSeenMs = nowMs; return { written: false, reason: "SAME_EPISODE" }; }
-    episode = { key: rec.episodeKey, lastSeenMs: nowMs };
+    const date = countGateSkipDate(rec.evaluatedAtUtc ?? iso(nowMs));
+    if (!date) return { written: false, reason: "NO_DATE" };
+    const st = dayState(dir, date);
+    if (st.keys.has(rec.episodeKey)) return { written: false, reason: "SAME_EPISODE" };
+    if (st.keys.size >= config.maxSkipRecordsPerDay || dayFileBytes(dir, date) >= config.maxSkipLogBytesPerDay) {
+      if (!st.capLogged) {
+        st.capLogged = true;
+        try { logger(`[E6 COUNT GATE] skip log day cap reached (${date}); further skips not written today`); } catch { /* never throws */ }
+      }
+      return { written: false, reason: "DAY_CAP" };
+    }
+    st.keys.add(rec.episodeKey);
     writer(rec, { dir });
     try {
       logger(`[E6 COUNT GATE] ${COUNT_UNCERTAIN} blocked new ${rec.direction ?? "NONE"} (Engine 22 ${rec.engine22.status}${rec.engine22.statusProblem ? ` ${rec.engine22.statusProblem}` : ""})`);
@@ -399,7 +417,11 @@ export function enforceEngine6CountGateOnFinalPermission(args = {}) {
       stage: "ENGINE6_FINAL_AFTER_LOCK",
     });
     try { recordSkip(result, { nowMs, dir: countGateSkipLogDir(env) }); } catch { /* observer only */ }
-    if (!result.blocked) return permission;
+    // Already blocked at check 1 (e.g. the standard Engine 15 lane, where the top level can still
+    // read ALLOW / executable / LONG): make the top level agree with the denied paper.
+    const paperBlockedEarlier = !result.blocked && isObj(permission.paper)
+      && permission.paper.countGate?.reasonCode === COUNT_UNCERTAIN && !engine6PermissionApproves(permission.paper);
+    if (!result.blocked && !paperBlockedEarlier) return permission;
     return {
       ...permission,
       permission: "STAND_DOWN",
@@ -411,7 +433,7 @@ export function enforceEngine6CountGateOnFinalPermission(args = {}) {
       realExecutionAllowed: false,
       brokerExecutionAllowed: false,
       schwabExecutionAllowed: false,
-      paper: result.permission,
+      paper: result.blocked ? result.permission : permission.paper,
       reasonCodes: uniq([...(Array.isArray(permission.reasonCodes) ? permission.reasonCodes : []), COUNT_UNCERTAIN]),
     };
   } catch {

@@ -6,6 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { isLockedEngine6PaperPackageValid } from "../logic/engine26/strategy1/buildEngine26BPipeline.js";
+import { buildEngine27StrategyDecision } from "../logic/engine27/buildStrategyDecision.js";
 import {
   COUNT_UNCERTAIN,
   ENGINE22_COUNT_GATE_MAX_AGE_MS,
@@ -249,12 +251,12 @@ test("skip log: one record per blocked approval episode, durable outside Replay"
     assert.equal(run(waiting(), BLOCK_CASES.killed, T + 10 * M).written, false);
     // Episode 2: SHORT approval on another candidate.
     assert.equal(run(approved("SHORT", { candidateId: "CAND-9" }), BLOCK_CASES.unknown, T + 12 * M).written, true);
-    // Episode 3: the first LONG again after a long gap.
-    assert.equal(run(approved("LONG"), BLOCK_CASES.killed, T + 60 * M).written, true);
+    // The first LONG again later the same day, same Engine 22 revision: same episode.
+    assert.equal(run(approved("LONG"), BLOCK_CASES.killed, T + 60 * M).written, false);
 
     const recs = readCountGateSkips(countGateSkipDate(new Date(T).toISOString()), { dir });
-    assert.equal(recs.length, 3);
-    assert.equal(logs.length, 3);
+    assert.equal(recs.length, 2);
+    assert.equal(logs.length, 2);
     const r = recs[0];
     assert.equal(r.schema, ENGINE6_COUNT_GATE_SKIP_SCHEMA);
     assert.equal(r.direction, "LONG");
@@ -266,20 +268,20 @@ test("skip log: one record per blocked approval episode, durable outside Replay"
     assert.equal(recs[1].direction, "SHORT");
     assert.equal(recs[1].engine22.status, "UNKNOWN");
 
-    // Restart: the newest record of the day seeds the episode (no duplicate line).
+    // New process: every key already in today's file is known, not just the last line.
     resetCountGateEpisodeState();
-    assert.equal(run(approved("LONG"), BLOCK_CASES.killed, T + 63 * M).written, false);
-    assert.equal(readCountGateSkips(countGateSkipDate(new Date(T).toISOString()), { dir }).length, 3);
+    assert.equal(run(approved("LONG"), BLOCK_CASES.killed, T + 63 * M).written, false, "first key (not the last line)");
+    assert.equal(run(approved("SHORT", { candidateId: "CAND-9" }), BLOCK_CASES.unknown, T + 63 * M).written, false);
+    assert.equal(readCountGateSkips(countGateSkipDate(new Date(T).toISOString()), { dir }).length, 2);
 
     // A new Engine 22 status revision (statusSinceUtc) is a new episode for the same candidate.
     const rev2 = wave("KILLED", { publishedAtUtc: new Date(T + 63 * M).toISOString(), statusSinceUtc: "2026-12-07T22:30:00Z" });
     assert.equal(run(approved("LONG"), rev2, T + 63 * M + 1000).written, true);
     assert.equal(run(approved("LONG"), rev2, T + 63 * M + 2000).written, false);
     assert.equal(readCountGateSkips(countGateSkipDate(new Date(T).toISOString()), { dir }).at(-1).engine22.statusSinceUtc, "2026-12-07T22:30:00Z");
-    // An approval that goes through (OK) ends the episode.
+    // An approval that goes through (OK) writes nothing.
     const freshOk = wave("OK", { publishedAtUtc: new Date(T + 63 * M).toISOString() });
     assert.equal(run(approved("LONG"), freshOk, T + 64 * M).reason, "NOT_BLOCKED");
-    assert.equal(run(approved("LONG"), BLOCK_CASES.killed, T + 65 * M).written, true);
   } finally {
     resetCountGateEpisodeState();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -368,8 +370,10 @@ test("lock restore: a KILLED / UNKNOWN count cannot be overridden by the approve
     assert.equal(final.executable, false);
     assert.equal(final.setupEligible, false);
     assert.equal(final.direction, "NONE");
-    // Engine 26B package (Engine 26B -> Engine 7/9 -> Engine 8) requires paper.allowed + paperAllowed + locked + direction.
-    assert.equal(final.paper.allowed === true && final.paper.paperAllowed === true && ["LONG", "SHORT"].includes(final.paper.direction), false);
+    // The real Engine 26B package check (Engine 26B -> Engine 7/9 -> Engine 8): restored lock is valid, final is not.
+    assert.equal(isLockedEngine6PaperPackageValid(locked), true);
+    assert.equal(isLockedEngine6PaperPackageValid(final), false);
+    assert.equal(buildEngine27StrategyDecision({ lane: { laneId: "minute" }, sourceStrategy: { permission: final } }).permissionContext.engine6Allowed, false);
   }
   // KILLED on both passes: nothing approved, nothing locked, final denied.
   const both = cycle({ pass1Wave: BLOCK_CASES.killed, finalWave: BLOCK_CASES.killed });
@@ -435,4 +439,74 @@ test("rollback: switching OFF again restores baseline bytes (no leftover restric
   const back = gate(input, BLOCK_CASES.killed, OFF);
   assert.equal(back, input);
   assert.equal(sha(back), GOLDEN["approved-long"]);
+});
+
+test("skip log size cap: past the day cap nothing more is written; the block is unchanged", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e6-count-gate-cap-"));
+  resetCountGateEpisodeState();
+  const logs = [];
+  const config = { ...ENGINE6_COUNT_GATE_CONFIG, maxSkipRecordsPerDay: 2 };
+  try {
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      const r = applyEngine6CountGate({ permission: approved("LONG", { candidateId: `C${i}` }), engine22WaveStrategy: BLOCK_CASES.killed, nowMs: T });
+      assert.equal(r.permission.allowed, false);
+      out.push(recordCountGateSkip(r, { nowMs: T, dir, config, logger: (l) => logs.push(l) }).reason);
+    }
+    assert.deepEqual(out, ["NEW_EPISODE", "NEW_EPISODE", "DAY_CAP", "DAY_CAP"]);
+    assert.equal(logs.filter((l) => l.includes("day cap")).length, 1);
+    resetCountGateEpisodeState();
+    const r = applyEngine6CountGate({ permission: approved("LONG", { candidateId: "C9" }), engine22WaveStrategy: BLOCK_CASES.killed, nowMs: T });
+    const bytesCfg = { ...ENGINE6_COUNT_GATE_CONFIG, maxSkipLogBytesPerDay: 10 };
+    assert.equal(recordCountGateSkip(r, { nowMs: T, dir, config: bytesCfg, logger: () => {} }).reason, "DAY_CAP");
+  } finally {
+    resetCountGateEpisodeState();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("staleAfterSec from Engine 22 is used when present, never looser than 20 min", () => {
+  const at = (staleAfterSec, ageMin) => readEngine22CountStatus({ nowMs: T, engine22WaveStrategy: wave("OK", {
+    publishedAtUtc: new Date(T).toISOString(), lastClosed10mBarCloseUtc: new Date(T - ageMin * M).toISOString(), staleAfterSec }) });
+  assert.equal(at(1200, 19).effectiveStatus, "OK");
+  assert.equal(at(1200, 21).effectiveStatus, "UNKNOWN");
+  assert.equal(at(600, 11).effectiveStatus, "UNKNOWN", "stricter Engine 22 value wins");
+  assert.equal(at(600, 11).maxAgeSecUsed, 600);
+  assert.equal(at(3600, 25).effectiveStatus, "UNKNOWN", "never looser than the 20-min bound");
+  assert.equal(at(null, 19).maxAgeSecUsed, 1200);
+  assert.equal(at("x", 19).maxAgeSecUsed, 1200);
+});
+
+test("reopen: blocked until the first post-open 10m bar closes", () => {
+  // Globex reopen 22:00Z; the newest closed bar before the open is from Friday.
+  const open = Date.parse("2026-12-06T23:00:00.000Z");
+  const friday = Date.parse("2026-12-04T21:50:00.000Z");
+  const w = (bar, pub) => wave("OK", { publishedAtUtc: new Date(pub).toISOString(), lastClosed10mBarCloseUtc: new Date(bar).toISOString(), staleAfterSec: 1200 });
+  assert.equal(readEngine22CountStatus({ engine22WaveStrategy: w(friday, open + 5 * M), nowMs: open + 5 * M }).effectiveStatus, "UNKNOWN");
+  assert.equal(readEngine22CountStatus({ engine22WaveStrategy: w(open + 10 * M, open + 11 * M), nowMs: open + 11 * M }).effectiveStatus, "OK");
+});
+
+test("standard Engine 15 lane: blocked at check 1, the final check stamps the top level STAND_DOWN", () => {
+  // Standard lane paper (not the fast lane) and the readyLike top level (ALLOW, executable, LONG).
+  const stdPaper = approved("LONG", { decision: "STANDARD_PAPER_ALLOW", fastIntradayPaperAllow: false, standardPaperAllow: true,
+    intradayPaperLane: false, engine15FastLaneExcluded: false });
+  const paper = gate(stdPaper, BLOCK_CASES.killed);
+  assert.equal(paper.allowed, false);
+  const readyLike = { engine: "engine6.finalFromEngine15.v1", permission: "ALLOW", sizeMultiplier: 1, executable: true,
+    watchOnly: false, direction: "LONG", paper, reasonCodes: ["ENGINE15_READY_CONFIRMED"] };
+  // Before the fix, Engine 27 read this as an Engine 6 approval.
+  assert.equal(buildEngine27StrategyDecision({ lane: { laneId: "minute" }, sourceStrategy: { permission: readyLike } }).permissionContext.engine6Allowed, true);
+  const final = enforceEngine6CountGateOnFinalPermission({ env: ON, permission: readyLike, engine22WaveStrategy: BLOCK_CASES.killed, nowMs: T, recordSkip: noSkip });
+  assert.equal(final.permission, "STAND_DOWN");
+  assert.equal(final.executable, false);
+  assert.equal(final.direction, "NONE");
+  assert.equal(final.sizeMultiplier, 0);
+  assert.equal(final.paper, paper, "paper kept as check 1 left it");
+  assert.equal(buildEngine27StrategyDecision({ lane: { laneId: "minute" }, sourceStrategy: { permission: final } }).permissionContext.engine6Allowed, false);
+  assert.equal(isLockedEngine6PaperPackageValid(final), false);
+  // Same top level, switch OFF: unchanged object.
+  assert.equal(enforceEngine6CountGateOnFinalPermission({ env: OFF, permission: readyLike, engine22WaveStrategy: BLOCK_CASES.killed, nowMs: T }), readyLike);
+  // A top level whose paper was never touched by the gate (no countGate block) is unchanged when not approving.
+  const plain = { ...readyLike, paper: waiting() };
+  assert.equal(enforceEngine6CountGateOnFinalPermission({ env: ON, permission: plain, engine22WaveStrategy: BLOCK_CASES.killed, nowMs: T, recordSkip: noSkip }), plain);
 });
