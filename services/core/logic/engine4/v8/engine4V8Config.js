@@ -13,6 +13,11 @@ export const ENGINE4_V8_CONFIG = Object.freeze({
   //  TOD_PRIMARY (owner Dec 6): >= minRelVol vs the SAME TIME on past sessions (Sunday open vs past Sunday opens);
   //    no time-of-day history yet -> vs the prior bars of the same session and segment, never across a break.
   volumeRule: "TOD_PRIMARY",
+  // WINDOW (live): TWO_SIDED while both sides qualified in the last twoSidedWindowBars bars.
+  // ALTERNATING (owner Dec 3/6 proposal, research): 2 adjacent same-side bars after the other side's last = CONFIRMED.
+  twoSidedMode: "WINDOW",
+  lightDipCounts: false,    // §10.7 research flag: a light dip into the defended midline that holds counts as bar 1
+  midlineBandPct: 0.15,     // midline band = ±15% of the zone width (shared with Engines 3 / 18)
   todMinSundays: 3,         // Sunday-open bars compare with past Sunday opens once 3 exist; weekday slot until then
   segMinBars: 6,            // same-segment fallback needs 6 prior bars in that session + segment
   todFloor: 0.75,
@@ -48,6 +53,7 @@ export const ENGINE4_V8_CONFIG = Object.freeze({
 export const ENGINE4_V8_LABELS = Object.freeze({
   barsRequired: "OWNER_LOCKED", minRelVol: "OWNER_LOCKED",
   volumeRule: "OWNER (Dec 6: always compare with the same time of day; never quiet hours vs day session)",
+  twoSidedMode: "OWNER_DECISION (WINDOW live; ALTERNATING proposed)", lightDipCounts: "RESEARCH (owner rule §10.7)", midlineBandPct: "SHARED (Engine 3 / 18)",
   todMinSundays: "ENGINE4_LEAD_DEFAULT (owner to confirm)", segMinBars: "ENGINE4_LEAD_DEFAULT",
   todFloor: "PRE_REGISTERED (0.70/0.75/0.80 identical on Dec 2 cases)",
   median20Bars: "PRE_REGISTERED", median20MinBars: "PRE_REGISTERED",

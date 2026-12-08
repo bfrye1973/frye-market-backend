@@ -334,3 +334,24 @@ test("TOD_PRIMARY: Sunday-open bars are judged against the same time on past ses
   assert.ok(r.relVol > 1.9 && r.relVol < 1.95);
   assert.equal(r.side, "BUYERS"); assert.equal(r.qualifies, true);
 });
+
+test("twoSidedMode ALTERNATING: 2 adjacent same-side bars after the other side's last = CONFIRMED (no 3-bar window wait)", () => {
+  const MIN = 60000, t0 = Date.parse("2026-12-07T19:50:00Z");
+  const zone = { low: 7186, high: 7226, midline: 7206, band: 6 };
+  // seller bar, then two buyer bars (all heavy): WINDOW = TWO_SIDED, ALTERNATING = BUYERS_CONFIRMED on the 2nd buyer bar
+  const mk = (k, o, h, l, c, v) => ({ startMs: t0 + k * 5 * MIN, closeTimeMs: t0 + (k + 1) * 5 * MIN, open: o, high: h, low: l, close: c, volume: v });
+  const bars = [];
+  for (let k = 0; k < 20; k++) bars.push(mk(k, 7215, 7217, 7213, 7215 + (k % 2 ? 0.5 : -0.5), 1000));
+  bars.push(mk(20, 7215, 7215.25, 7209.5, 7210.5, 3000));   // sellers, heavy
+  bars.push(mk(21, 7210.75, 7218.5, 7209.75, 7216.5, 3000)); // buyers, heavy
+  bars.push(mk(22, 7216.75, 7222, 7215, 7220.75, 3000));    // buyers, heavy
+  const visit = { active: true, visitId: "V", startedAtMs: bars[20].startMs - 1 };
+  const run = (mode) => updateVerdict({ prior: null, visit, bars5m: bars, zone, todTable: null, config: { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR", twoSidedMode: mode } }).view;
+  assert.equal(run("WINDOW").state, "TWO_SIDED");
+  const alt = run("ALTERNATING");
+  assert.equal(alt.state, "BUYERS_CONFIRMED");
+  // alternating sides B,S,B = TWO_SIDED, and the newest bar is still bar 1 of its side
+  const alt2 = [...bars.slice(0, 20), mk(20, 7215, 7218, 7214.5, 7217.75, 3000), mk(21, 7217.5, 7218, 7212, 7212.5, 3000), mk(22, 7212.5, 7219, 7212, 7218.5, 3000)];
+  const v2 = updateVerdict({ prior: null, visit: { ...visit, startedAtMs: alt2[20].startMs - 1 }, bars5m: alt2, zone, todTable: null, config: { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR", twoSidedMode: "ALTERNATING" } }).view;
+  assert.equal(v2.state, "TWO_SIDED");
+});

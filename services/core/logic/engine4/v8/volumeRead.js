@@ -148,7 +148,16 @@ export function readBar({ bars, i, zone = null, todTable = null, config = ENGINE
     const move = b.close - bars[i - config.climaxLookbackBars].close;
     if (Math.abs(move) >= config.climaxMoveAtr * atr) climax = { moveSide: move > 0 ? "BUYERS" : "SELLERS", relVol20: round(relVol), move: round(move) };
   }
+  // §10.7 light dip held (research): a below-normal bar whose low reaches the midline band (±midlineBandPct of the
+  // zone width, shared with Engines 3 / 18) and closes back on the side it came from = attackers not serious.
+  let lightDipHeld = null;
+  if (zone && Number.isFinite(zone.midline) && (relVol === null || relVol < config.minRelVol)) {
+    const mb = (config.midlineBandPct ?? 0.15) * (zone.high - zone.low);
+    if (b.low <= zone.midline + mb && b.close > zone.midline && b.close >= (b.high + b.low) / 2) lightDipHeld = "BUYERS";
+    else if (b.high >= zone.midline - mb && b.close < zone.midline && b.close <= (b.high + b.low) / 2) lightDipHeld = "SELLERS";
+  }
   return {
+    lightDipHeld,
     startMs: b.startMs, closeTimeMs: b.closeTimeMs, close: b.close, volume: vol,
     side, how, relVol: round(relVol), volBasis, segment: tod.segment, relVol20: round(relVol20), relVolTod: round(relVolTod), relVolSeg: round(relVolSeg), todSessions: tod.sessions,
     volumeOk, qualifies: Boolean(side && volumeOk), rules, evidence: ev, events, climax,
