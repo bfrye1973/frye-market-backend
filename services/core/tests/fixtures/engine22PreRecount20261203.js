@@ -33,8 +33,22 @@ export const POINTS_1207_DECISION_IDS = ["low-6982-50-everywhere-20261207"];
 // engine22MinuteIiiSubmicro2Cards20261208.test.js.
 export const RECOUNT_1208_UTC = "2026-12-08T13:12:00Z";
 export const RECOUNT_1208_DECISION_IDS = ["minute-iii-submicro-1-2-20261208"];
-export function pre1312Doc(doc) {
+// Owner 2026-12-08 08:41 AZ (15:41Z): owner invalidation 7190.00 (override of the 7209.50 line). Stripped first (pre1541Doc); covered in
+// engine22OwnerInvalidation7190.test.js.
+export const OWNER_INVALIDATION_1208_UTC = "2026-12-08T15:41:00Z";
+export const OWNER_INVALIDATION_1208_DECISION_IDS = ["minute-w2-owner-invalidation-7190-20261208"];
+export function pre1541Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
+  d.anchors = d.anchors.filter(a => a.publishFromUtc !== OWNER_INVALIDATION_1208_UTC).map(a => {
+    if (a.supersededFromUtc !== OWNER_INVALIDATION_1208_UTC) return a;
+    const {supersededFromUtc, ...rest} = a;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  d.policyDecisions = d.policyDecisions.filter(p => !OWNER_INVALIDATION_1208_DECISION_IDS.includes(p.id));
+  return d;
+}
+export function pre1312Doc(doc) {
+  const d = pre1541Doc(doc);
   d.anchors = d.anchors.filter(a => a.publishFromUtc !== RECOUNT_1208_UTC).map(a => {
     if (a.supersededFromUtc !== RECOUNT_1208_UTC) return a;
     const {supersededFromUtc, ...rest} = a;

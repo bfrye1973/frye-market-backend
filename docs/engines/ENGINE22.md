@@ -85,6 +85,8 @@ The constant reading is **code** (runs every bar, same rules every time). AI age
 
 - **2026-12-08 08:20 AZ — LOCKED, do not forget: teach the Engine 22 bots to take pictures of the owner's charts.** Owner: "please don't forget to teach to take pic of charts. lock that in so u don't forget." Today the wave bots and the Learner only look at charts they draw themselves from Engine 22 bar data; they never see the owner's TradingView chart. Goal: like Engine 1's bot, take screenshots of the owner's real charts (his wave labels, zones, timeframes) and read them each run. Scheduled as design phase **P7** (`docs/engine22/DESIGN_COUNT_ENGINE_V2.md` §7), after the P4 switch; Navigator brings it to the owner when P4 is done, or earlier if the owner asks. Research only; screenshots stay out of the repo (no chart images or market data committed).
 
+- **2026-12-08 08:41 AZ — owner invalidation 7190.00** ("lets make the invalidation zone 7190 not 7209"; cards from 15:41Z): Minute (iii) MUST HOLD and Submicro 2 hard limit / kill = 7190.00 (owner override, anchor `minute.w2.invalidation`); 7209.50 = the C low, rule-based reference. Code: `withOwnerInvalidation1208V1` (buildOwnerNov29LowerDegreeResearchV1.js) + C-extending block in applyOwnerPriceTouchesV1.js. See OWNER_DECISIONS.md, WAVE_RULES.md P9, COUNT_HISTORY.md 8d.
+
 ## Open
 - Nov 23 Minor History rows call the Nov 20 low "Minor W2 6900", while the Nov 29 notes call it Minor W1 low. Label to reconcile.
 - Contract roll (#525): anchors tagged ESZ6; open owner decisions: roll coefficient (value + source), display switch time, when to roll the bar feed (`ES_CONTRACT_OVERRIDE`), ESH7 kill rules after the roll.

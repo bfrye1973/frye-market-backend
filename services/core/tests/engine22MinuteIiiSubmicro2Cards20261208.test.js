@@ -216,7 +216,8 @@ test("wick below 7209.50 with the close above: 'hard limit breached by wick' on 
   // Stored: still flagged without bars; Replay before the close never sees it.
   const store = path.join(tmp, "wick-store.json");
   view(ms(b) + T, bars, {storePath: store});
-  assert.equal(sub(view(ms("2026-12-08T16:00:00Z"), [], {storePath: store})).status, "HARD_LIMIT_BREACHED_BY_WICK");
+  // (15:30Z: from 15:41Z the line is the owner invalidation 7190.00, its own store id; engine22OwnerInvalidation7190.test.js.)
+  assert.equal(sub(view(ms("2026-12-08T15:30:00Z"), [], {storePath: store})).status, "HARD_LIMIT_BREACHED_BY_WICK");
   assert.equal(sub(view(ms(b) + T - 1, [], {storePath: store})).status, "W2_IN_PROGRESS");
   // A later 10m close below turns it into C not done.
   const c = "2026-12-08T14:30:00Z", v2 = view(ms(c) + T, tape({[D1]: 7209.5, [b]: [7205, 7215], [c]: [7201, 7204]}));

@@ -207,6 +207,16 @@
       ],
       "decision": "Owner (06:12 AZ): Minute (ii) C end CANDIDATE 7209.50 (12/07 12:50 AZ) -> Minute (iii) UP CANDIDATE. Minute card: (iii) targets from 7209.50 = (i) 455.75 x 1.0 / 1.272 / 1.618 / 2.0 / 2.618 = 7665.25 / 7789.25 / 7947.00 / 8121.00 / 8402.75; hurdles 7319.75 (confirm (ii) done: 5 up + 10m close above), 7433.50 (B), 7438.25 ((i) top, (iii) must exceed); MUST HOLD 7209.50 (10m close below = C not done -> 7188.00 / 7156.50); kill 10m close < 6982.50; (ii) retrace kept as a small backstop. Submicro card: Submicro 1 UP (candidate) 7209.50 -> 7273.25 (12/08 02:00 AZ, 63.75), Submicro 2 DOWN in motion: only its own fibs 7258.25 / 7249.00 / 7241.50 / 7233.75 / 7223.25, hard limit 7209.50; low so far 7244.75 (12/08 03:50 AZ, running from closed 10m bars); NEXT Submicro 3 up = Submicro 2 low + 63.75 x 1.0 / 1.272 / 1.618 / 2.0 / 2.618, must exceed 7273.25 (bounce overlaps: could be a-b-c). All CANDIDATE; owner confirms. Cards from 13:12Z.",
       "source": "Owner 2026-12-08 06:12 AZ ('put next levels to look for in minute 3 up and submicro 1 up in strategy card') via Engine 22 Navigator"
+    },
+    {
+      "id": "minute-w2-owner-invalidation-7190-20261208",
+      "decisionDate": "2026-12-08",
+      "degrees": [
+        "minute",
+        "submicro"
+      ],
+      "decision": "Owner (08:41 AZ): 'lets make the invalidation zone 7190 not 7209'. From 15:41Z the Minute (iii) MUST HOLD and the Submicro 2 hard limit / kill move from 7209.50 (the Minute (ii) C low, rule-based wave-2 limit) to the owner invalidation 7190.00: 10m close below 7190.00 = Minute (ii) C not done / count wrong, owner to recount; wick below = flag only; 7190.00-7209.50 = C extending (new C low so far, Submicro count restarts from the new C low, owner to confirm). Submicro 2 retrace unchanged (7258.25 / 7249.00 / 7241.50 / 7233.75 / 7223.25). Minute kill 6982.50 unchanged. Earlier views unchanged (point in time).",
+      "source": "Owner 2026-12-08 08:41 AZ ('lets make the invalidation zone 7190 not 7209') via Engine 22 Navigator"
     }
   ],
   "anchors": [
@@ -2012,6 +2022,25 @@
       "runningPoint": true,
       "sourceId": "OWNER_20261208_SUBMICRO_2_LOW_SO_FAR_7244_75",
       "note": "Submicro 2 DOWN in motion: low so far 7244.75 (owner point). The card steps it down from closed 10m bars after this bar (touchedAt = bar close)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-08 08:41 AZ ('lets make the invalidation zone 7190 not 7209') via Engine 22 Navigator",
+      "decisionDate": "2026-12-08",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-08T15:41:00Z",
+      "id": "minute-w2-invalidation-7190",
+      "degree": "minute",
+      "wave": "Owner invalidation line (override): Minute (iii) must hold / Submicro 2 kill",
+      "cardRole": "minute.w2.invalidation",
+      "price": 7190,
+      "dateAz": "2026-12-08",
+      "timeAz": "08:41",
+      "lineType": "INVALIDATION_10M_CLOSE_BELOW",
+      "ownerQuote": "lets make the invalidation zone 7190 not 7209",
+      "sourceId": "OWNER_20261208_INVALIDATION_7190",
+      "note": "Owner override of the 7209.50 line (the Minute (ii) C low = rule-based wave-2 limit). From 15:41Z: a 10m CLOSE below 7190.00 = Minute must hold BROKEN / Submicro kill fired (Minute (ii) C not done / count wrong, owner to recount); a wick below = flag only. Between 7190.00 and 7209.50 the C extends (new C low so far). dateAz/timeAz = owner decision time (a line, not a pivot). Minute kill 6982.50 unchanged."
     }
   ],
   "supersededCounts": [
