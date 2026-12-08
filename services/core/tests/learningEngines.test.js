@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import express from "express";
 
-import { LEARNING_ENGINES } from "../logic/learning/learningRegistry.js";
+import { LEARNING_ENGINES, LEARNING_GROUPS } from "../logic/learning/learningRegistry.js";
 import { createLearningService, createDocReader, splitEntries, STATUS } from "../logic/learning/learningEngines.js";
 import { makeLearningEnginesRouter } from "../routes/learningEngines.js";
 
@@ -50,16 +50,19 @@ function service({ files = {}, gh = {}, dataFiles = {}, events = null, env = {},
   });
 }
 
-test("registry: 8 engines, unique ids, every entry has a source type", () => {
-  assert.equal(LEARNING_ENGINES.length, 8);
-  assert.equal(new Set(LEARNING_ENGINES.map((e) => e.id)).size, 8);
+const N = 26;
+const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../..");
+
+test("registry: 26 engines, unique ids, every entry has a source type", () => {
+  assert.equal(LEARNING_ENGINES.length, N);
+  assert.equal(new Set(LEARNING_ENGINES.map((e) => e.id)).size, N);
   for (const e of LEARNING_ENGINES) assert.ok(["githubDoc", "jsonLog", "engine18Confluence", "none"].includes(e.source.type), e.id);
 });
 
 test("list never fails: missing sources give NO DATA YET / NOT LEARNING YET with a reason", async () => {
   const svc = service();
   const out = await svc.list();
-  assert.equal(out.engines.length, 8);
+  assert.equal(out.engines.length, N);
   for (const e of out.engines) {
     assert.ok([STATUS.NO_DATA, STATUS.NOT_LEARNING].includes(e.status), `${e.id} ${e.status}`);
     assert.ok(e.reason && e.reason.length > 5, e.id);
@@ -169,7 +172,7 @@ test("router: list, detail, 404; GET only", async () => {
   const base = `http://127.0.0.1:${server.address().port}/api/v1/learning/engines`;
   try {
     const list = await (await fetch(base)).json();
-    assert.equal(list.engines.length, 8);
+    assert.equal(list.engines.length, N);
     const det = await fetch(`${base}/engine28-coach`);
     assert.equal(det.status, 200);
     assert.equal((await det.json()).engine.status, STATUS.NOT_LEARNING);
@@ -178,4 +181,47 @@ test("router: list, detail, 404; GET only", async () => {
   } finally {
     server.close();
   }
+});
+
+test("every learning bot is listed, grouped by area, with role, doing and links", () => {
+  const ids = new Set(LEARNING_ENGINES.map((e) => e.id));
+  for (const id of ["engine1-analyst", "engine1-grader", "engine1-surveyor", "engine2-zone-finder", "engine3-zone-lab", "engine4-learner",
+    "engine4-session-clock", "engine18-zone-watcher", "engine22-wave-analyst", "engine22-scorer", "amd-strategy", "strategies-agent",
+    "engine28-backtester", "engine28-what-if", "engine28-watchdog", "engine28-verifier", "engine28-pipeline-doctor", "engine28-daily-trade-review"]) {
+    assert.ok(ids.has(id), id);
+  }
+  const groupIds = LEARNING_GROUPS.map((g) => g.id);
+  assert.deepEqual(groupIds, ["zones", "priceAction", "volume", "waves", "strategy"]);
+  for (const e of LEARNING_ENGINES) {
+    assert.ok(groupIds.includes(e.group), `${e.id} group`);
+    assert.ok(e.role && e.doing, `${e.id} role/doing`);
+    assert.ok(Array.isArray(e.links) && e.links.length, `${e.id} links`);
+    if (e.source.type === "none") assert.ok(e.source.reason && e.source.reason.length > 10, `${e.id} reason`);
+  }
+  // until PR #660 merges the What-If Log is honest "none"
+  assert.equal(LEARNING_ENGINES.find((e) => e.id === "engine28-what-if").source.type, "none");
+});
+
+test("githubDoc sources point at files that exist in the repo (no invented outputs)", () => {
+  for (const e of LEARNING_ENGINES.filter((x) => x.source.type === "githubDoc")) {
+    assert.ok(fs.existsSync(path.join(REPO, e.source.path)), `${e.id}: ${e.source.path}`);
+  }
+});
+
+test("list carries group headings and each engine's group", async () => {
+  const out = await service().list();
+  assert.deepEqual(out.groups.map((g) => g.id), LEARNING_GROUPS.map((g) => g.id));
+  for (const e of out.engines) assert.ok(e.group, e.id);
+  assert.equal(out.engines.find((e) => e.id === "engine28-backtester").group, "strategy");
+  assert.equal(out.engines.find((e) => e.id === "engine1-analyst").group, "zones");
+});
+
+test("Backtester card reads the backtests index: one entry per row, newest first", async () => {
+  const text = fs.readFileSync(path.join(REPO, "docs/engine28/backtests/README.md"), "utf8");
+  const svc = service({ gh: { "docs/engine28/backtests/README.md": text } });
+  const d = (await svc.detail("engine28-backtester")).engine;
+  assert.equal(d.entryCount, 6);
+  assert.ok(d.latest.markdown.includes("| #659 |"));
+  assert.equal(d.lastRunAt, "2026-12-07");
+  for (const pr of ["#594", "#648", "#649", "#651", "#656", "#659"]) assert.ok(text.includes(`| ${pr} |`), pr);
 });
