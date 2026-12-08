@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {sendPushover} from "../../alerts/pushover.js";
+import {COUNT_GATE_ALERT_KIND, buildCountGateAlert, countGateEvents} from "../gate/countGateV1.js";
 
 export const TRANSITION_ALERTS_FLAG = "ENGINE22_TRANSITION_ALERTS_ENABLED";
 export const DEFAULT_REPO_URL = "https://github.com/bfrye1973/frye-market-backend";
@@ -125,6 +126,7 @@ export function buildWaveEndCandidateAlert(ev) {
 export function buildTransitionAlert(transition, cards = {}, opts = {}) {
   if (transition?.kind === "INNER_RETRACE") return buildInnerRetraceAlert(transition);
   if (transition?.kind === WAVE_END_CANDIDATE_KIND) return buildWaveEndCandidateAlert(transition);
+  if (transition?.kind === COUNT_GATE_ALERT_KIND) return buildCountGateAlert(transition);
   const inv = transition.invalidation;
   const degrees = transition.degrees.map(d => d.charAt(0).toUpperCase() + d.slice(1)).join(" + ");
   const levelLines = transition.degrees.map(d => {
@@ -233,7 +235,7 @@ export function resetTransitionAlertsForTests() { memorySent.clear(); inFlight.c
 
 // Sends at most one alert per rule (wave-end candidates: per scope + level). Returns a summary; never throws.
 export async function dispatchTransitionAlertsV1({
-  ownerTransitions = null, cards = null, env = process.env, send = sendPushover,
+  ownerTransitions = null, cards = null, countGate = null, env = process.env, send = sendPushover,
   statePath = null, evaluationTimeMs = null, nowMs = Date.now(), repoUrl = DEFAULT_REPO_URL, log = console.log,
 } = {}) {
   const out = {enabled: transitionAlertsEnabled(env), sent: [], skipped: [], failed: []};
@@ -249,7 +251,9 @@ export async function dispatchTransitionAlertsV1({
     // most one per PUSHOVER_MIN_INTERVAL_SEC (default 60 s; a skipped one is retried on a later snapshot).
     const waveEndEvents = waveEndCandidateEvents(cards).filter(e => !(Date.parse(e.publishedAtUtc ?? "") > evaluationTimeMs)).map(e => ({...e, ruleId: e.id}));
     const minGapMs = Math.max(0, Number.isFinite(Number(env?.PUSHOVER_MIN_INTERVAL_SEC)) && String(env?.PUSHOVER_MIN_INTERVAL_SEC ?? "").trim() !== "" ? Number(env.PUSHOVER_MIN_INTERVAL_SEC) : 60) * 1000;
-    for (const t of [...(Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []), ...innerEvents, ...waveEndEvents]) {
+    // Rule C1 count gate (owner 12/07): one alert per status episode into KILLED or UNKNOWN (id = episode), never for OK.
+    const gateEvents = countGateEvents(countGate).filter(e => !(Date.parse(e.publishedAtUtc ?? "") > evaluationTimeMs));
+    for (const t of [...(Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []), ...innerEvents, ...waveEndEvents, ...gateEvents]) {
       if (t?.transitionState !== "PROPOSED_PENDING_OWNER" || typeof t.id !== "string") continue;
       const key = typeof t.ruleId === "string" ? t.ruleId : t.id;
       if (seen.has(key)) { out.skipped.push({id: t.id, reason: "SAME_RULE"}); continue; }
