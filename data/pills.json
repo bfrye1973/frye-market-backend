@@ -1,11 +1,11 @@
 {
   "version": "5m-deltas-r12.8",
-  "deltasUpdatedAt": "2026-12-08T02:05:52.403377+00:00",
-  "sourceUpdatedAt": "2026-12-08T02:02:44Z",
+  "deltasUpdatedAt": "2026-12-08T02:11:00.089587+00:00",
+  "sourceUpdatedAt": "2026-12-08T02:10:04Z",
   "deltas": {
     "sectors": {
       "Information Technology": {
-        "netTilt": -20.88
+        "netTilt": -14.76
       },
       "Materials": {
         "netTilt": -6.92
