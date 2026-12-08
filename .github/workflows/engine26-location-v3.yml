@@ -9,6 +9,7 @@ on:
       - "services/core/logic/engine3/v7/location.js"
       - "services/core/jobs/buildStrategySnapshot.js"
       - "services/core/tests/engine26ALocationV3.test.js"
+      - "services/core/tests/engine26MidlineZones.test.js"
       - "services/core/tests/fixtures/es-smz-manual-zones-location-v3.txt"
       - ".github/workflows/engine26-location-v3.yml"
   workflow_dispatch: {}
@@ -32,9 +33,10 @@ jobs:
         run: |
           node --check logic/engine26/engine26ALocation.js
           node --check logic/engine26/engine26ALegacyAdapter.js
+          node --check logic/engine26/zoneGeometry.js
           node --check jobs/buildStrategySnapshot.js
       - name: Location v3 tests
-        run: node --test tests/engine26ALocationV3.test.js
+        run: node --test tests/engine26ALocationV3.test.js tests/engine26MidlineZones.test.js tests/engine26BTargetStopGeometry.test.js tests/engine26BPipeline.test.js
       - name: Snapshot wiring + buffer rule (unchanged with flag off)
         run: |
           node --test \

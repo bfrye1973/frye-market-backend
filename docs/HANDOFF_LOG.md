@@ -690,3 +690,7 @@ Newest at the bottom. One short entry per work session.
 - Scratch replay Nov 29 16:00 -> Dec 7 17:35 AZ (no Engine 22/18 inputs): CURRENT = main on all 7,913 minutes. OFF: 107 entries vs 70 (796 vs 468 entry-OK minutes); next zone first 46 vs 27, stop first 32 vs 21. OFF = MIDLINE on every minute in this window. Dec 6-7 LONGs at 7268-7308: CURRENT 7, OFF 17, all stop-first. Dec 7 16:45-17:35: no change (replay and live both SHORT, blocked by rule 15 half-zone + weakening, not rule 17).
 - Overlap with draft #647: still small additive edits in `engine3V7Config.js` and `runEngine3V7.js`; `context.js` untouched.
 - Waits on: Sentinel on the exact SHA; owner merge; owner sets `ENGINE3_V7_ROOM_CHECK_MODE` in Render (no env change made).
+## 2026-12-07 — Engine 26 Manager (Claude): midline zones (`ENGINE26_MIDLINE_ZONES`, default OFF)
+- Built the Engine 3 Lead's midline zone geometry with Brian's Dec 6/7 answers: trading zone ±20, reading area ±30 (capped halfway), targets and stop unchanged on the drawn edges (owner Dec 7 16:44; P1 stays on the drawn edge), far-side rule and wick carry retired for Engines 3/4 when ON, owner zones file only.
+- Replay finding: ending a visit on the live price flickers at the edge (Dec 6-7: 34 visits / 33 shut-offs). Built the end rule as "a completed 10m bar fully outside the reading area" (4 visits / 0 shut-offs). This needs owner OK.
+- Waits on: Engine 3 Lead review, Sentinel, then Brian (end rule + merge + switch).
