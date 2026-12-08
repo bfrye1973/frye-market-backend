@@ -41,6 +41,12 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     wicksCount10m: true,           // rule 1, last completed 10m bar wick counts
     approachLookback10mBars: 200,  // approach side (B1 rule): completed 10m closes read back, at most
     midlineBandPctOfWidth: 0.15,   // midline band = midline ± 15% of width
+    // Engine 26 midline zones (owner Dec 6-7 2026, #666): only when Engine 26 publishes midlineZones: true.
+    // Reading area (midline ± 30) replaces the §8 buffer + far-side rule; the visit follows Engine 26 (its id, its
+    // end rule: a completed 10m bar fully outside). Stop / targets / room stay on the DRAWN zone (owner-locked §12).
+    followEngine26ReadBand: true,             // read Engine 26's readBand / tradeZone when its switch is on
+    tradeZoneForMidlineBandAndRule16: true,   // midline band label + rule 16 far edge on the trading zone (midline ± 20)
+    readBandHeldBlocksEntry: true,            // HELD_LAST_10M_BAR_IN_READ_BAND: call kept, no new entry (Lead, Dec 7)
   }),
 
   // The v5 price-action ladder (structure.js), v5 starting values (ENGINE3.md §3, Engine 3D #446 7360078103):
@@ -332,6 +338,9 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "location.wicksCount10m": "OWNER_LOCKED",
   "location.approachLookback10mBars": "PRE_REGISTERED",
   "location.midlineBandPctOfWidth": "PRE_REGISTERED",
+  "location.followEngine26ReadBand": "OWNER_LOCKED",
+  "location.tradeZoneForMidlineBandAndRule16": "PRE_REGISTERED",
+  "location.readBandHeldBlocksEntry": "PRE_REGISTERED",
   "structure.momentumWindow5mBars": "PRE_REGISTERED",
   "structure.contactWindow5mBars": "PRE_REGISTERED",
   "structure.earlyWindow1mBars": "PRE_REGISTERED",

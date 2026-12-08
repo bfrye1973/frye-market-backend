@@ -25,16 +25,22 @@
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 import { sessionOf } from "./zoneState.js";
+import { readingAreaEdges } from "./readBand.js";
 
 export const flipBar = (b) => ({ ...b, open: -b.open, high: -b.low, low: -b.high, close: -b.close });
-export const flipG = (g) => ({ ...g, low: -g.high, high: -g.low, midline: -g.midline });
+const flipBand = (b) => (b ? { ...b, low: -b.high, high: -b.low, cappedLow: b.cappedHigh === true, cappedHigh: b.cappedLow === true } : b);
+export const flipG = (g) => ({ ...g, low: -g.high, high: -g.low, midline: -g.midline,
+  // Engine 26 midline zones ON only: mirror its bands too (absent when OFF, so OFF is unchanged).
+  ...(g?.readBandMode ? { readBandMode: { ...g.readBandMode, midline: -g.readBandMode.midline, readBand: flipBand(g.readBandMode.readBand), tradeZone: flipBand(g.readBandMode.tradeZone) } } : {}) });
 const byClose = (a, b) => a.closeTimeMs - b.closeTimeMs || a.startMs - b.startMs;
 
 export function episodeBars({ g, visit, bars5m = [], bars10m = [], now, config = ENGINE3_V7_CONFIG }) {
   if (!g || !visit?.active || !Number.isFinite(now)) return { startMs: null, e5: [], e10: [] };
   const sess = sessionOf(now, config).startMs;
   const lb = Math.max(Number.isFinite(sess) ? sess : -Infinity, visit.startedAtMs - config.r4.episodeLookbackMs);
-  const lo = g.low - g.band, hi = g.high + g.band;
+  // Engine 26 midline zones ON: outside = beyond the reading area (no §8 buffer); OFF: zone ± buffer (unchanged).
+  const ra = readingAreaEdges(g);
+  const lo = ra ? ra.low : g.low - g.band, hi = ra ? ra.high : g.high + g.band;
   const out10 = bars10m.filter((b) => b.closeTimeMs <= now && b.startMs >= lb && b.closeTimeMs <= visit.startedAtMs && (b.close < lo || b.close > hi)).at(-1);
   const startMs = Math.min(visit.startedAtMs, Math.max(lb, out10 ? out10.closeTimeMs : -Infinity));
   const keep = (b) => b.startMs >= startMs && b.closeTimeMs <= now;

@@ -16,6 +16,7 @@ A later part can only stop or downgrade a call.
 | File | Job |
 |---|---|
 | `location.js` | Part 1: Engine 26 alarm (V2 `locationAlarm` from #506 when present, else the candidate zone + near-zone buffer max(20%, 2 pts) on the APPROACH side only + completed 10m wick; approach side from the active visit, else completed 10m closes (B1 rule), UNKNOWN = no buffer); Engine 18 location context (interface + TODO) |
+| `readBand.js` | Engine 26 midline zones reader (#666, owner Dec 6-7): reading area / trading zone from Engine 26 when it publishes `midlineZones: true`; §8 functions unchanged when off; `readBandShadow` when off |
 | `visit.js` | Part 2: visit start/end, approach side, first bar back |
 | `zoneState.js` | Part 3: session zone memory + defense counters (0.5 pt hold band), 10m midline bias + flip, sweeps as evidence (R2: no intact / swept / broken) |
 | `structure.js` | the v5 price-action ladder (1m / 5m / 10m): HH/HL/LH/LL, closes, range, overlap, wicks, de-duplicated control, EMA10 travel (context) |
@@ -436,3 +437,28 @@ sellers' rejections of the zone top.
 - **Builder interpretations (Lead to confirm):** episode scope (a 10m close outside zone + buffer, or the session gap at
   the CME break that ends the visit, restarts the count; tests "reset: ..."); an in-band close with no run and no owner starts nothing; Rule B for an existing bias now
   also cancels a held opposite call (ON only); the owner's held call uses the 10m-only cancels.
+
+
+## Engine 26 midline zones (owner Dec 6-7 2026; Engine 26 #666; branch `engine3-read-band-20261207`)
+Active only when Engine 26 publishes `locationAlarm.midlineZones: true` (switch `ENGINE26_MIDLINE_ZONES`) AND the caller passes
+`readBandMode: true` to `readLocation` (runEngine3V7 does; Engine 4 v8 does not yet). Config `location.followEngine26ReadBand`
+(OWNER_LOCKED), `location.tradeZoneForMidlineBandAndRule16`, `location.readBandHeldBlocksEntry` (PRE_REGISTERED). No ±20/±30 numbers in v7.
+- Geometry from Engine 26 only (`locationAlarm.atZone.readBand / tradeZone / midline`); the inside test mirrors Engine 26's
+  `priceInBand` (v7 imports nothing outside its folder; a test checks both agree). g keeps the DRAWN edges; the bands ride on
+  `g.readBandMode`. The §8 helpers become `inReadingArea` / `rangeInReadingArea` (identical to the §8 functions when off).
+- Uses the reading area: `location.priceInZoneOrBand` (Engine 6 gate), visit start, evidence arrival approach, R4 episode start,
+  Engine 22 wave end at the zone, Engine 18 defense failing. Uses the trading zone: `location.position` (midline band ±15% of 40,
+  halves) and rule 16 far edge. Rule 15 uses the midline (same on/off).
+- DRAWN zone (unchanged): Strategy 1 stop, rule 17 room / rule 22 inputs (next zone from Engine 26 `nearestAbove/Below`, drawn
+  edges), firstTarget, price-action evidence (paths A/B/C, sweeps, edge retest with the §8 band, zone memory, path B 15% band,
+  near-midline A++ %), fib siren / R5 confluence "near the zone" (still §8 buffer; Lead to decide).
+- Alarm from Engine 26's raw state (`atZone.source`): IN_TRADE_ZONE = AT_ZONE, IN_READ_BAND / HELD = NEAR_ZONE (the adapter's
+  `locationAlarm.state` maps HELD to NONE; v7 reads the raw state).
+- Visit: id = Engine 26 zone visit id (`engine26LocationV3.zones[].visitId`); ends only when Engine 26 drops the zone (zone change,
+  incl. hand-off = new visit with `handoffFrom`) or publishes a new id (`ENGINE26_NEW_VISIT`). No 1m-close exit rule. HELD never
+  starts a visit. First cycle after the switch: the old v7 id is replaced (`ENGINE26_VISIT_ID_ADOPTED`, call resets once).
+- Rule 2 when ON: outside the reading area while Engine 26 keeps the visit = call kept (`READ_BAND_HELD_CALL_KEPT`), blocker
+  `HELD_OUTSIDE_READ_BAND_NO_ENTRY` (HELD) or `PRICE_OUTSIDE_ZONE_AND_BAND` (reading-area text).
+- Record: `location.readBand`, `visit.engine26VisitId / held / handoffFrom` (ON only); `readBandShadow` (OFF only, shadowOnly,
+  liveEffect false: inReadBand, inTradeZone, state, wouldBlock, liveBlocks, differsFromLive). R5 context line: "trading zone a–b,
+  reading area c–d (capped: …)".

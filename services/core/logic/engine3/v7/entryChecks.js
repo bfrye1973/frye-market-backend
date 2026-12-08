@@ -33,6 +33,7 @@
 // Also: price outside the zone and band, held < 2 cycles, stale setup, Engine 18
 // DEFENSE_FAILING (if Engine 18 is ever wired).
 
+import { tradeZoneGeometry } from "./readBand.js";
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 import { zoneBufferText } from "./zoneBuffer.js";
 import { ema10Travel } from "./structure.js";
@@ -148,7 +149,14 @@ export function checkEntry({
   const S = D === "SHORT", mid = g.midline, p = Number.isFinite(price) ? price : null;
 
   if (p === null) block("NO_PRICE", null, "no as-of price");
-  if (p !== null && !location.priceInZoneOrBand) block("PRICE_OUTSIDE_ZONE_AND_BAND", 2, `price outside the zone and its near-zone buffer (${zoneBufferText(config.location.bandPctOfWidth, config.location.bandMinPoints)}, approach side only)`);
+  const rb = location?.readBand?.mode === "MIDLINE" ? location.readBand : null;
+  // Engine 26 midline zones ON: the reading area (midline ± 30) replaces the buffer. HELD (price stepped out, the last
+  // completed 10m bar still in the reading area): the visit and call stay, no new entry (Engine 3 Lead, Dec 7).
+  if (rb && visit.readBandHeld && config.location.readBandHeldBlocksEntry) {
+    block("HELD_OUTSIDE_READ_BAND_NO_ENTRY", 2, `price outside the reading area ${rb.readBand.low}-${rb.readBand.high}; visit held by the last completed 10m bar: call kept, no new entry`);
+  } else if (p !== null && !location.priceInZoneOrBand) {
+    block("PRICE_OUTSIDE_ZONE_AND_BAND", 2, rb ? `price outside the reading area ${rb.readBand.low}-${rb.readBand.high} (midline ± 30)` : `price outside the zone and its near-zone buffer (${zoneBufferText(config.location.bandPctOfWidth, config.location.bandMinPoints)}, approach side only)`);
+  }
   // Rule 19 fast flip is the one allowed exception (published honestly as heldCycles=1, fastFlip=true).
   // Owner Dec 7 19:56 (Sentinel #680 F3): an entry on an acceptance call needs price inside the drawn zone (low <= price
   // <= high); the approach buffer is not enough. Only acceptance calls (switch ON) carry this subtype.
@@ -193,10 +201,13 @@ export function checkEntry({
       `${S ? "top" : "bottom"} half: needs a completed 10m close ${S ? "below" : "above"} the midline after ${e.halfZoneWaitMs / 60000} min in the zone`);
   }
   // Rule 16 §2C.
-  const far = e.farEdgeNoEntryPctOfWidth * g.width;
+  // Midline zones ON: on the trading zone (midline ± 20), so it matches the reading view; drawn zone otherwise.
+  const tz = rb && config.location.tradeZoneForMidlineBandAndRule16 ? tradeZoneGeometry(g, config.location.midlineBandPctOfWidth) : null;
+  const g16 = tz ?? g;
+  const far = e.farEdgeNoEntryPctOfWidth * g16.width;
   if (p !== null) {
-    if (!S && visit.approachSide !== "ABOVE" && p >= g.high - far) block("NO_LONG_INTO_TOP_FROM_BELOW", 16, "no LONG into the top of the zone from below (or unknown approach)");
-    if (S && visit.approachSide !== "BELOW" && p <= g.low + far) block("NO_SHORT_INTO_BOTTOM_FROM_ABOVE", 16, "no SHORT into the bottom of the zone from above (or unknown approach)");
+    if (!S && visit.approachSide !== "ABOVE" && p >= g16.high - far) block("NO_LONG_INTO_TOP_FROM_BELOW", 16, `no LONG into the top of the ${tz ? "trading zone" : "zone"} from below (or unknown approach)`);
+    if (S && visit.approachSide !== "BELOW" && p <= g16.low + far) block("NO_SHORT_INTO_BOTTOM_FROM_ABOVE", 16, `no SHORT into the bottom of the ${tz ? "trading zone" : "zone"} from above (or unknown approach)`);
   }
   // Rules 17 / 22 use the locked Strategy 1 stop (0.25% beyond the zone edge).
   const stop = strategy1Stop(D, g, config);

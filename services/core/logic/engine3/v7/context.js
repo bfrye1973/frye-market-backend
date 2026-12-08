@@ -109,14 +109,17 @@ export function buildContextRecord({ now, card, location, liquidity, inZone = un
   const age = (iso) => { const t = toMs(iso); return t === null ? null : now - t; };
   const strip = (x) => { if (!x) return null; const { read, reasonIfNot, ...rest } = x; return rest; };
   const g = location?.zone ?? null;
+  const rb = location?.readBand?.mode === "MIDLINE" ? location.readBand : null; // Engine 26 midline zones ON only
   const m = evidence?.midline ?? null;
   const sources = [
     { step: 1, source: "ENGINE22_SUBMICRO", read: card?.read === true, reasonIfNot: card?.read ? null : card?.reasonIfNot ?? "NOT_READ",
       ageMs: card?.read ? age(card.publishedAt) : null, text: card?.text ?? "Submicro not read", data: card?.read ? strip(card) : null },
     { step: 2, source: "ENGINE26_LOCATION", read: Boolean(g), reasonIfNot: g ? null : location?.alarm === "UNKNOWN" ? "NO_AS_OF_PRICE" : "NO_ENGINE26_ZONE", ageMs: null,
-      text: g ? `zone ${g.low}-${g.high}, midline ${g.midline}, buffer ${g.band} (${location.approachSide ?? "UNKNOWN"} side), alarm ${location.alarm}` : "Engine 26 zone not read",
+      text: g ? (rb ? `zone ${g.low}-${g.high}, midline ${g.midline}, trading zone ${rb.tradeZone.low}–${rb.tradeZone.high}, reading area ${rb.readBand.low}–${rb.readBand.high}${rb.readBand.capped ? ` (capped: ${String(rb.readBand.capReason ?? "halfway to the next zone").toLowerCase().replace(/_/g, " ")})` : ""}, ${rb.held ? "held by the last 10m bar (no new entry)" : rb.inTradeZone ? "in the trading zone" : rb.inReadBand ? "in the reading area" : "outside the reading area"}, alarm ${location.alarm}`
+        : `zone ${g.low}-${g.high}, midline ${g.midline}, buffer ${g.band} (${location.approachSide ?? "UNKNOWN"} side), alarm ${location.alarm}`) : "Engine 26 zone not read",
       data: g ? { zoneId: location.zoneId ?? null, low: g.low, high: g.high, midline: g.midline, buffer: g.band, approachSide: location.approachSide ?? null,
-        alarm: location.alarm ?? null, price: location.price ?? null, position: location.position ?? null } : null },
+        alarm: location.alarm ?? null, price: location.price ?? null, position: location.position ?? null,
+        ...(rb ? { tradeZone: rb.tradeZone, readBand: rb.readBand, engine26State: rb.engine26State, engine26VisitId: rb.engine26VisitId } : {}) } : null },
     inZone === undefined
       ? { step: 3, source: "ENGINE18_LIQUIDITY", read: liquidity?.read === true, reasonIfNot: liquidity?.read ? null : liquidity?.reasonIfNot ?? "NOT_READ",
         ageMs: liquidity?.ageMs ?? null, text: liquidity?.text ?? "Engine 18 not read", data: liquidity?.read ? liquidity.data : null }
