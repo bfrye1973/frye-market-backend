@@ -14,6 +14,7 @@ import {createOwnerZoneSource} from './engine18OwnerZoneSource.js';
 import {createZoneFinderLive,makeOhlcFetcher} from './engine2ZoneFinderLive.js';
 import {createLiveSession,isGlobexOpen} from './engine18RithmicLiveSession.js';
 import {runHistoryDepthTest} from './engine18HistoryDepthTest.js';
+import {createBookAccuracy} from './engine18BookAccuracy.js';
 import {createLiveBook,createBookMinuteStep,enrichSnapshotForOwner,publicOrderBookStub,ownerAuthorized,orderBookEnabled} from './engine18LiveBook.js';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -29,10 +30,17 @@ let live=null;
 if(LIVE){
  // Order book (Plan B): OFF unless ENGINE18_ORDER_BOOK_ENABLED=YES (requires Engine 18D pass of this SHA + owner OK).
  // Wall tracking runs once per completed minute from the runner (never from HTTP); live prints feed the minute tape.
- const liveBook=orderBookEnabled()?createLiveBook({symbol:process.env.RITHMIC_PAPER_SYMBOL||'ESZ6'}):null;
+ // Accuracy measurement (descriptive only, owner-only report): frozen estimate vs fresh snapshot at each 60 s refresh.
+ const accuracy=orderBookEnabled()?createBookAccuracy():null;
+ const liveBook=orderBookEnabled()?createLiveBook({symbol:process.env.RITHMIC_PAPER_SYMBOL||'ESZ6',accuracy}):null;
  const minuteStep=liveBook?createBookMinuteStep({liveBook}):null;
  const runner=createLiveRunner(minuteStep?{workerParams:{onLiveTrade:tr=>minuteStep.tape.add(tr)},
   onMinute:s=>minuteStep.step(s,{sessionKey:s?.session?.start??null})}:{});
+ if(accuracy)accuracy.setBboSource(()=>{const b=runner.health()?.builder;return b?{bid:b.bid,ask:b.ask}:null});
+ if(accuracy)setInterval(()=>{try{const r=accuracy.report();const d=r.days.at(-1);if(d)console.log('ENGINE18_BOOK_ACCURACY '+JSON.stringify({day:d.day,refreshes:d.refreshesCompared,
+  keys:{abs:d.keys.absErrorPct,bias:d.keys.signedBiasPct,p90:d.keys.p90AbsErrorQty,cov:d.keys.coveragePct,missed:d.keys.missedLevels,amb:d.keys.ambiguousSharePct},
+  near:{abs:d.nearTouch.absErrorPct,bias:d.nearTouch.signedBiasPct,p90:d.nearTouch.p90AbsErrorQty,cov:d.nearTouch.coveragePct,missed:d.nearTouch.missedLevels,amb:d.nearTouch.ambiguousSharePct},
+  bbo:d.bboCheck.exactPct,bbo1:d.bboCheck.withinOneTickPct,durMs:d.refreshDurationMs.median,cpu:d.cpuMsPerMin.median,rss:d.rssMb.last}))}catch{}},600000).unref?.();
  let session=null;
  try{session=createLiveSession({onMessage:m=>runner.onMessage(m),onWarm:mins=>runner.warm(mins),onLog:x=>console.log(x),book:liveBook})}
  catch(e){console.log('ENGINE18_LIVE_CONFIG_FAILED '+(/missing|only|explicit|invalid/.test(e?.message||'')?String(e.message).replace(/[^\w ,()\/.-]/g,''):'sanitized'))}
@@ -49,12 +57,16 @@ if(LIVE){
   // Resting quantities and wall readings only for the owner key (18D: CORS is not authentication).
   if(liveBook){try{s=ownerAuthorized(req)?enrichSnapshotForOwner(s,{liveBook,minuteStep}):publicOrderBookStub(s,liveBook)}catch(e){s.orderBook={enabled:true,error:String(e?.message||e).slice(0,120)}}}
   return {...s,ownerZonesSource:zoneSource.health(),...(zoneFinder?{zoneFinder:zoneFinder.snapshot()}:{})}};
- live={runner,session,health,zoneSource,zoneFinder,handler:createLiveHttpHandler({getSnapshot:req=>fullSnapshot(req),getHealth:health,
+ live={runner,session,health,zoneSource,zoneFinder,accuracy,handler:createLiveHttpHandler({getSnapshot:req=>fullSnapshot(req),getHealth:health,
   getWatched:()=>runner.watchedLevels(),addWatched:x=>runner.addWatchedLevel(x),
   env:{...process.env,ENGINE18_LIVE_ENDPOINT_ENABLED:'YES'}})};
 }
 const app=http.createServer((req,res)=>{
  if(live&&req.url==='/engine18/history-depth'&&req.method==='GET'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(live.depthTest||{phase:'NOT_RUN'}));return}
+ // Owner-only accuracy report (descriptive; counts and sums only, no raw book data).
+ if(live&&req.method==='GET'&&(req.url==='/engine18/book-accuracy'||req.url?.startsWith('/engine18/book-accuracy?'))){
+  const ok=live.accuracy&&ownerAuthorized(req);res.writeHead(ok?200:live.accuracy?403:404,{'content-type':'application/json','cache-control':'no-store'});
+  res.end(JSON.stringify(ok?live.accuracy.report():{error:live.accuracy?'OWNER_KEY_REQUIRED':'ORDER_BOOK_DISABLED'}));return}
  if(live&&live.handler(req,res))return;
  if(live&&req.url==='/health'&&req.method==='GET'){const h=live.health();
   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});

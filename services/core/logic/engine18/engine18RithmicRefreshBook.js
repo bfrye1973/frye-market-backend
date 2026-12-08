@@ -154,6 +154,9 @@ export function createRefreshBook(params={}){
   if(bad){st.refreshesRejected++;resetStreak('REFRESH_REJECTED');pushHistory({kind:'REFRESH',ok:false,reason:bad,atMs:now()});return}
   const seed=baselineAt===null;let d=null;const prevBaselineAt=baselineAt;
   if(!seed)d=compare(orders,f.staging,f.touched,tc.bidT,tc.askT);
+  // Accuracy measurement (descriptive, read-only): frozen running estimate vs this fresh snapshot, before the merge.
+  // Never alters the book; a failing observer is ignored.
+  if(!seed&&typeof P.onCompare==='function'){try{P.onCompare({estimate:orders,snapshot:f.staging,touched:f.touched,durationMs:now()-f.startedAt})}catch{st.compareObserverErrors=(st.compareObserverErrors||0)+1}}
   // New baseline (MIXED ESTIMATE): snapshot; orders touched by a USABLE update take the latest received
   // state. Unusable touches never remove or alter a genuine snapshot order. Every disagreeing touched
   // order keeps its snapshot-only version separately (ambiguous map).
