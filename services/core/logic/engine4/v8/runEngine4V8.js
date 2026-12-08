@@ -77,7 +77,9 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
   // Same location + visit rule as Engine 3 v7 (owner §8: approach-side buffer, side read from completed
   // 10m closes and fixed per visit; UNKNOWN = no buffer). Mirrors runEngine3V7 exactly.
   const locArgs = { engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff,
-    price: asOf.price, last10m: bars10m.at(-1) ?? null, bars10m, now, config: ENGINE3_V7_CONFIG };
+    price: asOf.price, last10m: bars10m.at(-1) ?? null, bars10m, now, config: ENGINE3_V7_CONFIG,
+    // Engine 26 midline zones ON: Engine 26's visit id and reading area, exactly as Engine 3 v7 (Engine 3 Lead, Dec 8; #677).
+    readBandMode: true };
   let location = readLocation({ ...locArgs, priorVisit: prior?.visit ?? null });
   const v = trackVisit({ prior: prior?.visit, location, bars1m, bars10m, now, config: ENGINE3_V7_CONFIG });
   if (v.state?.active && location.zone && location.approachSide !== v.state.active.bufferSide) {
