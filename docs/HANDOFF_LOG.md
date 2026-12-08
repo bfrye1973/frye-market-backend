@@ -694,3 +694,8 @@ Newest at the bottom. One short entry per work session.
 - Built the Engine 3 Lead's midline zone geometry with Brian's Dec 6/7 answers: trading zone ±20, reading area ±30 (capped halfway), targets and stop unchanged on the drawn edges (owner Dec 7 16:44; P1 stays on the drawn edge), far-side rule and wick carry retired for Engines 3/4 when ON, owner zones file only.
 - Replay finding: ending a visit on the live price flickers at the edge (Dec 6-7: 34 visits / 33 shut-offs). Built the end rule as "a completed 10m bar fully outside the reading area" (4 visits / 0 shut-offs). This needs owner OK.
 - Waits on: Engine 3 Lead review, Sentinel, then Brian (end rule + merge + switch).
+
+## 2026-12-07 (evening) — Engine 8 (Claude): Ironbeam DEMO live; DEMO copies PAPER with 3 MES
+- Real Ironbeam demo test passed (place bracket, find stop, move stop with read-back, cancel, flatten); formats match the code. Owner turned DEMO on (IRONBEAM_DEMO_ORDERS_ENABLED=1, set by Claude on owner request).
+- Owner rule (Dec 7): DEMO is realistic PAPER, so it copies PAPER exactly: 3 MES (P1, P2, P3). LIVE (real money) stays 2 MES (P1, P2). Per-account hard caps (DEMO 3, LIVE 2); CLAUDE.md exception updated.
+- Next: watch the first demo trades vs PAPER; LIVE after the owner's go (funds wired Dec 7).

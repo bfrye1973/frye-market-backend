@@ -78,7 +78,9 @@ test("config: two accounts, each with its own switch; live needs two settings", 
   assert.equal(live.baseUrl, "https://live.ironbeamapi.com/v2");
   assert.equal(ironbeamConfig({ IRONBEAM_DEMO_ORDERS_ENABLED: "1", LIVE_TRADING_ENABLED: "1" }, "LIVE").enabled, false,
     "the generic LIVE_TRADING_ENABLED setting is never read");
-  assert.equal(IRONBEAM_MAX_CONTRACTS, 2);
+  assert.equal(IRONBEAM_MAX_CONTRACTS, 3);
+  assert.equal(ironbeamConfig({}, "DEMO").contracts, 3, "DEMO copies PAPER: 3 MES");
+  assert.equal(ironbeamConfig({}, "LIVE").contracts, 2, "LIVE real money: 2 MES");
 });
 
 test("contract mapping to MES", () => {
@@ -106,12 +108,12 @@ test("guards: nothing is sent when disabled, live unconfirmed, or credentials mi
   } finally { s.server.close(); }
 });
 
-test("order checks: MES only, max 2 contracts, bracket never reversed", async () => {
+test("order checks: MES only, max 3 contracts on DEMO (2 on LIVE), bracket never reversed", async () => {
   const s = await stub();
   try {
     const c = createIronbeamClient({ env: envFor(s.base) });
     assert.equal((await c.placeMarketBracket({ exchSym: "XCME:ES.Z26", side: "BUY", stopLoss: 1, takeProfit: 2 })).error, "IRONBEAM_SYMBOL_NOT_MES");
-    assert.equal((await c.placeMarketBracket({ exchSym: "XCME:MES.Z26", side: "BUY", quantity: 3, stopLoss: 1, takeProfit: 2 })).error, "IRONBEAM_QUANTITY_OVER_CAP");
+    assert.equal((await c.placeMarketBracket({ exchSym: "XCME:MES.Z26", side: "BUY", quantity: 4, stopLoss: 1, takeProfit: 2 })).error, "IRONBEAM_QUANTITY_OVER_CAP");
     assert.equal((await c.placeMarketBracket({ exchSym: "XCME:MES.Z26", side: "BUY", stopLoss: 7411, takeProfit: 7306.75 })).error, "IRONBEAM_BRACKET_PRICES_REVERSED");
     assert.equal((await c.placeMarketBracket({ exchSym: "XCME:MES.Z26", side: "SELL", stopLoss: 7300, takeProfit: 7400 })).error, "IRONBEAM_BRACKET_PRICES_REVERSED");
     assert.equal(s.calls.length, 0);
@@ -122,7 +124,7 @@ test("Strategy 1 entry: two 1-contract MARKET brackets (A -> P1, B -> P2), same 
   const s = await stub();
   try {
     const c = createIronbeamClient({ env: envFor(s.base) });
-    const r = await placeStrategy1Brackets(c, { direction: "LONG", contract: "ESZ6", stop: 7306.75, p1: 7411, p2: 7424.5 });
+    const r = await placeStrategy1Brackets(c, { direction: "LONG", contract: "ESZ6", stop: 7306.75, targets: [7411, 7424.5] });
     assert.equal(r.ok, true, JSON.stringify(r));
     const places = s.calls.filter((x) => x.url.endsWith("/place"));
     assert.equal(places.length, 2);
@@ -143,9 +145,9 @@ test("move stop: updates the bracket's STOP child and confirms by reading it bac
   const s = await stub();
   try {
     const c = createIronbeamClient({ env: envFor(s.base) });
-    const placed = await placeStrategy1Brackets(c, { direction: "LONG", contract: "ESZ6", stop: 7306.75, p1: 7411, p2: 7424.5 });
+    const placed = await placeStrategy1Brackets(c, { direction: "LONG", contract: "ESZ6", stop: 7306.75, targets: [7411, 7424.5] });
     const all = await c.getOrders("ANY");
-    const stopA = findBracketStopChild(all.orders, placed.a.orderId);
+    const stopA = findBracketStopChild(all.orders, placed.placed[0].orderId);
     assert.equal(stopA.orderId, "O1-SL");
     const moved = await c.moveStop({ orderId: stopA.orderId, quantity: 1, stopPrice: 7344.75 });
     assert.equal(moved.ok, true, JSON.stringify(moved));
@@ -167,7 +169,7 @@ test("token expiry: one re-login, then the call succeeds; positions, fills, canc
     const fills = await c.getFills();
     assert.equal(fills.ok, true);
     assert.equal(s.calls.filter((x) => x.url === "/v2/auth").length, 2);
-    await placeStrategy1Brackets(c, { direction: "SHORT", contract: "ESZ6", stop: 7464, p1: 7378.5, p2: 7352 });
+    await placeStrategy1Brackets(c, { direction: "SHORT", contract: "ESZ6", stop: 7464, targets: [7378.5, 7352] });
     assert.equal((await c.cancelOrder("O1-TP")).ok, true);
     assert.equal(s.orders.find((o) => o.orderId === "O1-TP").status, "CANCELLED");
   } finally { s.server.close(); }

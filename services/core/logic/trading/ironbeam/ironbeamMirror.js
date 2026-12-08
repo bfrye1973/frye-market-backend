@@ -3,8 +3,8 @@
 // Two accounts, each independent: DEMO (always mirrors when its switch is on) and LIVE (real
 // money, only with IRONBEAM_LIVE_ORDERS_ENABLED=1 AND IRONBEAM_LIVE_CONFIRMED=YES).
 //
-// Per automatic PAPER entry fill: two 1-contract MARKET brackets, same stop; A take-profit = P1,
-// B take-profit = P2. Stop and target of each contract are held together at Ironbeam, so
+// Per automatic PAPER entry fill: one 1-contract MARKET bracket per target, same stop.
+// DEMO copies PAPER: 3 MES (P1, P2, P3). LIVE is the owner's real trade: 2 MES (P1, P2). Stop and target of each contract are held together at Ironbeam, so
 // every contract stays protected even if this system is down.
 // Before every entry the Ironbeam account must be flat (no MES position, no working MES order).
 // Each lifecycle cycle: move the working MES stops to the PAPER stop (halfway breakeven, then
@@ -118,7 +118,7 @@ function withAccountLock(account, fn) {
 }
 
 export async function mirrorPaperEntry({
-  paperKey, direction, contract, stop, p1, p2, paperFilledAt,
+  paperKey, direction, contract, stop, p1, p2, p3 = null, paperFilledAt,
   env = process.env, send = sendPushover, clientFor = (account) => createIronbeamClient({ env, account }), nowMs = Date.now(),
 } = {}) {
   const results = [];
@@ -157,24 +157,30 @@ export async function mirrorPaperEntry({
         return;
       }
 
+      // DEMO copies PAPER (P1, P2, P3; P3 falls back to P2); LIVE is the owner's 2 MES (P1, P2).
+      const n = ironbeamConfig(env, account).contracts;
+      const targets = [p1, p2, p3 ?? p2].slice(0, n);
       const record = {
-        status: "PLACING", direction, contract, exchSym,
+        status: "PLACING", direction, contract, exchSym, contracts: n,
         stop: toMesTick(stop, direction), p1: toMesTick(p1, direction), p2: toMesTick(p2, direction),
+        ...(n >= 3 ? { p3: toMesTick(p3 ?? p2, direction) } : {}),
         currentStop: toMesTick(stop, direction), startedAt: new Date(nowMs).toISOString(), v: 0,
       };
       state.trades[paperKey] = record;
       writeMirrorState(env, account, state); // before any order: a crash can never cause a second entry
 
-      const placed = await placeStrategy1Brackets(client, { direction, contract, stop, p1, p2 });
+      const placed = await placeStrategy1Brackets(client, { direction, contract, stop, targets });
+      const tpText = `P1 ${record.p1} | P2 ${record.p2}${n >= 3 ? ` | P3 ${record.p3}` : ""}`;
       if (placed.ok) {
-        Object.assign(record, { status: "OPEN", a: { orderId: placed.a.orderId }, b: { orderId: placed.b.orderId }, openedAt: new Date().toISOString() });
-        await alert(send, account, `${direction} 2 MES entered`, `Stop ${record.stop} | P1 ${record.p1} | P2 ${record.p2}`);
+        Object.assign(record, { status: "OPEN", brackets: placed.placed.map((b) => b.orderId), a: { orderId: placed.placed[0]?.orderId }, b: { orderId: placed.placed[1]?.orderId ?? null }, openedAt: new Date().toISOString() });
+        await alert(send, account, `${direction} ${n} MES entered`, `Stop ${record.stop} | ${tpText}`);
       } else if (placed.partial) {
-        Object.assign(record, { status: placed.unclear ? "ATTENTION" : "PARTIAL", a: { orderId: placed.a?.orderId ?? null }, error: placed.error });
-        await alert(send, account, placed.unclear ? "contract 2 entry UNCLEAR" : "only 1 of 2 contracts entered",
+        const got = placed.placed.length;
+        Object.assign(record, { status: placed.unclear ? "ATTENTION" : "PARTIAL", brackets: placed.placed.map((b) => b.orderId), a: { orderId: placed.placed[0]?.orderId ?? null }, error: placed.error });
+        await alert(send, account, placed.unclear ? `contract ${got + 1} entry UNCLEAR` : `only ${got} of ${n} contracts entered`,
           placed.unclear
-            ? `Contract 2 got no clear answer (${placed.error}); it may be open. Contract 1 is in with its stop and P1. Check Ironbeam; stops are still managed each cycle.`
-            : `Contract 2 failed (${placed.error}). Contract 1 is protected by its own stop and P1 target.`);
+            ? `Contract ${got + 1} got no clear answer (${placed.error}); it may be open. ${got} contract(s) are in with their stops and targets. Check Ironbeam; stops are still managed each cycle.`
+            : `Contract ${got + 1} failed (${placed.error}). ${got} contract(s) are protected by their own stops and targets.`);
       } else if (placed.unclear) {
         Object.assign(record, { status: "ATTENTION", error: placed.error, stage: placed.stage ?? null });
         await alert(send, account, "entry UNCLEAR", `${direction} entry got no clear answer (${placed.error}); it may be open. Check Ironbeam. If it is, its stops are still managed each cycle.`);
@@ -233,7 +239,7 @@ export async function syncIronbeamMirrors({
         }
         // Every working MES stop in this account belongs to this trade (one trade at a time,
         // account flat before entry). Covers bracket stops whose IDs were never returned.
-        const ourParents = new Set([t.a?.orderId, t.b?.orderId].filter(Boolean).map(String));
+        const ourParents = new Set([...(t.brackets || []), t.a?.orderId, t.b?.orderId].filter(Boolean).map(String));
         const ours = (o) => (o?.exchSym ? (sym ? String(o.exchSym) === sym : isMes(o.exchSym)) : ourParents.has(String(o?.parentOrderId)));
         const stops = allOrders.filter((o) => isWorking(o) && isStopOrder(o) && ours(o));
 
@@ -325,8 +331,8 @@ export async function runIronbeamKillSwitch({
           const qty = Math.abs(num(p?.quantity) || 0);
           const side = positionSide(p);
           if (!qty || !isMes(p?.exchSym) || !side) { if (qty && isMes(p?.exchSym)) failed++; continue; }
-          const r = await client.placeFlattenOrder({ exchSym: p.exchSym, side: side === "LONG" ? "SELL" : "BUY", quantity: Math.min(qty, 2) });
-          if (r.ok && qty <= 2) flattened++; else if (r.ok) { flattened++; failed++; /* more left: next run */ } else failed++;
+          const r = await client.placeFlattenOrder({ exchSym: p.exchSym, side: side === "LONG" ? "SELL" : "BUY", quantity: Math.min(qty, ironbeamConfig(env, account).contracts) });
+          if (r.ok && qty <= ironbeamConfig(env, account).contracts) flattened++; else if (r.ok) { flattened++; failed++; /* more left: next run */ } else failed++;
         }
       } else failed++;
       const state = readMirrorState(env, account);

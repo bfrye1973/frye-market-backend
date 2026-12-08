@@ -80,7 +80,7 @@ function setup(base, extra = {}) {
   return { dir, env, alerts, send };
 }
 const NOW = Date.parse("2026-12-07T15:00:00Z");
-const entry = (over = {}) => ({ paperKey: "K1", direction: "LONG", contract: "ESZ6", stop: 7306.75, p1: 7411, p2: 7424.5, paperFilledAt: new Date(NOW - 20000).toISOString(), nowMs: NOW, ...over });
+const entry = (over = {}) => ({ paperKey: "K1", direction: "LONG", contract: "ESZ6", stop: 7306.75, p1: 7411, p2: 7424.5, p3: 7437.25, paperFilledAt: new Date(NOW - 20000).toISOString(), nowMs: NOW, ...over });
 
 test("off by default: no account switch on -> nothing sent, nothing written", async () => {
   const s = await ironbeamStub();
@@ -95,17 +95,17 @@ test("off by default: no account switch on -> nothing sent, nothing written", as
   } finally { s.server.close(); }
 });
 
-test("entry: 2 x 1-contract MARKET brackets on DEMO (P1 / P2, same stop); never twice; one trade at a time; never late", async () => {
+test("entry: 3 x 1-contract MARKET brackets on DEMO (P1 / P2 / P3, same stop); never twice; one trade at a time; never late", async () => {
   const s = await ironbeamStub();
   const { env, alerts, send } = setup(s.base);
   try {
     const r = await mirrorPaperEntry({ ...entry(), env, send });
     assert.deepEqual(r.map((x) => [x.account, x.status]), [["DEMO", "OPEN"]]);
     const places = s.calls.filter((c) => c.url.endsWith("/place"));
-    assert.equal(places.length, 2);
+    assert.equal(places.length, 3);
     assert.deepEqual(places.map((p) => [p.body.side, p.body.quantity, p.body.stopLoss, p.body.takeProfit, p.body.exchSym]),
-      [["BUY", 1, 7306.75, 7411, "XCME:MES.Z26"], ["BUY", 1, 7306.75, 7424.5, "XCME:MES.Z26"]]);
-    assert.match(alerts.at(-1).title, /DEMO: LONG 2 MES entered/);
+      [["BUY", 1, 7306.75, 7411, "XCME:MES.Z26"], ["BUY", 1, 7306.75, 7424.5, "XCME:MES.Z26"], ["BUY", 1, 7306.75, 7437.25, "XCME:MES.Z26"]]);
+    assert.match(alerts.at(-1).title, /DEMO: LONG 3 MES entered/);
     assert.equal(alerts.at(-1).priority, 1);
     assert.equal(readMirrorState(env, "DEMO").trades.K1.status, "OPEN");
     // same PAPER fill again -> no second entry
@@ -115,7 +115,7 @@ test("entry: 2 x 1-contract MARKET brackets on DEMO (P1 / P2, same stop); never 
     // a fill older than 2 minutes is never chased
     const late = setup(s.base);
     assert.equal((await mirrorPaperEntry({ ...entry({ paperFilledAt: new Date(NOW - 180000).toISOString() }), env: late.env, send: late.send }))[0].skipped, "PAPER_FILL_TOO_OLD");
-    assert.equal(s.calls.filter((c) => c.url.endsWith("/place")).length, 2, "still only the first two orders");
+    assert.equal(s.calls.filter((c) => c.url.endsWith("/place")).length, 3, "still only the first three orders");
   } finally { s.server.close(); }
 });
 
@@ -126,7 +126,7 @@ test("partial entry: bracket B rejected -> PARTIAL, alert, contract 1 keeps its 
   try {
     const r = await mirrorPaperEntry({ ...entry(), env, send });
     assert.equal(r[0].status, "PARTIAL");
-    assert.match(alerts.at(-1).title, /only 1 of 2/);
+    assert.match(alerts.at(-1).title, /only 1 of 3/);
   } finally { s.server.close(); }
 });
 
@@ -137,7 +137,7 @@ test("stops follow PAPER: only tighter, confirmed by read-back; a failed move ke
     await mirrorPaperEntry({ ...entry(), env, send });
     // halfway to P1 -> PAPER stop = breakeven 7344.75
     await syncIronbeamMirrors({ paperStops: { K1: { stop: 7344.75, paperStatus: "OPEN" } }, env, send });
-    assert.deepEqual(s.orders.filter((o) => o.orderType === "3").map((o) => o.stopPrice), [7344.75, 7344.75]);
+    assert.deepEqual(s.orders.filter((o) => o.orderType === "3").map((o) => o.stopPrice), [7344.75, 7344.75, 7344.75]);
     assert.match(alerts.at(-1).title, /stop moved to 7344.75/);
     // a looser PAPER stop is never applied
     const before = s.calls.length;
@@ -197,7 +197,7 @@ test("kill switch: cancels working orders, flattens, blocks new entries; quiet o
     assert.equal(r[0].flattened, 1);
     assert.ok(s.orders.filter((o) => o.orderType !== "1").every((o) => o.status === "CANCELLED"));
     const flatten = s.calls.filter((c) => c.url.endsWith("/place") && c.body.stopLoss === undefined);
-    assert.deepEqual(flatten.map((c) => [c.body.side, c.body.quantity]), [["SELL", 2]]);
+    assert.deepEqual(flatten.map((c) => [c.body.side, c.body.quantity]), [["SELL", 3]]);
     assert.match(alerts.at(-1).title, /KILL SWITCH/);
     assert.equal(readMirrorState(env, "DEMO").trades.K1.status, "KILLED");
     assert.equal((await mirrorPaperEntry({ ...entry({ paperKey: "K3" }), env: killEnv, send }))[0].skipped, "KILL_SWITCH");
@@ -212,12 +212,12 @@ test("kill switch on a SHORT buys to close (never adds), and works with the orde
   const s = await ironbeamStub();
   const { env, send } = setup(s.base);
   try {
-    await mirrorPaperEntry({ ...entry({ direction: "SHORT", stop: 7340, p1: 7300, p2: 7290 }), env, send });
-    assert.deepEqual(s.positions.map((p) => [p.side, p.quantity]), [["SHORT", 2]]);
+    await mirrorPaperEntry({ ...entry({ direction: "SHORT", stop: 7340, p1: 7300, p2: 7290, p3: 7280 }), env, send });
+    assert.deepEqual(s.positions.map((p) => [p.side, p.quantity]), [["SHORT", 3]]);
     const killEnv = { ...env, IRONBEAM_KILL_SWITCH: "1", IRONBEAM_DEMO_ORDERS_ENABLED: "0" };
     await runIronbeamKillSwitch({ env: killEnv, send });
     const flatten = s.calls.filter((c) => c.url.endsWith("/place") && c.body.stopLoss === undefined);
-    assert.deepEqual(flatten.map((c) => [c.body.side, c.body.quantity]), [["BUY", 2]]);
+    assert.deepEqual(flatten.map((c) => [c.body.side, c.body.quantity]), [["BUY", 3]]);
     assert.equal(s.positions[0].quantity, 0, "flat, not SHORT 4");
     assert.equal(positionSide({ quantity: 2, side: "SHORT" }), "SHORT");
     assert.equal(positionSide({ quantity: -1 }), "SHORT");
@@ -286,7 +286,7 @@ test("nested bracket stops without symbol/parent fields are still found and move
     const origFind = s.orders.find.bind(s.orders);
     s.orders.find = (fn) => origFind(fn) || childList.find(fn);
     await syncIronbeamMirrors({ paperStops: { K1: { stop: 7344.75, paperStatus: "OPEN" } }, env, send });
-    assert.deepEqual(childList.filter((o) => o.orderType === "3").map((o) => o.stopPrice), [7344.75, 7344.75]);
+    assert.deepEqual(childList.filter((o) => o.orderType === "3").map((o) => o.stopPrice), [7344.75, 7344.75, 7344.75]);
     assert.ok(!alerts.some((a) => /POSITION WITHOUT STOP/.test(a.title)));
   } finally { s.server.close(); }
 });
@@ -301,7 +301,7 @@ test("kill switch never cancels the owner's non-MES orders", async () => {
   } finally { s.server.close(); }
 });
 
-test("two PAPER fills seconds apart: only one Ironbeam entry (2-contract cap holds)", async () => {
+test("two PAPER fills seconds apart: only one Ironbeam entry (contract cap holds)", async () => {
   const s = await ironbeamStub();
   const { env, send } = setup(s.base);
   try {
@@ -309,7 +309,23 @@ test("two PAPER fills seconds apart: only one Ironbeam entry (2-contract cap hol
       mirrorPaperEntry({ ...entry(), env, send }),
       mirrorPaperEntry({ ...entry({ paperKey: "K2" }), env, send }),
     ]);
-    assert.equal(s.calls.filter((c) => c.url.endsWith("/place")).length, 2);
+    assert.equal(s.calls.filter((c) => c.url.endsWith("/place")).length, 3);
     assert.deepEqual([r1[0].status ?? r1[0].skipped, r2[0].status ?? r2[0].skipped].sort(), ["OPEN", "POSITION_ALREADY_OPEN"]);
+  } finally { s.server.close(); }
+});
+
+
+test("LIVE (real money) is 2 MES: P1 and P2 only, never P3", async () => {
+  const s = await ironbeamStub();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e8-ib-live-"));
+  const env = { ENGINE8_PAPER_DATA_DIR: dir, IRONBEAM_LIVE_ORDERS_ENABLED: "1", IRONBEAM_LIVE_CONFIRMED: "YES",
+    IRONBEAM_LIVE_USERNAME: "LIVE1", IRONBEAM_LIVE_PASSWORD: "pw", IRONBEAM_LIVE_API_KEY: "k", IRONBEAM_LIVE_BASE_URL_OVERRIDE: s.base };
+  const alerts = [];
+  try {
+    const r = await mirrorPaperEntry({ ...entry(), env, send: async (m) => { alerts.push(m); return { ok: true }; } });
+    assert.deepEqual(r.map((x) => [x.account, x.status]), [["LIVE", "OPEN"]]);
+    const places = s.calls.filter((c) => c.url.endsWith("/place"));
+    assert.deepEqual(places.map((p) => [p.body.quantity, p.body.takeProfit]), [[1, 7411], [1, 7424.5]]);
+    assert.match(alerts.at(-1).title, /LIVE: LONG 2 MES entered/);
   } finally { s.server.close(); }
 });

@@ -46,10 +46,10 @@ test("automatic PAPER entry fill -> Ironbeam DEMO brackets (switch on); non-Stra
     assert.equal(calls.length, 0, "manual/test Strategy 1 PAPER trades are never mirrored");
     const r = await paper.executeTradeTicket(ticket("S1-1", "intraday_scalp@10m", canonical));
     assert.equal(r.ok, true, JSON.stringify(r));
-    for (let i = 0; i < 40 && calls.filter((c) => c.url.endsWith("/place")).length < 2; i++) await new Promise((x) => setTimeout(x, 50));
+    for (let i = 0; i < 40 && calls.filter((c) => c.url.endsWith("/place")).length < 3; i++) await new Promise((x) => setTimeout(x, 50));
     const places = calls.filter((c) => c.url.endsWith("/place"));
     assert.deepEqual(places.map((p) => [p.body.side, p.body.quantity, p.body.stopLoss, p.body.takeProfit, p.body.exchSym]),
-      [["BUY", 1, 7306.75, 7411, "XCME:MES.Z26"], ["BUY", 1, 7306.75, 7424.5, "XCME:MES.Z26"]]);
+      [["BUY", 1, 7306.75, 7411, "XCME:MES.Z26"], ["BUY", 1, 7306.75, 7424.5, "XCME:MES.Z26"], ["BUY", 1, 7306.75, 7424.5, "XCME:MES.Z26"]]);
     assert.equal(r.avgPrice, 7344.75, "the PAPER result itself is unchanged");
   } finally {
     server.close();

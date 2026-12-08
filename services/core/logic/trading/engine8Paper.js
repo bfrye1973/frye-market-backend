@@ -859,6 +859,7 @@ try {
       stop: toNumberOrNull(ticket?.stop?.price),
       p1: priceOf("T1", 0),
       p2: priceOf("T2", 1),
+      p3: priceOf("T3", 2),
       paperFilledAt: filledAt,
     })).catch(() => null);
   }
