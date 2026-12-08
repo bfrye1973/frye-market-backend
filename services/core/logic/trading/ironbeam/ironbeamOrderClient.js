@@ -20,7 +20,10 @@
 // Brackets: "The quantity is the same for all orders in the bracket", so Strategy 1 uses two
 // 1-contract brackets (A: take-profit P1, B: take-profit P2) with the same stop.
 
-export const IRONBEAM_MAX_CONTRACTS = 2;
+// Owner (Dec 7, 2026): DEMO copies PAPER exactly (3 MES: P1, P2, P3); LIVE (real money) is
+// 2 MES (P1, P2). These caps are hard limits per account.
+export const IRONBEAM_CONTRACTS = Object.freeze({ DEMO: 3, LIVE: 2 });
+export const IRONBEAM_MAX_CONTRACTS = 3; // largest cap of any account
 const DEMO_BASE = "https://demo.ironbeamapi.com/v2";
 const LIVE_BASE = "https://live.ironbeamapi.com/v2";
 const TIMEOUT_MS = 8000;
@@ -45,6 +48,7 @@ export function ironbeamConfig(env = process.env, account = "DEMO") {
     account: acc,
     mode: acc,
     enabled,
+    contracts: IRONBEAM_CONTRACTS[acc],
     liveRequestedButNotConfirmed: acc === "LIVE" && env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED !== "YES",
     baseUrl: String(env[`IRONBEAM_${acc}_BASE_URL_OVERRIDE`] || (acc === "LIVE" ? LIVE_BASE : DEMO_BASE)).replace(/\/+$/, ""),
     accountId: String(k("ACCOUNT_ID") || k("USERNAME") || "").trim(),
@@ -141,7 +145,7 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
       const qty = num(quantity);
       if (!exchSym || !/^XCME:MES\./.test(exchSym)) return { ok: false, error: "IRONBEAM_SYMBOL_NOT_MES" };
       if (side !== "BUY" && side !== "SELL") return { ok: false, error: "IRONBEAM_SIDE_INVALID" };
-      if (!(qty >= 1) || qty > IRONBEAM_MAX_CONTRACTS || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
+      if (!(qty >= 1) || qty > cfg.contracts || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
       const sl = num(stopLoss), tp = num(takeProfit);
       if (sl === null || tp === null) return { ok: false, error: "IRONBEAM_BRACKET_PRICES_MISSING" };
       // A BUY's stop must be below and target above (mirror for SELL), never a reversed bracket.
@@ -159,7 +163,7 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
       const qty = num(quantity);
       if (!exchSym || !/^XCME:MES\./.test(exchSym)) return { ok: false, error: "IRONBEAM_SYMBOL_NOT_MES" };
       if (side !== "BUY" && side !== "SELL") return { ok: false, error: "IRONBEAM_SIDE_INVALID" };
-      if (!(qty >= 1) || qty > IRONBEAM_MAX_CONTRACTS || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
+      if (!(qty >= 1) || qty > cfg.contracts || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
       const r = await call("POST", `/order/${acct()}/place`, {
         accountId: cfg.accountId, exchSym, side, quantity: qty, orderType: ORDER_TYPE.MARKET, duration: DURATION.DAY, waitForOrderId: true,
       }, { riskReducing: true });
@@ -177,7 +181,7 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
     // Move a working STOP order (a bracket's stop child) and read it back.
     async moveStop({ orderId, quantity, stopPrice }) {
       const sp = num(stopPrice), q = num(quantity);
-      if (!orderId || sp === null || !(q >= 1) || q > IRONBEAM_MAX_CONTRACTS) return { ok: false, error: "IRONBEAM_MOVE_STOP_INPUT_INVALID" };
+      if (!orderId || sp === null || !(q >= 1) || q > cfg.contracts) return { ok: false, error: "IRONBEAM_MOVE_STOP_INPUT_INVALID" };
       const r = await call("PUT", `/order/${acct()}/update/${encodeURIComponent(orderId)}`, { orderId: String(orderId), quantity: q, stopPrice: sp });
       if (!r.ok) return r;
       const back = await this.getOrders("ANY");
@@ -219,20 +223,27 @@ export function toMesTick(price, direction) {
   return Math.round(t * MES_TICK * 100) / 100;
 }
 
-// Strategy 1 entry: two 1-contract brackets (A -> P1, B -> P2), same stop.
-// If B fails after A was placed, returns partial so the caller can alert and protect.
-export async function placeStrategy1Brackets(client, { direction, contract, stop, p1, p2 }) {
+// Strategy 1 entry: one 1-contract bracket per target, same stop (DEMO: P1, P2, P3;
+// LIVE: P1, P2). If a later bracket fails after the first was placed, returns partial.
+export async function placeStrategy1Brackets(client, { direction, contract, stop, targets }) {
   const exchSym = mesExchSymFromContract(contract);
   if (!exchSym) return { ok: false, error: "IRONBEAM_CONTRACT_UNMAPPED" };
   const side = direction === "LONG" ? "BUY" : direction === "SHORT" ? "SELL" : null;
   if (!side) return { ok: false, error: "IRONBEAM_DIRECTION_INVALID" };
-  stop = toMesTick(stop, direction); p1 = toMesTick(p1, direction); p2 = toMesTick(p2, direction);
-  if (stop === null || p1 === null || p2 === null) return { ok: false, error: "IRONBEAM_PRICE_MISSING" };
-  const a = await client.placeMarketBracket({ exchSym, side, quantity: 1, stopLoss: stop, takeProfit: p1 });
-  if (!a.ok) return { ok: false, error: a.error, stage: "BRACKET_A", unclear: Boolean(a.unclear), exchSym, a };
-  const b = await client.placeMarketBracket({ exchSym, side, quantity: 1, stopLoss: stop, takeProfit: p2 });
-  if (!b.ok) return { ok: false, error: b.error, stage: "BRACKET_B", partial: true, unclear: Boolean(b.unclear), exchSym, a, b };
-  return { ok: true, exchSym, side, a, b };
+  stop = toMesTick(stop, direction);
+  const tps = (Array.isArray(targets) ? targets : []).map((t) => toMesTick(t, direction));
+  if (stop === null || tps.length === 0 || tps.some((t) => t === null)) return { ok: false, error: "IRONBEAM_PRICE_MISSING" };
+  const placed = [];
+  for (let i = 0; i < tps.length; i++) {
+    const r = await client.placeMarketBracket({ exchSym, side, quantity: 1, stopLoss: stop, takeProfit: tps[i] });
+    if (!r.ok) {
+      return i === 0
+        ? { ok: false, error: r.error, stage: "BRACKET_1", unclear: Boolean(r.unclear), exchSym, placed }
+        : { ok: false, error: r.error, stage: `BRACKET_${i + 1}`, partial: true, unclear: Boolean(r.unclear), exchSym, placed };
+    }
+    placed.push({ orderId: r.orderId, takeProfit: tps[i] });
+  }
+  return { ok: true, exchSym, side, placed };
 }
 
 // Orders as one flat list: top-level orders plus their nested childOrders.

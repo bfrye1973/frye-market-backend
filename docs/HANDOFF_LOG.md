@@ -677,3 +677,8 @@ Newest at the bottom. One short entry per work session.
 - Not done (owner to decide/defer before LIVE): auto-place a protective stop when one is missing, cancel-and-replace on a failed move, admin-route kill switch, quantity vs expected check. Breakeven = PAPER entry price (slippage can make it a small loss).
 - Next: Sentinel re-review; owner merge; demo key in Render; read-only demo login; owner turns on IRONBEAM_DEMO_ORDERS_ENABLED=1.
 - Sentinel re-review @0fd1986: PASS WITH NITS. Then fixed: nested stop children inherit symbol/parent (A), kill switch cancels only MES orders (B), one entry at a time per account in-process (D), STOP MOVE FAILED alert once per level (E), kill-switch counts, unclear entry not closed for 10 min (G). Left: C (sync skipped while Engine 10 / bars are down; reconcile resumes next good cycle). Kill switch acts on LIVE as soon as LIVE credentials exist in Render.
+
+## 2026-12-07 (evening) — Engine 8 (Claude): Ironbeam DEMO live; DEMO copies PAPER with 3 MES
+- Real Ironbeam demo test passed (place bracket, find stop, move stop with read-back, cancel, flatten); formats match the code. Owner turned DEMO on (IRONBEAM_DEMO_ORDERS_ENABLED=1, set by Claude on owner request).
+- Owner rule (Dec 7): DEMO is realistic PAPER, so it copies PAPER exactly: 3 MES (P1, P2, P3). LIVE (real money) stays 2 MES (P1, P2). Per-account hard caps (DEMO 3, LIVE 2); CLAUDE.md exception updated.
+- Next: watch the first demo trades vs PAPER; LIVE after the owner's go (funds wired Dec 7).
