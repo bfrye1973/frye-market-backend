@@ -33,7 +33,7 @@
 // Also: price outside the zone and band, held < 2 cycles, stale setup, Engine 18
 // DEFENSE_FAILING (if Engine 18 is ever wired).
 
-import { tradeZoneGeometry } from "./readBand.js";
+import { tradeZoneGeometry, priceInBand } from "./readBand.js";
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 import { zoneBufferText } from "./zoneBuffer.js";
 import { ema10Travel } from "./structure.js";
@@ -156,6 +156,11 @@ export function checkEntry({
     block("HELD_OUTSIDE_READ_BAND_NO_ENTRY", 2, `price outside the reading area ${rb.readBand.low}-${rb.readBand.high}; visit held by the last completed 10m bar: call kept, no new entry`);
   } else if (p !== null && !location.priceInZoneOrBand) {
     block("PRICE_OUTSIDE_ZONE_AND_BAND", 2, rb ? `price outside the reading area ${rb.readBand.low}-${rb.readBand.high} (midline ± 30)` : `price outside the zone and its near-zone buffer (${zoneBufferText(config.location.bandPctOfWidth, config.location.bandMinPoints)}, approach side only)`);
+  } else if (rb && p !== null && config.location.readBandWatchOnlyNoEntry && !priceInBand(p, rb.tradeZone)) {
+    // Owner + Engine 3 Lead Dec 7 (replay Dec 6-7: every LONG B entry in the reading area above the drawn top lost at
+    // 30 and 60 min): the reading area (midline ± 30) is WATCH ONLY. Visit, call, memory, acceptance counting and Rule B
+    // continue there; a new entry needs price inside Engine 26's trading zone (midline ± 20, same half-open test).
+    block("READ_BAND_WATCH_ONLY_NO_ENTRY", 2, `price in the reading area ${rb.readBand.low}-${rb.readBand.high} but outside the trading zone ${rb.tradeZone.low}-${rb.tradeZone.high} (midline ± 20): watch only, no new entry`);
   }
   // Rule 19 fast flip is the one allowed exception (published honestly as heldCycles=1, fastFlip=true).
   // Owner Dec 7 19:56 (Sentinel #680 F3): an entry on an acceptance call needs price inside the drawn zone (low <= price

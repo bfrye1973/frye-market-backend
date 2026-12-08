@@ -12,6 +12,8 @@
 //
 // Engine 26 states: IN_TRADE_ZONE -> AT_ZONE, IN_READ_BAND -> NEAR_ZONE, HELD_LAST_10M_BAR_IN_READ_BAND -> NEAR_ZONE
 // (visit kept alive by Engine 26; Engine 3 keeps its call but gives no new entry: HELD_OUTSIDE_READ_BAND_NO_ENTRY).
+// Entries (owner + Lead Dec 7): only inside the trading zone. Reading area outside it = watch only
+// (READ_BAND_WATCH_ONLY_NO_ENTRY): visit, call, memory, acceptance counting and Rule B continue.
 // No own copy of the geometry: bands come from Engine 26; the inside test mirrors Engine 26's priceInBand (the halfway
 // price belongs to the upper zone). Pure, never throws. Switch off (or no opt-in): every helper falls back to the
 // exact §8 functions in zoneBuffer.js, so the output is unchanged.
@@ -115,6 +117,8 @@ export function readBandRecord({ g, state, price, e26Visit = null }) {
   return {
     schema: READ_BAND_SCHEMA, mode: "MIDLINE", source: "ENGINE26_MIDLINE_ZONES",
     engine26State: state ?? null, held: state === ENGINE26_HELD_STATE, inReadBand, inTradeZone,
+    // Owner + Lead Dec 7: entries only inside the trading zone; the rest of the reading area is watch only.
+    watchOnly: inReadBand === null ? null : inReadBand === true && inTradeZone !== true, entryZone: "TRADE_ZONE",
     midline: m.midline, tradeZone: { low: m.tradeZone.low, high: m.tradeZone.high },
     readBand: { low: m.readBand.low, high: m.readBand.high, capped: m.readBand.capped, capReason: m.readBand.capReason },
     nextZoneUp: m.nextZoneUp, nextZoneDown: m.nextZoneDown,
@@ -134,8 +138,8 @@ export function readBandShadowOf({ la, zoneId = null, price = null, priceInZoneO
   const state = z ? rawStateOf(z) : "AWAY";
   const inReadBand = geo && p !== null ? priceInBand(p, geo.readBand) : p === null ? null : false;
   const inTradeZone = geo && p !== null ? priceInBand(p, geo.tradeZone) : p === null ? null : false;
-  // Same rule as the ON path: entry needs live price in the reading area (HELD = outside it, no entry).
-  const wouldBlock = inReadBand === null ? null : !(inReadBand === true && LIVE_STATES.has(state) && state !== ENGINE26_HELD_STATE);
+  // Same rule as the ON path: entry needs live price inside the trading zone (reading area = watch only; HELD = no entry).
+  const wouldBlock = inTradeZone === null ? null : !(inTradeZone === true && LIVE_STATES.has(state) && state !== ENGINE26_HELD_STATE);
   const liveBlocks = priceInZoneOrBand === null ? null : priceInZoneOrBand !== true;
   return {
     schema: READ_BAND_SCHEMA, shadowOnly: true, liveEffect: false,

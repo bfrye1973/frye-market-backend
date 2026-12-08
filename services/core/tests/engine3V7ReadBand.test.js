@@ -73,7 +73,9 @@ test("config: read band keys labelled; geometry from Engine 26 only", () => {
   assert.equal(ENGINE3_V7_CONFIG.location.followEngine26ReadBand, true);
   assert.equal(ENGINE3_V7_CONFIG.location.readBandHeldBlocksEntry, true);
   assert.equal(ENGINE3_V7_CONFIG.location.tradeZoneForMidlineBandAndRule16, true);
-  for (const k of ["followEngine26ReadBand", "readBandHeldBlocksEntry", "tradeZoneForMidlineBandAndRule16"]) assert.ok(ENGINE3_V7_PROVENANCE[`location.${k}`], k);
+  assert.equal(ENGINE3_V7_CONFIG.location.readBandWatchOnlyNoEntry, true);
+  assert.equal(ENGINE3_V7_PROVENANCE["location.readBandWatchOnlyNoEntry"], "OWNER_LOCKED");
+  for (const k of ["followEngine26ReadBand", "readBandHeldBlocksEntry", "tradeZoneForMidlineBandAndRule16", "readBandWatchOnlyNoEntry"]) assert.ok(ENGINE3_V7_PROVENANCE[`location.${k}`], k);
   // No ±20 / ±30 numbers in v7 config.
   assert.ok(!JSON.stringify(ENGINE3_V7_CONFIG).match(/"(tradeHalfWidth|readHalfWidth)"/));
 });
@@ -120,7 +122,21 @@ test("Dec 6 breakout shape ON: 7,314-7,317 stays in the reading area (7,258-7,31
   const sh = offBrk.find((o) => o.out.readBandShadow)?.out.readBandShadow;
   assert.ok(sh);
   assert.equal(sh.shadowOnly, true); assert.equal(sh.liveEffect, false);
-  assert.equal(sh.state, "IN_READ_BAND"); assert.equal(sh.inReadBand, true); assert.equal(sh.wouldBlock, false);
+  // Reading area above the trading zone (7,308): watch only, so the midline view would block an entry here too.
+  assert.equal(sh.state, "IN_READ_BAND"); assert.equal(sh.inReadBand, true); assert.equal(sh.inTradeZone, false); assert.equal(sh.wouldBlock, true);
+  // ON (owner + Lead Dec 7): the visit continues and the LONG call is kept at 7,314-7,318, but no entry (watch only).
+  for (const o of brk) {
+    assert.equal(o.out.direction, "LONG", `minute ${o.i}`);
+    assert.equal(o.out.entryOk, "no");
+    assert.ok(o.out.entryEligibility.blockers.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `minute ${o.i}`);
+    assert.equal(o.out.location.readBand.watchOnly, true);
+    assert.equal(o.out.location.readBand.inTradeZone, false);
+  }
+  // Inside the trading zone the watch-only blocker is never set.
+  for (const o of on.filter((x) => x.out.location.readBand?.inTradeZone === true)) {
+    assert.ok(!o.out.entryEligibility.blockers.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `minute ${o.i}`);
+    assert.equal(o.out.location.readBand.watchOnly, false);
+  }
 });
 
 test("HELD (7,319, last completed 10m bar inside): visit kept, call kept, no new entry", () => {
@@ -282,4 +298,112 @@ test("context line (R5): 'trading zone a–b, reading area c–d (capped)' when 
   const line = out.context?.sources?.find((s) => s.source === "ENGINE26_LOCATION")?.text;
   assert.ok(line, "R5 context published");
   assert.match(line, /trading zone 7280–7320, reading area 7270–7325 \(capped: halfway to next zone up\)/);
+});
+
+// ---- Owner + Engine 3 Lead Dec 7: reading area = WATCH ONLY; new entries only inside the trading zone (midline ± 20).
+const TW = T0 + 60 * M;
+const G40 = { low: 7268, high: 7308, midline: 7288, width: 40, band: 6 };
+const RB40 = { midline: 7288, tradeZone: { low: 7268, high: 7308 }, readBand: { low: 7258, high: 7318 } };
+function entryAt({ dir, price, g = G40, geo = RB40, approachSide = dir === "LONG" ? "BELOW" : "ABOVE", subtype = "MIDLINE_HOLD", on = true }) {
+  const inRead = v7PriceInBand(price, geo.readBand), inTrade = v7PriceInBand(price, geo.tradeZone);
+  const rb = { mode: "MIDLINE", engine26State: inTrade ? "IN_TRADE_ZONE" : inRead ? "IN_READ_BAND" : "AWAY", held: false, readBand: geo.readBand, tradeZone: geo.tradeZone };
+  const r = checkEntry({ decision: { direction: dir, subtype, heldCycles: 3, establishedAtMs: TW - 20 * M, establishedPrice: price },
+    visit: { active: true, startedAtMs: TW - 60 * M, approachSide, readBandMode: on, readBandHeld: false },
+    location: { zone: on ? { ...g, readBandMode: geo } : g, priceInZoneOrBand: on ? inRead : true, ...(on ? { readBand: rb } : {}) }, zone: {}, price, now: TW, roomMode: "OFF" });
+  return { ok: r.entryOk, codes: r.blockers.map((b) => b.code) };
+}
+
+test("LONG call held: reading area above the trading zone = no entry (READ_BAND_WATCH_ONLY_NO_ENTRY); back inside ± 20 = entry allowed", () => {
+  for (const p of [7308.25, 7311, 7314, 7317.75]) {
+    const r = entryAt({ dir: "LONG", price: p, approachSide: "ABOVE" });
+    assert.equal(r.ok, false, `${p}`);
+    assert.ok(r.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `${p} ${r.codes}`);
+    assert.ok(!r.codes.includes("PRICE_OUTSIDE_ZONE_AND_BAND"));
+  }
+  for (const p of [7290, 7296, 7300]) {
+    const r = entryAt({ dir: "LONG", price: p, approachSide: "ABOVE" });
+    assert.equal(r.ok, true, `${p} ${r.codes}`);
+  }
+  // The trading-zone edge itself is inside (same half-open test as Engine 26; uncapped top is inclusive).
+  assert.ok(!entryAt({ dir: "LONG", price: 7308, approachSide: "ABOVE" }).codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"));
+});
+
+test("mirror: SHORT call held in the reading area below the trading zone = no entry; back inside ± 20 = entry allowed", () => {
+  for (const p of [7258, 7262, 7267.75]) {
+    const r = entryAt({ dir: "SHORT", price: p, approachSide: "BELOW" });
+    assert.equal(r.ok, false, `${p}`);
+    assert.ok(r.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `${p} ${r.codes}`);
+  }
+  for (const p of [7286, 7280, 7276]) {
+    const r = entryAt({ dir: "SHORT", price: p, approachSide: "BELOW" });
+    assert.equal(r.ok, true, `${p} ${r.codes}`);
+  }
+  assert.ok(!entryAt({ dir: "SHORT", price: 7268, approachSide: "BELOW" }).codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"));
+});
+
+test("drawn zone narrower / wider than ± 20: other paths gate on the trading zone; acceptance entries also need the drawn zone", () => {
+  // Narrow drawn zone 7278-7298 (mid 7288), trading zone 7268-7308. At 7302: inside ± 20, outside the drawn top.
+  const gN = { low: 7278, high: 7298, midline: 7288, width: 20, band: 3 };
+  const hold = entryAt({ dir: "LONG", price: 7302, g: gN, approachSide: "ABOVE" });
+  assert.ok(!hold.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), "non-acceptance: trading zone is the gate");
+  const acc = entryAt({ dir: "LONG", price: 7302, g: gN, approachSide: "ABOVE", subtype: "MIDLINE_ACCEPTANCE" });
+  assert.ok(acc.codes.includes("ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE"), "acceptance: drawn zone still required (#680)");
+  assert.ok(!acc.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"));
+  // Wide drawn zone 7258-7318 (mid 7288): trading zone still 7268-7308. At 7312: inside the drawn zone, outside ± 20.
+  const gW = { low: 7258, high: 7318, midline: 7288, width: 60, band: 9 };
+  const geoW = { midline: 7288, tradeZone: { low: 7268, high: 7308 }, readBand: { low: 7258, high: 7318 } };
+  for (const subtype of ["MIDLINE_HOLD", "MIDLINE_ACCEPTANCE"]) {
+    const r = entryAt({ dir: "LONG", price: 7312, g: gW, geo: geoW, approachSide: "ABOVE", subtype });
+    assert.ok(r.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `${subtype}: ± 20 is the gate even inside the drawn zone`);
+    assert.ok(!r.codes.includes("ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE"));
+  }
+});
+
+test("switch off: the watch-only rule never applies (no readBand on location)", () => {
+  for (const [dir, p] of [["LONG", 7312], ["SHORT", 7262]]) {
+    const r = entryAt({ dir, price: p, on: false });
+    assert.ok(!r.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `${dir} ${p}`);
+  }
+});
+
+// Zone 7,186-7,226 (mid 7,206): enter from below, hold above the midline 70 min inside the zone (acceptance), step into
+// the reading area above the top (7,227-7,233) for 20 min, come back to 7,217-7,219.
+const Z1207 = [{ lo: 7186, hi: 7226 }, { lo: 7268, hi: 7308 }, { lo: 7120, hi: 7150 }];
+const ACC_PATH = path([[0, 7180], [10, 7196], [20, 7212], [30, 7214], [40, 7211], [50, 7215], [60, 7212], [70, 7216], [80, 7213], [90, 7215], [95, 7231], [115, 7233], [120, 7219], [135, 7217]]);
+function walkAcc(on, acc) {
+  let prevLoc = null, st = null; const outs = [];
+  for (let i = 0; i < ACC_PATH.length; i++) {
+    const now = T0 + i * M + 30000, vis = ACC_PATH.slice(0, i + 1), done = vis.slice(0, i), price = vis.at(-1).close;
+    const loc = resolveEngine26ALocation({ negotiatedZones: Z1207, currentPrice: price, bars10m: agg(done, 10).map((b) => ({ ...b, completed: true })), snapshotTime: new Date(now).toISOString(), previousLocation: prevLoc, midlineZones: on });
+    prevLoc = loc;
+    const L = toLegacyEngine26A({ location: loc, inventory: normalizeOwnerZones(Z1207), snapshotTime: new Date(now).toISOString() });
+    const r = buildEngine3V7({ engine26LocationCandidate: L.engine26LocationCandidate, engine26ReactionHandoff: L.engine26ReactionHandoff, bars1m: vis, bars5m: agg(done, 5), currentPrice: price, evaluationTimeMs: now, priorState: st, acceptanceEnabled: acc });
+    st = r.nextState; outs.push({ i, price, out: r.output });
+  }
+  return outs;
+}
+
+test("acceptance (#680) keeps counting and owning in the reading area; Rule B holds; no acceptance entry outside the drawn zone", () => {
+  const on = walkAcc(true, true);
+  const accEntry = on.find((o) => o.out.subtype === "MIDLINE_ACCEPTANCE" && o.out.entryOk === "yes" && o.price <= 7226);
+  assert.ok(accEntry, "acceptance LONG with entry OK inside the zone");
+  const read = on.filter((o) => o.price > 7226 && o.out.location.readBand?.engine26State === "IN_READ_BAND");
+  assert.ok(read.length >= 15);
+  const first = read[0].out.evidence.midline.acceptanceShadow.closesInRow;
+  for (const o of read) {
+    assert.equal(o.out.visit.active, true, `minute ${o.i}`);
+    assert.equal(o.out.visit.visitId, accEntry.out.visit.visitId, "same visit");
+    assert.equal(o.out.direction, "LONG", "call kept");
+    assert.equal(o.out.entryOk, "no");
+    assert.ok(o.out.entryEligibility.blockers.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"));
+    const a = o.out.evidence.midline.acceptance;
+    assert.equal(a.owner?.side, "BUYERS", `minute ${o.i}: buyers still own (acceptance)`);
+    // Rule B: no SHORT candidate survives while buyers own.
+    assert.equal(o.out.evidence.candidates.SHORT.length, 0);
+    // No new acceptance call / entry outside the drawn zone.
+    assert.ok(!(o.out.subtype === "MIDLINE_ACCEPTANCE" && o.out.entryOk === "yes"));
+  }
+  assert.ok(read.at(-1).out.evidence.midline.acceptanceShadow.closesInRow > first, "10m closes in the reading area keep counting");
+  // Back inside the trading zone: the acceptance call returns.
+  assert.ok(on.some((o) => o.i > read.at(-1).i && o.out.subtype === "MIDLINE_ACCEPTANCE" && o.price <= 7226));
 });

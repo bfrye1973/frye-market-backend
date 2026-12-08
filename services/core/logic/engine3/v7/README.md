@@ -459,6 +459,17 @@ Active only when Engine 26 publishes `locationAlarm.midlineZones: true` (switch 
   starts a visit. First cycle after the switch: the old v7 id is replaced (`ENGINE26_VISIT_ID_ADOPTED`, call resets once).
 - Rule 2 when ON: outside the reading area while Engine 26 keeps the visit = call kept (`READ_BAND_HELD_CALL_KEPT`), blocker
   `HELD_OUTSIDE_READ_BAND_NO_ENTRY` (HELD) or `PRICE_OUTSIDE_ZONE_AND_BAND` (reading-area text).
-- Record: `location.readBand`, `visit.engine26VisitId / held / handoffFrom` (ON only); `readBandShadow` (OFF only, shadowOnly,
-  liveEffect false: inReadBand, inTradeZone, state, wouldBlock, liveBlocks, differsFromLive). R5 context line: "trading zone a–b,
+- **Reading area = WATCH ONLY (owner + Engine 3 Lead Dec 7; `location.readBandWatchOnlyNoEntry` true, OWNER_LOCKED):** price inside
+  the reading area but outside Engine 26's `tradeZone` (midline ± 20, same half-open test) = no new entry, blocker
+  `READ_BAND_WATCH_ONLY_NO_ENTRY`. The visit, the call, zone memory, acceptance counting (#680) and Rule B all continue there.
+  New entries only inside the trading zone. Why: the Dec 6-7 replay took LONG B entries in the reading area above the drawn tops
+  (02:25-02:44, 04:42, 09:11-11:39) and all lost at 30 and 60 min. Order of the rule 2 blockers: HELD
+  (`HELD_OUTSIDE_READ_BAND_NO_ENTRY`) > outside the reading area (`PRICE_OUTSIDE_ZONE_AND_BAND`) > watch only.
+  With acceptance (#680, `acceptance.callNeedsPriceInsideZone`) both gates apply to an acceptance call: entry needs price inside the
+  DRAWN zone AND inside the trading zone. Drawn zone narrower than ± 20 (e.g. 7,278-7,298 vs 7,268-7,308): acceptance entries stop at
+  the drawn edge, other paths may enter up to ± 20. Drawn zone wider than ± 20 (e.g. 7,258-7,318): every path, acceptance included,
+  stops at ± 20. Drawn = ± 20 (all current 40-pt zones): the two gates are the same. Engine 6 reads v7's `entryOk` (no Engine 6
+  change). Stop / targets / room stay on the drawn zone (§12).
+- Record: `location.readBand`, `visit.engine26VisitId / held / handoffFrom` (ON only; `readBand.watchOnly`, `readBand.entryZone: "TRADE_ZONE"`); `readBandShadow` (OFF only, shadowOnly,
+  liveEffect false: inReadBand, inTradeZone, state, wouldBlock (= not inside the trading zone, or HELD), liveBlocks, differsFromLive). R5 context line: "trading zone a–b,
   reading area c–d (capped: …)".
