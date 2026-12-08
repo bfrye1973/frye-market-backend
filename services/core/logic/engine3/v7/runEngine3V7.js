@@ -45,6 +45,12 @@ export function engine3V7R6Enabled(env = process.env) {
   return ON.has(String(env?.ENGINE3_V7_R6_ENABLED ?? "").trim().toLowerCase());
 }
 
+// Rule 17 room midline to midline (owner Dec 7 2026, default OFF): ENGINE3_V7_ROOM_MIDLINE_ENABLED = yes/true/on/1.
+// Read by runEngine3V7Cycle when args.roomMidlineEnabled is not given (buildEngine3V7 itself never reads env).
+export function engine3V7RoomMidlineEnabled(env = process.env) {
+  return ON.has(String(env?.ENGINE3_V7_ROOM_MIDLINE_ENABLED ?? "").trim().toLowerCase());
+}
+
 // R6 (Engine 18's request): the NEUTRAL visit id other engines may read without reading Engine 3's call.
 // Only these fields; never a direction, grade or entry. Published by the snapshot at confluence.context.visit.
 // engine26VisitId = visitId (same value; Engine 18 and Engine 4 read confluence.context.visit.engine26VisitId).
@@ -237,7 +243,8 @@ function core(args) {
   // R6: who defends the midline for the call's side (read order steps 3 + 4); chop then lowers the grade instead of blocking.
   const midDefense = r6 ? midlineDefenseRead({ side: d.direction, inZone: e18Read.inZone, liquidity: e18Read.liquidity, evidence, zoneView: zs.view, card, config }) : null;
   const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null,
-    ...(r6 ? { midlineDefense: midDefense } : {}), config });
+    ...(r6 ? { midlineDefense: midDefense } : {}), config,
+    roomMidline: args.roomMidlineEnabled === undefined ? undefined : args.roomMidlineEnabled === true });
   // A forming 1m bar is observation only (rule 18); never evidence.
   const formingRaw = (Array.isArray(args.bars1m) ? args.bars1m : []).map((b) => ({ s: toStartMs(b), o: toNum(b?.open), c: toNum(b?.close) }))
     .find((b) => b.s !== null && b.s <= now && now < b.s + MIN && b.o !== null && b.c !== null);
@@ -433,7 +440,8 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
   try {
     const loaded = safe(() => load(), { found: false, state: null, reasonCode: "STATE_READ_FAILED" });
     if (!LOAD_OK.has(loaded?.reasonCode)) errors.push(`state load: ${loaded?.reasonCode ?? "UNKNOWN"}`);
-    const run = buildEngine3V7({ ...(args || {}), priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
+    const roomEnv = args?.roomMidlineEnabled === undefined && engine3V7RoomMidlineEnabled(process.env) ? { roomMidlineEnabled: true } : {};
+    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
     output = run?.output ?? null;
     if (!output || output.ok !== true) errors.push(`v7: ${output?.error ?? "NO_OUTPUT"}`);
     let saved = { saved: false, reasonCode: "NO_STATE_TO_SAVE" };

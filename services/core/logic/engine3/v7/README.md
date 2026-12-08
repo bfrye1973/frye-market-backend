@@ -50,7 +50,7 @@ A later part can only stop or downgrade a call.
 | 14 | Conflict lowers the grade one step | `decision.js : gradeFor`, `finish` (`conflictAction`) |
 | 15 | Half-zone rule with a 10m midline close (wait 10 min) | `entryChecks.js : checkEntry` |
 | 16 | §2C no LONG into the top from below (mirror) | `entryChecks.js : checkEntry` |
-| 17 | Room ≥ 1.5R; trend = Engine 22 Submicro, grade only (R1); capitulation block removed (R2) | `entryChecks.js : checkEntry`; `decision.js : gradeFor` |
+| 17 | Room ≥ 1.5R (switch: midline to midline, Dec 7); trend = Engine 22 Submicro, grade only (R1); capitulation block removed (R2) | `entryChecks.js : checkEntry`; `decision.js : gradeFor` |
 | 18 | Completed bars only, no lookahead | `runEngine3V7.js : completedBars, aggregate10m`; every part filters `closeTimeMs <= now` |
 | 19 | Fast approach + violent midline rejection: strengthens the defenders, never blocks (R2) | `evidence.js : reversal19`; `decision.js : decide` (cancel + fast flip) |
 | 20 | Cancels = invalidation only (midline close beyond the band, reaction anchor, genuine opposing control, rule 19; R2: no zone-break cancel); weakening downgrades / holds entry (R1 rule 7) | `decision.js : decide, weakeningOf`; `entryChecks.js : checkEntry` |
@@ -367,3 +367,20 @@ run 3 -> 10.1, plus path A / B (ATR5) and rule 19 min run. 20-pt drop: ATR1 1.95
 Engine 4's 20-bar volume median. Zone memory uses session medians of range / volume (less sensitive).
 Open: rule 20 still cancels a call on a 5m close back across the midline (seen in the chop fixture 20:25); the §10 principle
 may want that to be a grade cut too — owner decision, not changed here.
+
+## Rule 17 room midline to midline (owner Dec 7 2026; draft PR, switch `ENGINE3_V7_ROOM_MIDLINE_ENABLED`, default OFF)
+- Today rule 17 measures from the current price: reward = price -> next zone's midline, risk = price -> Strategy 1 stop.
+  A call confirmed a few points past the midline is blocked (Dec 6 16:11 LONG @ 7,311.5 = 0.69R).
+- Owner: measure it **midline to midline**. reward = this zone's midline -> the next zone's midline (call direction),
+  risk = this zone's midline -> the same Strategy 1 stop (0.25% beyond the far drawn edge, unchanged). Block below
+  `minRoomR` 1.5 (unchanged). Same next zone as today (Engine 26 nearestAbove / nearestBelow beyond price; unknown =
+  not blocking). Code: `entryChecks.js : checkEntry`; config `entry.roomMidlineToMidline` (OWNER_LOCKED).
+- **OFF:** rules 17 / 22 exactly as before; the midline R is recorded as shadow `entry.room.midlineToMidline`
+  `{ enabled, fromMidline, toMidline, rewardPts, riskPts, roomR, wouldBlock }` (the only change to the record).
+- **ON:** rule 17 blocks on the midline R (same code `ROOM_TO_TARGET_BELOW_1_5R`, text "room xR midline→midline");
+  `entry.room.roomR` stays the current-price R, `entry.room.rule17Basis = "MIDLINE_TO_MIDLINE"`.
+  **Rule 22 keeps the chase guard:** with the target known it no longer leans on rule 17; it blocks `TOO_LATE` when
+  price has run `tooLateR` (1.0R, vs the Strategy 1 stop) from the call price, the same measure it already used with
+  no known target. `tooLate.rrNow` = current-price R and `tooLate.rrNowBelowMinRoomR` are recorded for reference.
+  Rule 16 and the leave-the-zone reset are unchanged.
+- Env is read only by `runEngine3V7Cycle` (args.roomMidlineEnabled wins); the snapshot is not changed.
