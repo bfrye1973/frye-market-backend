@@ -110,6 +110,8 @@ export const cardIsLiveV1 = card => Boolean(card && typeof card === "object" && 
 export const countKeyV1 = (degree, line) => JSON.stringify(["e22CountGate", degree, line.price, line.type, line.watchFromUtc]);
 export const mustHoldKeyV1 = (degree, line) => JSON.stringify(["e22CountGateMustHold", degree, line.price, line.type, line.watchFromUtc]);
 const BAR_SOURCES = new Set(["ES_10M_COMPLETED_OHLC", "MUST_HOLD_ES_10M_COMPLETED_OHLC"]);
+// Kills that become final only COUNT_GATE_KILL_FINAL_SEC after their bar close (a bar can be revised just after it closes).
+const FINALISE_SOURCES = new Set([...BAR_SOURCES, "CARD_MUST_HOLD_BROKEN"]);
 const past = (close, line) => (line.type === "CLOSE_BELOW" ? close < line.price : close > line.price);
 
 function unknownGate(reasons, now, extra = {}) {
@@ -224,9 +226,14 @@ export function evaluateCountGateV1({cards = null, ownerTransitions = null, cont
       } else if (mh) {
         const mhKey = mustHoldKeyV1(degree, mh);
         cands.push(...lineCands(mh, mhKey, "MUST_HOLD", "MUST_HOLD_ES_10M_COMPLETED_OHLC"));
+        // The card's BROKEN (P5.5 window: bars from the wave-end bar close, so it can be earlier than the card's publish time) counts
+        // unless the gate's own closed bars contradict it (same bar, close not past the line: the bar was revised); it is final only
+        // COUNT_GATE_KILL_FINAL_SEC after its close (Sentinel #672).
         const brokenAt = Date.parse(card.mustHold.brokenAtUtc ?? ""), brokenClose = fin(card.mustHold.brokenBar?.close);
-        if (mh.cardStatus === "BROKEN" && Number.isFinite(brokenAt) && brokenClose !== null && past(brokenClose, mh))
-          cands.push({barStartMs: Date.parse(card.mustHold.brokenBar?.startUtc ?? ""), closeMs: brokenAt, close: brokenClose, source: "CARD_MUST_HOLD_BROKEN", kind: "MUST_HOLD", ln: mh, lnKey: mhKey});
+        const brokenStart = Date.parse(card.mustHold.brokenBar?.startUtc ?? "");
+        const own = Number.isFinite(brokenStart) ? owned.find(b => b.t === brokenStart) : null;
+        if (mh.cardStatus === "BROKEN" && Number.isFinite(brokenAt) && brokenAt === brokenStart + BAR && brokenClose !== null && past(brokenClose, mh) && !(own && !past(own.c, mh)))
+          cands.push({barStartMs: brokenStart, closeMs: brokenAt, close: brokenClose, source: "CARD_MUST_HOLD_BROKEN", kind: "MUST_HOLD", ln: mh, lnKey: mhKey});
         mustHold = {price: mh.price, type: mh.type, rule: mh.rule, watchFromUtc: mh.watchFromUtc, cardStatus: mh.cardStatus, countKey: mhKey};
       }
       const we = card.waveEnd;
@@ -242,7 +249,7 @@ export function evaluateCountGateV1({cards = null, ownerTransitions = null, cont
         .sort((x, y) => (Number.isFinite(x.closeMs) ? x.closeMs : Infinity) - (Number.isFinite(y.closeMs) ? y.closeMs : Infinity));
       const k = vis[0] ?? null;
       // Finalisation: a kill from the bars is stored permanently only COUNT_GATE_KILL_FINAL_SEC after its close.
-      const killFinal = Boolean(k && (!BAR_SOURCES.has(k.source) || now - k.closeMs >= COUNT_GATE_KILL_FINAL_SEC * 1000));
+      const killFinal = Boolean(k && (!FINALISE_SOURCES.has(k.source) || now - k.closeMs >= COUNT_GATE_KILL_FINAL_SEC * 1000));
       // Store every final bar kill (kill line and must hold, each under its own key; earliest per key).
       for (const c of cands) {
         if (!BAR_SOURCES.has(c.source) || !(c.closeMs <= now) || now - c.closeMs < COUNT_GATE_KILL_FINAL_SEC * 1000) continue;

@@ -78,7 +78,9 @@ export function evaluateSubmicro2V1({card = null, bars10m = [], now = null, stor
 // limit. One evaluation for both cards, on closed 10m bars that start at or after the C-low bar close:
 //   WICK : first bar with a LOW below the line (close at or above) -> "hard limit breached by wick" flag, Submicro 3 targets hidden.
 //   CLOSE: first bar with a CLOSE below the line -> Minute (ii) C not done (mustHold BROKEN, Submicro 1 broken).
-// Events exist only from their bar close (never backdated) and persist in the touch store (never revert).
+// Events exist only from their bar close (never backdated) and persist in the touch store (never revert); a CLOSE event is stored only
+// 60 s after its bar close (a revised bar in that minute leaves nothing behind).
+export const C_LOW_BREACH_CLOSE_FINAL_SEC = 60;
 export const C_LOW_BREACH_STATES = Object.freeze({OK: "HOLDING", WICK: "BREACHED_BY_WICK", CLOSE: "BROKEN"});
 export const cLowBreachStoreIdV1 = ({line, fromMs}) => JSON.stringify(["e22", "minuteIiiCLowBreach", {line, fromUtc: iso(fromMs)}]);
 export function cLowBreachV1({line = null, fromMs = null, bars10m = [], now = null, stored = null} = {}) {
@@ -94,6 +96,9 @@ export function cLowBreachV1({line = null, fromMs = null, bars10m = [], now = nu
   const closeAll = early(ok(stored?.close, "close") ? stored.close : null, ev(bars.find(x => x.c < line), "close"));
   const vis = e => (e && Date.parse(e.closeUtc) <= now ? e : null);
   const wick = vis(wickAll), close = vis(closeAll);
+  // Sentinel #672: a close event is stored (permanent) only C_LOW_BREACH_CLOSE_FINAL_SEC after its bar close, because a bar can still
+  // be revised just after it closes (same rule as the count gate's kill finalisation). Until then it shows from the close but is not kept.
+  const closeFinal = closeAll && now - Date.parse(closeAll.closeUtc) >= C_LOW_BREACH_CLOSE_FINAL_SEC * 1000 ? closeAll : null;
   return {line, state: close ? C_LOW_BREACH_STATES.CLOSE : wick ? C_LOW_BREACH_STATES.WICK : C_LOW_BREACH_STATES.OK, wick, close,
-    store: {...(wickAll ? {wick: wickAll} : {}), ...(closeAll ? {close: closeAll} : {})}};
+    store: {...(wickAll ? {wick: wickAll} : {}), ...(closeFinal ? {close: closeFinal} : {})}};
 }
