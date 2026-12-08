@@ -34,6 +34,16 @@ import {
   ZONE_BUFFER_PCT_OF_WIDTH,
   ZONE_BUFFER_MIN_POINTS,
 } from "../engine3/v7/zoneBuffer.js";
+import {
+  buildZoneGeometry,
+  priceInBand,
+  rangeOverlapsBand,
+  isEngine26MidlineZonesEnabled,
+  TRADE_ZONE_HALF_WIDTH_POINTS,
+  READ_BAND_HALF_WIDTH_POINTS,
+} from "./zoneGeometry.js";
+
+export { isEngine26MidlineZonesEnabled };
 
 export const ENGINE26_LOCATION_V3_VERSION = "engine26.location.v3";
 
@@ -44,7 +54,7 @@ export const ENGINE26_LOCATION_V3_WICK_REQUIRES_CLOSE_IN_BAND = false;
 
 const TEN_MINUTES_MS = 10 * 60 * 1000;
 const PREVIOUS_CYCLE_MAX_AGE_MS = 75 * 60 * 1000; // covers the 60-min daily CME break
-const STATE_RANK = { IN_ZONE: 3, IN_BUFFER: 2, WICK_TOUCH: 1, AWAY: 0 };
+const STATE_RANK = { IN_ZONE: 3, IN_TRADE_ZONE: 3, IN_BUFFER: 2, IN_READ_BAND: 2, WICK_TOUCH: 1, HELD_LAST_10M_BAR_IN_READ_BAND: 1, AWAY: 0 };
 const LEGACY_ZONE_SOURCE = "ENGINE26_MANUAL_NEGOTIATED";
 
 export function isEngine26LocationV3Enabled(env = process.env) {
@@ -288,6 +298,8 @@ export function resolveEngine26ALocation({
   openPaperTrades = [],
   previousLocation = null,
   wickRequiresCloseInBand = ENGINE26_LOCATION_V3_WICK_REQUIRES_CLOSE_IN_BAND,
+  midlineZones = false,
+  midlineEndRule = "COMPLETED_10M_BAR_OUTSIDE",
 } = {}) {
   const reasonCodes = [];
   const price = num(currentPrice);
@@ -312,81 +324,212 @@ export function resolveEngine26ALocation({
     snapshotMs !== null &&
     snapshotMs >= prevAsOfMs &&
     snapshotMs - prevAsOfMs <= PREVIOUS_CYCLE_MAX_AGE_MS;
-  const prevZones = new Map(
-    (prevFresh && Array.isArray(previousLocation?.zones) ? previousLocation.zones : [])
-      .filter((z) => z?.logicalKey && z?.visitStartedAt)
-      .map((z) => [z.logicalKey, z])
-  );
+  // Each mode keeps its own previous visits (main list, or the midline shadow).
+  const prevListFor = (mode) => {
+    if (!prevFresh) return [];
+    const prevMode = previousLocation?.midlineZones === true ? "MIDLINE" : "BUFFER";
+    const list = mode === prevMode ? previousLocation?.zones : mode === "MIDLINE" ? previousLocation?.midlineShadow?.zones : null;
+    return Array.isArray(list) ? list.filter((z) => z?.logicalKey && z?.visitStartedAt) : [];
+  };
 
-  const evaluated = zones.map((zone) => {
-    const scan = scanZone(zone, bars, wickRequiresCloseInBand);
-    const live = liveStateFor(zone, price, scan, wickRequiresCloseInBand);
-    let visitStartedAt = null;
-    let visitId = null;
-    if (live.state !== "AWAY") {
-      const v = visitStartFor(scan, snapshotMs);
-      let startMs = v.startMs;
-      const prev = prevZones.get(zone.logicalKey);
-      const prevMs = parseTimeMs(prev?.visitStartedAt);
-      if (prev && prevMs !== null) {
-        // Continuing visit: keep its start unless the bars show contact broke after it.
-        if (startMs === null || startMs <= prevMs || v.truncated) {
-          if (startMs !== prevMs) reasonCodes.push("ENGINE26A_VISIT_START_CARRIED_FROM_PREVIOUS_CYCLE");
-          startMs = prevMs;
-        }
-      } else if (prevFresh && startMs !== null && startMs <= prevAsOfMs) {
-        // Alarm was off last cycle and is back inside the same bar run: new visit.
-        startMs = Math.floor(snapshotMs / 60_000) * 60_000;
-        reasonCodes.push("ENGINE26A_REENTRY_SAME_BAR_NEW_VISIT");
-      } else if (v.truncated) {
-        reasonCodes.push("ENGINE26A_VISIT_START_AT_BAR_WINDOW_EDGE");
+  // Midline geometry for every zone (published in both modes).
+  const geometry = buildZoneGeometry(zones);
+  const geoOf = (zone) => geometry.get(zone.id) || null;
+  const geoFields = (zone) => {
+    const g = geoOf(zone);
+    return g
+      ? { midline: g.midline, tradeZone: g.tradeZone, readBand: g.readBand, nextZoneUp: g.nextZoneUp, nextZoneDown: g.nextZoneDown }
+      : {};
+  };
+
+  function resolveVisit(zone, v, prevZones, codes) {
+    let startMs = v.startMs;
+    const prev = prevZones.get(zone.logicalKey);
+    const prevMs = parseTimeMs(prev?.visitStartedAt);
+    if (prev && prevMs !== null) {
+      // Continuing visit: keep its start unless the bars show contact broke after it.
+      if (startMs === null || startMs <= prevMs || v.truncated) {
+        if (startMs !== prevMs) codes.push("ENGINE26A_VISIT_START_CARRIED_FROM_PREVIOUS_CYCLE");
+        startMs = prevMs;
       }
-      visitStartedAt = iso(startMs);
-      visitId = hash("E26V", [symbol, zone.logicalKey, visitStartedAt]);
+    } else if (prevFresh && startMs !== null && startMs <= prevAsOfMs) {
+      // Alarm was off last cycle (or another zone had it) and is back inside the same bar run: new visit.
+      startMs = Math.floor(snapshotMs / 60_000) * 60_000;
+      codes.push("ENGINE26A_REENTRY_SAME_BAR_NEW_VISIT");
+    } else if (v.truncated) {
+      codes.push("ENGINE26A_VISIT_START_AT_BAR_WINDOW_EDGE");
     }
-    const distancePts =
-      price === null ? null : price < zone.lo ? r2(zone.lo - price) : price > zone.hi ? r2(price - zone.hi) : 0;
-    return { zone, live, visitStartedAt, visitId, distancePts };
-  });
-
-  const active = evaluated.filter((e) => e.live.state !== "AWAY");
-  if (active.length > 1) reasonCodes.push("ENGINE26A_SEVERAL_ZONES_ACTIVE_ALL_REPORTED");
-  const farSideZones = evaluated.filter(
-    (e) =>
-      e.live.state === "AWAY" &&
-      price !== null &&
-      e.live.side !== "UNKNOWN" &&
-      ((e.live.side === "BELOW" && price > e.zone.hi && price <= e.zone.hi + e.zone.bufferPts) ||
-        (e.live.side === "ABOVE" && price < e.zone.lo && price >= e.zone.lo - e.zone.bufferPts))
-  );
-  if (farSideZones.length) reasonCodes.push("ENGINE26A_PRICE_PAST_FAR_EDGE_NO_BUFFER");
-
-  // Top-level visit: the active zone visit that started first (a fact, not a
-  // preference). Same start bar -> one combined id.
-  let visitId = null;
-  let visitStartedAt = null;
-  if (active.length) {
-    const earliest = Math.min(...active.map((e) => parseTimeMs(e.visitStartedAt) ?? Infinity));
-    const first = active.filter((e) => (parseTimeMs(e.visitStartedAt) ?? Infinity) === earliest);
-    visitStartedAt = first[0].visitStartedAt;
-    visitId =
-      first.length === 1
-        ? first[0].visitId
-        : hash("E26V", ["OVERLAP", ...first.map((e) => e.visitId).sort()]);
+    const visitStartedAt = iso(startMs);
+    return { visitStartedAt, visitId: hash("E26V", [symbol, zone.logicalKey, visitStartedAt]) };
   }
 
-  const state = active.reduce(
-    (best, e) => (STATE_RANK[e.live.state] > STATE_RANK[best] ? e.live.state : best),
-    "AWAY"
-  );
+  // BUFFER mode (owner §8): drawn edges + max(15%, 2 pts) approach-side buffer + 10m wick carry.
+  function evaluateBufferMode(codes) {
+    const prevZones = new Map(prevListFor("BUFFER").map((z) => [z.logicalKey, z]));
+    return zones.map((zone) => {
+      const scan = scanZone(zone, bars, wickRequiresCloseInBand);
+      const live = liveStateFor(zone, price, scan, wickRequiresCloseInBand);
+      const visit = live.state !== "AWAY" ? resolveVisit(zone, visitStartFor(scan, snapshotMs), prevZones, codes) : { visitStartedAt: null, visitId: null };
+      const distancePts =
+        price === null ? null : price < zone.lo ? r2(zone.lo - price) : price > zone.hi ? r2(price - zone.hi) : 0;
+      return { zone, live, ...visit, distancePts };
+    });
+  }
 
-  // Nearest zones strictly above / below the price (a zone price is in is neither).
-  const above =
-    price === null ? null : evaluated.filter((e) => e.zone.lo > price).sort((a, b) => a.zone.lo - b.zone.lo)[0] || null;
-  const below =
-    price === null ? null : evaluated.filter((e) => e.zone.hi < price).sort((a, b) => b.zone.hi - a.zone.hi)[0] || null;
-  const nearestView = (e) =>
-    e ? zoneView(e.zone, { state: e.live.state, distancePts: e.distancePts, approachSide: e.live.side }) : null;
+  // MIDLINE mode (owner Dec 6-7): reading area = midline ± 30 (capped halfway
+  // to neighbours), both sides, live price only (no far-side rule, no wick carry).
+  function evaluateMidlineMode(codes) {
+    const prevList = prevListFor("MIDLINE");
+    const prevZones = new Map(prevList.map((z) => [z.logicalKey, z]));
+    // Live presence wins: a zone is only "held" by the last 10m bar when price
+    // is not live inside any reading area (bands never overlap, so at most one).
+    const liveSomewhere =
+      price !== null && zones.some((zone) => priceInBand(price, geoOf(zone)?.readBand));
+    // Between two reading areas with the last bar touching both: only the zone
+    // that had the visit last cycle stays held (else the band nearest price).
+    let heldKey = null;
+    if (!liveSomewhere && midlineEndRule === "COMPLETED_10M_BAR_OUTSIDE" && price !== null && (bars.length || prevList.length)) {
+      const last = bars.at(-1) ?? { low: NaN, high: NaN };
+      const prevKeys = new Set(prevList.map((z) => z.logicalKey));
+      // Price was live in a zone earlier in the CURRENT (forming) 10m bar: that
+      // bar has not completed outside the area yet, so the zone is still held.
+      const formingStartMs = snapshotMs !== null ? Math.floor(snapshotMs / TEN_MINUTES_MS) * TEN_MINUTES_MS : null;
+      const prevInFormingBar = prevAsOfMs !== null && formingStartMs !== null && prevAsOfMs >= formingStartMs;
+      // The hold only keeps an EXISTING visit alive (never starts one from a
+      // wick): with a fresh previous cycle the zone must have had the visit.
+      // After a restart (no previous cycle) the completed bars decide.
+      const candidates = zones.filter(
+        (zone) =>
+          (prevFresh ? prevKeys.has(zone.logicalKey) : true) &&
+          (rangeOverlapsBand(last.low, last.high, geoOf(zone)?.readBand) ||
+            (prevInFormingBar && prevKeys.has(zone.logicalKey)))
+      );
+      const keep =
+        candidates.find((zone) => prevKeys.has(zone.logicalKey)) ||
+        candidates
+          .map((zone) => {
+            const b = geoOf(zone).readBand;
+            return { zone, d: price < b.low ? b.low - price : price > b.high ? price - b.high : 0 };
+          })
+          .sort((a, b) => a.d - b.d)[0]?.zone ||
+        null;
+      heldKey = keep?.logicalKey ?? null;
+    }
+    return zones.map((zone) => {
+      const g = geoOf(zone);
+      const rows = bars.map((bar) => ({ bar, touched: rangeOverlapsBand(bar.low, bar.high, g?.readBand) }));
+      const liveState = !g || price === null
+        ? "AWAY"
+        : priceInBand(price, g.tradeZone)
+        ? "IN_TRADE_ZONE"
+        : priceInBand(price, g.readBand)
+        ? "IN_READ_BAND"
+        : "AWAY";
+      // End rule: the visit ends only when a completed 10m bar is fully outside
+      // the reading area (live price stepping out mid-bar does not end it).
+      // This stops edge flicker; it is not the §8 wick carry (no buffer, both sides).
+      const lastRow = rows.at(-1);
+      const state =
+        liveState === "AWAY" && !liveSomewhere && midlineEndRule === "COMPLETED_10M_BAR_OUTSIDE" && zone.logicalKey === heldKey
+          ? "HELD_LAST_10M_BAR_IN_READ_BAND"
+          : liveState;
+      const live = { state, side: g && price !== null ? (price < g.midline ? "BELOW_MIDLINE" : price > g.midline ? "ABOVE_MIDLINE" : "AT_MIDLINE") : "UNKNOWN" };
+      let visit = { visitStartedAt: null, visitId: null };
+      let handoffFrom = null;
+      if (state !== "AWAY") {
+        visit = resolveVisit(zone, visitStartFor({ rows }, snapshotMs), prevZones, codes);
+        if (!prevZones.has(zone.logicalKey) && prevList.length) {
+          const from = prevList[0];
+          const neighbour = [g?.nextZoneUp?.zoneId, g?.nextZoneDown?.zoneId].includes(from.id);
+          handoffFrom = { zoneId: from.id ?? null, visitId: from.visitId ?? null, logicalKey: from.logicalKey, midline: from.midline ?? null, neighbour };
+          if (neighbour) codes.push("ENGINE26A_HANDOFF_AT_HALFWAY");
+        }
+      }
+      const distancePts =
+        !g || price === null ? null : r2(Math.abs(price - g.midline));
+      return { zone, live, ...visit, distancePts, handoffFrom };
+    });
+  }
+
+  // One view (alarm, visit, active zones, nearest zones) from evaluated zones.
+  function buildView(evaluated, mode, codes) {
+    const active = evaluated.filter((e) => e.live.state !== "AWAY");
+    if (active.length > 1) codes.push("ENGINE26A_SEVERAL_ZONES_ACTIVE_ALL_REPORTED");
+    if (mode === "BUFFER") {
+      const farSide = evaluated.some(
+        (e) =>
+          e.live.state === "AWAY" &&
+          price !== null &&
+          e.live.side !== "UNKNOWN" &&
+          ((e.live.side === "BELOW" && price > e.zone.hi && price <= e.zone.hi + e.zone.bufferPts) ||
+            (e.live.side === "ABOVE" && price < e.zone.lo && price >= e.zone.lo - e.zone.bufferPts))
+      );
+      if (farSide) codes.push("ENGINE26A_PRICE_PAST_FAR_EDGE_NO_BUFFER");
+    }
+    // Top-level visit: the active zone visit that started first (a fact, not a
+    // preference). Same start bar -> one combined id.
+    let visitId = null;
+    let visitStartedAt = null;
+    if (active.length) {
+      const earliest = Math.min(...active.map((e) => parseTimeMs(e.visitStartedAt) ?? Infinity));
+      const first = active.filter((e) => (parseTimeMs(e.visitStartedAt) ?? Infinity) === earliest);
+      visitStartedAt = first[0].visitStartedAt;
+      visitId = first.length === 1 ? first[0].visitId : hash("E26V", ["OVERLAP", ...first.map((e) => e.visitId).sort()]);
+    }
+    const state = active.reduce((best, e) => (STATE_RANK[e.live.state] > STATE_RANK[best] ? e.live.state : best), "AWAY");
+    const mid = (e) => geoOf(e.zone)?.midline ?? e.zone.mid;
+    const above =
+      price === null
+        ? null
+        : mode === "MIDLINE"
+        ? evaluated.filter((e) => e.live.state === "AWAY" && mid(e) > price).sort((a, b) => mid(a) - mid(b))[0] || null
+        : evaluated.filter((e) => e.zone.lo > price).sort((a, b) => a.zone.lo - b.zone.lo)[0] || null;
+    const below =
+      price === null
+        ? null
+        : mode === "MIDLINE"
+        ? evaluated.filter((e) => e.live.state === "AWAY" && mid(e) < price).sort((a, b) => mid(b) - mid(a))[0] || null
+        : evaluated.filter((e) => e.zone.hi < price).sort((a, b) => b.zone.hi - a.zone.hi)[0] || null;
+    const nearestView = (e) =>
+      e ? zoneView(e.zone, { state: e.live.state, distancePts: e.distancePts, approachSide: e.live.side, ...geoFields(e.zone) }) : null;
+    return {
+      alarm: active.length > 0,
+      state,
+      visitId,
+      visitStartedAt,
+      zones: active.map((e) =>
+        zoneView(e.zone, {
+          state: e.live.state,
+          approachSide: e.live.side,
+          visitId: e.visitId,
+          visitStartedAt: e.visitStartedAt,
+          distancePts: e.distancePts,
+          ...geoFields(e.zone),
+          ...(e.handoffFrom ? { handoffFrom: e.handoffFrom } : {}),
+        })
+      ),
+      nearestAbove: nearestView(above),
+      nearestBelow: nearestView(below),
+      handoffFrom: active.find((e) => e.handoffFrom)?.handoffFrom ?? null,
+    };
+  }
+
+  const mainMode = midlineZones ? "MIDLINE" : "BUFFER";
+  const evaluated = mainMode === "MIDLINE" ? evaluateMidlineMode(reasonCodes) : evaluateBufferMode(reasonCodes);
+  const view = buildView(evaluated, mainMode, reasonCodes);
+  const active = evaluated.filter((e) => e.live.state !== "AWAY");
+  const { visitId, visitStartedAt, state } = view;
+  let midlineShadow = null;
+  if (mainMode === "BUFFER") {
+    const shadowCodes = [];
+    const shadowView = buildView(evaluateMidlineMode(shadowCodes), "MIDLINE", shadowCodes);
+    midlineShadow = {
+      engine: "engine26.location.v3.midlineShadow",
+      shadowOnly: true,
+      ...shadowView,
+      reasonCodes: [...new Set([...shadowCodes, shadowView.alarm ? "ENGINE26A_LOCATION_ALARM_ON" : "ENGINE26A_LOCATION_ALARM_OFF"])],
+    };
+  }
 
   // Open PAPER trade keeps its zone.
   const openTrade = findOpenStrategy1Trade({ openPaperTrades, symbol, strategyId });
@@ -403,6 +546,7 @@ export function resolveEngine26ALocation({
       null;
     if (match) {
       openTradeZone = zoneView(match.zone, {
+        ...geoFields(match.zone),
         state: match.live.state,
         tradeId: openTrade.tradeId,
         candidateId: openTrade.candidateId,
@@ -440,21 +584,15 @@ export function resolveEngine26ALocation({
 
   return {
     engine: ENGINE26_LOCATION_V3_VERSION,
+    midlineZones: mainMode === "MIDLINE",
     alarm: active.length > 0,
     state,
     visitId,
     visitStartedAt,
-    zones: active.map((e) =>
-      zoneView(e.zone, {
-        state: e.live.state,
-        approachSide: e.live.side,
-        visitId: e.visitId,
-        visitStartedAt: e.visitStartedAt,
-        distancePts: e.distancePts,
-      })
-    ),
-    nearestAbove: nearestView(above),
-    nearestBelow: nearestView(below),
+    zones: view.zones,
+    nearestAbove: view.nearestAbove,
+    nearestBelow: view.nearestBelow,
+    handoffFrom: view.handoffFrom,
     price,
     priceAsOf: priceAsOf ?? (snapshotMs !== null ? iso(snapshotMs) : null),
     contract: contract ?? null,
@@ -464,12 +602,24 @@ export function resolveEngine26ALocation({
     lastCompletedBar: bars.length
       ? { startedAt: iso(bars.at(-1).startMs), high: bars.at(-1).high, low: bars.at(-1).low, close: bars.at(-1).close }
       : null,
-    rules: {
-      bufferPctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,
-      bufferMinPoints: ZONE_BUFFER_MIN_POINTS,
-      approachSideOnly: true,
-      wickRequiresCloseInBand: wickRequiresCloseInBand === true,
-    },
+    rules:
+      mainMode === "MIDLINE"
+        ? {
+            mode: "MIDLINE",
+            tradeZoneHalfWidth: TRADE_ZONE_HALF_WIDTH_POINTS,
+            readBandHalfWidth: READ_BAND_HALF_WIDTH_POINTS,
+            neighbourCap: "HALFWAY_TO_NEXT_MIDLINE",
+            farSideRule: false,
+            wickCarry: false,
+          }
+        : {
+            mode: "BUFFER",
+            bufferPctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,
+            bufferMinPoints: ZONE_BUFFER_MIN_POINTS,
+            approachSideOnly: true,
+            wickRequiresCloseInBand: wickRequiresCloseInBand === true,
+          },
+    midlineShadow,
     reasonCodes: [...new Set(reasonCodes)],
     noDirection: true,
     noPermissionCreated: true,

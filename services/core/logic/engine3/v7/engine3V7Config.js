@@ -285,6 +285,13 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     halfZoneWaitMs: 10 * MIN,      // rule 15 wait (rule 19 skips it)
     farEdgeNoEntryPctOfWidth: 0.15, // rule 16
     minRoomR: 1.5,                 // rule 17
+    // Rule 17 room check MODE (owner Dec 7 2026): CURRENT (default) = room from the current price, blocks < 1.5R (as
+    // before) | MIDLINE = reward this zone's midline -> the next zone's midline, risk this zone's midline -> the same
+    // Strategy 1 stop, blocks < 1.5R | OFF = rule 17 never blocks (owner 17:35 AZ: "trading zone to zone"). Every mode
+    // records both R values (entry.room.roomR, entry.room.midlineToMidline). MIDLINE / OFF: rule 22 "too late" blocks a
+    // chase on its own (run >= tooLateR from the call vs the stop). Env: ENGINE3_V7_ROOM_CHECK_MODE (alias
+    // ENGINE3_V7_ROOM_MIDLINE_ENABLED=yes -> MIDLINE).
+    roomCheckMode: "CURRENT",
     roomTarget: "TARGET_ZONE_MIDLINE", // rule 17 target: next owner zone midline (Engine 26B T2/T3) | TARGET_ZONE_NEAR_EDGE (T1)
     trendDefinition: "ENGINE22_SUBMICRO_GRADE_ONLY", // rule 17 trend (R1): Engine 22 Submicro; agree +1, disagree -1, unknown 0; never blocks
     tooLateR: 1.0,                 // rule 22 (R1: geometry only): run from the call vs the stop, used when the target is unknown
@@ -460,6 +467,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "entry.halfZoneWaitMs": "OWNER_OPEN",
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",
+  "entry.roomCheckMode": "OWNER_LOCKED",
   "entry.roomTarget": "OWNER_OPEN",
   "entry.trendDefinition": "OWNER_LOCKED",
   "entry.tooLateR": "PRE_REGISTERED",
