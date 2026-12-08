@@ -758,3 +758,10 @@ Newest at the bottom. One short entry per work session.
 - Frontend: small label PR so the cards say OWNER INVALIDATION instead of HARD LIMIT / Submicro 1 broken.
 - Waits on owner: merge; confirm the Submicro count restart point if C extends below 7209.50.
 - Sentinel #690 CHANGES NEEDED @44663d3 fixed: (B1) C extending voids the Submicro 1 / 2 count (`countVoid`, status SUBMICRO_COUNT_VOID_C_EXTENDING, headline "SUBMICRO COUNT VOID — MINUTE (ii) C EXTENDING ...", retrace kept in `voidedLevels`, no Submicro 3 targets); `readSubmicroCard` cancels the expectation on `countVoid` (ENGINE22_SUBMICRO_COUNT_VOID; transitionState is owned by the A11 engine, so not reused). (B3) 7190 line watched from 15:41Z on both cards. (B4) count gate alert episode carried when the kill bars (degree + bar close) are the same and only the line changed. (B6) Minute headline / waveEnd "(ii) C EXTENDING — C low so far X (was 7209.50)". (B2/B7) WAVE_RULES P10 / P9 wording. (B5) price never closed below 7209.50 between 13:12Z and 15:41Z (lows ~7235), nothing lost.
+
+## 2026-12-08 — Engine 3 Lead: Engine 3 rulebook rewrite (step 1 of the long-run rebuild)
+- Owner (Dec 8 09:55–09:56 AZ): rebuild Engine 3's bots for the long run under the bot standard; step 1 = one rulebook.
+- `docs/engines/ENGINE3.md` rewritten as the single Engine 3 rulebook: job, read order, principles P1–P13 (general, not per-case), grades, where numbers live, switch table (live values as last set), team + learners-propose, how Engine 3 is changed, short code map.
+- Old content moved unchanged to `docs/engines/ENGINE3_HISTORY.md` (passover, v5 audit, R1–R6 log, cases).
+- P13 (base after a fast move) recorded as an OPEN owner proposal, not a rule.
+- Next: step 2 (cut the Engine 3 agent instructions to "read the rulebook, read the published data, report"), step 3 (Zone Lab as the daily Engine 3 learner + Learning-tab entry). New Engine 3 fixes wait until then. Waits on owner: merge of this docs PR.
