@@ -1,0 +1,42 @@
+name: engine6-count-gate
+# Issue #668: Engine 6 COUNT_UNCERTAIN gate (Rule C1; flag ENGINE6_COUNT_GATE_ENABLED, default OFF).
+# Synthetic fixtures only. No network, no orders.
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine6/**"
+      - "services/core/jobs/buildStrategySnapshot.js"
+      - "services/core/tests/engine6CountUncertainGate.test.js"
+      - "services/core/tests/engine3V7Live.test.js"
+      - ".github/workflows/engine6-count-gate.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax
+        run: |
+          node --check logic/engine6/countUncertainGate.js
+          node --check jobs/buildStrategySnapshot.js
+      - name: Count gate tests (flag off golden, ON + OK identical, block cases, skip log, point in time)
+        run: node --test tests/engine6CountUncertainGate.test.js
+      - name: Engine 6 / Engine 3 v7 live switch regressions
+        run: |
+          node --test \
+            tests/engine3V7Live.test.js \
+            tests/engine3V7LiveBlockers.test.js \
+            tests/engine3V7LiveFix.test.js \
+            tests/engine6ImmediateShadow.test.js \
+            tests/engine6FastBarTrigger.test.js

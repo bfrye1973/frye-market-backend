@@ -682,3 +682,8 @@ Newest at the bottom. One short entry per work session.
 - #668 (Engine 28 developer): Engine 6 final COUNT_UNCERTAIN check, new `engine6/countUncertainGate.js` + one call after `selectEngine6PaperPermission` in `buildStrategySnapshot.js`; switch `ENGINE6_COUNT_GATE_ENABLED` default OFF (byte-identical), never creates permission, open trades untouched, durable skip log. Engine 22 path in one constant (provisional). Not Engine 8 / 7B. Engine 6 has no owner file; Engine 28 owns the Engine 6 side as in #645.
 - #669 (Backtester): weekly win rate with vs without the gate. #670: Engine 26 Manager, planner "confirmed after kill" label.
 - Next: developer builds on `engine28-count-gate-20261207`; PR after the Navigator sends the field path; Sentinel; owner merge + switch.
+
+## 2026-12-07 — Engine 28 developer: Rule C1 count gate built (#668)
+- New `services/core/logic/engine6/countUncertainGate.js`; in `buildStrategySnapshot.js` it wraps `selectEngine6PaperPermission` (both permission passes, 1m fast trigger) and runs again after the final recalc + approved-permission lock (Engine 6 Manager: the lock could restore a GO). Immediate shadow labelled pre-count-gate when ON. Switch `ENGINE6_COUNT_GATE_ENABLED` default OFF = same object back. ON: exact `OK` with count evidence (newest closed 10m bar) <= 20 min old passes; otherwise new approvals (both ways, scale-ins) stand down with `COUNT_UNCERTAIN`; WAIT inputs untouched. Skip log `/var/data/engine6/count-gate-skips/` (env `ENGINE6_COUNT_GATE_SKIP_LOG_DIR`), one line per episode.
+- One line in `tests/engine3V7Live.test.js` (wiring regex) widened to accept the wrapper; Engine 3 Lead FYI.
+- Waits on: Engine 22 publishing `countGate.status/publishedAtUtc/dataAgeSec`; Sentinel; owner merge, then switch ON.

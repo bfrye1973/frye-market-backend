@@ -111,7 +111,8 @@ test("flag OFF: the snapshot builds no live gate and publishes nothing new; both
   assert.ok(src.indexOf("[E3 V7 SHADOW ERROR]") < flagIf, "after v7 has run this cycle");
   // The single Engine 6 builder call is wrapped; buildFinalPermissionFromEngine15 is used by both permission passes.
   assert.equal(src.match(/buildEngine6PaperPermission\(\{/g).length, 2, "definition + the one call");
-  assert.ok(/const engine6PaperPermission =\s*selectEngine6PaperPermission\(\{\s*env: process\.env,\s*built: engine6PaperPermissionBuilt,/.test(src));
+  // #668: the Engine 6 count gate (default OFF, same object when OFF) wraps the selection as the final Engine 6 word.
+  assert.ok(/const engine6PaperPermission =\s*(selectEngine6CountGatePermission\(\{\s*env: process\.env,\s*permission: )?selectEngine6PaperPermission\(\{\s*env: process\.env,\s*built: engine6PaperPermissionBuilt,/.test(src));
   assert.equal(src.match(/buildFinalPermissionFromEngine15\(\{/g).length, 3, "definition + first pass + final recalculation");
 });
 
