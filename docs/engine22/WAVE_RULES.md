@@ -144,7 +144,7 @@ For a wave end **E** at degree **D**:
 5. **Wick vs close at must hold** (one rule for parent and child cards; closed 10m bars that start at or after the wave-end bar close; each event shown only from its bar close, stored, never reverts):
    - **Wick past, close not past:** flag "hard limit breached by wick" on both cards (`BREACHED_BY_WICK`); the child's NEXT targets are hidden; the parent's next-wave targets stay, flagged.
    - **10m close past:** `BROKEN` with the bar close time. Parent: "<wave> NOT DONE — still running (extreme so far X)", its next-wave targets not valid until a new extreme (moved to `invalidLevels`). Child: "<child wave 1> BROKEN — <parent wave> not done", fired time recorded, no NEXT targets.
-   - **What a broken must hold means (one definition):** a 10m close past a correction end's must hold = the child count started there is wrong (e.g. Submicro 1 broken) **and** the parent wave is NOT done (its wave end goes back to DEVELOPING, e.g. "C still running"). It is **not by itself the parent's kill**: it is a warning + alert. The parent degree's kill line and the Rule C1 status are separate (P9, P10). Whether a child-degree kill at a must-hold line counts for C1 is pending (P13).
+   - **What a broken must hold means (one definition):** a 10m close past a correction end's must hold = the child count started there is wrong (e.g. Submicro 1 broken) **and** the parent wave is NOT done (its wave end goes back to DEVELOPING, e.g. "C still running"). It is not by itself the parent's kill, but it **does stop new trades under Rule C1** until the owner fixes the count (owner 12/08 07:58 AZ: "stop new trades until wave count is fixed"). A wick past (close not past) is a flag only and does not stop trading.
 6. **Nesting:** a BROKEN must hold at the child (e.g. Submicro 1 broken) sets the parent's wave end back to DEVELOPING ("C not done").
 7. **Which card owns them:** the parent degree's card (the wave that ended) publishes the completion levels; the child card shows the same object by reference, so the numbers exist once.
 8. **Every read reports completion levels for every live degree** (with status), from the card when published; if not published, say so.
@@ -152,7 +152,7 @@ For a wave end **E** at degree **D**:
 *Test fixture (12/08):* E = Minute (ii) end 7209.50; first move = Submicro 1 to 7273.25 → must hold 7209.50, best zone 7241.50–7233.75, deepest 7223.25, break 7273.25. This reproduces the 12/08 cards (COUNT_HISTORY, 12/08 entry) exactly.
 
 **Why:** after a wave ends, the first pullback decides whether the end was real; one standard set of levels lets every degree be judged the same way.
-**Source:** owner 12/08 07:30 AZ decision 2 (design §5.3); owner 12/08 decision 4 (must hold = warning + alert); old 8d (wick-vs-close rule for 7209.50, Sentinel #681; nesting "Submicro 1 broken → (ii) C not done"; Minute kill line and C1 unchanged); Lesson #14 (C low must hold; a 10m close below = C not done); Sentinel #684 (one must-hold definition).
+**Source:** owner 12/08 07:30 AZ decision 2 (design §5.3); owner 12/08 07:58 AZ (a broken must hold stops new trades until the count is fixed; replaces decision 4); old 8d (wick-vs-close rule for 7209.50, Sentinel #681; nesting "Submicro 1 broken → (ii) C not done"; Minute kill line and C1 unchanged); Lesson #14 (C low must hold; a 10m close below = C not done); Sentinel #684 (one must-hold definition).
 
 ---
 
@@ -234,11 +234,11 @@ For a wave end **E** at degree **D**:
 6. Every skipped trade is logged with the result it would have had. The weekly report shows the win rate with the gate and without it, using every approval. Goal: above 75%, on paper trades for now.
 7. Phase 2: an outside shock (a hard Bitcoin move, confirmed by VIX or NQ) means **everything stands down**. The threshold comes from the Engine 28 Bitcoin-vs-broken-count study.
 8. Contract roll: the block holds until the owner re-registers the count in the new contract's prices.
-- **Only kill lines stop new trades** (owner 12/08 decision 4). A broken must hold (P5) is a warning + alert, not a C1 kill.
+- **What stops new trades** (owner 12/08 07:58 AZ, replaces the 07:30 "warning only" decision 4): any 10m close that makes any live count wrong, at any degree — a degree's kill line **or** a broken must hold (P5, e.g. a 10m close below the Submicro 7209.50 line) — means no new trades until the owner fixes the count. A wick alone never stops trading.
 - Why: a dead count means we don't know the count, and not knowing is never a reason to trade ("let the market commit to you"). Case: on 12/06 the kill fired at 18:00 AZ, and at 21:35 a paper SHORT opened at 7279, aimed into the C-end zone (Lessons Learned #13).
 - Design (agreed with Engine 28 / Atlas): Engine 22 publishes one status (OK / KILLED / UNKNOWN), with the reason, degree, kill line and kill time. Engine 6 adds a final COUNT_UNCERTAIN check with an off switch; with the switch off, the output is byte-identical. The check does not go in Engine 8 or 7B. Building it needs the owner's "build the count gate".
 
-**Source:** old §6a (copied whole); Lesson #13; owner 12/08 decision 4.
+**Source:** old §6a (copied whole); Lesson #13; owner 12/08 07:58 AZ ("stop new trades until wave count is fixed", replaces decision 4).
 
 ---
 
@@ -275,7 +275,6 @@ Listed so nothing is lost. Bots may mention them as "pending", never apply them 
 - **#12 degree size/time test** before locking a degree (Learner proposal; e.g. a Minute (i) bigger than the Minor 1 it sits in is a flag): pending owner.
 - **"Wave 1 starts at the end of the last finished correction"** — Learner Run 9 wording: "When price bottoms out, start wave 1 at the end of the correction, but only call the low the end of C if the A-B-C passes its rules (a zigzag's C goes beyond A's end; a flat's B is at least 90% of A); if the decline stops at a higher low in 3 waves, that low is wave 2 of the new trend, and wave 1 started at the true low." Pending owner.
 - **"When a count breaks, move labels up a degree / recount at the higher degree first"** (Learner Run 9 wording): pending owner.
-- **Whether a child-degree kill at a must-hold line (e.g. Submicro 7209.50) counts for the Rule C1 gate** — owner to decide (open since the 12/08 cards, HANDOFF_LOG 12/08).
 
 **Source:** Lessons #7, #12; `LEARNING_LOG.md` Run 9 (12/07 08:30 AZ) and Run 10 "Waiting for Brian"; child-kill / C1 question: HANDOFF_LOG 12/08 (Wave Reader, #681) and Sentinel #684.
 

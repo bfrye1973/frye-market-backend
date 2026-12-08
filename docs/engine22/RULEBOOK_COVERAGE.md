@@ -84,7 +84,7 @@ Targets: **P1–P13** = principles in `WAVE_RULES.md`; **§1 / §9** = kept rule
 | 8d rule | Wick below / close at or above = "breached by wick", next targets hidden, parent targets flagged | P5.5 + P12 |
 | 8d rule | 10m close below = BROKEN, "C not done", targets to `invalidLevels`, child "BROKEN", fired time | P5.5 + P5.6 |
 | 8d rule | Closed 10m bars from the wave-end bar close; each event shown from bar close, stored, never reverts | P5.5 + P12 |
-| 8d rule | Kill line and C1 reading unchanged by a must-hold break | P5.5 + P10 (owner 12/08 decision 4) |
+| 8d rule | Kill line and C1 reading unchanged by a must-hold break | P5.5 + P10 — CHANGED by owner 12/08 07:58 AZ: a broken must hold now stops new trades (C1) until the count is fixed |
 | 8d rule | Missing wave-end bar → owner anchor `OWNER_C_LOW_ANCHOR`, never a completed bar, not stored | P12 |
 | 8d rule | Same leg id → no second phone alert | P6 Phone |
 | 8d rule | 2.618 uses the same rule as the Fib engine (low + length × ratio, rounded 0.25) | P3 |
