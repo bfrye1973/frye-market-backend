@@ -463,10 +463,17 @@ test("Sentinel #672 @8285fe0: a must-hold close revised within 60 s leaves no ki
   const t4 = close + 60000, g4 = g(t4, bad);
   assert.deepEqual([g4.status, g4.degreesChecked.find(d => d.degree === "minute").killFinal], ["KILLED", true]);
   assert.ok(JSON.stringify(JSON.parse(fs.readFileSync(touchStore, "utf8"))).includes('"close":{"barStartUtc":"2026-12-08T15:00:00Z"'));
-  const v5 = cwS(t3, calm);
+  // (Checked at 15:35Z: from 15:41Z the owner moved the line to 7190.00 (owner 12/08 08:41 AZ), a new line = a new count key.)
+  const t3b = ms("2026-12-08T15:35:00Z"), calmB = tape("2026-12-08T15:20:00Z", "2026-12-08T15:40:00Z");
+  const v5 = cwS(t3b, calmB);
   assert.equal(v5.ownerNov29LowerDegree.minute.mustHold.status, "BROKEN");
-  const g5 = applyCountGateV1({currentWavelength: v5, bars10m: calm, evaluationTimeMs: t3, storePath: gateStore, nowMs: t3, contractGuard: OK_GUARD});
+  const g5 = applyCountGateV1({currentWavelength: v5, bars10m: calmB, evaluationTimeMs: t3b, storePath: gateStore, nowMs: t3b, contractGuard: OK_GUARD});
   assert.deepEqual([g5.status, g5.degreesChecked.find(d => d.degree === "minute").killSource], ["KILLED", "MUST_HOLD_ES_10M_COMPLETED_OHLC"]);
+  // From 15:41Z the cards publish the owner invalidation 7190.00: the stored 7209.50 break belongs to the old line (old count key), so it no
+  // longer counts; the 7205 close is above 7190.00.
+  const v6 = cwS(t3, calm);
+  assert.deepEqual([v6.ownerNov29LowerDegree.minute.mustHold.price, v6.ownerNov29LowerDegree.minute.mustHold.status], [7190, "WATCHING"]);
+  assert.equal(applyCountGateV1({currentWavelength: v6, bars10m: calm, evaluationTimeMs: t3, storePath: gateStore, nowMs: t3, contractGuard: OK_GUARD}).status, "OK");
 });
 
 test("Sentinel #672: a waveEnd KILLED close revised within 60 s leaves no kill (card store, gate store, no alert)", () => {

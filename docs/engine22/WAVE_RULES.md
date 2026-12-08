@@ -217,6 +217,7 @@ For a wave end **E** at degree **D**:
 - Every live count, at every degree, has an armed **kill line** (a 10-minute close past a level), a **confirm condition** and a **pre-set alternate**. An optional early-warning line may be shown; it is not a kill.
 - When a kill fires, the card shows **"ALTERNATE PROPOSED, needs owner confirm"**; Brian confirms or rejects. Nothing auto-confirms.
 - Kills are stored and never revert. Kill rules on retired or replaced counts never count.
+- **Owner invalidation override** (owner 12/08 08:41 AZ, "lets make the invalidation zone 7190 not 7209"): an owner value replaces a rule-based must-hold / hard-limit line as data (owner anchor `<degree>.w2.invalidation`, `lineType` INVALIDATION_10M_CLOSE_BELOW), from its publish time on, on every card that watches that line (same fields, so the C1 gate reads it). The rule-based line stays on the card as reference. Wick vs close is unchanged (P5.5, P12). Price between the two lines with no 10m close past the owner line = not broken: the wave extends (new extreme so far), the child count restarts from it (owner confirms). A new line = a new count key: a break of the old line before the override no longer counts after it.
 - **Alerts:** phone alerts stay off until Brian turns them on in Render. A count-broken alert lists the degree's kill line, hard limit and levels (C tags on their level), or "none published". Env vars, priority and the test alert: ENGINE22.md "Alerts".
 
 **Why:** a count without a kill line can never be proven wrong.

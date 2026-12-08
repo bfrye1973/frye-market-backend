@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC} from "../anchors/readOwnerAnchorsV1.js";
+import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC} from "../anchors/readOwnerAnchorsV1.js";
 import {extensionTargetsV1, MINUTE_W3_CANDIDATE_STAGE, SUBMICRO_W2_IN_W3_STAGE, NEXT_TARGET_RATIOS} from "./minuteIiiSubmicro2V1.js";
 import {buildMicroW2W3TransitionFibs} from "../microV2/buildMicroW2W3TransitionFibs.js";
 export const OWNER_NOV29_LOWER_DEGREE_SCHEMA = "engine22.ownerNov29LowerDegreeResearch.v1";
@@ -1325,7 +1325,48 @@ export function buildMinuteIiiSubmicro2Cards1208V1({ card = {}, t = null, base =
     previousView: { stage: bs.stage, fromUtc: bs.recountFromUtc, untilUtc: R },
     completionConfirmed: false, source: card["submicro.s1.high"].sourceId, ...common,
   };
-  return { minute, micro: base.micro, submicro, minor: base.minor };
+  const ov = withOwnerInvalidation1208V1({ minute, submicro, card, t, c, i0 });
+  return { minute: ov.minute, micro: base.micro, submicro: ov.submicro, minor: base.minor };
+}
+// Owner 2026-12-08 08:41 AZ ("lets make the invalidation zone 7190 not 7209"), from OWNER_INVALIDATION_1208_UTC (15:41Z): an OWNER OVERRIDE
+// (owner anchor minute.w2.invalidation = data, not a new rule type) of the line both cards watch. The Minute MUST HOLD and the Submicro 2
+// hard limit / kill (same field names and shapes the #672 count gate reads) move from the (ii) C low (rule-based wave-2 limit) to the owner
+// value; the C low stays on the cards as the rule-based reference. 10m close below = Minute (ii) C not done / count wrong, owner to recount;
+// a wick = flag only; between the line and the C low the C extends (applyOwnerPriceTouchesV1). Minute kill (6982.50) unchanged. Before 15:41Z,
+// or with no valid owner line (must sit below the C low and above the (i) start), the cards are returned unchanged (byte-identical).
+export const OWNER_INVALIDATION_FROM_UTC = OWNER_INVALIDATION_1208_UTC;
+export const OWNER_INVALIDATION_RESULT = "Minute (ii) C not done / count wrong, owner to recount";
+export function withOwnerInvalidation1208V1({ minute, submicro, card = {}, t = null, c = null, i0 = null } = {}) {
+  const a = card["minute.w2.invalidation"], from = Date.parse(OWNER_INVALIDATION_1208_UTC);
+  const p = a && typeof a.price === "number" && Number.isFinite(a.price) ? a.price : null;
+  if (!(Number(t) >= from) || p === null || !(Date.parse(a.publishFromUtc ?? "") <= Number(t)) || !(p < c && p > i0)) return { minute, submicro };
+  const when = `owner ${mmdd(a)} ${a.timeAz} AZ`;
+  const name = `owner invalidation ${f2(p)} (${when})`;
+  const ruleBased = { price: c, rule: "W2_NEVER_BEYOND_W1_START",
+    label: `${f2(c)} = Minute (ii) C low (rule-based wave-2 limit); the owner moved invalidation to ${f2(p)} (${when})` };
+  const override = { price: p, label: name, fromUtc: OWNER_INVALIDATION_1208_UTC, anchorId: a.anchorId ?? null, sourceId: a.sourceId ?? null,
+    ownerQuote: a.ownerQuote ?? null, lineType: a.lineType ?? null, replaces: c, ownerValue: true };
+  const rule = `10m close below ${f2(p)}`;
+  const mLabel = `MUST HOLD — ${name}: a 10m close below = ${OWNER_INVALIDATION_RESULT}; a wick below = flag only`;
+  const outMinute = {
+    ...minute,
+    mustHold: { ...minute.mustHold, price: p, rule, result: OWNER_INVALIDATION_RESULT, label: mLabel, ownerOverride: override, ruleBasedLine: ruleBased },
+    ownerInvalidation: override,
+    structuralReference: p, structuralReferenceLabel: mLabel,
+  };
+  const sLabel = `OWNER INVALIDATION ${f2(p)} (${when}): a 10m close below = ${OWNER_INVALIDATION_RESULT}`;
+  const killRule = { ...submicro.killRule, price: p, rule, label: `${rule} = ${OWNER_INVALIDATION_RESULT}`, alternate: OWNER_INVALIDATION_RESULT,
+    ownerOverride: override, ruleBasedLine: ruleBased };
+  const outSubmicro = {
+    ...submicro,
+    levelsLabel: `SUBMICRO 2 RETRACE OF 1 ${f2(c)} -> ${f2(submicro.w1.high.price)} (${f2(submicro.w1.length)}); OWNER INVALIDATION ${f2(p)} (C low ${f2(c)})`,
+    hardLimit: { price: p, rule: "OWNER_INVALIDATION_OVERRIDE", label: sLabel, ownerOverride: override, ruleBasedLimit: ruleBased },
+    killRule,
+    kill: { ...submicro.kill, price: p, rule, result: OWNER_INVALIDATION_RESULT },
+    ownerInvalidation: override,
+    structuralReference: p, structuralReferenceLabel: sLabel,
+  };
+  return { minute: outMinute, submicro: outSubmicro };
 }
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
