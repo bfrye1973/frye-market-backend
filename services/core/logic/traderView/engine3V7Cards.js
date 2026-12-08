@@ -366,6 +366,8 @@ export function buildParticipationV8({ node, section, nowMs, legacy = null }) {
   const readWord = READ_WORDS(v8.read);
   const notUsable = typeof v8.reason === "string" && v8.reason.includes("[not usable");
   const unhealthy = v8.ok !== true || v8.health?.ok === false;
+  const v7VisitId = v7?.visit?.active ? v7.visit.visitId ?? null : null;
+  const visitMismatch = Boolean(v7VisitId && v8.visitId && v8.visitId !== v7VisitId);
 
   let status, label, plain;
   if (unhealthy) { status = "BLOCKED"; label = "Engine 4 health problem"; plain = "Engine 4 health check failed — volume cannot confirm."; }
@@ -384,6 +386,7 @@ export function buildParticipationV8({ node, section, nowMs, legacy = null }) {
   else { status = "WAITING"; label = "No volume side yet"; plain = "At the zone — no side has a heavy-volume 5m bar building right now."; }
   if (!side && /^(TRAP|ABSORPTION|NOT_AGAINST)/.test(String(v8.read ?? ""))) plain += ` Early read: ${readWord}.`;
   if (notUsable) { status = "BLOCKED"; plain += " Not usable this cycle (old bars or no price)."; }
+  if (visitMismatch) plain += " Visit differs from Engine 3's — Engine 6 blocks until they match.";
 
   const facts = [
     { label: "Volume side", value: side ? `${cap(lower(side))} · confirmed` : devSide ? `${cap(lower(devSide))} · developing` : READ_WORDS(state) },
@@ -391,6 +394,8 @@ export function buildParticipationV8({ node, section, nowMs, legacy = null }) {
     b1 && { label: "Bar 1", value: b1 },
     b2 && { label: "Bar 2", value: b2 },
     v7Side && { label: "vs Engine 3", value: side ? (side === v7Side ? `Matches ${v7Dir}` : `Against ${v7Dir}`) : `Waiting (${v7Dir})` },
+    // A visit mismatch is shown, never a silent block (Engine 6 needs both engines on the same visit).
+    visitMismatch && { label: "Visit", value: "Different from Engine 3's visit — Engine 6 will block until they match" },
     { label: "Submicro", value: submicroLineV8(v8.submicroContext) ?? "—" },
   ];
   return section({
