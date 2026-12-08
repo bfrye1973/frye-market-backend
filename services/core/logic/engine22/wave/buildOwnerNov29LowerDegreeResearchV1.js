@@ -1282,7 +1282,8 @@ export function buildMinuteIiiSubmicro2Cards1208V1({ card = {}, t = null, base =
   const raw = retraceStandardLevelsV1({ impulseStart: c, impulseEnd: s1, levelType: "W2_RETRACEMENT_OF_W1" });
   if (!raw) return null;
   // Levels at or above the owner low so far were reached by it (touchedAt = close of that bar, a late bound, never early).
-  const levels = raw.map(l => (s2 <= l.price ? { ...l, status: "TOUCHED", touchedAt: s2Bar, touchedAtUtc: s2Bar, touchEvidenceType: "OWNER_W2_LOW_SO_FAR",
+  const levels = raw.map(l => (s2 <= l.price ? { ...l, status: "TOUCHED", touchedAt: s2Bar, touchedAtUtc: s2Bar, touchEvidenceAvailable: true, touchEvidenceType: "OWNER_W2_LOW_SO_FAR",
+    touchEvidenceSource: "OWNER_W2_LOW_SO_FAR",
     touchEvidence: { verified: false, evidenceClass: "OWNER_W2_LOW_SO_FAR", rule: "LEVEL_AT_OR_ABOVE_OWNER_W2_LOW_SO_FAR", lowSoFar: s2 } } : l));
   const s3 = extensionTargetsV1({ origin: c, w1High: s1, w2Low: s2, levelType: "NEXT_W3_UP_FROM_W2_LOW_SO_FAR" }) ?? [];
   const hardLimit = { price: c, rule: "W2_NEVER_BEYOND_W1_START", label: `HARD LIMIT ${f2(c)}: Submicro 2 never below the Submicro 1 start (= ${m[1]} C low)` };

@@ -73,3 +73,27 @@ export function evaluateSubmicro2V1({card = null, bars10m = [], now = null, stor
     ownerPoint: {price: ctx.seed, closeUtc: iso(ctx.seedCloseMs)}, rule: "min of the owner Submicro 2 low-so-far point and closed 10m lows after it (point in time)"};
   return {low: cLow, killed, levelTouch, next, store};
 }
+
+// Owner line 12/08 (Sentinel #681 finding 6): the Minute (ii) C low 7209.50 is both the Minute (iii) MUST HOLD line and the Submicro 2 hard
+// limit. One evaluation for both cards, on closed 10m bars that start at or after the C-low bar close:
+//   WICK : first bar with a LOW below the line (close at or above) -> "hard limit breached by wick" flag, Submicro 3 targets hidden.
+//   CLOSE: first bar with a CLOSE below the line -> Minute (ii) C not done (mustHold BROKEN, Submicro 1 broken).
+// Events exist only from their bar close (never backdated) and persist in the touch store (never revert).
+export const C_LOW_BREACH_STATES = Object.freeze({OK: "HOLDING", WICK: "BREACHED_BY_WICK", CLOSE: "BROKEN"});
+export const cLowBreachStoreIdV1 = ({line, fromMs}) => JSON.stringify(["e22", "minuteIiiCLowBreach", {line, fromUtc: iso(fromMs)}]);
+export function cLowBreachV1({line = null, fromMs = null, bars10m = [], now = null, stored = null} = {}) {
+  if (fin(line) === null || !Number.isFinite(fromMs) || !Number.isFinite(now)) return null;
+  const barMs = b => { const raw = b?.time ?? b?.timestamp ?? b?.t; const p = typeof raw === "string" && !/^\d+$/.test(raw) ? Date.parse(raw) : Number(raw);
+    return Number.isFinite(p) ? (p < 1e11 ? p * 1000 : p) : NaN; };
+  const bars = (Array.isArray(bars10m) ? bars10m : []).map(x => ({t: barMs(x), l: fin(Number(x?.low ?? x?.l)), c: fin(Number(x?.close ?? x?.c))}))
+    .filter(x => Number.isFinite(x.t) && x.t >= fromMs && x.t + BAR <= now && x.l !== null && x.c !== null).sort((x, y) => x.t - y.t);
+  const ev = (x, v) => (x ? {barStartUtc: iso(x.t), closeUtc: iso(x.t + BAR), [v]: v === "low" ? x.l : x.c, source: "ES_10M_COMPLETED_OHLC"} : null);
+  const ok = (e, v) => e && typeof e === "object" && fin(e[v]) !== null && e[v] < line && Date.parse(e.barStartUtc) >= fromMs && Date.parse(e.closeUtc) === Date.parse(e.barStartUtc) + BAR;
+  const early = (x, y) => (!x ? y : !y ? x : Date.parse(x.barStartUtc) <= Date.parse(y.barStartUtc) ? x : y);
+  const wickAll = early(ok(stored?.wick, "low") ? stored.wick : null, ev(bars.find(x => x.l < line), "low"));
+  const closeAll = early(ok(stored?.close, "close") ? stored.close : null, ev(bars.find(x => x.c < line), "close"));
+  const vis = e => (e && Date.parse(e.closeUtc) <= now ? e : null);
+  const wick = vis(wickAll), close = vis(closeAll);
+  return {line, state: close ? C_LOW_BREACH_STATES.CLOSE : wick ? C_LOW_BREACH_STATES.WICK : C_LOW_BREACH_STATES.OK, wick, close,
+    store: {...(wickAll ? {wick: wickAll} : {}), ...(closeAll ? {close: closeAll} : {})}};
+}

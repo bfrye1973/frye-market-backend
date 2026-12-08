@@ -83,7 +83,8 @@ test("Submicro card: only the Submicro 2 fibs, hard limit 7209.50, NEXT Submicro
   assert.equal(s.headline, "SUBMICRO 1 UP (candidate) 7209.50 → 7273.25 (12/08 02:00 AZ, 63.75 pts) — SUBMICRO 2 DOWN in motion");
   assert.deepEqual([s.activeWave, s.direction, s.w1.low.price, s.w1.high.price, s.w1.length], ["W2", "DOWN", 7209.5, 7273.25, 63.75]);
   assert.deepEqual(s.levels.map(l => [l.ratio, l.price, l.status]), [[0.236, 7258.25, "TOUCHED"], [0.382, 7249, "TOUCHED"], [0.5, 7241.5, "WATCH"], [0.618, 7233.75, "WATCH"], [0.786, 7223.25, "WATCH"]]);
-  assert.deepEqual(s.levels.slice(0, 2).map(l => [l.touchEvidenceType, l.touchedAt]), [["OWNER_W2_LOW_SO_FAR", "2026-12-08T11:00:00Z"], ["OWNER_W2_LOW_SO_FAR", "2026-12-08T11:00:00Z"]]);
+  assert.deepEqual(s.levels.slice(0, 2).map(l => [l.touchEvidenceType, l.touchEvidenceAvailable, l.touchEvidenceSource, l.touchedAt]),
+    [["OWNER_W2_LOW_SO_FAR", true, "OWNER_W2_LOW_SO_FAR", "2026-12-08T11:00:00Z"], ["OWNER_W2_LOW_SO_FAR", true, "OWNER_W2_LOW_SO_FAR", "2026-12-08T11:00:00Z"]]);
   assert.deepEqual([s.hardLimit.price, s.killRule.price, s.killRule.type, s.killRule.timeframe, s.killRule.armedFromUtc], [7209.5, 7209.5, "CLOSE_BELOW", "10m", RECOUNT_1208_UTC]);
   assert.match(s.killRule.label, /Submicro 1 broken: \(ii\) C not done -> 7188\.00 \/ 7156\.50/);
   assert.deepEqual([s.next.fromLow, px(s.next.levels), s.next.mustExceed.price], [7244.75, [[1, 7308.5], [1.272, 7325.75], [1.618, 7348], [2, 7372.25], [2.618, 7411.75]], 7273.25]);
@@ -106,6 +107,14 @@ test("wave end without the 12:50 AZ bar in the bars or the store: seeded from th
   const s = sub(view(NOW, []));
   assert.deepEqual([s.waveEnd.status, s.waveEnd.price, s.waveEnd.level, s.waveEnd.legId, s.waveEnd.publishedAtUtc, s.waveEnd.cLowOwnerSeeded],
     ["CANDIDATE", 7209.5, "(ii) 0.5", "B7433.50-C7241.25-20261207T1440Z", "2026-12-07T20:03:00Z", true]);
+  // Labelled as the owner anchor, never as a completed bar; the seeded step is not written to the touch store.
+  assert.deepEqual([s.cLowRunning.source, s.waveEnd.cLow.source, s.waveEnd.touchBar.source], ["OWNER_C_LOW_ANCHOR", "OWNER_C_LOW_ANCHOR", "OWNER_C_LOW_ANCHOR"]);
+  const m = min(view(NOW, [])), r5 = m.w2Backstop.levels.find(l => l.ratio === 0.5);
+  assert.deepEqual([r5.status, r5.touchEvidenceType, r5.touchEvidence.evidenceClass, r5.touchedAt], ["TOUCHED", "OWNER_C_LOW", "OWNER_C_LOW_ANCHOR", "2026-12-07T20:00:00Z"]);
+  assert.equal(s.minuteW2C.levels.find(l => l.ratio === 1.618).touchEvidenceType, "OWNER_C_LOW");
+  const store = path.join(tmp, "seed-store.json");
+  view(NOW, [], {storePath: store});
+  assert.ok(!fs.readFileSync(store, "utf8").includes("2026-12-07T19:50:00Z"));
 });
 
 test("Submicro 2 running low: a lower closed 10m low touches levels at the bar close and moves the Submicro 3 targets; never early", () => {
@@ -137,6 +146,17 @@ test("10m close below 7209.50: Submicro 1 broken ((ii) C not done), no Submicro 
   assert.equal(sub(view(ms(b) + T - 1, bars)).status, "W2_IN_PROGRESS");
   const s = sub(view(ms(b) + T, bars));
   assert.deepEqual([s.status, s.killRule.firedAtUtc, s.killRule.firedBar.close, s.expectedNext.active, s.next.levels, s.next.notValid], ["W1_BROKEN_PARENT_C_NOT_DONE", "2026-12-08T14:10:00Z", 7205, false, [], true]);
+  assert.equal(s.headline, "SUBMICRO 1 BROKEN — Minute (ii) C not done (low so far 7199.00)");
+  // Minute card reacts (Sentinel #681 finding 4): mustHold BROKEN at the bar close, headline, (iii) targets not valid.
+  const m = min(view(ms(b) + T, bars));
+  assert.deepEqual([m.mustHold.status, m.mustHold.brokenAtUtc, m.mustHold.brokenBar.close, m.status, m.levels, m.invalidLevels.length, m.next.levels, m.waveEnd.status],
+    ["BROKEN", "2026-12-08T14:10:00Z", 7205, "C_NOT_DONE", [], 5, [], "NOT_DONE"]);
+  assert.equal(m.headline, "MINUTE (ii) C NOT DONE — C running (low so far 7199.00)");
+  assert.match(m.levelsLabel, /NOT VALID UNTIL A NEW C LOW/);
+  const mBefore = min(view(ms(b) + T - 1, bars));
+  assert.deepEqual([mBefore.mustHold.status, mBefore.levels.length, mBefore.headline], ["WATCHING", 5, "MINUTE (ii) C END CANDIDATE 7209.50 — MINUTE (iii) UP CANDIDATE"]);
+  // Kill line / count gate fields untouched.
+  assert.deepEqual([m.killRule.price, m.killRule.type], [6982.5, "CLOSE_BELOW"]);
   // #662 logic unchanged: 7199 is more than 3.00 pts from every level -> DEVELOPING, last candidate kept.
   assert.deepEqual([s.waveEnd.status, s.waveEnd.lastCandidate.price, s.cLowRunning.price], ["DEVELOPING", 7209.5, 7199]);
   // A 10m close below 6982.50 still kills the Minute (ii) count on the card (count dead).
@@ -179,4 +199,26 @@ test("Engine 6 permission byte-identical with the 12/08 cards", () => {
   for (const strategyId of ["intraday_scalp@10m", "minor_swing@1h"])
     assert.deepEqual(computeEngine6Permission({strategyId, market: {engine22: v, snapshot: snap(v)}, setup}),
       computeEngine6Permission({strategyId, market: {engine22: b, snapshot: snap(b)}, setup}), strategyId);
+});
+
+test("wick below 7209.50 with the close above: 'hard limit breached by wick' on both cards, Submicro 3 targets hidden; not before the close; stored", () => {
+  const b = "2026-12-08T14:00:00Z", bars = tape({[D1]: 7209.5, [b]: [7205, 7215]});
+  const early = view(ms(b) + T - 1, bars);
+  assert.deepEqual([sub(early).status, sub(early).next.levels.length, min(early).mustHold.status], ["W2_IN_PROGRESS", 5, "WATCHING"]);
+  const v = view(ms(b) + T, bars), s = sub(v), m = min(v);
+  assert.deepEqual([s.status, s.hardLimitBreach.state, s.next.levels, s.next.notValid, s.killRule.firedAtUtc, s.expectedNext.active],
+    ["HARD_LIMIT_BREACHED_BY_WICK", "BREACHED_BY_WICK", [], true, undefined, true]);
+  assert.deepEqual(s.flags.map(x => [x.type, x.low, x.closeUtc]), [["HARD_LIMIT_BREACHED_BY_WICK", 7205, "2026-12-08T14:10:00Z"]]);
+  assert.match(s.next.notValidLabel, /breached by wick/);
+  assert.deepEqual([m.status, m.mustHold.status, m.mustHold.wickBreach.low, m.levels.length, m.flags[0].type],
+    ["CANDIDATE_HARD_LIMIT_BREACHED_BY_WICK", "BREACHED_BY_WICK", 7205, 5, "HARD_LIMIT_BREACHED_BY_WICK"]);
+  assert.equal(m.headline, "MINUTE (ii) C END CANDIDATE 7209.50 — MINUTE (iii) UP CANDIDATE");
+  // Stored: still flagged without bars; Replay before the close never sees it.
+  const store = path.join(tmp, "wick-store.json");
+  view(ms(b) + T, bars, {storePath: store});
+  assert.equal(sub(view(ms("2026-12-08T16:00:00Z"), [], {storePath: store})).status, "HARD_LIMIT_BREACHED_BY_WICK");
+  assert.equal(sub(view(ms(b) + T - 1, [], {storePath: store})).status, "W2_IN_PROGRESS");
+  // A later 10m close below turns it into C not done.
+  const c = "2026-12-08T14:30:00Z", v2 = view(ms(c) + T, tape({[D1]: 7209.5, [b]: [7205, 7215], [c]: [7201, 7204]}));
+  assert.deepEqual([sub(v2).status, min(v2).mustHold.status, min(v2).mustHold.wickBreach.closeUtc, min(v2).mustHold.brokenAtUtc], ["W1_BROKEN_PARENT_C_NOT_DONE", "BROKEN", "2026-12-08T14:10:00Z", "2026-12-08T14:40:00Z"]);
 });

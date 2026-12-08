@@ -5,7 +5,7 @@ import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
 import {buildW4CTargetsV1} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
-import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1} from "./minuteIiiSubmicro2V1.js";
+import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1,cLowBreachV1,cLowBreachStoreIdV1,C_LOW_BREACH_STATES} from "./minuteIiiSubmicro2V1.js";
 
 const DEGREES = ["submicro", "micro", "subminute"];
 const finite = x => typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null;
@@ -501,14 +501,20 @@ const runningLowTouch=(levelTouch,evidenceClass)=>(l,list)=>{
     touchedAt:t.touchedAt,touchedAtUtc:t.touchedAtUtc,touchObservedAtUtc:t.touchObservedAtUtc,touchBarStartUtc:t.touchBarStartUtc,
     touchEvidence:{verified:true,evidenceClass,rule:"RUNNING_LOW_AT_OR_BELOW_LEVEL",list,low:t.low}};
 };
-// Owner 12/08 06:12 AZ (from 13:12Z): Submicro 1 up / Submicro 2 down card.
+// Owner 12/08 06:12 AZ (from 13:12Z): Submicro 1 up / Submicro 2 down card (+ the Minute (iii) card it belongs to).
 //  (a) The Minute (ii) C wave end of #662 keeps running unchanged (same context, store id and leg id, so no duplicate phone alert): it is
 //      evaluated on the C ladder / (ii) retrace that ride along in card.minuteW2C / minute.w2Backstop. If neither the bars nor the store
-//      hold the owner C-low bar (owner anchor minute.w2.c.low, e.g. a fresh store), that closed bar is added as a step (flag cLowOwnerSeeded).
-//  (b) Submicro 2 running low on closed 10m bars after the owner point: retrace touches at the bar close, the Submicro 3 targets from
-//      the running low, and Submicro 1 broken on a 10m close below the hard limit (stored, never reverts).
+//      hold the owner C-low bar (owner anchor minute.w2.c.low), that bar is added as a step for this evaluation only (not stored) and
+//      labelled as the owner anchor (source OWNER_C_LOW_ANCHOR, touch evidence OWNER_C_LOW, flag cLowOwnerSeeded).
+//  (b) Submicro 2 running low on closed 10m bars after the owner point: retrace touches at the bar close, Submicro 3 targets from it.
+//  (c) The C low 7209.50 (Minute MUST HOLD = Submicro 2 hard limit), one evaluation for both cards (cLowBreachV1): a wick below = flag
+//      "hard limit breached by wick" + Submicro 3 targets hidden; a 10m close below = Minute (ii) C not done (mustHold BROKEN, (iii) targets
+//      not valid, Submicro 1 broken). Stored, never reverts.
+const OWNER_C_SRC="OWNER_C_LOW_ANCHOR";
 function submicro2InMinuteIiiCommit({card,minute,disk,updates,bars10m,now}){
   const commits=[];
+  const z=ms=>new Date(ms).toISOString().replace(".000Z","Z");
+  const f=x=>Number(x).toFixed(2);
   const src=card.minuteW2C;
   if(src&&card.waveEnd?.scope==="MINUTE_W2_C"){
     const pseudo={waveEnd:card.waveEnd,parentLegs:src.parentLegs,abc:src.abc,kill:src.kill,confirm:src.confirm,levels:src.levels};
@@ -519,19 +525,27 @@ function submicro2InMinuteIiiCommit({card,minute,disk,updates,bars10m,now}){
       const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
       const o=src.cLowOwner,oClose=Date.parse(o?.barCloseUtc??"");
       const ownerStep=finite(o?.price)&&o.price<ctx.seed&&Number.isFinite(oClose)&&oClose-A15_BAR_MS>=ctx.seedCloseMs&&oClose<=now
-        ?{price:o.price,barStartUtc:new Date(oClose-A15_BAR_MS).toISOString().replace(".000Z","Z"),closeUtc:new Date(oClose).toISOString().replace(".000Z","Z")}:null;
+        ?{price:o.price,barStartUtc:z(oClose-A15_BAR_MS),closeUtc:z(oClose)}:null;
       const probe=evaluateMinuteW2CWaveEndV1({submicro:pseudo,minute:pseudoMin,bars10m,now,stored:st});
       const seeded=Boolean(probe&&ownerStep&&!(probe.cLow.price<=ownerStep.price));
       const r=seeded?evaluateMinuteW2CWaveEndV1({submicro:pseudo,minute:pseudoMin,bars10m,now,stored:{...(st??{}),steps:[...(Array.isArray(st?.steps)?st.steps:[]),ownerStep]}}):probe;
       if(r){
-        updates[id]=r.store;
-        const touch=runningLowTouch(r.levelTouch,"RUNNING_C_LOW_CLOSED_10M");
+        updates[id]=probe.store; // the owner-seeded step is never stored as a bar
+        const isOwnerBar=x=>seeded&&x===ownerStep.barStartUtc;
+        const base=runningLowTouch(r.levelTouch,"RUNNING_C_LOW_CLOSED_10M");
+        const touch=(l,list)=>{
+          const t=base(l,list);
+          if(t===l||!isOwnerBar(t.touchBarStartUtc))return t;
+          return {...t,touchEvidenceType:"OWNER_C_LOW",touchEvidence:{verified:false,evidenceClass:OWNER_C_SRC,rule:"LEVEL_AT_OR_ABOVE_OWNER_C_LOW_ANCHOR",list,low:ownerStep.price}};
+        };
+        const relabel=x=>(x&&isOwnerBar(x.barStartUtc??x.startUtc)?{...x,source:OWNER_C_SRC}:x);
         commits.push(()=>{
           src.levels=src.levels.map(l=>touch(l,"C_LADDER"));
           if(minute?.w2Backstop&&Array.isArray(minute.w2Backstop.levels))minute.w2Backstop.levels=minute.w2Backstop.levels.map(l=>touch(l,"MINUTE_W2_RETRACE"));
-          card.waveEnd={...card.waveEnd,...r.waveEnd,...(seeded?{cLowOwnerSeeded:true}:{})};
-          card.cLowRunning=r.cLow;
-          if(minute)minute.w2CLowRunning=r.cLow;
+          const cLow=relabel(r.cLow);
+          card.waveEnd={...card.waveEnd,...r.waveEnd,cLow,touchBar:relabel(r.waveEnd.touchBar),...(seeded?{cLowOwnerSeeded:true}:{})};
+          card.cLowRunning=cLow;
+          if(minute)minute.w2CLowRunning=cLow;
           if(r.waveEnd.status==="KILLED"){card.status="COUNT_DEAD";card.expectedNext={...card.expectedNext,active:false,after:"COUNT DEAD (owner recounts)",label:"None — count dead, owner to recount"};}
         });
       }
@@ -548,17 +562,54 @@ function submicro2InMinuteIiiCommit({card,minute,disk,updates,bars10m,now}){
       commits.push(()=>{
         card.levels=card.levels.map(l=>touch(l,"SUBMICRO_2_RETRACE"));
         card.w2LowRunning=r.low;
-        const f=x=>Number(x).toFixed(2);
         card.next={...card.next,fromLow:r.next.fromLow,fromLowAtUtc:r.next.fromLowAtUtc,fromLowSource:r.next.fromLowSource,levels:r.next.levels,
           label:`NEXT: Submicro 3 up from the Submicro 2 low ${f(r.next.fromLow)} = low + ${f(r.next.length)} x RATIO (recomputed from the running low)`,
           ...(r.next.notValid?{notValid:true,notValidLabel:r.next.notValidLabel}:{})};
-        if(r.killed&&card.status!=="COUNT_DEAD"){
-          card.status="W1_BROKEN_PARENT_C_NOT_DONE";
-          card.killRule={...card.killRule,firedAtUtc:r.killed.closeUtc,firedBar:{startUtc:r.killed.barStartUtc,close:r.killed.close}};
-          card.expectedNext={...card.expectedNext,active:false,after:"SUBMICRO 1 BROKEN (owner recounts)",label:`None — ${card.killRule.label}`};
-        }
       });
     }
+  }
+  // (c) C-low breach, shared by both cards.
+  const line=finite(card.hardLimit?.price),fromMs=Date.parse(card.minuteW2C?.cLowOwner?.barCloseUtc??"");
+  const br=line!==null&&Number.isFinite(fromMs)?(()=>{
+    const id=cLowBreachStoreIdV1({line,fromMs});
+    const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
+    const x=cLowBreachV1({line,fromMs,bars10m,now,stored:st});
+    if(x)updates[id]=x.store;
+    return x;
+  })():null;
+  if(br&&br.state!==C_LOW_BREACH_STATES.OK){
+    commits.push(()=>{
+      const lo=finite(card.cLowRunning?.price)??finite(minute?.w2CLowRunning?.price)??br.wick?.low??null;
+      const loTxt=lo===null?"":` (low so far ${f(lo)})`;
+      const wickFlag=br.wick?{type:"HARD_LIMIT_BREACHED_BY_WICK",line,barStartUtc:br.wick.barStartUtc,closeUtc:br.wick.closeUtc,low:br.wick.low,
+        label:`Hard limit ${f(line)} breached by wick: 10m low ${f(br.wick.low)} (bar closed ${br.wick.closeUtc}), close held above`}:null;
+      const broken=br.close?{status:"BROKEN",brokenAtUtc:br.close.closeUtc,brokenBar:{startUtc:br.close.barStartUtc,close:br.close.close}}:null;
+      // Submicro card.
+      card.hardLimitBreach={state:br.state,wick:br.wick,close:br.close};
+      card.flags=[...(Array.isArray(card.flags)?card.flags:[]),...(wickFlag&&!broken?[wickFlag]:[])];
+      card.next={...card.next,levels:[],hiddenLevels:card.next?.levels??[],notValid:true,
+        notValidLabel:broken?`Submicro 1 broken (10m close ${f(br.close.close)} below ${f(line)}): no Submicro 3 targets`:`Hard limit ${f(line)} breached by wick: Submicro 3 targets hidden until the owner recounts`};
+      if(broken){
+        if(card.status!=="COUNT_DEAD")card.status="W1_BROKEN_PARENT_C_NOT_DONE";
+        card.headline=`SUBMICRO 1 BROKEN — Minute (ii) C not done${loTxt}`;
+        card.killRule={...card.killRule,firedAtUtc:br.close.closeUtc,firedBar:{startUtc:br.close.barStartUtc,close:br.close.close}};
+        card.expectedNext={...card.expectedNext,active:false,after:"SUBMICRO 1 BROKEN (owner recounts)",label:`None — ${card.killRule.label}`};
+      }else if(card.status!=="COUNT_DEAD")card.status="HARD_LIMIT_BREACHED_BY_WICK";
+      // Minute card.
+      if(minute&&minute.mustHold){
+        minute.mustHold={...minute.mustHold,...(broken??{status:"BREACHED_BY_WICK"}),...(wickFlag?{wickBreach:{barStartUtc:wickFlag.barStartUtc,closeUtc:wickFlag.closeUtc,low:wickFlag.low}}:{})};
+        minute.flags=[...(Array.isArray(minute.flags)?minute.flags:[]),...(wickFlag&&!broken?[wickFlag]:[])];
+        if(broken){
+          minute.status="C_NOT_DONE";
+          minute.headline=`MINUTE (ii) C NOT DONE — C running${loTxt}`;
+          minute.invalidLevels=minute.levels;
+          minute.levels=[];
+          minute.levelsLabel=`(iii) TARGETS NOT VALID UNTIL A NEW C LOW (10m close ${f(br.close.close)} below ${f(line)})`;
+          minute.next={...minute.next,status:"AWAITING_NEW_C_LOW",levels:[],label:"(iii) targets not valid until a new C low (owner recounts)"};
+          minute.waveEnd={...minute.waveEnd,status:"NOT_DONE",statusChangedAtUtc:br.close.closeUtc,label:`(ii) C end candidate ${f(line)} failed: 10m close ${f(br.close.close)} below — C running${loTxt}`};
+        }else if(minute.status==="CANDIDATE")minute.status="CANDIDATE_HARD_LIMIT_BREACHED_BY_WICK";
+      }
+    });
   }
   return commits.length?()=>{for(const c of commits)c();}:null;
 }
