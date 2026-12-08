@@ -242,3 +242,13 @@ test("26B targets and stop are IDENTICAL with the switch on or off (owner Dec 7 
   assert.equal(g.target1Price, 7335.25);
   assert.equal(WIDE_GAP_MIDLINE_POINTS, 80);
 });
+
+test("adapter: HELD_LAST_10M_BAR_IN_READ_BAND shows as NEAR_ZONE on the alarm (Engine 3 Lead, Dec 7)", () => {
+  const inside = run(DEC6, [7250, 7262, 7280, 7300, 7312], 7314);
+  const held = run(DEC6, [7250, 7262, 7280, 7300, 7312], 7320, { previousLocation: inside, snapshotTime: snapAfter(5, 3) });
+  assert.equal(held.state, "HELD_LAST_10M_BAR_IN_READ_BAND");
+  const legacy = toLegacyEngine26A({ location: held, inventory: normalizeOwnerZones(DEC6), snapshotTime: snapAfter(5, 3) });
+  assert.equal(legacy.engine26LocationCandidate.locationAlarm.state, "NEAR_ZONE");
+  assert.equal(legacy.engine26LocationCandidate.locationAlarm.atZone.source, "HELD_LAST_10M_BAR_IN_READ_BAND");
+  assert.equal(legacy.engine26LocationCandidate.active, true);
+});

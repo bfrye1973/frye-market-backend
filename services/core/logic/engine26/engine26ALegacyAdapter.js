@@ -35,7 +35,7 @@ const ALARM_BLOCK_VERSION = "engine26.locationAlarm.v2+engine26.location.v3";
 const toAlarmState = (s) =>
   s === "IN_ZONE" || s === "IN_TRADE_ZONE"
     ? "AT_ZONE"
-    : s === "IN_BUFFER" || s === "WICK_TOUCH" || s === "IN_READ_BAND"
+    : s === "IN_BUFFER" || s === "WICK_TOUCH" || s === "IN_READ_BAND" || s === "HELD_LAST_10M_BAR_IN_READ_BAND"
     ? "NEAR_ZONE"
     : "NONE";
 
