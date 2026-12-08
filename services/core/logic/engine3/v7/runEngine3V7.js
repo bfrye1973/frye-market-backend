@@ -18,7 +18,7 @@ import { trackVisit } from "./visit.js";
 import { updateZoneState } from "./zoneState.js";
 import { buildEvidence } from "./evidence.js";
 import { decide } from "./decision.js";
-import { checkEntry } from "./entryChecks.js";
+import { checkEntry, normalizeRoomCheckMode, ROOM_CHECK_MODES } from "./entryChecks.js";
 import { buildFibSiren } from "./fibSiren.js";
 import { readOrderEnabled, r6Enabled, readEngine22Step, readEngine18Step, readEngine4Step, buildContextRecord, midlineDefenseRead } from "./context.js";
 import { buildConfluence, confluenceSiren } from "./confluence.js";
@@ -43,6 +43,15 @@ export function engine3V7ReadOrderEnabled(env = process.env) {
 // R6 switch (default OFF; needs R5): ENGINE3_V7_R6_ENABLED = yes/true/on/1.
 export function engine3V7R6Enabled(env = process.env) {
   return ON.has(String(env?.ENGINE3_V7_R6_ENABLED ?? "").trim().toLowerCase());
+}
+
+// Rule 17 room check mode (owner Dec 7 2026): ENGINE3_V7_ROOM_CHECK_MODE = CURRENT (default) | MIDLINE | OFF.
+// Alias: ENGINE3_V7_ROOM_MIDLINE_ENABLED = yes/true/on/1 -> MIDLINE (only when the mode var is unset/unknown).
+// Read by runEngine3V7Cycle when args.roomCheckMode is not given (buildEngine3V7 itself never reads env).
+export function engine3V7RoomCheckMode(env = process.env) {
+  const raw = String(env?.ENGINE3_V7_ROOM_CHECK_MODE ?? "").trim().toUpperCase();
+  if (ROOM_CHECK_MODES.includes(raw)) return raw;
+  return ON.has(String(env?.ENGINE3_V7_ROOM_MIDLINE_ENABLED ?? "").trim().toLowerCase()) ? "MIDLINE" : "CURRENT";
 }
 
 // R6 (Engine 18's request): the NEUTRAL visit id other engines may read without reading Engine 3's call.
@@ -237,7 +246,8 @@ function core(args) {
   // R6: who defends the midline for the call's side (read order steps 3 + 4); chop then lowers the grade instead of blocking.
   const midDefense = r6 ? midlineDefenseRead({ side: d.direction, inZone: e18Read.inZone, liquidity: e18Read.liquidity, evidence, zoneView: zs.view, card, config }) : null;
   const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null,
-    ...(r6 ? { midlineDefense: midDefense } : {}), config });
+    ...(r6 ? { midlineDefense: midDefense } : {}), config,
+    roomMode: args.roomCheckMode === undefined ? undefined : normalizeRoomCheckMode(args.roomCheckMode) });
   // A forming 1m bar is observation only (rule 18); never evidence.
   const formingRaw = (Array.isArray(args.bars1m) ? args.bars1m : []).map((b) => ({ s: toStartMs(b), o: toNum(b?.open), c: toNum(b?.close) }))
     .find((b) => b.s !== null && b.s <= now && now < b.s + MIN && b.o !== null && b.c !== null);
@@ -433,7 +443,9 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
   try {
     const loaded = safe(() => load(), { found: false, state: null, reasonCode: "STATE_READ_FAILED" });
     if (!LOAD_OK.has(loaded?.reasonCode)) errors.push(`state load: ${loaded?.reasonCode ?? "UNKNOWN"}`);
-    const run = buildEngine3V7({ ...(args || {}), priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
+    const envMode = args?.roomCheckMode === undefined ? engine3V7RoomCheckMode(process.env) : null;
+    const roomEnv = envMode && envMode !== "CURRENT" ? { roomCheckMode: envMode } : {};
+    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
     output = run?.output ?? null;
     if (!output || output.ok !== true) errors.push(`v7: ${output?.error ?? "NO_OUTPUT"}`);
     let saved = { saved: false, reasonCode: "NO_STATE_TO_SAVE" };
