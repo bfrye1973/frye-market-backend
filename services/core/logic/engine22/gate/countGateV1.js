@@ -119,7 +119,9 @@ export function countGateEpisodeV1({status, prev = null, now, killed = []}) {
   const killId = `${COUNT_GATE_ALERT_KIND}:KILLED:${killed.map(d => `${d.degree}@${f2(d.killLine)}@${d.watchFromUtc}`).sort().join("+")}`;
   const same = Boolean(prev && prev.status === status && (status !== "KILLED" || prev.episodeId === killId) && !(Date.parse(prev.sinceUtc ?? "") > now));
   const sinceUtc = status === "KILLED" && killedMs.length ? iso(killedMs[0]) : same ? prev.sinceUtc : iso(now);
-  const runs = same ? Math.max(1, Number(prev.runs) || 1) + 1 : 1;
+  // Runs count snapshot times, not gate calls (several ES strategies share one snapshot time).
+  const prevRuns = Math.max(1, Number(prev?.runs) || 1), prevEval = Date.parse(prev?.lastEvalUtc ?? "");
+  const runs = same ? (Number.isFinite(prevEval) && now <= prevEval ? prevRuns : prevRuns + 1) : 1;
   const episodeId = status === "KILLED" ? killId : status === "UNKNOWN" ? `${COUNT_GATE_ALERT_KIND}:UNKNOWN:${sinceUtc}` : null;
   let ready = false, waitReason = null;
   if (status === "KILLED") {
@@ -131,7 +133,7 @@ export function countGateEpisodeV1({status, prev = null, now, killed = []}) {
   }
   const alert = episodeId ? {id: episodeId, kind: COUNT_GATE_ALERT_KIND, status, sinceUtc, runs, ready, ...(waitReason ? {waitReason} : {}),
     fromStatus: prev?.status ?? null, transitionState: "PROPOSED_PENDING_OWNER", noExecution: true, noPermissionCreated: true} : null;
-  return {sinceUtc, alert, last: {status, sinceUtc, episodeId, runs}};
+  return {sinceUtc, alert, last: {status, sinceUtc, episodeId, runs, lastEvalUtc: iso(now)}};
 }
 
 // Pure evaluation. stored = {kills: {<countKey>: kill}, last: {status, sinceUtc, episodeId}} (or null).
@@ -266,6 +268,17 @@ export const defaultCountGateStorePath = transitionStorePath =>
 
 const isLive = (evaluationTimeMs, nowMs) => Number.isFinite(evaluationTimeMs) && Number.isFinite(nowMs) && Math.abs(nowMs - evaluationTimeMs) <= COUNT_GATE_LIVE_WINDOW_MS;
 const memoryStore = {doc: null};
+// Unreadable store: no episode can be persisted, so the UNKNOWN alert is ready at once. Dedupe: one episode per process
+// (first live time it was seen) -> one alert id; cleared when the store is readable again (a later corruption alerts again).
+const unreadableSeen = {sinceMs: null};
+function storeUnreadableAlert(gate, now, live) {
+  if (!live || gate?.status !== "UNKNOWN") return gate;
+  if (unreadableSeen.sinceMs === null) unreadableSeen.sinceMs = now;
+  const sinceUtc = iso(unreadableSeen.sinceMs);
+  return {...gate, statusSinceUtc: sinceUtc, alert: {id: `${COUNT_GATE_ALERT_KIND}:UNKNOWN:COUNT_GATE_STORE_UNREADABLE:${sinceUtc}`, kind: COUNT_GATE_ALERT_KIND,
+    status: "UNKNOWN", sinceUtc, runs: null, ready: true, readyReason: "STORE_UNREADABLE_NO_EPISODE", fromStatus: null,
+    transitionState: "PROPOSED_PENDING_OWNER", noExecution: true, noPermissionCreated: true}};
+}
 const loadStore = storePath => {
   const persist = typeof storePath === "string" && path.isAbsolute(storePath);
   if (!persist) return {persist, state: memoryStore.doc ? "OK" : "MISSING", doc: memoryStore.doc};
@@ -284,7 +297,8 @@ export function trackCountGateEpisodeV1({gate, storePath = null, evaluationTimeM
     const st = loadStore(storePath), live = isLive(evaluationTimeMs, nowMs);
     const reasons = st.state === "UNREADABLE" && !gate.reasons.includes("COUNT_GATE_STORE_UNREADABLE") ? [...gate.reasons, "COUNT_GATE_STORE_UNREADABLE"] : gate.reasons;
     const {sinceUtc, alert, last} = countGateEpisodeV1({status: "UNKNOWN", prev: live ? st.doc?.last ?? null : null, now: evaluationTimeMs});
-    if (live && st.state !== "UNREADABLE") saveStore(storePath, st.persist, st.doc, {kills: st.doc?.kills ?? {}, last: {...last, lastBarCloseUtc: st.doc?.last?.lastBarCloseUtc ?? null}});
+    if (st.state === "UNREADABLE") return storeUnreadableAlert({...gate, reasons, statusSinceUtc: sinceUtc, alert}, evaluationTimeMs, live);
+    if (live) { unreadableSeen.sinceMs = null; saveStore(storePath, st.persist, st.doc, {kills: st.doc?.kills ?? {}, last: {...last, lastBarCloseUtc: st.doc?.last?.lastBarCloseUtc ?? null}}); }
     return {...gate, reasons, statusSinceUtc: sinceUtc, alert};
   } catch { return gate; }
 }
@@ -300,14 +314,16 @@ export function applyCountGateV1({currentWavelength = null, bars10m = [], freshn
       contractGuard: contractGuard === undefined ? currentWavelength?.ownerContractGuard ?? null : contractGuard,
       bars10m, freshnessBars10m, evaluationTimeMs, stored, staleSec, session,
       extraUnknown: st.state === "UNREADABLE" ? ["COUNT_GATE_STORE_UNREADABLE"] : []});
-    if (st.state !== "UNREADABLE") saveStore(storePath, st.persist, st.doc, {kills: store.kills, last: live ? store.last : st.doc?.last ?? null});
+    if (st.state === "UNREADABLE") return storeUnreadableAlert(gate, evaluationTimeMs, live);
+    if (live) unreadableSeen.sinceMs = null;
+    saveStore(storePath, st.persist, st.doc, {kills: store.kills, last: live ? store.last : st.doc?.last ?? null});
     return gate;
   } catch (err) {
     return trackCountGateEpisodeV1({gate: countGateUnavailableV1(`GATE_ERROR: ${String(err?.message || err).slice(0, 120)}`, evaluationTimeMs),
       storePath, evaluationTimeMs, nowMs});
   }
 }
-export function resetCountGateMemoryForTests() { memoryStore.doc = null; }
+export function resetCountGateMemoryForTests() { memoryStore.doc = null; unreadableSeen.sinceMs = null; }
 
 // Alert text (Rule C1.4). No buy / sell wording.
 export function buildCountGateAlert(ev) {

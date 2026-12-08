@@ -257,6 +257,33 @@ test("Sentinel #672 (3): unreadable / other-schema store -> UNKNOWN COUNT_GATE_S
   }
 });
 
+test("Sentinel #672 re-review (A): corrupt store, 4 live runs -> exactly one UNKNOWN alert; readable again resets", async () => {
+  resetCountGateMemoryForTests(); resetTransitionAlertsForTests();
+  const store = path.join(tmp, "corrupt-alert-count-gate.json"), statePath = path.join(tmp, "corrupt-alerts.json"), body = "{broken";
+  fs.writeFileSync(store, body);
+  const sent = [], send = async m => { sent.push(m); return {ok: true}; };
+  const ids = [];
+  for (let i = 0; i < 4; i++) {
+    const t = NOW + i * T, g = applyCountGateV1({currentWavelength: cw(t, BASE), bars10m: BASE, evaluationTimeMs: t, storePath: store, nowMs: t, contractGuard: OK_GUARD});
+    assert.deepEqual([g.status, g.reasons, g.alert.ready], ["UNKNOWN", ["COUNT_GATE_STORE_UNREADABLE"], true]);
+    ids.push(g.alert.id);
+    await dispatchTransitionAlertsV1({countGate: g, env: {ENGINE22_TRANSITION_ALERTS_ENABLED: "YES"}, send, statePath, evaluationTimeMs: t, nowMs: t, log: () => {}});
+  }
+  assert.equal(new Set(ids).size, 1);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, /COUNT_GATE_STORE_UNREADABLE/);
+  assert.equal(fs.readFileSync(store, "utf8"), body);
+  // Replay never makes it ready.
+  assert.equal(applyCountGateV1({currentWavelength: cw(NOW, BASE), bars10m: BASE, evaluationTimeMs: NOW, storePath: store, nowMs: NOW + 5 * 3600000, contractGuard: OK_GUARD}).alert?.ready ?? false, false);
+});
+
+test("Sentinel #672 re-review (B): UNKNOWN runs count snapshot times, not gate calls (3 ES strategies per snapshot)", () => {
+  const store = path.join(tmp, "runs-count-gate.json"), bars = BASE.filter(b => b.time * 1000 < ms("2026-12-07T23:20:00Z"));
+  const at = t => [1, 2, 3].map(() => gate(t, bars, {storePath: store})).at(-1);
+  assert.deepEqual([at(NOW).alert.runs, at(NOW + 5 * 60000).alert.runs], [1, 2]);
+  assert.equal(at(NOW + 5 * 60000).alert.ready, true);
+});
+
 test("Sentinel #672 (4, 6): A11 kills of a replaced count never count; a bar closing after the watch time counts even if it started before", () => {
   const v = cw(NOW, BASE), c = v.ownerNov29LowerDegree;
   const tr = obs => ({transitions: [{id: "x", ruleId: "r", degrees: ["minute"], transitionState: "PROPOSED_PENDING_OWNER",
