@@ -75,7 +75,7 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | `ENGINE3_V7_PREOPEN_BRIEF_ENABLED` | carry the close's visit across the daily halt / weekend | not merged | #647 (draft) |
 | `ENGINE3_V7_WAVE_END_STATE_ENABLED` | read Engine 22 wave-end CANDIDATE/CONFIRMED (P7) | not merged | #647 (draft) |
 | follows `ENGINE26_MIDLINE_ZONES` | reading area ±30 watch-only, entries per P9 (P10) | not merged; Engine 26 switch off | #677 (draft) |
-| (constant) near-zone buffer | §8 buffer 15% → 20% (owner Dec 8) | not merged (live 15%) | #691 (draft) |
+| (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 20% of zone width, min 2 pts (owner Dec 8) | **20%** once #691 is deployed (was 15%) | #691 |
 
 ## 7. Team and how Engine 3 learns
 | Bot | Job | Never |

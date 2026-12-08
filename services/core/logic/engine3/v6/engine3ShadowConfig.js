@@ -16,10 +16,10 @@ export const ENGINE3_SHADOW_CONFIG = Object.freeze({
 
   zone: Object.freeze({
     // OWNER_LOCKED (Nov 30, #446; 2-pt minimum Dec 2 22:05 AZ, rules doc §8):
-    // buffer = max(15% of zone width, 2.0 pts), approach side only,
+    // buffer = max(20% of zone width, 2.0 pts), approach side only,
     // touch/interaction only. Never moves stops/targets, never allows a chase.
     // Computed only by zoneBufferPoints() in ../v7/zoneBuffer.js.
-    approachTolerancePctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,  // 0.15
+    approachTolerancePctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,  // 0.20
     approachToleranceMinPoints: ZONE_BUFFER_MIN_POINTS,     // 2.0
     // RESEARCH: midline band = midline ± 15% of width (same as Zone Lab A1).
     midlineBandPctOfWidth: 0.15,

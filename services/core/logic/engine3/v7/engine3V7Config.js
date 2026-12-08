@@ -35,8 +35,8 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   }),
 
   location: Object.freeze({
-    // rule 1, owner §8 near-zone buffer = max(15% of width, 2.0 pts), approach side only (Dec 2 22:05 AZ)
-    bandPctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,   // 0.15
+    // rule 1, owner §8 near-zone buffer = max(20% of width, 2.0 pts), approach side only (2 pts Dec 2 22:05 AZ; 20% Dec 8 08:47 AZ)
+    bandPctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,   // 0.20 (zoneBuffer.js, the one value)
     bandMinPoints: ZONE_BUFFER_MIN_POINTS,      // 2.0
     wicksCount10m: true,           // rule 1, last completed 10m bar wick counts
     approachLookback10mBars: 200,  // approach side (B1 rule): completed 10m closes read back, at most

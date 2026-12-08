@@ -6,7 +6,7 @@
 //      the Engine 26 zone (top, midline, bottom), Engine 18 liquidity at the midline / edges (BIG size class or a
 //      DEFENDED level; FAILING / BROKEN levels are not support, they cancel the expectation there).
 //   2. Levels are grouped in the direction price travels (LONG turn: from the top down; SHORT: from the bottom up):
-//      a cluster = a seed level + every level within the zone buffer (owner §8: max(15% of width, 2 pts)) of it.
+//      a cluster = a seed level + every level within the zone buffer (owner §8: max(20% of width, 2 pts)) of it.
 //   3. A cluster qualifies when >= r5.confluenceMinSources DISTINCT sources agree (and, by default, one of them is a
 //      Submicro level, owner §11.2).
 //   4. The side is the one the Submicro card expects (the turn after its corrective wave). No card / an impulse wave /

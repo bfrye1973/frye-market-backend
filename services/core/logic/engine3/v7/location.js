@@ -1,7 +1,7 @@
 // Engine 3 v7 — Part 1: LOCATION (spec §2.1, rule 1). Pure, never throws.
 //
 // Reads the Engine 26 location alarm: is price in the owner zone or within the
-// near-zone buffer, max(15% of width, 2.0 pts) (zoneBuffer.js), on the APPROACH
+// near-zone buffer, max(20% of width, 2.0 pts) (zoneBuffer.js), on the APPROACH
 // side only (owner §8)? The far side stays at the real zone line; price beyond it
 // is outside the zone. A wick of the last COMPLETED 10m bar counts (never the
 // forming bar). Engine 3 never picks its own zone.
@@ -35,7 +35,7 @@ export function zoneGeometry(raw, config = ENGINE3_V7_CONFIG) {
   return {
     zoneId: raw.zoneId ?? raw.id ?? null,
     low, high, midline, width: round(width),
-    // Owner §8: max(15% of width, 2.0 pts); applied on the APPROACH side only (inZoneOrApproachBand).
+    // Owner §8: max(20% of width, 2.0 pts); applied on the APPROACH side only (inZoneOrApproachBand).
     band: round(zoneBufferPoints(width, config.location.bandPctOfWidth, config.location.bandMinPoints)),
     midlineHalfBand: round(width * config.location.midlineBandPctOfWidth),
     key: `${low}|${high}`,

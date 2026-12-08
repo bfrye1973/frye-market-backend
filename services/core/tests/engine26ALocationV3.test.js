@@ -1,8 +1,9 @@
 // Engine 26A location v3 (flag ENGINE26_LOCATION_V3, default OFF).
 // Synthetic zones and bars only (tests/fixtures/es-smz-manual-zones-location-v3.txt).
 //
-// Zones: A 7010-7053.25 (buffer 6.49) · B 7095-7120 listed twice (buffer 3.75)
-//        C 7200-7206 thin (15% = 0.9 -> 2-pt floor) · D 7300-7340 overlaps E 7320-7360
+// Zones: A 7010-7053.25 · B 7095-7120 listed twice · C 7200-7206 thin (2-pt floor)
+//        D 7300-7340 overlaps E 7320-7360
+// Buffers are the §8 buffer from logic/engine3/v7/zoneBuffer.js (never typed here).
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -22,6 +23,11 @@ import {
 import { buildEngine26AV3, toLegacyEngine26A } from "../logic/engine26/engine26ALegacyAdapter.js";
 import { readEngine26ManualImbalanceZones } from "../logic/engine26/readManualImbalanceZones.js";
 import { readLocation } from "../logic/engine3/v7/location.js";
+import { ZONE_BUFFER_MIN_POINTS, ZONE_BUFFER_PCT_OF_WIDTH, zoneBufferPoints } from "../logic/engine3/v7/zoneBuffer.js";
+
+const TICK = 0.25;
+// Buffer distance rounded down to whole ticks: the last tick price inside the band.
+const ticksIn = (width) => Math.floor(zoneBufferPoints(width) / TICK + 1e-9) * TICK;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ZONES_FILE = path.join(HERE, "fixtures", "es-smz-manual-zones-location-v3.txt");
@@ -88,30 +94,32 @@ test("1. price inside a zone -> alarm IN_ZONE", () => {
   assert.ok(loc.visitId?.startsWith("E26V-"));
 });
 
-test("2. price in the 15% approach buffer -> alarm IN_BUFFER; just outside -> AWAY", () => {
-  // Zone B 7095-7120, width 25, buffer 3.75 below (approach from below).
+test("2. price in the §8 approach buffer -> alarm IN_BUFFER; just outside -> AWAY", () => {
+  // Zone B 7095-7120, width 25, §8 buffer below (approach from below).
   const closes = [7070, 7080, 7085];
-  const inBuf = run(closes, 7092);
+  const edge = 7095 - ticksIn(25); // last tick inside the buffer (inclusive)
+  const inBuf = run(closes, edge);
   assert.equal(inBuf.alarm, true);
   assert.equal(inBuf.state, "IN_BUFFER");
-  assert.equal(zoneAt(inBuf, 7095).bufferPts, 3.75);
+  assert.equal(zoneAt(inBuf, 7095).bufferPts, zoneBufferPoints(25));
   assert.equal(zoneAt(inBuf, 7095).approachSide, "BELOW");
-  const out = run(closes, 7091);
+  const out = run(closes, edge - TICK); // one tick beyond
   assert.equal(out.alarm, false);
   assert.equal(out.state, "AWAY");
 });
 
 test("3. thin zone uses the 2-point minimum buffer", () => {
-  // Zone C 7200-7206, width 6: 15% = 0.9 -> buffer 2.0.
+  // Zone C 7200-7206, width 6: pct x 6 is under the minimum -> buffer = minimum.
+  assert.ok(ZONE_BUFFER_PCT_OF_WIDTH * 6 < ZONE_BUFFER_MIN_POINTS);
   const closes = [7180, 7188, 7193];
   const z = normalizeOwnerZones(ZONES).find((x) => x.lo === 7200);
-  assert.equal(z.bufferPts, 2);
-  assert.equal(run(closes, 7198.25).state, "IN_BUFFER");
-  assert.equal(run(closes, 7197.75).alarm, false);
+  assert.equal(z.bufferPts, ZONE_BUFFER_MIN_POINTS);
+  assert.equal(run(closes, 7200 - ZONE_BUFFER_MIN_POINTS).state, "IN_BUFFER");
+  assert.equal(run(closes, 7200 - ZONE_BUFFER_MIN_POINTS - TICK).alarm, false);
 });
 
 test("4. approach side only: buffer above when price comes down, none below for that approach", () => {
-  // Coming DOWN to zone B from above: buffer 7120-7123.75.
+  // Coming DOWN to zone B from above: §8 buffer above 7120 only.
   const fromAbove = [7150, 7140, 7130];
   const above = run(fromAbove, 7122);
   assert.equal(above.state, "IN_BUFFER");

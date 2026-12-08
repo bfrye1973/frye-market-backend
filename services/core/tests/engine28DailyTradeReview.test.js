@@ -17,10 +17,17 @@ import {
   summarizeTrade,
   findEngine3Flips,
   zoneCheck,
+  NEAR_ZONE_PCT_OF_WIDTH,
 } from "../logic/dailyTradeReview/buildDailyTradeReview.js";
+import { ZONE_BUFFER_PCT_OF_WIDTH, zoneBufferPoints } from "../logic/engine3/v7/zoneBuffer.js";
 import { makeDailyTradeReviewRouter } from "../routes/dailyTradeReview.js";
 
 const S1 = "intraday_scalp@10m";
+
+// Owner §8 buffer for a zone width, from the shared constant (never typed here).
+// Widths used below are wide enough that pct x width is above the 2-pt minimum.
+const r2 = (v) => Math.round(v * 100) / 100;
+const band8 = (width) => r2(zoneBufferPoints(width));
 
 /* ---------- synthetic fixture builders ---------- */
 
@@ -265,7 +272,7 @@ test("review: taken trade, approvals by Engine 6 run, exact fill match, refusal,
   assert.equal(r.approvals[2].outOfZone, true);
   assert.deepEqual(
     [r.approvals[2].zoneCheck.side, r.approvals[2].zoneCheck.distancePoints, r.approvals[2].zoneCheck.band],
-    ["ABOVE", 24, 6]
+    ["ABOVE", 24, band8(1030 - 990)]
   );
   assert.equal(r.approvals[0].tradeId, "TRD-SYN-1");
   assert.equal(r.approvals[0].openTradeAtApproval, null);
@@ -315,23 +322,26 @@ test("blocked approval is never matched to a fill by time; exact Engine 8 tradeI
   ]);
 });
 
-test("zone price test (owner §8): 15% of width on the approach side only", () => {
+test("zone price test (owner §8): §8 buffer on the approach side only", () => {
+  assert.equal(NEAR_ZONE_PCT_OF_WIDTH, ZONE_BUFFER_PCT_OF_WIDTH);
   const z = (price, direction) => zoneCheck({ price, low: 990, high: 1030, direction });
-  // width 40 -> band 6
+  const B = band8(40); // width 40 -> §8 band
   assert.deepEqual([z(990, "LONG").zone, z(1030, "SHORT").zone, z(1010, "SHORT").zone], ["IN_ZONE", "IN_ZONE", "IN_ZONE"]);
-  assert.deepEqual([z(1036, "LONG").zone, z(1036, "LONG").distancePoints, z(1036, "LONG").band], ["NEAR_ZONE", 6, 6]);
-  assert.equal(z(1036.25, "LONG").zone, "OUT_OF_ZONE");
+  // LONG band edge inclusive; one tick beyond is out.
+  assert.deepEqual([z(1030 + B, "LONG").zone, z(1030 + B, "LONG").distancePoints, z(1030 + B, "LONG").band], ["NEAR_ZONE", B, B]);
+  assert.equal(z(1030 + B + 0.25, "LONG").zone, "OUT_OF_ZONE");
   assert.equal(z(986, "LONG").zone, "OUT_OF_ZONE"); // far side for a LONG: the real line
-  assert.deepEqual([z(984, "SHORT").zone, z(984, "SHORT").side], ["NEAR_ZONE", "BELOW"]);
+  assert.deepEqual([z(990 - B, "SHORT").zone, z(990 - B, "SHORT").side], ["NEAR_ZONE", "BELOW"]);
+  assert.equal(z(990 - B - 0.25, "SHORT").zone, "OUT_OF_ZONE");
   assert.equal(z(1031, "SHORT").zone, "OUT_OF_ZONE"); // far side for a SHORT
   assert.equal(z(1010, "NONE").zone, "UNKNOWN");
   assert.equal(zoneCheck({ price: null, low: 990, high: 1030, direction: "LONG" }).zone, "UNKNOWN");
   assert.equal(zoneCheck({ price: 1000, low: null, high: 1030, direction: "LONG" }).zone, "UNKNOWN");
-  // Dec 1 shape (synthetic copy of the owner's numbers): 7325.25-7378.50, band 7.99.
+  // Dec 1 shape (synthetic copy of the owner's numbers): 7325.25-7378.50, §8 band.
   const d = (price, direction) => zoneCheck({ price, low: 7325.25, high: 7378.5, direction });
   assert.deepEqual([d(7352, "LONG").zone, d(7382.75, "LONG").zone, d(7364.25, "SHORT").zone, d(7406.25, "LONG").zone], ["IN_ZONE", "NEAR_ZONE", "IN_ZONE", "OUT_OF_ZONE"]);
   assert.equal(d(7406.25, "LONG").distancePoints, 27.75);
-  assert.equal(d(7406.25, "LONG").band, 7.99);
+  assert.equal(d(7406.25, "LONG").band, band8(7378.5 - 7325.25));
 });
 
 test("approval zone is UNKNOWN without zone bounds; MIXED when cycles disagree; NEAR counts as in zone", async () => {
