@@ -47,7 +47,7 @@ Targets: **P1–P13** = principles in `WAVE_RULES.md`; **§1 / §9** = kept rule
 | §5.4 | Contract roll ESZ6 → ESH7; never mix contracts without adjustment | P12 |
 | §6.1 | Every live count: armed kill rule (10m close) + pre-set alternate | P9 |
 | §6.2 | Kill fired → "ALTERNATE PROPOSED, needs owner confirm"; nothing auto-confirms | P9 + P4 |
-| §6.3 | W3/W4-end proposal never before inner pattern complete | P2 (refined by owner 12/08 decision 6: candidates don't wait, CONFIRMED does) |
+| §6.3 | W3/W4-end proposal never before inner pattern complete | P2 + P6 (refined by owner 12/08 decision 6: candidates incl. the automatic A14 "W3 END PROPOSED" don't wait for A18 and are never auto-confirmed; a CONFIRMED W3/W4 end waits) |
 | §6.4 | Pushover alerts off until Brian turns them on | P9 (meaning) + ENGINE22.md Alerts (word for word) |
 | §6.5 | Phone priority env vars, retry/expire, log line | ENGINE22.md Alerts (word for word) |
 | §6.5 | Count-broken alert lists kill line, hard limit, levels or "none published" | P9 (meaning) + ENGINE22.md Alerts |
@@ -97,14 +97,15 @@ Targets: **P1–P13** = principles in `WAVE_RULES.md`; **§1 / §9** = kept rule
 | 8 rule | Engines 3/4 may read a LONG at the C end zone (owner OK 08:46 AZ, that count only) | COUNT_HISTORY (count-specific owner OK) |
 | 8c all | Dec 6 count table, owner 15:39 corrections, retired list, code roles | COUNT_HISTORY (word for word) |
 | 8c rule | Hard limit = (i) top; accepted overlap → floor/kill = C low; rows below = count dead; R2 overlap owner accepted, flagged, not blocking | P1.7 + P3 One list |
-| 8c rule | (v) projections (i) × 0.618 / (i) start → (iii) end × 0.618 / (i) × 1.0 | P3 table W5 |
+| 8c rule | (v) projections (i) × 0.618 / (i) start → (iii) end × 0.618 / (i) × 1.0 | P3 table W5 (generic: W1 × 0.618, (W1 start → W3 end) × 0.618, W1 × 1.0) |
 | 8c rule | Bear-case confirm levels | P4 |
 | 8c rule | Kill/confirm on cards, not in A11 (fact at the time) | COUNT_HISTORY |
 | 8b ladder | Primary > Intermediate > Minor > Minute > Micro > Submicro; five waves = one | P1 Degrees |
-| 8b colours | Primary black large circled … Submicro lime | P1 Degrees (word for word) |
+| 8b colours | Primary black large circled … Submicro lime | P1 Degrees (word for word; + Subminute sky blue #38bdf8 and dark-chart stand-ins Primary white / Micro silver, from frontend #293, Sentinel #684) |
 | 8b Subminute | "Subminute is not in the ladder (owner to confirm)" | P1 Degrees: owner 12/08 decision 5 keeps Subminute in the ladder, unused until labelled |
 | 8b all | Dec 3 count table, retired list | COUNT_HISTORY (word for word) |
 | 8b rule | ⑤ cap below ③ length when ③ < ① | P1.2 + P3 W5 |
+| 8b rule | ⑤ targets ③ × 0.618 / ③ × 1.0 (= cap) / ① × 0.618 | P3 table W5 (generic: W3 × 0.618, W3 × 1.0, W1 × 0.618) |
 | 8b rule | (2) complete only when C's inner a-b-c done and C ≥ ~1.0 × A, owner confirms | P2 + P7 |
 | 8b rule | Kill line + early warning line | P9 |
 | 8b rule | 8a inner retrace no longer publishes for Submicro (module kept) | P3 W5 inner retrace (note) + COUNT_HISTORY |
@@ -120,23 +121,44 @@ Targets: **P1–P13** = principles in `WAVE_RULES.md`; **§1 / §9** = kept rule
 | Lesson | Rule (short) | Now |
 |---|---|---|
 | #1 | Check 5 waves of the next degree before calling B | P8.1 |
-| #2 / #4 | Correction end CANDIDATE until C ≥ 0.618 × A (ideally 1.0); C own a-b-c; 10m close beyond B | P7 (+ P4) |
+| #2 / #4 | Correction end CANDIDATE until C ≥ 0.618 × A (ideally 1.0); C own a-b-c; 10m close beyond B | P7 confirmation checklist (+ P4) |
 | #3 | Rule break = recount; diagonal only with all checks + owner | P1.5, P1.6 |
 | #5 | Failed retest of prior high at midline = B | P8.2 |
-| #6 | Min depth W4 ≥ 0.236 (main 0.382), W2 ≥ 0.382 | P7 |
+| #6 | Min depth W4 ≥ 0.236 (main 0.382), W2 ≥ 0.382 | P7 (a minimum, used as in P6 APPROACH) |
 | #7 | Risk-off flag (pending build) | P13 pending (+ P10.7) |
 | #8 | Higher degree leads; bear case first; CANDIDATE until confirmed | P8.1 + P4 |
-| #9 | Note: trust bigger-degree map | P8.1 |
+| #9 | Note: trust bigger-degree map; the errors were all in the small degrees | P8.1 + P8 Why |
 | #10 | Inside W3 test dip/new high as ④/⑤; overlap of ① = recount | P8.3 + P1.8 |
 | #11 | Shrinking waves 3 < 1 → small 5; new high then break of 4 = impulse over | P8.4 + P7 (impulse end) + P1.2 |
 | #12 | Degree size/time test (Learner PROPOSED) | P13 pending |
 | #13 | 12/06 SHORT during a dead count → Rule C1 | P10 (Why / case) |
-| #14 (12/08) | C possibly done = C end zone + owner zone + strong reaction; C low must hold | P6 REACTION (example) + P5 |
-| 12/06 approval fixes | #2/#4/#6 approved with fixes: both thresholds kept (0.618 candidate, ~1.0 complete); W4 main 0.382 | P7 |
+| #14 (12/08) | C POSSIBLY DONE (CANDIDATE) = C end zone (1.618 × A ↔ W2 0.5) with C ≥ 1.0 × A + inside an active owner zone + strong reaction; C low must HOLD (10m close below = C not done); W2 CONFIRMED only on 5 up + the confirm line, owner confirms | P6 example (quoted word for word) + P5 (must hold) + P7 (W2 confirmed on 5 up + confirm line) |
+| 12/06 approval fixes | #2/#4/#6 approved with fixes: the #2/#4 fix is a confirmation checklist (C ≥ 0.618 × A minimum, ideally ≥ 1.0, complete ≈ 1.0; C own a-b-c; 10m close beyond B; owner confirms); W4 main 0.382 | P7 |
 | C1 | Rule C1, all 8 items | P10 |
 | Run 2 finding | "Close beyond B" can come at the top on a short ⑤; pair with #11 | P7 Why |
 | Run 9 | "Wave 1 starts at the end of the last finished correction" (A-B-C must pass its rules) | P13 pending |
 | Run 9 | "Move labels up a degree / recount at the higher degree first" | P13 pending |
+| Open owner question (12/08 cards, #681) | Does a child-degree kill at a must-hold line (Submicro 7209.50) count for the C1 gate? | P13 pending (+ P5.5 one must-hold definition) |
+
+## New wording (not in the old rulebook), with its source
+Each line below was added to a principle from another approved source; it changes no rule.
+
+| Principle | New wording | Source |
+|---|---|---|
+| P1.4 | "beyond that (161.8%) the flat is unlikely" | `WAVE_READ_PLAYBOOK.md`, read step 2 |
+| P1.5 | "No rescue count" | `LEARNING_LOG.md` (Run 2 table "#3 rule break = recount, no diagonal rescue"; Run 6 / 10 "no rescue") |
+| P1.6 | diagonal checks listed (wedge, zigzag legs, contracting, 3 < 1, 5 < 3) + "owner confirms" | design §3 P1, Lesson #3 |
+| P1 Degrees | Subminute sky blue #38bdf8; Primary white / Micro silver stand-ins | frontend #293, Sentinel #684 |
+| P4 | "a retired point is RETIRED" | design §4 (`pointState`) |
+| P5 | whole principle | owner 12/08 decision 2, design §5.3; Sentinel #684 (one must-hold definition) |
+| P6 | APPROACH per wave type, REACTION, A14 = candidate | owner 12/08 decisions 3 and 6, design §3 P6 / §5.4, Sentinel #684 |
+| P7 | "W2 CONFIRMED only on 5 up + the confirm line" | Lesson #14 |
+| P9 | "a confirm condition" for every live count | design §3 P9 |
+| P9 | "an optional early-warning line; not a kill" | old 8b (early warning 7359.00) and ENGINE22.md locked decisions (early warning 7359.25) |
+| P12 | "the forming bar never decides anything" | `WAVE_READ_PLAYBOOK.md`, Inputs 6 |
+| P12 | "the contract guard pauses touches and kill rules on a mismatch"; "owner-approved adjustment" | ENGINE22.md contract roll (#525), design §4 |
+| P12 | "AZ, fixed −07:00, no DST" | design §3 P12 |
+| P13 | child-degree kill vs C1, pending | HANDOFF_LOG 12/08 (#681), Sentinel #684 |
 
 ## Owner 12/08 decisions applied (design §11)
 | Decision | Where |

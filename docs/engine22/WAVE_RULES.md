@@ -26,14 +26,14 @@ Research only: Engine 22 never says buy or sell and never gives Engine 6 permiss
 3. W4 never closes into W1 territory (below the W1 high in an up move). A close there = count invalid or a diagonal.
 4. Zigzag: B stays inside A (never past the start of A). Flat: B may pass the start of A; expanded-flat B is normally 123.6–138.2% of A, up to 161.8% (beyond that the flat is unlikely).
 5. A rule break = the owner recounts. No rescue count.
-6. A **diagonal** is allowed only when every diagonal check passes (wedge shape, zigzag legs, contracting, 3 < 1, 5 < 3) **and** the owner accepts it.
+6. A **diagonal** is allowed only when every diagonal check passes (wedge shape, zigzag legs, contracting, 3 < 1, 5 < 3) **and** the owner confirms it.
 7. **Owner-accepted overlap:** when the owner accepts a W4 that already went into W1 territory, the rule check shows `ACCEPTED_BY_OWNER` (flagged, not blocking), and the W4 **floor / kill = the C low**: a 10m close below it = count dead, owner recounts. Retrace rows below the floor show "below the C low: count dead", not WATCH; C targets below the floor are "not valid" and are never offered as next levels.
 8. Inside a W3, an overlap of wave ① by a later inner wave = recount (see P8.3).
 
 **Degrees**
 - Ladder (owner): Primary > Intermediate > Minor > Minute > **Subminute** > Micro > Submicro. Subminute stays in the ladder between Minute and Micro, unused until the owner labels it (owner 12/08 decision 5).
 - Degrees nest: five waves of one degree make one wave of the next degree up (five Submicro waves = one Micro wave).
-- Chart colours (owner, 12/03): Primary black (large circled), Intermediate blue (parentheses), Minor cyan (1-5), Minute red (i-v), Micro black (small circled), Submicro lime. Subminute: no colour assigned yet (owner to set when first used).
+- Chart colours (owner, 12/03): Primary black (large circled), Intermediate blue (parentheses), Minor cyan (1-5), Minute red (i-v), Micro black (small circled), Submicro lime. Subminute: sky blue `#38bdf8` (frontend #293: "close to Minor cyan; owner to choose"). On the dark chart, black degrees use stand-ins: Primary white, Micro silver.
 
 **Why:** these are the Elliott rules that make a count a count. When one breaks, the count is wrong, not stretched.
 **Source:** old §2 (all bullets); old §4a (W4 hard limit / accepted overlap, owner 12/06 15:19 AZ); old 8b (ladder, colours; "Subminute not in the ladder" replaced by owner 12/08 decision 5); old 8c (R2 overlap "owner accepted, flagged, not blocking"); Lesson #3 (rule break = recount; diagonal only with all checks + owner); Lesson #10 (overlap of ① = recount); design §3 P1.
@@ -53,7 +53,7 @@ Research only: Engine 22 never says buy or sell and never gives Engine 6 permiss
 | Complete when | That leg's inner pattern is done. For the whole correction, C must also reach about 1.0 × A or more (P7). |
 | Always project | Inner c of the active leg = inner a × 1.0 / 1.272 / 1.618 from the inner b. Show where it clusters with the bigger-leg targets. |
 
-- **Who waits for the inner pattern (owner 12/08 decision 6):** any "leg complete", "W2/W4 complete", W3-end, W4-end or other **CONFIRMED / complete** proposal waits until the leg's inner pattern is done (A18). **Candidates** (APPROACH and REACTION, P6) never wait for A18, at any degree.
+- **Who waits for the inner pattern (owner 12/08 decision 6):** any "leg complete", "W2/W4 complete", a CONFIRMED W3-end / W4-end, or other **CONFIRMED / complete** proposal waits until the leg's inner pattern is done (A18). **Candidates** (APPROACH and REACTION, P6, and the automatic A14 "W3 END PROPOSED", P6) never wait for A18, at any degree; they are never auto-confirmed.
 - In the code (A18): `services/core/logic/engine22/legs/buildCorrectionInnerLegsV1.js` publishes `legs.{A,B,C}.inner` on the W2/W4 card and blocks any "leg complete" / "W2/W4 complete" proposal until the rule is met. Method: `WAVE_READ_PLAYBOOK.md`, "Inner legs (A18)".
 
 **Example — lesson, Dec 2:** after W4 B 7438.25, the drop to 7393.00 (07:40 AZ) was C's inner a and the bounce to 7437.25 (10:50 AZ, below B) was inner b. Engine 22 wrongly leaned "W4 done, W5 up". That mistake is the reason for this rule.
@@ -72,7 +72,7 @@ Research only: Engine 22 never says buy or sell and never gives Engine 6 permiss
 | W2 retracement (locked once W2 ends) | W1 high back toward the W1 origin | 0.236 · 0.382 · 0.5 · 0.618 · 0.786 |
 | W3 extension (provisional) | W2 low + W1 length × ratio | 0.382 · 0.5 · 0.618 · 1.0 · 1.272 · 1.618 · 2.0 · **2.618** |
 | W4 retracement | W3 high back toward the W3 start | 0.236 · 0.382 (primary), 0.5 (secondary); nothing past the W1 high |
-| W5 projections | from the W4 low | (i) × 0.618; (i) start → (iii) end × 0.618; (i) × 1.0; inside the shrinking-waves cap (P1.2) |
+| W5 projections | W4 low + length × ratio | W1 × 0.618 · W1 × 1.0 · (W1 start → W3 end) × 0.618 · W3 × 0.618 · W3 × 1.0; inside the shrinking-waves cap (P1.2: if W3 < W1, W5 < W3) |
 | C targets | B ± A length × ratio | **0.618** · 1.0 · 1.272 · 1.618 · 2.0 · **2.618** |
 | Inner c | Inner b ± inner a length × ratio | 1.0 · 1.272 · 1.618 |
 
@@ -106,7 +106,7 @@ Hard limit 7318.00.
 **W5 inner retrace** (owner, Dec 3 2026). Inside an active W5, the next inner wave's retracement is published once the inner leg has a point: inner 2 = retracement of inner 1 (0.236 / 0.382 / 0.5 / 0.618 / 0.786, same Fib method and rounding), hard limit = the W5 kill line; inner 4 = retracement of inner 3, hard limit = the inner-1 high (**DIAGONAL: the inner-2 low**). Owner inner-wave anchors override the engine's AUTO pivot. Levels turn TOUCHED on a closed 10m wick, BROKEN on a closed 10m close through. Statuses: RETRACE_ZONE_ACTIVE (closed bar into 0.382-0.618), COMPLETE_PROPOSED (inner a-b-c done + reversal test met; owner decides). After inner 2: inner-3 targets = inner-2 low + inner-1 length × 1.0 / 1.618 / 2.0 / 2.618. Research only; never buy/sell wording, never Engine 6 permission. (Since 12/03 22:44Z it no longer publishes for Submicro; module kept.)
 
 **Why:** one method means every bot, card and engine gets the same number for the same wave, at any degree.
-**Source:** old §4 (table + 3 bullets); old §4a (all bullets + example); old 6b "Touches" (#662); old 8a (W5 inner retrace, whole); old 8b (W5 cap, ③ < ① → ⑤ < ③); old 8c ((v) projections); old 8d (own fibs + NEXT row, 2.618 rule); owner 12/08 decision 7; design §3 P3.
+**Source:** old §4 (table + 3 bullets); old §4a (all bullets + example); old 6b "Touches" (#662); old 8a (W5 inner retrace, whole); old 8b (W5 cap, ③ < ① → ⑤ < ③; ⑤ targets ③ × 0.618 / ③ × 1.0 / ① × 0.618); old 8c ((v) projections (i) × 0.618 / (i) start → (iii) end × 0.618 / (i) × 1.0); old 8d (own fibs + NEXT row, 2.618 rule); owner 12/08 decision 7; design §3 P3.
 
 ---
 
@@ -136,7 +136,7 @@ For a wave end **E** at degree **D**:
 
 | E is the end of | Next leg | Must hold is |
 |---|---|---|
-| a correction (W2, W4, or C of a larger wave) | impulse wave 1 | a **hard rule** (W2 never past the W1 start): BROKEN = count wrong |
+| a correction (W2, W4, or C of a larger wave) | impulse wave 1 | a **hard rule** for the child: the child impulse cannot exist past it (its W2 never goes past its W1 start). BROKEN = the child count started there is wrong **and** the parent correction is not done (see 5 and 6) |
 | an impulse (W1, W3, W5) | correction A, then B | a hard rule only for a zigzag B; in a flat B may exceed it (up to 161.8% of A), so BROKEN = **warning**, owner decides |
 | a correction leg **A** | leg B | **warning** only: an expanded-flat B may pass the A start |
 | a correction leg **B** | leg C | **warning** only: a running flat / expanded B can be passed by C's path before C completes; the owner decides |
@@ -144,7 +144,7 @@ For a wave end **E** at degree **D**:
 5. **Wick vs close at must hold** (one rule for parent and child cards; closed 10m bars that start at or after the wave-end bar close; each event shown only from its bar close, stored, never reverts):
    - **Wick past, close not past:** flag "hard limit breached by wick" on both cards (`BREACHED_BY_WICK`); the child's NEXT targets are hidden; the parent's next-wave targets stay, flagged.
    - **10m close past:** `BROKEN` with the bar close time. Parent: "<wave> NOT DONE — still running (extreme so far X)", its next-wave targets not valid until a new extreme (moved to `invalidLevels`). Child: "<child wave 1> BROKEN — <parent wave> not done", fired time recorded, no NEXT targets.
-   - A broken must hold is a **warning + alert**, not a kill line (unless the case table makes it a hard rule, then the owner recounts). The degree's kill line and the Rule C1 status are separate (P9, P10).
+   - **What a broken must hold means (one definition):** a 10m close past a correction end's must hold = the child count started there is wrong (e.g. Submicro 1 broken) **and** the parent wave is NOT done (its wave end goes back to DEVELOPING, e.g. "C still running"). It is **not by itself the parent's kill**: it is a warning + alert. The parent degree's kill line and the Rule C1 status are separate (P9, P10). Whether a child-degree kill at a must-hold line counts for C1 is pending (P13).
 6. **Nesting:** a BROKEN must hold at the child (e.g. Submicro 1 broken) sets the parent's wave end back to DEVELOPING ("C not done").
 7. **Which card owns them:** the parent degree's card (the wave that ended) publishes the completion levels; the child card shows the same object by reference, so the numbers exist once.
 8. **Every read reports completion levels for every live degree** (with status), from the card when published; if not published, say so.
@@ -152,7 +152,7 @@ For a wave end **E** at degree **D**:
 *Test fixture (12/08):* E = Minute (ii) end 7209.50; first move = Submicro 1 to 7273.25 → must hold 7209.50, best zone 7241.50–7233.75, deepest 7223.25, break 7273.25. This reproduces the 12/08 cards (COUNT_HISTORY, 12/08 entry) exactly.
 
 **Why:** after a wave ends, the first pullback decides whether the end was real; one standard set of levels lets every degree be judged the same way.
-**Source:** owner 12/08 07:30 AZ decision 2 (design §5.3); owner 12/08 decision 4 (must hold = warning + alert); old 8d (wick-vs-close rule for 7209.50, Sentinel #681; nesting "Submicro 1 broken → (ii) C not done"; Minute kill line and C1 unchanged); Lesson #14 (C low must hold).
+**Source:** owner 12/08 07:30 AZ decision 2 (design §5.3); owner 12/08 decision 4 (must hold = warning + alert); old 8d (wick-vs-close rule for 7209.50, Sentinel #681; nesting "Submicro 1 broken → (ii) C not done"; Minute kill line and C1 unchanged); Lesson #14 (C low must hold; a 10m close below = C not done); Sentinel #684 (one must-hold definition).
 
 ---
 
@@ -173,24 +173,30 @@ For a wave end **E** at degree **D**:
 - **Phone:** one alert when a candidate first appears and one per new rung; a re-anchored leg alerts again; relabelling the same leg keeps the same leg id, so it never re-alerts. Settings: ENGINE22.md "Alerts".
 - **Built today:** only the Minute (ii) C card (scope `MINUTE_W2_C`, from 2026-12-07T20:03Z; full mechanics in ENGINE22.md "Alerts"). Other degrees and REACTION come with Count Engine v2.
 
-**Example — Lesson #14 (12/08):** "C possibly done" = price in the C end zone + an owner zone + a strong reaction; the C low must hold (P5).
+**Example — Lesson #14 (12/08), word for word:** "a C is POSSIBLY DONE (CANDIDATE) when all three are true: (1) the C low reaches its C end zone (C targets 1.618×A ↔ the W2 0.5 retrace) with C ≥ 1.0×A; (2) the low is inside an active owner zone; (3) price leaves the zone with a strong reaction (10m close back above the zone top, higher lows). The C low is the level that must HOLD; a 10m close below it = C not done. W2 CONFIRMED only on 5 up + the confirm line, owner confirms."
+
+**Automatic W3-end proposal (A14)** ("W3 END PROPOSED <price> — W4 DOWN (needs owner confirm)") is a **CANDIDATE** proposal: it never waits for A18 (owner 12/08 decision 6) and is still never auto-confirmed. This refines old §6.3 ("A W3-end or W4-end proposal is never made until the leg's inner pattern is complete") for candidates; a CONFIRMED W3/W4 end still waits (P2).
 
 **Why:** the owner wants to know when a wave is near its end and when price has actually reacted there, without the engine claiming the wave is done.
-**Source:** old §6b (CANDIDATE, running low, touches, KILLED, zone, phone); owner 12/08 decisions 3 and 6; design §5.4; Lesson #14; old 8d (same leg id → no second alert).
+**Source:** old §6b (CANDIDATE, running low, touches, KILLED, zone, phone); owner 12/08 decisions 3 and 6; design §5.4; Lesson #14 (quoted); old 8d (same leg id → no second alert); old §6.3 + ENGINE22.md A14 (automatic W3-end proposal = candidate).
 
 ---
 
 ## P7. Confirming a wave end
 
-- **Correction end, two thresholds, each for its purpose** (Lessons #2/#4/#6 approved with fixes, 12/06):
-  - C ≥ **0.618 × A** lets a correction end be a **CANDIDATE**;
-  - a **complete** correction needs C ≥ about **1.0 × A** (ideally 1.0 or more), C's own **a-b-c** (P2), and a **10m close beyond B**.
-- **Minimum depth:** W2 ≥ **0.382** of W1; W4 ≥ **0.236** of W3 (main target 0.382). Shallower = CANDIDATE only.
+- The APPROACH siren needs C ≥ 1.0 × A (P6). That is a different, earlier step from confirmation.
+- **Correction end confirmation checklist** (Lessons #2/#4, approved with fixes 12/06). A correction end stays **CANDIDATE** (it cannot be CONFIRMED) until all of these are true:
+  - C ≥ **0.618 × A** at minimum (ideally ≥ 1.0; a **complete** correction needs C ≥ about **1.0 × A**, old §3);
+  - C has its own **a-b-c** (P2);
+  - a **10m close beyond B**;
+  - then the **owner confirms**.
+- **W2 is CONFIRMED only on 5 waves up + the confirm line, owner confirms** (Lesson #14).
+- **Minimum depth** (Lesson #6): W2 ≥ **0.382** of W1; W4 ≥ **0.236** of W3 (main target 0.382). It is a minimum, used as in P6.
 - **Impulse end:** confirmed only when price breaks its own wave 4 (P8.4).
 - Confirmation is always the owner's (P4). The engine shows each check as PASS / NOT YET.
 
 **Why:** too-early calls were the most common miss (Learner Runs 1, 2, 6). Learner Run 2: "close beyond B" can come at the very top on a short ⑤, so pair it with the P8 shrinking-waves test.
-**Source:** Lessons #2/#4 (CANDIDATE until C ≥ 0.618 × A, ideally 1.0; C own a-b-c; 10m close beyond B), #6 (depth), the 12/06 approval fixes (both thresholds kept; main 0.382), old §3 "Complete when"; old 8b ("complete only when C's inner a-b-c is done and C ≥ ~1.0 × A, owner confirms"); Lesson #11 (break of 4).
+**Source:** Lessons #2/#4 (CANDIDATE until C ≥ 0.618 × A, ideally 1.0; C own a-b-c; 10m close beyond B), #6 (depth), the 12/06 approval fixes (the #2/#4 fix is a confirmation checklist; W4 main 0.382), old §3 "Complete when"; old 8b ("complete only when C's inner a-b-c is done and C ≥ ~1.0 × A, owner confirms"); Lesson #11 (break of 4); Lesson #14 (W2 confirmed on 5 up + confirm line).
 
 ---
 
@@ -201,7 +207,7 @@ For a wave end **E** at degree **D**:
 3. **Inside W3:** test a clear dip + new high as ④/⑤ (#10). An overlap of ① = recount (P1.8).
 4. **Shrinking waves:** if 3 < 1, expect a small 5 (P1.2). A new high, then a break of wave 4, ends the impulse (#11).
 
-**Why:** most misses were one wave behind because the count was built bottom-up on 10m bars.
+**Why:** most misses were one wave behind because the count was built bottom-up on 10m bars; the errors were all in the small degrees (#9).
 **Source:** Lessons #1, #5, #8, #9 (note: trust bigger-degree map), #10, #11.
 
 ---
@@ -269,8 +275,9 @@ Listed so nothing is lost. Bots may mention them as "pending", never apply them 
 - **#12 degree size/time test** before locking a degree (Learner proposal; e.g. a Minute (i) bigger than the Minor 1 it sits in is a flag): pending owner.
 - **"Wave 1 starts at the end of the last finished correction"** — Learner Run 9 wording: "When price bottoms out, start wave 1 at the end of the correction, but only call the low the end of C if the A-B-C passes its rules (a zigzag's C goes beyond A's end; a flat's B is at least 90% of A); if the decline stops at a higher low in 3 waves, that low is wave 2 of the new trend, and wave 1 started at the true low." Pending owner.
 - **"When a count breaks, move labels up a degree / recount at the higher degree first"** (Learner Run 9 wording): pending owner.
+- **Whether a child-degree kill at a must-hold line (e.g. Submicro 7209.50) counts for the Rule C1 gate** — owner to decide (open since the 12/08 cards, HANDOFF_LOG 12/08).
 
-**Source:** Lessons #7, #12; `LEARNING_LOG.md` Run 9 (12/07 08:30 AZ) and Run 10 "Waiting for Brian".
+**Source:** Lessons #7, #12; `LEARNING_LOG.md` Run 9 (12/07 08:30 AZ) and Run 10 "Waiting for Brian"; child-kill / C1 question: HANDOFF_LOG 12/08 (Wave Reader, #681) and Sentinel #684.
 
 ---
 
