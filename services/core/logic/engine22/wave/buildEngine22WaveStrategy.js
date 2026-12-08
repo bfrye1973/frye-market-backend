@@ -49,6 +49,8 @@ import {applyOwnerTransitionsV1, defaultTransitionStorePath} from "../transition
 import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
 import {contractGuardV1, ownerLayerInputsV1, markContractGuardV1, applyContractRollDisplayV1} from "../roll/contractRollV1.js";
 import {dispatchTransitionAlertsV1, waveEndCandidateEvents} from "../transition/transitionAlertsV1.js";
+import {applyCountGateV1, countGateEvents, countGateUnavailableV1, defaultCountGateStorePath} from "../gate/countGateV1.js";
+import {unavailableCountGateWithAlertV1} from "../gate/countGateUnavailableAlertV1.js";
 import { buildSevenDegreeInvalidationsV1 } from "./buildSevenDegreeInvalidationsV1.js";
 import { buildHigherDegreeBearishProtectionV1 } from "./buildHigherDegreeBearishProtectionV1.js";
 import { buildCanonicalMicroMigrationShadow } from "../microV2/buildCanonicalMicroMigrationShadow.js";
@@ -1706,14 +1708,22 @@ export function buildEngine22WaveStrategy(input = {}) {
   }
 
   if (!usableWaveState && !activeWaveStateFallbackAllowed) {
-    return buildIncompleteStrategy({
-      symbol: context.symbol,
-      strategyId: context.strategyId,
-      tf: context.tf,
-      currentPrice: context.currentPrice,
-      marketType: context.marketType,
-      reason: "ENGINE2_WAVE_STATE_INCOMPLETE",
-    });
+    return {
+      ...buildIncompleteStrategy({
+        symbol: context.symbol,
+        strategyId: context.strategyId,
+        tf: context.tf,
+        currentPrice: context.currentPrice,
+        marketType: context.marketType,
+        reason: "ENGINE2_WAVE_STATE_INCOMPLETE",
+      }),
+      // Rule C1: no owner layer evaluated -> the count gate is UNKNOWN (stand down).
+      // ES futures: tracked as an UNKNOWN episode with the debounced phone alert; other symbols: plain UNKNOWN.
+      countGate: context.marketType === "FUTURES" && context.symbol === "ES"
+        ? unavailableCountGateWithAlertV1({reason: "ENGINE2_WAVE_STATE_INCOMPLETE", evaluationTimeMs: context.evaluationTimeMs,
+          storePath: defaultCountGateStorePath(defaultTransitionStorePath(context.ownerPriceTouchStorePath)), nowMs: input?.nowMs ?? Date.now()})
+        : countGateUnavailableV1("ENGINE2_WAVE_STATE_INCOMPLETE", context.evaluationTimeMs),
+    };
   }
 
   const waveFibState = analyzeWaveStack({
@@ -1971,6 +1981,9 @@ export function buildEngine22WaveStrategy(input = {}) {
     previousMicroSequence,
   });
 
+  // Rule C1 count gate (owner 12/07): UNKNOWN unless the ES owner layer below evaluates it.
+  let countGate = countGateUnavailableV1("ENGINE22_OWNER_LAYER_NOT_EVALUATED", context.evaluationTimeMs);
+
   // Owner-facing Fibonacci touch memory is independent from canonical wave
   // permission, lifecycle, execution and replay. ES quote and existing 10m
   // candles are the only observations used by this read-only display packet.
@@ -2015,13 +2028,25 @@ export function buildEngine22WaveStrategy(input = {}) {
     currentWavelength = markContractGuardV1(currentWavelength, contractGuard);
     if (rollAnchors) currentWavelength = applyContractRollDisplayV1({currentWavelength, ownerAnchors:rollAnchors,
       evaluationTimeMs:rollEvaluationMs, guard:contractGuard});
+    // Rule C1 count gate (WAVE_RULES.md P10): OK / KILLED / UNKNOWN from the owner cards (kill lines), A11 kills, the
+    // contract guard and the closed 10m bars. Kills persist per count; removes permission only. Never throws.
+    countGate = applyCountGateV1({
+      currentWavelength,
+      bars10m:ownerIn.bars10m,
+      freshnessBars10m:context.barsByTf?.["10m"] ?? [],
+      evaluationTimeMs:context.evaluationTimeMs,
+      storePath:defaultCountGateStorePath(transitionStorePath),
+      nowMs:input?.nowMs ?? Date.now(),
+      contractGuard,
+    });
     // Pushover: flag ENGINE22_TRANSITION_ALERTS_ENABLED (default off), live evaluations only,
     // one alert per transition id. Fire-and-forget; the snapshot never waits on it.
     if (currentWavelength?.ownerTransitions?.transitions?.length || currentWavelength?.ownerTransitions?.innerRetraceEvents?.length ||
-      waveEndCandidateEvents(currentWavelength?.ownerNov29LowerDegree).length) {
+      waveEndCandidateEvents(currentWavelength?.ownerNov29LowerDegree).length || countGateEvents(countGate).length) {
       dispatchTransitionAlertsV1({
         ownerTransitions:currentWavelength.ownerTransitions,
         cards:currentWavelength.ownerNov29LowerDegree,
+        countGate,
         evaluationTimeMs:context.evaluationTimeMs,
         statePath:transitionStorePath ? transitionStorePath.replace(/\.json$/, "") + "-alerts.json" : null,
       }).catch(() => {});
@@ -2392,6 +2417,9 @@ export function buildEngine22WaveStrategy(input = {}) {
     degreeStates: publishedDegreeStates,
     engine22Display: publishedEngine22Display,
     currentWavelength: publishedCurrentWavelength,
+    // Rule C1 count gate (owner 12/07): Engine 6 reads countGate.status; anything but OK (or missing) = no new trades.
+    // Engine 22 removes permission only; it never creates it.
+    countGate,
     // Read-only source-authoritative anchor packet for Engine2. No trading authority.
     workingWaveNodes: buildEngine22WorkingWaveNodesV1({
       currentWavelength:publishedCurrentWavelength,

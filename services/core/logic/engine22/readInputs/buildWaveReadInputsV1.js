@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { detectAmdCyclesV1, AMD_EVENT_TYPES } from "../../strategies/amd/detectAmdCyclesV1.js";
 import { oneHourBars, fmtOneHour, priceActionSection, engine18LevelsSection, DEFAULT_BARS_1H } from "./buildWaveReadPriceActionV1.js";
+import { countGateViewV1, countGateUnavailableV1 } from "../gate/countGateV1.js";
 import { resolveBarContractV1, ownerLayerContractV1, FALLBACK_CONTRACT_ROLL, translationApproved, CONTRACT_MISMATCH } from "../roll/contractRollV1.js";
 
 export const WAVE_READ_INPUTS_SCHEMA = "engine22.waveReadInputs.v1";
@@ -47,7 +48,9 @@ export function toMs(raw) {
 
 export function unavailable(reason, extra = {}) {
   const cursor = extra.cursor || { since: null, nextSince: null, cursor: null, nextCursor: null, advanced: false };
-  return { schema: WAVE_READ_INPUTS_SCHEMA, status: "UNAVAILABLE", reason, ...extra, cursor, events: [], ...SAFETY };
+  // Rule C1: no state -> the count gate is UNKNOWN (stand down).
+  return { schema: WAVE_READ_INPUTS_SCHEMA, status: "UNAVAILABLE", reason, ...extra, cursor, events: [],
+    countGate: countGateUnavailableV1(`WAVE_READ_INPUTS_UNAVAILABLE: ${reason}`, Date.now()), ...SAFETY };
 }
 
 // ---------- sections ----------
@@ -781,6 +784,7 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
       currentPrice: num(cw.currentPrice), contract,
       ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, engine26Zone, bars: barsOut, amdCycle: amd.section,
       priceAction, engine18Levels,
+      countGate: snapshot?.strategies?.[strategyId]?.engine22WaveStrategy?.countGate ?? null,
       _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions, amd }),
     };
   } catch (err) {
@@ -889,6 +893,8 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         amdCycle: state.amdCycle ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
         priceAction: state.priceAction ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
         engine18Levels: state.engine18Levels ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
+        // Rule C1 count gate (owner 12/07): as published in the snapshot; UNKNOWN when missing or older than 20 min.
+        countGate: countGateViewV1(state.countGate, nowMs),
         events: sel.events, eventTypes: EVENT_TYPES,
         cursor: {
           mode: decoded ? "CURSOR" : "SINCE",

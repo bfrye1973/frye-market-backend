@@ -1242,7 +1242,7 @@ export function buildMinuteIiiSubmicro2Cards1208V1({ card = {}, t = null, base =
     result: `C not done${c2 !== null || r618 !== null ? ` -> ${[c2, r618].filter(x => x !== null).map(f2).join(" / ")}` : ""}`,
     nextIfBroken: [...(c2 !== null ? [{ price: c2, label: `${m[1]} C 2.0` }] : []), ...(r618 !== null ? [{ price: r618, label: `${m[1]} 0.618` }] : [])],
     label: `MUST HOLD ${f2(c)}: a 10m close below = ${m[1]} C not done${c2 !== null || r618 !== null ? ` -> ${[c2, r618].filter(x => x !== null).map(f2).join(" / ")}` : ""}`,
-    notAKill: true, wiredToTransitionEngine: false };
+    notAKill: true, stopsNewTrades: true, stopsNewTradesLabel: "Not the Minute kill line, but a 10m close below stops new trades under Rule C1 (P10)", wiredToTransitionEngine: false };
   const bm = base.minute;
   const minute = {
     degree: "minute", activeWave: "W3", direction: "UP", stage: MINUTE_W3_CANDIDATE_STAGE,

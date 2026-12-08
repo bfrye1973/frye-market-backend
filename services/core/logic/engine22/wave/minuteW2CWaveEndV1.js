@@ -47,6 +47,7 @@ const okStep = (e, ctx) => e && typeof e === "object" && fin(e.price) !== null &
 const okKill = (e, ctx) => e && typeof e === "object" && fin(e.close) !== null && e.close < ctx.kill && Number.isFinite(Date.parse(e.barStartUtc)) &&
   Date.parse(e.barStartUtc) >= ctx.seedCloseMs && Date.parse(e.closeUtc) === Date.parse(e.barStartUtc) + BAR;
 
+export const KILL_STORE_FINAL_SEC = 60;
 // Running low steps (closed bars after the owner bar) merged with the stored ones; strictly decreasing from the seed.
 export function runningLowStepsV1({ctx, bars10m = [], now, stored = null}) {
   const bars = (Array.isArray(bars10m) ? bars10m : []).map(x => ({t: barMs(x), l: fin(Number(x?.low ?? x?.l)), c: fin(Number(x?.close ?? x?.c))}))
@@ -63,7 +64,10 @@ export function runningLowStepsV1({ctx, bars10m = [], now, stored = null}) {
   const freshKill = killBar ? {close: killBar.c, barStartUtc: iso(killBar.t), closeUtc: iso(killBar.t + BAR)} : null;
   const oldKill = okKill(stored?.killed, ctx) ? stored.killed : null;
   const kill = !oldKill ? freshKill : !freshKill ? oldKill : Date.parse(oldKill.barStartUtc) <= Date.parse(freshKill.barStartUtc) ? oldKill : freshKill;
-  return {steps, kill, store: {steps, ...(kill ? {killed: kill} : {})}};
+  // Sentinel #672: the kill is shown from its bar close but stored (permanent) only KILL_STORE_FINAL_SEC after that close, because a
+  // bar can still be revised just after it closes (same rule as the count gate's kill finalisation).
+  const killFinal = kill && now - Date.parse(kill.closeUtc) >= KILL_STORE_FINAL_SEC * 1000 ? kill : null;
+  return {steps, kill, store: {steps, ...(killFinal ? {killed: killFinal} : {})}};
 }
 
 const levelPool = (submicro, minute) => [
