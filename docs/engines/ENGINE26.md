@@ -24,13 +24,26 @@ Rules (owner §5, §8, locked):
 - **Wick rule (owner, Dec 3 11:36 AZ, LOCKED):** once a completed 10m wick reaches the zone or buffer, Engines 3 and 4 are notified to start watching. The bar does NOT need to close in the band (`ENGINE26_LOCATION_V3_WICK_REQUIRES_CLOSE_IN_BAND = false`). Entry still needs live price in the zone or buffer (Engine 6 v7 gate).
 - Overlapping zones: every active zone reported, no winner (owner decision pending).
 - Visit id `E26V-…` = logical zone key (original-contract prices, stable across the roll) + start of the first completed 10m bar of the unbroken contact run, re-derived from bars every cycle. Previous cycle (≤ 75 min old) keeps a visit across the daily break and gives a new id when the alarm went off and came back inside one bar. Restart without a previous cycle can only fall back to an OLDER id (Engine 8 already refuses it).
-- Open PAPER trade: its zone and its own candidateId stay reported until it closes.
+- Open PAPER trade: its zone and its own candidateId stay reported until it closes. **Dec 7 fix:** the trade's zone/candidateId stay on the legacy candidate (Engines 6/8/9), but `locationAlarm.atZone` (what Engine 3 reads) is always the zone PRICE is in. Before, a short from 7268-7308 kept Engine 3 on that zone 09:30-12:48 AZ while price sat in 7186-7226. While the trade is open, Engine 3's zone differs from the candidate's, so Engine 6 still cannot approve a second trade.
 - Output `engine26.location.v3` on the strategy as `engine26Location` (flag on only).
 
 Adapter (temporary): rebuilds the old field names for current consumers. Direction NEUTRAL, no target zone, no trip memory, fact blocks null. Alarm off = the legacy waiting contract. 26B still gets the zone inventory and picks its own target after Engine 6 locks a direction. Legacy single-zone fields on overlap: open-trade zone > only zone > the real zone whose visit clearly started first. Zones that started on the same bar: legacy fields UNRESOLVED (fail closed: inactive, no candidate, `ENGINE26A_COMPAT_OVERLAP_UNRESOLVED`). Never a synthetic zone (reviewer, Dec 3).
 
 Open owner decisions:
 - Overlapping / duplicate zones in the owner file.
+
+## Midline zones (`ENGINE26_MIDLINE_ZONES`, default OFF) — owner Dec 6-7 2026
+**Owner LOCKED Dec 7 17:40 AZ:** the ±30 reading area REPLACES the §8 15% / 2-pt buffer (no two buffers at once), with the visit end rule below (a completed 10m candle fully outside). Switch goes ON together with the Engine 3 reader change, so Engine 6's in-zone check uses the same ±30.
+Code: `logic/engine26/zoneGeometry.js` (pure, one source for Engines 3, 4 and Engine 6's in-zone check), used by `engine26ALocation.js` and the adapter (not by 26B).
+- Midline = (low + high) / 2 of each owner zone (owner zones file only; Engine 1 writes it).
+- **Trading zone** = midline ± 20 (reading only; not used for targets). **Reading area** = midline ± 30. Neither goes past halfway to the next zone's midline; midlines < 40 apart → trading zones meet halfway. The halfway price belongs to the upper zone (bands never overlap, so one zone at a time; drawn overlaps resolve themselves).
+- **Visit:** starts when live price enters a reading area. **Ends only when a completed 10m bar lies fully outside it** (Dec 7 replay: the literal live-price rule flickered at the edge, 34 visits / 33 shut-offs on Dec 6-7; with the bar-end rule 4 visits / 0 shut-offs). The hold only keeps an existing visit alive, never starts one. Live presence in a neighbour's area wins over a hold; between two areas only the zone that had the visit stays held.
+- **Hand-off:** crossing the halfway line ends zone A's visit and starts zone B's with a new id and `handoffFrom` (`ENGINE26A_HANDOFF_AT_HALFWAY`).
+- §8 far-side rule and the 15%/2-pt approach buffer do not apply to Engines 3/4 when ON (owner Dec 6).
+- **26B: unchanged with the switch on or off (owner Dec 7 16:44).** P1 stays on the next zone's DRAWN near edge; P2/P3 at its midline; wide gap > 80 pts (#658) unchanged; stop 0.25% beyond the far DRAWN edge (§12). The ±20 / ±30 numbers are only for Engine 3/4 reading and Engine 6's in-zone check; they never reach 26B (test: targets and stop identical on/off).
+- One order per visit (Engine 8) is OK with longer visits (owner Dec 6).
+- OFF: everything as before; the midline view is published as `engine26Location.midlineShadow` and the geometry fields (`midline`, `tradeZone`, `readBand`, `nextZoneUp/Down`) ride on every zone and on `locationAlarm` for Engine 3 to compare.
+- Week replay (Dec 2-7, today's zones): buffer 24 visits / 14 shut-offs; midline bar-end 75 visits / 1 shut-off. With zones every ~60-80 pts the alarm is on ~100% of the time.
 
 ## 26B — geometry
 Current code `logic/engine26/strategy1/` (unchanged in the 26A PR). Rewrite into one pure `engine26bGeometry.js` comes after 26A.

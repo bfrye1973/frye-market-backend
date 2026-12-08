@@ -722,3 +722,19 @@ test("Engine 26 card without v3 (flag off) is unchanged", () => {
   const p = live(); delete node(p).engine26Location;
   assert.deepEqual(buildTraderView(p).sections.location, base.sections.location);
 });
+
+test("Engine 26 v3 card, midline zones ON: GO in the reading area, WAIT shows where each reading area starts", () => {
+  const go = buildTraderView(withV3({
+    midlineZones: true, alarm: true, state: "IN_READ_BAND", price: 7314,
+    zones: [{ id: "E26Z-A", lo: 7268, hi: 7308, mid: 7288, midline: 7288, bufferPts: 6, state: "IN_READ_BAND",
+      tradeZone: { low: 7268, high: 7308 }, readBand: { low: 7258, high: 7318 } }],
+  })).sections.location;
+  assert.equal(go.label, "GO — Engines 3, 4 & 6 working");
+  assert.match(go.plainEnglish, /reading area \(midline ± 30\)/);
+  assert.match(go.facts[0].value, /trading 7,268\.00–7,308\.00 · reading 7,258\.00–7,318\.00/);
+  const wait = buildTraderView(withV3({
+    midlineZones: true, alarm: false, state: "AWAY", price: 7321, zones: [],
+    nearestAbove: { lo: 7335.25, hi: 7373.25, midline: 7354.25, readBand: { low: 7324.25, high: 7384.25 } },
+  })).sections.location;
+  assert.match(wait.facts.find((f) => f.label === "Nearest above").value, /reading area starts 7,324\.25 \(3\.25 pts away\)/);
+});

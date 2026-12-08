@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { readPaperStore, writePaperStore, withPaperInstructionLock } from "./engine8PaperDurableStore.js";
 import { fileURLToPath } from "url";
 import { fetchMarketFill, recheckFreshness } from "./engine8MarketPrice.js";
+import { mirrorPaperEntry, isAutomaticCanonicalTicket } from "./ironbeam/ironbeamMirror.js";
 import {
   createTradeJournalEntryFromEngine8Fill,
   applyEngine8ExecutionToJournal,
@@ -844,6 +845,24 @@ try {
     journalDelivery: completed ? null : { ticket, order, result: { ...result }, action },
   };
   writeJson(LEDGER_FILE, currentLedger);
+
+  // Ironbeam mirror (#629): copy a Strategy 1 PAPER entry to the enabled Ironbeam accounts.
+  // Off unless an account switch is on; fire-and-forget; never changes the PAPER result.
+  // Only automatic trades from the canonical executor; manual/test PAPER trades never.
+  if (marketEntry && strategyId === "intraday_scalp@10m" && isAutomaticCanonicalTicket(ticket)) {
+    const targets = Array.isArray(ticket?.targets) ? ticket.targets : Array.isArray(ticket?.officialTargets) ? ticket.officialTargets : [];
+    const priceOf = (id, i) => toNumberOrNull((targets.find((t) => String(t?.targetId) === id) || targets[i])?.price);
+    Promise.resolve(mirrorPaperEntry({
+      paperKey: idempotencyKey,
+      direction,
+      contract: marketEntry.contract && marketEntry.contract !== "TEST" ? marketEntry.contract : process.env.ES_CONTRACT_OVERRIDE,
+      stop: toNumberOrNull(ticket?.stop?.price),
+      p1: priceOf("T1", 0),
+      p2: priceOf("T2", 1),
+      p3: priceOf("T3", 2),
+      paperFilledAt: filledAt,
+    })).catch(() => null);
+  }
 
   return result;
 }

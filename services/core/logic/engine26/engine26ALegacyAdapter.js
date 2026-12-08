@@ -23,6 +23,7 @@
 import { buildEngine26AWaitingContract } from "./buildEngine26LocationCandidate.js";
 import { readEngine26ManualImbalanceZones } from "./readManualImbalanceZones.js";
 import { resolveEngine26ALocation, normalizeOwnerZones } from "./engine26ALocation.js";
+import { isEngine26MidlineZonesEnabled } from "./zoneGeometry.js";
 
 const SETUP_CLASS = "NEGOTIATED_ZONE_ROTATION";
 const IDENTITY_VERSION = "engine26.strategy1.v2"; // Engine 6 requires this exact value
@@ -31,7 +32,26 @@ const LANE_ID = "minute";
 // The v2-compatible alarm block Engine 3 v7 location.js reads (it accepts any
 // version starting with "engine26.locationAlarm.v2").
 const ALARM_BLOCK_VERSION = "engine26.locationAlarm.v2+engine26.location.v3";
-const toAlarmState = (s) => (s === "IN_ZONE" ? "AT_ZONE" : s === "IN_BUFFER" || s === "WICK_TOUCH" ? "NEAR_ZONE" : "NONE");
+const toAlarmState = (s) =>
+  s === "IN_ZONE" || s === "IN_TRADE_ZONE"
+    ? "AT_ZONE"
+    : s === "IN_BUFFER" || s === "WICK_TOUCH" || s === "IN_READ_BAND" || s === "HELD_LAST_10M_BAR_IN_READ_BAND"
+    ? "NEAR_ZONE"
+    : "NONE";
+
+// Midline geometry fields (ENGINE26_MIDLINE_ZONES). Engines 3/4 read these and
+// Engine 6's in-zone check follows them. They never reach 26B: targets and the
+// stop stay on the DRAWN edges with the switch on or off (owner Dec 7 16:44).
+const geometryOf = (z) =>
+  z && z.tradeZone
+    ? {
+        midline: z.midline ?? z.mid ?? null,
+        tradeZone: z.tradeZone,
+        readBand: z.readBand ?? null,
+        nextZoneUp: z.nextZoneUp ?? null,
+        nextZoneDown: z.nextZoneDown ?? null,
+      }
+    : {};
 
 function legacyZone(z, extra = {}) {
   if (!z) return null;
@@ -55,7 +75,18 @@ function legacyZone(z, extra = {}) {
 }
 
 const alarmZoneView = (z) =>
-  z ? { zoneId: z.id, low: z.lo, high: z.hi, midline: z.mid, bandPoints: z.bufferPts, source: z.state ?? null } : null;
+  z
+    ? {
+        zoneId: z.id,
+        low: z.lo,
+        high: z.hi,
+        midline: z.mid,
+        bandPoints: z.bufferPts,
+        source: z.state ?? null,
+        ...geometryOf(z),
+        ...(z.midline != null ? { midline: z.midline } : {}),
+      }
+    : null;
 
 function pickCompatZone(loc) {
   const reasonCodes = [];
@@ -63,6 +94,11 @@ function pickCompatZone(loc) {
     reasonCodes.push("ENGINE26A_COMPAT_OPEN_TRADE_ZONE");
     return { zone: loc.openTradeZone, candidateId: loc.openTradeZone.candidateId || loc.visitId, reasonCodes, fromOpenTrade: true };
   }
+  return pickActiveZone(loc, reasonCodes);
+}
+
+// The zone PRICE is in (never the open trade's zone): what Engine 3 reads.
+function pickActiveZone(loc, reasonCodes = []) {
   const zones = Array.isArray(loc.zones) ? loc.zones : [];
   if (!loc.alarm || !zones.length) return null;
   if (zones.length === 1) return { zone: zones[0], candidateId: loc.visitId, reasonCodes };
@@ -92,17 +128,37 @@ export function toLegacyEngine26A({
   const loc = location || {};
   const pick = pickCompatZone(loc);
   const inventoryLegacy = (Array.isArray(inventory) ? inventory : []).map((z) => legacyZone(z));
+  // Engine 3 reads atZone as "the zone price is at". While a PAPER trade is
+  // open the legacy candidate keeps the trade's identity (Engines 6/8/9), but
+  // the alarm block always shows the zone price is actually in (Dec 7 fix:
+  // a 21:34 short kept Engine 3 on 7268-7308 for 3.5 h while price was in
+  // 7186-7226). Different zones => Engine 6 blocks new entries anyway.
+  const alarmPick = pick?.fromOpenTrade ? pickActiveZone(loc, []) : pick;
   const locationAlarm = {
     version: ALARM_BLOCK_VERSION,
     enabled: true,
-    state: pick && !pick.unresolved ? toAlarmState(pick.zone.state ?? loc.state) : "NONE",
-    atZone: pick && !pick.unresolved ? alarmZoneView(pick.zone) : null,
-    unresolvedOverlap: pick?.unresolved === true,
+    state: alarmPick && !alarmPick.unresolved ? toAlarmState(alarmPick.zone.state ?? loc.state) : "NONE",
+    atZone: alarmPick && !alarmPick.unresolved ? alarmZoneView(alarmPick.zone) : null,
+    unresolvedOverlap: alarmPick?.unresolved === true,
     alarms: (loc.zones || []).map(alarmZoneView),
     nearestAbove: alarmZoneView(loc.nearestAbove),
     nearestBelow: alarmZoneView(loc.nearestBelow),
     openTradeZone: loc.openTradeZone ?? null,
     visitStartedAt: loc.visitStartedAt ?? null,
+    midlineZones: loc.midlineZones === true,
+    handoffFrom: loc.handoffFrom ?? null,
+    midlineShadow: loc.midlineShadow
+      ? {
+          alarm: loc.midlineShadow.alarm,
+          state: toAlarmState(loc.midlineShadow.state),
+          visitId: loc.midlineShadow.visitId,
+          visitStartedAt: loc.midlineShadow.visitStartedAt,
+          alarms: (loc.midlineShadow.zones || []).map(alarmZoneView),
+          nearestAbove: alarmZoneView(loc.midlineShadow.nearestAbove),
+          nearestBelow: alarmZoneView(loc.midlineShadow.nearestBelow),
+          shadowOnly: true,
+        }
+      : null,
     direction: null,
     directionAuthority: "ENGINE3",
   };
@@ -221,7 +277,7 @@ export function toLegacyEngine26A({
     approvedNegotiatedZoneInventory: inventoryLegacy,
     bandPoints: z.bufferPts ?? null,
     distanceToEdgePoints: z.distancePts ?? 0,
-    nearZone: z.state === "IN_BUFFER" || z.state === "WICK_TOUCH",
+    nearZone: z.state === "IN_BUFFER" || z.state === "WICK_TOUCH" || z.state === "IN_READ_BAND",
     expectedReactions: [],
     locationAlarm,
     engine26LocationV3: loc,
@@ -323,6 +379,7 @@ export function buildEngine26AV3({
     manualZonesFilePath ? { filePath: manualZonesFilePath } : {}
   );
   const negotiatedZones = Array.isArray(inventory?.negotiatedZones) ? inventory.negotiatedZones : [];
+  const midlineZones = isEngine26MidlineZonesEnabled(env);
   const contract =
     String(env?.ES_CONTRACT_OVERRIDE || "").trim() ||
     inventory?.displayFuturesContractCode ||
@@ -337,6 +394,7 @@ export function buildEngine26AV3({
     snapshotTime,
     openPaperTrades,
     previousLocation: previousLocationCandidate?.engine26LocationV3 ?? null,
+    midlineZones,
   });
   if (inventory?.ok === false) {
     engine26Location.reasonCodes.push(...(inventory.reasonCodes || ["ENGINE26A_OWNER_ZONES_UNAVAILABLE"]));
