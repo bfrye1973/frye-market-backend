@@ -419,12 +419,20 @@ sellers' rejections of the zone top.
 - **Held call of the owner's side:** the 10m-only cancel set (as R4 rule 2): no rule 20a 5m close across, no reaction
   anchor / fib floor, no R3 untested-midline rejection, no 1m box, no single-10m-close R4 cancel. It ends on the held break
   against the owner (Rule B cancel) or `MIDLINE_ACCEPTANCE_ENDED` (acceptance call, owner gone).
+- **Price inside the zone (owner Dec 7 19:56 AZ, Sentinel #680 finding 3; `acceptance.callNeedsPriceInsideZone` true,
+  OWNER_LOCKED):** a NEW acceptance call, and an entry on an acceptance call, only while price is inside the drawn zone
+  (v7 zone geometry, low <= price <= high). In the approach buffer (or beyond) acceptance keeps ownership, its run and Rule
+  B suppression, but no `MIDLINE_ACCEPTANCE` candidate is made (NEUTRAL `ACCEPTANCE_CALL_NEEDS_PRICE_INSIDE_ZONE`, "LONG not
+  called: acceptance call needs price inside the zone ...") and a held acceptance call keeps its direction with entry
+  blocked (`ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE`, "acceptance call needs price inside the zone ..."). Other paths (edge hold,
+  path A) in the buffer are unchanged. Note: the Dec 6 23:26 @7,275.5 / 23:38 @7,277.25 SHORTs were INSIDE 7,268-7,308
+  (7.5 / 9.25 pts above the bottom), so this rule does not remove them.
 - **Unchanged:** entry checks (rules 2, 10, 12, 15, 16, 22, rule 7 weakening hold), Engine 4 confirmation in Engine 6, room
   mode, stop / targets.
 - **Record:** `evidence.midline.acceptanceShadow` always (`enabled`, `side`, `closesInRow`, `owner`, `flipPending`,
-  `wouldOwn`, `wouldCall`, `wouldSuppress`, `liveEffect`). ON only: `evidence.midline.acceptance`, revision `+ACC`, R5
+  `wouldOwn`, `wouldCall`, `wouldSuppress`, `liveEffect`, `priceInZone`, `callBlockedOutsideZone`). ON only: `evidence.midline.acceptance`, revision `+ACC`, R5
   line "4. midline: buyers own (accepted above 6×10m)" and `context.sources[3].data.acceptance`. OFF: the record equals main
   except the shadow field.
-- **Builder interpretations (Lead to confirm):** episode scope (a 10m close outside zone + buffer, or the 16:00 AZ session
-  reset, restarts the count); an in-band close with no run and no owner starts nothing; Rule B for an existing bias now
+- **Builder interpretations (Lead to confirm):** episode scope (a 10m close outside zone + buffer, or the session gap at
+  the CME break that ends the visit, restarts the count; tests "reset: ..."); an in-band close with no run and no owner starts nothing; Rule B for an existing bias now
   also cancels a held opposite call (ON only); the owner's held call uses the 10m-only cancels.

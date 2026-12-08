@@ -286,9 +286,13 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   // side owns the midline (path C MIDLINE_ACCEPTANCE, grade A; A++ only with the existing Engine 22 wave-end / turn
   // raise); while a side owns it (acceptance or the 10m defended-test bias) the opposite direction is not called
   // (NEUTRAL with the reason) until a held 10m break against the owner. OFF: shadow only (evidence.midline.acceptanceShadow).
+  // Owner Dec 7 19:56 AZ (Sentinel #680 finding 3): a NEW acceptance call, and an entry on an acceptance call, only
+  // while price is inside the drawn zone (low <= price <= high). In the approach buffer / beyond, acceptance keeps
+  // ownership, memory and Rule B suppression, but it creates no call and gives no entry OK.
   acceptance: Object.freeze({
     enabled: false,
     acceptanceBars10m: 6,
+    callNeedsPriceInsideZone: true,
   }),
 
   entry: Object.freeze({
@@ -476,6 +480,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "r6.engine18BigSizeClasses": "PRE_REGISTERED",
   "acceptance.enabled": "OWNER_LOCKED",
   "acceptance.acceptanceBars10m": "PRE_REGISTERED",
+  "acceptance.callNeedsPriceInsideZone": "OWNER_LOCKED",
   "entry.halfZoneWaitMs": "OWNER_OPEN",
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",

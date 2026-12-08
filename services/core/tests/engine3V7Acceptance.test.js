@@ -203,3 +203,139 @@ test("runEngine3V7Cycle reads ENGINE3_V7_ACCEPTANCE_ENABLED (args win); buildEng
     if (prev === undefined) delete process.env.ENGINE3_V7_ACCEPTANCE_ENABLED; else process.env.ENGINE3_V7_ACCEPTANCE_ENABLED = prev;
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fix 2 (owner Dec 7 19:56 AZ; Sentinel #680 finding 3): a NEW acceptance call, and an entry on an acceptance call, only
+// while price is INSIDE the drawn zone (low <= price <= high). Outside it (approach buffer or beyond) acceptance keeps
+// ownership / memory / Rule B, but makes no call and no entry OK.
+const inZone = (o, z = X.ZACC) => o.location?.price >= z.low && o.location?.price <= z.high;
+const codesOf = (o) => (o.entryEligibility?.blockers ?? []).map((b) => b?.code ?? b);
+// Edge-hold off (config only): isolates the acceptance path in the buffer, where an EDGE_HOLD LONG would otherwise be called.
+const NO_EDGE = { ...C, evidence: { ...C.evidence, edgeMinCloseLocation: 2 } };
+const GATE_OFF = { ...C, acceptance: { ...C.acceptance, callNeedsPriceInsideZone: false } };
+
+test("Fix 2: buyers own the midline by acceptance while price is in the buffer above the zone: no acceptance call (NEUTRAL with the reason); back inside the zone the call is allowed; mirror too", () => {
+  for (const mirror of [false, true]) {
+    const on = run(X.bufferOwner(), { on: true, mirror, config: NO_EDGE });
+    const owned = on.filter((o) => o.evidence?.midline?.acceptance?.owner);
+    const out = owned.filter((o) => !inZone(o));
+    assert.ok(out.length >= 20, `${mirror} ${out.length}`);
+    for (const o of out) {
+      assert.notEqual(o.subtype, "MIDLINE_ACCEPTANCE", F.brief(o));
+      assert.ok(!o.evidence.candidates[LONG(mirror)].some((c) => c.subtype === "MIDLINE_ACCEPTANCE"), F.brief(o));
+      assert.equal(o.evidence.midline.acceptanceShadow.callBlockedOutsideZone, true);
+      assert.equal(o.evidence.midline.acceptanceShadow.wouldCall, null);
+      assert.equal(o.evidence.midline.acceptanceShadow.wouldOwn, mirror ? "SELLERS" : "BUYERS");
+    }
+    const neutral = out.filter((o) => o.reasonCodes.includes("ACCEPTANCE_CALL_NEEDS_PRICE_INSIDE_ZONE"));
+    assert.ok(neutral.length >= 10, tag(out));
+    assert.ok(neutral.every((o) => o.direction === "NEUTRAL" && o.entryOk !== "yes"));
+    assert.match(neutral[0].reason, new RegExp(`${LONG(mirror)} not called: acceptance call needs price inside the zone 7186-7226 \\(${mirror ? "sellers" : "buyers"} own the midline\\)`));
+    // Back inside: the acceptance call comes (rule 12 hold), entry OK, price inside.
+    const call = on.find((o) => o.direction === LONG(mirror) && o.subtype === "MIDLINE_ACCEPTANCE");
+    assert.ok(call && inZone(call) && call.hhmm >= "09:30", tag(on.filter((o) => o.direction !== "NEUTRAL")));
+    assert.ok(on.some((o) => o.subtype === "MIDLINE_ACCEPTANCE" && o.entryOk === "yes" && inZone(o)));
+    // Without the config isolation: an acceptance call / acceptance entry never appears outside the zone either.
+    const real = run(X.bufferOwner(), { on: true, mirror });
+    assert.ok(real.filter((o) => !inZone(o)).every((o) => o.subtype !== "MIDLINE_ACCEPTANCE"), tag(real.filter((o) => !inZone(o) && o.subtype === "MIDLINE_ACCEPTANCE")));
+  }
+});
+
+test("Fix 2: a held acceptance call that moves into the buffer keeps its direction but gets no entry OK ('acceptance call needs price inside the zone'); back inside, entry OK again; mirror too", () => {
+  for (const mirror of [false, true]) {
+    const on = run(X.dec7({ tail: X.intoBufferAbove }), { on: true, mirror });
+    const outAcc = on.filter((o) => o.subtype === "MIDLINE_ACCEPTANCE" && !inZone(o));
+    assert.ok(outAcc.length >= 1, tag(on.filter((o) => !inZone(o))));
+    for (const o of outAcc) {
+      assert.equal(o.direction, LONG(mirror));
+      assert.equal(o.entryOk, "no", F.brief(o));
+      assert.ok(codesOf(o).includes("ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE"), F.brief(o));
+    }
+    assert.match(outAcc[0].reason, /acceptance call needs price inside the zone 7186-7226/);
+    // Every entry OK on an acceptance call is inside the drawn zone; there is one after the return.
+    assert.ok(on.filter((o) => o.subtype === "MIDLINE_ACCEPTANCE" && o.entryOk === "yes").every((o) => inZone(o)));
+    assert.ok(on.some((o) => o.hhmm >= "10:45" && o.subtype === "MIDLINE_ACCEPTANCE" && o.entryOk === "yes"), tag(between(on, "10:45", "11:10")));
+  }
+});
+
+test("Fix 2 Rule B outside the zone: the owner still suppresses the other side (same suppression with the zone gate on or off); never the other direction while outside", () => {
+  for (const fx of [() => X.bufferOwner(), () => X.dec7({ tail: X.intoBufferAbove })]) {
+    for (const mirror of [false, true]) {
+      const on = run(fx(), { on: true, mirror });
+      const ungated = run(fx(), { on: true, mirror, config: GATE_OFF });
+      const out = on.map((o, i) => [o, ungated[i]]).filter(([o]) => o.evidence?.midline?.acceptance?.owner && !inZone(o));
+      assert.ok(out.length >= 10);
+      for (const [o, u] of out) {
+        assert.equal(o.evidence.midline.acceptance.suppressedDirection, SHORT(mirror));
+        assert.equal(o.evidence.candidates[SHORT(mirror)].length, 0);
+        assert.notEqual(o.direction, SHORT(mirror), F.brief(o));
+        assert.equal(o.evidence.midline.acceptance.suppressedDirection, u.evidence.midline.acceptance.suppressedDirection);
+        assert.deepEqual(o.evidence.midline.acceptance.suppressed, u.evidence.midline.acceptance.suppressed);
+      }
+    }
+  }
+  // The gate is what makes the difference outside the zone: ungated, the acceptance call does show up there.
+  const ungated = run(X.bufferOwner(), { on: true, config: { ...NO_EDGE, acceptance: GATE_OFF.acceptance } });
+  assert.ok(ungated.some((o) => o.subtype === "MIDLINE_ACCEPTANCE" && !inZone(o)), "without the gate the buffer would get the acceptance call");
+});
+
+test("Fix 2, Dec 6 23:26-like shape (sellers accepted below the midline of 7,268-7,308, SHORT near the zone bottom): INSIDE the drawn zone the acceptance SHORT is still allowed (Fix 2 does not remove it); below the zone bottom no acceptance entry", () => {
+  const z = X.ZDEC6;
+  const on = run(X.dec6Bottom({ tail: X.intoBufferAbove }), { on: true, zone: z });
+  const first = on.find((o) => o.direction === "SHORT" && o.subtype === "MIDLINE_ACCEPTANCE");
+  assert.ok(first, tag(on));
+  assert.equal(first.entryOk, "yes");
+  assert.ok(inZone(first, z) && first.location.price - z.low < 12, F.brief(first)); // ~9-10 pts above the bottom, inside
+  const okNearBottom = on.filter((o) => o.subtype === "MIDLINE_ACCEPTANCE" && o.entryOk === "yes" && o.location.price - z.low <= 2);
+  assert.ok(okNearBottom.length >= 1 && okNearBottom.every((o) => inZone(o, z)), "an entry right at the bottom edge is still inside the zone");
+  const below = on.filter((o) => o.subtype === "MIDLINE_ACCEPTANCE" && o.location.price < z.low);
+  assert.ok(below.length >= 1);
+  assert.ok(below.every((o) => o.entryOk === "no" && codesOf(o).includes("ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE")), tag(below));
+});
+
+test("reset: a 10m close outside the zone + buffer ends the episode: the acceptance run restarts, no owner until 6 new closes", () => {
+  const on = run(X.dec7({ tail: X.exitAndBack }), { on: true });
+  assert.equal(F.at(on, "10:10").evidence.midline.acceptance.owner.side, "BUYERS");
+  const back = between(on, "10:36", "11:00").filter((o) => o.evidence?.midline?.acceptanceShadow);
+  assert.ok(back.length >= 10);
+  for (const o of back) {
+    assert.equal(o.evidence.midline.acceptanceShadow.owner, null, F.brief(o));
+    assert.ok(o.evidence.midline.acceptanceShadow.closesInRow < C.acceptance.acceptanceBars10m);
+    assert.notEqual(o.subtype, "MIDLINE_ACCEPTANCE");
+  }
+  assert.equal(F.at(on, "10:50").evidence.midline.acceptanceShadow.closesInRow, 2);
+});
+
+test("reset: the session gap (CME break 15:00-16:00 AZ) ends the visit; the new session's acceptance run starts from its own bars", () => {
+  const on = run(X.sessionGap(), { on: true, from: "13:55", to: "17:20" });
+  assert.equal(F.at(on, "15:00").evidence.midline.acceptance.owner.side, "BUYERS");
+  const after = between(on, "16:00", "16:59").filter((o) => o.evidence?.midline?.acceptanceShadow);
+  assert.ok(after.length >= 30);
+  for (const o of after) {
+    assert.equal(o.evidence.midline.acceptanceShadow.owner, null, F.brief(o));
+    assert.ok(o.evidence.midline.acceptanceShadow.closesInRow <= 5, F.brief(o));
+    assert.ok(!(o.direction === "LONG" && o.subtype === "MIDLINE_ACCEPTANCE"));
+  }
+  assert.equal(F.at(on, "16:20").evidence.midline.acceptanceShadow.closesInRow, 2);
+  // 6 closes of the new session (16:00-16:50 bars) = owner again from the 17:00 close.
+  assert.equal(F.at(on, "17:01").evidence.midline.acceptanceShadow.wouldOwn, "BUYERS");
+});
+
+test("Rule B vs a defended-test owner: a held acceptance LONG is cancelled when the sellers defend the midline 3 times on 10m (bias); NEUTRAL 'sellers own the midline (defended tests)'; mirror too", () => {
+  for (const mirror of [false, true]) {
+    const on = run(X.dec7({ tail: X.sellersDefendMidline }), { on: true, mirror });
+    const cut = on.find((o) => o.reasonCodes.includes("MIDLINE_OWNER_AGAINST_CALL_ACCEPTANCE") && o.hhmm >= "10:20");
+    assert.ok(cut, tag(between(on, "10:15", "11:00")));
+    assert.equal(cut.direction, "NEUTRAL");
+    assert.equal(cut.evidence.midline.bias.side, mirror ? "BUYERS" : "SELLERS");
+    assert.match(cut.reason, new RegExp(`${LONG(mirror)} suppressed: ${mirror ? "buyers" : "sellers"} own the midline \\(defended tests\\)`));
+    const before = on.filter((o) => o.k < cut.k && o.hhmm >= "10:20");
+    assert.ok(before.every((o) => o.direction === LONG(mirror)), tag(before.filter((o) => o.direction !== LONG(mirror))));
+    assert.ok(!on.filter((o) => o.k > cut.k).some((o) => o.direction === LONG(mirror)));
+  }
+});
+
+test("Fix 2 config label: acceptance.callNeedsPriceInsideZone = true, OWNER_LOCKED", () => {
+  assert.equal(C.acceptance.callNeedsPriceInsideZone, true);
+  assert.equal(ENGINE3_V7_PROVENANCE["acceptance.callNeedsPriceInsideZone"], "OWNER_LOCKED");
+});

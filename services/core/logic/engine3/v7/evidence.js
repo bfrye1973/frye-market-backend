@@ -379,6 +379,11 @@ export function buildEvidence({
   const accOwner = acc.owner && (!bias || bias.side === acc.owner.side) ? acc.owner : null;
   const accDir = accOwner ? (accOwner.side === "BUYERS" ? "LONG" : "SHORT") : null;
   const accSideOk = accDir !== null && Number.isFinite(price) && (accDir === "LONG" ? price >= g.midline - zc.midlineHoldBandPts : price <= g.midline + zc.midlineHoldBandPts);
+  // Owner Dec 7 19:56 (Sentinel #680 F3): the acceptance CALL needs price inside the drawn zone (v7 zone geometry `g`,
+  // low <= price <= high). Outside it (approach buffer or beyond) ownership, memory and Rule B stay; no call.
+  const accPriceInZone = Number.isFinite(price) && price >= g.low && price <= g.high;
+  const accZoneOk = config.acceptance.callNeedsPriceInsideZone === false || accPriceInZone;
+  const accCallBlockedOutsideZone = accDir !== null && accSideOk && !accZoneOk;
   const accSuppressDir = accOwner && !bias ? (accDir === "LONG" ? "SHORT" : "LONG") : null;
   const accKeep = accSuppressDir ? { pathB: frozenNext.pathB[accSuppressDir] ?? null, seen: frozenNext.pathBSeenMs[accSuppressDir] } : null;
   // Latched per visit while the latest close stays beyond the midline (inside the zone).
@@ -414,7 +419,7 @@ export function buildEvidence({
     // Acceptance (switch ON): the owner's side gets the MIDLINE_ACCEPTANCE call while price is on its side of the
     // midline (hold band counts). Never blocked by arrival / chop / contested (a 10m read; entry checks still apply).
     // Evidence time = the latest completed 10m close of the run (one new fact per 10m bar, never re-counted).
-    if (acceptanceEnabled && accDir === dir && accSideOk) {
+    if (acceptanceEnabled && accDir === dir && accSideOk && accZoneOk) {
       const f = [{ family: "MIDLINE_ACCEPTANCE", tf: "10m", barCloseMs: accOwner.sinceMs },
         ...(acc.lastCloseMs > accOwner.sinceMs ? [{ family: "MIDLINE_ACCEPTANCE_HOLD", tf: "10m", barCloseMs: acc.lastCloseMs }] : [])];
       candidates[dir].push(finalize(dir, { path: "C", subtype: ACCEPTANCE_SUBTYPE, tf: "10m", level: "MIDLINE", anchor: L ? g.midline : -g.midline, facts: f },
@@ -588,9 +593,10 @@ export function buildEvidence({
   }
   const accView = { side: acc.side, closesInRow: acc.closesInRow, need: config.acceptance.acceptanceBars10m,
     owner: accOwner ? { ...accOwner } : null, rawOwner: acc.owner ? { ...acc.owner } : null, keptBiasOwner: Boolean(bias),
-    flipPending: acc.flipPendingMs !== null, flipPendingMs: acc.flipPendingMs, lastResetMs: acc.lastResetMs, lastCloseMs: acc.lastCloseMs };
+    flipPending: acc.flipPendingMs !== null, flipPendingMs: acc.flipPendingMs, lastResetMs: acc.lastResetMs, lastCloseMs: acc.lastCloseMs,
+    priceInZone: accPriceInZone, callBlockedOutsideZone: accCallBlockedOutsideZone };
   midline.acceptanceShadow = { enabled: acceptanceEnabled, ...accView, wouldOwn: accOwner?.side ?? null,
-    wouldCall: accDir !== null && accSideOk && !blocks[accDir].forbiddenByMidlineBias ? accDir : null,
+    wouldCall: accDir !== null && accSideOk && accZoneOk && !blocks[accDir].forbiddenByMidlineBias ? accDir : null,
     wouldSuppress: accSuppressDir ? { direction: accSuppressDir, candidates: wouldSuppress, rule19: Boolean(rule19Suppressed) } : null,
     liveEffect: acceptanceEnabled };
   if (acceptanceEnabled) midline.acceptance = { ...accView, ownerDirection: accDir, suppressedDirection: accSuppressDir, suppressed: wouldSuppress };

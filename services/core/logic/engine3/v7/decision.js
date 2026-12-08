@@ -469,6 +469,12 @@ export function decide({
         part = "Evidence"; why = `${sd} suppressed: ${who} own the midline (${a.owner?.source === "ACCEPTANCE" ? "acceptance" : "held 10m break"}); NEUTRAL until a held 10m break against them`;
         codes.push("OPPOSITE_SUPPRESSED_MIDLINE_OWNER_ACCEPTANCE");
       }
+      else if (evidence?.midline?.acceptance?.callBlockedOutsideZone) {
+        // Owner Dec 7 19:56 (Sentinel #680 F3): the owner keeps the midline, but an acceptance call needs price inside the zone.
+        const a = evidence.midline.acceptance, who = a.ownerDirection === "LONG" ? "buyers" : "sellers";
+        part = "Evidence"; why = `${a.ownerDirection} not called: acceptance call needs price inside the zone ${g.low}-${g.high} (${who} own the midline)`;
+        codes.push("ACCEPTANCE_CALL_NEEDS_PRICE_INSIDE_ZONE");
+      }
       else if (evidence?.chop?.chop) { part = "Evidence"; why = `chop, NEUTRAL (rule 10: ${evidence.chop.why.toLowerCase().replace(/_/g, " ")})`; codes.push("CHOP_NEUTRAL"); }
       else if ((bl.LONG?.fastArrival && !bl.LONG?.controlDeveloped) || (bl.SHORT?.fastArrival && !bl.SHORT?.controlDeveloped)) {
         // R2: name the side whose arrival fired (it blocks only calls in the arrival direction).
