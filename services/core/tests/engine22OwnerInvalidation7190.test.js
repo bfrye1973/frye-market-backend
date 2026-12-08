@@ -109,6 +109,7 @@ test("10m close 7195 (between 7190 and 7209.50): NOT broken; C low steps; Submic
   assert.equal(s.headline, "SUBMICRO COUNT VOID — MINUTE (ii) C EXTENDING (C low so far 7193.00); owner to set the new Submicro 1 start");
   assert.equal(s.submicroRestart.label, "C extending — Submicro count restarts from the new C low 7193.00 (owner to confirm)");
   assert.deepEqual([s.hardLimit.price, s.killRule.price], [7190, 7190]); // kill line still watched
+  assert.match(s.completionRule, /owner to set the new Submicro 1 start$/);
   // B6: Minute headline / wave end.
   assert.equal(m.headline, "MINUTE (ii) C EXTENDING — C low so far 7193.00 (was 7209.50)");
   assert.deepEqual([m.status, m.waveEnd.status, m.waveEnd.lowSoFar], ["C_EXTENDING", "DEVELOPING", 7193]);

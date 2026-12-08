@@ -650,6 +650,7 @@ function submicro2InMinuteIiiCommit({card,minute,disk,updates,bars10m,now}){
       card.next={...card.next,levels:[],hiddenLevels:Array.isArray(card.next?.hiddenLevels)?card.next.hiddenLevels:(card.next?.levels??[]),notValid:true,
         notValidLabel:`C extending — Submicro count restarts from the new C low ${f(run.price)} (owner to confirm): no Submicro 3 targets`};
       card.expectedNext={...card.expectedNext,active:false,after:"OWNER SETS THE NEW SUBMICRO 1 START",label:"None — Submicro count void (Minute (ii) C extending)"};
+      card.completionRule=card.countVoid.label;
       if(minute){
         minute.cExtending=ext;
         minute.flags=[...(Array.isArray(minute.flags)?minute.flags:[]),ext];
