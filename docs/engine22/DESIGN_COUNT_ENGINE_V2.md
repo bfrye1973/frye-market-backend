@@ -234,3 +234,5 @@ When the owner recounts, the bots need no edit.
 
 ## 11. Owner decisions (2026-12-08 07:30 AZ)
 All §9 recommendations approved: (1) principles P1–P13 are the rule set, lessons kept as evidence; (2) completion levels as §5.3 (0.5–0.618 / 0.786 / end of first move; first move ends at an owner point or a closed-10m pullback ≥ 0.236); (3) keep APPROACH and add REACTION; (4) only kill lines stop new trades (C1), a broken must-hold is a warning + alert; (5) Subminute stays in the ladder, unused until labelled; (6) APPROACH/REACTION never wait for A18, CONFIRMED always does; (7) C × 0.618 / 2.618 and W3 × 2.618 become standard; (8) order P1 → P1b → P2 → P6, no new one-off rules meanwhile.
+
+**Update 2026-12-08 07:58 AZ (owner): "stop new trades until wave count is fixed".** Decision 4 changed: a broken must hold (10m close past it, any degree) also stops new trades under Rule C1 until the owner fixes the count. A wick alone never stops trading.
