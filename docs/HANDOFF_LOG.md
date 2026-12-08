@@ -776,3 +776,9 @@ Newest at the bottom. One short entry per work session.
 - Owner "do step 2" (10:02 AZ). `.claude/agents/engine3-builder.md`, `engine3-zone-lab.md`, `engine3-zone-reader.md` rewritten: read CLAUDE.md + bot standard + the Engine 3 rulebook (`docs/engines/ENGINE3.md`), read the published data, look at the chart, report.
 - Removed from the prompts: the copied read-order block (Dec 3; now rulebook §2), typed numbers (15% buffer, "four rejected wicks"), and the stale "intact / swept / broken" zone state (owner removed zone-broken Dec 2). Learners propose principle changes; never patch.
 - Next: step 3 — Zone Lab as the daily Engine 3 learner + Learning-tab entry. Waits on owner: merge.
+
+## 2026-12-08 — Engine 3 Lead: Zone Lab as Engine 3's daily learner (long-run rebuild step 3)
+- Owner "do step 3" (10:23 AZ). New `docs/engine3/LEARNING_LOG.md` (one note per day, newest first) and `docs/engine3/PROPOSALS.md` (repeat misses on 3+ days → proposal pending owner review; owner approves/rejects; nothing deleted).
+- `.claude/agents/engine3-zone-lab.md`: short "daily learner run" section (grade the day → note → proposals → docs-only PR + summary to Brian). No rules or numbers in the prompt.
+- Learning tab: `learningRegistry.js` Zone Lab entry now reads the log + counts open proposals (was "NOT LEARNING YET"). Tests 15/15.
+- Rulebook §7 updated. Waits on owner: merge; OK to create the daily scheduled run after the close; whether Zone Lab may merge its own docs-only log PRs.
