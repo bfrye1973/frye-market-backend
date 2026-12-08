@@ -1,6 +1,6 @@
 # Engine 22 — Count Engine v2 and bot redesign (DESIGN, for owner approval)
 
-**Status:** DESIGN ONLY, revision 2 (after Sentinel review of e3e3869). Nothing here is built. The owner approves it, then it is built in phases, each with its own PR, CI, Sentinel review and owner merge.
+**Status:** APPROVED by the owner 2026-12-08 07:30 AZ ("perfect lets go", all §9 recommendations). Revision 3 (Sentinel PASS WITH FIXES, fixes applied). Nothing here is built. The owner approves it, then it is built in phases, each with its own PR, CI, Sentinel review and owner merge.
 **Owner:** Brian · **Author:** Navigator (Engine 22 lead) · **Date:** 2026-12-08
 **Why (owner, 12/08 07:00 AZ):** "you just keep giving band-aid fix rules over and over, which is not the true long-term fix to really help these bots learn efficiently and understand the system."
 
@@ -231,3 +231,6 @@ When the owner recounts, the bots need no edit.
 | Alerts wired per card | Alerts fire from status changes on any degree |
 | Three parallel "canonical" models | One: V3 extended |
 | Each manager builds bots differently | One bot standard |
+
+## 11. Owner decisions (2026-12-08 07:30 AZ)
+All §9 recommendations approved: (1) principles P1–P13 are the rule set, lessons kept as evidence; (2) completion levels as §5.3 (0.5–0.618 / 0.786 / end of first move; first move ends at an owner point or a closed-10m pullback ≥ 0.236); (3) keep APPROACH and add REACTION; (4) only kill lines stop new trades (C1), a broken must-hold is a warning + alert; (5) Subminute stays in the ladder, unused until labelled; (6) APPROACH/REACTION never wait for A18, CONFIRMED always does; (7) C × 0.618 / 2.618 and W3 × 2.618 become standard; (8) order P1 → P1b → P2 → P6, no new one-off rules meanwhile.
