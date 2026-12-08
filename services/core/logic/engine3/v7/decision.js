@@ -33,7 +33,7 @@
 //   Dashboard only; never a call.
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
-import { inZoneOrApproachBand } from "./zoneBuffer.js";
+import { inZoneOrApproachBand, zoneBufferText } from "./zoneBuffer.js";
 import { memoryLine } from "./zoneState.js";
 import { readStructure } from "./structure.js";
 
@@ -231,7 +231,7 @@ export function decide({
   }
   if (!visit?.active) {
     return finish(freshState(null), { direction: "WAIT", part: "Location", why: location?.alarm === "NONE" || !location?.alarm
-      ? `no Engine 26 alarm${g ? ` (price ${location?.price ?? "?"} outside zone ${g.low}-${g.high} and its near-zone buffer (15%, min 2 pts))` : " (no zone)"}`
+      ? `no Engine 26 alarm${g ? ` (price ${location?.price ?? "?"} outside zone ${g.low}-${g.high} and its near-zone buffer (${zoneBufferText(config.location.bandPctOfWidth, config.location.bandMinPoints)}))` : " (no zone)"}`
       : "no active visit", codes: ["NO_ACTIVE_VISIT"] });
   }
   let s = prior?.schema === SCHEMA && prior.visitId === visit.visitId ? structuredClone(prior) : freshState(visit.visitId);
@@ -256,7 +256,7 @@ export function decide({
   // R2: a poke past the band not yet confirmed by completed 1m closes: no call is published outside the zone +
   // band (rule 2), but the visit and its state are kept (nothing cleared, no cycle counted).
   if (location?.priceInZoneOrBand === false && visit.outsideUnconfirmed) {
-    return finish(s, { direction: "WAIT", part: "Location", heldView: s.held ?? null, why: `price just outside the zone and its near-zone buffer (15%, min 2 pts) (not confirmed by completed 1m closes yet), no call (rule 2)${s.held ? `; the ${s.held} call is kept` : ""}`, codes: [...codes, "OUTSIDE_BAND_UNCONFIRMED"] }, ctx);
+    return finish(s, { direction: "WAIT", part: "Location", heldView: s.held ?? null, why: `price just outside the zone and its near-zone buffer (${zoneBufferText(config.location.bandPctOfWidth, config.location.bandMinPoints)}) (not confirmed by completed 1m closes yet), no call (rule 2)${s.held ? `; the ${s.held} call is kept` : ""}`, codes: [...codes, "OUTSIDE_BAND_UNCONFIRMED"] }, ctx);
   }
   if (location?.priceInZoneOrBand === false) {
     const was = s.held;
@@ -269,7 +269,7 @@ export function decide({
     s.pending = null; s.exitAtMs = now; s.reentryAtMs = null;
     if (newBar) s.lastBarCloseMs = latest;
     return finish(s, { direction: "WAIT", part: "Location", heldView: s.lastHeldView ?? null,
-      why: `price outside the zone and its near-zone buffer (15%, min 2 pts) now, no call (rule 2)${s.lastHeldView ? `; the ${s.lastHeldView} call is cleared, re-entry needs fresh evidence` : ""}`, codes }, ctx);
+      why: `price outside the zone and its near-zone buffer (${zoneBufferText(config.location.bandPctOfWidth, config.location.bandMinPoints)}) now, no call (rule 2)${s.lastHeldView ? `; the ${s.lastHeldView} call is cleared, re-entry needs fresh evidence` : ""}`, codes }, ctx);
   }
   if (Number.isFinite(s.exitAtMs) && !Number.isFinite(s.reentryAtMs)) { s.reentryAtMs = Math.floor(now / 60000) * 60000; codes.push("BACK_IN_BAND_SAME_VISIT"); }
   if (Number.isFinite(s.reentryAtMs) && !s.held) {

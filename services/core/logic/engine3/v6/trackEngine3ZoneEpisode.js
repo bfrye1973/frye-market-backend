@@ -1,7 +1,7 @@
 // Engine 3 SHADOW (Builder B1): zone-episode tracker. Pure, deterministic.
 //
 // One episode = one visit to ONE authorized Engine 26 zone: from the first
-// completed 1m bar that touches the zone (incl. the owner's 15% approach-side
+// completed 1m bar that touches the zone (incl. the owner's 20% approach-side
 // tolerance) until a completed 1m bar closes outside that band, the as-of price
 // is outside that band (Lead decision, PR #466: leaving the band ends the visit
 // at once; a return is a NEW visit that starts NEUTRAL), Engine 26
@@ -251,7 +251,7 @@ export function trackEngine3ZoneEpisode({
 
   const asOf = resolveAsOfPrice({ currentPrice, bars1m, evaluationTimeMs: now });
   // As-of price outside the band (Lead decisions, PR #466 N1):
-  // - beyond the APPROACH side (past the 15% tolerance): the visit ends at once
+  // - beyond the APPROACH side (past the 20% tolerance): the visit ends at once
   //   (no chasing); a return is a new visit that starts NEUTRAL.
   // - beyond the FAR edge (the real line): a wick there may still close back
   //   inside = sweep, the zone holds. The visit and its approach side are KEPT;
