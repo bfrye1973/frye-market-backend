@@ -11,8 +11,9 @@ import {loadOwnerAnchors} from "../logic/engine22/anchors/readOwnerAnchorsV1.js"
 import {buildOwnerNov29LowerDegreeResearchV1} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
-import {applyCountGateV1, evaluateCountGateV1, countGateViewV1, countGateUnavailableV1, globexSessionV1, cardKillLineV1,
+import {applyCountGateV1, evaluateCountGateV1, countGateViewV1, countGateUnavailableV1, globexSessionV1, cardKillLineV1, cardIsLiveV1,
   buildCountGateAlert, countGateEvents, resetCountGateMemoryForTests, COUNT_GATE_SCHEMA} from "../logic/engine22/gate/countGateV1.js";
+import {unavailableCountGateWithAlertV1} from "../logic/engine22/gate/countGateUnavailableAlertV1.js";
 import {dispatchTransitionAlertsV1, resetTransitionAlertsForTests} from "../logic/engine22/transition/transitionAlertsV1.js";
 import {buildWaveReadInputsResponse, extractWaveReadState} from "../logic/engine22/readInputs/buildWaveReadInputsV1.js";
 import {computeTradePermission} from "../logic/engine6TradePermission.js";
@@ -73,7 +74,12 @@ test("KILLED at the kill bar's close, not before; killedAtUtc = bar close (no ba
 test("persistence: KILLED stays after price returns and after the kill bar leaves the bar window; no reset on price", () => {
   const store = path.join(tmp, "persist-count-gate.json"), kb = "2026-12-08T01:00:00Z";
   const bars = tape("2026-12-07T15:00:00Z", "2026-12-08T03:00:00Z", {[kb]: 6980});
-  assert.equal(gate(ms(kb) + T, bars, {storePath: store}).status, "KILLED");
+  // At the close: KILLED, but not stored yet (finalisation 60 s); 60 s later it is stored.
+  const atClose = gate(ms(kb) + T, bars, {storePath: store});
+  assert.deepEqual([atClose.status, atClose.degreesChecked[1].killFinal, fs.existsSync(store) && Object.keys(JSON.parse(fs.readFileSync(store, "utf8")).kills).length],
+    ["KILLED", false, 0]);
+  assert.equal(gate(ms(kb) + T + 60000, bars, {storePath: store}).degreesChecked[1].killFinal, true);
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(store, "utf8")).kills).length, 2);
   // Later: price back at 7250, and the window no longer holds the kill bar.
   const later = ms("2026-12-08T22:00:00Z"), window = tape("2026-12-08T04:00:00Z", "2026-12-08T23:00:00Z");
   const g = gate(later, window, {storePath: store});
@@ -182,7 +188,10 @@ test("phone alert: once per transition into KILLED / UNKNOWN, never for OK, flag
   const run = async (t, g, e = env) => dispatchTransitionAlertsV1({countGate: g, env: e, send, statePath, evaluationTimeMs: t, nowMs: t, log: () => {}});
   const ok = gate(NOW, BASE, {storePath: store});
   assert.deepEqual([countGateEvents(ok), (await run(NOW, ok)).sent], [[], []]);
-  const t1 = ms(kb) + T, k1 = gate(t1, bars, {storePath: store});
+  // At the bar close: KILLED but the alert waits for the kill to be final (close + 60 s).
+  const t0 = ms(kb) + T, k0 = gate(t0, bars, {storePath: store});
+  assert.deepEqual([k0.status, k0.alert.ready, k0.alert.waitReason, (await run(t0, k0)).sent], ["KILLED", false, "KILL_NOT_FINAL_UNTIL_CLOSE_PLUS_60S", []]);
+  const t1 = t0 + 60000, k1 = gate(t1, bars, {storePath: store});
   assert.deepEqual((await run(t1, k1, {})).sent, []); // flag off
   assert.deepEqual((await run(t1, k1)).sent, ["COUNT_GATE:KILLED:minute@6982.50@2026-12-07T15:32:00Z+submicro@6982.50@2026-12-07T15:32:00Z"]);
   const k2 = gate(t1 + T, bars, {storePath: store});
@@ -192,21 +201,88 @@ test("phone alert: once per transition into KILLED / UNKNOWN, never for OK, flag
   assert.match(sent[0].message, /Minute: 10m close 6980\.00 past kill 6982\.50 \(bar closed 18:10 AZ\)/);
   // Replay of the same moment never alerts.
   assert.deepEqual((await dispatchTransitionAlertsV1({countGate: k1, env, send, statePath, evaluationTimeMs: t1, nowMs: t1 + 3600000})).skipped.map(x => x.reason), ["NOT_LIVE_EVALUATION"]);
-  // UNKNOWN episode: one alert; a second snapshot in the same episode does not resend; a new episode does.
+  // UNKNOWN episode: debounced (>= 2 live runs and >= 5 min), then one alert; a new episode alerts again.
   const st2 = path.join(tmp, "unknown-count-gate.json");
   const u = t => gate(t, BASE.filter(b => b.time * 1000 < ms("2026-12-07T23:20:00Z")), {storePath: st2});
-  const u1 = u(NOW), u2 = u(NOW + T);
-  assert.deepEqual([u1.status, u1.statusSinceUtc, u2.statusSinceUtc], ["UNKNOWN", "2026-12-08T00:05:00Z", "2026-12-08T00:05:00Z"]);
-  assert.equal((await run(NOW, u1)).sent.length, 1);
-  assert.deepEqual((await run(NOW + T, u2)).sent, []);
+  const u1 = u(NOW), u2 = u(NOW + 2 * 60000), u3 = u(NOW + T);
+  assert.deepEqual([u1.status, u1.alert.ready, u2.alert.ready, u3.alert.ready, u3.alert.runs, u3.statusSinceUtc], ["UNKNOWN", false, false, true, 3, "2026-12-08T00:05:00Z"]);
+  assert.deepEqual([(await run(NOW, u1)).sent, (await run(NOW + 2 * 60000, u2)).sent], [[], []]);
+  assert.equal((await run(NOW + T, u3)).sent.length, 1);
+  assert.deepEqual((await run(NOW + 2 * T, u(NOW + 2 * T))).sent, []);
   assert.match(sent[1].title, /NO NEW TRADES – count data unknown/);
-  gate(NOW + 2 * T, BASE, {storePath: st2}); // OK again
-  const u3 = gate(NOW + 7 * T, BASE.filter(b => b.time * 1000 < ms("2026-12-07T23:50:00Z")), {storePath: st2});
-  assert.equal(u3.statusSinceUtc, "2026-12-08T01:15:00Z");
-  assert.equal((await run(NOW + 7 * T, u3)).sent.length, 1);
+  gate(NOW + 3 * T, BASE, {storePath: st2}); // OK again
+  const stale = t => gate(t, BASE.filter(b => b.time * 1000 < ms("2026-12-07T23:50:00Z")), {storePath: st2});
+  stale(NOW + 7 * T);
+  const u5 = stale(NOW + 8 * T);
+  assert.deepEqual([u5.statusSinceUtc, u5.alert.ready], ["2026-12-08T01:15:00Z", true]);
+  assert.equal((await run(NOW + 8 * T, u5)).sent.length, 1);
   for (const m of sent) assert.ok(!/\b(buy|sell|long entry|short entry)\b/i.test(`${m.title} ${m.message}`));
   assert.ok(!JSON.stringify(sent).includes("token") && !JSON.stringify(sent).includes("user key"));
   assert.match(buildCountGateAlert({status: "UNKNOWN", gate: {reasons: ["NO_CLOSED_10M_BARS"]}}).message, /UNKNOWN: NO_CLOSED_10M_BARS/);
+});
+
+test("Sentinel #672 (1): W2_DOWN_DEVELOPING_NOT_COMPLETE is live; 12/03 23:30Z Submicro kill 7318.00 is checked", () => {
+  assert.equal(cardIsLiveV1({activeWave: "W2", stage: "W2_DOWN_DEVELOPING_NOT_COMPLETE"}), true);
+  assert.equal(cardIsLiveV1({activeWave: "W5", stage: "W5_COMPLETE_PARENT_W1_END"}), false);
+  const t = ms("2026-12-03T23:30:00Z"), kb = "2026-12-03T23:10:00Z";
+  const bars = tape("2026-12-03T20:00:00Z", "2026-12-04T01:00:00Z", {[kb]: 7310}, 7330);
+  const v = cw(t, bars), sub = v.ownerNov29LowerDegree.submicro;
+  assert.equal(sub.stage, "W2_DOWN_DEVELOPING_NOT_COMPLETE");
+  const g = evaluateCountGateV1({cards: v.ownerNov29LowerDegree, contractGuard: OK_GUARD, bars10m: bars, evaluationTimeMs: t}).gate;
+  const d = g.degreesChecked.find(x => x.degree === "submicro");
+  assert.deepEqual([d.live, d.killLine, d.state, d.killBarCloseUtc], [true, 7318, "KILLED", "2026-12-03T23:20:00Z"]);
+  assert.equal(g.status, "KILLED");
+});
+
+test("Sentinel #672 (2): one failed bar fetch is not UNKNOWN (last close kept in the store); 20 min without bars is", () => {
+  const store = path.join(tmp, "flaky-count-gate.json");
+  assert.equal(gate(NOW, BASE, {storePath: store}).status, "OK");
+  const blip = gate(NOW + T, [], {storePath: store});
+  assert.deepEqual([blip.status, blip.lastClosed10mBarSource, blip.lastClosed10mBarCloseUtc, blip.dataAgeSec], ["OK", "GATE_STORE", "2026-12-08T00:00:00Z", 900]);
+  assert.deepEqual(gate(NOW + 2 * T, [], {storePath: store}).reasons, ["ENGINE22_10M_BARS_STALE"]);
+  // Replay never reads the live store's last bar.
+  assert.deepEqual(gate(NOW + T, [], {storePath: store, nowMs: NOW + 5 * 3600000}).reasons, ["NO_CLOSED_10M_BARS"]);
+});
+
+test("Sentinel #672 (3): unreadable / other-schema store -> UNKNOWN COUNT_GATE_STORE_UNREADABLE and never overwritten", () => {
+  for (const [name, body] of [["bad.json", "{not json"], ["other.json", JSON.stringify({schema: "x.v1", kills: {}})]]) {
+    const store = path.join(tmp, `corrupt-${name}`);
+    fs.writeFileSync(store, body);
+    const g = gate(NOW, BASE, {storePath: store});
+    assert.deepEqual([g.status, g.reasons], ["UNKNOWN", ["COUNT_GATE_STORE_UNREADABLE"]]);
+    const kb = "2026-12-08T01:00:00Z";
+    const k = gate(ms(kb) + T + 60000, tape("2026-12-07T15:00:00Z", "2026-12-08T03:00:00Z", {[kb]: 6980}), {storePath: store});
+    assert.deepEqual([k.status, k.reasons], ["KILLED", ["KILLED:minute", "KILLED:submicro", "COUNT_GATE_STORE_UNREADABLE"]]);
+    assert.equal(fs.readFileSync(store, "utf8"), body);
+  }
+});
+
+test("Sentinel #672 (4, 6): A11 kills of a replaced count never count; a bar closing after the watch time counts even if it started before", () => {
+  const v = cw(NOW, BASE), c = v.ownerNov29LowerDegree;
+  const tr = obs => ({transitions: [{id: "x", ruleId: "r", degrees: ["minute"], transitionState: "PROPOSED_PENDING_OWNER",
+    invalidation: {barStartUtc: new Date(ms(obs) - T).toISOString(), observedAtUtc: obs, closePrice: 7300, rule: "10m close below 7315.50"}}]});
+  assert.equal(evaluateCountGateV1({cards: c, ownerTransitions: tr("2026-12-04T18:00:00Z"), contractGuard: OK_GUARD, bars10m: BASE, evaluationTimeMs: NOW}).gate.status, "OK");
+  assert.equal(evaluateCountGateV1({cards: c, ownerTransitions: tr("2026-12-07T15:40:00Z"), contractGuard: OK_GUARD, bars10m: BASE, evaluationTimeMs: NOW}).gate.status, "KILLED");
+  // Minute (ii) watched from 15:32Z (proposed time, before the 15:46Z owner OK): the 15:30Z bar closes 15:40Z -> counts.
+  const bars = tape("2026-12-07T15:00:00Z", "2026-12-08T03:00:00Z", {"2026-12-07T15:30:00Z": 6980, "2026-12-07T15:20:00Z": 6970});
+  const g = evaluateCountGateV1({cards: c, contractGuard: OK_GUARD, bars10m: bars, evaluationTimeMs: NOW}).gate;
+  assert.deepEqual(g.degreesChecked.filter(d => d.live).map(d => [d.degree, d.watchFromUtc, d.killBarStartUtc, d.killBarCloseUtc]),
+    [["minute", "2026-12-07T15:32:00Z", "2026-12-07T15:30:00Z", "2026-12-07T15:40:00Z"], ["submicro", "2026-12-07T15:32:00Z", "2026-12-07T15:30:00Z", "2026-12-07T15:40:00Z"]]);
+});
+
+test("Sentinel #672 (5): Engine 22 build failure / GATE_ERROR UNKNOWN alerts once per episode, debounced", async () => {
+  const store = path.join(tmp, "unavail-count-gate.json"), calls = [];
+  const dispatch = a => { calls.push(a.countGate.alert.id); return Promise.resolve({}); };
+  const g = t => unavailableCountGateWithAlertV1({reason: "ENGINE22_WAVE_BUILD_FAILED", evaluationTimeMs: t, storePath: store, nowMs: t, dispatch});
+  const a = g(NOW), b = g(NOW + 2 * 60000), c = g(NOW + T);
+  assert.deepEqual([a.status, a.reasons, a.alert.ready, b.alert.ready, c.alert.ready, c.statusSinceUtc], ["UNKNOWN", ["ENGINE22_WAVE_BUILD_FAILED"], false, false, true, "2026-12-08T00:05:00Z"]);
+  assert.deepEqual(calls, ["COUNT_GATE:UNKNOWN:2026-12-08T00:05:00Z"]);
+  // Replay: no episode, no alert.
+  const r = unavailableCountGateWithAlertV1({reason: "X", evaluationTimeMs: NOW, storePath: store, nowMs: NOW + 5 * 3600000, dispatch});
+  assert.deepEqual([r.alert.ready, calls.length], [false, 1]);
+  // GATE_ERROR path of applyCountGateV1 carries the same episode tracking.
+  const e = applyCountGateV1({currentWavelength: {get ownerNov29LowerDegree() { throw new Error("boom"); }}, evaluationTimeMs: NOW + 2 * T, nowMs: NOW + 2 * T, storePath: store});
+  assert.deepEqual([e.status, e.reasons, e.alert.ready], ["UNKNOWN", ["GATE_ERROR: boom"], true]);
 });
 
 test("wave-read-inputs: countGate from the snapshot; UNKNOWN when the snapshot is stale or unavailable", () => {

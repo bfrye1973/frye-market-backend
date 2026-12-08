@@ -42,6 +42,7 @@ import { getExecutionState } from "../logic/execution/executionStateService.js";
 import { computeEngine22ScalpOpportunity } from "../logic/engine22ScalpOpportunity.js";
 import { buildEngine22WaveStrategy } from "../logic/engine22/wave/buildEngine22WaveStrategy.js";
 import { countGateUnavailableV1 } from "../logic/engine22/gate/countGateV1.js";
+import { unavailableCountGateWithAlertV1 } from "../logic/engine22/gate/countGateUnavailableAlertV1.js";
 import { interpretWaveEnvironment } from "../logic/engine23/interpretation/interpretWaveEnvironment.js";
 import { buildTenMinuteLayer } from "../logic/marketLayers/buildTenMinuteLayer.js";
 import { buildEngine22LifecycleReaction } from "../logic/engine3/engine22LifecycleReaction.js";
@@ -8467,7 +8468,10 @@ attachEngine4AuthorizedReactionParticipation({
         state: "ENGINE22_PRE_ENGINE15_WAVE_ERROR",
         reasonCodes: ["ENGINE22_PRE_ENGINE15_WAVE_FAILED"],
         // Rule C1: Engine 22 failed -> count gate UNKNOWN (also stops a previous snapshot's gate being carried over).
-        countGate: countGateUnavailableV1("ENGINE22_WAVE_BUILD_FAILED", evaluationTimeMs),
+        // ES: tracked as an UNKNOWN episode with the debounced phone alert (same store / alert path as the builder).
+        countGate: String(symbol || "").toUpperCase() === "ES"
+          ? unavailableCountGateWithAlertV1({ reason: "ENGINE22_WAVE_BUILD_FAILED", evaluationTimeMs })
+          : countGateUnavailableV1("ENGINE22_WAVE_BUILD_FAILED", evaluationTimeMs),
         waveOpportunity: {
           ok: false,
           engine: "engine22.waveOpportunity.v1",

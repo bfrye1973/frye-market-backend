@@ -50,6 +50,7 @@ import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
 import {contractGuardV1, ownerLayerInputsV1, markContractGuardV1, applyContractRollDisplayV1} from "../roll/contractRollV1.js";
 import {dispatchTransitionAlertsV1, waveEndCandidateEvents} from "../transition/transitionAlertsV1.js";
 import {applyCountGateV1, countGateEvents, countGateUnavailableV1, defaultCountGateStorePath} from "../gate/countGateV1.js";
+import {unavailableCountGateWithAlertV1} from "../gate/countGateUnavailableAlertV1.js";
 import { buildSevenDegreeInvalidationsV1 } from "./buildSevenDegreeInvalidationsV1.js";
 import { buildHigherDegreeBearishProtectionV1 } from "./buildHigherDegreeBearishProtectionV1.js";
 import { buildCanonicalMicroMigrationShadow } from "../microV2/buildCanonicalMicroMigrationShadow.js";
@@ -1717,7 +1718,11 @@ export function buildEngine22WaveStrategy(input = {}) {
         reason: "ENGINE2_WAVE_STATE_INCOMPLETE",
       }),
       // Rule C1: no owner layer evaluated -> the count gate is UNKNOWN (stand down).
-      countGate: countGateUnavailableV1("ENGINE2_WAVE_STATE_INCOMPLETE", context.evaluationTimeMs),
+      // ES futures: tracked as an UNKNOWN episode with the debounced phone alert; other symbols: plain UNKNOWN.
+      countGate: context.marketType === "FUTURES" && context.symbol === "ES"
+        ? unavailableCountGateWithAlertV1({reason: "ENGINE2_WAVE_STATE_INCOMPLETE", evaluationTimeMs: context.evaluationTimeMs,
+          storePath: defaultCountGateStorePath(defaultTransitionStorePath(context.ownerPriceTouchStorePath)), nowMs: input?.nowMs ?? Date.now()})
+        : countGateUnavailableV1("ENGINE2_WAVE_STATE_INCOMPLETE", context.evaluationTimeMs),
     };
   }
 
