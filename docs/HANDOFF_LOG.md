@@ -726,3 +726,12 @@ Newest at the bottom. One short entry per work session.
 - Frontend PR for the new card layouts (separate, not merged). Chart: Minute adds the (ii) C node only; no new chart lines until the owner approves a preview.
 - Waits on owner: confirm the Submicro kill at 7209.50 should count for the Rule C1 gate (#672 reads every live card's killRule); merge.
 - Sentinel #681 fixes: owner low-so-far touches carry touchEvidenceAvailable (FE shows them touched); one 7209.50 rule for both cards (wick below = "hard limit breached by wick" flag + Submicro 3 hidden; 10m close below = Minute (ii) C NOT DONE headline / mustHold BROKEN / (iii) targets not valid, SUBMICRO 1 BROKEN headline + fired time); owner-seeded C-low step labelled OWNER_C_LOW_ANCHOR and never stored. WAVE_RULES 8d updated. Chart-line removal and the count-gate kill unchanged (owner questions pending).
+
+## 2026-12-08 — Engine 22 Recorder: rulebook rewritten as principles P1–P13 (Count Engine v2 phase P1, owner approved 07:30 AZ)
+- Branch `engine22-rulebook-principles-20261208` (PR, not merged; docs only). `WAVE_RULES.md` = §1 Authority + P1–P13 (each with rule, why, source) + §9 Records + old-section → principle map. Owner 12/08 decisions applied: C × 0.618 / 2.618 and W3 × 2.618 standard; only kill lines stop trades (C1); Subminute in the ladder; candidates (APPROACH / REACTION) don't wait for A18, CONFIRMED does; completion levels (P5) with case table, statuses, first-move rule, nesting, 12/08 fixture.
+- Live count left the rulebook: old 8d / 8 / 8c / 8b moved word for word to `docs/engine22/COUNT_HISTORY.md` (newest first); rules hidden in them (8a W5 inner retrace + diagonal inner-4 limit, 8b ladder/colours, 8d own-fibs + NEXT row, wick vs close) are now in P1 / P3 / P5 / P12.
+- Alert settings (old §6 priority env vars, test alert, Pushover switch, §6b mechanics) moved word for word to `docs/engines/ENGINE22.md` "Alerts"; rule meaning kept in P6 / P9 / P10.
+- `docs/engine22/RULEBOOK_COVERAGE.md`: every old rule bullet and Lessons #1–#14, the 12/06 approval fixes, C1 and Learner Run 9 items → where they now live. Nothing maps to "dropped".
+- Playbook: section references → principle IDs; one line: every read reports completion levels per live degree (P5).
+- Not in this PR (design §7 P1 row, not in the assignment): BOT_STANDARD.md + CLAUDE.md line. Code comments still say "WAVE_RULES.md section 3" (= P2 via the map; code untouched, docs only).
+- Next: Sentinel review; owner merge; then P1b (bot prompts read the count from wave-read-inputs).

@@ -1,8 +1,12 @@
 # Engine 22 Wave Rulebook (Part B)
 
-Source: "Engine 22 — AI Team & Wave Rulebook", Part B, December 2, 2026 (owner: Brian).
+Source: "Engine 22 — AI Team & Wave Rulebook", Part B, December 2, 2026 (owner: Brian). Rewritten as principles P1–P13 on 2026-12-08 (Count Engine v2 design, PR #682, owner approved 12/08 07:30 AZ "perfect lets go"). Nothing was dropped: `RULEBOOK_COVERAGE.md` maps every old rule and lesson to the principle that now holds it.
 **Every bot reads this first. Every new owner rule is added here first, then to the code.**
 Research only: Engine 22 never says buy or sell and never gives Engine 6 permission. Nothing goes live without Brian.
+
+**The live count is not in this file.** The live count comes from `services/core/data/engine22/owner-anchors.json` / wave-read-inputs (`ownerAnchors`, `fibLevels`), never from this file. Past counts (old sections 8, 8b, 8c, 8d) are kept word for word in `docs/engine22/COUNT_HISTORY.md`. Alert settings (env vars, test alert, Pushover switches, wave-end alert mechanics) are in `docs/engines/ENGINE22.md` → "Alerts".
+
+**How to use it:** principles apply to every degree, every wave, up or down. Cite them by ID (P1–P13) in reads, proposals, code comments and lessons. Each principle has the rule, a short "Why", and a "Source" (old section, lesson number or owner decision date). Old section numbers still used in older code comments map as in the table at the end.
 
 ## 1. Authority
 
@@ -12,15 +16,33 @@ Research only: Engine 22 never says buy or sell and never gives Engine 6 permiss
 | Navigator (Engine 22 lead) | Logs owner calls, writes assignments, gets reviews, asks to merge. Never changes a label alone. |
 | Wave Analyst / scanner | Proposes only: "needs owner confirm". |
 
-## 2. Core Elliott rules (never broken)
-- W2 never goes beyond the start of W1.
-- W3 is never the shortest of W1, W3, W5. If W3 is shorter than W1, W5 must be shorter than W3.
-- W4 never closes into W1 territory (below the W1 high in an up move). A close there = count invalid or a diagonal.
-- Zigzag: B stays inside A (never past the start of A). Flat: B may pass the start of A; expanded-flat B is normally 123.6–138.2% of A, up to 161.8%.
-- Degrees nest: five waves of one degree make one wave of the next degree up (five Submicro waves = one Micro wave).
+---
 
-## 3. Every corrective leg subdivides (owner rule, Dec 2 2026)
-Applies to every W2 and W4, at every degree, and to all three legs: A, B and C.
+## P1. Core rules (never broken) and degrees
+
+**Rules**
+1. W2 never goes beyond the start of W1.
+2. W3 is never the shortest of W1, W3, W5. If W3 is shorter than W1, W5 must be shorter than W3 (the "shrinking-waves cap" on W5).
+3. W4 never closes into W1 territory (below the W1 high in an up move). A close there = count invalid or a diagonal.
+4. Zigzag: B stays inside A (never past the start of A). Flat: B may pass the start of A; expanded-flat B is normally 123.6–138.2% of A, up to 161.8% (beyond that the flat is unlikely).
+5. A rule break = the owner recounts. No rescue count.
+6. A **diagonal** is allowed only when every diagonal check passes (wedge shape, zigzag legs, contracting, 3 < 1, 5 < 3) **and** the owner accepts it.
+7. **Owner-accepted overlap:** when the owner accepts a W4 that already went into W1 territory, the rule check shows `ACCEPTED_BY_OWNER` (flagged, not blocking), and the W4 **floor / kill = the C low**: a 10m close below it = count dead, owner recounts. Retrace rows below the floor show "below the C low: count dead", not WATCH; C targets below the floor are "not valid" and are never offered as next levels.
+8. Inside a W3, an overlap of wave ① by a later inner wave = recount (see P8.3).
+
+**Degrees**
+- Ladder (owner): Primary > Intermediate > Minor > Minute > **Subminute** > Micro > Submicro. Subminute stays in the ladder between Minute and Micro, unused until the owner labels it (owner 12/08 decision 5).
+- Degrees nest: five waves of one degree make one wave of the next degree up (five Submicro waves = one Micro wave).
+- Chart colours (owner, 12/03): Primary black (large circled), Intermediate blue (parentheses), Minor cyan (1-5), Minute red (i-v), Micro black (small circled), Submicro lime. Subminute: no colour assigned yet (owner to set when first used).
+
+**Why:** these are the Elliott rules that make a count a count. When one breaks, the count is wrong, not stretched.
+**Source:** old §2 (all bullets); old §4a (W4 hard limit / accepted overlap, owner 12/06 15:19 AZ); old 8b (ladder, colours; "Subminute not in the ladder" replaced by owner 12/08 decision 5); old 8c (R2 overlap "owner accepted, flagged, not blocking"); Lesson #3 (rule break = recount; diagonal only with all checks + owner); Lesson #10 (overlap of ① = recount); design §3 P1.
+
+---
+
+## P2. Structure: every corrective leg subdivides
+
+**Rules** (owner rule, Dec 2 2026). Applies to every W2 and W4, at every degree, and to all three legs: A, B and C. Impulses subdivide into 5.
 
 | Leg | Rule |
 |---|---|
@@ -28,33 +50,46 @@ Applies to every W2 and W4, at every degree, and to all three legs: A, B and C.
 | Inside A | A bounce partway down A is A's inner b. A is not finished until its inner c (or wave 5) completes. |
 | Inside B | A dip partway up B is B's inner b — not the start of C. B is not finished until its inner c completes. |
 | Inside C | A sharp drop out of B, then a strong bounce back toward the B high, is C's inner b — not "correction over", not W3/W5 starting. C's inner b stays below the B high; while price is under B, C is still in progress. |
-| Complete when | That leg's inner pattern is done. For the whole correction, C must also reach about 1.0 × A or more. |
+| Complete when | That leg's inner pattern is done. For the whole correction, C must also reach about 1.0 × A or more (P7). |
 | Always project | Inner c of the active leg = inner a × 1.0 / 1.272 / 1.618 from the inner b. Show where it clusters with the bigger-leg targets. |
 
-**Lesson, Dec 2:** after W4 B 7438.25, the drop to 7393.00 (07:40 AZ) was C's inner a and the bounce to 7437.25 (10:50 AZ, below B) was inner b. Engine 22 wrongly leaned "W4 done, W5 up". That mistake is the reason for this rule.
+- **Who waits for the inner pattern (owner 12/08 decision 6):** any "leg complete", "W2/W4 complete", W3-end, W4-end or other **CONFIRMED / complete** proposal waits until the leg's inner pattern is done (A18). **Candidates** (APPROACH and REACTION, P6) never wait for A18, at any degree.
+- In the code (A18): `services/core/logic/engine22/legs/buildCorrectionInnerLegsV1.js` publishes `legs.{A,B,C}.inner` on the W2/W4 card and blocks any "leg complete" / "W2/W4 complete" proposal until the rule is met. Method: `WAVE_READ_PLAYBOOK.md`, "Inner legs (A18)".
 
-In the code (A18): `services/core/logic/engine22/legs/buildCorrectionInnerLegsV1.js` publishes `legs.{A,B,C}.inner` on the W2/W4 card and blocks any "leg complete" / "W2/W4 complete" proposal until the rule is met. Method: `WAVE_READ_PLAYBOOK.md`, "Inner legs (A18)".
+**Example — lesson, Dec 2:** after W4 B 7438.25, the drop to 7393.00 (07:40 AZ) was C's inner a and the bounce to 7437.25 (10:50 AZ, below B) was inner b. Engine 22 wrongly leaned "W4 done, W5 up". That mistake is the reason for this rule.
 
-## 4. One Fibonacci method
+**Why:** a correction looks finished halfway through; the inner a-b-c is what tells the halfway bounce from the real end.
+**Source:** old §3 (all rows, lesson, A18 line); old §6 bullet 3 ("A W3-end or W4-end proposal is never made until the leg's inner pattern is complete"); owner 12/08 decision 6; design §3 P2.
+
+---
+
+## P3. One Fibonacci method (every degree)
+
+**Ratios and how each map is measured**
 
 | Map | How it is measured | Ratios |
 |---|---|---|
 | W2 retracement (locked once W2 ends) | W1 high back toward the W1 origin | 0.236 · 0.382 · 0.5 · 0.618 · 0.786 |
-| W3 extension (provisional) | W2 low + W1 length × ratio | 0.382 · 0.5 · 0.618 · 1.0 · 1.272 · 1.618 · 2.0 |
+| W3 extension (provisional) | W2 low + W1 length × ratio | 0.382 · 0.5 · 0.618 · 1.0 · 1.272 · 1.618 · 2.0 · **2.618** |
 | W4 retracement | W3 high back toward the W3 start | 0.236 · 0.382 (primary), 0.5 (secondary); nothing past the W1 high |
-| C targets | B ± A length × ratio | 1.0 · 1.272 · 1.618 · 2.0 |
+| W5 projections | from the W4 low | (i) × 0.618; (i) start → (iii) end × 0.618; (i) × 1.0; inside the shrinking-waves cap (P1.2) |
+| C targets | B ± A length × ratio | **0.618** · 1.0 · 1.272 · 1.618 · 2.0 · **2.618** |
 | Inner c | Inner b ± inner a length × ratio | 1.0 · 1.272 · 1.618 |
 
+- C × 0.618 / 2.618 and W3 × 2.618 are standard (owner 12/08 decision 7). 2.618 uses the same rule as every other ratio (low + length × ratio, rounded to 0.25).
 - Same ratios at every degree. Round every level to 0.25: `round(value / 0.25) × 0.25`.
 - Fast degrees: Submicro primary 0.236 / 0.382 / 0.5; Micro primary 0.382 / 0.5 / 0.618.
-- A level turns green (TOUCHED) only when a closed bar reaches it; levels already passed during W2 stay green.
 
-### 4a. One list for every correction (owner standard, Dec 3 2026 16:29 AZ)
-Applies always, at every degree, to every W2 and W4 (cards and `fibLevels` from 2026-12-03T23:29Z; earlier views unchanged).
+**Touches**
+- A level turns green (TOUCHED) only when a closed bar reaches it; levels already passed during W2 stay green.
+- `touchedAt` = the close of the first closed bar that reached it (`touchBarStartUtc` = its start). A stored closed-bar touch is visible only from its bar close, never from the bar start (Sentinel #662).
+
+**One list for every correction** (owner standard, Dec 3 2026 16:29 AZ). Applies always, at every degree, to every W2 and W4 (cards and `fibLevels` from 2026-12-03T23:29Z; earlier views unchanged).
 - Other engines read **one list**: the retracement of the prior impulse wave (W1 for a W2, W3 for a W4) at 0.236 / 0.382 / 0.5 / 0.618 / 0.786, plus the **hard limit** (W2: the W1 start; W4: the W4 floor).
-- **W4 hard limit = the W1 TOP** (owner, Dec 6 2026 15:19 AZ), never the W3 start. When the owner accepts an overlap that already went below the W1 top, the W4 **floor / kill = the C low**: a 10m close below it = count dead, owner recounts. Retrace rows below the floor are shown as "below the C low: count dead", not WATCH; C targets below the floor are "not valid" and are never offered as next levels.
-- C targets (B − A × 1.0 / 1.272 / 1.618 / 2.0) are **not a second list**. Once B is in force, each C target only tags the nearest retracement level within **3.00 pts**: "C confirms (1.272 × A at 7372.50)". In `fibLevels` every level carries `cConfirms: {ratio, price}` or `null`.
-- Example, Submicro (2) of (1) 7318.00 → 7432.00, A 7392.75, B 7422.50:
+- **W4 hard limit = the W1 TOP** (owner, Dec 6 2026 15:19 AZ), never the W3 start. Accepted overlap → floor / kill = the C low (P1.7).
+- C targets are **not a second list**. Once B is in force, each C target only tags the nearest retracement level within **3.00 pts**: "C confirms (1.272 × A at 7372.50)". In `fibLevels` every level carries `cConfirms: {ratio, price}` or `null`.
+
+*Example (old §4a), Submicro (2) of (1) 7318.00 → 7432.00, A 7392.75, B 7422.50:*
 
 | Retrace | Level | |
 |---|---|---|
@@ -66,20 +101,125 @@ Applies always, at every degree, to every W2 and W4 (cards and `fibLevels` from 
 
 Hard limit 7318.00.
 
-## 5. Data and timing
-- Pivots use wick extremes at every degree.
-- Touches, kill rules and transitions use closed 10-minute bars only. No lookahead.
-- Point in time: a new count shows only from its publish time; Replay of earlier times never changes.
-- Contract roll ESZ6 → ESH7 (Dec 11–18): anchors carry their contract; never mix contracts without an adjustment.
+**A wave in motion shows only its own fibs** (owner, Dec 8). The card for a moving wave lists only that wave's own map (e.g. its retracement + hard limit). The wave after it is **one "NEXT" row** (e.g. "NEXT: wave 3 up = wave 2 low + wave 1 × 1.0 / 1.272 / 1.618 / 2.0 / 2.618, recomputed from the running low; must exceed the wave 1 end").
 
-## 6. Kill rules and transitions
-- Every live count has an armed kill rule (a 10-minute close past a level) and a pre-set alternate.
-- When a kill rule fires, the card shows "ALTERNATE PROPOSED, needs owner confirm"; Brian confirms or rejects. Nothing auto-confirms.
-- A W3-end or W4-end proposal is never made until the leg's inner pattern is complete (section 3).
-- Pushover alerts stay off until Brian turns them on in Render.
-- Phone priority (owner, Dec 6 2026): ENGINE22_ALERT_PRIORITY (unset = Pushover default, as before; 2 = Emergency, repeats every ENGINE22_ALERT_RETRY_SEC (60, min 30) until acknowledged or ENGINE22_ALERT_EXPIRE_SEC (3600, max 10800)). One log line per send: `[engine22 alert] SENT|FAILED|SKIPPED <id> priority=<p> receipt=<r>`. A count-broken alert lists the degree's kill line, hard limit and levels (C tags on their level), or "none published". ENGINE22_ALERT_TEST_ONCE=YES sends one TEST alert on boot, once per AZ day.
+**W5 inner retrace** (owner, Dec 3 2026). Inside an active W5, the next inner wave's retracement is published once the inner leg has a point: inner 2 = retracement of inner 1 (0.236 / 0.382 / 0.5 / 0.618 / 0.786, same Fib method and rounding), hard limit = the W5 kill line; inner 4 = retracement of inner 3, hard limit = the inner-1 high (**DIAGONAL: the inner-2 low**). Owner inner-wave anchors override the engine's AUTO pivot. Levels turn TOUCHED on a closed 10m wick, BROKEN on a closed 10m close through. Statuses: RETRACE_ZONE_ACTIVE (closed bar into 0.382-0.618), COMPLETE_PROPOSED (inner a-b-c done + reversal test met; owner decides). After inner 2: inner-3 targets = inner-2 low + inner-1 length × 1.0 / 1.618 / 2.0 / 2.618. Research only; never buy/sell wording, never Engine 6 permission. (Since 12/03 22:44Z it no longer publishes for Submicro; module kept.)
 
-## 6a. RULE C1: Count Uncertain = No New Trades (owner, Dec 7 2026, 08:10 AZ)
+**Why:** one method means every bot, card and engine gets the same number for the same wave, at any degree.
+**Source:** old §4 (table + 3 bullets); old §4a (all bullets + example); old 6b "Touches" (#662); old 8a (W5 inner retrace, whole); old 8b (W5 cap, ③ < ① → ⑤ < ③); old 8c ((v) projections); old 8d (own fibs + NEXT row, 2.618 rule); owner 12/08 decision 7; design §3 P3.
+
+---
+
+## P4. Lifecycle: nothing auto-confirms, bear case first
+
+- Every wave point is **RUNNING → CANDIDATE → CONFIRMED** (owner only) **or KILLED**. Nothing auto-confirms. A retired point is RETIRED (P12).
+- A wave end the engine or a bot sees is a CANDIDATE until the owner confirms it.
+- The **bear case is stated first** in every read, with its own confirm and kill prices.
+
+**Why:** most wave-end misses were calls made too early and taken as fact.
+**Source:** old §1 ("Nothing auto-confirms"); old §6 bullet 2; Lessons #2/#4 (CANDIDATE label), #8 (bear case first, CANDIDATE until confirmed); design §3 P4.
+
+---
+
+## P5. Completion levels: every wave end, every degree (owner 12/08)
+
+For a wave end **E** at degree **D**:
+
+1. **First move away** = wave 1 (or A) of the **child degree** that starts at E. Its end is known when (a) the owner marks it, or (b) a confirmed swing on **closed 10m bars** (V3 swing / reversal test on 10m, not the 5m scanner pivots) has pulled back at least **0.236 of that move** (default; owner may change; the Learner calibrates). Until then the levels are `PROVISIONAL` and move with the running extreme.
+2. **Levels** (mirrored for tops):
+   - **must hold** = E's extreme;
+   - **best confirmation zone** = 0.5–0.618 retrace of the first move;
+   - **deepest still OK** = 0.786;
+   - **break that crosses** = the end of the first move.
+3. **Statuses:** WATCH · HOLDING · TOUCHED · DEEP (between 0.786 and 1.0, still allowed) · **BREACHED_BY_WICK** (wick past must hold, close not) · **BROKEN** (10m close past must hold) · CROSSED (break level crossed on a 10m close). "Crossed" is never "confirmed": confirmation stays with P7 and the owner, and the owner's confirm line (for example 5 up + close > 7319.75) is shown separately.
+4. **How hard "must hold" is, by case:**
+
+| E is the end of | Next leg | Must hold is |
+|---|---|---|
+| a correction (W2, W4, or C of a larger wave) | impulse wave 1 | a **hard rule** (W2 never past the W1 start): BROKEN = count wrong |
+| an impulse (W1, W3, W5) | correction A, then B | a hard rule only for a zigzag B; in a flat B may exceed it (up to 161.8% of A), so BROKEN = **warning**, owner decides |
+| a correction leg **A** | leg B | **warning** only: an expanded-flat B may pass the A start |
+| a correction leg **B** | leg C | **warning** only: a running flat / expanded B can be passed by C's path before C completes; the owner decides |
+
+5. **Wick vs close at must hold** (one rule for parent and child cards; closed 10m bars that start at or after the wave-end bar close; each event shown only from its bar close, stored, never reverts):
+   - **Wick past, close not past:** flag "hard limit breached by wick" on both cards (`BREACHED_BY_WICK`); the child's NEXT targets are hidden; the parent's next-wave targets stay, flagged.
+   - **10m close past:** `BROKEN` with the bar close time. Parent: "<wave> NOT DONE — still running (extreme so far X)", its next-wave targets not valid until a new extreme (moved to `invalidLevels`). Child: "<child wave 1> BROKEN — <parent wave> not done", fired time recorded, no NEXT targets.
+   - A broken must hold is a **warning + alert**, not a kill line (unless the case table makes it a hard rule, then the owner recounts). The degree's kill line and the Rule C1 status are separate (P9, P10).
+6. **Nesting:** a BROKEN must hold at the child (e.g. Submicro 1 broken) sets the parent's wave end back to DEVELOPING ("C not done").
+7. **Which card owns them:** the parent degree's card (the wave that ended) publishes the completion levels; the child card shows the same object by reference, so the numbers exist once.
+8. **Every read reports completion levels for every live degree** (with status), from the card when published; if not published, say so.
+
+*Test fixture (12/08):* E = Minute (ii) end 7209.50; first move = Submicro 1 to 7273.25 → must hold 7209.50, best zone 7241.50–7233.75, deepest 7223.25, break 7273.25. This reproduces the 12/08 cards (COUNT_HISTORY, 12/08 entry) exactly.
+
+**Why:** after a wave ends, the first pullback decides whether the end was real; one standard set of levels lets every degree be judged the same way.
+**Source:** owner 12/08 07:30 AZ decision 2 (design §5.3); owner 12/08 decision 4 (must hold = warning + alert); old 8d (wick-vs-close rule for 7209.50, Sentinel #681; nesting "Submicro 1 broken → (ii) C not done"; Minute kill line and C1 unchanged); Lesson #14 (C low must hold).
+
+---
+
+## P6. Wave-end states: APPROACH and REACTION (both CANDIDATE)
+
+- **(a) APPROACH** (today's wave-end siren): the running extreme is within **3.00 pts** of a target level of the degree **and** the minimum ratio is met:
+  - C end: C ≥ 1.0 × A;
+  - W2 / W4 end: the P7 minimum depth;
+  - W3 end: a P3 extension rung ≥ 1.0 × W1;
+  - W5 end: a P3 W5 projection (inside the shrinking-waves cap).
+- **(b) REACTION** (owner 12/08): APPROACH **plus** price left the zone with a strong reaction. Defaults (owner approved; Learner calibrates):
+  - target zone reached: running extreme within 3.00 pts of a retrace level, a C tag or an extension rung of the degree;
+  - zone: the active **Engine 26** zone (built from the owner zones, which stay read-only). With no zone available, REACTION is not evaluated and the card says so (`zoneConfluence: null`, shape `{zoneId, low, high, midline, distanceToMid}` when a zone is passed); APPROACH still works;
+  - strong reaction: a 10m close back through the zone edge, then at least one confirmed higher low (bottom) / lower high (top) at the child degree, within 12 closed 10m bars (2 hours) of the extreme.
+- Both are **CANDIDATE, never CONFIRMED**. They are sirens, not "wave complete" calls. They never wait for A18 (owner 12/08 decision 6); any CONFIRMED proposal does (P2, P7).
+- **Running extreme:** the owner point, then every closed 10m bar after the owner bar that prints a new extreme. A step exists only from its bar close (never backdated); steps persist.
+- **Candidate mechanics:** publish time = the close of the bar that made it true. A new extreme in the same band updates price and publish time; a new rung updates the level; an extreme more than 3.00 pts from every level = DEVELOPING (last candidate kept). A kill = KILLED (stored, never reverts).
+- **Phone:** one alert when a candidate first appears and one per new rung; a re-anchored leg alerts again; relabelling the same leg keeps the same leg id, so it never re-alerts. Settings: ENGINE22.md "Alerts".
+- **Built today:** only the Minute (ii) C card (scope `MINUTE_W2_C`, from 2026-12-07T20:03Z; full mechanics in ENGINE22.md "Alerts"). Other degrees and REACTION come with Count Engine v2.
+
+**Example — Lesson #14 (12/08):** "C possibly done" = price in the C end zone + an owner zone + a strong reaction; the C low must hold (P5).
+
+**Why:** the owner wants to know when a wave is near its end and when price has actually reacted there, without the engine claiming the wave is done.
+**Source:** old §6b (CANDIDATE, running low, touches, KILLED, zone, phone); owner 12/08 decisions 3 and 6; design §5.4; Lesson #14; old 8d (same leg id → no second alert).
+
+---
+
+## P7. Confirming a wave end
+
+- **Correction end, two thresholds, each for its purpose** (Lessons #2/#4/#6 approved with fixes, 12/06):
+  - C ≥ **0.618 × A** lets a correction end be a **CANDIDATE**;
+  - a **complete** correction needs C ≥ about **1.0 × A** (ideally 1.0 or more), C's own **a-b-c** (P2), and a **10m close beyond B**.
+- **Minimum depth:** W2 ≥ **0.382** of W1; W4 ≥ **0.236** of W3 (main target 0.382). Shallower = CANDIDATE only.
+- **Impulse end:** confirmed only when price breaks its own wave 4 (P8.4).
+- Confirmation is always the owner's (P4). The engine shows each check as PASS / NOT YET.
+
+**Why:** too-early calls were the most common miss (Learner Runs 1, 2, 6). Learner Run 2: "close beyond B" can come at the very top on a short ⑤, so pair it with the P8 shrinking-waves test.
+**Source:** Lessons #2/#4 (CANDIDATE until C ≥ 0.618 × A, ideally 1.0; C own a-b-c; 10m close beyond B), #6 (depth), the 12/06 approval fixes (both thresholds kept; main 0.382), old §3 "Complete when"; old 8b ("complete only when C's inner a-b-c is done and C ≥ ~1.0 × A, owner confirms"); Lesson #11 (break of 4).
+
+---
+
+## P8. Higher degree leads
+
+1. **Check the next degree up first:** before calling a new extreme B, check whether it completes 5 waves of the next degree (Lesson #1). Trust the bigger-degree map over a bottom-up 10m count (#8, #9 note).
+2. **Failed retest:** a failed retest of the prior high at a zone midline is probably B (#5).
+3. **Inside W3:** test a clear dip + new high as ④/⑤ (#10). An overlap of ① = recount (P1.8).
+4. **Shrinking waves:** if 3 < 1, expect a small 5 (P1.2). A new high, then a break of wave 4, ends the impulse (#11).
+
+**Why:** most misses were one wave behind because the count was built bottom-up on 10m bars.
+**Source:** Lessons #1, #5, #8, #9 (note: trust bigger-degree map), #10, #11.
+
+---
+
+## P9. Kill, confirm, alternate
+
+- Every live count, at every degree, has an armed **kill line** (a 10-minute close past a level), a **confirm condition** and a **pre-set alternate**. An optional early-warning line may be shown; it is not a kill.
+- When a kill fires, the card shows **"ALTERNATE PROPOSED, needs owner confirm"**; Brian confirms or rejects. Nothing auto-confirms.
+- Kills are stored and never revert. Kill rules on retired or replaced counts never count.
+- **Alerts:** phone alerts stay off until Brian turns them on in Render. A count-broken alert lists the degree's kill line, hard limit and levels (C tags on their level), or "none published". Env vars, priority and the test alert: ENGINE22.md "Alerts".
+
+**Why:** a count without a kill line can never be proven wrong.
+**Source:** old §6 bullets 1, 2, 4, 5 (rule meaning); old 8b (early warning); old §6a item 1 (retired counts).
+
+---
+
+## P10. RULE C1: Count Uncertain = No New Trades (owner, Dec 7 2026, 08:10 AZ)
+
 1. If any live owner count, at any degree, has a 10m close past its kill line, the Engine 22 status is **KILLED**. "Wave extending" kills count too. Kill rules on retired or replaced counts never count.
 2. If Engine 22 data is missing or stale, the status is **UNKNOWN**.
 3. While the status is KILLED or UNKNOWN, **no new trades are opened, long or short**. Scale-ins count as new trades. Open trades keep their own stops, targets, breakeven and profit lock.
@@ -88,84 +228,72 @@ Hard limit 7318.00.
 6. Every skipped trade is logged with the result it would have had. The weekly report shows the win rate with the gate and without it, using every approval. Goal: above 75%, on paper trades for now.
 7. Phase 2: an outside shock (a hard Bitcoin move, confirmed by VIX or NQ) means **everything stands down**. The threshold comes from the Engine 28 Bitcoin-vs-broken-count study.
 8. Contract roll: the block holds until the owner re-registers the count in the new contract's prices.
+- **Only kill lines stop new trades** (owner 12/08 decision 4). A broken must hold (P5) is a warning + alert, not a C1 kill.
 - Why: a dead count means we don't know the count, and not knowing is never a reason to trade ("let the market commit to you"). Case: on 12/06 the kill fired at 18:00 AZ, and at 21:35 a paper SHORT opened at 7279, aimed into the C-end zone (Lessons Learned #13).
 - Design (agreed with Engine 28 / Atlas): Engine 22 publishes one status (OK / KILLED / UNKNOWN), with the reason, degree, kill line and kill time. Engine 6 adds a final COUNT_UNCERTAIN check with an off switch; with the switch off, the output is byte-identical. The check does not go in Engine 8 or 7B. Building it needs the owner's "build the count gate".
 
-## 6b. Wave-end CANDIDATE + phone alert (owner, Dec 7 2026, 13:03 AZ: "build the wave end alert")
-Applies to the Minute (ii) C card (Submicro card, `waveEnd.scope` `MINUTE_W2_C`), from 2026-12-07T20:03Z; earlier views unchanged.
-- **Running C low:** the owner C-low point, then every closed 10m bar after the owner bar that prints a lower low. A step exists only from its bar close (never backdated); steps persist in the touch store.
-- **Touches:** a C-ladder or Minute (ii) retrace level the running low reached is TOUCHED, `touchedAt` = the close of the first bar that reached it (`touchBarStartUtc` = its start). A stored closed-bar touch (every A8 ladder) is visible only from its bar close, never from the bar start (Sentinel #662).
-- **CANDIDATE:** the running low is within 3.00 pts of a C-ladder or Minute (ii) retrace level, and C >= 1.0 x A. Publish time = the close of the bar that made it true (never before 20:03Z). A lower low in the same band updates price and publish time; a new rung updates the level; a low more than 3.00 pts from every level = DEVELOPING (last candidate kept). It is a siren, not a "(ii) complete" call: the inner a-b-c is not checked and the owner confirms. Never CONFIRMED automatically.
-- **KILLED:** a 10m close below 6982.50 (stored, never reverts).
-- **Zone:** Engine 26 / owner zones are not reachable where the card is built, so `zoneConfluence` is null (shape `{zoneId, low, high, midline, distanceToMid}` when a caller passes zones).
-- **Phone:** one Pushover `WAVE_END_CANDIDATE` alert when the candidate first appears and one per new rung (dedupe per level), at most one per `PUSHOVER_MIN_INTERVAL_SEC`, behind `ENGINE22_TRANSITION_ALERTS_ENABLED`. Dedupe key = scope + C-leg identity (B + owner C-low point) + level, so a re-anchored leg alerts again. A rung that is skipped by the minimum interval and then passed by a lower rung before the next snapshot is not sent (acceptable for a siren; the card always shows the current rung). Priority follows `ENGINE22_ALERT_PRIORITY` like every Engine 22 alert (owner question pending). Text: "ES Engine 22: Minute (ii) C end CANDIDATE 7209.50 at (ii) 0.5 (7210.50), zone not checked. Confirm >7319.75 (5 waves up), kill <6982.50. Owner confirms. Research only."
+**Source:** old §6a (copied whole); Lesson #13; owner 12/08 decision 4.
 
-## 7. Confluence rule (owner, Dec 1 2026)
-When a wave Fib level sits within 3.00 points of an active Engine 26 zone midline, and price comes within 3.00 points of that cluster, flag HIGH CONFLUENCE: the wave is likely to finish near there. Logged every time so the Scorer can measure the hit rate. Not a probability until calibrated. Example: Submicro W3 0.618 at 7430.75 vs zone midline 7432.75; W3 topped at 7428.25.
+---
 
-## 8d. Current count (Dec 8, 2026 — owner 06:12 AZ: "put next levels to look for in minute 3 up and submicro 1 up in strategy card")
+## P11. Confluence (owner, Dec 1 2026)
 
-On the cards from 2026-12-08T13:12Z; earlier views unchanged. All CANDIDATE; the owner confirms. Section 8 (Dec 7) stays the history of the (ii) DOWN view.
-- **Owner rule (Dec 8): a wave in motion shows only its own fibs.** The Submicro card lists only the Submicro 2 retracement + its hard limit; the next wave's targets are one "NEXT" row.
+When a wave Fib level sits within **3.00 points** of an active **Engine 26** zone midline, and price comes within 3.00 points of that cluster, flag **HIGH CONFLUENCE**: the wave is likely to finish near there. Logged every time so the Scorer can measure the hit rate. Not a probability until calibrated.
 
-| Degree | Count | Key levels |
-|---|---|---|
-| Minute | **(ii) C end CANDIDATE 7209.50** (12/07 12:50 AZ; (ii) 0.5 = 7210.50) → **(iii) UP CANDIDATE** | Main list = (iii) targets from 7209.50 = (i) 455.75 × 1.0 7665.25 / 1.272 7789.25 / 1.618 7947.00 / 2.0 8121.00 / 2.618 8402.75. Hurdles: 7319.75 (confirm (ii) done: 5 up + 10m close above), 7433.50 (B), 7438.25 ((i) top, (iii) must exceed). **MUST HOLD 7209.50**: a 10m close below = C not done → 7188.00 (C 2.0) / 7156.50 ((ii) 0.618); not a kill. **Kill** 10m close < 6982.50 (owner recounts). (ii) retrace 7330.75 / 7264.25 / 7210.50 / 7156.50 / 7080.00 only as a small backstop line, hard limit 6982.50. |
-| Submicro | **Submicro 1 UP (candidate)** 7209.50 → 7273.25 (12/08 02:00 AZ, 63.75); **Submicro 2 DOWN in motion** | Submicro 2 retrace: 0.236 7258.25 / 0.382 7249.00 / 0.5 7241.50 / 0.618 7233.75 / 0.786 7223.25; **HARD LIMIT 7209.50** (10m close below = Submicro 1 broken, (ii) C not done → 7188.00 / 7156.50). Low so far 7244.75 (03:50 AZ, owner point), stepped down by closed 10m bars after it (touchedAt = bar close, never backdated). **NEXT: Submicro 3 up** = Submicro 2 low + 63.75 × 1.0 / 1.272 / 1.618 / 2.0 / 2.618 (from 7244.75: 7308.50 / 7325.75 / 7348.00 / 7372.25 / 7411.75), recomputed from the running low; must exceed 7273.25. Bounce overlaps: could be an a-b-c. |
+*Example:* Submicro W3 0.618 at 7430.75 vs zone midline 7432.75; W3 topped at 7428.25.
 
-**The 7209.50 line (Minute MUST HOLD = Submicro 2 hard limit), one rule for both cards** (Sentinel #681; closed 10m bars that start at or after the C-low bar close; each event shown only from its bar close, stored, never reverts):
-- **Wick below, close at or above:** flag "hard limit breached by wick" on both cards (Submicro status `HARD_LIMIT_BREACHED_BY_WICK`, Minute status `CANDIDATE_HARD_LIMIT_BREACHED_BY_WICK`, `mustHold.status` `BREACHED_BY_WICK`); the Submicro 3 targets are hidden. The (iii) targets stay, flagged.
-- **10m close below:** Minute (ii) C not done: `mustHold.status` `BROKEN` with the bar close time, headline "MINUTE (ii) C NOT DONE — C running (low so far X)", (iii) targets not valid until a new C low (moved to `invalidLevels`). Submicro: headline "SUBMICRO 1 BROKEN — Minute (ii) C not done (low so far X)", `killRule.firedAtUtc`, no Submicro 3 targets.
-- The Minute kill line (10m close < 6982.50) and the Rule C1 gate reading are unchanged.
-- If neither the bars nor the touch store hold the 12:50 AZ bar, the (ii) C wave end uses the owner anchor 7209.50 for that bar, labelled `OWNER_C_LOW_ANCHOR` (never as a completed bar) and not written to the store.
+**Why:** a wave level that lines up with a real zone is where waves tend to end; the Scorer checks whether that holds.
+**Source:** old §7.
 
-The Minute (ii) C wave end of section 6b stays as published (scope `MINUTE_W2_C`, CANDIDATE 7209.50, same leg id, so no second phone alert). In code: roles `minute.w2.c.low`, `submicro.s1.high`, `submicro.s2.low` (`runningPoint`); stages `W3_UP_CANDIDATE_AFTER_W2_C_END` (Minute), `W2_DOWN_AFTER_W1_UP_CANDIDATE` (Submicro); 2.618 uses the same rule as the Fib engine (low + length × ratio, rounded to 0.25).
+---
 
-## 8. Previous count (Dec 7, 2026 — owner degree shift, 08:18–08:34 AZ; lines approved 08:46 AZ)
+## P12. Data and timing
 
-On the cards from 2026-12-07T15:32Z; earlier views unchanged. Master Sheet Minute History rows 34-36. The Minute (iv) count (8c) was killed 12/06 18:00 AZ and is retired (no "(iv)" / "(v)" wording from 15:32Z). All CANDIDATE unless stated.
+- Pivots use **wick extremes** at every degree.
+- Touches, kill rules, confirms and transitions use **closed 10-minute bars** only. No lookahead. The forming bar never decides anything.
+- A **wick** past a line is a flag; a **close** past it is the break (P5.5).
+- **Point in time:** a new count shows only from its publish time; Replay of earlier times never changes. Each event is shown only from its bar close, stored, never reverts. A retired count's wording is not shown after its retire time (kept as history).
+- If neither the bars nor the touch store hold an owner wave-end bar, the owner anchor is used for that bar, labelled `OWNER_C_LOW_ANCHOR` (never as a completed bar) and not written to the store.
+- **Contract:** anchors carry their contract; never mix contracts without an owner-approved adjustment. Contract roll ESZ6 → ESH7 (Dec 11–18): the contract guard pauses touches and kill rules on a mismatch.
+- Arizona times (AZ, fixed −07:00, no DST) on every record.
 
-| Degree | Count | Key levels |
-|---|---|---|
-| Minor | **Minor 1** 6899 → 7314.25 (11/23 08:30), **Minor 2** 6982.50 (11/25 07:00, wick; 6983.75 until 16:04Z) = the old Minute (i)/(ii) moved up a degree (names = Navigator default 08:46 AZ; owner may rename) | Owner 09:04 AZ: everything uses 6982.50 (= Minute (0) = (ii) hard limit) |
-| Minute | **(i)** 6982.50 (11/25 07:00, wick) → 7438.25 (12/02 10:00) = 455.75; **(ii) DOWN — CANDIDATE**: A 7315.50 (12/03 05:30), B 7433.50 (12/03 10:30, 96% of A, pattern not named), C falling (low so far 7241.25 @ 12/07 07:30, owner point, not a wave end) | One list (retrace of (i)): 0.236 7330.75 (touched by A) / 0.382 7264.25 (touched by C) / 0.5 7210.50 / 0.618 7156.50 / 0.786 7080.00; no C tag within 3.00 pts. **HARD LIMIT 6982.50** (wave 2 never below the wave 1 start). PROPOSED from 15:32Z, owner-approved from 15:46Z (08:46 AZ): **kill** 10m close < 6982.50 (count dead, owner recounts); **confirm** 5 waves up + 10m close > 7319.75. On the cards only; not in the A11 transition engine. |
-| Micro (inside Minute (i)) | ① 7340.50, ② 7223.50, ③ 7428.25, ④ 7380.50, ⑤ **7438.25** @ 12/02 10:00 = Minute (i) end | ① start 6982.50 from 16:04Z (owner 09:04 AZ; 6983.75 before): ① 358.00; ③ 204.75 < ① 358.00, so ⑤ < ③ (⑤ 57.75) holds |
-| Submicro card | = **every C fib of Minute (ii) C** (owner: "keep same ABC levels, put ALL the fib levels for C down"): B 7433.50 − A 122.75 × 0.618 7357.75 / 1.0 7310.75 / 1.272 7277.25 (passed) / **1.618 7235.00 (next)** / 2.0 7188.00 / 2.618 7112.25; all live | waveEnd DEVELOPING until 20:03Z; from then CANDIDATE when the running C low is within 3.00 pts of a C-ladder / (ii) retrace level (section 6b; owner confirms); hard limit 6982.50. Engines 3/4 may read a LONG setup at the C end zone (7235 / 7210): owner OK 08:46 AZ. |
+**Why:** a read must give the same answer later in Replay as it gave live.
+**Source:** old §5 (all bullets); old 6b (steps from bar close, never backdated); old 8d (event shown from bar close; `OWNER_C_LOW_ANCHOR`; wick vs close); old §8 ("no (iv)/(v) wording from 15:32Z"); design §3 P12.
 
-In code: roles `minute.w2.a.low`, `minute.w2.b.high` (optional `correctionType`; `legLowSoFar`), `minor.w1.high`, `minor.w2.low`; stages `W2_DOWN_CANDIDATE` (Minute), `W5_COMPLETE_PARENT_W1_END` (Micro), `PARENT_W2_C_TARGETS` (Submicro), `MINOR_1_2_DEGREE_SHIFT` (Minor).
+---
 
-## 8c. Previous count (Dec 6, 2026 — owner recount, 13:26 / 14:01 AZ; killed 12/06 18:00 AZ, retired from 2026-12-07T15:32Z, history)
+## P13. Pending (not yet rules; each waits for the owner)
 
-On the cards from 2026-12-06T21:01Z; earlier views unchanged. **Owner corrections 15:39 AZ (cards from 22:39Z; Minute History rows 25-27): (0) 6899 @ 11/20 14:00; (ii) 6983.75 @ 11/25 07:00 (= Micro ① start); (iii) = Micro ⑤ 7437.25 @ 12/02 10:00 → (iii) 453.50; (iv) table 0.236 7330.25 (touched) / 0.382 7264.00 / 0.5 7210.50 / 0.618 7157.00 / 0.786 7080.75 (below the C low: count dead); A 121.75; C targets 7311.75 / 7278.75 (C confirms 1.272 × A at the C low) / 7236.50 / 7190.00 (last two not valid); (v) 7535.25 / 7611.50 / 7694.00; bear-case line 6983.75. The numbers in the table below are the 21:01Z values.** Master Sheet: Minute History rows 19-23, Micro History rows 33-38. All CANDIDATE unless stated.
+Listed so nothing is lost. Bots may mention them as "pending", never apply them as rules.
+- **#7 risk-off flag** (= C1 phase 2, P10 item 7): needs its own design and cost OK; pending build.
+- **#12 degree size/time test** before locking a degree (Learner proposal; e.g. a Minute (i) bigger than the Minor 1 it sits in is a flag): pending owner.
+- **"Wave 1 starts at the end of the last finished correction"** — Learner Run 9 wording: "When price bottoms out, start wave 1 at the end of the correction, but only call the low the end of C if the A-B-C passes its rules (a zigzag's C goes beyond A's end; a flat's B is at least 90% of A); if the decline stops at a higher low in 3 waves, that low is wave 2 of the new trend, and wave 1 started at the true low." Pending owner.
+- **"When a count breaks, move labels up a degree / recount at the higher degree first"** (Learner Run 9 wording): pending owner.
 
-| Degree | Count | Key levels |
-|---|---|---|
-| Minor | 1 up in progress from 6899 (= Minute i–v); now inside Minute (iv) | — |
-| Minute | (i) 6899 → 7314.25 (11/23 08:30); (ii) 6982.75 (11/25 07:30); (iii) 6982.75 → **7437** (12/02 06:30; feed 7438.25; owner time 06:30 vs 10:30 **pending**); **(iv) DOWN = regular flat**: A 7315.50 (12/03 05:30), B 7433.50 (12/03 10:30, 97% of A), C 7278.75 (12/04 13:00; feed 7278.25 @ 13:20) = **(iv) end CANDIDATE** (C = 1.27 × A); next **(v) UP** | (iv) one list (retrace of (iii), 454.25): 0.236 7329.75 / 0.382 7263.50 / 0.5 7210.00 / 0.618 7156.25 / 0.786 7080.00 (no C tags within 3.00 pts); ~~hard limit 6982.75~~ (wrong; owner 15:19 AZ). From 22:19Z: hard limit = (i) top 7314.25, already passed by 35.50 (owner-accepted overlap) → **floor / kill = C low 7278.75: a 10m close below = count dead, owner recounts**. 0.382-0.786 are below the C low (count dead). Confirms on a 10m close > 7433.50. 7210 / 6982.75 only as bear-case confirm levels. R2 overlap with the (i) high 7314.25: owner accepted, flagged, not blocking. (v) from 7278.75 (provisional): 7535.25 ((i) × 0.618) / 7611.25 ((i) start → (iii) end × 0.618) / 7694.00 ((i) × 1.0). |
-| Micro (inside Minute iii, red = what happened) | ① 7340.50 (11/27 ~01:50), ② 7223.50 (11/27 08:00), ③ 7428.25 (12/01 13:45), ④ 7380.50 (12/02 00:10, above the ① high), ⑤ 7437 (12/02 06:30) = Minute (iii) end | ③ 204.75 < ① 357.75, ⑤ 56.50 < ③. Micro waves inside (iv) not labelled by the owner. |
-| Submicro card | = the **C TARGETS** of Minute (iv)'s C leg (owner 14:01 AZ): B 7433.50 − A 121.50 × 1.0 7312.00 / 1.272 7279.00 (**HIT**: C low 7278.75) / 1.618 7237.00 / 2.0 7190.50 | From 22:19Z: 1.618 / 2.0 below the floor (not valid); floor / kill 7278.75 = count dead; confirm as Minute (iv). |
+**Source:** Lessons #7, #12; `LEARNING_LOG.md` Run 9 (12/07 08:30 AZ) and Run 10 "Waiting for Brian".
 
-Retired from 21:01Z (kept as history): black Micro ③ 7438.25 / ④ 7318 / ⑤ UP from 7318 (cap 7532.75, end zone 7508.25-7532.75, kill 7315.50); Submicro (1) 7318 → 7432, (2) 7394.25 and the (2) zigzag ABC A 7392.75 / B 7422.50 (kill 7318). In code: anchor roles `minute.w3.high`, `minute.w4.a.low`, `minute.w4.b.high`, `minute.w4.c.low`, `micro.w5.high`; `retiredRoles` ends `submicro.w1.low/high`. The Minute (iv) kill / confirm lines are on the cards, not yet in the A11 transition engine (it watches Micro / Submicro only).
+---
 
-## 8b. Previous count (Dec 3, 2026, 15:44 AZ — owner degree recount; retired from 2026-12-06T21:01Z, history)
-
-Degree ladder (owner): Primary > Intermediate > Minor > Minute > Micro > Submicro. Five waves of one degree make one wave of the next. Chart colours: Primary black (large circled), Intermediate blue (parentheses), Minor cyan (1-5), Minute red (i-v), Micro black (small circled), Submicro lime. Subminute is not in the ladder (owner to confirm). On the cards from 2026-12-03T22:44Z; earlier views unchanged.
-
-| Degree | Count | Key levels |
-|---|---|---|
-| Primary | W4 6899 done, W5 up | unchanged |
-| Intermediate | (1) up from 6899 | unchanged |
-| Minor | 1 up in progress from 6899 (= Minute i–v) | — |
-| Minute | (i) 6899 → 7314.25 (11/23 08:30); (ii) 6982.75 (11/25 07:30); (iii) up | (iii) ends where Micro ⑤ ends |
-| Micro (inside Minute iii) | ① 7340.50 (11/27 ~01:50), ② 7223.50 (11/27 08:00), ③ 7438.25 (12/02 06:30), ④ 7318.00 (12/03 05:15; feed wick 7315.50 @ 05:50; dipped below the ① high 7340.50), ⑤ up | ③ 214.75 < ① 357.75 → ⑤ shorter than ③: cap below 7532.75. Where ⑤ ends (from 7318, Fib engine): ③ × 0.618 7450.75 / ③ × 1.0 7532.75 (= cap) / ① × 0.618 7539.00 (above the cap). Likely end zone: Submicro (3) 1.0 7508.25 up to the cap (as built from (2) 7394.25; re-measured once Submicro (3) starts). Kill: 10m close below 7315.50. |
-| Submicro (inside Micro ⑤) | (1) 7318.00 → 7432.00 (12/03 11:00); **(2) DOWN — zigzag ABC, C in progress** (owner 16:19 AZ, cards from 23:19Z): A 7432.00 → 7392.75 (12:30; feed 10m low 7394.25 @ 12:40), B 7422.50 (14:00; feed 7422.25 @ 14:20) | C = B − A (39.25) × 1.0 7383.25 / 1.272 7372.50 / 1.618 7359.00 / 2.0 7344.00; (2) retracement of (1): 0.382 7388.50 / 0.5 7375.00 / 0.618 7361.50. (2) must hold above 7318.00 (kill: 10m close below 7318.00 → owner recount); early warning: 10m close below 7359.00. (2) complete only when C's inner a-b-c is done and C ≥ ~1.0 × A (owner confirms); then (3) = C low + 114.00 × 0.382 … 2.0, flagged at/above 7532.75. 22:44Z–23:19Z the card showed (3) from (2) 7394.25 (history). |
-
-Retired from 22:44Z (kept as history): the Submicro W1-W5 / DIAGONAL / W5 inner count (its pivots are Micro ①-④), Micro W1 6899 → 7314.25 / W2 6982.75 and Minor W1/W2 (now Minute (i)/(ii)). The 8a inner retrace no longer publishes for Submicro (module kept).
-
-## 8a. W5 inner retrace (owner, Dec 3 2026)
-Inside an active W5, the next inner wave's retracement is published once the inner leg has a point: inner 2 = retracement of inner 1 (0.236 / 0.382 / 0.5 / 0.618 / 0.786, same Fib method and rounding), hard limit = the W5 kill line; inner 4 = retracement of inner 3, hard limit = the inner-1 high (DIAGONAL: the inner-2 low). Owner inner-wave anchors override the engine's AUTO pivot. Levels turn TOUCHED on a closed 10m wick, BROKEN on a closed 10m close through. Statuses: RETRACE_ZONE_ACTIVE (closed bar into 0.382-0.618), COMPLETE_PROPOSED (inner a-b-c done + reversal test met; owner decides). After inner 2: inner-3 targets = inner-2 low + inner-1 length × 1.0 / 1.618 / 2.0 / 2.618. Research only; never buy/sell wording, never Engine 6 permission.
+## Lessons are evidence, not instructions
+The Master Sheet "Lessons Learned" tab stays as evidence (what happened, why). Each row is linked to the principle it changed (see `RULEBOOK_COVERAGE.md`). A new lesson either changes a principle (owner approves the wording) or is a case study. Bots read the principles, never the lesson list.
 
 ## 9. Records
 - Master Google Sheet History tabs are append-only; every owner call gets a row.
-- Repo: `docs/engine22/WAVE_RULES.md` (this rulebook), `OWNER_DECISIONS.md`, `STATE.md`, `WAVE_READ_PLAYBOOK.md`.
+- Repo: `docs/engine22/WAVE_RULES.md` (this rulebook), `COUNT_HISTORY.md` (past counts), `RULEBOOK_COVERAGE.md` (old rule → principle), `OWNER_DECISIONS.md`, `STATE.md`, `WAVE_READ_PLAYBOOK.md`.
 - No secrets, account data or raw market data on GitHub.
+
+## Old section numbers → principles
+| Old | Now |
+|---|---|
+| §1 Authority | §1 (kept) |
+| §2 Core rules | P1 |
+| §3 Every corrective leg subdivides (A18) | P2 (completion threshold also P7) |
+| §4 One Fibonacci method, §4a One list | P3 (W4 floor / accepted overlap also P1) |
+| §5 Data and timing | P12 |
+| §6 Kill rules and transitions | P9 (inner-pattern line P2; alert settings → ENGINE22.md "Alerts") |
+| §6a Rule C1 | P10 |
+| §6b Wave-end CANDIDATE + alert | P6 (mechanics and phone settings → ENGINE22.md "Alerts") |
+| §7 Confluence | P11 |
+| §8, 8b, 8c, 8d counts | `COUNT_HISTORY.md` (rules inside them → P1, P3, P5, P12) |
+| §8a W5 inner retrace | P3 |
+| §9 Records | §9 (kept) |
