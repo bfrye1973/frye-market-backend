@@ -1,12 +1,12 @@
 # Engine 22 Wave Rulebook (Part B)
 
-Source: "Engine 22 — AI Team & Wave Rulebook", Part B, December 2, 2026 (owner: Brian). Rewritten as principles P1–P13 on 2026-12-08 (Count Engine v2 design, PR #682, owner approved 12/08 07:30 AZ "perfect lets go"). Nothing was dropped: `RULEBOOK_COVERAGE.md` maps every old rule and lesson to the principle that now holds it.
+Source: "Engine 22 — AI Team & Wave Rulebook", Part B, December 2, 2026 (owner: Brian). Rewritten as principles P1–P13 on 2026-12-08 (Count Engine v2 design, PR #682, owner approved 12/08 07:30 AZ "perfect lets go"). P14 (A-B-C before wave 1) added 12/08 15:03 AZ (owner: "lock this rule in"). Nothing was dropped: `RULEBOOK_COVERAGE.md` maps every old rule and lesson to the principle that now holds it.
 **Every bot reads this first. Every new owner rule is added here first, then to the code.**
 Research only: Engine 22 never says buy or sell and never gives Engine 6 permission. Nothing goes live without Brian.
 
 **The live count is not in this file.** The live count comes from `services/core/data/engine22/owner-anchors.json` / wave-read-inputs (`ownerAnchors`, `fibLevels`), never from this file. Past counts (old sections 8, 8b, 8c, 8d) are kept word for word in `docs/engine22/COUNT_HISTORY.md`. Alert settings (env vars, test alert, Pushover switches, wave-end alert mechanics) are in `docs/engines/ENGINE22.md` → "Alerts".
 
-**How to use it:** principles apply to every degree, every wave, up or down. Cite them by ID (P1–P13) in reads, proposals, code comments and lessons. Each principle has the rule, a short "Why", and a "Source" (old section, lesson number or owner decision date). Old section numbers still used in older code comments map as in the table at the end.
+**How to use it:** principles apply to every degree, every wave, up or down. Cite them by ID (P1–P14) in reads, proposals, code comments and lessons. P13 (pending) stays the last section; P14 sits before it. Each principle has the rule, a short "Why", and a "Source" (old section, lesson number or owner decision date). Old section numbers still used in older code comments map as in the table at the end.
 
 ## 1. Authority
 
@@ -125,7 +125,7 @@ Hard limit 7318.00.
 
 For a wave end **E** at degree **D**:
 
-1. **First move away** = wave 1 (or A) of the **child degree** that starts at E. Its end is known when (a) the owner marks it, or (b) a confirmed swing on **closed 10m bars** (V3 swing / reversal test on 10m, not the 5m scanner pivots) has pulled back at least **0.236 of that move** (default; owner may change; the Learner calibrates). Until then the levels are `PROVISIONAL` and move with the running extreme.
+1. **First move away** = wave 1 (or A) of the **child degree** that starts at E. Its end is known when (a) the owner marks it, or (b) a confirmed swing on **closed 10m bars** (V3 swing / reversal test on 10m, not the 5m scanner pivots) has pulled back at least **0.236 of that move** (default; owner may change; the Learner calibrates). Until then the levels are `PROVISIONAL` and move with the running extreme. **After a low, check P14 first:** the first move away from a correction low is P14's B bounce, never wave 1. P5 levels for E = A use that B bounce as the first move; P5 levels for wave 1 are measured from C (P14 h).
 2. **Levels** (mirrored for tops):
    - **must hold** = E's extreme;
    - **best confirmation zone** = 0.5–0.618 retrace of the first move;
@@ -149,7 +149,7 @@ For a wave end **E** at degree **D**:
 7. **Which card owns them:** the parent degree's card (the wave that ended) publishes the completion levels; the child card shows the same object by reference, so the numbers exist once.
 8. **Every read reports completion levels for every live degree** (with status), from the card when published; if not published, say so.
 
-*Test fixture (12/08):* E = Minute (ii) end 7209.50; first move = Submicro 1 to 7273.25 → must hold 7209.50, best zone 7241.50–7233.75, deepest 7223.25, break 7273.25. This reproduces the 12/08 cards (COUNT_HISTORY, 12/08 entry) exactly.
+*Test fixture (12/08):* E = Minute (ii) end 7209.50; first move = Submicro 1 to 7273.25 → must hold 7209.50, best zone 7241.50–7233.75, deepest 7223.25, break 7273.25. This reproduces the 12/08 cards (COUNT_HISTORY, 12/08 entry) exactly. Under P14 (owner 12/08 15:03 AZ) this first move is the **B bounce** of an A-B-C, not wave 1: the numbers stay valid as a test fixture, the label does not. After a low, the first move away is checked against P14 before it is called wave 1.
 
 **Why:** after a wave ends, the first pullback decides whether the end was real; one standard set of levels lets every degree be judged the same way.
 **Source:** owner 12/08 07:30 AZ decision 2 (design §5.3); owner 12/08 07:58 AZ (a broken must hold stops new trades until the count is fixed; replaces decision 4); old 8d (wick-vs-close rule for 7209.50, Sentinel #681; nesting "Submicro 1 broken → (ii) C not done"; Minute kill line and C1 unchanged); Lesson #14 (C low must hold; a 10m close below = C not done); Sentinel #684 (one must-hold definition).
@@ -279,15 +279,60 @@ When a wave Fib level sits within **3.00 points** of an active **Engine 26** zon
 
 ---
 
+## P14. After a low, label A-B-C before wave 1 (for tops, mirror it)
+
+**(a) Rule:** After any correction or crash low, the first low is **A**, the first bounce high is **B** and the retest low is **C**. **Wave 1 of the new trend starts at C, never at A.** The bigger-degree wave (the correction that just ended) ends at the first low A (owner 12/08: Primary ④ at 6898/6899 in Nov; Minute (ii) at 7209.50 in Dec).
+- **Applies at every degree.** Default: the first bounce after a low is B. If the bounce is a clean 5 waves (P8.1) or price closes above B with no retest, the owner decides; the bot shows "P14 unclear – owner".
+- The A-B-C is labelled **one degree below** the wave that ended (Dec: Subminute under Minute); its place in the parent count is the owner's.
+
+**(b) Why:** the first bounce is a fast 3-wave move that gives back most of itself; counting it as wave 1 puts the count one wave early and every level in the wrong place.
+
+**(c) Real-time tells:**
+1. **MAIN TELL:** the first bounce off the low is a sharp 3-wave move (often a spike that reverses near the cash open).
+2. A retest follows and makes a **HIGHER low** (C above A).
+3. C is about **0.65–1.05 × A** (3 cases with a known (0)); the retest is **0.55–0.95 of the bounce** (deeper than 0.786 in 3 of 4 cases).
+4. C lands on a level: A's low, a zone edge, a trendline or a fib level.
+
+B can be 74%–130% of A: B % and depth tell the **TYPE** (zigzag / running / regular / expanded flat), not whether this rule applies. Type by B % of A (P1.4): under about 90% = zigzag; about 90–105% = regular flat; past the A start = running flat, or expanded flat when B is about 123.6–138.2%. In P14, C always stays above A's end, so 'expanded' is judged by B % only. The table's type column is the owner's label.
+
+**(d) How to label:** A = end of the last leg down (from the owner's (0)); B = first bounce high; C = retest low; wave 1 starts at C. **Must hold for wave 1 = C** (once C is fixed; the parent end at A keeps its own must hold, see Two lines).
+- **Prices vs legs:** A, B and C name **prices** (wick extremes, P12). The **legs** are: leg A = (0) → A, leg B = A → B, leg C = B → C. "B % of A" = leg B / leg A; "C × A" = leg C / leg A; "depth" = leg C / leg B.
+- **Two lines:**
+  1. **Parent end at A:** must hold = A low (P5). A 10m close below A = pattern dead, larger correction not done, owner recounts (P5.5, C1).
+  2. **Until (e), C is a running low:** a new low above A moves C (C extending, not broken). After the owner marks C, or after (e), must hold for wave 1 = C (P5 levels in (h)). Whether a 10m close between A and C stops new trades before (e) is part of the pending C1 item (P13).
+- An owner invalidation override (P9) replaces the A line as data. For Dec 2026 the live line stays **7190.00** (owner 08:41 AZ) until the owner decides.
+
+**(e) What confirms it:** 5 waves up from C + a 10m close above B; owner confirms. (e) is separate from any card confirm line of the parent wave (e.g. Dec: the Minute (ii) confirm, 5 up + 10m close above 7319.75, stays on its card as before).
+
+**(f) What not to do:** don't label A as wave 1; don't call the bounce wave 1 or wave 3; don't project wave-3 targets from the bounce; don't treat the trend as started before (e).
+
+**(g) Risk note:** the first bounce is the most tempting move and the least reliable; in 3 of 4 cases C took back 80–95% of it before the real trend started.
+
+**(h) Status and links:** A, B, C are **CANDIDATE**; C becomes **CONFIRMED** only through (e). P14's C is not a P6/P7 correction end; its candidate and confirm rules are (c) and (e) only. Completion levels (P5) for C: must hold C; best zone 0.5–0.618 of the first move from C; deepest 0.786; break = end of that first move; A shown as the line where the pattern dies. Rule C1 (P10): whether the "1-2 or B-C" period (from B until (e)) counts as count-uncertain = **PENDING** owner decision (see P13).
+
+**(i) Cases:**
+
+| Case | Data | A: (0) → low | B, % of A | C (× A) | C above A's low | depth if counted 1-2 | type (owner label) | crossed B after C |
+|---|---|---|---|---|---|---|---|---|
+| Apr 2025 | 4h image, back-adjusted | 5494.75 → 4832.00 | 5324.25, 74% | 4868.50 (0.69) | 36.50 | 0.93 | A-B-C, not a flat (B 74%: zigzag-type) | ~same day |
+| Spring 2026 | 4h image, back-adjusted | 6612.00 → 6347.75 | 6654.00, ~116% | 6483.25 (0.65) | 135.50 | 0.56 | running flat | ~3 trading days |
+| Nov 2026 | 10m bars (C on 1h) | 7216.75 → 6898.00 | 7313.25, 130% | 6982.50 (1.04) | 84.50 | 0.80 | expanded flat (B 130%) | ~1.5 days |
+| Dec 2026 | 10m bars, gaps | Minute (ii) low 7209.50 (12/07 12:50 AZ); owner's Subminute A 7212.25 (12/07 17:00 AZ) | 7273.25 (12/08 02:00 AZ) | 7212.75 (12/08 09:00 AZ) | 3.25 (vs 7209.50) / 0.50 (vs 7212.25) | 0.95 (from 7209.50); 0.99 from 7212.25 | flat (owner 12/08 15:03 AZ chart) | not yet: needs a 10m close above B 7273.25 (highest since C: 7272.25) |
+
+**Source:** owner 12/08 13:33, 13:37, 13:41, 13:46, 15:03 AZ (charts; 15:03 "make sure we never miss this again. lock this rule in"); Engine 22 wave analyst case study; replaces P13 pending item "wave 1 starts at the end of the last finished correction / move labels up a degree first" (now covered by P14 + P8).
+
+---
+
 ## P13. Pending (not yet rules; each waits for the owner)
 
 Listed so nothing is lost. Bots may mention them as "pending", never apply them as rules.
 - **#7 risk-off flag** (= C1 phase 2, P10 item 7): needs its own design and cost OK; pending build.
 - **#12 degree size/time test** before locking a degree (Learner proposal; e.g. a Minute (i) bigger than the Minor 1 it sits in is a flag): pending owner.
-- **"Wave 1 starts at the end of the last finished correction"** — Learner Run 9 wording: "When price bottoms out, start wave 1 at the end of the correction, but only call the low the end of C if the A-B-C passes its rules (a zigzag's C goes beyond A's end; a flat's B is at least 90% of A); if the decline stops at a higher low in 3 waves, that low is wave 2 of the new trend, and wave 1 started at the true low." Pending owner.
-- **"When a count breaks, move labels up a degree / recount at the higher degree first"** (Learner Run 9 wording): pending owner.
+- **Rule C1 during the "1-2 or B-C" period** (P14 h): from the B high until P14 (e) confirms, does the count count as uncertain (no new trades, P10)? Pending owner.
+- **Which line kills the Dec 2026 A-B-C:** A 7209.50 (Minute (ii) low), owner's Subminute A 7212.25, or owner override 7190.00 (P9) — pending owner. (Live line stays 7190.00 until then, P14 d.)
+- Resolved (no longer pending): Learner Run 9 "wave 1 starts at the end of the last finished correction" and "move labels up a degree / recount at the higher degree first" are now P14 (+ P8) (owner 12/08 15:03 AZ); the Run 9 idea "a higher low in 3 waves = wave 2, wave 1 started at the true low" is replaced: that higher low is C, and wave 1 starts at C.
 
-**Source:** Lessons #7, #12; `LEARNING_LOG.md` Run 9 (12/07 08:30 AZ) and Run 10 "Waiting for Brian"; child-kill / C1 question: HANDOFF_LOG 12/08 (Wave Reader, #681) and Sentinel #684.
+**Source:** Lessons #7, #12; P14 (h) (C1 during B → confirm); P14 (d) / Sentinel #699 (Dec kill line); `LEARNING_LOG.md` Run 9 (12/07 08:30 AZ) and Run 10 "Waiting for Brian"; child-kill / C1 question: HANDOFF_LOG 12/08 (Wave Reader, #681) and Sentinel #684.
 
 ---
 
@@ -314,3 +359,4 @@ The Master Sheet "Lessons Learned" tab stays as evidence (what happened, why). E
 | §8, 8b, 8c, 8d counts | `COUNT_HISTORY.md` (rules inside them → P1, P3, P5, P12) |
 | §8a W5 inner retrace | P3 |
 | §9 Records | §9 (kept) |
+| P13 Run 9 items (wave 1 start / up a degree) | P14 (+ P8) |

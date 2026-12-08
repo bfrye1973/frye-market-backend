@@ -1,6 +1,6 @@
 # Engine 22: Elliott Wave authority (seven degrees)
 
-**Rulebook first:** `docs/engine22/WAVE_RULES.md` (Part B: authority + principles P1–P13: core rules and degrees, every corrective leg subdivides, Fib method, lifecycle, completion levels, wave-end states, confirming, higher degree leads, kill rules, Rule C1, confluence, data/timing, pending). The live count is in `owner-anchors.json` / wave-read-inputs; past counts in `docs/engine22/COUNT_HISTORY.md`. Every new owner rule goes there first, then into the code.
+**Rulebook first:** `docs/engine22/WAVE_RULES.md` (Part B: authority + principles P1–P14: core rules and degrees, every corrective leg subdivides, Fib method, lifecycle, completion levels, wave-end states, confirming, higher degree leads, kill rules, Rule C1, confluence, data/timing, A-B-C before wave 1 (P14), pending). The live count is in `owner-anchors.json` / wave-read-inputs; past counts in `docs/engine22/COUNT_HISTORY.md`. Every new owner rule goes there first, then into the code.
 
 **Purpose:** owner-selected Elliott Wave counts across Primary, Intermediate, Minor, Minute, Subminute, Micro and Submicro. Shown on the Strategies cards. Research only: Engine 22 never creates trade permission (Engine 6 authority unchanged).
 
