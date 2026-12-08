@@ -211,13 +211,13 @@ function core(args) {
   const e22Read = readEngine22Step({ args, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, bars10m, config, r5, r6 });
   const card = e22Read.card;
 
-  let location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: prior?.visit ?? null, config });
+  let location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: prior?.visit ?? null, config, readBandMode: true });
   const g = location.zone;
   const v = trackVisit({ prior: prior?.visit, location, bars1m, bars10m, now, config });
   // A visit that started this cycle after a session gap may have a different buffer side than the one location
   // carried from the ended visit: read location again with the new visit's side (Engine 6 gate reads it).
   if (v.state?.active && location.zone && location.approachSide !== v.state.active.bufferSide) {
-    location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: v.state, config });
+    location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: v.state, config, readBandMode: true });
   }
   const zs = updateZoneState({ prior: prior?.zoneState, zone: g, bars5m, bars10m, now, config });
   const engine22 = e22Read.engine22;
@@ -279,6 +279,9 @@ function core(args) {
     const missing = [!engine22.available && "Engine 22 unavailable", !engine18.available && "Engine 18 unavailable"].filter(Boolean);
     if (missing.length) reason += ` [price only: ${missing.join(", ")}]`;
   }
+  // Engine 26 midline zones ON: a hand-off at the halfway line started this visit (context only, never evidence).
+  const handoff = location.readBand ? v.view.handoffFrom ?? null : null;
+  if (handoff) reason += ` [handed off from the zone at midline ${handoff.midline ?? "?"} (context only)]`;
   const warnings = [...(price === null ? ["NO_AS_OF_PRICE"] : []), ...(asOf.mismatch ? ["PRICE_FEED_MISMATCH"] : [])];
   // Not a v7 warning (scoring/health unchanged), but the Engine 6 v7 live gate blocks on it (Sentinel #546).
   const priceNotes = asOf.unchecked ? ["PRICE_FEED_UNCHECKED"] : [];
@@ -321,9 +324,14 @@ function core(args) {
     location: { source: location.source, alarm: location.alarm, alarmSource: location.alarmSource, relation: location.relation, position: location.position, priceInZoneOrBand: location.priceInZoneOrBand,
       approachSide: location.approachSide, approachSideSource: location.approachSideSource,
       price, priceSource: asOf.source, priceFeedCheck: asOf.mismatch ? "MISMATCH" : asOf.feedCheck ?? null, priceFeedMismatch: asOf.mismatch ?? null, zoneId: location.zoneId, candidateId: location.candidateId,
-      zone: g ? { low: g.low, high: g.high, midline: g.midline, band: g.band } : null, engine26Authorized: location.engine26Authorized, engine26WatchSide: location.engine26WatchSide },
+      zone: g ? { low: g.low, high: g.high, midline: g.midline, band: g.band } : null, engine26Authorized: location.engine26Authorized, engine26WatchSide: location.engine26WatchSide,
+      // Engine 26 midline zones ON only: reading area / trading zone, Engine 26 state + visit id (absent when OFF).
+      ...(location.readBand ? { readBand: { ...location.readBand, held: v.view.readBandHeld === true } } : {}) },
+    // Engine 26 midline zones OFF: what the in-zone / band check WOULD say with the midline view. Record only.
+    ...(location.readBandShadow ? { readBandShadow: location.readBandShadow } : {}),
     visit: { active: v.view.active, visitId: v.view.visitId, number: v.view.number, startedAt: v.view.startedAtMs ? new Date(v.view.startedAtMs).toISOString() : null,
-      approachSide: v.view.approachSide, bufferSide: v.view.bufferSide, barsInVisit: v.view.barsInVisit, lastExit: v.view.lastExit },
+      approachSide: v.view.approachSide, bufferSide: v.view.bufferSide, barsInVisit: v.view.barsInVisit, lastExit: v.view.lastExit,
+      ...(v.view.readBandMode ? { source: "ENGINE26_MIDLINE_ZONES", engine26VisitId: v.view.engine26VisitId, held: v.view.readBandHeld === true, handoffFrom: v.view.handoffFrom ?? null } : {}) },
     zone: zs.view ? { bias: zs.view.bias, lastBiasFlip: zs.view.lastBiasFlip, lastSweep: zs.view.lastSweep, defense: zs.view.defense, memory: memorySummary(zs.view) } : null,
     warnings,
     priceNotes,

@@ -1,7 +1,8 @@
 // Engine 3 v7 — SOURCE READER for Engine 18 (legacy level-record interface, moved unchanged from location.js).
 // Only v7/context.js calls it; location.js re-exports it.
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
-import { inZoneOrApproachBand } from "./zoneBuffer.js";
+// Same §8 function when Engine 26 midline zones are off; Engine 26's reading area when on (readBand.js).
+import { inReadingArea as inZoneOrApproachBand } from "./readBand.js";
 
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 

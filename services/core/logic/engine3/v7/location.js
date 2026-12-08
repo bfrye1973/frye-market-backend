@@ -1,7 +1,7 @@
 // Engine 3 v7 — Part 1: LOCATION (spec §2.1, rule 1). Pure, never throws.
 //
 // Reads the Engine 26 location alarm: is price in the owner zone or within the
-// near-zone buffer, max(15% of width, 2.0 pts) (zoneBuffer.js), on the APPROACH
+// near-zone buffer, max(20% of width, 2.0 pts) (zoneBuffer.js), on the APPROACH
 // side only (owner §8)? The far side stays at the real zone line; price beyond it
 // is outside the zone. A wick of the last COMPLETED 10m bar counts (never the
 // forming bar). Engine 3 never picks its own zone.
@@ -20,6 +20,7 @@
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 import { zoneBufferPoints, inZoneOrApproachBand, rangeTouchesApproachBand, approachSideFromCloses, normalizeApproachSide } from "./zoneBuffer.js";
+import { engine26MidlineGeometry, rawStateOf, midlineModeOn, alarmFromRawState, inReadingArea, tradeZoneGeometry, engine26VisitOf, readBandRecord, readBandShadowOf } from "./readBand.js";
 
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const round = (x) => (x === null ? null : Math.round(x * 1e6) / 1e6);
@@ -35,7 +36,7 @@ export function zoneGeometry(raw, config = ENGINE3_V7_CONFIG) {
   return {
     zoneId: raw.zoneId ?? raw.id ?? null,
     low, high, midline, width: round(width),
-    // Owner §8: max(15% of width, 2.0 pts); applied on the APPROACH side only (inZoneOrApproachBand).
+    // Owner §8: max(20% of width, 2.0 pts); applied on the APPROACH side only (inZoneOrApproachBand).
     band: round(zoneBufferPoints(width, config.location.bandPctOfWidth, config.location.bandMinPoints)),
     midlineHalfBand: round(width * config.location.midlineBandPctOfWidth),
     key: `${low}|${high}`,
@@ -120,6 +121,8 @@ export function readLocation({
   approachSide = null,
   priorVisit = null,
   config = ENGINE3_V7_CONFIG,
+  // Engine 26 midline zones (#666): opt-in for Engine 3 v7 only (runEngine3V7 passes it; Engine 4 v8 does not yet).
+  readBandMode = false,
 } = {}) {
   const c = engine26LocationCandidate && typeof engine26LocationCandidate === "object" ? engine26LocationCandidate : null;
   const h = engine26ReactionHandoff && typeof engine26ReactionHandoff === "object" ? engine26ReactionHandoff : null;
@@ -140,6 +143,20 @@ export function readLocation({
   const approach = resolveApproachSide({ g, priorVisit, approachSide, bars10m: tenMin, now, config });
   if (!v2 && g) { source = "ADAPTER_CANDIDATE"; alarmInfo = computeAlarm(g, num(price), last, approach.side, config); }
 
+  // Engine 26 midline zones ON (owner Dec 6-7): the reading area (midline ± 30) replaces the §8 buffer; Engine 26's
+  // raw state drives the alarm (HELD_LAST_10M_BAR_IN_READ_BAND keeps the visit alive: NEAR_ZONE). g keeps the DRAWN
+  // edges (stop / targets / room / price-action evidence); the Engine 26 bands ride on it as g.readBandMode.
+  const midlineOn = Boolean(readBandMode && config.location.followEngine26ReadBand && v2 && midlineModeOn(la) && g);
+  const geo26 = midlineOn ? engine26MidlineGeometry(la.atZone) : null;
+  let rbState = null, e26Visit = null, positionG = g;
+  if (geo26) {
+    g = { ...g, readBandMode: geo26 };
+    rbState = rawStateOf(la.atZone);
+    alarmInfo = { alarm: alarmFromRawState(rbState), source: rbState, relation: relationOf(price, g) };
+    e26Visit = engine26VisitOf(c, g.zoneId ?? la.atZone?.zoneId);
+    if (config.location.tradeZoneForMidlineBandAndRule16) positionG = tradeZoneGeometry(g, config.location.midlineBandPctOfWidth) ?? g;
+  }
+
   const authorized = Boolean(c && h && (c.active === true || h.candidateActive === true) &&
     h.authorizeEngine3Evaluation === true && h.terminalLifecycle !== true);
   const nearest = (z) => (z && num(z.low) !== null && num(z.high) !== null ? { low: num(z.low), high: num(z.high), zoneId: z.zoneId ?? null } : null);
@@ -155,14 +172,21 @@ export function readLocation({
     price: num(price),
     // null = no price (unknown), never "outside".
     // Owner §8: zone or the buffer on the APPROACH side only (the Engine 6 v7 live gate reads this).
-    priceInZoneOrBand: num(price) === null || !g ? null : inZoneOrApproachBand(price, g, approach.side),
+    // Midline zones ON: Engine 26's reading area (midline ± 30, capped), both sides.
+    priceInZoneOrBand: num(price) === null || !g ? null : geo26 ? inReadingArea(price, g, approach.side) : inZoneOrApproachBand(price, g, approach.side),
     approachSide: g ? approach.side : null,
     approachSideSource: approach.source,
-    position: positionInZone(price, g),
+    position: positionInZone(price, positionG),
     engine26Authorized: authorized,
     engine26WatchSide: watchSideOf(c, h),
     nearestAbove: v2 ? nearest(la.nearestAbove) : null,
     nearestBelow: v2 ? nearest(la.nearestBelow) : null,
+    // Midline zones ON only (absent when OFF, so the OFF output is unchanged).
+    ...(geo26 ? { readBand: readBandRecord({ g, state: rbState, price, e26Visit, approachSide: approach.side, config }) } : {}),
+    // Midline zones OFF: the same check on Engine 26's midline shadow, record only (opt-in callers only).
+    ...(readBandMode && v2 && !midlineModeOn(la) && la.midlineShadow
+      ? { readBandShadow: readBandShadowOf({ la, zoneId: g?.zoneId ?? null, price: num(price), g, approachSide: approach.side, config,
+        priceInZoneOrBand: num(price) === null || !g ? null : inZoneOrApproachBand(price, g, approach.side) }) } : {}),
   };
 }
 

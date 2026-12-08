@@ -28,7 +28,8 @@
 // Each fact has one id (family|direction|tf|bar close) in one ledger.
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
-import { inZoneOrApproachBand } from "./zoneBuffer.js";
+// Same §8 function when Engine 26 midline zones are off; Engine 26's reading area when on (readBand.js).
+import { inReadingArea as inZoneOrApproachBand } from "./readBand.js";
 import { readStructure, readLadder } from "./structure.js";
 import { waveEndUsableForGrade } from "./decision.js";
 import { episodeBars, heldBreakLong, midlineOwnerLong, sweepMidlineHoldLong, fibReclaimLong, flipBar, flipG } from "./midlineR4.js";

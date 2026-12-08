@@ -35,12 +35,22 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   }),
 
   location: Object.freeze({
-    // rule 1, owner §8 near-zone buffer = max(15% of width, 2.0 pts), approach side only (Dec 2 22:05 AZ)
-    bandPctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,   // 0.15
+    // rule 1, owner §8 near-zone buffer = max(20% of width, 2.0 pts), approach side only (2 pts Dec 2 22:05 AZ; 20% Dec 8 08:47 AZ)
+    bandPctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH,   // 0.20 (zoneBuffer.js, the one value)
     bandMinPoints: ZONE_BUFFER_MIN_POINTS,      // 2.0
     wicksCount10m: true,           // rule 1, last completed 10m bar wick counts
     approachLookback10mBars: 200,  // approach side (B1 rule): completed 10m closes read back, at most
     midlineBandPctOfWidth: 0.15,   // midline band = midline ± 15% of width
+    // Engine 26 midline zones (owner Dec 6-7 2026, #666): only when Engine 26 publishes midlineZones: true.
+    // Reading area (midline ± 30) replaces the §8 buffer + far-side rule; the visit follows Engine 26 (its id, its
+    // end rule: a completed 10m bar fully outside). Stop / targets / room stay on the DRAWN zone (owner-locked §12).
+    followEngine26ReadBand: true,             // read Engine 26's readBand / tradeZone when its switch is on
+    tradeZoneForMidlineBandAndRule16: true,   // midline band label + rule 16 far edge on the trading zone (midline ± 20)
+    readBandHeldBlocksEntry: true,            // HELD_LAST_10M_BAR_IN_READ_BAND: call kept, no new entry (Lead, Dec 7)
+    readBandWatchOnlyNoEntry: true,           // reading area outside the trading zone: watch only, entry needs ± 20 (owner + Lead, Dec 7)
+    // Owner Dec 8 08:47 AZ: entries also inside the approach-side buffer just outside the trading zone. Its size is the
+    // §8 buffer above (bandPctOfWidth 20% / bandMinPoints 2 of the DRAWN width): no second number. Never past the reading area.
+    readBandEntryApproachBuffer: true,
   }),
 
   // The v5 price-action ladder (structure.js), v5 starting values (ENGINE3.md §3, Engine 3D #446 7360078103):
@@ -332,6 +342,11 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "location.wicksCount10m": "OWNER_LOCKED",
   "location.approachLookback10mBars": "PRE_REGISTERED",
   "location.midlineBandPctOfWidth": "PRE_REGISTERED",
+  "location.followEngine26ReadBand": "OWNER_LOCKED",
+  "location.tradeZoneForMidlineBandAndRule16": "PRE_REGISTERED",
+  "location.readBandHeldBlocksEntry": "PRE_REGISTERED",
+  "location.readBandWatchOnlyNoEntry": "OWNER_LOCKED",
+  "location.readBandEntryApproachBuffer": "OWNER_LOCKED",
   "structure.momentumWindow5mBars": "PRE_REGISTERED",
   "structure.contactWindow5mBars": "PRE_REGISTERED",
   "structure.earlyWindow1mBars": "PRE_REGISTERED",

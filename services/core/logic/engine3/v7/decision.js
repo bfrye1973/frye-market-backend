@@ -33,7 +33,9 @@
 //   Dashboard only; never a call.
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
-import { inZoneOrApproachBand } from "./zoneBuffer.js";
+import { zoneBufferText } from "./zoneBuffer.js";
+// Same §8 function when Engine 26 midline zones are off; Engine 26's reading area when on.
+import { inReadingArea as inZoneOrApproachBand } from "./readBand.js";
 import { memoryLine } from "./zoneState.js";
 import { readStructure } from "./structure.js";
 
@@ -231,7 +233,7 @@ export function decide({
   }
   if (!visit?.active) {
     return finish(freshState(null), { direction: "WAIT", part: "Location", why: location?.alarm === "NONE" || !location?.alarm
-      ? `no Engine 26 alarm${g ? ` (price ${location?.price ?? "?"} outside zone ${g.low}-${g.high} and its near-zone buffer (15%, min 2 pts))` : " (no zone)"}`
+      ? `no Engine 26 alarm${g ? ` (price ${location?.price ?? "?"} outside zone ${g.low}-${g.high} and its near-zone buffer (${zoneBufferText(config.location.bandPctOfWidth, config.location.bandMinPoints)}))` : " (no zone)"}`
       : "no active visit", codes: ["NO_ACTIVE_VISIT"] });
   }
   let s = prior?.schema === SCHEMA && prior.visitId === visit.visitId ? structuredClone(prior) : freshState(visit.visitId);
@@ -255,10 +257,14 @@ export function decide({
   // than the exit. Zone memory is kept (it lives in Part 3).
   // R2: a poke past the band not yet confirmed by completed 1m closes: no call is published outside the zone +
   // band (rule 2), but the visit and its state are kept (nothing cleared, no cycle counted).
-  if (location?.priceInZoneOrBand === false && visit.outsideUnconfirmed) {
-    return finish(s, { direction: "WAIT", part: "Location", heldView: s.held ?? null, why: `price just outside the zone and its near-zone buffer (15%, min 2 pts) (not confirmed by completed 1m closes yet), no call (rule 2)${s.held ? `; the ${s.held} call is kept` : ""}`, codes: [...codes, "OUTSIDE_BAND_UNCONFIRMED"] }, ctx);
+  // Engine 26 midline zones ON: Engine 26 owns the visit (it ends only after a completed 10m bar fully outside the
+  // reading area). Outside the reading area while the visit lives (HELD_LAST_10M_BAR_IN_READ_BAND): the call and
+  // memory are kept and decided as usual; entry checks give no new entry (HELD_OUTSIDE_READ_BAND_NO_ENTRY).
+  if (visit.readBandMode && location?.priceInZoneOrBand === false) codes.push(visit.readBandHeld ? "READ_BAND_HELD_CALL_KEPT" : "OUTSIDE_READ_BAND_ENGINE26_VISIT_KEPT");
+  if (!visit.readBandMode && location?.priceInZoneOrBand === false && visit.outsideUnconfirmed) {
+    return finish(s, { direction: "WAIT", part: "Location", heldView: s.held ?? null, why: `price just outside the zone and its near-zone buffer (${zoneBufferText(config.location.bandPctOfWidth, config.location.bandMinPoints)}) (not confirmed by completed 1m closes yet), no call (rule 2)${s.held ? `; the ${s.held} call is kept` : ""}`, codes: [...codes, "OUTSIDE_BAND_UNCONFIRMED"] }, ctx);
   }
-  if (location?.priceInZoneOrBand === false) {
+  if (!visit.readBandMode && location?.priceInZoneOrBand === false) {
     const was = s.held;
     if (was) {
       Object.assign(s, { held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false, heldCycles: 0,
@@ -269,7 +275,7 @@ export function decide({
     s.pending = null; s.exitAtMs = now; s.reentryAtMs = null;
     if (newBar) s.lastBarCloseMs = latest;
     return finish(s, { direction: "WAIT", part: "Location", heldView: s.lastHeldView ?? null,
-      why: `price outside the zone and its near-zone buffer (15%, min 2 pts) now, no call (rule 2)${s.lastHeldView ? `; the ${s.lastHeldView} call is cleared, re-entry needs fresh evidence` : ""}`, codes }, ctx);
+      why: `price outside the zone and its near-zone buffer (${zoneBufferText(config.location.bandPctOfWidth, config.location.bandMinPoints)}) now, no call (rule 2)${s.lastHeldView ? `; the ${s.lastHeldView} call is cleared, re-entry needs fresh evidence` : ""}`, codes }, ctx);
   }
   if (Number.isFinite(s.exitAtMs) && !Number.isFinite(s.reentryAtMs)) { s.reentryAtMs = Math.floor(now / 60000) * 60000; codes.push("BACK_IN_BAND_SAME_VISIT"); }
   if (Number.isFinite(s.reentryAtMs) && !s.held) {

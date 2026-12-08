@@ -157,21 +157,21 @@ test("R6 buy-floor confluence: Submicro 0.786 7,342.5 + midline 7,344.75 + Engin
   assert.ok(!r5.levels.some((x) => x.kind));
 });
 
-test("R6 only DEFENDED / held Engine 18 levels count as an agreeing source (Sentinel repro: Submicro 7,333 + POC 7,333 = no cluster); shown, not counted", () => {
+test("R6 only DEFENDED / held Engine 18 levels count as an agreeing source (Sentinel repro: Submicro 7,333 + POC 7,333 = no cluster; moved to 7,335 so the zone low 7,325.25 stays outside the 20% cluster width 7.8); shown, not counted", () => {
   const card = readSubmicroCard({ engine22WaveStrategy: X.submicroCard(), now: NOW, r6: true });
-  const c7333 = { ...card, levels: [{ ratio: 0.9, price: 7333, touched: false }] };
+  const c7335 = { ...card, levels: [{ ratio: 0.9, price: 7335, touched: false }] };
   const izWith = (levels) => readEngine18InZone({ engine18ZoneRead: Y.engine18ZoneRead(NOW, { levels }), g: G, now: NOW, barContract: "ESZ6" });
-  const conf = (levels) => buildConfluence({ card: c7333, g: G, liquidity: { read: false }, inZone: izWith(levels), price: 7333, bars10m: TOP_FAILED(), now: NOW });
-  const poc = conf([{ price: 7333, kind: "POC", label: "POC 7333" }]);
-  const k = poc.clusters.find((x) => x.members.some((m) => m.price === 7333));
+  const conf = (levels) => buildConfluence({ card: c7335, g: G, liquidity: { read: false }, inZone: izWith(levels), price: 7335, bars10m: TOP_FAILED(), now: NOW });
+  const poc = conf([{ price: 7335, kind: "POC", label: "POC 7335" }]);
+  const k = poc.clusters.find((x) => x.members.some((m) => m.price === 7335));
   assert.deepEqual(k.sources, ["ENGINE22_SUBMICRO"]); assert.equal(k.qualifies, false);
-  assert.ok(k.members.some((m) => /POC 7333 \(Engine 18, shown, not counted\)/.test(m.label)));
+  assert.ok(k.members.some((m) => /POC 7335 \(Engine 18, shown, not counted\)/.test(m.label)));
   for (const st of ["UNDEFENDED", "ACCUMULATION"]) {
-    const x = conf([{ price: 7333, kind: "BUY_FLOOR", state: st, heldCount: 4, label: "floor 7333" }]).clusters.find((c) => c.members.some((m) => m.price === 7333));
+    const x = conf([{ price: 7335, kind: "BUY_FLOOR", state: st, heldCount: 4, label: "floor 7335" }]).clusters.find((c) => c.members.some((m) => m.price === 7335));
     assert.equal(x.qualifies, false, st);
   }
-  for (const lv of [{ price: 7333, kind: "BUY_FLOOR", state: "DEFENDED", label: "floor 7333" }, { price: 7333, kind: "BUY_FLOOR", heldCount: 3, label: "floor 7333 held 3x" }]) {
-    const x = conf([lv]).clusters.find((c) => c.members.some((m) => m.price === 7333));
+  for (const lv of [{ price: 7335, kind: "BUY_FLOOR", state: "DEFENDED", label: "floor 7335" }, { price: 7335, kind: "BUY_FLOOR", heldCount: 3, label: "floor 7335 held 3x" }]) {
+    const x = conf([lv]).clusters.find((c) => c.members.some((m) => m.price === 7335));
     assert.deepEqual(x.sources, ["ENGINE22_SUBMICRO", "ENGINE18_LIQUIDITY"]); assert.equal(x.qualifies, true, JSON.stringify(lv));
   }
 });

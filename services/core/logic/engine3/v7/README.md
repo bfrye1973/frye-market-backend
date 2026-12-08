@@ -15,7 +15,8 @@ A later part can only stop or downgrade a call.
 
 | File | Job |
 |---|---|
-| `location.js` | Part 1: Engine 26 alarm (V2 `locationAlarm` from #506 when present, else the candidate zone + near-zone buffer max(15%, 2 pts) on the APPROACH side only + completed 10m wick; approach side from the active visit, else completed 10m closes (B1 rule), UNKNOWN = no buffer); Engine 18 location context (interface + TODO) |
+| `location.js` | Part 1: Engine 26 alarm (V2 `locationAlarm` from #506 when present, else the candidate zone + near-zone buffer max(20%, 2 pts) on the APPROACH side only + completed 10m wick; approach side from the active visit, else completed 10m closes (B1 rule), UNKNOWN = no buffer); Engine 18 location context (interface + TODO) |
+| `readBand.js` | Engine 26 midline zones reader (#666, owner Dec 6-7): reading area / trading zone from Engine 26 when it publishes `midlineZones: true`; §8 functions unchanged when off; `readBandShadow` when off |
 | `visit.js` | Part 2: visit start/end, approach side, first bar back |
 | `zoneState.js` | Part 3: session zone memory + defense counters (0.5 pt hold band), 10m midline bias + flip, sweeps as evidence (R2: no intact / swept / broken) |
 | `structure.js` | the v5 price-action ladder (1m / 5m / 10m): HH/HL/LH/LL, closes, range, overlap, wicks, de-duplicated control, EMA10 travel (context) |
@@ -35,7 +36,7 @@ A later part can only stop or downgrade a call.
 ## Spec rule → file / function
 | # | Rule | File : function |
 |---|---|---|
-| 1 | Location from Engine 26, approach-side buffer max(15%, 2 pts), 10m wicks | `location.js : readLocation, computeAlarm, resolveApproachSide`; `zoneBuffer.js : inZoneOrApproachBand` |
+| 1 | Location from Engine 26, approach-side buffer max(20%, 2 pts), 10m wicks | `location.js : readLocation, computeAlarm, resolveApproachSide`; `zoneBuffer.js : inZoneOrApproachBand` |
 | 2 | Out of zone and band = no call (WAIT on live price); visit ends when live price is outside AND the last 2 completed 1m closes are outside (R2) | `visit.js : trackVisit` (`exitConfirmBars1m`, `outsideUnconfirmed`); `decision.js : decide` (OUTSIDE_BAND_UNCONFIRMED WAIT, state keyed by visitId) |
 | 3 | Re-entry = new visit; no direction on the first bar back | `visit.js : trackVisit / viewOf (firstBarBack)`; `decision.js : decide` |
 | 4 | Arrival per approach, from the approach-side extreme, 30 min max; reason names the side (R2) | `evidence.js : arrivalOf, buildEvidence (approachKey)`; `decision.js : decide` (FAST_ARRIVAL_UP_NO_LONG / FAST_ARRIVAL_DOWN_NO_SHORT) |
@@ -436,3 +437,42 @@ sellers' rejections of the zone top.
 - **Builder interpretations (Lead to confirm):** episode scope (a 10m close outside zone + buffer, or the session gap at
   the CME break that ends the visit, restarts the count; tests "reset: ..."); an in-band close with no run and no owner starts nothing; Rule B for an existing bias now
   also cancels a held opposite call (ON only); the owner's held call uses the 10m-only cancels.
+
+
+## Engine 26 midline zones (owner Dec 6-7 2026; Engine 26 #666; branch `engine3-read-band-20261207`)
+Active only when Engine 26 publishes `locationAlarm.midlineZones: true` (switch `ENGINE26_MIDLINE_ZONES`) AND the caller passes
+`readBandMode: true` to `readLocation` (runEngine3V7 does; Engine 4 v8 does not yet). Config `location.followEngine26ReadBand`
+(OWNER_LOCKED), `location.tradeZoneForMidlineBandAndRule16`, `location.readBandHeldBlocksEntry` (PRE_REGISTERED). No ±20/±30 numbers in v7.
+- Geometry from Engine 26 only (`locationAlarm.atZone.readBand / tradeZone / midline`); the inside test mirrors Engine 26's
+  `priceInBand` (v7 imports nothing outside its folder; a test checks both agree). g keeps the DRAWN edges; the bands ride on
+  `g.readBandMode`. The §8 helpers become `inReadingArea` / `rangeInReadingArea` (identical to the §8 functions when off).
+- Uses the reading area: `location.priceInZoneOrBand` (Engine 6 gate), visit start, evidence arrival approach, R4 episode start,
+  Engine 22 wave end at the zone, Engine 18 defense failing. Uses the trading zone: `location.position` (midline band ±15% of 40,
+  halves) and rule 16 far edge. Rule 15 uses the midline (same on/off).
+- DRAWN zone (unchanged): Strategy 1 stop, rule 17 room / rule 22 inputs (next zone from Engine 26 `nearestAbove/Below`, drawn
+  edges), firstTarget, price-action evidence (paths A/B/C, sweeps, edge retest with the §8 band, zone memory, path B 15% band,
+  near-midline A++ %), fib siren / R5 confluence "near the zone" (still §8 buffer; Lead to decide).
+- Alarm from Engine 26's raw state (`atZone.source`): IN_TRADE_ZONE = AT_ZONE, IN_READ_BAND / HELD = NEAR_ZONE (the adapter's
+  `locationAlarm.state` maps HELD to NONE; v7 reads the raw state).
+- Visit: id = Engine 26 zone visit id (`engine26LocationV3.zones[].visitId`); ends only when Engine 26 drops the zone (zone change,
+  incl. hand-off = new visit with `handoffFrom`) or publishes a new id (`ENGINE26_NEW_VISIT`). No 1m-close exit rule. HELD never
+  starts a visit. First cycle after the switch: the old v7 id is replaced (`ENGINE26_VISIT_ID_ADOPTED`, call resets once).
+- Rule 2 when ON: outside the reading area while Engine 26 keeps the visit = call kept (`READ_BAND_HELD_CALL_KEPT`), blocker
+  `HELD_OUTSIDE_READ_BAND_NO_ENTRY` (HELD) or `PRICE_OUTSIDE_ZONE_AND_BAND` (reading-area text).
+- **Reading area = WATCH ONLY (owner + Engine 3 Lead Dec 7; `location.readBandWatchOnlyNoEntry` true, OWNER_LOCKED):** price inside
+  the reading area but outside Engine 26's `tradeZone` (midline ± 20, same half-open test) = no new entry, blocker
+  `READ_BAND_WATCH_ONLY_NO_ENTRY`. The visit, the call, zone memory, acceptance counting (#680) and Rule B all continue there.
+  New entries only inside the trading zone, **or inside the approach-side entry buffer just outside it (owner Dec 8 08:47 AZ):
+  max(20% of the DRAWN zone width, 2 pts) = the §8 buffer (one config value `location.bandPctOfWidth` / `bandMinPoints`, switch
+  `location.readBandEntryApproachBuffer`), approach side only (UNKNOWN = none), never beyond the reading area.** 40-pt zone approached
+  from above: entry up to +8 over the top (7 yes, 9 watch only); same prices approached from below (far side) = watch only. Why: the Dec 6-7 replay took LONG B entries in the reading area above the drawn tops
+  (02:25-02:44, 04:42, 09:11-11:39) and all lost at 30 and 60 min. Order of the rule 2 blockers: HELD
+  (`HELD_OUTSIDE_READ_BAND_NO_ENTRY`) > outside the reading area (`PRICE_OUTSIDE_ZONE_AND_BAND`) > watch only.
+  With acceptance (#680, `acceptance.callNeedsPriceInsideZone`) both gates apply to an acceptance call: entry needs price inside the
+  DRAWN zone AND inside the trading zone. Drawn zone narrower than ± 20 (e.g. 7,278-7,298 vs 7,268-7,308): acceptance entries stop at
+  the drawn edge, other paths may enter up to ± 20. Drawn zone wider than ± 20 (e.g. 7,258-7,318): every path, acceptance included,
+  stops at ± 20. Drawn = ± 20 (all current 40-pt zones): the two gates are the same. Engine 6 reads v7's `entryOk` (no Engine 6
+  change). Stop / targets / room stay on the drawn zone (§12).
+- Record: `location.readBand`, `visit.engine26VisitId / held / handoffFrom` (ON only; `readBand.watchOnly`, `readBand.inEntryBuffer`, `readBand.entryBuffer {pts, side, low, high}`, `readBand.entryZone: "TRADE_ZONE_OR_APPROACH_BUFFER"`); `readBandShadow` (OFF only, shadowOnly,
+  liveEffect false: inReadBand, inTradeZone, state, inEntryBuffer, wouldBlock (= not inside the trading zone or the approach-side entry buffer, or HELD), liveBlocks, differsFromLive). R5 context line: "trading zone a–b,
+  reading area c–d (capped: …)".

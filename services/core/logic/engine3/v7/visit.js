@@ -22,7 +22,9 @@
 //   unchanged candle changes nothing.
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
-import { inZoneOrApproachBand, rangeTouchesApproachBand, normalizeApproachSide, approachSideFromCloses } from "./zoneBuffer.js";
+import { normalizeApproachSide, approachSideFromCloses } from "./zoneBuffer.js";
+// Same §8 functions when Engine 26 midline zones are off; Engine 26's reading area when on (readBand.js).
+import { inReadingArea as inZoneOrApproachBand, rangeInReadingArea as rangeTouchesApproachBand, ENGINE26_HELD_STATE } from "./readBand.js";
 
 const SCHEMA = "engine3.v7.visit.v1";
 const MIN = 60000;
@@ -89,6 +91,16 @@ export function trackVisit({ prior = null, location = null, bars1m = [], bars10m
   }
   if (s.active && s.lastBarCloseMs !== null && now - s.lastBarCloseMs > config.visit.sessionGapMs) { endVisit(s, s.lastBarCloseMs, "SESSION_GAP"); reasonCodes.push("VISIT_ENDED_SESSION_GAP"); rereadSide(Math.floor(now / MIN) * MIN); }
 
+  // Engine 26 midline zones ON (location.readBand, opt-in): Engine 26 owns the visit. It ends only when Engine 26
+  // drops the zone (a completed 10m bar fully outside the reading area; zone change / hand-off = new zone key) or
+  // publishes a new visit id for it. No 1m-close confirmation; HELD_LAST_10M_BAR_IN_READ_BAND keeps it alive.
+  const rb = location?.readBand?.mode === "MIDLINE" ? location.readBand : null;
+  const e26Id = rb?.engine26VisitId ?? null;
+  if (rb && s.active && e26Id && s.active.engine26VisitId !== e26Id) {
+    endVisit(s, now, s.active.engine26VisitId ? "ENGINE26_NEW_VISIT" : "ENGINE26_VISIT_ID_ADOPTED");
+    reasonCodes.push(s.lastExit.reason === "ENGINE26_NEW_VISIT" ? "VISIT_ENDED_ENGINE26_NEW_VISIT" : "VISIT_ENDED_ENGINE26_VISIT_ID_ADOPTED");
+  }
+
   // UNKNOWN (no as-of price) changes nothing: no start, no end.
   // Ends on the live price, confirmed by the last N completed 1m closes also outside (a one- or two-minute poke
   // past the band edge is not leaving; Nov 30 08:38-08:48 real bars).
@@ -96,33 +108,46 @@ export function trackVisit({ prior = null, location = null, bars1m = [], bars10m
   const bufferSide = s.active?.bufferSide ?? startSide;
   const outsideBand = (c) => !inZoneOrApproachBand(c, g, bufferSide);
   const tail = all.slice(-config.visit.exitConfirmBars1m);
-  const leftConfirmed = location.priceInZoneOrBand === false && tail.every((b) => outsideBand(b.close));
+  const leftConfirmed = !rb && location.priceInZoneOrBand === false && tail.every((b) => outsideBand(b.close));
   // Alarm off: ends at once unless the live price is known outside, which needs the 1m close confirmation
-  // (a far-edge wick that closes back inside is not leaving).
-  const alarmOffEnds = location.alarm === "NONE" && location.priceInZoneOrBand !== false;
+  // (a far-edge wick that closes back inside is not leaving). Midline zones ON: Engine 26's alarm decides.
+  const alarmOffEnds = location.alarm === "NONE" && (rb ? true : location.priceInZoneOrBand !== false);
   if (s.active && (alarmOffEnds || leftConfirmed)) {
-    endVisit(s, now, "LEFT_ZONE_AND_BAND");
-    reasonCodes.push("VISIT_ENDED_LEFT_ZONE_AND_BAND");
+    endVisit(s, now, rb ? "ENGINE26_VISIT_ENDED" : "LEFT_ZONE_AND_BAND");
+    reasonCodes.push(rb ? "VISIT_ENDED_ENGINE26_READ_BAND" : "VISIT_ENDED_LEFT_ZONE_AND_BAND");
   }
   if (!s.active && alarmOn) {
-    const startedAtMs = startBar ? startBar.startMs : Math.floor(now / MIN) * MIN;
+    // Midline zones ON, no 1m bar seen touching it this cycle (e.g. Engine 26 started a new visit at the same zone):
+    // Engine 26's own start (never after now).
+    const e26StartMs = rb ? Date.parse(rb.engine26VisitStartedAt ?? "") : NaN;
+    const startedAtMs = startBar ? startBar.startMs : Number.isFinite(e26StartMs) && e26StartMs <= now ? e26StartMs : Math.floor(now / MIN) * MIN;
     const rel = location.relation === "ABOVE_ZONE" ? "ABOVE" : location.relation === "BELOW_ZONE" ? "BELOW" : null;
     const approachSide = (startBar ? approachAtStart : s.lastOutsideSide) ?? rel ?? "UNKNOWN";
     s.visitCount += 1;
     s.active = {
-      visitId: `${s.zoneKey}|${new Date(startedAtMs).toISOString()}`,
+      // Midline zones ON: Engine 26's visit id (one id for Engines 3 / 4 / 6 / 8).
+      visitId: e26Id ?? `${s.zoneKey}|${new Date(startedAtMs).toISOString()}`,
       number: s.visitCount,
       startedAtMs,
       approachSide,
       bufferSide: startSide,
       lastBarCloseMs: s.lastBarCloseMs ?? startedAtMs,
+      ...(rb ? { engine26VisitId: e26Id, handoffFrom: rb.handoffFrom ?? null } : {}),
     };
     reasonCodes.push("VISIT_STARTED");
   }
   // Outside a visit the approach-side memory keeps following completed closes.
   if (!s.active) for (const b of fresh) { const o = sideOutside(b.close, g); if (o) s.lastOutsideSide = o; }
   const view = viewOf(s, all, now, fresh.length, fresh.at(-1)?.closeTimeMs ?? null, reasonCodes, config);
-  view.outsideUnconfirmed = Boolean(s.active) && location.priceInZoneOrBand === false; // poke past the band: entry blocked, call kept
+  view.outsideUnconfirmed = !rb && Boolean(s.active) && location.priceInZoneOrBand === false; // poke past the band: entry blocked, call kept
+  if (rb) {
+    // Midline zones ON: Engine 26 keeps the visit; outside the reading area (HELD) = call kept, no new entry.
+    view.readBandMode = true;
+    view.readBandHeld = Boolean(s.active) && rb.engine26State === ENGINE26_HELD_STATE;
+    view.outsideReadBand = Boolean(s.active) && location.priceInZoneOrBand === false;
+    view.engine26VisitId = s.active?.engine26VisitId ?? null;
+    view.handoffFrom = s.active?.handoffFrom ?? null;
+  }
   return { state: s, view };
 }
 
