@@ -40,13 +40,22 @@ The other side takes ownership **only** on a held 10m break: a completed 10m clo
 
 **P8 — Confluence is generic.** When 2+ independent sources agree on the level price is testing, the siren turns on for the side Engine 22 expects. More agreeing sources = higher grade. No source-specific special cases.
 
-**P9 — Entries only where the owner's zones worked.** New entries only **inside the drawn zone or within the approach-side near-zone buffer** (§8, value in code). No entry on the far side beyond the edge.
+**P9 — Entries only where the owner's zones worked.** New entries only **inside the drawn zone or within the approach-side near-zone buffer** (§8, value in code; the buffer counts as the zone). No entry on the far side beyond the edge. P9 is the same for every path, **acceptance included**: the #680 rule "an acceptance call needs price inside the drawn zone" (`acceptance.callNeedsPriceInsideZone`) contradicted §8 and is removed when the stable GO switch (P14) is on. Until that switch is on, live keeps the #680 rule.
 
 **P10 — Watch wider than you trade.** When the reading area is on (Engine 26 `midlineZones`), Engine 3 keeps its visit, call and memory across the whole reading area, but entry is still governed by P9. Watching never widens where Engine 3 enters.
 
-**P11 — No chasing.** "Entry OK" expires once price has run away from where the call was made (chase guard) or left the zone; no long into the top of a zone from below and no short into the bottom from above (§2C).
+**P11 — No chasing.** A GO must start legitimately: no start once price has run away from where the call was made (chase guard, rule 22) or outside the zone + buffer (P9); no long into the top of a zone from below and no short into the bottom from above (§2C, rule 16). With the stable GO (P14) these are checked **once, when the GO starts**, not every minute. (Switch off: as before, re-checked every minute.)
 
 **P12 — Chop and contested evidence wait.** Overlapping, two-sided action without an owner stays NEUTRAL; conflicting evidence lowers the grade or waits; one move is never counted twice.
+
+**P14 — A GO is stable (owner Dec 8 2026 11:31–11:37 AZ).** Once Engine 3 gives a GO (call + entry OK), it stays on; it is not re-decided every minute. A GO ends **only** on:
+- (a) a **held 10m break against it** — LONG: a completed 10m close below the midline hold band and the next completed 10m close also below (P3 shape); SHORT mirror;
+- (b) **Engine 22's count invalidated** — a completed 10m close beyond the card's invalidation / kill level, or Engine 22 marks the count invalid (the same read Engine 3 uses for P7), against the GO's side or with no known side;
+- (c) an **opposite call** from Engine 3;
+- (d) a **time limit with no fill** — `go.maxMinutes` (code; PRE_REGISTERED 60).
+Price moving out of the zone / buffer **in the GO's direction does not end it** ("if price is long and price leaves the buffer going up it should stay on; the only time it should not be long is if price drops below the midline"). Not an end either: a single 10m close or wick against it, 1–2 pt pokes, grade changes (the grade may change while the GO is on), room, weakening, and the per-minute rules 15 / 16 / 22. Those are start checks (P9, P11).
+- **Order side (Engine 28 team / Engines 6 and 8).** While a GO is on Engine 3 publishes `go.entryArea {low, high}` (zone + approach-side buffer), `go.limitPrice` (top of the entry area for a LONG, bottom for a SHORT) and `go.priceVsEntryArea` (`INSIDE` / `BEYOND_FAVORABLE` / `BEYOND_AGAINST`). Engine 3 never places or changes orders. For the order side to use it: market entry when `INSIDE`; a pullback limit at `go.limitPrice` when `BEYOND_FAVORABLE`; no new entry when `BEYOND_AGAINST`; cancel the limit when the GO ends (`go.active` false, `go.endReason`).
+- Switch `ENGINE3_V7_STABLE_GO_ENABLED` (§6). Off = the live record is unchanged plus a shadow `goShadow`.
 
 **P13 — Fast moves.** A fast impulse into a zone is not by itself a reason to call with it (rule 21). *Open owner proposal (Dec 8):* after a fast move into a zone, the counter-move needs a base first. **Not a rule yet** — to be checked against rule 21 and the weakening rule as one principle before anything is built (§8 of this file).
 
@@ -75,6 +84,7 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | `ENGINE3_V7_PREOPEN_BRIEF_ENABLED` | carry the close's visit across the daily halt / weekend | not merged | #647 (draft) |
 | `ENGINE3_V7_WAVE_END_STATE_ENABLED` | read Engine 22 wave-end CANDIDATE/CONFIRMED (P7) | not merged | #647 (draft) |
 | follows `ENGINE26_MIDLINE_ZONES` | reading area ±30 watch-only, entries per P9 (P10) | not merged; Engine 26 switch off | #677 (draft) |
+| `ENGINE3_V7_STABLE_GO_ENABLED` | P14 stable GO (`go` record, order-side fields; acceptance follows P9) | not merged; off | (this PR) |
 | (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 20% of zone width, min 2 pts (owner Dec 8) | **20%** once #691 is deployed (was 15%) | #691 |
 
 ## 7. Team and how Engine 3 learns
@@ -98,7 +108,7 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 6. **Before adding a switch, check the open ones (§6)** for overlap; prefer extending a principle to adding a new path.
 
 ## 9. Code map (short)
-- v7: `services/core/logic/engine3/v7/` — `context.js` (reads other engines), `location.js` / `visit.js` / `zoneBuffer.js` (P1, P2, P9), `zoneState.js` / `midlineAcceptance.js` / `midlineR4.js` (P3–P6), `evidence.js` (paths A/B/C), `confluence.js` (P8), `decision.js` (calls, grades), `entryChecks.js` (P9, P11, rules 15–22), `engine3V7Config.js` (numbers), `runEngine3V7.js` (cycle, switches). Rule-to-file map and build notes: `v7/README.md`.
+- v7: `services/core/logic/engine3/v7/` — `context.js` (reads other engines), `location.js` / `visit.js` / `zoneBuffer.js` (P1, P2, P9), `zoneState.js` / `midlineAcceptance.js` / `midlineR4.js` (P3–P6), `evidence.js` (paths A/B/C), `confluence.js` (P8), `decision.js` (calls, grades), `entryChecks.js` (P9, P11, rules 15–22), `stableGo.js` (P14), `engine3V7Config.js` (numbers), `runEngine3V7.js` (cycle, switches). Rule-to-file map and build notes: `v7/README.md`.
 - Output: `confluence.context.reaction.engine3V7`. Gate into Engine 6: `services/core/logic/engine6/engine3V7LiveGate.js`.
 - Replay (read-only): `/api/v1/replay/es/times`, `/api/v1/replay/es/snapshot`. Never commit snapshots or bars.
 - Spec: `docs/engines/ENGINE3_REBUILD_SPEC.md`. History: `docs/engines/ENGINE3_HISTORY.md`.

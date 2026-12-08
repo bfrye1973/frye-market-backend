@@ -272,7 +272,7 @@ const r4tol = (config) => config.r4.fibBandFloorTolPts;
 
 export function buildEvidence({
   g = null, visit = null, zone = null, bars1m = [], bars5m = [], bars10m = [], price = null, now = null,
-  engine22 = null, frozen = null, fibSiren = null, config = ENGINE3_V7_CONFIG, acceptanceEnabled = false,
+  engine22 = null, frozen = null, fibSiren = null, config = ENGINE3_V7_CONFIG, acceptanceEnabled = false, stableGoEnabled = false,
 } = {}) {
   const cfg = config.evidence, zc = config.zoneState;
   const empty = { candidates: { LONG: [], SHORT: [] }, ledger: [], arrival: { speed: "UNKNOWN" }, chop: { chop: false }, rule19: { LONG: null, SHORT: null }, blocks: {}, latestBarCloseMs: null,
@@ -382,7 +382,8 @@ export function buildEvidence({
   // Owner Dec 7 19:56 (Sentinel #680 F3): the acceptance CALL needs price inside the drawn zone (v7 zone geometry `g`,
   // low <= price <= high). Outside it (approach buffer or beyond) ownership, memory and Rule B stay; no call.
   const accPriceInZone = Number.isFinite(price) && price >= g.low && price <= g.high;
-  const accZoneOk = config.acceptance.callNeedsPriceInsideZone === false || accPriceInZone;
+  // Stable GO ON (owner Dec 8, P9 / P14): no in-zone special case for the acceptance call; entry is P9's job (entry checks).
+  const accZoneOk = stableGoEnabled || config.acceptance.callNeedsPriceInsideZone === false || accPriceInZone;
   const accCallBlockedOutsideZone = accDir !== null && accSideOk && !accZoneOk;
   const accSuppressDir = accOwner && !bias ? (accDir === "LONG" ? "SHORT" : "LONG") : null;
   const accKeep = accSuppressDir ? { pathB: frozenNext.pathB[accSuppressDir] ?? null, seen: frozenNext.pathBSeenMs[accSuppressDir] } : null;

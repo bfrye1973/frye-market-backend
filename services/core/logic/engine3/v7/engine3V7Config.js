@@ -292,7 +292,19 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   acceptance: Object.freeze({
     enabled: false,
     acceptanceBars10m: 6,
+    // Superseded by the stable GO (owner Dec 8 11:31 AZ, rulebook P9 / P14): with ENGINE3_V7_STABLE_GO_ENABLED ON this
+    // special case is NOT applied (acceptance follows P9 like every other path: zone or approach-side buffer). Kept only
+    // so the switch-OFF output stays as today; delete it when the stable GO is the live rule.
     callNeedsPriceInsideZone: true,
+  }),
+
+  // STABLE GO (rulebook P14; owner Dec 8 2026 11:31-11:37 AZ). Switch OFF by default (env ENGINE3_V7_STABLE_GO_ENABLED).
+  // ON: once a call has entry OK, the GO stays on until a held 10m break against it, an Engine 22 kill against it, an
+  // opposite call, or maxMinutes with no fill (null = no time limit). The entry checks are made once, at the start.
+  // OFF: shadow only (`goShadow`).
+  go: Object.freeze({
+    enabled: false,
+    maxMinutes: 60,
   }),
 
   entry: Object.freeze({
@@ -481,6 +493,8 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "acceptance.enabled": "OWNER_LOCKED",
   "acceptance.acceptanceBars10m": "PRE_REGISTERED",
   "acceptance.callNeedsPriceInsideZone": "OWNER_LOCKED",
+  "go.enabled": "OWNER_LOCKED",
+  "go.maxMinutes": "PRE_REGISTERED",
   "entry.halfZoneWaitMs": "OWNER_OPEN",
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",
