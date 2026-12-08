@@ -50,19 +50,19 @@ WAVE_RULES.md is rewritten as principles that apply to **every degree, every wav
 
 | ID | Principle | Today's source (kept, not changed unless the owner decides in §9) |
 |---|---|---|
-| P1 | **Core rules, never broken:** W2 never past the W1 start. W3 never the shortest; if W3 < W1 then W5 < W3. W4 never closes into W1 (else invalid or diagonal). Zigzag B inside A; flat B may pass the A start, expanded-flat B 123.6–138.2% of A, up to 161.8%. Five waves of one degree = one wave of the next. A break = owner recounts, at the higher degree first. A diagonal only with every diagonal check (wedge, zigzag legs, contracting, 3<1, 5<3) **and** the owner. **Owner-accepted overlap:** the check shows `ACCEPTED_BY_OWNER`, and the W4 floor/kill = the C low (lower rows "count dead"). | §2, §4a, Lesson #3, #10 (overlap = recount) |
+| P1 | **Core rules, never broken:** W2 never past the W1 start. W3 never the shortest; if W3 < W1 then W5 < W3. W4 never closes into W1 (else invalid or diagonal). Zigzag B inside A; flat B may pass the A start, expanded-flat B 123.6–138.2% of A, up to 161.8%. Five waves of one degree = one wave of the next. A break = owner recounts. A diagonal only with every diagonal check (wedge, zigzag legs, contracting, 3<1, 5<3) **and** the owner. **Owner-accepted overlap:** the check shows `ACCEPTED_BY_OWNER`, and the W4 floor/kill = the C low (lower rows "count dead"). | §2, §4a, Lesson #3, #10 (overlap = recount) |
 | P2 | **Structure:** impulses subdivide into 5; every corrective leg (A, B, C) subdivides. A leg is complete only when its inner pattern is done; C's inner b stays inside the B extreme. "Leg complete" / "correction complete" proposals are blocked until A18 allows them. | §3, A18 |
 | P3 | **One Fibonacci method, all degrees, round to 0.25:** W2 = retrace of W1 (0.236 / 0.382 / 0.5 / 0.618 / 0.786); W3 = W2 low + W1 × 0.382 / 0.5 / 0.618 / 1.0 / 1.272 / 1.618 / 2.0 / 2.618; W4 = retrace of W3 (0.236 / 0.382 primary, 0.5 secondary), hard limit = W1 top; W5 = projections incl. (i)×0.618, (i) start→(iii) end ×0.618, (i)×1.0, and the shrinking-waves cap; C = B ± A × 0.618 / 1.0 / 1.272 / 1.618 / 2.0 / 2.618, shown only as a tag on the retrace level within 3.00 pts; inner c = inner b ± inner a × 1.0 / 1.272 / 1.618. Fast degrees: Submicro primary 0.236 / 0.382 / 0.5; Micro 0.382 / 0.5 / 0.618. A level is TOUCHED at the close of the first closed bar that reached it; levels passed during W2 stay green. **A wave in motion shows only its own fibs, plus one NEXT row** for the wave after it. W5 inner retrace and the diagonal inner-4 hard limit as in 8a. | §4, §4a, §3, 8a, 8d |
 | P4 | **Lifecycle:** every wave point is RUNNING → CANDIDATE → CONFIRMED (owner only) or KILLED. Nothing auto-confirms. The bear case is stated first in every read. | Lessons #2/#4, #8, §6 |
 | P5 | **Completion levels, every wave end, every degree** (owner 12/08). Definition and cases in §5.3. | Owner 12/08 |
-| P6 | **Wave-end states:** (a) **APPROACH** (today's §6b siren): the running extreme is within 3.00 pts of a target level and the minimum ratio is met (C ≥ 1.0 × A for a C; the degree's projection for an impulse end). (b) **REACTION** (owner 12/08): APPROACH plus the price left the zone with a strong reaction (§5.4 numbers). Both are CANDIDATE, never CONFIRMED. | §6b, owner 12/08 |
-| P7 | **Confirming a correction end** (approved #2/#4/#6 with fixes, 12/06): stays CANDIDATE until C ≥ 0.618 × A (ideally 1.0), C has its own a-b-c, and a 10m close beyond B. **Minimum depth:** W2 ≥ 0.382 of W1; W4 ≥ 0.236 of W3 (main 0.382). An impulse end is confirmed only when price breaks its own wave 4. | Lessons #2/#4/#6, Handbook Part 5 |
-| P8 | **Higher degree leads.** Check the next degree up before calling a new extreme B (#1). A failed retest of the prior high at a zone midline is probably B (#5). Inside W3, test a clear dip + new high as ④/⑤ (#10). Shrinking waves: 3 < 1 → small 5; a new high then a break of 4 ends the impulse (#11). Wave 1 starts at the end of the last finished correction; when a count breaks, move labels up a degree first. | Lessons #1, #5, #8, #10, #11 |
+| P6 | **Wave-end states:** (a) **APPROACH** (today's §6b siren): the running extreme is within 3.00 pts of a target level and the minimum ratio is met: for a C end, C ≥ 1.0 × A (as §6b); for a W2/W4 end, the P7 minimum depth; for a W3 end, a P3 extension rung ≥ 1.0 × W1; for a W5 end, a P3 W5 projection (inside the shrinking-waves cap). (b) **REACTION** (owner 12/08): APPROACH plus the price left the zone with a strong reaction (§5.4 numbers). Both are CANDIDATE, never CONFIRMED. | §6b, owner 12/08 |
+| P7 | **Confirming a correction end** (approved #2/#4/#6 with fixes, 12/06): C ≥ 0.618 × A lets a correction end be a CANDIDATE; a **complete** correction needs C ≥ about 1.0 × A (rulebook §3), C's own a-b-c, and a 10m close beyond B. Both thresholds kept, each for its purpose. **Minimum depth:** W2 ≥ 0.382 of W1; W4 ≥ 0.236 of W3 (main 0.382). An impulse end is confirmed only when price breaks its own wave 4. | Lessons #2/#4/#6, Handbook Part 5 |
+| P8 | **Higher degree leads.** Check the next degree up before calling a new extreme B (#1). A failed retest of the prior high at a zone midline is probably B (#5). Inside W3, test a clear dip + new high as ④/⑤ (#10). Shrinking waves: 3 < 1 → small 5; a new high then a break of 4 ends the impulse (#11). | Lessons #1, #5, #8, #10, #11 |
 | P9 | **Kill, confirm, alternate:** every live count at every degree has a kill line (10m close), a confirm condition and a pre-set alternate. A fired kill shows "ALTERNATE PROPOSED, needs owner confirm". | §6 |
 | P10 | **Rule C1, copied whole from §6a:** all 8 items (incl. "wave extending" kills count; retired counts never count; scale-ins = new trades; open trades keep stops; no timer; skip log + win rate with/without gate; phase 2 outside shock; contract roll hold). | §6a |
 | P11 | **Confluence:** a fib level within 3.00 pts of the **Engine 26** zone midline, with price within 3.00, = HIGH CONFLUENCE (flag, not calibrated). | §7 |
 | P12 | **Data and timing:** wick extremes for pivots; closed 10m bars for every touch, kill and confirm; a wick past a line is a flag, a close past it is the break; point in time; no lookahead; contract guard; AZ times parsed at fixed −07:00. | §5, 8d |
-| P13 | **Pending, not yet rules** (listed so nothing is lost): #7 risk-off flag (= C1 phase 2, needs its own design and cost OK); #12 degree size/time test (proposed by the Learner, owner review). | Lessons #7, #12 |
+| P13 | **Pending, not yet rules** (listed so nothing is lost, each waits for the owner): #7 risk-off flag (= C1 phase 2, needs its own design and cost OK); #12 degree size/time test (Learner proposal); "wave 1 starts at the end of the last finished correction" and "when a count breaks, move labels up a degree / recount at the higher degree first" (Learner Run 9 wording, pending owner review). | Lessons #7, #12, LEARNING_LOG Run 9 |
 
 **Lessons stop being instructions.** The Lessons Learned tab stays as evidence (what happened, why), each row linked to the principle it changed. A new lesson either changes a principle (owner approves the wording) or is a case study. Bots read principles, never the lesson list.
 
@@ -118,7 +118,7 @@ Guarantees: point in time; closed bars only; results persisted (restart never re
 ### 5.3 Completion levels (P5), defined precisely
 
 For a wave end E at degree D:
-1. **First move away** = wave 1 (or A) of the **child degree** that starts at E. Its end is known when (a) the owner marks it, or (b) a confirmed swing on closed 10m bars has pulled back at least **0.236 of that move** (default; owner may change; the Learner calibrates). Until then the levels are `PROVISIONAL` and move with the running extreme.
+1. **First move away** = wave 1 (or A) of the **child degree** that starts at E. Its end is known when (a) the owner marks it, or (b) a confirmed swing on **closed 10m bars** (V3 `detectSwingEvidence` / `evaluateReversalRule` on 10m, not the 5m scanner pivots) has pulled back at least **0.236 of that move** (default; owner may change; the Learner calibrates). Until then the levels are `PROVISIONAL` and move with the running extreme.
 2. **Levels** (mirrored for tops):
    - **must hold** = E's extreme;
    - **best confirmation zone** = 0.5–0.618 retrace of the first move;
@@ -131,6 +131,8 @@ For a wave end E at degree D:
 |---|---|---|
 | a correction (W2, W4, or C of a larger wave) | impulse wave 1 | a **hard rule** (W2 never past the W1 start): BROKEN = count wrong |
 | an impulse (W1, W3, W5) | correction A, then B | a hard rule only for a zigzag B; in a flat B may exceed it (up to 161.8% of A), so BROKEN = **warning**, owner decides |
+| a correction leg **A** | leg B | **warning** only: an expanded-flat B may pass the A start |
+| a correction leg **B** | leg C | **warning** only: a running flat / expanded B can be passed by C's path before C completes; the owner decides |
 
 5. **Which card owns them:** the parent degree's card (the wave that ended) publishes its completion levels; the child card shows the same object by reference, so the numbers exist once.
 6. **Test fixture (today, 12/08):** E = Minute (ii) end 7209.50; first move = Submicro 1 to 7273.25 → must hold 7209.50, best zone 7241.50–7233.75, deepest 7223.25, break 7273.25. This reproduces §8d exactly.
@@ -138,9 +140,9 @@ For a wave end E at degree D:
 
 ### 5.4 Wave-end REACTION, in numbers (P6b, defaults for owner approval; Learner calibrates)
 - **Target zone reached:** the running extreme within 3.00 pts of a retrace level, a C tag or an extension rung of the degree.
-- **Zone:** the active Engine 26 / owner zone from the snapshot (owner zones stay read-only). With no zone available, REACTION is not evaluated and the card says so; APPROACH still works.
+- **Zone:** the active **Engine 26** zone from the snapshot (Engine 26 builds it from the owner zones, which stay read-only). With no zone available, REACTION is not evaluated and the card says so; APPROACH still works.
 - **Strong reaction:** a 10m close back through the zone edge, then at least one confirmed higher low (bottom) / lower high (top) at the child degree, within 12 closed 10m bars (2 hours) of the extreme.
-- A18 does **not** gate APPROACH or REACTION (they are candidates, owner 12/08: don't wait for a perfect inner a-b-c to raise the flag). A18 **does** gate any CONFIRMED proposal (P7).
+- Proposed (owner decision §9.6): A18 does **not** gate APPROACH or REACTION, since they are candidates; A18 **does** gate any CONFIRMED proposal (P7).
 
 ### 5.5 Every consumer, and how each switches (P4)
 
@@ -161,7 +163,7 @@ For a wave end E at degree D:
 | Scorer (`publishedFibLevelsV1`, `fibScoreLedgerV1`) | `fibLevels[].cConfirms` | v2 keeps `cConfirms` on each level; ledger history untouched |
 
 ### 5.6 Replay and point in time
-`V2_FROM_UTC` = the time P4 goes live. v2 cards show only from then on. Every older time keeps rendering with today's builders, which are **frozen, never deleted**. P6 "retire" = freeze.
+P4 PRs merge with v2 consumers behind one switch (`ENGINE22_V2_ENABLED`, off). After the last P4 PR is merged and parity is clean, the owner flips it once; that time is recorded in the count file as the single `V2_FROM_UTC`, so no Replay ever mixes v2 and legacy. v2 cards show only from then on. Every older time keeps rendering with today's builders, which are **frozen, never deleted**. P6 "retire" = freeze.
 
 ### 5.7 Parity target (P3)
 **Must match exactly** (live count + Replays of the 12/03, 12/06, 12/07, 12/08 counts): every price and level, touches with `touchedAt`, kill/confirm lines and statuses, must-hold status incl. BREACHED_BY_WICK, the §6b waveEnd and its publish time, `countGate`, and the Engine 3/4/6 reader outputs.
@@ -191,7 +193,7 @@ When the owner recounts, the bots need no edit.
 | **P1b** | **Bot prompts stop carrying counts and prices now:** they read the live count from `ownerAnchors` and `fibLevels` in today's wave-read-inputs, and the rules from the rulebook. No code needed. Fixes the main complaint before the engine exists. | Yes (owner OK) |
 | P2 | `address` + `recordStatus`/`pointState` on every anchor, converter with `legacy`, UNMAPPED list for the owner; parity test that today's cards get the same points | No |
 | P3 | Count Engine v2 in **shadow** (V3 extended), live degrees and patterns only (Minor, Minute, Micro, Submicro; impulse, zigzag, flat; diagonals and W-X-Y owner-flagged); parity report per §5.7 | No (shadow) |
-| P4 | Switch consumers per §5.5, one consumer group per PR; Engine 6 byte-identical; alerts from shadow to live; chart preview first; `V2_FROM_UTC` set | Yes — owner merge per PR |
+| P4 | Wire consumers per §5.5, one consumer group per PR, all behind one switch (off); Engine 6 byte-identical; chart preview first; then one owner flip sets the single `V2_FROM_UTC` and moves alerts from shadow to live | Yes — at the flip |
 | P5 | Learner prompt to the fixed form (bots already done in P1b) | Yes (owner OK) |
 | P6 | Freeze the per-count builders and old roles after two weeks of clean parity | Cleanup |
 
@@ -214,7 +216,9 @@ When the owner recounts, the bots need no edit.
 3. **Wave-end states (P6):** keep today's siren as APPROACH and add REACTION (zone + strong reaction, §5.4 numbers) as a second state. OK, or should REACTION replace APPROACH?
 4. **Which lines stop new trades (C1):** proposal: only each degree's **kill line**. A broken must-hold is a warning + alert (it is a hard rule only after a correction end; then the owner recounts).
 5. **Subminute:** V3 already has it between Minute and Micro. Keep it in the ladder (unused until you label it), or remove it?
-6. **Order:** P0 → P1 → P1b → P2 → P6, with no new one-off rules meanwhile.
+6. **Inner pattern and candidates (§5.4):** today A18 blocks wave-end proposals until the inner pattern is done; only the Minute (ii) C siren (§6b) skips it. Proposal: APPROACH and REACTION (candidates) never wait for A18 at any degree; CONFIRMED proposals always do. OK?
+7. **Ratio lists (P3):** the 12/07–12/08 cards already use C × 0.618 / 2.618 and W3 × 2.618, which are not in rulebook §4. Add them to the rulebook as standard?
+8. **Order:** P0 → P1 → P1b → P2 → P6, with no new one-off rules meanwhile.
 
 ## 10. What this fixes
 
