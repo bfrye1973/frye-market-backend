@@ -257,23 +257,34 @@ test("Sentinel #672 (3): unreadable / other-schema store -> UNKNOWN COUNT_GATE_S
   }
 });
 
-test("Sentinel #672 re-review (A): corrupt store, 4 live runs -> exactly one UNKNOWN alert; readable again resets", async () => {
-  resetCountGateMemoryForTests(); resetTransitionAlertsForTests();
+test("Sentinel #672 (A, final): corrupt store -> one alert across separate snapshot processes; a new corruption alerts again", async () => {
   const store = path.join(tmp, "corrupt-alert-count-gate.json"), statePath = path.join(tmp, "corrupt-alerts.json"), body = "{broken";
   fs.writeFileSync(store, body);
   const sent = [], send = async m => { sent.push(m); return {ok: true}; };
-  const ids = [];
-  for (let i = 0; i < 4; i++) {
-    const t = NOW + i * T, g = applyCountGateV1({currentWavelength: cw(t, BASE), bars10m: BASE, evaluationTimeMs: t, storePath: store, nowMs: t, contractGuard: OK_GUARD});
-    assert.deepEqual([g.status, g.reasons, g.alert.ready], ["UNKNOWN", ["COUNT_GATE_STORE_UNREADABLE"], true]);
-    ids.push(g.alert.id);
+  // Each run = a fresh process: module memory and the alert module's in-memory dedupe reset; only files carry over.
+  const run = async t => {
+    resetCountGateMemoryForTests(); resetTransitionAlertsForTests();
+    const g = applyCountGateV1({currentWavelength: cw(t, BASE), bars10m: BASE, evaluationTimeMs: t, storePath: store, nowMs: t, contractGuard: OK_GUARD});
     await dispatchTransitionAlertsV1({countGate: g, env: {ENGINE22_TRANSITION_ALERTS_ENABLED: "YES"}, send, statePath, evaluationTimeMs: t, nowMs: t, log: () => {}});
-  }
-  assert.equal(new Set(ids).size, 1);
+    return g;
+  };
+  const gs = [];
+  for (let i = 0; i < 3; i++) gs.push(await run(NOW + i * 3 * 60000));
+  for (const g of gs) assert.deepEqual([g.status, g.reasons, g.alert.ready], ["UNKNOWN", ["COUNT_GATE_STORE_UNREADABLE"], true]);
+  assert.equal(new Set(gs.map(g => g.alert.id)).size, 1);
+  assert.match(gs[0].alert.id, /^COUNT_GATE:UNKNOWN:COUNT_GATE_STORE_UNREADABLE:[0-9a-f]{16}$/);
   assert.equal(sent.length, 1);
   assert.match(sent[0].message, /COUNT_GATE_STORE_UNREADABLE/);
   assert.equal(fs.readFileSync(store, "utf8"), body);
+  // A different corruption: new fingerprint -> one more alert.
+  fs.writeFileSync(store, JSON.stringify({schema: "other.v1"}));
+  const g2 = await run(NOW + 10 * 60000);
+  assert.notEqual(g2.alert.id, gs[0].alert.id);
+  assert.equal(sent.length, 2);
+  await run(NOW + 13 * 60000);
+  assert.equal(sent.length, 2);
   // Replay never makes it ready.
+  resetCountGateMemoryForTests();
   assert.equal(applyCountGateV1({currentWavelength: cw(NOW, BASE), bars10m: BASE, evaluationTimeMs: NOW, storePath: store, nowMs: NOW + 5 * 3600000, contractGuard: OK_GUARD}).alert?.ready ?? false, false);
 });
 

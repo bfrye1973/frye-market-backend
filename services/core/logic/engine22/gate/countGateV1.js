@@ -18,6 +18,7 @@
 // same episode; an unreadable store is UNKNOWN and is never overwritten.
 import fs from "node:fs";
 import path from "node:path";
+import {createHash} from "node:crypto";
 
 export const COUNT_GATE_SCHEMA = "engine22.countGate.v1";
 export const COUNT_GATE_STORE_SCHEMA = "engine22.countGateStore.v1";
@@ -239,13 +240,22 @@ export function countGateViewV1(gate, nowMs) {
 
 // {state: "MISSING" | "OK" | "UNREADABLE", doc}. A file that exists but cannot be read or has another schema is UNREADABLE:
 // the gate is UNKNOWN and the file is never overwritten (Sentinel #672: no silent loss of stored kills).
+// UNREADABLE carries a fingerprint of the bad file (content hash, else mtime + size) and its mtime, so the alert id is the
+// same in every snapshot process (cron starts a new one each run) and a different corruption alerts again.
+function badFileInfo(p, raw = null) {
+  let st = null;
+  try { st = fs.statSync(p); } catch {}
+  const fingerprint = raw !== null ? createHash("sha256").update(raw).digest("hex").slice(0, 16)
+    : st ? `m${Math.round(st.mtimeMs)}s${st.size}` : "unstatable";
+  return {fingerprint, mtimeMs: st ? st.mtimeMs : null};
+}
 export function readCountGateStoreV1(p) {
   let raw;
   try { raw = fs.readFileSync(p, "utf8"); }
   catch (err) {
     if (err?.code === "ENOENT") return {state: "MISSING", doc: null};
     console.warn(`[engine22 countGate] store unreadable: ${err?.message || err}`);
-    return {state: "UNREADABLE", doc: null};
+    return {state: "UNREADABLE", doc: null, bad: badFileInfo(p)};
   }
   try {
     const d = JSON.parse(raw);
@@ -253,7 +263,7 @@ export function readCountGateStoreV1(p) {
       return {state: "OK", doc: {kills: d.kills, last: d.last && typeof d.last === "object" ? d.last : null}};
   } catch {}
   console.warn("[engine22 countGate] store has another schema or bad JSON: not overwritten");
-  return {state: "UNREADABLE", doc: null};
+  return {state: "UNREADABLE", doc: null, bad: badFileInfo(p, raw)};
 }
 function writeGateStore(p, doc) {
   try {
@@ -268,15 +278,13 @@ export const defaultCountGateStorePath = transitionStorePath =>
 
 const isLive = (evaluationTimeMs, nowMs) => Number.isFinite(evaluationTimeMs) && Number.isFinite(nowMs) && Math.abs(nowMs - evaluationTimeMs) <= COUNT_GATE_LIVE_WINDOW_MS;
 const memoryStore = {doc: null};
-// Unreadable store: no episode can be persisted, so the UNKNOWN alert is ready at once. Dedupe: one episode per process
-// (first live time it was seen) -> one alert id; cleared when the store is readable again (a later corruption alerts again).
-const unreadableSeen = {sinceMs: null};
-function storeUnreadableAlert(gate, now, live) {
+// Unreadable store: no episode can be persisted, so the UNKNOWN alert is ready at once. Its id comes from the bad file's
+// fingerprint (stable across snapshot processes): the -alerts.json dedupe sends it once; a different corruption alerts again.
+function storeUnreadableAlert(gate, bad, now, live) {
   if (!live || gate?.status !== "UNKNOWN") return gate;
-  if (unreadableSeen.sinceMs === null) unreadableSeen.sinceMs = now;
-  const sinceUtc = iso(unreadableSeen.sinceMs);
-  return {...gate, statusSinceUtc: sinceUtc, alert: {id: `${COUNT_GATE_ALERT_KIND}:UNKNOWN:COUNT_GATE_STORE_UNREADABLE:${sinceUtc}`, kind: COUNT_GATE_ALERT_KIND,
-    status: "UNKNOWN", sinceUtc, runs: null, ready: true, readyReason: "STORE_UNREADABLE_NO_EPISODE", fromStatus: null,
+  const sinceUtc = Number.isFinite(bad?.mtimeMs) && bad.mtimeMs <= now ? iso(Math.floor(bad.mtimeMs / 1000) * 1000) : gate.statusSinceUtc ?? iso(now);
+  return {...gate, statusSinceUtc: sinceUtc, alert: {id: `${COUNT_GATE_ALERT_KIND}:UNKNOWN:COUNT_GATE_STORE_UNREADABLE:${bad?.fingerprint ?? "unknown"}`,
+    kind: COUNT_GATE_ALERT_KIND, status: "UNKNOWN", sinceUtc, runs: null, ready: true, readyReason: "STORE_UNREADABLE_NO_EPISODE", fromStatus: null,
     transitionState: "PROPOSED_PENDING_OWNER", noExecution: true, noPermissionCreated: true}};
 }
 const loadStore = storePath => {
@@ -297,8 +305,8 @@ export function trackCountGateEpisodeV1({gate, storePath = null, evaluationTimeM
     const st = loadStore(storePath), live = isLive(evaluationTimeMs, nowMs);
     const reasons = st.state === "UNREADABLE" && !gate.reasons.includes("COUNT_GATE_STORE_UNREADABLE") ? [...gate.reasons, "COUNT_GATE_STORE_UNREADABLE"] : gate.reasons;
     const {sinceUtc, alert, last} = countGateEpisodeV1({status: "UNKNOWN", prev: live ? st.doc?.last ?? null : null, now: evaluationTimeMs});
-    if (st.state === "UNREADABLE") return storeUnreadableAlert({...gate, reasons, statusSinceUtc: sinceUtc, alert}, evaluationTimeMs, live);
-    if (live) { unreadableSeen.sinceMs = null; saveStore(storePath, st.persist, st.doc, {kills: st.doc?.kills ?? {}, last: {...last, lastBarCloseUtc: st.doc?.last?.lastBarCloseUtc ?? null}}); }
+    if (st.state === "UNREADABLE") return storeUnreadableAlert({...gate, reasons, statusSinceUtc: sinceUtc, alert}, st.bad, evaluationTimeMs, live);
+    if (live) { saveStore(storePath, st.persist, st.doc, {kills: st.doc?.kills ?? {}, last: {...last, lastBarCloseUtc: st.doc?.last?.lastBarCloseUtc ?? null}}); }
     return {...gate, reasons, statusSinceUtc: sinceUtc, alert};
   } catch { return gate; }
 }
@@ -314,8 +322,7 @@ export function applyCountGateV1({currentWavelength = null, bars10m = [], freshn
       contractGuard: contractGuard === undefined ? currentWavelength?.ownerContractGuard ?? null : contractGuard,
       bars10m, freshnessBars10m, evaluationTimeMs, stored, staleSec, session,
       extraUnknown: st.state === "UNREADABLE" ? ["COUNT_GATE_STORE_UNREADABLE"] : []});
-    if (st.state === "UNREADABLE") return storeUnreadableAlert(gate, evaluationTimeMs, live);
-    if (live) unreadableSeen.sinceMs = null;
+    if (st.state === "UNREADABLE") return storeUnreadableAlert(gate, st.bad, evaluationTimeMs, live);
     saveStore(storePath, st.persist, st.doc, {kills: store.kills, last: live ? store.last : st.doc?.last ?? null});
     return gate;
   } catch (err) {
@@ -323,7 +330,7 @@ export function applyCountGateV1({currentWavelength = null, bars10m = [], freshn
       storePath, evaluationTimeMs, nowMs});
   }
 }
-export function resetCountGateMemoryForTests() { memoryStore.doc = null; unreadableSeen.sinceMs = null; }
+export function resetCountGateMemoryForTests() { memoryStore.doc = null; }
 
 // Alert text (Rule C1.4). No buy / sell wording.
 export function buildCountGateAlert(ev) {
