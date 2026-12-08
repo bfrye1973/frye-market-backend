@@ -782,3 +782,8 @@ Newest at the bottom. One short entry per work session.
 - `.claude/agents/engine3-zone-lab.md`: short "daily learner run" section (grade the day → note → proposals → docs-only PR + summary to Brian). No rules or numbers in the prompt.
 - Learning tab: `learningRegistry.js` Zone Lab entry now reads the log + counts open proposals (was "NOT LEARNING YET"). Tests 15/15.
 - Rulebook §7 updated. Waits on owner: merge; OK to create the daily scheduled run after the close; whether Zone Lab may merge its own docs-only log PRs.
+
+## 2026-12-08 — Engine 28 Backtester: approach-buffer stop (owner via Engine 3 Lead)
+- Research only. Branch `engine28-backtest-buffer-stop-20261208`; scripts `scripts/research/engine28BufferStop/`; report `docs/engine28/backtests/BUFFER_STOP_2026-12-08.md`.
+- Buffer entries (20%, and 15%/min 2) under S0 live 0.25% stop, S1 halfway far edge to midline, S2 far edge + 1. No real trade entered in the buffer; 3 Engine 3 + Engine 4 Replay calls did (1 at 15%), equal under every stop. Wider 14-call look (Engine 4 not required): S1 stopped out no winner, average loss ~40% smaller.
+- Next: re-test at 20-30 buffer entries (What-If EDGE20_HALFSTOP keeps scoring a similar stop). Waits on owner: nothing to decide yet; merge OK for the docs/scripts.
