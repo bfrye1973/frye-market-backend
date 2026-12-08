@@ -103,7 +103,25 @@ Applies to the Minute (ii) C card (Submicro card, `waveEnd.scope` `MINUTE_W2_C`)
 ## 7. Confluence rule (owner, Dec 1 2026)
 When a wave Fib level sits within 3.00 points of an active Engine 26 zone midline, and price comes within 3.00 points of that cluster, flag HIGH CONFLUENCE: the wave is likely to finish near there. Logged every time so the Scorer can measure the hit rate. Not a probability until calibrated. Example: Submicro W3 0.618 at 7430.75 vs zone midline 7432.75; W3 topped at 7428.25.
 
-## 8. Current count (Dec 7, 2026 — owner degree shift, 08:18–08:34 AZ; lines approved 08:46 AZ)
+## 8d. Current count (Dec 8, 2026 — owner 06:12 AZ: "put next levels to look for in minute 3 up and submicro 1 up in strategy card")
+
+On the cards from 2026-12-08T13:12Z; earlier views unchanged. All CANDIDATE; the owner confirms. Section 8 (Dec 7) stays the history of the (ii) DOWN view.
+- **Owner rule (Dec 8): a wave in motion shows only its own fibs.** The Submicro card lists only the Submicro 2 retracement + its hard limit; the next wave's targets are one "NEXT" row.
+
+| Degree | Count | Key levels |
+|---|---|---|
+| Minute | **(ii) C end CANDIDATE 7209.50** (12/07 12:50 AZ; (ii) 0.5 = 7210.50) → **(iii) UP CANDIDATE** | Main list = (iii) targets from 7209.50 = (i) 455.75 × 1.0 7665.25 / 1.272 7789.25 / 1.618 7947.00 / 2.0 8121.00 / 2.618 8402.75. Hurdles: 7319.75 (confirm (ii) done: 5 up + 10m close above), 7433.50 (B), 7438.25 ((i) top, (iii) must exceed). **MUST HOLD 7209.50**: a 10m close below = C not done → 7188.00 (C 2.0) / 7156.50 ((ii) 0.618); not a kill. **Kill** 10m close < 6982.50 (owner recounts). (ii) retrace 7330.75 / 7264.25 / 7210.50 / 7156.50 / 7080.00 only as a small backstop line, hard limit 6982.50. |
+| Submicro | **Submicro 1 UP (candidate)** 7209.50 → 7273.25 (12/08 02:00 AZ, 63.75); **Submicro 2 DOWN in motion** | Submicro 2 retrace: 0.236 7258.25 / 0.382 7249.00 / 0.5 7241.50 / 0.618 7233.75 / 0.786 7223.25; **HARD LIMIT 7209.50** (10m close below = Submicro 1 broken, (ii) C not done → 7188.00 / 7156.50). Low so far 7244.75 (03:50 AZ, owner point), stepped down by closed 10m bars after it (touchedAt = bar close, never backdated). **NEXT: Submicro 3 up** = Submicro 2 low + 63.75 × 1.0 / 1.272 / 1.618 / 2.0 / 2.618 (from 7244.75: 7308.50 / 7325.75 / 7348.00 / 7372.25 / 7411.75), recomputed from the running low; must exceed 7273.25. Bounce overlaps: could be an a-b-c. |
+
+**The 7209.50 line (Minute MUST HOLD = Submicro 2 hard limit), one rule for both cards** (Sentinel #681; closed 10m bars that start at or after the C-low bar close; each event shown only from its bar close, stored, never reverts):
+- **Wick below, close at or above:** flag "hard limit breached by wick" on both cards (Submicro status `HARD_LIMIT_BREACHED_BY_WICK`, Minute status `CANDIDATE_HARD_LIMIT_BREACHED_BY_WICK`, `mustHold.status` `BREACHED_BY_WICK`); the Submicro 3 targets are hidden. The (iii) targets stay, flagged.
+- **10m close below:** Minute (ii) C not done: `mustHold.status` `BROKEN` with the bar close time, headline "MINUTE (ii) C NOT DONE — C running (low so far X)", (iii) targets not valid until a new C low (moved to `invalidLevels`). Submicro: headline "SUBMICRO 1 BROKEN — Minute (ii) C not done (low so far X)", `killRule.firedAtUtc`, no Submicro 3 targets.
+- The Minute kill line (10m close < 6982.50) and the Rule C1 gate reading are unchanged.
+- If neither the bars nor the touch store hold the 12:50 AZ bar, the (ii) C wave end uses the owner anchor 7209.50 for that bar, labelled `OWNER_C_LOW_ANCHOR` (never as a completed bar) and not written to the store.
+
+The Minute (ii) C wave end of section 6b stays as published (scope `MINUTE_W2_C`, CANDIDATE 7209.50, same leg id, so no second phone alert). In code: roles `minute.w2.c.low`, `submicro.s1.high`, `submicro.s2.low` (`runningPoint`); stages `W3_UP_CANDIDATE_AFTER_W2_C_END` (Minute), `W2_DOWN_AFTER_W1_UP_CANDIDATE` (Submicro); 2.618 uses the same rule as the Fib engine (low + length × ratio, rounded to 0.25).
+
+## 8. Previous count (Dec 7, 2026 — owner degree shift, 08:18–08:34 AZ; lines approved 08:46 AZ)
 
 On the cards from 2026-12-07T15:32Z; earlier views unchanged. Master Sheet Minute History rows 34-36. The Minute (iv) count (8c) was killed 12/06 18:00 AZ and is retired (no "(iv)" / "(v)" wording from 15:32Z). All CANDIDATE unless stated.
 

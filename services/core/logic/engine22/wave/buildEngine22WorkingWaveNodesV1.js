@@ -167,6 +167,9 @@ function nov29W3Model(currentWavelength,degree){
   if(w.stage==="W2_DOWN_CANDIDATE"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w2Candidate");
   if(w.stage==="PARENT_W2_C_TARGETS"&&w.recountFromUtc&&w.parentLegs&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".parentW2C");
   if(w.stage==="MINOR_1_2_DEGREE_SHIFT"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".minorShift");
+  // Owner 12/08 06:12 AZ (from 13:12Z): Minute keeps its (0) / (i) / (ii) A / B nodes and adds (ii) C = end CANDIDATE. No new chart lines
+  // (the (iii) targets and the Submicro 2 fibs are card-only until the owner approves a chart preview); the Submicro card has no map model.
+  if(w.stage==="W3_UP_CANDIDATE_AFTER_W2_C_END"&&w.recountFromUtc&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w3CandidateAfterIiC");
   // Owner chart request 12/06 15:36 AZ (with the 22:19Z floor fix, card field floorFix): Minute (0)-(iv) labels and the (iv) A / B / C
   // legs on the Minute degree; the Submicro C-targets card keeps only its lines (no leg nodes).
   if(w.stage==="W4_DOWN_END_CANDIDATE"&&w.floorFix&&Array.isArray(w.waves))return nov29RecountModel(w,degree,".w4EndCandidate");
@@ -224,13 +227,15 @@ function nov29RecountModel(w,degree,suffix){
   const sourcePath="currentWavelength.ownerNov29LowerDegree."+degree;
   const mk=n=>String(w.waves.find(x=>x?.wave===n)?.mark??("W"+n));
   const end=suffix===".w5EndZone",abc=suffix===".w2Abc",done=suffix===".w5Complete"||suffix===".w5CompleteMinuteI",pc=suffix===".parentW4C",m4=suffix===".w4EndCandidate";
-  const m2=suffix===".w2Candidate",pc2=suffix===".parentW2C",mn=suffix===".minorShift";
+  const m2=suffix===".w2Candidate",pc2=suffix===".parentW2C",mn=suffix===".minorShift",m3c=suffix===".w3CandidateAfterIiC";
   const pcLines=pc&&w.floorFix; // after the floor fix the (iv) legs are Minute nodes; Submicro shows lines only
   const pm=String(w.parentLabel??"").replace(/\s*C$/,"");
   // (0) = the owner-marked Primary W4 low 6899 (11/20, time ~12:00 AZ as used by the Intermediate touch window; date-only on the
   // anchor), so the label carries "time ~12:00".
   // (0): only with the owner's time (11/20 14:00 from 22:39Z); before that no node (no invented time; Sentinel #640 follow-up).
-  const specs=m2?[["w0Low","(0)",w.w1?.low],["w1High",mk(1),w.w1?.high],["w2ALow",mk(2)+" A",w.w2ALow],["w2BHigh",mk(2)+" B",w.w2BHigh],
+  const specs=m3c?[["w0Low","(0)",w.w1?.low],["w1High",mk(1),w.w1?.high],["w2ALow",mk(2)+" A",w.w2ALow],["w2BHigh",mk(2)+" B",w.w2BHigh],
+      ["w2CLow",mk(2)+" C = "+mk(2)+" end (CANDIDATE)",w.w2CLow]]
+    :m2?[["w0Low","(0)",w.w1?.low],["w1High",mk(1),w.w1?.high],["w2ALow",mk(2)+" A",w.w2ALow],["w2BHigh",mk(2)+" B",w.w2BHigh],
       ...(w.w2CLowSoFar?[["w2CLowSoFar",mk(2)+" C (low so far)",w.w2CLowSoFar]]:[])]
     :mn?w.waves.filter(x=>x?.to).map(x=>["minor"+x.wave,String(x.mark),x.to])
     :pc2?[]
@@ -259,7 +264,7 @@ function nov29RecountModel(w,degree,suffix){
     }];
   });
   if(!anchors.length&&!pcLines&&!pc2)return null;
-  const lv=done||m4||m2||mn?[]:pc2?[
+  const lv=done||m4||m2||mn||m3c?[]:pc2?[
     ...(Array.isArray(w.levels)?w.levels:[]).filter(l=>tick(l?.price)).map(l=>({key:String(l.key),kind:"C_TARGET",label:pm+" C "+Number(l.ratio).toFixed(3)+(l.status==="TOUCHED"?" (passed)":l.next?" (next)":""),
       ratio:Number.isFinite(l.ratio)?l.ratio:null,price:l.price,status:l.status==="TOUCHED"?"TOUCHED":"WATCH"})),
     ...(tick(w.hardLimit?.price)?[{key:"parentHardLimit",kind:"HARD_LIMIT",label:pm+" hard limit "+Number(w.hardLimit.price).toFixed(2)+" (wave 2 never below the wave 1 start)",ratio:null,price:w.hardLimit.price,status:"WATCH"}]:[]),
@@ -408,7 +413,7 @@ export function buildEngine22WorkingWaveNodesV1({currentWavelength,degreeStates,
   // Minor joins only with the owner's 12/07 degree shift (Minor 1 / 2); then the older Minor degree-state
   // nodes are hidden (kept as models, not displayed), as for Minute.
   const nov29Models=["micro","submicro","minute","minor"].map(d=>nov29W3Model(currentWavelength,d))
-    .filter(m=>m&&(m.degree!=="minute"||m.modelVersion.endsWith(".w4EndCandidate")||m.modelVersion.endsWith(".w2Candidate"))
+    .filter(m=>m&&(m.degree!=="minute"||m.modelVersion.endsWith(".w4EndCandidate")||m.modelVersion.endsWith(".w2Candidate")||m.modelVersion.endsWith(".w3CandidateAfterIiC"))
       &&(m.degree!=="minor"||m.modelVersion.endsWith(".minorShift")));
   const nov29Degrees=new Set(nov29Models.map(m=>m.degree));
   const models=[...REVIEW_SOURCES.map(r=>fromModel(currentWavelength,
