@@ -14,9 +14,10 @@
 // turns a midline-chop entry block into a one-step grade cut while the midline is defended (owner §10 core principle).
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
-import { normalizeEngine22Submicro, normalizeEngine22Fib, readSubmicroCard } from "./sourceEngine22.js";
+import { normalizeEngine22Submicro, normalizeEngine22Fib, readSubmicroCard, readEngine22SubmicroCard } from "./sourceEngine22.js";
 import { readEngine18Context, readEngine18Liquidity, readEngine18InZone } from "./sourceEngine18.js";
 import { acceptanceOwnerText } from "./midlineAcceptance.js";
+import { waveEndSupport } from "./waveEndState.js";
 
 export const READ_ORDER = Object.freeze(["ENGINE22_SUBMICRO", "ENGINE26_LOCATION", "ENGINE18_LIQUIDITY", "PRICE_ACTION", "ENGINE4_VOLUME"]);
 const toMs = (x) => (typeof x === "number" ? x : Number.isFinite(Date.parse(String(x ?? ""))) ? Date.parse(String(x)) : null);
@@ -35,6 +36,15 @@ export function readEngine22Step({ args = {}, now, seen = null, bars10m = [], co
   const engine22 = normalizeEngine22Submicro({ engine22Submicro: args.engine22Submicro, engine22WaveStrategy: args.engine22WaveStrategy, now, seen, config });
   const fib = normalizeEngine22Fib({ engine22Fib: args.engine22Fib, engine22WaveStrategy: args.engine22WaveStrategy, now, config });
   return { card, engine22, fib };
+}
+
+// Step 1, Engine 22 wave-end STATE (waveEndState.js; switch ENGINE3_V7_WAVE_END_STATE_ENABLED): the same Submicro card through
+// the shared reader with the wave-end state (CANDIDATE / DEVELOPING / CONFIRMED / KILLED, known-at <= now only), and the
+// support v7 may take from it this cycle. Read every cycle whatever the switch (OFF: shadow only). Never throws.
+export function readWaveEndStep({ args = {}, now, bars10m = [], config = ENGINE3_V7_CONFIG } = {}) {
+  let card = null;
+  try { card = readEngine22SubmicroCard({ engine22WaveStrategy: args.engine22WaveStrategy ?? null, now, bars10m, r6: true, waveEndState: true }); } catch { card = null; }
+  return { card, support: waveEndSupport({ card, bars10m, now, config }) };
 }
 
 // Step 3 (and the legacy rule 14 Engine 18 input, unchanged: still `engine18Record`, not wired by the snapshot).
@@ -104,15 +114,39 @@ export function readEngine4Step({ args = {}, now }) {
   return { read: true, reasonIfNot: null, ageMs: now - at, data: { state: r.state ?? null, side: r.side ?? null, read: r.read ?? null, usedByDecision: false } };
 }
 
+// Pre-open brief (preOpenBrief.js): the Engine 22 Submicro card (shared reader, tolerant R6 fields) and the Engine 18
+// votes (inZone minute read first, the zone card as the fallback) that the brief keeps from v7's last pre-halt cycle.
+// Read whatever R5 / R6 are set to (the brief is built and logged with every switch OFF). Never throws.
+export function readPreOpenSources({ args = {}, g = null, now, bars10m = [], config = ENGINE3_V7_CONFIG } = {}) {
+  let card = null, engine18 = { read: false, reasonIfNot: "NOT_READ" };
+  // The card read NOW (point in time): the carry at the reopen takes its kill / wave context from it (never from the brief).
+  try { card = readEngine22SubmicroCard({ engine22WaveStrategy: args.engine22WaveStrategy ?? null, now, bars10m, r6: true, waveEndState: true }); } catch { card = null; }
+  try {
+    const iz = args.engine18ZoneRead || args.engine18ZoneFeedApi ? readEngine18InZone({ engine18ZoneRead: args.engine18ZoneRead ?? null, engine18ZoneFeedApi: args.engine18ZoneFeedApi ?? null, g, now, barContract: args.barContract ?? null, config }) : null;
+    if (iz?.read) {
+      engine18 = { read: true, via: "ENGINE18_IN_ZONE", asOf: Number.isFinite(iz.data.asOfMs) ? new Date(iz.data.asOfMs).toISOString() : null,
+        votes: { TOP: iz.data.votes?.TOP ?? null, MIDLINE: iz.data.votes?.MIDLINE ?? null, BOTTOM: iz.data.votes?.BOTTOM ?? null }, sizeClass: iz.data.sizeClass ?? null };
+    } else {
+      const lq = readEngine18Liquidity({ engine18Feed: args.engine18Feed ?? null, g, now, config, r6: true });
+      if (lq.read) {
+        const st = (k) => lq.data.levels.find((l) => l.level === k)?.state ?? null;
+        engine18 = { read: true, via: "ENGINE18_ZONE_CARD", asOf: Number.isFinite(Number(args.engine18Feed?.asOfMs)) ? new Date(Number(args.engine18Feed.asOfMs)).toISOString() : null,
+          votes: { TOP: st("TOP"), MIDLINE: st("MIDLINE"), BOTTOM: st("BOTTOM") }, sizeClass: lq.data.zoneSizeClass ?? null };
+      } else engine18 = { read: false, reasonIfNot: iz && !iz.read ? iz.reasonIfNot : lq.reasonIfNot };
+    }
+  } catch { engine18 = { read: false, reasonIfNot: "ENGINE18_READ_ERROR_IGNORED" }; }
+  return { card, engine18 };
+}
+
 // The published `context` (record field), in read order.
-export function buildContextRecord({ now, card, location, liquidity, inZone = undefined, zoneView = null, evidence = null, engine4, confluence, siren, sirenSource }) {
+export function buildContextRecord({ now, card, location, liquidity, inZone = undefined, zoneView = null, evidence = null, engine4, confluence, siren, sirenSource, waveEndLine = null }) {
   const age = (iso) => { const t = toMs(iso); return t === null ? null : now - t; };
   const strip = (x) => { if (!x) return null; const { read, reasonIfNot, ...rest } = x; return rest; };
   const g = location?.zone ?? null;
   const m = evidence?.midline ?? null;
   const sources = [
     { step: 1, source: "ENGINE22_SUBMICRO", read: card?.read === true, reasonIfNot: card?.read ? null : card?.reasonIfNot ?? "NOT_READ",
-      ageMs: card?.read ? age(card.publishedAt) : null, text: card?.text ?? "Submicro not read", data: card?.read ? strip(card) : null },
+      ageMs: card?.read ? age(card.publishedAt) : null, text: `${card?.text ?? "Submicro not read"}${card?.read && waveEndLine ? `; ${waveEndLine}` : ""}`, data: card?.read ? strip(card) : null },
     { step: 2, source: "ENGINE26_LOCATION", read: Boolean(g), reasonIfNot: g ? null : location?.alarm === "UNKNOWN" ? "NO_AS_OF_PRICE" : "NO_ENGINE26_ZONE", ageMs: null,
       text: g ? `zone ${g.low}-${g.high}, midline ${g.midline}, buffer ${g.band} (${location.approachSide ?? "UNKNOWN"} side), alarm ${location.alarm}` : "Engine 26 zone not read",
       data: g ? { zoneId: location.zoneId ?? null, low: g.low, high: g.high, midline: g.midline, buffer: g.band, approachSide: location.approachSide ?? null,

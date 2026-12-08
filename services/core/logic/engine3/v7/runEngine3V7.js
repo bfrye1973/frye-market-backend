@@ -17,10 +17,13 @@ import { readLocation } from "./location.js";
 import { trackVisit } from "./visit.js";
 import { updateZoneState } from "./zoneState.js";
 import { buildEvidence } from "./evidence.js";
-import { decide } from "./decision.js";
+import { decide, seedCarriedCall, dropHeldCall } from "./decision.js";
 import { checkEntry, normalizeRoomCheckMode, ROOM_CHECK_MODES } from "./entryChecks.js";
 import { buildFibSiren } from "./fibSiren.js";
-import { readOrderEnabled, r6Enabled, readEngine22Step, readEngine18Step, readEngine4Step, buildContextRecord, midlineDefenseRead } from "./context.js";
+import { readOrderEnabled, r6Enabled, readEngine22Step, readEngine18Step, readEngine4Step, buildContextRecord, midlineDefenseRead, readPreOpenSources, readWaveEndStep } from "./context.js";
+import { waveEndStateEnabled, engine3V7WaveEndStateEnabled, applyToEngine22, applyToCard, waveEndText, WAVE_END_STATE_SHADOW_SCHEMA } from "./waveEndState.js";
+import { preOpenEnabled, engine3V7PreOpenBriefEnabled, advance as preOpenAdvance, decideCarry, finishCarry, carriedGuard, captureOf, inHalt, lookedAtLine,
+  PRE_OPEN_SHADOW_SCHEMA } from "./preOpenBrief.js";
 import { buildConfluence, confluenceSiren } from "./confluence.js";
 import { acceptanceOn, engine3V7AcceptanceEnabled } from "./midlineAcceptance.js";
 import { stableGoOn, engine3V7StableGoEnabled, stepGo } from "./stableGo.js";
@@ -209,8 +212,20 @@ function core(args) {
   // R5 read order, step 1 (owner §11): the Engine 22 Submicro card is read FIRST, before any other part runs.
   const r5 = readOrderEnabled(args, config);
   const r6 = r6Enabled(args, config);
+  // Pre-open brief (preOpenBrief.js): build the brief from the capture carried in state (never from this cycle's view).
+  const preOn = preOpenEnabled(args, config);
+  let pre = null, preError = null;
+  try { pre = preOpenAdvance({ prior: prior?.preOpen ?? args.carry?.preOpen ?? null, now, bars5m, bars10m, config }); } catch (e) { preError = String(e?.message ?? e).slice(0, 200); }
   const e22Read = readEngine22Step({ args, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, bars10m, config, r5, r6 });
   const card = e22Read.card;
+  // Engine 22 wave-end state (waveEndState.js; switch ENGINE3_V7_WAVE_END_STATE_ENABLED, default OFF = nothing below changes).
+  // ON: a usable CANDIDATE / CONFIRMED fills the wave-end slot the existing rules read (R3 A++ path, rule 13 raise, R5/R6
+  // confluence raise); KILLED drops any wave-end support. Price proof is still required by those rules.
+  const weOn = waveEndStateEnabled(args, config);
+  let weRead = null;
+  try { weRead = readWaveEndStep({ args, now, bars10m, config }); } catch { weRead = null; }
+  const weSupport = weRead?.support ?? null;
+  const cardD = weOn ? applyToCard(card, weSupport) : card; // the card as the grade rules read it
 
   let location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: prior?.visit ?? null, config });
   const g = location.zone;
@@ -221,7 +236,7 @@ function core(args) {
     location = readLocation({ engine26LocationCandidate: args.engine26LocationCandidate, engine26ReactionHandoff: args.engine26ReactionHandoff, price, last10m: bars10m.at(-1) ?? null, bars10m, now, priorVisit: v.state, config });
   }
   const zs = updateZoneState({ prior: prior?.zoneState, zone: g, bars5m, bars10m, now, config });
-  const engine22 = e22Read.engine22;
+  const engine22 = weOn ? applyToEngine22(e22Read.engine22, weSupport) : e22Read.engine22;
   // Read order step 3: Engine 18 (legacy rule 14 input unchanged; R5 liquidity at the midline / edges).
   const e18Read = readEngine18Step({ args, g, now, approachSide: location.approachSide, config, r5, r6 });
   const engine18 = e18Read.legacy;
@@ -231,18 +246,18 @@ function core(args) {
   const fibSirenC = buildFibSiren({ fib, zones: [g, location.nearestBelow, location.nearestAbove], price, bars10m, now, config });
   // R5: generic level confluence (Submicro levels x zone x Engine 18). It drives the siren when the Engine 22
   // C-target siren has no data (legacy shape kept while Engine 22 publishes it; Zone Lab compares).
-  const confluence = r5 ? buildConfluence({ card, g, liquidity: e18Read.liquidity, ...(r6 ? { inZone: e18Read.inZone } : {}), price, bars10m, now, config }) : null;
+  const confluence = r5 ? buildConfluence({ card: cardD, g, liquidity: e18Read.liquidity, ...(r6 ? { inZone: e18Read.inZone } : {}), price, bars10m, now, config }) : null;
   const useConfluence = r5 && !fib.available;
   const latchedTurn = useConfluence && prior?.frozen?.visitId && prior.frozen.visitId === v.view.visitId ? prior.frozen.siren ?? null : null;
-  const fibSiren = useConfluence ? confluenceSiren(confluence, card) : fibSirenC;
+  const fibSiren = useConfluence ? confluenceSiren(confluence, cardD) : fibSirenC;
   // A count killed by a completed 10m close (kill / invalid level) ends the owner wave point's trend too.
   const killed = fibSiren.reason === "COUNT_KILLED_10M_CLOSE" || fibSiren.reason === "ENGINE22_COUNT_INVALID";
   const e22Grade = { ...engine22, ...(killed ? { trendDirection: null, waveDirection: null, expectedNextDirection: null } : {}),
     fibTurn: !useConfluence ? (fibSiren.state === "SIREN" ? { turnDirection: fibSiren.turnDirection, band: fibSiren.band } : null)
       // R5: the confluence turn grades while SIREN now or latched earlier this visit (R4 rule 4 latch: cleared by a 10m
       // kill or a 5m close beyond the band), so the grade does not depend on the cycle a call is published in.
-      : confluence.gradeRaise || (latchedTurn && confluence.side === latchedTurn.turn && confluence.state !== "OFF" && card?.publishTimeKnown === true
-          && (!r6 || !card?.waveEnd || card.waveEnd.aPlusPlusEligible === true))
+      : confluence.gradeRaise || (latchedTurn && confluence.side === latchedTurn.turn && confluence.state !== "OFF" && cardD?.publishTimeKnown === true
+          && (!r6 || !cardD?.waveEnd || cardD.waveEnd.aPlusPlusEligible === true))
         ? { turnDirection: confluence.side, band: confluence.gradeRaise ? fibSiren.band : { low: latchedTurn.low, high: latchedTurn.high } } : null };
   // Midline acceptance (owner Dec 7; switch OFF by default): shadow always, effect only ON.
   const accOn = acceptanceOn(args, config);
@@ -250,7 +265,35 @@ function core(args) {
   const goOn = stableGoOn(args, config);
   const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, fibSiren, config, acceptanceEnabled: accOn,
     stableGoEnabled: goOn });
-  const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, bars10m, price, now, config });
+  // Pre-open brief, at the reopen: guard a carried call still held, or decide the carry once (shadow when OFF).
+  let priorDecision = prior?.decision;
+  let carry = pre?.state?.carry ?? null, carryNow = null, carryPending = null, preSrc = null;
+  const lastDone1m = bars1m.at(-1)?.closeTimeMs ?? null;
+  try {
+    preSrc = readPreOpenSources({ args, g, now, bars10m, config });
+    if (pre?.brief) {
+      const gr = carriedGuard({ carry, priorDecision, reopenMs: pre.reopenMs, now, bars1m, bars5m, bars10m, evidence, brief: pre.brief, card: preSrc.card, config });
+      if (gr) { priorDecision = dropHeldCall(priorDecision, gr, lastDone1m); carry = { ...carry, endedBy: gr, endedAt: new Date(now).toISOString() }; carryNow = { status: gr }; }
+      if (!carry) {
+        const dc = decideCarry({ brief: pre.brief, reopenMs: pre.reopenMs, now, location, visit: v.view, bars1m, bars5m, bars10m, evidence, card: preSrc.card, asOf, config });
+        if (dc.final) carry = carryNow = dc; else if (dc.status === "RECHECK_ENTRY") carryPending = dc; else if (!dc.silent) carryNow = dc;
+      }
+    }
+  } catch (e) { preError = String(e?.message ?? e).slice(0, 200); carryPending = null; }
+  let d = decide({ prior: priorDecision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, bars10m, price, now, config });
+  if (carryPending) {
+    try {
+      const seeded = seedCarriedCall({ visitId: v.view.visitId, call: carryPending.candidate, establishedBarCloseMs: carryPending.candidate.establishedBarCloseMs, now, price,
+        candidateId: location.candidateId ?? null, haltStartMs: pre.haltStartMs });
+      const dC = decide({ prior: seeded, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, bars10m, price, now, config });
+      const mdC = r6 ? midlineDefenseRead({ side: dC.direction, inZone: e18Read.inZone, liquidity: e18Read.liquidity, evidence, zoneView: zs.view, card, config }) : null;
+      const eC = checkEntry({ decision: dC, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null,
+        ...(r6 ? { midlineDefense: mdC } : {}), config, roomMode: args.roomCheckMode === undefined ? undefined : normalizeRoomCheckMode(args.roomCheckMode), stableGo: goOn });
+      carry = carryNow = finishCarry({ pending: carryPending, decision: dC, entry: eC, grade: dC.grade, enabled: preOn, now });
+      if (carry.status === "CARRIED") d = dC;
+    } catch (e) { preError = String(e?.message ?? e).slice(0, 200); }
+  }
+  const carriedActive = Boolean(d.state?.carriedFromBrief && d.state.held && d.state.establishedBarCloseMs === d.state.carriedFromBrief.establishedBarCloseMs);
   // R6: who defends the midline for the call's side (read order steps 3 + 4); chop then lowers the grade instead of blocking.
   const midDefense = r6 ? midlineDefenseRead({ side: d.direction, inZone: e18Read.inZone, liquidity: e18Read.liquidity, evidence, zoneView: zs.view, card, config }) : null;
   const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null,
@@ -267,15 +310,19 @@ function core(args) {
   // call's confirming (evidence) bar close.
   let grade = d.grade ?? "none";
   let r6Notes = [];
-  if (r6 && isCall) ({ grade, notes: r6Notes } = r6GradeAdjust({ grade, fibTurn: Boolean(e22Grade.fibTurn), waveEnd: card?.waveEnd ?? null,
+  if (r6 && isCall) ({ grade, notes: r6Notes } = r6GradeAdjust({ grade, fibTurn: Boolean(e22Grade.fibTurn), waveEnd: cardD?.waveEnd ?? null,
     callEvidenceCloseMs: d.callEvidenceCloseMs, gradeStepsDown: entry.gradeStepsDown ?? 0 }));
   let reason;
   if (isCall && entry.entryOk) reason = `Decision: ${d.direction} ${grade} path ${d.path} (${d.subtype.toLowerCase().replace(/_/g, " ")}), held ${d.heldCycles} cycles; entry OK${entry.cautions?.length ? ` (caution: ${entry.cautions[0].text})` : ""}`;
   else if (isCall) reason = `Entry checks: ${d.direction} ${grade} path ${d.path} held, entry not OK now: ${entry.blockers[0]?.text}${entry.blockers[0]?.rule ? ` (rule ${entry.blockers[0].rule})` : ""}`;
   else reason = `${d.part}: ${d.why}`;
+  const carryE22 = carry?.context?.engine22Now ?? null;
+  if (carriedActive && isCall) reason += ` [pre-open brief: ${d.direction} carried from the close${carryE22?.mode === "PRICE_RULES_ONLY" ? `; ${carryE22.note}` : ""}]`;
+  else if (carry?.endedBy && carryNow?.status === carry.endedBy) reason += ` [pre-open brief: carried ${carry.carried?.direction ?? "call"} ended: ${carry.endedBy.toLowerCase().replace(/_/g, " ")}]`;
   if (r5) {
     // R5: the reason says what Engine 3 looked at first (owner §11.4: "Submicro not read" instead of guessing).
-    const parts = [card?.read ? `Submicro ${card.wave} ${card.direction} ${card.status.toLowerCase()}${card.expectation.state === "CANCELLED" ? " (expectation cancelled)" : ""}` : "Submicro not read",
+    const weLine = weOn ? waveEndText(weRead?.card, weSupport) : null;
+    const parts = [card?.read ? `Submicro ${card.wave} ${card.direction} ${card.status.toLowerCase()}${card.expectation.state === "CANCELLED" ? " (expectation cancelled)" : ""}${weLine ? `, ${weLine}` : ""}` : "Submicro not read",
       ...(fibSiren.text && ["SIREN", "WATCH"].includes(fibSiren.state) ? [fibSiren.text] : []),
       ...(e18Read.liquidity?.read ? [] : ["Engine 18 not read"])];
     reason += ` [${parts.join("; ")}]`;
@@ -364,18 +411,51 @@ function core(args) {
         callNow: isCall ? `${d.direction} ${grade}` : d.direction, liveEffect: false })) : [] } : {}),
     // R5: what Engine 3 looked at, in the owner's read order (Trader View "What Engine 3 looked at").
     ...(r5 ? { context: buildContextRecord({ now, card, location, liquidity: e18Read.liquidity, ...(r6 ? { inZone: e18Read.inZone } : {}), zoneView: zs.view, evidence, engine4: readEngine4Step({ args, now }),
-      confluence, siren: fibSiren, sirenSource: useConfluence ? "ENGINE3_V7_R5_CONFLUENCE" : "ENGINE22_C_TARGETS" }) } : {}),
+      confluence, siren: fibSiren, sirenSource: useConfluence ? "ENGINE3_V7_R5_CONFLUENCE" : "ENGINE22_C_TARGETS", waveEndLine: weOn ? waveEndText(weRead?.card, weSupport) : null }) } : {}),
+    // Engine 22 wave-end state used (switch ON only; OFF publishes waveEndStateShadow below instead).
+    ...(weOn ? { waveEndState: waveEndRecord(weRead, weSupport, true) } : {}),
+    ...preOpenRecord({ pre, carry, carryNow, preOn, now, config, preError }),
     zoneLab: { e3: isCall && entry.entryOk ? d.direction : "NEUTRAL", direction: d.direction, grade: d.grade === undefined || d.grade === null ? null : grade, entryOk: isCall && entry.entryOk, visitId: v.view.visitId,
       path: isCall ? d.path : null, pathMode: isCall ? d.mode ?? null : null, midlineTouch: isCall && d.subtype === "MIDLINE_HOLD" ? d.midlineTouch ?? null : null,
       fibSiren: fibSiren.state, watch: d.watch?.strength ?? null,
       scoreable: warnings.length === 0, ...(warnings.length ? { unscoreableReason: warnings[0] } : {}) },
-    reasonCodes: [...v.view.reasonCodes, ...d.reasonCodes],
+    reasonCodes: [...v.view.reasonCodes, ...d.reasonCodes, ...(pre?.codes ?? []), ...(carryNow?.status && carryNow.final !== false ? [`PRE_OPEN_${carryNow.status}`] : [])],
     error: null,
   };
   if (goOn) applyStableGo(output, goRun.record, { d, isCall, entry });
   else output.goShadow = { ...goRun.record, shadow: true, liveEffect: false };
+  // "What Engine 3 looked at": the pre-open brief line when it was used or shadowed.
+  if (output.preOpenBrief?.lookedAt && Array.isArray(output.context?.lookedAt)) output.context.lookedAt = [...output.context.lookedAt, `6. ${output.preOpenBrief.lookedAt}`];
+  // Capture what v7 saw on this evaluation for the next brief (only outside a halt; the brief reads only the capture
+  // taken at or before the halt start).
+  let preState = pre?.state ?? prior?.preOpen ?? null;
+  try {
+    if (pre?.state) {
+      preState = { ...pre.state, carry: carry?.final ? carry : pre.state.carry ?? null };
+      // Market live = a completed 1m bar within priceMaxAgeMs (a holiday / dead feed never refreshes the capture).
+      const live = Number.isFinite(lastDone1m) && now - lastDone1m <= config.input.priceMaxAgeMs;
+      if (live && !inHalt(now, config)) preState.capture = captureOf({ now, location, visit: v.view, zoneView: zs.view, evidence, decision: d, grade: isCall ? grade : null, card: preSrc?.card ?? null, engine18: preSrc?.engine18 ?? null });
+    }
+  } catch { /* the brief never breaks the cycle */ }
+  // Switch OFF: a parallel shadow v7 with the wave-end state ON (its own state chain, carried in this state) shows what would
+  // change; the live record and decisions stay as they are. Runs only while the card shows a published wave end. Never throws.
+  let weShadowState = null;
+  if (!weOn && !args._waveEndShadowRun && config.waveEndState?.shadow !== false && weRead?.card?.waveEndState?.visible) {
+    try {
+      const altPrior = prior?.waveEndShadow?.schema === STATE_SCHEMA && prior.waveEndShadow.version === ENGINE3_V7_VERSION ? prior.waveEndShadow
+        : prior ? (({ waveEndShadow, ...rest }) => rest)(prior) : null;
+      const alt = core({ ...args, waveEndStateEnabled: true, _waveEndShadowRun: true, priorState: altPrior });
+      const a = alt.output;
+      weShadowState = alt.nextState ?? null;
+      const pick = (o) => ({ direction: o.direction ?? null, grade: o.grade ?? null, entryOk: o.entryOk ?? null, path: o.path ?? null, subtype: o.subtype ?? null, heldCycles: o.heldCycles ?? 0 });
+      const live = pick(output), would = pick(a);
+      output.waveEndStateShadow = { schema: WAVE_END_STATE_SHADOW_SCHEMA, ...waveEndRecord(weRead, weSupport, false), live, wouldBe: { ...would, reason: a.reason ?? null },
+        differs: JSON.stringify(live) !== JSON.stringify(would), liveEffect: false };
+    } catch (e) { output.waveEndStateShadow = { schema: WAVE_END_STATE_SHADOW_SCHEMA, error: String(e?.message ?? e).slice(0, 200), liveEffect: false }; }
+  }
   const nextState = { schema: STATE_SCHEMA, version: ENGINE3_V7_VERSION, lastEvaluatedAtMs: now, visit: v.state, zoneState: zs.state, decision: d.state,
-    frozen: evidence.frozen ?? null, scoring: entry.scoring ?? prior?.scoring ?? null, engine22Seen: engine22.seen ?? {}, lastOutput: output,
+    frozen: evidence.frozen ?? null, scoring: entry.scoring ?? prior?.scoring ?? null, engine22Seen: engine22.seen ?? {}, ...(preState ? { preOpen: preState } : {}),
+    ...(weShadowState ? { waveEndShadow: weShadowState } : {}), lastOutput: output,
     ...(goOn ? { go: goRun.state } : { goShadow: goRun.state }) };
   return { output, nextState };
 }
@@ -398,6 +478,40 @@ function applyStableGo(out, go, { d, isCall, entry }) {
   out.reason = `Stable GO (P14): ${go.side} ${out.grade} since ${t}Z at ${go.startPrice}; price ${go.priceVsEntryArea === "INSIDE" ? "inside the entry area" : go.priceVsEntryArea === "BEYOND_FAVORABLE" ? `beyond the entry area in the ${go.side} direction (pullback limit ${go.limitPrice})` : `beyond the entry area against the ${go.side}`}. Now: ${out.reason}`;
   out.entryEligibility = { ...out.entryEligibility, ok: true, blockers: [], freshBlockersIgnoredByGo: entry.blockers.map((b) => b.code), goActive: true };
   out.zoneLab = { ...out.zoneLab, e3: go.side, entryOk: true, goActive: true };
+}
+
+// Engine 22 wave-end state on the record (what v7 read and whether it supports a side). Same shape ON and in the shadow.
+function waveEndRecord(weRead, s, enabled) {
+  const ws = weRead?.card?.waveEndState ?? null;
+  return { enabled, read: Boolean(weRead?.card?.read), state: ws, support: s ? { status: s.status, usable: s.usable === true, reason: s.reason, side: s.side ?? null,
+    confidence: s.confidence ?? null, ...(s.dropAll ? { dropAll: true } : {}), ...(s.killBrokenAt ? { killBrokenAt: s.killBrokenAt } : {}) } : null,
+    text: waveEndText(weRead?.card, s) };
+}
+
+// Pre-open brief on the record: the full brief from its build until the carry window after the reopen ends, a short
+// summary after that (until the next halt). A brief from an older halt is shown as ignored (with why) once the market
+// reopened without a newer one. OFF: the carry result is also published as preOpenBriefShadow (no live effect).
+function preOpenRecord({ pre, carry, carryNow, preOn, now, config, preError }) {
+  if (preError && !pre) return { preOpenBrief: { error: preError } };
+  if (!pre) return {};
+  const shown = carryNow ?? carry ?? null;
+  const pub = shown ? { status: shown.status, final: shown.final !== false, at: shown.at ?? null, ...(shown.reasons ? { reasons: shown.reasons } : {}),
+    ...(shown.carried ? { carried: shown.carried } : {}), ...(shown.wouldBe ? { wouldBe: shown.wouldBe } : {}), ...(shown.context ? { context: shown.context } : {}),
+    ...(shown.contextOnly ? { contextOnly: true } : {}), ...(carry?.endedBy ? { endedBy: carry.endedBy, endedAt: carry.endedAt } : {}), liveEffect: preOn && carry?.status === "CARRIED" } : null;
+  // An unusable brief (no capture / stale capture) is shown only from its build until the carry window ends.
+  const inWindow = !Number.isFinite(pre.reopenMs) || now <= pre.reopenMs + config.preOpen.decisionWindowMs;
+  if (pre.brief && (pre.brief.usable || inWindow)) {
+    const full = inWindow;
+    const b = pre.brief;
+    const body = full ? b : { schema: b.schema, status: b.status, usable: b.usable, haltStartAt: b.haltStartAt, reopenAt: b.reopenAt, builtAt: b.builtAt, asOf: b.asOf, summaryOnly: true };
+    return { preOpenBrief: { ...body, enabled: preOn, carry: pub, lookedAt: lookedAtLine({ brief: b, carry: shown, enabled: preOn }), ...(preError ? { error: preError } : {}) },
+      ...(!preOn && pub ? { preOpenBriefShadow: { schema: PRE_OPEN_SHADOW_SCHEMA, ...pub, liveEffect: false } } : {}) };
+  }
+  if (pre.staleBrief && !inHalt(now, config)) {
+    return { preOpenBrief: { schema: pre.staleBrief.schema, status: "IGNORED_OLDER_THAN_ONE_SESSION", usable: false, haltStartAt: pre.staleBrief.haltStartAt, builtAt: pre.staleBrief.builtAt,
+      why: `brief is from the halt at ${pre.staleBrief.haltStartAt}; the latest halt was ${pre.haltStartMs !== null ? new Date(pre.haltStartMs).toISOString() : "unknown"} (holiday / missing data)`, enabled: preOn } };
+  }
+  return preError ? { preOpenBrief: { error: preError } } : {};
 }
 
 // Session zone memory (rule 23), summarised per timeframe and level.
@@ -450,7 +564,8 @@ export function loadEngine3V7State({ filePath = defaultFile() } = {}) {
     // A version change is a clean cold start, but the Engine 22 first-seen times
     // carry over so a version bump never restarts a wave-end clock (Sentinel N4).
     if (st?.schema === STATE_SCHEMA && st?.version !== ENGINE3_V7_VERSION) {
-      return { found: false, state: null, reasonCode: "STATE_VERSION_CHANGED", carry: { engine22Seen: st?.engine22Seen && typeof st.engine22Seen === "object" ? st.engine22Seen : {} } };
+      return { found: false, state: null, reasonCode: "STATE_VERSION_CHANGED", carry: { engine22Seen: st?.engine22Seen && typeof st.engine22Seen === "object" ? st.engine22Seen : {},
+        ...(st?.preOpen && typeof st.preOpen === "object" ? { preOpen: st.preOpen } : {}) } };
     }
     return st?.schema === STATE_SCHEMA && Number.isFinite(st?.lastEvaluatedAtMs)
       ? { found: true, state: st, reasonCode: "STATE_LOADED" } : { found: false, state: null, reasonCode: "STATE_INVALID" };
@@ -491,7 +606,13 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
     const accEnv = args?.acceptanceEnabled === undefined && engine3V7AcceptanceEnabled(process.env) ? { acceptanceEnabled: true } : {};
     // Stable GO switch (owner Dec 8, P14): ENGINE3_V7_STABLE_GO_ENABLED=yes, only when args do not set it.
     const goEnv = args?.stableGoEnabled === undefined && engine3V7StableGoEnabled(process.env) ? { stableGoEnabled: true } : {};
-    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, ...accEnv, ...goEnv, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
+    // Pre-open brief switch: ENGINE3_V7_PREOPEN_BRIEF_ENABLED (default OFF), read here so the snapshot needs no change.
+    let preOpenBriefEnabled = args?.preOpenBriefEnabled;
+    if (preOpenBriefEnabled === undefined) { try { preOpenBriefEnabled = engine3V7PreOpenBriefEnabled(process.env); } catch { preOpenBriefEnabled = false; } }
+    // Wave-end state switch: ENGINE3_V7_WAVE_END_STATE_ENABLED (default OFF), read here too (no snapshot change).
+    let weEnabled = args?.waveEndStateEnabled;
+    if (weEnabled === undefined) { try { weEnabled = engine3V7WaveEndStateEnabled(process.env); } catch { weEnabled = false; } }
+    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, ...accEnv, ...goEnv, preOpenBriefEnabled, waveEndStateEnabled: weEnabled, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
     output = run?.output ?? null;
     if (!output || output.ok !== true) errors.push(`v7: ${output?.error ?? "NO_OUTPUT"}`);
     let saved = { saved: false, reasonCode: "NO_STATE_TO_SAVE" };

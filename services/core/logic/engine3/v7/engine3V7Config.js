@@ -307,6 +307,31 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     maxMinutes: 60,
   }),
 
+  // Pre-open brief (owner "go", Dec 6 2026 16:49 AZ; preOpenBrief.js). Switch ENGINE3_V7_PREOPEN_BRIEF_ENABLED (default
+  // OFF = the brief is built and logged, the carry is shadow only, live record unchanged). Clock in America/Chicago so DST
+  // is handled: halt 16:00-17:00 CT = 15:00-16:00 AZ in winter; build 16:45 CT = 15:45 AZ.
+  preOpen: Object.freeze({
+    enabled: false,                // the switch
+    haltStartChicagoHour: 16,      // ES daily halt start (Mon-Fri); Friday's halt runs to the Sunday reopen
+    reopenChicagoHour: 17,         // reopen (= zoneState.sessionResetChicagoHour)
+    buildMinutesAfterHaltStart: 45, // the brief is built at halt start + 45 min (15:45 AZ winter), or the first cycle after
+    captureMaxAgeBeforeHaltMs: 30 * MIN, // v7's last pre-halt evaluation must be this close to the halt start, else CAPTURE_STALE
+    closes10mBars: 6,              // candle action: last N completed 10m closes vs the midline
+    swingLookback5mBars: 24,       // candle action: 5m swing high / low window (2 h)
+    swingLookback10mBars: 18,      // candle action: 10m swing high / low window (3 h)
+    sameZoneTolPts: 0.25,          // "same zone" = same zoneId, or low / high within this
+    confirmBars1m: 2,              // the carried call re-passes on this many completed 1m bars after the reopen (= rule 3)
+    decisionWindowMs: 30 * MIN,    // the carry must be decided within this after the reopen, else it expires (today's behaviour)
+    killCheckTimeframes: Object.freeze(["1m", "5m", "10m"]), // a completed close beyond the kill on any of these drops the carry
+  }),
+
+  // Engine 22 wave-end state (owner "go", Dec 7 2026 14:30 AZ; waveEndState.js). Switch ENGINE3_V7_WAVE_END_STATE_ENABLED
+  // (default OFF = the state is read and a parallel shadow run logs what would change; live record unchanged).
+  waveEndState: Object.freeze({
+    enabled: false,                // the switch: CANDIDATE (level touched, kill not broken) / CONFIRMED fill the wave-end slot
+    shadow: true,                  // OFF: run the parallel shadow and publish waveEndStateShadow (no live effect)
+  }),
+
   entry: Object.freeze({
     halfZoneWaitMs: 10 * MIN,      // rule 15 wait (rule 19 skips it)
     farEdgeNoEntryPctOfWidth: 0.15, // rule 16
@@ -495,6 +520,20 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "acceptance.callNeedsPriceInsideZone": "OWNER_LOCKED",
   "go.enabled": "OWNER_LOCKED",
   "go.maxMinutes": "PRE_REGISTERED",
+  "preOpen.enabled": "OWNER_OPEN",
+  "preOpen.haltStartChicagoHour": "OWNER_LOCKED",
+  "preOpen.reopenChicagoHour": "OWNER_LOCKED",
+  "preOpen.buildMinutesAfterHaltStart": "OWNER_LOCKED",
+  "preOpen.captureMaxAgeBeforeHaltMs": "PRE_REGISTERED",
+  "preOpen.closes10mBars": "PRE_REGISTERED",
+  "preOpen.swingLookback5mBars": "PRE_REGISTERED",
+  "preOpen.swingLookback10mBars": "PRE_REGISTERED",
+  "preOpen.sameZoneTolPts": "PRE_REGISTERED",
+  "preOpen.confirmBars1m": "PRE_REGISTERED",
+  "preOpen.decisionWindowMs": "PRE_REGISTERED",
+  "preOpen.killCheckTimeframes": "PRE_REGISTERED",
+  "waveEndState.enabled": "OWNER_OPEN",
+  "waveEndState.shadow": "PRE_REGISTERED",
   "entry.halfZoneWaitMs": "OWNER_OPEN",
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",

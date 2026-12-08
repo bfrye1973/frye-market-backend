@@ -113,5 +113,26 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 - Replay (read-only): `/api/v1/replay/es/times`, `/api/v1/replay/es/snapshot`. Never commit snapshots or bars.
 - Spec: `docs/engines/ENGINE3_REBUILD_SPEC.md`. History: `docs/engines/ENGINE3_HISTORY.md`.
 
+**Dec 6 — v7 pre-open brief (owner "go" 16:49 AZ, Builder, branch `engine3-preopen-brief-20261206`, switch `ENGINE3_V7_PREOPEN_BRIEF_ENABLED`, default OFF):**
+v7 forgot the session across the daily halt / weekend (Dec 6 16:00 AZ reopen: fresh visit, LONG only at the zone top, missed).
+At 15:45 AZ v7 builds `engine3V7.preOpenBrief.v1` from its last pre-halt view (zone, midline owner, defended 10m tests, bias, held
+breaks, last call, candle action into the close, Submicro card, Engine 18 votes, source times; completed bars at or before the
+halt start only). At the reopen, a first completed bar in the same zone or its approach buffer continues the visit: the carried
+call must re-pass (price-feed guard, kill not broken, no held 10m break against, price on its side of the midline, entry checks
+re-run) on the first completed bars, else it is dropped; a gap / other zone = fresh visit with the brief as context; a stale brief
+is ignored and logged. OFF = brief + `preOpenBriefShadow` logged, decisions unchanged. Persisted in the v7 state file (persistent
+disk). Code `v7/preOpenBrief.js`, details `v7/README.md` "Pre-open brief". Turning it ON needs the owner's OK.
+Fix Dec 7 (owner "go" 14:30 AZ; Zone Lab real Dec 4 -> 6 replay): at the reopen the kill / wave context of the carry come from the
+CURRENT Engine 22 card read that cycle, never from the brief's saved card (context only). Not read / cancelled / killed / recount
+before the reopen = carry on price rules only (said so). Real replay: old head dropped the carry (Friday's stale W2 kill 7,318);
+fixed = LONG A++ entry OK 16:02 AZ @ 7,291.
+
+**Dec 7 — Engine 22 wave-end state (owner "go" 14:30 AZ, Builder, same PR #647, switch `ENGINE3_V7_WAVE_END_STATE_ENABLED`, default OFF):**
+the shared Submicro reader adds `waveEndState` (CANDIDATE / DEVELOPING / CONFIRMED / KILLED, level, kill, confirm, status change,
+known-at <= now) only for callers that ask (Engine 4 unchanged). ON: CANDIDATE with its level touched and the kill not broken, or
+CONFIRMED, fills the wave-end slot the R3 A++ path / rule 13 raise / R5-R6 confluence raise already read, for the side after the
+wave; KILLED drops it; price proof still required. Shown in the Submicro line of "What Engine 3 looked at". OFF: live unchanged,
+a parallel shadow logs `waveEndStateShadow`. Code `v7/waveEndState.js`, details `v7/README.md` "Engine 22 wave-end state".
+
 ## Guardrails
 PAPER only · engines confirmation-only · no lookahead · no raw market data or secrets in the repo · owner OK for every merge, switch, cost and rule change · owner zones read-only (Engine 1 excepted) · do not edit Engine 4/6/8/9/18/22/26 code.
