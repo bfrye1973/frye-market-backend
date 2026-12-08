@@ -202,6 +202,11 @@ test("Engine 4 v8 states and named reads in trader words", () => {
   assert.equal(opp.status, "READY"); // Engine 4's own GO: never depends on Engine 3
   assert.doesNotMatch(opp.plainEnglish, /Engine 3/);
   assert.equal(Object.fromEntries(opp.facts.map((x) => [x.label, x.value]))["vs Engine 3"], "Against SHORT");
+  // Visit mismatch with Engine 3: shown on the card, never silent (Engine 3 Lead, Dec 8).
+  const mism = read({ visitId: "OTHER" });
+  assert.equal(Object.fromEntries(mism.facts.map((x) => [x.label, x.value])).Visit, "Different from Engine 3's visit — Engine 6 will block until they match");
+  assert.match(mism.plainEnglish, /Visit differs from Engine 3/);
+  assert.equal(read({}).facts.some((x) => x.label === "Visit"), false);
   const watching = read({ state: "WATCHING", side: null, read: "WATCHING", bar1: null, bar2: null });
   assert.doesNotMatch(watching.waitingFor, /Engine 3/);
   assert.match(watching.waitingFor, /same side \(buyers or sellers\)/);
