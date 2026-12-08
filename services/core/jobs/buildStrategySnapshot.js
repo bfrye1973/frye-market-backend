@@ -125,6 +125,11 @@ import {
   selectEngine6PaperPermission,
   logEngine3V7LiveWarnings,
 } from "../logic/engine6/engine3V7LiveGate.js";
+import {
+  annotateEngine6ShadowWithCountGate,
+  enforceEngine6CountGateOnFinalPermission,
+  selectEngine6CountGatePermission,
+} from "../logic/engine6/countUncertainGate.js";
 import { selectEngine29ReplayContext } from "../logic/engine29/replayContextSelection.js";
 import {
   preserveEngine6CandidateIdentity,
@@ -3413,12 +3418,21 @@ const engine6PaperPermissionBuilt =
 // Engine 3 v7 LIVE switch (ENGINE3_V7_LIVE_ENABLED, default OFF). OFF = the
 // permission above, unchanged. ON = the v7 live gate decides (fail closed when
 // the gate is missing); v5 and the old Engine 4 fast lane cannot approve.
+// Engine 6 COUNT_UNCERTAIN gate (Rule C1, #668; ENGINE6_COUNT_GATE_ENABLED, default
+// OFF). OFF = the permission above, same object. ON = Engine 22 count status
+// KILLED / UNKNOWN / missing / stale blocks NEW approvals both ways; never creates one.
 const engine6PaperPermission =
-  selectEngine6PaperPermission({
+  selectEngine6CountGatePermission({
     env: process.env,
-    built: engine6PaperPermissionBuilt,
-    confluence,
+    permission: selectEngine6PaperPermission({
+      env: process.env,
+      built: engine6PaperPermissionBuilt,
+      confluence,
+      engine26LocationCandidate,
+    }),
+    engine22WaveStrategy,
     engine26LocationCandidate,
+    price: confluence?.price ?? null,
   });
 
 const engine6FastLaneActive =
@@ -10039,6 +10053,28 @@ if (isEsIntradayScalp) {
   finalPermission =
     applyEngine6ApprovedPaperPermissionLock(recalculatedPermission);
 
+  // Rule C1 (#668), final word: the approved-permission lock above can restore an
+  // earlier GO; while the count is uncertain no approval may leave Engine 6.
+  // Switch OFF / count OK / nothing approved = same objects.
+  finalPermissionRaw =
+    enforceEngine6CountGateOnFinalPermission({
+      env: process.env,
+      permission: finalPermissionRaw,
+      engine22WaveStrategy,
+      engine26LocationCandidate,
+      price: patchedConfluence?.price ?? null,
+      recordSkip: () => null,
+    });
+
+  finalPermission =
+    enforceEngine6CountGateOnFinalPermission({
+      env: process.env,
+      permission: finalPermission,
+      engine22WaveStrategy,
+      engine26LocationCandidate,
+      price: patchedConfluence?.price ?? null,
+    });
+
   if (finalPermission?.paper?.allowed !== true) {
     engine26PaperTradeTicket = null;
     engine26PaperTradeExecution = null;
@@ -11953,7 +11989,12 @@ if (String(symbol || "").toUpperCase() === "ES") {
           strategy: strategy1,
           nowMs: Date.now(),
         });
-        strategy1.engine6ImmediateShadow = shadow;
+        // Rule C1 (#668): switch ON only, label the shadow as pre-count-gate (OFF = same object).
+        strategy1.engine6ImmediateShadow = annotateEngine6ShadowWithCountGate({
+          env: process.env,
+          shadow,
+          officialPaper: strategy1.permission?.paper ?? null,
+        });
         if (JSON.stringify(strategy1.permission ?? null) !== beforePermission ||
             JSON.stringify(strategy1.engine8PaperOrder ?? null) !== beforeOrder) {
           // Explicit invariant: a shadow observer may NEVER affect live authority.

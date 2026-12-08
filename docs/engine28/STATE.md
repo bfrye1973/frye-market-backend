@@ -1,6 +1,6 @@
 # Engine 28 — State
 
-Updated: 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-07 (Engine 28 developer: #668 count gate built, PR open). Previously 2026-12-07 (Atlas: Rule C1 count gate assigned, #668/#669/#670). Previously 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
 - **Dec 6 (owner):** Watchdog "TRADE TAKEN" text now shows the owner's own trade: 2 MES, risk for 2, P1 (contract 1) and P2 (contract 2); no P3 (same price as P2). `WATCHDOG_OWNER_CONTRACTS` can change the count.
@@ -22,6 +22,8 @@ Updated: 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previ
 | 4 | **Compass** | Engine 26A direction label disagrees with trade direction (trades 1 and 3) | Not started | #434 |
 | 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | #435 |
 | 6 | **Engine 28 developer** | Engine 26: nearest zone in approach direction + owner §8 15% near-zone band, flag `ENGINE26_NEAR_ZONE_V1` (default OFF) | Built, PR open; waiting on Sentinel review, then owner replay review and flag decision | #503 |
+| 7 | **Engine 28 developer** | Engine 6 COUNT_UNCERTAIN gate (Rule C1): KILLED/UNKNOWN = no new trade either way, OK = no change, switch `ENGINE6_COUNT_GATE_ENABLED` default OFF (byte-identical), skip log. Engine 22 path in one constant (provisional `engine22WaveStrategy.countGate.status`) | Built, PR open (draft-safe: switch OFF = same object). `services/core/logic/engine6/countUncertainGate.js`; in `buildStrategySnapshot.js` after `selectEngine6PaperPermission` and again after the final recalc + approved-permission lock (Engine 6 Manager review, issue comment); freshness from Engine 22's newest closed 10m bar (Engine 22 `staleAfterSec`, max 20 min, RTH and overnight); notes in `docs/engines/ENGINE28.md`; skip log `/var/data/engine6/count-gate-skips/YYYY-MM-DD.jsonl` (outside Replay retention). Path + 20-min max age are constants; waits on Engine 22 `countGate.status` / `publishedAtUtc` / `dataAgeSec` (until then ON would block every approval). Waiting on Sentinel + Engine 6 Manager review | #668 |
+| 8 | **Backtester** | Rule C1 weekly win rate with vs without the gate (goal >75%, PAPER) | Waits on #668 | #669 |
 
 ## Engine 3 rebuild (coordinated, owned by the Claude Engine 3 Lead)
 - Passover: `docs/engines/ENGINE3.md`. Team: Claude Engine 3 Lead, Zone Lab, Builder, Sentinel; ChatGPT Engine 3 audits.
@@ -60,6 +62,7 @@ Updated: 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previ
 - Phase 2: Coach lessons, Watchdog end-of-day alert.
 
 ## Waiting on the owner
+- Rule C1 gate (#668): PR open, switch OFF. Later: merge OK after Sentinel, then switch ON only after Engine 22 publishes `countGate` (else every approval is blocked as UNKNOWN). Related: Engine 26 Manager owns the planner "confirmed after kill" label (#670); Engine 22 owns the status + recount phone alert.
 - PR #423: save Nov 24–27 evidence before ~Dec 7 (Replay snapshots expire after 14 days).
 - PRs #421 (master plan docs) and #424 (Engine 8 passover + CLAUDE.md roles): merge OK.
 - Pipeline Doctor gating: should a doctor failure stop step 4?
