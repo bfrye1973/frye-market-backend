@@ -94,6 +94,11 @@ function pickCompatZone(loc) {
     reasonCodes.push("ENGINE26A_COMPAT_OPEN_TRADE_ZONE");
     return { zone: loc.openTradeZone, candidateId: loc.openTradeZone.candidateId || loc.visitId, reasonCodes, fromOpenTrade: true };
   }
+  return pickActiveZone(loc, reasonCodes);
+}
+
+// The zone PRICE is in (never the open trade's zone): what Engine 3 reads.
+function pickActiveZone(loc, reasonCodes = []) {
   const zones = Array.isArray(loc.zones) ? loc.zones : [];
   if (!loc.alarm || !zones.length) return null;
   if (zones.length === 1) return { zone: zones[0], candidateId: loc.visitId, reasonCodes };
@@ -123,12 +128,18 @@ export function toLegacyEngine26A({
   const loc = location || {};
   const pick = pickCompatZone(loc);
   const inventoryLegacy = (Array.isArray(inventory) ? inventory : []).map((z) => legacyZone(z));
+  // Engine 3 reads atZone as "the zone price is at". While a PAPER trade is
+  // open the legacy candidate keeps the trade's identity (Engines 6/8/9), but
+  // the alarm block always shows the zone price is actually in (Dec 7 fix:
+  // a 21:34 short kept Engine 3 on 7268-7308 for 3.5 h while price was in
+  // 7186-7226). Different zones => Engine 6 blocks new entries anyway.
+  const alarmPick = pick?.fromOpenTrade ? pickActiveZone(loc, []) : pick;
   const locationAlarm = {
     version: ALARM_BLOCK_VERSION,
     enabled: true,
-    state: pick && !pick.unresolved ? toAlarmState(pick.zone.state ?? loc.state) : "NONE",
-    atZone: pick && !pick.unresolved ? alarmZoneView(pick.zone) : null,
-    unresolvedOverlap: pick?.unresolved === true,
+    state: alarmPick && !alarmPick.unresolved ? toAlarmState(alarmPick.zone.state ?? loc.state) : "NONE",
+    atZone: alarmPick && !alarmPick.unresolved ? alarmZoneView(alarmPick.zone) : null,
+    unresolvedOverlap: alarmPick?.unresolved === true,
     alarms: (loc.zones || []).map(alarmZoneView),
     nearestAbove: alarmZoneView(loc.nearestAbove),
     nearestBelow: alarmZoneView(loc.nearestBelow),

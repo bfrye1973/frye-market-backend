@@ -699,3 +699,7 @@ Newest at the bottom. One short entry per work session.
 - Real Ironbeam demo test passed (place bracket, find stop, move stop with read-back, cancel, flatten); formats match the code. Owner turned DEMO on (IRONBEAM_DEMO_ORDERS_ENABLED=1, set by Claude on owner request).
 - Owner rule (Dec 7): DEMO is realistic PAPER, so it copies PAPER exactly: 3 MES (P1, P2, P3). LIVE (real money) stays 2 MES (P1, P2). Per-account hard caps (DEMO 3, LIVE 2); CLAUDE.md exception updated.
 - Next: watch the first demo trades vs PAPER; LIVE after the owner's go (funds wired Dec 7).
+
+## 2026-12-07 — Engine 26 Manager (Claude): wrong zone for Engine 3 while a trade was open
+- Cause: the open PAPER short (zone 7268-7308, opened 21:34 AZ Dec 6) stayed open until ~12:50 AZ. Engine 26 v3 alarmed correctly on 7186-7226, but the adapter put the open trade's zone into `locationAlarm.atZone`, so Engine 3 read 7268-7308 ("no alarm") for 3.5 h.
+- Fix (branch `engine26-open-trade-alarm-zone-20261207`): the alarm block shows the zone price is in; the trade's identity stays on the candidate. Engine 6 still blocks a second trade (zones differ). Same with ENGINE26_MIDLINE_ZONES on. Test added; checked on the real 11:00 snapshot.
