@@ -34,6 +34,7 @@
 // DEFENSE_FAILING (if Engine 18 is ever wired).
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
+import { zoneBufferText } from "./zoneBuffer.js";
 import { ema10Travel } from "./structure.js";
 
 const round = (x) => (Number.isFinite(x) ? Math.round(x * 1e6) / 1e6 : null);
@@ -147,7 +148,7 @@ export function checkEntry({
   const S = D === "SHORT", mid = g.midline, p = Number.isFinite(price) ? price : null;
 
   if (p === null) block("NO_PRICE", null, "no as-of price");
-  if (p !== null && !location.priceInZoneOrBand) block("PRICE_OUTSIDE_ZONE_AND_BAND", 2, "price outside the zone and its near-zone buffer (15%, min 2 pts, approach side only)");
+  if (p !== null && !location.priceInZoneOrBand) block("PRICE_OUTSIDE_ZONE_AND_BAND", 2, `price outside the zone and its near-zone buffer (${zoneBufferText(config.location.bandPctOfWidth, config.location.bandMinPoints)}, approach side only)`);
   // Rule 19 fast flip is the one allowed exception (published honestly as heldCycles=1, fastFlip=true).
   // Owner Dec 7 19:56 (Sentinel #680 F3): an entry on an acceptance call needs price inside the drawn zone (low <= price
   // <= high); the approach buffer is not enough. Only acceptance calls (switch ON) carry this subtype.

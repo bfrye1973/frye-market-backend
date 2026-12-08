@@ -15,7 +15,7 @@ A later part can only stop or downgrade a call.
 
 | File | Job |
 |---|---|
-| `location.js` | Part 1: Engine 26 alarm (V2 `locationAlarm` from #506 when present, else the candidate zone + near-zone buffer max(15%, 2 pts) on the APPROACH side only + completed 10m wick; approach side from the active visit, else completed 10m closes (B1 rule), UNKNOWN = no buffer); Engine 18 location context (interface + TODO) |
+| `location.js` | Part 1: Engine 26 alarm (V2 `locationAlarm` from #506 when present, else the candidate zone + near-zone buffer max(20%, 2 pts) on the APPROACH side only + completed 10m wick; approach side from the active visit, else completed 10m closes (B1 rule), UNKNOWN = no buffer); Engine 18 location context (interface + TODO) |
 | `visit.js` | Part 2: visit start/end, approach side, first bar back |
 | `zoneState.js` | Part 3: session zone memory + defense counters (0.5 pt hold band), 10m midline bias + flip, sweeps as evidence (R2: no intact / swept / broken) |
 | `structure.js` | the v5 price-action ladder (1m / 5m / 10m): HH/HL/LH/LL, closes, range, overlap, wicks, de-duplicated control, EMA10 travel (context) |
@@ -35,7 +35,7 @@ A later part can only stop or downgrade a call.
 ## Spec rule → file / function
 | # | Rule | File : function |
 |---|---|---|
-| 1 | Location from Engine 26, approach-side buffer max(15%, 2 pts), 10m wicks | `location.js : readLocation, computeAlarm, resolveApproachSide`; `zoneBuffer.js : inZoneOrApproachBand` |
+| 1 | Location from Engine 26, approach-side buffer max(20%, 2 pts), 10m wicks | `location.js : readLocation, computeAlarm, resolveApproachSide`; `zoneBuffer.js : inZoneOrApproachBand` |
 | 2 | Out of zone and band = no call (WAIT on live price); visit ends when live price is outside AND the last 2 completed 1m closes are outside (R2) | `visit.js : trackVisit` (`exitConfirmBars1m`, `outsideUnconfirmed`); `decision.js : decide` (OUTSIDE_BAND_UNCONFIRMED WAIT, state keyed by visitId) |
 | 3 | Re-entry = new visit; no direction on the first bar back | `visit.js : trackVisit / viewOf (firstBarBack)`; `decision.js : decide` |
 | 4 | Arrival per approach, from the approach-side extreme, 30 min max; reason names the side (R2) | `evidence.js : arrivalOf, buildEvidence (approachKey)`; `decision.js : decide` (FAST_ARRIVAL_UP_NO_LONG / FAST_ARRIVAL_DOWN_NO_SHORT) |

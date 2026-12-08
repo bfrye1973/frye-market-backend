@@ -1,7 +1,8 @@
 // Near-zone buffer: the ONE rule for every negotiated zone (owner-locked).
 //
-// Owner rule (§8; 15% locked Nov 30 #446, 2-pt minimum locked Dec 2 22:05 AZ):
-//   buffer = max(15% of zone width, 2.0 points), APPROACH SIDE ONLY.
+// Owner rule (§8; 15% locked Nov 30 #446, 2-pt minimum locked Dec 2 22:05 AZ,
+// raised to 20% by the owner Dec 8 2026 08:47 AZ):
+//   buffer = max(20% of zone width, 2.0 points), APPROACH SIDE ONLY.
 //   The far side stays at the real zone line. Stops and targets keep the real
 //   zone lines. Reason: hand-drawn zones can be slightly off, and thin zones
 //   got less than 1 pt of buffer.
@@ -17,8 +18,14 @@
 //   UNKNOWN = no buffer on either side (fail closed): both edges are the real lines.
 // Price beyond the FAR edge is outside the zone (sweep vs break rules apply).
 
-export const ZONE_BUFFER_PCT_OF_WIDTH = 0.15;
+// THE one value. Engine 3 v7 (config.location.bandPctOfWidth), Engine 3 B1 (ENGINE3_SHADOW_CONFIG.zone), Engine 26
+// location V3 BUFFER mode (engine26ALocation.js) and Engine 26 near-zone V1 (via ENGINE3_SHADOW_CONFIG) all read it.
+export const ZONE_BUFFER_PCT_OF_WIDTH = 0.20;
 export const ZONE_BUFFER_MIN_POINTS = 2.0;
+
+// Plain text for blocker / why strings ("20%, min 2 pts").
+export const zoneBufferText = (pct = ZONE_BUFFER_PCT_OF_WIDTH, min = ZONE_BUFFER_MIN_POINTS) =>
+  `${Math.round(Number(pct) * 1000) / 10}%, min ${Number(min)} pts`;
 
 // Buffer in points for a zone of this width. null when the width is not a
 // positive finite number.
