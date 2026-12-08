@@ -28,8 +28,23 @@ export const RECOUNT_1207_DECISION_IDS = ["minute-ii-degree-shift-20261207", "mi
 // Owner 09:04 AZ (16:04Z): everything uses 6982.50 (Minor 2 low, Micro ① start). Stripped together with the 12/07 shift.
 export const POINTS_1207_UTC = "2026-12-07T16:04:00Z";
 export const POINTS_1207_DECISION_IDS = ["low-6982-50-everywhere-20261207"];
-export function pre1604Doc(doc) {
+// Owner 2026-12-08 06:12 AZ (13:12Z): Minute (ii) C end candidate 7209.50, Submicro 1 high 7273.25, Submicro 2 low so far 7244.75. Tests of
+// the 12/07 count run on the file as it stood before it (pre1312Doc); the 12/08 change is covered in
+// engine22MinuteIiiSubmicro2Cards20261208.test.js.
+export const RECOUNT_1208_UTC = "2026-12-08T13:12:00Z";
+export const RECOUNT_1208_DECISION_IDS = ["minute-iii-submicro-1-2-20261208"];
+export function pre1312Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
+  d.anchors = d.anchors.filter(a => a.publishFromUtc !== RECOUNT_1208_UTC).map(a => {
+    if (a.supersededFromUtc !== RECOUNT_1208_UTC) return a;
+    const {supersededFromUtc, ...rest} = a;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  d.policyDecisions = d.policyDecisions.filter(p => !RECOUNT_1208_DECISION_IDS.includes(p.id));
+  return d;
+}
+export function pre1604Doc(doc) {
+  const d = pre1312Doc(doc);
   d.anchors = d.anchors.filter(a => a.publishFromUtc !== POINTS_1207_UTC).map(a => {
     if (a.supersededFromUtc !== POINTS_1207_UTC) return a;
     const {supersededFromUtc, ...rest} = a;

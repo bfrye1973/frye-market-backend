@@ -5,6 +5,7 @@ import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
 import {buildW4CTargetsV1} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
+import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1} from "./minuteIiiSubmicro2V1.js";
 
 const DEGREES = ["submicro", "micro", "subminute"];
 const finite = x => typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null;
@@ -492,6 +493,75 @@ function minuteW2CWaveEndCommit({card,minute,disk,updates,bars10m,now}){
     if(minute){minute.abc=abc(minute.abc);minute.w2CLowRunning=r.cLow;}
   };
 }
+// Shared touch rule (running low at or below a level): TOUCHED at the close of the first bar that reached it; an owner touch stays.
+const runningLowTouch=(levelTouch,evidenceClass)=>(l,list)=>{
+  const t=levelTouch(l.price);
+  if(!t||(l.status==="TOUCHED"&&String(l.touchEvidenceType??"").startsWith("OWNER_")))return l;
+  return {...l,status:"TOUCHED",provisional:true,touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",
+    touchedAt:t.touchedAt,touchedAtUtc:t.touchedAtUtc,touchObservedAtUtc:t.touchObservedAtUtc,touchBarStartUtc:t.touchBarStartUtc,
+    touchEvidence:{verified:true,evidenceClass,rule:"RUNNING_LOW_AT_OR_BELOW_LEVEL",list,low:t.low}};
+};
+// Owner 12/08 06:12 AZ (from 13:12Z): Submicro 1 up / Submicro 2 down card.
+//  (a) The Minute (ii) C wave end of #662 keeps running unchanged (same context, store id and leg id, so no duplicate phone alert): it is
+//      evaluated on the C ladder / (ii) retrace that ride along in card.minuteW2C / minute.w2Backstop. If neither the bars nor the store
+//      hold the owner C-low bar (owner anchor minute.w2.c.low, e.g. a fresh store), that closed bar is added as a step (flag cLowOwnerSeeded).
+//  (b) Submicro 2 running low on closed 10m bars after the owner point: retrace touches at the bar close, the Submicro 3 targets from
+//      the running low, and Submicro 1 broken on a 10m close below the hard limit (stored, never reverts).
+function submicro2InMinuteIiiCommit({card,minute,disk,updates,bars10m,now}){
+  const commits=[];
+  const src=card.minuteW2C;
+  if(src&&card.waveEnd?.scope==="MINUTE_W2_C"){
+    const pseudo={waveEnd:card.waveEnd,parentLegs:src.parentLegs,abc:src.abc,kill:src.kill,confirm:src.confirm,levels:src.levels};
+    const pseudoMin={levels:Array.isArray(minute?.w2Backstop?.levels)?minute.w2Backstop.levels:src.retrace};
+    const ctx=minuteW2CContextV1(pseudo);
+    if(ctx){
+      const id=minuteW2CStoreIdV1(ctx);
+      const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
+      const o=src.cLowOwner,oClose=Date.parse(o?.barCloseUtc??"");
+      const ownerStep=finite(o?.price)&&o.price<ctx.seed&&Number.isFinite(oClose)&&oClose-A15_BAR_MS>=ctx.seedCloseMs&&oClose<=now
+        ?{price:o.price,barStartUtc:new Date(oClose-A15_BAR_MS).toISOString().replace(".000Z","Z"),closeUtc:new Date(oClose).toISOString().replace(".000Z","Z")}:null;
+      const probe=evaluateMinuteW2CWaveEndV1({submicro:pseudo,minute:pseudoMin,bars10m,now,stored:st});
+      const seeded=Boolean(probe&&ownerStep&&!(probe.cLow.price<=ownerStep.price));
+      const r=seeded?evaluateMinuteW2CWaveEndV1({submicro:pseudo,minute:pseudoMin,bars10m,now,stored:{...(st??{}),steps:[...(Array.isArray(st?.steps)?st.steps:[]),ownerStep]}}):probe;
+      if(r){
+        updates[id]=r.store;
+        const touch=runningLowTouch(r.levelTouch,"RUNNING_C_LOW_CLOSED_10M");
+        commits.push(()=>{
+          src.levels=src.levels.map(l=>touch(l,"C_LADDER"));
+          if(minute?.w2Backstop&&Array.isArray(minute.w2Backstop.levels))minute.w2Backstop.levels=minute.w2Backstop.levels.map(l=>touch(l,"MINUTE_W2_RETRACE"));
+          card.waveEnd={...card.waveEnd,...r.waveEnd,...(seeded?{cLowOwnerSeeded:true}:{})};
+          card.cLowRunning=r.cLow;
+          if(minute)minute.w2CLowRunning=r.cLow;
+          if(r.waveEnd.status==="KILLED"){card.status="COUNT_DEAD";card.expectedNext={...card.expectedNext,active:false,after:"COUNT DEAD (owner recounts)",label:"None — count dead, owner to recount"};}
+        });
+      }
+    }
+  }
+  const ctx2=submicro2ContextV1(card);
+  if(ctx2){
+    const id=submicro2StoreIdV1(ctx2);
+    const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
+    const r=evaluateSubmicro2V1({card,bars10m,now,stored:st});
+    if(r){
+      updates[id]=r.store;
+      const touch=runningLowTouch(r.levelTouch,"RUNNING_W2_LOW_CLOSED_10M");
+      commits.push(()=>{
+        card.levels=card.levels.map(l=>touch(l,"SUBMICRO_2_RETRACE"));
+        card.w2LowRunning=r.low;
+        const f=x=>Number(x).toFixed(2);
+        card.next={...card.next,fromLow:r.next.fromLow,fromLowAtUtc:r.next.fromLowAtUtc,fromLowSource:r.next.fromLowSource,levels:r.next.levels,
+          label:`NEXT: Submicro 3 up from the Submicro 2 low ${f(r.next.fromLow)} = low + ${f(r.next.length)} x RATIO (recomputed from the running low)`,
+          ...(r.next.notValid?{notValid:true,notValidLabel:r.next.notValidLabel}:{})};
+        if(r.killed&&card.status!=="COUNT_DEAD"){
+          card.status="W1_BROKEN_PARENT_C_NOT_DONE";
+          card.killRule={...card.killRule,firedAtUtc:r.killed.closeUtc,firedBar:{startUtc:r.killed.barStartUtc,close:r.killed.close}};
+          card.expectedNext={...card.expectedNext,active:false,after:"SUBMICRO 1 BROKEN (owner recounts)",label:`None — ${card.killRule.label}`};
+        }
+      });
+    }
+  }
+  return commits.length?()=>{for(const c of commits)c();}:null;
+}
 const parentCStartMs=w=>{const p=parseOwnerAnchorAzTimeV1(w?.parentLegs?.bHigh?.dateAz,w?.parentLegs?.bHigh?.timeAz);return p.timeValid?p.ms:Infinity;};
 function w5ProjectionTouches({degree,card,oldCard,disk,updates,assign,assignScenario,bars10m,now}){
   const lo=finite(card.w4Low?.price),min=finite(card.minimum?.above),cap=finite(card.cap?.below);
@@ -552,6 +622,12 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
             if(we)assignScenario.push(we);
             assignScenario.push(parentW2CNextTags(w5Card));
           }
+          continue;
+        }
+        // Owner 12/08 (from 13:12Z): Submicro 1 up / Submicro 2 down (only its own fibs) + the kept Minute (ii) C wave end.
+        if(w5Card?.stage===SUBMICRO_W2_IN_W3_STAGE){
+          const c=submicro2InMinuteIiiCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
+          if(c)assignScenario.push(c);
           continue;
         }
         // Micro ①-⑤ complete (12/06): no levels, no ladder.
