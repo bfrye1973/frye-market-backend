@@ -24,11 +24,12 @@
 //   ownerCaseStop, informational and owner-open; it never gates entryOk.
 // - R (rules 17, 22, scoring) uses the locked Strategy 1 stop: 0.25% beyond the zone
 //   edge. R is scored from the first price at/after the call is published.
-// - Rule 17 MIDLINE TO MIDLINE (owner Dec 7 2026, switch `roomMidline` / config entry.roomMidlineToMidline, default
-//   OFF): reward = this zone's midline -> the next zone's midline (same next zone as today), risk = this zone's
-//   midline -> the same Strategy 1 stop. Always recorded as room.midlineToMidline. ON: rule 17 blocks on it; the
-//   current-price R stays recorded (room.roomR) and rule 22 then blocks a chase on its own: a run of tooLateR from
-//   the call price vs the stop (the same measure as the no-target case). OFF: rules 17 / 22 exactly as before.
+// - Rule 17 room MODE (owner Dec 7 2026, arg `roomMode` / config entry.roomCheckMode, default CURRENT):
+//   CURRENT = room from the current price (rules 17 / 22 exactly as before); MIDLINE = reward this zone's midline ->
+//   the next zone's midline (same next zone), risk this zone's midline -> the same Strategy 1 stop; OFF = rule 17
+//   never blocks ("trading zone to zone"). Both R values are recorded in every mode (room.roomR,
+//   room.midlineToMidline). MIDLINE / OFF: rule 22 blocks a chase on its own: a run of tooLateR from the call price
+//   vs the stop (the same measure as the no-target case).
 // Also: price outside the zone and band, held < 2 cycles, stale setup, Engine 18
 // DEFENSE_FAILING (if Engine 18 is ever wired).
 
@@ -116,10 +117,17 @@ export function scoringEntry({ decision, timing, bars1m, now, prior = null }) {
   return { publishedAtMs: pub, entryPrice: entry?.entryPrice ?? null, entryAtMs: entry?.entryAtMs ?? null, source: entry?.source ?? "PENDING_NEXT_BAR" };
 }
 
+/** Rule 17 room check mode (owner Dec 7 2026): CURRENT | MIDLINE | OFF; anything else = CURRENT (today's rule). */
+export const ROOM_CHECK_MODES = Object.freeze(["CURRENT", "MIDLINE", "OFF"]);
+export function normalizeRoomCheckMode(v) {
+  const m = String(v ?? "").trim().toUpperCase();
+  return ROOM_CHECK_MODES.includes(m) ? m : "CURRENT";
+}
+
 export function checkEntry({
   decision = null, visit = null, location = null, zone = null, engine18 = null, engine22 = null,
   bars1m = [], bars5m = [], bars10m = [], price = null, now = null, priorScoring = null, midline = null, midlineDefense = undefined, config = ENGINE3_V7_CONFIG,
-  roomMidline = undefined,
+  roomMode = undefined,
 } = {}) {
   const e = config.entry, g = location?.zone ?? null;
   const D = decision?.direction;
@@ -198,31 +206,35 @@ export function checkEntry({
   const rOf = (t) => (t !== null && risk ? round(Math.abs(t - p) / risk) : null);
   const room = { target, targetRule: e.roomTarget, riskPts: round(risk), roomR: rOf(target), roomRNearEdgeT1: rOf(nearEdge), roomRMidlineT2: rOf(nzMid),
     source: target !== null ? "ENGINE26_NEXT_ZONE" : "UNKNOWN_NOT_BLOCKING" };
-  // Rule 17 midline to midline (owner Dec 7): same next zone and stop; measured from this zone's midline.
-  const useMid = roomMidline === undefined ? config.entry.roomMidlineToMidline === true : roomMidline === true;
+  // Rule 17 mode (owner Dec 7): CURRENT | MIDLINE | OFF. Midline R: same next zone and stop, from this zone's midline.
+  const mode = normalizeRoomCheckMode(roomMode ?? config.entry.roomCheckMode);
+  const useMid = mode === "MIDLINE", current = mode === "CURRENT";
   const midRisk = stop !== null && Number.isFinite(mid) ? Math.abs(mid - stop) : null;
   const midReward = nzMid !== null && Number.isFinite(mid) ? Math.max(0, S ? mid - nzMid : nzMid - mid) : null;
   const midR = midReward !== null && midRisk ? round(midReward / midRisk) : null;
-  room.midlineToMidline = { enabled: useMid, fromMidline: round(mid), toMidline: round(nzMid), rewardPts: round(midReward), riskPts: round(midRisk),
+  room.midlineToMidline = { mode, fromMidline: round(mid), toMidline: round(nzMid), rewardPts: round(midReward), riskPts: round(midRisk),
     roomR: midR, wouldBlock: midR !== null && midR < e.minRoomR };
   if (useMid) {
     room.rule17Basis = "MIDLINE_TO_MIDLINE";
     if (midR !== null && midR < e.minRoomR) block("ROOM_TO_TARGET_BELOW_1_5R", 17, `room ${midR}R midline→midline < ${e.minRoomR}R`);
+  } else if (mode === "OFF") {
+    room.rule17Basis = "OFF_NOT_BLOCKING";
+    room.currentWouldBlock = room.roomR !== null && room.roomR < e.minRoomR;
   } else if (room.roomR !== null && room.roomR < e.minRoomR) block("ROOM_TO_TARGET_BELOW_1_5R", 17, `room to target ${room.roomR}R < ${e.minRoomR}R`);
   // Rule 22 too late (geometry only). Target known: R:R now = rule 17 room (one blocker, not two).
   // Target unknown: a run of tooLateR from the call price, measured against the Strategy 1 stop.
-  // Midline switch ON: rule 17 no longer looks at the current price, so rule 22 keeps the chase guard itself:
+  // Mode MIDLINE / OFF: rule 17 no longer looks at the current price, so rule 22 keeps the chase guard itself:
   // a run of tooLateR from the call price vs the stop blocks (target known or not); rrNow = current-price R (reference).
   const ref = decision.establishedPrice;
   const refRisk = Number.isFinite(ref) && stop !== null ? Math.abs(ref - stop) : null;
   const runR = Number.isFinite(ref) && p !== null && refRisk ? round((S ? ref - p : p - ref) / refRisk) : null;
-  const tooLate = { runR, rrNow: room.roomR, basis: !useMid && room.roomR !== null ? "RR_NOW_VS_TARGET" : "RUN_FROM_CALL_VS_STOP", late: false };
-  if (!useMid && room.roomR !== null) tooLate.late = room.roomR < e.minRoomR;
+  const tooLate = { runR, rrNow: room.roomR, basis: current && room.roomR !== null ? "RR_NOW_VS_TARGET" : "RUN_FROM_CALL_VS_STOP", late: false };
+  if (current && room.roomR !== null) tooLate.late = room.roomR < e.minRoomR;
   else if (runR !== null && runR >= e.tooLateR) {
     tooLate.late = true;
     block("TOO_LATE", 22, room.roomR !== null ? `price ran ${runR}R from the call (room from here ${room.roomR}R)` : `price ran ${runR}R from the call with no known target`);
   }
-  if (useMid) tooLate.rrNowBelowMinRoomR = room.roomR !== null ? room.roomR < e.minRoomR : null;
+  if (!current) tooLate.rrNowBelowMinRoomR = room.roomR !== null ? room.roomR < e.minRoomR : null;
   // Rule 7 (R1): weakening holds entry (2+ signs); the call itself stands.
   const weak = Array.isArray(decision.weakening) ? decision.weakening : [];
   if (weak.length >= config.decision.weakeningHoldEntryMinSigns) block("WEAKENING_HOLD_ENTRY", 7, `weakening: ${weak.join(", ").toLowerCase().replace(/_/g, " ")}`);

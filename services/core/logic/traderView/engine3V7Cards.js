@@ -203,6 +203,17 @@ function planOf(v7) {
     text: `Entry ${pts(entry)} · stop ${pts(stop)} · 1st target ${pts(target)}` };
 }
 
+/** Rule 17 room (owner Dec 7 2026): both R values in every mode, and which one blocks (info; null when neither is known). */
+const ROOM_MODE_WORDS = { CURRENT: "room check from price", MIDLINE: "room check midline to midline", OFF: "room check off (zone to zone)" };
+function roomLineOf(v7) {
+  const r = v7?.entry?.room;
+  const cur = num(r?.roomR), mid = num(r?.midlineToMidline?.roomR);
+  if (cur == null && mid == null) return null;
+  const f = (x) => (x == null ? "—" : `${Math.round(x * 100) / 100}R`);
+  const mode = r?.midlineToMidline?.mode;
+  return `${f(cur)} from price · ${f(mid)} midline→midline${ROOM_MODE_WORDS[mode] ? ` · ${ROOM_MODE_WORDS[mode]}` : ""}`;
+}
+
 /**
  * Engine 3 v7 card. `section` is the Trader View section factory from buildTraderView.
  * `oldEngine3` is the v5 card (kept behind "Show old Engine 3").
@@ -241,6 +252,7 @@ export function buildReactionV7({ node, section, nowMs, oldEngine3 = null }) {
   const held = num(v7.heldCycles) ?? 0;
   const plan = entryOk || call ? planOf(v7) : null;
   const pl = pathLabel(v7);
+  const roomLine = roomLineOf(v7);
   const unhealthy = v7.ok !== true || v7.error || v7.health?.ok === false;
 
   let status, label, plain;
@@ -279,6 +291,7 @@ export function buildReactionV7({ node, section, nowMs, oldEngine3 = null }) {
     { label: "Midline", value: mh.short },
     siren && call && { label: "Siren", value: siren.replace(/^(Siren|Watch): /, "") },
     plan && { label: "Plan (info)", value: plan.text },
+    call && roomLine && { label: "Room", value: roomLine },
     call && { label: "Held", value: `${held} cycle${held === 1 ? "" : "s"}` },
     pl && { label: "Path", value: pl },
     { label: "Submicro", value: submicroLineContext(v7) ?? submicroLineV7(v7.engine22) ?? "—" },
@@ -314,6 +327,8 @@ export function buildReactionV7({ node, section, nowMs, oldEngine3 = null }) {
         text: x.text ?? null, reasonIfNot: x.reasonIfNot ?? null })), confluence: v7.context.confluence?.text ?? null, confluenceState: v7.context.confluence?.state ?? null } : {}),
       midline: { holder: mh.text, bias: v7.evidence?.midline?.bias ?? null, contested: v7.evidence?.midline?.contested ?? null, chop5m: v7.evidence?.midline?.chop5m ?? null },
       plan,
+      ...(roomLine ? { room: { text: roomLine, roomR: v7.entry?.room?.roomR ?? null, midlineToMidline: v7.entry?.room?.midlineToMidline ?? null,
+        rule17Basis: v7.entry?.room?.rule17Basis ?? null } } : {}),
       engine22: v7.engine22 ?? null,
       warnings: v7.warnings ?? [],
     },
