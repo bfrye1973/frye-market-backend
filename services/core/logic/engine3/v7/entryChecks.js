@@ -128,7 +128,7 @@ export function normalizeRoomCheckMode(v) {
 export function checkEntry({
   decision = null, visit = null, location = null, zone = null, engine18 = null, engine22 = null,
   bars1m = [], bars5m = [], bars10m = [], price = null, now = null, priorScoring = null, midline = null, midlineDefense = undefined, config = ENGINE3_V7_CONFIG,
-  roomMode = undefined,
+  roomMode = undefined, stableGo = false,
 } = {}) {
   const e = config.entry, g = location?.zone ?? null;
   const D = decision?.direction;
@@ -152,7 +152,8 @@ export function checkEntry({
   // Rule 19 fast flip is the one allowed exception (published honestly as heldCycles=1, fastFlip=true).
   // Owner Dec 7 19:56 (Sentinel #680 F3): an entry on an acceptance call needs price inside the drawn zone (low <= price
   // <= high); the approach buffer is not enough. Only acceptance calls (switch ON) carry this subtype.
-  if (p !== null && decision.subtype === "MIDLINE_ACCEPTANCE" && config.acceptance?.callNeedsPriceInsideZone !== false && (p < g.low || p > g.high))
+  // Stable GO ON (owner Dec 8, P9 / P14): this special case is not applied; acceptance follows P9 (rule 2 above).
+  if (p !== null && !stableGo && decision.subtype === "MIDLINE_ACCEPTANCE" && config.acceptance?.callNeedsPriceInsideZone !== false && (p < g.low || p > g.high))
     block("ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE", 2, `acceptance call needs price inside the zone ${g.low}-${g.high}`);
   if ((decision.heldCycles ?? 0) < config.decision.holdCycles && !decision.fastFlip) block("HELD_LESS_THAN_2_CYCLES", 12, "call not held 2 cycles yet");
 

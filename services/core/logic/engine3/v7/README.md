@@ -22,6 +22,7 @@ A later part can only stop or downgrade a call.
 | `evidence.js` | Part 4: paths A/B/C candidates, per-approach arrival, chop + midline chop, midline bias / forbidden side / contested, rule 19 recognition, one fact ledger |
 | `fibSiren.js` | fib + zone siren (R1): Engine 22 live fib targets (in-process) x owner zone; heads-up only |
 | `midlineR4.js` | R4 owner midline rules: zone episode bars, held 10m midline break, midline owner, sweep -> midline hold, fib-band reclaim |
+| `stableGo.js` | Stable GO (rulebook P14, owner Dec 8): a GO stays on until a held 10m break against it, an Engine 22 kill against it, an opposite call or `go.maxMinutes` with no fill; order-side fields (switch `ENGINE3_V7_STABLE_GO_ENABLED`, default OFF) |
 | `midlineAcceptance.js` | Midline acceptance (owner Dec 7): 10m closes in a row on one side of the midline = owner; held 10m break hands it over (switch `ENGINE3_V7_ACCEPTANCE_ENABLED`, default OFF) |
 | `decision.js` | Part 5: 2-cycle hold, cancels, fast flip, grade, Engine 22 context (interface), sirens |
 | `entryChecks.js` | Part 6: entryOk blockers, entry timing (rule 25), room, too late |
@@ -436,3 +437,31 @@ sellers' rejections of the zone top.
 - **Builder interpretations (Lead to confirm):** episode scope (a 10m close outside zone + buffer, or the session gap at
   the CME break that ends the visit, restarts the count; tests "reset: ..."); an in-band close with no run and no owner starts nothing; Rule B for an existing bias now
   also cancels a held opposite call (ON only); the owner's held call uses the 10m-only cancels.
+
+## Stable GO (rulebook P14; owner Dec 8 2026 11:31–11:37 AZ; switch `ENGINE3_V7_STABLE_GO_ENABLED`, default OFF)
+- **Cause (Dec 8 09:38–10:00 AZ):** "entry OK" was re-decided from scratch every minute (weakening, rule 15 / 16 / 22, the
+  #680 in-zone rule), so a legitimate GO flickered off while price poked 1–4 pts into the buffer, and the visit ending
+  above the buffer ended it; Engine 4 confirmed buyers at ~09:52, in a minute Engine 3 was off. The #680 rule
+  (`acceptance.callNeedsPriceInsideZone`) also contradicted §8 / P9 (the buffer counts as the zone).
+- **`stableGo.js : stepGo`** (pure): START = this cycle's call + entry OK (all entry checks, once). END only on
+  `HELD_10M_BREAK_AGAINST` (two completed 10m closes beyond the midline hold band against it, the second after the start),
+  `ENGINE22_COUNT_INVALIDATED` (the v7 kill read — `COUNT_KILLED_10M_CLOSE` / `ENGINE22_COUNT_INVALID` — turning on while
+  the GO is on, against its side or with no known side), `OPPOSITE_CALL`, `TIME_LIMIT_NO_FILL` (`go.maxMinutes`, 60,
+  PRE_REGISTERED; `null` = none; a trade in the GO's direction in `args.openTradeDirection` = filled, no limit). No restart
+  on the cycle that ended a GO.
+- **ON:** record `go {active, side, grade, startedAtMs, startPrice, endedAtMs, endReason, endDetail, minutesActive,
+  maxMinutes, zone, entryArea, limitPrice, priceVsEntryArea, heldCycles, filled, startChecksOnce}`. While active:
+  `direction` = GO side, `entryOk` = yes (= `go.active`), `heldCycles`, `call` (frozen at the start unless the live call
+  agrees), `decidedBy` "Stable GO", `reason` "Stable GO (P14): ... Now: <this minute's read>",
+  `entryEligibility.freshBlockersIgnoredByGo`. Location, visit, warnings and price-feed notes stay as read. Acceptance
+  follows P9 (`evidence.js` / `entryChecks.js` skip the #680 in-zone rule). Revision `+GO`. State `nextState.go`.
+- **OFF:** the record equals main except a new `goShadow` (same step on the live record, with the #680 blocker treated as
+  not blocking, `liveEffect: false`); state `nextState.goShadow`. Real-data check Nov 30 → Dec 8 (8,990 evaluations,
+  acceptance on and off): every output and state byte-identical to main once `goShadow` is removed.
+- **Checked once at the start (not every minute):** rule 2 / P9 location, rule 12 held 2 cycles, rule 10 midline chop,
+  rule 15 half zone, rule 16, rule 17 room, rule 22 chase guard, rule 7 weakening, setup stale, Engine 18 defense failing.
+  Still every cycle: v7 health, as-of price and price-feed checks (Engine 6 reads them), the four end conditions.
+- **Engine 6 gate (not edited):** with ON, v7's `entryOk` = `go.active` and the held / direction checks pass. The gate's
+  own `priceInZoneOrBand` check, the Engine 4 v8 same-visit check and the Engine 26 candidate / zone match still block once
+  price is beyond the buffer or the visit / candidate changed: Engine 28 team to switch those to the `go` fields.
+

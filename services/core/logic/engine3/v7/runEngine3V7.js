@@ -23,7 +23,8 @@ import { buildFibSiren } from "./fibSiren.js";
 import { readOrderEnabled, r6Enabled, readEngine22Step, readEngine18Step, readEngine4Step, buildContextRecord, midlineDefenseRead } from "./context.js";
 import { buildConfluence, confluenceSiren } from "./confluence.js";
 import { acceptanceOn, engine3V7AcceptanceEnabled } from "./midlineAcceptance.js";
-export { engine3V7AcceptanceEnabled };
+import { stableGoOn, engine3V7StableGoEnabled, stepGo } from "./stableGo.js";
+export { engine3V7AcceptanceEnabled, engine3V7StableGoEnabled };
 
 export const ENGINE3_V7_SCHEMA = "engine3.v7.record.v1";
 const STATE_SCHEMA = "engine3.v7.state.v1";
@@ -245,13 +246,16 @@ function core(args) {
         ? { turnDirection: confluence.side, band: confluence.gradeRaise ? fibSiren.band : { low: latchedTurn.low, high: latchedTurn.high } } : null };
   // Midline acceptance (owner Dec 7; switch OFF by default): shadow always, effect only ON.
   const accOn = acceptanceOn(args, config);
-  const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, fibSiren, config, acceptanceEnabled: accOn });
+  // Stable GO (rulebook P14, owner Dec 8; switch OFF by default): shadow always, effect only ON.
+  const goOn = stableGoOn(args, config);
+  const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, fibSiren, config, acceptanceEnabled: accOn,
+    stableGoEnabled: goOn });
   const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, bars10m, price, now, config });
   // R6: who defends the midline for the call's side (read order steps 3 + 4); chop then lowers the grade instead of blocking.
   const midDefense = r6 ? midlineDefenseRead({ side: d.direction, inZone: e18Read.inZone, liquidity: e18Read.liquidity, evidence, zoneView: zs.view, card, config }) : null;
   const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null,
     ...(r6 ? { midlineDefense: midDefense } : {}), config,
-    roomMode: args.roomCheckMode === undefined ? undefined : normalizeRoomCheckMode(args.roomCheckMode) });
+    roomMode: args.roomCheckMode === undefined ? undefined : normalizeRoomCheckMode(args.roomCheckMode), stableGo: goOn });
   // A forming 1m bar is observation only (rule 18); never evidence.
   const formingRaw = (Array.isArray(args.bars1m) ? args.bars1m : []).map((b) => ({ s: toStartMs(b), o: toNum(b?.open), c: toNum(b?.close) }))
     .find((b) => b.s !== null && b.s <= now && now < b.s + MIN && b.o !== null && b.c !== null);
@@ -283,8 +287,20 @@ function core(args) {
   // Not a v7 warning (scoring/health unchanged), but the Engine 6 v7 live gate blocks on it (Sentinel #546).
   const priceNotes = asOf.unchecked ? ["PRICE_FEED_UNCHECKED"] : [];
 
+  // Stable GO step (P14). START uses this cycle's call + entry OK (all entry checks, once); afterwards only the P14 end
+  // conditions end it. OFF: the same step runs as a shadow on the live record (the #680 acceptance in-zone blocker, which
+  // the switch removes, is treated as not blocking so the shadow shows what ON would start).
+  const callRec = isCall ? { candidateId: d.callCandidateId ?? null, evidenceBarCloseAt: Number.isFinite(d.callEvidenceCloseMs) ? new Date(d.callEvidenceCloseMs).toISOString() : null,
+    evidenceTf: d.callEvidenceTf ?? null, publishedAt: Number.isFinite(d.establishedAtMs) ? new Date(d.establishedAtMs).toISOString() : null } : null;
+  const goStartOk = isCall && (entry.entryOk || (!goOn && entry.blockers.length > 0 && entry.blockers.every((b) => b.code === "ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE")));
+  const killWhen = fibSiren.kill?.when ?? (card?.expectation?.reason === "INVALIDATION_BROKEN_10M_CLOSE" ? card?.invalidation?.when ?? null : null);
+  const goRun = stepGo({ prior: goOn ? prior?.go : prior?.goShadow, now, price, call: { direction: d.direction, grade, heldCycles: d.heldCycles, call: callRec },
+    startOk: goStartOk, startBlockers: entry.blockers.map((b) => b.code), g, bufferSide: v.view.bufferSide ?? location.approachSide ?? null, visitId: v.view.visitId,
+    candidateId: location.candidateId ?? null, bars10m, killed: { killed, when: killWhen, reason: fibSiren.reason }, openTradeDirection,
+    maxMinutes: args.goMaxMinutes, config });
+
   const output = {
-    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, revision: `${r6 ? `${ENGINE3_V7_REVISION}+R5+R6` : r5 ? `${ENGINE3_V7_REVISION}+R5` : ENGINE3_V7_REVISION}${accOn ? "+ACC" : ""}`, ...GUARANTEES, ok: true,
+    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, revision: `${r6 ? `${ENGINE3_V7_REVISION}+R5+R6` : r5 ? `${ENGINE3_V7_REVISION}+R5` : ENGINE3_V7_REVISION}${accOn ? "+ACC" : ""}${goOn ? "+GO" : ""}`, ...GUARANTEES, ok: true,
     evaluatedAt: new Date(now).toISOString(),
     session: sessionLabel(now),
     // spec §5 record
@@ -304,8 +320,7 @@ function core(args) {
     // R4: first target of a midline call (rule 1 / 7: the zone edge ahead). Informational; rule 17 room is unchanged.
     firstTarget: isCall && ["MIDLINE_10M_BREAK_HELD", "SWEEP_MIDLINE_HOLD"].includes(d.subtype) && g ? (d.direction === "LONG" ? g.high : g.low) : null,
     // Frozen at the call: Engine 26 candidate, evidence (reaction) bar close + timeframe, publish time.
-    call: isCall ? { candidateId: d.callCandidateId ?? null, evidenceBarCloseAt: Number.isFinite(d.callEvidenceCloseMs) ? new Date(d.callEvidenceCloseMs).toISOString() : null,
-      evidenceTf: d.callEvidenceTf ?? null, publishedAt: Number.isFinite(d.establishedAtMs) ? new Date(d.establishedAtMs).toISOString() : null } : null,
+    call: callRec,
     heldView: d.heldView,
     // Rule 7 (R1): four separate views. v7 never changes an open trade; it only reports its direction.
     observedControl: d.observedControl,
@@ -357,9 +372,32 @@ function core(args) {
     reasonCodes: [...v.view.reasonCodes, ...d.reasonCodes],
     error: null,
   };
+  if (goOn) applyStableGo(output, goRun.record, { d, isCall, entry });
+  else output.goShadow = { ...goRun.record, shadow: true, liveEffect: false };
   const nextState = { schema: STATE_SCHEMA, version: ENGINE3_V7_VERSION, lastEvaluatedAtMs: now, visit: v.state, zoneState: zs.state, decision: d.state,
-    frozen: evidence.frozen ?? null, scoring: entry.scoring ?? prior?.scoring ?? null, engine22Seen: engine22.seen ?? {}, lastOutput: output };
+    frozen: evidence.frozen ?? null, scoring: entry.scoring ?? prior?.scoring ?? null, engine22Seen: engine22.seen ?? {}, lastOutput: output,
+    ...(goOn ? { go: goRun.state } : { goShadow: goRun.state }) };
   return { output, nextState };
+}
+
+// Stable GO ON (P14): publish the GO. While it is active Engine 3's published call is the GO (direction, grade, entryOk =
+// yes, held cycles, call record); the fresh per-minute entry blockers are kept as information only
+// (entryEligibility.freshBlockersIgnoredByGo, entry.blockers). Location / visit / warnings stay as read (Engine 6 keeps
+// its own health and location checks).
+function applyStableGo(out, go, { d, isCall, entry }) {
+  out.go = go;
+  if (!go.active) return;
+  const agrees = isCall && d.direction === go.side;
+  out.direction = go.side;
+  out.grade = agrees && out.grade && out.grade !== "none" ? out.grade : go.grade;
+  out.entryOk = "yes";
+  out.heldCycles = agrees ? Math.max(d.heldCycles ?? 0, go.heldCycles ?? 0) : go.heldCycles;
+  if (!agrees || !out.call) out.call = go.call ?? null;
+  out.decidedBy = "Stable GO";
+  const t = new Date(go.startedAtMs).toISOString().slice(11, 16);
+  out.reason = `Stable GO (P14): ${go.side} ${out.grade} since ${t}Z at ${go.startPrice}; price ${go.priceVsEntryArea === "INSIDE" ? "inside the entry area" : go.priceVsEntryArea === "BEYOND_FAVORABLE" ? `beyond the entry area in the ${go.side} direction (pullback limit ${go.limitPrice})` : `beyond the entry area against the ${go.side}`}. Now: ${out.reason}`;
+  out.entryEligibility = { ...out.entryEligibility, ok: true, blockers: [], freshBlockersIgnoredByGo: entry.blockers.map((b) => b.code), goActive: true };
+  out.zoneLab = { ...out.zoneLab, e3: go.side, entryOk: true, goActive: true };
 }
 
 // Session zone memory (rule 23), summarised per timeframe and level.
@@ -451,7 +489,9 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
     const roomEnv = envMode && envMode !== "CURRENT" ? { roomCheckMode: envMode } : {};
     // Midline acceptance switch (owner Dec 7): ENGINE3_V7_ACCEPTANCE_ENABLED=yes, only when args do not set it.
     const accEnv = args?.acceptanceEnabled === undefined && engine3V7AcceptanceEnabled(process.env) ? { acceptanceEnabled: true } : {};
-    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, ...accEnv, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
+    // Stable GO switch (owner Dec 8, P14): ENGINE3_V7_STABLE_GO_ENABLED=yes, only when args do not set it.
+    const goEnv = args?.stableGoEnabled === undefined && engine3V7StableGoEnabled(process.env) ? { stableGoEnabled: true } : {};
+    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, ...accEnv, ...goEnv, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
     output = run?.output ?? null;
     if (!output || output.ok !== true) errors.push(`v7: ${output?.error ?? "NO_OUTPUT"}`);
     let saved = { saved: false, reasonCode: "NO_STATE_TO_SAVE" };
