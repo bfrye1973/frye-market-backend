@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { LEARNING_ENGINES, findLearningEngine } from "./learningRegistry.js";
+import { LEARNING_ENGINES, LEARNING_GROUPS, findLearningEngine } from "./learningRegistry.js";
 import { confluenceDir, readEvents, confluenceApi } from "../engine18/engine18Confluence.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -309,6 +309,7 @@ export async function buildEngineView(engine, deps) {
   }
   return {
     id: engine.id,
+    group: engine.group || null,
     name: engine.name,
     role: engine.role,
     doing: engine.doing,
@@ -330,6 +331,7 @@ export async function buildEngineView(engine, deps) {
 export function toListItem(v) {
   return {
     id: v.id,
+    group: v.group || null,
     name: v.name,
     role: v.role,
     status: v.status,
@@ -353,7 +355,7 @@ export function createLearningService({
   return {
     async list() {
       const views = await Promise.all(registry.map((e) => buildEngineView(e, deps)));
-      return { schema: "learning.engines.v1", generatedAt: new Date(now()).toISOString(), engines: views.map(toListItem) };
+      return { schema: "learning.engines.v1", generatedAt: new Date(now()).toISOString(), groups: LEARNING_GROUPS, engines: views.map(toListItem) };
     },
     async detail(id) {
       const engine = findLearningEngine(id, registry);

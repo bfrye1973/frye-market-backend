@@ -1,6 +1,7 @@
 # Engine 28 — State
 
 Updated: 2026-12-07 (Engine 28 developer, What-If Log, shadow). Previously 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
+Updated: 2026-12-07 (Engine 28 developer, Learning tab: every bot + backtests index). Previously 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
 - **Dec 6 (owner):** Watchdog "TRADE TAKEN" text now shows the owner's own trade: 2 MES, risk for 2, P1 (contract 1) and P2 (contract 2); no P3 (same price as P2). `WATCHDOG_OWNER_CONTRACTS` can change the count.
@@ -23,6 +24,7 @@ Updated: 2026-12-07 (Engine 28 developer, What-If Log, shadow). Previously 2026-
 | 5 | **Backtester** | Backtest 0.25% stop, 80% C1 and 50% lock across all saved Strategy 1 approvals | Not started | #435 |
 | 6 | **Engine 28 developer** | Engine 26: nearest zone in approach direction + owner §8 15% near-zone band, flag `ENGINE26_NEAR_ZONE_V1` (default OFF) | Built, PR open; waiting on Sentinel review, then owner replay review and flag decision | #503 |
 | 7 | **Engine 28 developer** | What-If Log (owner Dec 7 12:00 AZ): every Strategy 1 PAPER trade also scored under SIZE300_ADD40, SIZE300_ONLY (V1b), EDGE20_HALFSTOP, ZW15_STOP. SHADOW — not traded. `GET /api/v1/engine28/what-if`; flag `ENGINE28_WHAT_IF_LOG_ENABLED` default OFF (owner flips) | Built, PR open; waiting on Sentinel + owner merge, then owner sets the flag | branch `engine28-what-if-log-20261207` |
+| 8 | **Engine 28 developer** | Learning tab shows every learning/research bot (26 cards in 5 area groups) + Backtester index `docs/engine28/backtests/README.md` (#594, #648, #649, #651, #656, #659). Cards without a real output file say why (`none`), nothing invented. What-If card switches to the endpoint after #660 | Built, PRs open (backend + frontend); waiting on Sentinel + owner preview/merge | branch `engine28-learning-tab-all-bots-20261207` |
 
 ## Engine 3 rebuild (coordinated, owned by the Claude Engine 3 Lead)
 - Passover: `docs/engines/ENGINE3.md`. Team: Claude Engine 3 Lead, Zone Lab, Builder, Sentinel; ChatGPT Engine 3 audits.
