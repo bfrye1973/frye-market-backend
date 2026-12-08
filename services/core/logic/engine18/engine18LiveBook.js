@@ -45,15 +45,18 @@ const median=a=>{const v=[...a].sort((x,y)=>x-y);if(!v.length)return null;const 
 const pct=(a,p)=>{const v=[...a].sort((x,y)=>x-y);return v.length?v[Math.min(v.length-1,Math.floor(p*v.length))]:null};
 const tickKey=(p,tick=0.25)=>Math.round(p/tick);
 
-export function createLiveBook({symbol,exchange='CME',now=Date.now,params={}}={}){
+export function createLiveBook({symbol,exchange='CME',now=Date.now,params={},accuracy=null}={}){
  const P={...BOOK_DEFAULTS,...params};
- let book=createAutoSyncBook({symbol,exchange,now});let generation=1,snapN=0;
+ // accuracy (optional, descriptive): receives the frozen estimate vs fresh snapshot at each completed refresh.
+ const mk=()=>createAutoSyncBook({symbol,exchange,now,...(accuracy?{onCompare:x=>accuracy.onCompare(x)}:{})});
+ let book=mk();let generation=1,snapN=0;
  let armed=false,subscribed=null,rejected=null; // armed = authenticated + market-data subscription accepted (this generation)
  const st={snapshotsRequested:0,updates:0,snapshotParts:0,acks:0,uncorrelatedAcks:0,reseeds:0,lastError:null,blockedRequests:0,ignoredBeforeArm:0};
  let lastDboAt=null,armedAt=null,dirtyAt=null;
  const next=()=>`e18-g${generation}-snap-${++snapN}`;
  return {
   get generation(){return generation},
+  get accuracy(){return accuracy},
   // Called by the session ONLY after login accepted + market-data subscription accepted.
   startFrames(){if(armed)return [];armed=true;armedAt=now();const id=next();const out=[encodeDboUpdatesRequest({symbol,exchange,subscribe:true,requestId:`e18-g${generation}-dbo-sub`})];
    if(book.beginRefresh(id)){st.snapshotsRequested++;out.push(encodeDboSnapshotRequest({symbol,exchange,requestId:id}))}return out},
@@ -75,7 +78,7 @@ export function createLiveBook({symbol,exchange='CME',now=Date.now,params={}}={}
     return true;
    }catch(e){st.lastError=String(e?.message||e).slice(0,120);st.malformed=(st.malformed||0)+1;dirtyAt=now();book.refresh.noteFailure('PARSE_ERROR');return true}},
   // New generation on every disconnect: fresh Plan B book, subscription state cleared.
-  onDisconnect(reason='RECONNECT'){generation++;book=createAutoSyncBook({symbol,exchange,now});armed=false;subscribed=null;rejected=null;lastDboAt=null;armedAt=null;dirtyAt=null;st.reseeds++;st.lastDisconnect=String(reason).slice(0,40)},
+  onDisconnect(reason='RECONNECT'){generation++;book=mk();armed=false;subscribed=null;rejected=null;lastDboAt=null;armedAt=null;dirtyAt=null;st.reseeds++;st.lastDisconnect=String(reason).slice(0,40)},
   status(){return {enabled:true,generation,armed,subscribed,rejected,...st,lastDboFrameAgeMs:lastDboAt==null?null:now()-lastDboAt,
    sync:book.status(),quality:book.refresh.quality(),label:book.refresh.label()}},
   // Independent DBO freshness: armed + ACKed + a 116/160 frame within dboStaleMs (or since arming, a grace of dboStaleMs).
@@ -188,6 +191,8 @@ export function bookKeys(s,{windowPts=40}={}){
  const price=s?.price;const keys=[];const near=p=>Number.isFinite(p)&&(!Number.isFinite(price)||Math.abs(p-price)<=windowPts);
  for(const l of s?.lines||[])if(near(l.price))keys.push({id:`LINE:${l.id}`,price:l.price});
  for(const z of s?.zoneFeed?.zones||[])for(const k of ['TOP','MIDLINE','BOTTOM']){const L=z.levels?.[k];if(L&&near(L.price))keys.push({id:`ZONE:${z.zoneId}:${k}`,price:L.price})}
+ // Owner / Engine 22 watched levels (exact level price).
+ for(const w of s?.watchedLevels||[])if(w&&w.id!=null&&near(w.price))keys.push({id:`WATCH:${w.id}`,price:w.price});
  return keys;
 }
 
@@ -198,7 +203,8 @@ export function createBookMinuteStep({liveBook,wall=createWallTracker(),tape=cre
   tape,wall,
   step(s,{sessionKey=null}={}){ // s = worker snapshot after a completed minute (s.t = minute close, s)
    if(!s||!Number.isFinite(s.t))return false;const minuteStartT=s.t-60;if(lastStep===minuteStartT)return false;lastStep=minuteStartT;
-   const obs=liveBook.restingAt(bookKeys(s,{windowPts}));lastObs={...obs,minuteClose:s.t}; // book observation time stays obs.observedAtMs
+   const keys=bookKeys(s,{windowPts});try{liveBook.accuracy?.setKeys(keys)}catch{}
+   const obs=liveBook.restingAt(keys);lastObs={...obs,minuteClose:s.t}; // book observation time stays obs.observedAtMs
    wall.update(obs,{minuteStartT,tradedAt:p=>tape.at(minuteStartT,p),lastPrice:s.price,sessionKey});return true},
   lastObservation(){return lastObs},
  };
@@ -231,10 +237,14 @@ export function enrichSnapshotForOwner(shared,{liveBook,minuteStep,now=Date.now,
    bookObservedAtMs:x.bookObservedAtMs??obs.observedAtMs,stepMinuteClose:obs.minuteClose,verified:false,descriptiveOnly:true}};
  for(const l of s.lines||[]){const r=at(`LINE:${l.id}`,l.price);if(r)l.restingSize=r}
  for(const z of s.zoneFeed?.zones||[])for(const k of ['TOP','MIDLINE','BOTTOM']){const L=z.levels?.[k];if(!L)continue;const r=at(`ZONE:${z.zoneId}:${k}`,L.price);if(r)L.restingSize=r}
+ // Watched levels: exact level price; the swept band is reported separately and not summed here.
+ for(const w of s.watchedLevels||[]){if(!w||w.id==null)continue;const r=at(`WATCH:${w.id}`,w.price);if(r){w.restingOrders=r;w.restingOrdersReason=r.available?null:r.reason}
+  else{w.restingOrders=null;w.restingOrdersReason=block||'OUTSIDE_BOOK_WINDOW'}}
  const iz=s.zoneFeed?.inZone;if(iz&&Array.isArray(iz.levels))for(const l of iz.levels){const r=l.id?at(`LINE:${l.id}`,l.price):null;if(r)l.restingSize=r}
  s.orderBook={...liveBook.status(),access:'OWNER',wallsEnabled:!!walls,suppressed:!!block,reason:block,hugeRule:block?null:obs.hugeRule??null,midpoint:block?null:obs.midpoint??null,
   bookObservedAtMs:obs?.observedAtMs??null,stepMinuteClose:obs?.minuteClose??null,lastRefreshAgeMs:obs?.lastRefreshAgeMs??null,
   ambiguousOverlapOrders:obs?.ambiguousOverlapOrders??null,
+  accuracyLast:(()=>{try{return liveBook.accuracy?.report().last??null}catch{return null}})(),
   walls:block||!walls?[]:wall.all().filter(w=>w.generation===live.generation&&(w.status!==WALL.RESTING||w.huge)).slice(0,20),
   rule:'Plan B MIXED_ESTIMATE, EMPIRICALLY_RECONCILED_UNVERIFIED at best, never VERIFIED; HUGE and wall classes are provisional descriptive evidence, not engine votes'};
  return s;
