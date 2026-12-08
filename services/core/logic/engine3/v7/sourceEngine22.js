@@ -206,7 +206,10 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     const weStatus = weRaw ? (["CANDIDATE", "CONFIRMED"].includes(String(weRaw.status ?? "").toUpperCase()) ? String(weRaw.status).toUpperCase() : "UNKNOWN") : null;
     const weAt = weRaw ? toMs(weRaw.publishedAtUtc ?? weRaw.publishFromUtc) : null;
     const weVisible = weRaw && (weAt === null || weAt <= now); // a wave end published after now is not seen
-    const waveEnd = weRaw ? (weVisible ? { status: weStatus, price: num(weRaw.price), publishedAt: weAt !== null ? new Date(weAt).toISOString() : null,
+    // scope / level / wave are passed through as published (e.g. scope MINUTE_W2_C, level "(ii) 0.5").
+    const waveEnd = weRaw ? (weVisible ? { status: weStatus, price: num(weRaw.price), scope: typeof weRaw.scope === "string" ? weRaw.scope : null,
+      level: typeof weRaw.level === "string" ? weRaw.level : null, wave: typeof weRaw.wave === "string" ? weRaw.wave : null,
+      publishedAt: weAt !== null ? new Date(weAt).toISOString() : null,
       publishTimeKnown: weAt !== null, aPlusPlusEligible: weStatus === "CONFIRMED" && weAt !== null && weAt <= now,
       note: weStatus === "CANDIDATE" ? "candidate: siren / expectation only" : weStatus === "CONFIRMED" && weAt === null ? "confirmed without a publish time: no A++" : null }
       : { status: "NOT_YET_PUBLISHED", price: null, publishedAt: null, publishTimeKnown: false, aPlusPlusEligible: false, note: "published after now" }) : null;

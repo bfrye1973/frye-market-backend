@@ -281,10 +281,31 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     engine18BigSizeClasses: Object.freeze(["BIG", "HUGE"]),
   }),
 
+  // Midline ACCEPTANCE (owner Dec 7 2026 19:22 AZ; owner §10). Switch OFF by default (env ENGINE3_V7_ACCEPTANCE_ENABLED).
+  // ON: N consecutive completed 10m closes on one side of the midline (hold band applies) inside the zone episode = that
+  // side owns the midline (path C MIDLINE_ACCEPTANCE, grade A; A++ only with the existing Engine 22 wave-end / turn
+  // raise); while a side owns it (acceptance or the 10m defended-test bias) the opposite direction is not called
+  // (NEUTRAL with the reason) until a held 10m break against the owner. OFF: shadow only (evidence.midline.acceptanceShadow).
+  // Owner Dec 7 19:56 AZ (Sentinel #680 finding 3): a NEW acceptance call, and an entry on an acceptance call, only
+  // while price is inside the drawn zone (low <= price <= high). In the approach buffer / beyond, acceptance keeps
+  // ownership, memory and Rule B suppression, but it creates no call and gives no entry OK.
+  acceptance: Object.freeze({
+    enabled: false,
+    acceptanceBars10m: 6,
+    callNeedsPriceInsideZone: true,
+  }),
+
   entry: Object.freeze({
     halfZoneWaitMs: 10 * MIN,      // rule 15 wait (rule 19 skips it)
     farEdgeNoEntryPctOfWidth: 0.15, // rule 16
     minRoomR: 1.5,                 // rule 17
+    // Rule 17 room check MODE (owner Dec 7 2026): CURRENT (default) = room from the current price, blocks < 1.5R (as
+    // before) | MIDLINE = reward this zone's midline -> the next zone's midline, risk this zone's midline -> the same
+    // Strategy 1 stop, blocks < 1.5R | OFF = rule 17 never blocks (owner 17:35 AZ: "trading zone to zone"). Every mode
+    // records both R values (entry.room.roomR, entry.room.midlineToMidline). MIDLINE / OFF: rule 22 "too late" blocks a
+    // chase on its own (run >= tooLateR from the call vs the stop). Env: ENGINE3_V7_ROOM_CHECK_MODE (alias
+    // ENGINE3_V7_ROOM_MIDLINE_ENABLED=yes -> MIDLINE).
+    roomCheckMode: "CURRENT",
     roomTarget: "TARGET_ZONE_MIDLINE", // rule 17 target: next owner zone midline (Engine 26B T2/T3) | TARGET_ZONE_NEAR_EDGE (T1)
     trendDefinition: "ENGINE22_SUBMICRO_GRADE_ONLY", // rule 17 trend (R1): Engine 22 Submicro; agree +1, disagree -1, unknown 0; never blocks
     tooLateR: 1.0,                 // rule 22 (R1: geometry only): run from the call vs the stop, used when the target is unknown
@@ -457,9 +478,13 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "r6.shadowEventsMax": "PRE_REGISTERED",
   "r6.engine18Votes": "OWNER_LOCKED",
   "r6.engine18BigSizeClasses": "PRE_REGISTERED",
+  "acceptance.enabled": "OWNER_LOCKED",
+  "acceptance.acceptanceBars10m": "PRE_REGISTERED",
+  "acceptance.callNeedsPriceInsideZone": "OWNER_LOCKED",
   "entry.halfZoneWaitMs": "OWNER_OPEN",
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",
+  "entry.roomCheckMode": "OWNER_LOCKED",
   "entry.roomTarget": "OWNER_OPEN",
   "entry.trendDefinition": "OWNER_LOCKED",
   "entry.tooLateR": "PRE_REGISTERED",
