@@ -10,7 +10,7 @@ import { buildEngine3V7 } from "../logic/engine3/v7/runEngine3V7.js";
 import { readLocation } from "../logic/engine3/v7/location.js";
 import { decide } from "../logic/engine3/v7/decision.js";
 import { checkEntry } from "../logic/engine3/v7/entryChecks.js";
-import { priceInBand as v7PriceInBand, rangeOverlapsBand as v7RangeOverlapsBand } from "../logic/engine3/v7/readBand.js";
+import { priceInBand as v7PriceInBand, rangeOverlapsBand as v7RangeOverlapsBand, inEntryBuffer, entryBufferBand } from "../logic/engine3/v7/readBand.js";
 import { ENGINE3_V7_CONFIG, ENGINE3_V7_PROVENANCE } from "../logic/engine3/v7/engine3V7Config.js";
 import { buildZoneGeometry, priceInBand, rangeOverlapsBand } from "../logic/engine26/zoneGeometry.js";
 import { resolveEngine26ALocation, normalizeOwnerZones } from "../logic/engine26/engine26ALocation.js";
@@ -75,7 +75,9 @@ test("config: read band keys labelled; geometry from Engine 26 only", () => {
   assert.equal(ENGINE3_V7_CONFIG.location.tradeZoneForMidlineBandAndRule16, true);
   assert.equal(ENGINE3_V7_CONFIG.location.readBandWatchOnlyNoEntry, true);
   assert.equal(ENGINE3_V7_PROVENANCE["location.readBandWatchOnlyNoEntry"], "OWNER_LOCKED");
-  for (const k of ["followEngine26ReadBand", "readBandHeldBlocksEntry", "tradeZoneForMidlineBandAndRule16", "readBandWatchOnlyNoEntry"]) assert.ok(ENGINE3_V7_PROVENANCE[`location.${k}`], k);
+  assert.equal(ENGINE3_V7_CONFIG.location.readBandEntryApproachBuffer, true);
+  assert.equal(ENGINE3_V7_PROVENANCE["location.readBandEntryApproachBuffer"], "OWNER_LOCKED");
+  for (const k of ["followEngine26ReadBand", "readBandHeldBlocksEntry", "tradeZoneForMidlineBandAndRule16", "readBandWatchOnlyNoEntry", "readBandEntryApproachBuffer"]) assert.ok(ENGINE3_V7_PROVENANCE[`location.${k}`], k);
   // No ±20 / ±30 numbers in v7 config.
   assert.ok(!JSON.stringify(ENGINE3_V7_CONFIG).match(/"(tradeHalfWidth|readHalfWidth)"/));
 });
@@ -302,7 +304,7 @@ test("context line (R5): 'trading zone a–b, reading area c–d (capped)' when 
 
 // ---- Owner + Engine 3 Lead Dec 7: reading area = WATCH ONLY; new entries only inside the trading zone (midline ± 20).
 const TW = T0 + 60 * M;
-const G40 = { low: 7268, high: 7308, midline: 7288, width: 40, band: 6 };
+const G40 = { low: 7268, high: 7308, midline: 7288, width: 40, band: 8 };
 const RB40 = { midline: 7288, tradeZone: { low: 7268, high: 7308 }, readBand: { low: 7258, high: 7318 } };
 function entryAt({ dir, price, g = G40, geo = RB40, approachSide = dir === "LONG" ? "BELOW" : "ABOVE", subtype = "MIDLINE_HOLD", on = true }) {
   const inRead = v7PriceInBand(price, geo.readBand), inTrade = v7PriceInBand(price, geo.tradeZone);
@@ -313,50 +315,103 @@ function entryAt({ dir, price, g = G40, geo = RB40, approachSide = dir === "LONG
   return { ok: r.entryOk, codes: r.blockers.map((b) => b.code) };
 }
 
-test("LONG call held: reading area above the trading zone = no entry (READ_BAND_WATCH_ONLY_NO_ENTRY); back inside ± 20 = entry allowed", () => {
-  for (const p of [7308.25, 7311, 7314, 7317.75]) {
+// Owner Dec 8 08:47 AZ: entries also inside the approach-side buffer just outside the trading zone =
+// max(20% of the DRAWN width, 2 pts) (one config value: location.bandPctOfWidth / bandMinPoints). 40-pt zone: 8 pts.
+test("entry buffer uses the one §8 config value (20%, min 2 pts) on the drawn width", () => {
+  assert.equal(ENGINE3_V7_CONFIG.location.bandPctOfWidth, 0.2);
+  const g = { ...G40, readBandMode: RB40 };
+  assert.deepEqual(entryBufferBand(g, "ABOVE", ENGINE3_V7_CONFIG), { pts: 8, side: "ABOVE", low: 7308, high: 7316 });
+  assert.deepEqual(entryBufferBand(g, "BELOW", ENGINE3_V7_CONFIG), { pts: 8, side: "BELOW", low: 7260, high: 7268 });
+  assert.equal(entryBufferBand(g, "UNKNOWN", ENGINE3_V7_CONFIG).low, null);
+  // A tuned config moves it (Zone Lab / Backtester): 15% = 6 pts.
+  const c15 = { ...ENGINE3_V7_CONFIG, location: { ...ENGINE3_V7_CONFIG.location, bandPctOfWidth: 0.15 } };
+  assert.equal(entryBufferBand(g, "ABOVE", c15).high, 7314);
+  assert.equal(inEntryBuffer(7315, g, "ABOVE", c15), false);
+  assert.equal(inEntryBuffer(7315, g, "ABOVE", ENGINE3_V7_CONFIG), true);
+  // Switch the buffer off (research): trading zone only again.
+  assert.equal(inEntryBuffer(7311, g, "ABOVE", { ...ENGINE3_V7_CONFIG, location: { ...ENGINE3_V7_CONFIG.location, readBandEntryApproachBuffer: false } }), false);
+  // Thin drawn zone: the 2-pt minimum.
+  const gThin = { low: 7286, high: 7290, midline: 7288, width: 4, readBandMode: RB40 };
+  assert.equal(entryBufferBand(gThin, "ABOVE", ENGINE3_V7_CONFIG).pts, 2);
+});
+
+test("LONG approached from above (40-pt zone): +7 over the top = entry allowed (buffer); +9 = watch only; far side watch only", () => {
+  for (const p of [7308.25, 7311, 7315, 7316]) { // 7316 = +8 (inclusive)
+    const r = entryAt({ dir: "LONG", price: p, approachSide: "ABOVE" });
+    assert.equal(r.ok, true, `${p} ${r.codes}`);
+    assert.ok(!r.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"));
+  }
+  for (const p of [7316.25, 7317, 7317.75]) { // +9 and the rest of the reading area
     const r = entryAt({ dir: "LONG", price: p, approachSide: "ABOVE" });
     assert.equal(r.ok, false, `${p}`);
     assert.ok(r.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `${p} ${r.codes}`);
     assert.ok(!r.codes.includes("PRICE_OUTSIDE_ZONE_AND_BAND"));
   }
-  for (const p of [7290, 7296, 7300]) {
-    const r = entryAt({ dir: "LONG", price: p, approachSide: "ABOVE" });
-    assert.equal(r.ok, true, `${p} ${r.codes}`);
-  }
-  // The trading-zone edge itself is inside (same half-open test as Engine 26; uncapped top is inclusive).
-  assert.ok(!entryAt({ dir: "LONG", price: 7308, approachSide: "ABOVE" }).codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"));
+  // Far side: the same prices with the zone approached from below = watch only (no buffer there).
+  for (const p of [7308.25, 7311, 7315]) assert.ok(entryAt({ dir: "LONG", price: p, approachSide: "BELOW" }).codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `${p}`);
+  // Unknown approach side: no buffer (fail closed).
+  assert.ok(entryAt({ dir: "LONG", price: 7311, approachSide: "UNKNOWN" }).codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"));
+  for (const p of [7290, 7296, 7300, 7308]) assert.equal(entryAt({ dir: "LONG", price: p, approachSide: "ABOVE" }).ok, true, `${p}`);
 });
 
-test("mirror: SHORT call held in the reading area below the trading zone = no entry; back inside ± 20 = entry allowed", () => {
-  for (const p of [7258, 7262, 7267.75]) {
+test("mirror: SHORT approached from below: -7 under the bottom = entry allowed; -9 = watch only; far side watch only", () => {
+  for (const p of [7267.75, 7264, 7261, 7260]) {
+    const r = entryAt({ dir: "SHORT", price: p, approachSide: "BELOW" });
+    assert.equal(r.ok, true, `${p} ${r.codes}`);
+  }
+  for (const p of [7259.75, 7259, 7258]) {
     const r = entryAt({ dir: "SHORT", price: p, approachSide: "BELOW" });
     assert.equal(r.ok, false, `${p}`);
     assert.ok(r.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `${p} ${r.codes}`);
   }
-  for (const p of [7286, 7280, 7276]) {
-    const r = entryAt({ dir: "SHORT", price: p, approachSide: "BELOW" });
-    assert.equal(r.ok, true, `${p} ${r.codes}`);
-  }
-  assert.ok(!entryAt({ dir: "SHORT", price: 7268, approachSide: "BELOW" }).codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"));
+  for (const p of [7267.75, 7264, 7261]) assert.ok(entryAt({ dir: "SHORT", price: p, approachSide: "ABOVE" }).codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `${p}`);
+  for (const p of [7286, 7280, 7276, 7268]) assert.equal(entryAt({ dir: "SHORT", price: p, approachSide: "BELOW" }).ok, true, `${p}`);
 });
 
-test("drawn zone narrower / wider than ± 20: other paths gate on the trading zone; acceptance entries also need the drawn zone", () => {
-  // Narrow drawn zone 7278-7298 (mid 7288), trading zone 7268-7308. At 7302: inside ± 20, outside the drawn top.
-  const gN = { low: 7278, high: 7298, midline: 7288, width: 20, band: 3 };
+test("entry buffer never reaches past the reading area (capped / narrower read band); HELD stays no entry", () => {
+  // Reading area capped at 7312 (halfway line, half-open): buffer 7308-7316 is cut at 7312.
+  const geoC = { midline: 7288, tradeZone: { low: 7268, high: 7308 }, readBand: { low: 7258, high: 7312, cappedHigh: true } };
+  const g = { ...G40, readBandMode: geoC };
+  assert.equal(inEntryBuffer(7311.75, g, "ABOVE", ENGINE3_V7_CONFIG), true);
+  assert.equal(inEntryBuffer(7312, g, "ABOVE", ENGINE3_V7_CONFIG), false);
+  assert.equal(entryAt({ dir: "LONG", price: 7311.75, geo: geoC, approachSide: "ABOVE" }).ok, true);
+  const out = entryAt({ dir: "LONG", price: 7313, geo: geoC, approachSide: "ABOVE" });
+  assert.ok(out.codes.includes("PRICE_OUTSIDE_ZONE_AND_BAND"), out.codes.join());
+  // Capped trading zone: its excluded top line is not "inside", but it is in the buffer when the reading area goes on.
+  const geoT = { midline: 7288, tradeZone: { low: 7268, high: 7304, cappedHigh: true }, readBand: { low: 7258, high: 7318 } };
+  assert.equal(inEntryBuffer(7304, { ...G40, readBandMode: geoT }, "ABOVE", ENGINE3_V7_CONFIG), true);
+  // HELD: no entry even inside the buffer.
+  const rb = { mode: "MIDLINE", engine26State: "HELD_LAST_10M_BAR_IN_READ_BAND", held: true, readBand: RB40.readBand, tradeZone: RB40.tradeZone };
+  const r = checkEntry({ decision: { direction: "LONG", subtype: "MIDLINE_HOLD", heldCycles: 3, establishedAtMs: TW - 20 * M, establishedPrice: 7311 },
+    visit: { active: true, startedAtMs: TW - 60 * M, approachSide: "ABOVE", readBandMode: true, readBandHeld: true },
+    location: { zone: { ...G40, readBandMode: RB40 }, priceInZoneOrBand: true, readBand: rb }, zone: {}, price: 7311, now: TW, roomMode: "OFF" });
+  assert.ok(r.blockers.some((b) => b.code === "HELD_OUTSIDE_READ_BAND_NO_ENTRY"));
+});
+
+test("drawn zone narrower / wider than ± 20: other paths gate on the trading zone + buffer; acceptance entries also need the drawn zone", () => {
+  // Narrow drawn zone 7278-7298 (20 pts, buffer 4), trading zone 7268-7308. At 7302: inside ± 20, outside the drawn top.
+  const gN = { low: 7278, high: 7298, midline: 7288, width: 20, band: 4 };
   const hold = entryAt({ dir: "LONG", price: 7302, g: gN, approachSide: "ABOVE" });
   assert.ok(!hold.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), "non-acceptance: trading zone is the gate");
   const acc = entryAt({ dir: "LONG", price: 7302, g: gN, approachSide: "ABOVE", subtype: "MIDLINE_ACCEPTANCE" });
   assert.ok(acc.codes.includes("ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE"), "acceptance: drawn zone still required (#680)");
   assert.ok(!acc.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"));
-  // Wide drawn zone 7258-7318 (mid 7288): trading zone still 7268-7308. At 7312: inside the drawn zone, outside ± 20.
-  const gW = { low: 7258, high: 7318, midline: 7288, width: 60, band: 9 };
+  // Buffer from the DRAWN width: 4 pts past the trading zone (7312), not 8.
+  assert.equal(entryAt({ dir: "LONG", price: 7311.5, g: gN, approachSide: "ABOVE" }).ok, true);
+  assert.ok(entryAt({ dir: "LONG", price: 7313, g: gN, approachSide: "ABOVE" }).codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"));
+  // Wide drawn zone 7258-7318 (60 pts, buffer 12, cut at the reading area 7318): trading zone still 7268-7308.
+  const gW = { low: 7258, high: 7318, midline: 7288, width: 60, band: 12 };
   const geoW = { midline: 7288, tradeZone: { low: 7268, high: 7308 }, readBand: { low: 7258, high: 7318 } };
   for (const subtype of ["MIDLINE_HOLD", "MIDLINE_ACCEPTANCE"]) {
-    const r = entryAt({ dir: "LONG", price: 7312, g: gW, geo: geoW, approachSide: "ABOVE", subtype });
-    assert.ok(r.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `${subtype}: ± 20 is the gate even inside the drawn zone`);
-    assert.ok(!r.codes.includes("ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE"));
+    const up = entryAt({ dir: "LONG", price: 7312, g: gW, geo: geoW, approachSide: "ABOVE", subtype });
+    assert.equal(up.ok, true, `${subtype}: approach-side buffer, inside the drawn zone ${up.codes}`);
+    const far = entryAt({ dir: "LONG", price: 7312, g: gW, geo: geoW, approachSide: "BELOW", subtype });
+    assert.ok(far.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), `${subtype}: far side = watch only`);
+    assert.ok(!far.codes.includes("ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE"));
   }
+  // Acceptance call in the buffer but outside the drawn zone: #680 still blocks.
+  const accBuf = entryAt({ dir: "LONG", price: 7313, approachSide: "ABOVE", subtype: "MIDLINE_ACCEPTANCE" });
+  assert.ok(accBuf.codes.includes("ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE") && !accBuf.codes.includes("READ_BAND_WATCH_ONLY_NO_ENTRY"), accBuf.codes.join());
 });
 
 test("switch off: the watch-only rule never applies (no readBand on location)", () => {

@@ -48,6 +48,9 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     tradeZoneForMidlineBandAndRule16: true,   // midline band label + rule 16 far edge on the trading zone (midline ± 20)
     readBandHeldBlocksEntry: true,            // HELD_LAST_10M_BAR_IN_READ_BAND: call kept, no new entry (Lead, Dec 7)
     readBandWatchOnlyNoEntry: true,           // reading area outside the trading zone: watch only, entry needs ± 20 (owner + Lead, Dec 7)
+    // Owner Dec 8 08:47 AZ: entries also inside the approach-side buffer just outside the trading zone. Its size is the
+    // §8 buffer above (bandPctOfWidth 20% / bandMinPoints 2 of the DRAWN width): no second number. Never past the reading area.
+    readBandEntryApproachBuffer: true,
   }),
 
   // The v5 price-action ladder (structure.js), v5 starting values (ENGINE3.md §3, Engine 3D #446 7360078103):
@@ -343,6 +346,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "location.tradeZoneForMidlineBandAndRule16": "PRE_REGISTERED",
   "location.readBandHeldBlocksEntry": "PRE_REGISTERED",
   "location.readBandWatchOnlyNoEntry": "OWNER_LOCKED",
+  "location.readBandEntryApproachBuffer": "OWNER_LOCKED",
   "structure.momentumWindow5mBars": "PRE_REGISTERED",
   "structure.contactWindow5mBars": "PRE_REGISTERED",
   "structure.earlyWindow1mBars": "PRE_REGISTERED",

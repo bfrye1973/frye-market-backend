@@ -182,10 +182,10 @@ export function readLocation({
     nearestAbove: v2 ? nearest(la.nearestAbove) : null,
     nearestBelow: v2 ? nearest(la.nearestBelow) : null,
     // Midline zones ON only (absent when OFF, so the OFF output is unchanged).
-    ...(geo26 ? { readBand: readBandRecord({ g, state: rbState, price, e26Visit }) } : {}),
+    ...(geo26 ? { readBand: readBandRecord({ g, state: rbState, price, e26Visit, approachSide: approach.side, config }) } : {}),
     // Midline zones OFF: the same check on Engine 26's midline shadow, record only (opt-in callers only).
     ...(readBandMode && v2 && !midlineModeOn(la) && la.midlineShadow
-      ? { readBandShadow: readBandShadowOf({ la, zoneId: g?.zoneId ?? null, price: num(price),
+      ? { readBandShadow: readBandShadowOf({ la, zoneId: g?.zoneId ?? null, price: num(price), g, approachSide: approach.side, config,
         priceInZoneOrBand: num(price) === null || !g ? null : inZoneOrApproachBand(price, g, approach.side) }) } : {}),
   };
 }
