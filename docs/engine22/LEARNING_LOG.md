@@ -1,5 +1,58 @@
 # Engine 22 — wave-call learning log (Learner)
 
+## 2026-12-08 (Tue) — Run 11 (scheduled, 14:23 AZ)
+
+**Data:** wave-read-inputs since 05:00Z (24 closed 10m bars 10:20–14:10 AZ, 16 × 1h, no more pages). Archive 10m 11/18 → 12/08 13:50 (now needs `from`/`to` as plain dates). Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from 6899, 10m 12/07 08:00 → now, plus the wave-read chart. Projects tool OK. Sheet: new owner rows Minute History 39–40 (06:12, 08:41 AZ), Submicro History (13:27 AZ), Lessons Learned #14 (owner, 06:12), and 27 bot Wave Reads (12/07 14:37 → 12/08 14:07). Engine 26 zone UNAVAILABLE in the feed today (no confluence check possible).
+
+**What happened:** price has sat in a 68-pt box **7209.50 – 7277.50** for 26 hours. Overnight Submicro 1 ran 7209.50 → 7273.25 (02:00). At the 07:30 open price wicked to **7277.50** (07:50, 4.25 over S1's top) and closed the bar at its low 7247.75, then fell to **7212.75** (09:00), 3.25 above the C low. Since then: higher lows 7216.25 / 7234.50 / 7250.50 / 7251, three pushes stalled at 7269.50 / 7272.25 / 7272.00 under 7273.25. Last close 7253.75. No kill line touched.
+
+### Calls graded (since Run 10, 12/07 14:23 AZ)
+| # | Call (made) | Degree | Status at call | Outcome | Ratio | Tags | Miss type |
+|---|---|---|---|---|---|---|---|
+| 1 | Minute (ii) C end 7209.50 → (iii) up (PR #662 12/07 13:03; owner 12/08 06:12, Lesson #14) | Minute | CANDIDATE | **HOLDING** 26 h. Retests 7212.25 (12/07 17:00) and 7212.75 (12/08 09:00); lowest 10m close since 7214.75. Not confirmed: no 5 up, no close > 7319.75 | (ii) 0.502; C 1.825 × A | MIDDAY→OVERNIGHT→OPEN; inside E26 zone 7186–7226; wick lows, closes above | none so far |
+| 2 | Submicro 1 = 7209.50 → 7273.25 (owner 06:12) | Submicro | CANDIDATE | **HELD as a pivot**, but its top was wicked by 7277.50 (07:50, close back under) | S1 63.75 = 0.14 of (i) | OVERNIGHT; E18 SELL 7268 / E26 zone floor 7268 | none |
+| 3 | "Submicro 2 low so far 7244.75" (owner 06:12, worded as running, not an end) | Submicro | running | S2 went on to 7212.75 (0.95 deep) | — | — | none (wording correct) |
+| 4 | Bot 07:37 trigger: "close > 7254.75 then > 7262 → S2 possibly done 7241.50" | Submicro | CANDIDATE (conditional) | **Fired** (07:30 close 7262, 07:40 close 7270) and **FAILED** within 1 h (7216 at 08:40) | S2 at call 0.50 | OPEN 07:30; sweep of S1 top 7273.25 then reversal bar | too early (worded CANDIDATE, no harm) |
+| 5 | Bot 08:05: two options, (a) S2 done 7240 / (b) expanded flat B 7277.50, C down | Submicro | CANDIDATE | **(b) right** — 7277.50 was a failed retest of the S1 top (Lesson #5 pattern) | — | OPEN | none (good: two counts carried) |
+| 6 | Owner 08:41: invalidation moved 7209.50 → 7190.00 (10m close) | Submicro / Minute | rule/level | Not tested (lowest after 7212.75). Note: moved when price was 6.50 above the old line (08:40 low 7216). Lesson #14 meaning kept: a close 7190–7209.50 still = "C not done", only the C1 kill moved | — | OPEN | flag only, not a miss |
+| 7 | Submicro 2 END 7212.75 (09:00) → Submicro 3 up (owner 13:27) | Submicro | CANDIDATE | **HOLDING** 1 h; S3 not yet above 7273.25 (third push 7272.00 rejected 13:50) | S2 depth **0.95** of S1 | OPEN; inside E26 zone; 3.25 above C low | none so far |
+| 8 | Bot reads 12/07 14:37 → 12/08 14:07 (27 rows): bear case first, every one CANDIDATE, kill lines stated | all | CANDIDATE | Levels behaved as written | — | — | none. Flag: reads at 13:37 / 14:07 still say "Submicro 2 DOWN in motion" after the owner's 13:27 S2 end |
+
+Totals: 2 owner wave-end calls holding (7209.50, 7212.75), 1 owner pivot held, 1 bot conditional failed (too early, harmless), 1 bot dual read right. **No new miss pattern.**
+Lesson check: L#2/#4 CANDIDATE wording ✓ everywhere. L#5 (failed retest of prior high = B) ✓ caught by the 08:05 read. L#8 bear case first ✓. L#3 no rescue ✓. L#14 applied by the owner at 06:12 ✓.
+**Lesson #14 back-test (job from the Handbook):** two past C ends that failed would NOT have been flagged by its rule 1 (C must reach the 1.618 × A ↔ 0.5 end zone): 12/02 W4 C 7376 (1.31 × A; end zone 7361–7326 not reached) and 12/06 Minute (iv) C 7278.75 (1.27 × A; zone 7237–7210.50 not reached). One is unclear: 12/03 C 7318 (2.52 × A) went *through* the zone, then failed. Live case 7209.50: rules 1–2 met, rule 3 (strong reaction) is weak — the first leg up was 95% given back. Score so far: 2 for 2 screened out, 1 unclear, 1 open.
+RULE C1: gate OK all day (no kill fired), so no new violations. Trade outcomes are still not in the Sheet → with/without-gate win rate can't be computed.
+
+### Repeat-miss count (no new Lessons row)
+too early 6 (covered by L#2/#4/#6) · rule break kept alive 3 (L#3) · wrong degree 4+ (row 12 pending). Nothing new at 3+ without a lesson.
+
+### Ratio table additions
+| Degree | Wave | Ratio | Case |
+|---|---|---|---|
+| Submicro | 2 depth | **0.95 of 1** | 60.50 / 63.75 (7273.25 → 7212.75). Normal W2 range is 0.382–0.786: very deep |
+| Submicro | 3 so far vs 1 | 0.93 | 7212.75 → 7272.25 = 59.50; not yet past S1 |
+| Minute | (ii) bounce so far | 0.30 of C | max 7277.50 = +68 vs C 224.00 |
+| Note for Friday | small-degree W2 depth | Micro ② 0.33 · Submicro 2 0.95 · old Minute (ii) 0.80 | W2s at our small degrees are either very shallow or very deep; textbook 0.5–0.618 rarely seen |
+
+### Current count check (4h, 30m, 10m)
+- **Higher degree (4h):** still a staircase of lower highs from 7438.25; the 12/07 07:35 lower high 7277 is only wicked (7277.50), never closed above. The last 4h candles are small bodies sitting on the (ii) 0.5 / E26 zone: basing, not yet turning.
+- **BEAR CASE first:** the 26-h box is a pause inside C, not the end. One reading: wave 4 of C (C wave 1 = 7316.75, wave 3 = 7209.50), with wave 5 of C still due. Best fit **7188.00 (C = 2.0 × A), 2.00 from the zone low 7186** — note this is **2 pts below the owner kill 7190**. The S1 rise was slow and overlapping (looks like 3 waves, R4 open), S2 gave back 95%, and S3 has failed three times under the S1 top. Confirms: 10m close < 7209.50 (C not done), then < 7190 (C1), then < 7156.50. Kill of the wave-4-of-C reading: > 7316.75.
+- **Owner count:** Minute (ii) end 7209.50 CANDIDATE → Submicro 1/2 done → Submicro 3 up from 7212.75. Rules: R1 pass (S2 above 7209.50; (ii) above 6982.50). R3/R4 open (S1 not clearly 5 waves). No kill fired → **not** owner-to-recount.
+- **Status: CANDIDATE. Not CONFIRMED.** Needs a 10m close > 7273.25 then > 7277.50 (breaks the 4h lower high), 5 waves up, and a 10m close > 7319.75.
+- **Levels (10m closes):** up 7273.25 → 7277.50 (S3 under way, 4h lower high broken) → 7293.75 / 7316.00 (S3 1.272 / 1.618) → 7319.75 (confirms (ii) over). Down 7250 (S3 stalling) → 7212.75 (S3 void, S2 extending) → 7209.50 (C not done, Lesson #14) → 7190 (owner kill, C1) / 7188 (bear C = 2.0 × A) → 7156.50 (bear gains) → 6982.50 (every up count dead).
+
+### Flags
+- Wave-read chart header and the 13:37 / 14:07 bot reads still show "SUBMICRO 2 DOWN in motion / low so far 7244.75" after the owner set the S2 end 7212.75 at 13:27 (cards/anchors not updated yet). — pending owner review
+- Engine 26 zone UNAVAILABLE in the feed most of the day → no confluence or Lesson #14 "inside zone" check by the bots. — pending owner review
+
+### Waiting for Brian
+1. Lesson wording from Run 9 ("start wave 1 at the end of the correction, but call the low C only if the A-B-C passes its rules"): yes or no. — pending owner review
+2. Lessons Learned row 12 (wrong degree: size/time test before locking a degree): yes or no. — pending owner review
+3. Bear target 7188 (C = 2.0 × A) sits 2 pts under your new 7190 kill: a 5th wave of C to 7188 would close just under 7190 and trip C1. Keep 7190 as is (Learner: fine), or move it? Your call. — pending owner review
+4. Dashboard wave header stale (Run 8 flag, plus today's S2 label). — pending owner review
+
+---
+
 ## 2026-12-07 (Mon) — Run 10 (scheduled, 14:23 AZ)
 
 **Data:** wave-read-inputs since 14:00Z (24 closed 10m bars 10:20–14:10 AZ, 16 × 1h, no more pages). Archive 10m 11/18 17:00 → 12/07 14:00 (the archive now needs `from`/`to`; nothing before 11/18). Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from 6899, 10m 12/04 → now, plus the wave-read chart. Projects tool OK. Sheet: new owner rows Minute History 34–38 (08:18–09:04 AZ) and 10 bot Wave Reads (09:09–14:07 AZ). The bots are writing again; the Run 6/8 flag about missing reads is closed.
