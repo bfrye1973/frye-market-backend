@@ -295,3 +295,25 @@ test("v7 card: Submicro box = what v7 read (summary / read-order line 1 / not re
   assert.match(submicroOf(noCtx), /^Wave b_or_unknown|^Wave B_OR_UNKNOWN/i);
   assert.equal("lookedAt" in buildReactionV7({ node: { confluence: { context: { reaction: { engine3V7: noCtx } } } }, section, nowMs: o.now }).extra, false);
 });
+
+test("Engine 3 v7 card: Room line shows both rule 17 R values and the room check mode (owner Dec 7); display only", async () => {
+  const { buildReactionV7 } = await import("../logic/traderView/engine3V7Cards.js");
+  const section = (x) => ({ ...x, facts: (x.facts || []).filter(Boolean) });
+  const Z = { low: 7268, high: 7308, midline: 7288 };
+  const m2m = (mode) => ({ mode, fromMidline: 7288, toMidline: 7354.25, rewardPts: 66.25, riskPts: 38.25, roomR: 1.732026, wouldBlock: false });
+  const rec = (room) => ({ ok: true, direction: "LONG", grade: "A", entryOk: "no", heldCycles: 2, location: { price: 7311.5, zone: Z },
+    entry: { blockers: [], stop: 7249.75, room } });
+  const card = (r) => buildReactionV7({ node: { confluence: { context: { reaction: { engine3V7: r } } } }, section, nowMs: Date.parse("2026-12-06T23:11:30Z") });
+  const fact = (r) => Object.fromEntries(card(r).facts.map((x) => [x.label, x.value])).Room;
+  const base = { target: 7354.25, roomR: 0.692308 };
+  assert.equal(fact(rec({ ...base, midlineToMidline: m2m("OFF"), rule17Basis: "OFF_NOT_BLOCKING" })), "0.69R from price · 1.73R midline→midline · room check off (zone to zone)");
+  assert.equal(fact(rec({ ...base, midlineToMidline: m2m("CURRENT") })), "0.69R from price · 1.73R midline→midline · room check from price");
+  assert.equal(fact(rec({ ...base, midlineToMidline: m2m("MIDLINE"), rule17Basis: "MIDLINE_TO_MIDLINE" })), "0.69R from price · 1.73R midline→midline · room check midline to midline");
+  assert.equal(card(rec({ ...base, midlineToMidline: m2m("OFF"), rule17Basis: "OFF_NOT_BLOCKING" })).details.room.rule17Basis, "OFF_NOT_BLOCKING");
+  // Record from before Engine 3 #671 (no midline block): current-price R only.
+  assert.equal(fact(rec(base)), "0.69R from price");
+  // No R known, or no call: no Room line.
+  assert.equal(fact(rec({ target: null, roomR: null, midlineToMidline: { ...m2m("OFF"), roomR: null } })), undefined);
+  assert.equal(card(rec({ target: null, roomR: null })).details.room, undefined);
+  assert.equal(fact({ ...rec(base), direction: "WAIT" }), undefined);
+});
