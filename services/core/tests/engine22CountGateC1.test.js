@@ -165,8 +165,11 @@ test("Replay point in time: 12/06 Minute (iv) kill 7278.75 at 18:00 AZ -> KILLED
 test("card waveEnd KILLED (#662) and A11 kill transitions count; NESTING / W3_END proposals do not", () => {
   const v = cw(NOW, BASE), c = v.ownerNov29LowerDegree;
   const sub = {...c.submicro, waveEnd: {...c.submicro.waveEnd, status: "KILLED", statusChangedAtUtc: "2026-12-07T22:10:00Z", statusBar: {startUtc: "2026-12-07T22:00:00Z", close: 6981}}};
-  const g = evaluateCountGateV1({cards: {...c, submicro: sub}, contractGuard: OK_GUARD, bars10m: BASE, evaluationTimeMs: NOW}).gate;
+  // The kill bar has left the gate's window: the card's KILLED is trusted. With the bar in the window closing 7250, it is a revised bar: ignored.
+  const noBar = BASE.filter(b => b.time * 1000 !== ms("2026-12-07T22:00:00Z"));
+  const g = evaluateCountGateV1({cards: {...c, submicro: sub}, contractGuard: OK_GUARD, bars10m: noBar, evaluationTimeMs: NOW}).gate;
   assert.deepEqual([g.status, g.reasons, g.degreesChecked.find(d => d.degree === "submicro").killSource], ["KILLED", ["KILLED:submicro"], "CARD_WAVE_END_KILLED"]);
+  assert.equal(evaluateCountGateV1({cards: {...c, submicro: sub}, contractGuard: OK_GUARD, bars10m: BASE, evaluationTimeMs: NOW}).gate.status, "OK");
   const tr = kind => ({transitions: [{id: "x", ruleId: "r", kind, degrees: ["minute"], transitionState: "PROPOSED_PENDING_OWNER",
     invalidation: {barStartUtc: "2026-12-07T21:00:00Z", observedAtUtc: "2026-12-07T21:10:00Z", closePrice: 7500, rule: "10m close above 7499"}}]});
   assert.equal(evaluateCountGateV1({cards: c, ownerTransitions: tr(undefined), contractGuard: OK_GUARD, bars10m: BASE, evaluationTimeMs: NOW}).gate.status, "KILLED");
@@ -464,4 +467,50 @@ test("Sentinel #672 @8285fe0: a must-hold close revised within 60 s leaves no ki
   assert.equal(v5.ownerNov29LowerDegree.minute.mustHold.status, "BROKEN");
   const g5 = applyCountGateV1({currentWavelength: v5, bars10m: calm, evaluationTimeMs: t3, storePath: gateStore, nowMs: t3, contractGuard: OK_GUARD});
   assert.deepEqual([g5.status, g5.degreesChecked.find(d => d.degree === "minute").killSource], ["KILLED", "MUST_HOLD_ES_10M_COMPLETED_OHLC"]);
+});
+
+test("Sentinel #672: a waveEnd KILLED close revised within 60 s leaves no kill (card store, gate store, no alert)", () => {
+  const touchStore = path.join(tmp, "revised-we-touches.json"), gateStore = path.join(tmp, "revised-we-count-gate.json");
+  const kb = "2026-12-08T01:00:00Z", close = ms(kb) + T; // 12/07 cards (Minute (ii) C, waveEnd kill 6982.50)
+  const bad = tape("2026-12-07T15:00:00Z", "2026-12-08T03:00:00Z", {[kb]: 6980});
+  const revised = tape("2026-12-07T15:00:00Z", "2026-12-08T03:00:00Z").map(b => b.time * 1000 === ms(kb) ? {...b, low: 6980, close: 6990} : b);
+  const cwS = (t, bars) => {
+    const b = bars.filter(x => x.time * 1000 + T <= t), px = b[b.length - 1].close;
+    const v = applyOwnerPriceTouchesV1({currentWavelength: {symbol: "ES", degrees: {}, currentPrice: px,
+      ownerNov29LowerDegree: buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluationTimeMs: t, ownerAnchors: LIVE})},
+      currentPrice: px, bars10m: b, evaluationTimeMs: t, storePath: touchStore});
+    return applyOwnerTransitionsV1({currentWavelength: v, bars10m: b, evaluationTimeMs: t, ownerAnchors: LIVE});
+  };
+  const g = (t, bars) => applyCountGateV1({currentWavelength: cwS(t, bars), bars10m: bars, evaluationTimeMs: t, storePath: gateStore, nowMs: t, contractGuard: OK_GUARD});
+  const storedKilled = () => Object.values(JSON.parse(fs.readFileSync(touchStore, "utf8")).models ?? {}).some(x => x && typeof x === "object" && x.killed);
+  // 30 s after the close: card KILLED, gate KILLED but not final; nothing stored, no alert.
+  const t1 = close + 30000, v1 = cwS(t1, bad);
+  assert.equal(v1.ownerNov29LowerDegree.submicro.waveEnd.status, "KILLED");
+  const g1 = g(t1, bad);
+  assert.deepEqual([g1.status, g1.degreesChecked.find(d => d.degree === "submicro").killFinal, countGateEvents(g1)], ["KILLED", false, []]);
+  assert.equal(storedKilled(), false, "waveEnd kill not stored before close + 60 s");
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(gateStore, "utf8")).kills).length, 0);
+  // Card KILLED contradicted by the gate's own bars (same bar now closes 6990): ignored.
+  const sub1 = v1.ownerNov29LowerDegree.submicro;
+  const contra = evaluateCountGateV1({cards: {submicro: sub1}, contractGuard: OK_GUARD, bars10m: revised, evaluationTimeMs: t1, stored: {kills: {}}}).gate;
+  assert.deepEqual([contra.status, contra.reasons], ["OK", []]);
+  // 90 s after the close the bar is revised: card not KILLED, gate OK, nothing stored, no alert; still OK later.
+  const t2 = close + 90000, v2 = cwS(t2, revised);
+  assert.notEqual(v2.ownerNov29LowerDegree.submicro.waveEnd.status, "KILLED");
+  const g2 = g(t2, revised);
+  assert.deepEqual([g2.status, g2.reasons, countGateEvents(g2)], ["OK", [], []]);
+  assert.equal(storedKilled(), false);
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(gateStore, "utf8")).kills).length, 0);
+  const t3 = ms("2026-12-08T06:00:00Z"), calm = tape("2026-12-08T03:00:00Z", "2026-12-08T07:00:00Z");
+  assert.equal(g(t3, calm).status, "OK");
+  // Control: an unrevised close is stored by the card 60 s after the close and the card's KILLED is trusted after the bar left the window.
+  fs.rmSync(touchStore, {force: true}); fs.rmSync(gateStore, {force: true});
+  const g4 = g(close + 60000, bad);
+  assert.deepEqual([g4.status, g4.degreesChecked.find(d => d.degree === "submicro").killFinal], ["KILLED", true]);
+  assert.equal(storedKilled(), true);
+  fs.rmSync(gateStore, {force: true});
+  const v5 = cwS(t3, calm);
+  assert.equal(v5.ownerNov29LowerDegree.submicro.waveEnd.status, "KILLED");
+  const g5 = evaluateCountGateV1({cards: {submicro: v5.ownerNov29LowerDegree.submicro}, contractGuard: OK_GUARD, bars10m: calm, evaluationTimeMs: t3, stored: {kills: {}}}).gate;
+  assert.deepEqual([g5.status, g5.degreesChecked.find(d => d.degree === "submicro").killSource], ["KILLED", "CARD_WAVE_END_KILLED"]);
 });

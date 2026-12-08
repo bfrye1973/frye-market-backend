@@ -111,7 +111,7 @@ export const countKeyV1 = (degree, line) => JSON.stringify(["e22CountGate", degr
 export const mustHoldKeyV1 = (degree, line) => JSON.stringify(["e22CountGateMustHold", degree, line.price, line.type, line.watchFromUtc]);
 const BAR_SOURCES = new Set(["ES_10M_COMPLETED_OHLC", "MUST_HOLD_ES_10M_COMPLETED_OHLC"]);
 // Kills that become final only COUNT_GATE_KILL_FINAL_SEC after their bar close (a bar can be revised just after it closes).
-const FINALISE_SOURCES = new Set([...BAR_SOURCES, "CARD_MUST_HOLD_BROKEN"]);
+const FINALISE_SOURCES = new Set([...BAR_SOURCES, "CARD_MUST_HOLD_BROKEN", "CARD_WAVE_END_KILLED"]);
 const past = (close, line) => (line.type === "CLOSE_BELOW" ? close < line.price : close > line.price);
 
 function unknownGate(reasons, now, extra = {}) {
@@ -236,9 +236,13 @@ export function evaluateCountGateV1({cards = null, ownerTransitions = null, cont
           cands.push({barStartMs: brokenStart, closeMs: brokenAt, close: brokenClose, source: "CARD_MUST_HOLD_BROKEN", kind: "MUST_HOLD", ln: mh, lnKey: mhKey});
         mustHold = {price: mh.price, type: mh.type, rule: mh.rule, watchFromUtc: mh.watchFromUtc, cardStatus: mh.cardStatus, countKey: mhKey};
       }
+      // The card's waveEnd KILLED (#662) counts unless the gate's own closed bars contradict it (same bar, close not past the waveEnd
+      // kill line: the bar was revised); final only COUNT_GATE_KILL_FINAL_SEC after its close; trusted once the bar left the window.
       const we = card.waveEnd;
-      if (we?.status === "KILLED" && after(Date.parse(we.statusChangedAtUtc ?? "")))
-        cands.push({barStartMs: Date.parse(we.statusBar.startUtc), closeMs: Date.parse(we.statusChangedAtUtc), close: fin(we.statusBar?.close), source: "CARD_WAVE_END_KILLED", kind: "KILL_LINE", ln: line, lnKey: key});
+      const weStart = Date.parse(we?.statusBar?.startUtc ?? ""), weClose = Date.parse(we?.statusChangedAtUtc ?? "");
+      const weLine = {price: fin(we?.kill) ?? line.price, type: "CLOSE_BELOW"}, weOwn = Number.isFinite(weStart) ? owned.find(b => b.t === weStart) : null;
+      if (we?.status === "KILLED" && after(weClose) && weClose === weStart + BAR && !(weOwn && !past(weOwn.c, weLine)))
+        cands.push({barStartMs: weStart, closeMs: weClose, close: fin(we.statusBar?.close), source: "CARD_WAVE_END_KILLED", kind: "KILL_LINE", ln: line, lnKey: key});
       // A11 kills only for this count (closed after its watch time): a replaced count's kill never counts.
       for (const t of a11) if (Array.isArray(t.degrees) && t.degrees.includes(degree) && after(Date.parse(t.invalidation?.observedAtUtc ?? "")))
         cands.push({barStartMs: Date.parse(t.invalidation.barStartUtc), closeMs: Date.parse(t.invalidation.observedAtUtc), close: fin(t.invalidation.closePrice),
