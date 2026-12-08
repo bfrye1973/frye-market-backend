@@ -703,3 +703,10 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-07 — Engine 26 Manager (Claude): wrong zone for Engine 3 while a trade was open
 - Cause: the open PAPER short (zone 7268-7308, opened 21:34 AZ Dec 6) stayed open until ~12:50 AZ. Engine 26 v3 alarmed correctly on 7186-7226, but the adapter put the open trade's zone into `locationAlarm.atZone`, so Engine 3 read 7268-7308 ("no alarm") for 3.5 h.
 - Fix (branch `engine26-open-trade-alarm-zone-20261207`): the alarm block shows the zone price is in; the trade's identity stays on the candidate. Engine 6 still blocks a second trade (zones differ). Same with ENGINE26_MIDLINE_ZONES on. Test added; checked on the real 11:00 snapshot.
+
+## 2026-12-07 — Engine 3 Builder: midline acceptance = ownership (owner 19:22 AZ "yes change that now")
+- Branch `engine3-midline-acceptance-20261207`, draft PR (see PR list). Switch `ENGINE3_V7_ACCEPTANCE_ENABLED` (default OFF; `acceptance.enabled` OWNER_LOCKED, `acceptanceBars10m` 6 PRE_REGISTERED). New `v7/midlineAcceptance.js`; additive edits in evidence / decision / context / config / runEngine3V7.
+- Rule A: 6 completed 10m closes in a row on one side of the midline (hold band counts for the holder) in the zone episode = owner (path C `MIDLINE_ACCEPTANCE`, grade A, A++ only with the wave-end support); held 10m break hands it over; a defended-test bias stays the owner. Rule B: opposite direction NEUTRAL with the reason while a side owns; far-edge rejections lower the owner's grade.
+- OFF: byte-identical to main (2,045 synthetic fixture records; Nov 29-Dec 7 scratch replays 7,303 + 706 minutes) except the new shadow `evidence.midline.acceptanceShadow`.
+- Scratch replay Dec 7 (correct zone what-if, live Engine 22 / 18 inputs from snapshots): first acceptance LONG 12:42 @7,218; evening SHORT ends at 16:50, acceptance LONG 16:52 @7,216 (+6 / +7.5) and LONG to 19:15; Engine 4 v8 not confirmed on nearly every entry-OK minute. Week: Dec 6 21:32 SHORT kept; new acceptance SHORTs at the 7,268-7,308 bottom 23:26 / 23:38 lost.
+- Waits on: Lead review, Sentinel on the exact SHA, owner merge and switch (Render env, owner only; no env change made).

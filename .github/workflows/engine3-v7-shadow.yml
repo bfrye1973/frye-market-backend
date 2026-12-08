@@ -61,6 +61,7 @@ jobs:
             tests/engine3V7Live.test.js \
             tests/engine3V7LiveBlockers.test.js \
             tests/engine3V7RoomMidline.test.js \
+            tests/engine3V7Acceptance.test.js \
             tests/engine3ShadowB1.test.js \
             tests/engine4V2Shadow.test.js \
             tests/engine4V8.test.js \

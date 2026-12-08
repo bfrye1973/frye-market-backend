@@ -105,13 +105,14 @@ export function baseGrade({ path, subtype, level, position, confirmedBy = null }
     if (subtype === "MIDLINE_BIAS_DEFENSE") return "A";
     if (subtype === "MIDLINE_HOLD") return confirmedBy === "REPEATED_DEFENSE" ? "A" : "A++";
     if (subtype === "REPEATED_DEFENSE") return "A";
+    if (subtype === "MIDLINE_ACCEPTANCE") return "A"; // owner Dec 7: acceptance = A (A++ only with the wave-end support)
     if (subtype === "EDGE_HOLD") return "B";
     return "A";
   }
   return ["TOP_HALF", "BOTTOM_HALF", "MIDLINE_BAND"].includes(position) ? "A" : "B";
 }
 
-function gradeFor(s, { g, position, e22, location, engine18, config, now = null, weakening = [], visit = null }) {
+function gradeFor(s, { g, position, e22, location, engine18, config, now = null, weakening = [], visit = null, evidence = null }) {
   const notes = [];
   let grade = baseGrade({ path: s.path, subtype: s.subtype, level: s.level, position, confirmedBy: s.confirmedBy });
   const waveRaise = waveEndAtZone(e22, g, s.held, now, config, visit?.bufferSide);
@@ -135,6 +136,19 @@ function gradeFor(s, { g, position, e22, location, engine18, config, now = null,
   if (engine18?.available && engine18.defendedAgainst?.[s.held]) conflicts.push("ENGINE18_SWEEP_STATE_AGAINST");
   if (conflicts.length && config.decision.conflictAction === "LOWER_GRADE") { grade = step(grade, -1); notes.push("conflict lowers the grade one step (rule 14)"); }
   if (weakening.length >= config.decision.weakeningGradeMinSigns) { grade = step(grade, -1); notes.push(`weakening (rule 7: ${weakening.join(", ").toLowerCase().replace(/_/g, " ")}), grade lowered`); }
+  // Midline ACCEPTANCE (switch ON only). A++ for an acceptance call only with the existing wave-end support (the Engine 22
+  // wave end at the zone, or the next-wave turn at the fib / confluence band); a plain rule 17 trend raise stops at A.
+  // The owner's call: suppressed opposite evidence newer than the call (e.g. sellers rejecting the far edge) or one 10m
+  // close against the owner (break not held) lowers the grade one step each; they never flip it.
+  const acc = evidence?.midline?.acceptance ?? null;
+  if (acc) {
+    if (s.subtype === "MIDLINE_ACCEPTANCE" && grade === "A++" && !waveRaise && !(fibTurn && fibTurn === s.held)) { grade = "A"; notes.push("acceptance: A++ needs the Engine 22 wave-end support, grade A"); }
+    if (acc.ownerDirection === s.held) {
+      const fresh = (acc.suppressed ?? []).filter((x) => x.latestEvidenceCloseMs > (s.establishedBarCloseMs ?? -Infinity) && now - x.latestEvidenceCloseMs <= config.decision.staleAfterMs);
+      if (fresh.length) { grade = step(grade, -1); notes.push(`${OPP[s.held]} evidence (${[...new Set(fresh.map((x) => `${x.subtype.toLowerCase().replace(/_/g, " ")}${x.level ? ` at ${x.level.toLowerCase()}` : ""}`))].join(", ")}) lowers the grade; ${s.held === "LONG" ? "buyers" : "sellers"} own the midline, no ${OPP[s.held]}`); }
+      if (acc.flipPending) { grade = step(grade, -1); notes.push("one 10m close beyond the midline band against the owner (not held): grade lowered"); }
+    }
+  }
   return { grade, conflicts, notes };
 }
 
@@ -182,6 +196,16 @@ function watchOf({ zone, visit, e22, g, held, config, now, contested = false, ow
   };
 }
 
+// R4 rule 6 owner for the far-edge siren note; with acceptance ON, an acceptance owner counts too (display only).
+function ownerForWatch(m) {
+  const o = m?.owner ?? null;
+  const a = m?.acceptance;
+  if (!a?.ownerDirection) return o;
+  const d = a.ownerDirection;
+  if (o?.[d]) return o;
+  return { ...(o ?? { LONG: null, SHORT: null }), [d]: { side: d === "LONG" ? "BUYERS" : "SELLERS", source: "ACCEPTANCE" } };
+}
+
 function freshState(visitId) {
   return { schema: SCHEMA, visitId, held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false,
     establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, lastSupportCloseMs: null, heldCycles: 0,
@@ -191,7 +215,7 @@ function freshState(visitId) {
 
 // R4: the held 10m midline break (rule 1) is the background call: any other qualified path of the same direction
 // tags the signal first (the reaction that is happening now), the break tags it only when it stands alone.
-const BACKGROUND = new Set(["MIDLINE_10M_BREAK_HELD"]);
+const BACKGROUND = new Set(["MIDLINE_10M_BREAK_HELD", "MIDLINE_ACCEPTANCE"]); // acceptance: background like the held break
 const pick = (list, prec) => [...list].sort((a, b) => (BACKGROUND.has(a.subtype) ? 1 : 0) - (BACKGROUND.has(b.subtype) ? 1 : 0) ||
   prec.indexOf(a.path) - prec.indexOf(b.path) || b.latestEvidenceCloseMs - a.latestEvidenceCloseMs)[0];
 
@@ -287,9 +311,20 @@ export function decide({
     // 20a close back across, reaction anchor / fib floor, R3 untested-midline rejection) and the 1m box check are not
     // used. Genuine opposing control (rule 7) and rule 19 still cancel (Builder interpretation, see README R4).
     const hbD = evidence?.midline?.heldBreak?.[D] ?? null;
-    const tenOnly = config.r4.heldBreakTenMinuteCancelOnly && hbD?.standing === true;
-    if (config.r4.heldBreakTenMinuteCancelOnly && hbD && !hbD.standing && hbD.endedAtMs > est && hbD.endedAtMs <= now) cancels.push("MIDLINE_10M_CLOSE_BACK_ACROSS_R4");
-    if (tenOnly) codes.push("HELD_10M_BREAK_STANDS_10M_CANCEL_ONLY_R4");
+    // Midline ACCEPTANCE (switch ON only; `evidence.midline.acceptance` is absent when OFF). Owner §10: while the call's
+    // side owns the midline (acceptance), small details never overrule it: the 5m-close / anchor / 1m-box / R3 checks and
+    // a single 10m close back across are not used; only the held 10m break against the owner ends it (the owner flips).
+    // Rule B: while the OTHER side owns the midline (acceptance, or the 10m defended-test bias), this call is cancelled.
+    const acc = evidence?.midline?.acceptance ?? null;
+    const ownerDir = acc ? (evidence?.midline?.bias?.direction ?? acc.ownerDirection ?? null) : null;
+    const accTenOnly = Boolean(acc) && acc.ownerDirection === D;
+    const tenOnlyR4 = config.r4.heldBreakTenMinuteCancelOnly && hbD?.standing === true;
+    const tenOnly = tenOnlyR4 || accTenOnly;
+    if (acc && ownerDir && ownerDir !== D) cancels.push("MIDLINE_OWNER_AGAINST_CALL_ACCEPTANCE");
+    else if (acc && s.subtype === "MIDLINE_ACCEPTANCE" && acc.ownerDirection !== D) cancels.push("MIDLINE_ACCEPTANCE_ENDED");
+    if (!accTenOnly && config.r4.heldBreakTenMinuteCancelOnly && hbD && !hbD.standing && hbD.endedAtMs > est && hbD.endedAtMs <= now) cancels.push("MIDLINE_10M_CLOSE_BACK_ACROSS_R4");
+    if (tenOnlyR4) codes.push("HELD_10M_BREAK_STANDS_10M_CANCEL_ONLY_R4");
+    if (accTenOnly) codes.push("MIDLINE_OWNED_BY_ACCEPTANCE_10M_CANCEL_ONLY");
     // R4 rule 4: a call in the fib-siren turn direction (siren SIREN now or earlier this visit) is not cancelled by
     // its reaction anchor (nor by a 5m control read alone, below); a completed 5m close beyond the band floor (LONG) /
     // ceiling (SHORT) cancels it.
@@ -357,7 +392,10 @@ export function decide({
     if (oppNew && (opp.some(midlineReaction) || flipped)) cancels.push("GENUINE_OPPOSING_CONTROL_RULE7");
     ctx.oppositeWithoutControl = oppNew && !cancels.includes("GENUINE_OPPOSING_CONTROL_RULE7");
     if (cancels.length) {
-      why = cancels[0] === "FIRST_MIDLINE_REJECTION_R3" ? `${D} cancelled: first completed-bar rejection at an untested midline (R3 rule 1)`
+      const ownerWho = (x) => (x === "LONG" ? "buyers" : "sellers");
+      why = cancels[0] === "MIDLINE_OWNER_AGAINST_CALL_ACCEPTANCE" ? `${D} suppressed: ${ownerWho(ownerDir)} own the midline (${evidence?.midline?.bias ? "defended tests" : acc.owner?.source === "ACCEPTANCE" ? "acceptance" : "held 10m break"}); NEUTRAL until a held 10m break against them`
+        : cancels[0] === "MIDLINE_ACCEPTANCE_ENDED" ? `${D} cancelled: the midline acceptance ended (price left the zone episode or no owner)`
+        : cancels[0] === "FIRST_MIDLINE_REJECTION_R3" ? `${D} cancelled: first completed-bar rejection at an untested midline (R3 rule 1)`
         : cancels[0] === "MIDLINE_10M_CLOSE_BACK_ACROSS_R4" ? `${D} cancelled: completed 10m close back across the midline band after the held 10m break (R4 rule 2)`
         : cancels[0] === "FIB_BAND_RECLAIM_FAILED_R4" ? `${D} cancelled: completed 5m close back inside the zone after the fib-band reclaim (R4 rule 5)`
         : cancels[0] === "FIB_BAND_FLOOR_BROKEN_RULE20_R4" ? `${D} cancelled: completed 5m close beyond the fib siren band ${D === "LONG" ? "floor" : "ceiling"} (R4 rule 4)`
@@ -425,7 +463,13 @@ export function decide({
     } else {
       s.pending = null;
       const bl = evidence?.blocks ?? {};
-      if (evidence?.chop?.chop) { part = "Evidence"; why = `chop, NEUTRAL (rule 10: ${evidence.chop.why.toLowerCase().replace(/_/g, " ")})`; codes.push("CHOP_NEUTRAL"); }
+      if (evidence?.midline?.acceptance?.suppressed?.length || (evidence?.midline?.acceptance?.suppressedDirection && evidence?.midline?.acceptanceShadow?.wouldSuppress?.rule19)) {
+        // Acceptance Rule B (switch ON): the opposite side had a qualified path, suppressed because the other side owns the midline.
+        const a = evidence.midline.acceptance, sd = a.suppressedDirection, who = a.ownerDirection === "LONG" ? "buyers" : "sellers";
+        part = "Evidence"; why = `${sd} suppressed: ${who} own the midline (${a.owner?.source === "ACCEPTANCE" ? "acceptance" : "held 10m break"}); NEUTRAL until a held 10m break against them`;
+        codes.push("OPPOSITE_SUPPRESSED_MIDLINE_OWNER_ACCEPTANCE");
+      }
+      else if (evidence?.chop?.chop) { part = "Evidence"; why = `chop, NEUTRAL (rule 10: ${evidence.chop.why.toLowerCase().replace(/_/g, " ")})`; codes.push("CHOP_NEUTRAL"); }
       else if ((bl.LONG?.fastArrival && !bl.LONG?.controlDeveloped) || (bl.SHORT?.fastArrival && !bl.SHORT?.controlDeveloped)) {
         // R2: name the side whose arrival fired (it blocks only calls in the arrival direction).
         const up = bl.LONG?.fastArrival && !bl.LONG?.controlDeveloped;
@@ -480,7 +524,7 @@ function finish(s, { direction, part, why, codes, unchanged = false, heldView = 
     ({ grade, conflicts, notes } = gradeFor(s, ctx));
     if (conflicts.length && ctx.config.decision.conflictAction === "WAIT") { dir = "WAIT"; part = "Decision"; why = `conflict (${conflicts.join(", ")}), WAIT (rule 14)`; }
   }
-  const watch = ctx ? watchOf({ zone: ctx.zone, visit: ctx.visit, e22: ctx.e22, g: ctx.g, held: dir === "LONG" || dir === "SHORT" ? dir : null, config: ctx.config, now: ctx.now, contested: ctx.evidence?.midline?.contested === true || ctx.evidence?.midline?.chop5m === true, owner: ctx.evidence?.midline?.owner ?? null }) : { state: "NONE" };
+  const watch = ctx ? watchOf({ zone: ctx.zone, visit: ctx.visit, e22: ctx.e22, g: ctx.g, held: dir === "LONG" || dir === "SHORT" ? dir : null, config: ctx.config, now: ctx.now, contested: ctx.evidence?.midline?.contested === true || ctx.evidence?.midline?.chop5m === true, owner: ownerForWatch(ctx.evidence?.midline) }) : { state: "NONE" };
   const isDir = dir === "LONG" || dir === "SHORT";
   const weakening = isDir ? ctx?.weakening ?? [] : [];
   const oc = ctx?.evidence?.observedControl ?? { side: "NONE", tf: null };

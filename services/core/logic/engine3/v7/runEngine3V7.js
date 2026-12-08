@@ -22,6 +22,8 @@ import { checkEntry, normalizeRoomCheckMode, ROOM_CHECK_MODES } from "./entryChe
 import { buildFibSiren } from "./fibSiren.js";
 import { readOrderEnabled, r6Enabled, readEngine22Step, readEngine18Step, readEngine4Step, buildContextRecord, midlineDefenseRead } from "./context.js";
 import { buildConfluence, confluenceSiren } from "./confluence.js";
+import { acceptanceOn, engine3V7AcceptanceEnabled } from "./midlineAcceptance.js";
+export { engine3V7AcceptanceEnabled };
 
 export const ENGINE3_V7_SCHEMA = "engine3.v7.record.v1";
 const STATE_SCHEMA = "engine3.v7.state.v1";
@@ -241,7 +243,9 @@ function core(args) {
       : confluence.gradeRaise || (latchedTurn && confluence.side === latchedTurn.turn && confluence.state !== "OFF" && card?.publishTimeKnown === true
           && (!r6 || !card?.waveEnd || card.waveEnd.aPlusPlusEligible === true))
         ? { turnDirection: confluence.side, band: confluence.gradeRaise ? fibSiren.band : { low: latchedTurn.low, high: latchedTurn.high } } : null };
-  const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, fibSiren, config });
+  // Midline acceptance (owner Dec 7; switch OFF by default): shadow always, effect only ON.
+  const accOn = acceptanceOn(args, config);
+  const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, fibSiren, config, acceptanceEnabled: accOn });
   const d = decide({ prior: prior?.decision, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, bars10m, price, now, config });
   // R6: who defends the midline for the call's side (read order steps 3 + 4); chop then lowers the grade instead of blocking.
   const midDefense = r6 ? midlineDefenseRead({ side: d.direction, inZone: e18Read.inZone, liquidity: e18Read.liquidity, evidence, zoneView: zs.view, card, config }) : null;
@@ -280,7 +284,7 @@ function core(args) {
   const priceNotes = asOf.unchecked ? ["PRICE_FEED_UNCHECKED"] : [];
 
   const output = {
-    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, revision: r6 ? `${ENGINE3_V7_REVISION}+R5+R6` : r5 ? `${ENGINE3_V7_REVISION}+R5` : ENGINE3_V7_REVISION, ...GUARANTEES, ok: true,
+    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, revision: `${r6 ? `${ENGINE3_V7_REVISION}+R5+R6` : r5 ? `${ENGINE3_V7_REVISION}+R5` : ENGINE3_V7_REVISION}${accOn ? "+ACC" : ""}`, ...GUARANTEES, ok: true,
     evaluatedAt: new Date(now).toISOString(),
     session: sessionLabel(now),
     // spec §5 record
@@ -445,7 +449,9 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
     if (!LOAD_OK.has(loaded?.reasonCode)) errors.push(`state load: ${loaded?.reasonCode ?? "UNKNOWN"}`);
     const envMode = args?.roomCheckMode === undefined ? engine3V7RoomCheckMode(process.env) : null;
     const roomEnv = envMode && envMode !== "CURRENT" ? { roomCheckMode: envMode } : {};
-    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
+    // Midline acceptance switch (owner Dec 7): ENGINE3_V7_ACCEPTANCE_ENABLED=yes, only when args do not set it.
+    const accEnv = args?.acceptanceEnabled === undefined && engine3V7AcceptanceEnabled(process.env) ? { acceptanceEnabled: true } : {};
+    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, ...accEnv, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
     output = run?.output ?? null;
     if (!output || output.ok !== true) errors.push(`v7: ${output?.error ?? "NO_OUTPUT"}`);
     let saved = { saved: false, reasonCode: "NO_STATE_TO_SAVE" };

@@ -32,6 +32,7 @@ import { inZoneOrApproachBand } from "./zoneBuffer.js";
 import { readStructure, readLadder } from "./structure.js";
 import { waveEndUsableForGrade } from "./decision.js";
 import { episodeBars, heldBreakLong, midlineOwnerLong, sweepMidlineHoldLong, fibReclaimLong, flipBar, flipG } from "./midlineR4.js";
+import { readAcceptance, ACCEPTANCE_SUBTYPE } from "./midlineAcceptance.js";
 
 const round = (x) => (Number.isFinite(x) ? Math.round(x * 1e6) / 1e6 : null);
 const SIDE = { LONG: "BUYERS", SHORT: "SELLERS" };
@@ -271,7 +272,7 @@ const r4tol = (config) => config.r4.fibBandFloorTolPts;
 
 export function buildEvidence({
   g = null, visit = null, zone = null, bars1m = [], bars5m = [], bars10m = [], price = null, now = null,
-  engine22 = null, frozen = null, fibSiren = null, config = ENGINE3_V7_CONFIG,
+  engine22 = null, frozen = null, fibSiren = null, config = ENGINE3_V7_CONFIG, acceptanceEnabled = false,
 } = {}) {
   const cfg = config.evidence, zc = config.zoneState;
   const empty = { candidates: { LONG: [], SHORT: [] }, ledger: [], arrival: { speed: "UNKNOWN" }, chop: { chop: false }, rule19: { LONG: null, SHORT: null }, blocks: {}, latestBarCloseMs: null,
@@ -371,6 +372,15 @@ export function buildEvidence({
     heldBreak, heldBreakInChop: { LONG: hbAll.LONG?.inChop ? hbAll.LONG : null, SHORT: hbAll.SHORT?.inChop ? hbAll.SHORT : null }, chopResetAfterMs: r4.heldBreakResetsMidlineChop && Number.isFinite(latestBreakConfirmMs) ? latestBreakConfirmMs : null,
     owner: { LONG: owner.LONG ? { side: "BUYERS", ...owner.LONG } : null, SHORT: owner.SHORT ? { side: "SELLERS", ...owner.SHORT } : null },
     episodeStartMs: ep.startMs };
+  // Midline ACCEPTANCE (owner Dec 7, midlineAcceptance.js). Always read (shadow); it acts only with the switch ON.
+  // The 10m defended-test bias, when it exists, stays the owner ("keep that"); acceptance applies only without one or
+  // when it agrees. Rule B for the bias side is the existing `forbiddenByMidlineBias`.
+  const acc = readAcceptance({ e10: ep.e10, g, now, config });
+  const accOwner = acc.owner && (!bias || bias.side === acc.owner.side) ? acc.owner : null;
+  const accDir = accOwner ? (accOwner.side === "BUYERS" ? "LONG" : "SHORT") : null;
+  const accSideOk = accDir !== null && Number.isFinite(price) && (accDir === "LONG" ? price >= g.midline - zc.midlineHoldBandPts : price <= g.midline + zc.midlineHoldBandPts);
+  const accSuppressDir = accOwner && !bias ? (accDir === "LONG" ? "SHORT" : "LONG") : null;
+  const accKeep = accSuppressDir ? { pathB: frozenNext.pathB[accSuppressDir] ?? null, seen: frozenNext.pathBSeenMs[accSuppressDir] } : null;
   // Latched per visit while the latest close stays beyond the midline (inside the zone).
   const lastC = v1.at(-1)?.close;
   const beyond = { LONG: lastC > g.midline && lastC <= g.high, SHORT: lastC < g.midline && lastC >= g.low };
@@ -401,6 +411,15 @@ export function buildEvidence({
     const approach = L ? visit.approachSide : flipSide(visit.approachSide);
     const bl = blocks[dir];
     if (bl.forbiddenByMidlineBias) continue; // R2: the side that has not defended the midline gets nothing
+    // Acceptance (switch ON): the owner's side gets the MIDLINE_ACCEPTANCE call while price is on its side of the
+    // midline (hold band counts). Never blocked by arrival / chop / contested (a 10m read; entry checks still apply).
+    // Evidence time = the latest completed 10m close of the run (one new fact per 10m bar, never re-counted).
+    if (acceptanceEnabled && accDir === dir && accSideOk) {
+      const f = [{ family: "MIDLINE_ACCEPTANCE", tf: "10m", barCloseMs: accOwner.sinceMs },
+        ...(acc.lastCloseMs > accOwner.sinceMs ? [{ family: "MIDLINE_ACCEPTANCE_HOLD", tf: "10m", barCloseMs: acc.lastCloseMs }] : [])];
+      candidates[dir].push(finalize(dir, { path: "C", subtype: ACCEPTANCE_SUBTYPE, tf: "10m", level: "MIDLINE", anchor: L ? g.midline : -g.midline, facts: f },
+        { acceptance: { ownerSource: accOwner.source, closesInRow: acc.closesInRow, sinceMs: accOwner.sinceMs, flipPending: acc.flipPendingMs !== null } }));
+    }
     // R4 rule 1 (§10.1): a held 10m break of the midline (standing) = this side's call. Like rule 2, a 5m / 1m poke back
     // over the midline does not remove it (only a completed 10m close back across ends the break). Never blocked by
     // chop / arrival / contested (the break IS the flip). The zone edge ahead is the first target (published; rule 17
@@ -554,6 +573,27 @@ export function buildEvidence({
     candidates[dir] = candidates[dir].filter((c) => c.level !== edge);
     blocks[dir].farEdgeDefenseIsTarget = before !== candidates[dir].length;
   }
+
+  // Acceptance Rule B (switch ON): while a side owns the midline by acceptance, the other direction is not called. Its
+  // candidates (e.g. sellers rejecting the zone TOP, a 5m path A, rule 19) are removed and published as `suppressed`
+  // (Decision: NEUTRAL with the reason, or a one-step grade cut on the owner's call); they leave no path B memory.
+  const wouldSuppress = accSuppressDir ? candidates[accSuppressDir].map((c) => ({ subtype: c.subtype, path: c.path, level: c.level, tf: c.tf, latestEvidenceCloseMs: c.latestEvidenceCloseMs })) : [];
+  const rule19Suppressed = accSuppressDir ? rule19[accSuppressDir] : null;
+  if (acceptanceEnabled && accSuppressDir) {
+    candidates[accSuppressDir] = [];
+    rule19[accSuppressDir] = null;
+    frozenNext.pathB[accSuppressDir] = accKeep.pathB;
+    frozenNext.pathBSeenMs[accSuppressDir] = accKeep.seen;
+    if (accKeep.seen === undefined) delete frozenNext.pathBSeenMs[accSuppressDir];
+  }
+  const accView = { side: acc.side, closesInRow: acc.closesInRow, need: config.acceptance.acceptanceBars10m,
+    owner: accOwner ? { ...accOwner } : null, rawOwner: acc.owner ? { ...acc.owner } : null, keptBiasOwner: Boolean(bias),
+    flipPending: acc.flipPendingMs !== null, flipPendingMs: acc.flipPendingMs, lastResetMs: acc.lastResetMs, lastCloseMs: acc.lastCloseMs };
+  midline.acceptanceShadow = { enabled: acceptanceEnabled, ...accView, wouldOwn: accOwner?.side ?? null,
+    wouldCall: accDir !== null && accSideOk && !blocks[accDir].forbiddenByMidlineBias ? accDir : null,
+    wouldSuppress: accSuppressDir ? { direction: accSuppressDir, candidates: wouldSuppress, rule19: Boolean(rule19Suppressed) } : null,
+    liveEffect: acceptanceEnabled };
+  if (acceptanceEnabled) midline.acceptance = { ...accView, ownerDirection: accDir, suppressedDirection: accSuppressDir, suppressed: wouldSuppress };
 
   const ledger = new Map();
   for (const dir of ["LONG", "SHORT"]) for (const c of candidates[dir]) for (const f of c.facts) {
