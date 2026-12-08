@@ -2028,7 +2028,7 @@ export function buildEngine22WaveStrategy(input = {}) {
     currentWavelength = markContractGuardV1(currentWavelength, contractGuard);
     if (rollAnchors) currentWavelength = applyContractRollDisplayV1({currentWavelength, ownerAnchors:rollAnchors,
       evaluationTimeMs:rollEvaluationMs, guard:contractGuard});
-    // Rule C1 count gate (WAVE_RULES.md 6a): OK / KILLED / UNKNOWN from the owner cards (kill lines), A11 kills, the
+    // Rule C1 count gate (WAVE_RULES.md P10): OK / KILLED / UNKNOWN from the owner cards (kill lines), A11 kills, the
     // contract guard and the closed 10m bars. Kills persist per count; removes permission only. Never throws.
     countGate = applyCountGateV1({
       currentWavelength,

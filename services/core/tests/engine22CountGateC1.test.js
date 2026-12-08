@@ -1,4 +1,4 @@
-// Engine 22: Rule C1 count gate (owner 2026-12-07 08:10 AZ; "build count gate" 16:56 AZ). WAVE_RULES.md 6a.
+// Engine 22: Rule C1 count gate (owner 2026-12-07 08:10 AZ; "build count gate" 16:56 AZ). WAVE_RULES.md P10 (old 6a).
 // countGate OK / KILLED / UNKNOWN: KILLED only from a closed 10m bar's close past a live owner kill line (stored, no
 // reset on price), UNKNOWN on stale / missing data or a missing kill line, Replay point in time, one phone alert per
 // transition (behind ENGINE22_TRANSITION_ALERTS_ENABLED). Engine 6 output unchanged. Synthetic bars only.
@@ -11,7 +11,7 @@ import {loadOwnerAnchors} from "../logic/engine22/anchors/readOwnerAnchorsV1.js"
 import {buildOwnerNov29LowerDegreeResearchV1} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
-import {applyCountGateV1, evaluateCountGateV1, countGateViewV1, countGateUnavailableV1, globexSessionV1, cardKillLineV1, cardIsLiveV1,
+import {applyCountGateV1, evaluateCountGateV1, countGateViewV1, countGateUnavailableV1, globexSessionV1, cardKillLineV1, cardIsLiveV1, cardMustHoldLineV1,
   buildCountGateAlert, countGateEvents, resetCountGateMemoryForTests, COUNT_GATE_SCHEMA} from "../logic/engine22/gate/countGateV1.js";
 import {unavailableCountGateWithAlertV1} from "../logic/engine22/gate/countGateUnavailableAlertV1.js";
 import {dispatchTransitionAlertsV1, resetTransitionAlertsForTests} from "../logic/engine22/transition/transitionAlertsV1.js";
@@ -80,8 +80,8 @@ test("persistence: KILLED stays after price returns and after the kill bar leave
     ["KILLED", false, 0]);
   assert.equal(gate(ms(kb) + T + 60000, bars, {storePath: store}).degreesChecked[1].killFinal, true);
   assert.equal(Object.keys(JSON.parse(fs.readFileSync(store, "utf8")).kills).length, 2);
-  // Later: price back at 7250, and the window no longer holds the kill bar.
-  const later = ms("2026-12-08T22:00:00Z"), window = tape("2026-12-08T04:00:00Z", "2026-12-08T23:00:00Z");
+  // Later (before the 12/08 13:12Z recount, which gives Submicro a new count): price back at 7250, and the window no longer holds the kill bar.
+  const later = ms("2026-12-08T12:00:00Z"), window = tape("2026-12-08T04:00:00Z", "2026-12-08T12:30:00Z");
   const g = gate(later, window, {storePath: store});
   assert.equal(g.status, "KILLED");
   assert.deepEqual(g.degreesChecked.filter(d => d.state === "KILLED").map(d => [d.degree, d.killBarCloseUtc, d.killSource]),
@@ -348,4 +348,77 @@ test("Engine 6 permission byte-identical with or without the countGate field", (
       assert.deepEqual(computeEngine6Permission({strategyId, market: {engine22: e22(cg), snapshot: snap(e22(cg))}, setup}),
         computeEngine6Permission({strategyId, market: {engine22: e22(null), snapshot: snap(e22(null))}, setup}), strategyId);
   }
+});
+
+// ---- Owner 12/08 07:58 AZ ("stop new trades until wave count is fixed"; WAVE_RULES.md P5.5 / P10): a broken must hold, a 10m close
+// past it at any degree, stops new trades (KILLED) until the owner fixes the count; a wick alone never does. Cards from 13:12Z 12/08.
+const T1208 = "2026-12-08T15:00:00Z"; // 08:00 AZ, Tuesday Globex open
+const TAPE1208 = (marks = {}) => tape("2026-12-07T15:00:00Z", "2026-12-08T17:00:00Z", marks);
+
+test("12/08 cards: OK; Minute kill 6982.50 + MUST HOLD 7209.50 checked, Submicro kill 7209.50 checked", () => {
+  const t = ms("2026-12-08T14:05:00Z"), g = gate(t, TAPE1208());
+  assert.equal(g.status, "OK");
+  const m = g.degreesChecked.find(d => d.degree === "minute"), s = g.degreesChecked.find(d => d.degree === "submicro");
+  assert.deepEqual([m.live, m.killLine, m.state, m.mustHold.price, m.mustHold.type, m.mustHold.watchFromUtc, m.mustHold.state],
+    [true, 6982.5, "OK", 7209.5, "CLOSE_BELOW", "2026-12-08T13:12:00Z", "HOLDING"]);
+  assert.deepEqual([s.live, s.killLine, s.killType, s.watchFromUtc, s.state, s.mustHold], [true, 7209.5, "CLOSE_BELOW", "2026-12-08T13:12:00Z", "OK", undefined]);
+});
+
+test("(a) Submicro kill 7209.50: a 10m close below -> KILLED at the bar close (Minute must hold BROKEN too); not before the close", () => {
+  const bars = TAPE1208({[T1208]: 7205}), close = ms(T1208) + T;
+  for (const t of [ms(T1208), close - 1]) assert.equal(gate(t, bars).status, "OK");
+  const g = gate(close, bars);
+  assert.deepEqual([g.status, g.reasons, g.statusSinceUtc], ["KILLED", ["KILLED:minute", "KILLED:submicro"], "2026-12-08T15:10:00Z"]);
+  const s = g.degreesChecked.find(d => d.degree === "submicro"), m = g.degreesChecked.find(d => d.degree === "minute");
+  assert.deepEqual([s.killKind, s.firedLine, s.killClose, s.killBarCloseUtc, s.killSource], ["KILL_LINE", 7209.5, 7205, "2026-12-08T15:10:00Z", "ES_10M_COMPLETED_OHLC"]);
+  // Minute: its kill line stays 6982.50; the must hold fired.
+  assert.deepEqual([m.killLine, m.killKind, m.firedLine, m.killClose, m.mustHold.state, m.mustHold.brokenAtUtc], [6982.5, "MUST_HOLD", 7209.5, 7205, "BROKEN", "2026-12-08T15:10:00Z"]);
+  assert.match(g.label, /minute 10m close 7205\.00 past must hold 7209\.50; submicro 10m close 7205\.00 past 7209\.50/);
+  const a = buildCountGateAlert({status: "KILLED", gate: g});
+  assert.match(a.message, /Minute: 10m close 7205\.00 past must hold 7209\.50 \(bar closed 08:10 AZ\)/);
+  assert.match(a.message, /Submicro: 10m close 7205\.00 past kill 7209\.50/);
+  assert.ok(!/\b(buy|sell)\b/i.test(JSON.stringify(g) + a.message));
+});
+
+test("(b) Minute mustHold BROKEN counts on its own (Minute kill line stays 6982.50): from the bars, from the card status, from the store", () => {
+  const bars = TAPE1208({[T1208]: 7205}), t = ms(T1208) + T + 60000, v = cw(t, bars);
+  const minuteOnly = {...v.ownerNov29LowerDegree, submicro: null};
+  assert.equal(v.ownerNov29LowerDegree.minute.mustHold.status, "BROKEN"); // the card's own evaluation (#681)
+  const first = evaluateCountGateV1({cards: minuteOnly, contractGuard: OK_GUARD, bars10m: bars, evaluationTimeMs: t, stored: {kills: {}}});
+  assert.deepEqual([first.gate.status, first.gate.reasons], ["KILLED", ["KILLED:minute"]]);
+  const m = first.gate.degreesChecked.find(d => d.degree === "minute");
+  assert.deepEqual([m.killLine, m.killKind, m.firedLine, m.killFinal], [6982.5, "MUST_HOLD", 7209.5, true]);
+  const mhKeys = Object.values(first.store.kills).filter(k => k.killKind === "MUST_HOLD");
+  assert.deepEqual(mhKeys.map(k => [k.degree, k.killLine, k.killBarCloseUtc]), [["minute", 7209.5, "2026-12-08T15:10:00Z"]]);
+  // Card status alone (bars no longer hold the break, empty store).
+  const later = ms("2026-12-08T20:00:00Z"), calm = tape("2026-12-08T16:00:00Z", "2026-12-08T21:00:00Z");
+  const byCard = evaluateCountGateV1({cards: minuteOnly, contractGuard: OK_GUARD, bars10m: calm, evaluationTimeMs: later, stored: {kills: {}}}).gate;
+  assert.deepEqual([byCard.status, byCard.degreesChecked.find(d => d.degree === "minute").killSource], ["KILLED", "CARD_MUST_HOLD_BROKEN"]);
+  // Store alone (card back to WATCHING, bars without the break): still KILLED, no reset on price.
+  const watching = {...minuteOnly, minute: {...minuteOnly.minute, mustHold: {...minuteOnly.minute.mustHold, status: "WATCHING", brokenAtUtc: undefined, brokenBar: undefined}}};
+  const byStore = evaluateCountGateV1({cards: watching, contractGuard: OK_GUARD, bars10m: calm, evaluationTimeMs: later, stored: first.store}).gate;
+  assert.deepEqual([byStore.status, byStore.degreesChecked.find(d => d.degree === "minute").killSource], ["KILLED", "MUST_HOLD_ES_10M_COMPLETED_OHLC"]);
+  // Owner fixes the count (new must hold / later time) -> OK.
+  const fixed = {...watching, minute: {...watching.minute, recountFromUtc: "2026-12-08T19:00:00Z", mustHold: {...watching.minute.mustHold, price: 7150}}};
+  assert.equal(evaluateCountGateV1({cards: fixed, contractGuard: OK_GUARD, bars10m: calm, evaluationTimeMs: later, stored: first.store}).gate.status, "OK");
+});
+
+test("wick only below 7209.50 (close held above): BREACHED_BY_WICK on both cards, gate stays OK", () => {
+  const bars = TAPE1208().map(b => b.time * 1000 === ms(T1208) ? {...b, low: 7200, close: 7215} : b), t = ms(T1208) + T + 60000;
+  const v = cw(t, bars);
+  assert.deepEqual([v.ownerNov29LowerDegree.minute.mustHold.status, v.ownerNov29LowerDegree.submicro.status], ["BREACHED_BY_WICK", "HARD_LIMIT_BREACHED_BY_WICK"]);
+  const g = gate(t, bars);
+  assert.deepEqual([g.status, g.reasons], ["OK", []]);
+  assert.equal(g.degreesChecked.find(d => d.degree === "minute").mustHold.state, "BREACHED_BY_WICK");
+});
+
+test("must hold reader: none = null; unreadable must hold on a live card = UNKNOWN (stand down)", () => {
+  assert.equal(cardMustHoldLineV1({activeWave: "W3"}), null);
+  assert.deepEqual(cardMustHoldLineV1({mustHold: {price: 7209.5, timeframe: "10m", rule: "10m close below 7209.50"}, recountFromUtc: "2026-12-08T13:12:00Z"}),
+    {price: 7209.5, type: "CLOSE_BELOW", timeframe: "10m", rule: "10m close below 7209.50", watchFromUtc: "2026-12-08T13:12:00Z", cardStatus: null});
+  assert.equal(cardMustHoldLineV1({mustHold: {price: 7209.5, type: "CLOSE_BELOW", timeframe: "5m"}, recountFromUtc: "2026-12-08T13:12:00Z"}).missing, "MUST_HOLD_TIMEFRAME_NOT_10M");
+  const t = ms("2026-12-08T14:05:00Z"), v = cw(t, TAPE1208());
+  const bad = {...v.ownerNov29LowerDegree, minute: {...v.ownerNov29LowerDegree.minute, mustHold: {price: null}}};
+  const g = evaluateCountGateV1({cards: bad, contractGuard: OK_GUARD, bars10m: TAPE1208(), evaluationTimeMs: t}).gate;
+  assert.deepEqual([g.status, g.reasons], ["UNKNOWN", ["MUST_HOLD_UNREADABLE:minute"]]);
 });

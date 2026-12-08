@@ -1,4 +1,4 @@
-// Engine 22: RULE C1 count gate (owner 2026-12-07 08:10 AZ; "build count gate" 16:56 AZ). WAVE_RULES.md section 6a.
+// Engine 22: RULE C1 count gate (owner 2026-12-07 08:10 AZ; "build count gate" 16:56 AZ). WAVE_RULES.md P10 (old section 6a).
 // One published status for other engines: engine22WaveStrategy.countGate = {status: OK | KILLED | UNKNOWN, ...}.
 //   KILLED : a live owner count, at any degree, has a CLOSED 10m bar past its kill line (from that bar's close; never
 //            backdated). Stored per count; stays KILLED until the owner sets a new count (new count = new kill line or a
@@ -16,6 +16,9 @@
 // (and phoned) only COUNT_GATE_KILL_FINAL_SEC after that close; freshness is measured from the last closed bar ever seen
 // (kept in the store), so one failed bar fetch is not UNKNOWN; UNKNOWN is phoned only after 2 live runs and 5 min in the
 // same episode; an unreadable store is UNKNOWN and is never overwritten.
+// Must hold (owner 2026-12-08 07:58 AZ "stop new trades until wave count is fixed"; WAVE_RULES.md P5.5 / P10): a live card's
+// `mustHold` line counts like a kill line for the gate: a CLOSED 10m bar past it (or the card's mustHold status BROKEN) = KILLED
+// until the owner fixes the count. A wick past it (BREACHED_BY_WICK) never stops trading. It does not change the card's own kill line.
 import fs from "node:fs";
 import path from "node:path";
 import {createHash} from "node:crypto";
@@ -82,11 +85,31 @@ export function cardKillLineV1(card) {
   if (!from) return {missing: "KILL_WATCH_FROM_MISSING"};
   return {price, type, timeframe, rule: text || `10m close ${type === "CLOSE_BELOW" ? "below" : "above"} ${f2(price)}`, watchFromUtc: iso(Date.parse(from))};
 }
+// Must-hold line of one owner card (P5): null when the card has none; else {price, type, timeframe, rule, watchFromUtc,
+// cardStatus} or {missing: reason}. Watched from the must hold's own time, else the card's recount / publish time.
+export function cardMustHoldLineV1(card) {
+  const mh = card?.mustHold;
+  if (mh === undefined || mh === null) return null;
+  if (typeof mh !== "object") return {missing: "MUST_HOLD_UNREADABLE"};
+  const price = fin(mh.price);
+  if (price === null) return {missing: "MUST_HOLD_PRICE_MISSING"};
+  const text = String(mh.rule ?? "");
+  const type = ["CLOSE_BELOW", "CLOSE_ABOVE"].includes(mh.type) ? mh.type : /close below/i.test(text) ? "CLOSE_BELOW" : /close above/i.test(text) ? "CLOSE_ABOVE" : null;
+  if (!type) return {missing: "MUST_HOLD_DIRECTION_UNREADABLE"};
+  const timeframe = mh.timeframe ?? (/\b10m\b/i.test(text) ? "10m" : null);
+  if (timeframe !== "10m") return {missing: "MUST_HOLD_TIMEFRAME_NOT_10M"};
+  const from = [mh.armedFromUtc, mh.fromUtc, card?.recountFromUtc, card?.publishFromUtc].find(x => Number.isFinite(Date.parse(x ?? "")));
+  if (!from) return {missing: "MUST_HOLD_WATCH_FROM_MISSING"};
+  return {price, type, timeframe, rule: text || `10m close ${type === "CLOSE_BELOW" ? "below" : "above"} ${f2(price)}`, watchFromUtc: iso(Date.parse(from)),
+    cardStatus: typeof mh.status === "string" ? mh.status : null};
+}
 // A card is a live owner count when it has an active wave and its stage is not an explicit finished stage
 // (W2_DOWN_DEVELOPING_NOT_COMPLETE is live: Sentinel #672 blocker).
 export const cardIsLiveV1 = card => Boolean(card && typeof card === "object" && card.activeWave && !COUNT_GATE_FINISHED_STAGE_RE.test(String(card.stage ?? "")));
 // Count identity: a new owner count (new line, direction or effective time) is a new key; the old kill no longer applies.
 export const countKeyV1 = (degree, line) => JSON.stringify(["e22CountGate", degree, line.price, line.type, line.watchFromUtc]);
+export const mustHoldKeyV1 = (degree, line) => JSON.stringify(["e22CountGateMustHold", degree, line.price, line.type, line.watchFromUtc]);
+const BAR_SOURCES = new Set(["ES_10M_COMPLETED_OHLC", "MUST_HOLD_ES_10M_COMPLETED_OHLC"]);
 const past = (close, line) => (line.type === "CLOSE_BELOW" ? close < line.price : close > line.price);
 
 function unknownGate(reasons, now, extra = {}) {
@@ -95,7 +118,7 @@ function unknownGate(reasons, now, extra = {}) {
 function finish({status, reasons, degreesChecked, now, dataAgeSec, lastBarCloseMs = null, lastBarSource = null, session = null, sinceUtc = null, alert = null}) {
   const killed = degreesChecked.filter(d => d.state === "KILLED");
   const label = status === "OK" ? "Count gate OK: every live owner count is inside its kill line"
-    : status === "KILLED" ? `Count gate KILLED: ${killed.map(d => `${d.degree} 10m close ${f2(d.killClose)} past ${f2(d.killLine)}`).join("; ")} — no new trades until the owner sets a new count`
+    : status === "KILLED" ? `Count gate KILLED: ${killed.map(d => `${d.degree} 10m close ${f2(d.killClose)} past ${d.killKind === "MUST_HOLD" ? "must hold " : ""}${f2(d.firedLine ?? d.killLine)}`).join("; ")} — no new trades until the owner sets a new count`
     : `Count gate UNKNOWN: ${reasons.join(", ")} — no new trades until Engine 22 data is back`;
   return {
     schema: COUNT_GATE_SCHEMA, rule: "C1", status, reasons, label, degreesChecked,
@@ -117,7 +140,7 @@ function finish({status, reasons, degreesChecked, now, dataAgeSec, lastBarCloseM
 //   OK     : no alert.
 export function countGateEpisodeV1({status, prev = null, now, killed = []}) {
   const killedMs = killed.map(d => Date.parse(d.killedAtUtc ?? "")).filter(Number.isFinite).sort((x, y) => x - y);
-  const killId = `${COUNT_GATE_ALERT_KIND}:KILLED:${killed.map(d => `${d.degree}@${f2(d.killLine)}@${d.watchFromUtc}`).sort().join("+")}`;
+  const killId = `${COUNT_GATE_ALERT_KIND}:KILLED:${killed.map(d => `${d.degree}@${d.killKind === "MUST_HOLD" ? `MUST_HOLD@${f2(d.firedLine)}@${d.firedWatchFromUtc}` : `${f2(d.killLine)}@${d.watchFromUtc}`}`).sort().join("+")}`;
   const same = Boolean(prev && prev.status === status && (status !== "KILLED" || prev.episodeId === killId) && !(Date.parse(prev.sinceUtc ?? "") > now));
   const sinceUtc = status === "KILLED" && killedMs.length ? iso(killedMs[0]) : same ? prev.sinceUtc : iso(now);
   // Runs count snapshot times, not gate calls (several ES strategies share one snapshot time).
@@ -178,37 +201,68 @@ export function evaluateCountGateV1({cards = null, ownerTransitions = null, cont
         continue;
       }
       const key = countKeyV1(degree, line), from = Date.parse(line.watchFromUtc);
-      const cands = [];
       // Every bar that CLOSES after the watch time counts (also one that started before it: cautious).
-      const after = closeMs => Number.isFinite(closeMs) && closeMs > from;
-      const hit = owned.find(b => after(b.t + BAR) && past(b.c, line));
-      if (hit) cands.push({barStartMs: hit.t, closeMs: hit.t + BAR, close: hit.c, source: "ES_10M_COMPLETED_OHLC"});
-      const st = kills[key];
-      if (st && after(Date.parse(st.killBarCloseUtc)) && Date.parse(st.killBarCloseUtc) === Date.parse(st.killBarStartUtc) + BAR && fin(st.killClose) !== null && past(st.killClose, line))
-        cands.push({barStartMs: Date.parse(st.killBarStartUtc), closeMs: Date.parse(st.killBarCloseUtc), close: st.killClose, source: st.killSource ?? "STORED"});
+      const afterOf = fromMs => closeMs => Number.isFinite(closeMs) && closeMs > fromMs;
+      const after = afterOf(from);
+      // Closed-bar and stored candidates for one line (kill line or must hold).
+      const lineCands = (ln, lnKey, kind, barSource) => {
+        const aft = afterOf(Date.parse(ln.watchFromUtc)), out = [];
+        const hit = owned.find(b => aft(b.t + BAR) && past(b.c, ln));
+        if (hit) out.push({barStartMs: hit.t, closeMs: hit.t + BAR, close: hit.c, source: barSource, kind, ln, lnKey});
+        const s0 = kills[lnKey];
+        if (s0 && aft(Date.parse(s0.killBarCloseUtc)) && Date.parse(s0.killBarCloseUtc) === Date.parse(s0.killBarStartUtc) + BAR && fin(s0.killClose) !== null && past(s0.killClose, ln))
+          out.push({barStartMs: Date.parse(s0.killBarStartUtc), closeMs: Date.parse(s0.killBarCloseUtc), close: s0.killClose, source: s0.killSource ?? "STORED", kind, ln, lnKey});
+        return out;
+      };
+      const cands = lineCands(line, key, "KILL_LINE", "ES_10M_COMPLETED_OHLC");
+      // Must hold (P5.5 / P10, owner 12/08 07:58 AZ): a 10m close past it stops new trades; a wick never does.
+      const mh = cardMustHoldLineV1(card);
+      let mustHold = null;
+      if (mh && mh.missing) {
+        mustHold = {state: "UNREADABLE", missingReason: mh.missing};
+        unknown.push(`MUST_HOLD_UNREADABLE:${degree}`);
+      } else if (mh) {
+        const mhKey = mustHoldKeyV1(degree, mh);
+        cands.push(...lineCands(mh, mhKey, "MUST_HOLD", "MUST_HOLD_ES_10M_COMPLETED_OHLC"));
+        const brokenAt = Date.parse(card.mustHold.brokenAtUtc ?? ""), brokenClose = fin(card.mustHold.brokenBar?.close);
+        if (mh.cardStatus === "BROKEN" && Number.isFinite(brokenAt) && brokenClose !== null && past(brokenClose, mh))
+          cands.push({barStartMs: Date.parse(card.mustHold.brokenBar?.startUtc ?? ""), closeMs: brokenAt, close: brokenClose, source: "CARD_MUST_HOLD_BROKEN", kind: "MUST_HOLD", ln: mh, lnKey: mhKey});
+        mustHold = {price: mh.price, type: mh.type, rule: mh.rule, watchFromUtc: mh.watchFromUtc, cardStatus: mh.cardStatus, countKey: mhKey};
+      }
       const we = card.waveEnd;
       if (we?.status === "KILLED" && after(Date.parse(we.statusChangedAtUtc ?? "")))
-        cands.push({barStartMs: Date.parse(we.statusBar.startUtc), closeMs: Date.parse(we.statusChangedAtUtc), close: fin(we.statusBar?.close), source: "CARD_WAVE_END_KILLED"});
+        cands.push({barStartMs: Date.parse(we.statusBar.startUtc), closeMs: Date.parse(we.statusChangedAtUtc), close: fin(we.statusBar?.close), source: "CARD_WAVE_END_KILLED", kind: "KILL_LINE", ln: line, lnKey: key});
       // A11 kills only for this count (closed after its watch time): a replaced count's kill never counts.
       for (const t of a11) if (Array.isArray(t.degrees) && t.degrees.includes(degree) && after(Date.parse(t.invalidation?.observedAtUtc ?? "")))
         cands.push({barStartMs: Date.parse(t.invalidation.barStartUtc), closeMs: Date.parse(t.invalidation.observedAtUtc), close: fin(t.invalidation.closePrice),
-          source: `A11_KILL_RULE:${t.ruleId ?? t.id}`, a11Rule: t.invalidation.rule ?? null});
-      if (card.ownerCountStatus === "INVALIDATED_CONFIRMED") cands.push({barStartMs: NaN, closeMs: NaN, close: null, source: "OWNER_CONFIRMED_COUNT_INVALID"});
+          source: `A11_KILL_RULE:${t.ruleId ?? t.id}`, a11Rule: t.invalidation.rule ?? null, kind: "KILL_LINE", ln: line, lnKey: key});
+      if (card.ownerCountStatus === "INVALIDATED_CONFIRMED") cands.push({barStartMs: NaN, closeMs: NaN, close: null, source: "OWNER_CONFIRMED_COUNT_INVALID", kind: "KILL_LINE", ln: line, lnKey: key});
       // Point in time: a kill exists only from its bar close; the earliest visible one wins.
       const vis = cands.filter(c => c.source === "OWNER_CONFIRMED_COUNT_INVALID" || (Number.isFinite(c.closeMs) && c.closeMs <= now))
         .sort((x, y) => (Number.isFinite(x.closeMs) ? x.closeMs : Infinity) - (Number.isFinite(y.closeMs) ? y.closeMs : Infinity));
       const k = vis[0] ?? null;
       // Finalisation: a kill from the bars is stored permanently only COUNT_GATE_KILL_FINAL_SEC after its close.
-      const killFinal = Boolean(k && (k.source !== "ES_10M_COMPLETED_OHLC" || now - k.closeMs >= COUNT_GATE_KILL_FINAL_SEC * 1000));
-      if (k && k.source === "ES_10M_COMPLETED_OHLC" && killFinal && !(st && Date.parse(st.killBarStartUtc) <= k.barStartMs))
-        kills[key] = {degree, scope, killLine: line.price, killType: line.type, watchFromUtc: line.watchFromUtc, killBarStartUtc: iso(k.barStartMs),
-          killBarCloseUtc: iso(k.closeMs), killClose: k.close, killSource: k.source};
+      const killFinal = Boolean(k && (!BAR_SOURCES.has(k.source) || now - k.closeMs >= COUNT_GATE_KILL_FINAL_SEC * 1000));
+      // Store every final bar kill (kill line and must hold, each under its own key; earliest per key).
+      for (const c of cands) {
+        if (!BAR_SOURCES.has(c.source) || !(c.closeMs <= now) || now - c.closeMs < COUNT_GATE_KILL_FINAL_SEC * 1000) continue;
+        const prevK = kills[c.lnKey];
+        if (prevK && Date.parse(prevK.killBarStartUtc) <= c.barStartMs) continue;
+        kills[c.lnKey] = {degree, scope, killKind: c.kind, killLine: c.ln.price, killType: c.ln.type, watchFromUtc: c.ln.watchFromUtc, killBarStartUtc: iso(c.barStartMs),
+          killBarCloseUtc: iso(c.closeMs), killClose: c.close, killSource: c.source};
+      }
+      if (mustHold) {
+        const mk = vis.find(c => c.kind === "MUST_HOLD") ?? null;
+        mustHold = {...mustHold, state: mk ? "BROKEN" : mh.cardStatus === "BREACHED_BY_WICK" ? "BREACHED_BY_WICK" : "HOLDING",
+          brokenAtUtc: mk ? iso(mk.closeMs) : null, brokenClose: mk?.close ?? null, brokenSource: mk?.source ?? null};
+      }
       degreesChecked.push({degree, scope, live: true, killLine: line.price, killRule: line.rule, killType: line.type, watchFromUtc: line.watchFromUtc,
         state: k ? "KILLED" : "OK",
         killedAtUtc: k && Number.isFinite(k.closeMs) ? iso(k.closeMs) : null,
         killBarStartUtc: k && Number.isFinite(k.barStartMs) ? iso(k.barStartMs) : null,
         killBarCloseUtc: k && Number.isFinite(k.closeMs) ? iso(k.closeMs) : null,
-        killClose: k?.close ?? null, killSource: k?.source ?? null, ...(k ? {killFinal} : {}), countKey: key});
+        killClose: k?.close ?? null, killSource: k?.source ?? null, ...(k ? {killFinal, killKind: k.kind, firedLine: k.ln.price, firedWatchFromUtc: k.ln.watchFromUtc} : {}),
+        countKey: key, ...(mustHold ? {mustHold} : {})});
     }
     const killed = degreesChecked.filter(d => d.state === "KILLED");
     const status = killed.length ? "KILLED" : unknown.length ? "UNKNOWN" : "OK";
@@ -337,7 +391,7 @@ export function buildCountGateAlert(ev) {
   const g = ev?.gate ?? {};
   if (ev?.status === "KILLED") {
     const k = (Array.isArray(g.degreesChecked) ? g.degreesChecked : []).filter(d => d.state === "KILLED")
-      .map(d => `${d.degree.charAt(0).toUpperCase() + d.degree.slice(1)}: 10m close ${f2(d.killClose)} past kill ${f2(d.killLine)}${Number.isFinite(Date.parse(d.killBarCloseUtc ?? "")) ? ` (bar closed ${azHm(Date.parse(d.killBarCloseUtc))} AZ)` : ""}`);
+      .map(d => `${d.degree.charAt(0).toUpperCase() + d.degree.slice(1)}: 10m close ${f2(d.killClose)} past ${d.killKind === "MUST_HOLD" ? "must hold" : "kill"} ${f2(d.firedLine ?? d.killLine)}${Number.isFinite(Date.parse(d.killBarCloseUtc ?? "")) ? ` (bar closed ${azHm(Date.parse(d.killBarCloseUtc))} AZ)` : ""}`);
     return {title: "Engine 22: NO NEW TRADES – recount needed",
       message: [`ES Engine 22 count gate KILLED.`, ...k, "NO NEW TRADES (long or short) until the owner sets a new count with its kill line.",
         "Open trades keep their own management. Engine 22 removes permission only."].join("\n"),
