@@ -383,8 +383,9 @@ may want that to be a grade cut too — owner decision, not changed here.
     `room.rule17Basis = "OFF_NOT_BLOCKING"`, `room.currentWouldBlock` = what CURRENT would have said.
 - Every mode records both R values: `entry.room.roomR` (current price) and `entry.room.midlineToMidline`
   `{ mode, fromMidline, toMidline, rewardPts, riskPts, roomR, wouldBlock }`. Same next zone in all modes (Engine 26
-  nearestAbove / nearestBelow beyond price; unknown = not blocking). Trader View card: fact "Room" =
-  "0.69R from price · 1.73R midline→midline · room check off (zone to zone)", plus `details.room`.
+  nearestAbove / nearestBelow beyond price; unknown = not blocking). The Trader View "Room" line
+  ("0.69R from price · 1.73R midline→midline · room check off (zone to zone)") is display-only PR #676 (the
+  Trader View CI guard does not allow engine and Trader View files in one PR).
 - **Rule 22 in MIDLINE and OFF keeps the chase guard:** it blocks `TOO_LATE` when price has run `tooLateR` (1.0R, vs
   the Strategy 1 stop) from the call price, target known or not (the measure it already used with no known target).
   `tooLate.rrNow` = current-price R and `tooLate.rrNowBelowMinRoomR` are recorded for reference.

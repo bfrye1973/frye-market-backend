@@ -7,7 +7,6 @@ import fs from "node:fs";
 import { ENGINE3_V7_CONFIG, ENGINE3_V7_PROVENANCE } from "../logic/engine3/v7/engine3V7Config.js";
 import { checkEntry, strategy1Stop, normalizeRoomCheckMode } from "../logic/engine3/v7/entryChecks.js";
 import { engine3V7RoomCheckMode } from "../logic/engine3/v7/runEngine3V7.js";
-import { buildReactionV7 } from "../logic/traderView/engine3V7Cards.js";
 
 const M = 60000;
 const T = Date.parse("2026-12-06T23:11:30Z"); // 16:11:30 AZ
@@ -175,19 +174,4 @@ test("CURRENT: same blockers and rule 17 / 22 records as the old OFF switch (tod
     assert.equal(a.room.rule17Basis, undefined); assert.equal(a.room.currentWouldBlock, undefined);
     assert.deepEqual(Object.keys(a.tooLate), ["runR", "rrNow", "basis", "late"]);
   }
-});
-
-test("Trader View: Room line shows both R values and the mode; absent when no R is known", () => {
-  const section = (x) => ({ ...x, facts: (x.facts || []).filter(Boolean) });
-  const rec = (mode) => ({ ok: true, direction: "LONG", grade: "A", entryOk: "no", heldCycles: 2, location: { price: 7311.5, zone: Z },
-    entry: { blockers: [], stop: 7249.75, room: { ...ent(dec("LONG"), 7311.5, { above: UP, on: mode }).room } } });
-  const card = (r) => buildReactionV7({ node: { confluence: { context: { reaction: { engine3V7: r } } } }, section, nowMs: T });
-  const fact = (r) => Object.fromEntries(card(r).facts.map((x) => [x.label, x.value])).Room;
-  assert.equal(fact(rec("OFF")), "0.69R from price · 1.73R midline→midline · room check off (zone to zone)");
-  assert.equal(fact(rec("CURRENT")), "0.69R from price · 1.73R midline→midline · room check from price");
-  assert.equal(fact(rec("MIDLINE")), "0.69R from price · 1.73R midline→midline · room check midline to midline");
-  assert.equal(card(rec("OFF")).details.room.rule17Basis, "OFF_NOT_BLOCKING");
-  const none = rec("OFF"); none.entry.room = { target: null, roomR: null, midlineToMidline: { mode: "OFF", roomR: null } };
-  assert.equal(fact(none), undefined);
-  assert.equal(card(none).details.room, undefined);
 });
