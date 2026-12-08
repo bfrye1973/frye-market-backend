@@ -86,7 +86,8 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | **Reader** | pattern library from zone visits | changes code |
 | **Sentinel** | independent review of the exact SHA | fixes or merges |
 
-**Learners propose, the owner decides.** A miss that repeats becomes a written proposal to change a principle (with the evidence: dates, outcomes, which principle), never a direct patch. *(Daily Engine 3 learner and Learning-tab entry: step 3 of the Dec 8 rebuild.)*
+**Learners propose, the owner decides.** A miss that repeats becomes a written proposal to change a principle (with the evidence: dates, outcomes, which principle), never a direct patch.
+- **Daily learner = Zone Lab.** After each ES close it grades every Engine 3 call and zone visit, writes one note to `docs/engine3/LEARNING_LOG.md`, and turns a miss seen on 3+ separate days into a proposal in `docs/engine3/PROPOSALS.md` (pending owner review). It runs automatically every trading day after the close (scheduled task) and merges its own docs-only log/proposal PRs (owner Dec 8 2026; those two files only — anything else waits for the owner). Shown on the dashboard Learning tab (Price action group).
 
 ## 8. How Engine 3 is changed (owner's bot standard, Dec 8)
 1. **Find the real cause** in the code and the rules, not just the bad output. Ask where else it could happen.
