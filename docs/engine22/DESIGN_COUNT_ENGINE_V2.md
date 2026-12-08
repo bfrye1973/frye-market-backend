@@ -196,6 +196,7 @@ When the owner recounts, the bots need no edit.
 | P4 | Wire consumers per §5.5, one consumer group per PR, all behind one switch (off); Engine 6 byte-identical; chart preview first; then one owner flip sets the single `V2_FROM_UTC` and moves alerts from shadow to live | Yes — at the flip |
 | P5 | Learner prompt to the fixed form (bots already done in P1b) | Yes (owner OK) |
 | P6 | Freeze the per-count builders and old roles after two weeks of clean parity | Cleanup |
+| **P7 (LOCKED, owner 12/08 08:20 AZ)** | **Teach the bots to take pictures of the owner's charts** (like Engine 1's bot): screenshot the owner's real TradingView charts each run and read his labels, zones and timeframes alongside the drawn chart. Screenshots never committed. | Yes (owner OK) |
 
 **Until P4:** a new owner count still needs card updates. They are built as small builders under the existing rules (no new rule types), or the card shows UNKNOWN (fail closed) rather than stale data. No new one-off rules and no prompt patches.
 
