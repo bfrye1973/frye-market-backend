@@ -22,6 +22,7 @@ A later part can only stop or downgrade a call.
 | `evidence.js` | Part 4: paths A/B/C candidates, per-approach arrival, chop + midline chop, midline bias / forbidden side / contested, rule 19 recognition, one fact ledger |
 | `fibSiren.js` | fib + zone siren (R1): Engine 22 live fib targets (in-process) x owner zone; heads-up only |
 | `midlineR4.js` | R4 owner midline rules: zone episode bars, held 10m midline break, midline owner, sweep -> midline hold, fib-band reclaim |
+| `midlineAcceptance.js` | Midline acceptance (owner Dec 7): 10m closes in a row on one side of the midline = owner; held 10m break hands it over (switch `ENGINE3_V7_ACCEPTANCE_ENABLED`, default OFF) |
 | `decision.js` | Part 5: 2-cycle hold, cancels, fast flip, grade, Engine 22 context (interface), sirens |
 | `entryChecks.js` | Part 6: entryOk blockers, entry timing (rule 25), room, too late |
 | `context.js` | R5 read order: the ONLY file that reads other engines; publishes `context` |
@@ -390,3 +391,48 @@ may want that to be a grade cut too — owner decision, not changed here.
   the Strategy 1 stop) from the call price, target known or not (the measure it already used with no known target).
   `tooLate.rrNow` = current-price R and `tooLate.rrNowBelowMinRoomR` are recorded for reference.
 - Rule 16, the leave-the-zone reset, the stop and targets (§12) are unchanged in every mode.
+
+## Midline acceptance (owner Dec 7 2026 19:22 AZ; switch `ENGINE3_V7_ACCEPTANCE_ENABLED`, default OFF)
+Owner §10: "Who holds the midline owns the zone ... The other side wins only on a completed 10m close beyond the midline
+that the next 10m bar holds." Before this, ownership came only from defended TESTS (10m bias), so price that sat on one
+side all day without testing the midline (Dec 7, 7,186-7,226) read "midline: no owner yet" and v7 called SHORT on the
+sellers' rejections of the zone top.
+- **Rule A (`midlineAcceptance.js : readAcceptance`):** completed 10m closes of the zone episode (`midlineR4.episodeBars`:
+  the visit, never past a 10m close outside the zone + buffer or the session open). A close within the 0.5 pt hold band
+  counts for the side that has been holding (run side, else owner, else nothing); a close beyond the band on the other side
+  breaks the run. `acceptance.acceptanceBars10m` (6, PRE_REGISTERED) in a row = that side owns the midline (`ACCEPTANCE`).
+  Ownership then stands until a held 10m break against it (close beyond the band + the next 10m close also beyond), which
+  hands it to the other side (`HELD_10M_BREAK`). One close against = `flipPending`.
+- **Merge with defended tests:** the 10m bias (3+ defences) stays the owner when it exists; acceptance acts only without
+  one or when it agrees.
+- **Call:** path C `MIDLINE_ACCEPTANCE` (tf 10m, level MIDLINE, anchor = midline) while price is on the owner's side
+  (hold band counts). Evidence time = the latest 10m close of the run (one new fact per 10m bar). Not blocked by arrival /
+  chop / contested; background tag like the held break (another path of the same side tags the call first). Grade A
+  (`baseGrade`); A++ only with the existing wave-end support (Engine 22 wave end at the zone, or the next-wave turn at the
+  fib / confluence band); a plain rule 17 trend raise stops at A.
+- **Rule B (no fighting the owner):** while a side owns the midline by acceptance, the other direction's candidates
+  (path A, repeated defense at the far edge, rule 19, ...) are removed and published in `evidence.midline.acceptance.suppressed`;
+  no path B memory is kept for them. Decision: a held call against the owner (acceptance or bias) is cancelled to NEUTRAL
+  (`MIDLINE_OWNER_AGAINST_CALL_ACCEPTANCE`, "SHORT suppressed: buyers own the midline (acceptance) ..."); with nothing else
+  qualified the reason is the same (`OPPOSITE_SUPPRESSED_MIDLINE_OWNER_ACCEPTANCE`). Suppressed evidence newer than the
+  owner's call, and a single 10m close against the owner, each lower the owner's grade one step; they never flip it.
+- **Held call of the owner's side:** the 10m-only cancel set (as R4 rule 2): no rule 20a 5m close across, no reaction
+  anchor / fib floor, no R3 untested-midline rejection, no 1m box, no single-10m-close R4 cancel. It ends on the held break
+  against the owner (Rule B cancel) or `MIDLINE_ACCEPTANCE_ENDED` (acceptance call, owner gone).
+- **Price inside the zone (owner Dec 7 19:56 AZ, Sentinel #680 finding 3; `acceptance.callNeedsPriceInsideZone` true,
+  OWNER_LOCKED):** a NEW acceptance call, and an entry on an acceptance call, only while price is inside the drawn zone
+  (v7 zone geometry, low <= price <= high). In the approach buffer (or beyond) acceptance keeps ownership, its run and Rule
+  B suppression, but no `MIDLINE_ACCEPTANCE` candidate is made (NEUTRAL `ACCEPTANCE_CALL_NEEDS_PRICE_INSIDE_ZONE`, "LONG not
+  called: acceptance call needs price inside the zone ...") and a held acceptance call keeps its direction with entry
+  blocked (`ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE`, "acceptance call needs price inside the zone ..."). Other paths (edge hold,
+  path A) in the buffer are unchanged. Note: the Dec 6 23:26 @7,275.5 / 23:38 @7,277.25 SHORTs were INSIDE 7,268-7,308
+  (7.5 / 9.25 pts above the bottom), so this rule does not remove them.
+- **Unchanged:** entry checks (rules 2, 10, 12, 15, 16, 22, rule 7 weakening hold), Engine 4 confirmation in Engine 6, room
+  mode, stop / targets.
+- **Record:** `evidence.midline.acceptanceShadow` always (`enabled`, `side`, `closesInRow`, `owner`, `flipPending`,
+  `wouldOwn`, `wouldCall`, `wouldSuppress`, `liveEffect`, `priceInZone`, `callBlockedOutsideZone`). ON only: `evidence.midline.acceptance`, revision `+ACC`, R5
+  line "4. midline: buyers own (accepted above 6×10m)" and `context.sources[3].data.acceptance`. OFF: the record equals main
+  except the shadow field.
+- **Builder interpretations (Lead to confirm):** episode scope (a 10m close outside zone + buffer, or the session gap at
+  the CME break that ends the visit, restarts the count; tests "reset: ..."); an in-band close with no run and no owner starts nothing; Rule B for an existing bias now
+  also cancels a held opposite call (ON only); the owner's held call uses the 10m-only cancels.

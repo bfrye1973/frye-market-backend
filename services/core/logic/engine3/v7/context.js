@@ -16,6 +16,7 @@
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 import { normalizeEngine22Submicro, normalizeEngine22Fib, readSubmicroCard } from "./sourceEngine22.js";
 import { readEngine18Context, readEngine18Liquidity, readEngine18InZone } from "./sourceEngine18.js";
+import { acceptanceOwnerText } from "./midlineAcceptance.js";
 
 export const READ_ORDER = Object.freeze(["ENGINE22_SUBMICRO", "ENGINE26_LOCATION", "ENGINE18_LIQUIDITY", "PRICE_ACTION", "ENGINE4_VOLUME"]);
 const toMs = (x) => (typeof x === "number" ? x : Number.isFinite(Date.parse(String(x ?? ""))) ? Date.parse(String(x)) : null);
@@ -128,9 +129,9 @@ export function buildContextRecord({ now, card, location, liquidity, inZone = un
         text: inZone?.read ? `${inZone.text}${liquidity?.read ? `; ${liquidity.text.replace(/^Engine 18: /, "zone card: ")}` : ""}` : liquidity?.read ? liquidity.text : "Engine 18 not read",
         data: inZone?.read || liquidity?.read ? { inZone: inZone?.read ? inZone.data : null, zoneCard: liquidity?.read ? liquidity.data : null } : null },
     { step: 4, source: "PRICE_ACTION", read: Boolean(zoneView), reasonIfNot: zoneView ? null : "NO_ZONE_MEMORY", ageMs: null,
-      text: m ? `midline: ${m.bias?.side ? `${String(m.bias.side).toLowerCase()} hold it` : m.contested ? "contested" : "no owner yet"}${zoneView?.lastSweep ? `; last sweep ${zoneView.lastSweep.edge ?? ""}` : ""}` : "price action not read",
+      text: m ? `midline: ${m.bias?.side ? `${String(m.bias.side).toLowerCase()} hold it` : m.acceptance?.owner ? acceptanceOwnerText(m.acceptance) : m.contested ? "contested" : "no owner yet"}${zoneView?.lastSweep ? `; last sweep ${zoneView.lastSweep.edge ?? ""}` : ""}` : "price action not read",
       data: zoneView ? { midlineBias: m?.bias ?? zoneView.bias ?? null, contested: m?.contested ?? null, chop5m: m?.chop5m ?? null,
-        heldBreak: m?.heldBreak ?? null, owner: m?.owner ?? null, lastSweep: zoneView.lastSweep ?? null,
+        heldBreak: m?.heldBreak ?? null, owner: m?.owner ?? null, ...(m?.acceptance ? { acceptance: m.acceptance } : {}), lastSweep: zoneView.lastSweep ?? null,
         defense: Object.fromEntries(Object.entries(zoneView.defense ?? {}).map(([k, d]) => [k, { side: d.side ?? null, count: d.count ?? 0, state: d.quality?.state ?? null }])) } : null },
     { step: 5, source: "ENGINE4_VOLUME", read: engine4?.read === true, reasonIfNot: engine4?.reasonIfNot ?? null, ageMs: engine4?.ageMs ?? null,
       text: engine4?.read ? `Engine 4 v8 ${engine4.data.state ?? ""} ${engine4.data.side ?? ""} (record only)` : "Engine 4 not read (record only)", data: engine4?.data ?? null, usedByDecision: false },
