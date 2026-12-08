@@ -2,7 +2,7 @@
 
 Rulebook rewrite of 2026-12-08 (Count Engine v2 phase P1, design PR #682, owner approved 12/08 07:30 AZ). Every rule sentence / bullet of the old `WAVE_RULES.md` (main at fa311b01a6, before the rewrite) and every Lessons Learned item is listed with the place that now holds it. **Nothing maps to "dropped".** Where the owner's 12/08 decisions changed a rule, the row says so.
 
-Targets: **P1–P13** = principles in `WAVE_RULES.md`; **§1 / §9** = kept rulebook sections; **COUNT_HISTORY** = `docs/engine22/COUNT_HISTORY.md` (word for word); **ENGINE22.md Alerts** = `docs/engines/ENGINE22.md` "Alerts" (word for word); **P13 pending** = waits for the owner.
+Targets: **P1–P14** = principles in `WAVE_RULES.md`; **§1 / §9** = kept rulebook sections; **COUNT_HISTORY** = `docs/engine22/COUNT_HISTORY.md` (word for word); **ENGINE22.md Alerts** = `docs/engines/ENGINE22.md` "Alerts" (word for word); **P13 pending** = waits for the owner.
 
 ## Old header and §1–§7, §9
 
@@ -136,12 +136,12 @@ Targets: **P1–P13** = principles in `WAVE_RULES.md`; **§1 / §9** = kept rule
 | 12/06 approval fixes | #2/#4/#6 approved with fixes: the #2/#4 fix is a confirmation checklist (C ≥ 0.618 × A minimum, ideally ≥ 1.0, complete ≈ 1.0; C own a-b-c; 10m close beyond B; owner confirms); W4 main 0.382 | P7 |
 | C1 | Rule C1, all 8 items | P10 |
 | Run 2 finding | "Close beyond B" can come at the top on a short ⑤; pair with #11 | P7 Why |
-| Run 9 | "Wave 1 starts at the end of the last finished correction" (A-B-C must pass its rules) | P13 pending |
-| Run 9 | "Move labels up a degree / recount at the higher degree first" | P13 pending |
+| Run 9 | "Wave 1 starts at the end of the last finished correction" (A-B-C must pass its rules) | P14 (owner 12/08 15:03 AZ; was P13 pending). Run 9's "higher low in 3 waves = wave 2" is replaced: that low is C, wave 1 starts at C |
+| Run 9 | "Move labels up a degree / recount at the higher degree first" | P14 (a) + P8 (owner 12/08 15:03 AZ; was P13 pending) |
 | Open owner question (12/08 cards, #681) | Does a child-degree kill at a must-hold line (Submicro 7209.50) count for the C1 gate? | P13 pending (+ P5.5 one must-hold definition) |
 
 ## New wording (not in the old rulebook), with its source
-Each line below was added to a principle from another approved source; it changes no rule.
+Each line below was added to a principle from another approved source; it changes no rule, except the P14 rows and the P5.1 'after a low, check P14 first' line (new owner rule, 12/08 15:03 AZ).
 
 | Principle | New wording | Source |
 |---|---|---|
@@ -159,6 +159,10 @@ Each line below was added to a principle from another approved source; it change
 | P12 | "the contract guard pauses touches and kill rules on a mismatch"; "owner-approved adjustment" | ENGINE22.md contract roll (#525), design §4 |
 | P12 | "AZ, fixed −07:00, no DST" | design §3 P12 |
 | P13 | child-degree kill vs C1, pending | HANDOFF_LOG 12/08 (#681), Sentinel #684 |
+| P13 | C1 during the P14 "1-2 or B-C" period (B → P14 e), pending | owner 12/08 15:03 AZ (P14 h) |
+| P13 | which line kills the Dec 2026 A-B-C (7209.50 / 7212.25 / 7190.00 override), pending | Sentinel #699; P14 (d), P9 |
+| P14 | whole principle; case study (4 cases Apr 2025 / Spring 2026 / Nov 2026 / Dec 2026) in P14 (i); Sentinel #699 wording (every degree / "P14 unclear – owner", one degree below, prices vs legs, two lines, override, C not a P6/P7 end, (e) separate from the card confirm line) | owner 12/08 13:33, 13:37, 13:41, 13:46, 15:03 AZ (charts, "lock this rule in"); Engine 22 wave analyst case study |
+| P5 | P5.1 "after a low, check P14 first"; fixture note: the 12/08 first move 7209.50 → 7273.25 is P14's B bounce, not Submicro 1 | owner 12/08 15:03 AZ (P14 Dec 2026 case) |
 
 ## Owner 12/08 decisions applied (design §11)
 | Decision | Where |

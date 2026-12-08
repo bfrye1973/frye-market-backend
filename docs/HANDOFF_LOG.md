@@ -786,3 +786,9 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-08 — Engine 1 Learner (scheduled daily run)
 - Daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 16.7 pts over 5 visits today (running 12.5 over 8). 7186–7226 held twice in its upper half (+15 / +16); 7268–7308 turned price at its bottom edge three times (−16 to −18). No trades today.
 - Auto lesson A1 added (7186–7226 midline never defended, 3 visits) — pending owner review. Lesson 7 vs zones-file mismatch still open.
+
+## 2026-12-08 — Engine 22 Recorder: rule P14 (A-B-C before wave 1)
+- Owner 15:03 AZ: "make sure we never miss this again. lock this rule in". `docs/engine22/WAVE_RULES.md` new **P14** (after P12): after a low, first low A / first bounce B / retest C; wave 1 starts at C; must hold C; dies on a 10m close below A; confirm = 5 up from C + 10m close above B, owner confirms; 4-case table.
+- P13: Run 9 items moved to "now P14" (+ P8); new pending item: Rule C1 during the "1-2 or B-C" period. P5 fixture note (7209.50 → 7273.25 is P14's B, not Submicro 1). RULEBOOK_COVERAGE, WAVE_READ_PLAYBOOK (every read after a low checks P14), ENGINE22.md, OWNER_DECISIONS, STATE updated. Docs only.
+- Sentinel #699 CHANGES NEEDED (wording) applied: override line, two lines, every degree / one degree below, prices vs legs, Dec row numbers, playbook line.
+- Waits on owner: merge; C1 decision for the B → confirm period; which line kills the Dec A-B-C (7209.50 / 7212.25 / 7190.00). Next: cards/anchors for the Dec A-B-C (Subminute A 7212.25 / B 7273.25 / C 7212.75) only on an owner anchor call; Sheet History row when anchors change.

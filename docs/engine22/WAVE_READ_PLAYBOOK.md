@@ -1,6 +1,6 @@
 # Engine 22: 30-minute Wave Read playbook
 
-**Read `docs/engine22/WAVE_RULES.md` first** (the rulebook, principles P1–P13: every corrective leg subdivides (P2), one Fib method (P3), completion levels (P5), kill rules (P9)). Cite principles by ID. The live count comes from `owner-anchors.json` / wave-read-inputs, never from the rulebook. This playbook only says how to apply it in a read.
+**Read `docs/engine22/WAVE_RULES.md` first** (the rulebook, principles P1–P14: every corrective leg subdivides (P2), one Fib method (P3), completion levels (P5), kill rules (P9)). Cite principles by ID. The live count comes from `owner-anchors.json` / wave-read-inputs, never from the rulebook. This playbook only says how to apply it in a read.
 
 How the Engine 22 Wave Analyst reads Micro/Submicro ES every 30 minutes. Taught from the owner's live session on 2026-11-30. **Research only. A wave read never creates trade permission** (Engine 3 reaction, Engine 4 volume, Engine 6 permission are unchanged).
 
@@ -29,6 +29,8 @@ The analyst cannot see the owner's chart images, so it draws its own from the sa
 4. **Find confluence.** Where do Fib levels, Engine 18 proven lines and volume nodes line up? Those are the next decision prices.
 5. **State the decision table:** for each count, the exact closed-bar condition that confirms it and its targets (0.25 rounded). Plus the "chop" case where nothing is decided.
 6. **Say what changed since the last read.** If nothing changed, say "no change" in one line.
+
+Every read after a low checks **P14**: is this the A-B-C or wave 1? Name A, B and C (CANDIDATE), the line where the pattern dies and the P14 (e) confirm; never call the first bounce wave 1 or wave 3. If unclear, say "P14 unclear – owner".
 
 Every read also reports the **completion levels for every live degree** (must hold / best zone 0.5–0.618 / deepest 0.786 / break, each with its status; rulebook P5), from the card when published; if not published, say so.
 
