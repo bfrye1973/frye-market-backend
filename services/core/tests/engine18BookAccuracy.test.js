@@ -83,3 +83,15 @@ test('live book passes the accuracy observer into every generation',()=>{
  const seen=[];const acc={onCompare:x=>seen.push(x),setKeys(){}};
  const lb=createLiveBook({symbol:'ESZ6',accuracy:acc});assert.equal(lb.accuracy,acc);lb.onDisconnect('TEST');assert.equal(lb.accuracy,acc);
 });
+
+test('worker CORS allows the owner header for listed dashboard origins only; the request reaches getSnapshot',async()=>{
+ const {createLiveHttpHandler}=await import('../logic/engine18/engine18LiveRunner.js');
+ const seen=[];const h=createLiveHttpHandler({getSnapshot:req=>{seen.push(req.headers['x-engine18-owner-key']??null);return {schema:'x'}},
+  env:{ENGINE18_LIVE_ENDPOINT_ENABLED:'YES'},corsOrigins:['https://dash.test']});
+ const res=()=>{const r={code:null,headers:null,body:'',writeHead(c,hd){r.code=c;r.headers=hd||{}},end(b){r.body=b||''}};return r};
+ const pre=res();h({url:'/engine18/live',method:'OPTIONS',headers:{origin:'https://dash.test'}},pre);
+ assert.equal(pre.code,204);assert.match(pre.headers['access-control-allow-headers'],/x-engine18-owner-key/);
+ const other=res();h({url:'/engine18/live',method:'OPTIONS',headers:{origin:'https://evil.test'}},other);assert.equal(other.code,403);
+ const g=res();h({url:'/engine18/live',method:'GET',headers:{origin:'https://dash.test','x-engine18-owner-key':'K'}},g);
+ assert.equal(g.code,200);assert.deepEqual(seen,['K']);
+});
