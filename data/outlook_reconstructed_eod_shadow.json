@@ -2,7 +2,7 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-08T01:01:20.836143+00:00",
+  "updated_at_utc": "2026-12-08T03:06:03.107148+00:00",
   "completedSessionDate": "2026-12-07",
   "score": 58.6,
   "state": "CONSTRUCTIVE_MIXED",
@@ -202,8 +202,16 @@
   "indicesVsMAs": {
     "ES": {
       "symbol": "ES",
-      "available": false,
-      "reason": "HTTP Error 502: Bad Gateway"
+      "available": true,
+      "state": "RED",
+      "sessionDate": "2026-12-07",
+      "close": 7242.0,
+      "ma10": 7307.1,
+      "ma20": 7350.7625,
+      "ma10Prior": 7309.95,
+      "ma20Prior": 7367.675,
+      "ma10Upsloping": false,
+      "ma20Upsloping": false
     },
     "QQQ": {
       "symbol": "QQQ",
@@ -264,71 +272,71 @@
       }
     },
     "large": {
-      "members": 0,
-      "nh": 0,
-      "nl": 0,
-      "up": 0,
-      "down": 0,
-      "breadth_pct": 50.0,
-      "momentum_pct": 50.0,
+      "members": 901,
+      "nh": 336,
+      "nl": 41,
+      "up": 18,
+      "down": 9,
+      "breadth_pct": 89.12,
+      "momentum_pct": 66.67,
       "prior": {
-        "nh": 0,
-        "nl": 0,
-        "up": 0,
-        "down": 0,
-        "breadth_pct": 50.0,
-        "momentum_pct": 50.0
+        "nh": 408,
+        "nl": 91,
+        "up": 20,
+        "down": 7,
+        "breadth_pct": 81.76,
+        "momentum_pct": 74.07
       }
     },
     "mid": {
-      "members": 0,
-      "nh": 0,
-      "nl": 0,
-      "up": 0,
-      "down": 0,
-      "breadth_pct": 50.0,
-      "momentum_pct": 50.0,
+      "members": 1084,
+      "nh": 336,
+      "nl": 149,
+      "up": 8,
+      "down": 17,
+      "breadth_pct": 69.28,
+      "momentum_pct": 32.0,
       "prior": {
-        "nh": 0,
-        "nl": 0,
-        "up": 0,
-        "down": 0,
-        "breadth_pct": 50.0,
-        "momentum_pct": 50.0
+        "nh": 411,
+        "nl": 190,
+        "up": 10,
+        "down": 9,
+        "breadth_pct": 68.39,
+        "momentum_pct": 52.63
       }
     },
     "small": {
-      "members": 0,
-      "nh": 0,
-      "nl": 0,
-      "up": 0,
-      "down": 0,
-      "breadth_pct": 50.0,
-      "momentum_pct": 50.0,
+      "members": 3466,
+      "nh": 640,
+      "nl": 632,
+      "up": 68,
+      "down": 58,
+      "breadth_pct": 50.31,
+      "momentum_pct": 53.97,
       "prior": {
-        "nh": 0,
-        "nl": 0,
-        "up": 0,
-        "down": 0,
-        "breadth_pct": 50.0,
-        "momentum_pct": 50.0
+        "nh": 803,
+        "nl": 539,
+        "up": 80,
+        "down": 37,
+        "breadth_pct": 59.84,
+        "momentum_pct": 68.38
       }
     },
     "unknown": {
-      "members": 5470,
-      "nh": 1319,
-      "nl": 822,
-      "up": 94,
-      "down": 85,
-      "breadth_pct": 61.61,
-      "momentum_pct": 52.51,
+      "members": 19,
+      "nh": 7,
+      "nl": 0,
+      "up": 0,
+      "down": 1,
+      "breadth_pct": 100.0,
+      "momentum_pct": 0.0,
       "prior": {
-        "nh": 1627,
-        "nl": 822,
-        "up": 112,
-        "down": 53,
-        "breadth_pct": 66.44,
-        "momentum_pct": 67.88
+        "nh": 5,
+        "nl": 2,
+        "up": 2,
+        "down": 0,
+        "breadth_pct": 71.43,
+        "momentum_pct": 100.0
       }
     },
     "thresholds": {
@@ -336,11 +344,11 @@
       "midMin": 2000000000,
       "smallMaxExclusive": 2000000000
     },
-    "classifiedMembers": 0,
-    "classificationCoveragePct": 0.0,
+    "classifiedMembers": 5451,
+    "classificationCoveragePct": 99.65,
     "marketCapSource": "FMP_BATCH_MARKET_CAP",
-    "marketCapAvailable": false,
-    "marketCapReason": "CAP_UNIVERSE_ROUTE_FAILED:HTTP Error 502: Bad Gateway"
+    "marketCapAvailable": true,
+    "marketCapReason": null
   },
   "formula": {
     "breadth": "10-session HIGH/LOW event with 2-session carry",
