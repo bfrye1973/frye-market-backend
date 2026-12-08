@@ -23,7 +23,7 @@
 import { buildEngine26AWaitingContract } from "./buildEngine26LocationCandidate.js";
 import { readEngine26ManualImbalanceZones } from "./readManualImbalanceZones.js";
 import { resolveEngine26ALocation, normalizeOwnerZones } from "./engine26ALocation.js";
-import { buildZoneGeometry, isEngine26MidlineZonesEnabled } from "./zoneGeometry.js";
+import { isEngine26MidlineZonesEnabled } from "./zoneGeometry.js";
 
 const SETUP_CLASS = "NEGOTIATED_ZONE_ROTATION";
 const IDENTITY_VERSION = "engine26.strategy1.v2"; // Engine 6 requires this exact value
@@ -39,8 +39,9 @@ const toAlarmState = (s) =>
     ? "NEAR_ZONE"
     : "NONE";
 
-// Midline geometry fields (ENGINE26_MIDLINE_ZONES). Engines 3/4 read these;
-// 26B uses tradeZone for P1 only when the switch is ON (fields absent when OFF).
+// Midline geometry fields (ENGINE26_MIDLINE_ZONES). Engines 3/4 read these and
+// Engine 6's in-zone check follows them. They never reach 26B: targets and the
+// stop stay on the DRAWN edges with the switch on or off (owner Dec 7 16:44).
 const geometryOf = (z) =>
   z && z.tradeZone
     ? {
@@ -69,7 +70,6 @@ function legacyZone(z, extra = {}) {
     hi: z.hi,
     mid: z.mid,
     priceSource: "es-smz-manual-zones.txt",
-    ...(z.midlineZones === true && z.tradeZone ? { midlineZones: true, ...geometryOf(z) } : {}),
     ...extra,
   };
 }
@@ -173,7 +173,7 @@ export function toLegacyEngine26A({
     return waiting;
   }
 
-  const z = loc.midlineZones === true ? { ...pick.zone, midlineZones: true } : pick.zone;
+  const z = pick.zone;
   const entryZone = legacyZone(z);
   const startedAt = loc.visitStartedAt ?? snapshotTime;
   const reasonCodes = [
@@ -347,18 +347,6 @@ export function toLegacyEngine26A({
   return { engine26GeneralLocation, engine26LocationCandidate, engine26ReactionHandoff, engine26GeometryHandoff };
 }
 
-/** Owner zones + midline geometry; the geometry is attached for 26B only when the switch is ON. */
-export function withGeometry(zones, midlineZones) {
-  if (!midlineZones) return zones;
-  const geo = buildZoneGeometry(zones);
-  return zones.map((z) => {
-    const g = geo.get(z.id);
-    return g
-      ? { ...z, midlineZones: true, midline: g.midline, tradeZone: g.tradeZone, readBand: g.readBand, nextZoneUp: g.nextZoneUp, nextZoneDown: g.nextZoneDown }
-      : z;
-  });
-}
-
 /**
  * Snapshot entry point behind ENGINE26_LOCATION_V3: read owner zones, run the
  * v3 location alarm, return the legacy four objects plus engine26Location (v3).
@@ -402,7 +390,7 @@ export function buildEngine26AV3({
   }
   const legacy = toLegacyEngine26A({
     location: engine26Location,
-    inventory: withGeometry(normalizeOwnerZones(negotiatedZones, symbol), midlineZones),
+    inventory: normalizeOwnerZones(negotiatedZones, symbol),
     symbol,
     strategyId,
     timeframe,

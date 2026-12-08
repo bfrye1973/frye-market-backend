@@ -13,7 +13,7 @@ import {
   isEngine26MidlineZonesEnabled,
 } from "../logic/engine26/zoneGeometry.js";
 import { resolveEngine26ALocation, normalizeOwnerZones } from "../logic/engine26/engine26ALocation.js";
-import { toLegacyEngine26A, withGeometry } from "../logic/engine26/engine26ALegacyAdapter.js";
+import { toLegacyEngine26A } from "../logic/engine26/engine26ALegacyAdapter.js";
 import { buildEngine26BPipeline } from "../logic/engine26/strategy1/buildEngine26BPipeline.js";
 import { WIDE_GAP_MIDLINE_POINTS } from "../logic/engine26/strategy1/evaluateStrategy1Geometry.js";
 
@@ -180,7 +180,7 @@ test("26A midline: overlap pair -> only one zone active at a time", () => {
 
 test("adapter: switch OFF -> 26B inventory has no trading edges (P1 unchanged); alarm block carries geometry for Engine 3", () => {
   const loc = run(DEC6, [7250, 7262, 7280, 7290], 7290, { midlineZones: false });
-  const legacy = toLegacyEngine26A({ location: loc, inventory: withGeometry(normalizeOwnerZones(DEC6), false), snapshotTime: snapAfter(4) });
+  const legacy = toLegacyEngine26A({ location: loc, inventory: normalizeOwnerZones(DEC6), snapshotTime: snapAfter(4) });
   assert.equal(legacy.engine26GeometryHandoff.approvedNegotiatedZoneInventory[0].tradeZone, undefined);
   assert.equal(legacy.engine26LocationCandidate.entryZone.tradeZone, undefined);
   assert.equal(legacy.engine26LocationCandidate.locationAlarm.midlineZones, false);
@@ -207,29 +207,38 @@ function pipeline(direction, legacy) {
   });
 }
 
-test("26B switch ON: P1 = next zone's trading edge; stop still 0.25% beyond the far DRAWN edge", () => {
+test("26B targets and stop are IDENTICAL with the switch on or off (owner Dec 7 16:44: P1 stays on the drawn edge)", () => {
+  const cases = [
+    { zones: DEC6, closes: [7250, 7262, 7280, 7290], price: 7290 },                 // gap 66.25: P1 = drawn edge 7335.25
+    { zones: [{ lo: 7268, hi: 7308 }, { lo: 7400, hi: 7420 }], closes: [7250, 7262, 7280, 7290], price: 7290 }, // gap 122 > 80: wide-gap 80%
+    { zones: OVERLAP, closes: [7560, 7580, 7600], price: 7600 },                   // drawn overlap pair
+  ];
+  for (const c of cases) {
+    for (const dir of ["LONG", "SHORT"]) {
+      const out = {};
+      for (const on of [false, true]) {
+        const loc = run(c.zones, c.closes, c.price, { midlineZones: on });
+        const legacy = toLegacyEngine26A({ location: loc, inventory: normalizeOwnerZones(c.zones), snapshotTime: snapAfter(c.closes.length) });
+        // 26B never sees the ±20 / ±30 numbers.
+        assert.equal(legacy.engine26LocationCandidate.entryZone?.tradeZone, undefined);
+        assert.equal(legacy.engine26GeometryHandoff.approvedNegotiatedZoneInventory.some((z) => z.tradeZone), false);
+        const g = pipeline(dir, legacy);
+        out[on] = g && {
+          stop: g.proposedStopPrice,
+          entry: g.proposedEntryPrice,
+          p1: g.target1Price,
+          p2: g.target2Price,
+          p3: g.target3Price,
+          wide: g.wideGapTarget1Applied ?? null,
+          target: [g.targetStopGeometry?.targetZone?.low ?? null, g.targetStopGeometry?.targetZone?.high ?? null],
+        };
+      }
+      assert.deepEqual(out[true], out[false], `${dir} ${JSON.stringify(c.zones)}`);
+    }
+  }
+  // Spot check: drawn near edge and the 80-pt wide gap still apply.
   const loc = run(DEC6, [7250, 7262, 7280, 7290], 7290);
-  const on = toLegacyEngine26A({ location: loc, inventory: withGeometry(normalizeOwnerZones(DEC6), true), snapshotTime: snapAfter(4) });
-  const g = pipeline("LONG", on);
-  assert.equal(g.geometryReady, true);
-  assert.equal(g.midlineZonesApplied, true);
-  assert.equal(g.target1Price, 7334.25); // 7354.25 - 20 (gap 66.25 <= 80, no wide-gap rule)
-  assert.equal(g.target2Price, 7354.25);
-  // Same stop as switch OFF.
-  const offLoc = run(DEC6, [7250, 7262, 7280, 7290], 7290, { midlineZones: false });
-  const off = toLegacyEngine26A({ location: offLoc, inventory: withGeometry(normalizeOwnerZones(DEC6), false), snapshotTime: snapAfter(4) });
-  const gOff = pipeline("LONG", off);
-  assert.equal(gOff.target1Price, 7335.25); // drawn near edge
-  assert.equal(g.proposedStopPrice, gOff.proposedStopPrice);
-  assert.ok(g.proposedStopPrice < 7268);
-});
-
-test("26B switch ON: wide gap (> current threshold) -> P1 at 80% of the way to the trading edge", () => {
+  const g = pipeline("LONG", toLegacyEngine26A({ location: loc, inventory: normalizeOwnerZones(DEC6), snapshotTime: snapAfter(4) }));
+  assert.equal(g.target1Price, 7335.25);
   assert.equal(WIDE_GAP_MIDLINE_POINTS, 80);
-  const zones = [{ lo: 7268, hi: 7308 }, { lo: 7400, hi: 7420 }]; // mids 7288 / 7410, gap 122
-  const loc = run(zones, [7250, 7262, 7280, 7290], 7290);
-  const on = toLegacyEngine26A({ location: loc, inventory: withGeometry(normalizeOwnerZones(zones), true), snapshotTime: snapAfter(4) });
-  const g = pipeline("LONG", on);
-  // Entry 7288, trading edge 7390 -> 7288 + 0.8 * 102 = 7369.6 -> rounded toward entry 7369.5
-  assert.equal(g.target1Price, 7369.5);
 });
