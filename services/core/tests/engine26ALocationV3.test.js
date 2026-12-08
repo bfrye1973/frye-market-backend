@@ -404,3 +404,47 @@ test("buildEngine26AV3 returns the same four keys as buildEngine26A plus engine2
   assert.equal(out.engine26Location.engine, "engine26.location.v3");
   assert.equal(out.engine26LocationCandidate.engine26LocationV3.visitId, out.engine26Location.visitId);
 });
+
+test("open trade in another zone: Engine 3 reads the zone PRICE is in; trade identity kept (Dec 7 09:30-12:48 bug)", () => {
+  // Short opened at zone B (7095-7120); price has fallen into zone A (7010-7053.25).
+  const tradeZoneId = legacyEngine26ZoneId("ES", 7095, 7120);
+  const trade = {
+    symbol: "ES", strategyId: "intraday_scalp@10m", status: "OPEN", accountMode: "PAPER",
+    tradeId: "T-SHORT", candidateId: "E26V-TRADE", zoneId: tradeZoneId,
+  };
+  for (const midlineZones of [false, true]) {
+    const loc = resolveEngine26ALocation({
+      negotiatedZones: ZONES, currentPrice: 7040, bars10m: bars([7080, 7060, 7045]),
+      snapshotTime: snapAfter(3), openPaperTrades: [trade], midlineZones,
+    });
+    assert.equal(loc.alarm, true, `alarm (midline ${midlineZones})`);
+    assert.equal(loc.zones[0].lo, 7010);
+    assert.equal(loc.openTradeZoneId, tradeZoneId);
+    const legacy = toLegacyEngine26A({ location: loc, inventory: normalizeOwnerZones(ZONES), snapshotTime: snapAfter(3) });
+    const c = legacy.engine26LocationCandidate;
+    // Trade identity stays (Engines 6/8/9).
+    assert.equal(c.candidateId, "E26V-TRADE");
+    assert.equal(c.zoneId, tradeZoneId);
+    // Alarm block = the zone price is in.
+    assert.equal(c.locationAlarm.atZone.low, 7010);
+    assert.equal(c.locationAlarm.state, "AT_ZONE");
+    const v7 = readLocation({
+      engine26LocationCandidate: c, engine26ReactionHandoff: legacy.engine26ReactionHandoff,
+      price: 7040, bars10m: bars([7080, 7060, 7045]).map((b) => ({ ...b, closeTimeMs: b.time * 1000 + TEN })),
+      now: Date.parse(snapAfter(3)),
+    });
+    assert.equal(v7.zone.low, 7010, `Engine 3 zone (midline ${midlineZones})`);
+    assert.equal(v7.alarm, "AT_ZONE");
+    // Engine 3's zone differs from the trade candidate's zone -> Engine 6 cannot approve a 2nd trade.
+    assert.notEqual(v7.zoneId, c.zoneId);
+  }
+  // Trade open, price at no zone: alarm block empty (no stale trade-zone alarm).
+  const away = resolveEngine26ALocation({
+    negotiatedZones: ZONES, currentPrice: 7075, bars10m: bars([7076, 7075, 7075]),
+    snapshotTime: snapAfter(3), openPaperTrades: [trade],
+  });
+  const awayLegacy = toLegacyEngine26A({ location: away, inventory: normalizeOwnerZones(ZONES), snapshotTime: snapAfter(3) });
+  assert.equal(awayLegacy.engine26LocationCandidate.candidateId, "E26V-TRADE");
+  assert.equal(awayLegacy.engine26LocationCandidate.locationAlarm.atZone, null);
+  assert.equal(awayLegacy.engine26LocationCandidate.locationAlarm.state, "NONE");
+});
