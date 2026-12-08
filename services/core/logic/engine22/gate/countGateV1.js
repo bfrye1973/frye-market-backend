@@ -143,12 +143,17 @@ function finish({status, reasons, degreesChecked, now, dataAgeSec, lastBarCloseM
 export function countGateEpisodeV1({status, prev = null, now, killed = []}) {
   const killedMs = killed.map(d => Date.parse(d.killedAtUtc ?? "")).filter(Number.isFinite).sort((x, y) => x - y);
   const killId = `${COUNT_GATE_ALERT_KIND}:KILLED:${killed.map(d => `${d.degree}@${d.killKind === "MUST_HOLD" ? `MUST_HOLD@${f2(d.firedLine)}@${d.firedWatchFromUtc}` : `${f2(d.killLine)}@${d.watchFromUtc}`}`).sort().join("+")}`;
-  const same = Boolean(prev && prev.status === status && (status !== "KILLED" || prev.episodeId === killId) && !(Date.parse(prev.sinceUtc ?? "") > now));
+  // Same kill bars (degree + bar close) as the previous KILLED episode = the same episode, even when the line price / watch time changed
+  // (owner moved the line, e.g. 7209.50 -> 7190.00 on 12/08): no second alert for the same bar (Sentinel #690 B4).
+  const killBars = status === "KILLED" && killed.length && killed.every(d => Number.isFinite(Date.parse(d.killBarCloseUtc ?? "")))
+    ? killed.map(d => `${d.degree}@${iso(Date.parse(d.killBarCloseUtc))}`).sort().join("+") : null;
+  const carry = Boolean(killBars && prev && prev.status === "KILLED" && typeof prev.episodeId === "string" && prev.killBars === killBars);
+  const same = Boolean(prev && prev.status === status && (status !== "KILLED" || prev.episodeId === killId || carry) && !(Date.parse(prev.sinceUtc ?? "") > now));
   const sinceUtc = status === "KILLED" && killedMs.length ? iso(killedMs[0]) : same ? prev.sinceUtc : iso(now);
   // Runs count snapshot times, not gate calls (several ES strategies share one snapshot time).
   const prevRuns = Math.max(1, Number(prev?.runs) || 1), prevEval = Date.parse(prev?.lastEvalUtc ?? "");
   const runs = same ? (Number.isFinite(prevEval) && now <= prevEval ? prevRuns : prevRuns + 1) : 1;
-  const episodeId = status === "KILLED" ? killId : status === "UNKNOWN" ? `${COUNT_GATE_ALERT_KIND}:UNKNOWN:${sinceUtc}` : null;
+  const episodeId = status === "KILLED" ? (carry ? prev.episodeId : killId) : status === "UNKNOWN" ? `${COUNT_GATE_ALERT_KIND}:UNKNOWN:${sinceUtc}` : null;
   let ready = false, waitReason = null;
   if (status === "KILLED") {
     ready = killed.some(d => d.killFinal === true || d.killSource === "OWNER_CONFIRMED_COUNT_INVALID");
@@ -159,7 +164,7 @@ export function countGateEpisodeV1({status, prev = null, now, killed = []}) {
   }
   const alert = episodeId ? {id: episodeId, kind: COUNT_GATE_ALERT_KIND, status, sinceUtc, runs, ready, ...(waitReason ? {waitReason} : {}),
     fromStatus: prev?.status ?? null, transitionState: "PROPOSED_PENDING_OWNER", noExecution: true, noPermissionCreated: true} : null;
-  return {sinceUtc, alert, last: {status, sinceUtc, episodeId, runs, lastEvalUtc: iso(now)}};
+  return {sinceUtc, alert, last: {status, sinceUtc, episodeId, runs, lastEvalUtc: iso(now), ...(killBars ? {killBars} : {})}};
 }
 
 // Pure evaluation. stored = {kills: {<countKey>: kill}, last: {status, sinceUtc, episodeId}} (or null).

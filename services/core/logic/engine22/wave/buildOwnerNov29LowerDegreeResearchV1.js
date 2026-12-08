@@ -1350,12 +1350,14 @@ export function withOwnerInvalidation1208V1({ minute, submicro, card = {}, t = n
   const mLabel = `MUST HOLD — ${name}: a 10m close below = ${OWNER_INVALIDATION_RESULT}; a wick below = flag only`;
   const outMinute = {
     ...minute,
-    mustHold: { ...minute.mustHold, price: p, rule, result: OWNER_INVALIDATION_RESULT, label: mLabel, ownerOverride: override, ruleBasedLine: ruleBased },
+    // Watched from the owner time (Sentinel #690 B3): no break of this line is dated before the owner set it.
+    mustHold: { ...minute.mustHold, price: p, rule, result: OWNER_INVALIDATION_RESULT, label: mLabel, armedFromUtc: OWNER_INVALIDATION_1208_UTC,
+      ownerOverride: override, ruleBasedLine: ruleBased },
     ownerInvalidation: override,
     structuralReference: p, structuralReferenceLabel: mLabel,
   };
   const sLabel = `OWNER INVALIDATION ${f2(p)} (${when}): a 10m close below = ${OWNER_INVALIDATION_RESULT}`;
-  const killRule = { ...submicro.killRule, price: p, rule, label: `${rule} = ${OWNER_INVALIDATION_RESULT}`, alternate: OWNER_INVALIDATION_RESULT,
+  const killRule = { ...submicro.killRule, price: p, rule, label: `${rule} = ${OWNER_INVALIDATION_RESULT}`, alternate: OWNER_INVALIDATION_RESULT, armedFromUtc: OWNER_INVALIDATION_1208_UTC,
     ownerOverride: override, ruleBasedLine: ruleBased };
   const outSubmicro = {
     ...submicro,

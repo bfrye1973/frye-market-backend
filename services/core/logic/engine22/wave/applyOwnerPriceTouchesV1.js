@@ -569,7 +569,9 @@ function submicro2InMinuteIiiCommit({card,minute,disk,updates,bars10m,now}){
     }
   }
   // (c) C-low breach, shared by both cards.
-  const line=finite(card.hardLimit?.price),fromMs=Date.parse(card.minuteW2C?.cLowOwner?.barCloseUtc??"");
+  // Owner override (from 15:41Z): the owner line is watched from the 10m bar that holds the owner time (Sentinel #690 B3), never earlier.
+  const armMs=card.hardLimit?.ownerOverride?Math.floor(Date.parse(card.killRule?.armedFromUtc??"")/A15_BAR_MS)*A15_BAR_MS:NaN;
+  const line=finite(card.hardLimit?.price),fromMs=Math.max(Date.parse(card.minuteW2C?.cLowOwner?.barCloseUtc??""),Number.isFinite(armMs)?armMs:-Infinity);
   const br=line!==null&&Number.isFinite(fromMs)?(()=>{
     const id=cLowBreachStoreIdV1({line,fromMs});
     const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
@@ -629,16 +631,33 @@ function submicro2InMinuteIiiCommit({card,minute,disk,updates,bars10m,now}){
       const at=run.touchedAt??run.closeUtc??null;
       const ext={type:"C_EXTENDING",cLow:cRef,newCLowSoFar:run.price,newCLowAtUtc:at,ownerInvalidation:line,ownerToConfirm:true,
         label:`C extending — new Minute (ii) C low so far ${f(run.price)} (below the C low ${f(cRef)}, above the owner invalidation ${f(line)}): not broken`};
+      // Submicro: wave 2 can never be below the wave 1 start, so the Submicro 1 / 2 count from the C low is void (Sentinel #690 B1). The card
+      // keeps its kill line (the owner invalidation, still watched by the count gate) but is no live Submicro 2: countVoid (Engine 3 / 4
+      // readSubmicroCard: expectation CANCELLED, ENGINE22_SUBMICRO_COUNT_VOID, no LONG), retrace kept as history, no Submicro 3 targets.
+      // (transitionState is owned by the A11 transition engine, which rewrites it after this layer, so it is not used here.)
       card.cExtending=ext;
       card.flags=[...(Array.isArray(card.flags)?card.flags:[]),ext];
-      card.w1Status="C_EXTENDING";
+      card.status="SUBMICRO_COUNT_VOID_C_EXTENDING";
+      card.w1Status="VOID_C_EXTENDING";
+      card.countVoid={reason:"W2_BELOW_W1_START",since:at,cLowSoFar:run.price,ownerToSetNewSubmicro1Start:true,
+        label:`Submicro 1 / 2 from ${f(cRef)} void: price went below the Submicro 1 start (wave 2 never below the wave 1 start); owner to set the new Submicro 1 start`};
+      card.headline=`SUBMICRO COUNT VOID — MINUTE (ii) C EXTENDING (C low so far ${f(run.price)}); owner to set the new Submicro 1 start`;
       card.submicroRestart={status:"C_EXTENDING",fromCLowSoFar:run.price,fromAtUtc:at,ownerToConfirm:true,
         label:`C extending — Submicro count restarts from the new C low ${f(run.price)} (owner to confirm)`};
+      card.voidedLevels=Array.isArray(card.levels)?card.levels:[];
+      card.levels=[];
+      card.levelsLabel=`NO LIVE SUBMICRO 2 LEVELS (count void; history: Submicro 2 retrace of 1 ${f(cRef)} -> ${f(card.w1?.high?.price)} in voidedLevels)`;
       card.next={...card.next,levels:[],hiddenLevels:Array.isArray(card.next?.hiddenLevels)?card.next.hiddenLevels:(card.next?.levels??[]),notValid:true,
-        notValidLabel:`C extending — Submicro count restarts from the new C low ${f(run.price)} (owner to confirm): no Submicro 3 targets from ${f(cRef)}`};
+        notValidLabel:`C extending — Submicro count restarts from the new C low ${f(run.price)} (owner to confirm): no Submicro 3 targets`};
+      card.expectedNext={...card.expectedNext,active:false,after:"OWNER SETS THE NEW SUBMICRO 1 START",label:"None — Submicro count void (Minute (ii) C extending)"};
       if(minute){
         minute.cExtending=ext;
         minute.flags=[...(Array.isArray(minute.flags)?minute.flags:[]),ext];
+        minute.status="C_EXTENDING";
+        // Sentinel #690 B6: the C end candidate 7209.50 is no longer the C end.
+        minute.headline=`MINUTE (ii) C EXTENDING — C low so far ${f(run.price)} (was ${f(cRef)})`;
+        minute.waveEnd={...minute.waveEnd,status:"DEVELOPING",price:null,lowSoFar:run.price,statusChangedAtUtc:at,
+          label:`(ii) C EXTENDING — C low so far ${f(run.price)} (was ${f(cRef)}); (ii) end not set (owner confirms)`};
         const note=`provisional — measured from ${f(cRef)}`;
         minute.levels=(Array.isArray(minute.levels)?minute.levels:[]).map(l=>({...l,provisional:true,measuredFrom:cRef,provisionalNote:note}));
         minute.levelsLabel=`${minute.levelsLabel} (${note}; C extending, new C low so far ${f(run.price)})`;

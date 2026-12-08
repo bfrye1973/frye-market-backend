@@ -12,7 +12,7 @@ import {loadOwnerAnchors, FALLBACK_CARD_ANCHORS, OWNER_INVALIDATION_1208_UTC} fr
 import {buildOwnerNov29LowerDegreeResearchV1, OWNER_INVALIDATION_RESULT} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
-import {evaluateCountGateV1, applyCountGateV1, countGateEvents, COUNT_GATE_KILL_FINAL_SEC} from "../logic/engine22/gate/countGateV1.js";
+import {evaluateCountGateV1, applyCountGateV1, countGateEvents, countGateEpisodeV1, COUNT_GATE_KILL_FINAL_SEC} from "../logic/engine22/gate/countGateV1.js";
 import {readSubmicroCard} from "../logic/engine3/v7/sourceEngine22.js";
 import {computeTradePermission} from "../logic/engine6TradePermission.js";
 import {computeEngine6Permission} from "../logic/engine6Permission.js";
@@ -78,12 +78,12 @@ test("from 15:41Z: both cards publish owner invalidation 7190.00; 7209.50 kept a
   assert.deepEqual([m.mustHold.price, m.mustHold.type, m.mustHold.timeframe, m.mustHold.rule, m.mustHold.status, m.mustHold.result, m.mustHold.stopsNewTrades],
     [7190, "CLOSE_BELOW", "10m", "10m close below 7190.00", "WATCHING", OWNER_INVALIDATION_RESULT, true]);
   assert.equal(m.mustHold.label, "MUST HOLD — owner invalidation 7190.00 (owner 12/08 08:41 AZ): a 10m close below = Minute (ii) C not done / count wrong, owner to recount; a wick below = flag only");
-  assert.deepEqual([m.mustHold.ownerOverride.label, m.mustHold.ruleBasedLine.price], ["owner invalidation 7190.00 (owner 12/08 08:41 AZ)", 7209.5]);
+  assert.deepEqual([m.mustHold.ownerOverride.label, m.mustHold.ruleBasedLine.price, m.mustHold.armedFromUtc], ["owner invalidation 7190.00 (owner 12/08 08:41 AZ)", 7209.5, "2026-12-08T15:41:00Z"]);
   assert.deepEqual([m.killRule.price, m.hardLimit.price, m.w2CLow.price, m.headline], [6982.5, 6982.5, 7209.5, "MINUTE (ii) C END CANDIDATE 7209.50 — MINUTE (iii) UP CANDIDATE"]);
   assert.deepEqual(m.levels.map(l => l.price), [7665.25, 7789.25, 7947, 8121, 8402.75]);
   // Submicro: owner invalidation in place of the hard limit; the C low noted as the rule-based wave-2 limit.
   assert.deepEqual([s.hardLimit.price, s.hardLimit.rule, s.killRule.price, s.killRule.type, s.killRule.timeframe, s.killRule.armedFromUtc, s.kill.price],
-    [7190, "OWNER_INVALIDATION_OVERRIDE", 7190, "CLOSE_BELOW", "10m", "2026-12-08T13:12:00Z", 7190]);
+    [7190, "OWNER_INVALIDATION_OVERRIDE", 7190, "CLOSE_BELOW", "10m", "2026-12-08T15:41:00Z", 7190]);
   assert.equal(s.hardLimit.label, "OWNER INVALIDATION 7190.00 (owner 12/08 08:41 AZ): a 10m close below = Minute (ii) C not done / count wrong, owner to recount");
   assert.equal(s.hardLimit.ruleBasedLimit.label, "7209.50 = Minute (ii) C low (rule-based wave-2 limit); the owner moved invalidation to 7190.00 (owner 12/08 08:41 AZ)");
   assert.equal(s.levelsLabel, "SUBMICRO 2 RETRACE OF 1 7209.50 -> 7273.25 (63.75); OWNER INVALIDATION 7190.00 (C low 7209.50)");
@@ -92,24 +92,61 @@ test("from 15:41Z: both cards publish owner invalidation 7190.00; 7209.50 kept a
   // Count gate reads 7190 on both cards, OK.
   const g = gate(v, tape({[D1]: 7209.5}), OV);
   assert.deepEqual([g.status, deg(g, "minute").killLine, deg(g, "minute").mustHold.price, deg(g, "submicro").killLine], ["OK", 6982.5, 7190, 7190]);
+  // Watched from the owner time (B3): no kill of the 7190 line is dated before 15:41Z.
+  assert.deepEqual([deg(g, "minute").mustHold.watchFromUtc, deg(g, "submicro").watchFromUtc], ["2026-12-08T15:41:00Z", "2026-12-08T15:41:00Z"]);
 });
 
-test("10m close 7195 (between 7190 and 7209.50): NOT broken; C low steps down; C extending flag; (iii) targets provisional from 7209.50", () => {
+test("10m close 7195 (between 7190 and 7209.50): NOT broken; C low steps; Submicro count VOID (no live Submicro 2); Minute (ii) C EXTENDING", () => {
   const bars = tape({[D1]: 7209.5, [B]: [7193, 7195]});
   const v = view(CLOSE, bars), m = min(v), s = sub(v);
-  assert.deepEqual([m.mustHold.status, s.killRule.firedAtUtc, s.status, s.hardLimitBreach], ["WATCHING", undefined, "W2_IN_PROGRESS", undefined]);
+  assert.deepEqual([m.mustHold.status, s.killRule.firedAtUtc, s.hardLimitBreach], ["WATCHING", undefined, undefined]);
   assert.deepEqual([s.cLowRunning.price, m.w2CLowRunning.price], [7193, 7193]); // the (ii) C running low steps (closed 10m low)
-  assert.ok(["CANDIDATE", "APPROACH", "DEVELOPING"].includes(s.waveEnd.status)); // per the existing #662 rules
+  assert.ok(["CANDIDATE", "APPROACH", "DEVELOPING"].includes(s.waveEnd.status)); // #662 wave end per its existing rules
   assert.deepEqual([s.cExtending.type, s.cExtending.cLow, s.cExtending.newCLowSoFar, s.cExtending.ownerInvalidation], ["C_EXTENDING", 7209.5, 7193, 7190]);
+  // B1: wave 2 never below the wave 1 start -> no live Submicro 2.
+  assert.deepEqual([s.status, s.countVoid.reason, s.levels, s.voidedLevels.length, s.next.levels, s.next.notValid, s.expectedNext.active],
+    ["SUBMICRO_COUNT_VOID_C_EXTENDING", "W2_BELOW_W1_START", [], 5, [], true, false]);
+  assert.equal(s.headline, "SUBMICRO COUNT VOID — MINUTE (ii) C EXTENDING (C low so far 7193.00); owner to set the new Submicro 1 start");
   assert.equal(s.submicroRestart.label, "C extending — Submicro count restarts from the new C low 7193.00 (owner to confirm)");
-  assert.deepEqual([s.next.levels, s.next.notValid], [[], true]);
-  assert.equal(m.headline, "MINUTE (ii) C END CANDIDATE 7209.50 — MINUTE (iii) UP CANDIDATE");
+  assert.deepEqual([s.hardLimit.price, s.killRule.price], [7190, 7190]); // kill line still watched
+  // B6: Minute headline / wave end.
+  assert.equal(m.headline, "MINUTE (ii) C EXTENDING — C low so far 7193.00 (was 7209.50)");
+  assert.deepEqual([m.status, m.waveEnd.status, m.waveEnd.lowSoFar], ["C_EXTENDING", "DEVELOPING", 7193]);
+  assert.match(m.waveEnd.label, /^\(ii\) C EXTENDING — C low so far 7193\.00 \(was 7209\.50\)/);
   assert.ok(m.levels.every(l => l.provisional && l.measuredFrom === 7209.5 && l.provisionalNote === "provisional — measured from 7209.50"));
   assert.match(m.levelsLabel, /provisional — measured from 7209\.50; C extending, new C low so far 7193\.00/);
+  // Engines 3 / 4: not an active LONG Submicro 2.
+  const r = readSubmicroCard({engine22WaveStrategy: {currentWavelength: v}, now: CLOSE, bars10m: [], r6: true});
+  assert.deepEqual([r.expectation.state, r.expectation.reason, r.expectedSide, r.levels.length], ["CANCELLED", "ENGINE22_SUBMICRO_COUNT_VOID", null, 0]);
   // Not before the bar close.
   assert.equal(sub(view(CLOSE - 1, bars)).cExtending, undefined);
-  // Count gate: not killed.
   assert.equal(gate(v, bars, CLOSE).status, "OK");
+});
+
+test("Sentinel #690 B1: 14:00Z bar low 7198 close 7200 -> at 15:41Z Submicro count void, Engine 3 reader not an active LONG, gate OK", () => {
+  const bars = tape({[D1]: 7209.5, "2026-12-08T14:00:00Z": [7198, 7200]});
+  // Before the override the 7209.50 must hold broke on that bar (earlier view unchanged).
+  assert.equal(min(view(ms("2026-12-08T14:20:00Z"), bars)).mustHold.status, "BROKEN");
+  const v = view(OV, bars), s = sub(v), m = min(v);
+  assert.deepEqual([m.mustHold.price, m.mustHold.status, s.status, m.headline], [7190, "WATCHING", "SUBMICRO_COUNT_VOID_C_EXTENDING", "MINUTE (ii) C EXTENDING — C low so far 7198.00 (was 7209.50)"]);
+  const r = readSubmicroCard({engine22WaveStrategy: {currentWavelength: v}, now: OV, bars10m: [], r6: true});
+  assert.notEqual(r.expectation.state, "ACTIVE");
+  assert.notEqual(r.expectedSide, "LONG");
+  assert.equal(gate(v, bars, OV).status, "OK");
+});
+
+test("Sentinel #690 B4: same kill bar, line moved (7209.50 -> 7190.00) = same alert episode (no second alert)", () => {
+  const bar = "2026-12-08T16:00:00Z", now = ms(bar) + 120000;
+  const k = (line, from) => ({degree: "minute", killKind: "MUST_HOLD", firedLine: line, firedWatchFromUtc: from, killLine: 6982.5, watchFromUtc: "2026-12-07T15:32:00Z",
+    killedAtUtc: bar, killBarCloseUtc: bar, killFinal: true});
+  const first = countGateEpisodeV1({status: "KILLED", now, killed: [k(7209.5, "2026-12-08T13:12:00Z")]});
+  const second = countGateEpisodeV1({status: "KILLED", prev: first.last, now: now + 600000, killed: [k(7190, "2026-12-08T15:41:00Z")]});
+  assert.equal(second.alert.id, first.alert.id);
+  assert.equal(second.last.episodeId, first.last.episodeId);
+  // A different bar is a new episode.
+  const other = countGateEpisodeV1({status: "KILLED", prev: first.last, now: now + 600000,
+    killed: [{...k(7190, "2026-12-08T15:41:00Z"), killedAtUtc: "2026-12-08T16:10:00Z", killBarCloseUtc: "2026-12-08T16:10:00Z"}]});
+  assert.notEqual(other.alert.id, first.alert.id);
 });
 
 test("10m close 7189: Minute mustHold BROKEN / Submicro kill fired -> count wrong, owner to recount; the count gate reads KILLED", () => {
@@ -132,11 +169,12 @@ test("10m close 7189: Minute mustHold BROKEN / Submicro kill fired -> count wron
 test("wick 7185 with close 7192: BREACHED_BY_WICK flag only (not broken), gate OK", () => {
   const bars = tape({[D1]: 7209.5, [B]: [7185, 7192]});
   const v = view(CLOSE, bars), m = min(v), s = sub(v);
-  assert.deepEqual([m.mustHold.status, m.mustHold.wickBreach.low, s.status, s.hardLimitBreach.state, s.killRule.firedAtUtc], ["BREACHED_BY_WICK", 7185, "HARD_LIMIT_BREACHED_BY_WICK", "BREACHED_BY_WICK", undefined]);
+  // The wick took price below the Submicro 1 start: the Submicro count is void too (C extending), but nothing is broken.
+  assert.deepEqual([m.mustHold.status, m.mustHold.wickBreach.low, s.status, s.hardLimitBreach.state, s.killRule.firedAtUtc], ["BREACHED_BY_WICK", 7185, "SUBMICRO_COUNT_VOID_C_EXTENDING", "BREACHED_BY_WICK", undefined]);
   const w = s.flags.find(f => f.type === "HARD_LIMIT_BREACHED_BY_WICK");
   assert.deepEqual([w.line, w.low, w.ownerInvalidation], [7190, 7185, true]);
   assert.match(w.label, /^Owner invalidation 7190\.00 breached by wick: 10m low 7185\.00/);
-  assert.equal(m.headline, "MINUTE (ii) C END CANDIDATE 7209.50 — MINUTE (iii) UP CANDIDATE");
+  assert.equal(m.headline, "MINUTE (ii) C EXTENDING — C low so far 7185.00 (was 7209.50)");
   const g = gate(v, bars, CLOSE);
   assert.deepEqual([g.status, deg(g, "minute").mustHold.state], ["OK", "BREACHED_BY_WICK"]);
 });

@@ -239,7 +239,9 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     const done = (bars10m ?? []).filter((b) => b.closeTimeMs <= now && (waveStartMs === null || b.startMs >= waveStartMs));
     const broken = inv === null || waveStartMs === null ? null : done.find((b) => (when === "CLOSE_BELOW" ? b.close < inv : b.close > inv)) ?? null;
     const e22Broken = m.ownerCountStatus === "INVALIDATED_CONFIRMED" ? "ENGINE22_COUNT_INVALID_CONFIRMED"
-      : m.transitionState === "PROPOSED_PENDING_OWNER" ? "ENGINE22_COUNT_BROKEN_ALTERNATE_PROPOSED" : null;
+      : m.transitionState === "PROPOSED_PENDING_OWNER" ? "ENGINE22_COUNT_BROKEN_ALTERNATE_PROPOSED"
+      // Engine 22 12/08 (#690): the card says its own count is void (e.g. Submicro 2 below the Submicro 1 start while Minute (ii) C extends).
+      : m.countVoid && typeof m.countVoid === "object" ? "ENGINE22_SUBMICRO_COUNT_VOID" : null;
     const expectation = broken ? { state: "CANCELLED", reason: "INVALIDATION_BROKEN_10M_CLOSE", at: new Date(broken.closeTimeMs).toISOString(), close: broken.close }
       : e22Broken ? { state: "CANCELLED", reason: e22Broken } : { state: "ACTIVE", reason: null };
     const nextWave = NEXT_WAVE[wave], nextDir = flip(direction);

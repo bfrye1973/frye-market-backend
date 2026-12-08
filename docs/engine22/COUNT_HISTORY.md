@@ -4,7 +4,7 @@ Moved word for word from `WAVE_RULES.md` old sections 8d, 8, 8c and 8b on 2026-1
 
 ## 8d. Current count (Dec 8, 2026 — owner 06:12 AZ: "put next levels to look for in minute 3 up and submicro 1 up in strategy card")
 
-**Owner override 12/08 08:41 AZ (cards from 15:41Z):** "lets make the invalidation zone 7190 not 7209". The 7209.50 line below (Minute MUST HOLD = Submicro 2 hard limit / kill) becomes the **owner invalidation 7190.00**; 7209.50 stays on the cards as the C low (rule-based wave-2 limit). 10m close < 7190.00 = Minute (ii) C not done / count wrong, owner to recount; wick = flag only; 7190.00–7209.50 = C extending (running C low, Submicro count restarts from it, owner to confirm; (iii) targets provisional, measured from 7209.50). Minute kill 6982.50 unchanged.
+**Owner override 12/08 08:41 AZ (cards from 15:41Z):** "lets make the invalidation zone 7190 not 7209". The 7209.50 line below (Minute MUST HOLD = Submicro 2 hard limit / kill) becomes the **owner invalidation 7190.00**; 7209.50 stays on the cards as the C low (rule-based wave-2 limit). 10m close < 7190.00 = Minute (ii) C not done / count wrong, owner to recount; wick = flag only; 7190.00–7209.50 = C extending (running C low; Submicro 1 / 2 count void until the owner sets the new Submicro 1 start; (iii) targets provisional, measured from 7209.50). Minute kill 6982.50 unchanged.
 
 > Note (2026-12-08 rewrite): "Current" as written at the time; this entry is history now. The live count is in owner-anchors.json / wave-read-inputs.
 
