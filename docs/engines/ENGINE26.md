@@ -34,7 +34,7 @@ Open owner decisions:
 
 ## Midline zones (`ENGINE26_MIDLINE_ZONES`, default OFF) — owner Dec 6-7 2026
 **Owner LOCKED Dec 7 17:40 AZ:** the ±30 reading area REPLACES the §8 15% / 2-pt buffer (no two buffers at once), with the visit end rule below (a completed 10m candle fully outside). Switch goes ON together with the Engine 3 reader change, so Engine 6's in-zone check uses the same ±30.
-Code: `logic/engine26/zoneGeometry.js` (pure, one source for Engines 3, 4 and Engine 6's in-zone check), used by `engine26ALocation.js`, the adapter and 26B.
+Code: `logic/engine26/zoneGeometry.js` (pure, one source for Engines 3, 4 and Engine 6's in-zone check), used by `engine26ALocation.js` and the adapter (not by 26B).
 - Midline = (low + high) / 2 of each owner zone (owner zones file only; Engine 1 writes it).
 - **Trading zone** = midline ± 20 (reading only; not used for targets). **Reading area** = midline ± 30. Neither goes past halfway to the next zone's midline; midlines < 40 apart → trading zones meet halfway. The halfway price belongs to the upper zone (bands never overlap, so one zone at a time; drawn overlaps resolve themselves).
 - **Visit:** starts when live price enters a reading area. **Ends only when a completed 10m bar lies fully outside it** (Dec 7 replay: the literal live-price rule flickered at the edge, 34 visits / 33 shut-offs on Dec 6-7; with the bar-end rule 4 visits / 0 shut-offs). The hold only keeps an existing visit alive, never starts one. Live presence in a neighbour's area wins over a hold; between two areas only the zone that had the visit stays held.
