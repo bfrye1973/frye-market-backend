@@ -1,6 +1,6 @@
 # Engine 22: 30-minute Wave Read playbook
 
-**Read `docs/engine22/WAVE_RULES.md` first** (the rulebook: every corrective leg subdivides, one Fib method, kill rules). This playbook only says how to apply it in a read.
+**Read `docs/engine22/WAVE_RULES.md` first** (the rulebook, principles P1–P13: every corrective leg subdivides (P2), one Fib method (P3), completion levels (P5), kill rules (P9)). Cite principles by ID. The live count comes from `owner-anchors.json` / wave-read-inputs, never from the rulebook. This playbook only says how to apply it in a read.
 
 How the Engine 22 Wave Analyst reads Micro/Submicro ES every 30 minutes. Taught from the owner's live session on 2026-11-30. **Research only. A wave read never creates trade permission** (Engine 3 reaction, Engine 4 volume, Engine 6 permission are unchanged).
 
@@ -30,6 +30,8 @@ The analyst cannot see the owner's chart images, so it draws its own from the sa
 5. **State the decision table:** for each count, the exact closed-bar condition that confirms it and its targets (0.25 rounded). Plus the "chop" case where nothing is decided.
 6. **Say what changed since the last read.** If nothing changed, say "no change" in one line.
 
+Every read also reports the **completion levels for every live degree** (must hold / best zone 0.5–0.618 / deepest 0.786 / break, each with its status; rulebook P5), from the card when published; if not published, say so.
+
 ## Output format (short; plain language)
 ```
 WAVE READ <date> <time AZ>: price <x>
@@ -57,7 +59,7 @@ Research only — no trade permission.
 - **Count (owner):** Submicro W4 expanded flat, C down. A 7428.25 → 7380.50; **B 7438.25**.
 - **What price did after B:** higher lows 7393.00 → 7396.00 → 7403.00; lower highs capped at the Engine 26 zone midline 7432.75; 1h lower wicks were bought; Engine 18 flipped 7428.25 from SELL to BUY.
 - **The trap:** all of that seemed to lean toward "W4 done, W5 up". It was not. The drop to 7393.00 (07:40 AZ) was C's inner a and the bounce to 7437.25 (10:50 AZ, below B) was C's inner b. Engine 22 leaned "W4 done" and was wrong.
-- **Why:** the rule **every corrective leg subdivides** (owner rule 2026-12-02, Engine 22 rulebook section 3) overrides that lean. While price is under the B high, C is still in progress; a sharp drop out of B and a strong bounce back toward B is C's inner b.
+- **Why:** the rule **every corrective leg subdivides** (owner rule 2026-12-02, Engine 22 rulebook P2) overrides that lean. While price is under the B high, C is still in progress; a sharp drop out of B and a strong bounce back toward B is C's inner b.
 - **Rule for every read:** always weigh price action against the owner's count, and **say when the evidence leans away from it, without changing the count**. Example line: "Price action leans away from C down (higher lows 7393 → 7396 → 7403, Engine 18 7428.25 flipped to BUY), but the bounce stays under B 7438.25, so by the subdivide rule this is C's inner b. Owner count unchanged; inner c 7392.00 / 7379.75 / 7364.00."
 
 ## Fib method for a developing W3 (owner 2026-12-01, A12)
@@ -106,7 +108,7 @@ When the owner confirms a first W4 low as a price but leaves the wave label open
 **Automatic W3-end proposal (A14).** While a Micro/Submicro card is still W3 UP (no owner W3 high), each snapshot runs the W3-end test on closed bars: (a) a close at or below high − 10% of W1 within 3 closed bars of the high (5m when available), or (b) a 10m close below the latest confirmed swing low after the high, followed by a confirmed lower swing high. When it passes, the card shows "W3 END PROPOSED <price> — W4 DOWN (needs owner confirm)" as a PROPOSED alternate (A11 path, Pushover behind the same flag, owner confirm/reject Action). It is never auto-confirmed. Micro W3 is not proposed while a Submicro sequence subdivides it (nesting). Armed from 2026-12-02T00:00Z.
 
 ## Inner legs (owner rule 2026-12-02, A18)
-Every W2/W4 leg (A, B, C) has an inner a-b-c (WAVE_RULES.md section 3). The card and wave-read-inputs carry `legs.{A,B,C}` and `correctionEnd`.
+Every W2/W4 leg (A, B, C) has an inner a-b-c (WAVE_RULES.md P2). The card and wave-read-inputs carry `legs.{A,B,C}` and `correctionEnd`.
 - **Read the active leg's inner a / inner b / inner c targets** and name the clusters. Submicro 12/02: C inner a 7393.00 (07:40 AZ), inner b 7437.25 (10:50 AZ, below B 7438.25); inner c 7392.00 / 7379.75 / 7364.00 cluster with C 7390.50 (1.50) / 7377.50 (2.25) / 7361.00 (3.00).
 - **Method (engine):** zigzag on closed 10m wicks from the leg start; a swing counts when price reverses from it by max(0.382 × that swing, minSwing), minSwing = 0.236 × A length (0.236 × 0.236 × the parent impulse before A is known). Inner b = most counter-extreme swing until a swing passes inner a (= inner c). Leg COMPLETE_PENDING_OWNER when inner c passes inner a and is itself confirmed. A bar that makes a new extreme never confirms a reversal in the same bar. When the snapshot's bars no longer reach the leg start, the leg resumes from its stored checkpoints (`coverage: STORE_RESUMED`); with no store it is not read (coverage INCOMPLETE, fail closed).
 - **Never say "W2/W4 done" or "C started" early.** `correctionEnd.status` is BLOCKED until A and B are complete, C's inner pattern is complete, C's inner b stayed inside the B extreme, and C ≥ 1.0 × A. A turn-up alone (close above a swing high + higher low) is not enough.
