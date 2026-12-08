@@ -1,6 +1,6 @@
 # Engine 22 — Count Engine v2 and bot redesign (DESIGN, for owner approval)
 
-**Status:** DESIGN ONLY. Nothing here is built. Sentinel reviews it, the owner approves it, then it is built in phases.
+**Status:** DESIGN ONLY, revision 2 (after Sentinel review of e3e3869). Nothing here is built. The owner approves it, then it is built in phases, each with its own PR, CI, Sentinel review and owner merge.
 **Owner:** Brian · **Author:** Navigator (Engine 22 lead) · **Date:** 2026-12-08
 **Why (owner, 12/08 07:00 AZ):** "you just keep giving band-aid fix rules over and over, which is not the true long-term fix to really help these bots learn efficiently and understand the system."
 
@@ -10,153 +10,220 @@ Research only. Engine 22 never says buy or sell and never gives Engine 6 permiss
 
 ## 1. The problem, with evidence
 
-The owner is right: we fix symptoms one at a time. The same pattern shows up in four places.
+We fix symptoms one at a time. The same pattern shows up in four places.
 
-| Where | What happens today | Evidence (Nov 28 – Dec 8) |
+| Where | What happens today | Evidence (Nov 28 – Dec 8, checked by Sentinel) |
 |---|---|---|
-| **Card code** | Every owner recount gets its own hand-written builder, its own stage names and its own anchor roles. | `buildOwnerNov29LowerDegreeResearchV1.js` alone has 28 stage constants, plus count-specific builders for each recount (RC-1203, RC-1206 `buildMinuteW4Recount1206V1`, RC-1207 `buildMinuteW2Recount1207V1`, 12/08 `minuteIiiSubmicro2V1.js`). 37 commits to Engine 22 logic in 10 days. |
-| **Anchor roles** | Role names are invented per count, so the same idea has several names. | 33 card roles in `owner-anchors.json`, e.g. `submicro.w1.high` and `submicro.s1.high`, `minute.w2.low` and `minute.w2.c.low`. |
-| **Bot prompts** | Each of the 3 wave bots carries hand-typed counts, prices, retired counts and lessons. I rewrite all 3 by hand after every recount. | 8+ prompt rewrites. Prompts went stale (C low 7241.25 kept after price went lower). Lessons are a growing list (14 so far). |
-| **Rules** | Rules are spread across the rulebook, the playbook, the prompts, the Learner Handbook and the Sheet. The rulebook also holds the current count (section 8), so it changes every day. | WAVE_RULES.md sections 8, 8a, 8b, 8c are counts, not rules. Lessons #2/#4/#6 and the 12/08 lesson are the same idea ("when is a wave complete") written four different ways. |
+| **Card code** | Owner recounts get count-specific builders and stage names. | About 15 stage names in one 1,380-line file (`buildOwnerNov29LowerDegreeResearchV1.js`), plus four count-specific builders: `buildMinuteW4Recount1206V1`, `buildMinuteW2Recount1207V1`, `buildMinuteIiiSubmicro2Cards1208V1` and `minuteW2CWaveEndV1.js`. 37 commits to Engine 22 logic in 10 days. |
+| **Anchor roles** | Role names are invented per count. | 33 card roles in `owner-anchors.json` (61 anchors, 79 different keys), e.g. `submicro.w1.high` and `submicro.s1.high`, `minute.w2.low` and `minute.w2.c.low`. |
+| **Bot prompts** | Each of the 3 wave bots carries hand-typed counts, prices, retired counts and lessons, rewritten by hand after every recount. | Prompts rewritten many times since 12/01; they went stale (C low 7241.25 kept after price went lower). Lessons are a growing list (14). |
+| **Rules** | Rules are spread across the rulebook, playbook, prompts, Learner Handbook and Sheet, and the rulebook mixes rules with the live count. | WAVE_RULES.md §8 / 8c / 8d hold counts; real rules are mixed into them (8a W5 inner retrace, 8b degree ladder and colours, 8d "a wave in motion shows only its own fibs" and the wick-vs-close rule). |
 
-**Result:** the bots, the cards and the rulebook can disagree; a lesson only helps the one wave it was written for; and every recount costs a new PR, a new review and a new prompt edit.
+**Result:** bots, cards and rulebook can disagree; a lesson only helps the wave it was written for; every recount costs a PR, a review and a prompt edit.
 
 ## 2. The idea in one line
 
 **Rules are written once as general principles. The count is data. One engine applies the rules to the count for every degree. Bots and cards only read what that engine publishes.**
 
 ```
- OWNER                     RULES (docs)              COUNT (data)
-   │ labels waves            WAVE_RULES.md             count tree (owner-anchors v2)
-   │ approves rules          general principles        every degree, every wave point
-   ▼                         no counts, no prices      versioned, point in time
+ OWNER                    RULES (docs)              COUNT (data)
+   │ labels waves           WAVE_RULES.md             count tree (owner-anchors, address field)
+   │ approves rules         principles P1–P13         every degree, every wave point
+   ▼                        no live count, no prices  point in time slices, contract tagged
  ┌──────────────────────────────────────────────────────────────┐
- │  COUNT ENGINE v2 (one generic module, code)                   │
- │  for every degree, on every closed 10m bar:                   │
+ │  COUNT ENGINE v2 = Engine 22 V3 canonical structure, extended │
+ │  for every degree, on every closed 10m bar, from V2_FROM_UTC: │
  │  active wave · fib map · hard limit · completion levels ·     │
- │  kill/confirm lines + status · running extreme · touches ·    │
- │  wave-end CANDIDATE · count-gate status                       │
+ │  kill/confirm + status · running extreme · touches ·          │
+ │  wave-end states · rule checks · transitions · count gate     │
  └──────────────────────────────────────────────────────────────┘
         │ one published object per degree (engine22.degreeCard.v2)
-        ├── Strategy cards (dashboard)
-        ├── wave-read-inputs (bots)
-        ├── Count gate (Rule C1) → Engine 6
-        ├── Phone alerts
-        └── Engines 3 / 4 shared reader
+        ├── Strategy cards (one generic card layout)      ├── Count gate (C1) → Engine 6 check (#673, switch OFF by default)
+        ├── wave-read-inputs (bots, Learner)              ├── Phone alerts (one path, persisted ids)
+        ├── Chart nodes (owner preview first)             ├── Sheet sync, Scorer
+        └── Engines 3 / 4 shared reader (golden-fixture parity; any change = permission change, own PR)
 ```
 
-## 3. Layer 1 — Rules: principles only
+## 3. Layer 1 — Rules as principles
 
-WAVE_RULES.md is rewritten as a short set of general principles that apply to **every degree, every wave, up or down**. It holds no current count and no prices (the count moves to data, section 4). Each principle has an ID that bots, the Learner and the code cite.
+WAVE_RULES.md is rewritten as principles that apply to **every degree, every wave, up or down**. The live count moves out (to the count file, the Sheet and the dashboard). Rule text that lives inside today's count sections (8a, 8b, 8d) moves into the principles; nothing is deleted. Each principle has an ID that bots, the Learner and the code cite. §1 (authority) and §9 (records, Sheet append-only) stay as rulebook sections. Operational alert settings (priority env vars, test alert, Pushover switches) move to `docs/engines/ENGINE22.md`.
 
-| ID | Principle (summary; full text in the rewritten rulebook) |
-|---|---|
-| P1 | **Core rules** (never broken): W2 never past the W1 start; W3 never the shortest; W4 never closes into W1; zigzag/flat B limits; five waves of one degree = one wave of the next. A break = owner recounts; never "diagonal" without every diagonal check plus the owner. |
-| P2 | **Structure:** impulses subdivide 5; every corrective leg (A, B, C) subdivides. |
-| P3 | **One Fibonacci method** for all degrees: corrections = one retrace list of the prior impulse (0.236–0.786) + hard limit; impulses = extension of wave 1 from the end of wave 2; C targets only tag a retrace level within 3.00 pts. Round to 0.25. |
-| P4 | **Wave lifecycle:** every wave end is CANDIDATE → CONFIRMED (owner) or KILLED. Nothing auto-confirms. The bear case is always stated first. |
-| P5 | **Completion levels** (owner, 12/08). For **any** wave that may have ended, publish four levels: (1) **must hold** = the ended wave's extreme; (2) **best confirmation zone** = 0.5–0.618 retrace of the first move away from it; (3) **deepest still OK** = 0.786; (4) **break that confirms** = the extreme of that first move. Why: the first move away is wave 1 (or A) of the next leg, the pullback is wave 2 (or B), and wave 2 can never pass the start of wave 1. Full confirmation = that degree's confirm line, owner confirms. |
-| P6 | **When a wave end is POSSIBLY DONE (CANDIDATE):** price reached its target zone (P3) at an owner zone, then left the zone with a strong reaction (10m close back through the zone edge, then higher lows / lower highs). Replaces lessons #2, #4, #6 and 12/08 #14 with one rule. |
-| P7 | **Minimum depth:** W2 ≥ 0.382 of W1; W4 ≥ 0.236 of W3 (main 0.382); C ≥ 1.0 × A for a complete correction. |
-| P8 | **Higher degree leads.** Hard limits: W2 = W1 start; W4 = W1 top. Shrinking waves (3 < 1) mean a small 5; a new high then a break of 4 ends the impulse. |
-| P9 | **Kill and confirm lines:** every live count at every degree has one kill line (10m close) and one confirm condition. |
-| P10 | **Rule C1:** a killed count or missing/stale data = no new trades until the owner recounts. Engine 22 only removes permission. |
-| P11 | **Confluence:** a fib level within 3.00 of a zone midline, with price within 3.00, = HIGH CONFLUENCE (flag, not calibrated). |
-| P12 | **Data and timing:** wick extremes for pivots; closed 10m bars for every touch, kill and confirm; point in time; no lookahead; contract guard. |
+| ID | Principle | Today's source (kept, not changed unless the owner decides in §9) |
+|---|---|---|
+| P1 | **Core rules, never broken:** W2 never past the W1 start. W3 never the shortest; if W3 < W1 then W5 < W3. W4 never closes into W1 (else invalid or diagonal). Zigzag B inside A; flat B may pass the A start, expanded-flat B 123.6–138.2% of A, up to 161.8%. Five waves of one degree = one wave of the next. A break = owner recounts, at the higher degree first. A diagonal only with every diagonal check (wedge, zigzag legs, contracting, 3<1, 5<3) **and** the owner. **Owner-accepted overlap:** the check shows `ACCEPTED_BY_OWNER`, and the W4 floor/kill = the C low (lower rows "count dead"). | §2, §4a, Lesson #3, #10 (overlap = recount) |
+| P2 | **Structure:** impulses subdivide into 5; every corrective leg (A, B, C) subdivides. A leg is complete only when its inner pattern is done; C's inner b stays inside the B extreme. "Leg complete" / "correction complete" proposals are blocked until A18 allows them. | §3, A18 |
+| P3 | **One Fibonacci method, all degrees, round to 0.25:** W2 = retrace of W1 (0.236 / 0.382 / 0.5 / 0.618 / 0.786); W3 = W2 low + W1 × 0.382 / 0.5 / 0.618 / 1.0 / 1.272 / 1.618 / 2.0 / 2.618; W4 = retrace of W3 (0.236 / 0.382 primary, 0.5 secondary), hard limit = W1 top; W5 = projections incl. (i)×0.618, (i) start→(iii) end ×0.618, (i)×1.0, and the shrinking-waves cap; C = B ± A × 0.618 / 1.0 / 1.272 / 1.618 / 2.0 / 2.618, shown only as a tag on the retrace level within 3.00 pts; inner c = inner b ± inner a × 1.0 / 1.272 / 1.618. Fast degrees: Submicro primary 0.236 / 0.382 / 0.5; Micro 0.382 / 0.5 / 0.618. A level is TOUCHED at the close of the first closed bar that reached it; levels passed during W2 stay green. **A wave in motion shows only its own fibs, plus one NEXT row** for the wave after it. W5 inner retrace and the diagonal inner-4 hard limit as in 8a. | §4, §4a, §3, 8a, 8d |
+| P4 | **Lifecycle:** every wave point is RUNNING → CANDIDATE → CONFIRMED (owner only) or KILLED. Nothing auto-confirms. The bear case is stated first in every read. | Lessons #2/#4, #8, §6 |
+| P5 | **Completion levels, every wave end, every degree** (owner 12/08). Definition and cases in §5.3. | Owner 12/08 |
+| P6 | **Wave-end states:** (a) **APPROACH** (today's §6b siren): the running extreme is within 3.00 pts of a target level and the minimum ratio is met (C ≥ 1.0 × A for a C; the degree's projection for an impulse end). (b) **REACTION** (owner 12/08): APPROACH plus the price left the zone with a strong reaction (§5.4 numbers). Both are CANDIDATE, never CONFIRMED. | §6b, owner 12/08 |
+| P7 | **Confirming a correction end** (approved #2/#4/#6 with fixes, 12/06): stays CANDIDATE until C ≥ 0.618 × A (ideally 1.0), C has its own a-b-c, and a 10m close beyond B. **Minimum depth:** W2 ≥ 0.382 of W1; W4 ≥ 0.236 of W3 (main 0.382). An impulse end is confirmed only when price breaks its own wave 4. | Lessons #2/#4/#6, Handbook Part 5 |
+| P8 | **Higher degree leads.** Check the next degree up before calling a new extreme B (#1). A failed retest of the prior high at a zone midline is probably B (#5). Inside W3, test a clear dip + new high as ④/⑤ (#10). Shrinking waves: 3 < 1 → small 5; a new high then a break of 4 ends the impulse (#11). Wave 1 starts at the end of the last finished correction; when a count breaks, move labels up a degree first. | Lessons #1, #5, #8, #10, #11 |
+| P9 | **Kill, confirm, alternate:** every live count at every degree has a kill line (10m close), a confirm condition and a pre-set alternate. A fired kill shows "ALTERNATE PROPOSED, needs owner confirm". | §6 |
+| P10 | **Rule C1, copied whole from §6a:** all 8 items (incl. "wave extending" kills count; retired counts never count; scale-ins = new trades; open trades keep stops; no timer; skip log + win rate with/without gate; phase 2 outside shock; contract roll hold). | §6a |
+| P11 | **Confluence:** a fib level within 3.00 pts of the **Engine 26** zone midline, with price within 3.00, = HIGH CONFLUENCE (flag, not calibrated). | §7 |
+| P12 | **Data and timing:** wick extremes for pivots; closed 10m bars for every touch, kill and confirm; a wick past a line is a flag, a close past it is the break; point in time; no lookahead; contract guard; AZ times parsed at fixed −07:00. | §5, 8d |
+| P13 | **Pending, not yet rules** (listed so nothing is lost): #7 risk-off flag (= C1 phase 2, needs its own design and cost OK); #12 degree size/time test (proposed by the Learner, owner review). | Lessons #7, #12 |
 
-**Lessons stop being instructions.** The Lessons Learned tab stays as evidence (what happened, why). Each lesson is linked to the principle it changed. A new lesson either changes a principle (owner approves the wording) or is a case study. Bots read principles, never the lesson list.
+**Lessons stop being instructions.** The Lessons Learned tab stays as evidence (what happened, why), each row linked to the principle it changed. A new lesson either changes a principle (owner approves the wording) or is a case study. Bots read principles, never the lesson list.
 
-## 4. Layer 2 — The count is data (count tree)
+## 4. Layer 2 — The count is data
 
-`owner-anchors.json` keeps its point-in-time slices (`publishFromUtc`, `supersededFromUtc`) but gets one generic shape instead of invented roles:
+`owner-anchors.json` keeps everything it has today (slices with `publishFromUtc` / `supersededFromUtc`, `id`, `source`, `sourceId`, `basis`, `sourceContract`, `loggedInSheet`, `replacesAnchor` / `supersededBy`, `supersededCounts`, `retiredRoles`, `transitionRules`). Each anchor gains **one new field, `address`**, and nothing existing is rewritten:
 
 ```json
-{ "degree": "minute", "wave": "2", "leg": "C", "end": "low",
+{ "id": "minute-w2-c-low-7209-50", "address": "minute.2.C.low",
   "price": 7209.50, "dateAz": "2026-12-07", "timeAz": "12:50",
-  "status": "CANDIDATE", "publishFromUtc": "2026-12-08T13:12:00Z" }
+  "sourceContract": "ESZ6", "recordStatus": "OWNER_APPROVED", "pointState": "CANDIDATE",
+  "publishFromUtc": "2026-12-08T13:12:00Z", "legacy": { "cardRole": "minute.w2.c.low" } }
 ```
 
-- **Generic address** `<degree>.<wave>[.<leg>].<end>`: waves `0–5` for impulses, legs `A/B/C` (and `W/X/Y`) for corrections. Examples: `minute.1.high`, `minute.2.C.low`, `submicro.1.high`, `submicro.2.low`. No more `s1` vs `w1`.
-- **Parent link:** each degree's count points to the wave of the parent degree it sits inside (Submicro 1-2-3 sits inside Minute (iii)). The engine checks nesting (P1: five waves = one wave up).
-- **Status per point:** RUNNING (extreme still moving), CANDIDATE, CONFIRMED, KILLED, RETIRED.
-- **Owner overrides only where the owner gave one:** a kill line, a confirm line or a level the owner typed wins over the computed one, and is shown as an owner value.
-- **A recount is a data edit**, done by the Recorder from the owner's words, reviewed, and appended to the Sheet. No new code, no new stage names.
-- **Migration:** a converter maps every existing role to the generic address (one table, tested), so history and Replay keep working.
+- **Address** `<degree>.<wave>[.<leg>[.<inner>]].<end>`: waves `0–5`, legs `A/B/C` (and `W/X/Y`), inner `a/b/c` or `1–5`. Examples: `minute.1.high`, `minute.2.C.low`, `submicro.1.high`, `submicro.2.low`. One vocabulary, the same degree names as V3 (Primary, Intermediate, Minor, Minute, Subminute, Micro, Submicro).
+- **Two status fields, never mixed:** `recordStatus` (OWNER_APPROVED / SUPERSEDED, with its times) is about the record; `pointState` (RUNNING / CANDIDATE / CONFIRMED / KILLED / RETIRED) is about the wave point.
+- **`sourceContract` is required.** No converter or parity work compares prices across the ESZ6→ESH7 roll (Dec 11–18) without the owner-approved adjustment; C1 item 8 holds the gate until the count is re-registered.
+- **Owner pattern flag** per correction (`ZIGZAG`, `FLAT`, `EXPANDED_FLAT`, `DIAGONAL`, …) because hard limits differ.
+- **Transition rules become generic data:** each live count carries its kill, confirm and alternate as data (today's 11 count-specific `transitionRules` convert to this form).
+- **Converter (P2):** adds `address` and copies the original record unchanged under `legacy`; superseded slices are never rewritten. Roles with no wave address (`primary/intermediate.structuralReference`, `submicro.w4.first.low`, `submicro.w5.inner1.high`, the `minute.w2.low` vs `minute.w2.c.low` pair) go on an explicit **UNMAPPED** list for owner review.
+- **A recount after P4 is a data edit,** done by the Recorder from the owner's words, reviewed, and appended to the Sheet.
 
-## 5. Layer 3 — Count Engine v2 (one generic module)
+## 5. Layer 3 — Count Engine v2
 
-One module, `services/core/logic/engine22/countEngine/`, replaces the per-count builders. Input: the count tree as of time T, closed 10m bars up to T, the active owner zone (passed in), and the touch store. Output: one object per degree, `engine22.degreeCard.v2`.
+### 5.1 Where it lives: extend V3, don't add a third structure
+Engine 22 already has **V3** (`logic/engine22/v3/`, `engine22.canonicalStructure.v3`: seven degrees with parents, anchor states, `verifyWaveCompletion`, `evaluateReversalRule`, `projectDegreeFib`, wired as a shadow through `buildEngine22V3OwnerBootstrap`) and **microV2** (canonical Micro state and event stream). v2 **extends V3** instead of adding a third canonical structure:
+- add corrective legs (A/B/C, W/X/Y) and inner waves to V3's W1–W5 model;
+- read the count tree (§4) as its input;
+- add the computations in §5.2;
+- microV2's useful pieces (W2/W3 transition fibs, midline confluence) become functions V3 calls; microV2 is frozen after P6.
 
-**What it computes for every degree, by rule (no per-count code):**
+### 5.2 What it computes for every degree, by rule
 
-| Field | Rule | Principle |
+| Field | Rule |
+|---|---|
+| `activeWave`, `direction`, `pattern` | last points of the count tree; pattern from the owner flag |
+| `fibMap` | P3, including the "own fibs + NEXT row" rule |
+| `runningExtreme` | the extreme of a RUNNING point, stepped by closed 10m bars (generalises #662) |
+| `touches` | first closed bar reaching a level; `touchedAt` = bar close, `touchBarStartUtc` kept |
+| `completionLevels` | §5.3 |
+| `waveEnd` | DEVELOPING / APPROACH / REACTION / CONFIRMED (owner) / KILLED (P6) |
+| `confirmCheck` | P7 checklist with each item PASS / NOT YET |
+| `innerLegs` | A18 output; gates any "complete" proposal |
+| `ruleChecks` | P1, each PASS / FAIL / ACCEPTED_BY_OWNER with prices, plus a **parent check** (child state is consistent with the parent wave) |
+| `killLine`, `confirmLine`, `alternate` | from the count data (owner values win); status WATCH / FIRED with the bar close |
+| `transitions` | today's A11 logic (kill fired → alternate PROPOSED_PENDING_OWNER; W3-end proposal), now reading generic data |
+| `confluence` | P11 with the Engine 26 zone passed in by the snapshot; `null` with a reason when no zone is available |
+| `bearCase` | best alternate from the scanner, with its confirm/kill prices |
+| `countGate` | OK / KILLED / UNKNOWN for the whole tree; same contract and byte-identical output as #672 |
+
+Guarantees: point in time; closed bars only; results persisted (restart never re-alerts); one schema for every degree; fail closed (missing data → UNKNOWN, never a guess).
+
+### 5.3 Completion levels (P5), defined precisely
+
+For a wave end E at degree D:
+1. **First move away** = wave 1 (or A) of the **child degree** that starts at E. Its end is known when (a) the owner marks it, or (b) a confirmed swing on closed 10m bars has pulled back at least **0.236 of that move** (default; owner may change; the Learner calibrates). Until then the levels are `PROVISIONAL` and move with the running extreme.
+2. **Levels** (mirrored for tops):
+   - **must hold** = E's extreme;
+   - **best confirmation zone** = 0.5–0.618 retrace of the first move;
+   - **deepest still OK** = 0.786;
+   - **break that crosses** = the end of the first move.
+3. **Statuses:** WATCH · HOLDING · TOUCHED · DEEP (between 0.786 and 1.0, still allowed) · BREACHED_BY_WICK (wick past must hold, close not) · BROKEN (10m close past must hold) · CROSSED (break level crossed on a 10m close). "Crossed" is never "confirmed": confirmation stays with P7 and the owner, and the owner's confirm line (for example 5 up + close > 7319.75) is shown separately.
+4. **How hard "must hold" is, by case:**
+
+| E is the end of | Next leg | Must hold is |
 |---|---|---|
-| `activeWave`, `direction`, `pattern` | from the last points in the count tree | P2 |
-| `fibMap` | correction → one retrace list + hard limit (+ C tags); impulse → extension of wave 1 from the wave 2 end; wave 5 → its own projections and cap | P3, P8 |
-| `runningExtreme` | the extreme of a RUNNING point, stepped by closed 10m bars (as #662 does today for one card) | P12 |
-| `touches` | a level is TOUCHED at the close of the first closed bar that reached it | P12 |
-| `completionLevels` | for the latest wave end at this degree: must hold / best zone / deepest OK / break that confirms, each with a status (WATCH, HOLDING, TOUCHED, BROKEN, CONFIRMED) | P5 |
-| `waveEnd` | DEVELOPING / CANDIDATE (P6 test) / CONFIRMED (owner only) / KILLED | P4, P6 |
-| `minimumDepth` | met / not met | P7 |
-| `killLine`, `confirmLine` + status | computed from the rules unless the owner set one | P9 |
-| `ruleChecks` | each core rule PASS/FAIL with the prices; any FAIL = "owner to recount" | P1 |
-| `confluence` | fib levels within 3.00 of the zone midline | P11 |
-| `bearCase` | the best alternate count and its confirm/kill prices, from the scanner | P4 |
-| `countGate` | OK / KILLED / UNKNOWN for the whole tree (the #672 contract, now fed by this module) | P10 |
+| a correction (W2, W4, or C of a larger wave) | impulse wave 1 | a **hard rule** (W2 never past the W1 start): BROKEN = count wrong |
+| an impulse (W1, W3, W5) | correction A, then B | a hard rule only for a zigzag B; in a flat B may exceed it (up to 161.8% of A), so BROKEN = **warning**, owner decides |
 
-**Guarantees:** point in time (an older T always returns the older answer); closed bars only; results persisted so a restart never re-alerts; one schema for every degree; fails closed (missing data → UNKNOWN, never a guess).
+5. **Which card owns them:** the parent degree's card (the wave that ended) publishes its completion levels; the child card shows the same object by reference, so the numbers exist once.
+6. **Test fixture (today, 12/08):** E = Minute (ii) end 7209.50; first move = Submicro 1 to 7273.25 → must hold 7209.50, best zone 7241.50–7233.75, deepest 7223.25, break 7273.25. This reproduces §8d exactly.
+7. **Nested degrees:** a BROKEN must hold at the child (Submicro 1 broken) sets the parent's waveEnd back to DEVELOPING ("C not done"), as 8d does today.
 
-**Everything reads the same object:**
-- Dashboard cards: one generic card layout renders any degree card (no layout per stage).
-- `wave-read-inputs`: carries every degree card in full; this is the bots' only source of numbers.
-- Count gate (#672) and Engine 6 check (#673): read `countGate` from it.
-- Alerts: fire on status changes in it (must hold BROKEN, break that confirms CONFIRMED, waveEnd CANDIDATE, kill fired). One alert id per change, persisted.
-- Engines 3/4 shared reader: reads the degree card; Engine 6 output stays byte-identical.
+### 5.4 Wave-end REACTION, in numbers (P6b, defaults for owner approval; Learner calibrates)
+- **Target zone reached:** the running extreme within 3.00 pts of a retrace level, a C tag or an extension rung of the degree.
+- **Zone:** the active Engine 26 / owner zone from the snapshot (owner zones stay read-only). With no zone available, REACTION is not evaluated and the card says so; APPROACH still works.
+- **Strong reaction:** a 10m close back through the zone edge, then at least one confirmed higher low (bottom) / lower high (top) at the child degree, within 12 closed 10m bars (2 hours) of the extreme.
+- A18 does **not** gate APPROACH or REACTION (they are candidates, owner 12/08: don't wait for a perfect inner a-b-c to raise the flag). A18 **does** gate any CONFIRMED proposal (P7).
+
+### 5.5 Every consumer, and how each switches (P4)
+
+| Consumer | Reads today | Switch rule |
+|---|---|---|
+| Dashboard strategy cards (FE `Engine22MarketStructureCard.jsx`) | per-stage layouts | one generic degree-card layout; unknown → neutral card |
+| Chart nodes (`buildEngine22WorkingWaveNodesV1`, `REVIEW_SOURCES`, node identity ledger, `chartNodeHistoryFeedV1`) | per-count model keys | keys from addresses; identity hashes migrated with a mapping table; **owner chart preview before LIVE** |
+| `wave-read-inputs` | `fibLevels.<degree>` | adds `degreeCards` (v2); old `fibLevels` kept until P6 |
+| Engine 3 v7 (`sourceEngine22.js` `readSubmicroCard`, `fibSiren.js`, `decision.js`, `context.js`) — LIVE since 12/03, feeds Engine 6 PAPER | Submicro card; correction vs trend by regex on `stage` | an adapter maps v2 → today's reader input; **byte-identical output on golden fixtures** (live + Replays 12/03, 12/06, 12/07, 12/08). Any difference = a permission change: own PR, Engine 3 Lead + Sentinel + owner |
+| Engine 4 v8 (`context.js`, `runEngine4V8.js`) | Submicro card, `degreeStates` | same adapter + golden fixtures |
+| Engine 6 inputs (`buildEngine6PaperPermission`: `engine22WaveStrategy`, `currentLifecycleState` → `setupEligible`) | snapshot fields | unchanged fields kept; Engine 6 permission byte-identical (golden test) |
+| Count gate #672 / Engine 6 check #673 | `countGate` | #672/#673 merge first on today's cards; v2 then feeds the same contract, byte-identical |
+| A11 transitions + `engine22ApplyTransitionDecision.js` | count-specific `transitionRules`, helpers from the Nov29 builder | generic kill/confirm/alternate data; helpers moved before any builder is frozen |
+| Alerts (`transitionAlertsV1.js`, §6b wave-end alert) | per-card ids | **existing dedupe keys carried over**; v2 alerts run in log-only shadow first, so the switch never re-sends |
+| Engine 27 (`buildWorkingSevenDegrees.js`, `readAuthorizedWorkingStructure`, `buildTraderIntelligenceV2`) | `stage`, `engine22.submicroCDownOwnerWatch.v1` | adapter; parity on fixtures |
+| Engine 28A / 26 timing shadows, `traderView` | card fields | adapter; parity on fixtures |
+| Sheet sync (`engine22SheetRowsFromAnchors.js`, `previewOwnerSheetAnchorsV1`, SHEET_SYNC.md) | `cardRole` | reads `address`, falls back to `legacy.cardRole` |
+| Scorer (`publishedFibLevelsV1`, `fibScoreLedgerV1`) | `fibLevels[].cConfirms` | v2 keeps `cConfirms` on each level; ledger history untouched |
+
+### 5.6 Replay and point in time
+`V2_FROM_UTC` = the time P4 goes live. v2 cards show only from then on. Every older time keeps rendering with today's builders, which are **frozen, never deleted**. P6 "retire" = freeze.
+
+### 5.7 Parity target (P3)
+**Must match exactly** (live count + Replays of the 12/03, 12/06, 12/07, 12/08 counts): every price and level, touches with `touchedAt`, kill/confirm lines and statuses, must-hold status incl. BREACHED_BY_WICK, the §6b waveEnd and its publish time, `countGate`, and the Engine 3/4/6 reader outputs.
+**Meant to differ** (each listed, owner signs off): generic stage names, the new completion-level object, REACTION state, the generic card layout.
 
 ## 6. Layer 4 — Bots that read, not remember
 
-**Wave bots (RTH :07, RTH :37, overnight).** One fixed prompt, about 30 lines, that never contains a count, a price or a lesson:
-1. Read WAVE_RULES.md (principles P1–P12).
+**Wave bots (RTH :07, RTH :37, overnight).** One fixed prompt (~30 lines) with no count, no price and no lesson:
+1. Read WAVE_RULES.md (P1–P13).
 2. Fetch wave-read-inputs; read every degree card.
 3. Draw and look at the chart.
-4. Write the read in the template: for each live degree, the active wave, the fib map touched/watch, the **completion levels and their status**, kill/confirm, the bear case first, and what changed. Every claim cites a field or a principle ID.
-5. Never compute a level that the engine publishes; if a field is missing, say so.
+4. Write the read: per live degree, active wave, fibs touched/watch, completion levels with status, kill/confirm, bear case first, what changed. Each claim cites a field or a principle ID.
+5. Never compute a level the engine publishes; if a field is missing, say so and lower confidence.
 
-When the owner recounts, the bots need **no edit**: the next read already uses the new count.
+When the owner recounts, the bots need no edit.
 
-**Learner.** Grades each wave-end call against the engine's published completion levels (held / broken / confirmed, and when). When the same miss repeats, it proposes a **change to a principle** with the evidence; the owner says yes or no. It never adds lines to bot prompts.
+**Learner.** Grades each wave-end call against the published completion levels and waveEnd states (held / broken / crossed, and when). When a miss repeats, it proposes a **principle change** with evidence; the owner says yes or no. It never adds lines to bot prompts.
 
-**All managers (BOT_STANDARD.md).** A one-page standard, linked from CLAUDE.md, so every engine team builds bots the same way: rules in one rulebook as principles; numbers computed in code and published; short fixed prompts; learners propose principle changes. "If you are about to hand-edit a bot prompt to add a rule or a count, stop: change the rulebook or the code."
+**All managers (BOT_STANDARD.md).** One page, linked from CLAUDE.md: rules once as principles in the engine's rulebook; numbers computed in code and published; short fixed prompts; learners propose principle changes. "If you are about to hand-edit a bot prompt to add a rule or a count, stop: change the rulebook or the code."
 
-## 7. Build plan (each phase: own PR, CI, Sentinel, owner merge)
+## 7. Build plan
 
-| Phase | What | Changes live behaviour? |
+| Phase | What | Live change? |
 |---|---|---|
-| P0 | This design: Sentinel review, owner approval | No |
-| P1 | Rulebook rewrite to principles P1–P12; counts move out of WAVE_RULES.md into the count file and the Sheet; BOT_STANDARD.md + one line in CLAUDE.md | No (docs) |
-| P2 | Count tree schema + converter from today's anchors; parity test that every current card still gets the same points | No |
-| P3 | Count Engine v2 in **shadow**: publishes `degreeCard.v2` next to today's cards; parity report against today's cards for the live count and Replays of the 12/03, 12/06, 12/07 and 12/08 counts | No (shadow) |
-| P4 | Switch consumers to v2: generic dashboard card, wave-read-inputs, count gate, alerts, Engines 3/4 reader. Engine 6 byte-identical. **Chart preview to the owner first.** | Yes — owner merge + chart preview |
-| P5 | Replace the 3 wave-bot prompts and the Learner prompt with the fixed versions | Yes — owner OK |
-| P6 | Retire the per-count builders and old roles after two weeks of clean parity | Cleanup |
+| P0 | This design: Sentinel re-review, owner approval, decision recorded in `OWNER_DECISIONS.md` | No |
+| P1 | Rulebook rewritten to P1–P13 (nothing lost; each principle cites its source); live count moves to the count file/Sheet; ENGINE22.md gets the alert settings; BOT_STANDARD.md + one line in CLAUDE.md | No (docs) |
+| **P1b** | **Bot prompts stop carrying counts and prices now:** they read the live count from `ownerAnchors` and `fibLevels` in today's wave-read-inputs, and the rules from the rulebook. No code needed. Fixes the main complaint before the engine exists. | Yes (owner OK) |
+| P2 | `address` + `recordStatus`/`pointState` on every anchor, converter with `legacy`, UNMAPPED list for the owner; parity test that today's cards get the same points | No |
+| P3 | Count Engine v2 in **shadow** (V3 extended), live degrees and patterns only (Minor, Minute, Micro, Submicro; impulse, zigzag, flat; diagonals and W-X-Y owner-flagged); parity report per §5.7 | No (shadow) |
+| P4 | Switch consumers per §5.5, one consumer group per PR; Engine 6 byte-identical; alerts from shadow to live; chart preview first; `V2_FROM_UTC` set | Yes — owner merge per PR |
+| P5 | Learner prompt to the fixed form (bots already done in P1b) | Yes (owner OK) |
+| P6 | Freeze the per-count builders and old roles after two weeks of clean parity | Cleanup |
 
-Until P4/P5 are live, the current bots and cards stay as they are, and no new one-off rules or prompt patches are added. Owner recounts in the meantime are recorded as data (count file + Sheet) the way they are today.
+**Until P4:** a new owner count still needs card updates. They are built as small builders under the existing rules (no new rule types), or the card shows UNKNOWN (fail closed) rather than stale data. No new one-off rules and no prompt patches.
 
-## 8. Decisions for the owner
+## 8. Risks
 
-1. **Approve the 12 principles** (section 3) as the complete rule set, with lessons kept as evidence only.
-2. **Completion levels (P5):** confirm best zone = 0.5–0.618, deepest = 0.786, and "break that confirms" = the extreme of the first move away. Who marks the end of that first move: the engine proposes it from confirmed swings on closed 10m bars, and an owner point always wins. OK?
-3. **Count gate and must-hold lines:** which lines stop new trades (Rule C1)? Proposal: only each degree's **kill line** stops trading; a broken **must hold** is a warning plus an alert, not a stop.
-4. **Subminute:** in the degree ladder or not?
-5. **Order:** build P1 → P6 in that order, with no new count-specific code meanwhile.
+| Risk | Control |
+|---|---|
+| Engine 6 inputs change through Engine 3 v7 (LIVE) | golden-fixture byte-identity; any diff = permission change PR |
+| Replay changes | `V2_FROM_UTC`; frozen legacy builders |
+| Repeat phone alerts at the switch | carried dedupe keys; shadow alerts first |
+| Contract roll during P2/P3 | `sourceContract` required; no cross-contract parity without the approved adjustment |
+| Size | phases are small PRs; P3 limited to live degrees/patterns |
 
-## 9. What this fixes
+## 9. Decisions for the owner
+
+1. **Approve the principles P1–P13** (§3) as the rule set, with lessons kept as evidence.
+2. **Completion levels (§5.3):** best zone 0.5–0.618, deepest 0.786, break = end of the first move away; the first move's end = owner point, or a closed-10m pullback of at least 0.236 of it. OK?
+3. **Wave-end states (P6):** keep today's siren as APPROACH and add REACTION (zone + strong reaction, §5.4 numbers) as a second state. OK, or should REACTION replace APPROACH?
+4. **Which lines stop new trades (C1):** proposal: only each degree's **kill line**. A broken must-hold is a warning + alert (it is a hard rule only after a correction end; then the owner recounts).
+5. **Subminute:** V3 already has it between Minute and Micro. Keep it in the ladder (unused until you label it), or remove it?
+6. **Order:** P0 → P1 → P1b → P2 → P6, with no new one-off rules meanwhile.
+
+## 10. What this fixes
 
 | Problem today | After v2 |
 |---|---|
 | New code for every recount | A recount is a data edit |
-| Bots carry stale counts and prices | Bots carry no counts; they read the engine |
-| A lesson helps only one wave | A lesson changes a principle that applies to every degree |
+| Bots carry stale counts and prices | Bots read the count and levels (P1b now, v2 later) |
+| A lesson helps only one wave | A lesson changes a principle for every degree |
 | Cards, bots and rulebook disagree | One published object feeds all of them |
-| Alerts are wired per card | Alerts fire from status changes on any degree |
-| Each manager builds bots differently | One bot standard for every engine |
+| Alerts wired per card | Alerts fire from status changes on any degree |
+| Three parallel "canonical" models | One: V3 extended |
+| Each manager builds bots differently | One bot standard |
