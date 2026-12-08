@@ -12,7 +12,7 @@ import {loadOwnerAnchors, FALLBACK_CARD_ANCHORS, OWNER_INVALIDATION_1208_UTC} fr
 import {buildOwnerNov29LowerDegreeResearchV1, OWNER_INVALIDATION_RESULT} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
-import {evaluateCountGateV1} from "../logic/engine22/gate/countGateV1.js";
+import {evaluateCountGateV1, applyCountGateV1, countGateEvents, COUNT_GATE_KILL_FINAL_SEC} from "../logic/engine22/gate/countGateV1.js";
 import {readSubmicroCard} from "../logic/engine3/v7/sourceEngine22.js";
 import {computeTradePermission} from "../logic/engine6TradePermission.js";
 import {computeEngine6Permission} from "../logic/engine6Permission.js";
@@ -171,4 +171,41 @@ test("Engine 6 permission byte-identical with the override", () => {
   for (const strategyId of ["intraday_scalp@10m", "minor_swing@1h"])
     assert.deepEqual(computeEngine6Permission({strategyId, market: {engine22: v, snapshot: snap(v)}, setup}),
       computeEngine6Permission({strategyId, market: {engine22: b, snapshot: snap(b)}, setup}), strategyId);
+});
+
+test("count gate (#672, merged) on the 7190 line: close < 7190 KILLED, final only 60 s after the close; revised bar = contradiction -> OK; 7190-7209.50 close and wick -> OK", () => {
+  assert.equal(COUNT_GATE_KILL_FINAL_SEC, 60);
+  const store = path.join(tmp, "gate-7190.json"), touch = path.join(tmp, "gate-7190-touch.json");
+  const run = (t, bars) => applyCountGateV1({currentWavelength: view(t, bars, {storePath: touch}), bars10m: upTo(bars, t), evaluationTimeMs: t,
+    storePath: store, nowMs: t, contractGuard: {status: "OK"}});
+  const bad = tape({[D1]: 7209.5, [B]: [7187, 7189]});
+  // 30 s after the close: KILLED (shown) on both degrees, not final, nothing stored, no alert.
+  const g1 = run(CLOSE + 30000, bad);
+  assert.deepEqual([g1.status, g1.degreesChecked.filter(d => d.state === "KILLED").map(d => [d.degree, d.firedLine, d.killFinal])],
+    ["KILLED", [["minute", 7190, false], ["submicro", 7190, false]]]);
+  assert.deepEqual(countGateEvents(g1), []);
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(store, "utf8")).kills).length, 0);
+  // Contradiction: the card says BROKEN but the gate's own closed bar (same bar, revised close 7195) is not past 7190 -> OK.
+  const cards = view(CLOSE + 30000, bad).ownerNov29LowerDegree, revised = tape({[D1]: 7209.5, [B]: [7187, 7195]});
+  assert.equal(cards.minute.mustHold.status, "BROKEN");
+  const contra = evaluateCountGateV1({cards: {...cards, submicro: null}, contractGuard: {status: "OK"}, bars10m: upTo(revised, CLOSE + 30000), evaluationTimeMs: CLOSE + 30000, stored: {kills: {}}}).gate;
+  assert.deepEqual([contra.status, deg(contra, "minute").mustHold.state], ["OK", "HOLDING"]);
+  // 90 s later the bar is revised to 7195: OK, no kill stored.
+  fs.rmSync(touch, {force: true});
+  assert.equal(run(CLOSE + 90000, revised).status, "OK");
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(store, "utf8")).kills).length, 0);
+  // Unrevised: final 60 s after the close (stored under the 7190 line), still KILLED later without the bar.
+  fs.rmSync(touch, {force: true}); fs.rmSync(store, {force: true});
+  const g2 = run(CLOSE + 60000, bad);
+  assert.deepEqual([g2.status, deg(g2, "minute").killFinal, deg(g2, "submicro").killFinal], ["KILLED", true, true]);
+  assert.deepEqual(Object.values(JSON.parse(fs.readFileSync(store, "utf8")).kills).map(k => [k.degree, k.killLine]).sort(),
+    [["minute", 7190], ["submicro", 7190]]);
+  const later = ms("2026-12-08T18:00:00Z"), calm = tape({[D1]: 7209.5}).filter(x => x.time * 1000 >= ms("2026-12-08T16:30:00Z"));
+  assert.equal(run(later, calm).status, "KILLED");
+  // Close 7195 (between the lines) and wick 7185 / close 7192: never killed, also after 60 s.
+  for (const [lo, cl] of [[7193, 7195], [7185, 7192]]) {
+    fs.rmSync(touch, {force: true}); fs.rmSync(store, {force: true});
+    const g = run(CLOSE + 120000, tape({[D1]: 7209.5, [B]: [lo, cl]}));
+    assert.deepEqual([g.status, deg(g, "minute").state, deg(g, "submicro").state], ["OK", "OK", "OK"], `${lo}/${cl}`);
+  }
 });
