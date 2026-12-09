@@ -117,9 +117,8 @@ import {
 import { buildEngine4V2Shadow } from "../logic/engine4/v2/buildEngine4V2Shadow.js";
 import { loadEngine4V2ShadowState, saveEngine4V2ShadowState } from "../logic/engine4/v2/engine4V2ShadowStore.js";
 import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6/runEngine3ShadowCycle.js";
-import { runEngine3V7Cycle, engine3V7ShadowEnabled, engine3V7ReadOrderEnabled, engine3V7R6Enabled } from "../logic/engine3/v7/runEngine3V7.js";
-import { zoneFeedEnabled, zoneFeedDir, readLatestZoneFeed, toZoneRead, finishZoneRead, readVisitMap, writeVisitMap, zoneFeedApi } from "../logic/engine18/engine18ZoneRead.js";
-import { resolveBarContractV1 } from "../logic/engine22/roll/contractRollV1.js";
+import { runEngine3V7Cycle, engine3V7ShadowEnabled, engine3V7ReadOrderEnabled } from "../logic/engine3/v7/runEngine3V7.js";
+import { zoneFeedEnabled, zoneFeedDir, readLatestZoneFeed, toZoneRead, finishZoneRead, readVisitMap, writeVisitMap } from "../logic/engine18/engine18ZoneRead.js";
 import { runEngine4V8Cycle, engine4V8Enabled } from "../logic/engine4/v8/runEngine4V8.js";
 import {
   engine3V7LiveEnabled,
@@ -9056,23 +9055,9 @@ patchedConfluence.context.reaction.paperScalpReaction =
           // from the zone-feed file read this cycle (fails closed when the feed is off, missing or stale).
           r5Enabled: engine3V7ReadOrderEnabled(process.env),
           engine18Feed: engine18ZoneFeedFile ? { asOfMs: engine18ZoneFeedFile.asOfMs, zoneRead: engine18ZoneReadDraft, negZones: engine18ZoneFeedFile.negZones ?? [] } : null,
-          // R6 (default OFF, needs R5): ENGINE3_V7_R6_ENABLED=yes. Engine 18 inZone minute read: in-process zone read first,
-          // then the zone-feed API object (what GET /api/v1/engine18/zone-feed serves) built here from the same file
-          // (no network); the bar feed contract for the contract check.
-          ...(engine3V7R6Enabled(process.env) ? (() => {
-            const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
-            let api = null;
-            try { api = engine18ZoneFeedFile ? zoneFeedApi(engine18ZoneFeedFile, { nowMs, visitMap: readVisitMap(zoneFeedDir(process.env)) }) : null; } catch { api = null; }
-            let barContract = null;
-            try { barContract = resolveBarContractV1({ evaluationTimeMs: nowMs, nowMs: Date.now() })?.contract ?? null; } catch { barContract = null; }
-            return { r6Enabled: true, engine18ZoneRead: engine18ZoneReadDraft, engine18ZoneFeedApi: api, barContract };
-          })() : {}),
         },
       });
       patchedConfluence.context.reaction.engine3V7 = engine3V7Run.output;
-      // R6 (Engine 18's request): the NEUTRAL visit object (visit id, zone, start, buffer side; never a call), outside
-      // the Engine 3 record so other engines can share the visit id without reading Engine 3's decision.
-      if (engine3V7Run.neutralVisit !== undefined) patchedConfluence.context.visit = engine3V7Run.neutralVisit;
     } catch (err) {
       console.error("[E3 V7 SHADOW ERROR]", err);
     }

@@ -782,22 +782,9 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 except 
   assert.ok(src.indexOf("AUTHORITY_MUTATION_REJECTED", obsAt) > obsAt, "observer output is dropped if it touched permission / the Engine 8 order");
   const shadow = fs.readFileSync(path.join(root, "logic", "engine6", "engine6ImmediateShadow.js"), "utf8");
   assert.ok(!/writeFileSync|fetch\(|from\s+"[^"]*(engine8|engine9|trading\/)/.test(shadow), "the shadow observer writes nothing and never imports Engine 8 / 9");
-  // R6 neutral visit (Engine 18's request): published OUTSIDE the v7 record, from the neutral object only.
-  assert.match(src, /patchedConfluence\.context\.visit = engine3V7Run\.neutralVisit;/);
+  // R6 removed Dec 8 2026 (rulebook P12): no neutral visit from Engine 3 any more; the snapshot never builds context.visit from v7.
+  assert.ok(!/engine3V7Run\.neutralVisit|ENGINE3_V7_R6_ENABLED|engine3V7R6Enabled/.test(src), "no R6 wiring left in the snapshot");
   assert.ok(!/context\.visit = [^;]*engine3V7\b/.test(src), "the neutral visit is never built from the v7 record in the snapshot");
-});
-
-test("R6 neutral visit: only the allow-listed neutral fields (no direction / grade / entry), null without an active visit", async () => {
-  const { neutralVisitOf, NEUTRAL_VISIT_KEYS } = await import("../logic/engine3/v7/runEngine3V7.js");
-  const rec = { direction: "LONG", grade: "A++", entryOk: "yes", location: { zoneId: "Z1", zone: { low: 7325.25, high: 7364.25, midline: 7344.75 } },
-    visit: { active: true, visitId: "7325.25|7364.25|2026-12-04T02:35:00.000Z", startedAt: "2026-12-04T02:35:00.000Z", bufferSide: "ABOVE", approachSide: "ABOVE" } };
-  const v = neutralVisitOf(rec);
-  assert.deepEqual(Object.keys(v).sort(), [...NEUTRAL_VISIT_KEYS].sort());
-  assert.equal(v.engine26VisitId, v.visitId, "Engine 18 / Engine 4 read engine26VisitId; same value as visitId");
-  assert.deepEqual(v, { engine26VisitId: rec.visit.visitId, visitId: rec.visit.visitId, zoneId: "Z1", zoneLow: 7325.25, zoneHigh: 7364.25, startedAt: rec.visit.startedAt, bufferSide: "ABOVE", source: "engine3.v7" });
-  assert.ok(!JSON.stringify(v).match(/LONG|SHORT|A\+\+|"yes"/));
-  assert.equal(neutralVisitOf({ ...rec, visit: { ...rec.visit, active: false } }), null);
-  assert.equal(neutralVisitOf(null), null);
 });
 
 const SHOUTY_V7 = { schema: "engine3.v7.record.v1", direction: "SHORT", grade: "A++", entryOk: "yes", heldCycles: 9,

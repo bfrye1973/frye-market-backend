@@ -33,6 +33,7 @@ import { readStructure, readLadder } from "./structure.js";
 import { waveEndUsableForGrade } from "./decision.js";
 import { episodeBars, heldBreakLong, midlineOwnerLong, sweepMidlineHoldLong, fibReclaimLong, flipBar, flipG } from "./midlineR4.js";
 import { readAcceptance, ACCEPTANCE_SUBTYPE } from "./midlineAcceptance.js";
+import { midlineHolder, holderText, NEGOTIATION_REASON } from "./chopNegotiation.js";
 
 const round = (x) => (Number.isFinite(x) ? Math.round(x * 1e6) / 1e6 : null);
 const SIDE = { LONG: "BUYERS", SHORT: "SELLERS" };
@@ -273,6 +274,7 @@ const r4tol = (config) => config.r4.fibBandFloorTolPts;
 export function buildEvidence({
   g = null, visit = null, zone = null, bars1m = [], bars5m = [], bars10m = [], price = null, now = null,
   engine22 = null, frozen = null, fibSiren = null, config = ENGINE3_V7_CONFIG, acceptanceEnabled = false, stableGoEnabled = false,
+  chopNegotiationEnabled = false,
 } = {}) {
   const cfg = config.evidence, zc = config.zoneState;
   const empty = { candidates: { LONG: [], SHORT: [] }, ledger: [], arrival: { speed: "UNKNOWN" }, chop: { chop: false }, rule19: { LONG: null, SHORT: null }, blocks: {}, latestBarCloseMs: null,
@@ -341,6 +343,7 @@ export function buildEvidence({
   const hbAll = { LONG: usable(hbL), SHORT: usable(hbS) };
   const heldBreak = { LONG: r4.midline10mBreakHeldEnabled && hbAll.LONG && !hbAll.LONG.inChop ? hbAll.LONG : null,
     SHORT: r4.midline10mBreakHeldEnabled && hbAll.SHORT && !hbAll.SHORT.inChop ? hbAll.SHORT : null };
+  const negOn = chopNegotiationEnabled === true; // chop negotiation (P12); the held-break rules above are unchanged (P3)
   // Rule 3 reset point: the latest STANDING held break only (Sentinel #549 minor).
   const latestBreakConfirmMs = Math.max(-Infinity, ...[heldBreak.LONG, heldBreak.SHORT].filter((x) => x?.standing).map((x) => x.confirmCloseMs));
   const owner = !r4.midlineOwnerBeatsEdge ? { LONG: null, SHORT: null } : {
@@ -387,6 +390,10 @@ export function buildEvidence({
   const accCallBlockedOutsideZone = accDir !== null && accSideOk && !accZoneOk;
   const accSuppressDir = accOwner && !bias ? (accDir === "LONG" ? "SHORT" : "LONG") : null;
   const accKeep = accSuppressDir ? { pathB: frozenNext.pathB[accSuppressDir] ?? null, seen: frozenNext.pathBSeenMs[accSuppressDir] } : null;
+  // Chop negotiation (switch ON only): which side holds the midline on completed 10m closes. That side's candidates are
+  // never blocked by chop (rule 10 1m / huge two-way bar, 5m midline chop, contested, heavy overlap, swing-chop lockout).
+  const holder = negOn ? midlineHolder({ bias, acceptance: acc, accOwner, heldBreak, config }) : null;
+  const free = (d) => negOn && holder.direction === d;
   // Latched per visit while the latest close stays beyond the midline (inside the zone).
   const lastC = v1.at(-1)?.close;
   const beyond = { LONG: lastC > g.midline && lastC <= g.high, SHORT: lastC < g.midline && lastC >= g.low };
@@ -416,6 +423,7 @@ export function buildEvidence({
     const fb = (xs) => (L ? xs : xs.map(flipBar));
     const approach = L ? visit.approachSide : flipSide(visit.approachSide);
     const bl = blocks[dir];
+    const fr = free(dir); // chop negotiation ON + this side holds the midline: chop never blocks it (OFF: always false)
     if (bl.forbiddenByMidlineBias) continue; // R2: the side that has not defended the midline gets nothing
     // Acceptance (switch ON): the owner's side gets the MIDLINE_ACCEPTANCE call while price is on its side of the
     // midline (hold band counts). Never blocked by arrival / chop / contested (a 10m read; entry checks still apply).
@@ -445,7 +453,7 @@ export function buildEvidence({
     // R4 rule 7 (§4): edge sweep closing back inside, then the first midline pullback that holds from this side, then
     // the 2nd candle. Reads the zone episode (late visit start safe). Not blocked by arrival / contested; midline chop
     // (after the rule 3 reset) blocks it like the other midline paths.
-    if (r4.sweepMidlineHoldEnabled && !midlineChop) {
+    if (r4.sweepMidlineHoldEnabled && (fr || !midlineChop)) {
       const sm = sweepMidlineHoldLong({ e5: fb(ep.e5), e10: fb(ep.e10), g: gv, now, config });
       if (sm && !targetHit(sm.latestCloseMs) && Number.isFinite(price) && (L ? price >= g.midline - hold : price <= g.midline + hold)) candidates[dir].push(finalize(dir, sm, { firstTarget: L ? g.high : g.low }));
     }
@@ -459,7 +467,7 @@ export function buildEvidence({
       if (fr) candidates[dir].push(finalize(dir, edge ? fr : { ...fr, level: line === g.midline ? "MIDLINE" : "BAND" },
         { fibBand: { low: sr.low, high: sr.high }, ...(line !== null ? { reclaimLine: line } : {}) }));
     }
-    const abBlocked = bl.chop || bl.twoSided || (bl.fastArrival && !bl.controlDeveloped);
+    const abBlocked = (!fr && (bl.chop || bl.twoSided)) || (bl.fastArrival && !bl.controlDeveloped);
     // Repeated-defense lookup for this side (from zone memory, rule 8).
     const defenseAt = (level, sinceMs = null) => {
       let best = null;
@@ -477,7 +485,8 @@ export function buildEvidence({
     const boxOf = bo[dir] ? { boxHigh: bo[dir].boxHigh, boxLow: bo[dir].boxLow } : null;
     // Swing chop (Sentinel #519): no Path A / B while the OTHER side had Path A / B in the window.
     const oppSeen = frozenNext.pathBSeenMs[L ? "SHORT" : "LONG"];
-    const oppLock = Number.isFinite(oppSeen) && now - oppSeen <= cfg.momentumOppositeLockoutMs;
+    const oppLock = !fr && Number.isFinite(oppSeen) && now - oppSeen <= cfg.momentumOppositeLockoutMs;
+    const twoSidedHere = !fr && bl.twoSided;
     // A qualified Path B stays evidence (same fact ids, never re-counted) while it holds: price beyond the
     // midline inside the zone, no completed 1m close back through its anchor (or back into its breakout box).
     // Chop blocks FRESH qualification only; a two-sided midline, the other-side lock, a rejected push or an
@@ -485,7 +494,7 @@ export function buildEvidence({
     const kept = frozenNext.pathB[dir];
     const holds = (c) => beyond[dir] && !v1.some((x) => x.closeTimeMs > c.latestEvidenceCloseMs &&
       (L ? x.close < c.anchor || (c.breakoutBox && x.close <= c.breakoutBox.boxHigh) : x.close > c.anchor || (c.breakoutBox && x.close >= c.breakoutBox.boxLow)));
-    const keptOk = kept && !oppLock && !bl.twoSided && !(bl.fastArrival && !bl.controlDeveloped) && holds(kept);
+    const keptOk = kept && !oppLock && !twoSidedHere && !(bl.fastArrival && !bl.controlDeveloped) && holds(kept);
     if (!abBlocked && !oppLock) {
       const a = pathA(fb(v5), atr5, gv, cfg, config);
       if (a) { candidates[dir].push(finalize(dir, a, { breakoutBox: boxOf })); frozenNext.pathBSeenMs[dir] = Math.max(frozenNext.pathBSeenMs[dir] ?? 0, ...a.facts.map((f) => f.barCloseMs)); }
@@ -501,16 +510,16 @@ export function buildEvidence({
       candidates[dir].push(fin); frozenNext.pathB[dir] = fin;
       frozenNext.pathBSeenMs[dir] = Math.max(frozenNext.pathBSeenMs[dir] ?? 0, ...b.facts.map((f) => f.barCloseMs));
     } else if (keptOk) candidates[dir].push({ ...kept, keptFromEarlierCycle: true });
-    else if (!kept || !holds(kept) || oppLock || bl.twoSided) frozenNext.pathB[dir] = null;
+    else if (!kept || !holds(kept) || oppLock || twoSidedHere) frozenNext.pathB[dir] = null;
     if (L || config.decision.shortMidlineMirror) {
       for (const tf of cfg.midlineHoldTimeframes) {
-        if (midline.contested || midlineChop) break;
+        if (!fr && (midline.contested || midlineChop)) break;
         const m = midlineHold(fb(tfBars[tf] ?? []), fb(v5), gv, approach, (since) => defenseAt("MIDLINE", since), tf, cfg, zc.touchTolPts);
         if (m) { candidates[dir].push(finalize(dir, m)); break; } // first timeframe in priority order wins
       }
     }
     for (const level of ["MIDLINE", "TOP", "BOTTOM"]) {
-      if (level === "MIDLINE" && (midline.contested || midlineChop)) continue;
+      if (level === "MIDLINE" && !fr && (midline.contested || midlineChop)) continue;
       const d = defenseAt(level);
       if (!d) continue;
       const lp = level === "MIDLINE" ? g.midline : level === "TOP" ? g.high : g.low;
@@ -520,7 +529,7 @@ export function buildEvidence({
     }
     // R2 midline bias call: the bias side's latest completed setup-timeframe rejection / hold at the midline in
     // this visit, price still on that side (or at it) = the call (path C, never blocked by the arrival or chop).
-    if (biasDir === dir && !midlineChop) {
+    if (biasDir === dir && (fr || !midlineChop)) {
       const t = (zone?.tests ?? []).filter((x) => x.tf === zc.midlineBiasTimeframe && x.level === "MIDLINE" && x.defended && x.winner === bias.side &&
         x.fromSide === (bias.side === "SELLERS" ? "BELOW" : "ABOVE") && x.barStartMs >= visit.startedAtMs && x.barCloseMs <= now).at(-1);
       // Sentinel #534 (1): the bias call needs price on the defenders' side of the midline (AT counts).
@@ -536,7 +545,7 @@ export function buildEvidence({
     // and must end a CORRECTIVE wave (B, C, 2, 4). The next direction must be published (never guessed from the
     // side of the midline the wave end is on).
     const we = engine22?.available ? engine22.waveEnd : null;
-    if (we && Number.isFinite(we.price) && waveEndUsableForGrade(we, now, config) && !midlineChop && !midline.contested) {
+    if (we && Number.isFinite(we.price) && waveEndUsableForGrade(we, now, config) && (fr || (!midlineChop && !midline.contested))) {
       const nd = engine22.expectedNextDirection === "DOWN" ? "SHORT" : engine22.expectedNextDirection === "UP" ? "LONG" : null;
       if (nd === dir && Math.abs(we.price - g.midline) <= cfg.waveEndNearMidlinePctOfWidth * g.width) {
         const hb = zc.midlineHoldBandPts;
@@ -562,7 +571,7 @@ export function buildEvidence({
         rule19[dir] = { direction: dir, cancels: L ? "SHORT" : "LONG", ...r, extreme: round(L ? r.extreme : -r.extreme) };
       }
     }
-    if (rule19[dir]?.holdConfirmedCloseMs && !midline.contested && !midlineChop) {
+    if (rule19[dir]?.holdConfirmedCloseMs && (fr || (!midline.contested && !midlineChop))) {
       candidates[dir].push(finalize(dir, { path: "C", subtype: "FAST_REVERSAL", tf: rule19[dir].tf, level: "MIDLINE", anchor: L ? rule19[dir].extreme : -rule19[dir].extreme,
         facts: [{ family: "REVERSAL_19", tf: rule19[dir].tf, barCloseMs: rule19[dir].rejectionCloseMs }, { family: "REVERSAL_19_HOLD", tf: rule19[dir].tf, barCloseMs: rule19[dir].holdConfirmedCloseMs }] }, { fastFlip: true }));
     }
@@ -601,6 +610,22 @@ export function buildEvidence({
     wouldSuppress: accSuppressDir ? { direction: accSuppressDir, candidates: wouldSuppress, rule19: Boolean(rule19Suppressed) } : null,
     liveEffect: acceptanceEnabled };
   if (acceptanceEnabled) midline.acceptance = { ...accView, ownerDirection: accDir, suppressedDirection: accSuppressDir, suppressed: wouldSuppress };
+  // Chop negotiation (switch ON only). Neither side holding (50/50) + chop AT the midline (5m crosses or contested) = no new
+  // call from either side: the candidates are withheld (published) and Decision says NEUTRAL with the negotiation reason.
+  if (negOn) {
+    const chopNow = { oneMinute: chop.chop === true, midline5m: midlineChop, contested: midline.contested === true, overlap5m: overlapGate === true };
+    const chopSeen = Object.values(chopNow).some(Boolean);
+    const fiftyFifty = !holder.direction;
+    const atMidline = midlineChop || midline.contested === true;
+    let withheld = [];
+    if (fiftyFifty && atMidline) {
+      withheld = ["LONG", "SHORT"].flatMap((d) => candidates[d].map((c) => ({ direction: d, subtype: c.subtype, path: c.path, level: c.level, tf: c.tf, latestEvidenceCloseMs: c.latestEvidenceCloseMs })));
+      candidates.LONG = []; candidates.SHORT = [];
+    }
+    midline.negotiation = { enabled: true, holder: holder.direction, source: holder.source, closesInRow: holder.closesInRow, runSide: holder.side,
+      text: holderText(holder), chop: chopNow, chopSeen, fiftyFifty, negotiating: fiftyFifty && atMidline,
+      ...(fiftyFifty && atMidline ? { reason: NEGOTIATION_REASON } : {}), withheld };
+  }
 
   const ledger = new Map();
   for (const dir of ["LONG", "SHORT"]) for (const c of candidates[dir]) for (const f of c.facts) {
