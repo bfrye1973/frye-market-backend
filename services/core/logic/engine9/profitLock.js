@@ -1,10 +1,12 @@
-// Engine 9 management rule: 50% profit lock on contracts 2/3.
-// Owner decision (Nov 28, 2026): after contract 1 (BLOCK_1) exits, the stop
-// on the remaining contracts locks 50% of the best open profit reached since
-// entry, never worse than breakeven. Backstop until the Engine 25/29
-// reversal-exit engine is proven. A bar's extreme only moves the stop from the
-// NEXT bar on (no same-bar lookahead).
-export const PROFIT_LOCK_FRACTION = 0.5;
+// Engine 9 management rule after P1 (contracts 2/3).
+// Owner decision (Dec 9, 2026; replaces the Nov 28 "lock 50% right away"):
+//   after contract 1 exits at P1, the stop on the remaining contracts stays at
+//   BREAKEVEN until price has gone HALFWAY from P1 to P2; from then on it locks 30%
+//   of the best open profit reached since entry, never worse than breakeven.
+// Replay of the 4 paper trades that reached P1 (Nov 30-Dec 7): +$1,060 vs the old rule.
+// A bar's extreme only moves the stop from the NEXT bar on (no same-bar lookahead).
+export const PROFIT_LOCK_FRACTION = 0.3;
+export const PROFIT_LOCK_START_FRACTION_P1_TO_P2 = 0.5;
 const ES_TICK = 0.25;
 
 export function favorablePoints({ direction, entryPrice, bar }) {
@@ -13,9 +15,20 @@ export function favorablePoints({ direction, entryPrice, bar }) {
     : bar.high - entryPrice;
 }
 
-export function profitLockStop({ direction, entryPrice, bestFavorablePoints }) {
-  const lock = Math.max(0, (bestFavorablePoints || 0) * PROFIT_LOCK_FRACTION);
-  // Round toward entry so the lock is never larger than 50%.
+// Points from entry where trailing starts: P1 distance + half of P1->P2 (null if unknown).
+export function profitLockStartPoints({ entryPrice, target1Price, target2Price }) {
+  const e = Number(entryPrice), t1 = Number(target1Price), t2 = Number(target2Price);
+  if (target1Price == null || target2Price == null || !Number.isFinite(e) || !Number.isFinite(t1) || !Number.isFinite(t2)) return null;
+  return Math.abs(t1 - e) + Math.abs(t2 - t1) * PROFIT_LOCK_START_FRACTION_P1_TO_P2;
+}
+
+export function profitLockStop({ direction, entryPrice, bestFavorablePoints, target1Price = null, target2Price = null }) {
+  const best = Number(bestFavorablePoints) || 0;
+  const start = profitLockStartPoints({ entryPrice, target1Price, target2Price });
+  // Before halfway P1->P2: breakeven. (Targets unknown: trail from the start.)
+  if (start !== null && best < start) return Number(Number(entryPrice).toFixed(2));
+  const lock = Math.max(0, best * PROFIT_LOCK_FRACTION);
+  // Round toward entry so the lock is never larger than 30%.
   if (direction === "SHORT") {
     return Number((Math.ceil((entryPrice - lock) / ES_TICK - 1e-9) * ES_TICK).toFixed(2));
   }
