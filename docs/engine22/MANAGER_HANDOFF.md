@@ -187,6 +187,41 @@ Statuses: WATCH / HOLDING / TOUCHED / DEEP / BREACHED_BY_WICK / BROKEN / CROSSED
 
 ---
 
+## 4b. TRAINING GOAL — the bot knows when a wave is near its end or finished, and asks to roll the fibs (owner 12/09 09:31, "start today")
+
+**What I had trouble with (be honest with yourself about this):**
+- The bots could read levels, but they **could not tell when a wave was nearly done or done**. They waited for perfect proof ("inner a-b-c not complete") while Brian could see the end. Missed calls:
+  - Minute (ii) C at 7209.50 on 12/07;
+  - Subminute C at 7212.75 on 12/08 09:00;
+  - wave (3) hitting its extension at 7295.75 on 12/09.
+- Each time, the cards kept showing the **old wave's fibs** until Brian told us and we hand-edited them. The bots never said "this wave looks finished; should I switch to the next wave's fibs?"
+- My fixes kept being **one wave at a time**: a rule for "this C", or a scope for "Minute (ii) C". Brian rejected that: "quit saying this C level, it's for every level." The skill has to be **general**, at every degree, for every wave type.
+- Root cause: the count is hand-fed. Nothing in the system rolls the count forward on its own (§4.2).
+
+**What Brian wants the bot to learn (general, every degree):**
+1. **Near the end (APPROACH, P6a):** the running extreme is within 3.00 points of the wave's target rung, and the minimum ratio is met:
+   - W3 ≥ 1.0 × W1 at an extension rung;
+   - C ≥ 1.0 × A at a C target;
+   - W2/W4 at their retrace zone;
+   - W5 inside its cap.
+2. **Finished candidate (REACTION, P6b + lesson #14):** APPROACH plus a strong reaction: a 10m close back through the level or zone, then a higher low or lower high at the child degree, within about 2 hours.
+3. **Then ask to roll the fibs.** "Submicro/Subminute (3) end CANDIDATE 7295.75 at the 1.0 rung. Switch the card to wave (4) fibs 7276.00 / 7263.75 / 7254.00, limit 7272.25? Must hold 7295.75 for the end." **Brian answers yes or no.** Nothing auto-confirms.
+4. **Learn from the answer.** Every proposal and Brian's answer is recorded. The Learner grades them daily (right, early, late, wrong) and tunes the defaults: the 3.00-point band, the reaction window, which rungs end waves on ES at each degree.
+
+**Plan, starting today (no band-aids):**
+- **Today:**
+  - Add a **Wave-End Proposals** tab to the Master Sheet: time, degree, wave, price, rung, APPROACH/REACTION, proposed next map, owner answer, outcome.
+  - Add one **general** step to the fixed bot prompt, written once and naming no wave: *"For every live degree, compare the running extreme to the published target rungs and P6 rules; if APPROACH or REACTION, write a proposal row and ask the owner whether to roll to the next wave's map (the engine's NEXT row)."*
+  - Bots use only published numbers, and say "missing" if a number isn't published.
+- **This week:** the Learner grades the proposal rows daily and reports a hit rate per degree and per wave type. When a miss repeats, it proposes a **principle** change (not a prompt line). Brian says yes or no.
+- **Build:**
+  - #708 (merged) turns a proposal into a phone buzz.
+  - Count Engine v2 (P2 → P3 → P4) computes APPROACH/REACTION and the next map in code at every degree. Then a "yes" from Brian rolls the card by itself, with no hand edit.
+  - This is the end state Brian asked for: "the bot changes the Submicro fibs on its own".
+- **Measure:** Brian will judge this on whether the bot calls wave ends **before he has to tell us**. Report that number weekly.
+
+---
+
 ## 5. Team and tools
 
 **Agents** (spawn with the Agent tool; each uses its own git worktree, never `/home/claude/frye-market-backend`):
