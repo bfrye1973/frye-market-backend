@@ -873,3 +873,8 @@ Newest at the bottom. One short entry per work session.
 - Sentinel #708 CHANGES NEEDED fixed on the same branch: replaced cards publish `live: false` and never alert; one message per bar (all degrees, most serious first); gate-phoned lines read from the gate record; only completed 10m bars / owner count as closed; queue high-first, newer bar replaces, drops logged, high never dropped for age; corrupt state = one alert + reseed; >3 bars missed = reseed + "alerts resumed"; "kill line"; no nulls in waveEnd; no positional ids. Repro (low 7185 close 7188 at 23:00Z) = gate alert + one status message.
 - Navigator 12/08 (owner wants the siren to buzz): any move INTO a wave-end CANDIDATE is high priority; only CANDIDATE -> DEVELOPING is normal.
 - Sentinel re-review (5fd305e) fixed: published waveEnd keeps main's 7 keys exactly (main vs branch fibLevels checked on real cards at 7 times: main is a subset, 0 diffs); stray test-output files removed; changes unsent > 3 bars (Pushover off) expire into one normal line; id / time / docs minors.
+
+## 2026-12-09 — Gear Coach: first intraday-gear test (research only, owner OK 09:58 AZ)
+- Branch `engine28-gear-coach-intraday-test-20261209`, scripts `scripts/research/engine28GearCoach/`, report `docs/engine28/gear/INTRADAY_GEAR_TEST_2026-12-09.md`. Master gear and meter unchanged (light formulas copied; a test guards the copy).
+- Result: best blend G2 (10m 50 / 30m 50, master bands). Entries against the gear win more (reversal strategy); exiting on a gear turn cost points on all 10 real trades; ~50% of intraday shifts reverse within 30 min.
+- Next: smoothing test (2-bar hold / band buffer), re-test at 30+ real trades. Waits on: Sentinel review; owner decides if a display-only gauge is wanted.
