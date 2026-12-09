@@ -89,7 +89,7 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | `ENGINE3_V7_PREOPEN_BRIEF_ENABLED` | carry the close's visit across the daily halt / weekend (P2); a GO never crosses a halt (P14 e) | **yes (Dec 8, owner: "make all your changes today go live")** | #647 |
 | `ENGINE3_V7_WAVE_END_STATE_ENABLED` | read Engine 22 wave-end CANDIDATE / CONFIRMED / KILLED (P7; KILLED also ends a GO, P14 b) | **yes (Dec 8, owner)** | #647 |
 | follows `ENGINE26_MIDLINE_ZONES` | reading area ±30 watch-only, entries per P9 (P10) | **off on purpose** (owner Dec 8: mixed replay); not merged; Engine 26 switch off | #677 (draft) |
-| `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` | P12 chop = negotiation: the side holding the midline on 10m closes is never blocked by chop (grade one step at most); 50/50 = NEUTRAL "negotiation" | off (this PR; owner OK to switch) | this PR |
+| `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` | P12 chop = negotiation: the side holding the midline on 10m closes is never blocked by chop (grade one step at most); 50/50 = NEUTRAL "negotiation" | off (owner OK to switch) | #706 |
 | ~~`ENGINE3_V7_R6_ENABLED`~~ | **removed Dec 8: superseded by P12 / P3** (was Engine 18 inZone read + chop modes A/B/C; never on live) | — | #590 |
 | `ENGINE3_V7_STABLE_GO_ENABLED` | P14 stable GO (`go` record, order-side fields; acceptance follows P9; `go.maxMinutes` 60) | **yes (Dec 8 16:59, owner)** | #696 |
 | (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 20% of zone width, min 2 pts (owner Dec 8) | **20%** (deployed Dec 8 10:16; was 15%) | #691 |
