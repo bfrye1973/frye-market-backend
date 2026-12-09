@@ -103,7 +103,7 @@ test("entry alert: direction, price, contracts, stop, targets, Arizona time", as
   assert.equal(fmtAz("2026-07-01T15:00:00.000Z"), "Wed, Jul 1, 8:00 AM AZ"); // Arizona has no DST
 });
 
-test("P1 target exit: reason, points, MES $, still open with 50% lock stop", async () => {
+test("P1 target exit: reason, points, MES $, still open with breakeven stop until halfway to P2", async () => {
   const ledgerPath = tmpLedger();
   const trade = baseTrade();
   trade.events.push(exitEvent({ ts: "2026-11-30T15:20:00.000Z", price: 6980, remainingQty: 2, blockId: "BLOCK_1" }));
@@ -114,7 +114,7 @@ test("P1 target exit: reason, points, MES $, still open with 50% lock stop", asy
   assert.equal(exit.title, "PAPER EXIT P1 SHORT: +20.00 pts (+$100.00 MES)");
   assert.match(exit.message, /P1 @ 6980\.00 - target hit: \+20\.00 pts\/contract, \+\$100\.00 MES/);
   // 50% of 20 pts = 10 -> stop 6990.00 for a SHORT from 7000
-  assert.match(exit.message, /Still open: P2, P3 \(2 contracts\), stop at least 6990\.00 \(50% lock, only tightens; never worse than breakeven 7000\.00\)/);
+  assert.match(exit.message, /Still open: P2, P3 \(2 contracts\), stop at least breakeven 7000\.00 \(breakeven until halfway to P2, then 30% lock\)/);
   assert.match(exit.message, /Processed: Mon, Nov 30, 8:20 AM AZ/);
 });
 
@@ -128,7 +128,7 @@ test("P2 target then P3 profit-lock stop: final alert has trade total", async ()
   await run([trade], { ledgerPath, send });
   assert.equal(calls.length, 4);
   assert.match(calls[2].message, /P2 @ 6970\.00 - target hit: \+30\.00 pts\/contract, \+\$150\.00 MES/);
-  assert.match(calls[2].message, /Still open: P3 \(1 contract\), stop at least 6985\.00 \(50% lock, only tightens/);
+  assert.match(calls[2].message, /Still open: P3 \(1 contract\), stop at least 6991\.00 \(30% lock, only tightens/);
   assert.equal(calls[3].title, "PAPER EXIT P3 SHORT: +15.00 pts (+$75.00 MES)");
   assert.match(calls[3].message, /P3 @ 6985\.00 - 50% profit lock stop/);
   // 20 + 30 + 15 = 65 pts -> $325 MES
@@ -166,7 +166,7 @@ test("contracts exiting together in one bar (ts ms apart) get ONE combined alert
   assert.match(exit.message, /P1 @ 7020\.00 - target hit: \+20\.00 pts\/contract, \+\$100\.00 MES/);
   assert.match(exit.message, /P2 @ 7030\.00 - target hit: \+30\.00 pts\/contract, \+\$150\.00 MES/);
   // LONG lock: entry + 50% of best 30 = 7015.00
-  assert.match(exit.message, /Still open: P3 \(1 contract\), stop at least 7015\.00/);
+  assert.match(exit.message, /Still open: P3 \(1 contract\), stop at least 7009\.00/);
   assert.match(exit.message, /Processed: Mon, Nov 30, 8:20 AM AZ/);
 });
 

@@ -38,3 +38,6 @@ Dated record of decisions by the owner (Brian). Never delete an entry; if a deci
 
 ## 2026-12-09 — Halfway rule: stop to entry zone midline (owner)
 - Once price reaches halfway from entry to P1, the stop on all contracts moves to the entry zone midline (planned entry), not breakeven. Fill beyond the midline -> breakeven. Never looser than the official stop. After P1 unchanged (owner to confirm). Applied to the open Dec 9 LONG (7227 -> 7206).
+
+## 2026-12-09 — After-P1 trailing stop (owner, LOCKED)
+- After P1: stop on remaining contracts stays at breakeven until price reaches halfway from P1 to P2; then it locks 30% of the best open profit, only tightening, never worse than breakeven. Replaces the Nov 28 50% lock. Replay (Nov 30, Dec 2, Dec 3, Dec 7): $3,982 vs $2,921 for 3 MES.

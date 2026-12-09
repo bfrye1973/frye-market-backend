@@ -982,6 +982,8 @@ async function manageTrade({
   const officialStop = num(plan?.officialStopPrice);
   const target1Price =
     blocks.find((block) => block.blockId === "BLOCK_1")?.targetPrice ?? null;
+  const target2Price =
+    blocks.find((block) => block.blockId === "BLOCK_2")?.targetPrice ?? null;
   // Once armed, breakeven is durable (survives the 1m bar window) and alerted once.
   // It applies only to bars AFTER the arming bar: replaying older bars never backdates it.
   let armedAfterMs = halfwayBreakevenArmedAfterMs(identity.tradeId);
@@ -1021,6 +1023,8 @@ async function manageTrade({
       direction,
       entryPrice,
       bestFavorablePoints: bestFavorable,
+      target1Price,
+      target2Price,
     });
   } else if (officialStop !== null) {
     // Pre-loop stop is checked against the first new bar; it includes every bar before it.
@@ -1052,6 +1056,8 @@ async function manageTrade({
           direction,
           entryPrice,
           bestFavorablePoints: bestFavorable,
+          target1Price,
+          target2Price,
         });
       } else if (officialStop !== null) {
         effectiveStop = await stopBeforeTarget1(bar.timeMs, previousBar.timeMs);
@@ -1477,6 +1483,8 @@ async function manageTrade({
         ? profitLockStop({
             direction,
             entryPrice,
+            target1Price,
+            target2Price,
             bestFavorablePoints: Math.max(
               bestFavorable,
               favorablePoints({ direction, entryPrice, bar: previousBar })
