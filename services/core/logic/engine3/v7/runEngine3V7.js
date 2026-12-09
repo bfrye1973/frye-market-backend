@@ -22,7 +22,7 @@ import { checkEntry, normalizeRoomCheckMode, ROOM_CHECK_MODES } from "./entryChe
 import { buildFibSiren } from "./fibSiren.js";
 import { readOrderEnabled, r6Enabled, readEngine22Step, readEngine18Step, readEngine4Step, buildContextRecord, midlineDefenseRead, readPreOpenSources, readWaveEndStep } from "./context.js";
 import { waveEndStateEnabled, engine3V7WaveEndStateEnabled, applyToEngine22, applyToCard, waveEndText, WAVE_END_STATE_SHADOW_SCHEMA } from "./waveEndState.js";
-import { preOpenEnabled, engine3V7PreOpenBriefEnabled, advance as preOpenAdvance, decideCarry, finishCarry, carriedGuard, captureOf, inHalt, lookedAtLine,
+import { preOpenEnabled, engine3V7PreOpenBriefEnabled, advance as preOpenAdvance, decideCarry, finishCarry, carriedGuard, captureOf, inHalt, lastHaltStartMs, lookedAtLine,
   PRE_OPEN_SHADOW_SCHEMA } from "./preOpenBrief.js";
 import { buildConfluence, confluenceSiren } from "./confluence.js";
 import { acceptanceOn, engine3V7AcceptanceEnabled } from "./midlineAcceptance.js";
@@ -339,13 +339,25 @@ function core(args) {
   // the switch removes, is treated as not blocking so the shadow shows what ON would start).
   const callRec = isCall ? { candidateId: d.callCandidateId ?? null, evidenceBarCloseAt: Number.isFinite(d.callEvidenceCloseMs) ? new Date(d.callEvidenceCloseMs).toISOString() : null,
     evidenceTf: d.callEvidenceTf ?? null, publishedAt: Number.isFinite(d.establishedAtMs) ? new Date(d.establishedAtMs).toISOString() : null } : null;
-  const goStartOk = isCall && (entry.entryOk || (!goOn && entry.blockers.length > 0 && entry.blockers.every((b) => b.code === "ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE")));
+  // Pre-open brief ON (#647): a GO never crosses the daily / weekend halt (P14 end SESSION_HALT) and none starts inside a
+  // halt; at the reopen a carried call starts a NEW GO only after it passed every re-check (decideCarry + finishCarry) and
+  // this cycle's entry checks, with a fresh go.maxMinutes clock. OFF: no session boundary (exactly as #696).
+  let haltNow = false, sessionBoundaryMs = null;
+  if (preOn) { try { sessionBoundaryMs = lastHaltStartMs(now, config); haltNow = inHalt(now, config); } catch { sessionBoundaryMs = null; haltNow = false; } }
+  const goStartOk = !haltNow && isCall && (entry.entryOk || (!goOn && entry.blockers.length > 0 && entry.blockers.every((b) => b.code === "ACCEPTANCE_NEEDS_PRICE_INSIDE_ZONE")));
   const killWhen = fibSiren.kill?.when ?? (card?.expectation?.reason === "INVALIDATION_BROKEN_10M_CLOSE" ? card?.invalidation?.when ?? null : null);
+  // P14 (b) with the wave-end state ON (#647): the same Engine 22 read P7 uses. A wave end KILLED by Engine 22, or its kill
+  // broken by a completed 10m close (waveEndSupport dropAll), invalidates the count for the GO too, with the wave-end kill's
+  // side (CLOSE_BELOW ends a LONG, CLOSE_ABOVE a SHORT). The card's own kill (fibSiren / expectation) is read exactly as #696.
+  const weKill = weOn && weSupport?.dropAll === true;
+  const goKilled = killed ? { killed, when: killWhen, reason: fibSiren.reason }
+    : weKill ? { killed: true, when: weSupport.kill?.when ?? null, reason: weSupport.reason } : { killed, when: killWhen, reason: fibSiren.reason };
   const goRun = stepGo({ prior: goOn ? prior?.go : prior?.goShadow, now, price, call: { direction: d.direction, grade, heldCycles: d.heldCycles, call: callRec },
     startOk: goStartOk, startBlockers: entry.blockers.map((b) => b.code), g, bufferSide: v.view.bufferSide ?? location.approachSide ?? null, visitId: v.view.visitId,
-    candidateId: location.candidateId ?? null, bars10m, killed: { killed, when: killWhen, reason: fibSiren.reason }, openTradeDirection,
-    maxMinutes: args.goMaxMinutes, config });
+    candidateId: location.candidateId ?? null, bars10m, killed: goKilled, openTradeDirection,
+    maxMinutes: args.goMaxMinutes, sessionBoundaryMs, config });
 
+  const preCodes = [...(pre?.codes ?? []), ...(carryNow?.status && carryNow.final !== false ? [`PRE_OPEN_${carryNow.status}`] : [])];
   const output = {
     schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, revision: `${r6 ? `${ENGINE3_V7_REVISION}+R5+R6` : r5 ? `${ENGINE3_V7_REVISION}+R5` : ENGINE3_V7_REVISION}${accOn ? "+ACC" : ""}${goOn ? "+GO" : ""}`, ...GUARANTEES, ok: true,
     evaluatedAt: new Date(now).toISOString(),
@@ -414,18 +426,19 @@ function core(args) {
       confluence, siren: fibSiren, sirenSource: useConfluence ? "ENGINE3_V7_R5_CONFLUENCE" : "ENGINE22_C_TARGETS", waveEndLine: weOn ? waveEndText(weRead?.card, weSupport) : null }) } : {}),
     // Engine 22 wave-end state used (switch ON only; OFF publishes waveEndStateShadow below instead).
     ...(weOn ? { waveEndState: waveEndRecord(weRead, weSupport, true) } : {}),
-    ...preOpenRecord({ pre, carry, carryNow, preOn, now, config, preError }),
+    ...preOpenRecord({ pre, carry, carryNow, preOn, now, config, preError, preCodes }),
     zoneLab: { e3: isCall && entry.entryOk ? d.direction : "NEUTRAL", direction: d.direction, grade: d.grade === undefined || d.grade === null ? null : grade, entryOk: isCall && entry.entryOk, visitId: v.view.visitId,
       path: isCall ? d.path : null, pathMode: isCall ? d.mode ?? null : null, midlineTouch: isCall && d.subtype === "MIDLINE_HOLD" ? d.midlineTouch ?? null : null,
       fibSiren: fibSiren.state, watch: d.watch?.strength ?? null,
       scoreable: warnings.length === 0, ...(warnings.length ? { unscoreableReason: warnings[0] } : {}) },
-    reasonCodes: [...v.view.reasonCodes, ...d.reasonCodes, ...(pre?.codes ?? []), ...(carryNow?.status && carryNow.final !== false ? [`PRE_OPEN_${carryNow.status}`] : [])],
+    // Pre-open codes join the live reason codes only with the switch ON (OFF: on preOpenBrief.reasonCodes, shadow).
+    reasonCodes: [...v.view.reasonCodes, ...d.reasonCodes, ...(preOn ? preCodes : [])],
     error: null,
   };
   if (goOn) applyStableGo(output, goRun.record, { d, isCall, entry });
   else output.goShadow = { ...goRun.record, shadow: true, liveEffect: false };
-  // "What Engine 3 looked at": the pre-open brief line when it was used or shadowed.
-  if (output.preOpenBrief?.lookedAt && Array.isArray(output.context?.lookedAt)) output.context.lookedAt = [...output.context.lookedAt, `6. ${output.preOpenBrief.lookedAt}`];
+  // "What Engine 3 looked at": the pre-open brief line joins the list only with the switch ON (OFF: preOpenBrief.lookedAt).
+  if (preOn && output.preOpenBrief?.lookedAt && Array.isArray(output.context?.lookedAt)) output.context.lookedAt = [...output.context.lookedAt, `6. ${output.preOpenBrief.lookedAt}`];
   // Capture what v7 saw on this evaluation for the next brief (only outside a halt; the brief reads only the capture
   // taken at or before the halt start).
   let preState = pre?.state ?? prior?.preOpen ?? null;
@@ -491,7 +504,7 @@ function waveEndRecord(weRead, s, enabled) {
 // Pre-open brief on the record: the full brief from its build until the carry window after the reopen ends, a short
 // summary after that (until the next halt). A brief from an older halt is shown as ignored (with why) once the market
 // reopened without a newer one. OFF: the carry result is also published as preOpenBriefShadow (no live effect).
-function preOpenRecord({ pre, carry, carryNow, preOn, now, config, preError }) {
+function preOpenRecord({ pre, carry, carryNow, preOn, now, config, preError, preCodes = [] }) {
   if (preError && !pre) return { preOpenBrief: { error: preError } };
   if (!pre) return {};
   const shown = carryNow ?? carry ?? null;
@@ -504,7 +517,7 @@ function preOpenRecord({ pre, carry, carryNow, preOn, now, config, preError }) {
     const full = inWindow;
     const b = pre.brief;
     const body = full ? b : { schema: b.schema, status: b.status, usable: b.usable, haltStartAt: b.haltStartAt, reopenAt: b.reopenAt, builtAt: b.builtAt, asOf: b.asOf, summaryOnly: true };
-    return { preOpenBrief: { ...body, enabled: preOn, carry: pub, lookedAt: lookedAtLine({ brief: b, carry: shown, enabled: preOn }), ...(preError ? { error: preError } : {}) },
+    return { preOpenBrief: { ...body, enabled: preOn, carry: pub, lookedAt: lookedAtLine({ brief: b, carry: shown, enabled: preOn }), reasonCodes: preCodes, ...(preError ? { error: preError } : {}) },
       ...(!preOn && pub ? { preOpenBriefShadow: { schema: PRE_OPEN_SHADOW_SCHEMA, ...pub, liveEffect: false } } : {}) };
   }
   if (pre.staleBrief && !inHalt(now, config)) {

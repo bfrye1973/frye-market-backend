@@ -17,9 +17,10 @@ const { az, M, SUN, FRI } = P;
 const at = (outs, day, hhmm) => outs.find((o) => o.day === day && o.hhmm === hhmm);
 const sun = (outs, hhmm) => at(outs, SUN, hhmm);
 const isLong = (o) => o?.direction === "LONG";
-// The live decision fields (everything the Engine 6 v7 gate / Trader View read), without the pre-open fields.
+// The live decision fields (everything the Engine 6 v7 gate / Trader View read), without the pre-open fields. The stable GO
+// shadow (#696) is left out too: with the pre-open switch ON a GO also ends at the halt (SESSION_HALT; own tests below).
 function decisionView(o) {
-  const { now, day, hhmm, preOpenBrief, preOpenBriefShadow, reasonCodes, context, ...rest } = o;
+  const { now, day, hhmm, preOpenBrief, preOpenBriefShadow, reasonCodes, context, goShadow, ...rest } = o;
   return { ...rest, reasonCodes: (reasonCodes ?? []).filter((c) => !/^PRE_OPEN_/.test(c)),
     ...(context ? { context: { ...context, lookedAt: context.lookedAt.filter((l) => !/pre-open brief/.test(l)) } } : {}) };
 }
@@ -59,7 +60,7 @@ test("ES clock: halt 15:00 AZ (16:00 CT) in winter, 14:00 AZ in summer; Friday's
 // ------------------------------------------------------------------ the brief
 test("brief: built at 15:45 AZ from v7's last pre-halt cycle (zone, midline owner, defended tests, last call, candles, Submicro card, sources)", () => {
   const { outs } = run({});
-  const built = outs.find((o) => o.reasonCodes.includes("PRE_OPEN_BRIEF_BUILT_OK"));
+  const built = outs.find((o) => o.preOpenBrief?.reasonCodes?.includes("PRE_OPEN_BRIEF_BUILT_OK"));
   assert.equal(built.day, FRI); assert.equal(built.hhmm, "15:46", "first cycle at/after 15:45 AZ");
   const b = built.preOpenBrief;
   assert.equal(b.schema, "engine3V7.preOpenBrief.v1");
@@ -100,7 +101,7 @@ test("no lookahead: bars at or after the halt start never reach the brief; a car
   // Fake bars printed 15:00-15:39 Friday (must be ignored): huge range, far below the zone.
   const junk = series(az(FRI, "15:00"), 7250, Array.from({ length: 40 }, (_, i) => ({ c: 7200 - i, w: 30 })));
   const withJunk = P.runWeekend({ extraBars: junk, timesOpts: { sundayTo: "16:01" } });
-  const brief = (r) => r.outs.find((o) => o.reasonCodes.includes("PRE_OPEN_BRIEF_BUILT_OK")).preOpenBrief;
+  const brief = (r) => r.outs.find((o) => o.preOpenBrief?.reasonCodes?.includes("PRE_OPEN_BRIEF_BUILT_OK")).preOpenBrief;
   const strip = ({ builtAt, ...x }) => x;
   assert.deepEqual(strip(brief(withJunk)), strip(brief(base)));
   const b = brief(base);
@@ -160,8 +161,10 @@ test("read order: the 'What Engine 3 looked at' list gets a pre-open brief line 
   const on = P.runWeekend({ enabled: true, extra: r5, timesOpts: { sundayTo: "16:03" } });
   const lines = sun(on.outs, "16:02").context.lookedAt;
   assert.equal(lines.length, 6); assert.match(lines[5], /^6\. pre-open brief \(used\)/);
+  // OFF (#647 rebased on #696): the live list is unchanged (five lines); the shadow line is on preOpenBrief.lookedAt.
   const off = P.runWeekend({ extra: r5, timesOpts: { sundayTo: "16:03" } });
-  assert.match(sun(off.outs, "16:02").context.lookedAt[5], /^6\. pre-open brief \(shadow\)/);
+  assert.equal(sun(off.outs, "16:02").context.lookedAt.length, 5);
+  assert.match(sun(off.outs, "16:02").preOpenBrief.lookedAt, /^pre-open brief \(shadow\)/);
   // Friday (no brief for the day): unchanged five lines.
   assert.equal(at(off.outs, FRI, "14:00").context.lookedAt.length, 5);
 });
@@ -348,4 +351,61 @@ test("runEngine3V7Cycle reads ENGINE3_V7_PREOPEN_BRIEF_ENABLED (default OFF) and
   // A throwing Engine 22 object: v7 still answers.
   const r2 = buildEngine3V7({ ...args, priorState: state, preOpenBriefEnabled: true, engine22WaveStrategy: { get currentWavelength() { throw new Error("boom"); } } });
   assert.equal(r2.output.ok, true);
+});
+
+// ------------------------------------------------------------------ stable GO (P14, #696) x pre-open brief / wave-end state
+const goOf = (o) => o.go ?? o.goShadow;
+const goRun = (o) => P.runWeekend({ ...o, extra: (now) => ({ stableGoEnabled: true, ...(o.go ?? {}), ...(o.more ? o.more(now) : {}) }) });
+
+test("stable GO x pre-open ON: a GO never crosses the halt (SESSION_HALT); the carried call starts a NEW GO at 16:02 only after its re-checks, with a fresh time limit", () => {
+  const { outs } = goRun({ enabled: true, go: { goMaxMinutes: null } }); // no time limit: only the halt can end Friday's GO
+  assert.equal(goOf(at(outs, FRI, "14:59")).active, true);
+  const halt = at(outs, FRI, "15:05");
+  assert.equal(goOf(halt).active, false); assert.equal(goOf(halt).endReason, "SESSION_HALT");
+  assert.notEqual(halt.decidedBy, "Stable GO");
+  for (const t of ["16:00", "16:01"]) assert.equal(goOf(sun(outs, t)).active, false, `${t}: no GO before the carry re-checks`);
+  const o = sun(outs, "16:02");
+  assert.equal(o.preOpenBrief.carry.status, "CARRIED");
+  assert.equal(goOf(o).active, true); assert.equal(goOf(o).side, "LONG"); assert.equal(goOf(o).startedThisCycle, true);
+  assert.equal(goOf(o).startedAtMs, az(SUN, "16:02") + 30000, "new GO start = the reopen cycle that passed the re-checks");
+  // The 60-min limit (PRE_REGISTERED) runs from the new start.
+  const t60 = goRun({ enabled: true, timesOpts: { sundayTo: "16:40" } });
+  assert.equal(goOf(sun(t60.outs, "16:02")).maxMinutes, 60); assert.equal(goOf(sun(t60.outs, "16:40")).minutesActive, 38);
+});
+
+test("stable GO x pre-open ON: carry dropped (kill broken on the open) = no GO from the close; none starts inside the halt", () => {
+  const { outs } = goRun({ enabled: true, shape: "kill", go: { goMaxMinutes: null } });
+  assert.equal(sun(outs, "16:02").preOpenBrief.carry.status, "CARRY_DROPPED");
+  const g = goOf(sun(outs, "16:02"));
+  assert.ok(!g.active || g.startedAtMs >= az(SUN, "16:00"), "no GO survives from Friday");
+  assert.ok(outs.filter((x) => x.day === FRI && x.hhmm >= "15:00").every((x) => !goOf(x).active), "no GO inside the halt");
+});
+
+test("stable GO x pre-open OFF: #696 unchanged (Friday GO ends on its 60-min limit inside the halt; LONG GO at 16:06 as today)", () => {
+  const off = goRun({});
+  const g = goOf(at(off.outs, FRI, "15:46"));
+  assert.equal(g.active, false); assert.equal(g.endReason, "TIME_LIMIT_NO_FILL");
+  assert.equal(goOf(sun(off.outs, "16:02")).active, false);
+  const first = P.onSunday(off.outs).find((x) => goOf(x).active);
+  assert.equal(first.hhmm, "16:06");
+  // Pre-open OFF output = v7 with no pre-open state at all, GO fields included.
+  const none = P.runWeekend({ stripPreOpen: true, extra: () => ({ stableGoEnabled: true }) });
+  const strip = (o) => { const { preOpenBrief, preOpenBriefShadow, ...r } = o; return r; };
+  assert.deepEqual(off.outs.map(strip), none.outs.map(strip));
+});
+
+// Engine 22 marks the wave end KILLED at 14:00 AZ Friday (kill 7,278.75, CLOSE_BELOW = against a LONG).
+const killedCard = () => { const c = P.card(); c.currentWavelength.ownerNov29LowerDegree.submicro.waveEnd = { status: "KILLED", price: 7278.75, kill: { price: 7278.75 },
+  publishedAtUtc: "2026-12-04T20:20:00Z", statusChangedAtUtc: "2026-12-04T21:00:00Z" }; return c; };
+const killedFrom1400 = (now) => (now >= az(FRI, "14:00") ? { engine22WaveStrategy: killedCard() } : {});
+
+test("stable GO x wave-end state ON: Engine 22 wave end KILLED ends the GO as P14 (b) (same read as P7); OFF = #696 unchanged", () => {
+  const on = goRun({ go: { goMaxMinutes: null, waveEndStateEnabled: true }, more: killedFrom1400, timesOpts: { sundayTo: "16:00" } });
+  assert.equal(goOf(at(on.outs, FRI, "13:59")).active, true);
+  const k = goOf(at(on.outs, FRI, "14:00"));
+  assert.equal(k.active, false); assert.equal(k.endReason, "ENGINE22_COUNT_INVALIDATED"); assert.match(k.endDetail, /wave end killed/);
+  assert.equal(at(on.outs, FRI, "14:00").waveEndState.support.reason, "WAVE_END_KILLED");
+  const off = goRun({ go: { goMaxMinutes: null, waveEndStateEnabled: false }, more: killedFrom1400, timesOpts: { sundayTo: "16:00" } });
+  assert.equal(goOf(at(off.outs, FRI, "14:00")).active, true, "switch OFF: the KILLED state is shadow only");
+  assert.equal(at(off.outs, FRI, "14:00").waveEndStateShadow.support.reason, "WAVE_END_KILLED");
 });

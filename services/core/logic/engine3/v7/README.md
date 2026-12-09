@@ -532,3 +532,20 @@ read only `completionConfirmed` / a CONFIRMED wave end, so it showed "Submicro C
 Note for the Lead: Engine 22's `publishedAtUtc` is the rule's from-time, not the deploy time. On Dec 7 the CANDIDATE carried
 20:03Z (13:03 AZ) but first appeared in Replay at the 13:50 AZ snapshot (#662 deploy). Live is causal; a replay fed a later card
 for an earlier time would not be.
+
+## #647 x stable GO (#696) — rebased Dec 8 2026 on main d8c89b11
+- **Halt (P14 e, pre-open switch ON only).** `stepGo({ sessionBoundaryMs })`: a GO started before the latest daily / weekend
+  halt start ends `SESSION_HALT` on the first cycle at or after it; no GO starts while `inHalt(now)`. At the reopen the carried
+  call (decideCarry + finishCarry, then this cycle's full entry checks) is the only way the close's story starts a GO, and that
+  GO is new: `startedAtMs` = the reopen cycle, `go.maxMinutes` counts from it. Carry dropped = no GO from the close.
+  Switch OFF: `sessionBoundaryMs` = null, `stepGo` exactly as #696.
+- **Engine 22 kill (P14 b).** The card's own kill (fibSiren `COUNT_KILLED_10M_CLOSE` / `ENGINE22_COUNT_INVALID`, expectation
+  `INVALIDATION_BROKEN_10M_CLOSE`) is read exactly as #696. With the wave-end state switch ON, `waveEndSupport.dropAll`
+  (Engine 22 wave end KILLED, or a completed 10m close beyond the wave-end kill) is also a P14 (b) kill, with the wave-end
+  kill's side (CLOSE_BELOW ends a LONG, CLOSE_ABOVE a SHORT, unknown = both) and the same "only if not already killed at the
+  GO start" rule. Wave-end switch OFF: the KILLED state is shadow only (`waveEndStateShadow`).
+- **Carry guard vs GO.** The carried call itself is still dropped by a completed 1m / 5m / 10m close beyond the CURRENT card's
+  kill (`preOpen.killCheckTimeframes`); a GO started from it ends only on P14 (a)–(e) (10m reads), as every other GO.
+- **Switch-OFF output.** With both #647 switches OFF the live record equals main field for field; #647 only adds
+  `preOpenBrief` (with its own `reasonCodes` / `lookedAt`), `preOpenBriefShadow`, `waveEndStateShadow` and state keys
+  `preOpen` / `waveEndShadow`. Pre-open codes and the "6. pre-open brief" looked-at line join the live record only when ON.

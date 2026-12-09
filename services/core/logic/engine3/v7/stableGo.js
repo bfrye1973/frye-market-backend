@@ -13,6 +13,11 @@
 //         A kill against the GO (CLOSE_BELOW vs a LONG, CLOSE_ABOVE vs a SHORT) or with no known side ends it.
 //     (c) OPPOSITE_CALL  Engine 3 calls the other direction (under acceptance Rule B only after a held break).
 //     (d) TIME_LIMIT_NO_FILL  go.maxMinutes after the start with no filled trade in the GO's direction (null = none).
+//     (e) SESSION_HALT  only when the caller passes `sessionBoundaryMs` (the pre-open brief switch ON, #647): a GO started
+//         before the latest daily halt / weekend halt start ends at the first cycle at or after it. A GO never crosses a
+//         halt; at the reopen a new GO can start only legitimately (a carried call that passed every pre-open re-check
+//         and this cycle's entry checks, or a fresh call), and its go.maxMinutes clock runs from that new start.
+//         Not passed (null, the default) = no session end, exactly as #696.
 //   NOT an end: price leaving the zone / buffer in the GO's favour (or the visit ending), grade changes, a single 10m
 //   close or a wick against it, 1–2 pt pokes, room, the per-minute entry checks.
 //   ORDER SIDE (fields only; Engine 3 never places or changes orders): entryArea = drawn zone + approach-side buffer;
@@ -26,7 +31,7 @@ import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 const ON = new Set(["yes", "true", "on", "1"]);
 const MIN = 60000;
 export const GO_STATE_SCHEMA = "engine3.v7.go.v1";
-export const GO_END_REASONS = Object.freeze(["HELD_10M_BREAK_AGAINST", "ENGINE22_COUNT_INVALIDATED", "OPPOSITE_CALL", "TIME_LIMIT_NO_FILL"]);
+export const GO_END_REASONS = Object.freeze(["HELD_10M_BREAK_AGAINST", "ENGINE22_COUNT_INVALIDATED", "OPPOSITE_CALL", "TIME_LIMIT_NO_FILL", "SESSION_HALT"]);
 // Checked once, when the GO starts (owner Dec 8). Listed on the record so nobody has to guess.
 export const GO_START_ONLY_CHECKS = Object.freeze([
   "P9 location (rule 2: zone or approach-side buffer)", "rule 12 held 2 cycles", "rule 10 midline chop", "rule 15 half-zone",
@@ -97,7 +102,7 @@ const killAgainst = (side, when) => !when || (side === "LONG" ? when === "CLOSE_
  * Returns { state, record }.
  */
 export function stepGo({ prior = null, now, price = null, call = {}, startOk = false, startBlockers = [], g = null, bufferSide = null, visitId = null,
-  candidateId = null, bars10m = [], killed = { killed: false, when: null, reason: null }, openTradeDirection = null, maxMinutes, config = ENGINE3_V7_CONFIG }) {
+  candidateId = null, bars10m = [], killed = { killed: false, when: null, reason: null }, openTradeDirection = null, maxMinutes, sessionBoundaryMs = null, config = ENGINE3_V7_CONFIG }) {
   const maxMin = maxMinutes !== undefined ? maxMinutes : config.go.maxMinutes;
   const st = prior?.schema === GO_STATE_SCHEMA ? prior : null;
   const dir = call?.direction;
@@ -107,7 +112,9 @@ export function stepGo({ prior = null, now, price = null, call = {}, startOk = f
     const S = cur.side, opp = S === "LONG" ? "SHORT" : "LONG";
     const filled = openTradeDirection === S;
     const hb = heldBreakAgainst({ side: S, midline: cur.zone.midline, bars10m, sinceMs: cur.startedAtMs, now, config });
-    if (dir === opp) ended = { reason: "OPPOSITE_CALL", detail: `Engine 3 called ${opp}` };
+    if (fin(sessionBoundaryMs) && cur.startedAtMs < sessionBoundaryMs && sessionBoundaryMs <= now)
+      ended = { reason: "SESSION_HALT", detail: `daily / weekend halt at ${iso(sessionBoundaryMs)?.slice(0, 16)}Z: a GO never crosses a halt`, at: sessionBoundaryMs };
+    else if (dir === opp) ended = { reason: "OPPOSITE_CALL", detail: `Engine 3 called ${opp}` };
     else if (hb) ended = { reason: "HELD_10M_BREAK_AGAINST", detail: `10m closes ${r2(hb.breakClose)} / ${r2(hb.holdClose)} ${S === "LONG" ? "below" : "above"} the midline ${r2(cur.zone.midline)} (held ${iso(hb.confirmCloseMs)?.slice(11, 16)}Z)`, at: hb.confirmCloseMs };
     else if (killed?.killed && !cur.killedSeen && killAgainst(S, killed.when)) ended = { reason: "ENGINE22_COUNT_INVALIDATED", detail: String(killed.reason ?? "Engine 22 count killed").toLowerCase().replace(/_/g, " ") };
     else if (fin(maxMin) && !filled && now - cur.startedAtMs >= maxMin * MIN) ended = { reason: "TIME_LIMIT_NO_FILL", detail: `${maxMin} min with no fill` };

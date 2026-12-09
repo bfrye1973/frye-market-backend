@@ -23,7 +23,7 @@ Engine 26 says **where** (the owner's zones). **Engine 3 says what price is doin
 ## 3. Principles (general; they apply to every zone, wave and session)
 **P1 — Location first.** Engine 3 only reads price action during a zone visit given by Engine 26. No visit = WAIT.
 
-**P2 — The visit is one story.** Evidence counts only from inside the current visit (no rolling windows reaching back before it). Leaving the zone resets signals (§7.1); a return is a new visit. *(When the reading area is on, P2 uses the reading area — see P10.)*
+**P2 — The visit is one story.** Evidence counts only from inside the current visit (no rolling windows reaching back before it). Leaving the zone resets signals (§7.1); a return is a new visit. *(When the reading area is on, P2 uses the reading area — see P10.)* The daily halt / weekend ends the visit, except with the pre-open brief on (`ENGINE3_V7_PREOPEN_BRIEF_ENABLED`, #647): the close's visit continues at the reopen only if the first completed bars are in the same zone + buffer and the carried call re-passes every check (current Engine 22 kill not broken, no held 10m break against it, price on its side of the midline, price-feed guard, entry checks); else a fresh visit.
 
 **P3 — Who holds the midline owns the zone (§10).** The midline is the decision line. A side owns it by:
 - **defense** — repeated tests (wicks into/through, completed closes back on its side), or
@@ -36,7 +36,7 @@ The other side takes ownership **only** on a held 10m break: a completed 10m clo
 
 **P6 — Edge sweep = set-up, midline defense = trigger (§10.4).** A wick through an edge that closes back inside sets up the opposite side ("forming"); the call comes when price reclaims and defends the midline.
 
-**P7 — Waves give context and grade, never the call alone (§10.3, §11).** A corrective wave ending (Engine 22 wave-end CANDIDATE or CONFIRMED, level touched, invalidation not broken) at the zone raises the grade toward A++ for the side Engine 22 expects next. Price must still confirm. Engine 22's invalidation broken = the wave support is withdrawn. Engine 22 alone never calls.
+**P7 — Waves give context and grade, never the call alone (§10.3, §11).** A corrective wave ending (Engine 22 wave-end CANDIDATE or CONFIRMED, level touched, invalidation not broken) at the zone raises the grade toward A++ for the side Engine 22 expects next. Price must still confirm. Engine 22's invalidation broken = the wave support is withdrawn. Engine 22 alone never calls. With `ENGINE3_V7_WAVE_END_STATE_ENABLED` (#647) the CANDIDATE / CONFIRMED / KILLED state is read from Engine 22's published wave end (known-at <= now); KILLED, or a completed 10m close beyond the wave-end kill, withdraws the support at once (and is a P14 (b) end). Off: as before, CONFIRMED only; the state is shadow.
 
 **P8 — Confluence is generic.** When 2+ independent sources agree on the level price is testing, the siren turns on for the side Engine 22 expects. More agreeing sources = higher grade. No source-specific special cases.
 
@@ -53,6 +53,7 @@ The other side takes ownership **only** on a held 10m break: a completed 10m clo
 - (b) **Engine 22's count invalidated** — a completed 10m close beyond the card's invalidation / kill level, or Engine 22 marks the count invalid (the same read Engine 3 uses for P7), against the GO's side or with no known side;
 - (c) an **opposite call** from Engine 3;
 - (d) a **time limit with no fill** — `go.maxMinutes` (code; PRE_REGISTERED 60).
+- (e) **the daily halt / weekend** — only with the pre-open brief on (#647): a GO never crosses a halt and none starts inside one. At the reopen a new GO starts only legitimately: a carried call that passed all its pre-open re-checks and this cycle's entry checks (or a fresh call); its time limit (d) runs from the new start. Pre-open brief off: no (e); a GO still cannot reach the reopen without a fill while (d) is 60 min (the halt is 60 min), but with a fill or with no time limit it can.
 Price moving out of the zone / buffer **in the GO's direction does not end it** ("if price is long and price leaves the buffer going up it should stay on; the only time it should not be long is if price drops below the midline"). Not an end either: a single 10m close or wick against it, 1–2 pt pokes, grade changes (the grade may change while the GO is on), room, weakening, and the per-minute rules 15 / 16 / 22. Those are start checks (P9, P11).
 - **Order side (Engine 28 team / Engines 6 and 8).** While a GO is on Engine 3 publishes `go.entryArea {low, high}` (zone + approach-side buffer), `go.limitPrice` (top of the entry area for a LONG, bottom for a SHORT) and `go.priceVsEntryArea` (`INSIDE` / `BEYOND_FAVORABLE` / `BEYOND_AGAINST`). Engine 3 never places or changes orders. For the order side to use it: market entry when `INSIDE`; a pullback limit at `go.limitPrice` when `BEYOND_FAVORABLE`; no new entry when `BEYOND_AGAINST`; cancel the limit when the GO ends (`go.active` false, `go.endReason`).
 - Switch `ENGINE3_V7_STABLE_GO_ENABLED` (§6). Off = the live record is unchanged plus a shadow `goShadow`.
@@ -81,8 +82,8 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | `ENGINE3_V7_R6_ENABLED` | Engine 18 inZone read + defended-midline chop handling | off — waits on owner chop-mode pick | #590 |
 | `ENGINE3_V7_ROOM_CHECK_MODE` | rule 17: `CURRENT` / `MIDLINE` / `OFF` | **OFF** (Dec 7 ~17:54, owner) | #671 |
 | `ENGINE3_V7_ACCEPTANCE_ENABLED` | P3 acceptance + P4 | **yes** (Dec 7 20:53, owner) | #680 |
-| `ENGINE3_V7_PREOPEN_BRIEF_ENABLED` | carry the close's visit across the daily halt / weekend | not merged | #647 (draft) |
-| `ENGINE3_V7_WAVE_END_STATE_ENABLED` | read Engine 22 wave-end CANDIDATE/CONFIRMED (P7) | not merged | #647 (draft) |
+| `ENGINE3_V7_PREOPEN_BRIEF_ENABLED` | carry the close's visit across the daily halt / weekend (P2); a GO never crosses a halt (P14 e) | off (default); off = live unchanged + `preOpenBrief` / `preOpenBriefShadow` | #647 |
+| `ENGINE3_V7_WAVE_END_STATE_ENABLED` | read Engine 22 wave-end CANDIDATE / CONFIRMED / KILLED (P7; KILLED also ends a GO, P14 b) | off (default); off = live unchanged + `waveEndStateShadow` | #647 |
 | follows `ENGINE26_MIDLINE_ZONES` | reading area ±30 watch-only, entries per P9 (P10) | not merged; Engine 26 switch off | #677 (draft) |
 | `ENGINE3_V7_STABLE_GO_ENABLED` | P14 stable GO (`go` record, order-side fields; acceptance follows P9) | not merged; off | (this PR) |
 | (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 20% of zone width, min 2 pts (owner Dec 8) | **20%** once #691 is deployed (was 15%) | #691 |
@@ -108,31 +109,10 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 6. **Before adding a switch, check the open ones (§6)** for overlap; prefer extending a principle to adding a new path.
 
 ## 9. Code map (short)
-- v7: `services/core/logic/engine3/v7/` — `context.js` (reads other engines), `location.js` / `visit.js` / `zoneBuffer.js` (P1, P2, P9), `zoneState.js` / `midlineAcceptance.js` / `midlineR4.js` (P3–P6), `evidence.js` (paths A/B/C), `confluence.js` (P8), `decision.js` (calls, grades), `entryChecks.js` (P9, P11, rules 15–22), `stableGo.js` (P14), `engine3V7Config.js` (numbers), `runEngine3V7.js` (cycle, switches). Rule-to-file map and build notes: `v7/README.md`.
+- v7: `services/core/logic/engine3/v7/` — `context.js` (reads other engines), `location.js` / `visit.js` / `zoneBuffer.js` (P1, P2, P9), `zoneState.js` / `midlineAcceptance.js` / `midlineR4.js` (P3–P6), `evidence.js` (paths A/B/C), `confluence.js` (P8), `decision.js` (calls, grades), `entryChecks.js` (P9, P11, rules 15–22), `stableGo.js` (P14), `preOpenBrief.js` (P2 across the halt, P14 e), `waveEndState.js` (P7 wave-end state), `engine3V7Config.js` (numbers), `runEngine3V7.js` (cycle, switches). Rule-to-file map and build notes: `v7/README.md`.
 - Output: `confluence.context.reaction.engine3V7`. Gate into Engine 6: `services/core/logic/engine6/engine3V7LiveGate.js`.
 - Replay (read-only): `/api/v1/replay/es/times`, `/api/v1/replay/es/snapshot`. Never commit snapshots or bars.
 - Spec: `docs/engines/ENGINE3_REBUILD_SPEC.md`. History: `docs/engines/ENGINE3_HISTORY.md`.
-
-**Dec 6 — v7 pre-open brief (owner "go" 16:49 AZ, Builder, branch `engine3-preopen-brief-20261206`, switch `ENGINE3_V7_PREOPEN_BRIEF_ENABLED`, default OFF):**
-v7 forgot the session across the daily halt / weekend (Dec 6 16:00 AZ reopen: fresh visit, LONG only at the zone top, missed).
-At 15:45 AZ v7 builds `engine3V7.preOpenBrief.v1` from its last pre-halt view (zone, midline owner, defended 10m tests, bias, held
-breaks, last call, candle action into the close, Submicro card, Engine 18 votes, source times; completed bars at or before the
-halt start only). At the reopen, a first completed bar in the same zone or its approach buffer continues the visit: the carried
-call must re-pass (price-feed guard, kill not broken, no held 10m break against, price on its side of the midline, entry checks
-re-run) on the first completed bars, else it is dropped; a gap / other zone = fresh visit with the brief as context; a stale brief
-is ignored and logged. OFF = brief + `preOpenBriefShadow` logged, decisions unchanged. Persisted in the v7 state file (persistent
-disk). Code `v7/preOpenBrief.js`, details `v7/README.md` "Pre-open brief". Turning it ON needs the owner's OK.
-Fix Dec 7 (owner "go" 14:30 AZ; Zone Lab real Dec 4 -> 6 replay): at the reopen the kill / wave context of the carry come from the
-CURRENT Engine 22 card read that cycle, never from the brief's saved card (context only). Not read / cancelled / killed / recount
-before the reopen = carry on price rules only (said so). Real replay: old head dropped the carry (Friday's stale W2 kill 7,318);
-fixed = LONG A++ entry OK 16:02 AZ @ 7,291.
-
-**Dec 7 — Engine 22 wave-end state (owner "go" 14:30 AZ, Builder, same PR #647, switch `ENGINE3_V7_WAVE_END_STATE_ENABLED`, default OFF):**
-the shared Submicro reader adds `waveEndState` (CANDIDATE / DEVELOPING / CONFIRMED / KILLED, level, kill, confirm, status change,
-known-at <= now) only for callers that ask (Engine 4 unchanged). ON: CANDIDATE with its level touched and the kill not broken, or
-CONFIRMED, fills the wave-end slot the R3 A++ path / rule 13 raise / R5-R6 confluence raise already read, for the side after the
-wave; KILLED drops it; price proof still required. Shown in the Submicro line of "What Engine 3 looked at". OFF: live unchanged,
-a parallel shadow logs `waveEndStateShadow`. Code `v7/waveEndState.js`, details `v7/README.md` "Engine 22 wave-end state".
 
 ## Guardrails
 PAPER only · engines confirmation-only · no lookahead · no raw market data or secrets in the repo · owner OK for every merge, switch, cost and rule change · owner zones read-only (Engine 1 excepted) · do not edit Engine 4/6/8/9/18/22/26 code.
