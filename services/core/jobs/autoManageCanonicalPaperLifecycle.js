@@ -985,8 +985,6 @@ async function manageTrade({
   // Once armed, breakeven is durable (survives the 1m bar window) and alerted once.
   // It applies only to bars AFTER the arming bar: replaying older bars never backdates it.
   let armedAfterMs = halfwayBreakevenArmedAfterMs(identity.tradeId);
-  // Entry zone midline = the planned entry (market fills record it; plan fills are at it).
-  const entryZoneMidline = num(trade?.entry?.plannedEntryPrice) ?? num(plan?.entryPrice) ?? entryPrice;
   // currentBarMs = the bar this stop will be checked against; triggerBarMs = the latest
   // bar whose extreme is included in bestFavorable.
   const stopBeforeTarget1 = async (currentBarMs, triggerBarMs) => {
@@ -996,20 +994,18 @@ async function manageTrade({
       officialStopPrice: officialStop,
       target1Price,
       bestFavorablePoints: bestFavorable,
-      entryZoneMidline: entryZoneMidline,
       alreadyArmed:
         armedAfterMs !== null &&
         currentBarMs !== null &&
         currentBarMs > armedAfterMs,
     });
-    if (armedAfterMs === null && stop !== officialStop) {
+    if (armedAfterMs === null && stop === entryPrice && stop !== officialStop) {
       armedAfterMs = triggerBarMs;
       await armHalfwayBreakeven({
         tradeId: identity.tradeId,
         direction,
         entryPrice,
         target1Price,
-        stopPrice: stop,
         barTime: triggerBarMs === null ? null : new Date(triggerBarMs).toISOString(),
       });
     }
