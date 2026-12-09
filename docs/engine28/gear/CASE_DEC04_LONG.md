@@ -84,7 +84,9 @@ price) it marked BROKEN by sellers. Descriptive only.
 - After the peak: G2 and the 10m light turned to R 4 min after the peak, after a 35-pt spike down, and were R for
   nearly all of the 4 h before the stop (N only at 07:10 and 10:00). Exiting on the first 10m close with G2 at R after
   the peak (07:00, 7361.5) would have given +50.25 pts instead of -114. That is a different rule from the take-profit
-  tell; one case only, to backtest across all trades.
+  tell; one case only, to backtest across all trades. Caveat: "after the peak" is not known live. G2 also went
+  N to R at 02:20 (7339.5, -15.75 x 3) and at 06:10 (7371, +26.25 x 3), so a plain "exit on G2 R" rule would have
+  left at 02:20; the backtest must fix the arming condition (e.g. only after N/Bull 1 with X pts open profit).
 
 ## Timeline (key 10m closes, AZ; readings as known at that close)
 
