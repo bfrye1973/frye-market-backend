@@ -871,7 +871,14 @@ try {
   // Ironbeam mirror (#629): copy a Strategy 1 PAPER entry to the enabled Ironbeam accounts.
   // Off unless an account switch is on; fire-and-forget; never changes the PAPER result.
   // Only automatic trades from the canonical executor; manual/test PAPER trades never.
-  if (marketEntry && strategyId === "intraday_scalp@10m" && isAutomaticCanonicalTicket(ticket)) {
+  // Never chase (#629): a RETEST_LIMIT fill booked more than 2 min after its real fill bar closed is not copied.
+  const retestTooOldForMirror =
+    marketEntry?.entryType === "RETEST_LIMIT" && Date.now() - Date.parse(filledAt) > 2 * 60 * 1000;
+  if (retestTooOldForMirror && strategyId === "intraday_scalp@10m" && isAutomaticCanonicalTicket(ticket)) {
+    result.ironbeamMirror = { skipped: true, reason: "RETEST_LIMIT_FILL_OLDER_THAN_2_MIN_NEVER_CHASE", fillBarClose: filledAt };
+    console.warn(JSON.stringify({ event: "ENGINE8_IRONBEAM_MIRROR_SKIPPED", reason: result.ironbeamMirror.reason, paperKey: idempotencyKey, fillBarClose: filledAt }));
+  }
+  if (!retestTooOldForMirror && marketEntry && strategyId === "intraday_scalp@10m" && isAutomaticCanonicalTicket(ticket)) {
     const targets = Array.isArray(ticket?.targets) ? ticket.targets : Array.isArray(ticket?.officialTargets) ? ticket.officialTargets : [];
     const priceOf = (id, i) => toNumberOrNull((targets.find((t) => String(t?.targetId) === id) || targets[i])?.price);
     Promise.resolve(mirrorPaperEntry({
@@ -882,10 +889,8 @@ try {
       p1: priceOf("T1", 0),
       p2: priceOf("T2", 1),
       p3: priceOf("T3", 2),
-      // A RETEST_LIMIT fill is dated at its 1m bar close; Ironbeam's "never chase" age check (2 min) uses the time
-      // the fill was booked here instead, so a fill booked one cycle after its bar is still copied. Ironbeam enters
-      // with market brackets at that moment, so its price can differ from the PAPER limit.
-      paperFilledAt: marketEntry?.entryType === "RETEST_LIMIT" ? nowIso() : filledAt,
+      // A RETEST_LIMIT fill is dated at its real fill bar close, so the never-chase age check (2 min) runs on it.
+      paperFilledAt: filledAt,
     })).catch(() => null);
   }
 

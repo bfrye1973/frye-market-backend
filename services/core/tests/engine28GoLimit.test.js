@@ -461,6 +461,47 @@ test("bridge quick check: file read only; WORKING blocks the market path; unread
   assert.equal(goLimitMarketBlock({ env: ON, file }).blockMarket, false);
 });
 
+test("same cycle: a WORKING order this snapshot already cancels does not block the approved MARKET entry (step 4)", async () => {
+  const file = tmpFile("samecycle");
+  const key = `GO-${T0}-LONG`;
+  putStore(placed(), file);
+  const snap = (decision) => ({ strategies: { "intraday_scalp@10m": { confluence: { context: { reaction: { engine6GoLimit: decision } } } } } });
+  const cancel = { ...allow(), action: "RETEST_LIMIT_CANCEL", goKey: key, cancelReason: "TIME_LIMIT_NO_FILL" };
+  const q = goLimitMarketBlock({ env: ON, file, snapshot: snap(cancel) });
+  assert.deepEqual([q.blockMarket, q.ignoredCancelledThisCycle], [false, { goKey: key, reason: "TIME_LIMIT_NO_FILL" }]);
+  assert.equal(goLimitMarketBlock({ env: ON, file, snapshot: snap({ ...cancel, goKey: "GO-other-LONG", cancelReason: "GO_REPLACED" }) }).blockMarket, false);
+  assert.equal(goLimitMarketBlock({ env: ON, file, snapshot: snap({ ...allow(), action: "RETEST_LIMIT_HOLD" }) }).blockMarket, true, "a standing order still blocks");
+  assert.equal(goLimitMarketBlock({ env: ON, file, snapshot: snap({ ...cancel, goKey: "GO-other-LONG" }) }).blockMarket, true, "a cancel for another GO does not free this one");
+  const placeMin = Math.floor(PLACE_AT / MIN) * MIN;
+  const pend = stepWorkingOrder({ store: readWorkingOrderStore(file).store, decision: null, bars1m: [m1(placeMin + MIN, 7230, 7240)], nowMs: placeMin + 3 * MIN }).store;
+  putStore(pend, file);
+  assert.equal(goLimitMarketBlock({ env: ON, file, snapshot: snap(cancel) }).blockMarket, true, "a fill being booked always blocks");
+
+  // End to end: the real bridge job calls the market route in the same cycle.
+  const snapFile = path.join(CORE, "data", "strategy-snapshot-es.json");
+  if (fs.existsSync(snapFile)) return; // never touch a real snapshot
+  const file2 = tmpFile("samecycle2");
+  putStore(placed(), file2);
+  const calls = [];
+  const server = http.createServer((req, res) => { calls.push(req.url); res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ ok: true, status: "PAPER_ORDER_FILLED", orderCreated: true, fillCreated: true })); });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  fs.writeFileSync(snapFile, JSON.stringify({ strategies: { "intraday_scalp@10m": { confluence: { context: { reaction: { engine6GoLimit: cancel } } },
+    engine8PaperOrder: { status: "READY_TO_CREATE_PAPER_ORDER", executable: true, direction: "LONG" } } } }));
+  try {
+    const { spawn } = await import("node:child_process");
+    const env = { PATH: process.env.PATH, ...ON, ENGINE6_GO_LIMIT_DIR: path.dirname(file2), ENGINE8_AUTO_PAPER_EXECUTION_ENABLED: "1", ENGINE8_PAPER_ONLY: "1",
+      ENGINE8_CANONICAL_EXECUTOR_ENABLED: "1", ENGINE8_ADMIN_SECRET: "x", CORE_BASE_URL: `http://127.0.0.1:${server.address().port}` };
+    const outText = await new Promise((resolve) => { const c = spawn("node", ["jobs/autoExecuteCanonicalPaperTrade.js"], { cwd: CORE, env }); let o = ""; c.stdout.on("data", (d) => (o += d)); c.on("close", () => resolve(o)); });
+    const outJson = JSON.parse(outText);
+    assert.equal(outJson.status, "AUTO_PAPER_EXECUTION_COMPLETED", outText);
+    assert.deepEqual(calls.filter((u) => u.includes("execute-canonical")).length, 1);
+    assert.equal(outJson.goLimit.ignoredCancelledThisCycle.goKey, key);
+  } finally {
+    server.close();
+    fs.rmSync(snapFile, { force: true });
+  }
+});
+
 test("Watchdog texts: working @X (stop, P1, expires), filled, cancelled: reason", () => {
   const o = activeOrder(placed());
   const w = alertFor("PLACED", o);
@@ -598,7 +639,7 @@ test("executor: a RETEST_LIMIT ticket fills at the limit at the bar close (no ma
       direction: "LONG", side: "BUY", paper: true, qty: 3, contracts: 3, orderType: "LIMIT", entry: { price: 7240 }, stop: { price: 7167.75 },
       targets: [{ targetId: "T1", price: 7290 }, { targetId: "T2", price: 7310 }, { targetId: "T3", price: 7310 }],
       engine7: { dollarsPerPoint: 5 }, sourceSignal: { engine: "engine8", executionId: "E8X-" + k }, ...extra });
-    const barOpen = Math.floor(Date.now() / 60000) * 60000 - 4 * 60000; // bar closed ~3 min ago: still mirrored (booking time)
+    const barOpen = Math.floor(Date.now() / 60000) * 60000 - 4 * 60000; // fill bar closed ~3 min ago: too old to mirror
     const limitFill = { price: 7234, barOpenTime: iso(barOpen), barCloseTime: iso(barOpen + 60000) };
     const r = await paper.executeTradeTicket(base("GL-1", { entryType: "RETEST_LIMIT", goKey: "GO-1-LONG", limitFill }));
     assert.equal(r.ok, true, JSON.stringify(r));
@@ -607,8 +648,16 @@ test("executor: a RETEST_LIMIT ticket fills at the limit at the bar close (no ma
     const orders = JSON.parse(fs.readFileSync(path.join(dir, "paper-orders.json"), "utf8"));
     const o = orders.find((x) => x.idempotencyKey === "GL-1");
     assert.deepEqual([o.orderType, o.marketEntry.orderType, o.marketEntry.entryType, o.marketEntry.limitPrice, o.filledAt], ["LIMIT", "LIMIT", "RETEST_LIMIT", 7234, iso(barOpen + 60000)]);
+    await new Promise((x) => setTimeout(x, 300));
+    assert.equal(ib.filter((u) => u.endsWith("/place")).length, 0, "never chase: a limit fill more than 2 min after its fill bar is not mirrored");
+    assert.equal(r.ironbeamMirror?.reason, "RETEST_LIMIT_FILL_OLDER_THAN_2_MIN_NEVER_CHASE");
+    // A limit fill booked within 2 min of its fill bar is mirrored (the real PAPER fill only).
+    const freshOpen = Date.now() - 90 * 1000;
+    const r3 = await paper.executeTradeTicket(base("GL-3", { entryType: "RETEST_LIMIT", goKey: "GO-3-LONG", limitFill: { price: 7234, barOpenTime: iso(freshOpen), barCloseTime: iso(freshOpen + 60000) } }));
+    assert.equal(r3.ok, true, JSON.stringify(r3));
+    assert.equal(r3.ironbeamMirror, undefined);
     for (let i = 0; i < 40 && ib.filter((u) => u.endsWith("/place")).length < 3; i++) await new Promise((x) => setTimeout(x, 50));
-    assert.equal(ib.filter((u) => u.endsWith("/place")).length, 3, "the real PAPER fill is mirrored: Ironbeam's age check uses the booking time, not the 3-min-old bar close");
+    assert.equal(ib.filter((u) => u.endsWith("/place")).length, 3, "the fresh limit fill is mirrored");
     // Invalid limit fill: refused, never filled at market.
     const bad = await paper.executeTradeTicket(base("GL-2", { entryType: "RETEST_LIMIT", limitFill: { price: null } }));
     assert.deepEqual([bad.ok, bad.reason, ohlcCalls.length], [false, "RETEST_LIMIT_FILL_INVALID", 0]);

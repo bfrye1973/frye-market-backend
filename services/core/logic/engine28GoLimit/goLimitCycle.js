@@ -91,12 +91,19 @@ const withTimeout = (p, ms) => Promise.race([Promise.resolve(p).catch(() => null
  * Quick, synchronous check for the auto-entry bridge: is a limit WORKING (or its fill being booked)? Then it counts
  * as the open trade and the market path is skipped. File read only. An unreadable store never blocks.
  */
-export function goLimitMarketBlock({ env = process.env, file = goLimitFile(env), readStore = readWorkingOrderStore } = {}) {
+export function goLimitMarketBlock({ env = process.env, file = goLimitFile(env), readStore = readWorkingOrderStore, snapshot = null } = {}) {
   if (!goLimitEnabled(env)) return null;
   try {
     const read = readStore(file);
     const act = read.status === "CORRUPT" ? null : activeOrder(read.store);
-    return { blockMarket: Boolean(act), active: act ? { goKey: act.goKey, status: act.status, limitPrice: act.limitPrice } : null, storeStatus: read.status };
+    // Sentinel #704: a WORKING order that this cycle's Engine 6 record already cancels (its GO ended or was replaced)
+    // does not block an approved MARKET entry in the same cycle; step 4B then cancels it (a fill found there would
+    // meet Engine 8's own duplicate guard). A fill being booked (FILL_PENDING) always blocks.
+    const decision = snapshot?.strategies?.[STRATEGY_ID]?.confluence?.context?.reaction?.engine6GoLimit ?? null;
+    const cancelledNow = act?.status === "WORKING" && decision?.action === "RETEST_LIMIT_CANCEL"
+      && (decision.goKey === act.goKey || decision.cancelReason === "GO_REPLACED");
+    return { blockMarket: Boolean(act) && !cancelledNow, active: act ? { goKey: act.goKey, status: act.status, limitPrice: act.limitPrice } : null,
+      storeStatus: read.status, ...(cancelledNow ? { ignoredCancelledThisCycle: { goKey: act.goKey, reason: decision.cancelReason ?? null } } : {}) };
   } catch {
     return { blockMarket: false, active: null, storeStatus: "ERROR" };
   }

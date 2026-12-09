@@ -836,3 +836,4 @@ Newest at the bottom. One short entry per work session.
 - Replay Dec 4-8 (Engine 4 as recorded, #703 not merged): 4 placed, 3 filled, 1 cancelled, 0 false fills, +$330 (3 MES). `docs/engine28/backtests/GO_LIMIT_REPLAY_2026-12-08.md`.
 - Touches Engine 8 files (executor, gateway, route) and the Engine 3 v7 guard test's known-reader list: Engine 8 teammate and Engine 3 Lead should look. Waits on: Sentinel, owner merge, then the owner sets the flag.
 - Sentinel #704 fixes (same branch, rebased on main): cycle moved after the market path (step 4B); store lock + version CAS; duplicate booking -> journal confirm or FILL_UNKNOWN; STALE_GO cancel; Ironbeam age check by booking time. Tests 34 pass; full suite same 30 failing files as main.
+- Sentinel re-check fixes: an order this cycle already cancels no longer blocks the same-cycle MARKET entry; Ironbeam skips a limit fill more than 2 min after its fill bar (never chase). Tests 35 pass.

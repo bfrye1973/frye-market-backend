@@ -107,7 +107,7 @@ try {
 if (goLimitEnabled(process.env)) {
   try {
     const { goLimitMarketBlock } = await import("../logic/engine28GoLimit/goLimitCycle.js");
-    goLimitReport = goLimitMarketBlock();
+    goLimitReport = goLimitMarketBlock({ snapshot });
   } catch (error) {
     goLimitReport = { blockMarket: false, error: `GO_LIMIT_LOAD_ERROR: ${String(error?.message || error).slice(0, 200)}` };
   }
