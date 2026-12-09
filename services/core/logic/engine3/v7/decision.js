@@ -412,7 +412,7 @@ export function decide({
       }
     }
     // R4 rule 5 failed reclaim (Sentinel #549): after the reclaim GO a completed 5m close back inside the zone ends it.
-    if (config.r4.fibReclaimFailOnCloseInside && Number.isFinite(s.reclaimCloseMs) && bars5m.some((b) => b.closeTimeMs > s.reclaimCloseMs && b.closeTimeMs <= now && (D === "LONG" ? b.close < (s.reclaimLine ?? g.high) : b.close > (s.reclaimLine ?? g.low)))) cancels.push("FIB_BAND_RECLAIM_FAILED_R4");
+    if (config.r4.fibReclaimFailOnCloseInside && Number.isFinite(s.reclaimCloseMs) && (config.r4.fibReclaimTimeframe === "10m" ? bars10m : bars5m).some((b) => b.closeTimeMs > s.reclaimCloseMs && b.closeTimeMs <= now && (D === "LONG" ? b.close < (s.reclaimLine ?? g.high) : b.close > (s.reclaimLine ?? g.low)))) cancels.push("FIB_BAND_RECLAIM_FAILED_R4");
     const r19 = evidence?.rule19?.[OPP[D]];
     if (r19 && r19.rejectionCloseMs > est) cancels.push("FAST_APPROACH_MIDLINE_REJECTION_RULE19");
     // Opposite evidence cancels only when it is genuine opposing control: a path C reaction (completed

@@ -223,6 +223,11 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     // Rule 5: fib-band reclaim GO: siren SIREN (now or earlier this visit), a completed 5m bar dips into the band and
     // closes back above the zone top (LONG) / below the zone bottom (SHORT) = the call (path C FIB_BAND_RECLAIM).
     fibBandReclaimEnabled: true,
+    // Rule 5 timeframe. Owner Dec 8 2026 19:54 AZ ("price is not showing defense at all"): a 5m wick-and-close at the
+    // band after a fast drop is a siren, not a GO. "10m" = the reclaim needs a COMPLETED 10m bar that dips into the band
+    // and closes back above the zone top (mirror SHORT), and the reclaim fails on a completed 10m close back inside.
+    // Switch ENGINE3_V7_FIB_RECLAIM_10M_ENABLED (default OFF = "5m", today's rule).
+    fibReclaimTimeframe: "5m",
     // Rule 6: midline owner beats the edge. While buyers hold the midline from above (price above it, at least
     // this many completed 5m / 10m pullbacks into the midline band, every one closing back above), the sellers'
     // defense of the zone TOP is the target: no SHORT evidence (mirror for sellers / the bottom).
@@ -251,6 +256,9 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     confluenceTolPts: 3,           // price is "testing" a level cluster within this of its band (same as fibSiren.confluenceTolPts)
     engine18BigSizeClasses: Object.freeze(["BIG"]), // Engine 18 size classes that count as liquidity at the midline
     engine18CancelStates: Object.freeze(["FAILING", "BROKEN"]), // an Engine 18 level in these states cancels the expectation there
+    // Engine 18 level counts only for the side its defender protects (Dec 8 2026 bug fix: sellers defending 7,226 were
+    // counted as LONG support). Switch ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED (default OFF).
+    engine18DefenderMustMatch: false,
     gradeNeedsPublishTime: true,   // the confluence grade raise (toward A++) needs a real Engine 22 card publish time <= now
     // Engine 18 vote values read in strict mode (agreed with the Engine 4 Lead, Dec 3 21:47 AZ; was r6.engine18Votes):
     // anything else = that level not read. Used by the pre-open brief's Engine 18 votes.
@@ -297,6 +305,17 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   go: Object.freeze({
     enabled: false,
     maxMinutes: 60,
+    // P14 (f) NEXT ZONE (owner Dec 8 2026 19:35 AZ: "make the go signal end ... when it hits the next zone"). Switch
+    // ENGINE3_V7_GO_NEXT_ZONE_END_ENABLED (default OFF = shadow only, `go.nextZoneShadow`). ON: a GO ends when price
+    // reaches a different Engine 26 zone (inside it or its approach-side buffer); any call there starts fresh.
+    endAtNextZone: false,
+    // "Same zone" = low and high both within this of the GO's zone (Engine 26 redraws by ticks).
+    sameZoneTolPts: 0.25,
+    // P14 (g) SETUP FAILED on 10m (owner Dec 8 2026 20:10 AZ: "use 10m for both starting and ending"). Switch
+    // ENGINE3_V7_GO_END_ON_FAILED_SETUP_ENABLED (default OFF = shadow `go.setupFailedShadow`). ON: a GO started by a
+    // fib-band reclaim ends when a COMPLETED 10m bar after the start closes back through the reclaimed line (LONG: below
+    // it; SHORT: above it). 5m closes never end a GO.
+    endOnFailedSetup: false,
   }),
 
   // Pre-open brief (owner "go", Dec 6 2026 16:49 AZ; preOpenBrief.js). Switch ENGINE3_V7_PREOPEN_BRIEF_ENABLED (default
@@ -479,6 +498,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "r4.fibSirenAnchorGuard": "OWNER_LOCKED",
   "r4.fibBandFloorTolPts": "PRE_REGISTERED",
   "r4.fibBandReclaimEnabled": "OWNER_LOCKED",
+  "r4.fibReclaimTimeframe": "OWNER_LOCKED",
   "r4.midlineOwnerBeatsEdge": "OWNER_LOCKED",
   "r4.midlineOwnerMinHeldPullbacks": "PRE_REGISTERED",
   "r4.sweepMidlineHoldEnabled": "OWNER_LOCKED",
@@ -491,6 +511,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "r5.confluenceTolPts": "PRE_REGISTERED",
   "r5.engine18BigSizeClasses": "PRE_REGISTERED",
   "r5.engine18CancelStates": "OWNER_LOCKED",
+  "r5.engine18DefenderMustMatch": "OWNER_LOCKED",
   "r5.gradeNeedsPublishTime": "OWNER_LOCKED",
   "r5.engine18Votes": "OWNER_LOCKED",
   "chopNegotiation.enabled": "OWNER_LOCKED",
@@ -502,6 +523,9 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "acceptance.callNeedsPriceInsideZone": "OWNER_LOCKED",
   "go.enabled": "OWNER_LOCKED",
   "go.maxMinutes": "PRE_REGISTERED",
+  "go.endAtNextZone": "OWNER_LOCKED",
+  "go.sameZoneTolPts": "PRE_REGISTERED",
+  "go.endOnFailedSetup": "OWNER_LOCKED",
   "preOpen.enabled": "OWNER_OPEN",
   "preOpen.haltStartChicagoHour": "OWNER_LOCKED",
   "preOpen.reopenChicagoHour": "OWNER_LOCKED",

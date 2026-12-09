@@ -463,7 +463,8 @@ export function buildEvidence({
       const band = L ? { low: sr.low, high: sr.high } : { low: -sr.high, high: -sr.low };
       const line = Number.isFinite(sr.reclaimLine) ? sr.reclaimLine : null; // R5: reclaim the agreeing level itself
       const edge = line === null || line === (L ? g.high : g.low);
-      const fr = fibReclaimLong({ v5: fb(v5), g: edge ? gv : { ...gv, high: L ? line : -line }, band, sinceMs: sr.firstAtMs, price: Number.isFinite(price) ? (L ? price : -price) : null, config });
+      const frTf = r4.fibReclaimTimeframe === "10m" ? "10m" : "5m";
+      const fr = fibReclaimLong({ v5: fb(frTf === "10m" ? v10 : v5), tf: frTf, g: edge ? gv : { ...gv, high: L ? line : -line }, band, sinceMs: sr.firstAtMs, price: Number.isFinite(price) ? (L ? price : -price) : null, config });
       if (fr) candidates[dir].push(finalize(dir, edge ? fr : { ...fr, level: line === g.midline ? "MIDLINE" : "BAND" },
         { fibBand: { low: sr.low, high: sr.high }, ...(line !== null ? { reclaimLine: line } : {}) }));
     }
