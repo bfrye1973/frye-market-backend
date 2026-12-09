@@ -131,15 +131,17 @@ export function sweepMidlineHoldLong({ e5, e10, g, now = null, config = ENGINE3_
 }
 
 // Rule 5 (LONG view). `band` = { low, high } in LONG-view prices; `sinceMs` = first SIREN seen this visit.
-export function fibReclaimLong({ v5, g, band, sinceMs, price, config = ENGINE3_V7_CONFIG }) {
+export function fibReclaimLong({ v5, g, band, sinceMs, price, tf = "5m", config = ENGINE3_V7_CONFIG }) {
+  // tf "10m" (switch ENGINE3_V7_FIB_RECLAIM_10M_ENABLED): `v5` holds completed 10m bars; same rule on the 10m bar.
+  const barMs = tf === "10m" ? 10 * 60000 : 5 * 60000;
   if (!band || !Number.isFinite(band.low) || !Number.isFinite(band.high)) return null;
   const floor = band.low - config.r4.fibBandFloorTolPts;
   if (!Number.isFinite(price) || price < floor) return null;
   // "Closes BACK above": the bar traded inside the zone (low under the top) and inside the band, then closed above the top.
-  const bars = v5.filter((b) => b.closeTimeMs >= sinceMs - 5 * 60000 && b.low <= band.high && b.low < g.high && b.close > g.high);
+  const bars = v5.filter((b) => b.closeTimeMs >= sinceMs - barMs && b.low <= band.high && b.low < g.high && b.close > g.high);
   const r = bars.at(-1);
   if (!r) return null;
   if (v5.some((b) => b.closeTimeMs > r.closeTimeMs && (b.close < floor || (config.r4.fibReclaimFailOnCloseInside && b.close < g.high)))) return null;
-  return { path: "C", subtype: "FIB_BAND_RECLAIM", tf: "5m", level: "TOP", anchor: Math.min(r.low, floor),
-    facts: [{ family: "FIB_BAND_RECLAIM", tf: "5m", barCloseMs: r.closeTimeMs }], band: { low: band.low, high: band.high } };
+  return { path: "C", subtype: "FIB_BAND_RECLAIM", tf, level: "TOP", anchor: Math.min(r.low, floor),
+    facts: [{ family: "FIB_BAND_RECLAIM", tf, barCloseMs: r.closeTimeMs }], band: { low: band.low, high: band.high } };
 }

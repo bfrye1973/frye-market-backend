@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE3_V7_CONFIG, ENGINE3_V7_VERSION, ENGINE3_V7_REVISION } from "./engine3V7Config.js";
+const ON_VALUES = new Set(["yes", "true", "on", "1"]);
 import { readLocation } from "./location.js";
 import { trackVisit } from "./visit.js";
 import { updateZoneState } from "./zoneState.js";
@@ -26,9 +27,9 @@ import { preOpenEnabled, engine3V7PreOpenBriefEnabled, advance as preOpenAdvance
   PRE_OPEN_SHADOW_SCHEMA } from "./preOpenBrief.js";
 import { buildConfluence, confluenceSiren } from "./confluence.js";
 import { acceptanceOn, engine3V7AcceptanceEnabled } from "./midlineAcceptance.js";
-import { stableGoOn, engine3V7StableGoEnabled, stepGo, goNextZoneEndOn, engine3V7GoNextZoneEndEnabled } from "./stableGo.js";
+import { stableGoOn, engine3V7StableGoEnabled, stepGo, goNextZoneEndOn, engine3V7GoNextZoneEndEnabled, goEndOnFailedSetupOn, engine3V7GoEndOnFailedSetupEnabled } from "./stableGo.js";
 import { chopNegotiationOn, engine3V7ChopNegotiationEnabled, CHOP_NEGOTIATION_SHADOW_SCHEMA } from "./chopNegotiation.js";
-export { engine3V7AcceptanceEnabled, engine3V7StableGoEnabled, engine3V7ChopNegotiationEnabled, engine3V7GoNextZoneEndEnabled };
+export { engine3V7AcceptanceEnabled, engine3V7StableGoEnabled, engine3V7ChopNegotiationEnabled, engine3V7GoNextZoneEndEnabled, engine3V7GoEndOnFailedSetupEnabled };
 
 export const ENGINE3_V7_SCHEMA = "engine3.v7.record.v1";
 const STATE_SCHEMA = "engine3.v7.state.v1";
@@ -313,7 +314,10 @@ function core(args) {
   const goRun = stepGo({ prior: goOn ? prior?.go : prior?.goShadow, now, price, call: { direction: d.direction, grade, heldCycles: d.heldCycles, call: callRec },
     startOk: goStartOk, startBlockers: entry.blockers.map((b) => b.code), g, bufferSide: v.view.bufferSide ?? location.approachSide ?? null, visitId: v.view.visitId,
     candidateId: location.candidateId ?? null, bars10m, killed: goKilled, openTradeDirection,
-    maxMinutes: args.goMaxMinutes, sessionBoundaryMs, nextZoneEnd: goNextZoneEndOn(args, config), config });
+    maxMinutes: args.goMaxMinutes, sessionBoundaryMs, nextZoneEnd: goNextZoneEndOn(args, config),
+    // P14 (g): the line a fib-band reclaim GO was made at (kept from the GO start).
+    setupLine: d.subtype === "FIB_BAND_RECLAIM" && g ? (Number.isFinite(d.state?.reclaimLine) ? d.state.reclaimLine : d.direction === "LONG" ? g.high : g.low) : null,
+    failedSetupEnd: goEndOnFailedSetupOn(args, config), config });
 
   const preCodes = [...(pre?.codes ?? []), ...(carryNow?.status && carryNow.final !== false ? [`PRE_OPEN_${carryNow.status}`] : [])];
   const output = {
@@ -589,6 +593,8 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
     const goEnv = args?.stableGoEnabled === undefined && engine3V7StableGoEnabled(process.env) ? { stableGoEnabled: true } : {};
     // P14 (f) next-zone end (owner Dec 8 19:35 AZ): ENGINE3_V7_GO_NEXT_ZONE_END_ENABLED=yes, only when args do not set it.
     if (args?.goNextZoneEndEnabled === undefined && engine3V7GoNextZoneEndEnabled(process.env)) goEnv.goNextZoneEndEnabled = true;
+    // P14 (g) 10m setup-failed end (owner Dec 8 20:10 AZ): ENGINE3_V7_GO_END_ON_FAILED_SETUP_ENABLED=yes, only when args do not set it.
+    if (args?.goEndOnFailedSetupEnabled === undefined && engine3V7GoEndOnFailedSetupEnabled(process.env)) goEnv.goEndOnFailedSetupEnabled = true;
     // Pre-open brief switch: ENGINE3_V7_PREOPEN_BRIEF_ENABLED (default OFF), read here so the snapshot needs no change.
     let preOpenBriefEnabled = args?.preOpenBriefEnabled;
     if (preOpenBriefEnabled === undefined) { try { preOpenBriefEnabled = engine3V7PreOpenBriefEnabled(process.env); } catch { preOpenBriefEnabled = false; } }
@@ -597,7 +603,15 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
     if (weEnabled === undefined) { try { weEnabled = engine3V7WaveEndStateEnabled(process.env); } catch { weEnabled = false; } }
     // Chop negotiation switch (owner Dec 8, P12): ENGINE3_V7_CHOP_NEGOTIATION_ENABLED=yes, only when args do not set it.
     const negEnv = args?.chopNegotiationEnabled === undefined && engine3V7ChopNegotiationEnabled(process.env) ? { chopNegotiationEnabled: true } : {};
-    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, ...accEnv, ...goEnv, ...negEnv, preOpenBriefEnabled, waveEndStateEnabled: weEnabled, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
+    // Engine 18 defender-must-match (Dec 8 20:00 AZ bug fix): ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED=yes, only when args
+    // do not pass a config of their own.
+    // Fib-band reclaim on completed 10m bars (owner Dec 8 20:10 AZ): ENGINE3_V7_FIB_RECLAIM_10M_ENABLED=yes.
+    const envOn = (k) => ON_VALUES.has(String(process.env[k] ?? "").trim().toLowerCase());
+    const e18Match = envOn("ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED"), fib10 = envOn("ENGINE3_V7_FIB_RECLAIM_10M_ENABLED");
+    const cfgEnv = args?.config === undefined && (e18Match || fib10) ? { config: { ...ENGINE3_V7_CONFIG,
+      ...(e18Match ? { r5: Object.freeze({ ...ENGINE3_V7_CONFIG.r5, engine18DefenderMustMatch: true }) } : {}),
+      ...(fib10 ? { r4: Object.freeze({ ...ENGINE3_V7_CONFIG.r4, fibReclaimTimeframe: "10m" }) } : {}) } } : {};
+    const run = buildEngine3V7({ ...(args || {}), ...cfgEnv, ...roomEnv, ...accEnv, ...goEnv, ...negEnv, preOpenBriefEnabled, waveEndStateEnabled: weEnabled, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
     output = run?.output ?? null;
     if (!output || output.ok !== true) errors.push(`v7: ${output?.error ?? "NO_OUTPUT"}`);
     let saved = { saved: false, reasonCode: "NO_STATE_TO_SAVE" };
