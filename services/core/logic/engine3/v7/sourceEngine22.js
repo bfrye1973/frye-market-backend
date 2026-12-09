@@ -185,7 +185,7 @@ const waveKey = (x) => { const k = String(x ?? "").toUpperCase().replace(/[^A-Z0
 // CONFIRMED, publishedAtUtc, price }, expectedNext, summary. Old names still read. A time is only what Engine 22 wrote:
 // a missing time stays null (never assumed). CANDIDATE = siren / expectation only; CONFIRMED with a publish time <= now
 // = A++ eligible (the confirming bar check is in runEngine3V7: publish time <= the call's evidence bar close).
-export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars10m = [], r6 = false } = {}) {
+export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars10m = [], r6 = false, waveEndState = false } = {}) {
   const notRead = (reason) => ({ read: false, reasonIfNot: reason, text: "Submicro not read", source: SUBMICRO_CARD_SOURCE });
   try {
     if (!Number.isFinite(now)) return notRead("NO_EVALUATION_TIME");
@@ -272,6 +272,7 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
       expectedSide: corrective && expectation.state === "ACTIVE" ? (nextDir === "UP" ? "LONG" : "SHORT") : null,
       expectation,
       publishedAt: pub !== null ? new Date(pub).toISOString() : null, publishTimeKnown, points,
+      ...(waveEndState ? { waveEndState: readWaveEndState({ m, pack, now, direction }) } : {}),
       ...(r6 ? { waveEnd, summary: typeof m.summary === "string" ? m.summary : m.summary && typeof m.summary === "object" ? (m.summary.text ?? m.summary.label ?? null) : null,
         engine22ExpectedNext: m.expectedNext && typeof m.expectedNext === "object" ? { wave: m.expectedNext.wave ?? null, direction: m.expectedNext.direction ?? null,
           label: m.expectedNext.label ?? null } : typeof m.expectedNext === "string" ? { label: m.expectedNext } : null } : {}),
@@ -284,12 +285,65 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
   }
 }
 
+// ---- Wave-end STATE (Engine 22 #642 / #662: waveEnd.status CANDIDATE | DEVELOPING | CONFIRMED | KILLED) -----------------
+// Added for Engine 3 v7 (owner "go" Dec 7 2026 14:30 AZ). Only when the caller asks (`waveEndState: true`): every existing
+// output field of the shared reader is unchanged, and Engine 4 v8 (which does not ask) gets the same card as before.
+// Fields read from currentWavelength.ownerNov29LowerDegree.submicro.waveEnd (as Engine 22 publishes them):
+//   status, price, wave, scope, level (label, e.g. "(ii) 0.5" / "C 2.0"), levelDetail { list, key, price }, kill, confirm,
+//   touchedAt / observedAtUtc, statusChangedAtUtc, publishedAtUtc / publishFromUtc (known-at), label.
+// Point in time: known-at = publishedAtUtc (else publishFromUtc). No known-at = NO_PUBLISH_TIME; known-at (or the status
+// change) after `now` = NOT_YET_PUBLISHED. Neither is ever used. The level counts as touched only by a published touch
+// (status TOUCHED, touch time <= now) on its own list (C ladder = submicro.levels, Minute (ii) retrace = minute.levels), or,
+// when the card names no list level, by the wave-end price itself at / beyond the level price in the wave direction.
+const WAVE_END_STATES = new Set(["CANDIDATE", "DEVELOPING", "CONFIRMED", "KILLED"]);
+function readWaveEndState({ m, pack, now, direction }) {
+  try {
+    const we = m?.waveEnd;
+    if (!we || typeof we !== "object") return null;
+    const known = toMs(we.publishedAtUtc ?? we.publishFromUtc);
+    const changed = toMs(we.statusChangedAtUtc);
+    const raw = String(we.status ?? "").toUpperCase();
+    const base = { source: `${SUBMICRO_CARD_SOURCE}.waveEnd`, knownAt: known !== null ? new Date(known).toISOString() : null };
+    if (known === null) return { ...base, status: "NO_PUBLISH_TIME", visible: false, note: "no Engine 22 publish time: not used" };
+    if (known > now || (changed !== null && changed > now)) return { ...base, status: "NOT_YET_PUBLISHED", visible: false, note: "published after now: not seen" };
+    const status = WAVE_END_STATES.has(raw) ? raw : "UNKNOWN";
+    const ld = we.levelDetail && typeof we.levelDetail === "object" ? we.levelDetail : null;
+    const list = ld?.list === "MINUTE_W2_RETRACE" ? (Array.isArray(pack?.minute?.levels) ? pack.minute.levels : []) : Array.isArray(m.levels) ? m.levels : [];
+    const price = num(we.price);
+    // The level the wave end sits at: the card's own levelDetail; else the nearest Submicro level within 3.00 pts (Engine 22's rule).
+    let lv = ld ? list.find((l) => (ld.key != null && l?.key === ld.key) || num(l?.price) === num(ld.price)) ?? null : null;
+    if (!ld && price !== null) lv = (Array.isArray(m.levels) ? m.levels : []).filter((l) => num(l?.price) !== null && Math.abs(num(l.price) - price) <= 3)
+      .sort((a, b) => Math.abs(num(a.price) - price) - Math.abs(num(b.price) - price))[0] ?? null;
+    const levelPrice = num(ld?.price) ?? num(lv?.price);
+    const tAt = lv ? toMs(lv.touchedAtUtc ?? lv.touchedAt) : null;
+    const byCard = Boolean(lv) && String(lv.status ?? "") === "TOUCHED" && tAt !== null && tAt <= now;
+    const byPrice = !byCard && price !== null && levelPrice !== null && (direction === "DOWN" ? price <= levelPrice : price >= levelPrice);
+    const killPrice = num(we.kill?.price ?? we.kill);
+    const confirmPrice = num(we.confirm?.price ?? we.confirm);
+    const touchedAt = toMs(we.touchedAt ?? we.observedAtUtc);
+    return {
+      ...base, status, visible: true, rawStatus: we.status ?? null,
+      price, wave: typeof we.wave === "string" ? we.wave : null, scope: typeof we.scope === "string" ? we.scope : null,
+      level: typeof we.level === "string" ? we.level : null, levelPrice, levelList: ld?.list ?? (lv ? "C_LADDER" : null), levelKey: ld?.key ?? lv?.key ?? null,
+      levelTouched: byCard || byPrice, levelTouchedBy: byCard ? "CARD_TOUCH" : byPrice ? "WAVE_END_PRICE" : null,
+      levelTouchedAt: byCard ? new Date(tAt).toISOString() : byPrice && touchedAt !== null && touchedAt <= now ? new Date(touchedAt).toISOString() : null,
+      kill: killPrice !== null ? { price: killPrice, when: direction === "UP" ? "CLOSE_ABOVE" : "CLOSE_BELOW", timeframe: "10m" } : null,
+      confirm: confirmPrice !== null ? { price: confirmPrice } : null,
+      touchedAt: touchedAt !== null && touchedAt <= now ? new Date(touchedAt).toISOString() : null,
+      statusChangedAt: changed !== null ? new Date(changed).toISOString() : null,
+      publishedAt: new Date(known).toISOString(), label: typeof we.label === "string" ? we.label : null,
+    };
+  } catch {
+    return { status: "READ_ERROR_IGNORED", visible: false };
+  }
+}
+
 // ---- SHARED READER (R6, agreed with the Engine 4 Lead, Dec 3 21:47 AZ) --------------------------------------------
 // ONE Submicro reader for every engine, so Engine 3 and Engine 4 can never disagree on the wave. Stable contract:
 //   readEngine22SubmicroCard({ engine22WaveStrategy, now, bars10m = [], r6 = false }) -> card
 //   card = { read, reasonIfNot, source, wave, direction, status, corrective, complete, origin, levels[], nextLevel,
 //            invalidation, expectedNext, expectedSide, expectation, publishedAt, publishTimeKnown, points, text,
-//            (r6) waveEnd, summary, engine22ExpectedNext }
+//            (r6) waveEnd, summary, engine22ExpectedNext, (waveEndState: true) waveEndState }
 // Pure, never throws, no lookahead (a card / touch / wave end published after `now` is not seen). Same function as
 // readSubmicroCard (kept for existing callers). Engine 4 v8 already uses readSubmicroCard for its R5 card; its
 // submicroContext (logic/engine4/v8/context.js) still uses the older normalizeEngine22Submicro: the Engine 4 Lead

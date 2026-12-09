@@ -213,6 +213,26 @@ function freshState(visitId) {
     pending: null, cancelledAtBarCloseMs: null, cancelledDir: null, cancelReason: null, exitAtMs: null, reentryAtMs: null, lastHeldView: null, lastBarCloseMs: null, calls: 0, evidenceIds: [], weakening: [] };
 }
 
+// Pre-open brief (preOpenBrief.js): the decision state of a call carried across the halt into the new visit, as if it
+// had been established on the re-check bar (cancels then read only bars after it). Held cycles restart from the
+// carried count; decide() adds the cycle of this bar. lastSupportCloseMs = the re-check bar (the re-pass is support).
+export function seedCarriedCall({ visitId, call, establishedBarCloseMs, now, price, candidateId = null, haltStartMs = null }) {
+  return Object.assign(freshState(visitId), {
+    held: call.direction, path: call.path ?? null, subtype: call.subtype ?? null, level: call.level ?? null, tf: call.tf ?? null,
+    anchor: Number.isFinite(call.anchor) ? call.anchor : null, untestedMidline: false, establishedAtMs: now, establishedBarCloseMs,
+    establishedPrice: Number.isFinite(price) ? price : null, lastSupportCloseMs: establishedBarCloseMs, heldCycles: Math.max(0, call.heldCycles ?? 0),
+    callCandidateId: candidateId, callEvidenceCloseMs: establishedBarCloseMs, callEvidenceTf: "1m", calls: 1,
+    carriedFromBrief: { haltStartMs, establishedBarCloseMs },
+  });
+}
+// Pre-open brief guard: the carried call ends (to NEUTRAL, like a rule 20 cancel) on a broken kill / held 10m break.
+export function dropHeldCall(prior, reason, atBarCloseMs) {
+  if (prior?.schema !== SCHEMA || !prior.held) return prior;
+  return Object.assign(structuredClone(prior), { held: null, path: null, subtype: null, level: null, tf: null, anchor: null, fastFlip: false, heldCycles: 0, pending: null,
+    establishedAtMs: null, establishedBarCloseMs: null, establishedPrice: null, cancelledAtBarCloseMs: atBarCloseMs, cancelledDir: prior.held, cancelReason: reason,
+    evidenceIds: [], weakening: [], breakoutBox: null, reclaimCloseMs: null, sirenAtCall: null, carriedFromBrief: null });
+}
+
 // R4: the held 10m midline break (rule 1) is the background call: any other qualified path of the same direction
 // tags the signal first (the reaction that is happening now), the break tags it only when it stands alone.
 const BACKGROUND = new Set(["MIDLINE_10M_BREAK_HELD", "MIDLINE_ACCEPTANCE"]); // acceptance: background like the held break

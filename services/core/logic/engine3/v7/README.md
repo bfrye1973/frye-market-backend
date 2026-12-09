@@ -30,6 +30,7 @@ A later part can only stop or downgrade a call.
 | `sourceEngine22.js` | Engine 22 readers: Submicro card (R5), legacy `normalizeEngine22Submicro` / `normalizeEngine22Fib` (moved unchanged) |
 | `sourceEngine18.js` | Engine 18 readers: liquidity at the midline / edges (R5), legacy `readEngine18Context` (moved unchanged) |
 | `confluence.js` | R5 generic level confluence (Submicro x zone x Engine 18) -> the siren when the C-target siren has no data |
+| `preOpenBrief.js` | pre-open brief (Dec 6): capture at the close, brief at 15:45 AZ, carry / guards at the reopen (switch, default OFF) |
 | `engine3V7Config.js` | every threshold, each labelled OWNER_LOCKED / PRE_REGISTERED / OWNER_OPEN |
 | `runEngine3V7.js` | orchestrator, spec §5 record + `reason`, store, health, kill switch |
 
@@ -465,3 +466,86 @@ sellers' rejections of the zone top.
   own `priceInZoneOrBand` check, the Engine 4 v8 same-visit check and the Engine 26 candidate / zone match still block once
   price is beyond the buffer or the visit / candidate changed: Engine 28 team to switch those to the `go` fields.
 
+## Pre-open brief (owner "go" Dec 6 2026 16:49 AZ; switch `ENGINE3_V7_PREOPEN_BRIEF_ENABLED`, default OFF)
+Why: Dec 6 16:00 AZ reopen, v7 started a fresh visit (rule 3, then rule 21) although buyers had owned the 7,288 midline into
+Friday's close, reached LONG A++ only at the zone top (rule 17 blocked) and the move left. v7 forgot everything over the halt.
+Config `config.preOpen` (all keys labelled). Clock in America/Chicago: halt 16:00 CT (15:00 AZ winter), build 16:45 CT
+(15:45 AZ), reopen 17:00 CT (Friday -> Sunday).
+1. **Capture** (`preOpenBrief.js : captureOf`, every cycle outside a halt with a completed 1m bar <= 2 min old): zone, visit,
+   midline owner / defended 10m tests per side / bias / held breaks, last call, Engine 22 Submicro card (shared reader
+   `readEngine22SubmicroCard`, through `context.js : readPreOpenSources`), Engine 18 votes + their time.
+2. **Brief** (`buildBrief`, record `engine3V7.preOpenBrief.v1`), built once per halt at halt start + 45 min (or the first cycle
+   after it) from the stored capture (taken at or before the halt start) and completed bars that closed at or before the halt
+   start (no lookahead): candle action (10m / 5m swing high / low, higher lows / lower highs, last N 10m closes vs the midline,
+   who held the close, last sweep), asOf + source times. Capture > 30 min before the halt = `CAPTURE_STALE` (logged, unused).
+3. **Carry** (`decideCarry`, `finishCarry`, decided once inside 30 min after the reopen): the first completed 1m bar after the
+   reopen inside the SAME zone (zoneId or low / high) or its §8 approach buffer -> after 2 completed bars the carried call must
+   re-pass: price feed ok (else deferred), midline owner at the close on its side, kill level (brief + card read now) not broken
+   by any completed 1m / 5m / 10m close or the as-of price, Engine 22 expectation not cancelled, no held 10m break against it
+   (at the close, now, or two 10m closes since the reopen), every 1m close since the reopen and the as-of price on its side of
+   the midline (hold band counts), then `decide` + `checkEntry` re-run on the seeded call (`decision.js : seedCarriedCall`;
+   rule 17 etc.). Pass + switch ON = the call is held from the re-check bar, held cycles restart from the carried count.
+   Fail = `CARRY_DROPPED` (today's behaviour). Gap outside zone + buffer / other zone = fresh visit, brief as context only.
+4. **Guard** (`carriedGuard`): while the carried call is held, a completed close beyond the kill or a held 10m break against it
+   ends it (`decision.js : dropHeldCall`). Normal v7 cancels apply as for any call.
+5. **Record**: `preOpenBrief` (full until the carry window ends, then a summary), `preOpenBrief.carry`, `preOpenBrief.lookedAt`
+   (added as line 6 of `context.lookedAt` when R5 is on); switch OFF also publishes `preOpenBriefShadow` (what would have been
+   carried, `liveEffect: false`). OFF = decisions byte-identical to v7 without any brief (test).
+6. **Persistence**: the v7 state file (`ENGINE3_V7_STATE_FILE`, default on the Render persistent disk `/var/data/...`) holds
+   `preOpen` (capture, brief, carry); a state version change carries it over.
+7. **Engine 22 at the reopen (fix, owner "go" Dec 7 14:30 AZ; Zone Lab real Dec 4 -> 6 replay on @9a8929ed)**: the kill and wave
+   context of the carry come from the CURRENT Engine 22 Submicro card read that cycle (`preOpenBrief.js : currentCardRule`, shared
+   reader, point in time), never from the card saved in the brief (`engine22.contextOnly: true`, `cancelledAtClose`). On Dec 6 the
+   saved card was Friday's W2 count (kill 7,318, broken 08:10 AZ Friday, expectation cancelled) and dropped the carry. Modes:
+   `CURRENT_CARD` (its kill checked on closes since the reopen / since the carry), `KILLED_SINCE` (count killed since then: drop /
+   end), `PRICE_RULES_ONLY` (not read, no kill, or cancelled / KILLED / recount before the reopen: no kill from it; midline side,
+   held 10m break, price guard and entry checks still apply; said in `carry.context.engine22Now.note`, the reason and the
+   looked-at line). `carriedGuard` uses the same rule.
+Interpretations to confirm (Lead / owner): the kill check for the carry uses 1m closes too (stricter than Engine 22's 10m kill);
+an entry-check block at the re-check drops the carry for the session (literal reading of the order); a carried call needs a
+published call at the close (midline ownership alone carries nothing); grade is recomputed at the reopen (the close grade is
+context). Holidays are not modelled: an early close makes the capture stale (brief ignored).
+
+## Engine 22 wave-end state (owner "go" Dec 7 2026 14:30 AZ; switch `ENGINE3_V7_WAVE_END_STATE_ENABLED`, default OFF)
+Why: Engine 22 publishes `waveEnd.status` CANDIDATE | DEVELOPING | CONFIRMED | KILLED on the Submicro card (#642, #662), but v7
+read only `completionConfirmed` / a CONFIRMED wave end, so it showed "Submicro C DOWN developing" next to a CANDIDATE C end.
+1. **Shared reader** (`sourceEngine22.js : readEngine22SubmicroCard`, option `waveEndState: true`, additive): adds `waveEndState`
+   { status, visible, price, wave, scope, level, levelPrice, levelList, levelKey, levelTouched, levelTouchedBy, levelTouchedAt,
+   kill { price, when, timeframe }, confirm, touchedAt, statusChangedAt, publishedAt (known-at), label }. Read from
+   `ownerNov29LowerDegree.submicro.waveEnd` (status, price, wave, scope, level, levelDetail { list, key, price }, kill, confirm,
+   touchedAt / observedAtUtc, statusChangedAtUtc, publishedAtUtc / publishFromUtc); the level touch from `submicro.levels` (C
+   ladder) or `minute.levels` (Minute (ii) retrace) with a touch time <= now, else the wave-end price at / beyond the level. Known-at
+   (or status change) after now = NOT_YET_PUBLISHED, none = NO_PUBLISH_TIME: never used. Callers that do not ask (Engine 4 v8, R6)
+   get the same card as before (test).
+2. **Support** (`waveEndState.js : waveEndSupport`, read in `context.js : readWaveEndStep` every cycle): CANDIDATE + level touched +
+   kill not broken (no completed 10m close beyond it since the wave-end bar) + corrective wave + expectation active = the wave-end
+   siren for the side after the wave (C DOWN -> LONG). CONFIRMED = the same, confidence HIGH (level not re-checked). KILLED (or a
+   10m close beyond the kill) drops any wave-end support at once. DEVELOPING / unknown = none.
+3. **ON**: the support fills the wave-end slot the existing rules already read: the normalized Engine 22 context
+   (`applyToEngine22`: R3 A++ path `WAVE_END_REJECTION`, rule 13 "wave end at the zone" raise) and the card view of the R5/R6
+   confluence raise (`applyToCard`: `aPlusPlusEligible`, still lowered by `r6GradeAdjust` when published after the call's confirming
+   bar). Price proof is unchanged: the wave end never calls alone. Record `waveEndState`; the Submicro line of "What Engine 3 looked
+   at" and the reason add e.g. "wave end CANDIDATE at 7,209.50 ((ii) 0.5): LONG siren (price must still confirm)".
+4. **OFF**: live record unchanged (test: identical to a card with no wave end, and to a run without the shadow; real Dec 7 replay main
+   vs branch identical). While the card shows a published wave end, a parallel shadow v7 with the switch ON runs on its own state
+   chain (`state.waveEndShadow`) and publishes `waveEndStateShadow` { live, wouldBe, differs, liveEffect: false }.
+Note for the Lead: Engine 22's `publishedAtUtc` is the rule's from-time, not the deploy time. On Dec 7 the CANDIDATE carried
+20:03Z (13:03 AZ) but first appeared in Replay at the 13:50 AZ snapshot (#662 deploy). Live is causal; a replay fed a later card
+for an earlier time would not be.
+
+## #647 x stable GO (#696) — rebased Dec 8 2026 on main d8c89b11
+- **Halt (P14 e, pre-open switch ON only).** `stepGo({ sessionBoundaryMs })`: a GO started before the latest daily / weekend
+  halt start ends `SESSION_HALT` on the first cycle at or after it; no GO starts while `inHalt(now)`. At the reopen the carried
+  call (decideCarry + finishCarry, then this cycle's full entry checks) is the only way the close's story starts a GO, and that
+  GO is new: `startedAtMs` = the reopen cycle, `go.maxMinutes` counts from it. Carry dropped = no GO from the close.
+  Switch OFF: `sessionBoundaryMs` = null, `stepGo` exactly as #696.
+- **Engine 22 kill (P14 b).** The card's own kill (fibSiren `COUNT_KILLED_10M_CLOSE` / `ENGINE22_COUNT_INVALID`, expectation
+  `INVALIDATION_BROKEN_10M_CLOSE`) is read exactly as #696. With the wave-end state switch ON, `waveEndSupport.dropAll`
+  (Engine 22 wave end KILLED, or a completed 10m close beyond the wave-end kill) is also a P14 (b) kill, with the wave-end
+  kill's side (CLOSE_BELOW ends a LONG, CLOSE_ABOVE a SHORT, unknown = both) and the same "only if not already killed at the
+  GO start" rule. Wave-end switch OFF: the KILLED state is shadow only (`waveEndStateShadow`).
+- **Carry guard vs GO.** The carried call itself is still dropped by a completed 1m / 5m / 10m close beyond the CURRENT card's
+  kill (`preOpen.killCheckTimeframes`); a GO started from it ends only on P14 (a)–(e) (10m reads), as every other GO.
+- **Switch-OFF output.** With both #647 switches OFF the live record equals main field for field; #647 only adds
+  `preOpenBrief` (with its own `reasonCodes` / `lookedAt`), `preOpenBriefShadow`, `waveEndStateShadow` and state keys
+  `preOpen` / `waveEndShadow`. Pre-open codes and the "6. pre-open brief" looked-at line join the live record only when ON.
