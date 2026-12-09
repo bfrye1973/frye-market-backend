@@ -858,3 +858,8 @@ Newest at the bottom. One short entry per work session.
 - Rulebook §6: chop negotiation row corrected to live (Dec 8 18:43).
 - Waits on: owner "merge", then the switch. Check no open trade before merging.
 - 20:00-20:25 AZ (same session): Dec 8 19:47 LONG A++ GO came from ONE 5m fib-band reclaim (19:40-19:45 bar) + Engine 18 "top 7226 DEFENDED" that was SELLERS defending (confluence was defender-blind). The stable GO then held through v7's own 5m band-floor cancel (20:00). Owner 20:03: the GO was meant to hold through flicker, not through a failed setup; 20:10: "use 10m for both starting and ending", 20:12: "change that right now ... we will test it live". Added to #709: ENGINE3_V7_FIB_RECLAIM_10M_ENABLED, ENGINE3_V7_GO_END_ON_FAILED_SETUP_ENABLED (10m only), and the #711 defender fix (ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED). All default OFF. Owner agreed Engine 4 must not confirm without volume (no Engine 4 change). Crash check with all switches on: stable GO / R4 / R5 test files pass.
+
+## 2026-12-09 09:05 AZ — Engine 22 Navigator → new manager
+- Owner asked for a fresh Engine 22 manager (chat too long). Wrote `docs/engine22/MANAGER_HANDOFF.md`: start ritual, how Brian works, Elliott summary (pointers to WAVE_RULES P1–P14 + Learner Handbook), live count 12/09 (Subminute (2) 7212.00 / (3) 7295.75 from owner chart, NOT on cards yet; wave (4) 7276.00 / 7263.75 / 7254.00, limit 7272.25; kill 10m close < 7190), open work, team, guardrails.
+- Merged 12/08: #701, FE #301. #708 (status-change alerts, every degree) Sentinel APPROVED f8f672f — waits on owner "merge 708".
+- Next: card update for (2)/(3)/(4) after owner confirms; then Count Engine v2 P2 (engine finds pivots itself).
