@@ -26,9 +26,9 @@ import { preOpenEnabled, engine3V7PreOpenBriefEnabled, advance as preOpenAdvance
   PRE_OPEN_SHADOW_SCHEMA } from "./preOpenBrief.js";
 import { buildConfluence, confluenceSiren } from "./confluence.js";
 import { acceptanceOn, engine3V7AcceptanceEnabled } from "./midlineAcceptance.js";
-import { stableGoOn, engine3V7StableGoEnabled, stepGo } from "./stableGo.js";
+import { stableGoOn, engine3V7StableGoEnabled, stepGo, goNextZoneEndOn, engine3V7GoNextZoneEndEnabled } from "./stableGo.js";
 import { chopNegotiationOn, engine3V7ChopNegotiationEnabled, CHOP_NEGOTIATION_SHADOW_SCHEMA } from "./chopNegotiation.js";
-export { engine3V7AcceptanceEnabled, engine3V7StableGoEnabled, engine3V7ChopNegotiationEnabled };
+export { engine3V7AcceptanceEnabled, engine3V7StableGoEnabled, engine3V7ChopNegotiationEnabled, engine3V7GoNextZoneEndEnabled };
 
 export const ENGINE3_V7_SCHEMA = "engine3.v7.record.v1";
 const STATE_SCHEMA = "engine3.v7.state.v1";
@@ -313,7 +313,7 @@ function core(args) {
   const goRun = stepGo({ prior: goOn ? prior?.go : prior?.goShadow, now, price, call: { direction: d.direction, grade, heldCycles: d.heldCycles, call: callRec },
     startOk: goStartOk, startBlockers: entry.blockers.map((b) => b.code), g, bufferSide: v.view.bufferSide ?? location.approachSide ?? null, visitId: v.view.visitId,
     candidateId: location.candidateId ?? null, bars10m, killed: goKilled, openTradeDirection,
-    maxMinutes: args.goMaxMinutes, sessionBoundaryMs, config });
+    maxMinutes: args.goMaxMinutes, sessionBoundaryMs, nextZoneEnd: goNextZoneEndOn(args, config), config });
 
   const preCodes = [...(pre?.codes ?? []), ...(carryNow?.status && carryNow.final !== false ? [`PRE_OPEN_${carryNow.status}`] : [])];
   const output = {
@@ -587,6 +587,8 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
     const accEnv = args?.acceptanceEnabled === undefined && engine3V7AcceptanceEnabled(process.env) ? { acceptanceEnabled: true } : {};
     // Stable GO switch (owner Dec 8, P14): ENGINE3_V7_STABLE_GO_ENABLED=yes, only when args do not set it.
     const goEnv = args?.stableGoEnabled === undefined && engine3V7StableGoEnabled(process.env) ? { stableGoEnabled: true } : {};
+    // P14 (f) next-zone end (owner Dec 8 19:35 AZ): ENGINE3_V7_GO_NEXT_ZONE_END_ENABLED=yes, only when args do not set it.
+    if (args?.goNextZoneEndEnabled === undefined && engine3V7GoNextZoneEndEnabled(process.env)) goEnv.goNextZoneEndEnabled = true;
     // Pre-open brief switch: ENGINE3_V7_PREOPEN_BRIEF_ENABLED (default OFF), read here so the snapshot needs no change.
     let preOpenBriefEnabled = args?.preOpenBriefEnabled;
     if (preOpenBriefEnabled === undefined) { try { preOpenBriefEnabled = engine3V7PreOpenBriefEnabled(process.env); } catch { preOpenBriefEnabled = false; } }

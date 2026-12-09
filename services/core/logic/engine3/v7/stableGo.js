@@ -18,6 +18,10 @@
 //         halt; at the reopen a new GO can start only legitimately (a carried call that passed every pre-open re-check
 //         and this cycle's entry checks, or a fresh call), and its go.maxMinutes clock runs from that new start.
 //         Not passed (null, the default) = no session end, exactly as #696.
+//     (f) NEXT_ZONE_REACHED  only with ENGINE3_V7_GO_NEXT_ZONE_END_ENABLED (owner Dec 8 19:35 AZ): price reaches a
+//         DIFFERENT Engine 26 zone (inside it or its approach-side buffer). The GO belonged to its own zone; whatever
+//         Engine 3 says at the next zone (a SHORT off it, or a new LONG) starts fresh with that zone's own checks.
+//         Switch OFF: the GO is unchanged and `nextZoneShadow` records when it would have ended.
 //   NOT an end: price leaving the zone / buffer in the GO's favour (or the visit ending), grade changes, a single 10m
 //   close or a wick against it, 1–2 pt pokes, room, the per-minute entry checks.
 //   ORDER SIDE (fields only; Engine 3 never places or changes orders): entryArea = drawn zone + approach-side buffer;
@@ -27,11 +31,12 @@
 // Switch: ENGINE3_V7_STABLE_GO_ENABLED (default OFF; config go.enabled). OFF = live output unchanged plus `goShadow`.
 
 import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
+import { inZoneOrApproachBand } from "./zoneBuffer.js";
 
 const ON = new Set(["yes", "true", "on", "1"]);
 const MIN = 60000;
 export const GO_STATE_SCHEMA = "engine3.v7.go.v1";
-export const GO_END_REASONS = Object.freeze(["HELD_10M_BREAK_AGAINST", "ENGINE22_COUNT_INVALIDATED", "OPPOSITE_CALL", "TIME_LIMIT_NO_FILL", "SESSION_HALT"]);
+export const GO_END_REASONS = Object.freeze(["HELD_10M_BREAK_AGAINST", "ENGINE22_COUNT_INVALIDATED", "OPPOSITE_CALL", "TIME_LIMIT_NO_FILL", "SESSION_HALT", "NEXT_ZONE_REACHED"]);
 // Checked once, when the GO starts (owner Dec 8). Listed on the record so nobody has to guess.
 export const GO_START_ONLY_CHECKS = Object.freeze([
   "P9 location (rule 2: zone or approach-side buffer)", "rule 12 held 2 cycles", "rule 10 midline chop", "rule 15 half-zone",
@@ -42,6 +47,27 @@ export const GO_START_ONLY_CHECKS = Object.freeze([
 /** Env switch (default OFF): ENGINE3_V7_STABLE_GO_ENABLED = yes/true/on/1. */
 export function engine3V7StableGoEnabled(env = process.env) {
   return ON.has(String(env?.ENGINE3_V7_STABLE_GO_ENABLED ?? "").trim().toLowerCase());
+}
+
+/** Env switch (default OFF): ENGINE3_V7_GO_NEXT_ZONE_END_ENABLED = yes/true/on/1 (P14 f). */
+export function engine3V7GoNextZoneEndEnabled(env = process.env) {
+  return ON.has(String(env?.ENGINE3_V7_GO_NEXT_ZONE_END_ENABLED ?? "").trim().toLowerCase());
+}
+
+/** Per-evaluation switch for P14 (f): args.goNextZoneEndEnabled wins; else config.go.endAtNextZone. */
+export function goNextZoneEndOn(args = {}, config = ENGINE3_V7_CONFIG) {
+  return args?.goNextZoneEndEnabled === true || (args?.goNextZoneEndEnabled === undefined && config?.go?.endAtNextZone === true);
+}
+
+/**
+ * P14 (f): is price at a different zone than the GO's own? `g` = this cycle's Engine 26 zone, `side` = its approach side.
+ * Different = low or high moved by more than go.sameZoneTolPts. At it = inside the zone or its approach-side buffer.
+ */
+export function atNextZone({ goZone, g, side, price, config = ENGINE3_V7_CONFIG }) {
+  if (!goZone || !g || !fin(g.low) || !fin(g.high) || !fin(price)) return false;
+  const tol = config.go?.sameZoneTolPts ?? 0.25;
+  const same = Math.abs(g.low - goZone.low) <= tol && Math.abs(g.high - goZone.high) <= tol;
+  return !same && inZoneOrApproachBand(price, g, side ?? "UNKNOWN");
 }
 
 /** Per-evaluation switch: args.stableGoEnabled wins; else config.go.enabled. */
@@ -102,7 +128,8 @@ const killAgainst = (side, when) => !when || (side === "LONG" ? when === "CLOSE_
  * Returns { state, record }.
  */
 export function stepGo({ prior = null, now, price = null, call = {}, startOk = false, startBlockers = [], g = null, bufferSide = null, visitId = null,
-  candidateId = null, bars10m = [], killed = { killed: false, when: null, reason: null }, openTradeDirection = null, maxMinutes, sessionBoundaryMs = null, config = ENGINE3_V7_CONFIG }) {
+  candidateId = null, bars10m = [], killed = { killed: false, when: null, reason: null }, openTradeDirection = null, maxMinutes, sessionBoundaryMs = null, nextZoneEnd = false,
+  config = ENGINE3_V7_CONFIG }) {
   const maxMin = maxMinutes !== undefined ? maxMinutes : config.go.maxMinutes;
   const st = prior?.schema === GO_STATE_SCHEMA ? prior : null;
   const dir = call?.direction;
@@ -112,9 +139,12 @@ export function stepGo({ prior = null, now, price = null, call = {}, startOk = f
     const S = cur.side, opp = S === "LONG" ? "SHORT" : "LONG";
     const filled = openTradeDirection === S;
     const hb = heldBreakAgainst({ side: S, midline: cur.zone.midline, bars10m, sinceMs: cur.startedAtMs, now, config });
+    const nz = atNextZone({ goZone: cur.zone, g, side: bufferSide, price, config });
+    const nzDetail = nz ? `price ${r2(price)} reached the next zone ${r2(g.low)}-${r2(g.high)} (GO zone ${r2(cur.zone.low)}-${r2(cur.zone.high)})` : null;
     if (fin(sessionBoundaryMs) && cur.startedAtMs < sessionBoundaryMs && sessionBoundaryMs <= now)
       ended = { reason: "SESSION_HALT", detail: `daily / weekend halt at ${iso(sessionBoundaryMs)?.slice(0, 16)}Z: a GO never crosses a halt`, at: sessionBoundaryMs };
     else if (dir === opp) ended = { reason: "OPPOSITE_CALL", detail: `Engine 3 called ${opp}` };
+    else if (nz && nextZoneEnd) ended = { reason: "NEXT_ZONE_REACHED", detail: nzDetail };
     else if (hb) ended = { reason: "HELD_10M_BREAK_AGAINST", detail: `10m closes ${r2(hb.breakClose)} / ${r2(hb.holdClose)} ${S === "LONG" ? "below" : "above"} the midline ${r2(cur.zone.midline)} (held ${iso(hb.confirmCloseMs)?.slice(11, 16)}Z)`, at: hb.confirmCloseMs };
     else if (killed?.killed && !cur.killedSeen && killAgainst(S, killed.when)) ended = { reason: "ENGINE22_COUNT_INVALIDATED", detail: String(killed.reason ?? "Engine 22 count killed").toLowerCase().replace(/_/g, " ") };
     else if (fin(maxMin) && !filled && now - cur.startedAtMs >= maxMin * MIN) ended = { reason: "TIME_LIMIT_NO_FILL", detail: `${maxMin} min with no fill` };
@@ -122,6 +152,8 @@ export function stepGo({ prior = null, now, price = null, call = {}, startOk = f
       cur = { ...cur, active: false, endedAtMs: now, endReason: ended.reason, endDetail: ended.detail, endPrice: fin(price) ? price : null, minutesActive: Math.round((now - cur.startedAtMs) / MIN) };
     } else {
       cur.killedSeen = Boolean(killed?.killed);
+      // Switch OFF: remember the first cycle the GO would have ended at the next zone (shadow only, no effect).
+      if (nz && !nextZoneEnd && !cur.nextZoneShadow) cur.nextZoneShadow = { wouldEndAtMs: now, wouldEndAt: iso(now), detail: nzDetail, price: fin(price) ? price : null };
       cur.cycles = (cur.cycles ?? 0) + 1;
       cur.filled = filled;
       if (dir === S && call.grade && call.grade !== "none") cur.grade = call.grade; // grade may change while active
@@ -154,6 +186,7 @@ export function goRecord(s, { now, price, maxMin, startBlockers = [], started = 
     priceVsEntryArea: active ? priceVsEntryArea(s.side, s.entryArea, price) : null,
     heldCycles: (s.startHeldCycles ?? 0) + (s.cycles ?? 0), filled: s.filled === true, fillSource: "args.openTradeDirection",
     visitId: s.visitId, candidateId: s.candidateId, startChecksOnce: GO_START_ONLY_CHECKS,
+    nextZoneShadow: s.nextZoneShadow ?? null,
   };
 }
 

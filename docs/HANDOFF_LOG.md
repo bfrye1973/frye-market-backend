@@ -850,3 +850,10 @@ Newest at the bottom. One short entry per work session.
 - R6 removed (switch, `config.r6`, inZone reader, chop modes, `r6GradeAdjust`, neutral visit, snapshot wiring, its tests). Kept: shared Engine 22 reader `r6` option and the strict Engine 18 votes (`r5.engine18Votes`), both used live by the pre-open brief / wave-end state. R6 notes moved to ENGINE3_HISTORY.md.
 - Rulebook P12 rewritten, P4 touched, §6 rows. Tests: new `engine3V7ChopNegotiation.test.js` (8); v7 CI set 395/395; full suite main 2729 pass / 180 fail vs branch 2714 / 180, same failing files (R6 tests removed). Scratch replay Nov 30 → Dec 8 14:29 AZ, live settings: OFF = main on 9,150 minutes (4 switch mixes, 0 output / state diffs).
 - Waits on: Sentinel on the exact SHA; owner OK to merge / switch. For Engine 18: the R6 neutral visit (`confluence.context.visit`) is gone (it was never on live).
+
+## 2026-12-08 — Engine 3 Lead: Sentinel review of #696 / #647 / #706 + P14 (f) next-zone end
+- Review (live code at b432a96): #647 and #706 no findings. #696 finding: a GO never ended when price reached a different zone, so a GO from one zone published entry OK at the next zone without that zone's start checks (rule 22 chase, rule 16), and kept the old zone's midline for its held-break end (only the 60-min limit ended it). Reproduced with stepGo.
+- Minor (no action): go.filled stays false while ENGINE6_GO_LIMIT_BACKUP_ENABLED is off (openTradeDirection not passed); a GO survives a stop-out (Engine 8 idempotency key is per bar); Trader View shows "entry OK" while price is beyond the zone (gate still blocks).
+- Fix (owner Dec 8 19:35 AZ "make the go signal end ... when it hits the next zone"): P14 (f) NEXT_ZONE_REACHED behind ENGINE3_V7_GO_NEXT_ZONE_END_ENABLED (default OFF; shadow go.nextZoneShadow). Branch engine3-go-next-zone-end-20261208. Owner said skip tests; syntax check + one synthetic check only.
+- Rulebook §6: chop negotiation row corrected to live (Dec 8 18:43).
+- Waits on: owner "merge", then the switch. Check no open trade before merging.
