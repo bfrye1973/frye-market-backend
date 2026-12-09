@@ -217,10 +217,9 @@ export function remainingStop(trade, exitState) {
   const entryPrice = num(trade?.entry?.price);
   const officialStop = num(trade?.openingPlan?.officialStopPrice);
   if (exitState?.p1ExitedAfter && entryPrice !== null) {
-    const [t1, t2] = targetList(trade).map((t) => t.price);
-    const stop = profitLockStop({ direction: dir, entryPrice, bestFavorablePoints: exitState.bestFavorableAfter, target1Price: t1 ?? null, target2Price: t2 ?? null });
-    if (stop === entryPrice) return { price: stop, text: `stop at least breakeven ${fmtPrice(stop)} (breakeven until halfway to P2, then 30% lock)` };
-    return { price: stop, text: `stop at least ${fmtPrice(stop)} (30% lock, only tightens; never worse than breakeven ${fmtPrice(entryPrice)})` };
+    const stop = profitLockStop({ direction: dir, entryPrice, bestFavorablePoints: exitState.bestFavorableAfter });
+    if (stop === entryPrice) return { price: stop, text: `stop at least breakeven ${fmtPrice(stop)} (50% lock, only tightens)` };
+    return { price: stop, text: `stop at least ${fmtPrice(stop)} (50% lock, only tightens; never worse than breakeven ${fmtPrice(entryPrice)})` };
   }
   return { price: officialStop, text: `stop ${fmtPrice(officialStop)} (original stop)` };
 }

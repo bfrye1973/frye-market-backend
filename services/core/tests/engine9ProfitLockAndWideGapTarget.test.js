@@ -15,7 +15,7 @@ import {
 // Synthetic numbers only.
 
 test("constants match the owner decision", () => {
-  assert.equal(PROFIT_LOCK_FRACTION, 0.3);
+  assert.equal(PROFIT_LOCK_FRACTION, 0.5);
   assert.equal(WIDE_GAP_MIDLINE_POINTS, 80);
   assert.equal(WIDE_GAP_TARGET1_FRACTION, 0.8);
 });
@@ -25,22 +25,13 @@ test("favorable points by direction", () => {
   assert.equal(favorablePoints({ direction: "SHORT", entryPrice: 1000, bar: { high: 1010, low: 950 } }), 50);
 });
 
-test("LONG lock = entry + 30% of best, rounded down toward entry", () => {
-  assert.equal(profitLockStop({ direction: "LONG", entryPrice: 1000, bestFavorablePoints: 101 }), 1030.25);
-  assert.equal(profitLockStop({ direction: "LONG", entryPrice: 1000, bestFavorablePoints: 100.75 }), 1030.0);
+test("LONG lock = entry + 50% of best, rounded down toward entry", () => {
+  assert.equal(profitLockStop({ direction: "LONG", entryPrice: 1000, bestFavorablePoints: 101 }), 1050.5);
+  assert.equal(profitLockStop({ direction: "LONG", entryPrice: 1000, bestFavorablePoints: 100.75 }), 1050.25);
 });
 
-test("owner Dec 9: breakeven until halfway P1->P2, then 30% lock", () => {
-  // Dec 9 LONG 7227, P1 7255.5, P2 7288 -> trailing starts at +44.75 (7271.75).
-  const T = { direction: "LONG", entryPrice: 7227, target1Price: 7255.5, target2Price: 7288 };
-  assert.equal(profitLockStop({ ...T, bestFavorablePoints: 31.5 }), 7227);
-  assert.equal(profitLockStop({ ...T, bestFavorablePoints: 44.75 }), 7240.25);
-  assert.equal(profitLockStop({ direction: "SHORT", entryPrice: 7279, target1Price: 7226, target2Price: 7206, bestFavorablePoints: 60 }), 7279);
-  assert.equal(profitLockStop({ direction: "SHORT", entryPrice: 7279, target1Price: 7226, target2Price: 7206, bestFavorablePoints: 63 }), 7260.25);
-});
-
-test("SHORT lock = entry - 30% of best, rounded up toward entry", () => {
-  assert.equal(profitLockStop({ direction: "SHORT", entryPrice: 1000, bestFavorablePoints: 89.75 }), 973.25);
+test("SHORT lock = entry - 50% of best, rounded up toward entry", () => {
+  assert.equal(profitLockStop({ direction: "SHORT", entryPrice: 1000, bestFavorablePoints: 89.75 }), 955.25);
 });
 
 test("no profit yet means breakeven, never worse", () => {

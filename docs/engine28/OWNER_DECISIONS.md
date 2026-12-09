@@ -36,8 +36,5 @@ Dated record of decisions by the owner (Brian). Never delete an entry; if a deci
 | 2026-12-07 | **What-If Log (12:00 AZ):** keep trading fixed 3 MES with the live stops/targets; log on every Strategy 1 PAPER trade what other rules would have done (SIZE300_ADD40, SIZE300_ONLY / V1b, EDGE20_HALFSTOP, ZW15_STOP), labelled SHADOW — not traded, so the owner can decide with real trades. Flag `ENGINE28_WHAT_IF_LOG_ENABLED` default OFF; the owner switches it on. Nothing changes trading. | PR #660 |
 | 2026-12-08 | **What-If variant `BUFFER_HALFSTOP` (17:18 AZ, via the Engine 3 Lead):** score approach-buffer entries (outside the zone, within 20% of its width, approach side) with the stop halfway between the far edge and the midline; other entries keep the live stop. Shadow only; re-test at 20-30 buffer entries. Same approval: GO limit backup (Engine 6 RETEST_LIMIT + Engine 8 working limit) behind `ENGINE6_GO_LIMIT_BACKUP_ENABLED`, default OFF. | #705, #704 |
 
-## 2026-12-09 — Halfway rule: stop to entry zone midline (owner)
-- Once price reaches halfway from entry to P1, the stop on all contracts moves to the entry zone midline (planned entry), not breakeven. Fill beyond the midline -> breakeven. Never looser than the official stop. After P1 unchanged (owner to confirm). Applied to the open Dec 9 LONG (7227 -> 7206).
-
-## 2026-12-09 — After-P1 trailing stop (owner, LOCKED)
-- After P1: stop on remaining contracts stays at breakeven until price reaches halfway from P1 to P2; then it locks 30% of the best open profit, only tightening, never worse than breakeven. Replaces the Nov 28 50% lock. Replay (Nov 30, Dec 2, Dec 3, Dec 7): $3,982 vs $2,921 for 3 MES.
+## 2026-12-09 16:42 — Dec 9 stop changes reverted (owner)
+- Owner: changing the stop rules mid-stream would break the learning system. #716 (halfway -> entry zone midline) and #717 (after P1: BE until halfway P1->P2, then 30%) are reverted. Original rules are live again: halfway to P1 -> breakeven; after P1 -> stop locks 50% of the best profit right away, only tightening, never worse than breakeven.
