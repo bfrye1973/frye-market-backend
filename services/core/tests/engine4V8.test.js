@@ -377,3 +377,19 @@ test("confirmHold TWO_TO_END: one opposite bar = being tested, two = the other s
   const flat = []; for (let k = 22; k < 34; k++) flat.push(mk(k, 7216, 7216.5, 7215.5, 7216, 1000));
   assert.equal(run([B(20), B(21), ...flat]).state, "WATCHING");
 });
+
+import { neutralVisitFrom, useNeutralVisit } from "../logic/engine4/v8/sharedVisit.js";
+test("neutral visit: location only, same id for Engines 3 / 4 / 18; Engine 4 uses it only on the same zone", () => {
+  const rec = { direction: "LONG", grade: "A", visit: { active: true, visitId: "E26V-1", startedAt: "2026-12-08T16:00:00.000Z", bufferSide: "ABOVE" },
+    location: { zoneId: "Z", zone: { low: 7186, high: 7226, midline: 7206, band: 6 } } };
+  const n = neutralVisitFrom(rec, 1);
+  assert.equal(n.visitId, "E26V-1"); assert.equal(n.source, "engine3.v7"); assert.equal(n.zoneLow, 7186);
+  assert.equal("direction" in n || "grade" in n || "entryOk" in n, false); // no direction ever leaves
+  assert.equal(neutralVisitFrom({ ...rec, visit: { ...rec.visit, active: false } }), null);
+  const own = { active: true, visitId: "OWN", startedAtMs: 5 };
+  const zone = { low: 7186, high: 7226 };
+  assert.deepEqual(useNeutralVisit(own, n, zone), { view: { active: true, visitId: "E26V-1", startedAtMs: Date.parse("2026-12-08T16:00:00.000Z") }, source: "NEUTRAL_VISIT" });
+  assert.equal(useNeutralVisit(own, n, { low: 7268, high: 7308 }).view.visitId, "OWN");
+  assert.equal(useNeutralVisit(own, null, zone).source, "OWN_VISIT_RULE");
+  assert.equal(useNeutralVisit({ active: false }, n, zone).source, "OWN_VISIT_RULE");
+});
