@@ -993,5 +993,5 @@ Newest at the bottom. One short entry per work session.
 - From 17:51Z (earlier views unchanged): Submicro card = A-B-C-D-E points (CANDIDATE), no fib list / targets, two watch lines (DOWN 10m close < E 7213; UP through 7280.50 then 7295.25), kill 7190.00 unchanged. Subminute card = (0), live:false. Minute card unchanged (byte-identical in tests).
 - Five new owner anchors `submicro.tri.*` with `ownerQuote` + `ownerQuoteAz`; the five `subminute.*` anchors end at 17:51Z; policy decision `submicro-abcde-waiting-direction-20261209`.
 - Engine 3/4 shared reader: Submicro not read (`SUBMICRO_CARD_SHAPE_UNKNOWN`) = no expectation (fail closed). Engine 6 permission byte-identical. Engine 6 advisory context shows the new Submicro stage (display only).
-- Tests: new `engine22SubmicroAbcdeWait20261209.test.js` (10); Engine 22 suite 925/925 (main 915/915).
+- PR #726. Tests: new `engine22SubmicroAbcdeWait20261209.test.js` (10); Engine 22 suite 925/925 (main 915/915).
 - Waits on: Engine 3 Lead OK of the reader effect, Sentinel, owner merge; owner C price; manager writes the Sheet rows and the OWNER_DECISIONS entry (on #720 to avoid a conflict).
