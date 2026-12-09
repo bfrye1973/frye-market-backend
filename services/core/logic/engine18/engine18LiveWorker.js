@@ -75,6 +75,7 @@ export function enrichZoneFeed({zoneFeed,zones,lines=[],majorLevels=null,profile
  return zoneFeed;
 }
 import {createZoneFeed} from './engine18ZoneFeed.js';
+import {addLevelsInside} from './engine18LevelsInside.js';
 import {createLiquidityMap,referenceCandidates,profileCandidates,provenCandidates,sweepCandidates,
  ownerZoneCandidates,zonesContaining} from './engine18LiquidityMap.js';
 
@@ -383,6 +384,10 @@ export function createLiveWorker(params={}){
     majorLevels={...rk.majors,ranked:rk.ranked}}catch(e){majorLevels={error:String(e?.message||e).slice(0,160)}}
    // Engine 3 / Engine 4 alignment (Dec 3): one meaning of BROKEN, size class + votes in the feed, inZone context.
    if(zoneFeed){try{enrichZoneFeed({zoneFeed,zones,lines:linesOut||[],majorLevels,profile,contract:params.contract??null,price:s.price})}catch(e){zoneFeed.enrichError=String(e?.message||e).slice(0,160)}}
+   // Engines 3/4 (issue #713, flag ENGINE18_ZONE_LEVELS_INSIDE, default OFF): levels inside each zone + approach buffer,
+   // one shared field list, defender by approach side. Context only.
+   if(zoneFeed&&params.levelsInside===true){try{addLevelsInside(zoneFeed,{lines:linesOut||[],watched:s.watchedLevels||[],profile,todRatio:core.zoneFeed?.todRatio})}
+    catch(e){zoneFeed.levelsInsideError=String(e?.message||e).slice(0,160)}}
    if(zoneFeed){try{zoneFeed.zoneProfiles=zoneProfiles({zones,sp,price:s.price,contract:params.contract??null})}catch(e){zoneFeed.zoneProfilesError=String(e?.message||e).slice(0,160)}}
    return {...s,lines:linesOut,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
     ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},

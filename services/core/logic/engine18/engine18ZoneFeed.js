@@ -403,7 +403,20 @@ export function createZoneFeed({zones=[],params={}}={}){
   absorption:sr.absorption,reclaimBar:sr.reclaimBar,defenseBar:sr.defenseBar,secondBar:sr.secondBar??null,
   formedAtMs:sr.formedAtS*1000,goAtMs:sr.goAtS?sr.goAtS*1000:null,path:sr.path??'SWEEP_RECLAIM',shadow:!!sr.shadow,e22:null}}
 
+ // Same-time-of-day volume ratio for a window [startS,endS) (seconds, minute starts): per-minute volume vs the median
+ // per-minute volume of the same 5m slot(s) in prior sessions (>= e4SlotMinSessions). null when not enough history.
+ function todRatio({startS,endS,volume}){
+  if(!Number.isFinite(startS)||!Number.isFinite(endS)||!Number.isFinite(volume)||endS<=startS)return null;
+  const per=[];for(let t=startS-startS%300;t<endS;t+=300){const h=(slotHist.get(slotOf({startS:t}))||[]).filter(x=>x.session!==sessionKey).slice(-P.e4SlotSessions);
+   if(h.length>=P.e4SlotMinSessions){const m=median(h.map(x=>x.v));if(m)per.push(m/5)}}
+  if(!per.length)return null;const base=per.reduce((a,b)=>a+b,0)/per.length;const mins=(endS-startS)/60;
+  return base>0?r2((volume/mins)/base):null}
+ // Current approach side per zone (Engine 3 zoneBuffer rule): the visit's side, else the last completed 10m close outside
+ // zone + buffer within approachMaxBars10, else UNKNOWN.
+ function approachOf(s){if(s.visit)return s.visit.approachSide;if(lastT==null)return 'UNKNOWN';
+  const ok=s.lastOutside10&&(lastT+60)-s.lastOutside10S<=P.approachMaxBars10*600;return ok?s.lastOutside10:'UNKNOWN'}
  return {
+  todRatio,
   onMinute(m){
    for(const k of ['t','o','h','l','c','v','buyAtAsk','sellAtBid'])if(!Number.isFinite(m[k]))return;
    if(lastT!==null&&m.t<=lastT)return;lastT=m.t;
@@ -444,6 +457,7 @@ export function createZoneFeed({zones=[],params={}}={}){
     const below=lines.filter(x=>x.price<z.lo).sort((a,b)=>b.price-a.price)[0];
     zones.push({zoneId:z.id,zone:{id:z.id,low:z.lo,high:z.hi,midline:z.mid},bufferPts:r2(s.buf),turns:s.turns.slice(-30),
      visit:s.visit?{id:s.visit.id,number:s.visit.number,startedAtMs:s.visit.startS*1000,approachSide:s.visit.approachSide}:null,
+     approachSide:approachOf(s),
      levels:Object.fromEntries(LEVELS.map(k=>[k,lvOut(k)])),
      nextLiquidityBeyond:{above:above?{price:above.price,label:above.label??null}:null,below:below?{price:below.price,label:below.label??null}:null},
      siren:sirenOut(s.siren),lastSiren:sirenOut(s.sirenHistory.at(-1)),
