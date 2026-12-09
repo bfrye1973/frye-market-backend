@@ -82,7 +82,7 @@ const RUN = [
   ["2026-12-08T23:03:00Z", 10], // 10m close below the 7190.00 line: Minute must hold (gate phones it), Minute (ii) C not done, A-B-C dead
 ];
 const EXPECTED = [ // [id, title, message, priority with ENGINE22_ALERT_PRIORITY=2]
-  ["STATUS_CHANGE:20261208T1610Z", "Engine 22: Subminute wave end", "ES Engine 22: Subminute (C) end CANDIDATE 7212.75 at 0.786 (7214.00). Kill line 7190.00; confirms on 10m close >7273.25. Research only.", 0],
+  ["STATUS_CHANGE:20261208T1610Z", "Engine 22: Subminute wave end", "ES Engine 22: Subminute (C) end CANDIDATE 7212.75 at 0.786 (7214.00). Kill line 7190.00; confirms on 10m close >7273.25. Research only.", 2],
   ["STATUS_CHANGE:20261208T1800Z", "Engine 22: Subminute confirm line", "ES Engine 22: Subminute 10m close 7274.00 above 7273.25 (confirm line; owner confirms). Kill line 7190.00; confirms on 10m close >7273.25. Research only.", 2],
   ["STATUS_CHANGE:20261208T2000Z", "Engine 22: Subminute level reached", "ES Engine 22: Subminute level 0.236 7261.25 reached; level 0.382 7252.00 reached. Must hold 7212.75; kill line 7190.00; confirms on 10m close >7273.25. Research only.", 0],
   ["STATUS_CHANGE:20261208T2100Z", "Engine 22: Subminute level reached", "ES Engine 22: Subminute level 0.5 7244.50 reached; in the best zone 7244.50-7237.00 (low so far 7243.00). Must hold 7212.75; kill line 7190.00; confirms on 10m close >7273.25. Research only.", 0],
@@ -132,7 +132,7 @@ test("priority: line broken / wave end / confirm at ENGINE22_ALERT_PRIORITY; lev
   const sent = [];
   await runDay({statePath: path.join(tmp, "prio.json"), sent, env: {...ENV, ENGINE22_ALERT_PRIORITY: "2", ENGINE22_ALERT_RETRY_SEC: "60", ENGINE22_ALERT_EXPIRE_SEC: "3600"}});
   assert.deepEqual(sent.map(m => m.priority), EXPECTED.map(e => e[3]));
-  assert.deepEqual([sent[1].retry, sent[1].expire, sent[0].retry], [60, 3600, undefined]);
+  assert.deepEqual([sent[0].retry, sent[0].expire, sent[2].retry], [60, 3600, undefined]);
   // Priority env unset: nothing passed (Pushover default, as before).
   reset();
   const s2 = [];
@@ -383,4 +383,25 @@ test("replaced cards (live: false) are skipped; ids never positional; waveEnd pu
   assert.equal(els.find(e => e.id === "subminute:levels.[r500]").time, "2026-12-08T20:10:00.000Z");
   const w = collectStatusElementsV1({x: {degree: "x", waves: [{wave: 1, mark: "(1)", status: "CANDIDATE"}, {wave: 2, mark: "(2)", status: "IN_PROGRESS"}]}});
   assert.ok(w.every(e => !/\[\d+\]/.test(e.id)));
+});
+
+test("wave-end siren priority: any move INTO CANDIDATE buzzes; only CANDIDATE -> DEVELOPING is normal", async () => {
+  const {changeIsHigh} = await import("../logic/engine22/transition/statusChangeAlertsV1.js");
+  const we = (from, to) => ({cls: "WAVE_END", status: to, from});
+  for (const from of ["DEVELOPING", "WATCH", "NOT_DONE", "CANDIDATE", null]) assert.equal(changeIsHigh(we(from, "CANDIDATE")), true, `${from} -> CANDIDATE`);
+  assert.equal(changeIsHigh(we("CANDIDATE", "DEVELOPING")), false);
+  // Through the dispatcher, both directions on a live card.
+  reset();
+  const sent = [], statePath = path.join(tmp, "siren.json"), env = {...ENV, ENGINE22_ALERT_PRIORITY: "2"};
+  const card = st => ({x: {degree: "x", waveEnd: {status: st, wave: "(C)", price: st === "CANDIDATE" ? 7212.75 : null, level: st === "CANDIDATE" ? "0.786" : null,
+    levelPrice: st === "CANDIDATE" ? 7214 : null}}});
+  const go = (iso, st) => dispatchTransitionAlertsV1({fibLevels: () => card(st), env, statePath, evaluationTimeMs: ms(iso), nowMs: ms(iso),
+    send: async m => { sent.push(m); return {ok: true}; }, log: () => {}});
+  await go("2026-12-08T16:03:00Z", "DEVELOPING"); // seed
+  await go("2026-12-08T16:13:00Z", "CANDIDATE");
+  await go("2026-12-08T16:23:00Z", "DEVELOPING");
+  assert.deepEqual(sent.map(m => [m.message, m.priority]), [
+    ["ES Engine 22: X (C) end CANDIDATE 7212.75 at 0.786 (7214.00). Research only.", 2],
+    ["ES Engine 22: X (C) end DEVELOPING. Research only.", 0]]);
+  assert.deepEqual([sent[0].retry, sent[0].expire], [60, 3600]);
 });

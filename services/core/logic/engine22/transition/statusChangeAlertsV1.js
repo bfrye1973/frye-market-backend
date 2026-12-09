@@ -52,8 +52,8 @@ export function statusClass(key, status) {
   return null;
 }
 // Seriousness (0 = most serious): line broken / count dead > wave end KILLED / NOT_DONE > confirm > wave end CANDIDATE / DEVELOPING >
-// level reached > wick. High priority (ENGINE22_ALERT_PRIORITY): ranks 0-2 and a wave-end CANDIDATE that is new (new end, new rung,
-// new leg); a CANDIDATE <-> DEVELOPING flip is normal priority (Sentinel #708; owner can override).
+// level reached > wick. High priority (ENGINE22_ALERT_PRIORITY): ranks 0-2 and any move into a wave-end CANDIDATE; a wave end going
+// back to DEVELOPING (CANDIDATE -> DEVELOPING) is normal priority.
 export function changeRank(c) {
   if (c.cls === "BROKEN") return 0;
   if (c.cls === "WAVE_END") return ["KILLED", "NOT_DONE"].includes(c.status) ? 1 : c.status === "CONFIRMED" ? 2 : 3;
@@ -63,7 +63,9 @@ export function changeRank(c) {
 export function changeIsHigh(c) {
   const r = changeRank(c);
   if (r <= 2) return true;
-  if (r === 3) return c.status === "CANDIDATE" && c.from !== "DEVELOPING";
+  // Owner (via Navigator, 12/08): any move INTO CANDIDATE buzzes (from DEVELOPING, WATCH, NOT_DONE, a new rung / leg, or first
+  // appearance on a live card); only CANDIDATE -> DEVELOPING (the low extends again) is normal priority.
+  if (r === 3) return c.status === "CANDIDATE";
   return false;
 }
 
