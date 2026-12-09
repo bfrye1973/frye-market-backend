@@ -127,7 +127,7 @@ export function normalizeRoomCheckMode(v) {
 
 export function checkEntry({
   decision = null, visit = null, location = null, zone = null, engine18 = null, engine22 = null,
-  bars1m = [], bars5m = [], bars10m = [], price = null, now = null, priorScoring = null, midline = null, midlineDefense = undefined, config = ENGINE3_V7_CONFIG,
+  bars1m = [], bars5m = [], bars10m = [], price = null, now = null, priorScoring = null, midline = null, config = ENGINE3_V7_CONFIG,
   roomMode = undefined, stableGo = false,
 } = {}) {
   const e = config.entry, g = location?.zone ?? null;
@@ -159,31 +159,14 @@ export function checkEntry({
 
   // R2 rule 10 midline chop: two-way trade at the midline (5m closes crossing beyond the hold band 3+ times in
   // 12 bars) gives no entry; a call held from before keeps its direction (rule 20 decides when it ends).
-  // R6 (owner §10 core principle; Sentinel #590), `midlineDefense` given only with R6 on, r6.chopMode:
-  //   A (default) = the R2 rule above, unchanged; B = chop is a caution + grade down while the midline is independently
-  //   defended; C = after the chop, entry once ONE completed 10m close is beyond the midline hold band in the call's
-  //   direction since the last 5m cross against it, with >= 2 independent sources agreeing (grade down). B and C keep
-  //   the block on failure proof, when Engine 18 is not read, or when Engine 18 shows the other side holding.
+  // Chop negotiation ON (rulebook P12; `midline.negotiation` exists only then): for the side holding the midline on
+  // completed 10m closes the chop is negotiation, not a block: a caution (its grade step is taken in decision.js).
+  const neg = midline?.negotiation ?? null;
   const cautions = [];
-  let gradeStepsDown = 0;
   if (midline?.chop5m) {
-    const md = midlineDefense, mode = config.r6.chopMode;
     const base = `two-way trade at the midline (${midline.crosses5m} 5m crosses beyond the hold band)`;
-    const stop = md?.failureProof?.length ? `; defense failed: ${md.failureProof[0]}` : md?.against?.length ? `; ${md.against[0]}` : "";
-    let ok = null;
-    if (md && md.side === D && !md.failureProof.length && !md.against.length && (mode === "B" || mode === "C")) {
-      if (mode === "B" && md.defended) ok = `while the midline is defended (${md.by[0]})`;
-      if (mode === "C" && md.agreeing.length >= 2) {
-        const hb = config.zoneState.midlineHoldBandPts, mid = g.midline, beyondAgainst = (b) => (S ? b.close > mid + hb : b.close < mid - hb);
-        const lastCross = bars5m.filter((b) => b.closeTimeMs <= now && b.startMs >= visit.startedAtMs && beyondAgainst(b)).at(-1);
-        const conf = lastCross ? bars10m.find((b) => b.closeTimeMs <= now && b.startMs >= lastCross.closeTimeMs && (S ? b.close < mid - hb : b.close > mid + hb)) : null;
-        if (conf) ok = `after a completed 10m close beyond the midline band (${new Date(conf.closeTimeMs).toISOString().slice(11, 16)}Z) with ${md.agreeing.length} sources agreeing`;
-      }
-    }
-    if (ok) {
-      cautions.push({ code: `MIDLINE_CHOP_CAUTION_MODE_${mode}`, rule: 10, text: `${base} ${ok}: grade lowered` });
-      gradeStepsDown = config.r6.chopDefendedGradeSteps;
-    } else block("MIDLINE_CHOP_NO_ENTRY", 10, `${base}${md ? stop : ""}`);
+    if (neg && neg.holder === D) cautions.push({ code: "MIDLINE_CHOP_IS_NEGOTIATION_P12", rule: 10, text: `${base}: ${neg.text}, grade lowered, not a block` });
+    else block("MIDLINE_CHOP_NO_ENTRY", 10, base);
   }
   // Rule 15 half-zone.
   if (p !== null && !decision.fastFlip && (S ? p > mid : p < mid)) {
@@ -249,7 +232,7 @@ export function checkEntry({
   const sc = scoringEntry({ decision, timing, bars1m, now, prior: priorScoring });
   const scoring = sc ? { ...sc, stop, riskPts: sc.entryPrice !== null && stop !== null ? round(Math.abs(stop - sc.entryPrice)) : null, stopRule: "STRATEGY1_0_25PCT_BEYOND_ZONE_EDGE" } : null;
   return { entryOk: blockers.length === 0, blockers, timing, room, tooLate, trend, ema10: ema10Context, stop, scoring,
-    ...(midlineDefense !== undefined ? { cautions, gradeStepsDown } : {}) };
+    ...(neg ? { cautions } : {}) };
 }
 
 export default checkEntry;

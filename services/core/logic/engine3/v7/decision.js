@@ -36,6 +36,7 @@ import { ENGINE3_V7_CONFIG } from "./engine3V7Config.js";
 import { inZoneOrApproachBand, zoneBufferText } from "./zoneBuffer.js";
 import { memoryLine } from "./zoneState.js";
 import { readStructure } from "./structure.js";
+import { NEGOTIATION_REASON } from "./chopNegotiation.js";
 
 const SCHEMA = "engine3.v7.decision.v1";
 const SIDE = { LONG: "BUYERS", SHORT: "SELLERS" };
@@ -59,6 +60,10 @@ function weakeningOf(s, { bars5m, evidence, zone, now, config, oppositeWithoutCo
   const last = after.at(-1);
   if (last && (L ? last.close < last.open : last.close > last.open) && !signs.includes("SLOWING_PROGRESS")) signs.push("PULLBACK");
   if (oppositeWithoutControl) signs.push("MIXED_EVIDENCE");
+  // Chop negotiation ON (P12): for the side holding the midline, chop on smaller bars (CHOP, COMPRESSION) is one grade step
+  // (gradeFor), never a weakening sign that could hold entry. Counted once.
+  const neg = evidence?.midline?.negotiation ?? null;
+  const holderCall = Boolean(neg) && neg.holder === D;
   // CHOP (last 6 1m bars) and PULLBACK (the last 5m bar) read the same few minutes: one family, counted once
   // (Sentinel #519 finding 4: together they held entry on Case 001 short 2's 2nd-candle window).
   if (evidence?.chop?.chop && !signs.includes("PULLBACK")) signs.push("CHOP");
@@ -66,8 +71,11 @@ function weakeningOf(s, { bars5m, evidence, zone, now, config, oppositeWithoutCo
   // Read on the call's own timeframe when it has one (a 10m thesis is not weakened by a 5m reading).
   const tfs = config.evidence.defenseTimeframes.includes(s.tf) ? [s.tf] : config.evidence.defenseTimeframes;
   if (lv && tfs.some((tf) => { const d = zone?.defense?.[`${tf}|${lv}`]; return d?.side === SIDE[D] && d.quality?.state === "WEAKENING" && d.lastTestCloseMs > s.establishedBarCloseMs; })) signs.push("DEFENSE_WEAKENING");
+  if (holderCall) { s.chopSigns = signs.filter((x) => CHOP_FAMILY.has(x)); return signs.filter((x) => !CHOP_FAMILY.has(x)); }
+  if (s.chopSigns) s.chopSigns = [];
   return signs;
 }
+const CHOP_FAMILY = new Set(["CHOP", "COMPRESSION"]);
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 
 // Engine 22 Submicro context (rule 13): moved to sourceEngine22.js (R5); read only through context.js.
@@ -136,6 +144,13 @@ function gradeFor(s, { g, position, e22, location, engine18, config, now = null,
   if (engine18?.available && engine18.defendedAgainst?.[s.held]) conflicts.push("ENGINE18_SWEEP_STATE_AGAINST");
   if (conflicts.length && config.decision.conflictAction === "LOWER_GRADE") { grade = step(grade, -1); notes.push("conflict lowers the grade one step (rule 14)"); }
   if (weakening.length >= config.decision.weakeningGradeMinSigns) { grade = step(grade, -1); notes.push(`weakening (rule 7: ${weakening.join(", ").toLowerCase().replace(/_/g, " ")}), grade lowered`); }
+  // Chop negotiation ON (P12, owner §10): chop while this side holds the midline lowers the grade at most chopGradeSteps
+  // (all chop readings together, once); it never blocks or neutralizes the call.
+  const neg = evidence?.midline?.negotiation ?? null;
+  if (neg && neg.holder === s.held && (neg.chopSeen || (s.chopSigns ?? []).length)) {
+    const k = config.chopNegotiation.chopGradeSteps;
+    if (k > 0) { const g0 = grade; grade = step(grade, -k); notes.push(`chop at the midline is negotiation (P12): ${neg.text}, grade ${g0} -> ${grade}`); }
+  }
   // Midline ACCEPTANCE (switch ON only). A++ for an acceptance call only with the existing wave-end support (the Engine 22
   // wave end at the zone, or the next-wave turn at the fib / confluence band); a plain rule 17 trend raise stops at A.
   // The owner's call: suppressed opposite evidence newer than the call (e.g. sellers rejecting the far edge) or one 10m
@@ -340,6 +355,10 @@ export function decide({
     const accTenOnly = Boolean(acc) && acc.ownerDirection === D;
     const tenOnlyR4 = config.r4.heldBreakTenMinuteCancelOnly && hbD?.standing === true;
     const tenOnly = tenOnlyR4 || accTenOnly;
+    // Chop negotiation ON (P12 / P3): while this side holds the midline on 10m closes, a 5m close back across the midline is
+    // negotiation, not a cancel (only a held 10m break hands the midline over). Other cancels unchanged.
+    const negHolds = evidence?.midline?.negotiation?.holder === D;
+    if (negHolds && !tenOnly) codes.push("MIDLINE_HELD_ON_10M_5M_CROSS_IS_NEGOTIATION_P12");
     if (acc && ownerDir && ownerDir !== D) cancels.push("MIDLINE_OWNER_AGAINST_CALL_ACCEPTANCE");
     else if (acc && s.subtype === "MIDLINE_ACCEPTANCE" && acc.ownerDirection !== D) cancels.push("MIDLINE_ACCEPTANCE_ENDED");
     if (!accTenOnly && config.r4.heldBreakTenMinuteCancelOnly && hbD && !hbD.standing && hbD.endedAtMs > est && hbD.endedAtMs <= now) cancels.push("MIDLINE_10M_CLOSE_BACK_ACROSS_R4");
@@ -357,7 +376,7 @@ export function decide({
     if (!tenOnly) {
       // Rule 20a: completed close back across the midline against the call.
       let tradeSeen = D === "LONG" ? s.establishedPrice >= mid : s.establishedPrice <= mid;
-      for (const b of bars5m) {
+      if (!negHolds) for (const b of bars5m) {
         if (b.closeTimeMs <= est || b.closeTimeMs > now) continue;
         // R2 hold band: a close within the band (or AT the midline) is a hold, never a close back across.
         const hb = config.zoneState.midlineHoldBandPts;
@@ -443,7 +462,13 @@ export function decide({
       why = `${D} held${ctx.weakening.length ? ` (weakening: ${ctx.weakening.join(", ").toLowerCase().replace(/_/g, " ")})` : ""}`;
     }
   } else {
-    const longs = (cands.LONG ?? []).filter(fresh), shorts = (cands.SHORT ?? []).filter(fresh);
+    let longs = (cands.LONG ?? []).filter(fresh), shorts = (cands.SHORT ?? []).filter(fresh);
+    // Chop negotiation ON: LONG and SHORT evidence at once while one side holds the midline = the holder's side (P12 / P4).
+    const negH = evidence?.midline?.negotiation?.holder ?? null;
+    if (negH && longs.length && shorts.length && !longs.some((x) => x.fastFlip) && !shorts.some((x) => x.fastFlip)) {
+      if (negH === "LONG") shorts = []; else longs = [];
+      codes.push("CONFLICT_RESOLVED_FOR_MIDLINE_HOLDER_P12");
+    }
     const flip = [...longs, ...shorts].find((x) => x.fastFlip);
     if (flip) {
       s.evidenceIds = []; addIds(s, [flip]);
@@ -462,7 +487,8 @@ export function decide({
       const sideOf = (p) => (!Number.isFinite(p) ? 0 : p > mid + hb ? 1 : p < mid - hb ? -1 : 0);
       const want = d === "LONG" ? 1 : -1;
       // R4 rule 2: while a held 10m break on this side stands, a price poke back over the midline does not restart it.
-      const tenOnlyPending = config.r4.heldBreakTenMinuteCancelOnly && evidence?.midline?.heldBreak?.[d]?.standing === true;
+      // Chop negotiation ON: while this side holds the midline on 10m closes, a 1m poke across does not restart it either.
+      const tenOnlyPending = (config.r4.heldBreakTenMinuteCancelOnly && evidence?.midline?.heldBreak?.[d]?.standing === true) || negH === d;
       const crossedBack = !tenOnlyPending && s.pending?.dir === d && s.pending.midSide === want && sideOf(price) === -want;
       s.pending = s.pending?.dir === d && !crossedBack ? { ...s.pending, cycles: s.pending.cycles + 1 } : { dir: d, cycles: 1, midSide: sideOf(price) };
       if (crossedBack) codes.push("CANDIDATE_CROSSED_MIDLINE_DURING_HOLD_RULE12");
@@ -495,7 +521,14 @@ export function decide({
         part = "Evidence"; why = `${a.ownerDirection} not called: acceptance call needs price inside the zone ${g.low}-${g.high} (${who} own the midline)`;
         codes.push("ACCEPTANCE_CALL_NEEDS_PRICE_INSIDE_ZONE");
       }
-      else if (evidence?.chop?.chop) { part = "Evidence"; why = `chop, NEUTRAL (rule 10: ${evidence.chop.why.toLowerCase().replace(/_/g, " ")})`; codes.push("CHOP_NEUTRAL"); }
+      else if (evidence?.midline?.negotiation && !evidence.midline.negotiation.holder && evidence.midline.negotiation.chopSeen) {
+        // Chop negotiation ON, true 50/50: nobody holds the midline on 10m closes and price is negotiating there.
+        const n = evidence.midline.negotiation, c = n.chop;
+        const what = [c.midline5m && "5m closes crossing the midline", c.contested && "midline contested", c.oneMinute && "overlapping 1m bars", c.overlap5m && "overlapping 5m bars"].filter(Boolean).join(", ");
+        part = "Evidence"; why = `${NEGOTIATION_REASON} (${what}; last ${n.closesInRow} completed 10m close${n.closesInRow === 1 ? "" : "s"} ${n.runSide === "BUYERS" ? "above" : n.runSide === "SELLERS" ? "below" : "at"} the midline)`;
+        codes.push("NEGOTIATION_AT_MIDLINE_NEUTRAL_P12");
+      }
+      else if (evidence?.chop?.chop && !evidence?.midline?.negotiation?.holder) { part = "Evidence"; why = `chop, NEUTRAL (rule 10: ${evidence.chop.why.toLowerCase().replace(/_/g, " ")})`; codes.push("CHOP_NEUTRAL"); }
       else if ((bl.LONG?.fastArrival && !bl.LONG?.controlDeveloped) || (bl.SHORT?.fastArrival && !bl.SHORT?.controlDeveloped)) {
         // R2: name the side whose arrival fired (it blocks only calls in the arrival direction).
         const up = bl.LONG?.fastArrival && !bl.LONG?.controlDeveloped;
@@ -533,6 +566,7 @@ function addIds(s, list) {
 }
 
 function establish(s, best, d, latest, now, price, cycles, location = null) {
+  if (s.chopSigns) s.chopSigns = []; // chop negotiation ON only (never set OFF)
   Object.assign(s, { held: d, path: best.path, subtype: best.subtype, level: best.level, tf: best.tf, anchor: best.anchor, fastFlip: best.fastFlip === true,
     mode: best.mode ?? null, confirmedBy: best.confirmedBy ?? null, untestedMidline: false, midlineTouch: best.midlineTouch ?? null, midlineDistancePctOfWidth: best.midlineDistancePctOfWidth ?? null, breakoutBox: best.breakoutBox ?? null,
     establishedAtMs: now, establishedBarCloseMs: latest, establishedPrice: Number.isFinite(price) ? price : null,

@@ -46,7 +46,7 @@ A later part can only stop or downgrade a call.
 | 7 | Midline memory decides direction: 10m 3+ defences = bias; next hold/rejection bar = the call (MIDLINE_BIAS_DEFENSE / MIDLINE_HOLD, A++); opposite side forbidden until a 10m close beyond the band + the next 10m bar holds (R2) | `zoneState.js : updateBias`; `evidence.js : buildEvidence (midline, blocks.forbiddenByMidlineBias)`, `midlineHold`; `decision.js : baseGrade` |
 | 8 | Repeated defense 3+ tests, failed defense resets (5m, 10m) | `zoneState.js : recordTests (defense counters)`; `evidence.js : buildEvidence (defenseAt)` |
 | 9 | Momentum needs 2+ completed bars, never one 1m bar | `evidence.js : pathB` |
-| 10 | Chop = NEUTRAL; midline chop (3+ 5m crosses beyond the band in 12 bars) = no new path, no entry (R2) | `evidence.js : chopOf, buildEvidence (midline.chop5m)`; `entryChecks.js : checkEntry (MIDLINE_CHOP_NO_ENTRY)` |
+| 10 | Chop = NEUTRAL; midline chop (3+ 5m crosses beyond the band in 12 bars) = no new path, no entry (R2). Chop negotiation ON (P12): never for the side holding the midline on 10m closes (grade step only); 50/50 = NEUTRAL "negotiation" | `evidence.js : chopOf, buildEvidence (midline.chop5m)`; `entryChecks.js : checkEntry (MIDLINE_CHOP_NO_ENTRY)`; `chopNegotiation.js : midlineHolder` |
 | 11 | Paths A / B / C | `evidence.js : pathA, pathB, midlineHold, edgeRetest`; `decision.js : pick` |
 | 12 | Hold 2 cycles; reversals through NEUTRAL; a candidate that crosses the midline band against itself during the hold restarts (R2) | `decision.js : decide` (pending, CANDIDATE_CROSSED_MIDLINE_DURING_HOLD_RULE12) |
 | 13 | Engine 22 Submicro context: GRADE ONLY (R1; chop no longer reads it) | `sourceEngine22.js : normalizeEngine22Submicro`; `decision.js : gradeFor, watchOf` |
@@ -324,52 +324,30 @@ R5 interpretations to confirm (Lead / owner):
 - Known (not R5): on the midline fixture v7's path A SHORT evidence still conflicts for ~4 min after the midline reclaim
   (NEUTRAL "LONG and SHORT evidence"); with the switch OFF that SHORT is published (20:12-20:14).
 
-## R6 (Dec 3 evening; draft PR, switch `ENGINE3_V7_R6_ENABLED`, default OFF, needs R5)
-Switch: `config.r6.enabled` / `args.r6Enabled`; the snapshot sets it from `ENGINE3_V7_R6_ENABLED` (yes/true/on/1).
-OFF = the R5 record byte for byte (main-vs-branch replay, every R6 input present: 4,276 synthetic evaluations, identical hash).
-1. **Engine 18 inZone** (`sourceEngine18.js : readEngine18InZone`, through `context.js : readEngine18Step`). Read order step 3
-   reads `engine18.inZone.v1` first: in-process `engine18ZoneRead.inZone`, then the zone-feed API object (what
-   `GET /api/v1/engine18/zone-feed` serves, built in-process by the snapshot, no network). Fails closed: missing, stale
-   (> 150 s), health not ok, other zone, other / unknown contract (vs `resolveBarContractV1`), unknown schema. Absent / other
-   zone = the R5 zone card is the fallback; a stale / other-contract feed fails the card too (same file).
-   Liquidity-map levels inside zone + buffer (BUY FLOOR / POC / VAH / VAL for a LONG turn, SELL WALL / POC / VAH / VAL for a
-   SHORT) join `confluence.js : levelList`; a cluster also takes the levels within the zone buffer of its Submicro level.
-   Only a DEFENDED (or held, no-vote) Engine 18 level counts as an agreeing source; POC / VAH / VAL without a vote and
-   UNDEFENDED / ACCUMULATION floors are shown in the cluster, not counted (Submicro 7,333 + POC 7,333 = no cluster).
-   inZone FAILING / BROKEN votes and levels cancel there (R5 rule). The 1m tag is evidence only: `engine18Alert`
-   WATCH / AT_RISK (never a trigger, never cancels); `engine18Shadow` = what v7 would have said on SHADOW_EARLY_* (no effect).
-   `barSoFar` is never read.
-2. **Midline chop** (owner §10 core principle; Sentinel #590; `context.js : midlineDefenseRead`, `entryChecks.js`), setting
-   `r6.chopMode` (OWNER_OPEN, default **"A"**: R6 on does not change the chop rule):
-   - A = rule 10 as before (chop blocks entry until the held-break reset / the crosses age out);
-   - B = chop is a caution + grade one step down (A++ -> A, A -> B) while the midline is INDEPENDENTLY defended for the call;
-   - C = after the chop, entry once ONE completed 10m close is beyond the midline hold band in the call's direction since the
-     last 5m cross against it, with >= 2 independent sources agreeing (Engine 18 defence, v7 held tests, Submicro side); grade down.
-   Independent proof = Engine 18 midline DEFENDED with its current holder = that side, Engine 18 zone card midline DEFENDED for
-   that side, or >= 3 held midline tests for that side (Engine 18 holder or v7 5m / 10m tests). v7's 10m bias / midline owner
-   alone is not proof. B / C keep the block when Engine 18 is not read, shows the other side holding, or on failure proof:
-   v7 held 10m break against, a BROKEN midline from EITHER Engine 18 source, DEFENSE_FAILING at the midline 2 straight minutes.
-3. **Engine 22 publish times** (`sourceEngine22.js : readSubmicroCard`, r6): `publishedAtUtc`, per point `publishedAtUtc` /
-   `printedAtUtc`, per level `touchedAtUtc`, `waveEnd { status, publishedAtUtc }`, `summary`, `expectedNext`. CANDIDATE =
-   siren only (no raise); CONFIRMED with a publish time <= now = A++ eligible; an A++ from the confluence turn drops to A when
-   the wave end was published after the call's evidence bar close. Missing times stay null.
-4. **Neutral visit** (`runEngine3V7.js : neutralVisitOf`): `confluence.context.visit = { engine26VisitId, visitId (same value),
-   zoneId, zoneLow, zoneHigh, startedAt, bufferSide, source: "engine3.v7" }`, outside the v7 record, published only when
-   R5 and R6 are both on. Engine 18 and Engine 4 read
-   `engine26VisitId` (agreed with the Engine 4 Lead, Dec 3 21:47 AZ).
-5. **Strict Engine 18 votes** (`sourceEngine18.js : strictVote`, r6): only DEFENDED / UNDEFENDED / FAILING / BROKEN /
-   ACCUMULATION are read; anything else (e.g. DISTRIBUTION_RECLAIMED, missing) = that level NOT_READ (fail closed: neither
-   support nor cancel). Big bids / offers (the "hard to break" confluence) only for size class BIG / HUGE with a DEFENDED vote.
-6. **One shared Submicro reader**: `sourceEngine22.js : readEngine22SubmicroCard` (= `readSubmicroCard`, contract
-   `engine3.v7.submicroCard.v1`). Engine 4 v8 uses it for its R5 card; its `submicroContext` (`engine4/v8/context.js`) still
-   uses `normalizeEngine22Submicro` — the Engine 4 Lead switches it (Engine 3 does not edit Engine 4 files).
-Flag (no change): the pre-visit ATR14 baselines (`evidence.js : atrBefore`, frozen at the visit start) include the drop
-into the zone. Synthetic climax (calm 1m bars of 1 pt, then a 40-pt drop in 12 min): ATR1 1.00 -> 3.38. Thresholds
-for the whole visit scale with it: fast arrival net 6 -> 20.3 pts (bar 3 -> 10.1), chop max net 0.75 -> 2.54, exceptional
-run 3 -> 10.1, plus path A / B (ATR5) and rule 19 min run. 20-pt drop: ATR1 1.95 (net needed 11.7). Same inflation as
-Engine 4's 20-bar volume median. Zone memory uses session medians of range / volume (less sensitive).
-Open: rule 20 still cancels a call on a 5m close back across the midline (seen in the chop fixture 20:25); the §10 principle
-may want that to be a grade cut too — owner decision, not changed here.
+## R6 — removed Dec 8 2026 (superseded by rulebook P12 / P3)
+R6 (`ENGINE3_V7_R6_ENABLED`, never switched on live) is gone: the switch, `config.r6`, the Engine 18 inZone reader, the
+chop modes A / B / C (`midlineDefenseRead`), `r6GradeAdjust`, the `engine18Alert` / `engine18Shadow` record fields and the
+neutral visit (`confluence.context.visit`). Its build notes are in `docs/engines/ENGINE3_HISTORY.md`. Kept because live code
+uses them: the shared Engine 22 reader option `r6` (`sourceEngine22.js : readSubmicroCard`; Engine 4 / Engine 22 contract,
+read with r6: true by the wave-end state and the pre-open brief) and the strict Engine 18 votes (`sourceEngine18.js :
+strictVote`, now `readEngine18Liquidity({ strictVotes: true })` with `r5.engine18Votes`, read by the pre-open brief).
+
+## Chop = negotiation (rulebook P12; owner Dec 8 2026 17:51 AZ; switch `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED`, default OFF)
+Owner: "All you need to know is if price is holding above or below the midline. All chop is, is price at a negotiated line."
+- **Holder** (`chopNegotiation.js : midlineHolder`, read in `evidence.js : buildEvidence`): the 10m defended-test owner, else the
+  acceptance / held-10m-break owner (`midlineAcceptance.js`), else a standing held 10m break (`midlineR4.js`, rules unchanged),
+  else the side of the current run of completed 10m closes (>= `chopNegotiation.minRunCloses10m`, hold band
+  counts for the run's side). Published at `evidence.midline.negotiation` (ON only).
+- **ON, for the holder's side**: no chop block on any path (`evidence.js`: rule 10 1m chop / huge two-way bar, 5m midline chop,
+  contested, heavy 5m overlap, swing-chop lockout); no rule 12 restart on a 1m poke across (`decision.js`); no rule 20a cancel on a
+  5m close back across (`decision.js`; other cancels unchanged); LONG + SHORT evidence at once = the holder's side; CHOP /
+  COMPRESSION are not weakening signs (`weakeningOf`); entry rule 10 is a caution (`entryChecks.js`, `MIDLINE_CHOP_IS_NEGOTIATION_P12`);
+  all chop together lowers the grade at most `chopNegotiation.chopGradeSteps` (`gradeFor`). Ownership still changes only on a held
+  10m break (P3).
+- **ON, 50/50** (no holder): with 5m midline chop or a contested midline no new call from either side (`negotiation.withheld`);
+  NEUTRAL "negotiation at the midline: neither side holding yet" (`NEGOTIATION_AT_MIDLINE_NEUTRAL_P12`). Held calls are not cancelled.
+- **OFF**: live record unchanged; a parallel ON run (own state chain `state.chopShadow`, while a visit / its call / GO lives)
+  publishes `chopNegotiationShadow` { holder, chop, negotiating, live, wouldBe, differs, liveEffect: false }.
 
 ## Rule 17 room check mode (owner Dec 7 2026; draft PR #671, `ENGINE3_V7_ROOM_CHECK_MODE`, default `CURRENT`)
 - Today rule 17 measures from the current price: reward = price -> next zone's midline, risk = price -> Strategy 1 stop.
@@ -522,9 +500,9 @@ read only `completionConfirmed` / a CONFIRMED wave end, so it showed "Submicro C
    siren for the side after the wave (C DOWN -> LONG). CONFIRMED = the same, confidence HIGH (level not re-checked). KILLED (or a
    10m close beyond the kill) drops any wave-end support at once. DEVELOPING / unknown = none.
 3. **ON**: the support fills the wave-end slot the existing rules already read: the normalized Engine 22 context
-   (`applyToEngine22`: R3 A++ path `WAVE_END_REJECTION`, rule 13 "wave end at the zone" raise) and the card view of the R5/R6
-   confluence raise (`applyToCard`: `aPlusPlusEligible`, still lowered by `r6GradeAdjust` when published after the call's confirming
-   bar). Price proof is unchanged: the wave end never calls alone. Record `waveEndState`; the Submicro line of "What Engine 3 looked
+   (`applyToEngine22`: R3 A++ path `WAVE_END_REJECTION`, rule 13 "wave end at the zone" raise) and the card view of the R5
+   confluence raise (`applyToCard`: `aPlusPlusEligible`; the R6 "published after the confirming bar" cut was removed with R6 on
+   Dec 8). Price proof is unchanged: the wave end never calls alone. Record `waveEndState`; the Submicro line of "What Engine 3 looked
    at" and the reason add e.g. "wave end CANDIDATE at 7,209.50 ((ii) 0.5): LONG siren (price must still confirm)".
 4. **OFF**: live record unchanged (test: identical to a card with no wave end, and to a run without the shadow; real Dec 7 replay main
    vs branch identical). While the card shows a published wave end, a parallel shadow v7 with the switch ON runs on its own state
