@@ -10,6 +10,7 @@ import fs from "fs";
 import {makeEngine2cResearchRoute} from "./routes/engine2cResearchHistory.js";
 import { makeEngine1ZonesRouter, startEngine1ZonesJob } from "./routes/engine1Zones.js";
 import { makeEngine28WhatIfRouter, startEngine28WhatIfJob } from "./routes/engine28WhatIf.js"; // Engine 28 What-If Log (SHADOW, read-only)
+import { makeEngine28GearCoachRouter, startEngine28GearCoachJob } from "./routes/engine28GearCoach.js"; // Engine 28 Gear Coach (record only)
 import path from "path";
 import { fileURLToPath } from "url";
 import { spawn } from "child_process";
@@ -251,6 +252,7 @@ app.use("/api/v1", engine6ENoTradeFunnelRouter);
 // Engine 1 Zone Finder chart indicator (SHADOW, derived levels only): off unless ENGINE1_ZONES_ENABLED=true.
 app.use("/api/v1", makeEngine1ZonesRouter());
 app.use("/api/v1", makeEngine28WhatIfRouter()); // GET /api/v1/engine28/what-if — SHADOW, not traded
+app.use("/api/v1", makeEngine28GearCoachRouter()); // GET /api/v1/engine28/gear-coach — record only, no trading effect
 app.use("/api/v1/execution-state", executionStateRouter);
 app.use("/api/v1", engine26ManualHardSignalRouter);
 app.use("/api/v1/futures/market-meter", futuresMarketMeterRouter);
@@ -524,6 +526,9 @@ app.listen(PORT, HOST, () => {
   // Engine 28 What-If Log (SHADOW): off unless ENGINE28_WHAT_IF_LOG_ENABLED=true (owner flips it). Child process; never touches orders.
   try { const wi = startEngine28WhatIfJob({ port: PORT }); console.log("[engine28-what-if] startup", JSON.stringify({ enabled: wi.enabled })); }
   catch (error) { console.error("[engine28-what-if] startup unavailable", String(error?.message ?? error).slice(0, 180)); }
+  // Engine 28 Gear Coach (record only): off unless ENGINE28_GEAR_COACH_ENABLED=true (owner flips it). Child process; never touches orders.
+  try { const gc = startEngine28GearCoachJob({ port: PORT }); console.log("[engine28-gear-coach] startup", JSON.stringify({ enabled: gc.enabled })); }
+  catch (error) { console.error("[engine28-gear-coach] startup unavailable", String(error?.message ?? error).slice(0, 180)); }
   // Engine 11 history v2: verified 2020+ pages on the persistent disk (no GitHub artifact).
   // Low-priority child process; reuses installed pages, rebuilds only when ENGINE11_HISTORY_REBUILD allows.
   try {

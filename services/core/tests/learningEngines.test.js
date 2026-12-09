@@ -50,13 +50,13 @@ function service({ files = {}, gh = {}, dataFiles = {}, events = null, env = {},
   });
 }
 
-const N = 26;
+const N = 27;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../..");
 
-test("registry: 26 engines, unique ids, every entry has a source type", () => {
+test("registry: 27 engines, unique ids, every entry has a source type", () => {
   assert.equal(LEARNING_ENGINES.length, N);
   assert.equal(new Set(LEARNING_ENGINES.map((e) => e.id)).size, N);
-  for (const e of LEARNING_ENGINES) assert.ok(["githubDoc", "jsonLog", "engine18Confluence", "none"].includes(e.source.type), e.id);
+  for (const e of LEARNING_ENGINES) assert.ok(["githubDoc", "jsonLog", "engine18Confluence", "gearCoach", "none"].includes(e.source.type), e.id);
 });
 
 test("list never fails: missing sources give NO DATA YET / NOT LEARNING YET with a reason", async () => {
