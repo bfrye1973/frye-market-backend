@@ -831,7 +831,7 @@ Newest at the bottom. One short entry per work session.
 - Waits on: Sentinel review, Engine 3 Lead OK (reader), owner merge; Master Sheet rows (Navigator); P14 docs PR.
 
 ## 2026-12-08 — Engine 28 developer: GO limit backup, PR A (owner Dec 8 17:18 AZ, via the Engine 3 Lead)
-- Branch `engine28-go-limit-backup-20261208` (PR, not merged). Flag `ENGINE6_GO_LIMIT_BACKUP_ENABLED` default OFF; OFF = main (identity tests + bridge output main vs branch, 12 runs, 0 diffs).
+- PR #704, branch `engine28-go-limit-backup-20261208` (not merged). Flag `ENGINE6_GO_LIMIT_BACKUP_ENABLED` default OFF; OFF = main (identity tests + bridge output main vs branch, 12 runs, 0 diffs).
 - Engine 6 reads Engine 3's stable GO: INSIDE = market path unchanged; BEYOND_FAVORABLE = RETEST_LIMIT_ALLOW at the limit (zone/buffer + midline side, Engine 4 not opposite, volume not rising, no open trade/working order, one per visit); BEYOND_AGAINST = no entry; GO end = cancel with go.endReason. Engine 8 keeps one WORKING limit (fills only on a completed 1m bar through it, at the limit; idempotent per GO; counts as the open trade; cancels on Engine 6 cancel / kill switch / another trade). Fill reported back to v7 (`openTradeDirection`). Ironbeam mirrors only the booked fill. Watchdog working / filled / cancelled.
 - Replay Dec 4-8 (Engine 4 as recorded, #703 not merged): 4 placed, 3 filled, 1 cancelled, 0 false fills, +$330 (3 MES). `docs/engine28/backtests/GO_LIMIT_REPLAY_2026-12-08.md`.
 - Touches Engine 8 files (executor, gateway, route) and the Engine 3 v7 guard test's known-reader list: Engine 8 teammate and Engine 3 Lead should look. Waits on: Sentinel, owner merge, then the owner sets the flag.
