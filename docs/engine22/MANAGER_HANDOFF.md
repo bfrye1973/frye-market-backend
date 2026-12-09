@@ -215,7 +215,7 @@ Statuses: WATCH / HOLDING / TOUCHED / DEEP / BREACHED_BY_WICK / BROKEN / CROSSED
   - Bots use only published numbers, and say "missing" if a number isn't published.
 - **This week:** the Learner grades the proposal rows daily and reports a hit rate per degree and per wave type. When a miss repeats, it proposes a **principle** change (not a prompt line). Brian says yes or no.
 - **Build:**
-  - #708 (merged) turns a proposal into a phone buzz.
+  - #708 (once Brian merges it) turns a proposal into a phone buzz.
   - Count Engine v2 (P2 → P3 → P4) computes APPROACH/REACTION and the next map in code at every degree. Then a "yes" from Brian rolls the card by itself, with no hand edit.
   - This is the end state Brian asked for: "the bot changes the Submicro fibs on its own".
 - **Measure:** Brian will judge this on whether the bot calls wave ends **before he has to tell us**. Report that number weekly.
