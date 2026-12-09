@@ -45,3 +45,8 @@ PAPER only; confirmation only. Completed bars only; no lookahead. No secrets or 
 - Normal = median of the same 5m slot over the last 10 valid sessions (>= 5 needed). Sunday open vs past Sunday opens (>= 3 needed; until then the same slot on weeknights, labelled). No history yet: median of the prior bars of the same session and part of the day (>= 6), never across a break.
 - A bar passes at >= 1.0x of its own normal. Side still from bar shape (close location, wick, close-to-close), never colour.
 - Session Clock (`engine4-session-clock`) watches the clock, tracks volume per part of the day and keeps the baselines healthy. Holidays and early closes are not modelled in code yet.
+
+## Two bars to start, two bars to end (owner, Dec 8 2026 — LIVE)
+- **Start:** two adjacent completed 5m bars on the same side, each >= 1.0x normal for that time, after the other side's last qualifying bar = CONFIRMED. No waiting for old bars to leave a 3-bar window (`twoSidedMode: ALTERNATING`). TWO_SIDED only when the sides alternate bar by bar; the newest bar stays bar 1 of its side.
+- **End:** a confirmation stays on until the other side confirms with two adjacent bars of its own, volume fades (2 bars < 0.7x), the visit ends, or 60 min pass since the last same-side qualifying bar (refreshable) (`confirmHold: TWO_TO_END`). One opposite bar = "being tested" (display only, never an Engine 6 input).
+- Same principle as Engine 3's stable GO (P14). Replay Dec 3-8: median confirmation 25 min (was 15), one-bar flickers 9 (was 11 of 31 / 18 of 51), hit rate per confirmation unchanged (~51%). Combined Engine 3 + 4 + 6 trade replay to follow.
