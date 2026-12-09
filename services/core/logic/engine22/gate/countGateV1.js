@@ -26,7 +26,8 @@ import {createHash} from "node:crypto";
 export const COUNT_GATE_SCHEMA = "engine22.countGate.v1";
 export const COUNT_GATE_STORE_SCHEMA = "engine22.countGateStore.v1";
 export const COUNT_GATE_STALE_SEC = 20 * 60; // 2 missed 10m closes
-export const COUNT_GATE_DEGREES = Object.freeze(["minor", "minute", "micro", "submicro"]);
+// Subminute (owner 12/08 15:03 AZ): checked when the owner count has a Subminute card (from 2026-12-08T22:03Z); absent before = skipped.
+export const COUNT_GATE_DEGREES = Object.freeze(["minor", "minute", "subminute", "micro", "submicro"]);
 export const COUNT_GATE_ALERT_KIND = "COUNT_GATE";
 export const COUNT_GATE_READ_PATH = "strategies[<strategyId>].engine22WaveStrategy.countGate.status";
 export const COUNT_GATE_LIVE_WINDOW_MS = 30 * 60000;
@@ -198,6 +199,12 @@ export function evaluateCountGateV1({cards = null, ownerTransitions = null, cont
     const degreesChecked = [];
     for (const degree of COUNT_GATE_DEGREES) {
       const card = cards?.[degree];
+      // The owner count has a Subminute degree in force but its card could not be built (owner points failed the checks): stand down.
+      if (!card && degree === "subminute" && cards?.subminuteExpected === true) {
+        degreesChecked.push({degree, scope: null, live: true, killLine: null, killRule: null, state: "KILL_LINE_MISSING", missingReason: "OWNER_CARD_MISSING", killedAtUtc: null, killBarCloseUtc: null});
+        unknown.push(`OWNER_CARD_MISSING:${degree}`);
+        continue;
+      }
       if (!card) continue;
       const scope = card.waveEnd?.scope ?? card.stage ?? null;
       if (!cardIsLiveV1(card)) { degreesChecked.push({degree, scope, live: false, killLine: null, killRule: null, state: "NOT_LIVE", killedAtUtc: null, killBarCloseUtc: null}); continue; }

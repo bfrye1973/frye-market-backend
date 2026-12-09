@@ -217,6 +217,17 @@
       ],
       "decision": "Owner (08:41 AZ): 'lets make the invalidation zone 7190 not 7209'. From 15:41Z the Minute (iii) MUST HOLD and the Submicro 2 hard limit / kill move from 7209.50 (the Minute (ii) C low, rule-based wave-2 limit) to the owner invalidation 7190.00: 10m close below 7190.00 = Minute (ii) C not done / count wrong, owner to recount; wick below = flag only; 7190.00-7209.50 = C extending (new C low so far, Submicro count restarts from the new C low, owner to confirm). Submicro 2 retrace unchanged (7258.25 / 7249.00 / 7241.50 / 7233.75 / 7223.25). Minute kill 6982.50 unchanged. Earlier views unchanged (point in time).",
       "source": "Owner 2026-12-08 08:41 AZ ('lets make the invalidation zone 7190 not 7209') via Engine 22 Navigator"
+    },
+    {
+      "id": "subminute-abc-before-wave-1-20261208",
+      "decisionDate": "2026-12-08",
+      "degrees": [
+        "minute",
+        "subminute",
+        "submicro"
+      ],
+      "decision": "Owner (15:03 AZ, chart): 'update strategy cards subminute'. P14 (label A-B-C before wave 1): after the Minute (ii) low 7209.50 (12/07 12:50 AZ; the bigger wave ends at the first low), Subminute (A) 7212.25 (12/07 17:00 AZ), (B) 7273.25 (12/08 02:00 AZ), (C) 7212.75 (12/08 09:00 AZ), all CANDIDATE; Subminute (1) UP 7212.75 -> 7272.25 (12/08 13:00 AZ, 59.50, candidate); (2) DOWN in motion (low so far 7250.50 at 14:30 AZ, running from closed 10m bars). Subminute card shows only the (2) fibs: 0.236 7258.25 / 0.382 7249.50 / 0.5 7242.50 / 0.618 7235.50 / 0.786 7225.50, hard limit 7212.75; owner drew (2) near ~7228 (note). NEXT (3) up = (2) low + 59.50 x 1.0 / 1.272 / 1.618 / 2.0 / 2.618 (from 7250.50: 7310.00 / 7326.25 / 7346.75 / 7369.50 / 7406.25), must exceed 7272.25; owner drew (3) ~7331, (4) ~7303. Completion levels (P5) for (C): must hold 7212.75, best zone 7242.50-7235.50, deepest 7225.50, break 7272.25, P14 confirm 5 up + 10m close above (B) 7273.25 (owner confirms); pattern dies on a 10m close below (A) 7212.25. Count gate: kill 7190.00 (owner invalidation, unchanged) + Subminute must hold 7212.75 (10m close below stops new trades). Submicro 1 / 2 count superseded (Submicro card neutral). Minute (iii) UP candidate unchanged. Cards from 22:03Z; earlier views unchanged.",
+      "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator"
     }
   ],
   "anchors": [
@@ -1993,7 +2004,7 @@
       "sourceContract": "ESZ6",
       "source": "Owner 2026-12-08 06:12 AZ ('put next levels to look for in minute 3 up and submicro 1 up in strategy card') via Engine 22 Navigator",
       "decisionDate": "2026-12-08",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-08T13:12:00Z",
       "id": "submicro-s1-high-7273-25",
       "degree": "submicro",
@@ -2003,14 +2014,16 @@
       "dateAz": "2026-12-08",
       "timeAz": "02:00",
       "sourceId": "OWNER_20261208_SUBMICRO_1_HIGH_7273_25",
-      "note": "Submicro 1 UP (candidate) 7209.50 -> 7273.25 = 63.75."
+      "note": "Submicro 1 UP (candidate) 7209.50 -> 7273.25 = 63.75.",
+      "supersededFromUtc": "2026-12-08T22:03:00Z",
+      "supersededNote": "Superseded from 2026-12-08T22:03Z (owner 15:03 AZ): the Submicro 1 / 2 count 7209.50 -> 7273.25 -> is replaced by the Subminute A-B-C (7212.25 / 7273.25 / 7212.75) + Subminute (1) / (2). Earlier views unchanged."
     },
     {
       "basis": "UNVERIFIED",
       "sourceContract": "ESZ6",
       "source": "Owner 2026-12-08 06:12 AZ ('put next levels to look for in minute 3 up and submicro 1 up in strategy card') via Engine 22 Navigator",
       "decisionDate": "2026-12-08",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-08T13:12:00Z",
       "id": "submicro-s2-low-7244-75",
       "degree": "submicro",
@@ -2021,7 +2034,9 @@
       "timeAz": "03:50",
       "runningPoint": true,
       "sourceId": "OWNER_20261208_SUBMICRO_2_LOW_SO_FAR_7244_75",
-      "note": "Submicro 2 DOWN in motion: low so far 7244.75 (owner point). The card steps it down from closed 10m bars after this bar (touchedAt = bar close)."
+      "note": "Submicro 2 DOWN in motion: low so far 7244.75 (owner point). The card steps it down from closed 10m bars after this bar (touchedAt = bar close).",
+      "supersededFromUtc": "2026-12-08T22:03:00Z",
+      "supersededNote": "Superseded from 2026-12-08T22:03Z (owner 15:03 AZ): the Submicro 1 / 2 count 7209.50 -> 7273.25 -> is replaced by the Subminute A-B-C (7212.25 / 7273.25 / 7212.75) + Subminute (1) / (2). Earlier views unchanged."
     },
     {
       "basis": "UNVERIFIED",
@@ -2041,6 +2056,106 @@
       "ownerQuote": "lets make the invalidation zone 7190 not 7209",
       "sourceId": "OWNER_20261208_INVALIDATION_7190",
       "note": "Owner override of the 7209.50 line (the Minute (ii) C low = rule-based wave-2 limit). From 15:41Z: a 10m CLOSE below 7190.00 = Minute must hold BROKEN / Submicro kill fired (Minute (ii) C not done / count wrong, owner to recount); a wick below = flag only. Between 7190.00 and 7209.50 the C extends (new C low so far). dateAz/timeAz = owner decision time (a line, not a pivot). Minute kill 6982.50 unchanged."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator",
+      "decisionDate": "2026-12-08",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-08T22:03:00Z",
+      "id": "subminute-a-low-7212-25",
+      "degree": "subminute",
+      "wave": "Subminute (A) low (P14: first low after the Minute (ii) low)",
+      "cardRole": "subminute.a.low",
+      "price": 7212.25,
+      "dateAz": "2026-12-07",
+      "timeAz": "17:00",
+      "waveEndStatus": "CANDIDATE",
+      "ownerQuote": "update strategy cards subminute",
+      "sourceId": "OWNER_20261208_SUBMINUTE_A_7212_25",
+      "note": "Subminute (A) = first low after the Minute (ii) low 7209.50 (ES 10m archive wick). CANDIDATE. Pattern dies on a 10m close below (A) 7212.25."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator",
+      "decisionDate": "2026-12-08",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-08T22:03:00Z",
+      "id": "subminute-b-high-7273-25",
+      "degree": "subminute",
+      "wave": "Subminute (B) high (P14: first bounce high)",
+      "cardRole": "subminute.b.high",
+      "price": 7273.25,
+      "dateAz": "2026-12-08",
+      "timeAz": "02:00",
+      "waveEndStatus": "CANDIDATE",
+      "ownerQuote": "update strategy cards subminute",
+      "sourceId": "OWNER_20261208_SUBMINUTE_B_7273_25",
+      "note": "Subminute (B) = first bounce high (ES 10m archive wick). CANDIDATE. P14 confirm line: 5 up from (C) + 10m close above (B) 7273.25 (owner confirms)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator",
+      "decisionDate": "2026-12-08",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-08T22:03:00Z",
+      "id": "subminute-c-low-7212-75",
+      "degree": "subminute",
+      "wave": "Subminute (C) low (P14: higher retest low; Subminute (1) starts here)",
+      "cardRole": "subminute.c.low",
+      "price": 7212.75,
+      "dateAz": "2026-12-08",
+      "timeAz": "09:00",
+      "waveEndStatus": "CANDIDATE",
+      "ownerQuote": "update strategy cards subminute",
+      "sourceId": "OWNER_20261208_SUBMINUTE_C_7212_75",
+      "note": "Subminute (C) = higher retest low (ES 10m archive wick). CANDIDATE. Must hold 7212.75 (Subminute (2) never below the (1) start)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator",
+      "decisionDate": "2026-12-08",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-08T22:03:00Z",
+      "id": "subminute-w1-high-7272-25",
+      "degree": "subminute",
+      "wave": "Subminute (1) high (candidate)",
+      "cardRole": "subminute.w1.high",
+      "price": 7272.25,
+      "dateAz": "2026-12-08",
+      "timeAz": "13:00",
+      "waveEndStatus": "CANDIDATE",
+      "ownerQuote": "update strategy cards subminute",
+      "sourceId": "OWNER_20261208_SUBMINUTE_1_HIGH_7272_25",
+      "note": "Subminute (1) UP 7212.75 -> 7272.25 = 59.50 (ES 10m archive wick). CANDIDATE."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator",
+      "decisionDate": "2026-12-08",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-08T22:03:00Z",
+      "id": "subminute-w2-low-7250-50",
+      "degree": "subminute",
+      "wave": "Subminute (2) low so far (running, not a wave end)",
+      "cardRole": "subminute.w2.low",
+      "price": 7250.5,
+      "dateAz": "2026-12-08",
+      "timeAz": "14:30",
+      "runningPoint": true,
+      "ownerDrawn": {
+        "w2": 7228,
+        "w3": 7331,
+        "w4": 7303
+      },
+      "ownerQuote": "update strategy cards subminute",
+      "sourceId": "OWNER_20261208_SUBMINUTE_2_LOW_SO_FAR_7250_50",
+      "note": "Subminute (2) DOWN in motion: low so far 7250.50 (closed 10m bars after 13:00 AZ). The card steps it down from closed 10m bars after this bar (touchedAt = bar close). Owner chart draws (2) near ~7228 (note only)."
     }
   ],
   "supersededCounts": [
@@ -2140,7 +2255,8 @@
     "translationEnabled": false,
     "translateDegrees": [
       "micro",
-      "submicro"
+      "submicro",
+      "subminute"
     ],
     "source": "Engine 11 rollover proposal (D4) relayed by the Engine 22 lead, 2026-12-02; switch time and coefficient await the owner"
   },

@@ -300,7 +300,7 @@ B can be 74%–130% of A: B % and depth tell the **TYPE** (zigzag / running / re
 - **Two lines:**
   1. **Parent end at A:** must hold = A low (P5). A 10m close below A = pattern dead, larger correction not done, owner recounts (P5.5, C1).
   2. **Until (e), C is a running low:** a new low above A moves C (C extending, not broken). After the owner marks C, or after (e), must hold for wave 1 = C (P5 levels in (h)). Whether a 10m close between A and C stops new trades before (e) is part of the pending C1 item (P13).
-- An owner invalidation override (P9) replaces the A line as data. For Dec 2026 the live line stays **7190.00** (owner 08:41 AZ) until the owner decides.
+- An owner invalidation override (P9) replaces the A line as data. For Dec 2026 the line is **7190.00** (owner 08:41 AZ; confirmed owner 12/08 16:43 AZ "use 7190 current line"): a 10m close below 7190.00 kills the A-B-C and stops new trades. C stays the wave-1 must hold for display and P5; a 10m close below C (above 7190.00) = C extending, child count void, owner sets the new C — not a kill.
 
 **(e) What confirms it:** 5 waves up from C + a 10m close above B; owner confirms. (e) is separate from any card confirm line of the parent wave (e.g. Dec: the Minute (ii) confirm, 5 up + 10m close above 7319.75, stays on its card as before).
 
@@ -329,7 +329,7 @@ Listed so nothing is lost. Bots may mention them as "pending", never apply them 
 - **#7 risk-off flag** (= C1 phase 2, P10 item 7): needs its own design and cost OK; pending build.
 - **#12 degree size/time test** before locking a degree (Learner proposal; e.g. a Minute (i) bigger than the Minor 1 it sits in is a flag): pending owner.
 - **Rule C1 during the "1-2 or B-C" period** (P14 h): from the B high until P14 (e) confirms, does the count count as uncertain (no new trades, P10)? Pending owner.
-- **Which line kills the Dec 2026 A-B-C:** A 7209.50 (Minute (ii) low), owner's Subminute A 7212.25, or owner override 7190.00 (P9) — pending owner. (Live line stays 7190.00 until then, P14 d.)
+- Resolved (no longer pending): **which line kills the Dec 2026 A-B-C** — owner 12/08 16:43 AZ: "use 7190 current line" = the owner override 7190.00 (P9, P14 d). A close between A 7212.25 / C 7212.75 and 7190.00 is not a gate stop (C extending, count void).
 - Resolved (no longer pending): Learner Run 9 "wave 1 starts at the end of the last finished correction" and "move labels up a degree / recount at the higher degree first" are now P14 (+ P8) (owner 12/08 15:03 AZ); the Run 9 idea "a higher low in 3 waves = wave 2, wave 1 started at the true low" is replaced: that higher low is C, and wave 1 starts at C.
 
 **Source:** Lessons #7, #12; P14 (h) (C1 during B → confirm); P14 (d) / Sentinel #699 (Dec kill line); `LEARNING_LOG.md` Run 9 (12/07 08:30 AZ) and Run 10 "Waiting for Brian"; child-kill / C1 question: HANDOFF_LOG 12/08 (Wave Reader, #681) and Sentinel #684.

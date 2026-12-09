@@ -170,6 +170,11 @@ export function normalizeEngine22Fib({ engine22Fib = null, engine22WaveStrategy 
 // Nothing is guessed: an unknown shape is "Submicro not read". Point in time: a card published after `now` is not
 // read; a level counts as touched only with a touch time <= now; a publish time is only what Engine 22 wrote.
 export const SUBMICRO_CARD_SOURCE = "strategies[intraday_scalp@10m].engine22WaveStrategy.currentWavelength.ownerNov29LowerDegree.submicro";
+// Engine 22 12/08 22:03Z (owner 15:03 AZ): the old Submicro 1 / 2 count is superseded by the Subminute A-B-C. The Submicro card is then
+// neutral (no active wave) and says readerRedirect: "subminute": this reader reads the Subminute card (same shape: wave (2) down, its
+// retrace levels, hard limit = (C)) for the expectation, and says so (readFrom / source / headline / text name the Subminute). The kept
+// Minute (ii) C wave end (r6 waveEnd) is still read from the Submicro card (unchanged). Neutral card without a Subminute card: not read.
+export const SUBMINUTE_CARD_SOURCE = "strategies[intraday_scalp@10m].engine22WaveStrategy.currentWavelength.ownerNov29LowerDegree.subminute";
 const CORRECTIVE = new Set(["W2", "W4", "A", "B", "C"]);
 const NEXT_WAVE = { W1: "W2", W2: "W3", W3: "W4", W4: "W5", W5: "NEXT_CORRECTION", A: "B", B: "C", C: "NEXT_IMPULSE" };
 const flip = (d) => (d === "UP" ? "DOWN" : d === "DOWN" ? "UP" : null);
@@ -193,16 +198,29 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     if (!cw || typeof cw !== "object") return notRead("ENGINE22_WAVE_STRATEGY_NOT_IN_PROCESS");
     const pack = cw.ownerNov29LowerDegree;
     if (!pack || pack.schema !== "engine22.ownerNov29LowerDegreeResearch.v1") return notRead("SUBMICRO_CARD_NOT_IN_SNAPSHOT");
-    const m = pack.submicro;
-    if (!m || typeof m !== "object") return notRead("SUBMICRO_CARD_NOT_IN_SNAPSHOT");
+    const m0 = pack.submicro;
+    if (!m0 || typeof m0 !== "object") return notRead("SUBMICRO_CARD_NOT_IN_SNAPSHOT");
+    const redirect = m0.readerRedirect === "subminute";
+    const sub = redirect && pack.subminute && typeof pack.subminute === "object" && pack.subminute.degree === "subminute" ? pack.subminute : null;
+    if (m0.readerRedirect !== undefined && m0.readerRedirect !== null && !sub) return notRead("SUBMICRO_SUPERSEDED_SUBMINUTE_CARD_NOT_READABLE");
+    if (!sub && !m0.activeWave && m0.supersededBy) return notRead("SUBMICRO_SUPERSEDED_NO_LIVE_COUNT");
+    const m = sub ?? m0;
+    const readFrom = sub ? "subminute" : "submicro";
+    const DEG = sub ? "SUBMINUTE" : "SUBMICRO", Deg = sub ? "Subminute" : "Submicro";
     const pub = toMs(r6 ? m.publishedAtUtc ?? m.publishFromUtc : m.publishFromUtc);
     if (pub !== null && pub > now) return notRead("SUBMICRO_CARD_FROM_THE_FUTURE");
+    // Contract roll (Sentinel #701): the card's levels are in its anchor contract. When Engine 22 reports the bars in another contract
+    // (contract guard not OK, or a roll block with bar contract != anchor contract), this reader reads raw prices (it never applies a
+    // display translation), so it fails closed: no expectation.
+    const cg = [m.contractGuard, m0.contractGuard, pack.contractGuard].find((x) => x && typeof x === "object") ?? null;
+    const cr = m.contractRoll && typeof m.contractRoll === "object" ? m.contractRoll : null;
+    if ((cg && cg.status && cg.status !== "OK") || (cr && cr.barContract && cr.anchorContract && cr.barContract !== cr.anchorContract)) return notRead("ENGINE22_CONTRACT_MISMATCH");
     const wave = waveKey(m.activeWave);
     const direction = ["UP", "DOWN"].includes(String(m.direction ?? "").toUpperCase()) ? String(m.direction).toUpperCase() : null;
     if (!wave || !NEXT_WAVE[wave] || !direction) return notRead("SUBMICRO_CARD_SHAPE_UNKNOWN");
     const corrective = CORRECTIVE.has(wave);
     // R6 wave end: CONFIRMED with a publish time <= now completes the wave; CANDIDATE never does.
-    const weRaw = r6 && m.waveEnd && typeof m.waveEnd === "object" ? m.waveEnd : null;
+    const weRaw = r6 && m0.waveEnd && typeof m0.waveEnd === "object" ? m0.waveEnd : null;
     const weStatus = weRaw ? (["CANDIDATE", "CONFIRMED"].includes(String(weRaw.status ?? "").toUpperCase()) ? String(weRaw.status).toUpperCase() : "UNKNOWN") : null;
     const weAt = weRaw ? toMs(weRaw.publishedAtUtc ?? weRaw.publishFromUtc) : null;
     const weVisible = weRaw && (weAt === null || weAt <= now); // a wave end published after now is not seen
@@ -213,7 +231,8 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
       publishTimeKnown: weAt !== null, aPlusPlusEligible: weStatus === "CONFIRMED" && weAt !== null && weAt <= now,
       note: weStatus === "CANDIDATE" ? "candidate: siren / expectation only" : weStatus === "CONFIRMED" && weAt === null ? "confirmed without a publish time: no A++" : null }
       : { status: "NOT_YET_PUBLISHED", price: null, publishedAt: null, publishTimeKnown: false, aPlusPlusEligible: false, note: "published after now" }) : null;
-    const complete = m.completionConfirmed === true || (wave === "W2" && m.w2CompletionConfirmed === true) || (waveEnd?.status === "CONFIRMED" && waveEnd.aPlusPlusEligible);
+    // The kept wave end is the Minute (ii) C end: on a redirect it never completes the Subminute wave.
+    const complete = m.completionConfirmed === true || (wave === "W2" && m.w2CompletionConfirmed === true) || (!sub && waveEnd?.status === "CONFIRMED" && waveEnd.aPlusPlusEligible);
     const mark = Array.isArray(m.waves) ? m.waves.find((w) => waveKey(`W${w?.wave}`) === wave)?.mark ?? null : null;
     // Origin of the leg the card measures (the prior wave for a correction).
     const origin = wave === "W2" && m.w1 ? { wave: "W1", from: pt(m.w1.low, r6), to: pt(m.w1.high, r6), length: num(m.w1.length) }
@@ -233,21 +252,37 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     levels.sort((a, b) => (direction === "DOWN" ? b.price - a.price : a.price - b.price));
     const nx = levels.find((l) => !l.touched);
     if (nx) nx.next = true;
-    const inv = num(m.hardLimit?.price) ?? num(m.killRule?.price) ?? (corrective ? num(m.hardFloor?.price) : null) ?? num(m.structuralReference);
+    // Redirected Subminute read (owner 12/08 16:43 AZ "use 7190 current line"): invalidation = the owner line (the card's kill line, 7190.00).
+    // The (C) low (hard limit) is no kill: a 10m close below it = Subminute count void (C extending) -> expectation CANCELLED (fail closed).
+    const inv = sub ? num(m.killRule?.price) ?? num(m.hardLimit?.price)
+      : num(m.hardLimit?.price) ?? num(m.killRule?.price) ?? (corrective ? num(m.hardFloor?.price) : null) ?? num(m.structuralReference);
     // A corrective DOWN wave is invalid on a 10m close BELOW its limit; UP mirror. An impulse: against its direction.
     const when = direction === "DOWN" ? "CLOSE_BELOW" : "CLOSE_ABOVE";
     const done = (bars10m ?? []).filter((b) => b.closeTimeMs <= now && (waveStartMs === null || b.startMs >= waveStartMs));
     const broken = inv === null || waveStartMs === null ? null : done.find((b) => (when === "CLOSE_BELOW" ? b.close < inv : b.close > inv)) ?? null;
+    const voidLine = sub ? num(m.hardLimit?.price) : null;
+    const voidBar = voidLine === null || waveStartMs === null ? null : done.find((b) => b.close < voidLine) ?? null;
+    // Redirected Subminute read (Sentinel #701): fail closed on the card's own state too (not only on this reader's bars): kill fired,
+    // count void or (C) must hold broken with a time <= now; a broken / void status without its time also cancels (cautious).
+    const seenBy = (x) => { const t = toMs(x); return t !== null && t <= now; };
+    const st = String(m.status ?? "");
+    const subBroken = !sub ? null
+      : m.killRule?.firedAtUtc && seenBy(m.killRule.firedAtUtc) ? "ENGINE22_SUBMINUTE_KILL_FIRED"
+      : m.countVoid && typeof m.countVoid === "object" && (seenBy(m.countVoid.since) || !toMs(m.countVoid.since)) ? "ENGINE22_SUBMINUTE_COUNT_VOID"
+      : m.w1MustHold?.status === "BROKEN" && seenBy(m.w1MustHold.brokenAtUtc) ? "ENGINE22_SUBMINUTE_COUNT_VOID"
+      : voidBar ? "ENGINE22_SUBMINUTE_COUNT_VOID"
+      : (/VOID/.test(st) || /^KILLED_/.test(st)) && !toMs(m.w1MustHold?.brokenAtUtc) && !toMs(m.killRule?.firedAtUtc) && !toMs(m.countVoid?.since) ? "ENGINE22_SUBMINUTE_COUNT_BROKEN" : null;
     const e22Broken = m.ownerCountStatus === "INVALIDATED_CONFIRMED" ? "ENGINE22_COUNT_INVALID_CONFIRMED"
       : m.transitionState === "PROPOSED_PENDING_OWNER" ? "ENGINE22_COUNT_BROKEN_ALTERNATE_PROPOSED"
+      : subBroken
       // Engine 22 12/08 (#690): the card says its own count is void (e.g. Submicro 2 below the Submicro 1 start while Minute (ii) C extends).
-      : m.countVoid && typeof m.countVoid === "object" ? "ENGINE22_SUBMICRO_COUNT_VOID" : null;
+      ?? (m.countVoid && typeof m.countVoid === "object" ? "ENGINE22_SUBMICRO_COUNT_VOID" : null);
     const expectation = broken ? { state: "CANCELLED", reason: "INVALIDATION_BROKEN_10M_CLOSE", at: new Date(broken.closeTimeMs).toISOString(), close: broken.close }
       : e22Broken ? { state: "CANCELLED", reason: e22Broken } : { state: "ACTIVE", reason: null };
     const nextWave = NEXT_WAVE[wave], nextDir = flip(direction);
     const status = complete ? "COMPLETE" : "DEVELOPING";
     const end = direction === "DOWN" ? "LOW" : "HIGH";
-    const headline = `SUBMICRO ${wave} ${direction} ${status}${!complete ? ` — ${wave} ${end} NOT ESTABLISHED` : ""}`;
+    const headline = `${DEG} ${wave} ${direction} ${status}${!complete ? ` — ${wave} ${end} NOT ESTABLISHED` : ""}`;
     const pp = (o) => (r6 ? o?.publishedAtUtc ?? o?.publishFromUtc : o?.publishFromUtc);
     const points = [
       ["card", pp(m)], ["w2ALow", pp(m.w2ALow)], ["w2BHigh", pp(m.w2BHigh)], ["w2Low", pp(m.w2Low)],
@@ -257,14 +292,16 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     const fmt2 = (x) => (x === null ? "?" : Number(x).toFixed(2));
     const lvText = levels.map((l) => `${l.ratio} ${fmt2(l.price)}${l.touched ? " touched" : l.next ? " next" : ""}`).join(" / ");
     return {
-      read: true, reasonIfNot: null, source: SUBMICRO_CARD_SOURCE, stage: m.stage ?? null, headline, engine22Headline: m.headline ?? null,
+      read: true, reasonIfNot: null, source: sub ? SUBMINUTE_CARD_SOURCE : SUBMICRO_CARD_SOURCE, ...(sub ? { readFrom, redirectedFrom: SUBMICRO_CARD_SOURCE } : {}),
+      stage: m.stage ?? null, headline, engine22Headline: m.headline ?? null,
       wave, mark, direction, status, corrective, complete,
       parent: { degree: m.parentDegree ?? null, wave: m.parentWave ?? null, label: m.parentLabel ?? null },
       origin, method: m.fibMethod ?? null, waveStartAt: waveStartMs !== null ? new Date(waveStartMs).toISOString() : null,
       legs: m.abc ? { label: m.abc.label ?? null, pattern: m.w2Pattern ?? null, a: m.abc.a ?? null, b: m.abc.b ?? null, c: m.abc.c ?? null } : null,
       levels, nextLevel: nx ? { ratio: nx.ratio, price: nx.price } : null,
-      invalidation: inv === null ? null : { price: inv, when, timeframe: "10m", label: m.hardLimit?.label ?? m.structuralReferenceLabel ?? null,
-        checked: waveStartMs !== null, brokenAt: broken ? new Date(broken.closeTimeMs).toISOString() : null },
+      invalidation: inv === null ? null : { price: inv, when, timeframe: "10m", label: (sub ? m.killRule?.label : null) ?? m.hardLimit?.label ?? m.structuralReferenceLabel ?? null,
+        checked: waveStartMs !== null, brokenAt: broken ? new Date(broken.closeTimeMs).toISOString() : null,
+        ...(sub ? { countVoidLine: voidLine, countVoidAt: voidBar ? new Date(voidBar.closeTimeMs).toISOString() : null } : {}) },
       earlyWarning: num(m.earlyWarning) !== null ? { price: num(m.earlyWarning), label: m.earlyWarningLabel ?? null } : null,
       expectedNext: { wave: nextWave, direction: nextDir, after: complete ? "NOW" : `${wave} COMPLETE`,
         label: `${nextWave.replace(/_/g, " ")} ${nextDir} after ${wave} completes`, engine22Next: m.next?.label ?? null },
@@ -276,7 +313,7 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
       ...(r6 ? { waveEnd, summary: typeof m.summary === "string" ? m.summary : m.summary && typeof m.summary === "object" ? (m.summary.text ?? m.summary.label ?? null) : null,
         engine22ExpectedNext: m.expectedNext && typeof m.expectedNext === "object" ? { wave: m.expectedNext.wave ?? null, direction: m.expectedNext.direction ?? null,
           label: m.expectedNext.label ?? null } : typeof m.expectedNext === "string" ? { label: m.expectedNext } : null } : {}),
-      text: `Submicro ${wave} ${direction} ${status.toLowerCase()}${origin ? ` from ${origin.wave} ${fmt2(origin.from?.price ?? null)} -> ${fmt2(origin.to?.price ?? null)}` : ""}` +
+      text: `${Deg} ${wave} ${direction} ${status.toLowerCase()}${origin ? ` from ${origin.wave} ${fmt2(origin.from?.price ?? null)} -> ${fmt2(origin.to?.price ?? null)}` : ""}` +
         `${lvText ? `; levels ${lvText}` : ""}${inv !== null ? `; invalid on a 10m ${when === "CLOSE_BELOW" ? "close below" : "close above"} ${fmt2(inv)}` : ""}` +
         `; next: ${nextWave.replace(/_/g, " ")} ${nextDir} after ${wave} completes${expectation.state === "CANCELLED" ? ` [expectation CANCELLED: ${expectation.reason.toLowerCase().replace(/_/g, " ")}]` : ""}`,
     };

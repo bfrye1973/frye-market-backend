@@ -94,7 +94,7 @@ test("1. every anchor carries sourceContract ESZ6; roll config OFF; fallback car
   const r = LIVE.contractRoll;
   assert.deepEqual([r.fromContract, r.toContract, r.displaySwitchUtc, r.fromContractLastTradeUtc], ["ESZ6", "ESH7", "2026-12-13T23:00:00Z", "2026-12-18T14:30:00Z"]);
   assert.deepEqual([r.coefficient, r.coefficientStatus, r.displaySwitchStatus, r.translationEnabled], [null, "PENDING_OWNER", "PENDING_OWNER", false]);
-  assert.deepEqual(r.translateDegrees, ["micro", "submicro"]);
+  assert.deepEqual(r.translateDegrees, ["micro", "submicro", "subminute"]);
   assert.ok(Object.values(LIVE.contractsAt(FEED_ROLLED)).every(c => c === "ESZ6"));
   assert.equal(LIVE.contractsAt(BEFORE)["submicro.w4.b.high"], "ESZ6");
   // Fallback: same roll config (byte-equal keys/values), every built-in anchor ESZ6.

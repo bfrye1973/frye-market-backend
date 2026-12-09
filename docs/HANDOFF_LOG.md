@@ -821,3 +821,11 @@ Newest at the bottom. One short entry per work session.
 - Switch OFF = main field for field: synthetic 39,620 cycles x 7 switch mixes, real-bars scratch replay Nov 30 -> Dec 8 (8,990 min x 5 mixes incl. stable GO / acceptance / R6): 0 output diffs, 0 state diffs (only the added shadow keys differ).
 - Rulebook: P2 / P7 / P14 (e) wording, §6 #647 rows, code map; #647 build notes moved to ENGINE3_HISTORY.md. §6 stable GO row still says "(this PR) / off" — Lead to update.
 - Waits on: Sentinel on the exact SHA; owner OK to merge and for either switch (no env var changed).
+
+
+## 2026-12-08 — Engine 22 Wave Reader: Subminute A-B-C card (owner 15:03 AZ)
+- Owner chart 15:03 AZ: "update strategy cards subminute". Branch `engine22-subminute-abc-20261208` (backend + frontend), PRs open, not merged.
+- From 22:03Z (earlier views unchanged): new owner anchors `subminute.a/b/c`, `subminute.w1.high`, `subminute.w2.low` (running, owner-drawn notes); Submicro 1 / 2 points superseded. Subminute card: A-B-C (candidate), (1) up, (2) in motion with only its own fibs (7258.25 / 7249.50 / 7242.50 / 7235.50 / 7225.50, hard limit 7212.75), NEXT (3) from the running low, P5 completion levels, P14 confirm (5 up + close > 7273.25) and pattern dies on a close < 7190.00 (owner 16:43 AZ). Submicro card neutral. Minute (iii) unchanged.
+- Count gate: Subminute added (kill 7190.00 only, from 22:03Z; owner 16:43 AZ "use 7190 current line"); a missing Subminute card while expected = UNKNOWN. A 10m close below (C) 7212.75 = count void (C extending), not a kill. Minute lines unchanged (kill 6982.50, must hold 7190.00).
+- Engines 3/4: the shared reader follows the Submicro card's `readerRedirect` to the Subminute (2) card (LONG expectation at the (2) levels, invalidation 7190.00; cancelled on a 10m close < 7212.75 = count void). Permission input change: needs the Engine 3 Lead's OK.
+- Waits on: Sentinel review, Engine 3 Lead OK (reader), owner merge; Master Sheet rows (Navigator); P14 docs PR.
