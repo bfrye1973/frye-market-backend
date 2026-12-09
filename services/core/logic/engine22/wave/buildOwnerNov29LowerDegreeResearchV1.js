@@ -4,7 +4,8 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC} from "../anchors/readOwnerAnchorsV1.js";
+import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES} from "../anchors/readOwnerAnchorsV1.js";
+import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
 import {extensionTargetsV1, MINUTE_W3_CANDIDATE_STAGE, SUBMICRO_W2_IN_W3_STAGE, NEXT_TARGET_RATIOS, SUBMINUTE_W2_STAGE, SUBMICRO_SUPERSEDED_STAGE} from "./minuteIiiSubmicro2V1.js";
 import {buildMicroW2W3TransitionFibs} from "../microV2/buildMicroW2W3TransitionFibs.js";
 export const OWNER_NOV29_LOWER_DEGREE_SCHEMA = "engine22.ownerNov29LowerDegreeResearch.v1";
@@ -1282,6 +1283,12 @@ export function buildMinuteIiiSubmicro2Cards1208V1({ card = {}, t = null, base =
   };
   if (sub) {
     const ov = withOwnerInvalidation1208V1({ minute, submicro: null, card, t, c, i0 });
+    // Owner 12/09 10:51 AZ (from 17:51Z; P15): the Submicro card is the live one again (A-B-C-D-E waiting on direction); Subminute = (0).
+    // The Minute card is unchanged. Gated on the owner points being in force (a file without them keeps the 22:03Z cards).
+    if (Number(t) >= Date.parse(TRIANGLE_1209_UTC) && SUBMICRO_TRIANGLE_ROLES.some(r => card[r])) {
+      const triangle = buildSubmicroTriangleWait1209V1({ card, t, c, minute: ov.minute, override: ov.override ?? null, base: base.submicro, cPoint, ladder, ret });
+      return { minute: ov.minute, micro: base.micro, submicro: triangle, minor: base.minor, subminute: subminuteNoOwnerCount1209V1() };
+    }
     const subminute = buildSubminuteAbc1208V1({ card, t, c, minute: ov.minute, override: ov.override ?? null });
     const neutral = submicroSupersededCard1208V1({ base: base.submicro, card, cPoint, ladder, ret, subminuteOk: Boolean(subminute) });
     return { minute: ov.minute, micro: base.micro, submicro: neutral, minor: base.minor, subminute, subminuteExpected: true };
@@ -1529,6 +1536,104 @@ export function submicroSupersededCard1208V1({ base = null, card = {}, cPoint = 
     recountFromUtc: R, publishFromUtc: R, publishedAtUtc: R, noExecution: true, noPermissionCreated: true,
   };
 }
+// Owner 2026-12-09 10:51 AZ ("just update submicro saying were are abcde pattern waiting on direction no trades should be taken"), from
+// TRIANGLE_1209_UTC (17:51Z); degree per owner 10:06 AZ (WAVE_RULES P15). Earlier views unchanged (point in time).
+//   Submicro card: A-B-C-D-E pattern (all CANDIDATE) after the Minute (ii) drop, waiting on direction. No fib / retrace list, no wave
+//   targets, no NEXT row (no trades should be taken). Two watch lines only (submicro.tri.e.low watchLines; states from closed 10m bars in
+//   the touch layer, submicroTriangleWaitV1.js). Kill line = the line the Minute card holds (owner invalidation 7190.00, unchanged), watched
+//   from this card's publish time; same field shapes the #672 count gate and the touch layer read. The Minute (ii) C wave end of #662 runs
+//   for the Minute card only (minuteIiCInputs: not published as this card's wave end). activeWave TRIANGLE + direction null: the shared
+//   Engine 3/4 reader (readSubmicroCard) cannot read a direction, so it gives no expectation (fail closed).
+//   Owner points that fail the checks: a card with no kill line (count gate UNKNOWN = stand down), never a guessed count.
+// "2026-12-09 10:51" -> "12/09 10:51".
+const azShort = x => (typeof x === "string" && /^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(x) ? `${x.slice(5, 7)}/${x.slice(8, 10)} ${x.slice(11)}` : "?");
+const TRI_DEGREE_QUOTE = { az: "2026-12-09 10:06", quote: "i never said to move to subminute. subminute should be 0 right now. make sure that does not happen again. it should of been submicro." };
+export const TRIANGLE_FROM_UTC = TRIANGLE_1209_UTC;
+export { SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMINUTE_NO_COUNT_STAGE };
+export function buildSubmicroTriangleWait1209V1({ card = {}, t = null, c = null, minute = null, override = null, base = null, cPoint = null, ladder = [], ret = [] } = {}) {
+  const R = TRIANGLE_1209_UTC;
+  const bs = base ?? {};
+  const common = { recountFromUtc: R, publishFromUtc: R, publishedAtUtc: R, noExecution: true, noPermissionCreated: true };
+  const minuteIiCInputs = { waveEnd: bs.waveEnd, minuteW2C: { parentLegs: bs.parentLegs, abc: bs.abc, kill: bs.kill, confirm: bs.confirm, levels: ladder, retrace: ret, cLowOwner: cPoint,
+    label: "Minute (ii) C wave end (12/07 #662, scope MINUTE_W2_C): inputs only" },
+    label: "Kept for the Minute card only (running C low, (ii) backstop touches); not this card's wave end" };
+  const e = card["submicro.tri.e.low"];
+  const quote = e?.ownerQuote ?? null, quoteAz = e?.ownerQuoteAz ?? null;
+  const shell = { degree: "submicro", activeWave: "TRIANGLE", direction: null, parentDegree: "minute", parentWave: "W2",
+    parentLabel: "Minute (ii) (A-B-C-D-E = its last part, candidate)", parentConfirmed: false,
+    ownerCardChoice: { decidedAz: quoteAz, ownerQuote: quote, degreeDecision: TRI_DEGREE_QUOTE, principle: "P15",
+      label: "Owner: Submicro A-B-C-D-E pattern waiting on direction; no trades should be taken (degree: Submicro, not Subminute)" },
+    noTrades: { ownerSaid: true, decidedAz: quoteAz, label: `No trades should be taken (owner ${azShort(quoteAz)} AZ): no fib list, no targets on this card` },
+    levels: [], targetsPublished: false,
+    next: { status: "NONE", levels: [], label: "None — waiting on direction (owner recounts after the break)" },
+    expectedNext: { active: false, label: "None — waiting on direction (owner recounts)" },
+    minuteIiCInputs, earlyWarning: null, earlyWarningLabel: null, completionConfirmed: false,
+    previousView: { stage: SUBMICRO_SUPERSEDED_STAGE, fromUtc: SUBMINUTE_ABC_1208_UTC, untilUtc: R } };
+  const pts = SUBMICRO_TRIANGLE_ROLES.map(r => card[r]);
+  const ms = a => { const x = parseOwnerAnchorAzTimeV1(a?.dateAz, a?.timeAz); return x.timeValid ? x.ms : NaN; };
+  const ok = pts.every(a => a && typeof a.price === "number" && Number.isFinite(a.price)) && (() => {
+    const [A, B, C, D, E] = pts.map(a => a.price);
+    const w = e.watchLines;
+    // Fail closed: A below C and E; B and D above C and E; D not above B (contracting); every point after the one before it; the kill line
+    // below A; the watch lines readable. C vs E is not checked (owner price to record).
+    return A < C && A < E && B > C && B > E && D > C && D > E && D <= B && pts.map(ms).every((x, i, l) => Number.isFinite(x) && (i === 0 || l[i - 1] < x))
+      && typeof minute?.mustHold?.price === "number" && minute.mustHold.price < A
+      && w && typeof w.down?.closeBelow === "number" && typeof w.up?.holdAbove === "number" && Array.isArray(w.up?.through) && w.up.through.length > 0;
+  })();
+  if (!ok) {
+    const label = "SUBMICRO — owner A-B-C-D-E points failed the checks: no kill line, count gate UNKNOWN (stand down); owner to re-check the points";
+    return { ...shell, stage: SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, headline: label, status: "POINTS_FAILED_CHECKS", killRule: null,
+      levelsLabel: "NO LEVELS — owner points failed the checks", structuralReference: null, structuralReferenceLabel: null, completionRule: label,
+      source: e?.sourceId ?? "OWNER_20261209_SUBMICRO_TRI", ...common };
+  }
+  const [A, B, C, D, E] = pts.map(a => a.price);
+  const names = ["A", "B", "C", "D", "E"];
+  const when = a => `${mmdd(a)} ${a.timeAz} AZ`;
+  const points = pts.map((a, i) => ({ wave: names[i], price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null, status: a.waveEndStatus ?? "CANDIDATE",
+    ...(a.priceToConfirm === true ? { priceToConfirm: true } : {}), ...(typeof a.ownerSaidPrice === "number" ? { ownerSaidPrice: a.ownerSaidPrice } : {}),
+    anchorId: a.anchorId ?? null, sourceId: a.sourceId,
+    label: `${names[i]} ${f2(a.price)} (${when(a)})${names[i] === "C" ? " — feed value; owner chart shows C below E: owner price to record" : ""}${names[i] === "E" && typeof a.ownerSaidPrice === "number" ? ` — feed; owner says ~${a.ownerSaidPrice}` : ""}` }));
+  const w = e.watchLines, eLine = w.down.closeBelow, hold = w.up.holdAbove, thr = w.up.through;
+  const kp = minute.mustHold.price;
+  const killResult = override ? OWNER_INVALIDATION_RESULT : "Minute (ii) not done / count wrong, owner to recount";
+  const killRule = { timeframe: "10m", type: "CLOSE_BELOW", price: kp, rule: `10m close below ${f2(kp)}`, armedFromUtc: R, status: "OWNER_GIVEN",
+    label: `KILL LINE: 10m close below ${f2(kp)}${override ? ` (owner invalidation, owner ${mmdd(card["minute.w2.invalidation"])} ${card["minute.w2.invalidation"]?.timeAz ?? ""} AZ, unchanged)` : ""} = ${killResult}`,
+    alternate: killResult, alternateType: "PARENT_W2_C_NOT_DONE", ...(override ? { ownerOverride: override } : {}), wiredToTransitionEngine: false };
+  const watchLines = {
+    up: { status: "WATCHING", holdAbove: { price: hold }, through: thr.map(p => ({ price: p })), price: thr[thr.length - 1], armedFromUtc: R,
+      result: "triangle ended Minute (ii), owner recounts", ownerJudges: "5 waves back up (owner)",
+      label: `UP watch: holds above E ${f2(hold)} + 5 waves back up through ${thr.map(f2).join(" then ")} → triangle ended Minute (ii), owner recounts` },
+    down: { status: "WATCHING", price: eLine, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(eLine)}`, armedFromUtc: R,
+      result: "triangle dead, bear case, owner recounts",
+      label: `DOWN watch: 10m close below E ${f2(eLine)} → triangle dead, bear case, owner recounts` },
+    label: "Two watch lines only; the owner recounts after either. A wick below E = flag only.",
+  };
+  const headline = `SUBMICRO — A-B-C-D-E pattern, waiting on direction — no trades should be taken (owner ${azShort(quoteAz)} AZ)`;
+  return {
+    ...shell, stage: SUBMICRO_TRIANGLE_WAIT_STAGE, headline, status: "WAITING_DIRECTION", countStatus: "CANDIDATE_OWNER_CONFIRMS",
+    triangle: { pattern: "A_B_C_D_E", status: "CANDIDATE", points,
+      cVsE: { cFeed: C, eFeed: E, eOwner: typeof e.ownerSaidPrice === "number" ? e.ownerSaidPrice : null, label: "Owner chart shows C below E; feed C above E: owner C price to record" },
+      label: `A ${f2(A)} · B ${f2(B)} · C ${f2(C)} · D ${f2(D)} · E ${f2(E)} — all CANDIDATE; waiting on direction` },
+    levelsLabel: "NO LEVELS — A-B-C-D-E pattern waiting on direction; no fib list, no targets (no trades should be taken)",
+    watchLines, killRule,
+    kill: { price: kp, timeframe: "10m", type: "CLOSE_BELOW", rule: killRule.rule, status: killRule.status, result: killResult },
+    structuralReference: kp, structuralReferenceLabel: killRule.label,
+    completionRule: "Nothing completes on this card: the owner recounts after the UP or DOWN watch line",
+    source: e.sourceId, ...common,
+  };
+}
+// Subminute = (0) from 17:51Z (owner 12/09 10:06 AZ, P15.5): no count, no levels, no kill line, not live (no alerts, not a gate degree).
+export function subminuteNoOwnerCount1209V1() {
+  const R = TRIANGLE_1209_UTC;
+  const label = "Subminute (0) — no owner count (owner 12/09 10:06)";
+  return { degree: "subminute", degreeMark: "(0)", activeWave: null, direction: null, stage: SUBMINUTE_NO_COUNT_STAGE, status: "NO_OWNER_COUNT", live: false,
+    headline: label, label, noOwnerCount: { degreeMark: "(0)", decidedAz: TRI_DEGREE_QUOTE.az, ownerQuote: TRI_DEGREE_QUOTE.quote, principle: "P15", label },
+    levels: [], targetsPublished: false, levelsLabel: "NO LEVELS — no owner count", killRule: null, hardLimit: null,
+    next: { status: "NONE", levels: [], label: "None — no owner count" }, expectedNext: { active: false, label: "None — no owner count" },
+    structuralReference: null, structuralReferenceLabel: null, earlyWarning: null, earlyWarningLabel: null, completionConfirmed: false,
+    previousView: { stage: SUBMINUTE_W2_STAGE, fromUtc: SUBMINUTE_ABC_1208_UTC, untilUtc: R },
+    recountFromUtc: R, publishFromUtc: R, publishedAtUtc: R, noExecution: true, noPermissionCreated: true };
+}
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
   const effectiveAtUtc = "2026-11-29T20:54:00Z";
@@ -1579,6 +1684,8 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
     // Owner 12/08 15:03 AZ (from 22:03Z): the Subminute card. subminuteExpected = the owner count has a Subminute degree in force (the
     // count gate reads a missing card then as UNKNOWN, never as "not live").
     ...(recount?.subminuteExpected ? { subminute: recount.subminute ?? null, subminuteExpected: true } : {}),
+    // Owner 12/09 (from 17:51Z): the Subminute (0) card (no owner count, not live); the count gate reads it as NOT_LIVE.
+    ...(!recount?.subminuteExpected && recount?.subminute ? { subminute: recount.subminute } : {}),
     noExecution: true, noPermissionCreated: true, noWaveTransition: true, engine6ApprovalUnchanged: true,
   };
 }

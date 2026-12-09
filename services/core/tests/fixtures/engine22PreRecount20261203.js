@@ -41,8 +41,22 @@ export const OWNER_INVALIDATION_1208_DECISION_IDS = ["minute-w2-owner-invalidati
 // engine22SubminuteAbc20261208.test.js.
 export const SUBMINUTE_ABC_1208_UTC = "2026-12-08T22:03:00Z";
 export const SUBMINUTE_ABC_1208_DECISION_IDS = ["subminute-abc-before-wave-1-20261208"];
-export function pre2203Doc(doc) {
+// Owner 2026-12-09 10:51 AZ (17:51Z): Submicro A-B-C-D-E waiting on direction; Subminute (0) (its points end). Stripped first
+// (pre1751Doc); covered in engine22SubmicroAbcdeWait20261209.test.js.
+export const TRIANGLE_1209_UTC = "2026-12-09T17:51:00Z";
+export const TRIANGLE_1209_DECISION_IDS = ["submicro-abcde-waiting-direction-20261209"];
+export function pre1751Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
+  d.anchors = d.anchors.filter(a => a.publishFromUtc !== TRIANGLE_1209_UTC).map(a => {
+    if (a.supersededFromUtc !== TRIANGLE_1209_UTC) return a;
+    const {supersededFromUtc, supersededNote, ...rest} = a;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  d.policyDecisions = d.policyDecisions.filter(p => !TRIANGLE_1209_DECISION_IDS.includes(p.id));
+  return d;
+}
+export function pre2203Doc(doc) {
+  const d = pre1751Doc(doc);
   d.anchors = d.anchors.filter(a => a.publishFromUtc !== SUBMINUTE_ABC_1208_UTC).map(a => {
     if (a.supersededFromUtc !== SUBMINUTE_ABC_1208_UTC) return a;
     const {supersededFromUtc, supersededNote, ...rest} = a;

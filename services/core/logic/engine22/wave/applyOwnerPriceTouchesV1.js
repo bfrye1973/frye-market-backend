@@ -7,6 +7,7 @@ import {buildW4CTargetsV1} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
 import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1,cLowBreachV1,cLowBreachStoreIdV1,C_LOW_BREACH_STATES,
   SUBMINUTE_W2_STAGE,SUBMICRO_SUPERSEDED_STAGE,completionLevelsStatusV1,firstCloseAboveV1} from "./minuteIiiSubmicro2V1.js";
+import {SUBMICRO_TRIANGLE_WAIT_STAGE,SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE,triangleWatchV1,triangleWatchStoreIdV1,TRIANGLE_WATCH_STATES} from "./submicroTriangleWaitV1.js";
 
 const DEGREES = ["submicro", "micro", "subminute"];
 const finite = x => typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null;
@@ -840,6 +841,43 @@ function subminuteW2Commit({card,minute,submicro,disk,updates,bars10m,now}){
   }
   return commits.length?()=>{for(const c of commits)c();}:null;
 }
+// Owner 12/09 10:51 AZ: the two watch lines of the Submicro A-B-C-D-E card (closed 10m bars from the 10m bar that holds the publish time;
+// stored, never backdated). Card status follows the earlier decisive event; a fired kill line keeps its own status and headline.
+function submicroTriangleWatchCommit({card,disk,updates,bars10m,now}){
+  const w=card.watchLines;
+  const eLine=finite(w?.down?.price),through=Array.isArray(w?.up?.through)?w.up.through.map(x=>finite(x?.price)).filter(x=>x!==null):[];
+  const fromMs=Math.floor(Date.parse(card.publishFromUtc??"")/A15_BAR_MS)*A15_BAR_MS;
+  if(eLine===null||!through.length||!Number.isFinite(fromMs))return null;
+  const id=triangleWatchStoreIdV1({eLine,through,fromMs});
+  const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
+  const r=triangleWatchV1({eLine,through,fromMs,bars10m,now,stored:st});
+  if(!r)return null;
+  updates[id]=r.store;
+  if(r.down.state===TRIANGLE_WATCH_STATES.WATCHING&&r.up.state===TRIANGLE_WATCH_STATES.WATCHING)return null;
+  const f=x=>Number(x).toFixed(2);
+  return()=>{
+    const d=r.down,u=r.up;
+    const down={...w.down,status:d.state};
+    if(d.wick)down.wickBreach={barStartUtc:d.wick.barStartUtc,closeUtc:d.wick.closeUtc,low:d.wick.low};
+    if(d.close)Object.assign(down,{brokenAtUtc:d.close.closeUtc,brokenBar:{startUtc:d.close.barStartUtc,close:d.close.close},
+      label:`DOWN watch: 10m close ${f(d.close.close)} below E ${f(eLine)} — triangle dead, bear case, owner recounts`});
+    else if(d.wick)down.label=`DOWN watch: E ${f(eLine)} breached by wick (10m low ${f(d.wick.low)}), close held — flag only`;
+    const hits=u.events.filter(x=>x.event);
+    const up={...w.up,status:u.state,through:w.up.through.map(x=>{const h=u.events.find(e=>e.price===x.price)?.event;return h?{...x,closeAbove:h}:x;})};
+    if(hits.length){
+      const h=hits[hits.length-1];
+      Object.assign(up,{touchedAt:h.event.closeUtc,touchBarStartUtc:h.event.barStartUtc,
+        label:u.state===TRIANGLE_WATCH_STATES.CROSSED
+          ?`UP watch: 10m close ${f(h.event.close)} above ${f(h.price)} — triangle may have ended Minute (ii); 5 waves up and the recount are the owner's`
+          :`UP watch: 10m close ${f(h.event.close)} above ${f(h.price)} (first line) — next ${f(through[through.length-1])}; owner judges the 5 waves`});
+    }
+    card.watchLines={...w,down,up};
+    if(d.wick&&!d.close)card.flags=[...(Array.isArray(card.flags)?card.flags:[]),{type:"E_LINE_BREACHED_BY_WICK",line:eLine,...down.wickBreach,displayOnly:true,label:down.label}];
+    if(String(card.status).startsWith("KILLED"))return;
+    if(r.first==="DOWN"){card.status="TRIANGLE_DEAD_OWNER_RECOUNTS";card.headline=`SUBMICRO — A-B-C-D-E DEAD (10m close ${f(d.close.close)} below E ${f(eLine)}): bear case, owner recounts — no trades should be taken`;}
+    else if(r.first==="UP"){card.status="UP_WATCH_CROSSED_OWNER_RECOUNTS";card.headline=`SUBMICRO — A-B-C-D-E: 10m close above ${f(through[through.length-1])}; triangle may have ended Minute (ii) — owner recounts; no trades until then`;}
+  };
+}
 const parentCStartMs=w=>{const p=parseOwnerAnchorAzTimeV1(w?.parentLegs?.bHigh?.dateAz,w?.parentLegs?.bHigh?.timeAz);return p.timeValid?p.ms:Infinity;};
 function w5ProjectionTouches({degree,card,oldCard,disk,updates,assign,assignScenario,bars10m,now}){
   const lo=finite(card.w4Low?.price),min=finite(card.minimum?.above),cap=finite(card.cap?.below);
@@ -913,6 +951,21 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         if(w5Card?.stage===SUBMICRO_SUPERSEDED_STAGE){
           const c=submicro2InMinuteIiiCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
           if(c)assignScenario.push(c);
+          continue;
+        }
+        // Owner 12/09 10:51 AZ (from 17:51Z): Submicro A-B-C-D-E waiting on direction. (1) the Minute (ii) C wave end for the Minute card
+        // (inputs kept off this card's published wave end); (2) the kill line / Minute must hold / C extending, same evaluation and store ids
+        // the 22:03Z-17:51Z Subminute card used (so the Minute card is unchanged); (3) the two watch lines.
+        if(w5Card?.stage===SUBMICRO_TRIANGLE_WAIT_STAGE||w5Card?.stage===SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE){
+          const inputs=w5Card.minuteIiCInputs&&typeof w5Card.minuteIiCInputs==="object"?w5Card.minuteIiCInputs:null;
+          const c1=inputs?submicro2InMinuteIiiCommit({card:inputs,minute:nov29.minute,disk,updates,bars10m,now}):null;
+          if(c1)assignScenario.push(c1);
+          if(w5Card.killRule){
+            const c2=subminuteW2Commit({card:w5Card,minute:nov29.minute,submicro:inputs,disk,updates,bars10m,now});
+            if(c2)assignScenario.push(c2);
+          }
+          const c3=submicroTriangleWatchCommit({card:w5Card,disk,updates,bars10m,now});
+          if(c3)assignScenario.push(c3);
           continue;
         }
         // Micro ①-⑤ complete (12/06): no levels, no ladder.

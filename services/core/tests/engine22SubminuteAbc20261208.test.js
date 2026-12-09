@@ -63,7 +63,9 @@ test("owner anchors: Subminute A / B / C / (1) / (2) in force only from 22:03Z; 
   assert.deepEqual([after["subminute.w2.low"].runningPoint, after["subminute.w2.low"].ownerDrawn], [true, {w2: 7228, w3: 7331, w4: 7303}]);
   assert.equal(after["subminute.a.low"].ownerQuote, "update strategy cards subminute");
   assert.equal(after["minute.w2.invalidation"].price, 7190); // unchanged
-  assert.equal(FALLBACK_CARD_ANCHORS["subminute.c.low"].price, 7212.75);
+  // The Subminute points end at 12/09 17:51Z (owner 12/09 10:06 AZ: Subminute = (0); engine22SubmicroAbcdeWait20261209.test.js).
+  assert.equal(FALLBACK_CARD_ANCHORS["subminute.c.low"], undefined);
+  assert.equal(LIVE.cardAnchorsAt(PUB)["subminute.c.low"].price, 7212.75);
   const doc = JSON.parse(fs.readFileSync(LIVE.filePath, "utf8"));
   assert.ok(doc.policyDecisions.some(x => x.id === "subminute-abc-before-wave-1-20261208" && x.decision.includes("update strategy cards subminute")));
   // Fail closed: ownerDrawn only on the running (2) point, numbers only.

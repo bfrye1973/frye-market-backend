@@ -1,7 +1,7 @@
 {
   "schema": "engine22.ownerAnchors.v1",
   "description": "Single source of truth for Engine 22 owner wave anchors and structural references. Cards read this file; the Master Sheet History rows are generated from it. Research only.",
-  "updatedAz": "2026-12-08",
+  "updatedAz": "2026-12-09",
   "timezone": "America/Phoenix",
   "convention": "WICK_EXTREMES_ALL_DEGREES",
   "researchOnly": true,
@@ -228,6 +228,17 @@
       ],
       "decision": "Owner (15:03 AZ, chart): 'update strategy cards subminute'. P14 (label A-B-C before wave 1): after the Minute (ii) low 7209.50 (12/07 12:50 AZ; the bigger wave ends at the first low), Subminute (A) 7212.25 (12/07 17:00 AZ), (B) 7273.25 (12/08 02:00 AZ), (C) 7212.75 (12/08 09:00 AZ), all CANDIDATE; Subminute (1) UP 7212.75 -> 7272.25 (12/08 13:00 AZ, 59.50, candidate); (2) DOWN in motion (low so far 7250.50 at 14:30 AZ, running from closed 10m bars). Subminute card shows only the (2) fibs: 0.236 7258.25 / 0.382 7249.50 / 0.5 7242.50 / 0.618 7235.50 / 0.786 7225.50, hard limit 7212.75; owner drew (2) near ~7228 (note). NEXT (3) up = (2) low + 59.50 x 1.0 / 1.272 / 1.618 / 2.0 / 2.618 (from 7250.50: 7310.00 / 7326.25 / 7346.75 / 7369.50 / 7406.25), must exceed 7272.25; owner drew (3) ~7331, (4) ~7303. Completion levels (P5) for (C): must hold 7212.75, best zone 7242.50-7235.50, deepest 7225.50, break 7272.25, P14 confirm 5 up + 10m close above (B) 7273.25 (owner confirms); pattern dies on a 10m close below (A) 7212.25. Count gate: kill 7190.00 (owner invalidation, unchanged) + Subminute must hold 7212.75 (10m close below stops new trades). Submicro 1 / 2 count superseded (Submicro card neutral). Minute (iii) UP candidate unchanged. Cards from 22:03Z; earlier views unchanged.",
       "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator"
+    },
+    {
+      "id": "submicro-abcde-waiting-direction-20261209",
+      "decisionDate": "2026-12-09",
+      "degrees": [
+        "minute",
+        "subminute",
+        "submicro"
+      ],
+      "decision": "Owner 10:51 AZ: 'just update submicro saying were are abcde pattern waiting on direction no trades should be taken'. Degree per owner 10:06 AZ ('i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'; P15). From 17:51Z: SUBMICRO card = A-B-C-D-E pattern waiting on direction, CANDIDATE: A 7209.50 (12/07 12:50 AZ), B 7273.25 (12/08 02:00), C 7212.75 (12/08 09:00 feed; owner chart shows C below E, owner price to record), D 7272.25 (12/08 13:00), E 7212.00 (12/08 22:00 feed; owner ~7213). No fib list, no wave targets (no trades should be taken). Two watch lines only: UP = holds above E 7213 + 5 waves back up through 7280.50 then 7295.25 -> triangle ended Minute (ii), owner recounts; DOWN = 10m close below E 7213 -> triangle dead, bear case, owner recounts. Kill line unchanged: 10m close below 7190.00 (owner invalidation). SUBMINUTE card = (0), no owner count, no levels, no kill line, not live; the five subminute.* anchors end at 17:51Z. Minute card unchanged. Earlier views unchanged.",
+      "source": "Owner 2026-12-09 10:51 AZ ('just update submicro saying were are abcde pattern waiting on direction no trades should be taken') via Engine 22 Manager; degree per owner 2026-12-09 10:06 AZ ('i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'), WAVE_RULES P15"
     }
   ],
   "anchors": [
@@ -2062,7 +2073,7 @@
       "sourceContract": "ESZ6",
       "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator",
       "decisionDate": "2026-12-08",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-08T22:03:00Z",
       "id": "subminute-a-low-7212-25",
       "degree": "subminute",
@@ -2074,14 +2085,16 @@
       "waveEndStatus": "CANDIDATE",
       "ownerQuote": "update strategy cards subminute",
       "sourceId": "OWNER_20261208_SUBMINUTE_A_7212_25",
-      "note": "Subminute (A) = first low after the Minute (ii) low 7209.50 (ES 10m archive wick). CANDIDATE. Pattern dies on a 10m close below (A) 7212.25."
+      "note": "Subminute (A) = first low after the Minute (ii) low 7209.50 (ES 10m archive wick). CANDIDATE. Pattern dies on a 10m close below (A) 7212.25.",
+      "supersededFromUtc": "2026-12-09T17:51:00Z",
+      "supersededNote": "Superseded from 2026-12-09T17:51Z (owner 10:06 AZ: 'i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'; owner 10:51 AZ: Submicro A-B-C-D-E pattern waiting on direction). Subminute = (0), no owner count (P15). Earlier views unchanged."
     },
     {
       "basis": "UNVERIFIED",
       "sourceContract": "ESZ6",
       "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator",
       "decisionDate": "2026-12-08",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-08T22:03:00Z",
       "id": "subminute-b-high-7273-25",
       "degree": "subminute",
@@ -2093,14 +2106,16 @@
       "waveEndStatus": "CANDIDATE",
       "ownerQuote": "update strategy cards subminute",
       "sourceId": "OWNER_20261208_SUBMINUTE_B_7273_25",
-      "note": "Subminute (B) = first bounce high (ES 10m archive wick). CANDIDATE. P14 confirm line: 5 up from (C) + 10m close above (B) 7273.25 (owner confirms)."
+      "note": "Subminute (B) = first bounce high (ES 10m archive wick). CANDIDATE. P14 confirm line: 5 up from (C) + 10m close above (B) 7273.25 (owner confirms).",
+      "supersededFromUtc": "2026-12-09T17:51:00Z",
+      "supersededNote": "Superseded from 2026-12-09T17:51Z (owner 10:06 AZ: 'i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'; owner 10:51 AZ: Submicro A-B-C-D-E pattern waiting on direction). Subminute = (0), no owner count (P15). Earlier views unchanged."
     },
     {
       "basis": "UNVERIFIED",
       "sourceContract": "ESZ6",
       "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator",
       "decisionDate": "2026-12-08",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-08T22:03:00Z",
       "id": "subminute-c-low-7212-75",
       "degree": "subminute",
@@ -2112,14 +2127,16 @@
       "waveEndStatus": "CANDIDATE",
       "ownerQuote": "update strategy cards subminute",
       "sourceId": "OWNER_20261208_SUBMINUTE_C_7212_75",
-      "note": "Subminute (C) = higher retest low (ES 10m archive wick). CANDIDATE. Must hold 7212.75 (Subminute (2) never below the (1) start)."
+      "note": "Subminute (C) = higher retest low (ES 10m archive wick). CANDIDATE. Must hold 7212.75 (Subminute (2) never below the (1) start).",
+      "supersededFromUtc": "2026-12-09T17:51:00Z",
+      "supersededNote": "Superseded from 2026-12-09T17:51Z (owner 10:06 AZ: 'i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'; owner 10:51 AZ: Submicro A-B-C-D-E pattern waiting on direction). Subminute = (0), no owner count (P15). Earlier views unchanged."
     },
     {
       "basis": "UNVERIFIED",
       "sourceContract": "ESZ6",
       "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator",
       "decisionDate": "2026-12-08",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-08T22:03:00Z",
       "id": "subminute-w1-high-7272-25",
       "degree": "subminute",
@@ -2131,14 +2148,16 @@
       "waveEndStatus": "CANDIDATE",
       "ownerQuote": "update strategy cards subminute",
       "sourceId": "OWNER_20261208_SUBMINUTE_1_HIGH_7272_25",
-      "note": "Subminute (1) UP 7212.75 -> 7272.25 = 59.50 (ES 10m archive wick). CANDIDATE."
+      "note": "Subminute (1) UP 7212.75 -> 7272.25 = 59.50 (ES 10m archive wick). CANDIDATE.",
+      "supersededFromUtc": "2026-12-09T17:51:00Z",
+      "supersededNote": "Superseded from 2026-12-09T17:51Z (owner 10:06 AZ: 'i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'; owner 10:51 AZ: Submicro A-B-C-D-E pattern waiting on direction). Subminute = (0), no owner count (P15). Earlier views unchanged."
     },
     {
       "basis": "UNVERIFIED",
       "sourceContract": "ESZ6",
       "source": "Owner 2026-12-08 15:03 AZ ('update strategy cards subminute', chart) via Engine 22 Navigator",
       "decisionDate": "2026-12-08",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-08T22:03:00Z",
       "id": "subminute-w2-low-7250-50",
       "degree": "subminute",
@@ -2155,7 +2174,123 @@
       },
       "ownerQuote": "update strategy cards subminute",
       "sourceId": "OWNER_20261208_SUBMINUTE_2_LOW_SO_FAR_7250_50",
-      "note": "Subminute (2) DOWN in motion: low so far 7250.50 (closed 10m bars after 13:00 AZ). The card steps it down from closed 10m bars after this bar (touchedAt = bar close). Owner chart draws (2) near ~7228 (note only)."
+      "note": "Subminute (2) DOWN in motion: low so far 7250.50 (closed 10m bars after 13:00 AZ). The card steps it down from closed 10m bars after this bar (touchedAt = bar close). Owner chart draws (2) near ~7228 (note only).",
+      "supersededFromUtc": "2026-12-09T17:51:00Z",
+      "supersededNote": "Superseded from 2026-12-09T17:51Z (owner 10:06 AZ: 'i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'; owner 10:51 AZ: Submicro A-B-C-D-E pattern waiting on direction). Subminute = (0), no owner count (P15). Earlier views unchanged."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-09 10:51 AZ ('just update submicro saying were are abcde pattern waiting on direction no trades should be taken') via Engine 22 Manager; degree per owner 2026-12-09 10:06 AZ ('i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'), WAVE_RULES P15",
+      "decisionDate": "2026-12-09",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-09T17:51:00Z",
+      "id": "submicro-tri-a-low-7209-50",
+      "degree": "submicro",
+      "wave": "Submicro A low (A-B-C-D-E pattern after the Minute (ii) drop)",
+      "cardRole": "submicro.tri.a.low",
+      "price": 7209.5,
+      "dateAz": "2026-12-07",
+      "timeAz": "12:50",
+      "waveEndStatus": "CANDIDATE",
+      "ownerQuote": "just update submicro saying were are abcde pattern waiting on direction no trades should be taken",
+      "ownerQuoteAz": "2026-12-09 10:51",
+      "sourceId": "OWNER_20261209_SUBMICRO_TRI_A_7209_50",
+      "note": "A = the Minute (ii) drop low 7209.50 (12/07 12:50 AZ, wick; owner 'A ~7209.50'). CANDIDATE. Same price as minute.w2.c.low."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-09 10:51 AZ ('just update submicro saying were are abcde pattern waiting on direction no trades should be taken') via Engine 22 Manager; degree per owner 2026-12-09 10:06 AZ ('i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'), WAVE_RULES P15",
+      "decisionDate": "2026-12-09",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-09T17:51:00Z",
+      "id": "submicro-tri-b-high-7273-25",
+      "degree": "submicro",
+      "wave": "Submicro B high (A-B-C-D-E pattern)",
+      "cardRole": "submicro.tri.b.high",
+      "price": 7273.25,
+      "dateAz": "2026-12-08",
+      "timeAz": "02:00",
+      "waveEndStatus": "CANDIDATE",
+      "ownerQuote": "just update submicro saying were are abcde pattern waiting on direction no trades should be taken",
+      "ownerQuoteAz": "2026-12-09 10:51",
+      "sourceId": "OWNER_20261209_SUBMICRO_TRI_B_7273_25",
+      "note": "B = 7273.25 (12/08 02:00 AZ, wick). CANDIDATE."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-09 10:51 AZ ('just update submicro saying were are abcde pattern waiting on direction no trades should be taken') via Engine 22 Manager; degree per owner 2026-12-09 10:06 AZ ('i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'), WAVE_RULES P15",
+      "decisionDate": "2026-12-09",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-09T17:51:00Z",
+      "id": "submicro-tri-c-low-7212-75",
+      "degree": "submicro",
+      "wave": "Submicro C low (A-B-C-D-E pattern)",
+      "cardRole": "submicro.tri.c.low",
+      "price": 7212.75,
+      "dateAz": "2026-12-08",
+      "timeAz": "09:00",
+      "waveEndStatus": "CANDIDATE",
+      "priceToConfirm": true,
+      "ownerQuote": "just update submicro saying were are abcde pattern waiting on direction no trades should be taken",
+      "ownerQuoteAz": "2026-12-09 10:51",
+      "sourceId": "OWNER_20261209_SUBMICRO_TRI_C_7212_75_FEED",
+      "note": "C = feed low 7212.75 (12/08 09:00 AZ). Owner chart shows C below E (owner 10:37 AZ 'yes E is above c'): owner price to record (priceToConfirm). CANDIDATE."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-09 10:51 AZ ('just update submicro saying were are abcde pattern waiting on direction no trades should be taken') via Engine 22 Manager; degree per owner 2026-12-09 10:06 AZ ('i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'), WAVE_RULES P15",
+      "decisionDate": "2026-12-09",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-09T17:51:00Z",
+      "id": "submicro-tri-d-high-7272-25",
+      "degree": "submicro",
+      "wave": "Submicro D high (A-B-C-D-E pattern)",
+      "cardRole": "submicro.tri.d.high",
+      "price": 7272.25,
+      "dateAz": "2026-12-08",
+      "timeAz": "13:00",
+      "waveEndStatus": "CANDIDATE",
+      "ownerQuote": "just update submicro saying were are abcde pattern waiting on direction no trades should be taken",
+      "ownerQuoteAz": "2026-12-09 10:51",
+      "sourceId": "OWNER_20261209_SUBMICRO_TRI_D_7272_25",
+      "note": "D = 7272.25 (12/08 13:00 AZ, wick). CANDIDATE."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-09 10:51 AZ ('just update submicro saying were are abcde pattern waiting on direction no trades should be taken') via Engine 22 Manager; degree per owner 2026-12-09 10:06 AZ ('i never said to move to subminute. subminute should be 0 right now ... it should of been submicro'), WAVE_RULES P15",
+      "decisionDate": "2026-12-09",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-09T17:51:00Z",
+      "id": "submicro-tri-e-low-7212",
+      "degree": "submicro",
+      "wave": "Submicro E low (A-B-C-D-E pattern; deciding line)",
+      "cardRole": "submicro.tri.e.low",
+      "price": 7212,
+      "dateAz": "2026-12-08",
+      "timeAz": "22:00",
+      "waveEndStatus": "CANDIDATE",
+      "ownerSaidPrice": 7213,
+      "watchLines": {
+        "up": {
+          "holdAbove": 7213,
+          "through": [
+            7280.5,
+            7295.25
+          ]
+        },
+        "down": {
+          "closeBelow": 7213
+        }
+      },
+      "ownerQuote": "just update submicro saying were are abcde pattern waiting on direction no trades should be taken",
+      "ownerQuoteAz": "2026-12-09 10:51",
+      "sourceId": "OWNER_20261209_SUBMICRO_TRI_E_7212",
+      "note": "E = feed low 7212.00 (12/08 22:00 AZ); owner says ~7213 (ownerSaidPrice). Watch lines (owner 10:39 AZ): UP = holds above E 7213 + 5 waves back up through 7280.50 then 7295.25 -> triangle ended Minute (ii), owner recounts; DOWN = 10m close below E 7213 -> triangle dead, bear case, owner recounts. No fib list, no targets: no trades should be taken (owner 10:51 AZ). Kill line unchanged: owner invalidation 7190.00 (minute.w2.invalidation)."
     }
   ],
   "supersededCounts": [

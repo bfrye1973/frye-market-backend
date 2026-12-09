@@ -325,7 +325,8 @@ const recountBlock = model => {
 const mhOut = m => ({ price: num(m.price), status: m.status ?? null, rule: m.rule ?? null, stopsNewTrades: m.stopsNewTrades === true,
   brokenAtUtc: m.brokenAtUtc ?? null, brokenClose: num(m.brokenBar?.close), wickLow: num(m.wickBreach?.low), wickCloseUtc: m.wickBreach?.closeUtc ?? null });
 // A replaced card (superseded, or redirecting its readers to another card) is published with live: false; nothing on it alerts.
-const cardNotLive = model => Boolean(model.supersededBy || model.readerRedirect || /SUPERSEDED/i.test(`${model.stage ?? ""} ${model.status ?? ""}`));
+// Also a card that says live: false itself (owner 12/09: Subminute (0), no owner count).
+const cardNotLive = model => Boolean(model.live === false || model.supersededBy || model.readerRedirect || /SUPERSEDED/i.test(`${model.stage ?? ""} ${model.status ?? ""}`));
 const statusBlock = model => {
   if (!model || typeof model !== "object") return {};
   const o = cardNotLive(model) ? { live: false } : {};
@@ -351,6 +352,26 @@ const statusBlock = model => {
     since: model.countVoid.since ?? null, cLowSoFar: num(model.countVoid.cLowSoFar), label: model.countVoid.label ?? null };
   if (model.submicroRestart && typeof model.submicroRestart === "object") o.submicroRestart = { status: model.submicroRestart.status ?? null,
     fromCLowSoFar: num(model.submicroRestart.fromCLowSoFar), fromAtUtc: model.submicroRestart.fromAtUtc ?? null, label: model.submicroRestart.label ?? null };
+  // Owner 12/09 10:51 AZ (from 17:51Z): Submicro A-B-C-D-E waiting on direction — points, the two watch lines (P5-style statuses:
+  // WATCHING / BREACHED_BY_WICK / BROKEN down, WATCHING / TOUCHED / CROSSED up), the kill line, no levels, no trades.
+  const tri = model.triangle;
+  if (tri && typeof tri === "object" && Array.isArray(tri.points)) {
+    o.headline = model.headline ?? null;
+    o.triangle = { pattern: tri.pattern ?? null, status: tri.status ?? null, label: tri.label ?? null,
+      points: tri.points.map(p => ({ wave: p?.wave ?? null, price: num(p?.price), dateAz: p?.dateAz ?? null, timeAz: p?.timeAz ?? null, status: p?.status ?? null,
+        ...(p?.priceToConfirm === true ? { priceToConfirm: true } : {}), ...(num(p?.ownerSaidPrice) !== null ? { ownerSaidPrice: num(p.ownerSaidPrice) } : {}), label: p?.label ?? null })) };
+    const wl = model.watchLines ?? {}, u = wl.up ?? {}, d = wl.down ?? {};
+    o.watchLines = {
+      up: { status: u.status ?? null, price: num(u.price), holdAbove: num(u.holdAbove?.price), through: arr(u.through).map(x => num(x?.price)), label: u.label ?? null,
+        touchedAt: u.touchedAt ?? null, touchBarStartUtc: u.touchBarStartUtc ?? null },
+      down: { status: d.status ?? null, price: num(d.price), rule: d.rule ?? null, label: d.label ?? null, brokenAtUtc: d.brokenAtUtc ?? null,
+        brokenClose: num(d.brokenBar?.close), wickLow: num(d.wickBreach?.low), wickCloseUtc: d.wickBreach?.closeUtc ?? null } };
+    o.noTrades = model.noTrades ? { ownerSaid: model.noTrades.ownerSaid === true, decidedAz: model.noTrades.decidedAz ?? null, label: model.noTrades.label ?? null } : null;
+    if (model.killRule && typeof model.killRule === "object") o.killLine = { price: num(model.killRule.price), rule: model.killRule.rule ?? null,
+      label: model.killRule.label ?? null, firedAtUtc: model.killRule.firedAtUtc ?? null };
+  }
+  if (model.noOwnerCount && typeof model.noOwnerCount === "object") o.noOwnerCount = { degreeMark: model.noOwnerCount.degreeMark ?? null,
+    label: model.noOwnerCount.label ?? null, decidedAz: model.noOwnerCount.decidedAz ?? null };
   const abc = model.abc;
   if (abc && typeof abc === "object" && (abc.confirm || abc.a?.status)) {
     const pt = p => p ? { price: num(p.price), status: p.status ?? null } : null;
