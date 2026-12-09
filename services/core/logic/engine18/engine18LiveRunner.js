@@ -35,7 +35,7 @@ export function loadWatchedLevels({path=fileURLToPath(new URL('../../data/engine
 export function createLiveRunner({worker=null,workerParams={},now=Date.now,setIntervalImpl=setInterval,clearIntervalImpl=clearInterval,tickMs=1000,onMinute=null}={}){
  const wl=workerParams.watchedLevels?{levels:workerParams.watchedLevels,error:null}:loadWatchedLevels();
  const w=worker||createLiveWorker({ownerZones:loadOwnerZones(),
-  ownerZoneText:process.env.ENGINE18_ZONE_WATCHER_ENABLED==='NO'?'':loadOwnerZoneText(),contract:process.env.RITHMIC_PAPER_SYMBOL||'ESZ6',...workerParams,watchedLevels:wl.levels});
+  ownerZoneText:process.env.ENGINE18_ZONE_WATCHER_ENABLED==='NO'?'':loadOwnerZoneText(),contract:process.env.RITHMIC_PAPER_SYMBOL||'ESZ6',levelsInside:process.env.ENGINE18_ZONE_LEVELS_INSIDE==='YES',...workerParams,watchedLevels:wl.levels});
  let timer=null,started=null,messages=0,lastMinuteAt=null;
  // onMinute (Dec 5, order book): called once per COMPLETED minute with the full worker snapshot (never from HTTP).
  const onSnap=s=>{if(s){lastMinuteAt=now();if(onMinute)try{onMinute(w.snapshot())}catch{}}};

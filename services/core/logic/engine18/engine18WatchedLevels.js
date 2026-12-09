@@ -149,6 +149,7 @@ export function createWatchedLevels(params={}){
    const flow=e.flow?.beyond||null;
    return {classification:e.classification||null,state:e.state,counted:e.classification?e.counted!==false:null,countReason:e.countReason??null,
     approachedAt:hs[0]?mst(hs[0].t-60):null,penetratedAt:first?mst(first.t-60):null,
+    penetratedAtMs:first?first.t*1000:null,resolvedAtMs:end?end.t*1000:null, // known-at = completed minute close
     resolvedAt:end?mst(end.t-60):null,extreme,penetrationPts:e.penetration||0,
     secondsBeyond:end?.evidence?.secondsBeyondTotal??end?.evidence?.secondsBeyond??null,
     flowWhileBeyond:flow?{volume:flow.volume,buyAtAsk:flow.buyAtAsk,sellAtBid:flow.sellAtBid,delta:flow.delta,minutes:flow.seconds}:null,
