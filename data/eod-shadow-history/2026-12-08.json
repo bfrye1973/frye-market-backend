@@ -2,12 +2,12 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-08T22:53:29.269528+00:00",
+  "updated_at_utc": "2026-12-09T00:13:25.326516+00:00",
   "completedSessionDate": "2026-12-08",
-  "score": 45.6,
+  "score": 45.7,
   "state": "MIXED",
   "breadthScore": 50.3,
-  "momentumScore": 40.8,
+  "momentumScore": 41.1,
   "sectorCards": [
     {
       "sector": "Communication Services",
@@ -47,10 +47,10 @@
     },
     {
       "sector": "Financials",
-      "breadth_pct": 22.42,
+      "breadth_pct": 22.47,
       "momentum_pct": 56.41,
       "nh": 100,
-      "nl": 346,
+      "nl": 345,
       "up": 22,
       "down": 17
     },
@@ -101,12 +101,12 @@
     },
     {
       "sector": "tech",
-      "breadth_pct": 59.74,
-      "momentum_pct": 70.37,
-      "nh": 138,
-      "nl": 93,
+      "breadth_pct": 60.09,
+      "momentum_pct": 73.08,
+      "nh": 137,
+      "nl": 91,
       "up": 19,
-      "down": 8
+      "down": 7
     }
   ],
   "sectorPrior": {
@@ -203,14 +203,14 @@
     "ES": {
       "symbol": "ES",
       "available": true,
-      "state": "RED",
-      "sessionDate": "2026-12-07",
-      "close": 7251.25,
-      "ma10": 7308.025,
-      "ma20": 7351.225,
-      "ma10Prior": 7309.95,
-      "ma20Prior": 7367.675,
-      "ma10Upsloping": false,
+      "state": "YELLOW",
+      "sessionDate": "2026-12-08",
+      "close": 7237.5,
+      "ma10": 7310.7,
+      "ma20": 7335.35,
+      "ma10Prior": 7308.025,
+      "ma20Prior": 7351.225,
+      "ma10Upsloping": true,
       "ma20Upsloping": false
     },
     "QQQ": {
@@ -256,12 +256,12 @@
   "capGroups": {
     "all": {
       "members": 5470,
-      "nh": 866,
-      "nl": 1112,
+      "nh": 865,
+      "nl": 1109,
       "up": 81,
-      "down": 82,
-      "breadth_pct": 43.78,
-      "momentum_pct": 49.69,
+      "down": 81,
+      "breadth_pct": 43.82,
+      "momentum_pct": 50.0,
       "prior": {
         "nh": 1307,
         "nl": 819,
@@ -307,12 +307,12 @@
     },
     "small": {
       "members": 3462,
-      "nh": 446,
-      "nl": 843,
+      "nh": 445,
+      "nl": 840,
       "up": 56,
-      "down": 61,
-      "breadth_pct": 34.6,
-      "momentum_pct": 47.86,
+      "down": 60,
+      "breadth_pct": 34.63,
+      "momentum_pct": 48.28,
       "prior": {
         "nh": 630,
         "nl": 628,
