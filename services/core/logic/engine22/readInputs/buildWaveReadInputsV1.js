@@ -156,6 +156,8 @@ const lvl = l => ({
   status: ["TOUCHED", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW", "BELOW_FLOOR"].includes(l?.status) ? l.status : "WATCH",
   ...(l?.touchPhase ? { touchPhase: l.touchPhase } : {}),
   levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
+  // Closed-bar touches: the bar start (close = start + 10m), so readers and alerts can date a touch at its bar close.
+  ...(typeof l?.touchBarStartUtc === "string" ? { touchBarStartUtc: l.touchBarStartUtc } : {}),
   // A14 W4 retracement: priority and the count-break zone tag (only on levels that carry them).
   ...(l?.priority ? { priority: l.priority } : {}),
   ...(l?.countBreakZone === true ? { countBreakZone: true, zoneLabel: l.zoneLabel ?? null } : {}),
@@ -318,6 +320,46 @@ const recountBlock = model => {
     structuralReferenceLabel: model.structuralReferenceLabel ?? null,
   };
 };
+// Status elements (P5 completion levels / must holds, P6 wave end, P14 A-B-C confirm, count void) of a card, so bots and the
+// status-change phone alerts (transition/statusChangeAlertsV1.js) read one published object. Only keys the card carries.
+const mhOut = m => ({ price: num(m.price), status: m.status ?? null, rule: m.rule ?? null, stopsNewTrades: m.stopsNewTrades === true,
+  brokenAtUtc: m.brokenAtUtc ?? null, brokenClose: num(m.brokenBar?.close), wickLow: num(m.wickBreach?.low), wickCloseUtc: m.wickBreach?.closeUtc ?? null });
+// A replaced card (superseded, or redirecting its readers to another card) is published with live: false; nothing on it alerts.
+const cardNotLive = model => Boolean(model.supersededBy || model.readerRedirect || /SUPERSEDED/i.test(`${model.stage ?? ""} ${model.status ?? ""}`));
+const statusBlock = model => {
+  if (!model || typeof model !== "object") return {};
+  const o = cardNotLive(model) ? { live: false } : {};
+  if (model.mustHold && typeof model.mustHold === "object") o.mustHold = mhOut(model.mustHold);
+  if (model.w1MustHold && typeof model.w1MustHold === "object") o.w1MustHold = mhOut(model.w1MustHold);
+  const cl = model.completionLevels;
+  if (cl && typeof cl === "object") o.completionLevels = { status: cl.status ?? null, runningLow: num(cl.runningLow), mustHold: num(cl.mustHold?.price),
+    bestZone: cl.bestZone ? { high: num(cl.bestZone.high), low: num(cl.bestZone.low) } : null, deepest: num(cl.deepest?.price), break: num(cl.break?.price),
+    confirmLine: num(cl.confirmLine?.price), patternDies: num(cl.patternDies?.price), crossedAtUtc: cl.crossedBy?.closeUtc ?? null,
+    waveEnd: cl.waveEnd ? { degree: cl.waveEnd.degree ?? null, wave: cl.waveEnd.wave ?? null, price: num(cl.waveEnd.price), status: cl.waveEnd.status ?? null } : null };
+  const we = model.waveEnd;
+  if (we && typeof we === "object") {
+    // Strict superset of the recount block's waveEnd: its 7 keys exactly as before (null included), then the new keys, which are
+    // left out when the card does not carry them.
+    const extra = { scope: we.scope, legId: we.legId, level: we.level, levelPrice: num(we.levelDetail?.price), kill: num(we.kill), confirm: num(we.confirm),
+      lowSoFar: num(we.lowSoFar), statusChangedAtUtc: we.statusChangedAtUtc,
+      zoneConfluence: we.zoneConfluence && typeof we.zoneConfluence === "object" ? { low: num(we.zoneConfluence.low), high: num(we.zoneConfluence.high) } : null };
+    o.waveEnd = { status: we.status ?? null, price: num(we.price), wave: we.wave ?? null, dateAz: we.dateAz ?? null, timeAz: we.timeAz ?? null,
+      publishedAtUtc: we.publishedAtUtc ?? null, label: we.label ?? null,
+      ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== null && v !== undefined)) };
+  }
+  if (model.countVoid && typeof model.countVoid === "object") o.countVoid = { status: "COUNT_VOID", reason: model.countVoid.reason ?? null,
+    since: model.countVoid.since ?? null, cLowSoFar: num(model.countVoid.cLowSoFar), label: model.countVoid.label ?? null };
+  if (model.submicroRestart && typeof model.submicroRestart === "object") o.submicroRestart = { status: model.submicroRestart.status ?? null,
+    fromCLowSoFar: num(model.submicroRestart.fromCLowSoFar), fromAtUtc: model.submicroRestart.fromAtUtc ?? null, label: model.submicroRestart.label ?? null };
+  const abc = model.abc;
+  if (abc && typeof abc === "object" && (abc.confirm || abc.a?.status)) {
+    const pt = p => p ? { price: num(p.price), status: p.status ?? null } : null;
+    o.abcStatus = { status: abc.status ?? null, a: pt(abc.a), b: pt(abc.b), c: pt(abc.c),
+      confirm: abc.confirm ? { price: num(abc.confirm.price), status: abc.confirm.status ?? null, closeAboveClose: num(abc.confirm.closeAbove?.close),
+        closeAboveUtc: abc.confirm.closeAbove?.closeUtc ?? null } : null, patternDeadAtUtc: abc.patternDead?.atUtc ?? null };
+  }
+  return o;
+};
 function ladder(degree, model) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
@@ -350,6 +392,7 @@ function ladder(degree, model) {
     ...legsBlock(model),
     ...w5Block(model),
     ...recountBlock(model),
+    ...statusBlock(model),
     // Owner standard 12/03 16:29 AZ (from 23:29Z, every W2/W4): one list = retracement of the prior impulse + hard limit; each
     // level carries cConfirms {ratio, price} (a C target within 3.00 pts, after B) or null.
     levels: model.retraceStandard ? model.levels.map(l => ({ ...lvl(l), cConfirms: l?.cConfirms ? { ratio: num(l.cConfirms.ratio), price: num(l.cConfirms.price), label: l.cConfirms.label ?? null } : null })) : model.levels.map(lvl),
@@ -359,6 +402,8 @@ function ladder(degree, model) {
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),
   };
 }
+// The published `fibLevels` object (also read in-process by the status-change phone alerts, so both see the same data).
+export function waveReadFibLevelsV1(cw) { return fibSection(cw); }
 function fibSection(cw) {
   try {
     const nov29 = cw?.ownerNov29LowerDegree, roadmap = cw?.ownerWaveRoadmap;

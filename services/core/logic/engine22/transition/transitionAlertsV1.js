@@ -8,6 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import {sendPushover} from "../../alerts/pushover.js";
 import {COUNT_GATE_ALERT_KIND, buildCountGateAlert, countGateEvents} from "../gate/countGateV1.js";
+import {STATUS_CHANGE_KIND, statusChangeEventsV1} from "./statusChangeAlertsV1.js";
+export {STATUS_CHANGE_KIND};
 
 export const TRANSITION_ALERTS_FLAG = "ENGINE22_TRANSITION_ALERTS_ENABLED";
 export const DEFAULT_REPO_URL = "https://github.com/bfrye1973/frye-market-backend";
@@ -95,37 +97,13 @@ export function buildInnerRetraceAlert(ev) {
     url: `${DEFAULT_REPO_URL}/issues`,
   };
 }
-// Owner 12/07 13:03 AZ ("build the wave end alert"): one alert when a card's waveEnd first becomes CANDIDATE and one each time
-// its level steps down a rung (dedupe key = scope + C-leg identity (B + owner C-low point) + level). Only the Minute (ii) C scope today. Research only: never buy / sell.
-export const WAVE_END_CANDIDATE_KIND = "WAVE_END_CANDIDATE";
-export const WAVE_END_ALERT_SCOPES = Object.freeze({MINUTE_W2_C: "Minute (ii) C"});
-export function waveEndCandidateEvents(cards) {
-  const out = [];
-  try {
-    for (const d of ["submicro", "micro"]) {
-      const we = cards?.[d]?.waveEnd;
-      if (!we || we.status !== "CANDIDATE" || !WAVE_END_ALERT_SCOPES[we.scope] || typeof we.price !== "number" || !we.levelDetail) continue;
-      const lv = we.levelDetail;
-      out.push({id: `${WAVE_END_CANDIDATE_KIND}:${we.scope}:${we.legId ?? "leg?"}:${lv.list}:${lv.key ?? p2(lv.price)}`, kind: WAVE_END_CANDIDATE_KIND, degree: d, scope: we.scope,
-        price: we.price, level: we.level, levelPrice: lv.price, zone: we.zoneConfluence ?? null, kill: we.kill ?? null, confirm: we.confirm ?? null,
-        publishedAtUtc: we.publishedAtUtc ?? we.publishFromUtc ?? null, transitionState: "PROPOSED_PENDING_OWNER", noExecution: true, noPermissionCreated: true});
-    }
-  } catch { return []; }
-  return out;
-}
-export function buildWaveEndCandidateAlert(ev) {
-  const what = WAVE_END_ALERT_SCOPES[ev.scope] ?? ev.scope;
-  const zone = ev.zone && typeof ev.zone.low === "number" ? `in zone ${p2(ev.zone.low)}-${p2(ev.zone.high)}` : "zone not checked";
-  return {
-    title: `Engine 22: ${what} end CANDIDATE`,
-    message: `ES Engine 22: ${what} end CANDIDATE ${p2(ev.price)} at ${ev.level} (${p2(ev.levelPrice)}), ${zone}. Confirm >${p2(ev.confirm)} (5 waves up), kill <${p2(ev.kill)}. Owner confirms. Research only.`,
-    url: `${DEFAULT_REPO_URL}/issues`,
-  };
-}
+// Owner 12/07 13:03 AZ ("build the wave end alert") wave-end CANDIDATE alerts used to be a hard-coded scope list (Minute (ii) C only).
+// Retired 12/08 (owner "start phone alerts", no band-aids): every wave end, level, must hold and confirm line of every published degree
+// now alerts from its status change (statusChangeAlertsV1.js), including the Minute (ii) C card.
 // Message: degree, what broke (price/time), proposed count, key levels, confirm link.
 export function buildTransitionAlert(transition, cards = {}, opts = {}) {
   if (transition?.kind === "INNER_RETRACE") return buildInnerRetraceAlert(transition);
-  if (transition?.kind === WAVE_END_CANDIDATE_KIND) return buildWaveEndCandidateAlert(transition);
+  if (transition?.kind === STATUS_CHANGE_KIND) return {...transition.alert, url: `${opts.repoUrl ?? DEFAULT_REPO_URL}/issues`};
   if (transition?.kind === COUNT_GATE_ALERT_KIND) return buildCountGateAlert(transition);
   const inv = transition.invalidation;
   const degrees = transition.degrees.map(d => d.charAt(0).toUpperCase() + d.slice(1)).join(" + ");
@@ -233,9 +211,9 @@ const memorySent = new Map(); // ruleId -> record
 const inFlight = new Set();
 export function resetTransitionAlertsForTests() { memorySent.clear(); inFlight.clear(); }
 
-// Sends at most one alert per rule (wave-end candidates: per scope + level). Returns a summary; never throws.
+// Sends at most one alert per rule (status changes: per degree + closed 10m bar). Returns a summary; never throws.
 export async function dispatchTransitionAlertsV1({
-  ownerTransitions = null, cards = null, countGate = null, env = process.env, send = sendPushover,
+  ownerTransitions = null, cards = null, countGate = null, fibLevels = null, env = process.env, send = sendPushover,
   statePath = null, evaluationTimeMs = null, nowMs = Date.now(), repoUrl = DEFAULT_REPO_URL, log = console.log,
 } = {}) {
   const out = {enabled: transitionAlertsEnabled(env), sent: [], skipped: [], failed: []};
@@ -247,20 +225,28 @@ export async function dispatchTransitionAlertsV1({
     // W5 inner-retrace proposals ride the same path (one alert per event id; never a transition state).
     const innerEvents = (Array.isArray(ownerTransitions?.innerRetraceEvents) ? ownerTransitions.innerRetraceEvents : [])
       .filter(e => e && typeof e.id === "string").map(e => ({...e, ruleId: `inner-retrace:${e.id}`, transitionState: "PROPOSED_PENDING_OWNER"}));
-    // Wave-end candidates (from the cards): one alert per scope + level, never before the candidate's publish time, and at
-    // most one per PUSHOVER_MIN_INTERVAL_SEC (default 60 s; a skipped one is retried on a later snapshot).
-    const waveEndEvents = waveEndCandidateEvents(cards).filter(e => !(Date.parse(e.publishedAtUtc ?? "") > evaluationTimeMs)).map(e => ({...e, ruleId: e.id}));
+    // Status changes (P5 / P6 / P14) of every published degree, one alert per degree per settled closed 10m bar, at most one per
+    // PUSHOVER_MIN_INTERVAL_SEC (default 60 s; a skipped one stays queued and is retried on a later snapshot).
+    // Done = sent, or every send attempt used (the queue drops it with a log line).
+    const isDone = id => {
+      const rec = (persist ? readSent(statePath)[id] : undefined) ?? memorySent.get(id);
+      const cl = persist ? claimsState(statePath, id) : null;
+      if (rec?.status === "SENT" || cl?.status === "SENT") return "SENT";
+      return Math.max(rec?.attempts ?? 0, cl?.attempts ?? 0) >= MAX_SEND_ATTEMPTS ? "GAVE_UP" : null;
+    };
+    const statusEvents = fibLevels ? statusChangeEventsV1({fibLevels, countGate, evaluationTimeMs, nowMs, isDone, log,
+      statePath: persist ? statePath.replace(/\.json$/, "") + "-status.json" : null}).map(e => ({...e, ruleId: e.id, transitionState: "PROPOSED_PENDING_OWNER"})) : [];
     const minGapMs = Math.max(0, Number.isFinite(Number(env?.PUSHOVER_MIN_INTERVAL_SEC)) && String(env?.PUSHOVER_MIN_INTERVAL_SEC ?? "").trim() !== "" ? Number(env.PUSHOVER_MIN_INTERVAL_SEC) : 60) * 1000;
     // Rule C1 count gate (owner 12/07): one alert per status episode into KILLED or UNKNOWN (id = episode), never for OK.
     const gateEvents = countGateEvents(countGate).filter(e => !(Date.parse(e.publishedAtUtc ?? "") > evaluationTimeMs));
-    for (const t of [...(Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []), ...innerEvents, ...waveEndEvents, ...gateEvents]) {
+    for (const t of [...(Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []), ...innerEvents, ...gateEvents, ...statusEvents]) {
       if (t?.transitionState !== "PROPOSED_PENDING_OWNER" || typeof t.id !== "string") continue;
       const key = typeof t.ruleId === "string" ? t.ruleId : t.id;
       if (seen.has(key)) { out.skipped.push({id: t.id, reason: "SAME_RULE"}); continue; }
       seen.add(key);
       const disk = persist ? readSent(statePath) : {};
-      if (t.kind === WAVE_END_CANDIDATE_KIND) {
-        const isWe = ([k, r]) => k.startsWith(`${WAVE_END_CANDIDATE_KIND}:`) && r?.status === "SENT" && Number.isFinite(Date.parse(r.lastAttemptAt ?? ""));
+      if (t.kind === STATUS_CHANGE_KIND) {
+        const isWe = ([k, r]) => k.startsWith(`${STATUS_CHANGE_KIND}:`) && r?.status === "SENT" && Number.isFinite(Date.parse(r.lastAttemptAt ?? ""));
         const last = Math.max(0, ...[...Object.entries(disk), ...memorySent.entries()].filter(isWe).map(([, r]) => Date.parse(r.lastAttemptAt)));
         const recordedSent = (disk[key] ?? memorySent.get(key))?.status === "SENT";
         if (!recordedSent && last && nowMs - last < minGapMs) { out.skipped.push({id: t.id, reason: "MIN_INTERVAL"}); continue; }
@@ -279,7 +265,9 @@ export async function dispatchTransitionAlertsV1({
       inFlight.add(key);
       try {
         let res;
-        const pf = alertPriorityFields(env);
+        // Owner 12/08: line broken / wave end / confirm line / count gate / transitions at ENGINE22_ALERT_PRIORITY; a level reached or a
+        // wick past a line at normal priority (0).
+        const pf = t.kind === STATUS_CHANGE_KIND && t.high !== true ? (engine22AlertPriorityConfig(env).set ? {priority: 0} : {}) : alertPriorityFields(env);
         try { res = await send({...buildTransitionAlert(t, cards ?? {}, {repoUrl}), ...pf}); } catch (err) { res = {ok: false, error: String(err?.message || err)}; }
         // One line per send attempt (never the token or the user key).
         try { log(alertLogLine(res?.ok && !res.skipped ? "SENT" : res?.skipped ? "SKIPPED" : "FAILED", t.id, pf.priority ?? "default", res?.receipt)); } catch {}

@@ -48,7 +48,8 @@ import { applyOwnerPriceTouchesV1 } from "./applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1, defaultTransitionStorePath} from "../transition/evaluateOwnerTransitionsV1.js";
 import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
 import {contractGuardV1, ownerLayerInputsV1, markContractGuardV1, applyContractRollDisplayV1} from "../roll/contractRollV1.js";
-import {dispatchTransitionAlertsV1, waveEndCandidateEvents} from "../transition/transitionAlertsV1.js";
+import {dispatchTransitionAlertsV1} from "../transition/transitionAlertsV1.js";
+import {waveReadFibLevelsV1} from "../readInputs/buildWaveReadInputsV1.js";
 import {applyCountGateV1, countGateEvents, countGateUnavailableV1, defaultCountGateStorePath} from "../gate/countGateV1.js";
 import {unavailableCountGateWithAlertV1} from "../gate/countGateUnavailableAlertV1.js";
 import { buildSevenDegreeInvalidationsV1 } from "./buildSevenDegreeInvalidationsV1.js";
@@ -2039,14 +2040,17 @@ export function buildEngine22WaveStrategy(input = {}) {
       nowMs:input?.nowMs ?? Date.now(),
       contractGuard,
     });
-    // Pushover: flag ENGINE22_TRANSITION_ALERTS_ENABLED (default off), live evaluations only,
-    // one alert per transition id. Fire-and-forget; the snapshot never waits on it.
-    if (currentWavelength?.ownerTransitions?.transitions?.length || currentWavelength?.ownerTransitions?.innerRetraceEvents?.length ||
-      waveEndCandidateEvents(currentWavelength?.ownerNov29LowerDegree).length || countGateEvents(countGate).length) {
+    // Pushover: flag ENGINE22_TRANSITION_ALERTS_ENABLED (default off), live evaluations only, one alert per transition id. Runs on
+    // every snapshot (the Render cron POSTs run-all-engines every 3 min, so alerts fire with nobody watching): status changes of the
+    // published fibLevels are diffed once per settled closed 10m bar. fibLevels is built lazily (only when the switch is on) from the
+    // same function the wave-read-inputs endpoint uses. Fire-and-forget; the snapshot never waits on it and nothing here is mutated.
+    {
+      const cwForAlerts = currentWavelength;
       dispatchTransitionAlertsV1({
-        ownerTransitions:currentWavelength.ownerTransitions,
-        cards:currentWavelength.ownerNov29LowerDegree,
+        ownerTransitions:cwForAlerts?.ownerTransitions ?? null,
+        cards:cwForAlerts?.ownerNov29LowerDegree ?? null,
         countGate,
+        fibLevels:() => waveReadFibLevelsV1(cwForAlerts),
         evaluationTimeMs:context.evaluationTimeMs,
         statePath:transitionStorePath ? transitionStorePath.replace(/\.json$/, "") + "-alerts.json" : null,
       }).catch(() => {});
