@@ -367,6 +367,8 @@ function fibSection(cw) {
       // Owner degree recount 12/03 (from 22:44Z): Minute (iii) and Minor 1 (no Fib levels published by the owner).
       ...(nov29?.minute ? { minute: ladder("minute", nov29.minute) } : {}),
       ...(nov29?.minor ? { minor: ladder("minor", nov29.minor) } : {}),
+      // Owner 12/08 15:03 AZ (from 22:03Z): Subminute (2) retrace of (1) + hard limit (the live count; the Submicro card is neutral).
+      ...(nov29?.subminute ? { subminute: ladder("subminute", nov29.subminute) } : {}),
       intermediate: ladder("intermediate", roadmap?.intermediate),
       ...(cw?.touchLayerError ? { touchLayerError: String(cw.touchLayerError).slice(0, 300) } : {}),
       note: "TOUCHED = green (A8). Evidence: CLOSED_BAR (completed 10m bar) or LIVE_PRICE (snapshot quote, ES_CURRENT_PRICE). W2 support ladders: 10m LOW <= level. Intermediate resistance and Micro/Submicro W3 UP extension map `levels`: 10m HIGH >= level from the W2 low. Micro/Submicro W3 cards also carry `retracementLevels` (locked W2 retracement map, support from the W1 high): levels at or above the owner W2 low are TOUCHED by OWNER_W2_LOW_ANCHOR (touchPhase W2); a hit from a bar after the W2-low bar is touchPhase W3_PULLBACK (not a W2 touch); a level below the W2 low reached after the W2 low is BELOW_W2_LOW (closed bar, count break, stored, never green) or LIVE_BELOW_W2_LOW (live quote only, transient). Near levels 0.382/0.5/0.618 are the intraday levels.",

@@ -5,7 +5,8 @@ import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
 import {buildW4CTargetsV1} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
-import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1,cLowBreachV1,cLowBreachStoreIdV1,C_LOW_BREACH_STATES} from "./minuteIiiSubmicro2V1.js";
+import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1,cLowBreachV1,cLowBreachStoreIdV1,C_LOW_BREACH_STATES,
+  SUBMINUTE_W2_STAGE,SUBMICRO_SUPERSEDED_STAGE,completionLevelsStatusV1,firstCloseAboveV1} from "./minuteIiiSubmicro2V1.js";
 
 const DEGREES = ["submicro", "micro", "subminute"];
 const finite = x => typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null;
@@ -603,21 +604,7 @@ function submicro2InMinuteIiiCommit({card,minute,disk,updates,bars10m,now}){
         card.expectedNext={...card.expectedNext,active:false,after:"SUBMICRO 1 BROKEN (owner recounts)",label:`None — ${card.killRule.label}`};
       }else if(card.status!=="COUNT_DEAD")card.status="HARD_LIMIT_BREACHED_BY_WICK";
       // Minute card.
-      if(minute&&minute.mustHold){
-        minute.mustHold={...minute.mustHold,...(broken??{status:"BREACHED_BY_WICK"}),...(wickFlag?{wickBreach:{barStartUtc:wickFlag.barStartUtc,closeUtc:wickFlag.closeUtc,low:wickFlag.low}}:{})};
-        minute.flags=[...(Array.isArray(minute.flags)?minute.flags:[]),...(wickFlag&&!broken?[wickFlag]:[])];
-        if(broken){
-          minute.status="C_NOT_DONE";
-          minute.headline=ovr?`MINUTE (ii) C NOT DONE — COUNT WRONG, OWNER TO RECOUNT (10m close ${f(br.close.close)} below owner invalidation ${f(line)})${loTxt}`:`MINUTE (ii) C NOT DONE — C running${loTxt}`;
-          minute.invalidLevels=minute.levels;
-          minute.levels=[];
-          minute.levelsLabel=`(iii) TARGETS NOT VALID UNTIL A NEW C LOW (10m close ${f(br.close.close)} below ${f(line)})`;
-          minute.next={...minute.next,status:"AWAITING_NEW_C_LOW",levels:[],label:"(iii) targets not valid until a new C low (owner recounts)"};
-          minute.waveEnd={...minute.waveEnd,status:"NOT_DONE",statusChangedAtUtc:br.close.closeUtc,label:ovr
-            ?`(ii) C end candidate ${f(cRef)} failed: 10m close ${f(br.close.close)} below the owner invalidation ${f(line)} — count wrong, owner to recount${loTxt}`
-            :`(ii) C end candidate ${f(line)} failed: 10m close ${f(br.close.close)} below — C running${loTxt}`};
-        }else if(minute.status==="CANDIDATE")minute.status="CANDIDATE_HARD_LIMIT_BREACHED_BY_WICK";
-      }
+      minuteLineBreachApply({minute,br,ovr,line,cRef,loTxt,wickFlag,broken});
     });
   }
   // (d) Owner override only: price below the C low (rule-based line) but no 10m close below the owner invalidation = NOT broken. The (ii) C
@@ -651,19 +638,204 @@ function submicro2InMinuteIiiCommit({card,minute,disk,updates,bars10m,now}){
         notValidLabel:`C extending — Submicro count restarts from the new C low ${f(run.price)} (owner to confirm): no Submicro 3 targets`};
       card.expectedNext={...card.expectedNext,active:false,after:"OWNER SETS THE NEW SUBMICRO 1 START",label:"None — Submicro count void (Minute (ii) C extending)"};
       card.completionRule=card.countVoid.label;
-      if(minute){
-        minute.cExtending=ext;
-        minute.flags=[...(Array.isArray(minute.flags)?minute.flags:[]),ext];
-        minute.status="C_EXTENDING";
-        // Sentinel #690 B6: the C end candidate 7209.50 is no longer the C end.
-        minute.headline=`MINUTE (ii) C EXTENDING — C low so far ${f(run.price)} (was ${f(cRef)})`;
-        minute.waveEnd={...minute.waveEnd,status:"DEVELOPING",price:null,lowSoFar:run.price,statusChangedAtUtc:at,
-          label:`(ii) C EXTENDING — C low so far ${f(run.price)} (was ${f(cRef)}); (ii) end not set (owner confirms)`};
-        const note=`provisional — measured from ${f(cRef)}`;
-        minute.levels=(Array.isArray(minute.levels)?minute.levels:[]).map(l=>({...l,provisional:true,measuredFrom:cRef,provisionalNote:note}));
-        minute.levelsLabel=`${minute.levelsLabel} (${note}; C extending, new C low so far ${f(run.price)})`;
-        if(minute.next)minute.next={...minute.next,levels:minute.levels,provisionalNote:note};
+      minuteCExtendingApply({minute,ext,run,cRef,at});
+    });
+  }
+  return commits.length?()=>{for(const c of commits)c();}:null;
+}
+// The Minute (iii) card's must-hold line (the (ii) C low or the owner invalidation) after a wick / close below it (moved out of
+// submicro2InMinuteIiiCommit unchanged so the Subminute card can drive it from 12/08 22:03Z).
+function minuteLineBreachApply({minute,br,ovr,line,cRef,loTxt,wickFlag,broken}){
+  const f=x=>Number(x).toFixed(2);
+  if(minute&&minute.mustHold){
+    minute.mustHold={...minute.mustHold,...(broken??{status:"BREACHED_BY_WICK"}),...(wickFlag?{wickBreach:{barStartUtc:wickFlag.barStartUtc,closeUtc:wickFlag.closeUtc,low:wickFlag.low}}:{})};
+    minute.flags=[...(Array.isArray(minute.flags)?minute.flags:[]),...(wickFlag&&!broken?[wickFlag]:[])];
+    if(broken){
+      minute.status="C_NOT_DONE";
+      minute.headline=ovr?`MINUTE (ii) C NOT DONE — COUNT WRONG, OWNER TO RECOUNT (10m close ${f(br.close.close)} below owner invalidation ${f(line)})${loTxt}`:`MINUTE (ii) C NOT DONE — C running${loTxt}`;
+      minute.invalidLevels=minute.levels;
+      minute.levels=[];
+      minute.levelsLabel=`(iii) TARGETS NOT VALID UNTIL A NEW C LOW (10m close ${f(br.close.close)} below ${f(line)})`;
+      minute.next={...minute.next,status:"AWAITING_NEW_C_LOW",levels:[],label:"(iii) targets not valid until a new C low (owner recounts)"};
+      minute.waveEnd={...minute.waveEnd,status:"NOT_DONE",statusChangedAtUtc:br.close.closeUtc,label:ovr
+        ?`(ii) C end candidate ${f(cRef)} failed: 10m close ${f(br.close.close)} below the owner invalidation ${f(line)} — count wrong, owner to recount${loTxt}`
+        :`(ii) C end candidate ${f(line)} failed: 10m close ${f(br.close.close)} below — C running${loTxt}`};
+    }else if(minute.status==="CANDIDATE")minute.status="CANDIDATE_HARD_LIMIT_BREACHED_BY_WICK";
+  }
+}
+// The Minute (iii) card while the (ii) C extends between the owner invalidation and the C low (moved out unchanged, see above).
+function minuteCExtendingApply({minute,ext,run,cRef,at}){
+  const f=x=>Number(x).toFixed(2);
+  if(minute){
+    minute.cExtending=ext;
+    minute.flags=[...(Array.isArray(minute.flags)?minute.flags:[]),ext];
+    minute.status="C_EXTENDING";
+    // Sentinel #690 B6: the C end candidate 7209.50 is no longer the C end.
+    minute.headline=`MINUTE (ii) C EXTENDING — C low so far ${f(run.price)} (was ${f(cRef)})`;
+    minute.waveEnd={...minute.waveEnd,status:"DEVELOPING",price:null,lowSoFar:run.price,statusChangedAtUtc:at,
+      label:`(ii) C EXTENDING — C low so far ${f(run.price)} (was ${f(cRef)}); (ii) end not set (owner confirms)`};
+    const note=`provisional — measured from ${f(cRef)}`;
+    minute.levels=(Array.isArray(minute.levels)?minute.levels:[]).map(l=>({...l,provisional:true,measuredFrom:cRef,provisionalNote:note}));
+    minute.levelsLabel=`${minute.levelsLabel} (${note}; C extending, new C low so far ${f(run.price)})`;
+    if(minute.next)minute.next={...minute.next,levels:minute.levels,provisionalNote:note};
+  }
+}
+// Owner 12/08 15:03 AZ (from 22:03Z): the Subminute (2) card (A-B-C after the Minute (ii) low, (1) up from (C), (2) down in motion).
+//  (b) (2) running low on closed 10m bars after the owner point: retrace touches at the bar close, NEXT (3) targets from it (same rules as
+//      the Submicro 2 card; own store id).
+//  (c) Kill line = the Minute must-hold line in force (owner invalidation 7190.00): one evaluation with the SAME store id as before 22:03Z
+//      (line + owner time), which also drives the Minute (iii) must hold (minuteLineBreachApply), so no event is lost or repeated.
+//  (d) Subminute must hold = the (C) low (P5): wick = flag + NEXT hidden; 10m close below = BROKEN (Subminute (1) broken, (C) end wrong).
+//      Watched from the 10m bar that holds the publish time. (A) line: a 10m close below = pattern dead (P14). Stored, never reverts.
+//  (e) P5 completion status (HOLDING / TOUCHED / DEEP / BREACHED_BY_WICK / BROKEN / CROSSED) and the P14 confirm line (10m close above B
+//      seen; 5 up + owner confirm still needed). (f) Minute (ii) C extending (owner override only), as before.
+function subminuteW2Commit({card,minute,submicro,disk,updates,bars10m,now}){
+  const commits=[];
+  const f=x=>Number(x).toFixed(2);
+  const sm=Array.isArray(card.waves)?card.waves.map(w=>w?.mark):[];
+  const m1=sm[0]??"(1)",m2=sm[1]??"(2)",m3=sm[2]??"(3)";
+  const lenTxt=finite(card.w1?.length)!==null?f(card.w1.length):"?";
+  // (b)
+  const ctx=submicro2ContextV1(card);
+  let run=null;
+  if(ctx){
+    const id=submicro2StoreIdV1(ctx);
+    const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
+    const r=evaluateSubmicro2V1({card,bars10m,now,stored:st});
+    if(r){
+      updates[id]=r.store;run=r;
+      const touch=runningLowTouch(r.levelTouch,"RUNNING_W2_LOW_CLOSED_10M");
+      commits.push(()=>{
+        card.levels=card.levels.map(l=>touch(l,"SUBMINUTE_2_RETRACE"));
+        card.w2LowRunning=r.low;
+        card.next={...card.next,fromLow:r.next.fromLow,fromLowAtUtc:r.next.fromLowAtUtc,fromLowSource:r.next.fromLowSource,levels:r.next.levels,
+          label:`NEXT: Subminute ${m3} up from the ${m2} low ${f(r.next.fromLow)} = low + ${lenTxt} x RATIO (recomputed from the running low)`,
+          ...(r.next.notValid?{notValid:true,notValidLabel:`Subminute ${m2} low ${f(r.next.fromLow)} is below the ${m1} start ${f(ctx.w1Low)}: no ${m3} targets`}:{})};
+      });
+    }
+  }
+  const breach=(line,fromMs)=>{
+    if(finite(line)===null||!Number.isFinite(fromMs))return null;
+    const id=cLowBreachStoreIdV1({line,fromMs});
+    const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
+    const x=cLowBreachV1({line,fromMs,bars10m,now,stored:st});
+    if(x)updates[id]=x.store;
+    return x;
+  };
+  // (c) Kill line (owner invalidation), same store id as the 13:12Z-22:03Z Submicro card used.
+  const ovr=card.killRule?.ownerOverride&&finite(card.killRule.ownerOverride.replaces)!==null?card.killRule.ownerOverride:null;
+  const cLowClose=Date.parse(submicro?.minuteW2C?.cLowOwner?.barCloseUtc??minute?.w2CLow?.barCloseUtc??"");
+  const ovrArm=ovr?Math.floor(Date.parse(ovr.fromUtc??"")/A15_BAR_MS)*A15_BAR_MS:NaN;
+  const kLine=finite(card.killRule?.price);
+  const kFrom=Math.max(cLowClose,Number.isFinite(ovrArm)?ovrArm:-Infinity);
+  const br=breach(kLine,kFrom);
+  const cRef=ovr?ovr.replaces:kLine;
+  if(br&&br.state!==C_LOW_BREACH_STATES.OK){
+    commits.push(()=>{
+      const lo=finite(submicro?.cLowRunning?.price)??finite(minute?.w2CLowRunning?.price)??br.wick?.low??null;
+      const loTxt=lo===null?"":` (low so far ${f(lo)})`;
+      const lineName=ovr?`Owner invalidation ${f(kLine)}`:`Hard limit ${f(kLine)}`;
+      const wickFlag=br.wick?{type:"HARD_LIMIT_BREACHED_BY_WICK",line:kLine,barStartUtc:br.wick.barStartUtc,closeUtc:br.wick.closeUtc,low:br.wick.low,
+        ...(ovr?{ownerInvalidation:true}:{}),
+        label:`${lineName} breached by wick: 10m low ${f(br.wick.low)} (bar closed ${br.wick.closeUtc}), close held above`}:null;
+      const broken=br.close?{status:"BROKEN",brokenAtUtc:br.close.closeUtc,brokenBar:{startUtc:br.close.barStartUtc,close:br.close.close}}:null;
+      // Sentinel #701: the shared evaluation starts at the owner line time (15:41Z, Minute must hold); the Subminute kill is watched from
+      // its own armedFromUtc (22:03Z, like the count gate): an event that closed at or before it is not this card's kill (no fired time
+      // before armed). The Minute card still gets it below.
+      const armed=Date.parse(card.killRule?.armedFromUtc??"");
+      const mine=e=>Boolean(e)&&!(Date.parse(e.closeUtc)<=armed);
+      card.killLineBreach={state:br.state,wick:br.wick,close:br.close,watchFromUtc:card.killRule?.armedFromUtc??null};
+      card.flags=[...(Array.isArray(card.flags)?card.flags:[]),...(wickFlag&&!broken&&mine(br.wick)?[wickFlag]:[])];
+      if(broken&&mine(br.close)){
+        card.killRule={...card.killRule,firedAtUtc:br.close.closeUtc,firedBar:{startUtc:br.close.barStartUtc,close:br.close.close}};
+        card.status="KILLED_PARENT_C_NOT_DONE";
+        card.headline=`${ovr?`OWNER INVALIDATION ${f(kLine)}`:`KILL LINE ${f(kLine)}`} BROKEN — ${card.killRule.alternate??"Minute (ii) C not done"}${loTxt}`;
+        card.next={...card.next,levels:[],hiddenLevels:card.next?.levels??[],notValid:true,notValidLabel:`${lineName} broken (10m close ${f(br.close.close)}): no ${m3} targets`};
+        card.expectedNext={...card.expectedNext,active:false,after:"COUNT WRONG (owner recounts)",label:`None — ${card.killRule.label}`};
+        // Owner 12/08 16:43 AZ "use 7190 current line": the owner line also kills this A-B-C.
+        if(card.abc)card.abc={...card.abc,status:"DEAD",patternDead:{atUtc:br.close.closeUtc,barStartUtc:br.close.barStartUtc,close:br.close.close,
+          label:`A-B-C pattern dead: 10m close ${f(br.close.close)} below the owner line ${f(kLine)} (owner 12/08 16:43 AZ)`}};
       }
+      minuteLineBreachApply({minute,br,ovr,line:kLine,cRef,loTxt,wickFlag,broken});
+    });
+  }
+  // (d) Wave-1 must hold (the (C) low; display / P5 only, owner 12/08 16:43 AZ), watched from the 10m bar that holds the publish time.
+  //     A 10m close below = C extending, Subminute count void, owner to set the new (C): not a kill, not read by the count gate.
+  const mh=card.w1MustHold&&typeof card.w1MustHold==="object"?card.w1MustHold:null;
+  const mhFrom=Math.floor(Date.parse(mh?.armedFromUtc??card.publishFromUtc??"")/A15_BAR_MS)*A15_BAR_MS;
+  const br2=mh?breach(finite(mh.price),mhFrom):null;
+  // (e) CROSSED (the (1) top) and the P14 confirm line (B), closed 10m bars after the owner (2) low point.
+  // Sentinel #701: stored (permanent only CLOSE_FINAL 60 s after the bar close, like every close event), so the event never vanishes when
+  // its bar leaves the snapshot window; shown only from its bar close.
+  const seedClose=Date.parse(card.w2LowSoFar?.barCloseUtc??"");
+  const storedAbove=(key,line)=>{
+    if(line===null||!Number.isFinite(seedClose))return null;
+    const id=JSON.stringify(["e22","subminuteCloseAbove",{key,line,fromUtc:new Date(seedClose).toISOString()}]);
+    const raw=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id].event:null;
+    const okSt=raw&&typeof raw==="object"&&finite(raw.close)!==null&&raw.close>line&&Date.parse(raw.barStartUtc)>=seedClose&&Date.parse(raw.closeUtc)===Date.parse(raw.barStartUtc)+A15_BAR_MS?raw:null;
+    const fresh=firstCloseAboveV1({line,fromMs:seedClose,bars10m,now});
+    const all=!okSt?fresh:!fresh?okSt:Date.parse(okSt.barStartUtc)<=Date.parse(fresh.barStartUtc)?okSt:fresh;
+    const fin=all&&now-Date.parse(all.closeUtc)>=60000?all:null;
+    updates[id]=fin?{event:fin}:{};
+    return all&&Date.parse(all.closeUtc)<=now?all:null;
+  };
+  const crossed=storedAbove("break",finite(card.completionLevels?.break?.price));
+  const aboveB=storedAbove("confirmB",finite(card.abc?.confirm?.price));
+  commits.push(()=>{
+    if(br2&&br2.state!==C_LOW_BREACH_STATES.OK&&mh){
+      const broken=br2.close?{status:"BROKEN",brokenAtUtc:br2.close.closeUtc,brokenBar:{startUtc:br2.close.barStartUtc,close:br2.close.close}}:null;
+      const wick=br2.wick?{barStartUtc:br2.wick.barStartUtc,closeUtc:br2.wick.closeUtc,low:br2.wick.low}:null;
+      card.w1MustHold={...card.w1MustHold,...(broken??{status:"BREACHED_BY_WICK"}),...(wick?{wickBreach:wick}:{})};
+      card.w1MustHoldBreach={state:br2.state,wick:br2.wick,close:br2.close};
+      if(broken){
+        const lo=finite(card.w2LowRunning?.price)??br2.close.close;
+        const at=br2.close.closeUtc;
+        const ext={type:"C_EXTENDING",cLow:mh.price,newCLowSoFar:lo,since:at,ownerToConfirm:true,notAKill:true,
+          label:`C extending — 10m close ${f(br2.close.close)} below (C) ${f(mh.price)}: new (C) low so far ${f(lo)}; Subminute count void, owner to set the new (C) (not a kill)`};
+        card.cExtending=ext;
+        card.flags=[...(Array.isArray(card.flags)?card.flags:[]),ext];
+        card.countVoid={reason:"W2_BELOW_W1_START",since:at,cLowSoFar:lo,ownerToSetNewC:true,notAKill:true,
+          label:`Subminute ${m1} / ${m2} from ${f(mh.price)} void: 10m close below the (C) low (wave 2 never below the wave 1 start); owner to set the new (C)`};
+        if(!String(card.status).startsWith("KILLED")){
+          card.status="SUBMINUTE_COUNT_VOID_C_EXTENDING";
+          card.headline=`SUBMINUTE COUNT VOID — (C) EXTENDING (C low so far ${f(lo)}); owner to set the new (C)`;
+        }
+        card.voidedLevels=Array.isArray(card.levels)?card.levels:[];
+        card.levels=[];
+        card.levelsLabel=`NO LIVE SUBMINUTE ${m2} LEVELS (count void; history in voidedLevels)`;
+        card.next={...card.next,levels:[],hiddenLevels:Array.isArray(card.next?.hiddenLevels)?card.next.hiddenLevels:(card.next?.levels??[]),notValid:true,
+          notValidLabel:`C extending — Subminute count void (10m close ${f(br2.close.close)} below ${f(mh.price)}): no ${m3} targets until the owner sets the new (C)`};
+        card.expectedNext={...card.expectedNext,active:false,after:"OWNER SETS THE NEW (C)",label:"None — Subminute count void (C extending)"};
+        card.completionRule=card.countVoid.label;
+      }else{
+        if(card.status==="W2_IN_PROGRESS")card.status="MUST_HOLD_BREACHED_BY_WICK";
+        card.flags=[...(Array.isArray(card.flags)?card.flags:[]),{type:"MUST_HOLD_BREACHED_BY_WICK",line:mh.price,...wick,displayOnly:true,
+          label:`Must hold ${f(mh.price)} breached by wick: 10m low ${f(wick.low)} (bar closed ${wick.closeUtc}), close held above`}];
+        card.next={...card.next,levels:[],hiddenLevels:card.next?.levels??[],notValid:true,notValidLabel:`Must hold ${f(mh.price)} breached by wick: ${m3} targets hidden until the owner recounts`};
+      }
+    }
+    if(aboveB&&card.abc?.confirm)card.abc={...card.abc,confirm:{...card.abc.confirm,closeAbove:aboveB,status:"CLOSE_ABOVE_B_SEEN",
+      label:`10m close ${f(aboveB.close)} above (B) ${f(card.abc.confirm.price)} at ${aboveB.closeUtc}: 5 waves up from (C) + owner confirm still needed`}};
+    if(card.completionLevels){
+      const lo=finite(card.w2LowRunning?.price)??finite(card.w2LowSoFar?.price);
+      const status=completionLevelsStatusV1({levels:card.completionLevels,runningLow:lo,breach:br2,crossedBy:crossed});
+      card.completionLevels={...card.completionLevels,status,runningLow:lo,...(crossed?{crossedBy:crossed}:{}),
+        ...(status==="BROKEN"?{statusLabel:"10m close below the (C) low: C extending, Subminute count void, owner to set the new (C) (not a kill; owner 12/08 16:43 AZ)"}:{}),
+        ...(br2&&br2.state!==C_LOW_BREACH_STATES.OK?{mustHoldBreach:{state:br2.state,wick:br2.wick,close:br2.close}}:{})};
+    }
+  });
+  // (f) Owner override only: price below the (ii) C low but no 10m close below the owner invalidation = the (ii) C extends (Minute card).
+  if(ovr&&!(br&&br.state===C_LOW_BREACH_STATES.CLOSE)){
+    commits.push(()=>{
+      const runP=[submicro?.cLowRunning,minute?.w2CLowRunning,card.w2LowRunning].map(x=>finite(x?.price)===null?null:x).filter(Boolean)
+        .sort((x,y)=>x.price-y.price)[0]??null;
+      if(!runP||!(runP.price<cRef))return;
+      const at=runP.touchedAt??runP.closeUtc??null;
+      const ext={type:"C_EXTENDING",cLow:cRef,newCLowSoFar:runP.price,newCLowAtUtc:at,ownerInvalidation:kLine,ownerToConfirm:true,
+        label:`C extending — new Minute (ii) C low so far ${f(runP.price)} (below the C low ${f(cRef)}, above the owner invalidation ${f(kLine)}): not broken`};
+      card.cExtending=ext;
+      card.flags=[...(Array.isArray(card.flags)?card.flags:[]),ext];
+      minuteCExtendingApply({minute,ext,run:runP,cRef,at});
     });
   }
   return commits.length?()=>{for(const c of commits)c();}:null;
@@ -736,6 +908,13 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
           if(c)assignScenario.push(c);
           continue;
         }
+        // Owner 12/08 15:03 AZ (from 22:03Z): neutral Submicro card (count superseded by the Subminute A-B-C). Only the kept Minute (ii)
+        // C wave end runs on it (part (a): no hard limit, no Submicro 2 low on this card, so nothing else fires).
+        if(w5Card?.stage===SUBMICRO_SUPERSEDED_STAGE){
+          const c=submicro2InMinuteIiiCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
+          if(c)assignScenario.push(c);
+          continue;
+        }
         // Micro ①-⑤ complete (12/06): no levels, no ladder.
         if(w5Card?.stage==="W5_COMPLETE_PARENT_W3_END"||w5Card?.stage==="W5_COMPLETE_PARENT_W1_END")continue;
         // Owner degree recount 12/03 (from 22:44Z): a W5 end-zone card (owner W4 low as a point only). Its levels are
@@ -790,6 +969,12 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
             previousPrice:previousWavelength?.currentPrice,bars10m,now});
           if(ret)assignRet.push([model,ret]);
         }
+      }
+      // Owner 12/08 15:03 AZ (from 22:03Z): the Subminute (2) card. Runs after the Submicro card so the kept Minute (ii) C wave end has
+      // set the running C low (commits run in order).
+      if(nov29.subminute?.stage===SUBMINUTE_W2_STAGE){
+        const c=subminuteW2Commit({card:nov29.subminute,minute:nov29.minute,submicro:nov29.submicro,disk,updates,bars10m,now});
+        if(c)assignScenario.push(c);
       }
     }
     const roadmap=root.ownerWaveRoadmap,oldRoadmap=previousWavelength?.ownerWaveRoadmap;

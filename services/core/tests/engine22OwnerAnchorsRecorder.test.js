@@ -264,7 +264,9 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
     // Owner 12/08 06:12 AZ (13:12Z): Minute (ii) C end candidate, Submicro 1 high, Submicro 2 low so far.
     "minute-w2-c-low-7209-50", "submicro-s1-high-7273-25", "submicro-s2-low-7244-75",
     // Owner 12/08 08:41 AZ (15:41Z): owner invalidation 7190.00 (override of the 7209.50 line).
-    "minute-w2-invalidation-7190"]); // no Sheet read given: every 12/01-12/08 change is proposed
+    "minute-w2-invalidation-7190",
+    // Owner 12/08 15:03 AZ (22:03Z): Subminute A-B-C, (1) high, (2) low so far.
+    "subminute-a-low-7212-25", "subminute-b-high-7273-25", "subminute-c-low-7212-75", "subminute-w1-high-7272-25", "subminute-w2-low-7250-50"]); // no Sheet read given: every 12/01-12/08 change is proposed
   assert.deepEqual(parsed.skipped, []);
   // Same point as an earlier row (date/time/price): a new status -> its own row, reported for review; the same status (both
   // SUPERSEDED after the 12/03 degree recount) -> review only, no duplicate row.

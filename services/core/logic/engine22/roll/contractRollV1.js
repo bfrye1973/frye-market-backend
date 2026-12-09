@@ -40,6 +40,8 @@ export function normalizeEsContract(code) {
 }
 
 // Built-in roll config (identical to the file; used when the anchor file falls back).
+// Owner cards the roll display / guard cover (Subminute from the owner 12/08 15:03 AZ card, Sentinel #701).
+export const CONTRACT_ROLL_DEGREES = Object.freeze(["micro", "submicro", "subminute"]);
 export const FALLBACK_CONTRACT_ROLL = Object.freeze({
   id: "es-roll-esz6-esh7-202612",
   fromContract: "ESZ6", toContract: "ESH7",
@@ -50,7 +52,7 @@ export const FALLBACK_CONTRACT_ROLL = Object.freeze({
   barFeedSwitchUtc: null,
   coefficient: null, coefficientStatus: "PENDING_OWNER", coefficientSource: null, coefficientApprovedOn: null,
   translationEnabled: false,
-  translateDegrees: Object.freeze(["micro", "submicro"]),
+  translateDegrees: Object.freeze(["micro", "submicro", "subminute"]),
 });
 
 // Fail-closed validation of the `contractRoll` block. Returns error codes (empty = valid).
@@ -78,7 +80,7 @@ export function validateContractRoll(r) {
   const c = r.coefficient;
   if (c !== null && !(typeof c === "number" && Number.isFinite(c) && Number.isInteger(c * 4) && Math.abs(c) <= MAX_ABS_COEFFICIENT)) e.push("CONTRACT_ROLL_COEFFICIENT_INVALID");
   if (typeof r.translationEnabled !== "boolean") e.push("CONTRACT_ROLL_TRANSLATION_FLAG_INVALID");
-  if (!Array.isArray(r.translateDegrees) || r.translateDegrees.some(d => !["micro", "submicro"].includes(d))) e.push("CONTRACT_ROLL_DEGREES_INVALID");
+  if (!Array.isArray(r.translateDegrees) || r.translateDegrees.some(d => !CONTRACT_ROLL_DEGREES.includes(d))) e.push("CONTRACT_ROLL_DEGREES_INVALID");
   // An approved coefficient needs its number, its source and the approval date.
   if (r.coefficientStatus === "OWNER_APPROVED" && (typeof c !== "number" || !isText(r.coefficientSource) || !DATE_RE.test(r.coefficientApprovedOn ?? "")))
     e.push("CONTRACT_ROLL_COEFFICIENT_APPROVAL_INCOMPLETE");
@@ -161,7 +163,7 @@ function translateTree(node, c, to, scalars, path) {
   return out;
 }
 
-// Display layer for the Micro/Submicro cards (currentWavelength.ownerNov29LowerDegree). Before the display
+// Display layer for the Micro/Submicro/Subminute cards (currentWavelength.ownerNov29LowerDegree). Before the display
 // switch it returns the input unchanged (same object: byte-identical output). From the switch on it adds
 // `contractRoll` to each current-degree card and, only when the owner approved the translation and the bars
 // are in the new contract, `displayPrice` on every level and point. Never throws.
@@ -227,7 +229,7 @@ export function markContractGuardV1(currentWavelength, guard) {
   const root = {...currentWavelength};
   if (root.ownerNov29LowerDegree && typeof root.ownerNov29LowerDegree === "object") {
     root.ownerNov29LowerDegree = {...root.ownerNov29LowerDegree, contractGuard: guard};
-    for (const d of ["micro", "submicro"]) if (root.ownerNov29LowerDegree[d] && typeof root.ownerNov29LowerDegree[d] === "object")
+    for (const d of CONTRACT_ROLL_DEGREES) if (root.ownerNov29LowerDegree[d] && typeof root.ownerNov29LowerDegree[d] === "object")
       root.ownerNov29LowerDegree[d] = {...root.ownerNov29LowerDegree[d], contractGuard: guard};
   }
   if (root.ownerTransitions && typeof root.ownerTransitions === "object") root.ownerTransitions = {...root.ownerTransitions, contractGuard: guard};

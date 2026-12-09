@@ -2,7 +2,21 @@
 
 Moved word for word from `WAVE_RULES.md` old sections 8d, 8, 8c and 8b on 2026-12-08 (rulebook rewrite to principles P1–P13, Count Engine v2 P1). Newest first. **History only:** the live count comes from `services/core/data/engine22/owner-anchors.json` / wave-read-inputs, never from this file. The rules that sat inside these sections are now principles in `WAVE_RULES.md` (see `RULEBOOK_COVERAGE.md`). "Section N" / "8a" etc. below mean the old rulebook numbering; see the "Old section numbers → principles" table at the end of `WAVE_RULES.md`. New entries go on top.
 
-## 8d. Current count (Dec 8, 2026 — owner 06:12 AZ: "put next levels to look for in minute 3 up and submicro 1 up in strategy card")
+## 8e. Count (Dec 8, 2026, 15:03 AZ — owner chart: "update strategy cards subminute")
+
+On the cards from 2026-12-08T22:03Z; earlier views unchanged. All CANDIDATE; the owner confirms. Rule: P14 "label A-B-C before wave 1" (WAVE_RULES, parallel docs PR). The live count is in owner-anchors.json / wave-read-inputs.
+
+| Degree | Count | Key levels |
+|---|---|---|
+| Minute | **(ii) ends at the first low 7209.50** (12/07 12:50 AZ) → **(iii) UP CANDIDATE** (unchanged) | (iii) targets from 7209.50 (7665.25 / 7789.25 / 7947.00 / 8121.00 / 8402.75); MUST HOLD = owner invalidation 7190.00; kill 10m close < 6982.50 |
+| Subminute | **(A) 7212.25** (12/07 17:00 AZ) · **(B) 7273.25** (12/08 02:00 AZ) · **(C) 7212.75** (12/08 09:00 AZ), all CANDIDATE; **(1) UP** 7212.75 → 7272.25 (12/08 13:00 AZ, 59.50, candidate); **(2) DOWN in motion** (low so far 7250.50 @ 14:30 AZ, then closed 10m bars) | (2) retrace of (1): 0.236 7258.25 / 0.382 7249.50 / 0.5 7242.50 / 0.618 7235.50 / 0.786 7225.50; hard limit 7212.75. Owner drew (2) ≈ 7228 (note). NEXT (3) up = (2) low + 59.50 × 1.0 / 1.272 / 1.618 / 2.0 / 2.618 (from 7250.50: 7310.00 / 7326.25 / 7346.75 / 7369.50 / 7406.25), must exceed 7272.25; owner drew (3) ≈ 7331, (4) ≈ 7303. Completion (P5) for (C): must hold 7212.75, best zone 7242.50–7235.50, deepest 7225.50, break 7272.25; P14 confirm 5 up + 10m close > (B) 7273.25 (owner confirms); pattern dies on a 10m close < 7190.00 (owner 16:43 AZ). Gate: kill 10m close < 7190.00 only (owner invalidation; owner 16:43 AZ), watched from 22:03Z. (C) 7212.75 = display must hold: close below = count void, not a kill. |
+| Submicro | **Superseded** by the Subminute A-B-C: "Submicro waves inside Subminute (2) not labelled" | No levels, no kill line (not live for the gate). The Minute (ii) C wave end of #662 rides along unchanged (same leg id). Engines 3/4 shared reader reads the Subminute (2) card instead (`readerRedirect`). |
+
+**Owner 12/08 16:43 AZ "use 7190 current line":** the only line that kills this A-B-C / stops new trades is 10m close < 7190.00. A 10m close below (C) 7212.75 (above 7190.00) = C extending, Subminute count void, owner to set the new (C): not a gate kill (display / P5 must hold only). **INTERIM DEFAULT pending owner** (Sentinel #701): Engines 3/4 LONG expectation at the Subminute (2) levels during the "1-2 or B-C" period.
+
+In code: roles `subminute.a.low`, `subminute.b.high`, `subminute.c.low`, `subminute.w1.high`, `subminute.w2.low` (`runningPoint`, `ownerDrawn`); `submicro.s1.high` / `submicro.s2.low` superseded from 22:03Z. Stages `W2_DOWN_AFTER_W1_UP_AFTER_ABC_CANDIDATE` (Subminute), `SUPERSEDED_BY_SUBMINUTE_ABC` (Submicro).
+
+## 8d. Previous count (Dec 8, 2026 — owner 06:12 AZ: "put next levels to look for in minute 3 up and submicro 1 up in strategy card")
 
 **Owner override 12/08 08:41 AZ (cards from 15:41Z):** "lets make the invalidation zone 7190 not 7209". The 7209.50 line below (Minute MUST HOLD = Submicro 2 hard limit / kill) becomes the **owner invalidation 7190.00**; 7209.50 stays on the cards as the C low (rule-based wave-2 limit). 10m close < 7190.00 = Minute (ii) C not done / count wrong, owner to recount; wick = flag only; 7190.00–7209.50 = C extending (running C low; Submicro 1 / 2 count void until the owner sets the new Submicro 1 start; (iii) targets provisional, measured from 7209.50). Minute kill 6982.50 unchanged.
 
