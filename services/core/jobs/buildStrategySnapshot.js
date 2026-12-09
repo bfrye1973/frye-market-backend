@@ -127,6 +127,11 @@ import {
   selectEngine6PaperPermission,
   logEngine3V7LiveWarnings,
 } from "../logic/engine6/engine3V7LiveGate.js";
+// GO limit backup (owner Dec 8; ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF -> none of these change anything).
+import { goLimitEnabled, goLimitFile } from "../logic/engine28GoLimit/goLimitConfig.js";
+import { evaluateGoLimitForCycle, wrapEngine8OrderForRetest, openTradeDirectionOf } from "../logic/engine28GoLimit/engine6GoLimit.js";
+import { readWorkingOrderStore } from "../logic/engine28GoLimit/workingOrderStore.js";
+import { goLimitTodTable } from "../logic/engine28GoLimit/goLimitTod.js";
 import { selectEngine29ReplayContext } from "../logic/engine29/replayContextSelection.js";
 import {
   preserveEngine6CandidateIdentity,
@@ -9051,6 +9056,9 @@ patchedConfluence.context.reaction.paperScalpReaction =
           evaluationTimeMs,
           engine22WaveStrategy,
           engine18Record: null,
+          // GO limit backup (flag ON only): report the open Strategy 1 PAPER trade back so the GO time limit
+          // stops once the GO is filled (#696 go.filled). OFF: not passed, v7 unchanged.
+          ...(goLimitEnabled(process.env) ? { openTradeDirection: openTradeDirectionOf(engine26OpenPaperTrades) } : {}),
           // R5 read order (owner §11), default OFF: ENGINE3_V7_READ_ORDER_ENABLED=yes. v7 then reads the Submicro card
           // first (engine22WaveStrategy above = the object the dashboard card is drawn from) and Engine 18 liquidity
           // from the zone-feed file read this cycle (fails closed when the feed is off, missing or stale).
@@ -9147,6 +9155,26 @@ patchedConfluence.context.reaction.paperScalpReaction =
     }
     logEngine3V7LiveWarnings(engine3V7LiveGate?.healthWarnings); // at most once a minute
     patchedConfluence.context.reaction.engine3V7LiveGate = engine3V7LiveGate;
+  }
+
+  // GO limit backup, Engine 6 side (owner Dec 8; ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF: nothing runs,
+  // nothing is published). Reads the v7 stable GO, Engine 4 v8, completed 5m bars and the Engine 8 working-order
+  // store (read only); publishes confluence.context.reaction.engine6GoLimit, which Engine 6 permission and the
+  // Engine 8 working-order step read. Never breaks the cycle.
+  if (goLimitEnabled(process.env)) {
+    try {
+      const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+      patchedConfluence.context.reaction.engine6GoLimit = evaluateGoLimitForCycle({
+        confluence: patchedConfluence,
+        bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
+        todTableFn: () => goLimitTodTable(nowMs, process.env),
+        openTradeDirection: openTradeDirectionOf(engine26OpenPaperTrades),
+        storeRead: readWorkingOrderStore(goLimitFile(process.env)),
+        evaluationTimeMs: nowMs,
+      });
+    } catch (err) {
+      console.error("[E6 GO LIMIT ERROR]", err?.message || err);
+    }
   }
 }
 
@@ -11496,6 +11524,15 @@ const engine8DuplicateState =
 
       allowLiveFutures:
         process.env.ENGINE8_ALLOW_LIVE_FUTURES === "1",
+    });
+
+  // GO limit backup (ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF: same object): a RETEST_LIMIT permission never
+  // gives a READY market order; Engine 8's working-order step freezes the adapter result at placement.
+  scalp.engine8PaperOrder =
+    wrapEngine8OrderForRetest({
+      env: process.env,
+      engine8PaperOrder: scalp.engine8PaperOrder,
+      permission: scalp.permission?.paper || null,
     });
 
 /*

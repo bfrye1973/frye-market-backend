@@ -23,6 +23,8 @@ import {
   executeEngine8PaperOrder,
 } from "./engine8PaperExecutor.js";
 
+import { goLimitEnabled } from "../engine28GoLimit/goLimitConfig.js";
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -474,9 +476,19 @@ export async function runEngine8PaperExecution({
     });
   }
 
+  // GO limit backup (ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF): the retest-limit fill route is the
+  // only other approved caller, and only for an order frozen as entryType RETEST_LIMIT.
+  const retestLimitFillCaller =
+    normalizedSource ===
+      "CANONICAL_RETEST_LIMIT_FILL_ROUTE" &&
+    engine8PaperOrder?.entryType ===
+      "RETEST_LIMIT" &&
+    goLimitEnabled(process.env);
+
   if (
     normalizedSource !==
-    "CANONICAL_PAPER_EXECUTION_ROUTE"
+    "CANONICAL_PAPER_EXECUTION_ROUTE" &&
+    !retestLimitFillCaller
   ) {
     return reject({
       status:

@@ -26,6 +26,7 @@
 //
 // Snapshot construction remains read-only.
 
+import { goLimitEnabled } from "../engine28GoLimit/goLimitConfig.js";
 import crypto from "crypto";
 
 import {
@@ -1532,6 +1533,25 @@ function persistEngine8LifecycleState({
   }
 }
 
+// GO limit backup (ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF): an order frozen as entryType RETEST_LIMIT
+// carries its limit fill (price = the limit, time = the completed 1m bar that traded through it) onto the
+// ticket. Any other order: the ticket is returned untouched.
+function withRetestLimitFill(ticket, engine8PaperOrder) {
+  if (
+    engine8PaperOrder?.entryType !== "RETEST_LIMIT" ||
+    !engine8PaperOrder?.limitFill ||
+    !goLimitEnabled(process.env)
+  ) {
+    return ticket;
+  }
+  return {
+    ...ticket,
+    entryType: "RETEST_LIMIT",
+    goKey: engine8PaperOrder.goKey ?? null,
+    limitFill: { ...engine8PaperOrder.limitFill },
+  };
+}
+
 export async function executeEngine8PaperOrder({
   engine8PaperOrder,
 } = {}) {
@@ -1549,11 +1569,14 @@ export async function executeEngine8PaperOrder({
   }
 
   const ticket =
-    buildCanonicalPaperTicket({
-      engine8PaperOrder,
-      preparedExecution:
-        prepared,
-    });
+    withRetestLimitFill(
+      buildCanonicalPaperTicket({
+        engine8PaperOrder,
+        preparedExecution:
+          prepared,
+      }),
+      engine8PaperOrder
+    );
 
   if (
     !ticket.side ||
