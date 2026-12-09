@@ -6,14 +6,14 @@ Research only: Engine 22 never says buy or sell and never gives Engine 6 permiss
 
 **The live count is not in this file.** The live count comes from `services/core/data/engine22/owner-anchors.json` / wave-read-inputs (`ownerAnchors`, `fibLevels`), never from this file. Past counts (old sections 8, 8b, 8c, 8d) are kept word for word in `docs/engine22/COUNT_HISTORY.md`. Alert settings (env vars, test alert, Pushover switches, wave-end alert mechanics) are in `docs/engines/ENGINE22.md` → "Alerts".
 
-**How to use it:** principles apply to every degree, every wave, up or down. Cite them by ID (P1–P14) in reads, proposals, code comments and lessons. P13 (pending) stays the last section; P14 sits before it. Each principle has the rule, a short "Why", and a "Source" (old section, lesson number or owner decision date). Old section numbers still used in older code comments map as in the table at the end.
+**How to use it:** principles apply to every degree, every wave, up or down. Cite them by ID (P1–P15) in reads, proposals, code comments and lessons. P13 (pending) stays the last section; P14 and P15 sit before it. Each principle has the rule, a short "Why", and a "Source" (old section, lesson number or owner decision date). Old section numbers still used in older code comments map as in the table at the end.
 
 ## 1. Authority
 
 | Who | Decides |
 |---|---|
 | Brian (owner) | Every wave label and count change, every merge, setting, alert and cost. Nothing auto-confirms. |
-| Navigator (Engine 22 lead) | Logs owner calls, writes assignments, gets reviews, asks to merge. Never changes a label alone. |
+| Navigator (Engine 22 lead) | Logs owner calls, writes assignments, gets reviews, asks to merge. Never changes a label alone, and never moves a count to another degree (P15). |
 | Wave Analyst / scanner | Proposes only: "needs owner confirm". |
 
 ---
@@ -321,6 +321,20 @@ B can be 74%–130% of A: B % and depth tell the **TYPE** (zigzag / running / re
 | Dec 2026 | 10m bars, gaps | Minute (ii) low 7209.50 (12/07 12:50 AZ); owner's Subminute A 7212.25 (12/07 17:00 AZ) | 7273.25 (12/08 02:00 AZ) | 7212.75 (12/08 09:00 AZ) | 3.25 (vs 7209.50) / 0.50 (vs 7212.25) | 0.95 (from 7209.50); 0.99 from 7212.25 | flat (owner 12/08 15:03 AZ chart) | not yet: needs a 10m close above B 7273.25 (highest since C: 7272.25) |
 
 **Source:** owner 12/08 13:33, 13:37, 13:41, 13:46, 15:03 AZ (charts; 15:03 "make sure we never miss this again. lock this rule in"); Engine 22 wave analyst case study; replaces P13 pending item "wave 1 starts at the end of the last finished correction / move labels up a degree first" (now covered by P14 + P8).
+
+---
+
+## P15. The degree is the owner's: never move a count to another degree (owner 12/09 10:06 AZ)
+
+**Rules**
+1. **Only the owner's own words move a count between degrees.** The owner must name both degrees ("move this to Subminute", "this is Micro, not Submicro"). A chart label, a wave name, a colour, an ambiguous chat message or an agent's reading is never enough.
+2. **No agent retires, supersedes or blanks a degree card on its own.** When a count is relabelled, every card keeps its degree; a card goes neutral only on the owner's words naming that card.
+3. **If the degree is unclear, ask first** ("Which degree: Submicro or Subminute?"), record the answer in `OWNER_DECISIONS.md` with the owner's exact words, then change data. Until answered, keep the count on the degree it was on.
+4. **Every degree change records** the owner's verbatim quote and time in `OWNER_DECISIONS.md` and in the owner-anchor entry (`source.ownerQuote`). An entry that moves a degree without a quote is wrong and must be raised with the owner.
+5. A degree with no owner count shows **(0) / not started**, never someone else's count.
+
+**Why:** on 12/08 15:03 the Navigator moved the Submicro count to a new Subminute card and set Submicro "superseded". The owner never said to move it. The Submicro card went blank, the count stopped rolling, and the 12/09 wave (3) end at the zone midline was never published or alerted. Owner: "i never said to move to subminute. subminute should be 0 right now. make sure that does not happen again. it should of been submicro."
+**Source:** owner 12/09 10:06 AZ.
 
 ---
 

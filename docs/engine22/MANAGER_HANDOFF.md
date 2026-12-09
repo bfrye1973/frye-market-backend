@@ -317,4 +317,5 @@ Statuses: WATCH / HOLDING / TOUCHED / DEEP / BREACHED_BY_WICK / BROKEN / CROSSED
 3. **Missed alerts.** The wave-end alert was hard-coded to one wave (Minute (ii) C), so the Subminute C at 09:00 on 12/08 never buzzed. Fixed generally in #708 (pending merge).
 4. **Counting the first bounce as wave 1.** That put the count one wave early. Fixed by P14.
 5. **"Inner a-b-c not complete" made us miss real C ends.** Fixed by lesson #14: raise the CANDIDATE flag earlier.
-6. **A chat too long.** Detail got lost through repeated compaction. Fixed by this method (§0).
+6. **Wrong degree (12/08 15:03).** The Navigator moved the Submicro count to a new Subminute card and blanked Submicro; the owner never said that. The count stopped rolling and the 12/09 wave (3) end at the zone midline (1.272 = 7287.75 vs midline 7288.00) was never published or alerted. Fixed by P15: the degree is the owner's; ask when unclear. Second cause: a card hid its next targets after a wick past the must hold (a wick is a flag, never a break) — fix in training plan step 2.
+7. **A chat too long.** Detail got lost through repeated compaction. Fixed by this method (§0).
