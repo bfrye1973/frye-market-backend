@@ -837,6 +837,12 @@ Newest at the bottom. One short entry per work session.
 - Touches Engine 8 files (executor, gateway, route) and the Engine 3 v7 guard test's known-reader list: Engine 8 teammate and Engine 3 Lead should look. Waits on: Sentinel, owner merge, then the owner sets the flag.
 - Sentinel #704 fixes (same branch, rebased on main): cycle moved after the market path (step 4B); store lock + version CAS; duplicate booking -> journal confirm or FILL_UNKNOWN; STALE_GO cancel; Ironbeam age check by booking time. Tests 34 pass; full suite same 30 failing files as main.
 - Sentinel re-check fixes: an order this cycle already cancels no longer blocks the same-cycle MARKET entry; Ironbeam skips a limit fill more than 2 min after its fill bar (never chase). Tests 35 pass.
+## 2026-12-08 — Engine 28 developer: What-If variant BUFFER_HALFSTOP, PR B (owner Dec 8 17:18 AZ, via the Engine 3 Lead)
+- PR #705, branch `engine28-what-if-buffer-halfstop-20261208` (not merged). SHADOW — not traded. Own name; `EDGE20_HALFSTOP` unchanged.
+- Rule (#697 S1): entry in the approach buffer (outside the drawn zone, approach side, within 20% of the width, min 2 pts, shared `zoneBuffer.js` value) -> stop halfway between the far edge and the midline (LONG: zone bottom..midline; SHORT: zone top..midline), rounded outward; every other entry keeps the live stop. Totals show `bufferEntries`.
+- Final records: earlier variants frozen; only BUFFER_HALFSTOP computed alone and updated until it settles. Zone match: 20% buffer only for BUFFER_HALFSTOP; EDGE20/ZW15 keep 15% (Sentinel #705 fixes).
+- **Next: re-test at 20-30 buffer entries and send the owner the result** (Backtester #697 had 0 real buffer entries). Waits on: Sentinel, owner merge.
+
 ## 2026-12-08 — Engine 3 Builder: chop = negotiation (rulebook P12, owner 17:51–17:52 AZ) + R6 removed
 - Owner: "All you need to know is if price is holding above or below the midline. All chop is, is price at a negotiated line." Branch `engine3-chop-negotiation-20261208`, PR #706 (not merged).
 - Cause: chop blocked or neutralized the side holding the midline in several places — rule 10 entry block `MIDLINE_CHOP_NO_ENTRY` (blocked every call's entry, acceptance calls included: #680 only freed the acceptance CANDIDATE, not its entry / GO start), the evidence chop / contested / overlap / swing-lockout gates on paths A/B/C, the rule 12 restart on a 1m poke across, the rule 20a cancel on a 5m close back across, the CHOP / COMPRESSION weakening signs (2 signs hold entry), and LONG+SHORT conflict = NEUTRAL.

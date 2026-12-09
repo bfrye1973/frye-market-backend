@@ -55,8 +55,32 @@ export function runWhatIf({ trades, bars, ownerZonesText, prevLog = null, nowMs 
     if (!(ms >= fromMs)) continue;
     counts.strategy1Trades += 1;
     const prev = prevTrades[t.tradeId] || null;
-    if (prev?.final && prev.codeVersion === CODE_VERSION) { out[t.tradeId] = prev; counts.keptFinal += 1; continue; }
-    const rec = buildWhatIfRecord({ trade: t, bars, ownerZones, frozenZones: prev?.zones?.entryZone ? prev.zones : null, halfwayBreakeven, nowIso });
+    if (prev?.final && prev.codeVersion === CODE_VERSION) {
+      // Variants recorded on a final record stay frozen (Sentinel #705). A variant added later (BUFFER_HALFSTOP,
+      // owner Dec 8) is computed alone and may update only until it settles (`pendingVariants`). No bar coverage ->
+      // the record is kept exactly as it was.
+      const missing = prev.status === "OK" && prev.variants ? VARIANTS.filter((v) => v.id !== "LIVE" && !prev.variants[v.id]).map((v) => v.id) : [];
+      const todo = [...new Set([...missing, ...(Array.isArray(prev.pendingVariants) ? prev.pendingVariants : [])])];
+      if (todo.length) {
+        const rec = buildWhatIfRecord({ trade: t, bars, ownerZones, frozenZones: prev?.zones?.entryZone ? prev.zones : null,
+          frozenBufferZones: prev?.zonesBufferHalfstop?.entryZone ? prev.zonesBufferHalfstop : null, onlyVariants: todo, halfwayBreakeven, nowIso });
+        const add = rec.status === "OK" && rec.bars?.coverage === "OK" ? Object.fromEntries(todo.filter((id) => rec.variants?.[id]).map((id) => [id, rec.variants[id]])) : {};
+        if (Object.keys(add).length) {
+          const open = (x) => ["OPEN", "UNKNOWN", "UNAVAILABLE_CONTRACT_ROLL"].includes(x.status);
+          const pending = Object.entries(add).filter(([, x]) => open(x)).map(([id]) => id);
+          const upd = { ...prev, variants: { ...prev.variants, ...add },
+            variantsAddedAt: { ...(prev.variantsAddedAt || {}), ...Object.fromEntries(Object.keys(add).filter((id) => missing.includes(id)).map((id) => [id, nowIso])) } };
+          if (rec.zonesBufferHalfstop && !prev.zonesBufferHalfstop) upd.zonesBufferHalfstop = rec.zonesBufferHalfstop;
+          if (pending.length) upd.pendingVariants = pending; else delete upd.pendingVariants;
+          out[t.tradeId] = upd;
+          counts.variantsAdded = (counts.variantsAdded || 0) + 1;
+          continue;
+        }
+      }
+      out[t.tradeId] = prev; counts.keptFinal += 1; continue;
+    }
+    const rec = buildWhatIfRecord({ trade: t, bars, ownerZones, frozenZones: prev?.zones?.entryZone ? prev.zones : null,
+      frozenBufferZones: prev?.zonesBufferHalfstop?.entryZone ? prev.zonesBufferHalfstop : null, halfwayBreakeven, nowIso });
     rec.codeVersion = CODE_VERSION;
     // Bars no longer cover an older trade (route keeps ~3 days): keep the last good record.
     const lostCoverage = prev && prev.status === "OK" && rec.bars && rec.bars.coverage !== "OK";
