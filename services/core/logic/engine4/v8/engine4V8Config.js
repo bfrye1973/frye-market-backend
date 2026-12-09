@@ -46,7 +46,7 @@ export const ENGINE4_V8_CONFIG = Object.freeze({
   trapBars: 2,              // a heavy break that closes back inside within this many bars = TRAP
   // verdict
   twoSidedWindowBars: 3,
-  fadeRelVol: 0.7,
+  fadeRelVol: 1.0,          // owner Dec 8 LIVE: 2 bars below normal (was 0.7) end a confirmation; a dead read no longer blocks
   fadeBars: 2,
   pauseBars: 0,             // non-qualifying bars allowed between bar 1 and bar 2 (0 = next bar only)
   maxBarAgeMs: 10 * 60 * 1000, // newest completed 5m bar must have closed within this
@@ -65,7 +65,7 @@ export const ENGINE4_V8_LABELS = Object.freeze({
   todSessions: "OWNER", todMinSessions: "OWNER", excludedSessions: "PRE_REGISTERED",
   clv: "PRE_REGISTERED", wick: "PRE_REGISTERED", minRangeAtr: "PRE_REGISTERED", atrBars: "PRE_REGISTERED",
   defenseRelVol: "PRE_REGISTERED", defenseWick: "PRE_REGISTERED",
-  twoSidedWindowBars: "PRE_REGISTERED", fadeRelVol: "PRE_REGISTERED", fadeBars: "PRE_REGISTERED",
+  twoSidedWindowBars: "PRE_REGISTERED", fadeRelVol: "OWNER (Dec 8: 1.0, two bars below normal)", fadeBars: "PRE_REGISTERED",
   pauseBars: "OWNER_OPEN (Engine 3 Lead proposes 1; owner rules §4 lean to pause)",
   levelTouchAtr: "PRE_REGISTERED", climaxRelVol: "PRE_REGISTERED", climaxMoveAtr: "PRE_REGISTERED", climaxLookbackBars: "PRE_REGISTERED",
   namedReadWindowBars: "PRE_REGISTERED", trapBars: "OWNER (rules §4: 1–2 bars)",
