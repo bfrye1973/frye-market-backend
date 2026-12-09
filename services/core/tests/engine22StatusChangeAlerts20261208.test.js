@@ -192,7 +192,7 @@ test("Replay (evaluation time not live) sends nothing and touches no state; swit
   assert.ok(outs.every(o => o.enabled === false) && sent.length === 0);
 });
 
-test("rate limit + queue: high first, a newer bar replaces an older queued item for the same element, drops are logged, high never dropped by age", async () => {
+test("rate limit + queue: high first, a newer bar replaces an older queued item for the same element, drops are logged, stale items expire into one line", async () => {
   const {statusChangeEventsV1} = await import("../logic/engine22/transition/statusChangeAlertsV1.js");
   reset();
   const logs = [], statePath = path.join(tmp, "queue-status.json");
@@ -206,13 +206,14 @@ test("rate limit + queue: high first, a newer bar replaces an older queued item 
   q = ev("2026-12-08T22:43:00Z", 9);  // high: must hold BROKEN + count void; the w1MustHold change replaces the queued wick phrase
   assert.deepEqual(q.map(p => [p.id, p.high]), [["STATUS_CHANGE:20261208T2240Z", true], ["STATUS_CHANGE:20261208T2220Z", false]]);
   assert.ok(!q[1].alert.message.includes("breached by wick") && /level 0\.618 7237\.00 reached/.test(q[1].alert.message));
-  // Two hours later, never sent: the normal one is dropped (logged), the high one stays (high first; the gap adds a catch-up line).
-  q = ev("2026-12-09T00:53:00Z", 9);
-  assert.deepEqual(q.map(p => [p.id, p.high]), [["STATUS_CHANGE:20261208T2240Z", true], ["STATUS_CHANGE:RESUMED:20261209T0050Z", false]]);
-  assert.ok(logs.some(l => /dropped STATUS_CHANGE:20261208T2220Z \(normal priority, older than 2 h\)/.test(l)));
   // Send attempts exhausted: dropped with a log line.
-  q = ev("2026-12-09T01:03:00Z", 9, id => (id === "STATUS_CHANGE:20261208T2240Z" ? "GAVE_UP" : null));
-  assert.deepEqual([q.map(p => p.id), logs.some(l => /dropped STATUS_CHANGE:20261208T2240Z \(send attempts exhausted\)/.test(l))], [["STATUS_CHANGE:RESUMED:20261209T0050Z"], true]);
+  q = ev("2026-12-08T22:53:00Z", 9, id => (id === "STATUS_CHANGE:20261208T2240Z" ? "GAVE_UP" : null));
+  assert.deepEqual([q.map(p => p.id), logs.some(l => /dropped STATUS_CHANGE:20261208T2240Z \(send attempts exhausted\)/.test(l))], [["STATUS_CHANGE:20261208T2220Z"], true]);
+  // Still unsent more than 3 bars after its bar: stale, dropped (logged) and counted in ONE normal "expired" line (never sent late).
+  q = ev("2026-12-08T23:03:00Z", 9);
+  assert.deepEqual(q.map(p => [p.id, p.high, p.alert.message]), [["STATUS_CHANGE:EXPIRED:20261208T2300Z", false,
+    "ES Engine 22: 1 status alert expired while alerts were off (not sent late). Research only."]]);
+  assert.ok(logs.some(l => /dropped STATUS_CHANGE:20261208T2220Z \(normal priority, more than 3 bars old, not sent\)/.test(l)));
   assert.ok(!JSON.stringify(logs).includes("secret"));
   // Through the dispatcher: one message per bar, PUSHOVER_MIN_INTERVAL_SEC spacing; a held one waits in the queue, then goes.
   reset();
@@ -369,7 +370,7 @@ test("provisional vs closed evidence: only ES_10M_COMPLETED_OHLC (or owner) is c
   assert.equal(diffStatusV1({prev: s0, elements: collectStatusElementsV1(lvl("OWNER_W2_LOW_ANCHOR")), barCloseMs: b(1)}).changes.length, 0); // owner: silent
 });
 
-test("replaced cards (live: false) are skipped; ids never positional; waveEnd published without nulls; closed-bar touch dated at the bar close", () => {
+test("replaced cards (live: false) are skipped; ids never positional; waveEnd keeps the 7 main keys; closed-bar touch dated at the bar close", () => {
   const fl = waveReadFibLevelsV1({ownerNov29LowerDegree: {
     submicro: {degree: "submicro", status: "SUPERSEDED_NEUTRAL", stage: "X_SUPERSEDED", supersededBy: {degree: "subminute"}, readerRedirect: "subminute", levels: [],
       waveEnd: {status: "DEVELOPING", wave: "C", price: null, label: "C: DEVELOPING", level: null}},
@@ -377,7 +378,7 @@ test("replaced cards (live: false) are skipped; ids never positional; waveEnd pu
       touchedAt: "2026-12-08T20:00:00Z", touchBarStartUtc: "2026-12-08T20:00:00Z"}]}}});
   assert.equal(fl.submicro.live, false);
   assert.equal(fl.subminute.live, undefined);
-  assert.deepEqual(fl.submicro.waveEnd, {status: "DEVELOPING", wave: "C", label: "C: DEVELOPING"});
+  assert.deepEqual(fl.submicro.waveEnd, {status: "DEVELOPING", price: null, wave: "C", dateAz: null, timeAz: null, publishedAtUtc: null, label: "C: DEVELOPING"});
   const els = collectStatusElementsV1(fl);
   assert.ok(els.every(e => e.degree !== "submicro"));
   assert.equal(els.find(e => e.id === "subminute:levels.[r500]").time, "2026-12-08T20:10:00.000Z");
@@ -404,4 +405,62 @@ test("wave-end siren priority: any move INTO CANDIDATE buzzes; only CANDIDATE ->
     ["ES Engine 22: X (C) end CANDIDATE 7212.75 at 0.786 (7214.00). Research only.", 2],
     ["ES Engine 22: X (C) end DEVELOPING. Research only.", 0]]);
   assert.deepEqual([sent[0].retry, sent[0].expire], [60, 3600]);
+});
+
+test("Pushover off: high alerts queued meanwhile never fire hours later; one normal 'N alerts expired' line instead", async () => {
+  reset();
+  const sent = [], logs = [], statePath = path.join(tmp, "pushoff.json"), env = {...ENV, ENGINE22_ALERT_PRIORITY: "2"};
+  let off = true;
+  const go = (iso, step) => dispatchTransitionAlertsV1({fibLevels: () => day(step), countGate: gateAt(step), env, statePath, evaluationTimeMs: ms(iso), nowMs: ms(iso),
+    send: async m => (off ? {ok: true, skipped: "disabled"} : (sent.push(m), {ok: true})), log: x => logs.push(x)});
+  await go("2026-12-08T16:03:00Z", 0);  // seed
+  await go("2026-12-08T16:13:00Z", 1);  // high: (C) end CANDIDATE (Pushover off: not sent, stays queued)
+  for (const iso of ["2026-12-08T16:23:00Z", "2026-12-08T16:33:00Z", "2026-12-08T16:43:00Z"]) await go(iso, 1);
+  assert.equal(sent.length, 0);
+  await go("2026-12-08T16:53:00Z", 1);  // 4 bars later: expired
+  off = false;
+  const r = await go("2026-12-08T17:03:00Z", 1);
+  assert.deepEqual(r.sent, ["STATUS_CHANGE:EXPIRED:20261208T1650Z"]);
+  assert.deepEqual(sent.map(m => [m.message, m.priority]), [["ES Engine 22: 1 status alert expired while alerts were off (not sent late). Research only.", 0]]);
+  assert.ok(logs.some(l => /dropped STATUS_CHANGE:20261208T1610Z \(high priority, more than 3 bars old, not sent\)/.test(l)));
+  assert.ok(!JSON.stringify(logs).includes("secret"));
+});
+
+test("published waveEnd stays a strict superset of main's (the 7 keys exactly, null included) for every card at several times", async () => {
+  const {loadOwnerAnchors} = await import("../logic/engine22/anchors/readOwnerAnchorsV1.js");
+  const {buildOwnerNov29LowerDegreeResearchV1} = await import("../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js");
+  const {applyOwnerPriceTouchesV1} = await import("../logic/engine22/wave/applyOwnerPriceTouchesV1.js");
+  const LIVE = loadOwnerAnchors(), T = 600000;
+  // Main's waveEnd (recount block): exactly these 7 keys, null when the card has no value.
+  const mainWaveEnd = w => ({status: w.status ?? null, price: typeof w.price === "number" && Number.isFinite(w.price) ? w.price : null, wave: w.wave ?? null,
+    dateAz: w.dateAz ?? null, timeAz: w.timeAz ?? null, publishedAtUtc: w.publishedAtUtc ?? null, label: w.label ?? null});
+  let checked = 0;
+  for (const iso of ["2026-12-03T23:30:00Z", "2026-12-06T22:00:00Z", "2026-12-07T20:11:00Z", "2026-12-08T13:30:00Z", "2026-12-08T22:51:00Z", "2026-12-08T23:31:00Z"]) {
+    const t = ms(iso), bars = [];
+    for (let x = t - 6 * 3600000; x + T <= t; x += T) bars.push({time: x / 1000, open: 7245, high: 7250, low: x === t - 3 * T ? 7205 : 7240, close: x === t - 3 * T ? 7209 : 7244});
+    const cw = applyOwnerPriceTouchesV1({currentWavelength: {symbol: "ES", degrees: {}, currentPrice: 7244,
+      ownerNov29LowerDegree: buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluationTimeMs: t, ownerAnchors: LIVE})}, currentPrice: 7244, bars10m: bars, evaluationTimeMs: t});
+    const fl = waveReadFibLevelsV1(cw);
+    for (const [deg, card] of Object.entries(cw.ownerNov29LowerDegree ?? {})) {
+      if (!card?.waveEnd || typeof card.waveEnd !== "object" || !fl[deg]?.waveEnd) continue;
+      const want = mainWaveEnd(card.waveEnd), got = fl[deg].waveEnd;
+      for (const [k, v] of Object.entries(want)) assert.ok(k in got && Object.is(got[k], v), `${iso} ${deg}.waveEnd.${k}: ${JSON.stringify(v)} vs ${JSON.stringify(got[k])}`);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 6, `checked ${checked}`);
+  // New keys only when the card carries them; the 7 keys even when null.
+  const one = waveReadFibLevelsV1({ownerNov29LowerDegree: {subminute: {degree: "subminute", levels: [], waveEnd: {status: "DEVELOPING", wave: "C"}}}}).subminute.waveEnd;
+  assert.deepEqual(one, {status: "DEVELOPING", price: null, wave: "C", dateAz: null, timeAz: null, publishedAtUtc: null, label: null});
+});
+
+test("minor: touchedAt + 10 min for a completed-bar touch without its bar start; same-price items keep distinct ids; any return to DEVELOPING is normal", async () => {
+  const {changeIsHigh} = await import("../logic/engine22/transition/statusChangeAlertsV1.js");
+  const e = collectStatusElementsV1({x: {degree: "x", levels: [{key: "r5", price: 1, status: "TOUCHED", touchEvidenceType: "ES_10M_COMPLETED_OHLC", touchedAt: "2026-12-08T20:00:00Z"}],
+    pts: [{price: 7212.75, label: "C", status: "CANDIDATE"}, {price: 7212.75, label: "W1 start", status: "CANDIDATE"}]}});
+  assert.equal(e.find(x => x.id === "x:levels.[r5]").time, "2026-12-08T20:10:00.000Z");
+  const pts = e.filter(x => x.id.startsWith("x:pts."));
+  assert.equal(new Set(pts.map(x => x.id)).size, 2);
+  assert.ok(pts.every(x => /^x:pts\.\[p7212\.75-[0-9a-f]{12}\]$/.test(x.id)));
+  for (const from of ["CANDIDATE", "NOT_DONE", "KILLED", null]) assert.equal(changeIsHigh({cls: "WAVE_END", status: "DEVELOPING", from}), false, `${from} -> DEVELOPING`);
 });

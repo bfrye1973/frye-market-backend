@@ -16,6 +16,7 @@ export const SETTLE_MS = 60000; // a 10m close is final 60 s after the bar close
 export const NORMAL_TTL_MS = 2 * 3600000; // a queued normal-priority alert older than this is dropped (logged); high is never dropped by age
 export const MAX_PENDING = 50;
 export const MAX_MISSED_BARS = 3; // more missed bars than this = reseed + one catch-up line
+export const MAX_QUEUED_BARS = 3; // a queued change older than this many closed bars is stale (e.g. Pushover was off): expired, never sent late
 const MAX_DEPTH = 7;
 const MSG_MAX = 900; // Pushover message limit is 1024
 
@@ -69,12 +70,18 @@ export function changeIsHigh(c) {
   return false;
 }
 
-// Stable id of a list item: key, ratio, price, else a hash of its label + price (+ wave / mark names). Never its position.
-const itemId = x => x.key != null ? String(x.key) : num(x.ratio) !== null ? `r${x.ratio}` : num(x.price) !== null ? `p${x.price}`
+// Stable id of a list item: key, ratio, price (+ a hash of its label / wave / mark, so two items at one price never collide), else a hash
+// of its label + price (+ wave / mark names). Never its position.
+const itemNames = x => [x.label ?? null, x.wave ?? null, x.mark ?? null];
+const itemId = x => x.key != null ? String(x.key) : num(x.ratio) !== null ? `r${x.ratio}`
+  : num(x.price) !== null ? `p${x.price}${itemNames(x).some(v => v !== null) ? `-${hash(JSON.stringify(itemNames(x)))}` : ""}`
   : `h${hash(JSON.stringify([x.label ?? null, x.price ?? null, x.wave ?? null, x.mark ?? null]))}`;
 const closeTimeOf = n => {
   const s = Date.parse(n?.touchBarStartUtc ?? "");
   if (Number.isFinite(s)) return new Date(s + BAR_MS).toISOString(); // closed-bar touch: the bar CLOSE, never its start
+  // A completed-10m-bar touch without its bar start: touchedAt is the bar start, so its close is touchedAt + 10 min.
+  const tt = Date.parse(n?.touchedAt ?? "");
+  if (n?.touchEvidenceType === "ES_10M_COMPLETED_OHLC" && Number.isFinite(tt)) return new Date(tt + BAR_MS).toISOString();
   return TIME_KEYS.map(k => n?.[k]).find(v => typeof v === "string" && Number.isFinite(Date.parse(v))) ?? null;
 };
 
@@ -276,13 +283,29 @@ export function statusChangeEventsV1({fibLevels, countGate = null, evaluationTim
     let state = read.state;
     const before = Array.isArray(state?.pending) ? state.pending : [];
     // Queue upkeep: sent ones leave; given-up and too-old normal ones are dropped with a log line (no secrets).
+    let expired = 0;
     let pending = before.filter(p => {
       const done = isDone(p.id);
       if (done === "SENT") return false;
       if (done === "GAVE_UP") { say(`[engine22 status alerts] dropped ${p.id} (send attempts exhausted)`); return false; }
+      // A change still queued more than MAX_QUEUED_BARS closed bars after its bar (alerts were off / Pushover disabled) is stale: never
+      // phone it hours late; one normal "expired" line says how many.
+      if (Array.isArray(p.changes) && p.changes.length && Number.isFinite(barCloseMs) && barCloseMs - Date.parse(p.barCloseUtc ?? "") > MAX_QUEUED_BARS * BAR_MS) {
+        say(`[engine22 status alerts] dropped ${p.id} (${p.high ? "high" : "normal"} priority, more than ${MAX_QUEUED_BARS} bars old, not sent)`);
+        expired += 1;
+        return false;
+      }
       if (!p.high && nowMs - Date.parse(p.createdAtUtc ?? "") >= NORMAL_TTL_MS) { say(`[engine22 status alerts] dropped ${p.id} (normal priority, older than 2 h)`); return false; }
       return true;
     });
+    if (expired) {
+      const i = pending.findIndex(p => p.notice === "EXPIRED");
+      const n = expired + (i >= 0 ? pending[i].count : 0);
+      const item = {...notice(i >= 0 ? pending[i].id : `${STATUS_CHANGE_KIND}:EXPIRED:${barTag(barCloseMs)}`,
+        `ES Engine 22: ${n} status alert${n === 1 ? "" : "s"} expired while alerts were off (not sent late). Research only.`, nowMs,
+        new Date(barCloseMs).toISOString()), notice: "EXPIRED", count: n};
+      if (i >= 0) pending[i] = item; else pending.push(item);
+    }
     const newBar = Number.isFinite(barCloseMs) && (read.corrupt || !(Date.parse(state?.lastBarCloseUtc ?? "") >= barCloseMs));
     const fl = newBar ? (typeof fibLevels === "function" ? fibLevels() : fibLevels) : null;
     if (newBar && isObj(fl)) {
@@ -316,7 +339,7 @@ export function statusChangeEventsV1({fibLevels, countGate = null, evaluationTim
             createdAtUtc: new Date(nowMs).toISOString(), changes: packed, alert: composeStatusAlert(packed)});
         }
       }
-      // Cap: oldest normal-priority items go first (logged); high-priority items are never dropped for room.
+      // Cap: oldest normal-priority items go first (logged); high-priority items are never dropped for room (only as stale, above).
       while (pending.length > MAX_PENDING) {
         const i = pending.findIndex(p => !p.high);
         if (i < 0) { say(`[engine22 status alerts] queue holds ${pending.length} high-priority items (over ${MAX_PENDING}); keeping all`); break; }
@@ -325,7 +348,7 @@ export function statusChangeEventsV1({fibLevels, countGate = null, evaluationTim
       }
       state = {...d.next, pending};
       writeState(statePath, state, say);
-    } else if (state && pending.length !== before.length) writeState(statePath, {...state, pending}, say);
+    } else if (state && (pending.length !== before.length || expired)) writeState(statePath, {...state, pending}, say);
     return [...pending].sort((a, b) => Number(b.high) - Number(a.high) || String(a.barCloseUtc).localeCompare(String(b.barCloseUtc)));
   } catch (err) {
     say(`[engine22 status alerts] skipped: ${err?.message || err}`);

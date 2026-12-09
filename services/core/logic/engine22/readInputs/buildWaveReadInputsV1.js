@@ -338,12 +338,14 @@ const statusBlock = model => {
     waveEnd: cl.waveEnd ? { degree: cl.waveEnd.degree ?? null, wave: cl.waveEnd.wave ?? null, price: num(cl.waveEnd.price), status: cl.waveEnd.status ?? null } : null };
   const we = model.waveEnd;
   if (we && typeof we === "object") {
-    // Superset of the recount block's waveEnd (same values); fields the card does not carry are left out (no nulls).
-    const w = { status: we.status, price: num(we.price), wave: we.wave, dateAz: we.dateAz, timeAz: we.timeAz, publishedAtUtc: we.publishedAtUtc, label: we.label,
-      scope: we.scope, legId: we.legId, level: we.level, levelPrice: num(we.levelDetail?.price), kill: num(we.kill), confirm: num(we.confirm),
+    // Strict superset of the recount block's waveEnd: its 7 keys exactly as before (null included), then the new keys, which are
+    // left out when the card does not carry them.
+    const extra = { scope: we.scope, legId: we.legId, level: we.level, levelPrice: num(we.levelDetail?.price), kill: num(we.kill), confirm: num(we.confirm),
       lowSoFar: num(we.lowSoFar), statusChangedAtUtc: we.statusChangedAtUtc,
       zoneConfluence: we.zoneConfluence && typeof we.zoneConfluence === "object" ? { low: num(we.zoneConfluence.low), high: num(we.zoneConfluence.high) } : null };
-    o.waveEnd = Object.fromEntries(Object.entries(w).filter(([, v]) => v !== null && v !== undefined));
+    o.waveEnd = { status: we.status ?? null, price: num(we.price), wave: we.wave ?? null, dateAz: we.dateAz ?? null, timeAz: we.timeAz ?? null,
+      publishedAtUtc: we.publishedAtUtc ?? null, label: we.label ?? null,
+      ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== null && v !== undefined)) };
   }
   if (model.countVoid && typeof model.countVoid === "object") o.countVoid = { status: "COUNT_VOID", reason: model.countVoid.reason ?? null,
     since: model.countVoid.since ?? null, cLowSoFar: num(model.countVoid.cLowSoFar), label: model.countVoid.label ?? null };
