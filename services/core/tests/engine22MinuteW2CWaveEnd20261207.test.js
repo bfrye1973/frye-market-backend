@@ -153,17 +153,22 @@ test("phone alert (generic status-change path, owner 12/08): Minute (ii) C end C
   const bars = tape({[D1]: 7209.5, "2026-12-07T22:00:00Z": 7208, "2026-12-07T23:00:00Z": 7187});
   const off = await go(FROM + 7 * 60000, bars, {...env, ENGINE22_TRANSITION_ALERTS_ENABLED: ""});
   assert.deepEqual([off.enabled, sent.length], [false, 0]);
-  // Seed at the 20:00Z bar (before the 20:03Z state start: DEVELOPING), then the 20:10Z bar shows the CANDIDATE.
-  assert.deepEqual((await go(FROM - 2 * 60000, bars)).sent, []);
-  const r1 = await go(ms("2026-12-07T20:11:00Z"), bars);
-  assert.deepEqual([r1.sent, sent.length], [["STATUS_CHANGE:submicro:20261207T2010Z"], 1]);
-  assert.match(sent[0].message, /^ES Engine 22: Submicro Minute \(ii\) C end CANDIDATE 7209.50 at \(ii\) 0.5 \(7210.50\), zone not checked\..*Research only\.$/);
-  assert.equal(sent[0].title, "Engine 22: Submicro wave end");
-  const r2 = await go(ms("2026-12-07T22:11:00Z"), bars); // lower low, same rung: no new alert
-  assert.deepEqual([r2.sent, sent.length], [[], 1]);
-  const r3 = await go(ms("2026-12-07T23:11:00Z"), bars); // new rung C 2.0
-  assert.deepEqual([r3.sent, sent.length], [["STATUS_CHANGE:submicro:20261207T2310Z"], 2]);
-  assert.match(sent[1].message, /CANDIDATE 7187.00 at C 2.0 \(7188.00\)/);
+  // Seed at the 20:00Z bar (before the 20:03Z state start: DEVELOPING), then read every bar like the 3-min cron.
+  const walk = async (fromIso, toIso) => { const ids = []; for (let t = ms(fromIso); t <= ms(toIso); t += 10 * 60000) ids.push(...(await go(t, bars)).sent); return ids; };
+  assert.deepEqual(await walk("2026-12-07T20:01:00Z", "2026-12-07T20:01:00Z"), []);
+  assert.deepEqual([await walk("2026-12-07T20:11:00Z", "2026-12-07T20:11:00Z"), sent.length], [["STATUS_CHANGE:20261207T2010Z"], 1]);
+  // Everything that changed on this bar, in one message, the wave end first.
+  assert.equal(sent[0].message, "ES Engine 22: Submicro Minute (ii) C end CANDIDATE 7209.50 at (ii) 0.5 (7210.50), zone not checked; Minute level 0.5 7210.50 reached. Submicro: kill line 6982.50; confirms on 10m close >7319.75. Research only.");
+  assert.equal(sent[0].title, "Engine 22: Submicro wave end (+1 more)");
+  // Lower low on the same rung (22:00Z bar): no wave-end alert (level touches on that bar may be reported, never a second CANDIDATE).
+  const mid = await walk("2026-12-07T20:21:00Z", "2026-12-07T22:11:00Z");
+  assert.ok(!sent.slice(1).some(m => /CANDIDATE/.test(m.message)), JSON.stringify(sent.slice(1).map(m => m.message)));
+  const before = sent.length;
+  await walk("2026-12-07T22:21:00Z", "2026-12-07T23:11:00Z"); // new rung C 2.0 on the 23:00Z bar
+  const rung = sent.slice(before).filter(m => /CANDIDATE/.test(m.message));
+  assert.equal(rung.length, 1);
+  assert.match(rung[0].message, /CANDIDATE 7187.00 at C 2.0 \(7188.00\)/);
+  assert.ok(mid.every(x => /^STATUS_CHANGE:\d{8}T\d{4}Z$/.test(x)));
   const all = JSON.stringify([sent, logs]);
   assert.ok(!all.includes("tok-secret") && !all.includes("user-secret") && !/\b(buy|sell)\b/i.test(all));
   assert.ok(logs.every(l => /^\[engine22 alert\] (SENT|FAILED|SKIPPED) STATUS_CHANGE:/.test(l)));
@@ -173,9 +178,9 @@ test("phone alert (generic status-change path, owner 12/08): Minute (ii) C end C
   const g3 = (fl, t) => dispatchTransitionAlertsV1({fibLevels: fl, env: {...env, PUSHOVER_MIN_INTERVAL_SEC: "0"}, send, statePath: st3, evaluationTimeMs: t, nowMs: t, log: x => logs.push(x)});
   assert.deepEqual((await g3(fl3, t3)).sent, []); // seed
   const re = {...fl3, submicro: {...fl3.submicro, waveEnd: {...fl3.submicro.waveEnd, legId: "B7433.50-C7230.00-20261207T2100Z"}}};
-  assert.deepEqual((await g3(re, t3 + 10 * 60000)).sent, ["STATUS_CHANGE:submicro:20261207T2010Z"]);
+  assert.deepEqual((await g3(re, t3 + 10 * 60000)).sent, ["STATUS_CHANGE:20261207T2010Z"]);
   // Zone text when a caller has zone info (published waveEnd.zoneConfluence).
-  assert.deepEqual(fl3.submicro.waveEnd.zoneConfluence, null);
+  assert.equal("zoneConfluence" in fl3.submicro.waveEnd, false); // no zone passed: field left out (no nulls)
 });
 
 test("Engine 6 permission byte-identical with or without the wave-end state", () => {

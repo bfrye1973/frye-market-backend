@@ -1,18 +1,21 @@
 // Engine 22 status-change phone alerts (owner 12/08 18:55 AZ "start phone alerts"; WAVE_RULES.md P5, P6, P10, P14).
-// One data-driven path: walk the published wave-read-inputs `fibLevels` object (every degree card, whatever its name), find every
-// element that carries a P5 / P6 / P14 status, and alert when a status CHANGES between consecutive closed 10m bars. No degree or scope
-// names in this file: a new card or degree alerts with zero code change. Last-seen state per element id (degree + path + level key)
-// is persisted; the first-ever load and a brand-new degree are seeded silently. The count gate (P10) keeps its own alert path.
-// Pure + a small state file. Never throws. Research only: never buy / sell, no execution, no permission.
+// One data-driven path: walk the published wave-read-inputs `fibLevels` object (every live degree card, whatever its name), find every
+// element that carries a P5 / P6 / P14 status, and alert when a status CHANGES between consecutive settled closed 10m bars. No degree
+// or scope names in this file: a new card or degree alerts with zero code change. Cards published with `live: false` (replaced /
+// superseded) never alert. All changes of one bar = ONE phone message, most serious first. Anything the count gate already phoned
+// (its own degreesChecked record) is left out. Last-seen state per element id is persisted; the first-ever load, a brand-new degree,
+// a corrupt state file (one alert) and a long gap (one catch-up line) reseed silently. Never throws. Research only: never buy / sell.
 import fs from "node:fs";
 import path from "node:path";
+import {createHash} from "node:crypto";
 
 export const STATUS_CHANGE_KIND = "STATUS_CHANGE";
-export const STATUS_STATE_SCHEMA = "engine22.statusChangeAlerts.v1";
+export const STATUS_STATE_SCHEMA = "engine22.statusChangeAlerts.v2";
 export const BAR_MS = 10 * 60000;
 export const SETTLE_MS = 60000; // a 10m close is final 60 s after the bar close (P10 finalisation): never read a bar earlier
-export const PENDING_TTL_MS = 2 * 3600000;
+export const NORMAL_TTL_MS = 2 * 3600000; // a queued normal-priority alert older than this is dropped (logged); high is never dropped by age
 export const MAX_PENDING = 50;
+export const MAX_MISSED_BARS = 3; // more missed bars than this = reseed + one catch-up line
 const MAX_DEPTH = 7;
 const MSG_MAX = 900; // Pushover message limit is 1024
 
@@ -25,12 +28,17 @@ const QUIET = new Set(["WATCH", "WATCHING", "NOT_YET", "CANDIDATE"]);
 const WAVE_END = new Set(["CANDIDATE", "CONFIRMED", "KILLED", "NOT_DONE", "DEVELOPING"]);
 // History copies of levels (kept for display) are not live elements.
 const SKIP_KEY = /history|voided|invalid|hidden|^previous/i;
-const TIME_KEYS = ["statusChangedAtUtc", "brokenAtUtc", "since", "fromAtUtc", "touchedAt", "observedAtUtc", "closeAboveUtc", "publishedAtUtc"];
+const TIME_KEYS = ["touchBarCloseUtc", "statusChangedAtUtc", "brokenAtUtc", "since", "fromAtUtc", "touchedAt", "observedAtUtc", "closeAboveUtc", "publishedAtUtc"];
+// Only a completed 10m bar or the owner counts as closed evidence; every other source (live quote, snapshot range, previous
+// snapshot, ...) is provisional and must still be there at the next settled bar.
+const CLOSED_EVIDENCE = new Set(["ES_10M_COMPLETED_OHLC"]);
 
 const num = x => (typeof x === "number" && Number.isFinite(x) ? x : null);
 const p2 = x => (num(x) === null ? "?" : x.toFixed(2));
 const cap = s => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 const isObj = x => x !== null && typeof x === "object" && !Array.isArray(x);
+const hash = s => createHash("sha256").update(String(s)).digest("hex").slice(0, 12);
+const barTag = ms => new Date(ms).toISOString().replace(/[-:]/g, "").slice(0, 13) + "Z";
 
 // Class of an element's status: WAVE_END / CONFIRM / BROKEN / WICK / LEVEL / QUIET, or null (not tracked).
 export function statusClass(key, status) {
@@ -43,85 +51,114 @@ export function statusClass(key, status) {
   if (QUIET.has(status)) return "QUIET";
   return null;
 }
-const HIGH = new Set(["WAVE_END", "CONFIRM", "BROKEN"]);
+// Seriousness (0 = most serious): line broken / count dead > wave end KILLED / NOT_DONE > confirm > wave end CANDIDATE / DEVELOPING >
+// level reached > wick. High priority (ENGINE22_ALERT_PRIORITY): ranks 0-2 and a wave-end CANDIDATE that is new (new end, new rung,
+// new leg); a CANDIDATE <-> DEVELOPING flip is normal priority (Sentinel #708; owner can override).
+export function changeRank(c) {
+  if (c.cls === "BROKEN") return 0;
+  if (c.cls === "WAVE_END") return ["KILLED", "NOT_DONE"].includes(c.status) ? 1 : c.status === "CONFIRMED" ? 2 : 3;
+  if (c.cls === "CONFIRM") return 2;
+  return c.cls === "LEVEL" ? 4 : 5;
+}
+export function changeIsHigh(c) {
+  const r = changeRank(c);
+  if (r <= 2) return true;
+  if (r === 3) return c.status === "CANDIDATE" && c.from !== "DEVELOPING";
+  return false;
+}
 
-// Every status element of one published degree object. id = degree + path (+ level key for list items).
+// Stable id of a list item: key, ratio, price, else a hash of its label + price (+ wave / mark names). Never its position.
+const itemId = x => x.key != null ? String(x.key) : num(x.ratio) !== null ? `r${x.ratio}` : num(x.price) !== null ? `p${x.price}`
+  : `h${hash(JSON.stringify([x.label ?? null, x.price ?? null, x.wave ?? null, x.mark ?? null]))}`;
+const closeTimeOf = n => {
+  const s = Date.parse(n?.touchBarStartUtc ?? "");
+  if (Number.isFinite(s)) return new Date(s + BAR_MS).toISOString(); // closed-bar touch: the bar CLOSE, never its start
+  return TIME_KEYS.map(k => n?.[k]).find(v => typeof v === "string" && Number.isFinite(Date.parse(v))) ?? null;
+};
+
+// Every status element of the live published degree cards. id = degree + path (+ stable item id for list items).
 export function collectStatusElementsV1(fibLevels) {
   const out = [];
   if (!isObj(fibLevels)) return out;
   const walk = (node, degree, pathParts, key, depth) => {
     if (depth > MAX_DEPTH || node === null || typeof node !== "object") return;
     if (Array.isArray(node)) {
-      node.forEach((x, i) => {
-        if (!isObj(x)) return;
-        const k = x.key ?? (num(x.ratio) !== null ? `r${x.ratio}` : i);
-        walk(x, degree, [...pathParts, `[${k}]`], key, depth + 1);
-      });
+      for (const x of node) if (isObj(x)) walk(x, degree, [...pathParts, `[${itemId(x)}]`], key, depth + 1);
       return;
     }
     const cls = statusClass(key, node.status);
     if (cls) {
-      const time = TIME_KEYS.map(k => node[k]).find(v => typeof v === "string" && Number.isFinite(Date.parse(v))) ?? null;
       // Wave ends: the rung (level) and the leg identity are part of the state (a new rung / a re-anchored leg alerts again, P6).
       const sig = [node.status, cls === "WAVE_END" || node.level !== undefined ? node.level ?? "" : "", node.legId ?? ""].join("|");
-      out.push({id: `${degree}:${pathParts.join(".")}`, degree, path: pathParts.join("."), key, status: node.status, cls, sig, time, node});
+      out.push({id: `${degree}:${pathParts.join(".")}`, degree, path: pathParts.join("."), key, status: node.status, cls, sig, time: closeTimeOf(node), node});
     }
     for (const [k, v] of Object.entries(node)) {
       if (SKIP_KEY.test(k) || v === null || typeof v !== "object") continue;
-      walk(v, degree, [...pathParts, k], Array.isArray(v) ? k : k, depth + 1);
+      walk(v, degree, [...pathParts, k], k, depth + 1);
     }
   };
-  for (const [degree, card] of Object.entries(fibLevels)) if (isObj(card)) walk(card, degree, [], degree, 0);
+  for (const [degree, card] of Object.entries(fibLevels)) if (isObj(card) && card.live !== false) walk(card, degree, [], degree, 0);
   return out;
 }
 
-// Owner-anchor touches are not market events (the owner already knows them); live-quote-only states are transient.
 const ownerMade = e => typeof e.node?.touchEvidenceType === "string" && /^OWNER/.test(e.node.touchEvidenceType);
-const liveOnly = e => /^LIVE/.test(String(e.node?.touchEvidenceType ?? "")) || /^LIVE_/.test(e.status);
-// A line the count gate watches (stopsNewTrades) is phoned by the gate's own alert when it breaks: do not double-send.
-const gatePhones = e => e.cls === "BROKEN" && e.node?.stopsNewTrades === true;
+const provisionalOnly = e => /^LIVE_/.test(e.status) ||
+  (typeof e.node?.touchEvidenceType === "string" && !CLOSED_EVIDENCE.has(e.node.touchEvidenceType) && !ownerMade(e));
+// What the count gate already phoned, from the gate's own record: per degree, the lines it fired (kill line / must hold, KILLED or a
+// BROKEN must hold) and whether it killed the degree (covers a waveEnd KILLED). A change on one of those is left out of the message.
+export function gatePhonedV1(countGate) {
+  const out = new Map();
+  for (const d of Array.isArray(countGate?.degreesChecked) ? countGate.degreesChecked : []) {
+    if (!d || typeof d.degree !== "string") continue;
+    const lines = new Set();
+    if (d.state === "KILLED") [d.firedLine, d.killLine].forEach(x => { if (num(x) !== null) lines.add(x); });
+    if (d.mustHold?.state === "BROKEN" && num(d.mustHold.price) !== null) lines.add(d.mustHold.price);
+    if (lines.size || d.state === "KILLED") out.set(d.degree, {lines, killed: d.state === "KILLED"});
+  }
+  return out;
+}
+const isGatePhoned = (e, phoned) => {
+  const g = phoned.get(e.degree);
+  if (!g) return false;
+  if (e.cls === "WAVE_END" && e.status === "KILLED" && g.killed) return true;
+  return e.cls === "BROKEN" && g.lines.has(num(e.node?.price) ?? num(e.node?.mustHold) ?? NaN);
+};
 
-// Changes between the last-seen state and now. Returns {events: [{degree, changes}], next: state}.
-export function diffStatusV1({prev = null, elements = [], barCloseMs}) {
+// Changes between the last-seen state and now (one bar). Returns {changes, next}.
+export function diffStatusV1({prev = null, elements = [], barCloseMs, countGate = null}) {
   const now = Object.fromEntries(elements.map(e => [e.id, e.sig]));
   const degrees = [...new Set(elements.map(e => e.degree))].sort();
   const next = {schema: STATUS_STATE_SCHEMA, lastBarCloseUtc: new Date(barCloseMs).toISOString(), degrees, elements: now};
-  if (!prev || prev.schema !== STATUS_STATE_SCHEMA || !isObj(prev.elements)) return {seeded: true, events: [], next};
+  if (!prev || prev.schema !== STATUS_STATE_SCHEMA || !isObj(prev.elements)) return {seeded: true, changes: [], next};
   const prevBar = Date.parse(prev.lastBarCloseUtc ?? "");
   const known = new Set(Array.isArray(prev.degrees) ? prev.degrees : []);
-  const byDegree = new Map();
+  const phoned = gatePhonedV1(countGate);
   const provisional = {}, prevProv = isObj(prev.provisional) ? prev.provisional : {};
+  const changes = [];
   for (const e of elements) {
-    if (e.cls === "QUIET" || ownerMade(e) || gatePhones(e)) continue;
+    if (e.cls === "QUIET" || ownerMade(e) || isGatePhoned(e, phoned)) continue;
     const before = prev.elements[e.id];
     if (before === e.sig) continue;
-    // A status seen only on the live quote is provisional: it alerts only if it is still there at the next settled bar (no flicker).
-    if (liveOnly(e) && prevProv[e.id] !== e.sig) {
+    if (provisionalOnly(e) && prevProv[e.id] !== e.sig) {
       provisional[e.id] = e.sig;
       if (typeof before === "string") next.elements[e.id] = before; else delete next.elements[e.id];
       continue;
     }
     let from;
-    if (typeof before === "string") {
-      if (before === e.sig) continue;
-      from = before.split("|")[0];
-    } else {
+    if (typeof before === "string") from = before.split("|")[0];
+    else {
       // New element: a brand-new degree is seeded silently; on a known degree it alerts only if its own event time is after the
       // last processed bar (e.g. countVoid appearing on a close), never for elements published with an older or no time.
-      if (!known.has(e.degree)) continue;
-      if (!(Date.parse(e.time ?? "") > prevBar)) continue;
+      if (!known.has(e.degree) || !(Date.parse(e.time ?? "") > prevBar)) continue;
       from = null;
     }
-    if (!byDegree.has(e.degree)) byDegree.set(e.degree, []);
-    byDegree.get(e.degree).push({...e, from});
+    changes.push({...e, from});
   }
-  const events = [...byDegree.entries()].map(([degree, changes]) => ({degree, changes}));
   if (Object.keys(provisional).length) next.provisional = provisional;
-  return {seeded: false, events, next};
+  return {seeded: false, changes, next};
 }
 
 // ---------- message ----------
-const ORDER = {BROKEN: 0, WAVE_END: 1, CONFIRM: 2, WICK: 3, LEVEL: 4};
 const firstClause = s => String(s).split(" — ")[0].trim();
 const lineOf = (card, ...paths) => {
   for (const p of paths) {
@@ -131,7 +168,7 @@ const lineOf = (card, ...paths) => {
   }
   return null;
 };
-function changeText(c, card) {
+export function changeText(c) {
   const n = c.node, st = c.status;
   const listName = (c.path.match(/(?:^|\.)([A-Za-z]+)\.\[[^\]]*\]$/) ?? [])[1] ?? "";
   if (c.cls === "WAVE_END") {
@@ -161,36 +198,60 @@ function changeText(c, card) {
   if (typeof n.label === "string" && n.label.trim()) return firstClause(n.label);
   return `${c.path.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()} ${c.from ?? "new"} -> ${st}`;
 }
-export function buildStatusChangeAlert(ev, card = {}) {
-  const D = cap(ev.degree);
-  // The completion block repeats its must hold's wick / break: say it once (from the must-hold line itself).
-  const hasMh = ev.changes.some(c => /mustHold$/i.test(c.key) && (c.cls === "WICK" || c.cls === "BROKEN"));
-  const changes = ev.changes.filter(c => !(hasMh && /completionLevels$/.test(c.path) && ["BREACHED_BY_WICK", "BROKEN"].includes(c.status)))
-    .sort((a, b) => (ORDER[a.cls] ?? 9) - (ORDER[b.cls] ?? 9))
-    // The same point published twice (e.g. abc.c and abcStatus.c): one phrase, from the copy that carries a price.
-    .filter((c, i, all) => !all.some((o, j) => j !== i && o.id.split(".").pop() === c.id.split(".").pop() && o.status === c.status
-      && (num(o.node?.price) !== null && num(c.node?.price) === null || (num(o.node?.price) !== null) === (num(c.node?.price) !== null) && j < i)));
-  const head = {BROKEN: "line broken", WAVE_END: "wave end", CONFIRM: "confirm line", WICK: "wick past a line", LEVEL: "level reached"}[changes[0]?.cls] ?? "status change";
+const ctxText = card => {
   const must = lineOf(card, "completionLevels.mustHold", "w1MustHold", "mustHold");
-  const stop = lineOf(card, "killRule", "kill", "hardLimit");
+  const kill = lineOf(card, "killRule", "kill", "hardLimit");
   const conf = lineOf(card, "completionLevels.confirmLine", "abcStatus.confirm", "confirmRule", "waveEnd.confirm");
-  const ctx = [must !== null ? `Must hold ${p2(must)}` : null, stop !== null ? `stop line ${p2(stop)}` : null,
+  return [must !== null ? `must hold ${p2(must)}` : null, kill !== null ? `kill line ${p2(kill)}` : null,
     conf !== null ? `confirms on 10m close >${p2(conf)}` : null].filter(Boolean).join("; ");
-  let body = `ES Engine 22: ${D} ${changes.map(c => changeText(c, card)).join("; ")}.`;
-  const tail = `${ctx ? ` ${ctx.charAt(0).toUpperCase()}${ctx.slice(1)}.` : ""} Research only.`;
+};
+// Compact, storable form of the changes (the queue keeps these so an older queued message can be rebuilt without the cards).
+export function packChanges(changes, fibLevels = {}) {
+  // The completion block repeats its must hold's wick / break: say it once (from the must-hold line itself, same degree).
+  const mhDeg = new Set(changes.filter(c => /mustHold$/i.test(c.key) && (c.cls === "WICK" || c.cls === "BROKEN")).map(c => c.degree));
+  const kept = changes.filter(c => !(mhDeg.has(c.degree) && /completionLevels$/.test(c.path) && ["BREACHED_BY_WICK", "BROKEN"].includes(c.status)))
+    // The same point published twice (e.g. abc.c and abcStatus.c): one phrase, from the copy that carries a price.
+    .filter((c, i, all) => !all.some((o, j) => j !== i && o.degree === c.degree && o.id.split(".").pop() === c.id.split(".").pop() && o.status === c.status
+      && (num(o.node?.price) !== null && num(c.node?.price) === null || (num(o.node?.price) !== null) === (num(c.node?.price) !== null) && j < i)));
+  return kept.map(c => ({id: c.id, degree: c.degree, cls: c.cls, from: c.from ?? null, to: c.status, rank: changeRank(c), high: changeIsHigh(c),
+    text: changeText(c), ctx: ctxText(fibLevels?.[c.degree])}));
+}
+const HEAD = ["line broken", "wave end", "confirm line", "wave end", "level reached", "wick past a line"];
+// One message for one bar: every degree's changes, most serious first, the top degree's lines at the end.
+export function composeStatusAlert(packed) {
+  const order = [...new Set(packed.map(c => c.degree))];
+  const list = [...packed].sort((a, b) => a.rank - b.rank || order.indexOf(a.degree) - order.indexOf(b.degree));
+  const top = list[0];
+  let body = "ES Engine 22:", last = null;
+  list.forEach((c, i) => { body += `${i ? ";" : ""} ${c.degree !== last ? `${cap(c.degree)} ` : ""}${c.text}`; last = c.degree; });
+  body += ".";
+  const many = order.length > 1;
+  const ctx = top?.ctx ? ` ${many ? `${cap(top.degree)}: ${top.ctx}` : `${top.ctx.charAt(0).toUpperCase()}${top.ctx.slice(1)}`}.` : "";
+  const tail = `${ctx} Research only.`;
   if (body.length + tail.length > MSG_MAX) body = `${body.slice(0, MSG_MAX - tail.length - 1)}…`;
-  return {title: `Engine 22: ${D} ${head}`, message: `${body}${tail}`.replace(/\b(buy|sell)\b/gi, "-")};
+  return {title: `Engine 22: ${cap(top?.degree ?? "")} ${HEAD[top?.rank] ?? "status change"}${many ? ` (+${order.length - 1} more)` : ""}`,
+    message: `${body}${tail}`.replace(/\b(buy|sell)\b/gi, "-")};
 }
 
 // ---------- state ----------
 const memoryState = new Map();
 export function resetStatusChangeStateForTests() { memoryState.clear(); }
 function readState(p) {
-  if (typeof p !== "string" || !path.isAbsolute(p)) return memoryState.get("state") ?? null;
-  try { return JSON.parse(fs.readFileSync(p, "utf8")); }
-  catch (err) { if (err?.code !== "ENOENT") console.warn(`[engine22 status alerts] state unreadable, reseeding: ${err?.message || err}`); return null; }
+  if (typeof p !== "string" || !path.isAbsolute(p)) return {state: memoryState.get("state") ?? null};
+  let raw;
+  try { raw = fs.readFileSync(p, "utf8"); }
+  catch (err) {
+    if (err?.code === "ENOENT") return {state: null};
+    let fp; try { const st = fs.statSync(p); fp = hash(`${st.mtimeMs}:${st.size}`); } catch { fp = "unreadable"; }
+    return {state: null, corrupt: true, fingerprint: fp};
+  }
+  try {
+    const doc = JSON.parse(raw);
+    if (isObj(doc) && doc.schema === STATUS_STATE_SCHEMA && isObj(doc.elements)) return {state: doc};
+  } catch {}
+  return {state: null, corrupt: true, fingerprint: hash(raw)};
 }
-function writeState(p, st) {
+function writeState(p, st, say) {
   if (typeof p !== "string" || !path.isAbsolute(p)) { memoryState.set("state", st); return true; }
   try {
     fs.mkdirSync(path.dirname(p), {recursive: true});
@@ -198,36 +259,74 @@ function writeState(p, st) {
     fs.writeFileSync(tmp, JSON.stringify(st));
     fs.renameSync(tmp, p);
     return true;
-  } catch (err) { console.warn(`[engine22 status alerts] state write failed: ${err?.message || err}`); return false; }
+  } catch (err) { say(`[engine22 status alerts] state write failed: ${err?.message || err}`); return false; }
 }
+const notice = (id, message, nowMs, bar) => ({id, kind: STATUS_CHANGE_KIND, barCloseUtc: bar, high: false, createdAtUtc: new Date(nowMs).toISOString(),
+  changes: [], alert: {title: "Engine 22: alerts", message}});
 
 // One step per snapshot (synchronous, so concurrent snapshot builds in one process never diff the same bar twice): process the latest
-// settled closed 10m bar once, queue its alerts, return every pending alert (sent ones are skipped by the dispatcher's sent store).
-export function statusChangeEventsV1({fibLevels, evaluationTimeMs, statePath = null, nowMs = Date.now()}) {
+// settled closed 10m bar once, queue its one message, return the queue (high first). isDone(id) -> "SENT" | "GAVE_UP" | null.
+export function statusChangeEventsV1({fibLevels, countGate = null, evaluationTimeMs, statePath = null, nowMs = Date.now(), isDone = () => null, log = console.warn}) {
+  const say = m => { try { log(m); } catch {} };
   try {
-    const fl = typeof fibLevels === "function" ? fibLevels() : fibLevels;
     const barCloseMs = Math.floor((evaluationTimeMs - SETTLE_MS) / BAR_MS) * BAR_MS;
-    const prev = readState(statePath);
-    let state = prev && prev.schema === STATUS_STATE_SCHEMA ? prev : null;
-    const pending = (Array.isArray(state?.pending) ? state.pending : []).filter(p => nowMs - Date.parse(p.createdAtUtc ?? "") < PENDING_TTL_MS);
-    if (isObj(fl) && Number.isFinite(barCloseMs) && !(Date.parse(state?.lastBarCloseUtc ?? "") >= barCloseMs)) {
-      const d = diffStatusV1({prev: state, elements: collectStatusElementsV1(fl), barCloseMs});
+    const read = readState(statePath);
+    let state = read.state;
+    const before = Array.isArray(state?.pending) ? state.pending : [];
+    // Queue upkeep: sent ones leave; given-up and too-old normal ones are dropped with a log line (no secrets).
+    let pending = before.filter(p => {
+      const done = isDone(p.id);
+      if (done === "SENT") return false;
+      if (done === "GAVE_UP") { say(`[engine22 status alerts] dropped ${p.id} (send attempts exhausted)`); return false; }
+      if (!p.high && nowMs - Date.parse(p.createdAtUtc ?? "") >= NORMAL_TTL_MS) { say(`[engine22 status alerts] dropped ${p.id} (normal priority, older than 2 h)`); return false; }
+      return true;
+    });
+    const newBar = Number.isFinite(barCloseMs) && (read.corrupt || !(Date.parse(state?.lastBarCloseUtc ?? "") >= barCloseMs));
+    const fl = newBar ? (typeof fibLevels === "function" ? fibLevels() : fibLevels) : null;
+    if (newBar && isObj(fl)) {
       const bar = new Date(barCloseMs).toISOString();
-      for (const ev of d.events) {
-        const alert = buildStatusChangeAlert(ev, fl[ev.degree]);
-        const high = ev.changes.some(c => HIGH.has(c.cls));
-        const id = `${STATUS_CHANGE_KIND}:${ev.degree}:${bar.replace(/[-:]/g, "").slice(0, 13)}Z`;
-        pending.push({id, kind: STATUS_CHANGE_KIND, degree: ev.degree, barCloseUtc: bar, high, alert, createdAtUtc: new Date(nowMs).toISOString(),
-          changes: ev.changes.map(c => ({id: c.id, from: c.from, to: c.status, cls: c.cls}))});
+      const elements = collectStatusElementsV1(fl);
+      const prevBar = Date.parse(state?.lastBarCloseUtc ?? "");
+      const missed = Number.isFinite(prevBar) ? Math.round((barCloseMs - prevBar) / BAR_MS) - 1 : 0;
+      let d;
+      if (read.corrupt) {
+        say(`[engine22 status alerts] state file unreadable (fingerprint ${read.fingerprint}): reseeding, one alert`);
+        d = diffStatusV1({elements, barCloseMs});
+        pending = [notice(`${STATUS_CHANGE_KIND}:STORE_UNREADABLE:${read.fingerprint}`,
+          "ES Engine 22: status-alert memory was unreadable; statuses re-read now without alerts (changes before this were not phoned). Research only.", nowMs, bar)];
+      } else if (state && missed > MAX_MISSED_BARS) {
+        d = diffStatusV1({elements, barCloseMs});
+        pending.push(notice(`${STATUS_CHANGE_KIND}:RESUMED:${barTag(barCloseMs)}`,
+          `ES Engine 22: alerts resumed, ${missed} closed 10m bars missed; statuses re-read now without alerts. Research only.`, nowMs, bar));
+      } else {
+        d = diffStatusV1({prev: state, elements, barCloseMs, countGate});
+        const packed = packChanges(d.changes, fl);
+        if (packed.length) {
+          // A newer bar replaces an older queued (unsent) item for the same element.
+          const ids = new Set(packed.map(c => c.id));
+          pending = pending.flatMap(p => {
+            if (!Array.isArray(p.changes) || !p.changes.some(c => ids.has(c.id))) return [p];
+            const rest = p.changes.filter(c => !ids.has(c.id));
+            if (!rest.length) { say(`[engine22 status alerts] replaced ${p.id} by the ${bar} bar`); return []; }
+            return [{...p, changes: rest, high: rest.some(c => c.high), alert: composeStatusAlert(rest)}];
+          });
+          pending.push({id: `${STATUS_CHANGE_KIND}:${barTag(barCloseMs)}`, kind: STATUS_CHANGE_KIND, barCloseUtc: bar, high: packed.some(c => c.high),
+            createdAtUtc: new Date(nowMs).toISOString(), changes: packed, alert: composeStatusAlert(packed)});
+        }
       }
-      state = {...d.next, pending: pending.slice(-MAX_PENDING)};
-      writeState(statePath, state);
-      return state.pending;
-    }
-    if (state && pending.length !== (state.pending ?? []).length) writeState(statePath, {...state, pending});
-    return pending;
+      // Cap: oldest normal-priority items go first (logged); high-priority items are never dropped for room.
+      while (pending.length > MAX_PENDING) {
+        const i = pending.findIndex(p => !p.high);
+        if (i < 0) { say(`[engine22 status alerts] queue holds ${pending.length} high-priority items (over ${MAX_PENDING}); keeping all`); break; }
+        say(`[engine22 status alerts] dropped ${pending[i].id} (queue full)`);
+        pending.splice(i, 1);
+      }
+      state = {...d.next, pending};
+      writeState(statePath, state, say);
+    } else if (state && pending.length !== before.length) writeState(statePath, {...state, pending}, say);
+    return [...pending].sort((a, b) => Number(b.high) - Number(a.high) || String(a.barCloseUtc).localeCompare(String(b.barCloseUtc)));
   } catch (err) {
-    console.warn(`[engine22 status alerts] skipped: ${err?.message || err}`);
+    say(`[engine22 status alerts] skipped: ${err?.message || err}`);
     return [];
   }
 }

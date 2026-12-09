@@ -227,7 +227,14 @@ export async function dispatchTransitionAlertsV1({
       .filter(e => e && typeof e.id === "string").map(e => ({...e, ruleId: `inner-retrace:${e.id}`, transitionState: "PROPOSED_PENDING_OWNER"}));
     // Status changes (P5 / P6 / P14) of every published degree, one alert per degree per settled closed 10m bar, at most one per
     // PUSHOVER_MIN_INTERVAL_SEC (default 60 s; a skipped one stays queued and is retried on a later snapshot).
-    const statusEvents = fibLevels ? statusChangeEventsV1({fibLevels, evaluationTimeMs, nowMs,
+    // Done = sent, or every send attempt used (the queue drops it with a log line).
+    const isDone = id => {
+      const rec = (persist ? readSent(statePath)[id] : undefined) ?? memorySent.get(id);
+      const cl = persist ? claimsState(statePath, id) : null;
+      if (rec?.status === "SENT" || cl?.status === "SENT") return "SENT";
+      return Math.max(rec?.attempts ?? 0, cl?.attempts ?? 0) >= MAX_SEND_ATTEMPTS ? "GAVE_UP" : null;
+    };
+    const statusEvents = fibLevels ? statusChangeEventsV1({fibLevels, countGate, evaluationTimeMs, nowMs, isDone, log,
       statePath: persist ? statePath.replace(/\.json$/, "") + "-status.json" : null}).map(e => ({...e, ruleId: e.id, transitionState: "PROPOSED_PENDING_OWNER"})) : [];
     const minGapMs = Math.max(0, Number.isFinite(Number(env?.PUSHOVER_MIN_INTERVAL_SEC)) && String(env?.PUSHOVER_MIN_INTERVAL_SEC ?? "").trim() !== "" ? Number(env.PUSHOVER_MIN_INTERVAL_SEC) : 60) * 1000;
     // Rule C1 count gate (owner 12/07): one alert per status episode into KILLED or UNKNOWN (id = episode), never for OK.
