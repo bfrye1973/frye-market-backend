@@ -14,6 +14,8 @@
 // Live management also kept in every variant: halfway-to-P1 breakeven (owner Dec 5, PR #626),
 // unless the live off switch ENGINE9_HALFWAY_BREAKEVEN_DISABLED=1 is set.
 
+import { zoneBufferPoints, ZONE_BUFFER_PCT_OF_WIDTH, ZONE_BUFFER_MIN_POINTS } from "../engine3/v7/zoneBuffer.js";
+
 export const WHAT_IF_SCHEMA = "engine28WhatIf.v1";
 export const WHAT_IF_LABEL = "SHADOW — not traded";
 export const STRATEGY1_ID = "intraday_scalp@10m";
@@ -40,6 +42,8 @@ export const VARIANTS = Object.freeze([
   { id: "SIZE300_ONLY", reportAs: "V1b", label: "$300 sizing (max 3), 1 MES if the stop is over 60 pts, no adds", sizing: "risk", zero: "one", stop: "live" },
   { id: "EDGE20_HALFSTOP", label: "3 MES; entry within 20% of zone width of the near edge -> stop halfway midline to far edge", sizing: "fixed", stop: "edge20" },
   { id: "ZW15_STOP", label: "3 MES; stop 15% of zone width (min 2 pts) beyond the far edge", sizing: "fixed", stop: "zw15" },
+  // Owner Dec 8 2026 17:18 AZ (via the Engine 3 Lead; #697 definition). Not the same rule as EDGE20_HALFSTOP.
+  { id: "BUFFER_HALFSTOP", label: "3 MES; entry in the approach buffer (outside the zone, approach side, within 20% of its width, min 2 pts) -> stop halfway between the far edge and the midline; other entries keep the live stop", sizing: "fixed", stop: "bufferHalf" },
 ]);
 
 const r2 = (x) => Number(Number(x).toFixed(2));
@@ -104,7 +108,7 @@ function zoneFrom(obj) {
  * Entry and target zone of a trade. Order:
  *   1. zones carried on the journal openingPlan (entryZone / targetZone), if present;
  *   2. the owner zones file: the zone whose live 0.25% stop equals the trade's official stop and
- *      that sits next to the entry (inside, or within 15% of its width on the approach side);
+ *      that sits next to the entry (inside, or within the shared 20% buffer (min 2 pts) + 1 pt);
  *      target zone = the zone whose midline rounds to P2, else the next zone beyond.
  * Returns { entryZone, targetZone, source } or { entryZone: null, reason }.
  */
@@ -115,8 +119,10 @@ export function resolveZones({ direction, entryPrice, officialStop, p2, openingP
   }
   const zones = Array.isArray(ownerZones) ? ownerZones : [];
   if (!zones.length) return { entryZone: null, targetZone: null, source: null, reason: "NO_OWNER_ZONES" };
+  // Near = inside, or within the shared §8 buffer (20%, min 2 pts since Dec 8; was 15%) + 1 pt, so a buffer
+  // entry still finds its zone (BUFFER_HALFSTOP needs it).
   const near = (z) => {
-    const band = 0.15 * (z.hi - z.lo);
+    const band = zoneBufferPoints(z.hi - z.lo, ZONE_BUFFER_PCT_OF_WIDTH, ZONE_BUFFER_MIN_POINTS) ?? 0;
     return entryPrice >= z.lo - band - 1 && entryPrice <= z.hi + band + 1;
   };
   const entryZone = zones.find((z) => officialStop !== null && Math.abs(liveZoneStop(direction, z) - officialStop) <= 0.5 && near(z)) || null;
@@ -139,6 +145,35 @@ export function edge20Stop({ direction, entryPrice, liveStop, zone }) {
     if (valid) return { stop, rule: "EDGE_ENTRY_HALF_STOP" };
   }
   return { stop: liveStop, rule: "LIVE_STOP" };
+}
+
+/**
+ * Where an entry sits against its zone (owner §8 buffer, the one shared value in engine3/v7/zoneBuffer.js):
+ *   INSIDE  between the lines (inclusive)
+ *   BUFFER  outside, on the approach side (LONG above the top, SHORT below the bottom), within the buffer
+ *   OUTSIDE anything else (beyond the buffer, or on the far side)
+ */
+export function bufferEntryLocation({ direction, entryPrice, zone }) {
+  const buffer = zoneBufferPoints(zone.hi - zone.lo, ZONE_BUFFER_PCT_OF_WIDTH, ZONE_BUFFER_MIN_POINTS);
+  if (entryPrice >= zone.lo && entryPrice <= zone.hi) return { where: "INSIDE", distance: 0, buffer };
+  const distance = r2(direction === "SHORT" ? zone.lo - entryPrice : entryPrice - zone.hi);
+  return { where: distance > 0 && buffer !== null && distance <= buffer + 1e-9 ? "BUFFER" : "OUTSIDE", distance, buffer };
+}
+
+/**
+ * BUFFER_HALFSTOP stop (owner Dec 8; #697 S1): only for an entry in the approach buffer, stop = halfway between the
+ * far edge and the midline (LONG: zone bottom..midline, SHORT: zone top..midline), rounded outward. Every other
+ * entry keeps the live stop. Returns { stop, rule, where }.
+ */
+export function bufferHalfStop({ direction, entryPrice, liveStop, zone }) {
+  const loc = bufferEntryLocation({ direction, entryPrice, zone });
+  if (loc.where === "BUFFER") {
+    const farEdge = direction === "SHORT" ? zone.hi : zone.lo;
+    const stop = roundOutward(direction, (farEdge + zone.mid) / 2);
+    const valid = direction === "SHORT" ? stop > entryPrice : stop < entryPrice;
+    if (valid) return { stop, rule: "BUFFER_ENTRY_HALF_STOP", where: loc.where };
+  }
+  return { stop: liveStop, rule: "LIVE_STOP", where: loc.where };
 }
 
 /** ZW15_STOP stop: 15% of zone width (min 2 pts) beyond the far edge, rounded outward. */
@@ -332,6 +367,7 @@ function variantStop(variant, plan, zones) {
   if (!zones.entryZone) return { unavailable: zones.reason || "ENTRY_ZONE_UNKNOWN" };
   if (variant.stop === "edge20") return edge20Stop({ direction: plan.direction, entryPrice: plan.entryPrice, liveStop: plan.officialStop, zone: zones.entryZone });
   if (variant.stop === "zw15") return { stop: zw15Stop({ direction: plan.direction, zone: zones.entryZone }), rule: "ZW15" };
+  if (variant.stop === "bufferHalf") return bufferHalfStop({ direction: plan.direction, entryPrice: plan.entryPrice, liveStop: plan.officialStop, zone: zones.entryZone });
   return { unavailable: "UNKNOWN_STOP_RULE" };
 }
 
@@ -441,7 +477,7 @@ export function buildWhatIfRecord({ trade, bars, ownerZones, frozenZones = null,
       variants[v.id] = { ...head, status: "UNAVAILABLE_CONTRACT_ROLL", reason: `entry contract ${pick.contract} has no bars after the roll; other contract continues`, stopPrice: st.stop, stopPoints, startContracts: n, markedAtLastEntryContractBar: { totalPoints: sim.totalPoints, dollars: sim.dollars, time: sim.lastBarTime } };
       continue;
     }
-    variants[v.id] = { ...head, stopRule: st.rule, ...sim };
+    variants[v.id] = { ...head, stopRule: st.rule, ...(st.where ? { entryWhere: st.where } : {}), ...sim };
   }
   const settled = Object.values(variants).every((x) => !["OPEN", "UNKNOWN", "UNAVAILABLE_CONTRACT_ROLL"].includes(x.status));
   return { ...base, status: "OK", final: base.live.status === "CLOSED" && settled, variants };
@@ -455,7 +491,7 @@ export function summarize(records) {
   const out = {};
   for (const v of VARIANTS) {
     const taken = [];
-    let skipped = 0, scaledIn = 0, reducedSize = 0, stillOpen = 0, unknown = 0, openMark = 0;
+    let skipped = 0, scaledIn = 0, reducedSize = 0, stillOpen = 0, unknown = 0, openMark = 0, bufferEntries = 0;
     for (const r of rows) {
       if (v.id === "LIVE") {
         if (r.live.dollars !== null) taken.push(r.live.dollars); else unknown += 1;
@@ -466,6 +502,7 @@ export function summarize(records) {
       if (x.status === "SKIPPED") { skipped += 1; continue; }
       if (x.status === "UNAVAILABLE_CONTRACT_ROLL") { unknown += 1; continue; }
       if (x.status === "OPEN") { stillOpen += 1; openMark += x.dollars || 0; continue; } // reported apart, not in net $ / win rate
+      if (x.stopRule === "BUFFER_ENTRY_HALF_STOP") bufferEntries += 1;
       if (x.scaledIn > 0) scaledIn += 1;
       if (x.startContracts < MAX_CONTRACTS) reducedSize += 1;
       taken.push(x.dollars);
@@ -486,6 +523,7 @@ export function summarize(records) {
       reducedSize,
       open: { count: stillOpen, markDollarsAtLastClose: r2(openMark), note: "still open after the live trade closed; not in net $ or win rate" },
       unknownOrUnavailable: unknown,
+      ...(v.stop === "bufferHalf" ? { bufferEntries, bufferEntriesNote: "closed trades that entered in the approach buffer (the only ones whose stop differs from LIVE); owner re-test at 20-30" } : {}),
     };
   }
   return out;

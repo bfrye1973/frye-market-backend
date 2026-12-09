@@ -55,7 +55,23 @@ export function runWhatIf({ trades, bars, ownerZonesText, prevLog = null, nowMs 
     if (!(ms >= fromMs)) continue;
     counts.strategy1Trades += 1;
     const prev = prevTrades[t.tradeId] || null;
-    if (prev?.final && prev.codeVersion === CODE_VERSION) { out[t.tradeId] = prev; counts.keptFinal += 1; continue; }
+    if (prev?.final && prev.codeVersion === CODE_VERSION) {
+      // A variant added after this record became final (BUFFER_HALFSTOP, owner Dec 8): compute only the missing
+      // variant(s) and add them; the recorded variants are never rewritten. No bar coverage -> kept as it was.
+      const missing = prev.status === "OK" && prev.variants ? VARIANTS.filter((v) => v.id !== "LIVE" && !prev.variants[v.id]).map((v) => v.id) : [];
+      if (missing.length) {
+        const rec = buildWhatIfRecord({ trade: t, bars, ownerZones, frozenZones: prev?.zones?.entryZone ? prev.zones : null, halfwayBreakeven, nowIso });
+        const add = rec.status === "OK" && rec.bars?.coverage === "OK" ? Object.fromEntries(missing.filter((id) => rec.variants?.[id]).map((id) => [id, rec.variants[id]])) : {};
+        if (Object.keys(add).length) {
+          const settled = Object.values(add).every((x) => !["OPEN", "UNKNOWN", "UNAVAILABLE_CONTRACT_ROLL"].includes(x.status));
+          out[t.tradeId] = { ...prev, final: prev.final && settled, variants: { ...prev.variants, ...add },
+            variantsAddedAt: { ...(prev.variantsAddedAt || {}), ...Object.fromEntries(Object.keys(add).map((id) => [id, nowIso])) } };
+          counts.variantsAdded = (counts.variantsAdded || 0) + 1;
+          continue;
+        }
+      }
+      out[t.tradeId] = prev; counts.keptFinal += 1; continue;
+    }
     const rec = buildWhatIfRecord({ trade: t, bars, ownerZones, frozenZones: prev?.zones?.entryZone ? prev.zones : null, halfwayBreakeven, nowIso });
     rec.codeVersion = CODE_VERSION;
     // Bars no longer cover an older trade (route keeps ~3 days): keep the last good record.

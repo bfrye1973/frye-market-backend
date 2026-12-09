@@ -829,3 +829,10 @@ Newest at the bottom. One short entry per work session.
 - Count gate: Subminute added (kill 7190.00 only, from 22:03Z; owner 16:43 AZ "use 7190 current line"); a missing Subminute card while expected = UNKNOWN. A 10m close below (C) 7212.75 = count void (C extending), not a kill. Minute lines unchanged (kill 6982.50, must hold 7190.00).
 - Engines 3/4: the shared reader follows the Submicro card's `readerRedirect` to the Subminute (2) card (LONG expectation at the (2) levels, invalidation 7190.00; cancelled on a 10m close < 7212.75 = count void). Permission input change: needs the Engine 3 Lead's OK.
 - Waits on: Sentinel review, Engine 3 Lead OK (reader), owner merge; Master Sheet rows (Navigator); P14 docs PR.
+
+## 2026-12-08 — Engine 28 developer: What-If variant BUFFER_HALFSTOP, PR B (owner Dec 8 17:18 AZ, via the Engine 3 Lead)
+- Branch `engine28-what-if-buffer-halfstop-20261208` (PR, not merged). SHADOW — not traded. Own name; `EDGE20_HALFSTOP` unchanged.
+- Rule (#697 S1): entry in the approach buffer (outside the drawn zone, approach side, within 20% of the width, min 2 pts, shared `zoneBuffer.js` value) -> stop halfway between the far edge and the midline (LONG: zone bottom..midline; SHORT: zone top..midline), rounded outward; every other entry keeps the live stop. Totals show `bufferEntries`.
+- Final records written before today get only the new variant added (recorded variants never rewritten). Zone match uses the 20% buffer (was 15%).
+- **Next: re-test at 20-30 buffer entries and send the owner the result** (Backtester #697 had 0 real buffer entries). Waits on: Sentinel, owner merge.
+
