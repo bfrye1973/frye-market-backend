@@ -881,3 +881,7 @@ Newest at the bottom. One short entry per work session.
 - Tests: new `engine28GearCoach.test.js` (12) + `esMarketMeterCore.test.js` (4); related suites (learning, What-If, Trader View, Engine 18 confluence) 115/115 on main, all pass on the branch (learning count 26 -> 27).
 - Waits on: Sentinel on the exact SHA, owner merge, owner sets the flag (best before the ES roll). Owner questions in the PR.
 
+## 2026-12-09 — Engine 1 Learner (scheduled daily run)
+- Daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 10.1 pts over 4 visits today (running 11.6 over 12). 7186–7226 held in its upper half overnight again (+12.1), then the FOMC spike poked 22.75 under it and reclaimed (−9.9). 7268–7308 fought in its lower half from below (−11.5 / −6.8). Paper LONG 7227 → 7288 target (+$752.5) helped by the zones; paper SHORT 7271.5 still open at the run.
+- Auto lesson A2 added (7268–7308 lower-half fights from below, 5 visits) — pending owner review. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch.
+
