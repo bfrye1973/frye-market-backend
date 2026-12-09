@@ -355,3 +355,21 @@ test("twoSidedMode ALTERNATING: 2 adjacent same-side bars after the other side's
   const v2 = updateVerdict({ prior: null, visit: { ...visit, startedAtMs: alt2[20].startMs - 1 }, bars5m: alt2, zone, todTable: null, config: { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR", twoSidedMode: "ALTERNATING" } }).view;
   assert.equal(v2.state, "TWO_SIDED");
 });
+
+test("confirmHold TWO_TO_END: one opposite bar = being tested, two = the other side takes over; 60-min refreshable limit", () => {
+  const MIN = 60000, t0 = Date.parse("2026-12-07T19:50:00Z");
+  const zone = { low: 7186, high: 7226, midline: 7206, band: 6 };
+  const mk = (k, o, h, l, c, v) => ({ startMs: t0 + k * 5 * MIN, closeTimeMs: t0 + (k + 1) * 5 * MIN, open: o, high: h, low: l, close: c, volume: v });
+  const base = []; for (let k = 0; k < 20; k++) base.push(mk(k, 7215, 7217, 7213, 7215 + (k % 2 ? 0.5 : -0.5), 1000));
+  const B = (k) => mk(k, 7214, 7220, 7213.5, 7219.5, 3000), S = (k) => mk(k, 7219, 7219.5, 7213, 7213.5, 3000), Q = (k) => mk(k, 7216, 7216.5, 7215.5, 7216, 1000);
+  const cfg = { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR", twoSidedMode: "ALTERNATING", confirmHold: "TWO_TO_END" };
+  const run = (tail, c = cfg) => updateVerdict({ prior: null, visit: { active: true, visitId: "V", startedAtMs: tail[0].startMs - 1 }, bars5m: [...base, ...tail], zone, todTable: null, config: c }).view;
+  const tested = run([B(20), B(21), S(22)]);
+  assert.equal(tested.state, "BUYERS_CONFIRMED"); assert.equal(tested.beingTestedBy, "SELLERS");
+  assert.equal(run([B(20), B(21), S(22)], { ...cfg, confirmHold: "ONE_BAR_CANCELS" }).state, "SELLERS_DEVELOPING");
+  assert.equal(run([B(20), B(21), S(22), mk(23, 7213.5, 7214, 7208, 7208.5, 3000)]).state, "SELLERS_CONFIRMED");
+  assert.equal(run([B(20), B(21), S(22), Q(23)]).beingTestedBy, null);
+  // 60 minutes with no new buyers bar (12 bars of normal-but-sideless volume) = expired
+  const flat = []; for (let k = 22; k < 34; k++) flat.push(mk(k, 7216, 7216.5, 7215.5, 7216, 1000));
+  assert.equal(run([B(20), B(21), ...flat]).state, "WATCHING");
+});
