@@ -2,6 +2,18 @@
 
 Newest first. One short note per trading day: zones visited, midline error, edge pokes, trades helped/hurt by a zone, Analyst calls right/wrong, misses seen. Repeated misses (3+) become auto lessons in `LESSONS.md` (rule 14).
 
+## 2026-12-09 (Wed, FOMC day) — Learner run 3
+- Session 7163.25–7295.25 (open 7253.5, close ~7274.75; one bad tick to 7136.5 at 21:40Z dropped). Zones visited: 7186–7226 (overnight + FOMC), 7268–7308 (RTH open + late). Measures: whole-zone fight (rule 2), closed 10m closes + 5m turns relVol ≥ 1 (baseline = same time of day, prior sessions on hand), graded after the close.
+- 7186–7226 (mid 7206): overnight 02:30–12:40Z (61 bars) held in the upper half again — lows 7212–7215, fight 7218.1, err +12.1 (vs lesson 7's 7209.375: +8.7). FOMC 19:00–21:00Z: came down through the midline, poked the bottom edge by 22.75 (low 7163.25, one 10m close 7180.5 below the edge), then ripped back to 7264 — fight 7196.1, err −9.9. First fight below this midline; news-driven whipsaw both sides.
+- 7268–7308 (mid 7288): RTH open from below — rally to 7295.25 (mid +7, stalled 4.75 under 7300), closes 7288.5/7292.25 on the midline, then 90 min of chop along the bottom edge 7262–7278 and out. Whole-zone fight 7276.5, err −11.5 (band closes ≈ +2 to +4). Late 20:50–22:00Z from below: high 7284, fight 7281.2, err −6.8.
+- Midline error today: avg 10.1 pts over 4 scored visits (target ≤ 3). Running average: 11.6 over 12 visits (Dec 8: 16.7, Dec 7: 5.3).
+- Edge pokes: 22.75 past 7186 on the FOMC spike (above normal, reclaimed within 30 min). None at 7268–7308.
+- Trades at zones (PAPER, 3 MES): LONG planned 7206 (midline 7186–7226) never reached (low 7212), filled 7227 at market; T1 7255.5, T2 = 7288 midline of 7268–7308 reached at 14:50Z → +150.5 pts / +$752.5. Zones helped (7288 target sat right where price turned). SHORT planned 7288, filled 7271.5 at 21:56Z (midline missed by ~4, high 7284) — still OPEN at this run (stop 7326.5, T1 7238.5, T2 7206); grade tomorrow. Zones file is frozen while it is open (rule 13).
+- Analyst calls: none logged Dec 8–9; zones file unchanged since Dec 6. Lesson 7 vs file mismatch (7188.75–7230.00 vs 7186–7226) still open.
+- A1 update: +1 quiet-session visit in the upper half (4 of 4 non-news visits); the FOMC visit fought below — owner may want A1 limited to normal sessions.
+- New auto lesson A2: 7268–7308 fights in its lower half when price comes up from below (5 visits, Dec 8–9, −6.8 to −18.3); from above (Dec 7) it fought on the midline.
+- Watch: 7295.25 stalled under 7300 (cf. lesson 3, 7396–7398 under 7400). For Coach (not Engine 1): both paper fills were market orders far from the planned limit (+21 / −16.5).
+
 ## 2026-12-08 (Tue) — Learner run 2
 - Session 7212.25–7277.5 (open 7235.75, close 7251.25). Price sat in the gap between zones (7226–7268) for 115 of 138 closed 10m bars, chopping ~7240–7265. Zones visited: 7186–7226 (2 visits), 7268–7308 (3 scored visits + 2 buffer-only). Measures: whole-zone fight (rule 2), closed 10m closes + 5m turns relVol ≥ 1 (baseline = same time of day, prior sessions on hand), graded after the close.
 - 7186–7226 (mid 7206): overnight 23:10–02:30Z fight 7221.1 (err +15.1, low 7212.25); RTH 15:40–17:00Z fight 7222.0 (err +16.0, low 7212.75). Both HELD in the upper half; the midline was never touched. Against lesson 7's owner final (mid 7209.375) the errors are +11.7 / +12.7.
