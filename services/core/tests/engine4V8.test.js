@@ -19,7 +19,8 @@ function base(n = 20, start = T0 - 20 * FIVE) {
   return out;
 }
 const add = (bars, o, h, l, c, v) => { const s = bars.at(-1).startMs + FIVE; bars.push({ startMs: s, closeTimeMs: s + FIVE, open: o, high: h, low: l, close: c, volume: v }); return bars; };
-const cfg = { ...ENGINE4_V8_CONFIG, volumeRule: "MEDIAN20_ONLY" };
+// Legacy fixtures exercise the original window rule; the live ALTERNATING / TWO_TO_END rules have their own tests.
+const cfg = { ...ENGINE4_V8_CONFIG, volumeRule: "MEDIAN20_ONLY", twoSidedMode: "WINDOW", confirmHold: "ONE_BAR_CANCELS" };
 const visitFor = (bars, id = "7420|7445|v1") => ({ active: true, visitId: id, startedAtMs: bars[20].startMs });
 
 test("a green bar that closes low with a big upper wick reads SELLERS (colour never used)", () => {
@@ -69,6 +70,9 @@ test("a missing 5m bar is never paired over (data gap)", () => {
   const { view } = updateVerdict({ visit: visitFor(bars), bars5m: bars, config: cfg });
   assert.equal(view.state, "SELLERS_DEVELOPING"); // the later bar starts a new count
   assert.ok(view.history.some((h) => h.event === "DEVELOPING_ENDED_DATA_GAP"));
+  // live rule (ALTERNATING + TWO_TO_END) never pairs over a gap either
+  const live = updateVerdict({ visit: visitFor(bars), bars5m: bars, config: { ...ENGINE4_V8_CONFIG, volumeRule: "MEDIAN20_ONLY" } }).view;
+  assert.equal(live.state, "SELLERS_DEVELOPING");
 });
 
 test("a new visit starts fresh (state keyed by visitId, never by Engine 3 direction)", () => {
@@ -346,12 +350,30 @@ test("twoSidedMode ALTERNATING: 2 adjacent same-side bars after the other side's
   bars.push(mk(21, 7210.75, 7218.5, 7209.75, 7216.5, 3000)); // buyers, heavy
   bars.push(mk(22, 7216.75, 7222, 7215, 7220.75, 3000));    // buyers, heavy
   const visit = { active: true, visitId: "V", startedAtMs: bars[20].startMs - 1 };
-  const run = (mode) => updateVerdict({ prior: null, visit, bars5m: bars, zone, todTable: null, config: { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR", twoSidedMode: mode } }).view;
+  const run = (mode) => updateVerdict({ prior: null, visit, bars5m: bars, zone, todTable: null, config: { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR", twoSidedMode: mode, confirmHold: "ONE_BAR_CANCELS" } }).view;
   assert.equal(run("WINDOW").state, "TWO_SIDED");
   const alt = run("ALTERNATING");
   assert.equal(alt.state, "BUYERS_CONFIRMED");
   // alternating sides B,S,B = TWO_SIDED, and the newest bar is still bar 1 of its side
   const alt2 = [...bars.slice(0, 20), mk(20, 7215, 7218, 7214.5, 7217.75, 3000), mk(21, 7217.5, 7218, 7212, 7212.5, 3000), mk(22, 7212.5, 7219, 7212, 7218.5, 3000)];
-  const v2 = updateVerdict({ prior: null, visit: { ...visit, startedAtMs: alt2[20].startMs - 1 }, bars5m: alt2, zone, todTable: null, config: { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR", twoSidedMode: "ALTERNATING" } }).view;
+  const v2 = updateVerdict({ prior: null, visit: { ...visit, startedAtMs: alt2[20].startMs - 1 }, bars5m: alt2, zone, todTable: null, config: { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR", twoSidedMode: "ALTERNATING", confirmHold: "ONE_BAR_CANCELS" } }).view;
   assert.equal(v2.state, "TWO_SIDED");
+});
+
+test("confirmHold TWO_TO_END: one opposite bar = being tested, two = the other side takes over; 60-min refreshable limit", () => {
+  const MIN = 60000, t0 = Date.parse("2026-12-07T19:50:00Z");
+  const zone = { low: 7186, high: 7226, midline: 7206, band: 6 };
+  const mk = (k, o, h, l, c, v) => ({ startMs: t0 + k * 5 * MIN, closeTimeMs: t0 + (k + 1) * 5 * MIN, open: o, high: h, low: l, close: c, volume: v });
+  const base = []; for (let k = 0; k < 20; k++) base.push(mk(k, 7215, 7217, 7213, 7215 + (k % 2 ? 0.5 : -0.5), 1000));
+  const B = (k) => mk(k, 7214, 7220, 7213.5, 7219.5, 3000), S = (k) => mk(k, 7219, 7219.5, 7213, 7213.5, 3000), Q = (k) => mk(k, 7216, 7216.5, 7215.5, 7216, 1000);
+  const cfg = { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR", twoSidedMode: "ALTERNATING", confirmHold: "TWO_TO_END" };
+  const run = (tail, c = cfg) => updateVerdict({ prior: null, visit: { active: true, visitId: "V", startedAtMs: tail[0].startMs - 1 }, bars5m: [...base, ...tail], zone, todTable: null, config: c }).view;
+  const tested = run([B(20), B(21), S(22)]);
+  assert.equal(tested.state, "BUYERS_CONFIRMED"); assert.equal(tested.beingTestedBy, "SELLERS");
+  assert.equal(run([B(20), B(21), S(22)], { ...cfg, confirmHold: "ONE_BAR_CANCELS" }).state, "SELLERS_DEVELOPING");
+  assert.equal(run([B(20), B(21), S(22), mk(23, 7213.5, 7214, 7208, 7208.5, 3000)]).state, "SELLERS_CONFIRMED");
+  assert.equal(run([B(20), B(21), S(22), Q(23)]).beingTestedBy, null);
+  // 60 minutes with no new buyers bar (12 bars of normal-but-sideless volume) = expired
+  const flat = []; for (let k = 22; k < 34; k++) flat.push(mk(k, 7216, 7216.5, 7215.5, 7216, 1000));
+  assert.equal(run([B(20), B(21), ...flat]).state, "WATCHING");
 });

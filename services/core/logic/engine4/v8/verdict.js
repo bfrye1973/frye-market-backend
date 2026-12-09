@@ -142,15 +142,31 @@ function stepAlternating(s, r, qual, config, log) {
   const alternating = rq.length >= 3 && rq.every(Boolean) && rq.at(-1) !== rq.at(-2) && rq.at(-2) !== rq.at(-3);
   const dev = (state) => { Object.assign(s, { state, side: qual, bar1: brief(r), bar2: null, paused: 0, confirmedAtBarCloseMs: null }); log(state); };
   if (s.state === "CONFIRMED") {
-    if (qual && qual !== s.side) { log("CONFIRMED_ENDED_OPPOSITE"); dev(alternating ? "TWO_SIDED" : "DEVELOPING"); return; }
+    if (config.confirmHold === "TWO_TO_END") {
+      // Two bars to start, two bars to end (owner Dec 8; same principle as Engine 3's stable GO).
+      // One opposite qualifying bar = "being tested" (display only); a 2nd adjacent one = the other side confirms.
+      if (qual && qual !== s.side) {
+        if (s.tested && s.tested.side === qual && r.startMs === s.tested.bar.startMs + FIVE) {
+          const bar1 = s.tested.bar;
+          Object.assign(s, { state: "CONFIRMED", side: qual, bar1, bar2: brief(r), fade: 0, tested: null, lastSideBarMs: r.closeTimeMs, confirmedAtBarCloseMs: r.closeTimeMs });
+          log("CONFIRMED_OPPOSITE_TOOK_OVER");
+        } else { s.tested = { side: qual, bar: brief(r) }; log("BEING_TESTED"); }
+        return;
+      }
+      if (qual === s.side) { s.lastSideBarMs = r.closeTimeMs; s.tested = null; }
+      else if (s.tested && r.startMs !== s.tested.bar.startMs) s.tested = null; // the test was not followed up
+      if (Number.isFinite(config.confirmHoldMaxMs) && r.closeTimeMs - (s.lastSideBarMs ?? s.confirmedAtBarCloseMs) >= config.confirmHoldMaxMs) {
+        Object.assign(s, { state: "WATCHING", side: null, tested: null }); log("CONFIRMED_EXPIRED"); return;
+      }
+    } else if (qual && qual !== s.side) { log("CONFIRMED_ENDED_OPPOSITE"); dev(alternating ? "TWO_SIDED" : "DEVELOPING"); return; }
     const quiet = config.volumeRule === "TOD_PRIMARY" ? (r.relVol ?? Infinity) < config.fadeRelVol
       : (r.relVol20 ?? Infinity) < config.fadeRelVol && (r.relVolTod ?? Infinity) < config.fadeRelVol;
     s.fade = quiet ? s.fade + 1 : 0;
-    if (s.fade >= config.fadeBars) { Object.assign(s, { state: "FADED", side: null }); log("FADED"); }
+    if (s.fade >= config.fadeBars) { Object.assign(s, { state: "FADED", side: null, tested: null }); log("FADED"); }
     return;
   }
   if ((s.state === "DEVELOPING" || s.state === "TWO_SIDED") && s.side && qual === s.side && adjacent(s.bar1)) {
-    Object.assign(s, { state: "CONFIRMED", bar2: brief(r), fade: 0, confirmedAtBarCloseMs: r.closeTimeMs }); log("CONFIRMED");
+    Object.assign(s, { state: "CONFIRMED", bar2: brief(r), fade: 0, tested: null, lastSideBarMs: r.closeTimeMs, confirmedAtBarCloseMs: r.closeTimeMs }); log("CONFIRMED");
     return;
   }
   if (qual) { dev(alternating ? "TWO_SIDED" : "DEVELOPING"); return; }
@@ -160,7 +176,7 @@ function stepAlternating(s, r, qual, config, log) {
 function viewOf(s, reads, config, named = {}, wave = null) {
   const state = s.state === "DEVELOPING" || s.state === "CONFIRMED" ? `${s.side}_${s.state}` : s.state;
   const fmt = (b) => (b ? `${new Date(b.startMs - 7 * 3600e3).toISOString().slice(11, 16)} AZ ${b.side} ${b.relVol ?? b.relVol20 ?? "-"}× normal for this time${b.volBasis ? ` (${String(b.volBasis).toLowerCase().replace(/_/g, " ")})` : ""} [${b.how}]` : "");
-  const reason = s.state === "CONFIRMED" ? `${state}: ${fmt(s.bar1)} + ${fmt(s.bar2)}`
+  const reason = s.state === "CONFIRMED" ? `${state}: ${fmt(s.bar1)} + ${fmt(s.bar2)}${s.tested ? `; being tested by ${String(s.tested.side).toLowerCase()} (${fmt(s.tested.bar)})` : ""}`
     : s.state === "DEVELOPING" ? `${state}: bar 1 ${fmt(s.bar1)}; waiting for the next completed 5m bar`
     : s.state === "TWO_SIDED" ? "TWO_SIDED: qualifying volume on both sides; no side"
     : s.state === "FADED" ? "FADED: volume went quiet after confirmation"
@@ -187,6 +203,7 @@ function viewOf(s, reads, config, named = {}, wave = null) {
     developingSide: s.state === "DEVELOPING" ? s.side : null,
     heldCount: s.state === "CONFIRMED" ? 2 : s.state === "DEVELOPING" ? 1 : 0,
     confirmedAtBarCloseMs: s.state === "CONFIRMED" ? s.confirmedAtBarCloseMs : null,
+    beingTestedBy: s.state === "CONFIRMED" && s.tested ? s.tested.side : null,
     bar1: s.bar1, bar2: s.state === "CONFIRMED" ? s.bar2 : null,
     newBarsRead: reads.length, lastReads: reads.slice(-3), history: s.history.slice(-8), reason: fullReason,
   };
