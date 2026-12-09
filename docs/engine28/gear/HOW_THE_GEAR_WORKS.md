@@ -59,3 +59,8 @@ Each light also shows a state: **bull** at 70+, **bear** under 45 (or under 50 w
 
 ## 5. Rules
 Gear Coach records and proposes only. Changing the meter formula, the weights or the gear bands is the owner's decision.
+
+## 6. Intraday gear (OWNER-LOCKED, Dec 9 2026)
+- The master gear stays exactly as it is: it is the owner's trusted overall market read.
+- A separate **intraday gear**, built from the 10m and 30m lights (optionally a little 1H), is the timing gauge.
+- Gear Coach finds the best blend by testing; display only until the owner approves.

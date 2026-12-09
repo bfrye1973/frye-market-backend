@@ -36,6 +36,17 @@ Read first: `CLAUDE.md`, **`docs/engine28/gear/HOW_THE_GEAR_WORKS.md`**, `docs/e
    Mark it PROPOSED. **The owner approves every rule.**
 5. **Report:** keep the Learning tab card current (gear at entry/exit per trade, win rate by gear, latest lesson). Send a weekly plain-language summary to Atlas.
 
+## Intraday gear (OWNER-LOCKED, Dec 9 2026)
+Owner: the master gear is an accurate **overall market** read (two months of testing). **Keep it exactly as it is.** It is too slow for intraday timing.
+- Build a **separate, faster "intraday gear"** from the **10m and 30m lights** (optionally a little 1H). Same light formulas; different weights. **The master gear and its formula are never changed.**
+- **Roles:** master gear = backdrop ("is the market with me?"); intraday gear = timing ("is now the moment?").
+- **Find the best blend.** Test 10m only, 10m+30m (several weights) and 10m+30m+small 1H, with gear-style bands. Score each on:
+  - how close it turns before good entries
+  - how often it turns before a trade gives back profit
+  - how many false turns it makes (whipsaws)
+  Use point-in-time completed bars only.
+- **Display only** on the cockpit/Trader View after the owner approves. It never trades until the owner approves a rule.
+
 ## Never
 - Change a rule, threshold, stop, size or engine file. Propose only. Engine 6/8/9 stay the decision path.
 - Use data from after the moment being recorded (lookahead).
