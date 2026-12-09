@@ -40,8 +40,8 @@ export function lockedStopLabels(effectiveStop, entryPrice, lockArmed) {
 }
 
 
-// Owner rule (Dec 5, 2026): before P1, once price has gone at least HALFWAY from the
-// entry to P1 (Target 1), the stop on ALL open contracts moves to breakeven. Same timing
+// Owner rule (Dec 5, 2026; level changed Dec 9): before P1, once price has gone at least HALFWAY
+// from the entry to P1 (Target 1), the stop on ALL open contracts moves to the entry zone midline. Same timing
 // as the profit lock: a closed 1m bar's extreme moves the stop from the NEXT bar on.
 // Never loosens a stop. Case: Dec 4 02:02 LONG 7344.75, P1 ~7411, high 7395.75, then
 // stopped at 7306.75 on Dec 5 (-38 x 3) instead of breakeven.
@@ -64,13 +64,21 @@ export function halfwayBreakevenReached({ direction, entryPrice, target1Price, b
   return (Number(bestFavorablePoints) || 0) >= distance * HALFWAY_BREAKEVEN_FRACTION;
 }
 
-// The stop before P1: breakeven once halfway was reached, else the official stop.
-// Breakeven is only used when it is tighter than the official stop.
-export function preTarget1Stop({ direction, entryPrice, officialStopPrice, target1Price, bestFavorablePoints, alreadyArmed = false, env = process.env }) {
+// The stop before P1 (owner rule Dec 9, 2026, replaces breakeven): once halfway to P1 was
+// reached, the stop on all contracts moves to the ENTRY ZONE MIDLINE (the planned entry).
+// If the fill was on the far side of the midline (midline would be tighter than the
+// entry), breakeven is used instead. Never looser than the official stop.
+// Case: Dec 9 LONG filled 7227 (market) vs midline 7206; halfway moved the stop to 7227,
+// owner wants 7206.
+export function preTarget1Stop({ direction, entryPrice, officialStopPrice, target1Price, bestFavorablePoints, entryZoneMidline = null, alreadyArmed = false, env = process.env }) {
   const official = Number(officialStopPrice);
   if (!halfwayBreakevenEnabled(env)) return official;
   if (!alreadyArmed && !halfwayBreakevenReached({ direction, entryPrice, target1Price, bestFavorablePoints })) return official;
   const entry = Number(entryPrice);
-  const tighter = direction === "SHORT" ? entry < official : entry > official;
-  return tighter ? entry : official;
+  const mid = entryZoneMidline === null || entryZoneMidline === undefined || entryZoneMidline === "" ? NaN : Number(entryZoneMidline);
+  // Looser of midline and breakeven (a midline beyond the entry would be tighter than breakeven).
+  let level = entry;
+  if (Number.isFinite(mid)) level = direction === "SHORT" ? Math.max(mid, entry) : Math.min(mid, entry);
+  const tighter = direction === "SHORT" ? level < official : level > official;
+  return tighter ? level : official;
 }
