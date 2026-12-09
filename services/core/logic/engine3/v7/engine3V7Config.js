@@ -251,6 +251,9 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
     confluenceTolPts: 3,           // price is "testing" a level cluster within this of its band (same as fibSiren.confluenceTolPts)
     engine18BigSizeClasses: Object.freeze(["BIG"]), // Engine 18 size classes that count as liquidity at the midline
     engine18CancelStates: Object.freeze(["FAILING", "BROKEN"]), // an Engine 18 level in these states cancels the expectation there
+    // Engine 18 level counts only for the side its defender protects (Dec 8 2026 bug fix: sellers defending 7,226 were
+    // counted as LONG support). Switch ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED (default OFF).
+    engine18DefenderMustMatch: false,
     gradeNeedsPublishTime: true,   // the confluence grade raise (toward A++) needs a real Engine 22 card publish time <= now
     // Engine 18 vote values read in strict mode (agreed with the Engine 4 Lead, Dec 3 21:47 AZ; was r6.engine18Votes):
     // anything else = that level not read. Used by the pre-open brief's Engine 18 votes.
@@ -491,6 +494,7 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "r5.confluenceTolPts": "PRE_REGISTERED",
   "r5.engine18BigSizeClasses": "PRE_REGISTERED",
   "r5.engine18CancelStates": "OWNER_LOCKED",
+  "r5.engine18DefenderMustMatch": "OWNER_LOCKED",
   "r5.gradeNeedsPublishTime": "OWNER_LOCKED",
   "r5.engine18Votes": "OWNER_LOCKED",
   "chopNegotiation.enabled": "OWNER_LOCKED",

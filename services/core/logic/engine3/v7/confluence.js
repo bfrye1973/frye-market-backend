@@ -36,7 +36,17 @@ export function levelList({ card = null, g = null, liquidity = null, side = null
     out.push({ source: "ENGINE26_ZONE", price: g.midline, label: "midline", level: "MIDLINE" });
     out.push({ source: "ENGINE26_ZONE", price: g.low, label: "zone bottom", level: "BOTTOM" });
   }
+  // Defender must match (owner / Engine 18 Dec 8 2026 20:00 AZ; switch ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED, config
+  // r5.engine18DefenderMustMatch, default OFF). ON: an Engine 18 level supports only the side its defender protects
+  // (BUYERS -> LONG, SELLERS -> SHORT); a level with no known defender is not support (fail closed). FAILING / BROKEN
+  // cancels only the side whose own defense is failing. OFF: as before (any DEFENDED / BIG level counts for either side).
+  const mustMatch = config.r5.engine18DefenderMustMatch === true;
+  const protectsOf = (l) => {
+    const p = String(l?.protects ?? "").toUpperCase(), d = String(l?.defender ?? "").toUpperCase();
+    return p === "LONG" || p === "SHORT" ? p : d === "BUYERS" ? "LONG" : d === "SELLERS" ? "SHORT" : null;
+  };
   if (liquidity?.read) for (const l of liquidity.data?.levels ?? []) {
+    if (mustMatch && (!side || protectsOf(l) !== side)) continue;
     const big = l.sizeClass && config.r5.engine18BigSizeClasses.includes(String(l.sizeClass).toUpperCase());
     const cancel = config.r5.engine18CancelStates.includes(l.state);
     const word = side === "SHORT" ? "offers" : "bids";

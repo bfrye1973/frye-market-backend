@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE3_V7_CONFIG, ENGINE3_V7_VERSION, ENGINE3_V7_REVISION } from "./engine3V7Config.js";
+const ON_VALUES = new Set(["yes", "true", "on", "1"]);
 import { readLocation } from "./location.js";
 import { trackVisit } from "./visit.js";
 import { updateZoneState } from "./zoneState.js";
@@ -595,7 +596,11 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
     if (weEnabled === undefined) { try { weEnabled = engine3V7WaveEndStateEnabled(process.env); } catch { weEnabled = false; } }
     // Chop negotiation switch (owner Dec 8, P12): ENGINE3_V7_CHOP_NEGOTIATION_ENABLED=yes, only when args do not set it.
     const negEnv = args?.chopNegotiationEnabled === undefined && engine3V7ChopNegotiationEnabled(process.env) ? { chopNegotiationEnabled: true } : {};
-    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, ...accEnv, ...goEnv, ...negEnv, preOpenBriefEnabled, waveEndStateEnabled: weEnabled, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
+    // Engine 18 defender-must-match (Dec 8 20:00 AZ bug fix): ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED=yes, only when args
+    // do not pass a config of their own.
+    const cfgEnv = args?.config === undefined && ON_VALUES.has(String(process.env.ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED ?? "").trim().toLowerCase())
+      ? { config: { ...ENGINE3_V7_CONFIG, r5: Object.freeze({ ...ENGINE3_V7_CONFIG.r5, engine18DefenderMustMatch: true }) } } : {};
+    const run = buildEngine3V7({ ...(args || {}), ...cfgEnv, ...roomEnv, ...accEnv, ...goEnv, ...negEnv, preOpenBriefEnabled, waveEndStateEnabled: weEnabled, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
     output = run?.output ?? null;
     if (!output || output.ok !== true) errors.push(`v7: ${output?.error ?? "NO_OUTPUT"}`);
     let saved = { saved: false, reasonCode: "NO_STATE_TO_SAVE" };
