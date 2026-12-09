@@ -10,6 +10,9 @@ import { fileURLToPath } from "node:url";
 
 import { LEARNING_ENGINES, LEARNING_GROUPS, findLearningEngine } from "./learningRegistry.js";
 import { confluenceDir, readEvents, confluenceApi } from "../engine18/engine18Confluence.js";
+import { gearCoachFile, readGearCoachLog } from "../engine28GearCoach/gearCoachStore.js";
+import { summarize as summarizeGearCoach } from "../engine28GearCoach/gearCoachCore.js";
+import { KNOWN_BAD_FILL } from "../engine28WhatIf/whatIfCore.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, "../../../..");
@@ -268,10 +271,60 @@ async function readEngine18Confluence(engine, deps) {
   };
 }
 
+// Engine 28 Gear Coach: the same log GET /api/v1/engine28/gear-coach serves (server disk), read-only.
+function gearCoachMarkdown(trades, summary) {
+  const rows = trades.slice(-15).reverse().map((t) => {
+    const src = [t.entry?.source, ...(t.exits || []).map((x) => x.source)].filter(Boolean);
+    const label = src.includes("APPROX") ? "APPROX" : src.includes("REBUILT") ? "REBUILT" : src.length ? "LIVE" : "—";
+    return `| ${String(t.entryTime || "").slice(0, 16).replace("T", " ")} | ${t.side || "—"} | ${t.gearAtEntry ?? "—"} (${t.entry?.masterScore ?? "—"}) | ${t.gearAtExit ?? (t.status === "OPEN" ? "open" : "—")} | ${t.result || "—"} | ${t.dollars ?? "—"} | ${label} |`;
+  });
+  const gearRows = Object.entries(summary.byGearAtEntry || {}).map(([g, s]) =>
+    `| ${g} | ${s.LONG.trades} / ${s.LONG.winRatePct ?? "—"}% / $${s.LONG.dollars} | ${s.SHORT.trades} / ${s.SHORT.winRatePct ?? "—"}% / $${s.SHORT.dollars} |`);
+  return [
+    "| Entry (UTC) | Side | Gear at entry (master) | Gear at exit | Result | $ | Source |",
+    "|---|---|---|---|---|---|---|",
+    ...rows,
+    "",
+    "**Win rate by gear at entry** (trades / win % / $):",
+    "",
+    "| Gear | LONG | SHORT |",
+    "|---|---|---|",
+    ...gearRows,
+    "",
+    `Average gear change entry to exit: ${summary.avgGearChangeSteps ?? "—"} steps (with the trade: ${summary.avgGearChangeWithTradeSteps ?? "—"}). Opened against the gear: ${summary.openedAgainstGear?.count ?? 0}.`,
+  ].join("\n");
+}
+
+async function readGearCoach(engine, deps) {
+  const file = gearCoachFile(deps.env);
+  const endpoint = engine.source.endpoint;
+  const { status, log } = readGearCoachLog(file);
+  if (status === "MISSING") return { status: STATUS.NO_DATA, reason: `Not run yet on this server (flag ENGINE28_GEAR_COACH_ENABLED is off or the first run has not finished). Output: ${endpoint}.`, sourceInfo: { endpoint, from: "server-disk" } };
+  if (status !== "OK") return { status: STATUS.ERROR, reason: "The Gear Coach log could not be read.", sourceInfo: { endpoint, from: "server-disk" } };
+  const { trades, summary } = summarizeGearCoach(log.records, log.trades || [], { exclude: KNOWN_BAD_FILL });
+  if (!trades.length) return { status: STATUS.NO_DATA, reason: "No Strategy 1 PAPER trades recorded yet.", sourceInfo: { endpoint, from: "server-disk" } };
+  const lastRunAt = log.generatedAt || null;
+  return {
+    status: statusFromDate(lastRunAt, engine.staleAfterDays, deps.now()),
+    reason: null,
+    lastRunAt,
+    lastRunBasis: "time of the latest Gear Coach run",
+    latest: { title: `Gear at entry and exit — ${trades.length} trades`, date: lastRunAt, markdown: gearCoachMarkdown(trades, summary) },
+    recent: [],
+    entryCount: Object.keys(log.records || {}).length,
+    facts: [
+      { label: "Records by source", value: Object.entries(summary.recordsBySource || {}).map(([k, v]) => `${k} ${v}`).join(", ") || "—" },
+      { label: "Opened against the gear", value: summary.openedAgainstGear?.count ?? 0 },
+    ],
+    sourceInfo: { endpoint, from: "server-disk" },
+  };
+}
+
 const READERS = {
   githubDoc: readGithubDoc,
   jsonLog: readJsonLog,
   engine18Confluence: readEngine18Confluence,
+  gearCoach: readGearCoach,
   none: async (engine) => ({ status: STATUS.NOT_LEARNING, reason: engine.source.reason }),
 };
 

@@ -21,7 +21,7 @@ Each light is computed from that timeframe's ES bars: `/api/v1/futures/ohlc`, th
 - 10m below EMA10 and EMA20 → max 46 (38 if also below EMA50); between them → max 52; SMI bearish and below EMA10 → max 42.
 - 1H below EMA10/20 but above EMA50 → max 48; below all three → max 38; between 10 and 20 → max 55; above 10/20 but below 50 → max 58; SMI bearish below EMA10 → 46 or 35.
 - 30m has its own structure caps.
-- 4H/EOD: below 10/20 → max 58; below all three → max 45.
+- 4H/EOD: below 10/20 but above EMA50 → max 58; below all three → max 45.
 
 **Ingredients:**
 - EMA 8/10/18/20/50
