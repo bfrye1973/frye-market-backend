@@ -403,3 +403,110 @@ test("fix 4: bar cache: full read only when empty or gapped (max once per 30 min
   addBars(c2, "ESZ6", live, { nowSec: T0 + 3600, keepFromSec: T0 + 40 * 60 });
   assert.equal(c2.contracts.ESZ6.length, 10);
 });
+
+// ---------------- BUFFER_HALFSTOP (owner Dec 8 2026 17:18 AZ; #697 definition) ----------------
+import { bufferHalfStop, bufferEntryLocation } from "../logic/engine28WhatIf/whatIfCore.js";
+
+test("BUFFER_HALFSTOP: its own name (not EDGE20_HALFSTOP), shadow only, fixed 3 MES", () => {
+  const v = V("BUFFER_HALFSTOP");
+  assert.ok(v && v.id !== "EDGE20_HALFSTOP");
+  assert.equal(contractsFor(v, 75), 3);
+  assert.ok(V("EDGE20_HALFSTOP"), "EDGE20_HALFSTOP is kept as it was");
+  assert.equal(VARIANTS.filter((x) => x.id === "BUFFER_HALFSTOP").length, 1);
+});
+
+test("BUFFER_HALFSTOP: only approach-buffer entries (outside the zone, approach side, within 20% of the width, min 2 pts)", () => {
+  const zone = { lo: 7000, hi: 7050, mid: 7025 }; // buffer 10 pts
+  assert.deepEqual([bufferEntryLocation({ direction: "LONG", entryPrice: 7055, zone }).where, bufferEntryLocation({ direction: "LONG", entryPrice: 7055, zone }).buffer], ["BUFFER", 10]);
+  assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 7060, zone }).where, "BUFFER", "edge of the buffer counts");
+  assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 7060.25, zone }).where, "OUTSIDE");
+  assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 7050, zone }).where, "INSIDE", "on the line = inside the drawn zone");
+  assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 6995, zone }).where, "OUTSIDE", "far side is never the buffer");
+  assert.equal(bufferEntryLocation({ direction: "SHORT", entryPrice: 6992, zone }).where, "BUFFER");
+  assert.equal(bufferEntryLocation({ direction: "SHORT", entryPrice: 7055, zone }).where, "OUTSIDE");
+  assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 7011.5, zone: { lo: 7000, hi: 7010, mid: 7005 } }).where, "BUFFER", "thin zone: 2-pt minimum");
+});
+
+test("BUFFER_HALFSTOP: LONG stop halfway between the zone bottom and the midline, SHORT mirror; other entries keep the live stop", () => {
+  const zone = { lo: 7000, hi: 7050, mid: 7025 };
+  assert.deepEqual(bufferHalfStop({ direction: "LONG", entryPrice: 7055, liveStop: 6982, zone }), { stop: 7012.5, rule: "BUFFER_ENTRY_HALF_STOP", where: "BUFFER" });
+  assert.deepEqual(bufferHalfStop({ direction: "SHORT", entryPrice: 6995, liveStop: 7068, zone }), { stop: 7037.5, rule: "BUFFER_ENTRY_HALF_STOP", where: "BUFFER" });
+  assert.equal(bufferHalfStop({ direction: "LONG", entryPrice: 7055, liveStop: 6982, zone: { lo: 7000, hi: 7051, mid: 7025.5 } }).stop, 7012.75, "rounded outward to the tick");
+  // Inside the zone (even near the edge, where EDGE20_HALFSTOP would apply): live stop.
+  assert.deepEqual(bufferHalfStop({ direction: "LONG", entryPrice: 7045, liveStop: 6982, zone }), { stop: 6982, rule: "LIVE_STOP", where: "INSIDE" });
+  assert.equal(edge20Stop({ direction: "LONG", entryPrice: 7045, liveStop: 6982, zone }).rule, "EDGE_ENTRY_HALF_STOP", "the two variants differ here");
+  assert.equal(bufferHalfStop({ direction: "LONG", entryPrice: 7070, liveStop: 6982, zone }).rule, "LIVE_STOP", "beyond the buffer");
+});
+
+test("BUFFER_HALFSTOP record + totals: buffer entry simulated with the half stop; inside entry equals LIVE stop; buffer entries counted", () => {
+  const owner = parseNegZones("| NEG 6960.00-7000.00\n| NEG 7130.00-7170.00"); // buffer 8 pts; midline 6980
+  const live = liveZoneStop("LONG", { lo: 6960 });
+  const plan = { officialStopPrice: live, threeBlockManagement: { blocks: [{ targetPrice: 7100 }, { targetPrice: 7150 }, { targetPrice: 7150 }] } };
+  const buf = journalTrade({ tradeId: "BUF-1", entry: { time: new Date(T0 * 1000 + 30000).toISOString(), price: 7005, qty: 3 }, openingPlan: plan });
+  // Dips to 6969 (below the half stop 6970, above the live stop) then runs to the targets.
+  const b = bars([[7005, 7006, 6969, 6975], [6975, 7101, 6974, 7100], [7100, 7151, 7095, 7150]]);
+  const r = buildWhatIfRecord({ trade: buf, bars: b, ownerZones: owner });
+  const x = r.variants.BUFFER_HALFSTOP;
+  assert.deepEqual([x.stopRule, x.entryWhere, x.stopPrice, x.status], ["BUFFER_ENTRY_HALF_STOP", "BUFFER", 6970, "CLOSED"]);
+  assert.ok(x.contracts.every((c) => c.reason === "PROTECTIVE_STOP"), "the half stop is hit on the dip");
+  assert.equal(x.shadow, WHAT_IF_LABEL);
+  const ins = buildWhatIfRecord({ trade: journalTrade({ tradeId: "IN-1", entry: { time: new Date(T0 * 1000 + 30000).toISOString(), price: 6990, qty: 3 }, openingPlan: plan }), bars: b, ownerZones: owner });
+  assert.deepEqual([ins.variants.BUFFER_HALFSTOP.stopRule, ins.variants.BUFFER_HALFSTOP.stopPrice], ["LIVE_STOP", live]);
+  // An entry 8 pts above the top (the full 20% buffer) still finds its zone.
+  const edge = buildWhatIfRecord({ trade: journalTrade({ tradeId: "BUF-2", entry: { time: new Date(T0 * 1000 + 30000).toISOString(), price: 7008, qty: 3 }, openingPlan: plan }), bars: b, ownerZones: owner });
+  assert.deepEqual([edge.zonesBufferHalfstop.entryZone.lo, edge.variants.BUFFER_HALFSTOP.stopRule], [6960, "BUFFER_ENTRY_HALF_STOP"]);
+  // The wider match is for BUFFER_HALFSTOP only: EDGE20 / ZW15 keep the original 15% matching (no zone here).
+  assert.equal(edge.zones.entryZone, null);
+  assert.deepEqual([edge.variants.EDGE20_HALFSTOP.status, edge.variants.ZW15_STOP.status], ["UNAVAILABLE", "UNAVAILABLE"]);
+  const s = summarize([r, ins]);
+  assert.equal(s.BUFFER_HALFSTOP.bufferEntries, 1);
+  assert.equal(s.BUFFER_HALFSTOP.taken, 2);
+  assert.equal(s.EDGE20_HALFSTOP.bufferEntries, undefined, "other variants' totals keep their shape");
+});
+
+test("BUFFER_HALFSTOP on records that were already final: only the missing variant is added; recorded variants never rewritten", () => {
+  const b = bars([...flat(7010, 3), [7010, 7101, 7005, 7100], [7100, 7151, 7095, 7150]]);
+  const owner = "| NEG 6980.00-7020.00\n| NEG 7130.00-7170.00";
+  const t = journalTrade({ openingPlan: { officialStopPrice: liveZoneStop("LONG", { lo: 6980 }), threeBlockManagement: { blocks: [{ targetPrice: 7100 }, { targetPrice: 7150 }, { targetPrice: 7150 }] } } });
+  const log = runWhatIf({ trades: [t], bars: b, ownerZonesText: owner, nowMs: (T0 + 3600) * 1000 });
+  const old = JSON.parse(JSON.stringify(log.trades["TRD-SYN-1"]));
+  assert.equal(old.final, true);
+  delete old.variants.BUFFER_HALFSTOP; // a record written before Dec 8
+  old.variants.ZW15_STOP.dollars = 12345; // marker: must survive
+  const next = runWhatIf({ trades: [t], bars: b, ownerZonesText: owner, prevLog: { trades: { "TRD-SYN-1": old } }, nowMs: (T0 + 7200) * 1000 });
+  const rec = next.trades["TRD-SYN-1"];
+  assert.equal(rec.variants.ZW15_STOP.dollars, 12345);
+  assert.equal(rec.variants.BUFFER_HALFSTOP.status, "CLOSED");
+  assert.ok(rec.variantsAddedAt.BUFFER_HALFSTOP);
+  assert.equal(next.counts.variantsAdded, 1);
+  // No bars any more: kept exactly as it was.
+  const gone = runWhatIf({ trades: [t], bars: [], ownerZonesText: owner, prevLog: { trades: { "TRD-SYN-1": old } }, nowMs: (T0 + 7200) * 1000 });
+  assert.deepEqual(gone.trades["TRD-SYN-1"], old);
+  // Final again on the following run: nothing recomputed.
+  const third = runWhatIf({ trades: [t], bars: [], ownerZonesText: owner, prevLog: next, nowMs: (T0 + 9000) * 1000 });
+  assert.equal(third.counts.keptFinal, 1);
+});
+
+test("BUFFER_HALFSTOP on a final record: only the new variant updates until it settles; earlier variants stay frozen", () => {
+  const owner = "| NEG 6960.00-7000.00\n| NEG 7130.00-7170.00";
+  const plan = { officialStopPrice: liveZoneStop("LONG", { lo: 6960 }), threeBlockManagement: { blocks: [{ targetPrice: 7100 }, { targetPrice: 7150 }, { targetPrice: 7150 }] } };
+  const t = journalTrade({ tradeId: "BUF-P", entry: { time: new Date(T0 * 1000 + 30000).toISOString(), price: 7005, qty: 3 }, openingPlan: plan });
+  const all = bars([[7005, 7006, 6972, 6990], ...flat(6990, 2), [6990, 7101, 6985, 7100], [7100, 7151, 7095, 7150]]);
+  const first = runWhatIf({ trades: [t], bars: all, ownerZonesText: owner, nowMs: (T0 + 3600) * 1000 });
+  const old = JSON.parse(JSON.stringify(first.trades["BUF-P"]));
+  assert.equal(old.final, true);
+  delete old.variants.BUFFER_HALFSTOP;
+  old.variants.ZW15_STOP.dollars = 4242; // marker: must never change
+  // Bars so far leave the half stop (6970) open: added as pending.
+  const r1 = runWhatIf({ trades: [t], bars: all.slice(0, 3), ownerZonesText: owner, prevLog: { trades: { "BUF-P": old } }, nowMs: (T0 + 3700) * 1000 });
+  const a = r1.trades["BUF-P"];
+  assert.deepEqual([a.variants.BUFFER_HALFSTOP.status, a.pendingVariants, a.final, a.variants.ZW15_STOP.dollars], ["OPEN", ["BUFFER_HALFSTOP"], true, 4242]);
+  // Later bars: only BUFFER_HALFSTOP updates; it settles and leaves pending.
+  const r2 = runWhatIf({ trades: [t], bars: all, ownerZonesText: owner, prevLog: r1, nowMs: (T0 + 3800) * 1000 });
+  const b = r2.trades["BUF-P"];
+  assert.deepEqual([b.variants.BUFFER_HALFSTOP.status, b.pendingVariants, b.variants.ZW15_STOP.dollars], ["CLOSED", undefined, 4242]);
+  assert.deepEqual(b.variants.EDGE20_HALFSTOP, old.variants.EDGE20_HALFSTOP);
+  const r3 = runWhatIf({ trades: [t], bars: [], ownerZonesText: owner, prevLog: r2, nowMs: (T0 + 3900) * 1000 });
+  assert.equal(r3.counts.keptFinal, 1);
+});
+
