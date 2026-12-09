@@ -82,11 +82,11 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | `ENGINE3_V7_R6_ENABLED` | Engine 18 inZone read + defended-midline chop handling | off — waits on owner chop-mode pick | #590 |
 | `ENGINE3_V7_ROOM_CHECK_MODE` | rule 17: `CURRENT` / `MIDLINE` / `OFF` | **OFF** (Dec 7 ~17:54, owner) | #671 |
 | `ENGINE3_V7_ACCEPTANCE_ENABLED` | P3 acceptance + P4 | **yes** (Dec 7 20:53, owner) | #680 |
-| `ENGINE3_V7_PREOPEN_BRIEF_ENABLED` | carry the close's visit across the daily halt / weekend (P2); a GO never crosses a halt (P14 e) | off (default); off = live unchanged + `preOpenBrief` / `preOpenBriefShadow` | #647 |
-| `ENGINE3_V7_WAVE_END_STATE_ENABLED` | read Engine 22 wave-end CANDIDATE / CONFIRMED / KILLED (P7; KILLED also ends a GO, P14 b) | off (default); off = live unchanged + `waveEndStateShadow` | #647 |
-| follows `ENGINE26_MIDLINE_ZONES` | reading area ±30 watch-only, entries per P9 (P10) | not merged; Engine 26 switch off | #677 (draft) |
-| `ENGINE3_V7_STABLE_GO_ENABLED` | P14 stable GO (`go` record, order-side fields; acceptance follows P9) | not merged; off | (this PR) |
-| (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 20% of zone width, min 2 pts (owner Dec 8) | **20%** once #691 is deployed (was 15%) | #691 |
+| `ENGINE3_V7_PREOPEN_BRIEF_ENABLED` | carry the close's visit across the daily halt / weekend (P2); a GO never crosses a halt (P14 e) | **yes (Dec 8, owner: "make all your changes today go live")** | #647 |
+| `ENGINE3_V7_WAVE_END_STATE_ENABLED` | read Engine 22 wave-end CANDIDATE / CONFIRMED / KILLED (P7; KILLED also ends a GO, P14 b) | **yes (Dec 8, owner)** | #647 |
+| follows `ENGINE26_MIDLINE_ZONES` | reading area ±30 watch-only, entries per P9 (P10) | **off on purpose** (owner Dec 8: mixed replay); not merged; Engine 26 switch off | #677 (draft) |
+| `ENGINE3_V7_STABLE_GO_ENABLED` | P14 stable GO (`go` record, order-side fields; acceptance follows P9; `go.maxMinutes` 60) | **yes (Dec 8 16:59, owner)** | #696 |
+| (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 20% of zone width, min 2 pts (owner Dec 8) | **20%** (deployed Dec 8 10:16; was 15%) | #691 |
 
 ## 7. Team and how Engine 3 learns
 | Bot | Job | Never |
