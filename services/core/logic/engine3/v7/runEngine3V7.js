@@ -20,14 +20,15 @@ import { buildEvidence } from "./evidence.js";
 import { decide, seedCarriedCall, dropHeldCall } from "./decision.js";
 import { checkEntry, normalizeRoomCheckMode, ROOM_CHECK_MODES } from "./entryChecks.js";
 import { buildFibSiren } from "./fibSiren.js";
-import { readOrderEnabled, r6Enabled, readEngine22Step, readEngine18Step, readEngine4Step, buildContextRecord, midlineDefenseRead, readPreOpenSources, readWaveEndStep } from "./context.js";
+import { readOrderEnabled, readEngine22Step, readEngine18Step, readEngine4Step, buildContextRecord, readPreOpenSources, readWaveEndStep } from "./context.js";
 import { waveEndStateEnabled, engine3V7WaveEndStateEnabled, applyToEngine22, applyToCard, waveEndText, WAVE_END_STATE_SHADOW_SCHEMA } from "./waveEndState.js";
 import { preOpenEnabled, engine3V7PreOpenBriefEnabled, advance as preOpenAdvance, decideCarry, finishCarry, carriedGuard, captureOf, inHalt, lastHaltStartMs, lookedAtLine,
   PRE_OPEN_SHADOW_SCHEMA } from "./preOpenBrief.js";
 import { buildConfluence, confluenceSiren } from "./confluence.js";
 import { acceptanceOn, engine3V7AcceptanceEnabled } from "./midlineAcceptance.js";
 import { stableGoOn, engine3V7StableGoEnabled, stepGo } from "./stableGo.js";
-export { engine3V7AcceptanceEnabled, engine3V7StableGoEnabled };
+import { chopNegotiationOn, engine3V7ChopNegotiationEnabled, CHOP_NEGOTIATION_SHADOW_SCHEMA } from "./chopNegotiation.js";
+export { engine3V7AcceptanceEnabled, engine3V7StableGoEnabled, engine3V7ChopNegotiationEnabled };
 
 export const ENGINE3_V7_SCHEMA = "engine3.v7.record.v1";
 const STATE_SCHEMA = "engine3.v7.state.v1";
@@ -46,11 +47,6 @@ export function engine3V7ReadOrderEnabled(env = process.env) {
   return ON.has(String(env?.ENGINE3_V7_READ_ORDER_ENABLED ?? "").trim().toLowerCase());
 }
 
-// R6 switch (default OFF; needs R5): ENGINE3_V7_R6_ENABLED = yes/true/on/1.
-export function engine3V7R6Enabled(env = process.env) {
-  return ON.has(String(env?.ENGINE3_V7_R6_ENABLED ?? "").trim().toLowerCase());
-}
-
 // Rule 17 room check mode (owner Dec 7 2026): ENGINE3_V7_ROOM_CHECK_MODE = CURRENT (default) | MIDLINE | OFF.
 // Alias: ENGINE3_V7_ROOM_MIDLINE_ENABLED = yes/true/on/1 -> MIDLINE (only when the mode var is unset/unknown).
 // Read by runEngine3V7Cycle when args.roomCheckMode is not given (buildEngine3V7 itself never reads env).
@@ -58,17 +54,6 @@ export function engine3V7RoomCheckMode(env = process.env) {
   const raw = String(env?.ENGINE3_V7_ROOM_CHECK_MODE ?? "").trim().toUpperCase();
   if (ROOM_CHECK_MODES.includes(raw)) return raw;
   return ON.has(String(env?.ENGINE3_V7_ROOM_MIDLINE_ENABLED ?? "").trim().toLowerCase()) ? "MIDLINE" : "CURRENT";
-}
-
-// R6 (Engine 18's request): the NEUTRAL visit id other engines may read without reading Engine 3's call.
-// Only these fields; never a direction, grade or entry. Published by the snapshot at confluence.context.visit.
-// engine26VisitId = visitId (same value; Engine 18 and Engine 4 read confluence.context.visit.engine26VisitId).
-export const NEUTRAL_VISIT_KEYS = Object.freeze(["engine26VisitId", "visitId", "zoneId", "zoneLow", "zoneHigh", "startedAt", "bufferSide", "source"]);
-export function neutralVisitOf(output) {
-  const v = output?.visit, z = output?.location?.zone;
-  if (!v?.active || !v.visitId) return null;
-  return { engine26VisitId: v.visitId, visitId: v.visitId, zoneId: output.location?.zoneId ?? null, zoneLow: z?.low ?? null, zoneHigh: z?.high ?? null,
-    startedAt: v.startedAt ?? null, bufferSide: v.bufferSide ?? null, source: "engine3.v7" };
 }
 
 export function engine3V7ShadowEnabled(env = process.env) {
@@ -176,24 +161,6 @@ function sessionLabel(now) {
   return m >= 390 && m < 510 ? "OPEN" : m >= 510 && m < 840 ? "MIDDAY" : "OVERNIGHT";
 }
 
-// R6 grade adjustments (only lower). An A++ from the Engine 22 confluence turn needs a known confirming (evidence) bar
-// close and, when Engine 22 published a wave end, its publish time <= that close (Sentinel #590: unknown time = no A++).
-// Midline chop allowed by r6.chopMode B / C: grade down gradeStepsDown.
-const GRADE_STEPS = ["B", "A", "A++"];
-export function r6GradeAdjust({ grade, fibTurn = false, waveEnd = null, callEvidenceCloseMs = null, gradeStepsDown = 0 } = {}) {
-  const down = (gr, k) => (GRADE_STEPS.includes(gr) ? GRADE_STEPS[Math.max(0, GRADE_STEPS.indexOf(gr) - k)] : gr);
-  const notes = [];
-  let g = grade;
-  const weMs = Date.parse(waveEnd?.publishedAt ?? "");
-  if (g === "A++" && fibTurn && !Number.isFinite(callEvidenceCloseMs)) {
-    g = down(g, 1); notes.push("confirming bar time unknown: no A++ from the Engine 22 turn, grade lowered");
-  } else if (g === "A++" && fibTurn && waveEnd?.aPlusPlusEligible && weMs > callEvidenceCloseMs) {
-    g = down(g, 1); notes.push("Engine 22 wave end published after the confirming bar: no A++ from it, grade lowered");
-  }
-  if (gradeStepsDown) { const g0 = g; g = down(g, gradeStepsDown); notes.push(`midline chop allowed (r6.chopMode): grade ${g0} -> ${g} (caution, not a block)`); }
-  return { grade: g, notes };
-}
-
 // ---- one pure evaluation ---------------------------------------------------
 function core(args) {
   const config = args.config ?? ENGINE3_V7_CONFIG;
@@ -211,15 +178,14 @@ function core(args) {
   const price = asOf.price;
   // R5 read order, step 1 (owner §11): the Engine 22 Submicro card is read FIRST, before any other part runs.
   const r5 = readOrderEnabled(args, config);
-  const r6 = r6Enabled(args, config);
   // Pre-open brief (preOpenBrief.js): build the brief from the capture carried in state (never from this cycle's view).
   const preOn = preOpenEnabled(args, config);
   let pre = null, preError = null;
   try { pre = preOpenAdvance({ prior: prior?.preOpen ?? args.carry?.preOpen ?? null, now, bars5m, bars10m, config }); } catch (e) { preError = String(e?.message ?? e).slice(0, 200); }
-  const e22Read = readEngine22Step({ args, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, bars10m, config, r5, r6 });
+  const e22Read = readEngine22Step({ args, now, seen: prior?.engine22Seen ?? args.carry?.engine22Seen, bars10m, config, r5 });
   const card = e22Read.card;
   // Engine 22 wave-end state (waveEndState.js; switch ENGINE3_V7_WAVE_END_STATE_ENABLED, default OFF = nothing below changes).
-  // ON: a usable CANDIDATE / CONFIRMED fills the wave-end slot the existing rules read (R3 A++ path, rule 13 raise, R5/R6
+  // ON: a usable CANDIDATE / CONFIRMED fills the wave-end slot the existing rules read (R3 A++ path, rule 13 raise, R5
   // confluence raise); KILLED drops any wave-end support. Price proof is still required by those rules.
   const weOn = waveEndStateEnabled(args, config);
   let weRead = null;
@@ -238,7 +204,7 @@ function core(args) {
   const zs = updateZoneState({ prior: prior?.zoneState, zone: g, bars5m, bars10m, now, config });
   const engine22 = weOn ? applyToEngine22(e22Read.engine22, weSupport) : e22Read.engine22;
   // Read order step 3: Engine 18 (legacy rule 14 input unchanged; R5 liquidity at the midline / edges).
-  const e18Read = readEngine18Step({ args, g, now, approachSide: location.approachSide, config, r5, r6 });
+  const e18Read = readEngine18Step({ args, g, now, approachSide: location.approachSide, config, r5 });
   const engine18 = e18Read.legacy;
   // Fib + zone siren (R1): heads-up only, never a call; runs with or without an active visit. Computed before
   // Decision only so grading knows when price is in the band of the corrective leg's targets (next-wave turn).
@@ -246,7 +212,7 @@ function core(args) {
   const fibSirenC = buildFibSiren({ fib, zones: [g, location.nearestBelow, location.nearestAbove], price, bars10m, now, config });
   // R5: generic level confluence (Submicro levels x zone x Engine 18). It drives the siren when the Engine 22
   // C-target siren has no data (legacy shape kept while Engine 22 publishes it; Zone Lab compares).
-  const confluence = r5 ? buildConfluence({ card: cardD, g, liquidity: e18Read.liquidity, ...(r6 ? { inZone: e18Read.inZone } : {}), price, bars10m, now, config }) : null;
+  const confluence = r5 ? buildConfluence({ card: cardD, g, liquidity: e18Read.liquidity, price, bars10m, now, config }) : null;
   const useConfluence = r5 && !fib.available;
   const latchedTurn = useConfluence && prior?.frozen?.visitId && prior.frozen.visitId === v.view.visitId ? prior.frozen.siren ?? null : null;
   const fibSiren = useConfluence ? confluenceSiren(confluence, cardD) : fibSirenC;
@@ -256,15 +222,16 @@ function core(args) {
     fibTurn: !useConfluence ? (fibSiren.state === "SIREN" ? { turnDirection: fibSiren.turnDirection, band: fibSiren.band } : null)
       // R5: the confluence turn grades while SIREN now or latched earlier this visit (R4 rule 4 latch: cleared by a 10m
       // kill or a 5m close beyond the band), so the grade does not depend on the cycle a call is published in.
-      : confluence.gradeRaise || (latchedTurn && confluence.side === latchedTurn.turn && confluence.state !== "OFF" && cardD?.publishTimeKnown === true
-          && (!r6 || !cardD?.waveEnd || cardD.waveEnd.aPlusPlusEligible === true))
+      : confluence.gradeRaise || (latchedTurn && confluence.side === latchedTurn.turn && confluence.state !== "OFF" && cardD?.publishTimeKnown === true)
         ? { turnDirection: confluence.side, band: confluence.gradeRaise ? fibSiren.band : { low: latchedTurn.low, high: latchedTurn.high } } : null };
   // Midline acceptance (owner Dec 7; switch OFF by default): shadow always, effect only ON.
   const accOn = acceptanceOn(args, config);
   // Stable GO (rulebook P14, owner Dec 8; switch OFF by default): shadow always, effect only ON.
   const goOn = stableGoOn(args, config);
+  // Chop negotiation (rulebook P12, owner Dec 8 17:51 AZ; switch OFF by default): OFF = chopNegotiationShadow only.
+  const negOn = chopNegotiationOn(args, config);
   const evidence = buildEvidence({ g, visit: v.view, zone: zs.view, bars1m, bars5m, bars10m, price, now, engine22, frozen: prior?.frozen, fibSiren, config, acceptanceEnabled: accOn,
-    stableGoEnabled: goOn });
+    stableGoEnabled: goOn, ...(negOn ? { chopNegotiationEnabled: true } : {}) });
   // Pre-open brief, at the reopen: guard a carried call still held, or decide the carry once (shadow when OFF).
   let priorDecision = prior?.decision;
   let carry = pre?.state?.carry ?? null, carryNow = null, carryPending = null, preSrc = null;
@@ -286,18 +253,15 @@ function core(args) {
       const seeded = seedCarriedCall({ visitId: v.view.visitId, call: carryPending.candidate, establishedBarCloseMs: carryPending.candidate.establishedBarCloseMs, now, price,
         candidateId: location.candidateId ?? null, haltStartMs: pre.haltStartMs });
       const dC = decide({ prior: seeded, visit: v.view, location, zone: zs.view, evidence, engine22: e22Grade, engine18, bars5m, bars1m, bars10m, price, now, config });
-      const mdC = r6 ? midlineDefenseRead({ side: dC.direction, inZone: e18Read.inZone, liquidity: e18Read.liquidity, evidence, zoneView: zs.view, card, config }) : null;
       const eC = checkEntry({ decision: dC, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null,
-        ...(r6 ? { midlineDefense: mdC } : {}), config, roomMode: args.roomCheckMode === undefined ? undefined : normalizeRoomCheckMode(args.roomCheckMode), stableGo: goOn });
+        config, roomMode: args.roomCheckMode === undefined ? undefined : normalizeRoomCheckMode(args.roomCheckMode), stableGo: goOn });
       carry = carryNow = finishCarry({ pending: carryPending, decision: dC, entry: eC, grade: dC.grade, enabled: preOn, now });
       if (carry.status === "CARRIED") d = dC;
     } catch (e) { preError = String(e?.message ?? e).slice(0, 200); }
   }
   const carriedActive = Boolean(d.state?.carriedFromBrief && d.state.held && d.state.establishedBarCloseMs === d.state.carriedFromBrief.establishedBarCloseMs);
-  // R6: who defends the midline for the call's side (read order steps 3 + 4); chop then lowers the grade instead of blocking.
-  const midDefense = r6 ? midlineDefenseRead({ side: d.direction, inZone: e18Read.inZone, liquidity: e18Read.liquidity, evidence, zoneView: zs.view, card, config }) : null;
   const entry = checkEntry({ decision: d, visit: v.view, location, zone: zs.view, engine18, engine22, bars1m, bars5m, bars10m, price, now, priorScoring: prior?.scoring, midline: evidence?.midline ?? null,
-    ...(r6 ? { midlineDefense: midDefense } : {}), config,
+    config,
     roomMode: args.roomCheckMode === undefined ? undefined : normalizeRoomCheckMode(args.roomCheckMode), stableGo: goOn });
   // A forming 1m bar is observation only (rule 18); never evidence.
   const formingRaw = (Array.isArray(args.bars1m) ? args.bars1m : []).map((b) => ({ s: toStartMs(b), o: toNum(b?.open), c: toNum(b?.close) }))
@@ -305,13 +269,7 @@ function core(args) {
   const openTradeDirection = ["LONG", "SHORT"].includes(String(args.openTradeDirection ?? "").toUpperCase()) ? String(args.openTradeDirection).toUpperCase() : null;
 
   const isCall = d.direction === "LONG" || d.direction === "SHORT";
-  // R6 grade adjustments (only lower): midline chop while the midline is defended (owner §10: chop lowers the grade,
-  // never overrules a defended midline); an A++ from the confluence turn needs the Engine 22 wave end published by the
-  // call's confirming (evidence) bar close.
-  let grade = d.grade ?? "none";
-  let r6Notes = [];
-  if (r6 && isCall) ({ grade, notes: r6Notes } = r6GradeAdjust({ grade, fibTurn: Boolean(e22Grade.fibTurn), waveEnd: cardD?.waveEnd ?? null,
-    callEvidenceCloseMs: d.callEvidenceCloseMs, gradeStepsDown: entry.gradeStepsDown ?? 0 }));
+  const grade = d.grade ?? "none";
   let reason;
   if (isCall && entry.entryOk) reason = `Decision: ${d.direction} ${grade} path ${d.path} (${d.subtype.toLowerCase().replace(/_/g, " ")}), held ${d.heldCycles} cycles; entry OK${entry.cautions?.length ? ` (caution: ${entry.cautions[0].text})` : ""}`;
   else if (isCall) reason = `Entry checks: ${d.direction} ${grade} path ${d.path} held, entry not OK now: ${entry.blockers[0]?.text}${entry.blockers[0]?.rule ? ` (rule ${entry.blockers[0].rule})` : ""}`;
@@ -359,7 +317,7 @@ function core(args) {
 
   const preCodes = [...(pre?.codes ?? []), ...(carryNow?.status && carryNow.final !== false ? [`PRE_OPEN_${carryNow.status}`] : [])];
   const output = {
-    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, revision: `${r6 ? `${ENGINE3_V7_REVISION}+R5+R6` : r5 ? `${ENGINE3_V7_REVISION}+R5` : ENGINE3_V7_REVISION}${accOn ? "+ACC" : ""}${goOn ? "+GO" : ""}`, ...GUARANTEES, ok: true,
+    schema: ENGINE3_V7_SCHEMA, version: ENGINE3_V7_VERSION, revision: `${r5 ? `${ENGINE3_V7_REVISION}+R5` : ENGINE3_V7_REVISION}${accOn ? "+ACC" : ""}${goOn ? "+GO" : ""}${negOn ? "+NEG" : ""}`, ...GUARANTEES, ok: true,
     evaluatedAt: new Date(now).toISOString(),
     session: sessionLabel(now),
     // spec §5 record
@@ -404,25 +362,15 @@ function core(args) {
     evidence: { arrival: evidence.arrival, chop: evidence.chop, blocks: evidence.blocks, rule19: evidence.rule19, midline: evidence.midline ?? null,
       ladder: evidence.ladder ? Object.fromEntries(["1m", "5m", "10m"].map((tf) => [tf, slimLadder(evidence.ladder[tf])])) : null,
       candidates: { LONG: evidence.candidates.LONG.map(slimCand), SHORT: evidence.candidates.SHORT.map(slimCand) }, ledger: evidence.ledger.slice(-30) },
-    grading: { conflicts: d.conflicts, notes: r6Notes.length ? [...(d.gradeNotes ?? []), ...r6Notes] : d.gradeNotes },
-    entry: { blockers: entry.blockers, ...(r6 ? { cautions: entry.cautions ?? [], midlineDefense: midDefense } : {}), stop: entry.stop, stopRule: "STRATEGY1_0_25PCT_BEYOND_ZONE_EDGE", scoring: entry.scoring,
+    grading: { conflicts: d.conflicts, notes: d.gradeNotes },
+    entry: { blockers: entry.blockers, ...(entry.cautions ? { cautions: entry.cautions } : {}), stop: entry.stop, stopRule: "STRATEGY1_0_25PCT_BEYOND_ZONE_EDGE", scoring: entry.scoring,
       ownerRuleEntry: entry.timing, ownerCaseStop: entry.timing?.ownerCaseStop ?? null, ownerCaseStopLabel: "OWNER_OPEN_INFORMATIONAL",
       room: entry.room, tooLate: entry.tooLate, trend: entry.trend, ema10: entry.ema10 },
     engine22: { available: engine22.available, reason: engine22.reason, phase: engine22.phase, wave: engine22.wave, waveEnd: engine22.waveEnd, trendDirection: engine22.trendDirection ?? null, flags: engine22.flags ?? [], gradeOnly: true,
       ...(r5 ? { submicroCard: card } : {}) },
-    engine18: { available: engine18.available, reason: engine18.reason, ...(r5 ? { liquidity: e18Read.liquidity } : {}), ...(r6 ? { inZone: e18Read.inZone } : {}) },
-    // R6: Engine 18 inZone minute tag as EVIDENCE / WARNING on the record (never a trigger; decisions stay on completed
-    // 5m / 10m bars): DEFENSE_IN_PROGRESS -> WATCH, DEFENSE_FAILING -> AT_RISK.
-    ...(r6 ? { engine18Alert: e18Read.inZone?.read && e18Read.inZone.data.alert ? { state: e18Read.inZone.data.alert, level: e18Read.inZone.data.tag?.level ?? null,
-      at: new Date(e18Read.inZone.data.tag.atMs).toISOString(), text: `${e18Read.inZone.data.alert === "WATCH" ? "WATCH" : "AT RISK"}: ${e18Read.inZone.data.tag.reason ?? ""}${e18Read.inZone.data.evidenceText ? ` (${e18Read.inZone.data.evidenceText})` : ""}`,
-      evidenceOnly: true, cancelsCall: false } : null,
-      // SHADOW: what v7 WOULD have said on Engine 18's early events (time, price). No live effect.
-      engine18Shadow: e18Read.inZone?.read ? e18Read.inZone.data.shadowEvents.map((e) => ({ type: e.type, at: new Date(e.atMs).toISOString(), price: e.price, level: e.level, levelPrice: e.levelPrice,
-        wouldSay: e.type === "SHADOW_EARLY_FORMING" ? `WATCH: early ${String(e.defender ?? "").toLowerCase()} defense forming at ${String(e.level ?? "").toLowerCase()} ${e.levelPrice ?? ""}`.trim()
-          : `AT RISK: early defense failing at ${String(e.level ?? "").toLowerCase()} ${e.levelPrice ?? ""}`.trim(),
-        callNow: isCall ? `${d.direction} ${grade}` : d.direction, liveEffect: false })) : [] } : {}),
+    engine18: { available: engine18.available, reason: engine18.reason, ...(r5 ? { liquidity: e18Read.liquidity } : {}) },
     // R5: what Engine 3 looked at, in the owner's read order (Trader View "What Engine 3 looked at").
-    ...(r5 ? { context: buildContextRecord({ now, card, location, liquidity: e18Read.liquidity, ...(r6 ? { inZone: e18Read.inZone } : {}), zoneView: zs.view, evidence, engine4: readEngine4Step({ args, now }),
+    ...(r5 ? { context: buildContextRecord({ now, card, location, liquidity: e18Read.liquidity, zoneView: zs.view, evidence, engine4: readEngine4Step({ args, now }),
       confluence, siren: fibSiren, sirenSource: useConfluence ? "ENGINE3_V7_R5_CONFLUENCE" : "ENGINE22_C_TARGETS", waveEndLine: weOn ? waveEndText(weRead?.card, weSupport) : null }) } : {}),
     // Engine 22 wave-end state used (switch ON only; OFF publishes waveEndStateShadow below instead).
     ...(weOn ? { waveEndState: waveEndRecord(weRead, weSupport, true) } : {}),
@@ -466,9 +414,29 @@ function core(args) {
         differs: JSON.stringify(live) !== JSON.stringify(would), liveEffect: false };
     } catch (e) { output.waveEndStateShadow = { schema: WAVE_END_STATE_SHADOW_SCHEMA, error: String(e?.message ?? e).slice(0, 200), liveEffect: false }; }
   }
+  // Switch OFF: a parallel shadow v7 with chop negotiation ON (its own state chain, `state.chopShadow`) shows what would
+  // change; the live record and decisions stay as they are. Never throws. Runs while a visit is active or its chain lives.
+  let negShadowState = null;
+  if (!negOn && !args._chopShadowRun && !args._waveEndShadowRun && config.chopNegotiation?.shadow !== false && (v.view.active || prior?.chopShadow)) {
+    try {
+      const altPrior = prior?.chopShadow?.schema === STATE_SCHEMA && prior.chopShadow.version === ENGINE3_V7_VERSION ? prior.chopShadow
+        : prior ? (({ chopShadow, waveEndShadow, ...rest }) => rest)(prior) : null;
+      const alt = core({ ...args, chopNegotiationEnabled: true, _chopShadowRun: true, _waveEndShadowRun: true, priorState: altPrior });
+      const a = alt.output;
+      // Keep the chain while the visit or a shadow GO / call lives; drop it after (re-seeded from live at the next visit).
+      negShadowState = v.view.active || a.go?.active || a.goShadow?.active || a.direction === "LONG" || a.direction === "SHORT" ? alt.nextState ?? null : null;
+      const pick = (o) => ({ direction: o.direction ?? null, grade: o.grade ?? null, entryOk: o.entryOk ?? null, path: o.path ?? null, subtype: o.subtype ?? null, heldCycles: o.heldCycles ?? 0,
+        goActive: (o.go ?? o.goShadow)?.active === true });
+      const live = pick(output), would = pick(a);
+      const n = a.evidence?.midline?.negotiation ?? null;
+      output.chopNegotiationShadow = { schema: CHOP_NEGOTIATION_SHADOW_SCHEMA, enabled: false,
+        holder: n ? { direction: n.holder, source: n.source, closesInRow: n.closesInRow, text: n.text } : null, chop: n?.chop ?? null, negotiating: n?.negotiating ?? false,
+        live, wouldBe: { ...would, reason: a.reason ?? null }, differs: JSON.stringify(live) !== JSON.stringify(would), liveEffect: false };
+    } catch (e) { output.chopNegotiationShadow = { schema: CHOP_NEGOTIATION_SHADOW_SCHEMA, error: String(e?.message ?? e).slice(0, 200), liveEffect: false }; }
+  }
   const nextState = { schema: STATE_SCHEMA, version: ENGINE3_V7_VERSION, lastEvaluatedAtMs: now, visit: v.state, zoneState: zs.state, decision: d.state,
     frozen: evidence.frozen ?? null, scoring: entry.scoring ?? prior?.scoring ?? null, engine22Seen: engine22.seen ?? {}, ...(preState ? { preOpen: preState } : {}),
-    ...(weShadowState ? { waveEndShadow: weShadowState } : {}), lastOutput: output,
+    ...(weShadowState ? { waveEndShadow: weShadowState } : {}), ...(negShadowState ? { chopShadow: negShadowState } : {}), lastOutput: output,
     ...(goOn ? { go: goRun.state } : { goShadow: goRun.state }) };
   return { output, nextState };
 }
@@ -625,7 +593,9 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
     // Wave-end state switch: ENGINE3_V7_WAVE_END_STATE_ENABLED (default OFF), read here too (no snapshot change).
     let weEnabled = args?.waveEndStateEnabled;
     if (weEnabled === undefined) { try { weEnabled = engine3V7WaveEndStateEnabled(process.env); } catch { weEnabled = false; } }
-    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, ...accEnv, ...goEnv, preOpenBriefEnabled, waveEndStateEnabled: weEnabled, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
+    // Chop negotiation switch (owner Dec 8, P12): ENGINE3_V7_CHOP_NEGOTIATION_ENABLED=yes, only when args do not set it.
+    const negEnv = args?.chopNegotiationEnabled === undefined && engine3V7ChopNegotiationEnabled(process.env) ? { chopNegotiationEnabled: true } : {};
+    const run = buildEngine3V7({ ...(args || {}), ...roomEnv, ...accEnv, ...goEnv, ...negEnv, preOpenBriefEnabled, waveEndStateEnabled: weEnabled, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });
     output = run?.output ?? null;
     if (!output || output.ok !== true) errors.push(`v7: ${output?.error ?? "NO_OUTPUT"}`);
     let saved = { saved: false, reasonCode: "NO_STATE_TO_SAVE" };
@@ -650,10 +620,7 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
   const base = output && typeof output === "object" ? output : emptyRecord(null, "V7_ERROR_CAUGHT", "no output");
   const zoneLab = !health.ok ? { ...(base.zoneLab ?? {}), scoreable: false, unscoreableReason: "V7_HEALTH_NOT_OK" } : base.zoneLab;
   const out = { ...base, zoneLab, health };
-  // Published only when R5 and R6 are both on (Sentinel #590).
-  let r6on = false;
-  try { r6on = r6Enabled(args || {}, args?.config ?? ENGINE3_V7_CONFIG); } catch { r6on = false; }
-  return { output: out, health, ...(r6on ? { neutralVisit: neutralVisitOf(out) } : {}) };
+  return { output: out, health };
 }
 
 export default runEngine3V7Cycle;

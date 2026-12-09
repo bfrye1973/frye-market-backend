@@ -30,7 +30,7 @@ Engine 26 says **where** (the owner's zones). **Engine 3 says what price is doin
 - **acceptance** — holding: N completed 10m closes in a row on its side (a close in the hold band counts for the holder).
 The other side takes ownership **only** on a held 10m break: a completed 10m close beyond the midline band **and** the next 10m bar also beyond.
 
-**P4 — Don't fight the owner.** While a side owns the midline, Engine 3 does not call the other direction (NEUTRAL instead, with the reason). Far-edge rejections, smaller-bar chop, speed of arrival lower the owner's grade; they never flip it.
+**P4 — Don't fight the owner.** While a side owns the midline, Engine 3 does not call the other direction (NEUTRAL instead, with the reason). Far-edge rejections, smaller-bar chop (P12), speed of arrival lower the owner's grade; they never flip it or block it.
 
 **P5 — Momentum into an untested midline** may be followed; the first completed rejection there → NEUTRAL; repeated rejections by the other side → that side.
 
@@ -46,7 +46,12 @@ The other side takes ownership **only** on a held 10m break: a completed 10m clo
 
 **P11 — No chasing.** A GO must start legitimately: no start once price has run away from where the call was made (chase guard, rule 22) or outside the zone + buffer (P9); no long into the top of a zone from below and no short into the bottom from above (§2C, rule 16). With the stable GO (P14) these are checked **once, when the GO starts**, not every minute. (Switch off: as before, re-checked every minute.)
 
-**P12 — Chop and contested evidence wait.** Overlapping, two-sided action without an owner stays NEUTRAL; conflicting evidence lowers the grade or waits; one move is never counted twice.
+**P12 — Chop is negotiation at the midline (owner Dec 8 2026 17:51–17:52 AZ).** *"All you need to know is if price is holding above or below the midline. All chop is, is price at a negotiated line, meaning somebody is buying a bunch of options."*
+- Engine 3 keeps asking one question: **which side of the midline is price holding on completed 10m closes?** The side that holds owns the zone (P3: defense or acceptance; or, until then, the side of the current run of completed 10m closes, `chopNegotiation.minRunCloses10m` in code). Ownership still changes only on a held 10m break (P3).
+- **Small back-and-forth never blocks a side that is holding.** Overlapping candles, 5m closes crossing the midline, a contested midline, a 1m poke across: for the holder they lower the grade at most one step (`chopNegotiation.chopGradeSteps`, counted once), never block or neutralize the call or the entry.
+- **Engine 3 waits (NEUTRAL) only when neither side is holding** (true 50/50: no owner by defense or acceptance and no current run) while price negotiates at the midline — reason "negotiation at the midline: neither side holding yet".
+- Conflicting LONG + SHORT evidence while one side holds = the holder's side; with no holder it waits. One move is never counted twice.
+- Switch `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` (§6). Off = today's rules (rule 10 chop blocks; R4 / R2 chop rules) plus a shadow `chopNegotiationShadow`.
 
 **P14 — A GO is stable (owner Dec 8 2026 11:31–11:37 AZ).** Once Engine 3 gives a GO (call + entry OK), it stays on; it is not re-decided every minute. A GO ends **only** on:
 - (a) a **held 10m break against it** — LONG: a completed 10m close below the midline hold band and the next completed 10m close also below (P3 shape); SHORT mirror;
@@ -79,12 +84,13 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | `ENGINE3_V7_LIVE_ENABLED` | v7 + Engine 4 v8 drive Engine 6 PAPER approvals | **yes** (Dec 3 07:55) | #515/#518 |
 | `ENGINE3_V7_SHADOW_ENABLED` | kill switch for v7 (`no` = off) | on (default) | #513 |
 | `ENGINE3_V7_READ_ORDER_ENABLED` | read order §2 + confluence P8 | **yes** (Dec 3 20:44) | #581 |
-| `ENGINE3_V7_R6_ENABLED` | Engine 18 inZone read + defended-midline chop handling | off — waits on owner chop-mode pick | #590 |
 | `ENGINE3_V7_ROOM_CHECK_MODE` | rule 17: `CURRENT` / `MIDLINE` / `OFF` | **OFF** (Dec 7 ~17:54, owner) | #671 |
 | `ENGINE3_V7_ACCEPTANCE_ENABLED` | P3 acceptance + P4 | **yes** (Dec 7 20:53, owner) | #680 |
 | `ENGINE3_V7_PREOPEN_BRIEF_ENABLED` | carry the close's visit across the daily halt / weekend (P2); a GO never crosses a halt (P14 e) | **yes (Dec 8, owner: "make all your changes today go live")** | #647 |
 | `ENGINE3_V7_WAVE_END_STATE_ENABLED` | read Engine 22 wave-end CANDIDATE / CONFIRMED / KILLED (P7; KILLED also ends a GO, P14 b) | **yes (Dec 8, owner)** | #647 |
 | follows `ENGINE26_MIDLINE_ZONES` | reading area ±30 watch-only, entries per P9 (P10) | **off on purpose** (owner Dec 8: mixed replay); not merged; Engine 26 switch off | #677 (draft) |
+| `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` | P12 chop = negotiation: the side holding the midline on 10m closes is never blocked by chop (grade one step at most); 50/50 = NEUTRAL "negotiation" | off (owner OK to switch) | #706 |
+| ~~`ENGINE3_V7_R6_ENABLED`~~ | **removed Dec 8: superseded by P12 / P3** (was Engine 18 inZone read + chop modes A/B/C; never on live) | — | #590 |
 | `ENGINE3_V7_STABLE_GO_ENABLED` | P14 stable GO (`go` record, order-side fields; acceptance follows P9; `go.maxMinutes` 60) | **yes (Dec 8 16:59, owner)** | #696 |
 | (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 20% of zone width, min 2 pts (owner Dec 8) | **20%** (deployed Dec 8 10:16; was 15%) | #691 |
 
@@ -109,7 +115,7 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 6. **Before adding a switch, check the open ones (§6)** for overlap; prefer extending a principle to adding a new path.
 
 ## 9. Code map (short)
-- v7: `services/core/logic/engine3/v7/` — `context.js` (reads other engines), `location.js` / `visit.js` / `zoneBuffer.js` (P1, P2, P9), `zoneState.js` / `midlineAcceptance.js` / `midlineR4.js` (P3–P6), `evidence.js` (paths A/B/C), `confluence.js` (P8), `decision.js` (calls, grades), `entryChecks.js` (P9, P11, rules 15–22), `stableGo.js` (P14), `preOpenBrief.js` (P2 across the halt, P14 e), `waveEndState.js` (P7 wave-end state), `engine3V7Config.js` (numbers), `runEngine3V7.js` (cycle, switches). Rule-to-file map and build notes: `v7/README.md`.
+- v7: `services/core/logic/engine3/v7/` — `context.js` (reads other engines), `location.js` / `visit.js` / `zoneBuffer.js` (P1, P2, P9), `zoneState.js` / `midlineAcceptance.js` / `midlineR4.js` (P3–P6), `evidence.js` (paths A/B/C), `confluence.js` (P8), `decision.js` (calls, grades), `entryChecks.js` (P9, P11, rules 15–22), `stableGo.js` (P14), `chopNegotiation.js` (P12), `preOpenBrief.js` (P2 across the halt, P14 e), `waveEndState.js` (P7 wave-end state), `engine3V7Config.js` (numbers), `runEngine3V7.js` (cycle, switches). Rule-to-file map and build notes: `v7/README.md`.
 - Output: `confluence.context.reaction.engine3V7`. Gate into Engine 6: `services/core/logic/engine6/engine3V7LiveGate.js`.
 - Replay (read-only): `/api/v1/replay/es/times`, `/api/v1/replay/es/snapshot`. Never commit snapshots or bars.
 - Spec: `docs/engines/ENGINE3_REBUILD_SPEC.md`. History: `docs/engines/ENGINE3_HISTORY.md`.

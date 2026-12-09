@@ -10,7 +10,7 @@ import * as X from "./engine3V7R2.fixtures.js";
 import { ENGINE3_V7_CONFIG as C, ENGINE3_V7_PROVENANCE } from "../logic/engine3/v7/engine3V7Config.js";
 import { readSubmicroCard, readEngine22SubmicroCard } from "../logic/engine3/v7/sourceEngine22.js";
 import { waveEndSupport, applyToEngine22, applyToCard, engine3V7WaveEndStateEnabled, waveEndStateEnabled, waveEndText } from "../logic/engine3/v7/waveEndState.js";
-import { runEngine3V7Cycle, resetEngine3V7LogLimiter, r6GradeAdjust } from "../logic/engine3/v7/runEngine3V7.js";
+import { runEngine3V7Cycle, resetEngine3V7LogLimiter } from "../logic/engine3/v7/runEngine3V7.js";
 
 const { az, M } = F;
 const D2 = "2026-12-02";
@@ -208,20 +208,18 @@ test("read order: the Submicro line of 'What Engine 3 looked at' names the wave 
   assert.doesNotMatch(off.context.lookedAt[0], /wave end/); assert.doesNotMatch(off.reason, /wave end/);
 });
 
-test("R5 + R6: a usable CANDIDATE counts like a CONFIRMED wave end for the confluence raise (internal card view); the published card record is unchanged", () => {
+test("Shared reader (r6 option) + wave-end state: a usable CANDIDATE counts like a CONFIRMED wave end for the confluence raise (internal card view); the published card record is unchanged", () => {
   const now = az(D2, "06:45");
   const c = readSubmicroCard({ engine22WaveStrategy: card(), now, r6: true, waveEndState: true });
   assert.equal(c.waveEnd.aPlusPlusEligible, false, "R6 reader: CANDIDATE = siren only");
   const s = waveEndSupport({ card: c, now });
   const v = applyToCard(c, s);
   assert.deepEqual([v.waveEnd.aPlusPlusEligible, v.waveEnd.eligibleBy, v.waveEnd.publishedAt], [true, "WAVE_END_STATE_CANDIDATE", iso("06:40")]);
-  // Still lowered by r6GradeAdjust when published after the call's confirming bar (no lookahead vs the evidence bar).
-  assert.equal(r6GradeAdjust({ grade: "A++", fibTurn: true, waveEnd: v.waveEnd, callEvidenceCloseMs: az(D2, "06:30") }).grade, "A");
-  assert.equal(r6GradeAdjust({ grade: "A++", fibTurn: true, waveEnd: v.waveEnd, callEvidenceCloseMs: az(D2, "06:50") }).grade, "A++");
   const k = applyToCard(c, waveEndSupport({ card: readSubmicroCard({ engine22WaveStrategy: card({ status: "KILLED" }), now, r6: true, waveEndState: true }), now }));
   assert.equal(k.waveEnd.aPlusPlusEligible, false);
-  const on = run({ on: true, extraArgs: { r5Enabled: true, r6Enabled: true } }).find((o) => o.hhmm === "06:45");
-  assert.equal(on.engine22.submicroCard.waveEnd.aPlusPlusEligible, false, "the published card itself is unchanged");
+  // R6 removed Dec 8 2026: the R5 card read by v7 carries no waveEnd (r6 reader option off), so nothing to lower there.
+  const on = run({ on: true, extraArgs: { r5Enabled: true } }).find((o) => o.hhmm === "06:45");
+  assert.equal("waveEnd" in on.engine22.submicroCard, false, "the published R5 card has no waveEnd");
   assert.equal(on.waveEndState.support.usable, true);
 });
 
