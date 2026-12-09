@@ -863,3 +863,10 @@ Newest at the bottom. One short entry per work session.
 - Owner asked for a fresh Engine 22 manager (chat too long). Wrote `docs/engine22/MANAGER_HANDOFF.md`: start ritual, how Brian works, Elliott summary (pointers to WAVE_RULES P1–P14 + Learner Handbook), live count 12/09 (Subminute (2) 7212.00 / (3) 7295.75 from owner chart, NOT on cards yet; wave (4) 7276.00 / 7263.75 / 7254.00, limit 7272.25; kill 10m close < 7190), open work, team, guardrails.
 - Merged 12/08: #701, FE #301. #708 (status-change alerts, every degree) Sentinel APPROVED f8f672f — waits on owner "merge 708".
 - Next: card update for (2)/(3)/(4) after owner confirms; then Count Engine v2 P2 (engine finds pivots itself).
+
+## 2026-12-08 — Engine 22 Wave Reader: status-change phone alerts, every degree (owner 18:55 AZ "start phone alerts")
+- Branch `engine22-status-alerts-20261208`, PR open, not merged. Root cause of the missed 12/08 09:00 AZ Subminute (C) 7212.75 alert: `WAVE_END_ALERT_SCOPES` = Minute (ii) C only.
+- New `transition/statusChangeAlertsV1.js`: walks the published wave-read-inputs `fibLevels` (now also carrying mustHold / w1MustHold / completionLevels / waveEnd / countVoid / submicroRestart / abcStatus) and alerts on status changes between settled closed 10m bars. No degree names in the code. Seeded silently, persisted, restart-safe, live only. Scope list retired (folded in).
+- Dispatch now runs on every snapshot (Render cron every 3 min), not only when events exist. Same switch `ENGINE22_TRANSITION_ALERTS_ENABLED`, same claim / sent store; high priority for broken / wave end / confirm, normal for level / wick.
+- Tests: new `engine22StatusChangeAlerts20261208.test.js` (11); engine22 suite 906/906 (main 895/895); full suite 180 fail before and after, same set.
+- Waits on: review on the exact SHA, owner merge. Engine 6 / Engine 3 inputs unchanged.

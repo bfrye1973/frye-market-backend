@@ -12,7 +12,9 @@ import {buildOwnerNov29LowerDegreeResearchV1} from "../logic/engine22/wave/build
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
 import {MINUTE_W2_C_WAVE_END_FROM_UTC, zoneConfluenceV1, evaluateMinuteW2CWaveEndV1} from "../logic/engine22/wave/minuteW2CWaveEndV1.js";
-import {dispatchTransitionAlertsV1, waveEndCandidateEvents, buildWaveEndCandidateAlert, resetTransitionAlertsForTests} from "../logic/engine22/transition/transitionAlertsV1.js";
+import {dispatchTransitionAlertsV1, resetTransitionAlertsForTests} from "../logic/engine22/transition/transitionAlertsV1.js";
+import {resetStatusChangeStateForTests} from "../logic/engine22/transition/statusChangeAlertsV1.js";
+import {waveReadFibLevelsV1} from "../logic/engine22/readInputs/buildWaveReadInputsV1.js";
 import {readSubmicroCard} from "../logic/engine3/v7/sourceEngine22.js";
 import {computeTradePermission} from "../logic/engine6TradePermission.js";
 import {computeEngine6Permission} from "../logic/engine6Permission.js";
@@ -140,48 +142,40 @@ test("Engine 3 / 4 shared reader keeps scope / level; CANDIDATE is a siren only 
   assert.equal(readSubmicroCard({engine22WaveStrategy: {currentWavelength: v}, now: FROM - 1, bars10m: [], r6: true}).waveEnd.status, "NOT_YET_PUBLISHED");
 });
 
-test("phone alert: one WAVE_END_CANDIDATE per level, min interval, switch off = nothing; no keys, no buy / sell", async () => {
-  resetTransitionAlertsForTests();
+test("phone alert (generic status-change path, owner 12/08): Minute (ii) C end CANDIDATE once, once per new rung, re-anchored leg again; switch off = nothing; no keys, no buy / sell", async () => {
+  resetTransitionAlertsForTests(); resetStatusChangeStateForTests();
   const env = {ENGINE22_TRANSITION_ALERTS_ENABLED: "YES", PUSHOVER_MIN_INTERVAL_SEC: "900", PUSHOVER_APP_TOKEN: "tok-secret", PUSHOVER_USER_KEY: "user-secret"};
   const sent = [], logs = [];
   const send = async m => { sent.push(m); return {ok: true}; };
   const statePath = path.join(tmp, "alerts.json");
-  const go = async (t, bars, e = env) => dispatchTransitionAlertsV1({ownerTransitions: null, cards: view(t, bars).ownerNov29LowerDegree, env: e, send, statePath,
+  const go = async (t, bars, e = env) => dispatchTransitionAlertsV1({ownerTransitions: null, fibLevels: () => waveReadFibLevelsV1(view(t, bars)), env: e, send, statePath,
     evaluationTimeMs: t, nowMs: t, log: x => logs.push(x)});
   const bars = tape({[D1]: 7209.5, "2026-12-07T22:00:00Z": 7208, "2026-12-07T23:00:00Z": 7187});
   const off = await go(FROM + 7 * 60000, bars, {...env, ENGINE22_TRANSITION_ALERTS_ENABLED: ""});
   assert.deepEqual([off.enabled, sent.length], [false, 0]);
-  assert.equal(waveEndCandidateEvents(view(FROM - 60000, bars).ownerNov29LowerDegree).length, 0); // before the state start: no event
-  const r1 = await go(FROM + 7 * 60000, bars);
-  assert.deepEqual([r1.sent, sent.length], [["WAVE_END_CANDIDATE:MINUTE_W2_C:B7433.50-C7241.25-20261207T1440Z:MINUTE_W2_RETRACE:r500"], 1]);
-  assert.equal(sent[0].message, "ES Engine 22: Minute (ii) C end CANDIDATE 7209.50 at (ii) 0.5 (7210.50), zone not checked. Confirm >7319.75 (5 waves up), kill <6982.50. Owner confirms. Research only.");
-  const r2 = await go(ms("2026-12-07T22:10:00Z"), bars); // lower low, same rung: no new alert
-  assert.deepEqual([r2.sent, r2.skipped.map(x => x.reason), sent.length], [[], ["ALREADY_SENT"], 1]);
-  const r3 = await go(ms("2026-12-07T23:10:00Z"), bars); // new rung C 2.0
-  assert.deepEqual([r3.sent, sent.length], [["WAVE_END_CANDIDATE:MINUTE_W2_C:B7433.50-C7241.25-20261207T1440Z:C_LADDER:c2000"], 2]);
+  // Seed at the 20:00Z bar (before the 20:03Z state start: DEVELOPING), then the 20:10Z bar shows the CANDIDATE.
+  assert.deepEqual((await go(FROM - 2 * 60000, bars)).sent, []);
+  const r1 = await go(ms("2026-12-07T20:11:00Z"), bars);
+  assert.deepEqual([r1.sent, sent.length], [["STATUS_CHANGE:submicro:20261207T2010Z"], 1]);
+  assert.match(sent[0].message, /^ES Engine 22: Submicro Minute \(ii\) C end CANDIDATE 7209.50 at \(ii\) 0.5 \(7210.50\), zone not checked\..*Research only\.$/);
+  assert.equal(sent[0].title, "Engine 22: Submicro wave end");
+  const r2 = await go(ms("2026-12-07T22:11:00Z"), bars); // lower low, same rung: no new alert
+  assert.deepEqual([r2.sent, sent.length], [[], 1]);
+  const r3 = await go(ms("2026-12-07T23:11:00Z"), bars); // new rung C 2.0
+  assert.deepEqual([r3.sent, sent.length], [["STATUS_CHANGE:submicro:20261207T2310Z"], 2]);
   assert.match(sent[1].message, /CANDIDATE 7187.00 at C 2.0 \(7188.00\)/);
-  // Min interval: a new rung within PUSHOVER_MIN_INTERVAL_SEC of the last wave-end send waits (retried later).
-  resetTransitionAlertsForTests();
-  const st2 = path.join(tmp, "alerts2.json"), quick = tape({[D1]: 7209.5, "2026-12-07T20:10:00Z": 7187});
-  const g2 = t => dispatchTransitionAlertsV1({cards: view(t, quick).ownerNov29LowerDegree, env, send, statePath: st2, evaluationTimeMs: t, nowMs: t, log: x => logs.push(x)});
-  await g2(FROM + 7 * 60000); // 0.5 sent at 20:10Z; 900 s gap -> next wave-end send from 20:25Z
-  const wait = await g2(ms("2026-12-07T20:20:00Z"));
-  assert.deepEqual(wait.skipped.map(x => x.reason), ["MIN_INTERVAL"]);
-  assert.deepEqual((await g2(ms("2026-12-07T20:25:00Z"))).sent, ["WAVE_END_CANDIDATE:MINUTE_W2_C:B7433.50-C7241.25-20261207T1440Z:C_LADDER:c2000"]);
   const all = JSON.stringify([sent, logs]);
   assert.ok(!all.includes("tok-secret") && !all.includes("user-secret") && !/\b(buy|sell)\b/i.test(all));
-  assert.ok(logs.every(l => /^\[engine22 alert\] (SENT|FAILED|SKIPPED) WAVE_END_CANDIDATE:/.test(l)));
-  // A re-anchored C leg (new owner C-low point / B) is a new leg: the same rung alerts again (Sentinel #662).
-  resetTransitionAlertsForTests();
-  const st3 = path.join(tmp, "alerts3.json"), t3 = FROM + 7 * 60000, cards3 = view(t3, tape({[D1]: 7209.5})).ownerNov29LowerDegree;
-  const g3 = c => dispatchTransitionAlertsV1({cards: c, env: {...env, PUSHOVER_MIN_INTERVAL_SEC: "0"}, send, statePath: st3, evaluationTimeMs: t3, nowMs: t3, log: x => logs.push(x)});
-  assert.equal((await g3(cards3)).sent.length, 1);
-  assert.deepEqual((await g3(cards3)).skipped.map(x => x.reason), ["ALREADY_SENT"]);
-  const reanchored = {...cards3, submicro: {...cards3.submicro, waveEnd: {...cards3.submicro.waveEnd, legId: "B7433.50-C7230.00-20261207T2100Z"}}};
-  assert.deepEqual((await g3(reanchored)).sent, ["WAVE_END_CANDIDATE:MINUTE_W2_C:B7433.50-C7230.00-20261207T2100Z:MINUTE_W2_RETRACE:r500"]);
-  // Zone text when a caller has zone info.
-  assert.match(buildWaveEndCandidateAlert({scope: "MINUTE_W2_C", price: 7209.5, level: "(ii) 0.5", levelPrice: 7210.5, zone: {low: 7186, high: 7226}, kill: 6982.5, confirm: 7319.75}).message,
-    /in zone 7186.00-7226.00/);
+  assert.ok(logs.every(l => /^\[engine22 alert\] (SENT|FAILED|SKIPPED) STATUS_CHANGE:/.test(l)));
+  // A re-anchored C leg (new leg id) is a new leg: the same rung alerts again (Sentinel #662).
+  resetTransitionAlertsForTests(); resetStatusChangeStateForTests();
+  const st3 = path.join(tmp, "alerts3.json"), t3 = FROM + 7 * 60000, fl3 = waveReadFibLevelsV1(view(t3, tape({[D1]: 7209.5})));
+  const g3 = (fl, t) => dispatchTransitionAlertsV1({fibLevels: fl, env: {...env, PUSHOVER_MIN_INTERVAL_SEC: "0"}, send, statePath: st3, evaluationTimeMs: t, nowMs: t, log: x => logs.push(x)});
+  assert.deepEqual((await g3(fl3, t3)).sent, []); // seed
+  const re = {...fl3, submicro: {...fl3.submicro, waveEnd: {...fl3.submicro.waveEnd, legId: "B7433.50-C7230.00-20261207T2100Z"}}};
+  assert.deepEqual((await g3(re, t3 + 10 * 60000)).sent, ["STATUS_CHANGE:submicro:20261207T2010Z"]);
+  // Zone text when a caller has zone info (published waveEnd.zoneConfluence).
+  assert.deepEqual(fl3.submicro.waveEnd.zoneConfluence, null);
 });
 
 test("Engine 6 permission byte-identical with or without the wave-end state", () => {

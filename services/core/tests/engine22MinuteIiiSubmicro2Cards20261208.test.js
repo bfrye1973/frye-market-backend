@@ -12,7 +12,8 @@ import {buildOwnerNov29LowerDegreeResearchV1, MINUTE_W3_CANDIDATE_STAGE, SUBMICR
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
 import {extensionTargetsV1} from "../logic/engine22/wave/minuteIiiSubmicro2V1.js";
-import {waveEndCandidateEvents} from "../logic/engine22/transition/transitionAlertsV1.js";
+import {collectStatusElementsV1} from "../logic/engine22/transition/statusChangeAlertsV1.js";
+import {waveReadFibLevelsV1} from "../logic/engine22/readInputs/buildWaveReadInputsV1.js";
 import {buildEngine22WorkingWaveNodesV1} from "../logic/engine22/wave/buildEngine22WorkingWaveNodesV1.js";
 import {readSubmicroCard} from "../logic/engine3/v7/sourceEngine22.js";
 import {computeTradePermission} from "../logic/engine6TradePermission.js";
@@ -95,8 +96,10 @@ test("Submicro card: only the Submicro 2 fibs, hard limit 7209.50, NEXT Submicro
   const we = s.waveEnd;
   assert.deepEqual([we.status, we.price, we.level, we.scope, we.wave, we.legId, we.publishedAtUtc, we.kill, we.confirm, we.cLowOwnerSeeded],
     ["CANDIDATE", 7209.5, "(ii) 0.5", "MINUTE_W2_C", "C", "B7433.50-C7241.25-20261207T1440Z", "2026-12-07T20:03:00Z", 6982.5, 7319.75, undefined]);
-  assert.deepEqual(waveEndCandidateEvents(view(NOW, tape({[D1]: 7209.5})).ownerNov29LowerDegree).map(e => e.id),
-    waveEndCandidateEvents(view(R - 60000, tape({[D1]: 7209.5})).ownerNov29LowerDegree).map(e => e.id));
+  // Same status-change state (status + rung + leg id) before and after the recount: the generic phone alert does not fire again.
+  const weSig = t => collectStatusElementsV1(waveReadFibLevelsV1(view(t, tape({[D1]: 7209.5})))).find(e => e.id === "submicro:waveEnd")?.sig;
+  assert.equal(weSig(NOW), weSig(R - 60000));
+  assert.equal(weSig(NOW), "CANDIDATE|(ii) 0.5|B7433.50-C7241.25-20261207T1440Z");
   assert.equal(s.minuteW2C.levels.find(l => l.ratio === 1.618).status, "TOUCHED");
   // The full pipeline (transition layer) keeps both cards.
   const full = view(NOW, tape({[D1]: 7209.5}), {transitions: true});
