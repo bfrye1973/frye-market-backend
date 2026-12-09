@@ -183,3 +183,19 @@ test("two cycles: an early dip below entry BEFORE halfway is never turned into a
   assert.equal(cycle2.posts.length, 0, "cycle 2 replays the same bars: still no exit " + JSON.stringify(cycle2.parsed));
   assert.equal(cycle2.parsed.results[0].effectiveStop, 7344.75, "stop is breakeven now");
 });
+
+test("owner Dec 9: halfway moves the stop to the entry zone midline, not breakeven", async () => {
+  const { preTarget1Stop } = await import("../logic/engine9/profitLock.js");
+  // Dec 9: LONG filled 7227 (market), midline 7206, P1 7255.5, official stop 7168.
+  const D = { direction: "LONG", entryPrice: 7227, officialStopPrice: 7168, target1Price: 7255.5, entryZoneMidline: 7206 };
+  assert.equal(preTarget1Stop({ ...D, bestFavorablePoints: 10 }), 7168, "not halfway yet");
+  assert.equal(preTarget1Stop({ ...D, bestFavorablePoints: 16.25 }), 7206, "halfway -> midline 7206");
+  assert.equal(preTarget1Stop({ ...D, bestFavorablePoints: 0, alreadyArmed: true }), 7206, "armed stays at midline");
+  // Fill below the midline: midline would be tighter than breakeven -> breakeven.
+  assert.equal(preTarget1Stop({ ...D, entryPrice: 7200, bestFavorablePoints: 40 }), 7200);
+  // SHORT mirror: filled 7180, midline 7200, official 7240, P1 7140.
+  const S2 = { direction: "SHORT", entryPrice: 7180, officialStopPrice: 7240, target1Price: 7140, entryZoneMidline: 7200 };
+  assert.equal(preTarget1Stop({ ...S2, bestFavorablePoints: 20 }), 7200);
+  // Never looser than the official stop.
+  assert.equal(preTarget1Stop({ ...D, officialStopPrice: 7210, bestFavorablePoints: 20 }), 7210);
+});

@@ -36,12 +36,13 @@ export function halfwayBreakevenArmedAfterMs(tradeId, env = process.env) {
 }
 
 // Returns true only the first time a trade is armed (and then alerts once).
-export async function armHalfwayBreakeven({ tradeId, direction, entryPrice, target1Price, barTime, env = process.env, send = sendPushover }) {
+export async function armHalfwayBreakeven({ tradeId, direction, entryPrice, target1Price, stopPrice = null, barTime, env = process.env, send = sendPushover }) {
   try {
     if (!tradeId) return false;
     const all = readAll(env);
     if (all[String(tradeId)]) return false;
-    all[String(tradeId)] = { armedAt: new Date().toISOString(), direction, entryPrice, target1Price, barTime: barTime ?? null };
+    const stop = Number.isFinite(Number(stopPrice)) ? Number(stopPrice) : Number(entryPrice);
+    all[String(tradeId)] = { armedAt: new Date().toISOString(), direction, entryPrice, target1Price, stopPrice: stop, barTime: barTime ?? null };
     const file = stateFile(env);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
@@ -49,8 +50,8 @@ export async function armHalfwayBreakeven({ tradeId, direction, entryPrice, targ
     fs.renameSync(tmp, file);
     console.log(JSON.stringify({ event: "ENGINE9_HALFWAY_BREAKEVEN_ARMED", tradeId, direction, entryPrice, target1Price }));
     const r = await sendCapped(() => send({
-      title: `MOVE STOP: ${direction} ES to breakeven ${Number(entryPrice).toFixed(2)}`,
-      message: `Price is halfway to P1 (${Number(target1Price).toFixed(2)}). PAPER stop on all contracts is now breakeven ${Number(entryPrice).toFixed(2)}. Move your real stops to your entry.`,
+      title: `MOVE STOP: ${direction} ES to ${stop.toFixed(2)}`,
+      message: `Price is halfway to P1 (${Number(target1Price).toFixed(2)}). PAPER stop on all contracts is now ${stop.toFixed(2)} (${stop === Number(entryPrice) ? "breakeven" : "entry zone midline"}). Move your real stops there.`,
       priority: 1,
     }));
     if (r?.ok !== true) console.error(JSON.stringify({ event: "ENGINE9_HALFWAY_BREAKEVEN_ALERT_FAILED", tradeId }));
