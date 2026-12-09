@@ -377,3 +377,20 @@ test("confirmHold TWO_TO_END: one opposite bar = being tested, two = the other s
   const flat = []; for (let k = 22; k < 34; k++) flat.push(mk(k, 7216, 7216.5, 7215.5, 7216, 1000));
   assert.equal(run([B(20), B(21), ...flat]).state, "WATCHING");
 });
+
+test("attackEndsOnAbsorption (research, default off): confirmed side absorbed at a level then failing there again ends its confirmation", () => {
+  const MIN = 60000, t0 = Date.parse("2026-12-09T02:00:00Z");
+  const zone = { low: 7186, high: 7226, midline: 7206, band: 6 };
+  const mk = (k, o, h, l, c, v) => ({ startMs: t0 + k * 5 * MIN, closeTimeMs: t0 + (k + 1) * 5 * MIN, open: o, high: h, low: l, close: c, volume: v });
+  const bars = []; for (let k = 0; k < 20; k++) bars.push(mk(k, 7240, 7242, 7238, 7240 + (k % 2 ? 0.5 : -0.5), 1000));
+  bars.push(mk(20, 7240, 7240.5, 7233, 7233.5, 3000), mk(21, 7233.5, 7234, 7228.5, 7229, 3000)); // sellers x2 = confirmed
+  bars.push(mk(22, 7229, 7231, 7225.5, 7228, 3000));   // pokes the 7226 top, heavy, closes back above = ABSORPTION (buyers defend)
+  bars.push(mk(23, 7228, 7229, 7225.75, 7228.5, 700)); // light push fails at the same level
+  const visit = { active: true, visitId: "V", startedAtMs: bars[20].startMs };
+  const run = (on) => updateVerdict({ prior: null, visit, bars5m: bars, zone, todTable: null, config: { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR", attackEndsOnAbsorption: on } }).view;
+  assert.equal(ENGINE4_V8_CONFIG.attackEndsOnAbsorption, false);
+  assert.equal(run(false).state, "SELLERS_CONFIRMED");
+  const on = run(true);
+  assert.equal(on.state, "WATCHING");
+  assert.ok(on.history.some((h) => h.event === "ATTACK_ABSORBED_THEN_FAILED"));
+});
