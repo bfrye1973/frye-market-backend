@@ -41,3 +41,5 @@ Dated record of decisions by the owner (Brian). Never delete an entry; if a deci
 
 ## 2026-12-09 — After-P1 trailing stop (owner, LOCKED)
 - After P1: stop on remaining contracts stays at breakeven until price reaches halfway from P1 to P2; then it locks 30% of the best open profit, only tightening, never worse than breakeven. Replaces the Nov 28 50% lock. Replay (Nov 30, Dec 2, Dec 3, Dec 7): $3,982 vs $2,921 for 3 MES.
+
+- **2026-12-09: Intraday gear.** Keep the ES Master gear unchanged as the overall market read (owner: "extremely accurate… testing it for 2 months"). Add a separate, faster **intraday gear** from the 10m/30m lights for entry/exit timing. Gear Coach finds the best blend; display only until the owner approves. Owner: "lock it in". (PR #719)
