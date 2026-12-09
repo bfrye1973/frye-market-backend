@@ -22,4 +22,8 @@ Question: which fast blend of the existing 10m / 30m / 1H meter lights best time
   `journal.json` (`/api/v1/trade-journal?limit=200`), `notexec.json` (`/api/v1/trade-journal/not-executed`).
 - `intradayGear.test.js`: synthetic fixtures only (`node --test scripts/research/engine28GearCoach/intradayGear.test.js`).
 
-Results: `docs/engine28/gear/INTRADAY_GEAR_TEST_2026-12-09.md`. Never commit bars, snapshots or journal bodies.
+- `caseStudy.mjs`: one-trade case study (Dec 9 LONG, Dec 4 LONG; `--from`, `--one`, `--after-min`): point-in-time lights, master, G2/G3/G5 at every 10m close,
+  first Bull 2/3/4 vs the exits, price after the exit, peak tells (10m >= 83, G3 Bull 2) and down-turns, exit what-ifs. `--core PATH` runs it on another copy of
+  the meter core (e.g. main `esMarketMeterCore.js`). Cache `/tmp/gc-case09/raw/`, `/tmp/gc-case04/raw/` (outside the repo).
+
+Results: `docs/engine28/gear/INTRADAY_GEAR_TEST_2026-12-09.md`, `docs/engine28/gear/CASE_DEC09_LONG.md`, `docs/engine28/gear/CASE_DEC04_LONG.md`. Never commit bars, snapshots or journal bodies.
