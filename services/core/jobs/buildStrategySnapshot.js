@@ -120,7 +120,7 @@ import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6
 import { runEngine3V7Cycle, engine3V7ShadowEnabled, engine3V7ReadOrderEnabled } from "../logic/engine3/v7/runEngine3V7.js";
 import { zoneFeedEnabled, zoneFeedDir, readLatestZoneFeed, toZoneRead, finishZoneRead, readVisitMap, writeVisitMap } from "../logic/engine18/engine18ZoneRead.js";
 import { runEngine4V8Cycle, engine4V8Enabled } from "../logic/engine4/v8/runEngine4V8.js";
-import { sharedVisitFrom } from "../logic/engine4/v8/sharedVisitRecord.js";
+import { sharedVisitFrom, engine4SharedVisitEnabled } from "../logic/engine4/v8/sharedVisitRecord.js";
 import {
   engine3V7LiveEnabled,
   buildEngine3V7LiveGateForCycle,
@@ -9068,7 +9068,8 @@ patchedConfluence.context.reaction.paperScalpReaction =
       });
       patchedConfluence.context.reaction.engine3V7 = engine3V7Run.output;
       // Shared visit (owner Dec 8): location only (Engine 26 zone + visit id), no direction. Engine 4 v8 and Engine 18 key off it.
-      patchedConfluence.context.visit = sharedVisitFrom(engine3V7Run.output, evaluationTimeMs);
+      // Switch ENGINE4_V8_SHARED_VISIT_ENABLED (default OFF): nothing is published, nothing changes, until it is on.
+      if (engine4SharedVisitEnabled(process.env)) patchedConfluence.context.visit = sharedVisitFrom(engine3V7Run.output, evaluationTimeMs);
     } catch (err) {
       console.error("[E3 V7 SHADOW ERROR]", err);
     }
