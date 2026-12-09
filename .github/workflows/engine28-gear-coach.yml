@@ -8,6 +8,8 @@ on:
       - "services/core/routes/engine28GearCoach.js"
       - "services/core/routes/futuresMarketMeter.js"
       - "services/core/tests/engine28GearCoach.test.js"
+      - "services/core/tests/engine28GearCoachContract.test.js"
+      - "services/core/providers/futuresContractSelection.js"
       - "services/core/tests/esMarketMeterCore.test.js"
       - "services/core/tests/fixtures/gearCoach/**"
       - "services/core/server.js"
@@ -32,4 +34,4 @@ jobs:
           for f in services/core/logic/engine28GearCoach/*.js services/core/logic/engine28GearCoach/job.mjs services/core/logic/futuresMeter/esMarketMeterCore.js services/core/routes/engine28GearCoach.js services/core/routes/futuresMarketMeter.js services/core/server.js; do node --check "$f"; done
       - name: Gear Coach + meter refactor tests (synthetic only) and neighbours
         run: |
-          node --test services/core/tests/engine28GearCoach.test.js services/core/tests/esMarketMeterCore.test.js services/core/tests/learningEngines.test.js services/core/tests/traderView.test.js
+          node --test services/core/tests/engine28GearCoach.test.js services/core/tests/engine28GearCoachContract.test.js services/core/tests/esMarketMeterCore.test.js services/core/tests/learningEngines.test.js services/core/tests/traderView.test.js

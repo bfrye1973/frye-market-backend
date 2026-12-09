@@ -22,6 +22,7 @@ import { synthBars, TF_SEC } from "./fixtures/gearCoach/syntheticBars.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const T = Date.parse("2099-01-07T18:03:00Z") / 1000; // synthetic Wednesday, mid-bar
+const allTf = (c) => Object.fromEntries(["10m", "30m", "1h", "4h", "1d"].map((tf) => [tf, c]));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "gear-coach-test-"));
 
 /** Bars per timeframe: `n` completed bars before asOf plus `future` bars after it (must never be used). */
@@ -183,7 +184,7 @@ test("run: recent event -> LIVE capture, old events -> REBUILT; records frozen; 
   const fresh = trade({ tradeId: "TRD-SYN-2", direction: "SHORT", status: "OPEN", summary: {}, entry: { time: new Date((T - 60) * 1000).toISOString(), price: 7100, qty: 3 }, events: [] });
   let liveCalls = 0, rebuildCalls = 0;
   const captureLive = async () => { liveCalls += 1; return { meter: { master: { score: 45.1, state: "bear" }, lights: { "10m": { ok: true, score: 30, state: "bear", reason: "BELOW_10_20" } } }, fullDashboard: null, hourly: null, bars, nowMs: T * 1000 }; };
-  const loadRebuildInputs = async () => { rebuildCalls += 1; return { bars, contract: "SYNZ99", distributionHistory: null, replayEngine25At: () => null }; };
+  const loadRebuildInputs = async (c) => { rebuildCalls += 1; return { bars, barsContract: allTf(c), distributionHistory: null, replayEngine25At: () => null }; };
   const log = await runGearCoach({ trades: [old, fresh], nowMs: T * 1000, from: "2099-01-01T00:00:00Z", captureLive, loadRebuildInputs });
   assert.equal(liveCalls, 1);
   assert.equal(rebuildCalls, 1);
@@ -197,7 +198,7 @@ test("run: recent event -> LIVE capture, old events -> REBUILT; records frozen; 
   assert.equal(live.lights["10m"].capReasons, "BELOW_10_20");
   assert.ok(live.since?.lights?.["10m"], "minutes-since block present on LIVE records");
   const rebuilt = recs.filter((r) => r.tradeId === "TRD-SYN-1");
-  assert.ok(rebuilt.every((r) => r.source === SOURCE.REBUILT && r.barsContract === "SYNZ99"));
+  assert.ok(rebuilt.every((r) => r.source === SOURCE.REBUILT && r.barsContract["4h"] === r.tradeContract && r.contractSource === "EXPIRY_RULE"));
   assert.ok(rebuilt.every((r) => r.lights["30m"].state && r.since.gear));
   // second run: nothing new -> no captures, records unchanged
   const log2 = await runGearCoach({ trades: [old, fresh], prevLog: log, nowMs: T * 1000 + 600e3, from: "2099-01-01T00:00:00Z",
@@ -207,7 +208,7 @@ test("run: recent event -> LIVE capture, old events -> REBUILT; records frozen; 
   const failed = await runGearCoach({ trades: [fresh], nowMs: T * 1000, from: "2099-01-01T00:00:00Z", captureLive: async () => { throw new Error("down"); }, loadRebuildInputs });
   assert.equal(Object.keys(failed.records).length, 0);
   assert.equal(failed.counts.failed, 1);
-  assert.ok(LIVE_MAX_LAG_SEC <= 180);
+  assert.equal(LIVE_MAX_LAG_SEC, 90);
 });
 
 test("summary: win rate and $ by gear at entry x side, gear change, trades against the gear", () => {
@@ -282,7 +283,7 @@ test("endpoint and Learning card read the stored log (records per trade + summar
   const file = path.join(dir, "gear-coach-log.json");
   const bars = barsAround(T);
   const log = await runGearCoach({ trades: [trade()], nowMs: T * 1000, from: "2099-01-01T00:00:00Z", captureLive: async () => { throw new Error("no"); },
-    loadRebuildInputs: async () => ({ bars, contract: null, distributionHistory: null, replayEngine25At: () => null }) });
+    loadRebuildInputs: async (c) => ({ bars, barsContract: allTf(c), distributionHistory: null, replayEngine25At: () => null }) });
   writeGearCoachLog(file, log);
   assert.equal(readGearCoachLog(file).status, "OK");
   const app = express();
