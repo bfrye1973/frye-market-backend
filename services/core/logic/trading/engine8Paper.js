@@ -5,6 +5,7 @@ import { readPaperStore, writePaperStore, withPaperInstructionLock } from "./eng
 import { fileURLToPath } from "url";
 import { fetchMarketFill, recheckFreshness } from "./engine8MarketPrice.js";
 import { mirrorPaperEntry, isAutomaticCanonicalTicket } from "./ironbeam/ironbeamMirror.js";
+import { goLimitEnabled } from "../engine28GoLimit/goLimitConfig.js";
 import {
   createTradeJournalEntryFromEngine8Fill,
   applyEngine8ExecutionToJournal,
@@ -362,7 +363,8 @@ export async function executeTradeTicket(ticket) {
   // inside the lock, right before the fill.
   let marketFill = null;
   if (isFuturesEntryTicket(ticket)) {
-    marketFill = await fetchMarketFill();
+    // GO limit backup: a RETEST_LIMIT entry fills at its limit on the bar that traded through it, never at market.
+    marketFill = isRetestLimitTicket(ticket) ? retestLimitFillOf(ticket) : await fetchMarketFill();
   }
   return withPaperInstructionLock("__ENGINE8_PAPER_GLOBAL_WRITE__", () =>
     withPaperInstructionLock(key, () => executeTradeTicketLocked(ticket, marketFill)));
@@ -380,6 +382,25 @@ function isFuturesMarketEntry(ticket, action) {
     !isExitLike(act) &&
     !isExitLike(intent)
   );
+}
+
+// GO limit backup (ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF). Only the retest-limit fill route builds such a
+// ticket. Fill price = the limit, fill time = the close of the completed 1m bar that traded through it.
+function isRetestLimitTicket(ticket) {
+  return String(ticket?.entryType || "").toUpperCase() === "RETEST_LIMIT";
+}
+
+function retestLimitFillOf(ticket) {
+  const f = ticket?.limitFill;
+  const price = toNumberOrNull(f?.price);
+  const closeMs = Date.parse(f?.barCloseTime ?? "");
+  if (!goLimitEnabled(process.env)) return { ok: false, reason: "RETEST_LIMIT_DISABLED" };
+  if (price === null || price <= 0 || !Number.isFinite(closeMs)) return { ok: false, reason: "RETEST_LIMIT_FILL_INVALID" };
+  return {
+    ok: true, price, source: "RETEST_LIMIT_1M_BAR_TRADED_THROUGH", contract: f?.contract ?? null,
+    barOpenTime: f?.barOpenTime ?? null, barCloseTime: new Date(closeMs).toISOString(),
+    observedAt: nowIso(), ageSeconds: Math.round((Date.now() - closeMs) / 1000),
+  };
 }
 
 function isFuturesEntryTicket(ticket) {
@@ -568,7 +589,7 @@ let marketFill = null;
 if (futuresMarketEntry) {
   // Fail closed and visibly: no fresh market price -> no fill, no fallback to the plan.
   // Not written to the ledger, so the next cycle can retry once a fresh price exists.
-  marketFill = recheckFreshness(marketFillObservation);
+  marketFill = isRetestLimitTicket(ticket) ? marketFillObservation : recheckFreshness(marketFillObservation);
   if (!marketFill || marketFill.ok !== true) {
     return {
       ok: false,
@@ -615,7 +636,8 @@ if (futuresMarketEntry) {
   const entryDeviationPoints =
     plannedEntryPrice === null ? null : Math.round((fillPrice - plannedEntryPrice) * 100) / 100;
   marketEntry = {
-    orderType: "MARKET",
+    orderType: isRetestLimitTicket(ticket) ? "LIMIT" : "MARKET",
+    ...(isRetestLimitTicket(ticket) ? { entryType: "RETEST_LIMIT", limitPrice: fillPrice, goKey: ticket?.goKey ?? null } : {}),
     requestedOrderType: orderType,
     fillPrice,
     plannedEntryPrice,
@@ -652,7 +674,7 @@ if (futuresMarketEntry) {
   writeJson(LEDGER_FILE, ledger);
   testCrashAt("AFTER_RESERVATION");
 
-  const filledAt = nowIso();
+  const filledAt = marketEntry?.entryType === "RETEST_LIMIT" && marketFill?.barCloseTime ? marketFill.barCloseTime : nowIso();
 
   const order = {
     orderId,
@@ -665,7 +687,7 @@ if (futuresMarketEntry) {
     assetType,
     action,
     side: String(side).toUpperCase(),
-    orderType: marketEntry ? "MARKET" : orderType,
+    orderType: marketEntry ? marketEntry.orderType : orderType,
     timeInForce,
     qty,
     intendedMidpoint: intendedMid,
@@ -849,7 +871,14 @@ try {
   // Ironbeam mirror (#629): copy a Strategy 1 PAPER entry to the enabled Ironbeam accounts.
   // Off unless an account switch is on; fire-and-forget; never changes the PAPER result.
   // Only automatic trades from the canonical executor; manual/test PAPER trades never.
-  if (marketEntry && strategyId === "intraday_scalp@10m" && isAutomaticCanonicalTicket(ticket)) {
+  // Never chase (#629): a RETEST_LIMIT fill booked more than 2 min after its real fill bar closed is not copied.
+  const retestTooOldForMirror =
+    marketEntry?.entryType === "RETEST_LIMIT" && Date.now() - Date.parse(filledAt) > 2 * 60 * 1000;
+  if (retestTooOldForMirror && strategyId === "intraday_scalp@10m" && isAutomaticCanonicalTicket(ticket)) {
+    result.ironbeamMirror = { skipped: true, reason: "RETEST_LIMIT_FILL_OLDER_THAN_2_MIN_NEVER_CHASE", fillBarClose: filledAt };
+    console.warn(JSON.stringify({ event: "ENGINE8_IRONBEAM_MIRROR_SKIPPED", reason: result.ironbeamMirror.reason, paperKey: idempotencyKey, fillBarClose: filledAt }));
+  }
+  if (!retestTooOldForMirror && marketEntry && strategyId === "intraday_scalp@10m" && isAutomaticCanonicalTicket(ticket)) {
     const targets = Array.isArray(ticket?.targets) ? ticket.targets : Array.isArray(ticket?.officialTargets) ? ticket.officialTargets : [];
     const priceOf = (id, i) => toNumberOrNull((targets.find((t) => String(t?.targetId) === id) || targets[i])?.price);
     Promise.resolve(mirrorPaperEntry({
@@ -860,6 +889,7 @@ try {
       p1: priceOf("T1", 0),
       p2: priceOf("T2", 1),
       p3: priceOf("T3", 2),
+      // A RETEST_LIMIT fill is dated at its real fill bar close, so the never-chase age check (2 min) runs on it.
       paperFilledAt: filledAt,
     })).catch(() => null);
   }

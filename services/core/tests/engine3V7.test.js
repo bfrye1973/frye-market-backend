@@ -756,7 +756,10 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 except 
   //   2. the Trader View (display only; reads v7 only while the live gate is published, isEngine3V7Live);
   //   3. the Engine 6 immediate SHADOW observer (ENGINE6_IMMEDIATE_SHADOW_ENABLED=1 only; reuses the live gate on a
   //      local copy; the snapshot drops its output if permission / the Engine 8 order changed).
-  const KNOWN = ["logic/engine6/engine3V7LiveGate.js:", "logic/traderView/buildTraderView.js:", "logic/traderView/engine3V7Cards.js:", "logic/engine6/engine6ImmediateShadow.js:"];
+  //   4. the Engine 6 GO limit backup (owner Dec 8; ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF): reads v7.go only,
+  //      called only inside its flag block (checked below; tests/engine28GoLimit.test.js covers the rules).
+  const KNOWN = ["logic/engine6/engine3V7LiveGate.js:", "logic/traderView/buildTraderView.js:", "logic/traderView/engine3V7Cards.js:", "logic/engine6/engine6ImmediateShadow.js:",
+    "logic/engine28GoLimit/engine6GoLimit.js:"];
   assert.deepEqual(hits.filter((h) => !h.startsWith("jobs/buildStrategySnapshot.js:") && !KNOWN.some((k) => h.startsWith(k))), []);
   const reads = hits.filter((h) => h.startsWith("jobs/") && !/reaction\.engine3V7 = engine3V7Run\.output|\/\//.test(h.split(":").slice(2).join(":")));
   assert.deepEqual(reads, []);
@@ -782,6 +785,10 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 except 
   assert.ok(src.indexOf("AUTHORITY_MUTATION_REJECTED", obsAt) > obsAt, "observer output is dropped if it touched permission / the Engine 8 order");
   const shadow = fs.readFileSync(path.join(root, "logic", "engine6", "engine6ImmediateShadow.js"), "utf8");
   assert.ok(!/writeFileSync|fetch\(|from\s+"[^"]*(engine8|engine9|trading\/)/.test(shadow), "the shadow observer writes nothing and never imports Engine 8 / 9");
+  // 4. GO limit backup: one call, inside its own flag block.
+  const glAt = src.indexOf("evaluateGoLimitForCycle({");
+  const glFlag = src.lastIndexOf("if (goLimitEnabled(process.env)) {", glAt);
+  assert.ok(glAt > 0 && glFlag > 0 && glAt - glFlag < 400 && src.indexOf("evaluateGoLimitForCycle({", glAt + 1) === -1, "the GO limit read runs only inside its flag block");
   // R6 removed Dec 8 2026 (rulebook P12): no neutral visit from Engine 3 any more; the snapshot never builds context.visit from v7.
   assert.ok(!/engine3V7Run\.neutralVisit|ENGINE3_V7_R6_ENABLED|engine3V7R6Enabled/.test(src), "no R6 wiring left in the snapshot");
   assert.ok(!/context\.visit = [^;]*engine3V7\b/.test(src), "the neutral visit is never built from the v7 record in the snapshot");

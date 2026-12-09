@@ -30,6 +30,7 @@
 // Engines 8 / 9. No execution, no orders, no network, no state file.
 
 import { buildEngine4V2Shadow } from "../engine4/v2/buildEngine4V2Shadow.js";
+import { applyGoLimitToPermission } from "../engine28GoLimit/engine6GoLimit.js";
 
 export const ENGINE3_V7_LIVE_GATE_VERSION = "engine6.engine3V7LiveGate.v2";
 export const ENGINE3_V7_LIVE_FLAG = "ENGINE3_V7_LIVE_ENABLED";
@@ -578,9 +579,13 @@ export function buildEngine3V7LiveGateForCycle({ confluence = null, bars5m = [],
  */
 export function selectEngine6PaperPermission({ env = process.env, built = null, confluence = null, engine26LocationCandidate = null } = {}) {
   if (!engine3V7LiveEnabled(env)) return built;
-  return applyEngine3V7LivePermission({
+  const live = applyEngine3V7LivePermission({
     basePaper: built,
     gate: confluence?.context?.reaction?.engine3V7LiveGate ?? null,
     engine26LocationCandidate,
   });
+  // GO limit backup (owner Dec 8; ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF -> `live` unchanged, same object).
+  // A RETEST_LIMIT_ALLOW from Engine 6's GO limit read may turn this stand-down into a PAPER allow with
+  // entryType RETEST_LIMIT (Engine 8 then keeps a WORKING limit; never a market fill).
+  return applyGoLimitToPermission({ env, permission: live, goLimit: confluence?.context?.reaction?.engine6GoLimit ?? null });
 }

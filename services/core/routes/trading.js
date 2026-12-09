@@ -28,6 +28,8 @@ import {
   requireEngine8Admin,
 } from "../logic/trading/schwab/engine8AdminAuth.js";
 
+import { executeRetestLimitFill } from "../logic/engine28GoLimit/retestLimitFillRoute.js";
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -354,6 +356,38 @@ router.post(
         message: String(
           err?.message || err
         ),
+      });
+    }
+  }
+);
+
+/**
+ * POST /api/trading/paper/execute-retest-limit-fill
+ *
+ * GO limit backup (owner Dec 8; ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF -> 409, nothing runs).
+ * Books the PAPER fill of a WORKING retest limit that traded through on a completed 1m bar.
+ * Body: { goKey }. Order and fill come from the working-order store, never from the body.
+ * Same gateway, executor, duplicate guard and journal as execute-canonical; fill price = the limit.
+ */
+router.post(
+  "/paper/execute-retest-limit-fill",
+  requireEngine8Admin,
+  async (req, res) => {
+    try {
+      const out = await executeRetestLimitFill({
+        goKey: req.body?.goKey,
+        runGateway: runEngine8PaperExecution,
+        statusOf: statusCodeForCanonicalResult,
+      });
+      return res.status(out.status).json(out.body);
+    } catch (err) {
+      console.error("[engine8 retest limit fill route] failed:", err?.stack || err);
+      return res.status(500).json({
+        ok: false,
+        rejected: true,
+        reason: "ENGINE8_RETEST_LIMIT_FILL_ERROR",
+        reasonCodes: ["ENGINE8_RETEST_LIMIT_FILL_ERROR"],
+        message: String(err?.message || err),
       });
     }
   }

@@ -15,6 +15,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { goLimitEnabled } from "../logic/engine28GoLimit/goLimitConfig.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,8 +38,11 @@ function upper(value) {
   return String(value ?? "").trim().toUpperCase();
 }
 
+// GO limit backup report (ENGINE6_GO_LIMIT_BACKUP_ENABLED); stays null when the flag is OFF, so the output is unchanged.
+let goLimitReport = null;
+
 function printAndExit(payload, code = 0) {
-  console.log(JSON.stringify(payload, null, 2));
+  console.log(JSON.stringify(goLimitReport ? { ...payload, goLimit: goLimitReport } : payload, null, 2));
   process.exit(code);
 }
 
@@ -97,6 +101,18 @@ try {
   );
 }
 
+// GO limit backup (owner Dec 8; flag ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF): a quick file read only (no
+// network), so the market path is never delayed. The working-order cycle itself runs after this job
+// (jobs/runGoLimitBackup.js, step 4B). OFF: not loaded, nothing changes.
+if (goLimitEnabled(process.env)) {
+  try {
+    const { goLimitMarketBlock } = await import("../logic/engine28GoLimit/goLimitCycle.js");
+    goLimitReport = goLimitMarketBlock({ snapshot });
+  } catch (error) {
+    goLimitReport = { blockMarket: false, error: `GO_LIMIT_LOAD_ERROR: ${String(error?.message || error).slice(0, 200)}` };
+  }
+}
+
 const engine8PaperOrder =
   snapshot?.strategies?.[STRATEGY_ID]
     ?.engine8PaperOrder || null;
@@ -152,6 +168,11 @@ if (
     "ENGINE8_ADAPTER_NOT_READY_ENVIRONMENT_ARMED",
     engine8PaperOrder
   );
+}
+
+// A WORKING limit order (or its fill being booked) counts as the open trade for the duplicate guard.
+if (goLimitReport?.blockMarket === true) {
+  skip("ENGINE8_WORKING_LIMIT_ORDER_ACTIVE", engine8PaperOrder);
 }
 
 const port = Number(process.env.PORT) || 10000;
