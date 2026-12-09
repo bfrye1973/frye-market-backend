@@ -14,9 +14,11 @@ import { goLimitEnabled, GO_LIMIT_FLAG, goLimitDir } from "../logic/engine28GoLi
 import { evaluateGoLimit, applyGoLimitToPermission, wrapEngine8OrderForRetest, openTradeDirectionOf, goKeyOf, limitPlacement } from "../logic/engine28GoLimit/engine6GoLimit.js";
 import { pullbackVolume } from "../logic/engine28GoLimit/pullbackVolume.js";
 import { stepWorkingOrder, applyFillResult, findLimitFill, alertFor, emptyStore, activeOrder } from "../logic/engine28GoLimit/workingOrder.js";
-import { runGoLimitCycle } from "../logic/engine28GoLimit/goLimitCycle.js";
+import { runGoLimitCycle, goLimitMarketBlock } from "../logic/engine28GoLimit/goLimitCycle.js";
 import { executeRetestLimitFill } from "../logic/engine28GoLimit/retestLimitFillRoute.js";
-import { readWorkingOrderStore, writeWorkingOrderStore } from "../logic/engine28GoLimit/workingOrderStore.js";
+import { readWorkingOrderStore, writeWorkingOrderStore, withWorkingOrderStoreLock } from "../logic/engine28GoLimit/workingOrderStore.js";
+const putStore = (s, f) => writeWorkingOrderStore(s, f, { expectedVersion: readWorkingOrderStore(f).version });
+const tmpFile = (tag) => path.join(fs.mkdtempSync(path.join(os.tmpdir(), `e28-gl-${tag}-`)), "working-orders.json");
 
 // Engine 8 PAPER stores resolve their folder when first loaded: point them at a temp folder before any trading
 // module is imported (never the real /var/data paths).
@@ -91,7 +93,12 @@ test("flag OFF: every hook in the snapshot builder, bridge, gateway and executor
   const gate = fs.readFileSync(path.join(CORE, "logic/engine6/engine3V7LiveGate.js"), "utf8");
   assert.match(gate, /if \(!engine3V7LiveEnabled\(env\)\) return built;[\s\S]{0,700}return applyGoLimitToPermission\(\{ env, permission: live,/);
   const bridge = fs.readFileSync(path.join(CORE, "jobs/autoExecuteCanonicalPaperTrade.js"), "utf8");
-  assert.match(bridge, /if \(goLimitEnabled\(process\.env\)\) \{\s*try \{\s*const \{ runGoLimitCycle \} = await import/);
+  assert.match(bridge, /if \(goLimitEnabled\(process\.env\)\) \{\s*try \{\s*const \{ goLimitMarketBlock \} = await import/);
+  assert.doesNotMatch(bridge, /runGoLimitCycle|fetch\(.*go-limit/, "the bridge never waits on the limit cycle");
+  const runner = fs.readFileSync(path.join(CORE, "routes/runAllEngines.js"), "utf8");
+  const s4 = runner.indexOf('name: "engine8_auto_paper_execution"'), s4b = runner.indexOf('name: "engine8_go_limit_backup"');
+  assert.ok(s4 > 0 && s4b > s4, "step 4B runs after the market path");
+  assert.match(runner.slice(s4b - 900, s4b), /ENGINE6_GO_LIMIT_BACKUP_ENABLED/);
   assert.match(bridge, /goLimitReport \? \{ \.\.\.payload, goLimit: goLimitReport \} : payload/);
   assert.match(bridge, /if \(goLimitReport\?\.blockMarket === true\)/);
   const gw = fs.readFileSync(path.join(CORE, "logic/trading/runEngine8PaperExecution.js"), "utf8");
@@ -229,7 +236,7 @@ test("Engine 6: no entry while a trade is open; one retest per visit", () => {
 
 test("Engine 6: a working order -> HOLD while the GO stands; CANCEL with go.endReason when it ends; GO replaced; Engine 4 opposite; volume rising", () => {
   const key = `GO-${T0}-LONG`;
-  const store = { orders: { [key]: { goKey: key, visitId: "V1", status: "WORKING" } } };
+  const store = { orders: { [key]: { goKey: key, visitId: "V1", status: "WORKING", expiresAtMs: T0 + 60 * MIN } } };
   assert.equal(evaluateGoLimit(evalArgs({ args: { store } })).action, "RETEST_LIMIT_HOLD");
   const ended = evaluateGoLimit(evalArgs({ go: { active: false, endReason: "HELD_10M_BREAK_AGAINST", endDetail: "10m closes below" }, args: { store } }));
   assert.deepEqual([ended.action, ended.cancelReason], ["RETEST_LIMIT_CANCEL", "HELD_10M_BREAK_AGAINST"]);
@@ -345,7 +352,20 @@ test("Engine 8: kill switch always cancels (even over a fill bar); another trade
   assert.equal(activeOrder(hold.store).status, "WORKING", "no Engine 6 record: keeps working until its own expiry");
 });
 
-test("Engine 8: fill booking result -> FILLED / FILL_REJECTED / retry on transport error / give up after 5 min", () => {
+test("Engine 8: no expiry + no fresh Engine 3 / Engine 6 read -> cancel STALE_GO (never held forever)", () => {
+  const store = placed();
+  const key = `GO-${T0}-LONG`;
+  const noExp = { ...store, orders: { [key]: { ...store.orders[key], expiresAtMs: null } } };
+  const placeMin = Math.floor(PLACE_AT / MIN) * MIN;
+  assert.equal(stepWorkingOrder({ store: noExp, decision: null, nowMs: placeMin + 3 * MIN }).store.orders[key].cancelReason, "STALE_GO");
+  assert.equal(stepWorkingOrder({ store: noExp, decision: { ...allow(), action: "RETEST_LIMIT_HOLD", evaluatedAtMs: placeMin - 10 * MIN }, nowMs: placeMin + 3 * MIN }).store.orders[key].cancelReason, "STALE_GO");
+  assert.equal(activeOrder(stepWorkingOrder({ store: noExp, decision: { ...allow(), action: "RETEST_LIMIT_HOLD", evaluatedAtMs: placeMin + 3 * MIN }, nowMs: placeMin + 3 * MIN }).store).status, "WORKING");
+  // Engine 6 side: stale v7 + working order without expiry -> cancel STALE_GO.
+  const ev = evaluateGoLimit({ ...evalArgs({ args: { store: { orders: { [key]: { goKey: key, status: "WORKING", expiresAtMs: null } } } } }), v7: v7Of(goRec(), NOW - 10 * MIN) });
+  assert.deepEqual([ev.action, ev.cancelReason, ev.goKey], ["RETEST_LIMIT_CANCEL", "STALE_GO", key]);
+});
+
+test("Engine 8: fill booking result -> FILLED / FILL_REJECTED / retry on transport error / UNKNOWN after 5 min", () => {
   const store = placed();
   const placeMin = Math.floor(PLACE_AT / MIN) * MIN;
   const pend = stepWorkingOrder({ store, decision: null, bars1m: [m1(placeMin + MIN, 7230, 7240)], nowMs: placeMin + 3 * MIN }).store;
@@ -357,7 +377,88 @@ test("Engine 8: fill booking result -> FILLED / FILL_REJECTED / retry on transpo
   const retry = applyFillResult({ store: pend, goKey: key, result: { ok: false, transportError: true }, nowMs: placeMin + 3 * MIN });
   assert.equal(retry.changed, false);
   const late = stepWorkingOrder({ store: pend, decision: null, nowMs: placeMin + 9 * MIN });
-  assert.equal(late.store.orders[key].status, "FILL_REJECTED");
+  assert.equal(late.store.orders[key].status, "FILL_UNKNOWN");
+});
+
+test("Engine 8: a DUPLICATE answer is never a rejection: FILLED when the journal shows the fill, else FILL_UNKNOWN", () => {
+  const placeMin = Math.floor(PLACE_AT / MIN) * MIN;
+  const pend = stepWorkingOrder({ store: placed(), decision: null, bars1m: [m1(placeMin + MIN, 7230, 7240)], nowMs: placeMin + 3 * MIN }).store;
+  const key = `GO-${T0}-LONG`;
+  const dup = { ok: false, status: "DUPLICATE_ORDER_BLOCKED", blocker: "FINAL_DUPLICATE_CHECK_FAILED", duplicateState: { idempotencyKeyAlreadyUsed: true } };
+  const jt = { tradeId: "TRD-9", strategyId: "intraday_scalp@10m", accountMode: "PAPER", direction: "LONG", entry: { price: 7234, time: iso(placeMin + 2 * MIN), marketEntry: { entryType: "RETEST_LIMIT", goKey: key } } };
+  const ok = applyFillResult({ store: pend, goKey: key, result: dup, nowMs: placeMin + 4 * MIN, journalCheck: { ok: true, trades: [jt] } });
+  assert.deepEqual([ok.store.orders[key].status, ok.store.orders[key].tradeId, ok.store.orders[key].confirmedBy], ["FILLED", "TRD-9", "JOURNAL_AFTER_DUPLICATE"]);
+  const other = { ...jt, tradeId: "OTHER", direction: "SHORT" };
+  assert.equal(applyFillResult({ store: pend, goKey: key, result: dup, nowMs: placeMin + 4 * MIN, journalCheck: { ok: true, trades: [other] } }).store.orders[key].status, "FILL_UNKNOWN");
+  assert.equal(applyFillResult({ store: pend, goKey: key, result: dup, nowMs: placeMin + 4 * MIN, journalCheck: { ok: false } }).store.orders[key].status, "FILL_UNKNOWN");
+  assert.equal(applyFillResult({ store: pend, goKey: key, result: { ok: true, duplicate: true }, nowMs: placeMin + 4 * MIN, journalCheck: { ok: true, trades: [jt] } }).store.orders[key].status, "FILLED");
+});
+
+test("restart: a fill booked by a run that stopped before writing FILLED is confirmed from the journal on the next run", async () => {
+  const file = tmpFile("restart");
+  const placeMin = Math.floor(PLACE_AT / MIN) * MIN;
+  const key = `GO-${T0}-LONG`;
+  const snap = { strategies: { "intraday_scalp@10m": { confluence: { context: { reaction: { engine6GoLimit: { ...allow(), action: "RETEST_LIMIT_HOLD" } } } }, engine8PaperOrder: adapterReady() } } };
+  putStore(placed(), file);
+  const booked = [];
+  // Run 1: books the fill, then "crashes" before the FILLED write (the write after booking throws).
+  let writes = 0;
+  const crashWrite = (s, f, o) => { writes += 1; if (writes === 2) throw new Error("process killed"); return writeWorkingOrderStore(s, f, o); };
+  const r1 = await runGoLimitCycle({ env: ON, file, snapshot: snap, nowMs: placeMin + 3 * MIN, writeStore: crashWrite,
+    fetchBars1m: async () => ({ ok: true, bars: [m1(placeMin + MIN, 7230, 7240)] }), requestFill: async ({ goKey }) => { booked.push(goKey); return { ok: true, fillCreated: true, tradeId: "TRD-9" }; } });
+  assert.match(r1.error, /process killed/);
+  assert.equal(readWorkingOrderStore(file).store.orders[key].status, "FILL_PENDING");
+  assert.equal(r1.blockMarket, true, "still blocks the market path");
+  // Run 2 (restart): Engine 8 answers duplicate; the journal shows the trade -> FILLED, never FILL_REJECTED.
+  const jt = { tradeId: "TRD-9", strategyId: "intraday_scalp@10m", accountMode: "PAPER", direction: "LONG", entry: { price: 7234, time: iso(placeMin + 2 * MIN), marketEntry: { entryType: "RETEST_LIMIT", goKey: key } } };
+  const r2 = await runGoLimitCycle({ env: ON, file, snapshot: snap, nowMs: placeMin + 4 * MIN, requestFill: async () => ({ ok: false, status: "DUPLICATE_ORDER_BLOCKED", duplicateBlocked: true }),
+    readJournal: async () => ({ ok: true, trades: [jt] }) });
+  assert.deepEqual(r2.events, ["FILLED"]);
+  const o = readWorkingOrderStore(file).store.orders[key];
+  assert.deepEqual([o.status, o.tradeId, booked.length], ["FILLED", "TRD-9", 1]);
+});
+
+test("store lock + version: an overlapping run does nothing; a stale write can never overwrite FILLED", async () => {
+  const file = tmpFile("lock");
+  const placeMin = Math.floor(PLACE_AT / MIN) * MIN;
+  const key = `GO-${T0}-LONG`;
+  putStore(placed(), file);
+  const snap = { strategies: { "intraday_scalp@10m": { confluence: { context: { reaction: { engine6GoLimit: { ...allow(), action: "RETEST_LIMIT_HOLD" } } } }, engine8PaperOrder: adapterReady() } } };
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const a = runGoLimitCycle({ env: ON, file, snapshot: snap, nowMs: placeMin + 3 * MIN, fetchBars1m: async () => ({ ok: true, bars: [m1(placeMin + MIN, 7230, 7240)] }),
+    requestFill: async () => { await gate; return { ok: true, fillCreated: true, tradeId: "TRD-A" }; } });
+  await new Promise((r) => setTimeout(r, 20));
+  let bFill = 0;
+  const b = await runGoLimitCycle({ env: ON, file, snapshot: snap, nowMs: placeMin + 3 * MIN + 30000, fetchBars1m: async () => ({ ok: true, bars: [m1(placeMin + MIN, 7230, 7240)] }), requestFill: async () => { bFill += 1; return { ok: false, transportError: true }; } });
+  assert.deepEqual([b.busy, b.blockMarket, bFill], [true, true, 0], "second run sees the lock and changes nothing");
+  release();
+  const ra = await a;
+  assert.deepEqual(ra.events, ["FILL_DETECTED", "FILLED"]);
+  const after = readWorkingOrderStore(file);
+  assert.equal(after.store.orders[key].status, "FILLED");
+  // A writer that read the store before the FILLED write (older version) is refused.
+  const stale = { ...after.store, orders: { [key]: { ...after.store.orders[key], status: "FILL_PENDING" } } };
+  const w = writeWorkingOrderStore(stale, file, { expectedVersion: after.version - 1 });
+  assert.deepEqual([w.ok, w.conflict], [false, true]);
+  assert.equal(readWorkingOrderStore(file).store.orders[key].status, "FILLED");
+  // A crashed run's old lock is broken; a fresh one is respected.
+  fs.writeFileSync(`${file}.lock`, "{}");
+  assert.equal((await withWorkingOrderStoreLock(file, async () => 1)).locked, false);
+  const old = new Date(Date.now() - 10 * MIN);
+  fs.utimesSync(`${file}.lock`, old, old);
+  assert.deepEqual(await withWorkingOrderStoreLock(file, async () => 1), { locked: true, value: 1 });
+  assert.equal(fs.existsSync(`${file}.lock`), false);
+});
+
+test("bridge quick check: file read only; WORKING blocks the market path; unreadable / OFF never blocks", () => {
+  const file = tmpFile("quick");
+  assert.equal(goLimitMarketBlock({ env: OFF, file }), null);
+  assert.equal(goLimitMarketBlock({ env: ON, file }).blockMarket, false);
+  putStore(placed(), file);
+  assert.deepEqual([goLimitMarketBlock({ env: ON, file }).blockMarket, goLimitMarketBlock({ env: ON, file }).active.status], [true, "WORKING"]);
+  fs.writeFileSync(file, "{bad");
+  assert.equal(goLimitMarketBlock({ env: ON, file }).blockMarket, false);
 });
 
 test("Watchdog texts: working @X (stop, P1, expires), filled, cancelled: reason", () => {
@@ -371,15 +472,14 @@ test("Watchdog texts: working @X (stop, P1, expires), filled, cancelled: reason"
 
 // ---------------- the bridge step end to end (injected deps) ----------------
 test("bridge cycle: place -> working (market blocked) -> fill booked at the limit -> FILLED; alerts once each; no Ironbeam call path", async () => {
-  let mem = { status: "MISSING", store: emptyStore() };
-  const readStore = () => JSON.parse(JSON.stringify(mem));
-  const writeStore = (s) => { mem = { status: "OK", store: JSON.parse(JSON.stringify(s)) }; };
+  let file = tmpFile("bridge");
+  const mem = { get store() { return readWorkingOrderStore(file).store; } };
   const alerts = [];
   const fills = [];
   const placeMin = Math.floor(PLACE_AT / MIN) * MIN;
   const snap = (decision, order) => ({ strategies: { "intraday_scalp@10m": { confluence: { context: { reaction: { engine6GoLimit: decision } } }, engine8PaperOrder: order } } });
   const env = { ...ON, PAPER_TRADE_ALERTS_ENABLED: "1" };
-  const deps = { env, readStore, writeStore, sendAlert: async (a) => { alerts.push(a.title); }, requestFill: async ({ goKey }) => { fills.push(goKey); return { ok: true, fillCreated: true, tradeId: "T-9" }; } };
+  const deps = { env, get file() { return file; }, sendAlert: async (a) => { alerts.push(a.title); }, requestFill: async ({ goKey }) => { fills.push(goKey); return { ok: true, fillCreated: true, tradeId: "T-9" }; } };
   const r1 = await runGoLimitCycle({ ...deps, snapshot: snap(allow(), wrapped()), nowMs: PLACE_AT, fetchBars1m: async () => { throw new Error("no bars needed before placement"); } });
   assert.deepEqual([r1.events, r1.blockMarket], [["PLACED"], true]);
   const r2 = await runGoLimitCycle({ ...deps, snapshot: snap({ ...allow(), action: "RETEST_LIMIT_HOLD" }, adapterReady()), nowMs: placeMin + 2 * MIN, fetchBars1m: async () => ({ ok: true, bars: [m1(placeMin + MIN, 7236, 7240)] }) });
@@ -396,11 +496,11 @@ test("bridge cycle: place -> working (market blocked) -> fill booked at the limi
   assert.equal(alerts.length, 2);
   // Alerts off: same trading result, no alert.
   const quiet = [];
-  mem = { status: "MISSING", store: emptyStore() };
-  await runGoLimitCycle({ ...deps, env: ON, sendAlert: async (a) => quiet.push(a), snapshot: snap(allow(), wrapped()), nowMs: PLACE_AT });
+  file = tmpFile("bridge2");
+  await runGoLimitCycle({ ...deps, file, env: ON, sendAlert: async (a) => quiet.push(a), snapshot: snap(allow(), wrapped()), nowMs: PLACE_AT });
   assert.equal(quiet.length, 0);
   // An unreadable store places nothing and never blocks the market path.
-  const bad = await runGoLimitCycle({ ...deps, readStore: () => ({ status: "CORRUPT", store: null }), snapshot: snap(allow(), wrapped()), nowMs: PLACE_AT });
+  const bad = await runGoLimitCycle({ ...deps, file, readStore: () => ({ status: "CORRUPT", store: null }), snapshot: snap(allow(), wrapped()), nowMs: PLACE_AT });
   assert.deepEqual([bad.blockMarket, bad.error], [false, "GO_LIMIT_STORE_UNREADABLE"]);
   for (const f of ["goLimitCycle.js", "workingOrder.js", "engine6GoLimit.js", "workingOrderStore.js"]) {
     assert.doesNotMatch(fs.readFileSync(path.join(CORE, "logic/engine28GoLimit", f), "utf8"), /from "[^"]*ironbeam[^"]*"|mirrorPaperEntry|import\([^)]*ironbeam/i, f);
@@ -426,12 +526,12 @@ test("fill route: only a FILL_PENDING order at its limit; the gateway gets the f
   const store = placed();
   const key = `GO-${T0}-LONG`;
   const placeMin = Math.floor(PLACE_AT / MIN) * MIN;
-  writeWorkingOrderStore(store, path.join(dir, "working-orders.json"));
+  putStore(store, path.join(dir, "working-orders.json"));
   let seen = null;
   const gw = async (a) => { seen = a; return { ok: true }; };
   assert.equal((await executeRetestLimitFill({ env, goKey: key, runGateway: gw })).body.reason, "WORKING_ORDER_STATUS_WORKING");
   const pend = stepWorkingOrder({ store, decision: null, bars1m: [m1(placeMin + MIN, 7230, 7240)], nowMs: placeMin + 3 * MIN }).store;
-  writeWorkingOrderStore(pend, path.join(dir, "working-orders.json"));
+  putStore(pend, path.join(dir, "working-orders.json"));
   assert.equal((await executeRetestLimitFill({ env, goKey: "nope", runGateway: gw })).status, 404);
   const ok = await executeRetestLimitFill({ env, goKey: key, runGateway: gw });
   assert.equal(ok.status, 200);
@@ -439,7 +539,7 @@ test("fill route: only a FILL_PENDING order at its limit; the gateway gets the f
   assert.deepEqual([seen.engine8PaperOrder.entryType, seen.engine8PaperOrder.limitFill.price, seen.engine8PaperOrder.status], ["RETEST_LIMIT", 7234, "READY_TO_CREATE_PAPER_ORDER"]);
   const tampered = JSON.parse(JSON.stringify(pend));
   tampered.orders[key].fill.price = 7240;
-  writeWorkingOrderStore(tampered, path.join(dir, "working-orders.json"));
+  putStore(tampered, path.join(dir, "working-orders.json"));
   assert.equal((await executeRetestLimitFill({ env, goKey: key, runGateway: gw })).body.reason, "FILL_NOT_AT_LIMIT");
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -498,7 +598,7 @@ test("executor: a RETEST_LIMIT ticket fills at the limit at the bar close (no ma
       direction: "LONG", side: "BUY", paper: true, qty: 3, contracts: 3, orderType: "LIMIT", entry: { price: 7240 }, stop: { price: 7167.75 },
       targets: [{ targetId: "T1", price: 7290 }, { targetId: "T2", price: 7310 }, { targetId: "T3", price: 7310 }],
       engine7: { dollarsPerPoint: 5 }, sourceSignal: { engine: "engine8", executionId: "E8X-" + k }, ...extra });
-    const barOpen = Math.floor(Date.now() / 60000) * 60000 - 2 * 60000;
+    const barOpen = Math.floor(Date.now() / 60000) * 60000 - 4 * 60000; // bar closed ~3 min ago: still mirrored (booking time)
     const limitFill = { price: 7234, barOpenTime: iso(barOpen), barCloseTime: iso(barOpen + 60000) };
     const r = await paper.executeTradeTicket(base("GL-1", { entryType: "RETEST_LIMIT", goKey: "GO-1-LONG", limitFill }));
     assert.equal(r.ok, true, JSON.stringify(r));
@@ -508,7 +608,7 @@ test("executor: a RETEST_LIMIT ticket fills at the limit at the bar close (no ma
     const o = orders.find((x) => x.idempotencyKey === "GL-1");
     assert.deepEqual([o.orderType, o.marketEntry.orderType, o.marketEntry.entryType, o.marketEntry.limitPrice, o.filledAt], ["LIMIT", "LIMIT", "RETEST_LIMIT", 7234, iso(barOpen + 60000)]);
     for (let i = 0; i < 40 && ib.filter((u) => u.endsWith("/place")).length < 3; i++) await new Promise((x) => setTimeout(x, 50));
-    assert.equal(ib.filter((u) => u.endsWith("/place")).length, 3, "the real PAPER fill is mirrored (fill 60 s old)");
+    assert.equal(ib.filter((u) => u.endsWith("/place")).length, 3, "the real PAPER fill is mirrored: Ironbeam's age check uses the booking time, not the 3-min-old bar close");
     // Invalid limit fill: refused, never filled at market.
     const bad = await paper.executeTradeTicket(base("GL-2", { entryType: "RETEST_LIMIT", limitFill: { price: null } }));
     assert.deepEqual([bad.ok, bad.reason, ohlcCalls.length], [false, "RETEST_LIMIT_FILL_INVALID", 0]);

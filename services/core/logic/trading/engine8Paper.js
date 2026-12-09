@@ -882,7 +882,10 @@ try {
       p1: priceOf("T1", 0),
       p2: priceOf("T2", 1),
       p3: priceOf("T3", 2),
-      paperFilledAt: filledAt,
+      // A RETEST_LIMIT fill is dated at its 1m bar close; Ironbeam's "never chase" age check (2 min) uses the time
+      // the fill was booked here instead, so a fill booked one cycle after its bar is still copied. Ironbeam enters
+      // with market brackets at that moment, so its price can differ from the PAPER limit.
+      paperFilledAt: marketEntry?.entryType === "RETEST_LIMIT" ? nowIso() : filledAt,
     })).catch(() => null);
   }
 

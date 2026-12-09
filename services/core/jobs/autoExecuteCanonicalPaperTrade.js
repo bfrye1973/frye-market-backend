@@ -101,14 +101,15 @@ try {
   );
 }
 
-// GO limit backup (owner Dec 8; flag ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF). Runs before the market path:
-// places / fills / cancels the one WORKING limit order. OFF: not loaded, nothing changes.
+// GO limit backup (owner Dec 8; flag ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF): a quick file read only (no
+// network), so the market path is never delayed. The working-order cycle itself runs after this job
+// (jobs/runGoLimitBackup.js, step 4B). OFF: not loaded, nothing changes.
 if (goLimitEnabled(process.env)) {
   try {
-    const { runGoLimitCycle } = await import("../logic/engine28GoLimit/goLimitCycle.js");
-    goLimitReport = await runGoLimitCycle({ snapshot });
+    const { goLimitMarketBlock } = await import("../logic/engine28GoLimit/goLimitCycle.js");
+    goLimitReport = goLimitMarketBlock();
   } catch (error) {
-    goLimitReport = { enabled: true, blockMarket: false, error: `GO_LIMIT_LOAD_ERROR: ${String(error?.message || error).slice(0, 200)}` };
+    goLimitReport = { blockMarket: false, error: `GO_LIMIT_LOAD_ERROR: ${String(error?.message || error).slice(0, 200)}` };
   }
 }
 

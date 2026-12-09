@@ -65,6 +65,12 @@ const ENGINE8_AUTO_PAPER_EXECUTOR_JOB = path.resolve(
   "jobs/autoExecuteCanonicalPaperTrade.js"
 );
 
+// Step 4B (flag ENGINE6_GO_LIMIT_BACKUP_ENABLED only): GO limit working-order cycle, after the market path.
+const ENGINE8_GO_LIMIT_JOB = path.resolve(
+  CORE_DIR,
+  "jobs/runGoLimitBackup.js"
+);
+
 // Optional Engine 6E diagnostics, isolated from permission and execution.
 const ENGINE6E_FUNNEL_RECORDER_JOB = path.resolve(
   CORE_DIR,
@@ -418,6 +424,25 @@ async function handle(req, res) {
         args: [ENGINE8_AUTO_PAPER_EXECUTOR_JOB],
         cwd: CORE_DIR,
       });
+    }
+
+    // STEP 4B: GO limit backup working order (owner Dec 8; ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF).
+    // Runs after step 4 so the market path is never delayed; its result never changes `ok` / `code`.
+    if (
+      ["1", "TRUE", "YES", "ON"].includes(String(process.env.ENGINE6_GO_LIMIT_BACKUP_ENABLED || "").trim().toUpperCase()) &&
+      step3a.code === 0
+    ) {
+      let marketOrderCreated = false;
+      try { marketOrderCreated = JSON.parse(step4.stdout)?.execution?.orderCreated === true; } catch { marketOrderCreated = false; }
+      const step4b = await runStep({
+        name: "engine8_go_limit_backup",
+        cmd: "node",
+        args: [ENGINE8_GO_LIMIT_JOB],
+        cwd: CORE_DIR,
+        env: { ENGINE6_GO_LIMIT_MARKET_ORDER_CREATED: marketOrderCreated ? "1" : "0" },
+      });
+      console.log("[engine8-go-limit] " + tail(step4b.stdout, 4000));
+      if (step4b.code !== 0) console.error("[engine8-go-limit] " + tail(step4b.stderr, 1000));
     }
 
     // Optional non-authoritative diagnostic. Never gates or retries execution.

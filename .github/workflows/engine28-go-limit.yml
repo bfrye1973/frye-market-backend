@@ -10,6 +10,8 @@ on:
       - "services/core/logic/trading/runEngine8PaperExecution.js"
       - "services/core/routes/trading.js"
       - "services/core/jobs/autoExecuteCanonicalPaperTrade.js"
+      - "services/core/jobs/runGoLimitBackup.js"
+      - "services/core/routes/runAllEngines.js"
       - "services/core/jobs/buildStrategySnapshot.js"
       - "services/core/tests/engine28GoLimit.test.js"
       - "scripts/research/engine28GoLimit/**"
@@ -34,6 +36,8 @@ jobs:
           for f in services/core/logic/engine28GoLimit/*.js; do node --check "$f"; done
           node --check services/core/jobs/buildStrategySnapshot.js
           node --check services/core/jobs/autoExecuteCanonicalPaperTrade.js
+          node --check services/core/jobs/runGoLimitBackup.js
+          node --check services/core/routes/runAllEngines.js
           node --check services/core/routes/trading.js
       - name: GO limit tests (synthetic only) and neighbours
         run: |

@@ -84,6 +84,10 @@ export function alertFor(event, order) {
     return { title: `S1 ${side} LIMIT CANCELLED`,
       message: `Strategy 1 PAPER ${side} limit @${fmt(order.limitPrice)} cancelled: ${order.cancelReason ?? "?"}${order.cancelDetail ? ` (${order.cancelDetail})` : ""}.` };
   }
+  if (event === "FILL_UNKNOWN") {
+    return { title: `S1 ${side} LIMIT FILL UNKNOWN`,
+      message: `Strategy 1 PAPER ${side} limit @${fmt(order.limitPrice)}: fill could not be confirmed (${order.cancelReason ?? "?"}). Check the Journal.`, priority: 1 };
+  }
   if (event === "FILL_REJECTED") {
     return { title: `S1 ${side} LIMIT FILL NOT BOOKED`,
       message: `Strategy 1 PAPER ${side} limit @${fmt(order.limitPrice)} traded but Engine 8 did not book it: ${order.cancelReason ?? "?"}.`, priority: 1 };
@@ -118,6 +122,9 @@ export function stepWorkingOrder({ store = null, decision = null, engine8PaperOr
       const otherTrade = openTradeDirection && !cur.fill;
       const fill = killSwitch ? null : findLimitFill({ order: cur, bars1m, nowMs: now, config });
       const expired = num(cur.expiresAtMs) !== null && now >= cur.expiresAtMs;
+      // No expiry known and no fresh Engine 6 / v7 read: nothing bounds the order -> cancel (Sentinel #704).
+      const decisionFresh = decision && num(decision.evaluatedAtMs) !== null && now - decision.evaluatedAtMs <= config.goRecordMaxAgeMs;
+      const staleGo = num(cur.expiresAtMs) === null && (!decisionFresh || (decision.blockers ?? []).some((b) => String(b).startsWith("ENGINE3_V7_NOT_HEALTHY_OR_STALE")));
       if (killSwitch) cancel(cur, "KILL_SWITCH");
       else if (fill && (!cancelNow || fill.barCloseMs <= decisionAt) && (!expired || fill.barCloseMs <= cur.expiresAtMs) && !otherTrade) {
         put({ ...cur, status: "FILL_PENDING", fill, fillDetectedAtMs: now });
@@ -125,6 +132,7 @@ export function stepWorkingOrder({ store = null, decision = null, engine8PaperOr
       } else if (otherTrade) cancel(cur, "ANOTHER_TRADE_OPEN", `open ${openTradeDirection} trade`);
       else if (cancelNow) cancel(cur, decision.cancelReason ?? "ENGINE6_CANCEL", decision.cancelDetail ?? null);
       else if (expired) cancel(cur, "EXPIRED_GO_TIME_LIMIT", `expired ${iso(cur.expiresAtMs)}`);
+      else if (staleGo) cancel(cur, "STALE_GO", "no expiry and no fresh Engine 3 / Engine 6 read");
       else {
         const last = (Array.isArray(bars1m) ? bars1m : []).map((b) => normalizeBar1m(b, config.fillBarMs)).filter((b) => b && b.closeMs <= now).at(-1);
         if (last && last.openMs !== cur.lastCheckedBarOpenMs) put({ ...cur, lastCheckedBarOpenMs: last.openMs });
@@ -132,8 +140,8 @@ export function stepWorkingOrder({ store = null, decision = null, engine8PaperOr
     } else if (cur && cur.status === "FILL_PENDING" && killSwitch) {
       cancel(cur, "KILL_SWITCH", "fill not booked");
     } else if (cur && cur.status === "FILL_PENDING" && num(cur.fillDetectedAtMs) !== null && now - cur.fillDetectedAtMs > config.fillConfirmMaxMs) {
-      put({ ...cur, status: "FILL_REJECTED", cancelReason: "FILL_NOT_CONFIRMED_IN_TIME (check the Journal)", endedAtMs: now, endedAt: iso(now) });
-      events.push({ type: "FILL_REJECTED", goKey: cur.goKey });
+      put({ ...cur, status: "FILL_UNKNOWN", cancelReason: "FILL_NOT_CONFIRMED_IN_TIME (check the Journal)", endedAtMs: now, endedAt: iso(now) });
+      events.push({ type: "FILL_UNKNOWN", goKey: cur.goKey });
     }
     cur = activeOrder(next);
     // Place a new working order (never in the same cycle as an end, never twice for a key).
@@ -163,18 +171,53 @@ export function stepWorkingOrder({ store = null, decision = null, engine8PaperOr
   }
 }
 
-/** Record the executor's answer for a FILL_PENDING order. */
-export function applyFillResult({ store, goKey, result, nowMs }) {
+/**
+ * Engine 8 refused the booking as a duplicate (its ledger / duplicate guard already has this key, e.g. the fill was
+ * booked by an earlier run that stopped before writing FILLED). Never a rejection: confirm from the journal.
+ */
+export function isDuplicateFillResult(result) {
+  const codes = [result?.status, result?.blocker, result?.reason, ...(Array.isArray(result?.reasonCodes) ? result.reasonCodes : [])].map((x) => String(x ?? ""));
+  return result?.duplicate === true || result?.duplicateBlocked === true || result?.duplicateState?.idempotencyKeyAlreadyUsed === true
+    || codes.some((c) => c === "DUPLICATE_ORDER_BLOCKED" || c === "FINAL_DUPLICATE_CHECK_FAILED" || c.startsWith("ORIGINAL_PAPER_EXECUTION_RESERVED"));
+}
+
+/** Journal trade that is this order's fill: Strategy 1 PAPER, same side, entry RETEST_LIMIT with this GO key (or at the limit after the fill bar opened). */
+export function journalTradeForOrder(order, trades = []) {
+  for (const t of Array.isArray(trades) ? trades : []) {
+    if (String(t?.strategyId ?? "") !== "intraday_scalp@10m" || String(t?.accountMode ?? "").toUpperCase() !== "PAPER") continue;
+    if (String(t?.direction ?? "").toUpperCase() !== order?.side) continue;
+    const me = t?.entry?.marketEntry ?? {};
+    if (me.goKey && me.goKey === order.goKey) return t;
+    const at = Date.parse(t?.entry?.time ?? "");
+    if (me.entryType === ENTRY_TYPE_RETEST_LIMIT && num(t?.entry?.price) === num(order.limitPrice) && Number.isFinite(at) && at >= (order.fill?.barOpenMs ?? Infinity)) return t;
+  }
+  return null;
+}
+
+/**
+ * Record the executor's answer for a FILL_PENDING order.
+ * @param journalCheck for a duplicate answer: { ok: true, trades } (journal read) or { ok: false } (could not read)
+ * FILLED when booked now or confirmed in the journal; FILL_UNKNOWN when a duplicate cannot be confirmed (never
+ * FILL_REJECTED for a duplicate); FILL_REJECTED only for a real refusal; transport errors retry.
+ */
+export function applyFillResult({ store, goKey, result, nowMs, journalCheck = null }) {
   const o = store?.orders?.[goKey];
   if (!o || o.status !== "FILL_PENDING") return { store, events: [], changed: false };
-  const filled = result?.ok === true && (result?.fillCreated === true || result?.orderCreated === true || result?.duplicate === true);
   const next = { ...store, orders: { ...store.orders } };
-  if (filled) {
+  if (isDuplicateFillResult(result)) {
+    const t = journalCheck?.ok === true ? journalTradeForOrder(o, journalCheck.trades) : null;
+    if (t) {
+      next.orders[goKey] = { ...o, status: "FILLED", tradeId: t.tradeId ?? null, confirmedBy: "JOURNAL_AFTER_DUPLICATE", bookedAtMs: nowMs, endedAtMs: nowMs, endedAt: iso(nowMs) };
+      return { store: next, events: [{ type: "FILLED", goKey }], changed: true };
+    }
+    next.orders[goKey] = { ...o, status: "FILL_UNKNOWN", cancelReason: journalCheck?.ok === true ? "DUPLICATE_NOT_FOUND_IN_JOURNAL (check the Journal)" : "DUPLICATE_JOURNAL_UNREADABLE (check the Journal)", endedAtMs: nowMs, endedAt: iso(nowMs) };
+    return { store: next, events: [{ type: "FILL_UNKNOWN", goKey }], changed: true };
+  }
+  if (result?.ok === true && (result?.fillCreated === true || result?.orderCreated === true)) {
     next.orders[goKey] = { ...o, status: "FILLED", tradeId: result?.tradeId ?? null, bookedAtMs: nowMs, endedAtMs: nowMs, endedAt: iso(nowMs) };
     return { store: next, events: [{ type: "FILLED", goKey }], changed: true };
   }
-  const retryable = result?.transportError === true;
-  if (retryable) return { store, events: [], changed: false };
+  if (result?.transportError === true) return { store, events: [], changed: false };
   const reason = result?.blocker || result?.reason || (Array.isArray(result?.reasonCodes) ? result.reasonCodes.join(",") : null) || "ENGINE8_REJECTED";
   next.orders[goKey] = { ...o, status: "FILL_REJECTED", cancelReason: String(reason).slice(0, 160), endedAtMs: nowMs, endedAt: iso(nowMs) };
   return { store: next, events: [{ type: "FILL_REJECTED", goKey }], changed: true };

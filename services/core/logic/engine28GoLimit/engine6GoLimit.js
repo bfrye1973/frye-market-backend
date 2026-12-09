@@ -114,7 +114,11 @@ export function evaluateGoLimit({ v7 = null, engine4V8 = null, bars5m = [], todT
     // ---- a working order exists: hold or cancel it ----
     if (working) {
       const sameGo = key && working.goKey === key;
-      if (!healthy) { out.action = "RETEST_LIMIT_HOLD"; out.blockers.push("ENGINE3_V7_NOT_HEALTHY_OR_STALE_HOLDING"); return out; } // no fresh read: Engine 8's own expiry still applies
+      if (!healthy) {
+        // No fresh v7 read: hold only while the order has a known expiry (Engine 8 enforces it); otherwise cancel.
+        if (num(working.expiresAtMs) === null) return Object.assign(out, { action: "RETEST_LIMIT_CANCEL", cancelReason: "STALE_GO", cancelDetail: "no fresh Engine 3 read and no expiry", goKey: working.goKey });
+        out.action = "RETEST_LIMIT_HOLD"; out.blockers.push("ENGINE3_V7_NOT_HEALTHY_OR_STALE_HOLDING"); return out;
+      }
       if (!go || !sameGo) return Object.assign(out, { action: "RETEST_LIMIT_CANCEL", cancelReason: "GO_REPLACED", cancelDetail: go ? `new GO ${key}` : "no GO record", goKey: working.goKey });
       if (go.active !== true) return Object.assign(out, { action: "RETEST_LIMIT_CANCEL", cancelReason: go.endReason || "GO_ENDED", cancelDetail: go.endDetail ?? null });
       if (engine4Opposite(out.side, engine4V8)) return Object.assign(out, { action: "RETEST_LIMIT_CANCEL", cancelReason: "ENGINE4_OPPOSITE", cancelDetail: `Engine 4 ${engine4V8.side}` });
