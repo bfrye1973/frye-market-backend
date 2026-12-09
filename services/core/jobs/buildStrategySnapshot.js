@@ -120,6 +120,7 @@ import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6
 import { runEngine3V7Cycle, engine3V7ShadowEnabled, engine3V7ReadOrderEnabled } from "../logic/engine3/v7/runEngine3V7.js";
 import { zoneFeedEnabled, zoneFeedDir, readLatestZoneFeed, toZoneRead, finishZoneRead, readVisitMap, writeVisitMap } from "../logic/engine18/engine18ZoneRead.js";
 import { runEngine4V8Cycle, engine4V8Enabled } from "../logic/engine4/v8/runEngine4V8.js";
+import { sharedVisitFrom } from "../logic/engine4/v8/sharedVisitRecord.js";
 import {
   engine3V7LiveEnabled,
   buildEngine3V7LiveGateForCycle,
@@ -9066,6 +9067,8 @@ patchedConfluence.context.reaction.paperScalpReaction =
         },
       });
       patchedConfluence.context.reaction.engine3V7 = engine3V7Run.output;
+      // Shared visit (owner Dec 8): location only (Engine 26 zone + visit id), no direction. Engine 4 v8 and Engine 18 key off it.
+      patchedConfluence.context.visit = sharedVisitFrom(engine3V7Run.output, evaluationTimeMs);
     } catch (err) {
       console.error("[E3 V7 SHADOW ERROR]", err);
     }
@@ -9086,6 +9089,7 @@ patchedConfluence.context.reaction.paperScalpReaction =
           bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
           bars10m: marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
           engine22WaveStrategy, // Submicro context only (owner rules), never the side
+          sharedVisit: patchedConfluence.context?.visit || null, // same visit as Engines 3 / 18 (location only)
           r5Enabled: engine3V7ReadOrderEnabled(process.env), // R5: publish the same Submicro card (context only)
           currentPrice: [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice]
             .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null,

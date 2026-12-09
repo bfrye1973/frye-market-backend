@@ -377,3 +377,46 @@ test("confirmHold TWO_TO_END: one opposite bar = being tested, two = the other s
   const flat = []; for (let k = 22; k < 34; k++) flat.push(mk(k, 7216, 7216.5, 7215.5, 7216, 1000));
   assert.equal(run([B(20), B(21), ...flat]).state, "WATCHING");
 });
+
+import { sharedVisitFrom, useSharedVisit, engine4SharedVisitEnabled, SHARED_VISIT_FIELDS } from "../logic/engine4/v8/sharedVisitRecord.js";
+test("shared visit record: location only (no direction, grade, call or entry); Engine 4 uses it only on the same zone; switch default OFF", () => {
+  const rec = { direction: "LONG", grade: "A++", call: "LONG", entryOk: true, go: { active: true },
+    visit: { active: true, visitId: "E26V-1", startedAt: "2026-12-08T16:00:00.000Z", bufferSide: "ABOVE" },
+    location: { zoneId: "Z", zone: { low: 7186, high: 7226, midline: 7206, band: 6 } } };
+  const n = sharedVisitFrom(rec, 1);
+  assert.deepEqual(Object.keys(n).sort(), [...SHARED_VISIT_FIELDS].sort());
+  assert.equal(n.schema, "engine3.v7.sharedVisit.v1"); assert.equal(n.visitId, "E26V-1"); assert.equal(n.source, "engine3.v7");
+  assert.equal(/LONG|SHORT|A\+\+/.test(JSON.stringify(n)), false);
+  assert.equal(sharedVisitFrom({ ...rec, visit: { ...rec.visit, active: false } }), null);
+  const own = { active: true, visitId: "OWN", startedAtMs: 5 }, zone = { low: 7186, high: 7226 };
+  const a = useSharedVisit(own, n, zone);
+  assert.equal(a.source, "SHARED_VISIT"); assert.equal(a.view.visitId, "E26V-1");
+  assert.equal(useSharedVisit(own, n, { low: 7268, high: 7308 }).view.visitId, "OWN");
+  assert.equal(useSharedVisit({ active: false }, n, zone).source, "OWN_VISIT_RULE");
+  assert.equal(engine4SharedVisitEnabled({}), false);
+  assert.equal(engine4SharedVisitEnabled({ ENGINE4_V8_SHARED_VISIT_ENABLED: "yes" }), true);
+});
+
+test("shared visit dropout for a cycle (v7 error -> null) keeps the shared id while Engine 4's own visit is unchanged: the two-bar count never restarts", () => {
+  const zone = { low: 7186, high: 7226 }, own = { active: true, visitId: "OWN", startedAtMs: 5 };
+  const n = { active: true, visitId: "E26V-1", zoneLow: 7186, zoneHigh: 7226, startedAtMs: 7 };
+  const first = useSharedVisit(own, n, zone);
+  const blip = useSharedVisit(own, null, zone, first.link);
+  assert.equal(blip.source, "SHARED_VISIT_HELD"); assert.equal(blip.view.visitId, "E26V-1"); assert.equal(blip.view.startedAtMs, 7);
+  const back = useSharedVisit(own, n, zone, blip.link);
+  assert.equal(back.view.visitId, "E26V-1");
+  // a NEW own visit (price left and came back) ends the hold
+  assert.equal(useSharedVisit({ ...own, visitId: "OWN2" }, null, zone, first.link).view.visitId, "OWN2");
+  // the verdict keeps its count across the blip because the visit id it is keyed by does not change
+  const MIN = 60000, t0 = Date.parse("2026-12-07T19:50:00Z");
+  const mk = (k, o, h, l, c, v) => ({ startMs: t0 + k * 5 * MIN, closeTimeMs: t0 + (k + 1) * 5 * MIN, open: o, high: h, low: l, close: c, volume: v });
+  const bars = []; for (let k = 0; k < 20; k++) bars.push(mk(k, 7215, 7217, 7213, 7215 + (k % 2 ? 0.5 : -0.5), 1000));
+  bars.push(mk(20, 7214, 7220, 7213.5, 7219.5, 3000));
+  const cfgL = { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR" };
+  const vis = (id) => ({ active: true, visitId: id, startedAtMs: bars[20].startMs });
+  const c1 = updateVerdict({ prior: null, visit: vis(first.view.visitId), bars5m: bars, zone: { ...zone, midline: 7206, band: 6 }, todTable: null, config: cfgL });
+  assert.equal(c1.view.state, "BUYERS_DEVELOPING");
+  bars.push(mk(21, 7219.5, 7224, 7219, 7223.5, 3000));
+  const c2 = updateVerdict({ prior: c1.state, visit: vis(blip.view.visitId), bars5m: bars, zone: { ...zone, midline: 7206, band: 6 }, todTable: null, config: cfgL });
+  assert.equal(c2.view.state, "BUYERS_CONFIRMED");
+});
