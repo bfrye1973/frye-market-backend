@@ -81,9 +81,10 @@ price) it marked BROKEN by sellers. Descriptive only.
 - Entry: the gears were bearish (master R, G2 R), as on Dec 9, but the 10m light had not just flipped up.
 - Peak: no extreme. The 10m light topped at 67.5 and G3 at N, so "10m >= 83" and "G3 Bull 2" never fired; the trade
   rode to the -114 stop. The tell only helps trades that already run hard (Dec 9).
-- After the peak: G2 and the 10m light turned to R 4 min after the peak, after a 35-pt spike down, and stayed R
-  (except one bar at 07:10 and one at 10:00, when price was back at the entry) for the 4 h before the stop. "Exit when G2 goes back to R after the peak" would have saved most
-  of the loss here; that is a different rule from the take-profit tell, to backtest across all trades.
+- After the peak: G2 and the 10m light turned to R 4 min after the peak, after a 35-pt spike down, and were R for
+  nearly all of the 4 h before the stop (N only at 07:10 and 10:00). Exiting on the first 10m close with G2 at R after
+  the peak (07:00, 7361.5) would have given +50.25 pts instead of -114. That is a different rule from the take-profit
+  tell; one case only, to backtest across all trades.
 
 ## Timeline (key 10m closes, AZ; readings as known at that close)
 
