@@ -108,21 +108,22 @@ function zoneFrom(obj) {
  * Entry and target zone of a trade. Order:
  *   1. zones carried on the journal openingPlan (entryZone / targetZone), if present;
  *   2. the owner zones file: the zone whose live 0.25% stop equals the trade's official stop and
- *      that sits next to the entry (inside, or within the shared 20% buffer (min 2 pts) + 1 pt);
+ *      that sits next to the entry (inside, or within 15% of its width on the approach side; BUFFER_HALFSTOP: the
+ *      shared 20% buffer, min 2 pts);
  *      target zone = the zone whose midline rounds to P2, else the next zone beyond.
  * Returns { entryZone, targetZone, source } or { entryZone: null, reason }.
  */
-export function resolveZones({ direction, entryPrice, officialStop, p2, openingPlan, ownerZones }) {
+export function resolveZones({ direction, entryPrice, officialStop, p2, openingPlan, ownerZones, nearBand = "LEGACY_15" }) {
   const planEntry = zoneFrom(openingPlan?.entryZone);
   if (planEntry) {
     return { entryZone: planEntry, targetZone: zoneFrom(openingPlan?.targetZone), source: "JOURNAL_OPENING_PLAN" };
   }
   const zones = Array.isArray(ownerZones) ? ownerZones : [];
   if (!zones.length) return { entryZone: null, targetZone: null, source: null, reason: "NO_OWNER_ZONES" };
-  // Near = inside, or within the shared §8 buffer (20%, min 2 pts since Dec 8; was 15%) + 1 pt, so a buffer
-  // entry still finds its zone (BUFFER_HALFSTOP needs it).
+  // Near = inside, or within 15% of the width + 1 pt (original matching, used by EDGE20 / ZW15). nearBand "BUFFER20"
+  // (BUFFER_HALFSTOP only, Sentinel #705): the shared §8 buffer (20%, min 2 pts) + 1 pt, so a full-buffer entry finds its zone.
   const near = (z) => {
-    const band = zoneBufferPoints(z.hi - z.lo, ZONE_BUFFER_PCT_OF_WIDTH, ZONE_BUFFER_MIN_POINTS) ?? 0;
+    const band = nearBand === "BUFFER20" ? zoneBufferPoints(z.hi - z.lo, ZONE_BUFFER_PCT_OF_WIDTH, ZONE_BUFFER_MIN_POINTS) ?? 0 : 0.15 * (z.hi - z.lo);
     return entryPrice >= z.lo - band - 1 && entryPrice <= z.hi + band + 1;
   };
   const entryZone = zones.find((z) => officialStop !== null && Math.abs(liveZoneStop(direction, z) - officialStop) <= 0.5 && near(z)) || null;
@@ -362,12 +363,15 @@ export function liveFromJournalTrade(trade) {
   };
 }
 
-function variantStop(variant, plan, zones) {
+function variantStop(variant, plan, zones, bufferZones = zones) {
   if (variant.stop === "live") return { stop: plan.officialStop, rule: "LIVE_STOP" };
+  if (variant.stop === "bufferHalf") {
+    if (!bufferZones?.entryZone) return { unavailable: bufferZones?.reason || "ENTRY_ZONE_UNKNOWN" };
+    return bufferHalfStop({ direction: plan.direction, entryPrice: plan.entryPrice, liveStop: plan.officialStop, zone: bufferZones.entryZone });
+  }
   if (!zones.entryZone) return { unavailable: zones.reason || "ENTRY_ZONE_UNKNOWN" };
   if (variant.stop === "edge20") return edge20Stop({ direction: plan.direction, entryPrice: plan.entryPrice, liveStop: plan.officialStop, zone: zones.entryZone });
   if (variant.stop === "zw15") return { stop: zw15Stop({ direction: plan.direction, zone: zones.entryZone }), rule: "ZW15" };
-  if (variant.stop === "bufferHalf") return bufferHalfStop({ direction: plan.direction, entryPrice: plan.entryPrice, liveStop: plan.officialStop, zone: zones.entryZone });
   return { unavailable: "UNKNOWN_STOP_RULE" };
 }
 
@@ -430,7 +434,7 @@ export function contractBars(bars, plan) {
  * @param {Array} p.ownerZones parsed owner zones (read-only)
  * @param {object} [p.frozenZones] zones resolved on an earlier run (kept so later zone edits do not rewrite history)
  */
-export function buildWhatIfRecord({ trade, bars, ownerZones, frozenZones = null, halfwayBreakeven = true, nowIso = new Date().toISOString() }) {
+export function buildWhatIfRecord({ trade, bars, ownerZones, frozenZones = null, frozenBufferZones = null, onlyVariants = null, halfwayBreakeven = true, nowIso = new Date().toISOString() }) {
   const base = { label: WHAT_IF_LABEL, schema: WHAT_IF_SCHEMA, tradeId: trade?.tradeId ?? null, computedAt: nowIso };
   base.knownBadFill = KNOWN_BAD_FILL.includes(base.tradeId);
   base.live = liveFromJournalTrade(trade);
@@ -440,6 +444,11 @@ export function buildWhatIfRecord({ trade, bars, ownerZones, frozenZones = null,
   const zones = frozenZones?.entryZone
     ? frozenZones
     : resolveZones({ direction: plan.direction, entryPrice: plan.entryPrice, officialStop: plan.officialStop, p2: plan.p2, openingPlan: plan.openingPlan, ownerZones });
+  // BUFFER_HALFSTOP alone may use the wider 20% match when the original match finds no zone (frozen once found).
+  const bufferZones = zones.entryZone ? zones
+    : frozenBufferZones?.entryZone ? frozenBufferZones
+      : resolveZones({ direction: plan.direction, entryPrice: plan.entryPrice, officialStop: plan.officialStop, p2: plan.p2, openingPlan: plan.openingPlan, ownerZones, nearBand: "BUFFER20" });
+  if (!zones.entryZone && bufferZones.entryZone) base.zonesBufferHalfstop = { entryZone: bufferZones.entryZone, targetZone: bufferZones.targetZone || null, source: `${bufferZones.source}_BUFFER20` };
   Object.assign(base, {
     direction: plan.direction,
     entryTime: new Date(plan.entryMs).toISOString(),
@@ -457,8 +466,9 @@ export function buildWhatIfRecord({ trade, bars, ownerZones, frozenZones = null,
   const variants = {};
   for (const v of VARIANTS) {
     if (v.id === "LIVE") continue;
+    if (Array.isArray(onlyVariants) && !onlyVariants.includes(v.id)) continue;
     const head = { id: v.id, reportAs: v.reportAs || null, label: v.label, shadow: WHAT_IF_LABEL };
-    const st = variantStop(v, plan, zones);
+    const st = variantStop(v, plan, zones, bufferZones);
     if (st.unavailable) { variants[v.id] = { ...head, status: "UNAVAILABLE", reason: st.unavailable }; continue; }
     const stopPoints = r2(Math.abs(plan.entryPrice - st.stop));
     const n = contractsFor(v, stopPoints);

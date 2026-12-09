@@ -833,6 +833,6 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-08 — Engine 28 developer: What-If variant BUFFER_HALFSTOP, PR B (owner Dec 8 17:18 AZ, via the Engine 3 Lead)
 - PR #705, branch `engine28-what-if-buffer-halfstop-20261208` (not merged). SHADOW — not traded. Own name; `EDGE20_HALFSTOP` unchanged.
 - Rule (#697 S1): entry in the approach buffer (outside the drawn zone, approach side, within 20% of the width, min 2 pts, shared `zoneBuffer.js` value) -> stop halfway between the far edge and the midline (LONG: zone bottom..midline; SHORT: zone top..midline), rounded outward; every other entry keeps the live stop. Totals show `bufferEntries`.
-- Final records written before today get only the new variant added (recorded variants never rewritten). Zone match uses the 20% buffer (was 15%).
+- Final records: earlier variants frozen; only BUFFER_HALFSTOP computed alone and updated until it settles. Zone match: 20% buffer only for BUFFER_HALFSTOP; EDGE20/ZW15 keep 15% (Sentinel #705 fixes).
 - **Next: re-test at 20-30 buffer entries and send the owner the result** (Backtester #697 had 0 real buffer entries). Waits on: Sentinel, owner merge.
 

@@ -454,7 +454,10 @@ test("BUFFER_HALFSTOP record + totals: buffer entry simulated with the half stop
   assert.deepEqual([ins.variants.BUFFER_HALFSTOP.stopRule, ins.variants.BUFFER_HALFSTOP.stopPrice], ["LIVE_STOP", live]);
   // An entry 8 pts above the top (the full 20% buffer) still finds its zone.
   const edge = buildWhatIfRecord({ trade: journalTrade({ tradeId: "BUF-2", entry: { time: new Date(T0 * 1000 + 30000).toISOString(), price: 7008, qty: 3 }, openingPlan: plan }), bars: b, ownerZones: owner });
-  assert.deepEqual([edge.zones.entryZone?.lo, edge.variants.BUFFER_HALFSTOP.stopRule], [6960, "BUFFER_ENTRY_HALF_STOP"]);
+  assert.deepEqual([edge.zonesBufferHalfstop.entryZone.lo, edge.variants.BUFFER_HALFSTOP.stopRule], [6960, "BUFFER_ENTRY_HALF_STOP"]);
+  // The wider match is for BUFFER_HALFSTOP only: EDGE20 / ZW15 keep the original 15% matching (no zone here).
+  assert.equal(edge.zones.entryZone, null);
+  assert.deepEqual([edge.variants.EDGE20_HALFSTOP.status, edge.variants.ZW15_STOP.status], ["UNAVAILABLE", "UNAVAILABLE"]);
   const s = summarize([r, ins]);
   assert.equal(s.BUFFER_HALFSTOP.bufferEntries, 1);
   assert.equal(s.BUFFER_HALFSTOP.taken, 2);
@@ -483,3 +486,27 @@ test("BUFFER_HALFSTOP on records that were already final: only the missing varia
   const third = runWhatIf({ trades: [t], bars: [], ownerZonesText: owner, prevLog: next, nowMs: (T0 + 9000) * 1000 });
   assert.equal(third.counts.keptFinal, 1);
 });
+
+test("BUFFER_HALFSTOP on a final record: only the new variant updates until it settles; earlier variants stay frozen", () => {
+  const owner = "| NEG 6960.00-7000.00\n| NEG 7130.00-7170.00";
+  const plan = { officialStopPrice: liveZoneStop("LONG", { lo: 6960 }), threeBlockManagement: { blocks: [{ targetPrice: 7100 }, { targetPrice: 7150 }, { targetPrice: 7150 }] } };
+  const t = journalTrade({ tradeId: "BUF-P", entry: { time: new Date(T0 * 1000 + 30000).toISOString(), price: 7005, qty: 3 }, openingPlan: plan });
+  const all = bars([[7005, 7006, 6972, 6990], ...flat(6990, 2), [6990, 7101, 6985, 7100], [7100, 7151, 7095, 7150]]);
+  const first = runWhatIf({ trades: [t], bars: all, ownerZonesText: owner, nowMs: (T0 + 3600) * 1000 });
+  const old = JSON.parse(JSON.stringify(first.trades["BUF-P"]));
+  assert.equal(old.final, true);
+  delete old.variants.BUFFER_HALFSTOP;
+  old.variants.ZW15_STOP.dollars = 4242; // marker: must never change
+  // Bars so far leave the half stop (6970) open: added as pending.
+  const r1 = runWhatIf({ trades: [t], bars: all.slice(0, 3), ownerZonesText: owner, prevLog: { trades: { "BUF-P": old } }, nowMs: (T0 + 3700) * 1000 });
+  const a = r1.trades["BUF-P"];
+  assert.deepEqual([a.variants.BUFFER_HALFSTOP.status, a.pendingVariants, a.final, a.variants.ZW15_STOP.dollars], ["OPEN", ["BUFFER_HALFSTOP"], true, 4242]);
+  // Later bars: only BUFFER_HALFSTOP updates; it settles and leaves pending.
+  const r2 = runWhatIf({ trades: [t], bars: all, ownerZonesText: owner, prevLog: r1, nowMs: (T0 + 3800) * 1000 });
+  const b = r2.trades["BUF-P"];
+  assert.deepEqual([b.variants.BUFFER_HALFSTOP.status, b.pendingVariants, b.variants.ZW15_STOP.dollars], ["CLOSED", undefined, 4242]);
+  assert.deepEqual(b.variants.EDGE20_HALFSTOP, old.variants.EDGE20_HALFSTOP);
+  const r3 = runWhatIf({ trades: [t], bars: [], ownerZonesText: owner, prevLog: r2, nowMs: (T0 + 3900) * 1000 });
+  assert.equal(r3.counts.keptFinal, 1);
+});
+
