@@ -10,7 +10,7 @@ a liquidity raid often follows right after the exit. Question: does the fast int
 Light formulas = `services/core/logic/futuresMeter/esMarketMeterCore.js` (main); the run with that file and the
 research copy gave identical output. Gears on master bands (R < 50, N 50-62, Bull 1-4 in 7-pt steps, TURBO 90).
 G2 = 10m 50 / 30m 50, G3 = 10m 60 / 30m 40, G5 = 10m 50 / 30m 30 / 1H 20. Script:
-`scripts/research/engine28GearCoach/caseDec09Long.mjs`. A signal is the 10m close where it first shows; no fill delay modelled.
+`scripts/research/engine28GearCoach/caseStudy.mjs`. A signal is the 10m close where it first shows; no fill delay modelled.
 
 **Check against the Gear Coach recorder** (REBUILT records, `/api/v1/engine28/gear-coach`): 10m, 30m, 1H, 4H lights match
 to 0.01 at entry, P1 and P2/P3. Only the EOD light differs (43.66 here vs 43.26 recorder: daily-bar timing), so the

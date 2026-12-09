@@ -1,4 +1,4 @@
-// Gear Coach — case study: Strategy 1 PAPER LONG Dec 9 2026 (owner request Dec 9 10:31 AZ). RESEARCH ONLY.
+// Gear Coach — one-trade case study (Dec 9 LONG, Dec 4 LONG; owner requests Dec 9 2026). RESEARCH ONLY.
 //
 // Point in time, completed bars only: at every 10m close from 22:00 AZ Dec 8 it rebuilds the 10m/30m/1H/4H/EOD
 // lights with the live formulas (meterLights.core.js, function bodies identical to main
@@ -7,7 +7,8 @@
 // Reads cached bars only (never committed): <cache>/raw/live_{1m,10m,30m,1h,4h,1d}.json, trade.json.
 // Prints JSON (--json) or markdown tables.
 //
-// Usage: node scripts/research/engine28GearCoach/caseDec09Long.mjs [--cache /tmp/gc-case09] [--core PATH] [--json]
+// Usage: node scripts/research/engine28GearCoach/caseStudy.mjs [--cache /tmp/gc-case09] [--from 2026-12-09T05:00:00Z]
+//          [--one live_1m.json] [--after-min 120] [--core PATH] [--json]
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -25,10 +26,13 @@ const barsOf = (b) => (Array.isArray(b) ? b : b?.bars || []).map((x) => ({ time:
 const NOW = Math.floor(Date.now() / 1000);
 const TFS = ["10m", "30m", "1h", "4h", "1d"];
 const bars = Object.fromEntries(TFS.map((tf) => [tf, barsOf(raw(`live_${tf}.json`)).sort((a, b) => a.time - b.time)]));
-const one = barsOf(raw("live_1m.json")).filter((b) => b.time + 60 <= NOW).sort((a, b) => a.time - b.time);
+const one = barsOf(raw(arg("--one", "live_1m.json"))).filter((b) => b.time + 60 <= NOW).sort((a, b) => a.time - b.time);
 
-const FROM = Date.parse("2026-12-09T05:00:00Z") / 1000; // 22:00 AZ Dec 8
-const lastClose = Math.max(...bars["10m"].filter((b) => b.time + 600 <= NOW).map((b) => b.time + 600));
+const FROM = Date.parse(arg("--from", "2026-12-09T05:00:00Z")) / 1000; // default 22:00 AZ Dec 8
+const AFTER_MIN = Number(arg("--after-min", 120));
+const trEarly = raw("trade.json").trade;
+const lastExitSec = Math.max(...(trEarly.events || []).filter((e) => Number(e.qtyClosed) > 0).map((e) => Math.floor(Date.parse(e.ts) / 1000)));
+const lastClose = Math.min(Math.max(...bars["10m"].filter((b) => b.time + 600 <= NOW).map((b) => b.time + 600)), lastExitSec + AFTER_MIN * 60 + 600);
 const fmt = (sec) => new Date((sec - 7 * 3600) * 1000).toISOString().slice(11, 16);
 const pick = Object.fromEntries(["G2", "G3", "G5"].map((id) => [id, CANDIDATES.find((c) => c.id === id)]));
 const A = BAND_SETS.A;
@@ -116,8 +120,48 @@ for (const g of [3, 4, 5]) {
   rule[gearName(g)] = { az: hit.az, price: hit.close, allOutPts: allOut, p1PlusRunnersPts: runners };
 }
 
+// ---------- best price in the trade, extreme tells vs the peak, generic tell exits ----------
+const tradeBars = one.filter((b) => b.time >= entrySec - (entrySec % 60) && b.time <= finalSec);
+const peakBar = tradeBars.reduce((m, b) => (m === null || sgn * (b.high - m.high) > 0 ? b : m), null);
+const peak = peakBar ? { price: peakBar.high, az: fmt(peakBar.time), sec: peakBar.time } : null;
+const tells = {
+  "10m light >= 83": (r) => Number.isFinite(r.lights["10m"].score) && r.lights["10m"].score >= 83,
+  "10m light Bull 2+ (>= 69)": (r) => r.l10Gear !== null && r.l10Gear >= 3,
+  "G3 Bull 2+": (r) => r.G3.gear !== null && r.G3.gear >= 3,
+  "G2 Bull 1+": (r) => r.G2.gear !== null && r.G2.gear >= 2,
+  "G2 Bull 2+": (r) => r.G2.gear !== null && r.G2.gear >= 3,
+  "G5 Bull 2+": (r) => r.G5.gear !== null && r.G5.gear >= 3,
+};
+const p1Filled = exits.some((e) => e.ev === "BLOCK_1_EXIT");
+const tellRows = {};
+for (const [name, f] of Object.entries(tells)) {
+  const hit = inTrade.find((r) => r.t <= finalSec && f(r));
+  if (!hit) { tellRows[name] = null; continue; }
+  const all3 = sgn * (hit.close - entryPx) * 3;
+  // 2 runners at the tell; the third contract keeps its live result (P1 if it filled, else the live exit).
+  const live1 = exits.length ? sgn * (exits[0].price - entryPx) : 0;
+  const runners2 = sgn * (hit.close - entryPx) * 2 + live1;
+  tellRows[name] = { az: hit.az, price: hit.close, minVsPeak: peak ? (hit.t - peak.sec) / 60 : null, all3, runners2 };
+}
+// Down-turns after the peak: first 10m close after the peak where each series is below its value at the peak close.
+const peakRow = peak ? at(peak.sec + 60) : null;
+const downs = {};
+if (peakRow) {
+  const after = rows.filter((r) => r.t > peakRow.t);
+  const g = { G2: (r) => r.G2.gear, G3: (r) => r.G3.gear, G5: (r) => r.G5.gear, Master: (r) => r.masterGear, "10m light": (r) => r.l10Gear, "30m light": (r) => r.l30Gear };
+  for (const [name, f] of Object.entries(g)) {
+    let prev = null; let hit = null;
+    for (const r of rows.filter((x) => x.t > entrySec && x.t <= peakRow.t)) prev = f(r);
+    const ref = prev;
+    for (const r of after) { if (f(r) !== null && ref !== null && f(r) < ref) { hit = r; break; } }
+    downs[name] = { atPeak: gearName(ref), first: hit ? { az: hit.az, gear: gearName(f(hit)), close: hit.close } : null };
+  }
+}
+const dropFromPeak = {};
+if (peak) for (const d of [10, 20, 30, 50, 80]) { const b = one.find((x) => x.time > peak.sec && x.low <= peak.price - sgn * d && x.time <= lastClose); dropFromPeak[d] = b ? { az: fmt(b.time), min: (b.time - peak.sec) / 60 } : null; }
+
 // ---------- checks against the Gear Coach recorder (REBUILT records) ----------
-const out = { asOf: fmt(lastClose), entry: { az: fmt(entrySec), price: entryPx }, exits: exits.map((e) => ({ ...e, az: fmt(e.sec) })), livePts, rows, firstHits, after, dropTimes, firstHiAfter, g2Exit: g2Exit && { az: g2Exit.az, gear: gearName(g2Exit.G2.gear), score: g2Exit.G2.score }, g2Down: g2Down && { az: g2Down.az, gear: gearName(g2Down.G2.gear), close: g2Down.close }, g2Peak: { az: g2PeakRow.az, score: g2PeakRow.G2.score, gear: gearName(g2PeakRow.G2.gear) }, g2FirstDownAfterPeak: g2FirstDownAfterPeak && { az: g2FirstDownAfterPeak.az, gear: gearName(g2FirstDownAfterPeak.G2.gear), close: g2FirstDownAfterPeak.close }, rule };
+const out = { asOf: fmt(lastClose), entry: { az: fmt(entrySec), price: entryPx }, exits: exits.map((e) => ({ ...e, az: fmt(e.sec) })), livePts, rows, firstHits, after, dropTimes, firstHiAfter, g2Exit: g2Exit && { az: g2Exit.az, gear: gearName(g2Exit.G2.gear), score: g2Exit.G2.score }, g2Down: g2Down && { az: g2Down.az, gear: gearName(g2Down.G2.gear), close: g2Down.close }, g2Peak: { az: g2PeakRow.az, score: g2PeakRow.G2.score, gear: gearName(g2PeakRow.G2.gear) }, g2FirstDownAfterPeak: g2FirstDownAfterPeak && { az: g2FirstDownAfterPeak.az, gear: gearName(g2FirstDownAfterPeak.G2.gear), close: g2FirstDownAfterPeak.close }, rule, peak, tellRows, downs, dropFromPeak, p1Filled };
 if (args.includes("--json")) { console.log(JSON.stringify(out)); process.exit(0); }
 
 const f1 = (x) => (x === null || x === undefined || !Number.isFinite(x) ? "-" : (Math.round(x * 10) / 10).toString());
@@ -128,7 +172,7 @@ P(`### Timeline (every 10m close, AZ)`);
 P("");
 P("| AZ | 10m close | 10m light | 30m light | 1H light | Master | Gear | G2 | G3 | G5 | Note |");
 P("|---|---|---|---|---|---|---|---|---|---|---|");
-const marks = new Map([[at(entrySec).t, "ENTRY 7227 (00:11)"], ...exits.map((e) => [at(e.sec).t, `${e.ev} ${e.price} (${fmt(e.sec)})`])]);
+const marks = new Map([[at(entrySec).t, `ENTRY ${entryPx} (${fmt(entrySec)})`], ...exits.map((e) => [at(e.sec).t, `${e.ev} ${e.price} (${fmt(e.sec)})`])]);
 for (const r of rows) {
   const g = (x) => `${f1(x.score)} ${gearName(x.gear)}`;
   P(`| ${r.az} | ${r.close} | ${st(r.lights["10m"])} | ${st(r.lights["30m"])} | ${st(r.lights["1h"])} | ${f1(r.master)} | ${gearName(r.masterGear)} | ${g(r.G2)} | ${g(r.G3)} | ${g(r.G5)} | ${marks.get(r.t) || ""} |`);
@@ -136,4 +180,4 @@ for (const r of rows) {
 P("");
 P("Each row is the reading as known at that 10m close (completed bars only). A trade event is marked on the last close at or before it.");
 console.log(L.join("\n"));
-console.error(JSON.stringify({ firstHits, after, dropTimes, firstHiAfter, g2Exit: out.g2Exit, g2Down: out.g2Down, g2Peak: out.g2Peak, g2FirstDownAfterPeak: out.g2FirstDownAfterPeak, rule, livePts }, null, 1));
+console.error(JSON.stringify({ peak, tellRows, downs, dropFromPeak, p1Filled, firstHits, after, dropTimes, firstHiAfter, g2Exit: out.g2Exit, g2Down: out.g2Down, g2Peak: out.g2Peak, g2FirstDownAfterPeak: out.g2FirstDownAfterPeak, rule, livePts }, null, 1));
