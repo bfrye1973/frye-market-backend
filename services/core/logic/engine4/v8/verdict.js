@@ -148,10 +148,23 @@ function stepAlternating(s, r, qual, config, log) {
       if (qual && qual !== s.side) {
         if (s.tested && s.tested.side === qual && r.startMs === s.tested.bar.startMs + FIVE) {
           const bar1 = s.tested.bar;
-          Object.assign(s, { state: "CONFIRMED", side: qual, bar1, bar2: brief(r), fade: 0, tested: null, lastSideBarMs: r.closeTimeMs, confirmedAtBarCloseMs: r.closeTimeMs });
+          Object.assign(s, { state: "CONFIRMED", side: qual, bar1, bar2: brief(r), fade: 0, tested: null, absorbed: null, lastSideBarMs: r.closeTimeMs, confirmedAtBarCloseMs: r.closeTimeMs });
           log("CONFIRMED_OPPOSITE_TOOK_OVER");
         } else { s.tested = { side: qual, bar: brief(r) }; log("BEING_TESTED"); }
         return;
+      }
+      // Owner §10.7 (Dec 8, switch attackEndsOnAbsorption): the confirmed side pushed into a level, got ABSORBED there
+      // (heavy, no follow-through), then failed again at the same level within absorbWindowBars = its attack is over.
+      if (config.attackEndsOnAbsorption) {
+        const ev = (r.events || []).filter((e) => e.defenders && e.defenders !== s.side);
+        const absorbed = ev.find((e) => e.type === "ABSORPTION");
+        const failed = s.absorbed && ev.find((e) => ["ABSORPTION", "PUSH_FAILED", "LIGHT_PUSH_FAILED"].includes(e.type) && e.level === s.absorbed.level);
+        if (failed && r.startMs > s.absorbed.barStartMs && r.startMs - s.absorbed.barStartMs <= (config.absorbWindowBars ?? 3) * FIVE) {
+          Object.assign(s, { state: "WATCHING", side: null, tested: null, absorbed: null, bar1: null, bar2: null });
+          log("ATTACK_ABSORBED_THEN_FAILED"); return;
+        }
+        if (absorbed && !s.absorbed) s.absorbed = { level: absorbed.level, price: absorbed.price, barStartMs: r.startMs };
+        else if (s.absorbed && r.startMs - s.absorbed.barStartMs > (config.absorbWindowBars ?? 3) * FIVE) s.absorbed = null;
       }
       if (qual === s.side) { s.lastSideBarMs = r.closeTimeMs; s.tested = null; }
       else if (s.tested && r.startMs !== s.tested.bar.startMs) s.tested = null; // the test was not followed up
@@ -166,7 +179,7 @@ function stepAlternating(s, r, qual, config, log) {
     return;
   }
   if ((s.state === "DEVELOPING" || s.state === "TWO_SIDED") && s.side && qual === s.side && adjacent(s.bar1)) {
-    Object.assign(s, { state: "CONFIRMED", bar2: brief(r), fade: 0, tested: null, lastSideBarMs: r.closeTimeMs, confirmedAtBarCloseMs: r.closeTimeMs }); log("CONFIRMED");
+    Object.assign(s, { state: "CONFIRMED", bar2: brief(r), fade: 0, tested: null, absorbed: null, lastSideBarMs: r.closeTimeMs, confirmedAtBarCloseMs: r.closeTimeMs }); log("CONFIRMED");
     return;
   }
   if (qual) { dev(alternating ? "TWO_SIDED" : "DEVELOPING"); return; }

@@ -20,6 +20,10 @@ export const ENGINE4_V8_CONFIG = Object.freeze({
   // side confirms with 2 adjacent bars, volume fades, the visit ends, or confirmHoldMaxMs passes since the last same-side bar.
   confirmHold: "TWO_TO_END",     // LIVE (owner Dec 8)
   confirmHoldMaxMs: 60 * 60 * 1000,
+  // Owner §10.7 (Dec 8, research switch): the confirmed side absorbed at a level, then failing there again within
+  // absorbWindowBars, ends its confirmation (back to WATCHING; the other side still needs its own 2 bars).
+  attackEndsOnAbsorption: false,
+  absorbWindowBars: 3,
   lightDipCounts: false,    // §10.7 research flag: a light dip into the defended midline that holds counts as bar 1
   midlineBandPct: 0.15,     // midline band = ±15% of the zone width (shared with Engines 3 / 18)
   todMinSundays: 3,         // Sunday-open bars compare with past Sunday opens once 3 exist; weekday slot until then
@@ -57,6 +61,7 @@ export const ENGINE4_V8_CONFIG = Object.freeze({
 export const ENGINE4_V8_LABELS = Object.freeze({
   barsRequired: "OWNER_LOCKED", minRelVol: "OWNER_LOCKED",
   volumeRule: "OWNER (Dec 6: always compare with the same time of day; never quiet hours vs day session)",
+  attackEndsOnAbsorption: "RESEARCH (owner §10.7, Dec 8)", absorbWindowBars: "ENGINE4_LEAD_DEFAULT",
   confirmHold: "OWNER (Dec 8: TWO_TO_END live)", confirmHoldMaxMs: "ENGINE3_LEAD (60 min from the last same-side bar, refreshable)",
   twoSidedMode: "OWNER (Dec 8: ALTERNATING live)", lightDipCounts: "RESEARCH (owner rule §10.7)", midlineBandPct: "SHARED (Engine 3 / 18)",
   todMinSundays: "ENGINE4_LEAD_DEFAULT (owner to confirm)", segMinBars: "ENGINE4_LEAD_DEFAULT",
