@@ -1,0 +1,35 @@
+name: Engine 28 Gear Coach (record only)
+
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine28GearCoach/**"
+      - "services/core/logic/futuresMeter/**"
+      - "services/core/routes/engine28GearCoach.js"
+      - "services/core/routes/futuresMarketMeter.js"
+      - "services/core/tests/engine28GearCoach.test.js"
+      - "services/core/tests/esMarketMeterCore.test.js"
+      - "services/core/tests/fixtures/gearCoach/**"
+      - "services/core/server.js"
+      - ".github/workflows/engine28-gear-coach.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Syntax
+        run: |
+          for f in services/core/logic/engine28GearCoach/*.js services/core/logic/engine28GearCoach/job.mjs services/core/logic/futuresMeter/esMarketMeterCore.js services/core/routes/engine28GearCoach.js services/core/routes/futuresMarketMeter.js services/core/server.js; do node --check "$f"; done
+      - name: Gear Coach + meter refactor tests (synthetic only) and neighbours
+        run: |
+          node --test services/core/tests/engine28GearCoach.test.js services/core/tests/esMarketMeterCore.test.js services/core/tests/learningEngines.test.js services/core/tests/traderView.test.js

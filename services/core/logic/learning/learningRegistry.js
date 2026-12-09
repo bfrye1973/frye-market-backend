@@ -6,6 +6,7 @@
 //   githubDoc        markdown file in this repo, read from GitHub main (5-min cache), deployed file as fallback
 //   jsonLog          JSON array log file on this server (deployed data folder)
 //   engine18Confluence  Engine 18 confluence scorecard files on the server disk (same reader as /api/v1/engine18/confluence)
+//   gearCoach        Engine 28 Gear Coach log on the server disk (same data as /api/v1/engine28/gear-coach)
 //   none             engine has no learning output yet -> "NOT LEARNING YET" with the reason
 //
 // Entry start patterns: a line matching `entryStart` begins a new log entry.
@@ -299,6 +300,16 @@ export const LEARNING_ENGINES = Object.freeze([
       reason: "Not live yet: PR #660 is not merged and its flag is off. Output will be served at /api/v1/engine28/what-if.",
     },
     links: ["/api/v1/engine28/what-if (after PR #660)", "docs/engine28/STATE.md"],
+  },
+  {
+    id: "engine28-gear-coach",
+    group: "strategy",
+    name: "Engine 28 Gear Coach",
+    role: "Records the ES Master score, gear, the five lights and the Engine 25 cockpit readings at every Strategy 1 entry and exit, and rebuilds past trades since Nov 25. Record only — no trading effect.",
+    doing: "Owner approved Dec 9. Recorder built; runs once the owner sets ENGINE28_GEAR_COACH_ENABLED. Studies gear shifts vs entries and exits; proposes rules only.",
+    staleAfterDays: 3,
+    source: { type: "gearCoach", endpoint: "/api/v1/engine28/gear-coach" },
+    links: ["/api/v1/engine28/gear-coach", ".claude/agents/engine28-gear-coach.md", "docs/engine28/STATE.md"],
   },
   {
     id: "engine28-watchdog",

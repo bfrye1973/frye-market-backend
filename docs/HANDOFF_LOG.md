@@ -873,3 +873,11 @@ Newest at the bottom. One short entry per work session.
 - Sentinel #708 CHANGES NEEDED fixed on the same branch: replaced cards publish `live: false` and never alert; one message per bar (all degrees, most serious first); gate-phoned lines read from the gate record; only completed 10m bars / owner count as closed; queue high-first, newer bar replaces, drops logged, high never dropped for age; corrupt state = one alert + reseed; >3 bars missed = reseed + "alerts resumed"; "kill line"; no nulls in waveEnd; no positional ids. Repro (low 7185 close 7188 at 23:00Z) = gate alert + one status message.
 - Navigator 12/08 (owner wants the siren to buzz): any move INTO a wave-end CANDIDATE is high priority; only CANDIDATE -> DEVELOPING is normal.
 - Sentinel re-review (5fd305e) fixed: published waveEnd keeps main's 7 keys exactly (main vs branch fibLevels checked on real cards at 7 times: main is a subset, 0 diffs); stray test-output files removed; changes unsent > 3 bars (Pushover off) expire into one normal line; id / time / docs minors.
+
+## 2026-12-09 — Engine 28 Gear Coach: trade-context recorder (owner approved Dec 9; record only)
+- Branch `engine28-gear-coach-recorder-20261209`, PR open, not merged. Flag `ENGINE28_GEAR_COACH_ENABLED` default OFF.
+- ES Master formula moved unchanged to `logic/futuresMeter/esMarketMeterCore.js` (route output byte-identical, golden hashes). New `logic/engine28GearCoach/` + `GET /api/v1/engine28/gear-coach` + Learning card "Engine 28 Gear Coach" (Strategy & trades).
+- Records master, gear, five lights (score/state/cap reasons), minutes since each light's state change and the last gear shift, and the Engine 25 cockpit readings at every Strategy 1 entry/exit. LIVE within 3 min of the event, else REBUILT/APPROX from completed bars.
+- Tests: new `engine28GearCoach.test.js` (12) + `esMarketMeterCore.test.js` (4); related suites (learning, What-If, Trader View, Engine 18 confluence) 115/115 on main, all pass on the branch (learning count 26 -> 27).
+- Waits on: Sentinel on the exact SHA, owner merge, owner sets the flag (best before the ES roll). Owner questions in the PR.
+
