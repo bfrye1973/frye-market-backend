@@ -881,3 +881,9 @@ Newest at the bottom. One short entry per work session.
 - Tests: new `engine28GearCoach.test.js` (12) + `esMarketMeterCore.test.js` (4); related suites (learning, What-If, Trader View, Engine 18 confluence) 115/115 on main, all pass on the branch (learning count 26 -> 27).
 - Waits on: Sentinel on the exact SHA, owner merge, owner sets the flag (best before the ES roll). Owner questions in the PR.
 
+## 2026-12-09 — Engine 28 Gear Coach: contract fix (Sentinel #721 PASS WITH FIXES follow-up)
+- #721 merged; flag ON since 10:07 AZ (owner OK). Branch `engine28-gear-coach-contract-fix-20261209`, PR open.
+- Rebuilds read every timeframe for the trade's own contract (explicit symbol); archived 10m bars filtered by contract, never merged; `barsContract` per timeframe; other-contract timeframe = APPROX. Trade contract frozen (earlier record / route at entry / archive tag / expiry rule) and also kept in `trade-contracts.json`, so a corrupt-log rebuild keeps it. LIVE window 90 s.
+- Tests: new `engine28GearCoachContract.test.js` (6, ESZ6 -> ESH7 roll Dec 13, corrupt-log job run); Gear Coach + neighbours 117/117.
+- Waits on: Sentinel on the exact SHA, owner merge.
+

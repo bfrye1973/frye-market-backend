@@ -10,6 +10,7 @@
 
 import { TF_CONFIG, computeEsMeterFromBars } from "../futuresMeter/esMarketMeterCore.js";
 import { gearFromMasterScore } from "../traderView/buildTraderView.js";
+import { contractExpiryMs, parseExplicitFuturesContract } from "../../providers/futuresContractSelection.js";
 
 export const GEAR_COACH_SCHEMA = "engine28GearCoach.v1";
 export const GEAR_COACH_LABEL = "RECORD ONLY — no trading effect";
@@ -26,7 +27,7 @@ export const LIGHT_LABEL = Object.freeze({ "10m": "10m", "30m": "30m", "1h": "1H
 export const LOOKBACK_SEC = Object.freeze({ "10m": 2 * 86400, "30m": 3 * 86400, "1h": 5 * 86400, "4h": 15 * 86400, "1d": 60 * 86400 });
 export const GEAR_LOOKBACK_SEC = 5 * 86400;
 // A LIVE capture must happen within this long of the journal event; later ones are rebuilt instead.
-export const LIVE_MAX_LAG_SEC = 180;
+export const LIVE_MAX_LAG_SEC = 90; // Sentinel #721: was 180
 // Cockpit: hourly sector cards count only when fresh (same 90 min rule as the Engine 25 X-ray page).
 export const HOURLY_FRESH_MS = 90 * 60 * 1000;
 
@@ -124,6 +125,42 @@ export function tradeOutcome(trade) {
   if (dollars === null && points !== null) dollars = r2(points * MES_DOLLARS_PER_POINT * (num(trade?.entry?.qty) || 1));
   const result = status !== "CLOSED" ? null : points === null ? (text(trade?.result).toUpperCase() || null) : points > 0 ? "WIN" : points < 0 ? "LOSS" : "BREAKEVEN";
   return { status, result, points, dollars };
+}
+
+// ---------------- contracts ----------------
+// A trade's ES Master readings must come from the contract it traded (Sentinel #721): never mix contracts
+// across a roll (ESZ6 -> ESH7 on Dec 13 2026). Contracts are compared in one form: root + month + 1-digit year.
+
+/** "ESZ6" / "ESZ26" / "esz6" -> "ESZ6"; anything else -> null. */
+export function canonContract(v) {
+  const p = parseExplicitFuturesContract(String(v ?? ""));
+  if (!p || !p.yearCode) return null;
+  return `${p.productCode}${p.monthCode}${p.yearCode.slice(-1)}`;
+}
+
+/** The quarterly contract with the nearest last-trade time after `ms` (the route's no-override rule). */
+export function expiryRuleContract(ms, product = "ES") {
+  const y = new Date(ms).getUTCFullYear();
+  let best = null;
+  for (const year of [y, y + 1]) {
+    for (const m of "HMUZ") {
+      const code = `${product}${m}${String(year).slice(-2)}`;
+      const exp = contractExpiryMs(code, ms);
+      if (exp !== null && exp > ms && (!best || exp < best.exp)) best = { code, exp };
+    }
+  }
+  return best ? canonContract(best.code) : null;
+}
+
+/** APPROX reasons for timeframes whose bars came from another contract than the trade's. */
+export function contractIssues(tradeContract, barsContract = {}) {
+  const want = canonContract(tradeContract);
+  const out = [];
+  for (const tf of Object.keys(TF_SEC)) {
+    const got = canonContract(barsContract?.[tf]);
+    if (!want || got !== want) out.push(`${LIGHT_LABEL[tf]}:CONTRACT_${got || "NONE"}_NOT_${want || "UNKNOWN"}`);
+  }
+  return out;
 }
 
 // ---------------- meter ----------------
