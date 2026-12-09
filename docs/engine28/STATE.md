@@ -108,8 +108,5 @@ Updated: 2026-12-07 (Engine 28 developer, Learning tab: every bot + backtests in
 - Many existing test suites fail on `main` (stale fixtures); developers compare before/after failure sets.
 - 2026-12-03: Owner decisions Dec 1 recorded in OWNER_DECISIONS.md (#496, owner OK to merge).
 - 2026-12-07: Owner decision: wide-gap P1 threshold 90 -> 80 pts (PR #658).
-<<<<<<< HEAD
 - 2026-12-09: New learning bot **Gear Coach** (`.claude/agents/engine28-gear-coach.md`): records ES Master score + gear (and market health / breadth / buy volume) at every Strategy 1 entry and exit, rebuilds past trades, and studies gear shifts vs entries and exits. Owner goal: gear shifter as a timing aid.
-=======
 - 2026-12-09: Gear Coach recorder built (flag OFF), PR open. See the Gear Coach section.
->>>>>>> origin/main
