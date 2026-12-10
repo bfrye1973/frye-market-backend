@@ -652,3 +652,9 @@ Newest at the bottom. One short entry per work session.
 - Owner midlines fixed, widths 35/45/55/65, 10m Nov 19–Dec 6 (+5m Nov 26–Dec 6; 30m Oct 22–Dec 6 cross-check). Derived numbers only; bars stayed outside the repo. In-sample: zones were drawn Dec 5–6 on the same bars.
 - Wider zones did not cut fakeouts (0.85 → 1.16–1.25 per visit), barely changed midline ownership (10% → 13%), and raised visits lasting over 3h (22% → 34%). Room to the next edge with the stop beyond the zone: 58 / 41 / 3 / 0%; with the stop just past the midline band: 100 / 74 / 63 / 43%.
 - Pick: keep 35–45 (40 default); no 55/65. Moving the stop to just past the midline fixes most room problems. Keep P1 = next edge; next midline only as an owner-approved fallback for tight pairs (7288/7354, 7354/7409). Owner decides.
+
+## 2026-12-10 — Engine 1: narrower zones? (Atlas/Brian request on #643, proposal only, no zone edits)
+- Answer posted on #643. 30-pt floor OK only where recent turns fit (today 7390–7428, ~32); 25 too narrow (holds drop, stop-outs ~49–61%). Each 5 pts narrower = 5 pts less risk but ~3–5 more stop-outs per 100 raw entries.
+- Narrow zones alone don't get 3 contracts: 0.25% stop (~18) + 30 wide = ~48 risk > 40. The 15%-of-width stop matters more (35 wide → ~40).
+- Rule 12 holds 7268–7308 at 40 (7300 off-center); 7557.5–7602.5 breaks rule 12 today (7600 2.5 under the top).
+- Waits on owner: rule 7 change (and rule 12 for off-center 100s).
