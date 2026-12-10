@@ -1,0 +1,20 @@
+// Owner order ticket routes (owner Dec 10, 2026). Every call needs header X-Owner-Order-Key
+// matching OWNER_ORDER_KEY in Render. Engines never call these.
+import express from "express";
+import { ownerKeyOk, ownerStatus, ownerPlaceOrder, ownerMoveStop, ownerCancelAll } from "../logic/trading/ironbeam/ownerOrders.js";
+
+const router = express.Router();
+
+function requireOwner(req, res, next) {
+  if (!ownerKeyOk(req.get("x-owner-order-key"))) return res.status(401).json({ ok: false, error: "OWNER_KEY_REQUIRED" });
+  res.setHeader("Cache-Control", "no-store");
+  return next();
+}
+const send = (res, out) => res.status(out?.ok ? 200 : 400).json(out);
+
+router.get("/status", requireOwner, async (req, res) => send(res, await ownerStatus({ account: req.query.account })));
+router.post("/order", requireOwner, async (req, res) => send(res, await ownerPlaceOrder(req.body || {})));
+router.post("/move-stop", requireOwner, async (req, res) => send(res, await ownerMoveStop(req.body || {})));
+router.post("/cancel-all", requireOwner, async (req, res) => send(res, await ownerCancelAll(req.body || {})));
+
+export default router;

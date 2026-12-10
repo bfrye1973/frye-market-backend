@@ -37,11 +37,16 @@ const DURATION = Object.freeze({ DAY: "0", GTC: "1" });
 //         on only with IRONBEAM_LIVE_ORDERS_ENABLED=1 AND IRONBEAM_LIVE_CONFIRMED=YES
 // The account ID defaults to the username (Ironbeam logs in with the account number).
 // Never reads the generic LIVE_TRADING_ENABLED setting.
-export function ironbeamConfig(env = process.env, account = "DEMO") {
+// purpose "OWNER_TICKET" (owner Dec 10, 2026): the owner's own orders from the dashboard
+// ticket. Separate switch OWNER_ORDER_TICKET_ENABLED=1 (LIVE also needs IRONBEAM_LIVE_CONFIRMED=YES),
+// independent of the automatic PAPER mirror switches.
+export function ironbeamConfig(env = process.env, account = "DEMO", purpose = "MIRROR") {
   const acc = String(account).toUpperCase() === "LIVE" ? "LIVE" : "DEMO";
   const k = (name) => env[`IRONBEAM_${acc}_${name}`];
-  const enabled =
-    acc === "LIVE"
+  const ownerTicket = purpose === "OWNER_TICKET";
+  const enabled = ownerTicket
+    ? env.OWNER_ORDER_TICKET_ENABLED === "1" && (acc === "DEMO" || env.IRONBEAM_LIVE_CONFIRMED === "YES")
+    : acc === "LIVE"
       ? env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED === "YES"
       : env.IRONBEAM_DEMO_ORDERS_ENABLED === "1";
   return {
@@ -49,7 +54,8 @@ export function ironbeamConfig(env = process.env, account = "DEMO") {
     mode: acc,
     enabled,
     contracts: IRONBEAM_CONTRACTS[acc],
-    liveRequestedButNotConfirmed: acc === "LIVE" && env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED !== "YES",
+    purpose: ownerTicket ? "OWNER_TICKET" : "MIRROR",
+    liveRequestedButNotConfirmed: !ownerTicket && acc === "LIVE" && env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED !== "YES",
     baseUrl: String(env[`IRONBEAM_${acc}_BASE_URL_OVERRIDE`] || (acc === "LIVE" ? LIVE_BASE : DEMO_BASE)).replace(/\/+$/, ""),
     accountId: String(k("ACCOUNT_ID") || k("USERNAME") || "").trim(),
     hasCredentials: Boolean(k("USERNAME") && k("PASSWORD") && k("API_KEY")),
@@ -70,8 +76,8 @@ function num(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-export function createIronbeamClient({ env = process.env, account = "DEMO", fetchImpl = globalThis.fetch } = {}) {
-  const cfg = ironbeamConfig(env, account);
+export function createIronbeamClient({ env = process.env, account = "DEMO", purpose = "MIRROR", fetchImpl = globalThis.fetch } = {}) {
+  const cfg = ironbeamConfig(env, account, purpose);
   const cred = (name) => env[`IRONBEAM_${cfg.account}_${name}`];
   let token = null;
 
@@ -154,6 +160,33 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
         accountId: cfg.accountId, exchSym, side, quantity: qty, orderType: ORDER_TYPE.MARKET,
         duration: DURATION.GTC, stopLoss: sl, takeProfit: tp, waitForOrderId: true,
       });
+      if (!r.ok) return r;
+      return { ok: true, orderId: r.data?.orderId ?? null, strategyId: r.data?.strategyId ?? null, status: r.data?.status ?? null, message: r.data?.message ?? null };
+    },
+
+    // Owner ticket entry: MARKET or LIMIT, with a stop (required) and an optional target,
+    // held together at Ironbeam as one bracket.
+    async placeEntryWithStop({ exchSym, side, quantity = 1, entryType = "LIMIT", limitPrice = null, stopLoss, takeProfit = null }) {
+      const qty = num(quantity);
+      if (!exchSym || !/^XCME:MES\./.test(exchSym)) return { ok: false, error: "IRONBEAM_SYMBOL_NOT_MES" };
+      if (side !== "BUY" && side !== "SELL") return { ok: false, error: "IRONBEAM_SIDE_INVALID" };
+      if (!(qty >= 1) || qty > cfg.contracts || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
+      const type = String(entryType).toUpperCase();
+      if (type !== "LIMIT" && type !== "MARKET") return { ok: false, error: "IRONBEAM_ENTRY_TYPE_INVALID" };
+      const lp = num(limitPrice), sl = num(stopLoss), tp = num(takeProfit);
+      if (sl === null) return { ok: false, error: "IRONBEAM_STOP_REQUIRED" };
+      if (type === "LIMIT" && lp === null) return { ok: false, error: "IRONBEAM_LIMIT_PRICE_REQUIRED" };
+      if (type === "LIMIT" && (side === "BUY" ? !(sl < lp) : !(sl > lp))) return { ok: false, error: "IRONBEAM_STOP_WRONG_SIDE_OF_ENTRY" };
+      if (tp !== null && (side === "BUY" ? !(sl < tp) : !(sl > tp))) return { ok: false, error: "IRONBEAM_BRACKET_PRICES_REVERSED" };
+      if (tp !== null && type === "LIMIT" && (side === "BUY" ? !(tp > lp) : !(tp < lp))) return { ok: false, error: "IRONBEAM_TARGET_WRONG_SIDE_OF_ENTRY" };
+      const body = {
+        accountId: cfg.accountId, exchSym, side, quantity: qty,
+        orderType: type === "LIMIT" ? ORDER_TYPE.LIMIT : ORDER_TYPE.MARKET,
+        duration: DURATION.GTC, stopLoss: sl, waitForOrderId: true,
+      };
+      if (type === "LIMIT") body.limitPrice = lp;
+      if (tp !== null) body.takeProfit = tp;
+      const r = await call("POST", `/order/${acct()}/place`, body);
       if (!r.ok) return r;
       return { ok: true, orderId: r.data?.orderId ?? null, strategyId: r.data?.strategyId ?? null, status: r.data?.status ?? null, message: r.data?.message ?? null };
     },

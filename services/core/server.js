@@ -44,6 +44,7 @@ import marketNarratorAIRouter from "./routes/marketNarratorAI.js";
 import drawingsRouter from "./routes/drawings.js";
 import optionsScalpRouter from "./routes/optionsScalp.js";
 import tradingRouter from "./routes/trading.js";
+import ironbeamOwnerOrdersRouter from "./routes/ironbeamOwnerOrders.js";
 import schwabAuthRouter from "./routes/schwabAuth.js";
 import { momentumContextRouter } from "./routes/momentumContext.js";
 import scalpLabRouter from "./routes/scalpLab.js";
@@ -198,6 +199,7 @@ app.use("/api/v1/es-smz-levels", esSmzLevels);
 app.use("/api/v1/es-reaction-score", esReactionScore);
 app.use("/api/v1/smz-hierarchy", smzHierarchy);
 
+app.use("/api/trading/ironbeam/owner", ironbeamOwnerOrdersRouter);
 app.use("/api/trading", tradingRouter);
 app.use("/api/auth/schwab", schwabAuthRouter);
 
