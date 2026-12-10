@@ -51,7 +51,7 @@ Adapter: `services/core/logic/engine25/crossMarketsFeedAdapterV1.js`.
    merge or production scheduling/UI change.
 
 ## Validation
-43 deterministic isolated checks passed in a V8 JavaScript execution harness after reading
+51 deterministic isolated checks passed in a V8 JavaScript execution harness after reading
 the GitHub branch (Dec 10). This is **not** a substitute for repository Node test runner,
 CI, live data acceptance, calendar/parity tests or backtest outcomes.
 Tests: `services/core/tests/engine25CrossMarketsV1.test.js` and
@@ -73,7 +73,7 @@ Tests: `services/core/tests/engine25CrossMarketsV1.test.js` and
   use a verified existing 4h futures route view rather than pretend Engine 29's existing payload is 4h.
 - Current isolated tests: `engine25CrossMarketsV1.test.js`,
   `engine25CrossMarketsFeedAdapterV1.test.js`, `engine25CrossMarketsReplayV1.test.js`.
-  43/43 direct V8 checks passed; **Node CI and true market-data parity remain pending**.
+  51/51 direct V8 checks passed; **Node CI and true market-data parity remain pending**.
 
 ## Parallel assignment awareness
 Issue #738 also describes Cross Markets but omits VIX and originally presumed BTC/USD spot.
@@ -122,7 +122,7 @@ Source: https://www.tradingview.com/support/solutions/43000707882-stochastic-mom
   price/yield relationship remain explicit.
 - No trading state, permission, order, macro-shock label, or journal mutation.
 
-Validation: **43/43** isolated V8 checks passed (six test files), including
+Validation: **51/51** isolated V8 checks passed (seven test files), including
 unequal-parameter SMI, separate market sessions, chronological holdout,
 non-independent QQQ/NVDA grouping, and incomplete 4h bars. Repository Node CI,
 real-feed/TradingView bar parity, exchange calendars, held-out performance
@@ -140,5 +140,27 @@ and independent review still pending. The draft is not merge/deploy ready.
 - The flag is **not registered in production settings**, no runtime consumer is
   wired, and no owner permission to activate it has been requested or given.
 - Four additional tests cover disabled, missing time, partial sources and bad SMI
-  settings. **43/43** isolated V8 checks passing total; repository Node CI,
+  settings. **51/51** isolated V8 checks passing total; repository Node CI,
   verified historical sources and real TradingView chart parity remain pending.
+
+## Phase 5: offline real-feed acceptance scaffolding
+- `crossMarketsOfflineAcceptanceV1.js` builds a *local* report from captured
+  existing routes, with no HTTP, credentials, additional subscriptions, or file writes.
+  ES/BTC/WTI/Brent must pass the existing futures debug contract; QQQ/NVDA/TLT/
+  direct VIX require verified licensed 4h finality and session timestamps.
+- Verified equity/ETF/index 4h ingestion **requires explicit endTime and
+  completed=true** to handle half-day and partial-session final bars. Daily
+  Engine 25 summaries are not 4h source candles. Direct I:VIX cannot be
+  replaced by UVXY.
+- Missing U.S. Treasury intraday yield history remains explicitly PENDING;
+  FRED daily observations will not be disguised as 4h observations.
+- Triple duplicate open timestamps fail closed even when a third record follows
+  two conflicting observations.
+- Current **51/51** deterministic V8 checks passed, including four local
+  capture acceptance cases. **These are isolated synthetic validations, not
+  a live replay, official Node CI or proof of predictor accuracy.**
+
+No live connector has been attached to the offline assembler. Next acceptance
+requires an authorized point-in-time capture from existing internal read-only
+feeds, contract-roll and exchange-session checks, exact TradingView bar parity,
+and independent review before any production configuration or deployment.
