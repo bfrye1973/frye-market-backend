@@ -5,16 +5,18 @@ export const CROSS_MARKETS = Object.freeze({
   crypto:["BTC"], technology:["QQQ","NVDA"], volatility:["VIX"]
 });
 const finite=x=>typeof x==="number"&&Number.isFinite(x);
-const mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
+// Pine's ta.ema seeds at its first non-na source value; subsequent na
+// inputs do not reset the previous EMA. This is not SMA-seeded ta.rma.
 const ema=(values,length)=>{
   let prior=null;const alpha=2/(length+1);
-  return values.map((v,i)=>{if(!finite(v)){prior=null;return null;}
-    if(prior===null){if(i+1<length||values.slice(i+1-length,i+1).some(x=>!finite(x)))return null;
-      prior=mean(values.slice(i+1-length,i+1));return prior;}
-    prior=alpha*v+(1-alpha)*prior;return prior;});
+  return values.map(v=>{
+    if(!finite(v))return prior===null?null:prior;
+    prior=prior===null?v:alpha*v+(1-alpha)*prior;
+    return prior;
+  });
 };
-// TradingView-style SMI: 100 * doubleEMA(close - midpoint(range)) /
-// (0.5 * doubleEMA(highest(high)-lowest(low))); signal = EMA(SMI, D length).
+// TradingView SMI: 200 * doubleEMA(close-midpoint, D) / doubleEMA(high-low, D).
+// Signal = EMA(SMI, EMA Length). K is the lookback, D is double smoothing.
 // A null is returned until full windows exist; no premature warm-up.
 export function calculateSMI(bars,{kLength=50,dLength=5,emaLength=5}={}){
   if(![kLength,dLength,emaLength].every(n=>Number.isInteger(n)&&n>=2))throw Error("INVALID_SMI_SETTINGS");
@@ -25,18 +27,10 @@ export function calculateSMI(bars,{kLength=50,dLength=5,emaLength=5}={}){
     const high=Math.max(...window.map(x=>x.high)),low=Math.min(...window.map(x=>x.low));
     distance.push(bars[i].close-(high+low)/2);range.push(high-low);
   }
-  // EMA on a sequence whose leading values are null: restart exactly at first valid window.
-  const smooth=v=>{
-    const first=v.findIndex(finite);if(first<0)return v.map(()=>null);
-    const out=Array(first).fill(null);const e1=ema(v.slice(first),emaLength);
-    const start=e1.findIndex(finite);if(start<0)return v.map(()=>null);
-    const e2=ema(e1.slice(start),emaLength);
-    return out.concat(Array(start).fill(null),e2);
-  };
-  const d=smooth(distance),r=smooth(range);
+  const d=ema(ema(distance,dLength),dLength);
+  const r=ema(ema(range,dLength),dLength);
   const main=d.map((v,i)=>finite(v)&&finite(r[i])?(r[i]===0?0:200*v/r[i]):null);
-  const start=main.findIndex(finite);
-  const sig=start<0?main.map(()=>null):Array(start).fill(null).concat(ema(main.slice(start),dLength));
+  const sig=ema(main,emaLength);
   return bars.map((b,i)=>({time:b.time,main:finite(main[i])?main[i]:null,
     signal:finite(sig[i])?sig[i]:null}));
 }
