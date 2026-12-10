@@ -41,6 +41,8 @@ export function zoneFeedFile(resp,{recordedAtMs=Date.now()}={}){
   workerStatus:resp.status??null,zones:arr(zf.zones),events:arr(zf.events),seq:zf.seq??null,rules:zf.rules??null,inZone:zf.inZone??null,zoneProfiles:arr(zf.zoneProfiles),contract:zf.inZone?.contract??arr(zf.zoneProfiles)[0]?.contract??null,
   // R5 (Engine 3 read order): the Zone Watcher cards (size class + edge votes, the chart's "mid · BIG · UNDEFENDED"), slim.
   negZones:negZonesOf(s?.zones?.neg),
+  // Takeover stages (Dec 10, watch-only; present only with ENGINE18_TAKEOVER_ENABLED=YES on the worker).
+  ...(zf.takeover?{takeover:zf.takeover}:{}),
   guarantees:{confirmationOnly:true,noOrders:true,engine6KeepsPermission:true}};
 }
 async function writeAtomic(file,obj){await fsp.mkdir(path.dirname(file),{recursive:true});const tmp=file+'.'+process.pid+'.tmp';
