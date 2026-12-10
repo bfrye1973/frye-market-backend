@@ -263,3 +263,28 @@ Next acceptance is an externally verified, time-stamped exchange calendar
 and independently captured licensed market bars to feed this audit. Until
 then the default-off preview remains offline research only and no live ES
 recovery reading or probability is certified.
+
+## Phase 10: existing backend OHLC route bridge (owner requested, Dec 10)
+- NEW `crossMarketsExistingRouteBridgeV1.js`: an explicit **read-only**
+  bridge that calls the existing backend's OHLC routes, not Polygon/Massive
+  directly. Futures ES/BTC/CL/BZ use
+  `/api/v1/futures/ohlc?timeframe=4h&debug=1`. QQQ/NVDA/TLT use
+  `/api/v1/ohlc?timeframe=4h`. No new websocket, provider account,
+  scheduler or trading route is installed.
+- Market-specific session status and separately verified full historical
+  exchange slots are **required inputs**. The bridge matches source open
+  timestamps to certified close times, then feeds qualified packets to the
+  existing calendar-gated research preview. It refuses to infer "OPEN" from
+  the local clock, or complete a bar by assuming a fixed close at +4h.
+- Direct VIX 4h historical endpoint, and US10Y/US30Y intraday yield candles,
+  remain explicitly unavailable; their status is exposed, not proxied.
+- `engine25CrossMarketsExistingRouteBridgeV1.test.js` covers mocked real
+  route response shapes, source errors, missing session/calendar data,
+  disabled feature, zero calls when disabled, and GET-only access.
+- **Node CI: 95 tests passed, 0 failed**, run `48635919074`.
+- IMPORTANT: the bridge code is now connected **in the isolated development
+  branch**, but has not been invoked against real production market-data
+  endpoints and has no active scheduler/UI route. The environment did not
+  reach the deployed Render OHLC endpoint; no live 4h SMI readings can be
+  claimed yet. Production still runs main. Do not merge/deploy until reviewed
+  and authorized by the owner.
