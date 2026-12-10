@@ -7,12 +7,13 @@ import { replay, summarize, parseZones, BREAK_MODES } from "./replayNext.core.js
 
 const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
 const BACKEND = "https://frye-market-backend-1.onrender.com";
-const raw = arg("--bars1m") ? JSON.parse(fs.readFileSync(arg("--bars1m"), "utf8"))
+const raw5m = arg("--bars5m") ? JSON.parse(fs.readFileSync(arg("--bars5m"), "utf8")) : null;
+const raw = raw5m ? null : arg("--bars1m") ? JSON.parse(fs.readFileSync(arg("--bars1m"), "utf8"))
   : await (await fetch(`${BACKEND}/api/v1/es-bar-archive?tf=1m&from=${arg("--from")}&to=${arg("--to")}`)).json();
 const zones = parseZones(fs.readFileSync(new URL("../../../services/core/data/es-smz-manual-zones.txt", import.meta.url), "utf8"));
 const all = {};
 for (const mode of BREAK_MODES) {
-  const rows = replay(raw, zones, { breakConfirm: mode });
+  const rows = replay(raw, zones, { breakConfirm: mode, raw5m });
   all[mode] = { summary: summarize(rows), rows };
   console.log(`\n=== break ${mode}: ${rows.length} GOs ===`);
   console.table(all[mode].summary);
