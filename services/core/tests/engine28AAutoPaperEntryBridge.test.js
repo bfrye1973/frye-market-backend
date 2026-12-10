@@ -68,7 +68,7 @@ test("Engine 28A auto-paper bridge is fail-closed and paper-only", () => {
   );
 });
 
-test("run-all-engines invokes auto-paper only after build and replay succeed", () => {
+test("run-all-engines invokes auto-paper only after a good build; a failed Replay archive does not block it (Dec 10 2026)", () => {
   const s = source(runAllPath);
 
   const buildIndex =
@@ -84,10 +84,9 @@ test("run-all-engines invokes auto-paper only after build and replay succeed", (
   assert.ok(replayIndex > buildIndex);
   assert.ok(autoIndex > replayIndex);
 
-  assert.match(
-    s,
-    /step2\.code === 0[\s\S]*step3a\.code === 0[\s\S]*step3b\.code === 0/
-  );
+  const gate = s.slice(s.indexOf("step4 = await runStep") - 600, s.indexOf("step4 = await runStep"));
+  assert.match(gate, /step2\.code === 0[\s\S]*step3a\.code === 0[\s\S]*step3doctor\.code === 0/);
+  assert.doesNotMatch(gate, /step3b\.code === 0/);
 
   assert.match(
     s,

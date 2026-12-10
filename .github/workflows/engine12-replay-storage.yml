@@ -33,4 +33,6 @@ jobs:
         run: node --test tests/engine12ReplaySlimGzip.test.js tests/engine12Engine27ReplayPreservation.test.js tests/engine12EsFuturesSessionGuard.test.js
       - name: Reader tests
         working-directory: services/core
-        run: node --test tests/tradeInvestigatorCore.test.js tests/tradeInvestigatorRoute.test.js tests/tradeInvestigatorFixtureExport.test.js tests/engine28DailyTradeReview.test.js tests/engine28AMicroReplayLearning.test.js tests/engine28AMicroTimingShadowReplayAudit.test.js tests/engine29ReceiptVerifier.test.js tests/engine22WaveRuntimeStateStore.test.js tests/engine28AAutoPaperLifecycle.test.js tests/engine28AAutoPaperEntryBridge.test.js
+        run: node --test tests/tradeInvestigatorCore.test.js tests/tradeInvestigatorRoute.test.js tests/tradeInvestigatorFixtureExport.test.js tests/engine28DailyTradeReview.test.js tests/engine28AMicroReplayLearning.test.js tests/engine28AMicroTimingShadowReplayAudit.test.js tests/engine29ReceiptVerifier.test.js tests/engine22WaveRuntimeStateStore.test.js tests/engine3ShadowB1.test.js tests/engine3V7.test.js
+      - name: Pipeline gating tests (read repo-root paths)
+        run: node --test services/core/tests/engine28AAutoPaperLifecycle.test.js services/core/tests/engine28AAutoPaperEntryBridge.test.js

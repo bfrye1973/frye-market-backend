@@ -1,6 +1,7 @@
 // Engine 3 v7 (SHADOW) tests. SYNTHETIC fixtures only (tests/engine3V7.fixtures.js):
 // made-up bars shaped from sanitized owner descriptions. No Replay snapshots, no
 // licensed market bars. These are rule checks, not backtest results.
+import { readEsReplaySnapshot } from "../logic/replay/esReplayFiles.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -827,7 +828,7 @@ test("Replay archives engine3V7 unchanged (Zone Lab can score it)", () => {
     const result = runReplayArchive({ now: new Date("2026-12-02T14:01:00.000Z"), sourceFile, replayRoot: path.join(root, "replay", "es"),
       markerIndexFile: path.join(root, "replay", "es", "markers", "engine26-replay-markers.jsonl") });
     assert.equal(result.replayWritten, true);
-    const replay = JSON.parse(fs.readFileSync(result.file, "utf8"));
+    const replay = readEsReplaySnapshot(result.file);
     assert.deepEqual(replay.strategies[SID].confluence.context.reaction.engine3V7, rec);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
