@@ -21,17 +21,17 @@ const fakeFetch=async(url,opts)=>{
   text:async()=>JSON.stringify(rows)};
  return {ok:false,status:404,headers:{get:()=>null},text:async()=>""};
 };
-const sessions=Object.fromEntries(["ES","BTC","WTI","BRENT","QQQ","NVDA","TLT"]
+const sessions=Object.fromEntries(["ES","BTC","WTI","BRENT","QQQ","NVDA","TLT","VIX"]
  .map(x=>[x,"OPEN"]));
 const instruments={ES:"ESZ6",BTC:"BTCZ6",WTI:"CLZ6",BRENT:"BZZ6",
- QQQ:"QQQ",NVDA:"NVDA",TLT:"TLT"};
+ QQQ:"QQQ",NVDA:"NVDA",TLT:"TLT",VIX:"I:VIX"};
 const expectedByInstrument=Object.fromEntries(
  Object.entries(instruments).map(([key,sym])=>[key,{verified:true,slots:rows.map(b=>({
   start:b.time*1000,end:b.time*1000+H,sourceSymbol:sym,
   verified:true,sessionId:"synthetic-same-session"}))}]));
-const verifiedBarSessions=Object.fromEntries(["QQQ","NVDA","TLT"].map(key=>
+const verifiedBarSessions=Object.fromEntries(["QQQ","NVDA","TLT","VIX"].map(key=>
  [key,rows.map(b=>({openMs:b.time*1000,closeMs:b.time*1000+H,
-  sourceSymbol:key,completed:true,verified:true}))]));
+  sourceSymbol:key==="VIX"?"I:VIX":key,completed:true,verified:true}))]));
 const run=(opts={})=>fetchExistingCrossMarketsReadOnly({
  backendOrigin:"https://existing.backend.invalid",fetchFn:fakeFetch,
  nowMs:now,sessions,expectedByInstrument,verifiedBarSessions,
@@ -44,13 +44,14 @@ test("disabled bridge makes zero existing route calls",async()=>{
 });
 test("bridge reads existing 4h stock and futures routes without provider subscription",async()=>{
  calls.length=0;const r=await run();
- assert.equal(calls.length,7);
- assert.equal(r.receivedInstruments.length,7);
+ assert.equal(calls.length,8);
+ assert.equal(r.receivedInstruments.length,8);
  assert.equal(r.preview.audits.BTC.status,"COMPLETE");
  assert.equal(r.preview.audits.QQQ.status,"COMPLETE");
  assert.equal(r.preview.preview.observation.instruments.BTC.status,"CURRENT");
  assert.equal(r.preview.preview.observation.instruments.NVDA.status,"CURRENT");
- assert.equal(r.sourceErrors.VIX,"DIRECT_VIX_4H_ROUTE_NOT_VERIFIED");
+ assert.equal(r.preview.audits.VIX.status,"COMPLETE");
+ assert.equal(r.preview.preview.observation.instruments.VIX.status,"CURRENT");
  assert.equal(r.noOrders,true);
  assert.ok(calls.every(x=>x.opts.method==="GET"&&x.opts.redirect==="error"));
 });
