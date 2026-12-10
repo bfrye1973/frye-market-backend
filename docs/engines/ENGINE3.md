@@ -35,6 +35,22 @@ Last rewrite: Dec 8 2026 (owner: "rebuild for the long run"). **§0 rebuild plan
 - Delete what is replaced, in the same plan.
 - Every PR: owner rule, root cause, history, replay (merge gate). Independent review on the exact commit. Owner "merge ###" / "go".
 
+## 0b. CHART READER (AI that looks at the chart) — OWNER-LOCKED Dec 10 2026 (10:52 AZ: "i want you to lock this right now and create a bot with an assistant ... so we don't forget")
+
+Full playbook: `docs/engine3/CHART_READER.md`. Part of rebuild step 1 (reading), proven in step 2.
+- **Pictures + all candles:** Engine 3 reads every timeframe (1m to daily, completed only) and makes chart pictures at each
+  10m close (last 2 h of 5m, last 8 h of 10m, owner zones drawn on), plus the last 30 / 60 / 120 min and the day's
+  bigger picture in exact numbers.
+- **Two halves:** the code reader is the measuring tape (exact, repeatable); the **Chart Reader** AI is the trader's eye
+  (looks at the pictures + code facts, writes the same five answers every 10m: control, last hour, bigger picture,
+  agree with the code or not, what would change its mind). It describes only; it never says buy / sell / GO.
+- **Combine:** agree = strong read; disagree = CONFLICT flag. **The AI can only make the system more careful**: once
+  promoted it may block or downgrade a GO, never create one. AI down or slow → code alone, never wait.
+- **Rollout:** pictures + facts → Chart Reader in shadow (no effect on trades) → block power only after it passes the
+  golden set and the owner says go. The live AI costs money (Claude API, ~$60/month estimate) → **owner OK first**.
+- **Learning loop:** the **Chart Coach** (its assistant) grades every read, keeps owner-labeled examples and
+  owner-approved lessons, turns a mistake repeated 3 times into a root-cause proposal, publishes a weekly scorecard,
+  and re-tests any new model on the golden set before a swap. Files: `docs/engine3/chart/`.
 
 ## 1. Engine 3's one job
 Engine 26 says **where** (the owner's zones). **Engine 3 says what price is doing there**: is buyer or seller control developing at this zone, right now — LONG, SHORT or NEUTRAL, with a grade and whether entry is OK now.
@@ -140,6 +156,8 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | **Zone Lab** | scores every Engine 3 call and zone visit (replay + live) | changes trading behavior |
 | **Reader** | pattern library from zone visits | changes code |
 | **Sentinel** | independent review of the exact SHA | fixes or merges |
+| **Chart Reader** (AI) | looks at the chart pictures + code facts every 10m close; five-answer read (§0b) | says buy / sell / GO; creates a GO; merges |
+| **Chart Coach** | Chart Reader's assistant: grades every read, keeps examples / lessons / scorecard, proposes lessons on 3 repeats | changes code or the reader's instructions without the owner |
 
 **Learners propose, the owner decides.** A miss that repeats becomes a written proposal to change a principle (with the evidence: dates, outcomes, which principle), never a direct patch.
 - **Daily learner = Zone Lab.** After each ES close it grades every Engine 3 call and zone visit, writes one note to `docs/engine3/LEARNING_LOG.md`, and turns a miss seen on 3+ separate days into a proposal in `docs/engine3/PROPOSALS.md` (pending owner review). It runs automatically every trading day after the close (scheduled task) and merges its own docs-only log/proposal PRs (owner Dec 8 2026; those two files only — anything else waits for the owner). Shown on the dashboard Learning tab (Price action group).
