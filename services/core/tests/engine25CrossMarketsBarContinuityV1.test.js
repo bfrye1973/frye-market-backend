@@ -11,7 +11,7 @@ const expected=[
 const bars=expected.map(s=>({time:s.start,endTime:s.end,high:101,low:99,close:100}));
 const check=(x={})=>auditExpectedFourHourSlots({
  instrument:source,bars,expectedSlots:expected,
- asOfMs:T+26*3600000,calendarVerified:true,sourceVerified:true,...x});
+ asOfMs:T+30*3600000,calendarVerified:true,sourceVerified:true,...x});
 test("complete verified 4h slots accept genuine overnight session closure",()=>{
  const r=check();
  assert.equal(r.status,"COMPLETE");
