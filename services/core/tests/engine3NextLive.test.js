@@ -132,7 +132,7 @@ test("Trader View line: shadow vs live, GO and entry text", () => {
   const v = buildEngine3NextView(node);
   assert.equal(v.role, "SHADOW");
   assert.match(v.text, /New Engine 3 \(shadow\): GO LONG — held break since \d\d:\d\d AZ · entry OK/);
-  const liveNode = { confluence: { context: { reaction: { engine3Next: record, engine3V7: asV7 } } } };
+  const liveNode = { confluence: { context: { reaction: { engine3Next: record, engine3V7Legacy: null } } } };
   assert.equal(buildEngine3NextView(liveNode).role, "LIVE");
   assert.equal(buildEngine3NextView({}), null);
 });

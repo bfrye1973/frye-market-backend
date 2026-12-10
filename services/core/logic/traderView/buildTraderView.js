@@ -810,7 +810,8 @@ export function buildEngine3NextView(node) {
   if (!r) return null;
   const azT = (ms) => (Number.isFinite(ms) ? new Date(ms - 7 * 3600e3).toISOString().slice(11, 16) : "?");
   const SIG = { BREAK_HOLD: "held break", DEFENSE: "3 defended tests", EDGE_SWEEP: "edge sweep", LIQUIDITY_GRAB: "liquidity grab", ACCEPTANCE: "acceptance" };
-  const live = node?.confluence?.context?.reaction?.engine3V7?.engine3Source === "next";
+  // Live = the snapshot swapped the new engine in (ENGINE3_NEXT_LIVE_ENABLED); it then keeps v7 as engine3V7Legacy.
+  const live = Object.prototype.hasOwnProperty.call(node?.confluence?.context?.reaction ?? {}, "engine3V7Legacy");
   const go = r.go;
   const a = r.alerts?.engine22;
   const parts = [];
