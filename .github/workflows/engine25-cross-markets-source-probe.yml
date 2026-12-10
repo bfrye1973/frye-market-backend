@@ -7,6 +7,7 @@ on:
       - engine25-cross-markets-v1-20261210
     paths:
       - ".github/workflows/engine25-cross-markets-source-probe.yml"
+      - "services/core/scripts/crossMarketsSourceProbe.mjs"
   workflow_dispatch: {}
 
 permissions:
