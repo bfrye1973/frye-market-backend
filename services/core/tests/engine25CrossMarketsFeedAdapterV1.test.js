@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalizeCrossMarketsPackets,analyzeExistingCrossMarkets,packetFromExistingFuturesOhlc,packetFromVerifiedEquity4h} from "../logic/engine25/crossMarketsFeedAdapterV1.js";
+import {normalizeCrossMarketsPackets,analyzeExistingCrossMarkets,packetFromExistingFuturesOhlc,packetFromVerifiedEquity4h,packetFromExistingStockOhlc} from "../logic/engine25/crossMarketsFeedAdapterV1.js";
 const H=14400000,base=1800000000000;
 const bars=Array.from({length:100},(_,i)=>({t:base+i*H,h:110+i*.2,l:90+i*.2,c:100+i*.2}));
 const packet=(rest={})=>({verified:true,proxy:false,timeframeMs:H,timestampType:"OPEN_MS",
@@ -102,4 +102,34 @@ test("three duplicate timestamps remain rejected rather than restoring third bar
  assert.equal(out.instruments.QQQ.status,"UNAVAILABLE");
  assert.equal(out.instruments.QQQ.reason,"NO_COMPLETED_BARS");
  assert.equal(p.series.QQQ.bars.length,3);
+});
+
+test("existing stock 4h seconds convert only with verified matching calendar",()=>{
+ const open=1800000000000;
+ const b=[{time:open/1000,high:650,low:640,close:645}];
+ const sessions=[{openMs:open,closeMs:open+2.5*3600000,sourceSymbol:"QQQ",
+    verified:true,completed:true}];
+ const p=packetFromExistingStockOhlc({instrument:"QQQ",bars:b,
+  verifiedSessions:sessions,trustExistingRoute:true,trustSessionCalendar:true,sessionStatus:"OPEN"});
+ assert.equal(p.bars[0].time,open);
+ assert.equal(p.bars[0].endTime,open+2.5*3600000);
+});
+test("stock 4h chart route is rejected if session calendar is unverified or misaligned",()=>{
+ const open=1800000000000;
+ const b=[{time:open/1000,high:650,low:640,close:645}];
+ const sessions=[{openMs:open+3600000,closeMs:open+4*3600000,
+    sourceSymbol:"QQQ",verified:true,completed:true}];
+ assert.throws(()=>packetFromExistingStockOhlc({instrument:"QQQ",bars:b,
+  verifiedSessions:sessions,trustExistingRoute:true,trustSessionCalendar:true,
+  sessionStatus:"OPEN"}),/ALIGNMENT_UNVERIFIED/);
+ assert.throws(()=>packetFromExistingStockOhlc({instrument:"QQQ",bars:b,
+  verifiedSessions:sessions,trustExistingRoute:true,sessionStatus:"OPEN"}),/CALENDAR_UNVERIFIED/);
+});
+test("the stock adapter rejects a forming candle even after verified route capture",()=>{
+ const open=1800000000000,b=[{time:open/1000,high:650,low:640,close:645}];
+ const sessions=[{openMs:open,closeMs:open+4*3600000,sourceSymbol:"QQQ",
+  verified:true,completed:false}];
+ assert.throws(()=>packetFromExistingStockOhlc({instrument:"QQQ",bars:b,
+ verifiedSessions:sessions,trustExistingRoute:true,trustSessionCalendar:true,
+ sessionStatus:"OPEN"}),/ALIGNMENT_UNVERIFIED/);
 });
