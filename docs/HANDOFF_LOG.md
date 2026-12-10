@@ -885,3 +885,10 @@ Newest at the bottom. One short entry per work session.
 - Daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 10.1 pts over 4 visits today (running 11.6 over 12). 7186–7226 held in its upper half overnight again (+12.1), then the FOMC spike poked 22.75 under it and reclaimed (−9.9). 7268–7308 fought in its lower half from below (−11.5 / −6.8). Paper LONG 7227 → 7288 target (+$752.5) helped by the zones; paper SHORT 7271.5 still open at the run.
 - Auto lesson A2 added (7268–7308 lower-half fights from below, 5 visits) — pending owner review. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch.
 
+
+## 2026-12-09 — Engine 8 (Claude): OPEN ISSUE — Ironbeam orders invisible after the 3 PM AZ session break (talk with owner Dec 10)
+- **Lesson (owner: lock it in):** Ironbeam's API (`GET /order/{acct}/{status}`, `/fills`) only shows the CURRENT trading session (16:00 to 15:00 AZ). A trade open across the 15:00 AZ break loses sight of its own stop/target orders and fills (every status returns 0), even though the brackets are GTC and probably still working. The mirror then cannot move stops and raises false "POSITION WITHOUT STOP" alerts.
+- **Case:** Dec 9 DEMO SHORT 3 MES entered 14:56 AZ (avg 7266.83). After 16:00, position SHORT 3 visible, zero orders/fills in any status.
+- **Never again:** do not flatten by code when orders can't be seen (hidden GTC stop/targets could open a new position). Do not assume a cause before reading the order data. Earlier I wrongly blamed DAY orders; the brackets are GTC.
+- **Must solve before LIVE:** read orders from earlier sessions (ask Ironbeam), or persist our own order IDs and update by ID (does PUT work on a prior-session order?), or a streaming/order-ID lookup. Test on DEMO across a 15:00 break.
+- **Open:** Dec 9 DEMO SHORT 3 MES still open; owner can't log in to the demo platform; ask Martin to check/close it and reset the demo login.
