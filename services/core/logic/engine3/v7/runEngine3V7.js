@@ -29,6 +29,7 @@ import { buildConfluence, confluenceSiren } from "./confluence.js";
 import { acceptanceOn, engine3V7AcceptanceEnabled } from "./midlineAcceptance.js";
 import { stableGoOn, engine3V7StableGoEnabled, stepGo, goNextZoneEndOn, engine3V7GoNextZoneEndEnabled, goEndOnFailedSetupOn, engine3V7GoEndOnFailedSetupEnabled } from "./stableGo.js";
 import { chopNegotiationOn, engine3V7ChopNegotiationEnabled, CHOP_NEGOTIATION_SHADOW_SCHEMA } from "./chopNegotiation.js";
+import { readZone, engine3ReaderEnabled } from "../reader/readZone.js";
 export { engine3V7AcceptanceEnabled, engine3V7StableGoEnabled, engine3V7ChopNegotiationEnabled, engine3V7GoNextZoneEndEnabled, engine3V7GoEndOnFailedSetupEnabled };
 
 export const ENGINE3_V7_SCHEMA = "engine3.v7.record.v1";
@@ -437,6 +438,12 @@ function core(args) {
         holder: n ? { direction: n.holder, source: n.source, closesInRow: n.closesInRow, text: n.text } : null, chop: n?.chop ?? null, negotiating: n?.negotiating ?? false,
         live, wouldBe: { ...would, reason: a.reason ?? null }, differs: JSON.stringify(live) !== JSON.stringify(would), liveEffect: false };
     } catch (e) { output.chopNegotiationShadow = { schema: CHOP_NEGOTIATION_SHADOW_SCHEMA, error: String(e?.message ?? e).slice(0, 200), liveEffect: false }; }
+  }
+  // Engine 3 READER (rebuild plan step 1, rulebook ENGINE3.md §0; switch ENGINE3_READER_ENABLED, default OFF). It only
+  // DESCRIBES the zone (stateless, completed bars); it is added after every v7 field above and changes none of them.
+  if (engine3ReaderEnabled(process.env)) {
+    try { output.reader = readZone({ zone: g, bars1m, bars5m, bars10m, price, now, visitStartMs: v.state?.active?.startedAtMs ?? null, card, liquidity: e18Read?.liquidity ?? null }); }
+    catch (e) { output.reader = { schema: "engine3.reader.v1", ok: false, error: String(e?.message ?? e).slice(0, 200), describesOnly: true }; }
   }
   const nextState = { schema: STATE_SCHEMA, version: ENGINE3_V7_VERSION, lastEvaluatedAtMs: now, visit: v.state, zoneState: zs.state, decision: d.state,
     frozen: evidence.frozen ?? null, scoring: entry.scoring ?? prior?.scoring ?? null, engine22Seen: engine22.seen ?? {}, ...(preState ? { preOpen: preState } : {}),
