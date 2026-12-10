@@ -51,7 +51,7 @@ Adapter: `services/core/logic/engine25/crossMarketsFeedAdapterV1.js`.
    merge or production scheduling/UI change.
 
 ## Validation
-39 deterministic isolated checks passed in a V8 JavaScript execution harness after reading
+43 deterministic isolated checks passed in a V8 JavaScript execution harness after reading
 the GitHub branch (Dec 10). This is **not** a substitute for repository Node test runner,
 CI, live data acceptance, calendar/parity tests or backtest outcomes.
 Tests: `services/core/tests/engine25CrossMarketsV1.test.js` and
@@ -73,7 +73,7 @@ Tests: `services/core/tests/engine25CrossMarketsV1.test.js` and
   use a verified existing 4h futures route view rather than pretend Engine 29's existing payload is 4h.
 - Current isolated tests: `engine25CrossMarketsV1.test.js`,
   `engine25CrossMarketsFeedAdapterV1.test.js`, `engine25CrossMarketsReplayV1.test.js`.
-  39/39 direct V8 checks passed; **Node CI and true market-data parity remain pending**.
+  43/43 direct V8 checks passed; **Node CI and true market-data parity remain pending**.
 
 ## Parallel assignment awareness
 Issue #738 also describes Cross Markets but omits VIX and originally presumed BTC/USD spot.
@@ -122,8 +122,23 @@ Source: https://www.tradingview.com/support/solutions/43000707882-stochastic-mom
   price/yield relationship remain explicit.
 - No trading state, permission, order, macro-shock label, or journal mutation.
 
-Validation: **39/39** isolated V8 checks passed (five test files), including
+Validation: **43/43** isolated V8 checks passed (six test files), including
 unequal-parameter SMI, separate market sessions, chronological holdout,
 non-independent QQQ/NVDA grouping, and incomplete 4h bars. Repository Node CI,
 real-feed/TradingView bar parity, exchange calendars, held-out performance
 and independent review still pending. The draft is not merge/deploy ready.
+
+## Default-OFF preview assembler
+- `crossMarketsPreviewV1.js` accepts already verified and fetched packets;
+  it opens **no** provider socket, makes no HTTP call, and does not publish routes.
+- Feature flag `ENGINE25_CROSS_MARKETS_PREVIEW_ENABLED=YES` must be explicitly
+  supplied by the caller. The default returns `DISABLED` with
+  `OWNER_APPROVAL_REQUIRED`.
+- An enabled offline preview only returns the point-in-time observation
+  and the descriptive, non-scoring six-group assessment. Missing feeds,
+  malformed settings, or an invalid clock fail closed to degraded output.
+- The flag is **not registered in production settings**, no runtime consumer is
+  wired, and no owner permission to activate it has been requested or given.
+- Four additional tests cover disabled, missing time, partial sources and bad SMI
+  settings. **43/43** isolated V8 checks passing total; repository Node CI,
+  verified historical sources and real TradingView chart parity remain pending.
