@@ -1,3 +1,4 @@
+import {describeInverseVixConfirmation} from "./crossMarketsVixConfirmationV1.js";
 // Engine 25 Cross Markets — non-scoring diagnostic assessment.
 // This module never grants/blocks trading and never claims one market CAUSED ES.
 const current=x=>x?.status==="CURRENT";
@@ -58,6 +59,6 @@ export function describeCrossMarkets({snapshot}={}){
       "TECH_MOMENTUM_EARLY_UNCONFIRMED":"MIXED_OR_INSUFFICIENT_EVIDENCE";
   return {schema:"engine25.crossMarkets.assessment.v1",mode:"READ_ONLY",
     asOf:snapshot?.asOf??null,esReference:{status:current(i.ES)?"CURRENT":"UNAVAILABLE",assessment:es},
-    overview,groups,interpretation:"Descriptive evidence only, without causal attribution, ranking, signals or execution.",
+    overview,groups,esVixConfirmation:describeInverseVixConfirmation({es:i.ES,vix:i.VIX}),interpretation:"Descriptive evidence only, without causal attribution, ranking, signals or execution.",
     noExecution:true,noPermissionCreated:true,noJournalWrite:true};
 }
