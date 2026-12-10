@@ -316,3 +316,28 @@ recovery reading or probability is certified.
   is not mounted in production. For live continuous signal publication,
   owner-approved rollout plus certified session/calendar data, source
   availability, and actual TradingView parity are still required.
+
+## Phase 12: owner priorities 2 & 3 — real SMI readout and inverse VIX
+- Added `crossMarketsVixConfirmationV1.js`, consumed by
+  `crossMarketsAssessmentV1.js`: ES SMI falling + VIX SMI rising is
+  **BEARISH_ES_PRESSURE_CONFIRMED_BY_VIX**; ES rising + VIX falling is
+  **BULLISH_ES_MOMENTUM_SUPPORTED_BY_VIX**; same SMI direction is
+  **ES_VIX_DIRECTIONAL_DIVERGENCE**. This is an inverse momentum
+  observation, not a standalone order/permission/structure signal.
+- Compare direction, **not SMI sign**: VIX SMI can be negative while
+  rising. Timestamp skew, missing data, stale source, and provisional
+  status are explicit gates.
+- A real, read-only source probe now also reports ES/VIX inverse
+  confirmation using the existing OHLC feeds. CI probe run
+  `48642943373` at 2026-12-10 20:42Z emitted
+  `status=PROVISIONAL,state=BEARISH_ES_PRESSURE_CONFIRMED_BY_VIX`.
+  ES SMI −61.668 falling; VIX SMI −40.808 rising. Bitcoin,
+  QQQ and NVDA SMI also falling. Neither source's historical
+  4h candle calendar/TradingView parity is independently certified.
+- CI run `48642979853`: **103/103 Node tests passed**; includes
+  inverse-VIX bullish/bearish/divergence/unknown/as-of-skew cases,
+  and an assessment integration regression.
+- This is still an **on-demand GitHub diagnostic**, NOT an automatically
+  scheduled live Engine25 production readout. Feature remains default
+  OFF and the PR is not merged or deployed. Intraday US10Y/US30Y
+  and oil futures CL/BZ 502s remain unresolved.
