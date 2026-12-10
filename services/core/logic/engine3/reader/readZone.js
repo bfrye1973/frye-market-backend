@@ -212,6 +212,19 @@ function baseOf(e10, z, cfg) {
   return { building: overlap >= cfg.baseMinOverlap, overlap: r2(overlap), range: r2(hi - lo), bars: last.length };
 }
 
+// NEGOTIATED PRICE (owner Dec 10 2026 10:03 AZ — never call it "chop"): nobody holds the midline yet and price goes back
+// and forth around it, or builds a base in the zone: buyers and sellers are battling, or a big institution is quietly
+// buying (or selling) here. Price may move fast once it's done. Described only; never a reason to stop reading.
+function negotiationOf(own, e10, z, base, cfg) {
+  if (own.holder || e10.length < 2) return { active: false };
+  const recent = e10.slice(-4).map((b) => sideOf(b.close, z, cfg));
+  const bothSides = recent.includes("ABOVE") && recent.includes("BELOW");
+  const atMid = recent.filter((s) => s === "AT").length >= 2;
+  const why = bothSides ? "10m closes on both sides of the midline" : atMid ? "10m closes sitting on the midline" : base.building ? "a base building in the zone" : null;
+  return why ? { active: true, why, sinceMs: e10.at(-Math.min(4, e10.length)).startMs,
+    text: "Negotiated price: buyers and sellers are battling at the midline, or a big institution may be quietly buying (or selling) in this zone. Price can move fast once it's done." } : { active: false };
+}
+
 const colorOf = (b) => (b.close > b.open ? "GREEN" : b.close < b.open ? "RED" : "DOJI");
 
 function candlesOf(b10, b1, now, cfg) {
@@ -262,6 +275,7 @@ function storyOf(r) {
     const how = h.how === "HELD_BREAK" ? "held break" : h.how === "ACCEPTANCE" ? `acceptance (${r.config.acceptanceCloses}+ closes on its side)` : `defense (${r.config.defenseTestsToHold}+ defended 10m tests)`;
     lines.push(`Midline: ${h.side} hold it since the ${az(h.sinceCandleStartMs)} 10m candle by ${how}; now ${runTxt}.`);
   } else lines.push(`Midline: nobody holds it yet; ${runTxt}.`);
+  if (r.negotiation?.active) lines.push(`${r.negotiation.text} (${r.negotiation.why}).`);
   if (m.pendingBreak) lines.push(`Watch: the ${az(m.pendingBreak.startMs)} 10m candle closed ${m.pendingBreak.side === "BUYERS" ? "above" : "below"} the midline (${fmt(m.pendingBreak.close)}); the next 10m close decides if it holds.`);
   const lastEv = m.events.at(-1);
   if (lastEv?.kind === "BREAK_FAILED") lines.push(`A break by ${lastEv.side} failed: the ${az(lastEv.startMs)} 10m candle closed back (${lastEv.closes.map(fmt).join(" → ")}).`);
@@ -326,8 +340,10 @@ export function readZone({ zone = null, bars1m = [], bars5m = [], bars10m = [], 
     candles10m: candlesOf(b10, b1, now, cfg),
     base: baseOf(e10, z, cfg),
     levels: levelsOf(z, card, liquidity),
+    negotiation: null,
     config: { acceptanceCloses: cfg.acceptanceCloses, defenseTestsToHold: cfg.defenseTestsToHold, heldBreakCloses: cfg.heldBreakCloses, holdBandPts: cfg.holdBandPts },
   };
+  r.negotiation = negotiationOf(own, e10, z, r.base, cfg);
   r.story = storyOf(r);
   return r;
 }

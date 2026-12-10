@@ -99,3 +99,12 @@ test("episode starts at the latest unbroken run of bars touching the zone + buff
   assert.equal(episodeOf(b, z).approachSide, "ABOVE");
   assert.equal(midlineHolder([], z, "ABOVE", []).holder, null);
 });
+
+test("negotiated price (never 'chop'): nobody holds it, closes on both sides -> described, reading never stops", () => {
+  const b = [bar(0, 7215, 7218, 7203, 7210), bar(1, 7210, 7212, 7199, 7202), bar(2, 7202, 7212, 7200, 7209), bar(3, 7209, 7211, 7200, 7203)];
+  const r = readZone({ zone, bars10m: b, now: T0 + 40 * MIN });
+  assert.equal(r.midline.holder, null);
+  assert.equal(r.negotiation.active, true);
+  assert.match(r.story.join(" "), /Negotiated price/);
+  assert.doesNotMatch(JSON.stringify(r), /chop/i);
+});

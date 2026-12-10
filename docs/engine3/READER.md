@@ -26,6 +26,7 @@
 | Edges | sweeps (wick beyond, close back inside, and who defended) and held edge breaks | 10m + 5m |
 | Candles | the last 6 completed 10m candles, the color streak, the forming candle (move so far) | 10m, 1m |
 | Base | building or not (recent 10m bars overlapping inside the zone) | 10m |
+| Negotiated price | nobody holds the midline yet and price is going back and forth around it, or building a base: buyers and sellers battling, or an institution quietly buying / selling. Price may move fast once it's done | 10m |
 | Levels | Engine 22 Submicro levels in the zone (touched, at top / midline / bottom); Engine 18 levels (state, defender, protects) | — |
 | Story | the same facts in plain English | — |
 
@@ -40,7 +41,7 @@ Numbers: `readerConfig.js`. Each is labeled OWNER (Brian's written rule) or GUES
 | sweep (zone memory `lastSweep`, R4 rule 7) | wick beyond an edge, close back inside | **rewritten:** `edgeEvents` (10m + 5m), described only |
 | visit / approach side (`visit.js`, `location.js`) | when price entered, from where | **rewritten:** stateless episode from 10m bars |
 | arrival speed (`evidence.js` rule 21) | fast arrival | **rewritten:** simple fast / normal (GUESS) |
-| chop (`evidence.js` rule 10, `chopNegotiation.js`) | two-way trade | **dropped as a separate idea:** "nobody holds it yet" + the run say it |
+| two-way trade at the midline (`evidence.js` rule 10, `chopNegotiation.js`) | back-and-forth, used to stop reading | **rewritten as "negotiated price"** (owner Dec 10: never "chop"): buyers and sellers battling, or an institution quietly buying / selling in the zone. Price may move fast once it's done. Described, never a reason to stop reading |
 | Path A normal development, Path B momentum, exceptional 1m, edge hold, fast reversal, fib-band reclaim (`evidence.js`, `midlineR4.js`) | short-timeframe momentum calls | **not in the reader:** these were calls, not readings (root cause 1 of the audit) |
 | 1m / 5m structure ladder (`structure.js`) | HH / HL, overlap, control score | **not carried over** for now; step 2 decides if anything is missing |
 | Engine 22 card / Engine 18 levels (`context.js`) | levels, defender | **reused as input:** shown at their place in the zone |
