@@ -47,9 +47,10 @@ export function completedBars(input,nowMs,timeframeMs){
     if(!b||![b.time,b.high,b.low,b.close].every(finite)||b.high<b.low||
       b.close>b.high||b.close<b.low)continue;
     // Time is OPEN time. Require complete candle, not just an earlier timestamp.
-    if(b.time+timeframeMs>nowMs||b.time<0)continue;
+    const endTime=finite(b.endTime)?b.endTime:b.time+timeframeMs;
+    if(endTime<=b.time||endTime>b.time+timeframeMs||endTime>nowMs||b.time<0)continue;
     // Duplicate source timestamps are ambiguous: fail closed, do not choose a revision.
-    if(map.has(b.time))map.set(b.time,null);else map.set(b.time,{time:b.time,high:b.high,low:b.low,close:b.close});
+    if(map.has(b.time))map.set(b.time,null);else map.set(b.time,{time:b.time,endTime,high:b.high,low:b.low,close:b.close});
   }
   return [...map.values()].filter(Boolean).sort((a,b)=>a.time-b.time);
 }
@@ -58,7 +59,7 @@ export function swingStructure(bars,{left=2,right=2}={}){
   const highs=[],lows=[];
   for(let i=left;i<bars.length-right;i++){
     const w=bars.slice(i-left,i+right+1);
-    if(w.every((b,j)=>j===left||bars[i].high>b.high))highs.push({time:bars[i].time,value:bars[i].high,confirmedAt:bars[i+right].time});
+    if(w.every((b,j)=>j===left||bars[i].high>b.high))highs.push({time:bars[i].time,value:bars[i].high,confirmedAt:bars[i+right].endTime??null});
     if(w.every((b,j)=>j===left||bars[i].low<b.low))lows.push({time:bars[i].time,value:bars[i].low,confirmedAt:bars[i+right].time});
   }
   const last=a=>a.at(-1)||null;
@@ -75,19 +76,28 @@ export function analyzeCrossMarkets({series={},nowMs,timeframeMs=4*3600000,
   const instruments={};
   for(const symbol of symbols){
     const item=series[symbol]||{};
-    const bars=completedBars(item.bars,nowMs,timeframeMs);
-    const last=bars.at(-1),age=last?nowMs-(last.time+timeframeMs):null;
+    // Providers must identify actual 4h bars. Daily FRED yields cannot be
+    // rebranded as intraday candles; cross-market rates remain unavailable
+    // until a separate verified intraday yield source is supplied.
+    const wrongTimeframe=(item.timeframeMs!==undefined&&item.timeframeMs!==timeframeMs)||
+      (item.frequency!==undefined&&item.frequency!=="4h");
+    const bars=wrongTimeframe?[]:completedBars(item.bars,nowMs,timeframeMs);
+    const last=bars.at(-1),age=last?nowMs-last.endTime:null;
     const isFresh=last&&age>=0&&age<=maxAgeMs;
-    if(!isFresh){
-      instruments[symbol]={status:!last?"UNAVAILABLE":"STALE",asOf:last?.time??null,
-        source:item.source??null,role:symbol==="ES"?"REFERENCE":"OBSERVATION",reason:!last?"NO_COMPLETED_BARS":"STALE_BARS"};
+    const session=item.sessionStatus??"UNVERIFIED";
+    if(!isFresh||session==="CLOSED"){
+      const reason=wrongTimeframe?"TIMEFRAME_MISMATCH":session==="CLOSED"?"MARKET_SESSION_CLOSED":!last?"NO_COMPLETED_BARS":"STALE_BARS";
+      instruments[symbol]={status:session==="CLOSED"?"SESSION_CLOSED":!last?"UNAVAILABLE":"STALE",
+        asOf:last?.endTime??null,source:item.source??null,sessionStatus:session,
+        role:symbol==="ES"?"REFERENCE":"OBSERVATION",reason};
       continue;
     }
     const smi=calculateSMI(bars,settings);
     const cur=smi.at(-1),prior=smi.at(-2);
     const structure=swingStructure(bars);
-    instruments[symbol]={status:"CURRENT",asOf:last.time,source:item.source??null,
-      role:symbol==="ES"?"REFERENCE":"OBSERVATION",price:last.close,structure,
+    const ready=finite(cur?.main)&&finite(cur?.signal);
+    instruments[symbol]={status:ready?"CURRENT":"INSUFFICIENT_HISTORY",asOf:last.endTime,source:item.source??null,
+      sessionStatus:session,role:symbol==="ES"?"REFERENCE":"OBSERVATION",price:last.close,structure,
       smi:{...cur,direction:finite(cur.main)&&finite(prior?.main)?
         cur.main>prior.main?"RISING":cur.main<prior.main?"FALLING":"FLAT":"UNAVAILABLE",
         crossover:finite(cur.main)&&finite(cur.signal)&&finite(prior?.main)&&finite(prior?.signal)?
