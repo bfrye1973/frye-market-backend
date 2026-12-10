@@ -53,3 +53,18 @@ Describes only. Never calls LONG / SHORT, never says GO, never changes a decisio
 - Engine 25 numbers are the session-so-far values. The cockpit tiles use a 1h window (e.g. breadth 23% vs the tile's 39%). Match the tiles exactly.
 - Engine 25 keeps no history, so pictures of past moments have no command-center numbers. The job saves them with every live picture from now on.
 - All "GUESS" numbers in `pictureConfig.js` get checked against Brian's chart.
+
+## Chart Reader (AI) — reads these pictures (rulebook §0b; playbook docs/engine3/CHART_READER.md from #742)
+- The owner approved the cost on Dec 10 at 11:50 AZ ("I'm okay with $60 a month for the AI").
+- Code: `logic/engine3/chartReader/` (instructions, read checks) and `routes/engine3ChartReader.js` (Claude call, daily caps, saving, routes). It runs after each picture build and never blocks it. SHADOW: it changes nothing in trading.
+- **Every read is checked:**
+  - The five answers must be present (JSON).
+  - Trade-call wording → REJECTED.
+  - The word "chop" is flagged.
+  - Numbers not in the facts or on the pictures are flagged.
+  - Its control is compared with the code reader's midline holder → CONFLICT flag.
+- **Saved:** next to the pictures (`HHMM_read.json`). Endpoints `/api/v1/engine3/chart-reader/latest|saved`.
+- **Caps:** 150 reads and $3.50 per day (env overrides). Model `claude-sonnet-5-5`. The API key lives only in the Render secret `ANTHROPIC_API_KEY`.
+- **To turn on:**
+  - Set `ANTHROPIC_API_KEY`, `ENGINE3_PICTURE_ENABLED=yes` and `ENGINE3_CHART_READER_ENABLED=yes`.
+  - Also set a monthly spend limit in the Anthropic console.
