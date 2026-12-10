@@ -891,3 +891,10 @@ Newest at the bottom. One short entry per work session.
 - Owner (07:26-07:39 AZ): wait for one more 10m close beyond the midline (= §10.1 held break). Built rule 16b behind ENGINE3_V7_HELD_MIDLINE_ENTRY_ENABLED (default OFF). Check on the v7 trades (completed 10m closes before entry): blocks Dec 4 LONG (-$570, all closes below) and Dec 9 evening SHORT; keeps Dec 7 SHORT, Dec 9 LONG, Dec 9 afternoon SHORT.
 - FLAG for Engine 8/9: the Dec 9 evening SHORT's stop 7,244.25 was crossed by the 06:30 AZ Dec 10 10m bar (high 7,259, CPI) but the PAPER trade still showed OPEN at the initial stop at 07:09 AZ.
 - Still open: re-check rule 16 at the moment of entry during a GO (owner not asked yet).
+
+## 2026-12-10 — Engine 3 Lead: root-cause audit + OWNER-LOCKED rebuild plan (ENGINE3.md §0)
+- Root-cause audit (Project doc `claude/ENGINE3_ROOT_CAUSE_AUDIT_2026-12-10.md`): 11 ways to call, half from old 1m/5m momentum code; decisions every minute mid-candle; rule 25 (2nd-candle entry) computed but never enforced; 14 behaviour switches never replayed together. Same diagnosis as Dec 2; the Dec 2 plan failed because old code was reused and the process was not enforced (incl. this Lead's #709 / #735).
+- Owner Dec 10 09:32-09:36 AZ: price-action reading is Engine 3's first priority; build the READER first, then the decision; "lock this in" -> ENGINE3.md §0 (freeze, reader -> check vs owner's chart -> decision -> the rest; golden set; merge gate).
+- Generic rulebook for every bot drafted: Project doc `claude/ENGINE_RULEBOOK_FOR_ALL_BOTS.md` (owner review pending, then CLAUDE.md).
+- Dec 10 08:04 LONG removed by the owner (Engine 8). Dec 9 18:46 SHORT closed at its stop (-$783.75) but late (Engine 8 asked to investigate only).
+- Next: the reader inventory (list of every reading piece: what, timeframe, owner rule or not) for the owner to mark keep / change / drop. No code changes.
