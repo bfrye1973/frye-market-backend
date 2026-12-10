@@ -384,3 +384,46 @@ recovery reading or probability is certified.
   the boundary; 4h provider bars and roll/contract histories remain
   uncertified. Repeated adjacent 4h signals are correlated. Numbers are
   descriptive, not independent trade win rates or probabilities.
+
+## Phase 14: Owner correction — hourly market LEAD, not ES alignment (Dec 10, 2026)
+- Owner instruction: "first test needs to go off hour candles. we are testing what is causing es to go down not if they align".
+- New isolated one-time real-feed research: `crossMarketsHourlyLeadStudyV1.js`,
+  runner `crossMarketsHourlyLeadStudy.mjs`, workflow
+  `engine25-real-hourly-lead-study.yml` run **48658731458**.
+  Uses 1H OHLC, **NO SMI**. Studies preceding 0.30% adverse moves
+  in QQQ/NVDA/BTC, rising VIX and rising TLT before a **next-hour ES
+  decline of 0.30% or more**. Lag candidates 1/2/3 hours prior to
+  the ES outcome; 70% early/30% holdout. Comparison is the **rate
+  of ES selloffs in exactly the same hours where that particular
+  leader has source coverage**, not ES/market same-direction agreement.
+- Actual source received: ESZ6 1482 one-hour bars, BTCZ6 944,
+  QQQ 1499, NVDA 1499, I:VIX 1499 and TLT 1499.
+  Latest potentially forming bars excluded.
+  Holdout: 425 contiguous ES target hours, 47 declines >=0.3%
+  (11.1% raw ES outcome frequency); only some hours have eligible
+  equity/VIX overlap.
+- Holdout select **candidate** findings (lead move >=0.30%):
+  - QQQ down, lag2h: 12/62=19.4% subsequent ES drop, vs 37/282=13.1%
+    same-coverage baseline (normal non-triggered 25/220=11.4%).
+  - NVDA down, lag3h: 22/102=21.6% vs 37/278=13.3%
+    same-coverage baseline (non-triggered 15/176=8.5%).
+  - VIX up, lag1h: 20/106=18.9% vs 35/241=14.5%
+    same-coverage baseline (non-triggered 15/135=11.1%).
+  - BTC down, lag1h: 22/144=15.3% vs 47/425=11.1%
+    same-coverage baseline (non-triggered 25/281=8.9%).
+  - TLT up lag2h: 4/10=40% vs 37/282=13.1%
+    same-coverage baseline, **only 10 trigger hours** and not reliable.
+- Training vs holdout is not uniformly stable across lags (e.g.
+  BTC lag3 was 9/65=13.8% training vs 13/140=9.3% holdout, and
+  BTC lag1 was 2/69=2.9% training vs 22/144=15.3% holdout).
+- **Interpretation: exploratory timing associations ONLY**, not
+  established market causes. Concurrent common information, Fed
+  announcements, positioning, market hours and spillovers can generate
+  these associations. Multiple comparisons across 5 markets x 3 lags
+  invite selective winner bias; there is no out-of-sample holdout left
+  once these candidates are inspected.
+- 1-hour source candle finality, exact market sessions/holidays
+  and ES/BTC roll provenance remain unverified; assumed bar close
+  is open+1h. This is NOT a licensed execution backtest. No
+  orders, production changes, monitoring activation, permission
+  decisions, or locked trading rules.
