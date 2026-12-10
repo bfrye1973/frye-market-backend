@@ -51,7 +51,7 @@ Adapter: `services/core/logic/engine25/crossMarketsFeedAdapterV1.js`.
    merge or production scheduling/UI change.
 
 ## Validation
-26 deterministic isolated checks passed in a V8 JavaScript execution harness after reading
+39 deterministic isolated checks passed in a V8 JavaScript execution harness after reading
 the GitHub branch (Dec 10). This is **not** a substitute for repository Node test runner,
 CI, live data acceptance, calendar/parity tests or backtest outcomes.
 Tests: `services/core/tests/engine25CrossMarketsV1.test.js` and
@@ -73,9 +73,57 @@ Tests: `services/core/tests/engine25CrossMarketsV1.test.js` and
   use a verified existing 4h futures route view rather than pretend Engine 29's existing payload is 4h.
 - Current isolated tests: `engine25CrossMarketsV1.test.js`,
   `engine25CrossMarketsFeedAdapterV1.test.js`, `engine25CrossMarketsReplayV1.test.js`.
-  26/26 direct V8 checks passed; **Node CI and true market-data parity remain pending**.
+  39/39 direct V8 checks passed; **Node CI and true market-data parity remain pending**.
 
 ## Parallel assignment awareness
 Issue #738 also describes Cross Markets but omits VIX and originally presumed BTC/USD spot.
 This Engine 25 assignment #740 follows the owner's *later* explicit decisions to add VIX and
 50/5/5 4-hour SMI and to place the module inside Engine 25. No live changes are made to #738.
+
+## Phase 3: verified TradingView SMI arithmetic, session-aware research cohorts, diagnostic read
+
+### TradingView reference correction (2026-12-10)
+Source: https://www.tradingview.com/support/solutions/43000707882-stochastic-momentum-index-smi/
+- `%K Length` is the high/low range window.
+- `%D Length` is the double-EMA smoothing period, **not** the final signal EMA.
+- `EMA Length` is the EMA of the SMI line.
+- Pine `ta.ema` uses the first non-na source value as its seed, unlike
+  an SMA-seeded EMA warm-up. We corrected both parameter wiring and initial seed.
+- The owner's initial 50/5/5 settings gave equal smoothing lengths, masking
+  the swapped-parameter defect. Regression now uses deliberately unequal
+  D/EMA settings against an independent streaming recurrence.
+- This is mathematical parity with the published formula on synthetic bars,
+  **not** verified line-by-line parity with the owner's exact TradingView candles.
+
+### Session-aware historical cohort
+- `crossMarketsCohortStudyV1.js` accepts explicit, validated *overlapping*
+  market eligibility windows for each ES/leader pair. Rejects ambiguous
+  overlapping windows, excludes simultaneous events as evidence of leadership,
+  and never joins events across the ES/BTC futures trading break or equity close.
+- Chronological train/holdout split with configurable time embargo; historical
+  ES outcomes may not look into the holdout side of the split.
+- Declusters rapid repeated leader events into episodes. Each distinct window
+  is evaluated separately; overlapping/missing periods are not interpolated.
+- Event-follow-through percentages are suppressed until the minimum
+  independent-episode count is met. Passing that count is descriptive,
+  not proof of predictability or causation.
+- Future response grading requires both a fully completed horizon and ES bars
+  inside the same eligibility window. A market closure produces an
+  **UNGRADABLE** observation, never a success.
+
+### Non-scoring six-group assessment
+- `crossMarketsAssessmentV1.js` describes oil, Treasury yields/TLT,
+  CME BTC futures, QQQ+NVDA (one related group), and direct VIX.
+- ES is an observed reference; it is not a sixth confirmation vote.
+- Downtrend plus rising SMI remains *unconfirmed early improvement*.
+  SMI rising does **not** overwrite bearish price structure.
+- Neither declining oil nor declining yields automatically counts as
+  favorable for ES; demand/recession explanations and the inverse bond
+  price/yield relationship remain explicit.
+- No trading state, permission, order, macro-shock label, or journal mutation.
+
+Validation: **39/39** isolated V8 checks passed (five test files), including
+unequal-parameter SMI, separate market sessions, chronological holdout,
+non-independent QQQ/NVDA grouping, and incomplete 4h bars. Repository Node CI,
+real-feed/TradingView bar parity, exchange calendars, held-out performance
+and independent review still pending. The draft is not merge/deploy ready.
