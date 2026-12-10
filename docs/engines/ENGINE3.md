@@ -80,7 +80,7 @@ Items marked **CONFIRM** are the Lead's reading of the talk and wait for the own
 **Never a GO when:**
 - Rule 15 half-zone: a SHORT in the top half or a LONG in the bottom half before a 10m close across the midline.
 - Rule 16: LONG into the top from below, SHORT into the bottom from above.
-- Rule 16b: the midline did not hold on the last 2 closes (**CONFIRM**: 5m closes).
+- Rule 16b: the midline did not hold on the last 10m close plus the 5m close after it (owner 14:40: "i like this one").
 - Data safety: price feed does not match the 1m bars; stale inputs; Engine 26 zone mismatch.
 
 **Entry:** the 2nd candle in the trade direction after the GO. Setting `entryCandle` = 5m or 10m; the replay decides
