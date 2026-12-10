@@ -115,3 +115,41 @@ export function packetFromVerifiedEquity4h({instrument,payload,sessionStatus,
     timestampType:"OPEN_MS",provider:payload.provider,
     sourceSymbol:expected,sessionStatus,bars};
 }
+
+
+// Adapt the EXISTING /api/v1/ohlc?timeframe=4h equity route, whose bars
+// use unix SECONDS, only when an independent, verified exchange-session map
+// identifies each completed 4h/RTH bar's exact open AND close in milliseconds.
+// Provider 4h aggregation is not assumed TradingView RTH-aligned.
+// No API call is made here. Data are not eligible if they cannot be matched
+// one-to-one with session-qualified open times.
+export function packetFromExistingStockOhlc({instrument,bars,verifiedSessions,
+  sessionStatus,trustExistingRoute=false,trustSessionCalendar=false}={}){
+  if(!EQUITY_ROOTS[instrument])throw Error("STOCK_INSTRUMENT_UNSUPPORTED");
+  if(trustExistingRoute!==true||trustSessionCalendar!==true)
+    throw Error("STOCK_ROUTE_OR_CALENDAR_UNVERIFIED");
+  if(!Array.isArray(bars)||!Array.isArray(verifiedSessions)||!bars.length)
+    throw Error("STOCK_BARS_OR_SESSIONS_MISSING");
+  const rows=bars.map(b=>{
+    const seconds=b?.time;
+    if(!Number.isInteger(seconds)||seconds<1e9||seconds>1e11)
+      throw Error("STOCK_ROUTE_TIMESTAMP_UNVERIFIED");
+    const openMs=seconds*1000;
+    const matches=verifiedSessions.filter(s=>s?.openMs===openMs &&
+      s?.sourceSymbol===EQUITY_ROOTS[instrument] &&
+      s?.verified===true && s?.completed===true);
+    if(matches.length!==1)throw Error("STOCK_BAR_CALENDAR_ALIGNMENT_UNVERIFIED");
+    const closeMs=matches[0].closeMs;
+    if(!num(closeMs)||closeMs<=openMs||closeMs-openMs>14400000)
+      throw Error("STOCK_BAR_END_UNVERIFIED");
+    if(![b?.high,b?.low,b?.close].every(num)||b.low>b.high||
+      b.close<b.low||b.close>b.high)throw Error("STOCK_BAR_PRICE_INVALID");
+    return {time:openMs,endTime:closeMs,
+      high:b.high,low:b.low,close:b.close,completed:true};
+  });
+  return packetFromVerifiedEquity4h({instrument,sessionStatus,trustSource:true,
+    payload:{verified:true,providerLicensed:true,
+      provider:"EXISTING_STOCK_OHLC_WITH_VERIFIED_SESSION_CALENDAR",
+      sourceSymbol:EQUITY_ROOTS[instrument],timeframe:"4h",
+      timestampType:"OPEN_MS",bars:rows}});
+}
