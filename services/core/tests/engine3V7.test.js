@@ -63,7 +63,17 @@ test("v7 has no runtime dependency on v5 / v6 or any network module", () => {
   const dir = new URL("../logic/engine3/v7/", import.meta.url);
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) {
     const src = fs.readFileSync(new URL(f, dir), "utf8");
-    for (const m of src.matchAll(/from\s+"([^"]+)"/g)) assert.ok(/^\.\/|^node:(fs|path)$/.test(m[1]), `${f} imports ${m[1]}`);
+    // The one allowed import from outside v7: the Engine 3 READER (rebuild plan step 1, ENGINE3.md §0; display only).
+    for (const m of src.matchAll(/from\s+"([^"]+)"/g)) assert.ok(/^\.\/|^node:(fs|path)$|^\.\.\/reader\/readZone\.js$/.test(m[1]), `${f} imports ${m[1]}`);
+    assert.ok(!/fetch\(|https?:\/\//.test(src.replace(/\/\/.*$/gm, "")), `${f} must not call the network`);
+  }
+});
+
+test("Engine 3 reader has no runtime dependency on v5 / v6 or any network module", () => {
+  const dir = new URL("../logic/engine3/reader/", import.meta.url);
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) {
+    const src = fs.readFileSync(new URL(f, dir), "utf8");
+    for (const m of src.matchAll(/from\s+"([^"]+)"/g)) assert.ok(/^\.\/|^\.\.\/v7\/zoneBuffer\.js$/.test(m[1]), `${f} imports ${m[1]}`);
     assert.ok(!/fetch\(|https?:\/\//.test(src.replace(/\/\/.*$/gm, "")), `${f} must not call the network`);
   }
 });
