@@ -912,3 +912,10 @@ Newest at the bottom. One short entry per work session.
 - Building now (branch `engine3-picture-20261210`, switch OFF): all candles 1m–daily, last 30/60/120 min + session /
   1h / 4h / zones-today context, chart pictures (SVG + PNG, no new dependencies).
 - Waits on owner: OK for the live AI cost (Claude API key, ~$60/month estimate); merge of this docs PR.
+## 2026-12-10 ~11:45 AZ — Engine 3 Lead: Engine 3 pictures (Chart Reader inputs), switch OFF
+- New `services/core/logic/engine3/picture/`: every candle 1m–daily, market context (last 30/60/120 min, swings,
+  tries, session, 1h/4h, zones today), command-center numbers (Engine 25), three chart pictures (5m close-up, 10m
+  dashboard view, 1h macro) as PNG + SVG with no new packages. Job + routes `routes/engine3Picture.js`; script
+  `scripts/research/engine3Picture/pictureAt.mjs`; CI `engine3-reader-picture` (also runs the reader tests, which had no CI).
+- Lookahead found and fixed during the build (provider 1h bar held the whole hour); a test now guards it.
+- Waits on owner: merge, then `ENGINE3_PICTURE_ENABLED=yes`; then the Chart Reader cost OK (~$60/month).
