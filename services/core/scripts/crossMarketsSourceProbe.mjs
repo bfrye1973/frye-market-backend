@@ -1,8 +1,10 @@
+import {describeInverseVixConfirmation} from "../logic/engine25/crossMarketsVixConfirmationV1.js";
 import {calculateSMI,swingStructure} from "../logic/engine25/crossMarketsV1.js";
 // Explicit one-time read-only source diagnostic for Engine 25. No writes,
 // no licensed OHLC dumps, no API keys, no orders, no subscriptions.
 // Reads seven existing backend chart endpoints once; logs only compact status.
 const origin="https://frye-market-backend-1.onrender.com";
+const sourceObservations={};
 const checks=[
   ["ES","/api/v1/futures/ohlc?symbol=ES&timeframe=4h&limit=100&debug=1"],
   ["BTC","/api/v1/futures/ohlc?symbol=BTC&timeframe=4h&limit=100&debug=1"],
@@ -55,7 +57,9 @@ for(const [symbol,path] of checks){
   if(size>1500000){console.log(JSON.stringify({symbol,status:"EXCESSIVE_RESPONSE"}));continue;}
   const text=await response.text();
   if(text.length>1500000){console.log(JSON.stringify({symbol,status:"EXCESSIVE_RESPONSE"}));continue;}
-  console.log(JSON.stringify(compact(symbol,JSON.parse(text))));
+  const record=compact(symbol,JSON.parse(text));
+  sourceObservations[symbol]=record;
+  console.log(JSON.stringify(record));
  }catch(e){
   // No exception URL/body: never leak credentials/response content.
   const reason=e?.name==="TimeoutError"?"TIMEOUT":
@@ -63,3 +67,15 @@ for(const [symbol,path] of checks){
   console.log(JSON.stringify({symbol,status:reason}));
  }
 }
+
+const adapt=(id)=>{
+ const p=sourceObservations[id]?.provisionalSMI;
+ return p?.status==="PROVISIONAL_UNCERTIFIED_BAR_ALIGNMENT"?
+  {status:"PROVISIONAL",asOf:p.asOfBarOpenTime*1000,
+   smi:{direction:p.smiDirection}}:null;
+};
+const inverse=describeInverseVixConfirmation({
+ es:adapt("ES"),vix:adapt("VIX"),requireCurrent:false
+});
+console.log(JSON.stringify({report:"ES_VIX_INVERSE_CONFIRMATION",
+  ...inverse,verification:"PROVISIONAL_REAL_SOURCE_NOT_SESSION_CERTIFIED"}));
