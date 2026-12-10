@@ -1,0 +1,40 @@
+name: Engine25 Cross Markets Isolated Tests
+# Research-only, no deployment, no secrets, no production writes.
+on:
+  push:
+    branches: [engine25-cross-markets-v1-20261210]
+    paths:
+      - "services/core/logic/engine25/crossMarkets*.js"
+      - "services/core/tests/engine25CrossMarkets*.test.js"
+      - ".github/workflows/engine25-cross-markets-isolated.yml"
+  pull_request:
+    paths:
+      - "services/core/logic/engine25/crossMarkets*.js"
+      - "services/core/tests/engine25CrossMarkets*.test.js"
+      - ".github/workflows/engine25-cross-markets-isolated.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine25-cross-markets-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-node-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: |
+          for file in services/core/logic/engine25/crossMarkets*.js services/core/tests/engine25CrossMarkets*.test.js; do
+            node --check "$file"
+          done
+      - name: Run isolated Cross Markets regression suite
+        run: node --test services/core/tests/engine25CrossMarkets*.test.js
