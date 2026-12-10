@@ -86,12 +86,12 @@ export function analyzeCrossMarkets({series={},nowMs,timeframeMs=4*3600000,
     const isFresh=last&&age>=0&&age<=maxAgeMs;
     const session=item.sessionStatus??"UNVERIFIED";
     if(!isFresh||session!=="OPEN"){
-      const reason=wrongTimeframe?"TIMEFRAME_MISMATCH":session==="CLOSED"?"MARKET_SESSION_CLOSED":
-        session==="HALTED"?"MARKET_HALTED":session!=="OPEN"?"MARKET_SESSION_UNVERIFIED":
-        !last?"NO_COMPLETED_BARS":"STALE_BARS";
-      instruments[symbol]={status:wrongTimeframe?"UNAVAILABLE":
+      const reason=wrongTimeframe?"TIMEFRAME_MISMATCH":!last?"NO_COMPLETED_BARS":
+        session==="CLOSED"?"MARKET_SESSION_CLOSED":
+        session==="HALTED"?"MARKET_HALTED":session!=="OPEN"?"MARKET_SESSION_UNVERIFIED":"STALE_BARS";
+      instruments[symbol]={status:wrongTimeframe||!last?"UNAVAILABLE":
         session==="CLOSED"?"SESSION_CLOSED":session==="HALTED"?"SESSION_HALTED":
-        session!=="OPEN"?"SESSION_UNVERIFIED":!last?"UNAVAILABLE":"STALE",
+        session!=="OPEN"?"SESSION_UNVERIFIED":"STALE",
         asOf:last?.endTime??null,source:item.source??null,sessionStatus:session,
         role:symbol==="ES"?"REFERENCE":"OBSERVATION",reason};
       continue;
