@@ -120,6 +120,10 @@ import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6
 import { runEngine3V7Cycle, engine3V7ShadowEnabled, engine3V7ReadOrderEnabled } from "../logic/engine3/v7/runEngine3V7.js";
 import { zoneFeedEnabled, zoneFeedDir, readLatestZoneFeed, toZoneRead, finishZoneRead, readVisitMap, writeVisitMap } from "../logic/engine18/engine18ZoneRead.js";
 import { runEngine4V8Cycle, engine4V8Enabled } from "../logic/engine4/v8/runEngine4V8.js";
+// NEW Engine 3 (rulebook §0c, owner Dec 10). ENGINE3_NEXT_ENABLED = run + publish (shadow); ENGINE3_NEXT_LIVE_ENABLED = Engine 6 reads it.
+import { runEngine3NextCycle, engine3NextEnabled, engine3NextLiveEnabled } from "../logic/engine3/next/runEngine3Next.js";
+import { logCycle as logEngine3NextCycle } from "../logic/engine3/next/nextLog.js";
+import { readEngine26ManualImbalanceZones as readZonesForEngine3Next } from "../logic/engine26/readManualImbalanceZones.js";
 import {
   engine3V7LiveEnabled,
   buildEngine3V7LiveGateForCycle,
@@ -9117,6 +9121,47 @@ patchedConfluence.context.reaction.paperScalpReaction =
     }
   }
 
+
+  // NEW Engine 3 (rulebook docs/engines/ENGINE3.md §0c, owner Dec 10 2026). Runs after Engine 4 v8 (rule 19 reads its
+  // volume check and Engine 6 matches its visit). Stateless: rebuilt from the candles every cycle; decides at 5m closes.
+  //   ENGINE3_NEXT_ENABLED=yes       publish confluence.context.reaction.engine3Next + the day log (shadow; nothing reads it for permission)
+  //   ENGINE3_NEXT_LIVE_ENABLED=yes  Engine 6's live gate, the GO limit and the Trader View read the new engine (in the v7 record
+  //                                  shape); v7's own record moves to engine3V7Legacy for comparison. Rollback: switch it off.
+  // Never breaks the cycle; an error publishes a record that never approves.
+  if (engine3NextEnabled(process.env)) {
+    try {
+      const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+      let zoneInventory = null;
+      try { zoneInventory = readZonesForEngine3Next(); } catch { zoneInventory = null; }
+      const nextRun = runEngine3NextCycle({
+        engine26LocationCandidate,
+        engine26ReactionHandoff,
+        bars1m: engine3DiagnosticBars?.oneMinute?.bars || [],
+        bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
+        bars10m: marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
+        currentPrice: [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice]
+          .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null,
+        evaluationTimeMs: nowMs,
+        engine22WaveStrategy,
+        engine18ZoneRead: patchedConfluence.context?.liquidity?.engine18ZoneRead ?? null,
+        engine4V8: patchedConfluence.context?.volume?.engine4V8 ?? null,
+        openTrades: engine26OpenPaperTrades,
+        zoneInventory,
+      });
+      patchedConfluence.context.reaction.engine3Next = nextRun.record;
+      logEngine3NextCycle(nextRun.record, { nowMs });
+      if (engine3NextLiveEnabled(process.env)) {
+        patchedConfluence.context.reaction.engine3V7Legacy = patchedConfluence.context.reaction.engine3V7 ?? null;
+        patchedConfluence.context.reaction.engine3V7 = nextRun.asV7;
+      }
+    } catch (err) {
+      console.error("[E3 NEXT ERROR]", err?.message || err);
+      if (engine3NextLiveEnabled(process.env)) {
+        patchedConfluence.context.reaction.engine3V7Legacy = patchedConfluence.context.reaction.engine3V7 ?? null;
+        patchedConfluence.context.reaction.engine3V7 = { ok: false, engine3Source: "next", error: "ENGINE3_NEXT_ERROR", health: { ok: false }, direction: "WAIT", entryOk: "no" };
+      }
+    }
+  }
 
   // Engine 3 v7 LIVE switch (owner Dec 2): ENGINE3_V7_LIVE_ENABLED, default OFF.
   // OFF: this block does nothing and publishes nothing. ON: builds the v7 live

@@ -1,0 +1,138 @@
+// NEW Engine 3 ("next") — live wiring tests: the snapshot cycle, the v7-shaped record Engine 6 reads, the day log,
+// the routes and the Engine 22 wake watcher. Synthetic data only.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { runEngine3NextCycle, priceCheck, fillOf, entryTiming, toV7Contract, engine4AtFrom, nextZonesFromInventory, engine3NextLiveEnabled } from "../logic/engine3/next/runEngine3Next.js";
+import { logCycle, readDay, stateKey, eventsOf } from "../logic/engine3/next/nextLog.js";
+import { summarizeDay, startEngine3NextWatcher } from "../routes/engine3Next.js";
+import { evaluateEngine3V7LiveGate, engine4ConfirmFromV8 } from "../logic/engine6/engine3V7LiveGate.js";
+
+const MIN = 60000, T0 = Date.UTC(2026, 11, 7, 15, 0);
+const bars5 = (rows, t0 = T0) => rows.map((c, i) => ({ time: (t0 + i * 5 * MIN) / 1000, open: i ? rows[i - 1] : c, high: Math.max(c, i ? rows[i - 1] : c) + 1, low: Math.min(c, i ? rows[i - 1] : c) - 1, close: c, volume: 100 }));
+// Approach from below, bottom half, then a 10m close above the midline (7020) and a 5m close that holds; then 2 green 5m.
+const ROWS = [6980, 6981, 7008, 7010, 7012, 7014, 7024, 7026, 7027, 7029, 7031];
+const B5 = bars5(ROWS);
+const END = T0 + ROWS.length * 5 * MIN;
+const CAND = { active: true, candidateId: "c1", zoneId: "z1", entryZone: { low: 7000, high: 7040, zoneId: "z1" },
+  setupClass: "NEGOTIATED_ZONE_ROTATION", identitySetupKey: "NEGOTIATED_ZONE_ROTATION", candidateIdentityVersion: "engine26.strategy1.v2.1" };
+const HAND = { candidateActive: true, authorizeEngine3Evaluation: true, terminalLifecycle: false, candidateId: "c1", zoneId: "z1" };
+const ones = (price, at) => [{ time: (at - MIN) / 1000, open: price, high: price + 0.5, low: price - 0.5, close: price, volume: 1 }];
+const run = (extra = {}) => runEngine3NextCycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, bars5m: B5, bars1m: ones(7031, END),
+  currentPrice: 7031, evaluationTimeMs: END, ...extra });
+
+test("live switch is OFF by default", () => {
+  assert.equal(engine3NextLiveEnabled({}), false);
+  assert.equal(engine3NextLiveEnabled({ ENGINE3_NEXT_LIVE_ENABLED: "yes" }), true);
+});
+
+test("cycle: GO LONG on the held break; entry OK after the 2nd green 5m candle", () => {
+  const { record, asV7 } = run();
+  assert.equal(record.state, "GO_LONG");
+  assert.equal(record.go.signal, "BREAK_HOLD");
+  assert.equal(record.entry.ok, true);
+  assert.equal(asV7.direction, "LONG");
+  assert.equal(asV7.entryOk, "yes");
+  assert.equal(asV7.engine3Source, "next");
+  assert.ok(asV7.heldCycles >= 2);
+});
+
+test("Engine 6 live gate approves the new engine's record only with Engine 4 v8 confirming in the same visit", () => {
+  const v8 = { ok: true, health: { ok: true }, evaluatedAt: new Date(END).toISOString(), side: "BUYERS", state: "CONFIRMED", visitId: "v1", zoneId: "z1",
+    confirmedAtBarCloseMs: END - 5 * MIN, visitStartedAt: new Date(T0 + 10 * MIN).toISOString() };
+  const { asV7 } = run({ engine4V8: v8 });
+  assert.equal(asV7.visit.visitId, "v1");
+  const e4 = engine4ConfirmFromV8({ v8, v7: asV7, evaluationTimeMs: END });
+  const gate = evaluateEngine3V7LiveGate({ v7: asV7, engine4Confirm: e4, engine26LocationCandidate: CAND, evaluationTimeMs: END });
+  assert.deepEqual(gate.blockers, []);
+  assert.equal(gate.approved, true);
+  const e4bad = engine4ConfirmFromV8({ v8: { ...v8, side: "SELLERS" }, v7: asV7, evaluationTimeMs: END });
+  assert.equal(evaluateEngine3V7LiveGate({ v7: asV7, engine4Confirm: e4bad, engine26LocationCandidate: CAND, evaluationTimeMs: END }).approved, false);
+});
+
+test("no Engine 26 zone -> WAIT, never approves", () => {
+  const { record, asV7 } = runEngine3NextCycle({ bars5m: B5, currentPrice: 7031, evaluationTimeMs: END });
+  assert.equal(record.state, "WAIT");
+  assert.equal(asV7.entryOk, "no");
+});
+
+test("price feed check: a snapshot price far from the 1m bars is replaced and flagged", () => {
+  const forming = [{ time: (END - 30000) / 1000, open: 7031, high: 7032, low: 7030, close: 7031 }];
+  const r = priceCheck(7090, forming, END);
+  assert.equal(r.ok, false);
+  assert.equal(r.price, 7031);
+  const { asV7 } = run({ currentPrice: 7090, bars1m: forming });
+  assert.ok(asV7.warnings.includes("PRICE_FEED_MISMATCH"));
+});
+
+test("fill from Engine 8's open trade, entry timing modes, Engine 4 time check, next zones", () => {
+  assert.deepEqual(fillOf([{ status: "OPEN", direction: "long", entryTime: new Date(END).toISOString() }]), { side: "LONG", atMs: END });
+  assert.equal(fillOf([{ status: "CLOSED", direction: "LONG", entryTime: "2026-12-07T15:00:00Z" }]), null);
+  const go = { side: "LONG", startMs: T0 };
+  assert.equal(entryTiming(go, [], [], "AT_GO").ok, true);
+  assert.equal(entryTiming(go, [{ startMs: T0, closeTimeMs: T0 + 5 * MIN, open: 1, close: 2 }], [], "5m").ok, false);
+  const at = engine4AtFrom({ ok: true, side: "BUYERS", confirmedAtBarCloseMs: T0, zoneId: "z1" }, "z1");
+  assert.equal(at(T0 - 1), null);
+  assert.equal(at(T0), "BUYERS");
+  assert.equal(engine4AtFrom({ ok: true, side: "BUYERS", confirmedAtBarCloseMs: T0, zoneId: "z2" }, "z1"), null);
+  const nz = nextZonesFromInventory({ negotiatedZones: [{ lo: 6900, hi: 6940 }, { lo: 7060, hi: 7090 }, { lo: 7100, hi: 7120 }] }, { low: 7000, high: 7040 });
+  assert.deepEqual(nz, { above: { low: 7060, high: 7090 }, below: { low: 6900, high: 6940 } });
+});
+
+test("v7-shaped record on an error never approves", () => {
+  const r = toV7Contract({ record: { ok: false, health: { ok: false } }, location: null, now: END, entry: null });
+  assert.equal(r.ok, false);
+  assert.equal(r.entryOk, "no");
+});
+
+test("day log: one line per change, GO start / entry OK / end, nothing when unchanged", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e3next-"));
+  const env = { ENGINE3_NEXT_LOG_DIR: dir };
+  const { record } = run();
+  const ev1 = logCycle(record, { env, nowMs: END });
+  assert.deepEqual(ev1.map((e) => e.type), ["GO_START", "ENTRY_OK"]);
+  assert.deepEqual(logCycle(record, { env, nowMs: END + MIN }), []);
+  const ended = { ...record, go: null, state: "WAIT", lastGo: { ...record.go, endMs: END + 2 * MIN, endReason: "TWO_5M_CLOSES_PAST_MIDLINE_AGAINST" } };
+  const ev2 = logCycle(ended, { env, nowMs: END + 2 * MIN });
+  assert.equal(ev2[0].type, "GO_END");
+  assert.equal(ev2[0].endReason, "TWO_5M_CLOSES_PAST_MIDLINE_AGAINST");
+  const day = summarizeDay(readDay(dir, new Date(END - 7 * 3600e3).toISOString().slice(0, 10)));
+  assert.equal(day.gos, 1);
+  assert.equal(day.ends.TWO_5M_CLOSES_PAST_MIDLINE_AGAINST, 1);
+});
+
+test("Engine 22 alert is logged once and wakes the Chart Reader + writes a wake for the Zone Learner", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e3next-"));
+  const env = { ENGINE3_NEXT_LOG_DIR: dir, ENGINE3_NEXT_ENABLED: "yes" };
+  let woke = 0;
+  const watcher = startEngine3NextWatcher({ env, pictureJob: () => ({ wakeNow: async () => { woke += 1; } }), now: () => END - MIN, everyMs: 1e9 });
+  watcher.stop();
+  const rec = { ...run().record, alerts: { engine22: { active: true, price: 7021, ratio: ".618", text: "watch" } } };
+  const ev = logCycle(rec, { env, nowMs: END });
+  assert.ok(ev.some((e) => e.type === "ENGINE22_ALERT"));
+  const fresh = await watcher.tickOnce();
+  assert.equal(fresh.length, 1);
+  assert.equal(woke, 1);
+  assert.equal((await watcher.tickOnce()).length, 0); // only once
+  const wakes = fs.readFileSync(path.join(dir, `wakes-${new Date(END - 7 * 3600e3).toISOString().slice(0, 10)}.jsonl`), "utf8").trim().split("\n");
+  assert.equal(JSON.parse(wakes[0]).fib, 7021);
+});
+
+test("state key and events are pure", () => {
+  const k = stateKey({ zone: { low: 1, high: 2 }, go: null, alerts: null });
+  assert.deepEqual(eventsOf(k, k, {}), []);
+});
+
+import { buildEngine3NextView } from "../logic/traderView/buildTraderView.js";
+test("Trader View line: shadow vs live, GO and entry text", () => {
+  const { record, asV7 } = run();
+  const node = { confluence: { context: { reaction: { engine3Next: record } } } };
+  const v = buildEngine3NextView(node);
+  assert.equal(v.role, "SHADOW");
+  assert.match(v.text, /New Engine 3 \(shadow\): GO LONG — held break since \d\d:\d\d AZ · entry OK/);
+  const liveNode = { confluence: { context: { reaction: { engine3Next: record, engine3V7: asV7 } } } };
+  assert.equal(buildEngine3NextView(liveNode).role, "LIVE");
+  assert.equal(buildEngine3NextView({}), null);
+});

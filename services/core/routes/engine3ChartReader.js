@@ -94,7 +94,7 @@ export function makeChartReader({ env = process.env, fetchImpl = globalThis.fetc
       if (!check.ok) st.rejected += 1;
       const rec = {
         schema: "engine3.chartReader.read.v1", version: CHART_READER_VERSION, shadow: true, describesOnly: true, changesTrading: false,
-        asOfMs: m.pics.asOfMs, asOf: new Date(m.pics.asOfMs).toISOString(), price: m.pics.price, zone: meta.zone,
+        asOfMs: m.pics.asOfMs, asOf: new Date(m.pics.asOfMs).toISOString(), price: m.pics.price, zone: meta.zone, wake: m.wake ?? null,
         model: r.model, usage: r.usage, usd: Math.round(usd * 10000) / 10000,
         status: check.status, reasons: check.reasons, unsupportedNumbers: check.unsupportedNumbers,
         read: check.read, conflict: check.conflict, codeHolder: meta.reader?.midline?.holder ?? null,
