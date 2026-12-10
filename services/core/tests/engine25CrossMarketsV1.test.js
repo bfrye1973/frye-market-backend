@@ -27,11 +27,45 @@ test("confirmed pivots use right-hand candles; no lookahead",()=>{
  assert.ok(early.lastHigh?.time!==4);
 });
 test("missing and stale markets fail closed; ES never votes",()=>{
- const snapshot=analyzeCrossMarkets({series:{ES:{bars,source:"synthetic"},QQQ:{bars,source:"synthetic"}},nowMs:base+100*H});
+ const snapshot=analyzeCrossMarkets({series:{ES:{bars,source:"synthetic",sessionStatus:"OPEN"},QQQ:{bars,source:"synthetic",sessionStatus:"OPEN"}},nowMs:base+100*H});
  assert.equal(snapshot.instruments.ES.role,"REFERENCE");
  assert.equal(snapshot.instruments.QQQ.status,"CURRENT");
  assert.equal(snapshot.instruments.BTC.status,"UNAVAILABLE");
  assert.equal(snapshot.groups.technology.status,"PARTIAL");
  assert.equal(snapshot.status,"PARTIAL_OR_UNAVAILABLE");
  assert.equal(snapshot.noExecution,true);
+});
+
+test("daily Treasury data cannot masquerade as intraday rates",()=>{
+ const snapshot=analyzeCrossMarkets({series:{US10Y:{bars,source:"FRED_DGS10",frequency:"1d",sessionStatus:"OPEN"}},nowMs:base+100*H});
+ assert.equal(snapshot.instruments.US10Y.status,"UNAVAILABLE");
+ assert.equal(snapshot.instruments.US10Y.reason,"TIMEFRAME_MISMATCH");
+});
+test("a closed or unverifiable market cannot confirm live cross-market alignment",()=>{
+ const snapshot=analyzeCrossMarkets({series:{
+   QQQ:{bars,source:"synthetic",sessionStatus:"CLOSED"},
+   NVDA:{bars,source:"synthetic"}
+ },nowMs:base+100*H});
+ assert.equal(snapshot.instruments.QQQ.status,"SESSION_CLOSED");
+ assert.equal(snapshot.instruments.NVDA.status,"SESSION_UNVERIFIED");
+ assert.equal(snapshot.groups.technology.status,"UNAVAILABLE");
+});
+test("short equity session candle requires explicit actual end time",()=>{
+ const b={time:base+99*H,high:120,low:110,close:115,endTime:base+99*H+2*3600000};
+ const out=completedBars([b],b.endTime,H);
+ assert.equal(out.length,1);
+ assert.equal(out[0].endTime,b.endTime);
+ assert.deepEqual(completedBars([b],b.endTime-1,H),[]);
+});
+test("not enough history is not a confirmed SMI reading",()=>{
+ const short=bars.slice(-20);
+ const snapshot=analyzeCrossMarkets({series:{ES:{bars:short,sessionStatus:"OPEN"}},nowMs:base+100*H});
+ assert.equal(snapshot.instruments.ES.status,"INSUFFICIENT_HISTORY");
+ assert.equal(snapshot.instruments.ES.smi.direction,"UNAVAILABLE");
+});
+test("SMI handles a zero-range market without infinity or fake crossover",()=>{
+ const flat=bars.map(b=>({...b,high:100,low:100,close:100}));
+ const s=calculateSMI(flat);
+ assert.equal(s.at(-1).main,0);
+ assert.equal(s.at(-1).signal,0);
 });
