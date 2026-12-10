@@ -79,3 +79,5 @@ const inverse=describeInverseVixConfirmation({
 });
 console.log(JSON.stringify({report:"ES_VIX_INVERSE_CONFIRMATION",
   ...inverse,verification:"PROVISIONAL_REAL_SOURCE_NOT_SESSION_CERTIFIED"}));
+
+// Owner-requested one-time read-only current market snapshot; no production scheduler.
