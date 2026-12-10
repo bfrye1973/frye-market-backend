@@ -48,3 +48,20 @@ test("stale or missing NVDA prevents false two-stock technology agreement",()=>{
  assert.equal(r.groups.technology.assessment,"PARTIAL_OR_UNAVAILABLE");
  assert.notEqual(r.overview,"BROAD_RECOVERY_EVIDENCE_PRESENT");
 });
+
+test("assessment reports inverse VIX support without double-counting technology",()=>{
+ const asOf=1800000000000;
+ const es={...instrument("DOWNTREND","FALLING"),asOf};
+ const vix={...instrument("DOWNTREND","RISING"),asOf,
+   smi:{direction:"RISING",main:-40}};
+ const r=describeCrossMarkets({snapshot:make({ES:es,VIX:vix})});
+ assert.equal(r.esVixConfirmation.state,"BEARISH_ES_PRESSURE_CONFIRMED_BY_VIX");
+ assert.equal(r.esVixConfirmation.status,"CURRENT");
+ assert.equal(r.noExecution,true);
+});
+test("assessment cannot report inverse VIX confirmation with stale quotes",()=>{
+ const es={...instrument("DOWNTREND","FALLING"),asOf:1800000000000};
+ const vix={...instrument("DOWNTREND","RISING"),asOf:1800000000000-24*3600000};
+ const r=describeCrossMarkets({snapshot:make({ES:es,VIX:vix})});
+ assert.equal(r.esVixConfirmation.status,"UNAVAILABLE");
+});
