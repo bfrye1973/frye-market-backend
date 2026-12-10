@@ -48,3 +48,33 @@ export function analyzeExistingCrossMarkets({packets={},nowMs,timeframeMs=144000
   return {...result,sourceRejections:adapted.rejections,
     inputContract:"engine25.crossMarkets.feedPackets.v1",providerConnectionsOpened:0};
 }
+
+
+// Deterministic conversion from the EXISTING futures OHLC route's debug JSON.
+// The route emits bar.time in UNIX SECONDS; analytics require OPEN time in ms.
+// The caller MUST supply a trusted response and externally verified session
+// status; this function never makes a provider or network request.
+const FUTURES_PRODUCTS=Object.freeze({ES:"ES",BTC:"BTC",WTI:"CL",BRENT:"BZ"});
+export function packetFromExistingFuturesOhlc({instrument,payload,
+  sessionStatus,trustExistingRoute=false}={}){
+  const root=FUTURES_PRODUCTS[instrument];
+  if(!root)throw Error("FUTURES_PRODUCT_NOT_SUPPORTED");
+  if(trustExistingRoute!==true)throw Error("UNTRUSTED_ROUTE_PAYLOAD");
+  if(!["OPEN","CLOSED","HALTED"].includes(sessionStatus))throw Error("SESSION_UNVERIFIED");
+  if(payload?.ok!==true||payload?.timeframe!=="4h"||
+    payload?.productCode!==root||!Array.isArray(payload?.bars))throw Error("FUTURES_ROUTE_CONTRACT_MISMATCH");
+  const contract=String(payload.resolvedSymbol||"").toUpperCase();
+  if(!new RegExp(`^${root}[FGHJKMNQUVXZ]\\d{1,2}$`).test(contract))
+    throw Error("FUTURES_RESOLVED_CONTRACT_UNVERIFIED");
+  const rows=payload.bars.map(b=>{
+    // Normal route time is seconds. Reject ms/ns to avoid silent conversions
+    // from incompatible provider shapes; caller must use debug=1.
+    const t=b?.time;
+    if(!num(t)||!Number.isInteger(t)||t<1e9||t>1e11||
+      ![b?.high,b?.low,b?.close].every(num))return null;
+    return {time:t*1000,high:b.high,low:b.low,close:b.close};
+  }).filter(Boolean);
+  return {verified:true,proxy:false,timeframeMs:14400000,timestampType:"OPEN_MS",
+    provider:"EXISTING_FUTURES_OHLC",sourceSymbol:contract,
+    sessionStatus,contractSpecific:true,bars:rows};
+}
