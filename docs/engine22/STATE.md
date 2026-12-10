@@ -20,6 +20,7 @@
 
 | A21 | P16 stand down, never quiet (owner 12/10 11:13 AZ): while the gate is KILLED / UNKNOWN (or a card is invalidated) — reminders (RTH 30 min / ETH 60 min, never when closed), new-extreme alerts (10.00 step), dead-card STANDDOWN_WATCH maps phoned by the #708 path, `standDown` block (+ emergency) on wave-read-inputs. `recountCandidates` not built (follow-up) | engine22-wave-reader | PR open (branch `engine22-standdown-reminders-20261210`) |
 | A21b | P16 follow-ups (Sentinel #744): broken stand-down lines re-arm (reclaim alerts), CME holiday / early-close calendar (shared, also the gate session), UNKNOWN waits for the gate debounce, stand-down on Engine 22 build failure, archive seed for high / low since | engine22-wave-reader | PR open (branch `engine22-standdown-followups-20261210`, on #744) |
+| A21c | P16 follow-ups round 2 (Sentinel #745): KILLED record read-only during build-failure UNKNOWN runs (reminder keeps the kill start / reason + "engine data unavailable since"), no "?" in reminders, Good Friday 2026 abbreviated session, archive seed same contract only | engine22-wave-reader | PR open (branch `engine22-standdown-followups2-20261210`, on #745) |
 ## Follow-ups
 - Touch store (`applyOwnerPriceTouchesV1.js`, pre-existing): fixed `.tmp` file name (concurrent writers can collide) and no pruning of old model keys. Left as is in A8 (#454 review item 6).
 - Legacy (non-A8) touch ladders accept stored/previous-snapshot touches without a point-in-time check (pre-existing; A8 ladders are gated).

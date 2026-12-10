@@ -164,10 +164,11 @@ test("5. first deploy: high / low since seeded from the bar archive; without it,
   reset();
   const t = T0 + 30 * BAR;
   const recent = series(Array.from({length: 31}, () => ({c: 7100}))).slice(20); // window starts 20 bars after the start
-  const archived = series(Array.from({length: 31}, (_, i) => ({c: i === 5 ? 7060 : 7100, l: i === 5 ? 7055 : 7099, h: i === 2 ? 7201 : 7101})));
+  // Archived bars carry their contract; only the live contract's bars seed (Sentinel #745 follow-up).
+  const archived = series(Array.from({length: 31}, (_, i) => ({c: i === 5 ? 7060 : 7100, l: i === 5 ? 7055 : 7099, h: i === 2 ? 7201 : 7101}))).map(b => ({...b, contract: "ESZ6"}));
   const env = {...ENV, REPLAY_DATA_DIR: "/nonexistent-test-root"};
   const seeded = applyStandDownV1({countGate: gate(), cards: {minute: card()}, bars10m: recent, evaluationTimeMs: t, nowMs: t, env,
-    readArchiveFn: ({tf}) => (tf === "10m" ? archived : [])});
+    readArchiveFn: ({tf}) => (tf === "10m" ? archived : []), liveContract: "ESZ6"});
   assert.equal(seeded.lowSince.price, 7055);
   assert.equal(seeded.highSince.price, 7201);
   assert.equal(seeded.highLowCoverage, "FULL");
