@@ -70,7 +70,7 @@ test("duplicate overlap window IDs cannot join unrelated historical sessions",()
  ]}),/DUPLICATE_ELIGIBLE_INTERVAL_ID/);
 });
 test("missing ES 4-hour bar inside a session is ungradable, not follow-through",()=>{
- const incomplete=bars.filter(b=>b.time!==T+3*H);
+ const incomplete=bars.filter(b=>b.time!==T+2*H);
  const r=study({leaderEvents:[mk("btc1","BTC","UP",2)],esBars:incomplete});
  assert.equal(r.train.gradedEpisodes,0);
  assert.equal(r.train.ungradableEpisodes,1);
