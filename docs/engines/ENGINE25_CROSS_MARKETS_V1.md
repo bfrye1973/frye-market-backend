@@ -216,3 +216,24 @@ and independent review before any production configuration or deployment.
   **65 tests, 65 passed, 0 failed**.
 - Authentic market-data/chart comparison remains pending; the result above
   demonstrates deterministic code behavior on controlled input only.
+
+## Phase 8: futures contract-roll provenance and episode boundaries
+- New pure `crossMarketsContractRollV1.js` audits contract-specific
+  ES/BTC/CL/BZ histories using explicit outright contract names, raw
+  unadjusted OHLC receipts, verified time units and completed bar closes.
+- Detects overlapping contracts, duplicate/open-time overlaps, internal gaps,
+  expired/forming data and unverified back-adjustments. **Never stitches**
+  multiple contract histories into a synthetic continuous 4h SMI series.
+  A single contract with internal missing bars also remains ineligible for
+  seamless study unless eligible exchange breaks are independently validated.
+- Research episodes reset at each distinct certified market window; two
+  separate sessions are not forcibly collapsed merely because their event
+  timestamps are close together.
+- Added nine new isolated Node tests. CI run `48626478171`:
+  **74 tests / 74 passed / 0 failures**.
+- These checks do **not** validate real contract roll calendars or price
+  adjustment methods; those still require actual source receipts and review.
+
+Before live-readiness review, verify 4h session/calendars, real historical
+contract-roll mapping, source as-of availability, and TradingView parity. No
+merge, deploy, new market-data connections or trading-path changes.
