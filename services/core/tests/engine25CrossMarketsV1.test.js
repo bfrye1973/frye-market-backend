@@ -21,10 +21,11 @@ test("SMI is bounded for ordinary valid ranges and waits for full history",()=>{
 });
 test("confirmed pivots use right-hand candles; no lookahead",()=>{
  const x=[5,4,6,3,7,4,5].map((v,i)=>({time:i,high:v,low:v-2,close:v-1}));
- const early=swingStructure(x.slice(0,5),{left:1,right:2});
- const full=swingStructure(x,{left:1,right:2});
- assert.ok(full.lastHigh?.confirmedAt<=x.at(-1).time);
- assert.ok(early.lastHigh?.time!==4);
+ const early=swingStructure(completedBars(x,5,1),{left:1,right:2});
+ const full=swingStructure(completedBars(x,7,1),{left:1,right:2});
+ assert.equal(early.lastHigh?.time,undefined);
+ assert.equal(full.lastHigh?.time,4);
+ assert.equal(full.lastHigh?.confirmedAt,7);
 });
 test("missing and stale markets fail closed; ES never votes",()=>{
  const snapshot=analyzeCrossMarkets({series:{ES:{bars,source:"synthetic",sessionStatus:"OPEN"},QQQ:{bars,source:"synthetic",sessionStatus:"OPEN"}},nowMs:base+100*H});
