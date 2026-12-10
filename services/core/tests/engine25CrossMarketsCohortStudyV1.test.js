@@ -82,3 +82,13 @@ test("consecutive 4-hour ES bars in same session remain eligible",()=>{
  const r=study({leaderEvents:[mk("btc1","BTC","UP",2)]});
  assert.equal(r.train.gradedEpisodes,1);
 });
+
+test("separate market sessions count as independent episodes even within cooldown",()=>{
+ const r=study({
+   splitAtMs:T+30*H,nowMs:T+31*H,
+   leaderEvents:[mk("end-week1","BTC","UP",9),mk("start-week2","BTC","UP",13)],
+   episodeSeparationMs:10*H
+ });
+ assert.equal(r.train.eligibleLeaderEvents,2);
+ assert.equal(r.train.independentEpisodeCount,2);
+});
