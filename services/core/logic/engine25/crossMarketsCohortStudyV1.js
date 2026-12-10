@@ -52,7 +52,7 @@ export function evaluateResearchCohort({symbol,leaderEvents=[],esEvents=[],esBar
     const matched=windows.flatMap(w=>measureCrossMarketLeadLag({
       leaderEvents:subset.leader.filter(e=>e.windowId===w.id),
       esEvents:subset.es.filter(e=>e.windowId===w.id),
-      maximumLeadMs,minimumLeadMs:0
+      maximumLeadMs,minimumLeadMs:1
     }).matched);
     // Decluster leader events before grading: 5 rapid signals from one
     // selloff are one episode, not 5 independent observations.
@@ -65,11 +65,12 @@ export function evaluateResearchCohort({symbol,leaderEvents=[],esEvents=[],esBar
     const grades=episodes.map(e=>{
       const window=windows.find(w=>w.id===e.windowId);
       // Never grade ES behavior past the boundary of this validated overlap.
-      if(!window||e.knownAt+horizonMs>window.end)return {
+      if(!window||e.knownAt+horizonMs>window.end||
+        (label==="TRAIN"&&e.knownAt+horizonMs>=splitAtMs-embargoMs))return {
         eventId:e.id,status:"UNGRADABLE",reason:"HORIZON_CROSSES_MARKET_WINDOW"
       };
       const windowEsBars=esBars.filter(b=>validTime(b?.time)&&
-        b.time+(validTime(b.endTime)?b.endTime-b.time:14400000)>window.start&&
+        b.time>=window.start&&
         (validTime(b.endTime)?b.endTime:b.time+14400000)<=window.end);
       return gradeHistoricalEsResponse({
         leaderEvents:[e],esBars:windowEsBars,nowMs,horizonMs
