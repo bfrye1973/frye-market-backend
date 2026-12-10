@@ -931,3 +931,9 @@ Newest at the bottom. One short entry per work session.
 - New `logic/engine22/gate/standDownV1.js`: `standDown` block (+ `emergency`: what broke) on engine22WaveStrategy and wave-read-inputs; dead-card `standDownWatch` maps (structural lines already on the card; wick = flag, 10m close = break) phoned by #708; reminders RTH 30 / ETH 60 min, never when Globex is closed; new-extreme alerts (10.00 step). Restart-safe, no history burst. Env switches in ENGINE22.md.
 - Tests: new `engine22StandDownP16_20261210.test.js` (12); engine22 suite 927/927 (main 915/915); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
 - Not built (owner 11:16 AZ add-on): `recountCandidates` (ranked alternates with P1/P2/R5/P14 checks) — published as NOT_BUILT, never invented. Waits on: review on the exact SHA, owner merge.
+
+## 2026-12-10 — Engine 8 (Claude): owner order ticket (back end)
+- Owner (14:11 AZ): "build it now on my dashboard where I can place order and easily place stop loss." Claude may not place real-money orders itself; the owner's own system does, on his click.
+- Back end: `/api/trading/ironbeam/owner/{status,order,move-stop,cancel-all}`, header `X-Owner-Order-Key` = `OWNER_ORDER_KEY`; switch `OWNER_ORDER_TICKET_ENABLED=1` (LIVE + `IRONBEAM_LIVE_CONFIRMED=YES`); refused while kill switch on; MES only (typed MESxNN); LIVE max 2, DEMO 3; prices must be on the 0.25 tick, sent exactly as typed.
+- Next: dashboard screen (Frye-Dashboard repo), DEMO test (limit bracket with stop, stop-only bracket untested at Ironbeam), owner merge.
+- Note: `IRONBEAM_KILL_SWITCH=1` (set 11:47 Dec 10 for the hold) flattens MES in every credentialed account, including the owner's own trades.
