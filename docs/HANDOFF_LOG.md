@@ -903,3 +903,11 @@ Newest at the bottom. One short entry per work session.
 - New `services/core/logic/engine3/reader/` (readZone.js + readerConfig.js): describes the zone only, never calls. Completed bars; midline holder from 10m closes of the zone episode only (held break / acceptance / defense); 5m detail; stateless; candles named by start time. Doc: `docs/engine3/READER.md` (incl. the inventory of v7 reading pieces: rewritten / dropped / not carried).
 - Wired display-only into the v7 record behind ENGINE3_READER_ENABLED (default OFF). 12 reader tests; stable GO + R4 tests pass with it ON.
 - First read of the Dec 4-10 cases matches what happened (see READER.md). Next: step 2, compare the reader's story with Brian's chart (`scripts/research/engine3Reader/readAt.mjs`).
+
+## 2026-12-10 ~11:45 AZ — Engine 3 Lead: Engine 3 pictures (Chart Reader inputs), switch OFF
+- New `services/core/logic/engine3/picture/`: every candle 1m–daily, market context (last 30/60/120 min, swings,
+  tries, session, 1h/4h, zones today), command-center numbers (Engine 25), three chart pictures (5m close-up, 10m
+  dashboard view, 1h macro) as PNG + SVG with no new packages. Job + routes `routes/engine3Picture.js`; script
+  `scripts/research/engine3Picture/pictureAt.mjs`; CI `engine3-reader-picture` (also runs the reader tests, which had no CI).
+- Lookahead found and fixed during the build (provider 1h bar held the whole hour); a test now guards it.
+- Waits on owner: merge, then `ENGINE3_PICTURE_ENABLED=yes`; then the Chart Reader cost OK (~$60/month).

@@ -1,0 +1,38 @@
+name: engine3-reader-picture
+# Engine 3 rebuild step 1 (docs/engines/ENGINE3.md §0, §0b): the READER and the PICTURES (all candles, market
+# context, chart pictures for the Chart Reader). Describes only; synthetic fixtures only (no licensed data).
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine3/reader/**"
+      - "services/core/logic/engine3/picture/**"
+      - "services/core/routes/engine3Picture.js"
+      - "services/core/tests/engine3Reader.test.js"
+      - "services/core/tests/engine3Picture.test.js"
+      - "scripts/research/engine3Picture/**"
+      - "scripts/research/engine3Reader/**"
+      - ".github/workflows/engine3-reader-picture.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Syntax
+        run: |
+          for file in logic/engine3/reader/*.js logic/engine3/picture/*.js routes/engine3Picture.js; do node --check "$file"; done
+          node --check ../../scripts/research/engine3Picture/pictureAt.mjs
+      - name: Reader + pictures (synthetic)
+        run: node --test tests/engine3Reader.test.js tests/engine3Picture.test.js
