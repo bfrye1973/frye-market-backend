@@ -69,7 +69,8 @@ Items marked **CONFIRM** are the Lead's reading of the talk and wait for the own
 - After the daily halt or the weekend it reads the candles from before the close: windows count candles, not clock time.
 
 **A GO needs:** price at the owner zone Engine 26 gives (Engine 3 never picks its own), and one side clearly winning the midline:
-1. **Breaks and holds:** two 5m closes in a row beyond the midline, inside the zone visit (**CONFIRM**: 5m, not 10m).
+1. **Breaks and holds:** one 10m close beyond the midline, then the next 5m close holds beyond it (owner 14:39–14:40: "the
+   10-minute candle will confirm"). Setting `breakConfirm` = 10m+5m (default) / 5m+5m / 10m+10m; the replay compares all three.
 2. **Defends:** 3 defended midline tests, read on 10m (hold band 0.5 pt).
 3. **Edge sweep:** wick beyond the edge, close back inside, the first midline pullback holds, then entry.
 4. **Liquidity grab (rule 19):** fast run through the midline that snaps back, only when all four pass: fast run measured on 5m;
