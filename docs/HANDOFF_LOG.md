@@ -937,3 +937,7 @@ Newest at the bottom. One short entry per work session.
 - Back end: `/api/trading/ironbeam/owner/{status,order,move-stop,cancel-all}`, header `X-Owner-Order-Key` = `OWNER_ORDER_KEY`; switch `OWNER_ORDER_TICKET_ENABLED=1` (LIVE + `IRONBEAM_LIVE_CONFIRMED=YES`); refused while kill switch on; MES only (typed MESxNN); LIVE max 2, DEMO 3; prices must be on the 0.25 tick, sent exactly as typed.
 - Next: dashboard screen (Frye-Dashboard repo), DEMO test (limit bracket with stop, stop-only bracket untested at Ironbeam), owner merge.
 - Note: `IRONBEAM_KILL_SWITCH=1` (set 11:47 Dec 10 for the hold) flattens MES in every credentialed account, including the owner's own trades.
+
+## 2026-12-10 — Engine 1 Learner (scheduled daily run)
+- Daily note in `docs/engine1/LEARNING_LOG.md`: CPI trend day down (7302 → 7044). Midline error avg 7.6 pts over 5 visits (running 10.5 over 17). 7268–7308 fought on its midline from above (+0.4); 7186–7226 held its upper half overnight again (+10.3, A1), fought below after CPI (−7.5); 7082–7130 broke (−5.5). Paper SHORT 7192 fought a zone that held (−$783.75 at the CPI spike); Dec 9 SHORT +$165 at T1.
+- No new auto lesson. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch, whether A1 should cover news sessions.
