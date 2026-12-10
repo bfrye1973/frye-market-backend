@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {extractClosedBarEvents,measureCrossMarketLeadLag} from "../logic/engine25/crossMarketsReplayV1.js";
+import {extractClosedBarEvents,measureCrossMarketLeadLag,gradeHistoricalEsResponse} from "../logic/engine25/crossMarketsReplayV1.js";
 const H=4*3600000, T=1800000000000;
 const make=(values)=>values.map((v,i)=>({time:T+i*H,endTime:T+(i+1)*H,
  high:v+2,low:v-2,close:v}));
@@ -52,4 +52,31 @@ test("matched lead-lag is descriptive, not an execution instruction",()=>{
  assert.equal(r.medianLeadMinutes,240);
  assert.equal(r.noExecution,true);
  assert.equal(r.mode,"RESEARCH_ONLY");
+});
+
+test("hindsight outcome grading cannot use a future unclosed horizon",()=>{
+ const es=make([100,101,102,103,104]);
+ const event=[{id:"btc1",symbol:"BTC",direction:"UP",knownAt:T+2*H}];
+ const r=gradeHistoricalEsResponse({leaderEvents:event,esBars:es,
+ nowMs:T+3*H,horizonMs:2*H});
+ assert.equal(r.graded,0);
+ assert.equal(r.records[0].reason,"HORIZON_INCOMPLETE");
+});
+test("retrospective ES follow-through is scored only after full horizon",()=>{
+ const es=make([100,101,102,103,104,105]);
+ const event=[{id:"btc1",symbol:"BTC",direction:"UP",knownAt:T+2*H}];
+ const r=gradeHistoricalEsResponse({leaderEvents:event,esBars:es,
+ nowMs:T+6*H,horizonMs:2*H,minAbsoluteMovePct:.1});
+ assert.equal(r.graded,1);
+ assert.equal(r.directionalFollowThrough,1);
+ assert.equal(r.records[0].evaluatedAt,T+4*H);
+ assert.equal(r.noExecution,true);
+});
+test("stale baseline cannot manufacture a predictive result",()=>{
+ const es=make([100,101,102,103]);
+ const event=[{id:"btc1",symbol:"BTC",direction:"DOWN",knownAt:T+10*H}];
+ const r=gradeHistoricalEsResponse({leaderEvents:event,esBars:es,
+ nowMs:T+20*H,horizonMs:2*H});
+ assert.equal(r.graded,0);
+ assert.equal(r.records[0].reason,"NO_FRESH_ES_BASELINE");
 });
