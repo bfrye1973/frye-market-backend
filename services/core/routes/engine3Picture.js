@@ -80,7 +80,7 @@ export async function buildMoment({ nowMs, deps, live = false }) {
   return { pics, reader, zone, engine18At: engine18?.t ? engine18.t * 1000 : null };
 }
 
-function metaOf(m, base) {
+export function metaOf(m, base) {
   const url = typeof base === "function" ? base : (v, f) => `${base}/${v}.${f}`;
   const { pics, reader, zone, engine18At } = m;
   return {
@@ -138,7 +138,7 @@ export function defaultPictureDeps({ env = process.env, port = env.PORT || 3000,
 }
 
 /** The job. Returns {enabled, stop, tickOnce, status, latest}. Never throws into the caller. */
-export function startEngine3PictureJob({ env = process.env, deps, now = () => Date.now(), everyMs = 30000, settleMs = 45000, log = console.log } = {}) {
+export function startEngine3PictureJob({ env = process.env, deps, now = () => Date.now(), everyMs = 30000, settleMs = 45000, log = console.log, onBuilt = null } = {}) {
   const st = { enabled: engine3PictureEnabled(env), dir: pictureDir(env), lastBucket: null, built: 0, errors: 0, lastError: null, lastBuiltAt: null, lastMs: null };
   let latest = null, timer = null, running = false;
   async function tickOnce() {
@@ -153,6 +153,8 @@ export function startEngine3PictureJob({ env = process.env, deps, now = () => Da
       await saveMoment(st.dir, m);
       st.lastBucket = bucket; st.built += 1; st.lastBuiltAt = new Date().toISOString(); st.lastMs = Date.now() - started; st.lastError = null;
       if (st.built === 1 || st.built % 6 === 0) await prune(st.dir, t);
+      // Chart Reader (shadow) reads the new pictures in the background; the picture job never waits for it.
+      if (onBuilt) Promise.resolve().then(() => onBuilt(m)).catch((e) => log(`[engine3-picture] onBuilt error: ${String(e?.message || e).slice(0, 160)}`));
       return m;
     } catch (e) {
       st.errors += 1; st.lastError = String(e?.message || e).slice(0, 200);

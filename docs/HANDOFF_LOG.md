@@ -911,3 +911,10 @@ Newest at the bottom. One short entry per work session.
   `scripts/research/engine3Picture/pictureAt.mjs`; CI `engine3-reader-picture` (also runs the reader tests, which had no CI).
 - Lookahead found and fixed during the build (provider 1h bar held the whole hour); a test now guards it.
 - Waits on owner: merge, then `ENGINE3_PICTURE_ENABLED=yes`; then the Chart Reader cost OK (~$60/month).
+
+## 2026-12-10 ~12:10 AZ — Engine 3 Lead: Chart Reader AI built (shadow, switch OFF)
+- Owner approved ~$60/month (11:50). `logic/engine3/chartReader/` + `routes/engine3ChartReader.js`: reads the three
+  pictures + facts at each 10m close with Claude Sonnet 5.5; every read checked (no trade-call wording, invented numbers
+  flagged, CONFLICT vs code reader); daily caps 150 reads / $3.50; saved next to the pictures. Tests with a stand-in API.
+- Merges 742/743 held for the open PAPER SHORT (3 @ 7074.25, 11:45); scheduled check merges them once it closes.
+- Waits on owner: create ANTHROPIC_API_KEY on Render; merge this PR after #743; then switch pictures + reader on.

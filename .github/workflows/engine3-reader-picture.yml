@@ -7,6 +7,9 @@ on:
       - "services/core/logic/engine3/reader/**"
       - "services/core/logic/engine3/picture/**"
       - "services/core/routes/engine3Picture.js"
+      - "services/core/logic/engine3/chartReader/**"
+      - "services/core/routes/engine3ChartReader.js"
+      - "services/core/tests/engine3ChartReader.test.js"
       - "services/core/tests/engine3Reader.test.js"
       - "services/core/tests/engine3Picture.test.js"
       - "scripts/research/engine3Picture/**"
@@ -32,7 +35,7 @@ jobs:
       - run: npm install --ignore-scripts --no-audit --no-fund
       - name: Syntax
         run: |
-          for file in logic/engine3/reader/*.js logic/engine3/picture/*.js routes/engine3Picture.js; do node --check "$file"; done
+          for file in logic/engine3/reader/*.js logic/engine3/picture/*.js logic/engine3/chartReader/*.js routes/engine3Picture.js routes/engine3ChartReader.js; do node --check "$file"; done
           node --check ../../scripts/research/engine3Picture/pictureAt.mjs
-      - name: Reader + pictures (synthetic)
-        run: node --test tests/engine3Reader.test.js tests/engine3Picture.test.js
+      - name: Reader + pictures + Chart Reader (synthetic; Claude API replaced by a stand-in)
+        run: node --test tests/engine3Reader.test.js tests/engine3Picture.test.js tests/engine3ChartReader.test.js
