@@ -1,0 +1,27 @@
+name: Engine25 One-Time Existing OHLC Source Probe
+# Isolated, read-only diagnostic of existing public Core OHLC endpoints.
+# No credentials, deployments, scheduled actions, trading, or new subscriptions.
+on:
+  push:
+    branches:
+      - engine25-cross-markets-v1-20261210
+    paths:
+      - ".github/workflows/engine25-cross-markets-source-probe.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  market-source-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Read only the existing OHLC source status and last reported bar
+        run: node services/core/scripts/crossMarketsSourceProbe.mjs
