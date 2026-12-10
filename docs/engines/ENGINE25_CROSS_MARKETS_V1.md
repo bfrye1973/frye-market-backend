@@ -198,3 +198,21 @@ and independent review before any production configuration or deployment.
 - Latest isolated JavaScript checks: **54/54**, with the three new equity
   calendar alignment tests included; complete Node CI results should be
   checked again after subsequent commits.
+
+## Phase 7: strict TradingView 4h SMI parity harness and replay gap rejection
+- Added `crossMarketsTradingViewParityV1.js`: an **offline** comparison of
+  imported completed TradingView OHLC and SMI columns with the Engine 25
+  mathematical formula. It requires matching timestamps, candle close times,
+  high/low/close prices, and completed bars before comparing SMI values.
+  A missing bar, different session boundary, chart 49-vs-50 K setting, or
+  SMI value mismatch is visibly rejected rather than silently inner-joined.
+  The match tolerance is explicit; the tool does not fetch TradingView data.
+- Added `engine25CrossMarketsTradingViewParityV1.test.js` with positive parity,
+  49-vs-50, mismatched SMI, absent bars, shortened-candle and forming-bar tests.
+- Tightened research cohorts to reject duplicate overlapping-window identifiers
+  and any historical ES outcome path with missing internal 4h candles.
+  No path completion is inferred across missing data or closed sessions.
+- GitHub Actions isolated Node CI (run `48625471867`, Dec 10 2026):
+  **65 tests, 65 passed, 0 failed**.
+- Authentic market-data/chart comparison remains pending; the result above
+  demonstrates deterministic code behavior on controlled input only.
