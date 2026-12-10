@@ -3,9 +3,38 @@
 **Owner:** Brian · **Lead:** Claude Engine 3 Lead · **Independent review:** Sentinel · **Auditor:** ChatGPT Engine 3 · Umbrella issue **#446** (label `engine3`).
 **This file is the single source of Engine 3's rules.** Bots read it; they never carry their own copy of a rule or a number. History, the v5 audit, the R1–R6 build log and case evidence: `docs/engines/ENGINE3_HISTORY.md`. Owner wording of every rule: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (cited as §n). If this file and the owner doc disagree, the owner doc wins and this file is corrected.
 
-Last rewrite: Dec 8 2026 (owner: "rebuild for the long run").
+Last rewrite: Dec 8 2026 (owner: "rebuild for the long run"). **§0 rebuild plan owner-locked Dec 10 2026.**
 
 ---
+
+## 0. REBUILD PLAN — OWNER-LOCKED Dec 10 2026 (09:36 AZ: "i agree with this game plan lock this in")
+
+**Why:** root-cause audit (claude.ai Project doc `claude/ENGINE3_ROOT_CAUSE_AUDIT_2026-12-10.md`):
+- Too many ways to say GO, most not the owner's rules (old 1m/5m momentum paths).
+- Decisions made every minute, in the middle of candles.
+- Patches stacked on patches.
+- Same diagnosis as the Dec 2 audit, which failed because old logic was carried in and the process was never enforced.
+
+**Owner's first priority (Dec 10 09:32):** Engine 3 must **read and understand price action in the zone**, not just count 10m closes.
+
+**FREEZE (now):** no Engine 3 logic changes except this rebuild. New bad trades and misses go into the case list (golden set), never into code. Hotfix only for a crash or wrong data (labeled HOTFIX).
+
+**The order (each step proven before the next):**
+1. **Reader first (foundation).** Take the price-action reading code out of today's engine and make it a reader that only DESCRIBES what price is doing in the zone, on every timeframe. It never says GO.
+   - What it describes: edge sweeps that close back inside, midline tests and who defends them (shrinking or growing bounces), speed of arrival / base / fast drop, absorption, failed and held breaks, 10m closes vs the midline, and what Engine 22 / Engine 18 show at the same levels.
+   - First deliverable: a list of every reading piece in today's code (what it detects, timeframe, owner rule or not). The owner marks each one keep / change / drop.
+2. **Check that the reader sees what the owner sees.** Run it on the past cases and live, next to the owner's chart. It's right only when its description matches his. No decisions yet.
+3. **Add the decision on top.** The owner's rules turn the reading into LONG / SHORT / wait. One reading piece alone (one 5m wick, a few momentum bars) can light a siren, never a GO. The GO comes when the reading adds up to who controls the midline on completed candles (§10).
+4. **Add the rest, one piece at a time:** entry timing (§10.5, 2nd candle), Engine 22 / Engine 18 grades, the GO window.
+
+**Golden set:** every case from Nov 24 on (wins, losses, misses, bad GOs), each labeled by the owner with what Engine 3 should have done. The new engine must pass all of them. Afterwards they become a required GitHub test: a change that breaks one cannot merge.
+
+**Rules for the build:**
+- Start from the owner's rules. Nothing is carried over from old code "because it fits."
+- Build beside today's engine, in shadow. Today's engine stays live until the owner switches.
+- Delete what is replaced, in the same plan.
+- Every PR: owner rule, root cause, history, replay (merge gate). Independent review on the exact commit. Owner "merge ###" / "go".
+
 
 ## 1. Engine 3's one job
 Engine 26 says **where** (the owner's zones). **Engine 3 says what price is doing there**: is buyer or seller control developing at this zone, right now — LONG, SHORT or NEUTRAL, with a grade and whether entry is OK now.
