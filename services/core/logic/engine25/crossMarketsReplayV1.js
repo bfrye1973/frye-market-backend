@@ -78,3 +78,58 @@ export function measureCrossMarketLeadLag({leaderEvents=[],esEvents=[],
     caution:"Historical event alignment is not a causal or predictive success rate.",
     noExecution:true,noPermissionCreated:true};
 }
+
+
+// Separate hindsight-only outcome grader. Event generation above NEVER calls this.
+// We grade future ES behavior only in research, and retain data-availability failures.
+export function gradeHistoricalEsResponse({leaderEvents=[],esBars=[],nowMs,
+  timeframeMs=14400000,horizonMs=2*14400000,maxBaselineAgeMs=14400000,
+  maxFollowupDelayMs=14400000,minAbsoluteMovePct=0.1}={}){
+  if(!ok(nowMs)||!ok(timeframeMs)||!ok(horizonMs)||!ok(maxBaselineAgeMs)||
+    !ok(maxFollowupDelayMs)||!ok(minAbsoluteMovePct)||horizonMs<=0||
+    timeframeMs<=0||maxBaselineAgeMs<0||maxFollowupDelayMs<0||minAbsoluteMovePct<0)
+    throw Error("INVALID_OUTCOME_WINDOW");
+  const bars=completedBars(esBars,nowMs,timeframeMs);
+  const records=[];
+  for(const e of leaderEvents){
+    if(!e||!ok(e.knownAt)||!["UP","DOWN"].includes(e.direction)||e.symbol==="ES")continue;
+    const baseline=[...bars].reverse().find(b=>b.endTime<=e.knownAt);
+    if(!baseline||e.knownAt-baseline.endTime>maxBaselineAgeMs){
+      records.push({eventId:e.id,status:"UNGRADABLE",reason:"NO_FRESH_ES_BASELINE"});continue;
+    }
+    const target=e.knownAt+horizonMs;
+    // An unfinished future window cannot be scored, even if the last price looks favorable.
+    if(nowMs<target){
+      records.push({eventId:e.id,status:"UNGRADABLE",reason:"HORIZON_INCOMPLETE"});continue;
+    }
+    const end=bars.find(b=>b.endTime>=target&&b.endTime<=target+maxFollowupDelayMs);
+    if(!end){
+      records.push({eventId:e.id,status:"UNGRADABLE",reason:"NO_COMPLETED_ES_FOLLOWUP"});continue;
+    }
+    const window=bars.filter(b=>b.endTime>baseline.endTime&&b.endTime<=end.endTime);
+    const pct=100*(end.close/baseline.close-1);
+    if(!ok(pct)||baseline.close<=0){
+      records.push({eventId:e.id,status:"UNGRADABLE",reason:"INVALID_PRICE"});continue;
+    }
+    const side=e.direction==="UP"?1:-1,sidePct=side*pct;
+    const result=sidePct>=minAbsoluteMovePct?"DIRECTIONAL_FOLLOW_THROUGH":
+      sidePct<=-minAbsoluteMovePct?"OPPOSITE_DIRECTION":"INCONCLUSIVE";
+    const favorable=window.map(b=>100*side*((side>0?b.high:b.low)/baseline.close-1));
+    const adverse=window.map(b=>100*side*((side>0?b.low:b.high)/baseline.close-1));
+    records.push({eventId:e.id,status:"GRADED",direction:e.direction,
+      baselineAt:baseline.endTime,baselineClose:baseline.close,
+      evaluatedAt:end.endTime,evaluationClose:end.close,horizonMs,
+      esChangePct:pct,directionalChangePct:sidePct,
+      favorableExcursionPct:favorable.length?Math.max(0,...favorable):null,
+      adverseExcursionPct:adverse.length?Math.min(0,...adverse):null,
+      outcome:result});
+  }
+  const graded=records.filter(x=>x.status==="GRADED");
+  return {schema:"engine25.crossMarkets.historicalOutcomes.v1",mode:"RESEARCH_ONLY",
+    total:records.length,graded:graded.length,ungradable:records.length-graded.length,
+    directionalFollowThrough:graded.filter(x=>x.outcome==="DIRECTIONAL_FOLLOW_THROUGH").length,
+    oppositeDirection:graded.filter(x=>x.outcome==="OPPOSITE_DIRECTION").length,
+    inconclusive:graded.filter(x=>x.outcome==="INCONCLUSIVE").length,
+    records,warning:"Retrospective grading; overlapping events, sessions and selection bias must be audited. No predictive probability inferred.",
+    noExecution:true,noPermissionCreated:true};
+}
