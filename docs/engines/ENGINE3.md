@@ -61,11 +61,14 @@ Full playbook: `docs/engine3/CHART_READER.md`. Part of rebuild step 1 (reading),
 
 ## 0c. NEW ENGINE 3 — WHAT IT DOES (owner talk-through Dec 10 2026 13:43–14:33 AZ; owner 14:33: "lets do this")
 Built beside v7 in shadow (switch OFF), from these rules only. v7 code is deleted only after the owner switches.
-Items marked **CONFIRM** are the Lead's reading of the talk and wait for the owner's yes before code depends on them.
+All items confirmed by the owner Dec 10 14:39–14:44 AZ.
 
 **Timing**
 - 1m never decides. 10m decides who owns the zone. Two 5m closes in a row decide when to act.
-- The engine decides at each completed 5m close (**CONFIRM**). Completed candles only.
+- The engine decides at each completed 5m close, never every minute (owner 14:44: "start with the 5 minute and see how it
+  goes"). Data safety checks may still run every minute. Completed candles only.
+- Late entries are fixed by how we get in, not how often Engine 3 decides: the replay also measures a limit order near the
+  zone edge / midline placed when the GO fires (Engine 6/8 working limit), next to the 2nd-candle entry. Owner picks.
 - After the daily halt or the weekend it reads the candles from before the close: windows count candles, not clock time.
 
 **A GO needs:** price at the owner zone Engine 26 gives (Engine 3 never picks its own), and one side clearly winning the midline:
