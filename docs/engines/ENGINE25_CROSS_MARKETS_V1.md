@@ -51,8 +51,31 @@ Adapter: `services/core/logic/engine25/crossMarketsFeedAdapterV1.js`.
    merge or production scheduling/UI change.
 
 ## Validation
-13 deterministic isolated checks passed in a V8 JavaScript execution harness after reading
+26 deterministic isolated checks passed in a V8 JavaScript execution harness after reading
 the GitHub branch (Dec 10). This is **not** a substitute for repository Node test runner,
 CI, live data acceptance, calendar/parity tests or backtest outcomes.
 Tests: `services/core/tests/engine25CrossMarketsV1.test.js` and
 `services/core/tests/engine25CrossMarketsFeedAdapterV1.test.js`.
+
+## Phase 2: replay and existing futures-route conversion (isolated)
+- `crossMarketsReplayV1.js`: derives timestamped closed-candle SMI crossing and confirmed swing events;
+  compares historical market turns with direction-consistent ES events within a supplied bounded time
+  window and requires **matching event family** (SMI to SMI, swing to swing). A leader event cannot be
+  reused to count multiple ES turns; an event after ES cannot count as preceding ES.
+- Separate hindsight-only ES response grading records baseline, completed future horizon, end close,
+  favorable/adverse excursion, and ungradable cases. Descriptive counts are **not** predictive probabilities.
+- Existing `/api/v1/futures/ohlc?timeframe=4h&debug=1` explicitly supports 4-hour candles for
+  futures roots ES/BTC/CL/BZ. Its chart-bar `time` field is **Unix seconds**, while the core requires
+  milliseconds. `packetFromExistingFuturesOhlc` converts only validated trusted debug payloads,
+  checks root/resolved contract, and rejects incompatible units. It does not fetch data.
+- CME BTC futures have futures trading breaks, not continuous spot-crypto hours. No spot feed claims.
+- Engine 29's CL/BZ builder currently supports daily, 1h, 30m, 10m but not native 4h;
+  use a verified existing 4h futures route view rather than pretend Engine 29's existing payload is 4h.
+- Current isolated tests: `engine25CrossMarketsV1.test.js`,
+  `engine25CrossMarketsFeedAdapterV1.test.js`, `engine25CrossMarketsReplayV1.test.js`.
+  26/26 direct V8 checks passed; **Node CI and true market-data parity remain pending**.
+
+## Parallel assignment awareness
+Issue #738 also describes Cross Markets but omits VIX and originally presumed BTC/USD spot.
+This Engine 25 assignment #740 follows the owner's *later* explicit decisions to add VIX and
+50/5/5 4-hour SMI and to place the module inside Engine 25. No live changes are made to #738.
