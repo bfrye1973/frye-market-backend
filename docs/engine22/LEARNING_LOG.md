@@ -1,5 +1,68 @@
 # Engine 22 — wave-call learning log (Learner)
 
+## 2026-12-10 (Thu) — Run 13 (scheduled, 14:23 AZ)
+
+**Data:** wave-read-inputs since 05:24Z (24 closed 10m bars to 14:10 AZ, no more pages). Archive 10m 11/18 → 12/10 13:50. Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from Minute (0) 6982.50, plus the wave-read chart. Projects tool OK. Sheet: **no new owner rows** since 12/08 15:03; 24 bot Wave Reads (12/09 14:37 → 12/10 14:09); no new Wave-End Proposal rows since 12/09 13:38.
+
+**What happened:** after the Fed whipsaw price held 7163.25 overnight: bounce to **7302.00** (12/09 16:40), retest **7169.00** (18:50), then a 7196–7240 box. 12/10 06:30 data window: spike 7259 → 7180; 07:30 open spike **7273.75** (rejected at E18 SELL 7268), then a 230-pt slide with lower highs: 7163.25 broken on the 08:30 close (7157.25), 0.786 (7080.00) broken on the ~11:20 close, small bounce 7064.75 → 7094.00 → retest 7065.25, then new lows. **Low 7040.50 (14:10), last close 7045.00.** Price is 58 pts above the Minute hard limit 6982.50, just above the new E26 zone 6988–7034 (mid 7011). Count gate still KILLED (C1) since 12/09 13:30. Flag: the 12/09 14:40 bar shows a 7136.50 wick with neighbours at 7258–7279 (likely bad print; bots carried "low so far 7136.50" all night).
+
+### Calls graded (since Run 12, 12/09 14:23 AZ)
+| # | Call (made) | Degree | Status at call | Outcome | Ratio | Tags | Miss type |
+|---|---|---|---|---|---|---|---|
+| 1 | Learner Run 12 best up fit: (ii) C ended 7163.25, P14 retest next, must hold 7163.25 | Minute | CANDIDATE | **FAILED** 12/10 08:30 (10m close 7157.25); low now 7040.50 | C 2.20 × A at call → **3.20 × A**; depth 0.603 → **0.873** | OPEN after 06:30 data; E18 7186/7150 swept; close through | too early (flat C length again — 4th call on this C) |
+| 2 | Learner Run 12 bear case: P14 retest 7217.50–7169.25, then bear gains on closes < 7163.25 / < 7156.50 | Minute | CANDIDATE | **RIGHT** — retest 7169.00 (12/09 18:50) inside the range, then both lines broke 12/10 08:30 | retest 0.96 of the bounce | OVERNIGHT → OPEN | none |
+| 3 | Learner retest low 7169.00 as a P14 C (5.75 above A) | Minute | CANDIDATE | **FAILED** 08:30 | C − A = 0.04 of the bounce | OVERNIGHT | double bottom read as higher low (new, see row 17) |
+| 4 | Bot 12:36 read: "close > 7086.75 (B) = P14 C 7065.25" (0.50 above 7064.75) | Submicro | CANDIDATE (conditional) | Never fired (12:30 close 7086.75 = B, not above); low broke 13:20 | C − A = 0.02 of the bounce | MIDDAY | none (conditional held back) |
+| 5 | Bot 09:09 scanner: impulse down, W3 7051.50 | Submicro | CANDIDATE (scanner) | **RIGHT** — low 7040.50 | — | MIDDAY | none |
+| 6 | Bot reads 12/09 14:37 → 12/10 14:09 (24 rows): count dead, C1 in force, bear case + kill lines in every read; 16:22 read flagged the 14:40 spike bar | all | CANDIDATE | Levels behaved as written | — | — | none. Gap: every read since 16:22 says "no wave-end proposal (no published rungs)" while price made 6 new lows |
+
+Totals: 1 Learner wave-end call failed, 1 Learner bear call right, 1 Learner retest read failed, 1 bot scanner target right, 1 bot conditional held back correctly, 24 bot reads correct in wording.
+Lesson check: L#2/#4 CANDIDATE wording ✓ everywhere. L#3 no rescue ✓. L#8 bear case first ✓ (and it was the right case). **Lessons row 16 (ES flat C 2.0–2.618 × A, or 0.618 first):** its own band was also too short — C passed 2.618 × A (7112.25) and 0.618 (7156.50) and is now 3.20 × A. A ratio band alone does not find this C's end; structure must (see count check). **P14:** three near-equal retests (7212.75, 7169.00, 7065.25) all failed → new row 17.
+RULE C1: gate KILLED all run; no owner recount → no trades allowed. Trade outcomes still not in the Sheet, so no with/without-gate win rate.
+
+### Wave-End Proposals
+| Row | Proposal | Grade |
+|---|---|---|
+| 2 (12/09 12:38) | Subminute RULE BREAK, possible (C) 7185.00 | EARLY (graded Run 12) |
+| 3 (12/09 13:38) | Minute RULE BREAK at 7190, must hold 7163.25 if owner sets C there | **EARLY** — rule break right; 7163.25 broke 12/10 08:30, C ran to 7040.50 |
+- Wave ends with no proposal row: none resolved (no owner wave end since the tab started; C still running).
+- Hit rate: Subminute C 0/1 RIGHT (1 EARLY); Minute C 0/1 RIGHT (1 EARLY). Total 0 right / 2 early / 0 late / 0 wrong.
+- **Headline (called before Brian / all wave ends): 0 / 0 resolved.**
+- **Repeat (3+): the proposals bot goes silent when the owner count is dead.** 13 reads in a row (12/09 16:22 → 12/10 14:09) wrote "no wave-end proposal (no published rungs)" through 6 new lows. Proposed default below. — pending owner review
+
+### Repeat-miss count
+too early 9 (L#2/#4/#6/#14; row 16 pending) · rule break kept alive 3 (L#3) · wrong degree 4+ (row 12 pending) · flat C called short of its ES length 4 calls on 2 legs (row 16 pending) · **new: double bottom read as P14 higher low 3 (12/08 7212.75, 12/09 7169.00, 12/10 7065.25) → appended Lessons Learned row 17 (PROPOSED BY LEARNER — owner review).**
+
+### Ratio table additions
+| Degree | Wave | Ratio | Case |
+|---|---|---|---|
+| Minute | (ii) depth (low so far) | **0.873 of (i)** | 7438.25 → 7040.50 = 397.75 / 455.75; past 0.786; last Nov (ii) was 0.80 |
+| Minute | (ii) C vs A (so far) | **3.20** | 7433.50 → 7040.50 = 393.00 / 122.75 (regular flat; textbook C ≈ A) |
+| Minute (ii) C inner (one reading) | 1 / 3 / 5 | 116.75 / 233.00 (2.0 × 1) / 261.50+ (2.24 × 1) | 1 → 7316.75; 2 = 7396.25; 3 → 7163.25; 4 = 7302.00 (0.60 of 3, no overlap with 7316.75); 5 → 7040.50 so far |
+| After-low retest | P14 C − A, real cases vs failures | 0.07–0.44 of bounce vs 0.01–0.04 | see Lessons row 17 |
+| Note for Friday | ES flat C length | 2.52 × A (12/03) · 3.20+ × A (12/10) | row 16's 2.0–2.618 band also too short |
+
+### Current count check (4h, 30m, 10m)
+- **Higher degree (4h):** a clean staircase of lower highs from 7438.25 (7433.50 → 7302 → 7273.75), today a long red 4h bar. Price is back near the 11/25 launch area: E26 zone 6988–7034 sits right on top of the Minute (0) 6982.50. 6899 (Primary W4 low) is 141 pts below.
+- **Owner count: DEAD since 12/09 13:30 (must hold 7190), no recount yet. Owner to recount.** Not relabelled here.
+- **BEAR CASE first:** 6899 → 7438.25 was 3 waves under 7440.50, and the fall from 7438.25 is the next leg down. Picture supports it: today's drop is steep, one-sided, every bounce < 0.382 of the leg. Confirms on a 10m close < 6982.50 (kills every up count), then < 6899 (Primary W4 not over → bigger recount). Kill of the bear case: > 7440.50.
+- **Up case (still valid by the rules):** Minute (ii) is a deep flat whose C is ending as 5 waves (1 7316.75 / 2 7396.25 / 3 7163.25 / 4 7302 / 5 now), with confluence: E26 zone 6988–7034 above the hard limit. R1 pass (above 6982.50). R3 pass inside C (3 is not shortest). R4: C reads as 5 waves. Depth 0.873 is past the normal 0.786 (Nov's (ii) was 0.80).
+- **Status: CANDIDATE at best. Nothing CONFIRMED.** No 5 waves up from any low. End-of-C proof = 10m close > 7302.00 (C wave 4); then > 7319.75 and the owner's new count. Under P14 + row 17: any first bounce from the low is B until a clear higher low.
+- **Levels (10m closes):** down 7040.50 (low) → 7034 / 7011 / 6988 (E26 zone top / mid / bottom) → **6982.50 (every up count dead)** → 6899 (Primary W4 low). Up 7064.75 / 7081 → 7094.00 (today's bounce high: first sign) → 7136.50 (E18) → 7163.25 → **7302.00 (C over)** → 7319.75.
+
+### Flags
+- 12/09 14:40 10m bar: 7136.50 wick in a 7258–7279 neighbourhood, likely a bad print; the feed and bots still use it as "low so far". — pending owner review
+- Wave-read chart header still reads "SUPERSEDED_BY_SUBMINUTE_ABC" two days after the kill. — pending owner review
+
+### Waiting for Brian
+1. **Recount Minute (ii):** dead since 12/09 13:30; now 0.873 deep, C 3.20 × A, 58 pts above the 6982.50 hard limit. Bear case leads on the 4h. — pending owner review
+2. **Lessons Learned row 17 (double bottom ≠ P14 higher low; C must hold ≳ 0.07 of the bounce above A):** yes or no. — pending owner review
+3. **Proposals default:** when the owner count is dead, the wave-end proposer keeps proposing from the parent wave's one list ((ii) retrace of (i) + C × A) instead of going silent. Evidence: 13 silent reads through 6 new lows. Yes or no. — pending owner review
+4. Lessons Learned row 16 (ES flat C length): note its 2.0–2.618 band was also passed (3.20 × A); yes / no / reword. — pending owner review
+5. Lessons Learned row 12 (wrong degree), Lesson #14 rule 3 strict, Run 9 lesson wording: yes or no. — pending owner review
+
+---
+
 ## 2026-12-09 (Wed) — Run 12 (scheduled, 14:23 AZ)
 
 **Data:** wave-read-inputs since 05:00Z (24 closed 10m bars to 14:10 AZ, no more pages). Archive 10m 11/18 → 12/09 13:50. Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from Minute (0) 6982.50, 10m from 12/08 16:00, plus the wave-read chart. Projects tool OK. Sheet: no new owner rows today; 19 bot Wave Reads (12/08 14:37 → 12/09 14:10); first 2 rows in the new Wave-End Proposals tab (12:38, 13:38).
