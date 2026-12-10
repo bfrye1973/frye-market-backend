@@ -6,6 +6,15 @@ import {auditExpectedFourHourSlots} from "./crossMarketsBarContinuityV1.js";
 import {buildCrossMarketsPreviewV1} from "./crossMarketsPreviewV1.js";
 
 const identifiers=Object.freeze(["ES","BTC","WTI","BRENT","US10Y","US30Y","TLT","QQQ","NVDA","VIX"]);
+const fixedSymbols=Object.freeze({
+ US10Y:"US10Y",US30Y:"US30Y",TLT:"TLT",QQQ:"QQQ",NVDA:"NVDA",VIX:"I:VIX"
+});
+const futureRoots=Object.freeze({ES:"ES",BTC:"BTC",WTI:"CL",BRENT:"BZ"});
+const correctSymbol=(id,symbol)=>{
+ const root=futureRoots[id];
+ return root?new RegExp("^"+root+"[FGHJKMNQUVXZ]\\\\d{1,2}$").test(symbol):
+   fixedSymbols[id]===symbol;
+};
 export function buildCalendarQualifiedCrossMarketsPreviewV1({
   packets={},expectedByInstrument={},nowMs,
   flags={},smiSettings={kLength:50,dLength:5,emaLength:5}
@@ -26,7 +35,7 @@ export function buildCalendarQualifiedCrossMarketsPreviewV1({
     // contract roll inside a four-hour historical oscillator.
     if(packet.verified!==true||packet.proxy===true||
        packet.timestampType!=="OPEN_MS"||packet.timeframeMs!==14400000||
-       typeof packet.sourceSymbol!=="string"||!packet.sourceSymbol){
+       typeof packet.sourceSymbol!=="string"||!correctSymbol(id,packet.sourceSymbol)){
       audits[id]={status:"UNVERIFIED",reason:"PACKET_PROVENANCE_UNVERIFIED"};continue;
     }
     const audit=auditExpectedFourHourSlots({
