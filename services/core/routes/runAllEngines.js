@@ -412,11 +412,15 @@ async function handle(req, res) {
       elapsedMs: 0,
     };
 
+    // Owner Dec 10, 2026: the replay archive (step 3C) is a record, not a trade gate.
+    // A full disk / archive write failure must never stop Engine 8 (Dec 10: disk 100% full).
+    if (step3b.code !== 0) {
+      console.error("[run-all-engines] archive_es_replay_snapshot failed; Engine 8 still runs (archive is not a trade gate)");
+    }
     if (
       step2.code === 0 &&
       step3a.code === 0 &&
-      step3doctor.code === 0 &&
-      step3b.code === 0
+      step3doctor.code === 0
     ) {
       step4 = await runStep({
         name: "engine8_auto_paper_execution",
