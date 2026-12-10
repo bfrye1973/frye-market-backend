@@ -1,7 +1,7 @@
 // One-time read-only cross-market historical study using existing Core routes.
 // Prints aggregate research metrics ONLY. Never prints licensed OHLC bars.
 // No production state, no orders, no new provider subscriptions or API keys.
-import {evaluateCrossMarketsRealBarBacktest} from "../logic/engine25/crossMarketsActualBarStudyV1.js";
+import {evaluatePriceOnlyCrossMarkets} from "../logic/engine25/crossMarketsPriceOnlyStudyV1.js";
 const origin="https://frye-market-backend-1.onrender.com";
 const sources={
  ES:"/api/v1/futures/ohlc?symbol=ES&timeframe=4h&limit=900&debug=1",
@@ -33,5 +33,5 @@ for(const [symbol,path] of Object.entries(sources)){
  }
 }
 console.log(JSON.stringify({report:"HISTORICAL_SOURCE_RECEIPTS",metadata}));
-const result=evaluateCrossMarketsRealBarBacktest({series});
-console.log(JSON.stringify({report:"ES_CROSS_MARKETS_4H_HOLDOUT",...result}));
+const result=evaluatePriceOnlyCrossMarkets({series});
+console.log(JSON.stringify({report:"ES_PRICE_ONLY_CROSS_MARKETS_4H_HOLDOUT",...result}));
