@@ -53,6 +53,7 @@ import esBarArchiveRouter from "./routes/esBarArchive.js"; // shared ES bar arch
 import { maybeRunEsBarArchive } from "./jobs/archiveEsBars.js";
 import { fibLevelsRouter } from "./routes/fibLevels.js";
 import { activeWaveStateRouter } from "./routes/activeWaveState.js";
+import engine2ChartOverlaysRouter from "./routes/engine2ChartOverlays.js";
 import { tradePermissionRouter } from "./routes/tradePermission.js";
 import { morningFibRouter } from "./routes/morningFib.js";
 import chartOverlayRouter from "./routes/chartOverlay.js";
@@ -77,6 +78,7 @@ import engine6ENoTradeFunnelRouter from "./routes/engine6ENoTradeFunnel.js";
 import executionStateRouter from "./routes/executionState.js";
 import engine26ManualHardSignalRouter from "./routes/engine26ManualHardSignal.js";
 import futuresOhlcRouter from "./routes/futuresOhlc.js";
+import engine2HistoricalFuturesRouter from "./routes/engine2HistoricalFutures.js";
 import futuresMarketMeterRouter from "./routes/futuresMarketMeter.js";
 import { makeEngine18LevelRecordRouter } from "./routes/engine18LevelRecord.js";
 import { makeLearningEnginesRouter } from "./routes/learningEngines.js"; // Engine Learning page (read-only)
@@ -186,6 +188,7 @@ app.use("/api/engine22/wave-history",engine22WaveHistoryRouter);
 app.use("/api/engine22/wave-read-inputs",engine22WaveReadInputsRouter); // A10 #469: read-only, research only
 app.use("/api/v1/ohlc", ohlcRouter);
 app.use("/api/v1/futures/ohlc", futuresOhlcRouter);
+app.use("/api/v1/engine2/historical-futures", engine2HistoricalFuturesRouter);
 app.use("/api/sectorcards-10m", sectorcards10mRouter);
 app.use("/live", liveRouter);
 app.use("/api/v1/smz-levels", smzLevels);
@@ -202,6 +205,7 @@ app.use("/api/auth/schwab", schwabAuthRouter);
 app.use("/api/v1", engine5ContextRouter);
 app.use("/api/v1", fibLevelsRouter);
 app.use("/api/v1", activeWaveStateRouter);
+app.use("/api/v1", engine2ChartOverlaysRouter);
 app.use("/api/v1", reactionScoreRouter);
 app.use("/api/v1", volumeBehaviorRouter);
 app.use("/api/v1", spyVolumeBehaviorRouter);
