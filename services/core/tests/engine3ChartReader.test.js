@@ -86,6 +86,8 @@ test("end to end (stand-in API): picture job -> Chart Reader reads 3 pictures, s
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "https://api.anthropic.com/v1/messages");
   assert.equal(calls[0].body.model, "claude-sonnet-5-5");
+  assert.deepEqual(calls[0].body.output_config, { effort: "low" });
+  assert.ok(calls[0].body.max_tokens >= 4000);
   assert.equal(calls[0].body.messages[0].content.filter((c) => c.type === "image").length, 3);
   assert.equal(rec.status, "OK");
   assert.equal(rec.shadow, true);
@@ -109,4 +111,13 @@ test("fails safe: no key, switch off, API error or budget cap = no read and no t
   assert.equal(await capped.onPicture(fakeM, { save: false }), null);
   assert.equal(n, 1);
   assert.equal(capped.status().skippedBudget, 1);
+});
+
+test("an empty answer (all tokens spent thinking) is rejected with a clear reason", async () => {
+  const env = { ENGINE3_CHART_READER_ENABLED: "yes", ANTHROPIC_API_KEY: "k", ENGINE3_PICTURE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "e3cr-")) };
+  const fakeM = { pics: { asOfMs: T0, price: 7100, views: {}, context: { story: [] }, market: null, candlesCount: {} }, reader: null, zone: null };
+  const r = makeChartReader({ env, log: () => {}, readDocs: () => ({}), fetchImpl: async () => ({ ok: true, json: async () => ({ content: [{ type: "thinking", thinking: "..." }], stop_reason: "max_tokens", usage: { output_tokens: 4000 } }) }) });
+  const rec = await r.onPicture(fakeM, { save: false });
+  assert.equal(rec.status, "REJECTED");
+  assert.deepEqual(rec.reasons, ["NO_ANSWER_RAN_OUT_OF_TOKENS"]);
 });

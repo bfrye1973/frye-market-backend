@@ -32,7 +32,7 @@ export const costUsd = (model, usage) => {
 const azStamp = (ms) => { const d = new Date(ms - 7 * 3600e3).toISOString(); return { date: d.slice(0, 10), hhmm: d.slice(11, 16).replace(":", "") }; };
 
 /** One call to the Claude Messages API with the pictures (PNG) and the facts text. */
-export async function callClaude({ apiKey, model, system, images, text, fetchImpl = globalThis.fetch, timeoutMs = 90000, maxTokens = 1200 }) {
+export async function callClaude({ apiKey, model, system, images, text, fetchImpl = globalThis.fetch, timeoutMs = 90000, maxTokens = 4000, effort = "low" }) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
@@ -40,13 +40,15 @@ export async function callClaude({ apiKey, model, system, images, text, fetchImp
       method: "POST", signal: ctl.signal,
       headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({
-        model, max_tokens: maxTokens, system,
+        // Thinking tokens count toward max_tokens (Dec 10 first live read spent all 1200 on thinking and wrote nothing).
+        // Low effort keeps thinking short; 4000 leaves room for the JSON read.
+        model, max_tokens: maxTokens, system, output_config: { effort },
         messages: [{ role: "user", content: [...images.map((b) => ({ type: "image", source: { type: "base64", media_type: "image/png", data: b.toString("base64") } })), { type: "text", text }] }],
       }),
     });
     const body = await r.json().catch(() => null);
     if (!r.ok) throw new Error(`ANTHROPIC_HTTP_${r.status}${body?.error?.type ? `_${body.error.type}` : ""}`);
-    return { text: (body?.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n"), usage: body?.usage || {}, model: body?.model || model };
+    return { text: (body?.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n"), usage: body?.usage || {}, model: body?.model || model, stopReason: body?.stop_reason ?? null };
   } finally { clearTimeout(timer); }
 }
 
@@ -61,7 +63,8 @@ export function makeChartReader({ env = process.env, fetchImpl = globalThis.fetc
   const model = String(env.ENGINE3_CHART_READER_MODEL || "claude-sonnet-5-5");
   const maxPerDay = Number(env.ENGINE3_CHART_READER_MAX_PER_DAY || 150);
   const maxUsdPerDay = Number(env.ENGINE3_CHART_READER_MAX_USD_PER_DAY || 3.5);
-  const st = { enabled: chartReaderEnabled(env), keyPresent: !!env.ANTHROPIC_API_KEY, model, day: null, readsToday: 0, usdToday: 0, reads: 0, rejected: 0, errors: 0, skippedBudget: 0, lastError: null, lastMs: null };
+  const effort = ["low", "medium", "high"].includes(String(env.ENGINE3_CHART_READER_EFFORT || "").toLowerCase()) ? String(env.ENGINE3_CHART_READER_EFFORT).toLowerCase() : "low";
+  const st = { enabled: chartReaderEnabled(env), keyPresent: !!env.ANTHROPIC_API_KEY, model, effort, day: null, readsToday: 0, usdToday: 0, reads: 0, rejected: 0, errors: 0, skippedBudget: 0, lastError: null, lastMs: null };
   let latest = null, running = false;
   const docs = readDocs || (() => ({
     examples: fs.existsSync(path.join(DOCS, "EXAMPLES.md")) ? fs.readFileSync(path.join(DOCS, "EXAMPLES.md"), "utf8") : "",
@@ -81,11 +84,13 @@ export function makeChartReader({ env = process.env, fetchImpl = globalThis.fetc
       const d = docs();
       const text = buildUserText({ meta, examples: trimDoc(d.examples), lessons: trimDoc(d.lessons) });
       const images = ["closeup5m", "dashboard10m", "macro1h"].filter((v) => m.pics.views[v]).map((v) => renderPng(m.pics.views[v].model));
-      const r = await callClaude({ apiKey: env.ANTHROPIC_API_KEY, model, system: SYSTEM_PROMPT, images, text, fetchImpl });
+      const r = await callClaude({ apiKey: env.ANTHROPIC_API_KEY, model, system: SYSTEM_PROMPT, images, text, fetchImpl, effort });
       const usd = costUsd(model, r.usage);
       st.readsToday += 1; st.usdToday += usd; st.reads += 1; st.lastMs = Date.now() - started; st.lastError = null;
       const { lo, hi } = pictureRange(m.pics);
-      const check = checkRead(r.text, { factsText: text, lo, hi, codeHolder: meta.reader?.midline?.holder?.side ?? null });
+      const check = !String(r.text || "").trim()
+        ? { ok: false, status: "REJECTED", reasons: [r.stopReason === "max_tokens" ? "NO_ANSWER_RAN_OUT_OF_TOKENS" : "NO_ANSWER"], read: null, conflict: null, unsupportedNumbers: [] }
+        : checkRead(r.text, { factsText: text, lo, hi, codeHolder: meta.reader?.midline?.holder?.side ?? null });
       if (!check.ok) st.rejected += 1;
       const rec = {
         schema: "engine3.chartReader.read.v1", version: CHART_READER_VERSION, shadow: true, describesOnly: true, changesTrading: false,
