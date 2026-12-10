@@ -95,7 +95,9 @@ export function markersFromReader(reader) {
     if (e.kind === "HELD_BREAK") out.push({ ms, price: close, side: e.side === "BUYERS" ? "BELOW" : "ABOVE", label: e.side === "BUYERS" ? "BUYERS TAKE MID" : "SELLERS TAKE MID", color: e.side === "BUYERS" ? "#22c55e" : "#ef4444" });
     if (e.kind === "BREAK_FAILED") out.push({ ms, price: close, side: e.side === "BUYERS" ? "BELOW" : "ABOVE", label: "BREAK FAILED", color: "#facc15" });
   }
-  return out;
+  // The same event on back-to-back candles (e.g. two TOP SWEPT 10 min apart) is drawn once, on the latest candle.
+  out.sort((a, b) => a.ms - b.ms);
+  return out.filter((m, i) => !out.slice(i + 1).some((n) => n.label === m.label && n.ms - m.ms <= 30 * 60000));
 }
 
 const fmtAz = (ms) => new Date(ms - 7 * 3600e3).toISOString().replace("T", " ").slice(0, 16);
