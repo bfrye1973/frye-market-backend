@@ -885,3 +885,8 @@ Newest at the bottom. One short entry per work session.
 - Daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 10.1 pts over 4 visits today (running 11.6 over 12). 7186–7226 held in its upper half overnight again (+12.1), then the FOMC spike poked 22.75 under it and reclaimed (−9.9). 7268–7308 fought in its lower half from below (−11.5 / −6.8). Paper LONG 7227 → 7288 target (+$752.5) helped by the zones; paper SHORT 7271.5 still open at the run.
 - Auto lesson A2 added (7268–7308 lower-half fights from below, 5 visits) — pending owner review. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch.
 
+
+## 2026-12-09 — Engine 3 Lead: Strategy 1 scorecard (owner goal: win 70-80% of trades)
+- New research script `scripts/research/strategy1Scorecard/scorecard.mjs` -> `docs/strategy1/SCORECARD.md` (from the Engine 10 trade journal; read-only). Win > +1 pt, loss < -1 pt, else BE; counted from Dec 4 (earlier fills = midline-fill bug). Splits by direction, Engine 3 grade, setup, risk ≤ 40 / > 40.
+- First run: 3 counted closed trades, 2-1-0. Open SHORT is 1 contract (owner removed contracts 2-3 at 17:25 AZ, "risk too big").
+- Under discussion with the owner, NOT decided: 40-pt entry-size rule (1 contract at the GO when risk > 40, 2 adds near the midline while the GO is valid) and a 15%-of-width stop. Replay of 7 closed trades: same total (~+100 pts) with a third of the worst loss; adds filled 2 of 6 times. Draft doc `claude/STRATEGY1_STOP_AND_SIZE_RULES_2026-12-09.md` wrongly says "owner-locked" — owner said leave it alone until he decides.
