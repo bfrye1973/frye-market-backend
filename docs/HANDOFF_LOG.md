@@ -925,3 +925,9 @@ Newest at the bottom. One short entry per work session.
   flagged, CONFLICT vs code reader); daily caps 150 reads / $3.50; saved next to the pictures. Tests with a stand-in API.
 - Merges 742/743 held for the open PAPER SHORT (3 @ 7074.25, 11:45); scheduled check merges them once it closes.
 - Waits on owner: create ANTHROPIC_API_KEY on Render; merge this PR after #743; then switch pictures + reader on.
+
+## 2026-12-10 — Engine 22 Wave Reader: P16 "stand down, but never go quiet" (owner 11:13 AZ)
+- Branch `engine22-standdown-reminders-20261210`, PR open, not merged. Root cause of the 22 h silence: after the 12/09 13:30 AZ kill the dead cards published no levels, so the #708 path had nothing to alert on.
+- New `logic/engine22/gate/standDownV1.js`: `standDown` block (+ `emergency`: what broke) on engine22WaveStrategy and wave-read-inputs; dead-card `standDownWatch` maps (structural lines already on the card; wick = flag, 10m close = break) phoned by #708; reminders RTH 30 / ETH 60 min, never when Globex is closed; new-extreme alerts (10.00 step). Restart-safe, no history burst. Env switches in ENGINE22.md.
+- Tests: new `engine22StandDownP16_20261210.test.js` (12); engine22 suite 927/927 (main 915/915); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
+- Not built (owner 11:16 AZ add-on): `recountCandidates` (ranked alternates with P1/P2/R5/P14 checks) — published as NOT_BUILT, never invented. Waits on: review on the exact SHA, owner merge.

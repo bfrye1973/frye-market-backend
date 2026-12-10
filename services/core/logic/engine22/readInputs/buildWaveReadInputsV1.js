@@ -360,7 +360,18 @@ const statusBlock = model => {
   }
   return o;
 };
-function ladder(degree, model) {
+// P16 (owner 12/10): a dead card (count gate KILLED on it, or invalidated / recount pending) keeps a map: the structural lines that
+// still apply, from the standDown block (levelType STANDDOWN_WATCH, notWaveEnding; wick = BREACHED_BY_WICK, 10m close = BROKEN).
+// Only on dead cards, so every other output is unchanged.
+const sdLine = l => ({ key: l?.key ?? null, price: num(l?.price), label: l?.label ?? null, source: l?.source ?? null, side: l?.side ?? null,
+  status: ["BREACHED_BY_WICK", "BROKEN"].includes(l?.status) ? l.status : "WATCH", rule: l?.rule ?? null, levelType: "STANDDOWN_WATCH", notWaveEnding: true,
+  ...(typeof l?.touchBarStartUtc === "string" ? { touchBarStartUtc: l.touchBarStartUtc, touchEvidenceType: l.touchEvidenceType ?? null,
+    touchClose: num(l.touchClose), touchExtreme: num(l.touchExtreme) } : {}) });
+const standDownWatchBlock = lines => Array.isArray(lines) && lines.length ? {
+  standDownWatch: lines.map(sdLine),
+  standDownWatchLabel: "STAND DOWN (P16): count dead / recount pending. Structural lines still watched (not wave levels, not wave ends): a wick = flag, a 10m close through = break",
+} : {};
+function ladder(degree, model, sdLines = null) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
     // A count the owner confirmed invalid is not read as a wave until the recount (recount pending).
@@ -400,20 +411,23 @@ function ladder(degree, model) {
       hardLimit: model.hardLimit ? { price: num(model.hardLimit.price), label: model.hardLimit.label ?? null } : null } : {}),
     // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),
+    ...standDownWatchBlock(sdLines),
   };
 }
 // The published `fibLevels` object (also read in-process by the status-change phone alerts, so both see the same data).
-export function waveReadFibLevelsV1(cw) { return fibSection(cw); }
-function fibSection(cw) {
+// standDown (P16, optional): the dead-card maps come from it (engine22WaveStrategy.standDown).
+export function waveReadFibLevelsV1(cw, { standDown = null } = {}) { return fibSection(cw, standDown); }
+function fibSection(cw, standDown = null) {
   try {
     const nov29 = cw?.ownerNov29LowerDegree, roadmap = cw?.ownerWaveRoadmap;
+    const sd = d => (standDown?.active === true ? standDown.cards?.[d] ?? null : null);
     return {
-      micro: ladder("micro", nov29?.micro), submicro: ladder("submicro", nov29?.submicro),
+      micro: ladder("micro", nov29?.micro, sd("micro")), submicro: ladder("submicro", nov29?.submicro, sd("submicro")),
       // Owner degree recount 12/03 (from 22:44Z): Minute (iii) and Minor 1 (no Fib levels published by the owner).
-      ...(nov29?.minute ? { minute: ladder("minute", nov29.minute) } : {}),
-      ...(nov29?.minor ? { minor: ladder("minor", nov29.minor) } : {}),
+      ...(nov29?.minute ? { minute: ladder("minute", nov29.minute, sd("minute")) } : {}),
+      ...(nov29?.minor ? { minor: ladder("minor", nov29.minor, sd("minor")) } : {}),
       // Owner 12/08 15:03 AZ (from 22:03Z): Subminute (2) retrace of (1) + hard limit (the live count; the Submicro card is neutral).
-      ...(nov29?.subminute ? { subminute: ladder("subminute", nov29.subminute) } : {}),
+      ...(nov29?.subminute ? { subminute: ladder("subminute", nov29.subminute, sd("subminute")) } : {}),
       intermediate: ladder("intermediate", roadmap?.intermediate),
       ...(cw?.touchLayerError ? { touchLayerError: String(cw.touchLayerError).slice(0, 300) } : {}),
       note: "TOUCHED = green (A8). Evidence: CLOSED_BAR (completed 10m bar) or LIVE_PRICE (snapshot quote, ES_CURRENT_PRICE). W2 support ladders: 10m LOW <= level. Intermediate resistance and Micro/Submicro W3 UP extension map `levels`: 10m HIGH >= level from the W2 low. Micro/Submicro W3 cards also carry `retracementLevels` (locked W2 retracement map, support from the W1 high): levels at or above the owner W2 low are TOUCHED by OWNER_W2_LOW_ANCHOR (touchPhase W2); a hit from a bar after the W2-low bar is touchPhase W3_PULLBACK (not a W2 touch); a level below the W2 low reached after the W2 low is BELOW_W2_LOW (closed bar, count break, stored, never green) or LIVE_BELOW_W2_LOW (live quote only, transient). Near levels 0.382/0.5/0.618 are the intraday levels.",
@@ -816,7 +830,8 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
     if (!cw) return { status: "UNAVAILABLE", reason: "CURRENT_WAVELENGTH_NOT_IN_SNAPSHOT", asOf: iso(asOfMs) };
     const owner = ownerAnchorsSection(ownerAnchors);
     const scanner = scannerSection(cw.scannerShadow);
-    const fib = fibSection(cw);
+    const standDown = snapshot?.strategies?.[strategyId]?.engine22WaveStrategy?.standDown ?? null;
+    const fib = fibSection(cw, standDown);
     const bars = barsSection(snapshot, asOfMs);
     const engine18 = engine18Section(engine18Feed);
     const engine26Zone = engine26ZoneSection(snapshot, strategyId, fib);
@@ -832,6 +847,7 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
       ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, engine26Zone, bars: barsOut, amdCycle: amd.section,
       priceAction, engine18Levels,
       countGate: snapshot?.strategies?.[strategyId]?.engine22WaveStrategy?.countGate ?? null,
+      standDown,
       _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions, amd }),
     };
   } catch (err) {
@@ -942,6 +958,9 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         engine18Levels: state.engine18Levels ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
         // Rule C1 count gate (owner 12/07): as published in the snapshot; UNKNOWN when missing or older than 20 min.
         countGate: countGateViewV1(state.countGate, nowMs),
+        // P16 stand-down block (owner 12/10): as published in the snapshot (active, since, reason, emergency, high / low since, nearest lines,
+        // next reminder). Missing = not published by this snapshot; readers go by countGate.
+        standDown: state.standDown ?? { active: false, reason: "STAND_DOWN_NOT_IN_SNAPSHOT" },
         events: sel.events, eventTypes: EVENT_TYPES,
         cursor: {
           mode: decoded ? "CURSOR" : "SINCE",

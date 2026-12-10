@@ -127,6 +127,8 @@ export function gatePhonedV1(countGate) {
   return out;
 }
 const isGatePhoned = (e, phoned) => {
+  // P16 stand-down lines are watched only after the gate fired: a break of one (e.g. a reclaim of the fired line) is new news.
+  if (e.node?.levelType === "STANDDOWN_WATCH") return false;
   const g = phoned.get(e.degree);
   if (!g) return false;
   if (e.cls === "WAVE_END" && e.status === "KILLED" && g.killed) return true;
@@ -180,6 +182,12 @@ const lineOf = (card, ...paths) => {
 export function changeText(c) {
   const n = c.node, st = c.status;
   const listName = (c.path.match(/(?:^|\.)([A-Za-z]+)\.\[[^\]]*\]$/) ?? [])[1] ?? "";
+  // P16 stand-down map (dead card): wick = flag, 10m close = break. Not a wave end.
+  if (n?.levelType === "STANDDOWN_WATCH" && num(n.price) !== null) {
+    const dir = n.side === "ABOVE" ? "above" : "below";
+    if (st === "BROKEN") return `stand-down line ${n.label ?? ""} ${p2(n.price)}: 10m close ${num(n.touchClose) !== null ? `${p2(n.touchClose)} ` : ""}${dir} (break, not a wave end)`.replace(/  +/g, " ");
+    if (st === "BREACHED_BY_WICK") return `stand-down line ${n.label ?? ""} ${p2(n.price)} touched by wick (${n.side === "ABOVE" ? "high" : "low"} ${p2(num(n.touchExtreme))}), close held (flag)`.replace(/  +/g, " ");
+  }
   if (c.cls === "WAVE_END") {
     if (typeof n.label === "string" && n.label.trim()) return firstClause(n.label);
     const lv = n.level ? ` at ${n.level}${num(n.levelPrice) !== null ? ` (${p2(n.levelPrice)})` : ""}` : "";
