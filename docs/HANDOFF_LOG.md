@@ -956,4 +956,4 @@ Newest at the bottom. One short entry per work session.
 - Build-failure UNKNOWN runs keep the stored KILLED episode read-only (reminder: kill start / reason + "engine data unavailable since <t>"; continues exactly after recovery); reminder text never prints "?"; Good Friday 2026 = 08:15 CT abbreviated equity session (verify flags resolved); archive seed only from the live contract.
 - Tests: new `engine22StandDownFollowups2_20261210.test.js` (4, incl. the flap scenario); engine22 suite 937/937 (main 915/915); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
 - recountCandidates still on hold for the owner's go.
-
+- Sentinel #747 changes: gate OK closes the stored episode (KILLED -> OK -> failure never revives the old kill); frozen high / low labelled during outages. engine22 938/938.

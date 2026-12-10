@@ -62,8 +62,9 @@ test("1-2. flap: KILLED -> 3 build-failure runs -> recovery: the KILLED record i
   assert.deepEqual(held.cards, before.cards);
   assert.equal(held.reminder.ready, true);
   const txt = standDownReminderText(held);
-  assert.match(txt, /^ES Engine 22: STAND DOWN since 12\/09 13:30 AZ \(Minute 10m close 7180\.50 below must hold 7190\.00\) — engine data unavailable since 12\/09 14:15 AZ — price 7095\.00 — since then high 7181\.50 \/ low 7099\.00 — nearest lines: above 7156\.50, below 7080\.00 — owner recount needed$/);
+  assert.match(txt, /^ES Engine 22: STAND DOWN since 12\/09 13:30 AZ \(Minute 10m close 7180\.50 below must hold 7190\.00\) — engine data unavailable since 12\/09 14:15 AZ — price 7095\.00 — since then high 7181\.50 \/ low 7099\.00 through 12\/09 14:15 AZ \(frozen: data unavailable\) — nearest lines: above 7156\.50, below 7080\.00 — owner recount needed$/);
   assert.ok(!txt.includes("?"));
+  assert.equal(held.highLowFrozen, true);
   assert.equal(reminders(sent).length, 1, "same KILLED episode: the interval is not restarted by the failure");
   // Recovery: KILLED again with the same start; one more bar since.
   closes.push(7110);
@@ -109,4 +110,38 @@ test("4. archive seed only from the live contract; other or unknown contract = P
   assert.equal(run(mixed, "ESH7").highLowCoverage, "PARTIAL_WINDOW");
   assert.equal(run(arch(null), "ESH7").highLowCoverage, "PARTIAL_WINDOW");
   assert.equal(run(arch("ESH7"), null).highLowCoverage, "PARTIAL_WINDOW");
+});
+
+test("1c. KILLED -> OK (owner recount) -> build failure: no held KILLED, no false reminder", async () => {
+  reset();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e22-sd-ended-"));
+  const storePath = path.join(dir, "t-standdown.json"), statePath = path.join(dir, "t-alerts.json");
+  const {sent, send} = sender();
+  const t1 = T0 + 4 * BAR + 2 * MIN;
+  const sd1 = applyStandDownV1({countGate: killed(), cards: {minute: card()}, bars10m: series([7180.5, 7170, 7150, 7120, 7100]), currentPrice: 7101,
+    evaluationTimeMs: t1, nowMs: t1, storePath, alertsStatePath: statePath, env: ENV});
+  await dispatchTransitionAlertsV1({standDown: sd1, env: ENV, send, statePath, evaluationTimeMs: t1, nowMs: t1, log: () => {}});
+  assert.equal(reminders(sent).length, 1);
+  // Owner recount: gate OK, card watching again.
+  const t2 = t1 + 6 * MIN, c = card(); c.mustHold = {...c.mustHold, status: "WATCHING"};
+  const sd2 = applyStandDownV1({countGate: {schema: "engine22.countGate.v1", status: "OK", reasons: [], degreesChecked: [{degree: "minute", state: "OK"}]},
+    cards: {minute: c}, bars10m: [], evaluationTimeMs: t2, nowMs: t2, storePath, alertsStatePath: statePath, env: ENV});
+  assert.equal(sd2.active, false);
+  const st = JSON.parse(fs.readFileSync(storePath, "utf8"));
+  assert.deepEqual([st.episode.key, st.episode.ended, st.episode.endedKey], [null, true, `KILLED:${iso(T0)}`]);
+  // Later build failures (past the gate debounce): a fresh UNKNOWN episode, never the replaced kill.
+  const dispatch = args => dispatchTransitionAlertsV1({...args, env: ENV, send, log: () => {}});
+  let u;
+  for (const k of [1, 3]) {
+    const t = t2 + k * 3 * MIN;
+    u = unavailableCountGateAndStandDownV1({reason: "ENGINE22_WAVE_BUILD_FAILED", evaluationTimeMs: t, nowMs: t, storePath: path.join(dir, "t-count-gate.json"), dispatch, currentPrice: 7095, env: ENV}).standDown;
+    await new Promise(r => setTimeout(r, 30));
+  }
+  assert.equal(u.heldKilledReadOnly, undefined);
+  assert.equal(u.status, "UNKNOWN");
+  assert.match(u.episodeKey, /^UNKNOWN:/);
+  assert.equal(u.highSince, null);
+  const false1 = reminders(sent).filter(m => /12\/09 13:30 AZ/.test(m.message));
+  assert.equal(false1.length, 1, "only the reminder sent while the kill was live");
+  assert.ok(reminders(sent).slice(1).every(m => /count data unknown: ENGINE22_WAVE_BUILD_FAILED/.test(m.message)));
 });

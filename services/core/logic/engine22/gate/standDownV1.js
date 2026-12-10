@@ -168,12 +168,16 @@ export function evaluateStandDownV1({countGate = null, cards = null, bars10m = [
     if (!Number.isFinite(now)) return {standDown: inactive(now, "NO_EVALUATION_TIME"), store: null};
     const dead = deadDegreesV1({countGate, cards});
     const gateDown = !countGate || countGate.status !== "OK";
-    if (!gateDown && !dead.length) return {standDown: inactive(now, "COUNT_GATE_OK"), store: null};
+    // Gate OK (owner recount): the stored episode is closed (written as ended), so a later failure run can never revive a replaced kill
+    // (Sentinel #747 blocker). Only an open KILLED episode is held read-only below.
+    if (!gateDown && !dead.length) return {standDown: inactive(now, "COUNT_GATE_OK"),
+      store: stored?.episode?.ended === true ? stored : {episode: {key: null, ended: true, endedAtUtc: iso(now), endedKey: stored?.episode?.key ?? null}}};
     const status = countGate?.status ?? "UNKNOWN";
     // Sentinel #745 (1-2): an UNKNOWN run (Engine 22 build failure, gate error) while a KILLED episode is stored never overwrites it:
     // the KILLED record (start, reason, high / low since, line states) is shown read-only, plus "engine data unavailable since <t>".
     // After recovery the gate is KILLED again with the same start (stored kills), so the record continues exactly.
-    if (gateDown && status === "UNKNOWN" && /^KILLED:/.test(String(stored?.episode?.key ?? "")) && Number.isFinite(Date.parse(stored?.episode?.sinceUtc ?? "")))
+    if (gateDown && status === "UNKNOWN" && stored?.episode?.ended !== true && /^KILLED:/.test(String(stored?.episode?.key ?? ""))
+      && Number.isFinite(Date.parse(stored?.episode?.sinceUtc ?? "")))
       return {standDown: heldKilledV1({stored, countGate, currentPrice, now, alertState, env, session}), store: null};
     // Episode: the gate's own status + since (KILLED: earliest kill close, stable), else the first run that saw the card dead.
     const gateSince = Date.parse(countGate?.statusSinceUtc ?? "");
@@ -317,6 +321,8 @@ function heldKilledV1({stored, countGate, currentPrice, now, alertState, env, se
     price: px, priceSource: px !== null ? "ES_CURRENT_PRICE" : null,
     refPrice: fin(stored.refPrice), highSince: isObj(stored.high) ? stored.high : null, lowSince: isObj(stored.low) ? stored.low : null, highLowSource: "ES_10M_COMPLETED_OHLC",
     highLowCoverage: k.coverage ?? (Number.isFinite(fromMs) && fromMs <= sinceMs ? "FULL" : "PARTIAL_WINDOW"),
+    // No bars are read while data is unavailable: high / low are frozen at the last KILLED run (Sentinel #747).
+    highLowFrozen: true, highLowThroughUtc: Number.isFinite(unavailMs) ? iso(unavailMs) : null, highLowThroughAz: Number.isFinite(unavailMs) ? azStamp(unavailMs) : null,
     highLowFromUtc: Number.isFinite(fromMs) ? iso(fromMs) : null, highLowFromAz: Number.isFinite(fromMs) ? azStamp(fromMs) : null,
     nearestLines: {above: nearest("above"), below: nearest("below")}, cards,
     reminder: {enabled: settings.enabled, ready: true, paused, pauseUntilUtc: settings.pauseUntilMs !== null ? iso(settings.pauseUntilMs) : null,
@@ -403,7 +409,8 @@ export function standDownReminderText(sd) {
   const hi = fin(sd?.highSince?.price), lo = fin(sd?.lowSince?.price);
   if (hi !== null || lo !== null) {
     const since = sd?.highLowCoverage === "PARTIAL_WINDOW" && sd?.highLowFromAz ? `since ${sd.highLowFromAz}` : "since then";
-    parts.push(`${since} ${[hi !== null ? `high ${p2(hi)}` : null, lo !== null ? `low ${p2(lo)}` : null].filter(Boolean).join(" / ")}`);
+    const hl = [hi !== null ? `high ${p2(hi)}` : null, lo !== null ? `low ${p2(lo)}` : null].filter(Boolean).join(" / ");
+    parts.push(sd?.highLowFrozen ? `${since} ${hl} through ${sd.highLowThroughAz ?? "the last good data"} (frozen: data unavailable)` : `${since} ${hl}`);
   }
   const nl = [n.above ? `above ${p2(n.above.price)}` : null, n.below ? `below ${p2(n.below.price)}` : null].filter(Boolean);
   if (nl.length) parts.push(`nearest lines: ${nl.join(", ")}`);
