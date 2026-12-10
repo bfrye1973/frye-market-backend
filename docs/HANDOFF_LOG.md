@@ -885,3 +885,9 @@ Newest at the bottom. One short entry per work session.
 - Daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 10.1 pts over 4 visits today (running 11.6 over 12). 7186–7226 held in its upper half overnight again (+12.1), then the FOMC spike poked 22.75 under it and reclaimed (−9.9). 7268–7308 fought in its lower half from below (−11.5 / −6.8). Paper LONG 7227 → 7288 target (+$752.5) helped by the zones; paper SHORT 7271.5 still open at the run.
 - Auto lesson A2 added (7268–7308 lower-half fights from below, 5 visits) — pending owner review. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch.
 
+
+## 2026-12-10 — Engine 3 Lead: rule 16b held midline (2 completed 10m closes) + Dec 9 evening SHORT
+- Dec 9 18:46 AZ SHORT A GO at 7,195 (fill 7,192, stop 7,244.25, 3 MES) came inside the 18:40 crash candle (path A, held 2 one-minute cycles): no completed 10m close below the 7,206 midline yet; the next 10m bar came back up. Fill 7,192 was inside rule 16's no-short band (7,186-7,192); the stable GO checks rule 16 only at its start.
+- Owner (07:26-07:39 AZ): wait for one more 10m close beyond the midline (= §10.1 held break). Built rule 16b behind ENGINE3_V7_HELD_MIDLINE_ENTRY_ENABLED (default OFF). Check on the v7 trades (completed 10m closes before entry): blocks Dec 4 LONG (-$570, all closes below) and Dec 9 evening SHORT; keeps Dec 7 SHORT, Dec 9 LONG, Dec 9 afternoon SHORT.
+- FLAG for Engine 8/9: the Dec 9 evening SHORT's stop 7,244.25 was crossed by the 06:30 AZ Dec 10 10m bar (high 7,259, CPI) but the PAPER trade still showed OPEN at the initial stop at 07:09 AZ.
+- Still open: re-check rule 16 at the moment of entry during a GO (owner not asked yet).

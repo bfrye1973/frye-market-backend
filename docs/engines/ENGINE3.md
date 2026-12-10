@@ -98,6 +98,7 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | `ENGINE3_V7_FIB_RECLAIM_10M_ENABLED` | R4 rule 5 fib-band reclaim needs a completed **10m** bar (dip into the band, close back beyond the zone edge); fails on a 10m close back inside. A 5m reclaim = siren only | off (owner OK to switch) | #709 |
 | `ENGINE3_V7_GO_END_ON_FAILED_SETUP_ENABLED` | P14 (g): a reclaim GO ends on a completed 10m close back through its line | off (owner OK to switch) | #709 |
 | `ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED` | Engine 18 level supports only the side its defender protects (Dec 8 bug: sellers at 7,226 counted for a LONG) | off (owner OK to switch) | #709 (was #711) |
+| `ENGINE3_V7_HELD_MIDLINE_ENTRY_ENABLED` | Rule 16b (owner Dec 10, §10.1): no entry unless the last 2 completed 10m closes are on the call's side of the midline (±0.5 pt counts); every path, fast flip included | off (owner OK to switch) | this PR |
 | (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 20% of zone width, min 2 pts (owner Dec 8) | **20%** (deployed Dec 8 10:16; was 15%) | #691 |
 
 ## 7. Team and how Engine 3 learns

@@ -608,7 +608,10 @@ export function runEngine3V7Cycle({ args = {}, load = loadEngine3V7State, save =
     // Fib-band reclaim on completed 10m bars (owner Dec 8 20:10 AZ): ENGINE3_V7_FIB_RECLAIM_10M_ENABLED=yes.
     const envOn = (k) => ON_VALUES.has(String(process.env[k] ?? "").trim().toLowerCase());
     const e18Match = envOn("ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED"), fib10 = envOn("ENGINE3_V7_FIB_RECLAIM_10M_ENABLED");
-    const cfgEnv = args?.config === undefined && (e18Match || fib10) ? { config: { ...ENGINE3_V7_CONFIG,
+    // Held midline entry (owner Dec 10 07:39 AZ): ENGINE3_V7_HELD_MIDLINE_ENTRY_ENABLED=yes.
+    const heldMid = envOn("ENGINE3_V7_HELD_MIDLINE_ENTRY_ENABLED");
+    const cfgEnv = args?.config === undefined && (e18Match || fib10 || heldMid) ? { config: { ...ENGINE3_V7_CONFIG,
+      ...(heldMid ? { entry: Object.freeze({ ...ENGINE3_V7_CONFIG.entry, heldMidlineEntry: true }) } : {}),
       ...(e18Match ? { r5: Object.freeze({ ...ENGINE3_V7_CONFIG.r5, engine18DefenderMustMatch: true }) } : {}),
       ...(fib10 ? { r4: Object.freeze({ ...ENGINE3_V7_CONFIG.r4, fibReclaimTimeframe: "10m" }) } : {}) } } : {};
     const run = buildEngine3V7({ ...(args || {}), ...cfgEnv, ...roomEnv, ...accEnv, ...goEnv, ...negEnv, preOpenBriefEnabled, waveEndStateEnabled: weEnabled, priorState: loaded?.found ? loaded.state : null, carry: loaded?.carry ?? null });

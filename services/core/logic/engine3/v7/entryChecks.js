@@ -182,6 +182,14 @@ export function checkEntry({
     if (!S && visit.approachSide !== "ABOVE" && p >= g.high - far) block("NO_LONG_INTO_TOP_FROM_BELOW", 16, "no LONG into the top of the zone from below (or unknown approach)");
     if (S && visit.approachSide !== "BELOW" && p <= g.low + far) block("NO_SHORT_INTO_BOTTOM_FROM_ABOVE", 16, "no SHORT into the bottom of the zone from above (or unknown approach)");
   }
+  // Rule 16b held midline (owner Dec 10; §10.1): the last N completed 10m closes must all be on the call's side of the
+  // midline. Dec 9 18:46 SHORT came inside one crash candle; Dec 4 LONG came with every 10m close below the midline.
+  if (e.heldMidlineEntry === true) {
+    const n = e.heldMidlineCloses ?? 2, tol = e.heldMidlineTolPts ?? 0.5;
+    const lastN = bars10m.filter((b) => b.closeTimeMs <= now).slice(-n);
+    const held = lastN.length === n && lastN.every((b) => (S ? b.close <= mid + tol : b.close >= mid - tol));
+    if (!held) block("MIDLINE_NOT_HELD_TWO_10M_CLOSES", 16, `needs the last ${n} completed 10m closes ${S ? "below" : "above"} the midline ${mid} (now: ${lastN.map((b) => b.close).join(", ") || "none"})`);
+  }
   // Rules 17 / 22 use the locked Strategy 1 stop (0.25% beyond the zone edge).
   const stop = strategy1Stop(D, g, config);
   const risk = p !== null && stop !== null ? Math.abs(p - stop) : null;
