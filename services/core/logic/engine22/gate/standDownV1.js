@@ -180,7 +180,7 @@ export function evaluateStandDownV1({countGate = null, cards = null, bars10m = [
     // Reference price at the start: the bar closing at the start, else the gate's kill close, else the stored ref, else the first bar.
     const startBar = bars.find(b => b.t + BAR === sinceMs);
     const killClose = (Array.isArray(countGate?.degreesChecked) ? countGate.degreesChecked : []).find(d => d?.state === "KILLED" && fin(d.killClose) !== null)?.killClose ?? null;
-    const ref = fin(st?.refPrice) ?? fin(startBar?.c) ?? fin(killClose) ?? fin(after[0]?.c) ?? fin(currentPrice);
+    const ref = fin(st?.refPrice) ?? fin(startBar?.c) ?? fin(killClose) ?? fin(after[0]?.c) ?? (fin(currentPrice) > 0 ? currentPrice : null);
     // High / low since (closed 10m bars, merged with the store so a short bar window never loses them).
     let high = isObj(st?.high) && fin(st.high.price) !== null ? st.high : null, low = isObj(st?.low) && fin(st.low.price) !== null ? st.low : null;
     // The bar that closed at the start (the break bar) counts for high / low since.
@@ -216,7 +216,15 @@ export function evaluateStandDownV1({countGate = null, cards = null, bars10m = [
       if (list.length) lines[degree] = list;
     }
     const all = Object.values(lines).flat();
-    const px = fin(currentPrice) ?? fin(bars[bars.length - 1]?.c);
+    // Price (live bug 12/10 12:20 AZ: the snapshot had no 10m bars and a 0 price, so every line read "above"): a live quote only when it
+    // is a real price (> 0), else the last closed 10m bar (this snapshot, else the store, with its close time); never a guess. Without a
+    // price, nearest lines are left out (never above / below without a price).
+    const pos = x => (fin(x) !== null && x > 0 ? x : null);
+    const lastBarNow = bars.length && pos(bars[bars.length - 1].c) !== null ? {price: bars[bars.length - 1].c, barCloseUtc: iso(bars[bars.length - 1].t + BAR)} : null;
+    const lastBarStored = isObj(stored?.lastBar) && pos(stored.lastBar.price) !== null && Date.parse(stored.lastBar.barCloseUtc ?? "") <= now ? stored.lastBar : null;
+    const lastBar = lastBarNow ?? lastBarStored;
+    const live = pos(currentPrice);
+    const px = live ?? lastBar?.price ?? null;
     const nearest = side => {
       if (px === null) return null;
       const c = all.filter(l => (side === "above" ? l.price > px : l.price < px)).sort((a, b) => Math.abs(a.price - px) - Math.abs(b.price - px))[0];
@@ -235,7 +243,8 @@ export function evaluateStandDownV1({countGate = null, cards = null, bars10m = [
       emergency: emergencyBlock(countGate),
       // Owner 12/10 11:16 AZ asked for ranked alternate counts; not built in this PR (see ENGINE22.md "Stand down"): never invented here.
       recountCandidates: {status: "NOT_BUILT", label: "no valid alternate published", candidates: []},
-      price: px, priceSource: fin(currentPrice) !== null ? "ES_CURRENT_PRICE" : px !== null ? "ES_10M_COMPLETED_OHLC" : null,
+      price: px, priceSource: live !== null ? "ES_CURRENT_PRICE" : lastBarNow ? "ES_10M_COMPLETED_OHLC" : lastBarStored ? "ES_10M_COMPLETED_OHLC_STORED" : null,
+      priceAtUtc: live !== null ? iso(now) : lastBar?.barCloseUtc ?? null,
       refPrice: ref, highSince: high, lowSince: low, highLowSource: "ES_10M_COMPLETED_OHLC",
       nearestLines: {above: nearest("above"), below: nearest("below")},
       cards: lines,
@@ -246,7 +255,7 @@ export function evaluateStandDownV1({countGate = null, cards = null, bars10m = [
       stopsWhen: "the count gate returns to OK (owner recount for every dead degree)",
       publishedAtUtc: iso(now), removesPermissionOnly: true, noExecution: true, noPermissionCreated: true,
     };
-    return {standDown, store: {episode: {key, sinceUtc: iso(sinceMs)}, refPrice: ref, high, low, lines: nextLines}};
+    return {standDown, store: {episode: {key, sinceUtc: iso(sinceMs)}, refPrice: ref, high, low, lines: nextLines, ...(lastBar ? {lastBar} : {})}};
   } catch (err) {
     return {standDown: {...inactive(now, `STAND_DOWN_ERROR: ${String(err?.message || err).slice(0, 120)}`)}, store: null};
   }
@@ -298,11 +307,20 @@ export function applyStandDownV1({countGate = null, cards = null, bars10m = [], 
 }
 
 // ---------- phone events (reminders + new extremes) ----------
+// Unknown values are left out (never "?" / "none"); a price that is not the live quote names its 10m close time.
 export function standDownReminderText(sd) {
   const n = sd?.nearestLines ?? {};
-  const ln = x => (x ? `${p2(x.price)}` : "none");
-  return `ES Engine 22: STAND DOWN since ${sd?.sinceAz ?? "?"} (${sd?.reason || "count gate not OK"}) — price ${p2(sd?.price)} — since then high ${p2(sd?.highSince?.price)} / low ${p2(sd?.lowSince?.price)} — nearest lines: above ${ln(n.above)}, below ${ln(n.below)} — owner recount needed`
-    .replace(/\b(buy|sell)\b/gi, "-");
+  const parts = [`ES Engine 22: STAND DOWN since ${sd?.sinceAz ?? "unknown time"} (${sd?.reason || "count gate not OK"})`];
+  if (fin(sd?.price) !== null && sd.price > 0) {
+    const at = sd.priceSource && sd.priceSource !== "ES_CURRENT_PRICE" && Number.isFinite(Date.parse(sd.priceAtUtc ?? "")) ? ` (last 10m close ${azStamp(Date.parse(sd.priceAtUtc))})` : "";
+    parts.push(`price ${p2(sd.price)}${at}`);
+  }
+  const hi = fin(sd?.highSince?.price), lo = fin(sd?.lowSince?.price);
+  if (hi !== null || lo !== null) parts.push(`since then ${[hi !== null ? `high ${p2(hi)}` : null, lo !== null ? `low ${p2(lo)}` : null].filter(Boolean).join(" / ")}`);
+  const nl = [n.above ? `above ${p2(n.above.price)}` : null, n.below ? `below ${p2(n.below.price)}` : null].filter(Boolean);
+  if (nl.length) parts.push(`nearest lines: ${nl.join(", ")}`);
+  parts.push("owner recount needed");
+  return parts.join(" — ").replace(/\b(buy|sell)\b/gi, "-");
 }
 const extremeText = (sd, dir, x) => {
   const n = sd?.nearestLines ?? {};
