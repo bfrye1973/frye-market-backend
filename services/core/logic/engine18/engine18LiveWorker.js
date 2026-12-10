@@ -330,7 +330,7 @@ export function createLiveCore(params={}){
  }
  return {onMinute,watched,addWatchedLevel:x=>{const id=watched.add(x);if(last)last={...last,watchedLevels:watched.snapshot()};return id},
   removeWatchedLevel:id=>{const r=watched.remove(id);if(last)last={...last,watchedLevels:watched.snapshot()};return r},
-  zoneWatcher,zoneFeed,snapshot:()=>last,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification),
+  zoneWatcher,zoneFeed,snapshot:()=>last,lastMinute:()=>minutes.at(-1)??null,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification),
   // used to rebuild the core when the owner zones file changes (replays this session's minutes)
   sessionMinutes:()=>session.slice(),priorDayInfo:()=>priorDay?{...priorDay}:null};
 }
@@ -384,7 +384,8 @@ export function createLiveWorker(params={}){
    // Engine 3 / Engine 4 alignment (Dec 3): one meaning of BROKEN, size class + votes in the feed, inZone context.
    if(zoneFeed){try{enrichZoneFeed({zoneFeed,zones,lines:linesOut||[],majorLevels,profile,contract:params.contract??null,price:s.price})}catch(e){zoneFeed.enrichError=String(e?.message||e).slice(0,160)}}
    if(zoneFeed){try{zoneFeed.zoneProfiles=zoneProfiles({zones,sp,price:s.price,contract:params.contract??null})}catch(e){zoneFeed.zoneProfilesError=String(e?.message||e).slice(0,160)}}
-   return {...s,lines:linesOut,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
+   const lb=core.lastMinute?.();
+   return {...s,lastBar:lb?{t:lb.t+60,o:lb.o,h:lb.h,l:lb.l,c:lb.c}:null,lines:linesOut,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
     ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},
   // Owner zones file changed (owner's current file on main): rebuild the core with the new zones and replay
   // this session's minutes. Owner-zone evidence for the replayed minutes therefore uses the new file;

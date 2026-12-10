@@ -15,6 +15,7 @@ import {createZoneFinderLive,makeOhlcFetcher} from './engine2ZoneFinderLive.js';
 import {createLiveSession,isGlobexOpen} from './engine18RithmicLiveSession.js';
 import {runHistoryDepthTest} from './engine18HistoryDepthTest.js';
 import {createBookAccuracy} from './engine18BookAccuracy.js';
+import {createTakeover,levelsAt} from './engine18Takeover.js';
 import {createLiveBook,createBookMinuteStep,enrichSnapshotForOwner,publicOrderBookStub,ownerAuthorized,orderBookEnabled} from './engine18LiveBook.js';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -34,8 +35,16 @@ if(LIVE){
  const accuracy=orderBookEnabled()?createBookAccuracy():null;
  const liveBook=orderBookEnabled()?createLiveBook({symbol:process.env.RITHMIC_PAPER_SYMBOL||'ESZ6',accuracy}):null;
  const minuteStep=liveBook?createBookMinuteStep({liveBook}):null;
- const runner=createLiveRunner(minuteStep?{workerParams:{onLiveTrade:tr=>minuteStep.tape.add(tr)},
-  onMinute:s=>minuteStep.step(s,{sessionKey:s?.session?.start??null})}:{});
+ // Takeover stages (owner GO Dec 10): WATCH-ONLY, published for engines/chart; never exits or enters anything.
+ // OFF unless ENGINE18_TAKEOVER_ENABLED=YES. Stepped once per completed minute (never from HTTP).
+ const takeover=process.env.ENGINE18_TAKEOVER_ENABLED==='YES'?createTakeover():null;
+ const stepTakeover=s=>{if(!takeover||!s?.lastBar)return;try{
+  const zones=(s.zoneFeed?.zones||[]).map(z=>({lo:z.zone?.low,hi:z.zone?.high,mid:z.zone?.midline}));
+  for(const e of takeover.step({t:s.lastBar.t,bar:s.lastBar,levels:levelsAt({price:s.lastBar.c,lines:s.lines||[],zones,watched:s.watchedLevels||[]}),readType:s.currentRead?.type??null}))
+   console.log('ENGINE18_TAKEOVER '+JSON.stringify({change:e.change,side:e.side,stage:e.stage,level:e.level?.price,kind:e.level?.kind,s2:e.stage2?.level?.price??null,read:e.stage2?.read??null,at:e.atMs}))
+ }catch(e){console.log('ENGINE18_TAKEOVER_ERROR '+String(e?.message||e).slice(0,120))}};
+ const runner=createLiveRunner({...(minuteStep?{workerParams:{onLiveTrade:tr=>minuteStep.tape.add(tr)}}:{}),
+  ...(minuteStep||takeover?{onMinute:s=>{if(minuteStep)minuteStep.step(s,{sessionKey:s?.session?.start??null});stepTakeover(s)}}:{})});
  if(accuracy)accuracy.setBboSource(()=>{const b=runner.health()?.builder;return b?{bid:b.bid,ask:b.ask}:null});
  if(accuracy)setInterval(()=>{try{const r=accuracy.report();const d=r.days.at(-1);if(d)console.log('ENGINE18_BOOK_ACCURACY '+JSON.stringify({day:d.day,refreshes:d.refreshesCompared,
   keys:{abs:d.keys.absErrorPct,bias:d.keys.signedBiasPct,p90:d.keys.p90AbsErrorQty,cov:d.keys.coveragePct,missed:d.keys.missedLevels,amb:d.keys.ambiguousSharePct},
@@ -56,6 +65,7 @@ if(LIVE){
  const fullSnapshot=(req=null)=>{let s=runner.snapshot();if(!s)return s;
   // Resting quantities and wall readings only for the owner key (18D: CORS is not authentication).
   if(liveBook){try{s=ownerAuthorized(req)?enrichSnapshotForOwner(s,{liveBook,minuteStep}):publicOrderBookStub(s,liveBook)}catch(e){s.orderBook={enabled:true,error:String(e?.message||e).slice(0,120)}}}
+  if(takeover){const tk=takeover.snapshot();s={...s,takeover:tk,...(s.zoneFeed?{zoneFeed:{...s.zoneFeed,takeover:tk}}:{})}}
   return {...s,ownerZonesSource:zoneSource.health(),...(zoneFinder?{zoneFinder:zoneFinder.snapshot()}:{})}};
  live={runner,session,health,zoneSource,zoneFinder,accuracy,handler:createLiveHttpHandler({getSnapshot:req=>fullSnapshot(req),getHealth:health,
   getWatched:()=>runner.watchedLevels(),addWatched:x=>runner.addWatchedLevel(x),
