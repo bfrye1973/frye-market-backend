@@ -19,6 +19,18 @@ const permittedHost=(raw)=>{
      parsed.pathname!=="/")throw Error("INVALID_BACKEND_ORIGIN");
   return parsed.origin;
 };
+// Futures OHLC route exposes OPEN seconds only. Add a verified close time
+// exclusively when a matching exchange-calendar slot was supplied.
+const qualifyFuturesEnds=(packet,schedule,nowMs)=>{
+ if(schedule?.verified!==true||!Array.isArray(schedule.slots))return packet;
+ return {...packet,bars:packet.bars.map(bar=>{
+   const matches=schedule.slots.filter(slot=>slot.verified===true&&
+     slot.sourceSymbol===packet.sourceSymbol&&slot.start===bar.time&&
+     typeof slot.end==="number"&&slot.end>bar.time&&slot.end<=nowMs&&
+     slot.end-bar.time<=14400000);
+   return matches.length===1?{...bar,endTime:matches[0].end}:bar;
+ })};
+};
 const marketStatus=(sessions,id)=>{
   const state=sessions?.[id];
   if(!["OPEN","CLOSED","HALTED"].includes(state))throw Error("EXCHANGE_SESSION_UNVERIFIED");
@@ -59,9 +71,9 @@ export async function fetchExistingCrossMarketsReadOnly({
      const state=marketStatus(sessions,id);
      const path=`/api/v1/futures/ohlc?symbol=${code}&timeframe=4h&limit=${limit}&debug=1`;
      const payload=await readRoute({origin,path,fetchFn,timeoutMs,maxResponseBytes});
-     packets[id]=packetFromExistingFuturesOhlc({
+     packets[id]=qualifyFuturesEnds(packetFromExistingFuturesOhlc({
        instrument:id,payload,sessionStatus:state,trustExistingRoute:true
-     });
+     }),expectedByInstrument[id],nowMs);
    }catch(e){sourceErrors[id]=String(e?.message||e)}
  }
  for(const [id,code] of Object.entries(EQUITIES)){
