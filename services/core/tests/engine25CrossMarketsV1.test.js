@@ -15,7 +15,9 @@ test("duplicate timestamp is rejected instead of using ambiguous source revision
 });
 test("SMI is bounded for ordinary valid ranges and waits for full history",()=>{
  const s=calculateSMI(bars);
- assert.equal(s[0].main,null);assert.equal(s[50].signal,null);
+ assert.equal(s[0].main,null);assert.equal(s[48].signal,null);
+ assert.ok(Number.isFinite(s[49].main));
+ assert.ok(Number.isFinite(s[49].signal));
  assert.ok(s.at(-1).signal!==null);
  assert.ok(Math.abs(s.at(-1).main)<=100.00001);
 });
@@ -69,4 +71,29 @@ test("SMI handles a zero-range market without infinity or fake crossover",()=>{
  const s=calculateSMI(flat);
  assert.equal(s.at(-1).main,0);
  assert.equal(s.at(-1).signal,0);
+});
+
+test("TradingView SMI uses %D for double EMA and EMA Length for signal",()=>{
+ const b=Array.from({length:45},(_,i)=>{
+   const center=120+Math.sin(i*.67)*7+Math.cos(i*.27)*5;
+   return {time:base+i*H,high:center+3,low:center-3,close:center+Math.sin(i*.33)*2};
+ });
+ const k=6,d=2,e=7;
+ const out=calculateSMI(b,{kLength:k,dLength:d,emaLength:e});
+ // Independent streaming recurrence, with Pine's first-non-na seed.
+ let d1=null,d2=null,r1=null,r2=null,signal=null;
+ const alphaD=2/(d+1),alphaE=2/(e+1);
+ for(let i=k-1;i<b.length;i++){
+   const w=b.slice(i+1-k,i+1);
+   const hi=Math.max(...w.map(x=>x.high)),lo=Math.min(...w.map(x=>x.low));
+   const distance=b[i].close-(hi+lo)/2,width=hi-lo;
+   d1=d1===null?distance:alphaD*distance+(1-alphaD)*d1;
+   d2=d2===null?d1:alphaD*d1+(1-alphaD)*d2;
+   r1=r1===null?width:alphaD*width+(1-alphaD)*r1;
+   r2=r2===null?r1:alphaD*r1+(1-alphaD)*r2;
+   const main=r2===0?0:200*d2/r2;
+   signal=signal===null?main:alphaE*main+(1-alphaE)*signal;
+   assert.ok(Math.abs(out[i].main-main)<1e-10);
+   assert.ok(Math.abs(out[i].signal-signal)<1e-10);
+ }
 });
