@@ -7,9 +7,9 @@ import {packetFromExistingFuturesOhlc,packetFromExistingStockOhlc} from "./cross
 import {buildCalendarQualifiedCrossMarketsPreviewV1} from "./crossMarketsCalendarPreviewV1.js";
 
 const FUTURES=Object.freeze({ES:"ES",BTC:"BTC",WTI:"CL",BRENT:"BZ"});
-const EQUITIES=Object.freeze({QQQ:"QQQ",NVDA:"NVDA",TLT:"TLT"});
+const EQUITIES=Object.freeze({QQQ:"QQQ",NVDA:"NVDA",TLT:"TLT",VIX:"I:VIX"});
 const VIX="I:VIX";
-const ALL=Object.freeze([...Object.keys(FUTURES),...Object.keys(EQUITIES),"VIX"]);
+const ALL=Object.freeze([...Object.keys(FUTURES),...Object.keys(EQUITIES)]);
 const permittedHost=(raw)=>{
   if(typeof raw!=="string"||!raw)throw Error("BASE_URL_REQUIRED");
   const parsed=new URL(raw);
@@ -79,16 +79,13 @@ export async function fetchExistingCrossMarketsReadOnly({
  for(const [id,code] of Object.entries(EQUITIES)){
    try{
      const state=marketStatus(sessions,id);
-     const path=`/api/v1/ohlc?symbol=${code}&timeframe=4h&limit=${limit}`;
+     const path=`/api/v1/ohlc?symbol=${encodeURIComponent(code)}&timeframe=4h&limit=${limit}`;
      const bars=await readRoute({origin,path,fetchFn,timeoutMs,maxResponseBytes});
      packets[id]=packetFromExistingStockOhlc({instrument:id,bars,
        verifiedSessions:verifiedBarSessions[id],sessionStatus:state,
        trustExistingRoute:true,trustSessionCalendar:true});
    }catch(e){sourceErrors[id]=String(e?.message||e)}
  }
- // Direct I:VIX 4h provenance is not confirmed for the generic stock route.
- // Do not substitute UVXY or assume a valid VIX OHLC contract.
- sourceErrors.VIX="DIRECT_VIX_4H_ROUTE_NOT_VERIFIED";
  sourceErrors.US10Y="INTRADAY_YIELD_SOURCE_NOT_VERIFIED";
  sourceErrors.US30Y="INTRADAY_YIELD_SOURCE_NOT_VERIFIED";
  const preview=buildCalendarQualifiedCrossMarketsPreviewV1({
