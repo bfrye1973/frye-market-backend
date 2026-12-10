@@ -237,3 +237,29 @@ and independent review before any production configuration or deployment.
 Before live-readiness review, verify 4h session/calendars, real historical
 contract-roll mapping, source as-of availability, and TradingView parity. No
 merge, deploy, new market-data connections or trading-path changes.
+
+## Phase 9: certified 4h expected-slot completeness (Dec 10)
+- New `crossMarketsBarContinuityV1.js` verifies the *entire set of expected
+  4h candle slots*, rather than merely the freshness of the last candle.
+  Only independently verified exchange/source slots are accepted. A legitimate
+  overnight/holiday/shortened close requires a certified interval; missing
+  observed bars within a certified interval fail closed.
+- New `crossMarketsCalendarPreviewV1.js` gates **every** instrument packet
+  before it can reach the offline-only preview. It checks source identity
+  (e.g. BTCZ6 cannot be relabeled NVDA), timeframe, verified calendar,
+  exact expected bar open/end boundaries, unexpected bars and duplicates.
+  Incomplete packets are excluded; no implicit gap-filling, no additional
+  provider calls or production wiring.
+- This solves a distinct risk from contract rolls: an absent interior candle
+  previously could leave a numerically fresh SMI that used discontinuous
+  history. Market closures and unobserved bars must never be conflated.
+- Added 14 synthetic regression cases for expected slots, calendar identity,
+  shortened sessions, stale/missing bars and preview fail-closed behavior.
+- GitHub Node CI **run 48629395986 passed: 88 tests, 0 failures**.
+  Test source is synthetic, not a real data receipt or a guarantee of trading
+  performance. Unrelated Engine6E workflow remains outside this PR's scope.
+
+Next acceptance is an externally verified, time-stamped exchange calendar
+and independently captured licensed market bars to feed this audit. Until
+then the default-off preview remains offline research only and no live ES
+recovery reading or probability is certified.
