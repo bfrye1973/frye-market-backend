@@ -49,14 +49,11 @@ export function evaluateResearchCohort({symbol,leaderEvents=[],esEvents=[],esBar
     const subset=separate(label);
     // An event may only be matched to ES within the exact same overlapping
     // market window; never interpolate across a closed session or provider gap.
-    const matched=measureCrossMarketLeadLag({
-      leaderEvents:subset.leader,esEvents:subset.es,maximumLeadMs,
-      minimumLeadMs:0
-    }).matched.filter(m=>{
-      const left=subset.leader.find(e=>e.id===m.leaderId);
-      const right=subset.es.find(e=>e.id===m.esId);
-      return left?.windowId===right?.windowId;
-    });
+    const matched=windows.flatMap(w=>measureCrossMarketLeadLag({
+      leaderEvents:subset.leader.filter(e=>e.windowId===w.id),
+      esEvents:subset.es.filter(e=>e.windowId===w.id),
+      maximumLeadMs,minimumLeadMs:0
+    }).matched);
     // Decluster leader events before grading: 5 rapid signals from one
     // selloff are one episode, not 5 independent observations.
     const episodes=[];
@@ -65,21 +62,34 @@ export function evaluateResearchCohort({symbol,leaderEvents=[],esEvents=[],esBar
       if(!last||e.knownAt-last.knownAt>=episodeSeparationMs)
         episodes.push(e);
     }
-    const outcomes=gradeHistoricalEsResponse({
-      leaderEvents:episodes,esBars,nowMs,horizonMs
+    const grades=episodes.map(e=>{
+      const window=windows.find(w=>w.id===e.windowId);
+      // Never grade ES behavior past the boundary of this validated overlap.
+      if(!window||e.knownAt+horizonMs>window.end)return {
+        eventId:e.id,status:"UNGRADABLE",reason:"HORIZON_CROSSES_MARKET_WINDOW"
+      };
+      const windowEsBars=esBars.filter(b=>validTime(b?.time)&&
+        b.time+(validTime(b.endTime)?b.endTime-b.time:14400000)>window.start&&
+        (validTime(b.endTime)?b.endTime:b.time+14400000)<=window.end);
+      return gradeHistoricalEsResponse({
+        leaderEvents:[e],esBars:windowEsBars,nowMs,horizonMs
+      }).records[0];
     });
-    const graded=outcomes.records.filter(x=>x.status==="GRADED");
+    const graded=grades.filter(x=>x?.status==="GRADED");
+    const followed=graded.filter(x=>x.outcome==="DIRECTIONAL_FOLLOW_THROUGH").length;
+    const opposed=graded.filter(x=>x.outcome==="OPPOSITE_DIRECTION").length;
+    const inconclusive=graded.filter(x=>x.outcome==="INCONCLUSIVE").length;
     return {label,eligibleLeaderEvents:subset.leader.length,
       eligibleEsEvents:subset.es.length,matchedEventCount:matched.length,
       matched,independentEpisodeCount:episodes.length,
-      gradedEpisodes:graded.length,ungradableEpisodes:outcomes.ungradable,
-      directionalFollowThrough:outcomes.directionalFollowThrough,
-      oppositeDirection:outcomes.oppositeDirection,
-      inconclusive:outcomes.inconclusive,
+      gradedEpisodes:graded.length,ungradableEpisodes:grades.length-graded.length,
+      directionalFollowThrough:followed,
+      oppositeDirection:opposed,
+      inconclusive,
       // Do not publish a percentage when there is insufficient independent
       // evidence. Even a passing percentage is descriptive, not predictive.
       observedFollowThroughPercent:graded.length>=minIndependentEpisodes
-        ?100*outcomes.directionalFollowThrough/graded.length:null,
+        ?100*followed/graded.length:null,
       evidence:"HISTORICAL_ONLY_NOT_VALIDATED_PREDICTION"};
   };
   return {schema:"engine25.crossMarkets.chronologicalResearch.v1",
