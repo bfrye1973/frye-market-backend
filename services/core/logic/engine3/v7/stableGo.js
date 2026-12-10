@@ -43,7 +43,7 @@ export const GO_END_REASONS = Object.freeze(["HELD_10M_BREAK_AGAINST", "ENGINE22
 // Checked once, when the GO starts (owner Dec 8). Listed on the record so nobody has to guess.
 export const GO_START_ONLY_CHECKS = Object.freeze([
   "P9 location (rule 2: zone or approach-side buffer)", "rule 12 held 2 cycles", "rule 10 midline chop", "rule 15 half-zone",
-  "rule 16 no LONG into the top from below / SHORT into the bottom from above", "rule 17 room", "rule 22 too late (chase guard)",
+  "rule 16 no LONG into the top from below / SHORT into the bottom from above", "rule 16b held midline (2 completed 10m closes)", "rule 17 room", "rule 22 too late (chase guard)",
   "rule 7 weakening", "setup stale", "Engine 18 defense failing",
 ]);
 
