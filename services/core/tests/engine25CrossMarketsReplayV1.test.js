@@ -80,3 +80,11 @@ test("stale baseline cannot manufacture a predictive result",()=>{
  assert.equal(r.graded,0);
  assert.equal(r.records[0].reason,"NO_FRESH_ES_BASELINE");
 });
+
+test("different event families do not generate artificial historical matches",()=>{
+ const r=measureCrossMarketLeadLag({
+  leaderEvents:[{id:"btc-smi",symbol:"BTC",type:"SMI_CROSS_UP",direction:"UP",knownAt:T}],
+  esEvents:[{id:"es-swing",symbol:"ES",type:"SWING_HL",direction:"UP",knownAt:T+H}],
+  maximumLeadMs:2*H});
+ assert.equal(r.matchedEvents,0);
+});
