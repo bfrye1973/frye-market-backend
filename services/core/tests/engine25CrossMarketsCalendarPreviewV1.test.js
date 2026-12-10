@@ -43,7 +43,7 @@ test("an unverified market calendar cannot produce an apparently current instrum
 });
 test("a contract rollover hidden inside the history is rejected by source-specific slots",()=>{
  const badPacket={...packet,sourceSymbol:"ESZ6"};
- const r=run({packets:{ES:badPacket}});
+ const r=run({packets:{ES:badPacket},expectedByInstrument:{ES:{verified:true,slots}}});
  assert.equal(r.audits.ES.status,"REJECTED");
  assert.equal(r.preview.observation.instruments.ES.status,"UNAVAILABLE");
 });
@@ -52,4 +52,11 @@ test("unknown session remains unavailable even with verified candle coverage",()
  const r=run({packets:{QQQ:p}});
  assert.equal(r.audits.QQQ.status,"COMPLETE");
  assert.equal(r.preview.observation.instruments.QQQ.status,"UNAVAILABLE");
+});
+
+test("wrong instrument source symbol cannot be accepted under another market key",()=>{
+ const r=run({packets:{NVDA:packet},expectedByInstrument:{NVDA:{verified:true,slots}}});
+ assert.equal(r.audits.NVDA.status,"UNVERIFIED");
+ assert.equal(r.audits.NVDA.reason,"PACKET_PROVENANCE_UNVERIFIED");
+ assert.equal(r.preview.observation.instruments.NVDA.status,"UNAVAILABLE");
 });
