@@ -898,3 +898,8 @@ Newest at the bottom. One short entry per work session.
 - Generic rulebook for every bot drafted: Project doc `claude/ENGINE_RULEBOOK_FOR_ALL_BOTS.md` (owner review pending, then CLAUDE.md).
 - Dec 10 08:04 LONG removed by the owner (Engine 8). Dec 9 18:46 SHORT closed at its stop (-$783.75) but late (Engine 8 asked to investigate only).
 - Next: the reader inventory (list of every reading piece: what, timeframe, owner rule or not) for the owner to mark keep / change / drop. No code changes.
+
+## 2026-12-10 — Engine 3 Lead: rebuild step 1, the READER (owner "merge 737 and start step 1", 09:38 AZ)
+- New `services/core/logic/engine3/reader/` (readZone.js + readerConfig.js): describes the zone only, never calls. Completed bars; midline holder from 10m closes of the zone episode only (held break / acceptance / defense); 5m detail; stateless; candles named by start time. Doc: `docs/engine3/READER.md` (incl. the inventory of v7 reading pieces: rewritten / dropped / not carried).
+- Wired display-only into the v7 record behind ENGINE3_READER_ENABLED (default OFF). 12 reader tests; stable GO + R4 tests pass with it ON.
+- First read of the Dec 4-10 cases matches what happened (see READER.md). Next: step 2, compare the reader's story with Brian's chart (`scripts/research/engine3Reader/readAt.mjs`).

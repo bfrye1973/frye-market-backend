@@ -59,7 +59,7 @@ Engine 26 says **where** (the owner's zones). **Engine 3 says what price is doin
 - **acceptance** — holding: N completed 10m closes in a row on its side (a close in the hold band counts for the holder).
 The other side takes ownership **only** on a held 10m break: a completed 10m close beyond the midline band **and** the next 10m bar also beyond.
 
-**P4 — Don't fight the owner.** While a side owns the midline, Engine 3 does not call the other direction (NEUTRAL instead, with the reason). Far-edge rejections, smaller-bar chop (P12), speed of arrival lower the owner's grade; they never flip it or block it.
+**P4 — Don't fight the owner.** While a side owns the midline, Engine 3 does not call the other direction (NEUTRAL instead, with the reason). Far-edge rejections, negotiated price on smaller bars (P12), speed of arrival lower the owner's grade; they never flip it or block it.
 
 **P5 — Momentum into an untested midline** may be followed; the first completed rejection there → NEUTRAL; repeated rejections by the other side → that side.
 
@@ -75,12 +75,12 @@ The other side takes ownership **only** on a held 10m break: a completed 10m clo
 
 **P11 — No chasing.** A GO must start legitimately: no start once price has run away from where the call was made (chase guard, rule 22) or outside the zone + buffer (P9); no long into the top of a zone from below and no short into the bottom from above (§2C, rule 16). With the stable GO (P14) these are checked **once, when the GO starts**, not every minute. (Switch off: as before, re-checked every minute.)
 
-**P12 — Chop is negotiation at the midline (owner Dec 8 2026 17:51–17:52 AZ).** *"All you need to know is if price is holding above or below the midline. All chop is, is price at a negotiated line, meaning somebody is buying a bunch of options."*
+**P12 — Negotiated price at the midline (owner Dec 8 2026 17:51–17:52 AZ; wording Dec 10 10:03 AZ: never call it "chop").** Back-and-forth at the midline is **negotiated price**: buyers and sellers are battling, or a big institution is quietly buying (or selling) in this zone, which means price may move fast once it's done. *"All you need to know is if price is holding above or below the midline. All chop is, is price at a negotiated line, meaning somebody is buying a bunch of options."*
 - Engine 3 keeps asking one question: **which side of the midline is price holding on completed 10m closes?** The side that holds owns the zone (P3: defense or acceptance; or, until then, the side of the current run of completed 10m closes, `chopNegotiation.minRunCloses10m` in code). Ownership still changes only on a held 10m break (P3).
 - **Small back-and-forth never blocks a side that is holding.** Overlapping candles, 5m closes crossing the midline, a contested midline, a 1m poke across: for the holder they lower the grade at most one step (`chopNegotiation.chopGradeSteps`, counted once), never block or neutralize the call or the entry.
 - **Engine 3 waits (NEUTRAL) only when neither side is holding** (true 50/50: no owner by defense or acceptance and no current run) while price negotiates at the midline — reason "negotiation at the midline: neither side holding yet".
 - Conflicting LONG + SHORT evidence while one side holds = the holder's side; with no holder it waits. One move is never counted twice.
-- Switch `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` (§6). Off = today's rules (rule 10 chop blocks; R4 / R2 chop rules) plus a shadow `chopNegotiationShadow`.
+- Switch `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` (§6; the old code name keeps the word). Off = the old rules (rule 10 blocks; R4 / R2 rules) plus a shadow `chopNegotiationShadow`.
 
 **P14 — A GO is stable (owner Dec 8 2026 11:31–11:37 AZ).** Once Engine 3 gives a GO (call + entry OK), it stays on; it is not re-decided every minute. A GO ends **only** on:
 - (a) a **held 10m break against it** — LONG: a completed 10m close below the midline hold band and the next completed 10m close also below (P3 shape); SHORT mirror;
@@ -120,7 +120,7 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | `ENGINE3_V7_PREOPEN_BRIEF_ENABLED` | carry the close's visit across the daily halt / weekend (P2); a GO never crosses a halt (P14 e) | **yes (Dec 8, owner: "make all your changes today go live")** | #647 |
 | `ENGINE3_V7_WAVE_END_STATE_ENABLED` | read Engine 22 wave-end CANDIDATE / CONFIRMED / KILLED (P7; KILLED also ends a GO, P14 b) | **yes (Dec 8, owner)** | #647 |
 | follows `ENGINE26_MIDLINE_ZONES` | reading area ±30 watch-only, entries per P9 (P10) | **off on purpose** (owner Dec 8: mixed replay); not merged; Engine 26 switch off | #677 (draft) |
-| `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` | P12 chop = negotiation: the side holding the midline on 10m closes is never blocked by chop (grade one step at most); 50/50 = NEUTRAL "negotiation" | **yes (Dec 8 18:43, owner)** | #706 |
+| `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` | P12 negotiated price: the side holding the midline on 10m closes is never blocked by back-and-forth at the midline (grade one step at most); 50/50 = NEUTRAL "negotiation" | **yes (Dec 8 18:43, owner)** | #706 |
 | ~~`ENGINE3_V7_R6_ENABLED`~~ | **removed Dec 8: superseded by P12 / P3** (was Engine 18 inZone read + chop modes A/B/C; never on live) | — | #590 |
 | `ENGINE3_V7_STABLE_GO_ENABLED` | P14 stable GO (`go` record, order-side fields; acceptance follows P9; `go.maxMinutes` 60) | **yes (Dec 8 16:59, owner)** | #696 |
 | `ENGINE3_V7_GO_NEXT_ZONE_END_ENABLED` | P14 (f): a GO ends when price reaches a different zone (+ its buffer); off = shadow `go.nextZoneShadow` | off (owner OK to switch) | #709 |
@@ -128,6 +128,7 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | `ENGINE3_V7_GO_END_ON_FAILED_SETUP_ENABLED` | P14 (g): a reclaim GO ends on a completed 10m close back through its line | off (owner OK to switch) | #709 |
 | `ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED` | Engine 18 level supports only the side its defender protects (Dec 8 bug: sellers at 7,226 counted for a LONG) | off (owner OK to switch) | #709 (was #711) |
 | `ENGINE3_V7_HELD_MIDLINE_ENTRY_ENABLED` | Rule 16b (owner Dec 10, §10.1): no entry unless the last 2 completed 10m closes are on the call's side of the midline (±0.5 pt counts); every path, fast flip included | off (owner OK to switch) | this PR |
+| `ENGINE3_READER_ENABLED` | Rebuild step 1: publish the READER (`reader` field; describes only, never calls; `docs/engine3/READER.md`) | off (owner OK to switch) | this PR |
 | (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 20% of zone width, min 2 pts (owner Dec 8) | **20%** (deployed Dec 8 10:16; was 15%) | #691 |
 
 ## 7. Team and how Engine 3 learns
