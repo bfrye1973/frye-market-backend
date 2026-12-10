@@ -332,9 +332,10 @@ B can be 74%–130% of A: B % and depth tell the **TYPE** (zigzag / running / re
 3. **Keep tracking:** the dead card keeps publishing a map instead of going blank: the bear-case / alternate levels from the rulebook (P4) and the structural lines that still apply (the parent wave's retrace levels, its hard limit, prior wave starts). Every touch or 10m close through one of these lines alerts like any other level (#708).
 4. **New extremes alert:** a new low (or high) beyond the last alerted extreme by a set step alerts, so a big move is never silent.
 5. Reminders stop only when the owner sets a new count (or says to pause them).
+6. **Emergency recount, not off.** The moment a count is invalidated, the bots switch to EMERGENCY mode and work the problem every run until the owner recounts: (a) say exactly what broke (which line, which 10m close, which rule) and **why the count was wrong** (wrong degree, wrong wave length, first bounce counted as wave 1, diagonal rescue, ignored higher degree, …); (b) recount from the higher degree down with the **proper wave lengths** (measured ratios, P3 fib method, R1–R6, P14), and give 2–3 ranked candidate counts with their must-hold, kill and confirm lines; (c) propose them to the owner (yes/no) and log them; (d) feed the miss to the Learner so the same mistake is not repeated.
 
 **Why:** 12/09 13:30 the gate killed the count; the cards went blank and nothing alerted while price fell from ~7208 to 7074.50 on 12/10, through the bear-case targets 7080.00 / 7073.25. Owner: "i like how it said stand but it need to keep getting my attention it can never be down this long."
-**Source:** owner 12/10 11:13 AZ.
+**Source:** owner 12/10 11:13 AZ; rule 6 owner 12/10 11:16 AZ ("once a price is invalidated it needs to start working in emergency zone trying to figure what is wrong and figure out the proper wave length what went wrong … not just turn off").
 
 ---
 
