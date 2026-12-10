@@ -16,6 +16,7 @@ function normalizeIntervals(intervals){
       typeof w.id!=="string"||!w.id))throw Error("INVALID_ELIGIBLE_INTERVAL");
   good.sort((a,b)=>a.start-b.start);
   if(good.some((w,i)=>i>0&&w.start<good[i-1].end))throw Error("OVERLAPPING_ELIGIBLE_INTERVALS");
+  if(new Set(good.map(w=>w.id)).size!==good.length)throw Error("DUPLICATE_ELIGIBLE_INTERVAL_ID");
   return good;
 }
 function findInterval(t,intervals){
@@ -72,6 +73,26 @@ export function evaluateResearchCohort({symbol,leaderEvents=[],esEvents=[],esBar
       const windowEsBars=esBars.filter(b=>validTime(b?.time)&&
         b.time>=window.start&&
         (validTime(b.endTime)?b.endTime:b.time+14400000)<=window.end);
+      // The chosen baseline and outcome must be joined by genuinely contiguous
+      // observed ES bars, not a skipped collection interval disguised as one
+      // continuous auction. A missing interior 4h bar is UNGRADABLE.
+      const baseline=[...windowEsBars].reverse().find(b=>
+        (validTime(b.endTime)?b.endTime:b.time+14400000)<=e.knownAt);
+      const horizonEnd=windowEsBars.find(b=>
+        (validTime(b.endTime)?b.endTime:b.time+14400000)>=e.knownAt+horizonMs);
+      if(!baseline||!horizonEnd)return {
+        eventId:e.id,status:"UNGRADABLE",reason:"NO_BASELINE_OR_FOLLOWUP_IN_WINDOW"
+      };
+      const finishAt=validTime(horizonEnd.endTime)?horizonEnd.endTime:horizonEnd.time+14400000;
+      const path=[...windowEsBars].filter(b=>b.time>=baseline.time&&
+        (validTime(b.endTime)?b.endTime:b.time+14400000)<=finishAt)
+        .sort((a,b)=>a.time-b.time);
+      if(!path.length||path[0].time!==baseline.time||
+        (validTime(path.at(-1).endTime)?path.at(-1).endTime:path.at(-1).time+14400000)!==finishAt||
+        path.some((b,i)=>i>0&&b.time!==(validTime(path[i-1].endTime)?
+          path[i-1].endTime:path[i-1].time+14400000)))return {
+        eventId:e.id,status:"UNGRADABLE",reason:"GAPPED_ES_BAR_PATH"
+      };
       return gradeHistoricalEsResponse({
         leaderEvents:[e],esBars:windowEsBars,nowMs,horizonMs
       }).records[0];
