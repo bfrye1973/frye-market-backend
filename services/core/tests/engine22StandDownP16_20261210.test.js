@@ -243,3 +243,25 @@ test("wave-read-inputs publishes the standDown block and the dead-card map; abse
   assert.equal(plain.minute.standDownWatch, undefined);
   assert.equal(JSON.stringify(waveReadFibLevelsV1(cw, {standDown: {active: false, cards: {}}})), JSON.stringify(plain));
 });
+
+// Live bug 12/10 12:20 AZ: the snapshot had no 10m bars and a 0 / null price, so every line read "above" (above 6982.50 with ES ~7070).
+test("no live price: last closed 10m bar (snapshot, else stored) is the price; with none, nearest lines are left out", () => {
+  reset();
+  const t = T0 + 5 * MIN;
+  for (const cp of [null, 0]) {
+    const a = evaluateStandDownV1({countGate: killedGate(), cards: cards(), bars10m: bars(t), currentPrice: cp, evaluationTimeMs: t, env: ENV}).standDown;
+    assert.deepEqual([a.price, a.priceSource, a.priceAtUtc], [5175, "ES_10M_COMPLETED_OHLC", iso(T0)]);
+    assert.deepEqual(a.nearestLines, {above: {price: 5180, label: "Minute must hold"}, below: {price: 5170, label: "Minute (ii) C 2.0"}});
+    assert.match(standDownReminderText(a), / — price 5175\.00 \(last 10m close 12\/09 10:00 AZ\) — /);
+    const none = evaluateStandDownV1({countGate: killedGate(), cards: cards(), bars10m: [], currentPrice: cp, evaluationTimeMs: t, env: ENV}).standDown;
+    assert.deepEqual([none.price, none.priceSource, none.nearestLines], [null, null, {above: null, below: null}]);
+    const txt = standDownReminderText(none);
+    assert.ok(!/nearest lines|price|\?|none/.test(txt), txt);
+  }
+  // Snapshot without bars: the last closed bar kept in the store (with its time).
+  const dir = tmpDir(), storePath = path.join(dir, "e22-transitions-standdown.json");
+  applyStandDownV1({countGate: killedGate(), cards: cards(), bars10m: bars(t), currentPrice: 5176, evaluationTimeMs: t, nowMs: t, storePath, env: ENV});
+  const later = applyStandDownV1({countGate: killedGate(), cards: cards(), bars10m: [], currentPrice: 0, evaluationTimeMs: t + 10 * MIN, nowMs: t + 10 * MIN, storePath, env: ENV});
+  assert.deepEqual([later.price, later.priceSource, later.priceAtUtc], [5175, "ES_10M_COMPLETED_OHLC_STORED", iso(T0)]);
+  assert.equal(later.nearestLines.above.price, 5180);
+});

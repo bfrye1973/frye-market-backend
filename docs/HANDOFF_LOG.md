@@ -931,3 +931,9 @@ Newest at the bottom. One short entry per work session.
 - New `logic/engine22/gate/standDownV1.js`: `standDown` block (+ `emergency`: what broke) on engine22WaveStrategy and wave-read-inputs; dead-card `standDownWatch` maps (structural lines already on the card; wick = flag, 10m close = break) phoned by #708; reminders RTH 30 / ETH 60 min, never when Globex is closed; new-extreme alerts (10.00 step). Restart-safe, no history burst. Env switches in ENGINE22.md.
 - Tests: new `engine22StandDownP16_20261210.test.js` (12); engine22 suite 927/927 (main 915/915); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
 - Not built (owner 11:16 AZ add-on): `recountCandidates` (ranked alternates with P1/P2/R5/P14 checks) — published as NOT_BUILT, never invented. Waits on: review on the exact SHA, owner merge.
+
+## 2026-12-10 — Engine 22 Wave Reader: stand-down price fix (live bug 12:20 AZ)
+- #744 live: the snapshot had no 10m bars and a 0 price (Live Market Meter feed; `/api/v1/futures/ohlc` still served bars), so `standDown.price` was 0 and every line read "above" (above 6982.50 with ES ~7070).
+- Branch `engine22-standdown-price-fix-20261210`: price = live quote only if > 0, else last closed 10m bar (snapshot, else stored, with its time); no price = no nearest lines; reminder omits unknown values. engine22 928/928 (main 927/927).
+- Upstream (not Engine 22): the snapshot's Live Market Meter 10m bars / price were still empty at 12:26 AZ. While that lasts the count gate goes stale and stand-down line / extreme alerts cannot see new bars.
+
