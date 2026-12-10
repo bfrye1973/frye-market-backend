@@ -82,7 +82,7 @@ test("source failures degrade output without inventing ES readings",async()=>{
 });
 test("fetch URLs never include premium provider keys, order routes, or extra polling",async()=>{
  calls.length=0;await run();
- assert.equal(calls.length,7);
+ assert.equal(calls.length,8);
  assert.ok(calls.every(x=>!x.url.includes("apiKey=")));
  assert.ok(calls.every(x=>/\/api\/v1\/(futures\/ohlc|ohlc)\?/.test(x.url)));
 });
