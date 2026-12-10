@@ -51,11 +51,12 @@ Full playbook: `docs/engine3/CHART_READER.md`. Part of rebuild step 1 (reading),
 - **Learning loop:** the **Chart Coach** (its assistant) grades every read, keeps owner-labeled examples and
   owner-approved lessons, turns a mistake repeated 3 times into a root-cause proposal, publishes a weekly scorecard,
   and re-tests any new model on the golden set before a swap. Files: `docs/engine3/chart/`.
-- **Engine 22 at the zones — Wave Tutor** (owner Dec 10 13:26 AZ: "write an AI bot that actually is able to learn this to be
-  able to teach our new bot, so we don't forget"). A Submicro fib level at / near a midline = the likely turn (price often
+- **Engine 22 at the zones — Engine 22 Zone Learner (AI bot) + Engine 22 Zone Developer (AI developer)** (owner Dec 10
+  13:26 AZ: "write an AI bot that actually is able to learn this to be able to teach our new bot, so we don't forget";
+  13:36 AZ: an AI bot **and** an AI developer that only learn Engine 22; 13:39 AZ: the Learner reads **every hour for right now**). A Submicro fib level at / near a midline = the likely turn (price often
   grabs the liquidity there and snaps back); a poke through is often the grab, only a held 10m break or Engine 22's kill ends
   it; price action always wins. Trust ladder: **now context + grade only** (never starts or blocks a trade) → act faster at
-  its level → help start a GO, each step only with the owner's OK and the Wave Tutor's scorecard
+  its level → help start a GO, each step only with the owner's OK and the Zone Learner's scorecard
   (`docs/engine3/chart/ENGINE22_AT_ZONES.md`, `ENGINE22_SCORECARD.md`).
 
 ## 1. Engine 3's one job
@@ -165,7 +166,8 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | **Sentinel** | independent review of the exact SHA | fixes or merges |
 | **Chart Reader** (AI) | looks at the chart pictures + code facts every 10m close; five-answer read (§0b) | says buy / sell / GO; creates a GO; merges |
 | **Chart Coach** | Chart Reader's assistant: grades every read, keeps examples / lessons / scorecard, proposes lessons on 3 repeats | changes code or the reader's instructions without the owner |
-| **Wave Tutor** | learns how Engine 22's Submicro fib levels behave at the midlines, keeps the Engine 22 at-the-zones scorecard, teaches the Chart Reader, proposes trust steps | lets Engine 22 start or block a trade; re-counts waves; changes code |
+| **Engine 22 Zone Learner** (AI bot) | every hour in the session: reads the pictures + Engine 22 card, hourly note; after the close: records every fib-at-midline moment, keeps the Engine 22 at-the-zones scorecard, teaches the Chart Reader, proposes trust steps | lets Engine 22 start or block a trade; re-counts waves; changes code |
+| **Engine 22 Zone Developer** (AI developer) | builds the Learner's research tools (point-in-time Engine 22 history, fib-at-midline finder, outcome labeler, scorecard) with tests | anything on the live path; merges |
 
 **Learners propose, the owner decides.** A miss that repeats becomes a written proposal to change a principle (with the evidence: dates, outcomes, which principle), never a direct patch.
 - **Daily learner = Zone Lab.** After each ES close it grades every Engine 3 call and zone visit, writes one note to `docs/engine3/LEARNING_LOG.md`, and turns a miss seen on 3+ separate days into a proposal in `docs/engine3/PROPOSALS.md` (pending owner review). It runs automatically every trading day after the close (scheduled task) and merges its own docs-only log/proposal PRs (owner Dec 8 2026; those two files only — anything else waits for the owner). Shown on the dashboard Learning tab (Price action group).
