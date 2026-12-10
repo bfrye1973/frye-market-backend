@@ -164,3 +164,37 @@ No live connector has been attached to the offline assembler. Next acceptance
 requires an authorized point-in-time capture from existing internal read-only
 feeds, contract-roll and exchange-session checks, exact TradingView bar parity,
 and independent review before any production configuration or deployment.
+
+## Phase 6: Node CI and offline capture inspection
+- Isolated GitHub Actions workflow `.github/workflows/engine25-cross-markets-isolated.yml`
+  validates Node 22 syntax and runs the seven Cross Markets regression test files;
+  a dedicated PR run has **passed**. The workflow only has `contents: read`.
+  It has no credentials, deployments, or source modification.
+- Existing `/api/v1/ohlc?symbol=QQQ&timeframe=4h` (similarly NVDA/TLT)
+  returns timestamps in **seconds**, and supports direct requested 4-hour
+  aggregates. There is no independent bar endTime, market session calendar
+  or finality tag on that route. `packetFromExistingStockOhlc` requires
+  independently verified, one-to-one candle open/end mappings before it
+  recognizes a bar as comparable with TradingView RTH 4h.
+- The standalone `crossMarketsOfflineReport.mjs` CLI consumes a locally
+  captured JSON document, emits *derived statuses only*, reads no credentials,
+  never contacts vendor/backend APIs, never saves raw licensed market data.
+  It is a diagnostic only and is not mounted in the dashboard or scheduler.
+
+  ```bash
+  node services/core/scripts/crossMarketsOfflineReport.mjs \
+    --input /private/existing-feed-capture.json \
+    --as-of 1796932800000
+  ```
+
+  The input must contain the already-captured and verified `futures` /
+  `equity` packet structures described by
+  `crossMarketsOfflineAcceptanceV1.js`; missing sources remain
+  UNAVAILABLE. A production read-only capture was **attempted** from
+  this environment but its Render endpoint was not network-accessible.
+  Therefore no actual 2026-12-10 ES/BTC/QQQ/NVDA validation claim is made.
+
+- Triple duplicate open times remain rejected.
+- Latest isolated JavaScript checks: **54/54**, with the three new equity
+  calendar alignment tests included; complete Node CI results should be
+  checked again after subsequent commits.
