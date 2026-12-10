@@ -44,7 +44,8 @@ export function completedBars(input,nowMs,timeframeMs){
     const endTime=finite(b.endTime)?b.endTime:b.time+timeframeMs;
     if(endTime<=b.time||endTime>b.time+timeframeMs||endTime>nowMs||b.time<0)continue;
     // Duplicate source timestamps are ambiguous: fail closed, do not choose a revision.
-    if(map.has(b.time))map.set(b.time,null);else map.set(b.time,{time:b.time,endTime,high:b.high,low:b.low,close:b.close});
+    if(map.has(b.time)){map.set(b.time,null);continue;}
+    map.set(b.time,{time:b.time,endTime,high:b.high,low:b.low,close:b.close});
   }
   return [...map.values()].filter(Boolean).sort((a,b)=>a.time-b.time);
 }
