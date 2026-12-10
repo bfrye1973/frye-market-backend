@@ -6,11 +6,13 @@ on:
     paths:
       - "services/core/logic/engine25/crossMarkets*.js"
       - "services/core/tests/engine25CrossMarkets*.test.js"
+      - "services/core/scripts/crossMarketsOfflineReport.mjs"
       - ".github/workflows/engine25-cross-markets-isolated.yml"
   pull_request:
     paths:
       - "services/core/logic/engine25/crossMarkets*.js"
       - "services/core/tests/engine25CrossMarkets*.test.js"
+      - "services/core/scripts/crossMarketsOfflineReport.mjs"
       - ".github/workflows/engine25-cross-markets-isolated.yml"
 
 permissions:
@@ -36,5 +38,6 @@ jobs:
           for file in services/core/logic/engine25/crossMarkets*.js services/core/tests/engine25CrossMarkets*.test.js; do
             node --check "$file"
           done
+          node --check services/core/scripts/crossMarketsOfflineReport.mjs
       - name: Run isolated Cross Markets regression suite
         run: node --test services/core/tests/engine25CrossMarkets*.test.js
