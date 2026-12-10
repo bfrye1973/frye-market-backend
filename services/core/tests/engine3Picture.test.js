@@ -137,8 +137,10 @@ test("pictures: three views; PNG and SVG are valid; describes only, never calls"
 
 test("levels and markers: Engine 18 labels like the dashboard; reader events become markers", () => {
   const lv = levelsFromEngine18({ lines: [{ side: "SELL", price: 7136.5, sources: ["REFERENCE", "PROFILE", "PROVEN"], state: "DEFENDED", sweepsCounted: 1 }], profile: { poc: 7200 } });
-  assert.equal(lv[0].label, "SELL 7136.5 · ref + profile + proven · defended · swept 1×");
+  assert.equal(lv[0].label, "SELL 7136.5 · defended · swept 1×");
   assert.equal(lv[1].kind, "POC");
+  const e22 = levelsFromEngine18({ watched: [{ id: "E22_MICRO_W2_A", price: 7223.5, state: "BROKEN_FLIP" }, { id: "E22_MICRO_W2_B", price: 7374.5, state: "ARMED" }, { id: "OTHER", price: 7000 }] });
+  assert.deepEqual(e22.map((x) => x.label), ["A 7223.5 · broken earlier (E22)", "B 7374.5 · armed (E22)"]);
   const mk = markersFromReader({
     edges: [{ tf: "10m", kind: "SWEEP", edge: "TOP", startMs: T0, extreme: 7136 }, { tf: "5m", kind: "SWEEP", edge: "TOP", startMs: T0, extreme: 7136 }],
     midline: { events: [{ kind: "HELD_BREAK", side: "SELLERS", startMs: T0 + 10 * MIN, closes: [7101, 7097.5] }] },

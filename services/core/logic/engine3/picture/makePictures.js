@@ -53,19 +53,25 @@ export function nativeCandles(bars, tf, now, fromOneMinute = null) {
 
 /** Engine 18 level record (engine18.levelRecord.v1 or a live snapshot) -> chart levels, labelled like the dashboard. */
 export function levelsFromEngine18(rec) {
-  const SHORT = { PROVEN: "proven", REFERENCE: "ref", PROFILE: "profile", OWNER_ZONE: "your zone", BOOK: "orders" };
   const STATE = { SWEPT_AND_HELD: "swept & held", DEFENDED: "defended", FLIPPED: "flipped", BROKEN_FLIP: "broken earlier", BROKEN: "broken", LAST_SEEN: "last seen", STALE: "last seen", UNDER_TEST: "under test" };
   const out = [];
   for (const l of Array.isArray(rec?.lines) ? rec.lines : []) {
     const price = Number(l.price);
     if (!fin(price) || (l.side !== "BUY" && l.side !== "SELL")) continue;
+    // Short label on the picture (sources stay in the facts): "SELL 7136.5 · defended · swept 1×".
     const parts = [`${l.side} ${price}`];
-    const src = (l.sources || []).map((s) => SHORT[s] || String(s).toLowerCase()).join(" + ");
-    if (src) parts.push(src);
     if (l.state) parts.push(STATE[l.state] || String(l.state).toLowerCase());
     if (fin(Number(l.sweepsCounted)) && Number(l.sweepsCounted) > 0) parts.push(`swept ${l.sweepsCounted}×`);
     if (l.underTest) parts.push("under test");
     out.push({ price, kind: l.side, label: parts.join(" · ") });
+  }
+  // Engine 22 levels Engine 18 watches (e.g. E22_MICRO_W2_A 7223.5 BROKEN_FLIP) -> "A 7223.5 · broken (E22)" like the dashboard.
+  for (const w of Array.isArray(rec?.watched) ? rec.watched : []) {
+    const price = Number(w.price);
+    if (!fin(price) || !/^E22/.test(String(w.id || ""))) continue;
+    const letter = String(w.id).split("_").pop();
+    const state = STATE[w.state] || (w.state ? String(w.state).toLowerCase().replace(/_/g, " ") : null);
+    out.push({ price, kind: "E22", label: `${letter} ${price}${state ? ` · ${state}` : ""} (E22)` });
   }
   const poc = Number(rec?.profile?.poc);
   if (fin(poc)) out.push({ price: poc, kind: "POC", label: `POC ${poc}` });
