@@ -91,7 +91,7 @@ back does not count); price reaches the next zone; an opposite call; 60 min with
 
 **Kept as context / alerts (never start or block a GO):**
 - Engine 22: **alert only** when a Submicro fib level is very close to a midline ("watch this level"); closeness = the zone
-  buffer max(20% width, 2 pts) (**CONFIRM**). No grade bump, no Engine 22 kill. The Engine 22 Zone Learner tracks it.
+  buffer max(20% width, 2 pts) (owner 14:41: "i like this this alert will wake up your bot"). No grade bump, no Engine 22 kill. The Engine 22 Zone Learner tracks it.
 - Engine 18 levels shown; defender must match. EMA10 travel kept (market direction, shown). Sirens: WATCH at 2 defended tests, SIREN at 3.
 - Shared Engine 22 card reader and the near-zone buffer file stay as they are (Engine 4 / Engine 26 / Engine 6 use them).
 
