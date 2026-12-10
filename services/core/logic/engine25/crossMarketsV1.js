@@ -60,7 +60,7 @@ export function swingStructure(bars,{left=2,right=2}={}){
   for(let i=left;i<bars.length-right;i++){
     const w=bars.slice(i-left,i+right+1);
     if(w.every((b,j)=>j===left||bars[i].high>b.high))highs.push({time:bars[i].time,value:bars[i].high,confirmedAt:bars[i+right].endTime??null});
-    if(w.every((b,j)=>j===left||bars[i].low<b.low))lows.push({time:bars[i].time,value:bars[i].low,confirmedAt:bars[i+right].time});
+    if(w.every((b,j)=>j===left||bars[i].low<b.low))lows.push({time:bars[i].time,value:bars[i].low,confirmedAt:bars[i+right].endTime??null});
   }
   const last=a=>a.at(-1)||null;
   const compare=(a,k)=>a.length<2?"INSUFFICIENT":a.at(-1).value>a.at(-2).value?k==="high"?"HH":"HL":
