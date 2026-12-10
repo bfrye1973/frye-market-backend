@@ -288,3 +288,31 @@ recovery reading or probability is certified.
   reach the deployed Render OHLC endpoint; no live 4h SMI readings can be
   claimed yet. Production still runs main. Do not merge/deploy until reviewed
   and authorized by the owner.
+
+## Phase 11: Real backend source receipt and provisional SMI, Dec 10, 2026
+- The chat workspace could not resolve the Render backend, so a **one-time
+  no-secret, read-only GitHub Actions source probe** reached the existing
+  `frye-market-backend-1` chart endpoints. It logged metadata and latest
+  reported close only, no licensed OHLC dumps, and did not deploy.
+- CI source probe run `48638324150` verified 100 returned 4h-requested
+  bars for ESZ6, BTCZ6, QQQ, NVDA and TLT. The CL and BZ futures routes
+  returned HTTP 502. Second source probe run `48638547221` confirmed
+  existing direct `I:VIX` 4h-requested endpoint also returns data.
+- The latest probe excluded the potentially forming final bar and ran the
+  **actual engine `calculateSMI` function on the preceding 99 real returned
+  candles**. These values are PROVISIONAL because exchange-specific
+  closure/alignment and TradingView bar parity are not independently
+  certified. At 2026-12-10 20:19Z, provisional SMI (main/signal/direction):
+  ES −61.668/−55.157/FALLING, CME BTC −24.888/−23.862/FALLING,
+  QQQ −16.648/−0.357/FALLING, NVDA −60.965/−61.847/FALLING,
+  direct VIX −40.808/−43.705/RISING, TLT +15.206/−0.627/RISING.
+  No trading signal, forecast or numerical confidence implied.
+- Existing-route bridge now supports **I:VIX** directly via the existing
+  read-only stock/index OHLC route with the same external verified calendar
+  requirement. No UVXY substitute.
+- Node test workflow run `48638901588`: 95 tests / 95 passed / 0 failed.
+- **No live production Cross Markets job is active.** The source probe ran
+  only from GitHub CI; the branch is still unmerged, and the gated preview
+  is not mounted in production. For live continuous signal publication,
+  owner-approved rollout plus certified session/calendar data, source
+  availability, and actual TradingView parity are still required.
