@@ -12,7 +12,7 @@ const fixedSymbols=Object.freeze({
 const futureRoots=Object.freeze({ES:"ES",BTC:"BTC",WTI:"CL",BRENT:"BZ"});
 const correctSymbol=(id,symbol)=>{
  const root=futureRoots[id];
- return root?new RegExp("^"+root+"[FGHJKMNQUVXZ]\\\\d{1,2}$").test(symbol):
+ return root?new RegExp("^"+root+"[FGHJKMNQUVXZ]\\d{1,2}$").test(symbol):
    fixedSymbols[id]===symbol;
 };
 export function buildCalendarQualifiedCrossMarketsPreviewV1({
