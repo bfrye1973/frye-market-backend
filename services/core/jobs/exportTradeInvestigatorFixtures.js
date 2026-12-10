@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { readEvidenceBytes } from "../logic/investigator/readEvidenceFile.js";
 import { redactInvestigationPayload } from "../logic/investigator/redactInvestigationPayload.js";
 import { ENGINE28A_PATH, getPath } from "../logic/investigator/authorityRegistry.js";
+import { parseEsSnapshot } from "../logic/replay/esReplayFiles.js";
 
 export const EXPORT_VERSION = "engine12.tradeInvestigator.fixtureExport.v2";
 export const PROTECTED_ROOT = "/var/data/replay";
@@ -170,8 +171,10 @@ export function exportFixtures({
   const results = [];
   for (const time of times) {
     if (!/^\d{4}$/.test(time)) { results.push({ time, ok: false, status: "BAD_TIME" }); continue; }
-    const source = path.join(replayRoot, date, time + ".json");
-    const sourceRelativePath = date + "/" + time + ".json";
+    const plainSource = path.join(replayRoot, date, time + ".json");
+    // Plain JSON first, then the compressed copy (Dec 10 2026 storage change).
+    const source = fs.existsSync(plainSource) ? plainSource : plainSource + ".gz";
+    const sourceRelativePath = date + "/" + path.basename(source);
 
     let lst;
     try { lst = fs.lstatSync(source); } catch { results.push({ time, ok: false, status: "SOURCE_NOT_FOUND", sourceRelativePath }); continue; }
@@ -191,7 +194,7 @@ export function exportFixtures({
     }
 
     let replay;
-    try { replay = JSON.parse(before.raw.bytes.toString("utf8")); } catch {
+    try { replay = parseEsSnapshot(source, before.raw.bytes); } catch {
       results.push({ time, ok: false, status: "SOURCE_JSON_INVALID", sourceRelativePath, before: before.proof });
       continue;
     }

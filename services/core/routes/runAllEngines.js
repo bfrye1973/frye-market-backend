@@ -412,11 +412,13 @@ async function handle(req, res) {
       elapsedMs: 0,
     };
 
+    // The Replay archive (step 3C) is a record, not an input: a failed archive
+    // write (for example a full disk, Dec 10 2026) must never stop Engine 8
+    // from managing PAPER trades. Its failure still shows in ok/code below.
     if (
       step2.code === 0 &&
       step3a.code === 0 &&
-      step3doctor.code === 0 &&
-      step3b.code === 0
+      step3doctor.code === 0
     ) {
       step4 = await runStep({
         name: "engine8_auto_paper_execution",

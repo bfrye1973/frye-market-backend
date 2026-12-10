@@ -9,6 +9,7 @@
 // Reads immutable canonical Replay JSON only.
 // Writes no trading state.
 
+import { isEsSnapshotFileName, parseEsSnapshot } from "../logic/replay/esReplayFiles.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -55,7 +56,7 @@ function walk(dir) {
 
     if (
       entry.isFile() &&
-      /^\d{4}\.json$/.test(
+      isEsSnapshotFileName(
         entry.name
       )
     ) {
@@ -78,11 +79,9 @@ for (
 ) {
   try {
     snapshots.push(
-      JSON.parse(
-        fs.readFileSync(
-          file,
-          "utf8"
-        )
+      parseEsSnapshot(
+        file,
+        fs.readFileSync(file)
       )
     );
   } catch (error) {

@@ -19,6 +19,9 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { updateEngine12StorageHealthSafe } from "../logic/engine12/storageHealth.js";
 import { selectEngine29ReplayContext } from "../logic/engine29/replayContextSelection.js";
+import zlib from "zlib";
+import crypto from "crypto";
+import { dedupeEsReplaySnapshot, esSnapshotExists } from "../logic/replay/esReplayFiles.js";
 
 const AZ_TZ = "America/Phoenix";
 const EXCHANGE_TZ = "America/Chicago";
@@ -669,6 +672,72 @@ function compactEngine3InStrategyForReplay(
   };
 }
 
+/*
+ * Engine 10 trade record inside the snapshot (Dec 10 2026, Engine 11/14).
+ * The record's setup carries a full Engine 3 v5 evidence tree (about 6.5 MB).
+ * Keep the record (so Replay shows that minute's version), compact only the
+ * Engine 3 raw arrays the same way the strategy copy is compacted, and record
+ * a hash of the full original record as its version.
+ */
+function compactEngine10RecordForReplay(record) {
+  if (!isObject(record)) {
+    return record ?? null;
+  }
+
+  const recordSha256 = crypto
+    .createHash("sha256")
+    .update(JSON.stringify(record))
+    .digest("hex");
+
+  const reaction = record?.setup?.confluence?.context?.reaction;
+
+  let next = record;
+  if (isObject(reaction) && isObject(reaction.engine3V5)) {
+    next = {
+      ...record,
+      setup: {
+        ...record.setup,
+        confluence: {
+          ...record.setup.confluence,
+          context: {
+            ...record.setup.confluence.context,
+            reaction: {
+              ...reaction,
+              engine3V5: compactEngine3V5ForReplay(reaction.engine3V5),
+            },
+          },
+        },
+      },
+    };
+  }
+
+  return {
+    ...next,
+    replayRecordVersion: {
+      tradeId: record?.tradeId ?? record?.identity?.tradeId ?? null,
+      sha256OfFullRecord: recordSha256,
+      engine3RawEvidenceCompacted: next !== record,
+    },
+  };
+}
+
+export function compactEngine10InStrategyForReplay(strategy) {
+  if (!isObject(strategy) || !isObject(strategy.engine10Journal)) {
+    return strategy;
+  }
+
+  const sameObject = strategy.engine10Lifecycle === strategy.engine10Journal;
+  const journal = compactEngine10RecordForReplay(strategy.engine10Journal);
+
+  return {
+    ...strategy,
+    engine10Journal: journal,
+    engine10Lifecycle: sameObject
+      ? journal
+      : compactEngine10RecordForReplay(strategy.engine10Lifecycle),
+  };
+}
+
 function buildCanonicalStrategies(source) {
   const sourceStrategies =
     isObject(source?.strategies)
@@ -736,6 +805,11 @@ function buildCanonicalStrategies(source) {
               replayStrategy
             );
         }
+
+        replayStrategy =
+          compactEngine10InStrategyForReplay(
+            replayStrategy
+          );
 
         return [
           strategyId,
@@ -1162,6 +1236,97 @@ function appendEngine26MarkerIndexIfNeeded(
   };
 }
 
+/*
+ * Cadence (Dec 10 2026, Engine 11/14): a full snapshot every N minutes
+ * (ES_REPLAY_EVERY_MINUTES, default 3) plus one at every decision change
+ * (signal, block, entry, exit, permission or plan change) on any lane.
+ */
+const REPLAY_EVERY_MINUTES = Math.max(
+  1,
+  Math.floor(Number(process.env.ES_REPLAY_EVERY_MINUTES || 3)) || 3
+);
+
+function pick(value, keys) {
+  if (!isObject(value)) return value ?? null;
+  return Object.fromEntries(keys.map((key) => [key, value[key] ?? null]));
+}
+
+export function replayDecisionFingerprint(source) {
+  const strategies = isObject(source?.strategies) ? source.strategies : {};
+  const lanes = Object.keys(strategies).sort().map((strategyId) => {
+    const s = strategies[strategyId];
+    if (!isObject(s)) return [strategyId, null];
+    return [strategyId, {
+      permission: s?.permission?.permission ?? null,
+      engine15: pick(s.engine15Decision, ["readinessLabel", "action", "executionBias", "freshEntryNow"]),
+      engine8: pick(s.engine8PaperOrder, ["status", "orderCreated", "submitted", "working", "filled", "rejected", "safetyBlocked"]),
+      engine9: pick(s.engine9OfficialManagementPlan, ["active", "planId", "tradeId"]),
+      engine10: pick(s.engine10JournalAttachment, ["tradeId", "status"]),
+      engine26Marker: pick(s.engine26ReplayMarker, ["markerType", "dedupeKey"]),
+      timeline: pick(s.strategyTimeline, ["state", "candidateId"]),
+    }];
+  });
+  return crypto.createHash("sha256").update(JSON.stringify(lanes)).digest("hex");
+}
+
+export function decideReplayCadence({ timeHHMM, fingerprint, stateFile, everyMinutes = REPLAY_EVERY_MINUTES }) {
+  let last = null;
+  try {
+    last = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  } catch {
+    last = null;
+  }
+  const minute = Number(String(timeHHMM).slice(-2));
+  if (Number.isFinite(minute) && minute % everyMinutes === 0) {
+    return { write: true, reason: "SCHEDULED_EVERY_" + everyMinutes + "_MIN" };
+  }
+  if (!last || last.fingerprint !== fingerprint) {
+    return { write: true, reason: "DECISION_CHANGED" };
+  }
+  return { write: false, reason: "REPLAY_CADENCE_NOT_DUE" };
+}
+
+function saveReplayCadenceState(stateFile, state) {
+  try {
+    fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+    const tmp = stateFile + ".tmp." + process.pid;
+    fs.writeFileSync(tmp, JSON.stringify(state));
+    fs.renameSync(tmp, stateFile);
+  } catch {
+    // Cadence state is an optimization; never fail the archive for it.
+  }
+}
+
+// Writes <HHMM>.json.gz. Never replaces an existing plain or compressed file.
+function writeGzipAtomicNoOverwrite(file, object) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const time = path.basename(file).replace(/\.json\.gz$/, "");
+  if (esSnapshotExists(path.dirname(file), time)) {
+    return { written: false, reason: "DUPLICATE_REPLAY_BLOCKED", file };
+  }
+  const temporaryFile = [file, ".tmp.", process.pid, ".", Date.now()].join("");
+  try {
+    fs.writeFileSync(
+      temporaryFile,
+      zlib.gzipSync(Buffer.from(JSON.stringify(object), "utf8"), { level: 6 }),
+      { flag: "wx" }
+    );
+    fs.linkSync(temporaryFile, file);
+    fs.unlinkSync(temporaryFile);
+    return { written: true, reason: "CANONICAL_REPLAY_WRITTEN", file };
+  } catch (error) {
+    try {
+      if (fs.existsSync(temporaryFile)) fs.unlinkSync(temporaryFile);
+    } catch {
+      // Cleanup failure must not replace the original error.
+    }
+    if (error?.code === "EEXIST") {
+      return { written: false, reason: "DUPLICATE_REPLAY_BLOCKED", file };
+    }
+    throw error;
+  }
+}
+
 function writeJsonAtomicNoOverwrite(
   file,
   object
@@ -1278,6 +1443,8 @@ function runReplayArchiveCore({
     ES_REPLAY_ROOT,
   markerIndexFile =
     ENGINE26_MARKER_INDEX_FILE,
+  everyMinutes =
+    REPLAY_EVERY_MINUTES,
 } = {}) {
   const sessionDecision =
     evaluateEsFuturesSession(
@@ -1386,6 +1553,32 @@ function runReplayArchiveCore({
     };
   }
 
+  const cadenceStateFile = path.join(
+    replayRoot,
+    "health",
+    "replay-cadence-state.json"
+  );
+  const fingerprint =
+    replayDecisionFingerprint(source);
+  const cadence = decideReplayCadence({
+    timeHHMM: parts.timeHHMM,
+    fingerprint,
+    stateFile: cadenceStateFile,
+    everyMinutes,
+  });
+
+  if (!cadence.write) {
+    return {
+      ok: true,
+      replayWritten: false,
+      skipped: true,
+      reason: cadence.reason,
+      dateYmd: parts.dateYmd,
+      timeHHMM: parts.timeHHMM,
+      everyMinutes,
+    };
+  }
+
   const replaySnapshot =
     buildCanonicalReplaySnapshot(
       source,
@@ -1396,14 +1589,24 @@ function runReplayArchiveCore({
   const outFile = path.join(
     replayRoot,
     parts.dateYmd,
-    `${parts.timeHHMM}.json`
+    `${parts.timeHHMM}.json.gz`
   );
 
+  // Readers put shared objects back (logic/replay/esReplayFiles.js).
   const writeResult =
-    writeJsonAtomicNoOverwrite(
+    writeGzipAtomicNoOverwrite(
       outFile,
-      replaySnapshot
+      dedupeEsReplaySnapshot(replaySnapshot)
     );
+
+  if (writeResult.written) {
+    saveReplayCadenceState(cadenceStateFile, {
+      fingerprint,
+      dateYmd: parts.dateYmd,
+      timeHHMM: parts.timeHHMM,
+      reason: cadence.reason,
+    });
+  }
 
   if (!writeResult.written) {
     return {
@@ -1520,6 +1723,10 @@ function runReplayArchiveCore({
 
     bytes:
       fs.statSync(outFile).size,
+    compressed:
+      true,
+    cadenceReason:
+      cadence.reason,
 
     strategyCount:
       Object.keys(
