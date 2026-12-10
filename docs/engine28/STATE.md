@@ -15,6 +15,9 @@ Updated: 2026-12-07 (Engine 28 developer, Learning tab: every bot + backtests in
 - Live since Nov 28: 0.25% stop (#428), not-executed journal (#429/#430), 80% C1 target + 50% profit lock (#431), Journal PAPER tab tracking (frontend #242–#244).
 - First live PAPER test of the new rules: next Engine 6 approval after Sunday's open. Engine 8 fix (#426) still unproven until an approval shows `AUTO_PAPER_EXECUTION_COMPLETED`.
 
+## Event blackout (owner-locked Dec 10, not yet coded)
+- FOMC: flat 1 h before the 2:00 PM ET decision, no new GO until the next 9:30 AM ET open. CPI: flat 1 h before 8:30 AM ET, no new GO until the 9:30 AM ET open. Times in America/New_York. See OWNER_DECISIONS.md 2026-12-10. Queued after the Engine 8 stop bug (#425).
+
 ## Assignment queue
 | # | Developer | Assignment | Status | Issue / PR |
 |---|---|---|---|---|

@@ -885,3 +885,8 @@ Newest at the bottom. One short entry per work session.
 - Daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 10.1 pts over 4 visits today (running 11.6 over 12). 7186–7226 held in its upper half overnight again (+12.1), then the FOMC spike poked 22.75 under it and reclaimed (−9.9). 7268–7308 fought in its lower half from below (−11.5 / −6.8). Paper LONG 7227 → 7288 target (+$752.5) helped by the zones; paper SHORT 7271.5 still open at the run.
 - Auto lesson A2 added (7268–7308 lower-half fights from below, 5 visits) — pending owner review. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch.
 
+
+## 2026-12-10 07:00 AZ — Atlas (Engine 28)
+- Owner locked the FOMC/CPI event blackout (docs/engine28/OWNER_DECISIONS.md). Not coded yet.
+- Reported to Engine 8 on #425: Dec 10 SHORT stop 7244.25 crossed at 06:30 AZ (CPI high 7259), trade still OPEN; the lifecycle job has exited with code=1 since 13:50Z.
+- Waiting on the owner: NFP in the blackout? How to book the Dec 10 short.
