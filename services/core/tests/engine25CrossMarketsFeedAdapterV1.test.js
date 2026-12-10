@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalizeCrossMarketsPackets,analyzeExistingCrossMarkets,packetFromExistingFuturesOhlc} from "../logic/engine25/crossMarketsFeedAdapterV1.js";
+import {normalizeCrossMarketsPackets,analyzeExistingCrossMarkets,packetFromExistingFuturesOhlc,packetFromVerifiedEquity4h} from "../logic/engine25/crossMarketsFeedAdapterV1.js";
 const H=14400000,base=1800000000000;
 const bars=Array.from({length:100},(_,i)=>({t:base+i*H,h:110+i*.2,l:90+i*.2,c:100+i*.2}));
 const packet=(rest={})=>({verified:true,proxy:false,timeframeMs:H,timestampType:"OPEN_MS",
@@ -54,4 +54,52 @@ test("millisecond bar timestamps are not treated as seconds",()=>{
  bars:[{time:1800000000000,high:7200,low:7100,close:7150}]};
  const packet=packetFromExistingFuturesOhlc({instrument:"ES",payload,sessionStatus:"OPEN",trustExistingRoute:true});
  assert.equal(packet.bars.length,0);
+});
+
+test("verified stock 4-hour bars preserve shortened exchange session end",()=>{
+ const base=1800000000000;
+ const payload={verified:true,providerLicensed:true,provider:"EXISTING_LICENSED_STOCK_SOURCE",
+   sourceSymbol:"QQQ",timeframe:"4h",timestampType:"OPEN_MS",
+   bars:[{time:base,endTime:base+2.5*3600000,high:650,low:640,close:645,completed:true}]};
+ const p=packetFromVerifiedEquity4h({instrument:"QQQ",payload,
+    sessionStatus:"OPEN",trustSource:true});
+ assert.equal(p.bars[0].endTime,base+2.5*3600000);
+ assert.equal(p.sourceSymbol,"QQQ");
+});
+test("daily summary or unconfirmed equity bars cannot become four-hour SMI",()=>{
+ const t=1800000000000;
+ const p={verified:true,providerLicensed:true,sourceSymbol:"NVDA",timeframe:"4h",
+  timestampType:"OPEN_MS",bars:[{time:t,endTime:t+H,high:140,low:130,close:135,completed:false}]};
+ assert.throws(()=>packetFromVerifiedEquity4h({instrument:"NVDA",
+    payload:p,sessionStatus:"OPEN",trustSource:true}),/NOT_FINAL/);
+ assert.throws(()=>packetFromVerifiedEquity4h({instrument:"NVDA",
+    payload:{...p,bars:[{...p.bars[0],completed:true}],timeframe:"1d"},
+    sessionStatus:"OPEN",trustSource:true}),/CONTRACT_MISMATCH/);
+ assert.throws(()=>packetFromVerifiedEquity4h({instrument:"NVDA",
+    payload:{...p,bars:[{...p.bars[0],completed:true}]},
+    sessionStatus:"OPEN"}),/PROVENANCE_UNVERIFIED/);
+});
+test("VIX proxy is never mislabeled as direct I:VIX",()=>{
+ const t=1800000000000;
+ const p={verified:true,providerLicensed:true,provider:"TEST",sourceSymbol:"UVXY",
+  timeframe:"4h",timestampType:"OPEN_MS",
+  bars:[{time:t,endTime:t+H,high:25,low:23,close:24,completed:true}]};
+ assert.throws(()=>packetFromVerifiedEquity4h({instrument:"VIX",payload:p,
+    sessionStatus:"OPEN",trustSource:true}),/CONTRACT_MISMATCH/);
+});
+test("three duplicate timestamps remain rejected rather than restoring third bar",()=>{
+ const t=1800000000000,first={time:t,high:100,low:90,close:95};
+ const original=[first,{...first,close:96},{...first,close:97}];
+ // Inspect through existing packet normalization plus the core completion filter.
+ const p=normalizeCrossMarketsPackets({packets:{
+  QQQ:{verified:true,proxy:false,provider:"TEST",sourceSymbol:"QQQ",
+    timeframeMs:H,timestampType:"OPEN_MS",sessionStatus:"OPEN",bars:original}
+ }});
+ const out=analyzeExistingCrossMarkets({packets:{
+  QQQ:{verified:true,proxy:false,provider:"TEST",sourceSymbol:"QQQ",
+    timeframeMs:H,timestampType:"OPEN_MS",sessionStatus:"OPEN",bars:original}
+ },nowMs:t+H});
+ assert.equal(out.instruments.QQQ.status,"UNAVAILABLE");
+ assert.equal(out.instruments.QQQ.reason,"NO_COMPLETED_BARS");
+ assert.equal(p.series.QQQ.bars.length,3);
 });
