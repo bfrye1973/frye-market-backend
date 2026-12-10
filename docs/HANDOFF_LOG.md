@@ -904,6 +904,14 @@ Newest at the bottom. One short entry per work session.
 - Wired display-only into the v7 record behind ENGINE3_READER_ENABLED (default OFF). 12 reader tests; stable GO + R4 tests pass with it ON.
 - First read of the Dec 4-10 cases matches what happened (see READER.md). Next: step 2, compare the reader's story with Brian's chart (`scripts/research/engine3Reader/readAt.mjs`).
 
+## 2026-12-10 ~10:55 AZ — Engine 3 Lead: Chart Reader + Chart Coach locked
+- Owner locked (10:52): AI Chart Reader that looks at chart pictures every 10m close, plus its assistant Chart Coach
+  (learning loop). Rulebook `docs/engines/ENGINE3.md` §0b, playbook `docs/engine3/CHART_READER.md`, agent files
+  `.claude/agents/engine3-chart-reader.md` / `engine3-chart-coach.md`, memory files `docs/engine3/chart/`.
+- AI can only block or downgrade a GO, never create one; shadow first; golden set before promotion.
+- Building now (branch `engine3-picture-20261210`, switch OFF): all candles 1m–daily, last 30/60/120 min + session /
+  1h / 4h / zones-today context, chart pictures (SVG + PNG, no new dependencies).
+- Waits on owner: OK for the live AI cost (Claude API key, ~$60/month estimate); merge of this docs PR.
 ## 2026-12-10 ~11:45 AZ — Engine 3 Lead: Engine 3 pictures (Chart Reader inputs), switch OFF
 - New `services/core/logic/engine3/picture/`: every candle 1m–daily, market context (last 30/60/120 min, swings,
   tries, session, 1h/4h, zones today), command-center numbers (Engine 25), three chart pictures (5m close-up, 10m
@@ -911,7 +919,6 @@ Newest at the bottom. One short entry per work session.
   `scripts/research/engine3Picture/pictureAt.mjs`; CI `engine3-reader-picture` (also runs the reader tests, which had no CI).
 - Lookahead found and fixed during the build (provider 1h bar held the whole hour); a test now guards it.
 - Waits on owner: merge, then `ENGINE3_PICTURE_ENABLED=yes`; then the Chart Reader cost OK (~$60/month).
-
 ## 2026-12-10 ~12:10 AZ — Engine 3 Lead: Chart Reader AI built (shadow, switch OFF)
 - Owner approved ~$60/month (11:50). `logic/engine3/chartReader/` + `routes/engine3ChartReader.js`: reads the three
   pictures + facts at each 10m close with Claude Sonnet 5.5; every read checked (no trade-call wording, invented numbers
