@@ -341,3 +341,46 @@ recovery reading or probability is certified.
   scheduled live Engine25 production readout. Feature remains default
   OFF and the PR is not merged or deployed. Intraday US10Y/US30Y
   and oil futures CL/BZ 502s remain unresolved.
+
+## Phase 13: FIRST ACTUAL HISTORICAL BACKTEST — HOLD/NOT LOCKED (Dec 10, 2026)
+- New fixed-rule actual OHLC study `crossMarketsActualBarStudyV1.js` and
+  one-time existing-route runner `crossMarketsActualBarStudy.mjs`.
+  GitHub Actions `engine25-cross-markets-real-study.yml` executed at
+  2026-12-10 21:50 UTC, successful run **48655810898**.
+- Data received: 899 ESZ6 candles, 324 BTCZ6 candles and 899 each
+  QQQ/NVDA/direct I:VIX, all **4-hour requested**. Latest forming bar
+  excluded. No data or credentials were written to the repository.
+- Exact same-opening-timestamp join in initial run 48655482324 gave
+  **zero valid pairs** because equity and ES 4h bars use different start
+  conventions. No accuracy claim based on that failed join.
+- Corrected next run uses latest available completed leader bar
+  (`open+4h <= ES bar close`) within an 8h data age window;
+  this is conservative *assuming* source bars actually use 4h close
+  timestamps, but not independently exchange-calendar-certified.
+- **Primary outcome** is ES next **contiguous** 4h bar's direction,
+  with fixed 50/5/5 SMI; chronological 70/30 train/holdout.
+  812 eligible ES observations; last 244 are holdout. Holdout:
+  - ES SMI alone: **133/244 = 54.5%**.
+  - ES SMI + inverse VIX momentum agreement: **90/161 = 55.9%**.
+  - ES SMI + inverse VIX disagreement: **27/47 = 57.4%**.
+  - For the 208 holdout ES bars where VIX was available, baseline
+    was **117/208 = 56.3%**; VIX agreement **did NOT improve** it.
+  - Full five-market consensus ES+VIX+BTC+QQQ+NVDA:
+    **30/56 = 53.6%**.
+  - First eligible ES signal per UTC date (reduces overlapping
+    repeated observations but is not independent-event proof):
+    ES-only **19/41 = 46.3%**, ES+inverse-VIX
+    **10/26 = 38.5%**, full five-market **3/13 = 23.1%**.
+- Training ES-only 284/568=50.0%; VIX agreement 161/325=49.5%,
+  full five-market 3/8=37.5%. These do not independently demonstrate
+  the desired directional advantage.
+- **Decision: DO NOT LOCK / ACTIVATE TRADING DECISIONS**. Real-data
+  provisional backtest provides **no convincing evidence** of predictive
+  improvement in the tested horizon. Keep SMI display as a research
+  indicator only. Other horizons, event-level reversals, proper
+  exchange/session parity, and true out-of-sample replication need
+  separate predeclared validation before considering claims of accuracy.
+- No fill/slippage model; chronological split is not embargoed around
+  the boundary; 4h provider bars and roll/contract histories remain
+  uncertified. Repeated adjacent 4h signals are correlated. Numbers are
+  descriptive, not independent trade win rates or probabilities.
