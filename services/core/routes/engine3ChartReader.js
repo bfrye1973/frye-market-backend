@@ -1,8 +1,8 @@
 // Engine 3 CHART READER — the AI that looks at the pictures at every 10m close (rulebook §0b, playbook
 // docs/engine3/CHART_READER.md). SHADOW: its read is saved and shown, it changes nothing in trading.
 // Switch ENGINE3_CHART_READER_ENABLED (default OFF); also needs ENGINE3_PICTURE_ENABLED and ANTHROPIC_API_KEY (Render env only).
-// Owner approved the cost Dec 10 2026 (~$60/month). Hard caps: ENGINE3_CHART_READER_MAX_PER_DAY (default 150 reads)
-// and ENGINE3_CHART_READER_MAX_USD_PER_DAY (default 3.50). Fails safe: any error or cap = no read; nothing waits for it.
+// Owner approved the cost Dec 10 2026 (~$60/month). Runaway caps only (owner Dec 10 12:37: don't limit while training): ENGINE3_CHART_READER_MAX_PER_DAY (default 300)
+// and ENGINE3_CHART_READER_MAX_USD_PER_DAY (default 50). Fails safe: any error or cap = no read; nothing waits for it.
 //
 // Routes (under /api/v1):
 //   GET /engine3/chart-reader/latest              the latest read + conflict flag + budget
@@ -32,7 +32,7 @@ export const costUsd = (model, usage) => {
 const azStamp = (ms) => { const d = new Date(ms - 7 * 3600e3).toISOString(); return { date: d.slice(0, 10), hhmm: d.slice(11, 16).replace(":", "") }; };
 
 /** One call to the Claude Messages API with the pictures (PNG) and the facts text. */
-export async function callClaude({ apiKey, model, system, images, text, fetchImpl = globalThis.fetch, timeoutMs = 90000, maxTokens = 4000, effort = "low" }) {
+export async function callClaude({ apiKey, model, system, images, text, fetchImpl = globalThis.fetch, timeoutMs = 240000, maxTokens = 16000, effort = "high" }) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
@@ -41,7 +41,7 @@ export async function callClaude({ apiKey, model, system, images, text, fetchImp
       headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({
         // Thinking tokens count toward max_tokens (Dec 10 first live read spent all 1200 on thinking and wrote nothing).
-        // Low effort keeps thinking short; 4000 leaves room for the JSON read.
+        // Owner Dec 10 12:37: "dont put limits right now how much to talk" — high effort, room to think and answer.
         model, max_tokens: maxTokens, system, output_config: { effort },
         messages: [{ role: "user", content: [...images.map((b) => ({ type: "image", source: { type: "base64", media_type: "image/png", data: b.toString("base64") } })), { type: "text", text }] }],
       }),
@@ -61,9 +61,9 @@ function pictureRange(pics) {
 
 export function makeChartReader({ env = process.env, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console.log, readDocs = null } = {}) {
   const model = String(env.ENGINE3_CHART_READER_MODEL || "claude-sonnet-5-5");
-  const maxPerDay = Number(env.ENGINE3_CHART_READER_MAX_PER_DAY || 150);
-  const maxUsdPerDay = Number(env.ENGINE3_CHART_READER_MAX_USD_PER_DAY || 3.5);
-  const effort = ["low", "medium", "high"].includes(String(env.ENGINE3_CHART_READER_EFFORT || "").toLowerCase()) ? String(env.ENGINE3_CHART_READER_EFFORT).toLowerCase() : "low";
+  const maxPerDay = Number(env.ENGINE3_CHART_READER_MAX_PER_DAY || 300); // one read per 10m close is ~140 a day
+  const maxUsdPerDay = Number(env.ENGINE3_CHART_READER_MAX_USD_PER_DAY || 50); // owner Dec 10: don't limit while training; this only stops a runaway
+  const effort = ["low", "medium", "high"].includes(String(env.ENGINE3_CHART_READER_EFFORT || "").toLowerCase()) ? String(env.ENGINE3_CHART_READER_EFFORT).toLowerCase() : "high";
   const st = { enabled: chartReaderEnabled(env), keyPresent: !!env.ANTHROPIC_API_KEY, model, effort, day: null, readsToday: 0, usdToday: 0, reads: 0, rejected: 0, errors: 0, skippedBudget: 0, lastError: null, lastMs: null };
   let latest = null, running = false;
   const docs = readDocs || (() => ({
