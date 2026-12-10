@@ -1,3 +1,4 @@
+import {calculateSMI,swingStructure} from "../logic/engine25/crossMarketsV1.js";
 // Explicit one-time read-only source diagnostic for Engine 25. No writes,
 // no licensed OHLC dumps, no API keys, no orders, no subscriptions.
 // Reads seven existing backend chart endpoints once; logs only compact status.
@@ -9,8 +10,28 @@ const checks=[
   ["BRENT","/api/v1/futures/ohlc?symbol=BZ&timeframe=4h&limit=100&debug=1"],
   ["QQQ","/api/v1/ohlc?symbol=QQQ&timeframe=4h&limit=100"],
   ["NVDA","/api/v1/ohlc?symbol=NVDA&timeframe=4h&limit=100"],
-  ["TLT","/api/v1/ohlc?symbol=TLT&timeframe=4h&limit=100"]
+  ["TLT","/api/v1/ohlc?symbol=TLT&timeframe=4h&limit=100"],
+  ["VIX","/api/v1/ohlc?symbol=I%3AVIX&timeframe=4h&limit=100"]
 ];
+const provisional=(rows)=>{
+ // Keep the latest potentially forming bar OUT. The presence of a successor
+ // suggests, but does not exchange-certify, the preceding bar is completed.
+ const input=rows.slice(0,-1).map(b=>({time:b.time*1000,
+   high:b.high,low:b.low,close:b.close}));
+ if(input.length<55||input.some(b=>![b.time,b.high,b.low,b.close].every(Number.isFinite)))
+   return {status:"INSUFFICIENT_VALID_HISTORY"};
+ try{
+  const smi=calculateSMI(input,{kLength:50,dLength:5,emaLength:5});
+  const a=smi.at(-1),p=smi.at(-2);
+  const structure=swingStructure(input);
+  return {status:"PROVISIONAL_UNCERTIFIED_BAR_ALIGNMENT",
+    asOfBarOpenTime:input.at(-1).time/1000,
+    smiMain:Number(a.main.toFixed(3)),smiSignal:Number(a.signal.toFixed(3)),
+    smiDirection:a.main>p.main?"RISING":a.main<p.main?"FALLING":"FLAT",
+    priceStructure:structure.state,
+    caveat:"TradingView/exchange session alignment and bar finality NOT verified"};
+ }catch{return {status:"CALCULATION_UNAVAILABLE"};}
+};
 const compact=(name,result)=>{
  const futures=!Array.isArray(result);
  const rows=futures?result?.bars:result;
@@ -22,6 +43,7 @@ const compact=(name,result)=>{
    sourceTimeframe:futures?result?.timeframe??null:"4h_requested",
    firstOpenTime:first?.time??null,lastOpenTime:last?.time??null,
    lastClose:Number.isFinite(last?.close)?last.close:null,
+   provisionalSMI:rows.length>=55?provisional(rows):null,
    note:"RAW_CHART_OBSERVATION_NOT_CERTIFIED_COMPLETED_4H_BAR"};
 };
 for(const [symbol,path] of checks){
