@@ -78,3 +78,40 @@ export function packetFromExistingFuturesOhlc({instrument,payload,
     provider:"EXISTING_FUTURES_OHLC",sourceSymbol:contract,
     sessionStatus,contractSpecific:true,bars:rows};
 }
+
+
+// Verified 4h equity/ETF/direct-index candles from an existing licensed
+// source. Requires explicit end times because 9:30-16:00 ET equity sessions
+// include a shortened final 4h window (and exchange early closes).
+// An unverified historical timestamp or daily Engine25 summary is rejected.
+// No calendar is fabricated from the wall clock or UTC alone.
+const EQUITY_ROOTS=Object.freeze({QQQ:"QQQ",NVDA:"NVDA",TLT:"TLT",VIX:"I:VIX"});
+export function packetFromVerifiedEquity4h({instrument,payload,sessionStatus,
+  trustSource=false}={}){
+  const expected=EQUITY_ROOTS[instrument];
+  if(!expected)throw Error("EQUITY_INSTRUMENT_UNSUPPORTED");
+  if(trustSource!==true||payload?.verified!==true||
+    payload?.providerLicensed!==true)throw Error("EQUITY_PROVENANCE_UNVERIFIED");
+  if(payload?.sourceSymbol!==expected||payload?.timeframe!=="4h"||
+    payload?.timestampType!=="OPEN_MS"||!Array.isArray(payload?.bars))
+    throw Error("EQUITY_OHLC_CONTRACT_MISMATCH");
+  if(!["OPEN","CLOSED","HALTED"].includes(sessionStatus))
+    throw Error("EQUITY_SESSION_UNVERIFIED");
+  if(payload.bars.length===0)throw Error("EQUITY_EMPTY_BAR_SET");
+  const bars=[];
+  for(const b of payload.bars){
+    const time=b?.time,end=b?.endTime;
+    if(![time,end,b?.high,b?.low,b?.close].every(num)||
+      !Number.isInteger(time)||!Number.isInteger(end)||
+      time<1e12||end<=time||end-time>14400000||
+      b.low>b.high||b.close<b.low||b.close>b.high)
+      throw Error("EQUITY_BAR_FINALITY_UNVERIFIED");
+    // For each abbreviated bar, the upstream session-aware aggregator MUST
+    // certify the actual end time, rather than assume open+4h.
+    if(b.completed!==true)throw Error("EQUITY_BAR_NOT_FINAL");
+    bars.push({time,endTime:end,high:b.high,low:b.low,close:b.close});
+  }
+  return {verified:true,proxy:false,timeframeMs:14400000,
+    timestampType:"OPEN_MS",provider:payload.provider,
+    sourceSymbol:expected,sessionStatus,bars};
+}
