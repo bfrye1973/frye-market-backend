@@ -50,3 +50,13 @@ test('mirror: BUYERS_TAKING_OVER from a held support rejection, absorption read,
  const {out}=run([[3,7244,7245,7238,7239],[4,7239,7240,7235.75,7238],[15,7246,7249.5,7245,7248,'ABSORPTION_BUYERS'],[20,7249,7254,7248,7253]],{lines});
  assert.deepEqual(out.filter(e=>e.side==='BUYERS_TAKING_OVER').map(e=>e.change),['STAGE1','STAGE2','STAGE3']);
 });
+
+test('worker snapshot exposes the completed lastBar; takeover steps from a worker snapshot (watch-only wiring)',async()=>{
+ const {createLiveWorker}=await import('../logic/engine18/engine18LiveWorker.js');
+ const w=createLiveWorker({profileSession:'SESSION'});const T=1796913000;
+ for(let i=0;i<5;i++){const ts=(T+i*60+5)*1e6;w.ingest({kind:'BBO',presence:3,bid:7000,ask:7000.25,ts});w.ingest({kind:'TRADE',presence:1,price:7000+i,size:10,aggressor:1,ts})}
+ const s=w.snapshot();assert.ok(s.lastBar,'lastBar present');assert.equal(s.lastBar.t,T+4*60,'close time of the last COMPLETED minute');
+ assert.equal(s.lastBar.c,7003);
+ const to=createTakeover();assert.deepEqual(to.step({t:s.lastBar.t,bar:s.lastBar,levels:levelsAt({price:s.lastBar.c,lines:s.lines||[],zones:[],watched:s.watchedLevels||[]}),readType:s.currentRead?.type??null}),[]);
+ assert.equal(to.snapshot().schema,'engine18.takeover.v1');
+});
