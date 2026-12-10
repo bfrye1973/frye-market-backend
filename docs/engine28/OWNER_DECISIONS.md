@@ -38,3 +38,13 @@ Dated record of decisions by the owner (Brian). Never delete an entry; if a deci
 
 ## 2026-12-09 16:42 — Dec 9 stop changes reverted (owner)
 - Owner: changing the stop rules mid-stream would break the learning system. #716 (halfway -> entry zone midline) and #717 (after P1: BE until halfway P1->P2, then 30%) are reverted. Original rules are live again: halfway to P1 -> breakeven; after P1 -> stop locks 50% of the best profit right away, only tightening, never worse than breakeven.
+
+## 2026-12-10 06:58 AZ — Event blackout for FOMC and CPI (OWNER-LOCKED: "lock this so it doesnt happen again")
+Case: the Dec 9 18:46 AZ SHORT (3 MES @ 7192, stop 7244.25) was held through FOMC (Dec 9) and the Dec 10 CPI release. At 06:30 AZ the CPI spike traded at 7259, through the stop.
+- **FOMC decision days:** flat **1 hour before the 2:00 PM ET decision**. Engine 8 closes any open Strategy 1 PAPER trade at market and the Ironbeam mirror copies the close. Engine 6 gives **no new GO from then until the next regular-session open (9:30 AM ET)**.
+- **CPI release days:** flat **1 hour before the 8:30 AM ET release**. **No new GO until the 9:30 AM ET open.**
+- **All times are stored in New York time (America/New_York)** and converted. Arizona has no daylight saving, so in winter (EST) CPI is 6:30 AM AZ (close by 5:30), FOMC is 12:00 PM AZ (close by 11:00) and the open is 7:30 AM AZ. In summer (EDT) each is one hour earlier in AZ.
+- Dates come from a checked-in event calendar (Fed FOMC calendar, BLS CPI schedule; public dates). If the calendar is missing or out of date, the system fails safe: alert the owner and treat it as no-trade for the next listed event window.
+- CPI does **not** always follow FOMC. Each event has its own window.
+- Owner question still open: add jobs reports (NFP) too.
+- Status: decided, **not yet coded**. It is built after Engine 8 fixes the Dec 10 stop-not-fired bug (#425), one fix at a time. Engine 6 owns the entry block; Engine 8 owns the close.
