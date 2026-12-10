@@ -10,6 +10,7 @@
 //   ENGINE28A_REPLAY_AUDIT_START=HHMM (default 0000)
 //   ENGINE28A_REPLAY_AUDIT_END=HHMM   (default 2359)
 
+import { isEsSnapshotFileName, esSnapshotTimeFromName, resolveEsSnapshotFile, parseEsSnapshot } from "../logic/replay/esReplayFiles.js";
 import fs from "fs";
 import path from "path";
 
@@ -270,11 +271,11 @@ const times =
   fs.readdirSync(dayDir)
     .filter(
       (name) =>
-        /^\d{4}\.json$/.test(name)
+        isEsSnapshotFileName(name)
     )
     .map(
       (name) =>
-        name.replace(".json", "")
+        esSnapshotTimeFromName(name)
     )
     .filter(
       (time) =>
@@ -284,21 +285,22 @@ const times =
           end
         )
     )
-    .sort();
+    .sort()
+    .filter((time, index, all) => all.indexOf(time) === index);
 
 const rows = [];
 
 for (const time of times) {
   const file =
-    path.join(
+    resolveEsSnapshotFile(
       dayDir,
-      time + ".json"
+      time
     );
 
   let snapshot;
 
   try {
-    snapshot = readJson(file);
+    snapshot = parseEsSnapshot(file, fs.readFileSync(file));
   } catch (error) {
     rows.push({
       time,

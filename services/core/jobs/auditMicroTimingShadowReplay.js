@@ -9,6 +9,7 @@
 // Reads JSON snapshots recursively and prints one aggregate JSON report.
 // It never writes Replay or trading state.
 
+import { isEsSnapshotFileName, parseEsSnapshot } from "../logic/replay/esReplayFiles.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -46,9 +47,10 @@ function walk(dir) {
 
     if (
       entry.isFile() &&
-      entry.name
+      (entry.name
         .toLowerCase()
-        .endsWith(".json")
+        .endsWith(".json") ||
+        isEsSnapshotFileName(entry.name))
     ) {
       out.push(full);
     }
@@ -66,11 +68,9 @@ const unreadableFiles = [];
 for (const file of files) {
   try {
     snapshots.push(
-      JSON.parse(
-        fs.readFileSync(
-          file,
-          "utf8"
-        )
+      parseEsSnapshot(
+        file,
+        fs.readFileSync(file)
       )
     );
   } catch (error) {

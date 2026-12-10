@@ -1,0 +1,36 @@
+name: engine12-replay-storage
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/replay/esReplayFiles.js"
+      - "services/core/jobs/archiveEsReplaySnapshot.js"
+      - "services/core/jobs/cleanupEsReplayRetention.js"
+      - "services/core/routes/replay.js"
+      - "services/core/routes/dailyTradeReview.js"
+      - "services/core/routes/runAllEngines.js"
+      - "services/core/logic/investigator/lookupReplayWindow.js"
+      - "services/core/tests/engine12ReplaySlimGzip.test.js"
+      - ".github/workflows/engine12-replay-storage.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+      - name: Syntax
+        working-directory: services/core
+        run: |
+          node --check server.js
+          for f in logic/replay/esReplayFiles.js jobs/archiveEsReplaySnapshot.js jobs/cleanupEsReplayRetention.js routes/replay.js routes/dailyTradeReview.js routes/runAllEngines.js logic/investigator/lookupReplayWindow.js jobs/auditEngine28AReplayWindow.js jobs/replayAmdCycleV1.js jobs/auditMicroReplayLearning.js jobs/auditMicroTimingShadowReplay.js jobs/exportTradeInvestigatorFixtures.js logic/engine29/verifyImmutableReceipt.js logic/engine22/wave/runtimeStateStore.js; do node --check "$f"; done
+      - name: Replay storage tests
+        working-directory: services/core
+        run: node --test tests/engine12ReplaySlimGzip.test.js tests/engine12Engine27ReplayPreservation.test.js tests/engine12EsFuturesSessionGuard.test.js
+      - name: Reader tests
+        working-directory: services/core
+        run: node --test tests/tradeInvestigatorCore.test.js tests/tradeInvestigatorRoute.test.js tests/tradeInvestigatorFixtureExport.test.js tests/engine28DailyTradeReview.test.js tests/engine28AMicroReplayLearning.test.js tests/engine28AMicroTimingShadowReplayAudit.test.js tests/engine29ReceiptVerifier.test.js tests/engine22WaveRuntimeStateStore.test.js tests/engine28AAutoPaperLifecycle.test.js tests/engine28AAutoPaperEntryBridge.test.js

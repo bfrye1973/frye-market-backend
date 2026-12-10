@@ -1,5 +1,6 @@
 // Read-only forensic verification of existing Engine29 receipt bytes against ES Replay.
 // No Engine29 recomputation, mutation, execution, permission, or raw-payload response.
+import { parseEsSnapshot } from "../replay/esReplayFiles.js";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -100,7 +101,9 @@ export function verifyEngine29Receipt({
     return fail("INVALID_IDENTIFIER",400);
   }
   const receiptFile = path.join(receiptRoot, date, filename);
-  const esFile = path.join(esRoot, replayDate, replayTime + ".json");
+  const esPlain = path.join(esRoot, replayDate, replayTime + ".json");
+  // Plain JSON first, then the compressed copy (Dec 10 2026 storage change).
+  const esFile = fs.existsSync(esPlain) ? esPlain : esPlain + ".gz";
   let receiptBytes, replayBytes;
   try { receiptBytes = readRegularFile(receiptFile, receiptRoot, MAX_RECEIPT_BYTES); }
   catch (error) { return mapFsError(error); }
@@ -110,7 +113,7 @@ export function verifyEngine29Receipt({
   let receipt, replay;
   try {
     receipt = JSON.parse(receiptBytes.toString("utf8"));
-    replay = JSON.parse(replayBytes.toString("utf8"));
+    replay = parseEsSnapshot(esFile, replayBytes);
   } catch { return fail("INVALID_JSON",422,true); }
   if (receipt?.schema !== SCHEMA || !receipt?.timestamp ||
     typeof receipt !== "object" || Array.isArray(receipt)) {

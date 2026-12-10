@@ -17,6 +17,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 import { listEsReplayTimes, esReplaySnapshotPath } from "./replay.js";
+import { parseEsSnapshot } from "../logic/replay/esReplayFiles.js";
 import { listTrades, effectiveDollarsPerPoint } from "../logic/journal/tradeJournalStore.js";
 import { listNotExecutedTrades } from "../logic/journal/notExecutedTradeJournal.js";
 import { buildDailyTradeReview, collectReplayCycles, STRATEGY_ID } from "../logic/dailyTradeReview/buildDailyTradeReview.js";
@@ -32,7 +33,12 @@ export function defaultReviewDeps(dataDir = DATA_DIR) {
     listReplayTimes: async (d) => listEsReplayTimes(dataDir, d),
     readReplaySnapshot: async (d, t) => {
       try {
-        return await fsp.readFile(esReplaySnapshotPath(dataDir, d, t));
+        const file = esReplaySnapshotPath(dataDir, d, t);
+        const bytes = await fsp.readFile(file);
+        // Compressed and de-duplicated snapshots are restored to the full JSON bytes.
+        return file.endsWith(".gz")
+          ? Buffer.from(JSON.stringify(parseEsSnapshot(file, bytes)), "utf8")
+          : bytes;
       } catch (err) {
         if (err?.code === "ENOENT") return null;
         throw err;

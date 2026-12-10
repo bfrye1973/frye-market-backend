@@ -20,6 +20,38 @@ import { updateEngine12StorageHealthSafe } from "../logic/engine12/storageHealth
 
 const AZ_TZ = "America/Phoenix";
 const RETENTION_DAYS = 14;
+
+// Size cap (Dec 10 2026, Engine 11/14): besides 14 days, keep the ES Replay
+// folder under a share of the disk, deleting the oldest days first. Today and
+// yesterday are never removed by the cap. ES_REPLAY_MAX_BYTES overrides.
+const MAX_DISK_SHARE = 0.4;
+const SIZE_CAP_KEEP_NEWEST_DAYS = 2;
+
+export function replaySizeCapBytes(replayRoot, env = process.env) {
+  const explicit = Number(env.ES_REPLAY_MAX_BYTES);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  try {
+    const st = fs.statfsSync(replayRoot);
+    return Math.floor(Number(st.blocks) * Number(st.bsize) * MAX_DISK_SHARE);
+  } catch {
+    return null;
+  }
+}
+
+// Oldest-first date folders to remove so that total stays under the cap.
+export function selectSizeCapDeletions({ dated, totalBytes, capBytes, keepNewest = SIZE_CAP_KEEP_NEWEST_DAYS }) {
+  if (!Number.isFinite(capBytes) || capBytes <= 0 || totalBytes <= capBytes) return [];
+  const sorted = [...dated].sort((a, b) => a.name.localeCompare(b.name));
+  const removable = sorted.slice(0, Math.max(0, sorted.length - keepNewest));
+  const out = [];
+  let remaining = totalBytes;
+  for (const d of removable) {
+    if (remaining <= capBytes) break;
+    out.push(d);
+    remaining -= d.bytes;
+  }
+  return out;
+}
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const __filename = fileURLToPath(import.meta.url);
@@ -389,6 +421,33 @@ export function runReplayRetention({
       }
     }
 
+    // Size cap: measure the protected date folders and add the oldest ones
+    // when the 14-day window alone would leave the folder over the cap.
+    const capBytes = replaySizeCapBytes(normalizedReplayRoot);
+    result.sizeCapBytes = capBytes;
+    result.sizeCapDirectories = [];
+    try {
+      const datedProtected = [];
+      for (const entry of result.protectedEntries) {
+        if (entry.classification !== "PROTECTED_RETENTION_WINDOW") continue;
+        const usage = countDirectoryTree(entry.path);
+        datedProtected.push({ ...entry, files: usage.files, bytes: usage.bytes, directories: usage.directories, nestedSymlinks: usage.symlinks });
+      }
+      const keptBytes = datedProtected.reduce((n, d) => n + d.bytes, 0);
+      result.keptBytesBeforeSizeCap = keptBytes;
+      for (const d of selectSizeCapDeletions({ dated: datedProtected, totalBytes: keptBytes, capBytes })) {
+        const candidate = { ...d, eligible: true, classification: "ELIGIBLE_SIZE_CAP", sizeCap: true };
+        candidates.push(candidate);
+        result.sizeCapDirectories.push(candidate);
+        result.candidateDirectories += 1;
+        result.candidateFiles += d.files;
+        result.candidateBytes += d.bytes;
+      }
+    } catch (error) {
+      result.partialFailure = true;
+      result.failures.push({ path: normalizedReplayRoot, stage: "SIZE_CAP_MEASURE", error: String(error?.message || error) });
+    }
+
     if (deletionAllowed) {
       for (const candidate of candidates) {
         try {
@@ -412,7 +471,8 @@ export function runReplayRetention({
             parent !== normalizedReplayRoot ||
             name !== candidate.name ||
             !parseValidDateYmd(name) ||
-            name >= window.protectedStartDate
+            (candidate.sizeCap !== true && name >= window.protectedStartDate) ||
+            (candidate.sizeCap === true && name >= window.currentArizonaDate)
           ) {
             throw new Error(
               "CANDIDATE_FAILED_PREDELETE_REVALIDATION"
