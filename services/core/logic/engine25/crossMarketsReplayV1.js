@@ -6,6 +6,8 @@ import {calculateSMI,completedBars,swingStructure} from "./crossMarketsV1.js";
 const ok=x=>typeof x==="number"&&Number.isFinite(x);
 const DIRECTIONS=Object.freeze({SMI_CROSS_UP:"UP",SMI_CROSS_DOWN:"DOWN",
   SWING_HH:"UP",SWING_HL:"UP",SWING_LH:"DOWN",SWING_LL:"DOWN"});
+const family=type=>typeof type==="string"&&type.startsWith("SMI_")?"SMI":
+  typeof type==="string"&&type.startsWith("SWING_")?"SWING":null;
 
 export function extractClosedBarEvents({symbol,bars=[],timeframeMs=14400000,nowMs,
   settings={kLength:50,dLength:5,emaLength:5},pivotLeft=2,pivotRight=2}={}){
@@ -60,7 +62,8 @@ export function measureCrossMarketLeadLag({leaderEvents=[],esEvents=[],
   for(const follow of es){
     for(let i=leader.length-1;i>=0;i--){
       const lead=leader[i],delta=follow.knownAt-lead.knownAt;
-      if(delta<minimumLeadMs||delta>maximumLeadMs||lead.direction!==follow.direction||used.has(i))continue;
+      if(delta<minimumLeadMs||delta>maximumLeadMs||lead.direction!==follow.direction||
+        !family(lead.type)||family(lead.type)!==family(follow.type)||used.has(i))continue;
       // Do not match ES to itself, or inflate evidence by reusing a lead event.
       if(lead.symbol==="ES")continue;
       used.add(i);
