@@ -62,3 +62,23 @@ test("invalid intervals cannot hide an ambiguous overlap",()=>{
    {id:"x",start:T,end:T+5*H},{id:"y",start:T+4*H,end:T+10*H}
  ]}),/OVERLAPPING_ELIGIBLE_INTERVALS/);
 });
+
+test("duplicate overlap window IDs cannot join unrelated historical sessions",()=>{
+ assert.throws(()=>study({eligibleIntervals:[
+   {id:"repeat",start:T,end:T+10*H},
+   {id:"repeat",start:T+12*H,end:T+23*H}
+ ]}),/DUPLICATE_ELIGIBLE_INTERVAL_ID/);
+});
+test("missing ES 4-hour bar inside a session is ungradable, not follow-through",()=>{
+ const incomplete=bars.filter(b=>b.time!==T+3*H);
+ const r=study({leaderEvents:[mk("btc1","BTC","UP",2)],esBars:incomplete});
+ assert.equal(r.train.gradedEpisodes,0);
+ assert.equal(r.train.ungradableEpisodes,1);
+ assert.equal(r.train.observedFollowThroughPercent,null);
+ assert.equal(r.train.directionalFollowThrough,0);
+ assert.equal(r.train.oppositeDirection,0);
+});
+test("consecutive 4-hour ES bars in same session remain eligible",()=>{
+ const r=study({leaderEvents:[mk("btc1","BTC","UP",2)]});
+ assert.equal(r.train.gradedEpisodes,1);
+});
