@@ -60,7 +60,8 @@ export function evaluateResearchCohort({symbol,leaderEvents=[],esEvents=[],esBar
     const episodes=[];
     for(const e of subset.leader){
       const last=episodes.at(-1);
-      if(!last||e.knownAt-last.knownAt>=episodeSeparationMs)
+      if(!last||e.windowId!==last.windowId||
+         e.knownAt-last.knownAt>=episodeSeparationMs)
         episodes.push(e);
     }
     const grades=episodes.map(e=>{
