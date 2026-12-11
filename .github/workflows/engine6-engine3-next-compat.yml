@@ -16,5 +16,7 @@ jobs:
           node-version: '22'
       - name: Check Engine6 source gate syntax
         run: node --check services/core/logic/engine6/engine3V7LiveGate.js
+      - name: Syntax check canonical snapshot with NEXT scoped target floor
+        run: node --check services/core/jobs/buildStrategySnapshot.js
       - name: Source-next and legacy-v7 contract regression
         run: node --test services/core/tests/engine6Engine3NextCompatibility.test.js
