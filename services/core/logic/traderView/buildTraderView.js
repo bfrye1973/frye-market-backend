@@ -916,7 +916,7 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   const summary = [
     position ? `In a ${position.direction} ${position.contracts} MES from ${pts(position.entryPrice)}${position.pointsOpen != null ? ` (${position.pointsOpen >= 0 ? "+" : ""}${pts(position.pointsOpen)} pts)` : ""}; stop ${position.stop.price != null ? pts(position.stop.price) : "on 50% profit lock"}.` : null,
     zoneLine,
-    v7Live && !position ? `Engine 3 v7 (live): ${reaction.plainEnglish}` : null,
+    v7Live && !position ? `${E3NAME} (live): ${reaction.plainEnglish}` : null,
     market.sec.plainEnglish,
     position ? "Engines 3 and 4 stand down for new entries until the trade is closed." : v7Live ? (atZoneNow ? null : "Nothing to do until price reaches the zone.") : atZoneNow ? (reaction.status === "READY" ? "Engine 3 has a reaction; watching volume." : "Watching for a reaction at the zone.") : "Nothing to do until price reaches the zone.",
   ].filter(Boolean).join(" ");

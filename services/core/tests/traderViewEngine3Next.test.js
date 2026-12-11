@@ -41,7 +41,7 @@ test("new Engine 3 live: the Engine 3 card is the new engine, old v5 kept for co
   assert.match(r.facts.find((f) => f.label === "Price vs midline").value, /4\.50 pts above the midline 7380\.00/);
   assert.equal(tv.sections.permission.sourceEngine, "Engine 6");
   assert.equal(tv.engine3Source, "next");
-  assert.ok(!JSON.stringify(tv.checklist ?? tv).includes("Engine 3 v7"), "no v7 names while the new engine is live");
+  assert.ok(!JSON.stringify(tv).includes("Engine 3 v7"), "no v7 names anywhere while the new engine is live (incl. the Right now text)");
 });
 
 test("GO with entry OK, GO waiting for candles, negotiation alert, Engine 22 alert, data problem", () => {
