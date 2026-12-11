@@ -2,6 +2,7 @@
 // Existing OHLC routes only. No licensed raw OHLC output, credentials,
 // backend changes, execution, subscriptions or scheduler.
 import {studyHourlyCrossMarketLeads} from "../logic/engine25/crossMarketsHourlyLeadStudyV1.js";
+import {investigateHourlyEsSelloffs} from "../logic/engine25/crossMarketsHourlyEventInvestigationV1.js";
 const BASE="https://frye-market-backend-1.onrender.com";
 const urls={
  ES:"/api/v1/futures/ohlc?symbol=ES&timeframe=1h&limit=1500&debug=1",
@@ -37,3 +38,8 @@ console.log(JSON.stringify({
  report:"HOURLY_ES_SELLOFF_LEADING_MARKET_STUDY",
  ...studyHourlyCrossMarketLeads({series})
 }));
+
+const investigation=investigateHourlyEsSelloffs({series});
+const {selloffCases,...aggregate}=investigation;
+console.log(JSON.stringify({report:"ES_HOURLY_SELLOFF_EVENT_INVESTIGATION",...aggregate}));
+console.log(JSON.stringify({report:"ES_HOURLY_SELLOFF_CASES",cases:selloffCases}));
