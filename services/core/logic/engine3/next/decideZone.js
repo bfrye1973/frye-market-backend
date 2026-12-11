@@ -244,7 +244,6 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   // Replay every 5m close of the visit to now, in time order (stateless rebuild of the GO).
   const history = [];
   let go = null, last = null;
-  const firstClose = e5[0]?.closeTimeMs ?? null;
   for (const c of e5) {
     const t = c.closeTimeMs, p = c.close;
     const st = statusAt(timeline, t)?.status ?? null;
@@ -258,7 +257,6 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
       if (!ev) continue;
       const blocks = blocksAt(D, t, p, e5, e10, z, ep.approachSide, cfg, { ride: ev.kind === "EMA10_RIDE" });
       if (!atZone(p)) blocks.push({ code: "NOT_AT_ZONE", rule: "0c", text: "a GO starts only with price in the zone or its approach-side buffer" });
-      if (t === firstClose) blocks.push({ code: "FIRST_BAR_BACK", rule: 3, text: "no call on the first bar back at the zone" });
       if (!priceFeedOk && t === e5.at(-1).closeTimeMs) blocks.push({ code: "PRICE_FEED_BAD", rule: "data", text: "price feed does not match the 1m bars" });
       cand[D] = { event: ev, blocks };
     }

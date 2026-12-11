@@ -136,7 +136,8 @@ EDGE_HOLD; 2-cycle hold; 5m/1m cancels, anchor, box, opposing control; 5m weaken
 acceptance counting closes outside the zone; the inside-zone check switched off by stable GO; stable GO ignoring warnings;
 Rule B + chop-negotiation holder machinery; defense quality score; 2 shadow copies of the engine; the state file;
 the fib reclaim GO; the Engine 22 wave-end grade bump and kill; the chase guard (for now); rule 14 (until Engine 18 is efficient);
-held break, 3 defended tests and acceptance as GO signals (18:31); the edge sweep and the liquidity grab (18:47); the 60-min GO time limit (18:44).
+held break, 3 defended tests and acceptance as GO signals (18:31); the edge sweep and the liquidity grab (18:47); the 60-min GO time limit (18:44);
+the "no call on the first bar back" wait (19:15: the rules already wait for completed closes).
 
 ## 1. Engine 3's one job
 Engine 26 says **where** (the owner's zones). **Engine 3 says what price is doing there**: is buyer or seller control developing at this zone, right now — LONG, SHORT or NEUTRAL, with a grade and whether entry is OK now.
