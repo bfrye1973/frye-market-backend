@@ -176,3 +176,19 @@ test("status shows the price of the ticket's contract (right future), never fail
   const none = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl });
   assert.equal(none.quote, null);
 });
+
+test("cancel one order group: only that entry + its stop, the other order stays", async () => {
+  const { ownerCancelGroup } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const s = stubFetch();
+  await ownerPlaceOrder({ ...ORDER, side: "SELL", limitPrice: 7102, stopPrice: 7111, targetPrice: 7030 }, { env: ENV, send: quiet, fetchImpl: s.fetchImpl });
+  await ownerPlaceOrder({ ...ORDER, side: "SELL", limitPrice: 7099, stopPrice: 7111, targetPrice: 7030 }, { env: ENV, send: quiet, fetchImpl: s.fetchImpl });
+  const st = await ownerStatus({ account: "DEMO", env: ENV, fetchImpl: s.fetchImpl });
+  assert.equal(st.workingOrders.length, 4);
+  assert.equal(st.workingOrders.find((o) => o.orderId === "P1-SL").parentOrderId, "P1");
+  const r = await ownerCancelGroup({ account: "DEMO", orderId: "P1" }, { env: ENV, send: quiet, fetchImpl: s.fetchImpl });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.results.map((x) => x.orderId).sort(), ["P1", "P1-SL"]);
+  const after = await ownerStatus({ account: "DEMO", env: ENV, fetchImpl: s.fetchImpl });
+  assert.deepEqual(after.workingOrders.map((o) => o.orderId).sort(), ["P2", "P2-SL"]);
+  assert.equal((await ownerCancelGroup({ account: "DEMO", orderId: "P9" }, { env: ENV, send: quiet, fetchImpl: s.fetchImpl })).error, "NO_WORKING_ORDER_WITH_THAT_ID");
+});

@@ -85,7 +85,7 @@ export async function ownerStatus({ account: a, contract, env = process.env, fet
       positions: p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0)
         .map((x) => ({ symbol: x.exchSym, side: x.side ?? null, quantity: Math.abs(Number(x.quantity)), price: num(x.price) })),
       workingOrders: flattenOrders(o.orders).filter((x) => x.orderId && isMes(x) && isWorking(x))
-        .map((x) => ({ orderId: x.orderId, type: x.orderType, side: x.side, quantity: num(x.quantity), stopPrice: num(x.stopPrice) || null, limitPrice: num(x.limitPrice) || null })),
+        .map((x) => ({ orderId: x.orderId, parentOrderId: x.parentOrderId ?? null, symbol: x.exchSym, type: x.orderType, side: x.side, quantity: num(x.quantity), stopPrice: num(x.stopPrice) || null, limitPrice: num(x.limitPrice) || null })),
     };
   } catch {
     return { ok: false, error: "OWNER_STATUS_EXCEPTION" };
@@ -166,6 +166,35 @@ export async function ownerCancelAll(req = {}, { env = process.env, send = sendP
     return { ok: results.every((x) => x.ok), account: acc, results };
   } catch {
     return { ok: false, error: "OWNER_CANCEL_EXCEPTION" };
+  }
+}
+
+// Cancel ONE order group (owner Dec 11, 2026): the order with this id plus its stop/target
+// children (orders whose parentOrderId is this id). Other orders are left alone.
+export async function ownerCancelGroup(req = {}, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+  try {
+    const acc = account(req.account);
+    if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+    if (env.OWNER_ORDER_TICKET_ENABLED !== "1") return { ok: false, error: "OWNER_ORDER_TICKET_DISABLED" };
+    const id = String(req.orderId || "").trim();
+    if (!id) return { ok: false, error: "ORDER_ID_REQUIRED" };
+    const c = client(env, acc, fetchImpl);
+    const o = await c.getOrders("ANY");
+    if (!o.ok) return { ok: false, error: o.error };
+    const group = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x) && isWorking(x)
+      && (String(x.orderId) === id || String(x.parentOrderId ?? "") === id));
+    if (group.length === 0) return { ok: false, error: "NO_WORKING_ORDER_WITH_THAT_ID" };
+    const seen = new Set();
+    const results = [];
+    for (const w of group) {
+      if (seen.has(String(w.orderId))) continue;
+      seen.add(String(w.orderId));
+      results.push({ orderId: w.orderId, ok: (await c.cancelOrder(w.orderId)).ok });
+    }
+    await notify(send, `Ironbeam ${acc}: one order cancelled`, `group ${id}: ${results.filter((x) => x.ok).length}/${results.length} cancelled`);
+    return { ok: results.every((x) => x.ok), account: acc, orderId: id, results };
+  } catch {
+    return { ok: false, error: "OWNER_CANCEL_GROUP_EXCEPTION" };
   }
 }
 
