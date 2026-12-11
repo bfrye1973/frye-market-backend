@@ -235,6 +235,17 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
       return { ok: true, positions: Array.isArray(r.data?.positions) ? r.data.positions : [] };
     },
 
+    // Market quotes for up to 10 symbols ("XCME:MES.Z26"). Read only. Ironbeam may return an
+    // empty list on the first call for a symbol it has not subscribed yet.
+    async getQuotes(exchSyms = []) {
+      const syms = exchSyms.filter(Boolean).slice(0, 10);
+      if (!syms.length) return { ok: false, error: "IRONBEAM_SYMBOL_MISSING" };
+      const r = await call("GET", `/market/quotes?symbols=${encodeURIComponent(syms.join(","))}`, undefined, { riskReducing: true });
+      if (!r.ok) return r;
+      const list = r.data?.Quotes ?? r.data?.quotes;
+      return { ok: true, quotes: Array.isArray(list) ? list : [] };
+    },
+
     async getFills() {
       const r = await call("GET", `/account/${acct()}/fills`, undefined, { riskReducing: true });
       if (!r.ok) return r;

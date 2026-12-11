@@ -50,17 +50,36 @@ async function notify(send, title, message) {
 const client = (env, acc, fetchImpl) =>
   createIronbeamClient({ env, account: acc, purpose: "OWNER_TICKET", ...(fetchImpl ? { fetchImpl } : {}) });
 
-// What is open in the account right now (positions + working MES orders).
-export async function ownerStatus({ account: a, env = process.env, fetchImpl } = {}) {
+// Price of the contract on the ticket, so the owner sees he is on the right future.
+// Same session as the status read (no extra login). Never fails the status: a bad
+// contract or an empty quote just comes back with a reason.
+async function contractQuote(c, contract) {
+  const code = String(contract || "").trim().toUpperCase();
+  if (!code) return null;
+  if (!/^MES[FGHJKMNQUVXZ]\d{1,2}$/.test(code)) return { contract: code, ok: false, error: "CONTRACT_NOT_MES" };
+  const symbol = mesExchSymFromContract(code);
+  const q = await c.getQuotes([symbol]);
+  if (!q.ok) return { contract: code, symbol, ok: false, error: q.error || "QUOTE_READ_FAILED" };
+  const row = q.quotes.find((x) => String(x?.s || "").toUpperCase() === symbol) || null;
+  if (!row) return { contract: code, symbol, ok: false, error: "NO_QUOTE_YET" };
+  return { contract: code, symbol, ok: true, last: num(row.l), bid: num(row.b), ask: num(row.a), high: num(row.hi), low: num(row.lo) };
+}
+
+// What is open in the account right now (positions + working MES orders), plus the price of
+// the contract typed on the ticket when one is given.
+export async function ownerStatus({ account: a, contract, env = process.env, fetchImpl } = {}) {
   try {
     const acc = account(a);
     if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
     const c = client(env, acc, fetchImpl);
     const [p, o] = [await c.getPositions(), await c.getOrders("ANY")];
     if (!p.ok || !o.ok) return { ok: false, error: p.error || o.error || "IRONBEAM_READ_FAILED" };
+    let quote = null;
+    try { quote = await contractQuote(c, contract); } catch { quote = { ok: false, error: "QUOTE_EXCEPTION" }; }
     return {
       ok: true,
       account: acc,
+      quote,
       ticketEnabled: env.OWNER_ORDER_TICKET_ENABLED === "1",
       killSwitch: env.IRONBEAM_KILL_SWITCH === "1",
       positions: p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0)

@@ -12,7 +12,7 @@ function requireOwner(req, res, next) {
 }
 const send = (res, out) => res.status(out?.ok ? 200 : 400).json(out);
 
-router.get("/status", requireOwner, async (req, res) => send(res, await ownerStatus({ account: req.query.account })));
+router.get("/status", requireOwner, async (req, res) => send(res, await ownerStatus({ account: req.query.account, contract: req.query.contract })));
 router.post("/order", requireOwner, async (req, res) => send(res, await ownerPlaceOrder(req.body || {})));
 router.post("/move-stop", requireOwner, async (req, res) => send(res, await ownerMoveStop(req.body || {})));
 router.post("/close-position", requireOwner, async (req, res) => send(res, await ownerClosePosition(req.body || {})));
