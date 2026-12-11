@@ -49,7 +49,7 @@ import { buildEngine22LifecycleReaction } from "../logic/engine3/engine22Lifecyc
 import { attachFastImbalanceReactionToConfluence } from "../logic/engine3/fastImbalanceReaction.js";
 import { attachCurrentLevelActionToConfluence } from "../logic/priceAction/currentLevelAction.js";
 import { deriveCandleCompletionTruth } from "../logic/engine3/candleCompletionTruth.js";
-import { fetchEngine3DiagnosticBarStack } from "../logic/engine3/fetchEngine3DiagnosticBars.js";
+import { fetchEngine3DiagnosticBarStack, fetchEngine3DiagnosticBars } from "../logic/engine3/fetchEngine3DiagnosticBars.js";
 import { listTrades } from "../logic/journal/tradeJournalStore.js";
 import { buildReactionObservation1m } from "../logic/engine3/buildReactionObservation1m.js";
 import { buildReactionValidation5m } from "../logic/engine3/buildReactionValidation5m.js";
@@ -9137,8 +9137,9 @@ patchedConfluence.context.reaction.paperScalpReaction =
         engine26LocationCandidate,
         engine26ReactionHandoff,
         bars1m: engine3DiagnosticBars?.oneMinute?.bars || [],
-        bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
-        bars10m: marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
+        // Deep 5m history when available (10m rebuilt from it, so both cover the same ~50 h); else the shared bars.
+        bars5m: engine3DiagnosticBars?.fiveMinuteNext?.ok ? engine3DiagnosticBars.fiveMinuteNext.bars : engine3DiagnosticBars?.fiveMinute?.bars || [],
+        bars10m: engine3DiagnosticBars?.fiveMinuteNext?.ok ? [] : marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
         currentPrice: [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice]
           .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null,
         evaluationTimeMs: nowMs,
@@ -10606,6 +10607,14 @@ String(symbol || "").toUpperCase() === "ES"
     }),
 ]);
    
+
+// NEW Engine 3 (audit F07): 600 completed 5m bars (~50 h) so a GO is rebuilt from its own visit even in long sessions,
+// across the daily halt and weekends. Only when ENGINE3_NEXT_ENABLED; a failure falls back to the shared 120 bars.
+if (engine3NextEnabled(process.env) && String(symbol || "").toUpperCase() === "ES" && engine3DiagnosticBars) {
+  try {
+    engine3DiagnosticBars.fiveMinuteNext = await fetchEngine3DiagnosticBars({ symbol, timeframe: "5m", limit: 600, coreBase: CORE_BASE, fetchJson });
+  } catch { engine3DiagnosticBars.fiveMinuteNext = null; }
+}
 
 console.log("Live Market Meter fetched");
 console.log("Engine21 alignment fetched");

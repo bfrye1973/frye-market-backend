@@ -154,7 +154,10 @@ test("Trader View line: shadow vs live, GO and entry text", () => {
   const v = buildEngine3NextView(node);
   assert.equal(v.role, "SHADOW");
   assert.match(v.text, /New Engine 3 \(shadow\): GO LONG — holding the midline since \d\d:\d\d AZ · entry OK/);
-  const liveNode = { confluence: { context: { reaction: { engine3Next: record, engine3V7Legacy: null } } } };
+  // LIVE only when Engine 6's permission actually came from the new engine (audit F19).
+  const swappedOnly = { confluence: { context: { reaction: { engine3Next: record, engine3V7Legacy: null } } } };
+  assert.equal(buildEngine3NextView(swappedOnly).role, "SHADOW");
+  const liveNode = { ...swappedOnly, permission: { paper: { engine3Source: "next" } } };
   assert.equal(buildEngine3NextView(liveNode).role, "LIVE");
   assert.equal(buildEngine3NextView({}), null);
 });
@@ -173,4 +176,47 @@ test("negotiation (chop) alert is logged once and wakes the Chart Reader; the Tr
   assert.deepEqual(logCycle(rec, { env, nowMs: END + MIN }), []);
   const v = buildEngine3NextView({ confluence: { context: { reaction: { engine3Next: rec } } } });
   assert.match(v.text, /NEUTRAL · Negotiation at the midline: a big move is likely soon\./);
+});
+
+import { rideEntryPlan } from "../logic/engine3/next/runEngine3Next.js";
+test("C: entry needs two candles IN A ROW in the trade direction", () => {
+  const go = { side: "LONG", startMs: T0 };
+  const c = (i, o, cl) => ({ startMs: T0 + i * 5 * MIN, closeTimeMs: T0 + (i + 1) * 5 * MIN, open: o, close: cl });
+  assert.equal(entryTiming(go, [c(0, 1, 2), c(1, 2, 1), c(2, 1, 2)], [], "5m").ok, false, "green, red, green = not in a row");
+  const ok = entryTiming(go, [c(0, 1, 2), c(1, 2, 1), c(2, 1, 2), c(3, 2, 3)], [], "5m");
+  assert.equal(ok.ok, true);
+  assert.equal(ok.atMs, T0 + 20 * MIN);
+});
+
+test("B: ride entry plan = limit at the midline, market after one 5m candle only inside the zone, no chase", () => {
+  const p = rideEntryPlan({ side: "LONG", signal: "EMA10_RIDE", startMs: T0 }, { low: 7000, high: 7040, midline: 7020 });
+  assert.deepEqual([p.type, p.limitPrice, p.fallbackAtMs, p.marketOnlyIfInZone, p.noChaseOutsideZone],
+    ["LIMIT_AT_MIDLINE_THEN_MARKET_IN_ZONE", 7020, T0 + 5 * MIN, { low: 7000, high: 7040 }, true]);
+  assert.equal(rideEntryPlan({ side: "LONG", signal: "SIDE_WINNING", startMs: T0 }, { low: 7000, high: 7040, midline: 7020 }), null);
+});
+
+test("F03: the entry location check uses Engine 26's approach side (buffer on that side only)", () => {
+  // Price 7043 is in the ABOVE buffer (6 pts) but not in a BELOW buffer.
+  const above = run({ currentPrice: 7043, bars1m: ones(7043, END), engine26Location: E26LOC({ approachSide: "ABOVE" }) });
+  const below = run({ currentPrice: 7043, bars1m: ones(7043, END), engine26Location: E26LOC({ approachSide: "BELOW" }) });
+  assert.equal(above.record.priceInZoneOrBand, true);
+  assert.equal(below.record.priceInZoneOrBand, false);
+});
+
+test("F18: a wake that fails is retried on the next tick (the seen mark advances only after handling)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e3next-"));
+  const env = { ENGINE3_NEXT_LOG_DIR: dir, ENGINE3_NEXT_ENABLED: "yes" };
+  let fail = true;
+  const w = startEngine3NextWatcher({ env, now: () => END - MIN, everyMs: 1e9,
+    pictureJob: () => ({ wakeNow: async () => { if (fail) throw new Error("x"); } }) });
+  w.stop();
+  const rec = { ...run().record, go: null, state: "WAIT", alerts: { negotiation: { active: true, text: "n" } } };
+  logCycle(rec, { env, nowMs: END });
+  fs.chmodSync(dir, 0o500); // make the wake file write fail
+  const first = await w.tickOnce();
+  fs.chmodSync(dir, 0o700);
+  fail = false;
+  const second = await w.tickOnce();
+  assert.equal(first.length + second.length >= 1, true);
+  assert.equal((await w.tickOnce()).length, 0);
 });

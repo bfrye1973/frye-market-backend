@@ -78,17 +78,24 @@ export function startEngine3NextWatcher({ env = process.env, pictureJob = () => 
     running = true;
     try {
       const dir = nextLogDir(env), t = now();
-      const fresh = readDay(dir, azDate(t)).filter((l) => l.atMs > st.lastSeenMs)
-        .flatMap((l) => (l.events || []).filter((e) => e.type === "ENGINE22_ALERT" || e.type === "NEGOTIATION_ALERT").map((e) => ({ alert: e, atMs: l.atMs, zone: l.zone, marketPrice: l.price })));
-      const lastLine = readDay(dir, azDate(t)).at(-1);
-      if (lastLine) st.lastSeenMs = Math.max(st.lastSeenMs, lastLine.atMs);
-      for (const a of fresh) {
-        fs.mkdirSync(dir, { recursive: true });
-        const job = typeof pictureJob === "function" ? pictureJob() : pictureJob;
-        const woke = job?.wakeNow ? await job.wakeNow(a.alert.type).then(() => true).catch(() => false) : false;
-        fs.appendFileSync(path.join(dir, `wakes-${azDate(t)}.jsonl`), JSON.stringify({ atMs: a.atMs, at: new Date(a.atMs).toISOString(), zone: a.zone, marketPrice: a.marketPrice,
-          fib: a.alert.price ?? null, ratio: a.alert.ratio ?? null, text: a.alert.text ?? null, chartReaderWoken: woke, forBots: ["CHART_READER", "ENGINE22_ZONE_LEARNER"] }) + "\n");
-        st.wakes += 1;
+      const lines = readDay(dir, azDate(t)).filter((l) => l.atMs > st.lastSeenMs);
+      const fresh = [];
+      // Advance the "seen" mark only after each line is fully handled (audit F18: a failure is retried next tick).
+      for (const l of lines) {
+        for (const e of (l.events || []).filter((x) => x.type === "ENGINE22_ALERT" || x.type === "NEGOTIATION_ALERT")) {
+          const a = { alert: e, atMs: l.atMs, zone: l.zone, marketPrice: l.price };
+          fs.mkdirSync(dir, { recursive: true });
+          const job = typeof pictureJob === "function" ? pictureJob() : pictureJob;
+          const woke = job?.wakeNow ? await job.wakeNow(a.alert.type).then(() => true).catch(() => false) : false;
+          fs.appendFileSync(path.join(dir, `wakes-${azDate(t)}.jsonl`), JSON.stringify({ atMs: a.atMs, at: new Date(a.atMs).toISOString(), zone: a.zone, marketPrice: a.marketPrice,
+            type: a.alert.type, fib: a.alert.type === "ENGINE22_ALERT" ? a.alert.price ?? null : null, ratio: a.alert.ratio ?? null, text: a.alert.text ?? null,
+            chartReaderWoken: woke, forBots: a.alert.type === "ENGINE22_ALERT" ? ["CHART_READER", "ENGINE22_ZONE_LEARNER"] : ["CHART_READER"],
+            // The Engine 22 Zone Learner reads this file on its scheduled run; an instant run needs that schedule (to-do).
+            zoneLearnerNote: a.alert.type === "ENGINE22_ALERT" ? "recorded for the Engine 22 Zone Learner's next run" : null }) + "\n");
+          st.wakes += 1;
+          fresh.push(a);
+        }
+        st.lastSeenMs = Math.max(st.lastSeenMs, l.atMs);
       }
       return fresh;
     } catch (e) {

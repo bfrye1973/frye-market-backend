@@ -253,3 +253,41 @@ test("stale data: the last 5m candle older than 10 min -> no new GO and the reco
   assert.ok(late.waiting.LONG.blocks.some((x) => x.code === "STALE_DATA"));
   assert.equal(decideZone({ zone: ZONE, bars5m: b, now: endOf(b) + 9 * MIN }).stale, false);
 });
+
+// ---- re-audit fixes (Dec 10 20:05) ----
+test("F01: rule 16b uses the NEWEST 10m close; when its 5m has not closed yet it waits (never an older pair)", () => {
+  const e10 = [{ startMs: T0, closeTimeMs: T0 + 10 * MIN, open: 7110, high: 7112, low: 7108, close: 7030 },
+    { startMs: T0 + 10 * MIN, closeTimeMs: T0 + 20 * MIN, open: 7030, high: 7031, low: 7010, close: 7012 }];
+  const e5 = [{ startMs: T0 + 10 * MIN, closeTimeMs: T0 + 15 * MIN, open: 7030, high: 7032, low: 7028, close: 7031 }];
+  const bl = blocksAt("LONG", T0 + 20 * MIN, 7012, e5, e10, z, "ABOVE", NEXT_CONFIG);
+  assert.ok(bl.some((x) => x.code === "MIDLINE_WAIT_FOR_5M"), JSON.stringify(bl));
+});
+
+test("F02: candles before the exact Engine 26 visit start never create a GO", () => {
+  // Engine 26's visit starts at T0+31: every deciding 10m close so far (T0+20, T0+30) is before it -> no GO.
+  const r = decideZone({ zone: ZONE, bars5m: LONG_WIN, now: endOf(LONG_WIN), visitStartMs: T0 + 31 * MIN, approachSide: "ABOVE" });
+  assert.equal(r.state, "WAIT");
+  // Starting at T0+27, the deciding 10m close (T0+30) comes after authorization -> GO is allowed.
+  assert.equal(decideZone({ zone: ZONE, bars5m: LONG_WIN, now: endOf(LONG_WIN), visitStartMs: T0 + 27 * MIN, approachSide: "ABOVE" }).state, "GO_LONG");
+});
+
+test("A: a ride touch of the midline that closes back below it is not a GO", () => {
+  const b = mk([...rowsOf(RIDE_IN), [7012, 7022, 7006, 7008]], R0); // wick to 7022, close 7008 (rejected)
+  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
+  assert.equal(r.ride.midlineHit, null);
+  assert.notEqual(r.go?.signal, "EMA10_RIDE");
+});
+
+test("F05/F06: during the ride there is no negotiation alert; after the EMA10 cross the midline reads fresh", () => {
+  const during = mk([...rowsOf(RIDE_IN), red(7010), green(7016)], R0); // splitting around nothing; still riding
+  const r = decideZone({ zone: ZONE, bars5m: during, now: endOf(during) });
+  assert.equal(r.alerts.negotiation.active, false);
+  assert.equal(r.negotiating, false);
+});
+
+test("F08: a GO never starts on a candle that already reached the next zone", () => {
+  const b = mk([...rowsOf(LONG_WIN.slice(0, 4)), [7030, 7062, 7027, 7028]]); // the GO candle spikes to 7062 and closes 7028
+  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b), nextZoneAbove: { low: 7060, high: 7090 } });
+  assert.equal(r.state, "WAIT");
+  assert.ok(r.waiting.LONG.blocks.some((x) => x.code === "NEXT_ZONE_ALREADY_REACHED"));
+});

@@ -85,10 +85,14 @@ the midline shorts are winning).** One rule, read on completed candles: the last
 starts reading price action." / "Of course you can start a new trade. I wouldn't want to miss a new trade if price is screaming up."
 - Price arrives in a zone moving up (came up into it) and the last completed 10m close before the visit is **above the 10m
   EMA10** → riding LONG. Mirror: came down into it, below the EMA10 → riding SHORT.
-- **When to GO (owner 19:03–19:06):** when price **hits the midline** during the ride and the gap between the midline and the
-  10m EMA10 is **big (≥ 1× the 10m ATR: "a lot of momentum behind us")** → **GO at the midline, take the trade right away**
-  (no 2-candle wait); a new trade is allowed. A **small gap** → no ride GO; the midline rule (who is winning) reads it from
-  that moment. 1× ATR is a starting number; the daily reviews say if it should be higher or lower.
+- **When to GO (owner 19:03–19:06, 20:04):** a completed 5m candle **reaches the midline and closes holding past it** on
+  the ride's side (a wick to the midline that is rejected does not count, owner 20:04 "A yes"), and the gap between the
+  midline and the 10m EMA10 is **big (≥ 1× the 10m ATR frozen at the visit start: "a lot of momentum behind us")** →
+  **GO**; a new trade is allowed. A **small gap** → no ride GO; the midline rule reads it from that moment (fresh).
+  1× ATR is a starting number; the daily reviews say if it should be higher or lower.
+- **Ride entry (owner 20:04–20:05 "let's try that"):** a **limit order at the midline**; if it does not fill within **one
+  5m candle**, a **market order only if price is still inside the zone**; if price has left the zone, **no trade (no chase)**.
+  The order itself is Engine 6 / Engine 8's job; Engine 3 publishes the plan (midline price, fallback time, zone).
 - The ride holds while completed 10m closes stay on that side of the EMA10. During the ride the midline rule is not used
   (rules 15 and 16b are midline rules and do not apply to the ride; rule 16, no LONG into the top from below, still applies).
 - The **first 10m close across the EMA10 ends the ride (and a ride GO) → NEUTRAL**; then Engine 3 reads the midline (who is
@@ -109,7 +113,7 @@ is that side winning). Engine 3's decision no longer depends on Engine 4 (§2 st
 - Data safety: price feed does not match the 1m bars; **stale data: the last completed 5m candle is more than 10 minutes old**
   (owner 19:40: "you decide"; no new GO and Engine 6 sees the record as unhealthy); Engine 26 zone mismatch.
 
-**Entry:** the 2nd candle in the trade direction after the GO. Setting `entryCandle` = 5m or 10m; the replay decides
+**Entry:** the 2nd of **two candles in a row** in the trade direction after the GO (owner 20:04 "two green candles in a row"). Setting `entryCandle` = 5m or 10m; the replay decides
 (owner 14:28: we get in late at the edges and the stop gets too big). Stop: Strategy 1, 0.25% beyond the far edge (owner-locked, Engine 8).
 
 **A GO stays on (no flicker) and ends on** (owner 18:32–18:37): the other side winning (the rule above → a GO the other way);

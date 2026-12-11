@@ -28,16 +28,25 @@ export function parseZones(text) {
 
 const zoneAt = (zones, p) => zones.find((z) => p >= z.low - z.buffer && p <= z.high + z.buffer) ?? null;
 
-/** Visits: runs of consecutive 5m closes inside a zone + buffer (a session gap > 30 min also ends a visit). */
+/**
+ * Visits (re-audit F16, same rule as live): touching = the 5m close is in the drawn zone or its buffer on the APPROACH side
+ * only (the side of the last close outside the zone and both buffers; unknown = drawn zone only). Halts and weekends do
+ * NOT split a visit (candles, not clock). Research only.
+ */
 export function findVisits(b5, zones) {
   const out = [];
+  const side = new Map();
   let cur = null;
+  const inArea = (z, c) => {
+    const sd = side.get(z) ?? null;
+    return (c >= z.low && c <= z.high) || (sd === "ABOVE" && c > z.high && c <= z.high + z.buffer) || (sd === "BELOW" && c < z.low && c >= z.low - z.buffer);
+  };
   for (const b of b5) {
-    const z = zoneAt(zones, b.close);
-    const gap = cur && b.startMs - cur.lastMs > 30 * MIN;
-    if (cur && (!z || z !== cur.zone || gap)) { out.push(cur); cur = null; }
+    const z = zones.find((x) => inArea(x, b.close)) ?? null;
+    if (cur && z !== cur.zone) { out.push(cur); cur = null; }
     if (z && !cur) cur = { zone: z, startMs: b.startMs, lastMs: b.closeTimeMs };
     if (cur) cur.lastMs = b.closeTimeMs;
+    for (const x of zones) { if (b.close > x.high + x.buffer) side.set(x, "ABOVE"); else if (b.close < x.low - x.buffer) side.set(x, "BELOW"); }
   }
   if (cur) out.push(cur);
   return out;

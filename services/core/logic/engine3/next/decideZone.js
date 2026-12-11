@@ -107,7 +107,7 @@ export function whoIsWinning(e5, e10, z, cfg) {
       : (a === "ABOVE" && c === "BELOW") || (a === "BELOW" && c === "ABOVE") ? "CHOP" : "NEUTRAL";
     if (status === "LONG" || status === "SHORT") holder = status;
     else if (status === "CHOP") holder = null;
-    out.push({ atMs: n5.closeTimeMs, status, close10m: b.close, close5m: n5.close });
+    out.push({ atMs: n5.closeTimeMs, status, close10m: b.close, close5m: n5.close, close10mAtMs: b.closeTimeMs });
   }
   return out;
 }
@@ -119,7 +119,7 @@ export function winningEvents(timeline) {
   let prev = null;
   for (const x of timeline) {
     if ((x.status === "LONG" || x.status === "SHORT") && prev !== x.status)
-      out.push({ side: x.status, kind: "SIDE_WINNING", atMs: x.atMs, detail: { close10m: x.close10m, close5m: x.close5m } });
+      out.push({ side: x.status, kind: "SIDE_WINNING", atMs: x.atMs, detail: { close10m: x.close10m, close5m: x.close5m, close10mAtMs: x.close10mAtMs } });
     prev = x.status;
   }
   return out;
@@ -144,14 +144,15 @@ export function emaRide(b10, e5, z, ep, cfg) {
   if (!last || before.length < cfg.rideEmaBars || !onSide(last)) return null;
   const cross = b10.find((b) => b.closeTimeMs > ep.startMs && !onSide(b));
   const endMs = cross ? cross.closeTimeMs : null;
-  // The first 5m candle of the ride that reaches the midline (coming up: its high reaches it; mirror for SHORT).
+  // The first completed 5m candle of the ride that reaches the midline AND closes holding past it on the ride's side
+  // (owner 20:04: a wick to the midline that is rejected does not count).
   const h = e5.find((x) => x.startMs >= ep.startMs && (endMs === null || x.closeTimeMs <= endMs)
-    && (side === "LONG" ? x.high >= z.midline : x.low <= z.midline));
+    && (side === "LONG" ? x.high >= z.midline && x.close > z.midline + cfg.holdBandPts : x.low <= z.midline && x.close < z.midline - cfg.holdBandPts));
   let hit = null;
   if (h) {
     const done = b10.filter((b) => b.closeTimeMs <= h.startMs);
     const emaNow = done.length ? at.get(done.at(-1).closeTimeMs) : null;
-    const atr = atrOf(done, cfg.atrBars);
+    const atr = atrOf(before, cfg.atrBars); // frozen at the visit start (§0c memory)
     const gap = emaNow === null ? null : side === "LONG" ? z.midline - emaNow : emaNow - z.midline;
     hit = { atMs: h.closeTimeMs, ema: r2(emaNow), atr: r2(atr), gap: r2(gap), big: fin(gap) && fin(atr) && atr > 0 && gap >= cfg.rideBigGapAtr * atr };
   }
@@ -175,10 +176,15 @@ export function blocksAt(D, t, p, e5, e10, z, approachSide, cfg, { ride = false 
   const far = cfg.farEdgeNoEntryPctOfWidth * z.width;
   if (D === "LONG" && approachSide !== "ABOVE" && p >= z.high - far) out.push({ code: "NO_LONG_INTO_TOP_FROM_BELOW", rule: 16, text: "no LONG into the top of the zone from below" });
   if (D === "SHORT" && approachSide !== "BELOW" && p <= z.low + far) out.push({ code: "NO_SHORT_INTO_BOTTOM_FROM_ABOVE", rule: 16, text: "no SHORT into the bottom of the zone from above" });
-  // Rule 16b held midline (owner 14:40): the last 10m close + the 5m close after it are on the side.
-  const pair = ride ? null : [...tens].reverse().map((b) => ({ b, c5: nextAfter(e5.filter((x) => x.closeTimeMs <= t), b.closeTimeMs) })).find((x) => x.c5);
-  if (!ride && (!pair || !held(D, pair.b.close, z, cfg) || !held(D, pair.c5.close, z, cfg)))
-    out.push({ code: "MIDLINE_NOT_HELD", rule: "16b", text: "the last 10m close and the 5m close after it did not hold the midline" });
+  // Rule 16b held midline (owner 14:40; audit F01): the NEWEST completed 10m close and the 5m close right after it are
+  // on the side. If that 5m candle has not closed yet, wait (never fall back to an older pair).
+  if (!ride) {
+    const newest = tens.at(-1);
+    const c5 = newest ? nextAfter(e5.filter((x) => x.closeTimeMs <= t), newest.closeTimeMs) : null;
+    if (!newest || !c5) out.push({ code: "MIDLINE_WAIT_FOR_5M", rule: "16b", text: "waiting for the 5m close after the newest 10m close" });
+    else if (!held(D, newest.close, z, cfg) || !held(D, c5.close, z, cfg))
+      out.push({ code: "MIDLINE_NOT_HELD", rule: "16b", text: "the newest 10m close and the 5m close after it did not hold the midline" });
+  }
   return out;
 }
 
@@ -234,6 +240,9 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   const ep = visitOf(b10, z, { approachSide, visitStartMs });
   if (!fin(ep.startMs)) return { ...base, ok: true, state: "WAIT", reason: "NOT_AT_ZONE", zone: { low: z.low, high: z.high, midline: z.midline } };
   const away = ep.away;
+  // Authorization starts at the exact Engine 26 visit start (audit F02); candles before it are context only and can
+  // never create a GO. Without Engine 26, the visit's first 10m candle.
+  const authMs = fin(visitStartMs) ? visitStartMs : ep.startMs;
   const e10 = b10.filter((b) => b.startMs >= ep.startMs), e5 = b5.filter((b) => b.startMs >= ep.startMs);
   // Stale data (§0c): the newest completed 5m candle is older than staleAfterMin -> no new GO now, record unhealthy.
   const stale = !b5.length || now - b5.at(-1).closeTimeMs > cfg.staleAfterMin * MIN;
@@ -242,15 +251,16 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
     || (ep.approachSide === "ABOVE" && px > z.high && px <= z.high + z.buffer)
     || (ep.approachSide === "BELOW" && px < z.low && px >= z.low - z.buffer);
 
-  // Who is winning, and the signals (each knows its own time; only used at or after it).
-  const timeline = whoIsWinning(e5, e10, z, cfg);
+  // The EMA10 ride (if any) comes first; the midline rule then reads FRESH from the handoff (audit F05): its timeline
+  // starts empty at the EMA10 cross or the small-gap midline hit, so nothing it saw during the ride carries over, and no
+  // negotiation alert is shown while riding (audit F06: the midline is not used during the ride).
   const ride = emaRide(b10, e5, z, ep, cfg);
-  // The midline rule takes over after the ride: from the EMA10 cross, or from a midline hit with a small gap (no ride GO).
-  // It reads only what happens after that moment (owner: "it starts into neutral. It starts reading price action").
-  const rideGo = ride?.hit?.big === true;
+  const rideGo = ride?.hit?.big === true && ride.hit.atMs > authMs;
   const handoffMs = !ride ? null : rideGo ? ride.endMs : ride.hit ? Math.min(ride.hit.atMs, ride.endMs ?? Infinity) : ride.endMs;
+  const midFrom = !ride ? -Infinity : handoffMs === null ? Infinity : handoffMs;
+  const timeline = whoIsWinning(e5.filter((x) => x.closeTimeMs > midFrom), e10.filter((x) => x.closeTimeMs > midFrom), z, cfg);
   const events = [...(rideGo ? [{ side: ride.side, kind: "EMA10_RIDE", atMs: ride.hit.atMs, detail: { atMidline: z.midline, ...ride.hit } }] : []),
-    ...winningEvents(timeline).filter((e) => !ride || (handoffMs !== null && e.atMs > handoffMs))];
+    ...winningEvents(timeline).filter((e) => e.detail.close10mAtMs > authMs)];
   const used = new Set();
   const key = (e) => `${e.kind}:${e.side}:${e.atMs}`;
 
@@ -270,6 +280,10 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
       if (!ev) continue;
       const blocks = blocksAt(D, t, p, e5, e10, z, ep.approachSide, cfg, { ride: ev.kind === "EMA10_RIDE" });
       if (!atZone(p)) blocks.push({ code: "NOT_AT_ZONE", rule: "0c", text: "a GO starts only with price in the zone or its approach-side buffer" });
+      if (t <= authMs) blocks.push({ code: "BEFORE_VISIT_START", rule: "0c", text: "candles before the Engine 26 visit start are context only" });
+      const nz = D === "LONG" ? nextZoneAbove : nextZoneBelow;
+      if (nz && (D === "LONG" ? c.high >= Number(nz.low) : c.low <= Number(nz.high)))
+        blocks.push({ code: "NEXT_ZONE_ALREADY_REACHED", rule: "0c", text: "this candle already reached the next zone" });
       if (!priceFeedOk && t === e5.at(-1).closeTimeMs) blocks.push({ code: "PRICE_FEED_BAD", rule: "data", text: "price feed does not match the 1m bars" });
       if (stale && t === e5.at(-1).closeTimeMs) blocks.push({ code: "STALE_DATA", rule: "data", text: `the last 5m candle is more than ${cfg.staleAfterMin} min old` });
       cand[D] = { event: ev, blocks };

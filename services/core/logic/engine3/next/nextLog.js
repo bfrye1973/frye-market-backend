@@ -24,7 +24,7 @@ export function stateKey(record) {
   return {
     zone: record?.zone ? `${record.zone.low}-${record.zone.high}` : null,
     go: go ? `${go.side}:${go.signal}:${go.startMs}` : null,
-    entryOk: record?.entry?.ok === true && Boolean(go),
+    entryOk: record?.entryOk === "yes" && Boolean(go), // the full entry answer (audit F19)
     alert: a?.active ? `${a.price}` : null,
     negotiation: record?.alerts?.negotiation?.active === true,
   };
