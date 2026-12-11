@@ -2,6 +2,14 @@
 
 Pinned to `main` @ `1fddfb2aca06177bb51af01e04470ae66cfc026e`. Synthetic fixtures only in the repo. No raw market rows appear in this document.
 
+> **What the golden does NOT freeze (read this first):** it is a synthetic *component* baseline of four lanes plus the `downstreamContext.v1` key shape. It does **not** freeze:
+> - the real full assembler output (`buildCrossMarketStress`)
+> - source / provider quality or freshness behaviour
+> - the 1W/1H group states
+> - cross-repo consumer outputs (Engine 25, Engine 27, the dashboard)
+>
+> Those are protected by the existing suites and, for Engine 25, by the byte-identical requirement in Step 3. A curated metadata-only live contract baseline (field names, types and enums from a real build, with no market values) is proposed for Step 1c.
+
 ## 1. Frozen v1 behaviour (golden)
 `services/core/qa/engine29Step0/goldenScenario.js` drives the **current v1 functions** through one deterministic synthetic ES session (87 ten-minute steps, built 7 min into each bar so the latest 10m bar is still forming, as in production). It carries state forward the way the job does:
 
@@ -37,19 +45,25 @@ Pinned to `main` @ `1fddfb2aca06177bb51af01e04470ae66cfc026e`. Synthetic fixture
 
 `npm ci` fails on a clean checkout: `package-lock.json` is out of sync with `package.json` (`luxon`). The new workflow uses `npm install --package-lock=false`, like the existing Engine 29 workflows. The lock-file fix is left to its own PR.
 
-## 3. Replay extraction (read-only)
-`services/core/qa/engine29Step0/extractReplayCohorts.js` reads **recorded** `downstreamContext.v1` objects and never recomputes them. It reports, per day:
-- coverage
-- Parent transitions
-- 10m live state changes and direction flips per hour, plus the share of "not material" reads
-- Squeeze v2 transitions (including counter-to-Parent)
-- liquidity / trap transitions with the zone id
-- global and per-lane health
+## 3. Replay extraction (read-only; rev 2 after ChatGPT F01–F04)
+`services/core/qa/engine29Step0/extractReplayCohorts.js` reads **recorded** `downstreamContext.v1` objects and never recomputes them. It reports, per **ES Globex session day** (named by the ET date the session closes at 17:00 ET; open/close also shown in AZ time):
+- **Coverage against the expected session (F01):**
+  - expected open minutes from the weekly CME calendar (holidays not modelled, and labelled so)
+  - expected vs actual observations at the 3-min cadence
+  - leading, interior and trailing gaps measured in *open-session* minutes across the whole series, so they span UTC midnight, the daily break and the weekend
+  - status: `VERIFIED_COMPLETE_AT_CADENCE` / `PARTIAL` / `MISSING` / `SAMPLED_UNVERIFIED` / `NO_GLOBEX_SESSION`. A single point or a late start is never called complete.
+- **Provenance (F04):**
+  - source type and range, thresholds
+  - per-day files seen / accepted / rejected by reason
+  - days with no directory, duplicate timestamps, HTTP status counts
+  - days without data report `null` / `NO_DATA`, never zero events
+  - sampled transition lists are labelled lower bounds with inexact times
+- **Content:** Parent transitions, 10m live state changes and direction flips per session hour, the "not material" share, Squeeze v2 transitions (with counter-to-Parent), liquidity / trap transitions with the zone id, global and per-lane health.
 
 **Two sources:**
 | Source | Use | Cost | Exact? |
 |---|---|---|---|
-| `--receipts /var/data/replay/engine29` | run where the disk is mounted (Render shell / one-off job) | ~50 KB per receipt | exact transition times, real gaps |
+| `--receipts /var/data/replay/engine29` | run where the disk is mounted (Render shell / one-off job); **writes nothing** | ~50 KB per receipt; `--max-files` bound (default 50,000) | exact transition times, real coverage |
 | `--es-replay <api> --stride N` | ES Replay HTTP | **~13 MB per snapshot** | labelled `SAMPLED_EVERY_N_SNAPSHOTS`; no gap claims |
 
 ### ES Replay coverage found (snapshot counts, HTTP `replay/es/times`, checked Dec 11 16:30 AZ)
@@ -73,7 +87,34 @@ Pinned to `main` @ `1fddfb2aca06177bb51af01e04470ae66cfc026e`. Synthetic fixture
 - **Health:** global `dataDegraded` true in **100%** of samples (rates group). Per lane: Engine 25 participation degraded in 23%, squeeze in 18%, every ES lane 0%.
 - **10m live:** 64% of samples carried `ES_10M_MOVE_NOT_MATERIAL`, yet the state labels were things like `SQUEEZE_WEAKENING`, `COUNTERTREND_*_FADING` and `BROAD_MOVE_NARROWING`.
 
-This run proves the extractor works on real records. **It isn't the baseline measurement:** it's one day, sampled, with no exact times.
+This run proves the extractor works on real records. **It isn't the baseline measurement:** it's one day, sampled, with no exact times. Re-run with rev 2: `2026-12-11 SAMPLED_UNVERIFIED obs=22/460`, now correctly labelled sampled rather than given a coverage verdict.
+
+### Reader safety (F02, F03)
+- **Accepted:** only `YYYY-MM-DD` day directories and the exact receipt filename pattern (`<ISO time with - for : and .>-<uuid v1-8>.json`, whose date must match the directory). This is the same pattern as `verifyImmutableReceipt.js`.
+- **Refused and counted by reason:**
+  - symlinked root, day directories or files
+  - non-regular files
+  - anything resolving outside the root
+  - files over 4 MiB
+  - unparsable JSON
+- **How a file is read:** opened with `O_NOFOLLOW`, re-checked with `fstat` (same inode/device), bounded by `--max-files` (sets `truncated`).
+- **Never touched:** the content of a rejected entry is never read or echoed.
+- **No writes:**
+  - In `--receipts` mode, `--out` is refused (exit 2). `--out` is refused under `/var/data` in any mode.
+  - Default stdout is aggregated counts per day.
+  - `--detail` adds per-day transition lists: labels and timestamps only, no prices.
+
+### Production read: exact command and boundary (NOT authorized yet)
+The PR review and the Step 0 approval do **not** authorize running this on production. Brian must approve the run separately. The proposed one-time run, by Claude through the Render shell on `frye-market-backend-1`, at a time Brian picks outside RTH:
+```
+cd /opt/render/project/src && \
+node services/core/qa/engine29Step0/extractReplayCohorts.js \
+  --receipts /var/data/replay/engine29 --from <first day> --to <last day> --max-files 50000
+```
+- **Read-only:** no `--out`, no file writes, no deploy, schedule, env var or code change.
+- **Output:** counts printed to the shell only. A summary goes to #792 (counts and labels; no prices, no raw rows, no secrets).
+- **Second pass only if Brian also approves it:** `--detail` for per-day transition timestamps, kept private (not on GitHub).
+- The script runs from the deployed code, so it can only be run after this PR is merged and deployed. The read itself is separately authorized.
 
 ## 4. What Step 4–5 measurement needs (owner OK requested in the PR)
 1. Run `--receipts` on the Render disk (read-only shell or one-off job) for every day available. Report coverage per day, with gaps labelled.

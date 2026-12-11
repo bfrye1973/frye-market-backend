@@ -34,8 +34,12 @@ Each verdict is a proposal for ChatGPT Engine 29 to audit and Brian to approve. 
 - **R1 — the forming 10m bar feeds two lanes.** `buildSqueezeTransitionMonitor` (`moveFromBars`) and `buildSqueezeV2Observation` (`currentReturn(bars, 1)`) both read `esAnchor.liveMonitor.bars` **including the still-forming bar**. Live 21:57:10Z Dec 11: the latest bar was 21:50 and still open, and both lanes reported ES 10m = −0.0212%.
   - The trap lane filters correctly by time; the Parent filters correctly by the `completed` flag.
   - For Squeeze v2, this compares a *partial* bar return with completed-bar history. It is **not** a threshold change, but fixing it changes behaviour, so it needs owner + ChatGPT approval (proposed for Step 2).
-- **R2 — freshness ownership conflict.** #367 P1 says "Engine 29 owns freshness thresholds; consumers don't invent their own." But `readEngine29ForEngine4.js` applies its own intraday age limits because Engine 29's are 18 h (10m/30m) and 36 h (1H). Step 1c should set lane-correct thresholds inside Engine 29.
-- **R3 — two definitions of "completed".** Parent uses a `bar.completed` flag; trap uses `bar.time + duration <= now`. v2 should use one helper.
+- **R2 — two freshness thresholds, two meanings (a policy/contract distinction, not simply a bug).** #367 P1: "Engine 29 owns freshness thresholds." Engine 29 today: 1H fresh ≤ 36 h (84 h at weekends by UTC day), 30m/10m ≤ 18 h (84 h weekends), daily ≤ 96 h (`data/validateFreshness.js`); these say *"the source is not dead"*. `readEngine29ForEngine4.js` adds its own stricter intraday consumer limits, which say *"usable for a decision now"*. Both are recorded here. Engine 4's safety limits stay unless Engine 4's own owner approval says otherwise; Step 1c makes Engine 29's lane thresholds session-aware and publishes both meanings explicitly.
+- **R3 — one meaning, two code paths for "completed".** Parent reads `bar.completed`, which `structure/buildSymbolStructure.js` sets as `bar.time + duration <= now`. Trap computes `bar.time + duration <= now` itself. The semantics match today, but they are separate code paths; v2 should use one helper (owner-approved slice).
+  **Bar timestamp semantics by source (needed to read any replay):**
+  - **ES futures bars** (`futuresProductMarketData` → `buildEsFuturesAnchor`): `time` is the bar **open** time in UTC ms. Live Dec 11: the 10m bar `time` 21:50Z was served at 21:57Z with the close still moving.
+  - **Polygon ETF / index bars:** `time` is the aggregate start time.
+  - **FRED series:** date only, normalized to 00:00Z (`dataShape: CLOSE_ONLY_SERIES`, synthetic OHLC).
 
 ## Inventory by file (logic/engine29, 14,158 lines)
 
