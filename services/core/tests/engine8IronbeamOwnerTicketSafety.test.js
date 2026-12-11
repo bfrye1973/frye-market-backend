@@ -185,3 +185,14 @@ test("edit one order: move ONE stop and ONE target; the other contract's stop is
   assert.equal((await go("S1", 7085.1)).error, "PRICE_MUST_BE_ON_0.25_TICK");
   assert.equal((await go("ZZ", 7085)).error, "NO_WORKING_ORDER_WITH_THAT_ID");
 });
+
+test("status: open P/L of the position (SHORT 2 @ 7081, last 7071 = +10 pts = +$100)", async () => {
+  const { ownerStatus } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -2, price: 7081 }, last: 7071 });
+  const st = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: b.fetchImpl });
+  assert.equal(st.ok, true);
+  assert.deepEqual(st.pnl[0], { symbol: "XCME:MES.Z26", side: "SHORT", quantity: 2, avgPrice: 7081, last: 7071, pointsEach: 10, openPnlUsd: 100 });
+  assert.equal(st.totalOpenPnlUsd, 100);
+  const flat = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: broker().fetchImpl });
+  assert.equal(flat.totalOpenPnlUsd, 0);
+});

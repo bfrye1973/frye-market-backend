@@ -129,10 +129,29 @@ export async function ownerStatus({ account: a, contract, env = process.env, fet
     if (!p.ok || !o.ok) return { ok: false, error: p.error || o.error || "IRONBEAM_READ_FAILED" };
     let quote = null;
     try { quote = await contractQuote(c, contract); } catch { quote = { ok: false, error: "QUOTE_EXCEPTION" }; }
+    // Open P/L per position (owner Dec 11, 2026): last price vs average price, MES $5/pt.
+    const open = p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0);
+    let lastBySym = {};
+    try {
+      const syms = [...new Set(open.map((x) => String(x.exchSym)))];
+      if (syms.length) {
+        const q = await c.getQuotes(syms);
+        if (q.ok) for (const r of q.quotes) lastBySym[String(r?.s || "").toUpperCase()] = num(r.l) ?? null;
+      }
+    } catch { lastBySym = {}; }
+    const pnl = open.map((x) => {
+      const side = posSide(x), qty = Math.abs(Number(x.quantity)), avg = num(x.price);
+      const last = lastBySym[String(x.exchSym).toUpperCase()] ?? null;
+      const pts = last !== null && avg !== null && side ? (side === "LONG" ? last - avg : avg - last) : null;
+      return { symbol: x.exchSym, side, quantity: qty, avgPrice: avg, last, pointsEach: pts, openPnlUsd: pts === null ? null : Math.round(pts * qty * 5 * 100) / 100 };
+    });
+    const totalOpenPnlUsd = pnl.length && pnl.every((x) => x.openPnlUsd !== null) ? pnl.reduce((n, x) => n + x.openPnlUsd, 0) : (pnl.length ? null : 0);
     return {
       ok: true,
       account: acc,
       quote,
+      pnl,
+      totalOpenPnlUsd,
       ticketEnabled: env.OWNER_ORDER_TICKET_ENABLED === "1",
       killSwitch: env.IRONBEAM_KILL_SWITCH === "1",
       positions: p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0)
