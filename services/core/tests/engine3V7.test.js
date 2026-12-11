@@ -44,7 +44,7 @@ test("settings: every threshold is labelled owner-locked, pre-registered or owne
   assert.equal(ENGINE3_V7_PROVENANCE["entry.strategy1StopPctBeyondZoneEdge"], "OWNER_LOCKED");
   assert.equal(ENGINE3_V7_PROVENANCE["entry.ownerCaseStopRoundToPts"], "OWNER_OPEN");
   assert.equal(ENGINE3_V7_CONFIG.decision.sirenMinTests, 3);
-  assert.equal(ENGINE3_V7_CONFIG.location.bandPctOfWidth, 0.2); // owner Dec 8 2026 08:47 AZ (was 0.15)
+  assert.equal(ENGINE3_V7_CONFIG.location.bandPctOfWidth, 0.15);
   assert.equal(ENGINE3_V7_CONFIG.decision.holdCycles, 2);
 });
 
@@ -229,23 +229,10 @@ test("Dec 1 07:30: the LONG during the push is inside the zone with entry blocke
   }
 });
 
-// The dec1TopHold shape (ASSUMED) was built around the old 15% band (7.99 pts on this 53-pt zone): pinned at 15% so it
-// keeps checking the path C mechanics. At 20% (10.65 pts) the visit starts ~07:50 during the slow drift down and the
-// drift reads as a SHORT path A (entry never OK, rule 15); the LONG path C still comes, later (next test).
-const CFG_BUFFER15 = { ...ENGINE3_V7_CONFIG, location: { ...ENGINE3_V7_CONFIG.location, bandPctOfWidth: 0.15 } };
-test("Dec 1 08:16 (ASSUMED approach from above): pullback into the zone top that held = LONG path C, never SHORT (15% band)", () => {
-  for (const [label, r] of runs("dec1top", (o) => walkDayP(F.dec1TopHold, F.DEC1, "07:58", "08:34", { ...o, config: CFG_BUFFER15 }))) {
+test("Dec 1 08:16 (ASSUMED approach from above): pullback into the zone top that held = LONG path C, never SHORT", () => {
+  for (const [label, r] of runs("dec1top", (o) => walkDayP(F.dec1TopHold, F.DEC1, "07:58", "08:34", o))) {
     assert.ok(r.outs.every((o) => o.direction !== "SHORT"), label);
     assert.ok(r.outs.some((o) => o.direction === "LONG" && o.path === "C" && o.hhmm <= "08:26"), label);
-  }
-});
-
-// Known cost of the wider band on this ASSUMED shape (reported to the Lead): the SHORT A call blocks the early LONG C;
-// in the 1m run the LONG C comes at 08:32 (was <= 08:26), at the production cadences not before the fixture ends.
-test("Dec 1 08:16 at the 20% buffer (owner Dec 8): never an entry-OK SHORT; 1m run LONG path C at 08:32", () => {
-  for (const [label, r] of runs("dec1top20", (o) => walkDayP(F.dec1TopHold, F.DEC1, "07:58", "08:34", o))) {
-    assert.ok(r.outs.every((o) => !(o.direction === "SHORT" && o.entryOk === "yes")), label);
-    if (label === "1m full bars") assert.equal(firstCall(r.outs, "LONG")?.hhmm, "08:32", label);
   }
 });
 
@@ -267,8 +254,7 @@ test("Nov 30 04:00 (17.5 pts out): no call; 05:01 (3 min after the top touch): n
     // and ~4 pts under the zone top; at a 3-4 min cadence up to ~05:23.
     assert.ok(l && l.hhmm >= "05:15" && l.hhmm <= "05:24", `${label}: first LONG ${l?.hhmm}`);
     assert.equal(l.grade, "A++", label); assert.equal(l.subtype, "MIDLINE_HOLD", label); assert.equal(l.entryOk, "yes", label);
-    // 20% buffer (owner Dec 8): visit starts at 04:56 (wider band), first call one minute later (was 05:16 at 7,330.5).
-    if (label === "1m full bars") { assert.equal(l.hhmm, "05:17"); assert.equal(l.location.price, 7331); }
+    if (label === "1m full bars") { assert.equal(l.hhmm, "05:16"); assert.equal(l.location.price, 7330.5); }
   }
 });
 
@@ -667,15 +653,13 @@ test("Sentinel N1 (R2 rule 2 / rule 4): leaving the band publishes WAIT at once;
 });
 
 // ---- location ----
-test("location: Engine 26 alarm V2 when present, else the candidate + 20% band + completed 10m wick", () => {
+test("location: Engine 26 alarm V2 when present, else the candidate + 15% band + completed 10m wick", () => {
   const z = { low: 7000, high: 7040 };
   const v2 = readLocation({ engine26LocationCandidate: F.candidate(z, { locationAlarm: F.alarmV2(z, 7043, null) }), price: 7043 });
   assert.equal(v2.source, "ENGINE26_ALARM_V2"); assert.equal(v2.alarm, "NEAR_ZONE");
   // Approach side ABOVE (price came down): the buffer is above the zone top only (owner §8).
-  // 40-pt zone: 20% = 8 pts (7,048); 7,047 is in the band now (15% = 6 pts said no), 7,049 is not.
-  assert.equal(readLocation({ engine26LocationCandidate: F.candidate(z), price: 7047, approachSide: "ABOVE" }).alarm, "NEAR_ZONE");
-  assert.equal(readLocation({ engine26LocationCandidate: F.candidate(z), price: 7049, approachSide: "ABOVE" }).alarm, "NONE");
-  const wick = readLocation({ engine26LocationCandidate: F.candidate(z), price: 7049, last10m: { high: 7052, low: 7046 }, approachSide: "ABOVE" });
+  assert.equal(readLocation({ engine26LocationCandidate: F.candidate(z), price: 7047, approachSide: "ABOVE" }).alarm, "NONE");
+  const wick = readLocation({ engine26LocationCandidate: F.candidate(z), price: 7047, last10m: { high: 7050, low: 7044 }, approachSide: "ABOVE" });
   assert.equal(wick.alarm, "NEAR_ZONE"); assert.equal(wick.alarmSource, "COMPLETED_10M_WICK");
   assert.equal(readLocation({}).alarm, "NONE");
 });
