@@ -342,6 +342,13 @@ export function evaluateEngine3V7LiveGate({
       gate.healthWarnings.push("ENGINE3_V7_MISSING_WHILE_LIVE");
       return gate;
     }
+    // Engine 3 next (§0c) qualifies using completed candles, not the removed
+    // v7 two-evaluation hold. Require its exact versioned adapter identity;
+    // unknown/malformed next records fail closed rather than impersonating v7.
+    const nextRequested = v7.engine3Source === "next";
+    const nextSource = nextRequested && v7.nextSchema === "engine3.next.record.v1";
+    if (nextRequested && !nextSource) gate.blockers.push("ENGINE3_NEXT_SCHEMA_INVALID");
+    if (nextSource) gate.engine3Source = "next";
     const dir = up(v7.direction);
     gate.direction = dir || null;
     gate.grade = v7.grade ?? null;
@@ -384,7 +391,10 @@ export function evaluateEngine3V7LiveGate({
     }
     if (!isDir(dir)) gate.blockers.push("ENGINE3_V7_NO_DIRECTION");
     if (v7.entryOk !== "yes") gate.blockers.push("ENGINE3_V7_ENTRY_NOT_OK");
-    if (!(gate.heldCycles !== null && gate.heldCycles >= config.minHeldCycles)) gate.blockers.push("ENGINE3_V7_HELD_LESS_THAN_2_CYCLES");
+    // Owner Dec 10 §0c: NEXT's GO is determined by completed 10m/5m
+    // evidence (or approved EMA10 ride). No second v7 hold-cycle wait.
+    // Preserve the existing v7 predicate byte-for-byte for v7 records.
+    if (!nextSource && !(gate.heldCycles !== null && gate.heldCycles >= config.minHeldCycles)) gate.blockers.push("ENGINE3_V7_HELD_LESS_THAN_2_CYCLES");
     if (gate.priceInZoneOrBand !== true) gate.blockers.push("ENGINE3_V7_PRICE_NOT_IN_ZONE_OR_BAND");
 
     const e26Zone = engine26LocationCandidate?.zoneId ?? null;
@@ -490,7 +500,7 @@ export function applyEngine3V7LivePermission({ basePaper = null, gate = null, en
       executable: false,
       brokerExecutionAllowed: false,
       schwabExecutionAllowed: false,
-      engine3Source: "v7",
+      engine3Source: g?.engine3Source === "next" ? "next" : "v7",
       engine3V7Live: {
         version: ENGINE3_V7_LIVE_GATE_VERSION,
         flag: ENGINE3_V7_LIVE_FLAG,
@@ -517,7 +527,7 @@ export function applyEngine3V7LivePermission({ basePaper = null, gate = null, en
       warnings: uniq(warnings),
       reasonCodes: uniq([
         "ENGINE3_V7_LIVE_ENABLED",
-        "ENGINE3_SOURCE_V7",
+        g?.engine3Source === "next" ? "ENGINE3_SOURCE_NEXT" : "ENGINE3_SOURCE_V7",
         "ENGINE4_FAST_LANE_NOT_USED_FOR_APPROVAL",
         "ENGINE3_V5_DIAGNOSTIC_ONLY",
         approved ? "FAST_INTRADAY_PAPER_ALLOW" : "ENGINE3_V7_LIVE_STAND_DOWN",
