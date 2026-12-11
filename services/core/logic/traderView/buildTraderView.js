@@ -896,6 +896,7 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   const standDown = (sec, who) => position ? {
     ...sec,
     status: "STAND_DOWN",
+    chipText: null, // in a trade the chip says STAND DOWN, not the GO words
     state: "IN_TRADE_STAND_DOWN",
     label: "Stand down — in trade",
     plainEnglish: `Strategy 1 is in a ${position.direction} ${position.contracts} MES trade from ${pts(position.entryPrice)}. ${who} does not look for a new entry until every Strategy 1 position is closed.`,
@@ -951,7 +952,7 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
           { step: 3, label: "Reaction confirms: Engine 3", done: reaction.status === "READY", source: "Engine 3" },
           { step: 4, label: "Volume backs it on a completed bar: Engine 4", done: participation.status === "READY", source: "Engine 4" },
         ],
-    pipeline: [location.sec, reactionShown, participationShown, permissionShown].map((s) => ({ key: s.key, sourceEngine: s.sourceEngine, status: s.status })),
+    pipeline: [location.sec, reactionShown, participationShown, permissionShown].map((s) => ({ key: s.key, sourceEngine: s.sourceEngine, status: s.status, ...(s.chipText ? { chipText: s.chipText } : {}) })),
     sections: {
       location: location.sec,
       reaction: reactionShown,
