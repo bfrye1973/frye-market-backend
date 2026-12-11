@@ -242,7 +242,9 @@ async function moveStopNow(req, { env = process.env, send = sendPushover, fetchI
     if (stops.length === 0) return { ok: false, error: "NO_WORKING_STOP" };
     const results = [];
     for (const s of stops) {
-      const r = await c.moveStop({ orderId: s.orderId, quantity: Math.max(1, Math.abs(num(s.quantity) || 1)), stopPrice: price });
+      const sq = Math.abs(num(s.quantity) || 0);
+      if (!(sq >= 1)) { results.push({ orderId: s.orderId, from: num(s.stopPrice), ok: false, error: "ORDER_SIZE_UNREADABLE" }); continue; }
+      const r = await c.moveStop({ orderId: s.orderId, quantity: sq, stopPrice: price });
       results.push({ orderId: s.orderId, from: num(s.stopPrice), ok: r.ok, error: r.error ?? null });
     }
     const allOk = results.every((x) => x.ok);
@@ -276,18 +278,42 @@ async function editOrderNow(req, { env = process.env, send = sendPushover, fetch
     if (!o) return { ok: false, error: "NO_WORKING_ORDER_WITH_THAT_ID" };
     const kind = isStop(o) ? "STOP" : String(o.orderType).toUpperCase() === "LIMIT" || String(o.orderType) === ORDER_TYPE.LIMIT ? "LIMIT" : null;
     if (!kind) return { ok: false, error: "ONLY_STOP_OR_LIMIT_CAN_BE_EDITED" };
+    const qty = Math.abs(num(o.quantity) || 0);
+    if (!(qty >= 1)) return { ok: false, error: "ORDER_SIZE_UNREADABLE_NOTHING_CHANGED" };
     const q = await c.getQuotes([o.exchSym]).catch(() => null);
     const row = q?.ok ? q.quotes.find((x) => String(x?.s || "").toUpperCase() === String(o.exchSym).toUpperCase()) : null;
-    const mkt = row ? (num(row.l) ?? num(row.a) ?? num(row.b)) : null;
-    if (mkt === null) return { ok: false, error: "NO_PRICE_TO_CHECK_TRY_AGAIN_IN_15S" };
+    const last = row ? num(row.l) : null, bid = row ? num(row.b) : null, ask = row ? num(row.a) : null;
+    const known = [last, bid, ask].filter((v) => v !== null);
+    if (!known.length) return { ok: false, error: "NO_PRICE_TO_CHECK_TRY_AGAIN_IN_15S" };
+    const hi = Math.max(...known), lo = Math.min(...known);
     const buy = String(o.side).toUpperCase() === "BUY";
-    // BUY stop above price / SELL stop below; BUY limit below price / SELL limit above.
-    if (kind === "STOP" && (buy ? !(price > mkt) : !(price < mkt))) return { ok: false, error: buy ? "BUY_STOP_MUST_BE_ABOVE_PRICE" : "SELL_STOP_MUST_BE_BELOW_PRICE", price: mkt };
-    if (kind === "LIMIT" && (buy ? !(price < mkt) : !(price > mkt))) return { ok: false, error: buy ? "BUY_TARGET_MUST_BE_BELOW_PRICE" : "SELL_TARGET_MUST_BE_ABOVE_PRICE", price: mkt };
-    const qty = Math.max(1, Math.abs(num(o.quantity) || 1));
+    const ids = new Set(ex.working.map((x) => String(x.orderId)));
+    const kids = ex.working.filter((x) => String(x.parentOrderId ?? "") === String(o.orderId));
+    const parent = o.parentOrderId && ids.has(String(o.parentOrderId)) ? ex.working.find((x) => String(x.orderId) === String(o.parentOrderId)) : null;
+    const role = kind === "STOP" ? "STOP" : !o.parentOrderId ? "ENTRY" : "TARGET";
+    // Never marketable on either side of the quote: BUY stop above all of last/bid/ask, SELL stop
+    // below all; BUY limit below all, SELL limit above all.
+    if (kind === "STOP" && (buy ? !(price > hi) : !(price < lo))) return { ok: false, error: buy ? "BUY_STOP_MUST_BE_ABOVE_PRICE" : "SELL_STOP_MUST_BE_BELOW_PRICE", price: buy ? hi : lo };
+    if (kind === "LIMIT" && (buy ? !(price < lo) : !(price > hi))) return { ok: false, error: `${buy ? "BUY" : "SELL"}_${role}_MUST_BE_${buy ? "BELOW" : "ABOVE"}_PRICE`, price: buy ? lo : hi };
+    // Keep a waiting bracket in order (review Dec 11): entry strictly between its stop and target;
+    // a waiting entry's stop/target stay on the right side of the entry.
+    if (role === "ENTRY" && kids.length) {
+      const st = kids.find((x) => isStop(x)), tg = kids.find((x) => !isStop(x));
+      const sp = st ? num(st.stopPrice) : null, tp = tg ? num(tg.limitPrice) : null;
+      if (sp !== null && (buy ? !(price > sp) : !(price < sp))) return { ok: false, error: "ENTRY_WOULD_PASS_ITS_OWN_STOP", stop: sp };
+      if (tp !== null && (buy ? !(price < tp) : !(price > tp))) return { ok: false, error: "ENTRY_WOULD_PASS_ITS_OWN_TARGET", target: tp };
+    }
+    if (parent) {
+      const ep = num(parent.limitPrice);
+      if (ep !== null && ep > 0) {
+        // Child side is opposite the entry: SELL stop / SELL target belong to a BUY entry.
+        if (role === "STOP" && (buy ? !(price > ep) : !(price < ep))) return { ok: false, error: "STOP_WOULD_PASS_ITS_ENTRY", entry: ep };
+        if (role === "TARGET" && (buy ? !(price < ep) : !(price > ep))) return { ok: false, error: "TARGET_WOULD_PASS_ITS_ENTRY", entry: ep };
+      }
+    }
     const from = kind === "STOP" ? num(o.stopPrice) : num(o.limitPrice);
     const r = kind === "STOP" ? await c.moveStop({ orderId: o.orderId, quantity: qty, stopPrice: price }) : await c.moveLimit({ orderId: o.orderId, quantity: qty, limitPrice: price });
-    const summary = `${kind === "STOP" ? "stop" : "target"} ${o.side} ${qty} ${from} -> ${price}`;
+    const summary = `${role.toLowerCase()} ${o.side} ${qty} ${from} -> ${price}`;
     console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_EDIT", account: acc, ok: r.ok, error: r.error ?? null, summary }));
     await notify(send, `Ironbeam ${acc}: ${r.ok ? "order moved" : "move FAILED"}`, r.ok ? summary : `${summary}\n${r.error}`);
     return r.ok ? { ok: true, account: acc, orderId: o.orderId, kind, from, price, summary } : { ok: false, error: r.error, summary };

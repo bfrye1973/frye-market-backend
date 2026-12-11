@@ -196,3 +196,26 @@ test("status: open P/L of the position (SHORT 2 @ 7081, last 7071 = +10 pts = +$
   const flat = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: broker().fetchImpl });
   assert.equal(flat.totalOpenPnlUsd, 0);
 });
+
+test("review: waiting bracket stays in order; unreadable size refused; entry wording", async () => {
+  const { ownerEditOrder } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  // BUY entry 7000 waiting, stop 6995, target 7010; market 7012.
+  const b = broker({ last: 7012, orders: [
+    { orderId: "E", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "NEW", side: "BUY", quantity: 1, limitPrice: 7000 },
+    { orderId: "ES", parentOrderId: "E", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "NEW", side: "SELL", quantity: 1, stopPrice: 6995 },
+    { orderId: "ET", parentOrderId: "E", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "NEW", side: "SELL", quantity: 1, limitPrice: 7020 },
+    { orderId: "Q0", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "NEW", side: "SELL", quantity: 0, stopPrice: 6990 }] });
+  const f = async (url, init) => {
+    if (url.includes("/update/")) { const body = JSON.parse(init.body); const o = b.st.orders.find((x) => x.orderId === body.orderId); if (body.stopPrice !== undefined) o.stopPrice = body.stopPrice; if (body.limitPrice !== undefined) o.limitPrice = body.limitPrice; return { ok: true, status: 200, text: async () => "{}" }; }
+    return b.fetchImpl(url, init);
+  };
+  const go = (orderId, price) => ownerEditOrder({ account: "DEMO", orderId, price }, { env: ENV, send: quiet, fetchImpl: f });
+  assert.equal((await go("E", 6990)).error, "ENTRY_WOULD_PASS_ITS_OWN_STOP");
+  assert.equal((await go("ES", 7005)).error, "STOP_WOULD_PASS_ITS_ENTRY");
+  assert.equal((await go("ET", 6998)).error, "SELL_TARGET_MUST_BE_ABOVE_PRICE");
+  assert.equal((await go("Q0", 6985)).error, "ORDER_SIZE_UNREADABLE_NOTHING_CHANGED");
+  const ok = await go("E", 7002);
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.match(ok.summary, /^entry /);
+  assert.equal((await go("E", 7011.75)).error, "BUY_ENTRY_MUST_BE_BELOW_PRICE"); // bid 7011.75: never marketable
+});

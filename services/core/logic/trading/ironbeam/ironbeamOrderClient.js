@@ -240,7 +240,7 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
       const back = await this.getOrders("ANY");
       if (!back.ok) return { ok: false, error: "IRONBEAM_MOVE_STOP_READBACK_FAILED" };
       const found = flattenOrders(back.orders).find((o) => String(o?.orderId) === String(orderId));
-      const confirmed = found && num(found.stopPrice) === sp && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
+      const confirmed = found && num(found.stopPrice) === sp && (num(found.quantity) === null || Math.abs(num(found.quantity)) === q) && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
       return confirmed ? { ok: true, orderId, stopPrice: sp } : { ok: false, error: "IRONBEAM_MOVE_STOP_NOT_CONFIRMED", observed: found ? { status: found.status ?? null, stopPrice: num(found.stopPrice) } : null };
     },
 
@@ -253,7 +253,7 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
       const back = await this.getOrders("ANY");
       if (!back.ok) return { ok: false, error: "IRONBEAM_MOVE_LIMIT_READBACK_FAILED" };
       const found = flattenOrders(back.orders).find((o) => String(o?.orderId) === String(orderId));
-      const confirmed = found && num(found.limitPrice) === lp && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
+      const confirmed = found && num(found.limitPrice) === lp && (num(found.quantity) === null || Math.abs(num(found.quantity)) === q) && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
       return confirmed ? { ok: true, orderId, limitPrice: lp } : { ok: false, error: "IRONBEAM_MOVE_LIMIT_NOT_CONFIRMED", observed: found ? { status: found.status ?? null, limitPrice: num(found.limitPrice) } : null };
     },
 
