@@ -1,6 +1,6 @@
 // Engine 22: Submicro red (A) a-b-c, red (B) down now (owner 2026-12-11 10:27-10:29 AZ "now i need you to put this abc in submicro now — A low
 // 12/11 2:00am 6990. A high 12/11 5:00 am 7082.25. B low 12/11 8:00am 7035.25" + "c might of stopped at 7126.50" / "put these numbers in now").
-// From the switch (decision submicro-red-a-abc-20261211, effectiveFromUtc 18:30Z). Synthetic bars only. Research only.
+// From the switch (decision submicro-red-a-abc-20261211, effectiveFromUtc 18:20Z). Synthetic bars only. Research only.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -22,7 +22,7 @@ const docOf = () => JSON.parse(fs.readFileSync(LIVE.filePath, "utf8"));
 const fileOf = (name, d) => { const p = path.join(tmp, name); fs.writeFileSync(p, JSON.stringify(d)); return loadOwnerAnchors({filePath: p}); };
 const MAIN = fileOf("main.json", preRedAAbcDoc(docOf()));
 const T = 600000, ms = s => Date.parse(s);
-const SW = ms("2026-12-11T18:30:00Z");
+const SW = ms("2026-12-11T18:20:00Z");
 const START = ms("2026-12-11T12:00:00Z");
 // Synthetic 10m tape: chop low 7100 / close 7110 / high 7120; marks = {barStartIso: [low, close]}.
 const tape = (marks = {}, until = "2026-12-11T22:00:00Z") => {
@@ -49,13 +49,13 @@ const rb = x => (Array.isArray(x) ? x.filter(l => !String(l?.key ?? "").startsWi
 
 test("anchors: a / a end / b / c end with the owner quotes, in force from the switch only; decision dated", () => {
   assert.deepEqual([LIVE.valid, LIVE.errors, MAIN.valid, MAIN.errors], [true, [], true, []]);
-  assert.equal(submicroRedAAbcFromUtcV1(LIVE), "2026-12-11T18:30:00Z");
+  assert.equal(submicroRedAAbcFromUtcV1(LIVE), "2026-12-11T18:20:00Z");
   const before = LIVE.cardAnchorsAt(SW - 1), after = LIVE.cardAnchorsAt(SW);
   const want = {"submicro.ra.a.low": [6990, "02:00"], "submicro.ra.a.high": [7082.25, "05:00"], "submicro.ra.b.low": [7035.25, "08:00"], "submicro.ra.c.high": [7126.5, "09:30"]};
   for (const [r, [p, tm]] of Object.entries(want)) { assert.equal(before[r], undefined, r); assert.deepEqual([after[r].price, after[r].timeAz], [p, tm], r); assert.ok(after[r].ownerQuote && after[r].ownerQuoteAz, r); }
   assert.deepEqual([after["submicro.ra.c.high"].ownerQuoteAz, after["submicro.ra.c.high"].ownerTargets, after["submicro.ra.c.high"].feedPrice], ["2026-12-11 10:29", {redB: 7008.25, redC: 7164}, 7128.75]);
   assert.match(after["submicro.ra.a.low"].ownerQuote, /A low 12\/11 2:00am 6990/);
-  assert.ok(docOf().policyDecisions.some(x => x.id === "submicro-red-a-abc-20261211" && x.effectiveFromUtc === "2026-12-11T18:30:00Z"));
+  assert.ok(docOf().policyDecisions.some(x => x.id === "submicro-red-a-abc-20261211" && x.effectiveFromUtc === "2026-12-11T18:20:00Z"));
   const d = docOf(); delete d.anchors.find(x => x.cardRole === "submicro.ra.b.low").ownerQuote;
   assert.ok(fileOf("noquote.json", d).errors.includes("OWNER_QUOTE_MISSING:submicro.ra.b.low"));
 });
