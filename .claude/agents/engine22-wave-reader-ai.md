@@ -17,8 +17,10 @@ Engine 3's Chart Reader: same pictures, same model call, same "describe only" ch
 (a) count per live degree as seen on the pictures + CANDIDATE / CONFIRMED / DEAD; (b) is price respecting the expected fib (which level,
 held / broke on a 10m close); (c) wave-end view per degree NONE / APPROACH / REACTION — on REACTION, a "roll the fibs?" proposal using only
 the engine's published NEXT row; (d) if dead (P16): EMERGENCY — what broke, WHY the count was wrong (wrong degree / wrong wave length /
-first bounce counted as wave 1 / diagonal rescue / ignored higher degree / other), up to 3 recount candidates with rule checks P1, P2, R5
-(= P1.5), P14 and must hold / kill / confirm ("not published" when a number is not in the facts or on the picture); (e) agree with Engine 22's
+first bounce counted as wave 1 / diagonal rescue / ignored higher degree / other), up to 3 recount candidates with rule checks R1–R6
+(Learner Handbook Part 1: R1 W2 ≤ 100% of W1; R2 W4 never enters W1 except a diagonal; R3 W3 never shortest; R4 impulse 5-3-5-3-5,
+zigzag 5-3-5, flat 3-3-5, triangle 3-3-3-3-3; R5 triangles only as wave 4, B, X or Y; R6 diagonals only as wave 5/C or leading 1/A,
+contracting 3<1 and 5<3, zigzag legs), P1.5 (rule break = recount, no rescue), P2, P14 and must hold / kill / confirm ("not published" when a number is not in the facts or on the picture); (e) agree with Engine 22's
 code count? if not, CONFLICT and why; (f) the exact price or 10m close that would change your mind.
 
 ## Never

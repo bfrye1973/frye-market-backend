@@ -146,7 +146,8 @@ test("byte-identical: Engine 6 and Engine 3 v7 sourceEngine22 never read the Wav
 test("prompt: rules from WAVE_RULES.md + describe-only; facts carry gate, stand-down, NEXT row, bars source; examples seeded", () => {
   const d = defaultReadDocs();
   assert.match(d.waveRules, /P14/);
-  assert.match(d.examples, /7295\.25/); // 12/09 wave (3) end
+  assert.match(d.examples, /7287\.75/); // 12/09 wave (3) end at the 1.272 target
+  assert.match(d.examples, /owner to confirm wording/i);
   assert.match(d.examples, /P15/);
   assert.match(d.examples, /7074\.50/); // P16 silent fall
   assert.match(d.examples, /E is above c/);
@@ -154,6 +155,7 @@ test("prompt: rules from WAVE_RULES.md + describe-only; facts carry gate, stand-
   assert.match(sys, /never say buy, sell, long, short/);
   assert.match(sys, /NEXT row/);
   assert.match(sys, /ENGINE 22 RULEBOOK/);
+  for (const r of ["R1 W2 <= 100% of W1", "R2 W4 never enters W1", "R3 W3 is never the shortest", "R4 Structure", "R5 Triangles only as wave 4, B, X or Y", "R6 Diagonals only", "P1_5"]) assert.ok(sys.includes(r), r);
   for (const f of READ_FIELDS) assert.ok(sys.includes(`"${f}"`), f);
   const inp = inputs({ gate: "KILLED", sdActive: true });
   const facts = buildFactsText({ inputs: inp, overlay: buildWaveOverlayV1(inp), triggers: ["GATE_EMERGENCY"], bars10m: [{ t: T0, o: 1, h: 7115, l: 7110, c: 7112 }], barsSource: "ENGINE3_PICTURE_BARS", nowMs: T0 + 300 * MIN });
@@ -199,11 +201,14 @@ test("checkWaveRead: invented numbers flagged; roll proposal only from the NEXT 
   assert.equal(checkWaveRead(JSON.stringify(roll([7211.75])), { factsText: "7211.75", nextRows: {} }).read.waveEnds[0].rollProposal, null);
   const conflict = checkWaveRead(JSON.stringify(goodRead({ agreeWithCode: false, disagreeWhy: "the drop looks like wave C, not W2" })), { factsText: "7129.75 7111 7112 7195.25" });
   assert.deepEqual(conflict.kinds, ["CONFLICT"]);
-  const em = { whatBroke: "Minute 10m close 7180.5 below 7190", whyWrong: "WRONG_WAVE_LENGTH", whyDetail: "(ii) was not done", recounts: [{ rank: 1, label: "Minute (ii) still running", ruleChecks: { P1: "PASS", P2: "PASS", R5: "PASS", P14: "UNCLEAR" }, mustHold: 6982.5, kill: 6982.5, confirm: "not published" }] };
+  const em = { whatBroke: "Minute 10m close 7180.5 below 7190", whyWrong: "WRONG_WAVE_LENGTH", whyDetail: "(ii) was not done", recounts: [{ rank: 1, label: "Minute (ii) still running", ruleChecks: { R1: "PASS", R2: "PASS", R3: "PASS", R4: "UNCLEAR", R5: "PASS", R6: "PASS", P1_5: "PASS", P2: "PASS", P14: "UNCLEAR" }, mustHold: 6982.5, kill: 6982.5, confirm: "not published" }] };
   const e = checkWaveRead(JSON.stringify(goodRead({ emergency: em })), { factsText: "7129.75 7111 7112 7195.25 7180.5 7190 6982.5", emergencyFacts: true });
   assert.deepEqual(e.kinds, ["EMERGENCY"]);
   assert.ok(checkWaveRead(JSON.stringify(goodRead()), { factsText: "7129.75 7111 7112 7195.25", emergencyFacts: true }).reasons.includes("EMERGENCY_NOT_ANSWERED"));
   assert.ok(checkWaveRead(JSON.stringify(goodRead({ emergency: { ...em, recounts: [1, 2, 3, 4].map(() => em.recounts[0]) } }))).reasons.includes("BAD_EMERGENCY"));
+  // R5 is the triangle rule, not P1.5: a recount without R1-R6 / P1_5 checks is rejected
+  const oldChecks = { ...em, recounts: [{ ...em.recounts[0], ruleChecks: { P1: "PASS", P2: "PASS", R5: "PASS", P14: "PASS" } }] };
+  assert.ok(checkWaveRead(JSON.stringify(goodRead({ emergency: oldChecks }))).reasons.includes("BAD_EMERGENCY"));
 });
 
 // ---------------------------------------------------------------- cadence
@@ -280,7 +285,7 @@ test("events: a gate KILLED transition reads at once on the latest pictures (EME
   let cur = inputs();
   const em = { whatBroke: "Minute 10m close 7180.5 below 7190", whyWrong: "IGNORED_HIGHER_DEGREE", whyDetail: "(ii) not done", recounts: [] };
   resetWaveReaderAlertsForTests();
-  const reader = makeWaveReader({ env: baseEnv(dir, { ENGINE22_TRANSITION_ALERTS_ENABLED: "1" }), fetchImpl: apiOk(goodRead({ emergency: em, agreeWithCode: false, disagreeWhy: "count is dead" })),
+  const reader = makeWaveReader({ env: baseEnv(dir, { ENGINE22_TRANSITION_ALERTS_ENABLED: "1", ENGINE22_ALERT_PRIORITY: "1" }), fetchImpl: apiOk(goodRead({ emergency: em, agreeWithCode: false, disagreeWhy: "count is dead" })),
     now: () => T0 + 300 * MIN, log: () => {}, getInputs: async () => cur, getLatestPicture: () => m, send: async (msg) => { sent.push(msg); return { ok: true }; } });
   assert.equal(await reader.poll(), null); // seed
   cur = inputs({ gate: "KILLED", sdActive: true });
@@ -289,7 +294,9 @@ test("events: a gate KILLED transition reads at once on the latest pictures (EME
   assert.deepEqual(rec.kinds.sort(), ["CONFLICT", "EMERGENCY"]);
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(sent.map((s) => s.title).sort(), ["Engine 22 Wave Reader CONFLICT", "Engine 22 Wave Reader EMERGENCY"]);
-  assert.ok(sent.every((s) => s.priority === 0 && /Research only\.$/.test(s.message)));
+  assert.equal(sent.find((s) => /EMERGENCY/.test(s.title)).priority, 1); // ENGINE22_ALERT_PRIORITY
+  assert.equal(sent.find((s) => /CONFLICT/.test(s.title)).priority, 0); // normal
+  assert.ok(sent.every((s) => /Research only\.$/.test(s.message)));
 });
 
 test("fails safe: off / no key / closed market / no picture / API error / timeout / caps = no read, never throws", async () => {

@@ -7,7 +7,7 @@
 //     REACTION (a wave-end REACTION view on any degree).
 
 import { extractJson, factPrices } from "../../engine3/chartReader/parseRead.js";
-import { READ_FIELDS, COUNT_STATUS, FIB_RESULT, WAVE_END_VIEW, WHY_WRONG, RULE_CHECK, NOT_PUBLISHED } from "./prompt.js";
+import { READ_FIELDS, COUNT_STATUS, FIB_RESULT, WAVE_END_VIEW, WHY_WRONG, RULE_CHECK, RULE_CHECK_KEYS, NOT_PUBLISHED } from "./prompt.js";
 
 export { extractJson, factPrices };
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
@@ -53,7 +53,7 @@ export function checkWaveRead(text, { factsText = "", lo = null, hi = null, next
   const em = read.emergency;
   if (em !== null && em !== undefined) {
     if (typeof em !== "object" || !WHY_WRONG.includes(em.whyWrong) || !Array.isArray(em.recounts) || em.recounts.length > 3
-      || em.recounts.some((r) => !r || typeof r !== "object" || ["P1", "P2", "R5", "P14"].some((k) => !RULE_CHECK.includes(r.ruleChecks?.[k])))) reasons.push("BAD_EMERGENCY");
+      || em.recounts.some((r) => !r || typeof r !== "object" || RULE_CHECK_KEYS.some((k) => !RULE_CHECK.includes(r.ruleChecks?.[k])))) reasons.push("BAD_EMERGENCY");
   } else if (emergencyFacts) flags.push("EMERGENCY_NOT_ANSWERED");
   const prose = proseOf(read);
   if (FORBIDDEN_VERB.test(prose) || FORBIDDEN_I.test(prose) || FORBIDDEN_GO.test(prose)) reasons.push("TRADE_CALL_WORDING");
