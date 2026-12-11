@@ -1842,7 +1842,8 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null, sixFrom = 
 //   so the Minute ladder / stop statuses continue with no re-seed).
 export const SUBMICRO_RED_B_STAGE = "SUBMICRO_RED_B_DOWN_AFTER_RED_A_ABC";
 export const SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE = "SUBMICRO_RED_A_ABC_POINTS_FAILED_CHECKS";
-export const RED_A_C_TARGET_RATIOS = Object.freeze([1, 1.272, 1.618, 2]);
+// P3 intraday rule (owner 12/11 10:56 AZ): no 2.000 on Submicro / Micro.
+export const RED_A_C_TARGET_RATIOS = Object.freeze([1, 1.272, 1.382, 1.618]);
 export const RED_B_READER_RATIOS = Object.freeze([0.5, 0.618, 0.786]);
 // Owner 12/11 10:56 AZ (WAVE_RULES P3 intraday rule): Submicro / Micro boxes stay tight — no 2.000 / 2.618 on intraday degrees.
 export const RED_A_C_UP_BOX_RATIOS = Object.freeze([0.618, 0.786, 1, 1.272, 1.382, 1.618]);
@@ -1871,7 +1872,7 @@ export function buildSubmicroRedAAbc1211V1({ card = {}, t = null, base = null, f
   const quote = pc.ownerQuote ?? null, quoteAz = pc.ownerQuoteAz ?? null;
   // c targets (b + a x ratio, 0.25 rounding); TAGGED = within C_CONFIRM_POINTS of the owner c end.
   const cTargets = RED_A_C_TARGET_RATIOS.map(r => { const price = tick(B + aLen * r), d = Math.abs(price - C);
-    return { ratio: r, price, label: `c = ${r === 1 ? "1.0" : r === 2 ? "2.0" : String(r)} x a ${f2(price)}`, status: d <= C_CONFIRM_POINTS + 1e-9 ? "TAGGED" : "NOT_TAGGED",
+    return { ratio: r, price, label: `c = ${r === 1 ? "1.0" : String(r)} x a ${f2(price)}`, status: d <= C_CONFIRM_POINTS + 1e-9 ? "TAGGED" : "NOT_TAGGED",
       ...(d <= C_CONFIRM_POINTS + 1e-9 ? { taggedBy: { price: C, distance: tick(d), label: `TAGGED: owner c end ${f2(C)} within ${f2(C_CONFIRM_POINTS)} pts` } } : {}) }; });
   const tagged = cTargets.find(x => x.status === "TAGGED") ?? null;
   // Six boxes (P3): retrace of red (A) A0 -> C; 1.000 = A0 = hard limit / must hold (display only).
