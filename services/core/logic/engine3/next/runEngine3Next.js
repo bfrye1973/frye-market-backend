@@ -123,7 +123,8 @@ export function runEngine3NextCycle({
       priceFeedOk: px.ok || px.unchecked === true, config,
     });
     const b10 = b10given.length ? b10given : [];
-    const entry = d.go ? entryTiming(d.go, b5, b10, config.entryCandle) : null;
+    // A ride GO is taken at the midline right away (owner 19:03: "just go ahead and take the trade once it hits midline").
+    const entry = d.go ? entryTiming(d.go, b5, b10, d.go.signal === "EMA10_RIDE" ? "AT_GO" : config.entryCandle) : null;
     const record = {
       schema: NEXT_RECORD_SCHEMA, version: NEXT_VERSION, ok: d.ok !== false, shadow: true, neverRoutesOrders: true, evaluatedAt,
       health: { ok: d.ok !== false && px.price !== null, warnings: [...(px.mismatch ? ["PRICE_FEED_MISMATCH"] : []), ...(px.unchecked ? ["PRICE_FEED_UNCHECKED"] : []), ...(px.price === null ? ["NO_AS_OF_PRICE"] : [])] },

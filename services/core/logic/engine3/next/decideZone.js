@@ -1,6 +1,6 @@
 // NEW Engine 3 ("next") — decides LONG / SHORT / WAIT at Brian's zone from the owner's rules only.
 // Core rule (owner Dec 10 18:31): above the midline longs are winning, below the midline shorts are winning; chop = NEUTRAL.
-// Arriving on the EMA10 (owner 18:54–19:00): ride the direction while 10m closes hold the EMA10; a cross = NEUTRAL, then the midline.
+// Arriving on the EMA10 (owner 18:54–19:06): while 10m closes hold the EMA10, GO at the midline if the gap to the EMA10 is big.
 // Rulebook docs/engines/ENGINE3.md §0c (owner talk-through Dec 10 2026). Built beside v7, in shadow; never routes orders.
 //
 // How it works (one way, everywhere):
@@ -109,12 +109,14 @@ export function defenseEvents(e10, z, approachSide, cfg) {
 }
 
 /**
- * The EMA10 ride (owner Dec 10 18:54–19:00): price arrives in the zone moving in one direction with the last completed 10m
- * close before the visit on that side of the 10m EMA10 -> ride that direction. It holds while completed 10m closes stay on
- * that side; the first 10m close across the EMA10 ends it (NEUTRAL, then the midline rule reads what comes after).
- * Returns { side, startMs, endMs, ema } or null. side: came up into the zone = LONG, came down = SHORT.
+ * The EMA10 ride (owner Dec 10 18:54–19:06). Price arrives in the zone moving in one direction with the last completed 10m
+ * close before the visit on that side of the 10m EMA10 -> riding that direction. It holds while completed 10m closes stay
+ * on that side; the first 10m close across the EMA10 ends it (NEUTRAL, then the midline rule reads what comes after).
+ * The GO (owner 19:03–19:06): when price HITS THE MIDLINE during the ride and the gap between the midline and the 10m EMA10
+ * is big (>= 1x the 10m ATR: a lot of momentum) -> GO at the midline. A small gap -> no ride GO; the midline rule reads it.
+ * Returns { side, startMs, endMs, emaAtStart, hit: { atMs, ema, atr, gap, big } | null } or null.
  */
-export function emaRide(b10, ep, cfg) {
+export function emaRide(b10, e5, z, ep, cfg) {
   const side = ep.approachSide === "BELOW" ? "LONG" : ep.approachSide === "ABOVE" ? "SHORT" : null;
   if (!side) return null;
   const e = ema(b10.map((b) => b.close), cfg.rideEmaBars);
@@ -124,7 +126,19 @@ export function emaRide(b10, ep, cfg) {
   const last = before.at(-1);
   if (!last || before.length < cfg.rideEmaBars || !onSide(last)) return null;
   const cross = b10.find((b) => b.closeTimeMs > ep.startMs && !onSide(b));
-  return { side, startMs: ep.startMs, endMs: cross ? cross.closeTimeMs : null, emaAtStart: r2(at.get(last.closeTimeMs)) };
+  const endMs = cross ? cross.closeTimeMs : null;
+  // The first 5m candle of the ride that reaches the midline (coming up: its high reaches it; mirror for SHORT).
+  const h = e5.find((x) => x.startMs >= ep.startMs && (endMs === null || x.closeTimeMs <= endMs)
+    && (side === "LONG" ? x.high >= z.midline : x.low <= z.midline));
+  let hit = null;
+  if (h) {
+    const done = b10.filter((b) => b.closeTimeMs <= h.startMs);
+    const emaNow = done.length ? at.get(done.at(-1).closeTimeMs) : null;
+    const atr = atrOf(done, cfg.atrBars);
+    const gap = emaNow === null ? null : side === "LONG" ? z.midline - emaNow : emaNow - z.midline;
+    hit = { atMs: h.closeTimeMs, ema: r2(emaNow), atr: r2(atr), gap: r2(gap), big: fin(gap) && fin(atr) && atr > 0 && gap >= cfg.rideBigGapAtr * atr };
+  }
+  return { side, startMs: ep.startMs, endMs, emaAtStart: r2(at.get(last.closeTimeMs)), hit };
 }
 
 // ---------- blocks ----------
@@ -217,10 +231,13 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   // Who is winning, and the signals (each knows its own time; only used at or after it).
   const timeline = whoIsWinning(e5, e10, z, cfg);
   const defense = defenseEvents(e10, z, ep.approachSide, cfg);
-  const ride = emaRide(b10, ep, cfg);
-  // After a ride ends, the midline rule reads only what happens after that close (owner: "it starts into neutral").
-  const events = [...(ride ? [{ side: ride.side, kind: "EMA10_RIDE", atMs: ep.startMs, detail: { emaAtStart: ride.emaAtStart } }] : []),
-    ...winningEvents(timeline).filter((e) => !ride || (ride.endMs !== null && e.atMs > ride.endMs))];
+  const ride = emaRide(b10, e5, z, ep, cfg);
+  // The midline rule takes over after the ride: from the EMA10 cross, or from a midline hit with a small gap (no ride GO).
+  // It reads only what happens after that moment (owner: "it starts into neutral. It starts reading price action").
+  const rideGo = ride?.hit?.big === true;
+  const handoffMs = !ride ? null : rideGo ? ride.endMs : ride.hit ? Math.min(ride.hit.atMs, ride.endMs ?? Infinity) : ride.endMs;
+  const events = [...(rideGo ? [{ side: ride.side, kind: "EMA10_RIDE", atMs: ride.hit.atMs, detail: { atMidline: z.midline, ...ride.hit } }] : []),
+    ...winningEvents(timeline).filter((e) => !ride || (handoffMs !== null && e.atMs > handoffMs))];
   const used = new Set();
   const key = (e) => `${e.kind}:${e.side}:${e.atMs}`;
 
@@ -299,7 +316,7 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
     history,
     waiting: go ? null : { LONG: why(last?.candidates?.LONG), SHORT: why(last?.candidates?.SHORT) },
     alerts: { engine22: e22, negotiation, warning, sirens },
-    ride: ride ? { side: ride.side, endedAtMs: ride.endMs, emaAtStart: ride.emaAtStart, active: ride.endMs === null } : null,
+    ride: ride ? { side: ride.side, endedAtMs: ride.endMs, emaAtStart: ride.emaAtStart, active: ride.endMs === null, midlineHit: ride.hit } : null,
     context: { price: p, ema10Travel10m: travel, ema10Direction: travel === null ? null : travel > 0 ? "UP" : travel < 0 ? "DOWN" : "FLAT",
       atrAtVisit10m: r2(atrOf(before, cfg.atrBars)), engine18Levels: liquidity?.read ? (liquidity.data?.levels ?? []).length : null },
     config: { entryCandle: cfg.entryCandle },

@@ -84,11 +84,15 @@ the midline shorts are winning).** One rule, read on completed candles: the last
 10 EMA, as long as price holds the 10 EMA it's gonna stay in that direction; once it crosses down it starts into neutral. It
 starts reading price action." / "Of course you can start a new trade. I wouldn't want to miss a new trade if price is screaming up."
 - Price arrives in a zone moving up (came up into it) and the last completed 10m close before the visit is **above the 10m
-  EMA10** → **GO LONG (ride)**; a new trade is allowed. Mirror: came down into it, below the EMA10 → GO SHORT.
+  EMA10** → riding LONG. Mirror: came down into it, below the EMA10 → riding SHORT.
+- **When to GO (owner 19:03–19:06):** when price **hits the midline** during the ride and the gap between the midline and the
+  10m EMA10 is **big (≥ 1× the 10m ATR: "a lot of momentum behind us")** → **GO at the midline, take the trade right away**
+  (no 2-candle wait); a new trade is allowed. A **small gap** → no ride GO; the midline rule (who is winning) reads it from
+  that moment. 1× ATR is a starting number; the daily reviews say if it should be higher or lower.
 - The ride holds while completed 10m closes stay on that side of the EMA10. During the ride the midline rule is not used
   (rules 15 and 16b are midline rules and do not apply to the ride; rule 16, no LONG into the top from below, still applies).
-- The **first 10m close across the EMA10 ends it → NEUTRAL**; then Engine 3 reads the midline (who is winning) using only
-  what happens after that close.
+- The **first 10m close across the EMA10 ends the ride (and a ride GO) → NEUTRAL**; then Engine 3 reads the midline (who is
+  winning) using only what happens after that close.
 - **One red 10m candle during a LONG = a warning** ("sellers may be stepping in"), still LONG; mirror for a SHORT.
 - This is also how a GO carries into the next zone: the old zone's GO ends at the next zone (hand-off) and the ride carries
   the direction there. An open trade always runs until Engine 8/9 sell everything (Engine 3 never closes a trade).

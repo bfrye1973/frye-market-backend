@@ -181,50 +181,66 @@ test("replay: finds the visit, rebuilds the GO and scores all four entries (synt
   assert.ok(Array.isArray(findVisits([], zones)));
 });
 
-// ---- EMA10 ride (owner Dec 10 18:54-19:00) ----
-// 24 5m bars rising from 6930 to ~6976 below the zone (12 10m closes, EMA10 lags under price), then up into the zone bottom.
+// ---- EMA10 ride (owner Dec 10 18:54-19:06) ----
+// 24 5m bars rising from 6930 to ~6976 below the zone (12 10m closes; EMA10 lags under price, small 10m ATR), then up into
+// the zone bottom and on to the midline (7020). Gap midline - EMA10 ~ 45 pts >> 1x ATR (~7 pts) = big.
 const RISE = Array.from({ length: 24 }, (_, i) => green(6930 + 2 * i));
 const R0 = T0 - 24 * 5 * MIN;
-const RIDE_IN = mk([...RISE, green(6998), green(7004), green(7008), green(7012)], R0);
+const RIDE_IN = mk([...RISE, green(6998), green(7004), green(7008), green(7012)], R0); // in the zone, not at the midline yet
+const RIDE_MID = mk([...rowsOf(RIDE_IN), green(7021)], R0);                           // reaches the midline
 
-test("ride: price comes up into the zone above the 10m EMA10 -> GO LONG, even below the midline (rules 15/16b not used)", () => {
-  const r = decideZone({ zone: ZONE, bars5m: RIDE_IN, now: endOf(RIDE_IN) });
+test("ride: coming up above the 10m EMA10, no GO before the midline; at the midline with a big gap -> GO LONG, entry right away", () => {
+  const before = decideZone({ zone: ZONE, bars5m: RIDE_IN, now: endOf(RIDE_IN) });
+  assert.equal(before.state, "WAIT");
+  assert.equal(before.ride.side, "LONG");
+  assert.equal(before.ride.midlineHit, null);
+  const r = decideZone({ zone: ZONE, bars5m: RIDE_MID, now: endOf(RIDE_MID) });
   assert.equal(r.state, "GO_LONG");
   assert.equal(r.go.signal, "EMA10_RIDE");
-  assert.equal(r.ride.side, "LONG");
-  assert.equal(r.ride.active, true);
-  assert.ok(r.go.startPrice < 7020, "below the midline");
+  assert.equal(r.go.detail.atMidline, 7020);
+  assert.equal(r.ride.midlineHit.big, true);
+  assert.ok(r.ride.midlineHit.gap >= r.ride.midlineHit.atr);
+});
+
+test("ride: a small gap at the midline -> no ride GO; the midline rule reads it from there", () => {
+  // A rise with very wide candles (10m ATR ~120) that stays under the zone area: the midline-to-EMA10 gap (~100) is small next to it.
+  const wide = Array.from({ length: 24 }, (_, i) => [6880 + 2 * i - 2, 6880 + 2 * i + 60, 6880 + 2 * i - 60, 6880 + 2 * i]);
+  const b = mk([...wide, green(6998), green(7004), green(7008), green(7012), green(7021)], R0);
+  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
+  assert.equal(r.ride.midlineHit.big, false);
+  assert.notEqual(r.go?.signal, "EMA10_RIDE");
 });
 
 test("ride: a red 10m candle is a warning only, still LONG", () => {
-  const b = mk([...rowsOf(RIDE_IN), red(7010), red(7009)], R0); // a red 10m candle that stays above the EMA10
+  const b = mk([...rowsOf(RIDE_MID), red(7024), red(7023), red(7022)], R0); // a red 10m candle that stays above the EMA10
   const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
   assert.equal(r.state, "GO_LONG");
   assert.equal(r.alerts.warning.active, true);
   assert.match(r.alerts.warning.text, /Red 10m candle against the LONG/);
 });
 
-test("ride: the first 10m close below the EMA10 ends it -> NEUTRAL; then only new midline evidence counts", () => {
-  const b = mk([...rowsOf(RIDE_IN), red(6970), red(6960)], R0); // 10m close 6960: below the EMA10 (~6975)
+test("ride: the first 10m close below the EMA10 ends the ride GO -> NEUTRAL", () => {
+  const b = mk([...rowsOf(RIDE_MID), red(6990), red(6970), red(6960)], R0); // 10m close below the EMA10
   const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
-  assert.equal(r.state, "WAIT");
   assert.equal(r.lastGo.endReason, "EMA10_CROSSED");
   assert.equal(r.ride.active, false);
+  assert.notEqual(r.state, "GO_LONG");
 });
 
-test("no ride when price arrives on the wrong side of the EMA10 (falling into the zone from below)", () => {
-  const fall = Array.from({ length: 24 }, (_, i) => red(6990 - i)); // drifting down, then a jump into the zone
+test("no ride when price arrives on the wrong side of the EMA10 (falling, then jumping into the zone from below)", () => {
+  const fall = Array.from({ length: 24 }, (_, i) => red(6990 - i));
   const b = mk([...fall, green(6998), green(7004)], R0);
   const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
   assert.equal(r.ride, null);
   assert.notEqual(r.go?.signal, "EMA10_RIDE");
 });
 
-test("ride carries into the next zone: the old zone's GO ends at the next zone, the new zone rides the direction", () => {
-  const up = mk([...rowsOf(RIDE_IN), green(7030), green(7045), green(7058), green(7062)], R0);
+test("ride carries into the next zone: the old zone's GO ends there; the new zone rides on and GOes at its midline", () => {
+  const up = mk([...rowsOf(RIDE_MID), green(7030), green(7045), green(7058), green(7066), green(7072), green(7076)], R0);
   const old = decideZone({ zone: ZONE, bars5m: up, now: endOf(up), nextZoneAbove: { low: 7060, high: 7090 } });
   assert.equal(old.lastGo.endReason, "NEXT_ZONE_REACHED");
   const next = decideZone({ zone: { low: 7060, high: 7090 }, bars5m: up, now: endOf(up) });
+  assert.equal(next.ride?.side, "LONG");
   assert.equal(next.state, "GO_LONG");
   assert.equal(next.go.signal, "EMA10_RIDE");
 });
