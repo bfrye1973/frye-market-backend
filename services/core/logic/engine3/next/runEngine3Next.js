@@ -206,7 +206,10 @@ export function toV7Contract({ record, location, now, entry }) {
   const sameVisit = go && Number.isFinite(record?.visitStartMs) && go.startMs > record.visitStartMs; // exact (audit F02)
   // Healthy data is part of the entry answer (re-audit N10): stale data, short history or a bad / missing price = "no".
   const healthy = record?.ok === true && record?.health?.ok === true;
-  const entryOk = go && sameVisit && healthy && entry?.ok === true && location?.priceInZoneOrBand === true ? "yes" : "no";
+  // A ride is never a market entry at the GO (owner B, 20:05): its answer is "LIMIT_PLAN" = place the midline limit from
+  // entryPlan. Engine 6's gate only passes "yes", so a ride stays blocked until Engine 6 / 8 run the plan (audit #4).
+  const ready = go && sameVisit && healthy && entry?.ok === true && location?.priceInZoneOrBand === true;
+  const entryOk = !ready ? "no" : go.signal === "EMA10_RIDE" ? "LIMIT_PLAN" : "yes";
   return {
     schema: "engine3.v7.record.v1", engine3Source: "next", nextSchema: NEXT_RECORD_SCHEMA,
     ok: record?.ok === true, error: record?.error ?? null, health: { ok: record?.health?.ok === true },
@@ -214,7 +217,7 @@ export function toV7Contract({ record, location, now, entry }) {
     // No grades in the new engine (owner Dec 10 19:15: "drop the grades"); Zone Lab learns how to grade from outcomes.
     direction: dir, grade: null, entryOk,
     heldCycles: go && Number.isFinite(now) ? Math.floor((now - go.startMs) / MIN) + 1 : 0,
-    reason: go ? `${go.signal} ${go.side} since ${new Date(go.startMs).toISOString()}${entryOk === "yes" ? "" : !sameVisit ? " · no entry: the GO started before this Engine 26 visit" : !healthy ? ` · no entry: data not healthy (${warnings.join(", ") || "error"})` : location?.priceInZoneOrBand !== true ? " · no entry: price is not in the zone or its buffer" : ` · entry waits: ${entry?.candlesInDirection ?? 0}/${entry?.needed ?? 2} candles`}` : record?.reason ?? "WAIT",
+    reason: go ? `${go.signal} ${go.side} since ${new Date(go.startMs).toISOString()}${entryOk === "yes" ? "" : entryOk === "LIMIT_PLAN" ? " · ride: limit at the midline per entryPlan (Engine 6 / 8 place it)" : !sameVisit ? " · no entry: the GO started before this Engine 26 visit" : !healthy ? ` · no entry: data not healthy (${warnings.join(", ") || "error"})` : location?.priceInZoneOrBand !== true ? " · no entry: price is not in the zone or its buffer" : ` · entry waits: ${entry?.candlesInDirection ?? 0}/${entry?.needed ?? 2} candles`}` : record?.reason ?? "WAIT",
     location: location ? {
       price: record?.price ?? null, priceInZoneOrBand: location.priceInZoneOrBand, zoneId: location.zoneId, candidateId: location.candidateId,
       zone: location.zone, engine26Authorized: location.engine26Authorized, approachSide: location.approachSide,

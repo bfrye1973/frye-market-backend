@@ -97,6 +97,9 @@ starts reading price action." / "Of course you can start a new trade. I wouldn't
   5m candle**, a **market order only if price is still inside the zone**; if price has left the zone, **no trade (no chase)**.
   The order itself is Engine 6 / Engine 8's job; Engine 3 publishes the plan (midline price, zone, and "market after 5
   minutes"). The 5 minutes count from when the limit is **actually placed** (re-audit N03), which only Engine 6 / 8 know.
+  A ride is **never a market entry at the GO**: Engine 3's answer is `entryOk: "LIMIT_PLAN"` (not "yes"), so Engine 6's
+  gate keeps it blocked until Engine 6 / 8 run the plan (audit #4). The replay's ride fills are idealized (limit placed
+  at the GO) and stop at the GO end.
 - **Engine 4 still confirms the ride** (owner 20:16: "you have to wait for Engine 4 volume before Engine 6 approves it"):
   Engine 6 approves a ride GO only after Engine 4 v8 confirms the same side in the same visit, like every other GO.
 - The ride holds while completed 10m closes stay on that side of the EMA10. During the ride the midline rule is not used

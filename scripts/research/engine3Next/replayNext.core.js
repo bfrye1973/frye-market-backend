@@ -10,7 +10,7 @@
 //   * Entry modes: LIVE (what the live engine does: SIDE_WINNING = 2nd of two 5m candles IN A ROW, live entryTiming;
 //     EMA10_RIDE = limit at the midline, after one 5m candle unfilled a market order only if price is inside the zone,
 //     else no trade), plus references MARKET, CANDLE_5M, CANDLE_10M (live entryTiming), LIMIT_MID.
-// Limit placement time is assumed = the GO (live it is when Engine 6 / 8 place it). Stop 0.25% beyond the far edge;
+// IDEALIZED: limit placement time is assumed = the GO (live it is when Engine 6 / 8 place it, after Engine 4). Stop 0.25% beyond the far edge;
 // target = near edge of the next zone, else 2R; one session max. No fees.
 // No lookahead: Engine 26 and Engine 3 only see candles closed by each 5m close; future candles only score outcomes.
 
@@ -69,14 +69,18 @@ const nextZones = (zones, z) => ({ above: zones.find((x) => x.low > z.high) ?? n
 const inZoneOrBand = (p, z, side) => (p >= z.low && p <= z.high) || (side === "ABOVE" && p > z.high && p <= z.high + z.buffer)
   || (side === "BELOW" && p < z.low && p >= z.low - z.buffer);
 
-/** Ride order (owner B, Dec 10 20:05): limit at the midline for one 5m candle; then market only inside the zone; no chase. */
-export function rideEntry(go, z, b1, visitEndMs) {
+/**
+ * Ride order (owner B, Dec 10 20:05): limit at the midline for one 5m candle; then market only inside the zone; no chase.
+ * IDEALIZED (audit #4): the limit is assumed placed AT THE GO; live, the 5 minutes count from when Engine 6 / 8 actually
+ * place it (after Engine 4 confirms), so live fills can be later or missed. Nothing fills after the GO or the visit ended.
+ */
+export function rideEntry(go, z, b1, endMs) {
   const mid = (z.low + z.high) / 2, D = go.side, placed = go.startMs, deadline = placed + 5 * MIN;
-  const f = b1.find((b) => b.startMs >= placed && b.closeTimeMs <= deadline && (D === "LONG" ? b.low <= mid : b.high >= mid));
-  if (f) return { atMs: f.closeTimeMs, price: D === "LONG" ? Math.min(mid, f.open) : Math.max(mid, f.open), how: "LIMIT" };
+  const f = b1.find((b) => b.startMs >= placed && b.closeTimeMs <= Math.min(deadline, endMs) && (D === "LONG" ? b.low <= mid : b.high >= mid));
+  if (f) return { atMs: f.closeTimeMs, price: D === "LONG" ? Math.min(mid, f.open) : Math.max(mid, f.open), how: "LIMIT", idealizedPlacementAtGo: true };
   const atDl = b1.find((b) => b.closeTimeMs === deadline) ?? b1.filter((b) => b.closeTimeMs <= deadline).at(-1);
-  if (!atDl || deadline > visitEndMs || atDl.close < z.low || atDl.close > z.high) return null; // outside the zone: no trade
-  return { atMs: atDl.closeTimeMs, price: atDl.close, how: "MARKET_IN_ZONE" };
+  if (!atDl || deadline > endMs || atDl.close < z.low || atDl.close > z.high) return null; // GO / visit over, or outside the zone: no trade
+  return { atMs: atDl.closeTimeMs, price: atDl.close, how: "MARKET_IN_ZONE", idealizedPlacementAtGo: true };
 }
 
 /** Entry for one GO and one mode, or null. Entry only inside the visit and with price in the zone or approach buffer. */
@@ -84,7 +88,7 @@ export function entryFor(mode, go, z, b1, b5, b10, visit = { lastMs: Infinity, a
   const endMs = Math.min(go.endMs ?? Infinity, visit.lastMs);
   const ok = (e) => (e && e.atMs <= endMs && inZoneOrBand(e.price, z, visit.approachSide) ? e : null);
   if (mode === "LIVE") {
-    if (go.signal === "EMA10_RIDE") return rideEntry(go, z, b1, visit.lastMs);
+    if (go.signal === "EMA10_RIDE") return rideEntry(go, z, b1, endMs); // ends at the GO end or the visit end (audit #4)
     mode = NEXT_CONFIG.entryCandle === "10m" ? "CANDLE_10M" : "CANDLE_5M";
   }
   if (mode === "MARKET") return ok({ atMs: go.startMs, price: go.startPrice });

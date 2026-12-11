@@ -817,7 +817,7 @@ export function buildEngine3NextView(node) {
   const parts = [];
   if (!r.ok) parts.push("not available");
   else if (go) parts.push(`GO ${go.side} — ${SIG[go.signal] ?? go.signal} since ${azT(go.startMs)} AZ`,
-    r.entryOk === "yes" ? "entry OK" : r.entry?.ok ? "no entry here (price / visit)" : `entry waits (${r.entry?.candlesInDirection ?? 0}/${r.entry?.needed ?? 2} candles in a row)`);
+    r.entryOk === "yes" ? "entry OK" : r.entryOk === "LIMIT_PLAN" ? "ride: limit at the midline (Engine 6 / 8 place it)" : r.entry?.ok ? "no entry here (price / visit)" : `entry waits (${r.entry?.candlesInDirection ?? 0}/${r.entry?.needed ?? 2} candles in a row)`);
   else parts.push(r.reason === "NO_ENGINE26_ZONE" || r.reason === "NOT_AT_ZONE" ? "WAIT — not at a zone" : r.negotiating ? "NEUTRAL" : "WAIT");
   if (r.alerts?.negotiation?.active) parts.push(r.alerts.negotiation.text);
   if (r.alerts?.warning?.active) parts.push(r.alerts.warning.text);

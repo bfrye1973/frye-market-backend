@@ -317,9 +317,9 @@ const m1 = (i, o, h, l, cl) => ({ startMs: T0 + i * MIN, closeTimeMs: T0 + (i + 
 test("N02: replay ride entry = limit at the midline for one 5m candle, then market only inside the zone, no chase", () => {
   const go = { side: "LONG", signal: "EMA10_RIDE", startMs: T0, startPrice: 7024 };
   const fill = [m1(0, 7024, 7025, 7022, 7023), m1(1, 7023, 7023, 7019, 7021)];
-  assert.deepEqual(rideEntry(go, Z, fill, Infinity), { atMs: T0 + 2 * MIN, price: 7020, how: "LIMIT" });
+  assert.deepEqual(rideEntry(go, Z, fill, Infinity), { atMs: T0 + 2 * MIN, price: 7020, how: "LIMIT", idealizedPlacementAtGo: true });
   const noFillIn = Array.from({ length: 5 }, (_, i) => m1(i, 7024 + i, 7025 + i, 7023 + i, 7025 + i)); // 7029 at 5 min, in zone
-  assert.deepEqual(rideEntry(go, Z, noFillIn, Infinity), { atMs: T0 + 5 * MIN, price: 7029, how: "MARKET_IN_ZONE" });
+  assert.deepEqual(rideEntry(go, Z, noFillIn, Infinity), { atMs: T0 + 5 * MIN, price: 7029, how: "MARKET_IN_ZONE", idealizedPlacementAtGo: true });
   const ranAway = Array.from({ length: 5 }, (_, i) => m1(i, 7030 + 3 * i, 7031 + 3 * i, 7029 + 3 * i, 7033 + 3 * i)); // 7045 > 7040
   assert.equal(rideEntry(go, Z, ranAway, Infinity), null);
 });
@@ -338,4 +338,10 @@ test("ride (owner Dec 10 20:52 yes): a blocked midline candle does not GO later 
   assert.equal(r.go?.signal, "EMA10_RIDE");
   assert.equal(r.go.startMs, endOf(back));
   assert.equal(r.go.signalAtMs, endOf(back));
+});
+
+test("audit #4: replay ride gets no fill after the GO ended (e.g. EMA10 cross before the 5-minute fallback)", () => {
+  const go = { side: "LONG", signal: "EMA10_RIDE", startMs: T0, startPrice: 7024, endMs: T0 + 3 * MIN };
+  const late = Array.from({ length: 5 }, (_, i) => m1(i, 7024, 7025, i === 4 ? 7019 : 7023, 7024)); // touches the midline at minute 5
+  assert.equal(entryFor("LIVE", go, Z, late, [], [], { lastMs: Infinity, approachSide: "BELOW" }), null, "no limit fill and no market after the GO ended");
 });
