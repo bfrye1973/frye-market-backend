@@ -926,10 +926,12 @@ function submicroP14Commit({card,minute,disk,updates,bars10m,now}){
     const k=r.stop;
     if(k&&k.close){
       card.killRule={...card.killRule,firedAtUtc:k.close.closeUtc,firedBar:{startUtc:k.close.barStartUtc,close:k.close.close}};
-      card.status="KILLED_MINUTE_II_HARD_LIMIT";
-      card.headline=`STOP LINE ${f(stopLine)} BROKEN — ${card.killRule.alternate}`;
-      card.expectedNext={...card.expectedNext,active:false,after:"COUNT DEAD (owner recounts)",label:`None — ${card.killRule.label}`};
-      if(minute&&minute.mustHold){minute.mustHold={...minute.mustHold,status:"BROKEN",brokenAtUtc:k.close.closeUtc,brokenBar:{startUtc:k.close.barStartUtc,close:k.close.close}};minute.status="COUNT_DEAD";}
+      // Stop line = A (default): pattern dead + stop; at the hard limit: count dead.
+      const atA=stopLine===a;
+      card.status=atA?"KILLED_STOP_LINE_PATTERN_DEAD":"KILLED_MINUTE_II_HARD_LIMIT";
+      card.headline=`STOP LINE ${f(stopLine)} BROKEN (10m close ${f(k.close.close)}) — ${card.killRule.alternate}`;
+      card.expectedNext={...card.expectedNext,active:false,after:"OWNER RECOUNTS",label:`None — ${card.killRule.label}`};
+      if(minute&&minute.mustHold){minute.mustHold={...minute.mustHold,status:"BROKEN",brokenAtUtc:k.close.closeUtc,brokenBar:{startUtc:k.close.barStartUtc,close:k.close.close}};minute.status=atA?"W2_STILL_RUNNING_STOP_LINE_BROKEN":"COUNT_DEAD";}
     }else if(k&&k.wick&&minute&&minute.mustHold){
       minute.mustHold={...minute.mustHold,status:"BREACHED_BY_WICK",wickBreach:{barStartUtc:k.wick.barStartUtc,closeUtc:k.wick.closeUtc,low:k.wick.low}};
     }

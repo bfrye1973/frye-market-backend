@@ -1671,13 +1671,16 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
   }
   const A = aA.price, B = aB.price, S = sl.price, len = tick(B - A);
   const aBar = azBarCloseIso(aA), bBar = azBarCloseIso(aB);
-  const sLabel = `${f2(S)}${S === hl ? " (Minute (ii) hard limit)" : ""}`;
-  const toConfirm = sl.ownerToConfirm === true ? ` — owner to confirm (${f2(S)} vs ${f2(typeof sl.ownerAlternatePrice === "number" ? sl.ownerAlternatePrice : A)})` : "";
+  // Default stop line = A (P14(d) must hold; P10 / P5.5, Sentinel #726): a 10m close below = pattern dead, Minute (ii) still running, no
+  // new trades until the owner recounts. If the owner moves the anchor to the hard limit, the text follows.
+  const atA = S === A;
+  const sLabel = `${f2(S)}${atA ? " (A, the must hold)" : S === hl ? " (Minute (ii) hard limit)" : ""}`;
+  const toConfirm = sl.ownerToConfirm === true ? ` — owner to confirm (${f2(S)} vs ${f2(typeof sl.ownerAlternatePrice === "number" ? sl.ownerAlternatePrice : hl)})` : "";
   const stopRuleLabel = `STOP-NEW-TRADES LINE: 10m close below ${sLabel}${toConfirm}`;
-  const stopResult = "Minute (ii) hard limit broken: count dead, owner recounts";
+  const stopResult = atA ? "pattern dead — Minute (ii) still running: no new trades until the owner recounts" : "Minute (ii) hard limit broken: count dead, owner recounts";
   const stopLine = { price: S, anchorId: sl.anchorId ?? null, sourceId: sl.sourceId, ownerToConfirm: sl.ownerToConfirm === true,
     ownerAlternatePrice: typeof sl.ownerAlternatePrice === "number" ? sl.ownerAlternatePrice : null, ownerQuote: sl.ownerQuote ?? null, ownerQuoteAz: sl.ownerQuoteAz ?? null,
-    replaces: { price: 7190, label: "owner line 7190.00 (12/08 08:41 AZ), broken 12/09; retired 12/11 06:05 AZ" } };
+    structuralHardLimit: hl, replaces: { price: 7190, label: "owner line 7190.00 (12/08 08:41 AZ), broken 12/09; retired 12/11 06:05 AZ" } };
   // ---- Submicro: P14 A-B-C, C retest in progress.
   const raw = retraceStandardLevelsV1({ impulseStart: A, impulseEnd: B, levelType: "P14_C_RETEST_OF_A_TO_B" });
   if (!raw) return null;
@@ -1696,9 +1699,10 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
   const w1MustHold = { price: A, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(A)}`, status: "WATCHING", armedFromUtc: R,
     result: "pattern dead — Minute (ii) still running (C extending), owner recounts",
     label: `MUST HOLD A ${f2(A)}: a 10m close below = pattern dead, Minute (ii) still running; a wick below = flag only`,
-    notAKill: true, stopsNewTrades: false, displayOnly: true, stopsNewTradesLabel: `Display / alerts: the stop-new-trades line is ${sLabel}`, principle: "P14" };
+    notAKill: !atA, stopsNewTrades: atA, displayOnly: !atA,
+    stopsNewTradesLabel: atA ? "This is the stop-new-trades line (killRule, minute.w2.stop.line; P14(d), P10 / P5.5)" : `Display / alerts: the stop-new-trades line is ${sLabel}`, principle: "P14" };
   const killRule = { timeframe: "10m", type: "CLOSE_BELOW", price: S, rule: `10m close below ${f2(S)}`, armedFromUtc: R, status: sl.ownerToConfirm === true ? "OWNER_TO_CONFIRM" : "OWNER_GIVEN",
-    label: `${stopRuleLabel} = ${stopResult}`, alternate: stopResult, alternateType: "COUNT_DEAD", ownerToConfirm: sl.ownerToConfirm === true, stopLine, wiredToTransitionEngine: false };
+    label: `${stopRuleLabel} = ${stopResult}`, alternate: stopResult, alternateType: atA ? "P14_PATTERN_DEAD_W2_RUNNING" : "COUNT_DEAD", ownerToConfirm: sl.ownerToConfirm === true, stopLine, wiredToTransitionEngine: false };
   const bearCase = { principle: "P4", status: "ACTIVE", wave: "Minute (ii) still running (C extending below A)",
     weakensOn: { price: B, type: "CLOSE_ABOVE", rule: `10m close above ${f2(B)}` }, deadOn: patternDies,
     label: `Bear case: Minute (ii) still running (C extending); a 10m close above B ${f2(B)} weakens it` };
