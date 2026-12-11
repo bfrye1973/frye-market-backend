@@ -59,6 +59,11 @@ Full playbook: `docs/engine3/CHART_READER.md`. Part of rebuild step 1 (reading),
   its level → help start a GO, each step only with the owner's OK and the Zone Learner's scorecard
   (`docs/engine3/chart/ENGINE22_AT_ZONES.md`, `ENGINE22_SCORECARD.md`).
 
+## 0d. MARKET READER (AI that reads the cockpit) — owner Dec 11 2026 10:58–11:00 AZ
+- Owner: "create an ai developer to just read this … C top might be done then u look at dashboard and confirms it"; Engine 3 owns it, customized for Engines 3 and 4; **every 10 minutes, all ES futures hours**.
+- It reads the cockpit numbers (ES meter, market health, breadth, stock volume, distribution, sectors, new highs/lows, the 1h feed, alignment) plus Engine 3 / 4 / 22. It says whether the broad market **confirms or diverges** from ES, and what that means for Engine 3's midline side and Engine 4's volume side.
+- **Describes only, shadow, never a trade input.** The Chart Coach grades it. Playbook: `docs/engine3/market/MARKET_READER.md`. Switch `ENGINE3_MARKET_READER_ENABLED` (off by default).
+
 ## 0c. NEW ENGINE 3 — WHAT IT DOES (owner talk-through Dec 10 2026 13:43–14:33 AZ; owner 14:33: "lets do this")
 Built beside v7 in shadow (switch OFF), from these rules only. v7 code is deleted only after the owner switches.
 Items confirmed by the owner Dec 10 14:39–14:44 AZ; simplified 18:31–18:37 AZ (who is winning, chop). Items marked OPEN wait on the owner.

@@ -19,6 +19,9 @@ on:
       - "services/core/tests/engine3NextLive.test.js"
       - "services/core/routes/engine3Next.js"
       - "scripts/research/engine3Next/**"
+      - "services/core/logic/engine3/marketReader/**"
+      - "services/core/routes/engine3MarketReader.js"
+      - "services/core/tests/engine3MarketReader.test.js"
       - ".github/workflows/engine3-reader-picture.yml"
   workflow_dispatch: {}
 
@@ -45,4 +48,4 @@ jobs:
           node --check ../../scripts/research/engine3Next/runReplay.mjs
           node --check ../../scripts/research/engine3Next/dailyReview.mjs
       - name: Reader + pictures + Chart Reader (synthetic; Claude API replaced by a stand-in)
-        run: node --test tests/engine3Reader.test.js tests/engine3Picture.test.js tests/engine3ChartReader.test.js tests/engine3Next.test.js tests/engine3NextLive.test.js
+        run: node --test tests/engine3Reader.test.js tests/engine3Picture.test.js tests/engine3ChartReader.test.js tests/engine3Next.test.js tests/engine3NextLive.test.js tests/engine3MarketReader.test.js

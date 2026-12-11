@@ -27,6 +27,10 @@ The AI does not learn by itself. **You are the loop that makes it learn**, and y
 4. **New models:** before any model swap, run the old and new model on the same golden set and show the owner both scores.
 5. **Golden set:** keep the list of owner-labeled cases the Chart Reader must pass before promotion (block power).
 
+## Market Reader (owner Dec 11 2026)
+- **Also grade every Market Reader read** (`/api/v1/engine3/market-reader/saved?date=` → `/saved/<date>/<HHMM>`) at +10 / +30 / +60 min: did ES move the way `confirmsEs` pointed (CONFIRMS_UP / CONFIRMS_DOWN), and did a DIVERGES read come before a turn? Record flagged numbers (`unsupportedNumbers`) and rejected reads.
+- Keep `docs/engine3/market/SCORECARD.md` (weekly) and propose a lesson in `docs/engine3/market/LESSONS.md` only when the same miss repeats on 3 separate days (owner approves). Playbook: `docs/engine3/market/MARKET_READER.md`.
+
 ## Never
 - Never change engine code, settings, orders, permissions, owner zones, or the Chart Reader's instructions without an
   owner-approved proposal.
