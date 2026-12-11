@@ -276,12 +276,11 @@ test("N09: a failed Chart Reader wake is retried (not marked handled); one wake 
   assert.equal(JSON.parse(lines[0]).chartReaderWoken, true);
 });
 
-test("audit #4: a ride GO is never a market entry: entryOk = LIMIT_PLAN, and Engine 6's gate does not pass it as yes", () => {
-  const rec = { ok: true, health: { ok: true, warnings: [] }, visitStartMs: T0, go: { side: "LONG", signal: "EMA10_RIDE", startMs: T0 + 5 * MIN },
-    entryPlan: { type: "LIMIT_AT_MIDLINE_THEN_MARKET_IN_ZONE" } };
+test("owner 21:14: a ride GO enters at market like the other GOs (limit plan on hold, not published)", () => {
+  const rec = { ok: true, health: { ok: true, warnings: [] }, visitStartMs: T0, go: { side: "LONG", signal: "EMA10_RIDE", startMs: T0 + 5 * MIN } };
   const v = toV7Contract({ record: rec, location: { priceInZoneOrBand: true }, now: T0 + 6 * MIN, entry: { ok: true } });
-  assert.equal(v.entryOk, "LIMIT_PLAN");
-  assert.match(v.reason, /limit at the midline per entryPlan/);
-  const side = toV7Contract({ record: { ...rec, go: { ...rec.go, signal: "SIDE_WINNING" } }, location: { priceInZoneOrBand: true }, now: T0 + 6 * MIN, entry: { ok: true } });
-  assert.equal(side.entryOk, "yes");
+  assert.equal(v.entryOk, "yes");
+  assert.equal(v.entryPlan, null);
+  const out = toV7Contract({ record: rec, location: { priceInZoneOrBand: false }, now: T0 + 6 * MIN, entry: { ok: true } });
+  assert.equal(out.entryOk, "no", "still only with price in the zone or its buffer");
 });

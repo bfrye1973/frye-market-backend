@@ -93,13 +93,12 @@ starts reading price action." / "Of course you can start a new trade. I wouldn't
 - **A ride GO starts only ON a midline candle (owner Dec 10 20:52 "yes", re-audit N04):** if that candle is blocked (e.g.
   rule 16, too close to the far edge), the GO does **not** start later away from the midline; it waits for price to come
   back to the midline and hold it again (another hit, gap still big). The first hit still decides big / small gap.
-- **Ride entry (owner 20:04–20:05 "let's try that"):** a **limit order at the midline**; if it does not fill within **one
-  5m candle**, a **market order only if price is still inside the zone**; if price has left the zone, **no trade (no chase)**.
-  The order itself is Engine 6 / Engine 8's job; Engine 3 publishes the plan (midline price, zone, and "market after 5
-  minutes"). The 5 minutes count from when the limit is **actually placed** (re-audit N03), which only Engine 6 / 8 know.
-  A ride is **never a market entry at the GO**: Engine 3's answer is `entryOk: "LIMIT_PLAN"` (not "yes"), so Engine 6's
-  gate keeps it blocked until Engine 6 / 8 run the plan (audit #4). The replay's ride fills are idealized (limit placed
-  at the GO) and stop at the GO end.
+- **Ride entry: MARKET at the GO for now (owner Dec 10 21:14: "let's hold off on that limit order stuff so we can get
+  this thing up and running", then "2").** A ride GO enters like the other GOs: a market order at the GO, only with price
+  in the zone or its approach buffer, same Engine 26 visit, healthy data; Engine 4 + Engine 6 still gate it.
+  *On hold (owner 20:04–20:05, not built):* a limit at the midline; if unfilled within 5 minutes of actually placing it,
+  a market order only inside the zone; else no trade. `rideEntryPlan()` is kept in code but not published; the replay
+  keeps it as the reference mode `RIDE_LIMIT_PLAN` (idealized: limit placed at the GO).
 - **Engine 4 still confirms the ride** (owner 20:16: "you have to wait for Engine 4 volume before Engine 6 approves it"):
   Engine 6 approves a ride GO only after Engine 4 v8 confirms the same side in the same visit, like every other GO.
 - The ride holds while completed 10m closes stay on that side of the EMA10. During the ride the midline rule is not used

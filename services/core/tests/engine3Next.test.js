@@ -343,5 +343,11 @@ test("ride (owner Dec 10 20:52 yes): a blocked midline candle does not GO later 
 test("audit #4: replay ride gets no fill after the GO ended (e.g. EMA10 cross before the 5-minute fallback)", () => {
   const go = { side: "LONG", signal: "EMA10_RIDE", startMs: T0, startPrice: 7024, endMs: T0 + 3 * MIN };
   const late = Array.from({ length: 5 }, (_, i) => m1(i, 7024, 7025, i === 4 ? 7019 : 7023, 7024)); // touches the midline at minute 5
-  assert.equal(entryFor("LIVE", go, Z, late, [], [], { lastMs: Infinity, approachSide: "BELOW" }), null, "no limit fill and no market after the GO ended");
+  assert.equal(entryFor("RIDE_LIMIT_PLAN", go, Z, late, [], [], { lastMs: Infinity, approachSide: "BELOW" }), null, "no limit fill and no market after the GO ended");
+});
+
+test("owner 21:14: replay LIVE mode enters a ride at market at the GO (limit plan only as a reference mode)", () => {
+  const go = { side: "LONG", signal: "EMA10_RIDE", startMs: T0, startPrice: 7024 };
+  const e = entryFor("LIVE", go, Z, [], [], [], { lastMs: Infinity, approachSide: "BELOW" });
+  assert.deepEqual([e.atMs, e.price], [T0, 7024]);
 });

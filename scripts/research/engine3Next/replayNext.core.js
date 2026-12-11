@@ -8,8 +8,8 @@
 //     cannot enter either; this is why the GO living on after price leaves the zone does not add entries) and with price
 //     in the zone or its approach-side buffer at the entry.
 //   * Entry modes: LIVE (what the live engine does: SIDE_WINNING = 2nd of two 5m candles IN A ROW, live entryTiming;
-//     EMA10_RIDE = limit at the midline, after one 5m candle unfilled a market order only if price is inside the zone,
-//     else no trade), plus references MARKET, CANDLE_5M, CANDLE_10M (live entryTiming), LIMIT_MID.
+//     EMA10_RIDE = market at the GO, owner Dec 10 21:14), plus references MARKET, CANDLE_5M, CANDLE_10M (live entryTiming),
+//     LIMIT_MID and RIDE_LIMIT_PLAN (the on-hold ride limit -> market-in-zone order, idealized).
 // IDEALIZED: limit placement time is assumed = the GO (live it is when Engine 6 / 8 place it, after Engine 4). Stop 0.25% beyond the far edge;
 // target = near edge of the next zone, else 2R; one session max. No fees.
 // No lookahead: Engine 26 and Engine 3 only see candles closed by each 5m close; future candles only score outcomes.
@@ -21,7 +21,7 @@ import { zoneBufferPoints } from "../../../services/core/logic/engine3/v7/zoneBu
 import { resolveEngine26ALocation } from "../../../services/core/logic/engine26/engine26ALocation.js";
 
 const MIN = 60000;
-export const ENTRY_MODES = ["LIVE", "MARKET", "CANDLE_5M", "CANDLE_10M", "LIMIT_MID"];
+export const ENTRY_MODES = ["LIVE", "MARKET", "CANDLE_5M", "CANDLE_10M", "LIMIT_MID", "RIDE_LIMIT_PLAN"];
 const E26_BARS = 300; // 10m bars handed to Engine 26 per step (50 hours), keeps the replay fast
 
 export function norm1m(raw, stepMs = MIN) {
@@ -88,9 +88,10 @@ export function entryFor(mode, go, z, b1, b5, b10, visit = { lastMs: Infinity, a
   const endMs = Math.min(go.endMs ?? Infinity, visit.lastMs);
   const ok = (e) => (e && e.atMs <= endMs && inZoneOrBand(e.price, z, visit.approachSide) ? e : null);
   if (mode === "LIVE") {
-    if (go.signal === "EMA10_RIDE") return rideEntry(go, z, b1, endMs); // ends at the GO end or the visit end (audit #4)
-    mode = NEXT_CONFIG.entryCandle === "10m" ? "CANDLE_10M" : "CANDLE_5M";
+    // Ride = market at the GO (owner Dec 10 21:14: limit order on hold). rideEntry() kept as a reference mode.
+    mode = go.signal === "EMA10_RIDE" ? "MARKET" : NEXT_CONFIG.entryCandle === "10m" ? "CANDLE_10M" : "CANDLE_5M";
   }
+  if (mode === "RIDE_LIMIT_PLAN") return go.signal === "EMA10_RIDE" ? rideEntry(go, z, b1, endMs) : null; // on hold, reference only
   if (mode === "MARKET") return ok({ atMs: go.startMs, price: go.startPrice });
   if (mode === "CANDLE_5M" || mode === "CANDLE_10M") {
     const bars = mode === "CANDLE_5M" ? b5 : b10;
