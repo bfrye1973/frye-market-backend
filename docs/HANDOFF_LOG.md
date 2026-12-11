@@ -1017,6 +1017,12 @@ Newest at the bottom. One short entry per work session.
 - Frontend not checked (other repo): if the Minute card still says "Targets: none published", the dashboard may read `next.levels`; the NEXT row is in `next.rows` / fibLevels `nextRows`.
 - Waits on: Engine 3 Lead OK, Sentinel, owner merge.
 
+## 2026-12-11 — Engine 26 Manager (Claude): visit continuity v2 (#771)
+- Cause of visit restarts at 09:00/09:19/09:34/09:38: server OOM-killed (2 GB limit) 9 times this morning (07:06–09:36 AZ) plus 9:00 deploy; each restart lost the previous cycle and the re-entry rule minted a new visit.
+- Fix behind `ENGINE26_VISIT_CONTINUITY_V2` (default OFF): completed bars decide exits, continuing visits keep start, hold on missing inputs (15 min), last location saved on persistent disk. 9 new tests; replay of Dec 11 gives one visit.
+- Pre-existing failing tests on main (not CI): tests/engine26/, engine26BPipeline #35, 26B geometry 105–109, rollover 111–112 — unchanged.
+- Waits on owner: merge, then switch flip; separate decision on the memory kills (plan size / memory use).
+
 ## 2026-12-11 — Engine 22 Knowledge Base teammate: shared knowledge base + Lesson #16 (owner 10:12–10:15 AZ)
 - New `docs/engine22/knowledge/` (README, HANDBOOK moved from the project doc, LESSONS, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES); `wavereader/EXAMPLES.md` / `LESSONS.md` are pointers. One loader `logic/engine22/knowledge/loadKnowledgeV1.js`.
 - Root cause found: the Wave Reader AI got EXAMPLES / LESSONS trimmed to 6000 chars each inside the facts (EXAMPLES was 6120, tail cut) and never saw the Handbook, measured ratios or graded calls. Now the whole knowledge base rides in the system prompt (+~8.5k tokens/read ≈ +$0.017/read, ~+$2.40/day — owner OK needed as a new cost). The invented-number check still uses facts only.
