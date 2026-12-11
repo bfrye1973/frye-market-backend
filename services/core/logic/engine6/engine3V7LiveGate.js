@@ -653,6 +653,22 @@ export function selectEngine6PaperPermission({ env = process.env, built = null, 
       };
     }
   }
+  // A stale NEXT adapter cannot stay authoritative across rollback. Once the
+  // NEXT live flag is OFF, its payload cannot be interpreted as legacy v7.
+  if (!enabled("ENGINE3_NEXT_LIVE_ENABLED") && engine3V7LiveEnabled(env) &&
+      confluence?.context?.reaction?.engine3V7?.engine3Source === "next") {
+    return {
+      ...(built && typeof built === "object" ? built : {}),
+      decision:"PAPER_STAND_DOWN",allowed:false,paperAllowed:false,
+      planningAllowed:false,ticketAllowed:false,fastIntradayPaperAllow:false,
+      standardPaperAllow:false,paperLongAllowed:false,paperShortAllowed:false,
+      intradayPaperLane:false,permissionState:"ENGINE3_NEXT_STALE_AFTER_ROLLBACK",
+      direction:"NONE",realExecutionAllowed:false,executable:false,
+      brokerExecutionAllowed:false,schwabExecutionAllowed:false,
+      blockers:["ENGINE3_NEXT_STALE_AFTER_ROLLBACK"],
+      reasonCodes:["ENGINE3_NEXT_STALE_AFTER_ROLLBACK","NO_REAL_EXECUTION"],
+    };
+  }
   if (!engine3V7LiveEnabled(env)) return built;
   const live = applyEngine3V7LivePermission({
     basePaper: built,
