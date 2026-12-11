@@ -12,7 +12,7 @@
 // Pure; throws only on programming errors (the caller catches).
 
 import { NEXT_CONFIG, NEXT_VERSION } from "./nextConfig.js";
-import { completed, build10m, zoneOf, episodeOf, midlineTests } from "../reader/readZone.js";
+import { completed, build10m, zoneOf, episodeOf } from "../reader/readZone.js";
 import { zoneBufferPoints } from "../v7/zoneBuffer.js";
 
 const MIN = 60000;
@@ -25,7 +25,6 @@ const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null);
 const SIDES = ["LONG", "SHORT"];
 const OPP = { LONG: "SHORT", SHORT: "LONG" };
-const HOLDER = { LONG: "BUYERS", SHORT: "SELLERS" };
 
 /** Build 5m bars from 1m (full buckets only). */
 export function build5m(b1) {
@@ -94,18 +93,6 @@ export function winningEvents(timeline) {
     prev = x.status;
   }
   return out;
-}
-
-/** Defended 10m midline tests (display only: sirens WATCH / SIREN; no longer a GO signal, owner Dec 10 18:31). */
-export function defenseEvents(e10, z, approachSide, cfg) {
-  const tests = midlineTests(e10, z, approachSide, "10m", { ...cfg, holdBandPts: cfg.holdBandPts });
-  const count = { BUYERS: 0, SELLERS: 0 }, out = [];
-  for (const t of tests) {
-    if (t.lostBy) count[t.lostBy] = 0;
-    if (!t.defendedBy) continue;
-    count[t.defendedBy] += 1;
-  }
-  return { events: out, tests, count };
 }
 
 /**
@@ -232,7 +219,6 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
 
   // Who is winning, and the signals (each knows its own time; only used at or after it).
   const timeline = whoIsWinning(e5, e10, z, cfg);
-  const defense = defenseEvents(e10, z, ep.approachSide, cfg);
   const ride = emaRide(b10, e5, z, ep, cfg);
   // The midline rule takes over after the ride: from the EMA10 cross, or from a midline hit with a small gap (no ride GO).
   // It reads only what happens after that moment (owner: "it starts into neutral. It starts reading price action").
@@ -293,11 +279,6 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   const before = b10.filter((b) => b.closeTimeMs <= ep.startMs);
   const e10c = ema(b10.map((b) => b.close), 10);
   const travel = e10c.length > cfg.ema10TravelBars ? r2(e10c.at(-1) - e10c.at(-1 - cfg.ema10TravelBars)) : null;
-  const defended = defense.count;
-  const sirens = SIDES.map((D) => {
-    const n = defended[HOLDER[D]];
-    return n >= cfg.sirenTests ? { side: D, level: "SIREN", tests: n } : n >= cfg.sirenWatchTests ? { side: D, level: "WATCH", tests: n } : null;
-  }).filter(Boolean);
   const e22 = engine22Alert(card, z);
   const nowStatus = statusAt(timeline, last?.atMs ?? now)?.status ?? null;
   const negotiation = nowStatus === "CHOP"
@@ -316,7 +297,7 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
     lastGo: history.at(-1) ?? null,
     history,
     waiting: go ? null : { LONG: why(last?.candidates?.LONG), SHORT: why(last?.candidates?.SHORT) },
-    alerts: { engine22: e22, negotiation, warning, sirens },
+    alerts: { engine22: e22, negotiation, warning },
     ride: ride ? { side: ride.side, endedAtMs: ride.endMs, emaAtStart: ride.emaAtStart, active: ride.endMs === null, midlineHit: ride.hit } : null,
     context: { price: p, ema10Travel10m: travel, ema10Direction: travel === null ? null : travel > 0 ? "UP" : travel < 0 ? "DOWN" : "FLAT",
       atrAtVisit10m: r2(atrOf(before, cfg.atrBars)), engine18Levels: liquidity?.read ? (liquidity.data?.levels ?? []).length : null },

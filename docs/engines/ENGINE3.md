@@ -131,13 +131,12 @@ no fill"). A wick through and back never counts.
 - **Engine 6's 8-point target check is dropped** (owner Dec 10 19:39: "we're trading zone to zone so that doesn't matter");
   Engine 6 Manager makes that change (asked on PR #763).
 - Engine 18 levels shown (context only; "defender must match" deleted, owner 19:40). EMA10 travel kept (market direction, shown).
-  Sirens WATCH 2 / SIREN 3 defended tests *(OPEN: kept as display only until the owner says)*.
 - Shared Engine 22 card reader and the near-zone buffer file stay as they are (Engine 4 / Engine 26 / Engine 6 use them).
 
 **Grades:** none (owner 19:15: "drop the grades"). Zone Lab learns how to grade from scored GOs (`docs/engine3/GRADING.md`) and
 proposes a grade after 20+ GOs; Brian decides.
 
-**Memory:** no state file. Visit (zone + start), zone memory (tests, defenses), frozen ATR (at visit start), last decision
+**Memory:** no state file. Visit (zone + start), who is winning, frozen ATR (at visit start), last decision
 and the GO are rebuilt from the saved candles at every decision, so a restart can never keep an old GO alive.
 
 **Deleted (owner Dec 10):** paths A and B, the point score and their 4 guards; 1m chop / two-way bar / overlap; MIDLINE_HOLD;
@@ -146,7 +145,8 @@ acceptance counting closes outside the zone; the inside-zone check switched off 
 Rule B + chop-negotiation holder machinery; defense quality score; 2 shadow copies of the engine; the state file;
 the fib reclaim GO; the Engine 22 wave-end grade bump and kill; the chase guard (for now); rule 14 (until Engine 18 is efficient);
 held break, 3 defended tests and acceptance as GO signals (18:31); the edge sweep and the liquidity grab (18:47); the 60-min GO time limit (18:44);
-the "no call on the first bar back" wait (19:15: the rules already wait for completed closes).
+the "no call on the first bar back" wait (19:15: the rules already wait for completed closes); the WATCH / SIREN sirens (19:43);
+Engine 18 "defender must match" (19:40).
 
 ## 1. Engine 3's one job
 Engine 26 says **where** (the owner's zones). **Engine 3 says what price is doing there**: is buyer or seller control developing at this zone, right now — LONG, SHORT or NEUTRAL, with a grade and whether entry is OK now.

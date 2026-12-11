@@ -24,8 +24,6 @@ export const NEXT_CONFIG = Object.freeze({
   entryCandle: "5m",
   strategy1StopPct: 0.0025,         // OWNER-LOCKED Strategy 1 stop: 0.25% beyond the far edge
   // Alerts. Engine 22 fib "very close" to the midline = the shared zone buffer max(15% width, 2 pts) (owner 14:41 / 17:31).
-  sirenWatchTests: 2,               // display only (OPEN): WATCH at 2 defended tests, SIREN at 3
-  sirenTests: 3,
   ema10TravelBars: 3,               // EMA10 travel (owner 13:55: market direction): change over the last N 10m bars
   atrBars: 14,                      // frozen ATR at the visit start (10m)
 });
