@@ -1844,7 +1844,8 @@ export const SUBMICRO_RED_B_STAGE = "SUBMICRO_RED_B_DOWN_AFTER_RED_A_ABC";
 export const SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE = "SUBMICRO_RED_A_ABC_POINTS_FAILED_CHECKS";
 export const RED_A_C_TARGET_RATIOS = Object.freeze([1, 1.272, 1.618, 2]);
 export const RED_B_READER_RATIOS = Object.freeze([0.5, 0.618, 0.786]);
-export const RED_A_C_UP_BOX_RATIOS = Object.freeze([0.618, 1, 1.272, 1.618, 2, 2.618]);
+// Owner 12/11 10:56 AZ (WAVE_RULES P3 intraday rule): Submicro / Micro boxes stay tight — no 2.000 / 2.618 on intraday degrees.
+export const RED_A_C_UP_BOX_RATIOS = Object.freeze([0.618, 0.786, 1, 1.272, 1.382, 1.618]);
 export function buildSubmicroRedAAbc1211V1({ card = {}, t = null, base = null, fromUtc = SUBMICRO_RED_A_ABC_FALLBACK_UTC } = {}) {
   if (!(Number(t) >= Date.parse(fromUtc)) || !base?.submicro || base.submicro.stage !== SUBMICRO_P14_C_RETEST_STAGE || !base.minute) return null;
   const pa = card["submicro.ra.a.low"], ph = card["submicro.ra.a.high"], pb = card["submicro.ra.b.low"], pc = card["submicro.ra.c.high"];

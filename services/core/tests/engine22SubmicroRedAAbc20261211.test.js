@@ -169,9 +169,10 @@ test("Sentinel #775-3: owner-note and feed labels come from the anchor values", 
 test("owner 10:46 AZ: c-up fib boxes shown first, display only; Engine 3 reader set unchanged", () => {
   const s = buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluationTimeMs: SW, ownerAnchors: LIVE}).submicro;
   const c = s.levels.filter(l => String(l.key).startsWith("redAc."));
-  assert.deepEqual(c.map(l => [l.ratio, l.price, l.status, l.displayOnly]), [[0.618, 7092.25, "TOUCHED", true], [1, 7127.5, "TAGGED", true],
-    [1.272, 7152.5, "WATCH", true], [1.618, 7184.5, "WATCH", true], [2, 7219.75, "WATCH", true], [2.618, 7276.75, "WATCH", true]]);
+  assert.deepEqual(c.map(l => [l.ratio, l.price, l.status, l.displayOnly]), [[0.618, 7092.25, "TOUCHED", true], [0.786, 7107.75, "TOUCHED", true], [1, 7127.5, "TAGGED", true],
+    [1.272, 7152.5, "WATCH", true], [1.382, 7162.75, "WATCH", true], [1.618, 7184.5, "WATCH", true]]);
   assert.deepEqual(s.levels.slice(0, 6), c);
+  assert.ok(c.every(l => l.ratio <= 1.618)); // P3 intraday rule: no 2.000 / 2.618 on Submicro / Micro
   const r = rd(view(SW, tape()), SW);
   assert.deepEqual([r.expectedSide, r.levels.map(l => l.price)], ["LONG", [7058.25, 7042.25, 7019.25]]);
 });
