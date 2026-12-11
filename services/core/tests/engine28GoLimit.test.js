@@ -37,8 +37,8 @@ const iso = (ms) => new Date(ms).toISOString();
 
 function goRec(over = {}) {
   return { active: true, side: "LONG", grade: "A", startedAtMs: T0, startPrice: 7228, maxMinutes: 60, endReason: null, endDetail: null,
-    zone: { low: 7186, high: 7226, midline: 7206, band: 8 }, entryArea: { low: 7186, high: 7234, bufferSide: "ABOVE" },
-    limitPrice: 7234, priceVsEntryArea: "BEYOND_FAVORABLE", visitId: "V1", ...over };
+    zone: { low: 7186, high: 7226, midline: 7206, band: 6 }, entryArea: { low: 7186, high: 7232, bufferSide: "ABOVE" },
+    limitPrice: 7232, priceVsEntryArea: "BEYOND_FAVORABLE", visitId: "V1", ...over };
 }
 const v7Of = (go, now) => ({ ok: true, health: { ok: true }, evaluatedAt: iso(now), go });
 const NOW = T0 + 20 * MIN;
@@ -126,7 +126,7 @@ test("Engine 6 select: flag OFF -> the live-gate permission exactly; ON + v7 liv
   assert.deepEqual(off, offNoGo, "flag OFF: the GO limit record changes nothing");
   assert.equal(off.allowed, false);
   const on = selectEngine6PaperPermission({ env: { ENGINE3_V7_LIVE_ENABLED: "yes", ...ON }, built, confluence, engine26LocationCandidate: cand });
-  assert.deepEqual([on.allowed, on.entryType, on.limitPrice, on.permissionState], [true, "RETEST_LIMIT", 7234, "RETEST_LIMIT_ALLOW"]);
+  assert.deepEqual([on.allowed, on.entryType, on.limitPrice, on.permissionState], [true, "RETEST_LIMIT", 7232, "RETEST_LIMIT_ALLOW"]);
   assert.equal(selectEngine6PaperPermission({ env: ON, built, confluence, engine26LocationCandidate: cand }), built, "v7 live OFF: v5 path untouched");
 });
 
@@ -158,14 +158,14 @@ test("Engine 6: INSIDE -> existing MARKET path (permission untouched); BEYOND_AG
 test("Engine 6: BEYOND_FAVORABLE with every check -> RETEST_LIMIT_ALLOW at go.limitPrice; permission = PAPER allow, entryType RETEST_LIMIT", () => {
   const g = evaluateGoLimit(evalArgs());
   assert.equal(g.action, "RETEST_LIMIT_ALLOW", JSON.stringify(g.blockers));
-  assert.equal(g.limitPrice, 7234);
+  assert.equal(g.limitPrice, 7232);
   assert.equal(g.goKey, `GO-${T0}-LONG`);
   assert.equal(g.expiresAtMs, T0 + 60 * MIN);
   assert.equal(g.volume.state, "FADING");
   const p = applyGoLimitToPermission({ env: ON, permission: standDown(), goLimit: g });
   assert.equal(p.allowed, true);
   assert.equal(p.entryType, "RETEST_LIMIT");
-  assert.equal(p.limitPrice, 7234);
+  assert.equal(p.limitPrice, 7232);
   assert.equal(p.direction, "LONG");
   assert.deepEqual(p.blockers, []);
   assert.equal(p.realExecutionAllowed, false);
@@ -173,28 +173,28 @@ test("Engine 6: BEYOND_FAVORABLE with every check -> RETEST_LIMIT_ALLOW at go.li
   const w = wrapEngine8OrderForRetest({ env: ON, engine8PaperOrder: adapterReady(), permission: p });
   assert.equal(w.status, "RETEST_LIMIT_WORKING_REQUESTED", "never READY for a market fill");
   assert.equal(w.executable, false);
-  assert.deepEqual([w.retestLimit.adapterStatus, w.retestLimit.adapterExecutable, w.retestLimit.limitPrice], ["READY_TO_CREATE_PAPER_ORDER", true, 7234]);
+  assert.deepEqual([w.retestLimit.adapterStatus, w.retestLimit.adapterExecutable, w.retestLimit.limitPrice], ["READY_TO_CREATE_PAPER_ORDER", true, 7232]);
 });
 
 test("Engine 6: SHORT mirror (limit = bottom of the entry area, below the midline)", () => {
-  const go = goRec({ side: "SHORT", entryArea: { low: 7178, high: 7226, bufferSide: "BELOW" }, limitPrice: 7178 });
+  const go = goRec({ side: "SHORT", entryArea: { low: 7180, high: 7226, bufferSide: "BELOW" }, limitPrice: 7180 });
   const g = evaluateGoLimit({ ...evalArgs(), v7: v7Of(go, NOW), relVolOf: () => ({ rv: null, sessions: 0 }) });
   assert.equal(g.action, "RETEST_LIMIT_ALLOW", JSON.stringify(g.blockers));
   assert.equal(g.volume.state, "UNKNOWN", "UNKNOWN volume is allowed (owner)");
 });
 
 test("Engine 6: the order price is the nearest tick inside the entry area (LONG down, SHORT up)", () => {
-  const long = evaluateGoLimit(evalArgs({ go: { limitPrice: 7233.8, entryArea: { low: 7186, high: 7233.8, bufferSide: "ABOVE" } } }));
-  assert.deepEqual([long.goLimitPrice, long.limitPrice, long.action], [7233.8, 7233.75, "RETEST_LIMIT_ALLOW"]);
-  const go = goRec({ side: "SHORT", entryArea: { low: 7317.45, high: 7364.25, bufferSide: "BELOW" }, limitPrice: 7317.45, zone: { low: 7325.25, high: 7364.25, midline: 7344.75, band: 7.8 } });
+  const long = evaluateGoLimit(evalArgs({ go: { limitPrice: 7231.8, entryArea: { low: 7186, high: 7231.8, bufferSide: "ABOVE" } } }));
+  assert.deepEqual([long.goLimitPrice, long.limitPrice, long.action], [7231.8, 7231.75, "RETEST_LIMIT_ALLOW"]);
+  const go = goRec({ side: "SHORT", entryArea: { low: 7319.4, high: 7364.25, bufferSide: "BELOW" }, limitPrice: 7319.4, zone: { low: 7325.25, high: 7364.25, midline: 7344.75, band: 5.85 } });
   const short = evaluateGoLimit({ ...evalArgs(), v7: v7Of(go, NOW), relVolOf: () => ({ rv: null, sessions: 0 }) });
-  assert.deepEqual([short.limitPrice, short.action], [7317.5, "RETEST_LIMIT_ALLOW"]);
+  assert.deepEqual([short.limitPrice, short.action], [7319.5, "RETEST_LIMIT_ALLOW"]);
 });
 
-test("Engine 6: limit must be inside the zone or its 20% approach buffer and on the trade side of the midline", () => {
+test("Engine 6: limit must be inside the zone or its 15% approach buffer and on the trade side of the midline", () => {
   const zone = { low: 7186, high: 7226, midline: 7206 };
-  assert.equal(limitPlacement({ side: "LONG", limitPrice: 7234, zone, bufferSide: "ABOVE" }).ok, true, "top of the 8-pt buffer");
-  assert.equal(limitPlacement({ side: "LONG", limitPrice: 7234.25, zone, bufferSide: "ABOVE" }).reason, "LIMIT_OUTSIDE_ZONE_AND_BUFFER");
+  assert.equal(limitPlacement({ side: "LONG", limitPrice: 7232, zone, bufferSide: "ABOVE" }).ok, true, "top of the 6-pt buffer");
+  assert.equal(limitPlacement({ side: "LONG", limitPrice: 7232.25, zone, bufferSide: "ABOVE" }).reason, "LIMIT_OUTSIDE_ZONE_AND_BUFFER");
   assert.equal(limitPlacement({ side: "LONG", limitPrice: 7230, zone, bufferSide: "BELOW" }).reason, "LIMIT_OUTSIDE_ZONE_AND_BUFFER", "far side has no buffer");
   assert.equal(limitPlacement({ side: "LONG", limitPrice: 7200, zone, bufferSide: "ABOVE" }).reason, "LIMIT_WRONG_SIDE_OF_MIDLINE");
   assert.equal(limitPlacement({ side: "SHORT", limitPrice: 7210, zone, bufferSide: "BELOW" }).reason, "LIMIT_WRONG_SIDE_OF_MIDLINE");
@@ -280,7 +280,7 @@ function placed() {
 test("Engine 8: places one WORKING order from RETEST_LIMIT_ALLOW + the frozen READY adapter result; idempotent per GO key", () => {
   const store = placed();
   const o = activeOrder(store);
-  assert.deepEqual([o.status, o.limitPrice, o.side, o.stop, o.p1, o.expiresAtMs], ["WORKING", 7234, "LONG", 7167.75, 7290, T0 + 60 * MIN]);
+  assert.deepEqual([o.status, o.limitPrice, o.side, o.stop, o.p1, o.expiresAtMs], ["WORKING", 7232, "LONG", 7167.75, 7290, T0 + 60 * MIN]);
   assert.equal(o.frozenOrder.status, "READY_TO_CREATE_PAPER_ORDER");
   assert.equal(o.frozenOrder.entryType, "RETEST_LIMIT");
   assert.equal(o.frozenOrder.retestLimit, undefined);
@@ -312,12 +312,12 @@ test("Engine 8: fills only on a COMPLETED 1m bar that opened after the placement
   // Forming bar never fills.
   assert.equal(findLimitFill({ order, bars1m: [m1(placeMin + MIN, 7230, 7240)], nowMs: placeMin + MIN + 30000 }), null);
   // One tick above the limit: no fill. At the limit: fill.
-  assert.equal(findLimitFill({ order, bars1m: [m1(placeMin + MIN, 7234.25, 7240)], nowMs: placeMin + 3 * MIN }), null);
-  const f = findLimitFill({ order, bars1m: [m1(placeMin + MIN, 7236, 7240), m1(placeMin + 2 * MIN, 7234, 7238), m1(placeMin + 3 * MIN, 7220, 7236)], nowMs: placeMin + 5 * MIN });
-  assert.deepEqual([f.price, f.barOpenMs, f.barCloseMs], [7234, placeMin + 2 * MIN, placeMin + 3 * MIN]);
-  const short = { ...order, side: "SHORT", limitPrice: 7178 };
-  assert.equal(findLimitFill({ order: short, bars1m: [m1(placeMin + MIN, 7170, 7177.75)], nowMs: placeMin + 3 * MIN }), null);
-  assert.equal(findLimitFill({ order: short, bars1m: [m1(placeMin + MIN, 7170, 7178)], nowMs: placeMin + 3 * MIN }).price, 7178);
+  assert.equal(findLimitFill({ order, bars1m: [m1(placeMin + MIN, 7232.25, 7240)], nowMs: placeMin + 3 * MIN }), null);
+  const f = findLimitFill({ order, bars1m: [m1(placeMin + MIN, 7236, 7240), m1(placeMin + 2 * MIN, 7232, 7238), m1(placeMin + 3 * MIN, 7220, 7236)], nowMs: placeMin + 5 * MIN });
+  assert.deepEqual([f.price, f.barOpenMs, f.barCloseMs], [7232, placeMin + 2 * MIN, placeMin + 3 * MIN]);
+  const short = { ...order, side: "SHORT", limitPrice: 7180 };
+  assert.equal(findLimitFill({ order: short, bars1m: [m1(placeMin + MIN, 7170, 7179.75)], nowMs: placeMin + 3 * MIN }), null);
+  assert.equal(findLimitFill({ order: short, bars1m: [m1(placeMin + MIN, 7170, 7180)], nowMs: placeMin + 3 * MIN }).price, 7180);
   const step = stepWorkingOrder({ store, decision: { ...allow(), action: "RETEST_LIMIT_HOLD" }, bars1m: [m1(placeMin + 2 * MIN, 7230, 7238)], nowMs: placeMin + 4 * MIN });
   assert.deepEqual(step.events.map((e) => e.type), ["FILL_DETECTED"]);
   assert.equal(step.fillRequest, order.goKey);
@@ -385,7 +385,7 @@ test("Engine 8: a DUPLICATE answer is never a rejection: FILLED when the journal
   const pend = stepWorkingOrder({ store: placed(), decision: null, bars1m: [m1(placeMin + MIN, 7230, 7240)], nowMs: placeMin + 3 * MIN }).store;
   const key = `GO-${T0}-LONG`;
   const dup = { ok: false, status: "DUPLICATE_ORDER_BLOCKED", blocker: "FINAL_DUPLICATE_CHECK_FAILED", duplicateState: { idempotencyKeyAlreadyUsed: true } };
-  const jt = { tradeId: "TRD-9", strategyId: "intraday_scalp@10m", accountMode: "PAPER", direction: "LONG", entry: { price: 7234, time: iso(placeMin + 2 * MIN), marketEntry: { entryType: "RETEST_LIMIT", goKey: key } } };
+  const jt = { tradeId: "TRD-9", strategyId: "intraday_scalp@10m", accountMode: "PAPER", direction: "LONG", entry: { price: 7232, time: iso(placeMin + 2 * MIN), marketEntry: { entryType: "RETEST_LIMIT", goKey: key } } };
   const ok = applyFillResult({ store: pend, goKey: key, result: dup, nowMs: placeMin + 4 * MIN, journalCheck: { ok: true, trades: [jt] } });
   assert.deepEqual([ok.store.orders[key].status, ok.store.orders[key].tradeId, ok.store.orders[key].confirmedBy], ["FILLED", "TRD-9", "JOURNAL_AFTER_DUPLICATE"]);
   const other = { ...jt, tradeId: "OTHER", direction: "SHORT" };
@@ -410,7 +410,7 @@ test("restart: a fill booked by a run that stopped before writing FILLED is conf
   assert.equal(readWorkingOrderStore(file).store.orders[key].status, "FILL_PENDING");
   assert.equal(r1.blockMarket, true, "still blocks the market path");
   // Run 2 (restart): Engine 8 answers duplicate; the journal shows the trade -> FILLED, never FILL_REJECTED.
-  const jt = { tradeId: "TRD-9", strategyId: "intraday_scalp@10m", accountMode: "PAPER", direction: "LONG", entry: { price: 7234, time: iso(placeMin + 2 * MIN), marketEntry: { entryType: "RETEST_LIMIT", goKey: key } } };
+  const jt = { tradeId: "TRD-9", strategyId: "intraday_scalp@10m", accountMode: "PAPER", direction: "LONG", entry: { price: 7232, time: iso(placeMin + 2 * MIN), marketEntry: { entryType: "RETEST_LIMIT", goKey: key } } };
   const r2 = await runGoLimitCycle({ env: ON, file, snapshot: snap, nowMs: placeMin + 4 * MIN, requestFill: async () => ({ ok: false, status: "DUPLICATE_ORDER_BLOCKED", duplicateBlocked: true }),
     readJournal: async () => ({ ok: true, trades: [jt] }) });
   assert.deepEqual(r2.events, ["FILLED"]);
@@ -505,9 +505,9 @@ test("same cycle: a WORKING order this snapshot already cancels does not block t
 test("Watchdog texts: working @X (stop, P1, expires), filled, cancelled: reason", () => {
   const o = activeOrder(placed());
   const w = alertFor("PLACED", o);
-  assert.match(w.message, /limit working @7234 \(stop 7167\.75, P1 7290, expires 10:00 AZ\)/);
+  assert.match(w.message, /limit working @7232 \(stop 7167\.75, P1 7290, expires 10:00 AZ\)/);
   assert.match(w.message, /Ironbeam does not copy a working order/);
-  assert.match(alertFor("FILLED", { ...o, fill: { price: 7234, barOpenMs: T0 + 25 * MIN } }).message, /limit filled @7234 on the 09:25 AZ 1m bar/);
+  assert.match(alertFor("FILLED", { ...o, fill: { price: 7232, barOpenMs: T0 + 25 * MIN } }).message, /limit filled @7232 on the 09:25 AZ 1m bar/);
   assert.match(alertFor("CANCELLED", { ...o, cancelReason: "TIME_LIMIT_NO_FILL" }).message, /cancelled: TIME_LIMIT_NO_FILL/);
 });
 
@@ -525,13 +525,13 @@ test("bridge cycle: place -> working (market blocked) -> fill booked at the limi
   assert.deepEqual([r1.events, r1.blockMarket], [["PLACED"], true]);
   const r2 = await runGoLimitCycle({ ...deps, snapshot: snap({ ...allow(), action: "RETEST_LIMIT_HOLD" }, adapterReady()), nowMs: placeMin + 2 * MIN, fetchBars1m: async () => ({ ok: true, bars: [m1(placeMin + MIN, 7236, 7240)] }) });
   assert.deepEqual([r2.events, r2.blockMarket], [[], true]);
-  const r3 = await runGoLimitCycle({ ...deps, snapshot: snap({ ...allow(), action: "RETEST_LIMIT_HOLD" }, adapterReady()), nowMs: placeMin + 3 * MIN, fetchBars1m: async () => ({ ok: true, bars: [m1(placeMin + 2 * MIN, 7233, 7240)] }) });
+  const r3 = await runGoLimitCycle({ ...deps, snapshot: snap({ ...allow(), action: "RETEST_LIMIT_HOLD" }, adapterReady()), nowMs: placeMin + 3 * MIN, fetchBars1m: async () => ({ ok: true, bars: [m1(placeMin + 2 * MIN, 7231, 7240)] }) });
   assert.deepEqual(r3.events, ["FILL_DETECTED", "FILLED"]);
   assert.equal(r3.blockMarket, false);
   assert.deepEqual(fills, [`GO-${T0}-LONG`]);
   const o = mem.store.orders[`GO-${T0}-LONG`];
-  assert.deepEqual([o.status, o.fill.price, o.fill.barCloseMs, o.tradeId], ["FILLED", 7234, placeMin + 3 * MIN, "T-9"]);
-  assert.deepEqual(alerts, ["S1 LONG LIMIT WORKING @7234", "S1 LONG LIMIT FILLED @7234"]);
+  assert.deepEqual([o.status, o.fill.price, o.fill.barCloseMs, o.tradeId], ["FILLED", 7232, placeMin + 3 * MIN, "T-9"]);
+  assert.deepEqual(alerts, ["S1 LONG LIMIT WORKING @7232", "S1 LONG LIMIT FILLED @7232"]);
   const r4 = await runGoLimitCycle({ ...deps, snapshot: snap(allow(), wrapped()), nowMs: placeMin + 4 * MIN, fetchBars1m: async () => ({ ok: true, bars: [] }) });
   assert.deepEqual(r4.events, [], "the same GO is never placed twice");
   assert.equal(alerts.length, 2);
@@ -577,7 +577,7 @@ test("fill route: only a FILL_PENDING order at its limit; the gateway gets the f
   const ok = await executeRetestLimitFill({ env, goKey: key, runGateway: gw });
   assert.equal(ok.status, 200);
   assert.equal(seen.source, "CANONICAL_RETEST_LIMIT_FILL_ROUTE");
-  assert.deepEqual([seen.engine8PaperOrder.entryType, seen.engine8PaperOrder.limitFill.price, seen.engine8PaperOrder.status], ["RETEST_LIMIT", 7234, "READY_TO_CREATE_PAPER_ORDER"]);
+  assert.deepEqual([seen.engine8PaperOrder.entryType, seen.engine8PaperOrder.limitFill.price, seen.engine8PaperOrder.status], ["RETEST_LIMIT", 7232, "READY_TO_CREATE_PAPER_ORDER"]);
   const tampered = JSON.parse(JSON.stringify(pend));
   tampered.orders[key].fill.price = 7240;
   putStore(tampered, path.join(dir, "working-orders.json"));
@@ -640,20 +640,20 @@ test("executor: a RETEST_LIMIT ticket fills at the limit at the bar close (no ma
       targets: [{ targetId: "T1", price: 7290 }, { targetId: "T2", price: 7310 }, { targetId: "T3", price: 7310 }],
       engine7: { dollarsPerPoint: 5 }, sourceSignal: { engine: "engine8", executionId: "E8X-" + k }, ...extra });
     const barOpen = Math.floor(Date.now() / 60000) * 60000 - 4 * 60000; // fill bar closed ~3 min ago: too old to mirror
-    const limitFill = { price: 7234, barOpenTime: iso(barOpen), barCloseTime: iso(barOpen + 60000) };
+    const limitFill = { price: 7232, barOpenTime: iso(barOpen), barCloseTime: iso(barOpen + 60000) };
     const r = await paper.executeTradeTicket(base("GL-1", { entryType: "RETEST_LIMIT", goKey: "GO-1-LONG", limitFill }));
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.equal(r.avgPrice, 7234, "fill price = the limit");
+    assert.equal(r.avgPrice, 7232, "fill price = the limit");
     assert.equal(ohlcCalls.length, 0, "no market price read for a limit fill");
     const orders = JSON.parse(fs.readFileSync(path.join(dir, "paper-orders.json"), "utf8"));
     const o = orders.find((x) => x.idempotencyKey === "GL-1");
-    assert.deepEqual([o.orderType, o.marketEntry.orderType, o.marketEntry.entryType, o.marketEntry.limitPrice, o.filledAt], ["LIMIT", "LIMIT", "RETEST_LIMIT", 7234, iso(barOpen + 60000)]);
+    assert.deepEqual([o.orderType, o.marketEntry.orderType, o.marketEntry.entryType, o.marketEntry.limitPrice, o.filledAt], ["LIMIT", "LIMIT", "RETEST_LIMIT", 7232, iso(barOpen + 60000)]);
     await new Promise((x) => setTimeout(x, 300));
     assert.equal(ib.filter((u) => u.endsWith("/place")).length, 0, "never chase: a limit fill more than 2 min after its fill bar is not mirrored");
     assert.equal(r.ironbeamMirror?.reason, "RETEST_LIMIT_FILL_OLDER_THAN_2_MIN_NEVER_CHASE");
     // A limit fill booked within 2 min of its fill bar is mirrored (the real PAPER fill only).
     const freshOpen = Date.now() - 90 * 1000;
-    const r3 = await paper.executeTradeTicket(base("GL-3", { entryType: "RETEST_LIMIT", goKey: "GO-3-LONG", limitFill: { price: 7234, barOpenTime: iso(freshOpen), barCloseTime: iso(freshOpen + 60000) } }));
+    const r3 = await paper.executeTradeTicket(base("GL-3", { entryType: "RETEST_LIMIT", goKey: "GO-3-LONG", limitFill: { price: 7232, barOpenTime: iso(freshOpen), barCloseTime: iso(freshOpen + 60000) } }));
     assert.equal(r3.ok, true, JSON.stringify(r3));
     assert.equal(r3.ironbeamMirror, undefined);
     for (let i = 0; i < 40 && ib.filter((u) => u.endsWith("/place")).length < 3; i++) await new Promise((x) => setTimeout(x, 50));
