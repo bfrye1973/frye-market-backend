@@ -1,0 +1,37 @@
+name: Count Engine29 source lines
+on:
+  push:
+    branches:
+      - audit/engine29-line-count-20261211
+  workflow_dispatch:
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact source line counts
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          root=Path("services/core")
+          core=sorted((root/"logic/engine29").rglob("*.js"))
+          tests=sorted((root/"tests").glob("engine29*.test.js"))
+          additional=[root/p for p in [
+            "jobs/updateEngine29CrossMarketStress.js",
+            "jobs/updateEngine29Then25.js",
+            "jobs/alertEngine29Squeeze.js",
+            "routes/engine29CrossMarketStress.js",
+            "routes/engine29ReceiptVerify.js",
+          ]]
+          def count(f):
+            b=f.read_bytes()
+            return len(b.splitlines())
+          for label, files in [("core",core),("tests",tests),("jobs_and_routes",additional)]:
+            print("ENGINE29_COUNT",json.dumps({"category":label,"files":len(files),"lines":sum(count(f) for f in files),"nonblank_lines":sum(sum(bool(line.strip()) for line in f.read_text().splitlines()) for f in files)}))
+          print("ENGINE29_COUNT",json.dumps({"category":"combined","files":len(core+tests+additional),"lines":sum(count(f) for f in core+tests+additional)}))
+          print("ENGINE29_TOP_FILES",json.dumps(sorted([{"path":str(f),"lines":count(f)} for f in core],key=lambda x:-x["lines"])[:12]))
+          PY
