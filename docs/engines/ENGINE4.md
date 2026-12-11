@@ -3,6 +3,33 @@
 **Owner:** Brian · **Lead:** Claude Engine 4 Lead (own chat) · **Auditor/reviewer:** ChatGPT Engine 4 (Engine 4 Manager) · **Independent code review:** Sentinel (`.claude/agents/engine28-reviewer.md`) · **Developers:** Volume Lab (`engine4-volume-lab`), Builder (`engine4-builder`), Session Clock (`engine4-session-clock`), Learner (`engine4-learner`, daily after the close).
 Umbrella issue: **#365** (label `engine4`). Coordinate with Engine 3 on **#446**. Status of all work: `docs/engine28/STATE.md`.
 
+## 0. New Engine 4 — who controls the market (DRAFT, owner Dec 11 2026, waiting for owner approval)
+Owner, Dec 11 13:14 AZ: "Now we are talking … I agree 1,000%." Not built. Nothing changes live until the owner approves this text, then tests, PR, merge, switch.
+
+**Why.** The 11-day zone-edge replay (Nov 26 – Dec 10, 104 fresh edge touches) found that ES bar volume at the edge did not tell a turn from a break (heavy: 23 turned / 27 broke; light in: 2 / 5; heavy rejection candle: 6 / 7; descriptive counts, small sample). When old Engine 4 confirmed a turn, the median was 20 min after the touch, and in 9 of 19 it came after the move was done. On Dec 11 the owner knew the short was coming from Engine 22 ((A) done, (B) down next) and the front end (weak breadth, stock volume, market health), not from ES bar volume.
+
+**One job.** Say who controls the market — **BUYERS / SELLERS / MIXED** — from the whole market, **before** price reaches the zone edge, so a trade at the top or bottom of a zone does not wait for two volume bars.
+
+**Inputs (all already on the dashboard):**
+1. **Engine 22 Submicro** — the side it expects next, through the one shared reader (the same one Engine 3 uses). Count broken = no wave vote.
+2. **Breadth 1h %** (Engine 25 `tactical1h.advancingBreadthPct`).
+3. **Stock volume 1h %** (Engine 25 `tactical1h.advancingVolumeSharePct`).
+4. **Market health** (Engine 25 `headline.score`) with the **ES meter** (`master.score`) as one vote.
+
+**Votes (numbers PROPOSED, to be tested before approval):** breadth, stock volume and health/meter each vote BUYERS at 55 or more, SELLERS at 45 or less, otherwise no vote.
+
+**Verdict:**
+- **SELLERS** = Engine 22 expects down **and** at least 2 of the 3 market votes say sellers. **BUYERS** is the mirror.
+- Engine 22 count broken or missing = all 3 market votes must agree.
+- Anything else = **MIXED**.
+- Updates on every completed 10m bar and whenever the Engine 22 card changes. Completed data only, no lookahead.
+
+**With Engine 3 and Engine 6 (owner to decide):** Engine 3 GO + Engine 4 on the same side = confirmed. Engine 4 on the other side = blocked. Engine 4 MIXED = owner decision.
+
+**ES bar volume** stays on the card as a note only (not a vote) until a replay shows it helps.
+
+**Next:** owner approves or changes this text → replay the rule on saved days → build behind a switch (OFF) with tests → Sentinel → owner merge → shadow → owner switch.
+
 ## 1. Engine 4's one job
 Engine 26 says **where** (the owner's negotiated zones). Engine 3 says **what price is doing** there (LONG / SHORT / NEUTRAL). **Engine 4 says who is participating, from volume, on its own: BUYERS / SELLERS / NONE.** Engine 4 never reads Engine 3's direction and never creates permission or orders. Engine 6 approves only when the two agree in the same zone visit. Engines are confirmation-only; PAPER only.
 
