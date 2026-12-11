@@ -331,8 +331,9 @@ export async function runIronbeamKillSwitch({
           const qty = Math.abs(num(p?.quantity) || 0);
           const side = positionSide(p);
           if (!qty || !isMes(p?.exchSym) || !side) { if (qty && isMes(p?.exchSym)) failed++; continue; }
-          const r = await client.placeFlattenOrder({ exchSym: p.exchSym, side: side === "LONG" ? "SELL" : "BUY", quantity: Math.min(qty, ironbeamConfig(env, account).contracts) });
-          if (r.ok && qty <= ironbeamConfig(env, account).contracts) flattened++; else if (r.ok) { flattened++; failed++; /* more left: next run */ } else failed++;
+          // Close the WHOLE position (owner Dec 11, 2026: never leave part of it open).
+          const r = await client.placeFlattenOrder({ exchSym: p.exchSym, side: side === "LONG" ? "SELL" : "BUY", quantity: qty });
+          if (r.ok) flattened++; else failed++;
         }
       } else failed++;
       const state = readMirrorState(env, account);

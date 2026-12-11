@@ -60,7 +60,7 @@ test("refused: stop on the wrong side, off-tick price, non-MES contract, too man
   assert.equal((await go({ side: "SELL", stopPrice: 7300, targetPrice: 7262 })).error, "IRONBEAM_STOP_WRONG_SIDE_OF_ENTRY");
   assert.equal((await go({ limitPrice: 7312.1 })).error, "LIMIT_PRICE_MUST_BE_ON_0.25_TICK");
   assert.equal((await go({ contract: "ESH27" })).error, "CONTRACT_NOT_MES");
-  assert.equal((await go({ account: "LIVE", quantity: 3 })).error, "IRONBEAM_QUANTITY_OVER_CAP");
+  assert.equal((await go({ account: "LIVE", quantity: 3 })).error, "TOTAL_OVER_CAP");
   assert.equal(s.calls.filter((c) => c.url.includes("/place")).length, 0);
 });
 
