@@ -6,6 +6,7 @@ on:
       - ".github/workflows/engine25-real-hourly-lead-study.yml"
       - "services/core/scripts/crossMarketsHourlyLeadStudy.mjs"
       - "services/core/logic/engine25/crossMarketsHourlyLeadStudyV1.js"
+      - "services/core/logic/engine25/crossMarketsHourlyEventInvestigationV1.js"
   workflow_dispatch: {}
 permissions:
   contents: read
