@@ -9088,6 +9088,7 @@ patchedConfluence.context.reaction.paperScalpReaction =
           bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
           bars10m: marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
           engine22WaveStrategy, // Submicro context only (owner rules), never the side
+          engine26Location: engine26LocationV3, // Engine 26 visit id + start (ENGINE4_V8_ENGINE26_VISIT_ENABLED; location only)
           r5Enabled: engine3V7ReadOrderEnabled(process.env), // R5: publish the same Submicro card (context only)
           currentPrice: [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice]
             .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null,
