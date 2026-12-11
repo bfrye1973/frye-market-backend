@@ -941,3 +941,6 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-10 — Engine 1 Learner (scheduled daily run)
 - Daily note in `docs/engine1/LEARNING_LOG.md`: CPI trend day down (7302 → 7044). Midline error avg 7.6 pts over 5 visits (running 10.5 over 17). 7268–7308 fought on its midline from above (+0.4); 7186–7226 held its upper half overnight again (+10.3, A1), fought below after CPI (−7.5); 7082–7130 broke (−5.5). Paper SHORT 7192 fought a zone that held (−$783.75 at the CPI spike); Dec 9 SHORT +$165 at T1.
 - No new auto lesson. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch, whether A1 should cover news sessions.
+
+## 2026-12-10 — Engine 26 Manager (Claude): midline ±30 on hold
+- Owner (17:20 AZ): keep the §8 buffer (15% width, 2-pt min, approach side). Do not use the ±30 reading area for now. `ENGINE26_MIDLINE_ZONES` is not set on frye-market-backend-1 (off). Engine 3's reader PR #677 (draft) should not go live with the switch until the owner says so.

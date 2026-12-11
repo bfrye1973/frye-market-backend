@@ -33,7 +33,7 @@ Open owner decisions:
 - Overlapping / duplicate zones in the owner file.
 
 ## Midline zones (`ENGINE26_MIDLINE_ZONES`, default OFF) — owner Dec 6-7 2026
-**Owner LOCKED Dec 7 17:40 AZ:** the ±30 reading area REPLACES the §8 15% / 2-pt buffer (no two buffers at once), with the visit end rule below (a completed 10m candle fully outside). Switch goes ON together with the Engine 3 reader change, so Engine 6's in-zone check uses the same ±30.
+**Owner Dec 10 17:20 AZ: ON HOLD. Keep the §8 buffer (15% of zone width, 2-pt minimum, approach side only). Do not turn on `ENGINE26_MIDLINE_ZONES` until the owner says so.** (Earlier, superseded for now — Owner LOCKED Dec 7 17:40 AZ: the ±30 reading area REPLACES the §8 15% / 2-pt buffer (no two buffers at once), with the visit end rule below (a completed 10m candle fully outside). Switch goes ON together with the Engine 3 reader change, so Engine 6's in-zone check uses the same ±30.
 Code: `logic/engine26/zoneGeometry.js` (pure, one source for Engines 3, 4 and Engine 6's in-zone check), used by `engine26ALocation.js` and the adapter (not by 26B).
 - Midline = (low + high) / 2 of each owner zone (owner zones file only; Engine 1 writes it).
 - **Trading zone** = midline ± 20 (reading only; not used for targets). **Reading area** = midline ± 30. Neither goes past halfway to the next zone's midline; midlines < 40 apart → trading zones meet halfway. The halfway price belongs to the upper zone (bands never overlap, so one zone at a time; drawn overlaps resolve themselves).
