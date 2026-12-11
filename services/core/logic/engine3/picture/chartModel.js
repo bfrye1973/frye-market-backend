@@ -48,6 +48,7 @@ export function spreadLabels(items, minGap, top, bottom) {
  * @param {object[]} [p.emas]    [{period, color, points:[{ms, v}]}]
  * @param {object[]} [p.profile] [{price, volume}] volume by price over the window
  * @param {number}   [p.price]   current price
+ * @param {object}   [p.overlay] optional Engine 22 wave layer {lines:[{price,color,dash,width,label}], legend:[{s,c}]}
  * @param {string}   p.title, [p.subtitle]
  */
 export function buildChart(p) {
@@ -144,6 +145,13 @@ export function buildChart(p) {
     rightLabels.push({ y: Y(l.price), s: l.label || `${l.kind} ${fmtP(l.price)}`, c, strong: true });
   }
 
+  // ---- optional Engine 22 wave layer (ENGINE22_WAVE_OVERLAY_ENABLED; data built by Engine 22's buildWaveOverlayV1). No overlay = nothing drawn.
+  for (const l of p.overlay?.lines || []) {
+    if (!fin(l.price) || !inY(l.price)) continue;
+    add({ t: "line", x1: x0, y1: Y(l.price), x2: x1, y2: Y(l.price), c: l.color || THEME.e22, w: l.width ?? 1.25, dash: l.dash ?? null });
+    rightLabels.push({ y: Y(l.price), s: l.label || fmtP(l.price), c: l.color || THEME.e22 });
+  }
+
   // ---- EMA lines
   for (const e of p.emas || []) {
     const pts = e.points.filter((q) => q.ms >= p.fromMs && q.ms < p.toMs && inY(q.v)).map((q) => [X(q.ms), Y(q.v)]);
@@ -183,6 +191,14 @@ export function buildChart(p) {
     const s = fmtP(p.price);
     add({ t: "rect", x: x1 + 2, y: Y(p.price) - 11, w: axisW - 4, h: 22, fill: THEME.priceBg });
     add({ t: "text", x: x1 + 8, y: Y(p.price) - 7, s, c: "#ffffff", scale: 2 });
+  }
+
+  // ---- optional Engine 22 wave legend (top left): per live degree its wave, direction and status, in the degree colour
+  const legend = (p.overlay?.legend || []).slice(0, 9);
+  if (legend.length) {
+    const lw = Math.max(...legend.map((r) => textWidth(r.s, 2))) + 16;
+    add({ t: "rect", x: x0 + 4, y: yTop + 4, w: lw, h: legend.length * 18 + 8, fill: THEME.bg, a: 0.85 });
+    legend.forEach((r, i) => add({ t: "text", x: x0 + 12, y: yTop + 9 + i * 18, s: r.s, c: r.c || THEME.text, scale: 2 }));
   }
 
   // ---- right labels (zones + levels), never overlapping, with a dark box behind

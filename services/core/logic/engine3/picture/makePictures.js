@@ -112,8 +112,9 @@ const fmtAz = (ms) => new Date(ms - 7 * 3600e3).toISOString().replace("T", " ").
  * @param {object[]} [p.extraLevels]   Engine 22 levels etc. [{price, kind:'E22', label}]
  * @param {object}   [p.reader]        engine3.reader.v1 output at `now` (for markers)
  * @param {object}   [p.market]        command-center numbers (Engine 25), passed through exactly
+ * @param {object}   [p.overlay]       optional Engine 22 wave layer (ENGINE22_WAVE_OVERLAY_ENABLED); null = pictures unchanged
  */
-export function makePictures({ bars1m, barsByTf = {}, now, price = null, zones = [], engine18 = null, extraLevels = [], reader = null, market = null, views = CHART_CONFIG.views, width = CHART_CONFIG.width, height = CHART_CONFIG.height }) {
+export function makePictures({ bars1m, barsByTf = {}, now, price = null, zones = [], engine18 = null, extraLevels = [], reader = null, market = null, overlay = null, views = CHART_CONFIG.views, width = CHART_CONFIG.width, height = CHART_CONFIG.height }) {
   const b1 = normalize1m(bars1m).filter((b) => b.startMs + MIN <= now);
   const tfs = allTimeframes(b1, now);
   const p = fin(price) ? price : b1.at(-1)?.close ?? null;
@@ -135,6 +136,7 @@ export function makePictures({ bars1m, barsByTf = {}, now, price = null, zones =
     const model = buildChart({
       candles: data.completed, forming: data.forming, tfMs: step, fromMs, toMs, zones, levels, markers, emas,
       profile: volumeProfile(b1, fromMs, toMs, bin), profileBin: bin, price: p, width, height,
+      ...(overlay ? { overlay } : {}),
       title: `${v.title} · ${fmtAz(now)} AZ`,
       subtitle: "ENGINE 3 PICTURE · DESCRIBES ONLY · COMPLETED CANDLES + FORMING (FAINT) · TIMES ARE ARIZONA",
     });
