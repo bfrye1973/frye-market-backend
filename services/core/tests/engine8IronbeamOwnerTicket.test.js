@@ -144,3 +144,35 @@ test("close position: if an order can't be cancelled, the position is NOT flatte
   assert.equal(r.error, "ORDERS_STILL_WORKING");
   assert.equal(calls.some((u) => u.includes("/place")), false);
 });
+
+test("status shows the price of the ticket's contract (right future), never fails status", async () => {
+  const base = stubFetch();
+  const seen = [];
+  const fetchImpl = async (url, init) => {
+    if (url.includes("/market/quotes")) {
+      seen.push(decodeURIComponent(url.split("symbols=")[1]));
+      return { ok: true, status: 200, text: async () => JSON.stringify({ Quotes: [{ s: "XCME:MES.Z26", l: 6991.25, b: 6991, a: 6991.25, hi: 7010, lo: 6950 }], status: "OK" }) };
+    }
+    return base.fetchImpl(url, init);
+  };
+  const st = await ownerStatus({ account: "LIVE", contract: "mesz26", env: ENV, fetchImpl });
+  assert.equal(st.ok, true);
+  assert.deepEqual(seen, ["XCME:MES.Z26"]);
+  assert.equal(st.quote.ok, true);
+  assert.equal(st.quote.symbol, "XCME:MES.Z26");
+  assert.equal(st.quote.last, 6991.25);
+  assert.equal(st.quote.bid, 6991);
+  assert.equal(base.calls.filter((c) => c.url.endsWith("/auth")).length, 1); // same login as the status read
+
+  const other = await ownerStatus({ account: "LIVE", contract: "MESH27", env: ENV, fetchImpl });
+  assert.equal(other.ok, true);
+  assert.equal(other.quote.ok, false);
+  assert.equal(other.quote.error, "NO_QUOTE_YET");
+
+  const bad = await ownerStatus({ account: "LIVE", contract: "ESZ26", env: ENV, fetchImpl });
+  assert.equal(bad.ok, true);
+  assert.equal(bad.quote.error, "CONTRACT_NOT_MES");
+
+  const none = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl });
+  assert.equal(none.quote, null);
+});
