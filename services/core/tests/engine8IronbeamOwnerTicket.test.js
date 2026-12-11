@@ -100,3 +100,47 @@ test("move stop moves every working MES stop; cancel-all cancels working orders;
   assert.equal(c.ok, true);
   assert.ok(s.orders.flatMap((o) => [o, ...o.childOrders]).every((o) => o.status === "CANCELLED"));
 });
+
+test("close position: cancels the stop and target first, then sells the long at market", async () => {
+  const { ownerClosePosition } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const orders = [
+    { orderId: "S1", exchSym: "XCME:MES.H27", orderType: "STOP", status: "NEW", side: "SELL", quantity: 1, stopPrice: 7040 },
+    { orderId: "T1", exchSym: "XCME:MES.H27", orderType: "LIMIT", status: "NEW", side: "SELL", quantity: 1, limitPrice: 7500 },
+  ];
+  const positions = [{ exchSym: "XCME:MES.H27", quantity: 1, side: "LONG", price: 7052.5 }];
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ url, method: init.method, body });
+    const json = (s, d) => ({ ok: s < 300, status: s, text: async () => JSON.stringify(d) });
+    if (url.endsWith("/auth")) return json(200, { token: "t" });
+    if (url.includes("/cancel/")) { const id = decodeURIComponent(url.split("/cancel/")[1]); orders.find((o) => o.orderId === id).status = "CANCELLED"; return json(200, {}); }
+    if (/\/order\/[^/]+\/ANY$/.test(url)) return json(200, { orders });
+    if (url.includes("/positions")) return json(200, { positions });
+    if (url.includes("/place")) { positions[0].quantity = 0; return json(200, { orderId: "F1" }); }
+    return json(404, {});
+  };
+  const r = await ownerClosePosition({ account: "LIVE" }, { env: ENV, send: quiet, fetchImpl });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const seq = calls.map((c) => (c.url.includes("/cancel/") ? "cancel" : c.url.includes("/place") ? `place ${c.body.side} ${c.body.quantity} ${c.body.orderType}` : null)).filter(Boolean);
+  assert.deepEqual(seq, ["cancel", "cancel", "place SELL 1 1"]);
+  assert.ok(calls.find((c) => c.url.includes("/place")).url.startsWith("https://live.ironbeamapi.com/"));
+});
+
+test("close position: if an order can't be cancelled, the position is NOT flattened", async () => {
+  const { ownerClosePosition } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const orders = [{ orderId: "S1", exchSym: "XCME:MES.H27", orderType: "STOP", status: "NEW", side: "SELL", quantity: 1, stopPrice: 7040 }];
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(url);
+    const json = (s, d) => ({ ok: s < 300, status: s, text: async () => JSON.stringify(d) });
+    if (url.endsWith("/auth")) return json(200, { token: "t" });
+    if (url.includes("/cancel/")) return json(400, { error: "nope" });
+    if (/\/order\/[^/]+\/ANY$/.test(url)) return json(200, { orders });
+    if (url.includes("/positions")) return json(200, { positions: [{ exchSym: "XCME:MES.H27", quantity: 1, side: "LONG" }] });
+    return json(200, { orderId: "X" });
+  };
+  const r = await ownerClosePosition({ account: "LIVE" }, { env: ENV, send: quiet, fetchImpl });
+  assert.equal(r.error, "ORDERS_STILL_WORKING");
+  assert.equal(calls.some((u) => u.includes("/place")), false);
+});
