@@ -166,8 +166,20 @@ export function startEngine3PictureJob({ env = process.env, deps, now = () => Da
       return null;
     } finally { running = false; }
   }
+  /** Extra moment now (owner Dec 10 14:42: an Engine 22 alert wakes the Chart Reader). Latest completed minute, saved, then onBuilt. */
+  async function wakeNow(reason = "WAKE") {
+    if (!st.enabled) return null;
+    const minute = Math.floor((now() - settleMs) / 60000) * 60000;
+    const m = await buildMoment({ nowMs: minute, deps, live: true });
+    m.wake = reason;
+    latest = m;
+    await saveMoment(st.dir, m);
+    st.wakes = (st.wakes || 0) + 1;
+    if (onBuilt) Promise.resolve().then(() => onBuilt(m)).catch((e) => log(`[engine3-picture] onBuilt error: ${String(e?.message || e).slice(0, 160)}`));
+    return m;
+  }
   if (st.enabled) { timer = setInterval(() => { tickOnce().catch(() => {}); }, everyMs); timer.unref?.(); }
-  return { enabled: st.enabled, deps, stop: () => timer && clearInterval(timer), tickOnce, status: () => ({ ...st }), latest: () => latest };
+  return { enabled: st.enabled, deps, stop: () => timer && clearInterval(timer), tickOnce, wakeNow, status: () => ({ ...st }), latest: () => latest };
 }
 
 export function makeEngine3PictureRouter({ env = process.env, job: jobOrGetter = null, deps = null } = {}) {

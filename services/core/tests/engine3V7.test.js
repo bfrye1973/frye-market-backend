@@ -752,12 +752,23 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 except 
   //      local copy; the snapshot drops its output if permission / the Engine 8 order changed).
   //   4. the Engine 6 GO limit backup (owner Dec 8; ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF): reads v7.go only,
   //      called only inside its flag block (checked below; tests/engine28GoLimit.test.js covers the rules).
+  //   5. the NEW Engine 3 cut-over (owner Dec 10, rulebook §0c; ENGINE3_NEXT_LIVE_ENABLED, default OFF): the snapshot moves v7's
+  //      record to engine3V7Legacy and publishes the new engine in its place, only inside that flag block (checked below);
+  //      routes/engine3Next.js is display only (reads the snapshot file to show v7's direction next to the new engine's).
   const KNOWN = ["logic/engine6/engine3V7LiveGate.js:", "logic/traderView/buildTraderView.js:", "logic/traderView/engine3V7Cards.js:", "logic/engine6/engine6ImmediateShadow.js:",
-    "logic/engine28GoLimit/engine6GoLimit.js:"];
+    "logic/engine28GoLimit/engine6GoLimit.js:", "routes/engine3Next.js:"];
   assert.deepEqual(hits.filter((h) => !h.startsWith("jobs/buildStrategySnapshot.js:") && !KNOWN.some((k) => h.startsWith(k))), []);
-  const reads = hits.filter((h) => h.startsWith("jobs/") && !/reaction\.engine3V7 = engine3V7Run\.output|\/\//.test(h.split(":").slice(2).join(":")));
+  const isCutOver = (code) => /reaction\.engine3V7Legacy = patchedConfluence\.context\.reaction\.engine3V7 \?\? null|reaction\.engine3V7 = (nextRun\.asV7|\{ ok: false, engine3Source: "next")/.test(code);
+  const reads = hits.filter((h) => h.startsWith("jobs/") && !/reaction\.engine3V7 = engine3V7Run\.output|\/\//.test(h.split(":").slice(2).join(":")) && !isCutOver(h.split(":").slice(2).join(":")));
   assert.deepEqual(reads, []);
   const src = fs.readFileSync(path.join(root, "jobs", "buildStrategySnapshot.js"), "utf8");
+  // 5. Every cut-over line sits inside an `if (engine3NextLiveEnabled(process.env)) {` block (default OFF).
+  const lines = src.split("\n");
+  lines.forEach((l, i) => {
+    if (!isCutOver(l)) return;
+    const back = lines.slice(Math.max(0, i - 3), i).join("\n");
+    assert.ok(/if \(engine3NextLiveEnabled\(process\.env\)\) \{/.test(back), `cut-over line ${i + 1} must be inside the ENGINE3_NEXT_LIVE_ENABLED block`);
+  });
   const callAt = src.indexOf("buildEngine3V7LiveGateForCycle({");
   const flagAt = src.lastIndexOf("if (engine3V7LiveEnabled(process.env)) {", callAt);
   assert.ok(callAt > 0 && flagAt > 0 && callAt - flagAt < 600, "the live gate is built only inside the live-flag block");

@@ -945,6 +945,22 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-10 — Engine 26 Manager (Claude): midline ±30 on hold
 - Owner (17:20 AZ): keep the §8 buffer (15% width, 2-pt min, approach side). Do not use the ±30 reading area for now. `ENGINE26_MIDLINE_ZONES` is not set on frye-market-backend-1 (off). Engine 3's reader PR #677 (draft) should not go live with the switch until the owner says so.
 
+## 2026-12-10 (afternoon) — Engine 3 Lead: new Engine 3 built and wired (PR #757, both switches OFF)
+- Owner talk-through 13:43–14:44 AZ → rulebook §0c (PR #756, merged): 5 GO signals, blocks 15/16/16b, GO end (2×5m past the midline / next zone / opposite call / 60 min no fill), decide at 5m closes, held break = 10m close + 5m hold, Engine 22 alert only (wakes Chart Reader + Zone Learner), stateless, full delete list.
+- PR #751 merged: Engine 22 Zone Learner (AI bot) + Engine 22 Zone Developer (AI developer), docs only.
+- PR #757: `services/core/logic/engine3/next/` + snapshot wiring + routes `/api/v1/engine3/next/*` + wake watcher + Trader View line + daily review + replay. 30 new tests; full-suite failures unchanged from main; CI green except the known Trader View scope check. Dashboard PR bfrye1973/Frye-Dashboard#304 (the line).
+- Replay (Nov 26 – Dec 10): about break-even / slightly negative; ~10 GOs a day, many mid-zone (big stops). Owner 15:07: old-data replay has too many variables for a true result → turn it on, review daily, improve with the 5-point no-band-aid rule (docs/engine3/NEXT_ENGINE.md).
+- Waits on owner: merge #757 and FE #304; then `ENGINE3_NEXT_ENABLED=yes` (shadow session), then `ENGINE3_NEXT_LIVE_ENABLED=yes` (Engine 6 PAPER from the new engine). Independent review on the exact commit before merge. To-do: E22 Zone Learner every 30 min + scheduled run.
+
+## 2026-12-10 (evening) — Engine 3 Lead: new Engine 3 simplified, re-audited, fixed (PR #757, both switches OFF)
+- Owner simplified §0c (18:31–20:52 AZ): who is winning = last 10m close + the 5m close after it (both above = LONG, both below = SHORT, split = CHOP → NEUTRAL + "Negotiation at the midline" alert); EMA10 ride GO at the midline only with gap ≥ 1× frozen 10m ATR, a candle that closes holding past the midline (A), ride order = limit at the midline → market only inside the zone after 5 min → no chase (B), entry = 2nd of two candles in a row (C); a blocked ride candle waits for a new midline hold (20:52). GO ends: chop, other side winning, next zone, EMA10 cross (ride). No time limit; leaving the zone never ends a GO. Grades dropped (Zone Lab learns grading, docs/engine3/GRADING.md). Engine 4 still confirms every trade incl. the ride (20:16).
+- Buffer back to 15% (PR #762, merged).
+- Two ChatGPT re-audits + Engine 4 audit: Engine 3 side all fixed. Replay now uses Engine 26's own visit code and the live entry rules; fail closed on no price / short history / partial ATR; entryOk "no" on unhealthy data; failed wakes retried. Latest code commit `344a4c1` (docs `49aa8e8` after). Engine 3 tests 113/113; full suite = main's failures.
+- PR #764 (Engine 4 visit from Engine 26, switch `ENGINE4_V8_ENGINE26_VISIT_ENABLED` OFF) merged 21:00 AZ (no open trade). That switch must go on before or with `ENGINE3_NEXT_LIVE_ENABLED`.
+- Engine 6 (#763): 2-cycle skip + 8-point removal coded; still to prove every base denial survives, Engine 4 receipt check, labels / switch matrix. Engine 8/28: ride order assigned.
+- Engine 22 Zone Learner: two hourly scheduled tasks (:05 and :35 CT, weekdays) = every 30 min; notes on a day branch, one PR after the close (owner merges). Agent file updated to 30 min / 15% on #757.
+- Waits on owner: auditors re-audit #757 at `344a4c1`; release approval; then merge #757 + #763 + FE #304 and turn on shadow, then live.
+
 ## 2026-12-10 — Engine 22 Wave Reader: P16 follow-ups (Sentinel review of #744)
 - Branch `engine22-standdown-followups-20261210` on #744's head (rebase onto main after #744 merges). #744 unchanged.
 - Re-arm after a break (reclaim close = new break, wick back = flag); shared CME equity holiday / early-close calendar (`logic/calendar/cmeEquityFuturesCalendarV1.js`, also the count gate session: holidays are no longer UNKNOWN); UNKNOWN reminders wait for the gate debounce; stand-down + reminders on Engine 22 build failure; archive seed / "since <window start>" label for high / low since.
