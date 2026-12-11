@@ -18,6 +18,7 @@ import { updateVerdict } from "./verdict.js";
 import { readWaveContext } from "./context.js";
 import { readLiquidityContext, readZoneFeedFile } from "./liquidity.js";
 import { marketClock } from "./marketClock.js";
+import { engine4Engine26VisitEnabled, engine26VisitForZone, useEngine26Visit } from "./engine26Visit.js";
 import { readSubmicroCard } from "../../engine3/v7/sourceEngine22.js";
 import { readLocation } from "../../engine3/v7/location.js";
 import { trackVisit } from "../../engine3/v7/visit.js";
@@ -100,7 +101,11 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
   // Engine 18 liquidity at the midline / edges: context only (shadow), never the side (owner Dec 3).
   const liquidity = readLiquidityContext({ feed: readZoneFeedFn(env), zone, price: asOf.price,
     moveSide: wave.moveSide ?? null, now });
-  const verdict = updateVerdict({ prior: prior?.verdict, visit: v.view, bars5m, zone, todTable: tod.table, wave, config });
+  // Same visit as Engine 3 / Engine 6: Engine 26 location v3's visit id + start (switch, default OFF; never from Engine 3).
+  const sv = engine4Engine26VisitEnabled(env)
+    ? useEngine26Visit(v.view, engine26VisitForZone(args.engine26Location ?? null, zone), prior?.engine26VisitLink ?? null)
+    : { view: v.view, source: "OWN_VISIT_RULE (Engine 26 visit switch off)", link: null };
+  const verdict = updateVerdict({ prior: prior?.verdict, visit: sv.view, bars5m, zone, todTable: tod.table, wave, config });
   const vw = verdict.view;
   const usable = !stale && asOf.price !== null && v.view.active;
   const output = {
@@ -124,7 +129,7 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
     confirmedAtBarCloseMs: vw.confirmedAtBarCloseMs ?? null,
     bar1: vw.bar1 ?? null, bar2: vw.bar2 ?? null,
     reason: (usable || vw.state === "OFF" ? vw.reason : `${vw.reason} [not usable: ${warnings.join(",")}]`) + (liquidity.available ? `; ${liquidity.summary}` : ""),
-    visitId: v.view.visitId, visitActive: v.view.active, visitStartedAt: v.view.startedAtMs ? new Date(v.view.startedAtMs).toISOString() : null,
+    visitId: sv.view.visitId, visitSource: sv.source, visitActive: sv.view.active, visitStartedAt: sv.view.startedAtMs ? new Date(sv.view.startedAtMs).toISOString() : null,
     candidateId: args.engine26LocationCandidate?.candidateId ?? null, zoneId: location.zoneId ?? null,
     zone, alarm: location.alarm, approachSide: v.view.approachSide ?? null, bufferSide: v.state?.active?.bufferSide ?? location.approachSide ?? null,
     position: location.position ?? null, price: asOf.price, priceSource: asOf.source,
@@ -134,7 +139,7 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
     settings: { labels: ENGINE4_V8_LABELS },
     error: null,
   };
-  const nextState = { schema: STATE_SCHEMA, version: ENGINE4_V8_VERSION, lastEvaluatedAtMs: now, visit: v.state, verdict: verdict.state, waveSeen: wave.seen ?? {} };
+  const nextState = { schema: STATE_SCHEMA, version: ENGINE4_V8_VERSION, lastEvaluatedAtMs: now, visit: v.state, verdict: verdict.state, waveSeen: wave.seen ?? {}, engine26VisitLink: sv.link ?? null };
   return { output, nextState };
 }
 
