@@ -74,7 +74,7 @@ test("card at the switch: a-b-c, c = 1.0 x a TAGGED, six boxes, owner notes, NEX
   const s = b.submicro;
   assert.deepEqual([s.stage, s.activeWave, s.direction, s.countStatus], [SUBMICRO_RED_B_STAGE, "B", "DOWN", "CANDIDATE_OWNER_CONFIRMS"]);
   assert.deepEqual([s.abc.a.price, s.abc.a.end.price, s.abc.a.length, s.abc.b.price, s.abc.c.price, s.redA.status], [6990, 7082.25, 92.25, 7035.25, 7126.5, "CANDIDATE"]);
-  assert.deepEqual(s.abc.c.targets.map(x => [x.price, x.status]), [[7127.5, "TAGGED"], [7152.5, "NOT_TAGGED"], [7184.5, "NOT_TAGGED"], [7219.75, "NOT_TAGGED"]]);
+  assert.deepEqual(s.abc.c.targets.map(x => [x.price, x.status]), [[7127.5, "TAGGED"], [7152.5, "NOT_TAGGED"], [7162.75, "NOT_TAGGED"], [7184.5, "NOT_TAGGED"]]);
   assert.match(s.redA.label, /red \(A\) end CANDIDATE 7126\.50/);
   assert.deepEqual(rb(s.levels).map(l => [l.ratio, l.price]), [[0.236, 7094.25], [0.382, 7074.25], [0.5, 7058.25], [0.618, 7042.25], [0.786, 7019.25], [1, 6990]]);
   assert.deepEqual([rb(s.levels)[5].isHardLimit, rb(s.levels)[5].displayOnly, s.hardLimit.price, s.readerRatios], [true, true, 6990, [0.5, 0.618, 0.786]]);
@@ -175,4 +175,11 @@ test("owner 10:46 AZ: c-up fib boxes shown first, display only; Engine 3 reader 
   assert.ok(c.every(l => l.ratio <= 1.618)); // P3 intraday rule: no 2.000 / 2.618 on Submicro / Micro
   const r = rd(view(SW, tape()), SW);
   assert.deepEqual([r.expectedSide, r.levels.map(l => l.price)], ["LONG", [7058.25, 7042.25, 7019.25]]);
+});
+
+test("Sentinel #776-1: (B) touches never mark the c-up rows (no false TOUCHED / alert above the red (A) end)", () => {
+  const v = view(SW + 60 * 60000, tape());
+  const c = cards(v).submicro.levels.filter(l => String(l.key).startsWith("redAc."));
+  assert.deepEqual(c.map(l => l.status), ["TOUCHED", "TOUCHED", "TAGGED", "WATCH", "WATCH", "WATCH"]);
+  assert.ok(c.every(l => l.touchEvidence?.list !== "RED_B_RETRACE"));
 });

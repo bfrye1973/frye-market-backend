@@ -915,7 +915,7 @@ function submicroP14Commit({card,minute,disk,updates,bars10m,now,aVoid=true}){
       const lo={price:r.cLow.price,barStartUtc:r.cLow.barStartUtc,touchedAt:r.cLow.closeUtc,closeUtc:r.cLow.closeUtc,source:"ES_10M_COMPLETED_OHLC",steps:r.steps.length};
       card.cLowSoFar=lo;
       card.abc={...card.abc,c:{...card.abc.c,lowSoFar:r.cLow.price,lowSoFarAtUtc:r.cLow.closeUtc,label:`C: retest in progress — low so far ${f(r.cLow.price)} (closed 10m bars since B)`}};
-      card.levels=card.levels.map(l=>{const h=r.levelTouch(l.price);return h?{...l,status:"TOUCHED",touchedAt:h.touchedAt,touchedAtUtc:h.touchedAtUtc,touchObservedAtUtc:h.touchedAt,
+      card.levels=card.levels.map(l=>{if(String(l?.key??"").startsWith("redAc."))return l;/* c-up rows (display only) are not retrace rows (Sentinel #776-1) */const h=r.levelTouch(l.price);return h?{...l,status:"TOUCHED",touchedAt:h.touchedAt,touchedAtUtc:h.touchedAtUtc,touchObservedAtUtc:h.touchedAt,
         touchBarStartUtc:h.touchBarStartUtc,touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",
         touchEvidence:{verified:true,evidenceClass:"RUNNING_C_LOW_CLOSED_10M",rule:"RUNNING_LOW_AT_OR_BELOW_LEVEL",list:"P14_C_RETEST",low:h.low}}:l;});
     }
@@ -999,7 +999,7 @@ function submicroRedBCommit({card,minute,disk,updates,bars10m,now}){
     if(r.cLow){
       card.bLowSoFar={price:r.cLow.price,barStartUtc:r.cLow.barStartUtc,touchedAt:r.cLow.closeUtc,closeUtc:r.cLow.closeUtc,source:"ES_10M_COMPLETED_OHLC",steps:r.steps.length};
       card.waves=(card.waves??[]).map(w=>w?.wave==="B"?{...w,lowSoFar:r.cLow.price,lowSoFarAtUtc:r.cLow.closeUtc}:w);
-      card.levels=card.levels.map(l=>{const h=r.levelTouch(l.price);return h?{...l,status:"TOUCHED",touchedAt:h.touchedAt,touchedAtUtc:h.touchedAtUtc,touchObservedAtUtc:h.touchedAt,
+      card.levels=card.levels.map(l=>{if(String(l?.key??"").startsWith("redAc."))return l;/* c-up rows (display only) are not retrace rows (Sentinel #776-1) */const h=r.levelTouch(l.price);return h?{...l,status:"TOUCHED",touchedAt:h.touchedAt,touchedAtUtc:h.touchedAtUtc,touchObservedAtUtc:h.touchedAt,
         touchBarStartUtc:h.touchBarStartUtc,touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",
         touchEvidence:{verified:true,evidenceClass:"RUNNING_B_LOW_CLOSED_10M",rule:"RUNNING_LOW_AT_OR_BELOW_LEVEL",list:"RED_B_RETRACE",low:h.low}}:l;});
     }
