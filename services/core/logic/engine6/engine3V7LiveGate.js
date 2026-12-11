@@ -92,6 +92,26 @@ export function engine4ConfirmFromV8({ v8 = null, v7 = null, evaluationTimeMs = 
     if (now === null || !Number.isFinite(evalMs) || now - evalMs > config.engine4V8MaxAgeMs || evalMs > now + 1000) {
       out.blockers.push("ENGINE4_V8_STALE"); out.healthWarnings.push("ENGINE4_V8_STALE_WHILE_LIVE");
     }
+    // NEXT: independent completed 5m bar evidence is mandatory. Do not
+    // change v7's already-live gate until its separate migration.
+    if (v7?.engine3Source === "next") {
+      const t = num(evaluationTimeMs);
+      const visitStart = Date.parse(v8.visitStartedAt ?? "");
+      const one = v8.bar1 ?? {};
+      const two = v8.bar2 ?? {};
+      const a = num(one.startMs), b = num(two.startMs);
+      const ac = num(one.closeTimeMs), bc = num(two.closeTimeMs);
+      const confirmedAt = num(v8.confirmedAtBarCloseMs);
+      const evidenceOk = t !== null && Number.isFinite(visitStart) &&
+        a !== null && b !== null && ac !== null && bc !== null &&
+        confirmedAt !== null && a !== b && b > a &&
+        ac === a + 300000 && bc === b + 300000 &&
+        b >= ac && ac > visitStart && bc <= t &&
+        confirmedAt === bc && one.side === v8.side &&
+        two.side === v8.side && ["BUYERS","SELLERS"].includes(v8.side) &&
+        v8.state === "CONFIRMED";
+      if (!evidenceOk) out.blockers.push("ENGINE4_V8_COMPLETED_BAR_EVIDENCE_INVALID");
+    }
     const v7Visit = v7?.visit?.visitId ?? null;
     if (!v8.visitId || !v7Visit || String(v8.visitId) !== String(v7Visit)) out.blockers.push("ENGINE4_V8_VISIT_NOT_V7_VISIT");
     const v7Side = v7?.direction === "LONG" ? "BUYERS" : v7?.direction === "SHORT" ? "SELLERS" : null;
