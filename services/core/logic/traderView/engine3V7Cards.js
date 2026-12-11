@@ -388,8 +388,27 @@ export function buildParticipationV8({ node, section, nowMs, legacy = null }) {
   if (!side && /^(TRAP|ABSORPTION|NOT_AGAINST)/.test(String(v8.read ?? ""))) plain += ` Early read: ${readWord}.`;
   if (notUsable) { status = "BLOCKED"; plain += " Not usable this cycle (old bars or no price)."; }
 
+  // Owner Dec 11: show the volume reads bar by bar and how far each side is from Engine 4's GO.
+  const recent = Array.isArray(v8.recentBars) ? v8.recentBars : [];
+  const howWords = (b) => (b.side ? "" : b.how === "CONFLICT" ? " (buyers and sellers tied)" : b.how === "SMALL_RANGE" ? " (bar too small)" : "");
+  const barLine = (b) => `${b.side ? cap(lower(b.side)) : "No side"} · ${relX(b.relVol) ?? "volume n/a"}${howWords(b)} · ${b.qualifies ? "counts" : b.side ? "too light, doesn't count" : "doesn't count"}`;
+  const runOf = (sideName) => {                    // completed qualifying bars in a row for this side, newest back
+    let n = 0;
+    for (let i = recent.length - 1; i >= 0; i--) {
+      const b = recent.at(i), prev = recent.at(i + 1);
+      if (!(b.qualifies && b.side === sideName)) break;
+      if (prev && prev.startMs !== b.startMs + 300000) break;
+      n++;
+    }
+    return Math.min(n, 2);
+  };
+  const progress = `Buyers ${runOf("BUYERS")}/2 · Sellers ${runOf("SELLERS")}/2`;
+  // Engine 4's own GO only (volume, either side); Engine 3 stays in its own "vs Engine 3" row.
+  const goLine = `Engine 4 GO = 2 completed 5m bars in a row on one side, each at normal volume or more. Now: ${progress}.`;
   const facts = [
     { label: "Volume side", value: side ? `${cap(lower(side))} · confirmed` : devSide ? `${cap(lower(devSide))} · developing` : READ_WORDS(state) },
+    recent.length && { label: "Toward GO", value: progress },
+    ...recent.slice(-4).reverse().map((b) => ({ label: `${hhmmAz(b.startMs) ?? "?"} bar`, value: barLine(b) })),
     { label: "Read", value: readWord + (flags.length ? ` · ${flags.join(", ")}` : "") },
     b1 && { label: "Bar 1", value: b1 },
     b2 && { label: "Bar 2", value: b2 },
@@ -400,17 +419,17 @@ export function buildParticipationV8({ node, section, nowMs, legacy = null }) {
     key: "participation", sourceEngine: "Engine 4 v8", sourcePath: path, nowMs,
     status, state: v8.read ?? state, label, plainEnglish: plain,
     waitingFor: status === "READY" || side ? null
-      : state.endsWith("_DEVELOPING") ? `One more completed 5m bar on the ${lower(devSide)}' side at normal volume or more.`
-      : state === "TWO_SIDED" ? "Heavy bars on both sides in the last 3 bars — waiting for one side to drop out of that window."
       : state === "OFF" ? "Price to reach an Engine 26 zone."
-      : "Two completed 5m bars in a row on the same side (buyers or sellers), each at normal volume or more.",
+      : state.endsWith("_DEVELOPING") ? `One more completed 5m bar on the ${lower(devSide)}' side at normal volume or more. ${goLine}`
+      : state === "TWO_SIDED" ? `Sides are alternating bar by bar — the first side to win two bars in a row confirms. ${goLine}`
+      : goLine,
     facts,
     sourceTimestamp: v8.evaluatedAt ?? null,
     details: {
       engine4Source: "v8 (live)",
       reason: v8.reason ?? null,
       state: v8.state ?? null, read: v8.read ?? null, readSide: v8.readSide ?? null,
-      bar1: v8.bar1 ?? null, bar2: v8.bar2 ?? null,
+      bar1: v8.bar1 ?? null, bar2: v8.bar2 ?? null, recentBars: recent,
       namedReads: Object.fromEntries(Object.entries(named).filter(([, v]) => v).map(([k, v]) => [k, v.text ?? null])),
       early: v8.early ?? null,
       visitId: v8.visitId ?? null,
