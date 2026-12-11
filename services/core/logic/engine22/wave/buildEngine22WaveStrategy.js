@@ -2061,6 +2061,7 @@ export function buildEngine22WaveStrategy(input = {}) {
       alertsStatePath,
       nowMs:input?.nowMs ?? Date.now(),
       env:input?.env ?? process.env,
+      liveContract:contractGuard?.barContract ?? null, // archive seed only from the same contract (Sentinel #745)
     });
     {
       const cwForAlerts = currentWavelength, sdForAlerts = standDown;

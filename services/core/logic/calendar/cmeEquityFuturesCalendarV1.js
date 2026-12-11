@@ -3,12 +3,14 @@
 //   CLOSED      : no trading that CT calendar day, and no evening session the day before (Globex reopens 17:00 CT after it).
 //   EARLY_CLOSE : trading halts at `haltCt` that CT day and reopens 17:00 CT (or stays closed if the next day is CLOSED / a weekend).
 // Source: CME Group holiday calendar (cmegroup.com/tools-information/holiday-calendar), checked 2026-12-10. CME finalises hours
-// about two weeks before each holiday: entries marked verify:true must be re-checked against the CME notice. Add years here only.
+// about two weeks before each holiday: re-check each year's entries against the CME notice when it is published. Add years here only.
 export const CME_EQUITY_HOLIDAYS = Object.freeze({
   "2026-01-01": {type: "CLOSED", name: "New Year's Day"},
   "2026-01-19": {type: "EARLY_CLOSE", haltCt: "12:00", name: "Martin Luther King Jr. Day"},
   "2026-02-16": {type: "EARLY_CLOSE", haltCt: "12:00", name: "Presidents Day"},
-  "2026-04-03": {type: "CLOSED", name: "Good Friday", verify: true},
+  // Good Friday 2026 fell on the March jobs report: equity index futures had an abbreviated session, Globex closed 08:15 CT
+  // (CME 2026 Good Friday clearing advisory; no settlement, April 2 settlement used). Thursday evening opened as usual.
+  "2026-04-03": {type: "EARLY_CLOSE", haltCt: "08:15", name: "Good Friday (abbreviated equity session, NFP day)"},
   "2026-05-25": {type: "EARLY_CLOSE", haltCt: "12:00", name: "Memorial Day"},
   "2026-06-19": {type: "EARLY_CLOSE", haltCt: "12:00", name: "Juneteenth"},
   "2026-07-03": {type: "EARLY_CLOSE", haltCt: "12:00", name: "Independence Day (observed)"},
@@ -27,7 +29,9 @@ export const CME_EQUITY_HOLIDAYS = Object.freeze({
   "2027-09-06": {type: "EARLY_CLOSE", haltCt: "12:00", name: "Labor Day"},
   "2027-11-25": {type: "EARLY_CLOSE", haltCt: "12:00", name: "Thanksgiving"},
   "2027-11-26": {type: "EARLY_CLOSE", haltCt: "12:15", name: "Day after Thanksgiving"},
-  "2027-12-24": {type: "CLOSED", name: "Christmas (observed)", verify: true},
+  // Christmas 2027 is a Saturday: CME's 2027 calendar lists the Christmas schedule for 24-26 December and no trading for trade date
+  // 12/24/2027; New Year's Eve 2027 markets open (New Year's Day 2028 is a Saturday, no closure).
+  "2027-12-24": {type: "CLOSED", name: "Christmas (observed)"},
 });
 const hm = s => { const [h, m] = String(s).split(":").map(Number); return h * 60 + m; };
 const nextDay = ymd => { const d = new Date(`${ymd}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };

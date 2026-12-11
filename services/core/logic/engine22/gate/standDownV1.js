@@ -168,8 +168,17 @@ export function evaluateStandDownV1({countGate = null, cards = null, bars10m = [
     if (!Number.isFinite(now)) return {standDown: inactive(now, "NO_EVALUATION_TIME"), store: null};
     const dead = deadDegreesV1({countGate, cards});
     const gateDown = !countGate || countGate.status !== "OK";
-    if (!gateDown && !dead.length) return {standDown: inactive(now, "COUNT_GATE_OK"), store: null};
+    // Gate OK (owner recount): the stored episode is closed (written as ended), so a later failure run can never revive a replaced kill
+    // (Sentinel #747 blocker). Only an open KILLED episode is held read-only below.
+    if (!gateDown && !dead.length) return {standDown: inactive(now, "COUNT_GATE_OK"),
+      store: stored?.episode?.ended === true ? stored : {episode: {key: null, ended: true, endedAtUtc: iso(now), endedKey: stored?.episode?.key ?? null}}};
     const status = countGate?.status ?? "UNKNOWN";
+    // Sentinel #745 (1-2): an UNKNOWN run (Engine 22 build failure, gate error) while a KILLED episode is stored never overwrites it:
+    // the KILLED record (start, reason, high / low since, line states) is shown read-only, plus "engine data unavailable since <t>".
+    // After recovery the gate is KILLED again with the same start (stored kills), so the record continues exactly.
+    if (gateDown && status === "UNKNOWN" && stored?.episode?.ended !== true && /^KILLED:/.test(String(stored?.episode?.key ?? ""))
+      && Number.isFinite(Date.parse(stored?.episode?.sinceUtc ?? "")))
+      return {standDown: heldKilledV1({stored, countGate, currentPrice, now, alertState, env, session}), store: null};
     // Episode: the gate's own status + since (KILLED: earliest kill close, stable), else the first run that saw the card dead.
     const gateSince = Date.parse(countGate?.statusSinceUtc ?? "");
     const prevEp = isObj(stored?.episode) ? stored.episode : null;
@@ -275,10 +284,56 @@ export function evaluateStandDownV1({countGate = null, cards = null, bars10m = [
       stopsWhen: "the count gate returns to OK (owner recount for every dead degree)",
       publishedAtUtc: iso(now), removesPermissionOnly: true, noExecution: true, noPermissionCreated: true,
     };
-    return {standDown, store: {episode: {key, sinceUtc: iso(sinceMs)}, refPrice: ref, high, low, highLowFromUtc: iso(highLowFromMs), lines: nextLines}};
+    return {standDown, store: {episode: {key, sinceUtc: iso(sinceMs)}, refPrice: ref, high, low, highLowFromUtc: iso(highLowFromMs), lines: nextLines,
+      // The KILLED record kept for UNKNOWN runs (read-only there): what the reminders and the block show while data is unavailable.
+      ...(status === "KILLED" ? {killed: {reason, deadDegrees: dead, emergency: standDown.emergency, cards: lines, coverage}} : {})}};
   } catch (err) {
     return {standDown: {...inactive(now, `STAND_DOWN_ERROR: ${String(err?.message || err).slice(0, 120)}`)}, store: null};
   }
+}
+
+// The stored KILLED episode during an UNKNOWN run: read-only view (no bar updates, nothing written).
+function heldKilledV1({stored, countGate, currentPrice, now, alertState, env, session}) {
+  // A store written before this record existed (#744 / #745): start and high / low kept, reason generic, no map.
+  const k = isObj(stored.killed) ? stored.killed : {reason: "count gate KILLED"}, key = stored.episode.key, sinceMs = Date.parse(stored.episode.sinceUtc);
+  const cards = isObj(k.cards) ? k.cards : {};
+  const all = Object.values(cards).flat().filter(l => fin(l?.price) !== null);
+  const px = fin(currentPrice);
+  const nearest = side => {
+    if (px === null) return null;
+    const c = all.filter(l => (side === "above" ? l.price > px : l.price < px)).sort((a, b) => Math.abs(a.price - px) - Math.abs(b.price - px))[0];
+    return c ? {price: c.price, label: c.label} : null;
+  };
+  const settings = standDownSettingsV1(env);
+  const cad = reminderCadenceV1(now, settings, session);
+  const lastSent = Date.parse(isObj(alertState) && alertState.episodeKey === key ? alertState.lastReminderSentUtc ?? "" : "");
+  const paused = settings.pauseUntilMs !== null && now < settings.pauseUntilMs;
+  const unavailMs = Date.parse(countGate?.statusSinceUtc ?? "");
+  const fromMs = Date.parse(stored.highLowFromUtc ?? "");
+  return {
+    schema: STAND_DOWN_SCHEMA, principle: "P16", active: true, status: "KILLED", gateStatusNow: countGate?.status ?? "UNKNOWN", episodeKey: key,
+    sinceUtc: iso(sinceMs), sinceAz: azStamp(sinceMs), reason: k.reason ?? "", deadDegrees: Array.isArray(k.deadDegrees) ? k.deadDegrees : [],
+    dataUnavailable: true, heldKilledReadOnly: true,
+    dataUnavailableSinceUtc: Number.isFinite(unavailMs) ? iso(unavailMs) : null, dataUnavailableSinceAz: Number.isFinite(unavailMs) ? azStamp(unavailMs) : null,
+    dataUnavailableReasons: Array.isArray(countGate?.reasons) ? countGate.reasons : [],
+    emergency: {...(isObj(k.emergency) ? k.emergency : {}), gateStatusNow: countGate?.status ?? "UNKNOWN", gateReasonsNow: Array.isArray(countGate?.reasons) ? countGate.reasons : []},
+    recountCandidates: {status: "NOT_BUILT", label: "no valid alternate published", candidates: []},
+    price: px, priceSource: px !== null ? "ES_CURRENT_PRICE" : null,
+    refPrice: fin(stored.refPrice), highSince: isObj(stored.high) ? stored.high : null, lowSince: isObj(stored.low) ? stored.low : null, highLowSource: "ES_10M_COMPLETED_OHLC",
+    highLowCoverage: k.coverage ?? (Number.isFinite(fromMs) && fromMs <= sinceMs ? "FULL" : "PARTIAL_WINDOW"),
+    // No bars are read while data is unavailable: high / low are frozen at the last KILLED run (Sentinel #747).
+    highLowFrozen: true, highLowThroughUtc: Number.isFinite(unavailMs) ? iso(unavailMs) : null, highLowThroughAz: Number.isFinite(unavailMs) ? azStamp(unavailMs) : null,
+    highLowFromUtc: Number.isFinite(fromMs) ? iso(fromMs) : null, highLowFromAz: Number.isFinite(fromMs) ? azStamp(fromMs) : null,
+    nearestLines: {above: nearest("above"), below: nearest("below")}, cards,
+    reminder: {enabled: settings.enabled, ready: true, paused, pauseUntilUtc: settings.pauseUntilMs !== null ? iso(settings.pauseUntilMs) : null,
+      session: cad.open ? (cad.rth ? "RTH" : "ETH") : "CLOSED", intervalMin: cad.intervalMin, rthMin: settings.rthMin, ethMin: settings.ethMin,
+      lastSentUtc: Number.isFinite(lastSent) ? iso(lastSent) : null,
+      nextReminderUtc: !settings.enabled || !cad.open ? null : paused ? iso(settings.pauseUntilMs)
+        : Number.isFinite(lastSent) ? iso(Math.max(now, lastSent + cad.intervalMin * 60000 - REMINDER_TOLERANCE_MS)) : iso(now)},
+    extremeStep: settings.extremeStep,
+    stopsWhen: "the count gate returns to OK (owner recount for every dead degree)",
+    publishedAtUtc: iso(now), removesPermissionOnly: true, noExecution: true, noPermissionCreated: true,
+  };
 }
 
 // ---------- stores ----------
@@ -308,16 +363,20 @@ const isLive = (ev, now) => Number.isFinite(ev) && Number.isFinite(now) && Math.
 
 // Snapshot layer: reads the store, evaluates, writes it (live evaluations only; Replay never moves it). Never throws.
 // Archived closed 10m bars from the stand-down start (server disk only; licensed data never in the repo). [] when there is no archive.
-export function archiveSeedBarsV1({sinceMs, nowMs, env = process.env, readArchiveFn = readArchive} = {}) {
+// Only bars of the live bar contract (Sentinel #745: the ESZ6 -> ESH7 roll): unknown live contract, or any archived bar of another /
+// unknown contract in the window, = no seed (PARTIAL_WINDOW).
+const contractOf = c => { const m = /^M?ES([HMUZ])(\d{1,4})$/.exec(String(c ?? "").trim().toUpperCase().replace(/^\//, "").split(":")[0]); return m ? `ES${m[1]}${m[2].slice(-1)}` : null; };
+export function archiveSeedBarsV1({sinceMs, nowMs, env = process.env, readArchiveFn = readArchive, liveContract = null} = {}) {
   try {
-    const root = archiveRoot(env);
-    if (!root || !Number.isFinite(sinceMs) || !Number.isFinite(nowMs) || sinceMs > nowMs) return [];
+    const root = archiveRoot(env), live = contractOf(liveContract);
+    if (!root || !live || !Number.isFinite(sinceMs) || !Number.isFinite(nowMs) || sinceMs > nowMs) return [];
     const bars = readArchiveFn({root, tf: "10m", from: sessionDateAz(Math.floor((sinceMs - BAR) / 1000)), to: sessionDateAz(Math.floor(nowMs / 1000))});
-    return (Array.isArray(bars) ? bars : []).filter(b => Number(b?.time) * 1000 + BAR >= sinceMs);
+    const win = (Array.isArray(bars) ? bars : []).filter(b => Number(b?.time) * 1000 + BAR >= sinceMs);
+    return win.every(b => contractOf(b?.contract) === live) ? win : [];
   } catch { return []; }
 }
 export function applyStandDownV1({countGate = null, cards = null, bars10m = [], currentPrice = null, evaluationTimeMs = null, storePath = null,
-  alertsStatePath = null, nowMs = Date.now(), env = process.env, session = globexSessionV1, readArchiveFn = readArchive} = {}) {
+  alertsStatePath = null, nowMs = Date.now(), env = process.env, session = globexSessionV1, readArchiveFn = readArchive, liveContract = null} = {}) {
   try {
     const live = isLive(evaluationTimeMs, nowMs);
     const persist = typeof storePath === "string" && path.isAbsolute(storePath);
@@ -326,10 +385,10 @@ export function applyStandDownV1({countGate = null, cards = null, bars10m = [], 
     const alertState = evPath ? readJson(evPath, STAND_DOWN_EVENTS_SCHEMA) : memory.events;
     // First sight of a gate episode (no stored high / low for it): seed from the bar archive back to the stand-down start.
     const gateSince = Date.parse(countGate?.statusSinceUtc ?? "");
-    const firstSight = live && countGate && countGate.status !== "OK" && Number.isFinite(gateSince) && !(stored?.episode?.sinceUtc && Date.parse(stored.episode.sinceUtc) === gateSince && stored?.high);
-    const seedBars10m = firstSight ? archiveSeedBarsV1({sinceMs: gateSince, nowMs: evaluationTimeMs, env, readArchiveFn}) : null;
+    const firstSight = live && countGate && countGate.status !== "OK" && countGate.status !== "UNKNOWN" && Number.isFinite(gateSince) && !(stored?.episode?.sinceUtc && Date.parse(stored.episode.sinceUtc) === gateSince && stored?.high);
+    const seedBars10m = firstSight ? archiveSeedBarsV1({sinceMs: gateSince, nowMs: evaluationTimeMs, env, readArchiveFn, liveContract}) : null;
     const {standDown, store} = evaluateStandDownV1({countGate, cards, bars10m, seedBars10m, currentPrice, evaluationTimeMs, stored, alertState, env, session});
-    if (live) {
+    if (live && !standDown?.heldKilledReadOnly) { // the KILLED record is read-only during UNKNOWN runs
       if (persist) { if (store && JSON.stringify({...store, schema: STAND_DOWN_STORE_SCHEMA}) !== JSON.stringify(stored)) writeJson(storePath, STAND_DOWN_STORE_SCHEMA, store); }
       else memory.store = store ? {...store, schema: STAND_DOWN_STORE_SCHEMA} : null;
     }
@@ -340,11 +399,23 @@ export function applyStandDownV1({countGate = null, cards = null, bars10m = [], 
 }
 
 // ---------- phone events (reminders + new extremes) ----------
+// Unknown values are left out, never printed as "?" (Sentinel #745).
 export function standDownReminderText(sd) {
   const n = sd?.nearestLines ?? {};
-  const ln = x => (x ? `${p2(x.price)}` : "none");
-  return `ES Engine 22: STAND DOWN since ${sd?.sinceAz ?? "?"} (${sd?.reason || "count gate not OK"}) — price ${p2(sd?.price)} — ${sd?.highLowCoverage === "PARTIAL_WINDOW" ? `since ${sd.highLowFromAz}` : "since then"} high ${p2(sd?.highSince?.price)} / low ${p2(sd?.lowSince?.price)} — nearest lines: above ${ln(n.above)}, below ${ln(n.below)} — owner recount needed`
-    .replace(/\b(buy|sell)\b/gi, "-");
+  const parts = [`ES Engine 22: STAND DOWN since ${sd?.sinceAz ?? "unknown time"}${sd?.reason ? ` (${sd.reason})` : ""}`];
+  if (sd?.dataUnavailableSinceAz) parts.push(`engine data unavailable since ${sd.dataUnavailableSinceAz}`);
+  else if (sd?.dataUnavailable) parts.push("engine data unavailable");
+  if (fin(sd?.price) !== null) parts.push(`price ${p2(sd.price)}`);
+  const hi = fin(sd?.highSince?.price), lo = fin(sd?.lowSince?.price);
+  if (hi !== null || lo !== null) {
+    const since = sd?.highLowCoverage === "PARTIAL_WINDOW" && sd?.highLowFromAz ? `since ${sd.highLowFromAz}` : "since then";
+    const hl = [hi !== null ? `high ${p2(hi)}` : null, lo !== null ? `low ${p2(lo)}` : null].filter(Boolean).join(" / ");
+    parts.push(sd?.highLowFrozen ? `${since} ${hl} through ${sd.highLowThroughAz ?? "the last good data"} (frozen: data unavailable)` : `${since} ${hl}`);
+  }
+  const nl = [n.above ? `above ${p2(n.above.price)}` : null, n.below ? `below ${p2(n.below.price)}` : null].filter(Boolean);
+  if (nl.length) parts.push(`nearest lines: ${nl.join(", ")}`);
+  parts.push("owner recount needed");
+  return parts.join(" — ").replace(/\b(buy|sell)\b/gi, "-");
 }
 const extremeText = (sd, dir, x) => {
   const n = sd?.nearestLines ?? {};

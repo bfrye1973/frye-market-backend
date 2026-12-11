@@ -951,3 +951,9 @@ Newest at the bottom. One short entry per work session.
 - Tests: new `engine22StandDownFollowups20261210.test.js` (6); engine22 suite 933/933 (main 915/915, #744 927/927); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
 - Next: recountCandidates (report to the coordinator before starting). Waits on: review on the exact SHA, owner merge.
 
+## 2026-12-10 — Engine 22 Wave Reader: P16 follow-ups round 2 (Sentinel review of #745)
+- Branch `engine22-standdown-followups2-20261210` on #745's head (rebase onto main after #744 / #745 merge). #744 / #745 unchanged.
+- Build-failure UNKNOWN runs keep the stored KILLED episode read-only (reminder: kill start / reason + "engine data unavailable since <t>"; continues exactly after recovery); reminder text never prints "?"; Good Friday 2026 = 08:15 CT abbreviated equity session (verify flags resolved); archive seed only from the live contract.
+- Tests: new `engine22StandDownFollowups2_20261210.test.js` (4, incl. the flap scenario); engine22 suite 937/937 (main 915/915); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
+- recountCandidates still on hold for the owner's go.
+- Sentinel #747 changes: gate OK closes the stored episode (KILLED -> OK -> failure never revives the old kill); frozen high / low labelled during outages. engine22 938/938.
