@@ -34,8 +34,17 @@
 // transition lists are lower bounds with inexact times. Days with no data are
 // reported as MISSING / NO_DATA, never as "zero events".
 //
+// Session days vs source dates (F05): --from/--to are ES Globex SESSION days
+// (ET close dates). A session opens the previous evening (18:00 ET =
+// 22:00/23:00Z, 15:00/16:00 AZ), so the source folders/dates that must be read
+// are derived from the session calendar: UTC dates for receipt folders, AZ
+// dates for ES Replay. Observations are then kept only if their own session
+// day is inside the requested range. Source provenance is reported per source
+// date; coverage per session day.
+//
 // Usage (offline QA):
 //   node extractReplayCohorts.js --es-replay <apiBase> --from D [--to D] [--stride N] [--out file]
+// --from/--to are ES session days (ET close dates) in both modes.
 // Usage (production disk, one-time, owner-authorized only; see STEP0_BASELINE.md):
 //   node extractReplayCohorts.js --receipts /var/data/replay/engine29 --from D --to D [--detail]
 
@@ -113,6 +122,22 @@ function eachDay(fromDay, toDay) {
   return out;
 }
 
+const dateIn = (timeZone) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+const utcDate = dateIn("UTC");
+const azDate = dateIn("America/Phoenix");
+
+// Minimal source-date range (in `timeZone`) that holds every minute of the
+// requested session days. Weekend-only ranges fall back to the session dates.
+export function sourceDateRange(fromSession, toSession, timeZone = "UTC") {
+  const fmt = timeZone === "UTC" ? utcDate : timeZone === "America/Phoenix" ? azDate : dateIn(timeZone);
+  const cal = buildSessionCalendar(fromSession, toSession);
+  const sessions = [...cal.days.values()];
+  if (!sessions.length) return { from: fromSession, to: toSession, timeZone };
+  const openMs = Math.min(...sessions.map((s) => s.openMs));
+  const lastMinuteMs = Math.max(...sessions.map((s) => s.closeMs)) - MIN;
+  return { from: fmt.format(new Date(openMs)), to: fmt.format(new Date(lastMinuteMs)), timeZone };
+}
+
 // ---------- cohort extraction ----------
 
 function transitions(rows, pick) {
@@ -160,6 +185,16 @@ export function extractCohorts(contexts = [], {
   }
   rows.sort((a, b) => a.ms - b.ms);
 
+  // Keep only observations whose own session day is in the requested range (F05).
+  let outsideRequestedSessions = 0;
+  if (from || to) {
+    const lo = from || "0000-00-00";
+    const hi = to || from || "9999-99-99";
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      if (rows[i].sessionDay < lo || rows[i].sessionDay > hi) { rows.splice(i, 1); outsideRequestedSessions += 1; }
+    }
+  }
+
   // Duplicate timestamps (e.g. overlapping builds) are kept but counted.
   let duplicateTimestamps = 0;
   for (let i = 1; i < rows.length; i += 1) if (rows[i].ms === rows[i - 1].ms) duplicateTimestamps += 1;
@@ -206,7 +241,7 @@ export function extractCohorts(contexts = [], {
   }
 
   const dayList = fromDay ? eachDay(fromDay, toDay) : [];
-  for (const d of rowsByDay.keys()) if (!dayList.includes(d)) dayList.push(d); // observations outside range
+  for (const d of rowsByDay.keys()) if (!dayList.includes(d)) dayList.push(d);
   dayList.sort();
 
   const laneNames = ["parentMove", "oneHour", "thirtyMinute", "liveTenMinute", "squeeze", "liquidity", "trap", "engine25Participation", "ratesDuration"];
@@ -215,7 +250,6 @@ export function extractCohorts(contexts = [], {
   const days = dayList.map((day) => {
     const dayRows = rowsByDay.get(day) || [];
     const session = calendar?.days.get(day) || null;
-    const fileProvenance = provenance.perDay?.[day] || null;
 
     // ----- coverage -----
     let coverage;
@@ -261,7 +295,6 @@ export function extractCohorts(contexts = [], {
         gapsOverTolerance: sampled ? null : gaps,
       };
     }
-    if (fileProvenance) coverage.files = fileProvenance;
 
     const hasData = dayRows.length > 0;
     return {
@@ -297,8 +330,12 @@ export function extractCohorts(contexts = [], {
     transitionTimesExact: !sampled,
     contextsRead: contexts.length,
     contextsAccepted: rows.length,
+    outsideRequestedSessions,
     contextsRejectedByReason: rejectedByReason,
     duplicateTimestamps,
+    // Source provenance is per SOURCE date (UTC receipt folder / AZ replay date), never per session day.
+    sourceDates: provenance.sourceDates || null,
+    perSourceDate: provenance.perDay || null,
     readerRejections: provenance.rejections || null,
     http: provenance.http || null,
     truncated: provenance.truncated === true,
@@ -313,6 +350,8 @@ function below(child, root) {
 }
 
 // Safe, bounded, read-only receipt reader (F02). Never echoes rejected content.
+// `from` / `to` here are UTC receipt-FOLDER dates (use sourceDateRange to map
+// session days to folders); provenance is keyed by folder date.
 export function readReceiptDir(root, { from = null, to = null, maxFiles = DEFAULTS.maxFiles, maxBytes = DEFAULTS.maxReceiptBytes } = {}) {
   const out = [];
   const perDay = {};
@@ -371,7 +410,8 @@ export function readReceiptDir(root, { from = null, to = null, maxFiles = DEFAUL
   return { contexts: out, perDay, rejections, truncated };
 }
 
-async function readEsReplay(base, { from, to, stride = 10 }) {
+// `from` / `to` are ES Replay (Arizona) dates; use sourceDateRange(..., "America/Phoenix").
+export async function readEsReplay(base, { from, to, stride = 10, fetchImpl = fetch }) {
   const out = [];
   const http = { timesRequests: 0, snapshotRequests: 0, statusCounts: {}, noContext: 0, perDay: {} };
   const bump = (s) => { http.statusCounts[s] = (http.statusCounts[s] || 0) + 1; };
@@ -379,7 +419,7 @@ async function readEsReplay(base, { from, to, stride = 10 }) {
     http.timesRequests += 1;
     let times = [];
     try {
-      const r = await fetch(`${base}/replay/es/times?date=${date}`);
+      const r = await fetchImpl(`${base}/replay/es/times?date=${date}`);
       bump(r.status);
       times = r.ok ? ((await r.json())?.times || []) : [];
     } catch { bump("FETCH_ERROR"); }
@@ -388,7 +428,7 @@ async function readEsReplay(base, { from, to, stride = 10 }) {
       http.snapshotRequests += 1;
       http.perDay[date].requested += 1;
       try {
-        const r = await fetch(`${base}/replay/es/snapshot?date=${date}&time=${times[i]}`);
+        const r = await fetchImpl(`${base}/replay/es/snapshot?date=${date}&time=${times[i]}`);
         bump(r.status);
         const ctx = r.ok ? (await r.json())?.engine29DownstreamContext ?? null : null;
         if (!ctx) http.noContext += 1;
@@ -410,7 +450,6 @@ export function validateOutPath(out, { receiptsRoot = null } = {}) {
 export function summaryLine(d) {
   const c = d.coverage;
   return `${d.sessionDay} ${c.status} obs=${c.observations ?? 0}/${c.expectedObservations ?? "-"}` +
-    (c.files ? ` files=${c.files.filesSeen} accepted=${c.files.accepted} rejected=${JSON.stringify(c.files.rejectedByReason)}` : "") +
     (d.live ? ` parent=${d.parentTransitions.length} flips/h=${d.live.directionFlipsPerSessionHour} notMaterial=${d.live.notMaterialShare}` +
       ` squeeze=${d.squeezeTransitions.length} trap=${d.trapTransitions.length} globalDegraded=${d.health.globalDataDegradedShare}` : " NO_DATA");
 }
@@ -437,18 +476,23 @@ if (isDirectRun) {
 
   let report;
   if (receipts) {
-    const read = readReceiptDir(receipts, { from, to, maxFiles: Number(arg("--max-files") || DEFAULTS.maxFiles) });
+    const src = sourceDateRange(from, to, "UTC");
+    const read = readReceiptDir(receipts, { from: src.from, to: src.to, maxFiles: Number(arg("--max-files") || DEFAULTS.maxFiles) });
     report = extractCohorts(read.contexts, { from, to, provenance: {
       source: { type: "ENGINE29_RECEIPTS", root: receipts, readOnly: true, generatedAt: iso(Date.now()) },
-      perDay: read.perDay, rejections: read.rejections, truncated: read.truncated } });
+      sourceDates: src, perDay: read.perDay, rejections: read.rejections, truncated: read.truncated } });
   } else {
     const stride = Number(arg("--stride") || 10);
-    const read = await readEsReplay(esReplay, { from, to, stride });
+    const src = sourceDateRange(from, to, "America/Phoenix"); // ES Replay dates/times are Arizona
+    const read = await readEsReplay(esReplay, { from: src.from, to: src.to, stride });
     report = extractCohorts(read.contexts, { from, to, sampleStride: stride, provenance: {
-      source: { type: "ES_REPLAY_HTTP", base: esReplay, generatedAt: iso(Date.now()) }, http: read.http } });
+      source: { type: "ES_REPLAY_HTTP", base: esReplay, generatedAt: iso(Date.now()) },
+      sourceDates: src, perDay: read.http.perDay, http: read.http } });
   }
 
   for (const d of report.days) console.log(summaryLine(d));
+  console.log(`sessions=${from}..${to} sourceDates=${report.sourceDates?.from}..${report.sourceDates?.to} (${report.sourceDates?.timeZone}) ` +
+    `outsideRequestedSessions=${report.outsideRequestedSessions}`);
   console.log(`read=${report.contextsRead} accepted=${report.contextsAccepted} rejected=${JSON.stringify(report.contextsRejectedByReason)} ` +
     `readerRejections=${JSON.stringify(report.readerRejections)} truncated=${report.truncated} exactTimes=${report.transitionTimesExact}`);
   if (process.argv.includes("--detail")) console.log(JSON.stringify(report.days, null, 1));

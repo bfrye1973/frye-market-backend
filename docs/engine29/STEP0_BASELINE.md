@@ -58,6 +58,10 @@ Pinned to `main` @ `1fddfb2aca06177bb51af01e04470ae66cfc026e`. Synthetic fixture
   - days with no directory, duplicate timestamps, HTTP status counts
   - days without data report `null` / `NO_DATA`, never zero events
   - sampled transition lists are labelled lower bounds with inexact times
+- **Session days vs source dates (F05):** `--from` / `--to` are **session days** (ET close dates) in both modes. A session opens the previous evening (18:00 ET = 23:00Z in winter / 22:00Z in summer = 16:00 / 15:00 AZ), so the tool derives the source dates to read from the session calendar:
+  - UTC folder dates for receipts (e.g. session Dec 8 → folders Dec 7–8)
+  - Arizona dates for ES Replay
+  It then keeps only observations whose own session day is in range, and counts the rest as `outsideRequestedSessions`. Source provenance is reported per source date (`perSourceDate`), never attached to a session day.
 - **Content:** Parent transitions, 10m live state changes and direction flips per session hour, the "not material" share, Squeeze v2 transitions (with counter-to-Parent), liquidity / trap transitions with the zone id, global and per-lane health.
 
 **Two sources:**
@@ -109,7 +113,7 @@ The PR review and the Step 0 approval do **not** authorize running this on produ
 ```
 cd /opt/render/project/src && \
 node services/core/qa/engine29Step0/extractReplayCohorts.js \
-  --receipts /var/data/replay/engine29 --from <first day> --to <last day> --max-files 50000
+  --receipts /var/data/replay/engine29 --from <first session day> --to <last session day> --max-files 50000
 ```
 - **Read-only:** no `--out`, no file writes, no deploy, schedule, env var or code change.
 - **Output:** counts printed to the shell only. A summary goes to #792 (counts and labels; no prices, no raw rows, no secrets).

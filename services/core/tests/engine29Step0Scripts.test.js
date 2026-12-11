@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   extractCohorts, readReceiptDir, validateOutPath, sessionDayOf, buildSessionCalendar,
+  sourceDateRange, readEsReplay,
 } from "../qa/engine29Step0/extractReplayCohorts.js";
 import { classify, scanText } from "../qa/engine29Step0/inventoryDependencies.js";
 
@@ -216,6 +217,95 @@ test("F02/F03: reader writes nothing to the receipt root", () => {
   readReceiptDir(root, { from: "2026-12-08", to: "2026-12-08" });
   assert.deepEqual(snapshot(), before);
   assert.deepEqual(fs.readdirSync(root).sort(), ["2026-12-08"]);
+});
+
+// ---------- F05 session days vs source dates ----------
+
+function writeReceipts(root, contexts) {
+  for (const c of contexts) {
+    const ms = Date.parse(c.timestamp);
+    const folder = path.join(root, new Date(ms).toISOString().slice(0, 10)); // UTC folder, as production writes
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, receiptName(ms)), JSON.stringify(c));
+  }
+}
+
+function runReceipts(root, fromSession, toSession) {
+  const src = sourceDateRange(fromSession, toSession, "UTC");
+  const read = readReceiptDir(root, { from: src.from, to: src.to });
+  return { src, report: extractCohorts(read.contexts, { from: fromSession, to: toSession,
+    provenance: { sourceDates: src, perDay: read.perDay, rejections: read.rejections } }) };
+}
+
+test("F05 (EST): session 2026-12-08 reads the 2026-12-07 UTC folder; 23:03Z opening receipt is kept; out-of-session receipts excluded", () => {
+  const { root } = makeRoot();
+  const rows = [
+    ...fill(OPEN + 3 * MIN, CLOSE),                          // 23:03Z Dec 7 … 21:57Z Dec 8
+    ctx(Date.parse("2026-12-07T21:00:00Z")),                 // Dec 7 session (before the break)
+    ctx(Date.parse("2026-12-08T23:03:00Z")),                 // Dec 9 session (after the break)
+  ];
+  writeReceipts(root, rows);
+  const { src, report } = runReceipts(root, "2026-12-08", "2026-12-08");
+  assert.deepEqual([src.from, src.to], ["2026-12-07", "2026-12-08"]);
+  const d = day(report, "2026-12-08");
+  assert.equal(d.coverage.firstObservation, "2026-12-07T23:03:00.000Z");
+  assert.equal(d.coverage.lastObservation, "2026-12-08T21:57:00.000Z");
+  assert.equal(d.coverage.status, "VERIFIED_COMPLETE_AT_CADENCE");
+  assert.equal(report.outsideRequestedSessions, 2);
+  assert.deepEqual(report.days.map((x) => x.sessionDay), ["2026-12-08"]);
+  // Provenance stays per UTC source folder, not attached to the session day.
+  assert.ok(report.perSourceDate["2026-12-07"].accepted >= 19);
+  assert.ok(report.perSourceDate["2026-12-08"].accepted >= 440);
+  assert.equal(d.coverage.files, undefined);
+});
+
+test("F05 (EDT): summer session opens 22:00Z the previous UTC day and is fully read", () => {
+  const { root } = makeRoot();
+  const open = Date.parse("2026-07-13T22:00:00Z");   // Mon 18:00 EDT
+  const close = Date.parse("2026-07-14T21:00:00Z");  // Tue 17:00 EDT
+  const cal = buildSessionCalendar("2026-07-14", "2026-07-14").days.get("2026-07-14");
+  assert.equal(new Date(cal.openMs).toISOString(), "2026-07-13T22:00:00.000Z");
+  writeReceipts(root, fill(open + 3 * MIN, close));
+  const { src, report } = runReceipts(root, "2026-07-14", "2026-07-14");
+  assert.deepEqual([src.from, src.to], ["2026-07-13", "2026-07-14"]);
+  const d = day(report, "2026-07-14");
+  assert.equal(d.coverage.firstObservation, "2026-07-13T22:03:00.000Z");
+  assert.equal(d.coverage.status, "VERIFIED_COMPLETE_AT_CADENCE");
+});
+
+test("F05: without the expanded folder range the opening hour would be lost (guards the regression)", () => {
+  const { root } = makeRoot();
+  writeReceipts(root, fill(OPEN + 3 * MIN, CLOSE));
+  const naive = readReceiptDir(root, { from: "2026-12-08", to: "2026-12-08" });
+  const r = extractCohorts(naive.contexts, { from: "2026-12-08", to: "2026-12-08" });
+  const g = day(r, "2026-12-08").coverage;
+  assert.equal(g.status, "PARTIAL");
+  assert.equal(g.gapsOverTolerance[0].kind, "LEADING");
+});
+
+test("F05 (HTTP): ES Replay Arizona dates are mapped from the session; opening snapshot kept, prior session excluded", async () => {
+  const src = sourceDateRange("2026-12-08", "2026-12-08", "America/Phoenix");
+  assert.deepEqual([src.from, src.to], ["2026-12-07", "2026-12-08"]); // opens 16:00 AZ Dec 7
+  const az = { "2026-12-07": { "1000": "2026-12-07T17:00:00Z", "1603": "2026-12-07T23:03:00Z" },
+    "2026-12-08": { "0800": "2026-12-08T15:00:00Z", "1457": "2026-12-08T21:57:00Z" } };
+  const requested = [];
+  const fetchImpl = async (url) => {
+    requested.push(url);
+    const u = new URL(url);
+    const date = u.searchParams.get("date");
+    const time = u.searchParams.get("time");
+    const body = u.pathname.endsWith("/times")
+      ? { ok: true, times: Object.keys(az[date] || {}) }
+      : { engine29DownstreamContext: ctx(Date.parse(az[date][time])) };
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const read = await readEsReplay("http://x/api/v1", { from: src.from, to: src.to, stride: 1, fetchImpl });
+  assert.ok(requested.some((u) => u.includes("date=2026-12-07")));
+  const r = extractCohorts(read.contexts, { from: "2026-12-08", to: "2026-12-08", sampleStride: 1 });
+  const d = day(r, "2026-12-08");
+  assert.equal(d.coverage.firstObservation, "2026-12-07T23:03:00.000Z");
+  assert.equal(r.outsideRequestedSessions, 1);
+  assert.equal(read.http.statusCounts[200], 6);
 });
 
 // ---------- F03 output path ----------
