@@ -94,7 +94,8 @@ back does not count); price reaches the next zone; an opposite call; 60 min with
 
 **Kept as context / alerts (never start or block a GO):**
 - Engine 22: **alert only** when a Submicro fib level is very close to a midline ("watch this level"); closeness = the zone
-  buffer max(20% width, 2 pts) (owner 14:41: "i like this this alert will wake up your bot"). No grade bump, no Engine 22 kill. The Engine 22 Zone Learner tracks it.
+  buffer max(15% width, 2 pts) (owner 14:41;
+  15% per owner 17:31: "i like this this alert will wake up your bot"). No grade bump, no Engine 22 kill. The Engine 22 Zone Learner tracks it.
   When the alert fires (owner 14:42, "both"): the Chart Reader takes an extra read right away and the Engine 22 Zone Learner
   looks right away; Engine 3 puts that midline ON WATCH for the liquidity grab (rule 19), which still needs its four checks.
 - Engine 18 levels shown; defender must match. EMA10 travel kept (market direction, shown). Sirens: WATCH at 2 defended tests, SIREN at 3.
@@ -206,7 +207,7 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | `ENGINE3_CHART_READER_ENABLED` | §0b Chart Reader AI in SHADOW: reads the three pictures + facts at each 10m close (needs `ENGINE3_PICTURE_ENABLED` and the `ANTHROPIC_API_KEY` Render secret). Runaway caps only `ENGINE3_CHART_READER_MAX_PER_DAY` (300), `..._MAX_USD_PER_DAY` (50) — owner Dec 10: no limits while training; model `ENGINE3_CHART_READER_MODEL` (claude-sonnet-5-5), effort `ENGINE3_CHART_READER_EFFORT` (high). Changes nothing in trading | off (owner approved cost Dec 10; OK to switch) | engine3-chart-reader PR |
 | `ENGINE3_NEXT_ENABLED` | **New Engine 3 (§0c)** in SHADOW: runs every snapshot cycle after Engine 4 v8, publishes `engine3Next`, writes the day log (`/api/v1/engine3/next/day`), shows the "New Engine 3 (shadow)" line on the Trader View, and an Engine 22 alert wakes the Chart Reader + writes a wake for the Engine 22 Zone Learner. Nothing reads it for permission | off (owner OK to switch) | #757 |
 | `ENGINE3_NEXT_LIVE_ENABLED` | **New Engine 3 drives Engine 6**: the live gate, the GO limit and the Trader View read the new engine (v7 record shape, `engine3Source: "next"`); v7's record moves to `engine3V7Legacy`. Needs `ENGINE3_NEXT_ENABLED` and `ENGINE3_V7_LIVE_ENABLED`. Engine 6 still needs Engine 4 v8 to confirm (§7.6). Rollback = switch off | off (owner flips after the shadow session) | #757 |
-| (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 20% of zone width, min 2 pts (owner Dec 8) | **20%** (deployed Dec 8 10:16; was 15%) | #691 |
+| (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 15% of zone width, min 2 pts, approach side only (owner Dec 10 17:31: back to 15%; was 20% Dec 8 #691) | **15%** (merged Dec 10 ~18:00) | #762 |
 
 ## 7. Team and how Engine 3 learns
 | Bot | Job | Never |

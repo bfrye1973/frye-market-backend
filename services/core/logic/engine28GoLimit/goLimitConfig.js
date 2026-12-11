@@ -29,7 +29,7 @@ export function goLimitEnabled(env = process.env) {
 
 // Every value in one place. OWNER_LOCKED = the owner said it; PRE_REGISTERED = chosen before any replay, may be tuned.
 export const GO_LIMIT_CONFIG = Object.freeze({
-  bufferPctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH, // OWNER_LOCKED Dec 8 (§8, 20%), shared with Engine 3 / 26
+  bufferPctOfWidth: ZONE_BUFFER_PCT_OF_WIDTH, // OWNER_LOCKED §8 (15%, owner Dec 10; was 20% Dec 8), shared with Engine 3 / 26
   bufferMinPoints: ZONE_BUFFER_MIN_POINTS,    // OWNER_LOCKED Dec 2 (min 2 pts)
   pullbackFadeFrac: 0.7,       // Backtester #648 "70% lenient": FADING = pullback avg relVol <= 70% of the leg avg ...
   pullbackMinSessions: 3,      // ... and no pullback bar above the leg avg; fewer than 3 prior sessions = UNKNOWN

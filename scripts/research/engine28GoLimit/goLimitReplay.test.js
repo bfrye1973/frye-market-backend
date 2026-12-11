@@ -5,17 +5,17 @@ import { replayGoLimit, simulateTrade, approachSideAt, liveStop } from "./goLimi
 
 const T0 = Date.parse("2026-12-07T16:00:00Z");
 const MIN = 60000;
-const ZONE = { lo: 7186, hi: 7226 }; // band 8 -> entry area 7186..7234 (approach from above)
+const ZONE = { lo: 7186, hi: 7226 }; // band 6 (15%, owner Dec 10) -> entry area 7186..7232 (approach from above)
 const zones = [{ lo: 7186, hi: 7226, mid: 7206 }, { lo: 7280, hi: 7300, mid: 7290 }];
 
-// 1m path: above the area (approach), down into the zone, GO LONG at 10 min, run to 7250, pull back to 7234, run to P1.
+// 1m path: above the area (approach), down into the zone, GO LONG at 10 min, run to 7250, pull back to 7232, run to P1.
 function path1m() {
   const px = [];
   for (let i = 0; i < 5; i++) px.push(7245 - i * 3);        // 0-4: from above, down
   for (let i = 5; i < 12; i++) px.push(7222);               // 5-11: inside the zone
   for (let i = 12; i < 20; i++) px.push(7236 + (i - 12) * 2); // 12-19: run beyond the area
   for (let i = 20; i < 26; i++) px.push(7246 - (i - 20) * 2); // 20-25: pull back to 7236
-  px.push(7233);                                            // 26: trades through 7234
+  px.push(7231);                                            // 26: trades through 7232
   for (let i = 27; i < 60; i++) px.push(7240 + (i - 27) * 2); // run up to P1 7280
   return px.map((c, i) => ({ time: (T0 + i * MIN) / 1000, open: c, high: c + 0.5, low: c - 0.5, close: c, volume: 100 }));
 }
@@ -28,7 +28,7 @@ test("replay walk: GO inside -> beyond favourable -> WORKING limit -> fill at th
   assert.equal(res.gos, 1);
   assert.equal(res.limits.length, 1);
   const l = res.limits[0];
-  assert.deepEqual([l.side, l.limitPrice, l.status, l.stop], ["LONG", 7234, "FILLED", liveStop("LONG", { lo: 7186 })]);
+  assert.deepEqual([l.side, l.limitPrice, l.status, l.stop], ["LONG", 7232, "FILLED", liveStop("LONG", { lo: 7186 })]);
   assert.equal(l.fillMs, T0 + 27 * MIN, "fill time = close of the 1m bar that traded through");
   assert.equal(l.result.p1Reached, true);
   assert.equal(l.falseFill, false);

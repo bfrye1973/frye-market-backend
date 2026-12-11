@@ -23,7 +23,7 @@ import * as zoneLab from "../../../scripts/research/engine3ZoneLab/zoneLab.core.
 
 const M = 60000;
 const T0 = Date.parse("2026-11-02T15:00:00Z");
-const LO = 7000, HI = 7040, MID = 7020; // width 40 -> tolerance 8 (20%, owner Dec 8), midline band +-6
+const LO = 7000, HI = 7040, MID = 7020; // width 40 -> tolerance 6, midline band +-6
 const SID = "intraday_scalp@10m";
 
 const candidate = (over = {}) => ({
@@ -54,7 +54,7 @@ const mirror = (b) => ({ time: b.time, open: 2 * MID - b.open, high: 2 * MID - b
 
 // Scenario: history above the zone, dive into the zone to the midline, hold,
 // then grind up inside the zone (synthetic). The first touch (bar 95) is on a
-// 5m boundary, so no 5m bar straddles the visit start. diveStart=7062 moves
+// 5m boundary, so no 5m bar straddles the visit start. diveStart=7060 moves
 // the first touch to bar 96 (mid-5m) for the pre-visit evidence tests.
 function scenarioCloses(diveStart = 7059) {
   const p = [];
@@ -90,8 +90,8 @@ function deepFreeze(o) {
 
 // ---------------------------------------------------------------- config
 
-test("one config holds every shadow threshold; tolerance is the owner-locked 20% (Dec 8; was 15%)", () => {
-  assert.equal(ENGINE3_SHADOW_CONFIG.zone.approachTolerancePctOfWidth, 0.2);
+test("one config holds every shadow threshold; tolerance is the owner-locked 15%", () => {
+  assert.equal(ENGINE3_SHADOW_CONFIG.zone.approachTolerancePctOfWidth, 0.15);
   assert.equal(ENGINE3_SHADOW_CONFIG.zone.midlineBandPctOfWidth, 0.15);
   assert.ok(Object.isFrozen(ENGINE3_SHADOW_CONFIG) && Object.isFrozen(ENGINE3_SHADOW_CONFIG.zone));
   assert.equal(ENGINE3_SHADOW_CONFIG.paths.recognitionEnabled, false);
@@ -105,17 +105,17 @@ const ep = (prior, bars, evalMs, over = {}) => trackEngine3ZoneEpisode({
 });
 const bar = (k, o, h, l, c) => ({ time: (T0 + k * M) / 1000, open: o, high: h, low: l, close: c });
 
-test("approach-side tolerance: a touch within 20% of width above the top starts a visit", () => {
-  const bars = [bar(0, 7060, 7061, 7055, 7056), bar(1, 7056, 7057, 7047.5, 7048)]; // low 7.5 above top (< 8; 15% = 6 said no)
+test("approach-side tolerance: a touch within 15% of width above the top starts a visit", () => {
+  const bars = [bar(0, 7060, 7061, 7055, 7056), bar(1, 7056, 7057, 7045.5, 7046)]; // low 5.5 above top (< 6)
   const r = ep(null, bars, T0 + 2 * M);
   assert.equal(r.view.active, true);
   assert.equal(r.view.approachSide, "ABOVE");
-  assert.deepEqual(r.view.band, { low: LO, high: HI + 8, approachSide: "ABOVE" });
+  assert.deepEqual(r.view.band, { low: LO, high: HI + 6, approachSide: "ABOVE" });
   assert.equal(r.view.episodeId, `C1|Z1|${new Date(T0 + M).toISOString()}`);
 });
 
-test("approach-side tolerance: 9 pts above the top (beyond 20%) is not a touch", () => {
-  const bars = [bar(0, 7060, 7061, 7055, 7056), bar(1, 7056, 7057, 7049, 7050)];
+test("approach-side tolerance: 7 pts above the top (beyond 15%) is not a touch", () => {
+  const bars = [bar(0, 7060, 7061, 7055, 7056), bar(1, 7056, 7057, 7047, 7048)];
   assert.equal(ep(null, bars, T0 + 2 * M).view.active, false);
 });
 
@@ -140,13 +140,13 @@ test("mirror: approach from below gets the tolerance under the bottom", () => {
   const r = ep(null, bars, T0 + 2 * M);
   assert.equal(r.view.active, true);
   assert.equal(r.view.approachSide, "BELOW");
-  assert.deepEqual(r.view.band, { low: LO - 8, high: HI, approachSide: "BELOW" });
+  assert.deepEqual(r.view.band, { low: LO - 6, high: HI, approachSide: "BELOW" });
 });
 
 test("departure ends the visit; re-entry is a new visit with a new identity", () => {
   const bars = [
     bar(0, 7060, 7061, 7055, 7056), bar(1, 7056, 7057, 7030, 7031),
-    bar(2, 7031, 7050, 7030, 7049), // closes 9 above the top: beyond the 8-pt band
+    bar(2, 7031, 7050, 7030, 7049), // closes 9 above the top: beyond the 6-pt band
     bar(3, 7049, 7050, 7038, 7039), // back in
   ];
   const first = ep(null, bars.slice(0, 3), T0 + 3 * M);
@@ -227,7 +227,7 @@ test("entryEligible expires the moment price leaves the band; direction stays di
   const held = established.outs.at(-1);
   assert.equal(held.entryEligible, true);
   const dirHeld = held.directionView.direction;
-  // Same minute later, as-of price 10 pts above the top (beyond the 8-pt band), no new completed bar.
+  // Same minute later, as-of price 10 pts above the top (beyond the 6-pt band), no new completed bar.
   const r = buildEngine3Shadow({
     engine26LocationCandidate: candidate(), engine26ReactionHandoff: handoff(), bars1m: b1, bars5m: bars5mFrom(b1),
     evaluationTimeMs: held.now + 10000, priorState: established.state, currentPrice: HI + 10,
@@ -246,7 +246,7 @@ test("entryEligible expires the moment price leaves the band; direction stays di
 
 test("regression (Sentinel #1): SHORT -> brief move outside -> return is a NEW visit at NEUTRAL, never same-visit re-eligibility", () => {
   const b1 = bars1mFrom(scenarioCloses());
-  // As-of price: the forming bar's close, except one evaluation at 7060 (outside the 8-pt band).
+  // As-of price: the forming bar's close, except one evaluation at 7060 (outside the 6-pt band).
   const { outs } = walk({ b1, from: 88, to: 125, price: (k) => (k === 106 ? 7060 : null) });
   const at = (k) => outs.find((o) => o.k === k);
   assert.equal(at(105).entryEligible, true);
@@ -289,7 +289,7 @@ for (const mirrored of [false, true]) {
     const outs = sweepCase(mirrored);
     const at = (k) => outs.find((o) => o.k === k);
     const approach = mirrored ? "BELOW" : "ABOVE";
-    const band = mirrored ? { low: LO - 8, high: HI, approachSide: "BELOW" } : { low: LO, high: HI + 8, approachSide: "ABOVE" };
+    const band = mirrored ? { low: LO - 6, high: HI, approachSide: "BELOW" } : { low: LO, high: HI + 6, approachSide: "ABOVE" };
     assert.equal(at(107).entryEligible, true);
     assert.equal(at(107).zoneLab.e3, mirrored ? "LONG" : "SHORT");
     const id = at(107).episode.episodeId;
@@ -324,7 +324,7 @@ for (const mirrored of [false, true]) {
 
 test("N1 contrast: approach-side exit still ends the visit at once; a completed close beyond the far edge ends it", () => {
   const b1 = bars1mFrom(scenarioCloses());
-  const approachExit = walk({ b1, from: 88, to: 109, price: (k) => (k === 108 ? HI + 9 : null) }).outs;
+  const approachExit = walk({ b1, from: 88, to: 109, price: (k) => (k === 108 ? HI + 7 : null) }).outs;
   const x = approachExit.find((o) => o.k === 108);
   assert.equal(x.episode.active, false);
   assert.equal(x.episode.lastExit.exitReason, "PRICE_OUTSIDE_BAND_AS_OF");
@@ -367,7 +367,7 @@ test("direction resets to NEUTRAL on zone/candidate change or when there is no c
 });
 
 test("pre-visit evidence (Sentinel #4): a 5m bar that starts before the visit is excluded from in-visit evidence", () => {
-  const closes = scenarioCloses(7062); // first touch at bar 96 (8-pt band; was 7060 at 6 pts), inside the 16:35-16:40 5m bar
+  const closes = scenarioCloses(7060); // first touch at bar 96, inside the 16:35-16:40 5m bar
   const b1 = bars1mFrom(closes);
   const { outs } = walk({ b1, from: 88, to: 110 });
   const first = outs.find((o) => o.episode?.active);
@@ -386,7 +386,7 @@ test("pre-visit evidence (Sentinel #4): a 5m bar that starts before the visit is
 
 test("after a completed close outside the band: visit ends, held direction is diagnostic only, re-entry starts NEUTRAL", () => {
   const closes = scenarioCloses().slice(0, 112);
-  closes.push(7049, 7055, 7056, 7056); // leave above the band (close > 7048)
+  closes.push(7049, 7055, 7056, 7056); // leave above the band (close > 7046)
   closes.push(7044, 7038, 7036, 7035); // come back into the zone
   const b1 = bars1mFrom(closes);
   const { outs } = walk({ b1, from: 88, to: closes.length - 1 });
@@ -764,7 +764,7 @@ test("store: a failed write leaves no temp file behind", () => {
 
 test("cold start: the first visit also gets the approach-side tolerance (Sentinel #7)", () => {
   // 40 completed bars above the zone, then a touch 5 pts above the top
-  // (inside the 8-pt tolerance). Lookback is 30 bars, so the bar before
+  // (inside the 6-pt tolerance only). Lookback is 30 bars, so the bar before
   // the window seeds the approach side.
   const bars = [];
   for (let k = 0; k < 40; k++) bars.push(bar(k, 7060, 7061, 7055, 7056));
@@ -772,7 +772,7 @@ test("cold start: the first visit also gets the approach-side tolerance (Sentine
   const r = ep(null, bars, T0 + 41 * M);
   assert.equal(r.view.active, true);
   assert.equal(r.view.approachSide, "ABOVE");
-  assert.deepEqual(r.view.band, { low: LO, high: HI + 8, approachSide: "ABOVE" });
+  assert.deepEqual(r.view.band, { low: LO, high: HI + 6, approachSide: "ABOVE" });
   // First bar of the window itself touching: its open gives the side.
   const solo = ep(null, [bar(0, 7056, 7056, 7045, 7046)], T0 + M);
   assert.equal(solo.view.approachSide, "ABOVE");

@@ -1,0 +1,151 @@
+// Owner order ticket (owner decision Dec 10, 2026): the owner places his OWN Ironbeam orders
+// from the dashboard: contract, buy/sell, size, limit (or market), a stop (required) and an
+// optional target, sent as one bracket. He can then move the stop or cancel the orders.
+//
+// Engines never use this path. It acts only on an explicit request from the owner's dashboard,
+// authenticated with OWNER_ORDER_KEY (Render env), and only when OWNER_ORDER_TICKET_ENABLED=1.
+// LIVE also needs IRONBEAM_LIVE_CONFIRMED=YES. Refused while IRONBEAM_KILL_SWITCH=1.
+// MES only; size capped per account (LIVE 2, DEMO 3). Never throws.
+
+import crypto from "node:crypto";
+import { sendPushover } from "../../alerts/pushover.js";
+import { createIronbeamClient, mesExchSymFromContract, flattenOrders, ORDER_TYPE } from "./ironbeamOrderClient.js";
+
+const WORKING = /^(NEW|SUBMITTED|PENDING_NEW|QUEUED_NEW|PARTIALLY_FILLED|ACCEPTED_FOR_BIDDING|PENDING_REPLACE)$/;
+const isMes = (o) => /^XCME:MES\./.test(String(o?.exchSym || ""));
+const isWorking = (o) => WORKING.test(String(o?.status || "").toUpperCase());
+const isStop = (o) => String(o?.orderType) === ORDER_TYPE.STOP || String(o?.orderType).toUpperCase() === "STOP";
+
+function num(v) {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+// Constant-time key check. No key configured -> the ticket is closed.
+export function ownerKeyOk(provided, env = process.env) {
+  const want = String(env.OWNER_ORDER_KEY || "");
+  const got = String(provided || "");
+  if (want.length < 8 || got.length !== want.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
+}
+
+function account(a) {
+  const s = String(a || "").toUpperCase();
+  return s === "LIVE" ? "LIVE" : s === "DEMO" ? "DEMO" : null;
+}
+
+function precheck(env, acc) {
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  if (env.OWNER_ORDER_TICKET_ENABLED !== "1") return { ok: false, error: "OWNER_ORDER_TICKET_DISABLED" };
+  if (env.IRONBEAM_KILL_SWITCH === "1") return { ok: false, error: "KILL_SWITCH_ON" };
+  if (acc === "LIVE" && env.IRONBEAM_LIVE_CONFIRMED !== "YES") return { ok: false, error: "LIVE_NOT_CONFIRMED" };
+  return null;
+}
+
+async function notify(send, title, message) {
+  try { await Promise.resolve(send({ title, message, priority: 0 })).catch(() => null); } catch { /* observational */ }
+}
+
+const client = (env, acc, fetchImpl) =>
+  createIronbeamClient({ env, account: acc, purpose: "OWNER_TICKET", ...(fetchImpl ? { fetchImpl } : {}) });
+
+// What is open in the account right now (positions + working MES orders).
+export async function ownerStatus({ account: a, env = process.env, fetchImpl } = {}) {
+  try {
+    const acc = account(a);
+    if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+    const c = client(env, acc, fetchImpl);
+    const [p, o] = [await c.getPositions(), await c.getOrders("ANY")];
+    if (!p.ok || !o.ok) return { ok: false, error: p.error || o.error || "IRONBEAM_READ_FAILED" };
+    return {
+      ok: true,
+      account: acc,
+      ticketEnabled: env.OWNER_ORDER_TICKET_ENABLED === "1",
+      killSwitch: env.IRONBEAM_KILL_SWITCH === "1",
+      positions: p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0)
+        .map((x) => ({ symbol: x.exchSym, side: x.side ?? null, quantity: Math.abs(Number(x.quantity)), price: num(x.price) })),
+      workingOrders: flattenOrders(o.orders).filter((x) => x.orderId && isMes(x) && isWorking(x))
+        .map((x) => ({ orderId: x.orderId, type: x.orderType, side: x.side, quantity: num(x.quantity), stopPrice: num(x.stopPrice) || null, limitPrice: num(x.limitPrice) || null })),
+    };
+  } catch {
+    return { ok: false, error: "OWNER_STATUS_EXCEPTION" };
+  }
+}
+
+// Place: { account, contract ("MESH27"), side BUY|SELL, quantity, entryType LIMIT|MARKET,
+//          limitPrice, stopPrice, targetPrice? }
+export async function ownerPlaceOrder(req = {}, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+  try {
+    const acc = account(req.account);
+    const blocked = precheck(env, acc);
+    if (blocked) return blocked;
+    // Only micro contracts, typed as MES + month + year (e.g. MESH27); never the big ES.
+    const exchSym = /^MES[FGHJKMNQUVXZ]\d{1,2}$/.test(String(req.contract || "").trim().toUpperCase()) ? mesExchSymFromContract(req.contract) : null;
+    if (!exchSym) return { ok: false, error: "CONTRACT_NOT_MES" };
+    const side = String(req.side || "").toUpperCase();
+    if (side !== "BUY" && side !== "SELL") return { ok: false, error: "SIDE_MUST_BE_BUY_OR_SELL" };
+    const entryType = String(req.entryType || "LIMIT").toUpperCase();
+    // Prices exactly as the owner typed them; each must be on the 0.25 MES tick.
+    const onTick = (v) => v !== null && Math.abs(v * 4 - Math.round(v * 4)) < 1e-9;
+    const limitPrice = entryType === "LIMIT" ? num(req.limitPrice) : null;
+    const stop = num(req.stopPrice);
+    const target = num(req.targetPrice);
+    if (entryType === "LIMIT" && !onTick(limitPrice)) return { ok: false, error: "LIMIT_PRICE_MUST_BE_ON_0.25_TICK" };
+    if (!onTick(stop)) return { ok: false, error: "STOP_PRICE_MUST_BE_ON_0.25_TICK" };
+    if (target !== null && !onTick(target)) return { ok: false, error: "TARGET_PRICE_MUST_BE_ON_0.25_TICK" };
+    const c = client(env, acc, fetchImpl);
+    const r = await c.placeEntryWithStop({ exchSym, side, quantity: num(req.quantity) ?? 1, entryType, limitPrice, stopLoss: stop, takeProfit: target });
+    const summary = `${side} ${num(req.quantity) ?? 1} ${req.contract} ${entryType}${limitPrice !== null ? ` @ ${limitPrice}` : ""} | stop ${stop}${target !== null ? ` | target ${target}` : ""}`;
+    console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_PLACE", account: acc, ok: r.ok, error: r.error ?? null, summary }));
+    await notify(send, r.ok ? `Ironbeam ${acc}: your order sent` : `Ironbeam ${acc}: your order REFUSED`, r.ok ? summary : `${summary}\n${r.error}`);
+    return r.ok ? { ok: true, account: acc, orderId: r.orderId, summary } : { ok: false, error: r.error, detail: r.data ?? null, summary };
+  } catch {
+    return { ok: false, error: "OWNER_PLACE_EXCEPTION" };
+  }
+}
+
+// Move every working MES stop in the account to stopPrice (owner's choice: up or down).
+export async function ownerMoveStop(req = {}, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+  try {
+    const acc = account(req.account);
+    const blocked = precheck(env, acc);
+    if (blocked) return blocked;
+    const price = num(req.stopPrice);
+    if (price === null || Math.abs(price * 4 - Math.round(price * 4)) > 1e-9) return { ok: false, error: "STOP_PRICE_MUST_BE_ON_0.25_TICK" };
+    const c = client(env, acc, fetchImpl);
+    const o = await c.getOrders("ANY");
+    if (!o.ok) return { ok: false, error: o.error };
+    const stops = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x) && isWorking(x) && isStop(x));
+    if (stops.length === 0) return { ok: false, error: "NO_WORKING_STOP" };
+    const results = [];
+    for (const s of stops) {
+      const r = await c.moveStop({ orderId: s.orderId, quantity: Math.max(1, Math.abs(num(s.quantity) || 1)), stopPrice: price });
+      results.push({ orderId: s.orderId, from: num(s.stopPrice), ok: r.ok, error: r.error ?? null });
+    }
+    const allOk = results.every((x) => x.ok);
+    await notify(send, `Ironbeam ${acc}: stop ${allOk ? "moved" : "move FAILED"}`, `Stop -> ${price} (${results.filter((x) => x.ok).length}/${results.length})`);
+    return { ok: allOk, account: acc, stopPrice: price, results };
+  } catch {
+    return { ok: false, error: "OWNER_MOVE_STOP_EXCEPTION" };
+  }
+}
+
+// Cancel every working MES order in the account (does not close a filled position).
+export async function ownerCancelAll(req = {}, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+  try {
+    const acc = account(req.account);
+    if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+    if (env.OWNER_ORDER_TICKET_ENABLED !== "1") return { ok: false, error: "OWNER_ORDER_TICKET_DISABLED" };
+    const c = client(env, acc, fetchImpl);
+    const o = await c.getOrders("ANY");
+    if (!o.ok) return { ok: false, error: o.error };
+    const work = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x) && isWorking(x));
+    const results = [];
+    for (const w of work) results.push({ orderId: w.orderId, ok: (await c.cancelOrder(w.orderId)).ok });
+    await notify(send, `Ironbeam ${acc}: orders cancelled`, `${results.filter((x) => x.ok).length}/${results.length} cancelled`);
+    return { ok: results.every((x) => x.ok), account: acc, results };
+  } catch {
+    return { ok: false, error: "OWNER_CANCEL_EXCEPTION" };
+  }
+}

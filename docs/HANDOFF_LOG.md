@@ -932,6 +932,19 @@ Newest at the bottom. One short entry per work session.
 - Tests: new `engine22StandDownP16_20261210.test.js` (12); engine22 suite 927/927 (main 915/915); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
 - Not built (owner 11:16 AZ add-on): `recountCandidates` (ranked alternates with P1/P2/R5/P14 checks) — published as NOT_BUILT, never invented. Waits on: review on the exact SHA, owner merge.
 
+## 2026-12-10 — Engine 8 (Claude): owner order ticket (back end)
+- Owner (14:11 AZ): "build it now on my dashboard where I can place order and easily place stop loss." Claude may not place real-money orders itself; the owner's own system does, on his click.
+- Back end: `/api/trading/ironbeam/owner/{status,order,move-stop,cancel-all}`, header `X-Owner-Order-Key` = `OWNER_ORDER_KEY`; switch `OWNER_ORDER_TICKET_ENABLED=1` (LIVE + `IRONBEAM_LIVE_CONFIRMED=YES`); refused while kill switch on; MES only (typed MESxNN); LIVE max 2, DEMO 3; prices must be on the 0.25 tick, sent exactly as typed.
+- Next: dashboard screen (Frye-Dashboard repo), DEMO test (limit bracket with stop, stop-only bracket untested at Ironbeam), owner merge.
+- Note: `IRONBEAM_KILL_SWITCH=1` (set 11:47 Dec 10 for the hold) flattens MES in every credentialed account, including the owner's own trades.
+
+## 2026-12-10 — Engine 1 Learner (scheduled daily run)
+- Daily note in `docs/engine1/LEARNING_LOG.md`: CPI trend day down (7302 → 7044). Midline error avg 7.6 pts over 5 visits (running 10.5 over 17). 7268–7308 fought on its midline from above (+0.4); 7186–7226 held its upper half overnight again (+10.3, A1), fought below after CPI (−7.5); 7082–7130 broke (−5.5). Paper SHORT 7192 fought a zone that held (−$783.75 at the CPI spike); Dec 9 SHORT +$165 at T1.
+- No new auto lesson. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch, whether A1 should cover news sessions.
+
+## 2026-12-10 — Engine 26 Manager (Claude): midline ±30 on hold
+- Owner (17:20 AZ): keep the §8 buffer (15% width, 2-pt min, approach side). Do not use the ±30 reading area for now. `ENGINE26_MIDLINE_ZONES` is not set on frye-market-backend-1 (off). Engine 3's reader PR #677 (draft) should not go live with the switch until the owner says so.
+
 ## 2026-12-10 (afternoon) — Engine 3 Lead: new Engine 3 built and wired (PR #757, both switches OFF)
 - Owner talk-through 13:43–14:44 AZ → rulebook §0c (PR #756, merged): 5 GO signals, blocks 15/16/16b, GO end (2×5m past the midline / next zone / opposite call / 60 min no fill), decide at 5m closes, held break = 10m close + 5m hold, Engine 22 alert only (wakes Chart Reader + Zone Learner), stateless, full delete list.
 - PR #751 merged: Engine 22 Zone Learner (AI bot) + Engine 22 Zone Developer (AI developer), docs only.
