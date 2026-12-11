@@ -183,3 +183,15 @@ test("Sentinel #776-1: (B) touches never mark the c-up rows (no false TOUCHED / 
   assert.deepEqual(c.map(l => l.status), ["TOUCHED", "TOUCHED", "TAGGED", "WATCH", "WATCH", "WATCH"]);
   assert.ok(c.every(l => l.touchEvidence?.list !== "RED_B_RETRACE"));
 });
+
+test("owner 11:39 AZ: a closed 10m high at a c-up fib turns that row TOUCHED (green); not before the bar closes; readers unchanged", () => {
+  const bars = tape().map(x => (x.time * 1000 === SW + 20 * 60000 ? {...x, high: 7153} : x));
+  const before = cards(view(SW + 25 * 60000, bars)).submicro.levels.filter(l => String(l.key).startsWith("redAc."));
+  assert.deepEqual(before.map(l => l.status), ["TOUCHED", "TOUCHED", "TAGGED", "WATCH", "WATCH", "WATCH"]);
+  const v = view(SW + 30 * 60000, bars);
+  const c = cards(v).submicro.levels.filter(l => String(l.key).startsWith("redAc."));
+  assert.deepEqual(c.map(l => l.status), ["TOUCHED", "TOUCHED", "TOUCHED", "TOUCHED", "WATCH", "WATCH"]);
+  assert.equal(c[3].touchedAtUtc, new Date(SW + 30 * 60000).toISOString());
+  assert.equal(c[3].touchEvidence.list, "RED_A_C_UP");
+  assert.equal(rd(v, SW + 30 * 60000).expectedSide, "LONG");
+});

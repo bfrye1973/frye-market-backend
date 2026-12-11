@@ -995,7 +995,19 @@ function submicroRedBCommit({card,minute,disk,updates,bars10m,now}){
   if(!r)return null;
   updates[id]=r.store;
   const f=x=>Number(x).toFixed(2);
+  // Owner 12/11 11:39 AZ "price touched fib it turns green": c-up rows (redAc.*) turn TOUCHED on the first closed 10m bar
+  // (from the b bar close) whose high reached the row. Point in time: only bars closed by now. Display only (readers skip them).
+  const cUpFromMs=Date.parse(card.abc?.b?.barCloseUtc??"");
+  const cUpBars=Number.isFinite(cUpFromMs)?(Array.isArray(bars10m)?bars10m:[]).map(x=>{const raw=x?.time??x?.timestamp??x?.t;const p=typeof raw==="string"&&!/^\d+$/.test(raw)?Date.parse(raw):Number(raw);
+    const t=Number.isFinite(p)?(p<1e11?p*1000:p):NaN;return{t,h:finite(Number(x?.high??x?.h))};}).filter(x=>Number.isFinite(x.t)&&x.t>=cUpFromMs&&x.t+A15_BAR_MS<=now&&x.h!==null).sort((x,y)=>x.t-y.t):[];
   return()=>{
+    if(cUpBars.length)card.levels=card.levels.map(l=>{
+      if(!String(l?.key??"").startsWith("redAc."))return l;
+      const hit=cUpBars.find(x=>x.h>=l.price);if(!hit)return l;
+      const startUtc=new Date(hit.t).toISOString(),closeUtc=new Date(hit.t+A15_BAR_MS).toISOString();
+      return{...l,status:"TOUCHED",...(l.status==="TAGGED"?{tagged:true}:{}),touchedAt:closeUtc,touchedAtUtc:closeUtc,touchObservedAtUtc:closeUtc,touchBarStartUtc:startUtc,
+        touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchEvidence:{verified:true,evidenceClass:"C_UP_HIGH_CLOSED_10M",rule:"HIGH_AT_OR_ABOVE_LEVEL",list:"RED_A_C_UP",high:hit.h}};
+    });
     if(r.cLow){
       card.bLowSoFar={price:r.cLow.price,barStartUtc:r.cLow.barStartUtc,touchedAt:r.cLow.closeUtc,closeUtc:r.cLow.closeUtc,source:"ES_10M_COMPLETED_OHLC",steps:r.steps.length};
       card.waves=(card.waves??[]).map(w=>w?.wave==="B"?{...w,lowSoFar:r.cLow.price,lowSoFarAtUtc:r.cLow.closeUtc}:w);
