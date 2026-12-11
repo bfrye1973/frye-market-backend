@@ -1035,3 +1035,10 @@ Newest at the bottom. One short entry per work session.
 - Engine 3 reader: wave B DOWN corrective → expectedSide LONG at readerRatios 0.5 / 0.618 / 0.786 (7058.25 / 7042.25 / 7019.25); same side and design as main's P14 card.
 - Tests: new `engine22SubmicroRedAAbc20261211.test.js` (8). Engine 22 981/982 (only `engine22WaveReaderAI` fails, as on main). engine3*/4*/6*: 708 pass / 149 fail, same failing set as main (environment).
 - Waits on: Engine 3 Lead OK, Sentinel, owner merge; if deploy is after 18:30Z, move `effectiveFromUtc` to at/after deploy (one line).
+
+## 2026-12-11 ~13:00 AZ — Engine 8: owner ticket live price + safety fixes after a LIVE 3-lot short
+- Merged today: #781/#307 (live price of the ticket's contract), #769 (Ironbeam fill recorder).
+- What happened (LIVE, MESZ26): owner sent SELL 1 @7102, then "changed" it to 7099 by sending again (a second order), then a third. Ended SHORT 3 @7098.25 with a stop on 1. Cancel all removed every stop. Close Position cancelled, then failed (flatten capped at the 2-lot entry cap) → short 3 with NO stop. Fixed by Render-shell scripts: STOP BUY 3 @7105, then BUY 3 market → flat (~+4.75 pts).
+- Lessons: (1) a cap that only checks each order is not a cap; count position + waiting orders. (2) Never cancel a stop before knowing the close can go through. (3) Closing/protecting/moving a stop must never be limited by the entry size. (4) The kill switch had the same partial-close bug (closed min(qty, cap)).
+- Fix PRs: backend #785 (cancel one order, total cap, no order against an open position, Protect position, Close any size + pre-check, move stop any size, kill switch closes all), dashboard #309 (order rows + Cancel, duplicate tick-box, NO STOP warning + Protect, wrong-side block). Independent review running; waits on owner merge.
+- Still open: 3 PM break wipes Ironbeam order visibility (#731 docs unmerged); demo AUTH_FAILED; journal archive + Ironbeam→journal; paper auto entries on hold.
