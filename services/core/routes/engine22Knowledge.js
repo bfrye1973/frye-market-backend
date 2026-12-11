@@ -32,13 +32,17 @@ export function ownerKeyOk(header, key) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** Never throws (a bad disk must not crash the process that also runs Engine 8): unreadable dir = [], unreadable file = skipped. */
 export async function listImages(dir) {
-  if (!fs.existsSync(dir)) return [];
+  let names = [];
+  try { if (!fs.existsSync(dir)) return []; names = (await fsp.readdir(dir)).sort(); } catch { return []; }
   const out = [];
-  for (const name of (await fsp.readdir(dir)).sort()) {
+  for (const name of names) {
     if (!IMAGE_NAME_RE.test(name)) continue;
-    const st = await fsp.stat(path.join(dir, name));
-    out.push({ name, bytes: st.size, savedAt: st.mtime.toISOString(), url: `/api/v1/engine22/knowledge/images/${name}` });
+    try {
+      const st = await fsp.stat(path.join(dir, name));
+      out.push({ name, bytes: st.size, savedAt: st.mtime.toISOString(), url: `/api/v1/engine22/knowledge/images/${name}` });
+    } catch { /* skip */ }
   }
   return out;
 }
@@ -55,24 +59,31 @@ export function makeEngine22KnowledgeRouter({ env = process.env, docsDir } = {})
     const { name } = req.params;
     if (!IMAGE_NAME_RE.test(name)) return res.status(400).json({ ok: false, error: "BAD_NAME" });
     const f = path.join(dir(), name);
-    if (!fs.existsSync(f)) return res.status(404).json({ ok: false, error: "NOT_FOUND" });
+    let buf;
+    try { if (!fs.existsSync(f)) return res.status(404).json({ ok: false, error: "NOT_FOUND" }); buf = fs.readFileSync(f); }
+    catch { return res.status(500).json({ ok: false, error: "READ_FAILED" }); }
     res.type(TYPES[name.split(".").pop().toLowerCase()]);
-    return res.send(fs.readFileSync(f));
+    return res.send(buf);
   });
-  router.post("/engine22/knowledge/images/:name", express.raw({ type: () => true, limit: MAX_BYTES }), async (req, res) => {
+  // Key and name are checked BEFORE the body is read (Sentinel #773: no 10 MB buffering for callers without the key).
+  const gate = (req, res, next) => {
     if (!ownerKeyOk(req.get("x-owner-key"), env.ENGINE22_KNOWLEDGE_OWNER_KEY)) return res.status(401).json({ ok: false, error: "OWNER_KEY_REQUIRED" });
+    if (!IMAGE_NAME_RE.test(req.params.name)) return res.status(400).json({ ok: false, error: "BAD_NAME", rule: "YYYY-MM-DD_words.png|jpg|webp" });
+    return next();
+  };
+  const raw = express.raw({ type: () => true, limit: MAX_BYTES });
+  router.post("/engine22/knowledge/images/:name", gate, (req, res, next) => raw(req, res, (err) => (err ? res.status(err.status === 413 ? 413 : 400).json({ ok: false, error: err.status === 413 ? "TOO_LARGE" : "BAD_BODY" }) : next())), async (req, res) => {
     const { name } = req.params;
-    if (!IMAGE_NAME_RE.test(name)) return res.status(400).json({ ok: false, error: "BAD_NAME", rule: "YYYY-MM-DD_words.png|jpg|webp" });
     const kind = imageKind(req.body);
     const ext = name.split(".").pop().toLowerCase().replace("jpeg", "jpg");
     if (!kind || kind !== ext) return res.status(415).json({ ok: false, error: "NOT_A_MATCHING_IMAGE" });
-    await fsp.mkdir(dir(), { recursive: true });
-    const f = path.join(dir(), name);
+    // Every disk error is answered, never thrown (Sentinel #773: an async throw would kill the process that also runs Engine 8).
     try {
-      await fsp.writeFile(f, req.body, { flag: "wx" });
+      await fsp.mkdir(dir(), { recursive: true });
+      await fsp.writeFile(path.join(dir(), name), req.body, { flag: "wx" });
     } catch (e) {
       if (e?.code === "EEXIST") return res.status(409).json({ ok: false, error: "ALREADY_EXISTS" });
-      throw e;
+      return res.status(500).json({ ok: false, error: "SAVE_FAILED", code: String(e?.code || "UNKNOWN") });
     }
     return res.json({ ok: true, saved: { name, bytes: req.body.length, url: `/api/v1/engine22/knowledge/images/${name}` }, next: "add a row to docs/engine22/knowledge/IMAGES.md" });
   });

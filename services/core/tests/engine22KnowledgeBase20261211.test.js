@@ -90,3 +90,51 @@ test("upload route: key required, saves to disk, never overwrites, served back",
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("disk errors are answered, never thrown (Sentinel #773): images dir under a plain file", async () => {
+  const express = (await import("express")).default;
+  const base0 = fs.mkdtempSync(path.join(os.tmpdir(), "e22kb-bad-"));
+  const plain = path.join(base0, "file");
+  fs.writeFileSync(plain, "x");
+  const key = "s".repeat(40);
+  const app = express();
+  app.use("/api/v1", makeEngine22KnowledgeRouter({ env: { ENGINE22_KNOWLEDGE_IMAGES_DIR: path.join(plain, "images"), ENGINE22_KNOWLEDGE_OWNER_KEY: key } }));
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}/api/v1/engine22/knowledge`;
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.alloc(32)]);
+  try {
+    const r = await fetch(`${base}/images/2026-12-11_x.png`, { method: "POST", body: png, headers: { "content-type": "image/png", "x-owner-key": key } });
+    assert.equal(r.status, 500);
+    assert.equal((await r.json()).error, "SAVE_FAILED");
+    assert.deepEqual((await (await fetch(`${base}/images`)).json()).images, []);
+    assert.equal((await fetch(base)).status, 200);
+  } finally {
+    srv.close();
+    fs.rmSync(base0, { recursive: true, force: true });
+  }
+});
+
+test("no key = 401 before the body is read; too large = 413", async () => {
+  const express = (await import("express")).default;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e22kb-"));
+  const key = "s".repeat(40);
+  const app = express();
+  app.use("/api/v1", makeEngine22KnowledgeRouter({ env: { ENGINE22_KNOWLEDGE_IMAGES_DIR: dir, ENGINE22_KNOWLEDGE_OWNER_KEY: key } }));
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}/api/v1/engine22/knowledge`;
+  try {
+    const big = Buffer.alloc(11 * 1024 * 1024);
+    assert.equal((await fetch(`${base}/images/2026-12-11_big.png`, { method: "POST", body: big, headers: { "content-type": "image/png" } })).status, 401);
+    assert.equal((await fetch(`${base}/images/2026-12-11_big.png`, { method: "POST", body: big, headers: { "content-type": "image/png", "x-owner-key": key } })).status, 413);
+  } finally {
+    srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("every planned picture name in IMAGES.md passes the upload name rule", () => {
+  const p = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../docs/engine22/knowledge/IMAGES.md");
+  const names = [...fs.readFileSync(p, "utf8").matchAll(/^\| `([^`]+)`/gm)].map((m) => m[1]);
+  assert.ok(names.length >= 5);
+  for (const n of names) assert.ok(IMAGE_NAME_RE.test(n), n);
+});

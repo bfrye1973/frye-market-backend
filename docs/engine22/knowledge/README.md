@@ -11,9 +11,9 @@ the Wave Reader AI (`services/core/logic/engine22/waveReader/prompt.js`), the Wa
 | 2 | `HANDBOOK.md` | the Learner Handbook (moved from the project doc; the project doc is now a pointer) | manager |
 | 3 | `LESSONS.md` | every owner lesson, numbered, general for every degree | manager, same day as the ruling |
 | 4 | `EXAMPLES.md` | owner examples written out: date, degree, labels, prices, lesson, image file | manager, when Brian sends a chart |
-| 5 | `IMAGES.md` | index of owner chart pictures stored on the Render disk | manager |
+| 5 | `MEASURED_RATIOS.md` | measured ES wave ratios per degree | Learner |
 | 6 | `GRADED_CALLS.md` | the Learner's graded calls (rolling 7 days in full, older rolled into a summary) | Learner |
-| 7 | `MEASURED_RATIOS.md` | measured ES wave ratios per degree | Learner |
+| 7 | `IMAGES.md` | index of owner chart pictures stored on the Render disk | manager |
 
 **Images are never in git** (guardrail). They live on the Render disk at `/var/data/replay/engine22/knowledge/images/<file>`; `IMAGES.md` holds one entry per image.
 
