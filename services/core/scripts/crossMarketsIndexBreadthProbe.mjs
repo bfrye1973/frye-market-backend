@@ -6,6 +6,7 @@ const roots={
  ES:"/api/v1/futures/ohlc?symbol=ES&timeframe=1h&limit=120&debug=1",
  NDX:"/api/v1/ohlc?symbol=I%3ANDX&timeframe=1h&limit=120",
  QQQ:"/api/v1/ohlc?symbol=QQQ&timeframe=1h&limit=120",
+ NVDA:"/api/v1/ohlc?symbol=NVDA&timeframe=1h&limit=120",
  VIX:"/api/v1/ohlc?symbol=I%3AVIX&timeframe=1h&limit=120",
  DJI:"/api/v1/ohlc?symbol=I%3ADJI&timeframe=1h&limit=120",
  MDY:"/api/v1/ohlc?symbol=MDY&timeframe=1h&limit=120",
