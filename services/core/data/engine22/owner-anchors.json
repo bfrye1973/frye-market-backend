@@ -259,6 +259,17 @@
       ],
       "decision": "Owner 06:43 AZ: 'Yes1  6982.50 is correct' (answer to 'stop-trades line: 1. 6982.50 (Minute hard limit) or 2. 6990.50 (A)'). From 13:43Z minute.w2.stop.line = 6982.50 without 'owner to confirm'. A 10m close below A 6990.50 voids only the P14 A-B-C (Minute (ii) still running — watch for a new low; Minute (ii) end NOT_DONE; Engine 3/4 expectation cancelled; alert, no stand-down, gate stays OK). A 10m close below 6982.50 = COUNT DEAD on both cards, gate KILLED, P16 stand-down. Rule: WAVE_RULES P14(d) / P10.",
       "source": "Owner 2026-12-11 06:43 AZ ('Yes1  6982.50 is correct'; answer to 'stop-trades line: 1. 6982.50 (Minute hard limit) or 2. 6990.50 (A)') via Engine 22 Manager"
+    },
+    {
+      "id": "card-ladder-six-box-20261211",
+      "decisionDate": "2026-12-11",
+      "degrees": [
+        "minute",
+        "submicro"
+      ],
+      "effectiveFromUtc": "2026-12-11T16:30:00Z",
+      "decision": "Owner 07:08 AZ: 'tell your agents when updating cards to be consistent. why did he only leave 3 fib extensions. he needs to leave 6 fib extensions like the rest of them.' + 07:21 AZ: 'where are the minute 2 down new fibs too'. From effectiveFromUtc (set at/after deploy; earlier views unchanged, Replay = LIVE): every live retracement card shows six boxes from the shared ladder (0.236 / 0.382 / 0.5 / 0.618 / 0.786 / 1.000, the 1.000 capped at the hard limit when the hard limit is shallower, e.g. W4 = the W1 top; hard-limit row is display only). Submicro P14 C retest of A 6990.50 -> B 7083.25: 0.236 7061.25 / 0.382 7047.75 / 0.5 7037.00 / 0.618 7026.00 / 0.786 7010.25 / 1.000 6990.50 (hard limit / must hold A). Minute (ii) of (i) 6982.50 -> 7438.25: 0.236 7330.75 / 0.382 7264.25 / 0.5 7210.50 / 0.618 7156.50 / 0.786 7080.00 / 1.000 6982.50 (hard limit / stop line); (ii) end CANDIDATE 6990.50 (depth 0.98); NEXT: (iii) targets publish from C after the P14 confirm. Engine 3 / 4 readers keep their earlier level set (readerRatios). Research only.",
+      "source": "Owner 2026-12-11 07:08 AZ and 07:21 AZ via Engine 22 Manager; switch time per Sentinel #765 review (one switch at/after deploy)"
     }
   ],
   "anchors": [

@@ -198,6 +198,16 @@ export const TRIANGLE_1209_UTC = "2026-12-09T17:51:00Z";
 //   Minute (ii) C low 7209.50, owner line 7190.00 and the A-B-C-D-E points end.
 export const P14_1211_UTC = "2026-12-11T13:05:00Z";
 // - 12/11 13:43Z (owner 06:43 AZ "Yes1  6982.50 is correct"): stop line 6982.50 confirmed (no "owner to confirm").
+// Six-box card ladder (owner 12/11 07:08 / 07:21 AZ): ONE switch time, an owner decision in the anchors file (policyDecisions id
+// card-ladder-six-box-20261211, effectiveFromUtc), set at/after deploy (Sentinel #765: point in time). Fallback if the file is missing
+// or carries no valid time. Before it every card is what was published.
+export const CARD_LADDER_SIX_BOX_DECISION_ID = "card-ladder-six-box-20261211";
+export const CARD_LADDER_SIX_BOX_FALLBACK_UTC = "2026-12-11T16:30:00Z";
+export function cardLadderSixBoxFromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === CARD_LADDER_SIX_BOX_DECISION_ID) : null;
+  const v = typeof d?.effectiveFromUtc === "string" && Number.isFinite(Date.parse(d.effectiveFromUtc)) ? d.effectiveFromUtc : CARD_LADDER_SIX_BOX_FALLBACK_UTC;
+  return v;
+}
 export const STOP_LINE_1211_UTC = "2026-12-11T13:43:00Z";
 const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},

@@ -51,6 +51,8 @@ export const P14_1211_UTC = "2026-12-11T13:05:00Z";
 // Owner 06:43 AZ (13:43Z) confirmation of the stop line 6982.50 is stripped with it.
 export const STOP_LINE_1211_UTC = "2026-12-11T13:43:00Z";
 export const P14_1211_DECISION_IDS = ["submicro-p14-abc-after-minute-ii-low-20261211", "stop-line-parent-hard-limit-20261211"];
+// Six-box card ladder decision (owner 12/11 07:08 / 07:21 AZ, #765; effectiveFromUtc 16:30Z) is stripped with the P14 day too.
+export const LADDER6_1211_DECISION_IDS = ["card-ladder-six-box-20261211"];
 export function pre1305Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
   const day = [P14_1211_UTC, STOP_LINE_1211_UTC];
@@ -59,7 +61,7 @@ export function pre1305Doc(doc) {
     const {supersededFromUtc, supersededNote, ...rest} = a;
     return {...rest, status: "OWNER_APPROVED"};
   });
-  d.policyDecisions = d.policyDecisions.filter(p => !P14_1211_DECISION_IDS.includes(p.id));
+  d.policyDecisions = d.policyDecisions.filter(p => !P14_1211_DECISION_IDS.includes(p.id) && !LADDER6_1211_DECISION_IDS.includes(p.id));
   return d;
 }
 export function pre1751Doc(doc) {
