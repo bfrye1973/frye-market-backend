@@ -4,6 +4,7 @@ import {
   ENGINE3_V7_LIVE_CONFIG,
   evaluateEngine3V7LiveGate,
   applyEngine3V7LivePermission,
+  engine4ConfirmFromV8,
 } from "../logic/engine6/engine3V7LiveGate.js";
 
 const NOW=Date.parse("2026-12-10T23:00:00Z");
@@ -118,4 +119,41 @@ test("owner deleted 8-point market filter for NEXT only; legacy v7 stays unchang
     assert.equal(legacy.allowed,false,`legacy must retain old threshold: ${targetPoints}`);
     assert.ok(legacy.blockers.includes("PAPER_TARGET_PATH_MISSING_OR_TOO_SMALL"));
   }
+});
+
+test("NEXT requires real independent Engine4 completed-bar receipts; v7 unchanged", () => {
+  const visitStart=NOW-20*60000;
+  const bar1={startMs:NOW-10*60000,closeTimeMs:NOW-5*60000,side:"BUYERS"};
+  const bar2={startMs:NOW-5*60000,closeTimeMs:NOW,side:"BUYERS"};
+  const make=(overrides={})=>({
+    ok:true,health:{ok:true},evaluatedAt:at,state:"CONFIRMED",
+    side:"BUYERS",visitId:"E26V-test",visitStartedAt:new Date(visitStart).toISOString(),
+    bar1,bar2,confirmedAtBarCloseMs:NOW,...overrides,
+  });
+  const rec=e3({source:"next",visit:{visitId:"E26V-test"}});
+  const confirm=(packet,input=rec)=>engine4ConfirmFromV8({v8:packet,v7:input,evaluationTimeMs:NOW});
+  const good=confirm(make());
+  assert.equal(good.confirmed,true,JSON.stringify(good.blockers));
+  for(const packet of [
+    make({bar2:bar1}),
+    make({bar2:{...bar2,closeTimeMs:NOW+300000}}),
+    make({bar2:{...bar2,closeTimeMs:NOW-1000}}),
+    make({bar1:{...bar1,side:"SELLERS"}}),
+    make({bar1:{...bar1,closeTimeMs:visitStart}}),
+    make({bar2:{...bar2,startMs:bar1.startMs}}),
+    make({confirmedAtBarCloseMs:NOW-300000}),
+    make({bar1:null}),
+    make({visitStartedAt:new Date(NOW+60000).toISOString()}),
+    make({state:"DEVELOPING"}),
+  ]) {
+    const v=confirm(packet);
+    assert.equal(v.confirmed,false,JSON.stringify(packet));
+    assert.ok(v.blockers.includes("ENGINE4_V8_COMPLETED_BAR_EVIDENCE_INVALID"),JSON.stringify(v.blockers));
+  }
+  const mismatched=confirm(make({visitId:"6988|7034|2026-12-11T01:26:00.000Z"}));
+  assert.equal(mismatched.confirmed,false);
+  assert.ok(mismatched.blockers.includes("ENGINE4_V8_VISIT_NOT_V7_VISIT"));
+  // Legacy v7's unchanged adapter does not acquire a new receipt shape requirement.
+  const legacy=confirm(make({bar1:null}),e3({source:"v7",visit:{visitId:"E26V-test"}}));
+  assert.ok(!legacy.blockers.includes("ENGINE4_V8_COMPLETED_BAR_EVIDENCE_INVALID"));
 });
