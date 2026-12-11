@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { callClaude, costUsd } from "../../../routes/engine3ChartReader.js";
 import { renderPng } from "../../engine3/picture/renderPng.js";
+import { pictureDir } from "../../../routes/engine3Picture.js";
 import { aggregate, normalize1m } from "../../engine3/picture/candles.js";
 import { waveReaderSettings } from "./switches.js";
 import { buildWaveOverlayV1 } from "./buildWaveOverlayV1.js";
@@ -42,11 +43,48 @@ export function defaultReadDocs() {
   return { waveRules: rd("WAVE_RULES.md"), examples: rd("wavereader/EXAMPLES.md"), lessons: rd("wavereader/LESSONS.md") };
 }
 
-/** Price range shown on the pictures (for the invented-number check). Same method as the Chart Reader. */
-export function pictureRange(pics) {
-  let lo = Infinity, hi = -Infinity;
-  for (const v of Object.values(pics?.views || {})) for (const it of v.model?.items || []) if (it.t === "text" && /^\d{4}(\.\d+)?$/.test(String(it.s))) { lo = Math.min(lo, Number(it.s)); hi = Math.max(hi, Number(it.s)); }
-  return Number.isFinite(lo) ? { lo, hi } : { lo: null, hi: null };
+/**
+ * Prices actually drawn on the pictures (for the invented-number check, Sentinel #761): numbers inside LABELLED lines / levels
+ * (overlay, owner zones TOP / MID / BOTTOM, Engine 18, POC — every text item that is not a bare axis tick or the price tag) and
+ * the high / low extremes of each view's visible bars (from Engine 3's 1m bars when given).
+ */
+export function pictureNumbers(pics, bars1m = null) {
+  const out = [];
+  for (const v of Object.values(pics?.views || {})) {
+    for (const it of v.model?.items || []) {
+      if (it.t !== "text" || /^\d{4}(\.\d+)?$/.test(String(it.s).trim())) continue; // bare numbers = axis ticks / price tag
+      for (const m of String(it.s).replace(/,/g, "").matchAll(/\b(\d{4}(?:\.\d{1,2})?)\b/g)) out.push(Number(m[1]));
+    }
+    if (Array.isArray(bars1m) && Number.isFinite(v.fromMs)) {
+      let lo = Infinity, hi = -Infinity;
+      for (const b of normalize1m(bars1m)) if (b.startMs >= v.fromMs && b.startMs + 60000 <= Math.min(v.toMs, pics.asOfMs)) { lo = Math.min(lo, b.low); hi = Math.max(hi, b.high); }
+      if (Number.isFinite(lo)) out.push(lo, hi);
+    }
+  }
+  return [...new Set(out.filter((x) => Number.isFinite(x) && x >= 1000))];
+}
+
+/** The PNGs Engine 3's picture job already saved for this moment (same bytes as renderPng); rendered only when a file is missing. */
+export function picturePngs(m, env = process.env) {
+  const d = new Date(m.pics.asOfMs - 7 * 3600e3).toISOString();
+  const dir = path.join(pictureDir(env), d.slice(0, 10)), hhmm = d.slice(11, 16).replace(":", "");
+  let reused = 0;
+  const images = VIEWS.filter((v) => m.pics.views[v]).map((v) => {
+    const f = path.join(dir, `${hhmm}_${v}.png`);
+    try { if (fs.existsSync(f)) { reused += 1; return fs.readFileSync(f); } } catch {}
+    return renderPng(m.pics.views[v].model);
+  });
+  return { images, reused };
+}
+
+/** Reads and USD already spent this AZ day, from the day's JSONL (so the caps survive a restart). */
+export function spentToday(dir, nowMs) {
+  const f = path.join(dir, `${azDate(nowMs)}.jsonl`);
+  let reads = 0, usd = 0;
+  try {
+    for (const line of fs.readFileSync(f, "utf8").split("\n")) { if (!line.trim()) continue; try { const r = JSON.parse(line); reads += 1; usd += Number(r.usd) || 0; } catch {} }
+  } catch {}
+  return { reads, usd };
 }
 
 /**
@@ -84,45 +122,67 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
   const S = waveReaderSettings(env);
   const dir = waveReaderDir(env);
   const st = { enabled: S.enabled, keyPresent: S.keyPresent, model: S.model, effort: S.effort, day: null, readsToday: 0, usdToday: 0, reads: 0, rejected: 0,
-    errors: 0, skippedBudget: 0, skippedClosed: 0, skippedNoPicture: 0, lastError: null, lastMs: null, lastTriggers: null, events: 0 };
+    errors: 0, skippedBudget: 0, skippedClosed: 0, skippedNoPicture: 0, skippedSameBar: 0, lastError: null, lastMs: null, lastTriggers: null, events: 0 };
   let latest = null, running = false, pending = null, sig = null, timer = null;
+  // Caps survive restarts: rebuild today's reads / USD from the day's JSONL.
+  if (S.enabled) { const sp = spentToday(dir, now()); st.day = azDate(now()); st.readsToday = sp.reads; st.usdToday = sp.usd; }
+  // At most one read per trigger kind per 10m bar (Sentinel #761): flapping signatures cannot chain reads.
+  const firedBar = new Map();
   const docs = readDocs || defaultReadDocs;
 
   async function read(m, triggers) {
     if (!S.enabled || !S.keyPresent) return null;
     const t = now();
     if (!marketOpenV1(t, session)) { st.skippedClosed += 1; return null; }
+    const bar = Math.floor(t / BAR);
+    triggers = triggers.filter((k) => firedBar.get(k) !== bar);
+    if (!triggers.length) { st.skippedSameBar += 1; return null; }
     if (running) { pending = [...new Set([...(pending || []), ...triggers])]; return null; }
     if (!m?.pics?.views) { st.skippedNoPicture += 1; return null; }
     const day = azDate(t);
     if (st.day !== day) { st.day = day; st.readsToday = 0; st.usdToday = 0; }
     if (st.readsToday >= S.maxPerDay || st.usdToday >= S.maxUsdPerDay) { st.skippedBudget += 1; return null; }
     running = true;
+    for (const k of triggers) firedBar.set(k, bar);
     const started = Date.now();
     try {
       const inputs = await Promise.resolve().then(getInputs).catch(() => null);
       const overlay = m.waveOverlay ?? buildWaveOverlayV1(inputs);
       const { bars, source } = await factsBars({ inputs, nowMs: t, getEngine3Bars1m });
       const d = docs() || {};
-      const picture = { asOfMs: m.pics.asOfMs, price: m.pics.price, zone: m.zone ? { low: m.zone.low, high: m.zone.high, midline: m.zone.midline } : null, story: m.pics.context?.story ?? [] };
-      const text = buildFactsText({ inputs, overlay, triggers, picture, bars10m: bars, barsSource: source, examples: trimDoc(d.examples), lessons: trimDoc(d.lessons), nowMs: t });
-      const images = VIEWS.filter((v) => m.pics.views[v]).map((v) => renderPng(m.pics.views[v].model));
+      // Event / wake reads can use a picture older than the facts: more than one bar older = labelled, and the facts' price is used.
+      const factsMs = Number.isFinite(Date.parse(inputs?.asOf ?? "")) ? Math.min(t, Date.parse(inputs.asOf)) : t;
+      const picturesStale = factsMs - m.pics.asOfMs > BAR;
+      const factsPrice = fin(inputs?.currentPrice) ? inputs.currentPrice : null;
+      const picture = { asOfMs: m.pics.asOfMs, price: m.pics.price, stale: picturesStale, staleMin: Math.round((factsMs - m.pics.asOfMs) / 60000),
+        zone: m.zone ? { low: m.zone.low, high: m.zone.high, midline: m.zone.midline } : null, story: m.pics.context?.story ?? [] };
+      const factsArgs = { inputs, overlay, triggers, picture, bars10m: bars, barsSource: source, nowMs: t };
+      const text = buildFactsText({ ...factsArgs, examples: trimDoc(d.examples), lessons: trimDoc(d.lessons) });
+      // The invented-number check uses the facts WITHOUT the examples / lessons (their prices are history, not facts for this moment).
+      const validationFacts = buildFactsText(factsArgs);
+      const { images, reused } = picturePngs(m, env);
       const r = await callClaude({ apiKey: env.ANTHROPIC_API_KEY, model: S.model, system: buildSystemPrompt({ waveRules: d.waveRules }), images, text, fetchImpl, effort: S.effort, timeoutMs: S.timeoutMs });
       const usd = costUsd(S.model, r.usage);
       st.readsToday += 1; st.usdToday += usd; st.reads += 1; st.lastMs = Date.now() - started; st.lastError = null; st.lastTriggers = triggers;
-      const { lo, hi } = pictureRange(m.pics);
+      let bars1m = null;
+      if (getEngine3Bars1m) { try { bars1m = await getEngine3Bars1m(); } catch {} }
+      const drawn = pictureNumbers(m.pics, bars1m);
       const nextRows = Object.fromEntries(arr(overlay?.degrees).map((x) => [x.degree, arr(x.next?.levels).map((l) => l.price)]));
       const emergencyFacts = inputs?.standDown?.active === true || ["KILLED", "UNKNOWN"].includes(inputs?.countGate?.status);
       const check = !String(r.text || "").trim()
         ? { ok: false, status: "REJECTED", reasons: [r.stopReason === "max_tokens" ? "NO_ANSWER_RAN_OUT_OF_TOKENS" : "NO_ANSWER"], read: null, kinds: [], unsupportedNumbers: [], conflict: null }
-        : checkWaveRead(r.text, { factsText: text, lo, hi, nextRows, emergencyFacts });
+        : checkWaveRead(r.text, { factsText: validationFacts, pictureNumbers: drawn, nextRows, emergencyFacts });
       if (!check.ok) st.rejected += 1;
       const rec = {
         schema: WAVE_READ_RECORD_SCHEMA, version: WAVE_READER_VERSION, shadow: true, describesOnly: true, noEffectOnTrading: true, noExecution: true, noPermissionCreated: true,
-        id: `${new Date(t).toISOString()}`, asOfMs: t, asOf: new Date(t).toISOString(), triggers, picturesAt: new Date(m.pics.asOfMs).toISOString(), price: m.pics.price,
+        id: `${new Date(t).toISOString()}`, asOfMs: t, asOf: new Date(t).toISOString(), triggers, picturesAt: new Date(m.pics.asOfMs).toISOString(), picturesStale, picturePrice: m.pics.price, picturesReusedFromDisk: reused,
+        // The grader measures from this price: the facts' price when the pictures are stale, else the picture's.
+        price: picturesStale && factsPrice !== null ? factsPrice : m.pics.price, priceSource: picturesStale && factsPrice !== null ? "FACTS_ES_CURRENT_PRICE" : "PICTURE",
+        episode: inputs?.standDown?.active === true ? inputs.standDown.episodeKey ?? inputs.standDown.sinceUtc ?? null
+          : ["KILLED", "UNKNOWN"].includes(inputs?.countGate?.status) ? `${inputs.countGate.status}:${inputs.countGate.statusSinceUtc ?? "?"}` : null,
         model: r.model, usage: r.usage, usd: Math.round(usd * 10000) / 10000, barsSource: source, emergencyFacts,
         codeCount: codeCountLines(overlay),
-        codeWaveEnds: Object.fromEntries(arr(overlay?.degrees).filter((x) => fin(x.waveEnd?.price)).map((x) => [x.degree, { price: x.waveEnd.price, status: x.waveEnd.status, direction: x.direction ?? null }])),
+        codeWaveEnds: Object.fromEntries(arr(overlay?.degrees).filter((x) => fin(x.waveEnd?.price)).map((x) => [x.degree, { price: x.waveEnd.price, status: x.waveEnd.status, level: x.waveEnd.level ?? null, direction: x.direction ?? null }])),
         gate: inputs?.countGate?.status ?? "UNKNOWN",
         status: check.status, reasons: check.reasons, unsupportedNumbers: check.unsupportedNumbers, kinds: check.kinds, conflict: check.conflict,
         read: check.read, raw: check.ok ? undefined : String(r.text).slice(0, 4000),
@@ -171,5 +231,15 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
     onPicture, wake, poll, start, stop, dir,
     status: () => ({ ...st, maxPerDay: S.maxPerDay, maxUsdPerDay: S.maxUsdPerDay, usdToday: Math.round(st.usdToday * 100) / 100, running }),
     latest: () => latest, latestSummary: () => summarizeRead(latest),
+  };
+}
+
+/** Overlay provider for Engine 3's picture deps, with a short timeout: a slow snapshot read never delays the pictures (no overlay). */
+export function makeWaveOverlayProvider(getInputs, { timeoutMs = 5000 } = {}) {
+  return async () => {
+    let timer;
+    const late = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("WAVE_OVERLAY_TIMEOUT")), timeoutMs); timer.unref?.(); });
+    try { return buildWaveOverlayV1(await Promise.race([Promise.resolve().then(getInputs), late])); }
+    finally { clearTimeout(timer); }
   };
 }
