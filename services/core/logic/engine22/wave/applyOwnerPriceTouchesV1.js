@@ -885,7 +885,8 @@ function submicroP14Commit({card,minute,disk,updates,bars10m,now}){
   if(a===null||b===null||!Number.isFinite(bCloseMs)||stopLine===null||!Number.isFinite(stopFromMs))return null;
   const id=p14StoreIdV1({a,b,bCloseMs,stopLine,stopFromMs});
   const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
-  const r=evaluateP14AbcV1({a,b,bCloseMs,stopLine,stopFromMs,bars10m,now,stored:st});
+  const hl=finite(card.killRule?.stopLine?.structuralHardLimit);
+  const r=evaluateP14AbcV1({a,b,bCloseMs,stopLine,stopFromMs,hardLimit:hl,bars10m,now,stored:st});
   if(!r)return null;
   updates[id]=r.store;
   const f=x=>Number(x).toFixed(2);
@@ -909,18 +910,20 @@ function submicroP14Commit({card,minute,disk,updates,bars10m,now}){
         label:`Must hold A ${f(a)} breached by wick: 10m low ${f(r.aWick.price)} (bar closed ${r.aWick.closeUtc}), close held above`}];
     }
     if(r.aClose){
-      const x=r.aClose;
+      // A 10m close below A: the P14 A-B-C is void; Minute (ii) still running — watch for a new low (owner 12/11 06:43 AZ: not a stop when the
+      // stop line is the parent hard limit; the stop branch below handles a stop line at A). One bar = one phone message (#708).
+      const x=r.aClose,vt="Minute (ii) still running — watch for a new low";
       card.w1MustHold={...card.w1MustHold,status:"BROKEN",brokenAtUtc:x.closeUtc,brokenBar:{startUtc:x.barStartUtc,close:x.close}};
-      card.abc={...card.abc,status:"DEAD",patternDead:{atUtc:x.closeUtc,barStartUtc:x.barStartUtc,close:x.close,label:`P14 A-B-C dead: 10m close ${f(x.close)} below A ${f(a)} — Minute (ii) still running`}};
-      card.countVoid={reason:"P14_CLOSE_BELOW_A",since:x.closeUtc,cLowSoFar:finite(card.cLowSoFar?.price),label:`P14 A-B-C dead: 10m close ${f(x.close)} below A ${f(a)}; Minute (ii) still running (bear case), owner recounts`};
-      if(card.bearCase)card.bearCase={...card.bearCase,status:"IN_FORCE",inForceAtUtc:x.closeUtc};
-      card.status="PATTERN_DEAD_MINUTE_II_RUNNING";
-      card.headline=`SUBMICRO — P14 A-B-C DEAD (10m close ${f(x.close)} below A ${f(a)}): Minute (ii) still running — owner recounts`;
-      card.expectedNext={...card.expectedNext,active:false,after:"OWNER RECOUNTS",label:"None — P14 A-B-C dead (Minute (ii) still running)"};
+      card.abc={...card.abc,status:"VOID",patternDead:{atUtc:x.closeUtc,barStartUtc:x.barStartUtc,close:x.close,label:`P14 A-B-C void: 10m close ${f(x.close)} below A ${f(a)} — ${vt}`}};
+      card.countVoid={reason:"P14_CLOSE_BELOW_A",since:x.closeUtc,cLowSoFar:finite(card.cLowSoFar?.price),label:`P14 A-B-C void: 10m close ${f(x.close)} below A ${f(a)} — ${vt}`};
+      if(card.bearCase)card.bearCase={...card.bearCase,status:"IN_FORCE",inForceAtUtc:x.closeUtc,label:`Bear case in force: ${vt}`};
+      card.status="ABC_VOID_MINUTE_II_RUNNING";
+      card.headline=`SUBMICRO — P14 A-B-C VOID (10m close ${f(x.close)} below A ${f(a)}): ${vt}`;
+      card.expectedNext={...card.expectedNext,active:false,after:"NEW LOW",label:`None — A-B-C void; ${vt}`};
       card.voidedLevels=card.levels;card.levels=[];
-      card.levelsLabel=`NO LIVE C RETEST LEVELS (pattern dead; history in voidedLevels)`;
+      card.levelsLabel=`NO LIVE C RETEST LEVELS (A-B-C void; history in voidedLevels)`;
       if(minute&&minute.waveEnd)minute.waveEnd={...minute.waveEnd,status:"NOT_DONE",statusChangedAtUtc:x.closeUtc,
-        label:`(ii) end candidate ${f(a)} failed: 10m close ${f(x.close)} below A — Minute (ii) still running, owner recounts`};
+        label:`(ii) end candidate ${f(a)} not done: 10m close ${f(x.close)} below A — ${vt}`};
       if(minute&&minute.status==="CANDIDATE")minute.status="W2_STILL_RUNNING";
     }
     const k=r.stop;
@@ -934,6 +937,25 @@ function submicroP14Commit({card,minute,disk,updates,bars10m,now}){
       if(minute&&minute.mustHold){minute.mustHold={...minute.mustHold,status:"BROKEN",brokenAtUtc:k.close.closeUtc,brokenBar:{startUtc:k.close.barStartUtc,close:k.close.close}};minute.status=atA?"W2_STILL_RUNNING_STOP_LINE_BROKEN":"COUNT_DEAD";}
     }else if(k&&k.wick&&minute&&minute.mustHold){
       minute.mustHold={...minute.mustHold,status:"BREACHED_BY_WICK",wickBreach:{barStartUtc:k.wick.barStartUtc,closeUtc:k.wick.closeUtc,low:k.wick.low}};
+    }
+    // Sentinel #726: a 10m close below the Minute (ii) hard limit = COUNT DEAD on both cards (whatever the stop line is).
+    const h=r.hardClose;
+    if(h&&hl!==null){
+      const lbl=`10m close ${f(h.close)} below the Minute (ii) hard limit ${f(hl)}: count dead, owner recounts`;
+      card.status="KILLED_MINUTE_II_HARD_LIMIT";
+      card.headline=`SUBMICRO — COUNT DEAD: ${lbl}`;
+      card.countDead={reason:"MINUTE_II_HARD_LIMIT_CLOSE_BELOW",line:hl,closeUtc:h.closeUtc,barStartUtc:h.barStartUtc,close:h.close,label:lbl};
+      if(card.countVoid)card.countVoid={...card.countVoid,label:`COUNT DEAD — ${lbl}`};
+      if(card.bearCase)card.bearCase={...card.bearCase,status:"COUNT_DEAD",label:`Count dead (${lbl})`};
+      card.expectedNext={...card.expectedNext,active:false,after:"COUNT DEAD (owner recounts)",label:`None — ${lbl}`};
+      if(minute){
+        minute.status="COUNT_DEAD";
+        minute.headline=`MINUTE — KILLED_MINUTE_II_HARD_LIMIT: ${lbl}`;
+        if(minute.killRule)minute.killRule={...minute.killRule,firedAtUtc:h.closeUtc,firedBar:{startUtc:h.barStartUtc,close:h.close}};
+        if(minute.waveEnd)minute.waveEnd={...minute.waveEnd,status:"KILLED",statusChangedAtUtc:h.closeUtc,label:`(ii) count dead: ${lbl}`};
+        if(minute.mustHold&&minute.mustHold.status!=="BROKEN")minute.mustHold={...minute.mustHold,status:"BROKEN",brokenAtUtc:h.closeUtc,brokenBar:{startUtc:h.barStartUtc,close:h.close}};
+        minute.countDead=card.countDead;
+      }
     }
   };
 }

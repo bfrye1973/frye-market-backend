@@ -247,8 +247,18 @@
         "minute",
         "submicro"
       ],
-      "decision": "Owner 06:05 AZ: 'i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.' From 13:05Z (earlier views unchanged): SUBMICRO card = P14 A-B-C after the Minute (ii) low, CANDIDATE: A 6990.50 (12/11 01:20 AZ) = candidate Minute (ii) end; B 7083.25 (12/11 04:50 AZ, stopped at the 7082 zone bottom); C = retest in progress (higher low due), low so far from closed 10m bars since B. C retest levels (one list, retrace of A->B 92.75): 0.5 7037.00 (7036.875, 0.25 rounding) / 0.618 7026.00 / 0.786 7010.25; must hold = A 6990.50 (10m close below = pattern dead, Minute (ii) still running). P14 confirm: 5 waves up from C + a 10m close above B 7083.25, owner confirms; wave 1 starts at C, never at A. Bear case (P4): Minute (ii) still running (C extending); a 10m close above 7083.25 weakens it. MINUTE card: (ii) end CANDIDATE 6990.50 (P14 A), hard limit 6982.50 unchanged, (iii) not started until the P14 confirm. Stop-new-trades / kill line: 10m close below A 6990.50 (P14(d) must hold; P10 / P5.5), one anchor minute.w2.stop.line, owner to confirm (6990.50 vs 6982.50); the Minute (ii) hard limit 6982.50 stays the structural hard limit; the 7190.00 line is retired. The Minute (ii) C low 7209.50 and the Submicro A-B-C-D-E points end. Subminute stays (0).",
+      "decision": "Owner 06:05 AZ: 'i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.' From 13:05Z (earlier views unchanged): SUBMICRO card = P14 A-B-C after the Minute (ii) low, CANDIDATE: A 6990.50 (12/11 01:20 AZ) = candidate Minute (ii) end; B 7083.25 (12/11 04:50 AZ, stopped at the 7082 zone bottom); C = retest in progress (higher low due), low so far from closed 10m bars since B. C retest levels (one list, retrace of A->B 92.75): 0.5 7037.00 (7036.875, 0.25 rounding) / 0.618 7026.00 / 0.786 7010.25; must hold = A 6990.50 (10m close below = A-B-C void, Minute (ii) still running — watch for a new low; alert, no stand-down). P14 confirm: 5 waves up from C + a 10m close above B 7083.25, owner confirms; wave 1 starts at C, never at A. Bear case (P4): Minute (ii) still running (C extending); a 10m close above 7083.25 weakens it. MINUTE card: (ii) end CANDIDATE 6990.50 (P14 A), hard limit 6982.50 unchanged, (iii) not started until the P14 confirm. Stop-new-trades / kill line: 10m close below 6982.50 (Minute (ii) hard limit), one anchor minute.w2.stop.line, watched from the B bar close (owner to confirm 13:05Z-13:43Z; owner confirmed 06:43 AZ 'Yes1  6982.50 is correct'); the 7190.00 line is retired. The Minute (ii) C low 7209.50 and the Submicro A-B-C-D-E points end. Subminute stays (0).",
       "source": "Owner 2026-12-11 06:05 AZ ('i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.') via Engine 22 Manager; P14 A-B-C after the Minute (ii) low on the Submicro card (P15: degree as the owner named it)"
+    },
+    {
+      "id": "stop-line-parent-hard-limit-20261211",
+      "decisionDate": "2026-12-11",
+      "degrees": [
+        "minute",
+        "submicro"
+      ],
+      "decision": "Owner 06:43 AZ: 'Yes1  6982.50 is correct' (answer to 'stop-trades line: 1. 6982.50 (Minute hard limit) or 2. 6990.50 (A)'). From 13:43Z minute.w2.stop.line = 6982.50 without 'owner to confirm'. A 10m close below A 6990.50 voids only the P14 A-B-C (Minute (ii) still running — watch for a new low; Minute (ii) end NOT_DONE; Engine 3/4 expectation cancelled; alert, no stand-down, gate stays OK). A 10m close below 6982.50 = COUNT DEAD on both cards, gate KILLED, P16 stand-down. Rule: WAVE_RULES P14(d) / P10.",
+      "source": "Owner 2026-12-11 06:43 AZ ('Yes1  6982.50 is correct'; answer to 'stop-trades line: 1. 6982.50 (Minute hard limit) or 2. 6990.50 (A)') via Engine 22 Manager"
     }
   ],
   "anchors": [
@@ -2361,22 +2371,44 @@
       "sourceContract": "ESZ6",
       "source": "Owner 2026-12-11 06:05 AZ ('i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.') via Engine 22 Manager; P14 A-B-C after the Minute (ii) low on the Submicro card (P15: degree as the owner named it)",
       "decisionDate": "2026-12-11",
-      "status": "OWNER_APPROVED",
+      "status": "SUPERSEDED",
       "publishFromUtc": "2026-12-11T13:05:00Z",
-      "id": "minute-w2-stop-line-6990-50",
+      "id": "minute-w2-stop-line-6982-50-to-confirm",
       "degree": "minute",
-      "wave": "Stop-new-trades line (10m close below; = P14 A, the must hold)",
+      "wave": "Stop-new-trades line (10m close below; Minute (ii) hard limit) — owner to confirm",
       "cardRole": "minute.w2.stop.line",
-      "price": 6990.5,
+      "price": 6982.5,
       "dateAz": "2026-12-11",
       "timeAz": "06:05",
       "lineType": "INVALIDATION_10M_CLOSE_BELOW",
       "ownerToConfirm": true,
-      "ownerAlternatePrice": 6982.5,
+      "ownerAlternatePrice": 6990.5,
       "ownerQuote": "i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.",
       "ownerQuoteAz": "2026-12-11 06:05",
-      "sourceId": "OWNER_20261211_STOP_LINE_6990_50",
-      "note": "The one stop-new-trades / kill line from 13:05Z (replaces the retired 7190.00): 10m close below 6990.50 = the P14 A must hold (WAVE_RULES P14(d), P10 / P5.5; Sentinel #726). The Minute (ii) hard limit 6982.50 stays the structural hard limit (display + Minute kill). OWNER TO CONFIRM (6990.50 vs 6982.50): change this one price to switch."
+      "sourceId": "OWNER_20261211_STOP_LINE_6982_50_TO_CONFIRM",
+      "note": "The one stop-new-trades / kill line from 13:05Z (replaces the retired 7190.00): 10m close below 6982.50 = the Minute (ii) hard limit; owner to confirm (6982.50 vs 6990.50 = A). Watched from the B bar close (12/11 12:00Z).",
+      "supersededFromUtc": "2026-12-11T13:43:00Z",
+      "supersededNote": "Owner confirmed 6982.50 at 12/11 06:43 AZ ('Yes1  6982.50 is correct'): same line from 13:43Z without 'owner to confirm'."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-11 06:43 AZ ('Yes1  6982.50 is correct'; answer to 'stop-trades line: 1. 6982.50 (Minute hard limit) or 2. 6990.50 (A)') via Engine 22 Manager",
+      "decisionDate": "2026-12-11",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-11T13:43:00Z",
+      "id": "minute-w2-stop-line-6982-50",
+      "degree": "minute",
+      "wave": "Stop-new-trades line (10m close below; Minute (ii) hard limit, owner confirmed)",
+      "cardRole": "minute.w2.stop.line",
+      "price": 6982.5,
+      "dateAz": "2026-12-11",
+      "timeAz": "06:43",
+      "lineType": "INVALIDATION_10M_CLOSE_BELOW",
+      "ownerQuote": "Yes1  6982.50 is correct",
+      "ownerQuoteAz": "2026-12-11 06:43",
+      "sourceId": "OWNER_20261211_STOP_LINE_6982_50",
+      "note": "Owner confirmed: the one stop-new-trades / kill line is a 10m close below 6982.50 (the Minute (ii) hard limit), watched from the B bar close (12/11 12:00Z). A 10m close below A 6990.50 voids only the P14 A-B-C (Minute (ii) still running; alert, no stand-down)."
     }
   ],
   "supersededCounts": [

@@ -1,14 +1,15 @@
 // Engine 22: Submicro P14 A-B-C after the Minute (ii) low (owner 2026-12-11 06:05 AZ "i agree … have them put that in submicro strategy
 // card so system knows whats going on. once thats in ai bot can start doing its job"), from 13:05Z. A 6990.50 (= Minute (ii) end
 // CANDIDATE) / B 7083.25 / C retest in progress; C retest levels 0.5 / 0.618 / 0.786 of A -> B; must hold A; P14 confirm above B; bear case
-// (P4); one stop line = A: 10m close below 6990.50 stops new trades (P14(d), P10 / P5.5; Sentinel #726; owner to confirm vs 6982.50). The retired 7190 kill no longer applies: the count gate is OK again with a
+// (P4); one stop line 10m close below 6982.50 (Minute (ii) hard limit; owner 06:43 AZ "Yes1  6982.50 is correct"), watched from the B close.
+// A close below A voids only the A-B-C (Minute (ii) still running — watch for a new low; alert, gate OK); below 6982.50 = COUNT DEAD. The retired 7190 kill no longer applies: the count gate is OK again with a
 // live owner count and no kill fired. Earlier views unchanged. Synthetic bars only. Research only.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {loadOwnerAnchors, FALLBACK_CARD_ANCHORS, P14_1211_UTC} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {loadOwnerAnchors, FALLBACK_CARD_ANCHORS, P14_1211_UTC, STOP_LINE_1211_UTC} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
 import {buildOwnerNov29LowerDegreeResearchV1, SUBMICRO_P14_C_RETEST_STAGE, MINUTE_W2_END_P14_A_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
 import {applyOwnerTransitionsV1} from "../logic/engine22/transition/evaluateOwnerTransitionsV1.js";
@@ -60,12 +61,17 @@ test("owner anchors: P14 A / B and the one stop line in force only from 13:05Z w
   assert.deepEqual([LIVE.valid, LIVE.errors, PRE.valid, PRE.errors], [true, [], true, []]);
   const before = LIVE.cardAnchorsAt(PUB - 1), after = LIVE.cardAnchorsAt(PUB);
   for (const r of ["submicro.p14.a.low", "submicro.p14.b.high", "minute.w2.stop.line"]) { assert.equal(before[r], undefined, r); assert.deepEqual([after[r].ownerQuote, after[r].ownerQuoteAz], [Q, "2026-12-11 06:05"], r); }
+  // Owner 06:43 AZ confirms 6982.50: same price, no "owner to confirm" from 13:43Z.
+  assert.equal(STOP_LINE_1211_UTC, "2026-12-11T13:43:00Z");
+  const ok = LIVE.cardAnchorsAt(ms(STOP_LINE_1211_UTC))["minute.w2.stop.line"];
+  assert.deepEqual([ok.price, ok.ownerToConfirm, ok.ownerAlternatePrice, ok.ownerQuote, ok.ownerQuoteAz], [6982.5, undefined, undefined, "Yes1  6982.50 is correct", "2026-12-11 06:43"]);
   assert.deepEqual([after["submicro.p14.a.low"].price, after["submicro.p14.a.low"].dateAz, after["submicro.p14.a.low"].timeAz, after["submicro.p14.a.low"].waveEndStatus], [6990.5, "2026-12-11", "01:20", "CANDIDATE"]);
   assert.deepEqual([after["submicro.p14.b.high"].price, after["submicro.p14.b.high"].timeAz], [7083.25, "04:50"]);
   const sl = after["minute.w2.stop.line"];
-  assert.deepEqual([sl.price, sl.lineType, sl.ownerToConfirm, sl.ownerAlternatePrice], [6990.5, "INVALIDATION_10M_CLOSE_BELOW", true, 6982.5]);
+  assert.deepEqual([sl.price, sl.lineType, sl.ownerToConfirm, sl.ownerAlternatePrice], [6982.5, "INVALIDATION_10M_CLOSE_BELOW", true, 6990.5]);
   for (const r of ["minute.w2.c.low", "minute.w2.invalidation", "submicro.tri.a.low", "submicro.tri.e.low"]) { assert.ok(before[r], r); assert.equal(after[r], undefined, r); }
-  assert.equal(FALLBACK_CARD_ANCHORS["minute.w2.stop.line"].price, 6990.5);
+  assert.deepEqual([FALLBACK_CARD_ANCHORS["minute.w2.stop.line"].price, FALLBACK_CARD_ANCHORS["minute.w2.stop.line"].ownerToConfirm], [6982.5, undefined]);
+  assert.ok(docOf().policyDecisions.some(x => x.id === "stop-line-parent-hard-limit-20261211" && x.decision.includes("Yes1  6982.50 is correct")));
   assert.ok(docOf().policyDecisions.find(x => x.id === "submicro-p14-abc-after-minute-ii-low-20261211").decision.includes("0.5 7037.00"));
   assert.ok(docOf().policyDecisions.some(x => x.id === "submicro-p14-abc-after-minute-ii-low-20261211" && x.decision.includes(Q)));
   const d = docOf(); delete d.anchors.find(x => x.cardRole === "submicro.p14.b.high").ownerQuote;
@@ -91,15 +97,19 @@ test("from 13:05Z: Submicro card = P14 A-B-C, C retest levels of A -> B, must ho
   assert.deepEqual([s.abc.a.price, s.abc.a.timeAz, s.abc.b.price, s.abc.b.timeAz, s.abc.c.status, s.abc.status], [6990.5, "01:20", 7083.25, "04:50", "IN_PROGRESS", "CANDIDATE"]);
   // One list: retrace of A -> B (92.75). 0.5 = 7036.875 -> 7037.00 by the established 0.25 rounding of the Fib engine.
   assert.deepEqual(s.levels.map(l => [l.ratio, l.price, l.status]), [[0.5, 7037, "WATCH"], [0.618, 7026, "WATCH"], [0.786, 7010.25, "WATCH"]]);
-  assert.deepEqual([s.abLeg.length, s.hardLimit.price, s.w1MustHold.price, s.w1MustHold.stopsNewTrades], [92.75, 6990.5, 6990.5, true]);
-  assert.match(s.w1MustHold.label, /10m close below = pattern dead, Minute \(ii\) still running/);
+  assert.deepEqual([s.abLeg.length, s.hardLimit.price, s.w1MustHold.price, s.w1MustHold.stopsNewTrades], [92.75, 6990.5, 6990.5, false]);
+  assert.match(s.w1MustHold.label, /10m close below = A-B-C void, Minute \(ii\) still running — watch for a new low/);
   assert.deepEqual([s.abc.confirm.price, s.abc.confirm.type, s.abc.confirm.status, s.abc.confirm.ownerConfirms], [7083.25, "FIVE_WAVES_UP_AND_CLOSE_ABOVE", "NOT_YET", true]);
   assert.match(s.abc.confirm.label, /Wave 1 starts at C, never at A/);
   assert.deepEqual([s.bearCase.principle, s.bearCase.status, s.bearCase.weakensOn.price], ["P4", "ACTIVE", 7083.25]);
   assert.equal(s.bearCase.label, "Bear case: Minute (ii) still running (C extending); a 10m close above B 7083.25 weakens it");
   assert.deepEqual([s.killRule.price, s.killRule.type, s.killRule.timeframe, s.killRule.armedFromUtc, s.killRule.ownerToConfirm, s.killRule.status, s.killRule.stopLine.structuralHardLimit],
-    [6990.5, "CLOSE_BELOW", "10m", P14_1211_UTC, true, "OWNER_TO_CONFIRM", 6982.5]);
-  assert.equal(s.killRule.label, "STOP-NEW-TRADES LINE: 10m close below 6990.50 (A, the must hold) — owner to confirm (6990.50 vs 6982.50) = pattern dead — Minute (ii) still running: no new trades until the owner recounts");
+    [6982.5, "CLOSE_BELOW", "10m", "2026-12-11T12:00:00Z", true, "OWNER_TO_CONFIRM", 6982.5]); // watched from the B bar close (Sentinel #726)
+  assert.equal(s.killRule.label, "STOP-NEW-TRADES LINE: 10m close below 6982.50 (Minute (ii) hard limit) — owner to confirm (6982.50 vs 6990.50) = Minute (ii) hard limit broken: COUNT DEAD, owner recounts");
+  // From 13:43Z (owner 06:43 AZ): confirmed, same line.
+  const c = cards(view(ms(STOP_LINE_1211_UTC), tape())).submicro;
+  assert.deepEqual([c.killRule.price, c.killRule.ownerToConfirm, c.killRule.status, c.killRule.armedFromUtc], [6982.5, false, "OWNER_GIVEN", "2026-12-11T12:00:00Z"]);
+  assert.equal(c.killRule.label, "STOP-NEW-TRADES LINE: 10m close below 6982.50 (Minute (ii) hard limit) (owner 12/11 06:43 AZ) = Minute (ii) hard limit broken: COUNT DEAD, owner recounts");
   assert.deepEqual([s.expectedNext.wave, s.expectedNext.direction, s.next.levels], ["W1", "UP", []]);
   assert.ok(!/A-B-C-D-E|waiting on direction|7190/i.test(JSON.stringify({h: s.headline, l: s.levelsLabel, k: s.killRule.label}))); // stale content gone
   assert.equal(s.triangle, undefined);
@@ -112,7 +122,7 @@ test("from 13:05Z: Minute card = (ii) end CANDIDATE 6990.50 (P14 A), hard limit 
   assert.equal(m.headline, "MINUTE (ii) END CANDIDATE 6990.50 (P14 A) — (iii) NOT STARTED UNTIL THE P14 CONFIRM");
   assert.deepEqual([m.activeWave, m.status, m.waveEnd.status, m.waveEnd.price, m.waveEnd.publishedAtUtc, m.hardLimit.price, m.killRule.price], ["W2", "CANDIDATE", "CANDIDATE", 6990.5, P14_1211_UTC, 6982.5, 6982.5]);
   assert.deepEqual(m.waves.slice(2).map(w => [w.mark, w.to?.price ?? null, w.status]), [["(ii)", 6990.5, "END_CANDIDATE"], ["(iii)", null, "NOT_STARTED"]]);
-  assert.deepEqual([m.mustHold.price, m.mustHold.stopsNewTrades, m.mustHold.ownerToConfirm, m.mustHold.armedFromUtc], [6990.5, true, true, P14_1211_UTC]);
+  assert.deepEqual([m.mustHold.price, m.mustHold.stopsNewTrades, m.mustHold.ownerToConfirm, m.mustHold.armedFromUtc], [6982.5, true, true, "2026-12-11T12:00:00Z"]);
   assert.deepEqual([m.confirmRule.price, m.next.status, m.next.levels], [7083.25, "W3_NOT_STARTED", []]);
   assert.ok(m.levels.every(l => l.status === "TOUCHED" && l.touchEvidenceType === "OWNER_P14_A_LOW"));
   assert.equal(m.w2CLowSoFar, undefined);
@@ -133,27 +143,56 @@ test("C retest: running low from closed 10m bars since B touches the levels at t
   assert.deepEqual([later.cLowSoFar.price, later.levels[1].status], [7024, "TOUCHED"]);
 });
 
-test("must hold A = stop line: wick = flag only (gate OK); 10m close 6988 below A = gate KILLED, P16 stand-down, Engine 3 LONG cancelled", () => {
+test("close 6988 below A (owner 06:43 AZ choice): A-B-C void, Minute (ii) still running — watch for a new low; one alert; gate OK, no stand-down; Engine 3 cancelled", () => {
   const wb = tape({"2026-12-11T14:00:00Z": [6988, 6995]}), wt = ms("2026-12-11T14:10:00Z");
-  const wv = view(wt, wb), w = cards(wv).submicro;
+  const w = cards(view(wt, wb)).submicro;
   assert.deepEqual([w.w1MustHold.status, w.w1MustHold.wickBreach.low, w.status], ["BREACHED_BY_WICK", 6988, "C_RETEST_IN_PROGRESS"]);
-  assert.equal(gate(wv, wb, wt + 120000).status, "OK"); // a wick never stops trading
-  const cb = tape({"2026-12-11T14:00:00Z": [6986, 6988]}), ct = ms("2026-12-11T14:10:00Z"), t2 = ct + 120000;
-  const v = view(t2, cb), s = cards(v).submicro;
-  assert.deepEqual([s.w1MustHold.status, s.w1MustHold.brokenAtUtc, s.abc.status, s.countVoid.reason, s.levels, s.bearCase.status, s.killRule.firedAtUtc, s.status],
-    ["BROKEN", "2026-12-11T14:10:00Z", "DEAD", "P14_CLOSE_BELOW_A", [], "IN_FORCE", "2026-12-11T14:10:00Z", "KILLED_STOP_LINE_PATTERN_DEAD"]);
-  assert.match(s.headline, /^STOP LINE 6990\.50 BROKEN \(10m close 6988\.00\) — pattern dead — Minute \(ii\) still running/);
-  assert.deepEqual([cards(v).minute.waveEnd.status, cards(v).minute.mustHold.status, cards(v).minute.status], ["NOT_DONE", "BROKEN", "W2_STILL_RUNNING_STOP_LINE_BROKEN"]);
-  // Rule C1 (P10 / P5.5): no new trades.
-  const g = gate(v, cb, t2);
-  assert.deepEqual([g.status, deg(g, "submicro").state, deg(g, "minute").state, deg(g, "submicro").killClose], ["KILLED", "KILLED", "KILLED", 6988]);
-  // P16: stand-down starts (dead degrees, emergency block).
-  const sd = evaluateStandDownV1({countGate: g, cards: cards(v), bars10m: upTo(cb, t2), currentPrice: 6988, evaluationTimeMs: t2, env: {}}).standDown;
+  const cb = tape({"2026-12-11T14:00:00Z": [6986, 6988]}), ct = ms("2026-12-11T14:10:00Z");
+  // Before the owner confirm (13:30Z bar, line "owner to confirm") and after it (14:00Z bar): same behaviour.
+  for (const [t, b] of [[ms("2026-12-11T13:40:00Z") + 60000, tape({"2026-12-11T13:30:00Z": [6986, 6988]})], [ct + 60000, cb]]) {
+    const v = view(t, b), s = cards(v).submicro;
+    assert.deepEqual([s.w1MustHold.status, s.abc.status, s.countVoid.reason, s.levels, s.bearCase.status, s.status, s.killRule.firedAtUtc],
+      ["BROKEN", "VOID", "P14_CLOSE_BELOW_A", [], "IN_FORCE", "ABC_VOID_MINUTE_II_RUNNING", undefined]);
+    assert.match(s.headline, /^SUBMICRO — P14 A-B-C VOID \(10m close 6988\.00 below A 6990\.50\): Minute \(ii\) still running — watch for a new low$/);
+    assert.ok(!/recount/i.test(`${s.headline} ${s.countVoid.label} ${s.expectedNext.label}`));
+    assert.deepEqual([cards(v).minute.waveEnd.status, cards(v).minute.mustHold.status, cards(v).minute.status], ["NOT_DONE", "WATCHING", "W2_STILL_RUNNING"]);
+    const g = gate(v, b, t);
+    assert.deepEqual([g.status, deg(g, "submicro").state, deg(g, "minute").state], ["OK", "OK", "OK"]);
+    const sd = evaluateStandDownV1({countGate: g, cards: cards(v), bars10m: upTo(b, t), currentPrice: 6988, evaluationTimeMs: t, env: {}}).standDown;
+    assert.equal(sd.active, false);
+    assert.equal(rd(v, t, b).expectation.state, "CANCELLED");
+  }
+  // #708: the changes of that one bar = one phone message (Submicro must hold / count void + Minute wave end), no Subminute.
+  const fl = t => waveReadFibLevelsV1(view(t, cb));
+  const seed = diffStatusV1({prev: null, elements: collectStatusElementsV1(fl(ms("2026-12-11T14:00:00Z"))), barCloseMs: ms("2026-12-11T14:00:00Z")});
+  const d = diffStatusV1({prev: seed.next, elements: collectStatusElementsV1(fl(ct)), barCloseMs: ct});
+  assert.ok(d.changes.length > 0 && d.changes.every(c => ["submicro", "minute"].includes(c.degree)), JSON.stringify(d.changes.map(c => c.id)));
+  assert.ok(d.changes.some(c => c.id === "submicro:countVoid") && d.changes.some(c => c.id === "minute:waveEnd" && c.status === "NOT_DONE"));
+});
+
+test("Sentinel #726-2: 10m close 6981 below the stop line / Minute (ii) hard limit 6982.50 = COUNT DEAD on both cards; gate KILLED; stand-down", () => {
+  const bars = tape({"2026-12-11T14:00:00Z": [6979, 6981]}), t = ms("2026-12-11T14:10:00Z") + 120000, v = view(t, bars);
+  const s = cards(v).submicro, m = cards(v).minute;
+  assert.deepEqual([s.status, s.countDead.line, s.countDead.close, s.expectedNext.active, s.bearCase.status], ["KILLED_MINUTE_II_HARD_LIMIT", 6982.5, 6981, false, "COUNT_DEAD"]);
+  assert.match(s.headline, /^SUBMICRO — COUNT DEAD: 10m close 6981\.00 below the Minute \(ii\) hard limit 6982\.50/);
+  assert.ok(!/still running/.test(s.headline));
+  assert.deepEqual([m.status, m.killRule.price, m.killRule.firedAtUtc, m.waveEnd.status, m.mustHold.status], ["COUNT_DEAD", 6982.5, "2026-12-11T14:10:00Z", "KILLED", "BROKEN"]);
+  assert.match(m.headline, /KILLED_MINUTE_II_HARD_LIMIT/);
+  const g = gate(v, bars, t);
+  assert.deepEqual([g.status, deg(g, "submicro").state, deg(g, "minute").state], ["KILLED", "KILLED", "KILLED"]);
+  const sd = evaluateStandDownV1({countGate: g, cards: cards(v), bars10m: upTo(bars, t), currentPrice: 6981, evaluationTimeMs: t, env: {}}).standDown;
   assert.deepEqual([sd.active, sd.status], [true, "KILLED"]);
-  assert.ok(sd.deadDegrees.includes("submicro") && sd.deadDegrees.includes("minute"), JSON.stringify(sd.deadDegrees));
-  // Engines 3 / 4: the LONG expectation is cancelled.
-  const r = rd(v, t2, cb);
-  assert.deepEqual([r.expectation.state, r.expectedSide], ["CANCELLED", null]);
+  assert.equal(rd(v, t, bars).expectation.state, "CANCELLED");
+});
+
+test("Sentinel #726-3: a card already dead at publish (12:50Z bar closes 6981, after B, before 13:05Z) — gate KILLED from 13:05Z, stand-down active", () => {
+  const bars = tape({"2026-12-11T12:50:00Z": [6979, 6981]}), t = PUB, v = view(t, bars), s = cards(v).submicro;
+  assert.deepEqual([s.killRule.firedAtUtc, s.status, cards(v).minute.status, cards(v).minute.killRule.firedAtUtc], ["2026-12-11T13:00:00Z", "KILLED_MINUTE_II_HARD_LIMIT", "COUNT_DEAD", "2026-12-11T13:00:00Z"]);
+  const g = gate(v, bars, t);
+  assert.deepEqual([g.status, deg(g, "submicro").state, deg(g, "minute").state, deg(g, "submicro").killClose], ["KILLED", "KILLED", "KILLED", 6981]);
+  const sd = evaluateStandDownV1({countGate: g, cards: cards(v), bars10m: upTo(bars, t), currentPrice: 6981, evaluationTimeMs: t, env: {}}).standDown;
+  assert.deepEqual([sd.active, sd.status], [true, "KILLED"]);
+  assert.equal(rd(v, t, bars).expectation.state, "CANCELLED");
 });
 
 test("close above B 7083.25: P14 confirm line seen (5 up + owner confirm still needed), bear case weakened; never confirmed", () => {
@@ -176,17 +215,15 @@ test("count gate: the retired 7190 kill no longer applies — OK again from 13:0
   const g = gate(view(PUB, bars), bars, PUB, stored);
   assert.deepEqual([g.status, g.reasons], ["OK", []]);
   assert.deepEqual([deg(g, "submicro").live, deg(g, "submicro").killLine, deg(g, "submicro").watchFromUtc, deg(g, "minute").state, deg(g, "minute").mustHold.price, deg(g, "subminute").state],
-    [true, 6990.5, P14_1211_UTC, "OK", 6990.5, "NOT_LIVE"]);
-  // One-line change: the owner picks the hard limit 6982.50 -> both lines move; a close at 6988 then no longer stops, 6981 does.
-  const d = docOf(); d.anchors.find(x => x.cardRole === "minute.w2.stop.line").price = 6982.5;
-  const ALT = fileOf("stop6982.json", d), alt = cards(view(PUB, bars, {anchors: ALT}));
-  assert.deepEqual([alt.submicro.killRule.price, alt.minute.mustHold.price, alt.minute.killRule.price], [6982.5, 6982.5, 6982.5]);
-  assert.match(alt.submicro.killRule.label, /^STOP-NEW-TRADES LINE: 10m close below 6982\.50 \(Minute \(ii\) hard limit\)/);
-  const ab = tape({"2026-12-11T14:00:00Z": [6986, 6988]}), at = ms("2026-12-11T14:10:00Z") + 120000;
-  assert.equal(gate(view(at, ab, {anchors: ALT}), ab, at).status, "OK");
-  const xb = tape({"2026-12-11T14:00:00Z": [6979, 6981]}), xv = view(at, xb, {anchors: ALT}), xg = gate(xv, xb, at);
-  assert.deepEqual([xg.status, deg(xg, "submicro").state, deg(xg, "minute").state, cards(xv).submicro.status, cards(xv).minute.mustHold.status],
-    ["KILLED", "KILLED", "KILLED", "KILLED_MINUTE_II_HARD_LIMIT", "BROKEN"]);
+    [true, 6982.5, "2026-12-11T12:00:00Z", "OK", 6982.5, "NOT_LIVE"]);
+  // The owner's confirm at 13:43Z keeps the same line (same gate key): no gap, no new episode.
+  assert.equal(deg(gate(view(ms(STOP_LINE_1211_UTC), bars), bars, ms(STOP_LINE_1211_UTC)), "submicro").killLine, 6982.5);
+  // One-line change: set the anchor to A 6990.50 -> both lines move; a close at 6988 then stops (P14(d) default).
+  const d = docOf(); for (const x of d.anchors.filter(x => x.cardRole === "minute.w2.stop.line")) x.price = 6990.5;
+  const ALT = fileOf("stop6990.json", d), alt = cards(view(PUB, bars, {anchors: ALT}));
+  assert.deepEqual([alt.submicro.killRule.price, alt.minute.mustHold.price, alt.minute.killRule.price], [6990.5, 6990.5, 6982.5]);
+  const ab = tape({"2026-12-11T14:00:00Z": [6986, 6988]}), at = ms("2026-12-11T14:10:00Z") + 120000, av = view(at, ab, {anchors: ALT});
+  assert.deepEqual([gate(av, ab, at).status, cards(av).submicro.status], ["KILLED", "KILLED_STOP_LINE_PATTERN_DEAD"]);
 });
 
 test("Engines 3 / 4 shared reader: reads the Submicro C retest again — LONG expected side after C, invalidation A 6990.50", () => {
@@ -211,7 +248,7 @@ test("fibLevels + #708 alerts: Submicro live (levels, must hold, A-B-C, stop lin
   const f = fl(ms("2026-12-11T14:10:00Z"));
   assert.equal(f.submicro.live, undefined);
   assert.deepEqual([f.submicro.stage, f.submicro.hardLimit.price, f.submicro.w1MustHold.price, f.submicro.stopLine.price, f.submicro.stopLine.ownerToConfirm, f.submicro.bearCase.status, f.submicro.abcStatus.confirm.price],
-    [SUBMICRO_P14_C_RETEST_STAGE, 6990.5, 6990.5, 6990.5, true, "ACTIVE", 7083.25]);
+    [SUBMICRO_P14_C_RETEST_STAGE, 6990.5, 6990.5, 6982.5, false, "ACTIVE", 7083.25]); // confirmed by the owner (13:43Z)
   assert.deepEqual([f.subminute.live, f.minute.waveEnd.status, f.minute.waveEnd.price], [false, "CANDIDATE", 6990.5]);
   const seed = diffStatusV1({prev: null, elements: collectStatusElementsV1(fl(ms("2026-12-11T14:00:00Z"))), barCloseMs: ms("2026-12-11T14:00:00Z")});
   const d = diffStatusV1({prev: seed.next, elements: collectStatusElementsV1(f), barCloseMs: ms("2026-12-11T14:10:00Z")});

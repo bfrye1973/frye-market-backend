@@ -1641,8 +1641,8 @@ export function subminuteNoOwnerCount1209V1() {
 // anchors (submicro.p14.*, minute.w2.stop.line) and the one Fib engine.
 //   Submicro: A (first low = candidate Minute (ii) end), B (first bounce high), C = retest in progress (running low from closed 10m bars in
 //   the touch layer). One list = the C retest levels (retrace of A -> B: 0.5 / 0.618 / 0.786). Must hold A (display / alerts: a 10m close
-//   below = pattern dead, Minute (ii) still running). P14 confirm = 5 waves up from C + a 10m close above B (owner confirms); wave 1 starts
-//   at C, never at A. Bear case (P4) shown. Kill / stop-new-trades = the one owner line (minute.w2.stop.line), owner to confirm.
+//   below = A-B-C void, Minute (ii) still running — watch for a new low). P14 confirm = 5 waves up from C + a 10m close above B (owner confirms); wave 1 starts
+//   at C, never at A. Bear case (P4) shown. Kill / stop-new-trades = the one owner line (minute.w2.stop.line; owner 12/11 06:43 AZ: 6982.50).
 //   Minute: (ii) end CANDIDATE = A, hard limit / kill unchanged, (iii) not started until the P14 confirm; mustHold = the same stop line.
 //   activeWave C + direction DOWN + levels + hard limit A: the shared Engine 3/4 reader reads a corrective C (expected side after it: UP).
 export const P14_ABC_FROM_UTC = P14_1211_UTC;
@@ -1671,13 +1671,14 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
   }
   const A = aA.price, B = aB.price, S = sl.price, len = tick(B - A);
   const aBar = azBarCloseIso(aA), bBar = azBarCloseIso(aB);
-  // Default stop line = A (P14(d) must hold; P10 / P5.5, Sentinel #726): a 10m close below = pattern dead, Minute (ii) still running, no
-  // new trades until the owner recounts. If the owner moves the anchor to the hard limit, the text follows.
+  // Stop line = the owner anchor (owner 12/11 06:43 AZ: the Minute (ii) hard limit 6982.50; WAVE_RULES P14(d) / P10): a close below A then
+  // voids only the A-B-C (Minute (ii) still running — watch for a new low; alert, no stand-down). If the anchor is set to A, A stops trades.
   const atA = S === A;
   const sLabel = `${f2(S)}${atA ? " (A, the must hold)" : S === hl ? " (Minute (ii) hard limit)" : ""}`;
-  const toConfirm = sl.ownerToConfirm === true ? ` — owner to confirm (${f2(S)} vs ${f2(typeof sl.ownerAlternatePrice === "number" ? sl.ownerAlternatePrice : hl)})` : "";
+  const toConfirm = sl.ownerToConfirm === true ? ` — owner to confirm (${f2(S)} vs ${f2(typeof sl.ownerAlternatePrice === "number" ? sl.ownerAlternatePrice : hl)})`
+    : sl.ownerQuoteAz ? ` (owner ${azShort(sl.ownerQuoteAz)} AZ)` : "";
   const stopRuleLabel = `STOP-NEW-TRADES LINE: 10m close below ${sLabel}${toConfirm}`;
-  const stopResult = atA ? "pattern dead — Minute (ii) still running: no new trades until the owner recounts" : "Minute (ii) hard limit broken: count dead, owner recounts";
+  const stopResult = atA ? "pattern dead — Minute (ii) still running: no new trades until the owner recounts" : "Minute (ii) hard limit broken: COUNT DEAD, owner recounts";
   const stopLine = { price: S, anchorId: sl.anchorId ?? null, sourceId: sl.sourceId, ownerToConfirm: sl.ownerToConfirm === true,
     ownerAlternatePrice: typeof sl.ownerAlternatePrice === "number" ? sl.ownerAlternatePrice : null, ownerQuote: sl.ownerQuote ?? null, ownerQuoteAz: sl.ownerQuoteAz ?? null,
     structuralHardLimit: hl, replaces: { price: 7190, label: "owner line 7190.00 (12/08 08:41 AZ), broken 12/09; retired 12/11 06:05 AZ" } };
@@ -1688,7 +1689,9 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
   const lv = r => levels.find(l => l.ratio === r)?.price ?? null;
   const confirm = { price: B, type: "FIVE_WAVES_UP_AND_CLOSE_ABOVE", rule: `5 waves up from C + a 10m close above B ${f2(B)}`, ownerConfirms: true, status: "NOT_YET",
     label: `P14 confirm: 5 waves up from C + a 10m close above B ${f2(B)}; owner confirms. Wave 1 starts at C, never at A` };
-  const patternDies = { price: A, rule: `10m close below A ${f2(A)}`, label: `pattern dead on a 10m close below A ${f2(A)}: Minute (ii) still running (bear case)` };
+  const voidText = "Minute (ii) still running — watch for a new low";
+  const patternDies = { price: A, rule: `10m close below A ${f2(A)}`, label: atA ? `pattern dead on a 10m close below A ${f2(A)}: ${voidText}; no new trades`
+    : `A-B-C void on a 10m close below A ${f2(A)}: ${voidText} (alert; not a stop — the stop line is ${sLabel})` };
   const abc = { rule: "P14_ABC_BEFORE_WAVE_1", status: "CANDIDATE",
     a: { ...at("submicro.p14.a.low"), barCloseUtc: aBar, status: "CANDIDATE", label: `A ${f2(A)} (${when("submicro.p14.a.low")}): first low = candidate Minute (ii) end` },
     b: { ...at("submicro.p14.b.high"), barCloseUtc: bBar, status: "CANDIDATE", label: `B ${f2(B)} (${when("submicro.p14.b.high")}): first bounce high (stopped at the 7082 zone bottom)` },
@@ -1696,12 +1699,13 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
     afterLow: { ...at("submicro.p14.a.low"), label: `the Minute (ii) low is A ${f2(A)} (the bigger wave ends at the first low)` },
     patternDies, confirm,
     label: `P14 A-B-C after the Minute (ii) low: A ${f2(A)} · B ${f2(B)} · C retest in progress — all CANDIDATE` };
-  const w1MustHold = { price: A, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(A)}`, status: "WATCHING", armedFromUtc: R,
-    result: "pattern dead — Minute (ii) still running (C extending), owner recounts",
-    label: `MUST HOLD A ${f2(A)}: a 10m close below = pattern dead, Minute (ii) still running; a wick below = flag only`,
+  const w1MustHold = { price: A, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(A)}`, status: "WATCHING", armedFromUtc: bBar,
+    result: atA ? `pattern dead — ${voidText}; no new trades` : `A-B-C void — ${voidText}`,
+    label: `MUST HOLD A ${f2(A)}: a 10m close below = ${atA ? "pattern dead" : "A-B-C void"}, ${voidText}; a wick below = flag only`,
     notAKill: !atA, stopsNewTrades: atA, displayOnly: !atA,
     stopsNewTradesLabel: atA ? "This is the stop-new-trades line (killRule, minute.w2.stop.line; P14(d), P10 / P5.5)" : `Display / alerts: the stop-new-trades line is ${sLabel}`, principle: "P14" };
-  const killRule = { timeframe: "10m", type: "CLOSE_BELOW", price: S, rule: `10m close below ${f2(S)}`, armedFromUtc: R, status: sl.ownerToConfirm === true ? "OWNER_TO_CONFIRM" : "OWNER_GIVEN",
+  // Watched from the B bar close (Sentinel #726): a card already dead at its publish time is dead (no 13:05Z blind spot).
+  const killRule = { timeframe: "10m", type: "CLOSE_BELOW", price: S, rule: `10m close below ${f2(S)}`, armedFromUtc: bBar, publishFromUtc: R, status: sl.ownerToConfirm === true ? "OWNER_TO_CONFIRM" : "OWNER_GIVEN",
     label: `${stopRuleLabel} = ${stopResult}`, alternate: stopResult, alternateType: atA ? "P14_PATTERN_DEAD_W2_RUNNING" : "COUNT_DEAD", ownerToConfirm: sl.ownerToConfirm === true, stopLine, wiredToTransitionEngine: false };
   const bearCase = { principle: "P4", status: "ACTIVE", wave: "Minute (ii) still running (C extending below A)",
     weakensOn: { price: B, type: "CLOSE_ABOVE", rule: `10m close above ${f2(B)}` }, deadOn: patternDies,
@@ -1719,7 +1723,7 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
     levelsLabel: `C RETEST LEVELS (retrace of A ${f2(A)} -> B ${f2(B)}, ${f2(len)}): ${levels.map(l => `${l.ratio} ${f2(l.price)}`).join(" / ")}; MUST HOLD A ${f2(A)}`,
     levels,
     retraceStandard: { fromUtc: R, ratios: [0.5, 0.618, 0.786], label: "One list: the C retest of A -> B + must hold A" },
-    hardLimit: { price: A, rule: "P14_C_STAYS_ABOVE_A", label: `MUST HOLD A ${f2(A)}: C stays above A (a 10m close below = pattern dead, Minute (ii) still running)` },
+    hardLimit: { price: A, rule: "P14_C_STAYS_ABOVE_A", label: `MUST HOLD A ${f2(A)}: C stays above A (a 10m close below = A-B-C void, Minute (ii) still running — watch for a new low)` },
     w1MustHold, killRule,
     kill: { price: S, timeframe: "10m", type: "CLOSE_BELOW", rule: killRule.rule, status: killRule.status, result: stopResult },
     bearCase,
@@ -1746,7 +1750,7 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
       label: `${m[1]} ABC: A ${f2(bm.abc.a.start)} -> ${f2(bm.abc.a.end)} (${f2(bm.abc.a.length)}), B ${f2(bm.abc.b.price)}, C end CANDIDATE ${f2(A)} (P14 A)` },
     levelsLabel: `${m[1]} RETRACE OF ${m[0]} (reference; all reached by A ${f2(A)}); HARD LIMIT ${f2(hl)}`,
     levels: minLevels,
-    mustHold: { price: S, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(S)}`, status: "WATCHING", armedFromUtc: R, result: stopResult,
+    mustHold: { price: S, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(S)}`, status: "WATCHING", armedFromUtc: bBar, result: stopResult,
       label: `${stopRuleLabel} = ${stopResult}`, stopsNewTrades: true, ownerToConfirm: sl.ownerToConfirm === true, stopLine, wiredToTransitionEngine: false },
     confirmRule: { timeframe: "10m", type: "FIVE_WAVES_UP_AND_CLOSE_ABOVE", price: B, status: "OWNER_GIVEN", rule: confirm.rule, ownerConfirms: true,
       label: `P14 confirm (Submicro card): 5 waves up from C + a 10m close above B ${f2(B)}; then ${m[2]} has started (owner confirms)`, wiredToTransitionEngine: false },

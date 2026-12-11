@@ -70,8 +70,8 @@ export const SUBMICRO_TRIANGLE_ROLES = ["submicro.tri.a.low", "submicro.tri.b.hi
 // Owner 2026-12-11 06:05 AZ ("i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot
 // can start doing its job"), from P14_1211_UTC: P14 A-B-C after the Minute (ii) low on the SUBMICRO card. submicro.p14.a.low = A (first
 // low; also the Minute (ii) end CANDIDATE), submicro.p14.b.high = B (first bounce high); C = retest in progress (closed 10m bars, no
-// anchor). minute.w2.stop.line = the ONE stop-new-trades line (10m close below; default = A 6990.50, the P14(d) must hold, P10 / P5.5
-// (Sentinel #726); ownerToConfirm with ownerAlternatePrice 6982.50 = the Minute (ii) hard limit): a one-line change in the file. Every point carries ownerQuote + ownerQuoteAz (P15.4). Optional,
+// anchor). minute.w2.stop.line = the ONE stop-new-trades line (10m close below): the Minute (ii) hard limit 6982.50 (owner 06:43 AZ "Yes1
+// 6982.50 is correct"; ownerToConfirm 13:05Z-13:43Z): a one-line change in the file. A close below A then voids only the A-B-C (P14(d)). Every point carries ownerQuote + ownerQuoteAz (P15.4). Optional,
 // point in time; B needs A, the stop line needs A. Fail closed (builder): B above A and after it; A above the Minute (ii) hard limit; the
 // stop line at or below A. The 12/08-12/09 Minute (ii) C low 7209.50, the owner line 7190.00 and the A-B-C-D-E points end at that time.
 export const P14_ABC_1211_ROLES = ["submicro.p14.a.low", "submicro.p14.b.high"];
@@ -194,9 +194,11 @@ export const SUBMINUTE_ABC_1208_UTC = "2026-12-08T22:03:00Z";
 //   Submicro = A-B-C-D-E pattern waiting on direction (A 7209.50, B 7273.25, C 7212.75, D 7272.25, E 7212.00); Subminute = (0), its points end.
 export const TRIANGLE_1209_UTC = "2026-12-09T17:51:00Z";
 // - 12/11 13:05Z (owner 06:05 AZ "i agree … have them put that in submicro strategy card ..."): Submicro P14 A 6990.50 (12/11 01:20 AZ) /
-//   B 7083.25 (04:50 AZ) / C retest in progress; Minute (ii) end CANDIDATE 6990.50; stop line 10m close below A 6990.50 (owner to confirm).
+//   B 7083.25 (04:50 AZ) / C retest in progress; Minute (ii) end CANDIDATE 6990.50; stop line 10m close below 6982.50 (owner to confirm).
 //   Minute (ii) C low 7209.50, owner line 7190.00 and the A-B-C-D-E points end.
 export const P14_1211_UTC = "2026-12-11T13:05:00Z";
+// - 12/11 13:43Z (owner 06:43 AZ "Yes1  6982.50 is correct"): stop line 6982.50 confirmed (no "owner to confirm").
+export const STOP_LINE_1211_UTC = "2026-12-11T13:43:00Z";
 const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
   {sourceContract: "ESZ6", cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
@@ -296,10 +298,12 @@ const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "submicro.tri.d.high", price: 7272.25, dateAz: "2026-12-08", timeAz: "13:00", decisionDate: "2026-12-09", waveEndStatus: "CANDIDATE", ownerQuote: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken", ownerQuoteAz: "2026-12-09 10:51", sourceId: "OWNER_20261209_SUBMICRO_TRI_D_7272_25", publishFromUtc: TRIANGLE_1209_UTC, supersededFromUtc: P14_1211_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.tri.e.low", price: 7212, dateAz: "2026-12-08", timeAz: "22:00", decisionDate: "2026-12-09", waveEndStatus: "CANDIDATE", ownerSaidPrice: 7213, ownerQuote: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken", ownerQuoteAz: "2026-12-09 10:51",
     watchLines: {up: {holdAbove: 7213, through: [7280.5, 7295.25]}, down: {closeBelow: 7213}}, sourceId: "OWNER_20261209_SUBMICRO_TRI_E_7212", publishFromUtc: TRIANGLE_1209_UTC, supersededFromUtc: P14_1211_UTC},
-  // - 12/11 13:05Z: owner 06:05 AZ, Submicro P14 A-B-C after the Minute (ii) low; one stop line = A 6990.50 (owner to confirm 6990.50 vs 6982.50).
+  // - 12/11 13:05Z: owner 06:05 AZ, Submicro P14 A-B-C after the Minute (ii) low; one stop line 6982.50 (owner to confirm until 13:43Z).
   {sourceContract: "ESZ6", cardRole: "submicro.p14.a.low", price: 6990.5, dateAz: "2026-12-11", timeAz: "01:20", decisionDate: "2026-12-11", waveEndStatus: "CANDIDATE", ownerQuote: "i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.", ownerQuoteAz: "2026-12-11 06:05", sourceId: "OWNER_20261211_SUBMICRO_P14_A_6990_50", publishFromUtc: P14_1211_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.p14.b.high", price: 7083.25, dateAz: "2026-12-11", timeAz: "04:50", decisionDate: "2026-12-11", waveEndStatus: "CANDIDATE", ownerQuote: "i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.", ownerQuoteAz: "2026-12-11 06:05", sourceId: "OWNER_20261211_SUBMICRO_P14_B_7083_25", publishFromUtc: P14_1211_UTC},
-  {sourceContract: "ESZ6", cardRole: "minute.w2.stop.line", price: 6990.5, dateAz: "2026-12-11", timeAz: "06:05", decisionDate: "2026-12-11", lineType: "INVALIDATION_10M_CLOSE_BELOW", ownerToConfirm: true, ownerAlternatePrice: 6982.5, ownerQuote: "i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.", ownerQuoteAz: "2026-12-11 06:05", sourceId: "OWNER_20261211_STOP_LINE_6990_50", publishFromUtc: P14_1211_UTC},
+  {sourceContract: "ESZ6", cardRole: "minute.w2.stop.line", price: 6982.5, dateAz: "2026-12-11", timeAz: "06:05", decisionDate: "2026-12-11", lineType: "INVALIDATION_10M_CLOSE_BELOW", ownerToConfirm: true, ownerAlternatePrice: 6990.5, ownerQuote: "i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.", ownerQuoteAz: "2026-12-11 06:05", sourceId: "OWNER_20261211_STOP_LINE_6982_50_TO_CONFIRM", publishFromUtc: P14_1211_UTC, supersededFromUtc: STOP_LINE_1211_UTC},
+  // - 12/11 13:43Z: owner 06:43 AZ confirms the stop line 6982.50 (Minute (ii) hard limit).
+  {sourceContract: "ESZ6", cardRole: "minute.w2.stop.line", price: 6982.5, dateAz: "2026-12-11", timeAz: "06:43", decisionDate: "2026-12-11", lineType: "INVALIDATION_10M_CLOSE_BELOW", ownerQuote: "Yes1  6982.50 is correct", ownerQuoteAz: "2026-12-11 06:43", sourceId: "OWNER_20261211_STOP_LINE_6982_50", publishFromUtc: STOP_LINE_1211_UTC},
 ]);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

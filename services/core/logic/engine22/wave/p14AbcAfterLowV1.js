@@ -3,10 +3,11 @@
 // Closed-10m-bar state of the card (touch layer):
 //   C low so far : the running low of closed 10m bars that start at or after the B bar close (strictly below B), stored, never backdated.
 //                  C retest levels are TOUCHED by the first step that reached them (touchedAt = that bar's close).
-//   Must hold A  : a 10m close below A = pattern dead (Minute (ii) still running; bear case); a wick below = flag only. Display / alerts,
+//   Must hold A  : a 10m close below A = A-B-C void (Minute (ii) still running — watch for a new low); a wick below = flag only. Display / alerts,
 //                  not the stop line (the stop line is the one owner anchor minute.w2.stop.line, read by the count gate as the kill line).
 //   Close above B: P14 confirm line seen (5 waves up from C + owner confirm still needed); the bear case is weakened.
-//   Stop line    : a 10m close below it, watched from the 10m bar that holds the publish time.
+//   Stop line    : a 10m close below it, watched from the B bar close (Sentinel #726: a card already dead at its publish time is dead).
+//   Hard limit   : a 10m close below the Minute (ii) hard limit (from the B bar close) = count dead, whatever the stop line is.
 // Pure: no I/O, never throws on bad input (returns null). Research only: noExecution, noPermissionCreated; never buy / sell wording.
 import {runningLowStepsV1} from "./minuteW2CWaveEndV1.js";
 import {cLowBreachV1, firstCloseAboveV1, C_LOW_BREACH_CLOSE_FINAL_SEC} from "./minuteIiiSubmicro2V1.js";
@@ -22,9 +23,9 @@ export const p14StoreIdV1 = ({a, b, bCloseMs, stopLine, stopFromMs}) =>
   JSON.stringify(["e22", "submicroP14AbcAfterLow", {a, b, bCloseUtc: iso(bCloseMs), stopLine, stopFromUtc: iso(stopFromMs)}]);
 
 // {cLow: {price, barStartUtc, closeUtc} | null, steps, levelTouch(price), aWick, aClose, aboveB, stop: {state, wick, close}, store} or null.
-export function evaluateP14AbcV1({a = null, b = null, bCloseMs = null, stopLine = null, stopFromMs = null, bars10m = [], now = null, stored = null} = {}) {
+export function evaluateP14AbcV1({a = null, b = null, bCloseMs = null, stopLine = null, stopFromMs = null, hardLimit = null, bars10m = [], now = null, stored = null} = {}) {
   if (fin(a) === null || fin(b) === null || !(b > a) || !Number.isFinite(bCloseMs) || fin(stopLine) === null || !Number.isFinite(stopFromMs) || !Number.isFinite(now)) return null;
-  // Running low below B from the B bar close; its "kill" = the first 10m close below A (pattern dead).
+  // Running low below B from the B bar close; its "kill" = the first 10m close below A (A-B-C void).
   const ctx = {seed: b, seedCloseMs: bCloseMs, kill: a};
   const run = runningLowStepsV1({ctx, bars10m, now, stored: stored?.c ?? null});
   const steps = run.steps.filter(s => Date.parse(s.closeUtc) <= now);
@@ -39,6 +40,7 @@ export function evaluateP14AbcV1({a = null, b = null, bCloseMs = null, stopLine 
   const allB = !okB ? freshB : !freshB ? okB : Date.parse(okB.barStartUtc) <= Date.parse(freshB.barStartUtc) ? okB : freshB;
   const aboveB = allB && Date.parse(allB.closeUtc) <= now ? allB : null;
   const stop = cLowBreachV1({line: stopLine, fromMs: stopFromMs, bars10m, now, stored: stored?.stop ?? null});
-  return {cLow, steps, levelTouch, aWick: aWickStep && !aClose ? aWickStep : null, aClose, aboveB, stop,
-    store: {c: run.store, ...(allB && now - Date.parse(allB.closeUtc) >= C_LOW_BREACH_CLOSE_FINAL_SEC * 1000 ? {aboveB: allB} : {}), stop: stop?.store ?? {}}};
+  const hard = fin(hardLimit) !== null ? cLowBreachV1({line: hardLimit, fromMs: bCloseMs, bars10m, now, stored: stored?.hard ?? null}) : null;
+  return {cLow, steps, levelTouch, aWick: aWickStep && !aClose ? aWickStep : null, aClose, aboveB, stop, hardClose: hard?.close ?? null,
+    store: {c: run.store, ...(allB && now - Date.parse(allB.closeUtc) >= C_LOW_BREACH_CLOSE_FINAL_SEC * 1000 ? {aboveB: allB} : {}), stop: stop?.store ?? {}, hard: hard?.store ?? {}}};
 }
