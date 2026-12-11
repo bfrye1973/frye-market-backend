@@ -87,7 +87,7 @@ export function investigateHourlyEsSelloffs({series={},
   const item={time:cutoff,selloff,esReturnPct:round(returnPct,3),
     esWasAlreadyFalling:prev.close<before.close,
     priorEsReturnPct:round(percent(prev.close,before.close),3),
-    markets};
+    utcHour:new Date(cutoff).getUTCHours(),markets};
   // Don't label contemporaneous VIX as a preceding lead.
   if(selloff)events.push(item);
   else controls.push(item);
@@ -98,6 +98,32 @@ export function investigateHourlyEsSelloffs({series={},
  const cleanControls=controls.filter(c=>events.every(e=>
   Math.abs(c.time-e.time)>=minGapHours*H));
  const controlEvents=nonOverlapping(cleanControls,minGapHours);
+ // Match each incident to one distinct control at the SAME UTC clock hour
+ // with same prior ES direction and 6h separation from all ES selloffs.
+ // Pairwise market statistics additionally demand observations in both cases.
+ const reserved=new Set();
+ const matchedPairs=[];
+ for(const event of distinct){
+   const indexed=controlEvents.map((control,index)=>({control,index}))
+     .filter(({control,index})=>!reserved.has(index)&&
+       control.utcHour===event.utcHour&&
+       control.esWasAlreadyFalling===event.esWasAlreadyFalling)
+     .sort((a,b)=>Math.abs(a.control.time-event.time)-
+       Math.abs(b.control.time-event.time));
+   if(!indexed.length)continue;
+   const best=indexed[0];reserved.add(best.index);
+   matchedPairs.push({event,control:best.control});
+ }
+ const matchedMarketComparisons=Object.fromEntries(MARKETS.map(k=>{
+   const pairs=matchedPairs.filter(p=>
+     p.event.markets[k].available&&p.control.markets[k].available);
+   const esWarning=pairs.filter(p=>p.event.markets[k].triggered).length;
+   const controlWarning=pairs.filter(p=>p.control.markets[k].triggered).length;
+   return [k,{matchedPairs:pairs.length,
+     eventWarnings:esWarning,controlWarnings:controlWarning,
+     eventWarningPct:pairs.length?round(100*esWarning/pairs.length,1):null,
+     controlWarningPct:pairs.length?round(100*controlWarning/pairs.length,1):null}];
+ }));
  const comparisons=Object.fromEntries(MARKETS.map(k=>[k,{
   selloffEvents:stats(distinct,k),controlEvents:stats(controlEvents,k),
   // Descriptive; never claim conditional probabilities/causality.
@@ -115,6 +141,8 @@ export function investigateHourlyEsSelloffs({series={},
   allEligibleSelloffHours:events.length,
   independentGapSelloffEvents:distinct.length,
   gapSeparatedCleanControlHours:controlEvents.length,
+  matchedSameUtcHourAndPriorEsDirectionPairs:matchedPairs.length,
+  matchedMarketComparisons,
   esDecliningBeforeOnset:distinct.filter(e=>e.esWasAlreadyFalling).length,
   esFlatOrRisingBeforeOnset:distinct.filter(e=>!e.esWasAlreadyFalling).length,
   comparisons,
@@ -138,7 +166,7 @@ export function investigateHourlyEsSelloffs({series={},
    "Close-to-close event may not mark true onset; we flag whether ES was already falling.",
    "Gap separation reduces correlated episodes but does not establish independent trials.",
    "Per-market coverage differs; no missing-data proxy is substituted.",
-   "Controls are gap-separated normal hours away from selloffs, not matched by hour-of-day/regime.",
+   "Unmatched controls are gap-separated normal hours; additional matched pairs use same UTC hour and prior ES direction but do not control for market regime or news.",
    "Fixed threshold magnitudes are exploratory and results cannot be used as trading win rates."
   ],noExecution:true,noPermissionCreated:true,noJournalWrite:true};
 }
