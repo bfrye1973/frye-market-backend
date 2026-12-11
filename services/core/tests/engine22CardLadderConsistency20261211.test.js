@@ -62,7 +62,8 @@ test("guard: before the switch every view = main (5 rows + hardLimit; P14 card 3
     }
   }
   assert.ok(checked.size >= 6, [...checked].join(", "));
-  assert.deepEqual([...checkedSix].sort(), ["minute|W2_END_CANDIDATE_P14_A", "submicro|P14_ABC_C_RETEST_IN_PROGRESS"]);
+  // From the red (A) a-b-c switch (owner 12/11 10:28 AZ) the Submicro red (B) card shows the same six boxes.
+  assert.deepEqual([...checkedSix].sort(), ["minute|W2_END_CANDIDATE_P14_A", "submicro|P14_ABC_C_RETEST_IN_PROGRESS", "submicro|SUBMICRO_RED_B_DOWN_AFTER_RED_A_ABC"]);
   // The P14 C retest card as published on main (13:05Z until the switch): 0.5 / 0.618 / 0.786.
   assert.ok(short.length > 0);
   for (const [t, degree, stage, ratios] of short) {
