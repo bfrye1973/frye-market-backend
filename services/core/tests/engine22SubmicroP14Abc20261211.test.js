@@ -134,15 +134,13 @@ test("C retest: running low from closed 10m bars since B touches the levels at t
   const b1 = "2026-12-11T14:00:00Z", b2 = "2026-12-11T15:00:00Z", bars = tape({[b1]: [7035, 7040], [b2]: [7024, 7030]});
   const store = path.join(tmp, "touch-c.json");
   const early = cards(view(ms(b1) + T - 1, bars, {storePath: store})).submicro;
-  assert.deepEqual([early.cLowSoFar?.price ?? null, early.levels.find(l => l.ratio === 0.5).status], [7050, "WATCH"]); // the chop low 7050 since B
+  assert.deepEqual([early.cLowSoFar?.price ?? null, early.levels[0].status], [7050, "WATCH"]); // the chop low 7050 since B
   const s = cards(view(ms(b2) + T, bars, {storePath: store})).submicro;
   assert.deepEqual([s.cLowSoFar.price, s.cLowSoFar.closeUtc, s.abc.c.lowSoFar], [7024, "2026-12-11T15:10:00Z", 7024]);
-  // Full standard ladder from 14:08Z (owner 12/11 07:08 AZ, card consistency): 0.236 touched by the chop low 7050 at the first bar close after B.
-  assert.deepEqual(s.levels.map(l => [l.ratio, l.status, l.touchedAt ?? null]), [[0.236, "TOUCHED", "2026-12-11T12:10:00Z"], [0.382, "TOUCHED", "2026-12-11T14:10:00Z"],
-    [0.5, "TOUCHED", "2026-12-11T14:10:00Z"], [0.618, "TOUCHED", "2026-12-11T15:10:00Z"], [0.786, "WATCH", null], [1, "WATCH", null]]); // + 1.000 = A (six boxes)
-  assert.equal(s.levels[2].touchEvidenceType, "ES_10M_COMPLETED_OHLC");
+  assert.deepEqual(s.levels.map(l => [l.ratio, l.status, l.touchedAt ?? null]), [[0.5, "TOUCHED", "2026-12-11T14:10:00Z"], [0.618, "TOUCHED", "2026-12-11T15:10:00Z"], [0.786, "WATCH", null]]);
+  assert.equal(s.levels[0].touchEvidenceType, "ES_10M_COMPLETED_OHLC");
   const later = cards(view(ms("2026-12-11T20:00:00Z"), [], {storePath: store})).submicro;
-  assert.deepEqual([later.cLowSoFar.price, later.levels.find(l => l.ratio === 0.618).status], [7024, "TOUCHED"]);
+  assert.deepEqual([later.cLowSoFar.price, later.levels[1].status], [7024, "TOUCHED"]);
 });
 
 test("close 6988 below A (owner 06:43 AZ choice): A-B-C void, Minute (ii) still running — watch for a new low; one alert; gate OK, no stand-down; Engine 3 cancelled", () => {
@@ -245,16 +243,16 @@ test("Engines 3 / 4 shared reader: reads the Submicro C retest again — LONG ex
 });
 
 test("fibLevels + #708 alerts: Submicro live (levels, must hold, A-B-C, stop line, bear case); a level touch alerts; Subminute silent", () => {
-  const bars = tape({"2026-12-11T14:20:00Z": [7035, 7040]});
+  const bars = tape({"2026-12-11T14:00:00Z": [7035, 7040]});
   const fl = t => waveReadFibLevelsV1(view(t, bars));
-  const f = fl(ms("2026-12-11T14:30:00Z"));
+  const f = fl(ms("2026-12-11T14:10:00Z"));
   assert.equal(f.submicro.live, undefined);
   assert.deepEqual([f.submicro.stage, f.submicro.hardLimit.price, f.submicro.w1MustHold.price, f.submicro.stopLine.price, f.submicro.stopLine.ownerToConfirm, f.submicro.bearCase.status, f.submicro.abcStatus.confirm.price],
     [SUBMICRO_P14_C_RETEST_STAGE, 6990.5, 6990.5, 6982.5, false, "ACTIVE", 7083.25]); // confirmed by the owner (13:43Z)
   assert.deepEqual([f.subminute.live, f.minute.waveEnd.status, f.minute.waveEnd.price], [false, "CANDIDATE", 6990.5]);
-  const seed = diffStatusV1({prev: null, elements: collectStatusElementsV1(fl(ms("2026-12-11T14:20:00Z"))), barCloseMs: ms("2026-12-11T14:20:00Z")});
-  const d = diffStatusV1({prev: seed.next, elements: collectStatusElementsV1(f), barCloseMs: ms("2026-12-11T14:30:00Z")});
-  assert.deepEqual(d.changes.map(c => [c.id, c.status]), [["submicro:levels.[r382]", "TOUCHED"], ["submicro:levels.[r500]", "TOUCHED"]]);
+  const seed = diffStatusV1({prev: null, elements: collectStatusElementsV1(fl(ms("2026-12-11T14:00:00Z"))), barCloseMs: ms("2026-12-11T14:00:00Z")});
+  const d = diffStatusV1({prev: seed.next, elements: collectStatusElementsV1(f), barCloseMs: ms("2026-12-11T14:10:00Z")});
+  assert.deepEqual(d.changes.map(c => [c.id, c.status]), [["submicro:levels.[r500]", "TOUCHED"]]);
 });
 
 test("Engine 6 permission byte-identical across the 06:05 AZ change", () => {

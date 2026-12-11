@@ -158,6 +158,8 @@ const lvl = l => ({
   ...(typeof l?.displayLabel === "string" ? { displayLabel: l.displayLabel } : {}),
   ...(l?.isHardLimit === true ? { isHardLimit: true } : {}),
   ...(l?.isStopLine === true ? { isStopLine: true } : {}),
+  ...(l?.displayOnly === true ? { displayOnly: true } : {}),
+  ...(l?.cappedAtHardLimit === true ? { cappedAtHardLimit: true, uncappedPrice: num(l.uncappedPrice) } : {}),
   ...(l?.brokenOnClose ? { brokenOnClose: { closeUtc: l.brokenOnClose.closeUtc ?? null, barStartUtc: l.brokenOnClose.barStartUtc ?? null, close: num(l.brokenOnClose.close) } } : {}),
   ...(l?.touchPhase ? { touchPhase: l.touchPhase } : {}),
   levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,

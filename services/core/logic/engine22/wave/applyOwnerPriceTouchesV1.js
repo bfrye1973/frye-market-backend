@@ -891,7 +891,7 @@ function submicroP14Commit({card,minute,disk,updates,bars10m,now}){
   // Six-box Minute ladder (owner 12/11 07:21 AZ, from LADDER_SIX_BOX_1211_UTC: the card carries the r1000 row): each (ii) row's status from
   // closed 10m bars after the (i) high bar: TOUCHED (first 10m low at / below it) / BROKEN_ON_CLOSE (first 10m close below it). Close events
   // stored once final (cLowBreachV1), never backdated; with no bar evidence a row keeps its published state (e.g. reached by the owner A low).
-  const mLv=Array.isArray(minute?.levels)&&minute.levels.some(l=>l?.key==="r1000")?minute.levels:null;
+  const mLv=Array.isArray(minute?.levels)&&typeof minute?.retraceStandard?.sixBoxFromUtc==="string"?minute.levels:null;
   const hiAt=mLv?parseOwnerAnchorAzTimeV1(minute?.w1?.high?.dateAz,minute?.w1?.high?.timeAz):null;
   const mFrom=hiAt?.timeValid?Math.floor(hiAt.ms/A15_BAR_MS)*A15_BAR_MS+A15_BAR_MS:NaN;
   const mStore=st?.minuteLadder&&typeof st.minuteLadder==="object"?st.minuteLadder:{};
@@ -905,7 +905,8 @@ function submicroP14Commit({card,minute,disk,updates,bars10m,now}){
       minute.levels=minute.levels.map(l=>{const e=mEv[l?.key];if(!e||(!e.wick&&!e.close))return l;
         const w=e.wick??e.close,ev={verified:true,evidenceClass:"MINUTE_W2_CLOSED_10M",rule:"LOW_AT_OR_BELOW_LEVEL",list:"MINUTE_W2_RETRACE",low:finite(w.low)};
         const touched={...l,status:"TOUCHED",touchedAt:w.closeUtc,touchedAtUtc:w.closeUtc,touchBarStartUtc:w.barStartUtc,touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchEvidence:ev};
-        return e.close?{...touched,status:"BROKEN_ON_CLOSE",brokenOnClose:{closeUtc:e.close.closeUtc,barStartUtc:e.close.barStartUtc,close:e.close.close},
+        // A display-only row (the hard limit) shows the wick touch only; its close break is the stop line / count dead (mustHold, gate).
+        return e.close&&l.displayOnly!==true?{...touched,status:"BROKEN_ON_CLOSE",brokenOnClose:{closeUtc:e.close.closeUtc,barStartUtc:e.close.barStartUtc,close:e.close.close},
           brokenAtUtc:e.close.closeUtc}:touched;});
     }
     if(r.cLow){
