@@ -13,6 +13,7 @@
 //   READY   condition met        WAITING  not yet, nothing wrong
 //   BLOCKED a rule says no       INFO     context only
 
+import { isEngine3NextLive, buildReactionNext } from "./engine3NextCard.js";
 import { isEngine3V7Live, buildReactionV7, buildParticipationV8, buildPermissionV7, checklistV7, zoneDistances } from "./engine3V7Cards.js";
 
 export const TRADER_VIEW_SCHEMA = "traderView.v1";
@@ -789,7 +790,7 @@ export function buildEngine3Live(node) {
   const paper = node?.permission?.paper;
   const live = paper?.engine3Source === "v7" && paper?.engine3V7Live && typeof paper.engine3V7Live === "object" ? paper.engine3V7Live : null;
   return {
-    engine3Source: live || isEngine3V7Live(node) ? "v7" : "v5",
+    engine3Source: isEngine3NextLive(node) ? "next" : live || isEngine3V7Live(node) ? "v7" : "v5",
     engine3V7Live: live ? {
       role: "LIVE",
       direction: live.direction ?? null,
@@ -836,7 +837,11 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   // Engine 3 v7 LIVE (ENGINE3_V7_LIVE_ENABLED=yes): the Engine 3 / 4 / 6 cards and the checklist
   // read what drives Engine 6 PAPER approvals (v7, v8, v7 gate). v5 and the old Engine 4 stay
   // available on the cards under "Show old Engine 3" / "Show old Engine 4". Display only.
-  const v7Live = isEngine3V7Live(node);
+  // New Engine 3 live (owner Dec 11): Engine 6 reads it through the same v7 slot, so the v7 / v8 / gate cards apply,
+  // with the new engine's own Engine 3 card and names (engine3NextCard.js).
+  const nextLive = isEngine3NextLive(node);
+  const v7Live = nextLive || isEngine3V7Live(node);
+  const E3NAME = nextLive ? "Engine 3 (new)" : "Engine 3 v7";
   // While v7 is live the headline price is v7's as-of price (checked against the 1m bars; Dec 3 feed incident).
   const price = (v7Live ? px(node?.confluence?.context?.reaction?.engine3V7?.location?.price) : null)
     ?? px(node?.engine26LocationCandidate?.currentPrice) ?? px(node?.engine22WaveStrategy?.currentPrice) ?? px(snapshot?.emaPosture?.tenMinute?.close);
@@ -844,7 +849,8 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   const location = buildLocation(node, price, nowMs);
   const reactionV5 = buildReaction(node, nowMs, { reactionHistory });
   const participationOld = buildParticipation(node, nowMs);
-  const reaction = v7Live ? buildReactionV7({ node, section, nowMs, oldEngine3: reactionV5 }) : reactionV5;
+  const reaction = nextLive ? buildReactionNext({ node, section, nowMs, oldEngine3: reactionV5 })
+    : v7Live ? buildReactionV7({ node, section, nowMs, oldEngine3: reactionV5 }) : reactionV5;
   const participation = v7Live ? buildParticipationV8({ node, section, nowMs, legacy: participationOld }) : participationOld;
   const permission = v7Live ? buildPermissionV7({ node, section, nowMs }) : buildPermission(node, nowMs);
   const v7Rec = v7Live ? node?.confluence?.context?.reaction?.engine3V7 ?? null : null;
@@ -852,8 +858,8 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   // (the zone Engine 6 actually checks), and the Engine 26 card notes when they differ.
   const v7Zone = v7Rec?.location?.zone && n(v7Rec.location.zone.low) != null && n(v7Rec.location.zone.high) != null ? v7Rec.location.zone : null;
   if (v7Zone && location.zone && (n(v7Zone.low) !== location.zone.low || n(v7Zone.high) !== location.zone.high)) {
-    location.sec.facts.push({ label: "Engine 3 v7 zone", value: `${pts(n(v7Zone.low))}–${pts(n(v7Zone.high))}` });
-    location.sec.plainEnglish += ` Engine 3 v7 (live) is reading a different zone: ${pts(n(v7Zone.low))}–${pts(n(v7Zone.high))}.`;
+    location.sec.facts.push({ label: `${E3NAME} zone`, value: `${pts(n(v7Zone.low))}–${pts(n(v7Zone.high))}` });
+    location.sec.plainEnglish += ` ${E3NAME} (live) is reading a different zone: ${pts(n(v7Zone.low))}–${pts(n(v7Zone.high))}.`;
   }
   const structure = buildStructure(node, price, nowMs);
   const market = buildMarket(snapshot, node, meter, nowMs);
@@ -871,7 +877,7 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   const position = buildOpenPosition(openTrade, price);
   if (position) position.openedAtAz = fmtAz(position.openedAt, nowMs);
   const e6Text = v7Live
-    ? `Engine 6 (v7 gate): ${permission.sec.plainEnglish.charAt(0).toLowerCase()}${permission.sec.plainEnglish.slice(1)}`
+    ? `Engine 6${nextLive ? "" : " (v7 gate)"}: ${permission.sec.plainEnglish.charAt(0).toLowerCase()}${permission.sec.plainEnglish.slice(1)}`
     : `Engine 6: ${permission.decision === "STAND_DOWN" ? "stand down" : (permission.decision || "unavailable").toLowerCase()}.`;
   const verdict = position
     ? {
@@ -929,7 +935,7 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
     position,
     marketDirection: market.direction,
     // The zone the live Engine 3 is reading (v7 while v7 is live, else Engine 26 / v5). Display only.
-    activeZone: z ? { low: z.low, high: z.high, midline: z.midline ?? null, source: v7Zone ? "Engine 3 v7 (live)" : "Engine 26" } : null,
+    activeZone: z ? { low: z.low, high: z.high, midline: z.midline ?? null, source: v7Zone ? `${E3NAME} (live)` : "Engine 26" } : null,
     rightNow: { plainEnglish: summary },
     checklistTitle: position ? "Trade in progress" : "What turns this into a trade",
     checklist: position

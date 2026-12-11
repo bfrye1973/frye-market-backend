@@ -28,6 +28,9 @@ const hhmmAz = (msOrIso) => {
 const relX = (v) => (num(v) == null ? null : `${Math.round(num(v) * 10) / 10}× normal`);
 
 // ---------- which Engine 3 is live ----------
+/** "Engine 3 (new)" while the new Engine 3 drives Engine 6 (Dec 11), else "Engine 3 v7". Display only. */
+const e3Name = (node) => (node?.permission?.paper?.engine3Source === "next" || node?.confluence?.context?.reaction?.engine3V7LiveGate?.engine3Source === "next" ? "Engine 3 (new)" : "Engine 3 v7");
+
 export function isEngine3V7Live(node) {
   const paper = node?.permission?.paper;
   if (paper?.engine3Source === "v7" && paper?.engine3V7Live && typeof paper.engine3V7Live === "object") return true;
@@ -348,7 +351,7 @@ export function buildParticipationV8({ node, section, nowMs, legacy = null }) {
   const v8 = node?.confluence?.context?.volume?.engine4V8 ?? null;
   const v7 = node?.confluence?.context?.reaction?.engine3V7 ?? null;
   const path = "strategies.intraday_scalp@10m.confluence.context.volume.engine4V8";
-  const legacyView = legacy ? { label: legacy.label, plainEnglish: legacy.plainEnglish, facts: legacy.facts, note: "Old Engine 4 — not used for trades while Engine 3 v7 is live." } : null;
+  const legacyView = legacy ? { label: legacy.label, plainEnglish: legacy.plainEnglish, facts: legacy.facts, note: `Old Engine 4 — not used for trades while ${e3Name(node)} is live.` } : null;
   if (!v8 || typeof v8 !== "object") {
     return section({ key: "participation", sourceEngine: "Engine 4 v8", sourcePath: path, nowMs,
       status: "BLOCKED", state: "V8_MISSING", label: "No Engine 4 read",
@@ -432,13 +435,13 @@ export function buildPermissionV7({ node, section, nowMs }) {
   const e4 = live?.engine4 ?? gate?.engine4 ?? null;
   const main = reasons[0]?.text ?? null;
   const plain = approved
-    ? `Paper trade allowed — ${dir}. Engine 3 v7 and Engine 4 v8 agree.`
+    ? `Paper trade allowed — ${dir}. ${e3Name(node)} and Engine 4 v8 agree.`
     : `Stand down — ${main ?? "the setup is not complete"}.`;
   return {
     allowed: approved,
     decision: approved ? "FAST_INTRADAY_PAPER_ALLOW" : "PAPER_STAND_DOWN",
     sec: section({
-      key: "permission", sourceEngine: "Engine 6 (v7 gate)", sourcePath: path, nowMs,
+      key: "permission", sourceEngine: e3Name(node) === "Engine 3 v7" ? "Engine 6 (v7 gate)" : "Engine 6", sourcePath: path, nowMs,
       status: approved ? "READY" : "BLOCKED", state: approved ? "PAPER_ALLOWED" : "STAND_DOWN",
       label: approved ? "Paper trade allowed" : "Stand down",
       plainEnglish: plain,
@@ -468,10 +471,11 @@ export function checklistV7({ node, reactionSec, participationSec }) {
   const z = v7?.location?.zone ?? null;
   const zoneTxt = z && num(z.low) != null && num(z.high) != null ? `${pts(num(z.low))}–${pts(num(z.high))}` : null;
   const dir = up(v7?.direction);
+  const E3 = e3Name(node);
   return [
-    { step: 1, label: zoneTxt ? `Zone found (${zoneTxt})` : "Zone found", done: Boolean(zoneTxt), source: "Engine 26 → Engine 3 v7" },
-    { step: 2, label: "Price reaches the zone (or its buffer)", done: v7?.location?.priceInZoneOrBand === true, source: "Engine 3 v7" },
-    { step: 3, label: `Reaction confirms: Engine 3 v7${isDir(dir) ? ` (${dir}${v7.grade && v7.grade !== "none" ? ` ${v7.grade}` : ""}, entry ${v7.entryOk === "yes" ? "OK" : "not OK"})` : ""}`, done: reactionSec?.status === "READY", source: "Engine 3 v7" },
+    { step: 1, label: zoneTxt ? `Zone found (${zoneTxt})` : "Zone found", done: Boolean(zoneTxt), source: `Engine 26 → ${E3}` },
+    { step: 2, label: "Price reaches the zone (or its buffer)", done: v7?.location?.priceInZoneOrBand === true, source: E3 },
+    { step: 3, label: `Reaction confirms: ${E3}${isDir(dir) ? ` (${dir}${v7.grade && v7.grade !== "none" ? ` ${v7.grade}` : ""}, entry ${v7.entryOk === "yes" ? "OK" : "not OK"})` : ""}`, done: reactionSec?.status === "READY", source: E3 },
     // Step 4 is the agreement check Engine 6 makes: Engine 4's own GO on the same side as Engine 3's call.
     { step: 4, label: `Volume confirms the same side on 2 completed bars: Engine 4 v8${participationSec?.v8?.side ? ` (${lower(participationSec.v8.side)} confirmed)` : ""}`,
       done: participationSec?.status === "READY" && isDir(dir) && participationSec?.v8?.side === (dir === "LONG" ? "BUYERS" : "SELLERS"), source: "Engine 4 v8" },
