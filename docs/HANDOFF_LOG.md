@@ -995,3 +995,11 @@ Newest at the bottom. One short entry per work session.
 - Engine 3/4 shared reader: Submicro not read (`SUBMICRO_CARD_SHAPE_UNKNOWN`) = no expectation (fail closed). Engine 6 permission byte-identical. Engine 6 advisory context shows the new Submicro stage (display only).
 - PR #726. Tests: new `engine22SubmicroAbcdeWait20261209.test.js` (10); Engine 22 suite 925/925 (main 915/915).
 - Waits on: Engine 3 Lead OK of the reader effect, Sentinel, owner merge; owner C price; manager writes the Sheet rows and the OWNER_DECISIONS entry (on #720 to avoid a conflict).
+
+## 2026-12-11 — Engine 22 Recorder: Submicro P14 A-B-C after the Minute (ii) low (owner 06:05 AZ), PR #726 updated
+- Owner 06:05 AZ: "i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job." #726 rebased on main.
+- From 13:05Z (earlier views unchanged): Submicro = P14 A 6990.50 / B 7083.25 / C retest in progress (running low since B); C retest levels 0.5 7037.00 / 0.618 7026.00 / 0.786 7010.25; must hold A; P14 confirm 5 up from C + 10m close > 7083.25 (owner confirms); bear case. Minute = (ii) end CANDIDATE 6990.50, hard limit 6982.50 unchanged, (iii) not started. Subminute stays (0).
+- One stop line anchor `minute.w2.stop.line` 10m close < 6982.50, owner to confirm (6982.50 vs 6990.50). 7190 / 7209.50 / A-B-C-D-E anchors end at 13:05Z.
+- Count gate: OK again from 13:05Z (new lines, none fired) — re-allows trades under C1. Engine 3/4 reader reads a Submicro C DOWN again: expected side LONG, invalidation A 6990.50. Engine 6 permission byte-identical in tests.
+- Tests: new `engine22SubmicroP14Abc20261211.test.js` (11). Engine 22: 959/960 (main 938/939; the one failure is `engine22WaveReaderAI` needing `express`, same on main).
+- Waits on: Engine 3 Lead OK, Sentinel, owner merge; owner stop-line choice; owner C when set; Sheet rows + OWNER_DECISIONS entry (manager).

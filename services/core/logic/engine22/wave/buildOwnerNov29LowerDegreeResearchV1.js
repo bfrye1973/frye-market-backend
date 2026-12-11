@@ -4,7 +4,8 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES} from "../anchors/readOwnerAnchorsV1.js";
+import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC} from "../anchors/readOwnerAnchorsV1.js";
+import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
 import {extensionTargetsV1, MINUTE_W3_CANDIDATE_STAGE, SUBMICRO_W2_IN_W3_STAGE, NEXT_TARGET_RATIOS, SUBMINUTE_W2_STAGE, SUBMICRO_SUPERSEDED_STAGE} from "./minuteIiiSubmicro2V1.js";
 import {buildMicroW2W3TransitionFibs} from "../microV2/buildMicroW2W3TransitionFibs.js";
@@ -1634,6 +1635,128 @@ export function subminuteNoOwnerCount1209V1() {
     previousView: { stage: SUBMINUTE_W2_STAGE, fromUtc: SUBMINUTE_ABC_1208_UTC, untilUtc: R },
     recountFromUtc: R, publishFromUtc: R, publishedAtUtc: R, noExecution: true, noPermissionCreated: true };
 }
+// Owner 2026-12-11 06:05 AZ ("i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot
+// can start doing its job"), from P14_1211_UTC (13:05Z); earlier views unchanged. WAVE_RULES P14 (label A-B-C before wave 1), P4 (bear
+// case), P15 (degree as the owner named it). Built on the 12/07 cards (base = buildMinuteW2Recount1207V1); every number from the owner
+// anchors (submicro.p14.*, minute.w2.stop.line) and the one Fib engine.
+//   Submicro: A (first low = candidate Minute (ii) end), B (first bounce high), C = retest in progress (running low from closed 10m bars in
+//   the touch layer). One list = the C retest levels (retrace of A -> B: 0.5 / 0.618 / 0.786). Must hold A (display / alerts: a 10m close
+//   below = pattern dead, Minute (ii) still running). P14 confirm = 5 waves up from C + a 10m close above B (owner confirms); wave 1 starts
+//   at C, never at A. Bear case (P4) shown. Kill / stop-new-trades = the one owner line (minute.w2.stop.line), owner to confirm.
+//   Minute: (ii) end CANDIDATE = A, hard limit / kill unchanged, (iii) not started until the P14 confirm; mustHold = the same stop line.
+//   activeWave C + direction DOWN + levels + hard limit A: the shared Engine 3/4 reader reads a corrective C (expected side after it: UP).
+export const P14_ABC_FROM_UTC = P14_1211_UTC;
+export { SUBMICRO_P14_C_RETEST_STAGE, MINUTE_W2_END_P14_A_STAGE };
+export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
+  if (!(Number(t) >= Date.parse(P14_1211_UTC)) || !base?.minute || !card["submicro.p14.a.low"]) return null;
+  const R = P14_1211_UTC;
+  const bm = base.minute, m = marks("minute");
+  const common = { recountFromUtc: R, publishFromUtc: R, publishedAtUtc: R, noExecution: true, noPermissionCreated: true };
+  const at = r => { const x = card[r]; return { price: x.price, dateAz: x.dateAz ?? null, timeAz: x.timeAz ?? null }; };
+  const when = r => `${mmdd(card[r])} ${card[r].timeAz} AZ`;
+  const aA = card["submicro.p14.a.low"], aB = card["submicro.p14.b.high"], sl = card["minute.w2.stop.line"];
+  const quote = aA.ownerQuote ?? null, quoteAz = aA.ownerQuoteAz ?? null;
+  const ms = x => { const p = parseOwnerAnchorAzTimeV1(x?.dateAz, x?.timeAz); return p.timeValid ? p.ms : NaN; };
+  const hl = typeof bm.hardLimit?.price === "number" ? bm.hardLimit.price : null;
+  const num = x => typeof x === "number" && Number.isFinite(x);
+  // Fail closed: B above A and after it; A above the Minute (ii) hard limit; the stop line at or below A (and at or above the hard limit).
+  const ok = aB && sl && [aA.price, aB.price, sl.price].every(num) && hl !== null && aB.price > aA.price && ms(aA) < ms(aB) && aA.price > hl && sl.price <= aA.price && sl.price >= hl;
+  const subminute = subminuteNoOwnerCount1209V1();
+  if (!ok) {
+    const label = "SUBMICRO — owner P14 A-B-C points failed the checks: no kill line, count gate UNKNOWN (stand down); owner to re-check the points";
+    return { minute: bm, micro: base.micro, minor: base.minor, subminute,
+      submicro: { degree: "submicro", activeWave: "C", direction: null, stage: SUBMICRO_P14_POINTS_FAILED_STAGE, headline: label, status: "POINTS_FAILED_CHECKS",
+        levels: [], killRule: null, next: { status: "NONE", levels: [], label: "None" }, expectedNext: { active: false, label: "None" }, completionRule: label,
+        completionConfirmed: false, source: aA.sourceId, ...common } };
+  }
+  const A = aA.price, B = aB.price, S = sl.price, len = tick(B - A);
+  const aBar = azBarCloseIso(aA), bBar = azBarCloseIso(aB);
+  const sLabel = `${f2(S)}${S === hl ? " (Minute (ii) hard limit)" : ""}`;
+  const toConfirm = sl.ownerToConfirm === true ? ` — owner to confirm (${f2(S)} vs ${f2(typeof sl.ownerAlternatePrice === "number" ? sl.ownerAlternatePrice : A)})` : "";
+  const stopRuleLabel = `STOP-NEW-TRADES LINE: 10m close below ${sLabel}${toConfirm}`;
+  const stopResult = "Minute (ii) hard limit broken: count dead, owner recounts";
+  const stopLine = { price: S, anchorId: sl.anchorId ?? null, sourceId: sl.sourceId, ownerToConfirm: sl.ownerToConfirm === true,
+    ownerAlternatePrice: typeof sl.ownerAlternatePrice === "number" ? sl.ownerAlternatePrice : null, ownerQuote: sl.ownerQuote ?? null, ownerQuoteAz: sl.ownerQuoteAz ?? null,
+    replaces: { price: 7190, label: "owner line 7190.00 (12/08 08:41 AZ), broken 12/09; retired 12/11 06:05 AZ" } };
+  // ---- Submicro: P14 A-B-C, C retest in progress.
+  const raw = retraceStandardLevelsV1({ impulseStart: A, impulseEnd: B, levelType: "P14_C_RETEST_OF_A_TO_B" });
+  if (!raw) return null;
+  const levels = raw.filter(l => [0.5, 0.618, 0.786].includes(l.ratio));
+  const lv = r => levels.find(l => l.ratio === r)?.price ?? null;
+  const confirm = { price: B, type: "FIVE_WAVES_UP_AND_CLOSE_ABOVE", rule: `5 waves up from C + a 10m close above B ${f2(B)}`, ownerConfirms: true, status: "NOT_YET",
+    label: `P14 confirm: 5 waves up from C + a 10m close above B ${f2(B)}; owner confirms. Wave 1 starts at C, never at A` };
+  const patternDies = { price: A, rule: `10m close below A ${f2(A)}`, label: `pattern dead on a 10m close below A ${f2(A)}: Minute (ii) still running (bear case)` };
+  const abc = { rule: "P14_ABC_BEFORE_WAVE_1", status: "CANDIDATE",
+    a: { ...at("submicro.p14.a.low"), barCloseUtc: aBar, status: "CANDIDATE", label: `A ${f2(A)} (${when("submicro.p14.a.low")}): first low = candidate Minute (ii) end` },
+    b: { ...at("submicro.p14.b.high"), barCloseUtc: bBar, status: "CANDIDATE", label: `B ${f2(B)} (${when("submicro.p14.b.high")}): first bounce high (stopped at the 7082 zone bottom)` },
+    c: { status: "IN_PROGRESS", lowSoFar: null, label: "C: retest in progress (higher low due); low so far from closed 10m bars since B" },
+    afterLow: { ...at("submicro.p14.a.low"), label: `the Minute (ii) low is A ${f2(A)} (the bigger wave ends at the first low)` },
+    patternDies, confirm,
+    label: `P14 A-B-C after the Minute (ii) low: A ${f2(A)} · B ${f2(B)} · C retest in progress — all CANDIDATE` };
+  const w1MustHold = { price: A, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(A)}`, status: "WATCHING", armedFromUtc: R,
+    result: "pattern dead — Minute (ii) still running (C extending), owner recounts",
+    label: `MUST HOLD A ${f2(A)}: a 10m close below = pattern dead, Minute (ii) still running; a wick below = flag only`,
+    notAKill: true, stopsNewTrades: false, displayOnly: true, stopsNewTradesLabel: `Display / alerts: the stop-new-trades line is ${sLabel}`, principle: "P14" };
+  const killRule = { timeframe: "10m", type: "CLOSE_BELOW", price: S, rule: `10m close below ${f2(S)}`, armedFromUtc: R, status: sl.ownerToConfirm === true ? "OWNER_TO_CONFIRM" : "OWNER_GIVEN",
+    label: `${stopRuleLabel} = ${stopResult}`, alternate: stopResult, alternateType: "COUNT_DEAD", ownerToConfirm: sl.ownerToConfirm === true, stopLine, wiredToTransitionEngine: false };
+  const bearCase = { principle: "P4", status: "ACTIVE", wave: "Minute (ii) still running (C extending below A)",
+    weakensOn: { price: B, type: "CLOSE_ABOVE", rule: `10m close above ${f2(B)}` }, deadOn: patternDies,
+    label: `Bear case: Minute (ii) still running (C extending); a 10m close above B ${f2(B)} weakens it` };
+  const submicro = {
+    degree: "submicro", activeWave: "C", direction: "DOWN", stage: SUBMICRO_P14_C_RETEST_STAGE,
+    headline: `SUBMICRO — P14 A-B-C after the Minute (ii) low: A ${f2(A)} · B ${f2(B)} · C retest in progress (higher low due) — CANDIDATE`,
+    status: "C_RETEST_IN_PROGRESS", countStatus: "CANDIDATE_OWNER_CONFIRMS",
+    parentDegree: "minute", parentWave: "W3", parentLabel: `Minute ${m[2]} start (not started until the P14 confirm)`, parentConfirmed: false,
+    ownerCardChoice: { decidedAz: quoteAz, ownerQuote: quote, principle: "P14",
+      label: "Owner: put the P14 A-B-C after the Minute (ii) low on the Submicro card so the system knows what is going on" },
+    abc, abLeg: { from: at("submicro.p14.a.low"), to: at("submicro.p14.b.high"), length: len },
+    cLowSoFar: null,
+    fibMethod: "P14_C_RETEST_OF_A_TO_B", fibSource: "engine22.microW2W3TransitionFibs.v1",
+    levelsLabel: `C RETEST LEVELS (retrace of A ${f2(A)} -> B ${f2(B)}, ${f2(len)}): ${levels.map(l => `${l.ratio} ${f2(l.price)}`).join(" / ")}; MUST HOLD A ${f2(A)}`,
+    levels,
+    retraceStandard: { fromUtc: R, ratios: [0.5, 0.618, 0.786], label: "One list: the C retest of A -> B + must hold A" },
+    hardLimit: { price: A, rule: "P14_C_STAYS_ABOVE_A", label: `MUST HOLD A ${f2(A)}: C stays above A (a 10m close below = pattern dead, Minute (ii) still running)` },
+    w1MustHold, killRule,
+    kill: { price: S, timeframe: "10m", type: "CLOSE_BELOW", rule: killRule.rule, status: killRule.status, result: stopResult },
+    bearCase,
+    next: { status: "NEXT_WAVE_1_FROM_C", levels: [], label: `After C: wave 1 up starts at C (never at A); confirm = 5 waves up from C + a 10m close above B ${f2(B)} (owner confirms)` },
+    expectedNext: { wave: "W1", degree: "submicro", direction: "UP", active: true, after: "C LOW (owner confirms)", label: `Wave 1 UP from C after the retest — confirm above B ${f2(B)}` },
+    structuralReference: A, structuralReferenceLabel: w1MustHold.label, earlyWarning: null, earlyWarningLabel: null,
+    completionRule: `C is set only by the owner; the A-B-C is confirmed only by 5 waves up from C + a 10m close above B ${f2(B)} (owner confirms)`,
+    completionConfirmed: false, source: aB.sourceId,
+    previousView: { stage: SUBMICRO_TRIANGLE_WAIT_STAGE, fromUtc: TRIANGLE_1209_UTC, untilUtc: R, note: "A-B-C-D-E broken 12/09-12/10 (owner 12/10 18:52 AZ)" },
+    ...common,
+  };
+  // ---- Minute: (ii) end CANDIDATE = A; (iii) not started until the P14 confirm.
+  const minLevels = bm.levels.map(l => (A <= l.price ? { ...l, status: "TOUCHED", touchedAt: aBar, touchedAtUtc: aBar, touchEvidenceAvailable: true, touchEvidenceType: "OWNER_P14_A_LOW",
+    touchEvidence: { verified: false, evidenceClass: "OWNER_P14_A_LOW", rule: "LEVEL_AT_OR_ABOVE_OWNER_P14_A", aLow: A } } : l));
+  const iLen = tick(bm.w1.high.price - A);
+  const minute = {
+    ...bm, stage: MINUTE_W2_END_P14_A_STAGE,
+    headline: `MINUTE ${m[1]} END CANDIDATE ${f2(A)} (P14 A) — ${m[2]} NOT STARTED UNTIL THE P14 CONFIRM`,
+    status: "CANDIDATE", countStatus: "CANDIDATE_OWNER_CONFIRMS", activeWave: "W2", direction: "DOWN",
+    w2Low: { ...at("submicro.p14.a.low"), status: "CANDIDATE", source: "P14_A" }, w2CompletionConfirmed: false, w2CLowSoFar: undefined, cTargets: undefined,
+    waves: [...bm.waves.filter(w => w.wave !== 2), { wave: 2, mark: m[1], from: { price: bm.w1.high.price }, to: at("submicro.p14.a.low"), length: iLen, status: "END_CANDIDATE" },
+      { wave: 3, mark: m[2], from: null, to: null, length: null, status: "NOT_STARTED" }],
+    abc: { ...bm.abc, c: { status: "END_CANDIDATE", low: A, lowDateAz: aA.dateAz ?? null, lowTimeAz: aA.timeAz ?? null },
+      label: `${m[1]} ABC: A ${f2(bm.abc.a.start)} -> ${f2(bm.abc.a.end)} (${f2(bm.abc.a.length)}), B ${f2(bm.abc.b.price)}, C end CANDIDATE ${f2(A)} (P14 A)` },
+    levelsLabel: `${m[1]} RETRACE OF ${m[0]} (reference; all reached by A ${f2(A)}); HARD LIMIT ${f2(hl)}`,
+    levels: minLevels,
+    mustHold: { price: S, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(S)}`, status: "WATCHING", armedFromUtc: R, result: stopResult,
+      label: `${stopRuleLabel} = ${stopResult}`, stopsNewTrades: true, ownerToConfirm: sl.ownerToConfirm === true, stopLine, wiredToTransitionEngine: false },
+    confirmRule: { timeframe: "10m", type: "FIVE_WAVES_UP_AND_CLOSE_ABOVE", price: B, status: "OWNER_GIVEN", rule: confirm.rule, ownerConfirms: true,
+      label: `P14 confirm (Submicro card): 5 waves up from C + a 10m close above B ${f2(B)}; then ${m[2]} has started (owner confirms)`, wiredToTransitionEngine: false },
+    waveEnd: { status: "CANDIDATE", wave: "W2", price: A, touchedAt: aBar, observedAtUtc: aBar, publishFromUtc: R, publishedAtUtc: R, statusChangedAtUtc: R, ownerConfirms: true, autoConfirm: false,
+      label: `${m[1]} end CANDIDATE ${f2(A)} (P14 A, owner ${azShort(quoteAz)} AZ): ${m[2]} not started until 5 waves up from Submicro C + a 10m close above B ${f2(B)} (owner confirms)` },
+    structuralReference: hl, structuralReferenceLabel: bm.hardLimit.label,
+    innerDegree: { degree: "submicro", label: `After the ${m[1]} low: Submicro P14 A ${f2(A)} · B ${f2(B)} · C retest in progress (owner ${azShort(quoteAz)} AZ)` },
+    completionRule: `${m[1]} is done only on the P14 confirm (5 waves up from Submicro C + a 10m close above B ${f2(B)}; owner confirms)`,
+    next: { status: "W3_NOT_STARTED", levels: [], label: `${m[2]} not started until the P14 confirm (owner confirms)` },
+    previousView: { stage: bm.stage, fromUtc: bm.recountFromUtc, untilUtc: R, note: "the 12/08-12/09 (iii) candidate / 7190 views ended with the owner recount" },
+    ...common,
+  };
+  return { minute, micro: base.micro, minor: base.minor, submicro, subminute };
+}
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
   const effectiveAtUtc = "2026-11-29T20:54:00Z";
@@ -1667,7 +1790,8 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner recount 12/06 (from 21:01Z): Minute (iv) / Micro ①-⑤ complete / Submicro = (iv) C targets. Before: unchanged.
   const r1207b = buildMinuteW2Recount1207V1({ card, t });
   // Owner 12/08 06:12 AZ (from 13:12Z): Minute (iii) UP candidate + Submicro 1 / 2 cards on top of the 12/07 cards.
-  const r1207 = (r1207b && buildMinuteIiiSubmicro2Cards1208V1({ card, t, base: r1207b })) || r1207b;
+  // Owner 12/11 06:05 AZ (from 13:05Z): Submicro P14 A-B-C after the Minute (ii) low; Minute (ii) end CANDIDATE = A.
+  const r1207 = (r1207b && buildP14Abc1211V1({ card, t, base: r1207b })) || (r1207b && buildMinuteIiiSubmicro2Cards1208V1({ card, t, base: r1207b })) || r1207b;
   const r1206 = r1207 ? null : buildMinuteW4Recount1206V1({ card, t });
   const recount = r1207 ? { ...r1207, t } : r1206 ? { ...r1206, t } : t >= Date.parse(RECOUNT_UTC) ? linkRecountDegrees({ micro, submicro, card, t,
     builtAt: typeof anchors.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(Date.parse(RECOUNT_UTC)) : null }) : null;

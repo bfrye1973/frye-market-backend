@@ -35,7 +35,8 @@ export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro
   "minute.w2.a.low", "minute.w2.b.high", "minor.w1.high", "minor.w2.low",
   "minute.w2.c.low", "submicro.s1.high", "submicro.s2.low", "minute.w2.invalidation",
   "subminute.a.low", "subminute.b.high", "subminute.c.low", "subminute.w1.high", "subminute.w2.low",
-  "submicro.tri.a.low", "submicro.tri.b.high", "submicro.tri.c.low", "submicro.tri.d.high", "submicro.tri.e.low"];
+  "submicro.tri.a.low", "submicro.tri.b.high", "submicro.tri.c.low", "submicro.tri.d.high", "submicro.tri.e.low",
+  "submicro.p14.a.low", "submicro.p14.b.high", "minute.w2.stop.line"];
 // Owner degree shift 2026-12-07 08:18-08:34 AZ (from RECOUNT_1207_UTC): Minute (i) = 6982.50 -> 7438.25 and Minute (ii) DOWN marked by
 // its legs: minute.w2.a.low, minute.w2.b.high (correctionType optional: the owner did not name the pattern; without one B must stay
 // below the A start = the (i) high). minute.w2.b.high may carry legLowSoFar {price, dateAz, timeAz} = the owner's C low so far (not a
@@ -66,6 +67,15 @@ export const SUBMINUTE_ABC_ROLES = ["subminute.a.low", "subminute.b.high", "subm
 // (builder): A below C and E; B and D above C and E; D not above B (contracting); every point after the one before it. C vs E is not
 // checked (owner chart shows C below E; feed C 7212.75 is above E 7212.00: owner price to record, priceToConfirm).
 export const SUBMICRO_TRIANGLE_ROLES = ["submicro.tri.a.low", "submicro.tri.b.high", "submicro.tri.c.low", "submicro.tri.d.high", "submicro.tri.e.low"];
+// Owner 2026-12-11 06:05 AZ ("i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot
+// can start doing its job"), from P14_1211_UTC: P14 A-B-C after the Minute (ii) low on the SUBMICRO card. submicro.p14.a.low = A (first
+// low; also the Minute (ii) end CANDIDATE), submicro.p14.b.high = B (first bounce high); C = retest in progress (closed 10m bars, no
+// anchor). minute.w2.stop.line = the ONE stop-new-trades line (10m close below; the Minute (ii) hard limit 6982.50 today, ownerToConfirm
+// with ownerAlternatePrice 6990.50 = A): a one-line change in the file. Every point carries ownerQuote + ownerQuoteAz (P15.4). Optional,
+// point in time; B needs A, the stop line needs A. Fail closed (builder): B above A and after it; A above the Minute (ii) hard limit; the
+// stop line at or below A. The 12/08-12/09 Minute (ii) C low 7209.50, the owner line 7190.00 and the A-B-C-D-E points end at that time.
+export const P14_ABC_1211_ROLES = ["submicro.p14.a.low", "submicro.p14.b.high"];
+export const STOP_LINE_ROLES = ["minute.w2.stop.line"];
 export const OWNER_LINE_TYPES = ["INVALIDATION_10M_CLOSE_BELOW"];
 // Owner recount 2026-12-06 13:26 / 14:01 AZ (from RECOUNT_1206_UTC): Minute (iii) ended at 7437 (= Micro ⑤ high), Minute (iv)
 // DOWN is a flat marked by its legs: minute.w4.a.low, minute.w4.b.high (correctionType), minute.w4.c.low (the (iv) end
@@ -183,6 +193,10 @@ export const SUBMINUTE_ABC_1208_UTC = "2026-12-08T22:03:00Z";
 // - 12/09 17:51Z (owner 10:51 AZ "just update submicro saying were are abcde pattern waiting on direction no trades should be taken"; P15):
 //   Submicro = A-B-C-D-E pattern waiting on direction (A 7209.50, B 7273.25, C 7212.75, D 7272.25, E 7212.00); Subminute = (0), its points end.
 export const TRIANGLE_1209_UTC = "2026-12-09T17:51:00Z";
+// - 12/11 13:05Z (owner 06:05 AZ "i agree … have them put that in submicro strategy card ..."): Submicro P14 A 6990.50 (12/11 01:20 AZ) /
+//   B 7083.25 (04:50 AZ) / C retest in progress; Minute (ii) end CANDIDATE 6990.50; stop line 10m close below 6982.50 (owner to confirm).
+//   Minute (ii) C low 7209.50, owner line 7190.00 and the A-B-C-D-E points end.
+export const P14_1211_UTC = "2026-12-11T13:05:00Z";
 const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
   {sourceContract: "ESZ6", cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
@@ -263,12 +277,12 @@ const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "minor.w2.low", price: 6982.5, dateAz: "2026-11-25", timeAz: "07:00", decisionDate: "2026-12-07", labelStatus: "NAVIGATOR_DEFAULT_OWNER_MAY_RENAME", sourceId: "OWNER_20261207_MINOR_2_LOW_6982_50", publishFromUtc: POINTS_1207_UTC},
   {sourceContract: "ESZ6", cardRole: "micro.w1.low", price: 6982.5, dateAz: "2026-11-25", timeAz: "07:00", cardNote: "MINUTE (0) LOW", decisionDate: "2026-12-07", sourceId: "OWNER_20261207_MICRO_1_START_6982_50", publishFromUtc: POINTS_1207_UTC},
   // - 12/08 13:12Z: owner 06:12 AZ, Minute (ii) C end candidate 7209.50; Submicro 1 high 7273.25; Submicro 2 low so far 7244.75.
-  {sourceContract: "ESZ6", cardRole: "minute.w2.c.low", price: 7209.5, dateAz: "2026-12-07", timeAz: "12:50", decisionDate: "2026-12-08", waveEndStatus: "CANDIDATE", sourceId: "OWNER_20261208_MINUTE_II_C_7209_50", publishFromUtc: RECOUNT_1208_UTC},
+  {sourceContract: "ESZ6", cardRole: "minute.w2.c.low", price: 7209.5, dateAz: "2026-12-07", timeAz: "12:50", decisionDate: "2026-12-08", waveEndStatus: "CANDIDATE", sourceId: "OWNER_20261208_MINUTE_II_C_7209_50", publishFromUtc: RECOUNT_1208_UTC, supersededFromUtc: P14_1211_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.s1.high", price: 7273.25, dateAz: "2026-12-08", timeAz: "02:00", decisionDate: "2026-12-08", sourceId: "OWNER_20261208_SUBMICRO_1_HIGH_7273_25", publishFromUtc: RECOUNT_1208_UTC, supersededFromUtc: SUBMINUTE_ABC_1208_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.s2.low", price: 7244.75, dateAz: "2026-12-08", timeAz: "03:50", decisionDate: "2026-12-08", runningPoint: true, sourceId: "OWNER_20261208_SUBMICRO_2_LOW_SO_FAR_7244_75", publishFromUtc: RECOUNT_1208_UTC, supersededFromUtc: SUBMINUTE_ABC_1208_UTC},
   // - 12/08 15:41Z: owner 08:41 AZ, invalidation 7190.00 (override of the 7209.50 C-low line).
   {sourceContract: "ESZ6", cardRole: "minute.w2.invalidation", price: 7190, dateAz: "2026-12-08", timeAz: "08:41", decisionDate: "2026-12-08", lineType: "INVALIDATION_10M_CLOSE_BELOW",
-    ownerQuote: "lets make the invalidation zone 7190 not 7209", sourceId: "OWNER_20261208_INVALIDATION_7190", publishFromUtc: OWNER_INVALIDATION_1208_UTC},
+    ownerQuote: "lets make the invalidation zone 7190 not 7209", sourceId: "OWNER_20261208_INVALIDATION_7190", publishFromUtc: OWNER_INVALIDATION_1208_UTC, supersededFromUtc: P14_1211_UTC},
   // - 12/08 22:03Z: owner 15:03 AZ, Subminute A-B-C after the (ii) low (P14), Subminute (1) up, (2) low so far.
   {sourceContract: "ESZ6", cardRole: "subminute.a.low", price: 7212.25, dateAz: "2026-12-07", timeAz: "17:00", decisionDate: "2026-12-08", waveEndStatus: "CANDIDATE", ownerQuote: "update strategy cards subminute", sourceId: "OWNER_20261208_SUBMINUTE_A_7212_25", publishFromUtc: SUBMINUTE_ABC_1208_UTC, supersededFromUtc: TRIANGLE_1209_UTC},
   {sourceContract: "ESZ6", cardRole: "subminute.b.high", price: 7273.25, dateAz: "2026-12-08", timeAz: "02:00", decisionDate: "2026-12-08", waveEndStatus: "CANDIDATE", ownerQuote: "update strategy cards subminute", sourceId: "OWNER_20261208_SUBMINUTE_B_7273_25", publishFromUtc: SUBMINUTE_ABC_1208_UTC, supersededFromUtc: TRIANGLE_1209_UTC},
@@ -276,12 +290,16 @@ const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "subminute.w1.high", price: 7272.25, dateAz: "2026-12-08", timeAz: "13:00", decisionDate: "2026-12-08", waveEndStatus: "CANDIDATE", ownerQuote: "update strategy cards subminute", sourceId: "OWNER_20261208_SUBMINUTE_1_HIGH_7272_25", publishFromUtc: SUBMINUTE_ABC_1208_UTC, supersededFromUtc: TRIANGLE_1209_UTC},
   {sourceContract: "ESZ6", cardRole: "subminute.w2.low", price: 7250.5, dateAz: "2026-12-08", timeAz: "14:30", decisionDate: "2026-12-08", runningPoint: true, ownerDrawn: {w2: 7228, w3: 7331, w4: 7303}, ownerQuote: "update strategy cards subminute", sourceId: "OWNER_20261208_SUBMINUTE_2_LOW_SO_FAR_7250_50", publishFromUtc: SUBMINUTE_ABC_1208_UTC, supersededFromUtc: TRIANGLE_1209_UTC},
   // - 12/09 17:51Z: owner 10:51 AZ, Submicro A-B-C-D-E pattern waiting on direction (P15: Submicro, not Subminute; Subminute = (0)).
-  {sourceContract: "ESZ6", cardRole: "submicro.tri.a.low", price: 7209.5, dateAz: "2026-12-07", timeAz: "12:50", decisionDate: "2026-12-09", waveEndStatus: "CANDIDATE", ownerQuote: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken", ownerQuoteAz: "2026-12-09 10:51", sourceId: "OWNER_20261209_SUBMICRO_TRI_A_7209_50", publishFromUtc: TRIANGLE_1209_UTC},
-  {sourceContract: "ESZ6", cardRole: "submicro.tri.b.high", price: 7273.25, dateAz: "2026-12-08", timeAz: "02:00", decisionDate: "2026-12-09", waveEndStatus: "CANDIDATE", ownerQuote: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken", ownerQuoteAz: "2026-12-09 10:51", sourceId: "OWNER_20261209_SUBMICRO_TRI_B_7273_25", publishFromUtc: TRIANGLE_1209_UTC},
-  {sourceContract: "ESZ6", cardRole: "submicro.tri.c.low", price: 7212.75, dateAz: "2026-12-08", timeAz: "09:00", decisionDate: "2026-12-09", waveEndStatus: "CANDIDATE", priceToConfirm: true, ownerQuote: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken", ownerQuoteAz: "2026-12-09 10:51", sourceId: "OWNER_20261209_SUBMICRO_TRI_C_7212_75_FEED", publishFromUtc: TRIANGLE_1209_UTC},
-  {sourceContract: "ESZ6", cardRole: "submicro.tri.d.high", price: 7272.25, dateAz: "2026-12-08", timeAz: "13:00", decisionDate: "2026-12-09", waveEndStatus: "CANDIDATE", ownerQuote: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken", ownerQuoteAz: "2026-12-09 10:51", sourceId: "OWNER_20261209_SUBMICRO_TRI_D_7272_25", publishFromUtc: TRIANGLE_1209_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.tri.a.low", price: 7209.5, dateAz: "2026-12-07", timeAz: "12:50", decisionDate: "2026-12-09", waveEndStatus: "CANDIDATE", ownerQuote: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken", ownerQuoteAz: "2026-12-09 10:51", sourceId: "OWNER_20261209_SUBMICRO_TRI_A_7209_50", publishFromUtc: TRIANGLE_1209_UTC, supersededFromUtc: P14_1211_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.tri.b.high", price: 7273.25, dateAz: "2026-12-08", timeAz: "02:00", decisionDate: "2026-12-09", waveEndStatus: "CANDIDATE", ownerQuote: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken", ownerQuoteAz: "2026-12-09 10:51", sourceId: "OWNER_20261209_SUBMICRO_TRI_B_7273_25", publishFromUtc: TRIANGLE_1209_UTC, supersededFromUtc: P14_1211_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.tri.c.low", price: 7212.75, dateAz: "2026-12-08", timeAz: "09:00", decisionDate: "2026-12-09", waveEndStatus: "CANDIDATE", priceToConfirm: true, ownerQuote: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken", ownerQuoteAz: "2026-12-09 10:51", sourceId: "OWNER_20261209_SUBMICRO_TRI_C_7212_75_FEED", publishFromUtc: TRIANGLE_1209_UTC, supersededFromUtc: P14_1211_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.tri.d.high", price: 7272.25, dateAz: "2026-12-08", timeAz: "13:00", decisionDate: "2026-12-09", waveEndStatus: "CANDIDATE", ownerQuote: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken", ownerQuoteAz: "2026-12-09 10:51", sourceId: "OWNER_20261209_SUBMICRO_TRI_D_7272_25", publishFromUtc: TRIANGLE_1209_UTC, supersededFromUtc: P14_1211_UTC},
   {sourceContract: "ESZ6", cardRole: "submicro.tri.e.low", price: 7212, dateAz: "2026-12-08", timeAz: "22:00", decisionDate: "2026-12-09", waveEndStatus: "CANDIDATE", ownerSaidPrice: 7213, ownerQuote: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken", ownerQuoteAz: "2026-12-09 10:51",
-    watchLines: {up: {holdAbove: 7213, through: [7280.5, 7295.25]}, down: {closeBelow: 7213}}, sourceId: "OWNER_20261209_SUBMICRO_TRI_E_7212", publishFromUtc: TRIANGLE_1209_UTC},
+    watchLines: {up: {holdAbove: 7213, through: [7280.5, 7295.25]}, down: {closeBelow: 7213}}, sourceId: "OWNER_20261209_SUBMICRO_TRI_E_7212", publishFromUtc: TRIANGLE_1209_UTC, supersededFromUtc: P14_1211_UTC},
+  // - 12/11 13:05Z: owner 06:05 AZ, Submicro P14 A-B-C after the Minute (ii) low; one stop line (owner to confirm 6982.50 vs 6990.50).
+  {sourceContract: "ESZ6", cardRole: "submicro.p14.a.low", price: 6990.5, dateAz: "2026-12-11", timeAz: "01:20", decisionDate: "2026-12-11", waveEndStatus: "CANDIDATE", ownerQuote: "i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.", ownerQuoteAz: "2026-12-11 06:05", sourceId: "OWNER_20261211_SUBMICRO_P14_A_6990_50", publishFromUtc: P14_1211_UTC},
+  {sourceContract: "ESZ6", cardRole: "submicro.p14.b.high", price: 7083.25, dateAz: "2026-12-11", timeAz: "04:50", decisionDate: "2026-12-11", waveEndStatus: "CANDIDATE", ownerQuote: "i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.", ownerQuoteAz: "2026-12-11 06:05", sourceId: "OWNER_20261211_SUBMICRO_P14_B_7083_25", publishFromUtc: P14_1211_UTC},
+  {sourceContract: "ESZ6", cardRole: "minute.w2.stop.line", price: 6982.5, dateAz: "2026-12-11", timeAz: "06:05", decisionDate: "2026-12-11", lineType: "INVALIDATION_10M_CLOSE_BELOW", ownerToConfirm: true, ownerAlternatePrice: 6990.5, ownerQuote: "i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job.", ownerQuoteAz: "2026-12-11 06:05", sourceId: "OWNER_20261211_STOP_LINE_6982_50", publishFromUtc: P14_1211_UTC},
 ]);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -492,6 +510,18 @@ function checkRoleAnchor(role, a, errors) {
     if (!(typeof a.ownerQuoteAz === "string" && /^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(a.ownerQuoteAz))) errors.push(`OWNER_QUOTE_AZ_INVALID:${role}`);
     if (a.ownerSaidPrice !== undefined && !(typeof a.ownerSaidPrice === "number" && Number.isInteger(a.ownerSaidPrice * 4) && a.ownerSaidPrice >= PRICE_MIN && a.ownerSaidPrice <= PRICE_MAX)) errors.push(`OWNER_SAID_PRICE_INVALID:${role}`);
     if (a.watchLines !== undefined && (role !== "submicro.tri.e.low" || !validTriangleWatchLines(a.watchLines))) errors.push(`WATCH_LINES_INVALID:${role}`);
+    return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_POINT");
+  }
+  if (P14_ABC_1211_ROLES.includes(role) || STOP_LINE_ROLES.includes(role)) {
+    if (a.waveEndStatus !== undefined && !["CANDIDATE", "CONFIRMED"].includes(a.waveEndStatus)) errors.push(`WAVE_END_STATUS_INVALID:${role}`);
+    if (!isText(a.ownerQuote)) errors.push(`OWNER_QUOTE_MISSING:${role}`); // P15.4
+    if (!(typeof a.ownerQuoteAz === "string" && /^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(a.ownerQuoteAz))) errors.push(`OWNER_QUOTE_AZ_INVALID:${role}`);
+    if (STOP_LINE_ROLES.includes(role)) {
+      if (!OWNER_LINE_TYPES.includes(a.lineType)) errors.push(`LINE_TYPE_INVALID:${role}`);
+      if (a.ownerToConfirm !== undefined && typeof a.ownerToConfirm !== "boolean") errors.push(`OWNER_TO_CONFIRM_NOT_BOOLEAN:${role}`);
+      if (a.ownerAlternatePrice !== undefined && !tickPx(a.ownerAlternatePrice)) errors.push(`OWNER_ALTERNATE_PRICE_INVALID:${role}`);
+      return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_DECISION");
+    }
     return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_POINT");
   }
   if (OWNER_LINE_ROLES.includes(role)) {
@@ -733,7 +763,7 @@ const CARD_KEYS_OPTIONAL = ["earlyWarningPrice", "publishFromUtc", "decisionDate
   "activeWave", "direction", "parentWaveStart",
   "parentDegree", "parentWave", "parentLabel", "parentConfirmed", "parentFromUtc", "labelStatus",
   "correctionType", "ownerChosenScenario", "priceToConfirm", "ownerSaidPrice", "confluenceReferences", "waveStructure", "w5MinimumMet", "w5KillCloseBelow", "ownerPointOnly",
-  "timePending", "ownerAlternateTimeAz", "waveEndStatus", "overlapAccepted", "feedValue", "firstTouchBar", "legLowSoFar", "runningPoint", "lineType", "ownerQuote", "ownerDrawn", "ownerQuoteAz", "watchLines"];
+  "timePending", "ownerAlternateTimeAz", "waveEndStatus", "overlapAccepted", "feedValue", "firstTouchBar", "legLowSoFar", "runningPoint", "lineType", "ownerQuote", "ownerDrawn", "ownerQuoteAz", "watchLines", "ownerToConfirm", "ownerAlternatePrice"];
 function cardOf(a) {
   return Object.freeze({
     price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null, label: a.label ?? null,
@@ -785,6 +815,8 @@ function cardViews(anchors) {
       for (let i = 0; i < SUBMINUTE_ABC_ROLES.length; i++) if (sel[SUBMINUTE_ABC_ROLES[i]] && !sel[i ? SUBMINUTE_ABC_ROLES[i - 1] : "minute.w2.c.low"]) delete sel[SUBMINUTE_ABC_ROLES[i]];
       // 2026-12-09 17:51Z: the Submicro A-B-C-D-E points chain from the (ii) C low (each needs the one before it).
       for (let i = 0; i < SUBMICRO_TRIANGLE_ROLES.length; i++) if (sel[SUBMICRO_TRIANGLE_ROLES[i]] && !sel[i ? SUBMICRO_TRIANGLE_ROLES[i - 1] : "minute.w2.c.low"]) delete sel[SUBMICRO_TRIANGLE_ROLES[i]];
+      // 2026-12-11 13:05Z: P14 B needs A; the stop line needs A.
+      if (!sel["submicro.p14.a.low"]) { delete sel["submicro.p14.b.high"]; delete sel["minute.w2.stop.line"]; }
       memo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, cardOf(a)]))));
       contractMemo.set(key, Object.freeze(Object.fromEntries(Object.entries(sel).map(([r, a]) => [r, a.sourceContract ?? null]))));
     }

@@ -67,7 +67,9 @@ test("owner anchors: Submicro A-E in force only from 17:51Z with the owner quote
   assert.deepEqual([after["submicro.tri.c.low"].priceToConfirm, after["submicro.tri.e.low"].ownerSaidPrice], [true, 7213]);
   assert.deepEqual(after["submicro.tri.e.low"].watchLines, {up: {holdAbove: 7213, through: [7280.5, 7295.25]}, down: {closeBelow: 7213}});
   assert.equal(after["minute.w2.invalidation"].price, 7190); // unchanged
-  assert.deepEqual(TRI.map(r => FALLBACK_CARD_ANCHORS[r].price), [7209.5, 7273.25, 7212.75, 7272.25, 7212]);
+  // The A-B-C-D-E points end 12/11 13:05Z (owner 06:05 AZ: P14 A-B-C; engine22SubmicroP14Abc20261211.test.js).
+  for (const r of TRI) assert.equal(FALLBACK_CARD_ANCHORS[r], undefined, r);
+  assert.deepEqual(TRI.map(r => LIVE.cardAnchorsAt(ms("2026-12-11T13:05:00Z") - 1)[r].price), [7209.5, 7273.25, 7212.75, 7272.25, 7212]);
   const doc = JSON.parse(fs.readFileSync(LIVE.filePath, "utf8"));
   assert.ok(doc.policyDecisions.some(x => x.id === "submicro-abcde-waiting-direction-20261209" && x.decision.includes(Q)));
   const bad = (edit, code) => {

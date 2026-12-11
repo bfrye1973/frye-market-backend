@@ -370,6 +370,13 @@ const statusBlock = model => {
     if (model.killRule && typeof model.killRule === "object") o.killLine = { price: num(model.killRule.price), rule: model.killRule.rule ?? null,
       label: model.killRule.label ?? null, firedAtUtc: model.killRule.firedAtUtc ?? null };
   }
+  // Owner 12/11 06:05 AZ (from 13:05Z): the one stop-new-trades line (owner to confirm), the P4 bear case and the P14 C low so far.
+  const kr = model.killRule;
+  if (kr && typeof kr === "object" && kr.stopLine && typeof kr.stopLine === "object") o.stopLine = { price: num(kr.price), rule: kr.rule ?? null, label: kr.label ?? null,
+    ownerToConfirm: kr.ownerToConfirm === true, ownerAlternatePrice: num(kr.stopLine.ownerAlternatePrice), firedAtUtc: kr.firedAtUtc ?? null };
+  if (model.bearCase && typeof model.bearCase === "object") o.bearCase = { principle: model.bearCase.principle ?? null, status: model.bearCase.status ?? null,
+    label: model.bearCase.label ?? null, weakensOn: num(model.bearCase.weakensOn?.price), deadOn: num(model.bearCase.deadOn?.price) };
+  if (model.cLowSoFar && typeof model.cLowSoFar === "object") o.cLowSoFar = { price: num(model.cLowSoFar.price), closeUtc: model.cLowSoFar.closeUtc ?? null };
   if (model.noOwnerCount && typeof model.noOwnerCount === "object") o.noOwnerCount = { degreeMark: model.noOwnerCount.degreeMark ?? null,
     label: model.noOwnerCount.label ?? null, decidedAz: model.noOwnerCount.decidedAz ?? null };
   const abc = model.abc;
