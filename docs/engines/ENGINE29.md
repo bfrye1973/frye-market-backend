@@ -1,0 +1,105 @@
+# Engine 29 — intraday ES market character (v2 rewrite: #792)
+
+**Owner:** Brian. **Manager / lead builder:** Claude Engine 29. **Independent reviewer:** ChatGPT Engine 29 (audits every PR at its exact SHA and every Replay claim).
+**Plan of record:** Issue #792, Game Plan v2 (comment 7638411421), agreed by ChatGPT (7638429869) and approved by Brian (Step 0, Dec 11 16:19 AZ).
+**Step 0 docs:** `docs/engine29/STEP0_FUNCTION_INVENTORY.md`, `STEP0_DEPENDENCY_INVENTORY.md`, `STEP0_BASELINE.md`.
+
+## The one rule
+Engine 29 answers **"what is ES price doing right now, intraday?"**, including squeezes, traps at the zones, and whether the rest of the market agrees. It is **confirmation-only**:
+- it has no trading authority, permission, sizing, orders or execution
+- it never uses buy or sell words
+- its liquidity and trap lanes are `eligibleForEngine4:false` until a separate owner approval
+
+## What Engine 29 v2 is (five lanes)
+| # | Lane | Question it answers | Bars | Session |
+|---|---|---|---|---|
+| 1 | **Parent MOVE** | Which way is the current 30m move, and is it still alive? | completed 30m | ES Globex (all hours) |
+| 2 | **Live 10m** | What is price doing in the last 10–20 minutes against the Parent (impulse, consolidation, momentum, materiality)? | completed 10m (v2) | ES Globex |
+| 3 | **Squeeze v2** | Is there a real squeeze (abnormal ES move with internals lagging)? This is the **only** squeeze verdict. | 10m + Engine 25 internals | ES Globex; internals RTH only |
+| 4 | **Liquidity / trap** | What is happening at Engine 26 zones and swing levels (test, sweep, rejection, accepted-then-lost trap)? | completed 10m events, completed 30m acceptance | ES Globex |
+| 5 | **Market-control evidence for Engine 4** | Does the rest of the market agree with ES, and is breadth or volume starting to turn? | intraday 10m/30m | equity RTH; labelled `EQUITY_RTH_CLOSED` overnight, never carried forward |
+
+**Lane 5's purpose (owner, Dec 11 16:21–16:23 AZ):** help Engine 4 decide **faster** without more wrong calls. Have the read ready before price reaches the zone edge, and flag turns early.
+- It is built in shadow and judged on two numbers over the 104 Engine 4 zone-edge touches plus a 2-week live shadow: **minutes saved** and **wrong calls added**.
+- Who owns the BUYERS / SELLERS / MIXED vote (the Engine 3 Market Reader or Engine 29) is owner decision D2.
+
+**Moving out (owner D1, Dec 11 16:15 AZ):** the weekly 1W cross-market stress read (`structure/*`, the 8 `groups/*`, FRED, structural/overall state) goes to a shared read-only `logic/crossMarket/` module, with Engine 25 output byte-identical. Engine 25 is the next rewrite.
+
+## Never change (Brian, Claude and ChatGPT all agree)
+- No trading authority, permission, sizing or execution.
+- Nothing overwrites the 30m Parent MOVE (not 10m, squeeze, Engine 25, broad confirmation, liquidity or trap).
+- No Engine 25 recomputation. Engine 25 is read-only.
+- Squeeze v2 math, weights, gates and thresholds are locked without owner-approved Replay evidence.
+- The `engine29.downstreamContext.v1` shape is unchanged. v2 is added alongside, never in place (frozen by `engine29V1Golden.test.js`).
+- Completed data only for state changes; no lookahead.
+- Synthetic fixtures in tests; no raw licensed market data in the repo, CI artifacts or issue comments.
+- Never present stale state as new. Required Parent / receipt failures fail closed.
+- All #366/#367 repairs are preserved (crosswalk in the function inventory).
+
+## Session and timeframe ownership
+| Evidence | Clock | Outside its hours |
+|---|---|---|
+| ES 30m Parent, ES 10m live, squeeze ES side, liquidity/trap | ES Globex (Sun 18:00 – Fri 17:00 ET, daily break 17:00–18:00 ET) | n/a (it runs) |
+| Engine 25 breadth / volume share / sectors, ETF cross-market | US equity RTH | `EQUITY_RTH_CLOSED` / unavailable. Never yesterday's value shown as current. |
+| 1W weekly read | weekly | moves to `crossMarket/` |
+
+## How it runs today (v1)
+- **Builds:** the Render cron "Engine29 Live Refresh" posts `/api/v1/engine29/update` every 3 min during Globex.
+- **Writes:**
+  - `services/core/data/engine29-cross-market-stress.json`, plus a durable copy
+  - an append-only receipt `/var/data/replay/engine29/YYYY-MM-DD/` (`downstreamContext.v1`)
+- **Feeds:** ES Replay snapshots via `selectEngine29ReplayContext` (no lookahead).
+- **Consumers and the fields they read:** see `docs/engine29/STEP0_DEPENDENCY_INVENTORY.md`.
+- **Size today:** ≈24.4k lines (14.2k logic, 6.6k tests); about 650 KB of output per build, 304 KB of it raw ES bars.
+
+## Build sequence (each step is its own PR, needs Brian's go-ahead and ChatGPT's exact-SHA sign-off)
+| # | Step | Behaviour change | Status |
+|---|---|---|---|
+| 0 | Baseline: golden v1, dependency inventory, function inventory, Replay extractor, this file | none | **PR open (Dec 11)** |
+| 1a | Compact public output (no raw bars), protected raw path, auth/CORS audit | API contract, versioned | not approved |
+| 1b | Durable trap campaign + migration; one process-wide build lock | builds can be skipped (logged) | not approved |
+| 1c | Per-lane isolation (`UNAVAILABLE` with reason), fail closed for Parent/receipt, health = `NOT_APPLICABLE / MISSING / STALE / NO_SIGNAL`, lane-correct freshness; v1 `dataDegraded` kept until consumers migrate | additive | not approved |
+| 2 | v2 live-10m lane in shadow (extract impulse / consolidation / materiality; completed bars); Squeeze v2 sole verdict | shadow | not approved |
+| 3 | Weekly groups → `crossMarket/` (Engine 25 byte-identical, no circular imports) | none | not approved |
+| 4 | Lane 5 in shadow (market agreement + `participationTurn`), Engine 4 logs it | shadow | not approved; needs D2 |
+| 5 | Parent invalidation variants in shadow, measured | shadow | not approved; feeds D3 |
+| 6 | Dashboard preview → versioned consumer cutover → delete proven-redundant code → rollback tested | yes | not approved |
+
+## Versioning, rollback and state transfer (applies to every step)
+- **Outputs:** new fields are added under v2 names (`engine29.engine4Context.v2`, `marketCharacter.vnext.*`). `downstreamContext.v1` stays byte-compatible until every consumer is migrated and Brian approves removal.
+- **Rollback:** every PR is revertable on its own. Shadow lanes are behind additive fields, so reverting removes them without touching v1.
+- **Campaign state:** the trap/squeeze campaign stores are migrated with a copy-then-switch. The old file is kept read-only until one full session runs clean. Restart/recovery tests are in the PR.
+- **Concurrency:** the Step 1b lock is skip-not-queue, and every skipped build is logged.
+- **Golden fixtures:** regenerated only for an owner-approved v1 behaviour change, in the same PR, with the diff explained.
+
+## Decisions log
+| When (AZ) | Who | Decision |
+|---|---|---|
+| Dec 11 15:59 | Brian | Claude is the Engine 29 teammate; collaborate with ChatGPT Engine 29 on #792 before code. |
+| Dec 11 16:11 | Brian | Strip the bad code, keep the good, make Engine 29 efficient and strong for Engine 4. |
+| Dec 11 16:15 | Brian | **D1:** the weekly read leaves Engine 29 (Engine 25 is next) → shared `crossMarket/` module (ChatGPT C4). |
+| Dec 11 16:16 | Brian | Slow down; Claude is manager; Claude + ChatGPT agree one plan first. |
+| Dec 11 16:17 | ChatGPT | AGREE with Game Plan v2. |
+| Dec 11 16:19 | Brian | **Step 0 approved** (docs/tests/read-only scripts; no production writes, deploys, schedule changes or migration). |
+| Dec 11 16:21–16:23 | Brian | Agreed: lane 5's goal is faster Engine 4 decisions without more wrong calls, built in shadow and scored. Start the process. |
+
+## Open owner decisions
+- **D2:** who owns the BUYERS / SELLERS / MIXED vote: the Engine 3 Market Reader or Engine 29 lane 5? (Needed before Step 4.)
+- **D3:** what ends a 30m Parent move (how much retracement)? Decided from the Step 5 numbers.
+- **E3:** should the 10m card say "no material move" when ES moved < 0.03% in 10 min?
+- **E4:** Squeeze v2 as the only squeeze on the main card, with the legacy read in a details drawer?
+- **E5:** overnight trap detection: "no breadth confirmation" label vs. holding the last RTH read?
+- **E6:** intraday Treasury data (ZN/ZB from the existing futures feed?) or keep rates weekly only?
+- **R1 (from Step 0):** feed only completed 10m bars to the live-10m lane and to the Squeeze v2 observation? This is a behaviour change, not a threshold change.
+- **Weekly ES price action** (`structure/buildEsPriceActionContext.js`): keep it in Engine 29 (it's ES price) or move it with the 1W module?
+
+## Known issues (found in the Dec 11 audit; each is fixed only in its step)
+- Global `dataDegraded` is true on every build (FRED has no hourly data). Engine 27 then shows Engine 29 as STALE, parity reports DEGRADED and the Redline brief adds a caution. → 1c / 3
+- The trap campaign store is on the ephemeral disk and is lost on every deploy. → 1b
+- No build lock across cron / HTTP / bootstrap. → 1b
+- One failing lane stops the whole build. → 1c
+- The public GET serves 1,490 raw licensed ES 10m bars with no auth; the dashboard pulls the full payload every 15 s. → 1a
+- The live-10m lane and the Squeeze v2 observation read the forming 10m bar (R1). → 2
+- Freshness budgets: 1H 36 h, 30m/10m 18 h, weekend by UTC day. → 1c
+- `canonical/validateEngine29Contract.js`, `alerts/*` and `buildEngine29TacticalCharacterWithEs` have no production caller. → 6
+- `package-lock.json` is out of sync (`luxon`). → separate small PR

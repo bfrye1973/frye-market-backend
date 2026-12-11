@@ -1048,3 +1048,10 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-11 — Engine 1 Learner (scheduled daily run)
 - Daily note in `docs/engine1/LEARNING_LOG.md`: up day (6990.5 → 7128.75, close ~7083). 6988–7034 held overnight (fight +4.5; the run under 7000 stayed inside the zone); 7082–7130 fought 3 h (whole-zone −4.7, band measures on the midline), poked 18.75 under late. Edges sat where price turned (1.25–2.5 inside, four times). Midline error avg 13.2 over 4 visits (4.6 for the two full visits; two 1-point edge turns ±21); running 11.0 over 21.
 - No Strategy 1 trades today. No new auto lesson. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch, gap-parking (3 days, conflicts with rule 7), whether 1-point edge turns count.
+
+## 2026-12-11 ~16:30 AZ — Engine 29 Manager (Claude): v2 rewrite plan agreed + Step 0 baseline (#792)
+- Audit of Engine 29 on main `1fddfb2`: ≈24.4k lines; 650 KB output per build (304 KB raw ES bars); the global `dataDegraded` is always true (FRED has no 1H), so Engine 27 / parity / Redline treat Engine 29 as degraded. Trap store is ephemeral, no build lock, legacy 10m labels fire on immaterial moves, and the 10m live + Squeeze v2 observation read the forming bar (R1).
+- Game Plan v2 agreed with ChatGPT Engine 29 on #792 (ChatGPT AGREE 7638429869). Owner approved Step 0 (16:19) and D1 (the weekly read moves to a shared `crossMarket/` module).
+- Step 0 PR: `docs/engines/ENGINE29.md`; `docs/engine29/STEP0_{FUNCTION_INVENTORY,DEPENDENCY_INVENTORY,BASELINE}.md`; golden v1 harness + fixtures + `engine29V1Golden.test.js`; read-only `inventoryDependencies.js` and `extractReplayCohorts.js` + tests; CI `engine29-v1-baseline.yml`. Docs, tests and read-only scripts only.
+- ES Replay holds 9 trading days (Nov 30 – Dec 11), **missing Dec 4**. The receipts dir on the Render disk is unverified.
+- Waits on: ChatGPT exact-SHA review, owner merge, owner OK to run the receipt extraction on the Render disk, owner decisions D2/D3/E3–E6/R1.

@@ -1,0 +1,45 @@
+name: Engine29 v1 baseline (Step 0, #792)
+# Runs on every PR that touches Engine 29 or its consumers, so any change to
+# frozen v1 behaviour is caught before review. Synthetic fixtures only.
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine29/**"
+      - "services/core/jobs/*ngine29*"
+      - "services/core/routes/engine29*"
+      - "services/core/logic/engine25/engine29/**"
+      - "services/core/logic/engine4/v2/readEngine29ForEngine4.js"
+      - "services/core/qa/engine29Step0/**"
+      - "services/core/tests/engine29*"
+      - "services/core/tests/fixtures/engine29Golden/**"
+      - ".github/workflows/engine29-v1-baseline.yml"
+  workflow_dispatch:
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install runtime dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Golden v1 baseline + downstreamContext.v1 contract
+        run: node --test services/core/tests/engine29V1Golden.test.js
+      - name: All Engine29 regression tests + direct consumers
+        run: |
+          node --test services/core/tests/engine29*.test.js \
+            services/core/tests/engine25Engine29*.test.js \
+            services/core/tests/engine4V2Engine29Consumption.test.js \
+            services/core/tests/engine27Engine25Engine29Context20261025.test.js
+      - name: Legacy acceptance scripts
+        run: |
+          node services/core/logic/engine29/qa/runOverallStateAcceptanceTests.js
+          node services/core/logic/engine29/qa/runTacticalCharacterAcceptanceTests.js
+      - name: Step 0 read-only scripts parse
+        run: |
+          node --check services/core/qa/engine29Step0/inventoryDependencies.js
+          node --check services/core/qa/engine29Step0/goldenScenario.js
+          node --check services/core/qa/engine29Step0/extractReplayCohorts.js
