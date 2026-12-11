@@ -43,8 +43,10 @@ test("cycle: GO LONG when longs are winning the midline; entry OK after the 2nd 
 });
 
 test("Engine 6 live gate approves the new engine's record only with Engine 4 v8 confirming in the same visit", () => {
+  // Engine 4 v8's real record shape: two distinct completed 5m bars (Engine 6 #763 checks them for the new engine).
   const v8 = { ok: true, health: { ok: true }, evaluatedAt: new Date(END).toISOString(), side: "BUYERS", state: "CONFIRMED", visitId: "v1", zoneId: "z1",
-    confirmedAtBarCloseMs: END - 5 * MIN, visitStartedAt: new Date(T0 + 10 * MIN).toISOString() };
+    bar1: { startMs: END - 10 * MIN, closeTimeMs: END - 5 * MIN, side: "BUYERS" }, bar2: { startMs: END - 5 * MIN, closeTimeMs: END, side: "BUYERS" },
+    confirmedAtBarCloseMs: END, visitStartedAt: new Date(T0 + 10 * MIN).toISOString() };
   const { asV7 } = run();
   assert.equal(asV7.visit.visitId, "v1"); // Engine 26's visit id; Engine 4 must take the same id from Engine 26 (Engine 4 change)
   const e4 = engine4ConfirmFromV8({ v8, v7: asV7, evaluationTimeMs: END });
