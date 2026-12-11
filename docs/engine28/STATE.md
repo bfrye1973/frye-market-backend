@@ -1,5 +1,6 @@
 # Engine 28 — State
 
+Updated: 2026-12-11 (Engine 3 Lead, owner request: briefing on the new Engine 3, `docs/engine28/ENGINE3_NEXT.md`).
 Updated: 2026-12-09 (Engine 28 developer, Gear Coach recorder, flag OFF).
 Updated: 2026-12-08 (Engine 28 developer, GO limit backup PR A, flag OFF).
 Updated: 2026-12-08 (Engine 28 developer, What-If BUFFER_HALFSTOP, shadow).
@@ -7,6 +8,7 @@ Updated: 2026-12-07 (Engine 28 developer, What-If Log, shadow). Previously 2026-
 Updated: 2026-12-07 (Engine 28 developer, Learning tab: every bot + backtests index). Previously 2026-12-06 (Engine 8 manager, owner: taken text shows his 2 MES). Previously 2026-12-05 (Engine 8 manager, profit-lock MOVE STOP alerts). Previously 2026-12-05 (Engine 8 manager, #626 halfway-to-P1 breakeven). Previously 2026-12-02 (Engine 28 developer, #503 Engine 26 near-zone V1). Previously 2026-12-01 (Verifier, #493 Daily Trade Review). Previously 2026-11-29 (Atlas, Engine 28 Manager). Reviewer: Sentinel. Team merged (#436). Every Engine 28 PR updates this file (CI enforces it).
 
 ## Now
+- **Dec 11 06:42 AZ (owner):** the **new Engine 3 trades** (`ENGINE3_NEXT_LIVE_ENABLED=yes`, with Engine 4's `ENGINE4_V8_ENGINE26_VISIT_ENABLED=yes`). Read `docs/engine28/ENGINE3_NEXT.md`. To do for Engine 28 (owner decides): the Pipeline Doctor still reads the old v5 Engine 3 / old Engine 4; the GO-limit backup works only with v7 (off).
 - **Dec 10 (owner):** the ES replay archive (run-all step 3C) no longer gates Engine 8's auto-paper step 4. Cause: disk 100% full; archive write failures blocked new PAPER entries.
 - **Dec 9 16:42 (owner):** both Dec 9 stop changes (#716 midline at halfway, #717 BE-until-halfway-P2 + 30%) are REVERTED to keep the learning system consistent. Live again: halfway to P1 -> breakeven; after P1 -> 50% lock right away.
 - **Dec 6 (owner):** Watchdog "TRADE TAKEN" text now shows the owner's own trade: 2 MES, risk for 2, P1 (contract 1) and P2 (contract 2); no P3 (same price as P2). `WATCHDOG_OWNER_CONTRACTS` can change the count.
