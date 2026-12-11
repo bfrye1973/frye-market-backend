@@ -1016,3 +1016,9 @@ Newest at the bottom. One short entry per work session.
 - Sentinel #765 fixes: one switch from the anchors file (16:30Z; before it every view = main, checked by hashing cards + touch layer + fibLevels + Engine 3 at 555 times vs main); hard-limit rows `displayOnly` (Engine 3 `readSubmicroCard` skips them and reads `readerRatios`; Engine 4 v8 `context.js` skips them) — needs the Engine 3 Lead's OK; W4 sixth box capped at the hard limit; `BROKEN_ON_CLOSE` in the #708 vocabulary (normal priority; older closes seeded silently).
 - Frontend not checked (other repo): if the Minute card still says "Targets: none published", the dashboard may read `next.levels`; the NEXT row is in `next.rows` / fibLevels `nextRows`.
 - Waits on: Engine 3 Lead OK, Sentinel, owner merge.
+
+## 2026-12-11 — Engine 26 Manager (Claude): visit continuity v2 (#771)
+- Cause of visit restarts at 09:00/09:19/09:34/09:38: server OOM-killed (2 GB limit) 9 times this morning (07:06–09:36 AZ) plus 9:00 deploy; each restart lost the previous cycle and the re-entry rule minted a new visit.
+- Fix behind `ENGINE26_VISIT_CONTINUITY_V2` (default OFF): completed bars decide exits, continuing visits keep start, hold on missing inputs (15 min), last location saved on persistent disk. 9 new tests; replay of Dec 11 gives one visit.
+- Pre-existing failing tests on main (not CI): tests/engine26/, engine26BPipeline #35, 26B geometry 105–109, rollover 111–112 — unchanged.
+- Waits on owner: merge, then switch flip; separate decision on the memory kills (plan size / memory use).

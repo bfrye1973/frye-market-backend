@@ -22,7 +22,8 @@
 
 import { buildEngine26AWaitingContract } from "./buildEngine26LocationCandidate.js";
 import { readEngine26ManualImbalanceZones } from "./readManualImbalanceZones.js";
-import { resolveEngine26ALocation, normalizeOwnerZones } from "./engine26ALocation.js";
+import { resolveEngine26ALocation, normalizeOwnerZones, isEngine26VisitContinuityV2Enabled } from "./engine26ALocation.js";
+import { readEngine26VisitStore, writeEngine26VisitStore, pickPreviousLocation } from "./engine26VisitStore.js";
 import { isEngine26MidlineZonesEnabled } from "./zoneGeometry.js";
 
 const SETUP_CLASS = "NEGOTIATED_ZONE_ROTATION";
@@ -380,6 +381,7 @@ export function buildEngine26AV3({
   );
   const negotiatedZones = Array.isArray(inventory?.negotiatedZones) ? inventory.negotiatedZones : [];
   const midlineZones = isEngine26MidlineZonesEnabled(env);
+  const visitContinuityV2 = isEngine26VisitContinuityV2Enabled(env);
   const contract =
     String(env?.ES_CONTRACT_OVERRIDE || "").trim() ||
     inventory?.displayFuturesContractCode ||
@@ -393,9 +395,15 @@ export function buildEngine26AV3({
     bars10m,
     snapshotTime,
     openPaperTrades,
-    previousLocation: previousLocationCandidate?.engine26LocationV3 ?? null,
+    previousLocation: visitContinuityV2
+      ? pickPreviousLocation(previousLocationCandidate?.engine26LocationV3 ?? null, readEngine26VisitStore({ symbol, env }))
+      : previousLocationCandidate?.engine26LocationV3 ?? null,
     midlineZones,
+    visitContinuityV2,
   });
+  if (visitContinuityV2 && engine26Location?.heldFromPrevious !== true) {
+    writeEngine26VisitStore(engine26Location, { symbol, env });
+  }
   if (inventory?.ok === false) {
     engine26Location.reasonCodes.push(...(inventory.reasonCodes || ["ENGINE26A_OWNER_ZONES_UNAVAILABLE"]));
   }

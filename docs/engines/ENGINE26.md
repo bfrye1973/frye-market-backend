@@ -45,5 +45,16 @@ Code: `logic/engine26/zoneGeometry.js` (pure, one source for Engines 3, 4 and En
 - OFF: everything as before; the midline view is published as `engine26Location.midlineShadow` and the geometry fields (`midline`, `tradeZone`, `readBand`, `nextZoneUp/Down`) ride on every zone and on `locationAlarm` for Engine 3 to compare.
 - Week replay (Dec 2-7, today's zones): buffer 24 visits / 14 shut-offs; midline bar-end 75 visits / 1 shut-off. With zones every ~60-80 pts the alarm is on ~100% of the time.
 
+## Visit continuity v2 (`ENGINE26_VISIT_CONTINUITY_V2`, default OFF) — issue #771, Dec 11 2026
+
+Rule: **a visit never restarts while price stays in the zone or its buffer, including after a server restart.**
+- Only a **completed 10m bar** that does not touch the zone or its approach-side buffer ends a visit. One odd cycle (crash, missing price, second builder) never starts a new one. The old single-cycle "re-entry same bar" rule is not used when the switch is on.
+- While a visit continues its start time (and visitId) never changes.
+- A cycle with no price or no completed 10m bars holds the last location for up to 15 min (`ENGINE26A_INPUT_MISSING_HELD_PREVIOUS`).
+- Last location is saved on the persistent disk (`$REPLAY_DATA_DIR/engine26/visit-state-es.json`, atomic write) so out-of-memory kills and deploys don't lose it.
+- Replay Dec 11 09:00–10:10, zone 7082–7130, with the morning's crash times: old code restarted at 09:15, 09:19, 09:35, 09:38; v2 gives one visit (start 08:30 bar).
+- Cause found: the server was killed for running out of memory (2 GB) 9 times that morning; each restart lost the previous cycle. Memory itself is a separate owner item.
+- Switch flip needs owner OK.
+
 ## 26B — geometry
 Current code `logic/engine26/strategy1/` (unchanged in the 26A PR). Rewrite into one pure `engine26bGeometry.js` comes after 26A.
