@@ -1,12 +1,13 @@
 // Owner ticket safety fixes (owner Dec 11, 2026, after a 3-lot LIVE short with partial stops):
 // total cap, no orders against an open position, Protect position, Close any size, move a 3-lot stop.
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { ownerPlaceOrder, ownerProtectPosition, ownerClosePosition, ownerMoveStop } from "../logic/trading/ironbeam/ownerOrders.js";
+import { ownerPlaceOrder, ownerProtectPosition, ownerClosePosition, ownerMoveStop, _resetOwnerTicketMemory } from "../logic/trading/ironbeam/ownerOrders.js";
 
 const ENV = { OWNER_ORDER_KEY: "owner-key-123456", OWNER_ORDER_TICKET_ENABLED: "1", IRONBEAM_DEMO_USERNAME: "u", IRONBEAM_DEMO_PASSWORD: "p", IRONBEAM_DEMO_API_KEY: "k",
   IRONBEAM_LIVE_USERNAME: "lu", IRONBEAM_LIVE_PASSWORD: "lp", IRONBEAM_LIVE_API_KEY: "lk", IRONBEAM_LIVE_CONFIRMED: "YES" };
 const quiet = async () => ({ ok: true });
+beforeEach(() => _resetOwnerTicketMemory());
 const SHORT = { account: "LIVE", contract: "MESZ26", side: "SELL", quantity: 1, entryType: "LIMIT", limitPrice: 7099, stopPrice: 7111, targetPrice: 7030 };
 
 // Fake Ironbeam with a settable position, orders and price.
@@ -104,4 +105,60 @@ test("Move stop works on a 3-lot LIVE stop", async () => {
   const r = await ownerMoveStop({ account: "LIVE", stopPrice: 7100 }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(b.st.orders[0].stopPrice, 7100);
+});
+
+test("review: a waiting entry's bracket stop does NOT count as protecting the position", async () => {
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -1, price: 7098 },
+    orders: [{ orderId: "E1", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "NEW", side: "SELL", quantity: 1, limitPrice: 7105,
+      childOrders: [{ orderId: "E1-SL", orderType: "STOP", status: "NEW", side: "BUY", quantity: 1, stopPrice: 7115 }] }] });
+  const r = await ownerProtectPosition({ account: "DEMO", stopPrice: 7110 }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.quantity, 1);
+});
+
+test("review: no price -> Protect refused (never a wrong-side stop)", async () => {
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -1, price: 7098 } });
+  const f = async (url, init) => (url.includes("/market/quotes") ? { ok: true, status: 200, text: async () => JSON.stringify({ Quotes: [] }) } : b.fetchImpl(url, init));
+  assert.equal((await ownerProtectPosition({ account: "LIVE", stopPrice: 7105 }, { env: ENV, send: quiet, fetchImpl: f })).error, "NO_PRICE_TO_CHECK_STOP_TRY_AGAIN_IN_15S");
+});
+
+test("review: cancelling the stop of an open position needs explicit confirmation", async () => {
+  const { ownerCancelGroup } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -3, price: 7098 },
+    orders: [{ orderId: "S1", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "NEW", side: "BUY", quantity: 3, stopPrice: 7105 }] });
+  assert.equal((await ownerCancelGroup({ account: "LIVE", orderId: "S1" }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl })).error, "THIS_IS_YOUR_POSITION_STOP_CONFIRM_TO_CANCEL");
+  assert.equal(b.st.orders[0].status, "NEW");
+  assert.equal((await ownerCancelGroup({ account: "LIVE", orderId: "S1", confirmNoStop: true }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl })).ok, true);
+});
+
+test("review: two clicks at once can't pass the cap; an order not yet listed still counts", async () => {
+  const b = broker();
+  const slow = async (url, init) => {
+    // Ironbeam doesn't list new orders yet: hide them from the order list.
+    if (/\/order\/[^/]+\/ANY$/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify({ orders: [] }) };
+    return b.fetchImpl(url, init);
+  };
+  const go = () => ownerPlaceOrder({ ...SHORT, quantity: 2 }, { env: ENV, send: quiet, fetchImpl: slow });
+  const [a, c] = await Promise.all([go(), go()]);
+  assert.equal([a, c].filter((x) => x.ok).length, 1);
+  assert.equal([a, c].find((x) => !x.ok).error, "TOTAL_OVER_CAP");
+});
+
+test("review: a timeout on place says 'may have been sent', and that order still counts", async () => {
+  const b = broker();
+  let first = true;
+  const f = async (url, init) => {
+    if (url.includes("/place") && first) { first = false; return { ok: false, status: 504, text: async () => "" }; }
+    if (/\/order\/[^/]+\/ANY$/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify({ orders: [] }) };
+    return b.fetchImpl(url, init);
+  };
+  const r = await ownerPlaceOrder({ ...SHORT, quantity: 2 }, { env: ENV, send: quiet, fetchImpl: f });
+  assert.equal(r.error, "UNCLEAR_MAY_HAVE_BEEN_SENT_CHECK_BEFORE_RESENDING");
+  assert.equal((await ownerPlaceOrder(SHORT, { env: ENV, send: quiet, fetchImpl: f })).error, "TOTAL_OVER_CAP");
+});
+
+test("review: blank or bad size is an error, not 1 contract", async () => {
+  const b = broker();
+  assert.equal((await ownerPlaceOrder({ ...SHORT, quantity: "" }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl })).error, "SIZE_MUST_BE_A_WHOLE_NUMBER_1_OR_MORE");
+  assert.equal((await ownerPlaceOrder({ ...SHORT, quantity: 1.5 }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl })).error, "SIZE_MUST_BE_A_WHOLE_NUMBER_1_OR_MORE");
 });

@@ -69,6 +69,37 @@ async function exposure(c) {
   return { ok: true, positions, working };
 }
 
+// One owner action at a time per account (review Dec 11): place / protect / close / cancel /
+// move never interleave, so two clicks (two tabs, phone + desktop) can't both pass the cap or
+// a Protect stop can't land after a Close.
+const locks = new Map();
+function oneAtATime(acc, fn) {
+  const prev = locks.get(acc) || Promise.resolve();
+  const run = prev.then(fn, fn);
+  locks.set(acc, run.catch(() => null));
+  return run;
+}
+
+// Orders the ticket just sent, counted toward the cap for a short while in case Ironbeam's
+// order list doesn't show them yet (a quick resend must not slip past the cap).
+const RECENT_MS = 20000;
+const recent = new Map();
+function recentWaiting(acc, working, nowMs = Date.now()) {
+  const list = (recent.get(acc) || []).filter((r) => nowMs - r.at < RECENT_MS);
+  recent.set(acc, list);
+  const seen = new Set(working.map((x) => String(x.orderId)));
+  return list.filter((r) => !r.orderId || !seen.has(String(r.orderId)));
+}
+export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); }
+
+// A stop protects the POSITION only when it is not the stop of an entry still waiting to fill.
+function protectingStops(working, stopSide, exchSym) {
+  const workingIds = new Set(working.map((x) => String(x.orderId)));
+  return working.filter((x) => isStop(x) && String(x.side).toUpperCase() === stopSide
+    && (!exchSym || !x.exchSym || String(x.exchSym) === exchSym)
+    && (!x.parentOrderId || !workingIds.has(String(x.parentOrderId))));
+}
+
 const client = (env, acc, fetchImpl) =>
   createIronbeamClient({ env, account: acc, purpose: "OWNER_TICKET", ...(fetchImpl ? { fetchImpl } : {}) });
 
@@ -116,7 +147,11 @@ export async function ownerStatus({ account: a, contract, env = process.env, fet
 
 // Place: { account, contract ("MESH27"), side BUY|SELL, quantity, entryType LIMIT|MARKET,
 //          limitPrice, stopPrice, targetPrice? }
-export async function ownerPlaceOrder(req = {}, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+export async function ownerPlaceOrder(req = {}, opts = {}) {
+  const acc = account(req.account);
+  return acc ? oneAtATime(acc, () => placeOrderNow(req, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+}
+async function placeOrderNow(req, { env = process.env, send = sendPushover, fetchImpl } = {}) {
   try {
     const acc = account(req.account);
     const blocked = precheck(env, acc);
@@ -135,7 +170,8 @@ export async function ownerPlaceOrder(req = {}, { env = process.env, send = send
     if (entryType === "LIMIT" && !onTick(limitPrice)) return { ok: false, error: "LIMIT_PRICE_MUST_BE_ON_0.25_TICK" };
     if (!onTick(stop)) return { ok: false, error: "STOP_PRICE_MUST_BE_ON_0.25_TICK" };
     if (target !== null && !onTick(target)) return { ok: false, error: "TARGET_PRICE_MUST_BE_ON_0.25_TICK" };
-    const qty = num(req.quantity) ?? 1;
+    const qty = num(req.quantity);
+    if (!(qty >= 1) || !Number.isInteger(qty)) return { ok: false, error: "SIZE_MUST_BE_A_WHOLE_NUMBER_1_OR_MORE" };
     const c = client(env, acc, fetchImpl);
     // Owner Dec 11, 2026: the cap is on the TOTAL (open position + entry orders still waiting +
     // this order), not per order. And an order against an open position is refused: closing
@@ -148,11 +184,19 @@ export async function ownerPlaceOrder(req = {}, { env = process.env, send = send
     const waiting = ex.working.filter((x) => isEntry(x) && String(x.side).toUpperCase() !== (side === "BUY" ? "SELL" : "BUY"));
     if (ex.working.some((x) => isEntry(x) && String(x.side).toUpperCase() === (side === "BUY" ? "SELL" : "BUY"))) return { ok: false, error: "OPPOSITE_ENTRY_ORDER_WORKING_CANCEL_IT_FIRST" };
     const cap = ironbeamConfig(env, acc).contracts;
-    const open = ex.positions.reduce((n, x) => n + x.quantity, 0) + waiting.reduce((n, x) => n + Math.abs(num(x.quantity) || 0), 0);
+    const justSent = recentWaiting(acc, ex.working);
+    if (justSent.some((x) => x.side !== side)) return { ok: false, error: "OPPOSITE_ENTRY_ORDER_WORKING_CANCEL_IT_FIRST" };
+    const open = ex.positions.reduce((n, x) => n + x.quantity, 0) + waiting.reduce((n, x) => n + Math.abs(num(x.quantity) || 0), 0)
+      + justSent.reduce((n, x) => n + x.qty, 0);
     if (open + qty > cap) return { ok: false, error: "TOTAL_OVER_CAP", cap, alreadyOpen: open, room: Math.max(0, cap - open) };
     const r = await c.placeEntryWithStop({ exchSym, side, quantity: qty, entryType, limitPrice, stopLoss: stop, takeProfit: target });
-    const summary = `${side} ${num(req.quantity) ?? 1} ${req.contract} ${entryType}${limitPrice !== null ? ` @ ${limitPrice}` : ""} | stop ${stop}${target !== null ? ` | target ${target}` : ""}`;
+    if (r.ok || r.unclear) { const l = recent.get(acc) || []; l.push({ at: Date.now(), qty, side, orderId: r.orderId ?? null }); recent.set(acc, l); }
+    const summary = `${side} ${qty} ${req.contract} ${entryType}${limitPrice !== null ? ` @ ${limitPrice}` : ""} | stop ${stop}${target !== null ? ` | target ${target}` : ""}`;
     console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_PLACE", account: acc, ok: r.ok, error: r.error ?? null, summary }));
+    if (r.unclear) {
+      await notify(send, `Ironbeam ${acc}: your order MAY HAVE BEEN SENT`, `${summary}\nNo clear answer (${r.error}). Check open orders before sending again.`);
+      return { ok: false, error: "UNCLEAR_MAY_HAVE_BEEN_SENT_CHECK_BEFORE_RESENDING", detail: r.error, summary };
+    }
     await notify(send, r.ok ? `Ironbeam ${acc}: your order sent` : `Ironbeam ${acc}: your order REFUSED`, r.ok ? summary : `${summary}\n${r.error}`);
     return r.ok ? { ok: true, account: acc, orderId: r.orderId, summary } : { ok: false, error: r.error, detail: r.data ?? null, summary };
   } catch {
@@ -161,7 +205,11 @@ export async function ownerPlaceOrder(req = {}, { env = process.env, send = send
 }
 
 // Move every working MES stop in the account to stopPrice (owner's choice: up or down).
-export async function ownerMoveStop(req = {}, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+export async function ownerMoveStop(req = {}, opts = {}) {
+  const acc = account(req.account);
+  return acc ? oneAtATime(acc, () => moveStopNow(req, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+}
+async function moveStopNow(req, { env = process.env, send = sendPushover, fetchImpl } = {}) {
   try {
     const acc = account(req.account);
     const blocked = precheck(env, acc);
@@ -187,7 +235,11 @@ export async function ownerMoveStop(req = {}, { env = process.env, send = sendPu
 }
 
 // Cancel every working MES order in the account (does not close a filled position).
-export async function ownerCancelAll(req = {}, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+export async function ownerCancelAll(req = {}, opts = {}) {
+  const acc = account(req.account);
+  return acc ? oneAtATime(acc, () => cancelAllNow(req, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+}
+async function cancelAllNow(req, { env = process.env, send = sendPushover, fetchImpl } = {}) {
   try {
     const acc = account(req.account);
     if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
@@ -207,7 +259,11 @@ export async function ownerCancelAll(req = {}, { env = process.env, send = sendP
 
 // Cancel ONE order group (owner Dec 11, 2026): the order with this id plus its stop/target
 // children (orders whose parentOrderId is this id). Other orders are left alone.
-export async function ownerCancelGroup(req = {}, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+export async function ownerCancelGroup(req = {}, opts = {}) {
+  const acc = account(req.account);
+  return acc ? oneAtATime(acc, () => cancelGroupNow(req, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+}
+async function cancelGroupNow(req, { env = process.env, send = sendPushover, fetchImpl } = {}) {
   try {
     const acc = account(req.account);
     if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
@@ -215,11 +271,16 @@ export async function ownerCancelGroup(req = {}, { env = process.env, send = sen
     const id = String(req.orderId || "").trim();
     if (!id) return { ok: false, error: "ORDER_ID_REQUIRED" };
     const c = client(env, acc, fetchImpl);
-    const o = await c.getOrders("ANY");
-    if (!o.ok) return { ok: false, error: o.error };
-    const group = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x) && isWorking(x)
-      && (String(x.orderId) === id || String(x.parentOrderId ?? "") === id));
+    const ex = await exposure(c);
+    if (!ex.ok) return { ok: false, error: ex.error };
+    const group = ex.working.filter((x) => String(x.orderId) === id || String(x.parentOrderId ?? "") === id);
     if (group.length === 0) return { ok: false, error: "NO_WORKING_ORDER_WITH_THAT_ID" };
+    // Cancelling a stop that protects an open position needs the owner's explicit OK.
+    const protects = ex.positions.some((pos) => {
+      const prot = protectingStops(ex.working, pos.side === "LONG" ? "SELL" : "BUY", pos.exchSym).map((x) => String(x.orderId));
+      return group.some((g) => prot.includes(String(g.orderId)));
+    });
+    if (protects && req.confirmNoStop !== true) return { ok: false, error: "THIS_IS_YOUR_POSITION_STOP_CONFIRM_TO_CANCEL" };
     const seen = new Set();
     const results = [];
     for (const w of group) {
@@ -237,7 +298,11 @@ export async function ownerCancelGroup(req = {}, { env = process.env, send = sen
 // Protect position (owner Dec 11, 2026): one STOP for the part of the open position that has
 // no stop yet, at the owner's price. Risk reducing: allowed even with the kill switch on.
 // The stop must be on the losing side of the current price (above it for a short).
-export async function ownerProtectPosition(req = {}, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+export async function ownerProtectPosition(req = {}, opts = {}) {
+  const acc = account(req.account);
+  return acc ? oneAtATime(acc, () => protectNow(req, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+}
+async function protectNow(req, { env = process.env, send = sendPushover, fetchImpl } = {}) {
   try {
     const acc = account(req.account);
     if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
@@ -252,15 +317,15 @@ export async function ownerProtectPosition(req = {}, { env = process.env, send =
     const pos = ex.positions[0];
     if (!pos.side) return { ok: false, error: "POSITION_SIDE_UNKNOWN" };
     const stopSide = pos.side === "LONG" ? "SELL" : "BUY";
-    const covered = ex.working.filter((x) => isStop(x) && String(x.side).toUpperCase() === stopSide && String(x.exchSym) === pos.exchSym)
-      .reduce((n, x) => n + Math.abs(num(x.quantity) || 0), 0);
+    const covered = protectingStops(ex.working, stopSide, pos.exchSym).reduce((n, x) => n + Math.abs(num(x.quantity) || 0), 0);
     const need = pos.quantity - covered;
     if (need <= 0) return { ok: false, error: "ALREADY_FULLY_PROTECTED_USE_MOVE_STOP", covered, position: pos.quantity };
     if (need > MES_CLOSE_SANITY_MAX) return { ok: false, error: "QUANTITY_OVER_SANITY_LIMIT" };
     const q = await c.getQuotes([pos.exchSym]).catch(() => null);
     const row = q?.ok ? q.quotes.find((x) => String(x?.s || "").toUpperCase() === pos.exchSym) : null;
     const mkt = row ? (num(row.l) ?? num(row.a) ?? num(row.b)) : null;
-    if (mkt !== null && (pos.side === "SHORT" ? !(price > mkt) : !(price < mkt))) {
+    if (mkt === null) return { ok: false, error: "NO_PRICE_TO_CHECK_STOP_TRY_AGAIN_IN_15S" };
+    if (pos.side === "SHORT" ? !(price > mkt) : !(price < mkt)) {
       return { ok: false, error: pos.side === "SHORT" ? "STOP_MUST_BE_ABOVE_PRICE_FOR_A_SHORT" : "STOP_MUST_BE_BELOW_PRICE_FOR_A_LONG", price: mkt };
     }
     const r = await c.placeProtectiveStop({ exchSym: pos.exchSym, side: stopSide, quantity: need, stopPrice: price });
@@ -276,7 +341,11 @@ export async function ownerProtectPosition(req = {}, { env = process.env, send =
 // Close position (owner Dec 11, 2026): cancel every working MES order first (so no stop or
 // target is left behind), then sell/buy at market to flatten each MES position.
 // Allowed even while the kill switch is on (it only reduces risk).
-export async function ownerClosePosition(req = {}, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+export async function ownerClosePosition(req = {}, opts = {}) {
+  const acc = account(req.account);
+  return acc ? oneAtATime(acc, () => closeNow(req, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+}
+async function closeNow(req, { env = process.env, send = sendPushover, fetchImpl } = {}) {
   try {
     const acc = account(req.account);
     if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
@@ -294,12 +363,15 @@ export async function ownerClosePosition(req = {}, { env = process.env, send = s
     // Re-check: never flatten while an order is still working (it could open a new position).
     const o2 = await c.getOrders("ANY");
     const still = o2.ok ? flattenOrders(o2.orders).filter((x) => x.orderId && isMes(x) && isWorking(x)) : null;
-    if (!still || still.length > 0) {
-      await notify(send, `Ironbeam ${acc}: close NOT done`, `${still ? still.length : "?"} order(s) could not be cancelled. Position left open.`);
-      return { ok: false, error: "ORDERS_STILL_WORKING", cancelled };
-    }
+    // From here some stops may already be cancelled: any failure is reported as NO STOP.
+    const openAtStart = pre.positions.length > 0;
+    const noStop = async (why) => {
+      if (openAtStart) await notify(send, `Ironbeam ${acc}: CLOSE FAILED — POSITION MAY HAVE NO STOP`, why);
+      return { ok: false, error: openAtStart ? "CLOSE_FAILED_POSITION_OPEN_NO_STOP" : "CLOSE_FAILED_ORDERS_PARTLY_CANCELLED", detail: why, cancelled };
+    };
+    if (!still || still.length > 0) return noStop(`${still ? still.length : "?"} order(s) could not be cancelled; position not closed. Check Ironbeam now.`);
     const p = await c.getPositions();
-    if (!p.ok) return { ok: false, error: p.error, cancelled };
+    if (!p.ok) return noStop(`Could not re-read the position (${p.error}). Check Ironbeam now.`);
     const closed = [];
     for (const pos of p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0)) {
       const qty = Math.abs(Number(pos.quantity));
@@ -319,6 +391,6 @@ export async function ownerClosePosition(req = {}, { env = process.env, send = s
       closed.length ? closed.map((x) => `${x.side ?? ""} ${x.quantity ?? ""} ${x.symbol} ${x.ok ? "closed at market" : x.error}`).join("\n") : "No open position.");
     return { ok, account: acc, cancelled, closed };
   } catch {
-    return { ok: false, error: "OWNER_CLOSE_EXCEPTION" };
+    return { ok: false, error: "CLOSE_FAILED_POSITION_OPEN_NO_STOP", detail: "OWNER_CLOSE_EXCEPTION" };
   }
 }

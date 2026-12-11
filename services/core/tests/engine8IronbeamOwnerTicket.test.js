@@ -1,7 +1,7 @@
 // Owner order ticket (owner Dec 10, 2026): owner's own Ironbeam orders from the dashboard.
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { ownerKeyOk, ownerPlaceOrder, ownerMoveStop, ownerCancelAll, ownerStatus } from "../logic/trading/ironbeam/ownerOrders.js";
+import { ownerKeyOk, ownerPlaceOrder, ownerMoveStop, ownerCancelAll, ownerStatus, _resetOwnerTicketMemory } from "../logic/trading/ironbeam/ownerOrders.js";
 
 function stubFetch() {
   const calls = [];
@@ -35,6 +35,7 @@ const KEY = "owner-key-123456";
 const ENV = { OWNER_ORDER_KEY: KEY, OWNER_ORDER_TICKET_ENABLED: "1", IRONBEAM_DEMO_USERNAME: "u", IRONBEAM_DEMO_PASSWORD: "p", IRONBEAM_DEMO_API_KEY: "k",
   IRONBEAM_LIVE_USERNAME: "lu", IRONBEAM_LIVE_PASSWORD: "lp", IRONBEAM_LIVE_API_KEY: "lk", IRONBEAM_LIVE_CONFIRMED: "YES" };
 const quiet = async () => ({ ok: true });
+beforeEach(() => _resetOwnerTicketMemory());
 const ORDER = { account: "DEMO", contract: "MESH27", side: "BUY", quantity: 1, entryType: "LIMIT", limitPrice: 7312, stopPrice: 7272, targetPrice: 7362 };
 
 test("key check: right key only; no key configured = closed", () => {
@@ -141,7 +142,7 @@ test("close position: if an order can't be cancelled, the position is NOT flatte
     return json(200, { orderId: "X" });
   };
   const r = await ownerClosePosition({ account: "LIVE" }, { env: ENV, send: quiet, fetchImpl });
-  assert.equal(r.error, "ORDERS_STILL_WORKING");
+  assert.equal(r.error, "CLOSE_FAILED_POSITION_OPEN_NO_STOP"); // position open, stop may be gone: say so
   assert.equal(calls.some((u) => u.includes("/place")), false);
 });
 
