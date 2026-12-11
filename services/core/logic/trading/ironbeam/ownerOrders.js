@@ -614,7 +614,7 @@ async function closeNow(req, { env = process.env, send = sendPushover, fetchImpl
       closed.push({ symbol: pos.exchSym, side: isLong ? "LONG" : "SHORT", quantity: qty, ok: r.ok, error: r.error ?? null });
     }
     const ok = closed.every((x) => x.ok);
-    if (ok && cancelling.length) await notify(send, `Ironbeam ${acc}: closed — ${cancelling.length} order(s) still cancelling`, "Position closed at market. Check Ironbeam that those orders finish cancelling.");
+    if (ok && cancelling.length) await notify(send, `Ironbeam ${acc}: closed — ${cancelling.length} order(s) still cancelling`, "Position closed at market, but a stop or order was still being cancelled. If it fills before the cancel lands it could open a NEW position. Check Ironbeam now.");
     if (!ok) {
       await notify(send, `Ironbeam ${acc}: CLOSE FAILED — POSITION OPEN WITH NO STOP`, closed.filter((x) => !x.ok).map((x) => `${x.symbol} ${x.error}`).join("\n"));
       return { ok: false, error: "CLOSE_FAILED_POSITION_OPEN_NO_STOP", account: acc, cancelled, closed };
