@@ -13,22 +13,50 @@ export { extractJson, factPrices };
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const arr = (x) => (Array.isArray(x) ? x : []);
 const q = (x) => Math.round(x * 4) / 4;
-// Trade-call words. "buyers" / "sellers" / "selling pressure" / "as long as" / "shortest" describe and are fine.
-const FORBIDDEN_VERB = /\b(buy|sell)(?![\w-])/i; // "sell-off" / "buyers" describe
-const FORBIDDEN_I = /\b(go long|go short|buy now|sell now|you should (buy|sell)|enter (a |the )?(long|short|trade|position)|take (a |the )?(long|short|trade|position)|exit (the )?(long|short|trade|position)|long (entry|position|trade|setup)|short (entry|position|trade|setup)|get out|close the (long|short|position)|place an order|stop loss|take profit)\b/i;
-const FORBIDDEN_GO = /\bGO\b/; // case-sensitive: the trade signal word
-// long / short / buying / selling used as a call or advice (Sentinel #761): "short it here", "shorting into 7300", "longs should add",
-// "a long above 7300", "consider selling here". Neutral words stay allowed: "short-term", "shortest wave", "sellers in control",
-// "selling pressure", "as long as 7112 holds", "a short wave 4".
-const FORBIDDEN_CALLS = [
-  /\b(short|long)\s+(it|this|that|them|here|now|the (market|move|rally|bounce|drop|break)|es|mes|into|above|below|at)\b/i,
-  /\b(longs|shorts)\s+(should|could|can|may|might|must|need|needs|want|wants|add|adds|take|get|go|look|stay|hold|keep)\b/i,
-  /\b(shorting|shorted|longing)\b/i,
-  /\b(buying|selling)\s+(here|now|it|this|that|above|below|at|the (dip|rip|bounce|rally|break|breakout|breakdown|top|bottom))\b/i,
-  /\b(consider|should|could|would|might|may|must|look(ing)? to|time to|ok to|good (time|place|spot) to|want to|plan to|start|keep)\s+(buying|selling|shorting|longing|going (long|short)|to (buy|sell|short|go long|go short))\b/i,
-  /\b(a|an|the|new|add(ing)? (a|to)?)\s*(long|short)\s+(above|below|at|from|here|now|into|on|entry|position|trade|setup|signal|idea)\b/i,
-  /\b(go|get|stay|went|getting|going)\s+(long|short)\b/i,
+// ---------- trade-call wording (Sentinel #761) ----------
+// Text is normalized first so look-alike letters, zero-width characters or hyphens cannot hide a call: NFKC, strip format chars
+// (\p{Cf}), Cyrillic / Greek confusables -> Latin, lower case, hyphens / punctuation -> spaces. Neutral Elliott / price phrases are
+// removed before the test: "short-term", "shortest", "a short wave 4", "sellers in control", "selling pressure", "sell-off",
+// "as long as X holds", "buyers stepped in".
+const CONFUSABLE = { "а": "a", "в": "b", "е": "e", "ё": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p", "с": "c", "т": "t", "у": "y", "х": "x",
+  "і": "i", "ї": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "ɡ": "g", "ӏ": "l", "ο": "o", "α": "a", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ρ": "p",
+  "τ": "t", "υ": "u", "χ": "x", "γ": "y", "β": "b", "ѡ": "w", "ɩ": "i", "ı": "i" };
+export function normalizeWording(text) {
+  let s = String(text ?? "").normalize("NFKC").replace(/\p{Cf}/gu, "").toLowerCase();
+  s = [...s].map((c) => CONFUSABLE[c] ?? c).join("");
+  return s;
+}
+const words = (s) => s.replace(/[^a-z0-9.\s]|\.(?!\d)/g, " ").replace(/\s+/g, " ").trim();
+const NEUTRAL = [/\bshort term\b/g, /\bshortterm\b/g, /\bsell offs?\b/g, /\bselling pressure\b/g, /\bas long as\b/g, /\ba short (wave|leg|pullback|bounce|w\d|\d)\b/g,
+  /\bsellers?\b/g, /\bbuyers?\b/g];
+const CALLS = [
+  /\b(buy|sell|buys|sells)\b/,
+  /\b(go long|go short|you should|get out|place an order|stop loss|take profit|buy the dip|buy in)\b/,
+  /\b(enter|take|exit|open|initiate|put on|add to|cover|reduce|trim|close)( (a|an|the|your|some|my|our))? (long|longs|short|shorts|position|positions|trade|trades)\b/,
+  /\b(long|short) (entry|entries|position|positions|trade|trades|setup|setups|signal|idea)\b/,
+  /\bshort the \w+/, /\blongs? (add|adds|target|targets)\b/, /\bshorts? (add|adds|target|targets)\b/,
+  /\b(short|long) (it|this|that|them|here|now|es|mes|into|above|below|at)\b/,
+  /\b(longs|shorts) (should|could|can|may|might|must|need|needs|want|wants|add|adds|take|get|go|look|stay|hold|keep)\b/,
+  /\b(shorting|shorted|longing)\b/,
+  /\b(buying|selling) (here|now|it|this|that|above|below|at|the (dip|rip|bounce|rally|break|breakout|breakdown|top|bottom))\b/,
+  /\b(consider|should|could|would|might|may|must|look to|looking to|time to|ok to|good (time|place|spot) to|want to|plan to|start|keep) (buying|selling|shorting|longing|going (long|short)|to (buy|sell|short|go long|go short))\b/,
+  /\b(a|an|the|new|add|adding|add a|add to) (long|short) (above|below|at|from|here|now|into|on)\b/,
+  /\b(go|get|stay|went|getting|going|remain) (long|short)\b/,
+  /\b(enter|exit|go) (now|here|in|out|at|above|below|on)\b/,
 ];
+// Bare imperative "enter" / "exit" / "go" at the start of a sentence (any case), and the upper-case signal word GO anywhere.
+const IMPERATIVE = /(^|[.!?;:\n•\-–—]\s*|\bthen\s+)(enter|exit|go)\b(?!\s+(to|up|down|through|higher|lower|back|beyond|below|above\s+\d))/;
+export function isTradeCallWording(text) {
+  const raw = normalizeWording(text);
+  if (/\bGO\b/.test(String(text ?? "").normalize("NFKC").replace(/\p{Cf}/gu, "")) || IMPERATIVE.test(raw)) return true;
+  // Two views: hyphens / punctuation as spaces ("sell-off" -> "sell off"), and joined inside a word ("b-u-y" -> "buy").
+  const joined = raw.replace(/([a-z])[-_·‐‑–—.]+(?=[a-z])/g, "$1").replace(/\bsell ?offs?\b|\bselloffs?\b/g, " ");
+  return [words(raw), words(joined)].some((v) => {
+    let w = v;
+    for (const re of NEUTRAL) w = w.replace(re, " ");
+    return CALLS.some((re) => re.test(w));
+  });
+}
 
 /** All prose of a read (strings only) for the wording check. */
 function proseOf(read) {
@@ -69,7 +97,7 @@ export function checkWaveRead(text, { factsText = "", pictureNumbers = [], nextR
       || em.recounts.some((r) => !r || typeof r !== "object" || RULE_CHECK_KEYS.some((k) => !RULE_CHECK.includes(r.ruleChecks?.[k])))) reasons.push("BAD_EMERGENCY");
   } else if (emergencyFacts) flags.push("EMERGENCY_NOT_ANSWERED");
   const prose = proseOf(read);
-  if (FORBIDDEN_VERB.test(prose) || FORBIDDEN_I.test(prose) || FORBIDDEN_GO.test(prose) || FORBIDDEN_CALLS.some((re) => re.test(prose))) reasons.push("TRADE_CALL_WORDING");
+  if (isTradeCallWording(prose)) reasons.push("TRADE_CALL_WORDING");
   const hardReject = reasons.length > 0;
   // numbers
   const facts = new Set(factPrices(factsText).map(q));
@@ -83,13 +111,17 @@ export function checkWaveRead(text, { factsText = "", pictureNumbers = [], nextR
   if (!hardReject) {
     out = { ...read, waveEnds: arr(read.waveEnds).map((w) => {
       if (w?.rollProposal === null || w?.rollProposal === undefined) return w;
-      // Sentinel #761: an object with only toWave / levels / question; levels a NON-EMPTY list of numbers (never strings), every one
-      // exactly in the published NEXT row. Anything else drops the proposal (so no "roll the fibs" alert text).
-      const rp = w.rollProposal, allowed = new Set(arr(nextRows?.[w.degree]).filter(fin).map(q));
+      // Sentinel #761: an object with only toWave / levels / question; toWave a string, question a string when present; levels a
+      // NON-EMPTY list of numbers (never strings), every one exactly in the published NEXT row; no price in toWave / question outside
+      // the NEXT row. Accepted levels are replaced by the exact published prices, de-duplicated. Anything else drops the proposal.
+      const rp = w.rollProposal, row = arr(nextRows?.[w.degree]).filter(fin);
+      const exact = new Map(row.map((x) => [q(x), x]));
       const shapeOk = rp && typeof rp === "object" && !Array.isArray(rp) && Object.keys(rp).every((k) => ["toWave", "levels", "question"].includes(k))
+        && typeof rp.toWave === "string" && (rp.question === undefined || typeof rp.question === "string")
         && Array.isArray(rp.levels) && rp.levels.length > 0 && rp.levels.every(fin);
-      const bad = !shapeOk || !allowed.size || rp.levels.some((x) => !allowed.has(q(x)));
-      if (!bad) return w;
+      const textPricesOk = shapeOk && [...factPrices(rp.toWave), ...factPrices(rp.question ?? "")].every((x) => exact.has(q(x)));
+      const bad = !shapeOk || !exact.size || !textPricesOk || rp.levels.some((x) => !exact.has(q(x)));
+      if (!bad) return { ...w, rollProposal: { ...rp, levels: [...new Set(rp.levels.map((x) => exact.get(q(x))))] } };
       flags.push(`ROLL_NOT_FROM_NEXT_ROW:${w.degree}`);
       return { ...w, rollProposal: null, rollProposalDropped: NOT_PUBLISHED };
     }) };
