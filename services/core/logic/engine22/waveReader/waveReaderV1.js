@@ -23,6 +23,7 @@ import { buildSystemPrompt, buildFactsText, codeCountLines, trimDoc, WAVE_READER
 import { checkWaveRead } from "./parseRead.js";
 import { eventSignatureV1, detectEventsV1, marketOpenV1 } from "./cadence.js";
 import { dispatchWaveReaderAlertsV1 } from "./alerts.js";
+import { loadKnowledgeV1, knowledgeText } from "../knowledge/loadKnowledgeV1.js";
 
 export const WAVE_READ_RECORD_SCHEMA = "engine22.waveReader.read.v1";
 const PERSISTENT = "/var/data/replay";
@@ -39,9 +40,10 @@ export function waveReaderDir(env = process.env) {
   return path.join(fs.existsSync(PERSISTENT) ? PERSISTENT : os.tmpdir(), "engine22", "wave-reader");
 }
 
+/** The Engine 22 Knowledge Base (docs/engine22/knowledge/, owner 12/11): the same files the Learner reads, via the one shared loader. */
 export function defaultReadDocs() {
-  const rd = (f) => (fs.existsSync(path.join(DOCS, f)) ? fs.readFileSync(path.join(DOCS, f), "utf8") : "");
-  return { waveRules: rd("WAVE_RULES.md"), examples: rd("wavereader/EXAMPLES.md"), lessons: rd("wavereader/LESSONS.md") };
+  const k = loadKnowledgeV1({ docsDir: DOCS });
+  return { waveRules: k.docs.waveRules, examples: k.docs.examples, lessons: k.docs.lessons, knowledge: knowledgeText(k.docs), knowledgeFiles: k.files, knowledgeMissing: k.missing };
 }
 
 /**
@@ -173,11 +175,13 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
       const picture = { asOfMs: m.pics.asOfMs, price: m.pics.price, stale: picturesStale, staleMin: Math.round((factsMs - m.pics.asOfMs) / 60000),
         zone: m.zone ? { low: m.zone.low, high: m.zone.high, midline: m.zone.midline } : null, story: m.pics.context?.story ?? [] };
       const factsArgs = { inputs, overlay, triggers, picture, bars10m: bars, barsSource: source, nowMs: t };
-      const text = buildFactsText({ ...factsArgs, examples: trimDoc(d.examples), lessons: trimDoc(d.lessons) });
+      // Knowledge (handbook, lessons, examples, ratios, graded calls) rides in the system prompt, whole (no 6000-char trim).
+      // Older injected readDocs that still return examples / lessons keep working in the facts.
+      const text = buildFactsText({ ...factsArgs, examples: d.knowledge ? "" : trimDoc(d.examples), lessons: d.knowledge ? "" : trimDoc(d.lessons) });
       // The invented-number check uses the facts WITHOUT the examples / lessons (their prices are history, not facts for this moment).
       const validationFacts = buildFactsText(factsArgs);
       const { images, reused } = picturePngs(m, env);
-      const system = buildSystemPrompt({ waveRules: d.waveRules });
+      const system = buildSystemPrompt({ waveRules: d.waveRules, knowledge: d.knowledge });
       // Estimated cost of an attempt that returns nothing: its input (text / 4 chars per token + ~1600 per picture) at the model's input
       // price, plus the full output budget when it timed out (it may have been generating). Conservative for the caps.
       attempt = { inputTokens: Math.round((system.length + text.length) / 4 + 1600 * images.length) };

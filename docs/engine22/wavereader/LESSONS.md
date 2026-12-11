@@ -1,6 +1,3 @@
-# Wave Reader — owner-approved lessons
+# Moved
 
-Only lessons the owner approved from a Wave Coach proposal (root-cause process: 3 repeats on separate days → one design → owner
-yes/no). Never a patch for one case. Sent to the Wave Reader AI with every read.
-
-(none yet)
+This file moved to `docs/engine22/knowledge/LESSONS.md` (Engine 22 Knowledge Base, owner 12/11). Every Engine 22 bot reads it there.

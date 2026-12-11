@@ -12,6 +12,7 @@ import { makeEngine1ZonesRouter, startEngine1ZonesJob } from "./routes/engine1Zo
 import { makeEngine3PictureRouter, startEngine3PictureJob, defaultPictureDeps } from "./routes/engine3Picture.js"; // Engine 3 pictures (describes only; switch OFF)
 import { makeChartReader, makeEngine3ChartReaderRouter } from "./routes/engine3ChartReader.js"; // Engine 3 Chart Reader AI (shadow; switch OFF)
 import { makeEngine3NextRouter, startEngine3NextWatcher } from "./routes/engine3Next.js"; // NEW Engine 3 routes + Engine 22 alert wake watcher (switch OFF)
+import { makeEngine22KnowledgeRouter } from "./routes/engine22Knowledge.js"; // Engine 22 Knowledge Base (text in git, owner pictures on disk)
 import { makeEngine22WaveReaderRouter, setWaveReaderForInputs } from "./routes/engine22WaveReader.js"; // Engine 22 Wave Reader AI (shadow; switch OFF)
 import { makeWaveReader, makeWaveOverlayProvider } from "./logic/engine22/waveReader/waveReaderV1.js";
 import { waveOverlayEnabled } from "./logic/engine22/waveReader/switches.js";
@@ -271,6 +272,7 @@ const getWaveReadInputs = () => waveReadInputsHandler.handle({ symbol: "ES" }).t
 const engine22WaveReader = makeWaveReader({ getInputs: getWaveReadInputs, getLatestPicture: () => engine3PictureJob?.latest?.() ?? null,
   getEngine3Bars1m: () => engine3PictureJob?.deps?.fetchBars?.("1m", 5000) ?? [] });
 setWaveReaderForInputs(engine22WaveReader);
+app.use("/api/v1", makeEngine22KnowledgeRouter()); // GET /api/v1/engine22/knowledge[/images] (open); POST images needs ENGINE22_KNOWLEDGE_OWNER_KEY
 app.use("/api/v1", makeEngine22WaveReaderRouter({ reader: engine22WaveReader })); // GET /api/v1/engine22/wave-reader/* — shadow, never trades
 app.use("/api/v1", makeEngine28GearCoachRouter()); // GET /api/v1/engine28/gear-coach — record only, no trading effect
 app.use("/api/v1/execution-state", executionStateRouter);
