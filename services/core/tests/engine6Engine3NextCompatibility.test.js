@@ -101,3 +101,21 @@ test("source NEXT short GO qualifies with independent seller confirmation",()=>{
   assert.equal(p.paperShortAllowed,true);
   assert.equal(p.paperLongAllowed,false);
 });
+
+test("owner deleted 8-point market filter for NEXT only; legacy v7 stays unchanged", () => {
+  for (const targetPoints of [0, 3, 7, null]) {
+    const next=gate(e3({source:"next",held:1}));
+    assert.equal(next.approved,true);
+    const out=applyEngine3V7LivePermission({
+      basePaper:{...base(),targetPoints},gate:next,engine26LocationCandidate:e26(),
+    });
+    assert.equal(out.allowed,true,`NEXT ${targetPoints}: ${out.blockers}`);
+    assert.ok(!out.blockers.includes("PAPER_TARGET_PATH_MISSING_OR_TOO_SMALL"));
+    const old=gate(e3({held:2}));
+    const legacy=applyEngine3V7LivePermission({
+      basePaper:{...base(),targetPoints},gate:old,engine26LocationCandidate:e26(),
+    });
+    assert.equal(legacy.allowed,false,`legacy must retain old threshold: ${targetPoints}`);
+    assert.ok(legacy.blockers.includes("PAPER_TARGET_PATH_MISSING_OR_TOO_SMALL"));
+  }
+});
