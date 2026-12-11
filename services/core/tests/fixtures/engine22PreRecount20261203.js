@@ -41,8 +41,39 @@ export const OWNER_INVALIDATION_1208_DECISION_IDS = ["minute-w2-owner-invalidati
 // engine22SubminuteAbc20261208.test.js.
 export const SUBMINUTE_ABC_1208_UTC = "2026-12-08T22:03:00Z";
 export const SUBMINUTE_ABC_1208_DECISION_IDS = ["subminute-abc-before-wave-1-20261208"];
-export function pre2203Doc(doc) {
+// Owner 2026-12-09 10:51 AZ (17:51Z): Submicro A-B-C-D-E waiting on direction; Subminute (0) (its points end). Stripped first
+// (pre1751Doc); covered in engine22SubmicroAbcdeWait20261209.test.js.
+export const TRIANGLE_1209_UTC = "2026-12-09T17:51:00Z";
+export const TRIANGLE_1209_DECISION_IDS = ["submicro-abcde-waiting-direction-20261209"];
+// Owner 2026-12-11 06:05 AZ (13:05Z): Submicro P14 A-B-C after the Minute (ii) low, one stop line; the 12/08-12/09 C low / 7190 / A-B-C-D-E
+// end. Stripped first (pre1305Doc); covered in engine22SubmicroP14Abc20261211.test.js.
+export const P14_1211_UTC = "2026-12-11T13:05:00Z";
+// Owner 06:43 AZ (13:43Z) confirmation of the stop line 6982.50 is stripped with it.
+export const STOP_LINE_1211_UTC = "2026-12-11T13:43:00Z";
+export const P14_1211_DECISION_IDS = ["submicro-p14-abc-after-minute-ii-low-20261211", "stop-line-parent-hard-limit-20261211"];
+export function pre1305Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
+  const day = [P14_1211_UTC, STOP_LINE_1211_UTC];
+  d.anchors = d.anchors.filter(a => !day.includes(a.publishFromUtc)).map(a => {
+    if (a.supersededFromUtc !== P14_1211_UTC) return a;
+    const {supersededFromUtc, supersededNote, ...rest} = a;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  d.policyDecisions = d.policyDecisions.filter(p => !P14_1211_DECISION_IDS.includes(p.id));
+  return d;
+}
+export function pre1751Doc(doc) {
+  const d = pre1305Doc(doc);
+  d.anchors = d.anchors.filter(a => a.publishFromUtc !== TRIANGLE_1209_UTC).map(a => {
+    if (a.supersededFromUtc !== TRIANGLE_1209_UTC) return a;
+    const {supersededFromUtc, supersededNote, ...rest} = a;
+    return {...rest, status: "OWNER_APPROVED"};
+  });
+  d.policyDecisions = d.policyDecisions.filter(p => !TRIANGLE_1209_DECISION_IDS.includes(p.id));
+  return d;
+}
+export function pre2203Doc(doc) {
+  const d = pre1751Doc(doc);
   d.anchors = d.anchors.filter(a => a.publishFromUtc !== SUBMINUTE_ABC_1208_UTC).map(a => {
     if (a.supersededFromUtc !== SUBMINUTE_ABC_1208_UTC) return a;
     const {supersededFromUtc, supersededNote, ...rest} = a;

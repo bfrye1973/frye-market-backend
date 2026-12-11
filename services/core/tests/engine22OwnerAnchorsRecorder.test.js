@@ -190,7 +190,9 @@ test("sheet rows: A:F History layout, one row per anchor, tab by degree", () => 
   // 7432 rows (same point, same status): review only.
   const reviewOnly = ["submicro-w2-low", "micro-w2-low-6982-75", "submicro-w1-low-7318-recount", "submicro-w1-high-7432-recount",
     // 12/06 15:39 AZ: Micro ① start 6982.75 superseded by 6983.75; same point / status as the earlier SUPERSEDED Micro W2 6982.75 row.
-    "micro-w1-low-6982-75-recount"];
+    "micro-w1-low-6982-75-recount",
+    // 12/11 06:05 AZ: the Submicro A-B-C-D-E B 7273.25 (12/08 02:00) ends; same point / status as the SUPERSEDED Submicro 1 high row.
+    "submicro-tri-b-high-7273-25"];
   assert.deepEqual(sheetRowsFromAnchors(fileDoc.anchors).map(r => r.anchorId), fileDoc.anchors.filter(a => !a.timeConflict && !reviewOnly.includes(a.id)).map(a => a.id));
   assert.equal(SHEET_HISTORY_COLUMNS.length, 6);
   for (const r of rows) assert.equal(r.values.length, 6);
@@ -266,7 +268,11 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
     // Owner 12/08 08:41 AZ (15:41Z): owner invalidation 7190.00 (override of the 7209.50 line).
     "minute-w2-invalidation-7190",
     // Owner 12/08 15:03 AZ (22:03Z): Subminute A-B-C, (1) high, (2) low so far.
-    "subminute-a-low-7212-25", "subminute-b-high-7273-25", "subminute-c-low-7212-75", "subminute-w1-high-7272-25", "subminute-w2-low-7250-50"]); // no Sheet read given: every 12/01-12/08 change is proposed
+    "subminute-a-low-7212-25", "subminute-b-high-7273-25", "subminute-c-low-7212-75", "subminute-w1-high-7272-25", "subminute-w2-low-7250-50",
+    // Owner 12/09 10:51 AZ (17:51Z): Submicro A-B-C-D-E (B 7273.25 = same point / status as the superseded Submicro 1 high: review only).
+    "submicro-tri-a-low-7209-50", "submicro-tri-c-low-7212-75", "submicro-tri-d-high-7272-25", "submicro-tri-e-low-7212",
+    // Owner 12/11 06:05 AZ (13:05Z): Submicro P14 A / B, the one stop line.
+    "submicro-p14-a-low-6990-50", "submicro-p14-b-high-7083-25", "minute-w2-stop-line-6982-50-to-confirm", "minute-w2-stop-line-6982-50"]); // no Sheet read given: every 12/01-12/11 change is proposed
   assert.deepEqual(parsed.skipped, []);
   // Same point as an earlier row (date/time/price): a new status -> its own row, reported for review; the same status (both
   // SUPERSEDED after the 12/03 degree recount) -> review only, no duplicate row.
@@ -281,7 +287,9 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
      ["submicro-w1-high-7432-recount", "WAVE_LABEL_DIFFERS", "SUPERSEDED", "SUPERSEDED", "REVIEW_ONLY_NO_ROW"],
      // 12/07: Minute (ii) A / B sit on the same points as the retired (iv) A / B (planned SUPERSEDED above): new status -> own row.
      ["minute-w2-a-low-7315-50", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"],
-     ["minute-w2-b-high-7433-50", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"]]);
+     ["minute-w2-b-high-7433-50", "STATUS_DIFFERS", "SUPERSEDED", "OWNER_APPROVED", "APPEND_NEW_ROW_NEVER_EDIT"],
+     // 12/09: Submicro B 7273.25 (12/08 02:00) sits on the superseded Submicro 1 high point; both SUPERSEDED since 12/11: review only.
+     ["submicro-tri-b-high-7273-25", "WAVE_LABEL_DIFFERS", "SUPERSEDED", "SUPERSEDED", "REVIEW_ONLY_NO_ROW"]]);
   out = "";
   assert.equal(runCli(["--file", writeTmp("bad.json", "{")], {log: s => { out += s; }}), 1);
   assert.deepEqual(JSON.parse(out), {ok: false, anchorSource: ANCHOR_SOURCE_FALLBACK, errors: ["FILE_UNREADABLE_OR_NOT_JSON"], rows: []});
