@@ -964,3 +964,10 @@ Newest at the bottom. One short entry per work session.
 - Facts fall back to Engine 3's picture bars when the snapshot 10m bars are empty / stale (seen 12/10 from ~12:10 AZ).
 - Tests: new 16/16; engine22* 0 failing before and after; Engine 3 picture / chart reader 23/23; Engine 3 pictures byte-identical with the overlay off (golden hashes).
 - Waits on: Engine 3 Lead OK (renderer layer in chartModel / makePictures / engine3Picture), owner merge, then owner sets the switches on Render (est. 10–12¢ per read, ~$15–18/day).
+
+## 2026-12-09 — Engine 22 Manager (new chat): start ritual, #708/#718 merged, training plan locked
+- Start ritual done (handoff, rulebook, Learner Handbook, owner decisions, live wave-read-inputs). Flag to owner: Subminute pullback 7255.25 with 10m closes below the (1) top 7272.25, so "(4)" overlaps (1); alternate = C extended to 7212.00, wave 1 → 7295.25 (feed; owner chart 7295.75), wave 2 down. Waiting on the owner's count before the card update.
+- Master Sheet tab Wave-End Proposals added; step 3b added to the three wave-read scheduled tasks; Learner step 4b grades proposals.
+- Merged on the owner's words: #718 (handoff), #708 (status-change phone alerts; rebased, code identical to Sentinel-approved f8f672f).
+- Owner locked the training game plan (handoff §4c, OWNER_DECISIONS 12/09 09:54). Owner answers wave-end proposals yes/no in chat.
+- Next: step 1 (score past wave ends through APPROACH / REACTION); owner's count decision; then the card update and step 2.

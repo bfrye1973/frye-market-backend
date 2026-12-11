@@ -6,14 +6,14 @@ Research only: Engine 22 never says buy or sell and never gives Engine 6 permiss
 
 **The live count is not in this file.** The live count comes from `services/core/data/engine22/owner-anchors.json` / wave-read-inputs (`ownerAnchors`, `fibLevels`), never from this file. Past counts (old sections 8, 8b, 8c, 8d) are kept word for word in `docs/engine22/COUNT_HISTORY.md`. Alert settings (env vars, test alert, Pushover switches, wave-end alert mechanics) are in `docs/engines/ENGINE22.md` → "Alerts".
 
-**How to use it:** principles apply to every degree, every wave, up or down. Cite them by ID (P1–P14) in reads, proposals, code comments and lessons. P13 (pending) stays the last section; P14 sits before it. Each principle has the rule, a short "Why", and a "Source" (old section, lesson number or owner decision date). Old section numbers still used in older code comments map as in the table at the end.
+**How to use it:** principles apply to every degree, every wave, up or down. Cite them by ID (P1–P16) in reads, proposals, code comments and lessons. P13 (pending) stays the last section; P14–P16 sit before it. Each principle has the rule, a short "Why", and a "Source" (old section, lesson number or owner decision date). Old section numbers still used in older code comments map as in the table at the end.
 
 ## 1. Authority
 
 | Who | Decides |
 |---|---|
 | Brian (owner) | Every wave label and count change, every merge, setting, alert and cost. Nothing auto-confirms. |
-| Navigator (Engine 22 lead) | Logs owner calls, writes assignments, gets reviews, asks to merge. Never changes a label alone. |
+| Navigator (Engine 22 lead) | Logs owner calls, writes assignments, gets reviews, asks to merge. Never changes a label alone, and never moves a count to another degree (P15). |
 | Wave Analyst / scanner | Proposes only: "needs owner confirm". |
 
 ---
@@ -321,6 +321,35 @@ B can be 74%–130% of A: B % and depth tell the **TYPE** (zigzag / running / re
 | Dec 2026 | 10m bars, gaps | Minute (ii) low 7209.50 (12/07 12:50 AZ); owner's Subminute A 7212.25 (12/07 17:00 AZ) | 7273.25 (12/08 02:00 AZ) | 7212.75 (12/08 09:00 AZ) | 3.25 (vs 7209.50) / 0.50 (vs 7212.25) | 0.95 (from 7209.50); 0.99 from 7212.25 | flat (owner 12/08 15:03 AZ chart) | not yet: needs a 10m close above B 7273.25 (highest since C: 7272.25) |
 
 **Source:** owner 12/08 13:33, 13:37, 13:41, 13:46, 15:03 AZ (charts; 15:03 "make sure we never miss this again. lock this rule in"); Engine 22 wave analyst case study; replaces P13 pending item "wave 1 starts at the end of the last finished correction / move labels up a degree first" (now covered by P14 + P8).
+
+---
+
+## P16. Stand down, but never go quiet (owner 12/10 11:13 AZ)
+
+**Rules**
+1. When the count gate is KILLED or UNKNOWN, or any live card says "owner to recount", Engine 22 **stands down** (no new trades, P10) **and keeps getting the owner's attention** until the owner sets a new count.
+2. **Reminders:** a phone reminder at a fixed interval (default every 30 min in the regular session, every 60 min overnight) saying: stand down since when and why, price now, the high and low since then, the nearest lines above and below, and "recount needed".
+3. **Keep tracking:** the dead card keeps publishing a map instead of going blank: the bear-case / alternate levels from the rulebook (P4) and the structural lines that still apply (the parent wave's retrace levels, its hard limit, prior wave starts). Every touch or 10m close through one of these lines alerts like any other level (#708).
+4. **New extremes alert:** a new low (or high) beyond the last alerted extreme by a set step alerts, so a big move is never silent.
+5. Reminders stop only when the owner sets a new count (or says to pause them).
+6. **Emergency recount, not off.** The moment a count is invalidated, the bots switch to EMERGENCY mode and work the problem every run until the owner recounts: (a) say exactly what broke (which line, which 10m close, which rule) and **why the count was wrong** (wrong degree, wrong wave length, first bounce counted as wave 1, diagonal rescue, ignored higher degree, …); (b) recount from the higher degree down with the **proper wave lengths** (measured ratios, P3 fib method, R1–R6, P14), and give 2–3 ranked candidate counts with their must-hold, kill and confirm lines; (c) propose them to the owner (yes/no) and log them; (d) feed the miss to the Learner so the same mistake is not repeated.
+
+**Why:** 12/09 13:30 the gate killed the count; the cards went blank and nothing alerted while price fell from ~7208 to 7074.50 on 12/10, through the bear-case targets 7080.00 / 7073.25. Owner: "i like how it said stand but it need to keep getting my attention it can never be down this long."
+**Source:** owner 12/10 11:13 AZ; rule 6 owner 12/10 11:16 AZ ("once a price is invalidated it needs to start working in emergency zone trying to figure what is wrong and figure out the proper wave length what went wrong … not just turn off").
+
+---
+
+## P15. The degree is the owner's: never move a count to another degree (owner 12/09 10:06 AZ)
+
+**Rules**
+1. **Only the owner's own words move a count between degrees.** The owner must name both degrees ("move this to Subminute", "this is Micro, not Submicro"). A chart label, a wave name, a colour, an ambiguous chat message or an agent's reading is never enough.
+2. **No agent retires, supersedes or blanks a degree card on its own.** When a count is relabelled, every card keeps its degree; a card goes neutral only on the owner's words naming that card.
+3. **If the degree is unclear, ask first** ("Which degree: Submicro or Subminute?"), record the answer in `OWNER_DECISIONS.md` with the owner's exact words, then change data. Until answered, keep the count on the degree it was on.
+4. **Every degree change records** the owner's verbatim quote and time in `OWNER_DECISIONS.md` and in the owner-anchor entry (`source.ownerQuote`). An entry that moves a degree without a quote is wrong and must be raised with the owner.
+5. A degree with no owner count shows **(0) / not started**, never someone else's count.
+
+**Why:** on 12/08 15:03 the Navigator moved the Submicro count to a new Subminute card and set Submicro "superseded". The owner never said to move it. The Submicro card went blank, the count stopped rolling, and the 12/09 wave (3) end at the zone midline was never published or alerted. Owner: "i never said to move to subminute. subminute should be 0 right now. make sure that does not happen again. it should of been submicro."
+**Source:** owner 12/09 10:06 AZ.
 
 ---
 
