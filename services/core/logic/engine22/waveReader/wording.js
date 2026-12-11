@@ -48,7 +48,7 @@ const RULES = [
   /\b(we|i)( am| are| re| m| will be| would be| d be| ll be)? (long|short|flat)\b/, /\bi m (long|short|flat)\b/,
   /\b(this|that|it) is a (long|short)( (here|now|setup|trade|entry|position|signal)|$| \d{4})/,
   // action tied to a price or here / now ("short it here", "buy here", "fade this rally", "consider selling here")
-  new RegExp(`\\b(buy|sell|buying|selling|shorting|fade|fading|cover|covering|flatten|book|load|scale|pile)(?:\\s(?:it|this|that|them))?${NEAR}`),
+  new RegExp(`\\b(buy|sell|buying|selling|shorting|fade|fading|cover|covering|flatten|book)(?:\\s(?:it|this|that|them))?${NEAR}`),
   /\b(buy|buying|sell|selling) the (dip|dips|rip|rips|low|high|break|breakout|breakdown)\b/,
   /\b(short|long) (it|this|that|them|here|now)\b/, new RegExp(`\\b(short|long) (at |@ )?${P}\\b`), new RegExp(`^(short|long|buy|sell)( ${P})?$`),
   new RegExp(`\\b(a|an|the|new) (long|short) (above|below|at|from|near|around|into) ${P}`),
@@ -56,7 +56,13 @@ const RULES = [
   new RegExp(`\\b(entry|entries)\\b(?:\\s\\S+){0,2}?\\s(?:at |@ |near |around )?(?:${P}|here|now)\\b`), new RegExp(`\\bgood (entry|spot|place|level) (at|@|near) ${P}`),
   /\b(place|set|move|put|raise|lower|trail|tighten)( (a|the|your|my|our))? stops?\b/, new RegExp(`\\bstops? (at|@|to) ${P}`), new RegExp(`\\bstop ${P}`), /\bstop loss\b/,
   /\btargets?\b.*\bfor (longs|shorts)\b/, /\b(long|short|longs|shorts) targets?\b/, /\b(longs|shorts) (add|adds)\b/,
-  /\bfade (this|that|the|it|here|now)\b/, /\bflip (long|short|to long|to short)\b/, /\b(load|loading) up\b/, /\bscale (in|into|out)\b/, /\bpile (in|into|on)\b/,
+  /\bfade (this|that|the|it|here|now)\b/, /\bflip (long|short|to long|to short)\b/, new RegExp(`\\b(load|loading) up (on |with )?(longs|shorts|calls|puts|contracts|es|mes|here|now|${P})\\b`),
+  new RegExp(`\\b(scale|scaling) (in|into|out|out of) (?:(?:the|a|my|our|your) )?(longs|shorts|positions?|calls|puts|es|mes|here|now|${P})\\b`),
+  new RegExp(`\\b(pile|piling) (in|into|on)( to)? (longs|shorts|calls|puts|es|mes|here|now|${P})\\b`),
+  // defense in depth (Sentinel #761 round 4)
+  /\b(short|long|buy|sell) (es|mes|spy|spx|nq|the es|the market)\b/, /\b(grab|snag|pick up|take|get) (some |a few )?(longs|shorts|calls|puts)\b/,
+  /\b(exit|close|flatten|dump|liquidate|cut) (all|every|your|my|our)( \w+)? positions?\b/, /\b(hit|smash|lift|take|pay|join) the (bid|offer|ask)\b/,
+  new RegExp(`\\b(bid|offer|ask) (at |@ )?${P}\\b`), new RegExp(`\\b(puts|calls) (at |@ |near |around )?${P}\\b`), /\b(buy|grab|load) (puts|calls)\b/, /\bback(ing)? up the truck\b/,
   /\bflatten\b/, /\bbook (profit|profits|gains|it)\b/, /\b(take|taking|lock|locking) (in )?profits?\b/, /\b(get|jump|hop) in( now| here|$)/,
   /\b(go|get|flip|stay|went|getting|going) (long|short)\b/, /\bgo (now|here|all in)\b/, /\b(enter|exit) (now|here|long|short|the trade|a trade|the position|positions?)\b/,
   /\b(initiate|put on|open|add to|cover|reduce|trim|close)( (a|an|the|your|some|my|our))? (long|longs|short|shorts|position|positions|trade|trades)\b/,

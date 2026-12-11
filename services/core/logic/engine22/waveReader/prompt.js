@@ -13,6 +13,14 @@ export const WAVE_END_VIEW = ["NONE", "APPROACH", "REACTION"];
 export const WHY_WRONG = ["WRONG_DEGREE", "WRONG_WAVE_LENGTH", "FIRST_BOUNCE_COUNTED_AS_WAVE_1", "DIAGONAL_RESCUE", "IGNORED_HIGHER_DEGREE", "OTHER"];
 export const RULE_CHECK = ["PASS", "FAIL", "UNCLEAR"];
 export const NOT_PUBLISHED = "not published";
+// Degree whitelist (WAVE_RULES.md P1 ladder). AI text is normalized (trim, lower case, punctuation stripped, "minute degree" -> minute);
+// anything else is not a degree and its row is dropped (flag UNKNOWN_DEGREE).
+export const DEGREES = Object.freeze(["primary", "intermediate", "minor", "minute", "subminute", "micro", "submicro"]);
+export function normalizeDegree(x) {
+  if (typeof x !== "string") return null;
+  const s = x.normalize("NFKC").toLowerCase().replace(/[^a-z\s-]/g, " ").replace(/-/g, "").replace(/\b(degree|wave|waves|count|card)\b/g, " ").replace(/\s+/g, "").trim();
+  return DEGREES.includes(s) ? s : null;
+}
 // Rule checks on every recount candidate: R1-R6 (Learner Handbook Part 1), P1.5 (rule break = recount, no rescue), P2, P14.
 export const RULE_CHECK_KEYS = Object.freeze(["R1", "R2", "R3", "R4", "R5", "R6", "P1_5", "P2", "P14"]);
 export const R_RULES = `R1 W2 <= 100% of W1 (never beyond the W1 start).

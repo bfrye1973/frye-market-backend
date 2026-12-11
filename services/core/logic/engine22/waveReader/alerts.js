@@ -13,7 +13,7 @@ import path from "node:path";
 import { sendPushover } from "../../alerts/pushover.js";
 import { transitionAlertsEnabled, alertLogLine, alertPriorityFields } from "../transition/transitionAlertsV1.js";
 import { factPrices } from "./parseRead.js";
-import { WHY_WRONG, COUNT_STATUS } from "./prompt.js";
+import { WHY_WRONG, COUNT_STATUS, normalizeDegree } from "./prompt.js";
 
 export const ALERT_KINDS = Object.freeze(["EMERGENCY", "CONFLICT", "REACTION"]); // most serious first
 const MSG_MAX = 900;
@@ -31,23 +31,35 @@ export function normalizeWaveCode(wave) {
   if (ROMAN[s]) return ROMAN[s];
   if (/^[a-e]$/.test(s)) return s.toUpperCase();
   if (/^[xy]$/.test(s)) return s.toUpperCase();
-  return s ? `?${s.slice(0, 12)}` : null;
+  return s ? "?" : null; // unknown: never echo AI characters
 }
 const dirCode = (d) => { const s = String(d ?? "").toUpperCase(); return s.startsWith("UP") ? "UP" : s.startsWith("DOWN") ? "DOWN" : null; };
 const q4 = (x) => Math.round(x * 4) / 4;
+
+// Degrees an alert may name: the seven ladder degrees AND live in the published data for this read (rec.codeWaves = the live cards).
+const liveDegrees = (rec) => new Set(Object.keys(rec?.codeWaves || {}).map(normalizeDegree).filter(Boolean));
+const degreeOf = (rec, x) => { const d = normalizeDegree(x); return d && liveDegrees(rec).has(d) ? d : null; };
+// A price may be printed only if it passed the checks, is >= 1000 and within ±20% of the facts' price.
+export function alertPriceOk(x, rec) {
+  if (typeof x !== "number" || !Number.isFinite(x) || x < 1000) return false;
+  if (arr(rec?.unsupportedNumbers).map(q4).includes(q4(x))) return false;
+  const ref = rec?.price;
+  return typeof ref === "number" && Number.isFinite(ref) && ref > 0 && Math.abs(x - ref) <= 0.2 * ref;
+}
 
 /** Per-degree structural keys of one kind for one read: [{degree, key}]. EMERGENCY = one key per episode. */
 export function alertKeysV1(kind, rec) {
   const r = rec?.read || {};
   if (kind === "EMERGENCY") return [{ degree: "*", key: `EMERGENCY:${rec?.episode ?? "no-episode"}` }];
   const cmm = [...new Set(factPrices(r.changeMyMind).map(q4))].sort((a, b) => a - b);
-  const count = new Map(arr(r.counts).filter((c) => c?.degree).map((c) => [String(c.degree).toLowerCase(), c]));
+  const cmmOk = cmm.filter((x) => alertPriceOk(x, rec));
+  const count = new Map(arr(r.counts).map((c) => [degreeOf(rec, c?.degree), c]).filter(([d]) => d));
   if (kind === "CONFLICT") {
     return [...count.entries()].sort(([a], [b]) => a.localeCompare(b))
-      .map(([d, c]) => ({ degree: d, key: `CONFLICT:${d}:${normalizeWaveCode(c.wave)}:${dirCode(c.direction)}:${cmm.join(",")}` }));
+      .map(([d, c]) => ({ degree: d, key: `CONFLICT:${d}:${normalizeWaveCode(c.wave)}:${dirCode(c.direction)}:${cmmOk.join(",")}` }));
   }
-  return arr(r.waveEnds).filter((w) => w?.view === "REACTION" && w.degree).map((w) => {
-    const d = String(w.degree).toLowerCase(), we = rec?.codeWaveEnds?.[w.degree];
+  return arr(r.waveEnds).filter((w) => w?.view === "REACTION" && degreeOf(rec, w.degree)).map((w) => {
+    const d = degreeOf(rec, w.degree), we = rec?.codeWaveEnds?.[d];
     return { degree: d, key: `REACTION:${d}:${normalizeWaveCode(count.get(d)?.wave)}:${Number.isFinite(we?.price) ? q4(we.price) : "none"}` };
   });
 }
@@ -60,9 +72,8 @@ export const alertKeyV1 = (kind, rec) => alertKeysV1(kind, rec).map((x) => x.key
  */
 export function alertTextV1(kind, rec) {
   const r = rec?.read || {};
-  const bad = new Set(arr(rec?.unsupportedNumbers).map(q4));
-  const px = (x) => (typeof x === "number" && Number.isFinite(x) && !bad.has(q4(x)) ? String(x) : "not published");
-  const cmm = [...new Set(factPrices(r.changeMyMind).map(q4))].filter((x) => !bad.has(x)).sort((a, b) => a - b);
+  const px = (x) => (alertPriceOk(x, rec) ? String(x) : "not published");
+  const cmm = [...new Set(factPrices(r.changeMyMind).map(q4))].filter((x) => alertPriceOk(x, rec)).sort((a, b) => a - b);
   let body;
   if (kind === "EMERGENCY") {
     const e = r.emergency || {};
@@ -70,17 +81,17 @@ export function alertTextV1(kind, rec) {
     const why = WHY_WRONG.includes(e.whyWrong) ? e.whyWrong : "OTHER";
     body = `EMERGENCY (P16) — count gate ${["KILLED", "UNKNOWN", "OK"].includes(rec?.gate) ? rec.gate : "UNKNOWN"}; why the count was wrong: ${why}; ${arr(e.recounts).length} recount candidate(s)${top ? `; #1 must hold ${px(top.mustHold)}, kill ${px(top.kill)}, confirm ${px(top.confirm)}` : ""}.`;
   } else if (kind === "CONFLICT") {
-    const parts = arr(r.counts).filter((c) => c?.degree).map((c) => {
-      const d = String(c.degree).toLowerCase(), code = rec?.codeWaves?.[d];
+    const parts = arr(r.counts).filter((c) => degreeOf(rec, c?.degree)).map((c) => {
+      const d = degreeOf(rec, c.degree), code = rec?.codeWaves?.[d];
       return `${d}: AI ${normalizeWaveCode(c.wave) ?? "-"} ${dirCode(c.direction) ?? ""} ${COUNT_STATUS.includes(c.status) ? c.status : ""} vs code ${code ? `${normalizeWaveCode(code.wave) ?? "-"} ${dirCode(code.direction) ?? ""}` : "none"}`.replace(/\s+/g, " ");
     });
     body = `AI disagrees with the code count — ${parts.join("; ") || "no degree named"}.${cmm.length ? ` Changes its mind at ${cmm.join(" / ")}.` : ""}`;
   } else {
-    const waves = Object.fromEntries(arr(r.counts).filter((c) => c?.degree).map((c) => [String(c.degree).toLowerCase(), c.wave]));
-    body = arr(r.waveEnds).filter((x) => x?.view === "REACTION" && x.degree).map((x) => {
-      const d = String(x.degree).toLowerCase(), we = rec?.codeWaveEnds?.[x.degree];
-      const lv = arr(x.rollProposal?.levels).filter((v) => typeof v === "number" && Number.isFinite(v));
-      return `${d} wave ${normalizeWaveCode(waves[d]) ?? "-"} wave-end REACTION${we && Number.isFinite(we.price) ? ` at the code wave end ${we.price}` : ""}${lv.length ? ` — roll the fibs? NEXT ${lv.join(" / ")} (owner yes/no)` : ""}`;
+    const waves = Object.fromEntries(arr(r.counts).map((c) => [degreeOf(rec, c?.degree), c?.wave]).filter(([d]) => d));
+    body = arr(r.waveEnds).filter((x) => x?.view === "REACTION" && degreeOf(rec, x.degree)).map((x) => {
+      const d = degreeOf(rec, x.degree), we = rec?.codeWaveEnds?.[d];
+      const lv = arr(x.rollProposal?.levels).filter((v) => alertPriceOk(v, rec));
+      return `${d} wave ${normalizeWaveCode(waves[d]) ?? "-"} wave-end REACTION${we && alertPriceOk(we.price, rec) ? ` at the code wave end ${we.price}` : ""}${lv.length ? ` — roll the fibs? NEXT ${lv.join(" / ")} (owner yes/no)` : ""}`;
     }).join("; ");
   }
   return `ES Engine 22 Wave Reader (AI, shadow): ${body} Research only.`.slice(0, MSG_MAX);

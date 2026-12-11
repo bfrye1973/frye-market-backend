@@ -8,7 +8,7 @@
 //     REACTION (a wave-end REACTION view on any degree).
 
 import { extractJson, factPrices } from "../../engine3/chartReader/parseRead.js";
-import { READ_FIELDS, COUNT_STATUS, FIB_RESULT, WAVE_END_VIEW, WHY_WRONG, RULE_CHECK, RULE_CHECK_KEYS, NOT_PUBLISHED } from "./prompt.js";
+import { READ_FIELDS, COUNT_STATUS, FIB_RESULT, WAVE_END_VIEW, WHY_WRONG, RULE_CHECK, RULE_CHECK_KEYS, NOT_PUBLISHED, normalizeDegree } from "./prompt.js";
 
 export { extractJson, factPrices };
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
@@ -21,11 +21,16 @@ import { redactRead } from "./wording.js";
 // Roll proposal text (toWave / question): at most 80 characters; no numerals or number words except the published NEXT prices and one
 // wave label ("wave 3", "W3", "(iii)", "C"). Rejects "seventy-four hundred", "7.4k", "7300", "1.618".
 const NUMBER_WORDS = /\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|grand|half|quarter)\b/i;
+const ROLL_LABEL = /\b(wave|w)\s*\(?([1-5]|i{1,3}|iv|v|[a-e])\)?(?![\w.])|\((?:[1-5]|i{1,3}|iv|v|[a-e])\)/gi;
+const rollLabels = (txt) => (String(txt).normalize("NFKC").replace(/\b\d{4}(?:\.\d{1,2})?\b/g, " ").match(ROLL_LABEL) || []).length; // toWave + question together: at most one
 function rollTextOk(txt, exact) {
   if (typeof txt !== "string" || txt.length > 80) return false;
   let rest = txt.normalize("NFKC");
   for (const m of rest.matchAll(/\b\d{4}(?:\.\d{1,2})?\b/g)) if (!exact.has(q(Number(m[0])))) return false;
-  rest = rest.replace(/\b\d{4}(?:\.\d{1,2})?\b/g, " ").replace(/\b(wave|w)\s*\(?([1-5]|i{1,3}|iv|v|[a-e])\)?(?![\w.])/gi, " ").replace(/\((?:[1-5]|i{1,3}|iv|v|[a-e])\)/gi, " ");
+  rest = rest.replace(/\b\d{4}(?:\.\d{1,2})?\b/g, " ");
+  const LABEL = /\b(wave|w)\s*\(?([1-5]|i{1,3}|iv|v|[a-e])\)?(?![\w.])|\((?:[1-5]|i{1,3}|iv|v|[a-e])\)/gi;
+  if ((rest.match(LABEL) || []).length > 1) return false; // at most one wave label
+  rest = rest.replace(LABEL, " ");
   return !/\d/.test(rest) && !NUMBER_WORDS.test(rest);
 }
 
@@ -62,6 +67,14 @@ export function checkWaveRead(text, { factsText = "", pictureNumbers = [], nextR
   } else if (emergencyFacts) flags.push("EMERGENCY_NOT_ANSWERED");
   const hardReject = reasons.length > 0;
   if (!hardReject) {
+    // Degree whitelist: rows whose degree is not one of the seven ladder degrees are dropped; kept rows carry the normalized name.
+    let unknown = 0;
+    for (const k of ["counts", "fibRespect", "waveEnds"]) {
+      read = { ...read, [k]: read[k].flatMap((row) => { const d = normalizeDegree(row?.degree); if (!d) { unknown += 1; return []; } return [{ ...row, degree: d }]; }) };
+    }
+    if (unknown) flags.push("UNKNOWN_DEGREE");
+  }
+  if (!hardReject) {
     const red = redactRead(read);
     if (red.removed) { flags.push("TRADE_WORDING"); read = red.read; }
   }
@@ -85,7 +98,7 @@ export function checkWaveRead(text, { factsText = "", pictureNumbers = [], nextR
       const shapeOk = rp && typeof rp === "object" && !Array.isArray(rp) && Object.keys(rp).every((k) => ["toWave", "levels", "question"].includes(k))
         && typeof rp.toWave === "string" && (rp.question === undefined || typeof rp.question === "string")
         && Array.isArray(rp.levels) && rp.levels.length > 0 && rp.levels.every(fin);
-      const textPricesOk = shapeOk && [rp.toWave, rp.question ?? ""].every((txt) => rollTextOk(txt, exact));
+      const textPricesOk = shapeOk && [rp.toWave, rp.question ?? ""].every((txt) => rollTextOk(txt, exact)) && rollLabels(`${rp.toWave} ${rp.question ?? ""}`) <= 1;
       const bad = !shapeOk || !exact.size || !textPricesOk || rp.levels.some((x) => !exact.has(q(x)));
       if (!bad) return { ...w, rollProposal: { ...rp, levels: [...new Set(rp.levels.map((x) => exact.get(q(x))))] } };
       flags.push(`ROLL_NOT_FROM_NEXT_ROW:${w.degree}`);
