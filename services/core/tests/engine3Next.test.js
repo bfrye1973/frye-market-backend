@@ -105,17 +105,18 @@ test("a GO cannot START with price outside the zone and its approach-side buffer
   assert.equal(r.state, "WAIT");
 });
 
-test("GO ends when price reaches the next zone (still in force until the owner answers)", () => {
+test("GO ends when price reaches the next zone (owner 18:44)", () => {
   const b = mk([...rowsOf(LONG_WIN), [7036, 7062, 7035, 7060]]);
   const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b), nextZoneAbove: { low: 7060, high: 7090 } });
   assert.equal(r.lastGo.endReason, "NEXT_ZONE_REACHED");
 });
 
-test("GO ends after 60 min with no fill, and stays on when Engine 8 filled it (still in force until the owner answers)", () => {
-  const b = mk([...rowsOf(LONG_WIN), ...Array.from({ length: 12 }, () => flat(7030))]);
-  assert.equal(decideZone({ zone: ZONE, bars5m: b, now: endOf(b) }).lastGo.endReason, "TIME_LIMIT_NO_FILL");
-  const filled = decideZone({ zone: ZONE, bars5m: b, now: endOf(b), fill: { side: "LONG", atMs: GO_AT + 5 * MIN } });
-  assert.equal(filled.state, "GO_LONG");
+test("no time limit: a GO with no fill stays on while its side keeps winning (owner 18:44)", () => {
+  const b = mk([...rowsOf(LONG_WIN), ...Array.from({ length: 24 }, () => flat(7030))]); // 2 more hours above the midline
+  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
+  assert.equal(r.state, "GO_LONG");
+  assert.equal(r.go.startMs, GO_AT);
+  assert.equal(r.history.length, 0);
 });
 
 test("liquidity grab needs all four checks, including Engine 4 volume", () => {

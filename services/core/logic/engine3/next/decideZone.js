@@ -209,11 +209,11 @@ export function engine22Alert(card, z) {
 /**
  * Decide at Brian's zone. Inputs: zone {low, high, midline?}, bars (1m and/or 5m, 10m optional), now, optional price,
  * visitStartMs, Engine 22 card, Engine 18 liquidity, engine4At(ms) -> "BUYERS" | "SELLERS" | "NONE" | null,
- * nextZoneAbove / nextZoneBelow {low, high}, fill {side, atMs} (Engine 8's filled trade, for the time limit),
+ * nextZoneAbove / nextZoneBelow {low, high},
  * priceFeedOk (false = bad price, no new GO).
  */
 export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = [], now = null, price = null, visitStartMs = null,
-  card = null, liquidity = null, engine4At = null, nextZoneAbove = null, nextZoneBelow = null, fill = null, priceFeedOk = true,
+  card = null, liquidity = null, engine4At = null, nextZoneAbove = null, nextZoneBelow = null, priceFeedOk = true,
   config = NEXT_CONFIG } = {}) {
   const cfg = config;
   const base = { schema: NEXT_VERSION, shadow: true, neverRoutesOrders: true, asOfMs: now };
@@ -270,7 +270,7 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
     }
     const ready = SIDES.filter((D) => cand[D] && !cand[D].blocks.length);
     // End the open GO (owner 18:32–18:37): the other side winning; chop at the midline (GO off, NEUTRAL + alert);
-    // still in force until the owner answers: next zone reached, 60 min with no fill. Leaving the zone never ends it.
+    // price reaches the next zone (owner 18:44). No time limit (owner 18:44). Leaving the zone never ends it.
     if (go) {
       const D = go.side, since = e5.filter((x) => x.closeTimeMs > go.startMs && x.closeTimeMs <= t);
       const now5 = statusAt(timeline, t);
@@ -281,8 +281,6 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
       const nz = D === "LONG" ? nextZoneAbove : nextZoneBelow;
       if (!end && nz && since.some((x) => (D === "LONG" ? x.high >= Number(nz.low) : x.low <= Number(nz.high)))) end = "NEXT_ZONE_REACHED";
       if (!end && ready.includes(OPP[D])) end = "OPPOSITE_CALL";
-      const filled = fill && fill.side === D && fin(fill.atMs) && fill.atMs >= go.startMs && fill.atMs <= t;
-      if (!end && !filled && t - go.startMs >= cfg.goMaxMinutesNoFill * MIN) end = "TIME_LIMIT_NO_FILL";
       if (end) { go.endMs = t; go.endReason = end; history.push(go); go = null; }
     }
     // Start a GO.

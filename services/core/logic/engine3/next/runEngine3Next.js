@@ -2,8 +2,7 @@
 //
 // Inputs are the objects the snapshot already has in-process: the Engine 26 candidate + handoff (the zone; Engine 3
 // never picks its own), completed 1m / 5m / 10m bars, the as-of price, the Engine 22 strategy (Submicro card, alert only),
-// the Engine 18 zone read (context), the Engine 4 v8 record (rule 19 check + the visit id Engine 6 matches) and the open
-// Strategy 1 PAPER trades (the GO time limit stops once filled).
+// the Engine 18 zone read (context) and the Engine 4 v8 record (rule 19 check + the visit id Engine 6 matches).
 //
 // Outputs:
 //   record     engine3.next.record.v1 — what the new engine says, for the dashboard, the daily report and the Chart Reader.
@@ -68,18 +67,6 @@ export function priceCheck(currentPrice, rawBars1m, now, { rangeTol = 1, maxDiff
   return { price: null, source: "UNAVAILABLE", ok: false };
 }
 
-/** The open Strategy 1 PAPER trade as a fill {side, atMs} (Engine 8's record; read only). */
-export function fillOf(trades) {
-  for (const t of Array.isArray(trades) ? trades : []) {
-    const st = String(t?.status ?? "").toUpperCase();
-    if (st && st !== "OPEN") continue;
-    const side = String(t?.direction ?? "").toUpperCase();
-    const atMs = Date.parse(t?.entryTime ?? t?.createdAt ?? "");
-    if ((side === "LONG" || side === "SHORT") && Number.isFinite(atMs)) return { side, atMs };
-  }
-  return null;
-}
-
 /** Engine 4 v8 as the rule 19 volume check: its confirmed side, from the bar it confirmed on, in the same visit. */
 export function engine4AtFrom(v8, zoneId) {
   if (!v8 || v8.ok !== true || (zoneId && v8.zoneId && String(v8.zoneId) !== String(zoneId))) return null;
@@ -115,7 +102,7 @@ export function entryTiming(go, b5, b10, entryCandle = NEXT_CONFIG.entryCandle) 
 
 export function runEngine3NextCycle({
   engine26LocationCandidate = null, engine26ReactionHandoff = null, bars1m = [], bars5m = [], bars10m = [], currentPrice = null,
-  evaluationTimeMs = null, engine22WaveStrategy = null, engine18ZoneRead = null, engine4V8 = null, openTrades = [], zoneInventory = null, config = NEXT_CONFIG,
+  evaluationTimeMs = null, engine22WaveStrategy = null, engine18ZoneRead = null, engine4V8 = null, zoneInventory = null, config = NEXT_CONFIG,
 } = {}) {
   const now = num(evaluationTimeMs);
   const evaluatedAt = now !== null ? new Date(now).toISOString() : null;
@@ -143,7 +130,7 @@ export function runEngine3NextCycle({
       engine4At: engine4AtFrom(engine4V8, location.zoneId),
       nextZoneAbove: zoneOf(location.nearestAbove) ?? nextZonesFromInventory(zoneInventory, g).above,
       nextZoneBelow: zoneOf(location.nearestBelow) ?? nextZonesFromInventory(zoneInventory, g).below,
-      fill: fillOf(openTrades), priceFeedOk: px.ok || px.unchecked === true, config,
+      priceFeedOk: px.ok || px.unchecked === true, config,
     });
     const b10 = b10given.length ? b10given : [];
     const entry = d.go ? entryTiming(d.go, b5, b10, config.entryCandle) : null;

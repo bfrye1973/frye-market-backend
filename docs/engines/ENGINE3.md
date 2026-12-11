@@ -97,8 +97,9 @@ the midline shorts are winning).** One rule, read on completed candles: the last
 
 **A GO stays on (no flicker) and ends on** (owner 18:32–18:37): the other side winning (the rule above → a GO the other way);
 **chop at the midline → the GO turns off, NEUTRAL + the negotiation alert** ("we don't know which direction it's gonna go").
-Leaving the zone does **not** end a GO (owner 18:32: "until it breaks the midline, that's when we change"). Still in force
-until the owner answers: price reaches the next zone; 60 min with no fill. A wick through and back never counts.
+Leaving the zone does **not** end a GO (owner 18:32: "until it breaks the midline, that's when we change").
+**Price reaches the next zone → the GO ends** (owner 18:44). **No time limit** (owner 18:44: "go does not end after 60 minutes
+no fill"). A wick through and back never counts.
 
 **Kept as context / alerts (never start or block a GO):**
 - Engine 22: **alert only** when a Submicro fib level is very close to a midline ("watch this level"); closeness = the zone

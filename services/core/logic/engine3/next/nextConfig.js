@@ -20,8 +20,8 @@ export const NEXT_CONFIG = Object.freeze({
   farEdgeNoEntryPctOfWidth: 0.15,   // rule 16 (v7 value, PRE_REGISTERED there)
   // Edge sweep / liquidity grab only: how long the signal can still start a GO (GUESS = the GO window; OPEN, question 11).
   signalMaxAgeMin: 60,
-  // GO end (owner 18:32-18:37): the other side winning; chop; next zone; 60 min with no fill. Leaving the zone never ends it.
-  goMaxMinutesNoFill: 60,           // v7 value (PRE_REGISTERED there)
+  // GO end (owner 18:32-18:44): the other side winning; chop; price reaches the next zone. No time limit (owner 18:44).
+  // Leaving the zone never ends it.
   // Entry (owner 14:28 "let's test this"): 2nd candle in the trade direction. TEST: "5m" vs "10m"; plus a limit at the midline.
   entryCandle: "5m",
   strategy1StopPct: 0.0025,         // OWNER-LOCKED Strategy 1 stop: 0.25% beyond the far edge

@@ -45,9 +45,9 @@ export function findVisits(b5, zones) {
 
 const nextZones = (zones, z) => ({ above: zones.find((x) => x.low > z.high) ?? null, below: [...zones].reverse().find((x) => x.high < z.low) ?? null });
 
-/** Entry for one GO and one mode, or null. GO alive = start .. end (or start + 60 min if still open). */
+/** Entry for one GO and one mode, or null. GO alive = start .. its end (no time limit, owner Dec 10 18:44). */
 export function entryFor(mode, go, z, b1, b5, b10) {
-  const D = go.side, endMs = go.endMs ?? go.startMs + NEXT_CONFIG.goMaxMinutesNoFill * MIN;
+  const D = go.side, endMs = go.endMs ?? Infinity;
   const dir = (b) => (D === "LONG" ? b.close > b.open : b.close < b.open);
   if (mode === "MARKET") return { atMs: go.startMs, price: go.startPrice };
   if (mode === "CANDLE_5M" || mode === "CANDLE_10M") {

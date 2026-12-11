@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { runEngine3NextCycle, priceCheck, fillOf, entryTiming, toV7Contract, engine4AtFrom, nextZonesFromInventory, engine3NextLiveEnabled } from "../logic/engine3/next/runEngine3Next.js";
+import { runEngine3NextCycle, priceCheck, entryTiming, toV7Contract, engine4AtFrom, nextZonesFromInventory, engine3NextLiveEnabled } from "../logic/engine3/next/runEngine3Next.js";
 import { logCycle, readDay, stateKey, eventsOf } from "../logic/engine3/next/nextLog.js";
 import { summarizeDay, startEngine3NextWatcher } from "../routes/engine3Next.js";
 import { evaluateEngine3V7LiveGate, engine4ConfirmFromV8 } from "../logic/engine6/engine3V7LiveGate.js";
@@ -68,9 +68,7 @@ test("price feed check: a snapshot price far from the 1m bars is replaced and fl
   assert.ok(asV7.warnings.includes("PRICE_FEED_MISMATCH"));
 });
 
-test("fill from Engine 8's open trade, entry timing modes, Engine 4 time check, next zones", () => {
-  assert.deepEqual(fillOf([{ status: "OPEN", direction: "long", entryTime: new Date(END).toISOString() }]), { side: "LONG", atMs: END });
-  assert.equal(fillOf([{ status: "CLOSED", direction: "LONG", entryTime: "2026-12-07T15:00:00Z" }]), null);
+test("entry timing modes, Engine 4 time check, next zones", () => {
   const go = { side: "LONG", startMs: T0 };
   assert.equal(entryTiming(go, [], [], "AT_GO").ok, true);
   assert.equal(entryTiming(go, [{ startMs: T0, closeTimeMs: T0 + 5 * MIN, open: 1, close: 2 }], [], "5m").ok, false);
