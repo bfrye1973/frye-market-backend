@@ -14,6 +14,8 @@ export const NEXT_CONFIG = Object.freeze({
   // GO when price hits the midline during the ride and midline-to-EMA10 gap >= this x the 10m ATR (GUESS, owner OK 19:06:
   // "I like it, build it that way"; the daily reviews say if it should be higher or lower).
   rideBigGapAtr: 1.0,
+  // Stale data (owner 19:40 "you decide"): no new GO when the last completed 5m candle is older than this.
+  staleAfterMin: 10,
   // Blocks.
   farEdgeNoEntryPctOfWidth: 0.15,   // rule 16 (v7 value, PRE_REGISTERED there)
   // GO end (owner 18:32-18:44): the other side winning; chop; price reaches the next zone. No time limit (owner 18:44).

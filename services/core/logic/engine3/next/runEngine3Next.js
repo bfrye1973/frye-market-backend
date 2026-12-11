@@ -127,7 +127,7 @@ export function runEngine3NextCycle({
     const entry = d.go ? entryTiming(d.go, b5, b10, d.go.signal === "EMA10_RIDE" ? "AT_GO" : config.entryCandle) : null;
     const record = {
       schema: NEXT_RECORD_SCHEMA, version: NEXT_VERSION, ok: d.ok !== false, shadow: true, neverRoutesOrders: true, evaluatedAt,
-      health: { ok: d.ok !== false && px.price !== null, warnings: [...(px.mismatch ? ["PRICE_FEED_MISMATCH"] : []), ...(px.unchecked ? ["PRICE_FEED_UNCHECKED"] : []), ...(px.price === null ? ["NO_AS_OF_PRICE"] : [])] },
+      health: { ok: d.ok !== false && px.price !== null && d.stale !== true, warnings: [...(d.stale ? ["STALE_DATA"] : []),...(px.mismatch ? ["PRICE_FEED_MISMATCH"] : []), ...(px.unchecked ? ["PRICE_FEED_UNCHECKED"] : []), ...(px.price === null ? ["NO_AS_OF_PRICE"] : [])] },
       state: d.state, reason: d.reason ?? null, price: px.price, priceFeed: px,
       zone: d.zone ?? { low: g.low, high: g.high, midline: g.midline }, zoneId: location.zoneId, candidateId: location.candidateId,
       engine26Authorized: location.engine26Authorized, priceInZoneOrBand: location.priceInZoneOrBand, approachSide: location.approachSide,

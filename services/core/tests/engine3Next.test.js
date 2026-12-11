@@ -244,3 +244,12 @@ test("ride carries into the next zone: the old zone's GO ends there; the new zon
   assert.equal(next.state, "GO_LONG");
   assert.equal(next.go.signal, "EMA10_RIDE");
 });
+
+test("stale data: the last 5m candle older than 10 min -> no new GO and the record says stale", () => {
+  const b = LONG_WIN.slice(0, 5); // longs win at this close
+  const late = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) + 11 * MIN });
+  assert.equal(late.stale, true);
+  assert.equal(late.state, "WAIT");
+  assert.ok(late.waiting.LONG.blocks.some((x) => x.code === "STALE_DATA"));
+  assert.equal(decideZone({ zone: ZONE, bars5m: b, now: endOf(b) + 9 * MIN }).stale, false);
+});

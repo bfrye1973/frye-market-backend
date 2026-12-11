@@ -106,7 +106,8 @@ is that side winning). Engine 3's decision no longer depends on Engine 4 (§2 st
 - Rule 15 half-zone: a SHORT in the top half or a LONG in the bottom half before a 10m close across the midline.
 - Rule 16: LONG into the top from below, SHORT into the bottom from above.
 - Rule 16b: the midline did not hold on the last 10m close plus the 5m close after it (owner 14:40: "i like this one").
-- Data safety: price feed does not match the 1m bars; stale inputs; Engine 26 zone mismatch.
+- Data safety: price feed does not match the 1m bars; **stale data: the last completed 5m candle is more than 10 minutes old**
+  (owner 19:40: "you decide"; no new GO and Engine 6 sees the record as unhealthy); Engine 26 zone mismatch.
 
 **Entry:** the 2nd candle in the trade direction after the GO. Setting `entryCandle` = 5m or 10m; the replay decides
 (owner 14:28: we get in late at the edges and the stop gets too big). Stop: Strategy 1, 0.25% beyond the far edge (owner-locked, Engine 8).
@@ -129,7 +130,7 @@ no fill"). A wick through and back never counts.
   Engine 3 still treats Engine 22 as alert only; C1 lives in Engine 6 (PR #673, switch OFF, waits on Engine 22's countGate).
 - **Engine 6's 8-point target check is dropped** (owner Dec 10 19:39: "we're trading zone to zone so that doesn't matter");
   Engine 6 Manager makes that change (asked on PR #763).
-- Engine 18 levels shown; defender must match *(OPEN, question 14)*. EMA10 travel kept (market direction, shown).
+- Engine 18 levels shown (context only; "defender must match" deleted, owner 19:40). EMA10 travel kept (market direction, shown).
   Sirens WATCH 2 / SIREN 3 defended tests *(OPEN: kept as display only until the owner says)*.
 - Shared Engine 22 card reader and the near-zone buffer file stay as they are (Engine 4 / Engine 26 / Engine 6 use them).
 

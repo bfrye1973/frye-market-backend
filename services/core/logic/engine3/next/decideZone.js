@@ -223,6 +223,8 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
     away = true;
   }
   const e10 = b10.filter((b) => b.startMs >= ep.startMs), e5 = b5.filter((b) => b.startMs >= ep.startMs);
+  // Stale data (§0c): the newest completed 5m candle is older than staleAfterMin -> no new GO now, record unhealthy.
+  const stale = !b5.length || now - b5.at(-1).closeTimeMs > cfg.staleAfterMin * MIN;
   // In the zone or its approach-side buffer (§8: 15%, min 2 pts, approach side only; unknown side = the drawn zone only).
   const atZone = (px) => (px >= z.low && px <= z.high)
     || (ep.approachSide === "ABOVE" && px > z.high && px <= z.high + z.buffer)
@@ -258,6 +260,7 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
       const blocks = blocksAt(D, t, p, e5, e10, z, ep.approachSide, cfg, { ride: ev.kind === "EMA10_RIDE" });
       if (!atZone(p)) blocks.push({ code: "NOT_AT_ZONE", rule: "0c", text: "a GO starts only with price in the zone or its approach-side buffer" });
       if (!priceFeedOk && t === e5.at(-1).closeTimeMs) blocks.push({ code: "PRICE_FEED_BAD", rule: "data", text: "price feed does not match the 1m bars" });
+      if (stale && t === e5.at(-1).closeTimeMs) blocks.push({ code: "STALE_DATA", rule: "data", text: `the last 5m candle is more than ${cfg.staleAfterMin} min old` });
       cand[D] = { event: ev, blocks };
     }
     const ready = SIDES.filter((D) => cand[D] && !cand[D].blocks.length);
@@ -305,7 +308,7 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   const state = go ? `GO_${go.side}` : "WAIT";
   const why = (cd) => (cd ? { signal: cd.event.kind, signalAtMs: cd.event.atMs, blocks: cd.blocks } : null);
   return {
-    ...base, ok: true, state,
+    ...base, ok: true, state, stale,
     zone: { low: z.low, high: z.high, midline: z.midline, width: r2(z.width), buffer: r2(z.buffer) },
     visit: { startMs: ep.startMs, approachSide: ep.approachSide, closes10m: e10.length, closes5m: e5.length, decidedAtMs: last?.atMs ?? null, priceLeftZone: away },
     winning: nowStatus === "LONG" || nowStatus === "SHORT" ? nowStatus : "NEUTRAL", negotiating: nowStatus === "CHOP",
