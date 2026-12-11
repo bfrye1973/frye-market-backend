@@ -377,3 +377,39 @@ test("confirmHold TWO_TO_END: one opposite bar = being tested, two = the other s
   const flat = []; for (let k = 22; k < 34; k++) flat.push(mk(k, 7216, 7216.5, 7215.5, 7216, 1000));
   assert.equal(run([B(20), B(21), ...flat]).state, "WATCHING");
 });
+
+import { engine4Engine26VisitEnabled, engine26VisitForZone, useEngine26Visit } from "../logic/engine4/v8/engine26Visit.js";
+test("Engine 26 visit: Engine 4 takes Engine 26's visit id + start (switch default OFF), sticky over a one-cycle dropout", () => {
+  const loc = { zones: [{ id: "z1", lo: 6988, hi: 7034, visitId: "E26V-dac0", visitStartedAt: "2026-12-11T02:50:00.000Z", approachSide: "ABOVE" }] };
+  const zone = { low: 6988, high: 7034 };
+  const e26 = engine26VisitForZone(loc, zone);
+  assert.deepEqual(e26, { visitId: "E26V-dac0", startedAtMs: Date.parse("2026-12-11T02:50:00.000Z"), approachSide: "ABOVE" });
+  assert.equal(engine26VisitForZone(loc, { low: 7186, high: 7226 }), null);
+  const own = { active: true, visitId: "6988|7034|2026-12-11T01:26:00.000Z", startedAtMs: Date.parse("2026-12-11T01:26:00.000Z") };
+  const a = useEngine26Visit(own, e26);
+  assert.equal(a.view.visitId, "E26V-dac0"); assert.equal(a.view.startedAtMs, e26.startedAtMs); assert.equal(a.source, "ENGINE26_VISIT");
+  const blip = useEngine26Visit(own, null, a.link);
+  assert.equal(blip.view.visitId, "E26V-dac0"); assert.equal(blip.source, "ENGINE26_VISIT_HELD");
+  assert.equal(useEngine26Visit({ ...own, visitId: "NEW" }, null, a.link).view.visitId, "NEW");
+  assert.equal(engine4Engine26VisitEnabled({}), false);
+  assert.equal(engine4Engine26VisitEnabled({ ENGINE4_V8_ENGINE26_VISIT_ENABLED: "yes" }), true);
+});
+
+test("end to end: with the switch ON, Engine 4's published visitId is Engine 26's, so Engine 6's visit check passes against the new Engine 3", () => {
+  resetEngine4V8TodCache();
+  const cand = { candidateId: "c6", zoneId: "z6", entryZone: { low: 7400, high: 7406 } };
+  const t10 = T0 - 30 * 10 * MIN;
+  const bars10m = Array.from({ length: 12 }, (_, i) => ({ time: (t10 + i * 10 * MIN) / 1000, open: 7412, high: 7413, low: 7410, close: 7411, volume: 500 }));
+  const now = T0 + 30000;
+  const b5 = base(20, T0 - 20 * FIVE).map((b) => ({ time: b.startMs / 1000, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }));
+  const engine26Location = { zones: [{ id: "z6", lo: 7400, hi: 7406, visitId: "E26V-test", visitStartedAt: new Date(T0 - 15 * MIN).toISOString(), approachSide: "ABOVE" }] };
+  const args = { evaluationTimeMs: now, bars5m: b5, bars10m, engine26LocationCandidate: cand, currentPrice: 7403, engine26Location };
+  const off = buildEngine4V8(args, { env: {}, readArchiveFn: () => [] });
+  assert.notEqual(off.output.visitId, "E26V-test");
+  resetEngine4V8TodCache();
+  const on = buildEngine4V8(args, { env: { ENGINE4_V8_ENGINE26_VISIT_ENABLED: "yes" }, readArchiveFn: () => [] });
+  assert.equal(on.output.visitId, "E26V-test");
+  assert.equal(on.output.visitSource, "ENGINE26_VISIT");
+  assert.equal(on.output.visitStartedAt, new Date(T0 - 15 * MIN).toISOString());
+  assert.equal(on.nextState.engine26VisitLink.visitId, "E26V-test");
+});

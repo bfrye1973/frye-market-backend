@@ -76,8 +76,10 @@ export async function buildMoment({ nowMs, deps, live = false }) {
   if (zone) { try { reader = readZone({ zone, bars1m: b1, bars5m: [], bars10m: [], price, now: nowMs }); } catch (e) { reader = { ok: false, error: String(e?.message || e) }; } }
   const engine18 = await deps.readE18(nowMs).catch(() => null);
   const market = live && deps.fetchMarket ? await deps.fetchMarket().catch(() => null) : null;
-  const pics = makePictures({ bars1m: b1, barsByTf: { "1h": b1h }, now: nowMs, price, zones, engine18, reader, market });
-  return { pics, reader, zone, engine18At: engine18?.t ? engine18.t * 1000 : null };
+  // Optional Engine 22 wave layer (live only; deps.waveOverlay is set only when ENGINE22_WAVE_OVERLAY_ENABLED is on).
+  const waveOverlay = live && deps.waveOverlay ? await Promise.resolve().then(() => deps.waveOverlay(nowMs)).catch(() => null) : null;
+  const pics = makePictures({ bars1m: b1, barsByTf: { "1h": b1h }, now: nowMs, price, zones, engine18, reader, market, ...(waveOverlay ? { overlay: waveOverlay } : {}) });
+  return { pics, reader, zone, engine18At: engine18?.t ? engine18.t * 1000 : null, ...(waveOverlay ? { waveOverlay } : {}) };
 }
 
 export function metaOf(m, base) {
@@ -89,6 +91,7 @@ export function metaOf(m, base) {
     engine18RecordAt: engine18At, candlesCount: pics.candlesCount,
     story: { context: pics.context.story, reader: reader?.story ?? null, market: pics.market?.story ?? null },
     market: pics.market, context: pics.context, reader,
+    ...(m.waveOverlay ? { waveOverlay: m.waveOverlay } : {}),
     views: Object.fromEntries(Object.keys(pics.views).map((v) => [v, { png: url(v, "png"), svg: url(v, "svg"), candles: pics.views[v].candles }])),
   };
 }

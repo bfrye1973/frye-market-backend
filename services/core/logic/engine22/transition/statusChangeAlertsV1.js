@@ -184,9 +184,11 @@ export function changeText(c) {
   const listName = (c.path.match(/(?:^|\.)([A-Za-z]+)\.\[[^\]]*\]$/) ?? [])[1] ?? "";
   // P16 stand-down map (dead card): wick = flag, 10m close = break. Not a wave end.
   if (n?.levelType === "STANDDOWN_WATCH" && num(n.price) !== null) {
-    const dir = n.side === "ABOVE" ? "above" : "below";
-    if (st === "BROKEN") return `stand-down line ${n.label ?? ""} ${p2(n.price)}: 10m close ${num(n.touchClose) !== null ? `${p2(n.touchClose)} ` : ""}${dir} (break, not a wave end)`.replace(/  +/g, " ");
-    if (st === "BREACHED_BY_WICK") return `stand-down line ${n.label ?? ""} ${p2(n.price)} touched by wick (${n.side === "ABOVE" ? "high" : "low"} ${p2(num(n.touchExtreme))}), close held (flag)`.replace(/  +/g, " ");
+    // touchDir = direction of the event (after a break the line re-arms on the other side: a reclaim is a new break).
+    const dir = n.touchDir === "above" || (!n.touchDir && n.side === "ABOVE") ? "above" : "below";
+    const again = num(n.crossings) !== null && n.crossings >= 2 ? `, reclaim / cross #${n.crossings}` : "";
+    if (st === "BROKEN") return `stand-down line ${n.label ?? ""} ${p2(n.price)}: 10m close ${num(n.touchClose) !== null ? `${p2(n.touchClose)} ` : ""}${dir} (break${again}, not a wave end)`.replace(/  +/g, " ");
+    if (st === "BREACHED_BY_WICK") return `stand-down line ${n.label ?? ""} ${p2(n.price)} touched by wick (${dir === "above" ? "high" : "low"} ${p2(num(n.touchExtreme))}), close held (flag)`.replace(/  +/g, " ");
   }
   if (c.cls === "WAVE_END") {
     if (typeof n.label === "string" && n.label.trim()) return firstClause(n.label);

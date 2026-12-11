@@ -960,3 +960,30 @@ Newest at the bottom. One short entry per work session.
 - Engine 6 (#763): 2-cycle skip + 8-point removal coded; still to prove every base denial survives, Engine 4 receipt check, labels / switch matrix. Engine 8/28: ride order assigned.
 - Engine 22 Zone Learner: two hourly scheduled tasks (:05 and :35 CT, weekdays) = every 30 min; notes on a day branch, one PR after the close (owner merges). Agent file updated to 30 min / 15% on #757.
 - Waits on owner: auditors re-audit #757 at `344a4c1`; release approval; then merge #757 + #763 + FE #304 and turn on shadow, then live.
+
+## 2026-12-10 — Engine 22 Wave Reader: P16 follow-ups (Sentinel review of #744)
+- Branch `engine22-standdown-followups-20261210` on #744's head (rebase onto main after #744 merges). #744 unchanged.
+- Re-arm after a break (reclaim close = new break, wick back = flag); shared CME equity holiday / early-close calendar (`logic/calendar/cmeEquityFuturesCalendarV1.js`, also the count gate session: holidays are no longer UNKNOWN); UNKNOWN reminders wait for the gate debounce; stand-down + reminders on Engine 22 build failure; archive seed / "since <window start>" label for high / low since.
+- Tests: new `engine22StandDownFollowups20261210.test.js` (6); engine22 suite 933/933 (main 915/915, #744 927/927); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
+- Next: recountCandidates (report to the coordinator before starting). Waits on: review on the exact SHA, owner merge.
+
+## 2026-12-10 — Engine 22 Wave Reader: P16 follow-ups round 2 (Sentinel review of #745)
+- Branch `engine22-standdown-followups2-20261210` on #745's head (rebase onto main after #744 / #745 merge). #744 / #745 unchanged.
+- Build-failure UNKNOWN runs keep the stored KILLED episode read-only (reminder: kill start / reason + "engine data unavailable since <t>"; continues exactly after recovery); reminder text never prints "?"; Good Friday 2026 = 08:15 CT abbreviated equity session (verify flags resolved); archive seed only from the live contract.
+- Tests: new `engine22StandDownFollowups2_20261210.test.js` (4, incl. the flap scenario); engine22 suite 937/937 (main 915/915); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
+- recountCandidates still on hold for the owner's go.
+- Sentinel #747 changes: gate OK closes the stored episode (KILLED -> OK -> failure never revives the old kill); frozen high / low labelled during outages. engine22 938/938.
+
+## 2026-12-10 — Engine 22 Wave Reader (Claude): Wave Reader AI + wave overlay + Wave Coach (PR #761)
+- Owner 12:31 / 17:16 AZ: build an AI bot like Engine 3's Chart Reader; cost is not the concern. Built on Engine 3's live pictures + Claude call (reused, not duplicated). SHADOW; switches `ENGINE22_WAVE_OVERLAY_ENABLED` / `ENGINE22_WAVE_READER_ENABLED` OFF.
+- Reads every 10m close + on events (#708 status change, gate KILLED / UNKNOWN, stand-down extreme); fixed JSON (counts, fib respect, wave end + roll from NEXT row, EMERGENCY recounts, CONFLICT, change-my-mind); `aiWaveRead` on wave-read-inputs; JSONL log; Pushover CONFLICT / EMERGENCY / REACTION (one per bar per kind). Wave Coach agent + grading script. Docs: ENGINE22.md "Wave Reader AI", `docs/engine22/wavereader/`.
+- Facts fall back to Engine 3's picture bars when the snapshot 10m bars are empty / stale (seen 12/10 from ~12:10 AZ).
+- Tests: new 16/16; engine22* 0 failing before and after; Engine 3 picture / chart reader 23/23; Engine 3 pictures byte-identical with the overlay off (golden hashes).
+- Waits on: Engine 3 Lead OK (renderer layer in chartModel / makePictures / engine3Picture), owner merge, then owner sets the switches on Render (est. 10–12¢ per read, ~$15–18/day).
+
+## 2026-12-09 — Engine 22 Manager (new chat): start ritual, #708/#718 merged, training plan locked
+- Start ritual done (handoff, rulebook, Learner Handbook, owner decisions, live wave-read-inputs). Flag to owner: Subminute pullback 7255.25 with 10m closes below the (1) top 7272.25, so "(4)" overlaps (1); alternate = C extended to 7212.00, wave 1 → 7295.25 (feed; owner chart 7295.75), wave 2 down. Waiting on the owner's count before the card update.
+- Master Sheet tab Wave-End Proposals added; step 3b added to the three wave-read scheduled tasks; Learner step 4b grades proposals.
+- Merged on the owner's words: #718 (handoff), #708 (status-change phone alerts; rebased, code identical to Sentinel-approved f8f672f).
+- Owner locked the training game plan (handoff §4c, OWNER_DECISIONS 12/09 09:54). Owner answers wave-end proposals yes/no in chat.
+- Next: step 1 (score past wave ends through APPROACH / REACTION); owner's count decision; then the card update and step 2.

@@ -1,5 +1,5 @@
 import engine22WaveHistoryRouter,{nodeHistoryPreflight} from "./routes/engine22WaveHistory.js";
-import engine22WaveReadInputsRouter from "./routes/engine22WaveReadInputs.js";
+import engine22WaveReadInputsRouter, { waveReadInputsHandler } from "./routes/engine22WaveReadInputs.js";
 import { sendEngine22TestAlertOnce } from "./logic/engine22/transition/transitionAlertsV1.js";
 import engine27MicroAlignmentHistoryRouter from "./routes/engine27MicroAlignmentHistory.js";
 // services/core/server.js
@@ -12,6 +12,9 @@ import { makeEngine1ZonesRouter, startEngine1ZonesJob } from "./routes/engine1Zo
 import { makeEngine3PictureRouter, startEngine3PictureJob, defaultPictureDeps } from "./routes/engine3Picture.js"; // Engine 3 pictures (describes only; switch OFF)
 import { makeChartReader, makeEngine3ChartReaderRouter } from "./routes/engine3ChartReader.js"; // Engine 3 Chart Reader AI (shadow; switch OFF)
 import { makeEngine3NextRouter, startEngine3NextWatcher } from "./routes/engine3Next.js"; // NEW Engine 3 routes + Engine 22 alert wake watcher (switch OFF)
+import { makeEngine22WaveReaderRouter, setWaveReaderForInputs } from "./routes/engine22WaveReader.js"; // Engine 22 Wave Reader AI (shadow; switch OFF)
+import { makeWaveReader, makeWaveOverlayProvider } from "./logic/engine22/waveReader/waveReaderV1.js";
+import { waveOverlayEnabled } from "./logic/engine22/waveReader/switches.js";
 import { makeEngine28WhatIfRouter, startEngine28WhatIfJob } from "./routes/engine28WhatIf.js"; // Engine 28 What-If Log (SHADOW, read-only)
 import { makeEngine28GearCoachRouter, startEngine28GearCoachJob } from "./routes/engine28GearCoach.js"; // Engine 28 Gear Coach (record only)
 import path from "path";
@@ -262,6 +265,13 @@ const engine3ChartReader = makeChartReader(); // shadow AI read of the pictures;
 app.use("/api/v1", makeEngine3PictureRouter({ job: () => engine3PictureJob })); // GET /api/v1/engine3/picture/* — describes only, off unless ENGINE3_PICTURE_ENABLED=yes
 app.use("/api/v1", makeEngine3ChartReaderRouter({ reader: engine3ChartReader })); // GET /api/v1/engine3/chart-reader/* — shadow, never trades
 app.use("/api/v1", makeEngine3NextRouter()); // GET /api/v1/engine3/next/* — new Engine 3: latest, day log, wakes (off unless ENGINE3_NEXT_ENABLED=yes)
+// Engine 22 Wave Reader AI (shadow): reads Engine 3's pictures at every 10m close + on Engine 22 events; off unless
+// ENGINE22_WAVE_READER_ENABLED=yes + ANTHROPIC_API_KEY (needs ENGINE3_PICTURE_ENABLED for the pictures). Never trades.
+const getWaveReadInputs = () => waveReadInputsHandler.handle({ symbol: "ES" }).then((r) => r.body);
+const engine22WaveReader = makeWaveReader({ getInputs: getWaveReadInputs, getLatestPicture: () => engine3PictureJob?.latest?.() ?? null,
+  getEngine3Bars1m: () => engine3PictureJob?.deps?.fetchBars?.("1m", 5000) ?? [] });
+setWaveReaderForInputs(engine22WaveReader);
+app.use("/api/v1", makeEngine22WaveReaderRouter({ reader: engine22WaveReader })); // GET /api/v1/engine22/wave-reader/* — shadow, never trades
 app.use("/api/v1", makeEngine28GearCoachRouter()); // GET /api/v1/engine28/gear-coach — record only, no trading effect
 app.use("/api/v1/execution-state", executionStateRouter);
 app.use("/api/v1", engine26ManualHardSignalRouter);
@@ -534,7 +544,14 @@ app.listen(PORT, HOST, () => {
   try { const e1z = startEngine1ZonesJob({ port: PORT }); console.log("[engine1-zones] startup", JSON.stringify({ enabled: e1z.enabled })); }
   catch (error) { console.error("[engine1-zones] startup unavailable", String(error?.message ?? error).slice(0, 180)); }
   // Engine 3 pictures (describes only): off unless ENGINE3_PICTURE_ENABLED=yes (owner flips it). Never touches orders.
-  try { engine3PictureJob = startEngine3PictureJob({ deps: defaultPictureDeps({ port: PORT }), onBuilt: (m) => engine3ChartReader.onPicture(m) }); console.log("[engine3-picture] startup", JSON.stringify({ enabled: engine3PictureJob.enabled })); }
+  try {
+    const pictureDeps = defaultPictureDeps({ port: PORT });
+    // Engine 22 wave layer on the shared pictures: only when ENGINE22_WAVE_OVERLAY_ENABLED is on (off = Engine 3 pictures unchanged).
+    if (waveOverlayEnabled()) pictureDeps.waveOverlay = makeWaveOverlayProvider(getWaveReadInputs); // 5 s timeout: never delays the pictures
+    engine3PictureJob = startEngine3PictureJob({ deps: pictureDeps, onBuilt: (m) => { engine3ChartReader.onPicture(m); engine22WaveReader.onPicture(m); } });
+    engine22WaveReader.start(); // event poll (#708 status change, gate KILLED / UNKNOWN, stand-down extreme); no-op when the switch is off
+    console.log("[engine3-picture] startup", JSON.stringify({ enabled: engine3PictureJob.enabled, engine22WaveOverlay: waveOverlayEnabled(), engine22WaveReader: engine22WaveReader.status().enabled }));
+  }
   catch (error) { console.error("[engine3-picture] startup unavailable", String(error?.message ?? error).slice(0, 180)); }
   try { const w = startEngine3NextWatcher({ pictureJob: () => engine3PictureJob }); console.log("[engine3-next-watcher] startup", JSON.stringify({ enabled: w.enabled })); }
   catch (e) { console.log("[engine3-next-watcher] startup error", String(e?.message || e).slice(0, 160)); }

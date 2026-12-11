@@ -22,6 +22,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {createHash} from "node:crypto";
+import {cmeEquityHolidayClosedV1} from "../../calendar/cmeEquityFuturesCalendarV1.js";
 
 export const COUNT_GATE_SCHEMA = "engine22.countGate.v1";
 export const COUNT_GATE_STORE_SCHEMA = "engine22.countGateStore.v1";
@@ -51,13 +52,16 @@ const closedBars = (bars, now) => (Array.isArray(bars) ? bars : [])
   .map(b => ({t: barMs(b), c: fin(Number(b?.close ?? b?.c))}))
   .filter(b => Number.isFinite(b.t) && b.c !== null && b.t + BAR <= now).sort((x, y) => x.t - y.t);
 
-// ES Globex session in Chicago time (DST follows CME): Sun 17:00 -> Fri 16:00, daily halt 16:00-17:00. Exchange
-// holidays are not modelled (a holiday reads as open: no bars -> UNKNOWN, i.e. stand down).
-const CT = new Intl.DateTimeFormat("en-US", {timeZone: "America/Chicago", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+// ES Globex session in Chicago time (DST follows CME): Sun 17:00 -> Fri 16:00, daily halt 16:00-17:00. CME equity holidays and early
+// closes (shared calendar logic/calendar/cmeEquityFuturesCalendarV1.js; Sentinel #744 follow-up) are closed: a holiday's missing bars
+// are not UNKNOWN. A holiday missing from the calendar still reads as open (no bars -> UNKNOWN, i.e. stand down).
+const CT = new Intl.DateTimeFormat("en-US", {timeZone: "America/Chicago", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  year: "numeric", month: "2-digit", day: "2-digit"});
 export function globexOpenAtV1(ms) {
   const p = Object.fromEntries(CT.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
   const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday), min = Number(p.hour) * 60 + Number(p.minute);
   if (day === 6) return false;
+  if (cmeEquityHolidayClosedV1({ymdCt: `${p.year}-${p.month}-${p.day}`, minuteCt: min})) return false;
   if (day === 0) return min >= 17 * 60;
   if (day === 5) return min < 16 * 60;
   return min < 16 * 60 || min >= 17 * 60;
