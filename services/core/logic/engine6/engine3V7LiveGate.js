@@ -164,6 +164,21 @@ const up = (x) => String(x ?? "").trim().toUpperCase();
 const isDir = (d) => d === "LONG" || d === "SHORT";
 
 /** ON only for an explicit yes/true/on/1. Anything else (missing, typo) = OFF. */
+/**
+ * The legacy eight-point target threshold is deleted only for a fully
+ * activated, exact-schema Engine3 NEXT record. This is NOT a general target
+ * or geometry waiver: E26B/E7/E9 still require official stop and destination.
+ * OFF, shadow, partial switch and ordinary v7 keep the original threshold.
+ */
+export function engine3NextZoneToZoneActive({ env = process.env, confluence = null } = {}) {
+  const enabled = (name) => ["YES","TRUE","ON","1"].includes(up(env?.[name]));
+  return enabled("ENGINE3_NEXT_ENABLED") &&
+    enabled("ENGINE3_NEXT_LIVE_ENABLED") &&
+    engine3V7LiveEnabled(env) &&
+    confluence?.context?.reaction?.engine3V7?.engine3Source === "next" &&
+    confluence?.context?.reaction?.engine3V7?.nextSchema === "engine3.next.record.v1";
+}
+
 export function engine3V7LiveEnabled(env = process.env) {
   try {
     return ["YES", "TRUE", "ON", "1"].includes(up(env?.[ENGINE3_V7_LIVE_FLAG]));
