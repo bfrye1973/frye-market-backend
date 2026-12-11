@@ -8,12 +8,80 @@
 // MES only; size capped per account (LIVE 2, DEMO 3). Never throws.
 
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { sendPushover } from "../../alerts/pushover.js";
 import { createIronbeamClient, ironbeamConfig, mesExchSymFromContract, flattenOrders, ORDER_TYPE, MES_CLOSE_SANITY_MAX } from "./ironbeamOrderClient.js";
 
-const WORKING = /^(NEW|SUBMITTED|PENDING_NEW|QUEUED_NEW|PARTIALLY_FILLED|ACCEPTED_FOR_BIDDING|PENDING_REPLACE)$/;
+// Owner Dec 11, 2026: a waiting LIMIT order was invisible to the ticket for 37 minutes and then
+// filled (a 3rd contract). Fail safe from now on: an order is OPEN unless Ironbeam clearly says
+// it is finished. Unknown or new status names count as open.
+const FINISHED = /^(FILLED|CANCELLED|CANCELED|REJECTED|EXPIRED|DONE_FOR_DAY|REPLACED|COMPLETE|ORDER_NOT_FOUND)$/;
 const isMes = (o) => /^XCME:MES\./.test(String(o?.exchSym || ""));
-const isWorking = (o) => WORKING.test(String(o?.status || "").toUpperCase());
+const isWorking = (o) => !FINISHED.test(String(o?.status || "").toUpperCase());
+// Statuses asked for one by one on top of "ANY" (Ironbeam's ANY list alone missed an order).
+export const OPEN_STATUS_QUERIES = Object.freeze(["NEW", "SUBMITTED", "PENDING_NEW", "QUEUED_NEW", "PARTIALLY_FILLED", "ACCEPTED_FOR_BIDDING", "PENDING_REPLACE", "SUSPENDED", "PENDING_CANCEL"]);
+
+// Read every order: ANY plus each open status, merged by order id. Fails if ANY or NEW fails;
+// other status reads that fail are reported as warnings.
+async function readOrders(c) {
+  const names = ["ANY", ...OPEN_STATUS_QUERIES];
+  const res = await Promise.all(names.map((n) => c.getOrders(n).catch(() => ({ ok: false, error: "READ_EXCEPTION" }))));
+  const failed = names.filter((n, i) => !res[i].ok);
+  if (failed.includes("ANY") || failed.includes("NEW")) return { ok: false, error: res[names.indexOf(failed.includes("ANY") ? "ANY" : "NEW")].error || "IRONBEAM_READ_FAILED" };
+  const byId = new Map();
+  const extra = [];
+  res.forEach((r, i) => {
+    if (!r.ok) return;
+    for (const o of flattenOrders(r.orders)) {
+      if (!o?.orderId) continue;
+      const id = String(o.orderId);
+      const prev = byId.get(id);
+      // Prefer a row that says open over one that says finished (never hide a live order).
+      // Children are already their own rows here; drop the nested copy so nothing counts twice.
+      const row = { ...o };
+      delete row.childOrders;
+      if (!prev || (!isWorking(prev) && isWorking(row))) byId.set(id, row);
+      if (i > 0 && !prev) extra.push(id);
+    }
+  });
+  return { ok: true, orders: [...byId.values()], warnings: failed, onlyInStatusQuery: extra };
+}
+
+// Ledger of every order the ticket sent (owner's disk). Until Ironbeam shows it finished it counts
+// as OPEN, even when Ironbeam's lists don't show it. The owner can dismiss one after checking.
+function ledgerFile(env, acc) {
+  return path.join(path.resolve(env.ENGINE8_PAPER_DATA_DIR || "/var/data/replay/engine8-paper"), "ironbeam", `owner-sent-${acc.toLowerCase()}.json`);
+}
+function readLedger(env, acc) {
+  try { const v = JSON.parse(fs.readFileSync(ledgerFile(env, acc), "utf8")); return Array.isArray(v?.sent) ? v.sent : []; } catch { return []; }
+}
+function writeLedger(env, acc, sent) {
+  try {
+    const f = ledgerFile(env, acc);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    const tmp = `${f}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify({ sent }, null, 2));
+    fs.renameSync(tmp, f);
+    return true;
+  } catch { return false; }
+}
+// Match the ledger against what Ironbeam shows: finished -> drop; visible open -> keep quietly;
+// not visible -> "unconfirmed" (still counts as open).
+function reconcileLedger(env, acc, orders) {
+  const sent = readLedger(env, acc);
+  if (!sent.length) return [];
+  const byId = new Map(orders.map((o) => [String(o.orderId), o]));
+  const keep = [], unconfirmed = [];
+  for (const e of sent) {
+    const o = e.orderId ? byId.get(String(e.orderId)) : null;
+    if (o && !isWorking(o)) continue; // filled or cancelled: done
+    keep.push(e);
+    if (!o) unconfirmed.push(e);
+  }
+  if (keep.length !== sent.length) writeLedger(env, acc, keep);
+  return unconfirmed;
+}
 const isStop = (o) => String(o?.orderType) === ORDER_TYPE.STOP || String(o?.orderType).toUpperCase() === "STOP";
 
 function num(v) {
@@ -60,14 +128,15 @@ const isEntry = (o) => !o.parentOrderId && !isStop(o);
 
 // Everything open in MES: positions, entry orders still waiting, and stop coverage.
 // Fails closed (ok:false) when Ironbeam can't be read.
-async function exposure(c) {
-  const [p, o] = [await c.getPositions(), await c.getOrders("ANY")];
+async function exposure(c, env = null, acc = null) {
+  const [p, o] = [await c.getPositions(), await readOrders(c)];
   if (!p.ok || !o.ok) return { ok: false, error: p.error || o.error || "IRONBEAM_READ_FAILED" };
   const positions = p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0)
     .map((x) => ({ exchSym: x.exchSym, side: posSide(x), quantity: Math.abs(Number(x.quantity)), price: num(x.price) }));
-  const allMes = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x));
+  const allMes = o.orders.filter((x) => x.orderId && isMes(x));
   const working = allMes.filter((x) => isWorking(x));
-  return { ok: true, positions, working, allMes };
+  const unconfirmed = env && acc ? reconcileLedger(env, acc, o.orders) : [];
+  return { ok: true, positions, working, allMes, unconfirmed, warnings: o.warnings || [] };
 }
 
 // One owner action at a time per account (review Dec 11): place / protect / close / cancel /
@@ -76,7 +145,9 @@ async function exposure(c) {
 const locks = new Map();
 function oneAtATime(acc, fn) {
   const prev = locks.get(acc) || Promise.resolve();
-  const run = prev.then(fn, fn);
+  // Any action makes the shared status read stale: clear it before and after.
+  const wrapped = async () => { statusCache.clear(); try { return await fn(); } finally { statusCache.clear(); } };
+  const run = prev.then(wrapped, wrapped);
   locks.set(acc, run.catch(() => null));
   return run;
 }
@@ -91,7 +162,7 @@ function recentWaiting(acc, working, nowMs = Date.now()) {
   const seen = new Set(working.map((x) => String(x.orderId)));
   return list.filter((r) => !r.orderId || !seen.has(String(r.orderId)));
 }
-export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); }
+export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); statusCache.clear(); }
 
 // A stop protects the POSITION only when it is not the stop of an entry still waiting to fill.
 function protectingStops(working, stopSide, exchSym) {
@@ -101,8 +172,18 @@ function protectingStops(working, stopSide, exchSym) {
     && (!x.parentOrderId || !workingIds.has(String(x.parentOrderId))));
 }
 
-const client = (env, acc, fetchImpl) =>
-  createIronbeamClient({ env, account: acc, purpose: "OWNER_TICKET", ...(fetchImpl ? { fetchImpl } : {}) });
+// One logged-in client per account, reused (a fresh login on every 5 s refresh could trip
+// Ironbeam). Tests pass fetchImpl and always get a fresh client.
+const clients = new Map();
+function client(env, acc, fetchImpl) {
+  if (fetchImpl) return createIronbeamClient({ env, account: acc, purpose: "OWNER_TICKET", fetchImpl });
+  const k = acc;
+  const hit = clients.get(k);
+  if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.c;
+  const c = createIronbeamClient({ env, account: acc, purpose: "OWNER_TICKET" });
+  clients.set(k, { c, at: Date.now() });
+  return c;
+}
 
 // Price of the contract on the ticket, so the owner sees he is on the right future.
 // Same session as the status read (no extra login). Never fails the status: a bad
@@ -121,13 +202,25 @@ async function contractQuote(c, contract) {
 
 // What is open in the account right now (positions + working MES orders), plus the price of
 // the contract typed on the ticket when one is given.
-export async function ownerStatus({ account: a, contract, env = process.env, fetchImpl } = {}) {
+// Several tabs refreshing every 5 s share one read (3 s), so Ironbeam isn't hammered.
+const statusCache = new Map();
+export async function ownerStatus(args = {}) {
+  if (args.fetchImpl) return statusNow(args);
+  const k = `${String(args.account).toUpperCase()}|${String(args.contract || "").toUpperCase()}`;
+  const hit = statusCache.get(k);
+  if (hit && Date.now() - hit.at < 3000) return hit.p;
+  const p = statusNow(args);
+  statusCache.set(k, { at: Date.now(), p });
+  return p;
+}
+async function statusNow({ account: a, contract, env = process.env, fetchImpl } = {}) {
   try {
     const acc = account(a);
     if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
     const c = client(env, acc, fetchImpl);
-    const [p, o] = [await c.getPositions(), await c.getOrders("ANY")];
+    const [p, o] = [await c.getPositions(), await readOrders(c)];
     if (!p.ok || !o.ok) return { ok: false, error: p.error || o.error || "IRONBEAM_READ_FAILED" };
+    const unconfirmed = reconcileLedger(env, acc, o.orders).map((e) => ({ orderId: e.orderId, sentAt: e.sentAt, side: e.side, qty: e.qty, contract: e.contract, entryType: e.entryType, limitPrice: e.limitPrice, stop: e.stop, target: e.target, unclear: e.unclear }));
     let quote = null;
     try { quote = await contractQuote(c, contract); } catch { quote = { ok: false, error: "QUOTE_EXCEPTION" }; }
     // Open P/L per position (owner Dec 11, 2026): last price vs average price, MES $5/pt.
@@ -151,6 +244,9 @@ export async function ownerStatus({ account: a, contract, env = process.env, fet
       ok: true,
       account: acc,
       quote,
+      readAt: new Date().toISOString(),
+      readWarnings: o.warnings || [],
+      unconfirmed,
       pnl,
       totalOpenPnlUsd,
       ticketEnabled: env.OWNER_ORDER_TICKET_ENABLED === "1",
@@ -196,7 +292,7 @@ async function placeOrderNow(req, { env = process.env, send = sendPushover, fetc
     // Owner Dec 11, 2026: the cap is on the TOTAL (open position + entry orders still waiting +
     // this order), not per order. And an order against an open position is refused: closing
     // goes through CLOSE POSITION, so no stop or target is left behind.
-    const ex = await exposure(c);
+    const ex = await exposure(c, env, acc);
     if (!ex.ok) return { ok: false, error: "CANNOT_READ_OPEN_POSITION", detail: ex.error };
     const want = side === "BUY" ? "LONG" : "SHORT";
     if (ex.positions.some((x) => x.side && x.side !== want)) return { ok: false, error: "OPPOSITE_TO_OPEN_POSITION_USE_CLOSE_POSITION" };
@@ -204,13 +300,20 @@ async function placeOrderNow(req, { env = process.env, send = sendPushover, fetc
     const waiting = ex.working.filter((x) => isEntry(x) && String(x.side).toUpperCase() !== (side === "BUY" ? "SELL" : "BUY"));
     if (ex.working.some((x) => isEntry(x) && String(x.side).toUpperCase() === (side === "BUY" ? "SELL" : "BUY"))) return { ok: false, error: "OPPOSITE_ENTRY_ORDER_WORKING_CANCEL_IT_FIRST" };
     const cap = ironbeamConfig(env, acc).contracts;
-    const justSent = recentWaiting(acc, ex.working);
+    const unconf = ex.unconfirmed.filter((x) => x.exchSym === exchSym || !x.exchSym);
+    if (unconf.some((x) => x.side !== side)) return { ok: false, error: "UNCONFIRMED_OPPOSITE_ORDER_CHECK_IRONBEAM" };
+    const justSent = recentWaiting(acc, ex.working).filter((r) => !unconf.some((u) => u.orderId && String(u.orderId) === String(r.orderId)));
     if (justSent.some((x) => x.side !== side)) return { ok: false, error: "OPPOSITE_ENTRY_ORDER_WORKING_CANCEL_IT_FIRST" };
     const open = ex.positions.reduce((n, x) => n + x.quantity, 0) + waiting.reduce((n, x) => n + Math.abs(num(x.quantity) || 0), 0)
-      + justSent.reduce((n, x) => n + x.qty, 0);
+      + justSent.reduce((n, x) => n + x.qty, 0) + unconf.reduce((n, x) => n + (num(x.qty) || 0), 0);
     if (open + qty > cap) return { ok: false, error: "TOTAL_OVER_CAP", cap, alreadyOpen: open, room: Math.max(0, cap - open) };
     const r = await c.placeEntryWithStop({ exchSym, side, quantity: qty, entryType, limitPrice, stopLoss: stop, takeProfit: target });
-    if (r.ok || r.unclear) { const l = recent.get(acc) || []; l.push({ at: Date.now(), qty, side, orderId: r.orderId ?? null }); recent.set(acc, l); }
+    if (r.ok || r.unclear) {
+      const l = recent.get(acc) || []; l.push({ at: Date.now(), qty, side, orderId: r.orderId ?? null }); recent.set(acc, l);
+      const led = readLedger(env, acc);
+      led.push({ orderId: r.orderId ?? null, sentAt: new Date().toISOString(), side, qty, exchSym, contract: String(req.contract).toUpperCase(), entryType, limitPrice, stop, target, unclear: Boolean(r.unclear) });
+      if (!writeLedger(env, acc, led)) console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_LEDGER_WRITE_FAILED", account: acc }));
+    }
     const summary = `${side} ${qty} ${req.contract} ${entryType}${limitPrice !== null ? ` @ ${limitPrice}` : ""} | stop ${stop}${target !== null ? ` | target ${target}` : ""}`;
     console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_PLACE", account: acc, ok: r.ok, error: r.error ?? null, summary }));
     if (r.unclear) {
@@ -237,7 +340,7 @@ async function moveStopNow(req, { env = process.env, send = sendPushover, fetchI
     const price = num(req.stopPrice);
     if (price === null || Math.abs(price * 4 - Math.round(price * 4)) > 1e-9) return { ok: false, error: "STOP_PRICE_MUST_BE_ON_0.25_TICK" };
     const c = client(env, acc, fetchImpl);
-    const o = await c.getOrders("ANY");
+    const o = await readOrders(c);
     if (!o.ok) return { ok: false, error: o.error };
     const stops = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x) && isWorking(x) && isStop(x));
     if (stops.length === 0) return { ok: false, error: "NO_WORKING_STOP" };
@@ -254,6 +357,17 @@ async function moveStopNow(req, { env = process.env, send = sendPushover, fetchI
   } catch {
     return { ok: false, error: "OWNER_MOVE_STOP_EXCEPTION" };
   }
+}
+
+// The owner checked Ironbeam and an unconfirmed ticket order is not there: drop it from the ledger.
+export async function ownerDismissSent(req = {}, { env = process.env } = {}) {
+  const acc = account(req.account);
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  const id = String(req.orderId ?? "");
+  const sent = readLedger(env, acc);
+  const keep = sent.filter((e) => String(e.orderId ?? "") !== id || (req.sentAt && e.sentAt !== req.sentAt));
+  if (keep.length === sent.length) return { ok: false, error: "NOT_IN_LEDGER" };
+  return writeLedger(env, acc, keep) ? { ok: true, removed: sent.length - keep.length } : { ok: false, error: "LEDGER_WRITE_FAILED" };
 }
 
 // Edit ONE order (owner Dec 11, 2026): move the stop or the target of one contract without
@@ -273,7 +387,7 @@ async function editOrderNow(req, { env = process.env, send = sendPushover, fetch
     if (!id) return { ok: false, error: "ORDER_ID_REQUIRED" };
     if (price === null || Math.abs(price * 4 - Math.round(price * 4)) > 1e-9) return { ok: false, error: "PRICE_MUST_BE_ON_0.25_TICK" };
     const c = client(env, acc, fetchImpl);
-    const ex = await exposure(c);
+    const ex = await exposure(c, env, acc);
     if (!ex.ok) return { ok: false, error: ex.error };
     const o = ex.working.find((x) => String(x.orderId) === id);
     if (!o) return { ok: false, error: "NO_WORKING_ORDER_WITH_THAT_ID" };
@@ -337,7 +451,7 @@ async function cancelAllNow(req, { env = process.env, send = sendPushover, fetch
     if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
     if (env.OWNER_ORDER_TICKET_ENABLED !== "1") return { ok: false, error: "OWNER_ORDER_TICKET_DISABLED" };
     const c = client(env, acc, fetchImpl);
-    const o = await c.getOrders("ANY");
+    const o = await readOrders(c);
     if (!o.ok) return { ok: false, error: o.error };
     const work = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x) && isWorking(x));
     const results = [];
@@ -363,7 +477,7 @@ async function cancelGroupNow(req, { env = process.env, send = sendPushover, fet
     const id = String(req.orderId || "").trim();
     if (!id) return { ok: false, error: "ORDER_ID_REQUIRED" };
     const c = client(env, acc, fetchImpl);
-    const ex = await exposure(c);
+    const ex = await exposure(c, env, acc);
     if (!ex.ok) return { ok: false, error: ex.error };
     const group = ex.working.filter((x) => String(x.orderId) === id || String(x.parentOrderId ?? "") === id);
     if (group.length === 0) return { ok: false, error: "NO_WORKING_ORDER_WITH_THAT_ID" };
@@ -403,7 +517,7 @@ async function protectNow(req, { env = process.env, send = sendPushover, fetchIm
     const price = num(req.stopPrice);
     if (price === null || Math.abs(price * 4 - Math.round(price * 4)) > 1e-9) return { ok: false, error: "STOP_PRICE_MUST_BE_ON_0.25_TICK" };
     const c = client(env, acc, fetchImpl);
-    const ex = await exposure(c);
+    const ex = await exposure(c, env, acc);
     if (!ex.ok) return { ok: false, error: ex.error };
     if (ex.positions.length === 0) return { ok: false, error: "NO_OPEN_POSITION" };
     if (ex.positions.length > 1) return { ok: false, error: "MORE_THAN_ONE_MES_POSITION" };
@@ -446,7 +560,7 @@ async function closeNow(req, { env = process.env, send = sendPushover, fetchImpl
     const c = client(env, acc, fetchImpl);
     // Check BEFORE cancelling anything that every position can be closed (owner Dec 11, 2026:
     // a close once cancelled the stop and then could not close a 3-lot). If not, touch nothing.
-    const pre = await exposure(c);
+    const pre = await exposure(c, env, acc);
     if (!pre.ok) return { ok: false, error: pre.error };
     if (pre.positions.some((x) => !x.side)) return { ok: false, error: "POSITION_SIDE_UNKNOWN_NOTHING_CHANGED" };
     if (pre.positions.some((x) => x.quantity > MES_CLOSE_SANITY_MAX)) return { ok: false, error: "QUANTITY_OVER_SANITY_LIMIT_NOTHING_CHANGED" };
@@ -454,7 +568,7 @@ async function closeNow(req, { env = process.env, send = sendPushover, fetchImpl
     const cancelled = [];
     for (const w of work) cancelled.push({ orderId: w.orderId, ok: (await c.cancelOrder(w.orderId)).ok });
     // Re-check: never flatten while an order is still working (it could open a new position).
-    const o2 = await c.getOrders("ANY");
+    const o2 = await readOrders(c);
     const still = o2.ok ? flattenOrders(o2.orders).filter((x) => x.orderId && isMes(x) && isWorking(x)) : null;
     // From here some stops may already be cancelled: any failure is reported as NO STOP.
     const openAtStart = pre.positions.length > 0;
