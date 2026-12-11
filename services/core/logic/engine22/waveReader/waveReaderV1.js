@@ -145,6 +145,7 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
     running = true;
     for (const k of triggers) firedBar.set(k, bar);
     const started = Date.now();
+    let attempt = null; // set just before the Claude call: a failed / timed-out call still counts toward the caps
     try {
       const inputs = await Promise.resolve().then(getInputs).catch(() => null);
       const overlay = m.waveOverlay ?? buildWaveOverlayV1(inputs);
@@ -161,7 +162,11 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
       // The invented-number check uses the facts WITHOUT the examples / lessons (their prices are history, not facts for this moment).
       const validationFacts = buildFactsText(factsArgs);
       const { images, reused } = picturePngs(m, env);
-      const r = await callClaude({ apiKey: env.ANTHROPIC_API_KEY, model: S.model, system: buildSystemPrompt({ waveRules: d.waveRules }), images, text, fetchImpl, effort: S.effort, timeoutMs: S.timeoutMs });
+      const system = buildSystemPrompt({ waveRules: d.waveRules });
+      // Estimated cost of an attempt that returns nothing: its input (text / 4 chars per token + ~1600 per picture) at the model's input
+      // price, plus the full output budget when it timed out (it may have been generating). Conservative for the caps.
+      attempt = { inputTokens: Math.round((system.length + text.length) / 4 + 1600 * images.length) };
+      const r = await callClaude({ apiKey: env.ANTHROPIC_API_KEY, model: S.model, system, images, text, fetchImpl, effort: S.effort, timeoutMs: S.timeoutMs });
       const usd = costUsd(S.model, r.usage);
       st.readsToday += 1; st.usdToday += usd; st.reads += 1; st.lastMs = Date.now() - started; st.lastError = null; st.lastTriggers = triggers;
       let bars1m = null;
@@ -197,6 +202,15 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
     } catch (e) {
       st.errors += 1; st.lastError = String(e?.message || e).slice(0, 200);
       log(`[engine22-wave-reader] error: ${st.lastError}`);
+      if (attempt) {
+        const timedOut = /abort/i.test(st.lastError);
+        const usd = costUsd(S.model, { input_tokens: attempt.inputTokens, output_tokens: timedOut ? 16000 : 0 });
+        st.readsToday += 1; st.usdToday += usd;
+        const fail = { schema: WAVE_READ_RECORD_SCHEMA, version: WAVE_READER_VERSION, shadow: true, noEffectOnTrading: true, noExecution: true, noPermissionCreated: true,
+          id: new Date(t).toISOString(), asOfMs: t, asOf: new Date(t).toISOString(), triggers, status: "FAILED", error: st.lastError, usd: Math.round(usd * 10000) / 10000,
+          usdEstimated: true, kinds: [], read: null };
+        try { await fsp.mkdir(dir, { recursive: true }); await fsp.appendFile(path.join(dir, `${azDate(t)}.jsonl`), `${JSON.stringify(fail)}\n`); } catch {}
+      }
       return null;
     } finally {
       running = false;

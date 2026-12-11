@@ -8,9 +8,9 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { buildWaveOverlayV1, overlayPrices, DEGREE_COLORS } from "../logic/engine22/waveReader/buildWaveOverlayV1.js";
 import { buildSystemPrompt, buildFactsText, READ_FIELDS } from "../logic/engine22/waveReader/prompt.js";
-import { checkWaveRead } from "../logic/engine22/waveReader/parseRead.js";
+import { checkWaveRead, isTradeCallWording } from "../logic/engine22/waveReader/parseRead.js";
 import { eventSignatureV1, detectEventsV1, marketOpenV1 } from "../logic/engine22/waveReader/cadence.js";
-import { dispatchWaveReaderAlertsV1, resetWaveReaderAlertsForTests, alertTextV1 } from "../logic/engine22/waveReader/alerts.js";
+import { dispatchWaveReaderAlertsV1, resetWaveReaderAlertsForTests, alertTextV1, normalizeWaveCode, alertKeysV1 } from "../logic/engine22/waveReader/alerts.js";
 import { makeWaveReader, defaultReadDocs, factsBars, summarizeRead, pictureNumbers, makeWaveOverlayProvider } from "../logic/engine22/waveReader/waveReaderV1.js";
 import { waveReaderSettings, waveOverlayEnabled, waveReaderEnabled } from "../logic/engine22/waveReader/switches.js";
 import { gradeReadV1, mistakeKindsV1, repeatsV1, scorecardMarkdownV1 } from "../logic/engine22/waveReader/gradeReadsV1.js";
@@ -180,6 +180,16 @@ test("checkWaveRead: good read OK; describe words fine; trade wording rejected; 
     assert.ok(r.reasons.includes("TRADE_CALL_WORDING"), bad);
   }
   assert.ok(checkWaveRead(JSON.stringify(goodRead({ counts: [{ status: "MAYBE" }] }))).reasons.includes("BAD_COUNTS"));
+  // Sentinel #761 phrase list + unicode tricks
+  const calls = ["buy the dip", "buy in here", "Sell.", "initiate a long", "put on shorts", "open a position", "add to longs", "cover shorts",
+    "reduce the position", "trim longs", "close the position", "short the rally", "longs: add", "long target 7300", "Enter now.", "Exit.", "go now",
+    "Go. price holds", "the move is done; go", "stay long", "stay short",
+    "s\u200bhort it here", "\u0455hort it here", "bu\u0443 here", "sh-ort it here", "b-u-y", "s.e.l.l", "\uff42\uff55\uff59", "sel\u00adl now", "\u0412UY now", "g\u043e long"];
+  for (const c of calls) assert.equal(isTradeCallWording(JSON.parse(`"${c}"`)), true, c);
+  const neutral = ["sellers in control after the sell-off", "selling pressure", "holds as long as 7112 holds", "W3 is not the shortest", "short-term bounce",
+    "a short wave 4", "buyers stepped in", "price could go to 7300", "wave 3 can go higher", "the sell-off ended at 7040", "wave 2 entered the 0.618 zone",
+    "short covering lifted price", "W5 may be short", "a 10m close at 7195.25 confirms"];
+  for (const n of neutral) assert.equal(isTradeCallWording(n), false, n);
   assert.ok(checkWaveRead(JSON.stringify(goodRead({ waveEnds: [{ degree: "x", view: "DONE" }] }))).reasons.includes("BAD_WAVE_ENDS"));
   assert.ok(checkWaveRead(JSON.stringify(goodRead({ emergency: { whyWrong: "BAD_LUCK", recounts: [] } }))).reasons.includes("BAD_EMERGENCY"));
   assert.equal(checkWaveRead("not json").status, "REJECTED");
@@ -198,6 +208,9 @@ test("checkWaveRead: invented numbers flagged; roll proposal only from the NEXT 
   const next = { submicro: [7211.75, 7234.5] };
   const good = checkWaveRead(JSON.stringify(roll([7211.75, 7234.5])), { factsText: "7211.75 7234.5", nextRows: next });
   assert.deepEqual(good.read.waveEnds[0].rollProposal.levels, [7211.75, 7234.5]);
+  // accepted levels become the exact published prices, de-duplicated (7211.8 rounds to 7211.75 = the published row)
+  const canon = checkWaveRead(JSON.stringify(roll([7211.8, 7211.75, 7234.5, 7234.5])), { factsText: "7211.75 7234.5", nextRows: next });
+  assert.deepEqual(canon.read.waveEnds[0].rollProposal.levels, [7211.75, 7234.5]);
   assert.deepEqual(good.kinds, ["REACTION"]);
   const made = checkWaveRead(JSON.stringify(roll([7211.75, 7250])), { factsText: "7211.75 7234.5 7250", nextRows: next });
   assert.equal(made.read.waveEnds[0].rollProposal, null);
@@ -207,6 +220,8 @@ test("checkWaveRead: invented numbers flagged; roll proposal only from the NEXT 
   const bypass = [
     { toWave: "wave 3", levels: ["7211.75"] }, { toWave: "wave 3", levels: [] }, { toWave: "wave 3" }, { toWave: "wave 3", levels: "7211.75" },
     { toWave: "wave 3", levels: [7211.75], target: 7300 }, "yes roll to 7211.75", [7211.75], { levels: [7211.75, null] },
+    { toWave: 3, levels: [7211.75] }, { toWave: "wave 3", levels: [7211.75], question: 7 }, { levels: [7211.75] },
+    { toWave: "wave 3 to 7300", levels: [7211.75] }, { toWave: "wave 3", levels: [7211.75], question: "roll to 7300?" },
   ];
   for (const rp of bypass) {
     const r = checkWaveRead(JSON.stringify(goodRead({ waveEnds: [{ degree: "submicro", view: "REACTION", why: "turned", rollProposal: rp }], numbersUsed: [] })), { factsText: "7211.75 7300", nextRows: next });
@@ -330,6 +345,13 @@ test("fails safe: off / no key / closed market / no picture / API error / timeou
   const slow = r(baseEnv(dir, { ENGINE22_WAVE_READER_TIMEOUT_MS: "20" }), { fetchImpl: (url, opts) => new Promise((_, rej) => opts.signal.addEventListener("abort", () => rej(new Error("aborted")))) });
   assert.equal(await slow.onPicture(m), null);
   assert.equal(slow.status().errors, 1);
+  // failed / timed-out calls count toward the caps and are logged FAILED with an estimated cost (survives a restart)
+  assert.equal(slow.status().readsToday, 1);
+  assert.ok(slow.status().usdToday > 0.1); // timeout: input + the full output budget
+  assert.equal(err.status().readsToday, 1);
+  const failLine = JSON.parse(fs.readFileSync(path.join(slow.dir, "2026-12-10.jsonl"), "utf8").trim());
+  assert.equal(failLine.status, "FAILED");
+  assert.equal(failLine.usdEstimated, true);
   const inputsDown = r(baseEnv(dir), { fetchImpl: apiOk(goodRead()), getInputs: async () => { throw new Error("snapshot gone"); } });
   const rd = await inputsDown.onPicture(m); assert.ok(rd && ["OK", "OK_WITH_FLAGS"].includes(rd.status)); // reads the pictures without Engine 22 facts; never blocks
   let n = 0;
@@ -354,7 +376,11 @@ test("facts bars: Engine 22 snapshot 10m bars when fresh; Engine 3 picture bars 
 });
 
 // ---------------------------------------------------------------- alerts
-test("alerts: EMERGENCY once per episode; CONFLICT / REACTION only when their content changes; restart-safe; off without the switch", async () => {
+test("alerts: structural keys (normalized wave + direction + change-my-mind set); EMERGENCY once per episode; restart-safe; off without the switch", async () => {
+  for (const [w, c] of [["W2", "2"], ["wave 2", "2"], ["(2)", "2"], ["ii", "2"], ["(ii)", "2"], ["②", "2"], ["Wave (iii)", "3"], ["C", "C"], ["(c)", "C"], ["wave C", "C"], ["x", "X"]]) assert.equal(normalizeWaveCode(w), c, w);
+  const a = { read: goodRead({ counts: [{ degree: "submicro", wave: "W2", direction: "DOWN", status: "CANDIDATE" }], changeMyMind: "close below 7112 or above 7195.25" }) };
+  const a2 = { read: goodRead({ counts: [{ degree: "Submicro", wave: "(ii)", direction: "down", status: "CANDIDATE" }], changeMyMind: "if 7195.3 prints, or a 10m close below 7112.0 - different words" }) };
+  assert.deepEqual(alertKeysV1("CONFLICT", a), alertKeysV1("CONFLICT", a2));
   resetWaveReaderAlertsForTests();
   const dir = tmp(), sent = [];
   const send = async (m) => { sent.push(m); return { ok: true }; };
@@ -362,22 +388,35 @@ test("alerts: EMERGENCY once per episode; CONFLICT / REACTION only when their co
   const go = (rec) => dispatchWaveReaderAlertsV1(rec, { env, send, claimDir: dir, log: () => {} });
   const em = { whatBroke: "x", whyWrong: "OTHER", whyDetail: "y", recounts: [] };
   const rec = (o = {}) => ({ asOfMs: T0 + 301 * MIN, episode: "KILLED:2026-12-09T20:30:00.000Z", codeWaveEnds: { submicro: { price: 7128.5, level: "0.786" } }, kinds: ["EMERGENCY", "CONFLICT", "REACTION"],
-    read: goodRead({ emergency: em, agreeWithCode: false, disagreeWhy: "x", waveEnds: [{ degree: "submicro", view: "REACTION", why: "turned", rollProposal: { levels: [7211.75] } }] }), ...o });
+    read: goodRead({ emergency: em, agreeWithCode: false, disagreeWhy: "x", waveEnds: [{ degree: "submicro", view: "REACTION", why: "turned", rollProposal: { toWave: "wave 3", levels: [7211.75] } }] }), ...o });
   assert.equal((await dispatchWaveReaderAlertsV1(rec(), { env: {}, send, claimDir: dir, log: () => {} })).sent.length, 0);
   assert.equal((await go(rec())).sent.length, 3);
   assert.equal(sent.find((m) => /EMERGENCY/.test(m.title)).priority, 1);
-  assert.equal((await go(rec({ asOfMs: T0 + 311 * MIN }))).sent.length, 0); // next bar, same episode + same content
+  assert.equal(sent.find((m) => /CONFLICT/.test(m.title)).priority, 0);
+  assert.equal((await go(rec({ asOfMs: T0 + 311 * MIN, read: { ...rec().read, disagreeWhy: "new words, same structure" } }))).sent.length, 0);
   resetWaveReaderAlertsForTests(); // restart: the state file still dedupes
-  assert.equal((await go(rec({ asOfMs: T0 + 321 * MIN }))).sent.length, 0);
-  // new episode -> EMERGENCY again; changed change-my-mind level -> CONFLICT again; REACTION unchanged -> nothing
-  const r2 = rec({ asOfMs: T0 + 331 * MIN, episode: "UNKNOWN:2026-12-10T19:00:00.000Z" });
-  r2.read = { ...r2.read, changeMyMind: "a 10m close below 7100" };
-  const out2 = await go(r2);
-  assert.deepEqual(out2.sent.map((k) => k.split(":")[0]).sort(), ["CONFLICT", "EMERGENCY"]);
-  // new wave-end price -> REACTION again
-  assert.deepEqual((await go(rec({ asOfMs: T0 + 341 * MIN, episode: r2.episode, read: r2.read, codeWaveEnds: { submicro: { price: 7120, level: "0.786" } } }))).sent.map((k) => k.split(":")[0]), ["REACTION"]);
+  assert.equal((await go(rec({ asOfMs: T0 + 400 * MIN }))).sent.length, 0); // past the cooldown, but the same keys are recent (24 h)
+  assert.deepEqual((await go(rec({ asOfMs: T0 + 410 * MIN, episode: "UNKNOWN:2026-12-10T19:00:00.000Z" }))).sent.map((k) => k.split(":")[0]), ["EMERGENCY"]); // new episode
   assert.match(alertTextV1("REACTION", rec()), /roll the fibs\? NEXT 7211\.75 \(owner yes\/no\)/);
   assert.ok(sent.every((m) => m.message.length <= 900 && !/\bbuy\b|\bsell\b/i.test(m.message)));
+});
+
+test("alerts: Sentinel probe A,A,A',A,B,A,C,A sends only the genuinely new (cooldown 0), and the per-degree cooldown holds a quick change", async () => {
+  const mk = (degree, wave, dir, cmm, why = "x") => ({ kinds: ["CONFLICT"], read: goodRead({ agreeWithCode: false, disagreeWhy: why, changeMyMind: cmm, counts: [{ degree, wave, direction: dir, status: "CANDIDATE" }] }) });
+  const A = mk("submicro", "W2", "DOWN", "close below 7112 or above 7195.25");
+  const A1 = mk("submicro", "wave (ii)", "down", "above 7195.25, or a 10m close under 7112.00", "same idea, other words");
+  const B = mk("submicro", "W3", "UP", "close below 7128.5");
+  const C = mk("minute", "(iii)", "UP", "close below 7080");
+  const probe = async (cooldownMin) => {
+    resetWaveReaderAlertsForTests();
+    const dir = tmp(), sent = [];
+    const env = { ENGINE22_TRANSITION_ALERTS_ENABLED: "1", ENGINE22_WAVE_READER_ALERT_COOLDOWN_MIN: String(cooldownMin) };
+    const seq = [A, A, A1, A, B, A, C, A];
+    for (let i = 0; i < seq.length; i += 1) await dispatchWaveReaderAlertsV1({ ...seq[i], asOfMs: T0 + (300 + 10 * i) * MIN }, { env, send: async (m) => { sent.push(m); return { ok: true }; }, claimDir: dir, log: () => {} });
+    return sent.length;
+  };
+  assert.equal(await probe(0), 3); // A, B, C
+  assert.equal(await probe(60), 2); // A, C (B is the same degree 40 min after A: held by the cooldown)
 });
 
 test("reader: one read per trigger kind per 10m bar (flapping signatures never chain); caps survive a restart", async () => {
