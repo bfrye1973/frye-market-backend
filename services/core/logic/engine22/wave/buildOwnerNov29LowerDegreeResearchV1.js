@@ -1646,6 +1646,9 @@ export function subminuteNoOwnerCount1209V1() {
 //   Minute: (ii) end CANDIDATE = A, hard limit / kill unchanged, (iii) not started until the P14 confirm; mustHold = the same stop line.
 //   activeWave C + direction DOWN + levels + hard limit A: the shared Engine 3/4 reader reads a corrective C (expected side after it: UP).
 export const P14_ABC_FROM_UTC = P14_1211_UTC;
+// Owner 12/11 07:08 AZ ("tell your agents when updating cards to be consistent. why did he only leave 3 fib extensions. he needs to leave 6
+// fib extensions like the rest of them"): the P14 C retest card shows the full standard ladder from this time on.
+export const LADDER_CONSISTENCY_1211_UTC = "2026-12-11T14:08:00Z";
 export { SUBMICRO_P14_C_RETEST_STAGE, MINUTE_W2_END_P14_A_STAGE };
 export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
   if (!(Number(t) >= Date.parse(P14_1211_UTC)) || !base?.minute || !card["submicro.p14.a.low"]) return null;
@@ -1685,7 +1688,10 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
   // ---- Submicro: P14 A-B-C, C retest in progress.
   const raw = retraceStandardLevelsV1({ impulseStart: A, impulseEnd: B, levelType: "P14_C_RETEST_OF_A_TO_B" });
   if (!raw) return null;
-  const levels = raw.filter(l => [0.5, 0.618, 0.786].includes(l.ratio));
+  // Card consistency (owner 12/11 07:08 AZ, WAVE_RULES P3): the full standard ladder from the one shared function, like every other
+  // retracement card (0.236 / 0.382 / 0.5 / 0.618 / 0.786 + the hard limit = A). 13:05Z-14:08Z the card was published with a hand-picked
+  // 0.5 / 0.618 / 0.786 subset; that window keeps what was published (point in time, Replay matches LIVE).
+  const levels = Number(t) >= Date.parse(LADDER_CONSISTENCY_1211_UTC) ? raw : raw.filter(l => [0.5, 0.618, 0.786].includes(l.ratio));
   const lv = r => levels.find(l => l.ratio === r)?.price ?? null;
   const confirm = { price: B, type: "FIVE_WAVES_UP_AND_CLOSE_ABOVE", rule: `5 waves up from C + a 10m close above B ${f2(B)}`, ownerConfirms: true, status: "NOT_YET",
     label: `P14 confirm: 5 waves up from C + a 10m close above B ${f2(B)}; owner confirms. Wave 1 starts at C, never at A` };
@@ -1722,7 +1728,7 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
     fibMethod: "P14_C_RETEST_OF_A_TO_B", fibSource: "engine22.microW2W3TransitionFibs.v1",
     levelsLabel: `C RETEST LEVELS (retrace of A ${f2(A)} -> B ${f2(B)}, ${f2(len)}): ${levels.map(l => `${l.ratio} ${f2(l.price)}`).join(" / ")}; MUST HOLD A ${f2(A)}`,
     levels,
-    retraceStandard: { fromUtc: R, ratios: [0.5, 0.618, 0.786], label: "One list: the C retest of A -> B + must hold A" },
+    retraceStandard: { fromUtc: R, ratios: levels.map(l => l.ratio), label: "One list: the C retest of A -> B (standard ladder) + must hold A (1.0 = the hard limit)" },
     hardLimit: { price: A, rule: "P14_C_STAYS_ABOVE_A", label: `MUST HOLD A ${f2(A)}: C stays above A (a 10m close below = A-B-C void, Minute (ii) still running — watch for a new low)` },
     w1MustHold, killRule,
     kill: { price: S, timeframe: "10m", type: "CLOSE_BELOW", rule: killRule.rule, status: killRule.status, result: stopResult },

@@ -87,6 +87,7 @@ Research only: Engine 22 never says buy or sell and never gives Engine 6 permiss
 **One list for every correction** (owner standard, Dec 3 2026 16:29 AZ). Applies always, at every degree, to every W2 and W4 (cards and `fibLevels` from 2026-12-03T23:29Z; earlier views unchanged).
 - Other engines read **one list**: the retracement of the prior impulse wave (W1 for a W2, W3 for a W4) at 0.236 / 0.382 / 0.5 / 0.618 / 0.786, plus the **hard limit** (W2: the W1 start; W4: the W4 floor).
 - **W4 hard limit = the W1 TOP** (owner, Dec 6 2026 15:19 AZ), never the W3 start. Accepted overlap → floor / kill = the C low (P1.7).
+- **Card consistency** (owner 12/11 07:08 AZ: "tell your agents when updating cards to be consistent. why did he only leave 3 fib extensions. he needs to leave 6 fib extensions like the rest of them."): every degree's retracement card (W2, W4, a P14 C retest, any correction) shows the **full standard ladder** — 0.236 / 0.382 / 0.5 / 0.618 / 0.786 plus the 1.0 = hard limit / must hold — from the one shared ladder function (`retraceStandardLevelsV1`), same layout on every card. Never hand-pick a subset; a test fails if a live retracement card publishes fewer than these 6 rows.
 - C targets are **not a second list**. Once B is in force, each C target only tags the nearest retracement level within **3.00 pts**: "C confirms (1.272 × A at 7372.50)". In `fibLevels` every level carries `cConfirms: {ratio, price}` or `null`.
 
 *Example (old §4a), Submicro (2) of (1) 7318.00 → 7432.00, A 7392.75, B 7422.50:*

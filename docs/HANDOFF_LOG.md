@@ -1005,3 +1005,11 @@ Newest at the bottom. One short entry per work session.
 - Replay caveat: the 12/09 17:51Z – 12/11 13:05Z views come from this PR's A-B-C-D-E card, which was never on main; Replay of that window will not match what LIVE published (LIVE showed the 12/08 Subminute / superseded Submicro cards then).
 - Tests: new `engine22SubmicroP14Abc20261211.test.js` (13). Engine 22: 961/962 (main 938/939). The one failure on both, `engine22WaveReaderAI.test.js`, is pre-existing on main: Sentinel's run shows a picture-hash mismatch (in this sandbox the file also cannot load `express`, so the hash check could not be reproduced here).
 - Waits on: Engine 3 Lead OK, Sentinel, owner merge; owner stop-line choice; owner C when set; Sheet rows + OWNER_DECISIONS entry (manager).
+
+## 2026-12-11 — Engine 22 Recorder: card ladder consistency (owner 07:08 AZ) + P14 examples (owner 07:10 AZ)
+- Owner 07:08 AZ: "tell your agents when updating cards to be consistent. why did he only leave 3 fib extensions. he needs to leave 6 fib extensions like the rest of them." Root cause: the #726 P14 C retest builder hand-picked 0.5 / 0.618 / 0.786 from the shared ladder (the only card that did; every other retracement card since the 12/03 standard uses all five + hard limit). From 14:08Z it uses the full ladder (0.236 7061.25 / 0.382 7047.75 / 0.5 7037.00 / 0.618 7026.00 / 0.786 7010.25 + 1.0 = A 6990.50); 13:05Z-14:08Z keeps what was published (point in time).
+- Guard: `engine22CardLadderConsistency20261211.test.js` scans every recount era since 12/03 23:30Z and fails if a live retracement card publishes fewer than the 6 rows. WAVE_RULES P3 "Card consistency"; `.claude/agents/engine22-recorder.md` / `engine22-wave-reader.md` lines.
+- EXAMPLES.md: the owner's 4 P14 cases (Apr 2025, Spring 2026, Nov 2026, Dec 2026) + today's live case as an owner projection (owner 07:10 AZ): C zone 7032.25 → 6995.25, most likely 7009.00 → 6995.25 (~0.786 7010.25), C above A 6990.50; APPROACH within 3.00 of that zone.
+- Engine 3 reader: gains 0.236 / 0.382; next level 7037.00 → 7061.25; side / expectation / invalidation unchanged. Engine 6 permission byte-identical.
+- Tests: Engine 22 965/966 (main 961/962; `engine22WaveReaderAI` fails on both, pre-existing). Full suite: same failing set as main.
+- Waits on: Engine 3 Lead OK, Sentinel, owner merge.

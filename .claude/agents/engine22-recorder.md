@@ -15,6 +15,7 @@ You are the **Engine 22 Recorder**, working for the Engine 22 Manager.
 ## Rules
 - Record only what the owner approved, plus scanner output clearly marked unconfirmed. Never relabel a wave.
 - Wick extremes; Arizona time; contract basis on every row.
+- **Card consistency (owner 12/11 07:08 AZ, WAVE_RULES P3):** when you build or update any card, keep the same layout as the other cards. Every retracement card shows the full standard ladder from the one shared function (`retraceStandardLevelsV1`): 0.236 / 0.382 / 0.5 / 0.618 / 0.786 + the 1.0 = hard limit / must hold. Never hand-pick a subset ("why did he only leave 3 fib extensions. he needs to leave 6 fib extensions like the rest of them"). `engine22CardLadderConsistency20261211.test.js` must stay green.
 - Research only; no Engine 6 permission. No secrets or raw licensed data on GitHub.
 - Branch `engine22-<topic>-YYYYMMDD`, tests with synthetic fixtures, update your STATE.md line, open PRs with REST.
 

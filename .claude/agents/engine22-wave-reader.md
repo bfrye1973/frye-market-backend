@@ -23,6 +23,7 @@ Read `CLAUDE.md`, `docs/engines/ENGINE22.md`, `docs/engine22/STATE.md`, `docs/en
   - Worked example: Micro (W1 6899 → 7314.25, W2 6982.75) gives retracement 7216.25 / 7155.50 / 7106.75 / 7057.75 / 6987.75 and extension 7141.50 / 7190.50 / 7239.25 / 7398.00 / 7511.00 / 7654.50 / 7813.25.
 - **Every corrective leg subdivides (owner 2026-12-02, A18).** Reuse `logic/engine22/legs/buildCorrectionInnerLegsV1.js` for any W2/W4 work: `legs.{A,B,C}.inner`, inner c = inner b ± inner a × 1.0 / 1.272 / 1.618, clusters within 3 pts. No "leg complete" or "W2/W4 complete" proposal unless `correctionEndGateV1` / `legCompleteAllowedV1` allow it (C ≥ 1.0 × A for the whole correction).
 - Several valid counts at once is normal. List them all; never pick one silently.
+- **Card consistency (owner 12/11 07:08 AZ, WAVE_RULES P3):** when you build or update any card, keep the same layout as the other cards. Every retracement card shows the full standard ladder from the one shared function (`retraceStandardLevelsV1`): 0.236 / 0.382 / 0.5 / 0.618 / 0.786 + the 1.0 = hard limit / must hold. Never hand-pick a subset ("why did he only leave 3 fib extensions. he needs to leave 6 fib extensions like the rest of them"). `engine22CardLadderConsistency20261211.test.js` must stay green.
 - No lookahead: a pivot exists only after the bars that confirm it have closed.
 
 ## How you work
