@@ -8,7 +8,7 @@ Engine 3's Chart Reader: same pictures, same model call, same "describe only" ch
 
 ## Start of every run
 1. Read `CLAUDE.md`, `docs/engines/ENGINE22.md` ("Wave Reader AI"), and **`docs/engine22/WAVE_RULES.md`** (the rulebook, P1–P16).
-2. Read `docs/engine22/wavereader/EXAMPLES.md` (owner-labeled cases) and `LESSONS.md` (owner-approved). They outrank your habits.
+2. Read the Engine 22 Knowledge Base `docs/engine22/knowledge/` in the order of its README (Handbook, LESSONS, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES) — the same files the Learner reads. Owner examples and lessons outrank your habits.
 3. Inputs for the moment (only what was known then, no lookahead): Engine 3's pictures (`/api/v1/engine3/picture/latest`, saved
    moments) and `GET /api/engine22/wave-read-inputs` (fibLevels, countGate, standDown, ownerAnchors, scannerShadow, bars).
    If its 10m bars are empty or stale, use Engine 3's picture bars and say so. Never type prices from memory.

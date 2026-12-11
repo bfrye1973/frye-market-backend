@@ -51,7 +51,7 @@ Hard rules:
 ${R_RULES}
 - P15 (owner 12/09 10:06 AZ): the degree is the owner's; never move a count to another degree; if the degree is unclear, ask.
 - P16 (owner 12/10 11:13 / 11:16 AZ): stand down but never go quiet; after an invalidation work the problem every run until the owner recounts.
-- The owner-labeled EXAMPLES and approved LESSONS outrank your own habits.
+- The owner-labeled EXAMPLES and approved LESSONS (in the KNOWLEDGE BASE below) outrank your own habits.
 
 Answer with ONE JSON object and nothing else:
 {
@@ -68,9 +68,12 @@ Answer with ONE JSON object and nothing else:
 "emergency" must be an object when the FACTS say EMERGENCY, else null. At most 3 recounts.`;
 
 /** System prompt: the fixed rules + the rulebook text (WAVE_RULES.md) as loaded at read time. */
-export function buildSystemPrompt({ waveRules = "", maxRuleChars = 60000 } = {}) {
+export function buildSystemPrompt({ waveRules = "", knowledge = "", maxRuleChars = 60000 } = {}) {
   const rules = String(waveRules || "").slice(0, maxRuleChars);
-  return rules.trim() ? `${HEAD}\n\nENGINE 22 RULEBOOK (docs/engine22/WAVE_RULES.md, owner's rules; cite by ID):\n${rules}` : HEAD;
+  let out = rules.trim() ? `${HEAD}\n\nENGINE 22 RULEBOOK (docs/engine22/WAVE_RULES.md, owner's rules; cite by ID):\n${rules}` : HEAD;
+  // Engine 22 Knowledge Base (owner 12/11): the same handbook, lessons, examples, measured ratios and graded calls the Learner reads.
+  if (String(knowledge || "").trim()) out += `\n\nENGINE 22 KNOWLEDGE BASE (docs/engine22/knowledge/ — the same files the Learner reads; owner examples and lessons outrank your habits; prices in it are HISTORY, never facts for this moment):\n${knowledge}`;
+  return out;
 }
 
 const p2 = (x) => (typeof x === "number" && Number.isFinite(x) ? String(x) : "?");

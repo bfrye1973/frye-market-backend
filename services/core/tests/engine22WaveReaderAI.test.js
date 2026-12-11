@@ -308,7 +308,10 @@ test("end to end: picture job -> Wave Reader reads Engine 3's 3 pictures, logs J
   assert.equal(calls[0].body.model, "claude-sonnet-5-5");
   assert.equal(calls[0].body.messages[0].content.filter((c) => c.type === "image").length, 3);
   assert.match(calls[0].body.system, /ENGINE 22 RULEBOOK/);
-  assert.match(calls[0].body.messages[0].content.at(-1).text, /EXAMPLES \(labeled by Brian\)/);
+  // Knowledge Base (12/11): owner examples / lessons / handbook ride in the system prompt, whole; no longer trimmed into the facts.
+  assert.match(calls[0].body.system, /ENGINE 22 KNOWLEDGE BASE/);
+  assert.match(calls[0].body.system, /OWNER-LABELED EXAMPLES/);
+  assert.doesNotMatch(calls[0].body.messages[0].content.at(-1).text, /EXAMPLES \(labeled by Brian\)/);
   assert.equal(rec.status, "OK");
   assert.deepEqual(rec.triggers, ["TEN_MIN_CLOSE"]);
   assert.equal(rec.shadow, true);
