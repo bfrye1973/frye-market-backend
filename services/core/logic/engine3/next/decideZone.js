@@ -1,5 +1,6 @@
 // NEW Engine 3 ("next") — decides LONG / SHORT / WAIT at Brian's zone from the owner's rules only.
 // Core rule (owner Dec 10 18:31): above the midline longs are winning, below the midline shorts are winning; chop = NEUTRAL.
+// Arriving on the EMA10 (owner 18:54–19:00): ride the direction while 10m closes hold the EMA10; a cross = NEUTRAL, then the midline.
 // Rulebook docs/engines/ENGINE3.md §0c (owner talk-through Dec 10 2026). Built beside v7, in shadow; never routes orders.
 //
 // How it works (one way, everywhere):
@@ -107,14 +108,34 @@ export function defenseEvents(e10, z, approachSide, cfg) {
   return { events: out, tests, count };
 }
 
+/**
+ * The EMA10 ride (owner Dec 10 18:54–19:00): price arrives in the zone moving in one direction with the last completed 10m
+ * close before the visit on that side of the 10m EMA10 -> ride that direction. It holds while completed 10m closes stay on
+ * that side; the first 10m close across the EMA10 ends it (NEUTRAL, then the midline rule reads what comes after).
+ * Returns { side, startMs, endMs, ema } or null. side: came up into the zone = LONG, came down = SHORT.
+ */
+export function emaRide(b10, ep, cfg) {
+  const side = ep.approachSide === "BELOW" ? "LONG" : ep.approachSide === "ABOVE" ? "SHORT" : null;
+  if (!side) return null;
+  const e = ema(b10.map((b) => b.close), cfg.rideEmaBars);
+  const at = new Map(b10.map((b, i) => [b.closeTimeMs, e[i]]));
+  const onSide = (b) => (side === "LONG" ? b.close > at.get(b.closeTimeMs) : b.close < at.get(b.closeTimeMs));
+  const before = b10.filter((b) => b.closeTimeMs <= ep.startMs);
+  const last = before.at(-1);
+  if (!last || before.length < cfg.rideEmaBars || !onSide(last)) return null;
+  const cross = b10.find((b) => b.closeTimeMs > ep.startMs && !onSide(b));
+  return { side, startMs: ep.startMs, endMs: cross ? cross.closeTimeMs : null, emaAtStart: r2(at.get(last.closeTimeMs)) };
+}
+
 // ---------- blocks ----------
 
 /** Blocks for side D at time t (p = last 5m close). Returns [{code, rule, text}]. */
-export function blocksAt(D, t, p, e5, e10, z, approachSide, cfg) {
+export function blocksAt(D, t, p, e5, e10, z, approachSide, cfg, { ride = false } = {}) {
   const out = [];
   const tens = e10.filter((b) => b.closeTimeMs <= t);
   // Rule 15 half-zone: no SHORT in the top half / LONG in the bottom half before a 10m close across the midline.
-  if (D === "LONG" ? p < z.midline : p > z.midline) {
+  // Rules 15 and 16b are midline rules: not used during the EMA10 ride (owner 18:54–19:00).
+  if (!ride && (D === "LONG" ? p < z.midline : p > z.midline)) {
     const last = tens.at(-1);
     if (!(last && (D === "LONG" ? last.close > z.midline : last.close < z.midline)))
       out.push({ code: D === "LONG" ? "NO_LONG_BOTTOM_HALF" : "NO_SHORT_TOP_HALF", rule: 15, text: `${D === "LONG" ? "bottom" : "top"} half: needs a 10m close ${D === "LONG" ? "above" : "below"} the midline first` });
@@ -124,8 +145,8 @@ export function blocksAt(D, t, p, e5, e10, z, approachSide, cfg) {
   if (D === "LONG" && approachSide !== "ABOVE" && p >= z.high - far) out.push({ code: "NO_LONG_INTO_TOP_FROM_BELOW", rule: 16, text: "no LONG into the top of the zone from below" });
   if (D === "SHORT" && approachSide !== "BELOW" && p <= z.low + far) out.push({ code: "NO_SHORT_INTO_BOTTOM_FROM_ABOVE", rule: 16, text: "no SHORT into the bottom of the zone from above" });
   // Rule 16b held midline (owner 14:40): the last 10m close + the 5m close after it are on the side.
-  const pair = [...tens].reverse().map((b) => ({ b, c5: nextAfter(e5.filter((x) => x.closeTimeMs <= t), b.closeTimeMs) })).find((x) => x.c5);
-  if (!pair || !held(D, pair.b.close, z, cfg) || !held(D, pair.c5.close, z, cfg))
+  const pair = ride ? null : [...tens].reverse().map((b) => ({ b, c5: nextAfter(e5.filter((x) => x.closeTimeMs <= t), b.closeTimeMs) })).find((x) => x.c5);
+  if (!ride && (!pair || !held(D, pair.b.close, z, cfg) || !held(D, pair.c5.close, z, cfg)))
     out.push({ code: "MIDLINE_NOT_HELD", rule: "16b", text: "the last 10m close and the 5m close after it did not hold the midline" });
   return out;
 }
@@ -196,7 +217,10 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   // Who is winning, and the signals (each knows its own time; only used at or after it).
   const timeline = whoIsWinning(e5, e10, z, cfg);
   const defense = defenseEvents(e10, z, ep.approachSide, cfg);
-  const events = winningEvents(timeline);
+  const ride = emaRide(b10, ep, cfg);
+  // After a ride ends, the midline rule reads only what happens after that close (owner: "it starts into neutral").
+  const events = [...(ride ? [{ side: ride.side, kind: "EMA10_RIDE", atMs: ep.startMs, detail: { emaAtStart: ride.emaAtStart } }] : []),
+    ...winningEvents(timeline).filter((e) => !ride || (ride.endMs !== null && e.atMs > ride.endMs))];
   const used = new Set();
   const key = (e) => `${e.kind}:${e.side}:${e.atMs}`;
 
@@ -208,12 +232,14 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
     const t = c.closeTimeMs, p = c.close;
     const st = statusAt(timeline, t)?.status ?? null;
     // A side's GO signal is usable while that side is still winning (never during chop or while the other side wins).
-    const valid = (D) => events.filter((e) => e.side === D && e.atMs <= t && !used.has(key(e)) && st === D);
+    const riding = ride && (ride.endMs === null || t < ride.endMs);
+    const valid = (D) => events.filter((e) => e.side === D && e.atMs <= t && !used.has(key(e))
+      && (e.kind === "EMA10_RIDE" ? riding : st === D));
     const cand = {};
     for (const D of SIDES) {
       const ev = valid(D).at(-1);
       if (!ev) continue;
-      const blocks = blocksAt(D, t, p, e5, e10, z, ep.approachSide, cfg);
+      const blocks = blocksAt(D, t, p, e5, e10, z, ep.approachSide, cfg, { ride: ev.kind === "EMA10_RIDE" });
       if (!atZone(p)) blocks.push({ code: "NOT_AT_ZONE", rule: "0c", text: "a GO starts only with price in the zone or its approach-side buffer" });
       if (t === firstClose) blocks.push({ code: "FIRST_BAR_BACK", rule: 3, text: "no call on the first bar back at the zone" });
       if (!priceFeedOk && t === e5.at(-1).closeTimeMs) blocks.push({ code: "PRICE_FEED_BAD", rule: "data", text: "price feed does not match the 1m bars" });
@@ -227,7 +253,8 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
       const now5 = statusAt(timeline, t);
       const fresh = now5 && now5.atMs > go.startMs ? now5.status : null;
       let end = null;
-      if (fresh === "CHOP") end = "CHOP_NEGOTIATION";
+      if (go.signal === "EMA10_RIDE") { if (ride.endMs !== null && t >= ride.endMs) end = "EMA10_CROSSED"; }
+      else if (fresh === "CHOP") end = "CHOP_NEGOTIATION";
       else if (fresh === OPP[D]) end = "OTHER_SIDE_WINNING";
       const nz = D === "LONG" ? nextZoneAbove : nextZoneBelow;
       if (!end && nz && since.some((x) => (D === "LONG" ? x.high >= Number(nz.low) : x.low <= Number(nz.high)))) end = "NEXT_ZONE_REACHED";
@@ -257,6 +284,9 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   const nowStatus = statusAt(timeline, last?.atMs ?? now)?.status ?? null;
   const negotiation = nowStatus === "CHOP"
     ? { active: true, text: "Negotiation at the midline: a big move is likely soon.", wakes: ["CHART_READER"] } : { active: false };
+  const last10 = e10.at(-1);
+  const against = go && last10 && last10.closeTimeMs > go.startMs && (go.side === "LONG" ? last10.close < last10.open : last10.close > last10.open);
+  const warning = against ? { active: true, text: `${go.side === "LONG" ? "Red" : "Green"} 10m candle against the ${go.side}: ${go.side === "LONG" ? "sellers" : "buyers"} may be stepping in (still ${go.side}).` } : { active: false };
   const state = go ? `GO_${go.side}` : "WAIT";
   const why = (cd) => (cd ? { signal: cd.event.kind, signalAtMs: cd.event.atMs, blocks: cd.blocks } : null);
   return {
@@ -268,7 +298,8 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
     lastGo: history.at(-1) ?? null,
     history,
     waiting: go ? null : { LONG: why(last?.candidates?.LONG), SHORT: why(last?.candidates?.SHORT) },
-    alerts: { engine22: e22, negotiation, sirens },
+    alerts: { engine22: e22, negotiation, warning, sirens },
+    ride: ride ? { side: ride.side, endedAtMs: ride.endMs, emaAtStart: ride.emaAtStart, active: ride.endMs === null } : null,
     context: { price: p, ema10Travel10m: travel, ema10Direction: travel === null ? null : travel > 0 ? "UP" : travel < 0 ? "DOWN" : "FLAT",
       atrAtVisit10m: r2(atrOf(before, cfg.atrBars)), engine18Levels: liquidity?.read ? (liquidity.data?.levels ?? []).length : null },
     config: { entryCandle: cfg.entryCandle },

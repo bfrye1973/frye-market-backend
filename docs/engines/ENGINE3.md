@@ -80,8 +80,21 @@ the midline shorts are winning).** One rule, read on completed candles: the last
 - A close within the 0.5-pt hold band counts for the side already winning (§10.1); with nobody winning it is NEUTRAL.
 - This one rule replaces the old held break, the 3 defended tests and acceptance (6 × 10m) as GO signals.
 
+**Riding into a zone on the EMA10 (owner Dec 10 18:54–19:00 AZ).** "If price is moving into the zone and it's above the
+10 EMA, as long as price holds the 10 EMA it's gonna stay in that direction; once it crosses down it starts into neutral. It
+starts reading price action." / "Of course you can start a new trade. I wouldn't want to miss a new trade if price is screaming up."
+- Price arrives in a zone moving up (came up into it) and the last completed 10m close before the visit is **above the 10m
+  EMA10** → **GO LONG (ride)**; a new trade is allowed. Mirror: came down into it, below the EMA10 → GO SHORT.
+- The ride holds while completed 10m closes stay on that side of the EMA10. During the ride the midline rule is not used
+  (rules 15 and 16b are midline rules and do not apply to the ride; rule 16, no LONG into the top from below, still applies).
+- The **first 10m close across the EMA10 ends it → NEUTRAL**; then Engine 3 reads the midline (who is winning) using only
+  what happens after that close.
+- **One red 10m candle during a LONG = a warning** ("sellers may be stepping in"), still LONG; mirror for a SHORT.
+- This is also how a GO carries into the next zone: the old zone's GO ends at the next zone (hand-off) and the ride carries
+  the direction there. An open trade always runs until Engine 8/9 sell everything (Engine 3 never closes a trade).
+
 **A GO needs:** price at the owner zone Engine 26 gives (Engine 3 never picks its own), price in the zone or its approach-side
-buffer, and **one side winning** (the rule above) — a GO in that direction. That is the only GO signal: the edge sweep and the
+buffer, and either **the ride** (above) or **one side winning** (the midline rule) — a GO in that direction. Those are the only GO signals: the edge sweep and the
 liquidity grab (rule 19) are dropped (owner 18:47) because the rule covers them (a sweep or a grab that then holds the midline
 is that side winning). Engine 3's decision no longer depends on Engine 4 (§2 stands).
 
@@ -97,7 +110,8 @@ is that side winning). Engine 3's decision no longer depends on Engine 4 (§2 st
 **A GO stays on (no flicker) and ends on** (owner 18:32–18:37): the other side winning (the rule above → a GO the other way);
 **chop at the midline → the GO turns off, NEUTRAL + the negotiation alert** ("we don't know which direction it's gonna go").
 Leaving the zone does **not** end a GO (owner 18:32: "until it breaks the midline, that's when we change").
-**Price reaches the next zone → the GO ends** (owner 18:44). **No time limit** (owner 18:44: "go does not end after 60 minutes
+**Price reaches the next zone → this zone's GO ends** (owner 18:44) and the ride carries the direction into the next zone
+(owner 18:54–19:00). **No time limit** (owner 18:44: "go does not end after 60 minutes
 no fill"). A wick through and back never counts.
 
 **Kept as context / alerts (never start or block a GO):**

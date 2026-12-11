@@ -180,3 +180,51 @@ test("replay: finds the visit, rebuilds the GO and scores all four entries (synt
   assert.equal(rows.find((r) => r.side === "LONG").entries.MARKET.result, "TARGET");
   assert.ok(Array.isArray(findVisits([], zones)));
 });
+
+// ---- EMA10 ride (owner Dec 10 18:54-19:00) ----
+// 24 5m bars rising from 6930 to ~6976 below the zone (12 10m closes, EMA10 lags under price), then up into the zone bottom.
+const RISE = Array.from({ length: 24 }, (_, i) => green(6930 + 2 * i));
+const R0 = T0 - 24 * 5 * MIN;
+const RIDE_IN = mk([...RISE, green(6998), green(7004), green(7008), green(7012)], R0);
+
+test("ride: price comes up into the zone above the 10m EMA10 -> GO LONG, even below the midline (rules 15/16b not used)", () => {
+  const r = decideZone({ zone: ZONE, bars5m: RIDE_IN, now: endOf(RIDE_IN) });
+  assert.equal(r.state, "GO_LONG");
+  assert.equal(r.go.signal, "EMA10_RIDE");
+  assert.equal(r.ride.side, "LONG");
+  assert.equal(r.ride.active, true);
+  assert.ok(r.go.startPrice < 7020, "below the midline");
+});
+
+test("ride: a red 10m candle is a warning only, still LONG", () => {
+  const b = mk([...rowsOf(RIDE_IN), red(7010), red(7009)], R0); // a red 10m candle that stays above the EMA10
+  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
+  assert.equal(r.state, "GO_LONG");
+  assert.equal(r.alerts.warning.active, true);
+  assert.match(r.alerts.warning.text, /Red 10m candle against the LONG/);
+});
+
+test("ride: the first 10m close below the EMA10 ends it -> NEUTRAL; then only new midline evidence counts", () => {
+  const b = mk([...rowsOf(RIDE_IN), red(6970), red(6960)], R0); // 10m close 6960: below the EMA10 (~6975)
+  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
+  assert.equal(r.state, "WAIT");
+  assert.equal(r.lastGo.endReason, "EMA10_CROSSED");
+  assert.equal(r.ride.active, false);
+});
+
+test("no ride when price arrives on the wrong side of the EMA10 (falling into the zone from below)", () => {
+  const fall = Array.from({ length: 24 }, (_, i) => red(6990 - i)); // drifting down, then a jump into the zone
+  const b = mk([...fall, green(6998), green(7004)], R0);
+  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
+  assert.equal(r.ride, null);
+  assert.notEqual(r.go?.signal, "EMA10_RIDE");
+});
+
+test("ride carries into the next zone: the old zone's GO ends at the next zone, the new zone rides the direction", () => {
+  const up = mk([...rowsOf(RIDE_IN), green(7030), green(7045), green(7058), green(7062)], R0);
+  const old = decideZone({ zone: ZONE, bars5m: up, now: endOf(up), nextZoneAbove: { low: 7060, high: 7090 } });
+  assert.equal(old.lastGo.endReason, "NEXT_ZONE_REACHED");
+  const next = decideZone({ zone: { low: 7060, high: 7090 }, bars5m: up, now: endOf(up) });
+  assert.equal(next.state, "GO_LONG");
+  assert.equal(next.go.signal, "EMA10_RIDE");
+});
