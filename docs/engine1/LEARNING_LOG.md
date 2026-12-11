@@ -2,6 +2,18 @@
 
 Newest first. One short note per trading day: zones visited, midline error, edge pokes, trades helped/hurt by a zone, Analyst calls right/wrong, misses seen. Repeated misses (3+) become auto lessons in `LESSONS.md` (rule 14).
 
+## 2026-12-11 (Fri) — Learner run 5
+- Session 6990.5–7128.75 (open 7039, close ~7082.75; +44). Zones visited: 6988–7034 (overnight + one RTH edge touch), 7082–7130 (one edge touch, then RTH). Measures: whole-zone fight (rule 2), closed 10m closes + 5m turns relVol ≥ 1 (baseline = same time of day, prior sessions on hand), graded after the close.
+- 6988–7034 (mid 7011): overnight from above, 01:00–10:10Z, fight 7015.5, err +4.5 (10m band 7017.25; 5m vol-weighted 7010.1, −0.9). Low 6990.5 at 08:20Z — a 9.5-pt run under 7000 that stayed 2.5 inside the bottom edge (rule 12 working: the raid landed in the zone). Held, left up at 10:10Z. RTH 15:00Z dip from above: low 7031.75 (2.25 inside the top edge), one turn — fight 7031.8, err +20.8 (shallow edge turn).
+- 7082–7130 (mid 7106): 11:50Z from below, high 7083.25 (1.25 inside the bottom edge), turned — err −22.8 (shallow edge turn, 1 point). 15:40–21:00Z from below: fought 7095–7116 for 3 h, high 7128.75 (1.25 under the top edge), whole-zone fight 7101.3, err −4.7; the band measures sat on the midline (10m 7106.0, 5m 7106.2). Poked 18.75 under the bottom edge 20:00–21:00Z (low 7063.25, three 10m closes below), back to the edge at the close (7083–7085).
+- Midline error today: avg 13.2 pts over 4 scored visits (the two full visits +4.5 / −4.7 = 4.6; the two 1-point edge turns +20.8 / −22.8 pull it up). Target ≤ 3. Running average: 11.0 over 21 visits (Dec 10: 7.6, Dec 9: 10.1, Dec 8: 16.7, Dec 7: 5.3).
+- Edges: price turned 1.25–2.5 pts inside the edge four times (6990.5 vs 6988, 7031.75 vs 7034, 7083.25 vs 7082, 7128.75 vs 7130) — edges sat where price turned (lesson 3 holds). One poke past an edge (18.75 under 7082, late, reclaimed to the edge).
+- Trades at zones: no Strategy 1 PAPER trade opened or closed (journal, Dec 10 23:00Z – Dec 11 22:00Z). Owner manual LIVE short (ticket, Engine 8 note): 3 MES @7098.25 inside 7082–7130, 7.75 under the midline, flat ~+4.75 pts; not a Strategy 1 trade — order-handling issues are Engine 8's, not graded here.
+- Analyst calls: none logged Dec 10–11; zones file unchanged since Dec 6. Lesson 7 vs file mismatch (7188.75–7230.00 vs 7186–7226) still open. A1 / A2 zones not visited today.
+- Not a lesson (conflicts with rule 7, owner to decide): price parked for hours in the gap between zones on 3 separate days — Dec 8 7226–7268 (~7240–7265), Dec 10 7034–7082 (2.5 h, 7063–7087), today 7034–7082 again (10:20–14:30Z and 15:10–15:30Z, closes 7044–7079). A zone there would break the 40-pt edge gap (rule 7); owner to decide whether a parked gap should be a zone or a WATCH note.
+- Measurement question still open (raised Dec 8): 1-point shallow edge turns score as big midline misses (Dec 8 ×3, Dec 10 ×1, today ×2). Owner to decide whether they count toward the average.
+- No new auto lesson.
+
 ## 2026-12-10 (Thu, CPI day) — Learner run 4
 - Trend day down: session 7044.25–7302 (open 7285, close ~7051; −234). Zones visited: 7268–7308 (overnight + one RTH edge touch), 7186–7226 (overnight + CPI/RTH), 7082–7130 (RTH, broke). 6988–7034 not reached. Measures: whole-zone fight (rule 2), closed 10m closes + 5m turns relVol ≥ 1 (baseline = same time of day, prior sessions on hand), graded after the close.
 - 7268–7308 (mid 7288): overnight from above, 23:00–00:50Z, fight 7288.4, err +0.4 (high 7302, 7300 inside), then passed through down. 14:40Z from below: rally high 7273.75 (5.75 inside the bottom edge), turned, closes 7240–7251 — fight 7273.8, err −14.2 (shallow edge turn, 1 turn).
