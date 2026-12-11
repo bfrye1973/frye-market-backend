@@ -45,6 +45,8 @@ const deg = (g, d) => g.degreesChecked.find(x => x.degree === d);
 const rd = (v, t, bars = []) => readSubmicroCard({engine22WaveStrategy: {currentWavelength: v}, now: t, r6: true,
   bars10m: upTo(bars, t).map(b => ({startMs: b.time * 1000, closeTimeMs: b.time * 1000 + T, close: b.close}))});
 
+const rb = x => (Array.isArray(x) ? x.filter(l => !String(l?.key ?? "").startsWith("redAc.")) : x);
+
 test("anchors: a / a end / b / c end with the owner quotes, in force from the switch only; decision dated", () => {
   assert.deepEqual([LIVE.valid, LIVE.errors, MAIN.valid, MAIN.errors], [true, [], true, []]);
   assert.equal(submicroRedAAbcFromUtcV1(LIVE), "2026-12-11T18:30:00Z");
@@ -74,9 +76,9 @@ test("card at the switch: a-b-c, c = 1.0 x a TAGGED, six boxes, owner notes, NEX
   assert.deepEqual([s.abc.a.price, s.abc.a.end.price, s.abc.a.length, s.abc.b.price, s.abc.c.price, s.redA.status], [6990, 7082.25, 92.25, 7035.25, 7126.5, "CANDIDATE"]);
   assert.deepEqual(s.abc.c.targets.map(x => [x.price, x.status]), [[7127.5, "TAGGED"], [7152.5, "NOT_TAGGED"], [7184.5, "NOT_TAGGED"], [7219.75, "NOT_TAGGED"]]);
   assert.match(s.redA.label, /red \(A\) end CANDIDATE 7126\.50/);
-  assert.deepEqual(s.levels.map(l => [l.ratio, l.price]), [[0.236, 7094.25], [0.382, 7074.25], [0.5, 7058.25], [0.618, 7042.25], [0.786, 7019.25], [1, 6990]]);
-  assert.deepEqual([s.levels[5].isHardLimit, s.levels[5].displayOnly, s.hardLimit.price, s.readerRatios], [true, true, 6990, [0.5, 0.618, 0.786]]);
-  assert.ok(s.levels.slice(0, 5).every(l => l.displayOnly === undefined));
+  assert.deepEqual(rb(s.levels).map(l => [l.ratio, l.price]), [[0.236, 7094.25], [0.382, 7074.25], [0.5, 7058.25], [0.618, 7042.25], [0.786, 7019.25], [1, 6990]]);
+  assert.deepEqual([rb(s.levels)[5].isHardLimit, rb(s.levels)[5].displayOnly, s.hardLimit.price, s.readerRatios], [true, true, 6990, [0.5, 0.618, 0.786]]);
+  assert.ok(rb(s.levels).slice(0, 5).every(l => l.displayOnly === undefined));
   assert.deepEqual(s.ownerNotes.map(n => n.price), [7008.25, 7164]);
   assert.deepEqual([s.next.rows[0].mark, s.next.rows[0].direction, s.next.rows[0].ownerTarget, s.next.rows[0].numbersPublished], ["(C)", "UP", 7164, false]);
   assert.deepEqual(s.killRule, m0.submicro.killRule); // count gate reads the same line
@@ -98,16 +100,16 @@ test("Engine 3 / 4 reader: LONG expectation at readerRatios only (same design as
 test("(B) touches from closed 10m bars after the red (A) end bar; persisted", () => {
   const bars = tape({"2026-12-11T18:40:00Z": [7040, 7050]}), store = path.join(tmp, "touch.json");
   const s0 = cards(view(ms("2026-12-11T18:40:00Z") + T - 1, bars, {storePath: store})).submicro;
-  assert.equal(s0.levels[3].status, "WATCH");
+  assert.equal(rb(s0.levels)[3].status, "WATCH");
   const s = cards(view(ms("2026-12-11T18:50:00Z"), bars, {storePath: store})).submicro;
   assert.deepEqual([s.bLowSoFar.price, s.bLowSoFar.closeUtc], [7040, "2026-12-11T18:50:00Z"]);
-  assert.deepEqual(s.levels.map(l => l.status), ["TOUCHED", "TOUCHED", "TOUCHED", "TOUCHED", "WATCH", "WATCH"]);
-  assert.equal(s.levels[3].touchedAt, "2026-12-11T18:50:00Z");
+  assert.deepEqual(rb(s.levels).map(l => l.status), ["TOUCHED", "TOUCHED", "TOUCHED", "TOUCHED", "WATCH", "WATCH"]);
+  assert.equal(rb(s.levels)[3].touchedAt, "2026-12-11T18:50:00Z");
 });
 
 test("10m close below 6990.00 = (A)-(B)-(C) void: no levels, reader CANCELLED, gate OK (no stop)", () => {
   const bars = tape({"2026-12-11T18:40:00Z": [6986, 6989]}), t = ms("2026-12-11T18:50:00Z") + 60000, v = view(t, bars), s = cards(v).submicro;
-  assert.deepEqual([s.w1MustHold.status, s.abc.status, s.countVoid.reason, s.levels, s.status], ["BROKEN", "VOID", "RED_B_CLOSE_BELOW_RED_A_START", [], "RED_ABC_VOID_MINUTE_II_RUNNING"]);
+  assert.deepEqual([s.w1MustHold.status, s.abc.status, s.countVoid.reason, rb(s.levels), s.status], ["BROKEN", "VOID", "RED_B_CLOSE_BELOW_RED_A_START", [], "RED_ABC_VOID_MINUTE_II_RUNNING"]);
   assert.equal(rd(v, t, bars).expectation.state, "CANCELLED");
   const g = gate(v, bars, t);
   assert.deepEqual([g.status, deg(g, "submicro").state, deg(g, "minute").state], ["OK", "OK", "OK"]);
@@ -142,7 +144,7 @@ test("Sentinel #775-1: P4 bear case on the red (B) card — weakened above 7126.
 test("Sentinel #775-2: after the switch a close 6990.25 moves neither card; 6989.75 voids both on the same bar", () => {
   const t = ms("2026-12-11T18:50:00Z") + 60000;
   const b1 = tape({"2026-12-11T18:40:00Z": [6990, 6990.25]}), v1 = view(t, b1), s1 = cards(v1).submicro, m1 = cards(v1).minute;
-  assert.deepEqual([s1.status, s1.w1MustHold.status, s1.countVoid, s1.levels.length, s1.p14History.abc.status, m1.waveEnd.status, m1.status],
+  assert.deepEqual([s1.status, s1.w1MustHold.status, s1.countVoid, rb(s1.levels).length, s1.p14History.abc.status, m1.waveEnd.status, m1.status],
     ["RED_B_DOWN_IN_PROGRESS", "WATCHING", undefined, 6, "CANDIDATE", "CANDIDATE", "CANDIDATE"]);
   assert.equal(rd(v1, t, b1).expectation.state, "ACTIVE");
   const b2 = tape({"2026-12-11T18:40:00Z": [6989, 6989.75]}), v2 = view(t, b2), s2 = cards(v2).submicro, m2 = cards(v2).minute;
@@ -162,4 +164,15 @@ test("Sentinel #775-3: owner-note and feed labels come from the anchor values", 
   assert.deepEqual(s.ownerNotes.map(n => n.label), ["Owner (B) target ~7010.00 (chart note; between 0.786 7019.25 and 1.000 6990.00)", "Owner (C) target ~7170.00 (chart note)"]);
   assert.match(s.feedValues.label, /c end 7129\.00 \(owner 7126\.50\)/);
   assert.match(s.next.label, /~7170\.00/);
+});
+
+test("owner 10:46 AZ: c-up fib boxes shown first, display only; Engine 3 reader set unchanged", () => {
+  const s = buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluationTimeMs: SW, ownerAnchors: LIVE}).submicro;
+  const c = s.levels.filter(l => String(l.key).startsWith("redAc."));
+  assert.deepEqual(c.map(l => [l.ratio, l.price, l.status, l.displayOnly]), [[0.618, 7092.25, "TOUCHED", true], [0.786, 7107.75, "TOUCHED", true], [1, 7127.5, "TAGGED", true],
+    [1.272, 7152.5, "WATCH", true], [1.382, 7162.75, "WATCH", true], [1.618, 7184.5, "WATCH", true]]);
+  assert.deepEqual(s.levels.slice(0, 6), c);
+  assert.ok(c.every(l => l.ratio <= 1.618)); // P3 intraday rule: no 2.000 / 2.618 on Submicro / Micro
+  const r = rd(view(SW, tape()), SW);
+  assert.deepEqual([r.expectedSide, r.levels.map(l => l.price)], ["LONG", [7058.25, 7042.25, 7019.25]]);
 });
