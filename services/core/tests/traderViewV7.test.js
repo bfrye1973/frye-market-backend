@@ -202,9 +202,21 @@ test("Engine 4 v8 states and named reads in trader words", () => {
   assert.equal(opp.status, "READY"); // Engine 4's own GO: never depends on Engine 3
   assert.doesNotMatch(opp.plainEnglish, /Engine 3/);
   assert.equal(Object.fromEntries(opp.facts.map((x) => [x.label, x.value]))["vs Engine 3"], "Against SHORT");
+  // Owner Dec 11: the card shows the last bars and how far each side is from Engine 4's GO
+  const T = Date.parse("2026-12-11T19:00:00Z");
+  const withBars = read({ state: "WATCHING", side: null, read: "WATCHING", bar1: null, bar2: null, recentBars: [
+    { startMs: T, side: "SELLERS", relVol: 1.06, qualifies: true, how: "TWO_OF_THREE" },
+    { startMs: T + 300000, side: "BUYERS", relVol: 1.45, qualifies: true, how: "TWO_OF_THREE" },
+    { startMs: T + 600000, side: null, relVol: 1.08, qualifies: false, how: "CONFLICT" },
+    { startMs: T + 900000, side: "SELLERS", relVol: 1.2, qualifies: true, how: "TWO_OF_THREE" }] });
+  const f = Object.fromEntries(withBars.facts.map((x) => [x.label, x.value]));
+  assert.equal(f["Toward GO"], "Buyers 0/2 · Sellers 1/2");
+  assert.match(f["12:10 pm bar"], /^No side · 1\.1× normal \(buyers and sellers tied\) · doesn't count$/);
+  assert.match(withBars.waitingFor, /Engine 4 GO = 2 completed 5m bars in a row/);
+  assert.match(withBars.waitingFor, /Now: Buyers 0\/2 · Sellers 1\/2/);
   const watching = read({ state: "WATCHING", side: null, read: "WATCHING", bar1: null, bar2: null });
   assert.doesNotMatch(watching.waitingFor, /Engine 3/);
-  assert.match(watching.waitingFor, /same side \(buyers or sellers\)/);
+  assert.match(watching.waitingFor, /2 completed 5m bars in a row on one side/);
   const trap = read({ state: "WATCHING", side: null, read: "TRAP_FOR_SELLERS", bar1: null, bar2: null, named: { trap: { side: "SELLERS", text: "TRAP: ..." }, climax: { text: "CLIMAX" } } });
   assert.equal(Object.fromEntries(trap.facts.map((x) => [x.label, x.value])).Read, "Trap → sellers · Climax");
   assert.match(trap.plainEnglish, /Early read: Trap → sellers\./);
