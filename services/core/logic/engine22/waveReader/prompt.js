@@ -89,6 +89,7 @@ export function buildFactsText({ inputs = null, overlay = null, triggers = [], p
   const emergency = inputs?.standDown?.active === true || ["KILLED", "UNKNOWN"].includes(inputs?.countGate?.status);
   L.push(`MOMENT: ${azOf(nowMs)} AZ (UTC-7). Read because: ${triggers.join(", ") || "TEN_MIN_CLOSE"}.${emergency ? " MODE: EMERGENCY (P16)." : ""}`);
   if (picture) L.push(`PICTURES made at the ${azOf(picture.asOfMs)} AZ 10m close; price then ${p2(picture.price)}.${picture.zone ? ` Owner zone at price: ${picture.zone.low}–${picture.zone.high}, midline ${picture.zone.midline}.` : ""}`);
+  if (picture?.stale) L.push(`PICTURES ARE STALE: made ${picture.staleMin} min before these facts. Read structure from them, but use the FACTS prices and bars for where price is now.`);
   L.push(`Engine 22 snapshot: ${inputs?.asOfAz ?? inputs?.asOf ?? "?"} (status ${inputs?.status ?? "?"}); price now ${p2(inputs?.currentPrice)}.`);
   const g = inputs?.countGate;
   L.push("", `FACTS — COUNT GATE (Rule C1, P10): ${g?.status ?? "UNKNOWN"}${arr(g?.reasons).length ? ` (${arr(g.reasons).join(", ")})` : ""}.`);

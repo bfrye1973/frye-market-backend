@@ -12,8 +12,7 @@ import { makeEngine1ZonesRouter, startEngine1ZonesJob } from "./routes/engine1Zo
 import { makeEngine3PictureRouter, startEngine3PictureJob, defaultPictureDeps } from "./routes/engine3Picture.js"; // Engine 3 pictures (describes only; switch OFF)
 import { makeChartReader, makeEngine3ChartReaderRouter } from "./routes/engine3ChartReader.js"; // Engine 3 Chart Reader AI (shadow; switch OFF)
 import { makeEngine22WaveReaderRouter, setWaveReaderForInputs } from "./routes/engine22WaveReader.js"; // Engine 22 Wave Reader AI (shadow; switch OFF)
-import { makeWaveReader } from "./logic/engine22/waveReader/waveReaderV1.js";
-import { buildWaveOverlayV1 } from "./logic/engine22/waveReader/buildWaveOverlayV1.js";
+import { makeWaveReader, makeWaveOverlayProvider } from "./logic/engine22/waveReader/waveReaderV1.js";
 import { waveOverlayEnabled } from "./logic/engine22/waveReader/switches.js";
 import { makeEngine28WhatIfRouter, startEngine28WhatIfJob } from "./routes/engine28WhatIf.js"; // Engine 28 What-If Log (SHADOW, read-only)
 import { makeEngine28GearCoachRouter, startEngine28GearCoachJob } from "./routes/engine28GearCoach.js"; // Engine 28 Gear Coach (record only)
@@ -546,7 +545,7 @@ app.listen(PORT, HOST, () => {
   try {
     const pictureDeps = defaultPictureDeps({ port: PORT });
     // Engine 22 wave layer on the shared pictures: only when ENGINE22_WAVE_OVERLAY_ENABLED is on (off = Engine 3 pictures unchanged).
-    if (waveOverlayEnabled()) pictureDeps.waveOverlay = async () => buildWaveOverlayV1(await getWaveReadInputs());
+    if (waveOverlayEnabled()) pictureDeps.waveOverlay = makeWaveOverlayProvider(getWaveReadInputs); // 5 s timeout: never delays the pictures
     engine3PictureJob = startEngine3PictureJob({ deps: pictureDeps, onBuilt: (m) => { engine3ChartReader.onPicture(m); engine22WaveReader.onPicture(m); } });
     engine22WaveReader.start(); // event poll (#708 status change, gate KILLED / UNKNOWN, stand-down extreme); no-op when the switch is off
     console.log("[engine3-picture] startup", JSON.stringify({ enabled: engine3PictureJob.enabled, engine22WaveOverlay: waveOverlayEnabled(), engine22WaveReader: engine22WaveReader.status().enabled }));
