@@ -127,6 +127,8 @@ no fill"). A wick through and back never counts.
 - **Engine 6 rule C1 is separate and stays (owner Dec 10 19:37):** when Engine 22's count is invalidated (KILLED / UNKNOWN /
   stale), Engine 6 vetoes every new trade until the count is OK again ("we're not on the right track for Elliott wave").
   Engine 3 still treats Engine 22 as alert only; C1 lives in Engine 6 (PR #673, switch OFF, waits on Engine 22's countGate).
+- **Engine 6's 8-point target check is dropped** (owner Dec 10 19:39: "we're trading zone to zone so that doesn't matter");
+  Engine 6 Manager makes that change (asked on PR #763).
 - Engine 18 levels shown; defender must match *(OPEN, question 14)*. EMA10 travel kept (market direction, shown).
   Sirens WATCH 2 / SIREN 3 defended tests *(OPEN: kept as display only until the owner says)*.
 - Shared Engine 22 card reader and the near-zone buffer file stay as they are (Engine 4 / Engine 26 / Engine 6 use them).
