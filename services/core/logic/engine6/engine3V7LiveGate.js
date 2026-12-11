@@ -612,6 +612,26 @@ export function buildEngine3V7LiveGateForCycle({ confluence = null, bars5m = [],
  * Flag ON: the v7 live permission (fail closed when the gate is missing).
  */
 export function selectEngine6PaperPermission({ env = process.env, built = null, confluence = null, engine26LocationCandidate = null } = {}) {
+  const enabled = (name) => ["YES","TRUE","ON","1"].includes(up(env?.[name]));
+  // NEXT promotion is intentionally a three-switch handshake. Half-on states
+  // must not silently fall back to the legacy v5/v7 permission.
+  if (enabled("ENGINE3_NEXT_LIVE_ENABLED")) {
+    if (!enabled("ENGINE3_NEXT_ENABLED") || !engine3V7LiveEnabled(env) ||
+        confluence?.context?.reaction?.engine3V7?.engine3Source !== "next" ||
+        confluence?.context?.reaction?.engine3V7LiveGate?.engine3Source !== "next") {
+      return {
+        ...(built && typeof built === "object" ? built : {}),
+        decision:"PAPER_STAND_DOWN",allowed:false,paperAllowed:false,
+        planningAllowed:false,ticketAllowed:false,fastIntradayPaperAllow:false,
+        standardPaperAllow:false,paperLongAllowed:false,paperShortAllowed:false,
+        intradayPaperLane:false,permissionState:"ENGINE3_NEXT_PROMOTION_NOT_READY",
+        direction:"NONE",realExecutionAllowed:false,executable:false,
+        brokerExecutionAllowed:false,schwabExecutionAllowed:false,
+        blockers:["ENGINE3_NEXT_PROMOTION_NOT_READY"],
+        reasonCodes:["ENGINE3_NEXT_PROMOTION_NOT_READY","NO_REAL_EXECUTION"],
+      };
+    }
+  }
   if (!engine3V7LiveEnabled(env)) return built;
   const live = applyEngine3V7LivePermission({
     basePaper: built,
