@@ -488,3 +488,10 @@ recovery reading or probability is certified.
   times, event-time news, liquidity/positioning, and seasonally/session
   matched controls before source attribution or prediction claims.
 - No merge/deploy/alerts/score/order/permissions changed.
+
+## Phase 16: Owner adds NVDA to market-direction confirmation
+- Owner specifically requested NVDA in addition to **ES, NDX, QQQ, VIX, DJI, MDY, IWM**, with SPX optional. Bitcoin is **not** in the required breadth list.
+- Updated `crossMarketsIndexBreadthDirectionV1.js`: all **eight visible core instruments** (including NVDA) must agree for unanimous directional output; VIX is inverse. **NDX + QQQ + NVDA remain one correlated Nasdaq/technology group**, not three independent votes. Optional SPX is still part of the same S&P complex as ES, not an extra group. **Six breadth groups** remain.
+- Missing, stale or opposite-direction NVDA suppresses confirmation, not silently ignored.
+- Actual one-time OHLC source probe **48686389942**: backend returned 119 requested 1h historical observations for NVDA as well as all existing sources, no new paid feed. On this probe, QQQ and NVDA were both DOWN, but ES had a session gap and NDX/VIX/DJI/MDY were stale, so the **overall status correctly remained UNAVAILABLE**. No fabricated market agreement.
+- Isolated regression **48686375469**: **115/115 tests passed**. No server deployment, live notifications, or trade execution changes. Calendar / market-session parity and separate holdout predictive validation still required before activation.
