@@ -5,6 +5,7 @@ import {
   evaluateEngine3V7LiveGate,
   applyEngine3V7LivePermission,
   engine4ConfirmFromV8,
+  selectEngine6PaperPermission,
 } from "../logic/engine6/engine3V7LiveGate.js";
 
 const NOW=Date.parse("2026-12-10T23:00:00Z");
@@ -156,4 +157,68 @@ test("NEXT requires real independent Engine4 completed-bar receipts; v7 unchange
   // Legacy v7's unchanged adapter does not acquire a new receipt shape requirement.
   const legacy=confirm(make({bar1:null}),e3({source:"v7",visit:{visitId:"E26V-test"}}));
   assert.ok(!legacy.blockers.includes("ENGINE4_V8_COMPLETED_BAR_EVIDENCE_INVALID"));
+});
+
+test("NEXT safety denial matrix cannot be erased by v7 adapter",()=>{
+  const g=gate(e3({source:"next",held:1}));
+  assert.equal(g.approved,true);
+  for (const reason of [
+    "COUNT_UNCERTAIN","CANDIDATE_INVALIDATED","LOCATION_INVALIDATED",
+    "ENGINE8_KILL_SWITCH_ACTIVE","ENGINE8_PAPER_OPERATOR_DISABLED",
+    "ENGINE26_CANDIDATE_STALE","ENGINE7_RISK_LIMIT",
+  ]) {
+    const p=applyEngine3V7LivePermission({
+      basePaper:{...base(),blockers:[reason]},
+      gate:g,engine26LocationCandidate:e26(),
+    });
+    assert.equal(p.allowed,false,reason);
+    assert.ok(p.blockers.includes(reason),JSON.stringify(p.blockers));
+  }
+  const badCount=applyEngine3V7LivePermission({
+    basePaper:{...base(),countGate:{status:"KILLED"}},
+    gate:g,engine26LocationCandidate:e26(),
+  });
+  assert.equal(badCount.allowed,false);
+  assert.ok(badCount.blockers.includes("COUNT_UNCERTAIN"));
+  const missing=applyEngine3V7LivePermission({
+    basePaper:{...base(),strategy1Phase4Contract:{}},
+    gate:g,engine26LocationCandidate:e26(),
+  });
+  assert.equal(missing.allowed,false);
+  assert.ok(missing.blockers.includes("ENGINE6_NEXT_INVALIDATION_TRUTH_UNAVAILABLE"));
+  // Obsolete v5-only evidence must not become an extra NEXT waiting rule.
+  const legacyOnly=applyEngine3V7LivePermission({
+    basePaper:{...base(),blockers:["ENGINE3_PAPER_REACTION_NOT_ALLOWED","ENGINE4_WAITING_FOR_ENGINE3_REACTION"]},
+    gate:g,engine26LocationCandidate:e26(),
+  });
+  assert.equal(legacyOnly.allowed,true,JSON.stringify(legacyOnly.blockers));
+});
+test("NEXT incomplete switch matrix cannot fall back to v5 or v7",()=>{
+  const basic=base();
+  const g=gate(e3({source:"next",held:1}));
+  const ctx={context:{reaction:{engine3V7:e3({source:"next"}),engine3V7LiveGate:g}}};
+  const ON={ENGINE3_NEXT_LIVE_ENABLED:"1",ENGINE3_NEXT_ENABLED:"1",ENGINE3_V7_LIVE_ENABLED:"1"};
+  const select=(env,confluence=ctx)=>selectEngine6PaperPermission({
+    env,built:basic,confluence,engine26LocationCandidate:e26(),
+  });
+  // Live NEXT should produce the same Engine6 permission (no GO-limit backup).
+  const approved=select(ON);
+  assert.equal(approved.engine3Source,"next");
+  assert.equal(approved.allowed,true,JSON.stringify(approved.blockers));
+  for(const name of ["ENGINE3_NEXT_LIVE_ENABLED","ENGINE3_NEXT_ENABLED","ENGINE3_V7_LIVE_ENABLED"]){
+    const env={...ON,[name]:"0"};
+    const got=select(env);
+    if(name==="ENGINE3_NEXT_LIVE_ENABLED"){
+      // Owner's rollback explicitly returns to unchanged v7 authority, not NEXT.
+      assert.equal(got.engine3Source,"v7");
+    } else {
+      assert.equal(got.allowed,false);
+      assert.ok(got.blockers.includes("ENGINE3_NEXT_PROMOTION_NOT_READY"));
+    }
+  }
+  const missing=select(ON,{context:{reaction:{engine3V7:e3({source:"v7",held:2}),engine3V7LiveGate:g}}});
+  assert.equal(missing.allowed,false);
+  assert.ok(missing.blockers.includes("ENGINE3_NEXT_PROMOTION_NOT_READY"));
+  const off=selectEngine6PaperPermission({env:{},built:basic,confluence:ctx,engine26LocationCandidate:e26()});
+  assert.equal(off,basic,"all switches OFF must retain legacy object identity");
 });
