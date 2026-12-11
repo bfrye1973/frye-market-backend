@@ -92,7 +92,8 @@ starts reading price action." / "Of course you can start a new trade. I wouldn't
   1× ATR is a starting number; the daily reviews say if it should be higher or lower.
 - **Ride entry (owner 20:04–20:05 "let's try that"):** a **limit order at the midline**; if it does not fill within **one
   5m candle**, a **market order only if price is still inside the zone**; if price has left the zone, **no trade (no chase)**.
-  The order itself is Engine 6 / Engine 8's job; Engine 3 publishes the plan (midline price, fallback time, zone).
+  The order itself is Engine 6 / Engine 8's job; Engine 3 publishes the plan (midline price, zone, and "market after 5
+  minutes"). The 5 minutes count from when the limit is **actually placed** (re-audit N03), which only Engine 6 / 8 know.
 - **Engine 4 still confirms the ride** (owner 20:16: "you have to wait for Engine 4 volume before Engine 6 approves it"):
   Engine 6 approves a ride GO only after Engine 4 v8 confirms the same side in the same visit, like every other GO.
 - The ride holds while completed 10m closes stay on that side of the EMA10. During the ride the midline rule is not used
@@ -114,6 +115,10 @@ is that side winning). Engine 3's decision no longer depends on Engine 4 (§2 st
 - Rule 16b: the midline did not hold on the last 10m close plus the 5m close after it (owner 14:40: "i like this one").
 - Data safety: price feed does not match the 1m bars; **stale data: the last completed 5m candle is more than 10 minutes old**
   (owner 19:40: "you decide"; no new GO and Engine 6 sees the record as unhealthy); Engine 26 zone mismatch.
+  Same "you decide" data rule, re-audits #2/#3 (Dec 10 evening), all fail closed (no new GO, entry "no", record unhealthy):
+  **no snapshot price** (the 1m close is shown for context only); **5m history that does not reach back to the visit
+  start** (the GO cannot be rebuilt in full); **the frozen ATR needs a full 14 10m true ranges** before the visit, else no
+  ride GO. Entry OK on the dashboard is "no" whenever the data is not healthy (re-audit N10).
 
 **Entry:** the 2nd of **two candles in a row** in the trade direction after the GO (owner 20:04 "two green candles in a row"). Setting `entryCandle` = 5m or 10m; the replay decides
 (owner 14:28: we get in late at the edges and the stop gets too big). Stop: Strategy 1, 0.25% beyond the far edge (owner-locked, Engine 8).

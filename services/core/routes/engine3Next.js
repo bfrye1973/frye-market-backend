@@ -71,7 +71,8 @@ export function makeEngine3NextRouter({ env = process.env, snapshotFile = DEFAUL
  * read via the picture job) and writes a wake line for the Engine 22 Zone Learner. Never throws into the caller.
  */
 export function startEngine3NextWatcher({ env = process.env, pictureJob = () => null, now = () => Date.now(), everyMs = 30000, log = console.log } = {}) {
-  const st = { enabled: engine3NextEnabled(env), lastSeenMs: now(), wakes: 0, errors: 0, lastError: null };
+  const st = { enabled: engine3NextEnabled(env), lastSeenMs: now(), wakes: 0, errors: 0, lastError: null, failedTries: 0, done: new Set() };
+  const MAX_TRIES = 3; // a failed Chart Reader wake is retried on the next ticks; after 3 tries it is logged as not woken
   let timer = null, running = false;
   async function tickOnce() {
     if (!st.enabled || running) return [];
@@ -81,21 +82,28 @@ export function startEngine3NextWatcher({ env = process.env, pictureJob = () => 
       const lines = readDay(dir, azDate(t)).filter((l) => l.atMs > st.lastSeenMs);
       const fresh = [];
       // Advance the "seen" mark only after each line is fully handled (audit F18: a failure is retried next tick).
-      for (const l of lines) {
+      lineLoop: for (const l of lines) {
         for (const e of (l.events || []).filter((x) => x.type === "ENGINE22_ALERT" || x.type === "NEGOTIATION_ALERT")) {
+          const k = `${l.atMs}:${e.type}`;
+          if (st.done.has(k)) continue; // already handled on an earlier try of this line
           const a = { alert: e, atMs: l.atMs, zone: l.zone, marketPrice: l.price };
           fs.mkdirSync(dir, { recursive: true });
           const job = typeof pictureJob === "function" ? pictureJob() : pictureJob;
           const woke = job?.wakeNow ? await job.wakeNow(a.alert.type).then(() => true).catch(() => false) : false;
+          // Re-audit N09: a failed wake is NOT marked handled; this line is tried again next tick (max 3 tries).
+          if (!woke && job?.wakeNow && st.failedTries + 1 < MAX_TRIES) { st.failedTries += 1; break lineLoop; }
+          st.failedTries = 0;
           fs.appendFileSync(path.join(dir, `wakes-${azDate(t)}.jsonl`), JSON.stringify({ atMs: a.atMs, at: new Date(a.atMs).toISOString(), zone: a.zone, marketPrice: a.marketPrice,
             type: a.alert.type, fib: a.alert.type === "ENGINE22_ALERT" ? a.alert.price ?? null : null, ratio: a.alert.ratio ?? null, text: a.alert.text ?? null,
             chartReaderWoken: woke, forBots: a.alert.type === "ENGINE22_ALERT" ? ["CHART_READER", "ENGINE22_ZONE_LEARNER"] : ["CHART_READER"],
             // The Engine 22 Zone Learner reads this file on its scheduled run; an instant run needs that schedule (to-do).
             zoneLearnerNote: a.alert.type === "ENGINE22_ALERT" ? "recorded for the Engine 22 Zone Learner's next run" : null }) + "\n");
           st.wakes += 1;
+          st.done.add(k);
           fresh.push(a);
         }
         st.lastSeenMs = Math.max(st.lastSeenMs, l.atMs);
+        for (const k of st.done) if (Number(k.split(":")[0]) <= st.lastSeenMs) st.done.delete(k);
       }
       return fresh;
     } catch (e) {
@@ -105,5 +113,5 @@ export function startEngine3NextWatcher({ env = process.env, pictureJob = () => 
     } finally { running = false; }
   }
   if (st.enabled) { timer = setInterval(() => { tickOnce().catch(() => {}); }, everyMs); timer.unref?.(); }
-  return { enabled: st.enabled, stop: () => timer && clearInterval(timer), tickOnce, status: () => ({ ...st }) };
+  return { enabled: st.enabled, stop: () => timer && clearInterval(timer), tickOnce, status: () => ({ ...st, done: st.done.size }) };
 }

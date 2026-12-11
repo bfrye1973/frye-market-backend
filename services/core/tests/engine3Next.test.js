@@ -167,7 +167,7 @@ test("build5m makes full 5m buckets only", () => {
 });
 
 // Replay core (research): visits, entries and scoring on synthetic bars.
-import { replay, summarize, parseZones, findVisits } from "../../../scripts/research/engine3Next/replayNext.core.js";
+import { replay, summarize, parseZones, findVisits, entryFor, rideEntry } from "../../../scripts/research/engine3Next/replayNext.core.js";
 test("replay: finds the visit, rebuilds the GO and scores all four entries (synthetic)", () => {
   const ones = [];
   LONG_WIN.forEach((b) => { for (let k = 0; k < 5; k++) ones.push({ time: (b.startMs + k * MIN) / 1000, open: b.close, high: b.close + 0.5, low: b.close - 0.5, close: b.close, volume: 1 }); });
@@ -178,14 +178,15 @@ test("replay: finds the visit, rebuilds the GO and scores all four entries (synt
   assert.ok(rows.some((r) => r.side === "LONG" && r.signal === "SIDE_WINNING"), JSON.stringify(rows.map((r) => [r.side, r.signal])));
   assert.equal(summarize(rows).MARKET.filled >= 1, true);
   assert.equal(rows.find((r) => r.side === "LONG").entries.MARKET.result, "TARGET");
-  assert.ok(Array.isArray(findVisits([], zones)));
+  assert.ok(Array.isArray(findVisits([], [], zones)));
 });
 
 // ---- EMA10 ride (owner Dec 10 18:54-19:06) ----
 // 24 5m bars rising from 6930 to ~6976 below the zone (12 10m closes; EMA10 lags under price, small 10m ATR), then up into
 // the zone bottom and on to the midline (7020). Gap midline - EMA10 ~ 45 pts >> 1x ATR (~7 pts) = big.
-const RISE = Array.from({ length: 24 }, (_, i) => green(6930 + 2 * i));
-const R0 = T0 - 24 * 5 * MIN;
+// 30 bars (15 10m closes): the frozen ATR needs a full 14 true ranges before the visit (re-audit #2).
+const RISE = Array.from({ length: 30 }, (_, i) => green(6918 + 2 * i));
+const R0 = T0 - 30 * 5 * MIN;
 const RIDE_IN = mk([...RISE, green(6998), green(7004), green(7008), green(7012)], R0); // in the zone, not at the midline yet
 const RIDE_MID = mk([...rowsOf(RIDE_IN), green(7021)], R0);                           // reaches the midline
 
@@ -204,7 +205,7 @@ test("ride: coming up above the 10m EMA10, no GO before the midline; at the midl
 
 test("ride: a small gap at the midline -> no ride GO; the midline rule reads it from there", () => {
   // A rise with very wide candles (10m ATR ~120) that stays under the zone area: the midline-to-EMA10 gap (~100) is small next to it.
-  const wide = Array.from({ length: 24 }, (_, i) => [6880 + 2 * i - 2, 6880 + 2 * i + 60, 6880 + 2 * i - 60, 6880 + 2 * i]);
+  const wide = Array.from({ length: 30 }, (_, i) => [6868 + 2 * i - 2, 6868 + 2 * i + 60, 6868 + 2 * i - 60, 6868 + 2 * i]);
   const b = mk([...wide, green(6998), green(7004), green(7008), green(7012), green(7021)], R0);
   const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
   assert.equal(r.ride.midlineHit.big, false);
@@ -228,7 +229,7 @@ test("ride: the first 10m close below the EMA10 ends the ride GO -> NEUTRAL", ()
 });
 
 test("no ride when price arrives on the wrong side of the EMA10 (falling, then jumping into the zone from below)", () => {
-  const fall = Array.from({ length: 24 }, (_, i) => red(6990 - i));
+  const fall = Array.from({ length: 30 }, (_, i) => red(6996 - i));
   const b = mk([...fall, green(6998), green(7004)], R0);
   const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
   assert.equal(r.ride, null);
@@ -290,4 +291,35 @@ test("F08: a GO never starts on a candle that already reached the next zone", ()
   const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b), nextZoneAbove: { low: 7060, high: 7090 } });
   assert.equal(r.state, "WAIT");
   assert.ok(r.waiting.LONG.blocks.some((x) => x.code === "NEXT_ZONE_ALREADY_REACHED"));
+});
+
+// ---------- re-audit #2 / #3 ----------
+test("re-audit #2: the frozen ATR needs a full 14 true ranges; fewer = no ride GO (fail closed)", () => {
+  const short = Array.from({ length: 24 }, (_, i) => green(6930 + 2 * i)); // 12 10m closes = 11 true ranges
+  const b = mk([...short, green(6998), green(7004), green(7008), green(7012), green(7021)], T0 - 24 * 5 * MIN);
+  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
+  assert.equal(r.ride?.midlineHit?.atr ?? null, null);
+  assert.notEqual(r.go?.signal, "EMA10_RIDE");
+});
+
+const Z = { low: 7000, high: 7040, buffer: 6 };
+const c5 = (i, o, cl) => ({ startMs: T0 + i * 5 * MIN, closeTimeMs: T0 + (i + 1) * 5 * MIN, open: o, high: Math.max(o, cl) + 1, low: Math.min(o, cl) - 1, close: cl });
+test("N01: replay entry needs two 5m candles IN A ROW (same as live)", () => {
+  const go = { side: "LONG", signal: "SIDE_WINNING", startMs: T0, startPrice: 7022 };
+  const gappy = [c5(0, 7020, 7024), c5(1, 7024, 7022), c5(2, 7022, 7026)];
+  assert.equal(entryFor("CANDLE_5M", go, Z, [], gappy, [], { lastMs: Infinity, approachSide: "BELOW" }), null, "green, red, green = no entry");
+  const e = entryFor("LIVE", go, Z, [], [...gappy, c5(3, 7026, 7028)], [], { lastMs: Infinity, approachSide: "BELOW" });
+  assert.deepEqual([e.atMs, e.price], [T0 + 20 * MIN, 7028]);
+  assert.equal(entryFor("LIVE", go, Z, [], [...gappy, c5(3, 7026, 7028)], [], { lastMs: T0 + 15 * MIN, approachSide: "BELOW" }), null, "after the visit ended = no entry");
+});
+
+const m1 = (i, o, h, l, cl) => ({ startMs: T0 + i * MIN, closeTimeMs: T0 + (i + 1) * MIN, open: o, high: h, low: l, close: cl });
+test("N02: replay ride entry = limit at the midline for one 5m candle, then market only inside the zone, no chase", () => {
+  const go = { side: "LONG", signal: "EMA10_RIDE", startMs: T0, startPrice: 7024 };
+  const fill = [m1(0, 7024, 7025, 7022, 7023), m1(1, 7023, 7023, 7019, 7021)];
+  assert.deepEqual(rideEntry(go, Z, fill, Infinity), { atMs: T0 + 2 * MIN, price: 7020, how: "LIMIT" });
+  const noFillIn = Array.from({ length: 5 }, (_, i) => m1(i, 7024 + i, 7025 + i, 7023 + i, 7025 + i)); // 7029 at 5 min, in zone
+  assert.deepEqual(rideEntry(go, Z, noFillIn, Infinity), { atMs: T0 + 5 * MIN, price: 7029, how: "MARKET_IN_ZONE" });
+  const ranAway = Array.from({ length: 5 }, (_, i) => m1(i, 7030 + 3 * i, 7031 + 3 * i, 7029 + 3 * i, 7033 + 3 * i)); // 7045 > 7040
+  assert.equal(rideEntry(go, Z, ranAway, Infinity), null);
 });

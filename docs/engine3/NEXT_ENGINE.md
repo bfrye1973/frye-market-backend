@@ -12,7 +12,7 @@ Rules: `docs/engines/ENGINE3.md` §0c is the only source. This page is the map o
 | Snapshot wiring | `jobs/buildStrategySnapshot.js` | after Engine 4 v8, before the Engine 6 live gate; ~50 h of 5m bars for the new engine |
 | Trader View | `buildTraderView.js` + dashboard | "New Engine 3 (shadow/live)" line; LIVE only when Engine 6's permission came from it |
 | Daily review | `scripts/research/engine3Next/dailyReview.mjs` | every GO of the day with picture + Chart Reader read |
-| Replay | `scripts/research/engine3Next/runReplay.mjs` | old days; checks behaviour, not profit (owner 15:07) |
+| Replay | `scripts/research/engine3Next/runReplay.mjs` | old days; checks behaviour, not profit (owner 15:07). Uses the live code (re-audits #2/#3): visits from Engine 26's own location v3 code, entries only inside that visit and in the zone/buffer, the live two-in-a-row rule, and the ride limit → market-in-zone after 5 min → no chase. Mode `LIVE` = what live does |
 
 ## Turning it on (owner's word each step)
 1. `ENGINE3_NEXT_ENABLED=yes` — shadow.

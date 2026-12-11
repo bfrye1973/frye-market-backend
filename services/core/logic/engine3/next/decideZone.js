@@ -196,10 +196,11 @@ function ema(values, n) {
   for (let i = 1; i < values.length; i++) out.push(values[i] * k + out[i - 1] * (1 - k));
   return out;
 }
+/** ATR over exactly n true ranges (needs n + 1 bars). Fewer bars = null, so no ride GO on a partial ATR (re-audit #2). */
 function atrOf(bars, n) {
+  if (bars.length < n + 1) return null;
   const tr = bars.slice(1).map((b, i) => Math.max(b.high - b.low, Math.abs(b.high - bars[i].close), Math.abs(b.low - bars[i].close)));
-  const last = tr.slice(-n);
-  return last.length ? last.reduce((s, x) => s + x, 0) / last.length : null;
+  return tr.slice(-n).reduce((s, x) => s + x, 0) / n;
 }
 
 /** Engine 22 alert (owner 14:41): a Submicro fib level within the zone buffer of the midline. Alert only. */
@@ -246,6 +247,9 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   const e10 = b10.filter((b) => b.startMs >= ep.startMs), e5 = b5.filter((b) => b.startMs >= ep.startMs);
   // Stale data (§0c): the newest completed 5m candle is older than staleAfterMin -> no new GO now, record unhealthy.
   const stale = !b5.length || now - b5.at(-1).closeTimeMs > cfg.staleAfterMin * MIN;
+  // Short history (re-audit N07): the 5m candles do not reach back to the Engine 26 visit start, so the GO cannot be
+  // rebuilt in full. No new GO now and the record is unhealthy (no state file, no time limit: just no guessing).
+  const historyShort = fin(visitStartMs) && (!b5.length || b5[0].startMs > visitStartMs);
   // In the zone or its approach-side buffer (§8: 15%, min 2 pts, approach side only; unknown side = the drawn zone only).
   const atZone = (px) => (px >= z.low && px <= z.high)
     || (ep.approachSide === "ABOVE" && px > z.high && px <= z.high + z.buffer)
@@ -286,6 +290,7 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
         blocks.push({ code: "NEXT_ZONE_ALREADY_REACHED", rule: "0c", text: "this candle already reached the next zone" });
       if (!priceFeedOk && t === e5.at(-1).closeTimeMs) blocks.push({ code: "PRICE_FEED_BAD", rule: "data", text: "price feed does not match the 1m bars" });
       if (stale && t === e5.at(-1).closeTimeMs) blocks.push({ code: "STALE_DATA", rule: "data", text: `the last 5m candle is more than ${cfg.staleAfterMin} min old` });
+      if (historyShort && t === e5.at(-1).closeTimeMs) blocks.push({ code: "HISTORY_SHORT", rule: "data", text: "the 5m candles do not reach back to the visit start" });
       cand[D] = { event: ev, blocks };
     }
     const ready = SIDES.filter((D) => cand[D] && !cand[D].blocks.length);
@@ -328,7 +333,7 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   const state = go ? `GO_${go.side}` : "WAIT";
   const why = (cd) => (cd ? { signal: cd.event.kind, signalAtMs: cd.event.atMs, blocks: cd.blocks } : null);
   return {
-    ...base, ok: true, state, stale,
+    ...base, ok: true, state, stale, historyShort,
     zone: { low: z.low, high: z.high, midline: z.midline, width: r2(z.width), buffer: r2(z.buffer) },
     visit: { startMs: ep.startMs, approachSide: ep.approachSide, closes10m: e10.length, closes5m: e5.length, decidedAtMs: last?.atMs ?? null, priceLeftZone: away },
     winning: nowStatus === "LONG" || nowStatus === "SHORT" ? nowStatus : "NEUTRAL", negotiating: nowStatus === "CHOP",

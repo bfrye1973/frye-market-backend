@@ -190,8 +190,10 @@ test("C: entry needs two candles IN A ROW in the trade direction", () => {
 
 test("B: ride entry plan = limit at the midline, market after one 5m candle only inside the zone, no chase", () => {
   const p = rideEntryPlan({ side: "LONG", signal: "EMA10_RIDE", startMs: T0 }, { low: 7000, high: 7040, midline: 7020 });
-  assert.deepEqual([p.type, p.limitPrice, p.fallbackAtMs, p.marketOnlyIfInZone, p.noChaseOutsideZone],
-    ["LIMIT_AT_MIDLINE_THEN_MARKET_IN_ZONE", 7020, T0 + 5 * MIN, { low: 7000, high: 7040 }, true]);
+  // N03: the 5 minutes count from when Engine 6 / 8 actually place the limit, not from the GO.
+  assert.deepEqual([p.type, p.limitPrice, p.goAtMs, p.fallbackAfterLimitPlacedMin, p.marketOnlyIfInZone, p.noChaseOutsideZone],
+    ["LIMIT_AT_MIDLINE_THEN_MARKET_IN_ZONE", 7020, T0, 5, { low: 7000, high: 7040 }, true]);
+  assert.equal(p.fallbackAtMs, undefined);
   assert.equal(rideEntryPlan({ side: "LONG", signal: "SIDE_WINNING", startMs: T0 }, { low: 7000, high: 7040, midline: 7020 }), null);
 });
 
@@ -219,4 +221,57 @@ test("F18: a wake that fails is retried on the next tick (the seen mark advances
   const second = await w.tickOnce();
   assert.equal(first.length + second.length >= 1, true);
   assert.equal((await w.tickOnce()).length, 0);
+});
+
+// ---------- re-audit #2 / #3 fixes ----------
+
+test("re-audit #2: no snapshot price = feed NOT healthy, even with a forming 1m bar (fail closed)", () => {
+  const now = T0 + 30 * 1000;
+  const forming = [{ time: T0 / 1000, open: 7010, high: 7012, low: 7008, close: 7011 }];
+  const px = priceCheck(null, forming, now);
+  assert.equal(px.ok, false);
+  assert.equal(px.noCurrentPrice, true);
+  assert.equal(px.price, 7011, "the 1m close is shown for context only");
+});
+
+test("N10: a bad price feed on an open GO makes entryOk no and the record unhealthy", () => {
+  const { record, asV7 } = run({ currentPrice: 7100 }); // 1m bars say 7031
+  assert.equal(record.health.ok, false);
+  assert.ok(record.health.warnings.includes("PRICE_FEED_MISMATCH"));
+  assert.equal(asV7.entryOk, "no");
+  assert.equal(record.entryOk, "no");
+  assert.match(asV7.reason, /data not healthy/);
+});
+
+test("N07: 5m history that does not reach back to the visit start = no entry, record unhealthy (no guessing)", () => {
+  const { record, asV7 } = run({ engine26Location: E26LOC({ visitStartedAt: new Date(T0 - 60 * MIN).toISOString() }) });
+  assert.ok(record.health.warnings.includes("HISTORY_SHORT"));
+  assert.equal(record.health.ok, false);
+  assert.equal(asV7.entryOk, "no");
+});
+
+test("N08: with no 5m feed, the entry check uses the same 5m rebuilt from 1m as the decision", () => {
+  const b1 = B5.flatMap((b) => Array.from({ length: 5 }, (_, k) => ({ time: b.time + k * 60, open: k ? b.close : b.open, high: b.high, low: b.low, close: b.close, volume: 20 })));
+  const { record, asV7 } = run({ bars5m: [], bars1m: b1 });
+  assert.equal(record.state, "GO_LONG");
+  assert.equal(record.entry.ok, true);
+  assert.equal(asV7.entryOk, "yes");
+});
+
+test("N09: a failed Chart Reader wake is retried (not marked handled); one wake line once it works", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e3next-"));
+  const env = { ENGINE3_NEXT_LOG_DIR: dir, ENGINE3_NEXT_ENABLED: "yes" };
+  let tries = 0;
+  const w = startEngine3NextWatcher({ env, now: () => END - MIN, everyMs: 1e9,
+    pictureJob: () => ({ wakeNow: async () => { tries += 1; if (tries < 2) throw new Error("down"); } }) });
+  w.stop();
+  const rec = { ...run().record, go: null, state: "WAIT", alerts: { negotiation: { active: true, text: "n" } } };
+  logCycle(rec, { env, nowMs: END });
+  assert.equal((await w.tickOnce()).length, 0, "first try failed: not handled");
+  assert.equal((await w.tickOnce()).length, 1, "second try works");
+  assert.equal((await w.tickOnce()).length, 0, "only once");
+  const f = fs.readdirSync(dir).find((x) => x.startsWith("wakes-"));
+  const lines = fs.readFileSync(path.join(dir, f), "utf8").trim().split("\n");
+  assert.equal(lines.length, 1);
+  assert.equal(JSON.parse(lines[0]).chartReaderWoken, true);
 });

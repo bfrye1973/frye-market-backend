@@ -11,7 +11,7 @@
 //              read (confluence.context.reaction.engine3V7). Used ONLY when ENGINE3_NEXT_LIVE_ENABLED=yes.
 // Switches (default OFF): ENGINE3_NEXT_ENABLED (run + publish, shadow), ENGINE3_NEXT_LIVE_ENABLED (Engine 6 reads it).
 
-import { decideZone, engine3NextEnabled } from "./decideZone.js";
+import { decideZone, engine3NextEnabled, build5m } from "./decideZone.js";
 import { NEXT_CONFIG, NEXT_VERSION } from "./nextConfig.js";
 import { readLocation } from "../v7/location.js";
 import { readSubmicroCard } from "../v7/sourceEngine22.js";
@@ -65,9 +65,11 @@ export function priceCheck(currentPrice, rawBars1m, now, { rangeTol = 1, maxDiff
     }
     return { price: p, source: "CURRENT_PRICE", ok: false, unchecked: true };
   }
-  if (forming) return { price: forming.c, source: "FORMING_1M_CLOSE", ok: true };
-  if (done) return { price: done.close, source: "LAST_COMPLETED_1M_CLOSE", ok: true };
-  return { price: null, source: "UNAVAILABLE", ok: false };
+  // No snapshot price: nothing to check against, so the feed is NOT healthy (re-audit #2: fail closed). The 1m close is
+  // shown for context only; no new GO and no entry while the price is missing.
+  if (forming) return { price: forming.c, source: "FORMING_1M_CLOSE", ok: false, noCurrentPrice: true };
+  if (done) return { price: done.close, source: "LAST_COMPLETED_1M_CLOSE", ok: false, noCurrentPrice: true };
+  return { price: null, source: "UNAVAILABLE", ok: false, noCurrentPrice: true };
 }
 
 /**
@@ -117,11 +119,12 @@ export function entryTiming(go, b5, b10, entryCandle = NEXT_CONFIG.entryCandle) 
 /**
  * Ride entry plan (owner Dec 10 20:04–20:05): a limit at the midline; if not filled within one 5m candle, a market order only
  * if price is still inside the zone; outside the zone = no trade. Engine 3 publishes it; Engine 6 / 8 place the order.
+ * The 5 minutes count from when the limit is actually PLACED (re-audit N03), which only Engine 6 / 8 know.
  */
 export function rideEntryPlan(go, zone) {
   if (!go || go.signal !== "EMA10_RIDE") return null;
-  return { type: "LIMIT_AT_MIDLINE_THEN_MARKET_IN_ZONE", side: go.side, limitPrice: zone.midline, placedAtMs: go.startMs,
-    fallbackAtMs: go.startMs + 5 * MIN, marketOnlyIfInZone: { low: zone.low, high: zone.high }, noChaseOutsideZone: true };
+  return { type: "LIMIT_AT_MIDLINE_THEN_MARKET_IN_ZONE", side: go.side, limitPrice: zone.midline, goAtMs: go.startMs,
+    fallbackAfterLimitPlacedMin: 5, marketOnlyIfInZone: { low: zone.low, high: zone.high }, noChaseOutsideZone: true };
 }
 
 export function runEngine3NextCycle({
@@ -136,7 +139,9 @@ export function runEngine3NextCycle({
   };
   try {
     if (now === null) return fail("NO_TIME");
-    const b1 = normBars(bars1m, MIN, now), b5 = normBars(bars5m, 5 * MIN, now), b10given = normBars(bars10m, 10 * MIN, now);
+    const b1 = normBars(bars1m, MIN, now), b10given = normBars(bars10m, 10 * MIN, now);
+    const b5given = normBars(bars5m, 5 * MIN, now);
+    const b5 = b5given.length ? b5given : build5m(b1); // the same rebuilt 5m the decision uses (re-audit N08)
     const px = priceCheck(currentPrice, bars1m, now);
     const location = readLocation({ engine26LocationCandidate, engine26ReactionHandoff, price: px.price, bars10m: b10given, now });
     const g = location.zone;
@@ -155,7 +160,7 @@ export function runEngine3NextCycle({
       liquidity: engine18ZoneRead ? { read: true, data: engine18ZoneRead } : null,
       nextZoneAbove: zoneOf(location.nearestAbove) ?? nextZonesFromInventory(zoneInventory, g).above,
       nextZoneBelow: zoneOf(location.nearestBelow) ?? nextZonesFromInventory(zoneInventory, g).below,
-      priceFeedOk: px.ok || px.unchecked === true, config,
+      priceFeedOk: px.ok || (px.unchecked === true && px.price !== null), config,
     });
     const b10 = b10given.length ? b10given : build10m(b5, 5 * MIN); // the same rebuilt 10m the decision used (audit F17)
     // A ride GO is taken at the midline right away (owner 19:03: "just go ahead and take the trade once it hits midline").
@@ -167,7 +172,9 @@ export function runEngine3NextCycle({
       || (approachSide === "BELOW" && p < g.low && p >= g.low - buf));
     const record = {
       schema: NEXT_RECORD_SCHEMA, version: NEXT_VERSION, ok: d.ok !== false, shadow: true, neverRoutesOrders: true, evaluatedAt,
-      health: { ok: d.ok !== false && px.price !== null && d.stale !== true, warnings: [...(d.stale ? ["STALE_DATA"] : []),...(px.mismatch ? ["PRICE_FEED_MISMATCH"] : []), ...(px.unchecked ? ["PRICE_FEED_UNCHECKED"] : []), ...(px.price === null ? ["NO_AS_OF_PRICE"] : [])] },
+      health: { ok: d.ok !== false && px.price !== null && d.stale !== true && d.historyShort !== true && !px.mismatch && !px.noCurrentPrice,
+        warnings: [...(d.stale ? ["STALE_DATA"] : []), ...(d.historyShort ? ["HISTORY_SHORT"] : []), ...(px.mismatch ? ["PRICE_FEED_MISMATCH"] : []),
+          ...(px.unchecked ? ["PRICE_FEED_UNCHECKED"] : []), ...(px.noCurrentPrice ? ["NO_CURRENT_PRICE"] : []), ...(px.price === null ? ["NO_AS_OF_PRICE"] : [])] },
       state: d.state, reason: d.reason ?? null, price: px.price, priceFeed: px,
       zone: d.zone ?? { low: g.low, high: g.high, midline: g.midline }, zoneId: location.zoneId, candidateId: location.candidateId,
       engine26Authorized: location.engine26Authorized, priceInZoneOrBand: inZoneOrBand, approachSide,
@@ -197,7 +204,9 @@ export function toV7Contract({ record, location, now, entry }) {
   // A GO allows a new entry only in the Engine 26 visit it started in (audit #6: a GO from before this visit / candidate
   // never authorizes an entry under it). Unknown visit start = no entry.
   const sameVisit = go && Number.isFinite(record?.visitStartMs) && go.startMs > record.visitStartMs; // exact (audit F02)
-  const entryOk = go && sameVisit && entry?.ok === true && location?.priceInZoneOrBand === true ? "yes" : "no";
+  // Healthy data is part of the entry answer (re-audit N10): stale data, short history or a bad / missing price = "no".
+  const healthy = record?.ok === true && record?.health?.ok === true;
+  const entryOk = go && sameVisit && healthy && entry?.ok === true && location?.priceInZoneOrBand === true ? "yes" : "no";
   return {
     schema: "engine3.v7.record.v1", engine3Source: "next", nextSchema: NEXT_RECORD_SCHEMA,
     ok: record?.ok === true, error: record?.error ?? null, health: { ok: record?.health?.ok === true },
@@ -205,7 +214,7 @@ export function toV7Contract({ record, location, now, entry }) {
     // No grades in the new engine (owner Dec 10 19:15: "drop the grades"); Zone Lab learns how to grade from outcomes.
     direction: dir, grade: null, entryOk,
     heldCycles: go && Number.isFinite(now) ? Math.floor((now - go.startMs) / MIN) + 1 : 0,
-    reason: go ? `${go.signal} ${go.side} since ${new Date(go.startMs).toISOString()}${entryOk === "yes" ? "" : !sameVisit ? " · no entry: the GO started before this Engine 26 visit" : ` · entry waits: ${entry?.candlesInDirection ?? 0}/${entry?.needed ?? 2} candles`}` : record?.reason ?? "WAIT",
+    reason: go ? `${go.signal} ${go.side} since ${new Date(go.startMs).toISOString()}${entryOk === "yes" ? "" : !sameVisit ? " · no entry: the GO started before this Engine 26 visit" : !healthy ? ` · no entry: data not healthy (${warnings.join(", ") || "error"})` : location?.priceInZoneOrBand !== true ? " · no entry: price is not in the zone or its buffer" : ` · entry waits: ${entry?.candlesInDirection ?? 0}/${entry?.needed ?? 2} candles`}` : record?.reason ?? "WAIT",
     location: location ? {
       price: record?.price ?? null, priceInZoneOrBand: location.priceInZoneOrBand, zoneId: location.zoneId, candidateId: location.candidateId,
       zone: location.zone, engine26Authorized: location.engine26Authorized, approachSide: location.approachSide,
