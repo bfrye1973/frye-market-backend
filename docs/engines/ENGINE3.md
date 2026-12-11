@@ -128,6 +128,9 @@ no fill"). A wick through and back never counts.
   Sirens WATCH 2 / SIREN 3 defended tests *(OPEN: kept as display only until the owner says)*.
 - Shared Engine 22 card reader and the near-zone buffer file stay as they are (Engine 4 / Engine 26 / Engine 6 use them).
 
+**Grades:** none (owner 19:15: "drop the grades"). Zone Lab learns how to grade from scored GOs (`docs/engine3/GRADING.md`) and
+proposes a grade after 20+ GOs; Brian decides.
+
 **Memory:** no state file. Visit (zone + start), zone memory (tests, defenses), frozen ATR (at visit start), last decision
 and the GO are rebuilt from the saved candles at every decision, so a restart can never keep an old GO alive.
 

@@ -157,7 +157,8 @@ export function toV7Contract({ record, location, now, entry }) {
     schema: "engine3.v7.record.v1", engine3Source: "next", nextSchema: NEXT_RECORD_SCHEMA,
     ok: record?.ok === true, error: record?.error ?? null, health: { ok: record?.health?.ok === true },
     evaluatedAt: record?.evaluatedAt ?? null, warnings, priceNotes: warnings.includes("PRICE_FEED_UNCHECKED") ? ["PRICE_FEED_UNCHECKED"] : [],
-    direction: dir, grade: go ? "A" : "none", entryOk,
+    // No grades in the new engine (owner Dec 10 19:15: "drop the grades"); Zone Lab learns how to grade from outcomes.
+    direction: dir, grade: null, entryOk,
     heldCycles: go && Number.isFinite(now) ? Math.floor((now - go.startMs) / MIN) + 1 : 0,
     reason: go ? `${go.signal} ${go.side} since ${new Date(go.startMs).toISOString()}${entryOk === "yes" ? "" : ` · entry waits: ${entry?.candlesInDirection ?? 0}/${entry?.needed ?? 2} candles`}` : record?.reason ?? "WAIT",
     location: location ? {
