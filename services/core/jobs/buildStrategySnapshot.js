@@ -124,6 +124,7 @@ import {
   engine3V7LiveEnabled,
   buildEngine3V7LiveGateForCycle,
   selectEngine6PaperPermission,
+  engine3NextZoneToZoneActive,
   logEngine3V7LiveWarnings,
 } from "../logic/engine6/engine3V7LiveGate.js";
 // GO limit backup (owner Dec 8; ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF -> none of these change anything).
@@ -2449,6 +2450,7 @@ const engine22StructuralDirection =
     paperReaction?.quality ||
     "D";
 
+  const nextZoneToZoneActive = engine3NextZoneToZoneActive({ env: process.env, confluence });
   const targetPoints =
     Number(paperReadiness?.targetPoints) ||
     Number(
@@ -2600,8 +2602,8 @@ const engine22StructuralDirection =
   }
 
   if (
-    !Number.isFinite(targetPoints) ||
-    targetPoints < 8
+    !nextZoneToZoneActive &&
+    (!Number.isFinite(targetPoints) || targetPoints < 8)
   ) {
     blockers.push(
       "PAPER_TARGET_PATH_MISSING_OR_TOO_SMALL"
@@ -2802,8 +2804,7 @@ const engine22StructuralDirection =
 
     
     ["LONG", "SHORT"].includes(direction) &&
-    Number.isFinite(targetPoints) &&
-    targetPoints >= 8;
+    (nextZoneToZoneActive || (Number.isFinite(targetPoints) && targetPoints >= 8));
 
   const standardPaperAllow =
     uniqueBlockers.length === 0 &&
