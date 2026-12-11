@@ -36,7 +36,8 @@ export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro
   "minute.w2.c.low", "submicro.s1.high", "submicro.s2.low", "minute.w2.invalidation",
   "subminute.a.low", "subminute.b.high", "subminute.c.low", "subminute.w1.high", "subminute.w2.low",
   "submicro.tri.a.low", "submicro.tri.b.high", "submicro.tri.c.low", "submicro.tri.d.high", "submicro.tri.e.low",
-  "submicro.p14.a.low", "submicro.p14.b.high", "minute.w2.stop.line"];
+  "submicro.p14.a.low", "submicro.p14.b.high", "minute.w2.stop.line",
+  "submicro.ra.a.low", "submicro.ra.a.high", "submicro.ra.b.low", "submicro.ra.c.high"];
 // Owner degree shift 2026-12-07 08:18-08:34 AZ (from RECOUNT_1207_UTC): Minute (i) = 6982.50 -> 7438.25 and Minute (ii) DOWN marked by
 // its legs: minute.w2.a.low, minute.w2.b.high (correctionType optional: the owner did not name the pattern; without one B must stay
 // below the A start = the (i) high). minute.w2.b.high may carry legLowSoFar {price, dateAz, timeAz} = the owner's C low so far (not a
@@ -76,6 +77,14 @@ export const SUBMICRO_TRIANGLE_ROLES = ["submicro.tri.a.low", "submicro.tri.b.hi
 // stop line at or below A. The 12/08-12/09 Minute (ii) C low 7209.50, the owner line 7190.00 and the A-B-C-D-E points end at that time.
 export const P14_ABC_1211_ROLES = ["submicro.p14.a.low", "submicro.p14.b.high"];
 export const STOP_LINE_ROLES = ["minute.w2.stop.line"];
+// Owner 2026-12-11 10:27-10:29 AZ ("now i need you to put this abc in submicro now — A low 12/11 2:00am 6990. A high 12/11 5:00 am 7082.25.
+// B low 12/11 8:00am 7035.25" + "c might of stopped at 7126.50" / "put these numbers in now"), from the owner decision
+// submicro-red-a-abc-20261211 (effectiveFromUtc, at/after deploy): SUBMICRO small zigzag up a-b-c = red (A) of a bigger A-B-C up.
+// submicro.ra.a.low = a start, submicro.ra.a.high = a end, submicro.ra.b.low = b, submicro.ra.c.high = c end = red (A) end CANDIDATE.
+// submicro.ra.c.high may carry ownerTargets {redB, redC} (owner chart targets, notes only) and feedPrice (the feed value, note only).
+// Every point carries ownerQuote + ownerQuoteAz (P15.4). Optional, point in time. Fail closed (builder): a.low < b.low < a.high < c.high,
+// times in order, a.low above the stop line.
+export const SUBMICRO_RED_A_ABC_ROLES = ["submicro.ra.a.low", "submicro.ra.a.high", "submicro.ra.b.low", "submicro.ra.c.high"];
 export const OWNER_LINE_TYPES = ["INVALIDATION_10M_CLOSE_BELOW"];
 // Owner recount 2026-12-06 13:26 / 14:01 AZ (from RECOUNT_1206_UTC): Minute (iii) ended at 7437 (= Micro ⑤ high), Minute (iv)
 // DOWN is a flat marked by its legs: minute.w4.a.low, minute.w4.b.high (correctionType), minute.w4.c.low (the (iv) end
@@ -209,6 +218,14 @@ export function cardLadderSixBoxFromUtcV1(anchors) {
   return v;
 }
 export const STOP_LINE_1211_UTC = "2026-12-11T13:43:00Z";
+// Submicro red (A) a-b-c (owner 12/11 10:27-10:29 AZ): ONE switch time, owner decision submicro-red-a-abc-20261211 (effectiveFromUtc, set
+// at/after deploy). Fallback if the file is missing or carries no valid time. Before it every card is what was published (Replay = LIVE).
+export const SUBMICRO_RED_A_ABC_DECISION_ID = "submicro-red-a-abc-20261211";
+export const SUBMICRO_RED_A_ABC_FALLBACK_UTC = "2026-12-11T18:30:00Z";
+export function submicroRedAAbcFromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_RED_A_ABC_DECISION_ID) : null;
+  return typeof d?.effectiveFromUtc === "string" && Number.isFinite(Date.parse(d.effectiveFromUtc)) ? d.effectiveFromUtc : SUBMICRO_RED_A_ABC_FALLBACK_UTC;
+}
 const FALLBACK_ANCHORS = Object.freeze([
   {sourceContract: "ESZ6", cardRole: "primary.structuralReference", price: 4807, label: "Primary W1 high (W4 overlap line)", sourceId: "OWNER_20261129_PRIMARY_REF_4807"},
   {sourceContract: "ESZ6", cardRole: "intermediate.structuralReference", price: 6899, label: "Intermediate W1 origin (Primary W4 low)", sourceId: "OWNER_20261129_INTERMEDIATE_REF_6899"},
@@ -526,6 +543,15 @@ function checkRoleAnchor(role, a, errors) {
     if (a.watchLines !== undefined && (role !== "submicro.tri.e.low" || !validTriangleWatchLines(a.watchLines))) errors.push(`WATCH_LINES_INVALID:${role}`);
     return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_POINT");
   }
+  if (SUBMICRO_RED_A_ABC_ROLES.includes(role)) {
+    if (a.waveEndStatus !== undefined && !["CANDIDATE", "CONFIRMED"].includes(a.waveEndStatus)) errors.push(`WAVE_END_STATUS_INVALID:${role}`);
+    if (!isText(a.ownerQuote)) errors.push(`OWNER_QUOTE_MISSING:${role}`); // P15.4
+    if (!(typeof a.ownerQuoteAz === "string" && /^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(a.ownerQuoteAz))) errors.push(`OWNER_QUOTE_AZ_INVALID:${role}`);
+    if (a.feedPrice !== undefined && !tickPx(a.feedPrice)) errors.push(`FEED_PRICE_INVALID:${role}`);
+    if (a.ownerTargets !== undefined && (role !== "submicro.ra.c.high" || !a.ownerTargets || typeof a.ownerTargets !== "object" || Array.isArray(a.ownerTargets)
+      || !Object.entries(a.ownerTargets).every(([k, v]) => ["redB", "redC"].includes(k) && tickPx(v)))) errors.push(`OWNER_TARGETS_INVALID:${role}`);
+    return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_POINT");
+  }
   if (P14_ABC_1211_ROLES.includes(role) || STOP_LINE_ROLES.includes(role)) {
     if (a.waveEndStatus !== undefined && !["CANDIDATE", "CONFIRMED"].includes(a.waveEndStatus)) errors.push(`WAVE_END_STATUS_INVALID:${role}`);
     if (!isText(a.ownerQuote)) errors.push(`OWNER_QUOTE_MISSING:${role}`); // P15.4
@@ -777,7 +803,7 @@ const CARD_KEYS_OPTIONAL = ["earlyWarningPrice", "publishFromUtc", "decisionDate
   "activeWave", "direction", "parentWaveStart",
   "parentDegree", "parentWave", "parentLabel", "parentConfirmed", "parentFromUtc", "labelStatus",
   "correctionType", "ownerChosenScenario", "priceToConfirm", "ownerSaidPrice", "confluenceReferences", "waveStructure", "w5MinimumMet", "w5KillCloseBelow", "ownerPointOnly",
-  "timePending", "ownerAlternateTimeAz", "waveEndStatus", "overlapAccepted", "feedValue", "firstTouchBar", "legLowSoFar", "runningPoint", "lineType", "ownerQuote", "ownerDrawn", "ownerQuoteAz", "watchLines", "ownerToConfirm", "ownerAlternatePrice"];
+  "timePending", "ownerAlternateTimeAz", "waveEndStatus", "overlapAccepted", "feedValue", "firstTouchBar", "legLowSoFar", "runningPoint", "lineType", "ownerQuote", "ownerDrawn", "ownerQuoteAz", "watchLines", "ownerToConfirm", "ownerAlternatePrice", "feedPrice", "ownerTargets"];
 function cardOf(a) {
   return Object.freeze({
     price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null, label: a.label ?? null,
