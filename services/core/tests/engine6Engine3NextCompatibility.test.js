@@ -6,6 +6,7 @@ import {
   applyEngine3V7LivePermission,
   engine4ConfirmFromV8,
   selectEngine6PaperPermission,
+  engine3NextZoneToZoneActive,
 } from "../logic/engine6/engine3V7LiveGate.js";
 
 const NOW=Date.parse("2026-12-10T23:00:00Z");
@@ -230,4 +231,17 @@ test("NEXT incomplete switch matrix cannot fall back to v5 or v7",()=>{
   assert.equal(rolled.allowed,true,"only fresh v7 evidence can resume v7 GO");
   const off=selectEngine6PaperPermission({env:{},built:basic,confluence:ctx,engine26LocationCandidate:e26()});
   assert.equal(off,basic,"all switches OFF must retain legacy object identity");
+});
+
+test("legacy eight-point target filter cannot be removed by shadow, partial activation or fake NEXT",()=>{
+  const flags={ENGINE3_NEXT_ENABLED:"1",ENGINE3_NEXT_LIVE_ENABLED:"1",ENGINE3_V7_LIVE_ENABLED:"1"};
+  const c=(record)=>({context:{reaction:{engine3V7:record}}});
+  const valid=e3({source:"next",held:1});
+  assert.equal(engine3NextZoneToZoneActive({env:flags,confluence:c(valid)}),true);
+  for(const name of Object.keys(flags)){
+    assert.equal(engine3NextZoneToZoneActive({env:{...flags,[name]:"0"},confluence:c(valid)}),false,name);
+  }
+  assert.equal(engine3NextZoneToZoneActive({env:flags,confluence:c(e3({source:"v7"}))}),false);
+  assert.equal(engine3NextZoneToZoneActive({env:flags,confluence:c({...valid,nextSchema:"bad"})}),false);
+  assert.equal(engine3NextZoneToZoneActive({env:flags,confluence:null}),false);
 });
