@@ -944,3 +944,10 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-10 — Engine 26 Manager (Claude): midline ±30 on hold
 - Owner (17:20 AZ): keep the §8 buffer (15% width, 2-pt min, approach side). Do not use the ±30 reading area for now. `ENGINE26_MIDLINE_ZONES` is not set on frye-market-backend-1 (off). Engine 3's reader PR #677 (draft) should not go live with the switch until the owner says so.
+
+## 2026-12-10 — Engine 22 Wave Reader: P16 follow-ups (Sentinel review of #744)
+- Branch `engine22-standdown-followups-20261210` on #744's head (rebase onto main after #744 merges). #744 unchanged.
+- Re-arm after a break (reclaim close = new break, wick back = flag); shared CME equity holiday / early-close calendar (`logic/calendar/cmeEquityFuturesCalendarV1.js`, also the count gate session: holidays are no longer UNKNOWN); UNKNOWN reminders wait for the gate debounce; stand-down + reminders on Engine 22 build failure; archive seed / "since <window start>" label for high / low since.
+- Tests: new `engine22StandDownFollowups20261210.test.js` (6); engine22 suite 933/933 (main 915/915, #744 927/927); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
+- Next: recountCandidates (report to the coordinator before starting). Waits on: review on the exact SHA, owner merge.
+

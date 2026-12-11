@@ -52,7 +52,7 @@ import {dispatchTransitionAlertsV1} from "../transition/transitionAlertsV1.js";
 import {waveReadFibLevelsV1} from "../readInputs/buildWaveReadInputsV1.js";
 import {applyCountGateV1, countGateEvents, countGateUnavailableV1, defaultCountGateStorePath} from "../gate/countGateV1.js";
 import {applyStandDownV1, defaultStandDownStorePath} from "../gate/standDownV1.js";
-import {unavailableCountGateWithAlertV1} from "../gate/countGateUnavailableAlertV1.js";
+import {unavailableCountGateAndStandDownV1} from "../gate/countGateUnavailableAlertV1.js";
 import { buildSevenDegreeInvalidationsV1 } from "./buildSevenDegreeInvalidationsV1.js";
 import { buildHigherDegreeBearishProtectionV1 } from "./buildHigherDegreeBearishProtectionV1.js";
 import { buildCanonicalMicroMigrationShadow } from "../microV2/buildCanonicalMicroMigrationShadow.js";
@@ -1721,10 +1721,12 @@ export function buildEngine22WaveStrategy(input = {}) {
       }),
       // Rule C1: no owner layer evaluated -> the count gate is UNKNOWN (stand down).
       // ES futures: tracked as an UNKNOWN episode with the debounced phone alert; other symbols: plain UNKNOWN.
-      countGate: context.marketType === "FUTURES" && context.symbol === "ES"
-        ? unavailableCountGateWithAlertV1({reason: "ENGINE2_WAVE_STATE_INCOMPLETE", evaluationTimeMs: context.evaluationTimeMs,
-          storePath: defaultCountGateStorePath(defaultTransitionStorePath(context.ownerPriceTouchStorePath)), nowMs: input?.nowMs ?? Date.now()})
-        : countGateUnavailableV1("ENGINE2_WAVE_STATE_INCOMPLETE", context.evaluationTimeMs),
+      // P16: the stand-down block and reminders run here too (gate UNKNOWN; Sentinel #744 follow-up).
+      ...(context.marketType === "FUTURES" && context.symbol === "ES"
+        ? (({gate, standDown}) => ({countGate: gate, ...(standDown ? {standDown} : {})}))(unavailableCountGateAndStandDownV1({reason: "ENGINE2_WAVE_STATE_INCOMPLETE",
+          evaluationTimeMs: context.evaluationTimeMs, storePath: defaultCountGateStorePath(defaultTransitionStorePath(context.ownerPriceTouchStorePath)),
+          nowMs: input?.nowMs ?? Date.now(), bars10m: context.barsByTf?.["10m"] ?? [], currentPrice: context.currentPrice ?? null, env: input?.env ?? process.env}))
+        : {countGate: countGateUnavailableV1("ENGINE2_WAVE_STATE_INCOMPLETE", context.evaluationTimeMs)}),
     };
   }
 

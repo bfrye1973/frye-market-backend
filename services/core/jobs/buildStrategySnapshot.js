@@ -42,7 +42,7 @@ import { getExecutionState } from "../logic/execution/executionStateService.js";
 import { computeEngine22ScalpOpportunity } from "../logic/engine22ScalpOpportunity.js";
 import { buildEngine22WaveStrategy } from "../logic/engine22/wave/buildEngine22WaveStrategy.js";
 import { countGateUnavailableV1 } from "../logic/engine22/gate/countGateV1.js";
-import { unavailableCountGateWithAlertV1 } from "../logic/engine22/gate/countGateUnavailableAlertV1.js";
+import { unavailableCountGateAndStandDownV1 } from "../logic/engine22/gate/countGateUnavailableAlertV1.js";
 import { interpretWaveEnvironment } from "../logic/engine23/interpretation/interpretWaveEnvironment.js";
 import { buildTenMinuteLayer } from "../logic/marketLayers/buildTenMinuteLayer.js";
 import { buildEngine22LifecycleReaction } from "../logic/engine3/engine22LifecycleReaction.js";
@@ -8473,9 +8473,11 @@ attachEngine4AuthorizedReactionParticipation({
         reasonCodes: ["ENGINE22_PRE_ENGINE15_WAVE_FAILED"],
         // Rule C1: Engine 22 failed -> count gate UNKNOWN (also stops a previous snapshot's gate being carried over).
         // ES: tracked as an UNKNOWN episode with the debounced phone alert (same store / alert path as the builder).
-        countGate: String(symbol || "").toUpperCase() === "ES"
-          ? unavailableCountGateWithAlertV1({ reason: "ENGINE22_WAVE_BUILD_FAILED", evaluationTimeMs })
-          : countGateUnavailableV1("ENGINE22_WAVE_BUILD_FAILED", evaluationTimeMs),
+        // P16: stand-down block + reminders also when the build failed (gate UNKNOWN; Sentinel #744 follow-up).
+        ...(String(symbol || "").toUpperCase() === "ES"
+          ? (({ gate, standDown }) => ({ countGate: gate, ...(standDown ? { standDown } : {}) }))(unavailableCountGateAndStandDownV1({
+            reason: "ENGINE22_WAVE_BUILD_FAILED", evaluationTimeMs, bars10m: marketMeter?.layers?.emaPosture?.tenMinute?.bars || [] }))
+          : { countGate: countGateUnavailableV1("ENGINE22_WAVE_BUILD_FAILED", evaluationTimeMs) }),
         waveOpportunity: {
           ok: false,
           engine: "engine22.waveOpportunity.v1",

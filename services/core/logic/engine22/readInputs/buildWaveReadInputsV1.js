@@ -365,8 +365,9 @@ const statusBlock = model => {
 // Only on dead cards, so every other output is unchanged.
 const sdLine = l => ({ key: l?.key ?? null, price: num(l?.price), label: l?.label ?? null, source: l?.source ?? null, side: l?.side ?? null,
   status: ["BREACHED_BY_WICK", "BROKEN"].includes(l?.status) ? l.status : "WATCH", rule: l?.rule ?? null, levelType: "STANDDOWN_WATCH", notWaveEnding: true,
+  ...(num(l?.crossings) !== null ? { crossings: l.crossings } : {}), ...(typeof l?.legId === "string" ? { legId: l.legId } : {}),
   ...(typeof l?.touchBarStartUtc === "string" ? { touchBarStartUtc: l.touchBarStartUtc, touchEvidenceType: l.touchEvidenceType ?? null,
-    touchClose: num(l.touchClose), touchExtreme: num(l.touchExtreme) } : {}) });
+    touchClose: num(l.touchClose), touchExtreme: num(l.touchExtreme), ...(l.touchDir ? { touchDir: l.touchDir } : {}) } : {}) });
 const standDownWatchBlock = lines => Array.isArray(lines) && lines.length ? {
   standDownWatch: lines.map(sdLine),
   standDownWatchLabel: "STAND DOWN (P16): count dead / recount pending. Structural lines still watched (not wave levels, not wave ends): a wick = flag, a 10m close through = break",
