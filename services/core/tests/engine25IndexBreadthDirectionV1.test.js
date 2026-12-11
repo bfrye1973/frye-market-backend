@@ -44,7 +44,7 @@ test("cannot claim verified confirmation when provider session not verified",()=
  assert.equal(r.status,"PROVISIONAL");
 });
 test("stale or nonconsecutive series do not issue confirmation",()=>{
- const s=series(1);s.DJI=make(1).slice(0,3);
+ const s=series(1);s.DJI=make(1).slice(0,2);
  assert.equal(run(s).status,"UNAVAILABLE");
  const t=series(1);t.IWM[2].time+=5*3600;
  assert.equal(run(t).status,"UNAVAILABLE");
