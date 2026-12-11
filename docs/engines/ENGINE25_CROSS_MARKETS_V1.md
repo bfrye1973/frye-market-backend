@@ -427,3 +427,64 @@ recovery reading or probability is certified.
   is open+1h. This is NOT a licensed execution backtest. No
   orders, production changes, monitoring activation, permission
   decisions, or locked trading rules.
+
+## Phase 15: Real 1-hour ES selloff event investigation — matched controls (Dec 10, 2026)
+- Owner objective: investigate what **precedes** ES selloffs, not market alignment
+  or whether the next ES candle matches a same-direction indicator.
+  Research uses NO SMI.
+- Implemented `crossMarketsHourlyEventInvestigationV1.js`, wired into
+  read-only `crossMarketsHourlyLeadStudy.mjs`. Successful read-only
+  Actions runs **48681105319** (first event investigation) and
+  **48681308389** (strictly matched controls).
+- Threshold: ES one-hour close-to-close change <= -0.3%.
+  Predeclared market warnings in six hours before ES selloff bar:
+  BTC close-to-close <= -0.5%; QQQ <= -0.3%; NVDA <= -0.5%;
+  direct I:VIX >= +1%; TLT >= +0.2%.
+  Uses source 1h candle open plus one hour as **assumed** knownAt.
+  It never uses a bar after the event opens to identify a prior warning.
+- Real source: ESZ6 1463 1h bars, BTCZ6 947, each QQQ/NVDA/I:VIX/TLT 1499.
+  Latest possibly forming bars excluded; no raw licensed series logged.
+- **73 qualifying ES drop hours**, separated into **45 events** spaced
+  >=6h. 23 of those began after a prior non-falling ES hour, 22 after
+  a prior declining ES hour. 184 normal-control hours remained after
+  excluding windows within 6h of all selloffs and spacing controls >=6h.
+- Naive event-vs-unmatched-control warning percentages looked encouraging:
+  BTC 20/36=55.6% vs 37/86=43%;
+  QQQ 18/39=46.2% vs 47/121=38.8%;
+  NVDA 25/39=64.1% vs 54/121=44.6%;
+  VIX 23/38=60.5% vs 53/119=44.5%;
+  TLT 16/39=41% vs 36/121=29.8%.
+- **CRITICAL FAIRNESS CHECK:** Matched each unique selloff to a unique
+  normal control from the **same UTC hour** and same preceding ES
+  direction. This yielded **32 event/control pairs** overall, and
+  fewer pairs with both sources observed. Matched warnings:
+  BTC 8/17=47.1% vs 9/17=52.9%;
+  QQQ 10/25=40% vs 11/25=44%;
+  NVDA 13/25=52% vs 12/25=48%;
+  VIX 13/26=50% vs 16/26=61.5%;
+  TLT 8/25=32% vs 8/25=32%.
+  **Earlier broad warning-rate differences did NOT survive this
+  comparator. NO demonstrated cause or robust early-warning edge.**
+- Actual largest incident examples:
+  2026-11-05T14:00Z ES subsequent 1h -1.693%, prior ES -0.052%;
+  within six hours BTC -0.896%, QQQ -0.402%, NVDA -0.859% each
+  with first warning 1h before the event's opening.
+  2026-11-20T15:00Z ES subsequent 1h -1.305%,
+  prior ES +0.907%; preceding warnings QQQ -0.332% (3h),
+  NVDA -1.012% (2h), direct VIX +4.064% (5h).
+  **These are observations, not evidence that those market moves caused
+  ES to fall.** Associated 2026-11-20 market reporting describes
+  broad technology/AI risk repricing and systemic deleveraging (CME
+  https://www.youtube.com/watch?v=o5J-eNVs6jw and Schwab
+  https://www.schwab.com/learn/story/market-volatility).
+  2026-11-05 Reuters reporting describes a broad tech/AI selloff
+  and election-related risk repricing
+  (https://www.investing.com/news/economy-news/trading-day-a-november-5-market-bonfire-5005919).
+  Published daily commentary is not a timestamp-exact event catalyst.
+- Model status: **NOT VALIDATED; DO NOT LOCK.** Source calendar/end
+  convention remains unverified; same-clock matched controls do not
+  match market regime or news; sample small (17–26 source-complete
+  pairs). Need independent additional history, actual trade-session
+  times, event-time news, liquidity/positioning, and seasonally/session
+  matched controls before source attribution or prediction claims.
+- No merge/deploy/alerts/score/order/permissions changed.
