@@ -482,6 +482,27 @@ export function applyEngine3V7LivePermission({ basePaper = null, gate = null, en
     const inv = base.strategy1Phase4Contract?.invalidation ?? {};
     if (inv.candidateInvalidated === true) blockers.push("CANDIDATE_INVALIDATED");
     if (inv.locationInvalidated === true) blockers.push("LOCATION_INVALIDATED");
+    if (g?.engine3Source === "next") {
+      // Retire old-v5 reaction/participation judgments, NOT safety denials.
+      // The named, hard sources are checked again after the final Engine6
+      // permission lock and by Engine8's own execution interlocks.
+      const safe = base.strategy1Phase4Contract?.invalidation;
+      if (!safe || safe.candidateInvalidated !== false || safe.locationInvalidated !== false)
+        blockers.push("ENGINE6_NEXT_INVALIDATION_TRUTH_UNAVAILABLE");
+      if (cand?.candidateInvalidated === true || cand?.locationInvalidated === true ||
+          cand?.terminal === true || cand?.active === false)
+        blockers.push("ENGINE26_CANDIDATE_TERMINAL_OR_INVALID");
+      const isHard = (s) => [
+        "COUNT_UNCERTAIN", "CANDIDATE_INVALIDATED", "LOCATION_INVALIDATED",
+        "ENGINE8_KILL_SWITCH_ACTIVE", "ENGINE8_PAPER_OPERATOR_DISABLED",
+        "ENGINE8_PAPER_ONLY_NOT_SET", "ENGINE6_NEXT_INVALIDATION_TRUTH_UNAVAILABLE",
+      ].includes(s) || /^(?:ENGINE26.*(?:INVALID|TERMINAL|STALE|EXPIRED)|(?:ENGINE6|ENGINE7|ENGINE8).*?(?:RISK_LIMIT|KILL_SWITCH|OPERATOR_DISABLED))/.test(s);
+      for (const reason of Array.isArray(base.blockers) ? base.blockers : [])
+        if (typeof reason === "string" && isHard(reason)) blockers.push(reason);
+      // Prior count-gate denial must never be cleared by the v7-shaped adapter.
+      if (base.countGate?.status && base.countGate.status !== "OK")
+        blockers.push("COUNT_UNCERTAIN");
+    }
     const targetPoints = num(base.targetPoints);
     // Owner Dec 10 19:39 AZ: NEXT is zone-to-zone; the legacy 8-point
     // minimum is not an entry qualification. Do not relax v7's old rule.
