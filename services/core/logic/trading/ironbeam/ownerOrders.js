@@ -276,6 +276,7 @@ async function cancelGroupNow(req, { env = process.env, send = sendPushover, fet
     const group = ex.working.filter((x) => String(x.orderId) === id || String(x.parentOrderId ?? "") === id);
     if (group.length === 0) return { ok: false, error: "NO_WORKING_ORDER_WITH_THAT_ID" };
     // Cancelling a stop that protects an open position needs the owner's explicit OK.
+    if (ex.positions.some((pos) => !pos.side)) return { ok: false, error: "POSITION_SIDE_UNKNOWN" };
     const protects = ex.positions.some((pos) => {
       const prot = protectingStops(ex.working, pos.side === "LONG" ? "SELL" : "BUY", pos.exchSym).map((x) => String(x.orderId));
       return group.some((g) => prot.includes(String(g.orderId)));

@@ -242,10 +242,13 @@ export async function syncIronbeamMirrors({
         const ourParents = new Set([...(t.brackets || []), t.a?.orderId, t.b?.orderId].filter(Boolean).map(String));
         // Only stops of OUR brackets (owner Dec 11, 2026): never touch the owner's own stops
         // in the same account, e.g. one placed with the ticket's Protect position.
-        // When our order ids are unknown (an UNCLEAR entry), fall back to every MES stop.
         const symOk = (o) => !o?.exchSym || (sym ? String(o.exchSym) === sym : isMes(o.exchSym));
-        const ours = (o) => (ourParents.size ? ourParents.has(String(o?.parentOrderId)) && symOk(o) : Boolean(o?.exchSym) && symOk(o));
-        const stops = allOrders.filter((o) => isWorking(o) && isStopOrder(o) && ours(o));
+        const byParent = (o) => ourParents.has(String(o?.parentOrderId)) && symOk(o);
+        const bySymbol = (o) => (o?.exchSym ? symOk(o) : ourParents.has(String(o?.parentOrderId)));
+        // Prefer our own bracket stops; if none are found that way (ids unknown, or Ironbeam
+        // lists children differently), use the old symbol match so trailing never breaks.
+        const mine = allOrders.filter((o) => isWorking(o) && isStopOrder(o) && byParent(o));
+        const stops = mine.length ? mine : allOrders.filter((o) => isWorking(o) && isStopOrder(o) && bySymbol(o));
 
         if (posQty > 0 && stops.length === 0) {
           if (!t.noStopAlerted) {
