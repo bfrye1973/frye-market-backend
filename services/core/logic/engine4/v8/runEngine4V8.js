@@ -134,7 +134,7 @@ export function buildEngine4V8(args = {}, { env = process.env, readArchiveFn = r
     zone, alarm: location.alarm, approachSide: v.view.approachSide ?? null, bufferSide: v.state?.active?.bufferSide ?? location.approachSide ?? null,
     position: location.position ?? null, price: asOf.price, priceSource: asOf.source,
     volumeRule: config.volumeRule, todFloor: config.todFloor, timeOfDayHistoryDays: tod.days,
-    lastReads: vw.lastReads ?? [], history: vw.history ?? [],
+    lastReads: vw.lastReads ?? [], recentBars: vw.recentBars ?? [], history: vw.history ?? [],
     warnings,
     settings: { labels: ENGINE4_V8_LABELS },
     error: null,
