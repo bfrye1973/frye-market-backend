@@ -1,12 +1,13 @@
 // Engine 22 WAVE READER AI — phone line for CONFLICT / EMERGENCY / REACTION reads, through the existing Engine 22 alert path
 // (the same switch ENGINE22_TRANSITION_ALERTS_ENABLED, the same Pushover sender and log line). Deduped: at most one message
-// per 10m bar per kind (claim file with O_EXCL on the server disk + memory, so a restart never resends). Normal priority:
-// the AI is SHADOW; the count gate / status-change alerts keep their own priority. Never throws.
+// per 10m bar per kind (claim file with O_EXCL on the server disk + memory, so a restart never resends). Priority (coordinator
+// 12/10): EMERGENCY = ENGINE22_ALERT_PRIORITY (like every Engine 22 alert); CONFLICT and REACTION = normal (0). A failed send is
+// not retried (shadow line). Never throws.
 
 import fs from "node:fs";
 import path from "node:path";
 import { sendPushover } from "../../alerts/pushover.js";
-import { transitionAlertsEnabled, alertLogLine } from "../transition/transitionAlertsV1.js";
+import { transitionAlertsEnabled, alertLogLine, alertPriorityFields } from "../transition/transitionAlertsV1.js";
 
 export const ALERT_KINDS = Object.freeze(["EMERGENCY", "CONFLICT", "REACTION"]); // most serious first
 const BAR = 10 * 60000;
@@ -56,9 +57,10 @@ export async function dispatchWaveReaderAlertsV1(rec, { env = process.env, send 
       const key = alertKeyV1(kind, rec.asOfMs);
       if (!claim(claimDir, key)) { out.skipped.push({ key, reason: "ALREADY_SENT_THIS_BAR" }); continue; }
       let res;
-      try { res = await send({ title: `Engine 22 Wave Reader ${kind}`, message: alertTextV1(kind, rec), priority: 0 }); }
+      const pf = kind === "EMERGENCY" ? alertPriorityFields(env) : { priority: 0 };
+      try { res = await send({ title: `Engine 22 Wave Reader ${kind}`, message: alertTextV1(kind, rec), ...pf }); }
       catch (e) { res = { ok: false, error: String(e?.message || e) }; }
-      try { log(alertLogLine(res?.ok && !res.skipped ? "SENT" : res?.skipped ? "SKIPPED" : "FAILED", key, 0, res?.receipt)); } catch {}
+      try { log(alertLogLine(res?.ok && !res.skipped ? "SENT" : res?.skipped ? "SKIPPED" : "FAILED", key, pf.priority ?? "default", res?.receipt)); } catch {}
       if (res?.ok && !res.skipped) out.sent.push(key); else out.skipped.push({ key, reason: res?.skipped ? "PUSHOVER_DISABLED" : "SEND_FAILED" });
     }
   } catch (e) { out.error = String(e?.message || e).slice(0, 200); }
