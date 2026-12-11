@@ -957,3 +957,10 @@ Newest at the bottom. One short entry per work session.
 - Tests: new `engine22StandDownFollowups2_20261210.test.js` (4, incl. the flap scenario); engine22 suite 937/937 (main 915/915); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
 - recountCandidates still on hold for the owner's go.
 - Sentinel #747 changes: gate OK closes the stored episode (KILLED -> OK -> failure never revives the old kill); frozen high / low labelled during outages. engine22 938/938.
+
+## 2026-12-10 — Engine 22 Wave Reader (Claude): Wave Reader AI + wave overlay + Wave Coach (PR #761)
+- Owner 12:31 / 17:16 AZ: build an AI bot like Engine 3's Chart Reader; cost is not the concern. Built on Engine 3's live pictures + Claude call (reused, not duplicated). SHADOW; switches `ENGINE22_WAVE_OVERLAY_ENABLED` / `ENGINE22_WAVE_READER_ENABLED` OFF.
+- Reads every 10m close + on events (#708 status change, gate KILLED / UNKNOWN, stand-down extreme); fixed JSON (counts, fib respect, wave end + roll from NEXT row, EMERGENCY recounts, CONFLICT, change-my-mind); `aiWaveRead` on wave-read-inputs; JSONL log; Pushover CONFLICT / EMERGENCY / REACTION (one per bar per kind). Wave Coach agent + grading script. Docs: ENGINE22.md "Wave Reader AI", `docs/engine22/wavereader/`.
+- Facts fall back to Engine 3's picture bars when the snapshot 10m bars are empty / stale (seen 12/10 from ~12:10 AZ).
+- Tests: new 16/16; engine22* 0 failing before and after; Engine 3 picture / chart reader 23/23; Engine 3 pictures byte-identical with the overlay off (golden hashes).
+- Waits on: Engine 3 Lead OK (renderer layer in chartModel / makePictures / engine3Picture), owner merge, then owner sets the switches on Render (est. 10–12¢ per read, ~$15–18/day).
