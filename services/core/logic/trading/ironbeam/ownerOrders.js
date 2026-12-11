@@ -18,14 +18,23 @@ import { createIronbeamClient, ironbeamConfig, mesExchSymFromContract, flattenOr
 // it is finished. Unknown or new status names count as open.
 const FINISHED = /^(FILLED|CANCELLED|CANCELED|REJECTED|EXPIRED|DONE_FOR_DAY|REPLACED|COMPLETE|ORDER_NOT_FOUND)$/;
 const isMes = (o) => /^XCME:MES\./.test(String(o?.exchSym || ""));
-const isWorking = (o) => !FINISHED.test(String(o?.status || "").toUpperCase());
+const st = (o) => String(o?.status || "").toUpperCase();
+// May still fill: everything not clearly finished. Used to COUNT orders (cap, visibility).
+const isWorking = (o) => !FINISHED.test(st(o));
+// Clearly live: used where an order must really be there (a stop that protects, an order that
+// blocks a close). Review Dec 11: a stop being cancelled must never count as protection.
+const LIVE = /^(NEW|SUBMITTED|PENDING_NEW|QUEUED_NEW|PARTIALLY_FILLED|ACCEPTED_FOR_BIDDING|PENDING_REPLACE|SUSPENDED)$/;
+const isLive = (o) => LIVE.test(st(o));
+const isCancelling = (o) => /^(PENDING_CANCEL|QUEUED_CANCEL)$/.test(st(o));
 // Statuses asked for one by one on top of "ANY" (Ironbeam's ANY list alone missed an order).
 export const OPEN_STATUS_QUERIES = Object.freeze(["NEW", "SUBMITTED", "PENDING_NEW", "QUEUED_NEW", "PARTIALLY_FILLED", "ACCEPTED_FOR_BIDDING", "PENDING_REPLACE", "SUSPENDED", "PENDING_CANCEL"]);
 
 // Read every order: ANY plus each open status, merged by order id. Fails if ANY or NEW fails;
 // other status reads that fail are reported as warnings.
-async function readOrders(c) {
-  const names = ["ANY", ...OPEN_STATUS_QUERIES];
+const QUICK_STATUS_QUERIES = Object.freeze(["NEW", "SUBMITTED", "PENDING_NEW", "PARTIALLY_FILLED"]);
+async function readOrders(c, { quick = false } = {}) {
+  // The 5 s screen refresh uses the quick set; every action uses the full set.
+  const names = ["ANY", ...(quick ? QUICK_STATUS_QUERIES : OPEN_STATUS_QUERIES)];
   const res = await Promise.all(names.map((n) => c.getOrders(n).catch(() => ({ ok: false, error: "READ_EXCEPTION" }))));
   const failed = names.filter((n, i) => !res[i].ok);
   if (failed.includes("ANY") || failed.includes("NEW")) return { ok: false, error: res[names.indexOf(failed.includes("ANY") ? "ANY" : "NEW")].error || "IRONBEAM_READ_FAILED" };
@@ -167,7 +176,7 @@ export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); statu
 // A stop protects the POSITION only when it is not the stop of an entry still waiting to fill.
 function protectingStops(working, stopSide, exchSym) {
   const workingIds = new Set(working.map((x) => String(x.orderId)));
-  return working.filter((x) => isStop(x) && String(x.side).toUpperCase() === stopSide
+  return working.filter((x) => isStop(x) && isLive(x) && String(x.side).toUpperCase() === stopSide
     && (!exchSym || !x.exchSym || String(x.exchSym) === exchSym)
     && (!x.parentOrderId || !workingIds.has(String(x.parentOrderId))));
 }
@@ -218,7 +227,7 @@ async function statusNow({ account: a, contract, env = process.env, fetchImpl } 
     const acc = account(a);
     if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
     const c = client(env, acc, fetchImpl);
-    const [p, o] = [await c.getPositions(), await readOrders(c)];
+    const [p, o] = [await c.getPositions(), await readOrders(c, { quick: true })];
     if (!p.ok || !o.ok) return { ok: false, error: p.error || o.error || "IRONBEAM_READ_FAILED" };
     const unconfirmed = reconcileLedger(env, acc, o.orders).map((e) => ({ orderId: e.orderId, sentAt: e.sentAt, side: e.side, qty: e.qty, contract: e.contract, entryType: e.entryType, limitPrice: e.limitPrice, stop: e.stop, target: e.target, unclear: e.unclear }));
     let quote = null;
@@ -300,7 +309,7 @@ async function placeOrderNow(req, { env = process.env, send = sendPushover, fetc
     const waiting = ex.working.filter((x) => isEntry(x) && String(x.side).toUpperCase() !== (side === "BUY" ? "SELL" : "BUY"));
     if (ex.working.some((x) => isEntry(x) && String(x.side).toUpperCase() === (side === "BUY" ? "SELL" : "BUY"))) return { ok: false, error: "OPPOSITE_ENTRY_ORDER_WORKING_CANCEL_IT_FIRST" };
     const cap = ironbeamConfig(env, acc).contracts;
-    const unconf = ex.unconfirmed.filter((x) => x.exchSym === exchSym || !x.exchSym);
+    const unconf = ex.unconfirmed; // every MES contract counts (Z26/H27 roll week)
     if (unconf.some((x) => x.side !== side)) return { ok: false, error: "UNCONFIRMED_OPPOSITE_ORDER_CHECK_IRONBEAM" };
     const justSent = recentWaiting(acc, ex.working).filter((r) => !unconf.some((u) => u.orderId && String(u.orderId) === String(r.orderId)));
     if (justSent.some((x) => x.side !== side)) return { ok: false, error: "OPPOSITE_ENTRY_ORDER_WORKING_CANCEL_IT_FIRST" };
@@ -312,10 +321,13 @@ async function placeOrderNow(req, { env = process.env, send = sendPushover, fetc
       const l = recent.get(acc) || []; l.push({ at: Date.now(), qty, side, orderId: r.orderId ?? null }); recent.set(acc, l);
       const led = readLedger(env, acc);
       led.push({ orderId: r.orderId ?? null, sentAt: new Date().toISOString(), side, qty, exchSym, contract: String(req.contract).toUpperCase(), entryType, limitPrice, stop, target, unclear: Boolean(r.unclear) });
-      if (!writeLedger(env, acc, led)) console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_LEDGER_WRITE_FAILED", account: acc }));
+      if (!writeLedger(env, acc, led)) {
+        console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_LEDGER_WRITE_FAILED", account: acc }));
+        await notify(send, `Ironbeam ${acc}: order sent but NOT recorded`, "The ticket could not save its own record of this order. If Ironbeam hides it, the ticket won't count it. Check Ironbeam before sending another.");
+      }
     }
     const summary = `${side} ${qty} ${req.contract} ${entryType}${limitPrice !== null ? ` @ ${limitPrice}` : ""} | stop ${stop}${target !== null ? ` | target ${target}` : ""}`;
-    console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_PLACE", account: acc, ok: r.ok, error: r.error ?? null, summary }));
+    console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_PLACE", account: acc, ok: r.ok, error: r.error ?? null, orderId: r.orderId ?? null, summary }));
     if (r.unclear) {
       await notify(send, `Ironbeam ${acc}: your order MAY HAVE BEEN SENT`, `${summary}\nNo clear answer (${r.error}). Check open orders before sending again.`);
       return { ok: false, error: "UNCLEAR_MAY_HAVE_BEEN_SENT_CHECK_BEFORE_RESENDING", detail: r.error, summary };
@@ -367,6 +379,7 @@ export async function ownerDismissSent(req = {}, { env = process.env } = {}) {
   const sent = readLedger(env, acc);
   const keep = sent.filter((e) => String(e.orderId ?? "") !== id || (req.sentAt && e.sentAt !== req.sentAt));
   if (keep.length === sent.length) return { ok: false, error: "NOT_IN_LEDGER" };
+  statusCache.clear();
   return writeLedger(env, acc, keep) ? { ok: true, removed: sent.length - keep.length } : { ok: false, error: "LEDGER_WRITE_FAILED" };
 }
 
@@ -552,7 +565,7 @@ export async function ownerClosePosition(req = {}, opts = {}) {
   const acc = account(req.account);
   return acc ? oneAtATime(acc, () => closeNow(req, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
 }
-async function closeNow(req, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+async function closeNow(req, { env = process.env, send = sendPushover, fetchImpl, pollMs = 1200, polls = 5 } = {}) {
   try {
     const acc = account(req.account);
     if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
@@ -564,12 +577,23 @@ async function closeNow(req, { env = process.env, send = sendPushover, fetchImpl
     if (!pre.ok) return { ok: false, error: pre.error };
     if (pre.positions.some((x) => !x.side)) return { ok: false, error: "POSITION_SIDE_UNKNOWN_NOTHING_CHANGED" };
     if (pre.positions.some((x) => x.quantity > MES_CLOSE_SANITY_MAX)) return { ok: false, error: "QUANTITY_OVER_SANITY_LIMIT_NOTHING_CHANGED" };
-    const work = pre.working;
+    // Cancel every order that may still fill (not those already being cancelled).
+    const work = pre.working.filter((x) => !isCancelling(x));
     const cancelled = [];
-    for (const w of work) cancelled.push({ orderId: w.orderId, ok: (await c.cancelOrder(w.orderId)).ok });
-    // Re-check: never flatten while an order is still working (it could open a new position).
-    const o2 = await readOrders(c);
-    const still = o2.ok ? flattenOrders(o2.orders).filter((x) => x.orderId && isMes(x) && isWorking(x)) : null;
+    for (const w of work) cancelled.push({ orderId: w.orderId, status: w.status ?? null, ok: (await c.cancelOrder(w.orderId)).ok });
+    // Re-check a few times (Ironbeam answers a cancel with PENDING_CANCEL for a moment). Only a
+    // clearly LIVE order blocks the close; rows still cancelling or with an odd status don't.
+    let still = null, cancelling = [];
+    for (let i = 0; i < polls; i++) {
+      if (i > 0 && pollMs > 0) await new Promise((r) => setTimeout(r, pollMs));
+      const o2 = await readOrders(c);
+      if (!o2.ok) { still = null; continue; }
+      const mes = o2.orders.filter((x) => x.orderId && isMes(x));
+      still = mes.filter((x) => isLive(x));
+      cancelling = mes.filter((x) => isCancelling(x));
+      if (still.length === 0 && cancelling.length === 0) break;
+      if (still.length === 0 && i >= 2) break; // only cancelling rows left after ~2.5 s: go
+    }
     // From here some stops may already be cancelled: any failure is reported as NO STOP.
     const openAtStart = pre.positions.length > 0;
     const noStop = async (why) => {
@@ -590,6 +614,7 @@ async function closeNow(req, { env = process.env, send = sendPushover, fetchImpl
       closed.push({ symbol: pos.exchSym, side: isLong ? "LONG" : "SHORT", quantity: qty, ok: r.ok, error: r.error ?? null });
     }
     const ok = closed.every((x) => x.ok);
+    if (ok && cancelling.length) await notify(send, `Ironbeam ${acc}: closed — ${cancelling.length} order(s) still cancelling`, "Position closed at market. Check Ironbeam that those orders finish cancelling.");
     if (!ok) {
       await notify(send, `Ironbeam ${acc}: CLOSE FAILED — POSITION OPEN WITH NO STOP`, closed.filter((x) => !x.ok).map((x) => `${x.symbol} ${x.error}`).join("\n"));
       return { ok: false, error: "CLOSE_FAILED_POSITION_OPEN_NO_STOP", account: acc, cancelled, closed };

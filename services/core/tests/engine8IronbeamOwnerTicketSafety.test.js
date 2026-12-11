@@ -281,3 +281,42 @@ test("ticket ledger: a sent order Ironbeam never lists stays OPEN (unconfirmed) 
   _resetOwnerTicketMemory();
   assert.equal((await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: f })).unconfirmed.length, 0);
 });
+
+test("HOLD #1: cancel answered PENDING_CANCEL -> Close still closes (and alerts), never leaves the position without a stop", async () => {
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -1, price: 7081 },
+    orders: [{ orderId: "S1", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "NEW", side: "BUY", quantity: 1, stopPrice: 7090 }] });
+  const alerts = [];
+  const f = async (url, init) => {
+    if (url.includes("/cancel/")) { b.st.orders[0].status = "PENDING_CANCEL"; return { ok: true, status: 200, text: async () => "{}" }; }
+    return b.fetchImpl(url, init);
+  };
+  const r = await ownerClosePosition({ account: "LIVE" }, { env: ENV, send: async (m) => { alerts.push(m.title); }, fetchImpl: f, pollMs: 0 });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(b.st.position, null);
+  assert.ok(alerts.some((t) => /still cancelling/.test(t)));
+});
+
+test("HOLD #1b: a finished row with an odd status (CALCULATED) doesn't block Close", async () => {
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -1, price: 7081 },
+    orders: [{ orderId: "S1", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "NEW", side: "BUY", quantity: 1, stopPrice: 7090 },
+      { orderId: "OLD", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "CALCULATED", side: "BUY", quantity: 1, limitPrice: 7030 }] });
+  const r = await ownerClosePosition({ account: "LIVE" }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl, pollMs: 0 });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(b.st.position, null);
+});
+
+test("HOLD #2: a stop being cancelled is NOT protection (Protect adds one)", async () => {
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -1, price: 7081 }, last: 7080,
+    orders: [{ orderId: "S1", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "PENDING_CANCEL", side: "BUY", quantity: 1, stopPrice: 7090 }] });
+  const r = await ownerProtectPosition({ account: "LIVE", stopPrice: 7090 }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.quantity, 1);
+});
+
+test("HOLD #3: an unconfirmed order in another contract month still counts toward the LIVE cap", async () => {
+  const b = broker();
+  const hide = async (url, init) => (/\/order\/[^/]+\/[A-Z_]+$/.test(url) ? { ok: true, status: 200, text: async () => JSON.stringify({ orders: [] }) } : b.fetchImpl(url, init));
+  assert.equal((await ownerPlaceOrder({ ...SHORT, quantity: 2 }, { env: ENV, send: quiet, fetchImpl: hide })).ok, true);
+  _resetOwnerTicketMemory();
+  assert.equal((await ownerPlaceOrder({ ...SHORT, contract: "MESH27", quantity: 2 }, { env: ENV, send: quiet, fetchImpl: hide })).error, "TOTAL_OVER_CAP");
+});
