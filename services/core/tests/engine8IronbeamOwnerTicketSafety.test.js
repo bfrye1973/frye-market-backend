@@ -162,3 +162,71 @@ test("review: blank or bad size is an error, not 1 contract", async () => {
   assert.equal((await ownerPlaceOrder({ ...SHORT, quantity: "" }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl })).error, "SIZE_MUST_BE_A_WHOLE_NUMBER_1_OR_MORE");
   assert.equal((await ownerPlaceOrder({ ...SHORT, quantity: 1.5 }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl })).error, "SIZE_MUST_BE_A_WHOLE_NUMBER_1_OR_MORE");
 });
+
+test("edit one order: move ONE stop and ONE target; the other contract's stop is untouched", async () => {
+  const { ownerEditOrder } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -2, price: 7081 }, last: 7071,
+    orders: [
+      { orderId: "S1", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "NEW", side: "BUY", quantity: 1, stopPrice: 7090 },
+      { orderId: "S2", parentOrderId: "F1", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "NEW", side: "BUY", quantity: 1, stopPrice: 7090 },
+      { orderId: "T2", parentOrderId: "F1", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "NEW", side: "BUY", quantity: 1, limitPrice: 7030.5 }] });
+  const f = async (url, init) => {
+    if (url.includes("/update/")) { const body = JSON.parse(init.body); const o = b.st.orders.find((x) => x.orderId === body.orderId); if (body.stopPrice !== undefined) o.stopPrice = body.stopPrice; if (body.limitPrice !== undefined) o.limitPrice = body.limitPrice; return { ok: true, status: 200, text: async () => "{}" }; }
+    return b.fetchImpl(url, init);
+  };
+  const go = (orderId, price) => ownerEditOrder({ account: "LIVE", orderId, price }, { env: ENV, send: quiet, fetchImpl: f });
+  assert.equal((await go("S2", 7085)).ok, true);
+  assert.equal(b.st.orders.find((x) => x.orderId === "S1").stopPrice, 7090);
+  assert.equal(b.st.orders.find((x) => x.orderId === "S2").stopPrice, 7085);
+  assert.equal((await go("T2", 7040)).ok, true);
+  assert.equal(b.st.orders.find((x) => x.orderId === "T2").limitPrice, 7040);
+  assert.equal((await go("S1", 7065)).error, "BUY_STOP_MUST_BE_ABOVE_PRICE");
+  assert.equal((await go("T2", 7080)).error, "BUY_TARGET_MUST_BE_BELOW_PRICE");
+  assert.equal((await go("S1", 7085.1)).error, "PRICE_MUST_BE_ON_0.25_TICK");
+  assert.equal((await go("ZZ", 7085)).error, "NO_WORKING_ORDER_WITH_THAT_ID");
+});
+
+test("status: open P/L of the position (SHORT 2 @ 7081, last 7071 = +10 pts = +$100)", async () => {
+  const { ownerStatus } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -2, price: 7081 }, last: 7071 });
+  const st = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: b.fetchImpl });
+  assert.equal(st.ok, true);
+  assert.deepEqual(st.pnl[0], { symbol: "XCME:MES.Z26", side: "SHORT", quantity: 2, avgPrice: 7081, last: 7071, pointsEach: 10, openPnlUsd: 100 });
+  assert.equal(st.totalOpenPnlUsd, 100);
+  const flat = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: broker().fetchImpl });
+  assert.equal(flat.totalOpenPnlUsd, 0);
+});
+
+test("review: waiting bracket stays in order; unreadable size refused; entry wording", async () => {
+  const { ownerEditOrder } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  // BUY entry 7000 waiting, stop 6995, target 7010; market 7012.
+  const b = broker({ last: 7012, orders: [
+    { orderId: "E", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "NEW", side: "BUY", quantity: 1, limitPrice: 7000 },
+    { orderId: "ES", parentOrderId: "E", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "NEW", side: "SELL", quantity: 1, stopPrice: 6995 },
+    { orderId: "ET", parentOrderId: "E", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "NEW", side: "SELL", quantity: 1, limitPrice: 7020 },
+    { orderId: "Q0", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "NEW", side: "SELL", quantity: 0, stopPrice: 6990 }] });
+  const f = async (url, init) => {
+    if (url.includes("/update/")) { const body = JSON.parse(init.body); const o = b.st.orders.find((x) => x.orderId === body.orderId); if (body.stopPrice !== undefined) o.stopPrice = body.stopPrice; if (body.limitPrice !== undefined) o.limitPrice = body.limitPrice; return { ok: true, status: 200, text: async () => "{}" }; }
+    return b.fetchImpl(url, init);
+  };
+  const go = (orderId, price) => ownerEditOrder({ account: "DEMO", orderId, price }, { env: ENV, send: quiet, fetchImpl: f });
+  assert.equal((await go("E", 6990)).error, "ENTRY_WOULD_PASS_ITS_OWN_STOP");
+  assert.equal((await go("ES", 7005)).error, "STOP_WOULD_PASS_ITS_ENTRY");
+  assert.equal((await go("ET", 6998)).error, "SELL_TARGET_MUST_BE_ABOVE_PRICE");
+  assert.equal((await go("Q0", 6985)).error, "ORDER_SIZE_UNREADABLE_NOTHING_CHANGED");
+  const ok = await go("E", 7002);
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.match(ok.summary, /^entry /);
+  assert.equal((await go("E", 7011.75)).error, "BUY_ENTRY_MUST_BE_BELOW_PRICE"); // bid 7011.75: never marketable
+});
+
+test("review: entry edit uses held stop/target too; no stop found = refused", async () => {
+  const { ownerEditOrder } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const b = broker({ last: 7012, orders: [
+    { orderId: "E", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "NEW", side: "BUY", quantity: 1, limitPrice: 7000 },
+    { orderId: "ES", parentOrderId: "E", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "HELD", side: "SELL", quantity: 1, stopPrice: 6995 },
+    { orderId: "N", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "NEW", side: "BUY", quantity: 1, limitPrice: 7001 }] });
+  const go = (orderId, price) => ownerEditOrder({ account: "DEMO", orderId, price }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl });
+  assert.equal((await go("E", 6990)).error, "ENTRY_WOULD_PASS_ITS_OWN_STOP");
+  assert.equal((await go("N", 6999)).error, "ENTRY_STOP_NOT_FOUND_NOTHING_CHANGED");
+});

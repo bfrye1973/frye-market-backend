@@ -65,8 +65,9 @@ async function exposure(c) {
   if (!p.ok || !o.ok) return { ok: false, error: p.error || o.error || "IRONBEAM_READ_FAILED" };
   const positions = p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0)
     .map((x) => ({ exchSym: x.exchSym, side: posSide(x), quantity: Math.abs(Number(x.quantity)), price: num(x.price) }));
-  const working = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x) && isWorking(x));
-  return { ok: true, positions, working };
+  const allMes = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x));
+  const working = allMes.filter((x) => isWorking(x));
+  return { ok: true, positions, working, allMes };
 }
 
 // One owner action at a time per account (review Dec 11): place / protect / close / cancel /
@@ -129,10 +130,29 @@ export async function ownerStatus({ account: a, contract, env = process.env, fet
     if (!p.ok || !o.ok) return { ok: false, error: p.error || o.error || "IRONBEAM_READ_FAILED" };
     let quote = null;
     try { quote = await contractQuote(c, contract); } catch { quote = { ok: false, error: "QUOTE_EXCEPTION" }; }
+    // Open P/L per position (owner Dec 11, 2026): last price vs average price, MES $5/pt.
+    const open = p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0);
+    let lastBySym = {};
+    try {
+      const syms = [...new Set(open.map((x) => String(x.exchSym)))];
+      if (syms.length) {
+        const q = await c.getQuotes(syms);
+        if (q.ok) for (const r of q.quotes) { const l = num(r.l); lastBySym[String(r?.s || "").toUpperCase()] = l !== null && l > 0 ? l : null; }
+      }
+    } catch { lastBySym = {}; }
+    const pnl = open.map((x) => {
+      const side = posSide(x), qty = Math.abs(Number(x.quantity)), avg = num(x.price);
+      const last = lastBySym[String(x.exchSym).toUpperCase()] ?? null;
+      const pts = last !== null && avg !== null && side ? (side === "LONG" ? last - avg : avg - last) : null;
+      return { symbol: x.exchSym, side, quantity: qty, avgPrice: avg, last, pointsEach: pts, openPnlUsd: pts === null ? null : Math.round(pts * qty * 5 * 100) / 100 };
+    });
+    const totalOpenPnlUsd = pnl.length && pnl.every((x) => x.openPnlUsd !== null) ? pnl.reduce((n, x) => n + x.openPnlUsd, 0) : (pnl.length ? null : 0);
     return {
       ok: true,
       account: acc,
       quote,
+      pnl,
+      totalOpenPnlUsd,
       ticketEnabled: env.OWNER_ORDER_TICKET_ENABLED === "1",
       killSwitch: env.IRONBEAM_KILL_SWITCH === "1",
       positions: p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0)
@@ -223,7 +243,9 @@ async function moveStopNow(req, { env = process.env, send = sendPushover, fetchI
     if (stops.length === 0) return { ok: false, error: "NO_WORKING_STOP" };
     const results = [];
     for (const s of stops) {
-      const r = await c.moveStop({ orderId: s.orderId, quantity: Math.max(1, Math.abs(num(s.quantity) || 1)), stopPrice: price });
+      const sq = Math.abs(num(s.quantity) || 0);
+      if (!(sq >= 1)) { results.push({ orderId: s.orderId, from: num(s.stopPrice), ok: false, error: "ORDER_SIZE_UNREADABLE" }); continue; }
+      const r = await c.moveStop({ orderId: s.orderId, quantity: sq, stopPrice: price });
       results.push({ orderId: s.orderId, from: num(s.stopPrice), ok: r.ok, error: r.error ?? null });
     }
     const allOk = results.every((x) => x.ok);
@@ -231,6 +253,76 @@ async function moveStopNow(req, { env = process.env, send = sendPushover, fetchI
     return { ok: allOk, account: acc, stopPrice: price, results };
   } catch {
     return { ok: false, error: "OWNER_MOVE_STOP_EXCEPTION" };
+  }
+}
+
+// Edit ONE order (owner Dec 11, 2026): move the stop or the target of one contract without
+// touching the others. The stop must stay on the losing side of price, the target on the
+// winning side, so an edit can never fill straight away by mistake. Size never changes.
+export async function ownerEditOrder(req = {}, opts = {}) {
+  const acc = account(req.account);
+  return acc ? oneAtATime(acc, () => editOrderNow(req, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+}
+async function editOrderNow(req, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+  try {
+    const acc = account(req.account);
+    const blocked = precheck(env, acc);
+    if (blocked) return blocked;
+    const id = String(req.orderId || "").trim();
+    const price = num(req.price);
+    if (!id) return { ok: false, error: "ORDER_ID_REQUIRED" };
+    if (price === null || Math.abs(price * 4 - Math.round(price * 4)) > 1e-9) return { ok: false, error: "PRICE_MUST_BE_ON_0.25_TICK" };
+    const c = client(env, acc, fetchImpl);
+    const ex = await exposure(c);
+    if (!ex.ok) return { ok: false, error: ex.error };
+    const o = ex.working.find((x) => String(x.orderId) === id);
+    if (!o) return { ok: false, error: "NO_WORKING_ORDER_WITH_THAT_ID" };
+    const kind = isStop(o) ? "STOP" : String(o.orderType).toUpperCase() === "LIMIT" || String(o.orderType) === ORDER_TYPE.LIMIT ? "LIMIT" : null;
+    if (!kind) return { ok: false, error: "ONLY_STOP_OR_LIMIT_CAN_BE_EDITED" };
+    const qty = Math.abs(num(o.quantity) || 0);
+    if (!(qty >= 1)) return { ok: false, error: "ORDER_SIZE_UNREADABLE_NOTHING_CHANGED" };
+    const q = await c.getQuotes([o.exchSym]).catch(() => null);
+    const row = q?.ok ? q.quotes.find((x) => String(x?.s || "").toUpperCase() === String(o.exchSym).toUpperCase()) : null;
+    const last = row ? num(row.l) : null, bid = row ? num(row.b) : null, ask = row ? num(row.a) : null;
+    const known = [last, bid, ask].filter((v) => v !== null);
+    if (!known.length) return { ok: false, error: "NO_PRICE_TO_CHECK_TRY_AGAIN_IN_15S" };
+    const hi = Math.max(...known), lo = Math.min(...known);
+    const buy = String(o.side).toUpperCase() === "BUY";
+    const ids = new Set(ex.working.map((x) => String(x.orderId)));
+    // An entry's stop/target may carry a held status while the entry waits: look at all of them.
+    const DONE = /^(CANCELLED|CANCELED|FILLED|REJECTED|EXPIRED|DONE_FOR_DAY)$/;
+    const kids = ex.allMes.filter((x) => String(x.parentOrderId ?? "") === String(o.orderId) && !DONE.test(String(x.status || "").toUpperCase()));
+    const parent = o.parentOrderId && ids.has(String(o.parentOrderId)) ? ex.working.find((x) => String(x.orderId) === String(o.parentOrderId)) : null;
+    const role = kind === "STOP" ? "STOP" : !o.parentOrderId ? "ENTRY" : "TARGET";
+    // Never marketable on either side of the quote: BUY stop above all of last/bid/ask, SELL stop
+    // below all; BUY limit below all, SELL limit above all.
+    if (kind === "STOP" && (buy ? !(price > hi) : !(price < lo))) return { ok: false, error: buy ? "BUY_STOP_MUST_BE_ABOVE_PRICE" : "SELL_STOP_MUST_BE_BELOW_PRICE", price: buy ? hi : lo };
+    if (kind === "LIMIT" && (buy ? !(price < lo) : !(price > hi))) return { ok: false, error: `${buy ? "BUY" : "SELL"}_${role}_MUST_BE_${buy ? "BELOW" : "ABOVE"}_PRICE`, price: buy ? lo : hi };
+    // Keep a waiting bracket in order (review Dec 11): entry strictly between its stop and target;
+    // a waiting entry's stop/target stay on the right side of the entry.
+    if (role === "ENTRY") {
+      const st = kids.find((x) => isStop(x)), tg = kids.find((x) => !isStop(x));
+      if (!st) return { ok: false, error: "ENTRY_STOP_NOT_FOUND_NOTHING_CHANGED" };
+      const sp = st ? num(st.stopPrice) : null, tp = tg ? num(tg.limitPrice) : null;
+      if (sp !== null && (buy ? !(price > sp) : !(price < sp))) return { ok: false, error: "ENTRY_WOULD_PASS_ITS_OWN_STOP", stop: sp };
+      if (tp !== null && (buy ? !(price < tp) : !(price > tp))) return { ok: false, error: "ENTRY_WOULD_PASS_ITS_OWN_TARGET", target: tp };
+    }
+    if (parent) {
+      const ep = num(parent.limitPrice);
+      if (ep !== null && ep > 0) {
+        // Child side is opposite the entry: SELL stop / SELL target belong to a BUY entry.
+        if (role === "STOP" && (buy ? !(price > ep) : !(price < ep))) return { ok: false, error: "STOP_WOULD_PASS_ITS_ENTRY", entry: ep };
+        if (role === "TARGET" && (buy ? !(price < ep) : !(price > ep))) return { ok: false, error: "TARGET_WOULD_PASS_ITS_ENTRY", entry: ep };
+      }
+    }
+    const from = kind === "STOP" ? num(o.stopPrice) : num(o.limitPrice);
+    const r = kind === "STOP" ? await c.moveStop({ orderId: o.orderId, quantity: qty, stopPrice: price }) : await c.moveLimit({ orderId: o.orderId, quantity: qty, limitPrice: price });
+    const summary = `${role.toLowerCase()} ${o.side} ${qty} ${from} -> ${price}`;
+    console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_EDIT", account: acc, ok: r.ok, error: r.error ?? null, summary }));
+    await notify(send, `Ironbeam ${acc}: ${r.ok ? "order moved" : "move FAILED"}`, r.ok ? summary : `${summary}\n${r.error}`);
+    return r.ok ? { ok: true, account: acc, orderId: o.orderId, kind, from, price, summary } : { ok: false, error: r.error, summary };
+  } catch {
+    return { ok: false, error: "OWNER_EDIT_EXCEPTION" };
   }
 }
 
