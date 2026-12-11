@@ -209,8 +209,10 @@ test("NEXT incomplete switch matrix cannot fall back to v5 or v7",()=>{
     const env={...ON,[name]:"0"};
     const got=select(env);
     if(name==="ENGINE3_NEXT_LIVE_ENABLED"){
-      // Owner's rollback explicitly returns to unchanged v7 authority, not NEXT.
-      assert.equal(got.engine3Source,"v7");
+      // When stale NEXT data remains, rollback must fail closed until a
+      // genuine new v7 evaluation populates the original v7 gate.
+      assert.equal(got.allowed,false);
+      assert.ok(got.blockers.includes("ENGINE3_NEXT_STALE_AFTER_ROLLBACK"));
     } else {
       assert.equal(got.allowed,false);
       assert.ok(got.blockers.includes("ENGINE3_NEXT_PROMOTION_NOT_READY"));
@@ -219,6 +221,13 @@ test("NEXT incomplete switch matrix cannot fall back to v5 or v7",()=>{
   const missing=select(ON,{context:{reaction:{engine3V7:e3({source:"v7",held:2}),engine3V7LiveGate:g}}});
   assert.equal(missing.allowed,false);
   assert.ok(missing.blockers.includes("ENGINE3_NEXT_PROMOTION_NOT_READY"));
+  const v7Record=e3({source:"v7",held:2});
+  const v7Gate=gate(v7Record);
+  const rolled=select({...ON,ENGINE3_NEXT_LIVE_ENABLED:"0"},{
+    context:{reaction:{engine3V7:v7Record,engine3V7LiveGate:v7Gate}},
+  });
+  assert.equal(rolled.engine3Source,"v7");
+  assert.equal(rolled.allowed,true,"only fresh v7 evidence can resume v7 GO");
   const off=selectEngine6PaperPermission({env:{},built:basic,confluence:ctx,engine26LocationCandidate:e26()});
   assert.equal(off,basic,"all switches OFF must retain legacy object identity");
 });
