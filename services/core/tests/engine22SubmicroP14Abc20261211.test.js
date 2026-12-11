@@ -139,7 +139,7 @@ test("C retest: running low from closed 10m bars since B touches the levels at t
   assert.deepEqual([s.cLowSoFar.price, s.cLowSoFar.closeUtc, s.abc.c.lowSoFar], [7024, "2026-12-11T15:10:00Z", 7024]);
   assert.deepEqual(s.levels.map(l => [l.ratio, l.status, l.touchedAt ?? null]), [[0.5, "TOUCHED", "2026-12-11T14:10:00Z"], [0.618, "TOUCHED", "2026-12-11T15:10:00Z"], [0.786, "WATCH", null]]);
   assert.equal(s.levels[0].touchEvidenceType, "ES_10M_COMPLETED_OHLC");
-  const later = cards(view(ms("2026-12-11T20:00:00Z"), [], {storePath: store})).submicro;
+  const later = cards(view(ms("2026-12-11T18:00:00Z"), [], {storePath: store})).submicro; // before the red (A) a-b-c switch (18:30Z)
   assert.deepEqual([later.cLowSoFar.price, later.levels[1].status], [7024, "TOUCHED"]);
 });
 

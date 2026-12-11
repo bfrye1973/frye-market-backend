@@ -53,8 +53,17 @@ export const STOP_LINE_1211_UTC = "2026-12-11T13:43:00Z";
 export const P14_1211_DECISION_IDS = ["submicro-p14-abc-after-minute-ii-low-20261211", "stop-line-parent-hard-limit-20261211"];
 // Six-box card ladder decision (owner 12/11 07:08 / 07:21 AZ, #765; effectiveFromUtc 16:30Z) is stripped with the P14 day too.
 export const LADDER6_1211_DECISION_IDS = ["card-ladder-six-box-20261211"];
-export function pre1305Doc(doc) {
+// Submicro red (A) a-b-c (owner 12/11 10:27-10:29 AZ; switch = decision effectiveFromUtc) is stripped with the P14 day too (by role, so a
+// moved switch time needs no fixture change); covered in engine22SubmicroRedAAbc20261211.test.js.
+export const RED_A_ABC_1211_DECISION_IDS = ["submicro-red-a-abc-20261211"];
+export function preRedAAbcDoc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
+  d.anchors = d.anchors.filter(a => !String(a.cardRole ?? "").startsWith("submicro.ra."));
+  d.policyDecisions = d.policyDecisions.filter(p => !RED_A_ABC_1211_DECISION_IDS.includes(p.id));
+  return d;
+}
+export function pre1305Doc(doc) {
+  const d = preRedAAbcDoc(doc);
   const day = [P14_1211_UTC, STOP_LINE_1211_UTC];
   d.anchors = d.anchors.filter(a => !day.includes(a.publishFromUtc)).map(a => {
     if (a.supersededFromUtc !== P14_1211_UTC) return a;

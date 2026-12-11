@@ -270,6 +270,17 @@
       "effectiveFromUtc": "2026-12-11T16:30:00Z",
       "decision": "Owner 07:08 AZ: 'tell your agents when updating cards to be consistent. why did he only leave 3 fib extensions. he needs to leave 6 fib extensions like the rest of them.' + 07:21 AZ: 'where are the minute 2 down new fibs too'. From effectiveFromUtc (set at/after deploy; earlier views unchanged, Replay = LIVE): every live retracement card shows six boxes from the shared ladder (0.236 / 0.382 / 0.5 / 0.618 / 0.786 / 1.000, the 1.000 capped at the hard limit when the hard limit is shallower, e.g. W4 = the W1 top; hard-limit row is display only). Submicro P14 C retest of A 6990.50 -> B 7083.25: 0.236 7061.25 / 0.382 7047.75 / 0.5 7037.00 / 0.618 7026.00 / 0.786 7010.25 / 1.000 6990.50 (hard limit / must hold A). Minute (ii) of (i) 6982.50 -> 7438.25: 0.236 7330.75 / 0.382 7264.25 / 0.5 7210.50 / 0.618 7156.50 / 0.786 7080.00 / 1.000 6982.50 (hard limit / stop line); (ii) end CANDIDATE 6990.50 (depth 0.98); NEXT: (iii) targets publish from C after the P14 confirm. Engine 3 / 4 readers keep their earlier level set (readerRatios). Research only.",
       "source": "Owner 2026-12-11 07:08 AZ and 07:21 AZ via Engine 22 Manager; switch time per Sentinel #765 review (one switch at/after deploy)"
+    },
+    {
+      "id": "submicro-red-a-abc-20261211",
+      "decisionDate": "2026-12-11",
+      "degrees": [
+        "minute",
+        "submicro"
+      ],
+      "effectiveFromUtc": "2026-12-11T18:30:00Z",
+      "decision": "Owner 10:27-10:28 AZ: 'now i need you to put this abc in submicro now — A low 12/11 2:00am 6990. A high 12/11 5:00 am 7082.25. B low 12/11 8:00am 7035.25'; 10:29 AZ: 'c might of stopped at 7126.50 … put these numbers in now'. From effectiveFromUtc (set at/after deploy; earlier views unchanged, Replay = LIVE): SUBMICRO card = small zigzag up a-b-c = red (A) of a bigger A-B-C up, CANDIDATE: a 6990.00 (12/11 02:00 AZ) -> 7082.25 (05:00 AZ) [92.25]; b 7035.25 (08:00 AZ); c from 7035.25 to 7126.50 (owner; feed high 7128.75 @ 09:30 AZ) = red (A) end CANDIDATE 7126.50. c targets (b + a x 1.0 / 1.272 / 1.618 / 2.0): 7127.50 / 7152.50 / 7184.50 / 7219.75; c = 1.0 x a 7127.50 TAGGED (within 3.00 of 7126.50). Active wave: red (B) DOWN (CANDIDATE); six boxes = retrace of red (A) 6990.00 -> 7126.50 (136.50): 0.236 7094.25 / 0.382 7074.25 / 0.5 7058.25 / 0.618 7042.25 / 0.786 7019.25 / 1.000 6990.00 (hard limit / must hold: (B) cannot go below the (A) start). Owner (B) target ~7008.25 (note). NEXT: red (C) up after (B); owner target ~7164.00 (note; = about 0.618 of 7273.75 -> 6990.50 = 7165.50). Must hold: a 10m close below 6990.00 = (A)-(B)-(C) void. Stop-new-trades line unchanged: 10m close below 6982.50 (owner 06:43 AZ). MINUTE card unchanged except its inside text. Engine 3 / 4 readers: same readerRatios / displayOnly design (0.5 / 0.618 / 0.786). Owner values win over the feed (feed: 6990.50 @ 01:20 / 6991.75 @ 02:00, 7083.25 @ 04:50, 7031.75 @ 08:00, 7128.75 @ 09:30); owner chart's (0) label 6991.25 (note only). Research only.",
+      "source": "Owner 2026-12-11 10:27-10:28 AZ ('now i need you to put this abc in submicro now — A low 12/11 2:00am 6990. A high 12/11 5:00 am 7082.25. B low 12/11 8:00am 7035.25') + 10:29 AZ ('c might of stopped at 7126.50 … put these numbers in now') via Engine 22 Manager; owner chart 10:06 AZ (same labels): blue (C) top 7126.50 = red (A) complete, red (B) to ~7008.25, red (C) to ~7164. Degree as the owner named it (P15)."
     }
   ],
   "anchors": [
@@ -2420,6 +2431,91 @@
       "ownerQuoteAz": "2026-12-11 06:43",
       "sourceId": "OWNER_20261211_STOP_LINE_6982_50",
       "note": "Owner confirmed: the one stop-new-trades / kill line is a 10m close below 6982.50 (the Minute (ii) hard limit), watched from the B bar close (12/11 12:00Z). A 10m close below A 6990.50 voids only the P14 A-B-C (Minute (ii) still running; alert, no stand-down)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-11 10:27-10:28 AZ ('now i need you to put this abc in submicro now — A low 12/11 2:00am 6990. A high 12/11 5:00 am 7082.25. B low 12/11 8:00am 7035.25') + 10:29 AZ ('c might of stopped at 7126.50 … put these numbers in now') via Engine 22 Manager; owner chart 10:06 AZ (same labels): blue (C) top 7126.50 = red (A) complete, red (B) to ~7008.25, red (C) to ~7164. Degree as the owner named it (P15).",
+      "decisionDate": "2026-12-11",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-11T18:30:00Z",
+      "degree": "submicro",
+      "id": "submicro-ra-a-low-6990-00",
+      "wave": "Submicro red (A) — small a start (low)",
+      "cardRole": "submicro.ra.a.low",
+      "price": 6990.0,
+      "dateAz": "2026-12-11",
+      "timeAz": "02:00",
+      "feedPrice": 6991.75,
+      "ownerQuote": "now i need you to put this abc in submicro now — A low 12/11 2:00am 6990. A high 12/11 5:00 am 7082.25. B low 12/11 8:00am 7035.25",
+      "ownerQuoteAz": "2026-12-11 10:28",
+      "sourceId": "OWNER_20261211_SUBMICRO_RA_A_LOW_6990_00",
+      "note": "Owner a start 6990.00 (12/11 02:00 AZ). Feed: 6990.50 @ 01:20 AZ (the P14 A) / 6991.75 low on the 02:00 bar; owner chart (0) label 6991.25 (note only). Owner value wins. (A) start = hard limit of red (B)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-11 10:27-10:28 AZ ('now i need you to put this abc in submicro now — A low 12/11 2:00am 6990. A high 12/11 5:00 am 7082.25. B low 12/11 8:00am 7035.25') + 10:29 AZ ('c might of stopped at 7126.50 … put these numbers in now') via Engine 22 Manager; owner chart 10:06 AZ (same labels): blue (C) top 7126.50 = red (A) complete, red (B) to ~7008.25, red (C) to ~7164. Degree as the owner named it (P15).",
+      "decisionDate": "2026-12-11",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-11T18:30:00Z",
+      "degree": "submicro",
+      "id": "submicro-ra-a-high-7082-25",
+      "wave": "Submicro red (A) — small a end (high)",
+      "cardRole": "submicro.ra.a.high",
+      "price": 7082.25,
+      "dateAz": "2026-12-11",
+      "timeAz": "05:00",
+      "feedPrice": 7083.25,
+      "ownerQuote": "now i need you to put this abc in submicro now — A low 12/11 2:00am 6990. A high 12/11 5:00 am 7082.25. B low 12/11 8:00am 7035.25",
+      "ownerQuoteAz": "2026-12-11 10:28",
+      "sourceId": "OWNER_20261211_SUBMICRO_RA_A_HIGH_7082_25",
+      "note": "Owner a end 7082.25 (12/11 05:00 AZ); a = 92.25. Feed 7083.25 @ 04:50 AZ. Owner value wins."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-11 10:27-10:28 AZ ('now i need you to put this abc in submicro now — A low 12/11 2:00am 6990. A high 12/11 5:00 am 7082.25. B low 12/11 8:00am 7035.25') + 10:29 AZ ('c might of stopped at 7126.50 … put these numbers in now') via Engine 22 Manager; owner chart 10:06 AZ (same labels): blue (C) top 7126.50 = red (A) complete, red (B) to ~7008.25, red (C) to ~7164. Degree as the owner named it (P15).",
+      "decisionDate": "2026-12-11",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-11T18:30:00Z",
+      "degree": "submicro",
+      "id": "submicro-ra-b-low-7035-25",
+      "wave": "Submicro red (A) — small b (low)",
+      "cardRole": "submicro.ra.b.low",
+      "price": 7035.25,
+      "dateAz": "2026-12-11",
+      "timeAz": "08:00",
+      "feedPrice": 7031.75,
+      "ownerQuote": "now i need you to put this abc in submicro now — A low 12/11 2:00am 6990. A high 12/11 5:00 am 7082.25. B low 12/11 8:00am 7035.25",
+      "ownerQuoteAz": "2026-12-11 10:28",
+      "sourceId": "OWNER_20261211_SUBMICRO_RA_B_LOW_7035_25",
+      "note": "Owner b 7035.25 (12/11 08:00 AZ). Feed 7031.75 @ 08:00 AZ. Owner value wins."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "source": "Owner 2026-12-11 10:27-10:28 AZ ('now i need you to put this abc in submicro now — A low 12/11 2:00am 6990. A high 12/11 5:00 am 7082.25. B low 12/11 8:00am 7035.25') + 10:29 AZ ('c might of stopped at 7126.50 … put these numbers in now') via Engine 22 Manager; owner chart 10:06 AZ (same labels): blue (C) top 7126.50 = red (A) complete, red (B) to ~7008.25, red (C) to ~7164. Degree as the owner named it (P15).",
+      "decisionDate": "2026-12-11",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-11T18:30:00Z",
+      "degree": "submicro",
+      "id": "submicro-ra-c-high-7126-50",
+      "wave": "Submicro red (A) — small c end = red (A) end CANDIDATE",
+      "cardRole": "submicro.ra.c.high",
+      "price": 7126.5,
+      "dateAz": "2026-12-11",
+      "timeAz": "09:30",
+      "feedPrice": 7128.75,
+      "waveEndStatus": "CANDIDATE",
+      "ownerTargets": {
+        "redB": 7008.25,
+        "redC": 7164.0
+      },
+      "ownerQuote": "c might of stopped at 7126.50 … put these numbers in now",
+      "ownerQuoteAz": "2026-12-11 10:29",
+      "sourceId": "OWNER_20261211_SUBMICRO_RA_C_HIGH_7126_50",
+      "note": "Owner c end 7126.50 = red (A) end CANDIDATE ('c might of stopped at 7126.50'). Time 09:30 AZ = the feed high bar (feed high 7128.75 @ 09:30 AZ); the owner gave no time. Owner targets (chart notes): red (B) ~7008.25, red (C) ~7164.00."
     }
   ],
   "supersededCounts": [
