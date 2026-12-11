@@ -90,6 +90,9 @@ starts reading price action." / "Of course you can start a new trade. I wouldn't
   midline and the 10m EMA10 is **big (≥ 1× the 10m ATR frozen at the visit start: "a lot of momentum behind us")** →
   **GO**; a new trade is allowed. A **small gap** → no ride GO; the midline rule reads it from that moment (fresh).
   1× ATR is a starting number; the daily reviews say if it should be higher or lower.
+- **A ride GO starts only ON a midline candle (owner Dec 10 20:52 "yes", re-audit N04):** if that candle is blocked (e.g.
+  rule 16, too close to the far edge), the GO does **not** start later away from the midline; it waits for price to come
+  back to the midline and hold it again (another hit, gap still big). The first hit still decides big / small gap.
 - **Ride entry (owner 20:04–20:05 "let's try that"):** a **limit order at the midline**; if it does not fill within **one
   5m candle**, a **market order only if price is still inside the zone**; if price has left the zone, **no trade (no chase)**.
   The order itself is Engine 6 / Engine 8's job; Engine 3 publishes the plan (midline price, zone, and "market after 5

@@ -131,7 +131,7 @@ export function winningEvents(timeline) {
  * on that side; the first 10m close across the EMA10 ends it (NEUTRAL, then the midline rule reads what comes after).
  * The GO (owner 19:03–19:06): when price HITS THE MIDLINE during the ride and the gap between the midline and the 10m EMA10
  * is big (>= 1x the 10m ATR: a lot of momentum) -> GO at the midline. A small gap -> no ride GO; the midline rule reads it.
- * Returns { side, startMs, endMs, emaAtStart, hit: { atMs, ema, atr, gap, big } | null } or null.
+ * Returns { side, startMs, endMs, emaAtStart, hit (first), hits: [{ atMs, ema, atr, gap, big }] } or null.
  */
 export function emaRide(b10, e5, z, ep, cfg) {
   const side = ep.approachSide === "BELOW" ? "LONG" : ep.approachSide === "ABOVE" ? "SHORT" : null;
@@ -144,19 +144,21 @@ export function emaRide(b10, e5, z, ep, cfg) {
   if (!last || before.length < cfg.rideEmaBars || !onSide(last)) return null;
   const cross = b10.find((b) => b.closeTimeMs > ep.startMs && !onSide(b));
   const endMs = cross ? cross.closeTimeMs : null;
-  // The first completed 5m candle of the ride that reaches the midline AND closes holding past it on the ride's side
-  // (owner 20:04: a wick to the midline that is rejected does not count).
-  const h = e5.find((x) => x.startMs >= ep.startMs && (endMs === null || x.closeTimeMs <= endMs)
-    && (side === "LONG" ? x.high >= z.midline && x.close > z.midline + cfg.holdBandPts : x.low <= z.midline && x.close < z.midline - cfg.holdBandPts));
-  let hit = null;
-  if (h) {
+  // A midline hit = a completed 5m candle of the ride that reaches the midline AND closes holding past it on the ride's
+  // side (owner 20:04: a wick to the midline that is rejected does not count). The FIRST hit decides big / small gap.
+  // A ride GO starts only ON a hit candle (owner Dec 10 20:52 "yes"): if that candle is blocked, the GO waits for price to
+  // come back to the midline and hold it again (a later hit, still with a big gap); it never starts later away from it.
+  const atr = atrOf(before, cfg.atrBars); // frozen at the visit start (§0c memory)
+  const hits = e5.filter((x) => x.startMs >= ep.startMs && (endMs === null || x.closeTimeMs <= endMs)
+    && x.low <= z.midline + cfg.holdBandPts && x.high >= z.midline - cfg.holdBandPts
+    && (side === "LONG" ? x.close > z.midline + cfg.holdBandPts : x.close < z.midline - cfg.holdBandPts)).map((h) => {
     const done = b10.filter((b) => b.closeTimeMs <= h.startMs);
     const emaNow = done.length ? at.get(done.at(-1).closeTimeMs) : null;
-    const atr = atrOf(before, cfg.atrBars); // frozen at the visit start (§0c memory)
     const gap = emaNow === null ? null : side === "LONG" ? z.midline - emaNow : emaNow - z.midline;
-    hit = { atMs: h.closeTimeMs, ema: r2(emaNow), atr: r2(atr), gap: r2(gap), big: fin(gap) && fin(atr) && atr > 0 && gap >= cfg.rideBigGapAtr * atr };
-  }
-  return { side, startMs: ep.startMs, endMs, emaAtStart: r2(at.get(last.closeTimeMs)), hit };
+    return { atMs: h.closeTimeMs, ema: r2(emaNow), atr: r2(atr), gap: r2(gap), big: fin(gap) && fin(atr) && atr > 0 && gap >= cfg.rideBigGapAtr * atr };
+  });
+  const hit = hits[0] ?? null;
+  return { side, startMs: ep.startMs, endMs, emaAtStart: r2(at.get(last.closeTimeMs)), hit, hits };
 }
 
 // ---------- blocks ----------
@@ -263,7 +265,8 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   const handoffMs = !ride ? null : rideGo ? ride.endMs : ride.hit ? Math.min(ride.hit.atMs, ride.endMs ?? Infinity) : ride.endMs;
   const midFrom = !ride ? -Infinity : handoffMs === null ? Infinity : handoffMs;
   const timeline = whoIsWinning(e5.filter((x) => x.closeTimeMs > midFrom), e10.filter((x) => x.closeTimeMs > midFrom), z, cfg);
-  const events = [...(rideGo ? [{ side: ride.side, kind: "EMA10_RIDE", atMs: ride.hit.atMs, detail: { atMidline: z.midline, ...ride.hit } }] : []),
+  const rideHits = rideGo ? ride.hits.filter((h) => h.big && h.atMs > authMs) : [];
+  const events = [...rideHits.map((h) => ({ side: ride.side, kind: "EMA10_RIDE", atMs: h.atMs, detail: { atMidline: z.midline, ...h } })),
     ...winningEvents(timeline).filter((e) => e.detail.close10mAtMs > authMs)];
   const used = new Set();
   const key = (e) => `${e.kind}:${e.side}:${e.atMs}`;
@@ -277,7 +280,7 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
     // A side's GO signal is usable while that side is still winning (never during chop or while the other side wins).
     const riding = ride && (ride.endMs === null || t < ride.endMs);
     const valid = (D) => events.filter((e) => e.side === D && e.atMs <= t && !used.has(key(e))
-      && (e.kind === "EMA10_RIDE" ? riding : st === D));
+      && (e.kind === "EMA10_RIDE" ? riding && e.atMs === t : st === D)); // a ride GO only on its own midline candle
     const cand = {};
     for (const D of SIDES) {
       const ev = valid(D).at(-1);

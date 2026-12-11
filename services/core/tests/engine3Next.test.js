@@ -323,3 +323,19 @@ test("N02: replay ride entry = limit at the midline for one 5m candle, then mark
   const ranAway = Array.from({ length: 5 }, (_, i) => m1(i, 7030 + 3 * i, 7031 + 3 * i, 7029 + 3 * i, 7033 + 3 * i)); // 7045 > 7040
   assert.equal(rideEntry(go, Z, ranAway, Infinity), null);
 });
+
+test("ride (owner Dec 10 20:52 yes): a blocked midline candle does not GO later away from the midline; it waits for a new hold", () => {
+  // Hit candle reaches the midline but closes at 7035 (top 15% of the zone: rule 16 blocks a LONG from below).
+  const blocked = mk([...rowsOf(RIDE_IN), [7012, 7036, 7011, 7035]], R0);
+  assert.notEqual(decideZone({ zone: ZONE, bars5m: blocked, now: endOf(blocked) }).go?.signal, "EMA10_RIDE");
+  // Next candle stays above the midline (7026-7030), not blocked, but it did not come back to the midline: no GO.
+  const away = mk([...rowsOf(blocked), [7030, 7031, 7026, 7028]], R0);
+  const a = decideZone({ zone: ZONE, bars5m: away, now: endOf(away) });
+  assert.notEqual(a.go?.signal, "EMA10_RIDE");
+  // Price comes back to the midline (low 7019) and holds (close 7024): GO now, on that candle.
+  const back = mk([...rowsOf(away), [7027, 7028, 7019, 7024]], R0);
+  const r = decideZone({ zone: ZONE, bars5m: back, now: endOf(back) });
+  assert.equal(r.go?.signal, "EMA10_RIDE");
+  assert.equal(r.go.startMs, endOf(back));
+  assert.equal(r.go.signalAtMs, endOf(back));
+});
