@@ -16,6 +16,8 @@ Owner, Dec 11 13:14 AZ: "Now we are talking … I agree 1,000%." Not built. Noth
 3. **Stock volume 1h %** (Engine 25 `tactical1h.advancingVolumeSharePct`).
 4. **Market health** (Engine 25 `headline.score`) with the **ES meter** (`master.score`) as one vote.
 
+**How Engine 22 is used (owner, Dec 11 13:45 AZ):** Engine 22 is the map, not a vote of its own. It tells where price is headed and when price may be getting heavy for a turn (a wave end / fib near the zone). Engine 3 and Engine 4 both read the same map through the one shared reader, so they can never disagree on the wave. Engine 3 uses it only as an alert at the midline; its GO comes from price. Engine 4 uses it to know which side to watch and when a turn is near; its BUYERS / SELLERS comes from the market votes below. Neither engine's answer comes from Engine 22 alone.
+
 **Votes (numbers PROPOSED, to be tested before approval):** breadth, stock volume and health/meter each vote BUYERS at 55 or more, SELLERS at 45 or less, otherwise no vote.
 
 **Verdict:**
