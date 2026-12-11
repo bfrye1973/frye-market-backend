@@ -234,6 +234,49 @@ async function moveStopNow(req, { env = process.env, send = sendPushover, fetchI
   }
 }
 
+// Edit ONE order (owner Dec 11, 2026): move the stop or the target of one contract without
+// touching the others. The stop must stay on the losing side of price, the target on the
+// winning side, so an edit can never fill straight away by mistake. Size never changes.
+export async function ownerEditOrder(req = {}, opts = {}) {
+  const acc = account(req.account);
+  return acc ? oneAtATime(acc, () => editOrderNow(req, opts)) : { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+}
+async function editOrderNow(req, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+  try {
+    const acc = account(req.account);
+    const blocked = precheck(env, acc);
+    if (blocked) return blocked;
+    const id = String(req.orderId || "").trim();
+    const price = num(req.price);
+    if (!id) return { ok: false, error: "ORDER_ID_REQUIRED" };
+    if (price === null || Math.abs(price * 4 - Math.round(price * 4)) > 1e-9) return { ok: false, error: "PRICE_MUST_BE_ON_0.25_TICK" };
+    const c = client(env, acc, fetchImpl);
+    const ex = await exposure(c);
+    if (!ex.ok) return { ok: false, error: ex.error };
+    const o = ex.working.find((x) => String(x.orderId) === id);
+    if (!o) return { ok: false, error: "NO_WORKING_ORDER_WITH_THAT_ID" };
+    const kind = isStop(o) ? "STOP" : String(o.orderType).toUpperCase() === "LIMIT" || String(o.orderType) === ORDER_TYPE.LIMIT ? "LIMIT" : null;
+    if (!kind) return { ok: false, error: "ONLY_STOP_OR_LIMIT_CAN_BE_EDITED" };
+    const q = await c.getQuotes([o.exchSym]).catch(() => null);
+    const row = q?.ok ? q.quotes.find((x) => String(x?.s || "").toUpperCase() === String(o.exchSym).toUpperCase()) : null;
+    const mkt = row ? (num(row.l) ?? num(row.a) ?? num(row.b)) : null;
+    if (mkt === null) return { ok: false, error: "NO_PRICE_TO_CHECK_TRY_AGAIN_IN_15S" };
+    const buy = String(o.side).toUpperCase() === "BUY";
+    // BUY stop above price / SELL stop below; BUY limit below price / SELL limit above.
+    if (kind === "STOP" && (buy ? !(price > mkt) : !(price < mkt))) return { ok: false, error: buy ? "BUY_STOP_MUST_BE_ABOVE_PRICE" : "SELL_STOP_MUST_BE_BELOW_PRICE", price: mkt };
+    if (kind === "LIMIT" && (buy ? !(price < mkt) : !(price > mkt))) return { ok: false, error: buy ? "BUY_TARGET_MUST_BE_BELOW_PRICE" : "SELL_TARGET_MUST_BE_ABOVE_PRICE", price: mkt };
+    const qty = Math.max(1, Math.abs(num(o.quantity) || 1));
+    const from = kind === "STOP" ? num(o.stopPrice) : num(o.limitPrice);
+    const r = kind === "STOP" ? await c.moveStop({ orderId: o.orderId, quantity: qty, stopPrice: price }) : await c.moveLimit({ orderId: o.orderId, quantity: qty, limitPrice: price });
+    const summary = `${kind === "STOP" ? "stop" : "target"} ${o.side} ${qty} ${from} -> ${price}`;
+    console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_EDIT", account: acc, ok: r.ok, error: r.error ?? null, summary }));
+    await notify(send, `Ironbeam ${acc}: ${r.ok ? "order moved" : "move FAILED"}`, r.ok ? summary : `${summary}\n${r.error}`);
+    return r.ok ? { ok: true, account: acc, orderId: o.orderId, kind, from, price, summary } : { ok: false, error: r.error, summary };
+  } catch {
+    return { ok: false, error: "OWNER_EDIT_EXCEPTION" };
+  }
+}
+
 // Cancel every working MES order in the account (does not close a filled position).
 export async function ownerCancelAll(req = {}, opts = {}) {
   const acc = account(req.account);

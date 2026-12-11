@@ -1,7 +1,7 @@
 // Owner order ticket routes (owner Dec 10, 2026). Every call needs header X-Owner-Order-Key
 // matching OWNER_ORDER_KEY in Render. Engines never call these.
 import express from "express";
-import { ownerKeyOk, ownerStatus, ownerPlaceOrder, ownerMoveStop, ownerCancelAll, ownerCancelGroup, ownerClosePosition, ownerProtectPosition } from "../logic/trading/ironbeam/ownerOrders.js";
+import { ownerKeyOk, ownerStatus, ownerPlaceOrder, ownerMoveStop, ownerCancelAll, ownerCancelGroup, ownerClosePosition, ownerProtectPosition, ownerEditOrder } from "../logic/trading/ironbeam/ownerOrders.js";
 
 const router = express.Router();
 
@@ -14,6 +14,7 @@ const send = (res, out) => res.status(out?.ok ? 200 : 400).json(out);
 
 router.get("/status", requireOwner, async (req, res) => send(res, await ownerStatus({ account: req.query.account, contract: req.query.contract })));
 router.post("/order", requireOwner, async (req, res) => send(res, await ownerPlaceOrder(req.body || {})));
+router.post("/edit-order", requireOwner, async (req, res) => send(res, await ownerEditOrder(req.body || {})));
 router.post("/move-stop", requireOwner, async (req, res) => send(res, await ownerMoveStop(req.body || {})));
 router.post("/protect-position", requireOwner, async (req, res) => send(res, await ownerProtectPosition(req.body || {})));
 router.post("/close-position", requireOwner, async (req, res) => send(res, await ownerClosePosition(req.body || {})));

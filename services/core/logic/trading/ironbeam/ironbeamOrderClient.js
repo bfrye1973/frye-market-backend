@@ -244,6 +244,19 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
       return confirmed ? { ok: true, orderId, stopPrice: sp } : { ok: false, error: "IRONBEAM_MOVE_STOP_NOT_CONFIRMED", observed: found ? { status: found.status ?? null, stopPrice: num(found.stopPrice) } : null };
     },
 
+    // Move a working LIMIT order (a bracket's target) and read it back. Size never changes.
+    async moveLimit({ orderId, quantity, limitPrice }) {
+      const lp = num(limitPrice), q = num(quantity);
+      if (!orderId || lp === null || !(q >= 1) || q > MES_CLOSE_SANITY_MAX) return { ok: false, error: "IRONBEAM_MOVE_LIMIT_INPUT_INVALID" };
+      const r = await call("PUT", `/order/${acct()}/update/${encodeURIComponent(orderId)}`, { orderId: String(orderId), quantity: q, limitPrice: lp });
+      if (!r.ok) return r;
+      const back = await this.getOrders("ANY");
+      if (!back.ok) return { ok: false, error: "IRONBEAM_MOVE_LIMIT_READBACK_FAILED" };
+      const found = flattenOrders(back.orders).find((o) => String(o?.orderId) === String(orderId));
+      const confirmed = found && num(found.limitPrice) === lp && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
+      return confirmed ? { ok: true, orderId, limitPrice: lp } : { ok: false, error: "IRONBEAM_MOVE_LIMIT_NOT_CONFIRMED", observed: found ? { status: found.status ?? null, limitPrice: num(found.limitPrice) } : null };
+    },
+
     async cancelOrder(orderId) {
       if (!orderId) return { ok: false, error: "IRONBEAM_ORDER_ID_MISSING" };
       return call("DELETE", `/order/${acct()}/cancel/${encodeURIComponent(orderId)}`, undefined, { riskReducing: true });
