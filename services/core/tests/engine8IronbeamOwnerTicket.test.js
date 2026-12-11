@@ -1,7 +1,7 @@
 // Owner order ticket (owner Dec 10, 2026): owner's own Ironbeam orders from the dashboard.
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { ownerKeyOk, ownerPlaceOrder, ownerMoveStop, ownerCancelAll, ownerStatus } from "../logic/trading/ironbeam/ownerOrders.js";
+import { ownerKeyOk, ownerPlaceOrder, ownerMoveStop, ownerCancelAll, ownerStatus, _resetOwnerTicketMemory } from "../logic/trading/ironbeam/ownerOrders.js";
 
 function stubFetch() {
   const calls = [];
@@ -35,6 +35,7 @@ const KEY = "owner-key-123456";
 const ENV = { OWNER_ORDER_KEY: KEY, OWNER_ORDER_TICKET_ENABLED: "1", IRONBEAM_DEMO_USERNAME: "u", IRONBEAM_DEMO_PASSWORD: "p", IRONBEAM_DEMO_API_KEY: "k",
   IRONBEAM_LIVE_USERNAME: "lu", IRONBEAM_LIVE_PASSWORD: "lp", IRONBEAM_LIVE_API_KEY: "lk", IRONBEAM_LIVE_CONFIRMED: "YES" };
 const quiet = async () => ({ ok: true });
+beforeEach(() => _resetOwnerTicketMemory());
 const ORDER = { account: "DEMO", contract: "MESH27", side: "BUY", quantity: 1, entryType: "LIMIT", limitPrice: 7312, stopPrice: 7272, targetPrice: 7362 };
 
 test("key check: right key only; no key configured = closed", () => {
@@ -60,7 +61,7 @@ test("refused: stop on the wrong side, off-tick price, non-MES contract, too man
   assert.equal((await go({ side: "SELL", stopPrice: 7300, targetPrice: 7262 })).error, "IRONBEAM_STOP_WRONG_SIDE_OF_ENTRY");
   assert.equal((await go({ limitPrice: 7312.1 })).error, "LIMIT_PRICE_MUST_BE_ON_0.25_TICK");
   assert.equal((await go({ contract: "ESH27" })).error, "CONTRACT_NOT_MES");
-  assert.equal((await go({ account: "LIVE", quantity: 3 })).error, "IRONBEAM_QUANTITY_OVER_CAP");
+  assert.equal((await go({ account: "LIVE", quantity: 3 })).error, "TOTAL_OVER_CAP");
   assert.equal(s.calls.filter((c) => c.url.includes("/place")).length, 0);
 });
 
@@ -141,7 +142,7 @@ test("close position: if an order can't be cancelled, the position is NOT flatte
     return json(200, { orderId: "X" });
   };
   const r = await ownerClosePosition({ account: "LIVE" }, { env: ENV, send: quiet, fetchImpl });
-  assert.equal(r.error, "ORDERS_STILL_WORKING");
+  assert.equal(r.error, "CLOSE_FAILED_POSITION_OPEN_NO_STOP"); // position open, stop may be gone: say so
   assert.equal(calls.some((u) => u.includes("/place")), false);
 });
 
@@ -175,4 +176,20 @@ test("status shows the price of the ticket's contract (right future), never fail
 
   const none = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl });
   assert.equal(none.quote, null);
+});
+
+test("cancel one order group: only that entry + its stop, the other order stays", async () => {
+  const { ownerCancelGroup } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const s = stubFetch();
+  await ownerPlaceOrder({ ...ORDER, side: "SELL", limitPrice: 7102, stopPrice: 7111, targetPrice: 7030 }, { env: ENV, send: quiet, fetchImpl: s.fetchImpl });
+  await ownerPlaceOrder({ ...ORDER, side: "SELL", limitPrice: 7099, stopPrice: 7111, targetPrice: 7030 }, { env: ENV, send: quiet, fetchImpl: s.fetchImpl });
+  const st = await ownerStatus({ account: "DEMO", env: ENV, fetchImpl: s.fetchImpl });
+  assert.equal(st.workingOrders.length, 4);
+  assert.equal(st.workingOrders.find((o) => o.orderId === "P1-SL").parentOrderId, "P1");
+  const r = await ownerCancelGroup({ account: "DEMO", orderId: "P1" }, { env: ENV, send: quiet, fetchImpl: s.fetchImpl });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.results.map((x) => x.orderId).sort(), ["P1", "P1-SL"]);
+  const after = await ownerStatus({ account: "DEMO", env: ENV, fetchImpl: s.fetchImpl });
+  assert.deepEqual(after.workingOrders.map((o) => o.orderId).sort(), ["P2", "P2-SL"]);
+  assert.equal((await ownerCancelGroup({ account: "DEMO", orderId: "P9" }, { env: ENV, send: quiet, fetchImpl: s.fetchImpl })).error, "NO_WORKING_ORDER_WITH_THAT_ID");
 });

@@ -29,6 +29,10 @@ const LIVE_BASE = "https://live.ironbeamapi.com/v2";
 const TIMEOUT_MS = 8000;
 export const ORDER_TYPE = Object.freeze({ MARKET: "1", LIMIT: "2", STOP: "3", STOP_LIMIT: "4" });
 const DURATION = Object.freeze({ DAY: "0", GTC: "1" });
+// Closing or protecting an EXISTING position is never capped at the entry size (owner Dec 11,
+// 2026: a 3-lot LIVE short could not be closed because of the 2-contract entry cap). Only a
+// sanity limit, so a bad read can never send a huge order.
+export const MES_CLOSE_SANITY_MAX = 20;
 
 // Two accounts, each with its own login and its own on/off switch:
 //   DEMO: IRONBEAM_DEMO_USERNAME / _PASSWORD / _API_KEY [/ _ACCOUNT_ID],
@@ -196,9 +200,24 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
       const qty = num(quantity);
       if (!exchSym || !/^XCME:MES\./.test(exchSym)) return { ok: false, error: "IRONBEAM_SYMBOL_NOT_MES" };
       if (side !== "BUY" && side !== "SELL") return { ok: false, error: "IRONBEAM_SIDE_INVALID" };
-      if (!(qty >= 1) || qty > cfg.contracts || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
+      if (!(qty >= 1) || qty > MES_CLOSE_SANITY_MAX || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
       const r = await call("POST", `/order/${acct()}/place`, {
         accountId: cfg.accountId, exchSym, side, quantity: qty, orderType: ORDER_TYPE.MARKET, duration: DURATION.DAY, waitForOrderId: true,
+      }, { riskReducing: true });
+      if (!r.ok) return r;
+      return { ok: true, orderId: r.data?.orderId ?? null };
+    },
+
+    // A plain STOP order (GTC) that protects an existing position. Risk reducing, so allowed
+    // like a close. Quantity comes from the position, never above the sanity limit.
+    async placeProtectiveStop({ exchSym, side, quantity, stopPrice }) {
+      const qty = num(quantity), sp = num(stopPrice);
+      if (!exchSym || !/^XCME:MES\./.test(exchSym)) return { ok: false, error: "IRONBEAM_SYMBOL_NOT_MES" };
+      if (side !== "BUY" && side !== "SELL") return { ok: false, error: "IRONBEAM_SIDE_INVALID" };
+      if (!(qty >= 1) || qty > MES_CLOSE_SANITY_MAX || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
+      if (sp === null) return { ok: false, error: "IRONBEAM_STOP_REQUIRED" };
+      const r = await call("POST", `/order/${acct()}/place`, {
+        accountId: cfg.accountId, exchSym, side, quantity: qty, orderType: ORDER_TYPE.STOP, stopPrice: sp, duration: DURATION.GTC, waitForOrderId: true,
       }, { riskReducing: true });
       if (!r.ok) return r;
       return { ok: true, orderId: r.data?.orderId ?? null };
@@ -214,7 +233,8 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
     // Move a working STOP order (a bracket's stop child) and read it back.
     async moveStop({ orderId, quantity, stopPrice }) {
       const sp = num(stopPrice), q = num(quantity);
-      if (!orderId || sp === null || !(q >= 1) || q > cfg.contracts) return { ok: false, error: "IRONBEAM_MOVE_STOP_INPUT_INVALID" };
+      // Moving a stop never changes its size, so only the sanity limit applies (a 3-lot stop must move).
+      if (!orderId || sp === null || !(q >= 1) || q > MES_CLOSE_SANITY_MAX) return { ok: false, error: "IRONBEAM_MOVE_STOP_INPUT_INVALID" };
       const r = await call("PUT", `/order/${acct()}/update/${encodeURIComponent(orderId)}`, { orderId: String(orderId), quantity: q, stopPrice: sp });
       if (!r.ok) return r;
       const back = await this.getOrders("ANY");

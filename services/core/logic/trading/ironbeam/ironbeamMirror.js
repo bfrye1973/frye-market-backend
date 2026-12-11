@@ -240,8 +240,15 @@ export async function syncIronbeamMirrors({
         // Every working MES stop in this account belongs to this trade (one trade at a time,
         // account flat before entry). Covers bracket stops whose IDs were never returned.
         const ourParents = new Set([...(t.brackets || []), t.a?.orderId, t.b?.orderId].filter(Boolean).map(String));
-        const ours = (o) => (o?.exchSym ? (sym ? String(o.exchSym) === sym : isMes(o.exchSym)) : ourParents.has(String(o?.parentOrderId)));
-        const stops = allOrders.filter((o) => isWorking(o) && isStopOrder(o) && ours(o));
+        // Only stops of OUR brackets (owner Dec 11, 2026): never touch the owner's own stops
+        // in the same account, e.g. one placed with the ticket's Protect position.
+        const symOk = (o) => !o?.exchSym || (sym ? String(o.exchSym) === sym : isMes(o.exchSym));
+        const byParent = (o) => ourParents.has(String(o?.parentOrderId)) && symOk(o);
+        const bySymbol = (o) => (o?.exchSym ? symOk(o) : ourParents.has(String(o?.parentOrderId)));
+        // Prefer our own bracket stops; if none are found that way (ids unknown, or Ironbeam
+        // lists children differently), use the old symbol match so trailing never breaks.
+        const mine = allOrders.filter((o) => isWorking(o) && isStopOrder(o) && byParent(o));
+        const stops = mine.length ? mine : allOrders.filter((o) => isWorking(o) && isStopOrder(o) && bySymbol(o));
 
         if (posQty > 0 && stops.length === 0) {
           if (!t.noStopAlerted) {
@@ -331,8 +338,9 @@ export async function runIronbeamKillSwitch({
           const qty = Math.abs(num(p?.quantity) || 0);
           const side = positionSide(p);
           if (!qty || !isMes(p?.exchSym) || !side) { if (qty && isMes(p?.exchSym)) failed++; continue; }
-          const r = await client.placeFlattenOrder({ exchSym: p.exchSym, side: side === "LONG" ? "SELL" : "BUY", quantity: Math.min(qty, ironbeamConfig(env, account).contracts) });
-          if (r.ok && qty <= ironbeamConfig(env, account).contracts) flattened++; else if (r.ok) { flattened++; failed++; /* more left: next run */ } else failed++;
+          // Close the WHOLE position (owner Dec 11, 2026: never leave part of it open).
+          const r = await client.placeFlattenOrder({ exchSym: p.exchSym, side: side === "LONG" ? "SELL" : "BUY", quantity: qty });
+          if (r.ok) flattened++; else failed++;
         }
       } else failed++;
       const state = readMirrorState(env, account);
