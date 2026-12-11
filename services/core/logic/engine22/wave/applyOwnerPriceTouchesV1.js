@@ -888,9 +888,26 @@ function submicroP14Commit({card,minute,disk,updates,bars10m,now}){
   const hl=finite(card.killRule?.stopLine?.structuralHardLimit);
   const r=evaluateP14AbcV1({a,b,bCloseMs,stopLine,stopFromMs,hardLimit:hl,bars10m,now,stored:st});
   if(!r)return null;
-  updates[id]=r.store;
+  // Six-box Minute ladder (owner 12/11 07:21 AZ, from LADDER_SIX_BOX_1211_UTC: the card carries the r1000 row): each (ii) row's status from
+  // closed 10m bars after the (i) high bar: TOUCHED (first 10m low at / below it) / BROKEN_ON_CLOSE (first 10m close below it). Close events
+  // stored once final (cLowBreachV1), never backdated; with no bar evidence a row keeps its published state (e.g. reached by the owner A low).
+  const mLv=Array.isArray(minute?.levels)&&minute.levels.some(l=>l?.key==="r1000")?minute.levels:null;
+  const hiAt=mLv?parseOwnerAnchorAzTimeV1(minute?.w1?.high?.dateAz,minute?.w1?.high?.timeAz):null;
+  const mFrom=hiAt?.timeValid?Math.floor(hiAt.ms/A15_BAR_MS)*A15_BAR_MS+A15_BAR_MS:NaN;
+  const mStore=st?.minuteLadder&&typeof st.minuteLadder==="object"?st.minuteLadder:{};
+  const mEv=mLv&&Number.isFinite(mFrom)?Object.fromEntries(mLv.filter(l=>l?.key&&finite(l.price)!==null)
+    .map(l=>{const sd=mStore[l.key]??null,w=cLowBreachV1({line:l.price+1e-9,fromMs:mFrom,bars10m,now,stored:sd}),c=cLowBreachV1({line:l.price,fromMs:mFrom,bars10m,now,stored:sd});
+      return [l.key,w&&c?{wick:w.wick,close:c.close,store:{...(w.store.wick?{wick:w.store.wick}:{}),...(c.store.close?{close:c.store.close}:{})}}:null];})):null;
+  updates[id]=mEv?{...r.store,minuteLadder:Object.fromEntries(Object.entries(mEv).filter(([,e])=>e).map(([k,e])=>[k,e.store]))}:r.store;
   const f=x=>Number(x).toFixed(2);
   return()=>{
+    if(mEv&&minute){
+      minute.levels=minute.levels.map(l=>{const e=mEv[l?.key];if(!e||(!e.wick&&!e.close))return l;
+        const w=e.wick??e.close,ev={verified:true,evidenceClass:"MINUTE_W2_CLOSED_10M",rule:"LOW_AT_OR_BELOW_LEVEL",list:"MINUTE_W2_RETRACE",low:finite(w.low)};
+        const touched={...l,status:"TOUCHED",touchedAt:w.closeUtc,touchedAtUtc:w.closeUtc,touchBarStartUtc:w.barStartUtc,touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchEvidence:ev};
+        return e.close?{...touched,status:"BROKEN_ON_CLOSE",brokenOnClose:{closeUtc:e.close.closeUtc,barStartUtc:e.close.barStartUtc,close:e.close.close},
+          brokenAtUtc:e.close.closeUtc}:touched;});
+    }
     if(r.cLow){
       const lo={price:r.cLow.price,barStartUtc:r.cLow.barStartUtc,touchedAt:r.cLow.closeUtc,closeUtc:r.cLow.closeUtc,source:"ES_10M_COMPLETED_OHLC",steps:r.steps.length};
       card.cLowSoFar=lo;

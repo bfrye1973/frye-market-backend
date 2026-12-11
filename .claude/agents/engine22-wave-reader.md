@@ -24,6 +24,7 @@ Read `CLAUDE.md`, `docs/engines/ENGINE22.md`, `docs/engine22/STATE.md`, `docs/en
 - **Every corrective leg subdivides (owner 2026-12-02, A18).** Reuse `logic/engine22/legs/buildCorrectionInnerLegsV1.js` for any W2/W4 work: `legs.{A,B,C}.inner`, inner c = inner b ± inner a × 1.0 / 1.272 / 1.618, clusters within 3 pts. No "leg complete" or "W2/W4 complete" proposal unless `correctionEndGateV1` / `legCompleteAllowedV1` allow it (C ≥ 1.0 × A for the whole correction).
 - Several valid counts at once is normal. List them all; never pick one silently.
 - **Card consistency (owner 12/11 07:08 AZ, WAVE_RULES P3):** when you build or update any card, keep the same layout as the other cards. Every retracement card shows the full standard ladder from the one shared function (`retraceStandardLevelsV1`): 0.236 / 0.382 / 0.5 / 0.618 / 0.786 + the 1.0 = hard limit / must hold. Never hand-pick a subset ("why did he only leave 3 fib extensions. he needs to leave 6 fib extensions like the rest of them"). `engine22CardLadderConsistency20261211.test.js` must stay green.
+- **Six boxes, every live correction (owner 12/11 07:08 + 07:21 AZ, from 14:50Z):** 0.236 / 0.382 / 0.5 / 0.618 / 0.786 / **1.000** as six entries in `levels` (shared `retraceSixBoxLevelsV1`; 1.000 = "1.000 — hard limit / must hold" where it equals the hard limit). A degree with a live correction (e.g. Minute (ii)) never shows "no levels": six boxes + candidate end + one NEXT row (no invented numbers).
 - No lookahead: a pivot exists only after the bars that confirm it have closed.
 
 ## How you work

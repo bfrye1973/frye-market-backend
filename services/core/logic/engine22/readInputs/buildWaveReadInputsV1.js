@@ -153,7 +153,12 @@ function scannerSection(shadow, targetsCap = 8) {
 
 const lvl = l => ({
   key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price),
-  status: ["TOUCHED", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW", "BELOW_FLOOR"].includes(l?.status) ? l.status : "WATCH",
+  status: ["TOUCHED", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW", "BELOW_FLOOR", "BROKEN_ON_CLOSE"].includes(l?.status) ? l.status : "WATCH",
+  // Six-box ladder (owner 12/11 07:08 / 07:21 AZ): the 1.000 row label / flags and the closed-bar break (only on rows that carry them).
+  ...(typeof l?.displayLabel === "string" ? { displayLabel: l.displayLabel } : {}),
+  ...(l?.isHardLimit === true ? { isHardLimit: true } : {}),
+  ...(l?.isStopLine === true ? { isStopLine: true } : {}),
+  ...(l?.brokenOnClose ? { brokenOnClose: { closeUtc: l.brokenOnClose.closeUtc ?? null, barStartUtc: l.brokenOnClose.barStartUtc ?? null, close: num(l.brokenOnClose.close) } } : {}),
   ...(l?.touchPhase ? { touchPhase: l.touchPhase } : {}),
   levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
   // Closed-bar touches: the bar start (close = start + 10m), so readers and alerts can date a touch at its bar close.
@@ -438,6 +443,9 @@ function ladder(degree, model, sdLines = null) {
     levels: model.retraceStandard ? model.levels.map(l => ({ ...lvl(l), cConfirms: l?.cConfirms ? { ratio: num(l.cConfirms.ratio), price: num(l.cConfirms.price), label: l.cConfirms.label ?? null } : null })) : model.levels.map(lvl),
     ...(model.retraceStandard ? { retraceStandard: { fromUtc: model.retraceStandard.fromUtc ?? null, confirmPoints: num(model.retraceStandard.confirmPoints), label: model.retraceStandard.label ?? null },
       hardLimit: model.hardLimit ? { price: num(model.hardLimit.price), label: model.hardLimit.label ?? null } : null } : {}),
+    ...(model.w2EndCandidate ? { w2EndCandidate: { price: num(model.w2EndCandidate.price), depth: num(model.w2EndCandidate.depth), status: model.w2EndCandidate.status ?? null,
+      label: model.w2EndCandidate.label ?? null } } : {}),
+    ...(Array.isArray(model.next?.rows) ? { nextRows: model.next.rows.map(r => ({ row: r?.row ?? null, status: r?.status ?? null, numbersPublished: r?.numbersPublished === true, label: r?.label ?? null })) } : {}),
     // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),
     ...standDownWatchBlock(sdLines),

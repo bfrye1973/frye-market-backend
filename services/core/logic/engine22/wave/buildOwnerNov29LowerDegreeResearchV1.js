@@ -687,6 +687,26 @@ export function retraceStandardLevelsV1({ impulseStart, impulseEnd, cTargets = [
   return levels.map(l => { const tg = tags.get(l.key); return tg ? { ...l, cConfirms: { ratio: tg.ratio, price: tg.price,
     label: `C confirms (${Number.isInteger(tg.ratio) ? tg.ratio.toFixed(1) : String(tg.ratio)} × A at ${f2(tg.price)})` } } : l; });
 }
+// Six boxes (owner 12/11 07:08 AZ "he needs to leave 6 fib extensions like the rest of them" + the owner's other cards, e.g. the
+// Intermediate card: 0.236 / 0.382 / 0.5 / 0.618 / 0.786 / 1.000): from LADDER_SIX_BOX_1211_UTC every live retracement card publishes the
+// 1.000 as a visible level entry in `levels` (hardLimit stays). The 1.000 = the impulse start; labelled "1.000 — hard limit / must hold"
+// where it equals the card's hard limit. One shared function; earlier published views keep their 5 rows (point in time, Replay = LIVE).
+export const LADDER_SIX_BOX_1211_UTC = "2026-12-11T14:50:00Z";
+export const HARD_LIMIT_LEVEL_LABEL = "1.000 — hard limit / must hold";
+export const RETRACE_SIX_BOX_RATIOS = Object.freeze([0.236, 0.382, 0.5, 0.618, 0.786, 1]);
+export const sixBoxLadderAtV1 = t => Number(t) >= Date.parse(LADDER_SIX_BOX_1211_UTC);
+export function retraceOneLevelV1({ impulseStart, hardLimit = null, levelType = "CORRECTION_RETRACEMENT_OF_PRIOR_IMPULSE" } = {}) {
+  if (!(typeof impulseStart === "number" && Number.isFinite(impulseStart))) return null;
+  const price = tick(impulseStart), atHard = typeof hardLimit === "number" && Math.abs(hardLimit - price) < 1e-9;
+  return { key: "r1000", ratio: 1, label: "1.000", price, status: "WATCH", provisional: true, touchEvidenceAvailable: false, touchEvidenceType: null,
+    levelType, notWaveEnding: true, cConfirms: null, displayLabel: atHard ? HARD_LIMIT_LEVEL_LABEL : "1.000", ...(atHard ? { isHardLimit: true } : {}) };
+}
+// The six-box ladder: the 5 standard rows (retraceStandardLevelsV1, C tags kept) + the 1.000 row.
+export function retraceSixBoxLevelsV1({ impulseStart, impulseEnd, hardLimit = null, cTargets = [], levelType = "CORRECTION_RETRACEMENT_OF_PRIOR_IMPULSE" } = {}) {
+  const five = retraceStandardLevelsV1({ impulseStart, impulseEnd, cTargets, levelType });
+  const one = five ? retraceOneLevelV1({ impulseStart, hardLimit, levelType }) : null;
+  return five && one ? [...five, one] : null;
+}
 // Exported for tests (W2 and W4 branches of the one-list standard); used by the card builder below.
 export const applyRetraceStandardV1 = (w, t) => withRetraceStandard(w, t);
 const withRetraceStandard = (w, t) => {
@@ -702,11 +722,13 @@ const withRetraceStandard = (w, t) => {
     cTargets = w.w4BHigh && Array.isArray(ct?.levels) ? ct.levels : [];
     hard = w.hardFloor?.price ?? null; hardLabel = w.hardFloor?.label ?? null;
   } else return w;
-  const levels = retraceStandardLevelsV1({ impulseStart: start, impulseEnd: end, cTargets });
+  const six = sixBoxLadderAtV1(t);
+  const levels = six ? retraceSixBoxLevelsV1({ impulseStart: start, impulseEnd: end, cTargets, hardLimit: hard })
+    : retraceStandardLevelsV1({ impulseStart: start, impulseEnd: end, cTargets });
   if (!levels) return w;
   return { ...w, levels,
     ...(typeof hard === "number" ? { hardLimit: { ...(w.hardLimit ?? {}), price: hard, label: hardLabel } } : {}),
-    retraceStandard: { fromUtc: RETRACE_STANDARD_FROM_UTC, ratios: [0.236, 0.382, 0.5, 0.618, 0.786], confirmPoints: C_CONFIRM_POINTS,
+    retraceStandard: { fromUtc: RETRACE_STANDARD_FROM_UTC, ratios: six ? [...RETRACE_SIX_BOX_RATIOS] : [0.236, 0.382, 0.5, 0.618, 0.786], confirmPoints: C_CONFIRM_POINTS,
       cTagsAfterB: true, label: "One list: retracement of the prior impulse + hard limit; C targets only tag the nearest level within 3.00 pts" },
     ...(w.cTargets ? { cTargets: { ...w.cTargets, internalOnly: true } } : {}) };
 };
@@ -1691,7 +1713,10 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
   // Card consistency (owner 12/11 07:08 AZ, WAVE_RULES P3): the full standard ladder from the one shared function, like every other
   // retracement card (0.236 / 0.382 / 0.5 / 0.618 / 0.786 + the hard limit = A). 13:05Z-14:08Z the card was published with a hand-picked
   // 0.5 / 0.618 / 0.786 subset; that window keeps what was published (point in time, Replay matches LIVE).
-  const levels = Number(t) >= Date.parse(LADDER_CONSISTENCY_1211_UTC) ? raw : raw.filter(l => [0.5, 0.618, 0.786].includes(l.ratio));
+  // From LADDER_SIX_BOX_1211_UTC: + the 1.000 row = A (hard limit / must hold), same six boxes as every other card.
+  const six = sixBoxLadderAtV1(t);
+  const levels = six ? [...raw, retraceOneLevelV1({ impulseStart: A, hardLimit: A, levelType: "P14_C_RETEST_OF_A_TO_B" })]
+    : Number(t) >= Date.parse(LADDER_CONSISTENCY_1211_UTC) ? raw : raw.filter(l => [0.5, 0.618, 0.786].includes(l.ratio));
   const lv = r => levels.find(l => l.ratio === r)?.price ?? null;
   const confirm = { price: B, type: "FIVE_WAVES_UP_AND_CLOSE_ABOVE", rule: `5 waves up from C + a 10m close above B ${f2(B)}`, ownerConfirms: true, status: "NOT_YET",
     label: `P14 confirm: 5 waves up from C + a 10m close above B ${f2(B)}; owner confirms. Wave 1 starts at C, never at A` };
@@ -1726,7 +1751,8 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
     abc, abLeg: { from: at("submicro.p14.a.low"), to: at("submicro.p14.b.high"), length: len },
     cLowSoFar: null,
     fibMethod: "P14_C_RETEST_OF_A_TO_B", fibSource: "engine22.microW2W3TransitionFibs.v1",
-    levelsLabel: `C RETEST LEVELS (retrace of A ${f2(A)} -> B ${f2(B)}, ${f2(len)}): ${levels.map(l => `${l.ratio} ${f2(l.price)}`).join(" / ")}; MUST HOLD A ${f2(A)}`,
+    levelsLabel: six ? `C RETEST LEVELS (retrace of A ${f2(A)} -> B ${f2(B)}, ${f2(len)}): ${levels.map(l => l.ratio === 1 ? `1.000 ${f2(l.price)} (hard limit / must hold A)` : `${l.ratio} ${f2(l.price)}`).join(" / ")}`
+      : `C RETEST LEVELS (retrace of A ${f2(A)} -> B ${f2(B)}, ${f2(len)}): ${levels.map(l => `${l.ratio} ${f2(l.price)}`).join(" / ")}; MUST HOLD A ${f2(A)}`,
     levels,
     retraceStandard: { fromUtc: R, ratios: levels.map(l => l.ratio), label: "One list: the C retest of A -> B (standard ladder) + must hold A (1.0 = the hard limit)" },
     hardLimit: { price: A, rule: "P14_C_STAYS_ABOVE_A", label: `MUST HOLD A ${f2(A)}: C stays above A (a 10m close below = A-B-C void, Minute (ii) still running — watch for a new low)` },
@@ -1742,8 +1768,20 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
     ...common,
   };
   // ---- Minute: (ii) end CANDIDATE = A; (iii) not started until the P14 confirm.
-  const minLevels = bm.levels.map(l => (A <= l.price ? { ...l, status: "TOUCHED", touchedAt: aBar, touchedAtUtc: aBar, touchEvidenceAvailable: true, touchEvidenceType: "OWNER_P14_A_LOW",
+  const minLevels = (bm.levels ?? []).map(l => (A <= l.price ? { ...l, status: "TOUCHED", touchedAt: aBar, touchedAtUtc: aBar, touchEvidenceAvailable: true, touchEvidenceType: "OWNER_P14_A_LOW",
     touchEvidence: { verified: false, evidenceClass: "OWNER_P14_A_LOW", rule: "LEVEL_AT_OR_ABOVE_OWNER_P14_A", aLow: A } } : l));
+  // From LADDER_SIX_BOX_1211_UTC (owner 12/11 07:21 AZ "where are the minute 2 down new fibs too"): the six-box ladder of (ii) = retrace of
+  // (i) via the shared function (the 5 rows as before + 1.000 = the (i) start = hard limit / stop line). Status from closed 10m bars in the
+  // touch layer (TOUCHED / BROKEN_ON_CLOSE); until a bar shows it, a row the owner A low reached stays TOUCHED (OWNER_P14_A_LOW).
+  const i0 = bm.w1.low.price, i1 = bm.w1.high.price, wLen = tick(i1 - i0);
+  if (six) {
+    const one = retraceOneLevelV1({ impulseStart: i0, hardLimit: hl, levelType: bm.levels[0]?.levelType ?? "W2_RETRACEMENT_OF_W1" });
+    const std = retraceSixBoxLevelsV1({ impulseStart: i0, impulseEnd: i1, hardLimit: hl, levelType: one.levelType });
+    // The shared ladder sets the rows; the published 5 keep their state (touch evidence, C tags) when the prices match.
+    const ladder = std.map(l => { const o = minLevels.find(x => x.key === l.key && x.price === l.price); return o ?? (l.key === "r1000" ? { ...one, ...(S === one.price ? { isStopLine: true } : {}) } : l); });
+    minLevels.splice(0, minLevels.length, ...ladder);
+  }
+  const depth = Math.round(((i1 - A) / wLen) * 100) / 100;
   const iLen = tick(bm.w1.high.price - A);
   const minute = {
     ...bm, stage: MINUTE_W2_END_P14_A_STAGE,
@@ -1754,8 +1792,12 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
       { wave: 3, mark: m[2], from: null, to: null, length: null, status: "NOT_STARTED" }],
     abc: { ...bm.abc, c: { status: "END_CANDIDATE", low: A, lowDateAz: aA.dateAz ?? null, lowTimeAz: aA.timeAz ?? null },
       label: `${m[1]} ABC: A ${f2(bm.abc.a.start)} -> ${f2(bm.abc.a.end)} (${f2(bm.abc.a.length)}), B ${f2(bm.abc.b.price)}, C end CANDIDATE ${f2(A)} (P14 A)` },
-    levelsLabel: `${m[1]} RETRACE OF ${m[0]} (reference; all reached by A ${f2(A)}); HARD LIMIT ${f2(hl)}`,
+    levelsLabel: six ? `${m[1]} RETRACE OF ${m[0]} ${f2(i0)} -> ${f2(i1)} (${f2(wLen)}): ${minLevels.map(l => l.ratio === 1 ? `1.000 ${f2(l.price)} (hard limit / stop line)` : `${l.ratio} ${f2(l.price)}`).join(" / ")}; ${m[1]} end CANDIDATE ${f2(A)} (depth ${depth.toFixed(2)})`
+      : `${m[1]} RETRACE OF ${m[0]} (reference; all reached by A ${f2(A)}); HARD LIMIT ${f2(hl)}`,
     levels: minLevels,
+    ...(six ? { retraceStandard: { ...(bm.retraceStandard ?? {}), ratios: [...RETRACE_SIX_BOX_RATIOS], sixBoxFromUtc: LADDER_SIX_BOX_1211_UTC,
+      label: `One list: (ii) retrace of (i) ${f2(i0)} -> ${f2(i1)} (standard ladder) + 1.000 = the hard limit / stop line ${f2(hl)}` },
+      w2EndCandidate: { price: A, depth, status: "CANDIDATE", ownerConfirms: true, label: `${m[1]} end CANDIDATE ${f2(A)} (P14 A; depth ${depth.toFixed(2)} of ${m[0]} ${f2(wLen)})` } } : {}),
     mustHold: { price: S, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(S)}`, status: "WATCHING", armedFromUtc: bBar, result: stopResult,
       label: `${stopRuleLabel} = ${stopResult}`, stopsNewTrades: true, ownerToConfirm: sl.ownerToConfirm === true, stopLine, wiredToTransitionEngine: false },
     confirmRule: { timeframe: "10m", type: "FIVE_WAVES_UP_AND_CLOSE_ABOVE", price: B, status: "OWNER_GIVEN", rule: confirm.rule, ownerConfirms: true,
@@ -1765,7 +1807,10 @@ export function buildP14Abc1211V1({ card = {}, t = null, base = null } = {}) {
     structuralReference: hl, structuralReferenceLabel: bm.hardLimit.label,
     innerDegree: { degree: "submicro", label: `After the ${m[1]} low: Submicro P14 A ${f2(A)} · B ${f2(B)} · C retest in progress (owner ${azShort(quoteAz)} AZ)` },
     completionRule: `${m[1]} is done only on the P14 confirm (5 waves up from Submicro C + a 10m close above B ${f2(B)}; owner confirms)`,
-    next: { status: "W3_NOT_STARTED", levels: [], label: `${m[2]} not started until the P14 confirm (owner confirms)` },
+    next: six ? { status: "W3_NOT_STARTED", levels: [],
+      rows: [{ row: "NEXT", status: "NEXT", wave: "W3", mark: m[2], numbersPublished: false, label: `${m[2]} targets publish from C after the P14 confirm (wave 1 starts at C)` }],
+      label: `NEXT: ${m[2]} targets publish from C after the P14 confirm (wave 1 starts at C)` }
+      : { status: "W3_NOT_STARTED", levels: [], label: `${m[2]} not started until the P14 confirm (owner confirms)` },
     previousView: { stage: bm.stage, fromUtc: bm.recountFromUtc, untilUtc: R, note: "the 12/08-12/09 (iii) candidate / 7190 views ended with the owner recount" },
     ...common,
   };

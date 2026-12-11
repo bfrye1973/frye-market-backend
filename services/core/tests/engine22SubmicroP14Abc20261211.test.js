@@ -139,7 +139,7 @@ test("C retest: running low from closed 10m bars since B touches the levels at t
   assert.deepEqual([s.cLowSoFar.price, s.cLowSoFar.closeUtc, s.abc.c.lowSoFar], [7024, "2026-12-11T15:10:00Z", 7024]);
   // Full standard ladder from 14:08Z (owner 12/11 07:08 AZ, card consistency): 0.236 touched by the chop low 7050 at the first bar close after B.
   assert.deepEqual(s.levels.map(l => [l.ratio, l.status, l.touchedAt ?? null]), [[0.236, "TOUCHED", "2026-12-11T12:10:00Z"], [0.382, "TOUCHED", "2026-12-11T14:10:00Z"],
-    [0.5, "TOUCHED", "2026-12-11T14:10:00Z"], [0.618, "TOUCHED", "2026-12-11T15:10:00Z"], [0.786, "WATCH", null]]);
+    [0.5, "TOUCHED", "2026-12-11T14:10:00Z"], [0.618, "TOUCHED", "2026-12-11T15:10:00Z"], [0.786, "WATCH", null], [1, "WATCH", null]]); // + 1.000 = A (six boxes)
   assert.equal(s.levels[2].touchEvidenceType, "ES_10M_COMPLETED_OHLC");
   const later = cards(view(ms("2026-12-11T20:00:00Z"), [], {storePath: store})).submicro;
   assert.deepEqual([later.cLowSoFar.price, later.levels.find(l => l.ratio === 0.618).status], [7024, "TOUCHED"]);
