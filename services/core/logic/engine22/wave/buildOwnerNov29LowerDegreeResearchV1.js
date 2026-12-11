@@ -1844,6 +1844,7 @@ export const SUBMICRO_RED_B_STAGE = "SUBMICRO_RED_B_DOWN_AFTER_RED_A_ABC";
 export const SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE = "SUBMICRO_RED_A_ABC_POINTS_FAILED_CHECKS";
 export const RED_A_C_TARGET_RATIOS = Object.freeze([1, 1.272, 1.618, 2]);
 export const RED_B_READER_RATIOS = Object.freeze([0.5, 0.618, 0.786]);
+export const RED_A_C_UP_BOX_RATIOS = Object.freeze([0.618, 1, 1.272, 1.618, 2, 2.618]);
 export function buildSubmicroRedAAbc1211V1({ card = {}, t = null, base = null, fromUtc = SUBMICRO_RED_A_ABC_FALLBACK_UTC } = {}) {
   if (!(Number(t) >= Date.parse(fromUtc)) || !base?.submicro || base.submicro.stage !== SUBMICRO_P14_C_RETEST_STAGE || !base.minute) return null;
   const pa = card["submicro.ra.a.low"], ph = card["submicro.ra.a.high"], pb = card["submicro.ra.b.low"], pc = card["submicro.ra.c.high"];
@@ -1878,6 +1879,13 @@ export function buildSubmicroRedAAbc1211V1({ card = {}, t = null, base = null, f
   const six = retraceSixBoxLevelsV1({ impulseStart: A0, impulseEnd: C, hardLimit: A0, levelType: "RED_B_RETRACE_OF_RED_A" });
   if (!six) return null;
   const levels = six.map(l => ({ ...l, key: `redB.${l.key}` }));
+  // Owner 12/11 10:46 AZ "i need the c submicro fibs up": c-up extension six boxes (b + a x ratio, 0.25 rounding), shown first on the card.
+  // Display only (displayOnly: Engine 3 / Engine 4 readers skip them; the reader set stays the red (B) readerRatios). Own keys redAc.*.
+  const cUpHigh = Math.max(C, ...[pc.feedPrice].filter(x => typeof x === "number" && Number.isFinite(x)));
+  const cUpLevels = RED_A_C_UP_BOX_RATIOS.map(r => { const price = tick(B + aLen * r);
+    const status = Math.abs(price - C) <= C_CONFIRM_POINTS + 1e-9 ? "TAGGED" : price <= cUpHigh ? "TOUCHED" : "WATCH";
+    return { key: `redAc.${r}`, ratio: r, price, displayOnly: true, levelType: "RED_A_C_UP_EXTENSION_OF_A", status,
+      label: `c up ${r === 1 ? "1.000" : r === 2 ? "2.000" : String(r)} ${f2(price)}${status === "TAGGED" ? ` (TAGGED: owner c end ${f2(C)})` : ""}` }; });
   const tg = pc.ownerTargets && typeof pc.ownerTargets === "object" ? pc.ownerTargets : {};
   const redBTarget = num(tg.redB) ? tg.redB : null, redCTarget = num(tg.redC) ? tg.redC : null;
   const cBar = azBarCloseIso(pc);
@@ -1911,7 +1919,8 @@ export function buildSubmicroRedAAbc1211V1({ card = {}, t = null, base = null, f
     bLowSoFar: null,
     fibMethod: "RED_B_RETRACE_OF_RED_A", fibSource: "engine22.retraceSixBoxLevelsV1",
     levelsLabel: `RED (B) RETRACE OF RED (A) ${f2(A0)} -> ${f2(C)} (${f2(redALen)}): ${levels.map(l => l.ratio === 1 ? `1.000 ${f2(l.price)} (hard limit / must hold)` : `${l.ratio} ${f2(l.price)}`).join(" / ")}`,
-    levels,
+    levels: [...cUpLevels, ...levels],
+    cUpLevels, cUpLabel: `C UP FIBS (c = b ${f2(B)} + a ${f2(aLen)} x RATIO): ${cUpLevels.map(l => `${l.ratio} ${f2(l.price)} ${l.status}`).join(" / ")} — display only`,
     retraceStandard: { fromUtc, sixBoxFromUtc: fromUtc, ratios: levels.map(l => l.ratio), label: "One list: red (B) retrace of red (A) (six boxes) + 1.000 = the (A) start (hard limit, display only)" },
     readerRatios: [...RED_B_READER_RATIOS],
     hardLimit: { price: A0, rule: "RED_B_STAYS_ABOVE_RED_A_START", label: `MUST HOLD ${f2(A0)}: (B) cannot go below the (A) start (a 10m close below = ${voidText})` },

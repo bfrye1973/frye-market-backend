@@ -48,13 +48,17 @@ test("guard: before the switch every view = main (5 rows + hardLimit; P14 card 3
   for (let t = ms("2026-12-03T23:30:00Z"); t <= ms("2026-12-12T06:00:00Z"); t += 10 * 60000) {
     for (const [degree, card] of Object.entries(flAt(t))) {
       if (!card || typeof card !== "object" || card.live === false || !card.retraceStandard) continue;
-      const ratios = (card.levels ?? []).map(l => l.ratio), hard = card.hardLimit?.price;
+      // Owner 12/11 10:46 AZ: the red (B) card also shows the c-up fib boxes (redAc.*, display only) ahead of its six-box ladder.
+      const cUp = (card.levels ?? []).filter(l => String(l?.key ?? "").startsWith("redAc."));
+      if (cUp.length) assert.ok(cUp.length === 6 && cUp.every(l => l.displayOnly === true), degree);
+      const lv = (card.levels ?? []).filter(l => !String(l?.key ?? "").startsWith("redAc."));
+      const ratios = lv.map(l => l.ratio), hard = card.hardLimit?.price;
       assert.equal(typeof hard, "number", degree);
       if (t >= SIX) {
         checkedSix.add(`${degree}|${card.stage}`);
         assert.deepEqual(ratios, [...STANDARD, 1], `${new Date(t).toISOString()} ${degree}`);
-        assert.deepEqual([card.levels[5].price, card.levels[5].displayLabel, card.levels[5].isHardLimit, card.levels[5].displayOnly], [hard, HARD_LIMIT_LEVEL_LABEL, true, true], degree);
-        assert.ok(card.levels.slice(0, 5).every(l => l.displayOnly === undefined), degree);
+        assert.deepEqual([lv[5].price, lv[5].displayLabel, lv[5].isHardLimit, lv[5].displayOnly], [hard, HARD_LIMIT_LEVEL_LABEL, true, true], degree);
+        assert.ok(lv.slice(0, 5).every(l => l.displayOnly === undefined), degree);
         continue;
       }
       checked.add(`${degree}|${card.stage}`);
