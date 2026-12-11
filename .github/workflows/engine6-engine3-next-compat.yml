@@ -1,0 +1,22 @@
+name: Engine6 source-next compatibility
+on:
+  push:
+    branches:
+      - engine6-next-source-hold-compat-757
+  workflow_dispatch:
+jobs:
+  engine6-source-next:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Engine6 source gate syntax
+        run: node --check services/core/logic/engine6/engine3V7LiveGate.js
+      - name: Syntax check canonical snapshot with NEXT scoped target floor
+        run: node --check services/core/jobs/buildStrategySnapshot.js
+      - name: Source-next and legacy-v7 contract regression
+        run: node --test services/core/tests/engine6Engine3NextCompatibility.test.js
