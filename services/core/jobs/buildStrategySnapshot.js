@@ -9145,6 +9145,7 @@ patchedConfluence.context.reaction.paperScalpReaction =
         engine22WaveStrategy,
         engine18ZoneRead: patchedConfluence.context?.liquidity?.engine18ZoneRead ?? null,
         engine4V8: patchedConfluence.context?.volume?.engine4V8 ?? null,
+        engine26Location: engine26LocationV3,
         zoneInventory,
       });
       patchedConfluence.context.reaction.engine3Next = nextRun.record;

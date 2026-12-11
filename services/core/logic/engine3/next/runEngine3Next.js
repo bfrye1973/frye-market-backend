@@ -2,7 +2,7 @@
 //
 // Inputs are the objects the snapshot already has in-process: the Engine 26 candidate + handoff (the zone; Engine 3
 // never picks its own), completed 1m / 5m / 10m bars, the as-of price, the Engine 22 strategy (Submicro card, alert only),
-// the Engine 18 zone read (context) and the Engine 4 v8 record (only for the visit id Engine 6 matches — audit #5, OPEN).
+// the Engine 18 zone read (context) and Engine 26's location v3 (the visit id, visit start and approach side: one source).
 //
 // Outputs:
 //   record     engine3.next.record.v1 — what the new engine says, for the dashboard, the daily report and the Chart Reader.
@@ -67,6 +67,19 @@ export function priceCheck(currentPrice, rawBars1m, now, { rangeTol = 1, maxDiff
   return { price: null, source: "UNAVAILABLE", ok: false };
 }
 
+/**
+ * Engine 26's visit for this zone (one source for the visit and the approach side; audit #5 / #7). Engine 26 location v3
+ * publishes every active zone with visitId, visitStartedAt and approachSide (ABOVE / BELOW / UNKNOWN). Null when absent.
+ */
+export function engine26VisitFor(engine26Location, g) {
+  const zs = Array.isArray(engine26Location?.zones) ? engine26Location.zones : [];
+  const z = zs.find((x) => Math.abs(num(x.lo ?? x.low) - g.low) <= 0.01 && Math.abs(num(x.hi ?? x.high) - g.high) <= 0.01);
+  if (!z || !z.visitId) return null;
+  const startMs = Date.parse(z.visitStartedAt ?? "");
+  const side = z.approachSide === "ABOVE" || z.approachSide === "BELOW" ? z.approachSide : null;
+  return { visitId: String(z.visitId), visitStartMs: Number.isFinite(startMs) ? startMs : null, approachSide: side };
+}
+
 /** Next owner zones from the Engine 26 alarm (GO end: next zone reached). */
 const zoneOf = (z) => (z && num(z.low) !== null && num(z.high) !== null ? { low: num(z.low), high: num(z.high) } : null);
 /** Next zones above / below this one from the owner zone inventory (read only), when the Engine 26 alarm has none. */
@@ -93,7 +106,7 @@ export function entryTiming(go, b5, b10, entryCandle = NEXT_CONFIG.entryCandle) 
 
 export function runEngine3NextCycle({
   engine26LocationCandidate = null, engine26ReactionHandoff = null, bars1m = [], bars5m = [], bars10m = [], currentPrice = null,
-  evaluationTimeMs = null, engine22WaveStrategy = null, engine18ZoneRead = null, engine4V8 = null, zoneInventory = null, config = NEXT_CONFIG,
+  evaluationTimeMs = null, engine22WaveStrategy = null, engine18ZoneRead = null, engine4V8 = null, engine26Location = null, zoneInventory = null, config = NEXT_CONFIG,
 } = {}) {
   const now = num(evaluationTimeMs);
   const evaluatedAt = now !== null ? new Date(now).toISOString() : null;
@@ -113,10 +126,12 @@ export function runEngine3NextCycle({
         price: px.price, priceFeed: px, location };
       return { record, asV7: toV7Contract({ record, location, now, entry: null }) };
     }
-    const visitStartMs = engine4V8?.zoneId && String(engine4V8.zoneId) === String(location.zoneId) ? Date.parse(engine4V8.visitStartedAt ?? "") : NaN;
+    // One source for the visit and the approach side: Engine 26 (audit #5 / #7); else the location read's side.
+    const e26Visit = engine26VisitFor(engine26Location, g);
+    const approachSide = e26Visit?.approachSide ?? (location.approachSide === "ABOVE" || location.approachSide === "BELOW" ? location.approachSide : null);
     const d = decideZone({
       zone: { low: g.low, high: g.high, midline: g.midline }, bars1m: b1, bars5m: b5, bars10m: b10given, now, price: px.price,
-      visitStartMs: Number.isFinite(visitStartMs) ? visitStartMs : null, card: card?.read ? card : null,
+      visitStartMs: e26Visit?.visitStartMs ?? null, approachSide, card: card?.read ? card : null,
       liquidity: engine18ZoneRead ? { read: true, data: engine18ZoneRead } : null,
       nextZoneAbove: zoneOf(location.nearestAbove) ?? nextZonesFromInventory(zoneInventory, g).above,
       nextZoneBelow: zoneOf(location.nearestBelow) ?? nextZonesFromInventory(zoneInventory, g).below,
@@ -130,8 +145,8 @@ export function runEngine3NextCycle({
       health: { ok: d.ok !== false && px.price !== null && d.stale !== true, warnings: [...(d.stale ? ["STALE_DATA"] : []),...(px.mismatch ? ["PRICE_FEED_MISMATCH"] : []), ...(px.unchecked ? ["PRICE_FEED_UNCHECKED"] : []), ...(px.price === null ? ["NO_AS_OF_PRICE"] : [])] },
       state: d.state, reason: d.reason ?? null, price: px.price, priceFeed: px,
       zone: d.zone ?? { low: g.low, high: g.high, midline: g.midline }, zoneId: location.zoneId, candidateId: location.candidateId,
-      engine26Authorized: location.engine26Authorized, priceInZoneOrBand: location.priceInZoneOrBand, approachSide: location.approachSide,
-      visit: d.visit ?? null, visitId: engine4V8?.zoneId && String(engine4V8.zoneId) === String(location.zoneId) ? engine4V8.visitId ?? null : null,
+      engine26Authorized: location.engine26Authorized, priceInZoneOrBand: location.priceInZoneOrBand, approachSide,
+      visit: d.visit ?? null, visitId: e26Visit?.visitId ?? null, visitStartMs: e26Visit?.visitStartMs ?? null,
       winning: d.winning ?? null, negotiating: d.negotiating === true,
       go: d.go ?? null, entry, lastGo: d.lastGo ?? null, history: d.history ?? [], waiting: d.waiting ?? null, 
       alerts: d.alerts ?? null, context: d.context ?? null, engine22Card: card?.read ? { wave: card.wave ?? null, direction: card.direction ?? null, text: card.text ?? null } : { read: false, reason: card?.reasonIfNot ?? null },
@@ -152,7 +167,10 @@ export function toV7Contract({ record, location, now, entry }) {
   const go = record?.go ?? null;
   const dir = go ? go.side : "WAIT";
   const warnings = record?.health?.warnings ?? [];
-  const entryOk = go && entry?.ok === true && location?.priceInZoneOrBand === true ? "yes" : "no";
+  // A GO allows a new entry only in the Engine 26 visit it started in (audit #6: a GO from before this visit / candidate
+  // never authorizes an entry under it). Unknown visit start = no entry.
+  const sameVisit = go && Number.isFinite(record?.visitStartMs) && go.startMs >= Math.floor(record.visitStartMs / 600000) * 600000;
+  const entryOk = go && sameVisit && entry?.ok === true && location?.priceInZoneOrBand === true ? "yes" : "no";
   return {
     schema: "engine3.v7.record.v1", engine3Source: "next", nextSchema: NEXT_RECORD_SCHEMA,
     ok: record?.ok === true, error: record?.error ?? null, health: { ok: record?.health?.ok === true },
@@ -160,14 +178,14 @@ export function toV7Contract({ record, location, now, entry }) {
     // No grades in the new engine (owner Dec 10 19:15: "drop the grades"); Zone Lab learns how to grade from outcomes.
     direction: dir, grade: null, entryOk,
     heldCycles: go && Number.isFinite(now) ? Math.floor((now - go.startMs) / MIN) + 1 : 0,
-    reason: go ? `${go.signal} ${go.side} since ${new Date(go.startMs).toISOString()}${entryOk === "yes" ? "" : ` · entry waits: ${entry?.candlesInDirection ?? 0}/${entry?.needed ?? 2} candles`}` : record?.reason ?? "WAIT",
+    reason: go ? `${go.signal} ${go.side} since ${new Date(go.startMs).toISOString()}${entryOk === "yes" ? "" : !sameVisit ? " · no entry: the GO started before this Engine 26 visit" : ` · entry waits: ${entry?.candlesInDirection ?? 0}/${entry?.needed ?? 2} candles`}` : record?.reason ?? "WAIT",
     location: location ? {
       price: record?.price ?? null, priceInZoneOrBand: location.priceInZoneOrBand, zoneId: location.zoneId, candidateId: location.candidateId,
       zone: location.zone, engine26Authorized: location.engine26Authorized, approachSide: location.approachSide,
       priceFeedMismatch: warnings.includes("PRICE_FEED_MISMATCH") ? record?.priceFeed?.mismatch ?? true : null,
     } : { price: null },
-    // The call is made under the Engine 26 candidate active now (the new engine is stateless: a different candidate = a new read).
-    call: go ? { candidateId: location?.candidateId ?? null, side: go.side, signal: go.signal, atMs: go.startMs } : null,
+    // The call carries the Engine 26 visit; only a GO that started in this visit can make entryOk yes (above).
+    call: go ? { candidateId: location?.candidateId ?? null, visitId: record?.visitId ?? null, side: go.side, signal: go.signal, atMs: go.startMs, inThisVisit: sameVisit === true } : null,
     visit: { visitId: record?.visitId ?? null, approachSide: location?.approachSide ?? null, startedAtMs: record?.visit?.startMs ?? null },
     go: go ? { active: true, direction: go.side, startedAtMs: go.startMs, priceVsEntryArea: "INSIDE", source: "next" } : { active: false },
   };

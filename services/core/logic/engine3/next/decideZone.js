@@ -12,7 +12,7 @@
 // Pure; throws only on programming errors (the caller catches).
 
 import { NEXT_CONFIG, NEXT_VERSION } from "./nextConfig.js";
-import { completed, build10m, zoneOf, episodeOf } from "../reader/readZone.js";
+import { completed, build10m, zoneOf } from "../reader/readZone.js";
 import { zoneBufferPoints } from "../v7/zoneBuffer.js";
 
 const MIN = 60000;
@@ -46,6 +46,36 @@ const held = (D, c, z, cfg) => (D === "LONG" ? c >= z.midline - cfg.holdBandPts 
 const inZone = (c, z) => c >= z.low && c <= z.high;
 /** The first candle that closes after `ms` (candles, not clock: a halt or weekend in between is skipped). */
 const nextAfter = (bars, ms) => bars.find((x) => x.closeTimeMs > ms) ?? null;
+
+/**
+ * The visit (audit #5 / #7 / N7). Touching = the 10m candle reaches the drawn zone or its buffer on the APPROACH side only
+ * (§8: no buffer on the far side; unknown side = the drawn zone only). Engine 26's visit start and approach side are used
+ * when given (one source); otherwise the last run of touching candles and the side of the last 10m close outside the zone
+ * and both buffers (Engine 26's rule). Returns { startMs, approachSide, away } or { startMs: null }.
+ */
+export function visitOf(b10, z, { approachSide = null, visitStartMs = null } = {}) {
+  const sideFromCloses = (before) => {
+    let side = null;
+    for (const b of before) { if (b.close > z.high + z.buffer) side = "ABOVE"; else if (b.close < z.low - z.buffer) side = "BELOW"; }
+    return side;
+  };
+  const touches = (b, side) => b.high >= z.low - (side === "BELOW" ? z.buffer : 0) && b.low <= z.high + (side === "ABOVE" ? z.buffer : 0);
+  if (fin(visitStartMs)) {
+    const startMs = Math.floor(visitStartMs / TEN) * TEN;
+    const side = approachSide ?? sideFromCloses(b10.filter((b) => b.closeTimeMs <= startMs));
+    const after = b10.filter((b) => b.startMs >= startMs);
+    return { startMs, approachSide: side, away: after.length ? !touches(after.at(-1), side) : false };
+  }
+  for (let i = b10.length - 1; i >= 0; i--) {
+    const side = approachSide ?? sideFromCloses(b10.slice(0, i));
+    if (!touches(b10[i], side)) continue;
+    let j = i;
+    while (j > 0 && touches(b10[j - 1], approachSide ?? sideFromCloses(b10.slice(0, j - 1)))) j--;
+    const startMs = b10[j].startMs;
+    return { startMs, approachSide: approachSide ?? sideFromCloses(b10.slice(0, j)), away: i !== b10.length - 1 };
+  }
+  return { startMs: null, approachSide: null, away: false };
+}
 
 /** Strategy 1 stop: 0.25% beyond the far edge, rounded outward to the tick (same formula as v7 / Engine 26B). */
 export function strategy1Stop(D, z, cfg = NEXT_CONFIG) {
@@ -183,11 +213,11 @@ export function engine22Alert(card, z) {
 
 /**
  * Decide at Brian's zone. Inputs: zone {low, high, midline?}, bars (1m and/or 5m, 10m optional), now, optional price,
- * visitStartMs, Engine 22 card, Engine 18 liquidity,
+ * visitStartMs + approachSide (Engine 26's, one source), Engine 22 card, Engine 18 liquidity,
  * nextZoneAbove / nextZoneBelow {low, high},
  * priceFeedOk (false = bad price, no new GO).
  */
-export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = [], now = null, price = null, visitStartMs = null,
+export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = [], now = null, price = null, visitStartMs = null, approachSide = null,
   card = null, liquidity = null, nextZoneAbove = null, nextZoneBelow = null, priceFeedOk = true,
   config = NEXT_CONFIG } = {}) {
   const cfg = config;
@@ -199,16 +229,11 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   if (!b5.length) b5 = build5m(b1);
   let b10 = completed(bars10m, "10m", now);
   if (!b10.length) b10 = b5.length ? build10m(b5, FIVE) : build10m(b1, MIN);
-  // The visit: the run of 10m candles that touched the zone area. A GO outlives the visit (owner 18:32: leaving the zone
-  // does not end a GO), so when price has left, the last visit in the window is still replayed to now.
-  let ep = episodeOf(b10, z, visitStartMs);
-  let away = false;
-  if (!fin(ep.startMs)) {
-    const lastTouch = [...b10].reverse().findIndex((b) => b.high >= z.low - z.buffer && b.low <= z.high + z.buffer);
-    if (lastTouch < 0) return { ...base, ok: true, state: "WAIT", reason: "NOT_AT_ZONE", zone: { low: z.low, high: z.high, midline: z.midline } };
-    ep = episodeOf(b10.slice(0, b10.length - lastTouch), z, visitStartMs);
-    away = true;
-  }
+  // The visit (one source: Engine 26's visit start + approach side when given). A GO outlives the visit (owner 18:32:
+  // leaving the zone does not end a GO), so when price has left, the last visit in the window is still replayed to now.
+  const ep = visitOf(b10, z, { approachSide, visitStartMs });
+  if (!fin(ep.startMs)) return { ...base, ok: true, state: "WAIT", reason: "NOT_AT_ZONE", zone: { low: z.low, high: z.high, midline: z.midline } };
+  const away = ep.away;
   const e10 = b10.filter((b) => b.startMs >= ep.startMs), e5 = b5.filter((b) => b.startMs >= ep.startMs);
   // Stale data (§0c): the newest completed 5m candle is older than staleAfterMin -> no new GO now, record unhealthy.
   const stale = !b5.length || now - b5.at(-1).closeTimeMs > cfg.staleAfterMin * MIN;

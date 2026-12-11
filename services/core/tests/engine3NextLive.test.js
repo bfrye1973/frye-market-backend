@@ -20,8 +20,10 @@ const CAND = { active: true, candidateId: "c1", zoneId: "z1", entryZone: { low: 
   setupClass: "NEGOTIATED_ZONE_ROTATION", identitySetupKey: "NEGOTIATED_ZONE_ROTATION", candidateIdentityVersion: "engine26.strategy1.v2.1" };
 const HAND = { candidateActive: true, authorizeEngine3Evaluation: true, terminalLifecycle: false, candidateId: "c1", zoneId: "z1" };
 const ones = (price, at) => [{ time: (at - MIN) / 1000, open: price, high: price + 0.5, low: price - 0.5, close: price, volume: 1 }];
+// Engine 26 location v3: the visit (id, start, approach side) — the one source for the visit (audit #5 / #7).
+const E26LOC = (over = {}) => ({ zones: [{ id: "z1", lo: 7000, hi: 7040, visitId: "v1", visitStartedAt: new Date(T0 + 10 * MIN).toISOString(), approachSide: "BELOW", ...over }] });
 const run = (extra = {}) => runEngine3NextCycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, bars5m: B5, bars1m: ones(7031, END),
-  currentPrice: 7031, evaluationTimeMs: END, ...extra });
+  currentPrice: 7031, evaluationTimeMs: END, engine26Location: E26LOC(), ...extra });
 
 test("live switch is OFF by default", () => {
   assert.equal(engine3NextLiveEnabled({}), false);
@@ -44,13 +46,38 @@ test("Engine 6 live gate approves the new engine's record only with Engine 4 v8 
   const v8 = { ok: true, health: { ok: true }, evaluatedAt: new Date(END).toISOString(), side: "BUYERS", state: "CONFIRMED", visitId: "v1", zoneId: "z1",
     confirmedAtBarCloseMs: END - 5 * MIN, visitStartedAt: new Date(T0 + 10 * MIN).toISOString() };
   const { asV7 } = run({ engine4V8: v8 });
-  assert.equal(asV7.visit.visitId, "v1");
+  assert.equal(asV7.visit.visitId, "v1"); // Engine 26's visit id, not copied from Engine 4
   const e4 = engine4ConfirmFromV8({ v8, v7: asV7, evaluationTimeMs: END });
   const gate = evaluateEngine3V7LiveGate({ v7: asV7, engine4Confirm: e4, engine26LocationCandidate: CAND, evaluationTimeMs: END });
   assert.deepEqual(gate.blockers, []);
   assert.equal(gate.approved, true);
   const e4bad = engine4ConfirmFromV8({ v8: { ...v8, side: "SELLERS" }, v7: asV7, evaluationTimeMs: END });
   assert.equal(evaluateEngine3V7LiveGate({ v7: asV7, engine4Confirm: e4bad, engine26LocationCandidate: CAND, evaluationTimeMs: END }).approved, false);
+});
+
+test("visit comes from Engine 26, not Engine 4: Engine 4 on a different visit id -> Engine 6 blocks", () => {
+  const v8 = { ok: true, health: { ok: true }, evaluatedAt: new Date(END).toISOString(), side: "BUYERS", state: "CONFIRMED", visitId: "OTHER", zoneId: "z1",
+    confirmedAtBarCloseMs: END - 5 * MIN };
+  const { record, asV7 } = run({ engine4V8: v8 });
+  assert.equal(record.visitId, "v1");
+  const gate = evaluateEngine3V7LiveGate({ v7: asV7, engine4Confirm: engine4ConfirmFromV8({ v8, v7: asV7, evaluationTimeMs: END }), engine26LocationCandidate: CAND, evaluationTimeMs: END });
+  assert.equal(gate.approved, false);
+});
+
+test("audit #6: a GO that started before this Engine 26 visit never makes entryOk yes", () => {
+  // A new Engine 26 visit 5 min ago: the replay covers this visit only, so the earlier GO is not carried in.
+  const { record, asV7 } = run({ engine26Location: E26LOC({ visitStartedAt: new Date(END - 5 * MIN).toISOString(), visitId: "v2" }) });
+  assert.equal(record.visitId, "v2");
+  assert.equal(record.go, null);
+  assert.equal(asV7.entryOk, "no");
+  // Belt and braces: the contract itself refuses a GO older than the visit.
+  const old = toV7Contract({ record: { ok: true, health: { ok: true }, go: { side: "LONG", signal: "SIDE_WINNING", startMs: END - 20 * MIN }, visitStartMs: END - 5 * MIN, price: 7031 },
+    location: { priceInZoneOrBand: true }, now: END, entry: { ok: true } });
+  assert.equal(old.entryOk, "no");
+  assert.equal(old.call.inThisVisit, false);
+  assert.match(old.reason, /started before this Engine 26 visit/);
+  const none = run({ engine26Location: null });
+  assert.equal(none.asV7.entryOk, "no", "no Engine 26 visit = no entry");
 });
 
 test("no Engine 26 zone -> WAIT, never approves", () => {
