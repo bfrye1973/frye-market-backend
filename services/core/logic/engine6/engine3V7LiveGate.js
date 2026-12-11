@@ -463,7 +463,11 @@ export function applyEngine3V7LivePermission({ basePaper = null, gate = null, en
     if (inv.candidateInvalidated === true) blockers.push("CANDIDATE_INVALIDATED");
     if (inv.locationInvalidated === true) blockers.push("LOCATION_INVALIDATED");
     const targetPoints = num(base.targetPoints);
-    if (targetPoints === null || targetPoints < 8) blockers.push("PAPER_TARGET_PATH_MISSING_OR_TOO_SMALL");
+    // Owner Dec 10 19:39 AZ: NEXT is zone-to-zone; the legacy 8-point
+    // minimum is not an entry qualification. Do not relax v7's old rule.
+    // Entry/stop/target validity remains with E26B/E7/E9/E8.
+    if (g?.engine3Source !== "next" && (targetPoints === null || targetPoints < 8))
+      blockers.push("PAPER_TARGET_PATH_MISSING_OR_TOO_SMALL");
 
     const uniq = (a) => [...new Set(a.filter(Boolean))];
     const finalBlockers = uniq(blockers);
