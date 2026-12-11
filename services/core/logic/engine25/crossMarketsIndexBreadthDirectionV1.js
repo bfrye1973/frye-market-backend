@@ -1,12 +1,12 @@
 // Engine25 candidate cross-index direction confirmation, price only (no SMI).
-// Owner-selected: ES, NDX, QQQ, VIX, DJI, MDY, IWM; SPX optional.
-// All 7 displayed choices must agree for a unanimous message.
-// Distinct breadth groups avoid counting NDX/QQQ or ES/SPX as independent.
+// Owner-selected: ES, NDX, QQQ, NVDA, VIX, DJI, MDY, IWM; SPX optional.
+// All 8 displayed choices must agree for a unanimous message.
+// Distinct breadth groups avoid counting NDX/QQQ/NVDA or ES/SPX as independent.
 // Works strictly on known, completed, consecutive 1h candles;
 // exchange-calendar finality is an external gate, never assumed in production.
 const H=3600000;
-const CORE=Object.freeze(["ES","NDX","QQQ","VIX","DJI","MDY","IWM"]);
-const REQUIRED_GROUPS=Object.freeze({SP:["ES"],NASDAQ:["NDX","QQQ"],VOLATILITY:["VIX"],BLUECHIP:["DJI"],MIDCAP:["MDY"],SMALLCAP:["IWM"]});
+const CORE=Object.freeze(["ES","NDX","QQQ","NVDA","VIX","DJI","MDY","IWM"]);
+const REQUIRED_GROUPS=Object.freeze({SP:["ES"],NASDAQ:["NDX","QQQ","NVDA"],VOLATILITY:["VIX"],BLUECHIP:["DJI"],MIDCAP:["MDY"],SMALLCAP:["IWM"]});
 const valid=x=>typeof x==="number"&&Number.isFinite(x);
 const parse=bars=>{
  const ordered=(Array.isArray(bars)?bars:[]).map(x=>({
@@ -74,7 +74,7 @@ export function describeIndexBreadthDirection({
     status==="MIXED"?"MARKETS_NOT_UNANIMOUS":"SOURCE_UNAVAILABLE",
   optionalSPX:includeSPX,
   confirmationGroups:6,
-  correlationNote:"ES/SPX are the same S&P complex; NDX/QQQ are one Nasdaq group.",
+  correlationNote:"ES/SPX are the same S&P complex; NDX/QQQ/NVDA are correlated Nasdaq/technology evidence counted as one group.",
   noTradingAction:true,noNotificationSent:true,noOrders:true,
   noPermissionCreated:true,noJournalWrite:true,
   warning:"Agreement describes currently observed breadth, not certainty about future ES direction."};
