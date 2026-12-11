@@ -1882,9 +1882,10 @@ export function buildSubmicroRedAAbc1211V1({ card = {}, t = null, base = null, f
   const redBTarget = num(tg.redB) ? tg.redB : null, redCTarget = num(tg.redC) ? tg.redC : null;
   const cBar = azBarCloseIso(pc);
   const voidText = "(A)-(B)-(C) void: Minute (ii) still running — watch for a new low";
+  const lv786 = levels.find(l => l.ratio === 0.786)?.price ?? null;
   const ownerNotes = [
-    ...(redBTarget !== null ? [{ wave: "(B)", price: redBTarget, note: true, label: `Owner (B) target ~${f2(redBTarget)} (chart note; between 0.786 ${f2(levels.find(l => l.ratio === 0.786).price)} and 1.000 ${f2(A0)}; inside the P14 C zone 7009–6995)` }] : []),
-    ...(redCTarget !== null ? [{ wave: "(C)", price: redCTarget, note: true, label: `Owner (C) target ~${f2(redCTarget)} (chart note; about 0.618 of 7273.75 -> 6990.50 = 7165.50)` }] : []),
+    ...(redBTarget !== null ? [{ wave: "(B)", price: redBTarget, note: true, label: `Owner (B) target ~${f2(redBTarget)} (chart note${lv786 !== null && redBTarget < lv786 && redBTarget > A0 ? `; between 0.786 ${f2(lv786)} and 1.000 ${f2(A0)}` : ""})` }] : []),
+    ...(redCTarget !== null ? [{ wave: "(C)", price: redCTarget, note: true, label: `Owner (C) target ~${f2(redCTarget)} (chart note)` }] : []),
   ];
   const w1MustHold = { price: A0, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(A0)}`, status: "WATCHING", armedFromUtc: cBar,
     result: voidText, label: `MUST HOLD ${f2(A0)} (red (A) start): a 10m close below = ${voidText}; a wick below = flag only`,
@@ -1916,6 +1917,9 @@ export function buildSubmicroRedAAbc1211V1({ card = {}, t = null, base = null, f
     hardLimit: { price: A0, rule: "RED_B_STAYS_ABOVE_RED_A_START", label: `MUST HOLD ${f2(A0)}: (B) cannot go below the (A) start (a 10m close below = ${voidText})` },
     ownerNotes, ownerTargets: { redB: redBTarget, redC: redCTarget },
     w1MustHold, killRule: kr, kill: p14.kill,
+    bearCase: { principle: "P4", status: "ACTIVE", wave: "(A)-(B)-(C) fails, Minute (ii) still running",
+      weakensOn: { price: C, type: "CLOSE_ABOVE", rule: `10m close above ${f2(C)}` }, deadOn: abc.patternDies,
+      label: `Bear case: (A)-(B)-(C) fails, Minute (ii) still running; a 10m close above the red (A) end ${f2(C)} weakens it; a 10m close below ${f2(A0)} puts it in force` },
     next: { status: "NEXT_RED_C_UP", levels: [], rows: [{ row: "NEXT", status: "NEXT", wave: "C", mark: "(C)", direction: "UP", numbersPublished: false,
       ownerTarget: redCTarget, label: `NEXT: red (C) up after (B)${redCTarget !== null ? `; owner target ~${f2(redCTarget)}` : ""}` }],
       label: `NEXT: red (C) up after (B)${redCTarget !== null ? `; owner target ~${f2(redCTarget)}` : ""}` },
@@ -1924,7 +1928,7 @@ export function buildSubmicroRedAAbc1211V1({ card = {}, t = null, base = null, f
     completionRule: `(B) end is set only by the owner; red (A) end ${f2(C)} is CANDIDATE (owner confirms)`,
     completionConfirmed: false, source: pc.sourceId,
     feedValues: { aStart: num(pa.feedPrice) ? pa.feedPrice : null, aEnd: num(ph.feedPrice) ? ph.feedPrice : null, b: num(pb.feedPrice) ? pb.feedPrice : null, cEnd: num(pc.feedPrice) ? pc.feedPrice : null,
-      label: "Feed values (notes; owner values win): 6990.50 @ 01:20 / 6991.75 @ 02:00, 7083.25 @ 04:50, 7031.75 @ 08:00, high 7128.75 @ 09:30 AZ; owner chart (0) label 6991.25" },
+      label: `Feed values (notes; owner values win): ${[["a start", pa], ["a end", ph], ["b", pb], ["c end", pc]].filter(([, x]) => num(x.feedPrice)).map(([n, x]) => `${n} ${f2(x.feedPrice)} (owner ${f2(x.price)})`).join(" / ")}` },
     p14History: p14,
     previousView: { stage: SUBMICRO_P14_C_RETEST_STAGE, fromUtc: P14_1211_UTC, untilUtc: fromUtc, note: "P14 A-B-C card (owner 06:05 AZ) replaced by the owner red (A) a-b-c (10:28 AZ)" },
     ...common,

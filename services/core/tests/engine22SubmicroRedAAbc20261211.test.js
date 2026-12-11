@@ -130,3 +130,36 @@ test("no alert burst at the switch: (B) rows reached by bars before the switch s
   const d2 = diffStatusV1({prev: d1.next, elements: collectStatusElementsV1(fl(SW + T)), barCloseMs: SW + T});
   assert.deepEqual([...d1.changes, ...d2.changes].filter(c => c.degree === "submicro").map(c => c.id), []);
 });
+
+test("Sentinel #775-1: P4 bear case on the red (B) card — weakened above 7126.50, in force below 6990.00", () => {
+  const s = buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluationTimeMs: SW, ownerAnchors: LIVE}).submicro;
+  assert.deepEqual([s.bearCase.principle, s.bearCase.status, s.bearCase.wave, s.bearCase.weakensOn.price, s.bearCase.weakensOn.type, s.bearCase.deadOn.price],
+    ["P4", "ACTIVE", "(A)-(B)-(C) fails, Minute (ii) still running", 7126.5, "CLOSE_ABOVE", 6990]);
+  const up = tape({"2026-12-11T18:40:00Z": [7110, 7130]});
+  assert.equal(cards(view(ms("2026-12-11T18:50:00Z"), up)).submicro.bearCase.status, "WEAKENED");
+});
+
+test("Sentinel #775-2: after the switch a close 6990.25 moves neither card; 6989.75 voids both on the same bar", () => {
+  const t = ms("2026-12-11T18:50:00Z") + 60000;
+  const b1 = tape({"2026-12-11T18:40:00Z": [6990, 6990.25]}), v1 = view(t, b1), s1 = cards(v1).submicro, m1 = cards(v1).minute;
+  assert.deepEqual([s1.status, s1.w1MustHold.status, s1.countVoid, s1.levels.length, s1.p14History.abc.status, m1.waveEnd.status, m1.status],
+    ["RED_B_DOWN_IN_PROGRESS", "WATCHING", undefined, 6, "CANDIDATE", "CANDIDATE", "CANDIDATE"]);
+  assert.equal(rd(v1, t, b1).expectation.state, "ACTIVE");
+  const b2 = tape({"2026-12-11T18:40:00Z": [6989, 6989.75]}), v2 = view(t, b2), s2 = cards(v2).submicro, m2 = cards(v2).minute;
+  assert.deepEqual([s2.status, s2.countVoid.since, s2.bearCase.status, m2.waveEnd.status, m2.waveEnd.statusChangedAtUtc, m2.status],
+    ["RED_ABC_VOID_MINUTE_II_RUNNING", "2026-12-11T18:50:00Z", "IN_FORCE", "NOT_DONE", "2026-12-11T18:50:00Z", "W2_STILL_RUNNING"]);
+  const g = gate(v2, b2, t);
+  assert.deepEqual([g.status, deg(g, "submicro").state, deg(g, "minute").state], ["OK", "OK", "OK"]);
+  // Before the switch nothing changes: the P14 card voids on a close below 6990.50.
+  const pre = tape({"2026-12-11T17:00:00Z": [6990, 6990.25]}), tp = ms("2026-12-11T17:10:00Z") + 60000, vp = view(tp, pre);
+  assert.deepEqual([cards(vp).submicro.stage, cards(vp).submicro.abc.status, cards(vp).minute.waveEnd.status], [SUBMICRO_P14_C_RETEST_STAGE, "VOID", "NOT_DONE"]);
+});
+
+test("Sentinel #775-3: owner-note and feed labels come from the anchor values", () => {
+  const d = docOf(), c = d.anchors.find(x => x.cardRole === "submicro.ra.c.high");
+  c.ownerTargets = {redB: 7010, redC: 7170}; c.feedPrice = 7129;
+  const s = buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluationTimeMs: SW, ownerAnchors: fileOf("notes.json", d)}).submicro;
+  assert.deepEqual(s.ownerNotes.map(n => n.label), ["Owner (B) target ~7010.00 (chart note; between 0.786 7019.25 and 1.000 6990.00)", "Owner (C) target ~7170.00 (chart note)"]);
+  assert.match(s.feedValues.label, /c end 7129\.00 \(owner 7126\.50\)/);
+  assert.match(s.next.label, /~7170\.00/);
+});
