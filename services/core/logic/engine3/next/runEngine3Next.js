@@ -2,7 +2,7 @@
 //
 // Inputs are the objects the snapshot already has in-process: the Engine 26 candidate + handoff (the zone; Engine 3
 // never picks its own), completed 1m / 5m / 10m bars, the as-of price, the Engine 22 strategy (Submicro card, alert only),
-// the Engine 18 zone read (context) and the Engine 4 v8 record (rule 19 check + the visit id Engine 6 matches).
+// the Engine 18 zone read (context) and the Engine 4 v8 record (only for the visit id Engine 6 matches — audit #5, OPEN).
 //
 // Outputs:
 //   record     engine3.next.record.v1 — what the new engine says, for the dashboard, the daily report and the Chart Reader.
@@ -67,15 +67,6 @@ export function priceCheck(currentPrice, rawBars1m, now, { rangeTol = 1, maxDiff
   return { price: null, source: "UNAVAILABLE", ok: false };
 }
 
-/** Engine 4 v8 as the rule 19 volume check: its confirmed side, from the bar it confirmed on, in the same visit. */
-export function engine4AtFrom(v8, zoneId) {
-  if (!v8 || v8.ok !== true || (zoneId && v8.zoneId && String(v8.zoneId) !== String(zoneId))) return null;
-  const side = v8.side === "BUYERS" || v8.side === "SELLERS" ? v8.side : null;
-  const since = num(v8.confirmedAtBarCloseMs);
-  if (!side || since === null) return null;
-  return (ms) => (ms >= since ? side : null);
-}
-
 /** Next owner zones from the Engine 26 alarm (GO end: next zone reached). */
 const zoneOf = (z) => (z && num(z.low) !== null && num(z.high) !== null ? { low: num(z.low), high: num(z.high) } : null);
 /** Next zones above / below this one from the owner zone inventory (read only), when the Engine 26 alarm has none. */
@@ -127,7 +118,6 @@ export function runEngine3NextCycle({
       zone: { low: g.low, high: g.high, midline: g.midline }, bars1m: b1, bars5m: b5, bars10m: b10given, now, price: px.price,
       visitStartMs: Number.isFinite(visitStartMs) ? visitStartMs : null, card: card?.read ? card : null,
       liquidity: engine18ZoneRead ? { read: true, data: engine18ZoneRead } : null,
-      engine4At: engine4AtFrom(engine4V8, location.zoneId),
       nextZoneAbove: zoneOf(location.nearestAbove) ?? nextZonesFromInventory(zoneInventory, g).above,
       nextZoneBelow: zoneOf(location.nearestBelow) ?? nextZonesFromInventory(zoneInventory, g).below,
       priceFeedOk: px.ok || px.unchecked === true, config,
@@ -142,7 +132,7 @@ export function runEngine3NextCycle({
       engine26Authorized: location.engine26Authorized, priceInZoneOrBand: location.priceInZoneOrBand, approachSide: location.approachSide,
       visit: d.visit ?? null, visitId: engine4V8?.zoneId && String(engine4V8.zoneId) === String(location.zoneId) ? engine4V8.visitId ?? null : null,
       winning: d.winning ?? null, negotiating: d.negotiating === true,
-      go: d.go ?? null, entry, lastGo: d.lastGo ?? null, history: d.history ?? [], waiting: d.waiting ?? null, grabChecks: d.grabChecks ?? [],
+      go: d.go ?? null, entry, lastGo: d.lastGo ?? null, history: d.history ?? [], waiting: d.waiting ?? null, 
       alerts: d.alerts ?? null, context: d.context ?? null, engine22Card: card?.read ? { wave: card.wave ?? null, direction: card.direction ?? null, text: card.text ?? null } : { read: false, reason: card?.reasonIfNot ?? null },
       config: d.config ?? null,
     };

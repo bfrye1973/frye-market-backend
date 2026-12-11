@@ -80,11 +80,10 @@ the midline shorts are winning).** One rule, read on completed candles: the last
 - A close within the 0.5-pt hold band counts for the side already winning (§10.1); with nobody winning it is NEUTRAL.
 - This one rule replaces the old held break, the 3 defended tests and acceptance (6 × 10m) as GO signals.
 
-**A GO needs:** price at the owner zone Engine 26 gives (Engine 3 never picks its own) and one of:
-1. **One side winning** (the rule above) — a GO in that direction.
-2. **Edge sweep:** wick beyond the edge, close back inside, the first midline pullback holds, then entry. *(details OPEN, question 5)*
-3. **Liquidity grab (rule 19):** fast run through the midline that snaps back, only when all four pass: fast run measured on 5m;
-   wick through and close back; two 5m closes back on the side; Engine 4 volume agrees. *(details OPEN, questions 6, 13, A, B)*
+**A GO needs:** price at the owner zone Engine 26 gives (Engine 3 never picks its own), price in the zone or its approach-side
+buffer, and **one side winning** (the rule above) — a GO in that direction. That is the only GO signal: the edge sweep and the
+liquidity grab (rule 19) are dropped (owner 18:47) because the rule covers them (a sweep or a grab that then holds the midline
+is that side winning). Engine 3's decision no longer depends on Engine 4 (§2 stands).
 
 **Never a GO when:**
 - Rule 15 half-zone: a SHORT in the top half or a LONG in the bottom half before a 10m close across the midline.
@@ -106,7 +105,7 @@ no fill"). A wick through and back never counts.
   buffer max(15% width, 2 pts) (owner 14:41;
   15% per owner 17:31: "i like this this alert will wake up your bot"). No grade bump, no Engine 22 kill. The Engine 22 Zone Learner tracks it.
   When the alert fires (owner 14:42, "both"): the Chart Reader takes an extra read right away and the Engine 22 Zone Learner
-  looks right away; Engine 3 puts that midline ON WATCH for the liquidity grab (rule 19), which still needs its four checks.
+  looks right away. (The rule 19 "on watch" is gone with the liquidity grab, owner 18:47.)
 - Engine 18 levels shown; defender must match *(OPEN, question 14)*. EMA10 travel kept (market direction, shown).
   Sirens WATCH 2 / SIREN 3 defended tests *(OPEN: kept as display only until the owner says)*.
 - Shared Engine 22 card reader and the near-zone buffer file stay as they are (Engine 4 / Engine 26 / Engine 6 use them).
@@ -118,7 +117,8 @@ and the GO are rebuilt from the saved candles at every decision, so a restart ca
 EDGE_HOLD; 2-cycle hold; 5m/1m cancels, anchor, box, opposing control; 5m weakening gates; R3 first-rejection cancel;
 acceptance counting closes outside the zone; the inside-zone check switched off by stable GO; stable GO ignoring warnings;
 Rule B + chop-negotiation holder machinery; defense quality score; 2 shadow copies of the engine; the state file;
-the fib reclaim GO; the Engine 22 wave-end grade bump and kill; the chase guard (for now); rule 14 (until Engine 18 is efficient).
+the fib reclaim GO; the Engine 22 wave-end grade bump and kill; the chase guard (for now); rule 14 (until Engine 18 is efficient);
+held break, 3 defended tests and acceptance as GO signals (18:31); the edge sweep and the liquidity grab (18:47); the 60-min GO time limit (18:44).
 
 ## 1. Engine 3's one job
 Engine 26 says **where** (the owner's zones). **Engine 3 says what price is doing there**: is buyer or seller control developing at this zone, right now — LONG, SHORT or NEUTRAL, with a grade and whether entry is OK now.

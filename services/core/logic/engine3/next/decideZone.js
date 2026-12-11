@@ -55,7 +55,7 @@ export function strategy1Stop(D, z, cfg = NEXT_CONFIG) {
   return Number(((D === "LONG" ? Math.floor(t + 1e-9) : Math.ceil(t - 1e-9)) * cfg.tick).toFixed(2));
 }
 
-// ---------- who is winning + the GO signals (events {side, kind, atMs, detail}) ----------
+// ---------- who is winning = the GO signal (owner Dec 10 18:47: edge sweep and liquidity grab dropped; the rule covers them) ----------
 
 /**
  * WHO IS WINNING (owner Dec 10 18:31–18:37 AZ: "above the midline longs are winning, below the midline shorts are winning").
@@ -107,55 +107,10 @@ export function defenseEvents(e10, z, approachSide, cfg) {
   return { events: out, tests, count };
 }
 
-/** Edge sweep: wick past the edge, close back inside; price gets past the midline; the first pullback to it holds. */
-export function sweepEvents(e5, e10, z, cfg) {
-  const out = [], band = cfg.sweepPullbackBandPctOfWidth * z.width;
-  const sweeps = [];
-  for (const [bars] of [[e5], [e10]]) bars.forEach((b, i) => {
-    if (i === 0 || !inZone(bars[i - 1].close, z) || !inZone(b.close, z)) return;
-    if (b.low < z.low - cfg.tick) sweeps.push({ D: "LONG", b });
-    if (b.high > z.high + cfg.tick) sweeps.push({ D: "SHORT", b });
-  });
-  for (const { D, b } of sweeps) {
-    const post = e5.filter((x) => x.closeTimeMs > b.closeTimeMs);
-    const climb = post.findIndex((x) => beyond(D, x.close, z, cfg));
-    if (climb < 0) continue;
-    for (const x of post.slice(climb + 1)) {
-      if (!held(D, x.close, z, cfg)) break; // lost the midline before a pullback held
-      const reached = D === "LONG" ? x.low <= z.midline + band : x.high >= z.midline - band;
-      if (reached) { out.push({ side: D, kind: "EDGE_SWEEP", atMs: x.closeTimeMs, detail: { sweepAtMs: b.closeTimeMs, extreme: D === "LONG" ? b.low : b.high, pullbackClose: x.close } }); break; }
-    }
-  }
-  return out;
-}
-
-/** Liquidity grab (rule 19): fast 5m run through the midline, close back, two 5m closes on the side, Engine 4 agrees. */
-export function grabEvents(e5, z, cfg, engine4At = null) {
-  const out = [];
-  e5.forEach((w, i) => {
-    for (const D of SIDES) {
-      const through = D === "LONG" ? w.low < z.midline - cfg.holdBandPts : w.high > z.midline + cfg.holdBandPts;
-      if (!through || !beyond(D, w.close, z, cfg)) continue;
-      const run = e5.slice(Math.max(0, i - cfg.grabRunBars5m + 1), i + 1);
-      const runPts = D === "LONG" ? Math.max(...run.map((b) => b.high)) - w.low : w.high - Math.min(...run.map((b) => b.low));
-      const fast = runPts >= cfg.grabRunPctOfWidth * z.width;
-      const next = e5.slice(i + 1, i + 3);
-      const two = next.length === 2 && next.every((b) => beyond(D, b.close, z, cfg));
-      if (!fast || !two) continue;
-      const atMs = next[1].closeTimeMs;
-      const e4 = typeof engine4At === "function" ? engine4At(atMs) : null;
-      const e4ok = !cfg.grabNeedsEngine4 || e4 === HOLDER[D];
-      out.push({ side: D, kind: "LIQUIDITY_GRAB", atMs, passed: e4ok,
-        detail: { runPts: r2(runPts), wick: D === "LONG" ? w.low : w.high, engine4: e4 ?? "MISSING", checks: { fastRun: true, wickBack: true, twoCloses: true, engine4: e4ok } } });
-    }
-  });
-  return out;
-}
-
 // ---------- blocks ----------
 
 /** Blocks for side D at time t (p = last 5m close). Returns [{code, rule, text}]. */
-export function blocksAt(D, kind, t, p, e5, e10, z, approachSide, cfg) {
+export function blocksAt(D, t, p, e5, e10, z, approachSide, cfg) {
   const out = [];
   const tens = e10.filter((b) => b.closeTimeMs <= t);
   // Rule 15 half-zone: no SHORT in the top half / LONG in the bottom half before a 10m close across the midline.
@@ -168,12 +123,10 @@ export function blocksAt(D, kind, t, p, e5, e10, z, approachSide, cfg) {
   const far = cfg.farEdgeNoEntryPctOfWidth * z.width;
   if (D === "LONG" && approachSide !== "ABOVE" && p >= z.high - far) out.push({ code: "NO_LONG_INTO_TOP_FROM_BELOW", rule: 16, text: "no LONG into the top of the zone from below" });
   if (D === "SHORT" && approachSide !== "BELOW" && p <= z.low + far) out.push({ code: "NO_SHORT_INTO_BOTTOM_FROM_ABOVE", rule: 16, text: "no SHORT into the bottom of the zone from above" });
-  // Rule 16b held midline (owner 14:40): the last 10m close + the 5m close after it are on the side. Rule 19 skips it.
-  if (kind !== "LIQUIDITY_GRAB") {
-    const pair = [...tens].reverse().map((b) => ({ b, c5: nextAfter(e5.filter((x) => x.closeTimeMs <= t), b.closeTimeMs) })).find((x) => x.c5);
-    if (!pair || !held(D, pair.b.close, z, cfg) || !held(D, pair.c5.close, z, cfg))
-      out.push({ code: "MIDLINE_NOT_HELD", rule: "16b", text: "the last 10m close and the 5m close after it did not hold the midline" });
-  }
+  // Rule 16b held midline (owner 14:40): the last 10m close + the 5m close after it are on the side.
+  const pair = [...tens].reverse().map((b) => ({ b, c5: nextAfter(e5.filter((x) => x.closeTimeMs <= t), b.closeTimeMs) })).find((x) => x.c5);
+  if (!pair || !held(D, pair.b.close, z, cfg) || !held(D, pair.c5.close, z, cfg))
+    out.push({ code: "MIDLINE_NOT_HELD", rule: "16b", text: "the last 10m close and the 5m close after it did not hold the midline" });
   return out;
 }
 
@@ -201,19 +154,19 @@ export function engine22Alert(card, z) {
   return { active: true, price: best.price, ratio: best.ratio, distancePts: r2(Math.abs(best.price - z.midline)), withinPts: r2(buf),
     wave: card?.wave ?? card?.label ?? null, direction: card?.direction ?? null,
     text: `Engine 22 ${best.ratio ?? "fib"} ${best.price} is ${r2(Math.abs(best.price - z.midline))} pts from the midline: watch this level and what price does.`,
-    wakes: ["CHART_READER", "ENGINE22_ZONE_LEARNER"], rule19Watch: true };
+    wakes: ["CHART_READER", "ENGINE22_ZONE_LEARNER"] };
 }
 
 // ---------- the decision ----------
 
 /**
  * Decide at Brian's zone. Inputs: zone {low, high, midline?}, bars (1m and/or 5m, 10m optional), now, optional price,
- * visitStartMs, Engine 22 card, Engine 18 liquidity, engine4At(ms) -> "BUYERS" | "SELLERS" | "NONE" | null,
+ * visitStartMs, Engine 22 card, Engine 18 liquidity,
  * nextZoneAbove / nextZoneBelow {low, high},
  * priceFeedOk (false = bad price, no new GO).
  */
 export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = [], now = null, price = null, visitStartMs = null,
-  card = null, liquidity = null, engine4At = null, nextZoneAbove = null, nextZoneBelow = null, priceFeedOk = true,
+  card = null, liquidity = null, nextZoneAbove = null, nextZoneBelow = null, priceFeedOk = true,
   config = NEXT_CONFIG } = {}) {
   const cfg = config;
   const base = { schema: NEXT_VERSION, shadow: true, neverRoutesOrders: true, asOfMs: now };
@@ -243,8 +196,7 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   // Who is winning, and the signals (each knows its own time; only used at or after it).
   const timeline = whoIsWinning(e5, e10, z, cfg);
   const defense = defenseEvents(e10, z, ep.approachSide, cfg);
-  const grabs = grabEvents(e5, z, cfg, engine4At);
-  const events = [...winningEvents(timeline), ...sweepEvents(e5, e10, z, cfg), ...grabs.filter((g) => g.passed)].sort((a, b) => a.atMs - b.atMs);
+  const events = winningEvents(timeline);
   const used = new Set();
   const key = (e) => `${e.kind}:${e.side}:${e.atMs}`;
 
@@ -255,14 +207,13 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   for (const c of e5) {
     const t = c.closeTimeMs, p = c.close;
     const st = statusAt(timeline, t)?.status ?? null;
-    // A signal is usable while its side is not losing: never during chop or while the other side is winning.
-    const valid = (D) => events.filter((e) => e.side === D && e.atMs <= t && !used.has(key(e)) && st !== "CHOP" && st !== OPP[D]
-      && (e.kind === "SIDE_WINNING" ? st === D : t - e.atMs <= cfg.signalMaxAgeMin * MIN));
+    // A side's GO signal is usable while that side is still winning (never during chop or while the other side wins).
+    const valid = (D) => events.filter((e) => e.side === D && e.atMs <= t && !used.has(key(e)) && st === D);
     const cand = {};
     for (const D of SIDES) {
       const ev = valid(D).at(-1);
       if (!ev) continue;
-      const blocks = blocksAt(D, ev.kind, t, p, e5, e10, z, ep.approachSide, cfg);
+      const blocks = blocksAt(D, t, p, e5, e10, z, ep.approachSide, cfg);
       if (!atZone(p)) blocks.push({ code: "NOT_AT_ZONE", rule: "0c", text: "a GO starts only with price in the zone or its approach-side buffer" });
       if (t === firstClose) blocks.push({ code: "FIRST_BAR_BACK", rule: 3, text: "no call on the first bar back at the zone" });
       if (!priceFeedOk && t === e5.at(-1).closeTimeMs) blocks.push({ code: "PRICE_FEED_BAD", rule: "data", text: "price feed does not match the 1m bars" });
@@ -317,8 +268,7 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
     lastGo: history.at(-1) ?? null,
     history,
     waiting: go ? null : { LONG: why(last?.candidates?.LONG), SHORT: why(last?.candidates?.SHORT) },
-    grabChecks: grabs.slice(-3),
-    alerts: { engine22: e22, negotiation, sirens, rule19Watch: e22.active === true },
+    alerts: { engine22: e22, negotiation, sirens },
     context: { price: p, ema10Travel10m: travel, ema10Direction: travel === null ? null : travel > 0 ? "UP" : travel < 0 ? "DOWN" : "FLAT",
       atrAtVisit10m: r2(atrOf(before, cfg.atrBars)), engine18Levels: liquidity?.read ? (liquidity.data?.levels ?? []).length : null },
     config: { entryCandle: cfg.entryCandle },

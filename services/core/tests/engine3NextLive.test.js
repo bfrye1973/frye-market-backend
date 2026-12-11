@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { runEngine3NextCycle, priceCheck, entryTiming, toV7Contract, engine4AtFrom, nextZonesFromInventory, engine3NextLiveEnabled } from "../logic/engine3/next/runEngine3Next.js";
+import { runEngine3NextCycle, priceCheck, entryTiming, toV7Contract, nextZonesFromInventory, engine3NextLiveEnabled } from "../logic/engine3/next/runEngine3Next.js";
 import { logCycle, readDay, stateKey, eventsOf } from "../logic/engine3/next/nextLog.js";
 import { summarizeDay, startEngine3NextWatcher } from "../routes/engine3Next.js";
 import { evaluateEngine3V7LiveGate, engine4ConfirmFromV8 } from "../logic/engine6/engine3V7LiveGate.js";
@@ -68,14 +68,10 @@ test("price feed check: a snapshot price far from the 1m bars is replaced and fl
   assert.ok(asV7.warnings.includes("PRICE_FEED_MISMATCH"));
 });
 
-test("entry timing modes, Engine 4 time check, next zones", () => {
+test("entry timing modes, next zones", () => {
   const go = { side: "LONG", startMs: T0 };
   assert.equal(entryTiming(go, [], [], "AT_GO").ok, true);
   assert.equal(entryTiming(go, [{ startMs: T0, closeTimeMs: T0 + 5 * MIN, open: 1, close: 2 }], [], "5m").ok, false);
-  const at = engine4AtFrom({ ok: true, side: "BUYERS", confirmedAtBarCloseMs: T0, zoneId: "z1" }, "z1");
-  assert.equal(at(T0 - 1), null);
-  assert.equal(at(T0), "BUYERS");
-  assert.equal(engine4AtFrom({ ok: true, side: "BUYERS", confirmedAtBarCloseMs: T0, zoneId: "z2" }, "z1"), null);
   const nz = nextZonesFromInventory({ negotiatedZones: [{ lo: 6900, hi: 6940 }, { lo: 7060, hi: 7090 }, { lo: 7100, hi: 7120 }] }, { low: 7000, high: 7040 });
   assert.deepEqual(nz, { above: { low: 7060, high: 7090 }, below: { low: 6900, high: 6940 } });
 });

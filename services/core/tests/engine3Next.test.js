@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  decideZone, build5m, strategy1Stop, whoIsWinning, winningEvents, grabEvents, blocksAt, engine22Alert, engine3NextEnabled,
+  decideZone, build5m, strategy1Stop, whoIsWinning, winningEvents, blocksAt, engine22Alert, engine3NextEnabled,
 } from "../logic/engine3/next/decideZone.js";
 import { NEXT_CONFIG } from "../logic/engine3/next/nextConfig.js";
 import { zoneOf } from "../logic/engine3/reader/readZone.js";
@@ -119,31 +119,22 @@ test("no time limit: a GO with no fill stays on while its side keeps winning (ow
   assert.equal(r.history.length, 0);
 });
 
-test("liquidity grab needs all four checks, including Engine 4 volume", () => {
-  const b = mk([flat(7032), flat(7030), [7030, 7031, 7010, 7024], flat(7026), flat(7027)]);
-  const without = grabEvents(b, z, NEXT_CONFIG, null);
-  assert.equal(without[0].passed, false);
-  assert.equal(without[0].detail.engine4, "MISSING");
-  assert.equal(grabEvents(b, z, NEXT_CONFIG, () => "BUYERS")[0].passed, true);
-  assert.equal(grabEvents(b, z, NEXT_CONFIG, () => "SELLERS")[0].passed, false);
-});
-
 test("rule 15: no LONG in the bottom half before a 10m close above the midline", () => {
   const e10 = [{ startMs: T0, closeTimeMs: T0 + 10 * MIN, open: 7010, high: 7012, low: 7008, close: 7010 }];
-  assert.ok(blocksAt("LONG", "EDGE_SWEEP", T0 + 10 * MIN, 7012, [], e10, z, "BELOW", NEXT_CONFIG).some((x) => x.rule === 15));
+  assert.ok(blocksAt("LONG", T0 + 10 * MIN, 7012, [], e10, z, "BELOW", NEXT_CONFIG).some((x) => x.rule === 15));
 });
 
 test("rule 16: no LONG into the top of the zone from below", () => {
-  const bl = blocksAt("LONG", "LIQUIDITY_GRAB", T0, 7036, [], [{ startMs: T0 - 10 * MIN, closeTimeMs: T0, open: 7030, high: 7036, low: 7029, close: 7035 }], z, "BELOW", NEXT_CONFIG);
+  const bl = blocksAt("LONG", T0, 7036, [], [{ startMs: T0 - 10 * MIN, closeTimeMs: T0, open: 7030, high: 7036, low: 7029, close: 7035 }], z, "BELOW", NEXT_CONFIG);
   assert.ok(bl.some((x) => x.rule === 16));
 });
 
 test("rule 16b: the last 10m close + the 5m close after it must hold the midline", () => {
   const e10 = [{ startMs: T0, closeTimeMs: T0 + 10 * MIN, open: 7025, high: 7026, low: 7022, close: 7025 }];
   const e5bad = [{ startMs: T0 + 10 * MIN, closeTimeMs: T0 + 15 * MIN, open: 7025, high: 7025, low: 7015, close: 7016 }];
-  assert.ok(blocksAt("LONG", "EDGE_SWEEP", T0 + 15 * MIN, 7016, e5bad, e10, z, "BELOW", NEXT_CONFIG).some((x) => x.rule === "16b"));
+  assert.ok(blocksAt("LONG", T0 + 15 * MIN, 7016, e5bad, e10, z, "BELOW", NEXT_CONFIG).some((x) => x.rule === "16b"));
   const e5ok = [{ ...e5bad[0], close: 7024, low: 7022 }];
-  assert.ok(!blocksAt("LONG", "EDGE_SWEEP", T0 + 15 * MIN, 7024, e5ok, e10, z, "BELOW", NEXT_CONFIG).some((x) => x.rule === "16b"));
+  assert.ok(!blocksAt("LONG", T0 + 15 * MIN, 7024, e5ok, e10, z, "BELOW", NEXT_CONFIG).some((x) => x.rule === "16b"));
 });
 
 test("Engine 22 alert: fib within the zone buffer (15%) of the midline wakes the bots; never a GO", () => {
@@ -154,7 +145,7 @@ test("Engine 22 alert: fib within the zone buffer (15%) of the midline wakes the
   const b = LONG_WIN.slice(0, 4);
   const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b), card: { levels: [{ price: 7020 }] } });
   assert.equal(r.state, "WAIT");
-  assert.equal(r.alerts.rule19Watch, true);
+  assert.equal(r.alerts.engine22.active, true);
 });
 
 test("stateless and no lookahead: future bars are ignored and the answer never depends on call order", () => {
