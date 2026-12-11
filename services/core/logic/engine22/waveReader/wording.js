@@ -33,6 +33,7 @@ function views(folded) {
   return [...out];
 }
 
+// "fade" / "cover" count only with a trading object (fade this rally, cover shorts): "may fade near 7320", "cover the gap" describe.
 // Neutral liquidity / Elliott phrases removed before the rules (they contain buy / sell / long / short as descriptions).
 const NEUTRAL = [
   /\b(buy|sell) ?(side|stops?|zones?|programs?|imbalances?|pressure|volume|orders?|liquidity|walls?|limits?)\b/g,
@@ -48,7 +49,7 @@ const RULES = [
   /\b(we|i)( am| are| re| m| will be| would be| d be| ll be)? (long|short|flat)\b/, /\bi m (long|short|flat)\b/,
   /\b(this|that|it) is a (long|short)( (here|now|setup|trade|entry|position|signal)|$| \d{4})/,
   // action tied to a price or here / now ("short it here", "buy here", "fade this rally", "consider selling here")
-  new RegExp(`\\b(buy|sell|buying|selling|shorting|fade|fading|cover|covering|flatten|book)(?:\\s(?:it|this|that|them))?${NEAR}`),
+  new RegExp(`\\b(buy|sell|buying|selling|shorting|flatten|book)(?:\\s(?:it|this|that|them))?${NEAR}`),
   /\b(buy|buying|sell|selling) the (dip|dips|rip|rips|low|high|break|breakout|breakdown)\b/,
   /\b(short|long) (it|this|that|them|here|now)\b/, new RegExp(`\\b(short|long) (at |@ )?${P}\\b`), new RegExp(`^(short|long|buy|sell)( ${P})?$`),
   new RegExp(`\\b(a|an|the|new) (long|short) (above|below|at|from|near|around|into) ${P}`),
@@ -64,7 +65,7 @@ const RULES = [
   /\b(exit|close|flatten|dump|liquidate|cut) (all|every|your|my|our)( \w+)? positions?\b/, /\b(hit|smash|lift|take|pay|join) the (bid|offer|ask)\b/,
   new RegExp(`\\b(bid|offer|ask) (at |@ )?${P}\\b`), new RegExp(`\\b(puts|calls) (at |@ |near |around )?${P}\\b`), /\b(buy|grab|load) (puts|calls)\b/, /\bback(ing)? up the truck\b/,
   /\bflatten\b/, /\bbook (profit|profits|gains|it)\b/, /\b(take|taking|lock|locking) (in )?profits?\b/, /\b(get|jump|hop) in( now| here|$)/,
-  /\b(go|get|flip|stay|went|getting|going) (long|short)\b/, /\bgo (now|here|all in)\b/, /\b(enter|exit) (now|here|long|short|the trade|a trade|the position|positions?)\b/,
+  /\b(go|get|flip|stay|went|getting|going) (long|short)\b(?! (distances?|ways?|of|stretches?|stretch|time|periods?|runs?|hauls?))/, /\bgo (now|here|all in)\b/, /\b(enter|exit) (now|here|long|short|the trade|a trade|the position|positions?)\b/,
   /\b(initiate|put on|open|add to|cover|reduce|trim|close)( (a|an|the|your|some|my|our))? (long|longs|short|shorts|position|positions|trade|trades)\b/,
   /\b(buy the dip|buy in|buy now|sell now|sell the rip|get out|place an order|longs should|shorts should|take a (long|short|trade))\b/,
   /\bshort the (rally|bounce|top|high|pop|move|market|break|es)\b/, /\bshorting\b/, /\blonging\b/,

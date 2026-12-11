@@ -72,7 +72,8 @@ export const alertKeyV1 = (kind, rec) => alertKeysV1(kind, rec).map((x) => x.key
  */
 export function alertTextV1(kind, rec) {
   const r = rec?.read || {};
-  const px = (x) => (alertPriceOk(x, rec) ? String(x) : "not published");
+  // Prints the checked price on the 0.25 tick (the facts / NEXT-row value it matched), never the AI's raw digits.
+  const px = (x) => (alertPriceOk(x, rec) ? String(q4(x)) : "not published");
   const cmm = [...new Set(factPrices(r.changeMyMind).map(q4))].filter((x) => alertPriceOk(x, rec)).sort((a, b) => a - b);
   let body;
   if (kind === "EMERGENCY") {
@@ -81,8 +82,10 @@ export function alertTextV1(kind, rec) {
     const why = WHY_WRONG.includes(e.whyWrong) ? e.whyWrong : "OTHER";
     body = `EMERGENCY (P16) — count gate ${["KILLED", "UNKNOWN", "OK"].includes(rec?.gate) ? rec.gate : "UNKNOWN"}; why the count was wrong: ${why}; ${arr(e.recounts).length} recount candidate(s)${top ? `; #1 must hold ${px(top.mustHold)}, kill ${px(top.kill)}, confirm ${px(top.confirm)}` : ""}.`;
   } else if (kind === "CONFLICT") {
-    const parts = arr(r.counts).filter((c) => degreeOf(rec, c?.degree)).map((c) => {
-      const d = degreeOf(rec, c.degree), code = rec?.codeWaves?.[d];
+    // One row per degree, exactly as in the dedupe keys (alertKeysV1: last row of a degree wins).
+    const byDeg = new Map(arr(r.counts).map((c) => [degreeOf(rec, c?.degree), c]).filter(([d]) => d));
+    const parts = [...byDeg.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([d, c]) => {
+      const code = rec?.codeWaves?.[d];
       return `${d}: AI ${normalizeWaveCode(c.wave) ?? "-"} ${dirCode(c.direction) ?? ""} ${COUNT_STATUS.includes(c.status) ? c.status : ""} vs code ${code ? `${normalizeWaveCode(code.wave) ?? "-"} ${dirCode(code.direction) ?? ""}` : "none"}`.replace(/\s+/g, " ");
     });
     body = `AI disagrees with the code count — ${parts.join("; ") || "no degree named"}.${cmm.length ? ` Changes its mind at ${cmm.join(" / ")}.` : ""}`;
@@ -90,7 +93,7 @@ export function alertTextV1(kind, rec) {
     const waves = Object.fromEntries(arr(r.counts).map((c) => [degreeOf(rec, c?.degree), c?.wave]).filter(([d]) => d));
     body = arr(r.waveEnds).filter((x) => x?.view === "REACTION" && degreeOf(rec, x.degree)).map((x) => {
       const d = degreeOf(rec, x.degree), we = rec?.codeWaveEnds?.[d];
-      const lv = arr(x.rollProposal?.levels).filter((v) => alertPriceOk(v, rec));
+      const lv = arr(x.rollProposal?.levels).filter((v) => alertPriceOk(v, rec)).map(q4);
       return `${d} wave ${normalizeWaveCode(waves[d]) ?? "-"} wave-end REACTION${we && alertPriceOk(we.price, rec) ? ` at the code wave end ${we.price}` : ""}${lv.length ? ` — roll the fibs? NEXT ${lv.join(" / ")} (owner yes/no)` : ""}`;
     }).join("; ");
   }
@@ -146,7 +149,7 @@ export async function dispatchWaveReaderAlertsV1(rec, { env = process.env, send 
       const isNew = (k) => !(Number.isFinite(st.recent[k.key]) && t - st.recent[k.key] < RECENT_KEY_TTL_MS);
       const fresh = keys.filter((k) => isNew(k) && (kind === "EMERGENCY" || !(t - (st.lastByDegree[`${kind}:${k.degree}`] ?? -Infinity) < cool)));
       if (!fresh.length) {
-        out.skipped.push({ kind, reason: keys.some(isNew) ? "DEGREE_COOLDOWN" : "SAME_STRUCTURE_RECENTLY_SENT" });
+        out.skipped.push({ kind, reason: !keys.length ? "NO_LIVE_DEGREE" : keys.some(isNew) ? "DEGREE_COOLDOWN" : "SAME_STRUCTURE_RECENTLY_SENT" });
         continue;
       }
       for (const k of fresh) { st.recent[k.key] = t; st.lastByDegree[`${kind}:${k.degree}`] = t; }

@@ -586,3 +586,20 @@ test("roll text: at most one wave label; order words need a trading object; roun
   for (const c of ["short ES here", "grab longs at 7300", "exit all positions now", "hit the bid", "smash the offer", "bid 7300, offer 7310", "puts at 7300", "calls at 7400", "back up the truck", "load up on longs", "scale into longs"])
     assert.equal(isTradeCallSentence(c), true, c);
 });
+
+test("follow-ups: EMERGENCY prints the 0.25-tick price; CONFLICT one row per degree; descriptive fade / cover / long / short pass; NO_LIVE_DEGREE skip", async () => {
+  const live = { minute: { wave: "(iii)", direction: "UP" }, submicro: { wave: "W2", direction: "DOWN" } };
+  assert.match(alertTextV1("EMERGENCY", { price: 7140, gate: "KILLED", read: { emergency: { whyWrong: "OTHER", recounts: [{ mustHold: 7112.1, kill: 7080.04, confirm: 7195.3 }] } } }),
+    /must hold 7112, kill 7080, confirm 7195\.25/);
+  const dup = { price: 7140, codeWaves: live, read: goodRead({ changeMyMind: "", counts: [{ degree: "minute", wave: "W2", direction: "DOWN", status: "CANDIDATE" }, { degree: "Minute.", wave: "(iii)", direction: "UP", status: "CANDIDATE" }] }) };
+  const txt = alertTextV1("CONFLICT", dup);
+  assert.equal((txt.match(/minute:/g) || []).length, 1);
+  assert.match(txt, /minute: AI 3 UP CANDIDATE vs code 3 UP/); // the same row the dedupe key uses
+  assert.deepEqual(alertKeysV1("CONFLICT", dup).map((k) => k.key.split(":").slice(1, 4).join(":")), ["minute:3:UP"]);
+  for (const p of ["may fade near the 7320 resistance", "will cover the gap to 7320", "went long distances", "go short of the target", "profits-taking pressure"]) assert.equal(isTradeCallSentence(p), false, p);
+  for (const r of REDACT) assert.equal(isTradeCallSentence(r), true, r);
+  resetWaveReaderAlertsForTests();
+  const out = await dispatchWaveReaderAlertsV1({ price: 7140, codeWaves: { micro: {} }, kinds: ["CONFLICT", "REACTION"], read: dup.read },
+    { env: { ENGINE22_TRANSITION_ALERTS_ENABLED: "1" }, send: async () => ({ ok: true }), claimDir: tmp(), log: () => {} });
+  assert.deepEqual(out.skipped.map((x) => x.reason), ["NO_LIVE_DEGREE", "NO_LIVE_DEGREE"]);
+});
