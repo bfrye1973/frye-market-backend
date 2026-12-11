@@ -809,7 +809,7 @@ export function buildEngine3NextView(node) {
   const r = node?.confluence?.context?.reaction?.engine3Next ?? null;
   if (!r) return null;
   const azT = (ms) => (Number.isFinite(ms) ? new Date(ms - 7 * 3600e3).toISOString().slice(11, 16) : "?");
-  const SIG = { BREAK_HOLD: "held break", DEFENSE: "3 defended tests", EDGE_SWEEP: "edge sweep", LIQUIDITY_GRAB: "liquidity grab", ACCEPTANCE: "acceptance" };
+  const SIG = { SIDE_WINNING: "holding the midline", EDGE_SWEEP: "edge sweep", LIQUIDITY_GRAB: "liquidity grab" };
   // Live = the snapshot swapped the new engine in (ENGINE3_NEXT_LIVE_ENABLED); it then keeps v7 as engine3V7Legacy.
   const live = Object.prototype.hasOwnProperty.call(node?.confluence?.context?.reaction ?? {}, "engine3V7Legacy");
   const go = r.go;
@@ -817,7 +817,8 @@ export function buildEngine3NextView(node) {
   const parts = [];
   if (!r.ok) parts.push("not available");
   else if (go) parts.push(`GO ${go.side} — ${SIG[go.signal] ?? go.signal} since ${azT(go.startMs)} AZ`, r.entry?.ok ? "entry OK" : `entry waits (${r.entry?.candlesInDirection ?? 0}/${r.entry?.needed ?? 2} candles)`);
-  else parts.push(r.reason === "NO_ENGINE26_ZONE" || r.reason === "NOT_AT_ZONE" ? "WAIT — not at a zone" : "WAIT");
+  else parts.push(r.reason === "NO_ENGINE26_ZONE" || r.reason === "NOT_AT_ZONE" ? "WAIT — not at a zone" : r.negotiating ? "NEUTRAL" : "WAIT");
+  if (r.alerts?.negotiation?.active) parts.push(r.alerts.negotiation.text);
   if (a?.active) parts.push(`Engine 22 alert: ${a.ratio ?? "fib"} ${a.price} near the midline`);
   return { role: live ? "LIVE" : "SHADOW", state: r.state ?? "WAIT", text: `New Engine 3 (${live ? "live" : "shadow"}): ${parts.join(" · ")}`,
     go: go ? { side: go.side, signal: go.signal, startMs: go.startMs, stop: go.stop } : null, entryOk: r.entry?.ok === true, engine22Alert: a?.active ? a : null,

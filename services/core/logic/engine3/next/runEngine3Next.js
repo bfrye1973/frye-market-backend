@@ -154,6 +154,7 @@ export function runEngine3NextCycle({
       zone: d.zone ?? { low: g.low, high: g.high, midline: g.midline }, zoneId: location.zoneId, candidateId: location.candidateId,
       engine26Authorized: location.engine26Authorized, priceInZoneOrBand: location.priceInZoneOrBand, approachSide: location.approachSide,
       visit: d.visit ?? null, visitId: engine4V8?.zoneId && String(engine4V8.zoneId) === String(location.zoneId) ? engine4V8.visitId ?? null : null,
+      winning: d.winning ?? null, negotiating: d.negotiating === true,
       go: d.go ?? null, entry, lastGo: d.lastGo ?? null, history: d.history ?? [], waiting: d.waiting ?? null, grabChecks: d.grabChecks ?? [],
       alerts: d.alerts ?? null, context: d.context ?? null, engine22Card: card?.read ? { wave: card.wave ?? null, direction: card.direction ?? null, text: card.text ?? null } : { read: false, reason: card?.reasonIfNot ?? null },
       config: d.config ?? null,

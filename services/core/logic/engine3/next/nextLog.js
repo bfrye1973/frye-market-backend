@@ -1,5 +1,5 @@
 // NEW Engine 3 ("next") — the day log on the server disk (never the repo). One line per change: a GO starts, a GO ends,
-// entry timing met, an Engine 22 alert appears or goes away. Used by the daily review (what it said and when) and by the
+// entry timing met, an Engine 22 alert or the negotiation (chop) alert appears or goes away. Used by the daily review (what it said and when) and by the
 // wake watcher (an Engine 22 alert wakes the Chart Reader and the Engine 22 Zone Learner).
 // Written by the strategy snapshot each cycle, only when something changed (the snapshot keeps no memory between runs,
 // so the last line of today's file is the memory). Never throws into the caller.
@@ -26,6 +26,7 @@ export function stateKey(record) {
     go: go ? `${go.side}:${go.signal}:${go.startMs}` : null,
     entryOk: record?.entry?.ok === true && Boolean(go),
     alert: a?.active ? `${a.price}` : null,
+    negotiation: record?.alerts?.negotiation?.active === true,
   };
 }
 
@@ -58,6 +59,8 @@ export function eventsOf(prev, key, record) {
   if (key.entryOk && !(prev?.entryOk && prev?.go === key.go)) ev.push({ type: "ENTRY_OK", side: go.side, atMs: record.entry?.atMs ?? null, price: record.price });
   if (key.alert && prev?.alert !== key.alert) ev.push({ type: "ENGINE22_ALERT", ...record.alerts.engine22 });
   if (!key.alert && prev?.alert) ev.push({ type: "ENGINE22_ALERT_CLEARED" });
+  if (key.negotiation && !prev?.negotiation) ev.push({ type: "NEGOTIATION_ALERT", ...record.alerts.negotiation });
+  if (!key.negotiation && prev?.negotiation) ev.push({ type: "NEGOTIATION_CLEARED" });
   return ev;
 }
 

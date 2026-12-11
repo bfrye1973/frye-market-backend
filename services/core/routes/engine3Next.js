@@ -4,7 +4,8 @@
 //   GET /engine3/next/latest              what the new engine says now (from the strategy snapshot) + switch states
 //   GET /engine3/next/day?date=YYYY-MM-DD the day log: every GO start / end, entry OK, Engine 22 alert (daily review)
 //   GET /engine3/next/wakes?date=...      Engine 22 alert wake-ups (the Engine 22 Zone Learner reads these)
-// Watcher (owner Dec 10 14:42, "both"): when the new engine logs a new Engine 22 alert (a Submicro fib within the zone
+// Watcher (owner Dec 10 14:42, "both"; 18:37 chop "make sure the bot stays alert"): a new negotiation (chop) alert wakes
+// the Chart Reader too. When the new engine logs a new Engine 22 alert (a Submicro fib within the zone
 // buffer of the midline), the Chart Reader takes an extra read right away and a wake line is written for the Engine 22
 // Zone Learner. Never trades; never changes v7, Engine 6 or orders.
 
@@ -36,6 +37,7 @@ export function summarizeDay(lines) {
     gos: starts.length, long: starts.filter((e) => e.side === "LONG").length, short: starts.filter((e) => e.side === "SHORT").length,
     bySignal: starts.reduce((m, e) => ({ ...m, [e.signal]: (m[e.signal] || 0) + 1 }), {}),
     entryOk: ev.filter((e) => e.type === "ENTRY_OK").length, engine22Alerts: ev.filter((e) => e.type === "ENGINE22_ALERT").length,
+    negotiationAlerts: ev.filter((e) => e.type === "NEGOTIATION_ALERT").length,
     ends: ev.filter((e) => e.type === "GO_END").reduce((m, e) => ({ ...m, [e.endReason]: (m[e.endReason] || 0) + 1 }), {}),
     events: ev,
   };
@@ -77,13 +79,13 @@ export function startEngine3NextWatcher({ env = process.env, pictureJob = () => 
     try {
       const dir = nextLogDir(env), t = now();
       const fresh = readDay(dir, azDate(t)).filter((l) => l.atMs > st.lastSeenMs)
-        .flatMap((l) => (l.events || []).filter((e) => e.type === "ENGINE22_ALERT").map((e) => ({ alert: e, atMs: l.atMs, zone: l.zone, marketPrice: l.price })));
+        .flatMap((l) => (l.events || []).filter((e) => e.type === "ENGINE22_ALERT" || e.type === "NEGOTIATION_ALERT").map((e) => ({ alert: e, atMs: l.atMs, zone: l.zone, marketPrice: l.price })));
       const lastLine = readDay(dir, azDate(t)).at(-1);
       if (lastLine) st.lastSeenMs = Math.max(st.lastSeenMs, lastLine.atMs);
       for (const a of fresh) {
         fs.mkdirSync(dir, { recursive: true });
         const job = typeof pictureJob === "function" ? pictureJob() : pictureJob;
-        const woke = job?.wakeNow ? await job.wakeNow("ENGINE22_ALERT").then(() => true).catch(() => false) : false;
+        const woke = job?.wakeNow ? await job.wakeNow(a.alert.type).then(() => true).catch(() => false) : false;
         fs.appendFileSync(path.join(dir, `wakes-${azDate(t)}.jsonl`), JSON.stringify({ atMs: a.atMs, at: new Date(a.atMs).toISOString(), zone: a.zone, marketPrice: a.marketPrice,
           fib: a.alert.price ?? null, ratio: a.alert.ratio ?? null, text: a.alert.text ?? null, chartReaderWoken: woke, forBots: ["CHART_READER", "ENGINE22_ZONE_LEARNER"] }) + "\n");
         st.wakes += 1;

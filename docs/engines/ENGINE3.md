@@ -61,7 +61,7 @@ Full playbook: `docs/engine3/CHART_READER.md`. Part of rebuild step 1 (reading),
 
 ## 0c. NEW ENGINE 3 — WHAT IT DOES (owner talk-through Dec 10 2026 13:43–14:33 AZ; owner 14:33: "lets do this")
 Built beside v7 in shadow (switch OFF), from these rules only. v7 code is deleted only after the owner switches.
-All items confirmed by the owner Dec 10 14:39–14:44 AZ.
+Items confirmed by the owner Dec 10 14:39–14:44 AZ; simplified 18:31–18:37 AZ (who is winning, chop). Items marked OPEN wait on the owner.
 
 **Timing**
 - 1m never decides. 10m decides who owns the zone. Two 5m closes in a row decide when to act.
@@ -71,14 +71,20 @@ All items confirmed by the owner Dec 10 14:39–14:44 AZ.
   zone edge / midline placed when the GO fires (Engine 6/8 working limit), next to the 2nd-candle entry. Owner picks.
 - After the daily halt or the weekend it reads the candles from before the close: windows count candles, not clock time.
 
-**A GO needs:** price at the owner zone Engine 26 gives (Engine 3 never picks its own), and one side clearly winning the midline:
-1. **Breaks and holds:** one 10m close beyond the midline, then the next 5m close holds beyond it (owner 14:39–14:40: "the
-   10-minute candle will confirm"). Setting `breakConfirm` = 10m+5m (default) / 5m+5m / 10m+10m; the replay compares all three.
-2. **Defends:** 3 defended midline tests, read on 10m (hold band 0.5 pt).
-3. **Edge sweep:** wick beyond the edge, close back inside, the first midline pullback holds, then entry.
-4. **Liquidity grab (rule 19):** fast run through the midline that snaps back, only when all four pass: fast run measured on 5m;
-   wick through and close back; two 5m closes back on the side; Engine 4 volume agrees (Engine 18 liquidity marked at the midline = ideal, not required).
-5. **Acceptance:** 6 10m closes in a row on one side of the midline, counting **only closes inside the zone** (one hour, for now).
+**Who is winning (owner Dec 10 18:31–18:37 AZ — "make it very simple": above the midline longs are winning, below
+the midline shorts are winning).** One rule, read on completed candles: the last 10m close **and** the 5m close right after it.
+- Both above the midline → **longs winning**. Both below → **shorts winning**.
+- On different sides → **chop = negotiation at the midline → NEUTRAL**, with the alert **"Negotiation at the midline: a big
+  move is likely soon"** (owner 18:35–18:37). The alert wakes the Chart Reader for an extra read; Engine 3 keeps deciding at
+  every 5m close so it calls the side as soon as one side holds.
+- A close within the 0.5-pt hold band counts for the side already winning (§10.1); with nobody winning it is NEUTRAL.
+- This one rule replaces the old held break, the 3 defended tests and acceptance (6 × 10m) as GO signals.
+
+**A GO needs:** price at the owner zone Engine 26 gives (Engine 3 never picks its own) and one of:
+1. **One side winning** (the rule above) — a GO in that direction.
+2. **Edge sweep:** wick beyond the edge, close back inside, the first midline pullback holds, then entry. *(details OPEN, question 5)*
+3. **Liquidity grab (rule 19):** fast run through the midline that snaps back, only when all four pass: fast run measured on 5m;
+   wick through and close back; two 5m closes back on the side; Engine 4 volume agrees. *(details OPEN, questions 6, 13, A, B)*
 
 **Never a GO when:**
 - Rule 15 half-zone: a SHORT in the top half or a LONG in the bottom half before a 10m close across the midline.
@@ -89,8 +95,10 @@ All items confirmed by the owner Dec 10 14:39–14:44 AZ.
 **Entry:** the 2nd candle in the trade direction after the GO. Setting `entryCandle` = 5m or 10m; the replay decides
 (owner 14:28: we get in late at the edges and the stop gets too big). Stop: Strategy 1, 0.25% beyond the far edge (owner-locked, Engine 8).
 
-**A GO stays on (no flicker) and ends only on:** two 5m closes in a row beyond the midline against it (a wick through and
-back does not count); price reaches the next zone; an opposite call; 60 min with no fill. Warnings are shown, never ignored, never a kill by themselves.
+**A GO stays on (no flicker) and ends on** (owner 18:32–18:37): the other side winning (the rule above → a GO the other way);
+**chop at the midline → the GO turns off, NEUTRAL + the negotiation alert** ("we don't know which direction it's gonna go").
+Leaving the zone does **not** end a GO (owner 18:32: "until it breaks the midline, that's when we change"). Still in force
+until the owner answers: price reaches the next zone; 60 min with no fill. A wick through and back never counts.
 
 **Kept as context / alerts (never start or block a GO):**
 - Engine 22: **alert only** when a Submicro fib level is very close to a midline ("watch this level"); closeness = the zone
@@ -98,7 +106,8 @@ back does not count); price reaches the next zone; an opposite call; 60 min with
   15% per owner 17:31: "i like this this alert will wake up your bot"). No grade bump, no Engine 22 kill. The Engine 22 Zone Learner tracks it.
   When the alert fires (owner 14:42, "both"): the Chart Reader takes an extra read right away and the Engine 22 Zone Learner
   looks right away; Engine 3 puts that midline ON WATCH for the liquidity grab (rule 19), which still needs its four checks.
-- Engine 18 levels shown; defender must match. EMA10 travel kept (market direction, shown). Sirens: WATCH at 2 defended tests, SIREN at 3.
+- Engine 18 levels shown; defender must match *(OPEN, question 14)*. EMA10 travel kept (market direction, shown).
+  Sirens WATCH 2 / SIREN 3 defended tests *(OPEN: kept as display only until the owner says)*.
 - Shared Engine 22 card reader and the near-zone buffer file stay as they are (Engine 4 / Engine 26 / Engine 6 use them).
 
 **Memory:** no state file. Visit (zone + start), zone memory (tests, defenses), frozen ATR (at visit start), last decision

@@ -13,7 +13,6 @@ import { zoneBufferPoints } from "../../../services/core/logic/engine3/v7/zoneBu
 
 const MIN = 60000;
 export const ENTRY_MODES = ["MARKET", "CANDLE_5M", "CANDLE_10M", "LIMIT_MID"];
-export const BREAK_MODES = ["10m+5m", "5m+5m", "10m+10m"];
 
 export function norm1m(raw, stepMs = MIN) {
   return (Array.isArray(raw) ? raw : raw?.bars ?? []).map((b) => {
@@ -78,12 +77,12 @@ export function outcome(D, entry, stop, target, b1) {
 
 /** Run the replay for one break mode. Returns GO rows (each with all four entries). */
 // raw5m: run on 5m bars only (older days with no 1m saved); fills and outcomes are then checked on 5m bars (coarser).
-export function replay(raw1m, zones, { breakConfirm = "10m+5m", engine4At = null, raw5m = null } = {}) {
+export function replay(raw1m, zones, { engine4At = null, raw5m = null } = {}) {
   const b1 = raw5m ? norm1m(raw5m, 5 * MIN) : norm1m(raw1m), b5 = raw5m ? b1 : build5m(b1);
   const b10 = [];
   for (let i = 0; i + 1 < b5.length; i++) if (b5[i].startMs % (10 * MIN) === 0 && b5[i + 1].startMs === b5[i].startMs + 5 * MIN)
     b10.push({ startMs: b5[i].startMs, closeTimeMs: b5[i + 1].closeTimeMs, open: b5[i].open, high: Math.max(b5[i].high, b5[i + 1].high), low: Math.min(b5[i].low, b5[i + 1].low), close: b5[i + 1].close, volume: b5[i].volume + b5[i + 1].volume });
-  const cfg = { ...NEXT_CONFIG, breakConfirm };
+  const cfg = { ...NEXT_CONFIG };
   const rows = [];
   for (const v of findVisits(b5, zones)) {
     const from = v.startMs - 3 * 24 * 60 * MIN;

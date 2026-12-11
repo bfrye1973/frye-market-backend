@@ -28,10 +28,11 @@ test("live switch is OFF by default", () => {
   assert.equal(engine3NextLiveEnabled({ ENGINE3_NEXT_LIVE_ENABLED: "yes" }), true);
 });
 
-test("cycle: GO LONG on the held break; entry OK after the 2nd green 5m candle", () => {
+test("cycle: GO LONG when longs are winning the midline; entry OK after the 2nd green 5m candle", () => {
   const { record, asV7 } = run();
   assert.equal(record.state, "GO_LONG");
-  assert.equal(record.go.signal, "BREAK_HOLD");
+  assert.equal(record.go.signal, "SIDE_WINNING");
+  assert.equal(record.winning, "LONG");
   assert.equal(record.entry.ok, true);
   assert.equal(asV7.direction, "LONG");
   assert.equal(asV7.entryOk, "yes");
@@ -109,7 +110,7 @@ test("Engine 22 alert is logged once and wakes the Chart Reader + writes a wake 
   let woke = 0;
   const watcher = startEngine3NextWatcher({ env, pictureJob: () => ({ wakeNow: async () => { woke += 1; } }), now: () => END - MIN, everyMs: 1e9 });
   watcher.stop();
-  const rec = { ...run().record, alerts: { engine22: { active: true, price: 7021, ratio: ".618", text: "watch" } } };
+  const rec = { ...run().record, alerts: { engine22: { active: true, price: 7021, ratio: ".618", text: "watch" }, negotiation: { active: false } } };
   const ev = logCycle(rec, { env, nowMs: END });
   assert.ok(ev.some((e) => e.type === "ENGINE22_ALERT"));
   const fresh = await watcher.tickOnce();
@@ -131,8 +132,24 @@ test("Trader View line: shadow vs live, GO and entry text", () => {
   const node = { confluence: { context: { reaction: { engine3Next: record } } } };
   const v = buildEngine3NextView(node);
   assert.equal(v.role, "SHADOW");
-  assert.match(v.text, /New Engine 3 \(shadow\): GO LONG — held break since \d\d:\d\d AZ · entry OK/);
+  assert.match(v.text, /New Engine 3 \(shadow\): GO LONG — holding the midline since \d\d:\d\d AZ · entry OK/);
   const liveNode = { confluence: { context: { reaction: { engine3Next: record, engine3V7Legacy: null } } } };
   assert.equal(buildEngine3NextView(liveNode).role, "LIVE");
   assert.equal(buildEngine3NextView({}), null);
+});
+
+test("negotiation (chop) alert is logged once and wakes the Chart Reader; the Trader View shows NEUTRAL + the alert", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e3next-"));
+  const env = { ENGINE3_NEXT_LOG_DIR: dir, ENGINE3_NEXT_ENABLED: "yes" };
+  const woke = [];
+  const watcher = startEngine3NextWatcher({ env, pictureJob: () => ({ wakeNow: async (why) => { woke.push(why); } }), now: () => END - MIN, everyMs: 1e9 });
+  watcher.stop();
+  const neg = { active: true, text: "Negotiation at the midline: a big move is likely soon.", wakes: ["CHART_READER"] };
+  const rec = { ...run().record, go: null, state: "WAIT", negotiating: true, alerts: { negotiation: neg } };
+  assert.ok(logCycle(rec, { env, nowMs: END }).some((e) => e.type === "NEGOTIATION_ALERT"));
+  assert.equal((await watcher.tickOnce()).length, 1);
+  assert.deepEqual(woke, ["NEGOTIATION_ALERT"]);
+  assert.deepEqual(logCycle(rec, { env, nowMs: END + MIN }), []);
+  const v = buildEngine3NextView({ confluence: { context: { reaction: { engine3Next: rec } } } });
+  assert.match(v.text, /NEUTRAL · Negotiation at the midline: a big move is likely soon\./);
 });
