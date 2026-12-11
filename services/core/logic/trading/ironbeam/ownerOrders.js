@@ -149,3 +149,45 @@ export async function ownerCancelAll(req = {}, { env = process.env, send = sendP
     return { ok: false, error: "OWNER_CANCEL_EXCEPTION" };
   }
 }
+
+// Close position (owner Dec 11, 2026): cancel every working MES order first (so no stop or
+// target is left behind), then sell/buy at market to flatten each MES position.
+// Allowed even while the kill switch is on (it only reduces risk).
+export async function ownerClosePosition(req = {}, { env = process.env, send = sendPushover, fetchImpl } = {}) {
+  try {
+    const acc = account(req.account);
+    if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+    if (env.OWNER_ORDER_TICKET_ENABLED !== "1") return { ok: false, error: "OWNER_ORDER_TICKET_DISABLED" };
+    const c = client(env, acc, fetchImpl);
+    const o = await c.getOrders("ANY");
+    if (!o.ok) return { ok: false, error: o.error };
+    const work = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x) && isWorking(x));
+    const cancelled = [];
+    for (const w of work) cancelled.push({ orderId: w.orderId, ok: (await c.cancelOrder(w.orderId)).ok });
+    // Re-check: never flatten while an order is still working (it could open a new position).
+    const o2 = await c.getOrders("ANY");
+    const still = o2.ok ? flattenOrders(o2.orders).filter((x) => x.orderId && isMes(x) && isWorking(x)) : null;
+    if (!still || still.length > 0) {
+      await notify(send, `Ironbeam ${acc}: close NOT done`, `${still ? still.length : "?"} order(s) could not be cancelled. Position left open.`);
+      return { ok: false, error: "ORDERS_STILL_WORKING", cancelled };
+    }
+    const p = await c.getPositions();
+    if (!p.ok) return { ok: false, error: p.error, cancelled };
+    const closed = [];
+    for (const pos of p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0)) {
+      const qty = Math.abs(Number(pos.quantity));
+      const sideTxt = String(pos.side || pos.positionSide || "").toUpperCase();
+      const isLong = sideTxt === "LONG" || sideTxt === "BUY" || (!sideTxt && Number(pos.quantity) > 0);
+      const isShort = sideTxt === "SHORT" || sideTxt === "SELL" || (!sideTxt && Number(pos.quantity) < 0);
+      if (!isLong && !isShort) { closed.push({ symbol: pos.exchSym, ok: false, error: "POSITION_SIDE_UNKNOWN" }); continue; }
+      const r = await c.placeFlattenOrder({ exchSym: pos.exchSym, side: isLong ? "SELL" : "BUY", quantity: qty });
+      closed.push({ symbol: pos.exchSym, side: isLong ? "LONG" : "SHORT", quantity: qty, ok: r.ok, error: r.error ?? null });
+    }
+    const ok = closed.every((x) => x.ok);
+    await notify(send, `Ironbeam ${acc}: position ${ok ? "CLOSED" : "close FAILED"}`,
+      closed.length ? closed.map((x) => `${x.side ?? ""} ${x.quantity ?? ""} ${x.symbol} ${x.ok ? "closed at market" : x.error}`).join("\n") : "No open position.");
+    return { ok, account: acc, cancelled, closed };
+  } catch {
+    return { ok: false, error: "OWNER_CLOSE_EXCEPTION" };
+  }
+}
