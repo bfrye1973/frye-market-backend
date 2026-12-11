@@ -219,3 +219,14 @@ test("review: waiting bracket stays in order; unreadable size refused; entry wor
   assert.match(ok.summary, /^entry /);
   assert.equal((await go("E", 7011.75)).error, "BUY_ENTRY_MUST_BE_BELOW_PRICE"); // bid 7011.75: never marketable
 });
+
+test("review: entry edit uses held stop/target too; no stop found = refused", async () => {
+  const { ownerEditOrder } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const b = broker({ last: 7012, orders: [
+    { orderId: "E", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "NEW", side: "BUY", quantity: 1, limitPrice: 7000 },
+    { orderId: "ES", parentOrderId: "E", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "HELD", side: "SELL", quantity: 1, stopPrice: 6995 },
+    { orderId: "N", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "NEW", side: "BUY", quantity: 1, limitPrice: 7001 }] });
+  const go = (orderId, price) => ownerEditOrder({ account: "DEMO", orderId, price }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl });
+  assert.equal((await go("E", 6990)).error, "ENTRY_WOULD_PASS_ITS_OWN_STOP");
+  assert.equal((await go("N", 6999)).error, "ENTRY_STOP_NOT_FOUND_NOTHING_CHANGED");
+});

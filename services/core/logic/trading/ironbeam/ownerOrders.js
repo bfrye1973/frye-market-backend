@@ -65,8 +65,9 @@ async function exposure(c) {
   if (!p.ok || !o.ok) return { ok: false, error: p.error || o.error || "IRONBEAM_READ_FAILED" };
   const positions = p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0)
     .map((x) => ({ exchSym: x.exchSym, side: posSide(x), quantity: Math.abs(Number(x.quantity)), price: num(x.price) }));
-  const working = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x) && isWorking(x));
-  return { ok: true, positions, working };
+  const allMes = flattenOrders(o.orders).filter((x) => x.orderId && isMes(x));
+  const working = allMes.filter((x) => isWorking(x));
+  return { ok: true, positions, working, allMes };
 }
 
 // One owner action at a time per account (review Dec 11): place / protect / close / cancel /
@@ -136,7 +137,7 @@ export async function ownerStatus({ account: a, contract, env = process.env, fet
       const syms = [...new Set(open.map((x) => String(x.exchSym)))];
       if (syms.length) {
         const q = await c.getQuotes(syms);
-        if (q.ok) for (const r of q.quotes) lastBySym[String(r?.s || "").toUpperCase()] = num(r.l) ?? null;
+        if (q.ok) for (const r of q.quotes) { const l = num(r.l); lastBySym[String(r?.s || "").toUpperCase()] = l !== null && l > 0 ? l : null; }
       }
     } catch { lastBySym = {}; }
     const pnl = open.map((x) => {
@@ -288,7 +289,9 @@ async function editOrderNow(req, { env = process.env, send = sendPushover, fetch
     const hi = Math.max(...known), lo = Math.min(...known);
     const buy = String(o.side).toUpperCase() === "BUY";
     const ids = new Set(ex.working.map((x) => String(x.orderId)));
-    const kids = ex.working.filter((x) => String(x.parentOrderId ?? "") === String(o.orderId));
+    // An entry's stop/target may carry a held status while the entry waits: look at all of them.
+    const DONE = /^(CANCELLED|CANCELED|FILLED|REJECTED|EXPIRED|DONE_FOR_DAY)$/;
+    const kids = ex.allMes.filter((x) => String(x.parentOrderId ?? "") === String(o.orderId) && !DONE.test(String(x.status || "").toUpperCase()));
     const parent = o.parentOrderId && ids.has(String(o.parentOrderId)) ? ex.working.find((x) => String(x.orderId) === String(o.parentOrderId)) : null;
     const role = kind === "STOP" ? "STOP" : !o.parentOrderId ? "ENTRY" : "TARGET";
     // Never marketable on either side of the quote: BUY stop above all of last/bid/ask, SELL stop
@@ -297,8 +300,9 @@ async function editOrderNow(req, { env = process.env, send = sendPushover, fetch
     if (kind === "LIMIT" && (buy ? !(price < lo) : !(price > hi))) return { ok: false, error: `${buy ? "BUY" : "SELL"}_${role}_MUST_BE_${buy ? "BELOW" : "ABOVE"}_PRICE`, price: buy ? lo : hi };
     // Keep a waiting bracket in order (review Dec 11): entry strictly between its stop and target;
     // a waiting entry's stop/target stay on the right side of the entry.
-    if (role === "ENTRY" && kids.length) {
+    if (role === "ENTRY") {
       const st = kids.find((x) => isStop(x)), tg = kids.find((x) => !isStop(x));
+      if (!st) return { ok: false, error: "ENTRY_STOP_NOT_FOUND_NOTHING_CHANGED" };
       const sp = st ? num(st.stopPrice) : null, tp = tg ? num(tg.limitPrice) : null;
       if (sp !== null && (buy ? !(price > sp) : !(price < sp))) return { ok: false, error: "ENTRY_WOULD_PASS_ITS_OWN_STOP", stop: sp };
       if (tp !== null && (buy ? !(price < tp) : !(price > tp))) return { ok: false, error: "ENTRY_WOULD_PASS_ITS_OWN_TARGET", target: tp };
