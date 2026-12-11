@@ -8,6 +8,7 @@
 // Fail-safe: AI off / slow / down / over cap = no read; the system runs on code alone and nothing ever waits for it.
 
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -128,6 +129,19 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
   if (S.enabled) { const sp = spentToday(dir, now()); st.day = azDate(now()); st.readsToday = sp.reads; st.usdToday = sp.usd; }
   // At most one read per trigger kind per 10m bar (Sentinel #761): flapping signatures cannot chain reads.
   const firedBar = new Map();
+  // EMERGENCY episode id: the stand-down episode key / since, else the gate's status since, else a hash of the gate status + reasons with
+  // the first 10m bar this reader saw them (stable for the episode, new when the reasons change).
+  let seenEpisode = null;
+  function emergencyEpisode(inputs, t) {
+    const sd = inputs?.standDown, g = inputs?.countGate;
+    const sdOn = sd?.active === true, gBad = ["KILLED", "UNKNOWN"].includes(g?.status);
+    if (!sdOn && !gBad) { seenEpisode = null; return null; }
+    if (sdOn && (sd.episodeKey || sd.sinceUtc)) return String(sd.episodeKey ?? sd.sinceUtc);
+    if (gBad && (g.statusSinceUtc || g.sinceUtc)) return `${g.status}:${g.statusSinceUtc ?? g.sinceUtc}`;
+    const sig = createHash("sha256").update(JSON.stringify([g?.status ?? "UNKNOWN", arr(g?.reasons).slice().sort()])).digest("hex").slice(0, 12);
+    if (!seenEpisode || seenEpisode.sig !== sig) seenEpisode = { sig, bar: new Date(Math.floor(t / BAR) * BAR).toISOString() };
+    return `${g?.status ?? "UNKNOWN"}:${sig}@${seenEpisode.bar}`;
+  }
   const docs = readDocs || defaultReadDocs;
 
   async function read(m, triggers) {
@@ -146,6 +160,7 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
     for (const k of triggers) firedBar.set(k, bar);
     const started = Date.now();
     let attempt = null; // set just before the Claude call: a failed / timed-out call still counts toward the caps
+    let counted = null, appended = false; // the call succeeded (already counted) / its record is already in the JSONL
     try {
       const inputs = await Promise.resolve().then(getInputs).catch(() => null);
       const overlay = m.waveOverlay ?? buildWaveOverlayV1(inputs);
@@ -168,6 +183,7 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
       attempt = { inputTokens: Math.round((system.length + text.length) / 4 + 1600 * images.length) };
       const r = await callClaude({ apiKey: env.ANTHROPIC_API_KEY, model: S.model, system, images, text, fetchImpl, effort: S.effort, timeoutMs: S.timeoutMs });
       const usd = costUsd(S.model, r.usage);
+      attempt = null; counted = { usd }; // counted once here; a later error never counts again
       st.readsToday += 1; st.usdToday += usd; st.reads += 1; st.lastMs = Date.now() - started; st.lastError = null; st.lastTriggers = triggers;
       let bars1m = null;
       if (getEngine3Bars1m) { try { bars1m = await getEngine3Bars1m(); } catch {} }
@@ -183,10 +199,10 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
         id: `${new Date(t).toISOString()}`, asOfMs: t, asOf: new Date(t).toISOString(), triggers, picturesAt: new Date(m.pics.asOfMs).toISOString(), picturesStale, picturePrice: m.pics.price, picturesReusedFromDisk: reused,
         // The grader measures from this price: the facts' price when the pictures are stale, else the picture's.
         price: picturesStale && factsPrice !== null ? factsPrice : m.pics.price, priceSource: picturesStale && factsPrice !== null ? "FACTS_ES_CURRENT_PRICE" : "PICTURE",
-        episode: inputs?.standDown?.active === true ? inputs.standDown.episodeKey ?? inputs.standDown.sinceUtc ?? null
-          : ["KILLED", "UNKNOWN"].includes(inputs?.countGate?.status) ? `${inputs.countGate.status}:${inputs.countGate.statusSinceUtc ?? "?"}` : null,
+        episode: emergencyEpisode(inputs, t),
         model: r.model, usage: r.usage, usd: Math.round(usd * 10000) / 10000, barsSource: source, emergencyFacts,
         codeCount: codeCountLines(overlay),
+        codeWaves: Object.fromEntries(arr(overlay?.degrees).map((x) => [x.degree, { wave: x.wave ?? null, direction: x.direction ?? null, stage: x.stage ?? null }])),
         codeWaveEnds: Object.fromEntries(arr(overlay?.degrees).filter((x) => fin(x.waveEnd?.price)).map((x) => [x.degree, { price: x.waveEnd.price, status: x.waveEnd.status, level: x.waveEnd.level ?? null, direction: x.direction ?? null }])),
         gate: inputs?.countGate?.status ?? "UNKNOWN",
         status: check.status, reasons: check.reasons, unsupportedNumbers: check.unsupportedNumbers, kinds: check.kinds, conflict: check.conflict,
@@ -196,7 +212,12 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
       try {
         await fsp.mkdir(dir, { recursive: true });
         await fsp.appendFile(path.join(dir, `${azDate(t)}.jsonl`), `${JSON.stringify(rec)}\n`);
-      } catch (e) { log(`[engine22-wave-reader] log write failed: ${String(e?.message || e).slice(0, 120)}`); }
+        appended = true;
+      } catch (e) {
+        log(`[engine22-wave-reader] log write failed: ${String(e?.message || e).slice(0, 120)}`);
+        // Keep the caps honest across a restart: a minimal line with the real cost (counted once).
+        try { await fsp.appendFile(path.join(dir, `${azDate(t)}.jsonl`), `${JSON.stringify({ schema: WAVE_READ_RECORD_SCHEMA, id: rec.id, asOfMs: t, asOf: rec.asOf, status: "LOG_WRITE_FAILED", usd: rec.usd, kinds: [], read: null })}\n`); appended = true; } catch {}
+      }
       if (check.ok && rec.kinds.length) dispatchWaveReaderAlertsV1(rec, { env, ...(send ? { send } : {}), claimDir: path.join(dir, "alert-claims"), log }).catch(() => {});
       return rec;
     } catch (e) {
@@ -210,7 +231,14 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
           id: new Date(t).toISOString(), asOfMs: t, asOf: new Date(t).toISOString(), triggers, status: "FAILED", error: st.lastError, usd: Math.round(usd * 10000) / 10000,
           usdEstimated: true, kinds: [], read: null };
         try { await fsp.mkdir(dir, { recursive: true }); await fsp.appendFile(path.join(dir, `${azDate(t)}.jsonl`), `${JSON.stringify(fail)}\n`); } catch {}
-      }
+      } else if (counted && !appended) {
+        // The call succeeded (counted once above) but something after it failed before its record was logged: log it once, with the real
+        // cost, so a restart counts it exactly once.
+        const errRec = { schema: WAVE_READ_RECORD_SCHEMA, version: WAVE_READER_VERSION, shadow: true, noEffectOnTrading: true, noExecution: true, noPermissionCreated: true,
+          id: new Date(t).toISOString(), asOfMs: t, asOf: new Date(t).toISOString(), triggers, status: "ERROR_AFTER_READ", error: st.lastError,
+          usd: Math.round(counted.usd * 10000) / 10000, kinds: [], read: null };
+        try { await fsp.mkdir(dir, { recursive: true }); await fsp.appendFile(path.join(dir, `${azDate(t)}.jsonl`), `${JSON.stringify(errRec)}\n`); } catch {}
+      } else if (counted) log(`[engine22-wave-reader] error after the read was logged (not counted again): ${st.lastError}`);
       return null;
     } finally {
       running = false;

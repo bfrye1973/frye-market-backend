@@ -13,11 +13,11 @@ import path from "node:path";
 import { sendPushover } from "../../alerts/pushover.js";
 import { transitionAlertsEnabled, alertLogLine, alertPriorityFields } from "../transition/transitionAlertsV1.js";
 import { factPrices } from "./parseRead.js";
+import { WHY_WRONG, COUNT_STATUS } from "./prompt.js";
 
 export const ALERT_KINDS = Object.freeze(["EMERGENCY", "CONFLICT", "REACTION"]); // most serious first
 const MSG_MAX = 900;
 const arr = (x) => (Array.isArray(x) ? x : []);
-const one = (s, n = 220) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
 // Structural keys (Sentinel #761): never free text. Waves are normalized to one code: "W2" / "wave 2" / "(2)" / "ii" / "(ii)" / "②" -> "2",
 // "wave C" / "(c)" -> "C", "X" / "Y" -> "X" / "Y"; anything else -> "?<cleaned>". Directions -> UP / DOWN / null. Prices rounded to 0.25.
@@ -54,18 +54,34 @@ export function alertKeysV1(kind, rec) {
 /** Back-compatible single key (joined per-degree keys). */
 export const alertKeyV1 = (kind, rec) => alertKeysV1(kind, rec).map((x) => x.key).join("|");
 
-/** One plain line per kind (describes only). A dropped roll proposal is never mentioned. */
+/**
+ * One plain line per kind, built ONLY from structured fields (Sentinel #761 round 3): degree, normalized wave code, direction, status,
+ * enum codes and prices that passed the checks (never a number flagged as unsupported). No AI free text ever reaches the phone.
+ */
 export function alertTextV1(kind, rec) {
   const r = rec?.read || {};
+  const bad = new Set(arr(rec?.unsupportedNumbers).map(q4));
+  const px = (x) => (typeof x === "number" && Number.isFinite(x) && !bad.has(q4(x)) ? String(x) : "not published");
+  const cmm = [...new Set(factPrices(r.changeMyMind).map(q4))].filter((x) => !bad.has(x)).sort((a, b) => a - b);
   let body;
   if (kind === "EMERGENCY") {
     const e = r.emergency || {};
     const top = arr(e.recounts)[0];
-    body = `EMERGENCY read: ${one(e.whatBroke, 160)}. Why wrong: ${e.whyWrong ?? "?"} (${one(e.whyDetail, 140)}).${top ? ` Recount #1: ${one(top.label, 120)} (must hold ${top.mustHold}, kill ${top.kill}, confirm ${top.confirm}).` : ""}`;
-  } else if (kind === "CONFLICT") body = `AI disagrees with the code count: ${one(r.disagreeWhy, 260)}. Changes its mind: ${one(r.changeMyMind, 140)}.`;
-  else {
-    const w = arr(r.waveEnds).filter((x) => x?.view === "REACTION");
-    body = w.map((x) => `${x.degree} wave-end REACTION: ${one(x.why, 160)}${x.rollProposal && arr(x.rollProposal.levels).length ? ` — roll the fibs? NEXT ${x.rollProposal.levels.join(" / ")} (owner yes/no)` : ""}`).join("; ");
+    const why = WHY_WRONG.includes(e.whyWrong) ? e.whyWrong : "OTHER";
+    body = `EMERGENCY (P16) — count gate ${["KILLED", "UNKNOWN", "OK"].includes(rec?.gate) ? rec.gate : "UNKNOWN"}; why the count was wrong: ${why}; ${arr(e.recounts).length} recount candidate(s)${top ? `; #1 must hold ${px(top.mustHold)}, kill ${px(top.kill)}, confirm ${px(top.confirm)}` : ""}.`;
+  } else if (kind === "CONFLICT") {
+    const parts = arr(r.counts).filter((c) => c?.degree).map((c) => {
+      const d = String(c.degree).toLowerCase(), code = rec?.codeWaves?.[d];
+      return `${d}: AI ${normalizeWaveCode(c.wave) ?? "-"} ${dirCode(c.direction) ?? ""} ${COUNT_STATUS.includes(c.status) ? c.status : ""} vs code ${code ? `${normalizeWaveCode(code.wave) ?? "-"} ${dirCode(code.direction) ?? ""}` : "none"}`.replace(/\s+/g, " ");
+    });
+    body = `AI disagrees with the code count — ${parts.join("; ") || "no degree named"}.${cmm.length ? ` Changes its mind at ${cmm.join(" / ")}.` : ""}`;
+  } else {
+    const waves = Object.fromEntries(arr(r.counts).filter((c) => c?.degree).map((c) => [String(c.degree).toLowerCase(), c.wave]));
+    body = arr(r.waveEnds).filter((x) => x?.view === "REACTION" && x.degree).map((x) => {
+      const d = String(x.degree).toLowerCase(), we = rec?.codeWaveEnds?.[x.degree];
+      const lv = arr(x.rollProposal?.levels).filter((v) => typeof v === "number" && Number.isFinite(v));
+      return `${d} wave ${normalizeWaveCode(waves[d]) ?? "-"} wave-end REACTION${we && Number.isFinite(we.price) ? ` at the code wave end ${we.price}` : ""}${lv.length ? ` — roll the fibs? NEXT ${lv.join(" / ")} (owner yes/no)` : ""}`;
+    }).join("; ");
   }
   return `ES Engine 22 Wave Reader (AI, shadow): ${body} Research only.`.slice(0, MSG_MAX);
 }
