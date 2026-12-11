@@ -87,6 +87,8 @@ export function buildReactionNext({ node, section, nowMs, oldEngine3 = null }) {
   ].filter(Boolean);
 
   const lastGo = r.lastGo ? `${r.lastGo.side} ${SIG[r.lastGo.signal] ?? r.lastGo.signal}, ended ${azT(r.lastGo.endMs) ?? "?"} AZ: ${END_WORDS[r.lastGo.endReason] ?? r.lastGo.endReason}` : null;
+  // Chip words (owner Dec 11 12:19: "make it say that so I know what is going on"): a GO shows its side on the chip.
+  const chipText = unhealthy ? null : go ? `GO ${go.side} · ${entryOk ? "entry OK" : "entry waits"}` : null;
   return section({
     key: "reaction", sourceEngine: "Engine 3 (new)", sourcePath: path, nowMs, status, state: go ? `GO_${go.side}` : winning,
     label, plainEnglish: plain, waitingFor, facts, sourceTimestamp: r.evaluatedAt ?? null,
@@ -98,6 +100,6 @@ export function buildReactionNext({ node, section, nowMs, oldEngine3 = null }) {
       negotiation: neg, engine22Alert: e22?.text ?? null, warning: warn,
       health: unhealthy ? `not healthy${warnings.length ? `: ${warnings.join(", ")}` : ""}` : "ok",
     },
-    extra,
+    extra: { ...extra, chipText },
   });
 }

@@ -62,3 +62,15 @@ test("v7 still live: unchanged v7 card", () => {
   const tv = build(nextRecord(), { source: "v7" });
   assert.notEqual(tv.sections.reaction.sourceEngine, "Engine 3 (new)");
 });
+
+test("owner 12:19: a GO shows its side on the Engine 3 chip (card and step 2); no GO = plain status", () => {
+  const go = { side: "SHORT", signal: "SIDE_WINNING", startMs: NOW - 10 * 60_000 };
+  let tv = build(nextRecord({ go, entry: { ok: false, candlesInDirection: 0, needed: 2 }, winning: "SHORT" }));
+  assert.equal(tv.sections.reaction.chipText, "GO SHORT · entry waits");
+  assert.equal(tv.pipeline.find((p) => p.key === "reaction").chipText, "GO SHORT · entry waits");
+  tv = build(nextRecord({ go, entryOk: "yes", winning: "SHORT" }));
+  assert.equal(tv.sections.reaction.chipText, "GO SHORT · entry OK");
+  tv = build(nextRecord({ winning: "NEUTRAL" }));
+  assert.equal(tv.sections.reaction.chipText ?? null, null);
+  assert.equal(tv.pipeline.find((p) => p.key === "reaction").chipText, undefined);
+});
