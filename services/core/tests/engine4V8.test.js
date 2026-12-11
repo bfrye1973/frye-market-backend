@@ -413,3 +413,16 @@ test("end to end: with the switch ON, Engine 4's published visitId is Engine 26'
   assert.equal(on.output.visitStartedAt, new Date(T0 - 15 * MIN).toISOString());
   assert.equal(on.nextState.engine26VisitLink.visitId, "E26V-test");
 });
+
+test("record publishes the last completed 5m bars of the visit (side, volume vs normal, counted or not) for the card", () => {
+  const MIN = 60000, t0 = Date.parse("2026-12-11T18:00:00Z");
+  const zone = { low: 7082, high: 7130, midline: 7106, band: 7.2 };
+  const mk = (k, o, h, l, c, v) => ({ startMs: t0 + k * 5 * MIN, closeTimeMs: t0 + (k + 1) * 5 * MIN, open: o, high: h, low: l, close: c, volume: v });
+  const bars = []; for (let k = 0; k < 20; k++) bars.push(mk(k, 7110, 7112, 7108, 7110 + (k % 2 ? 0.5 : -0.5), 1000));
+  bars.push(mk(20, 7110, 7110.5, 7101, 7101.5, 1500), mk(21, 7101.5, 7102, 7096, 7096.5, 1500));
+  const v = updateVerdict({ prior: null, visit: { active: true, visitId: "V", startedAtMs: bars[20].startMs }, bars5m: bars, zone, todTable: null,
+    config: { ...ENGINE4_V8_CONFIG, volumeRule: "DUAL_20BAR_AND_TOD_FLOOR" } }).view;
+  assert.equal(v.recentBars.length, 2);
+  assert.deepEqual(v.recentBars.map((b) => [b.side, b.qualifies]), [["SELLERS", true], ["SELLERS", true]]);
+  assert.ok(v.recentBars[0].relVol >= 1);
+});
