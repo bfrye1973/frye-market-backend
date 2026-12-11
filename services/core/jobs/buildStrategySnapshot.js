@@ -9122,8 +9122,8 @@ patchedConfluence.context.reaction.paperScalpReaction =
   }
 
 
-  // NEW Engine 3 (rulebook docs/engines/ENGINE3.md §0c, owner Dec 10 2026). Runs after Engine 4 v8 (rule 19 reads its
-  // volume check and Engine 6 matches its visit). Stateless: rebuilt from the candles every cycle; decides at 5m closes.
+  // NEW Engine 3 (rulebook docs/engines/ENGINE3.md §0c, owner Dec 10 2026). Never reads Engine 4; runs before the Engine 6
+  // live gate. Visit from Engine 26 location v3. Stateless: rebuilt from the candles every cycle; decides at 5m closes.
   //   ENGINE3_NEXT_ENABLED=yes       publish confluence.context.reaction.engine3Next + the day log (shadow; nothing reads it for permission)
   //   ENGINE3_NEXT_LIVE_ENABLED=yes  Engine 6's live gate, the GO limit and the Trader View read the new engine (in the v7 record
   //                                  shape); v7's own record moves to engine3V7Legacy for comparison. Rollback: switch it off.
@@ -9145,7 +9145,6 @@ patchedConfluence.context.reaction.paperScalpReaction =
         evaluationTimeMs: nowMs,
         engine22WaveStrategy,
         engine18ZoneRead: patchedConfluence.context?.liquidity?.engine18ZoneRead ?? null,
-        engine4V8: patchedConfluence.context?.volume?.engine4V8 ?? null,
         engine26Location: engine26LocationV3,
         zoneInventory,
       });

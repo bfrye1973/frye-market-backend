@@ -93,6 +93,8 @@ starts reading price action." / "Of course you can start a new trade. I wouldn't
 - **Ride entry (owner 20:04–20:05 "let's try that"):** a **limit order at the midline**; if it does not fill within **one
   5m candle**, a **market order only if price is still inside the zone**; if price has left the zone, **no trade (no chase)**.
   The order itself is Engine 6 / Engine 8's job; Engine 3 publishes the plan (midline price, fallback time, zone).
+- **Engine 4 still confirms the ride** (owner 20:16: "you have to wait for Engine 4 volume before Engine 6 approves it"):
+  Engine 6 approves a ride GO only after Engine 4 v8 confirms the same side in the same visit, like every other GO.
 - The ride holds while completed 10m closes stay on that side of the EMA10. During the ride the midline rule is not used
   (rules 15 and 16b are midline rules and do not apply to the ride; rule 16, no LONG into the top from below, still applies).
 - The **first 10m close across the EMA10 ends the ride (and a ride GO) → NEUTRAL**; then Engine 3 reads the midline (who is

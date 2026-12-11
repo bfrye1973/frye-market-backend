@@ -3,6 +3,7 @@
 // Inputs are the objects the snapshot already has in-process: the Engine 26 candidate + handoff (the zone; Engine 3
 // never picks its own), completed 1m / 5m / 10m bars, the as-of price, the Engine 22 strategy (Submicro card, alert only),
 // the Engine 18 zone read (context) and Engine 26's location v3 (the visit id, visit start and approach side: one source).
+// Engine 3 never reads Engine 4 (independent engines; Engine 6 checks Engine 4 itself).
 //
 // Outputs:
 //   record     engine3.next.record.v1 — what the new engine says, for the dashboard, the daily report and the Chart Reader.
@@ -125,7 +126,7 @@ export function rideEntryPlan(go, zone) {
 
 export function runEngine3NextCycle({
   engine26LocationCandidate = null, engine26ReactionHandoff = null, bars1m = [], bars5m = [], bars10m = [], currentPrice = null,
-  evaluationTimeMs = null, engine22WaveStrategy = null, engine18ZoneRead = null, engine4V8 = null, engine26Location = null, zoneInventory = null, config = NEXT_CONFIG,
+  evaluationTimeMs = null, engine22WaveStrategy = null, engine18ZoneRead = null, engine26Location = null, zoneInventory = null, config = NEXT_CONFIG,
 } = {}) {
   const now = num(evaluationTimeMs);
   const evaluatedAt = now !== null ? new Date(now).toISOString() : null;

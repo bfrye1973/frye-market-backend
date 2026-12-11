@@ -45,8 +45,8 @@ test("cycle: GO LONG when longs are winning the midline; entry OK after the 2nd 
 test("Engine 6 live gate approves the new engine's record only with Engine 4 v8 confirming in the same visit", () => {
   const v8 = { ok: true, health: { ok: true }, evaluatedAt: new Date(END).toISOString(), side: "BUYERS", state: "CONFIRMED", visitId: "v1", zoneId: "z1",
     confirmedAtBarCloseMs: END - 5 * MIN, visitStartedAt: new Date(T0 + 10 * MIN).toISOString() };
-  const { asV7 } = run({ engine4V8: v8 });
-  assert.equal(asV7.visit.visitId, "v1"); // Engine 26's visit id, not copied from Engine 4
+  const { asV7 } = run();
+  assert.equal(asV7.visit.visitId, "v1"); // Engine 26's visit id; Engine 4 must take the same id from Engine 26 (Engine 4 change)
   const e4 = engine4ConfirmFromV8({ v8, v7: asV7, evaluationTimeMs: END });
   const gate = evaluateEngine3V7LiveGate({ v7: asV7, engine4Confirm: e4, engine26LocationCandidate: CAND, evaluationTimeMs: END });
   assert.deepEqual(gate.blockers, []);
@@ -55,10 +55,10 @@ test("Engine 6 live gate approves the new engine's record only with Engine 4 v8 
   assert.equal(evaluateEngine3V7LiveGate({ v7: asV7, engine4Confirm: e4bad, engine26LocationCandidate: CAND, evaluationTimeMs: END }).approved, false);
 });
 
-test("visit comes from Engine 26, not Engine 4: Engine 4 on a different visit id -> Engine 6 blocks", () => {
-  const v8 = { ok: true, health: { ok: true }, evaluatedAt: new Date(END).toISOString(), side: "BUYERS", state: "CONFIRMED", visitId: "OTHER", zoneId: "z1",
+test("visit comes from Engine 26, not Engine 4: Engine 4 on its own visit id (today's format) -> Engine 6 blocks", () => {
+  const v8 = { ok: true, health: { ok: true }, evaluatedAt: new Date(END).toISOString(), side: "BUYERS", state: "CONFIRMED", visitId: "7000|7040|2026-12-07T15:10:00.000Z", zoneId: "z1",
     confirmedAtBarCloseMs: END - 5 * MIN };
-  const { record, asV7 } = run({ engine4V8: v8 });
+  const { record, asV7 } = run();
   assert.equal(record.visitId, "v1");
   const gate = evaluateEngine3V7LiveGate({ v7: asV7, engine4Confirm: engine4ConfirmFromV8({ v8, v7: asV7, evaluationTimeMs: END }), engine26LocationCandidate: CAND, evaluationTimeMs: END });
   assert.equal(gate.approved, false);
