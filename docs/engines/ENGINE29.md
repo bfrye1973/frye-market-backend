@@ -60,9 +60,9 @@ Engine 29 answers **"what is ES price doing right now, intraday?"**, including s
 | 1b | Durable trap campaign + migration; atomic receipts; one process-wide build lock | builds can be skipped (logged) | **Merged (#795, Dec 11 17:45)** |
 | 1c | Per-lane isolation (`UNAVAILABLE` with reason), fail closed for Parent/receipt, `engine29Health` (OK / STALE / MISSING / UNAVAILABLE / NOT_APPLICABLE / SESSION_CLOSED, `criticalDataDegraded`), session-aware freshness in **shadow**; v1 `dataDegraded` kept until consumers migrate | additive | **Merged (#796, Dec 11 18:53)** — Step 1 complete |
 | 2 | v2 live-10m lane in shadow (extract impulse / consolidation / materiality; completed bars); Squeeze v2 sole verdict | shadow | **Merged (#797, Dec 11)**; dashboard shadow card merged (Frye-Dashboard #312) |
-| 3 | Weekly groups → `crossMarket/` (Engine 25 byte-identical, no circular imports) | none | planned Sun Dec 13 |
+| 3 | Weekly groups → `crossMarket/` (Engine 25 byte-identical, no circular imports) | none | **moved to the Engine 25 rebuild** (owner Dec 12) |
 | 4 | ~~Lane 5 in shadow~~ **Moved out of Engine 29** (Dec 11 20:29): now the Engine 25 **Volume Turn add-on** — see [VOLUME_TURN_ADDON.md](./VOLUME_TURN_ADDON.md) | — | moved |
-| 5 | Parent invalidation variants in shadow, measured | shadow | planned Sun Dec 13; feeds D3 |
+| 5 | Parent invalidation variants, measured | none | **Done (replay, Dec 12)** — keep live rule; see [STEP5_PARENT_VARIANTS.md](../engine29/STEP5_PARENT_VARIANTS.md); owner decides D3 |
 | 6 | Dashboard preview → versioned consumer cutover → delete proven-redundant code → rollback tested | yes | after live testing proves v2 (owner call) |
 
 ## Versioning, rollback and state transfer (applies to every step)
@@ -92,9 +92,37 @@ Engine 29 answers **"what is ES price doing right now, intraday?"**, including s
 | Dec 11 20:38 | Brian | **Volume Turn add-on direction approved** ([VOLUME_TURN_ADDON.md](./VOLUME_TURN_ADDON.md)). |
 | Dec 11 20:40 | Brian | Finish this weekend (add-on Sat; Engine 29 Steps 3 and 5 Sun, deploy before 4 PM AZ open); **live testing from Mon Dec 14**. Engine 29 work continues during the add-on's 2–3 week scoring. |
 | Dec 11 21:03–21:23 | Brian / Claude | Research: Engine 25 10m sector cards caught the day's turns; 1h lagged ~1h; Engine 29's 10m tiles echo ES and don't predict. **10m cards v2 approved as a shadow comparison** ([research](../engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md)). Stock market opens 7:30 AM AZ. |
+| Dec 12 11:01 | Brian | Step 3 (weekly read out) moves to the Engine 25 rebuild, done the same way as the Engine 28 rebuild. Engine 25 work belongs to the Engine 25 team. |
+| Dec 12 11:57 | Brian | **Card rebuild game plan locked** (5 cards; 1H Bigger Picture stays in Engine 29; 1W moves to Engine 25; Engine 22 Submicro levels + 5m for squeeze/traps; chart indicator; warning flags; Engine 29 Tracker after the rebuild). |
+
+## Card rebuild game plan (owner-approved Dec 12 2026, 11:57 AZ — LOCKED)
+Rules for every card: **intraday only, finished candles only, one clear job per card.** Built in shadow next to the old cards; old cards stay live until the owner approves.
+
+| # | New card | What it does | Replaces |
+|---|---|---|---|
+| 1 | **ES Active Move** | UP / DOWN / NONE, move start price, best price so far, points. Keeps the current 30m Parent rule (Step 5). | ES Parent Move, 30m Fast Shift, Move Authority details |
+| 2 | **1H Bigger Picture** (stays in Engine 29) | Rebuilt: **two-sided** (buyers and sellers, not stress-only), **finished 1h candles** only. | 1H Current Pressure |
+| 3 | **Live 10m Read** | The v2 read (Step 2): finished 10m candles; impulse / holding / pullback / stall. 8 index tiles dropped (they echo ES); Credit and Financials removed. | 10m Live Condition + tiles |
+| 4 | **Squeeze** | **Finished 5m candles.** WATCH → ACTIVE → AT RISK → FAILED. AT RISK = fast move into an Engine 22 Submicro level with few stocks joining. FAILED = 5m close back below the squeeze's last higher low (mirror for down). | Squeeze v2 / legacy squeeze display |
+| 5 | **Levels & Traps** | Levels = **Engine 22 Submicro levels only** (read-only, point in time). Price pokes past a level by any amount and a 5m candle closes back inside → **SELLERS TRAPPED / BUYERS TRAPPED**, immediately. | Liquidity + Trap Detection |
+
+**Moves out:** 1W Bigger Picture → **Engine 25 rebuild** (with Step 3).
+
+**Outputs**
+- **Chart indicator** on the ES chart (like ES Master): active-move color (green / red / yellow), squeeze markers (start, at risk, failed), trap markers at the level. Owner approves a preview before LIVE.
+- **Warning flags** for the automated system: `LONG RISK: buyers trapped` / `SHORT RISK: sellers trapped`. Evidence only. Engine 6 using them = owner decision + ChatGPT review (big change).
+
+**Order**
+1. Audit existing code card by card; keep the good parts (e.g. parts of Squeeze v2); no band-aids.
+2. Build the new cards in shadow next to the old ones.
+3. Run live and compare against the old cards.
+4. Owner approves → new cards go live → chart indicator built.
+5. Add the **Engine 29 Tracker** (AI developer under the Engine 29 Manager, research only): logs every squeeze/trap call, grades it against what price did next, keeps a case library, proposes fixes when a miss repeats.
+
+**Case #1 — Dec 10 2026, 7:15–8:30 AZ (owner):** 7:15 low 7,180 swept pre-market lows (~7,186); the 7:20 5m candle closed back above → sellers trapped readable at **7:25** (Engine 29 said it at 7:34). 7:30–7:40 squeeze +94 to 7,273.75, poked 0.5 pt over the 1H high 7,273.25 and closed back below (buyers trapped, ~7:45); lower highs 7:45–7:55; 8:00 −36 pt candle; 7,144 by 8:30. Engine 29 looked at the wrong side ("swept low") at 7:44–7:50, said "testing high" at 7:55, "squeeze failed" only at 8:04 (66 pts off the top), never "buyers trapped". Only ~34% of stocks joined the squeeze. Causes: slow levels (1H swings, institutional zones), sweep needs ~4 pts, trap needs 30m/1H conditions, 10m candles. No Engine 29 replay record before 7:31 that day. Replay with Engine 22 Submicro levels: later (owner).
 
 ## Open owner decisions
-- **D3:** what ends a 30m Parent move (how much retracement)? Decided from the Step 5 numbers.
+- **D3:** what ends a 30m Parent move? Step 5 (Dec 12) recommends **keeping the live rule** (no faster rule ended moves at a better price). Owner to confirm.
 - **E3:** should the 10m card say "no material move" when ES moved < 0.03% in 10 min?
 - **E4:** Squeeze v2 as the only squeeze on the main card, with the legacy read in a details drawer?
 - **E5:** overnight trap detection: "no breadth confirmation" label vs. holding the last RTH read?

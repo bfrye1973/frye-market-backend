@@ -1118,3 +1118,9 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-12 ~11:45 AZ — Engine 25 Manager (Claude): owner decisions
 - Merged #813 (Engine 25 team) and #804 (10m + 1h audit), owner OK.
 - Owner: **yes to the 1h cards v2 in shadow (test mode)**. **Finish 10m and 1h before starting 4h / EOD.**
+## 2026-12-12 ~11:30 AZ — Engine 29 Manager (Claude): Step 5 done (replay); Step 3 moved to Engine 25 rebuild
+- Step 5: replayed the live 30m Parent and 3 faster "end of move" rules on the ES 10m archive (Nov 19 – Dec 11). No faster rule ended moves at a better price; the fastest added false ends (40% vs 24%). Recommendation for D3: keep the live rule. `docs/engine29/STEP5_PARENT_VARIANTS.md`, script `services/core/qa/engine29Step5/`.
+- Owner: Step 3 (weekly read out) moves to the Engine 25 rebuild (Engine 25 team).
+- Next for Engine 29: fix the 10m/1H cards in shadow (finished candles, rename "Breadth 10m", hide Credit/Financials, two-sided 1H); live v1-vs-v2 watch from Mon Dec 14; Step 6 later.
+- Waits on owner: D3 confirm, `ENGINE_CRON_TOKEN` confirm.
+- 11:57 AZ: owner locked the Engine 29 **card rebuild game plan** (ENGINE29.md "Card rebuild game plan"): 5 cards (ES Active Move, 1H Bigger Picture two-sided, Live 10m Read, Squeeze on 5m, Levels & Traps on Engine 22 Submicro levels); 1W → Engine 25; chart indicator; LONG/SHORT RISK warning flags (Engine 6 use = owner decision); Engine 29 Tracker after the rebuild. Case #1 = Dec 10 7:15–8:30. Next: code audit card by card.
