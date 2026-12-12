@@ -6,13 +6,15 @@
 //
 // At each 10m close T the meter sees what the live route saw at T: every completed bar of each
 // timeframe plus the bar still forming at T, built from the 10m bars completed by T.
-// Checked against saved live readings Dec 1-10 2026: within 1-2 pts at 6 of 7 times.
+// Checked against 394 saved live readings Nov 29 - Dec 11 2026 (every 30 min): median 0.23 pts,
+// 90% within 1.95 pts, same color 96.4% (before the daily-session fix: 0.66 / 2.34 / 95.4%).
+// What is left is mostly timing: the live meter also counts the 10m bar still forming when it was read.
 
 import { computeEsMeterFromBars, TF_CONFIG } from "./esMarketMeterCore.js";
 
-export const ES_MASTER_HISTORY_VERSION = "esMasterHistory.v2";
+export const ES_MASTER_HISTORY_VERSION = "esMasterHistory.v3"; // v3: daily session timing + back-adjusted rolls, from Jun 23
 export const TF_SEC = Object.freeze({ "10m": 600, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400 });
-export const DEFAULT_HISTORY_FROM = "2026-10-23T00:00:00Z"; // owner Dec 12: one more month (bars fetched with a longer look-back)
+export const DEFAULT_HISTORY_FROM = "2026-06-23T00:00:00Z"; // owner Dec 12: six months, across the Sep roll (esContinuousBars.js)
 
 /** Band as the owner reads it: under 50 RED, 50 to under 62 YELLOW, 62 and up GREEN. */
 export function esMasterBand(score) {
@@ -36,6 +38,30 @@ export function normalizeBars(bars) {
     byTime.set(time, { time, open: o, high: h, low: l, close: c, volume: Number(b?.volume) || 0 });
   }
   return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
+
+// Polygon labels an ES daily bar with 00:00 UTC of the day its session OPENS (17:00 Chicago): the bar
+// labelled Wed 00:00 UTC is the Thursday session (Wed 17:00 CT -> Thu 16:00 CT). Taken at face value,
+// that bar looked "completed" up to a day early (lookahead) and the forming day was built from the
+// wrong 10m bars. Re-time each daily bar to its real session open (owner check Dec 12 2026).
+const CHICAGO = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+export function dailySessionOpenSec(labelSec) {
+  if (labelSec % 86400 !== 0) return labelSec; // not a 00:00 UTC label: leave as is
+  const target = (labelSec + 17 * 3600) * 1000; // 17:00 on the label date, as if UTC
+  const parts = Object.fromEntries(CHICAGO.formatToParts(new Date(target)).filter((x) => x.type !== "literal").map((x) => [x.type, x.value]));
+  const shown = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+  return Math.floor((target + (target - shown)) / 1000);
+}
+
+/** Normalized bars for esMasterAt: sorted, de-duplicated, daily bars re-timed to their session open. */
+export function prepareBars(barsByTf) {
+  const out = {};
+  for (const tf of Object.keys(TF_SEC)) out[tf] = normalizeBars(barsByTf?.[tf]);
+  out["1d"] = out["1d"].map((b) => ({ ...b, time: dailySessionOpenSec(b.time) }));
+  return out;
 }
 
 // Number of bars with time <= t (bars sorted by time).
@@ -82,12 +108,19 @@ export function esMasterAt(barsByTf, t) {
         win = bars.slice(Math.max(0, i - limit), i);
       }
     }
-    if (tf !== "1d" && win.length < limit) short.push(tf);
+    if (win.length < limit) short.push(tf); // fewer bars than the live window: reading is approximate
     windows[tf] = win.length >= 30 ? win : undefined;
   }
   const r = computeEsMeterFromBars(windows);
   const master = Number.isFinite(r?.master?.score) ? r.master.score : null;
-  return { master, band: esMasterBand(master), short };
+  const lights = Object.fromEntries(Object.entries(r?.lights || {}).map(([tf, l]) => [tf, Number.isFinite(l?.score) ? l.score : null]));
+  return { master, band: esMasterBand(master), short, lights };
+}
+
+function rowAt(bars, t) {
+  const m = esMasterAt(bars, t);
+  if (m.master === null) return null;
+  return { time: t, master: m.master, band: m.band, ...(m.short.length ? { approx: m.short } : {}) };
 }
 
 /**
@@ -95,15 +128,28 @@ export function esMasterAt(barsByTf, t) {
  * Points after `after` only (for incremental updates).
  */
 export function buildEsMasterHistory(barsByTf, { fromSec, after = -Infinity } = {}) {
-  const bars = {};
-  for (const tf of Object.keys(TF_SEC)) bars[tf] = normalizeBars(barsByTf?.[tf]);
+  const bars = prepareBars(barsByTf);
   const rows = [];
   for (const b of bars["10m"]) {
     const t = b.time + TF_SEC["10m"];
     if (t < fromSec || t <= after) continue;
-    const m = esMasterAt(bars, t);
-    if (m.master === null) continue;
-    rows.push({ time: t, master: m.master, band: m.band, ...(m.short.length ? { approx: m.short } : {}) });
+    const r = rowAt(bars, t);
+    if (r) rows.push(r);
+  }
+  return rows;
+}
+
+/** Same rows as buildEsMasterHistory, yielding to the event loop every `chunk` rows (server use). */
+export async function buildEsMasterHistoryAsync(barsByTf, { fromSec, after = -Infinity, chunk = 100 } = {}) {
+  const bars = prepareBars(barsByTf);
+  const rows = [];
+  let n = 0;
+  for (const b of bars["10m"]) {
+    const t = b.time + TF_SEC["10m"];
+    if (t < fromSec || t <= after) continue;
+    const r = rowAt(bars, t);
+    if (r) rows.push(r);
+    if (++n % chunk === 0) await new Promise((resolve) => setImmediate(resolve));
   }
   return rows;
 }

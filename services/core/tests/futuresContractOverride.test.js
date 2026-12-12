@@ -154,3 +154,28 @@ test("contract expiry = third Friday 13:30 UTC (equity index quarterlies only)",
   assert.equal(new Date(sel.contractExpiryMs("MESZ26", now)).toISOString(), "2026-12-18T13:30:00.000Z");
   assert.equal(sel.contractExpiryMs("CLF7", now), null, "non-equity: unknown, not checked");
 });
+
+// ES Master history across rolls (Dec 12 2026): an expired quarterly contract is no longer in the snapshot,
+// so an EXPLICIT request for it reads that ticker directly (up to 2 years after expiry). Root requests unchanged.
+function pastEsContract(monthsAgo) {
+  const d = new Date();
+  d.setUTCMonth(d.getUTCMonth() - monthsAgo);
+  const q = [2, 5, 8, 11].filter((m) => m <= d.getUTCMonth()).pop();
+  const year = q === undefined ? d.getUTCFullYear() - 1 : d.getUTCFullYear();
+  return `ES${"FGHJKMNQUVXZ"[q === undefined ? 11 : q]}${String(year).slice(-1)}`;
+}
+
+test("route: explicit expired contract not in the snapshot is read directly; too old or not expired still fails", async () => {
+  stubFetch();
+  await withEnv({}, async () => {
+    const recent = pastEsContract(5); // expired 2-5 months ago, not in the synthetic snapshot
+    assert.ok(!snapshotRows().some((r) => r.details.ticker === recent));
+    const r = await route.resolveFuturesContract(recent);
+    assert.equal(r.resolvedSymbol, recent);
+    assert.equal(r.selectionRule, "explicit_expired_contract_direct");
+    await assert.rejects(route.resolveFuturesContract(pastEsContract(30)), /Could not resolve explicit/);
+    await assert.rejects(route.resolveFuturesContract(futureEsContract(9)), /Could not resolve explicit/);
+    // Root request: unchanged (nearest live contract from the snapshot).
+    assert.equal((await route.resolveFuturesContract("ES")).resolvedSymbol, "ESZ6");
+  });
+});

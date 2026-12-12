@@ -1081,6 +1081,22 @@ Newest at the bottom. One short entry per work session.
 - ES Master line (owner Dec 12): backend #807 `GET /api/v1/futures/es-master-history` (ES Master every 10 min since Nov 23 2026, rebuilt from saved bars with the live formula; display only), frontend Frye-Dashboard #313 (Indicators → "ES Master line": 20 EMA colored red <50 / yellow 50–62 / green 62+, off by default). Owner skipped the preview ("make it live, fix there").
 - Research (not in repo): 2-month rebuild Oct 13–Dec 11 — yellow periods were not clearly choppier than red; green the choppiest; small samples. Owner's thesis: Strategy 1 does best when ES Master is yellow (3/3 yellow-entry paper trades won so far).
 - Next: owner tests the line; adjust EMA length / cut-offs if asked. Saved live ES Master snapshots only exist since Nov 30.
+
+## 2026-12-12 — Engine 26 Manager (Claude, dev): ES Master history accuracy fix + six months
+- Oct 23 history (#809) confirmed live: 4,893 rows Oct 22 17:00 AZ → Dec 11 15:00 AZ, 0 approximate.
+- Accuracy vs 394 saved live readings (every 30 min, Nov 29 – Dec 11; computed locally with the repo code on the same Polygon bars, identical to the live endpoint): median 0.66 pts, 90% within 2.34, same color 95.4%.
+- Cause found: Polygon labels an ES daily bar with 00:00 UTC of the day its session opens, so the history read the session's finished daily bar early (lookahead) and built the forming day from the wrong 10m bars. Fix: daily bars re-timed to the 17:00 Chicago open → median 0.23, 90% within 1.95, same color 96.4%. Remaining gaps: the live meter also counts the 10m bar still forming when read.
+- History back to Jun 23 2026: one continuous ES series across rolls (Engine 11 calendar; ESM6→ESU6 Jun 14, ESU6→ESZ6 Sep 13), older prices back-adjusted by the price gap at each roll; the newest contract = the live route's. `futures/ohlc` reads an EXPLICIT expired contract directly (root ES unchanged); `days` cap 800. Readings before the Sep roll use continuous bars (cleaner than what the live meter read then from one contract).
+- Next: after merge, check the endpoint's `contracts.failures` is empty and `approxCount` 0; re-run the accuracy check on the live endpoint. ESZ6→ESH7 calendar roll is Sun Dec 13 17:00 CT; the history follows whatever contract the live route resolves.
+
+## 2026-12-12 ~11:30 AZ — Engine 25 Manager (Claude): Engine 25 team set up
+- Owner made Claude the Engine 25 Manager and asked for an AI developer team; full Engine 25 rebuild (like Engine 29) after the cards rewrite.
+- Added `.claude/agents/engine25-manager.md`, `engine25-cards-developer.md`, `engine25-reviewer.md`; builder now reports to the Engine 25 Manager. New `docs/engines/ENGINE25.md`, `docs/engine25/STATE.md`; README + CLAUDE.md roles updated.
+- Waits on owner: merge (docs only); 1h shadow OK; private repo + token.
+## 2026-12-12 — Engine 25 Builder (Claude): 10m + 1h Index Cards audit
+- `docs/engine25/INDEX_CARDS_AUDIT_2026-12-12.md` (docs only). Checked the ChatGPT index-card write-up: mostly right; wrong on "20 days" (env var unused), hysteresis never persists, the 10m header breadth/momentum are ETF/SPY-based.
+- Top findings: stale stocks counted as current; pre-market in the lookback; cards run and publish on weekends; every 10m candle published twice; 54 % of volume uncounted; 1h uses different rules + extended hours; 1h risk-on misses Tech and Health Care (raw sector names).
+- Waits on owner: pick which fixes (Part 4); live-output fixes need a preview first.
 ## 2026-12-12 — Engine 25 Builder (Claude): 10m sector cards v2 shadow (Assignment 2)
 - Volume Turn add-on PR #802: CI green, no reviews yet — waits on manager + Sentinel + owner merge (before Sun 4 PM AZ, not while price is at a zone).
 - Built 10m cards v2 in shadow (`docs/engine25/TEN_MIN_CARDS_V2.md`): every stock's own finished candle counts, relative-volume weight vs same time of day, S&P 500 view beside all 5,470, regular session only, v1 new high/low kept; v1 replica on the same candles; turn scoring script (who flipped first, lag, points from low/high, false flips). 26 synthetic tests.
@@ -1098,3 +1114,7 @@ Newest at the bottom. One short entry per work session.
 - Dispatcher found (owner screenshot): Windows Task Scheduler on Brian's PC — Ferrari 10m Scheduler (every 10 min, every day), Ferrari 1h, Ferrari 30m, Ferrari 5m Pulse.
 - Owner requirements logged on #805: 10m/1h during ES hours (phases incl. new 23/5 overnight stock session), 4h + EOD in scope.
 - Waits on Brian: 1h shadow OK, private repo + token, merge/enable.
+
+## 2026-12-12 ~11:45 AZ — Engine 25 Manager (Claude): owner decisions
+- Merged #813 (Engine 25 team) and #804 (10m + 1h audit), owner OK.
+- Owner: **yes to the 1h cards v2 in shadow (test mode)**. **Finish 10m and 1h before starting 4h / EOD.**

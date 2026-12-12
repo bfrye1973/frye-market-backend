@@ -1,0 +1,36 @@
+# Engine 25 — Market Health and Index Sector Cards
+
+Owner: Brian (final say). **Manager: Claude (Engine 25 Manager), from Dec 12 2026.**
+Engine 25 is evidence only: market health and participation. It never says buy / sell / long / short / GO and never votes (Engine 4 owns the vote; D2).
+
+## Team
+| Role | Who | File |
+|---|---|---|
+| Manager | Claude | `.claude/agents/engine25-manager.md` |
+| Index Sector Cards developer | Claude agent | `.claude/agents/engine25-cards-developer.md` |
+| Builder (Volume Turn add-on, other Engine 25 work) | Claude agent | `.claude/agents/engine25-builder.md` |
+| Reviewer (independent, per PR SHA) | Claude agent | `.claude/agents/engine25-reviewer.md` |
+| Card design review | ChatGPT Index Sector Manager + Index Sector teammate | #805, #806 |
+| Engine 4-facing review | Sentinel | `.claude/agents/engine28-reviewer.md` |
+
+## Plan
+1. **Now — Index Sector Cards rewrite** (#805): 10m and 1h v2 in shadow (PR #803), live v1 bug fixes (separate, owner preview), 4h and EOD audit and rewrite, session phases for ES hours (regular / extended / overnight / closed). Score v1 vs v2 2–3 weeks; owner switches.
+2. **Then — full Engine 25 rebuild** with the owner, run like the Engine 29 rewrite (`docs/engines/ENGINE29.md`): full audit → agreed game plan → steps in shadow → owner switch.
+
+## Key docs
+- Cards v2 spec: `docs/engine25/TEN_MIN_CARDS_V2.md`. Audit: `docs/engine25/INDEX_CARDS_AUDIT_2026-12-12.md`. Research: `docs/engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`.
+- Volume Turn add-on: `docs/engines/VOLUME_TURN_ADDON.md` (PR #802).
+- Status: `docs/engine25/STATE.md`.
+
+## Facts to remember
+- v1 cards are started by the owner's **Windows Task Scheduler** (Ferrari 10m Scheduler, Ferrari 1h, Ferrari 30m, Ferrari 5m Pulse) via GitHub workflow_dispatch, every day including weekends.
+- Market data: **Massive Stocks Advanced — Individual Use, non-pro, unlimited calls, real-time.** Personal use only. The backend repo is public, so v2 output goes to a private repo.
+- US stocks trade 23/5 on exchanges from Dec 2026 (overnight 9 PM–4 AM ET); overnight volume is very concentrated.
+
+## Owner decisions (dated, never delete)
+- 2026-12-11: 10m cards v2 approved as a shadow comparison; v1 stays live until the owner approves a switch.
+- 2026-12-12: Claude becomes Engine 25 Manager and builds an AI developer team; after the cards, a full Engine 25 rebuild like Engine 29.
+- 2026-12-12: 10m and 1h cards must run during ES futures hours (platform runs then). 4h and EOD cards in scope.
+- 2026-12-12: Data use is personal only; v2 output to a private repo.
+- 2026-12-12 11:45: **1h cards v2 approved for shadow (test mode).** Finish 10m + 1h first; 4h and EOD after.
+- 2026-12-12: Owner's thesis to test: before a turn the 1h weakens first, then the 10m shows a burst of action (unusual volume, flip). Add to scoring.

@@ -29,7 +29,11 @@ import {
   resolveContractPreference,
   pickNearestContract,
   polygonTickerOfExplicit,
+  contractExpiryMs,
 } from "../providers/futuresContractSelection.js";
+
+// Expired explicit contracts are read directly for up to two years after expiry (history readers).
+const EXPIRED_EXPLICIT_MAX_AGE_MS = 2 * 365 * 24 * 60 * 60 * 1000;
 
 const router = express.Router();
 export default router;
@@ -269,6 +273,17 @@ export async function resolveFuturesContract(productCode) {
 
     selectionRule = "explicit_contract_exact_ticker_year_normalized";
 
+    // An expired quarterly equity-index contract is no longer in the snapshot. Its bars are still served
+    // by the aggs endpoint, so an explicit request for it reads that ticker directly (history readers,
+    // e.g. the ES Master history across rolls). Root requests (ES) never come here: default unchanged.
+    if (!selected?.ticker) {
+      const expiryMs = contractExpiryMs(polygonRequestedContract);
+      if (expiryMs !== null && expiryMs <= Date.now() && Date.now() - expiryMs < EXPIRED_EXPLICIT_MAX_AGE_MS) {
+        selected = { ticker: polygonRequestedContract, productCode: cleanCode, source: "explicit_expired_contract", expiredAtUtc: new Date(expiryMs).toISOString() };
+        selectionRule = "explicit_expired_contract_direct";
+      }
+    }
+
     if (!selected?.ticker) {
       throw new Error(
         `Could not resolve explicit futures contract ${requestedContract} as Polygon ticker ${polygonRequestedContract} from product ${cleanCode}`
@@ -424,7 +439,7 @@ router.get("/", async (req, res) => {
     // Optional longer look-back for research/display readers (ES Master history). Default unchanged.
     const daysParam = Number(req.query.days);
     const targetDays = Number.isFinite(daysParam) && daysParam > 0
-      ? Math.min(400, Math.floor(daysParam))
+      ? Math.min(800, Math.floor(daysParam))
       : DAYS_BY_TF[tf] ?? 10;
     const endMs = Date.now();
     const startMs = endMs - targetDays * 24 * 60 * 60 * 1000;
