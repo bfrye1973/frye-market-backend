@@ -1,0 +1,29 @@
+name: ES Master history (chart line, display only)
+# Owner Dec 12 2026: ES Master every 10 min, rebuilt with the live formula from one continuous,
+# back-adjusted ES series. Synthetic bars only; no network.
+on:
+  pull_request:
+    paths:
+      - 'services/core/logic/futuresMeter/esMasterHistory.js'
+      - 'services/core/logic/futuresMeter/esContinuousBars.js'
+      - 'services/core/logic/futuresMeter/esMarketMeterCore.js'
+      - 'services/core/logic/engine11/historyV2/contracts.js'
+      - 'services/core/routes/esMasterHistory.js'
+      - 'services/core/tests/esMasterHistory.test.js'
+      - 'services/core/tests/esContinuousBars.test.js'
+      - '.github/workflows/es-master-history.yml'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '20'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: node --check services/core/routes/esMasterHistory.js
+      - run: node --test services/core/tests/esMasterHistory.test.js services/core/tests/esContinuousBars.test.js services/core/tests/esMarketMeterCore.test.js

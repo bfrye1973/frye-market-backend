@@ -1,36 +1,31 @@
 // services/core/routes/esMasterHistory.js
 //
-// GET /api/v1/futures/es-master-history            ES Master every 10 minutes since Oct 23 2026
-// GET /api/v1/futures/es-master-history?from=ISO   (not earlier than Oct 23 2026)
+// GET /api/v1/futures/es-master-history            ES Master every 10 minutes since Jun 23 2026
+// GET /api/v1/futures/es-master-history?from=ISO   (not earlier than Jun 23 2026)
 //
 // For the chart's "ES Master" line (owner Dec 12 2026). DISPLAY ONLY: no engine or trade reads it.
-// Readings are rebuilt from saved ES bars with the live formula (logic/futuresMeter/esMasterHistory.js),
-// kept in memory and on the persistent disk, and extended at most every 5 minutes.
+// Readings are rebuilt with the live formula (logic/futuresMeter/esMasterHistory.js) from one continuous
+// ES series, back-adjusted at each quarterly roll (logic/futuresMeter/esContinuousBars.js), kept in
+// memory and on the persistent disk, and extended at most every 5 minutes.
 
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { archiveRoot, readArchive, sessionDateAz } from "../logic/barArchive/esBarArchive.js";
 import {
-  buildEsMasterHistory,
+  buildEsMasterHistoryAsync,
   DEFAULT_HISTORY_FROM,
   ES_MASTER_HISTORY_VERSION,
+  normalizeBars,
   TF_SEC,
 } from "../logic/futuresMeter/esMasterHistory.js";
+import { contractChain, fetchPlan, fullOfTicker, stitchContinuous, WARMUP_DAYS } from "../logic/futuresMeter/esContinuousBars.js";
 
 const router = express.Router();
 export default router;
 
 const REFRESH_MS = 5 * 60 * 1000;
 const FROM_SEC = Math.floor(Date.parse(DEFAULT_HISTORY_FROM) / 1000);
-// Bars to ask the OHLC route for, and how many days back: everything since FROM plus room for the
-// 260-bar warm-up of the slower timeframes (the route's own default windows are shorter).
-const OHLC_LIMIT = { "10m": 50000, "30m": 50000, "1h": 50000, "4h": 50000, "1d": 50000 };
-const WARMUP_DAYS = { "10m": 6, "30m": 12, "1h": 20, "4h": 0, "1d": 0 };
-function lookbackDays(tf) {
-  if (!WARMUP_DAYS[tf]) return null; // 4h and 1d: the route's default window is already long enough
-  return Math.ceil((Date.now() / 1000 - FROM_SEC) / 86400) + WARMUP_DAYS[tf];
-}
+const MAX_WARMUP_SEC = Math.max(...Object.values(WARMUP_DAYS)) * 86400;
 
 function cacheFile(env = process.env) {
   const base = String(env.REPLAY_DATA_DIR || "").trim();
@@ -72,24 +67,69 @@ async function getJson(url) {
   }
 }
 
-async function loadBars(env = process.env) {
-  const base = baseUrl(env);
-  const bars = {};
-  for (const tf of Object.keys(TF_SEC)) {
-    const days = lookbackDays(tf);
-    const r = await getJson(`${base}/api/v1/futures/ohlc?symbol=ES&timeframe=${tf}&limit=${OHLC_LIMIT[tf]}${days ? `&days=${days}` : ""}`);
-    bars[tf] = Array.isArray(r) ? r : Array.isArray(r?.bars) ? r.bars : [];
-  }
-  // The route keeps 14 days of 10m bars; the disk archive (completed bars) goes back further.
-  const root = archiveRoot(env);
-  if (root) {
-    const archived = readArchive({ root, tf: "10m", from: sessionDateAz(FROM_SEC - 5 * 86400) });
-    bars["10m"] = [...archived, ...bars["10m"]];
-  }
-  return bars;
+// Bars of a finished contract segment never change: kept in memory, fetched once per process.
+const finishedBars = new Map(); // `${ticker}:${tf}` -> bars
+
+async function liveContract(env) {
+  // The contract the live meter reads now (ES -> env override or nearest; same resolver as the chart).
+  const r = await getJson(`${baseUrl(env)}/api/v1/futures/ohlc?symbol=ES&timeframe=1d&limit=1&debug=1`);
+  const full = fullOfTicker(r?.resolvedSymbol);
+  if (!full) throw new Error(`LIVE_CONTRACT_UNKNOWN ${r?.resolvedSymbol}`);
+  return full;
 }
 
-const state = { rows: null, builtAt: 0, building: null, error: null };
+/**
+ * Continuous back-adjusted bars for every timeframe from the warm-up start to now (esContinuousBars.js).
+ * A contract that cannot be fetched cuts the chain there: older contracts are dropped and the result
+ * says from when the readings are complete (`coveredFromSec`), never stitched across a hole.
+ */
+async function loadBars(env = process.env) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const liveFull = await liveContract(env);
+  let chain = contractChain({ fromSec: FROM_SEC - MAX_WARMUP_SEC, liveFull });
+  const plan = fetchPlan({ fromSec: FROM_SEC, nowSec, chain });
+  const per = {};
+  const failures = [];
+  for (const item of plan) {
+    const seg = chain.find((c) => c.full === item.full);
+    const key = `${item.ticker}:${item.tf}`;
+    const finished = seg.endSec < nowSec - 86400;
+    let bars = finished ? finishedBars.get(key) : null;
+    if (!bars) {
+      try {
+        const r = await getJson(`${baseUrl(env)}/api/v1/futures/ohlc?symbol=${item.ticker}&timeframe=${item.tf}&limit=50000&days=${item.days}`);
+        bars = normalizeBars(Array.isArray(r) ? r : r?.bars);
+        if (!bars.length) throw new Error("NO_BARS");
+        if (finished) finishedBars.set(key, bars);
+      } catch (err) {
+        failures.push({ contract: item.ticker, tf: item.tf, error: String(err?.message || err).slice(0, 200) });
+        continue;
+      }
+    }
+    (per[item.full] ||= {})[item.tf] = bars;
+  }
+  // Cut the chain after the newest contract with any failed timeframe it was needed for. The first
+  // contract left then also uses its own bars from before its switch-in (what the live meter reads),
+  // and readings start 14 days after that switch-in: never less than the single-contract feed gave.
+  const failedIdx = Math.max(-1, ...failures.map((f) => chain.findIndex((c) => c.ticker === f.contract)));
+  if (failedIdx === chain.length - 1) throw new Error(`LIVE_CONTRACT_BARS_FAILED ${failures.map((f) => `${f.contract} ${f.tf}`).join(", ")}`);
+  let coveredFromSec = FROM_SEC;
+  if (failedIdx >= 0) {
+    chain = chain.slice(failedIdx + 1);
+    coveredFromSec = Math.max(FROM_SEC, chain[0].startSec + 14 * 86400);
+    chain[0] = { ...chain[0], startSec: -Infinity };
+    const first = chain[0];
+    for (const tf of Object.keys(TF_SEC)) {
+      const days = Math.min(800, Math.ceil((nowSec - (coveredFromSec - WARMUP_DAYS[tf] * 86400)) / 86400) + 1);
+      const r = await getJson(`${baseUrl(env)}/api/v1/futures/ohlc?symbol=${first.ticker}&timeframe=${tf}&limit=50000&days=${days}`);
+      (per[first.full] ||= {})[tf] = normalizeBars(Array.isArray(r) ? r : r?.bars);
+    }
+  }
+  const { bars, rolls, shifts } = stitchContinuous(chain, per);
+  return { bars, coveredFromSec, contracts: { chain: chain.map((c) => c.ticker), rolls, shifts, failures } };
+}
+
+const state = { rows: null, builtAt: 0, building: null, error: null, partial: false, contracts: null, coveredFrom: null };
 
 async function refresh(env = process.env) {
   if (state.building) return state.building;
@@ -97,14 +137,19 @@ async function refresh(env = process.env) {
     try {
       const file = cacheFile(env);
       if (!state.rows && file) state.rows = readCache(file);
-      const have = state.rows || [];
+      // Rows built while an older contract was unavailable are rebuilt from scratch once it is back.
+      const { bars, coveredFromSec, contracts } = await loadBars(env);
+      const partial = coveredFromSec > FROM_SEC;
+      const have = state.partial && !partial ? [] : state.rows || [];
       const after = have.length ? have[have.length - 1].time : -Infinity;
-      const bars = await loadBars(env);
-      const fresh = buildEsMasterHistory(bars, { fromSec: FROM_SEC, after });
+      const fresh = await buildEsMasterHistoryAsync(bars, { fromSec: coveredFromSec, after });
       state.rows = [...have, ...fresh];
+      state.partial = partial;
+      state.contracts = contracts;
+      state.coveredFrom = new Date(coveredFromSec * 1000).toISOString();
       state.builtAt = Date.now();
       state.error = null;
-      if (fresh.length && file) writeCache(file, state.rows);
+      if (fresh.length && file && !partial) writeCache(file, state.rows);
     } catch (err) {
       state.error = err?.message || String(err);
     } finally {
@@ -116,7 +161,12 @@ async function refresh(env = process.env) {
 
 router.get("/", async (req, res) => {
   try {
-    if (!state.rows || Date.now() - state.builtAt > REFRESH_MS) await refresh();
+    // The first full build (six months, ~30 bar requests) can take a minute or two: wait up to 20 s,
+    // then answer BUILDING; the chart polls every minute. Later refreshes run in the background.
+    if (!state.rows || Date.now() - state.builtAt > REFRESH_MS) {
+      const p = refresh();
+      if (!state.rows) await Promise.race([p, new Promise((r) => setTimeout(r, 20000))]);
+    }
     const fromReq = Date.parse(String(req.query.from || ""));
     const fromSec = Number.isFinite(fromReq) ? Math.max(FROM_SEC, Math.floor(fromReq / 1000)) : FROM_SEC;
     const rows = (state.rows || []).filter((r) => r.time >= fromSec);
@@ -130,7 +180,12 @@ router.get("/", async (req, res) => {
       from: new Date(fromSec * 1000).toISOString(),
       lastTime: rows.length ? new Date(rows[rows.length - 1].time * 1000).toISOString() : null,
       count: rows.length,
-      error: rows.length ? null : state.error || "NO_ROWS",
+      approxCount: rows.filter((r) => r.approx).length,
+      // Bars: one continuous ES series, back-adjusted at each quarterly roll (Engine 11 calendar).
+      contracts: state.contracts,
+      coveredFrom: state.coveredFrom,
+      partial: state.partial,
+      error: rows.length ? state.error : state.error || (state.building ? "BUILDING" : "NO_ROWS"),
       rows,
     });
   } catch (err) {
