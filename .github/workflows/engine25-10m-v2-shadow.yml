@@ -1,13 +1,14 @@
 name: engine25-10m-v2-shadow
 
-# SHADOW ONLY. Builds Engine 25 10m sector cards v2 next to v1 and publishes to
-# its own branch. Never reads or writes data-live-10min / data-archive-10min.
-# OFF until the owner sets the repository variable ENGINE25_10M_V2_ENABLED=1.
+# SHADOW ONLY. Engine 25 Index Sector Cards v2 (10m + 1h from one scan), published to
+# its own branch. Never reads or writes data-live-10min / data-live-hourly / the v1 archive.
+# OFF until the owner sets repository variable ENGINE25_10M_V2_ENABLED=1.
+# The target candle is pinned once at job start; the script skips non-session times
+# (NYSE calendar: holidays, early closes, DST).
 
 on:
   workflow_dispatch: {}
   schedule:
-    # every 10 min, 2 min after each candle closes; the script skips outside 9:30-16:00 ET
     - cron: "2,12,22,32,42,52 13-21 * * 1-5"
 
 jobs:
@@ -34,64 +35,66 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Session date (New York)
-        id: day
-        run: echo "date=$(TZ=America/New_York date +%F)" >> "$GITHUB_OUTPUT"
+      - name: Pin target candle
+        id: pin
+        run: |
+          NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          T=$(python scripts/build_engine25_10m_v2_shadow.py target --now "$NOW")
+          echo "$T"
+          echo "now=$NOW" >> "$GITHUB_OUTPUT"
+          echo "candle=$(python -c 'import json,sys;print(json.loads(sys.argv[1])["candleStartUtc"] or "")' "$T")" >> "$GITHUB_OUTPUT"
+          echo "day=$(python -c 'import json,sys;print(json.loads(sys.argv[1])["sessionDate"] or "")' "$T")" >> "$GITHUB_OUTPUT"
 
-      # Same-time-of-day volume baseline: built once per day, kept in the Actions
-      # cache only (never committed; it is derived from licensed data).
       - name: Restore baseline
+        if: steps.pin.outputs.candle != ''
         id: base
         uses: actions/cache/restore@v4
         with:
           path: .cache/e25v2/baseline.json
-          key: e25v2-baseline-${{ steps.day.outputs.date }}
+          key: e25v2-baseline-${{ steps.pin.outputs.day }}
 
-      - name: Build baseline (first run of the day)
-        if: steps.base.outputs.cache-hit != 'true'
-        continue-on-error: true
-        run: python -u scripts/build_engine25_10m_v2_shadow.py baseline --out .cache/e25v2/baseline.json
+      - name: Build baseline (first session run of the day)
+        if: steps.pin.outputs.candle != '' && steps.base.outputs.cache-hit != 'true'
+        continue-on-error: true   # a missing baseline is reported as MISSING; weighted metrics go null
+        run: python -u scripts/build_engine25_10m_v2_shadow.py baseline --now "${{ steps.pin.outputs.now }}" --out .cache/e25v2/baseline.json
 
       - name: Save baseline
-        if: steps.base.outputs.cache-hit != 'true' && hashFiles('.cache/e25v2/baseline.json') != ''
+        if: steps.pin.outputs.candle != '' && steps.base.outputs.cache-hit != 'true' && hashFiles('.cache/e25v2/baseline.json') != ''
         uses: actions/cache/save@v4
         with:
           path: .cache/e25v2/baseline.json
-          key: e25v2-baseline-${{ steps.day.outputs.date }}
+          key: e25v2-baseline-${{ steps.pin.outputs.day }}
 
-      - name: Build v2 reading
+      - name: Build reading
+        if: steps.pin.outputs.candle != ''
         run: |
           BASE=""
           [ -s .cache/e25v2/baseline.json ] && BASE="--baseline .cache/e25v2/baseline.json"
-          python -u scripts/build_engine25_10m_v2_shadow.py build --out /tmp/e25v2/reading.json $BASE
+          python -u scripts/build_engine25_10m_v2_shadow.py build --now "${{ steps.pin.outputs.now }}" --out /tmp/e25v2/reading.json $BASE
 
-      - name: Publish to shadow branch
+      - name: Publish to shadow branch (one file per candle, latest only moves forward)
+        if: steps.pin.outputs.candle != ''
         run: |
           set -euo pipefail
-          STATUS=$(python -c 'import json;print(json.load(open("/tmp/e25v2/reading.json"))["status"])')
-          if [ "$STATUS" = "SESSION_CLOSED" ]; then echo "session closed, nothing to publish"; exit 0; fi
-          REL=$(python - <<'PY'
-          import json
-          from datetime import datetime
-          from zoneinfo import ZoneInfo
-          r = json.load(open("/tmp/e25v2/reading.json"))
-          dt = datetime.fromisoformat(r["candleStartUtc"].replace("Z", "+00:00")).astimezone(ZoneInfo("America/Phoenix"))
-          print(f"data/history/{dt:%Y-%m-%d}/{dt:%H%M}.json")
-          PY
-          )
+          cp scripts/build_engine25_10m_v2_shadow.py scripts/engine25_10m_v2.py /tmp/e25v2/
           git config user.email "bot@ci.local"; git config user.name "CI Bot"
-          if git ls-remote --exit-code --heads origin "$SHADOW_BRANCH" >/dev/null 2>&1; then
-            git fetch --no-tags --depth=1 origin "$SHADOW_BRANCH"
-            git checkout -B "$SHADOW_BRANCH" "origin/$SHADOW_BRANCH"
-          else
-            git checkout --orphan "$SHADOW_BRANCH"; git rm -rq --cached . ; git clean -fdq -e .cache
-          fi
-          if [ -e "$REL" ]; then echo "candle already recorded ($REL), counted once"; exit 0; fi
-          mkdir -p "$(dirname "$REL")"
-          cp /tmp/e25v2/reading.json "$REL"
-          cp /tmp/e25v2/reading.json data/engine25_10m_v2.json
-          CUTOFF=$(date -u -d "-${RETENTION_DAYS} days" +%F)
-          for d in data/history/*/; do n=$(basename "$d"); [[ "$n" < "$CUTOFF" ]] && git rm -rq "$d" || true; done
-          git add data/engine25_10m_v2.json "$REL"
-          git commit -qm "e25 10m v2 shadow $REL"
-          git push origin "$SHADOW_BRANCH"
+          for attempt in 1 2 3; do
+            rm -rf /tmp/e25v2/branch
+            if git ls-remote --exit-code --heads origin "$SHADOW_BRANCH" >/dev/null 2>&1; then
+              git clone -q --depth 1 --branch "$SHADOW_BRANCH" "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" /tmp/e25v2/branch
+            else
+              mkdir -p /tmp/e25v2/branch && cd /tmp/e25v2/branch && git init -q -b "$SHADOW_BRANCH" \
+                && git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" && cd -
+            fi
+            ACTION=$(python /tmp/e25v2/build_engine25_10m_v2_shadow.py publish --reading /tmp/e25v2/reading.json --root /tmp/e25v2/branch)
+            echo "publish: $ACTION"
+            case "$ACTION" in WRITE|REPLACE) ;; *) exit 0 ;; esac
+            cd /tmp/e25v2/branch
+            CUTOFF=$(date -u -d "-${RETENTION_DAYS} days" +%F)
+            for d in data/history/*/; do [ -d "$d" ] || continue; n=$(basename "$d"); if [[ "$n" < "$CUTOFF" ]]; then git rm -rq "$d"; fi; done
+            git add data
+            git -c user.email=bot@ci.local -c user.name="CI Bot" commit -qm "e25 cards v2 shadow ${{ steps.pin.outputs.candle }} ($ACTION)"
+            if git push -q origin "$SHADOW_BRANCH"; then exit 0; fi
+            echo "push race, retrying"; cd - >/dev/null; sleep 5
+          done
+          exit 1

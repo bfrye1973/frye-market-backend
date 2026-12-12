@@ -1,41 +1,39 @@
-# Engine 25 — 10-minute sector cards v2 (SHADOW)
+# Engine 25 — Index Sector Cards v2 (10m + 1h, SHADOW)
 
-Owner: Brian. Manager: Claude (Engine 29 Manager). Builder: Engine 25 Builder. Plan: `TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`.
-Status: built Dec 12 2026, **shadow, OFF until the owner turns it on**. v1 stays live and unchanged until Brian approves a switch. Evidence only — no buy/sell words, no vote.
+Owner: Brian. Builder: Engine 25 Builder (Claude). Reviewer: ChatGPT Index Sector Manager + Index Sector teammate (#805, #806). Audit: `INDEX_CARDS_AUDIT_2026-12-12.md`.
+Status: **shadow, OFF until the owner turns it on.** v1 cards, Market Meter header metrics and Engine 25 inputs are unchanged. Evidence only — no trade words, no vote. Thresholds are a draft until shadow scoring picks them.
 
-## What v2 does (per finished 10m candle, 7:30–14:00 AZ)
-| | v1 (live) | v2 (shadow) |
-|---|---|---|
-| Which volume counts | only stocks on a 3-candle streak | every stock's own candle (close vs prior close; first candle of the day: close vs open, so the overnight gap is not counted) |
-| Heavy trading | same weight | weight = volume ÷ median volume of the same time of day over the last 20 sessions, kept between 0.25 and 4 (1 when no history) |
-| Stocks | 5,470 | 5,470 ("all") **and** S&P 500 ("es", 503; 14 of them are outside the 5,470 and are fetched for this view only) |
-| Candles | today in UTC, includes pre-market | regular session only (no pre-market in the lookback) |
-| Kept | 10m new high / new low, sectors, finished candles | same rules, on regular-session candles |
+## One scan, two timeframes
+- One Polygon call per stock per run (10m candles, 6 calendar days). The 1h reading is built from the **same 10m candles** when a session hour completes.
+- **Session:** NYSE regular session from an exchange calendar (holidays, early closes, DST; years 2026–2028 verified against nyse.com). Off-session candles are never used. Outside the session nothing is published; status says why (`SESSION_PRE_OPEN`, `SESSION_CLOSED`, `SESSION_CLOSED_WEEKEND`, `SESSION_CLOSED_HOLIDAY`).
+- **10m candles:** slots from 9:30 ET. **1h candles:** session hours 9:30–10:30 … 14:30–15:30, then **15:30–16:00 (30 min, `partial: true`)**; on early-close days the last hour is 12:30–13:00. Hour bar = first open, max high, min low, last close, sum of valid volume. No forward fill; stocks whose last 10m slot of the hour is missing are counted (`closeNotAtHourEnd`).
 
-Each reading is keyed by its candle (`candleStartUtc`), counted once. Forming candles are never used. Status: `OK`, `LOW_COVERAGE` (< 50 % of stocks had a candle), `SESSION_CLOSED` (not published).
-Every reading also carries a **v1 replica** — v1's own flag function on the same fetched candles — so v1 and v2 compare candle for candle.
+## Per stock, per candle
+- Counts only with a bar at **this** candle. Separate counts: `fetchFailed`, `noCurrentCandle`, `invalidBar` (bad OHLC), `volumeInvalid` (missing/negative).
+- **Direction:** close vs the **immediately preceding** slot/hour close; if that bar is missing → `directionUnknown` (no older close used). First slot/hour of the day: close vs open (**bar direction**), with the overnight **gap** reported separately (`gapUp/gapDown/gapFlat/gapUnknown`, first 10m slot only).
+- **New high / new low:** close vs the high/low of the prior **2** contiguous candles (10m and 1h); 1h also prior **3** hours (`breadth3Pct`). Not contiguous → not counted.
+- **3-close momentum:** contiguous only (`momentum3Pct`), kept for continuity with v1.
+- **Relative volume:** volume ÷ median volume of the same slot over the last 20 sessions (1h: sum of the hour's slot medians). Stocks without a baseline are left out of weighted metrics — never weight 1.
 
-Main numbers per view (totals and each sector): `volumeBuyPct` (buy ÷ (buy + sell) volume), `volumeBuyPctWeighted`, `stocksUpPct`, `breadthPct` (new highs ÷ (highs + lows)), `coveragePct`, `unusualVolume` (stocks at ≥ 2× normal). Aliases `advancingVolumeSharePct` / `advancingBreadthPct` match what the Volume Turn add-on reads. No per-stock prices or volume are written.
+## Per view (`all` = 5,470 universe; `sp500` = "S&P 500 constituents", list as of 2026-12-07) and per sector
+- `stocksUpPct`, `volumeBuyPct` (raw share: up-volume ÷ (up + down volume)), `breadthPct`, `momentum3Pct`; exploratory `volumeBuyPctVolTimesRvol` and `rvolDirectionalPct` (null unless ≥ 70 % of directional stocks have a baseline; `baselineCoveragePct`, `weightedStatus`).
+- Every denominator: `eligible, observed, up, down, unchanged, directionUnknown, validVolume, nhnlEligible, nh, nl, mom3Eligible, …`.
+- Status: `UNAVAILABLE` (no stocks or > 20 % failed — values null), `THIN` (coverage < 50 % or < 10 directional stocks — values shown, flagged), `OK`.
+- Run status: `FEED_FAILURE` when > 5 % of the universe's requests failed (fails closed: no views), `LOW_COVERAGE` (< 50 %), `OK`.
+- `v1RulesOnV2Input`: v1's own rules on the v2 fetch — a comparator only, not the live v1 output.
 
-## Files
-- `scripts/engine25_10m_v2.py` — pure logic. `scripts/build_engine25_10m_v2_shadow.py` — CLI: `baseline`, `build`, `replay` (offline only).
-- `scripts/score_engine25_10m_turns.py` — scoring: at each ES turn (zigzag ≥ 15 pts, hindsight label only), which series flipped first (2 readings in a row past 50 ± 5), lag in minutes, ES points from the low/high at the flip, false flips. Reads v2 readings (+ v1 replica) and, optionally, the live v1 archive (`data-archive-10min`).
-- `data/engine25/sp500_members.csv` — S&P 500 member list (public; see README next to it).
-- `.github/workflows/engine25-10m-v2-shadow.yml` — every 10 min (2 min after each candle), runs only when repo variable `ENGINE25_10M_V2_ENABLED=1`. Publishes to branch `data-shadow-engine25-10m-v2`: `data/engine25_10m_v2.json` (latest) and `data/history/YYYY-MM-DD/HHMM.json` (AZ candle start, 60-day retention). Never touches `data-live-10min` or the v1 archive. The time-of-day baseline lives in the GitHub Actions cache only (not in the repo).
-- Tests: `tests/test_engine25_10m_v2.py` (26, synthetic), CI `engine25-10m-v2-tests.yml`.
+## Publishing (shadow branch `data-shadow-engine25-10m-v2`)
+- Target candle pinned once at job start. `data/history/YYYY-MM-DD/HHMM.json` (AZ candle start) — one file per candle; replaced only by a better reading (status, then coverage) within 15 min of the candle end. `data/engine25_cards_v2.json` only moves forward. Push races retry from a fresh clone.
+- Baseline: once per session day, only when a regular candle exists; kept in the GitHub Actions cache (not the repo). Missing/stale baseline → weighted metrics null.
+- Workflow `engine25-10m-v2-shadow.yml` runs only when repo variable `ENGINE25_10M_V2_ENABLED=1`.
 
-## Polygon calls (same plan, no new data)
-- Live: 5,484 calls per run (1 per stock, like v1), ~39 runs per day ≈ 214k calls/day — about the same as v1 already makes. Plus 5,484 calls once a day for the baseline (32 days of 10m candles each).
-- Replay of past days (to score v2 before live data builds up): ~5,484 calls once for up to ~30 days of history. **Not run — needs owner OK**; the downloaded candles stay outside the repo.
+## Scoring (`scripts/score_engine25_10m_turns.py`)
+- ES turns ≥ 15 pts (hindsight labels). Flip = 2 readings in a row past 50 ± 5, timed when the reading was **available** (v2 `builtAtUtc`, v1 publish time). Readings deduped by candle; the run resets on a missing candle and at each new session. Reports turns caught/missed, lag, ES points from the low/high, false flips, readings. 10m and 1h series; live v1 archive deduped by candle.
+- A 2–3 week comparison is evidence, not proof of prediction. Replay uses today's S&P list (survivorship bias, labelled).
 
-## How to score
-```
-python scripts/score_engine25_10m_turns.py --es-bars es_10m.json \
-  --v2-dir <shadow branch>/data/history --v1-archive <archive branch>/data/engine25-10m-history \
-  --out-md score.md
-```
+## Polygon calls (owner to confirm plan/licence)
+- ~5,484 calls per 10m run (v1 makes ~5,470 per run, twice per candle today) + 5,484 once a day for the baseline. One-time replay ~5,484 calls — not run without owner OK.
 
-## Open / owner decisions
-1. Turn it on (repo variable) after merge; confirm the extra Polygon calls are fine on the current plan.
-2. OK for the one-time replay download (~5.5k calls).
-3. Later: switch v1 → v2 only after 2–3 weeks of scoring.
+## Not in this PR (separate, owner preview first)
+- Live v1 bug fixes (duplicate dispatch, weekend runs, 0/0 → UNAVAILABLE, 1h sector names).
+- New stock-participation header metrics (Market Meter ETF/SPY metrics stay as they are — D9).

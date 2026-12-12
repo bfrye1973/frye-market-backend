@@ -6,8 +6,8 @@ the low/high when it flipped, and how many flips were false?
 
 Inputs (all local files, nothing downloaded)
   --es-bars FILE      ES 10m candles: JSON list of {t (ms or ISO), o, h, l, c}.
-  --v2-dir DIR        v2 shadow readings (*.json, schema engine25.tenMinCardsV2Shadow@1).
-                      Each also carries the v1 replica on the same candles.
+  --v2-dir DIR        v2 shadow readings (*.json, indexCardsV2Shadow@2): 10m and 1h series,
+                      plus v1 rules applied to the v2 fetch (a comparator, not live v1).
   --v1-archive DIR    optional: live v1 archive records (engine25.marketInternals10mArchive@1).
 
 Turns are labelled AFTER the fact with a zigzag (reversal >= --reversal points).
@@ -16,7 +16,9 @@ what was known at each reading time (candle end for v2, publish time for v1).
 
 Flip: a series is BUY-side when value >= 50 + band, SELL-side when <= 50 - band.
 A flip is confirmed after --confirm readings in a row on the new side (same as
-the Volume Turn add-on: 2). Flip time = time of the confirming reading.
+the Volume Turn add-on: 2). Flip time = when the confirming reading was AVAILABLE (v2 builtAtUtc, v1 publish
+time). Readings are deduped by candle; the confirmation run resets on a missing
+candle and at each new session.
 
 Per turn (LOW -> flip to BUY, HIGH -> flip to SELL) the first matching flip in
 [turn candle end - pre, turn candle end + post] is "caught": lag minutes and ES
@@ -65,47 +67,60 @@ def _get(d: Any, path: str):
 
 
 V2_SERIES = {
-    "v2.all.volumeBuy": "views.all.totals.volumeBuyPct",
-    "v2.all.volumeBuyWeighted": "views.all.totals.volumeBuyPctWeighted",
-    "v2.all.stocksUp": "views.all.totals.stocksUpPct",
-    "v2.es.volumeBuy": "views.es.totals.volumeBuyPct",
-    "v2.es.volumeBuyWeighted": "views.es.totals.volumeBuyPctWeighted",
-    "v2.es.stocksUp": "views.es.totals.stocksUpPct",
-    "v1replica.all.volumeBuy": "v1Replica.all.totals.advancingVolumeSharePct",
-    "v1replica.all.momentum": "v1Replica.all.totals.momentum_pct",
+    "v2.all.volumeBuy": "tenMinute.views.all.totals.volumeBuyPct",
+    "v2.all.volTimesRvol": "tenMinute.views.all.totals.volumeBuyPctVolTimesRvol",
+    "v2.all.rvolDirectional": "tenMinute.views.all.totals.rvolDirectionalPct",
+    "v2.all.stocksUp": "tenMinute.views.all.totals.stocksUpPct",
+    "v2.sp500.volumeBuy": "tenMinute.views.sp500.totals.volumeBuyPct",
+    "v2.sp500.stocksUp": "tenMinute.views.sp500.totals.stocksUpPct",
+    "v1rules.all.volumeBuy": "v1RulesOnV2Input.all.totals.advancingVolumeSharePct",
+    "v1rules.all.momentum": "v1RulesOnV2Input.all.totals.momentum_pct",
+}
+V2_HOURLY_SERIES = {
+    "v2h.all.volumeBuy": "oneHour.views.all.totals.volumeBuyPct",
+    "v2h.all.stocksUp": "oneHour.views.all.totals.stocksUpPct",
 }
 V1_ARCHIVE_SERIES = {
     "v1live.volumeBuy": "advancingVolumeShare",
     "v1live.stocksUp": "advancingBreadthPct",
 }
+SCHEMAS_V2 = ("engine25.tenMinCardsV2Shadow@1", "engine25.indexCardsV2Shadow@2")
 
 
-def load_v2(dir_: str) -> Dict[str, List[Tuple[int, float]]]:
+def candle_of_publish(ms: int) -> int:
+    """Last finished 10m candle start at a publish time (what that reading could see)."""
+    return (ms // BAR_MS) * BAR_MS - BAR_MS
+
+
+def load_v2(dir_: str, hourly: bool = False) -> Dict[str, List[Tuple[int, float, int]]]:
+    """Series of (availableAtMs, value, candleStartMs). One reading per candle (earliest build)."""
     by_candle: Dict[str, Dict[str, Any]] = {}
     for p in sorted(Path(dir_).rglob("*.json")):
         try:
             r = json.loads(p.read_text(encoding="utf-8"))
         except Exception:
             continue
-        if r.get("schema") != "engine25.tenMinCardsV2Shadow@1" or r.get("status") not in ("OK",):
+        if r.get("schema") not in SCHEMAS_V2 or r.get("status") != "OK":
             continue
-        k = r.get("candleStartUtc")
-        # one reading per candle: keep the earliest build (no later re-reads)
+        ten = r.get("tenMinute") or {}
+        k = ten.get("candleStartUtc") or r.get("candleStartUtc")
         if k and (k not in by_candle or r.get("builtAtUtc", "") < by_candle[k].get("builtAtUtc", "")):
             by_candle[k] = r
-    out: Dict[str, List[Tuple[int, float]]] = {n: [] for n in V2_SERIES}
+    names = V2_HOURLY_SERIES if hourly else V2_SERIES
+    out: Dict[str, List[Tuple[int, float, int]]] = {n: [] for n in names}
     for k in sorted(by_candle):
         r = by_candle[k]
-        t = to_ms(r["candleEndUtc"])
-        for name, path in V2_SERIES.items():
+        avail = to_ms(r.get("builtAtUtc") or k)
+        for name, path in names.items():
             v = _get(r, path)
-            if isinstance(v, (int, float)):
-                out[name].append((t, float(v)))
+            if isinstance(v, (int, float)) and (not hourly or r.get("oneHour")):
+                out[name].append((avail, float(v), to_ms(k)))
     return out
 
 
-def load_v1_archive(dir_: str) -> Dict[str, List[Tuple[int, float]]]:
-    seen: Dict[str, Dict[str, Any]] = {}
+def load_v1_archive(dir_: str) -> Dict[str, List[Tuple[int, float, int]]]:
+    """Live v1 archive, deduped by the candle each publish could see (earliest publish kept)."""
+    by_candle: Dict[int, Dict[str, Any]] = {}
     for p in sorted(Path(dir_).rglob("*.json")):
         try:
             r = json.loads(p.read_text(encoding="utf-8"))
@@ -113,13 +128,17 @@ def load_v1_archive(dir_: str) -> Dict[str, List[Tuple[int, float]]]:
             continue
         if r.get("schema") != "engine25.marketInternals10mArchive@1" or not r.get("sourceTimestamp"):
             continue
-        seen.setdefault(r["sourceTimestamp"], r)
-    out: Dict[str, List[Tuple[int, float]]] = {n: [] for n in V1_ARCHIVE_SERIES}
-    for ts in sorted(seen):
+        t = to_ms(r["sourceTimestamp"])
+        c = candle_of_publish(t)
+        if c not in by_candle or t < to_ms(by_candle[c]["sourceTimestamp"]):
+            by_candle[c] = r
+    out: Dict[str, List[Tuple[int, float, int]]] = {n: [] for n in V1_ARCHIVE_SERIES}
+    for c in sorted(by_candle):
+        r = by_candle[c]
         for name, key in V1_ARCHIVE_SERIES.items():
-            v = seen[ts].get(key)
+            v = r.get(key)
             if isinstance(v, (int, float)):
-                out[name].append((to_ms(ts), float(v)))
+                out[name].append((to_ms(r["sourceTimestamp"]), float(v), c))
     return out
 
 
@@ -160,12 +179,24 @@ def find_turns(bars: List[Dict[str, float]], reversal: float) -> List[Dict[str, 
 
 # ------------------------------------------------------------------ flips
 
-def find_flips(series: List[Tuple[int, float]], band: float, confirm: int) -> List[Dict[str, Any]]:
+def find_flips(series, band: float, confirm: int, step_ms: int = BAR_MS) -> List[Dict[str, Any]]:
+    """series: (availableAtMs, value, candleStartMs). The confirmation run resets when a
+    candle is missing; the side state resets at a new session day (gap > 6 h)."""
     flips = []
     state: Optional[str] = None
     run_side: Optional[str] = None
     run = 0
-    for t, v in series:
+    prev_c = None
+    for row in series:
+        t, v = row[0], row[1]
+        c = row[2] if len(row) > 2 else t
+        if prev_c is not None:
+            gap = c - prev_c
+            if gap > 6 * 3600_000:
+                state, run_side, run = None, None, 0
+            elif gap > step_ms:
+                run_side, run = None, 0
+        prev_c = c
         side = "BUY" if v >= 50 + band else ("SELL" if v <= 50 - band else None)
         if side is None:
             run_side, run = None, 0
@@ -190,8 +221,8 @@ def es_close_at(bars: List[Dict[str, float]], t_ms: int) -> Optional[float]:
     return last
 
 
-def score_series(name: str, series: List[Tuple[int, float]], turns, es, band, confirm, pre_min, post_min):
-    flips = find_flips(series, band, confirm)
+def score_series(name: str, series, turns, es, band, confirm, pre_min, post_min, step_ms=BAR_MS):
+    flips = find_flips(series, band, confirm, step_ms)
     used = set()
     per_turn = []
     for tr in turns:
@@ -224,6 +255,7 @@ def score_series(name: str, series: List[Tuple[int, float]], turns, es, band, co
         "turns": len(turns), "turnsCaught": len(caught),
         "medianLagMin": statistics.median(lags) if lags else None,
         "medianPointsFromExtreme": statistics.median(pts) if pts else None,
+        "missedTurns": len(turns) - len(caught),
         "falseFlips": len(false_flips),
         "falseFlipTimesUtc": [iso(f["t"]) for f in false_flips],
         "perTurn": per_turn,
@@ -243,12 +275,13 @@ def first_flipper(results: List[Dict[str, Any]], turns) -> List[Dict[str, Any]]:
     return out
 
 
-def score(es, series_map: Dict[str, List[Tuple[int, float]]], reversal=15.0, band=5.0, confirm=2,
+def score(es, series_map, reversal=15.0, band=5.0, confirm=2,
           pre_min=30, post_min=90, window: Optional[Tuple[int, int]] = None):
     if window:
         es = [b for b in es if window[0] <= b["t"] < window[1]]
     turns = find_turns(es, reversal)
-    results = [score_series(n, s, turns, es, band, confirm, pre_min, post_min)
+    results = [score_series(n, s, turns, es, band, confirm, pre_min, post_min,
+                            3600_000 if n.startswith("v2h.") else BAR_MS)
                for n, s in series_map.items() if s]
     return {"schema": "engine25.tenMinTurnScore@1", "evidenceOnly": True,
             "params": {"reversalPts": reversal, "band": band, "confirm": confirm,
@@ -259,10 +292,10 @@ def score(es, series_map: Dict[str, List[Tuple[int, float]]], reversal=15.0, ban
 
 
 def to_markdown(rep: Dict[str, Any]) -> str:
-    lines = ["| series | turns caught | median lag (min) | median pts from low/high | false flips | flips |",
-             "|---|---|---|---|---|---|"]
+    lines = ["| series | readings | turns caught | missed | median lag (min) | median pts from low/high | false flips | flips |",
+             "|---|---|---|---|---|---|---|---|"]
     for r in rep["series"]:
-        lines.append(f"| {r['series']} | {r['turnsCaught']}/{r['turns']} | {r['medianLagMin']} | "
+        lines.append(f"| {r['series']} | {r['readings']} | {r['turnsCaught']}/{r['turns']} | {r['missedTurns']} | {r['medianLagMin']} | "
                      f"{r['medianPointsFromExtreme']} | {r['falseFlips']} | {r['flips']} |")
     lines += ["", "| turn | time UTC | first to flip | lag (min) |", "|---|---|---|---|"]
     for f in rep["firstToFlip"]:
@@ -287,6 +320,7 @@ def main(argv=None) -> int:
     series: Dict[str, List[Tuple[int, float]]] = {}
     if a.v2_dir:
         series.update(load_v2(a.v2_dir))
+        series.update(load_v2(a.v2_dir, hourly=True))
     if a.v1_archive:
         series.update(load_v1_archive(a.v1_archive))
     if not any(series.values()):
