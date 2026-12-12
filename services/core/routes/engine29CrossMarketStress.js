@@ -8,6 +8,7 @@ import { fileURLToPath } from "url";
 import { spawn } from "child_process";
 import { isEsGlobexSessionOpen } from "../logic/engine29/isEsGlobexSessionOpen.js";
 import { runAlertEngine29Squeeze } from "../jobs/alertEngine29Squeeze.js";
+import { compactEngine29PublicOutput } from "../logic/engine29/publicOutput.js";
 
 const router = express.Router();
 
@@ -181,7 +182,9 @@ router.get("/engine29/cross-market-stress", (_req, res) => {
     servedAt: new Date().toISOString(),
     fileModifiedAt: result.modifiedAt,
     sizeBytes: result.sizeBytes,
-    data: result.data,
+    // Step 1a (#792): never serve raw bar arrays, even from a file written
+    // before this change or restored from the durable copy.
+    data: compactEngine29PublicOutput(result.data).output,
   });
 });
 
