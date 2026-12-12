@@ -1,0 +1,97 @@
+name: engine25-10m-v2-shadow
+
+# SHADOW ONLY. Builds Engine 25 10m sector cards v2 next to v1 and publishes to
+# its own branch. Never reads or writes data-live-10min / data-archive-10min.
+# OFF until the owner sets the repository variable ENGINE25_10M_V2_ENABLED=1.
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    # every 10 min, 2 min after each candle closes; the script skips outside 9:30-16:00 ET
+    - cron: "2,12,22,32,42,52 13-21 * * 1-5"
+
+jobs:
+  shadow:
+    if: ${{ vars.ENGINE25_10M_V2_ENABLED == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: engine25-10m-v2-shadow
+      cancel-in-progress: false
+    env:
+      SHADOW_BRANCH: data-shadow-engine25-10m-v2
+      RETENTION_DAYS: "60"
+      FD_MAX_WORKERS: "10"
+      POLY_KEY: ${{ secrets.POLY_KEY }}
+      POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Session date (New York)
+        id: day
+        run: echo "date=$(TZ=America/New_York date +%F)" >> "$GITHUB_OUTPUT"
+
+      # Same-time-of-day volume baseline: built once per day, kept in the Actions
+      # cache only (never committed; it is derived from licensed data).
+      - name: Restore baseline
+        id: base
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/e25v2/baseline.json
+          key: e25v2-baseline-${{ steps.day.outputs.date }}
+
+      - name: Build baseline (first run of the day)
+        if: steps.base.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: python -u scripts/build_engine25_10m_v2_shadow.py baseline --out .cache/e25v2/baseline.json
+
+      - name: Save baseline
+        if: steps.base.outputs.cache-hit != 'true' && hashFiles('.cache/e25v2/baseline.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/e25v2/baseline.json
+          key: e25v2-baseline-${{ steps.day.outputs.date }}
+
+      - name: Build v2 reading
+        run: |
+          BASE=""
+          [ -s .cache/e25v2/baseline.json ] && BASE="--baseline .cache/e25v2/baseline.json"
+          python -u scripts/build_engine25_10m_v2_shadow.py build --out /tmp/e25v2/reading.json $BASE
+
+      - name: Publish to shadow branch
+        run: |
+          set -euo pipefail
+          STATUS=$(python -c 'import json;print(json.load(open("/tmp/e25v2/reading.json"))["status"])')
+          if [ "$STATUS" = "SESSION_CLOSED" ]; then echo "session closed, nothing to publish"; exit 0; fi
+          REL=$(python - <<'PY'
+          import json
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          r = json.load(open("/tmp/e25v2/reading.json"))
+          dt = datetime.fromisoformat(r["candleStartUtc"].replace("Z", "+00:00")).astimezone(ZoneInfo("America/Phoenix"))
+          print(f"data/history/{dt:%Y-%m-%d}/{dt:%H%M}.json")
+          PY
+          )
+          git config user.email "bot@ci.local"; git config user.name "CI Bot"
+          if git ls-remote --exit-code --heads origin "$SHADOW_BRANCH" >/dev/null 2>&1; then
+            git fetch --no-tags --depth=1 origin "$SHADOW_BRANCH"
+            git checkout -B "$SHADOW_BRANCH" "origin/$SHADOW_BRANCH"
+          else
+            git checkout --orphan "$SHADOW_BRANCH"; git rm -rq --cached . ; git clean -fdq -e .cache
+          fi
+          if [ -e "$REL" ]; then echo "candle already recorded ($REL), counted once"; exit 0; fi
+          mkdir -p "$(dirname "$REL")"
+          cp /tmp/e25v2/reading.json "$REL"
+          cp /tmp/e25v2/reading.json data/engine25_10m_v2.json
+          CUTOFF=$(date -u -d "-${RETENTION_DAYS} days" +%F)
+          for d in data/history/*/; do n=$(basename "$d"); [[ "$n" < "$CUTOFF" ]] && git rm -rq "$d" || true; done
+          git add data/engine25_10m_v2.json "$REL"
+          git commit -qm "e25 10m v2 shadow $REL"
+          git push origin "$SHADOW_BRANCH"
