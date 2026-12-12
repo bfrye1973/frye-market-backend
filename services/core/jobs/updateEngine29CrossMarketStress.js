@@ -10,6 +10,7 @@ import { buildEngine29DownstreamContext, recordEngine29DownstreamContext } from 
 import { compactEngine29PublicOutput } from "../logic/engine29/publicOutput.js";
 import { withEngine29BuildLock } from "../logic/engine29/buildLock.js";
 import { migrateLegacyEngine29TrapCampaign } from "../logic/engine29/trapDetection/trapCampaignStore.js";
+import { isLaneBuildError } from "../logic/engine29/laneIsolation.js";
 import {
   buildEngine29CrossMarketStress,
   buildEngine29TrapCampaign,
@@ -72,6 +73,22 @@ function writeJsonAtomic(filePath, value) {
   // Compact JSON (Step 1a): same content, about half the bytes of 2-space indent.
   fs.writeFileSync(tempPath, `${JSON.stringify(value)}\n`, "utf8");
   fs.renameSync(tempPath, filePath);
+}
+
+// Step 1c (#792): if the trap lane failed to build, hold the prior campaign
+// exactly (an outage is not an observation) and do not rewrite the file.
+export function resolveEngine29TrapCampaignForBuild({ priorTrapCampaign = null, trapDetection = null, now = Date.now() } = {}) {
+  if (isLaneBuildError(trapDetection)) {
+    return {
+      writeCampaign: false,
+      trapCampaign: { version: "engine29.trapCampaign.v1", active: priorTrapCampaign?.active === true,
+        campaign: priorTrapCampaign || null, heldReason: "TRAP_LANE_UNAVAILABLE_PRIOR_HELD" },
+    };
+  }
+  return {
+    writeCampaign: true,
+    trapCampaign: buildEngine29TrapCampaign({ priorCampaign: priorTrapCampaign, trapDetection, now }),
+  };
 }
 
 // Step 1a (#792): the persisted/served output never carries raw bar arrays.
@@ -196,12 +213,11 @@ async function buildAndPersistEngine29({ now }) {
   const priorTrapCampaign =
     readEngine29TrapCampaign();
 
-  const trapCampaign =
-    buildEngine29TrapCampaign({
-      priorCampaign: priorTrapCampaign,
-      trapDetection: output?.trapDetection || null,
-      now,
-    });
+  const { trapCampaign, writeCampaign: writeTrapCampaign } = resolveEngine29TrapCampaignForBuild({
+    priorTrapCampaign,
+    trapDetection: output?.trapDetection || null,
+    now,
+  });
 
   output.trapCampaign = trapCampaign;
 
@@ -245,7 +261,7 @@ async function buildAndPersistEngine29({ now }) {
   );
 
   writeEngine29SqueezeV2Campaign(squeezeCampaign);
-  writeEngine29TrapCampaign(trapCampaign);
+  if (writeTrapCampaign) writeEngine29TrapCampaign(trapCampaign);
 
   const stat = fs.statSync(OUTPUT_FILE);
   const finishedAt = new Date().toISOString();

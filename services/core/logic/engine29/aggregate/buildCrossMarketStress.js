@@ -16,6 +16,8 @@ import { readEngine25Participation } from "../participation/readEngine25Particip
 import { buildEngine29StructuralParticipationContext } from "../participation/buildStructuralParticipationContext.js";
 import { buildEngine29EsPriceActionContext } from "../structure/buildEsPriceActionContext.js";
 import { resolveEngine29BiggerPictureCharacter } from "./resolveBiggerPictureCharacter.js";
+import { runOptionalLane } from "../laneIsolation.js";
+import { buildEngine29Health } from "../health.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -225,7 +227,19 @@ export async function buildEngine29CrossMarketStress({
   priorTrapApproach = null,
   financialConditions = {},
   engine25Participation = null,
+  // Test seam (Step 1c): lane builders can be injected; production uses defaults.
+  deps = {},
 } = {}) {
+  const lanes = {
+    buildStructuralParticipation: buildEngine29StructuralParticipationContext,
+    buildEsPriceAction: buildEngine29EsPriceActionContext,
+    resolveBiggerPicture: resolveEngine29BiggerPictureCharacter,
+    buildLiveMonitor: buildEngine29SqueezeTransitionMonitor,
+    buildSqueezeV2Observation: buildEngine29SqueezeV2Observation,
+    buildTrapDetection: buildEngine29TrapDetection,
+    readParticipation: readEngine25Participation,
+    ...deps,
+  };
   const market =
     marketDataBundle ||
     await buildEngine29MarketDataBundle({
@@ -272,26 +286,31 @@ export async function buildEngine29CrossMarketStress({
   const structural =
     resolveEngine29StructuralState(groups);
 
-  const canonicalEngine25Participation =
-    engine25Participation ||
-    readEngine25Participation();
+  // Step 1c (#792): optional lanes are isolated; a throw publishes an explicit
+  // UNAVAILABLE lane instead of aborting the build. Required inputs above
+  // (market bundle, ES anchor -> Parent MOVE) still fail closed.
+  const laneErrors = [];
 
   const structuralParticipation =
-    buildEngine29StructuralParticipationContext(
-      canonicalEngine25Participation
-    );
+    await runOptionalLane("structuralParticipation", () =>
+      lanes.buildStructuralParticipation(
+        engine25Participation ||
+        lanes.readParticipation()
+      ), laneErrors);
 
   const esPriceAction =
-    buildEngine29EsPriceActionContext(
-      esAnchor,
-      { now }
-    );
+    await runOptionalLane("esPriceAction", () =>
+      lanes.buildEsPriceAction(
+        esAnchor,
+        { now }
+      ), laneErrors);
 
   const biggerPictureCharacter =
-    resolveEngine29BiggerPictureCharacter({
-      structuralState: structural.state,
-      structuralParticipation,
-    });
+    await runOptionalLane("biggerPictureCharacter", () =>
+      lanes.resolveBiggerPicture({
+        structuralState: structural.state,
+        structuralParticipation,
+      }), laneErrors);
 
   const tactical =
     resolveEngine29TacticalState(
@@ -305,31 +324,34 @@ export async function buildEngine29CrossMarketStress({
     );
 
   const liveMonitor =
-    buildEngine29SqueezeTransitionMonitor(
-      market,
-      {
-        parentMoveCharacter: move,
-        fastTacticalState:
-          fastTactical.state,
-        esLiveMonitor:
-          move?.esLiveMonitor || null,
-      }
-    );
+    await runOptionalLane("liveMonitor", () =>
+      lanes.buildLiveMonitor(
+        market,
+        {
+          parentMoveCharacter: move,
+          fastTacticalState:
+            fastTactical.state,
+          esLiveMonitor:
+            move?.esLiveMonitor || null,
+        }
+      ), laneErrors);
 
   const squeezeV2Observation =
-    await buildEngine29SqueezeV2Observation({
-      now,
-      esAnchor,
-    });
+    await runOptionalLane("squeezeV2Observation", () =>
+      lanes.buildSqueezeV2Observation({
+        now,
+        esAnchor,
+      }), laneErrors);
 
   const trapDetection =
-    await buildEngine29TrapDetection({
-      now,
-      esAnchor,
-      priorTrapApproach,
-      moveCharacter: move,
-      liveMonitor,
-    });
+    await runOptionalLane("trapDetection", () =>
+      lanes.buildTrapDetection({
+        now,
+        esAnchor,
+        priorTrapApproach,
+        moveCharacter: move,
+        liveMonitor,
+      }), laneErrors);
 
   const missingConfirmations =
     buildMissingConfirmations(
@@ -355,7 +377,7 @@ export async function buildEngine29CrossMarketStress({
       );
   }
 
-  return {
+  const result = {
     version:
       `${ENGINE29_VERSION}.phase5`,
 
@@ -509,6 +531,9 @@ export async function buildEngine29CrossMarketStress({
         ...(liveMonitor?.reasonCodes || []),
       ]),
 
+    // Step 1c: lanes that failed this build (empty when healthy).
+    laneErrors,
+
     dataQuality: {
       marketSummary:
         market?.summary || null,
@@ -548,7 +573,7 @@ export async function buildEngine29CrossMarketStress({
         structuralParticipation?.distribution?.canonicalEngine || null,
 
       trapDetectionAvailable:
-        Boolean(trapDetection),
+        Boolean(trapDetection) && trapDetection?.available !== false,
       trapPrimaryParticipationAvailable:
         trapDetection?.dataQuality
           ?.engine25PrimaryParticipationAvailable === true,
@@ -825,4 +850,10 @@ export async function buildEngine29CrossMarketStress({
         missingConfirmations,
     },
   };
+
+  // Step 1c (#792): precise, additive health. v1 `dataDegraded` keeps its
+  // meaning for existing consumers (plus lane build errors, fail closed).
+  if (laneErrors.length) result.dataDegraded = true;
+  result.engine29Health = buildEngine29Health(result, { now });
+  return result;
 }

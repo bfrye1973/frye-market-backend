@@ -52,7 +52,9 @@ export function buildEngine29DownstreamContext(output) {
       thirtyMinute: { state: output?.fastTacticalState ?? null,
         freshness: quality.esThirtyMinuteFreshness ?? null,
         dataDegraded: output?.fastTacticalState == null || quality.esThirtyMinuteFreshness?.stale === true },
-      liveTenMinute: { ...live, dataDegraded: !live || quality.esLiveMonitorFreshness?.stale === true,
+      // Step 1c: a failed live-monitor lane is degraded, never a healthy-looking empty lane.
+      liveTenMinute: { ...live, dataDegraded: !live || quality.esLiveMonitorFreshness?.stale === true ||
+        output?.liveMonitor?.available === false,
         freshness: quality.esLiveMonitorFreshness ?? null },
       broadConfirmation: move.character?.broadConfirmation ?? null,
       squeeze: { campaign: squeeze, observationId, sourceTimestamp, observationAgeMs: ageMs,
