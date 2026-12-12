@@ -29,6 +29,7 @@ Automated ES trading research platform (backend: this repo; frontend: bfrye1973/
 - No lookahead in research; evidence counts are descriptive, not probabilities, until validated.
 
 ## Workflow
+- **No merges while price is at a zone (owner Dec 12 2026).** Every merge or server setting change restarts the server and blinds the engines for a minute or two. Do not merge or change a server setting while Engine 26 shows price in a zone or its buffer (Trader View says **GO — Engines 3, 4 & 6 working**; `engine26LocationV3.alarm` is true). Wait until it shows **WAIT**. Outside zones, merging is fine. Emergency fixes only with the owner's explicit OK.
 1. Branch from the right base (engine branches are named `engineNN-topic-YYYYMMDD`).
 2. Open a PR. CI must pass.
 3. Audit where required (Engine 18 Rithmic work → Engine 18D).
