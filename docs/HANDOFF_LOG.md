@@ -1075,3 +1075,8 @@ Newest at the bottom. One short entry per work session.
 - Next: Sat — add-on check step (timing, cost, QQQ/RSP/MDY/VIX data) then shadow build PR. Sun — Engine 29 Steps 3 and 5, deploy before 4 PM AZ. Mon Dec 14 — live testing.
 - Waits on owner: merges, any extra data cost, dashboard preview, `ENGINE_CRON_TOKEN` confirm.
 - 21:23 AZ addendum: researched Engine 25 10m/1h sector cards (5,470 stocks) and Engine 29's 10m tiles on Dec 11 — `docs/engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`. 10m cards flipped within ~10 min of the low (8:12) and high (9:52); 1h lagged ~1 h. Owner approved a **10m cards v2 in shadow** beside v1 (count all volume, relative-volume weight, S&P 500 view, regular-session only). Correction: stock market opens 7:30 AM AZ; early low coverage was pre-market.
+
+## 2026-12-12 — Engine 25 Builder (Claude): 10m + 1h Index Cards audit
+- `docs/engine25/INDEX_CARDS_AUDIT_2026-12-12.md` (docs only). Checked the ChatGPT index-card write-up: mostly right; wrong on "20 days" (env var unused), hysteresis never persists, the 10m header breadth/momentum are ETF/SPY-based.
+- Top findings: stale stocks counted as current; pre-market in the lookback; cards run and publish on weekends; every 10m candle published twice; 54 % of volume uncounted; 1h uses different rules + extended hours; 1h risk-on misses Tech and Health Care (raw sector names).
+- Waits on owner: pick which fixes (Part 4); live-output fixes need a preview first.
