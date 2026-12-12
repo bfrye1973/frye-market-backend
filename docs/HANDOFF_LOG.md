@@ -1075,3 +1075,9 @@ Newest at the bottom. One short entry per work session.
 - Next: Sat — add-on check step (timing, cost, QQQ/RSP/MDY/VIX data) then shadow build PR. Sun — Engine 29 Steps 3 and 5, deploy before 4 PM AZ. Mon Dec 14 — live testing.
 - Waits on owner: merges, any extra data cost, dashboard preview, `ENGINE_CRON_TOKEN` confirm.
 - 21:23 AZ addendum: researched Engine 25 10m/1h sector cards (5,470 stocks) and Engine 29's 10m tiles on Dec 11 — `docs/engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`. 10m cards flipped within ~10 min of the low (8:12) and high (9:52); 1h lagged ~1 h. Owner approved a **10m cards v2 in shadow** beside v1 (count all volume, relative-volume weight, S&P 500 view, regular-session only). Correction: stock market opens 7:30 AM AZ; early low coverage was pre-market.
+
+## 2026-12-12 — Engine 26 Manager (Claude): ES Master line on the chart; ops
+- Owner raised the server to 4 GB (OOM kills on Dec 11). #800: no merges or server setting changes while price is at a zone (CLAUDE.md).
+- ES Master line (owner Dec 12): backend #807 `GET /api/v1/futures/es-master-history` (ES Master every 10 min since Nov 23 2026, rebuilt from saved bars with the live formula; display only), frontend Frye-Dashboard #313 (Indicators → "ES Master line": 20 EMA colored red <50 / yellow 50–62 / green 62+, off by default). Owner skipped the preview ("make it live, fix there").
+- Research (not in repo): 2-month rebuild Oct 13–Dec 11 — yellow periods were not clearly choppier than red; green the choppiest; small samples. Owner's thesis: Strategy 1 does best when ES Master is yellow (3/3 yellow-entry paper trades won so far).
+- Next: owner tests the line; adjust EMA length / cut-offs if asked. Saved live ES Master snapshots only exist since Nov 30.
