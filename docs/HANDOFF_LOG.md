@@ -1129,3 +1129,7 @@ Newest at the bottom. One short entry per work session.
 - `docs/engine29/CARD_AUDIT_2026-12-12.md` (docs only, no code). Keep: 30m Parent rule, Live 10m v2, Squeeze v2 campaign pattern + Engine 25 breadth read, trap plumbing (completed bars, campaign store). Replace: 1H Current Pressure (stress-only, forming 1h bar, mixed 30m inputs), squeeze clock/failure rule (10m + Engine 25 clock → finished 5m, last higher low), trap levels/rule (slow levels + 30m/1H/participation gates → Submicro levels, poke + 5m close back inside).
 - Submicro levels: shared reader `readEngine22SubmicroCard` (engine3/v7/sourceEngine22.js) on `strategy-snapshot-es.json`; today redirected to the Subminute card. ES 5m: existing `fetchFuturesBars` 5m (+1 call/build, ~460/day).
 - Waits on owner/manager: Q1–Q8 in the audit (Submicro level set, best price, P0-C difference, 5m squeeze numbers, 1H two-sided rule).
+## 2026-12-12 ~12:50 AZ — Engine 29 Manager (Claude): card rebuild decisions locked
+- Merged #812 (Step 5 + card plan) and #816 (Engine 29 developer). Developer's card audit: PR #819 (docs only).
+- Owner decisions locked in ENGINE29.md "Card rebuild decisions": traps/squeezes two ways (in-zone → warning flags; always-on → chart + Tracker); owner's rejection vs trap definitions; no fixed "few stocks" % — learn it from data; manager defaults (best high/low, new simple 5m squeeze rule, 5m swing low, 0–3 min delay OK, ~460 calls/day).
+- Open: 1H Bigger Picture rule (a/b/c). Next: developer Assignment 2 (foundations) after #819 merges.

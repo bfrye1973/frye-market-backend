@@ -119,6 +119,17 @@ Rules for every card: **intraday only, finished candles only, one clear job per 
 4. Owner approves → new cards go live → chart indicator built.
 5. Add the **Engine 29 Tracker** (AI developer under the Engine 29 Manager, research only): logs every squeeze/trap call, grades it against what price did next, keeps a case library, proposes fixes when a miss repeats.
 
+### Card rebuild decisions (owner, Dec 12 2026 12:41–12:45 AZ — LOCKED; from the card audit, PR #819)
+1. **Where traps and squeezes are watched — two ways, different jobs:**
+   - **In zone → warning flags.** When Engine 26 shows price in an owner zone, watch for traps and squeezes at that zone's edges / midline and any recent high/low inside it. Only these drive `LONG RISK` / `SHORT RISK` for the automated system.
+   - **Always on → chart + learning.** Traps at any recent level (last 5m swing highs/lows, pre-market high/low, session high/low, Engine 22 Submicro levels). Used for chart markers and the Engine 29 Tracker only.
+2. **Rejection vs trap (owner's definitions):**
+   - **Rejection:** price comes up to a level, does **not** get past it, and turns back. Nobody is trapped; the level held. Shown as information, not a trap.
+   - **Trap:** price breaks past the level **by any amount** (pulls in breakout traders, sets off stops), then a **5m candle closes back inside**. Those breakout traders are stuck. (New card only; the old lane's rule stays as it is until cutover.)
+3. **"Few stocks joining" a squeeze: no fixed number yet.** The 34% on Dec 10 was the old system's reading; 40% was only a suggestion. The new Squeeze card logs the % of stocks joining on every squeeze (shadow); the Tracker compares it with whether the squeeze held or failed; the cutoff is set from that data and approved by the owner.
+4. **Manager decisions (tested before anything goes live):** best price on ES Active Move = best **high/low**; Squeeze uses a **new simple 5m rule** (Squeeze v2's owner-locked 10m thresholds are not reused); "last higher low" = swing low on finished 5m candles; a 0–3 min delay from the 3-minute build is OK; ES 5m adds ≈460 data calls/day on the existing plan (no new cost).
+5. **Still open:** the **1H Bigger Picture** two-sided rule — (a) 1h close vs prior hour's range, (b) higher highs + higher lows / lower highs + lower lows, or (c) both with Engine 25's 1h cards shown beside it.
+
 **Case #1 — Dec 10 2026, 7:15–8:30 AZ (owner):** 7:15 low 7,180 swept pre-market lows (~7,186); the 7:20 5m candle closed back above → sellers trapped readable at **7:25** (Engine 29 said it at 7:34). 7:30–7:40 squeeze +94 to 7,273.75, poked 0.5 pt over the 1H high 7,273.25 and closed back below (buyers trapped, ~7:45); lower highs 7:45–7:55; 8:00 −36 pt candle; 7,144 by 8:30. Engine 29 looked at the wrong side ("swept low") at 7:44–7:50, said "testing high" at 7:55, "squeeze failed" only at 8:04 (66 pts off the top), never "buyers trapped". Only ~34% of stocks joined the squeeze. Causes: slow levels (1H swings, institutional zones), sweep needs ~4 pts, trap needs 30m/1H conditions, 10m candles. No Engine 29 replay record before 7:31 that day. Replay with Engine 22 Submicro levels: later (owner).
 
 ## Open owner decisions
