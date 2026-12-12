@@ -1097,3 +1097,24 @@ Newest at the bottom. One short entry per work session.
 - `docs/engine25/INDEX_CARDS_AUDIT_2026-12-12.md` (docs only). Checked the ChatGPT index-card write-up: mostly right; wrong on "20 days" (env var unused), hysteresis never persists, the 10m header breadth/momentum are ETF/SPY-based.
 - Top findings: stale stocks counted as current; pre-market in the lookback; cards run and publish on weekends; every 10m candle published twice; 54 % of volume uncounted; 1h uses different rules + extended hours; 1h risk-on misses Tech and Health Care (raw sector names).
 - Waits on owner: pick which fixes (Part 4); live-output fixes need a preview first.
+## 2026-12-12 — Engine 25 Builder (Claude): 10m sector cards v2 shadow (Assignment 2)
+- Volume Turn add-on PR #802: CI green, no reviews yet — waits on manager + Sentinel + owner merge (before Sun 4 PM AZ, not while price is at a zone).
+- Built 10m cards v2 in shadow (`docs/engine25/TEN_MIN_CARDS_V2.md`): every stock's own finished candle counts, relative-volume weight vs same time of day, S&P 500 view beside all 5,470, regular session only, v1 new high/low kept; v1 replica on the same candles; turn scoring script (who flipped first, lag, points from low/high, false flips). 26 synthetic tests.
+- Shadow workflow is OFF until repo variable `ENGINE25_10M_V2_ENABLED=1`; publishes only to `data-shadow-engine25-10m-v2`. v1 files/jobs untouched.
+- Pre-existing failure on main (not mine): `tests/test_sector_volume_contract.py` EOD aggregation.
+- Waits on owner: merge; turn on the variable; OK that live v2 adds ~214k Polygon calls/day (same as v1); OK for a one-time ~5.5k-call replay download.
+
+## 2026-12-12 ~10:15 AZ — Engine 25 Builder (Claude): cards v2 review round 1 (#805)
+- ChatGPT Index Sector Manager + new Index Sector teammate (#806) reviewed #805/#803/#804. Accepted their changes on D1–D12 incl. D9 (no in-place header replacement); "S&P 500 constituents" label.
+- #803 updated at 0bff6f7: 1h built from the same 10m scan; NYSE calendar; fetch status + fail closed; adjacent-slot direction; per-sector status + denominators; weighted metrics null without baseline; safe publish; scoring on availability time. 35 tests, CI green. Reply: #805 comment 7655943947.
+- Waits on: teammate SHA review + 3 open numbers; Brian — what dispatches the v1 workflows (his account token), Polygon plan/licence for shadow calls + baseline cache.
+
+## 2026-12-12 ~11:30 AZ — Engine 25 Builder (Claude): cards v2 review round 2 (#805)
+- Teammate A–E + manager rulings applied: 1h endpoint rule + slot diagnostics, unknown volume + reconciliation, metric statuses + proportional floor, DEGRADED sectors, calendar/baseline fail closed, publication provenance (no backdating), slow 10-hour comparator. 1h OFF by default (owner OK pending). Output only to a private repo (Massive Stocks Advanced = individual use). 44 tests.
+- Dispatcher found (owner screenshot): Windows Task Scheduler on Brian's PC — Ferrari 10m Scheduler (every 10 min, every day), Ferrari 1h, Ferrari 30m, Ferrari 5m Pulse.
+- Owner requirements logged on #805: 10m/1h during ES hours (phases incl. new 23/5 overnight stock session), 4h + EOD in scope.
+- Waits on Brian: 1h shadow OK, private repo + token, merge/enable.
+
+## 2026-12-12 ~11:45 AZ — Engine 25 Manager (Claude): owner decisions
+- Merged #813 (Engine 25 team) and #804 (10m + 1h audit), owner OK.
+- Owner: **yes to the 1h cards v2 in shadow (test mode)**. **Finish 10m and 1h before starting 4h / EOD.**

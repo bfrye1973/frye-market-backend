@@ -32,4 +32,5 @@ Engine 25 is evidence only: market health and participation. It never says buy /
 - 2026-12-12: Claude becomes Engine 25 Manager and builds an AI developer team; after the cards, a full Engine 25 rebuild like Engine 29.
 - 2026-12-12: 10m and 1h cards must run during ES futures hours (platform runs then). 4h and EOD cards in scope.
 - 2026-12-12: Data use is personal only; v2 output to a private repo.
+- 2026-12-12 11:45: **1h cards v2 approved for shadow (test mode).** Finish 10m + 1h first; 4h and EOD after.
 - 2026-12-12: Owner's thesis to test: before a turn the 1h weakens first, then the 10m shows a burst of action (unusual volume, flip). Add to scoring.

@@ -5,11 +5,11 @@ Updated: 2026-12-12 (Engine 25 Manager, Claude)
 | Item | Who | Status | Waits on |
 |---|---|---|---|
 | Volume Turn add-on (shadow) — #801 / PR #802 | engine25-builder | Built, CI green | Manager + Sentinel review, owner merge before Sun 4 PM AZ |
-| Cards v2 10m + 1h (shadow) — #805 / PR #803 | engine25-cards-developer (built by manager so far) | Round 2 fixes at `1bc5860`, CI green, 44 tests | ChatGPT teammate review; owner: 1h OK, private repo + token, merge, enable |
+| Cards v2 10m + 1h (shadow) — #805 / PR #803 | engine25-cards-developer (built by manager so far) | Round 2 fixes at `1bc5860`, CI green, 44 tests | ChatGPT teammate review; owner: private repo + token, merge, enable (1h OK given 12-12) |
 | Cards audit 10m + 1h — PR #804 | manager | Done (docs) | Owner merge |
 | Session phases for ES hours (extended / overnight / closed) | engine25-cards-developer | Design on #805 | Teammate AGREE; check Massive overnight candles after Sun 9 PM ET |
-| Scoring: owner's "1h weakens, then 10m burst" sequence | engine25-cards-developer | To do | 1h OK |
+| Scoring: owner's "1h weakens, then 10m burst" sequence + THIN rule — #814 | engine25-cards-developer | PR #815 (stacked on #803), 60 tests; manager answers + reviewer CHANGES (one credit per event, burst events, wrong order, window filter) applied | Reviewer re-check |
 | Baseline from flat files (fewer calls) | engine25-cards-developer | To do | — |
 | Live v1 fixes (0/0 → unavailable, weekend skip, one run per candle, 1h names) | engine25-cards-developer | To do | Owner preview + OK per fix |
-| 4h + EOD audit | manager | Next | — |
+| 4h + EOD audit | manager | After 10m + 1h are done (owner 12-12) | — |
 | Full Engine 25 rebuild | manager + owner | After cards | — |

@@ -1,0 +1,111 @@
+name: engine25-10m-v2-shadow
+
+# SHADOW ONLY. Engine 25 Index Sector Cards v2 (10m + 1h from one scan), published to
+# its own branch. Never reads or writes data-live-10min / data-live-hourly / the v1 archive.
+# OFF until the owner sets repository variable ENGINE25_10M_V2_ENABLED=1.
+# 1h reading only when ENGINE25_CARDS_V2_1H_ENABLED=1 (owner OK required, #805).
+# Output goes ONLY to a private repo (vars.ENGINE25_CARDS_V2_REPO, e.g. bfrye1973/frye-market-data,
+# token secret ENGINE25_CARDS_V2_TOKEN with write access to that repo). Market data is licensed
+# for individual use: nothing is published to this public repo. No private repo -> no publish.
+# The target candle is pinned once at job start; the script skips non-session times
+# (NYSE calendar: holidays, early closes, DST).
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "2,12,22,32,42,52 13-21 * * 1-5"
+
+jobs:
+  shadow:
+    if: ${{ vars.ENGINE25_10M_V2_ENABLED == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: engine25-10m-v2-shadow
+      cancel-in-progress: false
+    env:
+      SHADOW_BRANCH: engine25-cards-v2
+      SHADOW_REPO: ${{ vars.ENGINE25_CARDS_V2_REPO }}
+      SHADOW_TOKEN: ${{ secrets.ENGINE25_CARDS_V2_TOKEN }}
+      WITH_1H: ${{ vars.ENGINE25_CARDS_V2_1H_ENABLED == '1' && '--with-1h' || '' }}
+      RETENTION_DAYS: "60"
+      FD_MAX_WORKERS: "10"
+      POLY_KEY: ${{ secrets.POLY_KEY }}
+      POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Pin target candle
+        id: pin
+        run: |
+          NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          T=$(python scripts/build_engine25_10m_v2_shadow.py target --now "$NOW")
+          echo "$T"
+          echo "now=$NOW" >> "$GITHUB_OUTPUT"
+          echo "candle=$(python -c 'import json,sys;print(json.loads(sys.argv[1])["candleStartUtc"] or "")' "$T")" >> "$GITHUB_OUTPUT"
+          echo "day=$(python -c 'import json,sys;print(json.loads(sys.argv[1])["sessionDate"] or "")' "$T")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore baseline
+        if: steps.pin.outputs.candle != ''
+        id: base
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/e25v2/baseline.json
+          key: e25v2-baseline-${{ steps.pin.outputs.day }}
+
+      - name: Build baseline (first session run of the day)
+        if: steps.pin.outputs.candle != '' && steps.base.outputs.cache-hit != 'true'
+        continue-on-error: true   # a missing baseline is reported as MISSING; weighted metrics go null
+        run: python -u scripts/build_engine25_10m_v2_shadow.py baseline --now "${{ steps.pin.outputs.now }}" --out .cache/e25v2/baseline.json
+
+      - name: Save baseline
+        if: steps.pin.outputs.candle != '' && steps.base.outputs.cache-hit != 'true' && hashFiles('.cache/e25v2/baseline.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/e25v2/baseline.json
+          key: e25v2-baseline-${{ steps.pin.outputs.day }}
+
+      - name: Build reading
+        if: steps.pin.outputs.candle != ''
+        run: |
+          BASE=""
+          [ -s .cache/e25v2/baseline.json ] && BASE="--baseline .cache/e25v2/baseline.json"
+          python -u scripts/build_engine25_10m_v2_shadow.py build --now "${{ steps.pin.outputs.now }}" --out /tmp/e25v2/reading.json $BASE $WITH_1H
+
+      - name: Publish to private repo (one file per candle, latest only moves forward)
+        if: steps.pin.outputs.candle != ''
+        run: |
+          set -euo pipefail
+          if [ -z "$SHADOW_REPO" ] || [ -z "$SHADOW_TOKEN" ]; then
+            echo "no private repo configured; nothing published (licensed data stays off public repos)"; exit 0
+          fi
+          REMOTE="https://x-access-token:${SHADOW_TOKEN}@github.com/${SHADOW_REPO}.git"
+          cp scripts/build_engine25_10m_v2_shadow.py scripts/engine25_10m_v2.py /tmp/e25v2/
+          git config user.email "bot@ci.local"; git config user.name "CI Bot"
+          for attempt in 1 2 3; do
+            rm -rf /tmp/e25v2/branch
+            if git ls-remote --exit-code --heads "$REMOTE" "$SHADOW_BRANCH" >/dev/null 2>&1; then
+              git clone -q --depth 1 --branch "$SHADOW_BRANCH" "$REMOTE" /tmp/e25v2/branch
+            else
+              mkdir -p /tmp/e25v2/branch && cd /tmp/e25v2/branch && git init -q -b "$SHADOW_BRANCH" \
+                && git remote add origin "$REMOTE" && cd -
+            fi
+            ACTION=$(python /tmp/e25v2/build_engine25_10m_v2_shadow.py publish --reading /tmp/e25v2/reading.json --root /tmp/e25v2/branch)
+            echo "publish: $ACTION"
+            case "$ACTION" in WRITE|REPLACE) ;; *) exit 0 ;; esac
+            cd /tmp/e25v2/branch
+            CUTOFF=$(date -u -d "-${RETENTION_DAYS} days" +%F)
+            for d in data/history/*/; do [ -d "$d" ] || continue; n=$(basename "$d"); if [[ "$n" < "$CUTOFF" ]]; then git rm -rq "$d"; fi; done
+            git add data
+            git -c user.email=bot@ci.local -c user.name="CI Bot" commit -qm "e25 cards v2 shadow ${{ steps.pin.outputs.candle }} ($ACTION)"
+            if git push -q origin "$SHADOW_BRANCH"; then exit 0; fi
+            echo "push race, retrying"; cd - >/dev/null; sleep 5
+          done
+          exit 1
