@@ -125,25 +125,50 @@ test("1b lock: released even when the build throws", async () => {
   assert.equal(fs.existsSync(lockFile), false);
 });
 
-test("1b lock: a stale lock (dead process or too old) is broken once; a live fresh lock is respected", () => {
+test("1b lock: a dead holder's lock is reclaimed once", () => {
   const lockFile = path.join(tmp("e29lock-"), "engine29-build.lock");
   const now = Date.parse("2026-12-08T15:00:00Z");
-  fs.writeFileSync(lockFile, JSON.stringify({ pid: 999999, acquiredAtMs: now }));
-  const dead = acquireEngine29BuildLock(lockFile, { now, isAlive: () => false });
-  assert.equal(dead.acquired, true);
-  assert.equal(dead.brokeStale, true);
-  releaseEngine29BuildLock(lockFile);
+  fs.writeFileSync(lockFile, JSON.stringify({ pid: 999999, token: "old", acquiredAtMs: now }));
+  const got = acquireEngine29BuildLock(lockFile, { now, isAlive: () => false });
+  assert.equal(got.acquired, true);
+  assert.equal(got.brokeDead, true);
+  assert.deepEqual(releaseEngine29BuildLock(lockFile, { token: got.token }), { released: true });
+});
 
-  fs.writeFileSync(lockFile, JSON.stringify({ pid: 4242, acquiredAtMs: now - 11 * 60 * 1000 }));
-  assert.equal(acquireEngine29BuildLock(lockFile, { now, isAlive: () => true }).acquired, true);
-  releaseEngine29BuildLock(lockFile);
+test("1b lock: a LIVE holder is never broken on age (overdue is reported, build still skipped)", () => {
+  const lockFile = path.join(tmp("e29lock-"), "engine29-build.lock");
+  const now = Date.parse("2026-12-08T15:00:00Z");
+  const held = { pid: 4242, token: "live", acquiredAtMs: now - 45 * 60 * 1000 };
+  fs.writeFileSync(lockFile, JSON.stringify(held));
+  const got = acquireEngine29BuildLock(lockFile, { now, isAlive: () => true });
+  assert.equal(got.acquired, false);
+  assert.equal(got.reason, "LOCKED_OVERDUE");
+  assert.deepEqual(JSON.parse(fs.readFileSync(lockFile, "utf8")), held, "live lock untouched");
+  const fresh = { pid: 4242, token: "live2", acquiredAtMs: now - 60 * 1000 };
+  fs.writeFileSync(lockFile, JSON.stringify(fresh));
+  assert.equal(acquireEngine29BuildLock(lockFile, { now, isAlive: () => true }).reason, "LOCKED");
+});
 
-  fs.writeFileSync(lockFile, JSON.stringify({ pid: 4242, acquiredAtMs: now - 60 * 1000 }));
-  const live = acquireEngine29BuildLock(lockFile, { now, isAlive: () => true });
-  assert.equal(live.acquired, false);
-  assert.equal(live.reason, "LOCKED");
-  assert.equal(releaseEngine29BuildLock(lockFile).reason, "NOT_OWNER", "never removes another process's lock");
+test("1b lock: a malformed / mid-write lock is not deleted", () => {
+  const lockFile = path.join(tmp("e29lock-"), "engine29-build.lock");
+  fs.writeFileSync(lockFile, "{\"pid\":");
+  const got = acquireEngine29BuildLock(lockFile, { isAlive: () => false });
+  assert.equal(got.acquired, false);
+  assert.equal(got.reason, "LOCKED_UNREADABLE");
+  assert.equal(fs.readFileSync(lockFile, "utf8"), "{\"pid\":");
+});
+
+test("1b lock: release needs the matching token — an old build cannot remove a newer lock", () => {
+  const lockFile = path.join(tmp("e29lock-"), "engine29-build.lock");
+  const first = acquireEngine29BuildLock(lockFile);
+  // Simulate: first lock lost (e.g. reclaimed after a confirmed crash) and a new build took it.
+  fs.rmSync(lockFile);
+  const second = acquireEngine29BuildLock(lockFile);
+  assert.equal(second.acquired, true);
+  assert.deepEqual(releaseEngine29BuildLock(lockFile, { token: first.token }), { released: false, reason: "NOT_OWNER" });
   assert.equal(fs.existsSync(lockFile), true);
+  assert.deepEqual(releaseEngine29BuildLock(lockFile, { token: second.token }), { released: true });
+  assert.deepEqual(releaseEngine29BuildLock(lockFile, { token: second.token }), { released: false, reason: "NO_LOCK" });
 });
 
 test("1b lock: two real processes — exactly one acquires", () => {
@@ -157,5 +182,6 @@ test("1b lock: two real processes — exactly one acquires", () => {
   const got = JSON.parse(child.stdout.trim());
   assert.equal(got.acquired, false);
   assert.equal(got.holder.pid, process.pid);
-  releaseEngine29BuildLock(lockFile);
+  assert.equal(got.reason, "LOCKED");
+  releaseEngine29BuildLock(lockFile, { token: holder.token });
 });

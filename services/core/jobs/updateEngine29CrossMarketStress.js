@@ -149,7 +149,7 @@ export async function updateEngine29CrossMarketStress({ now = Date.now(), lockFi
   ensureDataDir();
   const result = await withEngine29BuildLock(lockFile, () => buildAndPersistEngine29({ now }));
   if (result?.skipped) {
-    console.log(`[engine29] BUILD SKIPPED_LOCKED holder=${JSON.stringify(result.holder || null)}`);
+    console.log(`[engine29] BUILD SKIPPED_LOCKED state=${result.lockState} holder=${JSON.stringify(result.holder || null)}`);
   }
   return result;
 }

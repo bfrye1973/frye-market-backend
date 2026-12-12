@@ -8,11 +8,18 @@
 //
 // Policy: skip, don't queue. A build that finds the lock held exits cleanly
 // without writing anything (logged as SKIPPED_LOCKED); the next scheduled
-// build runs normally. A lock is stale, and is broken, when its process no
-// longer exists or it is older than `staleMs` (a build that crashed or hung).
+// build runs normally. A lock is reclaimed ONLY when its holder process is
+// confirmed dead. A live holder is never broken on age: an old live lock is
+// reported as LOCKED_OVERDUE and still skipped. A malformed / mid-write lock
+// is treated conservatively (skip). Each acquisition writes a unique token;
+// release removes the lock only if the token still matches, so an old build
+// can never remove a newer build's lock. (The lock lives on the ephemeral
+// disk, so a restart clears it; PID reuse inside one container is the
+// remaining, accepted edge.)
 
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 
 export const ENGINE29_BUILD_LOCK_STALE_MS = 10 * 60 * 1000;
 
@@ -42,39 +49,50 @@ export function acquireEngine29BuildLock(lockFile, {
 } = {}) {
   fs.mkdirSync(path.dirname(lockFile), { recursive: true });
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    const token = randomUUID();
     try {
       const fd = fs.openSync(lockFile, "wx");
-      fs.writeSync(fd, JSON.stringify({ pid, acquiredAt: new Date(now).toISOString(), acquiredAtMs: now }));
+      fs.writeSync(fd, JSON.stringify({ pid, token, acquiredAt: new Date(now).toISOString(), acquiredAtMs: now }));
       fs.closeSync(fd);
-      return { acquired: true, lockFile, brokeStale: attempt > 0 };
+      return { acquired: true, lockFile, token, brokeDead: attempt > 0 };
     } catch (error) {
       if (error?.code !== "EEXIST") throw error;
       const holder = readLock(lockFile);
-      const age = Number.isFinite(holder?.acquiredAtMs) ? now - holder.acquiredAtMs : Infinity;
-      const stale = !holder || !isAlive(holder.pid) || age > staleMs;
-      if (!stale || attempt > 0) {
-        return { acquired: false, lockFile, reason: "LOCKED", holder };
+      // Malformed or still being written: never delete on a single read.
+      if (!holder || !Number.isInteger(holder.pid)) {
+        return { acquired: false, lockFile, reason: "LOCKED_UNREADABLE", holder: null };
       }
-      fs.rmSync(lockFile, { force: true }); // break a stale lock once, then retry
+      if (isAlive(holder.pid)) {
+        const age = Number.isFinite(holder.acquiredAtMs) ? now - holder.acquiredAtMs : null;
+        return { acquired: false, lockFile, reason: age !== null && age > staleMs ? "LOCKED_OVERDUE" : "LOCKED", holder };
+      }
+      if (attempt > 0) return { acquired: false, lockFile, reason: "LOCKED", holder };
+      // Holder confirmed dead: reclaim once, only if the lock is still that same holder's.
+      const again = readLock(lockFile);
+      if (again?.token !== holder.token) return { acquired: false, lockFile, reason: "LOCKED", holder: again };
+      fs.rmSync(lockFile, { force: true });
     }
   }
   return { acquired: false, lockFile, reason: "LOCKED" };
 }
 
-export function releaseEngine29BuildLock(lockFile, { pid = process.pid } = {}) {
+export function releaseEngine29BuildLock(lockFile, { token = null } = {}) {
   const holder = readLock(lockFile);
-  if (holder && holder.pid !== pid) return { released: false, reason: "NOT_OWNER" };
+  if (!holder) return { released: false, reason: "NO_LOCK" };
+  if (!token || holder.token !== token) return { released: false, reason: "NOT_OWNER" };
   fs.rmSync(lockFile, { force: true });
   return { released: true };
 }
 
 export async function withEngine29BuildLock(lockFile, fn, options = {}) {
   const lock = acquireEngine29BuildLock(lockFile, options);
-  if (!lock.acquired) return { ok: true, skipped: true, reason: "SKIPPED_LOCKED", holder: lock.holder ?? null };
+  if (!lock.acquired) {
+    return { ok: true, skipped: true, reason: "SKIPPED_LOCKED", lockState: lock.reason, holder: lock.holder ?? null };
+  }
   try {
     return await fn();
   } finally {
-    releaseEngine29BuildLock(lockFile, options);
+    releaseEngine29BuildLock(lockFile, { token: lock.token });
   }
 }
 
