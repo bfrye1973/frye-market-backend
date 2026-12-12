@@ -11,6 +11,7 @@ import { compactEngine29PublicOutput } from "../logic/engine29/publicOutput.js";
 import { withEngine29BuildLock } from "../logic/engine29/buildLock.js";
 import { migrateLegacyEngine29TrapCampaign } from "../logic/engine29/trapDetection/trapCampaignStore.js";
 import { isLaneBuildError } from "../logic/engine29/laneIsolation.js";
+import { buildEngine29SqueezeVerdictV2 } from "../logic/engine29/v2/buildLiveTenMinuteV2.js";
 import {
   buildEngine29CrossMarketStress,
   buildEngine29TrapCampaign,
@@ -209,6 +210,15 @@ async function buildAndPersistEngine29({ now }) {
 
   output.marketCharacter.squeezeCampaign =
     squeezeCampaign?.public || null;
+
+  // Step 2 shadow (#792): one squeeze verdict = Squeeze v2; legacy is diagnostic.
+  output.marketCharacter.vnext = {
+    ...(output.marketCharacter.vnext || { shadowOnly: true }),
+    squeezeVerdict: buildEngine29SqueezeVerdictV2({
+      squeezeCampaign: squeezeCampaign?.public || null,
+      legacyCharacter: output?.moveCharacter?.character || null,
+    }),
+  };
 
   const priorTrapCampaign =
     readEngine29TrapCampaign();
