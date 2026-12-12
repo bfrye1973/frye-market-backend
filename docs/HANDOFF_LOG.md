@@ -1124,3 +1124,8 @@ Newest at the bottom. One short entry per work session.
 - Next for Engine 29: fix the 10m/1H cards in shadow (finished candles, rename "Breadth 10m", hide Credit/Financials, two-sided 1H); live v1-vs-v2 watch from Mon Dec 14; Step 6 later.
 - Waits on owner: D3 confirm, `ENGINE_CRON_TOKEN` confirm.
 - 11:57 AZ: owner locked the Engine 29 **card rebuild game plan** (ENGINE29.md "Card rebuild game plan"): 5 cards (ES Active Move, 1H Bigger Picture two-sided, Live 10m Read, Squeeze on 5m, Levels & Traps on Engine 22 Submicro levels); 1W → Engine 25; chart indicator; LONG/SHORT RISK warning flags (Engine 6 use = owner decision); Engine 29 Tracker after the rebuild. Case #1 = Dec 10 7:15–8:30. Next: code audit card by card.
+
+## 2026-12-12 — Engine 29 developer (Claude): card-by-card code audit (Assignment 1, #818)
+- `docs/engine29/CARD_AUDIT_2026-12-12.md` (docs only, no code). Keep: 30m Parent rule, Live 10m v2, Squeeze v2 campaign pattern + Engine 25 breadth read, trap plumbing (completed bars, campaign store). Replace: 1H Current Pressure (stress-only, forming 1h bar, mixed 30m inputs), squeeze clock/failure rule (10m + Engine 25 clock → finished 5m, last higher low), trap levels/rule (slow levels + 30m/1H/participation gates → Submicro levels, poke + 5m close back inside).
+- Submicro levels: shared reader `readEngine22SubmicroCard` (engine3/v7/sourceEngine22.js) on `strategy-snapshot-es.json`; today redirected to the Subminute card. ES 5m: existing `fetchFuturesBars` 5m (+1 call/build, ~460/day).
+- Waits on owner/manager: Q1–Q8 in the audit (Submicro level set, best price, P0-C difference, 5m squeeze numbers, 1H two-sided rule).
