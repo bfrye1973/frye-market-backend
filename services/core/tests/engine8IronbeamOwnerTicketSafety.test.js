@@ -2,12 +2,16 @@
 // total cap, no orders against an open position, Protect position, Close any size, move a 3-lot stop.
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "owner-ticket-"));
 import { ownerPlaceOrder, ownerProtectPosition, ownerClosePosition, ownerMoveStop, _resetOwnerTicketMemory } from "../logic/trading/ironbeam/ownerOrders.js";
 
-const ENV = { OWNER_ORDER_KEY: "owner-key-123456", OWNER_ORDER_TICKET_ENABLED: "1", IRONBEAM_DEMO_USERNAME: "u", IRONBEAM_DEMO_PASSWORD: "p", IRONBEAM_DEMO_API_KEY: "k",
+const ENV = { ENGINE8_PAPER_DATA_DIR: TMP, OWNER_ORDER_KEY: "owner-key-123456", OWNER_ORDER_TICKET_ENABLED: "1", IRONBEAM_DEMO_USERNAME: "u", IRONBEAM_DEMO_PASSWORD: "p", IRONBEAM_DEMO_API_KEY: "k",
   IRONBEAM_LIVE_USERNAME: "lu", IRONBEAM_LIVE_PASSWORD: "lp", IRONBEAM_LIVE_API_KEY: "lk", IRONBEAM_LIVE_CONFIRMED: "YES" };
 const quiet = async () => ({ ok: true });
-beforeEach(() => _resetOwnerTicketMemory());
+beforeEach(() => { _resetOwnerTicketMemory(); fs.rmSync(path.join(TMP, "ironbeam"), { recursive: true, force: true }); });
 const SHORT = { account: "LIVE", contract: "MESZ26", side: "SELL", quantity: 1, entryType: "LIMIT", limitPrice: 7099, stopPrice: 7111, targetPrice: 7030 };
 
 // Fake Ironbeam with a settable position, orders and price.
@@ -21,7 +25,7 @@ function broker({ position = null, orders = [], last = 7094 } = {}) {
     if (url.endsWith("/auth")) return json(200, { token: "t" });
     if (url.includes("/market/quotes")) return json(200, { Quotes: [{ s: "XCME:MES.Z26", l: last, b: last - 0.25, a: last }] });
     if (url.includes("/positions")) return json(200, { positions: st.position ? [st.position] : [] });
-    if (/\/order\/[^/]+\/ANY$/.test(url)) return json(200, { orders: st.orders });
+    if (/\/order\/[^/]+\/[A-Z_]+$/.test(url)) return json(200, { orders: st.orders });
     if (url.includes("/place")) {
       const id = "N" + ++n;
       if (body.orderType === "1" && st.position) { st.position = null; return json(200, { orderId: id }); } // market close fills
@@ -135,7 +139,7 @@ test("review: two clicks at once can't pass the cap; an order not yet listed sti
   const b = broker();
   const slow = async (url, init) => {
     // Ironbeam doesn't list new orders yet: hide them from the order list.
-    if (/\/order\/[^/]+\/ANY$/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify({ orders: [] }) };
+    if (/\/order\/[^/]+\/[A-Z_]+$/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify({ orders: [] }) };
     return b.fetchImpl(url, init);
   };
   const go = () => ownerPlaceOrder({ ...SHORT, quantity: 2 }, { env: ENV, send: quiet, fetchImpl: slow });
@@ -149,7 +153,7 @@ test("review: a timeout on place says 'may have been sent', and that order still
   let first = true;
   const f = async (url, init) => {
     if (url.includes("/place") && first) { first = false; return { ok: false, status: 504, text: async () => "" }; }
-    if (/\/order\/[^/]+\/ANY$/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify({ orders: [] }) };
+    if (/\/order\/[^/]+\/[A-Z_]+$/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify({ orders: [] }) };
     return b.fetchImpl(url, init);
   };
   const r = await ownerPlaceOrder({ ...SHORT, quantity: 2 }, { env: ENV, send: quiet, fetchImpl: f });
@@ -229,4 +233,90 @@ test("review: entry edit uses held stop/target too; no stop found = refused", as
   const go = (orderId, price) => ownerEditOrder({ account: "DEMO", orderId, price }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl });
   assert.equal((await go("E", 6990)).error, "ENTRY_WOULD_PASS_ITS_OWN_STOP");
   assert.equal((await go("N", 6999)).error, "ENTRY_STOP_NOT_FOUND_NOTHING_CHANGED");
+});
+
+test("Dec 11 #2: a waiting order missing from ANY but listed under NEW still counts (cap refuses)", async () => {
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -1, price: 7081 } });
+  const waiting = { orderId: "W7086", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "NEW", side: "SELL", quantity: 1, limitPrice: 7086 };
+  const f = async (url, init) => {
+    if (/\/order\/[^/]+\/ANY$/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify({ orders: [] }) };
+    if (/\/order\/[^/]+\/NEW$/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify({ orders: [waiting] }) };
+    return b.fetchImpl(url, init);
+  };
+  const r = await ownerPlaceOrder(SHORT, { env: ENV, send: quiet, fetchImpl: f });
+  assert.equal(r.error, "TOTAL_OVER_CAP");
+  assert.equal(r.alreadyOpen, 2);
+});
+
+test("an order with a status name we don't know counts as OPEN (fail safe)", async () => {
+  const b = broker({ orders: [{ orderId: "H1", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "HELD_BY_EXCHANGE", side: "SELL", quantity: 2, limitPrice: 7090 }] });
+  assert.equal((await ownerPlaceOrder(SHORT, { env: ENV, send: quiet, fetchImpl: b.fetchImpl })).error, "TOTAL_OVER_CAP");
+});
+
+test("ticket ledger: a sent order Ironbeam never lists stays OPEN (unconfirmed) until filled/cancelled or dismissed", async () => {
+  const { ownerStatus, ownerDismissSent } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const b = broker();
+  let hide = true;
+  const f = async (url, init) => {
+    if (hide && /\/order\/[^/]+\/[A-Z_]+$/.test(url)) return { ok: true, status: 200, text: async () => JSON.stringify({ orders: [] }) };
+    return b.fetchImpl(url, init);
+  };
+  const first = await ownerPlaceOrder({ ...SHORT, quantity: 2 }, { env: ENV, send: quiet, fetchImpl: f });
+  assert.equal(first.ok, true);
+  _resetOwnerTicketMemory(); // 20 s memory gone (e.g. server restart): the disk ledger still counts it
+  const st = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: f });
+  assert.equal(st.unconfirmed.length, 1);
+  assert.equal(st.unconfirmed[0].qty, 2);
+  assert.equal((await ownerPlaceOrder(SHORT, { env: ENV, send: quiet, fetchImpl: f })).error, "TOTAL_OVER_CAP");
+  // Ironbeam now shows it cancelled -> ledger clears itself.
+  hide = false;
+  b.st.orders.find((o) => o.orderId === first.orderId).status = "CANCELLED";
+  const st2 = await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: f });
+  assert.equal(st2.unconfirmed.length, 0);
+  // Dismiss path.
+  hide = true;
+  const again = await ownerPlaceOrder(SHORT, { env: ENV, send: quiet, fetchImpl: f });
+  assert.equal(again.ok, true);
+  assert.equal((await ownerDismissSent({ account: "LIVE", orderId: again.orderId }, { env: ENV })).ok, true);
+  _resetOwnerTicketMemory();
+  assert.equal((await ownerStatus({ account: "LIVE", env: ENV, fetchImpl: f })).unconfirmed.length, 0);
+});
+
+test("HOLD #1: cancel answered PENDING_CANCEL -> Close still closes (and alerts), never leaves the position without a stop", async () => {
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -1, price: 7081 },
+    orders: [{ orderId: "S1", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "NEW", side: "BUY", quantity: 1, stopPrice: 7090 }] });
+  const alerts = [];
+  const f = async (url, init) => {
+    if (url.includes("/cancel/")) { b.st.orders[0].status = "PENDING_CANCEL"; return { ok: true, status: 200, text: async () => "{}" }; }
+    return b.fetchImpl(url, init);
+  };
+  const r = await ownerClosePosition({ account: "LIVE" }, { env: ENV, send: async (m) => { alerts.push(m.title); }, fetchImpl: f, pollMs: 0 });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(b.st.position, null);
+  assert.ok(alerts.some((t) => /still cancelling/.test(t)));
+});
+
+test("HOLD #1b: a finished row with an odd status (CALCULATED) doesn't block Close", async () => {
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -1, price: 7081 },
+    orders: [{ orderId: "S1", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "NEW", side: "BUY", quantity: 1, stopPrice: 7090 },
+      { orderId: "OLD", exchSym: "XCME:MES.Z26", orderType: "LIMIT", status: "CALCULATED", side: "BUY", quantity: 1, limitPrice: 7030 }] });
+  const r = await ownerClosePosition({ account: "LIVE" }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl, pollMs: 0 });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(b.st.position, null);
+});
+
+test("HOLD #2: a stop being cancelled is NOT protection (Protect adds one)", async () => {
+  const b = broker({ position: { exchSym: "XCME:MES.Z26", side: "SHORT", quantity: -1, price: 7081 }, last: 7080,
+    orders: [{ orderId: "S1", exchSym: "XCME:MES.Z26", orderType: "STOP", status: "PENDING_CANCEL", side: "BUY", quantity: 1, stopPrice: 7090 }] });
+  const r = await ownerProtectPosition({ account: "LIVE", stopPrice: 7090 }, { env: ENV, send: quiet, fetchImpl: b.fetchImpl });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.quantity, 1);
+});
+
+test("HOLD #3: an unconfirmed order in another contract month still counts toward the LIVE cap", async () => {
+  const b = broker();
+  const hide = async (url, init) => (/\/order\/[^/]+\/[A-Z_]+$/.test(url) ? { ok: true, status: 200, text: async () => JSON.stringify({ orders: [] }) } : b.fetchImpl(url, init));
+  assert.equal((await ownerPlaceOrder({ ...SHORT, quantity: 2 }, { env: ENV, send: quiet, fetchImpl: hide })).ok, true);
+  _resetOwnerTicketMemory();
+  assert.equal((await ownerPlaceOrder({ ...SHORT, contract: "MESH27", quantity: 2 }, { env: ENV, send: quiet, fetchImpl: hide })).error, "TOTAL_OVER_CAP");
 });
