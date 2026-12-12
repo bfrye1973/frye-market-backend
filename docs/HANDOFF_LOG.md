@@ -1093,3 +1093,7 @@ Newest at the bottom. One short entry per work session.
 - Owner made Claude the Engine 25 Manager and asked for an AI developer team; full Engine 25 rebuild (like Engine 29) after the cards rewrite.
 - Added `.claude/agents/engine25-manager.md`, `engine25-cards-developer.md`, `engine25-reviewer.md`; builder now reports to the Engine 25 Manager. New `docs/engines/ENGINE25.md`, `docs/engine25/STATE.md`; README + CLAUDE.md roles updated.
 - Waits on owner: merge (docs only); 1h shadow OK; private repo + token.
+## 2026-12-12 — Engine 25 Builder (Claude): 10m + 1h Index Cards audit
+- `docs/engine25/INDEX_CARDS_AUDIT_2026-12-12.md` (docs only). Checked the ChatGPT index-card write-up: mostly right; wrong on "20 days" (env var unused), hysteresis never persists, the 10m header breadth/momentum are ETF/SPY-based.
+- Top findings: stale stocks counted as current; pre-market in the lookback; cards run and publish on weekends; every 10m candle published twice; 54 % of volume uncounted; 1h uses different rules + extended hours; 1h risk-on misses Tech and Health Care (raw sector names).
+- Waits on owner: pick which fixes (Part 4); live-output fixes need a preview first.
