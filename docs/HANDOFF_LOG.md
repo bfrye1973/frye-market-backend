@@ -1081,3 +1081,9 @@ Newest at the bottom. One short entry per work session.
 - ES Master line (owner Dec 12): backend #807 `GET /api/v1/futures/es-master-history` (ES Master every 10 min since Nov 23 2026, rebuilt from saved bars with the live formula; display only), frontend Frye-Dashboard #313 (Indicators → "ES Master line": 20 EMA colored red <50 / yellow 50–62 / green 62+, off by default). Owner skipped the preview ("make it live, fix there").
 - Research (not in repo): 2-month rebuild Oct 13–Dec 11 — yellow periods were not clearly choppier than red; green the choppiest; small samples. Owner's thesis: Strategy 1 does best when ES Master is yellow (3/3 yellow-entry paper trades won so far).
 - Next: owner tests the line; adjust EMA length / cut-offs if asked. Saved live ES Master snapshots only exist since Nov 30.
+
+## 2026-12-12 — Engine 26 Turn Lab (Claude, research only)
+- New bot + code: `logic/engine26/turnLab/`, `scripts/engine26TurnLab.mjs`, tests `engine26TurnLab.test.js` (15, synthetic), agent `.claude/agents/engine26-turn-lab.md`, report `docs/engine26/TURN_LAB_REPORT_2026-12-12.md`.
+- Oct 23–Dec 11 (ESZ6, 314 visits, 3h): baseline TURNED 56% / BROKE 15%. YELLOW 47% / 16% (74) — thesis not supported (more stalls). RED supports broke 19% vs resistances 9%; GREEN supports 5% vs resistances 20% (small).
+- Contract: owner file rewritten +67.50 to ESZ6 on Sep 29; all versions used are ESZ6, shift 0. ES Master v2 has the daily-bar lookahead fixed in #810: rerun after it merges (and for six months of data). ESH7 roll Dec 13: needs the owner's basis/offset before new dates count.
+- Waits on owner: review/merge of the PR.
