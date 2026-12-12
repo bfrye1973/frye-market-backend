@@ -1076,6 +1076,11 @@ Newest at the bottom. One short entry per work session.
 - Waits on owner: merges, any extra data cost, dashboard preview, `ENGINE_CRON_TOKEN` confirm.
 - 21:23 AZ addendum: researched Engine 25 10m/1h sector cards (5,470 stocks) and Engine 29's 10m tiles on Dec 11 — `docs/engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`. 10m cards flipped within ~10 min of the low (8:12) and high (9:52); 1h lagged ~1 h. Owner approved a **10m cards v2 in shadow** beside v1 (count all volume, relative-volume weight, S&P 500 view, regular-session only). Correction: stock market opens 7:30 AM AZ; early low coverage was pre-market.
 
+## 2026-12-12 — Engine 26 Manager (Claude): ES Master line on the chart; ops
+- Owner raised the server to 4 GB (OOM kills on Dec 11). #800: no merges or server setting changes while price is at a zone (CLAUDE.md).
+- ES Master line (owner Dec 12): backend #807 `GET /api/v1/futures/es-master-history` (ES Master every 10 min since Nov 23 2026, rebuilt from saved bars with the live formula; display only), frontend Frye-Dashboard #313 (Indicators → "ES Master line": 20 EMA colored red <50 / yellow 50–62 / green 62+, off by default). Owner skipped the preview ("make it live, fix there").
+- Research (not in repo): 2-month rebuild Oct 13–Dec 11 — yellow periods were not clearly choppier than red; green the choppiest; small samples. Owner's thesis: Strategy 1 does best when ES Master is yellow (3/3 yellow-entry paper trades won so far).
+- Next: owner tests the line; adjust EMA length / cut-offs if asked. Saved live ES Master snapshots only exist since Nov 30.
 ## 2026-12-12 — Engine 25 Builder (Claude): 10m sector cards v2 shadow (Assignment 2)
 - Volume Turn add-on PR #802: CI green, no reviews yet — waits on manager + Sentinel + owner merge (before Sun 4 PM AZ, not while price is at a zone).
 - Built 10m cards v2 in shadow (`docs/engine25/TEN_MIN_CARDS_V2.md`): every stock's own finished candle counts, relative-volume weight vs same time of day, S&P 500 view beside all 5,470, regular session only, v1 new high/low kept; v1 replica on the same candles; turn scoring script (who flipped first, lag, points from low/high, false flips). 26 synthetic tests.
