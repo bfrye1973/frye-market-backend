@@ -1075,3 +1075,10 @@ Newest at the bottom. One short entry per work session.
 - Next: Sat — add-on check step (timing, cost, QQQ/RSP/MDY/VIX data) then shadow build PR. Sun — Engine 29 Steps 3 and 5, deploy before 4 PM AZ. Mon Dec 14 — live testing.
 - Waits on owner: merges, any extra data cost, dashboard preview, `ENGINE_CRON_TOKEN` confirm.
 - 21:23 AZ addendum: researched Engine 25 10m/1h sector cards (5,470 stocks) and Engine 29's 10m tiles on Dec 11 — `docs/engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`. 10m cards flipped within ~10 min of the low (8:12) and high (9:52); 1h lagged ~1 h. Owner approved a **10m cards v2 in shadow** beside v1 (count all volume, relative-volume weight, S&P 500 view, regular-session only). Correction: stock market opens 7:30 AM AZ; early low coverage was pre-market.
+
+## 2026-12-12 — Engine 25 Builder (Claude): 10m sector cards v2 shadow (Assignment 2)
+- Volume Turn add-on PR #802: CI green, no reviews yet — waits on manager + Sentinel + owner merge (before Sun 4 PM AZ, not while price is at a zone).
+- Built 10m cards v2 in shadow (`docs/engine25/TEN_MIN_CARDS_V2.md`): every stock's own finished candle counts, relative-volume weight vs same time of day, S&P 500 view beside all 5,470, regular session only, v1 new high/low kept; v1 replica on the same candles; turn scoring script (who flipped first, lag, points from low/high, false flips). 26 synthetic tests.
+- Shadow workflow is OFF until repo variable `ENGINE25_10M_V2_ENABLED=1`; publishes only to `data-shadow-engine25-10m-v2`. v1 files/jobs untouched.
+- Pre-existing failure on main (not mine): `tests/test_sector_volume_contract.py` EOD aggregation.
+- Waits on owner: merge; turn on the variable; OK that live v2 adds ~214k Polygon calls/day (same as v1); OK for a one-time ~5.5k-call replay download.
