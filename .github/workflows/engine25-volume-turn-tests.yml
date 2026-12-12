@@ -1,0 +1,25 @@
+name: Engine25 Volume Turn (shadow) tests
+on:
+  pull_request:
+    paths:
+      - 'services/core/logic/engine25/volumeTurn/**'
+      - 'services/core/jobs/updateEngine25VolumeTurn.js'
+      - 'services/core/tests/engine25VolumeTurn.test.js'
+      - 'services/core/routes/engine25Refresh.js'
+      - '.github/workflows/engine25-volume-turn-tests.yml'
+  push:
+    branches:
+      - engine25-volume-turn-20261212
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test services/core/tests/engine25VolumeTurn.test.js
+      - run: |
+          node --check services/core/jobs/updateEngine25VolumeTurn.js
+          node --check services/core/routes/engine25Refresh.js
