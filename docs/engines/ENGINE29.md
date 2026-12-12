@@ -57,8 +57,8 @@ Engine 29 answers **"what is ES price doing right now, intraday?"**, including s
 |---|---|---|---|
 | 0 | Baseline: golden v1, dependency inventory, function inventory, Replay extractor, this file | none | **Merged (#793, Dec 11)**; receipt scan run Dec 11 (#792) |
 | 1a | Compact public output (no raw bars), protected raw path, auth/CORS audit | API contract, versioned | **Merged (#794, Dec 11 17:23)**; live GET 657 KB → 379 KB |
-| 1b | Durable trap campaign + migration; atomic receipts; one process-wide build lock | builds can be skipped (logged) | **PR open (Dec 11)** |
-| 1c | Per-lane isolation (`UNAVAILABLE` with reason), fail closed for Parent/receipt, health = `NOT_APPLICABLE / MISSING / STALE / NO_SIGNAL`, lane-correct freshness; v1 `dataDegraded` kept until consumers migrate | additive | not approved |
+| 1b | Durable trap campaign + migration; atomic receipts; one process-wide build lock | builds can be skipped (logged) | **Merged (#795, Dec 11 17:45)** |
+| 1c | Per-lane isolation (`UNAVAILABLE` with reason), fail closed for Parent/receipt, `engine29Health` (OK / STALE / MISSING / UNAVAILABLE / NOT_APPLICABLE / SESSION_CLOSED, `criticalDataDegraded`), session-aware freshness in **shadow**; v1 `dataDegraded` kept until consumers migrate | additive | **PR open (Dec 11)** |
 | 2 | v2 live-10m lane in shadow (extract impulse / consolidation / materiality; completed bars); Squeeze v2 sole verdict | shadow | not approved |
 | 3 | Weekly groups → `crossMarket/` (Engine 25 byte-identical, no circular imports) | none | not approved |
 | 4 | Lane 5 in shadow (market agreement + `participationTurn`), Engine 4 logs it | shadow | not approved; needs D2 |
