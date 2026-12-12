@@ -55,8 +55,8 @@ Engine 29 answers **"what is ES price doing right now, intraday?"**, including s
 ## Build sequence (each step is its own PR, needs Brian's go-ahead and ChatGPT's exact-SHA sign-off)
 | # | Step | Behaviour change | Status |
 |---|---|---|---|
-| 0 | Baseline: golden v1, dependency inventory, function inventory, Replay extractor, this file | none | **PR open (Dec 11)** |
-| 1a | Compact public output (no raw bars), protected raw path, auth/CORS audit | API contract, versioned | not approved |
+| 0 | Baseline: golden v1, dependency inventory, function inventory, Replay extractor, this file | none | **Merged (#793, Dec 11)**; receipt scan run Dec 11 (#792) |
+| 1a | Compact public output (no raw bars), protected raw path, auth/CORS audit | API contract, versioned | **started (owner go Dec 11 17:13)** |
 | 1b | Durable trap campaign + migration; one process-wide build lock | builds can be skipped (logged) | not approved |
 | 1c | Per-lane isolation (`UNAVAILABLE` with reason), fail closed for Parent/receipt, health = `NOT_APPLICABLE / MISSING / STALE / NO_SIGNAL`, lane-correct freshness; v1 `dataDegraded` kept until consumers migrate | additive | not approved |
 | 2 | v2 live-10m lane in shadow (extract impulse / consolidation / materiality; completed bars); Squeeze v2 sole verdict | shadow | not approved |
@@ -103,3 +103,5 @@ Engine 29 answers **"what is ES price doing right now, intraday?"**, including s
 - Freshness budgets: 1H 36 h, 30m/10m 18 h, weekend by UTC day. → 1c
 - `canonical/validateEngine29Contract.js`, `alerts/*` and `buildEngine29TacticalCharacterWithEs` have no production caller. → 6
 - `package-lock.json` is out of sync (`luxon`). → separate small PR
+- 37 of 6,400 receipts are corrupt (`PARSE_ERROR`): `recordEngine29DownstreamContext` writes in place (`flag:"wx"`), not temp+rename. → 1b
+- Server-wide CORS reflects any `Origin` with `Allow-Credentials: true`; `POST /engine29/dashboard-refresh` is unauthenticated (60 s cooldown). → reported in 1a; the server-wide fix is a separate owner decision

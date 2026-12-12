@@ -7,6 +7,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { persistEngineRuntimeFiles } from "../logic/durableEngineRuntimeState.js";
 import { buildEngine29DownstreamContext, recordEngine29DownstreamContext } from "../logic/engine29/downstreamContext.js";
+import { compactEngine29PublicOutput } from "../logic/engine29/publicOutput.js";
 import {
   buildEngine29CrossMarketStress,
   buildEngine29TrapCampaign,
@@ -64,8 +65,14 @@ function readPriorTrapApproach() {
 
 function writeJsonAtomic(filePath, value) {
   const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  fs.writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  // Compact JSON (Step 1a): same content, about half the bytes of 2-space indent.
+  fs.writeFileSync(tempPath, `${JSON.stringify(value)}\n`, "utf8");
   fs.renameSync(tempPath, filePath);
+}
+
+// Step 1a (#792): the persisted/served output never carries raw bar arrays.
+export function prepareEngine29PersistedOutput(output) {
+  return compactEngine29PublicOutput(output);
 }
 
 function compactLog(output) {
@@ -208,7 +215,9 @@ export async function updateEngine29CrossMarketStress({ now = Date.now() } = {})
   output.downstreamContext = buildEngine29DownstreamContext(output);
   const downstreamReceiptFile = recordEngine29DownstreamContext(output.downstreamContext);
   console.log(`[engine29] IMMUTABLE_CONTEXT ${downstreamReceiptFile}`);
-  writeJsonAtomic(OUTPUT_FILE, output);
+  const persisted = prepareEngine29PersistedOutput(output);
+  console.log(`[engine29] PUBLIC_OUTPUT rawBarArraysRemoved=${persisted.removed.join(",") || "none"}`);
+  writeJsonAtomic(OUTPUT_FILE, persisted.output);
 
   const persistence = persistEngineRuntimeFiles({
     fileNames: ["engine29-cross-market-stress.json"],
@@ -232,8 +241,8 @@ export async function updateEngine29CrossMarketStress({ now = Date.now() } = {})
     elapsedMs,
     outputFile: OUTPUT_FILE,
     sizeBytes: stat.size,
-    summary: compactLog(output),
-    data: output,
+    summary: compactLog(persisted.output),
+    data: persisted.output,
   };
 
   console.log(
