@@ -44,6 +44,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          persist-credentials: false   # this job never pushes here; keeps the backend token out of git config
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -101,8 +102,9 @@ jobs:
           git config user.email "bot@ci.local"; git config user.name "CI Bot"
           for attempt in 1 2 3; do
             rm -rf /tmp/e25v2/branch
-            if git ls-remote --exit-code --heads "$REMOTE" "$SHADOW_BRANCH" >/dev/null 2>&1; then
-              git clone -q --depth 1 --branch "$SHADOW_BRANCH" "$REMOTE" /tmp/e25v2/branch
+            # Check from /tmp so no repo-local auth header can override the private-repo token.
+            if (cd /tmp && git ls-remote --exit-code --heads "$REMOTE" "$SHADOW_BRANCH" >/dev/null 2>&1); then
+              (cd /tmp && git clone -q --depth 1 --branch "$SHADOW_BRANCH" "$REMOTE" /tmp/e25v2/branch)
             else
               mkdir -p /tmp/e25v2/branch && cd /tmp/e25v2/branch && git init -q -b "$SHADOW_BRANCH" \
                 && git remote add origin "$REMOTE" && cd -
