@@ -1082,3 +1082,8 @@ Newest at the bottom. One short entry per work session.
 - Shadow workflow is OFF until repo variable `ENGINE25_10M_V2_ENABLED=1`; publishes only to `data-shadow-engine25-10m-v2`. v1 files/jobs untouched.
 - Pre-existing failure on main (not mine): `tests/test_sector_volume_contract.py` EOD aggregation.
 - Waits on owner: merge; turn on the variable; OK that live v2 adds ~214k Polygon calls/day (same as v1); OK for a one-time ~5.5k-call replay download.
+
+## 2026-12-12 ~10:15 AZ — Engine 25 Builder (Claude): cards v2 review round 1 (#805)
+- ChatGPT Index Sector Manager + new Index Sector teammate (#806) reviewed #805/#803/#804. Accepted their changes on D1–D12 incl. D9 (no in-place header replacement); "S&P 500 constituents" label.
+- #803 updated at 0bff6f7: 1h built from the same 10m scan; NYSE calendar; fetch status + fail closed; adjacent-slot direction; per-sector status + denominators; weighted metrics null without baseline; safe publish; scoring on availability time. 35 tests, CI green. Reply: #805 comment 7655943947.
+- Waits on: teammate SHA review + 3 open numbers; Brian — what dispatches the v1 workflows (his account token), Polygon plan/licence for shadow calls + baseline cache.
