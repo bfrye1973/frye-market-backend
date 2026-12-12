@@ -8,6 +8,13 @@ import { buildEngine29DownstreamContext } from "../logic/engine29/downstreamCont
 import { buildEngine29Health, openGlobexMinutesBetween, isUsEquityRthOpen } from "../logic/engine29/health.js";
 import { runOptionalLane, isLaneBuildError } from "../logic/engine29/laneIsolation.js";
 import { resolveEngine29TrapCampaignForBuild } from "../jobs/updateEngine29CrossMarketStress.js";
+import { buildEngine29SqueezeV2Campaign } from "../logic/engine29/tacticalCharacter/buildSqueezeV2Campaign.js";
+import { readEngine29ForEngine4 } from "../logic/engine4/v2/readEngine29ForEngine4.js";
+import { buildEngine27UnifiedMarketContextV1 } from "../logic/engine27/v2/buildUnifiedMarketContextV1.js";
+import { validateEngine29Canonical, MAX_ENGINE29_AGE_MS } from "../logic/engine25/engine29/validateEngine29Canonical.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 const NOW = Date.parse("2026-12-08T15:00:00Z"); // Tue 10:00 ET: Globex + RTH open
 const MIN = 60 * 1000;
@@ -104,15 +111,18 @@ function healthyOutput(over = {}) {
       esOneHourFreshness: { stale: false, ageMs: 57 * MIN, maxAgeMs: 36 * 60 * MIN },
       esLiveMonitorFreshness: { stale: false, ageMs: 7 * MIN, maxAgeMs: 18 * 60 * MIN },
       esLiveMonitorAvailable: true,
+      marketSummary: { missingRequiredSymbols: [], staleRequiredSymbols: [] },
     },
+    esPriceAction: { daily: { available: true }, weekly: { available: true } },
+    biggerPictureCharacter: { state: "MIXED" },
     marketCharacter: { move: { parent: { active: true, direction: "DOWN", stale: false } } },
     squeezeV2Observation: { available: true, sourceAgeMs: 120000 },
     trapDetection: { dataQuality: { tenMinuteAvailable: true, engine25PrimaryParticipationAvailable: false } },
     structuralParticipation: { available: true },
     groups: { ratesDuration: {
-      structural: { dataDegraded: false, missingRequiredMembers: [] },
-      tactical: { dataDegraded: true, missingRequiredMembers: ["US10Y", "US30Y"] },
-      fastTactical: { dataDegraded: true, missingRequiredMembers: ["US10Y", "US30Y"] },
+      structural: { dataDegraded: false, missingRequiredMembers: [], members: [{ canonicalSymbol: "US10Y", available: true }, { canonicalSymbol: "TLT", available: true }] },
+      tactical: { dataDegraded: true, missingRequiredMembers: ["US10Y", "US30Y"], members: [{ canonicalSymbol: "US10Y", available: false }, { canonicalSymbol: "US30Y", available: false }, { canonicalSymbol: "TLT", available: true }] },
+      fastTactical: { dataDegraded: true, missingRequiredMembers: ["US10Y", "US30Y"], members: [{ canonicalSymbol: "US10Y", available: false }, { canonicalSymbol: "US30Y", available: false }, { canonicalSymbol: "TLT", available: true }] },
     } },
     ...over,
   };
@@ -121,7 +131,11 @@ function healthyOutput(over = {}) {
 test("1c health: FRED-only rates make intraday rates NOT_APPLICABLE; ES healthy → criticalDataDegraded false", () => {
   const h = buildEngine29Health(healthyOutput(), { now: NOW });
   assert.equal(h.schema, "engine29.health.v1");
-  assert.equal(h.lanes.ratesIntraday.status, "NOT_APPLICABLE");
+  assert.equal(h.lanes.ratesOneHour.status, "NOT_APPLICABLE");
+  assert.equal(h.lanes.ratesThirtyMinute.status, "NOT_APPLICABLE");
+  assert.equal(h.lanes.crossMarketEtfs.status, "OK");
+  assert.equal(h.lanes.esPriceAction.status, "OK");
+  assert.equal(h.lanes.biggerPictureCharacter.status, "OK");
   assert.equal(h.lanes.ratesWeekly.status, "OK");
   assert.equal(h.criticalDataDegraded, false);
   assert.equal(h.legacy.dataDegraded, true);
@@ -169,4 +183,101 @@ test("1c: the built output carries engine29Health and keeps v1 dataDegraded", as
   const out = await buildEngine29CrossMarketStress(baseArgs({ buildTrapDetection: async () => ({ state: "NO_ACTIVE_TRAP" }) }));
   assert.equal(out.engine29Health.schema, "engine29.health.v1");
   assert.equal(typeof out.dataDegraded, "boolean");
+});
+
+// ---------- ChatGPT audit F01–F06 regressions ----------
+
+test("F01: during RTH, a missing or stale required ETF is not OK", () => {
+  const miss = healthyOutput();
+  miss.dataQuality.marketSummary = { missingRequiredSymbols: ["QQQ"], staleRequiredSymbols: [] };
+  assert.deepEqual(buildEngine29Health(miss, { now: NOW }).lanes.crossMarketEtfs, { status: "MISSING", reason: "REQUIRED_SYMBOLS_MISSING", symbols: ["QQQ"] });
+  const stale = healthyOutput();
+  stale.dataQuality.marketSummary = { missingRequiredSymbols: [], staleRequiredSymbols: ["HYG"] };
+  assert.equal(buildEngine29Health(stale, { now: NOW }).lanes.crossMarketEtfs.status, "STALE");
+  const none = healthyOutput();
+  delete none.dataQuality.marketSummary;
+  assert.equal(buildEngine29Health(none, { now: NOW }).lanes.crossMarketEtfs.status, "MISSING");
+});
+
+test("F02: empty or malformed freshness never yields a healthy critical ES lane", () => {
+  for (const bad of [{}, { stale: false }, { stale: false, ageMs: -5 }, { stale: "no", ageMs: 1000 }, { ageMs: 1000 }]) {
+    const out = healthyOutput();
+    out.dataQuality.esThirtyMinuteFreshness = bad;
+    const h = buildEngine29Health(out, { now: NOW });
+    assert.equal(h.lanes.thirtyMinute.status, "MISSING", JSON.stringify(bad));
+    assert.equal(h.criticalDataDegraded, true, JSON.stringify(bad));
+  }
+});
+
+test("F03: each rates timeframe on its own; FRED-only is NOT_APPLICABLE, other gaps are real", () => {
+  const a = healthyOutput();
+  a.groups.ratesDuration.tactical.missingRequiredMembers = ["US10Y", "TLT"];
+  const h = buildEngine29Health(a, { now: NOW });
+  assert.equal(h.lanes.ratesOneHour.status, "MISSING");
+  assert.deepEqual(h.lanes.ratesOneHour.members, ["TLT"]);
+  assert.equal(h.lanes.ratesThirtyMinute.status, "NOT_APPLICABLE", "the 30m timeframe is judged independently");
+  const b = healthyOutput();
+  delete b.groups.ratesDuration;
+  const hb = buildEngine29Health(b, { now: NOW });
+  for (const k of ["ratesWeekly", "ratesOneHour", "ratesThirtyMinute"]) assert.equal(hb.lanes[k].status, "MISSING", k);
+  const c = healthyOutput();
+  c.groups.ratesDuration.structural.missingRequiredMembers = ["US10Y"];
+  assert.equal(buildEngine29Health(c, { now: NOW }).lanes.ratesWeekly.status, "MISSING", "weekly FRED gaps are not 'not applicable'");
+});
+
+test("F04: isolated ES price action / bigger picture failures appear in the health map", async () => {
+  const out = await buildEngine29CrossMarketStress(baseArgs({ buildEsPriceAction: boom("pa"), resolveBiggerPicture: boom("bp"),
+    buildTrapDetection: async () => ({ state: "NO_ACTIVE_TRAP" }) }));
+  assert.equal(out.engine29Health.lanes.esPriceAction.status, "UNAVAILABLE");
+  assert.equal(out.engine29Health.lanes.biggerPictureCharacter.status, "UNAVAILABLE");
+  assert.equal(out.engine29Health.lanes.engine25Participation.status, "MISSING");
+});
+
+test("F05: a failed squeeze observation lane cannot advance, end or reset an active campaign", () => {
+  const t0 = NOW;
+  const obs = (i) => ({ version: "engine29.squeezeV2Observation.v1", available: true, dataDegraded: false,
+    timestamp: new Date(t0 + i * 180000).toISOString(), sourceTimestamp: new Date(t0 + i * 180000).toISOString(),
+    observationId: new Date(t0 + i * 180000).toISOString(), direction: "UP", esAbnormalityQuality: 60, internalDivergence: 60,
+    participationConfirmation: 40, directionalBreadthPct: 35, squeezePressure: 55, watchQualified: true, activeQualified: true, reasonCodes: [] });
+  let c = null;
+  for (let i = 0; i < 4; i += 1) c = buildEngine29SqueezeV2Campaign({ priorCampaign: c?.campaign || null, observation: obs(i), parentMove: { active: true, direction: "DOWN" }, now: t0 + i * 180000 });
+  const before = c.campaign;
+  assert.equal(before.state, "SQUEEZE_HOLDING");
+  const failed = { available: false, dataDegraded: true, unavailableReason: "LANE_BUILD_ERROR", lane: "squeezeV2Observation", error: "x" };
+  let d = c;
+  for (let i = 4; i < 10; i += 1) d = buildEngine29SqueezeV2Campaign({ priorCampaign: d.campaign, observation: failed, parentMove: { active: true, direction: "DOWN" }, now: t0 + i * 180000 });
+  const changed = Object.keys({ ...before, ...d.campaign }).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(d.campaign[k])).sort();
+  assert.deepEqual(changed, ["dataDegraded", "lastUpdatedAt", "reasonCodes"], "only bookkeeping changes");
+  assert.equal(d.campaign.state, before.state);
+  assert.equal(d.campaign.campaignId, before.campaignId);
+  assert.equal(d.active, true);
+  assert.equal(d.public.dataDegraded, true, "consumers see the lane as degraded");
+});
+
+test("F06: consumers reject an old output by age — an old 'healthy' record is not trusted", () => {
+  const out = healthyOutput({ timestamp: "2026-12-08T15:00:00.000Z" });
+  const h = buildEngine29Health(out, { now: NOW });
+  assert.equal(h.criticalDataDegraded, false);
+  assert.equal(h.validAsOf, "2026-12-08T15:00:00.000Z");
+  const later = NOW + 3 * 60 * 60 * 1000; // a required-input failure kept this file for 3 h
+
+  // Engine 4 v2 reader: context age limit.
+  const ctx = buildEngine29DownstreamContext(out);
+  const e4 = readEngine29ForEngine4({ context: ctx, evaluationTimeMs: later, direction: "LONG" });
+  assert.equal(e4.available, false);
+
+  // Engine 27 v2: 90-minute freshness on the Engine 29 timestamp.
+  const e29 = { ...out, dataDegraded: false, engine29Health: h }; // isolate age as the only reason
+  const e27old = buildEngine27UnifiedMarketContextV1({ snapshot: {}, engine29: e29, now: new Date(later) });
+  assert.equal(e27old.tactical.fresh, false);
+  assert.equal(e27old.strategyReads.micro.engine29Status, "STALE");
+  const e27now = buildEngine27UnifiedMarketContextV1({ snapshot: {}, engine29: e29, now: new Date(NOW + 5 * 60000) });
+  assert.equal(e27now.tactical.fresh, true, "control: the same output is fresh when recent");
+
+  // Engine 25 orchestration: canonical file older than 5 minutes is rejected.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e29age-"));
+  const file = path.join(dir, "engine29-cross-market-stress.json");
+  fs.writeFileSync(file, JSON.stringify({ version: "engine29.crossMarketStress.v1.phase5", timestamp: out.timestamp, overallState: "NORMAL", ...out }));
+  const v = validateEngine29Canonical({ filePath: file, now: NOW + MAX_ENGINE29_AGE_MS + 60000, maxAgeMs: MAX_ENGINE29_AGE_MS });
+  assert.equal(v.ok, false);
 });

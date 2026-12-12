@@ -11,6 +11,9 @@
 //   NOT_APPLICABLE   the source structurally cannot supply this lane
 //                    (e.g. FRED daily yields for the 1H / 30m rates lane)
 //   SESSION_CLOSED   equity-hours evidence outside US equity RTH
+// A lane is OK only on positive evidence; absent or malformed evidence is
+// MISSING, never healthy. This block describes the build at `evaluatedAt`
+// only: a consumer must judge the output's age itself (see Step 1c tests).
 // `criticalDataDegraded` covers only the ES lanes the 30m Parent MOVE, 30m
 // and 1H states depend on. v1 `dataDegraded` is NOT changed here; consumers
 // migrate to this block in their own owner-approved PRs.
@@ -57,16 +60,20 @@ function lane(status, reason, extra = {}) {
 function fromFreshness(freshness, { available = true, laneName, now }) {
   if (!available) return lane("MISSING", "SOURCE_ABSENT");
   if (!freshness || typeof freshness !== "object") return lane("MISSING", "NO_FRESHNESS_RECORD");
-  const ageMs = Number.isFinite(freshness.ageMs) ? freshness.ageMs : null;
+  const ageMs = Number.isFinite(freshness.ageMs) && freshness.ageMs >= 0 ? freshness.ageMs : null;
+  // F02: healthy only on positive evidence — an explicit stale:false AND a valid age.
+  if (freshness.stale === true) {
+    return lane("STALE", freshness.reason || "AGE_EXCEEDED", { ageMs, maxAgeMs: freshness.maxAgeMs ?? null, sessionAware: null });
+  }
+  if (freshness.stale !== false || ageMs === null) {
+    return lane("MISSING", "FRESHNESS_UNVERIFIED", { ageMs, maxAgeMs: freshness.maxAgeMs ?? null, sessionAware: null });
+  }
   const budget = ENGINE29_SESSION_AWARE_BUDGET_MINUTES[laneName];
-  const sessionAware = ageMs !== null && budget ? (() => {
+  const sessionAware = budget ? (() => {
     const openMinutes = openGlobexMinutesBetween(now - ageMs, now);
     return { shadowOnly: true, openGlobexMinutesSinceBar: openMinutes, budgetMinutes: budget, wouldBeStale: openMinutes > budget };
   })() : null;
-  const base = { ageMs, maxAgeMs: freshness.maxAgeMs ?? null, sessionAware };
-  return freshness.stale === true
-    ? lane("STALE", freshness.reason || "AGE_EXCEEDED", base)
-    : lane("OK", "CURRENT", base);
+  return lane("OK", "CURRENT", { ageMs, maxAgeMs: freshness.maxAgeMs ?? null, sessionAware });
 }
 
 function laneErrorFor(output, name) {
@@ -113,17 +120,45 @@ export function buildEngine29Health(output, { now = Date.now() } = {}) {
     : output?.structuralParticipation?.available === true ? lane("OK", "CURRENT")
     : lane("MISSING", "ENGINE25_PARTICIPATION_UNAVAILABLE");
 
-  // Rates: FRED is daily only, so the 1H / 30m rates lanes are not applicable.
-  const rates = output?.groups?.ratesDuration || {};
-  const fredOnlyMissing = (g) => (g?.missingRequiredMembers || []).length > 0 &&
-    (g.missingRequiredMembers || []).every((m) => m === "US10Y" || m === "US30Y");
-  lanes.ratesWeekly = rates?.structural?.dataDegraded === true ? lane("STALE", "WEEKLY_RATES_DEGRADED") : lane("OK", "CURRENT");
-  lanes.ratesIntraday = (fredOnlyMissing(rates?.tactical) || fredOnlyMissing(rates?.fastTactical))
-    ? lane("NOT_APPLICABLE", "FRED_DAILY_ONLY_NO_INTRADAY_YIELDS")
-    : rates?.tactical?.dataDegraded === true ? lane("STALE", "INTRADAY_RATES_DEGRADED") : lane("OK", "CURRENT");
+  // F03: rates, each timeframe on its own. FRED (US10Y/US30Y) has no intraday
+  // series, so a timeframe whose ONLY problem members are FRED yields is
+  // NOT_APPLICABLE; any other missing member (e.g. TLT) is a real MISSING.
+  const rates = output?.groups?.ratesDuration;
+  const FRED = new Set(["US10Y", "US30Y"]);
+  const ratesTimeframe = (g, { intraday }) => {
+    if (!g || typeof g !== "object") return lane("MISSING", "RATES_GROUP_ABSENT");
+    const problems = [...new Set([
+      ...(g.missingRequiredMembers || []),
+      ...(g.members || []).filter((m) => m?.available === false).map((m) => m.canonicalSymbol),
+    ])].filter(Boolean);
+    const nonFred = problems.filter((m) => !FRED.has(m));
+    if (nonFred.length) return lane("MISSING", "RATES_MEMBER_MISSING", { members: nonFred });
+    if (problems.length && intraday) return lane("NOT_APPLICABLE", "FRED_DAILY_ONLY_NO_INTRADAY_YIELDS", { members: problems });
+    if (problems.length) return lane("MISSING", "FRED_DAILY_SERIES_MISSING", { members: problems });
+    if (g.dataDegraded === true) return lane("STALE", "RATES_GROUP_DEGRADED");
+    return lane("OK", "CURRENT");
+  };
+  lanes.ratesWeekly = ratesTimeframe(rates?.structural, { intraday: false });
+  lanes.ratesOneHour = ratesTimeframe(rates?.tactical, { intraday: true });
+  lanes.ratesThirtyMinute = ratesTimeframe(rates?.fastTactical, { intraday: true });
 
-  // Cross-market ETFs feed the 1H/30m groups and the live monitor; RTH only.
-  lanes.crossMarketEtfs = rthOpen ? lane("OK", "RTH_OPEN") : lane("SESSION_CLOSED", "EQUITY_RTH_CLOSED_LAST_RTH_VALUES_ONLY");
+  // F01: cross-market ETFs from actual availability / freshness, not the clock alone.
+  const ms = q.marketSummary;
+  lanes.crossMarketEtfs = !ms || typeof ms !== "object" ? lane("MISSING", "NO_MARKET_SUMMARY")
+    : !rthOpen ? lane("SESSION_CLOSED", "EQUITY_RTH_CLOSED_LAST_RTH_VALUES_ONLY")
+    : (ms.missingRequiredSymbols || []).length ? lane("MISSING", "REQUIRED_SYMBOLS_MISSING", { symbols: ms.missingRequiredSymbols })
+    : (ms.staleRequiredSymbols || []).length ? lane("STALE", "REQUIRED_SYMBOLS_STALE", { symbols: ms.staleRequiredSymbols })
+    : lane("OK", "CURRENT");
+
+  // F04: every isolated lane has its own status.
+  const pa = output?.esPriceAction;
+  lanes.esPriceAction = laneErrorFor(output, "esPriceAction") ? lane("UNAVAILABLE", "LANE_BUILD_ERROR")
+    : pa?.daily?.available === true || pa?.weekly?.available === true ? lane("OK", "CURRENT")
+    : lane("MISSING", "ES_PRICE_ACTION_UNAVAILABLE");
+  const bp = output?.biggerPictureCharacter;
+  lanes.biggerPictureCharacter = laneErrorFor(output, "biggerPictureCharacter") ? lane("UNAVAILABLE", "LANE_BUILD_ERROR")
+    : bp && typeof bp === "object" && bp.available !== false ? lane("OK", "CURRENT")
+    : lane("MISSING", "BIGGER_PICTURE_UNAVAILABLE");
 
   const critical = ["parentMove", "thirtyMinute", "oneHour"];
   const criticalDataDegraded = critical.some((k) => lanes[k]?.status !== "OK");
@@ -137,6 +172,8 @@ export function buildEngine29Health(output, { now = Date.now() } = {}) {
     schema: ENGINE29_HEALTH_SCHEMA,
     evaluatedAt: new Date(nowMs).toISOString(),
     sessions: { esGlobexOpen: esOpen, usEquityRthOpen: rthOpen, holidaysModelled: false },
+    // F06: health is only as of this time; an old file must be rejected by age, not trusted.
+    validAsOf: new Date(nowMs).toISOString(),
     criticalLanes: critical,
     criticalDataDegraded,
     lanes,
