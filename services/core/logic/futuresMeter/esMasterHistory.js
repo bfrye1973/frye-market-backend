@@ -10,9 +10,9 @@
 
 import { computeEsMeterFromBars, TF_CONFIG } from "./esMarketMeterCore.js";
 
-export const ES_MASTER_HISTORY_VERSION = "esMasterHistory.v1";
+export const ES_MASTER_HISTORY_VERSION = "esMasterHistory.v2";
 export const TF_SEC = Object.freeze({ "10m": 600, "30m": 1800, "1h": 3600, "4h": 14400, "1d": 86400 });
-export const DEFAULT_HISTORY_FROM = "2026-11-23T00:00:00Z"; // first day all five lights have full history
+export const DEFAULT_HISTORY_FROM = "2026-10-23T00:00:00Z"; // owner Dec 12: one more month (bars fetched with a longer look-back)
 
 /** Band as the owner reads it: under 50 RED, 50 to under 62 YELLOW, 62 and up GREEN. */
 export function esMasterBand(score) {

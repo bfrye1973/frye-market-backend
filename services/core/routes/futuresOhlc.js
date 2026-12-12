@@ -421,7 +421,11 @@ router.get("/", async (req, res) => {
     const resolver = await resolveFuturesContract(requestedSymbol);
     const resolvedSymbol = resolver.resolvedSymbol;
 
-    const targetDays = DAYS_BY_TF[tf] ?? 10;
+    // Optional longer look-back for research/display readers (ES Master history). Default unchanged.
+    const daysParam = Number(req.query.days);
+    const targetDays = Number.isFinite(daysParam) && daysParam > 0
+      ? Math.min(400, Math.floor(daysParam))
+      : DAYS_BY_TF[tf] ?? 10;
     const endMs = Date.now();
     const startMs = endMs - targetDays * 24 * 60 * 60 * 1000;
 
