@@ -8,6 +8,8 @@ import { fileURLToPath } from "url";
 import { persistEngineRuntimeFiles } from "../logic/durableEngineRuntimeState.js";
 import { buildEngine29DownstreamContext, recordEngine29DownstreamContext } from "../logic/engine29/downstreamContext.js";
 import { compactEngine29PublicOutput } from "../logic/engine29/publicOutput.js";
+import { withEngine29BuildLock } from "../logic/engine29/buildLock.js";
+import { migrateLegacyEngine29TrapCampaign } from "../logic/engine29/trapDetection/trapCampaignStore.js";
 import {
   buildEngine29CrossMarketStress,
   buildEngine29TrapCampaign,
@@ -24,6 +26,8 @@ const __dirname = path.dirname(__filename);
 const CORE_DIR = path.join(__dirname, "..");
 const DATA_DIR = path.join(CORE_DIR, "data");
 const OUTPUT_FILE = path.join(DATA_DIR, "engine29-cross-market-stress.json");
+// Ephemeral on purpose: a restart must never leave a build locked out.
+export const ENGINE29_BUILD_LOCK_FILE = path.join(DATA_DIR, "engine29-build.lock");
 
 function ensureDataDir() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -138,8 +142,22 @@ function compactLog(output) {
   };
 }
 
-export async function updateEngine29CrossMarketStress({ now = Date.now() } = {}) {
+// Step 1b (#792): one build at a time across the cron route, the dashboard
+// refresh and the Engine 29 -> 25 bootstrap. A build that finds the lock held
+// skips cleanly (writes nothing); the next scheduled build runs normally.
+export async function updateEngine29CrossMarketStress({ now = Date.now(), lockFile = ENGINE29_BUILD_LOCK_FILE } = {}) {
   ensureDataDir();
+  const result = await withEngine29BuildLock(lockFile, () => buildAndPersistEngine29({ now }));
+  if (result?.skipped) {
+    console.log(`[engine29] BUILD SKIPPED_LOCKED state=${result.lockState} holder=${JSON.stringify(result.holder || null)}`);
+  }
+  return result;
+}
+
+async function buildAndPersistEngine29({ now }) {
+  // Step 1b: move the trap campaign from the ephemeral folder to the durable disk once.
+  const migration = migrateLegacyEngine29TrapCampaign();
+  if (migration.migrated) console.log(`[engine29] TRAP_CAMPAIGN ${migration.reason}`);
 
   const startedAt = new Date().toISOString();
   const startedMs = Date.now();
@@ -265,6 +283,10 @@ const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === __filen
 if (isDirectRun) {
   updateEngine29CrossMarketStress()
     .then((result) => {
+      if (result?.skipped) {
+        console.log(JSON.stringify({ ok: true, skipped: true, reason: result.reason }, null, 2));
+        return;
+      }
       console.log(JSON.stringify({
         ok: result.ok,
         engine: result.engine,

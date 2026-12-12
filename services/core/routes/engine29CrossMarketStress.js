@@ -263,7 +263,8 @@ router.post("/engine29/dashboard-refresh", async (_req, res) => {
     return res.json({
       ok: true,
       engine: "engine29.dashboardRefresh.route.v1",
-      status: "UPDATED",
+      // Step 1b: another process held the build lock; the file is the previous build.
+      status: logs.stdout.includes("BUILD SKIPPED_LOCKED") ? "SKIPPED_LOCKED" : "UPDATED",
       startedAt,
       finishedAt: new Date().toISOString(),
       updateRunning: ENGINE29_UPDATE_RUNNING,
@@ -340,6 +341,7 @@ router.post("/engine29/update", async (req, res) => {
     return res.json({
       ok: true,
       engine: "engine29.update.route.v1",
+      status: logs.stdout.includes("BUILD SKIPPED_LOCKED") ? "SKIPPED_LOCKED" : "UPDATED",
       startedAt,
       finishedAt: new Date().toISOString(),
       updateRunning: ENGINE29_UPDATE_RUNNING,

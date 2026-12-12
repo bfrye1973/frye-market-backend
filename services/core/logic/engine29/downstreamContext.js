@@ -84,11 +84,36 @@ export function buildEngine29DownstreamContext(output) {
 
 // Point-in-time receipts are append-only and stored under the existing Replay mount.
 // A failed write is fatal so production cannot claim a recorded observation that was lost.
+// Step 1b (#792): the receipt is written to a hidden temp file in the same
+// folder, fsynced, then hard-linked to its final name. A link never replaces
+// an existing file (append-only kept), and a crash mid-write can only leave a
+// hidden temp file, never a truncated receipt (37 corrupt receipts were found
+// in the Dec 11 scan). Readers only accept the exact receipt filename pattern.
 export function recordEngine29DownstreamContext(context, { replayBaseDir =
   process.env.REPLAY_DATA_DIR || "/var/data", now = new Date() } = {}) {
   const base = path.join(replayBaseDir, "replay", "engine29", now.toISOString().slice(0,10));
   fs.mkdirSync(base, { recursive: true });
-  const file = path.join(base, `${now.toISOString().replace(/[:.]/g, "-")}-${randomUUID()}.json`);
-  fs.writeFileSync(file, JSON.stringify(context) + "\n", { flag: "wx" });
+  const name = `${now.toISOString().replace(/[:.]/g, "-")}-${randomUUID()}.json`;
+  const file = path.join(base, name);
+  const temp = path.join(base, `.tmp-${process.pid}-${name}`);
+  const fd = fs.openSync(temp, "wx");
+  try {
+    fs.writeSync(fd, JSON.stringify(context) + "\n");
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  try {
+    try {
+      fs.linkSync(temp, file); // fails with EEXIST rather than overwrite
+    } catch (error) {
+      // Filesystems without hard links: rename, still refusing to replace.
+      if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV"].includes(error?.code)) throw error;
+      if (fs.existsSync(file)) throw Object.assign(new Error(`EEXIST: ${file}`), { code: "EEXIST" });
+      fs.renameSync(temp, file);
+    }
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
   return file;
 }
