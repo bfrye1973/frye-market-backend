@@ -1,0 +1,36 @@
+name: engine26-turn-lab
+# Engine 26 Turn Lab (research only). Synthetic bars only.
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine26/turnLab/**"
+      - "services/core/logic/engine26/engine26ALocation.js"
+      - "services/core/logic/engine3/v7/zoneBuffer.js"
+      - "services/core/scripts/engine26TurnLab.mjs"
+      - "services/core/tests/engine26TurnLab.test.js"
+      - ".github/workflows/engine26-turn-lab.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Syntax
+        run: |
+          node --check logic/engine26/turnLab/findVisits.js
+          node --check logic/engine26/turnLab/scoreVisit.js
+          node --check logic/engine26/turnLab/summarize.js
+          node --check scripts/engine26TurnLab.mjs
+      - name: Turn Lab tests
+        run: node --test tests/engine26TurnLab.test.js

@@ -56,5 +56,8 @@ Rule: **a visit never restarts while price stays in the zone or its buffer, incl
 - Cause found: the server was killed for running out of memory (2 GB) 9 times that morning; each restart lost the previous cycle. Memory itself is a separate owner item.
 - Switch flip needs owner OK.
 
+## Turn Lab (research only) — Dec 12 2026
+Does the ES Master color at arrival tell whether an owner zone turns price or breaks? Code `logic/engine26/turnLab/` + `scripts/engine26TurnLab.mjs` (Engine 26 location rules, point-in-time zones from git, completed 10m bars, 1h/3h/6h). Bot: `.claude/agents/engine26-turn-lab.md` (daily rerun after the close). First report `docs/engine26/TURN_LAB_REPORT_2026-12-12.md` (Oct 23–Dec 11, 314 visits): YELLOW did not turn more (3h turned 47% vs 56% baseline, more stalls); RED/GREEN line up with which side breaks. Never used by any engine.
+
 ## 26B — geometry
 Current code `logic/engine26/strategy1/` (unchanged in the 26A PR). Rewrite into one pure `engine26bGeometry.js` comes after 26A.
