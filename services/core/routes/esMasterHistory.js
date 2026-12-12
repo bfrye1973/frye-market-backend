@@ -1,7 +1,7 @@
 // services/core/routes/esMasterHistory.js
 //
-// GET /api/v1/futures/es-master-history            ES Master every 10 minutes since Nov 23 2026
-// GET /api/v1/futures/es-master-history?from=ISO   (not earlier than Nov 23 2026)
+// GET /api/v1/futures/es-master-history            ES Master every 10 minutes since Oct 23 2026
+// GET /api/v1/futures/es-master-history?from=ISO   (not earlier than Oct 23 2026)
 //
 // For the chart's "ES Master" line (owner Dec 12 2026). DISPLAY ONLY: no engine or trade reads it.
 // Readings are rebuilt from saved ES bars with the live formula (logic/futuresMeter/esMasterHistory.js),
@@ -23,8 +23,14 @@ export default router;
 
 const REFRESH_MS = 5 * 60 * 1000;
 const FROM_SEC = Math.floor(Date.parse(DEFAULT_HISTORY_FROM) / 1000);
-// Bars to ask the OHLC route for: enough for the 260-bar warm-up before Nov 23 plus everything since.
+// Bars to ask the OHLC route for, and how many days back: everything since FROM plus room for the
+// 260-bar warm-up of the slower timeframes (the route's own default windows are shorter).
 const OHLC_LIMIT = { "10m": 50000, "30m": 50000, "1h": 50000, "4h": 50000, "1d": 50000 };
+const WARMUP_DAYS = { "10m": 6, "30m": 12, "1h": 20, "4h": 0, "1d": 0 };
+function lookbackDays(tf) {
+  if (!WARMUP_DAYS[tf]) return null; // 4h and 1d: the route's default window is already long enough
+  return Math.ceil((Date.now() / 1000 - FROM_SEC) / 86400) + WARMUP_DAYS[tf];
+}
 
 function cacheFile(env = process.env) {
   const base = String(env.REPLAY_DATA_DIR || "").trim();
@@ -70,7 +76,8 @@ async function loadBars(env = process.env) {
   const base = baseUrl(env);
   const bars = {};
   for (const tf of Object.keys(TF_SEC)) {
-    const r = await getJson(`${base}/api/v1/futures/ohlc?symbol=ES&timeframe=${tf}&limit=${OHLC_LIMIT[tf]}`);
+    const days = lookbackDays(tf);
+    const r = await getJson(`${base}/api/v1/futures/ohlc?symbol=ES&timeframe=${tf}&limit=${OHLC_LIMIT[tf]}${days ? `&days=${days}` : ""}`);
     bars[tf] = Array.isArray(r) ? r : Array.isArray(r?.bars) ? r.bars : [];
   }
   // The route keeps 14 days of 10m bars; the disk archive (completed bars) goes back further.
