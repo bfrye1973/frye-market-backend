@@ -8,7 +8,7 @@ Updated: 2026-12-12 (Engine 25 Manager, Claude)
 | Cards v2 10m + 1h (shadow) — #805 / PR #803 | engine25-cards-developer (built by manager so far) | Round 2 fixes at `1bc5860`, CI green, 44 tests | ChatGPT teammate review; owner: private repo + token, merge, enable (1h OK given 12-12) |
 | Cards audit 10m + 1h — PR #804 | manager | Done (docs) | Owner merge |
 | Session phases for ES hours (extended / overnight / closed) | engine25-cards-developer | Design on #805 | Teammate AGREE; check Massive overnight candles after Sun 9 PM ET |
-| Scoring: owner's "1h weakens, then 10m burst" sequence | engine25-cards-developer | To do | — |
+| Scoring: owner's "1h weakens, then 10m burst" sequence + THIN rule — #814 | engine25-cards-developer | Built (stacked PR into #803), 52 tests | Manager review; "burst by turn + 20 min" reading of "at the turn" to confirm |
 | Baseline from flat files (fewer calls) | engine25-cards-developer | To do | — |
 | Live v1 fixes (0/0 → unavailable, weekend skip, one run per candle, 1h names) | engine25-cards-developer | To do | Owner preview + OK per fix |
 | 4h + EOD audit | manager | After 10m + 1h are done (owner 12-12) | — |

@@ -410,7 +410,7 @@ class ReviewRound2(unittest.TestCase):
             self.assertEqual(r["publication"]["revision"], 2)
             self.assertEqual(len(r["priorRevisions"]), 1)
             s = sc.load_v2(str(root / "data" / "history"))["v2.all.volumeBuy"]
-            self.assertEqual(s, [(end + M, 70.0, ms("2026-12-14T14:30:00Z"))])   # first published value/time
+            self.assertEqual(s, [(end + M, 70.0, ms("2026-12-14T14:30:00Z"), True)])   # first published value/time
 
 
 # ------------------------------------------------------------------ scoring
@@ -459,7 +459,7 @@ class Scoring(unittest.TestCase):
                 with open(os.path.join(d, name), "w") as f:
                     json.dump(r, f)
             self.assertEqual(sc.load_v2(d)["v2.all.volumeBuy"],
-                             [(ms("2026-12-14T14:41:30Z"), 60.0, ms("2026-12-14T14:30:00Z"))])
+                             [(ms("2026-12-14T14:41:30Z"), 60.0, ms("2026-12-14T14:30:00Z"), True)])
 
     def test_v1_archive_dedupe_by_candle(self):
         with tempfile.TemporaryDirectory() as d:
@@ -469,6 +469,119 @@ class Scoring(unittest.TestCase):
                                "advancingVolumeShare": 55 + i, "advancingBreadthPct": 50}, f)
             self.assertEqual(sc.load_v1_archive(d)["v1live.volumeBuy"],
                              [(ms("2026-12-14T14:42:10Z"), 55.0, ms("2026-12-14T14:30:00Z"))])
+
+
+# ------------------------------------------------------------------ turn sequence (#814)
+
+def seq_es(path):
+    return es_v(OPEN, path)
+
+
+UP_THEN_DOWN = [7000 + 2 * i for i in range(21)] + [7040 - 3 * i for i in range(1, 10)]   # HIGH at bar 20
+
+
+def r10(i, vb=None, unusual=100, status="OK", vb_status="OK", wst="OK", rvd=None):
+    return {"t": OPEN + (i + 1) * B + M, "c": OPEN + i * B, "status": status, "weightedStatus": wst,
+            "metricStatus": {"volumeBuyPct": vb_status, "stocksUpPct": "OK", "rvolDirectionalPct": wst},
+            "unusualVolume": unusual, "volumeBuyPct": vb, "stocksUpPct": 50.0, "rvolDirectionalPct": rvd}
+
+
+def r1h(k, up, status="OK", up_status="OK"):
+    return {"t": OPEN + (6 * k + 6) * B + M, "c": OPEN + (6 * k + 5) * B, "status": status,
+            "weightedStatus": "OK", "metricStatus": {"stocksUpPct": up_status, "volumeBuyPct": "OK"},
+            "unusualVolume": 0, "stocksUpPct": up, "volumeBuyPct": 50.0, "rvolDirectionalPct": None}
+
+
+class TurnSequence(unittest.TestCase):
+    def setUp(self):
+        self.es = seq_es(UP_THEN_DOWN)
+        self.hour = [r1h(k, v) for k, v in enumerate([72, 68, 57, 45, 40])]
+        self.ten = [r10(i, 70.0 if i < 20 else 30.0, 300 if i == 20 else 100) for i in range(30)]
+
+    def test_turn_is_one_high(self):
+        self.assertEqual([(x["kind"], x["price"]) for x in sc.find_turns(self.es, 15)], [("HIGH", 7041)])
+
+    def test_weaken_needs_points_toward_50_and_new_es_extreme(self):
+        w = sc.find_weakens(self.hour, self.es)
+        self.assertEqual((w[0]["t"], w[0]["side"], w[0]["metric"], w[0]["from"], w[0]["to"]),
+                         (OPEN + 18 * B + M, "TOP", "stocksUpPct", 72, 57))
+        w20 = sc.find_weakens(self.hour, self.es, dict(sc.SEQ_DEFAULTS, weakenPts=20))
+        self.assertEqual(w20[0]["t"], OPEN + 24 * B + M)                 # 68 -> 45 is the first 20-pt move
+        self.assertEqual(sc.find_weakens(self.hour, seq_es([7000] * 30)), [])   # ES flat: no new extreme
+        self.assertEqual(sc.find_weakens([r1h(k, v) for k, v in enumerate([72, 70, 68, 66, 64])], self.es), [])
+
+    def test_burst_needs_unusual_volume_and_flip_within_two_candles(self):
+        b = sc.find_bursts(self.ten, 5, 2)
+        self.assertEqual(len(b), 1)
+        self.assertEqual((b[0]["t"], b[0]["side"], b[0]["flipMetric"], b[0]["priorMedian"]),
+                         (OPEN + 22 * B + M, "TOP", "volumeBuyPct", 100))
+        small = [dict(r, unusualVolume=150 if i == 20 else 100) for i, r in enumerate(self.ten)]
+        self.assertEqual(sc.find_bursts(small, 5, 2), [])                # 150 < 2 x 100
+        no_flip = [dict(r, volumeBuyPct=70.0) for r in self.ten]
+        self.assertEqual(sc.find_bursts(no_flip, 5, 2), [])
+        late = [r10(i, 70.0 if i < 24 else 30.0, 300 if i == 20 else 100) for i in range(30)]
+        self.assertEqual(sc.find_bursts(late, 5, 2), [])                 # flip confirmed 5 candles later
+        rvd = [r10(i, 50.0, 300 if i == 20 else 100, rvd=70.0 if i < 20 else 30.0) for i in range(30)]
+        self.assertEqual(sc.find_bursts(rvd, 5, 2)[0]["flipMetric"], "rvolDirectionalPct")
+
+    def test_sequence_caught_with_lead_and_points(self):
+        q = sc.score_sequence(self.es, {"oneHour": self.hour, "tenMinute": self.ten})
+        self.assertEqual((q["turns"], q["sequenceCaught"], q["sequenceMissed"], q["falseAlarms"]), (1, 1, 0, 0))
+        row = q["perTurn"][0]
+        self.assertTrue(row["sequenceHeld"])
+        self.assertEqual((row["weaken"]["leadMin"], row["weaken"]["pointsFromExtreme"]), (29.0, 7.0))
+        self.assertEqual((row["burstEvent"]["lagMin"], row["burstEvent"]["pointsFromExtreme"]), (11.0, 4.0))
+        self.assertEqual((q["medianLeadMin"], q["medianPointsFromExtreme"]), (-11.0, 4.0))
+        rep = sc.score(self.es, {}, readings={"oneHour": self.hour, "tenMinute": self.ten})
+        self.assertIn("| 1 | 1 | 0 | 0 | 0 | 0 | -11.0 | 4.0 | 29.0 | 7.0 |", sc.to_markdown(rep))
+
+    def test_sequence_missed_without_1h_weaken_or_too_late(self):
+        flat_1h = [r1h(k, v) for k, v in enumerate([72, 70, 68, 66, 64])]
+        q = sc.score_sequence(self.es, {"oneHour": flat_1h, "tenMinute": self.ten})
+        self.assertEqual((q["sequenceCaught"], q["sequenceMissed"], q["burstOnly"]), (0, 1, 1))
+        self.assertFalse(q["perTurn"][0]["weakened"])
+        q2 = sc.score_sequence(self.es, {"oneHour": self.hour, "tenMinute": self.ten}, cfg={"burstPostMin": 10})
+        self.assertEqual((q2["sequenceCaught"], q2["weakenedOnly"]), (0, 1))   # burst 11 min after the turn
+
+    def test_false_alarm_when_no_turn_follows(self):
+        es = seq_es([7000 + 2 * i for i in range(30)])                   # steady rise: no turn
+        q = sc.score_sequence(es, {"oneHour": self.hour, "tenMinute": self.ten})
+        self.assertEqual((q["turns"], q["firings"], q["falseAlarms"]), (0, 1, 1))
+        self.assertEqual(q["falseAlarmTimesUtc"], [sc.iso(OPEN + 22 * B + M)])
+
+    def test_thin_reading_breaks_confirmation(self):
+        f = sc.find_flips([(1, 30, 0, True), (2, 30, B, True), (3, 70, 2 * B, True), (4, 70, 3 * B, False),
+                           (5, 70, 4 * B, True), (6, 70, 5 * B, True)], 5, 2)
+        self.assertEqual([x["t"] for x in f], [6])                        # THIN at 4 resets the run
+        thin = [dict(r, metricStatus=dict(r["metricStatus"], volumeBuyPct="THIN")) if i == 21 else r
+                for i, r in enumerate(self.ten)]
+        self.assertEqual(sc.find_bursts(thin, 5, 2), [])                  # flip now confirms 3 candles late
+        q = sc.score_sequence(self.es, {"oneHour": self.hour, "tenMinute": thin})
+        self.assertEqual(q["sequenceCaught"], 0)
+        view_thin = [dict(r, status="THIN") if i == 21 else r for i, r in enumerate(self.ten)]
+        self.assertEqual(sc.find_bursts(view_thin, 5, 2), [])
+        burst_thin = [dict(r, status="THIN") if i == 20 else r for i, r in enumerate(self.ten)]
+        self.assertEqual(sc.find_bursts(burst_thin, 5, 2), [])             # burst reading itself not OK
+        hour_thin = [r1h(k, v, up_status="THIN" if k == 1 else "OK") for k, v in enumerate([72, 68, 57, 45, 40])]
+        self.assertEqual(sc.find_weakens(hour_thin, self.es)[0]["t"], OPEN + 30 * B + M)   # first clean span
+
+    def test_loaders_carry_status_and_unusual_volume(self):
+        with tempfile.TemporaryDirectory() as d:
+            tot = {"status": "OK", "metricStatus": {"volumeBuyPct": "THIN", "stocksUpPct": "OK"},
+                   "weightedStatus": "OK", "unusualVolume": 42, "volumeBuyPct": 61, "stocksUpPct": 55,
+                   "rvolDirectionalPct": None}
+            r = {"schema": "engine25.indexCardsV2Shadow@2", "status": "OK", "builtAtUtc": "2026-12-14T14:41:30Z",
+                 "tenMinute": {"candleStartUtc": "2026-12-14T14:30:00Z", "views": {"all": {"totals": tot}}},
+                 "oneHour": {"views": {"all": {"totals": dict(tot, status="THIN")}}}}
+            with open(os.path.join(d, "a.json"), "w") as f:
+                json.dump(r, f)
+            s = sc.load_v2(d)
+            self.assertFalse(s["v2.all.volumeBuy"][0][3])
+            self.assertTrue(s["v2.all.stocksUp"][0][3])
+            self.assertFalse(sc.load_v2(d, hourly=True)["v2h.all.stocksUp"][0][3])
+            rd = sc.load_v2_readings(d)
+            self.assertEqual((rd["tenMinute"][0]["unusualVolume"], rd["tenMinute"][0]["rvolDirectionalPct"],
+                              rd["oneHour"][0]["status"]), (42, None, "THIN"))
 
 
 if __name__ == "__main__":
