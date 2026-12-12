@@ -72,13 +72,28 @@ test("1a: generic guard catches a raw bar array anywhere, including inside array
   assert.equal(output.a.b[0].x.count, 3);
 });
 
-test("1a: idempotent — a compacted output compacts to the same signal content", () => {
-  const once = compactEngine29PublicOutput(syntheticOutput(100)).output;
-  const twice = compactEngine29PublicOutput(once);
+test("1a (F01): write -> GET double projection is fully identical, metadata included", () => {
+  const once = compactEngine29PublicOutput(syntheticOutput(100)).output;   // job write
+  const twice = compactEngine29PublicOutput(once);                          // GET route
   assert.deepEqual(twice.removed, []);
-  const { publicOutput: _a, ...restOnce } = once;
-  const { publicOutput: _b, ...restTwice } = twice.output;
-  assert.deepEqual(restTwice, restOnce);
+  assert.deepEqual(twice.output, once);
+  assert.deepEqual(twice.output.publicOutput.rawBarArraysRemoved, ["moveCharacter.esLiveMonitor.bars"]);
+});
+
+test("1a (F01): a projected file that gains a new raw array keeps old paths and adds the new one, sorted", () => {
+  const once = compactEngine29PublicOutput(syntheticOutput(10)).output;
+  once.aNewLane = { bars: [bar(0), bar(1)] };
+  const again = compactEngine29PublicOutput(once).output;
+  assert.deepEqual(again.publicOutput.rawBarArraysRemoved, ["aNewLane.bars", "moveCharacter.esLiveMonitor.bars"]);
+  assert.equal(again.aNewLane.bars.rawBarsRemoved, true);
+});
+
+test("1a (F02): short-form o/h/l/c bar arrays are removed too; single objects kept", () => {
+  const short = [{ t: 1, o: 1, h: 2, l: 0, c: 1 }, { t: 2, o: 1, h: 2, l: 0, c: 1.5 }];
+  const { output, removed } = compactEngine29PublicOutput({ x: short, one: { o: 1, h: 2, l: 0, c: 1 } });
+  assert.deepEqual(removed, ["x"]);
+  assert.deepEqual(output.x, { rawBarsRemoved: true, count: 2, firstTime: 1, lastTime: 2 });
+  assert.deepEqual(output.one, { o: 1, h: 2, l: 0, c: 1 });
 });
 
 test("1a: payload shrinks by the size of the raw bars", () => {
