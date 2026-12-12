@@ -1133,6 +1133,12 @@ Newest at the bottom. One short entry per work session.
 - Merged #812 (Step 5 + card plan) and #816 (Engine 29 developer). Developer's card audit: PR #819 (docs only).
 - Owner decisions locked in ENGINE29.md "Card rebuild decisions": traps/squeezes two ways (in-zone → warning flags; always-on → chart + Tracker); owner's rejection vs trap definitions; no fixed "few stocks" % — learn it from data; manager defaults (best high/low, new simple 5m squeeze rule, 5m swing low, 0–3 min delay OK, ~460 calls/day).
 - Open: 1H Bigger Picture rule (a/b/c). Next: developer Assignment 2 (foundations) after #819 merges.
+
+## 2026-12-12 ~13:00 AZ — Engine 25 Manager (Claude): cards v2 enabled + test runs
+- Owner merged #815 (scoring: owner turn sequence + THIN rule; reviewer APPROVE), #803 (cards v2 shadow; ChatGPT teammate approved), #817 (test-run option). Owner set the private output repo `bfrye1973/frye-market-data`, token secret and switches (10m + 1h ON).
+- Test run 1 (Fri Dec 11 8:10–8:20 AZ candle) succeeded. v1 rules on v2's fetch matched live v1 closely (volume 70.2 vs 70.1 %, stocks 69.3 vs 69.3 %). 657 of 5,484 symbols returned no data in 6 days (dead/illiquid tickers in the universe).
+- Test run 2 failed at publish: the branch check ran inside the backend checkout, whose saved GITHUB_TOKEN header overrode the private-repo token → "branch missing" → orphan push rejected. Would have broken every live run after the first. Fix PR: checkout without persisted credentials, branch check/clone from /tmp.
+- Next: owner merge of the fix, re-run test 2, Monday 8:10 AZ check of first live readings.
 ## 2026-12-12 — Engine 29 developer (Claude): card rebuild foundations (Assignment 2, #822)
 - Branch `engine29-foundations-20261212`, shadow only. New in `logic/engine29/v2/`: `finishedBars.js` (one finished-bar rule for 5m/10m/30m/1h; v2 10m lane now uses it), `loadEs5mBars.js` (+1 provider call/build, 8 s timeout, contract recorded), `readSubmicroLevels.js` (shared Engine 22 reader, point in time, refuses levels whose stated contract differs from the 5m bars or is not stated), `recentLevels.js` (pre-market / session high-low, 5m swings, strength 2), `readZoneGate.js` (Engine 26 `engine26Location` alarm/edges/midline, read-only), `buildFoundations.js` (lane; publishes only `marketCharacter.vnext.foundations`). Case #1 synthetic fixture: `tests/fixtures/engine29Foundations/case1Dec10Synthetic.json`.
 - The shadow lane's errors stay out of v1 `laneErrors` / `dataDegraded`. v1 golden byte-identical.
