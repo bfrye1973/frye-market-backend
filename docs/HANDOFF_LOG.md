@@ -1088,3 +1088,8 @@ Newest at the bottom. One short entry per work session.
 - Cause found: Polygon labels an ES daily bar with 00:00 UTC of the day its session opens, so the history read the session's finished daily bar early (lookahead) and built the forming day from the wrong 10m bars. Fix: daily bars re-timed to the 17:00 Chicago open → median 0.23, 90% within 1.95, same color 96.4%. Remaining gaps: the live meter also counts the 10m bar still forming when read.
 - History back to Jun 23 2026: one continuous ES series across rolls (Engine 11 calendar; ESM6→ESU6 Jun 14, ESU6→ESZ6 Sep 13), older prices back-adjusted by the price gap at each roll; the newest contract = the live route's. `futures/ohlc` reads an EXPLICIT expired contract directly (root ES unchanged); `days` cap 800. Readings before the Sep roll use continuous bars (cleaner than what the live meter read then from one contract).
 - Next: after merge, check the endpoint's `contracts.failures` is empty and `approxCount` 0; re-run the accuracy check on the live endpoint. ESZ6→ESH7 calendar roll is Sun Dec 13 17:00 CT; the history follows whatever contract the live route resolves.
+
+## 2026-12-12 ~11:30 AZ — Engine 25 Manager (Claude): Engine 25 team set up
+- Owner made Claude the Engine 25 Manager and asked for an AI developer team; full Engine 25 rebuild (like Engine 29) after the cards rewrite.
+- Added `.claude/agents/engine25-manager.md`, `engine25-cards-developer.md`, `engine25-reviewer.md`; builder now reports to the Engine 25 Manager. New `docs/engines/ENGINE25.md`, `docs/engine25/STATE.md`; README + CLAUDE.md roles updated.
+- Waits on owner: merge (docs only); 1h shadow OK; private repo + token.
