@@ -534,7 +534,7 @@ class TurnSequence(unittest.TestCase):
         self.assertEqual((q["medianLeadMin"], q["medianPointsFromExtreme"]), (-11.0, 4.0))
         rep = sc.score(self.es, {}, readings={"oneHour": self.hour, "tenMinute": self.ten})
         self.assertEqual((q["sequenceCaughtStrict"], row["sequenceHeldStrict"]), (0, False))  # burst 11 min after
-        self.assertIn("| 1 | 1 | 0 | 0 | 0 | 0 | 0 | -11.0 | 4.0 | 29.0 | 7.0 |", sc.to_markdown(rep))
+        self.assertIn("| 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | -11.0 | 4.0 | 29.0 | 7.0 |", sc.to_markdown(rep))
 
     def test_burst_from_quiet_baseline_uses_floor(self):
         quiet = [r10(i, 70.0 if i < 20 else 30.0, 20 if i == 20 else 0) for i in range(30)]
@@ -547,6 +547,53 @@ class TurnSequence(unittest.TestCase):
         early = [r10(i, 70.0 if i < 18 else 30.0, 300 if i == 18 else 100) for i in range(30)]
         q = sc.score_sequence(self.es, {"oneHour": self.hour, "tenMinute": early})
         self.assertEqual((q["sequenceCaught"], q["sequenceCaughtStrict"]), (1, 1))
+
+    def test_one_sequence_credited_to_one_turn_only(self):
+        path = UP_THEN_DOWN[:27] + [7022 + 3 * i for i in range(1, 7)] + [7040 - 3 * i for i in range(1, 8)]
+        es = seq_es(path)
+        self.assertEqual([x["kind"] for x in sc.find_turns(es, 15)], ["HIGH", "LOW", "HIGH"])
+        hour = [r1h(k, v) for k, v in enumerate([72, 68, 57, 45, 40, 40, 40])]
+        ten = [r10(i, 70.0 if i < 20 else 30.0, 300 if i == 20 else 100) for i in range(40)]
+        q = sc.score_sequence(es, {"oneHour": hour, "tenMinute": ten})
+        self.assertEqual((q["turns"], q["sequenceCaught"]), (3, 1))
+        self.assertEqual(q["perTurn"][2]["windowStartUtc"], sc.iso(OPEN + 27 * B))   # after the LOW
+        self.assertFalse(q["perTurn"][2]["burst"])
+
+    def test_back_to_back_bursts_are_one_event(self):
+        es = seq_es([7000 + 2 * i for i in range(30)])                   # no turn
+        ten = [r10(i, 70.0 if i < 20 else 30.0, 300 if i in (20, 21) else 100,
+                   rvd=70.0 if i < 20 else 30.0) for i in range(30)]
+        b = sc.find_bursts(ten, 5, 2)
+        self.assertEqual((len(b), b[0]["flipMetrics"], b[0]["qualifyingReadings"]),
+                         (1, ["rvolDirectionalPct", "volumeBuyPct"], 2))
+        q = sc.score_sequence(es, {"oneHour": self.hour, "tenMinute": ten})
+        self.assertEqual((q["burstEvents"], q["firings"], q["falseAlarms"]), (1, 1, 1))
+
+    def test_wrong_order_is_its_own_count(self):
+        ten = [r10(i, 70.0 if i < 12 else 30.0, 300 if i == 12 else 100) for i in range(30)]
+        q = sc.score_sequence(self.es, {"oneHour": self.hour, "tenMinute": ten})
+        self.assertEqual((q["sequenceCaught"], q["wrongOrder"], q["weakenedOnly"], q["burstOnly"]), (0, 1, 0, 0))
+        rep = sc.score(self.es, {}, readings={"oneHour": self.hour, "tenMinute": ten})
+        self.assertIn("| wrong order |", sc.to_markdown(rep))
+
+    def test_score_window_filters_readings_and_series(self):
+        rep = sc.score(self.es, {"x": [(OPEN + (i + 1) * B, 50.0, OPEN + i * B) for i in range(30)]},
+                       window=(OPEN, OPEN + 10 * B), readings={"oneHour": self.hour, "tenMinute": self.ten})
+        self.assertEqual(rep["sequence"]["readings"], {"tenMinute": 10, "oneHour": 1})
+        self.assertEqual(rep["series"][0]["readings"], 10)
+
+    def test_burst_allowed_early_in_session_with_fewer_prior_readings(self):
+        early = [r10(i, 70.0 if i < 20 else 30.0, 20 if i == 20 else 0) for i in range(17, 30)]
+        b = sc.find_bursts(early, 5, 2)                                   # only 3 prior readings
+        self.assertEqual((len(b), b[0]["priorMedian"]), (1, 0))
+
+    def test_weaken_span_minutes_with_partial_hour(self):
+        hour = [dict(r1h(k, v), durationMinutes=30 if k == 2 else 60, partial=k == 2)
+                for k, v in enumerate([72, 68, 57, 45, 40])]
+        w = sc.find_weakens(hour, self.es)[0]
+        self.assertEqual((w["spanMinutes"], w["partialHourInSpan"]), (90, True))
+        w0 = sc.find_weakens(self.hour, self.es)[0]
+        self.assertEqual((w0["spanMinutes"], w0["partialHourInSpan"]), (120, False))
 
     def test_sequence_missed_without_1h_weaken_or_too_late(self):
         flat_1h = [r1h(k, v) for k, v in enumerate([72, 70, 68, 66, 64])]

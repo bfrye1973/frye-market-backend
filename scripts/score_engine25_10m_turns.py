@@ -166,6 +166,8 @@ def load_v2_readings(dir_: str, view: str = "all") -> Dict[str, List[Dict[str, A
             if not isinstance(tot, dict):
                 continue
             row = {"t": avail, "c": c, "status": tot.get("status"),
+                   "durationMinutes": (r.get(tf) or {}).get("durationMinutes"),
+                   "partial": bool((r.get(tf) or {}).get("partial")),
                    "metricStatus": tot.get("metricStatus") or {},
                    "weightedStatus": tot.get("weightedStatus"),
                    "unusualVolume": tot.get("unusualVolume")}
@@ -365,7 +367,8 @@ def find_weakens(hourly: List[Dict[str, Any]], es, cfg=SEQ_DEFAULTS) -> List[Dic
     """(a) 1h weakens: over the last `weakenHours` completed hours a 1h value moved >= weakenPts
     toward 50 from its side (TOP: started > 50 and fell; BOTTOM: started < 50 and rose; it may
     cross 50) while ES made a new extreme in the prior direction. All readings in the span must be
-    contiguous hours of one session and OK (view + metric status; THIN rule)."""
+    contiguous hours of one session and OK (view + metric status; THIN rule). spanMinutes records the
+    minutes actually covered (90 when the 30-min closing hour is in the span; partialHourInSpan)."""
     out = []
     n = int(cfg["weakenHours"])
     for i in range(n, len(hourly)):
@@ -379,24 +382,30 @@ def find_weakens(hourly: List[Dict[str, Any]], es, cfg=SEQ_DEFAULTS) -> List[Dic
             side = "TOP" if v0 > 50 and v0 - v1 >= cfg["weakenPts"] else (
                 "BOTTOM" if v0 < 50 and v1 - v0 >= cfg["weakenPts"] else None)
             if side and _es_new_extreme(es, side, span[0]["t"], span[-1]["t"], cfg["extremeLookbackMin"] * 60_000):
-                out.append({"t": span[-1]["t"], "side": side, "metric": m, "from": v0, "to": v1})
+                dur = [x.get("durationMinutes") or 60 for x in span[1:]]
+                out.append({"t": span[-1]["t"], "side": side, "metric": m, "from": v0, "to": v1,
+                            "spanMinutes": sum(dur),
+                            "partialHourInSpan": any(x.get("partial") for x in span[1:])})
     out.sort(key=lambda e: e["t"])
     return out
 
 
 def find_bursts(ten: List[Dict[str, Any]], band: float, confirm: int, cfg=SEQ_DEFAULTS) -> List[Dict[str, Any]]:
-    """(b) 10m burst: unusualVolume >= burstMult x max(median of the prior `burstPrior` OK readings of
-    the same session, burstFloor) -- a jump from a quiet (even zero) baseline counts -- AND a confirmed flip of volumeBuyPct or rvolDirectionalPct
-    whose confirming candle is within burstFlipCandles candles of the burst candle. The burst
-    reading itself must be OK (view status, and weightedStatus when published). Event time = the
-    later of the two availability times. Flip BUY -> BOTTOM, SELL -> TOP."""
+    """(b) 10m burst EVENTS. A reading qualifies when it is OK (view status, and weightedStatus when
+    published), unusualVolume >= burstMult x max(median of the prior OK readings of the same session
+    -- up to burstPrior, fewer early in the session, none -> 0 --, burstFloor), AND a confirmed flip of
+    volumeBuyPct or rvolDirectionalPct has its confirming candle within burstFlipCandles candles.
+    Qualifying readings of one side within burstFlipCandles candles of each other form ONE event, any
+    metric; event time = its first qualifying availability (later of burst reading and flip).
+    Flip BUY -> BOTTOM, SELL -> TOP."""
     flips = []
     for m in BURST_FLIP_METRICS:
         series = [(r["t"], r[m], r["c"], metric_ok(r, m)) for r in ten if r.get(m) is not None]
         flips += [dict(f, metric=m) for f in find_flips(series, band, confirm)]
-    out = []
+    quals = []
     hist: List[float] = []
     prev_c = None
+    win = cfg["burstFlipCandles"] * BAR_MS
     for r in ten:
         if prev_c is not None and r["c"] - prev_c > 6 * 3600_000:
             hist = []
@@ -408,16 +417,32 @@ def find_bursts(ten: List[Dict[str, Any]], band: float, confirm: int, cfg=SEQ_DE
             continue
         prior = hist[-int(cfg["burstPrior"]):]
         hist.append(float(u))
-        if len(prior) < cfg["burstPrior"]:
-            continue
-        med = statistics.median(prior)
+        med = statistics.median(prior) if prior else 0.0
         if u < cfg["burstMult"] * max(med, cfg["burstFloor"]):
             continue
-        near = [f for f in flips if abs(f["c"] - r["c"]) <= cfg["burstFlipCandles"] * BAR_MS]
-        for f in sorted(near, key=lambda f: max(f["t"], r["t"])):
-            out.append({"t": max(f["t"], r["t"]), "side": "BOTTOM" if f["to"] == "BUY" else "TOP",
-                        "burstUtc": iso(r["t"]), "unusualVolume": u, "priorMedian": med,
-                        "flipUtc": iso(f["t"]), "flipMetric": f["metric"]})
+        for f in flips:
+            if abs(f["c"] - r["c"]) <= win:
+                quals.append({"t": max(f["t"], r["t"]), "c": r["c"], "side": "BOTTOM" if f["to"] == "BUY" else "TOP",
+                              "burstT": r["t"], "u": u, "med": med, "flipT": f["t"], "metric": f["metric"]})
+    out: List[Dict[str, Any]] = []
+    for side in ("TOP", "BOTTOM"):
+        ev = None
+        for q in sorted((q for q in quals if q["side"] == side), key=lambda q: (q["c"], q["t"])):
+            if ev is not None and q["c"] - ev["_lastC"] <= win:
+                ev["_lastC"] = max(ev["_lastC"], q["c"])
+                ev["t"] = min(ev["t"], q["t"])
+                ev["_q"].append(q)
+                continue
+            ev = {"side": side, "t": q["t"], "_lastC": q["c"], "_q": [q]}
+            out.append(ev)
+    for ev in out:
+        qs = ev.pop("_q")
+        ev.pop("_lastC")
+        first = min(qs, key=lambda q: q["t"])
+        ev.update({"burstUtc": iso(first["burstT"]), "unusualVolume": max(q["u"] for q in qs),
+                   "priorMedian": first["med"], "flipUtc": iso(first["flipT"]), "flipMetric": first["metric"],
+                   "flipMetrics": sorted({q["metric"] for q in qs}),
+                   "qualifyingReadings": len({q["burstT"] for q in qs})})
     out.sort(key=lambda e: e["t"])
     return out
 
@@ -432,49 +457,57 @@ def _pts(es, t_ms: int, tr) -> Optional[float]:
 
 def score_sequence(es, readings: Dict[str, List[Dict[str, Any]]], band=5.0, confirm=2,
                    reversal=15.0, cfg=None, turns=None) -> Dict[str, Any]:
-    """Per ES turn: (a) 1h weaken in [turn end - seqPreMin, turn end]; (b) 10m burst in
-    [turn end - seqPreMin, turn end + burstPostMin]; held = a before b, b by turn end + burstPostMin.
+    """Per ES turn, window start = max(turn end - seqPreMin, end of the previous opposite turn).
+    (a) 1h weaken in [start, turn end]; (b) 10m burst event in [start, turn end + burstPostMin];
+    held = a before b; strict = b also by turn end. Each weaken and burst event is credited to at
+    most one turn (the first eligible). wrongOrder = both present but every burst before the weaken.
     Lead = turn candle end - time; points = ES points from the turn's low/high at that time.
-    False alarm = a firing (burst with a same-side weaken in the prior seqPreMin) that matches no turn."""
+    Firing = a burst event with a same-side weaken in the prior seqPreMin; false alarm = a firing
+    that falls in no same-side turn window after a weaken of that window."""
     cfg = dict(SEQ_DEFAULTS, **(cfg or {}))
     turns = find_turns(es, reversal) if turns is None else turns
     weakens = find_weakens(readings.get("oneHour") or [], es, cfg)
     bursts = find_bursts(readings.get("tenMinute") or [], band, confirm, cfg)
     pre, post = cfg["seqPreMin"] * 60_000, cfg["burstPostMin"] * 60_000
-    per_turn = []
-    for tr in turns:
+    used_w, used_b = set(), set()
+    per_turn, windows = [], []
+    for k, tr in enumerate(turns):
         side = "TOP" if tr["kind"] == "HIGH" else "BOTTOM"
         end = tr["t"] + BAR_MS
-        ws = [w for w in weakens if w["side"] == side and end - pre <= w["t"] <= end]
-        bs = [b for b in bursts if b["side"] == side and end - pre <= b["t"] <= end + post]
-        a = ws[0] if ws else None
-        b_after = [b for b in bs if a and b["t"] > a["t"]]
-        b = b_after[0] if b_after else (bs[0] if bs else None)
-        row = {"turn": tr["kind"], "turnUtc": iso(tr["t"]), "price": tr["price"],
-               "weakened": a is not None, "burst": b is not None,
-               "sequenceHeld": bool(a and b_after),
-               "sequenceHeldStrict": bool(a and any(b["t"] <= end for b in b_after))}
+        prev = next((p for p in reversed(turns[:k]) if p["kind"] != tr["kind"]), None)
+        start = max(end - pre, prev["t"] + BAR_MS if prev else end - pre)
+        windows.append((side, start, end))
+        ws = [i for i, w in enumerate(weakens) if i not in used_w and w["side"] == side and start <= w["t"] <= end]
+        bs = [i for i, b in enumerate(bursts) if i not in used_b and b["side"] == side and start <= b["t"] <= end + post]
+        a = weakens[ws[0]] if ws else None
+        b_after = [i for i in bs if a and bursts[i]["t"] > a["t"]]
+        bi = b_after[0] if b_after else (bs[0] if bs else None)
+        b = bursts[bi] if bi is not None else None
+        if ws:
+            used_w.add(ws[0])
+        if bi is not None:
+            used_b.add(bi)
+        held = bool(a and b_after)
+        row = {"turn": tr["kind"], "turnUtc": iso(tr["t"]), "price": tr["price"], "windowStartUtc": iso(start),
+               "weakened": a is not None, "burst": b is not None, "sequenceHeld": held,
+               "sequenceHeldStrict": held and b["t"] <= end,
+               "wrongOrder": bool(a and bs and not b_after)}
         if a:
             row["weaken"] = {"utc": iso(a["t"]), "metric": a["metric"], "from": a["from"], "to": a["to"],
+                             "spanMinutes": a["spanMinutes"], "partialHourInSpan": a["partialHourInSpan"],
                              "leadMin": round((end - a["t"]) / 60_000, 1), "pointsFromExtreme": _pts(es, a["t"], tr)}
         if b:
             row["burstEvent"] = {"utc": iso(b["t"]), "burstUtc": b["burstUtc"], "flipUtc": b["flipUtc"],
-                                 "flipMetric": b["flipMetric"], "lagMin": round((b["t"] - end) / 60_000, 1),
+                                 "flipMetric": b["flipMetric"], "flipMetrics": b["flipMetrics"],
+                                 "lagMin": round((b["t"] - end) / 60_000, 1),
                                  "pointsFromExtreme": _pts(es, b["t"], tr)}
         per_turn.append(row)
-    firings = []
-    for b in bursts:
-        if any(w["side"] == b["side"] and b["t"] - pre <= w["t"] < b["t"] for w in weakens):
-            firings.append(b)
-    false_alarms = []
-    for f in firings:
-        kind = "HIGH" if f["side"] == "TOP" else "LOW"
-        matched = any(tr["kind"] == kind and any(
-            w["side"] == f["side"] and tr["t"] + BAR_MS - pre <= w["t"] <= tr["t"] + BAR_MS and w["t"] < f["t"]
-            for w in weakens)
-            and f["t"] <= tr["t"] + BAR_MS + post for tr in turns)
-        if not matched:
-            false_alarms.append(f)
+    firings = [b for b in bursts
+               if any(w["side"] == b["side"] and b["t"] - pre <= w["t"] < b["t"] for w in weakens)]
+    false_alarms = [f for f in firings if not any(
+        side == f["side"] and start <= f["t"] <= end + post
+        and any(w["side"] == side and start <= w["t"] <= end and w["t"] < f["t"] for w in weakens)
+        for side, start, end in windows)]
     held = [r for r in per_turn if r["sequenceHeld"]]
     lead = [-r["burstEvent"]["lagMin"] for r in held]
     pts = [r["burstEvent"]["pointsFromExtreme"] for r in held if r["burstEvent"]["pointsFromExtreme"] is not None]
@@ -486,8 +519,9 @@ def score_sequence(es, readings: Dict[str, List[Dict[str, Any]]], band=5.0, conf
             "weakenEvents": len(weakens), "burstEvents": len(bursts), "firings": len(firings),
             "sequenceCaught": len(held), "sequenceMissed": len(turns) - len(held),
             "sequenceCaughtStrict": sum(1 for r in per_turn if r["sequenceHeldStrict"]),
-            "weakenedOnly": sum(1 for r in per_turn if r["weakened"] and not r["sequenceHeld"]),
-            "burstOnly": sum(1 for r in per_turn if r["burst"] and not r["sequenceHeld"]),
+            "wrongOrder": sum(1 for r in per_turn if r["wrongOrder"]),
+            "weakenedOnly": sum(1 for r in per_turn if r["weakened"] and not r["burst"]),
+            "burstOnly": sum(1 for r in per_turn if r["burst"] and not r["weakened"]),
             "falseAlarms": len(false_alarms), "falseAlarmTimesUtc": [iso(f["t"]) for f in false_alarms],
             "medianLeadMin": med(lead), "medianPointsFromExtreme": med(pts),
             "medianWeakenLeadMin": med(wlead), "medianWeakenPointsFromExtreme": med(wpts),
@@ -499,6 +533,10 @@ def score(es, series_map, reversal=15.0, band=5.0, confirm=2,
           readings: Optional[Dict[str, List[Dict[str, Any]]]] = None, seq_cfg: Optional[Dict[str, Any]] = None):
     if window:
         es = [b for b in es if window[0] <= b["t"] < window[1]]
+        series_map = {n: [x for x in v if window[0] <= (x[2] if len(x) > 2 else x[0]) < window[1]]
+                      for n, v in series_map.items()}
+        if readings:
+            readings = {tf: [x for x in v if window[0] <= x["c"] < window[1]] for tf, v in readings.items()}
     turns = find_turns(es, reversal)
     results = [score_series(n, s, turns, es, band, confirm, pre_min, post_min,
                             3600_000 if n.startswith("v2h.") else BAR_MS)
@@ -529,10 +567,10 @@ def to_markdown(rep: Dict[str, Any]) -> str:
     if sq:
         lines += ["", "Turn sequence (1h weakens, then 10m burst) — lead = minutes before the turn candle end "
                   "(negative = after); pts = ES points from the low/high",
-                  "| turns | sequence caught | caught strictly (by turn end) | missed | false alarms | 1h only | 10m only | median lead (min) | "
+                  "| turns | sequence caught | caught strictly (by turn end) | missed | wrong order | false alarms | 1h only | 10m only | median lead (min) | "
                   "median pts | median 1h lead (min) | median 1h pts |",
-                  "|---|---|---|---|---|---|---|---|---|---|---|",
-                  f"| {sq['turns']} | {sq['sequenceCaught']} | {sq['sequenceCaughtStrict']} | {sq['sequenceMissed']} | {sq['falseAlarms']} | "
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|",
+                  f"| {sq['turns']} | {sq['sequenceCaught']} | {sq['sequenceCaughtStrict']} | {sq['sequenceMissed']} | {sq['wrongOrder']} | {sq['falseAlarms']} | "
                   f"{sq['weakenedOnly']} | {sq['burstOnly']} | {sq['medianLeadMin']} | {sq['medianPointsFromExtreme']} | "
                   f"{sq['medianWeakenLeadMin']} | {sq['medianWeakenPointsFromExtreme']} |"]
     return "\n".join(lines) + "\n"
