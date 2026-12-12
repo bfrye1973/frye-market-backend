@@ -84,6 +84,12 @@ const LIVE_STEPS = [
     required: true,
   },
   {
+    // Volume Turn add-on: SHADOW ONLY, own files only, always exits 0.
+    name: "engine25_volume_turn_shadow",
+    job: "updateEngine25VolumeTurn.js",
+    required: false,
+  },
+  {
     name: "engine25_sector_card_proxy_breadth",
     job: "snapshotEngine25SectorCardBreadth.js",
     required: true,

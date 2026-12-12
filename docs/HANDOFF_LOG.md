@@ -1075,3 +1075,9 @@ Newest at the bottom. One short entry per work session.
 - Next: Sat — add-on check step (timing, cost, QQQ/RSP/MDY/VIX data) then shadow build PR. Sun — Engine 29 Steps 3 and 5, deploy before 4 PM AZ. Mon Dec 14 — live testing.
 - Waits on owner: merges, any extra data cost, dashboard preview, `ENGINE_CRON_TOKEN` confirm.
 - 21:23 AZ addendum: researched Engine 25 10m/1h sector cards (5,470 stocks) and Engine 29's 10m tiles on Dec 11 — `docs/engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`. 10m cards flipped within ~10 min of the low (8:12) and high (9:52); 1h lagged ~1 h. Owner approved a **10m cards v2 in shadow** beside v1 (count all volume, relative-volume weight, S&P 500 view, regular-session only). Correction: stock market opens 7:30 AM AZ; early low coverage was pre-market.
+
+## 2026-12-12 — Engine 25 Builder (Claude): Volume Turn add-on (#801)
+- Part A check posted on #801: 10m history gaps come from 502s on backend-1 hitting the 5-min Engine 25 Live Refresh cron (each 10m candle gets ~2 chances); dedupe by `sourceTimestamp` is correct. QQQ/RSP/MDY/VIX 10m bars are fetched by Engine 29 but only in memory.
+- Manager decisions: own bar fetch (option b, existing key, Engine 29 untouched); optional live-refresh step OK; archive catch-up fix and cron `-f` change wait for the owner; 502s go to the owner.
+- Part B PR (shadow): `services/core/logic/engine25/volumeTurn/`, `jobs/updateEngine25VolumeTurn.js` (optional `engine25_volume_turn_shadow` step after `engine25_participation`, always exits 0, 45s cap). Own gap-free 10m series from `data-archive-10min`; writes only `/var/data/engine25-volume-turn/state.json` and `turns-YYYY-MM-DD.jsonl`.
+- Next: manager + Sentinel review; owner merge before Mon Dec 14 (not while price is at a zone). Then 2–3 weeks of scoring.
