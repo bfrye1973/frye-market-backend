@@ -32,9 +32,12 @@ One read: **TURNING_TO_BUYERS / TURNING_TO_SELLERS / NONE**, strength, and the n
 ## Steps
 1. **Check (no code):** does Engine 25 really update every 10 min (Dec 11 it was every 10–21 min)? What would faster updates cost? Do we already have QQQ / RSP / MDY / VIX finished 10m data (reuse, no double fetch)?
 2. **Build in shadow** (logs only, nothing live changes), tests on synthetic data, green CI.
-3. **Live testing from Mon Dec 14** (stock data starts 6:30 AM AZ). Score for 2–3 weeks: did it turn before the zone middle, vs Engine 4 today? (Engine 4 Volume Lab can score it.)
+3. **Live testing from Mon Dec 14** (stock market opens 7:30 AM AZ). Score for 2–3 weeks: did it turn before the zone middle, vs Engine 4 today? (Engine 4 Volume Lab can score it.)
 4. **Brian decides** whether Engine 4 uses it.
 5. **Dashboard line** on the Engine 25 cockpit — only after Brian approves a preview.
+
+## Research backing (Dec 11)
+Engine 25's 10m sector cards caught both of the day's turns within ~10 min, while the 1h cards lagged ~1 hour; the 10m-vs-1H gap was the early signal both times. Details: [TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md](../engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md). A 10m cards **v2** runs in shadow beside v1 (approved 21:23).
 
 ## Left out (agreed)
 Credit, financials, small caps (**IWM**), **DIA** (30 price-weighted stocks; RSP is better), **SPX** (moves with ES almost point for point), speed into the edge and sweep/reclaim (Engine 3's job). Squeeze = warning only. IWM can be added later if scoring shows a gap.

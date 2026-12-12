@@ -91,6 +91,7 @@ Engine 29 answers **"what is ES price doing right now, intraday?"**, including s
 | Dec 11 20:33–20:35 | Brian | Divergence basket: **QQQ, RSP, MDY, VIX** vs ES. Not DIA, SPX or IWM. |
 | Dec 11 20:38 | Brian | **Volume Turn add-on direction approved** ([VOLUME_TURN_ADDON.md](./VOLUME_TURN_ADDON.md)). |
 | Dec 11 20:40 | Brian | Finish this weekend (add-on Sat; Engine 29 Steps 3 and 5 Sun, deploy before 4 PM AZ open); **live testing from Mon Dec 14**. Engine 29 work continues during the add-on's 2–3 week scoring. |
+| Dec 11 21:03–21:23 | Brian / Claude | Research: Engine 25 10m sector cards caught the day's turns; 1h lagged ~1h; Engine 29's 10m tiles echo ES and don't predict. **10m cards v2 approved as a shadow comparison** ([research](../engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md)). Stock market opens 7:30 AM AZ. |
 
 ## Open owner decisions
 - **D3:** what ends a 30m Parent move (how much retracement)? Decided from the Step 5 numbers.
