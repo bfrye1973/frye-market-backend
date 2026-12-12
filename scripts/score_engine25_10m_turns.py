@@ -92,6 +92,12 @@ def candle_of_publish(ms: int) -> int:
     return (ms // BAR_MS) * BAR_MS - BAR_MS
 
 
+def first_published(r: Dict[str, Any]) -> Dict[str, Any]:
+    """Score what was known FIRST for a candle (no backdating of later revisions)."""
+    prior = r.get("priorRevisions") or []
+    return prior[0] if prior else r
+
+
 def load_v2(dir_: str, hourly: bool = False) -> Dict[str, List[Tuple[int, float, int]]]:
     """Series of (availableAtMs, value, candleStartMs). One reading per candle (earliest build)."""
     by_candle: Dict[str, Dict[str, Any]] = {}
@@ -100,7 +106,7 @@ def load_v2(dir_: str, hourly: bool = False) -> Dict[str, List[Tuple[int, float,
             r = json.loads(p.read_text(encoding="utf-8"))
         except Exception:
             continue
-        if r.get("schema") not in SCHEMAS_V2 or r.get("status") != "OK":
+        if r.get("schema") not in SCHEMAS_V2 or first_published(r).get("status") != "OK":
             continue
         ten = r.get("tenMinute") or {}
         k = ten.get("candleStartUtc") or r.get("candleStartUtc")
@@ -109,8 +115,8 @@ def load_v2(dir_: str, hourly: bool = False) -> Dict[str, List[Tuple[int, float,
     names = V2_HOURLY_SERIES if hourly else V2_SERIES
     out: Dict[str, List[Tuple[int, float, int]]] = {n: [] for n in names}
     for k in sorted(by_candle):
-        r = by_candle[k]
-        avail = to_ms(r.get("builtAtUtc") or k)
+        r = first_published(by_candle[k])
+        avail = to_ms((r.get("publication") or {}).get("publishedAtUtc") or r.get("builtAtUtc") or k)
         for name, path in names.items():
             v = _get(r, path)
             if isinstance(v, (int, float)) and (not hourly or r.get("oneHour")):
@@ -119,7 +125,8 @@ def load_v2(dir_: str, hourly: bool = False) -> Dict[str, List[Tuple[int, float,
 
 
 def load_v1_archive(dir_: str) -> Dict[str, List[Tuple[int, float, int]]]:
-    """Live v1 archive, deduped by the candle each publish could see (earliest publish kept)."""
+    """Live v1 archive, deduped by the candle each publish could see (earliest publish kept).
+    v1 has no candle id: the candle is INFERRED from publish time (labelled in the report)."""
     by_candle: Dict[int, Dict[str, Any]] = {}
     for p in sorted(Path(dir_).rglob("*.json")):
         try:
@@ -284,6 +291,8 @@ def score(es, series_map, reversal=15.0, band=5.0, confirm=2,
                             3600_000 if n.startswith("v2h.") else BAR_MS)
                for n, s in series_map.items() if s]
     return {"schema": "engine25.tenMinTurnScore@1", "evidenceOnly": True,
+            "notes": ["v1live.* candles are inferred from publish time",
+                      "v2 values are the first published revision; flip time = publication time"],
             "params": {"reversalPts": reversal, "band": band, "confirm": confirm,
                        "preMin": pre_min, "postMin": post_min},
             "turns": [{"kind": t["kind"], "utc": iso(t["t"]), "price": t["price"]} for t in turns],

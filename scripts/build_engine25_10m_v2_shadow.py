@@ -156,14 +156,29 @@ def write_json(path, obj) -> None:
     tmp.replace(p)
 
 
-def read_baselines(path: str):
-    """Returns (baselines, status). A broken/old file is MISSING, never weight 1."""
+def read_baselines(path: str, session_day: str):
+    """Returns (baselines, status). Fails closed: wrong schema, missing/other session date,
+    or bad medians -> no baseline (weighted metrics null). Never weight 1."""
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
-        b = {s: {int(k): float(v) for k, v in slots.items()} for s, slots in raw.get("baselines", {}).items()}
-        return b, {"status": "OK", "sessionDate": raw.get("sessionDate"), "symbols": len(b)}
     except Exception as exc:
         return {}, {"status": "MISSING", "error": type(exc).__name__}
+    if raw.get("schema") != "engine25.cardsV2Baseline@1":
+        return {}, {"status": "INVALID", "error": "schema"}
+    if raw.get("sessionDate") != session_day:
+        return {}, {"status": "STALE", "sessionDate": raw.get("sessionDate")}
+    out, bad = {}, 0
+    for sym, slots in (raw.get("baselines") or {}).items():
+        try:
+            m = {int(k): float(v) for k, v in slots.items()}
+        except (TypeError, ValueError, AttributeError):
+            bad += 1
+            continue
+        if not m or any(not (0 <= k < 39) or not (v > 0) or v != v for k, v in m.items()):
+            bad += 1
+            continue
+        out[sym] = m
+    return out, {"status": "OK", "sessionDate": session_day, "symbols": len(out), "rejectedSymbols": bad}
 
 
 def parse_now(s) -> int:
@@ -214,19 +229,18 @@ def cmd_build(a) -> int:
     meta = {"universeSize": len(universe), "sp500Members": len(sp), "sp500AsOf": SP500_AS_OF,
             "sp500OutsideUniverse": sorted(set(sp) - set(universe)), "polygonCalls": 0}
     if v2.latest_finished_candle(now) is None:
-        reading = v2.build_reading({}, universe, sp, now, extra_meta=meta)
+        reading = v2.build_reading({}, universe, sp, now, extra_meta=meta, include_1h=a.with_1h)
     else:
         symbols = sorted(set(universe) | set(sp))
         today = date.fromisoformat(v2.session_date(now))
         bars, status, counts = fetch_all(symbols, today - timedelta(days=6), today)
         meta.update({"polygonCalls": len(symbols), "fetch": counts})
-        baselines, bstat = read_baselines(a.baseline) if a.baseline else ({}, {"status": "MISSING"})
-        if bstat.get("sessionDate") not in (None, today.isoformat()):
-            baselines, bstat = {}, {"status": "STALE", "sessionDate": bstat.get("sessionDate")}
+        baselines, bstat = (read_baselines(a.baseline, today.isoformat()) if a.baseline
+                            else ({}, {"status": "MISSING"}))
         meta["baseline"] = bstat
         reading = v2.build_reading(bars, universe, sp, now, fetch_status=status, baselines=baselines,
                                    v1_flags_fn=load_v1_flags_fn(), extra_meta=meta,
-                                   built_at_ms=int(time.time() * 1000))
+                                   built_at_ms=int(time.time() * 1000), include_1h=a.with_1h)
     write_json(a.out, reading)
     t = ((reading.get("tenMinute") or {}).get("views") or {}).get("all", {}).get("totals", {})
     print(f"[v2] {reading['status']} 10m={(reading.get('tenMinute') or {}).get('candleAz')} "
@@ -244,21 +258,38 @@ def _better(new: Dict[str, Any], old: Dict[str, Any]) -> bool:
     return cov(new) > cov(old)
 
 
+def _compact(r: Dict[str, Any]) -> Dict[str, Any]:
+    """What a revision looked like: status, times and view totals (no sector cards)."""
+    def views(block):
+        if not block or "views" not in block:
+            return None
+        return {"views": {k: {"totals": v["totals"]} for k, v in block["views"].items()}}
+    return {"status": r.get("status"), "builtAtUtc": r.get("builtAtUtc"),
+            "publication": r.get("publication"), "tenMinute": views(r.get("tenMinute")),
+            "oneHour": views(r.get("oneHour"))}
+
+
 def publish(reading: Dict[str, Any], root: Path, now_ms: int) -> str:
-    """Returns the action taken. Pure file logic so it can be tested."""
+    """Returns the action taken. Pure file logic so it can be tested.
+    Every write records publication.publishedAtUtc and a revision number; a replaced
+    reading keeps the earlier revisions (priorRevisions) so nothing is backdated."""
     ten = reading.get("tenMinute")
     if not ten or reading.get("status") not in STATUS_RANK:
         return "SKIP_NO_CANDLE"
     start = ms_of(ten["candleStartUtc"])
     dt = datetime.fromtimestamp(start / 1000, v2.AZ)
     rel = root / "data" / "history" / f"{dt:%Y-%m-%d}" / f"{dt:%H%M}.json"
-    action = "WRITE"
+    action, prior, rev = "WRITE", [], 1
     if rel.exists():
         old = json.loads(rel.read_text(encoding="utf-8"))
         late = now_ms - (start + v2.BAR_MS) > REPLACE_WINDOW_MS
         if late or not _better(reading, old):
             return "KEEP_EXISTING"
         action = "REPLACE"
+        prior = list(old.get("priorRevisions") or []) + [_compact(old)]
+        rev = int((old.get("publication") or {}).get("revision", 1)) + 1
+    reading = dict(reading, publication={"publishedAtUtc": v2.iso(now_ms), "revision": rev},
+                   priorRevisions=prior)
     write_json(rel, reading)
     latest = root / "data" / "engine25_cards_v2.json"
     cur = None
@@ -304,7 +335,7 @@ def cmd_replay(a) -> int:
         start = v2.slot_start(day, slot)
         now = start + v2.BAR_MS + 60_000
         r = v2.build_reading(bars, universe, sp, now, fetch_status=status, baselines=baselines,
-                             v1_flags_fn=v1fn, extra_meta=meta)
+                             v1_flags_fn=v1fn, extra_meta=meta, include_1h=a.with_1h)
         hhmm = datetime.fromtimestamp(start / 1000, v2.AZ).strftime("%H%M")
         write_json(str(Path(a.out_dir) / day / f"{hhmm}.json"), r)
     print(f"[v2] replay {day}: {info['slots']} readings", flush=True)
@@ -321,10 +352,12 @@ def main(argv=None) -> int:
     b.add_argument("--days", type=int, default=32); b.add_argument("--now")
     c = sub.add_parser("build"); c.add_argument("--out", required=True)
     c.add_argument("--baseline"); c.add_argument("--now")
+    c.add_argument("--with-1h", action="store_true", help="also build the 1h reading (owner OK required)")
     p = sub.add_parser("publish"); p.add_argument("--reading", required=True)
     p.add_argument("--root", required=True); p.add_argument("--now")
     r = sub.add_parser("replay"); r.add_argument("--bars-dir", required=True)
     r.add_argument("--date", required=True); r.add_argument("--out-dir", required=True)
+    r.add_argument("--with-1h", action="store_true")
     a = ap.parse_args(argv)
     return {"target": cmd_target, "baseline": cmd_baseline, "build": cmd_build,
             "publish": cmd_publish, "replay": cmd_replay}[a.mode](a)

@@ -1,7 +1,7 @@
 # Engine 25 — Index Sector Cards v2 (10m + 1h, SHADOW)
 
 Owner: Brian. Builder: Engine 25 Builder (Claude). Reviewer: ChatGPT Index Sector Manager + Index Sector teammate (#805, #806). Audit: `INDEX_CARDS_AUDIT_2026-12-12.md`.
-Status: **shadow, OFF until the owner turns it on.** v1 cards, Market Meter header metrics and Engine 25 inputs are unchanged. Evidence only — no trade words, no vote. Thresholds are a draft until shadow scoring picks them.
+Status: **shadow, OFF until the owner turns it on. 1h reading OFF unless `ENGINE25_CARDS_V2_1H_ENABLED=1` (owner OK pending). Output only to a private repo (Massive plan = individual use).** v1 cards, Market Meter header metrics and Engine 25 inputs are unchanged. Evidence only — no trade words, no vote. Thresholds are a draft until shadow scoring picks them.
 
 ## One scan, two timeframes
 - One Polygon call per stock per run (10m candles, 6 calendar days). The 1h reading is built from the **same 10m candles** when a session hour completes.
@@ -18,12 +18,15 @@ Status: **shadow, OFF until the owner turns it on.** v1 cards, Market Meter head
 ## Per view (`all` = 5,470 universe; `sp500` = "S&P 500 constituents", list as of 2026-12-07) and per sector
 - `stocksUpPct`, `volumeBuyPct` (raw share: up-volume ÷ (up + down volume)), `breadthPct`, `momentum3Pct`; exploratory `volumeBuyPctVolTimesRvol` and `rvolDirectionalPct` (null unless ≥ 70 % of directional stocks have a baseline; `baselineCoveragePct`, `weightedStatus`).
 - Every denominator: `eligible, observed, up, down, unchanged, directionUnknown, validVolume, nhnlEligible, nh, nl, mom3Eligible, …`.
-- Status: `UNAVAILABLE` (no stocks or > 20 % failed — values null), `THIN` (coverage < 50 % or < 10 directional stocks — values shown, flagged), `OK`.
+- Status (provisional, shadow): `UNAVAILABLE` (none observed or > 20 % failed — values null), `DEGRADED` (> 5 % failed), `THIN` (coverage < 50 % or directional stocks < floor = max(5, min(25, ceil(0.2 × eligible)))), `OK`. Each metric also has its own status (`metricStatus`: OK / THIN / NO_EVENTS / UNAVAILABLE); NH/NL and momentum need ≥ 5 events.
+- Volume reconciles: `totalValidVolume` = up + down + unchanged + unknown volume, with each share published.
+- 1h endpoint rule: direction, breakout, momentum and RVOL need the hour's final 10m slot (and the previous hour's for direction); otherwise UNKNOWN. Slow comparator `breadthSlow10Pct`: hour high/low vs prior 10 session hours (session analog of legacy v1 1h).
+- Calendar outside 2026–2028 → `CALENDAR_UNVERIFIED` (fails closed). Baseline file rejected unless schema, session date and positive medians check out.
 - Run status: `FEED_FAILURE` when > 5 % of the universe's requests failed (fails closed: no views), `LOW_COVERAGE` (< 50 %), `OK`.
 - `v1RulesOnV2Input`: v1's own rules on the v2 fetch — a comparator only, not the live v1 output.
 
-## Publishing (shadow branch `data-shadow-engine25-10m-v2`)
-- Target candle pinned once at job start. `data/history/YYYY-MM-DD/HHMM.json` (AZ candle start) — one file per candle; replaced only by a better reading (status, then coverage) within 15 min of the candle end. `data/engine25_cards_v2.json` only moves forward. Push races retry from a fresh clone.
+## Publishing (private repo `vars.ENGINE25_CARDS_V2_REPO`, branch `engine25-cards-v2`)
+- Target candle pinned once at job start. Each file records `publication.publishedAtUtc` and `revision`; replaced readings keep `priorRevisions`. Scoring uses the first published value at its publication time (no backdating). `data/history/YYYY-MM-DD/HHMM.json` (AZ candle start) — one file per candle; replaced only by a better reading (status, then coverage) within 15 min of the candle end. `data/engine25_cards_v2.json` only moves forward. Push races retry from a fresh clone.
 - Baseline: once per session day, only when a regular candle exists; kept in the GitHub Actions cache (not the repo). Missing/stale baseline → weighted metrics null.
 - Workflow `engine25-10m-v2-shadow.yml` runs only when repo variable `ENGINE25_10M_V2_ENABLED=1`.
 

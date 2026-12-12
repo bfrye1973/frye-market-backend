@@ -1087,3 +1087,9 @@ Newest at the bottom. One short entry per work session.
 - ChatGPT Index Sector Manager + new Index Sector teammate (#806) reviewed #805/#803/#804. Accepted their changes on D1–D12 incl. D9 (no in-place header replacement); "S&P 500 constituents" label.
 - #803 updated at 0bff6f7: 1h built from the same 10m scan; NYSE calendar; fetch status + fail closed; adjacent-slot direction; per-sector status + denominators; weighted metrics null without baseline; safe publish; scoring on availability time. 35 tests, CI green. Reply: #805 comment 7655943947.
 - Waits on: teammate SHA review + 3 open numbers; Brian — what dispatches the v1 workflows (his account token), Polygon plan/licence for shadow calls + baseline cache.
+
+## 2026-12-12 ~11:30 AZ — Engine 25 Builder (Claude): cards v2 review round 2 (#805)
+- Teammate A–E + manager rulings applied: 1h endpoint rule + slot diagnostics, unknown volume + reconciliation, metric statuses + proportional floor, DEGRADED sectors, calendar/baseline fail closed, publication provenance (no backdating), slow 10-hour comparator. 1h OFF by default (owner OK pending). Output only to a private repo (Massive Stocks Advanced = individual use). 44 tests.
+- Dispatcher found (owner screenshot): Windows Task Scheduler on Brian's PC — Ferrari 10m Scheduler (every 10 min, every day), Ferrari 1h, Ferrari 30m, Ferrari 5m Pulse.
+- Owner requirements logged on #805: 10m/1h during ES hours (phases incl. new 23/5 overnight stock session), 4h + EOD in scope.
+- Waits on Brian: 1h shadow OK, private repo + token, merge/enable.

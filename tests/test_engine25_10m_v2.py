@@ -48,7 +48,7 @@ def obs(bars, candle, now, base=None, st="OK"):
 
 
 def lax(**kw):
-    return dict(v2.DEFAULTS, minDirectional=1, **kw)
+    return dict(v2.DEFAULTS, floorMin=1, minEvents=1, **kw)
 
 
 class Calendar(unittest.TestCase):
@@ -223,16 +223,17 @@ class OneHour(unittest.TestCase):
 
     def test_reading_has_hour_only_when_complete(self):
         bars = {"AAA": self.day_bars([100 + i for i in range(12)])}
-        r = v2.build_reading(bars, {"AAA": "Tech"}, {}, OPEN + 6 * B + M, cfg=lax())
+        self.assertIsNone(v2.build_reading(bars, {"AAA": "Tech"}, {}, OPEN + 6 * B + M, cfg=lax())["oneHour"])  # off by default
+        r = v2.build_reading(bars, {"AAA": "Tech"}, {}, OPEN + 6 * B + M, cfg=lax(), include_1h=True)
         self.assertEqual(r["oneHour"]["hourAz"], "07:30-08:30")
         self.assertEqual((r["oneHour"]["durationMinutes"], r["oneHour"]["partial"]), (60, False))
-        self.assertIsNone(v2.build_reading(bars, {"AAA": "Tech"}, {}, OPEN + 5 * B + M, cfg=lax())["oneHour"])
+        self.assertIsNone(v2.build_reading(bars, {"AAA": "Tech"}, {}, OPEN + 5 * B + M, cfg=lax(), include_1h=True)["oneHour"])
 
     def test_partial_last_hour(self):
         self.assertEqual(v2.hours_of_day("2026-12-14")[-1], (36, 38))   # 15:30-16:00
         self.assertEqual(v2.hours_of_day("2026-12-24")[-1], (18, 20))   # 12:30-13:00 early close
         bars = {"AAA": self.day_bars([100 + i * 0.1 for i in range(39)])}
-        r = v2.build_reading(bars, {"AAA": "Tech"}, {}, OPEN + 39 * B + M, cfg=lax())
+        r = v2.build_reading(bars, {"AAA": "Tech"}, {}, OPEN + 39 * B + M, cfg=lax(), include_1h=True)
         self.assertEqual((r["oneHour"]["durationMinutes"], r["oneHour"]["partial"]), (30, True))
 
     def test_breadth_two_and_three_hours(self):
@@ -316,11 +317,100 @@ class CliReplay(unittest.TestCase):
                     json.dump(series(OPEN, cl), f)
             out = os.path.join(d, "out")
             self.assertEqual(cli.main(["--sectors-dir", sec, "--sp500", sp, "replay", "--bars-dir", bd,
-                                       "--date", "2026-12-14", "--out-dir", out]), 0)
+                                       "--date", "2026-12-14", "--out-dir", out, "--with-1h"]), 0)
             files = sorted(os.listdir(os.path.join(out, "2026-12-14")))
             self.assertEqual((len(files), files[0], files[-1]), (39, "0730.json", "1350.json"))
             with open(os.path.join(out, "2026-12-14", "0820.json")) as f:
                 self.assertEqual(json.load(f)["oneHour"]["hourAz"], "07:30-08:30")
+
+
+class ReviewRound2(unittest.TestCase):
+    def day_bars(self, closes, vol=100, missing=()):
+        return [b for i, b in enumerate(series(OPEN, closes, vol)) if i not in missing]
+
+    def test_hour_endpoint_missing_is_unknown(self):
+        bars = v2.clean_bars(self.day_bars([100 + i for i in range(12)], missing=(11,)))
+        o = v2.obs_1h(bars, "OK", 1, "2026-12-14", OPEN + 12 * B + M, baseline={s: 50.0 for s in range(39)})
+        self.assertEqual((o["dir"], o["refKind"]), ("UNKNOWN", "ENDPOINT_MISSING"))
+        self.assertIsNone(o["rvol"]); self.assertIsNone(o["mom3"])
+        self.assertEqual(o["slotsMissing"], 1)
+
+    def test_prev_hour_endpoint_missing_is_unknown(self):
+        bars = v2.clean_bars(self.day_bars([100 + i for i in range(12)], missing=(5,)))
+        o = v2.obs_1h(bars, "OK", 1, "2026-12-14", OPEN + 12 * B + M)
+        self.assertEqual((o["dir"], o["refKind"]), ("UNKNOWN", "PREV_HOUR_ENDPOINT_MISSING"))
+
+    def test_slow_ten_hour_comparator(self):
+        prior = series(FRI_OPEN, [100] * 39)                      # Friday: 7 session hours
+        today = series(OPEN, [100] * 23 + [130])                  # 4th hour spikes
+        o = v2.obs_1h(v2.clean_bars(prior + today), "OK", 3, "2026-12-14", OPEN + 24 * B + M)
+        self.assertEqual(o["slow10"], (1, 0))
+
+    def test_volume_reconciles_incl_unknown(self):
+        bars = {"AAA": series(OPEN, [100, 101, 102], 1000), "BBB": series(OPEN, [50, 49], 300)
+                + [bar(OPEN + 3 * B, 49, 50, 48, 48.5, 700)], "CCC": series(OPEN, [20, 20, 20], 500)}
+        u = {k: "S" for k in bars}
+        t = v2.build_reading(bars, u, {}, OPEN + 4 * B + M, cfg=lax())["tenMinute"]["views"]["all"]["totals"]
+        # target slot 3: AAA/CCC have no slot 3; BBB has slot 3 but slot 2 missing -> UNKNOWN
+        self.assertEqual(t["directionUnknown"], 1)
+        self.assertEqual(t["unknownVolume"], 700.0)
+        self.assertEqual(t["totalValidVolume"],
+                         t["buyVolume"] + t["sellVolume"] + t["unchangedVolume"] + t["unknownVolume"])
+
+    def test_floor_and_metric_status(self):
+        self.assertEqual([v2.sample_floor(n) for n in (3, 40, 100, 500)], [5, 8, 20, 25])
+        u, sp, now, bars = fixture()
+        t = v2.build_reading(bars, u, sp, now)["tenMinute"]["views"]["all"]["totals"]
+        self.assertEqual(t["status"], "THIN"); self.assertIn("FEW_DIRECTIONAL", t["statusReasons"])
+        self.assertEqual(t["metricStatus"]["stocksUpPct"], "THIN")
+        bars2 = {"AAA": series(OPEN, [100, 100, 100], 1000)}
+        t2 = v2.build_reading(bars2, {"AAA": "S"}, {}, now, cfg=lax())["tenMinute"]["views"]["all"]["totals"]
+        self.assertIsNone(t2["breadthPct"]); self.assertEqual(t2["metricStatus"]["breadthPct"], "NO_EVENTS")
+
+    def test_degraded_sector(self):
+        u, sp, now, bars = fixture(n_extra=60)
+        for i in range(6):
+            u[f"F{i}"] = "Bulk"
+        st = {s: "OK" for s in bars}
+        st.update({f"F{i}": "HTTP_503" for i in range(6)})      # 6 of 66 Bulk stocks failed (9%)
+        r = v2.build_reading(bars, u, sp, now, fetch_status=st, cfg=dict(lax(), feedFailurePct=50.0))
+        cards = {c["sector"]: c for c in r["tenMinute"]["views"]["all"]["sectorCards"]}
+        self.assertEqual(cards["Bulk"]["status"], "DEGRADED")
+
+    def test_calendar_outside_verified_years_fails_closed(self):
+        r = v2.build_reading({}, {"AAA": "S"}, {}, ms("2029-03-14T15:00:00Z"))
+        self.assertEqual(r["status"], "CALENDAR_UNVERIFIED")
+
+    def test_baseline_validation(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "b.json")
+            good = {"schema": "engine25.cardsV2Baseline@1", "sessionDate": "2026-12-14",
+                    "baselines": {"AAA": {"0": 10.0}, "BAD": {"0": -1}, "BAD2": {"99": 5}}}
+            with open(p, "w") as f:
+                json.dump(good, f)
+            b, st = cli.read_baselines(p, "2026-12-14")
+            self.assertEqual((list(b), st["status"], st["rejectedSymbols"]), (["AAA"], "OK", 2))
+            self.assertEqual(cli.read_baselines(p, "2026-12-15")[1]["status"], "STALE")
+            with open(p, "w") as f:
+                json.dump(dict(good, schema="x"), f)
+            self.assertEqual(cli.read_baselines(p, "2026-12-14")[1]["status"], "INVALID")
+            self.assertEqual(cli.read_baselines(p + "nope", "2026-12-14")[1]["status"], "MISSING")
+
+    def test_publication_provenance_and_no_backdating(self):
+        def rd(status, cov, val):
+            return {"schema": "engine25.indexCardsV2Shadow@2", "status": status, "builtAtUtc": "x",
+                    "tenMinute": {"candleStartUtc": "2026-12-14T14:30:00Z",
+                                  "views": {"all": {"totals": {"coveragePct": cov, "volumeBuyPct": val}}}}}
+        with tempfile.TemporaryDirectory() as d:
+            root, end = Path(d), ms("2026-12-14T14:40:00Z")
+            cli.publish(rd("OK", 60, 70), root, end + M)
+            self.assertEqual(cli.publish(rd("OK", 90, 20), root, end + 4 * M), "REPLACE")
+            f = root / "data" / "history" / "2026-12-14" / "0730.json"
+            r = json.loads(f.read_text())
+            self.assertEqual(r["publication"]["revision"], 2)
+            self.assertEqual(len(r["priorRevisions"]), 1)
+            s = sc.load_v2(str(root / "data" / "history"))["v2.all.volumeBuy"]
+            self.assertEqual(s, [(end + M, 70.0, ms("2026-12-14T14:30:00Z"))])   # first published value/time
 
 
 # ------------------------------------------------------------------ scoring

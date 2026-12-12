@@ -37,7 +37,7 @@ AZ = ZoneInfo("America/Phoenix")
 UTC = timezone.utc
 
 SCHEMA = "engine25.indexCardsV2Shadow@2"
-VERSION = "v2.1-shadow"
+VERSION = "v2.2-shadow"
 BAR_MS = 600_000
 OPEN_MIN = 9 * 60 + 30
 NORMAL_CLOSE_MIN = 16 * 60
@@ -62,10 +62,12 @@ DEFAULTS = {
     "baselineSessions": 20,
     "baselineMinSessions": 5,
     "minBaselineCoveragePct": 70.0,   # weighted metrics null below this
-    "lowCoveragePct": 50.0,           # run / view / sector THIN below this
-    "minDirectional": 10,             # up+down below this -> THIN
-    "feedFailurePct": 5.0,            # failed requests above this -> FEED_FAILURE (fail closed)
-    "viewUnavailableFailPct": 20.0,
+    "lowCoveragePct": 50.0,           # view / sector THIN below this (provisional, shadow)
+    "floorMin": 5, "floorMax": 25, "floorFrac": 0.20,  # sample floor max(5, min(25, ceil(0.2*eligible)))
+    "minEvents": 5,                   # NH+NL or UP3+DOWN3 events below this -> metric THIN
+    "feedFailurePct": 5.0,            # run: failed requests above this -> FEED_FAILURE (fail closed)
+    "viewDegradedFailPct": 5.0,       # view/sector: above this -> DEGRADED
+    "viewUnavailableFailPct": 20.0,   # view/sector: above this -> UNAVAILABLE
 }
 
 UP, DOWN, UNCH, UNKNOWN = "UP", "DOWN", "UNCHANGED", "UNKNOWN"
@@ -277,59 +279,103 @@ def obs_10m(bars, fetch_status: str, candle: int, now_ms: int, baseline=None):
 
 
 def hourly_bars(by_slot: Dict[int, Dict[str, Any]], day: str) -> List[Optional[Dict[str, Any]]]:
-    """Aggregate this session's 10m bars into session hours. None = no bar in that hour."""
+    """Aggregate one session's 10m bars into session hours. None = no valid bar in the hour.
+    Endpoint policy: `closeAtHourEnd` (final slot present and valid) is required for an
+    authoritative close; `volumeComplete` requires every present bar to have valid volume."""
     out = []
     for first, last in hours_of_day(day):
-        bs = [by_slot[s] for s in range(first, last + 1) if s in by_slot and by_slot[s]["valid"]]
+        present = [by_slot[s] for s in range(first, last + 1) if s in by_slot]
+        bs = [b for b in present if b["valid"]]
         if not bs:
             out.append(None)
             continue
         vols = [b["v"] for b in bs if b["volumeValid"]]
+        expected = last - first + 1
         out.append({"o": bs[0]["o"], "h": max(b["h"] for b in bs), "l": min(b["l"] for b in bs),
-                    "c": bs[-1]["c"], "v": sum(vols) if vols else None, "volumeValid": bool(vols),
-                    "valid": True, "slotsPresent": len(bs), "slotsExpected": last - first + 1,
+                    "c": bs[-1]["c"], "v": sum(vols) if vols else None,
+                    "volumeValid": bool(vols), "volumeComplete": len(vols) == len(bs),
+                    "valid": True, "slotsPresent": len(bs), "slotsExpected": expected,
+                    "slotsMissing": expected - len(present), "invalidSlots": len(present) - len(bs),
                     "closeAtHourEnd": (last in by_slot and by_slot[last]["valid"])})
     return out
 
 
+def session_days_in(bars: List[Dict[str, Any]], upto_day: str) -> List[str]:
+    return sorted({session_date(b["t"]) for b in bars if slot_of(b["t"]) is not None
+                   and session_date(b["t"]) <= upto_day})
+
+
 def obs_1h(bars, fetch_status: str, hour_idx: int, day: str, now_ms: int, baseline=None):
-    """One stock, one completed session hour."""
+    """One stock, one completed session hour (10m bars aggregated, no forward fill)."""
     if fetch_status not in OK_FETCH:
         return {"state": "FETCH_FAILED"}
     first, last = hours_of_day(day)[hour_idx]
-    by = regular_by_slot([b for b in bars if b["t"] + BAR_MS <= now_ms], day, slot_start(day, last))
+    fin = [b for b in bars if b["t"] + BAR_MS <= now_ms]
+    by = regular_by_slot(fin, day, slot_start(day, last))
     hb = hourly_bars(by, day)
     cur = hb[hour_idx]
     if cur is None:
+        if any(s in by for s in range(first, last + 1)):
+            return {"state": "INVALID_BAR"}
         return {"state": "NO_CURRENT_CANDLE"}
+    ok_end = lambda h: h is not None and h["closeAtHourEnd"]
     prev = lambda k: hb[hour_idx - k] if hour_idx - k >= 0 else None
-    direction = _direction(cur["c"], cur["o"]) if hour_idx == 0 else _direction(cur["c"], (prev(1) or {}).get("c"))
+    if not cur["closeAtHourEnd"]:
+        direction, ref_kind = UNKNOWN, "ENDPOINT_MISSING"
+    elif hour_idx == 0:
+        direction, ref_kind = _direction(cur["c"], cur["o"]), "BAR_OPEN"
+    else:
+        p1 = prev(1)
+        direction = _direction(cur["c"], p1["c"]) if ok_end(p1) else UNKNOWN
+        ref_kind = "PREV_HOUR" if ok_end(p1) else "PREV_HOUR_ENDPOINT_MISSING"
     slots = range(first, last + 1)
     rvol = None
-    if baseline and cur["volumeValid"] and all(s in baseline for s in slots):
+    if baseline and cur["volumeComplete"] and cur["closeAtHourEnd"] and all(s in baseline for s in slots):
         rvol = cur["v"] / sum(baseline[s] for s in slots)
-    closes = [(prev(2) or {}).get("c"), (prev(1) or {}).get("c"), cur["c"]]
-    return {"state": "OK", "dir": direction, "refKind": "BAR_OPEN" if hour_idx == 0 else "PREV_HOUR",
-            "gap": None, "volume": cur["v"], "volumeValid": cur["volumeValid"], "rvol": rvol,
-            "nhnl": _nhnl(cur["c"], [prev(2), prev(1)]) if hour_idx >= 2 else None,
-            "nhnl3": _nhnl(cur["c"], [prev(3), prev(2), prev(1)]) if hour_idx >= 3 else None,
-            "mom3": _mom3(closes) if hour_idx >= 2 else None,
-            "closeAtHourEnd": cur["closeAtHourEnd"]}
+    endpoints = cur["closeAtHourEnd"]
+    p = [prev(3), prev(2), prev(1)]
+    nhnl = _nhnl(cur["c"], [h if ok_end(h) else None for h in p[1:]]) if endpoints and hour_idx >= 2 else None
+    nhnl3 = _nhnl(cur["c"], [h if ok_end(h) else None for h in p]) if endpoints and hour_idx >= 3 else None
+    mom3 = (_mom3([h["c"] if ok_end(h) else None for h in p[1:]] + [cur["c"]])
+            if endpoints and hour_idx >= 2 else None)
+    # Slow comparator: session-hour analog of legacy v1 1h (this hour's HIGH/LOW vs the
+    # prior 10 session hours, across days, regular session only). Not identical to v1,
+    # which uses clock hours incl. extended hours.
+    slow = None
+    hist = []
+    for d in session_days_in(fin, day):
+        hd = hourly_bars(regular_by_slot(fin, d, slot_start(d, last) if d == day else 10**15), d)
+        hist.extend(hd[:hour_idx] if d == day else hd)
+    hist = [h for h in hist if h is not None]
+    if len(hist) >= 10:
+        prior = hist[-10:]
+        slow = (int(cur["h"] > max(h["h"] for h in prior)), int(cur["l"] < min(h["l"] for h in prior)))
+    return {"state": "OK", "dir": direction, "refKind": ref_kind, "gap": None,
+            "volume": cur["v"], "volumeValid": cur["volumeValid"] and cur["volumeComplete"], "rvol": rvol,
+            "nhnl": nhnl, "nhnl3": nhnl3, "mom3": mom3, "slow10": slow,
+            "closeAtHourEnd": cur["closeAtHourEnd"], "slotsMissing": cur["slotsMissing"],
+            "invalidSlots": cur["invalidSlots"], "volumeIncomplete": not cur["volumeComplete"]}
 
 
 # ------------------------------------------------------------------ aggregation
 
+COUNTS = ("eligible", "fetchFailed", "noCurrentCandle", "invalidBar", "observed",
+          "up", "down", "unchanged", "directionUnknown", "validVolume", "volumeInvalid",
+          "nhnlEligible", "nh", "nl", "nhnl3Eligible", "nh3", "nl3", "slow10Eligible", "nh10", "nl10",
+          "mom3Eligible", "up3", "down3", "withBaseline", "unusualVolume",
+          "gapUp", "gapDown", "gapFlat", "gapUnknown",
+          "closeNotAtHourEnd", "slotsMissing", "invalidSlots", "volumeIncomplete", "dirWithBaseline")
+VOLS = ("buyVolume", "sellVolume", "unchangedVolume", "unknownVolume",
+        "buyVolRvol", "sellVolRvol", "buyRvol", "sellRvol", "buyVolBaseSubset", "sellVolBaseSubset")
+
+
 def _acc():
-    return {k: 0 for k in ("eligible", "fetchFailed", "noCurrentCandle", "invalidBar", "observed",
-                           "up", "down", "unchanged", "directionUnknown", "validVolume", "volumeInvalid",
-                           "nhnlEligible", "nh", "nl", "nhnl3Eligible", "nh3", "nl3",
-                           "mom3Eligible", "up3", "down3", "withBaseline", "unusualVolume",
-                           "gapUp", "gapDown", "gapFlat", "gapUnknown", "closeNotAtHourEnd")} | {
-        "buyVolume": 0.0, "sellVolume": 0.0, "unchangedVolume": 0.0,
-        "buyVolRvol": 0.0, "sellVolRvol": 0.0, "buyRvol": 0.0, "sellRvol": 0.0, "dirWithBaseline": 0}
+    return {**{k: 0 for k in COUNTS}, **{k: 0.0 for k in VOLS}}
 
 
 STATE_KEY = {"FETCH_FAILED": "fetchFailed", "NO_CURRENT_CANDLE": "noCurrentCandle", "INVALID_BAR": "invalidBar"}
+DIR_KEY = {"UP": "up", "DOWN": "down", "UNCHANGED": "unchanged", "UNKNOWN": "directionUnknown"}
+VOL_KEY = {"UP": "buyVolume", "DOWN": "sellVolume", "UNCHANGED": "unchangedVolume", "UNKNOWN": "unknownVolume"}
 
 
 def _add(a, o, cfg=DEFAULTS):
@@ -340,32 +386,30 @@ def _add(a, o, cfg=DEFAULTS):
     a["observed"] += 1
     if o.get("closeAtHourEnd") is False:
         a["closeNotAtHourEnd"] += 1
+    a["slotsMissing"] += o.get("slotsMissing", 0)
+    a["invalidSlots"] += o.get("invalidSlots", 0)
+    if o.get("volumeIncomplete"):
+        a["volumeIncomplete"] += 1
     d = o["dir"]
-    a[{"UP": "up", "DOWN": "down", "UNCHANGED": "unchanged", "UNKNOWN": "directionUnknown"}[d]] += 1
+    a[DIR_KEY[d]] += 1
     if o["volumeValid"]:
         a["validVolume"] += 1
-        v = o["volume"]
-        if d == UP:
-            a["buyVolume"] += v
-        elif d == DOWN:
-            a["sellVolume"] += v
-        elif d == UNCH:
-            a["unchangedVolume"] += v
+        a[VOL_KEY[d]] += o["volume"]
     else:
         a["volumeInvalid"] += 1
-    if o["rvol"] is not None:
+    if o["rvol"] is not None and o["volumeValid"]:
         a["withBaseline"] += 1
         if o["rvol"] >= cfg["unusualRvol"]:
             a["unusualVolume"] += 1
         if d in (UP, DOWN):
             w = rvol_weight(o["rvol"], cfg)
             a["dirWithBaseline"] += 1
-            if d == UP:
-                a["buyVolRvol"] += o["volume"] * w; a["buyRvol"] += w
-            else:
-                a["sellVolRvol"] += o["volume"] * w; a["sellRvol"] += w
+            side = "buy" if d == UP else "sell"
+            a[f"{side}VolRvol"] += o["volume"] * w
+            a[f"{side}Rvol"] += w
+            a[f"{side}VolBaseSubset"] += o["volume"]
     for key, (e, x, y) in (("nhnl", ("nhnlEligible", "nh", "nl")), ("nhnl3", ("nhnl3Eligible", "nh3", "nl3")),
-                           ("mom3", ("mom3Eligible", "up3", "down3"))):
+                           ("slow10", ("slow10Eligible", "nh10", "nl10")), ("mom3", ("mom3Eligible", "up3", "down3"))):
         if o.get(key) is not None:
             a[e] += 1; a[x] += o[key][0]; a[y] += o[key][1]
     g = o.get("gap")
@@ -377,38 +421,75 @@ def _pct(a, b):
     return round(100.0 * a / (a + b), 2) if (a + b) > 0 else None
 
 
+def sample_floor(eligible: int, cfg=DEFAULTS) -> int:
+    return max(cfg["floorMin"], min(cfg["floorMax"], math.ceil(cfg["floorFrac"] * eligible)))
+
+
+def _metric(value, eligible, events, floor, cfg):
+    """(value, status) for an event-ratio metric. Never a fabricated value."""
+    if events == 0:
+        return None, "NO_EVENTS"
+    if eligible < floor or events < cfg["minEvents"]:
+        return value, "THIN"
+    return value, "OK"
+
+
 def _finish(a, cfg=DEFAULTS, hourly=False):
     out = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in a.items()}
     n = a["eligible"]
     fail_pct = 100.0 * a["fetchFailed"] / n if n else 100.0
     cov = round(100.0 * a["observed"] / n, 2) if n else None
+    floor = sample_floor(n, cfg)
     directional = a["up"] + a["down"]
-    if n == 0 or fail_pct > cfg["viewUnavailableFailPct"]:
+    reasons = []
+    if n == 0 or a["observed"] == 0 or fail_pct > cfg["viewUnavailableFailPct"]:
         status = "UNAVAILABLE"
-    elif cov < cfg["lowCoveragePct"] or directional < cfg["minDirectional"]:
-        status = "THIN"
+    elif fail_pct > cfg["viewDegradedFailPct"]:
+        status, reasons = "DEGRADED", ["FAILED_REQUESTS"]
     else:
-        status = "OK"
-    out["status"] = status
-    out["coveragePct"] = cov
-    out["failedPct"] = round(fail_pct, 2) if n else None
+        if cov < cfg["lowCoveragePct"]:
+            reasons.append("LOW_COVERAGE")
+        if directional < floor:
+            reasons.append("FEW_DIRECTIONAL")
+        status = "THIN" if reasons else "OK"
+    out.update({"status": status, "statusReasons": reasons, "sampleFloor": floor,
+                "coveragePct": cov, "failedPct": round(fail_pct, 2) if n else None})
+    total_valid = a["buyVolume"] + a["sellVolume"] + a["unchangedVolume"] + a["unknownVolume"]
+    dir_vol = a["buyVolume"] + a["sellVolume"]
+    base_vol = a["buyVolBaseSubset"] + a["sellVolBaseSubset"]
+    out["totalValidVolume"] = round(total_valid, 2)
+    for k, src in (("upVolumeShareOfTotalPct", "buyVolume"), ("downVolumeShareOfTotalPct", "sellVolume"),
+                   ("unchangedVolumeShareOfTotalPct", "unchangedVolume"), ("unknownVolumeShareOfTotalPct", "unknownVolume")):
+        out[k] = round(100.0 * a[src] / total_valid, 2) if total_valid else None
     base_cov = round(100.0 * a["dirWithBaseline"] / directional, 2) if directional else None
+    base_vol_cov = round(100.0 * base_vol / dir_vol, 2) if dir_vol else None
     out["baselineCoveragePct"] = base_cov
-    weighted_ok = base_cov is not None and base_cov >= cfg["minBaselineCoveragePct"]
-    vals = {
-        "stocksUpPct": _pct(a["up"], a["down"]),
-        "volumeBuyPct": _pct(a["buyVolume"], a["sellVolume"]),
-        "volumeBuyPctVolTimesRvol": _pct(a["buyVolRvol"], a["sellVolRvol"]) if weighted_ok else None,
-        "rvolDirectionalPct": _pct(a["buyRvol"], a["sellRvol"]) if weighted_ok else None,
-        "breadthPct": _pct(a["nh"], a["nl"]),
-        "momentum3Pct": _pct(a["up3"], a["down3"]),
+    out["baselineVolumeCoveragePct"] = base_vol_cov
+    weighted_ok = (status != "UNAVAILABLE" and base_cov is not None and base_cov >= cfg["minBaselineCoveragePct"])
+    up_pct = _pct(a["up"], a["down"])
+    vol_pct = _pct(a["buyVolume"], a["sellVolume"])
+    metrics = {
+        "stocksUpPct": (up_pct, "OK" if directional >= floor else ("NO_EVENTS" if directional == 0 else "THIN")),
+        "volumeBuyPct": (vol_pct, "NO_EVENTS" if dir_vol == 0 else ("OK" if directional >= floor else "THIN")),
+        "breadthPct": _metric(_pct(a["nh"], a["nl"]), a["nhnlEligible"], a["nh"] + a["nl"], floor, cfg),
+        "momentum3Pct": _metric(_pct(a["up3"], a["down3"]), a["mom3Eligible"], a["up3"] + a["down3"], floor, cfg),
     }
     if hourly:
-        vals["breadth3Pct"] = _pct(a["nh3"], a["nl3"])
-    if status == "UNAVAILABLE":
-        vals = {k: None for k in vals}
-    out.update(vals)
-    out["weightedStatus"] = "OK" if weighted_ok else "BASELINE_COVERAGE_LOW"
+        metrics["breadth3Pct"] = _metric(_pct(a["nh3"], a["nl3"]), a["nhnl3Eligible"], a["nh3"] + a["nl3"], floor, cfg)
+        metrics["breadthSlow10Pct"] = _metric(_pct(a["nh10"], a["nl10"]), a["slow10Eligible"],
+                                              a["nh10"] + a["nl10"], floor, cfg)
+    w = "OK" if weighted_ok else ("UNAVAILABLE" if status == "UNAVAILABLE" else "BASELINE_COVERAGE_LOW")
+    metrics["volumeBuyPctVolTimesRvol"] = (_pct(a["buyVolRvol"], a["sellVolRvol"]) if weighted_ok else None, w)
+    metrics["rvolDirectionalPct"] = (_pct(a["buyRvol"], a["sellRvol"]) if weighted_ok else None, w)
+    metrics["volumeBuyPctBaselineSubset"] = (_pct(a["buyVolBaseSubset"], a["sellVolBaseSubset"]) if weighted_ok else None, w)
+    statuses = {}
+    for k, (v, st) in metrics.items():
+        if status == "UNAVAILABLE":
+            v, st = None, "UNAVAILABLE"
+        out[k] = v
+        statuses[k] = st
+    out["metricStatus"] = statuses
+    out["weightedStatus"] = w
     return out
 
 
@@ -479,12 +560,17 @@ def build_reading(bars_by_symbol: Dict[str, List[Dict[str, Any]]],
                   fetch_status: Optional[Dict[str, str]] = None,
                   baselines: Optional[Dict[str, Dict[int, float]]] = None,
                   v1_flags_fn=None, v1_lookback: int = 3, cfg=DEFAULTS,
-                  built_at_ms: Optional[int] = None, extra_meta: Optional[Dict[str, Any]] = None):
+                  built_at_ms: Optional[int] = None, extra_meta: Optional[Dict[str, Any]] = None,
+                  include_1h: bool = False):
+    """include_1h is OFF by default: the 1h shadow needs the owner's explicit OK (#805)."""
     candle = latest_finished_candle(now_ms)
     out: Dict[str, Any] = {"schema": SCHEMA, "version": VERSION, "shadow": True, "evidenceOnly": True,
                            "builtAtUtc": iso(built_at_ms if built_at_ms is not None else now_ms),
                            "targetPinnedAtUtc": iso(now_ms)}
-    meta = {"rules": dict(cfg), **(extra_meta or {})}
+    meta = {"rules": dict(cfg), "oneHourEnabled": include_1h, **(extra_meta or {})}
+    if not session_info(session_date(now_ms))["calendarVerified"]:
+        out.update({"status": "CALENDAR_UNVERIFIED", "tenMinute": None, "oneHour": None, "meta": meta})
+        return out
     if candle is None:
         out.update({"status": closed_reason(now_ms), "tenMinute": None, "oneHour": None, "meta": meta})
         return out
@@ -497,7 +583,7 @@ def build_reading(bars_by_symbol: Dict[str, List[Dict[str, Any]]],
                      else "FETCH_MISSING") for s in syms}
     failed = sum(1 for s in universe if status_of[s] not in OK_FETCH)
     fail_pct = 100.0 * failed / len(universe) if universe else 100.0
-    out.update({"sessionDate": day, "calendarVerified": info["calendarVerified"],
+    out.update({"sessionDate": day, "calendarVerified": True,
                 "earlyClose": info["earlyClose"], "fetchFailedPct": round(fail_pct, 2)})
     slot = slot_of(candle)
     ten: Dict[str, Any] = {"candleStartUtc": iso(candle), "candleEndUtc": iso(candle + BAR_MS),
@@ -510,7 +596,7 @@ def build_reading(bars_by_symbol: Dict[str, List[Dict[str, Any]]],
     obs10 = {s: obs_10m(cleaned[s], status_of[s], candle, now_ms, (baselines or {}).get(s)) for s in syms}
     ten["views"] = _views(obs10, universe, sp500, cfg)
     one = None
-    if hour_idx is not None:
+    if include_1h and hour_idx is not None:
         first, last = hours_of_day(day)[hour_idx]
         start = slot_start(day, first)
         one = {"hourIndex": hour_idx, "hourStartUtc": iso(start), "hourEndUtc": iso(candle + BAR_MS),
