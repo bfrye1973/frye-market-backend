@@ -11,7 +11,12 @@ name: engine25-10m-v2-shadow
 # (NYSE calendar: holidays, early closes, DST).
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test_time:
+        description: "TEST RUN: rebuild a past moment, UTC (e.g. 2026-12-11T15:22:00Z). Leave empty for a normal run. Test output goes to branch engine25-cards-v2-tests, never the live shadow history."
+        required: false
+        default: ""
   schedule:
     - cron: "2,12,22,32,42,52 13-21 * * 1-5"
 
@@ -26,10 +31,11 @@ jobs:
       group: engine25-10m-v2-shadow
       cancel-in-progress: false
     env:
-      SHADOW_BRANCH: engine25-cards-v2
+      SHADOW_BRANCH: ${{ inputs.test_time && 'engine25-cards-v2-tests' || 'engine25-cards-v2' }}
       SHADOW_REPO: ${{ vars.ENGINE25_CARDS_V2_REPO }}
       SHADOW_TOKEN: ${{ secrets.ENGINE25_CARDS_V2_TOKEN }}
       WITH_1H: ${{ vars.ENGINE25_CARDS_V2_1H_ENABLED == '1' && '--with-1h' || '' }}
+      TEST_TIME: ${{ inputs.test_time }}
       RETENTION_DAYS: "60"
       FD_MAX_WORKERS: "10"
       POLY_KEY: ${{ secrets.POLY_KEY }}
@@ -45,7 +51,11 @@ jobs:
       - name: Pin target candle
         id: pin
         run: |
-          NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          NOW="${TEST_TIME:-}"
+          if [ -n "$NOW" ] && ! [[ "$NOW" =~ ^20[0-9]{2}-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-5][0-9]Z$ ]]; then
+            echo "test_time must look like 2026-12-11T15:22:00Z"; exit 1
+          fi
+          [ -z "$NOW" ] && NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           T=$(python scripts/build_engine25_10m_v2_shadow.py target --now "$NOW")
           echo "$T"
           echo "now=$NOW" >> "$GITHUB_OUTPUT"
@@ -97,13 +107,19 @@ jobs:
               mkdir -p /tmp/e25v2/branch && cd /tmp/e25v2/branch && git init -q -b "$SHADOW_BRANCH" \
                 && git remote add origin "$REMOTE" && cd -
             fi
-            ACTION=$(python /tmp/e25v2/build_engine25_10m_v2_shadow.py publish --reading /tmp/e25v2/reading.json --root /tmp/e25v2/branch)
+            if [ -n "${TEST_TIME:-}" ]; then
+              REL="tests/$(echo "$TEST_TIME" | tr -d ':')-run${{ github.run_id }}.json"
+              mkdir -p "/tmp/e25v2/branch/$(dirname "$REL")" && cp /tmp/e25v2/reading.json "/tmp/e25v2/branch/$REL"
+              ACTION=WRITE
+            else
+              ACTION=$(python /tmp/e25v2/build_engine25_10m_v2_shadow.py publish --reading /tmp/e25v2/reading.json --root /tmp/e25v2/branch)
+            fi
             echo "publish: $ACTION"
             case "$ACTION" in WRITE|REPLACE) ;; *) exit 0 ;; esac
             cd /tmp/e25v2/branch
             CUTOFF=$(date -u -d "-${RETENTION_DAYS} days" +%F)
             for d in data/history/*/; do [ -d "$d" ] || continue; n=$(basename "$d"); if [[ "$n" < "$CUTOFF" ]]; then git rm -rq "$d"; fi; done
-            git add data
+            git add -A .
             git -c user.email=bot@ci.local -c user.name="CI Bot" commit -qm "e25 cards v2 shadow ${{ steps.pin.outputs.candle }} ($ACTION)"
             if git push -q origin "$SHADOW_BRANCH"; then exit 0; fi
             echo "push race, retrying"; cd - >/dev/null; sleep 5
