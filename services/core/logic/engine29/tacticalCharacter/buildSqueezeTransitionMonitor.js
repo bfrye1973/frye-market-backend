@@ -125,7 +125,7 @@ function moveFromBars(bars) {
 }
 
 
-function detectRecentImpulseContext(bars, parent, fast) {
+export function detectRecentImpulseContext(bars, parent, fast) {
   const usable = (Array.isArray(bars) ? bars : [])
     .filter((bar) =>
       [closeOf(bar), barTime(bar)].every(finite)
@@ -250,7 +250,7 @@ function detectRecentImpulseContext(bars, parent, fast) {
   };
 }
 
-function detectConsolidation(bars, parent, fast) {
+export function detectConsolidation(bars, parent, fast) {
   const usable = (Array.isArray(bars) ? bars : [])
     .filter((bar) =>
       [openOf(bar), highOf(bar), lowOf(bar), closeOf(bar)].every(finite)

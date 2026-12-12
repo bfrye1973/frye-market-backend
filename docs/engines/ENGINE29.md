@@ -58,8 +58,8 @@ Engine 29 answers **"what is ES price doing right now, intraday?"**, including s
 | 0 | Baseline: golden v1, dependency inventory, function inventory, Replay extractor, this file | none | **Merged (#793, Dec 11)**; receipt scan run Dec 11 (#792) |
 | 1a | Compact public output (no raw bars), protected raw path, auth/CORS audit | API contract, versioned | **Merged (#794, Dec 11 17:23)**; live GET 657 KB → 379 KB |
 | 1b | Durable trap campaign + migration; atomic receipts; one process-wide build lock | builds can be skipped (logged) | **Merged (#795, Dec 11 17:45)** |
-| 1c | Per-lane isolation (`UNAVAILABLE` with reason), fail closed for Parent/receipt, `engine29Health` (OK / STALE / MISSING / UNAVAILABLE / NOT_APPLICABLE / SESSION_CLOSED, `criticalDataDegraded`), session-aware freshness in **shadow**; v1 `dataDegraded` kept until consumers migrate | additive | **PR open (Dec 11)** |
-| 2 | v2 live-10m lane in shadow (extract impulse / consolidation / materiality; completed bars); Squeeze v2 sole verdict | shadow | not approved |
+| 1c | Per-lane isolation (`UNAVAILABLE` with reason), fail closed for Parent/receipt, `engine29Health` (OK / STALE / MISSING / UNAVAILABLE / NOT_APPLICABLE / SESSION_CLOSED, `criticalDataDegraded`), session-aware freshness in **shadow**; v1 `dataDegraded` kept until consumers migrate | additive | **Merged (#796, Dec 11 18:53)** — Step 1 complete |
+| 2 | v2 live-10m lane in shadow (extract impulse / consolidation / materiality; completed bars); Squeeze v2 sole verdict | shadow | **PR open (Dec 11)** |
 | 3 | Weekly groups → `crossMarket/` (Engine 25 byte-identical, no circular imports) | none | not approved |
 | 4 | Lane 5 in shadow (market agreement + `participationTurn`), Engine 4 logs it | shadow | not approved; needs D2 |
 | 5 | Parent invalidation variants in shadow, measured | shadow | not approved; feeds D3 |
@@ -84,6 +84,7 @@ Engine 29 answers **"what is ES price doing right now, intraday?"**, including s
 | Dec 11 16:21–16:23 | Brian | Agreed: lane 5's goal is faster Engine 4 decisions without more wrong calls, built in shadow and scored. Start the process. |
 | Dec 11 17:12–17:13 | Brian | Don't over-study the old engine: tonight's scan is the "before" baseline; start Step 1. One "was it right?" test is built later and run on old and new side by side. |
 | Dec 11 17:22 | ChatGPT (owner direction) | Faster review standard: block only signal, data-integrity, trading-safety or demonstrated security problems; track minor items. |
+| Dec 11 18:53 | Brian | **Review rule (locked):** ChatGPT independent review only for big changes (anything changing a signal Engine 4 / Engine 6 uses for trading, switching a shadow lane live, final cutover). Smaller PRs at Claude's discretion; green CI + golden baseline + owner merge still required. |
 
 ## Open owner decisions
 - **D2:** who owns the BUYERS / SELLERS / MIXED vote: the Engine 3 Market Reader or Engine 29 lane 5? (Needed before Step 4.)

@@ -18,6 +18,7 @@ import { buildEngine29EsPriceActionContext } from "../structure/buildEsPriceActi
 import { resolveEngine29BiggerPictureCharacter } from "./resolveBiggerPictureCharacter.js";
 import { runOptionalLane } from "../laneIsolation.js";
 import { buildEngine29Health } from "../health.js";
+import { buildEngine29LiveTenMinuteV2 } from "../v2/buildLiveTenMinuteV2.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -238,6 +239,7 @@ export async function buildEngine29CrossMarketStress({
     buildSqueezeV2Observation: buildEngine29SqueezeV2Observation,
     buildTrapDetection: buildEngine29TrapDetection,
     readParticipation: readEngine25Participation,
+    buildLiveTenMinuteV2: buildEngine29LiveTenMinuteV2,
     ...deps,
   };
   const market =
@@ -335,6 +337,16 @@ export async function buildEngine29CrossMarketStress({
             move?.esLiveMonitor || null,
         }
       ), laneErrors);
+
+  // Step 2 (#792): v2 live 10m lane, SHADOW ONLY (completed bars, materiality,
+  // anti-flip). Published under marketCharacter.vnext; v1 lanes unchanged.
+  const vnextLiveTenMinute =
+    await runOptionalLane("vnextLiveTenMinute", () =>
+      lanes.buildLiveTenMinuteV2({
+        esBars: move?.esLiveMonitor?.bars || [],
+        now,
+        parent: move?.parent || move?.directionalMoveParent || null,
+      }), laneErrors);
 
   const squeezeV2Observation =
     await runOptionalLane("squeezeV2Observation", () =>
@@ -490,6 +502,13 @@ export async function buildEngine29CrossMarketStress({
 
       trap:
         trapDetection?.trap || null,
+
+      // Step 2 shadow (#792). squeezeVerdict is added by the job once the
+      // Squeeze v2 campaign is resolved.
+      vnext: {
+        shadowOnly: true,
+        liveTenMinute: vnextLiveTenMinute,
+      },
     },
 
     groups:
