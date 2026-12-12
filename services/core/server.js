@@ -87,6 +87,7 @@ import executionStateRouter from "./routes/executionState.js";
 import engine26ManualHardSignalRouter from "./routes/engine26ManualHardSignal.js";
 import futuresOhlcRouter from "./routes/futuresOhlc.js";
 import futuresMarketMeterRouter from "./routes/futuresMarketMeter.js";
+import esMasterHistoryRouter from "./routes/esMasterHistory.js";
 import { makeEngine18LevelRecordRouter } from "./routes/engine18LevelRecord.js";
 import { makeLearningEnginesRouter } from "./routes/learningEngines.js"; // Engine Learning page (read-only)
 import { startLevelRecorder } from "./logic/engine18/engine18LevelRecord.js";
@@ -283,6 +284,7 @@ app.use("/api/v1", makeEngine28GearCoachRouter()); // GET /api/v1/engine28/gear-
 app.use("/api/v1/execution-state", executionStateRouter);
 app.use("/api/v1", engine26ManualHardSignalRouter);
 app.use("/api/v1/futures/market-meter", futuresMarketMeterRouter);
+app.use("/api/v1/futures/es-master-history", esMasterHistoryRouter);
 app.use("/api/v1/spy-reaction-quality", spyReactionQuality);
 
 // --- 404 / errors ---
