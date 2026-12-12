@@ -343,7 +343,7 @@ def first_flipper(results: List[Dict[str, Any]], turns) -> List[Dict[str, Any]]:
 # TOP = a HIGH turn (prior direction up); BOTTOM = a LOW turn (prior direction down).
 
 SEQ_DEFAULTS = {"weakenPts": 10.0, "weakenHours": 2, "extremeLookbackMin": 120,
-                "burstMult": 2.0, "burstPrior": 6, "burstFlipCandles": 2,
+                "burstMult": 2.0, "burstPrior": 6, "burstFloor": 5.0, "burstFlipCandles": 2,
                 "seqPreMin": 240, "burstPostMin": 20}
 WEAKEN_METRICS = ("stocksUpPct", "volumeBuyPct")
 BURST_FLIP_METRICS = ("volumeBuyPct", "rvolDirectionalPct")
@@ -385,8 +385,8 @@ def find_weakens(hourly: List[Dict[str, Any]], es, cfg=SEQ_DEFAULTS) -> List[Dic
 
 
 def find_bursts(ten: List[Dict[str, Any]], band: float, confirm: int, cfg=SEQ_DEFAULTS) -> List[Dict[str, Any]]:
-    """(b) 10m burst: unusualVolume >= burstMult x median of the prior `burstPrior` OK readings of the
-    same session (median must be > 0), AND a confirmed flip of volumeBuyPct or rvolDirectionalPct
+    """(b) 10m burst: unusualVolume >= burstMult x max(median of the prior `burstPrior` OK readings of
+    the same session, burstFloor) -- a jump from a quiet (even zero) baseline counts -- AND a confirmed flip of volumeBuyPct or rvolDirectionalPct
     whose confirming candle is within burstFlipCandles candles of the burst candle. The burst
     reading itself must be OK (view status, and weightedStatus when published). Event time = the
     later of the two availability times. Flip BUY -> BOTTOM, SELL -> TOP."""
@@ -411,7 +411,7 @@ def find_bursts(ten: List[Dict[str, Any]], band: float, confirm: int, cfg=SEQ_DE
         if len(prior) < cfg["burstPrior"]:
             continue
         med = statistics.median(prior)
-        if med <= 0 or u < cfg["burstMult"] * med:
+        if u < cfg["burstMult"] * max(med, cfg["burstFloor"]):
             continue
         near = [f for f in flips if abs(f["c"] - r["c"]) <= cfg["burstFlipCandles"] * BAR_MS]
         for f in sorted(near, key=lambda f: max(f["t"], r["t"])):
@@ -452,7 +452,8 @@ def score_sequence(es, readings: Dict[str, List[Dict[str, Any]]], band=5.0, conf
         b = b_after[0] if b_after else (bs[0] if bs else None)
         row = {"turn": tr["kind"], "turnUtc": iso(tr["t"]), "price": tr["price"],
                "weakened": a is not None, "burst": b is not None,
-               "sequenceHeld": bool(a and b_after)}
+               "sequenceHeld": bool(a and b_after),
+               "sequenceHeldStrict": bool(a and any(b["t"] <= end for b in b_after))}
         if a:
             row["weaken"] = {"utc": iso(a["t"]), "metric": a["metric"], "from": a["from"], "to": a["to"],
                              "leadMin": round((end - a["t"]) / 60_000, 1), "pointsFromExtreme": _pts(es, a["t"], tr)}
@@ -484,6 +485,7 @@ def score_sequence(es, readings: Dict[str, List[Dict[str, Any]]], band=5.0, conf
             "readings": {"tenMinute": len(readings.get("tenMinute") or []), "oneHour": len(readings.get("oneHour") or [])},
             "weakenEvents": len(weakens), "burstEvents": len(bursts), "firings": len(firings),
             "sequenceCaught": len(held), "sequenceMissed": len(turns) - len(held),
+            "sequenceCaughtStrict": sum(1 for r in per_turn if r["sequenceHeldStrict"]),
             "weakenedOnly": sum(1 for r in per_turn if r["weakened"] and not r["sequenceHeld"]),
             "burstOnly": sum(1 for r in per_turn if r["burst"] and not r["sequenceHeld"]),
             "falseAlarms": len(false_alarms), "falseAlarmTimesUtc": [iso(f["t"]) for f in false_alarms],
@@ -527,10 +529,10 @@ def to_markdown(rep: Dict[str, Any]) -> str:
     if sq:
         lines += ["", "Turn sequence (1h weakens, then 10m burst) — lead = minutes before the turn candle end "
                   "(negative = after); pts = ES points from the low/high",
-                  "| turns | sequence caught | missed | false alarms | 1h only | 10m only | median lead (min) | "
+                  "| turns | sequence caught | caught strictly (by turn end) | missed | false alarms | 1h only | 10m only | median lead (min) | "
                   "median pts | median 1h lead (min) | median 1h pts |",
-                  "|---|---|---|---|---|---|---|---|---|---|",
-                  f"| {sq['turns']} | {sq['sequenceCaught']} | {sq['sequenceMissed']} | {sq['falseAlarms']} | "
+                  "|---|---|---|---|---|---|---|---|---|---|---|",
+                  f"| {sq['turns']} | {sq['sequenceCaught']} | {sq['sequenceCaughtStrict']} | {sq['sequenceMissed']} | {sq['falseAlarms']} | "
                   f"{sq['weakenedOnly']} | {sq['burstOnly']} | {sq['medianLeadMin']} | {sq['medianPointsFromExtreme']} | "
                   f"{sq['medianWeakenLeadMin']} | {sq['medianWeakenPointsFromExtreme']} |"]
     return "\n".join(lines) + "\n"
@@ -549,6 +551,8 @@ def main(argv=None) -> int:
     ap.add_argument("--seq-view", default="all", help="v2 view for the turn sequence (all / sp500)")
     ap.add_argument("--weaken-pts", type=float, default=SEQ_DEFAULTS["weakenPts"])
     ap.add_argument("--burst-mult", type=float, default=SEQ_DEFAULTS["burstMult"])
+    ap.add_argument("--burst-floor", type=float, default=SEQ_DEFAULTS["burstFloor"],
+                    help="burst needs unusualVolume >= burst-mult x max(prior median, floor)")
     ap.add_argument("--seq-pre-min", type=int, default=SEQ_DEFAULTS["seqPreMin"])
     ap.add_argument("--burst-post-min", type=int, default=SEQ_DEFAULTS["burstPostMin"])
     ap.add_argument("--out-json")
@@ -566,7 +570,7 @@ def main(argv=None) -> int:
     if not any(series.values()):
         print("no readings found", file=sys.stderr)
         return 2
-    seq_cfg = {"weakenPts": a.weaken_pts, "burstMult": a.burst_mult,
+    seq_cfg = {"weakenPts": a.weaken_pts, "burstMult": a.burst_mult, "burstFloor": a.burst_floor,
                "seqPreMin": a.seq_pre_min, "burstPostMin": a.burst_post_min}
     rep = score(es, series, a.reversal, a.band, a.confirm, a.pre_min, a.post_min,
                 readings=readings, seq_cfg=seq_cfg)

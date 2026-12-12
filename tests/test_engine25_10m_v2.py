@@ -533,7 +533,20 @@ class TurnSequence(unittest.TestCase):
         self.assertEqual((row["burstEvent"]["lagMin"], row["burstEvent"]["pointsFromExtreme"]), (11.0, 4.0))
         self.assertEqual((q["medianLeadMin"], q["medianPointsFromExtreme"]), (-11.0, 4.0))
         rep = sc.score(self.es, {}, readings={"oneHour": self.hour, "tenMinute": self.ten})
-        self.assertIn("| 1 | 1 | 0 | 0 | 0 | 0 | -11.0 | 4.0 | 29.0 | 7.0 |", sc.to_markdown(rep))
+        self.assertEqual((q["sequenceCaughtStrict"], row["sequenceHeldStrict"]), (0, False))  # burst 11 min after
+        self.assertIn("| 1 | 1 | 0 | 0 | 0 | 0 | 0 | -11.0 | 4.0 | 29.0 | 7.0 |", sc.to_markdown(rep))
+
+    def test_burst_from_quiet_baseline_uses_floor(self):
+        quiet = [r10(i, 70.0 if i < 20 else 30.0, 20 if i == 20 else 0) for i in range(30)]
+        b = sc.find_bursts(quiet, 5, 2)
+        self.assertEqual((len(b), b[0]["priorMedian"]), (1, 0))          # 20 >= 2 x max(0, 5)
+        low = [dict(r, unusualVolume=9 if i == 20 else 0) for i, r in enumerate(quiet)]
+        self.assertEqual(sc.find_bursts(low, 5, 2), [])                  # 9 < 10
+
+    def test_sequence_caught_strictly_by_turn_end(self):
+        early = [r10(i, 70.0 if i < 18 else 30.0, 300 if i == 18 else 100) for i in range(30)]
+        q = sc.score_sequence(self.es, {"oneHour": self.hour, "tenMinute": early})
+        self.assertEqual((q["sequenceCaught"], q["sequenceCaughtStrict"]), (1, 1))
 
     def test_sequence_missed_without_1h_weaken_or_too_late(self):
         flat_1h = [r1h(k, v) for k, v in enumerate([72, 70, 68, 66, 64])]
