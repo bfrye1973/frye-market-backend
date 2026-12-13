@@ -92,6 +92,26 @@ export function engine4ConfirmFromV8({ v8 = null, v7 = null, evaluationTimeMs = 
     if (now === null || !Number.isFinite(evalMs) || now - evalMs > config.engine4V8MaxAgeMs || evalMs > now + 1000) {
       out.blockers.push("ENGINE4_V8_STALE"); out.healthWarnings.push("ENGINE4_V8_STALE_WHILE_LIVE");
     }
+    // NEXT: independent completed 5m bar evidence is mandatory. Do not
+    // change v7's already-live gate until its separate migration.
+    if (v7?.engine3Source === "next") {
+      const t = num(evaluationTimeMs);
+      const visitStart = Date.parse(v8.visitStartedAt ?? "");
+      const one = v8.bar1 ?? {};
+      const two = v8.bar2 ?? {};
+      const a = num(one.startMs), b = num(two.startMs);
+      const ac = num(one.closeTimeMs), bc = num(two.closeTimeMs);
+      const confirmedAt = num(v8.confirmedAtBarCloseMs);
+      const evidenceOk = t !== null && Number.isFinite(visitStart) &&
+        a !== null && b !== null && ac !== null && bc !== null &&
+        confirmedAt !== null && a !== b && b > a &&
+        ac === a + 300000 && bc === b + 300000 &&
+        b >= ac && ac > visitStart && bc <= t &&
+        confirmedAt === bc && one.side === v8.side &&
+        two.side === v8.side && ["BUYERS","SELLERS"].includes(v8.side) &&
+        v8.state === "CONFIRMED";
+      if (!evidenceOk) out.blockers.push("ENGINE4_V8_COMPLETED_BAR_EVIDENCE_INVALID");
+    }
     const v7Visit = v7?.visit?.visitId ?? null;
     if (!v8.visitId || !v7Visit || String(v8.visitId) !== String(v7Visit)) out.blockers.push("ENGINE4_V8_VISIT_NOT_V7_VISIT");
     const v7Side = v7?.direction === "LONG" ? "BUYERS" : v7?.direction === "SHORT" ? "SELLERS" : null;
@@ -144,6 +164,21 @@ const up = (x) => String(x ?? "").trim().toUpperCase();
 const isDir = (d) => d === "LONG" || d === "SHORT";
 
 /** ON only for an explicit yes/true/on/1. Anything else (missing, typo) = OFF. */
+/**
+ * The legacy eight-point target threshold is deleted only for a fully
+ * activated, exact-schema Engine3 NEXT record. This is NOT a general target
+ * or geometry waiver: E26B/E7/E9 still require official stop and destination.
+ * OFF, shadow, partial switch and ordinary v7 keep the original threshold.
+ */
+export function engine3NextZoneToZoneActive({ env = process.env, confluence = null } = {}) {
+  const enabled = (name) => ["YES","TRUE","ON","1"].includes(up(env?.[name]));
+  return enabled("ENGINE3_NEXT_ENABLED") &&
+    enabled("ENGINE3_NEXT_LIVE_ENABLED") &&
+    engine3V7LiveEnabled(env) &&
+    confluence?.context?.reaction?.engine3V7?.engine3Source === "next" &&
+    confluence?.context?.reaction?.engine3V7?.nextSchema === "engine3.next.record.v1";
+}
+
 export function engine3V7LiveEnabled(env = process.env) {
   try {
     return ["YES", "TRUE", "ON", "1"].includes(up(env?.[ENGINE3_V7_LIVE_FLAG]));
@@ -342,6 +377,13 @@ export function evaluateEngine3V7LiveGate({
       gate.healthWarnings.push("ENGINE3_V7_MISSING_WHILE_LIVE");
       return gate;
     }
+    // Engine 3 next (§0c) qualifies using completed candles, not the removed
+    // v7 two-evaluation hold. Require its exact versioned adapter identity;
+    // unknown/malformed next records fail closed rather than impersonating v7.
+    const nextRequested = v7.engine3Source === "next";
+    const nextSource = nextRequested && v7.nextSchema === "engine3.next.record.v1";
+    if (nextRequested && !nextSource) gate.blockers.push("ENGINE3_NEXT_SCHEMA_INVALID");
+    if (nextSource) gate.engine3Source = "next";
     const dir = up(v7.direction);
     gate.direction = dir || null;
     gate.grade = v7.grade ?? null;
@@ -384,7 +426,10 @@ export function evaluateEngine3V7LiveGate({
     }
     if (!isDir(dir)) gate.blockers.push("ENGINE3_V7_NO_DIRECTION");
     if (v7.entryOk !== "yes") gate.blockers.push("ENGINE3_V7_ENTRY_NOT_OK");
-    if (!(gate.heldCycles !== null && gate.heldCycles >= config.minHeldCycles)) gate.blockers.push("ENGINE3_V7_HELD_LESS_THAN_2_CYCLES");
+    // Owner Dec 10 §0c: NEXT's GO is determined by completed 10m/5m
+    // evidence (or approved EMA10 ride). No second v7 hold-cycle wait.
+    // Preserve the existing v7 predicate byte-for-byte for v7 records.
+    if (!nextSource && !(gate.heldCycles !== null && gate.heldCycles >= config.minHeldCycles)) gate.blockers.push("ENGINE3_V7_HELD_LESS_THAN_2_CYCLES");
     if (gate.priceInZoneOrBand !== true) gate.blockers.push("ENGINE3_V7_PRICE_NOT_IN_ZONE_OR_BAND");
 
     const e26Zone = engine26LocationCandidate?.zoneId ?? null;
@@ -452,8 +497,33 @@ export function applyEngine3V7LivePermission({ basePaper = null, gate = null, en
     const inv = base.strategy1Phase4Contract?.invalidation ?? {};
     if (inv.candidateInvalidated === true) blockers.push("CANDIDATE_INVALIDATED");
     if (inv.locationInvalidated === true) blockers.push("LOCATION_INVALIDATED");
+    if (g?.engine3Source === "next") {
+      // Retire old-v5 reaction/participation judgments, NOT safety denials.
+      // The named, hard sources are checked again after the final Engine6
+      // permission lock and by Engine8's own execution interlocks.
+      const safe = base.strategy1Phase4Contract?.invalidation;
+      if (!safe || safe.candidateInvalidated !== false || safe.locationInvalidated !== false)
+        blockers.push("ENGINE6_NEXT_INVALIDATION_TRUTH_UNAVAILABLE");
+      if (cand?.candidateInvalidated === true || cand?.locationInvalidated === true ||
+          cand?.terminal === true || cand?.active === false)
+        blockers.push("ENGINE26_CANDIDATE_TERMINAL_OR_INVALID");
+      const isHard = (s) => [
+        "COUNT_UNCERTAIN", "CANDIDATE_INVALIDATED", "LOCATION_INVALIDATED",
+        "ENGINE8_KILL_SWITCH_ACTIVE", "ENGINE8_PAPER_OPERATOR_DISABLED",
+        "ENGINE8_PAPER_ONLY_NOT_SET", "ENGINE6_NEXT_INVALIDATION_TRUTH_UNAVAILABLE",
+      ].includes(s) || /^(?:ENGINE26.*(?:INVALID|TERMINAL|STALE|EXPIRED)|(?:ENGINE6|ENGINE7|ENGINE8).*?(?:RISK_LIMIT|KILL_SWITCH|OPERATOR_DISABLED))/.test(s);
+      for (const reason of Array.isArray(base.blockers) ? base.blockers : [])
+        if (typeof reason === "string" && isHard(reason)) blockers.push(reason);
+      // Prior count-gate denial must never be cleared by the v7-shaped adapter.
+      if (base.countGate?.status && base.countGate.status !== "OK")
+        blockers.push("COUNT_UNCERTAIN");
+    }
     const targetPoints = num(base.targetPoints);
-    if (targetPoints === null || targetPoints < 8) blockers.push("PAPER_TARGET_PATH_MISSING_OR_TOO_SMALL");
+    // Owner Dec 10 19:39 AZ: NEXT is zone-to-zone; the legacy 8-point
+    // minimum is not an entry qualification. Do not relax v7's old rule.
+    // Entry/stop/target validity remains with E26B/E7/E9/E8.
+    if (g?.engine3Source !== "next" && (targetPoints === null || targetPoints < 8))
+      blockers.push("PAPER_TARGET_PATH_MISSING_OR_TOO_SMALL");
 
     const uniq = (a) => [...new Set(a.filter(Boolean))];
     const finalBlockers = uniq(blockers);
@@ -490,7 +560,7 @@ export function applyEngine3V7LivePermission({ basePaper = null, gate = null, en
       executable: false,
       brokerExecutionAllowed: false,
       schwabExecutionAllowed: false,
-      engine3Source: "v7",
+      engine3Source: g?.engine3Source === "next" ? "next" : "v7",
       engine3V7Live: {
         version: ENGINE3_V7_LIVE_GATE_VERSION,
         flag: ENGINE3_V7_LIVE_FLAG,
@@ -517,7 +587,7 @@ export function applyEngine3V7LivePermission({ basePaper = null, gate = null, en
       warnings: uniq(warnings),
       reasonCodes: uniq([
         "ENGINE3_V7_LIVE_ENABLED",
-        "ENGINE3_SOURCE_V7",
+        g?.engine3Source === "next" ? "ENGINE3_SOURCE_NEXT" : "ENGINE3_SOURCE_V7",
         "ENGINE4_FAST_LANE_NOT_USED_FOR_APPROVAL",
         "ENGINE3_V5_DIAGNOSTIC_ONLY",
         approved ? "FAST_INTRADAY_PAPER_ALLOW" : "ENGINE3_V7_LIVE_STAND_DOWN",
@@ -578,6 +648,42 @@ export function buildEngine3V7LiveGateForCycle({ confluence = null, bars5m = [],
  * Flag ON: the v7 live permission (fail closed when the gate is missing).
  */
 export function selectEngine6PaperPermission({ env = process.env, built = null, confluence = null, engine26LocationCandidate = null } = {}) {
+  const enabled = (name) => ["YES","TRUE","ON","1"].includes(up(env?.[name]));
+  // NEXT promotion is intentionally a three-switch handshake. Half-on states
+  // must not silently fall back to the legacy v5/v7 permission.
+  if (enabled("ENGINE3_NEXT_LIVE_ENABLED")) {
+    if (!enabled("ENGINE3_NEXT_ENABLED") || !engine3V7LiveEnabled(env) ||
+        confluence?.context?.reaction?.engine3V7?.engine3Source !== "next" ||
+        confluence?.context?.reaction?.engine3V7LiveGate?.engine3Source !== "next") {
+      return {
+        ...(built && typeof built === "object" ? built : {}),
+        decision:"PAPER_STAND_DOWN",allowed:false,paperAllowed:false,
+        planningAllowed:false,ticketAllowed:false,fastIntradayPaperAllow:false,
+        standardPaperAllow:false,paperLongAllowed:false,paperShortAllowed:false,
+        intradayPaperLane:false,permissionState:"ENGINE3_NEXT_PROMOTION_NOT_READY",
+        direction:"NONE",realExecutionAllowed:false,executable:false,
+        brokerExecutionAllowed:false,schwabExecutionAllowed:false,
+        blockers:["ENGINE3_NEXT_PROMOTION_NOT_READY"],
+        reasonCodes:["ENGINE3_NEXT_PROMOTION_NOT_READY","NO_REAL_EXECUTION"],
+      };
+    }
+  }
+  // A stale NEXT adapter cannot stay authoritative across rollback. Once the
+  // NEXT live flag is OFF, its payload cannot be interpreted as legacy v7.
+  if (!enabled("ENGINE3_NEXT_LIVE_ENABLED") && engine3V7LiveEnabled(env) &&
+      confluence?.context?.reaction?.engine3V7?.engine3Source === "next") {
+    return {
+      ...(built && typeof built === "object" ? built : {}),
+      decision:"PAPER_STAND_DOWN",allowed:false,paperAllowed:false,
+      planningAllowed:false,ticketAllowed:false,fastIntradayPaperAllow:false,
+      standardPaperAllow:false,paperLongAllowed:false,paperShortAllowed:false,
+      intradayPaperLane:false,permissionState:"ENGINE3_NEXT_STALE_AFTER_ROLLBACK",
+      direction:"NONE",realExecutionAllowed:false,executable:false,
+      brokerExecutionAllowed:false,schwabExecutionAllowed:false,
+      blockers:["ENGINE3_NEXT_STALE_AFTER_ROLLBACK"],
+      reasonCodes:["ENGINE3_NEXT_STALE_AFTER_ROLLBACK","NO_REAL_EXECUTION"],
+    };
+  }
   if (!engine3V7LiveEnabled(env)) return built;
   const live = applyEngine3V7LivePermission({
     basePaper: built,

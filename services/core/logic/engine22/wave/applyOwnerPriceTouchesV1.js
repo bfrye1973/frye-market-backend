@@ -3,10 +3,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
-import {buildW4CTargetsV1} from "./buildOwnerNov29LowerDegreeResearchV1.js";
+import {buildW4CTargetsV1,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
 import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1,cLowBreachV1,cLowBreachStoreIdV1,C_LOW_BREACH_STATES,
   SUBMINUTE_W2_STAGE,SUBMICRO_SUPERSEDED_STAGE,completionLevelsStatusV1,firstCloseAboveV1} from "./minuteIiiSubmicro2V1.js";
+import {SUBMICRO_P14_C_RETEST_STAGE,evaluateP14AbcV1,p14StoreIdV1} from "./p14AbcAfterLowV1.js";
+import {SUBMICRO_TRIANGLE_WAIT_STAGE,SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE,triangleWatchV1,triangleWatchStoreIdV1,TRIANGLE_WATCH_STATES} from "./submicroTriangleWaitV1.js";
 
 const DEGREES = ["submicro", "micro", "subminute"];
 const finite = x => typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null;
@@ -840,6 +842,220 @@ function subminuteW2Commit({card,minute,submicro,disk,updates,bars10m,now}){
   }
   return commits.length?()=>{for(const c of commits)c();}:null;
 }
+// Owner 12/09 10:51 AZ: the two watch lines of the Submicro A-B-C-D-E card (closed 10m bars from the 10m bar that holds the publish time;
+// stored, never backdated). Card status follows the earlier decisive event; a fired kill line keeps its own status and headline.
+function submicroTriangleWatchCommit({card,disk,updates,bars10m,now}){
+  const w=card.watchLines;
+  const eLine=finite(w?.down?.price),through=Array.isArray(w?.up?.through)?w.up.through.map(x=>finite(x?.price)).filter(x=>x!==null):[];
+  const fromMs=Math.floor(Date.parse(card.publishFromUtc??"")/A15_BAR_MS)*A15_BAR_MS;
+  if(eLine===null||!through.length||!Number.isFinite(fromMs))return null;
+  const id=triangleWatchStoreIdV1({eLine,through,fromMs});
+  const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
+  const r=triangleWatchV1({eLine,through,fromMs,bars10m,now,stored:st});
+  if(!r)return null;
+  updates[id]=r.store;
+  if(r.down.state===TRIANGLE_WATCH_STATES.WATCHING&&r.up.state===TRIANGLE_WATCH_STATES.WATCHING)return null;
+  const f=x=>Number(x).toFixed(2);
+  return()=>{
+    const d=r.down,u=r.up;
+    const down={...w.down,status:d.state};
+    if(d.wick)down.wickBreach={barStartUtc:d.wick.barStartUtc,closeUtc:d.wick.closeUtc,low:d.wick.low};
+    if(d.close)Object.assign(down,{brokenAtUtc:d.close.closeUtc,brokenBar:{startUtc:d.close.barStartUtc,close:d.close.close},
+      label:`DOWN watch: 10m close ${f(d.close.close)} below E ${f(eLine)} — triangle dead, bear case, owner recounts`});
+    else if(d.wick)down.label=`DOWN watch: E ${f(eLine)} breached by wick (10m low ${f(d.wick.low)}), close held — flag only`;
+    const hits=u.events.filter(x=>x.event);
+    const up={...w.up,status:u.state,through:w.up.through.map(x=>{const h=u.events.find(e=>e.price===x.price)?.event;return h?{...x,closeAbove:h}:x;})};
+    if(hits.length){
+      const h=hits[hits.length-1];
+      Object.assign(up,{touchedAt:h.event.closeUtc,touchBarStartUtc:h.event.barStartUtc,
+        label:u.state===TRIANGLE_WATCH_STATES.CROSSED
+          ?`UP watch: 10m close ${f(h.event.close)} above ${f(h.price)} — triangle may have ended Minute (ii); 5 waves up and the recount are the owner's`
+          :`UP watch: 10m close ${f(h.event.close)} above ${f(h.price)} (first line) — next ${f(through[through.length-1])}; owner judges the 5 waves`});
+    }
+    card.watchLines={...w,down,up};
+    if(d.wick&&!d.close)card.flags=[...(Array.isArray(card.flags)?card.flags:[]),{type:"E_LINE_BREACHED_BY_WICK",line:eLine,...down.wickBreach,displayOnly:true,label:down.label}];
+    if(String(card.status).startsWith("KILLED"))return;
+    if(r.first==="DOWN"){card.status="TRIANGLE_DEAD_OWNER_RECOUNTS";card.headline=`SUBMICRO — A-B-C-D-E DEAD (10m close ${f(d.close.close)} below E ${f(eLine)}): bear case, owner recounts — no trades should be taken`;}
+    else if(r.first==="UP"){card.status="UP_WATCH_CROSSED_OWNER_RECOUNTS";card.headline=`SUBMICRO — A-B-C-D-E: 10m close above ${f(through[through.length-1])}; triangle may have ended Minute (ii) — owner recounts; no trades until then`;}
+  };
+}
+// aVoid=false (red (B) card, Sentinel #775): the hidden P14 A line (6990.50) no longer drives anything after the switch; the red (A)
+// must hold (6990.00) on the red (B) card drives the A-B-C void and the Minute (ii) end NOT_DONE. Stop line / hard limit / ladder unchanged.
+function submicroP14Commit({card,minute,disk,updates,bars10m,now,aVoid=true}){
+  const a=finite(card.abc?.a?.price),b=finite(card.abc?.b?.price),bCloseMs=Date.parse(card.abc?.b?.barCloseUtc??"");
+  const stopLine=finite(card.killRule?.price),stopFromMs=Math.floor(Date.parse(card.killRule?.armedFromUtc??"")/A15_BAR_MS)*A15_BAR_MS;
+  if(a===null||b===null||!Number.isFinite(bCloseMs)||stopLine===null||!Number.isFinite(stopFromMs))return null;
+  const id=p14StoreIdV1({a,b,bCloseMs,stopLine,stopFromMs});
+  const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
+  const hl=finite(card.killRule?.stopLine?.structuralHardLimit);
+  const r=evaluateP14AbcV1({a,b,bCloseMs,stopLine,stopFromMs,hardLimit:hl,bars10m,now,stored:st});
+  if(!r)return null;
+  // Six-box Minute ladder (owner 12/11 07:21 AZ, from LADDER_SIX_BOX_1211_UTC: the card carries the r1000 row): each (ii) row's status from
+  // closed 10m bars after the (i) high bar: TOUCHED (first 10m low at / below it) / BROKEN_ON_CLOSE (first 10m close below it). Close events
+  // stored once final (cLowBreachV1), never backdated; with no bar evidence a row keeps its published state (e.g. reached by the owner A low).
+  const mLv=Array.isArray(minute?.levels)&&typeof minute?.retraceStandard?.sixBoxFromUtc==="string"?minute.levels:null;
+  const hiAt=mLv?parseOwnerAnchorAzTimeV1(minute?.w1?.high?.dateAz,minute?.w1?.high?.timeAz):null;
+  const mFrom=hiAt?.timeValid?Math.floor(hiAt.ms/A15_BAR_MS)*A15_BAR_MS+A15_BAR_MS:NaN;
+  const mStore=st?.minuteLadder&&typeof st.minuteLadder==="object"?st.minuteLadder:{};
+  const mEv=mLv&&Number.isFinite(mFrom)?Object.fromEntries(mLv.filter(l=>l?.key&&finite(l.price)!==null)
+    .map(l=>{const sd=mStore[l.key]??null,w=cLowBreachV1({line:l.price+1e-9,fromMs:mFrom,bars10m,now,stored:sd}),c=cLowBreachV1({line:l.price,fromMs:mFrom,bars10m,now,stored:sd});
+      return [l.key,w&&c?{wick:w.wick,close:c.close,store:{...(w.store.wick?{wick:w.store.wick}:{}),...(c.store.close?{close:c.store.close}:{})}}:null];})):null;
+  updates[id]=mEv?{...r.store,minuteLadder:Object.fromEntries(Object.entries(mEv).filter(([,e])=>e).map(([k,e])=>[k,e.store]))}:r.store;
+  const f=x=>Number(x).toFixed(2);
+  return()=>{
+    if(mEv&&minute){
+      minute.levels=minute.levels.map(l=>{const e=mEv[l?.key];if(!e||(!e.wick&&!e.close))return l;
+        const w=e.wick??e.close,ev={verified:true,evidenceClass:"MINUTE_W2_CLOSED_10M",rule:"LOW_AT_OR_BELOW_LEVEL",list:"MINUTE_W2_RETRACE",low:finite(w.low)};
+        const touched={...l,status:"TOUCHED",touchedAt:w.closeUtc,touchedAtUtc:w.closeUtc,touchBarStartUtc:w.barStartUtc,touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchEvidence:ev};
+        // A display-only row (the hard limit) shows the wick touch only; its close break is the stop line / count dead (mustHold, gate).
+        return e.close&&l.displayOnly!==true?{...touched,status:"BROKEN_ON_CLOSE",brokenOnClose:{closeUtc:e.close.closeUtc,barStartUtc:e.close.barStartUtc,close:e.close.close},
+          brokenAtUtc:e.close.closeUtc}:touched;});
+    }
+    if(r.cLow){
+      const lo={price:r.cLow.price,barStartUtc:r.cLow.barStartUtc,touchedAt:r.cLow.closeUtc,closeUtc:r.cLow.closeUtc,source:"ES_10M_COMPLETED_OHLC",steps:r.steps.length};
+      card.cLowSoFar=lo;
+      card.abc={...card.abc,c:{...card.abc.c,lowSoFar:r.cLow.price,lowSoFarAtUtc:r.cLow.closeUtc,label:`C: retest in progress — low so far ${f(r.cLow.price)} (closed 10m bars since B)`}};
+      card.levels=card.levels.map(l=>{if(String(l?.key??"").startsWith("redAc."))return l;/* c-up rows (display only) are not retrace rows (Sentinel #776-1) */const h=r.levelTouch(l.price);return h?{...l,status:"TOUCHED",touchedAt:h.touchedAt,touchedAtUtc:h.touchedAtUtc,touchObservedAtUtc:h.touchedAt,
+        touchBarStartUtc:h.touchBarStartUtc,touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",
+        touchEvidence:{verified:true,evidenceClass:"RUNNING_C_LOW_CLOSED_10M",rule:"RUNNING_LOW_AT_OR_BELOW_LEVEL",list:"P14_C_RETEST",low:h.low}}:l;});
+    }
+    if(r.aboveB){
+      card.abc={...card.abc,confirm:{...card.abc.confirm,closeAbove:r.aboveB,status:"CLOSE_ABOVE_B_SEEN",
+        label:`10m close ${f(r.aboveB.close)} above B ${f(b)} at ${r.aboveB.closeUtc}: 5 waves up from C + owner confirm still needed`}};
+      if(card.bearCase)card.bearCase={...card.bearCase,status:"WEAKENED",weakenedAtUtc:r.aboveB.closeUtc,label:`Bear case weakened: 10m close ${f(r.aboveB.close)} above B ${f(b)} (Minute (ii) still running is less likely)`};
+    }
+    if(aVoid&&r.aWick&&card.w1MustHold){
+      card.w1MustHold={...card.w1MustHold,status:"BREACHED_BY_WICK",wickBreach:{barStartUtc:r.aWick.barStartUtc,closeUtc:r.aWick.closeUtc,low:r.aWick.price}};
+      card.flags=[...(Array.isArray(card.flags)?card.flags:[]),{type:"MUST_HOLD_BREACHED_BY_WICK",line:a,barStartUtc:r.aWick.barStartUtc,closeUtc:r.aWick.closeUtc,low:r.aWick.price,displayOnly:true,
+        label:`Must hold A ${f(a)} breached by wick: 10m low ${f(r.aWick.price)} (bar closed ${r.aWick.closeUtc}), close held above`}];
+    }
+    if(aVoid&&r.aClose){
+      // A 10m close below A: the P14 A-B-C is void; Minute (ii) still running — watch for a new low (owner 12/11 06:43 AZ: not a stop when the
+      // stop line is the parent hard limit; the stop branch below handles a stop line at A). One bar = one phone message (#708).
+      const x=r.aClose,vt="Minute (ii) still running — watch for a new low";
+      card.w1MustHold={...card.w1MustHold,status:"BROKEN",brokenAtUtc:x.closeUtc,brokenBar:{startUtc:x.barStartUtc,close:x.close}};
+      card.abc={...card.abc,status:"VOID",patternDead:{atUtc:x.closeUtc,barStartUtc:x.barStartUtc,close:x.close,label:`P14 A-B-C void: 10m close ${f(x.close)} below A ${f(a)} — ${vt}`}};
+      card.countVoid={reason:"P14_CLOSE_BELOW_A",since:x.closeUtc,cLowSoFar:finite(card.cLowSoFar?.price),label:`P14 A-B-C void: 10m close ${f(x.close)} below A ${f(a)} — ${vt}`};
+      if(card.bearCase)card.bearCase={...card.bearCase,status:"IN_FORCE",inForceAtUtc:x.closeUtc,label:`Bear case in force: ${vt}`};
+      card.status="ABC_VOID_MINUTE_II_RUNNING";
+      card.headline=`SUBMICRO — P14 A-B-C VOID (10m close ${f(x.close)} below A ${f(a)}): ${vt}`;
+      card.expectedNext={...card.expectedNext,active:false,after:"NEW LOW",label:`None — A-B-C void; ${vt}`};
+      card.voidedLevels=card.levels;card.levels=[];
+      card.levelsLabel=`NO LIVE C RETEST LEVELS (A-B-C void; history in voidedLevels)`;
+      if(minute&&minute.waveEnd)minute.waveEnd={...minute.waveEnd,status:"NOT_DONE",statusChangedAtUtc:x.closeUtc,
+        label:`(ii) end candidate ${f(a)} not done: 10m close ${f(x.close)} below A — ${vt}`};
+      if(minute&&minute.status==="CANDIDATE")minute.status="W2_STILL_RUNNING";
+    }
+    const k=r.stop;
+    if(k&&k.close){
+      card.killRule={...card.killRule,firedAtUtc:k.close.closeUtc,firedBar:{startUtc:k.close.barStartUtc,close:k.close.close}};
+      // Stop line = A (default): pattern dead + stop; at the hard limit: count dead.
+      const atA=stopLine===a;
+      card.status=atA?"KILLED_STOP_LINE_PATTERN_DEAD":"KILLED_MINUTE_II_HARD_LIMIT";
+      card.headline=`STOP LINE ${f(stopLine)} BROKEN (10m close ${f(k.close.close)}) — ${card.killRule.alternate}`;
+      card.expectedNext={...card.expectedNext,active:false,after:"OWNER RECOUNTS",label:`None — ${card.killRule.label}`};
+      if(minute&&minute.mustHold){minute.mustHold={...minute.mustHold,status:"BROKEN",brokenAtUtc:k.close.closeUtc,brokenBar:{startUtc:k.close.barStartUtc,close:k.close.close}};minute.status=atA?"W2_STILL_RUNNING_STOP_LINE_BROKEN":"COUNT_DEAD";}
+    }else if(k&&k.wick&&minute&&minute.mustHold){
+      minute.mustHold={...minute.mustHold,status:"BREACHED_BY_WICK",wickBreach:{barStartUtc:k.wick.barStartUtc,closeUtc:k.wick.closeUtc,low:k.wick.low}};
+    }
+    // Sentinel #726: a 10m close below the Minute (ii) hard limit = COUNT DEAD on both cards (whatever the stop line is).
+    const h=r.hardClose;
+    if(h&&hl!==null){
+      const lbl=`10m close ${f(h.close)} below the Minute (ii) hard limit ${f(hl)}: count dead, owner recounts`;
+      card.status="KILLED_MINUTE_II_HARD_LIMIT";
+      card.headline=`SUBMICRO — COUNT DEAD: ${lbl}`;
+      card.countDead={reason:"MINUTE_II_HARD_LIMIT_CLOSE_BELOW",line:hl,closeUtc:h.closeUtc,barStartUtc:h.barStartUtc,close:h.close,label:lbl};
+      if(card.countVoid)card.countVoid={...card.countVoid,label:`COUNT DEAD — ${lbl}`};
+      if(card.bearCase)card.bearCase={...card.bearCase,status:"COUNT_DEAD",label:`Count dead (${lbl})`};
+      card.expectedNext={...card.expectedNext,active:false,after:"COUNT DEAD (owner recounts)",label:`None — ${lbl}`};
+      if(minute){
+        minute.status="COUNT_DEAD";
+        minute.headline=`MINUTE — KILLED_MINUTE_II_HARD_LIMIT: ${lbl}`;
+        if(minute.killRule)minute.killRule={...minute.killRule,firedAtUtc:h.closeUtc,firedBar:{startUtc:h.barStartUtc,close:h.close}};
+        if(minute.waveEnd)minute.waveEnd={...minute.waveEnd,status:"KILLED",statusChangedAtUtc:h.closeUtc,label:`(ii) count dead: ${lbl}`};
+        if(minute.mustHold&&minute.mustHold.status!=="BROKEN")minute.mustHold={...minute.mustHold,status:"BROKEN",brokenAtUtc:h.closeUtc,brokenBar:{startUtc:h.barStartUtc,close:h.close}};
+        minute.countDead=card.countDead;
+      }
+    }
+  };
+}
+// Owner 12/11 10:27-10:29 AZ (from the switch in the anchors file): Submicro red (B) DOWN after the red (A) a-b-c. Same closed-10m-bar
+// evaluation as the P14 card (evaluateP14AbcV1) with: running low below the red (A) end from its bar close = (B) low so far (six-box rows
+// TOUCHED by the first step that reached them); first 10m close below the (A) start = (A)-(B)-(C) void (alert, no stop); the one stop line
+// (unchanged; a 10m close below = stop, count dead) and the Minute (ii) hard limit. A 10m close above the red (A) end = flag (owner checks).
+// Own store id (different points), so nothing is backdated; touches older than the last processed bar are seeded silently by #708.
+function submicroRedBCommit({card,minute,disk,updates,bars10m,now}){
+  const a=finite(card.hardLimit?.price),b=finite(card.redA?.to?.price),bCloseMs=Date.parse(card.abc?.c?.barCloseUtc??"");
+  const stopLine=finite(card.killRule?.price),stopFromMs=Math.floor(Date.parse(card.killRule?.armedFromUtc??"")/A15_BAR_MS)*A15_BAR_MS;
+  if(a===null||b===null||!Number.isFinite(bCloseMs)||stopLine===null||!Number.isFinite(stopFromMs))return null;
+  const id=JSON.stringify(["e22","submicroRedBAfterRedA",{a,b,bCloseUtc:new Date(bCloseMs).toISOString(),stopLine}]);
+  const st=disk[id]&&typeof disk[id]==="object"&&!Array.isArray(disk[id])?disk[id]:null;
+  const hl=finite(card.killRule?.stopLine?.structuralHardLimit);
+  const r=evaluateP14AbcV1({a,b,bCloseMs,stopLine,stopFromMs,hardLimit:hl,bars10m,now,stored:st});
+  if(!r)return null;
+  updates[id]=r.store;
+  const f=x=>Number(x).toFixed(2);
+  // Owner 12/11 11:39 AZ "price touched fib it turns green": c-up rows (redAc.*) turn TOUCHED on the first closed 10m bar
+  // (from the b bar close) whose high reached the row. Point in time: only bars closed by now. Display only (readers skip them).
+  const cUpFromMs=Date.parse(card.abc?.b?.barCloseUtc??"");
+  const cUpBars=Number.isFinite(cUpFromMs)?(Array.isArray(bars10m)?bars10m:[]).map(x=>{const raw=x?.time??x?.timestamp??x?.t;const p=typeof raw==="string"&&!/^\d+$/.test(raw)?Date.parse(raw):Number(raw);
+    const t=Number.isFinite(p)?(p<1e11?p*1000:p):NaN;return{t,h:finite(Number(x?.high??x?.h))};}).filter(x=>Number.isFinite(x.t)&&x.t>=cUpFromMs&&x.t+A15_BAR_MS<=now&&x.h!==null).sort((x,y)=>x.t-y.t):[];
+  return()=>{
+    if(cUpBars.length)card.levels=card.levels.map(l=>{
+      if(!String(l?.key??"").startsWith("redAc."))return l;
+      const hit=cUpBars.find(x=>x.h>=l.price);if(!hit)return l;
+      const startUtc=new Date(hit.t).toISOString(),closeUtc=new Date(hit.t+A15_BAR_MS).toISOString();
+      return{...l,status:"TOUCHED",...(l.status==="TAGGED"?{tagged:true}:{}),touchedAt:closeUtc,touchedAtUtc:closeUtc,touchObservedAtUtc:closeUtc,touchBarStartUtc:startUtc,
+        touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchEvidence:{verified:true,evidenceClass:"C_UP_HIGH_CLOSED_10M",rule:"HIGH_AT_OR_ABOVE_LEVEL",list:"RED_A_C_UP",high:hit.h}};
+    });
+    if(r.cLow){
+      card.bLowSoFar={price:r.cLow.price,barStartUtc:r.cLow.barStartUtc,touchedAt:r.cLow.closeUtc,closeUtc:r.cLow.closeUtc,source:"ES_10M_COMPLETED_OHLC",steps:r.steps.length};
+      card.waves=(card.waves??[]).map(w=>w?.wave==="B"?{...w,lowSoFar:r.cLow.price,lowSoFarAtUtc:r.cLow.closeUtc}:w);
+      card.levels=card.levels.map(l=>{if(String(l?.key??"").startsWith("redAc."))return l;/* c-up rows (display only) are not retrace rows (Sentinel #776-1) */const h=r.levelTouch(l.price);return h?{...l,status:"TOUCHED",touchedAt:h.touchedAt,touchedAtUtc:h.touchedAtUtc,touchObservedAtUtc:h.touchedAt,
+        touchBarStartUtc:h.touchBarStartUtc,touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",
+        touchEvidence:{verified:true,evidenceClass:"RUNNING_B_LOW_CLOSED_10M",rule:"RUNNING_LOW_AT_OR_BELOW_LEVEL",list:"RED_B_RETRACE",low:h.low}}:l;});
+    }
+    if(r.aboveB&&card.bearCase)card.bearCase={...card.bearCase,status:"WEAKENED",weakenedAtUtc:r.aboveB.closeUtc,label:`Bear case weakened: 10m close ${f(r.aboveB.close)} above the red (A) end ${f(b)}`};
+    if(r.aboveB){
+      card.flags=[...(Array.isArray(card.flags)?card.flags:[]),{type:"CLOSE_ABOVE_RED_A_END",line:b,closeUtc:r.aboveB.closeUtc,close:r.aboveB.close,displayOnly:true,
+        label:`10m close ${f(r.aboveB.close)} above the red (A) end candidate ${f(b)}: (A) may be extending — owner checks`}];
+    }
+    if(r.aWick&&card.w1MustHold){
+      card.w1MustHold={...card.w1MustHold,status:"BREACHED_BY_WICK",wickBreach:{barStartUtc:r.aWick.barStartUtc,closeUtc:r.aWick.closeUtc,low:r.aWick.price}};
+    }
+    if(r.aClose){
+      const x=r.aClose,vt="Minute (ii) still running — watch for a new low";
+      card.w1MustHold={...card.w1MustHold,status:"BROKEN",brokenAtUtc:x.closeUtc,brokenBar:{startUtc:x.barStartUtc,close:x.close}};
+      card.abc={...card.abc,status:"VOID",patternDead:{atUtc:x.closeUtc,barStartUtc:x.barStartUtc,close:x.close,label:`(A)-(B)-(C) void: 10m close ${f(x.close)} below ${f(a)} — ${vt}`}};
+      card.countVoid={reason:"RED_B_CLOSE_BELOW_RED_A_START",since:x.closeUtc,cLowSoFar:finite(card.bLowSoFar?.price),label:`(A)-(B)-(C) void: 10m close ${f(x.close)} below the (A) start ${f(a)} — ${vt}`};
+      card.status="RED_ABC_VOID_MINUTE_II_RUNNING";
+      card.headline=`SUBMICRO — (A)-(B)-(C) VOID (10m close ${f(x.close)} below ${f(a)}): ${vt}`;
+      card.expectedNext={...card.expectedNext,active:false,after:"NEW LOW",label:`None — (A)-(B)-(C) void; ${vt}`};
+      card.voidedLevels=card.levels;card.levels=[];
+      card.levelsLabel="NO LIVE RED (B) LEVELS ((A)-(B)-(C) void; history in voidedLevels)";
+      if(card.bearCase)card.bearCase={...card.bearCase,status:"IN_FORCE",inForceAtUtc:x.closeUtc,label:`Bear case in force: ${vt}`};
+      // The red (A) must hold drives the Minute (ii) end after the switch (same close, both cards; Sentinel #775).
+      if(minute&&minute.waveEnd)minute.waveEnd={...minute.waveEnd,status:"NOT_DONE",statusChangedAtUtc:x.closeUtc,
+        label:`(ii) end candidate not done: 10m close ${f(x.close)} below the Submicro red (A) start ${f(a)} — ${vt}`};
+      if(minute&&minute.status==="CANDIDATE")minute.status="W2_STILL_RUNNING";
+    }
+    const k=r.stop;
+    if(k&&k.close){
+      card.killRule={...card.killRule,firedAtUtc:k.close.closeUtc,firedBar:{startUtc:k.close.barStartUtc,close:k.close.close}};
+      card.status="KILLED_MINUTE_II_HARD_LIMIT";
+      card.headline=`STOP LINE ${f(stopLine)} BROKEN (10m close ${f(k.close.close)}) — ${card.killRule.alternate}`;
+      card.expectedNext={...card.expectedNext,active:false,after:"OWNER RECOUNTS",label:`None — ${card.killRule.label}`};
+    }
+    const h=r.hardClose;
+    if(h&&hl!==null){
+      const lbl=`10m close ${f(h.close)} below the Minute (ii) hard limit ${f(hl)}: count dead, owner recounts`;
+      card.status="KILLED_MINUTE_II_HARD_LIMIT";
+      card.headline=`SUBMICRO — COUNT DEAD: ${lbl}`;
+      card.countDead={reason:"MINUTE_II_HARD_LIMIT_CLOSE_BELOW",line:hl,closeUtc:h.closeUtc,barStartUtc:h.barStartUtc,close:h.close,label:lbl};
+      card.expectedNext={...card.expectedNext,active:false,after:"COUNT DEAD (owner recounts)",label:`None — ${lbl}`};
+    }
+  };
+}
 const parentCStartMs=w=>{const p=parseOwnerAnchorAzTimeV1(w?.parentLegs?.bHigh?.dateAz,w?.parentLegs?.bHigh?.timeAz);return p.timeValid?p.ms:Infinity;};
 function w5ProjectionTouches({degree,card,oldCard,disk,updates,assign,assignScenario,bars10m,now}){
   const lo=finite(card.w4Low?.price),min=finite(card.minimum?.above),cap=finite(card.cap?.below);
@@ -912,6 +1128,38 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         // C wave end runs on it (part (a): no hard limit, no Submicro 2 low on this card, so nothing else fires).
         if(w5Card?.stage===SUBMICRO_SUPERSEDED_STAGE){
           const c=submicro2InMinuteIiiCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
+          if(c)assignScenario.push(c);
+          continue;
+        }
+        // Owner 12/09 10:51 AZ (from 17:51Z): Submicro A-B-C-D-E waiting on direction. (1) the Minute (ii) C wave end for the Minute card
+        // (inputs kept off this card's published wave end); (2) the kill line / Minute must hold / C extending, same evaluation and store ids
+        // the 22:03Z-17:51Z Subminute card used (so the Minute card is unchanged); (3) the two watch lines.
+        if(w5Card?.stage===SUBMICRO_TRIANGLE_WAIT_STAGE||w5Card?.stage===SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE){
+          const inputs=w5Card.minuteIiCInputs&&typeof w5Card.minuteIiCInputs==="object"?w5Card.minuteIiCInputs:null;
+          const c1=inputs?submicro2InMinuteIiiCommit({card:inputs,minute:nov29.minute,disk,updates,bars10m,now}):null;
+          if(c1)assignScenario.push(c1);
+          if(w5Card.killRule){
+            const c2=subminuteW2Commit({card:w5Card,minute:nov29.minute,submicro:inputs,disk,updates,bars10m,now});
+            if(c2)assignScenario.push(c2);
+          }
+          const c3=submicroTriangleWatchCommit({card:w5Card,disk,updates,bars10m,now});
+          if(c3)assignScenario.push(c3);
+          continue;
+        }
+        // Owner 12/11 06:05 AZ (from 13:05Z): Submicro P14 A-B-C after the Minute (ii) low (C retest running low, must hold A, close above
+        // B, the one stop line; the Minute card's must hold is the same stop line).
+        // Owner 12/11 10:27-10:29 AZ (from the switch): Submicro red (B) after the red (A) a-b-c. The kept P14 card (p14History) runs on with
+        // its own store ids, so the Minute card (six-box rows, stop line, hard limit, (ii) end) is exactly as before; then the red (B) layer.
+        if(w5Card?.stage===SUBMICRO_RED_B_STAGE||w5Card?.stage===SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE){
+          const h=w5Card.p14History&&w5Card.p14History.stage===SUBMICRO_P14_C_RETEST_STAGE?w5Card.p14History:null;
+          const c0=h?submicroP14Commit({card:h,minute:nov29.minute,disk,updates,bars10m,now,aVoid:w5Card.stage!==SUBMICRO_RED_B_STAGE}):null;
+          if(c0)assignScenario.push(c0);
+          const c1=w5Card.stage===SUBMICRO_RED_B_STAGE?submicroRedBCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now}):null;
+          if(c1)assignScenario.push(c1);
+          continue;
+        }
+        if(w5Card?.stage===SUBMICRO_P14_C_RETEST_STAGE){
+          const c=submicroP14Commit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
           if(c)assignScenario.push(c);
           continue;
         }

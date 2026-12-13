@@ -86,7 +86,9 @@ test("a held 10m break still hands the midline over (P3, unchanged): ON the LONG
 
 test("true 50/50 (10m closes alternate above / below, no owner, no run): ON = NEUTRAL 'negotiation at the midline: neither side holding yet'; no new call from either side; mirror", () => {
   for (const mirror of [false, true]) {
-    const on = run(fiftyFifty(), { on: true, mirror, to: 182 });
+    // SYNTHETIC 50/50 shape built under the Dec 8 20% buffer; pinned at 20% (owner set the shared buffer back to 15% on
+    // Dec 10). This test checks the P12 negotiation mechanics, not the buffer size (see engine3V7ZoneBuffer.test.js).
+    const on = run(fiftyFifty(), { on: true, mirror, to: 182, config: { ...C, location: { ...C.location, bandPctOfWidth: 0.2 } } });
     const win = between(on, "09:27", "10:00");
     assert.ok(win.length > 20);
     for (const o of win) {

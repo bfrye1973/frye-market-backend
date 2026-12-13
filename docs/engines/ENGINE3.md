@@ -3,9 +3,171 @@
 **Owner:** Brian · **Lead:** Claude Engine 3 Lead · **Independent review:** Sentinel · **Auditor:** ChatGPT Engine 3 · Umbrella issue **#446** (label `engine3`).
 **This file is the single source of Engine 3's rules.** Bots read it; they never carry their own copy of a rule or a number. History, the v5 audit, the R1–R6 build log and case evidence: `docs/engines/ENGINE3_HISTORY.md`. Owner wording of every rule: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (cited as §n). If this file and the owner doc disagree, the owner doc wins and this file is corrected.
 
-Last rewrite: Dec 8 2026 (owner: "rebuild for the long run").
+Last rewrite: Dec 8 2026 (owner: "rebuild for the long run"). **§0 rebuild plan owner-locked Dec 10 2026.**
 
 ---
+
+## 0. REBUILD PLAN — OWNER-LOCKED Dec 10 2026 (09:36 AZ: "i agree with this game plan lock this in")
+
+**Why:** root-cause audit (claude.ai Project doc `claude/ENGINE3_ROOT_CAUSE_AUDIT_2026-12-10.md`):
+- Too many ways to say GO, most not the owner's rules (old 1m/5m momentum paths).
+- Decisions made every minute, in the middle of candles.
+- Patches stacked on patches.
+- Same diagnosis as the Dec 2 audit, which failed because old logic was carried in and the process was never enforced.
+
+**Owner's first priority (Dec 10 09:32):** Engine 3 must **read and understand price action in the zone**, not just count 10m closes.
+
+**FREEZE (now):** no Engine 3 logic changes except this rebuild. New bad trades and misses go into the case list (golden set), never into code. Hotfix only for a crash or wrong data (labeled HOTFIX).
+
+**The order (each step proven before the next):**
+1. **Reader first (foundation).** Take the price-action reading code out of today's engine and make it a reader that only DESCRIBES what price is doing in the zone, on every timeframe. It never says GO.
+   - What it describes: edge sweeps that close back inside, midline tests and who defends them (shrinking or growing bounces), speed of arrival / base / fast drop, absorption, failed and held breaks, 10m closes vs the midline, and what Engine 22 / Engine 18 show at the same levels.
+   - First deliverable: a list of every reading piece in today's code (what it detects, timeframe, owner rule or not). The owner marks each one keep / change / drop.
+2. **Check that the reader sees what the owner sees.** Run it on the past cases and live, next to the owner's chart. It's right only when its description matches his. No decisions yet.
+3. **Add the decision on top.** The owner's rules turn the reading into LONG / SHORT / wait. One reading piece alone (one 5m wick, a few momentum bars) can light a siren, never a GO. The GO comes when the reading adds up to who controls the midline on completed candles (§10).
+4. **Add the rest, one piece at a time:** entry timing (§10.5, 2nd candle), Engine 22 / Engine 18 grades, the GO window.
+
+**Golden set:** every case from Nov 24 on (wins, losses, misses, bad GOs), each labeled by the owner with what Engine 3 should have done. The new engine must pass all of them. Afterwards they become a required GitHub test: a change that breaks one cannot merge.
+
+**Rules for the build:**
+- Start from the owner's rules. Nothing is carried over from old code "because it fits."
+- Build beside today's engine, in shadow. Today's engine stays live until the owner switches.
+- Delete what is replaced, in the same plan.
+- Every PR: owner rule, root cause, history, replay (merge gate). Independent review on the exact commit. Owner "merge ###" / "go".
+
+## 0b. CHART READER (AI that looks at the chart) — OWNER-LOCKED Dec 10 2026 (10:52 AZ: "i want you to lock this right now and create a bot with an assistant ... so we don't forget")
+
+Full playbook: `docs/engine3/CHART_READER.md`. Part of rebuild step 1 (reading), proven in step 2.
+- **Pictures + all candles:** Engine 3 reads every timeframe (1m to daily, completed only) and makes chart pictures at each
+  10m close (last 2 h of 5m, last 8 h of 10m, owner zones drawn on), plus the last 30 / 60 / 120 min and the day's
+  bigger picture in exact numbers.
+- **Two halves:** the code reader is the measuring tape (exact, repeatable); the **Chart Reader** AI is the trader's eye
+  (looks at the pictures + code facts, writes the same five answers every 10m: control, last hour, bigger picture,
+  agree with the code or not, what would change its mind). It describes only; it never says buy / sell / GO.
+- **Combine:** agree = strong read; disagree = CONFLICT flag. **The AI can only make the system more careful**: once
+  promoted it may block or downgrade a GO, never create one. AI down or slow → code alone, never wait.
+- **Rollout:** pictures + facts → Chart Reader in shadow (no effect on trades) → block power only after it passes the
+  golden set and the owner says go. The live AI costs money (Claude API, ~$60/month estimate) → **owner OK first**.
+- **Learning loop:** the **Chart Coach** (its assistant) grades every read, keeps owner-labeled examples and
+  owner-approved lessons, turns a mistake repeated 3 times into a root-cause proposal, publishes a weekly scorecard,
+  and re-tests any new model on the golden set before a swap. Files: `docs/engine3/chart/`.
+- **Engine 22 at the zones — Engine 22 Zone Learner (AI bot) + Engine 22 Zone Developer (AI developer)** (owner Dec 10
+  13:26 AZ: "write an AI bot that actually is able to learn this to be able to teach our new bot, so we don't forget";
+  13:36 AZ: an AI bot **and** an AI developer that only learn Engine 22; 13:39 AZ: the Learner reads **every hour for right now**). A Submicro fib level at / near a midline = the likely turn (price often
+  grabs the liquidity there and snaps back); a poke through is often the grab, only a held 10m break or Engine 22's kill ends
+  it; price action always wins. Trust ladder: **now context + grade only** (never starts or blocks a trade) → act faster at
+  its level → help start a GO, each step only with the owner's OK and the Zone Learner's scorecard
+  (`docs/engine3/chart/ENGINE22_AT_ZONES.md`, `ENGINE22_SCORECARD.md`).
+
+## 0d. MARKET READER (AI that reads the cockpit) — owner Dec 11 2026 10:58–11:00 AZ
+- Owner: "create an ai developer to just read this … C top might be done then u look at dashboard and confirms it"; Engine 3 owns it, customized for Engines 3 and 4; **every 10 minutes, all ES futures hours**.
+- It reads the cockpit numbers (ES meter, market health, breadth, stock volume, distribution, sectors, new highs/lows, the 1h feed, alignment) plus Engine 3 / 4 / 22. It says whether the broad market **confirms or diverges** from ES, and what that means for Engine 3's midline side and Engine 4's volume side.
+- **Describes only, shadow, never a trade input.** The Chart Coach grades it. Playbook: `docs/engine3/market/MARKET_READER.md`. Switch `ENGINE3_MARKET_READER_ENABLED` (off by default).
+
+## 0c. NEW ENGINE 3 — WHAT IT DOES (owner talk-through Dec 10 2026 13:43–14:33 AZ; owner 14:33: "lets do this")
+Built beside v7 in shadow (switch OFF), from these rules only. v7 code is deleted only after the owner switches.
+Items confirmed by the owner Dec 10 14:39–14:44 AZ; simplified 18:31–18:37 AZ (who is winning, chop). Items marked OPEN wait on the owner.
+
+**Timing**
+- 1m never decides. 10m decides who owns the zone. Two 5m closes in a row decide when to act.
+- The engine decides at each completed 5m close, never every minute (owner 14:44: "start with the 5 minute and see how it
+  goes"). Data safety checks may still run every minute. Completed candles only.
+- Late entries are fixed by how we get in, not how often Engine 3 decides: the replay also measures a limit order near the
+  zone edge / midline placed when the GO fires (Engine 6/8 working limit), next to the 2nd-candle entry. Owner picks.
+- After the daily halt or the weekend it reads the candles from before the close: windows count candles, not clock time.
+
+**Who is winning (owner Dec 10 18:31–18:37 AZ — "make it very simple": above the midline longs are winning, below
+the midline shorts are winning).** One rule, read on completed candles: the last 10m close **and** the 5m close right after it.
+- Both above the midline → **longs winning**. Both below → **shorts winning**.
+- On different sides → **chop = negotiation at the midline → NEUTRAL**, with the alert **"Negotiation at the midline: a big
+  move is likely soon"** (owner 18:35–18:37). The alert wakes the Chart Reader for an extra read; Engine 3 keeps deciding at
+  every 5m close so it calls the side as soon as one side holds.
+- A close within the 0.5-pt hold band counts for the side already winning (§10.1); with nobody winning it is NEUTRAL.
+- This one rule replaces the old held break, the 3 defended tests and acceptance (6 × 10m) as GO signals.
+
+**Riding into a zone on the EMA10 (owner Dec 10 18:54–19:00 AZ).** "If price is moving into the zone and it's above the
+10 EMA, as long as price holds the 10 EMA it's gonna stay in that direction; once it crosses down it starts into neutral. It
+starts reading price action." / "Of course you can start a new trade. I wouldn't want to miss a new trade if price is screaming up."
+- Price arrives in a zone moving up (came up into it) and the last completed 10m close before the visit is **above the 10m
+  EMA10** → riding LONG. Mirror: came down into it, below the EMA10 → riding SHORT.
+- **When to GO (owner 19:03–19:06, 20:04):** a completed 5m candle **reaches the midline and closes holding past it** on
+  the ride's side (a wick to the midline that is rejected does not count, owner 20:04 "A yes"), and the gap between the
+  midline and the 10m EMA10 is **big (≥ 1× the 10m ATR frozen at the visit start: "a lot of momentum behind us")** →
+  **GO**; a new trade is allowed. A **small gap** → no ride GO; the midline rule reads it from that moment (fresh).
+  1× ATR is a starting number; the daily reviews say if it should be higher or lower.
+- **A ride GO starts only ON a midline candle (owner Dec 10 20:52 "yes", re-audit N04):** if that candle is blocked (e.g.
+  rule 16, too close to the far edge), the GO does **not** start later away from the midline; it waits for price to come
+  back to the midline and hold it again (another hit, gap still big). The first hit still decides big / small gap.
+- **Ride entry: MARKET at the GO for now (owner Dec 10 21:14: "let's hold off on that limit order stuff so we can get
+  this thing up and running", then "2").** A ride GO enters like the other GOs: a market order at the GO, only with price
+  in the zone or its approach buffer, same Engine 26 visit, healthy data; Engine 4 + Engine 6 still gate it.
+  *On hold (owner 20:04–20:05, not built):* a limit at the midline; if unfilled within 5 minutes of actually placing it,
+  a market order only inside the zone; else no trade. `rideEntryPlan()` is kept in code but not published; the replay
+  keeps it as the reference mode `RIDE_LIMIT_PLAN` (idealized: limit placed at the GO).
+- **Engine 4 still confirms the ride** (owner 20:16: "you have to wait for Engine 4 volume before Engine 6 approves it"):
+  Engine 6 approves a ride GO only after Engine 4 v8 confirms the same side in the same visit, like every other GO.
+- The ride holds while completed 10m closes stay on that side of the EMA10. During the ride the midline rule is not used
+  (rules 15 and 16b are midline rules and do not apply to the ride; rule 16, no LONG into the top from below, still applies).
+- The **first 10m close across the EMA10 ends the ride (and a ride GO) → NEUTRAL**; then Engine 3 reads the midline (who is
+  winning) using only what happens after that close.
+- **One red 10m candle during a LONG = a warning** ("sellers may be stepping in"), still LONG; mirror for a SHORT.
+- This is also how a GO carries into the next zone: the old zone's GO ends at the next zone (hand-off) and the ride carries
+  the direction there. An open trade always runs until Engine 8/9 sell everything (Engine 3 never closes a trade).
+
+**A GO needs:** price at the owner zone Engine 26 gives (Engine 3 never picks its own), price in the zone or its approach-side
+buffer, and either **the ride** (above) or **one side winning** (the midline rule) — a GO in that direction. Those are the only GO signals: the edge sweep and the
+liquidity grab (rule 19) are dropped (owner 18:47) because the rule covers them (a sweep or a grab that then holds the midline
+is that side winning). Engine 3's decision no longer depends on Engine 4 (§2 stands).
+
+**Never a GO when:**
+- Rule 15 half-zone: a SHORT in the top half or a LONG in the bottom half before a 10m close across the midline.
+- Rule 16: LONG into the top from below, SHORT into the bottom from above.
+- Rule 16b: the midline did not hold on the last 10m close plus the 5m close after it (owner 14:40: "i like this one").
+- Data safety: price feed does not match the 1m bars; **stale data: the last completed 5m candle is more than 10 minutes old**
+  (owner 19:40: "you decide"; no new GO and Engine 6 sees the record as unhealthy); Engine 26 zone mismatch.
+  Same "you decide" data rule, re-audits #2/#3 (Dec 10 evening), all fail closed (no new GO, entry "no", record unhealthy):
+  **no snapshot price** (the 1m close is shown for context only); **5m history that does not reach back to the visit
+  start** (the GO cannot be rebuilt in full); **the frozen ATR needs a full 14 10m true ranges** before the visit, else no
+  ride GO. Entry OK on the dashboard is "no" whenever the data is not healthy (re-audit N10).
+
+**Entry:** the 2nd of **two candles in a row** in the trade direction after the GO (owner 20:04 "two green candles in a row"). Setting `entryCandle` = 5m or 10m; the replay decides
+(owner 14:28: we get in late at the edges and the stop gets too big). Stop: Strategy 1, 0.25% beyond the far edge (owner-locked, Engine 8).
+
+**A GO stays on (no flicker) and ends on** (owner 18:32–18:37): the other side winning (the rule above → a GO the other way);
+**chop at the midline → the GO turns off, NEUTRAL + the negotiation alert** ("we don't know which direction it's gonna go").
+Leaving the zone does **not** end a GO (owner 18:32: "until it breaks the midline, that's when we change").
+**Price reaches the next zone → this zone's GO ends** (owner 18:44) and the ride carries the direction into the next zone
+(owner 18:54–19:00). **No time limit** (owner 18:44: "go does not end after 60 minutes
+no fill"). A wick through and back never counts.
+
+**Kept as context / alerts (never start or block a GO):**
+- Engine 22: **alert only** when a Submicro fib level is very close to a midline ("watch this level"); closeness = the zone
+  buffer max(15% width, 2 pts) (owner 14:41;
+  15% per owner 17:31: "i like this this alert will wake up your bot"). No grade bump, no Engine 22 kill. The Engine 22 Zone Learner tracks it.
+  When the alert fires (owner 14:42, "both"): the Chart Reader takes an extra read right away and the Engine 22 Zone Learner
+  looks right away. (The rule 19 "on watch" is gone with the liquidity grab, owner 18:47.)
+- **Engine 6 rule C1 is separate and stays (owner Dec 10 19:37):** when Engine 22's count is invalidated (KILLED / UNKNOWN /
+  stale), Engine 6 vetoes every new trade until the count is OK again ("we're not on the right track for Elliott wave").
+  Engine 3 still treats Engine 22 as alert only; C1 lives in Engine 6 (PR #673, switch OFF, waits on Engine 22's countGate).
+- **Engine 6's 8-point target check is dropped** (owner Dec 10 19:39: "we're trading zone to zone so that doesn't matter");
+  Engine 6 Manager makes that change (asked on PR #763).
+- Engine 18 levels shown (context only; "defender must match" deleted, owner 19:40). EMA10 travel kept (market direction, shown).
+- Shared Engine 22 card reader and the near-zone buffer file stay as they are (Engine 4 / Engine 26 / Engine 6 use them).
+
+**Grades:** none (owner 19:15: "drop the grades"). Zone Lab learns how to grade from scored GOs (`docs/engine3/GRADING.md`) and
+proposes a grade after 20+ GOs; Brian decides.
+
+**Memory:** no state file. Visit (zone + start), who is winning, frozen ATR (at visit start), last decision
+and the GO are rebuilt from the saved candles at every decision, so a restart can never keep an old GO alive.
+
+**Deleted (owner Dec 10):** paths A and B, the point score and their 4 guards; 1m chop / two-way bar / overlap; MIDLINE_HOLD;
+EDGE_HOLD; 2-cycle hold; 5m/1m cancels, anchor, box, opposing control; 5m weakening gates; R3 first-rejection cancel;
+acceptance counting closes outside the zone; the inside-zone check switched off by stable GO; stable GO ignoring warnings;
+Rule B + chop-negotiation holder machinery; defense quality score; 2 shadow copies of the engine; the state file;
+the fib reclaim GO; the Engine 22 wave-end grade bump and kill; the chase guard (for now); rule 14 (until Engine 18 is efficient);
+held break, 3 defended tests and acceptance as GO signals (18:31); the edge sweep and the liquidity grab (18:47); the 60-min GO time limit (18:44);
+the "no call on the first bar back" wait (19:15: the rules already wait for completed closes); the WATCH / SIREN sirens (19:43);
+Engine 18 "defender must match" (19:40).
 
 ## 1. Engine 3's one job
 Engine 26 says **where** (the owner's zones). **Engine 3 says what price is doing there**: is buyer or seller control developing at this zone, right now — LONG, SHORT or NEUTRAL, with a grade and whether entry is OK now.
@@ -30,7 +192,7 @@ Engine 26 says **where** (the owner's zones). **Engine 3 says what price is doin
 - **acceptance** — holding: N completed 10m closes in a row on its side (a close in the hold band counts for the holder).
 The other side takes ownership **only** on a held 10m break: a completed 10m close beyond the midline band **and** the next 10m bar also beyond.
 
-**P4 — Don't fight the owner.** While a side owns the midline, Engine 3 does not call the other direction (NEUTRAL instead, with the reason). Far-edge rejections, smaller-bar chop (P12), speed of arrival lower the owner's grade; they never flip it or block it.
+**P4 — Don't fight the owner.** While a side owns the midline, Engine 3 does not call the other direction (NEUTRAL instead, with the reason). Far-edge rejections, negotiated price on smaller bars (P12), speed of arrival lower the owner's grade; they never flip it or block it.
 
 **P5 — Momentum into an untested midline** may be followed; the first completed rejection there → NEUTRAL; repeated rejections by the other side → that side.
 
@@ -46,12 +208,12 @@ The other side takes ownership **only** on a held 10m break: a completed 10m clo
 
 **P11 — No chasing.** A GO must start legitimately: no start once price has run away from where the call was made (chase guard, rule 22) or outside the zone + buffer (P9); no long into the top of a zone from below and no short into the bottom from above (§2C, rule 16). With the stable GO (P14) these are checked **once, when the GO starts**, not every minute. (Switch off: as before, re-checked every minute.)
 
-**P12 — Chop is negotiation at the midline (owner Dec 8 2026 17:51–17:52 AZ).** *"All you need to know is if price is holding above or below the midline. All chop is, is price at a negotiated line, meaning somebody is buying a bunch of options."*
+**P12 — Negotiated price at the midline (owner Dec 8 2026 17:51–17:52 AZ; wording Dec 10 10:03 AZ: never call it "chop").** Back-and-forth at the midline is **negotiated price**: buyers and sellers are battling, or a big institution is quietly buying (or selling) in this zone, which means price may move fast once it's done. *"All you need to know is if price is holding above or below the midline. All chop is, is price at a negotiated line, meaning somebody is buying a bunch of options."*
 - Engine 3 keeps asking one question: **which side of the midline is price holding on completed 10m closes?** The side that holds owns the zone (P3: defense or acceptance; or, until then, the side of the current run of completed 10m closes, `chopNegotiation.minRunCloses10m` in code). Ownership still changes only on a held 10m break (P3).
 - **Small back-and-forth never blocks a side that is holding.** Overlapping candles, 5m closes crossing the midline, a contested midline, a 1m poke across: for the holder they lower the grade at most one step (`chopNegotiation.chopGradeSteps`, counted once), never block or neutralize the call or the entry.
 - **Engine 3 waits (NEUTRAL) only when neither side is holding** (true 50/50: no owner by defense or acceptance and no current run) while price negotiates at the midline — reason "negotiation at the midline: neither side holding yet".
 - Conflicting LONG + SHORT evidence while one side holds = the holder's side; with no holder it waits. One move is never counted twice.
-- Switch `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` (§6). Off = today's rules (rule 10 chop blocks; R4 / R2 chop rules) plus a shadow `chopNegotiationShadow`.
+- Switch `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` (§6; the old code name keeps the word). Off = the old rules (rule 10 blocks; R4 / R2 rules) plus a shadow `chopNegotiationShadow`.
 
 **P14 — A GO is stable (owner Dec 8 2026 11:31–11:37 AZ).** Once Engine 3 gives a GO (call + entry OK), it stays on; it is not re-decided every minute. A GO ends **only** on:
 - (a) a **held 10m break against it** — LONG: a completed 10m close below the midline hold band and the next completed 10m close also below (P3 shape); SHORT mirror;
@@ -91,14 +253,20 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | `ENGINE3_V7_PREOPEN_BRIEF_ENABLED` | carry the close's visit across the daily halt / weekend (P2); a GO never crosses a halt (P14 e) | **yes (Dec 8, owner: "make all your changes today go live")** | #647 |
 | `ENGINE3_V7_WAVE_END_STATE_ENABLED` | read Engine 22 wave-end CANDIDATE / CONFIRMED / KILLED (P7; KILLED also ends a GO, P14 b) | **yes (Dec 8, owner)** | #647 |
 | follows `ENGINE26_MIDLINE_ZONES` | reading area ±30 watch-only, entries per P9 (P10) | **off on purpose** (owner Dec 8: mixed replay); not merged; Engine 26 switch off | #677 (draft) |
-| `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` | P12 chop = negotiation: the side holding the midline on 10m closes is never blocked by chop (grade one step at most); 50/50 = NEUTRAL "negotiation" | **yes (Dec 8 18:43, owner)** | #706 |
+| `ENGINE3_V7_CHOP_NEGOTIATION_ENABLED` | P12 negotiated price: the side holding the midline on 10m closes is never blocked by back-and-forth at the midline (grade one step at most); 50/50 = NEUTRAL "negotiation" | **yes (Dec 8 18:43, owner)** | #706 |
 | ~~`ENGINE3_V7_R6_ENABLED`~~ | **removed Dec 8: superseded by P12 / P3** (was Engine 18 inZone read + chop modes A/B/C; never on live) | — | #590 |
 | `ENGINE3_V7_STABLE_GO_ENABLED` | P14 stable GO (`go` record, order-side fields; acceptance follows P9; `go.maxMinutes` 60) | **yes (Dec 8 16:59, owner)** | #696 |
 | `ENGINE3_V7_GO_NEXT_ZONE_END_ENABLED` | P14 (f): a GO ends when price reaches a different zone (+ its buffer); off = shadow `go.nextZoneShadow` | off (owner OK to switch) | #709 |
 | `ENGINE3_V7_FIB_RECLAIM_10M_ENABLED` | R4 rule 5 fib-band reclaim needs a completed **10m** bar (dip into the band, close back beyond the zone edge); fails on a 10m close back inside. A 5m reclaim = siren only | off (owner OK to switch) | #709 |
 | `ENGINE3_V7_GO_END_ON_FAILED_SETUP_ENABLED` | P14 (g): a reclaim GO ends on a completed 10m close back through its line | off (owner OK to switch) | #709 |
 | `ENGINE3_V7_E18_DEFENDER_MATCH_ENABLED` | Engine 18 level supports only the side its defender protects (Dec 8 bug: sellers at 7,226 counted for a LONG) | off (owner OK to switch) | #709 (was #711) |
-| (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 20% of zone width, min 2 pts (owner Dec 8) | **20%** (deployed Dec 8 10:16; was 15%) | #691 |
+| `ENGINE3_V7_HELD_MIDLINE_ENTRY_ENABLED` | Rule 16b (owner Dec 10, §10.1): no entry unless the last 2 completed 10m closes are on the call's side of the midline (±0.5 pt counts); every path, fast flip included | off (owner OK to switch) | this PR |
+| `ENGINE3_READER_ENABLED` | Rebuild step 1: publish the READER (`reader` field; describes only, never calls; `docs/engine3/READER.md`) | off (owner OK to switch) | this PR |
+| `ENGINE3_PICTURE_ENABLED` | Rebuild step 1 / §0b: every candle 1m–daily, market context (last 30/60/120 min, swings, tries, session, 1h/4h, zones today), command-center numbers, and three chart pictures at each 10m close for the Chart Reader (`docs/engine3/PICTURES.md`). Describes only | off (owner OK to switch) | engine3-picture PR |
+| `ENGINE3_CHART_READER_ENABLED` | §0b Chart Reader AI in SHADOW: reads the three pictures + facts at each 10m close (needs `ENGINE3_PICTURE_ENABLED` and the `ANTHROPIC_API_KEY` Render secret). Runaway caps only `ENGINE3_CHART_READER_MAX_PER_DAY` (300), `..._MAX_USD_PER_DAY` (50) — owner Dec 10: no limits while training; model `ENGINE3_CHART_READER_MODEL` (claude-sonnet-5-5), effort `ENGINE3_CHART_READER_EFFORT` (high). Changes nothing in trading | off (owner approved cost Dec 10; OK to switch) | engine3-chart-reader PR |
+| `ENGINE3_NEXT_ENABLED` | **New Engine 3 (§0c)** in SHADOW: runs every snapshot cycle after Engine 4 v8, publishes `engine3Next`, writes the day log (`/api/v1/engine3/next/day`), shows the "New Engine 3 (shadow)" line on the Trader View, and an Engine 22 alert wakes the Chart Reader + writes a wake for the Engine 22 Zone Learner. Nothing reads it for permission | off (owner OK to switch) | #757 |
+| `ENGINE3_NEXT_LIVE_ENABLED` | **New Engine 3 drives Engine 6**: the live gate, the GO limit and the Trader View read the new engine (v7 record shape, `engine3Source: "next"`); v7's record moves to `engine3V7Legacy`. Needs `ENGINE3_NEXT_ENABLED` and `ENGINE3_V7_LIVE_ENABLED`. Engine 6 still needs Engine 4 v8 to confirm (§7.6). **Engine 4's `ENGINE4_V8_ENGINE26_VISIT_ENABLED` (#764) must go on before or with this switch, or Engine 6 blocks every trade (visit IDs differ).** Rollback = switch off | off (owner flips after the shadow session) | #757 |
+| (constant) `ZONE_BUFFER_PCT_OF_WIDTH` | §8 near-zone buffer = 15% of zone width, min 2 pts, approach side only (owner Dec 10 17:31: back to 15%; was 20% Dec 8 #691) | **15%** (merged Dec 10 ~18:00) | #762 |
 
 ## 7. Team and how Engine 3 learns
 | Bot | Job | Never |
@@ -108,6 +276,10 @@ Owner OK for every change. "Live" = value as last set by the Lead on the owner's
 | **Zone Lab** | scores every Engine 3 call and zone visit (replay + live) | changes trading behavior |
 | **Reader** | pattern library from zone visits | changes code |
 | **Sentinel** | independent review of the exact SHA | fixes or merges |
+| **Chart Reader** (AI) | looks at the chart pictures + code facts every 10m close; five-answer read (§0b) | says buy / sell / GO; creates a GO; merges |
+| **Chart Coach** | Chart Reader's assistant: grades every read, keeps examples / lessons / scorecard, proposes lessons on 3 repeats | changes code or the reader's instructions without the owner |
+| **Engine 22 Zone Learner** (AI bot) | every hour in the session: reads the pictures + Engine 22 card, hourly note; after the close: records every fib-at-midline moment, keeps the Engine 22 at-the-zones scorecard, teaches the Chart Reader, proposes trust steps | lets Engine 22 start or block a trade; re-counts waves; changes code |
+| **Engine 22 Zone Developer** (AI developer) | builds the Learner's research tools (point-in-time Engine 22 history, fib-at-midline finder, outcome labeler, scorecard) with tests | anything on the live path; merges |
 
 **Learners propose, the owner decides.** A miss that repeats becomes a written proposal to change a principle (with the evidence: dates, outcomes, which principle), never a direct patch.
 - **Daily learner = Zone Lab.** After each ES close it grades every Engine 3 call and zone visit, writes one note to `docs/engine3/LEARNING_LOG.md`, and turns a miss seen on 3+ separate days into a proposal in `docs/engine3/PROPOSALS.md` (pending owner review). It runs automatically every trading day after the close (scheduled task) and merges its own docs-only log/proposal PRs (owner Dec 8 2026; those two files only — anything else waits for the owner). Shown on the dashboard Learning tab (Price action group).

@@ -53,7 +53,9 @@ test("owner anchor minute.w2.invalidation 7190: file valid, in force only from 1
   const a = LIVE.cardAnchorsAt(OV)["minute.w2.invalidation"];
   assert.deepEqual([a.price, a.lineType, a.publishFromUtc, a.ownerQuote, a.dateAz, a.timeAz],
     [7190, "INVALIDATION_10M_CLOSE_BELOW", "2026-12-08T15:41:00Z", "lets make the invalidation zone 7190 not 7209", "2026-12-08", "08:41"]);
-  assert.equal(FALLBACK_CARD_ANCHORS["minute.w2.invalidation"].price, 7190);
+  // Retired 12/11 13:05Z (owner 06:05 AZ: one stop line minute.w2.stop.line); in force 15:41Z 12/08 -> 13:05Z 12/11.
+  assert.equal(FALLBACK_CARD_ANCHORS["minute.w2.invalidation"], undefined);
+  assert.equal(LIVE.cardAnchorsAt(Date.parse("2026-12-11T13:05:00Z") - 1)["minute.w2.invalidation"].price, 7190);
   const doc = JSON.parse(fs.readFileSync(LIVE.filePath, "utf8"));
   assert.ok(doc.policyDecisions.some(p => p.id === "minute-w2-owner-invalidation-7190-20261208" && p.decision.includes("lets make the invalidation zone 7190 not 7209")));
   // Fail closed: a bad lineType makes the file invalid.

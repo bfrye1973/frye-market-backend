@@ -45,7 +45,7 @@ test("settings: every threshold is labelled owner-locked, pre-registered or owne
   assert.equal(ENGINE3_V7_PROVENANCE["entry.strategy1StopPctBeyondZoneEdge"], "OWNER_LOCKED");
   assert.equal(ENGINE3_V7_PROVENANCE["entry.ownerCaseStopRoundToPts"], "OWNER_OPEN");
   assert.equal(ENGINE3_V7_CONFIG.decision.sirenMinTests, 3);
-  assert.equal(ENGINE3_V7_CONFIG.location.bandPctOfWidth, 0.2); // owner Dec 8 2026 08:47 AZ (was 0.15)
+  assert.equal(ENGINE3_V7_CONFIG.location.bandPctOfWidth, 0.15);
   assert.equal(ENGINE3_V7_CONFIG.decision.holdCycles, 2);
 });
 
@@ -64,7 +64,17 @@ test("v7 has no runtime dependency on v5 / v6 or any network module", () => {
   const dir = new URL("../logic/engine3/v7/", import.meta.url);
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) {
     const src = fs.readFileSync(new URL(f, dir), "utf8");
-    for (const m of src.matchAll(/from\s+"([^"]+)"/g)) assert.ok(/^\.\/|^node:(fs|path)$/.test(m[1]), `${f} imports ${m[1]}`);
+    // The one allowed import from outside v7: the Engine 3 READER (rebuild plan step 1, ENGINE3.md §0; display only).
+    for (const m of src.matchAll(/from\s+"([^"]+)"/g)) assert.ok(/^\.\/|^node:(fs|path)$|^\.\.\/reader\/readZone\.js$/.test(m[1]), `${f} imports ${m[1]}`);
+    assert.ok(!/fetch\(|https?:\/\//.test(src.replace(/\/\/.*$/gm, "")), `${f} must not call the network`);
+  }
+});
+
+test("Engine 3 reader has no runtime dependency on v5 / v6 or any network module", () => {
+  const dir = new URL("../logic/engine3/reader/", import.meta.url);
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) {
+    const src = fs.readFileSync(new URL(f, dir), "utf8");
+    for (const m of src.matchAll(/from\s+"([^"]+)"/g)) assert.ok(/^\.\/|^\.\.\/v7\/zoneBuffer\.js$/.test(m[1]), `${f} imports ${m[1]}`);
     assert.ok(!/fetch\(|https?:\/\//.test(src.replace(/\/\/.*$/gm, "")), `${f} must not call the network`);
   }
 });
@@ -220,23 +230,10 @@ test("Dec 1 07:30: the LONG during the push is inside the zone with entry blocke
   }
 });
 
-// The dec1TopHold shape (ASSUMED) was built around the old 15% band (7.99 pts on this 53-pt zone): pinned at 15% so it
-// keeps checking the path C mechanics. At 20% (10.65 pts) the visit starts ~07:50 during the slow drift down and the
-// drift reads as a SHORT path A (entry never OK, rule 15); the LONG path C still comes, later (next test).
-const CFG_BUFFER15 = { ...ENGINE3_V7_CONFIG, location: { ...ENGINE3_V7_CONFIG.location, bandPctOfWidth: 0.15 } };
-test("Dec 1 08:16 (ASSUMED approach from above): pullback into the zone top that held = LONG path C, never SHORT (15% band)", () => {
-  for (const [label, r] of runs("dec1top", (o) => walkDayP(F.dec1TopHold, F.DEC1, "07:58", "08:34", { ...o, config: CFG_BUFFER15 }))) {
+test("Dec 1 08:16 (ASSUMED approach from above): pullback into the zone top that held = LONG path C, never SHORT", () => {
+  for (const [label, r] of runs("dec1top", (o) => walkDayP(F.dec1TopHold, F.DEC1, "07:58", "08:34", o))) {
     assert.ok(r.outs.every((o) => o.direction !== "SHORT"), label);
     assert.ok(r.outs.some((o) => o.direction === "LONG" && o.path === "C" && o.hhmm <= "08:26"), label);
-  }
-});
-
-// Known cost of the wider band on this ASSUMED shape (reported to the Lead): the SHORT A call blocks the early LONG C;
-// in the 1m run the LONG C comes at 08:32 (was <= 08:26), at the production cadences not before the fixture ends.
-test("Dec 1 08:16 at the 20% buffer (owner Dec 8): never an entry-OK SHORT; 1m run LONG path C at 08:32", () => {
-  for (const [label, r] of runs("dec1top20", (o) => walkDayP(F.dec1TopHold, F.DEC1, "07:58", "08:34", o))) {
-    assert.ok(r.outs.every((o) => !(o.direction === "SHORT" && o.entryOk === "yes")), label);
-    if (label === "1m full bars") assert.equal(firstCall(r.outs, "LONG")?.hhmm, "08:32", label);
   }
 });
 
@@ -258,8 +255,7 @@ test("Nov 30 04:00 (17.5 pts out): no call; 05:01 (3 min after the top touch): n
     // and ~4 pts under the zone top; at a 3-4 min cadence up to ~05:23.
     assert.ok(l && l.hhmm >= "05:15" && l.hhmm <= "05:24", `${label}: first LONG ${l?.hhmm}`);
     assert.equal(l.grade, "A++", label); assert.equal(l.subtype, "MIDLINE_HOLD", label); assert.equal(l.entryOk, "yes", label);
-    // 20% buffer (owner Dec 8): visit starts at 04:56 (wider band), first call one minute later (was 05:16 at 7,330.5).
-    if (label === "1m full bars") { assert.equal(l.hhmm, "05:17"); assert.equal(l.location.price, 7331); }
+    if (label === "1m full bars") { assert.equal(l.hhmm, "05:16"); assert.equal(l.location.price, 7330.5); }
   }
 });
 
@@ -658,15 +654,13 @@ test("Sentinel N1 (R2 rule 2 / rule 4): leaving the band publishes WAIT at once;
 });
 
 // ---- location ----
-test("location: Engine 26 alarm V2 when present, else the candidate + 20% band + completed 10m wick", () => {
+test("location: Engine 26 alarm V2 when present, else the candidate + 15% band + completed 10m wick", () => {
   const z = { low: 7000, high: 7040 };
   const v2 = readLocation({ engine26LocationCandidate: F.candidate(z, { locationAlarm: F.alarmV2(z, 7043, null) }), price: 7043 });
   assert.equal(v2.source, "ENGINE26_ALARM_V2"); assert.equal(v2.alarm, "NEAR_ZONE");
   // Approach side ABOVE (price came down): the buffer is above the zone top only (owner §8).
-  // 40-pt zone: 20% = 8 pts (7,048); 7,047 is in the band now (15% = 6 pts said no), 7,049 is not.
-  assert.equal(readLocation({ engine26LocationCandidate: F.candidate(z), price: 7047, approachSide: "ABOVE" }).alarm, "NEAR_ZONE");
-  assert.equal(readLocation({ engine26LocationCandidate: F.candidate(z), price: 7049, approachSide: "ABOVE" }).alarm, "NONE");
-  const wick = readLocation({ engine26LocationCandidate: F.candidate(z), price: 7049, last10m: { high: 7052, low: 7046 }, approachSide: "ABOVE" });
+  assert.equal(readLocation({ engine26LocationCandidate: F.candidate(z), price: 7047, approachSide: "ABOVE" }).alarm, "NONE");
+  const wick = readLocation({ engine26LocationCandidate: F.candidate(z), price: 7047, last10m: { high: 7050, low: 7044 }, approachSide: "ABOVE" });
   assert.equal(wick.alarm, "NEAR_ZONE"); assert.equal(wick.alarmSource, "COMPLETED_10M_WICK");
   assert.equal(readLocation({}).alarm, "NONE");
 });
@@ -759,12 +753,23 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 except 
   //      local copy; the snapshot drops its output if permission / the Engine 8 order changed).
   //   4. the Engine 6 GO limit backup (owner Dec 8; ENGINE6_GO_LIMIT_BACKUP_ENABLED, default OFF): reads v7.go only,
   //      called only inside its flag block (checked below; tests/engine28GoLimit.test.js covers the rules).
+  //   5. the NEW Engine 3 cut-over (owner Dec 10, rulebook §0c; ENGINE3_NEXT_LIVE_ENABLED, default OFF): the snapshot moves v7's
+  //      record to engine3V7Legacy and publishes the new engine in its place, only inside that flag block (checked below);
+  //      routes/engine3Next.js is display only (reads the snapshot file to show v7's direction next to the new engine's).
   const KNOWN = ["logic/engine6/engine3V7LiveGate.js:", "logic/traderView/buildTraderView.js:", "logic/traderView/engine3V7Cards.js:", "logic/engine6/engine6ImmediateShadow.js:",
-    "logic/engine28GoLimit/engine6GoLimit.js:"];
+    "logic/engine28GoLimit/engine6GoLimit.js:", "routes/engine3Next.js:"];
   assert.deepEqual(hits.filter((h) => !h.startsWith("jobs/buildStrategySnapshot.js:") && !KNOWN.some((k) => h.startsWith(k))), []);
-  const reads = hits.filter((h) => h.startsWith("jobs/") && !/reaction\.engine3V7 = engine3V7Run\.output|\/\//.test(h.split(":").slice(2).join(":")));
+  const isCutOver = (code) => /reaction\.engine3V7Legacy = patchedConfluence\.context\.reaction\.engine3V7 \?\? null|reaction\.engine3V7 = (nextRun\.asV7|\{ ok: false, engine3Source: "next")/.test(code);
+  const reads = hits.filter((h) => h.startsWith("jobs/") && !/reaction\.engine3V7 = engine3V7Run\.output|\/\//.test(h.split(":").slice(2).join(":")) && !isCutOver(h.split(":").slice(2).join(":")));
   assert.deepEqual(reads, []);
   const src = fs.readFileSync(path.join(root, "jobs", "buildStrategySnapshot.js"), "utf8");
+  // 5. Every cut-over line sits inside an `if (engine3NextLiveEnabled(process.env)) {` block (default OFF).
+  const lines = src.split("\n");
+  lines.forEach((l, i) => {
+    if (!isCutOver(l)) return;
+    const back = lines.slice(Math.max(0, i - 3), i).join("\n");
+    assert.ok(/if \(engine3NextLiveEnabled\(process\.env\)\) \{/.test(back), `cut-over line ${i + 1} must be inside the ENGINE3_NEXT_LIVE_ENABLED block`);
+  });
   const callAt = src.indexOf("buildEngine3V7LiveGateForCycle({");
   const flagAt = src.lastIndexOf("if (engine3V7LiveEnabled(process.env)) {", callAt);
   assert.ok(callAt > 0 && flagAt > 0 && callAt - flagAt < 600, "the live gate is built only inside the live-flag block");

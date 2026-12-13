@@ -9,6 +9,7 @@ import path from "node:path";
 import {sendPushover} from "../../alerts/pushover.js";
 import {COUNT_GATE_ALERT_KIND, buildCountGateAlert, countGateEvents} from "../gate/countGateV1.js";
 import {STATUS_CHANGE_KIND, statusChangeEventsV1} from "./statusChangeAlertsV1.js";
+import {STANDDOWN_EXTREME_KIND, STANDDOWN_REMINDER_KIND, standDownEventsPathFromAlerts, standDownEventsV1} from "../gate/standDownV1.js";
 export {STATUS_CHANGE_KIND};
 
 export const TRANSITION_ALERTS_FLAG = "ENGINE22_TRANSITION_ALERTS_ENABLED";
@@ -105,6 +106,7 @@ export function buildTransitionAlert(transition, cards = {}, opts = {}) {
   if (transition?.kind === "INNER_RETRACE") return buildInnerRetraceAlert(transition);
   if (transition?.kind === STATUS_CHANGE_KIND) return {...transition.alert, url: `${opts.repoUrl ?? DEFAULT_REPO_URL}/issues`};
   if (transition?.kind === COUNT_GATE_ALERT_KIND) return buildCountGateAlert(transition);
+  if (transition?.kind === STANDDOWN_REMINDER_KIND || transition?.kind === STANDDOWN_EXTREME_KIND) return {...transition.alert, url: `${opts.repoUrl ?? DEFAULT_REPO_URL}/issues`};
   const inv = transition.invalidation;
   const degrees = transition.degrees.map(d => d.charAt(0).toUpperCase() + d.slice(1)).join(" + ");
   const levelLines = transition.degrees.map(d => {
@@ -213,7 +215,7 @@ export function resetTransitionAlertsForTests() { memorySent.clear(); inFlight.c
 
 // Sends at most one alert per rule (status changes: per degree + closed 10m bar). Returns a summary; never throws.
 export async function dispatchTransitionAlertsV1({
-  ownerTransitions = null, cards = null, countGate = null, fibLevels = null, env = process.env, send = sendPushover,
+  ownerTransitions = null, cards = null, countGate = null, fibLevels = null, standDown = null, env = process.env, send = sendPushover,
   statePath = null, evaluationTimeMs = null, nowMs = Date.now(), repoUrl = DEFAULT_REPO_URL, log = console.log,
 } = {}) {
   const out = {enabled: transitionAlertsEnabled(env), sent: [], skipped: [], failed: []};
@@ -236,10 +238,17 @@ export async function dispatchTransitionAlertsV1({
     };
     const statusEvents = fibLevels ? statusChangeEventsV1({fibLevels, countGate, evaluationTimeMs, nowMs, isDone, log,
       statePath: persist ? statePath.replace(/\.json$/, "") + "-status.json" : null}).map(e => ({...e, ruleId: e.id, transitionState: "PROPOSED_PENDING_OWNER"})) : [];
+    // P16 stand-down reminders + new extremes (owner 12/10): ENGINE22_STANDDOWN_REMINDERS_ENABLED (default on with this switch).
+    const sentAtMs = id => {
+      const rec = (persist ? readSent(statePath)[id] : undefined) ?? memorySent.get(id);
+      return rec?.status === "SENT" ? Date.parse(rec.lastAttemptAt ?? "") : NaN;
+    };
+    const standDownEvents = standDown ? standDownEventsV1({standDown, evaluationTimeMs, nowMs, isDone, sentAtMs, env, log,
+      statePath: persist ? standDownEventsPathFromAlerts(statePath) : null}).map(e => ({...e, ruleId: e.id, transitionState: "PROPOSED_PENDING_OWNER"})) : [];
     const minGapMs = Math.max(0, Number.isFinite(Number(env?.PUSHOVER_MIN_INTERVAL_SEC)) && String(env?.PUSHOVER_MIN_INTERVAL_SEC ?? "").trim() !== "" ? Number(env.PUSHOVER_MIN_INTERVAL_SEC) : 60) * 1000;
     // Rule C1 count gate (owner 12/07): one alert per status episode into KILLED or UNKNOWN (id = episode), never for OK.
     const gateEvents = countGateEvents(countGate).filter(e => !(Date.parse(e.publishedAtUtc ?? "") > evaluationTimeMs));
-    for (const t of [...(Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []), ...innerEvents, ...gateEvents, ...statusEvents]) {
+    for (const t of [...(Array.isArray(ownerTransitions?.transitions) ? ownerTransitions.transitions : []), ...innerEvents, ...gateEvents, ...standDownEvents, ...statusEvents]) {
       if (t?.transitionState !== "PROPOSED_PENDING_OWNER" || typeof t.id !== "string") continue;
       const key = typeof t.ruleId === "string" ? t.ruleId : t.id;
       if (seen.has(key)) { out.skipped.push({id: t.id, reason: "SAME_RULE"}); continue; }

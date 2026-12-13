@@ -25,11 +25,14 @@ One file per engine: purpose, files, status, locked decisions, open work. Write 
 | Engine 21 | — | file not yet written |
 | Engine 22 (Elliott wave authority) | [ENGINE22.md](./ENGINE22.md) | Active |
 | Engine 23 | — | file not yet written |
-| Engine 25 | — | file not yet written |
+| Engine 25 (Manager: Claude, from Dec 12 2026) | [ENGINE25.md](./ENGINE25.md) | Cards rewrite in progress (#805) |
 | Engine 26 — location alarm (26A) + geometry (26B) | [ENGINE26.md](./ENGINE26.md) | 26A v3 PR open (flag off) |
 | Engine 27 (strategy / probabilities) | — | file not yet written |
 | Engine 28 — intelligence & continuity (Manager: Claude; 28A Pipeline Doctor, #412 verification) | [ENGINE28.md](./ENGINE28.md) | Active |
-| Engine 29 | — | file not yet written |
+| Engine 29 — intraday ES market character (Manager: Claude Engine 29; reviewer: ChatGPT Engine 29; v2 rewrite #792) | [ENGINE29.md](./ENGINE29.md) | Step 0 baseline (Dec 11 2026) |
+| Engine 29 developer (teammate; manager: Claude Engine 29 Manager) — card rebuild in shadow | `.claude/agents/engine29-developer.md` | Added Dec 12 2026 |
+| Volume Turn add-on for Engine 4 (next to Engine 25; shadow; Manager: Claude Engine 29) | [VOLUME_TURN_ADDON.md](./VOLUME_TURN_ADDON.md) | Direction approved Dec 11 2026 |
+| Engine 25 team (manager, cards developer, builder, reviewer) | `.claude/agents/engine25-*.md` | Dec 12 2026 |
 | Engine 45 | — | file not yet written |
 
 Names come from `services/core/logic/` and project docs; roles marked only where already documented.

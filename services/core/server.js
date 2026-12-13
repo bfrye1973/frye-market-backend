@@ -1,5 +1,5 @@
 import engine22WaveHistoryRouter,{nodeHistoryPreflight} from "./routes/engine22WaveHistory.js";
-import engine22WaveReadInputsRouter from "./routes/engine22WaveReadInputs.js";
+import engine22WaveReadInputsRouter, { waveReadInputsHandler } from "./routes/engine22WaveReadInputs.js";
 import { sendEngine22TestAlertOnce } from "./logic/engine22/transition/transitionAlertsV1.js";
 import engine27MicroAlignmentHistoryRouter from "./routes/engine27MicroAlignmentHistory.js";
 // services/core/server.js
@@ -9,6 +9,14 @@ import express from "express";
 import fs from "fs";
 import {makeEngine2cResearchRoute} from "./routes/engine2cResearchHistory.js";
 import { makeEngine1ZonesRouter, startEngine1ZonesJob } from "./routes/engine1Zones.js";
+import { makeEngine3PictureRouter, startEngine3PictureJob, defaultPictureDeps } from "./routes/engine3Picture.js"; // Engine 3 pictures (describes only; switch OFF)
+import { makeChartReader, makeEngine3ChartReaderRouter } from "./routes/engine3ChartReader.js"; // Engine 3 Chart Reader AI (shadow; switch OFF)
+import { makeMarketReader, makeEngine3MarketReaderRouter, defaultMarketReaderDeps } from "./routes/engine3MarketReader.js"; // Engine 3 Market Reader AI (cockpit numbers; shadow; switch OFF)
+import { makeEngine3NextRouter, startEngine3NextWatcher } from "./routes/engine3Next.js"; // NEW Engine 3 routes + Engine 22 alert wake watcher (switch OFF)
+import { makeEngine22KnowledgeRouter } from "./routes/engine22Knowledge.js"; // Engine 22 Knowledge Base (text in git, owner pictures on disk)
+import { makeEngine22WaveReaderRouter, setWaveReaderForInputs } from "./routes/engine22WaveReader.js"; // Engine 22 Wave Reader AI (shadow; switch OFF)
+import { makeWaveReader, makeWaveOverlayProvider } from "./logic/engine22/waveReader/waveReaderV1.js";
+import { waveOverlayEnabled } from "./logic/engine22/waveReader/switches.js";
 import { makeEngine28WhatIfRouter, startEngine28WhatIfJob } from "./routes/engine28WhatIf.js"; // Engine 28 What-If Log (SHADOW, read-only)
 import { makeEngine28GearCoachRouter, startEngine28GearCoachJob } from "./routes/engine28GearCoach.js"; // Engine 28 Gear Coach (record only)
 import path from "path";
@@ -42,6 +50,7 @@ import marketNarratorAIRouter from "./routes/marketNarratorAI.js";
 import drawingsRouter from "./routes/drawings.js";
 import optionsScalpRouter from "./routes/optionsScalp.js";
 import tradingRouter from "./routes/trading.js";
+import ironbeamOwnerOrdersRouter from "./routes/ironbeamOwnerOrders.js";
 import schwabAuthRouter from "./routes/schwabAuth.js";
 import { momentumContextRouter } from "./routes/momentumContext.js";
 import scalpLabRouter from "./routes/scalpLab.js";
@@ -78,9 +87,11 @@ import executionStateRouter from "./routes/executionState.js";
 import engine26ManualHardSignalRouter from "./routes/engine26ManualHardSignal.js";
 import futuresOhlcRouter from "./routes/futuresOhlc.js";
 import futuresMarketMeterRouter from "./routes/futuresMarketMeter.js";
+import esMasterHistoryRouter from "./routes/esMasterHistory.js";
 import { makeEngine18LevelRecordRouter } from "./routes/engine18LevelRecord.js";
 import { makeLearningEnginesRouter } from "./routes/learningEngines.js"; // Engine Learning page (read-only)
 import { startLevelRecorder } from "./logic/engine18/engine18LevelRecord.js";
+import { startHistoryImport } from "./logic/engine18/engine18HistoryImport.js";
 import esReactionScore from "./routes/esReactionScore.js";
 import { esVolumeBehaviorRouter } from "./routes/esVolumeBehavior.js";
 import spyReactionQuality from "./routes/spyReactionQuality.js";
@@ -196,6 +207,7 @@ app.use("/api/v1/es-smz-levels", esSmzLevels);
 app.use("/api/v1/es-reaction-score", esReactionScore);
 app.use("/api/v1/smz-hierarchy", smzHierarchy);
 
+app.use("/api/trading/ironbeam/owner", ironbeamOwnerOrdersRouter);
 app.use("/api/trading", tradingRouter);
 app.use("/api/auth/schwab", schwabAuthRouter);
 
@@ -252,10 +264,28 @@ app.use("/api/v1", engine6ENoTradeFunnelRouter);
 // Engine 1 Zone Finder chart indicator (SHADOW, derived levels only): off unless ENGINE1_ZONES_ENABLED=true.
 app.use("/api/v1", makeEngine1ZonesRouter());
 app.use("/api/v1", makeEngine28WhatIfRouter()); // GET /api/v1/engine28/what-if — SHADOW, not traded
+let engine3PictureJob = null;
+const engine3ChartReader = makeChartReader(); // shadow AI read of the pictures; off unless ENGINE3_CHART_READER_ENABLED=yes + ANTHROPIC_API_KEY
+app.use("/api/v1", makeEngine3PictureRouter({ job: () => engine3PictureJob })); // GET /api/v1/engine3/picture/* — describes only, off unless ENGINE3_PICTURE_ENABLED=yes
+app.use("/api/v1", makeEngine3ChartReaderRouter({ reader: engine3ChartReader })); // GET /api/v1/engine3/chart-reader/* — shadow, never trades
+// Engine 3 Market Reader (owner Dec 11): reads the cockpit numbers at every 10m picture moment, all ES hours. Shadow, never trades.
+// Off unless ENGINE3_MARKET_READER_ENABLED=yes + ANTHROPIC_API_KEY (needs ENGINE3_PICTURE_ENABLED for the 10m moment).
+const engine3MarketReader = makeMarketReader({ deps: defaultMarketReaderDeps({ port: Number(process.env.PORT) || 8080 }) });
+app.use("/api/v1", makeEngine3MarketReaderRouter({ reader: engine3MarketReader })); // GET /api/v1/engine3/market-reader/*
+app.use("/api/v1", makeEngine3NextRouter()); // GET /api/v1/engine3/next/* — new Engine 3: latest, day log, wakes (off unless ENGINE3_NEXT_ENABLED=yes)
+// Engine 22 Wave Reader AI (shadow): reads Engine 3's pictures at every 10m close + on Engine 22 events; off unless
+// ENGINE22_WAVE_READER_ENABLED=yes + ANTHROPIC_API_KEY (needs ENGINE3_PICTURE_ENABLED for the pictures). Never trades.
+const getWaveReadInputs = () => waveReadInputsHandler.handle({ symbol: "ES" }).then((r) => r.body);
+const engine22WaveReader = makeWaveReader({ getInputs: getWaveReadInputs, getLatestPicture: () => engine3PictureJob?.latest?.() ?? null,
+  getEngine3Bars1m: () => engine3PictureJob?.deps?.fetchBars?.("1m", 5000) ?? [] });
+setWaveReaderForInputs(engine22WaveReader);
+app.use("/api/v1", makeEngine22KnowledgeRouter()); // GET /api/v1/engine22/knowledge[/images] (open); POST images needs ENGINE22_KNOWLEDGE_OWNER_KEY
+app.use("/api/v1", makeEngine22WaveReaderRouter({ reader: engine22WaveReader })); // GET /api/v1/engine22/wave-reader/* — shadow, never trades
 app.use("/api/v1", makeEngine28GearCoachRouter()); // GET /api/v1/engine28/gear-coach — record only, no trading effect
 app.use("/api/v1/execution-state", executionStateRouter);
 app.use("/api/v1", engine26ManualHardSignalRouter);
 app.use("/api/v1/futures/market-meter", futuresMarketMeterRouter);
+app.use("/api/v1/futures/es-master-history", esMasterHistoryRouter);
 app.use("/api/v1/spy-reaction-quality", spyReactionQuality);
 
 // --- 404 / errors ---
@@ -509,6 +539,7 @@ app.listen(PORT, HOST, () => {
   }
 
   try { engine18LevelRecorder = startLevelRecorder(); } catch (e) { console.error("[engine18-level-record] start failed:", e?.message || e); }
+  try { startHistoryImport(); } catch (e) { console.error("[engine18-history-import] start failed:", e?.message || e); }
   // Shared ES bar archive: once a day in the 14:05-14:55 AZ maintenance break; off unless ES_BAR_ARCHIVE_ENABLED=yes.
   setInterval(() => { maybeRunEsBarArchive(); }, 5 * 60 * 1000).unref();
   console.log("- /api/health  (Render healthcheck)");
@@ -523,6 +554,18 @@ app.listen(PORT, HOST, () => {
   }
   try { const e1z = startEngine1ZonesJob({ port: PORT }); console.log("[engine1-zones] startup", JSON.stringify({ enabled: e1z.enabled })); }
   catch (error) { console.error("[engine1-zones] startup unavailable", String(error?.message ?? error).slice(0, 180)); }
+  // Engine 3 pictures (describes only): off unless ENGINE3_PICTURE_ENABLED=yes (owner flips it). Never touches orders.
+  try {
+    const pictureDeps = defaultPictureDeps({ port: PORT });
+    // Engine 22 wave layer on the shared pictures: only when ENGINE22_WAVE_OVERLAY_ENABLED is on (off = Engine 3 pictures unchanged).
+    if (waveOverlayEnabled()) pictureDeps.waveOverlay = makeWaveOverlayProvider(getWaveReadInputs); // 5 s timeout: never delays the pictures
+    engine3PictureJob = startEngine3PictureJob({ deps: pictureDeps, onBuilt: (m) => { engine3ChartReader.onPicture(m); engine22WaveReader.onPicture(m); engine3MarketReader.onPicture(m); } });
+    engine22WaveReader.start(); // event poll (#708 status change, gate KILLED / UNKNOWN, stand-down extreme); no-op when the switch is off
+    console.log("[engine3-picture] startup", JSON.stringify({ enabled: engine3PictureJob.enabled, engine22WaveOverlay: waveOverlayEnabled(), engine22WaveReader: engine22WaveReader.status().enabled }));
+  }
+  catch (error) { console.error("[engine3-picture] startup unavailable", String(error?.message ?? error).slice(0, 180)); }
+  try { const w = startEngine3NextWatcher({ pictureJob: () => engine3PictureJob }); console.log("[engine3-next-watcher] startup", JSON.stringify({ enabled: w.enabled })); }
+  catch (e) { console.log("[engine3-next-watcher] startup error", String(e?.message || e).slice(0, 160)); }
   // Engine 28 What-If Log (SHADOW): off unless ENGINE28_WHAT_IF_LOG_ENABLED=true (owner flips it). Child process; never touches orders.
   try { const wi = startEngine28WhatIfJob({ port: PORT }); console.log("[engine28-what-if] startup", JSON.stringify({ enabled: wi.enabled })); }
   catch (error) { console.error("[engine28-what-if] startup unavailable", String(error?.message ?? error).slice(0, 180)); }

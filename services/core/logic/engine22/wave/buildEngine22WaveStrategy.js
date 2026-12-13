@@ -51,7 +51,8 @@ import {contractGuardV1, ownerLayerInputsV1, markContractGuardV1, applyContractR
 import {dispatchTransitionAlertsV1} from "../transition/transitionAlertsV1.js";
 import {waveReadFibLevelsV1} from "../readInputs/buildWaveReadInputsV1.js";
 import {applyCountGateV1, countGateEvents, countGateUnavailableV1, defaultCountGateStorePath} from "../gate/countGateV1.js";
-import {unavailableCountGateWithAlertV1} from "../gate/countGateUnavailableAlertV1.js";
+import {applyStandDownV1, defaultStandDownStorePath} from "../gate/standDownV1.js";
+import {unavailableCountGateAndStandDownV1} from "../gate/countGateUnavailableAlertV1.js";
 import { buildSevenDegreeInvalidationsV1 } from "./buildSevenDegreeInvalidationsV1.js";
 import { buildHigherDegreeBearishProtectionV1 } from "./buildHigherDegreeBearishProtectionV1.js";
 import { buildCanonicalMicroMigrationShadow } from "../microV2/buildCanonicalMicroMigrationShadow.js";
@@ -1720,10 +1721,12 @@ export function buildEngine22WaveStrategy(input = {}) {
       }),
       // Rule C1: no owner layer evaluated -> the count gate is UNKNOWN (stand down).
       // ES futures: tracked as an UNKNOWN episode with the debounced phone alert; other symbols: plain UNKNOWN.
-      countGate: context.marketType === "FUTURES" && context.symbol === "ES"
-        ? unavailableCountGateWithAlertV1({reason: "ENGINE2_WAVE_STATE_INCOMPLETE", evaluationTimeMs: context.evaluationTimeMs,
-          storePath: defaultCountGateStorePath(defaultTransitionStorePath(context.ownerPriceTouchStorePath)), nowMs: input?.nowMs ?? Date.now()})
-        : countGateUnavailableV1("ENGINE2_WAVE_STATE_INCOMPLETE", context.evaluationTimeMs),
+      // P16: the stand-down block and reminders run here too (gate UNKNOWN; Sentinel #744 follow-up).
+      ...(context.marketType === "FUTURES" && context.symbol === "ES"
+        ? (({gate, standDown}) => ({countGate: gate, ...(standDown ? {standDown} : {})}))(unavailableCountGateAndStandDownV1({reason: "ENGINE2_WAVE_STATE_INCOMPLETE",
+          evaluationTimeMs: context.evaluationTimeMs, storePath: defaultCountGateStorePath(defaultTransitionStorePath(context.ownerPriceTouchStorePath)),
+          nowMs: input?.nowMs ?? Date.now(), bars10m: context.barsByTf?.["10m"] ?? [], currentPrice: context.currentPrice ?? null, env: input?.env ?? process.env}))
+        : {countGate: countGateUnavailableV1("ENGINE2_WAVE_STATE_INCOMPLETE", context.evaluationTimeMs)}),
     };
   }
 
@@ -1984,6 +1987,7 @@ export function buildEngine22WaveStrategy(input = {}) {
 
   // Rule C1 count gate (owner 12/07): UNKNOWN unless the ES owner layer below evaluates it.
   let countGate = countGateUnavailableV1("ENGINE22_OWNER_LAYER_NOT_EVALUATED", context.evaluationTimeMs);
+  let standDown = null; // P16: set only for ES futures (owner layer evaluated)
 
   // Owner-facing Fibonacci touch memory is independent from canonical wave
   // permission, lifecycle, execution and replay. ES quote and existing 10m
@@ -2044,15 +2048,31 @@ export function buildEngine22WaveStrategy(input = {}) {
     // every snapshot (the Render cron POSTs run-all-engines every 3 min, so alerts fire with nobody watching): status changes of the
     // published fibLevels are diffed once per settled closed 10m bar. fibLevels is built lazily (only when the switch is on) from the
     // same function the wave-read-inputs endpoint uses. Fire-and-forget; the snapshot never waits on it and nothing here is mutated.
+    // P16 "stand down, but never go quiet" (owner 12/10): on the same evaluation (same closed 10m bar) that sets the gate KILLED / UNKNOWN,
+    // publish the standDown block (emergency, high / low since, dead-card maps, nearest lines). Reads cards and the gate; mutates neither.
+    const alertsStatePath = transitionStorePath ? transitionStorePath.replace(/\.json$/, "") + "-alerts.json" : null;
+    standDown = applyStandDownV1({
+      countGate,
+      cards:currentWavelength?.ownerNov29LowerDegree ?? null,
+      bars10m:ownerIn.bars10m,
+      currentPrice:ownerIn.currentPrice,
+      evaluationTimeMs:context.evaluationTimeMs,
+      storePath:defaultStandDownStorePath(transitionStorePath),
+      alertsStatePath,
+      nowMs:input?.nowMs ?? Date.now(),
+      env:input?.env ?? process.env,
+      liveContract:contractGuard?.barContract ?? null, // archive seed only from the same contract (Sentinel #745)
+    });
     {
-      const cwForAlerts = currentWavelength;
+      const cwForAlerts = currentWavelength, sdForAlerts = standDown;
       dispatchTransitionAlertsV1({
         ownerTransitions:cwForAlerts?.ownerTransitions ?? null,
         cards:cwForAlerts?.ownerNov29LowerDegree ?? null,
         countGate,
-        fibLevels:() => waveReadFibLevelsV1(cwForAlerts),
+        standDown:sdForAlerts,
+        fibLevels:() => waveReadFibLevelsV1(cwForAlerts, {standDown:sdForAlerts}),
         evaluationTimeMs:context.evaluationTimeMs,
-        statePath:transitionStorePath ? transitionStorePath.replace(/\.json$/, "") + "-alerts.json" : null,
+        statePath:alertsStatePath,
       }).catch(() => {});
     }
   }
@@ -2424,6 +2444,8 @@ export function buildEngine22WaveStrategy(input = {}) {
     // Rule C1 count gate (owner 12/07): Engine 6 reads countGate.status; anything but OK (or missing) = no new trades.
     // Engine 22 removes permission only; it never creates it.
     countGate,
+    // P16 stand-down block (owner 12/10): display / alerts only; removes permission only, never creates it.
+    ...(standDown ? {standDown} : {}),
     // Read-only source-authoritative anchor packet for Engine2. No trading authority.
     workingWaveNodes: buildEngine22WorkingWaveNodesV1({
       currentWavelength:publishedCurrentWavelength,

@@ -1,5 +1,5 @@
-// Owner-locked near-zone buffer (rules doc §8, 2 pts Dec 2 22:05 AZ; 20% Dec 8 2026 08:47 AZ, was 15%):
-//   buffer = max(20% of zone width, 2.0 pts), approach side only.
+// Owner-locked near-zone buffer (rules doc §8, Dec 2 22:05 AZ):
+//   buffer = max(15% of zone width, 2.0 pts), approach side only.
 //   Far side stays at the real zone line; stops/targets keep the real lines.
 // One helper (logic/engine3/v7/zoneBuffer.js) feeds every consumer:
 //   Engine 3 v7 location + fib siren, Engine 3 B1 episode tracker,
@@ -37,14 +37,13 @@ const zoneOf = (low, width) => ({ low, high: low + width, zoneId: `Z${width}` })
 // width -> expected buffer (owner examples)
 const CASES = [
   [6, 2.0],
-  [10, 2.0],
-  [13.33, 2.666],
-  [39, 7.8],
-  [73, 14.6],
+  [13.33, 2.0],
+  [39, 5.85],
+  [73, 10.95],
 ];
 
-test("one rule: max(20% of width, 2.0 pts), same constants everywhere", () => {
-  assert.equal(ZONE_BUFFER_PCT_OF_WIDTH, 0.2);
+test("one rule: max(15% of width, 2.0 pts), same constants everywhere", () => {
+  assert.equal(ZONE_BUFFER_PCT_OF_WIDTH, 0.15);
   assert.equal(ZONE_BUFFER_MIN_POINTS, 2.0);
   assert.equal(ENGINE3_V7_CONFIG.location.bandPctOfWidth, ZONE_BUFFER_PCT_OF_WIDTH);
   assert.equal(ENGINE3_V7_CONFIG.location.bandMinPoints, ZONE_BUFFER_MIN_POINTS);
@@ -305,8 +304,7 @@ const INCIDENTS = [
   { name: "Nov 30 04:00: 17.5 pts out on a 39-pt zone", width: 39, out: 17.5 },
   { name: "Nov 25 08:01: 23.5 pts out on a 39-pt zone", width: 39, out: 23.5 },
   { name: "Nov 25 08:01: 23.5 pts out on a 73-pt zone", width: 73, out: 23.5 },
-  // Nov 24 07:52 (12.25 pts out on a 73-pt zone) was blocked at 15% (10.95); at 20% (14.6) it is inside the buffer:
-  // see the boundary test below (owner Dec 8 decision, reported to the Lead).
+  { name: "Nov 24 07:52: 12.25 pts out vs ~10.9 (73-pt zone)", width: 73, out: 12.25 },
 ];
 
 for (const c of INCIDENTS) {
@@ -339,25 +337,10 @@ for (const c of INCIDENTS) {
   });
 }
 
-test("73-pt zone boundary at 20%: 14.6 on the approach side; Nov 24 07:52 (12.25 out) is now inside, 14.75 is not", () => {
+test("Nov 24 07:52 boundary: inside 10.95 on a 73-pt zone is near, 12.25 is not", () => {
   const z = zoneOf(7000, 73);
   const loc = (price, approachSide = "ABOVE") => readLocation({ engine26LocationCandidate: { entryZone: z, active: true }, price, approachSide }).priceInZoneOrBand;
-  assert.equal(loc(z.high + 12.25), true);  // was outside at 15% (10.95)
-  assert.equal(loc(z.high + 14.5), true);
-  assert.equal(loc(z.high + 14.75), false);
-  assert.equal(loc(z.high + 12.25, "BELOW"), false); // far side: no buffer
-});
-
-test("40-pt zone at 20%: 8 pts on the approach side; 7 in, 9 out; far side never widened", () => {
-  const z = zoneOf(7000, 40); // 7000-7040
-  assert.ok(near(zoneBufferPoints(40), 8));
-  const loc = (price, approachSide) => readLocation({ engine26LocationCandidate: { entryZone: z, active: true }, price, approachSide });
-  assert.equal(loc(7047, "ABOVE").priceInZoneOrBand, true);  // 15% (6) would have said no
-  assert.equal(loc(7048, "ABOVE").priceInZoneOrBand, true);
-  assert.equal(loc(7049, "ABOVE").priceInZoneOrBand, false);
-  assert.equal(loc(6993, "BELOW").priceInZoneOrBand, true);
-  assert.equal(loc(6991, "BELOW").priceInZoneOrBand, false);
-  assert.equal(loc(6993, "ABOVE").priceInZoneOrBand, false); // far side
-  assert.equal(loc(7047, "BELOW").priceInZoneOrBand, false); // far side
-  assert.equal(loc(7047, "UNKNOWN").priceInZoneOrBand, false);
+  assert.equal(loc(z.high + 10.75), true);
+  assert.equal(loc(z.high + 12.25), false);
+  assert.equal(loc(z.high + 10.75, "BELOW"), false); // far side: no buffer
 });

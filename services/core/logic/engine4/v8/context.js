@@ -30,7 +30,8 @@ export function readOwnerSubmicroCard({ engine22WaveStrategy = null, zone = null
   const leg = c.legs?.c && !c.legs.c.end && correction ? " C" : "";
   const wave = `(${String(c.wave).replace(/^W/, "")})${leg}`;
   const inArea = (p) => zone && Number.isFinite(p) && p >= zone.low - (zone.band ?? 0) && p <= zone.high + (zone.band ?? 0);
-  const inZone = (Array.isArray(c.levels) ? c.levels : []).filter((l) => inArea(l.price))
+  // Display-only rows (Engine 22 hard limit / 1.000 box, #765) are never a wave end (the shared reader already drops them).
+  const inZone = (Array.isArray(c.levels) ? c.levels : []).filter((l) => l?.displayOnly !== true && inArea(l.price))
     .map((l) => ({ price: l.price, label: `${c.wave} ${l.ratio}`, touched: l.touched === true }));
   const ahead = inZone.filter((l) => !l.touched), reached = inZone.filter((l) => l.touched);
   const kill = c.invalidation?.price ?? null;

@@ -29,6 +29,10 @@ const LIVE_BASE = "https://live.ironbeamapi.com/v2";
 const TIMEOUT_MS = 8000;
 export const ORDER_TYPE = Object.freeze({ MARKET: "1", LIMIT: "2", STOP: "3", STOP_LIMIT: "4" });
 const DURATION = Object.freeze({ DAY: "0", GTC: "1" });
+// Closing or protecting an EXISTING position is never capped at the entry size (owner Dec 11,
+// 2026: a 3-lot LIVE short could not be closed because of the 2-contract entry cap). Only a
+// sanity limit, so a bad read can never send a huge order.
+export const MES_CLOSE_SANITY_MAX = 20;
 
 // Two accounts, each with its own login and its own on/off switch:
 //   DEMO: IRONBEAM_DEMO_USERNAME / _PASSWORD / _API_KEY [/ _ACCOUNT_ID],
@@ -37,11 +41,16 @@ const DURATION = Object.freeze({ DAY: "0", GTC: "1" });
 //         on only with IRONBEAM_LIVE_ORDERS_ENABLED=1 AND IRONBEAM_LIVE_CONFIRMED=YES
 // The account ID defaults to the username (Ironbeam logs in with the account number).
 // Never reads the generic LIVE_TRADING_ENABLED setting.
-export function ironbeamConfig(env = process.env, account = "DEMO") {
+// purpose "OWNER_TICKET" (owner Dec 10, 2026): the owner's own orders from the dashboard
+// ticket. Separate switch OWNER_ORDER_TICKET_ENABLED=1 (LIVE also needs IRONBEAM_LIVE_CONFIRMED=YES),
+// independent of the automatic PAPER mirror switches.
+export function ironbeamConfig(env = process.env, account = "DEMO", purpose = "MIRROR") {
   const acc = String(account).toUpperCase() === "LIVE" ? "LIVE" : "DEMO";
   const k = (name) => env[`IRONBEAM_${acc}_${name}`];
-  const enabled =
-    acc === "LIVE"
+  const ownerTicket = purpose === "OWNER_TICKET";
+  const enabled = ownerTicket
+    ? env.OWNER_ORDER_TICKET_ENABLED === "1" && (acc === "DEMO" || env.IRONBEAM_LIVE_CONFIRMED === "YES")
+    : acc === "LIVE"
       ? env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED === "YES"
       : env.IRONBEAM_DEMO_ORDERS_ENABLED === "1";
   return {
@@ -49,7 +58,8 @@ export function ironbeamConfig(env = process.env, account = "DEMO") {
     mode: acc,
     enabled,
     contracts: IRONBEAM_CONTRACTS[acc],
-    liveRequestedButNotConfirmed: acc === "LIVE" && env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED !== "YES",
+    purpose: ownerTicket ? "OWNER_TICKET" : "MIRROR",
+    liveRequestedButNotConfirmed: !ownerTicket && acc === "LIVE" && env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED !== "YES",
     baseUrl: String(env[`IRONBEAM_${acc}_BASE_URL_OVERRIDE`] || (acc === "LIVE" ? LIVE_BASE : DEMO_BASE)).replace(/\/+$/, ""),
     accountId: String(k("ACCOUNT_ID") || k("USERNAME") || "").trim(),
     hasCredentials: Boolean(k("USERNAME") && k("PASSWORD") && k("API_KEY")),
@@ -70,8 +80,8 @@ function num(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-export function createIronbeamClient({ env = process.env, account = "DEMO", fetchImpl = globalThis.fetch } = {}) {
-  const cfg = ironbeamConfig(env, account);
+export function createIronbeamClient({ env = process.env, account = "DEMO", purpose = "MIRROR", fetchImpl = globalThis.fetch } = {}) {
+  const cfg = ironbeamConfig(env, account, purpose);
   const cred = (name) => env[`IRONBEAM_${cfg.account}_${name}`];
   let token = null;
 
@@ -158,14 +168,56 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
       return { ok: true, orderId: r.data?.orderId ?? null, strategyId: r.data?.strategyId ?? null, status: r.data?.status ?? null, message: r.data?.message ?? null };
     },
 
+    // Owner ticket entry: MARKET or LIMIT, with a stop (required) and an optional target,
+    // held together at Ironbeam as one bracket.
+    async placeEntryWithStop({ exchSym, side, quantity = 1, entryType = "LIMIT", limitPrice = null, stopLoss, takeProfit = null }) {
+      const qty = num(quantity);
+      if (!exchSym || !/^XCME:MES\./.test(exchSym)) return { ok: false, error: "IRONBEAM_SYMBOL_NOT_MES" };
+      if (side !== "BUY" && side !== "SELL") return { ok: false, error: "IRONBEAM_SIDE_INVALID" };
+      if (!(qty >= 1) || qty > cfg.contracts || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
+      const type = String(entryType).toUpperCase();
+      if (type !== "LIMIT" && type !== "MARKET") return { ok: false, error: "IRONBEAM_ENTRY_TYPE_INVALID" };
+      const lp = num(limitPrice), sl = num(stopLoss), tp = num(takeProfit);
+      if (sl === null) return { ok: false, error: "IRONBEAM_STOP_REQUIRED" };
+      if (type === "LIMIT" && lp === null) return { ok: false, error: "IRONBEAM_LIMIT_PRICE_REQUIRED" };
+      if (type === "LIMIT" && (side === "BUY" ? !(sl < lp) : !(sl > lp))) return { ok: false, error: "IRONBEAM_STOP_WRONG_SIDE_OF_ENTRY" };
+      if (tp !== null && (side === "BUY" ? !(sl < tp) : !(sl > tp))) return { ok: false, error: "IRONBEAM_BRACKET_PRICES_REVERSED" };
+      if (tp !== null && type === "LIMIT" && (side === "BUY" ? !(tp > lp) : !(tp < lp))) return { ok: false, error: "IRONBEAM_TARGET_WRONG_SIDE_OF_ENTRY" };
+      const body = {
+        accountId: cfg.accountId, exchSym, side, quantity: qty,
+        orderType: type === "LIMIT" ? ORDER_TYPE.LIMIT : ORDER_TYPE.MARKET,
+        duration: DURATION.GTC, stopLoss: sl, waitForOrderId: true,
+      };
+      if (type === "LIMIT") body.limitPrice = lp;
+      if (tp !== null) body.takeProfit = tp;
+      const r = await call("POST", `/order/${acct()}/place`, body);
+      if (!r.ok) return r;
+      return { ok: true, orderId: r.data?.orderId ?? null, strategyId: r.data?.strategyId ?? null, status: r.data?.status ?? null, message: r.data?.message ?? null };
+    },
+
     // Plain MARKET order with no bracket: only for flattening (kill switch / emergency).
     async placeFlattenOrder({ exchSym, side, quantity }) {
       const qty = num(quantity);
       if (!exchSym || !/^XCME:MES\./.test(exchSym)) return { ok: false, error: "IRONBEAM_SYMBOL_NOT_MES" };
       if (side !== "BUY" && side !== "SELL") return { ok: false, error: "IRONBEAM_SIDE_INVALID" };
-      if (!(qty >= 1) || qty > cfg.contracts || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
+      if (!(qty >= 1) || qty > MES_CLOSE_SANITY_MAX || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
       const r = await call("POST", `/order/${acct()}/place`, {
         accountId: cfg.accountId, exchSym, side, quantity: qty, orderType: ORDER_TYPE.MARKET, duration: DURATION.DAY, waitForOrderId: true,
+      }, { riskReducing: true });
+      if (!r.ok) return r;
+      return { ok: true, orderId: r.data?.orderId ?? null };
+    },
+
+    // A plain STOP order (GTC) that protects an existing position. Risk reducing, so allowed
+    // like a close. Quantity comes from the position, never above the sanity limit.
+    async placeProtectiveStop({ exchSym, side, quantity, stopPrice }) {
+      const qty = num(quantity), sp = num(stopPrice);
+      if (!exchSym || !/^XCME:MES\./.test(exchSym)) return { ok: false, error: "IRONBEAM_SYMBOL_NOT_MES" };
+      if (side !== "BUY" && side !== "SELL") return { ok: false, error: "IRONBEAM_SIDE_INVALID" };
+      if (!(qty >= 1) || qty > MES_CLOSE_SANITY_MAX || !Number.isInteger(qty)) return { ok: false, error: "IRONBEAM_QUANTITY_OVER_CAP" };
+      if (sp === null) return { ok: false, error: "IRONBEAM_STOP_REQUIRED" };
+      const r = await call("POST", `/order/${acct()}/place`, {
+        accountId: cfg.accountId, exchSym, side, quantity: qty, orderType: ORDER_TYPE.STOP, stopPrice: sp, duration: DURATION.GTC, waitForOrderId: true,
       }, { riskReducing: true });
       if (!r.ok) return r;
       return { ok: true, orderId: r.data?.orderId ?? null };
@@ -181,14 +233,28 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
     // Move a working STOP order (a bracket's stop child) and read it back.
     async moveStop({ orderId, quantity, stopPrice }) {
       const sp = num(stopPrice), q = num(quantity);
-      if (!orderId || sp === null || !(q >= 1) || q > cfg.contracts) return { ok: false, error: "IRONBEAM_MOVE_STOP_INPUT_INVALID" };
+      // Moving a stop never changes its size, so only the sanity limit applies (a 3-lot stop must move).
+      if (!orderId || sp === null || !(q >= 1) || q > MES_CLOSE_SANITY_MAX) return { ok: false, error: "IRONBEAM_MOVE_STOP_INPUT_INVALID" };
       const r = await call("PUT", `/order/${acct()}/update/${encodeURIComponent(orderId)}`, { orderId: String(orderId), quantity: q, stopPrice: sp });
       if (!r.ok) return r;
       const back = await this.getOrders("ANY");
       if (!back.ok) return { ok: false, error: "IRONBEAM_MOVE_STOP_READBACK_FAILED" };
       const found = flattenOrders(back.orders).find((o) => String(o?.orderId) === String(orderId));
-      const confirmed = found && num(found.stopPrice) === sp && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
+      const confirmed = found && num(found.stopPrice) === sp && (num(found.quantity) === null || Math.abs(num(found.quantity)) === q) && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
       return confirmed ? { ok: true, orderId, stopPrice: sp } : { ok: false, error: "IRONBEAM_MOVE_STOP_NOT_CONFIRMED", observed: found ? { status: found.status ?? null, stopPrice: num(found.stopPrice) } : null };
+    },
+
+    // Move a working LIMIT order (a bracket's target) and read it back. Size never changes.
+    async moveLimit({ orderId, quantity, limitPrice }) {
+      const lp = num(limitPrice), q = num(quantity);
+      if (!orderId || lp === null || !(q >= 1) || q > MES_CLOSE_SANITY_MAX) return { ok: false, error: "IRONBEAM_MOVE_LIMIT_INPUT_INVALID" };
+      const r = await call("PUT", `/order/${acct()}/update/${encodeURIComponent(orderId)}`, { orderId: String(orderId), quantity: q, limitPrice: lp });
+      if (!r.ok) return r;
+      const back = await this.getOrders("ANY");
+      if (!back.ok) return { ok: false, error: "IRONBEAM_MOVE_LIMIT_READBACK_FAILED" };
+      const found = flattenOrders(back.orders).find((o) => String(o?.orderId) === String(orderId));
+      const confirmed = found && num(found.limitPrice) === lp && (num(found.quantity) === null || Math.abs(num(found.quantity)) === q) && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
+      return confirmed ? { ok: true, orderId, limitPrice: lp } : { ok: false, error: "IRONBEAM_MOVE_LIMIT_NOT_CONFIRMED", observed: found ? { status: found.status ?? null, limitPrice: num(found.limitPrice) } : null };
     },
 
     async cancelOrder(orderId) {
@@ -200,6 +266,17 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", fetc
       const r = await call("GET", `/account/${acct()}/positions`, undefined, { riskReducing: true });
       if (!r.ok) return r;
       return { ok: true, positions: Array.isArray(r.data?.positions) ? r.data.positions : [] };
+    },
+
+    // Market quotes for up to 10 symbols ("XCME:MES.Z26"). Read only. Ironbeam may return an
+    // empty list on the first call for a symbol it has not subscribed yet.
+    async getQuotes(exchSyms = []) {
+      const syms = exchSyms.filter(Boolean).slice(0, 10);
+      if (!syms.length) return { ok: false, error: "IRONBEAM_SYMBOL_MISSING" };
+      const r = await call("GET", `/market/quotes?symbols=${encodeURIComponent(syms.join(","))}`, undefined, { riskReducing: true });
+      if (!r.ok) return r;
+      const list = r.data?.Quotes ?? r.data?.quotes;
+      return { ok: true, quotes: Array.isArray(list) ? list : [] };
     },
 
     async getFills() {

@@ -153,7 +153,14 @@ function scannerSection(shadow, targetsCap = 8) {
 
 const lvl = l => ({
   key: l?.key ?? null, ratio: num(l?.ratio), price: num(l?.price),
-  status: ["TOUCHED", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW", "BELOW_FLOOR"].includes(l?.status) ? l.status : "WATCH",
+  status: ["TOUCHED", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW", "BELOW_FLOOR", "BROKEN_ON_CLOSE"].includes(l?.status) ? l.status : "WATCH",
+  // Six-box ladder (owner 12/11 07:08 / 07:21 AZ): the 1.000 row label / flags and the closed-bar break (only on rows that carry them).
+  ...(typeof l?.displayLabel === "string" ? { displayLabel: l.displayLabel } : {}),
+  ...(l?.isHardLimit === true ? { isHardLimit: true } : {}),
+  ...(l?.isStopLine === true ? { isStopLine: true } : {}),
+  ...(l?.displayOnly === true ? { displayOnly: true } : {}),
+  ...(l?.cappedAtHardLimit === true ? { cappedAtHardLimit: true, uncappedPrice: num(l.uncappedPrice) } : {}),
+  ...(l?.brokenOnClose ? { brokenOnClose: { closeUtc: l.brokenOnClose.closeUtc ?? null, barStartUtc: l.brokenOnClose.barStartUtc ?? null, close: num(l.brokenOnClose.close) } } : {}),
   ...(l?.touchPhase ? { touchPhase: l.touchPhase } : {}),
   levelType: l?.levelType ?? null, touchedAt: l?.touchedAt ?? null, touchEvidenceType: l?.touchEvidenceType ?? null,
   // Closed-bar touches: the bar start (close = start + 10m), so readers and alerts can date a touch at its bar close.
@@ -325,7 +332,8 @@ const recountBlock = model => {
 const mhOut = m => ({ price: num(m.price), status: m.status ?? null, rule: m.rule ?? null, stopsNewTrades: m.stopsNewTrades === true,
   brokenAtUtc: m.brokenAtUtc ?? null, brokenClose: num(m.brokenBar?.close), wickLow: num(m.wickBreach?.low), wickCloseUtc: m.wickBreach?.closeUtc ?? null });
 // A replaced card (superseded, or redirecting its readers to another card) is published with live: false; nothing on it alerts.
-const cardNotLive = model => Boolean(model.supersededBy || model.readerRedirect || /SUPERSEDED/i.test(`${model.stage ?? ""} ${model.status ?? ""}`));
+// Also a card that says live: false itself (owner 12/09: Subminute (0), no owner count).
+const cardNotLive = model => Boolean(model.live === false || model.supersededBy || model.readerRedirect || /SUPERSEDED/i.test(`${model.stage ?? ""} ${model.status ?? ""}`));
 const statusBlock = model => {
   if (!model || typeof model !== "object") return {};
   const o = cardNotLive(model) ? { live: false } : {};
@@ -351,6 +359,33 @@ const statusBlock = model => {
     since: model.countVoid.since ?? null, cLowSoFar: num(model.countVoid.cLowSoFar), label: model.countVoid.label ?? null };
   if (model.submicroRestart && typeof model.submicroRestart === "object") o.submicroRestart = { status: model.submicroRestart.status ?? null,
     fromCLowSoFar: num(model.submicroRestart.fromCLowSoFar), fromAtUtc: model.submicroRestart.fromAtUtc ?? null, label: model.submicroRestart.label ?? null };
+  // Owner 12/09 10:51 AZ (from 17:51Z): Submicro A-B-C-D-E waiting on direction — points, the two watch lines (P5-style statuses:
+  // WATCHING / BREACHED_BY_WICK / BROKEN down, WATCHING / TOUCHED / CROSSED up), the kill line, no levels, no trades.
+  const tri = model.triangle;
+  if (tri && typeof tri === "object" && Array.isArray(tri.points)) {
+    o.headline = model.headline ?? null;
+    o.triangle = { pattern: tri.pattern ?? null, status: tri.status ?? null, label: tri.label ?? null,
+      points: tri.points.map(p => ({ wave: p?.wave ?? null, price: num(p?.price), dateAz: p?.dateAz ?? null, timeAz: p?.timeAz ?? null, status: p?.status ?? null,
+        ...(p?.priceToConfirm === true ? { priceToConfirm: true } : {}), ...(num(p?.ownerSaidPrice) !== null ? { ownerSaidPrice: num(p.ownerSaidPrice) } : {}), label: p?.label ?? null })) };
+    const wl = model.watchLines ?? {}, u = wl.up ?? {}, d = wl.down ?? {};
+    o.watchLines = {
+      up: { status: u.status ?? null, price: num(u.price), holdAbove: num(u.holdAbove?.price), through: arr(u.through).map(x => num(x?.price)), label: u.label ?? null,
+        touchedAt: u.touchedAt ?? null, touchBarStartUtc: u.touchBarStartUtc ?? null },
+      down: { status: d.status ?? null, price: num(d.price), rule: d.rule ?? null, label: d.label ?? null, brokenAtUtc: d.brokenAtUtc ?? null,
+        brokenClose: num(d.brokenBar?.close), wickLow: num(d.wickBreach?.low), wickCloseUtc: d.wickBreach?.closeUtc ?? null } };
+    o.noTrades = model.noTrades ? { ownerSaid: model.noTrades.ownerSaid === true, decidedAz: model.noTrades.decidedAz ?? null, label: model.noTrades.label ?? null } : null;
+    if (model.killRule && typeof model.killRule === "object") o.killLine = { price: num(model.killRule.price), rule: model.killRule.rule ?? null,
+      label: model.killRule.label ?? null, firedAtUtc: model.killRule.firedAtUtc ?? null };
+  }
+  // Owner 12/11 06:05 AZ (from 13:05Z): the one stop-new-trades line (owner to confirm), the P4 bear case and the P14 C low so far.
+  const kr = model.killRule;
+  if (kr && typeof kr === "object" && kr.stopLine && typeof kr.stopLine === "object") o.stopLine = { price: num(kr.price), rule: kr.rule ?? null, label: kr.label ?? null,
+    ownerToConfirm: kr.ownerToConfirm === true, ownerAlternatePrice: num(kr.stopLine.ownerAlternatePrice), firedAtUtc: kr.firedAtUtc ?? null };
+  if (model.bearCase && typeof model.bearCase === "object") o.bearCase = { principle: model.bearCase.principle ?? null, status: model.bearCase.status ?? null,
+    label: model.bearCase.label ?? null, weakensOn: num(model.bearCase.weakensOn?.price), deadOn: num(model.bearCase.deadOn?.price) };
+  if (model.cLowSoFar && typeof model.cLowSoFar === "object") o.cLowSoFar = { price: num(model.cLowSoFar.price), closeUtc: model.cLowSoFar.closeUtc ?? null };
+  if (model.noOwnerCount && typeof model.noOwnerCount === "object") o.noOwnerCount = { degreeMark: model.noOwnerCount.degreeMark ?? null,
+    label: model.noOwnerCount.label ?? null, decidedAz: model.noOwnerCount.decidedAz ?? null };
   const abc = model.abc;
   if (abc && typeof abc === "object" && (abc.confirm || abc.a?.status)) {
     const pt = p => p ? { price: num(p.price), status: p.status ?? null } : null;
@@ -360,7 +395,19 @@ const statusBlock = model => {
   }
   return o;
 };
-function ladder(degree, model) {
+// P16 (owner 12/10): a dead card (count gate KILLED on it, or invalidated / recount pending) keeps a map: the structural lines that
+// still apply, from the standDown block (levelType STANDDOWN_WATCH, notWaveEnding; wick = BREACHED_BY_WICK, 10m close = BROKEN).
+// Only on dead cards, so every other output is unchanged.
+const sdLine = l => ({ key: l?.key ?? null, price: num(l?.price), label: l?.label ?? null, source: l?.source ?? null, side: l?.side ?? null,
+  status: ["BREACHED_BY_WICK", "BROKEN"].includes(l?.status) ? l.status : "WATCH", rule: l?.rule ?? null, levelType: "STANDDOWN_WATCH", notWaveEnding: true,
+  ...(num(l?.crossings) !== null ? { crossings: l.crossings } : {}), ...(typeof l?.legId === "string" ? { legId: l.legId } : {}),
+  ...(typeof l?.touchBarStartUtc === "string" ? { touchBarStartUtc: l.touchBarStartUtc, touchEvidenceType: l.touchEvidenceType ?? null,
+    touchClose: num(l.touchClose), touchExtreme: num(l.touchExtreme), ...(l.touchDir ? { touchDir: l.touchDir } : {}) } : {}) });
+const standDownWatchBlock = lines => Array.isArray(lines) && lines.length ? {
+  standDownWatch: lines.map(sdLine),
+  standDownWatchLabel: "STAND DOWN (P16): count dead / recount pending. Structural lines still watched (not wave levels, not wave ends): a wick = flag, a 10m close through = break",
+} : {};
+function ladder(degree, model, sdLines = null) {
   if (!model || typeof model !== "object" || !Array.isArray(model.levels)) return { degree, status: "UNAVAILABLE", reason: "LADDER_NOT_IN_SNAPSHOT", levels: [] };
   return {
     // A count the owner confirmed invalid is not read as a wave until the recount (recount pending).
@@ -398,22 +445,28 @@ function ladder(degree, model) {
     levels: model.retraceStandard ? model.levels.map(l => ({ ...lvl(l), cConfirms: l?.cConfirms ? { ratio: num(l.cConfirms.ratio), price: num(l.cConfirms.price), label: l.cConfirms.label ?? null } : null })) : model.levels.map(lvl),
     ...(model.retraceStandard ? { retraceStandard: { fromUtc: model.retraceStandard.fromUtc ?? null, confirmPoints: num(model.retraceStandard.confirmPoints), label: model.retraceStandard.label ?? null },
       hardLimit: model.hardLimit ? { price: num(model.hardLimit.price), label: model.hardLimit.label ?? null } : null } : {}),
+    ...(model.w2EndCandidate ? { w2EndCandidate: { price: num(model.w2EndCandidate.price), depth: num(model.w2EndCandidate.depth), status: model.w2EndCandidate.status ?? null,
+      label: model.w2EndCandidate.label ?? null } } : {}),
+    ...(Array.isArray(model.next?.rows) ? { nextRows: model.next.rows.map(r => ({ row: r?.row ?? null, status: r?.status ?? null, numbersPublished: r?.numbersPublished === true, label: r?.label ?? null })) } : {}),
     // A12: locked W2 retracement map of a W3 card (the W3 extension map is `levels`).
     ...(Array.isArray(model.retracementLevels) ? { retracementLevels: model.retracementLevels.map(lvl) } : {}),
+    ...standDownWatchBlock(sdLines),
   };
 }
 // The published `fibLevels` object (also read in-process by the status-change phone alerts, so both see the same data).
-export function waveReadFibLevelsV1(cw) { return fibSection(cw); }
-function fibSection(cw) {
+// standDown (P16, optional): the dead-card maps come from it (engine22WaveStrategy.standDown).
+export function waveReadFibLevelsV1(cw, { standDown = null } = {}) { return fibSection(cw, standDown); }
+function fibSection(cw, standDown = null) {
   try {
     const nov29 = cw?.ownerNov29LowerDegree, roadmap = cw?.ownerWaveRoadmap;
+    const sd = d => (standDown?.active === true ? standDown.cards?.[d] ?? null : null);
     return {
-      micro: ladder("micro", nov29?.micro), submicro: ladder("submicro", nov29?.submicro),
+      micro: ladder("micro", nov29?.micro, sd("micro")), submicro: ladder("submicro", nov29?.submicro, sd("submicro")),
       // Owner degree recount 12/03 (from 22:44Z): Minute (iii) and Minor 1 (no Fib levels published by the owner).
-      ...(nov29?.minute ? { minute: ladder("minute", nov29.minute) } : {}),
-      ...(nov29?.minor ? { minor: ladder("minor", nov29.minor) } : {}),
+      ...(nov29?.minute ? { minute: ladder("minute", nov29.minute, sd("minute")) } : {}),
+      ...(nov29?.minor ? { minor: ladder("minor", nov29.minor, sd("minor")) } : {}),
       // Owner 12/08 15:03 AZ (from 22:03Z): Subminute (2) retrace of (1) + hard limit (the live count; the Submicro card is neutral).
-      ...(nov29?.subminute ? { subminute: ladder("subminute", nov29.subminute) } : {}),
+      ...(nov29?.subminute ? { subminute: ladder("subminute", nov29.subminute, sd("subminute")) } : {}),
       intermediate: ladder("intermediate", roadmap?.intermediate),
       ...(cw?.touchLayerError ? { touchLayerError: String(cw.touchLayerError).slice(0, 300) } : {}),
       note: "TOUCHED = green (A8). Evidence: CLOSED_BAR (completed 10m bar) or LIVE_PRICE (snapshot quote, ES_CURRENT_PRICE). W2 support ladders: 10m LOW <= level. Intermediate resistance and Micro/Submicro W3 UP extension map `levels`: 10m HIGH >= level from the W2 low. Micro/Submicro W3 cards also carry `retracementLevels` (locked W2 retracement map, support from the W1 high): levels at or above the owner W2 low are TOUCHED by OWNER_W2_LOW_ANCHOR (touchPhase W2); a hit from a bar after the W2-low bar is touchPhase W3_PULLBACK (not a W2 touch); a level below the W2 low reached after the W2 low is BELOW_W2_LOW (closed bar, count break, stored, never green) or LIVE_BELOW_W2_LOW (live quote only, transient). Near levels 0.382/0.5/0.618 are the intraday levels.",
@@ -816,7 +869,8 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
     if (!cw) return { status: "UNAVAILABLE", reason: "CURRENT_WAVELENGTH_NOT_IN_SNAPSHOT", asOf: iso(asOfMs) };
     const owner = ownerAnchorsSection(ownerAnchors);
     const scanner = scannerSection(cw.scannerShadow);
-    const fib = fibSection(cw);
+    const standDown = snapshot?.strategies?.[strategyId]?.engine22WaveStrategy?.standDown ?? null;
+    const fib = fibSection(cw, standDown);
     const bars = barsSection(snapshot, asOfMs);
     const engine18 = engine18Section(engine18Feed);
     const engine26Zone = engine26ZoneSection(snapshot, strategyId, fib);
@@ -832,6 +886,7 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
       ownerAnchors: owner, scannerShadow: scanner, fibLevels: fib, engine18, engine26Zone, bars: barsOut, amdCycle: amd.section,
       priceAction, engine18Levels,
       countGate: snapshot?.strategies?.[strategyId]?.engine22WaveStrategy?.countGate ?? null,
+      standDown,
       _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions, amd }),
     };
   } catch (err) {
@@ -942,6 +997,9 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         engine18Levels: state.engine18Levels ?? { status: "UNAVAILABLE", reason: "NOT_IN_STATE" },
         // Rule C1 count gate (owner 12/07): as published in the snapshot; UNKNOWN when missing or older than 20 min.
         countGate: countGateViewV1(state.countGate, nowMs),
+        // P16 stand-down block (owner 12/10): as published in the snapshot (active, since, reason, emergency, high / low since, nearest lines,
+        // next reminder). Missing = not published by this snapshot; readers go by countGate.
+        standDown: state.standDown ?? { active: false, reason: "STAND_DOWN_NOT_IN_SNAPSHOT" },
         events: sel.events, eventTypes: EVENT_TYPES,
         cursor: {
           mode: decoded ? "CURSOR" : "SINCE",

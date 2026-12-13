@@ -7,6 +7,17 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { persistEngineRuntimeFiles } from "../logic/durableEngineRuntimeState.js";
 import { buildEngine29DownstreamContext, recordEngine29DownstreamContext } from "../logic/engine29/downstreamContext.js";
+import { compactEngine29PublicOutput } from "../logic/engine29/publicOutput.js";
+import { withEngine29BuildLock } from "../logic/engine29/buildLock.js";
+import { migrateLegacyEngine29TrapCampaign } from "../logic/engine29/trapDetection/trapCampaignStore.js";
+import { isLaneBuildError } from "../logic/engine29/laneIsolation.js";
+import { buildEngine29SqueezeVerdictV2 } from "../logic/engine29/v2/buildLiveTenMinuteV2.js";
+import { activeMoveMemoryFromCard } from "../logic/engine29/v2/buildEsActiveMove.js";
+import { readEngine29ActiveMoveMemory, writeEngine29ActiveMoveMemory } from "../logic/engine29/v2/activeMoveStore.js";
+import { levelsTrapsMemoryFromCard } from "../logic/engine29/v2/buildLevelsTraps.js";
+import { readEngine29LevelsTrapsMemory, writeEngine29LevelsTrapsMemory } from "../logic/engine29/v2/levelsTrapsStore.js";
+import { squeezeMemoryFromCard } from "../logic/engine29/v2/buildSqueeze.js";
+import { readEngine29SqueezeMemory, writeEngine29SqueezeMemory } from "../logic/engine29/v2/squeezeStore.js";
 import {
   buildEngine29CrossMarketStress,
   buildEngine29TrapCampaign,
@@ -23,6 +34,8 @@ const __dirname = path.dirname(__filename);
 const CORE_DIR = path.join(__dirname, "..");
 const DATA_DIR = path.join(CORE_DIR, "data");
 const OUTPUT_FILE = path.join(DATA_DIR, "engine29-cross-market-stress.json");
+// Ephemeral on purpose: a restart must never leave a build locked out.
+export const ENGINE29_BUILD_LOCK_FILE = path.join(DATA_DIR, "engine29-build.lock");
 
 function ensureDataDir() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -64,8 +77,77 @@ function readPriorTrapApproach() {
 
 function writeJsonAtomic(filePath, value) {
   const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  fs.writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  // Compact JSON (Step 1a): same content, about half the bytes of 2-space indent.
+  fs.writeFileSync(tempPath, `${JSON.stringify(value)}\n`, "utf8");
   fs.renameSync(tempPath, filePath);
+}
+
+// #824 shadow: keep the ES Active Move memory. A failed card build holds the
+// prior memory exactly (not rewritten); a write error never fails the build.
+export function persistEngine29ActiveMoveMemory(card, write = writeEngine29ActiveMoveMemory) {
+  if (!card || isLaneBuildError(card)) return { written: false, reason: "CARD_UNAVAILABLE_MEMORY_HELD" };
+  const memory = activeMoveMemoryFromCard(card);
+  if (!memory) return { written: false, reason: "NO_MEMORY" };
+  try {
+    write(memory);
+    return { written: true };
+  } catch (error) {
+    console.error(`[engine29] ACTIVE_MOVE_MEMORY_WRITE_FAILED ${String(error?.message || error).slice(0, 200)}`);
+    return { written: false, reason: "WRITE_FAILED" };
+  }
+}
+
+// #828 shadow: keep the Levels & Traps memory (event log, open breaks,
+// warnings). A failed or unavailable card holds the prior memory exactly; a
+// write error never fails the build.
+export function persistEngine29LevelsTrapsMemory(card, priorMemory = null, write = writeEngine29LevelsTrapsMemory) {
+  if (!card || isLaneBuildError(card) || card.available !== true) return { written: false, reason: "CARD_UNAVAILABLE_MEMORY_HELD" };
+  const memory = levelsTrapsMemoryFromCard(card, priorMemory);
+  if (!memory) return { written: false, reason: "NO_MEMORY" };
+  try {
+    write(memory);
+    return { written: true };
+  } catch (error) {
+    console.error(`[engine29] LEVELS_TRAPS_MEMORY_WRITE_FAILED ${String(error?.message || error).slice(0, 200)}`);
+    return { written: false, reason: "WRITE_FAILED" };
+  }
+}
+
+// #842 shadow: keep the Squeeze memory (current squeeze, warnings, history,
+// event log). A failed or unavailable card holds the prior memory exactly; a
+// write error never fails the build.
+export function persistEngine29SqueezeMemory(card, priorMemory = null, write = writeEngine29SqueezeMemory) {
+  if (!card || isLaneBuildError(card) || card.available !== true) return { written: false, reason: "CARD_UNAVAILABLE_MEMORY_HELD" };
+  const memory = squeezeMemoryFromCard(card, priorMemory);
+  if (!memory) return { written: false, reason: "NO_MEMORY" };
+  try {
+    write(memory);
+    return { written: true };
+  } catch (error) {
+    console.error(`[engine29] SQUEEZE_MEMORY_WRITE_FAILED ${String(error?.message || error).slice(0, 200)}`);
+    return { written: false, reason: "WRITE_FAILED" };
+  }
+}
+
+// Step 1c (#792): if the trap lane failed to build, hold the prior campaign
+// exactly (an outage is not an observation) and do not rewrite the file.
+export function resolveEngine29TrapCampaignForBuild({ priorTrapCampaign = null, trapDetection = null, now = Date.now() } = {}) {
+  if (isLaneBuildError(trapDetection)) {
+    return {
+      writeCampaign: false,
+      trapCampaign: { version: "engine29.trapCampaign.v1", active: priorTrapCampaign?.active === true,
+        campaign: priorTrapCampaign || null, heldReason: "TRAP_LANE_UNAVAILABLE_PRIOR_HELD" },
+    };
+  }
+  return {
+    writeCampaign: true,
+    trapCampaign: buildEngine29TrapCampaign({ priorCampaign: priorTrapCampaign, trapDetection, now }),
+  };
+}
+
+// Step 1a (#792): the persisted/served output never carries raw bar arrays.
+export function prepareEngine29PersistedOutput(output) {
+  return compactEngine29PublicOutput(output);
 }
 
 function compactLog(output) {
@@ -131,8 +213,22 @@ function compactLog(output) {
   };
 }
 
-export async function updateEngine29CrossMarketStress({ now = Date.now() } = {}) {
+// Step 1b (#792): one build at a time across the cron route, the dashboard
+// refresh and the Engine 29 -> 25 bootstrap. A build that finds the lock held
+// skips cleanly (writes nothing); the next scheduled build runs normally.
+export async function updateEngine29CrossMarketStress({ now = Date.now(), lockFile = ENGINE29_BUILD_LOCK_FILE } = {}) {
   ensureDataDir();
+  const result = await withEngine29BuildLock(lockFile, () => buildAndPersistEngine29({ now }));
+  if (result?.skipped) {
+    console.log(`[engine29] BUILD SKIPPED_LOCKED state=${result.lockState} holder=${JSON.stringify(result.holder || null)}`);
+  }
+  return result;
+}
+
+async function buildAndPersistEngine29({ now }) {
+  // Step 1b: move the trap campaign from the ephemeral folder to the durable disk once.
+  const migration = migrateLegacyEngine29TrapCampaign();
+  if (migration.migrated) console.log(`[engine29] TRAP_CAMPAIGN ${migration.reason}`);
 
   const startedAt = new Date().toISOString();
   const startedMs = Date.now();
@@ -141,10 +237,19 @@ export async function updateEngine29CrossMarketStress({ now = Date.now() } = {})
 
   const priorMoveParent = readPriorMoveParent();
 
+  // #828 shadow: read once, used for the build and for the save.
+  const priorLevelsTraps = readEngine29LevelsTrapsMemory();
+  // #842 shadow: same pattern.
+  const priorSqueeze = readEngine29SqueezeMemory();
+
   const output = await buildEngine29CrossMarketStress({
     now,
     priorMoveParent,
     priorTrapApproach: readPriorTrapApproach(),
+    // #824 shadow: own state file, never the published output.
+    priorActiveMove: readEngine29ActiveMoveMemory(),
+    priorLevelsTraps,
+    priorSqueeze,
   });
 
   const priorSqueezeCampaign =
@@ -168,15 +273,23 @@ export async function updateEngine29CrossMarketStress({ now = Date.now() } = {})
   output.marketCharacter.squeezeCampaign =
     squeezeCampaign?.public || null;
 
+  // Step 2 shadow (#792): one squeeze verdict = Squeeze v2; legacy is diagnostic.
+  output.marketCharacter.vnext = {
+    ...(output.marketCharacter.vnext || { shadowOnly: true }),
+    squeezeVerdict: buildEngine29SqueezeVerdictV2({
+      squeezeCampaign: squeezeCampaign?.public || null,
+      legacyCharacter: output?.moveCharacter?.character || null,
+    }),
+  };
+
   const priorTrapCampaign =
     readEngine29TrapCampaign();
 
-  const trapCampaign =
-    buildEngine29TrapCampaign({
-      priorCampaign: priorTrapCampaign,
-      trapDetection: output?.trapDetection || null,
-      now,
-    });
+  const { trapCampaign, writeCampaign: writeTrapCampaign } = resolveEngine29TrapCampaignForBuild({
+    priorTrapCampaign,
+    trapDetection: output?.trapDetection || null,
+    now,
+  });
 
   output.trapCampaign = trapCampaign;
 
@@ -208,7 +321,9 @@ export async function updateEngine29CrossMarketStress({ now = Date.now() } = {})
   output.downstreamContext = buildEngine29DownstreamContext(output);
   const downstreamReceiptFile = recordEngine29DownstreamContext(output.downstreamContext);
   console.log(`[engine29] IMMUTABLE_CONTEXT ${downstreamReceiptFile}`);
-  writeJsonAtomic(OUTPUT_FILE, output);
+  const persisted = prepareEngine29PersistedOutput(output);
+  console.log(`[engine29] PUBLIC_OUTPUT rawBarArraysRemoved=${persisted.removed.join(",") || "none"}`);
+  writeJsonAtomic(OUTPUT_FILE, persisted.output);
 
   const persistence = persistEngineRuntimeFiles({
     fileNames: ["engine29-cross-market-stress.json"],
@@ -218,7 +333,10 @@ export async function updateEngine29CrossMarketStress({ now = Date.now() } = {})
   );
 
   writeEngine29SqueezeV2Campaign(squeezeCampaign);
-  writeEngine29TrapCampaign(trapCampaign);
+  if (writeTrapCampaign) writeEngine29TrapCampaign(trapCampaign);
+  persistEngine29ActiveMoveMemory(output?.marketCharacter?.vnext?.cards?.activeMove);
+  persistEngine29LevelsTrapsMemory(output?.marketCharacter?.vnext?.cards?.levelsTraps, priorLevelsTraps);
+  persistEngine29SqueezeMemory(output?.marketCharacter?.vnext?.cards?.squeeze, priorSqueeze);
 
   const stat = fs.statSync(OUTPUT_FILE);
   const finishedAt = new Date().toISOString();
@@ -232,8 +350,8 @@ export async function updateEngine29CrossMarketStress({ now = Date.now() } = {})
     elapsedMs,
     outputFile: OUTPUT_FILE,
     sizeBytes: stat.size,
-    summary: compactLog(output),
-    data: output,
+    summary: compactLog(persisted.output),
+    data: persisted.output,
   };
 
   console.log(
@@ -256,6 +374,10 @@ const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === __filen
 if (isDirectRun) {
   updateEngine29CrossMarketStress()
     .then((result) => {
+      if (result?.skipped) {
+        console.log(JSON.stringify({ ok: true, skipped: true, reason: result.reason }, null, 2));
+        return;
+      }
       console.log(JSON.stringify({
         ok: result.ok,
         engine: result.engine,

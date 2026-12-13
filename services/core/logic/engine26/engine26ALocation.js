@@ -54,8 +54,16 @@ export const ENGINE26_LOCATION_V3_WICK_REQUIRES_CLOSE_IN_BAND = false;
 
 const TEN_MINUTES_MS = 10 * 60 * 1000;
 const PREVIOUS_CYCLE_MAX_AGE_MS = 75 * 60 * 1000; // covers the 60-min daily CME break
+const HOLD_ON_MISSING_INPUT_MAX_AGE_MS = 15 * 60 * 1000;
 const STATE_RANK = { IN_ZONE: 3, IN_TRADE_ZONE: 3, IN_BUFFER: 2, IN_READ_BAND: 2, WICK_TOUCH: 1, HELD_LAST_10M_BAR_IN_READ_BAND: 1, AWAY: 0 };
 const LEGACY_ZONE_SOURCE = "ENGINE26_MANUAL_NEGOTIATED";
+
+// Visit continuity v2 (issue #771, Dec 11): a visit never restarts while
+// price stays in the zone or its buffer, including after a server restart.
+export function isEngine26VisitContinuityV2Enabled(env = process.env) {
+  const raw = String(env?.ENGINE26_VISIT_CONTINUITY_V2 ?? "").trim().toUpperCase();
+  return ["1", "TRUE", "YES", "ON", "ENABLED"].includes(raw);
+}
 
 export function isEngine26LocationV3Enabled(env = process.env) {
   const raw = String(env?.ENGINE26_LOCATION_V3 ?? "").trim().toUpperCase();
@@ -300,6 +308,7 @@ export function resolveEngine26ALocation({
   wickRequiresCloseInBand = ENGINE26_LOCATION_V3_WICK_REQUIRES_CLOSE_IN_BAND,
   midlineZones = false,
   midlineEndRule = "COMPLETED_10M_BAR_OUTSIDE",
+  visitContinuityV2 = false,
 } = {}) {
   const reasonCodes = [];
   const price = num(currentPrice);
@@ -311,6 +320,25 @@ export function resolveEngine26ALocation({
   if (!zones.length) reasonCodes.push("ENGINE26A_NO_OWNER_ZONES");
   if (price === null) reasonCodes.push("ENGINE26A_NO_PRICE");
   if (!bars.length) reasonCodes.push("ENGINE26A_NO_COMPLETED_10M_BARS");
+
+  // v2: a cycle with no price or no completed bars must not end or restart a
+  // visit. Keep the last good location (if recent) and say so.
+  if (visitContinuityV2 && (price === null || !bars.length)) {
+    const heldAsOf = parseTimeMs(previousLocation?.priceAsOf);
+    const nowMs = parseTimeMs(snapshotTime);
+    if (
+      previousLocation?.engine === ENGINE26_LOCATION_V3_VERSION &&
+      heldAsOf !== null && nowMs !== null && nowMs >= heldAsOf && nowMs - heldAsOf <= HOLD_ON_MISSING_INPUT_MAX_AGE_MS
+    ) {
+      return {
+        ...previousLocation,
+        heldFromPrevious: true,
+        heldSince: previousLocation.heldSince ?? previousLocation.priceAsOf,
+        priceAsOf: previousLocation.priceAsOf,
+        reasonCodes: [...new Set([...(previousLocation.reasonCodes || []).filter((r) => r !== "ENGINE26A_INPUT_MISSING_HELD_PREVIOUS"), ...reasonCodes, "ENGINE26A_INPUT_MISSING_HELD_PREVIOUS"])],
+      };
+    }
+  }
 
   // Previous cycle (only if recent): keeps a visit's start when the bars
   // cannot see it, and starts a NEW visit when the alarm went off and came
@@ -346,6 +374,24 @@ export function resolveEngine26ALocation({
     let startMs = v.startMs;
     const prev = prevZones.get(zone.logicalKey);
     const prevMs = parseTimeMs(prev?.visitStartedAt);
+    if (visitContinuityV2) {
+      // v2: only COMPLETED 10m bars can end a visit. One odd cycle (crash,
+      // missing price, a second builder) never starts a new one.
+      if (prev && prevMs !== null) {
+        if (startMs !== null && startMs > prevMs && !v.truncated) {
+          // A completed bar after the previous start did not touch: real exit.
+          codes.push("ENGINE26A_VISIT_ENDED_BY_COMPLETED_BAR_NEW_VISIT");
+        } else {
+          // Continuing visit: identity never changes, not even to an earlier start.
+          if (startMs !== prevMs) codes.push("ENGINE26A_VISIT_START_CARRIED_FROM_PREVIOUS_CYCLE");
+          startMs = prevMs;
+        }
+      } else if (v.truncated) {
+        codes.push("ENGINE26A_VISIT_START_AT_BAR_WINDOW_EDGE");
+      }
+      const visitStartedAt = iso(startMs);
+      return { visitStartedAt, visitId: hash("E26V", [symbol, zone.logicalKey, visitStartedAt]) };
+    }
     if (prev && prevMs !== null) {
       // Continuing visit: keep its start unless the bars show contact broke after it.
       if (startMs === null || startMs <= prevMs || v.truncated) {
@@ -585,6 +631,7 @@ export function resolveEngine26ALocation({
   return {
     engine: ENGINE26_LOCATION_V3_VERSION,
     midlineZones: mainMode === "MIDLINE",
+    visitContinuityV2: visitContinuityV2 === true,
     alarm: active.length > 0,
     state,
     visitId,

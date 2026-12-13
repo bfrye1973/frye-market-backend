@@ -8,6 +8,7 @@ import { fileURLToPath } from "url";
 import { spawn } from "child_process";
 import { isEsGlobexSessionOpen } from "../logic/engine29/isEsGlobexSessionOpen.js";
 import { runAlertEngine29Squeeze } from "../jobs/alertEngine29Squeeze.js";
+import { compactEngine29PublicOutput } from "../logic/engine29/publicOutput.js";
 
 const router = express.Router();
 
@@ -181,7 +182,9 @@ router.get("/engine29/cross-market-stress", (_req, res) => {
     servedAt: new Date().toISOString(),
     fileModifiedAt: result.modifiedAt,
     sizeBytes: result.sizeBytes,
-    data: result.data,
+    // Step 1a (#792): never serve raw bar arrays, even from a file written
+    // before this change or restored from the durable copy.
+    data: compactEngine29PublicOutput(result.data).output,
   });
 });
 
@@ -260,7 +263,8 @@ router.post("/engine29/dashboard-refresh", async (_req, res) => {
     return res.json({
       ok: true,
       engine: "engine29.dashboardRefresh.route.v1",
-      status: "UPDATED",
+      // Step 1b: another process held the build lock; the file is the previous build.
+      status: logs.stdout.includes("BUILD SKIPPED_LOCKED") ? "SKIPPED_LOCKED" : "UPDATED",
       startedAt,
       finishedAt: new Date().toISOString(),
       updateRunning: ENGINE29_UPDATE_RUNNING,
@@ -337,6 +341,7 @@ router.post("/engine29/update", async (req, res) => {
     return res.json({
       ok: true,
       engine: "engine29.update.route.v1",
+      status: logs.stdout.includes("BUILD SKIPPED_LOCKED") ? "SKIPPED_LOCKED" : "UPDATED",
       startedAt,
       finishedAt: new Date().toISOString(),
       updateRunning: ENGINE29_UPDATE_RUNNING,

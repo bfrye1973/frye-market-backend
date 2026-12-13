@@ -4,6 +4,8 @@ Owner: Brian. Manager: **Claude Engine 28 Manager** (owner decision Nov 28, 2026
 
 Full plan (draft v1.0): `docs/engine28/MASTER_PLAN.md` (PR #421). Current status: [`docs/engine28/STATE.md`](../engine28/STATE.md). Owner decisions: [`docs/engine28/OWNER_DECISIONS.md`](../engine28/OWNER_DECISIONS.md).
 
+**Engine 3 changed (Dec 11 2026): the new Engine 3 trades.** Read [`docs/engine28/ENGINE3_NEXT.md`](../engine28/ENGINE3_NEXT.md) before any work that touches Engine 3 records, the Pipeline Doctor, the GO-limit backup, the What-If log, Coach or Backtester. Full rules: `docs/engines/ENGINE3.md` §0c.
+
 ## Three missions (priority order — owner decision Nov 29, 2026)
 | Priority | Mission | Question | Who |
 |---|---|---|---|
@@ -60,7 +62,7 @@ Agents are named by job so the owner can tell who is who. New assignments get a 
 Every trade → Coach records what each engine saw, the plan, entry, exits, best/worst price while open → daily report → weekly patterns → `hypothesis` issue → Backtester tests on all saved trades → Sentinel checks → Atlas asks the owner → owner decides. Nothing changes the strategy automatically.
 
 ## Modules (code that runs daily)
-- **28A Pipeline Doctor:** step 3B of every 3-minute cycle; names the first engine that stopped a trade. Gap: does not yet cover Engines 22 and 27.
+- **28A Pipeline Doctor:** step 3B of every 3-minute cycle; names the first engine that stopped a trade. Gaps: does not yet cover Engines 22 and 27; still reads the old v5 Engine 3 and old Engine 4 (see `docs/engine28/ENGINE3_NEXT.md` §4).
 - **28A observers (#412):** verification receipts and coverage; bounded, non-interfering (PRs #419/#422).
 - **Lifecycle monitor:** `jobs/autoManageCanonicalPaperLifecycle.js` (targets, stops, profit lock).
 - **Not-executed trade journal (Engine 10):** `/api/v1/trade-journal/not-executed`.

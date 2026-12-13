@@ -1,0 +1,84 @@
+{
+  "schema": "engine29.downstreamContext.v1",
+  "authority": "OBSERVATION_ONLY_NO_PERMISSION_OR_EXECUTION",
+  "topLevelKeys": [
+    "authority",
+    "dataDegraded",
+    "degradedGroups",
+    "engine26ZoneId",
+    "lanes",
+    "observationAgeMs",
+    "observationId",
+    "reasonCodes",
+    "schema",
+    "sourceTimestamp",
+    "timestamp"
+  ],
+  "lanes": {
+    "broadConfirmation": [
+      "state"
+    ],
+    "engine25Participation": [
+      "available",
+      "dataDegraded",
+      "freshness"
+    ],
+    "liquidity": [
+      "dataDegraded",
+      "eligibleForEngine4",
+      "freshness",
+      "reason",
+      "state"
+    ],
+    "liveTenMinute": [
+      "dataDegraded",
+      "direction",
+      "freshness",
+      "state"
+    ],
+    "oneHour": [
+      "dataDegraded",
+      "freshness",
+      "state"
+    ],
+    "parentMove": [
+      "dataDegraded",
+      "direction",
+      "freshness",
+      "parent",
+      "state"
+    ],
+    "ratesDuration": [
+      "dataDegraded",
+      "diagnostics",
+      "oneHour",
+      "structural",
+      "thirtyMinute"
+    ],
+    "squeeze": [
+      "campaign",
+      "dataDegraded",
+      "freshness",
+      "observationAgeMs",
+      "observationId",
+      "sourceTimestamp"
+    ],
+    "thirtyMinute": [
+      "dataDegraded",
+      "freshness",
+      "state"
+    ],
+    "trap": [
+      "campaign",
+      "dataDegraded",
+      "eligibleForEngine4",
+      "freshness",
+      "reason",
+      "state"
+    ]
+  },
+  "engine4Eligibility": {
+    "liquidity": false,
+    "trap": false
+  }
+}

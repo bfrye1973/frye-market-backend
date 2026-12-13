@@ -160,7 +160,7 @@ Statuses: WATCH / HOLDING / TOUCHED / DEEP / BREACHED_BY_WICK / BROKEN / CROSSED
 
 ## 4. Open work, in priority order
 
-1. **PR #708: status-change phone alerts for every degree.** Sentinel APPROVED head `f8f672f`. **Waiting on Brian: "merge 708".** All the Render switches are already set (`ENGINE22_TRANSITION_ALERTS_ENABLED`, `PUSHOVER_ENABLED`, `ENGINE22_ALERT_PRIORITY`=2), so it goes live on merge.
+1. **PR #708: status-change phone alerts for every degree. MERGED 12/09 09:45 AZ** (owner "merge 708"; rebased on main, code identical to Sentinel-approved `f8f672f`, merge commit `82fee77`, deployed to Render). Render switches already set (`ENGINE22_TRANSITION_ALERTS_ENABLED`, `PUSHOVER_ENABLED`, `ENGINE22_ALERT_PRIORITY`=2). Watch the first live alerts and fix anything noisy at the root.
    - Buzz until acknowledged: wave end found, line broken, count killed, confirm.
    - Normal ping: a level reached, a wick past a line, a low extending again.
    - One message per 10m bar. Replaced cards stay silent.
@@ -219,6 +219,21 @@ Statuses: WATCH / HOLDING / TOUCHED / DEEP / BREACHED_BY_WICK / BROKEN / CROSSED
   - Count Engine v2 (P2 → P3 → P4) computes APPROACH/REACTION and the next map in code at every degree. Then a "yes" from Brian rolls the card by itself, with no hand edit.
   - This is the end state Brian asked for: "the bot changes the Submicro fibs on its own".
 - **Measure:** Brian will judge this on whether the bot calls wave ends **before he has to tell us**. Report that number weekly.
+
+**Done 12/09 (morning):** Master Sheet tab **Wave-End Proposals** (A–L: time, run type, degree, wave, direction, extreme, rung, status, evidence, proposed next map, owner answer, outcome). Step **3b** (APPROACH / REACTION / RULE BREAK, every degree, no wave named) added to the three wave-read scheduled tasks (RTH :37, RTH :07, overnight). Learner step **4b** grades every proposal row right / early / late / wrong, counts missed wave ends, reports the weekly score.
+
+### 4c. TRAINING GAME PLAN — LOCKED (owner 12/09 09:54 AZ: "i love this game plan great job lock this in")
+
+**Principle:** reliable wave-end calls come from **engine code**, not from more lines in bot prompts (an LLM read varies run to run). The engine computes; the bots read and explain; Brian answers; the Learner tunes a few settings from graded results.
+
+1. **Score the past first (this week).** Replay every owner-confirmed wave end since 11/20 (History tabs + `/api/v1/es-bar-archive`) through the APPROACH / REACTION check, point in time. Report when it would have flagged vs when Brian told us: a baseline hit rate, and whether the 3.00-pt band and ~2 h window are right. Research only; no bars committed.
+2. **Put the check in the engine (1–2 weeks).** Engine 22 computes APPROACH / CANDIDATE / RULE BREAK for every degree on every closed 10m bar and publishes it in wave-read-inputs, in SHADOW, Engine 6 byte-identical. #708 already buzzes any move into CANDIDATE, so Brian's phone gets the call without waiting for a bot read. Bots stop computing and only read / explain.
+3. **Brian's "yes" rolls the card (after step 2).** The recorder applies the new fib map from the engine's NEXT row; no hand edits. This is Count Engine v2 P2 → P3 (the engine finds the pivots itself).
+4. **Tune from the answers (ongoing).** The Learner grades every proposal; when a miss repeats it proposes ONE setting change (the band, the window, which rungs end waves per degree). Brian says yes or no. Never a rule for one wave.
+
+**Measure (weekly):** % of wave ends called before Brian told us; right / early / late / wrong; false alarms per day (keep the phone quiet).
+
+**How Brian answers proposals: yes or no in chat** (owner 12/09 09:54). The manager records each answer in column K of the Wave-End Proposals row and in OWNER_DECISIONS when it changes a card.
 
 ---
 
@@ -302,4 +317,5 @@ Statuses: WATCH / HOLDING / TOUCHED / DEEP / BREACHED_BY_WICK / BROKEN / CROSSED
 3. **Missed alerts.** The wave-end alert was hard-coded to one wave (Minute (ii) C), so the Subminute C at 09:00 on 12/08 never buzzed. Fixed generally in #708 (pending merge).
 4. **Counting the first bounce as wave 1.** That put the count one wave early. Fixed by P14.
 5. **"Inner a-b-c not complete" made us miss real C ends.** Fixed by lesson #14: raise the CANDIDATE flag earlier.
-6. **A chat too long.** Detail got lost through repeated compaction. Fixed by this method (§0).
+6. **Wrong degree (12/08 15:03).** The Navigator moved the Submicro count to a new Subminute card and blanked Submicro; the owner never said that. The count stopped rolling and the 12/09 wave (3) end at the zone midline (1.272 = 7287.75 vs midline 7288.00) was never published or alerted. Fixed by P15: the degree is the owner's; ask when unclear. Second cause: a card hid its next targets after a wick past the must hold (a wick is a flag, never a break) — fix in training plan step 2.
+7. **A chat too long.** Detail got lost through repeated compaction. Fixed by this method (§0).

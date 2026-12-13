@@ -11,6 +11,7 @@ Automated ES trading research platform (backend: this repo; frontend: bfrye1973/
 - **Owner (Brian):** final authority. Approves every live-market action, merge to LIVE, and every new cost.
 - **Claude:** lead engineer — design, code, tests, bounded live runs the owner approved.
 - **Claude Engine 3 Lead:** owns Engine 3 (price action at the zones) and its team: Zone Lab (continuous scoring) and Builder (shadow rebuild). Audited by ChatGPT Engine 3. Start with `docs/engines/ENGINE3.md`.
+- **Engine 25 Manager (Claude, from Dec 12 2026):** owns Engine 25 (market health, Index Sector Cards) and its team: cards developer, builder, reviewer. Start with `docs/engines/ENGINE25.md`.
 - **Engine 28 Manager (Atlas, Claude):** coordinates Engine 28; Sentinel is the independent reviewer. Start with `docs/engines/ENGINE28.md`.
 - **Engine 18D (GPT):** independent auditor. Where an audit is required, nothing merges/deploys until 18D re-audits the exact SHA.
 - Owner prefers **concise, plain-language answers**.
@@ -18,6 +19,7 @@ Automated ES trading research platform (backend: this repo; frontend: bfrye1973/
 ## Guardrails (never break)
 - Engines are **independent and confirmation-only**. They never tell the owner to buy or sell. No order plant, no order routing, no trading authority.
   - **One owner-approved exception (Dec 5 2026, #629):** Engine 8 may place and manage Strategy 1 orders at **Ironbeam** (MES, one trade at a time; max 2 contracts on LIVE, max 3 on DEMO, which copies PAPER exactly — owner Dec 7 2026), only to mirror a Strategy 1 PAPER entry that actually filled, using the PAPER stop/target rules. DEMO by default; LIVE only with `IRONBEAM_LIVE_ORDERS_ENABLED=1` and `IRONBEAM_LIVE_CONFIRMED=YES`. Kill switch `IRONBEAM_KILL_SWITCH=1`. No other engine, broker or path may route orders.
+  - **Second owner-approved exception (Dec 10 2026): owner order ticket.** The owner's dashboard ticket (`/api/trading/ironbeam/owner/*`) places the **owner's own** MES orders at Ironbeam (limit or market, stop required, optional target; move stop; cancel), only on his explicit click, authenticated with `OWNER_ORDER_KEY`. Switch `OWNER_ORDER_TICKET_ENABLED=1`; LIVE also needs `IRONBEAM_LIVE_CONFIRMED=YES`; refused while `IRONBEAM_KILL_SWITCH=1`; max 2 MES LIVE / 3 DEMO. No engine or agent may call it.
 - **No credentials, usernames, API keys or secrets on GitHub** (code, docs, PRs, logs). Secrets live only in protected Render env vars.
 - **No raw licensed market data in the repo.** Tests use synthetic fixtures.
 - **Rithmic:** after every run set `RITHMIC_PAPER_CONNECT_ENABLED=NO` and `RITHMIC_PAPER_HISTORY_ENABLED=NO`. R Trader Pro must be closed for API sessions (market-data session limit is 1). Read-only plants only.
@@ -28,6 +30,7 @@ Automated ES trading research platform (backend: this repo; frontend: bfrye1973/
 - No lookahead in research; evidence counts are descriptive, not probabilities, until validated.
 
 ## Workflow
+- **No merges while price is at a zone (owner Dec 12 2026).** Every merge or server setting change restarts the server and blinds the engines for a minute or two. Do not merge or change a server setting while Engine 26 shows price in a zone or its buffer (Trader View says **GO — Engines 3, 4 & 6 working**; `engine26LocationV3.alarm` is true). Wait until it shows **WAIT**. Outside zones, merging is fine. Emergency fixes only with the owner's explicit OK.
 1. Branch from the right base (engine branches are named `engineNN-topic-YYYYMMDD`).
 2. Open a PR. CI must pass.
 3. Audit where required (Engine 18 Rithmic work → Engine 18D).

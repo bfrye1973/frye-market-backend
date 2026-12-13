@@ -346,6 +346,13 @@ export const ENGINE3_V7_CONFIG = Object.freeze({
   entry: Object.freeze({
     halfZoneWaitMs: 10 * MIN,      // rule 15 wait (rule 19 skips it)
     farEdgeNoEntryPctOfWidth: 0.15, // rule 16
+    // Rule 16b held midline (owner Dec 10 2026 07:26-07:39 AZ, rulebook §10.1 "the other side wins only on a completed
+    // 10m close beyond the midline that the next 10m bar holds"): no entry for a side unless the LAST TWO completed 10m
+    // closes are both on that side of the midline (a close within heldMidlineTolPts of it counts for that side). Every
+    // path, fast flip included. Switch ENGINE3_V7_HELD_MIDLINE_ENTRY_ENABLED (default OFF).
+    heldMidlineEntry: false,
+    heldMidlineCloses: 2,
+    heldMidlineTolPts: 0.5,
     minRoomR: 1.5,                 // rule 17
     // Rule 17 room check MODE (owner Dec 7 2026): CURRENT (default) = room from the current price, blocks < 1.5R (as
     // before) | MIDLINE = reward this zone's midline -> the next zone's midline, risk this zone's midline -> the same
@@ -542,6 +549,9 @@ export const ENGINE3_V7_PROVENANCE = Object.freeze({
   "waveEndState.shadow": "PRE_REGISTERED",
   "entry.halfZoneWaitMs": "OWNER_OPEN",
   "entry.farEdgeNoEntryPctOfWidth": "PRE_REGISTERED",
+  "entry.heldMidlineEntry": "OWNER_LOCKED",
+  "entry.heldMidlineCloses": "OWNER_LOCKED",
+  "entry.heldMidlineTolPts": "PRE_REGISTERED",
   "entry.minRoomR": "OWNER_LOCKED",
   "entry.roomCheckMode": "OWNER_LOCKED",
   "entry.roomTarget": "OWNER_OPEN",

@@ -33,6 +33,7 @@ import {
 } from "../logic/engine9/profitLock.js";
 import { syncIronbeamMirrors, runIronbeamKillSwitch } from "../logic/trading/ironbeam/ironbeamMirror.js";
 import { maybeAlertProfitLockMove } from "../logic/engine9/profitLockMoveAlert.js";
+import { recordIronbeamFills } from "../logic/trading/ironbeam/ironbeamFillRecorder.js";
 import {
   halfwayBreakevenArmedAfterMs,
   armHalfwayBreakeven,
@@ -1486,6 +1487,13 @@ async function manageTrade({
 // Ironbeam kill switch (#629) runs first, before any skip/fail can exit this job.
 // Does nothing unless IRONBEAM_KILL_SWITCH=1.
 await runIronbeamKillSwitch().catch(() => null);
+
+// Save every Ironbeam fill to disk before the 15:00 AZ break hides it (owner Dec 11). Read-only,
+// at most every 5 minutes per account, capped at 20 s so it never holds up PAPER management.
+await Promise.race([
+  recordIronbeamFills().catch(() => null),
+  new Promise((resolve) => setTimeout(resolve, 20_000).unref()),
+]);
 
 // Ironbeam calls never hold up the engine pipeline for long (Sentinel #630 item 8).
 function boundedIronbeamSync(args) {

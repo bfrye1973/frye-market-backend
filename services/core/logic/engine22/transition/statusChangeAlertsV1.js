@@ -21,7 +21,7 @@ const MAX_DEPTH = 7;
 const MSG_MAX = 900; // Pushover message limit is 1024
 
 // Status vocabulary (P5 statuses, P6 wave-end states, P14 confirm, count-dead words). A status outside it is not tracked.
-const LEVEL_REACHED = new Set(["TOUCHED", "HOLDING", "DEEP"]);
+const LEVEL_REACHED = new Set(["TOUCHED", "HOLDING", "DEEP", "BROKEN_ON_CLOSE"]); // BROKEN_ON_CLOSE (#765): a retrace row closed through = level news, normal priority
 const WICK = new Set(["BREACHED_BY_WICK"]);
 const BROKEN = new Set(["BROKEN", "CROSSED", "COUNT_DEAD", "C_EXTENDING", "COUNT_VOID", "DEAD", "BELOW_W2_LOW", "LIVE_BELOW_W2_LOW", "BELOW_FLOOR", "KILLED"]);
 const CONFIRM = new Set(["CLOSE_ABOVE_B_SEEN", "CONFIRMED"]);
@@ -127,6 +127,8 @@ export function gatePhonedV1(countGate) {
   return out;
 }
 const isGatePhoned = (e, phoned) => {
+  // P16 stand-down lines are watched only after the gate fired: a break of one (e.g. a reclaim of the fired line) is new news.
+  if (e.node?.levelType === "STANDDOWN_WATCH") return false;
   const g = phoned.get(e.degree);
   if (!g) return false;
   if (e.cls === "WAVE_END" && e.status === "KILLED" && g.killed) return true;
@@ -153,6 +155,9 @@ export function diffStatusV1({prev = null, elements = [], barCloseMs, countGate 
       if (typeof before === "string") next.elements[e.id] = before; else delete next.elements[e.id];
       continue;
     }
+    // #765: a row that turns BROKEN_ON_CLOSE on an older close (e.g. the six-box switch / deploy reading history) is seeded silently;
+    // only a close after the last processed bar alerts.
+    if (e.status === "BROKEN_ON_CLOSE" && !(Date.parse(e.node?.brokenOnClose?.closeUtc ?? e.node?.brokenAtUtc ?? "") > prevBar)) continue;
     let from;
     if (typeof before === "string") from = before.split("|")[0];
     else {
@@ -180,6 +185,14 @@ const lineOf = (card, ...paths) => {
 export function changeText(c) {
   const n = c.node, st = c.status;
   const listName = (c.path.match(/(?:^|\.)([A-Za-z]+)\.\[[^\]]*\]$/) ?? [])[1] ?? "";
+  // P16 stand-down map (dead card): wick = flag, 10m close = break. Not a wave end.
+  if (n?.levelType === "STANDDOWN_WATCH" && num(n.price) !== null) {
+    // touchDir = direction of the event (after a break the line re-arms on the other side: a reclaim is a new break).
+    const dir = n.touchDir === "above" || (!n.touchDir && n.side === "ABOVE") ? "above" : "below";
+    const again = num(n.crossings) !== null && n.crossings >= 2 ? `, reclaim / cross #${n.crossings}` : "";
+    if (st === "BROKEN") return `stand-down line ${n.label ?? ""} ${p2(n.price)}: 10m close ${num(n.touchClose) !== null ? `${p2(n.touchClose)} ` : ""}${dir} (break${again}, not a wave end)`.replace(/  +/g, " ");
+    if (st === "BREACHED_BY_WICK") return `stand-down line ${n.label ?? ""} ${p2(n.price)} touched by wick (${dir === "above" ? "high" : "low"} ${p2(num(n.touchExtreme))}), close held (flag)`.replace(/  +/g, " ");
+  }
   if (c.cls === "WAVE_END") {
     if (typeof n.label === "string" && n.label.trim()) return firstClause(n.label);
     const lv = n.level ? ` at ${n.level}${num(n.levelPrice) !== null ? ` (${p2(n.levelPrice)})` : ""}` : "";
@@ -187,6 +200,7 @@ export function changeText(c) {
   }
   if (/\[[^\]]*\]$/.test(c.path) && num(n.price) !== null) {
     const what = `${listName && listName !== "levels" ? `${listName} ` : ""}${n.ratio ?? n.key ?? "level"} ${p2(n.price)}`;
+    if (st === "BROKEN_ON_CLOSE") return `level ${what} broken on a 10m close${num(n.brokenOnClose?.close) !== null ? ` (${p2(n.brokenOnClose.close)})` : ""}`;
     return c.cls === "LEVEL" ? `level ${what} reached` : `level ${what} ${st.replace(/_/g, " ")} (count break)`;
   }
   if (/completionLevels$/.test(c.path)) {

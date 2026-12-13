@@ -17,11 +17,16 @@ const LONG = (m) => (m ? "SHORT" : "LONG");
 const between = (outs, a, b) => outs.filter((o) => o.hhmm >= a && o.hhmm <= b);
 const tag = (outs) => outs.slice(0, 4).map((o) => `${F.brief(o)} go=${JSON.stringify(o.go ?? o.goShadow)}`).join(" | ");
 
-function run(fx, { go, mirror = false, from = "07:55", to = null, extra = {}, max = null } = {}) {
+// The Dec 8 shape (SYNTHETIC) was built around the 20% buffer of Dec 8 (8 pts on this 40-pt zone; "pokes 1-4 pts into the
+// buffer", pullback limit at the 7,234 buffer top). The owner set the shared buffer back to 15% on Dec 10; these tests check
+// the stable-GO mechanics, not the buffer size, so the shape stays pinned at 20% (same practice as #691 pinning a 15% shape).
+// The live buffer value is tested in engine3V7ZoneBuffer.test.js.
+const CFG_BUFFER20 = { ...C, location: { ...C.location, bandPctOfWidth: 0.2 } };
+function run(fx, { go, mirror = false, from = "07:55", to = null, extra = {}, max = null, config = CFG_BUFFER20 } = {}) {
   const b1 = mirror ? F.mirrorBars(fx.b1, MID) : fx.b1;
   const i = (hh) => Math.round((F.az("2026-12-07", hh) - fx.t0) / F.M);
   const ex = typeof extra === "function" ? extra : () => extra;
-  return F.walk({ b1, t0: fx.t0, from: i(from), to: to ? i(to) : b1.length - 1, zone: S.ZACC,
+  return F.walk({ b1, t0: fx.t0, from: i(from), to: to ? i(to) : b1.length - 1, zone: S.ZACC, config,
     extra: (k, now) => ({ acceptanceEnabled: true, ...(go === undefined ? {} : { stableGoEnabled: go }), ...(max === undefined ? {} : { goMaxMinutes: max }), ...ex(k, now) }) }).outs;
 }
 const goOf = (o) => o.go ?? o.goShadow;

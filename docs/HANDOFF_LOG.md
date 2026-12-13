@@ -885,3 +885,317 @@ Newest at the bottom. One short entry per work session.
 - Daily note in `docs/engine1/LEARNING_LOG.md`: midline error avg 10.1 pts over 4 visits today (running 11.6 over 12). 7186–7226 held in its upper half overnight again (+12.1), then the FOMC spike poked 22.75 under it and reclaimed (−9.9). 7268–7308 fought in its lower half from below (−11.5 / −6.8). Paper LONG 7227 → 7288 target (+$752.5) helped by the zones; paper SHORT 7271.5 still open at the run.
 - Auto lesson A2 added (7268–7308 lower-half fights from below, 5 visits) — pending owner review. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch.
 
+
+## 2026-12-10 — Engine 3 Lead: rule 16b held midline (2 completed 10m closes) + Dec 9 evening SHORT
+- Dec 9 18:46 AZ SHORT A GO at 7,195 (fill 7,192, stop 7,244.25, 3 MES) came inside the 18:40 crash candle (path A, held 2 one-minute cycles): no completed 10m close below the 7,206 midline yet; the next 10m bar came back up. Fill 7,192 was inside rule 16's no-short band (7,186-7,192); the stable GO checks rule 16 only at its start.
+- Owner (07:26-07:39 AZ): wait for one more 10m close beyond the midline (= §10.1 held break). Built rule 16b behind ENGINE3_V7_HELD_MIDLINE_ENTRY_ENABLED (default OFF). Check on the v7 trades (completed 10m closes before entry): blocks Dec 4 LONG (-$570, all closes below) and Dec 9 evening SHORT; keeps Dec 7 SHORT, Dec 9 LONG, Dec 9 afternoon SHORT.
+- FLAG for Engine 8/9: the Dec 9 evening SHORT's stop 7,244.25 was crossed by the 06:30 AZ Dec 10 10m bar (high 7,259, CPI) but the PAPER trade still showed OPEN at the initial stop at 07:09 AZ.
+- Still open: re-check rule 16 at the moment of entry during a GO (owner not asked yet).
+
+## 2026-12-10 — Engine 3 Lead: root-cause audit + OWNER-LOCKED rebuild plan (ENGINE3.md §0)
+- Root-cause audit (Project doc `claude/ENGINE3_ROOT_CAUSE_AUDIT_2026-12-10.md`): 11 ways to call, half from old 1m/5m momentum code; decisions every minute mid-candle; rule 25 (2nd-candle entry) computed but never enforced; 14 behaviour switches never replayed together. Same diagnosis as Dec 2; the Dec 2 plan failed because old code was reused and the process was not enforced (incl. this Lead's #709 / #735).
+- Owner Dec 10 09:32-09:36 AZ: price-action reading is Engine 3's first priority; build the READER first, then the decision; "lock this in" -> ENGINE3.md §0 (freeze, reader -> check vs owner's chart -> decision -> the rest; golden set; merge gate).
+- Generic rulebook for every bot drafted: Project doc `claude/ENGINE_RULEBOOK_FOR_ALL_BOTS.md` (owner review pending, then CLAUDE.md).
+- Dec 10 08:04 LONG removed by the owner (Engine 8). Dec 9 18:46 SHORT closed at its stop (-$783.75) but late (Engine 8 asked to investigate only).
+- Next: the reader inventory (list of every reading piece: what, timeframe, owner rule or not) for the owner to mark keep / change / drop. No code changes.
+
+## 2026-12-10 — Engine 3 Lead: rebuild step 1, the READER (owner "merge 737 and start step 1", 09:38 AZ)
+- New `services/core/logic/engine3/reader/` (readZone.js + readerConfig.js): describes the zone only, never calls. Completed bars; midline holder from 10m closes of the zone episode only (held break / acceptance / defense); 5m detail; stateless; candles named by start time. Doc: `docs/engine3/READER.md` (incl. the inventory of v7 reading pieces: rewritten / dropped / not carried).
+- Wired display-only into the v7 record behind ENGINE3_READER_ENABLED (default OFF). 12 reader tests; stable GO + R4 tests pass with it ON.
+- First read of the Dec 4-10 cases matches what happened (see READER.md). Next: step 2, compare the reader's story with Brian's chart (`scripts/research/engine3Reader/readAt.mjs`).
+
+## 2026-12-10 ~10:55 AZ — Engine 3 Lead: Chart Reader + Chart Coach locked
+- Owner locked (10:52): AI Chart Reader that looks at chart pictures every 10m close, plus its assistant Chart Coach
+  (learning loop). Rulebook `docs/engines/ENGINE3.md` §0b, playbook `docs/engine3/CHART_READER.md`, agent files
+  `.claude/agents/engine3-chart-reader.md` / `engine3-chart-coach.md`, memory files `docs/engine3/chart/`.
+- AI can only block or downgrade a GO, never create one; shadow first; golden set before promotion.
+- Building now (branch `engine3-picture-20261210`, switch OFF): all candles 1m–daily, last 30/60/120 min + session /
+  1h / 4h / zones-today context, chart pictures (SVG + PNG, no new dependencies).
+- Waits on owner: OK for the live AI cost (Claude API key, ~$60/month estimate); merge of this docs PR.
+## 2026-12-10 ~11:45 AZ — Engine 3 Lead: Engine 3 pictures (Chart Reader inputs), switch OFF
+- New `services/core/logic/engine3/picture/`: every candle 1m–daily, market context (last 30/60/120 min, swings,
+  tries, session, 1h/4h, zones today), command-center numbers (Engine 25), three chart pictures (5m close-up, 10m
+  dashboard view, 1h macro) as PNG + SVG with no new packages. Job + routes `routes/engine3Picture.js`; script
+  `scripts/research/engine3Picture/pictureAt.mjs`; CI `engine3-reader-picture` (also runs the reader tests, which had no CI).
+- Lookahead found and fixed during the build (provider 1h bar held the whole hour); a test now guards it.
+- Waits on owner: merge, then `ENGINE3_PICTURE_ENABLED=yes`; then the Chart Reader cost OK (~$60/month).
+## 2026-12-10 ~12:10 AZ — Engine 3 Lead: Chart Reader AI built (shadow, switch OFF)
+- Owner approved ~$60/month (11:50). `logic/engine3/chartReader/` + `routes/engine3ChartReader.js`: reads the three
+  pictures + facts at each 10m close with Claude Sonnet 5.5; every read checked (no trade-call wording, invented numbers
+  flagged, CONFLICT vs code reader); daily caps 150 reads / $3.50; saved next to the pictures. Tests with a stand-in API.
+- Merges 742/743 held for the open PAPER SHORT (3 @ 7074.25, 11:45); scheduled check merges them once it closes.
+- Waits on owner: create ANTHROPIC_API_KEY on Render; merge this PR after #743; then switch pictures + reader on.
+
+## 2026-12-10 — Engine 22 Wave Reader: P16 "stand down, but never go quiet" (owner 11:13 AZ)
+- Branch `engine22-standdown-reminders-20261210`, PR open, not merged. Root cause of the 22 h silence: after the 12/09 13:30 AZ kill the dead cards published no levels, so the #708 path had nothing to alert on.
+- New `logic/engine22/gate/standDownV1.js`: `standDown` block (+ `emergency`: what broke) on engine22WaveStrategy and wave-read-inputs; dead-card `standDownWatch` maps (structural lines already on the card; wick = flag, 10m close = break) phoned by #708; reminders RTH 30 / ETH 60 min, never when Globex is closed; new-extreme alerts (10.00 step). Restart-safe, no history burst. Env switches in ENGINE22.md.
+- Tests: new `engine22StandDownP16_20261210.test.js` (12); engine22 suite 927/927 (main 915/915); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
+- Not built (owner 11:16 AZ add-on): `recountCandidates` (ranked alternates with P1/P2/R5/P14 checks) — published as NOT_BUILT, never invented. Waits on: review on the exact SHA, owner merge.
+
+## 2026-12-10 — Engine 8 (Claude): owner order ticket (back end)
+- Owner (14:11 AZ): "build it now on my dashboard where I can place order and easily place stop loss." Claude may not place real-money orders itself; the owner's own system does, on his click.
+- Back end: `/api/trading/ironbeam/owner/{status,order,move-stop,cancel-all}`, header `X-Owner-Order-Key` = `OWNER_ORDER_KEY`; switch `OWNER_ORDER_TICKET_ENABLED=1` (LIVE + `IRONBEAM_LIVE_CONFIRMED=YES`); refused while kill switch on; MES only (typed MESxNN); LIVE max 2, DEMO 3; prices must be on the 0.25 tick, sent exactly as typed.
+- Next: dashboard screen (Frye-Dashboard repo), DEMO test (limit bracket with stop, stop-only bracket untested at Ironbeam), owner merge.
+- Note: `IRONBEAM_KILL_SWITCH=1` (set 11:47 Dec 10 for the hold) flattens MES in every credentialed account, including the owner's own trades.
+
+## 2026-12-10 — Engine 1 Learner (scheduled daily run)
+- Daily note in `docs/engine1/LEARNING_LOG.md`: CPI trend day down (7302 → 7044). Midline error avg 7.6 pts over 5 visits (running 10.5 over 17). 7268–7308 fought on its midline from above (+0.4); 7186–7226 held its upper half overnight again (+10.3, A1), fought below after CPI (−7.5); 7082–7130 broke (−5.5). Paper SHORT 7192 fought a zone that held (−$783.75 at the CPI spike); Dec 9 SHORT +$165 at T1.
+- No new auto lesson. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch, whether A1 should cover news sessions.
+
+## 2026-12-10 — Engine 26 Manager (Claude): midline ±30 on hold
+- Owner (17:20 AZ): keep the §8 buffer (15% width, 2-pt min, approach side). Do not use the ±30 reading area for now. `ENGINE26_MIDLINE_ZONES` is not set on frye-market-backend-1 (off). Engine 3's reader PR #677 (draft) should not go live with the switch until the owner says so.
+
+## 2026-12-10 (afternoon) — Engine 3 Lead: new Engine 3 built and wired (PR #757, both switches OFF)
+- Owner talk-through 13:43–14:44 AZ → rulebook §0c (PR #756, merged): 5 GO signals, blocks 15/16/16b, GO end (2×5m past the midline / next zone / opposite call / 60 min no fill), decide at 5m closes, held break = 10m close + 5m hold, Engine 22 alert only (wakes Chart Reader + Zone Learner), stateless, full delete list.
+- PR #751 merged: Engine 22 Zone Learner (AI bot) + Engine 22 Zone Developer (AI developer), docs only.
+- PR #757: `services/core/logic/engine3/next/` + snapshot wiring + routes `/api/v1/engine3/next/*` + wake watcher + Trader View line + daily review + replay. 30 new tests; full-suite failures unchanged from main; CI green except the known Trader View scope check. Dashboard PR bfrye1973/Frye-Dashboard#304 (the line).
+- Replay (Nov 26 – Dec 10): about break-even / slightly negative; ~10 GOs a day, many mid-zone (big stops). Owner 15:07: old-data replay has too many variables for a true result → turn it on, review daily, improve with the 5-point no-band-aid rule (docs/engine3/NEXT_ENGINE.md).
+- Waits on owner: merge #757 and FE #304; then `ENGINE3_NEXT_ENABLED=yes` (shadow session), then `ENGINE3_NEXT_LIVE_ENABLED=yes` (Engine 6 PAPER from the new engine). Independent review on the exact commit before merge. To-do: E22 Zone Learner every 30 min + scheduled run.
+
+## 2026-12-10 (evening) — Engine 3 Lead: new Engine 3 simplified, re-audited, fixed (PR #757, both switches OFF)
+- Owner simplified §0c (18:31–20:52 AZ): who is winning = last 10m close + the 5m close after it (both above = LONG, both below = SHORT, split = CHOP → NEUTRAL + "Negotiation at the midline" alert); EMA10 ride GO at the midline only with gap ≥ 1× frozen 10m ATR, a candle that closes holding past the midline (A), ride order = limit at the midline → market only inside the zone after 5 min → no chase (B), entry = 2nd of two candles in a row (C); a blocked ride candle waits for a new midline hold (20:52). GO ends: chop, other side winning, next zone, EMA10 cross (ride). No time limit; leaving the zone never ends a GO. Grades dropped (Zone Lab learns grading, docs/engine3/GRADING.md). Engine 4 still confirms every trade incl. the ride (20:16).
+- Buffer back to 15% (PR #762, merged).
+- Two ChatGPT re-audits + Engine 4 audit: Engine 3 side all fixed. Replay now uses Engine 26's own visit code and the live entry rules; fail closed on no price / short history / partial ATR; entryOk "no" on unhealthy data; failed wakes retried. Latest code commit `344a4c1` (docs `49aa8e8` after). Engine 3 tests 113/113; full suite = main's failures.
+- PR #764 (Engine 4 visit from Engine 26, switch `ENGINE4_V8_ENGINE26_VISIT_ENABLED` OFF) merged 21:00 AZ (no open trade). That switch must go on before or with `ENGINE3_NEXT_LIVE_ENABLED`.
+- Engine 6 (#763): 2-cycle skip + 8-point removal coded; still to prove every base denial survives, Engine 4 receipt check, labels / switch matrix. Engine 8/28: ride order assigned.
+- Engine 22 Zone Learner: two hourly scheduled tasks (:05 and :35 CT, weekdays) = every 30 min; notes on a day branch, one PR after the close (owner merges). Agent file updated to 30 min / 15% on #757.
+- Waits on owner: auditors re-audit #757 at `344a4c1`; release approval; then merge #757 + #763 + FE #304 and turn on shadow, then live.
+
+## 2026-12-10 — Engine 22 Wave Reader: P16 follow-ups (Sentinel review of #744)
+- Branch `engine22-standdown-followups-20261210` on #744's head (rebase onto main after #744 merges). #744 unchanged.
+- Re-arm after a break (reclaim close = new break, wick back = flag); shared CME equity holiday / early-close calendar (`logic/calendar/cmeEquityFuturesCalendarV1.js`, also the count gate session: holidays are no longer UNKNOWN); UNKNOWN reminders wait for the gate debounce; stand-down + reminders on Engine 22 build failure; archive seed / "since <window start>" label for high / low since.
+- Tests: new `engine22StandDownFollowups20261210.test.js` (6); engine22 suite 933/933 (main 915/915, #744 927/927); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
+- Next: recountCandidates (report to the coordinator before starting). Waits on: review on the exact SHA, owner merge.
+
+## 2026-12-10 — Engine 22 Wave Reader: P16 follow-ups round 2 (Sentinel review of #745)
+- Branch `engine22-standdown-followups2-20261210` on #745's head (rebase onto main after #744 / #745 merge). #744 / #745 unchanged.
+- Build-failure UNKNOWN runs keep the stored KILLED episode read-only (reminder: kill start / reason + "engine data unavailable since <t>"; continues exactly after recovery); reminder text never prints "?"; Good Friday 2026 = 08:15 CT abbreviated equity session (verify flags resolved); archive seed only from the live contract.
+- Tests: new `engine22StandDownFollowups2_20261210.test.js` (4, incl. the flap scenario); engine22 suite 937/937 (main 915/915); Engine 3/4/6/wave-read suites 146 fail before and after, same set.
+- recountCandidates still on hold for the owner's go.
+- Sentinel #747 changes: gate OK closes the stored episode (KILLED -> OK -> failure never revives the old kill); frozen high / low labelled during outages. engine22 938/938.
+
+## 2026-12-10 — Engine 22 Wave Reader (Claude): Wave Reader AI + wave overlay + Wave Coach (PR #761)
+- Owner 12:31 / 17:16 AZ: build an AI bot like Engine 3's Chart Reader; cost is not the concern. Built on Engine 3's live pictures + Claude call (reused, not duplicated). SHADOW; switches `ENGINE22_WAVE_OVERLAY_ENABLED` / `ENGINE22_WAVE_READER_ENABLED` OFF.
+- Reads every 10m close + on events (#708 status change, gate KILLED / UNKNOWN, stand-down extreme); fixed JSON (counts, fib respect, wave end + roll from NEXT row, EMERGENCY recounts, CONFLICT, change-my-mind); `aiWaveRead` on wave-read-inputs; JSONL log; Pushover CONFLICT / EMERGENCY / REACTION (one per bar per kind). Wave Coach agent + grading script. Docs: ENGINE22.md "Wave Reader AI", `docs/engine22/wavereader/`.
+- Facts fall back to Engine 3's picture bars when the snapshot 10m bars are empty / stale (seen 12/10 from ~12:10 AZ).
+- Tests: new 16/16; engine22* 0 failing before and after; Engine 3 picture / chart reader 23/23; Engine 3 pictures byte-identical with the overlay off (golden hashes).
+- Waits on: Engine 3 Lead OK (renderer layer in chartModel / makePictures / engine3Picture), owner merge, then owner sets the switches on Render (est. 10–12¢ per read, ~$15–18/day).
+
+## 2026-12-09 — Engine 22 Manager (new chat): start ritual, #708/#718 merged, training plan locked
+- Start ritual done (handoff, rulebook, Learner Handbook, owner decisions, live wave-read-inputs). Flag to owner: Subminute pullback 7255.25 with 10m closes below the (1) top 7272.25, so "(4)" overlaps (1); alternate = C extended to 7212.00, wave 1 → 7295.25 (feed; owner chart 7295.75), wave 2 down. Waiting on the owner's count before the card update.
+- Master Sheet tab Wave-End Proposals added; step 3b added to the three wave-read scheduled tasks; Learner step 4b grades proposals.
+- Merged on the owner's words: #718 (handoff), #708 (status-change phone alerts; rebased, code identical to Sentinel-approved f8f672f).
+- Owner locked the training game plan (handoff §4c, OWNER_DECISIONS 12/09 09:54). Owner answers wave-end proposals yes/no in chat.
+- Next: step 1 (score past wave ends through APPROACH / REACTION); owner's count decision; then the card update and step 2.
+
+## 2026-12-09 — Engine 22 Recorder: Submicro A-B-C-D-E waiting on direction; Subminute (0) (owner 10:51 AZ; P15)
+- Owner 10:51 AZ: "just update submicro saying were are abcde pattern waiting on direction no trades should be taken". Degree per owner 10:06 AZ (Submicro, not Subminute; Subminute = 0).
+- From 17:51Z (earlier views unchanged): Submicro card = A-B-C-D-E points (CANDIDATE), no fib list / targets, two watch lines (DOWN 10m close < E 7213; UP through 7280.50 then 7295.25), kill 7190.00 unchanged. Subminute card = (0), live:false. Minute card unchanged (byte-identical in tests).
+- Five new owner anchors `submicro.tri.*` with `ownerQuote` + `ownerQuoteAz`; the five `subminute.*` anchors end at 17:51Z; policy decision `submicro-abcde-waiting-direction-20261209`.
+- Engine 3/4 shared reader: Submicro not read (`SUBMICRO_CARD_SHAPE_UNKNOWN`) = no expectation (fail closed). Engine 6 permission byte-identical. Engine 6 advisory context shows the new Submicro stage (display only).
+- PR #726. Tests: new `engine22SubmicroAbcdeWait20261209.test.js` (10); Engine 22 suite 925/925 (main 915/915).
+- Waits on: Engine 3 Lead OK of the reader effect, Sentinel, owner merge; owner C price; manager writes the Sheet rows and the OWNER_DECISIONS entry (on #720 to avoid a conflict).
+
+## 2026-12-11 — Engine 22 Recorder: Submicro P14 A-B-C after the Minute (ii) low (owner 06:05 AZ), PR #726 updated
+- Owner 06:05 AZ: "i agree … have them put that in submicro strategy card so system knows whats going on. once thats in ai bot can start doing its job." #726 rebased on main.
+- From 13:05Z (earlier views unchanged): Submicro = P14 A 6990.50 / B 7083.25 / C retest in progress (running low since B); C retest levels 0.5 7037.00 / 0.618 7026.00 / 0.786 7010.25; must hold A; P14 confirm 5 up from C + 10m close > 7083.25 (owner confirms); bear case. Minute = (ii) end CANDIDATE 6990.50, hard limit 6982.50 unchanged, (iii) not started. Subminute stays (0).
+- One stop line anchor `minute.w2.stop.line` = 10m close < 6982.50 (Minute (ii) hard limit), watched from B's bar close 12:00Z (Sentinel #726). Owner to confirm 13:05Z-13:43Z; owner confirmed 06:43 AZ ("Yes1  6982.50 is correct"). 7190 / 7209.50 / A-B-C-D-E anchors end at 13:05Z.
+- 10m close below A 6990.50: A-B-C void, "Minute (ii) still running — watch for a new low", Minute (ii) end NOT_DONE, Engine 3 LONG cancelled, one alert, gate OK (no stand-down). 10m close below 6982.50 (also before 13:05Z, after B): COUNT DEAD on both cards, gate KILLED, P16 stand-down. Rule written into WAVE_RULES P14(d) / P10; OWNER_DECISIONS 06:05 + 06:43 entries.
+- Count gate: OK from 13:05Z (new lines, none fired) — re-allows trades under C1. Engine 3/4 reader: Submicro C DOWN, expected side LONG, invalidation A 6990.50. Engine 6 permission byte-identical in tests.
+- Replay caveat: the 12/09 17:51Z – 12/11 13:05Z views come from this PR's A-B-C-D-E card, which was never on main; Replay of that window will not match what LIVE published (LIVE showed the 12/08 Subminute / superseded Submicro cards then).
+- Tests: new `engine22SubmicroP14Abc20261211.test.js` (13). Engine 22: 961/962 (main 938/939). The one failure on both, `engine22WaveReaderAI.test.js`, is pre-existing on main: Sentinel's run shows a picture-hash mismatch (in this sandbox the file also cannot load `express`, so the hash check could not be reproduced here).
+- Waits on: Engine 3 Lead OK, Sentinel, owner merge; owner stop-line choice; owner C when set; Sheet rows + OWNER_DECISIONS entry (manager).
+
+## 2026-12-11 — Engine 22 Recorder: card ladder consistency (owner 07:08 AZ) + P14 examples (owner 07:10 AZ)
+- Owner 07:08 AZ: "tell your agents when updating cards to be consistent. why did he only leave 3 fib extensions. he needs to leave 6 fib extensions like the rest of them." Root cause: the #726 P14 C retest builder hand-picked 0.5 / 0.618 / 0.786 from the shared ladder (the only card that did; every other retracement card since the 12/03 standard uses all five + hard limit). From the six-box switch (16:30Z) it uses the full ladder (0.236 7061.25 / 0.382 7047.75 / 0.5 7037.00 / 0.618 7026.00 / 0.786 7010.25 + 1.000 = A 6990.50); before 16:30Z the card is what main published (3 rows).
+- Guard: `engine22CardLadderConsistency20261211.test.js` scans every recount era since 12/03 23:30Z and fails if a live retracement card publishes fewer than the 6 rows. WAVE_RULES P3 "Card consistency"; `.claude/agents/engine22-recorder.md` / `engine22-wave-reader.md` lines.
+- EXAMPLES.md: the owner's 4 P14 cases (Apr 2025, Spring 2026, Nov 2026, Dec 2026) + today's live case as an owner projection (owner 07:10 AZ): C zone 7032.25 → 6995.25, most likely 7009.00 → 6995.25 (~0.786 7010.25), C above A 6990.50; APPROACH within 3.00 of that zone.
+- Engine 3 / 4 readers: unchanged level set (readerRatios 0.5 / 0.618 / 0.786; hard-limit row skipped). Count gate and Engine 6 permission identical across the switch.
+- Tests: Engine 22 973/974 (main 961/962; `engine22WaveReaderAI` fails on both: `express` not installed here). engine3*/4*/6*: same failing set as main (environment).
+- Follow-up (same PR): six visible boxes from **2026-12-11T16:30Z** (one switch, an owner decision in the anchors file with effectiveFromUtc; Sentinel #765: no past switch times) (owner 07:08 AZ + 07:21 AZ "where are the minute 2 down new fibs too"). Shared `retraceSixBoxLevelsV1` / `retraceOneLevelV1` add 1.000 as a 6th `levels` entry ("1.000 — hard limit / must hold" where = hard limit; `hardLimit` kept), also wired into `withRetraceStandard` for future W2/W4 cards. Submicro P14: + 1.000 6990.50. Minute (ii): six boxes of (i) 6982.50 → 7438.25 (… / 1.000 6982.50 hard limit / stop line), status from closed 10m bars (TOUCHED / BROKEN_ON_CLOSE, stored once final) in the P14 touch layer, `w2EndCandidate` 6990.50 depth 0.98, one NEXT row (no numbers). fibLevels passes the new fields + `BROKEN_ON_CLOSE`. Guard test requires 6 entries from the switch on both live cards.
+- Sentinel #765 fixes: one switch from the anchors file (16:30Z; before it every view = main, checked by hashing cards + touch layer + fibLevels + Engine 3 at 555 times vs main); hard-limit rows `displayOnly` (Engine 3 `readSubmicroCard` skips them and reads `readerRatios`; Engine 4 v8 `context.js` skips them) — needs the Engine 3 Lead's OK; W4 sixth box capped at the hard limit; `BROKEN_ON_CLOSE` in the #708 vocabulary (normal priority; older closes seeded silently).
+- Frontend not checked (other repo): if the Minute card still says "Targets: none published", the dashboard may read `next.levels`; the NEXT row is in `next.rows` / fibLevels `nextRows`.
+- Waits on: Engine 3 Lead OK, Sentinel, owner merge.
+
+## 2026-12-11 — Engine 26 Manager (Claude): visit continuity v2 (#771)
+- Cause of visit restarts at 09:00/09:19/09:34/09:38: server OOM-killed (2 GB limit) 9 times this morning (07:06–09:36 AZ) plus 9:00 deploy; each restart lost the previous cycle and the re-entry rule minted a new visit.
+- Fix behind `ENGINE26_VISIT_CONTINUITY_V2` (default OFF): completed bars decide exits, continuing visits keep start, hold on missing inputs (15 min), last location saved on persistent disk. 9 new tests; replay of Dec 11 gives one visit.
+- Pre-existing failing tests on main (not CI): tests/engine26/, engine26BPipeline #35, 26B geometry 105–109, rollover 111–112 — unchanged.
+- Waits on owner: merge, then switch flip; separate decision on the memory kills (plan size / memory use).
+
+## 2026-12-11 — Engine 22 Knowledge Base teammate: shared knowledge base + Lesson #16 (owner 10:12–10:15 AZ)
+- New `docs/engine22/knowledge/` (README, HANDBOOK moved from the project doc, LESSONS, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES); `wavereader/EXAMPLES.md` / `LESSONS.md` are pointers. One loader `logic/engine22/knowledge/loadKnowledgeV1.js`.
+- Root cause found: the Wave Reader AI got EXAMPLES / LESSONS trimmed to 6000 chars each inside the facts (EXAMPLES was 6120, tail cut) and never saw the Handbook, measured ratios or graded calls. Now the whole knowledge base rides in the system prompt (+~8.5k tokens/read ≈ +$0.017/read, ~+$2.40/day — owner OK needed as a new cost). The invented-number check still uses facts only.
+- Owner pictures: Render disk `/var/data/replay/engine22/knowledge/images/`, routes `GET /api/v1/engine22/knowledge[/images[/:name]]`, `POST …/images/:name` (`x-owner-key` = `ENGINE22_KNOWLEDGE_OWNER_KEY`, not set yet). Waiting on the owner to re-send the 4 P14 pictures + the 12/11 10:06 (A)-(B)-(C) chart.
+- Lesson #16 (owner-approved 10:15): a finished smaller a-b-c may be only (A) of the next degree up. EXAMPLES #10; Handbook Part 5 + checklist; OWNER_DECISIONS entry.
+- Agents: wave-reader-ai and wave-coach point at the knowledge base. Tests: new `engine22KnowledgeBase20261211.test.js` (8); Engine 22 1005/1006 (the 1 failure is the pre-existing picture-hash test, fails on main too).
+- Next: Learner task + wave-read tasks read the knowledge base (step 1 loader for tasks); step 2 (AI gets 4h + longer 1h pictures); step 4 blind test. Waits on: Sentinel, owner merge, owner OK of the cost, owner key on Render, pictures.
+## 2026-12-11 ~11:00 AZ — Engine 22 Recorder: Submicro red (A) a-b-c, red (B) down (PR #775)
+- Owner 10:27–10:29 AZ. From 18:30Z (anchors decision `submicro-red-a-abc-20261211`; before it = main, tested byte-identical): Submicro red (B) DOWN card (six boxes of 6990.00 → 7126.50), red (A) a-b-c CANDIDATE, c = 1.0 × a TAGGED, owner notes (B) ~7008.25 / (C) ~7164, void on a 10m close below 6990.00; stop line 6982.50 unchanged (same killRule, count gate identical). Minute: inside text only. P14 card kept as `p14History` (its touch store keeps running the Minute ladder / stop statuses). Row keys `redB.*` so pre-switch touches seed silently.
+- Engine 3 reader: wave B DOWN corrective → expectedSide LONG at readerRatios 0.5 / 0.618 / 0.786 (7058.25 / 7042.25 / 7019.25); same side and design as main's P14 card.
+- Tests: new `engine22SubmicroRedAAbc20261211.test.js` (8). Engine 22 981/982 (only `engine22WaveReaderAI` fails, as on main). engine3*/4*/6*: 708 pass / 149 fail, same failing set as main (environment).
+- Waits on: Engine 3 Lead OK, Sentinel, owner merge; if deploy is after 18:30Z, move `effectiveFromUtc` to at/after deploy (one line).
+
+## 2026-12-11 ~13:00 AZ — Engine 8: owner ticket live price + safety fixes after a LIVE 3-lot short
+- Merged today: #781/#307 (live price of the ticket's contract), #769 (Ironbeam fill recorder).
+- What happened (LIVE, MESZ26): owner sent SELL 1 @7102, then "changed" it to 7099 by sending again (a second order), then a third. Ended SHORT 3 @7098.25 with a stop on 1. Cancel all removed every stop. Close Position cancelled, then failed (flatten capped at the 2-lot entry cap) → short 3 with NO stop. Fixed by Render-shell scripts: STOP BUY 3 @7105, then BUY 3 market → flat (~+4.75 pts).
+- Lessons: (1) a cap that only checks each order is not a cap; count position + waiting orders. (2) Never cancel a stop before knowing the close can go through. (3) Closing/protecting/moving a stop must never be limited by the entry size. (4) The kill switch had the same partial-close bug (closed min(qty, cap)).
+- Fix PRs: backend #785 (cancel one order, total cap, no order against an open position, Protect position, Close any size + pre-check, move stop any size, kill switch closes all), dashboard #309 (order rows + Cancel, duplicate tick-box, NO STOP warning + Protect, wrong-side block). Independent review running; waits on owner merge.
+- Still open: 3 PM break wipes Ironbeam order visibility (#731 docs unmerged); demo AUTH_FAILED; journal archive + Ironbeam→journal; paper auto entries on hold.
+- Review (engine28-reviewer, 2 rounds): fixed close-failure honesty, waiting-entry stops not counted as protection, one action at a time per account + just-sent orders count 20 s, confirm before cancelling a position stop, Protect refuses without a quote, unclear place = "may have been sent", size check. Mirror prefers its own bracket stops, falls back to the old symbol match so trailing never breaks. The lock/20 s memory live in one server process (fine while Render runs one instance).
+- Before real-money use of the new rows: one DEMO order-list capture (bracket working, then filled) to confirm Ironbeam's child-order shape.
+
+## 2026-12-11 — Engine 1 Learner (scheduled daily run)
+- Daily note in `docs/engine1/LEARNING_LOG.md`: up day (6990.5 → 7128.75, close ~7083). 6988–7034 held overnight (fight +4.5; the run under 7000 stayed inside the zone); 7082–7130 fought 3 h (whole-zone −4.7, band measures on the midline), poked 18.75 under late. Edges sat where price turned (1.25–2.5 inside, four times). Midline error avg 13.2 over 4 visits (4.6 for the two full visits; two 1-point edge turns ±21); running 11.0 over 21.
+- No Strategy 1 trades today. No new auto lesson. Waits on owner: A1/A2 review, lesson 7 vs zones-file mismatch, gap-parking (3 days, conflicts with rule 7), whether 1-point edge turns count.
+
+## 2026-12-11 ~16:30 AZ — Engine 29 Manager (Claude): v2 rewrite plan agreed + Step 0 baseline (#792)
+- Audit of Engine 29 on main `1fddfb2`: ≈24.4k lines; 650 KB output per build (304 KB raw ES bars); the global `dataDegraded` is always true (FRED has no 1H), so Engine 27 / parity / Redline treat Engine 29 as degraded. Trap store is ephemeral, no build lock, legacy 10m labels fire on immaterial moves, and the 10m live + Squeeze v2 observation read the forming bar (R1).
+- Game Plan v2 agreed with ChatGPT Engine 29 on #792 (ChatGPT AGREE 7638429869). Owner approved Step 0 (16:19) and D1 (the weekly read moves to a shared `crossMarket/` module).
+- Step 0 PR: `docs/engines/ENGINE29.md`; `docs/engine29/STEP0_{FUNCTION_INVENTORY,DEPENDENCY_INVENTORY,BASELINE}.md`; golden v1 harness + fixtures + `engine29V1Golden.test.js`; read-only `inventoryDependencies.js` and `extractReplayCohorts.js` + tests; CI `engine29-v1-baseline.yml`. Docs, tests and read-only scripts only.
+- ES Replay holds 9 trading days (Nov 30 – Dec 11), **missing Dec 4**. The receipts dir on the Render disk is unverified.
+- Rev 2 (ChatGPT review F01–F04 on PR #793): coverage judged against the expected Globex session (VERIFIED/PARTIAL/MISSING/SAMPLED; no false 'continuous'); a safe receipt reader (exact names, no symlinks / outside paths / oversize, O_NOFOLLOW + fstat, max-files); no writes in receipts mode; per-day provenance. 15 script tests. Docs: golden boundary, R2/R3 clarified, exact read-only production command (not yet authorized).
+- Rev 3 (ChatGPT F05): --from/--to are ES session days; source folders/dates (UTC receipts, AZ ES Replay) derived from the session calendar so each session's evening opening is read; out-of-range sessions excluded and counted; provenance per source date. 19 script tests (EST, EDT, HTTP, regression guard).
+- Waits on: ChatGPT exact-SHA re-review, owner merge, separate owner OK for the one-time read-only receipt scan, owner decisions D2/D3/E3–E6/R1.
+
+## 2026-12-11 ~17:20 AZ — Engine 29 Manager (Claude): Step 0 merged, receipt scan, Step 1a started
+- #793 merged (owner 17:02). Owner ran the read-only receipt scan in the Render shell. Results on #792: 9/15 sessions complete, Dec 4 present in receipts, 10m live ≈66 direction flips per session with 55% on not-material moves, Parent ≈5 changes per session, global dataDegraded 100%, 37 corrupt receipts.
+- Step 1a (owner go 17:13): `logic/engine29/publicOutput.js` drops raw OHLC arrays from the persisted file and the GET route (live file 1,113 KB → 369 KB with compact JSON). Engine 25 authorities, parity, validateCanonical, downstreamContext and replay selection are identical on the live output. CORS/auth audit is in the PR.
+- Next: 1a review (ChatGPT) + owner merge; then 1b (durable trap store, atomic receipts, build lock), 1c (health/isolation); the frontend poll change is a separate Frye-Dashboard PR.
+- 17:23 #794 merged (owner). Live GET verified: 379 KB, raw bars summarized, downstreamContext.v1 present.
+- Step 1b PR: trap campaign → `/var/data/replay` + a one-time copy of the legacy file (never overwrites); receipts written temp → fsync → hard-link (append-only, no truncated receipts); one-build lock across cron / dashboard refresh / bootstrap (skip, don't queue; stale after a dead pid or 10 min). Update routes report `SKIPPED_LOCKED`.
+- 17:45 #795 merged (owner). Step 1c PR: optional lanes isolated (`laneIsolation.js`; trap / squeeze / live monitor / participation / ES price action / bigger picture publish UNAVAILABLE instead of aborting; the ES anchor and market bundle still fail closed); a failed trap lane holds the prior campaign unchanged; additive `engine29Health` (`health.js`). On the live Dec 11 output: criticalDataDegraded=false, legacy flag explained only by GROUP:ratesDuration, ratesIntraday NOT_APPLICABLE, ETFs SESSION_CLOSED after RTH. Session-aware freshness is shadow only.
+- 18:53 #796 merged (owner); Step 1 complete. Owner review rule: ChatGPT only for big changes (see ENGINE29.md).
+- Step 2 PR (shadow): `logic/engine29/v2/buildLiveTenMinuteV2.js` gives completed 10m bars only, NO_MATERIAL_MOVE, a stateless anti-flip working direction (flips only on a material 20m move; one opposite bar = PULLBACK/BOUNCE), reuses v1 `detectConsolidation` (now exported, unchanged), and reports the relation to the Parent. Published at `marketCharacter.vnext.liveTenMinute`; single squeeze verdict (Squeeze v2) at `marketCharacter.vnext.squeezeVerdict`. Local check on ~10 days of ES 10m bars: v1 direction rule (completed bars) 1.84 flips/h → v2 1.14 flips/h; v2 uses quiet states on 100% of not-material bars. Accuracy not yet measured.
+
+## 2026-12-11 ~20:45 AZ — Engine 29 Manager (Claude): game plan locked (Volume Turn add-on, weekend timeline)
+- #797 (Step 2 shadow) and Frye-Dashboard #312 (shadow card) merged. D2: Engine 4 owns the vote.
+- Owner approved the **Volume Turn add-on** direction (20:38): shadow add-on next to Engine 25, read-only, finished 10m candles; 10m volume/breadth, 1H rolling over (2 readings in a row), speed of turn, divergence vs QQQ/RSP/MDY/VIX, agreement, position in zone. Engine 29 left out; Engine 29 Step 4 moved out. Plan: `docs/engines/VOLUME_TURN_ADDON.md`.
+- Found: Engine 25 10m updates every 10–21 min (not every 10); Engine 25 30m observation dead since Oct 30; Engine 6's distribution-pressure feed is all null. Parked for the Engine 25 rewrite.
+- Next: Sat — add-on check step (timing, cost, QQQ/RSP/MDY/VIX data) then shadow build PR. Sun — Engine 29 Steps 3 and 5, deploy before 4 PM AZ. Mon Dec 14 — live testing.
+- Waits on owner: merges, any extra data cost, dashboard preview, `ENGINE_CRON_TOKEN` confirm.
+- 21:23 AZ addendum: researched Engine 25 10m/1h sector cards (5,470 stocks) and Engine 29's 10m tiles on Dec 11 — `docs/engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`. 10m cards flipped within ~10 min of the low (8:12) and high (9:52); 1h lagged ~1 h. Owner approved a **10m cards v2 in shadow** beside v1 (count all volume, relative-volume weight, S&P 500 view, regular-session only). Correction: stock market opens 7:30 AM AZ; early low coverage was pre-market.
+
+## 2026-12-12 — Engine 26 Manager (Claude): ES Master line on the chart; ops
+- Owner raised the server to 4 GB (OOM kills on Dec 11). #800: no merges or server setting changes while price is at a zone (CLAUDE.md).
+- ES Master line (owner Dec 12): backend #807 `GET /api/v1/futures/es-master-history` (ES Master every 10 min since Nov 23 2026, rebuilt from saved bars with the live formula; display only), frontend Frye-Dashboard #313 (Indicators → "ES Master line": 20 EMA colored red <50 / yellow 50–62 / green 62+, off by default). Owner skipped the preview ("make it live, fix there").
+- Research (not in repo): 2-month rebuild Oct 13–Dec 11 — yellow periods were not clearly choppier than red; green the choppiest; small samples. Owner's thesis: Strategy 1 does best when ES Master is yellow (3/3 yellow-entry paper trades won so far).
+- Next: owner tests the line; adjust EMA length / cut-offs if asked. Saved live ES Master snapshots only exist since Nov 30.
+
+## 2026-12-12 — Engine 26 Manager (Claude, dev): ES Master history accuracy fix + six months
+- Oct 23 history (#809) confirmed live: 4,893 rows Oct 22 17:00 AZ → Dec 11 15:00 AZ, 0 approximate.
+- Accuracy vs 394 saved live readings (every 30 min, Nov 29 – Dec 11; computed locally with the repo code on the same Polygon bars, identical to the live endpoint): median 0.66 pts, 90% within 2.34, same color 95.4%.
+- Cause found: Polygon labels an ES daily bar with 00:00 UTC of the day its session opens, so the history read the session's finished daily bar early (lookahead) and built the forming day from the wrong 10m bars. Fix: daily bars re-timed to the 17:00 Chicago open → median 0.23, 90% within 1.95, same color 96.4%. Remaining gaps: the live meter also counts the 10m bar still forming when read.
+- History back to Jun 23 2026: one continuous ES series across rolls (Engine 11 calendar; ESM6→ESU6 Jun 14, ESU6→ESZ6 Sep 13), older prices back-adjusted by the price gap at each roll; the newest contract = the live route's. `futures/ohlc` reads an EXPLICIT expired contract directly (root ES unchanged); `days` cap 800. Readings before the Sep roll use continuous bars (cleaner than what the live meter read then from one contract).
+- Next: after merge, check the endpoint's `contracts.failures` is empty and `approxCount` 0; re-run the accuracy check on the live endpoint. ESZ6→ESH7 calendar roll is Sun Dec 13 17:00 CT; the history follows whatever contract the live route resolves.
+
+## 2026-12-12 ~11:30 AZ — Engine 25 Manager (Claude): Engine 25 team set up
+- Owner made Claude the Engine 25 Manager and asked for an AI developer team; full Engine 25 rebuild (like Engine 29) after the cards rewrite.
+- Added `.claude/agents/engine25-manager.md`, `engine25-cards-developer.md`, `engine25-reviewer.md`; builder now reports to the Engine 25 Manager. New `docs/engines/ENGINE25.md`, `docs/engine25/STATE.md`; README + CLAUDE.md roles updated.
+- Waits on owner: merge (docs only); 1h shadow OK; private repo + token.
+## 2026-12-12 — Engine 25 Builder (Claude): 10m + 1h Index Cards audit
+- `docs/engine25/INDEX_CARDS_AUDIT_2026-12-12.md` (docs only). Checked the ChatGPT index-card write-up: mostly right; wrong on "20 days" (env var unused), hysteresis never persists, the 10m header breadth/momentum are ETF/SPY-based.
+- Top findings: stale stocks counted as current; pre-market in the lookback; cards run and publish on weekends; every 10m candle published twice; 54 % of volume uncounted; 1h uses different rules + extended hours; 1h risk-on misses Tech and Health Care (raw sector names).
+- Waits on owner: pick which fixes (Part 4); live-output fixes need a preview first.
+## 2026-12-12 — Engine 25 Builder (Claude): 10m sector cards v2 shadow (Assignment 2)
+- Volume Turn add-on PR #802: CI green, no reviews yet — waits on manager + Sentinel + owner merge (before Sun 4 PM AZ, not while price is at a zone).
+- Built 10m cards v2 in shadow (`docs/engine25/TEN_MIN_CARDS_V2.md`): every stock's own finished candle counts, relative-volume weight vs same time of day, S&P 500 view beside all 5,470, regular session only, v1 new high/low kept; v1 replica on the same candles; turn scoring script (who flipped first, lag, points from low/high, false flips). 26 synthetic tests.
+- Shadow workflow is OFF until repo variable `ENGINE25_10M_V2_ENABLED=1`; publishes only to `data-shadow-engine25-10m-v2`. v1 files/jobs untouched.
+- Pre-existing failure on main (not mine): `tests/test_sector_volume_contract.py` EOD aggregation.
+- Waits on owner: merge; turn on the variable; OK that live v2 adds ~214k Polygon calls/day (same as v1); OK for a one-time ~5.5k-call replay download.
+
+## 2026-12-12 ~10:15 AZ — Engine 25 Builder (Claude): cards v2 review round 1 (#805)
+- ChatGPT Index Sector Manager + new Index Sector teammate (#806) reviewed #805/#803/#804. Accepted their changes on D1–D12 incl. D9 (no in-place header replacement); "S&P 500 constituents" label.
+- #803 updated at 0bff6f7: 1h built from the same 10m scan; NYSE calendar; fetch status + fail closed; adjacent-slot direction; per-sector status + denominators; weighted metrics null without baseline; safe publish; scoring on availability time. 35 tests, CI green. Reply: #805 comment 7655943947.
+- Waits on: teammate SHA review + 3 open numbers; Brian — what dispatches the v1 workflows (his account token), Polygon plan/licence for shadow calls + baseline cache.
+
+## 2026-12-12 ~11:30 AZ — Engine 25 Builder (Claude): cards v2 review round 2 (#805)
+- Teammate A–E + manager rulings applied: 1h endpoint rule + slot diagnostics, unknown volume + reconciliation, metric statuses + proportional floor, DEGRADED sectors, calendar/baseline fail closed, publication provenance (no backdating), slow 10-hour comparator. 1h OFF by default (owner OK pending). Output only to a private repo (Massive Stocks Advanced = individual use). 44 tests.
+- Dispatcher found (owner screenshot): Windows Task Scheduler on Brian's PC — Ferrari 10m Scheduler (every 10 min, every day), Ferrari 1h, Ferrari 30m, Ferrari 5m Pulse.
+- Owner requirements logged on #805: 10m/1h during ES hours (phases incl. new 23/5 overnight stock session), 4h + EOD in scope.
+- Waits on Brian: 1h shadow OK, private repo + token, merge/enable.
+
+## 2026-12-12 ~11:45 AZ — Engine 25 Manager (Claude): owner decisions
+- Merged #813 (Engine 25 team) and #804 (10m + 1h audit), owner OK.
+- Owner: **yes to the 1h cards v2 in shadow (test mode)**. **Finish 10m and 1h before starting 4h / EOD.**
+## 2026-12-12 ~11:30 AZ — Engine 29 Manager (Claude): Step 5 done (replay); Step 3 moved to Engine 25 rebuild
+- Step 5: replayed the live 30m Parent and 3 faster "end of move" rules on the ES 10m archive (Nov 19 – Dec 11). No faster rule ended moves at a better price; the fastest added false ends (40% vs 24%). Recommendation for D3: keep the live rule. `docs/engine29/STEP5_PARENT_VARIANTS.md`, script `services/core/qa/engine29Step5/`.
+- Owner: Step 3 (weekly read out) moves to the Engine 25 rebuild (Engine 25 team).
+- Next for Engine 29: fix the 10m/1H cards in shadow (finished candles, rename "Breadth 10m", hide Credit/Financials, two-sided 1H); live v1-vs-v2 watch from Mon Dec 14; Step 6 later.
+- Waits on owner: D3 confirm, `ENGINE_CRON_TOKEN` confirm.
+- 11:57 AZ: owner locked the Engine 29 **card rebuild game plan** (ENGINE29.md "Card rebuild game plan"): 5 cards (ES Active Move, 1H Bigger Picture two-sided, Live 10m Read, Squeeze on 5m, Levels & Traps on Engine 22 Submicro levels); 1W → Engine 25; chart indicator; LONG/SHORT RISK warning flags (Engine 6 use = owner decision); Engine 29 Tracker after the rebuild. Case #1 = Dec 10 7:15–8:30. Next: code audit card by card.
+
+## 2026-12-12 — Engine 29 developer (Claude): card-by-card code audit (Assignment 1, #818)
+- `docs/engine29/CARD_AUDIT_2026-12-12.md` (docs only, no code). Keep: 30m Parent rule, Live 10m v2, Squeeze v2 campaign pattern + Engine 25 breadth read, trap plumbing (completed bars, campaign store). Replace: 1H Current Pressure (stress-only, forming 1h bar, mixed 30m inputs), squeeze clock/failure rule (10m + Engine 25 clock → finished 5m, last higher low), trap levels/rule (slow levels + 30m/1H/participation gates → Submicro levels, poke + 5m close back inside).
+- Submicro levels: shared reader `readEngine22SubmicroCard` (engine3/v7/sourceEngine22.js) on `strategy-snapshot-es.json`; today redirected to the Subminute card. ES 5m: existing `fetchFuturesBars` 5m (+1 call/build, ~460/day).
+- Waits on owner/manager: Q1–Q8 in the audit (Submicro level set, best price, P0-C difference, 5m squeeze numbers, 1H two-sided rule).
+## 2026-12-12 ~12:50 AZ — Engine 29 Manager (Claude): card rebuild decisions locked
+- Merged #812 (Step 5 + card plan) and #816 (Engine 29 developer). Developer's card audit: PR #819 (docs only).
+- Owner decisions locked in ENGINE29.md "Card rebuild decisions": traps/squeezes two ways (in-zone → warning flags; always-on → chart + Tracker); owner's rejection vs trap definitions; no fixed "few stocks" % — learn it from data; manager defaults (best high/low, new simple 5m squeeze rule, 5m swing low, 0–3 min delay OK, ~460 calls/day).
+- Open: 1H Bigger Picture rule (a/b/c). Next: developer Assignment 2 (foundations) after #819 merges.
+
+## 2026-12-12 ~13:00 AZ — Engine 25 Manager (Claude): cards v2 enabled + test runs
+- Owner merged #815 (scoring: owner turn sequence + THIN rule; reviewer APPROVE), #803 (cards v2 shadow; ChatGPT teammate approved), #817 (test-run option). Owner set the private output repo `bfrye1973/frye-market-data`, token secret and switches (10m + 1h ON).
+- Test run 1 (Fri Dec 11 8:10–8:20 AZ candle) succeeded. v1 rules on v2's fetch matched live v1 closely (volume 70.2 vs 70.1 %, stocks 69.3 vs 69.3 %). 657 of 5,484 symbols returned no data in 6 days (dead/illiquid tickers in the universe).
+- Test run 2 failed at publish: the branch check ran inside the backend checkout, whose saved GITHUB_TOKEN header overrode the private-repo token → "branch missing" → orphan push rejected. Would have broken every live run after the first. Fix PR: checkout without persisted credentials, branch check/clone from /tmp.
+- Next: owner merge of the fix, re-run test 2, Monday 8:10 AZ check of first live readings.
+## 2026-12-12 — Engine 29 developer (Claude): card rebuild foundations (Assignment 2, #822)
+- Branch `engine29-foundations-20261212`, shadow only. New in `logic/engine29/v2/`: `finishedBars.js` (one finished-bar rule for 5m/10m/30m/1h; v2 10m lane now uses it), `loadEs5mBars.js` (+1 provider call/build, 8 s timeout, contract recorded), `readSubmicroLevels.js` (shared Engine 22 reader, point in time, refuses levels whose stated contract differs from the 5m bars or is not stated), `recentLevels.js` (pre-market / session high-low, 5m swings, strength 2), `readZoneGate.js` (Engine 26 `engine26Location` alarm/edges/midline, read-only), `buildFoundations.js` (lane; publishes only `marketCharacter.vnext.foundations`). Case #1 synthetic fixture: `tests/fixtures/engine29Foundations/case1Dec10Synthetic.json`.
+- The shadow lane's errors stay out of v1 `laneErrors` / `dataDegraded`. v1 golden byte-identical.
+- For the manager/owner: definitions to confirm (pre-market = 18:00 ET → 09:30 ET; session = Globex session so far; swing strength 2); Submicro levels are refused until Engine 22 stamps `contractRoll.anchorContract` (from the Dec 13 23:00Z display switch) and after the roll until the levels are in ESH7.
+
+## 2026-12-12 — Engine 29 developer (Claude): ES Active Move card, shadow (Assignment 3, #824)
+- Branch `engine29-active-move-20261212`, shadow only. `logic/engine29/v2/buildEsActiveMove.js` → `marketCharacter.vnext.cards.activeMove`: UP / DOWN / NONE straight from the live 30m Parent (rule unchanged); start price = anchor close of the establishing 30m window (recorded once); best high (UP) / best low (DOWN) on finished 30m bars; points start→best, start→latest close, give-back; established time; last ended move (GIVE_BACK / OPPOSITE_MOVE / NO_FRESH_30M_DATA); stale label (Parent stale, source stale, or ≥ 2 finished 30m bars missing in Globex hours).
+- Own memory file `logic/engine29/v2/activeMoveStore.js` (`/var/data/replay/engine29-vnext-active-move.json`, atomic). No memory → start recovered from finished 30m bars and labelled. Lane isolated; errors kept out of v1 `laneErrors`. 0 new data calls. v1 golden byte-identical.
+- Manager review (#825): best high/low + latest close now on the foundations' finished **ES 5m** bars (same contract, no extra call), finished 30m bars as a labelled fallback; **contract roll** ends the card's move as `CONTRACT_ROLL` (contract stored with the start price, prices never mixed) and the card waits for a NEW Parent move in the new contract. The Parent itself still carries its best close across a roll (its own limit, unchanged).
+
+## 2026-12-13 — Engine 25 cards developer (Claude): cards v2 switch-ready, OFF (#826)
+- Branch `engine25-cards-v2-switch-20261213`. Shadow job now also writes v1-shaped compat cards (11 sectors, v1 names/order, D7 colors with hysteresis, THIN/UNAVAILABLE → Neutral/null) to `data/compat/outlook_{intraday,hourly}_cards_v2.json` in the private repo (normal runs only).
+- Switch module `services/core/logic/engine25/cardsV2Switch.js`, wired into the core `/live/intraday` + `/live/hourly` (`services/core/routes/live.js`, the running service) and root `server.js`; new `/live/index-cards-status`. `INDEX_CARDS_SOURCE` unset/v1 → unchanged. Every failure → v1 cards with a reason.
+- Found: root `server.js` cannot start on main (imports missing `routes/ohlc.js`); the live routes the engines use are in `services/core/routes/live.js`.
+- Owner: merge; Render env `INDEX_CARDS_V2_READ_TOKEN` (read-only token for frye-market-data), check `/live/index-cards-status`, then `INDEX_CARDS_SOURCE=v2` when wanted (not while price is at a zone).
+- Manager decisions applied on PR #827: 1h v2 cards use the v1 hourly file's own names/order (fallback `V2_NAME_MAP`); 1h keeps `outlook`; color resets per session; session start serves the last v2 reading as `WAITING_FIRST_CANDLE` / `WAITING_FIRST_HOUR` (stale clock starts after the first candle/hour).
+- Reviewer CHANGES on #827 applied: no-events → 50 and any UNAVAILABLE sector → file `SECTOR_UNAVAILABLE` (v1 served); CLOSED/WAITING only for today or the previous NYSE session; future candle end → invalid; timeout/cache clamped; `lastFallbackReason` clears; compat errors never block publish; 1h status from the hour view; doc lists readers that do not switch.
+
+## 2026-12-13 — Engine 29 developer (Claude): Levels & Traps card, shadow (Assignment 4, #828)
+- Branch `engine29-levels-traps-20261213`, shadow only. `logic/engine29/v2/buildLevelsTraps.js` → `marketCharacter.vnext.cards.levelsTraps`. Owner definitions as written: REJECTED (came up to a level, not past it, turned back) vs BUYERS_TRAPPED / SELLERS_TRAPPED (past by any amount, then a 5m close back inside). Finished ES 5m bars from the foundations (0 new data calls); levels as they stood when each bar opened; side from the previous close; each bar processed once.
+- Always on: pre-market / session high-low, 5m swings, Engine 22 Submicro (same contract; applied from its publish time). In zone (Engine 26 gate, live bars only): + zone edges / midline; a trap at a level inside the zone sets `LONG_RISK` / `SHORT_RISK` (evidence only, nobody reads it).
+- Constants (manager/owner to confirm): touch distance 1.0 pt; close back inside on the poke bar or within 3 more 5m bars; warning ends on a close beyond the trapped extreme or after 6 bars (30 min); contract change clears open breaks / warnings.
+- Memory `engine29-vnext-levels-traps.json` (event log ≤ 500, atomic, via new shared `v2StateFile.js`; Active Move store now uses it too). Lane isolated, errors out of v1 `laneErrors`, v1 golden byte-identical.
+- Owner Dec 13 10:56 AZ: always-on list adds **1h swing highs/lows of the last 24 h** (`h1_swing`, the anchor's finished 1h bars, 0 new calls) and **prior full Globex session high/low** (`prior_session`, from the same-contract 5m bars; skipped with a reason when not covered). Manager kept the constants (1.0 pt / 3 bars / 6 bars), all logged for the Tracker.
+- Case #1 (synthetic, fixture now has a synthetic 1h swing high 7,273.25): SELLERS_TRAPPED 7,186 at the 07:20 bar (readable 07:25); BUYERS_TRAPPED 7,273.25 (`h1_swing`) at the 07:40 bar (readable 07:45); also BUYERS_TRAPPED at the 7,262 session high at the 07:50 bar.
+
+## 2026-12-13 — Engine 29 developer (Claude): Engine 18 step 1 — lines as trap levels + flow proof, shadow (Assignment 5, #833)
+- Branch `engine29-engine18-step1-20261213`, shadow only. New `logic/engine29/v2/readEngine18LevelRecord.js` (one bounded read-only call per build to `/api/v1/engine18/level-record`, incremental from last `t` + 1, 5 s timeout, first build reads ≤ 90 min; own state file `engine29-vnext-engine18-records.json` with compact records; a record recorded after `now` is never used) and `engine18Levels.js` (lines as levels, proof). Lane `vnextEngine18` (isolated, errors out of v1 `laneErrors`).
+- Levels & Traps: Engine 18 lines added to the always-on levels (`engine18_line`; same contract as the 5m bars; never before `firstSeenT`; keyed on contract/homeSide/price/firstSeenT). Every trap / rejection carries `engine18Proof` (lines within 1.0 pt of the level from the event bar's close minute, `currentRead` for each minute of the poke and close-back bars, gap labels). Proof never changes how events are decided. Hooks `flowBeyondLevel` / `walls` / `dataGap` = `NOT_AVAILABLE`.
+- Owner decisions recorded in ENGINE29.md "Card rebuild decisions" item 6. Case #2 (synthetic Dec 11 open, SELL 7,068 line) → BUYERS_TRAPPED with SWEPT_AND_HELD proof. v1 golden byte-identical.
+- Data calls: +1 call per build to our own backend (≈480/day at the 3-min cadence, ~2 KB each; first build ≈170 KB). No new paid data.
+- Note: Engine 18 lines are refused while their contract differs from Engine 29's 5m bars (Engine 18 on ESH7 while the 5m provider still resolves ESZ6 → `ENGINE18_CONTRACT_DIFFERS_FROM_5M`, no lines, no proof lines).
+
+## 2026-12-13 ~11:45 AZ — Engine 29 Manager (Claude): card plan with Engine 18 locked
+- Merged today: #825 (Active Move), #829 (Levels & Traps), #834 (Engine 18 step 1).
+- Owner locked the card plan with Engine 18 (ENGINE29.md "Card plan with Engine 18") and the 1H rule **(b)+(d)**: 1h swing structure + who controlled each finished hour by Engine 18 delta.
+- Roll: Engine 11 switches `ES_CONTRACT_OVERRIDE` to ESH7 at 3:55 PM AZ (owner-approved); roll gap +63.75. Engine 18 per-minute flow: Engine 18 PRs #835/#836 (18D audit, owner merge).
+- Next: developer Assignment 6 — Squeeze card.
+
+## 2026-12-13 — Engine 29 developer (Claude): Squeeze card, shadow (Assignment 6, #842)
+- Branch `engine29-squeeze-20261213`, shadow only. `logic/engine29/v2/buildSqueeze.js` → `marketCharacter.vnext.cards.squeeze` (lane `vnextSqueeze`, isolated, errors out of v1 `laneErrors`); memory `squeezeStore.js` (`engine29-vnext-squeeze.json`, shared `v2StateFile.js`). 0 new data calls (foundations' 5m bars, this build's Engine 18 read and Levels & Traps card, Engine 25 participation file read-only).
+- States UP / DOWN: NONE → WATCH → ACTIVE → AT_RISK → FAILED, ENDED (fade / WATCH not confirmed / session / contract change), AT_RISK → ACTIVE on a close past the risk extreme. New simple 5m rule: normal range = median 5m range ±30 min time of day in earlier sessions (≥ 10 bars); WATCH = move ≥ 2× normal; ACTIVE = ≥ 4× normal with ≥ 2 closes in a row; speed floor 1× normal per bar; WATCH max 3 bars; fade 6 bars. AT_RISK reasons: LEVEL_REACHED (Levels & Traps level ahead, within 1 pt, not closed past), TRAP_AGAINST, STALL. Engine 18 is proof only (manager #843): `engine18Proof.otherSideAbsorbing` true / false / NO_DATA on every event and on the card (UP: CEILING_DEFENDED(_CLUSTER), DOWN: FLOOR_DEFENDED(_CLUSTER), exact names; non-gap, same-contract minutes). FAILED = close past the last higher low (bar low confirmed when the next bar does not trade below it). Engine 25 % joining logged on every state change, never gates. `flow` / `walls` = NOT_AVAILABLE. In zone: AT_RISK / FAILED → LONG_RISK / SHORT_RISK (6-bar expiry, cleared by a close past the squeeze's best, or a contract change).
+- Case #1 (synthetic, synthetic prior-session ranges): ACTIVE at the 07:25 bar (seen 07:30), AT_RISK at the 07:40 bar (7,273.25 reached + buyers trapped), FAILED at the 07:50 bar (seen 07:55, 16.75 pts off the top; old Engine 29: 08:04, 66 pts). DOWN flush before 07:15 does not qualify; DOWN squeeze ACTIVE at the 08:00 bar.
+- Manager decisions on #843: 1-bar higher-low rule approved; constants approved as starting values (Tracker tunes); same-bar ACTIVE OK; a failing bar may start an opposite squeeze. Open: exact spelling of the CLUSTER read names (`*_CLUSTER` assumed).
+## 2026-12-13 — Engine 25 cards developer (Claude): Cards v2 dashboard preview (#837)
+- Backend branch `engine25-cards-v2-preview-route-20261213`: read-only `GET /live/index-cards-v2/10m` and `/1h` (core `routes/live.js` and root `server.js`) via new `preview()` on `cardsV2Switch.js`. Serves the v2 compat file after the switch's own checks **whatever `INDEX_CARDS_SOURCE` says**, or `{ok:false, tf, reason}` (same reasons; other tf → 404 `V2_BAD_TIMEFRAME`). Never throws, no token in output. Live `/live/intraday` and `/live/hourly` unchanged. 7 new tests (30 in the suite).
+- Frontend (bfrye1973/frye-dashboard) branch `engine25-cards-v2-preview-20261213`: new page `/engine25-cards-v2-preview` (`SectorParticipationV2Preview.jsx` + `sectorParticipationV2Model.js`), live panel untouched. Two bars per sector (VOL / H/L), Strong / Mixed / Weak / Thin data from the card's own outlook; 4H / EOD as the live panel shows them.
+- Waits on owner: look at the preview, merge both PRs (not while price is at a zone). Real cards on the preview need `INDEX_CARDS_V2_READ_TOKEN` on Render; without it the page says so (`V2_TOKEN_MISSING`).
+
+## 2026-12-13 — Engine 29 developer (Claude): 1H Bigger Picture card, shadow (Assignment 8, #845)
+- Branch `engine29-one-hour-20261213`, shadow only. `logic/engine29/v2/buildOneHour.js` → `marketCharacter.vnext.cards.oneHour` (lane `vnextOneHour`, isolated, errors out of v1 `laneErrors`). Stateless (recomputed from finished bars each build, no store). 0 new data calls: the anchor's finished 1h bars + this build's Engine 18 read.
+- Rule (b): swing FRACTAL_2 (same rule as the v2 5m swings and `h1_swing` levels: high strictly above the 2 finished bars on each side, mirror for lows, confirmed when those 2 bars finished). Last two swing highs and lows: HH + HL = BUYERS, LH + LL = SELLERS, else MIXED (equal = MIXED); < 2 of either = NOT_ENOUGH_SWINGS. Last/prior swings shown.
+- Rule (d): per finished hour, Engine 18 per-minute `bar.delta` summed over its 60 minutes (same contract, recordedAt ≤ now, each minute once). Null bar = no data. COMPLETE (≥ 54/60 minutes, `MIN_FLOW_MINUTES_FOR_CONTROL`, manager #846) → control BUYERS / SELLERS / EVEN with `coverage`; PARTIAL (< 54) → delta shown, no control. Card `flow` = last finished hour (COMPLETE) else `NOT_AVAILABLE`; `agreement` AGREE / DISAGREE / NO_FLOW, plus NOT_COMPARED (price MIXED / not enough swings, or flow EVEN). Today no record carries `bar` (`ENGINE18_BAR_NOT_LIVE`); Engine 18 step 2 must also keep `bar` in `compactEngine18Record`.
+- Manager #846: 54/60 coverage rule; NOT_COMPARED approved. Step 2 note: reader's compact record must keep `bar`; record window may need > 90 min.
+## 2026-12-13 — Engine 29 developer (Claude): Live 10m Read card, shadow (Assignment 7, #844)
+- Branch `engine29-live10m-20261213`, shadow only. New `logic/engine29/v2/buildLiveTenMinuteCard.js` → `marketCharacter.vnext.cards.liveTenMinute` (lane `vnextLiveTenMinuteCard`, isolated, errors out of v1 `laneErrors`). Built on this build's v2 read (`vnext.liveTenMinute`) and Active Move card; 0 new data calls, no new threshold.
+- Card: state IMPULSE / HOLDING / PULLBACK / CONSOLIDATING / NO_MOVE / UNAVAILABLE, direction, last finished 10m bar time, `relationToActiveMove` (WITH / AGAINST / NO_ACTIVE_MOVE / NO_LIVE_DIRECTION / ACTIVE_MOVE_UNAVAILABLE), freshness (stale when ≥ 2 Globex 10m bars missing — same rule as Active Move), `flow` = NOT_AVAILABLE until Engine 18 #835/#836. No index tiles, Credit, Financials or "Why" text.
+- `detectConsolidation` / `detectRecentImpulseContext` moved unchanged to `v2/tenMinuteStructure.js`; the legacy monitor re-exports them (v1 golden byte-identical).
+- Squeeze: `ENGINE18_OTHER_SIDE_ABSORBING` = UP `CEILING_DEFENDED`, DOWN `FLOOR_DEFENDED` only (Engine 18: no CLUSTER types, no ABSORPTION_SELLERS); tests fixed.
+- Next: Engine 18 flow into the card after #835/#836 are live; old 10m card retired only at cutover (owner).

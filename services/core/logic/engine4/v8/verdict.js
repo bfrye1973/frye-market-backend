@@ -206,5 +206,8 @@ function viewOf(s, reads, config, named = {}, wave = null) {
     beingTestedBy: s.state === "CONFIRMED" && s.tested ? s.tested.side : null,
     bar1: s.bar1, bar2: s.state === "CONFIRMED" ? s.bar2 : null,
     newBarsRead: reads.length, lastReads: reads.slice(-3), history: s.history.slice(-8), reason: fullReason,
+    // Last completed 5m bars of this visit (owner Dec 11: show the volume reads on the card).
+    recentBars: (s.bars ?? []).slice(-6).map((b) => ({ startMs: b.startMs, closeTimeMs: b.closeTimeMs, close: b.close, side: b.side ?? null,
+      how: b.how ?? null, relVol: b.relVol ?? b.relVol20 ?? null, qualifies: b.qualifies === true })),
   };
 }

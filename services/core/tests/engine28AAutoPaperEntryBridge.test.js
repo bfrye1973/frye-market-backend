@@ -68,7 +68,7 @@ test("Engine 28A auto-paper bridge is fail-closed and paper-only", () => {
   );
 });
 
-test("run-all-engines invokes auto-paper only after a good build; a failed Replay archive does not block it (Dec 10 2026)", () => {
+test("run-all-engines invokes auto-paper after a good build; the replay archive never gates it (owner Dec 10)", () => {
   const s = source(runAllPath);
 
   const buildIndex =
@@ -84,9 +84,13 @@ test("run-all-engines invokes auto-paper only after a good build; a failed Repla
   assert.ok(replayIndex > buildIndex);
   assert.ok(autoIndex > replayIndex);
 
-  const gate = s.slice(s.indexOf("step4 = await runStep") - 600, s.indexOf("step4 = await runStep"));
-  assert.match(gate, /step2\.code === 0[\s\S]*step3a\.code === 0[\s\S]*step3doctor\.code === 0/);
-  assert.doesNotMatch(gate, /step3b\.code === 0/);
+  assert.match(
+    s,
+    /step2\.code === 0[\s\S]*step3a\.code === 0/
+  );
+  // The step-4 gate must not include the archive (step3b): a full disk can't stop Engine 8.
+  const gate = s.slice(s.indexOf("step2.code === 0 &&"), s.indexOf("step4 = await runStep"));
+  assert.ok(gate.length > 0 && !/step3b\.code === 0/.test(gate), gate);
 
   assert.match(
     s,

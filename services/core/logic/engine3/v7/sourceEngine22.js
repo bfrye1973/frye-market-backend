@@ -241,7 +241,10 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
       : wave === "W5" && (m.w4Low || m.w4LowPoint) ? { wave: "W4", from: pt(m.w4Low ?? m.w4LowPoint, r6), to: null, length: null } : null;
     // The wave started at the end of its origin leg (owner bar time); no time -> the card publish time.
     const waveStartMs = azMs(origin?.to) ?? (origin?.to ? null : azMs(origin?.from)) ?? pub;
-    const levels = (Array.isArray(m.levels) ? m.levels : []).map((l) => {
+    // Engine 22 six-box cards (#765): display-only rows (the hard limit / 1.000) are never a level to reach, and a card that names
+    // readerRatios is read on that set only (the card shows more rows). Cards without these fields read exactly as before.
+    const rr = Array.isArray(m.readerRatios) ? m.readerRatios.map(Number) : null;
+    const levels = (Array.isArray(m.levels) ? m.levels : []).filter((l) => l?.displayOnly !== true && (!rr || rr.includes(Number(l?.ratio)))).map((l) => {
       const at = toMs(r6 ? l.touchedAtUtc ?? l.touchedAt : l.touchedAt);
       const touched = String(l.status ?? "") === "TOUCHED" && at !== null && at <= now;
       return { key: l.key ?? null, ratio: num(l.ratio ?? l.label), price: num(l.price), cardStatus: l.status ?? null,

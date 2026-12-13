@@ -415,14 +415,14 @@ test("BUFFER_HALFSTOP: its own name (not EDGE20_HALFSTOP), shadow only, fixed 3 
   assert.equal(VARIANTS.filter((x) => x.id === "BUFFER_HALFSTOP").length, 1);
 });
 
-test("BUFFER_HALFSTOP: only approach-buffer entries (outside the zone, approach side, within 20% of the width, min 2 pts)", () => {
-  const zone = { lo: 7000, hi: 7050, mid: 7025 }; // buffer 10 pts
-  assert.deepEqual([bufferEntryLocation({ direction: "LONG", entryPrice: 7055, zone }).where, bufferEntryLocation({ direction: "LONG", entryPrice: 7055, zone }).buffer], ["BUFFER", 10]);
-  assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 7060, zone }).where, "BUFFER", "edge of the buffer counts");
-  assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 7060.25, zone }).where, "OUTSIDE");
+test("BUFFER_HALFSTOP: only approach-buffer entries (outside the zone, approach side, within 15% of the width, min 2 pts)", () => {
+  const zone = { lo: 7000, hi: 7050, mid: 7025 }; // buffer 7.5 pts (15%, owner Dec 10; was 10 at 20%)
+  assert.deepEqual([bufferEntryLocation({ direction: "LONG", entryPrice: 7055, zone }).where, bufferEntryLocation({ direction: "LONG", entryPrice: 7055, zone }).buffer], ["BUFFER", 7.5]);
+  assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 7057.5, zone }).where, "BUFFER", "edge of the buffer counts");
+  assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 7057.75, zone }).where, "OUTSIDE");
   assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 7050, zone }).where, "INSIDE", "on the line = inside the drawn zone");
   assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 6995, zone }).where, "OUTSIDE", "far side is never the buffer");
-  assert.equal(bufferEntryLocation({ direction: "SHORT", entryPrice: 6992, zone }).where, "BUFFER");
+  assert.equal(bufferEntryLocation({ direction: "SHORT", entryPrice: 6993, zone }).where, "BUFFER");
   assert.equal(bufferEntryLocation({ direction: "SHORT", entryPrice: 7055, zone }).where, "OUTSIDE");
   assert.equal(bufferEntryLocation({ direction: "LONG", entryPrice: 7011.5, zone: { lo: 7000, hi: 7010, mid: 7005 } }).where, "BUFFER", "thin zone: 2-pt minimum");
 });
@@ -439,7 +439,7 @@ test("BUFFER_HALFSTOP: LONG stop halfway between the zone bottom and the midline
 });
 
 test("BUFFER_HALFSTOP record + totals: buffer entry simulated with the half stop; inside entry equals LIVE stop; buffer entries counted", () => {
-  const owner = parseNegZones("| NEG 6960.00-7000.00\n| NEG 7130.00-7170.00"); // buffer 8 pts; midline 6980
+  const owner = parseNegZones("| NEG 6960.00-7000.00\n| NEG 7130.00-7170.00"); // buffer 6 pts (15%); midline 6980
   const live = liveZoneStop("LONG", { lo: 6960 });
   const plan = { officialStopPrice: live, threeBlockManagement: { blocks: [{ targetPrice: 7100 }, { targetPrice: 7150 }, { targetPrice: 7150 }] } };
   const buf = journalTrade({ tradeId: "BUF-1", entry: { time: new Date(T0 * 1000 + 30000).toISOString(), price: 7005, qty: 3 }, openingPlan: plan });
@@ -452,12 +452,18 @@ test("BUFFER_HALFSTOP record + totals: buffer entry simulated with the half stop
   assert.equal(x.shadow, WHAT_IF_LABEL);
   const ins = buildWhatIfRecord({ trade: journalTrade({ tradeId: "IN-1", entry: { time: new Date(T0 * 1000 + 30000).toISOString(), price: 6990, qty: 3 }, openingPlan: plan }), bars: b, ownerZones: owner });
   assert.deepEqual([ins.variants.BUFFER_HALFSTOP.stopRule, ins.variants.BUFFER_HALFSTOP.stopPrice], ["LIVE_STOP", live]);
-  // An entry 8 pts above the top (the full 20% buffer) still finds its zone.
-  const edge = buildWhatIfRecord({ trade: journalTrade({ tradeId: "BUF-2", entry: { time: new Date(T0 * 1000 + 30000).toISOString(), price: 7008, qty: 3 }, openingPlan: plan }), bars: b, ownerZones: owner });
-  assert.deepEqual([edge.zonesBufferHalfstop.entryZone.lo, edge.variants.BUFFER_HALFSTOP.stopRule], [6960, "BUFFER_ENTRY_HALF_STOP"]);
-  // The wider match is for BUFFER_HALFSTOP only: EDGE20 / ZW15 keep the original 15% matching (no zone here).
-  assert.equal(edge.zones.entryZone, null);
-  assert.deepEqual([edge.variants.EDGE20_HALFSTOP.status, edge.variants.ZW15_STOP.status], ["UNAVAILABLE", "UNAVAILABLE"]);
+  // An entry 6 pts above the top (the full 15% buffer) still finds its zone. With the shared buffer back at 15%
+  // (owner Dec 10) BUFFER_HALFSTOP and EDGE20 / ZW15 match zones the same way, so all three find it.
+  const edge = buildWhatIfRecord({ trade: journalTrade({ tradeId: "BUF-2", entry: { time: new Date(T0 * 1000 + 30000).toISOString(), price: 7006, qty: 3 }, openingPlan: plan }), bars: b, ownerZones: owner });
+  // The shared match finds the zone, so no separate wider BUFFER_HALFSTOP match is needed (zonesBufferHalfstop absent).
+  assert.equal(edge.zones.entryZone?.lo, 6960);
+  assert.equal(edge.zonesBufferHalfstop, undefined);
+  assert.deepEqual([edge.variants.BUFFER_HALFSTOP.stopRule, edge.variants.BUFFER_HALFSTOP.entryWhere], ["BUFFER_ENTRY_HALF_STOP", "BUFFER"]);
+  // Past the 15% buffer + the matcher's 1-pt slack (7,007): no zone for BUFFER_HALFSTOP either.
+  const out = buildWhatIfRecord({ trade: journalTrade({ tradeId: "BUF-3", entry: { time: new Date(T0 * 1000 + 30000).toISOString(), price: 7007.25, qty: 3 }, openingPlan: plan }), bars: b, ownerZones: owner });
+  assert.equal(out.zones.entryZone, null);
+  assert.equal(out.zonesBufferHalfstop, undefined);
+  assert.equal(out.variants.BUFFER_HALFSTOP.status, "UNAVAILABLE");
   const s = summarize([r, ins]);
   assert.equal(s.BUFFER_HALFSTOP.bufferEntries, 1);
   assert.equal(s.BUFFER_HALFSTOP.taken, 2);

@@ -16,6 +16,16 @@ import { readEngine25Participation } from "../participation/readEngine25Particip
 import { buildEngine29StructuralParticipationContext } from "../participation/buildStructuralParticipationContext.js";
 import { buildEngine29EsPriceActionContext } from "../structure/buildEsPriceActionContext.js";
 import { resolveEngine29BiggerPictureCharacter } from "./resolveBiggerPictureCharacter.js";
+import { runOptionalLane, isLaneBuildError } from "../laneIsolation.js";
+import { buildEngine29Health } from "../health.js";
+import { buildEngine29LiveTenMinuteV2 } from "../v2/buildLiveTenMinuteV2.js";
+import { loadEngine29FoundationInputs, summarizeEngine29Foundations } from "../v2/buildFoundations.js";
+import { resolveEngine29EsActiveMove } from "../v2/buildEsActiveMove.js";
+import { resolveEngine29LevelsTraps } from "../v2/buildLevelsTraps.js";
+import { loadEngine18ForEngine29 } from "../v2/readEngine18LevelRecord.js";
+import { resolveEngine29Squeeze } from "../v2/buildSqueeze.js";
+import { resolveEngine29OneHour } from "../v2/buildOneHour.js";
+import { buildEngine29LiveTenMinuteCard } from "../v2/buildLiveTenMinuteCard.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -223,9 +233,32 @@ export async function buildEngine29CrossMarketStress({
   moveCharacter = null,
   priorMoveParent = null,
   priorTrapApproach = null,
+  priorActiveMove = null,
+  priorLevelsTraps = null,
+  priorSqueeze = null,
   financialConditions = {},
   engine25Participation = null,
+  // Test seam (Step 1c): lane builders can be injected; production uses defaults.
+  deps = {},
 } = {}) {
+  const lanes = {
+    buildStructuralParticipation: buildEngine29StructuralParticipationContext,
+    buildEsPriceAction: buildEngine29EsPriceActionContext,
+    resolveBiggerPicture: resolveEngine29BiggerPictureCharacter,
+    buildLiveMonitor: buildEngine29SqueezeTransitionMonitor,
+    buildSqueezeV2Observation: buildEngine29SqueezeV2Observation,
+    buildTrapDetection: buildEngine29TrapDetection,
+    readParticipation: readEngine25Participation,
+    buildLiveTenMinuteV2: buildEngine29LiveTenMinuteV2,
+    loadFoundationInputsV2: loadEngine29FoundationInputs,
+    buildActiveMoveV2: resolveEngine29EsActiveMove,
+    buildLevelsTrapsV2: resolveEngine29LevelsTraps,
+    readEngine18V2: loadEngine18ForEngine29,
+    buildSqueezeV2: resolveEngine29Squeeze,
+    buildOneHourV2: resolveEngine29OneHour,
+    buildLiveTenMinuteCardV2: buildEngine29LiveTenMinuteCard,
+    ...deps,
+  };
   const market =
     marketDataBundle ||
     await buildEngine29MarketDataBundle({
@@ -272,26 +305,31 @@ export async function buildEngine29CrossMarketStress({
   const structural =
     resolveEngine29StructuralState(groups);
 
-  const canonicalEngine25Participation =
-    engine25Participation ||
-    readEngine25Participation();
+  // Step 1c (#792): optional lanes are isolated; a throw publishes an explicit
+  // UNAVAILABLE lane instead of aborting the build. Required inputs above
+  // (market bundle, ES anchor -> Parent MOVE) still fail closed.
+  const laneErrors = [];
 
   const structuralParticipation =
-    buildEngine29StructuralParticipationContext(
-      canonicalEngine25Participation
-    );
+    await runOptionalLane("structuralParticipation", () =>
+      lanes.buildStructuralParticipation(
+        engine25Participation ||
+        lanes.readParticipation()
+      ), laneErrors);
 
   const esPriceAction =
-    buildEngine29EsPriceActionContext(
-      esAnchor,
-      { now }
-    );
+    await runOptionalLane("esPriceAction", () =>
+      lanes.buildEsPriceAction(
+        esAnchor,
+        { now }
+      ), laneErrors);
 
   const biggerPictureCharacter =
-    resolveEngine29BiggerPictureCharacter({
-      structuralState: structural.state,
-      structuralParticipation,
-    });
+    await runOptionalLane("biggerPictureCharacter", () =>
+      lanes.resolveBiggerPicture({
+        structuralState: structural.state,
+        structuralParticipation,
+      }), laneErrors);
 
   const tactical =
     resolveEngine29TacticalState(
@@ -305,31 +343,140 @@ export async function buildEngine29CrossMarketStress({
     );
 
   const liveMonitor =
-    buildEngine29SqueezeTransitionMonitor(
-      market,
-      {
-        parentMoveCharacter: move,
-        fastTacticalState:
-          fastTactical.state,
-        esLiveMonitor:
-          move?.esLiveMonitor || null,
-      }
-    );
+    await runOptionalLane("liveMonitor", () =>
+      lanes.buildLiveMonitor(
+        market,
+        {
+          parentMoveCharacter: move,
+          fastTacticalState:
+            fastTactical.state,
+          esLiveMonitor:
+            move?.esLiveMonitor || null,
+        }
+      ), laneErrors);
+
+  // Step 2 (#792): v2 live 10m lane, SHADOW ONLY (completed bars, materiality,
+  // anti-flip). Published under marketCharacter.vnext; v1 lanes unchanged.
+  const vnextLiveTenMinute =
+    await runOptionalLane("vnextLiveTenMinute", () =>
+      lanes.buildLiveTenMinuteV2({
+        esBars: move?.esLiveMonitor?.bars || [],
+        now,
+        parent: move?.parent || move?.directionalMoveParent || null,
+      }), laneErrors);
+
+  // Card rebuild foundations (#822), SHADOW ONLY: ES 5m bars, Submicro levels,
+  // recent levels, zone gate. Its errors are kept out of laneErrors so a
+  // shadow failure can never change v1 output (dataDegraded / health).
+  // The inputs (5m bars etc.) stay in-process for the v2 cards; only the
+  // summary is published.
+  const foundationInputs =
+    await runOptionalLane("vnextFoundations", async () =>
+      lanes.loadFoundationInputsV2({
+        now,
+        anchorContract: esAnchor?.resolvedSymbol ?? null,
+      }), []);
+  const vnextFoundations = isLaneBuildError(foundationInputs)
+    ? foundationInputs
+    : await runOptionalLane("vnextFoundations", () =>
+      summarizeEngine29Foundations(foundationInputs), []);
+
+  // ES Active Move card (#824), SHADOW ONLY: state from the live 30m Parent,
+  // plus start / best price and points. Errors kept out of laneErrors.
+  const vnextActiveMove =
+    await runOptionalLane("vnextActiveMove", () =>
+      lanes.buildActiveMoveV2({
+        parent: move?.parent || move?.directionalMoveParent || null,
+        candidate: move?.directionalMove || null,
+        bars30m: esAnchor?.structure?.fastTactical?.bars || [],
+        contract: esAnchor?.resolvedSymbol ?? null,
+        bars5m: isLaneBuildError(foundationInputs) ? null : foundationInputs?.bars5m ?? null,
+        sourceFreshness: esAnchor?.fastTacticalFreshness || null,
+        priorMemory: priorActiveMove,
+        now,
+      }), []);
+
+  // Live 10m Read card (#844), SHADOW ONLY: the v2 read re-labelled
+  // (impulse / holding / pullback / consolidating / no move) + relation to
+  // the Active Move card + freshness. No data call. Errors kept out of
+  // laneErrors.
+  const vnextLiveTenMinuteCard =
+    await runOptionalLane("vnextLiveTenMinuteCard", () =>
+      lanes.buildLiveTenMinuteCardV2({ read: vnextLiveTenMinute, activeMove: vnextActiveMove, now }), []);
+
+  // Levels & Traps card (#828), SHADOW ONLY: traps / rejections on finished
+  // ES 5m bars at recent + Submicro levels (always on) and, in an owner zone,
+  // LONG_RISK / SHORT_RISK evidence flags. Foundations' inputs only (no data
+  // call). Errors kept out of laneErrors.
+  // Engine 18 level record (#833), SHADOW ONLY: lines as trap levels + proof
+  // on events. One bounded read-only call to the main backend's level-record
+  // route (incremental, own small state file). Errors kept out of laneErrors.
+  const engine18Read =
+    await runOptionalLane("vnextEngine18", () => lanes.readEngine18V2({ now }), []);
+
+  const vnextLevelsTraps =
+    await runOptionalLane("vnextLevelsTraps", () => {
+      const inputs = isLaneBuildError(foundationInputs) ? null : foundationInputs;
+      return lanes.buildLevelsTrapsV2({
+        bars5m: inputs?.bars5m ?? null,
+        submicro: inputs?.submicro ?? null,
+        zoneGate: inputs?.zoneGate ?? null,
+        // the anchor's 1h bars (already loaded; no new data call)
+        bars1h: { bars: esAnchor?.structure?.tactical?.bars || [], contract: esAnchor?.resolvedSymbol ?? null },
+        engine18: engine18Read,
+        priorMemory: priorLevelsTraps,
+        now,
+      });
+    }, []);
+
+  // Squeeze card (#842), SHADOW ONLY: WATCH / ACTIVE / AT_RISK / FAILED /
+  // ENDED on finished ES 5m bars. Foundations' inputs, this build's Engine 18
+  // read and Levels & Traps card, Engine 25 participation (file read,
+  // read-only, logged never gated). No new data call. Errors kept out of
+  // laneErrors.
+  const vnextSqueeze =
+    await runOptionalLane("vnextSqueeze", () => {
+      const inputs = isLaneBuildError(foundationInputs) ? null : foundationInputs;
+      return lanes.buildSqueezeV2({
+        bars5m: inputs?.bars5m ?? null,
+        submicro: inputs?.submicro ?? null,
+        zoneGate: inputs?.zoneGate ?? null,
+        bars1h: { bars: esAnchor?.structure?.tactical?.bars || [], contract: esAnchor?.resolvedSymbol ?? null },
+        engine18: engine18Read,
+        levelsTraps: vnextLevelsTraps,
+        participation: engine25Participation || lanes.readParticipation(),
+        priorMemory: priorSqueeze,
+        now,
+      });
+    }, []);
+
+  // 1H Bigger Picture card (#845), SHADOW ONLY: rule (b) swing structure on
+  // the anchor's finished 1h bars + rule (d) Engine 18 delta per hour (this
+  // build's read). No new data call. Errors kept out of laneErrors.
+  const vnextOneHour =
+    await runOptionalLane("vnextOneHour", () =>
+      lanes.buildOneHourV2({
+        bars1h: { bars: esAnchor?.structure?.tactical?.bars || [], contract: esAnchor?.resolvedSymbol ?? null, freshness: esAnchor?.tacticalFreshness || null },
+        engine18: engine18Read,
+        now,
+      }), []);
 
   const squeezeV2Observation =
-    await buildEngine29SqueezeV2Observation({
-      now,
-      esAnchor,
-    });
+    await runOptionalLane("squeezeV2Observation", () =>
+      lanes.buildSqueezeV2Observation({
+        now,
+        esAnchor,
+      }), laneErrors);
 
   const trapDetection =
-    await buildEngine29TrapDetection({
-      now,
-      esAnchor,
-      priorTrapApproach,
-      moveCharacter: move,
-      liveMonitor,
-    });
+    await runOptionalLane("trapDetection", () =>
+      lanes.buildTrapDetection({
+        now,
+        esAnchor,
+        priorTrapApproach,
+        moveCharacter: move,
+        liveMonitor,
+      }), laneErrors);
 
   const missingConfirmations =
     buildMissingConfirmations(
@@ -355,7 +502,7 @@ export async function buildEngine29CrossMarketStress({
       );
   }
 
-  return {
+  const result = {
     version:
       `${ENGINE29_VERSION}.phase5`,
 
@@ -468,6 +615,21 @@ export async function buildEngine29CrossMarketStress({
 
       trap:
         trapDetection?.trap || null,
+
+      // Step 2 shadow (#792). squeezeVerdict is added by the job once the
+      // Squeeze v2 campaign is resolved.
+      vnext: {
+        shadowOnly: true,
+        liveTenMinute: vnextLiveTenMinute,
+        foundations: vnextFoundations,
+        cards: {
+          activeMove: vnextActiveMove,
+          levelsTraps: vnextLevelsTraps,
+          squeeze: vnextSqueeze,
+          oneHour: vnextOneHour,
+          liveTenMinute: vnextLiveTenMinuteCard,
+        },
+      },
     },
 
     groups:
@@ -509,6 +671,9 @@ export async function buildEngine29CrossMarketStress({
         ...(liveMonitor?.reasonCodes || []),
       ]),
 
+    // Step 1c: lanes that failed this build (empty when healthy).
+    laneErrors,
+
     dataQuality: {
       marketSummary:
         market?.summary || null,
@@ -548,7 +713,7 @@ export async function buildEngine29CrossMarketStress({
         structuralParticipation?.distribution?.canonicalEngine || null,
 
       trapDetectionAvailable:
-        Boolean(trapDetection),
+        Boolean(trapDetection) && trapDetection?.available !== false,
       trapPrimaryParticipationAvailable:
         trapDetection?.dataQuality
           ?.engine25PrimaryParticipationAvailable === true,
@@ -825,4 +990,10 @@ export async function buildEngine29CrossMarketStress({
         missingConfirmations,
     },
   };
+
+  // Step 1c (#792): precise, additive health. v1 `dataDegraded` keeps its
+  // meaning for existing consumers (plus lane build errors, fail closed).
+  if (laneErrors.length) result.dataDegraded = true;
+  result.engine29Health = buildEngine29Health(result, { now });
+  return result;
 }

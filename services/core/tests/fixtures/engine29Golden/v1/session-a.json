@@ -1,0 +1,4830 @@
+{
+ "schema": "engine29.v1Golden.sessionA.v1",
+ "note": "Synthetic data only. Frozen v1 behaviour for #792 Step 0. Regenerate only with owner-approved v1 changes.",
+ "seed": 29,
+ "steps": [
+  {
+   "step": 0,
+   "now": "2026-12-07T14:07:00.000Z",
+   "esClose": 7001.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7001,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 1,
+   "now": "2026-12-07T14:17:00.000Z",
+   "esClose": 7000.75,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7001,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|LOW|1796644800000|6999.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 2,
+   "now": "2026-12-07T14:27:00.000Z",
+   "esClose": 7001.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7001,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 3,
+   "now": "2026-12-07T14:37:00.000Z",
+   "esClose": 7001.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7001.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 4,
+   "now": "2026-12-07T14:47:00.000Z",
+   "esClose": 7002,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7001.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 5,
+   "now": "2026-12-07T14:57:00.000Z",
+   "esClose": 7002,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7001.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 6,
+   "now": "2026-12-07T15:07:00.000Z",
+   "esClose": 7002.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 7,
+   "now": "2026-12-07T15:17:00.000Z",
+   "esClose": 7002,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 8,
+   "now": "2026-12-07T15:27:00.000Z",
+   "esClose": 7002,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 9,
+   "now": "2026-12-07T15:37:00.000Z",
+   "esClose": 7002.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 10,
+   "now": "2026-12-07T15:47:00.000Z",
+   "esClose": 7002.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_WATCH",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 30
+   }
+  },
+  {
+   "step": 11,
+   "now": "2026-12-07T15:57:00.000Z",
+   "esClose": 7002.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_FORMING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 30
+   }
+  },
+  {
+   "step": 12,
+   "now": "2026-12-07T16:07:00.000Z",
+   "esClose": 7004.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_ACCELERATING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_FORMING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 30
+   }
+  },
+  {
+   "step": 13,
+   "now": "2026-12-07T16:17:00.000Z",
+   "esClose": 7006.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_FORMING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 30
+   }
+  },
+  {
+   "step": 14,
+   "now": "2026-12-07T16:27:00.000Z",
+   "esClose": 7008.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_ACTIVE",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 55
+   }
+  },
+  {
+   "step": 15,
+   "now": "2026-12-07T16:37:00.000Z",
+   "esClose": 7010,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_ESTABLISHED_FROM_QUALIFIED_30M_MOVE",
+    "extremeClose": 7008.25,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "ALIGNED_WITH_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "LIVE_10M_ALIGNED_WITH_PARENT",
+    "LIVE_10M_ALIGNED_WITH_30M",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_HOLDING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 55
+   }
+  },
+  {
+   "step": 16,
+   "now": "2026-12-07T16:47:00.000Z",
+   "esClose": 7012,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7008.25,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "ALIGNED_WITH_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "LIVE_10M_ALIGNED_WITH_PARENT",
+    "LIVE_10M_ALIGNED_WITH_30M",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_HOLDING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 55
+   }
+  },
+  {
+   "step": 17,
+   "now": "2026-12-07T16:57:00.000Z",
+   "esClose": 7014,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7008.25,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "ALIGNED_WITH_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "LIVE_10M_ALIGNED_WITH_PARENT",
+    "LIVE_10M_ALIGNED_WITH_30M",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_HOLDING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 55
+   }
+  },
+  {
+   "step": 18,
+   "now": "2026-12-07T17:07:00.000Z",
+   "esClose": 7016.25,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7014,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_ACCELERATING",
+    "direction": "UP",
+    "contextVsParent": "ALIGNED_WITH_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "LIVE_10M_ALIGNED_WITH_PARENT",
+    "LIVE_10M_ALIGNED_WITH_30M",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_HOLDING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 55
+   }
+  },
+  {
+   "step": 19,
+   "now": "2026-12-07T17:17:00.000Z",
+   "esClose": 7019.25,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7014,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_ACCELERATING",
+    "direction": "UP",
+    "contextVsParent": "ALIGNED_WITH_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "LIVE_10M_ALIGNED_WITH_PARENT",
+    "LIVE_10M_ALIGNED_WITH_30M",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_HOLDING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 55
+   }
+  },
+  {
+   "step": 20,
+   "now": "2026-12-07T17:27:00.000Z",
+   "esClose": 7021,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7014,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "ALIGNED_WITH_PARENT",
+    "participation": "BROAD"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "LIVE_10M_ALIGNED_WITH_PARENT",
+    "LIVE_10M_ALIGNED_WITH_30M",
+    "BREADTH_BROADENING_WITH_MOVE",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_WEAKENING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 20
+   }
+  },
+  {
+   "step": 21,
+   "now": "2026-12-07T17:37:00.000Z",
+   "esClose": 7021.5,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7021,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "ALIGNED_WITH_PARENT",
+    "participation": "BROAD"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "LIVE_10M_ALIGNED_WITH_PARENT",
+    "LIVE_10M_ALIGNED_WITH_30M",
+    "BREADTH_BROADENING_WITH_MOVE",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_WEAKENING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 20
+   }
+  },
+  {
+   "step": 22,
+   "now": "2026-12-07T17:47:00.000Z",
+   "esClose": 7021.5,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7021,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_WEAKENING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 20
+   }
+  },
+  {
+   "step": 23,
+   "now": "2026-12-07T17:57:00.000Z",
+   "esClose": 7021.75,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7021,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.03,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_WEAKENING",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 20
+   }
+  },
+  {
+   "step": 24,
+   "now": "2026-12-07T18:07:00.000Z",
+   "esClose": 7021.5,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7021.75,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.032133,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "CURRENT_10M_PULLBACK_WITHIN_RETAINED_UPSIDE_IMPULSE",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "SQUEEZE_TRANSITIONED_TO_BROAD_MOVE",
+    "direction": "UP",
+    "campaignId": "E29SQ-UP-20261207154700",
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 25,
+   "now": "2026-12-07T18:17:00.000Z",
+   "esClose": 7022,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7021.75,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.032133,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 26,
+   "now": "2026-12-07T18:27:00.000Z",
+   "esClose": 7022.25,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7021.75,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.032133,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 27,
+   "now": "2026-12-07T18:37:00.000Z",
+   "esClose": 7019.25,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7022.25,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.032138,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "COUNTERTREND_SELLOFF_FADING",
+    "direction": "DOWN",
+    "contextVsParent": "COUNTERTREND_TO_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "LIVE_10M_COUNTERTREND_TO_PARENT",
+    "LIVE_10M_COUNTERTREND_TO_30M",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 28,
+   "now": "2026-12-07T18:47:00.000Z",
+   "esClose": 7016.75,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7022.25,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.032138,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_WEAKENING",
+    "direction": "DOWN",
+    "contextVsParent": "COUNTERTREND_TO_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "LIVE_10M_COUNTERTREND_TO_PARENT",
+    "LIVE_10M_COUNTERTREND_TO_30M",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 29,
+   "now": "2026-12-07T18:57:00.000Z",
+   "esClose": 7013.25,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7022.25,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.032138,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_ACCELERATING",
+    "direction": "DOWN",
+    "contextVsParent": "COUNTERTREND_TO_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "LIVE_10M_COUNTERTREND_TO_PARENT",
+    "LIVE_10M_COUNTERTREND_TO_30M",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 30,
+   "now": "2026-12-07T19:07:00.000Z",
+   "esClose": 7009.75,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "PARENT_INVALIDATED_BY_COMPLETED_30M_RETRACEMENT",
+    "extremeClose": 7022.25,
+    "invalidationRetracementPct": 0.128164,
+    "invalidationThresholdPct": 0.032143,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_ACCELERATING",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "ACCEPTING_BELOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 31,
+   "now": "2026-12-07T19:17:00.000Z",
+   "esClose": 7006.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7013.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.032143,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_WEAKENING",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "ACCEPTING_BELOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 32,
+   "now": "2026-12-07T19:27:00.000Z",
+   "esClose": 7003.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7013.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.032143,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_WEAKENING",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "ACCEPTING_BELOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 33,
+   "now": "2026-12-07T19:37:00.000Z",
+   "esClose": 7000.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7003.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.032147,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_WEAKENING",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|LOW|1796644800000|6999.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 34,
+   "now": "2026-12-07T19:47:00.000Z",
+   "esClose": 6998,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7003.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.032147,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_WEAKENING",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|LOW|1796634000000|6999.5"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 35,
+   "now": "2026-12-07T19:57:00.000Z",
+   "esClose": 6995.75,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7003.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.032147,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_WEAKENING",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 7,
+    "nearestLevelId": "1H|LOW|1796634000000|6999.5"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 36,
+   "now": "2026-12-07T20:07:00.000Z",
+   "esClose": 6997.25,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_ESTABLISHED_FROM_QUALIFIED_30M_MOVE",
+    "extremeClose": 6995.75,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.032161,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "CURRENT_10M_BOUNCE_WITHIN_RETAINED_DOWNSIDE_IMPULSE",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 8,
+    "nearestLevelId": "1H|LOW|1796634000000|6999.5"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 37,
+   "now": "2026-12-07T20:17:00.000Z",
+   "esClose": 7000,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 6995.75,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.032161,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "CONSOLIDATING_NEAR_LOWS",
+    "direction": "UP",
+    "contextVsParent": "COUNTERTREND_TO_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "ES_10M_CONSOLIDATING_NEAR_LOWS",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "CURRENT_10M_BOUNCE_WITHIN_RETAINED_DOWNSIDE_IMPULSE",
+    "LIVE_10M_COUNTERTREND_TO_PARENT",
+    "LIVE_10M_COUNTERTREND_TO_30M",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 8,
+    "nearestLevelId": "1H|LOW|1796644800000|6999.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 38,
+   "now": "2026-12-07T20:27:00.000Z",
+   "esClose": 7001.25,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 6995.75,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.032161,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "CONSOLIDATING_NEAR_LOWS",
+    "direction": "UP",
+    "contextVsParent": "COUNTERTREND_TO_PARENT",
+    "participation": "BROAD"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "ES_10M_CONSOLIDATING_NEAR_LOWS",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "LIVE_10M_COUNTERTREND_TO_PARENT",
+    "LIVE_10M_COUNTERTREND_TO_30M",
+    "BREADTH_BROADENING_WITH_MOVE",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 8,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 39,
+   "now": "2026-12-07T20:37:00.000Z",
+   "esClose": 7002.75,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 6995.75,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.033936,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "COUNTERTREND_RALLY_FADING",
+    "direction": "UP",
+    "contextVsParent": "COUNTERTREND_TO_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "LIVE_10M_COUNTERTREND_TO_PARENT",
+    "LIVE_10M_COUNTERTREND_TO_30M",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 8,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 40,
+   "now": "2026-12-07T20:47:00.000Z",
+   "esClose": 7005.5,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 6995.75,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.033936,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_ACCELERATING",
+    "direction": "UP",
+    "contextVsParent": "COUNTERTREND_TO_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "LIVE_10M_COUNTERTREND_TO_PARENT",
+    "LIVE_10M_COUNTERTREND_TO_30M",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 8,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 41,
+   "now": "2026-12-07T20:57:00.000Z",
+   "esClose": 7008,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 6995.75,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.033936,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "COUNTERTREND_TO_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "LIVE_10M_COUNTERTREND_TO_PARENT",
+    "LIVE_10M_COUNTERTREND_TO_30M",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 8,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 42,
+   "now": "2026-12-07T21:07:00.000Z",
+   "esClose": 7006.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "PARENT_INVALIDATED_BY_COMPLETED_30M_RETRACEMENT",
+    "extremeClose": 6995.75,
+    "invalidationRetracementPct": 0.175106,
+    "invalidationThresholdPct": 0.035711,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 9,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 43,
+   "now": "2026-12-07T21:17:00.000Z",
+   "esClose": 7003.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7008,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.035711,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 9,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 44,
+   "now": "2026-12-07T21:27:00.000Z",
+   "esClose": 7001,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7008,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.035711,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 9,
+    "nearestLevelId": "1H|LOW|1796644800000|6999.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 45,
+   "now": "2026-12-07T21:37:00.000Z",
+   "esClose": 6998.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7001,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.039276,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_WEAKENING",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 9,
+    "nearestLevelId": "1H|LOW|1796634000000|6999.5"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 46,
+   "now": "2026-12-07T21:47:00.000Z",
+   "esClose": 6995.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7001,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.039276,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_ACCELERATING",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 9,
+    "nearestLevelId": "1H|LOW|1796670000000|6995"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 47,
+   "now": "2026-12-07T21:57:00.000Z",
+   "esClose": 6993,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7001,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.039276,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_WEAKENING",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 8,
+    "nearestLevelId": "1H|LOW|1796634000000|6999.5"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 48,
+   "now": "2026-12-07T22:07:00.000Z",
+   "esClose": 6994.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 6993,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042841,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 9,
+    "nearestLevelId": "1H|LOW|1796634000000|6999.5"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 49,
+   "now": "2026-12-07T22:17:00.000Z",
+   "esClose": 6996,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 6993,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042841,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 9,
+    "nearestLevelId": "1H|LOW|1796634000000|6999.5"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 50,
+   "now": "2026-12-07T22:27:00.000Z",
+   "esClose": 6998,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 6993,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042841,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 9,
+    "nearestLevelId": "1H|LOW|1796634000000|6999.5"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 51,
+   "now": "2026-12-07T22:37:00.000Z",
+   "esClose": 7000,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 6998,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.041078,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 9,
+    "nearestLevelId": "1H|LOW|1796644800000|6999.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 52,
+   "now": "2026-12-07T22:47:00.000Z",
+   "esClose": 7002.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 6998,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.041078,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_ACCELERATING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 9,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 53,
+   "now": "2026-12-07T22:57:00.000Z",
+   "esClose": 7003.75,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 6998,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.041078,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "BROAD"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_BROADENING_WITH_MOVE",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 9,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 54,
+   "now": "2026-12-07T23:07:00.000Z",
+   "esClose": 7005.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7003.75,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042853,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 10,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 55,
+   "now": "2026-12-07T23:17:00.000Z",
+   "esClose": 7007,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7003.75,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042853,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 10,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 56,
+   "now": "2026-12-07T23:27:00.000Z",
+   "esClose": 7008.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7003.75,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042853,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 10,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 57,
+   "now": "2026-12-07T23:37:00.000Z",
+   "esClose": 7006.75,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7008.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042855,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 10,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 58,
+   "now": "2026-12-07T23:47:00.000Z",
+   "esClose": 7004.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7008.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042855,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 10,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 59,
+   "now": "2026-12-07T23:57:00.000Z",
+   "esClose": 7002.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7008.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042855,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 10,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 60,
+   "now": "2026-12-08T00:07:00.000Z",
+   "esClose": 7004.75,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002.5,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042856,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "1H|HIGH|1796626800000|7002.75"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 61,
+   "now": "2026-12-08T00:17:00.000Z",
+   "esClose": 7007.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002.5,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042856,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 62,
+   "now": "2026-12-08T00:27:00.000Z",
+   "esClose": 7009.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7002.5,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042856,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 63,
+   "now": "2026-12-08T00:37:00.000Z",
+   "esClose": 7012,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7009.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042858,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_ACCELERATING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 64,
+   "now": "2026-12-08T00:47:00.000Z",
+   "esClose": 7013.75,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7009.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042858,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "BROAD"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_BROADENING_WITH_MOVE",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 65,
+   "now": "2026-12-08T00:57:00.000Z",
+   "esClose": 7015.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7009.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.042858,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 66,
+   "now": "2026-12-08T01:07:00.000Z",
+   "esClose": 7017.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7015.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.04286,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_ACCELERATING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 67,
+   "now": "2026-12-08T01:17:00.000Z",
+   "esClose": 7019.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7015.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.04286,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_WEAKENING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_HIGH",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "UP",
+    "approachOrigin": "BELOW",
+    "entryBoundary": 7008,
+    "liquidityLocation": "OVERHEAD",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 68,
+   "now": "2026-12-08T01:27:00.000Z",
+   "esClose": 7022,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7015.25,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.04286,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "UPSIDE_MOMENTUM_ACCELERATING",
+    "direction": "UP",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "4H|HIGH|1796659200000|7023"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 69,
+   "now": "2026-12-08T01:37:00.000Z",
+   "esClose": 7020.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7022,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.046431,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "4H|HIGH|1796659200000|7023"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 70,
+   "now": "2026-12-08T01:47:00.000Z",
+   "esClose": 7018.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7022,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.046431,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 71,
+   "now": "2026-12-08T01:57:00.000Z",
+   "esClose": 7016.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7022,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.046431,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "NO_ACTIVE_AUCTION",
+    "engine26ZoneId": null,
+    "approachDirection": null,
+    "approachOrigin": null,
+    "entryBoundary": null,
+    "liquidityLocation": null,
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 72,
+   "now": "2026-12-08T02:07:00.000Z",
+   "esClose": 7014,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_ESTABLISHED_FROM_QUALIFIED_30M_MOVE",
+    "extremeClose": 7016.5,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.050002,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_ACCELERATING",
+    "direction": "DOWN",
+    "contextVsParent": "COUNTERTREND_TO_PARENT",
+    "participation": "NARROW"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "LIVE_10M_COUNTERTREND_TO_PARENT",
+    "LIVE_10M_COUNTERTREND_TO_30M",
+    "HEADLINE_MOVE_OUTRUNNING_BREADTH",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 73,
+   "now": "2026-12-08T02:17:00.000Z",
+   "esClose": 7011.75,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7016.5,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.050002,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_WEAKENING",
+    "direction": "DOWN",
+    "contextVsParent": "COUNTERTREND_TO_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "LIVE_10M_COUNTERTREND_TO_PARENT",
+    "LIVE_10M_COUNTERTREND_TO_30M",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "SWEPT_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 74,
+   "now": "2026-12-08T02:27:00.000Z",
+   "esClose": 7009.5,
+   "parent": {
+    "active": true,
+    "direction": "UP",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7016.5,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.050002,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "UPSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_ACCELERATING",
+    "direction": "DOWN",
+    "contextVsParent": "COUNTERTREND_TO_PARENT",
+    "participation": "PARTIAL"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "LIVE_10M_COUNTERTREND_TO_PARENT",
+    "LIVE_10M_COUNTERTREND_TO_30M",
+    "BREADTH_PARTIALLY_PARTICIPATING",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_ACCELERATING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 75,
+   "now": "2026-12-08T02:37:00.000Z",
+   "esClose": 7009.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "PARENT_INVALIDATED_BY_COMPLETED_30M_RETRACEMENT",
+    "extremeClose": 7016.5,
+    "invalidationRetracementPct": 0.099765,
+    "invalidationThresholdPct": 0.050002,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "DOWNSIDE_MOMENTUM_WEAKENING",
+    "direction": "DOWN",
+    "contextVsParent": "NO_ACTIVE_PARENT",
+    "participation": "BROAD"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "BREADTH_BROADENING_WITH_MOVE",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "HEADLINE_CONFIRMING_ES",
+    "LEADERSHIP_SUPPORTING_MOVE",
+    "CREDIT_SUPPORTING_MOVE",
+    "FINANCIALS_SUPPORTING_MOVE",
+    "ES_MOMENTUM_WEAKENING"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "ACCEPTING_BELOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 76,
+   "now": "2026-12-08T02:47:00.000Z",
+   "esClose": 7009,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7009.5,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.050002,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "ACCEPTING_BELOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 77,
+   "now": "2026-12-08T02:57:00.000Z",
+   "esClose": 7008.75,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7009.5,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.050002,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 12,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "ACCEPTING_BELOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 78,
+   "now": "2026-12-08T03:07:00.000Z",
+   "esClose": 7009.25,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7008.75,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.051787,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 13,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 79,
+   "now": "2026-12-08T03:17:00.000Z",
+   "esClose": 7009.5,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7008.75,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.051787,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_DOWN",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 13,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 80,
+   "now": "2026-12-08T03:27:00.000Z",
+   "esClose": 7010,
+   "parent": {
+    "active": false,
+    "direction": "FLAT",
+    "reason": "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE",
+    "extremeClose": 7008.75,
+    "invalidationRetracementPct": null,
+    "invalidationThresholdPct": 0.051787,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "NO_ACTIVE_MOVE",
+   "live": {
+    "state": "RANGE_COMPRESSION",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 13,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 81,
+   "now": "2026-12-08T03:37:00.000Z",
+   "esClose": 7010.5,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_ESTABLISHED_FROM_QUALIFIED_30M_MOVE",
+    "extremeClose": 7010,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.057131,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 13,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 82,
+   "now": "2026-12-08T03:47:00.000Z",
+   "esClose": 7010.25,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7010,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.057131,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 13,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 83,
+   "now": "2026-12-08T03:57:00.000Z",
+   "esClose": 7010.5,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE",
+    "extremeClose": 7010,
+    "invalidationRetracementPct": 0,
+    "invalidationThresholdPct": 0.057131,
+    "persistedWithoutFreshQualification": false
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "MONITORING",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 13,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 84,
+   "now": "2026-12-08T04:07:00.000Z",
+   "esClose": 7010.25,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_PERSISTED_THROUGH_COMPLETED_30M_PAUSE",
+    "extremeClose": 7010,
+    "invalidationRetracementPct": 0.007133,
+    "invalidationThresholdPct": 0.067869,
+    "persistedWithoutFreshQualification": true
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "CONSOLIDATING_NEAR_LOWS",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "ES_10M_CONSOLIDATING_NEAR_LOWS",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 15,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 85,
+   "now": "2026-12-08T04:17:00.000Z",
+   "esClose": 7010.25,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_PERSISTED_THROUGH_COMPLETED_30M_PAUSE",
+    "extremeClose": 7010,
+    "invalidationRetracementPct": 0.007133,
+    "invalidationThresholdPct": 0.067869,
+    "persistedWithoutFreshQualification": true
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "CONSOLIDATING_NEAR_LOWS",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "ES_10M_CONSOLIDATING_NEAR_LOWS",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 15,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  },
+  {
+   "step": 86,
+   "now": "2026-12-08T04:27:00.000Z",
+   "esClose": 7010.5,
+   "parent": {
+    "active": true,
+    "direction": "DOWN",
+    "reason": "PARENT_PERSISTED_THROUGH_COMPLETED_30M_PAUSE",
+    "extremeClose": 7010,
+    "invalidationRetracementPct": 0.007133,
+    "invalidationThresholdPct": 0.067869,
+    "persistedWithoutFreshQualification": true
+   },
+   "parentState": "DOWNSIDE_MOVE_ACTIVE",
+   "live": {
+    "state": "CONSOLIDATING_NEAR_LOWS",
+    "direction": "FLAT",
+    "contextVsParent": "NO_LIVE_DIRECTION",
+    "participation": "UNKNOWN"
+   },
+   "liveReasonCodes": [
+    "ES_10M_PRIMARY_ANCHOR",
+    "ES_10M_CONSOLIDATION_ACTIVE",
+    "ES_10M_CONSOLIDATING_NEAR_LOWS",
+    "RECENT_DOMINANT_IMPULSE_UP",
+    "ES_10M_MOVE_NOT_MATERIAL",
+    "ES_20M_PERSISTENCE_NOT_MATERIAL",
+    "CREDIT_NOT_CONFIRMING_MOVE",
+    "FINANCIALS_NOT_CONFIRMING_MOVE"
+   ],
+   "liquidity": {
+    "levelCount": 15,
+    "nearestLevelId": "SYN-Z-MID"
+   },
+   "auction": {
+    "state": null,
+    "side": null,
+    "auctionResult": "TESTING_LOW",
+    "engine26ZoneId": "SYN-Z-MID",
+    "approachDirection": "DOWN",
+    "approachOrigin": "ABOVE",
+    "entryBoundary": 7016,
+    "liquidityLocation": "UNDERLYING",
+    "reclaimObserved": false,
+    "failedAcceptance": false,
+    "trappedParticipants": null,
+    "failedDirection": null
+   },
+   "squeeze": {
+    "state": "NO_ACTIVE_SQUEEZE",
+    "direction": null,
+    "campaignId": null,
+    "squeezePressure": 0
+   }
+  }
+ ]
+}
