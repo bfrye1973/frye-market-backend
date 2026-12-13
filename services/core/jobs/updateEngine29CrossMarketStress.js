@@ -14,6 +14,8 @@ import { isLaneBuildError } from "../logic/engine29/laneIsolation.js";
 import { buildEngine29SqueezeVerdictV2 } from "../logic/engine29/v2/buildLiveTenMinuteV2.js";
 import { activeMoveMemoryFromCard } from "../logic/engine29/v2/buildEsActiveMove.js";
 import { readEngine29ActiveMoveMemory, writeEngine29ActiveMoveMemory } from "../logic/engine29/v2/activeMoveStore.js";
+import { levelsTrapsMemoryFromCard } from "../logic/engine29/v2/buildLevelsTraps.js";
+import { readEngine29LevelsTrapsMemory, writeEngine29LevelsTrapsMemory } from "../logic/engine29/v2/levelsTrapsStore.js";
 import {
   buildEngine29CrossMarketStress,
   buildEngine29TrapCampaign,
@@ -89,6 +91,22 @@ export function persistEngine29ActiveMoveMemory(card, write = writeEngine29Activ
     return { written: true };
   } catch (error) {
     console.error(`[engine29] ACTIVE_MOVE_MEMORY_WRITE_FAILED ${String(error?.message || error).slice(0, 200)}`);
+    return { written: false, reason: "WRITE_FAILED" };
+  }
+}
+
+// #828 shadow: keep the Levels & Traps memory (event log, open breaks,
+// warnings). A failed or unavailable card holds the prior memory exactly; a
+// write error never fails the build.
+export function persistEngine29LevelsTrapsMemory(card, priorMemory = null, write = writeEngine29LevelsTrapsMemory) {
+  if (!card || isLaneBuildError(card) || card.available !== true) return { written: false, reason: "CARD_UNAVAILABLE_MEMORY_HELD" };
+  const memory = levelsTrapsMemoryFromCard(card, priorMemory);
+  if (!memory) return { written: false, reason: "NO_MEMORY" };
+  try {
+    write(memory);
+    return { written: true };
+  } catch (error) {
+    console.error(`[engine29] LEVELS_TRAPS_MEMORY_WRITE_FAILED ${String(error?.message || error).slice(0, 200)}`);
     return { written: false, reason: "WRITE_FAILED" };
   }
 }
@@ -201,12 +219,16 @@ async function buildAndPersistEngine29({ now }) {
 
   const priorMoveParent = readPriorMoveParent();
 
+  // #828 shadow: read once, used for the build and for the save.
+  const priorLevelsTraps = readEngine29LevelsTrapsMemory();
+
   const output = await buildEngine29CrossMarketStress({
     now,
     priorMoveParent,
     priorTrapApproach: readPriorTrapApproach(),
     // #824 shadow: own state file, never the published output.
     priorActiveMove: readEngine29ActiveMoveMemory(),
+    priorLevelsTraps,
   });
 
   const priorSqueezeCampaign =
@@ -292,6 +314,7 @@ async function buildAndPersistEngine29({ now }) {
   writeEngine29SqueezeV2Campaign(squeezeCampaign);
   if (writeTrapCampaign) writeEngine29TrapCampaign(trapCampaign);
   persistEngine29ActiveMoveMemory(output?.marketCharacter?.vnext?.cards?.activeMove);
+  persistEngine29LevelsTrapsMemory(output?.marketCharacter?.vnext?.cards?.levelsTraps, priorLevelsTraps);
 
   const stat = fs.statSync(OUTPUT_FILE);
   const finishedAt = new Date().toISOString();

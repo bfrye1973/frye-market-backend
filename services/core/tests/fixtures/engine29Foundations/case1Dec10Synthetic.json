@@ -29,7 +29,8 @@
   "pokedLevel": {
    "price": 7273.25,
    "kind": "ONE_HOUR_HIGH_EXTERNAL",
-   "pokePoints": 0.5
+   "pokePoints": 0.5,
+   "h1SwingBarAz": "20:00 Dec 9"
   },
   "buyersTrappedCloseBackBelow": {
    "barAz": "07:40",
@@ -382,6 +383,105 @@
    "low": 7143.5,
    "close": 7144,
    "volume": 1000
+  }
+ ],
+ "bars1hNote": "Synthetic 1h bars (Dec 9 17:00 - Dec 10 04:00 AZ). One 1h swing high at 7273.25 (the Case #1 '1H high'), confirmed at 03:00 AZ; no 1h swing low.",
+ "bars1h": [
+  {
+   "time": 1796860800000,
+   "open": 7190.0,
+   "high": 7230,
+   "low": 7150,
+   "close": 7198.0,
+   "volume": 10000
+  },
+  {
+   "time": 1796864400000,
+   "open": 7200.0,
+   "high": 7240,
+   "low": 7160,
+   "close": 7208.0,
+   "volume": 10000
+  },
+  {
+   "time": 1796868000000,
+   "open": 7212.5,
+   "high": 7255,
+   "low": 7170,
+   "close": 7221.0,
+   "volume": 10000
+  },
+  {
+   "time": 1796871600000,
+   "open": 7231.5,
+   "high": 7273.25,
+   "low": 7190,
+   "close": 7240.0,
+   "volume": 10000
+  },
+  {
+   "time": 1796875200000,
+   "open": 7217.5,
+   "high": 7250,
+   "low": 7185,
+   "close": 7224.0,
+   "volume": 10000
+  },
+  {
+   "time": 1796878800000,
+   "open": 7207.5,
+   "high": 7235,
+   "low": 7180,
+   "close": 7213.0,
+   "volume": 10000
+  },
+  {
+   "time": 1796882400000,
+   "open": 7200.0,
+   "high": 7225,
+   "low": 7175,
+   "close": 7205.0,
+   "volume": 10000
+  },
+  {
+   "time": 1796886000000,
+   "open": 7192.5,
+   "high": 7215,
+   "low": 7170,
+   "close": 7197.0,
+   "volume": 10000
+  },
+  {
+   "time": 1796889600000,
+   "open": 7189.0,
+   "high": 7210,
+   "low": 7168,
+   "close": 7193.25,
+   "volume": 10000
+  },
+  {
+   "time": 1796893200000,
+   "open": 7185.5,
+   "high": 7205,
+   "low": 7166,
+   "close": 7189.5,
+   "volume": 10000
+  },
+  {
+   "time": 1796896800000,
+   "open": 7185.0,
+   "high": 7205,
+   "low": 7165,
+   "close": 7189.0,
+   "volume": 10000
+  },
+  {
+   "time": 1796900400000,
+   "open": 7184.5,
+   "high": 7204,
+   "low": 7165,
+   "close": 7188.5,
+   "volume": 10000
   }
  ]
 }
