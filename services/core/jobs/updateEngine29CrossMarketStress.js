@@ -16,6 +16,8 @@ import { activeMoveMemoryFromCard } from "../logic/engine29/v2/buildEsActiveMove
 import { readEngine29ActiveMoveMemory, writeEngine29ActiveMoveMemory } from "../logic/engine29/v2/activeMoveStore.js";
 import { levelsTrapsMemoryFromCard } from "../logic/engine29/v2/buildLevelsTraps.js";
 import { readEngine29LevelsTrapsMemory, writeEngine29LevelsTrapsMemory } from "../logic/engine29/v2/levelsTrapsStore.js";
+import { squeezeMemoryFromCard } from "../logic/engine29/v2/buildSqueeze.js";
+import { readEngine29SqueezeMemory, writeEngine29SqueezeMemory } from "../logic/engine29/v2/squeezeStore.js";
 import {
   buildEngine29CrossMarketStress,
   buildEngine29TrapCampaign,
@@ -107,6 +109,22 @@ export function persistEngine29LevelsTrapsMemory(card, priorMemory = null, write
     return { written: true };
   } catch (error) {
     console.error(`[engine29] LEVELS_TRAPS_MEMORY_WRITE_FAILED ${String(error?.message || error).slice(0, 200)}`);
+    return { written: false, reason: "WRITE_FAILED" };
+  }
+}
+
+// #842 shadow: keep the Squeeze memory (current squeeze, warnings, history,
+// event log). A failed or unavailable card holds the prior memory exactly; a
+// write error never fails the build.
+export function persistEngine29SqueezeMemory(card, priorMemory = null, write = writeEngine29SqueezeMemory) {
+  if (!card || isLaneBuildError(card) || card.available !== true) return { written: false, reason: "CARD_UNAVAILABLE_MEMORY_HELD" };
+  const memory = squeezeMemoryFromCard(card, priorMemory);
+  if (!memory) return { written: false, reason: "NO_MEMORY" };
+  try {
+    write(memory);
+    return { written: true };
+  } catch (error) {
+    console.error(`[engine29] SQUEEZE_MEMORY_WRITE_FAILED ${String(error?.message || error).slice(0, 200)}`);
     return { written: false, reason: "WRITE_FAILED" };
   }
 }
@@ -221,6 +239,8 @@ async function buildAndPersistEngine29({ now }) {
 
   // #828 shadow: read once, used for the build and for the save.
   const priorLevelsTraps = readEngine29LevelsTrapsMemory();
+  // #842 shadow: same pattern.
+  const priorSqueeze = readEngine29SqueezeMemory();
 
   const output = await buildEngine29CrossMarketStress({
     now,
@@ -229,6 +249,7 @@ async function buildAndPersistEngine29({ now }) {
     // #824 shadow: own state file, never the published output.
     priorActiveMove: readEngine29ActiveMoveMemory(),
     priorLevelsTraps,
+    priorSqueeze,
   });
 
   const priorSqueezeCampaign =
@@ -315,6 +336,7 @@ async function buildAndPersistEngine29({ now }) {
   if (writeTrapCampaign) writeEngine29TrapCampaign(trapCampaign);
   persistEngine29ActiveMoveMemory(output?.marketCharacter?.vnext?.cards?.activeMove);
   persistEngine29LevelsTrapsMemory(output?.marketCharacter?.vnext?.cards?.levelsTraps, priorLevelsTraps);
+  persistEngine29SqueezeMemory(output?.marketCharacter?.vnext?.cards?.squeeze, priorSqueeze);
 
   const stat = fs.statSync(OUTPUT_FILE);
   const finishedAt = new Date().toISOString();
