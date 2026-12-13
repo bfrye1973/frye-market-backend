@@ -44,6 +44,7 @@ export const REASONS = Object.freeze({
   CARD_COUNT: "V2_CARD_COUNT",
   STALE: "V2_STALE",
   CALENDAR_UNVERIFIED: "V2_CALENDAR_UNVERIFIED",
+  NAME_MAP: "V2_NAME_MAP",
   ERROR: "V2_ERROR",
 });
 
@@ -79,6 +80,48 @@ export function regularSessionState(nowMs) {
   return p.minute >= 9 * 60 + 30 && p.minute < close ? "OPEN" : "CLOSED";
 }
 
+/** Today's 9:30 ET open in ms (only meaningful while the session is OPEN). */
+export function sessionOpenMs(nowMs) {
+  const p = nyParts(nowMs);
+  return Math.floor(nowMs / 60_000) * 60_000 - (p.minute - (9 * 60 + 30)) * 60_000;
+}
+
+// First candle of the session: 10m candle / first session hour.
+const FIRST_CANDLE_MS = { intraday: 10 * 60_000, hourly: 60 * 60_000 };
+const WAITING_STATE = { intraday: "WAITING_FIRST_CANDLE", hourly: "WAITING_FIRST_HOUR" };
+
+// v1 file names -> canonical (live v1 hourly uses "tech" / "Healthcare").
+const NAME_ALIASES = {
+  tech: "Information Technology", technology: "Information Technology",
+  "information technology": "Information Technology",
+  healthcare: "Health Care", "health care": "Health Care",
+};
+export function canonicalSectorName(name) {
+  const s = String(name ?? "").trim();
+  const low = s.toLowerCase();
+  if (NAME_ALIASES[low]) return NAME_ALIASES[low];
+  return V1_ORDER.find((x) => x.toLowerCase() === low) || null;
+}
+
+/**
+ * v2 cards renamed and ordered like the v1 file they replace. null when any v1 name
+ * cannot be matched one-to-one.
+ */
+export function mapToV1Names(v1Cards, v2Cards) {
+  if (!Array.isArray(v1Cards) || v1Cards.length !== V1_ORDER.length) return null;
+  const byCanon = new Map(v2Cards.map((c) => [c.sector, c]));
+  const used = new Set();
+  const out = [];
+  for (const v1c of v1Cards) {
+    const name = v1c && v1c.sector;
+    const canon = canonicalSectorName(name);
+    if (!canon || used.has(canon) || !byCanon.has(canon)) return null;
+    used.add(canon);
+    out.push({ ...byCanon.get(canon), sector: name });
+  }
+  return out;
+}
+
 function envOf(env) {
   const e = env || process.env;
   const source = String(e.INDEX_CARDS_SOURCE || "v1").trim().toLowerCase() === "v2" ? "v2" : "v1";
@@ -107,7 +150,18 @@ export function validateCompat(kind, compat, nowMs) {
   if (!Number.isFinite(endMs)) return { ok: false, reason: REASONS.INVALID };
   const session = regularSessionState(nowMs);
   if (session === "UNVERIFIED") return { ok: false, reason: REASONS.CALENDAR_UNVERIFIED };
-  if (session === "OPEN" && nowMs - endMs > STALE_MS[kind]) return { ok: false, reason: REASONS.STALE };
+  if (session === "OPEN") {
+    const openMs = sessionOpenMs(nowMs);
+    if (endMs <= openMs) {
+      // Reading is from before today's open: no v2 candle of this session yet. Serve
+      // it (v1 early cards are pre-market-polluted); the stale clock starts when the
+      // session's first candle / hour completes.
+      const firstEnd = openMs + FIRST_CANDLE_MS[kind];
+      if (nowMs - firstEnd > STALE_MS[kind]) return { ok: false, reason: REASONS.STALE };
+      return { ok: true, sessionState: WAITING_STATE[kind] };
+    }
+    if (nowMs - endMs > STALE_MS[kind]) return { ok: false, reason: REASONS.STALE };
+  }
   return { ok: true, sessionState: session };
 }
 
@@ -125,9 +179,17 @@ export function applyCards(kind, v1Json, fetched, nowMs) {
     return { ...v1Json, indexCardsSource: "v1-fallback", indexCardsFallbackReason: check.reason };
   }
   const c = fetched.compat;
+  let cards = c.sectorCards;
+  if (kind === "hourly") {
+    // True drop-in: same sector names and order as the v1 hourly file being replaced.
+    cards = mapToV1Names(v1Json.sectorCards, c.sectorCards);
+    if (!cards) {
+      return { ...v1Json, indexCardsSource: "v1-fallback", indexCardsFallbackReason: REASONS.NAME_MAP };
+    }
+  }
   return {
     ...v1Json,
-    sectorCards: c.sectorCards,
+    sectorCards: cards,
     indexCardsSource: "v2",
     indexCardsV2: {
       asOfUtc: c.asOfUtc ?? null,

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import {
-  V1_ORDER, REASONS, createCardsV2Switch, regularSessionState, applyCards,
+  V1_ORDER, REASONS, createCardsV2Switch, regularSessionState, applyCards, mapToV1Names,
 } from "../logic/engine25/cardsV2Switch.js";
 
 const T = (s) => Date.parse(s);
@@ -192,6 +192,74 @@ test("NYSE regular session: open, close, early close, holiday, DST", () => {
   assert.equal(regularSessionState(T("2031-01-06T16:00:00Z")), "UNVERIFIED");
 });
 
+// ---- manager decisions on #827: 1h names/order drop-in, session start
+
+const V1_HOURLY_NAMES = ["Communication Services", "Consumer Discretionary", "Consumer Staples", "Energy",
+  "Financials", "Healthcare", "Industrials", "Materials", "Real Estate", "Utilities", "tech"];
+
+function v1Hourly(names = V1_HOURLY_NAMES) {
+  return { ...v1Json(), sectorCards: names.map((s) => ({ sector: s, breadth_pct: 50, momentum_pct: 50, nh: 0, nl: 0, up: 0, down: 0 })) };
+}
+
+function compatDistinct(end) {
+  const c = compat({ end });
+  c.sectorCards = c.sectorCards.map((x, i) => ({ ...x, breadth_pct: i }));   // tag each sector
+  return c;
+}
+
+test("1h v2 uses the v1 hourly file's own sector names and order", () => {
+  const c = compatDistinct("2026-12-14T15:30:00Z");
+  const out = applyCards("hourly", v1Hourly(), { compat: c }, OPEN_NOW);
+  assert.equal(out.indexCardsSource, "v2");
+  assert.deepEqual(out.sectorCards.map((x) => x.sector), V1_HOURLY_NAMES);
+  const byName = Object.fromEntries(out.sectorCards.map((x) => [x.sector, x.breadth_pct]));
+  assert.equal(byName.tech, V1_ORDER.indexOf("Information Technology"));
+  assert.equal(byName.Healthcare, V1_ORDER.indexOf("Health Care"));
+  assert.equal(byName.Energy, V1_ORDER.indexOf("Energy"));
+  assert.equal(c.sectorCards[0].sector, "Information Technology");   // compat not mutated
+  // 10m stays canonical (no renaming)
+  const ten = applyCards("intraday", v1Hourly(), { compat: compatDistinct("2026-12-14T16:00:00Z") }, OPEN_NOW);
+  assert.deepEqual(ten.sectorCards.map((x) => x.sector), V1_ORDER);
+});
+
+test("1h name that cannot be matched -> v1 with V2_NAME_MAP", () => {
+  const c = { compat: compat({ end: "2026-12-14T15:30:00Z" }) };
+  const bad = V1_HOURLY_NAMES.slice();
+  bad[10] = "Tech Stuff";
+  const dup = V1_HOURLY_NAMES.slice();
+  dup[10] = "Information Technology";
+  dup[0] = "tech";
+  for (const v1 of [v1Hourly(bad), v1Hourly(dup), v1Hourly(V1_HOURLY_NAMES.slice(0, 10)), { ...v1Json(), sectorCards: null }]) {
+    const out = applyCards("hourly", v1, c, OPEN_NOW);
+    assert.equal(out.indexCardsSource, "v1-fallback");
+    assert.equal(out.indexCardsFallbackReason, REASONS.NAME_MAP);
+    assert.equal(out.sectorCards, v1.sectorCards);
+  }
+  assert.equal(mapToV1Names(V1_HOURLY_NAMES.map((s) => ({ sector: s })), compat().sectorCards).length, 11);
+});
+
+test("session start: serve the last v2 reading while waiting, stale clock starts after the first candle", () => {
+  const fri10 = { compat: compat({ end: "2026-12-11T21:00:00Z" }) };
+  const st = (kind, iso, f = fri10) => {
+    const out = applyCards(kind, kind === "hourly" ? v1Hourly() : v1Json(), f, T(iso));
+    return out.indexCardsSource === "v2" ? out.indexCardsV2.sessionState : out.indexCardsFallbackReason;
+  };
+  // 10m: open 14:30Z, first candle ends 14:40Z, stale after 15:00Z if still no v2 candle
+  assert.equal(st("intraday", "2026-12-14T14:31:00Z"), "WAITING_FIRST_CANDLE");
+  assert.equal(st("intraday", "2026-12-14T14:41:00Z"), "WAITING_FIRST_CANDLE");
+  assert.equal(st("intraday", "2026-12-14T14:59:00Z"), "WAITING_FIRST_CANDLE");
+  assert.equal(st("intraday", "2026-12-14T15:01:00Z"), REASONS.STALE);
+  // today's first candle published -> normal OPEN rules
+  assert.equal(st("intraday", "2026-12-14T14:43:00Z", { compat: compat({ end: "2026-12-14T14:40:00Z" }) }), "OPEN");
+  // 1h: first hour ends 15:30Z, stale after 17:00Z if still none
+  assert.equal(st("hourly", "2026-12-14T15:10:00Z"), "WAITING_FIRST_HOUR");
+  assert.equal(st("hourly", "2026-12-14T16:59:00Z"), "WAITING_FIRST_HOUR");
+  assert.equal(st("hourly", "2026-12-14T17:01:00Z"), REASONS.STALE);
+  assert.equal(st("hourly", "2026-12-14T15:33:00Z", { compat: compat({ end: "2026-12-14T15:30:00Z" }) }), "OPEN");
+  // status not OK still falls back while waiting
+  assert.equal(st("intraday", "2026-12-14T14:31:00Z", { compat: compat({ end: "2026-12-11T21:00:00Z", status: "FEED_FAILURE" }) }), REASONS.STATUS_NOT_OK);
+});
+
 // ---- route level: services/core/routes/live.js
 
 async function withLiveRouter(env, compatBody, fn) {
@@ -247,7 +315,8 @@ test("route /live/intraday: v2 swaps cards (real clock: open -> fresh file; clos
       assert.equal(j.indexCardsSource, "v1-fallback");
     } else {
       assert.equal(j.indexCardsSource, "v2");
-      assert.equal(j.indexCardsV2.sessionState, state);
+      const ok = state === "OPEN" ? ["OPEN", "WAITING_FIRST_CANDLE"] : [state];
+      assert.ok(ok.includes(j.indexCardsV2.sessionState));
       assert.equal(j.sectorCards[0].outlook, "Bullish");
       assert.deepEqual(j.metrics, v1.metrics);
     }
