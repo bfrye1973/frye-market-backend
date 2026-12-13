@@ -234,33 +234,50 @@ function e18(i, { type = "CEILING_DEFENDED", contract = "ESH7", gap = false, min
   return { available: true, reason: null, records, contract, windowFrom: null, lastRecordT: null, lastRecordedAt: null, fetch: null };
 }
 
-test("AT_RISK reason ENGINE18_OTHER_SIDE_ABSORBING: CEILING_DEFENDED in the bar during an UP squeeze", () => {
-  const { events } = steps(series(withUp(PROGRESS8)), { engine18: e18(8) }, 10);
-  const risk = events.find((e) => e.to === "AT_RISK");
-  assert.deepEqual(risk.reasons.map((r) => r.reason), ["ENGINE18_OTHER_SIDE_ABSORBING"]);
-  assert.equal(risk.reasons[0].minutes.length, 5);
-  assert.equal(risk.engine18.flow, "NOT_AVAILABLE");
-  assert.equal(risk.engine18.walls, "NOT_AVAILABLE");
-  // DOWN mirror reads FLOOR_DEFENDED
-  const down = steps(series(mirror(withUp(PROGRESS8))), { engine18: e18(8, { type: "FLOOR_DEFENDED" }) }, 10).events;
-  assert.deepEqual(down.find((e) => e.to === "AT_RISK").reasons.map((r) => r.reason), ["ENGINE18_OTHER_SIDE_ABSORBING"]);
-  // CEILING_DEFENDED does not count against a DOWN squeeze
-  assert.ok(!steps(series(mirror(withUp(PROGRESS8))), { engine18: e18(8) }, 10).events.some((e) => e.to === "AT_RISK"));
+test("Engine 18 is proof, not a trigger: CEILING_DEFENDED in the bar never changes a state; otherSideAbsorbing is logged", () => {
+  const plain = steps(series(withUp(PROGRESS8)), {}, 10).events;
+  const withE18 = steps(series(withUp(PROGRESS8)), { engine18: e18(8) }, 10);
+  assert.deepEqual(path_(withE18.events), path_(plain), "same states with or without the read");
+  assert.ok(!withE18.events.some((e) => e.to === "AT_RISK"));
+  // proof on the card for the latest bar against the live squeeze
+  const card = steps(series(withUp(PROGRESS8)), { engine18: e18(8) }, 9).card;
+  assert.equal(card.state, "ACTIVE");
+  assert.equal(card.engine18Proof.otherSideAbsorbing, true);
+  assert.equal(card.engine18Proof.absorbing.length, 5);
+  assert.deepEqual([card.engine18Proof.flow, card.engine18Proof.walls], ["NOT_AVAILABLE", "NOT_AVAILABLE"]);
+  // proof on the event: a stall bar with CEILING_DEFENDED_CLUSTER is AT_RISK for the stall only
+  const risk = steps(series(withUp(STALL8)), { engine18: e18(8, { type: "CEILING_DEFENDED_CLUSTER" }) }, 10).events.find((e) => e.to === "AT_RISK");
+  assert.deepEqual(risk.reasons.map((r) => r.reason), ["STALL"]);
+  assert.equal(risk.engine18Proof.otherSideAbsorbing, true);
+  // DOWN reads FLOOR_DEFENDED (+ CLUSTER); CEILING_DEFENDED is not "other side" for DOWN
+  const dn = (type) => steps(series(mirror(withUp(STALL8))), { engine18: e18(8, { type }) }, 10).events.find((e) => e.to === "AT_RISK").engine18Proof.otherSideAbsorbing;
+  assert.equal(dn("FLOOR_DEFENDED"), true);
+  assert.equal(dn("FLOOR_DEFENDED_CLUSTER"), true);
+  assert.equal(dn("CEILING_DEFENDED"), false);
+  // exact names only: unknown or other reads are ignored
+  for (const type of ["ABSORPTION", "ABSORPTION_SELLERS", "NO_DEFENSE", "ceiling_defended", "SOMETHING_NEW"]) {
+    const ev = steps(series(withUp(STALL8)), { engine18: e18(8, { type }) }, 10).events.find((e) => e.to === "AT_RISK");
+    assert.equal(ev.engine18Proof.otherSideAbsorbing, false, type);
+  }
 });
 
-test("Engine 18 gap / no data / other contract: never an AT_RISK reason; labelled on the event", () => {
+test("Engine 18 gap / no data / other contract: otherSideAbsorbing NO_DATA, labelled on the event, never a trigger", () => {
+  const plain = path_(steps(series(withUp(STALL8)), {}, 10).events);
   for (const engine18 of [e18(8, { gap: true }), e18(8, { contract: "ESZ6" }), { available: false, reason: "ENGINE18_FETCH_FAILED", records: [] }, null]) {
-    const { events } = steps(series(withUp(PROGRESS8)), { engine18 }, 10);
-    assert.ok(!events.some((e) => e.to === "AT_RISK"));
+    const { events } = steps(series(withUp(STALL8)), { engine18 }, 10);
+    assert.deepEqual(path_(events), plain);
+    assert.equal(events.find((e) => e.to === "AT_RISK").engine18Proof.otherSideAbsorbing, "NO_DATA");
   }
   const gapEv = steps(series(withUp(PROGRESS8)), { engine18: e18(6, { gap: true }) }, 10).events.find((e) => e.to === "ACTIVE");
-  assert.equal(gapEv.engine18.gapMinutes, 5);
-  assert.ok(gapEv.engine18.minutes.every((m) => m.gap === true && m.gapReason === "NO_TRADE_FOR_OVER_60S"));
+  assert.equal(gapEv.engine18Proof.gapMinutes, 5);
+  assert.ok(gapEv.engine18Proof.minutes.every((m) => m.gap === true && m.gapReason === "NO_TRADE_FOR_OVER_60S"));
   const missing = steps(series(withUp(PROGRESS8)), { engine18: e18(6, { minutes: [1, 2] }) }, 10).events.find((e) => e.to === "ACTIVE");
-  assert.deepEqual(missing.engine18.minutes.map((m) => m.gapReason), [null, null, "RECORD_MISSING", "RECORD_MISSING", "RECORD_MISSING"]);
-  assert.equal(missing.engine18.minutes[3].currentRead, null, "missing minute = no data, never a made-up read");
+  assert.deepEqual(missing.engine18Proof.minutes.map((m) => m.gapReason), [null, null, "RECORD_MISSING", "RECORD_MISSING", "RECORD_MISSING"]);
+  assert.equal(missing.engine18Proof.minutes[3].currentRead, null, "missing minute = no data, never a made-up read");
+  assert.equal(missing.engine18Proof.otherSideAbsorbing, true, "the 2 usable minutes still count as proof");
   const none = steps(series(withUp(PROGRESS8)), { engine18: null }, 10).events[0];
-  assert.deepEqual([none.engine18.available, none.engine18.reason, none.engine18.flow], [false, "ENGINE18_NOT_LOADED", "NOT_AVAILABLE"]);
+  assert.deepEqual([none.engine18Proof.available, none.engine18Proof.reason, none.engine18Proof.flow, none.engine18Proof.otherSideAbsorbing],
+    [false, "ENGINE18_NOT_LOADED", "NOT_AVAILABLE", "NO_DATA"]);
 });
 
 test("AT_RISK reason STALL: lower high after the run and a close with no progress", () => {

@@ -22,8 +22,6 @@
 //     so far) and did not close past it;
 //   - TRAP_AGAINST: Levels & Traps fired BUYERS_TRAPPED (UP) / SELLERS_TRAPPED
 //     (DOWN) on the bar;
-//   - ENGINE18_OTHER_SIDE_ABSORBING: an Engine 18 currentRead in the bar (not a
-//     gap minute, same contract) shows the other side absorbing;
 //   - STALL: a lower high (UP) / higher low (DOWN) than the squeeze's best and
 //     a close that did not progress.
 // FAILED = a finished 5m close back past the squeeze's last higher low (UP) /
@@ -33,8 +31,11 @@
 //
 // Few stocks joining: no cutoff (owner Dec 12). Engine 25's participation %
 // is logged on every state change with its timestamp; it never gates.
-// Engine 18 flow is proof, not the trigger: `flow` / `walls` = NOT_AVAILABLE
-// until Engine 18 #835/#836 are live (a null bar = no data, never zero).
+// Engine 18 is proof, not the trigger (owner-locked, manager #843): every
+// event carries `engine18Proof` (currentRead per minute, gap labels,
+// otherSideAbsorbing true / false / NO_DATA); it never changes a state.
+// `flow` / `walls` = NOT_AVAILABLE until Engine 18 #835/#836 are live (a null
+// bar = no data, never zero).
 //
 // Two jobs: always-on (events for the chart and the Tracker) and in-zone
 // (Engine 26 gate says in an owner zone on a live bar): AT_RISK / FAILED set
@@ -77,13 +78,13 @@ export const WATCH_MAX_BARS = 3;
 export const HIGHER_LOW_CONFIRM_BARS = 1;
 // ACTIVE / AT_RISK with no new best for 6 bars (30 min) and no failure -> ENDED.
 export const FADE_BARS = 6;
-// Engine 18 currentRead types that mean "the other side is absorbing".
-// From the issue's examples (CEILING_DEFENDED / ABSORPTION) and their mirror;
-// Engine 18's full vocabulary to be confirmed by the Engine 18 team.
+// Engine 18 currentRead types that mean "the other side is absorbing"
+// (manager #843): exact names only, unknown names ignored. Proof only.
 export const ENGINE18_OTHER_SIDE_ABSORBING = Object.freeze({
-  UP: Object.freeze(["CEILING_DEFENDED", "ABSORPTION"]),
-  DOWN: Object.freeze(["FLOOR_DEFENDED", "ABSORPTION"]),
+  UP: Object.freeze(["CEILING_DEFENDED", "CEILING_DEFENDED_CLUSTER"]),
+  DOWN: Object.freeze(["FLOOR_DEFENDED", "FLOOR_DEFENDED_CLUSTER"]),
 });
+export const ENGINE18_NO_DATA = "NO_DATA";
 
 export const EVENT_LOG_MAX = 500;
 export const HISTORY_MAX = 20;
@@ -96,7 +97,6 @@ export const SQUEEZE_STATES = Object.freeze({
 export const AT_RISK_REASONS = Object.freeze({
   LEVEL_REACHED: "LEVEL_REACHED",
   TRAP_AGAINST: "TRAP_AGAINST",
-  ENGINE18_OTHER_SIDE_ABSORBING: "ENGINE18_OTHER_SIDE_ABSORBING",
   STALL: "STALL",
 });
 export const END_REASONS = Object.freeze({
@@ -241,19 +241,24 @@ export function participationAt(read, { barCloseMs, now, direction, live }) {
   };
 }
 
-// ---------- Engine 18 proof (evidence; one AT_RISK reason) ----------
+// ---------- Engine 18 proof (evidence only, never a trigger) ----------
 
-function engine18ForBar(engine18, barTime, contract, direction) {
+// otherSideAbsorbing: true / false from the bar's usable minutes (not a gap,
+// same contract); NO_DATA when there is no usable minute.
+export function engine18ProofForBar(engine18, barTime, contract, direction) {
   if (!engine18 || engine18.available !== true || !Array.isArray(engine18.records)) {
-    return { available: false, reason: engine18?.reason ?? engine18?.unavailableReason ?? "ENGINE18_NOT_LOADED", minutes: [], absorbing: [], flow: NOT_AVAILABLE, walls: NOT_AVAILABLE };
+    return { available: false, reason: engine18?.reason ?? engine18?.unavailableReason ?? "ENGINE18_NOT_LOADED", otherSideAbsorbing: ENGINE18_NO_DATA,
+      minutes: [], absorbing: [], flow: NOT_AVAILABLE, walls: NOT_AVAILABLE };
   }
   const minutes = engine18MinutesOf(engine18, barTime);
-  const absorbing = minutes.filter((m) => !m.gap && m.contract === contract
-    && ENGINE18_OTHER_SIDE_ABSORBING[direction].includes(m.currentRead?.type));
+  const usable = minutes.filter((m) => !m.gap && m.contract === contract);
+  const absorbing = usable.filter((m) => ENGINE18_OTHER_SIDE_ABSORBING[direction].includes(m.currentRead?.type));
   return {
     available: true,
     reason: null,
     gapRule: "INTERIM_ENGINE29",
+    otherSideAbsorbing: usable.length ? absorbing.length > 0 : ENGINE18_NO_DATA,
+    usableMinutes: usable.length,
     minutes,
     gapMinutes: minutes.filter((m) => m.gap).length,
     otherContractMinutes: minutes.filter((m) => m.contract && m.contract !== contract).length,
@@ -318,7 +323,7 @@ function emit(ctx, sq, from, to, i, reasons = []) {
     barCloseTime: iso(barClose),
     raw: snapshotNumbers(sq, ctx, i),
     participation: participationAt(ctx.participation, { barCloseMs: barClose, now: ctx.now, direction: sq.direction, live: ctx.live(i) }),
-    engine18: engine18ForBar(ctx.engine18, bar.time, ctx.contract, sq.direction),
+    engine18Proof: engine18ProofForBar(ctx.engine18, bar.time, ctx.contract, sq.direction),
     inZone: ctx.inZone(i),
     zoneIds: ctx.inZone(i) ? ctx.zoneIds : [],
     warning: null,
@@ -383,10 +388,7 @@ function atRiskReasons(sq, ctx, i, bestBefore) {
   for (const t of ctx.traps.map.get(iso(bar.time)) || []) {
     if (t.type === against) out.push({ reason: AT_RISK_REASONS.TRAP_AGAINST, trapType: t.type, trapEventId: t.id, level: t.level, levelSources: t.levelSources });
   }
-  // 3. Engine 18: the other side absorbing (non-gap minutes, same contract)
-  const e18 = engine18ForBar(ctx.engine18, bar.time, ctx.contract, sq.direction);
-  if (e18.absorbing.length) out.push({ reason: AT_RISK_REASONS.ENGINE18_OTHER_SIDE_ABSORBING, minutes: e18.absorbing });
-  // 4. stall: lower high (UP) after the run and a close with no progress
+  // 3. stall: lower high (UP) after the run and a close with no progress
   if (prev && (up ? bar.high < bestBefore && bar.close < prev.close : bar.low > bestBefore && bar.close > prev.close)) {
     out.push({ reason: AT_RISK_REASONS.STALL, best: bestBefore, barExtreme: up ? bar.high : bar.low, close: bar.close, prevClose: prev.close });
   }
@@ -655,6 +657,8 @@ export function resolveEngine29Squeeze({
     state: st.current ? st.current.state : endedOnLatest ? last.state : S.NONE,
     direction: st.current ? st.current.direction : endedOnLatest ? last.direction : null,
     current: st.current,
+    // Proof for the latest finished bar against the live squeeze (evidence only).
+    engine18Proof: st.current && latest ? engine18ProofForBar(engine18, latest.time, contract, st.current.direction) : null,
     last,
     sources: {
       baseline: latestNormal,
