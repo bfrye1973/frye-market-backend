@@ -10,13 +10,13 @@
 //      move the other way. One opposite 10m bar is a PULLBACK / BOUNCE.
 //      Stateless and replayable: the direction is re-derived each build by
 //      walking the last completed bars from scratch.
-// It reuses v1's proven consolidation detector unchanged.
+// It reuses v1's proven consolidation detector unchanged (now in v2/tenMinuteStructure.js).
 //
 // SHADOW: published under marketCharacter.vnext.liveTenMinute. It does not
 // change v1 fields, downstreamContext.v1, the Parent MOVE, Squeeze v2 or any
 // consumer. Confirmation-only; no buy/sell words.
 
-import { detectConsolidation } from "../tacticalCharacter/buildSqueezeTransitionMonitor.js";
+import { detectConsolidation } from "./tenMinuteStructure.js";
 import { finishedBars } from "./finishedBars.js";
 
 export const ENGINE29_V2_LIVE_SCHEMA = "engine29.vnext.liveTenMinute.v1";

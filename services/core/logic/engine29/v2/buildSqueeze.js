@@ -79,10 +79,12 @@ export const HIGHER_LOW_CONFIRM_BARS = 1;
 // ACTIVE / AT_RISK with no new best for 6 bars (30 min) and no failure -> ENDED.
 export const FADE_BARS = 6;
 // Engine 18 currentRead types that mean "the other side is absorbing"
-// (manager #843): exact names only, unknown names ignored. Proof only.
+// (manager #843, #844): exact names only, unknown names ignored. Proof only.
+// Engine 18 confirmed: there are no *_CLUSTER versions and no
+// ABSORPTION_SELLERS type.
 export const ENGINE18_OTHER_SIDE_ABSORBING = Object.freeze({
-  UP: Object.freeze(["CEILING_DEFENDED", "CEILING_DEFENDED_CLUSTER"]),
-  DOWN: Object.freeze(["FLOOR_DEFENDED", "FLOOR_DEFENDED_CLUSTER"]),
+  UP: Object.freeze(["CEILING_DEFENDED"]),
+  DOWN: Object.freeze(["FLOOR_DEFENDED"]),
 });
 export const ENGINE18_NO_DATA = "NO_DATA";
 

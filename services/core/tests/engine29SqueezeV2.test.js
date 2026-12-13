@@ -16,6 +16,7 @@ import {
   WATCH_MAX_BARS,
   FADE_BARS,
   TOD_MIN_SAMPLES,
+  ENGINE18_OTHER_SIDE_ABSORBING,
 } from "../logic/engine29/v2/buildSqueeze.js";
 import { resolveEngine29LevelsTraps, levelsTrapsMemoryFromCard, ENGINE29_V2_LEVELS_TRAPS_SCHEMA, WARNING_EXPIRY_BARS } from "../logic/engine29/v2/buildLevelsTraps.js";
 import { readEngine29SqueezeMemory, writeEngine29SqueezeMemory } from "../logic/engine29/v2/squeezeStore.js";
@@ -245,17 +246,18 @@ test("Engine 18 is proof, not a trigger: CEILING_DEFENDED in the bar never chang
   assert.equal(card.engine18Proof.otherSideAbsorbing, true);
   assert.equal(card.engine18Proof.absorbing.length, 5);
   assert.deepEqual([card.engine18Proof.flow, card.engine18Proof.walls], ["NOT_AVAILABLE", "NOT_AVAILABLE"]);
-  // proof on the event: a stall bar with CEILING_DEFENDED_CLUSTER is AT_RISK for the stall only
-  const risk = steps(series(withUp(STALL8)), { engine18: e18(8, { type: "CEILING_DEFENDED_CLUSTER" }) }, 10).events.find((e) => e.to === "AT_RISK");
+  // proof on the event: a stall bar with CEILING_DEFENDED is AT_RISK for the stall only
+  const risk = steps(series(withUp(STALL8)), { engine18: e18(8, { type: "CEILING_DEFENDED" }) }, 10).events.find((e) => e.to === "AT_RISK");
   assert.deepEqual(risk.reasons.map((r) => r.reason), ["STALL"]);
   assert.equal(risk.engine18Proof.otherSideAbsorbing, true);
-  // DOWN reads FLOOR_DEFENDED (+ CLUSTER); CEILING_DEFENDED is not "other side" for DOWN
+  // DOWN reads FLOOR_DEFENDED only; CEILING_DEFENDED is not "other side" for DOWN
   const dn = (type) => steps(series(mirror(withUp(STALL8))), { engine18: e18(8, { type }) }, 10).events.find((e) => e.to === "AT_RISK").engine18Proof.otherSideAbsorbing;
   assert.equal(dn("FLOOR_DEFENDED"), true);
-  assert.equal(dn("FLOOR_DEFENDED_CLUSTER"), true);
   assert.equal(dn("CEILING_DEFENDED"), false);
-  // exact names only: unknown or other reads are ignored
-  for (const type of ["ABSORPTION", "ABSORPTION_SELLERS", "NO_DEFENSE", "ceiling_defended", "SOMETHING_NEW"]) {
+  // exact names only (#844: Engine 18 has no *_CLUSTER or ABSORPTION_SELLERS types)
+  assert.deepEqual(ENGINE18_OTHER_SIDE_ABSORBING, { UP: ["CEILING_DEFENDED"], DOWN: ["FLOOR_DEFENDED"] });
+  assert.equal(dn("FLOOR_DEFENDED_CLUSTER"), false);
+  for (const type of ["CEILING_DEFENDED_CLUSTER", "ABSORPTION", "ABSORPTION_SELLERS", "NO_DEFENSE", "ceiling_defended", "SOMETHING_NEW"]) {
     const ev = steps(series(withUp(STALL8)), { engine18: e18(8, { type }) }, 10).events.find((e) => e.to === "AT_RISK");
     assert.equal(ev.engine18Proof.otherSideAbsorbing, false, type);
   }

@@ -24,6 +24,7 @@ import { resolveEngine29EsActiveMove } from "../v2/buildEsActiveMove.js";
 import { resolveEngine29LevelsTraps } from "../v2/buildLevelsTraps.js";
 import { loadEngine18ForEngine29 } from "../v2/readEngine18LevelRecord.js";
 import { resolveEngine29Squeeze } from "../v2/buildSqueeze.js";
+import { buildEngine29LiveTenMinuteCard } from "../v2/buildLiveTenMinuteCard.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -253,6 +254,7 @@ export async function buildEngine29CrossMarketStress({
     buildLevelsTrapsV2: resolveEngine29LevelsTraps,
     readEngine18V2: loadEngine18ForEngine29,
     buildSqueezeV2: resolveEngine29Squeeze,
+    buildLiveTenMinuteCardV2: buildEngine29LiveTenMinuteCard,
     ...deps,
   };
   const market =
@@ -391,6 +393,14 @@ export async function buildEngine29CrossMarketStress({
         priorMemory: priorActiveMove,
         now,
       }), []);
+
+  // Live 10m Read card (#844), SHADOW ONLY: the v2 read re-labelled
+  // (impulse / holding / pullback / consolidating / no move) + relation to
+  // the Active Move card + freshness. No data call. Errors kept out of
+  // laneErrors.
+  const vnextLiveTenMinuteCard =
+    await runOptionalLane("vnextLiveTenMinuteCard", () =>
+      lanes.buildLiveTenMinuteCardV2({ read: vnextLiveTenMinute, activeMove: vnextActiveMove, now }), []);
 
   // Levels & Traps card (#828), SHADOW ONLY: traps / rejections on finished
   // ES 5m bars at recent + Submicro levels (always on) and, in an owner zone,
@@ -603,6 +613,7 @@ export async function buildEngine29CrossMarketStress({
           activeMove: vnextActiveMove,
           levelsTraps: vnextLevelsTraps,
           squeeze: vnextSqueeze,
+          liveTenMinute: vnextLiveTenMinuteCard,
         },
       },
     },
