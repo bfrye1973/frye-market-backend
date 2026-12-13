@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import {
   V1_ORDER, REASONS, createCardsV2Switch, regularSessionState, applyCards, mapToV1Names,
+  previewBody, PREVIEW_BAD_TF,
 } from "../logic/engine25/cardsV2Switch.js";
 
 const T = (s) => Date.parse(s);
@@ -380,5 +381,114 @@ test("route /live/intraday: v2 swaps cards (real clock: open -> fresh file; clos
       assert.equal(j.sectorCards[0].outlook, "Bullish");
       assert.deepEqual(j.metrics, v1.metrics);
     }
+  });
+});
+
+// ---- #837 preview route: GET /live/index-cards-v2/:tf
+
+test("preview: serves v2 even with the switch off (v1 / unset), display fields only", async () => {
+  for (const env of [{ INDEX_CARDS_V2_READ_TOKEN: "test-token" }, { INDEX_CARDS_SOURCE: "v1", INDEX_CARDS_V2_READ_TOKEN: "test-token" }, ENV_V2]) {
+    const f = fakeFetch(compat());
+    const sw = createCardsV2Switch({ env, fetchImpl: f, now: () => OPEN_NOW });
+    const out = await sw.preview("intraday");
+    assert.equal(out.ok, true);
+    assert.equal(out.tf, "10m");
+    assert.equal(out.status, "OK");
+    assert.equal(out.sessionState, "OPEN");
+    assert.equal(out.candleEndUtc, "2026-12-14T16:00:00Z");
+    assert.equal(out.candleStartUtc, "2026-12-14T15:50:00.000Z");
+    assert.equal(out.asOfUtc, "2026-12-14T16:01:30Z");
+    assert.equal(out.sectorCards.length, 11);
+    assert.deepEqual(Object.keys(out).sort(), ["asOfUtc", "candleEndUtc", "candleStartUtc", "ok", "sectorCards", "sessionState", "status", "tf"]);
+    assert.ok(f.calls.url.includes("outlook_intraday_cards_v2.json"));
+    assert.equal(JSON.stringify(out).includes("test-token"), false);
+  }
+});
+
+test("preview 1h reads the hourly file and keeps canonical names", async () => {
+  const f = fakeFetch(compat());
+  const sw = createCardsV2Switch({ env: { INDEX_CARDS_V2_READ_TOKEN: "t" }, fetchImpl: f, now: () => OPEN_NOW });
+  const out = await sw.preview("hourly");
+  assert.equal(out.ok, true);
+  assert.equal(out.tf, "1h");
+  assert.ok(f.calls.url.includes("outlook_hourly_cards_v2.json"));
+  assert.deepEqual(out.sectorCards.map((c) => c.sector), V1_ORDER);
+});
+
+test("preview: every problem is { ok:false, reason } with the switch's reasons, no token", async () => {
+  const cases = [
+    [{}, compat(), REASONS.TOKEN_MISSING],
+    [{ INDEX_CARDS_V2_READ_TOKEN: "secret-xyz" }, new Error("net"), REASONS.FETCH_FAILED],
+    [{ INDEX_CARDS_V2_READ_TOKEN: "secret-xyz" }, "{not json", REASONS.INVALID],
+    [{ INDEX_CARDS_V2_READ_TOKEN: "secret-xyz" }, compat({ status: "DEGRADED" }), REASONS.STATUS_NOT_OK],
+    [{ INDEX_CARDS_V2_READ_TOKEN: "secret-xyz" }, compat({ status: "SECTOR_UNAVAILABLE" }), REASONS.SECTOR_UNAVAILABLE],
+    [{ INDEX_CARDS_V2_READ_TOKEN: "secret-xyz" }, compat({ n: 10 }), REASONS.CARD_COUNT],
+    [{ INDEX_CARDS_V2_READ_TOKEN: "secret-xyz" }, compat({ end: "2026-12-14T15:00:00Z" }), REASONS.STALE],
+  ];
+  for (const [env, body, reason] of cases) {
+    const sw = createCardsV2Switch({ env, fetchImpl: fakeFetch(body), now: () => OPEN_NOW });
+    const out = await sw.preview("intraday");
+    assert.equal(out.ok, false, reason);
+    assert.equal(out.reason, reason);
+    assert.equal("sectorCards" in out, false);
+    assert.equal(JSON.stringify(out).includes("secret-xyz"), false);
+  }
+  const http = createCardsV2Switch({ env: ENV_V2, fetchImpl: fakeFetch(compat(), { status: 404 }), now: () => OPEN_NOW });
+  assert.equal((await http.preview("intraday")).reason, REASONS.FETCH_FAILED);
+});
+
+test("preview: closed session serves the last reading marked CLOSED; bad kind; pure body", async () => {
+  const sw = createCardsV2Switch({ env: ENV_V2, fetchImpl: fakeFetch(compat({ end: "2026-12-11T21:00:00Z" })), now: () => SAT_NOW });
+  const out = await sw.preview("intraday");
+  assert.equal(out.ok, true);
+  assert.equal(out.sessionState, "CLOSED");
+  assert.deepEqual(await sw.preview("weekly"), { ok: false, reason: PREVIEW_BAD_TF });
+  assert.deepEqual(previewBody("intraday", { error: REASONS.FETCH_TIMEOUT }, OPEN_NOW), { ok: false, tf: "10m", reason: REASONS.FETCH_TIMEOUT });
+  assert.equal(previewBody("hourly", { compat: null }, OPEN_NOW).reason, REASONS.INVALID);
+});
+
+test("preview never throws when the fetch implementation throws synchronously", async () => {
+  const sw = createCardsV2Switch({ env: ENV_V2, fetchImpl: () => { throw new Error("boom"); }, now: () => OPEN_NOW });
+  const out = await sw.preview("hourly");
+  assert.equal(out.ok, false);
+  assert.ok([REASONS.FETCH_FAILED, REASONS.ERROR].includes(out.reason));
+});
+
+test("route /live/index-cards-v2/:tf: v2 body with the switch off, 404 for other tf, live routes unchanged", async () => {
+  const now = Date.now();
+  const fresh = compat({ end: new Date(now - 60_000).toISOString() });
+  await withLiveRouter({ INDEX_CARDS_V2_READ_TOKEN: "route-token", INDEX_CARDS_V2_CACHE_MS: "5000" }, fresh, async (base, v1, realFetch) => {
+    const state = regularSessionState(now);
+    for (const tf of ["10m", "1h"]) {
+      const r = await realFetch(`${base}/live/index-cards-v2/${tf}`);
+      assert.equal(r.status, 200);
+      assert.match(r.headers.get("cache-control") || "", /no-store/);
+      const text = await r.text();
+      assert.equal(text.includes("route-token"), false);
+      const j = JSON.parse(text);
+      assert.equal(j.tf, tf);
+      if (state === "UNVERIFIED") {
+        assert.deepEqual([j.ok, j.reason], [false, REASONS.CALENDAR_UNVERIFIED]);
+      } else {
+        assert.equal(j.ok, true);
+        assert.equal(j.sectorCards.length, 11);
+        assert.equal(j.sectorCards[0].outlook, "Bullish");
+      }
+    }
+    const bad = await realFetch(`${base}/live/index-cards-v2/4h`);
+    assert.equal(bad.status, 404);
+    assert.deepEqual(await bad.json(), { ok: false, reason: PREVIEW_BAD_TF });
+    // Live v1 route is untouched by the preview (switch off).
+    const live = await (await realFetch(base + "/live/intraday")).json();
+    assert.equal("indexCardsSource" in live, false);
+    assert.deepEqual(live.sectorCards, v1.sectorCards);
+  });
+});
+
+test("route /live/index-cards-v2/10m without a token: ok:false V2_TOKEN_MISSING, status 200", async () => {
+  await withLiveRouter({}, compat(), async (base, _v1, realFetch) => {
+    const r = await realFetch(`${base}/live/index-cards-v2/10m`);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: false, tf: "10m", reason: REASONS.TOKEN_MISSING });
   });
 });
