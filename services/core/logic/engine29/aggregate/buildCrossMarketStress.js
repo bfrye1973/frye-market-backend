@@ -21,6 +21,7 @@ import { buildEngine29Health } from "../health.js";
 import { buildEngine29LiveTenMinuteV2 } from "../v2/buildLiveTenMinuteV2.js";
 import { loadEngine29FoundationInputs, summarizeEngine29Foundations } from "../v2/buildFoundations.js";
 import { resolveEngine29EsActiveMove } from "../v2/buildEsActiveMove.js";
+import { resolveEngine29LevelsTraps } from "../v2/buildLevelsTraps.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -229,6 +230,7 @@ export async function buildEngine29CrossMarketStress({
   priorMoveParent = null,
   priorTrapApproach = null,
   priorActiveMove = null,
+  priorLevelsTraps = null,
   financialConditions = {},
   engine25Participation = null,
   // Test seam (Step 1c): lane builders can be injected; production uses defaults.
@@ -245,6 +247,7 @@ export async function buildEngine29CrossMarketStress({
     buildLiveTenMinuteV2: buildEngine29LiveTenMinuteV2,
     loadFoundationInputsV2: loadEngine29FoundationInputs,
     buildActiveMoveV2: resolveEngine29EsActiveMove,
+    buildLevelsTrapsV2: resolveEngine29LevelsTraps,
     ...deps,
   };
   const market =
@@ -383,6 +386,22 @@ export async function buildEngine29CrossMarketStress({
         priorMemory: priorActiveMove,
         now,
       }), []);
+
+  // Levels & Traps card (#828), SHADOW ONLY: traps / rejections on finished
+  // ES 5m bars at recent + Submicro levels (always on) and, in an owner zone,
+  // LONG_RISK / SHORT_RISK evidence flags. Foundations' inputs only (no data
+  // call). Errors kept out of laneErrors.
+  const vnextLevelsTraps =
+    await runOptionalLane("vnextLevelsTraps", () => {
+      const inputs = isLaneBuildError(foundationInputs) ? null : foundationInputs;
+      return lanes.buildLevelsTrapsV2({
+        bars5m: inputs?.bars5m ?? null,
+        submicro: inputs?.submicro ?? null,
+        zoneGate: inputs?.zoneGate ?? null,
+        priorMemory: priorLevelsTraps,
+        now,
+      });
+    }, []);
 
   const squeezeV2Observation =
     await runOptionalLane("squeezeV2Observation", () =>
@@ -547,6 +566,7 @@ export async function buildEngine29CrossMarketStress({
         foundations: vnextFoundations,
         cards: {
           activeMove: vnextActiveMove,
+          levelsTraps: vnextLevelsTraps,
         },
       },
     },
