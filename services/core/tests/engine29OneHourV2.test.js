@@ -4,7 +4,7 @@ import test from "node:test";
 
 import {
   resolveEngine29OneHour, oneHourSwings, oneHourStructure, hourFlow, oneHourAgreement,
-  ENGINE29_V2_ONE_HOUR_SCHEMA, SWING_DEFINITION, HOURS_SHOWN,
+  ENGINE29_V2_ONE_HOUR_SCHEMA, SWING_DEFINITION, HOURS_SHOWN, MIN_FLOW_MINUTES_FOR_CONTROL,
 } from "../logic/engine29/v2/buildOneHour.js";
 import { NOT_AVAILABLE } from "../logic/engine29/v2/readEngine18LevelRecord.js";
 import { loadEngine29FoundationInputs } from "../logic/engine29/v2/buildFoundations.js";
@@ -116,7 +116,7 @@ test("rule (d): today Engine 18 has no `bar` -> flow NOT_AVAILABLE, agreement NO
 
 test("rule (d): delta summed over the hour; buyers' delta under a BUYERS structure = AGREE", () => {
   const c = card(BUYERS_BARS, { engine18: { records: minutes(() => 10) } });
-  assert.deepEqual(c.flow, { hour: new Date(lastOpen).toISOString(), delta: 600, minutesWithData: 60, control: "BUYERS" });
+  assert.deepEqual(c.flow, { hour: new Date(lastOpen).toISOString(), delta: 600, minutesWithData: 60, coverage: 1, control: "BUYERS" });
   assert.equal(c.agreement, "AGREE");
   assert.equal(c.hours.at(-1).flow.status, "COMPLETE");
   assert.equal(c.hours.at(-2).flow.status, NOT_AVAILABLE, "an hour with no Engine 18 minutes is no data");
@@ -128,10 +128,16 @@ test("rule (d): price says BUYERS but sellers' delta controlled the hour = DISAG
   assert.equal(c.agreement, "DISAGREE");
 });
 
-test("rule (d): a null bar is no data, never zero -> PARTIAL, no control, NO_FLOW", () => {
-  const c = card(BUYERS_BARS, { engine18: { records: minutes((i) => (i === 30 ? undefined : 2)) } });
+test("rule (d): a null bar is no data, never zero; control from 54 of 60 minutes", () => {
+  assert.equal(MIN_FLOW_MINUTES_FOR_CONTROL, 54);
+  // 54 minutes with data (6 null) -> control read, coverage shown
+  const ok = card(BUYERS_BARS, { engine18: { records: minutes((i) => (i < 6 ? undefined : 2)) } });
+  assert.deepEqual([ok.flow.minutesWithData, ok.flow.coverage, ok.flow.delta, ok.flow.control], [54, 0.9, 108, "BUYERS"]);
+  assert.equal(ok.agreement, "AGREE");
+  // 53 minutes -> PARTIAL: delta shown, no control, NO_FLOW
+  const c = card(BUYERS_BARS, { engine18: { records: minutes((i) => (i < 7 ? undefined : 2)) } });
   const f = c.hours.at(-1).flow;
-  assert.deepEqual([f.status, f.minutesWithData, f.delta, f.control], ["PARTIAL", 59, 118, null]);
+  assert.deepEqual([f.status, f.minutesWithData, f.coverage, f.delta, f.control], ["PARTIAL", 53, 0.88, 106, null]);
   assert.equal(c.flow, NOT_AVAILABLE);
   assert.equal(c.flowReason, "MINUTES_WITHOUT_DATA");
   assert.equal(c.agreement, "NO_FLOW");

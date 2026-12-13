@@ -7,7 +7,8 @@
 //       anything else = MIXED (fewer than two swing highs or two swing lows =
 //       NOT_ENOUGH_SWINGS). The last two swing highs / lows used are shown.
 //   (d) order flow: who controlled each finished hour by actual orders
-//       (Engine 18 per-minute `bar.delta` summed over the hour's 60 minutes),
+//       (Engine 18 per-minute `bar.delta` summed over the hour's 60 minutes;
+//       control read when >= 54 of 60 minutes have data, manager #846),
 //       shown beside price. A null / missing `bar` is "no data", never zero.
 //       Until Engine 18 #835/#836 are live no record carries `bar`, so
 //       `flow` = NOT_AVAILABLE and `agreement` = NO_FLOW.
@@ -39,6 +40,9 @@ export const SWING_DEFINITION = Object.freeze({
 });
 export const HOURS_SHOWN = 6;
 export const MINUTES_PER_HOUR = 60;
+// Manager Dec 13 2026 (#846): hour control is read when at least 54 of 60
+// minutes (90%) have Engine 18 bar data; below that the hour is PARTIAL.
+export const MIN_FLOW_MINUTES_FOR_CONTROL = 54;
 
 export const ONE_HOUR_STRUCTURE = Object.freeze({
   BUYERS: "BUYERS",
@@ -47,8 +51,8 @@ export const ONE_HOUR_STRUCTURE = Object.freeze({
   NOT_ENOUGH_SWINGS: "NOT_ENOUGH_SWINGS",
 });
 export const FLOW_STATUS = Object.freeze({
-  COMPLETE: "COMPLETE", // all 60 minutes have Engine 18 bar data
-  PARTIAL: "PARTIAL", // some minutes have no data: delta shown, no control read
+  COMPLETE: "COMPLETE", // >= MIN_FLOW_MINUTES_FOR_CONTROL minutes have Engine 18 bar data
+  PARTIAL: "PARTIAL", // fewer minutes with data: delta shown, no control read
   NOT_AVAILABLE,
 });
 export const ONE_HOUR_AGREEMENT = Object.freeze({
@@ -102,7 +106,7 @@ export function oneHourStructure(bars) {
 export function hourFlow(engine18, hourOpenMs, contract, now = Infinity) {
   const records = Array.isArray(engine18?.records) ? engine18.records : [];
   if (!records.some((r) => r && Object.prototype.hasOwnProperty.call(r, "bar"))) {
-    return { status: NOT_AVAILABLE, reason: "ENGINE18_BAR_NOT_LIVE", delta: null, minutesWithData: 0, control: null };
+    return { status: NOT_AVAILABLE, reason: "ENGINE18_BAR_NOT_LIVE", delta: null, minutesWithData: 0, coverage: 0, control: null };
   }
   const fromS = hourOpenMs / 1000, toS = fromS + H_MS / 1000;
   const seen = new Set();
@@ -119,14 +123,15 @@ export function hourFlow(engine18, hourOpenMs, contract, now = Infinity) {
     minutes += 1;
   }
   if (!minutes) {
-    return { status: NOT_AVAILABLE, reason: otherContract ? "ENGINE18_CONTRACT_DIFFERS" : "NO_ENGINE18_BARS_IN_HOUR", delta: null, minutesWithData: 0, control: null };
+    return { status: NOT_AVAILABLE, reason: otherContract ? "ENGINE18_CONTRACT_DIFFERS" : "NO_ENGINE18_BARS_IN_HOUR", delta: null, minutesWithData: 0, coverage: 0, control: null };
   }
-  const complete = minutes >= MINUTES_PER_HOUR;
+  const complete = minutes >= MIN_FLOW_MINUTES_FOR_CONTROL;
   return {
     status: complete ? FLOW_STATUS.COMPLETE : FLOW_STATUS.PARTIAL,
     reason: complete ? null : "MINUTES_WITHOUT_DATA",
     delta: r2(delta),
     minutesWithData: minutes,
+    coverage: r2(minutes / MINUTES_PER_HOUR),
     control: !complete ? null : delta > 0 ? "BUYERS" : delta < 0 ? "SELLERS" : "EVEN",
   };
 }
@@ -188,7 +193,7 @@ export function resolveEngine29OneHour({
     ...price,
     hours,
     flow: lastFlow.status === FLOW_STATUS.COMPLETE
-      ? { hour: hours.at(-1).time, delta: lastFlow.delta, minutesWithData: lastFlow.minutesWithData, control: lastFlow.control }
+      ? { hour: hours.at(-1).time, delta: lastFlow.delta, minutesWithData: lastFlow.minutesWithData, coverage: lastFlow.coverage, control: lastFlow.control }
       : NOT_AVAILABLE,
     flowReason: lastFlow.status === FLOW_STATUS.COMPLETE ? null : lastFlow.reason,
     agreement: oneHourAgreement(price.structure, lastFlow),
