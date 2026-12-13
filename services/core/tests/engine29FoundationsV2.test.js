@@ -11,7 +11,7 @@ import { loadEs5mBars } from "../logic/engine29/v2/loadEs5mBars.js";
 import { readSubmicroLevels } from "../logic/engine29/v2/readSubmicroLevels.js";
 import { buildRecentLevels, globexSessionStartMs } from "../logic/engine29/v2/recentLevels.js";
 import { readZoneGate } from "../logic/engine29/v2/readZoneGate.js";
-import { buildEngine29FoundationsV2, ENGINE29_V2_FOUNDATIONS_SCHEMA } from "../logic/engine29/v2/buildFoundations.js";
+import { buildEngine29FoundationsV2, loadEngine29FoundationInputs, summarizeEngine29Foundations, ENGINE29_V2_FOUNDATIONS_SCHEMA } from "../logic/engine29/v2/buildFoundations.js";
 import { buildEngine29CrossMarketStress } from "../logic/engine29/aggregate/buildCrossMarketStress.js";
 import { buildEngine29DownstreamContext } from "../logic/engine29/downstreamContext.js";
 
@@ -264,9 +264,13 @@ const buildArgs = (deps) => ({
   },
 });
 
+// Synthetic inputs (no network): Case #1 5m bars, no strategy snapshot.
+const stubInputs = (args = {}) => loadEngine29FoundationInputs({ now: NOW, fetchBars: providerBars(CASE1.bars), readSnapshot: () => null, ...args });
+
 test("lane isolation: a throwing foundations lane never breaks the build or changes v1 output", async () => {
-  const healthy = await buildEngine29CrossMarketStress(buildArgs({ buildFoundationsV2: async () => ({ schema: ENGINE29_V2_FOUNDATIONS_SCHEMA, ok: 1 }) }));
-  const broken = await buildEngine29CrossMarketStress(buildArgs({ buildFoundationsV2: async () => { throw new Error("5m feed down"); } }));
+  const healthy = await buildEngine29CrossMarketStress(buildArgs({ loadFoundationInputsV2: (a) => stubInputs(a) }));
+  assert.equal(healthy.marketCharacter.vnext.foundations.schema, ENGINE29_V2_FOUNDATIONS_SCHEMA);
+  const broken = await buildEngine29CrossMarketStress(buildArgs({ loadFoundationInputsV2: async () => { throw new Error("5m feed down"); } }));
   assert.equal(broken.marketCharacter.vnext.foundations.available, false);
   assert.equal(broken.marketCharacter.vnext.foundations.unavailableReason, "LANE_BUILD_ERROR");
   assert.equal(broken.marketCharacter.vnext.foundations.lane, "vnextFoundations");
@@ -274,17 +278,20 @@ test("lane isolation: a throwing foundations lane never breaks the build or chan
   assert.equal(broken.dataDegraded, healthy.dataDegraded);
   assert.deepEqual(buildEngine29DownstreamContext(broken), buildEngine29DownstreamContext(healthy));
   // Wall-clock build stamps (generatedAt) differ between any two builds; everything else must match.
-  const strip = (o) => JSON.parse(JSON.stringify({ ...o, marketCharacter: { ...o.marketCharacter, vnext: { ...o.marketCharacter.vnext, foundations: null } } }),
+  const strip = (o) => JSON.parse(JSON.stringify({ ...o, marketCharacter: { ...o.marketCharacter, vnext: { ...o.marketCharacter.vnext, foundations: null, cards: null } } }),
     (k, v) => (k === "generatedAt" ? null : v));
-  assert.deepEqual(strip(broken), strip(healthy), "everything outside vnext.foundations is identical");
+  // vnext.cards (shadow) read the foundations' 5m bars, so they may differ too (#825).
+  assert.deepEqual(strip(broken), strip(healthy), "everything outside vnext.foundations / vnext.cards is identical");
 });
 
 test("lane isolation: the lane gets the anchor contract and publishes under vnext.foundations only", async () => {
   let seen = null;
-  const out = await buildEngine29CrossMarketStress(buildArgs({ buildFoundationsV2: async (a) => { seen = a; return { schema: ENGINE29_V2_FOUNDATIONS_SCHEMA }; } }));
+  let inputs = null;
+  const out = await buildEngine29CrossMarketStress(buildArgs({ loadFoundationInputsV2: async (a) => { seen = a; inputs = await stubInputs(a); return inputs; } }));
   assert.equal(seen.now, NOW);
   assert.equal(seen.anchorContract, null, "no ES anchor built in this test path");
-  assert.deepEqual(out.marketCharacter.vnext.foundations, { schema: ENGINE29_V2_FOUNDATIONS_SCHEMA });
+  assert.deepEqual(out.marketCharacter.vnext.foundations, summarizeEngine29Foundations(inputs), "published = the summary of the same inputs");
+  assert.ok(!JSON.stringify(out.marketCharacter.vnext.foundations).includes('"bars"'), "no bars published");
   assert.ok(!("foundations" in buildEngine29DownstreamContext(out)));
 });
 

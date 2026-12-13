@@ -17,6 +17,7 @@ import {
   ENGINE29_V2_ACTIVE_MOVE_MEMORY_SCHEMA,
 } from "../logic/engine29/v2/buildEsActiveMove.js";
 import { readEngine29ActiveMoveMemory, writeEngine29ActiveMoveMemory } from "../logic/engine29/v2/activeMoveStore.js";
+import { loadEngine29FoundationInputs } from "../logic/engine29/v2/buildFoundations.js";
 import { buildEngine29CrossMarketStress } from "../logic/engine29/aggregate/buildCrossMarketStress.js";
 import { buildEngine29DownstreamContext } from "../logic/engine29/downstreamContext.js";
 import { persistEngine29ActiveMoveMemory } from "../jobs/updateEngine29CrossMarketStress.js";
@@ -291,7 +292,8 @@ const buildArgs = (deps = {}, extra = {}) => ({
   deps: {
     buildTrapDetection: async () => ({ state: "NO_ACTIVE_TRAP", dataQuality: { tenMinuteAvailable: true } }),
     buildSqueezeV2Observation: async () => ({ available: false }),
-    buildFoundationsV2: async () => ({ schema: "stub" }),
+    // synthetic, no network: the 5m provider returns no bars
+    loadFoundationInputsV2: (a) => loadEngine29FoundationInputs({ ...a, fetchBars: async () => ({ resolvedSymbol: "ESZ6", bars: [] }), readSnapshot: () => null }),
     ...deps,
   },
   ...extra,
@@ -323,6 +325,25 @@ test("lane isolation: the lane gets the live Parent, the candidate, the prior me
   assert.equal(seen.parent.reason, "NO_ACTIVE_PARENT_AND_NO_QUALIFIED_30M_CANDIDATE");
   assert.equal(seen.priorMemory, prior);
   assert.deepEqual(seen.bars30m, []);
+});
+
+test("lane wiring: the card gets the foundations' finished 5m bars (same build, no extra data call)", async () => {
+  let seen = null;
+  let calls = 0;
+  const five = [{ time: NOW - 20 * MIN, open: 7000, high: 7002, low: 6999, close: 7001 }];
+  await buildEngine29CrossMarketStress(buildArgs({
+    loadFoundationInputsV2: (a) => loadEngine29FoundationInputs({ ...a, fetchBars: async () => { calls += 1; return { resolvedSymbol: "ESZ6", bars: five.map((b) => ({ ...b, time: b.time / 1000 })) }; }, readSnapshot: () => null }),
+    buildActiveMoveV2: (a) => { seen = a; return { schema: ENGINE29_V2_ACTIVE_MOVE_SCHEMA }; },
+  }));
+  assert.equal(calls, 1, "the 5m bars are loaded once, by the foundations lane");
+  assert.equal(seen.bars5m.available, true);
+  assert.equal(seen.bars5m.contract, "ESZ6");
+  assert.deepEqual(seen.bars5m.bars.map((b) => b.time), [five[0].time]);
+  // foundations lane down -> card still builds, on the 30m fallback
+  const out = await buildEngine29CrossMarketStress(buildArgs({ loadFoundationInputsV2: async () => { throw new Error("5m feed down"); } }));
+  assert.equal(out.marketCharacter.vnext.foundations.unavailableReason, "LANE_BUILD_ERROR");
+  assert.equal(out.marketCharacter.vnext.cards.activeMove.priceSource, "FINISHED_ES_30M_BARS_FALLBACK");
+  assert.equal(out.marketCharacter.vnext.cards.activeMove.priceSourceFallbackReason, "ES_5M_NOT_LOADED");
 });
 
 test("job memory: a failed card holds the prior memory; a write error never throws", () => {
@@ -386,4 +407,157 @@ test("Case #1 fixture run: finished 30m bars only; move start / best / end on th
   assert.equal(end.lastEnded.startPrice, est.card.move.startPrice);
   // the 30m Parent is not a fast lane: 07:30-07:40 squeeze and 08:00 breakdown leave it at NONE (kept rule, Step 5)
   assert.equal(at(steps, AZ("08:33")).card.state, "NONE");
+});
+
+test("Case #1 fixture run on finished 5m bars: same states, best low arrives 5 min after its 5m bar instead of 30", () => {
+  const CASE1 = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/engine29Foundations/case1Dec10Synthetic.json"), "utf8"));
+  const groups = new Map();
+  for (const b of CASE1.bars) {
+    const k = Math.floor(b.time / B) * B;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(b);
+  }
+  const b30 = [...groups].map(([time, xs]) => ({ time, open: xs[0].open, high: Math.max(...xs.map((x) => x.high)), low: Math.min(...xs.map((x) => x.low)), close: xs.at(-1).close }));
+  const hist = [];
+  let p = 7200;
+  for (let i = 48; i >= 1; i -= 1) {
+    const c = p + (i % 2 ? 1 : -1);
+    hist.push(bar(b30[0].time - i * B, p, c, 0.5));
+    p = c;
+  }
+  const all = [...hist, ...b30];
+  const AZ = (hm) => Date.parse(`2026-12-10T${hm}:00-07:00`);
+  let state = { parent: null, memory: null };
+  const steps = [];
+  for (let now = AZ("05:33"); now <= AZ("08:33"); now += 5 * MIN) {
+    const r = build(all, now, state, { contract: "ESZ6", bars5m: { available: true, reason: null, contract: "ESZ6", bars: CASE1.bars.filter((b) => b.time <= now), freshness: { status: "OK" } } });
+    state = { parent: r.parent, memory: r.memory };
+    steps.push({ now, ...r });
+    assert.equal(r.card.priceSource, "FINISHED_ES_5M_BARS");
+    if (r.card.move?.bestBarTime) assert.ok(Date.parse(r.card.move.bestBarTime) + FIVE <= now, "finished 5m bars only");
+  }
+  // pre-market low 7,186 is in the 06:10 5m bar: shown from 06:18 (first build after 06:15), not 06:33
+  assert.notEqual(at(steps, AZ("06:13")).card.move.bestPrice, 7186);
+  assert.equal(at(steps, AZ("06:18")).card.move.bestPrice, 7186);
+  const end = at(steps, AZ("07:33")).card;
+  assert.equal(end.lastEnded.endReason, "GIVE_BACK");
+  assert.equal(end.lastEnded.bestPrice, 7180, "sweep low from the 07:15 5m bar");
+  assert.equal(at(steps, AZ("08:33")).card.state, "NONE", "state still only from the 30m Parent");
+});
+
+// ---------- best price on finished 5m bars (manager, #825) ----------
+
+const FIVE = 5 * MIN;
+const five = (time, open, close, wick = 0.25) => bar(time, open, close, wick);
+const fiveInput = (bars, extra = {}) => ({ available: true, reason: null, contract: "ESZ6", bars, freshness: { status: "OK" }, ...extra });
+const upMemory = (extra = {}) => ({ schema: ENGINE29_V2_ACTIVE_MOVE_MEMORY_SCHEMA, rollBlock: null, lastEnded: null,
+  move: { direction: "UP", establishedBarTime: iso(T0), establishedAt: iso(T0 + B + 3 * MIN), contract: "ESZ6", startPrice: 7000, startBarTime: iso(T0 - 4 * B), startSource: "ESTABLISHING_30M_WINDOW", bestPrice: 7040, bestBarTime: iso(T0), ...extra } });
+const upParent = { active: true, direction: "UP", establishedBarTime: T0, latestTime: T0, latestClose: 7038, reason: "PARENT_PERSISTED_THROUGH_COMPLETED_30M_PAUSE" };
+const thirty = [bar(T0 - 4 * B, 7000, 7000), bar(T0, 7030, 7038, 2)]; // last finished 30m bar T0 (high 7040)
+
+test("5m: best high and latest close update every finished 5m bar, before the 30m bar finishes", () => {
+  // the 30m bar T0+B is forming; its first three 5m bars are finished, the fourth is forming
+  const fives = [five(T0 + B, 7038, 7044), five(T0 + B + FIVE, 7044, 7050), five(T0 + B + 2 * FIVE, 7050, 7046), five(T0 + B + 3 * FIVE, 7046, 7090)];
+  const now = T0 + B + 3 * FIVE + 2 * MIN;
+  const c = resolveEngine29EsActiveMove({ parent: upParent, bars30m: [...thirty, bar(T0 + B, 7038, 7090)], contract: "ESZ6", bars5m: fiveInput(fives), priorMemory: upMemory(), now, sessionOpen: always });
+  assert.equal(c.state, "UP");
+  assert.equal(c.priceSource, "FINISHED_ES_5M_BARS");
+  assert.equal(c.priceSourceFallbackReason, null);
+  assert.equal(c.move.bestPrice, 7050.25, "best high of the finished 5m bars; the forming 5m bar (7090) is ignored");
+  assert.equal(c.move.bestBarTime, iso(T0 + B + FIVE));
+  assert.equal(c.move.latestClose, 7046);
+  assert.equal(c.move.latestBarTime, iso(T0 + B + 2 * FIVE));
+  assert.deepEqual(c.move.points, { startToBest: 50.25, startToLatest: 46, giveBackFromBest: 4.25 });
+  assert.equal(c.freshness.lastFinished30mBarTime, iso(T0), "the 30m clock (Parent) is unchanged");
+  assert.equal(c.freshness.lastFinishedPriceBarTime, iso(T0 + B + 2 * FIVE));
+});
+
+test("5m: bars inside the start bar (before the start price existed) never count", () => {
+  const mem = upMemory({ bestPrice: null, bestBarTime: null });
+  const fives = [five(T0 - 4 * B + FIVE, 7000, 7100), five(T0 - 3 * B, 7000, 7010)];
+  const c = resolveEngine29EsActiveMove({ parent: upParent, bars30m: thirty, contract: "ESZ6", bars5m: fiveInput(fives), priorMemory: mem, now: T0 + B + MIN, sessionOpen: always });
+  assert.equal(c.move.bestPrice, 7010.25);
+});
+
+test("5m fallback: missing, refused, other contract or stale 5m -> finished 30m bars, labelled", () => {
+  const fives = [five(T0 + B, 7038, 7060)];
+  const now = T0 + B + 2 * FIVE;
+  const run5 = (bars5m) => resolveEngine29EsActiveMove({ parent: upParent, bars30m: thirty, contract: "ESZ6", bars5m, priorMemory: upMemory(), now, sessionOpen: always });
+  const cases = [
+    [null, "ES_5M_NOT_LOADED"],
+    [fiveInput([], { available: false, reason: "ES_5M_CONTRACT_DIFFERS_FROM_ANCHOR" }), "ES_5M_CONTRACT_DIFFERS_FROM_ANCHOR"],
+    [fiveInput(fives, { available: false, reason: "ES_5M_FETCH_FAILED" }), "ES_5M_FETCH_FAILED"],
+    [fiveInput(fives, { contract: "ESH7" }), "ES_5M_CONTRACT_DIFFERS_FROM_30M"],
+    [fiveInput(fives, { freshness: { status: "STALE" } }), "ES_5M_STALE"],
+    [fiveInput([]), "ES_5M_NO_FINISHED_BARS"],
+  ];
+  for (const [input, why] of cases) {
+    const c = run5(input);
+    assert.equal(c.priceSource, "FINISHED_ES_30M_BARS_FALLBACK", why);
+    assert.equal(c.priceSourceFallbackReason, why);
+    assert.equal(c.move.bestPrice, 7040, `${why}: 5m prices not used`);
+    assert.equal(c.move.latestClose, 7038);
+    assert.equal(c.state, "UP", "state still from the Parent");
+  }
+});
+
+// ---------- contract roll (manager, #825) ----------
+
+test("contract roll: the move ends as CONTRACT_ROLL, prices never mixed, no card move until a NEW Parent move", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e29-roll-"));
+  const file = path.join(dir, "m.json");
+  // new contract ESH7 trades ~60 pts higher: its highs must never become the ESZ6 move's best
+  const h7 = [bar(T0 + 2 * B, 7100, 7105), bar(T0 + 3 * B, 7105, 7110)];
+  const fivesH7 = [five(T0 + 4 * B, 7110, 7120)];
+  const rolled = resolveEngine29EsActiveMove({ parent: { ...upParent, latestTime: T0 + 3 * B, latestClose: 7110 }, bars30m: h7, contract: "ESH7",
+    bars5m: fiveInput(fivesH7, { contract: "ESH7" }), priorMemory: upMemory(), now: T0 + 4 * B + FIVE, sessionOpen: always });
+  assert.equal(rolled.state, "NONE");
+  assert.equal(rolled.move, null);
+  assert.equal(rolled.contract, "ESH7");
+  assert.equal(rolled.lastEnded.endReason, "CONTRACT_ROLL");
+  assert.equal(rolled.lastEnded.contract, "ESZ6");
+  assert.equal(rolled.lastEnded.toContract, "ESH7");
+  assert.equal(rolled.lastEnded.startPrice, 7000);
+  assert.equal(rolled.lastEnded.bestPrice, 7040, "old best kept; no ESH7 price used");
+  assert.equal(rolled.lastEnded.endClose, null);
+  assert.equal(rolled.lastEnded.points.startToBest, 40);
+  assert.deepEqual(rolled.waitingAfterContractRoll, { direction: "UP", establishedBarTime: iso(T0), fromContract: "ESZ6", toContract: "ESH7" });
+  writeEngine29ActiveMoveMemory(activeMoveMemoryFromCard(rolled), file);
+
+  // the same Parent move continues on the next builds (and after a restart): still NONE
+  const again = resolveEngine29EsActiveMove({ parent: { ...upParent, reason: "PARENT_CONTINUED_BY_QUALIFIED_30M_MOVE" }, bars30m: h7, contract: "ESH7",
+    bars5m: fiveInput(fivesH7, { contract: "ESH7" }), priorMemory: readEngine29ActiveMoveMemory(file), now: T0 + 4 * B + 2 * FIVE, sessionOpen: always });
+  assert.equal(again.state, "NONE");
+  assert.equal(again.lastEnded.endReason, "CONTRACT_ROLL");
+  assert.ok(again.waitingAfterContractRoll);
+
+  // the Parent ends that move: the wait clears
+  const ended = resolveEngine29EsActiveMove({ parent: { active: false, direction: "FLAT", reason: "PARENT_INVALIDATED_BY_COMPLETED_30M_RETRACEMENT" }, bars30m: h7, contract: "ESH7",
+    priorMemory: activeMoveMemoryFromCard(again), now: T0 + 5 * B, sessionOpen: always });
+  assert.equal(ended.waitingAfterContractRoll, null);
+  assert.equal(ended.lastEnded.endReason, "CONTRACT_ROLL", "nothing new ended");
+
+  // a NEW Parent move in ESH7 starts a new card move with its own start and contract
+  const newParent = { active: true, direction: "DOWN", establishedBarTime: T0 + 8 * B, establishedAt: iso(T0 + 9 * B + 3 * MIN), latestTime: T0 + 8 * B, latestClose: 7080, reason: "PARENT_ESTABLISHED_FROM_QUALIFIED_30M_MOVE" };
+  const cand = { active: true, direction: "DOWN", latestTime: T0 + 8 * B, anchorTime: T0 + 4 * B, anchorClose: 7120 };
+  const fresh = resolveEngine29EsActiveMove({ parent: newParent, candidate: cand, bars30m: [...h7, bar(T0 + 8 * B, 7090, 7080)], contract: "ESH7",
+    bars5m: fiveInput([five(T0 + 9 * B, 7080, 7076)], { contract: "ESH7" }), priorMemory: activeMoveMemoryFromCard(ended), now: T0 + 9 * B + FIVE, sessionOpen: always });
+  assert.equal(fresh.state, "DOWN");
+  assert.equal(fresh.move.contract, "ESH7");
+  assert.equal(fresh.move.startPrice, 7120);
+  assert.equal(fresh.move.bestPrice, 7075.75);
+  assert.equal(fresh.waitingAfterContractRoll, null);
+  assert.equal(activeMoveMemoryFromCard(fresh).move.contract, "ESH7", "contract stored with the start price");
+});
+
+test("contract roll: a Parent move established after the roll (in the new contract) is shown at once", () => {
+  const parent = { active: true, direction: "UP", establishedBarTime: T0 + 6 * B, establishedAt: iso(T0 + 7 * B), latestTime: T0 + 6 * B, latestClose: 7130, reason: "PARENT_REVERSED_BY_QUALIFIED_OPPOSITE_30M_MOVE" };
+  const mem = { ...upMemory(), move: { ...upMemory().move, direction: "DOWN" } };
+  const cand = { active: true, direction: "UP", latestTime: T0 + 6 * B, anchorTime: T0 + 2 * B, anchorClose: 7100 };
+  const c = resolveEngine29EsActiveMove({ parent, candidate: cand, bars30m: [bar(T0 + 6 * B, 7120, 7130)], contract: "ESH7", priorMemory: mem, now: T0 + 7 * B + MIN, sessionOpen: always });
+  assert.equal(c.state, "UP");
+  assert.equal(c.move.contract, "ESH7");
+  assert.equal(c.move.startPrice, 7100);
+  assert.equal(c.lastEnded.endReason, "CONTRACT_ROLL");
+  assert.equal(c.waitingAfterContractRoll, null);
 });

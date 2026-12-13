@@ -16,10 +16,10 @@ import { readEngine25Participation } from "../participation/readEngine25Particip
 import { buildEngine29StructuralParticipationContext } from "../participation/buildStructuralParticipationContext.js";
 import { buildEngine29EsPriceActionContext } from "../structure/buildEsPriceActionContext.js";
 import { resolveEngine29BiggerPictureCharacter } from "./resolveBiggerPictureCharacter.js";
-import { runOptionalLane } from "../laneIsolation.js";
+import { runOptionalLane, isLaneBuildError } from "../laneIsolation.js";
 import { buildEngine29Health } from "../health.js";
 import { buildEngine29LiveTenMinuteV2 } from "../v2/buildLiveTenMinuteV2.js";
-import { buildEngine29FoundationsV2 } from "../v2/buildFoundations.js";
+import { loadEngine29FoundationInputs, summarizeEngine29Foundations } from "../v2/buildFoundations.js";
 import { resolveEngine29EsActiveMove } from "../v2/buildEsActiveMove.js";
 
 function unique(values = []) {
@@ -243,7 +243,7 @@ export async function buildEngine29CrossMarketStress({
     buildTrapDetection: buildEngine29TrapDetection,
     readParticipation: readEngine25Participation,
     buildLiveTenMinuteV2: buildEngine29LiveTenMinuteV2,
-    buildFoundationsV2: buildEngine29FoundationsV2,
+    loadFoundationInputsV2: loadEngine29FoundationInputs,
     buildActiveMoveV2: resolveEngine29EsActiveMove,
     ...deps,
   };
@@ -356,12 +356,18 @@ export async function buildEngine29CrossMarketStress({
   // Card rebuild foundations (#822), SHADOW ONLY: ES 5m bars, Submicro levels,
   // recent levels, zone gate. Its errors are kept out of laneErrors so a
   // shadow failure can never change v1 output (dataDegraded / health).
-  const vnextFoundations =
-    await runOptionalLane("vnextFoundations", () =>
-      lanes.buildFoundationsV2({
+  // The inputs (5m bars etc.) stay in-process for the v2 cards; only the
+  // summary is published.
+  const foundationInputs =
+    await runOptionalLane("vnextFoundations", async () =>
+      lanes.loadFoundationInputsV2({
         now,
         anchorContract: esAnchor?.resolvedSymbol ?? null,
       }), []);
+  const vnextFoundations = isLaneBuildError(foundationInputs)
+    ? foundationInputs
+    : await runOptionalLane("vnextFoundations", () =>
+      summarizeEngine29Foundations(foundationInputs), []);
 
   // ES Active Move card (#824), SHADOW ONLY: state from the live 30m Parent,
   // plus start / best price and points. Errors kept out of laneErrors.
@@ -371,6 +377,8 @@ export async function buildEngine29CrossMarketStress({
         parent: move?.parent || move?.directionalMoveParent || null,
         candidate: move?.directionalMove || null,
         bars30m: esAnchor?.structure?.fastTactical?.bars || [],
+        contract: esAnchor?.resolvedSymbol ?? null,
+        bars5m: isLaneBuildError(foundationInputs) ? null : foundationInputs?.bars5m ?? null,
         sourceFreshness: esAnchor?.fastTacticalFreshness || null,
         priorMemory: priorActiveMove,
         now,
