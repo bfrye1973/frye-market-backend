@@ -352,7 +352,7 @@ function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract,
 // ---------- card ----------
 
 // The anchor's 1h bars, used only in the same contract as the 5m bars.
-function h1BarsFor(bars1h, contract, sessionStart, now) {
+export function h1BarsFor(bars1h, contract, sessionStart, now) {
   if (!bars1h || !Array.isArray(bars1h.bars) || !bars1h.bars.length) return { bars: [], reason: "H1_BARS_NOT_LOADED", contract: null };
   const c = normalizeEsContract(bars1h.contract);
   if (!c) return { bars: [], reason: "H1_CONTRACT_UNKNOWN", contract: null };
@@ -363,7 +363,7 @@ function h1BarsFor(bars1h, contract, sessionStart, now) {
   return { bars, reason: bars.length ? null : "H1_NO_FINISHED_BARS", contract: c };
 }
 
-function freshnessOf(bars5m) {
+export function freshnessOf(bars5m) {
   const status = bars5m?.freshness?.status ?? null;
   const staleReason = !bars5m ? "ES_5M_NOT_LOADED"
     : bars5m.available !== true ? bars5m.reason || "ES_5M_UNAVAILABLE"

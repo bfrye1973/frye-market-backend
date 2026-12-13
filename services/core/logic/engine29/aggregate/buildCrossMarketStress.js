@@ -23,6 +23,7 @@ import { loadEngine29FoundationInputs, summarizeEngine29Foundations } from "../v
 import { resolveEngine29EsActiveMove } from "../v2/buildEsActiveMove.js";
 import { resolveEngine29LevelsTraps } from "../v2/buildLevelsTraps.js";
 import { loadEngine18ForEngine29 } from "../v2/readEngine18LevelRecord.js";
+import { resolveEngine29Squeeze } from "../v2/buildSqueeze.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -232,6 +233,7 @@ export async function buildEngine29CrossMarketStress({
   priorTrapApproach = null,
   priorActiveMove = null,
   priorLevelsTraps = null,
+  priorSqueeze = null,
   financialConditions = {},
   engine25Participation = null,
   // Test seam (Step 1c): lane builders can be injected; production uses defaults.
@@ -250,6 +252,7 @@ export async function buildEngine29CrossMarketStress({
     buildActiveMoveV2: resolveEngine29EsActiveMove,
     buildLevelsTrapsV2: resolveEngine29LevelsTraps,
     readEngine18V2: loadEngine18ForEngine29,
+    buildSqueezeV2: resolveEngine29Squeeze,
     ...deps,
   };
   const market =
@@ -410,6 +413,27 @@ export async function buildEngine29CrossMarketStress({
         bars1h: { bars: esAnchor?.structure?.tactical?.bars || [], contract: esAnchor?.resolvedSymbol ?? null },
         engine18: engine18Read,
         priorMemory: priorLevelsTraps,
+        now,
+      });
+    }, []);
+
+  // Squeeze card (#842), SHADOW ONLY: WATCH / ACTIVE / AT_RISK / FAILED /
+  // ENDED on finished ES 5m bars. Foundations' inputs, this build's Engine 18
+  // read and Levels & Traps card, Engine 25 participation (file read,
+  // read-only, logged never gated). No new data call. Errors kept out of
+  // laneErrors.
+  const vnextSqueeze =
+    await runOptionalLane("vnextSqueeze", () => {
+      const inputs = isLaneBuildError(foundationInputs) ? null : foundationInputs;
+      return lanes.buildSqueezeV2({
+        bars5m: inputs?.bars5m ?? null,
+        submicro: inputs?.submicro ?? null,
+        zoneGate: inputs?.zoneGate ?? null,
+        bars1h: { bars: esAnchor?.structure?.tactical?.bars || [], contract: esAnchor?.resolvedSymbol ?? null },
+        engine18: engine18Read,
+        levelsTraps: vnextLevelsTraps,
+        participation: engine25Participation || lanes.readParticipation(),
+        priorMemory: priorSqueeze,
         now,
       });
     }, []);
@@ -578,6 +602,7 @@ export async function buildEngine29CrossMarketStress({
         cards: {
           activeMove: vnextActiveMove,
           levelsTraps: vnextLevelsTraps,
+          squeeze: vnextSqueeze,
         },
       },
     },
