@@ -1,0 +1,301 @@
+// Engine 29 v2 — ES Active Move card, SHADOW ONLY (issue #824, card 1 of the
+// locked card rebuild plan).
+//
+// State comes ONLY from the live 30m Parent (resolveDirectionalMoveParent);
+// this file never changes the Parent rule. It adds what the Parent does not
+// keep:
+//   - start price: the close of the anchor bar of the 30m window that
+//     established the move, recorded once (with its contract) and kept until
+//     the move ends
+//   - best price so far: best HIGH (UP) / best LOW (DOWN) after the start bar,
+//     and the latest close, on finished ES 5m bars (foundations, same
+//     contract); finished 30m bars as a labelled fallback when 5m is missing,
+//     refused or stale (manager, #825)
+//   - points: start -> best, start -> latest finished close, give-back from best
+//   - when the move was established, and when / why it ended
+//   - contract roll: prices of two contracts are never mixed (manager, #825)
+//
+// Memory lives in its own small state file (activeMoveStore.js), never read
+// back from the published output. Finished bars only, no lookahead.
+// Evidence only: no buy / sell words, no vote.
+
+import { finishedBars, ENGINE29_TIMEFRAME_MS } from "./finishedBars.js";
+import { ENGINE29_MOVE_CHARACTER_DEFAULTS } from "../tacticalCharacter/moveCharacterConstants.js";
+import { isEsGlobexSessionOpen } from "../isEsGlobexSessionOpen.js";
+import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
+
+export const ENGINE29_V2_ACTIVE_MOVE_SCHEMA = "engine29.vnext.activeMove.v1";
+export const ENGINE29_V2_ACTIVE_MOVE_MEMORY_SCHEMA = "engine29.vnext.activeMove.memory.v1";
+
+// Labelling only: the card is marked stale when two or more 30m bars that
+// should have finished during Globex hours are missing (one bar of provider
+// delay is tolerated).
+export const ACTIVE_MOVE_STALE_MISSING_BARS = 2;
+
+export const ACTIVE_MOVE_STATES = Object.freeze({ UP: "UP", DOWN: "DOWN", NONE: "NONE" });
+
+export const ACTIVE_MOVE_PRICE_SOURCES = Object.freeze({
+  ES_5M: "FINISHED_ES_5M_BARS",
+  ES_30M_FALLBACK: "FINISHED_ES_30M_BARS_FALLBACK",
+});
+
+export const ACTIVE_MOVE_END_REASONS = Object.freeze({
+  GIVE_BACK: "GIVE_BACK", // Parent invalidated by a completed 30m retracement from its best close
+  OPPOSITE_MOVE: "OPPOSITE_MOVE", // Parent reversed by a qualified opposite 30m move
+  NO_FRESH_30M_DATA: "NO_FRESH_30M_DATA", // Parent failed closed (stale / missing 30m)
+  CONTRACT_ROLL: "CONTRACT_ROLL", // bars are now from another contract than the start price
+  PARENT_NOT_ACTIVE: "PARENT_NOT_ACTIVE", // ended while this card was not built (cause unknown)
+});
+
+const BAR_MS = ENGINE29_TIMEFRAME_MS["30m"];
+const BARS_BACK = ENGINE29_MOVE_CHARACTER_DEFAULTS.directionalMoveBarsBack;
+
+const num = (x) => (x === null || x === undefined || x === "" ? NaN : Number(x));
+const fin = (x) => Number.isFinite(num(x));
+const toMs = (t) => {
+  if (t === null || t === undefined || t === "") return NaN;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : Date.parse(String(t));
+};
+const iso = (t) => (Number.isFinite(toMs(t)) ? new Date(toMs(t)).toISOString() : null);
+const round2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
+const sameTime = (a, b) => Number.isFinite(toMs(a)) && toMs(a) === toMs(b);
+const isDir = (d) => d === ACTIVE_MOVE_STATES.UP || d === ACTIVE_MOVE_STATES.DOWN;
+
+// Which finished bars give best price / latest close this build: ES 5m
+// (foundations) when available, in the same contract as the 30m bars and not
+// stale; otherwise the Parent's own finished 30m bars, labelled.
+function priceBarsFor({ bars5m, b30, contract30m, now }) {
+  const c5 = normalizeEsContract(bars5m?.contract);
+  const why = !bars5m ? "ES_5M_NOT_LOADED"
+    : bars5m.available !== true ? bars5m.reason || "ES_5M_UNAVAILABLE"
+    : !c5 || (contract30m && c5 !== contract30m) ? "ES_5M_CONTRACT_DIFFERS_FROM_30M"
+    : bars5m.freshness?.status === "STALE" ? "ES_5M_STALE"
+    : null;
+  const five = why ? [] : finishedBars(bars5m.bars, "5m", now);
+  if (!why && five.length) {
+    return { source: ACTIVE_MOVE_PRICE_SOURCES.ES_5M, fallbackReason: null, tfMs: ENGINE29_TIMEFRAME_MS["5m"], bars: five, contract: c5 };
+  }
+  return { source: ACTIVE_MOVE_PRICE_SOURCES.ES_30M_FALLBACK, fallbackReason: why || "ES_5M_NO_FINISHED_BARS", tfMs: BAR_MS, bars: b30, contract: contract30m };
+}
+
+// Start price for a move seen for the first time.
+// 1) The build that established it: the candidate's window anchor close.
+// 2) Otherwise (no memory, e.g. first deploy mid-move): the same anchor read
+//    from the finished 30m bars, BARS_BACK bars before the established bar.
+function startOf(parent, candidate, b30) {
+  if (
+    candidate?.active === true &&
+    candidate?.direction === parent.direction &&
+    sameTime(candidate?.latestTime, parent?.establishedBarTime) &&
+    fin(candidate?.anchorClose) && fin(candidate?.anchorTime)
+  ) {
+    return { startPrice: num(candidate.anchorClose), startBarTime: iso(candidate.anchorTime), startSource: "ESTABLISHING_30M_WINDOW" };
+  }
+  const idx = b30.findIndex((b) => sameTime(b.time, parent?.establishedBarTime));
+  if (idx >= BARS_BACK) {
+    const anchor = b30[idx - BARS_BACK];
+    return { startPrice: anchor.close, startBarTime: iso(anchor.time), startSource: "RECOVERED_FROM_FINISHED_30M_BARS" };
+  }
+  return { startPrice: null, startBarTime: null, startSource: "UNKNOWN" };
+}
+
+// Best high (UP) / best low (DOWN) on finished price bars that opened after
+// the start bar (a 30m bar) closed and finished by `untilMs`; never worse
+// than the remembered best.
+function withBest(move, price, untilMs = Infinity) {
+  const startBar = toMs(move.startBarTime);
+  const from = Number.isFinite(startBar) ? startBar + BAR_MS : toMs(move.establishedBarTime);
+  const up = move.direction === ACTIVE_MOVE_STATES.UP;
+  let bestPrice = fin(move.bestPrice) ? num(move.bestPrice) : NaN;
+  let bestBarTime = move.bestBarTime ?? null;
+  if (Number.isFinite(from)) {
+    for (const b of price.bars) {
+      if (b.time < from || b.time + price.tfMs > untilMs) continue;
+      const p = up ? b.high : b.low;
+      if (!fin(p)) continue;
+      if (!Number.isFinite(bestPrice) || (up ? p > bestPrice : p < bestPrice)) {
+        bestPrice = p;
+        bestBarTime = iso(b.time);
+      }
+    }
+  }
+  return { ...move, bestPrice: Number.isFinite(bestPrice) ? bestPrice : null, bestBarTime: Number.isFinite(bestPrice) ? bestBarTime : null };
+}
+
+function pointsFor(direction, start, best, latest) {
+  const sign = direction === ACTIVE_MOVE_STATES.UP ? 1 : -1;
+  return {
+    startToBest: fin(start) && fin(best) ? round2(sign * (best - start)) : null,
+    startToLatest: fin(start) && fin(latest) ? round2(sign * (latest - start)) : null,
+    giveBackFromBest: fin(best) && fin(latest) ? round2(Math.max(0, sign * (best - latest))) : null,
+  };
+}
+
+function endReason(parent) {
+  const r = String(parent?.reason || "");
+  if (r === "PARENT_INVALIDATED_BY_COMPLETED_30M_RETRACEMENT") return ACTIVE_MOVE_END_REASONS.GIVE_BACK;
+  if (r === "PARENT_REVERSED_BY_QUALIFIED_OPPOSITE_30M_MOVE") return ACTIVE_MOVE_END_REASONS.OPPOSITE_MOVE;
+  if (r.startsWith("PARENT_FAILED_CLOSED")) return ACTIVE_MOVE_END_REASONS.NO_FRESH_30M_DATA;
+  return ACTIVE_MOVE_END_REASONS.PARENT_NOT_ACTIVE;
+}
+
+function endedRecord(prior, { reason, endClose, endedBarTime, now, toContract }) {
+  return {
+    direction: prior.direction,
+    establishedBarTime: prior.establishedBarTime ?? null,
+    contract: prior.contract ?? null,
+    ...(toContract ? { toContract } : {}),
+    startPrice: prior.startPrice ?? null,
+    bestPrice: prior.bestPrice ?? null,
+    endClose,
+    points: pointsFor(prior.direction, prior.startPrice, prior.bestPrice, endClose),
+    endedAt: new Date(now).toISOString(),
+    endedBarTime,
+    endReason: reason,
+  };
+}
+
+// Finished 30m bars missing during Globex hours (labelling only).
+function missingSessionBars(latestTime, now, sessionOpen) {
+  const lastExpected = Math.floor(now / BAR_MS) * BAR_MS - BAR_MS;
+  if (!Number.isFinite(latestTime)) return null;
+  let missing = 0;
+  for (let t = latestTime + BAR_MS, i = 0; t <= lastExpected && i < 400; t += BAR_MS, i += 1) {
+    if (sessionOpen(t)) missing += 1;
+  }
+  return missing;
+}
+
+export function resolveEngine29EsActiveMove({
+  parent = null,
+  candidate = null,
+  bars30m = [],
+  contract = null, // contract of the 30m (Parent) bars
+  bars5m = null, // foundations' loadEs5mBars result: { available, reason, contract, bars, freshness }
+  sourceFreshness = null,
+  priorMemory = null,
+  now = Date.now(),
+  sessionOpen = isEsGlobexSessionOpen,
+} = {}) {
+  const b30 = finishedBars(bars30m, "30m", now);
+  const latest30 = b30.at(-1) ?? null;
+  const contract30m = normalizeEsContract(contract);
+  const price = priceBarsFor({ bars5m, b30, contract30m, now });
+  const latestPriceBar = price.bars.at(-1) ?? null;
+  const barsContract = price.contract ?? contract30m ?? null;
+  const active = parent?.active === true && isDir(parent?.direction);
+
+  const mem = priorMemory?.schema === ENGINE29_V2_ACTIVE_MOVE_MEMORY_SCHEMA ? priorMemory : null;
+  let prior = isDir(mem?.move?.direction) ? mem.move : null;
+  let lastEnded = mem?.lastEnded ?? null;
+  let rollBlock = mem?.rollBlock ?? null;
+
+  // Contract roll: the remembered move is in another contract than this
+  // build's bars. End it without touching new-contract prices. The Parent move
+  // that spans the roll is not shown again: only a NEW Parent move starts a
+  // new card move.
+  if (prior && prior.contract && barsContract && prior.contract !== barsContract) {
+    lastEnded = endedRecord(prior, { reason: ACTIVE_MOVE_END_REASONS.CONTRACT_ROLL, endClose: null, endedBarTime: null, now, toContract: barsContract });
+    rollBlock = { direction: prior.direction, establishedBarTime: prior.establishedBarTime ?? null, fromContract: prior.contract, toContract: barsContract };
+    prior = null;
+  }
+  const blocked = Boolean(active && rollBlock && rollBlock.direction === parent.direction && sameTime(rollBlock.establishedBarTime, parent.establishedBarTime));
+  if (!blocked) rollBlock = null;
+
+  const sameMove = Boolean(active && prior && prior.direction === parent.direction && sameTime(prior.establishedBarTime, parent.establishedBarTime));
+
+  // The ended move keeps the best price of every finished bar up to the end
+  // of the 30m bar that ended it.
+  if (prior && !sameMove) {
+    const endMs = toMs(parent?.latestTime) + BAR_MS;
+    const ended = withBest(prior, price, Number.isFinite(endMs) ? endMs : Infinity);
+    const endClose = fin(parent?.latestClose) ? num(parent.latestClose) : latest30?.close ?? null;
+    lastEnded = endedRecord(ended, { reason: endReason(parent), endClose, endedBarTime: iso(parent?.latestTime ?? latest30?.time), now });
+  }
+
+  let move = null;
+  if (active && !blocked) {
+    const start = sameMove && fin(prior.startPrice)
+      ? { startPrice: num(prior.startPrice), startBarTime: prior.startBarTime ?? null, startSource: prior.startSource ?? "MEMORY" }
+      : startOf(parent, candidate, b30);
+    move = withBest({
+      direction: parent.direction,
+      establishedBarTime: iso(parent.establishedBarTime),
+      establishedAt: parent.establishedAt ?? null,
+      contract: (sameMove ? prior.contract : null) ?? barsContract,
+      ...start,
+      bestPrice: sameMove ? prior.bestPrice ?? null : null,
+      bestBarTime: sameMove ? prior.bestBarTime ?? null : null,
+    }, price);
+  }
+
+  const missing = missingSessionBars(latest30 ? latest30.time : NaN, Number(now), sessionOpen);
+  const staleReason = parent?.stale === true ? "PARENT_30M_AUTHORITY_STALE"
+    : sourceFreshness?.stale === true ? "SOURCE_30M_FRESHNESS_STALE"
+    : !latest30 ? "NO_FINISHED_30M_BARS"
+    : missing >= ACTIVE_MOVE_STALE_MISSING_BARS ? "FINISHED_30M_BARS_MISSING"
+    : null;
+
+  const latestClose = latestPriceBar?.close ?? null;
+  return {
+    schema: ENGINE29_V2_ACTIVE_MOVE_SCHEMA,
+    shadowOnly: true,
+    evaluatedAt: new Date(now).toISOString(),
+    state: move ? move.direction : ACTIVE_MOVE_STATES.NONE,
+    stale: staleReason !== null,
+    staleReason,
+    priceSource: price.source,
+    priceSourceFallbackReason: price.fallbackReason,
+    contract: barsContract,
+    freshness: {
+      lastFinished30mBarTime: latest30 ? iso(latest30.time) : null,
+      lastFinishedPriceBarTime: latestPriceBar ? iso(latestPriceBar.time) : null,
+      ageMs: latest30 ? Number(now) - (latest30.time + BAR_MS) : null,
+      missingSessionBars: missing,
+      sourceStale: sourceFreshness?.stale === true,
+      es5mStatus: bars5m?.freshness?.status ?? null,
+    },
+    move: move
+      ? {
+        ...move,
+        latestClose,
+        latestBarTime: latestPriceBar ? iso(latestPriceBar.time) : null,
+        points: pointsFor(move.direction, move.startPrice, move.bestPrice, latestClose),
+      }
+      : null,
+    // Set while the Parent's move spans a contract roll: the card shows NONE
+    // until the Parent establishes a new move in the new contract.
+    waitingAfterContractRoll: rollBlock,
+    lastEnded,
+    parentReason: parent?.reason ?? null,
+  };
+}
+
+// What is kept between builds (own state file). Built from this build's card,
+// never from the published output file.
+export function activeMoveMemoryFromCard(card) {
+  if (!card || card.schema !== ENGINE29_V2_ACTIVE_MOVE_SCHEMA) return null;
+  const m = card.move;
+  return {
+    schema: ENGINE29_V2_ACTIVE_MOVE_MEMORY_SCHEMA,
+    savedAt: card.evaluatedAt,
+    move: m
+      ? {
+        direction: m.direction,
+        establishedBarTime: m.establishedBarTime,
+        establishedAt: m.establishedAt,
+        contract: m.contract ?? null,
+        startPrice: m.startPrice,
+        startBarTime: m.startBarTime,
+        startSource: m.startSource,
+        bestPrice: m.bestPrice,
+        bestBarTime: m.bestBarTime,
+      }
+      : null,
+    rollBlock: card.waitingAfterContractRoll ?? null,
+    lastEnded: card.lastEnded ?? null,
+  };
+}
+
+export default resolveEngine29EsActiveMove;
