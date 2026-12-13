@@ -24,6 +24,9 @@ export const utcDate=t=>new Date(t*1000).toISOString().slice(0,10);
 const num=x=>Number.isFinite(x)?x:null;
 const arr=x=>Array.isArray(x)?x:[];
 
+const flowBar=b=>b&&Number.isSafeInteger(b.t)?{t:b.t,o:num(b.o),h:num(b.h),l:num(b.l),c:num(b.c),v:num(b.v),
+ buyAtAsk:num(b.buyAtAsk),sellAtBid:num(b.sellAtBid),delta:num(b.delta),unclassified:num(b.unclassified)}:null;
+
 // Compact derived record from a /engine18/live response {status, snapshot, health}.
 export function compactRecord(resp,{recordedAt=Math.floor(Date.now()/1000)}={}){
  const s=resp?.snapshot;if(!s||!Number.isSafeInteger(s.t))return null;
@@ -45,6 +48,9 @@ export function compactRecord(resp,{recordedAt=Math.floor(Date.now()/1000)}={}){
    break5At:num(w.voteEvidence?.break5At),defenseFailingAt:num(w.voteEvidence?.defenseFailingAt)})),
   currentRead:s.currentRead?{tone:s.currentRead.tone??null,type:s.currentRead.type??null}:null,
   profile:s.profile?{poc:num(s.profile.poc),vah:num(s.profile.vah),val:num(s.profile.val)}:null,
+  // Per-minute aggressor flow (Dec 13, Engine 29 ask). bar = the completed minute closing at t (null if the
+  // worker does not publish it yet); recentBars = last completed minutes for gap fill (dedupe by t).
+  bar:flowBar(s.bar),recentBars:arr(s.recentBars).map(flowBar).filter(b=>b&&b.t<=s.t),
   health:{status:resp.status??null,phase:h.phase??null,connected:h.connected??null,reconnects:num(h.reconnects),
    lastTradeAt:h.lastTradeAt??null}};
 }

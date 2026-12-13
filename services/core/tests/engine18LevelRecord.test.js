@@ -63,3 +63,13 @@ test('router: read-only endpoint and status',async()=>{
  const c=await get('/api/v1/engine18/level-record/status');assert.equal(c.body.enabled,true);assert.equal(c.body.collector.written,1);
  srv.close();
 });
+
+test('minute flow (Dec 13): bar + recentBars copied, completed only, old worker without bars -> bar null, [] ',()=>{
+ const fb=t=>({t,o:7359,h:7361,l:7358,c:7360,v:900,buyAtAsk:600,sellAtBid:250,delta:350,unclassified:50,extra:'x'.repeat(200)});
+ const x=resp(T);x.snapshot.bar=fb(T);x.snapshot.recentBars=[fb(T-120),fb(T-60),fb(T),fb(T+60)];
+ const r=compactRecord(x);
+ assert.deepEqual(r.bar,{t:T,o:7359,h:7361,l:7358,c:7360,v:900,buyAtAsk:600,sellAtBid:250,delta:350,unclassified:50});
+ assert.deepEqual(r.recentBars.map(b=>b.t),[T-120,T-60,T],'never a minute after t');
+ assert.ok(!JSON.stringify(r).includes('extra'));
+ const old=compactRecord(resp(T));assert.equal(old.bar,null);assert.deepEqual(old.recentBars,[]);
+});
