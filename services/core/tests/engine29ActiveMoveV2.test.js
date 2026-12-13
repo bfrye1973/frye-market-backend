@@ -292,6 +292,7 @@ const buildArgs = (deps = {}, extra = {}) => ({
   deps: {
     buildTrapDetection: async () => ({ state: "NO_ACTIVE_TRAP", dataQuality: { tenMinuteAvailable: true } }),
     buildSqueezeV2Observation: async () => ({ available: false }),
+    readEngine18V2: async () => ({ available: false, reason: "TEST_NO_ENGINE18", records: [] }), // #833: no network
     // synthetic, no network: the 5m provider returns no bars
     loadFoundationInputsV2: (a) => loadEngine29FoundationInputs({ ...a, fetchBars: async () => ({ resolvedSymbol: "ESZ6", bars: [] }), readSnapshot: () => null }),
     ...deps,

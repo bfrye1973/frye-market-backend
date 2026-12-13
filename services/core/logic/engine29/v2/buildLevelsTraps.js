@@ -12,8 +12,12 @@
 //   1. Always on (chart + learning): levels = pre-market high/low, session
 //      high/low, last finished 5m swing highs/lows, Engine 22 Submicro levels
 //      (same contract only), 1h swing highs/lows of the last 24 hours and the
-//      prior full Globex session's high/low (owner Dec 13 10:56 AZ). Every
-//      trap / rejection is an event in a log.
+//      prior full Globex session's high/low (owner Dec 13 10:56 AZ), and
+//      Engine 18 liquidity lines (`engine18_line`, owner Dec 13 10:58 AZ,
+//      #833: same contract, never before firstSeenT). Every trap /
+//      rejection is an event in a log; with an Engine 18 read, each event
+//      carries `engine18Proof` (lines at the level, currentRead per minute,
+//      gap labels). Proof is evidence only: it never decides an event.
 //   2. In zone (warning flags): only while the Engine 26 zone gate says price
 //      is in an owner zone. Levels add that zone's edges and midline; a trap at
 //      a level inside the zone sets LONG_RISK (buyers trapped) / SHORT_RISK
@@ -35,6 +39,7 @@
 import { finishedBars, ENGINE29_TIMEFRAME_MS } from "./finishedBars.js";
 import { buildRecentLevels, globexSessionStartMs, SWING_STRENGTH } from "./recentLevels.js";
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
+import { engine18LinesAt, engine18ProofFor, summarizeEngine18ForCard, ENGINE18_LINE_SOURCE } from "./engine18Levels.js";
 
 export const ENGINE29_V2_LEVELS_TRAPS_SCHEMA = "engine29.vnext.levelsTraps.v1";
 export const ENGINE29_V2_LEVELS_TRAPS_MEMORY_SCHEMA = "engine29.vnext.levelsTraps.memory.v1";
@@ -98,6 +103,7 @@ export const LEVEL_SOURCES = Object.freeze({
   ZONE_MIDLINE: "ZONE_MIDLINE",
   H1_SWING: "h1_swing", // owner tag (Dec 13)
   PRIOR_SESSION: "prior_session", // owner tag (Dec 13)
+  ENGINE18_LINE: ENGINE18_LINE_SOURCE, // owner Dec 13 10:58 AZ (#833)
 });
 
 const BAR_MS = ENGINE29_TIMEFRAME_MS["5m"];
@@ -150,13 +156,16 @@ export function priorSessionAt(bars, barTime) {
 }
 
 // The level set as it stood when the bar at `barTime` opened.
-export function levelsAt({ bars, barTime, submicro = null, zoneGate = null, live = false, bars1h = null }) {
+// Engine 18 lines (#833): only when an Engine 18 read is given, same contract
+// as the bars, from the latest record at or before the bar's open.
+export function levelsAt({ bars, barTime, submicro = null, zoneGate = null, live = false, bars1h = null, engine18 = null, contract = null }) {
   const map = new Map();
-  const add = (price, source) => {
+  const add = (price, source, engine18Line = null) => {
     if (!fin(price)) return;
     const key = levelKey(price);
     const row = map.get(key) || { key, price: r2(price), sources: [] };
     if (!row.sources.includes(source)) row.sources.push(source);
+    if (engine18Line) (row.engine18Lines ||= []).push(engine18Line);
     map.set(key, row);
   };
   const recent = buildRecentLevels({ bars5m: bars, now: barTime });
@@ -176,6 +185,9 @@ export function levelsAt({ bars, barTime, submicro = null, zoneGate = null, live
   }
   if (submicroUsableFor(submicro, barTime, live)) {
     for (const l of submicro.levels) add(Number(l.price), LEVEL_SOURCES.SUBMICRO);
+  }
+  if (engine18) {
+    for (const l of engine18LinesAt(engine18, barTime, contract).lines) add(l.price, LEVEL_SOURCES.ENGINE18_LINE, l);
   }
   if (live && zoneGate?.available && zoneGate.inZone === true) {
     for (const z of zoneGate.zones || []) {
@@ -279,7 +291,7 @@ function ageWarnings(warnings, bar, cleared) {
   return keep;
 }
 
-function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract, live, now }) {
+function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract, live, now, engine18 }) {
   const events = [];
   st.warnings = ageWarnings(st.warnings, bar, st.cleared);
 
@@ -300,7 +312,7 @@ function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract,
     const open = new Set(st.pending.map((p) => p.key));
     for (const done of events) open.add(levelKey(done.level)); // same level, same bar: counted once
     const runs = {};
-    for (const level of levelsAt({ bars, barTime: bar.time, submicro, zoneGate, live, bars1h })) {
+    for (const level of levelsAt({ bars, barTime: bar.time, submicro, zoneGate, live, bars1h, engine18, contract })) {
       if (open.has(level.key) || prev.close === level.price) continue;
       const resistance = prev.close < level.price;
       const past = resistance ? bar.high > level.price : bar.low < level.price;
@@ -332,6 +344,8 @@ function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract,
   }
 
   for (const e of events) if (e.warning && live) st.warnings.push(warningFrom(e, bar));
+  // #833: Engine 18 proof, evidence only (attached after the event is decided).
+  if (engine18) for (const e of events) e.engine18Proof = engine18ProofFor(e, engine18, contract);
   return events;
 }
 
@@ -379,6 +393,7 @@ export function resolveEngine29LevelsTraps({
   submicro = null, // foundations' readSubmicroLevels result
   zoneGate = null, // foundations' readZoneGate result
   bars1h = null, // { bars, contract }: the anchor's finished ES 1h bars (no new data call)
+  engine18 = null, // #833: in-process Engine 18 level-record read (readEngine18LevelRecord.js)
   priorMemory = null,
   now = Date.now(),
 } = {}) {
@@ -448,14 +463,14 @@ export function resolveEngine29LevelsTraps({
     const bar = bars[i];
     if (bar.time < from) continue;
     const live = bar.time + BAR_MS >= liveFrom;
-    newEvents.push(...processBar({ bar, prev: bars[i - 1] || null, bars, bars1h: h1.bars, st, submicro, zoneGate, contract, live, now }));
+    newEvents.push(...processBar({ bar, prev: bars[i - 1] || null, bars, bars1h: h1.bars, st, submicro, zoneGate, contract, live, now, engine18 }));
     lastProcessed = bar.time;
     processed += 1;
   }
 
   const latest = bars.at(-1) || null;
   const currentLevels = latest
-    ? levelsAt({ bars, bars1h: h1.bars, barTime: latest.time + BAR_MS, submicro, zoneGate, live: latest.time + BAR_MS >= liveFrom })
+    ? levelsAt({ bars, bars1h: h1.bars, barTime: latest.time + BAR_MS, submicro, zoneGate, live: latest.time + BAR_MS >= liveFrom, engine18, contract })
     : [];
   const allEvents = [...(mem?.events || []), ...newEvents];
   const contractEvents = allEvents.filter((e) => e.contract === contract);
@@ -484,6 +499,7 @@ export function resolveEngine29LevelsTraps({
           swings: latest ? h1SwingLevelsAt(h1.bars, latest.time + BAR_MS) : [] }
         : { available: false, reason: h1.reason },
       priorSession: latest ? priorSessionAt(bars, latest.time + BAR_MS) : { available: false, reason: "NO_FINISHED_5M_BARS" },
+      engine18: summarizeEngine18ForCard(engine18, contract, latest ? latest.time + BAR_MS : null),
       zoneGate: zoneGate?.available
         ? { available: true, inZone: zoneGate.inZone, zoneIds: (zoneGate.zones || []).map((z) => z.id), asOf: zoneGate.asOf ?? null }
         : { available: false, reason: zoneGate?.reason ?? "NOT_LOADED", inZone: null },

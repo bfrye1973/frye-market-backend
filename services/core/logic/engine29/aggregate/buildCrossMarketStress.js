@@ -22,6 +22,7 @@ import { buildEngine29LiveTenMinuteV2 } from "../v2/buildLiveTenMinuteV2.js";
 import { loadEngine29FoundationInputs, summarizeEngine29Foundations } from "../v2/buildFoundations.js";
 import { resolveEngine29EsActiveMove } from "../v2/buildEsActiveMove.js";
 import { resolveEngine29LevelsTraps } from "../v2/buildLevelsTraps.js";
+import { loadEngine18ForEngine29 } from "../v2/readEngine18LevelRecord.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -248,6 +249,7 @@ export async function buildEngine29CrossMarketStress({
     loadFoundationInputsV2: loadEngine29FoundationInputs,
     buildActiveMoveV2: resolveEngine29EsActiveMove,
     buildLevelsTrapsV2: resolveEngine29LevelsTraps,
+    readEngine18V2: loadEngine18ForEngine29,
     ...deps,
   };
   const market =
@@ -391,6 +393,12 @@ export async function buildEngine29CrossMarketStress({
   // ES 5m bars at recent + Submicro levels (always on) and, in an owner zone,
   // LONG_RISK / SHORT_RISK evidence flags. Foundations' inputs only (no data
   // call). Errors kept out of laneErrors.
+  // Engine 18 level record (#833), SHADOW ONLY: lines as trap levels + proof
+  // on events. One bounded read-only call to the main backend's level-record
+  // route (incremental, own small state file). Errors kept out of laneErrors.
+  const engine18Read =
+    await runOptionalLane("vnextEngine18", () => lanes.readEngine18V2({ now }), []);
+
   const vnextLevelsTraps =
     await runOptionalLane("vnextLevelsTraps", () => {
       const inputs = isLaneBuildError(foundationInputs) ? null : foundationInputs;
@@ -400,6 +408,7 @@ export async function buildEngine29CrossMarketStress({
         zoneGate: inputs?.zoneGate ?? null,
         // the anchor's 1h bars (already loaded; no new data call)
         bars1h: { bars: esAnchor?.structure?.tactical?.bars || [], contract: esAnchor?.resolvedSymbol ?? null },
+        engine18: engine18Read,
         priorMemory: priorLevelsTraps,
         now,
       });

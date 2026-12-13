@@ -260,6 +260,7 @@ const buildArgs = (deps) => ({
   deps: {
     buildTrapDetection: async () => ({ state: "NO_ACTIVE_TRAP", dataQuality: { tenMinuteAvailable: true } }),
     buildSqueezeV2Observation: async () => ({ available: false }),
+    readEngine18V2: async () => ({ available: false, reason: "TEST_NO_ENGINE18", records: [] }), // #833: no network
     ...deps,
   },
 });
