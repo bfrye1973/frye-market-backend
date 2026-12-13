@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import {bookLogTick} from './engine18BookLog.js';
 import {zoneHistoryEnabled,zoneHistoryDir,buildZoneHistoryRecords,appendZoneHistory,pruneZoneHistory,readRegistry} from './engine18ZoneHistory.js';
 import {confluenceEnabled,confluenceDir,createConfluenceTracker,makeInputs,appendEvents,readEvents,pushConfluence} from './engine18Confluence.js';
 import {zoneFeedEnabled,zoneFeedDir,zoneFeedFile,writeZoneFeed,loadSeenEventIds,pruneZoneFeed,pushSirens,pushoverConfig} from './engine18ZoneRead.js';
@@ -44,6 +45,7 @@ export function compactRecord(resp,{recordedAt=Math.floor(Date.now()/1000)}={}){
     resolvedAt:x.resolvedAt??null,extreme:num(x.extreme),penetrationPts:num(x.penetrationPts)}:null})(),
    break5At:num(w.voteEvidence?.break5At),defenseFailingAt:num(w.voteEvidence?.defenseFailingAt)})),
   currentRead:s.currentRead?{tone:s.currentRead.tone??null,type:s.currentRead.type??null}:null,
+  ...(s.takeover?{takeover:arr(s.takeover.active).map(a=>({id:a.id,side:a.side,stage:a.stage,status:a.status,level:a.level?.price??null,s2:a.stage2?.level?.price??null,s3:a.stage3?.close??null}))}:{}),
   profile:s.profile?{poc:num(s.profile.poc),vah:num(s.profile.vah),val:num(s.profile.val)}:null,
   health:{status:resp.status??null,phase:h.phase??null,connected:h.connected??null,reconnects:num(h.reconnects),
    lastTradeAt:h.lastTradeAt??null}};
@@ -128,6 +130,7 @@ export function startLevelRecorder({env=process.env,fetchImpl=globalThis.fetch,e
    let resp;try{const r=await fetchImpl(status.url,{signal:ctl.signal,headers:{accept:'application/json'}});
     if(!r.ok)throw Error('HTTP '+r.status);resp=await r.json()}finally{clearTimeout(to)}
    await zoneFeedTick(resp);
+   await bookLogTick({env,fetchImpl,url:status.url,now,status,log}); // owner-only book log: separate fetch, separate file, never in engine files
    if(!status.enabled)return null;
    const rec=compactRecord(resp,{recordedAt:Math.floor(now()/1000)});
    if(!rec){status.skippedSame++;return null}
