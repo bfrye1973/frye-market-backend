@@ -20,6 +20,7 @@ import { runOptionalLane } from "../laneIsolation.js";
 import { buildEngine29Health } from "../health.js";
 import { buildEngine29LiveTenMinuteV2 } from "../v2/buildLiveTenMinuteV2.js";
 import { buildEngine29FoundationsV2 } from "../v2/buildFoundations.js";
+import { resolveEngine29EsActiveMove } from "../v2/buildEsActiveMove.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -227,6 +228,7 @@ export async function buildEngine29CrossMarketStress({
   moveCharacter = null,
   priorMoveParent = null,
   priorTrapApproach = null,
+  priorActiveMove = null,
   financialConditions = {},
   engine25Participation = null,
   // Test seam (Step 1c): lane builders can be injected; production uses defaults.
@@ -242,6 +244,7 @@ export async function buildEngine29CrossMarketStress({
     readParticipation: readEngine25Participation,
     buildLiveTenMinuteV2: buildEngine29LiveTenMinuteV2,
     buildFoundationsV2: buildEngine29FoundationsV2,
+    buildActiveMoveV2: resolveEngine29EsActiveMove,
     ...deps,
   };
   const market =
@@ -358,6 +361,19 @@ export async function buildEngine29CrossMarketStress({
       lanes.buildFoundationsV2({
         now,
         anchorContract: esAnchor?.resolvedSymbol ?? null,
+      }), []);
+
+  // ES Active Move card (#824), SHADOW ONLY: state from the live 30m Parent,
+  // plus start / best price and points. Errors kept out of laneErrors.
+  const vnextActiveMove =
+    await runOptionalLane("vnextActiveMove", () =>
+      lanes.buildActiveMoveV2({
+        parent: move?.parent || move?.directionalMoveParent || null,
+        candidate: move?.directionalMove || null,
+        bars30m: esAnchor?.structure?.fastTactical?.bars || [],
+        sourceFreshness: esAnchor?.fastTacticalFreshness || null,
+        priorMemory: priorActiveMove,
+        now,
       }), []);
 
   const squeezeV2Observation =
@@ -521,6 +537,9 @@ export async function buildEngine29CrossMarketStress({
         shadowOnly: true,
         liveTenMinute: vnextLiveTenMinute,
         foundations: vnextFoundations,
+        cards: {
+          activeMove: vnextActiveMove,
+        },
       },
     },
 
