@@ -52,6 +52,11 @@ export async function writeZoneFeed(dir,file,{seen=new Set()}={}){
  if(fresh.length){const byDay=new Map();for(const e of fresh){const d=azDate(e.barCloseMs);(byDay.get(d)||byDay.set(d,[]).get(d)).push(e)}
   await fsp.mkdir(path.join(dir,'events'),{recursive:true});
   for(const [d,es] of byDay)await fsp.appendFile(path.join(dir,'events',d+'.jsonl'),es.map(e=>JSON.stringify(e)).join('\n')+'\n','utf8')}
+ // Per-minute levelsInside log (issue #713): written only when the worker publishes zones[].levelsInside
+ // (ENGINE18_ZONE_LEVELS_INSIDE=YES on the worker). One line per new asOfMs; Engines 3/4 replay it later.
+ const li=levelsInsideRecord(file);
+ if(li){await fsp.mkdir(path.join(dir,'levels-inside'),{recursive:true});
+  await fsp.appendFile(path.join(dir,'levels-inside',azDate(li.asOfMs)+'.jsonl'),JSON.stringify(li)+'\n','utf8')}
  for(const e of fresh)seen.add(e.eventId);
  if(seen.size>20000){const keep=[...seen].slice(-5000);seen.clear();for(const k of keep)seen.add(k)}
  return fresh;
@@ -63,10 +68,17 @@ export async function loadSeenEventIds(dir,{nowMs=Date.now()}={}){
  return seen;
 }
 export async function pruneZoneFeed(dir,{keepDays=120,nowMs=Date.now()}={}){
- let names=[];try{names=await fsp.readdir(path.join(dir,'events'))}catch{return 0}
  const cutoff=azDate(nowMs-keepDays*86400e3);let n=0;
- for(const f of names){const d=f.replace(/\.jsonl$/,'');if(DATE_RE.test(d)&&d<cutoff){await fsp.unlink(path.join(dir,'events',f));n++}}
+ for(const sub of ['events','levels-inside']){let names=[];try{names=await fsp.readdir(path.join(dir,sub))}catch{continue}
+  for(const f of names){const d=f.replace(/\.jsonl$/,'');if(DATE_RE.test(d)&&d<cutoff){await fsp.unlink(path.join(dir,sub,f));n++}}}
  return n;
+}
+// Compact per-minute record of zones[].levelsInside (null when the worker does not publish it).
+export function levelsInsideRecord(file){
+ const zs=arr(file?.zones).filter(z=>Array.isArray(z?.levelsInside));
+ if(!zs.length||!Number.isFinite(file?.asOfMs))return null;
+ return {schema:'engine18.levelsInsideLog.v1',asOfMs:file.asOfMs,price:file.price??null,
+  zones:zs.map(z=>({zoneId:z.zoneId,approachSide:z.approachSide??null,levelsInside:z.levelsInside}))};
 }
 
 // Pushover for siren events, reusing the existing alert env (same names as logic/alerts/instantTriggerPushover.js).
