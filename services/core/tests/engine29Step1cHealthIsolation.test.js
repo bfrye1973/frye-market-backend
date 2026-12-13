@@ -27,7 +27,8 @@ function baseArgs(deps = {}) {
     groupBundle: { groups: {}, summary: {} },
     moveCharacter: { moveCharacter: "NO_ACTIVE_MOVE", direction: "FLAT", parent: { active: false, direction: "FLAT", stale: false } },
     engine25Participation: { available: false },
-    deps,
+    // synthetic, no network: no Engine 18 read (#833)
+    deps: { readEngine18V2: async () => ({ available: false, reason: "TEST_NO_ENGINE18", records: [] }), ...deps },
   };
 }
 const boom = (msg) => async () => { throw new Error(msg); };

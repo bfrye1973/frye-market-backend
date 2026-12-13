@@ -121,7 +121,7 @@ test("integration: output carries marketCharacter.vnext.liveTenMinute in shadow;
     groupBundle: { groups: {}, summary: {} },
     moveCharacter: { moveCharacter: "NO_ACTIVE_MOVE", direction: "FLAT", parent: { active: false, direction: "FLAT" }, esLiveMonitor: { bars } },
     engine25Participation: { available: false },
-    deps: { buildTrapDetection: async () => ({ state: "NO_ACTIVE_TRAP" }) },
+    deps: { buildTrapDetection: async () => ({ state: "NO_ACTIVE_TRAP" }), readEngine18V2: async () => ({ available: false, reason: "TEST_NO_ENGINE18", records: [] }) },
   });
   assert.equal(out.marketCharacter.vnext.shadowOnly, true);
   assert.equal(out.marketCharacter.vnext.liveTenMinute.schema, "engine29.vnext.liveTenMinute.v1");
