@@ -42,3 +42,23 @@ Status: **shadow, OFF until the owner turns it on. 1h reading OFF unless `ENGINE
 ## Not in this PR (separate, owner preview first)
 - Live v1 bug fixes (duplicate dispatch, weekend runs, 0/0 → UNAVAILABLE, 1h sector names).
 - New stock-participation header metrics (Market Meter ETF/SPY metrics stay as they are — D9).
+
+## Switching (v1 → v2 cards, #826) — OFF by default
+**What switches:** only `sectorCards` in `GET /live/intraday` and `GET /live/hourly` (core service, `services/core/routes/live.js`; also wired in root `server.js`). Market Meter header metrics, `engineLights`, `intraday`, `hourly`, `meta` stay v1 (D9). Every consumer that reads cards through these routes switches together.
+
+**Compat files (written by the shadow job, normal runs only, private repo branch `engine25-cards-v2`):** `data/compat/outlook_intraday_cards_v2.json` (each 10m candle) and `data/compat/outlook_hourly_cards_v2.json` (only when a 1h reading exists, i.e. `ENGINE25_CARDS_V2_1H_ENABLED=1`). Body: `schema, asOfUtc, candleStartUtc, candleEndUtc, sessionDate, status, sectorCards[11], colorState, colorStateIn, publication`. Same rules as `latest`: only move forward; the same candle is rewritten only on REPLACE.
+- 11 cards, v1 names, `make_dashboard.py` ORDER, from the `all` view. `breadth_pct`=breadthPct; `momentum_pct`=stocksUpPct; `nh/nl/up/down` = v2 counts; `stocksScanned`=eligible; `stocksWithVolume`=validVolume; `advancingVolume`=buyVolume; `decliningVolume`=sellVolume; `unchangedVolume`=unchanged+unknown volume; `totalVolume`=totalValidVolume; `advancingVolumePct`/`decliningVolumePct` = share of total valid volume. Extras under `v2` (status, statusReasons, metricStatus, stocksUpPct, volumeBuyPct, momentum3Pct, rvolDirectionalPct, unusualVolume, coveragePct). UNAVAILABLE or missing sector → percentages null, `v2.status` says why.
+- **Colors (D7, provisional, 10m and 1h, `outlook`):** inputs stocksUpPct and volumeBuyPct. Enter Bullish when both ≥ 55, enter Bearish when both ≤ 45; stay Bullish while both ≥ 51, stay Bearish while both ≤ 49; else Neutral. State = the previous published color for that sector and timeframe **in the same session** (a new session starts Neutral). A sector colors only when its status is OK and both inputs' `metricStatus` are OK; THIN / DEGRADED / UNAVAILABLE → Neutral. Thresholds: `publish --color-enterBull/--color-enterBear/--color-stayBull/--color-stayBear`.
+
+**Switch (Render env, core service):** `INDEX_CARDS_SOURCE` = `v1` (default) | `v2`; `INDEX_CARDS_V2_READ_TOKEN` (required for v2); optional `INDEX_CARDS_V2_REPO` (default `bfrye1973/frye-market-data`), `INDEX_CARDS_V2_BRANCH` (default `engine25-cards-v2`), `INDEX_CARDS_V2_CACHE_MS` (60000), `INDEX_CARDS_V2_TIMEOUT_MS` (2500). Files are read through the GitHub contents API, cached 60 s (failures too), never waiting longer than the timeout.
+- v2 response adds `indexCardsSource: "v2"` and `indexCardsV2: {asOfUtc, candleStartUtc, candleEndUtc, status, sessionState}`.
+- **Falls back to v1 cards** (`indexCardsSource: "v1-fallback"`, `indexCardsFallbackReason`): `V2_TOKEN_MISSING`, `V2_FETCH_FAILED`, `V2_FETCH_TIMEOUT`, `V2_INVALID_FILE`, `V2_STATUS_NOT_OK` (status ≠ OK), `V2_CARD_COUNT` (not the 11 sectors in order), `V2_STALE` (during the NYSE regular session: 10m candle end > 20 min ago, 1h hour end > 90 min ago), `V2_CALENDAR_UNVERIFIED` (outside 2026–2028), `V2_ERROR`.
+- Outside the regular session the last v2 reading is served with `sessionState: "CLOSED"` (v1 overnight cards are not used).
+- With `v1` (or unset) the routes return exactly what they returned before (same object; no new keys).
+- `GET /live/index-cards-status` → `{source, v2Reachable, v2AsOfUtc, v2HourlyAsOfUtc, v2Check, lastFallbackReason, tokenConfigured, checkedAtUtc}`. It probes v2 even while the source is v1, so the owner can check before switching.
+
+**Owner steps:**
+1. Create a fine-grained GitHub token, **read-only** (Contents: Read) on `frye-market-data` only.
+2. Render (core service) → env `INDEX_CARDS_V2_READ_TOKEN` = that token. Open `/live/index-cards-status`: `v2Reachable: true`, `v2Check: "OK"` during the session.
+3. Render env `INDEX_CARDS_SOURCE=v2`. Switch back: `INDEX_CARDS_SOURCE=v1` (or delete it).
+4. A setting change restarts the server: **not while price is at a zone** (Engine 26 must show WAIT).

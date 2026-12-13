@@ -1,0 +1,255 @@
+// Engine 25 — Index Sector Cards v2 switch (#826). Synthetic data only.
+import test from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import {
+  V1_ORDER, REASONS, createCardsV2Switch, regularSessionState, applyCards,
+} from "../logic/engine25/cardsV2Switch.js";
+
+const T = (s) => Date.parse(s);
+const OPEN_NOW = T("2026-12-14T16:05:00Z");   // Mon 11:05 ET, regular session
+const SAT_NOW = T("2026-12-12T18:00:00Z");    // Saturday
+
+function v1Json() {
+  return {
+    version: "r-intraday-v1",
+    updated_at_utc: "2026-12-14T16:02:00Z",
+    metrics: { breadth_pct: 51.2, momentum_10m_pct: 48.3 },
+    engineLights: { x: 1 },
+    intraday: { overall10m: { state: "neutral" } },
+    sectorCards: V1_ORDER.map((s) => ({ sector: s, breadth_pct: 50, momentum_pct: 50, nh: 0, nl: 0, up: 0, down: 0, outlook: "Neutral" })),
+    meta: { a: 1 },
+  };
+}
+
+function compat({ end = "2026-12-14T16:00:00Z", status = "OK", n = 11 } = {}) {
+  return {
+    schema: "engine25.indexCardsV2Compat10m@1",
+    asOfUtc: "2026-12-14T16:01:30Z",
+    candleStartUtc: new Date(T(end) - 600_000).toISOString(),
+    candleEndUtc: end,
+    sessionDate: "2026-12-14",
+    status,
+    sectorCards: V1_ORDER.slice(0, n).map((s) => ({ sector: s, breadth_pct: 70, momentum_pct: 60, outlook: "Bullish", v2: { status: "OK" } })),
+    colorState: {},
+  };
+}
+
+function fakeFetch(body, { status = 200, calls = { n: 0 } } = {}) {
+  const f = async (url, opts) => {
+    calls.n += 1;
+    calls.url = url;
+    calls.auth = opts?.headers?.Authorization;
+    if (body instanceof Error) throw body;
+    const text = typeof body === "string" ? body : JSON.stringify(body);
+    return { ok: status >= 200 && status < 300, status, text: async () => text };
+  };
+  f.calls = calls;
+  return f;
+}
+
+const ENV_V2 = { INDEX_CARDS_SOURCE: "v2", INDEX_CARDS_V2_READ_TOKEN: "test-token" };
+
+test("v1 (unset or v1): same object back, no fetch at all", async () => {
+  for (const env of [{}, { INDEX_CARDS_SOURCE: "v1", INDEX_CARDS_V2_READ_TOKEN: "x" }, { INDEX_CARDS_SOURCE: "junk" }]) {
+    const f = fakeFetch(compat());
+    const sw = createCardsV2Switch({ env, fetchImpl: f, now: () => OPEN_NOW });
+    const j = v1Json();
+    const before = JSON.stringify(j);
+    const out = await sw.apply("intraday", j);
+    assert.equal(out, j);
+    assert.equal(JSON.stringify(out), before);
+    assert.equal(f.calls.n, 0);
+  }
+});
+
+test("v2: only sectorCards swapped, the rest stays v1", async () => {
+  const f = fakeFetch(compat());
+  const sw = createCardsV2Switch({ env: ENV_V2, fetchImpl: f, now: () => OPEN_NOW });
+  const j = v1Json();
+  const out = await sw.apply("intraday", j);
+  assert.equal(out.indexCardsSource, "v2");
+  assert.equal(out.sectorCards.length, 11);
+  assert.equal(out.sectorCards[0].outlook, "Bullish");
+  assert.deepEqual(out.metrics, j.metrics);
+  assert.deepEqual(out.engineLights, j.engineLights);
+  assert.deepEqual(out.intraday, j.intraday);
+  assert.deepEqual(out.meta, j.meta);
+  assert.equal(out.version, j.version);
+  assert.deepEqual(out.indexCardsV2, {
+    asOfUtc: "2026-12-14T16:01:30Z", candleStartUtc: "2026-12-14T15:50:00.000Z",
+    candleEndUtc: "2026-12-14T16:00:00Z", status: "OK", sessionState: "OPEN",
+  });
+  assert.equal(j.sectorCards[0].outlook, "Neutral");   // input not mutated
+  assert.match(f.calls.url, /api\.github\.com\/repos\/bfrye1973\/frye-market-data\/contents\/data\/compat\/outlook_intraday_cards_v2\.json\?ref=engine25-cards-v2/);
+  assert.equal(f.calls.auth, "Bearer test-token");
+});
+
+test("hourly reads the hourly compat file", async () => {
+  const f = fakeFetch(compat({ end: "2026-12-14T15:30:00Z" }));
+  const sw = createCardsV2Switch({ env: ENV_V2, fetchImpl: f, now: () => OPEN_NOW });
+  const out = await sw.apply("hourly", v1Json());
+  assert.equal(out.indexCardsSource, "v2");     // 35 min old: fresh for 1h
+  assert.match(f.calls.url, /outlook_hourly_cards_v2\.json/);
+});
+
+async function reasonFor({ env = ENV_V2, body = compat(), status = 200, kind = "intraday", now = OPEN_NOW } = {}) {
+  const sw = createCardsV2Switch({ env, fetchImpl: fakeFetch(body, { status }), now: () => now });
+  const out = await sw.apply(kind, v1Json());
+  assert.deepEqual(out.metrics, v1Json().metrics);
+  if (out.indexCardsSource === "v1-fallback") {
+    assert.deepEqual(out.sectorCards, v1Json().sectorCards);   // v1 cards kept
+    assert.equal((await sw.status()).lastFallbackReason, out.indexCardsFallbackReason);
+  }
+  return [out.indexCardsSource, out.indexCardsFallbackReason];
+}
+
+test("every fallback reason serves v1 cards", async () => {
+  assert.deepEqual(await reasonFor({ env: { INDEX_CARDS_SOURCE: "v2" } }), ["v1-fallback", REASONS.TOKEN_MISSING]);
+  assert.deepEqual(await reasonFor({ status: 404, body: "{}" }), ["v1-fallback", REASONS.FETCH_FAILED]);
+  assert.deepEqual(await reasonFor({ body: new Error("net down") }), ["v1-fallback", REASONS.FETCH_FAILED]);
+  assert.deepEqual(await reasonFor({ body: "not json" }), ["v1-fallback", REASONS.INVALID]);
+  assert.deepEqual(await reasonFor({ body: { hello: 1 } }), ["v1-fallback", REASONS.INVALID]);
+  assert.deepEqual(await reasonFor({ body: compat({ status: "LOW_COVERAGE" }) }), ["v1-fallback", REASONS.STATUS_NOT_OK]);
+  assert.deepEqual(await reasonFor({ body: compat({ n: 10 }) }), ["v1-fallback", REASONS.CARD_COUNT]);
+  const shuffled = compat();
+  shuffled.sectorCards.reverse();
+  assert.deepEqual(await reasonFor({ body: shuffled }), ["v1-fallback", REASONS.CARD_COUNT]);
+  // 10m: 21 min old during the session -> stale; 19 min -> fine
+  assert.deepEqual(await reasonFor({ body: compat({ end: "2026-12-14T15:44:00Z" }) }), ["v1-fallback", REASONS.STALE]);
+  assert.deepEqual(await reasonFor({ body: compat({ end: "2026-12-14T15:46:00Z" }) }), ["v2", undefined]);
+  // 1h: 91 min old -> stale; 89 min -> fine
+  assert.deepEqual(await reasonFor({ kind: "hourly", body: compat({ end: "2026-12-14T14:34:00Z" }) }), ["v1-fallback", REASONS.STALE]);
+  assert.deepEqual(await reasonFor({ kind: "hourly", body: compat({ end: "2026-12-14T14:36:00Z" }) }), ["v2", undefined]);
+  // calendar outside verified years fails closed
+  assert.deepEqual(await reasonFor({ now: T("2030-01-07T16:00:00Z") }), ["v1-fallback", REASONS.CALENDAR_UNVERIFIED]);
+});
+
+test("closed session: last v2 reading is served, marked CLOSED", async () => {
+  const fri = compat({ end: "2026-12-11T21:00:00Z" });
+  const sw = createCardsV2Switch({ env: ENV_V2, fetchImpl: fakeFetch(fri), now: () => SAT_NOW });
+  const out = await sw.apply("intraday", v1Json());
+  assert.equal(out.indexCardsSource, "v2");
+  assert.equal(out.indexCardsV2.sessionState, "CLOSED");
+  // after the close on a weekday too
+  const sw2 = createCardsV2Switch({ env: ENV_V2, fetchImpl: fakeFetch(compat()), now: () => T("2026-12-14T23:30:00Z") });
+  assert.equal((await sw2.apply("intraday", v1Json())).indexCardsV2.sessionState, "CLOSED");
+});
+
+test("timeout: never waits past the timeout, failure is cached", async () => {
+  let calls = 0;
+  const hang = () => { calls += 1; return new Promise(() => {}); };
+  const env = { ...ENV_V2, INDEX_CARDS_V2_TIMEOUT_MS: "50" };
+  const sw = createCardsV2Switch({ env, fetchImpl: hang, now: () => OPEN_NOW });
+  const t0 = Date.now();
+  const out = await sw.apply("intraday", v1Json());
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal(out.indexCardsFallbackReason, REASONS.FETCH_TIMEOUT);
+  const t1 = Date.now();
+  await sw.apply("intraday", v1Json());
+  assert.ok(Date.now() - t1 < 40);       // cached, no second wait
+  assert.equal(calls, 1);
+});
+
+test("cache: one fetch per cache period, refetch after it", async () => {
+  let now = OPEN_NOW;
+  const f = fakeFetch(compat());
+  const sw = createCardsV2Switch({ env: ENV_V2, fetchImpl: f, now: () => now });
+  await Promise.all([sw.apply("intraday", v1Json()), sw.apply("intraday", v1Json())]);
+  await sw.apply("intraday", v1Json());
+  assert.equal(f.calls.n, 1);
+  now += 61_000;
+  await sw.apply("intraday", v1Json());
+  assert.equal(f.calls.n, 2);
+});
+
+test("status probes v2 even while the source is v1", async () => {
+  const sw = createCardsV2Switch({ env: { INDEX_CARDS_V2_READ_TOKEN: "secret-xyz" }, fetchImpl: fakeFetch(compat()), now: () => OPEN_NOW });
+  const st = await sw.status();
+  assert.equal(st.source, "v1");
+  assert.equal(st.v2Reachable, true);
+  assert.equal(st.v2AsOfUtc, "2026-12-14T16:01:30Z");
+  assert.equal(st.v2Check, "OK");
+  assert.equal(st.lastFallbackReason, null);
+  assert.equal(JSON.stringify(st).includes("secret-xyz"), false);   // token never echoed
+});
+
+test("non-object v1 bodies pass through untouched", () => {
+  assert.equal(applyCards("intraday", null, { compat: compat() }, OPEN_NOW), null);
+  const arr = [];
+  assert.equal(applyCards("intraday", arr, { compat: compat() }, OPEN_NOW), arr);
+});
+
+test("NYSE regular session: open, close, early close, holiday, DST", () => {
+  assert.equal(regularSessionState(T("2026-12-14T14:29:00Z")), "CLOSED");   // 9:29 ET
+  assert.equal(regularSessionState(T("2026-12-14T14:30:00Z")), "OPEN");
+  assert.equal(regularSessionState(T("2026-12-14T20:59:00Z")), "OPEN");
+  assert.equal(regularSessionState(T("2026-12-14T21:00:00Z")), "CLOSED");   // 16:00 ET
+  assert.equal(regularSessionState(T("2026-12-24T17:30:00Z")), "OPEN");     // 12:30 ET early close day
+  assert.equal(regularSessionState(T("2026-12-24T18:00:00Z")), "CLOSED");   // 13:00 ET
+  assert.equal(regularSessionState(T("2026-12-25T16:00:00Z")), "CLOSED");   // holiday
+  assert.equal(regularSessionState(T("2027-07-06T13:30:00Z")), "OPEN");     // 9:30 EDT
+  assert.equal(regularSessionState(T("2031-01-06T16:00:00Z")), "UNVERIFIED");
+});
+
+// ---- route level: services/core/routes/live.js
+
+async function withLiveRouter(env, compatBody, fn) {
+  const saved = {};
+  for (const k of ["INDEX_CARDS_SOURCE", "INDEX_CARDS_V2_READ_TOKEN", "INDEX_CARDS_V2_CACHE_MS"]) {
+    saved[k] = process.env[k];
+    if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k];
+  }
+  const realFetch = globalThis.fetch;
+  const v1 = v1Json();
+  globalThis.fetch = async (url, opts) => {
+    const u = String(url);
+    if (u.startsWith("http://127.0.0.1")) return realFetch(url, opts);
+    const body = u.includes("frye-market-data") ? compatBody : v1;
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  };
+  const { default: liveRouter } = await import("../routes/live.js");
+  const app = express();
+  app.use("/live", liveRouter);
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await fn(base, v1, realFetch);
+  } finally {
+    server.close();
+    globalThis.fetch = realFetch;
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+}
+
+test("route /live/intraday + /live/hourly: v1 default body is the v1 file plus liveMeta only", async () => {
+  await withLiveRouter({}, compat(), async (base, v1, realFetch) => {
+    for (const p of ["/live/intraday", "/live/hourly"]) {
+      const j = await (await realFetch(base + p)).json();
+      const { liveMeta, ...rest } = j;
+      assert.ok(liveMeta);
+      assert.deepEqual(rest, v1);
+      assert.equal("indexCardsSource" in j, false);
+    }
+    const st = await (await realFetch(base + "/live/index-cards-status")).json();
+    assert.equal(st.source, "v1");
+    assert.equal(st.v2Reachable, false);
+  });
+});
+
+test("route /live/intraday: v2 swaps cards (real clock: open -> fresh file; closed -> CLOSED)", async () => {
+  const now = Date.now();
+  const fresh = compat({ end: new Date(now - 60_000).toISOString() });
+  await withLiveRouter({ ...ENV_V2, INDEX_CARDS_V2_CACHE_MS: "1" }, fresh, async (base, v1, realFetch) => {
+    const j = await (await realFetch(base + "/live/intraday")).json();
+    const state = regularSessionState(now);
+    if (state === "UNVERIFIED") {
+      assert.equal(j.indexCardsSource, "v1-fallback");
+    } else {
+      assert.equal(j.indexCardsSource, "v2");
+      assert.equal(j.indexCardsV2.sessionState, state);
+      assert.equal(j.sectorCards[0].outlook, "Bullish");
+      assert.deepEqual(j.metrics, v1.metrics);
+    }
+  });
+});

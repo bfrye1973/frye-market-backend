@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import express from "express";
+import { getCardsV2Switch } from "../logic/engine25/cardsV2Switch.js";
 
 const liveRouter = express.Router();
 
@@ -255,7 +256,18 @@ async function serveLiveJsonWithLastGood({
   path,
   req,
   res,
+  transform = null,
 }) {
+  // #826: optional sector-card switch. With INDEX_CARDS_SOURCE unset/v1 it returns
+  // the same object, so the body is unchanged.
+  const finish = async (out) => {
+    if (!transform) return out;
+    try {
+      return await transform(out);
+    } catch {
+      return out;
+    }
+  };
   try {
     const r = await fetchLiveSource({
       owner: GH_OWNER,
@@ -291,8 +303,9 @@ async function serveLiveJsonWithLastGood({
         key,
       });
 
+      const body = await finish(out);
       setNoStore(res);
-      return res.status(200).send(JSON.stringify(out));
+      return res.status(200).send(JSON.stringify(body));
     }
 
     const saved = setLastGood(key, parsed.json, {
@@ -311,8 +324,9 @@ async function serveLiveJsonWithLastGood({
       key,
     });
 
+    const body = await finish(out);
     setNoStore(res);
-    return res.status(200).send(JSON.stringify(out));
+    return res.status(200).send(JSON.stringify(body));
   } catch (err) {
     const lastGood = getLastGood(key);
 
@@ -333,8 +347,9 @@ async function serveLiveJsonWithLastGood({
         key,
       });
 
+      const body = await finish(out);
       setNoStore(res);
-      return res.status(200).send(JSON.stringify(out));
+      return res.status(200).send(JSON.stringify(body));
     }
 
     console.error(`[live] ${routeName} error and no last-good cache:`, err);
@@ -380,7 +395,20 @@ liveRouter.get("/intraday", async (req, res) => {
     path: INTRA_PATH,
     req,
     res,
+    transform: (json) => getCardsV2Switch().apply("intraday", json),
   });
+});
+
+// #826: which source the sector cards come from (v1 default, v2 when switched).
+liveRouter.get("/index-cards-status", async (_req, res) => {
+  let body;
+  try {
+    body = await getCardsV2Switch().status();
+  } catch (err) {
+    body = { source: "v1", v2Reachable: false, v2AsOfUtc: null, lastFallbackReason: "V2_ERROR" };
+  }
+  setNoStore(res);
+  return res.status(200).send(JSON.stringify(body));
 });
 
 // 1-hour
@@ -392,6 +420,7 @@ liveRouter.get("/hourly", async (req, res) => {
     path: HOURLY_PATH,
     req,
     res,
+    transform: (json) => getCardsV2Switch().apply("hourly", json),
   });
 });
 

@@ -1,0 +1,263 @@
+// services/core/logic/engine25/cardsV2Switch.js
+// ---------------------------------------------------------------------------
+// Engine 25 — Index Sector Cards v2 switch (#826). OFF by default.
+//
+// INDEX_CARDS_SOURCE=v1 (default, or unset): /live/intraday and /live/hourly are
+//   returned exactly as before (same object, no new keys).
+// INDEX_CARDS_SOURCE=v2: only `sectorCards` is replaced by the v2 compat cards
+//   (private repo, data/compat/outlook_{intraday,hourly}_cards_v2.json); every other
+//   field (metrics / Market Meter headers, engineLights, intraday, hourly, meta) stays v1.
+//   Any problem -> v1 cards, `indexCardsSource: "v1-fallback"` + a reason.
+//
+// Env:
+//   INDEX_CARDS_SOURCE            v1 | v2                     (default v1)
+//   INDEX_CARDS_V2_READ_TOKEN     read-only token for the private repo (required for v2)
+//   INDEX_CARDS_V2_REPO           default bfrye1973/frye-market-data
+//   INDEX_CARDS_V2_BRANCH         default engine25-cards-v2
+//   INDEX_CARDS_V2_CACHE_MS       default 60000
+//   INDEX_CARDS_V2_TIMEOUT_MS     default 2500
+//
+// Never throws, never waits longer than the timeout (one shared fetch per file per
+// cache period, failures cached too). Evidence only: no trade words.
+// ---------------------------------------------------------------------------
+
+export const V1_ORDER = [
+  "Information Technology", "Materials", "Health Care", "Communication Services",
+  "Real Estate", "Energy", "Consumer Staples", "Consumer Discretionary",
+  "Financials", "Utilities", "Industrials",
+];
+
+export const COMPAT_PATHS = {
+  intraday: "data/compat/outlook_intraday_cards_v2.json",
+  hourly: "data/compat/outlook_hourly_cards_v2.json",
+};
+
+// Staleness during the NYSE regular session (#826 B2).
+export const STALE_MS = { intraday: 20 * 60_000, hourly: 90 * 60_000 };
+
+export const REASONS = Object.freeze({
+  TOKEN_MISSING: "V2_TOKEN_MISSING",
+  FETCH_FAILED: "V2_FETCH_FAILED",
+  FETCH_TIMEOUT: "V2_FETCH_TIMEOUT",
+  INVALID: "V2_INVALID_FILE",
+  STATUS_NOT_OK: "V2_STATUS_NOT_OK",
+  CARD_COUNT: "V2_CARD_COUNT",
+  STALE: "V2_STALE",
+  CALENDAR_UNVERIFIED: "V2_CALENDAR_UNVERIFIED",
+  ERROR: "V2_ERROR",
+});
+
+// NYSE calendar — same source as scripts/engine25_10m_v2.py (nyse.com, checked 2026-12-12).
+const NYSE_HOLIDAYS = new Set([
+  "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25", "2026-06-19",
+  "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
+  "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31", "2027-06-18",
+  "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+  "2028-01-17", "2028-02-21", "2028-04-14", "2028-05-29", "2028-06-19",
+  "2028-07-04", "2028-09-04", "2028-11-23", "2028-12-25",
+]);
+const NYSE_EARLY_CLOSES = new Set(["2026-11-27", "2026-12-24", "2027-11-26", "2028-07-03", "2028-11-24"]);
+const CALENDAR_YEARS = new Set([2026, 2027, 2028]);
+
+const NY_FMT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York", hourCycle: "h23",
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short",
+});
+
+function nyParts(ms) {
+  const p = {};
+  for (const { type, value } of NY_FMT.formatToParts(new Date(ms))) p[type] = value;
+  return { day: `${p.year}-${p.month}-${p.day}`, year: Number(p.year), minute: Number(p.hour) * 60 + Number(p.minute), weekday: p.weekday };
+}
+
+/** "OPEN" during the NYSE regular session, "CLOSED" otherwise, "UNVERIFIED" outside 2026-2028. */
+export function regularSessionState(nowMs) {
+  const p = nyParts(nowMs);
+  if (!CALENDAR_YEARS.has(p.year)) return "UNVERIFIED";
+  if (p.weekday === "Sat" || p.weekday === "Sun" || NYSE_HOLIDAYS.has(p.day)) return "CLOSED";
+  const close = NYSE_EARLY_CLOSES.has(p.day) ? 13 * 60 : 16 * 60;
+  return p.minute >= 9 * 60 + 30 && p.minute < close ? "OPEN" : "CLOSED";
+}
+
+function envOf(env) {
+  const e = env || process.env;
+  const source = String(e.INDEX_CARDS_SOURCE || "v1").trim().toLowerCase() === "v2" ? "v2" : "v1";
+  const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+  return {
+    source,
+    token: String(e.INDEX_CARDS_V2_READ_TOKEN || "").trim(),
+    repo: String(e.INDEX_CARDS_V2_REPO || "bfrye1973/frye-market-data").trim(),
+    branch: String(e.INDEX_CARDS_V2_BRANCH || "engine25-cards-v2").trim(),
+    cacheMs: num(e.INDEX_CARDS_V2_CACHE_MS, 60_000),
+    timeoutMs: num(e.INDEX_CARDS_V2_TIMEOUT_MS, 2_500),
+  };
+}
+
+/** Pure check of one compat file. Returns { ok, reason?, sessionState? }. */
+export function validateCompat(kind, compat, nowMs) {
+  if (!compat || typeof compat !== "object" || !Array.isArray(compat.sectorCards)) {
+    return { ok: false, reason: REASONS.INVALID };
+  }
+  if (compat.status !== "OK") return { ok: false, reason: REASONS.STATUS_NOT_OK };
+  const names = compat.sectorCards.map((c) => c && c.sector);
+  if (compat.sectorCards.length !== V1_ORDER.length || V1_ORDER.some((s, i) => names[i] !== s)) {
+    return { ok: false, reason: REASONS.CARD_COUNT };
+  }
+  const endMs = Date.parse(String(compat.candleEndUtc || ""));
+  if (!Number.isFinite(endMs)) return { ok: false, reason: REASONS.INVALID };
+  const session = regularSessionState(nowMs);
+  if (session === "UNVERIFIED") return { ok: false, reason: REASONS.CALENDAR_UNVERIFIED };
+  if (session === "OPEN" && nowMs - endMs > STALE_MS[kind]) return { ok: false, reason: REASONS.STALE };
+  return { ok: true, sessionState: session };
+}
+
+/**
+ * Pure swap. v1Json is returned unchanged (same object) when source is v1.
+ * fetched = { compat } | { error: reason }.
+ */
+export function applyCards(kind, v1Json, fetched, nowMs) {
+  if (!v1Json || typeof v1Json !== "object" || Array.isArray(v1Json)) return v1Json;
+  if (fetched?.error) {
+    return { ...v1Json, indexCardsSource: "v1-fallback", indexCardsFallbackReason: fetched.error };
+  }
+  const check = validateCompat(kind, fetched?.compat, nowMs);
+  if (!check.ok) {
+    return { ...v1Json, indexCardsSource: "v1-fallback", indexCardsFallbackReason: check.reason };
+  }
+  const c = fetched.compat;
+  return {
+    ...v1Json,
+    sectorCards: c.sectorCards,
+    indexCardsSource: "v2",
+    indexCardsV2: {
+      asOfUtc: c.asOfUtc ?? null,
+      candleStartUtc: c.candleStartUtc ?? null,
+      candleEndUtc: c.candleEndUtc ?? null,
+      status: c.status,
+      sessionState: check.sessionState,
+    },
+  };
+}
+
+/**
+ * The switch. `fetchImpl` and `now` are injectable for tests.
+ */
+export function createCardsV2Switch({ env, fetchImpl, now } = {}) {
+  const clock = now || (() => Date.now());
+  const doFetch = fetchImpl || ((...a) => globalThis.fetch(...a));
+  const cache = new Map(); // kind -> { at, value, inflight }
+  let lastFallbackReason = null;
+
+  async function fetchCompat(kind, cfg) {
+    if (!cfg.token) return { error: REASONS.TOKEN_MISSING };
+    const url = `https://api.github.com/repos/${cfg.repo}/contents/${COMPAT_PATHS[kind]}?ref=${encodeURIComponent(cfg.branch)}`;
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    let timer;
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        try { ctrl?.abort(); } catch { /* ignore */ }
+        resolve({ error: REASONS.FETCH_TIMEOUT });
+      }, cfg.timeoutMs);
+    });
+    const work = (async () => {
+      try {
+        const r = await doFetch(url, {
+          headers: {
+            Accept: "application/vnd.github.raw+json",
+            Authorization: `Bearer ${cfg.token}`,
+            "User-Agent": "frye-engine25-cards-v2-switch",
+            "Cache-Control": "no-cache",
+          },
+          cache: "no-store",
+          signal: ctrl?.signal,
+        });
+        if (!r || !r.ok) return { error: REASONS.FETCH_FAILED, httpStatus: r?.status ?? null };
+        const text = await r.text();
+        try {
+          return { compat: JSON.parse(text) };
+        } catch {
+          return { error: REASONS.INVALID };
+        }
+      } catch {
+        return { error: REASONS.FETCH_FAILED };
+      }
+    })();
+    try {
+      return await Promise.race([work, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function getCompat(kind, cfg) {
+    const t = clock();
+    const hit = cache.get(kind);
+    if (hit && hit.value && t - hit.at < cfg.cacheMs) return hit.value;
+    if (hit && hit.inflight) return hit.inflight;
+    const inflight = fetchCompat(kind, cfg)
+      .catch(() => ({ error: REASONS.ERROR }))
+      .then((value) => {
+        cache.set(kind, { at: clock(), value, inflight: null });
+        return value;
+      });
+    cache.set(kind, { ...(hit || {}), inflight });
+    return inflight;
+  }
+
+  /** Main entry. Returns v1Json itself when the switch is off. Never throws. */
+  async function apply(kind, v1Json) {
+    let cfg;
+    try {
+      cfg = envOf(env);
+      if (cfg.source !== "v2") return v1Json;
+    } catch {
+      return v1Json;
+    }
+    try {
+      const fetched = await getCompat(kind, cfg);
+      const out = applyCards(kind, v1Json, fetched, clock());
+      if (out && out.indexCardsSource === "v1-fallback") lastFallbackReason = out.indexCardsFallbackReason;
+      return out;
+    } catch {
+      lastFallbackReason = REASONS.ERROR;
+      if (!v1Json || typeof v1Json !== "object" || Array.isArray(v1Json)) return v1Json;
+      return { ...v1Json, indexCardsSource: "v1-fallback", indexCardsFallbackReason: REASONS.ERROR };
+    }
+  }
+
+  /** GET /live/index-cards-status body. Probes v2 even while the source is v1. */
+  async function status() {
+    let cfg;
+    try { cfg = envOf(env); } catch { cfg = { source: "v1", token: "" }; }
+    const out = {
+      source: cfg.source,
+      v2Reachable: false,
+      v2AsOfUtc: null,
+      v2HourlyAsOfUtc: null,
+      v2Check: null,
+      lastFallbackReason,
+      tokenConfigured: Boolean(cfg.token),
+      checkedAtUtc: new Date(clock()).toISOString(),
+    };
+    try {
+      const [ten, hour] = await Promise.all([getCompat("intraday", cfg), getCompat("hourly", cfg)]);
+      out.v2Reachable = Boolean(ten && ten.compat);
+      out.v2AsOfUtc = ten?.compat?.asOfUtc ?? null;
+      out.v2HourlyAsOfUtc = hour?.compat?.asOfUtc ?? null;
+      const chk = ten?.error ? { ok: false, reason: ten.error } : validateCompat("intraday", ten?.compat, clock());
+      out.v2Check = chk.ok ? "OK" : chk.reason;
+    } catch {
+      out.v2Check = REASONS.ERROR;
+    }
+    return out;
+  }
+
+  return { apply, status, source: () => envOf(env).source };
+}
+
+let shared = null;
+/** One process-wide switch (env read on each call, so tests can change it). */
+export function getCardsV2Switch() {
+  if (!shared) shared = createCardsV2Switch();
+  return shared;
+}

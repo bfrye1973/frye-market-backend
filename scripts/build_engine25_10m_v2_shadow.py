@@ -13,6 +13,8 @@ Modes
             one file per candle; an existing candle file is replaced only by a
             better reading (status rank, then coverage) built within 15 min of
             the candle end; `latest` only moves forward in candle time.
+            Also writes the v1-shaped compat cards (data/compat/*_cards_v2.json,
+            #826) under the same rules, for the INDEX_CARDS_SOURCE=v2 switch.
   replay    Offline: per-symbol candle files (<SYM>.json) -> one reading per slot.
             Never downloads. Replay uses today's S&P list (survivorship bias: label it).
 
@@ -269,7 +271,7 @@ def _compact(r: Dict[str, Any]) -> Dict[str, Any]:
             "oneHour": views(r.get("oneHour"))}
 
 
-def publish(reading: Dict[str, Any], root: Path, now_ms: int) -> str:
+def publish(reading: Dict[str, Any], root: Path, now_ms: int, color_cfg=None) -> str:
     """Returns the action taken. Pure file logic so it can be tested.
     Every write records publication.publishedAtUtc and a revision number; a replaced
     reading keeps the earlier revisions (priorRevisions) so nothing is backdated."""
@@ -301,12 +303,55 @@ def publish(reading: Dict[str, Any], root: Path, now_ms: int) -> str:
     cur_start = ms_of(cur["tenMinute"]["candleStartUtc"]) if cur and cur.get("tenMinute") else -1
     if start > cur_start or (start == cur_start and action == "REPLACE"):
         write_json(latest, reading)
+    publish_compat(reading, root, now_ms, action, color_cfg)
     return action
+
+
+COMPAT_FILES = {"10m": ("data", "compat", "outlook_intraday_cards_v2.json"),
+                "1h": ("data", "compat", "outlook_hourly_cards_v2.json")}
+
+
+def publish_compat(reading: Dict[str, Any], root: Path, now_ms: int, action: str,
+                   color_cfg=None) -> Dict[str, str]:
+    """v1-shaped compat files (#826), same rules as `latest`: only move forward in candle
+    time; the same candle is rewritten only on REPLACE. 1h file only when a 1h reading exists.
+    Returns {timeframe: action}."""
+    cfg = color_cfg or v2.COLOR_DEFAULTS
+    done = {}
+    for tf, parts in COMPAT_FILES.items():
+        path = root.joinpath(*parts)
+        cur = None
+        if path.exists():
+            try:
+                cur = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                cur = None
+        body = v2.build_compat(reading, tf, cur, cfg)
+        if body is None:
+            done[tf] = "SKIP_NO_CANDLE"
+            continue
+        start = ms_of(body["candleStartUtc"])
+        cur_start = ms_of(cur["candleStartUtc"]) if cur and cur.get("candleStartUtc") else -1
+        if start < cur_start or (start == cur_start and action != "REPLACE"):
+            done[tf] = "KEEP_EXISTING"
+            continue
+        rev = 1
+        if cur and start == cur_start:
+            rev = int((cur.get("publication") or {}).get("revision", 1)) + 1
+        body["publication"] = {"publishedAtUtc": v2.iso(now_ms), "revision": rev}
+        write_json(path, body)
+        done[tf] = "WRITE" if rev == 1 else "REPLACE"
+    return done
 
 
 def cmd_publish(a) -> int:
     reading = json.loads(Path(a.reading).read_text(encoding="utf-8"))
-    print(publish(reading, Path(a.root), parse_now(a.now)))
+    cfg = dict(v2.COLOR_DEFAULTS)
+    for k in cfg:
+        val = getattr(a, f"color_{k}", None)
+        if val is not None:
+            cfg[k] = float(val)
+    print(publish(reading, Path(a.root), parse_now(a.now), cfg))
     return 0
 
 
@@ -355,6 +400,9 @@ def main(argv=None) -> int:
     c.add_argument("--with-1h", action="store_true", help="also build the 1h reading (owner OK required)")
     p = sub.add_parser("publish"); p.add_argument("--reading", required=True)
     p.add_argument("--root", required=True); p.add_argument("--now")
+    for k, dv in v2.COLOR_DEFAULTS.items():   # D7 color thresholds (provisional)
+        p.add_argument(f"--color-{k}", dest=f"color_{k}", type=float, default=None,
+                       help=f"compat card color threshold (default {dv})")
     r = sub.add_parser("replay"); r.add_argument("--bars-dir", required=True)
     r.add_argument("--date", required=True); r.add_argument("--out-dir", required=True)
     r.add_argument("--with-1h", action="store_true")

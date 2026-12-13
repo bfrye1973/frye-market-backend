@@ -644,5 +644,155 @@ class TurnSequence(unittest.TestCase):
                               rd["oneHour"][0]["status"]), (42, None, "THIN"))
 
 
+# ------------------------------------------------------------------ #826 compat cards
+
+def v2card(sector, up=60, down=40, vb=600.0, vs=400.0, status="OK", ms_ok=True, **kw):
+    c = {"sector": sector, "eligible": 200, "observed": 150, "up": up, "down": down,
+         "unchanged": 5, "directionUnknown": 3, "validVolume": 140, "nh": 30, "nl": 10,
+         "buyVolume": vb, "sellVolume": vs, "unchangedVolume": 50.0, "unknownVolume": 25.0,
+         "totalValidVolume": vb + vs + 75.0, "unusualVolume": 7, "coveragePct": 75.0,
+         "upVolumeShareOfTotalPct": round(100 * vb / (vb + vs + 75.0), 2),
+         "downVolumeShareOfTotalPct": round(100 * vs / (vb + vs + 75.0), 2),
+         "stocksUpPct": round(100 * up / (up + down), 2) if up + down else None,
+         "volumeBuyPct": round(100 * vb / (vb + vs), 2) if vb + vs else None,
+         "breadthPct": 75.0, "momentum3Pct": 58.0, "rvolDirectionalPct": 61.0,
+         "status": status, "statusReasons": [] if status == "OK" else ["LOW_COVERAGE"],
+         "metricStatus": {"stocksUpPct": "OK" if ms_ok else "THIN", "volumeBuyPct": "OK",
+                          "breadthPct": "OK", "momentum3Pct": "OK"}}
+    c.update(kw)
+    return c
+
+
+def all_cards(**kw):
+    return [v2card(s, **kw) for s in sorted(v2.V1_ORDER)]   # v2 order is alphabetical
+
+
+def compat_reading(candle="2026-12-14T14:50:00Z", day="2026-12-14", cards=None, one=None, status="OK"):
+    r = {"status": status, "sessionDate": day, "builtAtUtc": "2026-12-14T15:01:10Z",
+         "tenMinute": {"candleStartUtc": candle,
+                       "candleEndUtc": v2.iso(ms(candle) + B),
+                       "views": {"all": {"totals": {"coveragePct": 80.0},
+                                         "sectorCards": all_cards() if cards is None else cards}}},
+         "oneHour": None}
+    if one is not None:
+        r["oneHour"] = {"hourStartUtc": "2026-12-14T14:30:00Z", "hourEndUtc": "2026-12-14T15:30:00Z",
+                        "durationMinutes": 60, "partial": False,
+                        "views": {"all": {"sectorCards": one}}}
+    return r
+
+
+class CompatCards(unittest.TestCase):
+    def test_eleven_cards_in_v1_order_with_v1_names(self):
+        src = all_cards()
+        src[0]["sector"] = "tech"                 # alias still maps
+        cards, state = v2.compat_cards(src, None)
+        self.assertEqual([c["sector"] for c in cards], v2.V1_ORDER)
+        self.assertEqual(len(cards), 11)
+        self.assertEqual(set(state), set(v2.V1_ORDER))
+        self.assertEqual(v2.canonical_sector("Healthcare"), "Health Care")
+
+    def test_field_mapping(self):
+        c = v2.compat_card("Energy", v2card("Energy", up=66, down=34, vb=700.0, vs=300.0), None)
+        v1_keys = {"sector", "breadth_pct", "momentum_pct", "outlook", "nh", "nl", "up", "down",
+                   "stocksScanned", "stocksWithVolume", "advancingVolume", "decliningVolume",
+                   "unchangedVolume", "totalVolume", "advancingVolumePct", "decliningVolumePct"}
+        self.assertTrue(v1_keys <= set(c))
+        self.assertEqual(c["breadth_pct"], 75.0)
+        self.assertEqual(c["momentum_pct"], 66.0)          # stocksUpPct, new rule
+        self.assertEqual((c["nh"], c["nl"], c["up"], c["down"]), (30, 10, 66, 34))
+        self.assertEqual((c["stocksScanned"], c["stocksWithVolume"]), (200, 140))
+        self.assertEqual((c["advancingVolume"], c["decliningVolume"], c["unchangedVolume"]), (700.0, 300.0, 75.0))
+        self.assertEqual(c["totalVolume"], 1075.0)
+        self.assertAlmostEqual(c["advancingVolumePct"], 65.12, places=2)
+        self.assertAlmostEqual(c["decliningVolumePct"], 27.91, places=2)
+        self.assertEqual(c["outlook"], "Bullish")
+        for k in ("status", "metricStatus", "volumeBuyPct", "momentum3Pct", "rvolDirectionalPct",
+                  "unusualVolume", "coveragePct"):
+            self.assertIn(k, c["v2"])
+        self.assertEqual(c["v2"]["volumeBuyPct"], 70.0)
+
+    def test_colors_enter_and_hysteresis(self):
+        col = v2.card_color
+        self.assertEqual(col(55, 55, None), "Bullish")
+        self.assertEqual(col(55, 54.9, None), "Neutral")
+        self.assertEqual(col(45, 45, None), "Bearish")
+        self.assertEqual(col(52, 51, "Bullish"), "Bullish")      # stays while both >= 51
+        self.assertEqual(col(52, 50.9, "Bullish"), "Neutral")
+        self.assertEqual(col(52, 51, "Neutral"), "Neutral")      # not enough to enter
+        self.assertEqual(col(48, 49, "Bearish"), "Bearish")      # stays while both <= 49
+        self.assertEqual(col(48, 49.1, "Bearish"), "Neutral")
+        self.assertEqual(col(40, 44, "Bullish"), "Bearish")      # straight across
+        self.assertEqual(col(None, 60, None), "Neutral")
+        cfg = dict(v2.COLOR_DEFAULTS, enterBull=60)
+        self.assertEqual(col(58, 58, None, cfg=cfg), "Neutral")  # thresholds configurable
+
+    def test_thin_and_unavailable_never_colored_or_fabricated(self):
+        thin = v2.compat_card("Utilities", v2card("Utilities", up=90, down=10, status="THIN"), "Bullish")
+        self.assertEqual(thin["outlook"], "Neutral")
+        self.assertEqual(thin["v2"]["status"], "THIN")
+        mthin = v2.compat_card("Utilities", v2card("Utilities", up=90, down=10, ms_ok=False), "Bullish")
+        self.assertEqual(mthin["outlook"], "Neutral")
+        un = v2card("Energy", status="UNAVAILABLE", stocksUpPct=None, volumeBuyPct=None, breadthPct=None)
+        c = v2.compat_card("Energy", un, "Bullish")
+        self.assertIsNone(c["breadth_pct"])
+        self.assertIsNone(c["momentum_pct"])
+        self.assertEqual((c["outlook"], c["v2"]["status"]), ("Neutral", "UNAVAILABLE"))
+        miss = v2.compat_card("Energy", None, None)
+        self.assertIsNone(miss["breadth_pct"])
+        self.assertIsNone(miss["stocksScanned"])
+        self.assertEqual(miss["v2"]["status"], "UNAVAILABLE")
+        cards, _ = v2.compat_cards([v2card("Energy")], None)       # 10 sectors missing
+        self.assertEqual(len(cards), 11)
+        self.assertEqual(sum(c["v2"]["status"] == "UNAVAILABLE" for c in cards), 10)
+
+    def test_color_state_carries_within_session_resets_next_session(self):
+        hot = all_cards(up=60, down=40, vb=600.0, vs=400.0)
+        warm = all_cards(up=52, down=48, vb=520.0, vs=480.0)
+        a = v2.build_compat(compat_reading(cards=hot), "10m")
+        self.assertEqual(a["colorState"]["Energy"], "Bullish")
+        b = v2.build_compat(compat_reading("2026-12-14T15:00:00Z", cards=warm), "10m", a)
+        self.assertEqual(b["colorState"]["Energy"], "Bullish")    # hysteresis keeps it
+        c = v2.build_compat(compat_reading("2026-12-15T14:30:00Z", day="2026-12-15", cards=warm), "10m", b)
+        self.assertEqual(c["colorState"]["Energy"], "Neutral")    # new session starts Neutral
+        # replacing the same candle reuses that candle's input state, not its output
+        fresh = v2.build_compat(compat_reading(cards=warm), "10m", a)
+        self.assertEqual(fresh["colorStateIn"], {})
+        self.assertEqual(fresh["colorState"]["Energy"], "Neutral")
+
+    def test_compat_body_and_1h(self):
+        r = compat_reading()
+        body = v2.build_compat(r, "10m")
+        for k in ("schema", "asOfUtc", "candleStartUtc", "candleEndUtc", "sessionDate", "status",
+                  "sectorCards", "colorState"):
+            self.assertIn(k, body)
+        self.assertEqual(body["candleEndUtc"], "2026-12-14T15:00:00Z")
+        self.assertIsNone(v2.build_compat(r, "1h"))
+        r1 = compat_reading("2026-12-14T15:20:00Z", one=all_cards(up=30, down=70, vb=300.0, vs=700.0))
+        h = v2.build_compat(r1, "1h")
+        self.assertEqual((h["candleStartUtc"], h["candleEndUtc"]), ("2026-12-14T14:30:00Z", "2026-12-14T15:30:00Z"))
+        self.assertEqual([c["sector"] for c in h["sectorCards"]], v2.V1_ORDER)
+        self.assertEqual(h["sectorCards"][0]["outlook"], "Bearish")
+
+    def test_publish_writes_compat_monotonic_and_1h_only_when_present(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            p10 = root / "data" / "compat" / "outlook_intraday_cards_v2.json"
+            p1h = root / "data" / "compat" / "outlook_hourly_cards_v2.json"
+            end = ms("2026-12-14T15:00:00Z")
+            self.assertEqual(cli.publish(compat_reading(), root, end + M), "WRITE")
+            self.assertTrue(p10.exists())
+            self.assertFalse(p1h.exists())
+            j = json.loads(p10.read_text())
+            self.assertEqual((j["publication"]["revision"], j["candleStartUtc"]), (1, "2026-12-14T14:50:00Z"))
+            r = compat_reading("2026-12-14T15:20:00Z", one=all_cards())
+            self.assertEqual(cli.publish(r, root, end + 31 * M), "WRITE")
+            self.assertTrue(p1h.exists())
+            # an older candle never moves the compat file back
+            self.assertEqual(cli.publish(compat_reading("2026-12-14T15:10:00Z"), root, end + 32 * M), "WRITE")
+            self.assertEqual(json.loads(p10.read_text())["candleStartUtc"], "2026-12-14T15:20:00Z")
+            # no per-stock data in the compat file
+            self.assertNotIn("bars", p10.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
