@@ -1171,3 +1171,9 @@ Newest at the bottom. One short entry per work session.
 - Owner decisions recorded in ENGINE29.md "Card rebuild decisions" item 6. Case #2 (synthetic Dec 11 open, SELL 7,068 line) → BUYERS_TRAPPED with SWEPT_AND_HELD proof. v1 golden byte-identical.
 - Data calls: +1 call per build to our own backend (≈480/day at the 3-min cadence, ~2 KB each; first build ≈170 KB). No new paid data.
 - Note: Engine 18 lines are refused while their contract differs from Engine 29's 5m bars (Engine 18 on ESH7 while the 5m provider still resolves ESZ6 → `ENGINE18_CONTRACT_DIFFERS_FROM_5M`, no lines, no proof lines).
+
+## 2026-12-13 ~11:45 AZ — Engine 29 Manager (Claude): card plan with Engine 18 locked
+- Merged today: #825 (Active Move), #829 (Levels & Traps), #834 (Engine 18 step 1).
+- Owner locked the card plan with Engine 18 (ENGINE29.md "Card plan with Engine 18") and the 1H rule **(b)+(d)**: 1h swing structure + who controlled each finished hour by Engine 18 delta.
+- Roll: Engine 11 switches `ES_CONTRACT_OVERRIDE` to ESH7 at 3:55 PM AZ (owner-approved); roll gap +63.75. Engine 18 per-minute flow: Engine 18 PRs #835/#836 (18D audit, owner merge).
+- Next: developer Assignment 6 — Squeeze card.
