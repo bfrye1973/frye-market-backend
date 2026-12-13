@@ -10,6 +10,9 @@ import {
   resolveEngine29LevelsTraps,
   levelsTrapsMemoryFromCard,
   levelsAt,
+  h1SwingLevelsAt,
+  priorSessionAt,
+  H1_SWING_LOOKBACK_MS,
   ENGINE29_V2_LEVELS_TRAPS_SCHEMA,
   ENGINE29_V2_LEVELS_TRAPS_MEMORY_SCHEMA,
   TOUCH_DISTANCE_PTS,
@@ -45,8 +48,8 @@ const bars5m = (bars, { contract = "ESH7", status = "OK" } = {}) => ({ available
 const submicro = (prices, publishedAt = "2026-12-10T00:00:00Z") => ({ available: true, levels: prices.map((price) => ({ price })), levelCount: prices.length, publishedAt });
 const zone = (over = {}) => ({ available: true, inZone: true, zones: [{ id: "Z1", low: 6990, high: 7030, midline: 7025 }], ...over });
 
-function build(bars, now, { sub = submicro([7010, 6990]), gate = null, memory = null, contract = "ESH7", status = "OK" } = {}) {
-  const card = resolveEngine29LevelsTraps({ bars5m: bars5m(bars, { contract, status }), submicro: sub, zoneGate: gate, priorMemory: memory, now });
+function build(bars, now, { sub = submicro([7010, 6990]), gate = null, memory = null, contract = "ESH7", status = "OK", h1 = null } = {}) {
+  const card = resolveEngine29LevelsTraps({ bars5m: bars5m(bars, { contract, status }), submicro: sub, zoneGate: gate, bars1h: h1, priorMemory: memory, now });
   return { card, memory: levelsTrapsMemoryFromCard(card, memory) };
 }
 // One build a minute after each bar closes, memory carried through.
@@ -348,12 +351,13 @@ test("evidence only: no buy / sell / long / short / GO / entry words (LONG_RISK 
 // ---------- Case #1 (synthetic, shape of Dec 10) ----------
 
 test("Case #1: SELLERS_TRAPPED at the 07:20 bar close (pre-market low 7,186), BUYERS_TRAPPED at the 07:40 bar close (0.5 pt over 7,273.25)", () => {
-  const sub = submicro([7273.25], "2026-12-10T12:00:00Z"); // 7,273.25 fed as a synthetic Submicro level
+  // 7,273.25 comes from the fixture's synthetic 1h swing high (owner Dec 13: 1h swings of the last 24 h); no Submicro level.
+  const h1 = { bars: CASE1.bars1h, contract: "ESZ6" };
   let memory = null;
   const fired = [];
   for (const b of CASE1.bars) {
     const now = b.time + 5 * MIN + MIN; // build ~1 min after each bar closes
-    const r = build(CASE1.bars, now, { sub, contract: "ESZ6", memory });
+    const r = build(CASE1.bars, now, { sub: null, h1, contract: "ESZ6", memory });
     memory = r.memory;
     for (const e of r.card.newEvents) fired.push({ ...e, seenAt: now });
   }
@@ -370,6 +374,7 @@ test("Case #1: SELLERS_TRAPPED at the 07:20 bar close (pre-market low 7,186), BU
   assert.equal(azOf(buyers.barCloseTime), "07:45");
   assert.equal(buyers.pastLevelPts, 0.5);
   assert.equal(buyers.barsToCloseBack, 0);
+  assert.deepEqual(buyers.levelSources, ["h1_swing"]);
   assert.ok(buyers.seenAt <= AZ("07:46"));
   // the session high 7,262 broken at 07:40 is trapped too once 07:50 closes back below it
   const sessionHigh = fired.find((e) => e.type === "BUYERS_TRAPPED" && e.level === 7262);
@@ -378,10 +383,17 @@ test("Case #1: SELLERS_TRAPPED at the 07:20 bar close (pre-market low 7,186), BU
   assert.ok(!fired.some((e) => e.level === 7186 && e.seenAt < AZ("07:25")));
 });
 
-test("Case #1 without the 7,273.25 Submicro level: the buyers' trap at 07:40 does not fire (it is not a recent level)", () => {
+test("Case #1 with only 5m levels (no 1h swing, no Submicro level): the buyers' trap at 07:40 does not fire", () => {
   const { card } = build(CASE1.bars, AZ("08:31"), { sub: null, contract: "ESZ6" });
   assert.ok(!card.newEvents.some((e) => azOf(e.barTime) === "07:40" && e.type === "BUYERS_TRAPPED"));
   assert.ok(card.newEvents.some((e) => azOf(e.barTime) === "07:20" && e.type === "SELLERS_TRAPPED" && e.level === 7186));
+});
+
+test("Case #1: the same 7,273.25 as a Submicro level also fires (sources merge when both exist)", () => {
+  const { card } = build(CASE1.bars, AZ("08:31"), { sub: submicro([7273.25], "2026-12-10T12:00:00Z"), h1: { bars: CASE1.bars1h, contract: "ESZ6" }, contract: "ESZ6" });
+  const e = card.newEvents.find((x) => x.type === "BUYERS_TRAPPED" && x.level === 7273.25);
+  assert.equal(azOf(e.barTime), "07:40");
+  assert.deepEqual(e.levelSources.sort(), ["ENGINE22_SUBMICRO", "h1_swing"]);
 });
 
 test("Case #1 in zone: an owner zone around the top turns the 07:40 buyers' trap into LONG_RISK, expiring 30 min later", () => {
@@ -400,6 +412,82 @@ test("Case #1 in zone: an owner zone around the top turns the 07:40 buyers' trap
   assert.equal(flags["08:05"], true);
   assert.equal(flags["08:10"], false, `expired after ${WARNING_EXPIRY_BARS} bars`);
   assert.equal(memory.recentlyCleared.find((w) => w.level === 7273.25).clearReason, "EXPIRED_AFTER_N_BARS");
+});
+
+// ---------- 1h swings and prior session (owner Dec 13) ----------
+
+const H = 60 * MIN;
+const h1Series = (highs, lows, start = AZ("05:00") - highs.length * H) =>
+  highs.map((h, i) => ({ time: start + i * H, open: (h + lows[i]) / 2, high: h, low: lows[i], close: (h + lows[i]) / 2 }));
+
+test("1h swings: finished 1h bars only, confirmed by two bars each side, last 24 h only", () => {
+  const bars = h1Series([7000, 7010, 7030, 7015, 7005, 7001], [6950, 6945, 6940, 6955, 6946, 6950]);
+  const confirmAt = bars[4].time + H; // bar 4 finished -> swing at bar 2 confirmed
+  assert.deepEqual(h1SwingLevelsAt(bars, confirmAt - 1).map((s) => s.price), [], "not before the 2nd bar after it finishes");
+  assert.deepEqual(h1SwingLevelsAt(bars, confirmAt).map((s) => [s.price, s.kind]), [[7030, "HIGH"], [6940, "LOW"]]);
+  assert.deepEqual(h1SwingLevelsAt(bars, bars[2].time + H1_SWING_LOOKBACK_MS + 1), [], "older than 24 h: dropped");
+});
+
+test("1h swings: tagged h1_swing; another contract or unknown contract is skipped with a reason", () => {
+  const h1 = { bars: h1Series([7000, 7005, 7010.5, 7006, 7004], [6950, 6951, 6952, 6953, 6954]), contract: "ESH7" };
+  const bars = series({ 4: { high: 7011, close: 7005 } });
+  const { card } = build(bars, closeOf(11) + MIN, { sub: null, h1 });
+  const e = card.newEvents.find((x) => x.level === 7010.5);
+  assert.equal(e.type, "BUYERS_TRAPPED");
+  assert.deepEqual(e.levelSources, ["h1_swing"]);
+  assert.equal(card.sources.h1Swings.available, true);
+  const other = build(bars, closeOf(11) + MIN, { sub: null, h1: { ...h1, contract: "ESZ6" } }).card;
+  assert.equal(other.sources.h1Swings.reason, "H1_CONTRACT_DIFFERS_FROM_5M");
+  assert.ok(!other.newEvents.some((x) => x.level === 7010.5));
+  assert.equal(build(bars, closeOf(11) + MIN, { sub: null, h1: { bars: h1.bars } }).card.sources.h1Swings.reason, "H1_CONTRACT_UNKNOWN");
+  assert.equal(build(bars, closeOf(11) + MIN, { sub: null }).card.sources.h1Swings.reason, "H1_BARS_NOT_LOADED");
+});
+
+// Prior Globex session (Dec 9 16:00 AZ -> Dec 10 15:00 AZ) as 5m bars, then the current session.
+function twoSessions({ priorFrom = Date.parse("2026-12-09T16:00:00-07:00"), priorHigh = 7040, priorLow = 6960 } = {}) {
+  const out = [];
+  for (let t = priorFrom; t < Date.parse("2026-12-10T15:00:00-07:00"); t += 5 * MIN) out.push({ time: t, ...Q });
+  out[10] = { ...out[10], high: priorHigh };
+  out[20] = { ...out[20], low: priorLow };
+  const cur = Date.parse("2026-12-10T16:00:00-07:00");
+  for (let i = 0; i < 12; i += 1) out.push({ time: cur + i * 5 * MIN, ...Q, ...(i === 0 ? { high: 7020, low: 6980 } : {}) });
+  return { bars: out, cur };
+}
+
+test("prior session: yesterday's full Globex high / low, tagged prior_session, same 5m bars (same contract)", () => {
+  const { bars, cur } = twoSessions();
+  const p = priorSessionAt(bars, cur + 30 * MIN);
+  assert.equal(p.available, true);
+  assert.deepEqual([p.high, p.low], [7040, 6960]);
+  assert.equal(p.sessionStart, new Date(Date.parse("2026-12-09T16:00:00-07:00")).toISOString());
+  const lv = levelsAt({ bars, barTime: cur + 30 * MIN });
+  assert.deepEqual(lv.filter((l) => l.sources.includes("prior_session")).map((l) => l.price), [6960, 7040]);
+  // a poke over yesterday's high + close back below -> BUYERS_TRAPPED at 7,040
+  const poke = bars.map((b) => (b.time === cur + 5 * 5 * MIN ? { ...b, high: 7040.5, close: 7010 } : b));
+  const { card } = build(poke, cur + 12 * 5 * MIN, { sub: null });
+  const e = card.newEvents.find((x) => x.level === 7040);
+  assert.equal(e.type, "BUYERS_TRAPPED");
+  assert.deepEqual(e.levelSources, ["prior_session"]);
+  assert.equal(card.sources.priorSession.available, true);
+});
+
+test("prior session: skipped with a reason when not covered by the bars", () => {
+  assert.equal(priorSessionAt(series(), at(5)).reason, "PRIOR_SESSION_NOT_IN_BARS");
+  const { bars, cur } = twoSessions({ priorFrom: Date.parse("2026-12-10T02:00:00-07:00") }); // starts 10 h late
+  assert.equal(priorSessionAt(bars, cur + 30 * MIN).reason, "PRIOR_SESSION_INCOMPLETE");
+  assert.ok(!levelsAt({ bars, barTime: cur + 30 * MIN }).some((l) => l.sources.includes("prior_session")));
+});
+
+test("prior session: on Sunday night the prior session is Friday's (weekend has no bars)", () => {
+  const fri = [];
+  for (let t = Date.parse("2026-12-10T16:00:00-07:00"); t < Date.parse("2026-12-11T15:00:00-07:00"); t += 5 * MIN) fri.push({ time: t, ...Q });
+  fri[3] = { ...fri[3], high: 7050 };
+  const sun = Date.parse("2026-12-13T16:00:00-07:00");
+  const bars = [...fri, { time: sun, ...Q }, { time: sun + 5 * MIN, ...Q }];
+  const p = priorSessionAt(bars, sun + 10 * MIN);
+  assert.equal(p.available, true);
+  assert.equal(p.high, 7050);
+  assert.equal(p.sessionStart, new Date(Date.parse("2026-12-10T16:00:00-07:00")).toISOString());
 });
 
 // ---------- lane isolation ----------
@@ -453,6 +541,7 @@ test("lane wiring: the card gets the foundations' 5m bars, Submicro levels and z
   assert.equal(seen.bars5m.contract, "ESZ6");
   assert.equal(seen.submicro.available, false);
   assert.equal(seen.zoneGate.available, false);
+  assert.deepEqual(seen.bars1h, { bars: [], contract: null }, "the anchor's 1h bars (none in this stub), no extra call");
   // foundations down -> card says unavailable, build fine
   const out = await buildEngine29CrossMarketStress(buildArgs({ loadFoundationInputsV2: async () => { throw new Error("5m feed down"); } }));
   assert.equal(out.marketCharacter.vnext.cards.levelsTraps.available, false);

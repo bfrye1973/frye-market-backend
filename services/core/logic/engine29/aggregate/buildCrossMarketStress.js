@@ -398,6 +398,8 @@ export async function buildEngine29CrossMarketStress({
         bars5m: inputs?.bars5m ?? null,
         submicro: inputs?.submicro ?? null,
         zoneGate: inputs?.zoneGate ?? null,
+        // the anchor's 1h bars (already loaded; no new data call)
+        bars1h: { bars: esAnchor?.structure?.tactical?.bars || [], contract: esAnchor?.resolvedSymbol ?? null },
         priorMemory: priorLevelsTraps,
         now,
       });

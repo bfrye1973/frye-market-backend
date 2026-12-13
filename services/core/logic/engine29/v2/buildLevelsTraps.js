@@ -11,7 +11,9 @@
 // Two jobs (owner):
 //   1. Always on (chart + learning): levels = pre-market high/low, session
 //      high/low, last finished 5m swing highs/lows, Engine 22 Submicro levels
-//      (same contract only). Every trap / rejection is an event in a log.
+//      (same contract only), 1h swing highs/lows of the last 24 hours and the
+//      prior full Globex session's high/low (owner Dec 13 10:56 AZ). Every
+//      trap / rejection is an event in a log.
 //   2. In zone (warning flags): only while the Engine 26 zone gate says price
 //      is in an owner zone. Levels add that zone's edges and midline; a trap at
 //      a level inside the zone sets LONG_RISK (buyers trapped) / SHORT_RISK
@@ -31,7 +33,7 @@
 // volume vote; Engine 6 owns trade permission.
 
 import { finishedBars, ENGINE29_TIMEFRAME_MS } from "./finishedBars.js";
-import { buildRecentLevels, globexSessionStartMs } from "./recentLevels.js";
+import { buildRecentLevels, globexSessionStartMs, SWING_STRENGTH } from "./recentLevels.js";
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
 
 export const ENGINE29_V2_LEVELS_TRAPS_SCHEMA = "engine29.vnext.levelsTraps.v1";
@@ -61,6 +63,13 @@ export const WARNING_EXPIRY_BARS = 6;
 // ~3 min), never to older catch-up bars (no lookahead).
 export const LIVE_BAR_MAX_AGE_MS = 10 * 60 * 1000;
 
+// 1h swing highs / lows (owner Dec 13): finished ES 1h bars (the anchor's 1h
+// bars, no new data call), swing strength as on 5m, swings from the last 24 h.
+export const H1_SWING_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+// Prior session high / low: only when the 5m bars cover the prior session from
+// (near) its 18:00 ET open; otherwise skipped with a reason.
+export const PRIOR_SESSION_START_TOLERANCE_MS = 30 * 60 * 1000;
+
 export const EVENT_LOG_MAX = 500;
 export const PUBLISHED_EVENTS_MAX = 20;
 export const RECENTLY_CLEARED_MAX = 10;
@@ -87,6 +96,8 @@ export const LEVEL_SOURCES = Object.freeze({
   ZONE_EDGE_LOW: "ZONE_EDGE_LOW",
   ZONE_EDGE_HIGH: "ZONE_EDGE_HIGH",
   ZONE_MIDLINE: "ZONE_MIDLINE",
+  H1_SWING: "h1_swing", // owner tag (Dec 13)
+  PRIOR_SESSION: "prior_session", // owner tag (Dec 13)
 });
 
 const BAR_MS = ENGINE29_TIMEFRAME_MS["5m"];
@@ -107,8 +118,39 @@ function zonesContaining(zoneGate, price) {
   return (zoneGate.zones || []).filter((z) => fin(z.low) && fin(z.high) && price >= z.low && price <= z.high);
 }
 
+// 1h swing highs / lows confirmed by `barTime` (finished 1h bars only), set in
+// the 24 h before it. Same swing rule as the 5m swings.
+export function h1SwingLevelsAt(bars1h, barTime, n = SWING_STRENGTH) {
+  const bars = finishedBars(bars1h, "1h", barTime).filter((b) => fin(b.high) && fin(b.low));
+  const out = [];
+  for (let i = n; i < bars.length - n; i += 1) {
+    if (bars[i].time < barTime - H1_SWING_LOOKBACK_MS) continue;
+    const side = [...bars.slice(i - n, i), ...bars.slice(i + 1, i + 1 + n)];
+    if (side.every((b) => bars[i].high > b.high)) out.push({ price: bars[i].high, kind: "HIGH", at: iso(bars[i].time) });
+    if (side.every((b) => bars[i].low < b.low)) out.push({ price: bars[i].low, kind: "LOW", at: iso(bars[i].time) });
+  }
+  return out;
+}
+
+// High / low of the last full Globex session before the one that contains
+// `barTime`, from the same 5m bars (one contract: the provider returns that
+// contract's own bars). Skipped with a reason when not covered.
+export function priorSessionAt(bars, barTime) {
+  const start = globexSessionStartMs(barTime);
+  const before = bars.filter((b) => b.time < start && fin(b.high) && fin(b.low));
+  if (!before.length) return { available: false, reason: "PRIOR_SESSION_NOT_IN_BARS" };
+  const priorStart = globexSessionStartMs(before.at(-1).time);
+  const session = before.filter((b) => b.time >= priorStart);
+  if (session[0].time - priorStart > PRIOR_SESSION_START_TOLERANCE_MS) {
+    return { available: false, reason: "PRIOR_SESSION_INCOMPLETE", sessionStart: iso(priorStart) };
+  }
+  let high = session[0], low = session[0];
+  for (const b of session) { if (b.high > high.high) high = b; if (b.low < low.low) low = b; }
+  return { available: true, reason: null, sessionStart: iso(priorStart), high: high.high, highAt: iso(high.time), low: low.low, lowAt: iso(low.time), barCount: session.length };
+}
+
 // The level set as it stood when the bar at `barTime` opened.
-export function levelsAt({ bars, barTime, submicro = null, zoneGate = null, live = false }) {
+export function levelsAt({ bars, barTime, submicro = null, zoneGate = null, live = false, bars1h = null }) {
   const map = new Map();
   const add = (price, source) => {
     if (!fin(price)) return;
@@ -124,6 +166,14 @@ export function levelsAt({ bars, barTime, submicro = null, zoneGate = null, live
   add(recent.session?.low, LEVEL_SOURCES.SESSION_LOW);
   for (const s of recent.swingHighs) add(s.price, LEVEL_SOURCES.SWING_HIGH);
   for (const s of recent.swingLows) add(s.price, LEVEL_SOURCES.SWING_LOW);
+  if (Array.isArray(bars1h) && bars1h.length) {
+    for (const s of h1SwingLevelsAt(bars1h, barTime)) add(s.price, LEVEL_SOURCES.H1_SWING);
+  }
+  const prior = priorSessionAt(bars, barTime);
+  if (prior.available) {
+    add(prior.high, LEVEL_SOURCES.PRIOR_SESSION);
+    add(prior.low, LEVEL_SOURCES.PRIOR_SESSION);
+  }
   if (submicroUsableFor(submicro, barTime, live)) {
     for (const l of submicro.levels) add(Number(l.price), LEVEL_SOURCES.SUBMICRO);
   }
@@ -229,7 +279,7 @@ function ageWarnings(warnings, bar, cleared) {
   return keep;
 }
 
-function processBar({ bar, prev, bars, st, submicro, zoneGate, contract, live, now }) {
+function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract, live, now }) {
   const events = [];
   st.warnings = ageWarnings(st.warnings, bar, st.cleared);
 
@@ -250,7 +300,7 @@ function processBar({ bar, prev, bars, st, submicro, zoneGate, contract, live, n
     const open = new Set(st.pending.map((p) => p.key));
     for (const done of events) open.add(levelKey(done.level)); // same level, same bar: counted once
     const runs = {};
-    for (const level of levelsAt({ bars, barTime: bar.time, submicro, zoneGate, live })) {
+    for (const level of levelsAt({ bars, barTime: bar.time, submicro, zoneGate, live, bars1h })) {
       if (open.has(level.key) || prev.close === level.price) continue;
       const resistance = prev.close < level.price;
       const past = resistance ? bar.high > level.price : bar.low < level.price;
@@ -287,6 +337,18 @@ function processBar({ bar, prev, bars, st, submicro, zoneGate, contract, live, n
 
 // ---------- card ----------
 
+// The anchor's 1h bars, used only in the same contract as the 5m bars.
+function h1BarsFor(bars1h, contract, sessionStart, now) {
+  if (!bars1h || !Array.isArray(bars1h.bars) || !bars1h.bars.length) return { bars: [], reason: "H1_BARS_NOT_LOADED", contract: null };
+  const c = normalizeEsContract(bars1h.contract);
+  if (!c) return { bars: [], reason: "H1_CONTRACT_UNKNOWN", contract: null };
+  if (c !== contract) return { bars: [], reason: "H1_CONTRACT_DIFFERS_FROM_5M", contract: c };
+  // Enough history for a 24 h window plus swing confirmation, from the earliest bar this build can process.
+  const from = sessionStart - H1_SWING_LOOKBACK_MS - 6 * ENGINE29_TIMEFRAME_MS["1h"];
+  const bars = finishedBars(bars1h.bars, "1h", now).filter((b) => b.time >= from);
+  return { bars, reason: bars.length ? null : "H1_NO_FINISHED_BARS", contract: c };
+}
+
 function freshnessOf(bars5m) {
   const status = bars5m?.freshness?.status ?? null;
   const staleReason = !bars5m ? "ES_5M_NOT_LOADED"
@@ -316,6 +378,7 @@ export function resolveEngine29LevelsTraps({
   bars5m = null, // foundations' loadEs5mBars result
   submicro = null, // foundations' readSubmicroLevels result
   zoneGate = null, // foundations' readZoneGate result
+  bars1h = null, // { bars, contract }: the anchor's finished ES 1h bars (no new data call)
   priorMemory = null,
   now = Date.now(),
 } = {}) {
@@ -376,6 +439,7 @@ export function resolveEngine29LevelsTraps({
 
   const bars = finishedBars(bars5m.bars, "5m", now);
   const sessionStart = globexSessionStartMs(now);
+  const h1 = h1BarsFor(bars1h, contract, sessionStart, now);
   const from = Number.isFinite(lastProcessed) ? Math.max(sessionStart, lastProcessed + BAR_MS) : sessionStart;
   const liveFrom = Number(now) - LIVE_BAR_MAX_AGE_MS;
   const newEvents = [];
@@ -384,14 +448,14 @@ export function resolveEngine29LevelsTraps({
     const bar = bars[i];
     if (bar.time < from) continue;
     const live = bar.time + BAR_MS >= liveFrom;
-    newEvents.push(...processBar({ bar, prev: bars[i - 1] || null, bars, st, submicro, zoneGate, contract, live, now }));
+    newEvents.push(...processBar({ bar, prev: bars[i - 1] || null, bars, bars1h: h1.bars, st, submicro, zoneGate, contract, live, now }));
     lastProcessed = bar.time;
     processed += 1;
   }
 
   const latest = bars.at(-1) || null;
   const currentLevels = latest
-    ? levelsAt({ bars, barTime: latest.time + BAR_MS, submicro, zoneGate, live: latest.time + BAR_MS >= liveFrom })
+    ? levelsAt({ bars, bars1h: h1.bars, barTime: latest.time + BAR_MS, submicro, zoneGate, live: latest.time + BAR_MS >= liveFrom })
     : [];
   const allEvents = [...(mem?.events || []), ...newEvents];
   const contractEvents = allEvents.filter((e) => e.contract === contract);
@@ -415,6 +479,11 @@ export function resolveEngine29LevelsTraps({
         ? { available: true, levelCount: submicro.levelCount ?? submicro.levels?.length ?? 0, publishedAt: submicro.publishedAt ?? null,
           appliedTo: Number.isFinite(toMs(submicro.publishedAt)) ? "BARS_AFTER_PUBLISH" : "LIVE_BARS_ONLY" }
         : { available: false, reason: submicro?.reason ?? "NOT_LOADED" },
+      h1Swings: h1.bars.length
+        ? { available: true, contract: h1.contract, lookbackHours: H1_SWING_LOOKBACK_MS / 3600000,
+          swings: latest ? h1SwingLevelsAt(h1.bars, latest.time + BAR_MS) : [] }
+        : { available: false, reason: h1.reason },
+      priorSession: latest ? priorSessionAt(bars, latest.time + BAR_MS) : { available: false, reason: "NO_FINISHED_5M_BARS" },
       zoneGate: zoneGate?.available
         ? { available: true, inZone: zoneGate.inZone, zoneIds: (zoneGate.zones || []).map((z) => z.id), asOf: zoneGate.asOf ?? null }
         : { available: false, reason: zoneGate?.reason ?? "NOT_LOADED", inZone: null },
