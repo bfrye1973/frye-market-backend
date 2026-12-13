@@ -55,6 +55,7 @@ import {
 import { engine18MinutesOf, summarizeEngine18ForCard } from "./engine18Levels.js";
 import { NOT_AVAILABLE } from "./readEngine18LevelRecord.js";
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
+import { checkSourceClock } from "./clockSkew.js";
 
 export const ENGINE29_V2_SQUEEZE_SCHEMA = "engine29.vnext.squeeze.v1";
 export const ENGINE29_V2_SQUEEZE_MEMORY_SCHEMA = "engine29.vnext.squeeze.memory.v1";
@@ -218,7 +219,9 @@ export function participationAt(read, { barCloseMs, now, direction, live }) {
   const ts = read.diagnostics?.lastKnownIntraday?.sourceTimestamp ?? read.freshness?.intraday?.sourceTimestamp ?? null;
   const tsMs = toMs(ts);
   if (!Number.isFinite(tsMs)) return off("ENGINE25_SOURCE_TIME_UNKNOWN");
-  if (tsMs > Number(now)) return off("ENGINE25_SOURCE_FROM_THE_FUTURE", { sourceTimestamp: ts });
+  // Engine 25 writes its file with its own clock: up to 60 s skew accepted (#848).
+  const clock = checkSourceClock(tsMs, now);
+  if (clock.future) return off("ENGINE25_SOURCE_FROM_THE_FUTURE", { sourceTimestamp: ts, clockSkewMs: clock.clockSkewMs });
   const up = Number(read.participation?.upDown?.intradayUp);
   const down = Number(read.participation?.upDown?.intradayDown);
   const total = fin(up) && fin(down) ? up + down : NaN;
@@ -230,6 +233,7 @@ export function participationAt(read, { barCloseMs, now, direction, live }) {
     reason: total > 0 ? null : "ENGINE25_UP_DOWN_COUNTS_MISSING",
     gated: false,
     sourceTimestamp: new Date(tsMs).toISOString(),
+    clockSkewMs: clock.clockSkewMs,
     ageAtBarCloseMs: barCloseMs - tsMs, // negative = read after the bar closed (same build)
     readAfterBarClose: tsMs > barCloseMs,
     freshnessState: state,
