@@ -11,7 +11,8 @@
 // Two jobs (owner):
 //   1. Always on (chart + learning): levels = pre-market high/low, session
 //      high/low, last finished 5m swing highs/lows, Engine 22 Submicro levels
-//      (same contract only), 1h swing highs/lows of the last 24 hours and the
+//      (same contract only), 1h swing highs/lows of the last 24 trading hours
+//      (#848: the last 24 finished 1h bars, not 24 clock hours) and the
 //      prior full Globex session's high/low (owner Dec 13 10:56 AZ), and
 //      Engine 18 liquidity lines (`engine18_line`, owner Dec 13 10:58 AZ,
 //      #833: same contract, never before firstSeenT). Every trap /
@@ -69,8 +70,12 @@ export const WARNING_EXPIRY_BARS = 6;
 export const LIVE_BAR_MAX_AGE_MS = 10 * 60 * 1000;
 
 // 1h swing highs / lows (owner Dec 13): finished ES 1h bars (the anchor's 1h
-// bars, no new data call), swing strength as on 5m, swings from the last 24 h.
-export const H1_SWING_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+// bars, no new data call), swing strength as on 5m, swings from the last 24
+// TRADING hours (#848): the most recent 24 finished 1h bars of the contract.
+// Bars are counted, not clock time, so the weekend and the daily 17:00-18:00
+// ET break (no bars) are skipped. If the contract has fewer finished 1h bars
+// (e.g. right after a roll) what exists is used and `h1WindowShort` says so.
+export const H1_SWING_LOOKBACK_BARS = 24;
 // Prior session high / low: only when the 5m bars cover the prior session from
 // (near) its 18:00 ET open; otherwise skipped with a reason.
 export const PRIOR_SESSION_START_TOLERANCE_MS = 30 * 60 * 1000;
@@ -125,17 +130,30 @@ function zonesContaining(zoneGate, price) {
 }
 
 // 1h swing highs / lows confirmed by `barTime` (finished 1h bars only), set in
-// the 24 h before it. Same swing rule as the 5m swings.
-export function h1SwingLevelsAt(bars1h, barTime, n = SWING_STRENGTH) {
+// the last H1_SWING_LOOKBACK_BARS finished 1h bars before it (trading hours,
+// #848). Same swing rule as the 5m swings; a swing's left-side bars may be
+// older than the window, its right-side bars are always finished.
+export function h1SwingWindowAt(bars1h, barTime, n = SWING_STRENGTH) {
   const bars = finishedBars(bars1h, "1h", barTime).filter((b) => fin(b.high) && fin(b.low));
-  const out = [];
-  for (let i = n; i < bars.length - n; i += 1) {
-    if (bars[i].time < barTime - H1_SWING_LOOKBACK_MS) continue;
+  const start = Math.max(0, bars.length - H1_SWING_LOOKBACK_BARS);
+  const swings = [];
+  for (let i = Math.max(n, start); i < bars.length - n; i += 1) {
     const side = [...bars.slice(i - n, i), ...bars.slice(i + 1, i + 1 + n)];
-    if (side.every((b) => bars[i].high > b.high)) out.push({ price: bars[i].high, kind: "HIGH", at: iso(bars[i].time) });
-    if (side.every((b) => bars[i].low < b.low)) out.push({ price: bars[i].low, kind: "LOW", at: iso(bars[i].time) });
+    if (side.every((b) => bars[i].high > b.high)) swings.push({ price: bars[i].high, kind: "HIGH", at: iso(bars[i].time) });
+    if (side.every((b) => bars[i].low < b.low)) swings.push({ price: bars[i].low, kind: "LOW", at: iso(bars[i].time) });
   }
-  return out;
+  return {
+    swings,
+    lookbackBars: H1_SWING_LOOKBACK_BARS,
+    barsInWindow: bars.length - start,
+    h1WindowShort: bars.length < H1_SWING_LOOKBACK_BARS,
+    windowFrom: bars.length ? iso(bars[start].time) : null,
+    windowTo: bars.length ? iso(bars.at(-1).time + ENGINE29_TIMEFRAME_MS["1h"]) : null,
+  };
+}
+
+export function h1SwingLevelsAt(bars1h, barTime, n = SWING_STRENGTH) {
+  return h1SwingWindowAt(bars1h, barTime, n).swings;
 }
 
 // High / low of the last full Globex session before the one that contains
@@ -352,15 +370,37 @@ function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract,
 // ---------- card ----------
 
 // The anchor's 1h bars, used only in the same contract as the 5m bars.
+// Kept: every finished bar from the session start on, plus the last
+// H1_SWING_LOOKBACK_BARS + SWING_STRENGTH bars before it (counted, not clock
+// time, #848), so every 5m bar this build processes sees its full 24-trading-hour
+// window. Fewer bars than that are all kept.
 export function h1BarsFor(bars1h, contract, sessionStart, now) {
   if (!bars1h || !Array.isArray(bars1h.bars) || !bars1h.bars.length) return { bars: [], reason: "H1_BARS_NOT_LOADED", contract: null };
   const c = normalizeEsContract(bars1h.contract);
   if (!c) return { bars: [], reason: "H1_CONTRACT_UNKNOWN", contract: null };
   if (c !== contract) return { bars: [], reason: "H1_CONTRACT_DIFFERS_FROM_5M", contract: c };
-  // Enough history for a 24 h window plus swing confirmation, from the earliest bar this build can process.
-  const from = sessionStart - H1_SWING_LOOKBACK_MS - 6 * ENGINE29_TIMEFRAME_MS["1h"];
-  const bars = finishedBars(bars1h.bars, "1h", now).filter((b) => b.time >= from);
+  const H = ENGINE29_TIMEFRAME_MS["1h"];
+  const all = finishedBars(bars1h.bars, "1h", now).filter((b) => fin(b.high) && fin(b.low));
+  const before = all.filter((b) => b.time + H <= sessionStart).length;
+  const bars = all.slice(Math.max(0, before - H1_SWING_LOOKBACK_BARS - SWING_STRENGTH));
   return { bars, reason: bars.length ? null : "H1_NO_FINISHED_BARS", contract: c };
+}
+
+// Card summary of the 1h swing window at `barTime` (null when no bars).
+export function h1SwingsSource(h1, barTime) {
+  if (!h1.bars.length) return { available: false, reason: h1.reason };
+  const w = Number.isFinite(barTime) ? h1SwingWindowAt(h1.bars, barTime) : null;
+  return {
+    available: true,
+    contract: h1.contract,
+    lookbackHours: H1_SWING_LOOKBACK_BARS,
+    lookbackBasis: "TRADING_HOURS_FINISHED_1H_BARS",
+    barsInWindow: w ? w.barsInWindow : 0,
+    h1WindowShort: w ? w.h1WindowShort : true,
+    windowFrom: w?.windowFrom ?? null,
+    windowTo: w?.windowTo ?? null,
+    swings: w ? w.swings : [],
+  };
 }
 
 export function freshnessOf(bars5m) {
@@ -494,10 +534,7 @@ export function resolveEngine29LevelsTraps({
         ? { available: true, levelCount: submicro.levelCount ?? submicro.levels?.length ?? 0, publishedAt: submicro.publishedAt ?? null,
           appliedTo: Number.isFinite(toMs(submicro.publishedAt)) ? "BARS_AFTER_PUBLISH" : "LIVE_BARS_ONLY" }
         : { available: false, reason: submicro?.reason ?? "NOT_LOADED" },
-      h1Swings: h1.bars.length
-        ? { available: true, contract: h1.contract, lookbackHours: H1_SWING_LOOKBACK_MS / 3600000,
-          swings: latest ? h1SwingLevelsAt(h1.bars, latest.time + BAR_MS) : [] }
-        : { available: false, reason: h1.reason },
+      h1Swings: h1SwingsSource(h1, latest ? latest.time + BAR_MS : NaN),
       priorSession: latest ? priorSessionAt(bars, latest.time + BAR_MS) : { available: false, reason: "NO_FINISHED_5M_BARS" },
       engine18: summarizeEngine18ForCard(engine18, contract, latest ? latest.time + BAR_MS : null),
       zoneGate: zoneGate?.available

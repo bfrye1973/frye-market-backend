@@ -48,7 +48,7 @@ import { DateTime } from "luxon";
 import { finishedBars, ENGINE29_TIMEFRAME_MS } from "./finishedBars.js";
 import { globexSessionStartMs } from "./recentLevels.js";
 import {
-  levelsAt, h1BarsFor, freshnessOf,
+  levelsAt, h1BarsFor, h1SwingsSource, freshnessOf,
   TOUCH_DISTANCE_PTS, WARNING_EXPIRY_BARS, LIVE_BAR_MAX_AGE_MS,
   LEVELS_TRAPS_EVENT_TYPES, LEVELS_TRAPS_WARNINGS, ENGINE29_V2_LEVELS_TRAPS_SCHEMA,
 } from "./buildLevelsTraps.js";
@@ -671,7 +671,8 @@ export function resolveEngine29Squeeze({
       levelsTraps: ctx.traps.available
         ? { available: true, trapBarsSeen: ctx.traps.map.size }
         : { available: false, reason: levelsTraps?.reason ?? levelsTraps?.unavailableReason ?? "NOT_LOADED" },
-      h1Swings: h1.bars.length ? { available: true, contract: h1.contract } : { available: false, reason: h1.reason },
+      // #848: same 24-trading-hour window as Levels & Traps (swing prices are on that card).
+      h1Swings: (({ swings, ...w }) => w)(h1SwingsSource(h1, latest ? latest.time + BAR_MS : NaN)),
       zoneGate: zoneGate?.available
         ? { available: true, inZone: zoneGate.inZone, zoneIds: ctx.zoneIds, asOf: zoneGate.asOf ?? null }
         : { available: false, reason: zoneGate?.reason ?? "NOT_LOADED", inZone: null },
