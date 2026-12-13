@@ -138,7 +138,7 @@ Rules for every card: **intraday only, finished candles only, one clear job per 
 | 2. Levels & Traps | Owner trap / rejection rules on 5m | Engine 18 lines = trap levels; `currentRead` = proof; later contracts trapped (`flowByPrice`) | Done (#829, #834) |
 | 3. Squeeze | WATCH → ACTIVE → AT RISK → FAILED on 5m | Real buyers vs short covering; sellers absorbing at a line (AT RISK); wall ahead (after audit) | Next |
 | 4. Live 10m Read | v2 10m read | Buyers vs sellers per finished 10m candle | Read built; card cleanup + flow to do |
-| 5. 1H Bigger Picture | **Rule (b): higher highs + higher lows = buyers / lower highs + lower lows = sellers, finished 1h candles** | **Rule (d): who controlled each finished hour by actual orders (Engine 18 delta), shown beside price; disagreement = early warning** | After Engine 18 step 2 |
+| 5. 1H Bigger Picture | **Rule (b): higher highs + higher lows = buyers / lower highs + lower lows = sellers, finished 1h candles** | **Rule (d): who controlled each finished hour by actual orders (Engine 18 delta), shown beside price; disagreement = early warning** | Shadow card built (#845): `vnext.cards.oneHour`, swing FRACTAL_2 (2 finished 1h bars each side); flow `NOT_AVAILABLE` until Engine 18 `bar` is live |
 
 **Rules for Engine 18 on every card:** read-only and point in time; missing data = "no data", never zero; flow is **proof, not the trigger** (price decides the card state; flow strengthens/weakens it; the Tracker learns its weight); only merged and live Engine 18 parts. Engine 18 per-minute `bar` (`buyAtAsk`, `sellAtBid`, `delta`, `unclassified`, `recentBars`) comes with Engine 18 PRs #835/#836 (18D audit + owner merge); until live, `bar` is null = no data.
 
