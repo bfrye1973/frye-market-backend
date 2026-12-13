@@ -348,6 +348,13 @@ def publish_compat(reading: Dict[str, Any], root: Path, now_ms: int, action: str
     return done
 
 
+def cmd_compat(a) -> int:
+    """Test runs only: write the compat card files into a test-branch checkout."""
+    reading = json.loads(Path(a.reading).read_text(encoding="utf-8"))
+    print(json.dumps(publish_compat(reading, Path(a.root), parse_now(a.now), "WRITE")))
+    return 0
+
+
 def cmd_publish(a) -> int:
     reading = json.loads(Path(a.reading).read_text(encoding="utf-8"))
     cfg = dict(v2.COLOR_DEFAULTS)
@@ -402,6 +409,8 @@ def main(argv=None) -> int:
     c = sub.add_parser("build"); c.add_argument("--out", required=True)
     c.add_argument("--baseline"); c.add_argument("--now")
     c.add_argument("--with-1h", action="store_true", help="also build the 1h reading (owner OK required)")
+    cp = sub.add_parser("compat"); cp.add_argument("--reading", required=True)
+    cp.add_argument("--root", required=True); cp.add_argument("--now")
     p = sub.add_parser("publish"); p.add_argument("--reading", required=True)
     p.add_argument("--root", required=True); p.add_argument("--now")
     for k, dv in v2.COLOR_DEFAULTS.items():   # D7 color thresholds (provisional)
@@ -412,7 +421,7 @@ def main(argv=None) -> int:
     r.add_argument("--with-1h", action="store_true")
     a = ap.parse_args(argv)
     return {"target": cmd_target, "baseline": cmd_baseline, "build": cmd_build,
-            "publish": cmd_publish, "replay": cmd_replay}[a.mode](a)
+            "publish": cmd_publish, "compat": cmd_compat, "replay": cmd_replay}[a.mode](a)
 
 
 if __name__ == "__main__":
