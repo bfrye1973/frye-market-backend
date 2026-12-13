@@ -19,7 +19,7 @@
 // back from the published output. Finished bars only, no lookahead.
 // Evidence only: no buy / sell words, no vote.
 
-import { finishedBars, ENGINE29_TIMEFRAME_MS } from "./finishedBars.js";
+import { finishedBars, missingSessionSlots, ENGINE29_TIMEFRAME_MS } from "./finishedBars.js";
 import { ENGINE29_MOVE_CHARACTER_DEFAULTS } from "../tacticalCharacter/moveCharacterConstants.js";
 import { isEsGlobexSessionOpen } from "../isEsGlobexSessionOpen.js";
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
@@ -156,17 +156,6 @@ function endedRecord(prior, { reason, endClose, endedBarTime, now, toContract })
   };
 }
 
-// Finished 30m bars missing during Globex hours (labelling only).
-function missingSessionBars(latestTime, now, sessionOpen) {
-  const lastExpected = Math.floor(now / BAR_MS) * BAR_MS - BAR_MS;
-  if (!Number.isFinite(latestTime)) return null;
-  let missing = 0;
-  for (let t = latestTime + BAR_MS, i = 0; t <= lastExpected && i < 400; t += BAR_MS, i += 1) {
-    if (sessionOpen(t)) missing += 1;
-  }
-  return missing;
-}
-
 export function resolveEngine29EsActiveMove({
   parent = null,
   candidate = null,
@@ -230,7 +219,8 @@ export function resolveEngine29EsActiveMove({
     }, price);
   }
 
-  const missing = missingSessionBars(latest30 ? latest30.time : NaN, Number(now), sessionOpen);
+  // Finished 30m bars missing during Globex hours only (#848; labelling).
+  const missing = missingSessionSlots(latest30 ? latest30.time : NaN, Number(now), "30m", sessionOpen);
   const staleReason = parent?.stale === true ? "PARENT_30M_AUTHORITY_STALE"
     : sourceFreshness?.stale === true ? "SOURCE_30M_FRESHNESS_STALE"
     : !latest30 ? "NO_FINISHED_30M_BARS"
