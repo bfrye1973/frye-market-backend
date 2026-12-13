@@ -614,3 +614,162 @@ def build_reading(bars_by_symbol: Dict[str, List[Dict[str, Any]]],
             "all": build_v1_rules_view(flags, universe), "sp500": build_v1_rules_view(flags, sp500)}
     out["meta"] = meta
     return out
+
+
+# ------------------------------------------------------------------ v1-shaped compat cards (#826)
+# Drop-in sector cards for the v1 routes (/live/intraday, /live/hourly) when the owner
+# switches INDEX_CARDS_SOURCE=v2. Built from the `all` view only. Never a fabricated 0/50.
+
+COMPAT_SCHEMA_10M = "engine25.indexCardsV2Compat10m@1"
+COMPAT_SCHEMA_1H = "engine25.indexCardsV2Compat1h@1"
+
+# v1 canonical sector names and order (scripts/make_dashboard.py ORDER).
+V1_ORDER = [
+    "Information Technology", "Materials", "Health Care", "Communication Services",
+    "Real Estate", "Energy", "Consumer Staples", "Consumer Discretionary",
+    "Financials", "Utilities", "Industrials",
+]
+_SECTOR_ALIASES = {"tech": "Information Technology", "technology": "Information Technology",
+                   "healthcare": "Health Care"}
+
+# D7 colors (provisional, configurable). Inputs: stocksUpPct and volumeBuyPct.
+COLOR_DEFAULTS = {"enterBull": 55.0, "enterBear": 45.0, "stayBull": 51.0, "stayBear": 49.0}
+BULL, BEAR, NEUTRAL = "Bullish", "Bearish", "Neutral"
+
+
+def canonical_sector(name: Any) -> str:
+    s = str(name or "").strip()
+    return _SECTOR_ALIASES.get(s.lower(), s)
+
+
+def card_color(up_pct: Optional[float], vol_pct: Optional[float], prev: Optional[str],
+               colorable: bool = True, cfg=COLOR_DEFAULTS) -> str:
+    """Enter Bullish when both >= enterBull; enter Bearish when both <= enterBear;
+    stay Bullish while both >= stayBull; stay Bearish while both <= stayBear; else Neutral.
+    Not colorable (THIN / UNAVAILABLE / missing input) -> Neutral."""
+    if not colorable or up_pct is None or vol_pct is None:
+        return NEUTRAL
+    lo, hi = min(up_pct, vol_pct), max(up_pct, vol_pct)
+    if prev == BULL and lo >= cfg["stayBull"]:
+        return BULL
+    if prev == BEAR and hi <= cfg["stayBear"]:
+        return BEAR
+    if lo >= cfg["enterBull"]:
+        return BULL
+    if hi <= cfg["enterBear"]:
+        return BEAR
+    return NEUTRAL
+
+
+def _int_or_none(x: Any) -> Optional[int]:
+    v = _num(x)
+    return int(v) if v is not None else None
+
+
+def compat_card(sector: str, card: Optional[Dict[str, Any]], prev_color: Optional[str],
+                cfg=COLOR_DEFAULTS) -> Dict[str, Any]:
+    """One v1-shaped card from one v2 `all`-view sector card. Extras under `v2`."""
+    if not card:
+        return {"sector": sector, "breadth_pct": None, "momentum_pct": None,
+                "nh": None, "nl": None, "up": None, "down": None,
+                "totalVolume": None, "advancingVolume": None, "decliningVolume": None,
+                "unchangedVolume": None, "advancingVolumePct": None, "decliningVolumePct": None,
+                "stocksScanned": None, "stocksWithVolume": None, "outlook": NEUTRAL,
+                "v2": {"status": "UNAVAILABLE", "statusReasons": ["SECTOR_MISSING"], "metricStatus": {},
+                       "stocksUpPct": None, "volumeBuyPct": None, "momentum3Pct": None,
+                       "rvolDirectionalPct": None, "unusualVolume": None, "coveragePct": None}}
+    status = card.get("status") or "UNAVAILABLE"
+    ms_ = card.get("metricStatus") or {}
+    unavailable = status == "UNAVAILABLE"
+    up_pct = None if unavailable else card.get("stocksUpPct")
+    vol_pct = None if unavailable else card.get("volumeBuyPct")
+    # v1 convention (consumers read null as 0): a percentage with no events is 50.
+    # The real state stays in v2.metricStatus. UNAVAILABLE sectors keep null and make
+    # the whole compat file SECTOR_UNAVAILABLE (never served by the switch).
+    def v1_pct(value, metric):
+        if unavailable:
+            return None
+        if value is None and ms_.get(metric) == "NO_EVENTS":
+            return 50.0
+        return value
+    colorable = (status == "OK" and ms_.get("stocksUpPct") == "OK" and ms_.get("volumeBuyPct") == "OK")
+    unch = _num(card.get("unchangedVolume"))
+    unk = _num(card.get("unknownVolume"))
+    return {
+        "sector": sector,
+        "breadth_pct": v1_pct(card.get("breadthPct"), "breadthPct"),
+        "momentum_pct": v1_pct(up_pct, "stocksUpPct"),
+        "nh": _int_or_none(card.get("nh")), "nl": _int_or_none(card.get("nl")),
+        "up": _int_or_none(card.get("up")), "down": _int_or_none(card.get("down")),
+        "totalVolume": _num(card.get("totalValidVolume")),
+        "advancingVolume": _num(card.get("buyVolume")),
+        "decliningVolume": _num(card.get("sellVolume")),
+        "unchangedVolume": None if unch is None and unk is None else round((unch or 0.0) + (unk or 0.0), 2),
+        "advancingVolumePct": card.get("upVolumeShareOfTotalPct"),
+        "decliningVolumePct": card.get("downVolumeShareOfTotalPct"),
+        "stocksScanned": _int_or_none(card.get("eligible")),
+        "stocksWithVolume": _int_or_none(card.get("validVolume")),
+        "outlook": card_color(up_pct, vol_pct, prev_color, colorable, cfg),
+        "v2": {"status": status, "statusReasons": list(card.get("statusReasons") or []),
+               "metricStatus": dict(ms_), "stocksUpPct": up_pct, "volumeBuyPct": vol_pct,
+               "momentum3Pct": None if unavailable else card.get("momentum3Pct"),
+               "rvolDirectionalPct": None if unavailable else card.get("rvolDirectionalPct"),
+               "unusualVolume": _int_or_none(card.get("unusualVolume")),
+               "coveragePct": card.get("coveragePct")},
+    }
+
+
+def compat_cards(sector_cards: Optional[List[Dict[str, Any]]], prev_state: Optional[Dict[str, str]],
+                 cfg=COLOR_DEFAULTS) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
+    """11 v1-shaped cards in V1_ORDER + the new color state {sector: color}."""
+    by = {canonical_sector(c.get("sector")): c for c in (sector_cards or [])}
+    prev_state = prev_state or {}
+    cards = [compat_card(s, by.get(s), prev_state.get(s), cfg) for s in V1_ORDER]
+    return cards, {c["sector"]: c["outlook"] for c in cards}
+
+
+def build_compat(reading: Dict[str, Any], timeframe: str, prev: Optional[Dict[str, Any]] = None,
+                 cfg=COLOR_DEFAULTS) -> Optional[Dict[str, Any]]:
+    """Compat file body for timeframe '10m' or '1h', or None when the reading has no such
+    candle. `prev` = the currently published compat file of this timeframe (color state).
+    The input state is the previous published color of the same session; a new session
+    (or no previous file) starts Neutral. Replacing the same candle reuses its input state."""
+    if timeframe == "10m":
+        block = reading.get("tenMinute")
+        if not block:
+            return None
+        start, end, schema = block.get("candleStartUtc"), block.get("candleEndUtc"), COMPAT_SCHEMA_10M
+    elif timeframe == "1h":
+        block = reading.get("oneHour")
+        if not block or "views" not in block:
+            return None
+        start, end, schema = block.get("hourStartUtc"), block.get("hourEndUtc"), COMPAT_SCHEMA_1H
+    else:
+        raise ValueError(timeframe)
+    if not start:
+        return None
+    day = reading.get("sessionDate")
+    state_in: Dict[str, str] = {}
+    if prev and prev.get("sessionDate") == day:
+        if prev.get("candleStartUtc") == start:
+            state_in = dict(prev.get("colorStateIn") or {})
+        else:
+            state_in = dict(prev.get("colorState") or {})
+    view = ((block.get("views") or {}).get("all") or {})
+    cards, state = compat_cards(view.get("sectorCards"), state_in, cfg)
+    if timeframe == "1h":
+        # 1h status from the hour view's own status, not the 10m reading's.
+        status = (view.get("totals") or {}).get("status") or "UNAVAILABLE"
+    else:
+        status = reading.get("status")
+    if any(c["v2"]["status"] == "UNAVAILABLE" for c in cards):
+        status = "SECTOR_UNAVAILABLE"   # the switch serves v1 for this file
+    out = {"schema": schema, "asOfUtc": reading.get("builtAtUtc"), "candleStartUtc": start,
+           "candleEndUtc": end, "sessionDate": day, "status": status,
+           "readingStatus": reading.get("status"),
+           "sectorCards": cards, "colorState": state, "colorStateIn": state_in,
+           "colorRules": dict(cfg), "shadow": True, "evidenceOnly": True}
+    if timeframe == "1h":
+        out["partial"] = bool(block.get("partial"))
+        out["durationMinutes"] = block.get("durationMinutes")
+    return out
