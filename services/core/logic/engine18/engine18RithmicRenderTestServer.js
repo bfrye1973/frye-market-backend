@@ -14,6 +14,7 @@ import {createOwnerZoneSource} from './engine18OwnerZoneSource.js';
 import {createZoneFinderLive,makeOhlcFetcher} from './engine2ZoneFinderLive.js';
 import {createLiveSession,isGlobexOpen} from './engine18RithmicLiveSession.js';
 import {runHistoryDepthTest} from './engine18HistoryDepthTest.js';
+import {runHistoryPull,pullSummary} from './engine18HistoryPull.js';
 import {createBookAccuracy} from './engine18BookAccuracy.js';
 import {createLiveBook,createBookMinuteStep,enrichSnapshotForOwner,publicOrderBookStub,ownerAuthorized,orderBookEnabled} from './engine18LiveBook.js';
 import fs from 'node:fs';
@@ -62,6 +63,15 @@ if(LIVE){
   env:{...process.env,ENGINE18_LIVE_ENDPOINT_ENABLED:'YES'}})};
 }
 const app=http.createServer((req,res)=>{
+ // History pull (owner GO Dec 13): owner key only. Summary, or one UTC day of minutes. Never logged or persisted here.
+ if(live&&req.method==='GET'&&(req.url==='/engine18/history-pull'||req.url?.startsWith('/engine18/history-pull?'))){
+  const ok=ownerAuthorized(req);let body;
+  if(!ok)body={error:'OWNER_KEY_REQUIRED'};
+  else{const d=new URL(req.url,'http://x').searchParams.get('date');
+   if(!d)body=pullSummary(live.historyPull);
+   else if(!/^\d{4}-\d{2}-\d{2}$/.test(d))body={error:'date must be YYYY-MM-DD'};
+   else body={symbol:live.historyPull?.symbol??null,date:d,phase:live.historyPull?.phase??'NOT_RUN',minutes:live.historyPull?.days?.[d]??[]}}
+  res.writeHead(ok?(body.error?400:200):403,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));return}
  if(live&&req.url==='/engine18/history-depth'&&req.method==='GET'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(live.depthTest||{phase:'NOT_RUN'}));return}
  // Owner-only accuracy report (descriptive; counts and sums only, no raw book data).
  if(live&&req.method==='GET'&&(req.url==='/engine18/book-accuracy'||req.url?.startsWith('/engine18/book-accuracy?'))){
@@ -86,6 +96,16 @@ app.listen(port,host,()=>{
   // One-time history depth test (owner GO Dec 4): only with ENGINE18_HISTORY_DEPTH_TEST=YES and Globex CLOSED, and it
   // finishes BEFORE the live session starts, so there is never a second market-data session. Summary only.
   const startLive=()=>{if(live.session){live.runner.start();live.session.start().catch(()=>console.log('ENGINE18_LIVE_LOOP_FAILED sanitized'))}};
+  // One-time HISTORY PULL (owner GO Dec 13): same rules as the depth test: Globex CLOSED, finishes (or stops at the
+  // open) BEFORE the live session starts. Bars stay in memory for the owner-key endpoint only.
+  if(process.env.ENGINE18_HISTORY_PULL==='YES'&&!isGlobexOpen(Date.now())){
+   live.historyPull={phase:'RUNNING',days:{}};console.log('ENGINE18_HISTORY_PULL_START readOnly=true');
+   runHistoryPull({isOpen:()=>isGlobexOpen(Date.now()),onLog:x=>console.log(x),onProgress:p=>{live.historyPull=p}})
+    .then(r=>{live.historyPull=r;const sm=pullSummary(r);console.log('ENGINE18_HISTORY_PULL_DONE '+JSON.stringify({phase:r.phase,symbol:r.symbol,
+     windows:r.windows.map(w=>[w.start.slice(0,10),w.stopReason,w.minutes??0]),days:sm.days.length,minutes:sm.days.reduce((a,d)=>a+d.minutes,0)}))})
+    .catch(e=>{live.historyPull={phase:'FAILED',error:/range|symbol|date/.test(e?.message||'')?String(e.message).slice(0,80):'sanitized',days:{}};
+     console.log('ENGINE18_HISTORY_PULL_FAILED '+live.historyPull.error)}).finally(startLive);
+  }else
   if(process.env.ENGINE18_HISTORY_DEPTH_TEST==='YES'&&!isGlobexOpen(Date.now())){
    live.depthTest={phase:'RUNNING'};console.log('ENGINE18_HISTORY_DEPTH_TEST_START readOnly=true');
    runHistoryDepthTest({onLog:x=>console.log(x)}).then(r=>{live.depthTest=r;console.log('ENGINE18_HISTORY_DEPTH_TEST_DONE '+JSON.stringify({earliestWithVolume:r.earliestWithVolume,
