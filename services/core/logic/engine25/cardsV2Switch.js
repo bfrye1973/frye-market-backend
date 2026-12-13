@@ -14,8 +14,8 @@
 //   INDEX_CARDS_V2_READ_TOKEN     read-only token for the private repo (required for v2)
 //   INDEX_CARDS_V2_REPO           default bfrye1973/frye-market-data
 //   INDEX_CARDS_V2_BRANCH         default engine25-cards-v2
-//   INDEX_CARDS_V2_CACHE_MS       default 60000
-//   INDEX_CARDS_V2_TIMEOUT_MS     default 2500
+//   INDEX_CARDS_V2_CACHE_MS       default 60000 (clamped 5000-600000)
+//   INDEX_CARDS_V2_TIMEOUT_MS     default 2500  (clamped 500-5000)
 //
 // Never throws, never waits longer than the timeout (one shared fetch per file per
 // cache period, failures cached too). Evidence only: no trade words.
@@ -45,6 +45,7 @@ export const REASONS = Object.freeze({
   STALE: "V2_STALE",
   CALENDAR_UNVERIFIED: "V2_CALENDAR_UNVERIFIED",
   NAME_MAP: "V2_NAME_MAP",
+  SECTOR_UNAVAILABLE: "V2_SECTOR_UNAVAILABLE",
   ERROR: "V2_ERROR",
 });
 
@@ -122,17 +123,53 @@ export function mapToV1Names(v1Cards, v2Cards) {
   return out;
 }
 
+export const TIMEOUT_MS_RANGE = [500, 5_000];
+export const CACHE_MS_RANGE = [5_000, 600_000];
+const FUTURE_SLACK_MS = 2 * 60_000;
+
+function isTradingDay(day) {
+  const d = new Date(`${day}T12:00:00Z`);
+  const wd = d.getUTCDay();
+  return wd !== 0 && wd !== 6 && !NYSE_HOLIDAYS.has(day);
+}
+
+function prevTradingDay(day) {
+  let t = Date.parse(`${day}T12:00:00Z`);
+  for (let i = 0; i < 10; i += 1) {
+    t -= 86_400_000;
+    const d = new Date(t).toISOString().slice(0, 10);
+    if (isTradingDay(d)) return d;
+  }
+  return null;
+}
+
+/** Session date of a reading = NY date of its candle end (minus 1 ms). */
+function readingDay(endMs) {
+  return nyParts(endMs - 1).day;
+}
+
+/** A reading served while CLOSED / WAITING must be from today or the previous NYSE session. */
+export function isRecentSession(endMs, nowMs) {
+  const today = nyParts(nowMs).day;
+  const day = readingDay(endMs);
+  return day === today || day === prevTradingDay(today);
+}
+
 function envOf(env) {
   const e = env || process.env;
   const source = String(e.INDEX_CARDS_SOURCE || "v1").trim().toLowerCase() === "v2" ? "v2" : "v1";
-  const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+  const num = (v, d, lo, hi) => {
+    const n = Number(v);
+    if (v === undefined || v === null || v === "" || !Number.isFinite(n)) return d;
+    return Math.min(hi, Math.max(lo, n));
+  };
   return {
     source,
     token: String(e.INDEX_CARDS_V2_READ_TOKEN || "").trim(),
     repo: String(e.INDEX_CARDS_V2_REPO || "bfrye1973/frye-market-data").trim(),
     branch: String(e.INDEX_CARDS_V2_BRANCH || "engine25-cards-v2").trim(),
-    cacheMs: num(e.INDEX_CARDS_V2_CACHE_MS, 60_000),
-    timeoutMs: num(e.INDEX_CARDS_V2_TIMEOUT_MS, 2_500),
+    cacheMs: num(e.INDEX_CARDS_V2_CACHE_MS, 60_000, CACHE_MS_RANGE[0], CACHE_MS_RANGE[1]),
+    timeoutMs: num(e.INDEX_CARDS_V2_TIMEOUT_MS, 2_500, TIMEOUT_MS_RANGE[0], TIMEOUT_MS_RANGE[1]),
   };
 }
 
@@ -141,27 +178,32 @@ export function validateCompat(kind, compat, nowMs) {
   if (!compat || typeof compat !== "object" || !Array.isArray(compat.sectorCards)) {
     return { ok: false, reason: REASONS.INVALID };
   }
+  if (compat.status === "SECTOR_UNAVAILABLE") return { ok: false, reason: REASONS.SECTOR_UNAVAILABLE };
   if (compat.status !== "OK") return { ok: false, reason: REASONS.STATUS_NOT_OK };
   const names = compat.sectorCards.map((c) => c && c.sector);
   if (compat.sectorCards.length !== V1_ORDER.length || V1_ORDER.some((s, i) => names[i] !== s)) {
     return { ok: false, reason: REASONS.CARD_COUNT };
   }
   const endMs = Date.parse(String(compat.candleEndUtc || ""));
-  if (!Number.isFinite(endMs)) return { ok: false, reason: REASONS.INVALID };
+  if (!Number.isFinite(endMs) || endMs - nowMs > FUTURE_SLACK_MS) return { ok: false, reason: REASONS.INVALID };
   const session = regularSessionState(nowMs);
   if (session === "UNVERIFIED") return { ok: false, reason: REASONS.CALENDAR_UNVERIFIED };
   if (session === "OPEN") {
     const openMs = sessionOpenMs(nowMs);
     if (endMs <= openMs) {
       // Reading is from before today's open: no v2 candle of this session yet. Serve
-      // it (v1 early cards are pre-market-polluted); the stale clock starts when the
-      // session's first candle / hour completes.
+      // it (v1 early cards are pre-market-polluted) only if it is from the previous
+      // session; the stale clock starts when the session's first candle / hour completes.
+      if (!isRecentSession(endMs, nowMs)) return { ok: false, reason: REASONS.STALE };
       const firstEnd = openMs + FIRST_CANDLE_MS[kind];
       if (nowMs - firstEnd > STALE_MS[kind]) return { ok: false, reason: REASONS.STALE };
       return { ok: true, sessionState: WAITING_STATE[kind] };
     }
     if (nowMs - endMs > STALE_MS[kind]) return { ok: false, reason: REASONS.STALE };
+    return { ok: true, sessionState: session };
   }
+  // CLOSED: last reading only if from today or the previous NYSE session.
+  if (!isRecentSession(endMs, nowMs)) return { ok: false, reason: REASONS.STALE };
   return { ok: true, sessionState: session };
 }
 
@@ -253,16 +295,20 @@ export function createCardsV2Switch({ env, fetchImpl, now } = {}) {
 
   async function getCompat(kind, cfg) {
     const t = clock();
-    const hit = cache.get(kind);
+    // Cache per file and per config, so a changed token/repo/branch is never served
+    // a result fetched with the old one (key lives in memory only).
+    const key = `${kind}|${cfg.repo}|${cfg.branch}|${cfg.token}`;
+    const hit = cache.get(key);
     if (hit && hit.value && t - hit.at < cfg.cacheMs) return hit.value;
     if (hit && hit.inflight) return hit.inflight;
     const inflight = fetchCompat(kind, cfg)
       .catch(() => ({ error: REASONS.ERROR }))
       .then((value) => {
-        cache.set(kind, { at: clock(), value, inflight: null });
+        cache.set(key, { at: clock(), value, inflight: null });
         return value;
       });
-    cache.set(kind, { ...(hit || {}), inflight });
+    if (cache.size > 16) cache.clear();
+    cache.set(key, { ...(hit || {}), inflight });
     return inflight;
   }
 
@@ -279,6 +325,7 @@ export function createCardsV2Switch({ env, fetchImpl, now } = {}) {
       const fetched = await getCompat(kind, cfg);
       const out = applyCards(kind, v1Json, fetched, clock());
       if (out && out.indexCardsSource === "v1-fallback") lastFallbackReason = out.indexCardsFallbackReason;
+      else if (out && out.indexCardsSource === "v2") lastFallbackReason = null;
       return out;
     } catch {
       lastFallbackReason = REASONS.ERROR;
@@ -314,7 +361,10 @@ export function createCardsV2Switch({ env, fetchImpl, now } = {}) {
     return out;
   }
 
-  return { apply, status, source: () => envOf(env).source };
+  return { apply, status, source: () => envOf(env).source, config: () => {
+    const { token, ...rest } = envOf(env);
+    return rest;
+  } };
 }
 
 let shared = null;

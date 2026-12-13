@@ -683,13 +683,22 @@ def compat_card(sector: str, card: Optional[Dict[str, Any]], prev_color: Optiona
     unavailable = status == "UNAVAILABLE"
     up_pct = None if unavailable else card.get("stocksUpPct")
     vol_pct = None if unavailable else card.get("volumeBuyPct")
+    # v1 convention (consumers read null as 0): a percentage with no events is 50.
+    # The real state stays in v2.metricStatus. UNAVAILABLE sectors keep null and make
+    # the whole compat file SECTOR_UNAVAILABLE (never served by the switch).
+    def v1_pct(value, metric):
+        if unavailable:
+            return None
+        if value is None and ms_.get(metric) == "NO_EVENTS":
+            return 50.0
+        return value
     colorable = (status == "OK" and ms_.get("stocksUpPct") == "OK" and ms_.get("volumeBuyPct") == "OK")
     unch = _num(card.get("unchangedVolume"))
     unk = _num(card.get("unknownVolume"))
     return {
         "sector": sector,
-        "breadth_pct": None if unavailable else card.get("breadthPct"),
-        "momentum_pct": up_pct,
+        "breadth_pct": v1_pct(card.get("breadthPct"), "breadthPct"),
+        "momentum_pct": v1_pct(up_pct, "stocksUpPct"),
         "nh": _int_or_none(card.get("nh")), "nl": _int_or_none(card.get("nl")),
         "up": _int_or_none(card.get("up")), "down": _int_or_none(card.get("down")),
         "totalVolume": _num(card.get("totalValidVolume")),
@@ -748,8 +757,16 @@ def build_compat(reading: Dict[str, Any], timeframe: str, prev: Optional[Dict[st
             state_in = dict(prev.get("colorState") or {})
     view = ((block.get("views") or {}).get("all") or {})
     cards, state = compat_cards(view.get("sectorCards"), state_in, cfg)
+    if timeframe == "1h":
+        # 1h status from the hour view's own status, not the 10m reading's.
+        status = (view.get("totals") or {}).get("status") or "UNAVAILABLE"
+    else:
+        status = reading.get("status")
+    if any(c["v2"]["status"] == "UNAVAILABLE" for c in cards):
+        status = "SECTOR_UNAVAILABLE"   # the switch serves v1 for this file
     out = {"schema": schema, "asOfUtc": reading.get("builtAtUtc"), "candleStartUtc": start,
-           "candleEndUtc": end, "sessionDate": day, "status": reading.get("status"),
+           "candleEndUtc": end, "sessionDate": day, "status": status,
+           "readingStatus": reading.get("status"),
            "sectorCards": cards, "colorState": state, "colorStateIn": state_in,
            "colorRules": dict(cfg), "shadow": True, "evidenceOnly": True}
     if timeframe == "1h":

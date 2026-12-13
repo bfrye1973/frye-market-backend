@@ -303,7 +303,11 @@ def publish(reading: Dict[str, Any], root: Path, now_ms: int, color_cfg=None) ->
     cur_start = ms_of(cur["tenMinute"]["candleStartUtc"]) if cur and cur.get("tenMinute") else -1
     if start > cur_start or (start == cur_start and action == "REPLACE"):
         write_json(latest, reading)
-    publish_compat(reading, root, now_ms, action, color_cfg)
+    try:
+        publish_compat(reading, root, now_ms, action, color_cfg)
+    except Exception as exc:   # never block the main shadow publish (#826 review)
+        print(f"[v2] compat publish failed, history/latest kept: {type(exc).__name__}: {exc}",
+              file=sys.stderr, flush=True)
     return action
 
 

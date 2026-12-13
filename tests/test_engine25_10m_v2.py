@@ -667,7 +667,8 @@ def all_cards(**kw):
     return [v2card(s, **kw) for s in sorted(v2.V1_ORDER)]   # v2 order is alphabetical
 
 
-def compat_reading(candle="2026-12-14T14:50:00Z", day="2026-12-14", cards=None, one=None, status="OK"):
+def compat_reading(candle="2026-12-14T14:50:00Z", day="2026-12-14", cards=None, one=None, status="OK",
+                   hour_status="OK"):
     r = {"status": status, "sessionDate": day, "builtAtUtc": "2026-12-14T15:01:10Z",
          "tenMinute": {"candleStartUtc": candle,
                        "candleEndUtc": v2.iso(ms(candle) + B),
@@ -677,7 +678,7 @@ def compat_reading(candle="2026-12-14T14:50:00Z", day="2026-12-14", cards=None, 
     if one is not None:
         r["oneHour"] = {"hourStartUtc": "2026-12-14T14:30:00Z", "hourEndUtc": "2026-12-14T15:30:00Z",
                         "durationMinutes": 60, "partial": False,
-                        "views": {"all": {"sectorCards": one}}}
+                        "views": {"all": {"totals": {"status": hour_status}, "sectorCards": one}}}
     return r
 
 
@@ -792,6 +793,63 @@ class CompatCards(unittest.TestCase):
             self.assertEqual(json.loads(p10.read_text())["candleStartUtc"], "2026-12-14T15:20:00Z")
             # no per-stock data in the compat file
             self.assertNotIn("bars", p10.read_text())
+
+
+class CompatReview(unittest.TestCase):
+    """#827 review: v1 conventions in served files, file status, publish never blocked."""
+
+    def test_no_events_is_50_like_v1_real_state_kept(self):
+        card = v2card("Utilities", breadthPct=None, nh=0, nl=0,
+                      metricStatus={"stocksUpPct": "OK", "volumeBuyPct": "OK",
+                                    "breadthPct": "NO_EVENTS", "momentum3Pct": "OK"})
+        c = v2.compat_card("Utilities", card, None)
+        self.assertEqual(c["breadth_pct"], 50.0)
+        self.assertEqual(c["v2"]["metricStatus"]["breadthPct"], "NO_EVENTS")
+        thin = v2card("Utilities", up=0, down=0, status="THIN", stocksUpPct=None,
+                      metricStatus={"stocksUpPct": "NO_EVENTS", "volumeBuyPct": "NO_EVENTS",
+                                    "breadthPct": "OK", "momentum3Pct": "OK"})
+        c2 = v2.compat_card("Utilities", thin, None)
+        self.assertEqual(c2["momentum_pct"], 50.0)
+        self.assertIsNone(c2["v2"]["stocksUpPct"])
+        self.assertEqual(c2["outlook"], "Neutral")
+
+    def test_one_unavailable_sector_marks_the_file(self):
+        cards = all_cards()
+        cards[3] = v2card(cards[3]["sector"], status="UNAVAILABLE", stocksUpPct=None,
+                          volumeBuyPct=None, breadthPct=None)
+        body = v2.build_compat(compat_reading(cards=cards), "10m")
+        self.assertEqual(body["status"], "SECTOR_UNAVAILABLE")
+        self.assertEqual(body["readingStatus"], "OK")
+        missing = v2.build_compat(compat_reading(cards=all_cards()[:10]), "10m")
+        self.assertEqual(missing["status"], "SECTOR_UNAVAILABLE")
+        ok = v2.build_compat(compat_reading(), "10m")
+        self.assertEqual(ok["status"], "OK")
+        # a file the switch can serve never has null breadth/momentum
+        for c in ok["sectorCards"]:
+            self.assertIsNotNone(c["breadth_pct"])
+            self.assertIsNotNone(c["momentum_pct"])
+
+    def test_1h_status_from_hour_view(self):
+        r = compat_reading("2026-12-14T15:20:00Z", one=all_cards(), hour_status="THIN")
+        self.assertEqual(v2.build_compat(r, "1h")["status"], "THIN")
+        self.assertEqual(v2.build_compat(r, "10m")["status"], "OK")
+        r2 = compat_reading("2026-12-14T15:20:00Z", one=all_cards(), status="LOW_COVERAGE")
+        self.assertEqual(v2.build_compat(r2, "1h")["status"], "OK")
+
+    def test_compat_errors_never_block_publish(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            p10 = root / "data" / "compat" / "outlook_intraday_cards_v2.json"
+            p10.parent.mkdir(parents=True)
+            p10.write_text("{corrupt")
+            end = ms("2026-12-14T15:00:00Z")
+            self.assertEqual(cli.publish(compat_reading(), root, end + M), "WRITE")
+            self.assertTrue((root / "data" / "engine25_cards_v2.json").exists())
+            self.assertEqual(json.loads(p10.read_text())["candleStartUtc"], "2026-12-14T14:50:00Z")
+            with patch.object(cli, "publish_compat", side_effect=RuntimeError("boom")):
+                self.assertEqual(cli.publish(compat_reading("2026-12-14T15:00:00Z"), root, end + 11 * M), "WRITE")
+            latest = json.loads((root / "data" / "engine25_cards_v2.json").read_text())
+            self.assertEqual(latest["tenMinute"]["candleStartUtc"], "2026-12-14T15:00:00Z")
 
 
 if __name__ == "__main__":

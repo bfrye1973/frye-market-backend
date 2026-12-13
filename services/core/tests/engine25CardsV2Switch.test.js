@@ -260,6 +260,66 @@ test("session start: serve the last v2 reading while waiting, stale clock starts
   assert.equal(st("intraday", "2026-12-14T14:31:00Z", { compat: compat({ end: "2026-12-11T21:00:00Z", status: "FEED_FAILURE" }) }), REASONS.STATUS_NOT_OK);
 });
 
+// ---- #827 review fixes
+
+test("a file with an UNAVAILABLE sector falls back to v1", () => {
+  const out = applyCards("intraday", v1Json(), { compat: compat({ status: "SECTOR_UNAVAILABLE" }) }, OPEN_NOW);
+  assert.equal(out.indexCardsSource, "v1-fallback");
+  assert.equal(out.indexCardsFallbackReason, REASONS.SECTOR_UNAVAILABLE);
+  assert.deepEqual(out.sectorCards, v1Json().sectorCards);
+});
+
+test("age limit: CLOSED / WAITING only for today or the previous NYSE session", () => {
+  const st = (endIso, nowIso, kind = "intraday") => {
+    const out = applyCards(kind, kind === "hourly" ? v1Hourly() : v1Json(), { compat: compat({ end: endIso }) }, T(nowIso));
+    return out.indexCardsSource === "v2" ? out.indexCardsV2.sessionState : out.indexCardsFallbackReason;
+  };
+  const FRI_LAST = "2026-12-11T21:00:00Z";            // Fri Dec 11 16:00 ET
+  assert.equal(st(FRI_LAST, "2026-12-14T04:00:00Z"), "CLOSED");                 // Sun 23:00 ET
+  assert.equal(st(FRI_LAST, "2026-12-14T14:35:00Z"), "WAITING_FIRST_CANDLE");   // Mon 9:35 ET
+  assert.equal(st(FRI_LAST, "2026-12-14T14:35:00Z", "hourly"), "WAITING_FIRST_HOUR");
+  assert.equal(st("2026-12-04T21:00:00Z", "2026-12-14T14:35:00Z"), REASONS.STALE); // week old, Mon 9:35
+  assert.equal(st("2026-12-04T21:00:00Z", "2026-12-12T18:00:00Z"), REASONS.STALE); // week old, Saturday
+  assert.equal(st("2026-12-10T21:00:00Z", "2026-12-12T18:00:00Z"), REASONS.STALE); // Thursday's, on Saturday
+  assert.equal(st("2026-12-14T21:00:00Z", "2026-12-15T02:00:00Z"), "CLOSED");     // Mon close, Mon 21:00 ET
+  // holiday aware: Fri Dec 25 closed -> Thu Dec 24 (early close 13:00 ET) is the previous session on Mon Dec 28
+  assert.equal(st("2026-12-24T18:00:00Z", "2026-12-28T14:35:00Z"), "WAITING_FIRST_CANDLE");
+  assert.equal(st("2026-12-24T18:00:00Z", "2026-12-26T18:00:00Z"), "CLOSED");
+});
+
+test("candle end more than 2 min in the future -> V2_INVALID_FILE", () => {
+  const st = (endMs) => applyCards("intraday", v1Json(), { compat: compat({ end: new Date(endMs).toISOString() }) }, OPEN_NOW);
+  assert.equal(st(OPEN_NOW + 3 * 60_000).indexCardsFallbackReason, REASONS.INVALID);
+  assert.equal(st(OPEN_NOW + 60_000).indexCardsSource, "v2");
+});
+
+test("timeout and cache settings are clamped", () => {
+  const cfg = (e) => createCardsV2Switch({ env: e }).config();
+  assert.equal(cfg({ INDEX_CARDS_V2_TIMEOUT_MS: "50" }).timeoutMs, 500);
+  assert.equal(cfg({ INDEX_CARDS_V2_TIMEOUT_MS: "99999" }).timeoutMs, 5000);
+  assert.equal(cfg({ INDEX_CARDS_V2_TIMEOUT_MS: "junk" }).timeoutMs, 2500);
+  assert.equal(cfg({ INDEX_CARDS_V2_CACHE_MS: "1" }).cacheMs, 5000);
+  assert.equal(cfg({ INDEX_CARDS_V2_CACHE_MS: "99999999" }).cacheMs, 600000);
+  assert.equal(cfg({}).cacheMs, 60000);
+  assert.equal("token" in cfg({ INDEX_CARDS_V2_READ_TOKEN: "secret-xyz" }), false);
+});
+
+test("lastFallbackReason clears when v2 serves again", async () => {
+  let now = OPEN_NOW;
+  let fail = true;
+  const f = async () => (fail
+    ? { ok: false, status: 503, text: async () => "" }
+    : { ok: true, status: 200, text: async () => JSON.stringify(compat()) });
+  const sw = createCardsV2Switch({ env: ENV_V2, fetchImpl: f, now: () => now });
+  await sw.apply("intraday", v1Json());
+  assert.equal((await sw.status()).lastFallbackReason, REASONS.FETCH_FAILED);
+  fail = false;
+  now += 61_000;
+  const out = await sw.apply("intraday", v1Json());
+  assert.equal(out.indexCardsSource, "v2");
+  assert.equal((await sw.status()).lastFallbackReason, null);
+});
+
 // ---- route level: services/core/routes/live.js
 
 async function withLiveRouter(env, compatBody, fn) {
