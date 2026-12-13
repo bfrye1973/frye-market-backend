@@ -18,7 +18,8 @@ import {
 import { evaluateFreshness } from "../data/validateFreshness.js";
 import { buildEngine29SymbolStructure } from "../structure/buildSymbolStructure.js";
 
-function normalizeFuturesBars(bars = []) {
+// Exported for the v2 5m loader (one normalizer for every ES timeframe).
+export function normalizeFuturesBars(bars = []) {
   return (Array.isArray(bars) ? bars : [])
     .map((bar) => {
       const rawTime = Number(bar?.time);

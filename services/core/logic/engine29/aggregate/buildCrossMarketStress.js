@@ -19,6 +19,7 @@ import { resolveEngine29BiggerPictureCharacter } from "./resolveBiggerPictureCha
 import { runOptionalLane } from "../laneIsolation.js";
 import { buildEngine29Health } from "../health.js";
 import { buildEngine29LiveTenMinuteV2 } from "../v2/buildLiveTenMinuteV2.js";
+import { buildEngine29FoundationsV2 } from "../v2/buildFoundations.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -240,6 +241,7 @@ export async function buildEngine29CrossMarketStress({
     buildTrapDetection: buildEngine29TrapDetection,
     readParticipation: readEngine25Participation,
     buildLiveTenMinuteV2: buildEngine29LiveTenMinuteV2,
+    buildFoundationsV2: buildEngine29FoundationsV2,
     ...deps,
   };
   const market =
@@ -347,6 +349,16 @@ export async function buildEngine29CrossMarketStress({
         now,
         parent: move?.parent || move?.directionalMoveParent || null,
       }), laneErrors);
+
+  // Card rebuild foundations (#822), SHADOW ONLY: ES 5m bars, Submicro levels,
+  // recent levels, zone gate. Its errors are kept out of laneErrors so a
+  // shadow failure can never change v1 output (dataDegraded / health).
+  const vnextFoundations =
+    await runOptionalLane("vnextFoundations", () =>
+      lanes.buildFoundationsV2({
+        now,
+        anchorContract: esAnchor?.resolvedSymbol ?? null,
+      }), []);
 
   const squeezeV2Observation =
     await runOptionalLane("squeezeV2Observation", () =>
@@ -508,6 +520,7 @@ export async function buildEngine29CrossMarketStress({
       vnext: {
         shadowOnly: true,
         liveTenMinute: vnextLiveTenMinute,
+        foundations: vnextFoundations,
       },
     },
 
