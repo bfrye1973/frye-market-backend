@@ -852,5 +852,18 @@ class CompatReview(unittest.TestCase):
             self.assertEqual(latest["tenMinute"]["candleStartUtc"], "2026-12-14T15:00:00Z")
 
 
+
+class CompatCli(unittest.TestCase):
+    def test_compat_mode_writes_files_from_test_reading(self):
+        u, sp, now, bars = fixture()
+        r = v2.build_reading(bars, u, sp, now, cfg=lax())
+        with tempfile.TemporaryDirectory() as d:
+            rp = os.path.join(d, "r.json")
+            with open(rp, "w") as f:
+                json.dump(r, f)
+            root = os.path.join(d, "branch")
+            self.assertEqual(cli.main(["compat", "--reading", rp, "--root", root, "--now", "2026-12-14T15:01:00Z"]), 0)
+            self.assertTrue(os.path.exists(os.path.join(root, "data", "compat", "outlook_intraday_cards_v2.json")))
+
 if __name__ == "__main__":
     unittest.main()

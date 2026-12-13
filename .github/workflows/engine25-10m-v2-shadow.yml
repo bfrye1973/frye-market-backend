@@ -112,6 +112,8 @@ jobs:
             if [ -n "${TEST_TIME:-}" ]; then
               REL="tests/$(echo "$TEST_TIME" | tr -d ':')-run${{ github.run_id }}.json"
               mkdir -p "/tmp/e25v2/branch/$(dirname "$REL")" && cp /tmp/e25v2/reading.json "/tmp/e25v2/branch/$REL"
+              # test runs also write the compat card files, but only on the TEST branch
+              python /tmp/e25v2/build_engine25_10m_v2_shadow.py compat --reading /tmp/e25v2/reading.json --root /tmp/e25v2/branch || echo "compat (test) failed"
               ACTION=WRITE
             else
               ACTION=$(python /tmp/e25v2/build_engine25_10m_v2_shadow.py publish --reading /tmp/e25v2/reading.json --root /tmp/e25v2/branch)
