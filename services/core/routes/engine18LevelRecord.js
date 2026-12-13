@@ -4,12 +4,22 @@
 // GET /api/v1/engine18/level-record/status
 import express from 'express';
 import {readRecords,recordDir,LEVEL_RECORD_SCHEMA} from '../logic/engine18/engine18LevelRecord.js';
+import {historyDir,listHistory,readHistoryDay,HISTORY_SCHEMA} from '../logic/engine18/engine18HistoryImport.js';
 import {zoneHistoryDir,zoneHistoryApi} from '../logic/engine18/engine18ZoneHistory.js';
 import {confluenceDir,readEvents,confluenceApi} from '../logic/engine18/engine18Confluence.js';
 import {zoneFeedEnabled,zoneFeedDir,readLatestZoneFeed,readVisitMap,zoneFeedApi,ZONE_FEED_API_SCHEMA} from '../logic/engine18/engine18ZoneRead.js';
 
 export function makeEngine18LevelRecordRouter({getStatus=()=>null,env=process.env}={}){
  const router=express.Router();
+ // Rithmic 1-minute history with buyer/seller split (owner GO Dec 13). Server disk; read-only.
+ // GET /api/v1/engine18/history            -> {symbols:{ESZ6:[dates]}}
+ // GET /api/v1/engine18/history?symbol=ESZ6&date=YYYY-MM-DD -> minutes (t = minute start, tClose, o,h,l,c,v,buyAtAsk,sellAtBid,trades)
+ router.get('/engine18/history',async(req,res)=>{res.set('cache-control','no-store');
+  try{const q=req.query||{};
+   if(!q.date)return res.json({schema:HISTORY_SCHEMA,symbols:await listHistory(historyDir(env))});
+   const minutes=await readHistoryDay(historyDir(env),{symbol:String(q.symbol||''),date:String(q.date)});
+   res.json({schema:HISTORY_SCHEMA,symbol:String(q.symbol),date:String(q.date),timeBasis:'t = minute start (unix s); tClose = t + 60',count:minutes.length,minutes});
+  }catch(e){res.status(400).json({error:String(e?.message||e).slice(0,160)})}});
  router.get('/engine18/level-record/status',(req,res)=>{res.set('cache-control','no-store');
   res.json({schema:LEVEL_RECORD_SCHEMA,enabled:env.ENGINE18_LEVEL_RECORD_ENABLED==='YES',collector:getStatus()})});
  router.get('/engine18/level-record',async(req,res)=>{
