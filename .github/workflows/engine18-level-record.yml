@@ -28,4 +28,4 @@ jobs:
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: node --check services/core/server.js
       - run: node --check services/core/jobs/buildStrategySnapshot.js
-      - run: node --test services/core/tests/engine18LevelRecord.test.js services/core/tests/engine18ZoneRead.test.js
+      - run: node --test services/core/tests/engine18LevelRecord.test.js services/core/tests/engine18ZoneRead.test.js services/core/tests/engine18HistoryImport.test.js
