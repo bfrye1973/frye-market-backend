@@ -24,6 +24,7 @@ import { resolveEngine29EsActiveMove } from "../v2/buildEsActiveMove.js";
 import { resolveEngine29LevelsTraps } from "../v2/buildLevelsTraps.js";
 import { loadEngine18ForEngine29 } from "../v2/readEngine18LevelRecord.js";
 import { resolveEngine29Squeeze } from "../v2/buildSqueeze.js";
+import { resolveEngine29OneHour } from "../v2/buildOneHour.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -253,6 +254,7 @@ export async function buildEngine29CrossMarketStress({
     buildLevelsTrapsV2: resolveEngine29LevelsTraps,
     readEngine18V2: loadEngine18ForEngine29,
     buildSqueezeV2: resolveEngine29Squeeze,
+    buildOneHourV2: resolveEngine29OneHour,
     ...deps,
   };
   const market =
@@ -438,6 +440,17 @@ export async function buildEngine29CrossMarketStress({
       });
     }, []);
 
+  // 1H Bigger Picture card (#845), SHADOW ONLY: rule (b) swing structure on
+  // the anchor's finished 1h bars + rule (d) Engine 18 delta per hour (this
+  // build's read). No new data call. Errors kept out of laneErrors.
+  const vnextOneHour =
+    await runOptionalLane("vnextOneHour", () =>
+      lanes.buildOneHourV2({
+        bars1h: { bars: esAnchor?.structure?.tactical?.bars || [], contract: esAnchor?.resolvedSymbol ?? null, freshness: esAnchor?.tacticalFreshness || null },
+        engine18: engine18Read,
+        now,
+      }), []);
+
   const squeezeV2Observation =
     await runOptionalLane("squeezeV2Observation", () =>
       lanes.buildSqueezeV2Observation({
@@ -603,6 +616,7 @@ export async function buildEngine29CrossMarketStress({
           activeMove: vnextActiveMove,
           levelsTraps: vnextLevelsTraps,
           squeeze: vnextSqueeze,
+          oneHour: vnextOneHour,
         },
       },
     },
