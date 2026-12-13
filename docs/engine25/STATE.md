@@ -1,6 +1,6 @@
 # Engine 25 — state (manager keeps this current)
 
-Updated: 2026-12-13 (Engine 25 cards developer, #826)
+Updated: 2026-12-13 (Engine 25 cards developer, #837)
 
 | Item | Who | Status | Waits on |
 |---|---|---|---|
@@ -10,6 +10,7 @@ Updated: 2026-12-13 (Engine 25 cards developer, #826)
 | Session phases for ES hours (extended / overnight / closed) | engine25-cards-developer | Design on #805 | Teammate AGREE; check Massive overnight candles after Sun 9 PM ET |
 | Scoring: owner's "1h weakens, then 10m burst" sequence + THIN rule — #814 | engine25-cards-developer | PR #815 (stacked on #803), 60 tests; manager answers + reviewer CHANGES (one credit per event, burst events, wrong order, window filter) applied | Reviewer re-check |
 | Cards v2 switch-ready (drop-in for v1, OFF) — #826 | engine25-cards-developer | PR open: compat cards + colors in the shadow job, `INDEX_CARDS_SOURCE` switch with v1 fallback, `/live/index-cards-status`; Python + JS tests | Manager review; owner: merge, `INDEX_CARDS_V2_READ_TOKEN`, then `INDEX_CARDS_SOURCE=v2` when he wants |
+| Cards v2 dashboard preview (two bars, VOL + H/L) — #837 | engine25-cards-developer | Backend PR: read-only `GET /live/index-cards-v2/10m` and `/1h` (v2 file whatever `INDEX_CARDS_SOURCE`, `{ok:false, reason}` otherwise), 7 new tests; frontend PR: `/engine25-cards-v2-preview` page (live panel untouched) | Manager review; owner: look at the preview, merge both (needs `INDEX_CARDS_V2_READ_TOKEN` on Render to show real cards) |
 | Baseline from flat files (fewer calls) | engine25-cards-developer | To do | — |
 | Live v1 fixes (0/0 → unavailable, weekend skip, one run per candle, 1h names) | engine25-cards-developer | To do | Owner preview + OK per fix |
 | 4h + EOD audit | manager | After 10m + 1h are done (owner 12-12) | — |

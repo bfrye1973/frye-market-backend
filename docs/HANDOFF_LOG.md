@@ -1171,3 +1171,8 @@ Newest at the bottom. One short entry per work session.
 - Owner decisions recorded in ENGINE29.md "Card rebuild decisions" item 6. Case #2 (synthetic Dec 11 open, SELL 7,068 line) → BUYERS_TRAPPED with SWEPT_AND_HELD proof. v1 golden byte-identical.
 - Data calls: +1 call per build to our own backend (≈480/day at the 3-min cadence, ~2 KB each; first build ≈170 KB). No new paid data.
 - Note: Engine 18 lines are refused while their contract differs from Engine 29's 5m bars (Engine 18 on ESH7 while the 5m provider still resolves ESZ6 → `ENGINE18_CONTRACT_DIFFERS_FROM_5M`, no lines, no proof lines).
+
+## 2026-12-13 — Engine 25 cards developer (Claude): Cards v2 dashboard preview (#837)
+- Backend branch `engine25-cards-v2-preview-route-20261213`: read-only `GET /live/index-cards-v2/10m` and `/1h` (core `routes/live.js` and root `server.js`) via new `preview()` on `cardsV2Switch.js`. Serves the v2 compat file after the switch's own checks **whatever `INDEX_CARDS_SOURCE` says**, or `{ok:false, tf, reason}` (same reasons; other tf → 404 `V2_BAD_TIMEFRAME`). Never throws, no token in output. Live `/live/intraday` and `/live/hourly` unchanged. 7 new tests (30 in the suite).
+- Frontend (bfrye1973/frye-dashboard) branch `engine25-cards-v2-preview-20261213`: new page `/engine25-cards-v2-preview` (`SectorParticipationV2Preview.jsx` + `sectorParticipationV2Model.js`), live panel untouched. Two bars per sector (VOL / H/L), Strong / Mixed / Weak / Thin data from the card's own outlook; 4H / EOD as the live panel shows them.
+- Waits on owner: look at the preview, merge both PRs (not while price is at a zone). Real cards on the preview need `INDEX_CARDS_V2_READ_TOKEN` on Render; without it the page says so (`V2_TOKEN_MISSING`).

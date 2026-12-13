@@ -17,6 +17,9 @@
 //   INDEX_CARDS_V2_CACHE_MS       default 60000 (clamped 5000-600000)
 //   INDEX_CARDS_V2_TIMEOUT_MS     default 2500  (clamped 500-5000)
 //
+// GET /live/index-cards-v2/:tf (#837) serves the v2 compat file for a dashboard
+// preview whatever INDEX_CARDS_SOURCE says (read-only, display only).
+//
 // Never throws, never waits longer than the timeout (one shared fetch per file per
 // cache period, failures cached too). Evidence only: no trade words.
 // ---------------------------------------------------------------------------
@@ -243,6 +246,33 @@ export function applyCards(kind, v1Json, fetched, nowMs) {
   };
 }
 
+// #837: read-only preview route GET /live/index-cards-v2/:tf (display only).
+export const PREVIEW_TF = Object.freeze({ "10m": "intraday", "1h": "hourly" });
+export const PREVIEW_BAD_TF = "V2_BAD_TIMEFRAME";
+
+/**
+ * Pure body of the preview route: the v2 compat file's display fields after the same
+ * checks the switch uses, or { ok:false, reason }. Independent of INDEX_CARDS_SOURCE.
+ * fetched = { compat } | { error: reason }.
+ */
+export function previewBody(kind, fetched, nowMs) {
+  const tf = kind === "hourly" ? "1h" : "10m";
+  if (fetched?.error) return { ok: false, tf, reason: fetched.error };
+  const check = validateCompat(kind, fetched?.compat, nowMs);
+  if (!check.ok) return { ok: false, tf, reason: check.reason };
+  const c = fetched.compat;
+  return {
+    ok: true,
+    tf,
+    asOfUtc: c.asOfUtc ?? null,
+    candleStartUtc: c.candleStartUtc ?? null,
+    candleEndUtc: c.candleEndUtc ?? null,
+    status: c.status,
+    sessionState: check.sessionState,
+    sectorCards: c.sectorCards,
+  };
+}
+
 /**
  * The switch. `fetchImpl` and `now` are injectable for tests.
  */
@@ -361,7 +391,19 @@ export function createCardsV2Switch({ env, fetchImpl, now } = {}) {
     return out;
   }
 
-  return { apply, status, source: () => envOf(env).source, config: () => {
+  /** GET /live/index-cards-v2/:tf body (#837). Fetches v2 whatever the source. Never throws. */
+  async function preview(kind) {
+    if (kind !== "intraday" && kind !== "hourly") return { ok: false, reason: PREVIEW_BAD_TF };
+    try {
+      const cfg = envOf(env);
+      const fetched = await getCompat(kind, cfg);
+      return previewBody(kind, fetched, clock());
+    } catch {
+      return { ok: false, tf: kind === "hourly" ? "1h" : "10m", reason: REASONS.ERROR };
+    }
+  }
+
+  return { apply, status, preview, source: () => envOf(env).source, config: () => {
     const { token, ...rest } = envOf(env);
     return rest;
   } };
