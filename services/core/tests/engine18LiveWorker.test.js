@@ -128,3 +128,21 @@ test('WATCH lines: nearest owner zone edge below/above price when no drawn line 
  const above=s.watchLines.find(w=>w.side==='SELL');
  if(!s.lines.some(l=>l.price>s.price)){assert.ok(above);assert.equal(above.price,7325.25)}
 });
+
+test('minute flow (Dec 13): snapshot.bar = the minute closing at snapshot t, recentBars = last 5 completed, delta + unclassified',async()=>{
+ const {minuteFlowBars}=await import('../logic/engine18/engine18LiveWorker.js');
+ assert.deepEqual(minuteFlowBars([{t:T0,o:1,h:2,l:0.5,c:1.5,v:20,buyAtAsk:12,sellAtBid:5}]),
+  [{t:T0+60,o:1,h:2,l:0.5,c:1.5,v:20,buyAtAsk:12,sellAtBid:5,delta:7,unclassified:3}]);
+ assert.deepEqual(minuteFlowBars([{t:T0,o:1,h:1,l:1,c:1,v:null,buyAtAsk:2,sellAtBid:1},{t:'x'},null]).map(b=>[b.delta,b.unclassified]),[[1,null]]);
+ const w=createLiveWorker({profileSession:'SESSION'});let snap=null;
+ for(let i=0;i<45;i++){const ts=(T0+i*60+5)*1e6;
+  w.ingest({kind:'BBO',presence:3,bid:7000,ask:7000.25,ts});
+  w.ingest({kind:'TRADE',presence:1,price:7000.25,size:7,aggressor:1,ts});
+  w.ingest({kind:'TRADE',presence:1,price:7000,size:3,aggressor:2,ts:ts+1000})}
+ snap=w.snapshot();assert.ok(snap);
+ assert.equal(snap.recentBars.length,5);
+ assert.deepEqual(snap.recentBars.map(b=>b.t),[...snap.recentBars.map(b=>b.t)].sort((a,b)=>a-b),'ascending');
+ assert.ok(snap.recentBars.every(b=>b.t<=snap.t),'only completed minutes (no lookahead)');
+ assert.ok(snap.bar);assert.equal(snap.bar.t,snap.t);
+ assert.deepEqual([snap.bar.buyAtAsk,snap.bar.sellAtBid,snap.bar.delta,snap.bar.v],[7,3,4,10]);
+});

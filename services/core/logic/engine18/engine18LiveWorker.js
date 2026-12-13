@@ -106,6 +106,14 @@ const PRIORITY=['NO_DEFENSE_CLUSTER','NO_DEFENSE','ZONE_BREAKDOWN','ZONE_BREAKOU
 // Trades: only LastTrade with presence bit 1 (actual trade); snapshot trades excluded. Aggressor 1 = buyer
 // (lifts the offer -> buyAtAsk), 2 = seller (hits the bid -> sellAtBid). Unknown aggressor: classified by
 // price vs the latest BBO (>= ask buyer, <= bid seller), otherwise volume only. Minute = trade timestamp.
+// Completed minute -> public flow bar. t = minute close (unix s). delta = buyAtAsk - sellAtBid.
+// unclassified volume (no aggressor, no BBO match) = v - buyAtAsk - sellAtBid, reported, never guessed.
+const fin=x=>Number.isFinite(x)?x:null;
+export function minuteFlowBars(ms){
+ return (ms||[]).filter(m=>m&&Number.isSafeInteger(m.t)).map(m=>{const b=fin(m.buyAtAsk),a=fin(m.sellAtBid),v=fin(m.v);
+  return {t:m.t+60,o:fin(m.o),h:fin(m.h),l:fin(m.l),c:fin(m.c),v,buyAtAsk:b,sellAtBid:a,
+   delta:b!=null&&a!=null?b-a:null,unclassified:v!=null&&b!=null&&a!=null?Math.max(0,v-b-a):null}});
+}
 export function createMinuteBuilder({tick=0.25,onTrade=null}={}){
  let cur=null,bid=null,ask=null,lastMinute=null;const stats={trades:0,unknownAggressor:0,unclassified:0,skippedSnapshot:0,lateTrades:0};
  const close=()=>{const m=cur;cur=null;lastMinute=m.t;return {t:m.t,o:m.o,h:m.h,l:m.l,c:m.c,v:m.v,sellAtBid:m.sellAtBid,buyAtAsk:m.buyAtAsk,trades:m.trades}};
@@ -330,7 +338,7 @@ export function createLiveCore(params={}){
  }
  return {onMinute,watched,addWatchedLevel:x=>{const id=watched.add(x);if(last)last={...last,watchedLevels:watched.snapshot()};return id},
   removeWatchedLevel:id=>{const r=watched.remove(id);if(last)last={...last,watchedLevels:watched.snapshot()};return r},
-  zoneWatcher,zoneFeed,snapshot:()=>last,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification),
+  zoneWatcher,zoneFeed,snapshot:()=>last,recentMinutes:(n=5)=>minutes.slice(-n),checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification),
   // used to rebuild the core when the owner zones file changes (replays this session's minutes)
   sessionMinutes:()=>session.slice(),priorDayInfo:()=>priorDay?{...priorDay}:null};
 }
@@ -384,7 +392,10 @@ export function createLiveWorker(params={}){
    // Engine 3 / Engine 4 alignment (Dec 3): one meaning of BROKEN, size class + votes in the feed, inZone context.
    if(zoneFeed){try{enrichZoneFeed({zoneFeed,zones,lines:linesOut||[],majorLevels,profile,contract:params.contract??null,price:s.price})}catch(e){zoneFeed.enrichError=String(e?.message||e).slice(0,160)}}
    if(zoneFeed){try{zoneFeed.zoneProfiles=zoneProfiles({zones,sp,price:s.price,contract:params.contract??null})}catch(e){zoneFeed.zoneProfilesError=String(e?.message||e).slice(0,160)}}
-   return {...s,lines:linesOut,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
+   // Per-minute aggressor flow (Dec 13, Engine 29 ask): the last completed minutes, t = minute CLOSE (unix s),
+   // matching snapshot t. Point in time: only completed minutes. Consumers dedupe by t.
+   const recentBars=minuteFlowBars(core.recentMinutes?.(5)||[]);
+   return {...s,bar:recentBars.find(b=>b.t===s.t)??null,recentBars,lines:linesOut,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
     ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},
   // Owner zones file changed (owner's current file on main): rebuild the core with the new zones and replay
   // this session's minutes. Owner-zone evidence for the replayed minutes therefore uses the new file;
