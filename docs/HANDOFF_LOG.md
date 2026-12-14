@@ -1076,6 +1076,12 @@ Newest at the bottom. One short entry per work session.
 - Waits on owner: merges, any extra data cost, dashboard preview, `ENGINE_CRON_TOKEN` confirm.
 - 21:23 AZ addendum: researched Engine 25 10m/1h sector cards (5,470 stocks) and Engine 29's 10m tiles on Dec 11 — `docs/engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`. 10m cards flipped within ~10 min of the low (8:12) and high (9:52); 1h lagged ~1 h. Owner approved a **10m cards v2 in shadow** beside v1 (count all volume, relative-volume weight, S&P 500 view, regular-session only). Correction: stock market opens 7:30 AM AZ; early low coverage was pre-market.
 
+## 2026-12-12 — Engine 25 Builder (Claude): Volume Turn add-on (#801)
+- Part A check posted on #801: 10m history gaps come from 502s on backend-1 hitting the 5-min Engine 25 Live Refresh cron (each 10m candle gets ~2 chances); dedupe by `sourceTimestamp` is correct. QQQ/RSP/MDY/VIX 10m bars are fetched by Engine 29 but only in memory.
+- Manager decisions: own bar fetch (option b, existing key, Engine 29 untouched); optional live-refresh step OK; archive catch-up fix and cron `-f` change wait for the owner; 502s go to the owner.
+- Part B PR (shadow): `services/core/logic/engine25/volumeTurn/`, `jobs/updateEngine25VolumeTurn.js` (optional `engine25_volume_turn_shadow` step after `engine25_participation`, always exits 0, 45s cap). Own gap-free 10m series from `data-archive-10min`; writes only `/var/data/engine25-volume-turn/state.json` and `turns-YYYY-MM-DD.jsonl`.
+- Next: manager + Sentinel review; owner merge before Mon Dec 14 (not while price is at a zone). Then 2–3 weeks of scoring.
+
 ## 2026-12-12 — Engine 26 Manager (Claude): ES Master line on the chart; ops
 - Owner raised the server to 4 GB (OOM kills on Dec 11). #800: no merges or server setting changes while price is at a zone (CLAUDE.md).
 - ES Master line (owner Dec 12): backend #807 `GET /api/v1/futures/es-master-history` (ES Master every 10 min since Nov 23 2026, rebuilt from saved bars with the live formula; display only), frontend Frye-Dashboard #313 (Indicators → "ES Master line": 20 EMA colored red <50 / yellow 50–62 / green 62+, off by default). Owner skipped the preview ("make it live, fix there").
@@ -1205,6 +1211,13 @@ Newest at the bottom. One short entry per work session.
 - Tests: engine22ContractRollEsz6Esh7 (baseline = pending roll; 3 new tests: live file approved, inputs shifted, translated ESH7 bars = same market on ESZ6 bars for kill rule + touches); Sentinel #701-2 expects TRANSLATED.
 - Next: frontend shows `displayPrice` on Micro/Submicro cards; new Micro (A)/(B) + Submicro cards from the owner's count (waits on owner after overnight (B) low 7126.75 ESH7 and wicks above 7191.75). Engine 3 reader still refuses translated cards (Engine 3 Lead OK needed).
 
+## 2026-12-14 — Engine 25 Builder (Claude): Volume Turn add-on on cards v2 + owner sequence (shadow)
+- Owner 09:26 AZ: "start the volume turn work in shadow, and build the preview". Branch `engine25-volume-turn-v2-20261214` = #802 + main merged; PR #854 supersedes #802 (not closed by the builder). Frontend preview: frye-dashboard #324.
+- Inputs now the v2 cards (10m + 1h, market totals + per-sector numbers) via new read-only `cardsV2Switch.readV2RepoPath` (same `INDEX_CARDS_V2_READ_TOKEN`; switch and live routes unchanged). v2 unreadable / not OK / stale → `V2_UNAVAILABLE` + reason, never v1. v1 archive / `/live/hourly` readers removed from the add-on.
+- Owner sequence live: `logic/engine25/volumeTurn/ownerSequence.js`, a port of `scripts/score_engine25_10m_turns.py` (source of truth) with a shared synthetic parity fixture checked in Python and JS CI. Fields `oneHourWeakening`, `tenMinBurst`, `sequence`; markers `WEAKENING_START | BURST | SEQUENCE_COMPLETE` in `markers-YYYY-MM-DD.json`.
+- Routes (read-only): `GET /live/engine25-volume-turn`, `/live/engine25-volume-turn/history?date=`. Frontend preview `/engine25-volume-turn-preview` (separate PR in frye-dashboard).
+- Next / waits on owner: manager + Sentinel review; owner looks at the preview and merges both (not while price is at a zone). After merge the add-on writes on the next Engine 25 live refresh during the session. Engine 4 does not use it until scoring + owner OK.
+- Review fixes (manager: Engine 25 reviewer + Sentinel), same PRs: sequence UNAVAILABLE (ES bars missing/stale) = unknown not "none"; sequence cleared under V2_UNAVAILABLE; all values from the first published revision (no backfill); shadow step last with its own 50 s timeout; routes return reason codes only and STALE after 20 min; idempotent log + history dedupe. Frontend #324: "sequence unavailable (reason)", stale greys out the strip, marker count for the selected date only.
 ## 2026-12-14 — Engine 25 Manager (Claude): cards v2 live, v1 shadow
 - Owner switched Render `INDEX_CARDS_SOURCE=v2` at 09:23 AZ. Verified: status source v2, v2Check OK; 10m and 1h routes serve v2. Automatic fallback to v1 on any check failure.
 - v2 runs now come from the owner's Task Scheduler task `Engine25 Cards v2` (every 10 min from 7:31 AM AZ); first scheduled run 15:41Z succeeded. Manual dispatch reminders stopped. First 1h compat file built 15:34Z.

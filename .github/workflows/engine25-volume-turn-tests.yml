@@ -1,0 +1,40 @@
+name: Engine25 Volume Turn (shadow) tests
+on:
+  pull_request:
+    paths:
+      - 'services/core/logic/engine25/volumeTurn/**'
+      - 'services/core/logic/engine25/cardsV2Switch.js'
+      - 'services/core/jobs/updateEngine25VolumeTurn.js'
+      - 'services/core/tests/engine25VolumeTurn*.js'
+      - 'services/core/tests/engine25VolumeTurnParity.test.py'
+      - 'services/core/tests/fixtures/engine25VolumeTurn/**'
+      - 'services/core/routes/engine25Refresh.js'
+      - 'services/core/routes/live.js'
+      - 'scripts/score_engine25_10m_turns.py'
+      - '.github/workflows/engine25-volume-turn-tests.yml'
+  push:
+    branches:
+      - engine25-volume-turn-v2-20261214
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Syntax check
+        run: |
+          node --check services/core/jobs/updateEngine25VolumeTurn.js
+          node --check services/core/routes/engine25Refresh.js
+          node --check services/core/logic/engine25/volumeTurn/ownerSequence.js
+          node --check services/core/logic/engine25/volumeTurn/readV2Inputs.js
+          node --check services/core/logic/engine25/volumeTurn/readVolumeTurnFiles.js
+      - name: Volume Turn tests (synthetic data)
+        run: node --test services/core/tests/engine25VolumeTurn.test.js services/core/tests/engine25VolumeTurnV2.test.js services/core/tests/engine25VolumeTurnRefreshStep.test.js services/core/tests/engine25CoreRefreshContract.test.js services/core/tests/engine25ClosedEquityRefresh.test.js
+      - name: Owner sequence parity with the Python scorer (synthetic fixture)
+        run: python services/core/tests/engine25VolumeTurnParity.test.py -v
