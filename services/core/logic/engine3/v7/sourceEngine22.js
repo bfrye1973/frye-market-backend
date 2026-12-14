@@ -190,6 +190,44 @@ const waveKey = (x) => { const k = String(x ?? "").toUpperCase().replace(/[^A-Z0
 // CONFIRMED, publishedAtUtc, price }, expectedNext, summary. Old names still read. A time is only what Engine 22 wrote:
 // a missing time stays null (never assumed). CANDIDATE = siren / expectation only; CONFIRMED with a publish time <= now
 // = A++ eligible (the confirming bar check is in runEngine3V7: publish time <= the call's evidence bar close).
+// Contract roll translation for readSubmicroCard (owner Dec 14 2026). Returns { ok, m, m0, info } or { ok: false, reason }.
+// Every { price, displayPrice } object gets price = displayPrice; scalar prices come from roll.displayScalars (dotted paths);
+// a price object without a displayPrice, or a read scalar without a translation, fails closed. Pure; never mutates the input.
+const ROLL_SCALARS = ["structuralReference", "earlyWarning"];
+export function translateRolledCard({ m, m0, roll }) {
+  const no = (reason) => ({ ok: false, reason });
+  if (String(roll?.status ?? "") !== "TRANSLATED") return no("ENGINE22_CONTRACT_MISMATCH");
+  if (String(roll?.coefficientStatus ?? "") !== "OWNER_APPROVED") return no("ENGINE22_ROLL_NOT_OWNER_APPROVED");
+  if (roll.toContract !== roll.barContract || roll.fromContract !== roll.anchorContract) return no("ENGINE22_ROLL_CONTRACTS_DO_NOT_MATCH");
+  const coef = num(roll.coefficient);
+  if (coef === null) return no("ENGINE22_ROLL_NO_COEFFICIENT");
+  const scalars = roll.displayScalars && typeof roll.displayScalars === "object" ? roll.displayScalars : {};
+  let missing = null;
+  const tx = (o, path) => {
+    if (Array.isArray(o)) return o.map((x, i) => tx(x, `${path}[${i}]`));
+    if (!o || typeof o !== "object") return o;
+    if (o === roll) return o;
+    const out = {};
+    for (const [k, v] of Object.entries(o)) out[k] = k === "contractRoll" ? v : tx(v, path ? `${path}.${k}` : k);
+    if (num(o.price) !== null) {
+      if (num(o.displayPrice) === null) missing ??= path || "card";
+      else out.price = num(o.displayPrice);
+    }
+    for (const key of ROLL_SCALARS) {
+      if (num(o[key]) === null) continue;
+      const sp = path ? `${path}.${key}` : key;
+      if (num(scalars[sp]) === null) missing ??= sp;
+      else out[key] = num(scalars[sp]);
+    }
+    return out;
+  };
+  const mt = tx(m, "");
+  const m0t = m0 === m ? mt : tx(m0, "");
+  if (missing) return no("ENGINE22_ROLL_TRANSLATION_INCOMPLETE");
+  return { ok: true, m: mt, m0: m0t, info: { translated: true, from: roll.fromContract, to: roll.toContract, coefficient: coef,
+    label: typeof roll.label === "string" ? roll.label : `translated from ${roll.fromContract} by +${coef}` } };
+}
+
 export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars10m = [], r6 = false, waveEndState = false } = {}) {
   const notRead = (reason) => ({ read: false, reasonIfNot: reason, text: "Submicro not read", source: SUBMICRO_CARD_SOURCE });
   try {
@@ -198,13 +236,13 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     if (!cw || typeof cw !== "object") return notRead("ENGINE22_WAVE_STRATEGY_NOT_IN_PROCESS");
     const pack = cw.ownerNov29LowerDegree;
     if (!pack || pack.schema !== "engine22.ownerNov29LowerDegreeResearch.v1") return notRead("SUBMICRO_CARD_NOT_IN_SNAPSHOT");
-    const m0 = pack.submicro;
+    let m0 = pack.submicro;
     if (!m0 || typeof m0 !== "object") return notRead("SUBMICRO_CARD_NOT_IN_SNAPSHOT");
     const redirect = m0.readerRedirect === "subminute";
     const sub = redirect && pack.subminute && typeof pack.subminute === "object" && pack.subminute.degree === "subminute" ? pack.subminute : null;
     if (m0.readerRedirect !== undefined && m0.readerRedirect !== null && !sub) return notRead("SUBMICRO_SUPERSEDED_SUBMINUTE_CARD_NOT_READABLE");
     if (!sub && !m0.activeWave && m0.supersededBy) return notRead("SUBMICRO_SUPERSEDED_NO_LIVE_COUNT");
-    const m = sub ?? m0;
+    let m = sub ?? m0;
     const readFrom = sub ? "subminute" : "submicro";
     const DEG = sub ? "SUBMINUTE" : "SUBMICRO", Deg = sub ? "Subminute" : "Submicro";
     const pub = toMs(r6 ? m.publishedAtUtc ?? m.publishFromUtc : m.publishFromUtc);
@@ -214,7 +252,18 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     // display translation), so it fails closed: no expectation.
     const cg = [m.contractGuard, m0.contractGuard, pack.contractGuard].find((x) => x && typeof x === "object") ?? null;
     const cr = m.contractRoll && typeof m.contractRoll === "object" ? m.contractRoll : null;
-    if ((cg && cg.status && cg.status !== "OK") || (cr && cr.barContract && cr.anchorContract && cr.barContract !== cr.anchorContract)) return notRead("ENGINE22_CONTRACT_MISMATCH");
+    if (cg && cg.status && cg.status !== "OK") return notRead("ENGINE22_CONTRACT_MISMATCH");
+    // Contract roll (owner Dec 14 2026, Engine 3 Lead): a card Engine 22 marks TRANSLATED with an owner-approved coefficient into the
+    // bar contract is read on Engine 22's own translated prices (every price object's displayPrice, the scalars in displayScalars), the
+    // same numbers the owner sees on the card. Anything less (not translated, not approved, other contract, a price without its
+    // translation) still fails closed.
+    let rolled = null;
+    if (cr && cr.barContract && cr.anchorContract && cr.barContract !== cr.anchorContract) {
+      const t = translateRolledCard({ m, m0, roll: cr });
+      if (!t.ok) return notRead(t.reason);
+      ({ m, m0 } = t);
+      rolled = t.info;
+    }
     const wave = waveKey(m.activeWave);
     const direction = ["UP", "DOWN"].includes(String(m.direction ?? "").toUpperCase()) ? String(m.direction).toUpperCase() : null;
     if (!wave || !NEXT_WAVE[wave] || !direction) return notRead("SUBMICRO_CARD_SHAPE_UNKNOWN");
@@ -295,14 +344,15 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     const fmt2 = (x) => (x === null ? "?" : Number(x).toFixed(2));
     const lvText = levels.map((l) => `${l.ratio} ${fmt2(l.price)}${l.touched ? " touched" : l.next ? " next" : ""}`).join(" / ");
     return {
-      read: true, reasonIfNot: null, source: sub ? SUBMINUTE_CARD_SOURCE : SUBMICRO_CARD_SOURCE, ...(sub ? { readFrom, redirectedFrom: SUBMICRO_CARD_SOURCE } : {}),
+      read: true, reasonIfNot: null, ...(rolled ? { contractRoll: rolled } : {}), source: sub ? SUBMINUTE_CARD_SOURCE : SUBMICRO_CARD_SOURCE, ...(sub ? { readFrom, redirectedFrom: SUBMICRO_CARD_SOURCE } : {}),
       stage: m.stage ?? null, headline, engine22Headline: m.headline ?? null,
       wave, mark, direction, status, corrective, complete,
       parent: { degree: m.parentDegree ?? null, wave: m.parentWave ?? null, label: m.parentLabel ?? null },
       origin, method: m.fibMethod ?? null, waveStartAt: waveStartMs !== null ? new Date(waveStartMs).toISOString() : null,
       legs: m.abc ? { label: m.abc.label ?? null, pattern: m.w2Pattern ?? null, a: m.abc.a ?? null, b: m.abc.b ?? null, c: m.abc.c ?? null } : null,
       levels, nextLevel: nx ? { ratio: nx.ratio, price: nx.price } : null,
-      invalidation: inv === null ? null : { price: inv, when, timeframe: "10m", label: (sub ? m.killRule?.label : null) ?? m.hardLimit?.label ?? m.structuralReferenceLabel ?? null,
+      invalidation: inv === null ? null : { price: inv, when, timeframe: "10m", label: ((sub ? m.killRule?.label : null) ?? m.hardLimit?.label ?? m.structuralReferenceLabel ?? null) === null ? null
+          : `${(sub ? m.killRule?.label : null) ?? m.hardLimit?.label ?? m.structuralReferenceLabel}${rolled ? ` [label in ${rolled.from} prices; read here in ${rolled.to}]` : ""}`,
         checked: waveStartMs !== null, brokenAt: broken ? new Date(broken.closeTimeMs).toISOString() : null,
         ...(sub ? { countVoidLine: voidLine, countVoidAt: voidBar ? new Date(voidBar.closeTimeMs).toISOString() : null } : {}) },
       earlyWarning: num(m.earlyWarning) !== null ? { price: num(m.earlyWarning), label: m.earlyWarningLabel ?? null } : null,
