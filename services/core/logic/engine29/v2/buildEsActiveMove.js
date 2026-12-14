@@ -372,4 +372,7 @@ export function activeMoveStateAt(card, atMs, contract = null) {
   return { known: true, reason: null, state: ACTIVE_MOVE_STATES.NONE, segment: null, stale };
 }
 
+// #861: the same segment shape for the chart-events read route (read-only).
+export { segmentOf as activeMoveSegment };
+
 export default resolveEngine29EsActiveMove;

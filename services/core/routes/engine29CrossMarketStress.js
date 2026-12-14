@@ -9,8 +9,13 @@ import { spawn } from "child_process";
 import { isEsGlobexSessionOpen } from "../logic/engine29/isEsGlobexSessionOpen.js";
 import { runAlertEngine29Squeeze } from "../jobs/alertEngine29Squeeze.js";
 import { compactEngine29PublicOutput } from "../logic/engine29/publicOutput.js";
+import engine29ChartEventsRouter from "./engine29ChartEvents.js";
 
 const router = express.Router();
+
+// #861: read-only chart-events route (shadow, chart indicator preview).
+// Mounted here so server.js stays unchanged.
+router.use(engine29ChartEventsRouter);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
