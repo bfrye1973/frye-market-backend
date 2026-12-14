@@ -1204,3 +1204,8 @@ Newest at the bottom. One short entry per work session.
 - `contractRoll` owner-approved (+63.75, switch 23:00Z, feed switch 22:57Z, translationEnabled). `contractGuardV1`: ESZ6 levels + ESH7 bars under the approved roll = OK with `barTranslation`; `ownerLayerInputsV1` shifts bars / quote / previous quote by −63.75. wave-read-inputs guard follows. Prices in owner-anchors.json unchanged.
 - Tests: engine22ContractRollEsz6Esh7 (baseline = pending roll; 3 new tests: live file approved, inputs shifted, translated ESH7 bars = same market on ESZ6 bars for kill rule + touches); Sentinel #701-2 expects TRANSLATED.
 - Next: frontend shows `displayPrice` on Micro/Submicro cards; new Micro (A)/(B) + Submicro cards from the owner's count (waits on owner after overnight (B) low 7126.75 ESH7 and wicks above 7191.75). Engine 3 reader still refuses translated cards (Engine 3 Lead OK needed).
+
+## 2026-12-14 — Engine 25 Manager (Claude): cards v2 live, v1 shadow
+- Owner switched Render `INDEX_CARDS_SOURCE=v2` at 09:23 AZ. Verified: status source v2, v2Check OK; 10m and 1h routes serve v2. Automatic fallback to v1 on any check failure.
+- v2 runs now come from the owner's Task Scheduler task `Engine25 Cards v2` (every 10 min from 7:31 AM AZ); first scheduled run 15:41Z succeeded. Manual dispatch reminders stopped. First 1h compat file built 15:34Z.
+- Next (waits on owner): point the Volume Turn add-on (#802) at v2 for Engine 4 in shadow; Sentinel review. Later: dead tickers (657), live v1 bug fixes, overnight phases, 4h/EOD.
