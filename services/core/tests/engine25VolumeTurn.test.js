@@ -1,4 +1,5 @@
 // Engine 25 Volume Turn add-on (shadow) — synthetic fixtures only.
+// Pure #802 rules. v2 inputs, owner sequence, job and route: engine25VolumeTurnV2.test.js.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "fs";
@@ -15,7 +16,6 @@ import {
 } from "../logic/engine25/volumeTurn/buildVolumeTurn.js";
 import { tagZonePosition } from "../logic/engine25/volumeTurn/zonePosition.js";
 import { dropFormingBars, normalizeBars, readOwnerZones, withTimeout } from "../logic/engine25/volumeTurn/readInputs.js";
-import { runVolumeTurn } from "../jobs/updateEngine25VolumeTurn.js";
 
 // Mon Dec 14 2026, 10:00 AM Arizona = 17:00Z
 const T0 = Date.parse("2026-12-14T17:00:00Z");
@@ -150,55 +150,3 @@ test("bounded readers: timeout rejects; zone read errors are contained; bars nor
   assert.equal(nb[0].timeMs, 1700000000000);
 });
 
-function snapshot(minOffset, advVolShare) {
-  // 11 sector cards, synthetic numbers, same shape as the 10m archive snapshot.
-  const cards = Array.from({ length: 11 }, (_, i) => ({
-    sector: [
-      "Information Technology", "Materials", "Health Care", "Communication Services", "Real Estate",
-      "Energy", "Consumer Staples", "Consumer Discretionary", "Financials", "Utilities", "Industrials",
-    ][i],
-    up: advVolShare,
-    down: 100 - advVolShare,
-    nh: 5,
-    nl: 5,
-    breadth_pct: 50,
-    momentum_pct: 50,
-    advancingVolume: advVolShare,
-    decliningVolume: 100 - advVolShare,
-    unchangedVolume: 0,
-    stocksScanned: 100,
-    stocksWithVolume: 100,
-  }));
-  return { sourceTimestamp: iso(T0 + minOffset * MIN), sectorCards: cards };
-}
-
-test("job: writes only its own files, logs each finished reading once, survives failing readers", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vt-"));
-  const archive = [snapshot(-20, 30), snapshot(-10, 52), snapshot(0, 58)];
-  const deps = {
-    dir,
-    readArchiveFn: async ({ afterTimestamp }) =>
-      archive.filter((s) => !afterTimestamp || Date.parse(s.sourceTimestamp) > Date.parse(afterTimestamp)),
-    readHourlyFn: async () => ({ ...snapshot(-40, 38) }),
-    readBarsFn: async () => {
-      throw new Error("bars down");
-    },
-    readZonesFn: () => ({ ok: true, zones: [], negotiatedZones: [] }),
-  };
-  const r1 = await runVolumeTurn({ ...deps, now: T0 + 2 * MIN });
-  assert.equal(r1.newReadings, 3);
-  const state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
-  assert.equal(state.status.read, "TURNING_TO_BUYERS");
-  assert.equal(state.turns.length, 3);
-  assert.ok(state.errors.some((e) => e.startsWith("BARS:")));
-
-  const r2 = await runVolumeTurn({ ...deps, now: T0 + 4 * MIN });
-  assert.equal(r2.newReadings, 0);
-  const lines = fs.readFileSync(path.join(dir, "turns-2026-12-14.jsonl"), "utf8").trim().split("\n");
-  assert.equal(lines.length, 3);
-  assert.deepEqual(fs.readdirSync(dir).sort(), ["state.json", "turns-2026-12-14.jsonl"]);
-
-  const closed = await runVolumeTurn({ ...deps, now: Date.parse("2026-12-12T17:00:00Z") });
-  assert.equal(closed.sessionClosed, true);
-  fs.rmSync(dir, { recursive: true, force: true });
-});

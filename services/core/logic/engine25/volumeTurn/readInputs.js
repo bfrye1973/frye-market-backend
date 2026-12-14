@@ -1,7 +1,6 @@
 // services/core/logic/engine25/volumeTurn/readInputs.js
 // Volume Turn add-on (SHADOW): read-only input readers, each bounded by a timeout.
-// - Engine 25 10m snapshots from the data-archive-10min branch (own gap-free series)
-// - Engine 25 1h payload from /live/hourly (same numbers Engine 25 publishes)
+// - Engine 25 numbers: v2 cards readings, see readV2Inputs.js (v1 readers removed 2026-12-14)
 // - Finished 10m bars: QQQ, RSP, MDY, I:VIX (UVXY fallback) via Polygon, ES via
 //   the futures provider. Existing key, no new service. The forming bar is dropped.
 // - Owner zones via the Engine 26 reader (read-only).
@@ -15,11 +14,6 @@ import {
 import { readEngine26ManualImbalanceZones } from "../../engine26/readManualImbalanceZones.js";
 import { VOLUME_TURN_CONFIG, arizonaParts } from "./buildVolumeTurn.js";
 
-const REPO = "bfrye1973/frye-market-backend";
-const ARCHIVE_BRANCH = "data-archive-10min";
-const ARCHIVE_ROOT = "data/engine25-10m-history";
-const ARCHIVE_FILE = "engine25_10m_snapshot.json";
-
 export const DEFAULT_TIMEOUT_MS = 8000;
 
 export function withTimeout(promise, ms = DEFAULT_TIMEOUT_MS, label = "read") {
@@ -28,64 +22,6 @@ export function withTimeout(promise, ms = DEFAULT_TIMEOUT_MS, label = "read") {
     timer = setTimeout(() => reject(new Error(`VOLUME_TURN_TIMEOUT ${label} ${ms}ms`)), ms);
   });
   return Promise.race([Promise.resolve(promise), timeout]).finally(() => clearTimeout(timer));
-}
-
-export async function fetchJsonBounded(url, ms = DEFAULT_TIMEOUT_MS) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    const response = await fetch(url, { cache: "no-store", signal: controller.signal });
-    if (!response.ok) throw new Error(`VOLUME_TURN_HTTP_${response.status}`);
-    return await response.json();
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-// HHMMSS archive dir (Arizona time) -> comparable to a sourceTimestamp.
-function dirAfter(dirName, sessionDate, afterMs) {
-  if (!/^\d{6}$/.test(dirName)) return false;
-  if (afterMs === null) return true;
-  const iso = `${sessionDate}T${dirName.slice(0, 2)}:${dirName.slice(2, 4)}:${dirName.slice(4, 6)}-07:00`;
-  const ms = Date.parse(iso);
-  return Number.isFinite(ms) && ms > afterMs;
-}
-
-// Archived Engine 25 10m snapshots for one Arizona session date, newer than afterTimestamp.
-export async function readArchivedTenMinuteSnapshots({
-  sessionDate,
-  afterTimestamp = null,
-  fetchJsonFn = fetchJsonBounded,
-  maxSnapshots = 48,
-} = {}) {
-  if (!sessionDate) return [];
-  const afterMs = afterTimestamp ? Date.parse(afterTimestamp) : null;
-  const listing = await fetchJsonFn(
-    `https://api.github.com/repos/${REPO}/contents/${ARCHIVE_ROOT}/${sessionDate}?ref=${ARCHIVE_BRANCH}`
-  );
-  const dirs = (Array.isArray(listing) ? listing : [])
-    .filter((item) => item?.type === "dir" && dirAfter(String(item?.name), sessionDate, Number.isFinite(afterMs) ? afterMs : null))
-    .map((item) => String(item.name))
-    .sort()
-    .slice(-maxSnapshots);
-
-  const out = [];
-  for (const dir of dirs) {
-    try {
-      const snap = await fetchJsonFn(
-        `https://raw.githubusercontent.com/${REPO}/${ARCHIVE_BRANCH}/${ARCHIVE_ROOT}/${sessionDate}/${dir}/${ARCHIVE_FILE}`
-      );
-      if (snap?.sourceTimestamp && Array.isArray(snap?.sectorCards)) out.push(snap);
-    } catch {
-      // skip one bad snapshot; the rest still count
-    }
-  }
-  return out;
-}
-
-export async function readHourlyPayload({ backendBase, fetchJsonFn = fetchJsonBounded } = {}) {
-  const base = String(backendBase || "").replace(/\/+$/, "");
-  return fetchJsonFn(`${base}/live/hourly`);
 }
 
 export function normalizeBars(rows = [], timeUnit = "ms") {

@@ -415,3 +415,71 @@ export function getCardsV2Switch() {
   if (!shared) shared = createCardsV2Switch();
   return shared;
 }
+
+// ---------------------------------------------------------------------------
+// Read-only reader for other v2 files in the same private repo (Volume Turn add-on,
+// shadow, 2026-12-14). Same token, repo, branch and headers as the switch; nothing
+// here changes the switch or the live routes. Never throws; never returns the token.
+// relPath must be under data/ (no "..", no leading slash).
+//   kind "file" -> { json } | { error, httpStatus? }
+//   kind "dir"  -> { entries: [{ name, type }] } | { error, httpStatus? }
+// ---------------------------------------------------------------------------
+export const V2_REPO_READ_TIMEOUT_RANGE = [500, 15_000];
+const V2_REL_PATH = /^data\/[A-Za-z0-9_\-./]+$/;
+
+export async function readV2RepoPath(relPath, { env, fetchImpl, timeoutMs = 8_000, kind = "file" } = {}) {
+  let cfg;
+  try {
+    cfg = envOf(env);
+  } catch {
+    return { error: REASONS.ERROR };
+  }
+  const p = String(relPath || "");
+  if (!V2_REL_PATH.test(p) || p.includes("..")) return { error: REASONS.INVALID };
+  if (!cfg.token) return { error: REASONS.TOKEN_MISSING };
+  const t = Math.min(V2_REPO_READ_TIMEOUT_RANGE[1], Math.max(V2_REPO_READ_TIMEOUT_RANGE[0], Number(timeoutMs) || 8_000));
+  const doFetch = fetchImpl || ((...a) => globalThis.fetch(...a));
+  const url = `https://api.github.com/repos/${cfg.repo}/contents/${p}?ref=${encodeURIComponent(cfg.branch)}`;
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      try { ctrl?.abort(); } catch { /* ignore */ }
+      resolve({ error: REASONS.FETCH_TIMEOUT });
+    }, t);
+  });
+  const work = (async () => {
+    try {
+      const r = await doFetch(url, {
+        headers: {
+          Accept: kind === "dir" ? "application/vnd.github+json" : "application/vnd.github.raw+json",
+          Authorization: `Bearer ${cfg.token}`,
+          "User-Agent": "frye-engine25-v2-reader",
+          "Cache-Control": "no-cache",
+        },
+        cache: "no-store",
+        signal: ctrl?.signal,
+      });
+      if (!r || !r.ok) return { error: REASONS.FETCH_FAILED, httpStatus: r?.status ?? null };
+      const text = await r.text();
+      let json;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        return { error: REASONS.INVALID };
+      }
+      if (kind === "dir") {
+        if (!Array.isArray(json)) return { error: REASONS.INVALID };
+        return { entries: json.map((e) => ({ name: String(e?.name ?? ""), type: String(e?.type ?? "") })) };
+      }
+      return { json };
+    } catch {
+      return { error: REASONS.FETCH_FAILED };
+    }
+  })();
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

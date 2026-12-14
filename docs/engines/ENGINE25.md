@@ -19,7 +19,7 @@ Engine 25 is evidence only: market health and participation. It never says buy /
 
 ## Key docs
 - Cards v2 spec: `docs/engine25/TEN_MIN_CARDS_V2.md`. Audit: `docs/engine25/INDEX_CARDS_AUDIT_2026-12-12.md`. Research: `docs/engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`.
-- Volume Turn add-on: `docs/engines/VOLUME_TURN_ADDON.md` (PR #802).
+- Volume Turn add-on: `docs/engines/VOLUME_TURN_ADDON.md` (PR #802; v2 inputs + owner sequence live in shadow: new PR from `engine25-volume-turn-v2-20261214`, supersedes #802).
 - Status: `docs/engine25/STATE.md`.
 
 ## Facts to remember
@@ -37,3 +37,4 @@ Engine 25 is evidence only: market health and participation. It never says buy /
 
 ## Manager decisions (dated, never delete)
 - 2026-12-13: **Cards v2 compat cards (the switch-served v1-shaped cards) use 50 for a breadth or momentum with no events** in an OK/THIN/DEGRADED sector — the v1 scanner's own convention (`build_outlook_source_from_polygon.py`) — with the real state kept in `v2.metricStatus` (NO_EVENTS). Approved exception to #826 "never 0/50": live consumers (Engine 25 health, sector-card breadth snapshot) turn null into 0, which would be worse. A 50 never creates a color (colors use the raw values). Any UNAVAILABLE/missing sector → the whole file falls back to v1. The native v2 files keep null + NO_EVENTS.
+- 2026-12-14: Owner (09:26 AZ): "start the volume turn work in shadow, and build the preview". Volume Turn add-on reads the **v2** cards (10m + 1h, `all` view totals + per-sector numbers) through `cardsV2Switch.readV2RepoPath` (same read-only token); if v2 cannot be read it says `V2_UNAVAILABLE` with a reason and **never** uses v1 numbers. The owner's sequence runs live with the scorer's rules — **one source of truth: `scripts/score_engine25_10m_turns.py`**; the JS port (`logic/engine25/volumeTurn/ownerSequence.js`) is held to it by a shared synthetic parity fixture checked in both Python and JS CI.

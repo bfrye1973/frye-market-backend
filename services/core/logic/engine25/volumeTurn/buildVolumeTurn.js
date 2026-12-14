@@ -8,7 +8,10 @@
 // Finished candles only, no lookahead: every input is filtered to
 // "known at or before the reading's sourceTimestamp".
 
-export const VOLUME_TURN_SCHEMA = "engine25.volumeTurn.shadow.v1";
+import { metricOk } from "./ownerSequence.js";
+
+// v2 (2026-12-14): inputs are the Engine 25 cards v2 readings (10m + 1h), not v1.
+export const VOLUME_TURN_SCHEMA = "engine25.volumeTurn.shadow.v2";
 
 export const VOLUME_TURN_CONFIG = Object.freeze({
   sideNeutralBand: 0, // pct points around 50 that count as no side
@@ -65,21 +68,65 @@ export function sideOf(pct, band = VOLUME_TURN_CONFIG.sideNeutralBand) {
   return "EVEN";
 }
 
-// Reduce an Engine 25 distribution observation to the add-on's reading.
-export function toReading(observation, { timeframe } = {}) {
-  if (!observation?.sourceTimestamp) return null;
-  if (observation.completeCanonicalSet !== true || observation.coverageValid !== true) {
-    return null;
-  }
-  const volumeBuyPct = finite(observation.advancingVolumeSharePct);
-  const stocksUpPct = finite(observation.advancingBreadthPct);
-  if (volumeBuyPct === null || stocksUpPct === null) return null;
+// A reading is eligible (can count toward a flip) only when the v2 run status is OK and
+// the view status and both metrics' own statuses are OK (THIN rule, #805/#814).
+function eligibleTotals(totals, runStatus) {
+  return (
+    runStatus === "OK" &&
+    metricOk(totals, "volumeBuyPct") &&
+    metricOk(totals, "stocksUpPct") &&
+    finite(totals?.volumeBuyPct) !== null &&
+    finite(totals?.stocksUpPct) !== null
+  );
+}
+
+function sp500Of(t) {
+  return t ? { status: t.status, volumeBuyPct: finite(t.volumeBuyPct), stocksUpPct: finite(t.stocksUpPct) } : null;
+}
+
+// v2 compact reading (readV2Inputs.compactV2Reading) -> the add-on's 10m row.
+// sourceTimestamp = the candle END (the moment the candle is finished).
+export function tenRowFromV2(c) {
+  const t = c?.tenMinute?.all;
+  if (!c?.candleEndUtc || !t) return null;
   return {
-    timeframe: timeframe || observation.timeframe || null,
-    sourceTimestamp: observation.sourceTimestamp,
-    volumeBuyPct,
-    stocksUpPct,
-    coveragePct: finite(observation.coveragePct),
+    timeframe: "10m",
+    sourceTimestamp: c.candleEndUtc,
+    candleStartUtc: c.candleStartUtc,
+    availableAtUtc: c.availableAtUtc ?? null,
+    runStatus: c.runStatus ?? null,
+    status: t.status ?? null,
+    eligible: eligibleTotals(t, c.runStatus),
+    volumeBuyPct: finite(t.volumeBuyPct),
+    stocksUpPct: finite(t.stocksUpPct),
+    rvolDirectionalPct: finite(t.rvolDirectionalPct),
+    unusualVolume: finite(t.unusualVolume),
+    coveragePct: finite(t.coveragePct),
+    sp500: sp500Of(c.tenMinute.sp500),
+    sectors: Array.isArray(c.tenMinute.sectors) ? c.tenMinute.sectors : [],
+  };
+}
+
+// v2 compact reading -> the add-on's 1h row (only when the file carries a finished hour).
+export function hourRowFromV2(c) {
+  const h = c?.oneHour;
+  const t = h?.all;
+  if (!h?.hourEndUtc || !t) return null;
+  return {
+    timeframe: "1h",
+    sourceTimestamp: h.hourEndUtc,
+    hourStartUtc: h.hourStartUtc ?? null,
+    candleStartUtc: c.candleStartUtc,
+    availableAtUtc: c.availableAtUtc ?? null,
+    runStatus: c.runStatus ?? null,
+    status: t.status ?? null,
+    eligible: eligibleTotals(t, c.runStatus),
+    partial: Boolean(h.partial),
+    durationMinutes: finite(h.durationMinutes),
+    volumeBuyPct: finite(t.volumeBuyPct),
+    stocksUpPct: finite(t.stocksUpPct),
+    sp500: sp500Of(h.sp500),
+    sectors: Array.isArray(h.sectors) ? h.sectors : [],
   };
 }
 
@@ -169,10 +216,15 @@ export function buildDivergence({ barsBySymbol = {}, atMs, cfg = VOLUME_TURN_CON
   return { ...base, count, missing, checks };
 }
 
-function sideRun(series, key, side) {
+// Readings in a row on one side. A not-eligible reading (THIN etc.) or a missing
+// candle breaks the run (same as the scorer's confirmation run).
+function sideRun(series, key, side, barMs = VOLUME_TURN_CONFIG.barMs) {
   let n = 0;
   for (let i = series.length - 1; i >= 0; i -= 1) {
-    if (sideOf(series[i][key]) === side) n += 1;
+    const r = series[i];
+    if (r.eligible === false) break;
+    if (i < series.length - 1 && tsMs(series[i + 1].sourceTimestamp) - tsMs(r.sourceTimestamp) > barMs) break;
+    if (sideOf(r[key]) === side) n += 1;
     else break;
   }
   return n;
@@ -197,6 +249,7 @@ export function buildVolumeTurnReading({
     shadowOnly: true,
     evidenceOnly: true,
     noVote: true,
+    source: "engine25-cards-v2",
   };
   if (atMs === null) return { ...base, read: "NONE", strength: "NONE", reasonCodes: ["NO_SOURCE_TIMESTAMP"] };
 
@@ -214,12 +267,25 @@ export function buildVolumeTurnReading({
   const hourKnown = knownAt(hourlySeries, atMs);
   const hour = hourKnown.length ? hourKnown[hourKnown.length - 1] : null;
   const hourAgeMs = hour ? atMs - tsMs(hour.sourceTimestamp) : null;
-  freshness.hourly = !hour ? "UNAVAILABLE" : hourAgeMs <= cfg.freshMs1h ? "FRESH" : "STALE";
+  freshness.hourly = !hour
+    ? "UNAVAILABLE"
+    : hour.eligible === false
+      ? "NOT_OK"
+      : hourAgeMs <= cfg.freshMs1h
+        ? "FRESH"
+        : "STALE";
   freshness.hourlySourceTimestamp = hour?.sourceTimestamp || null;
 
   const latest = ten.length ? ten[ten.length - 1] : null;
   if (!latest || latest.sourceTimestamp !== sourceTimestamp) {
     return { ...base, read: "NONE", strength: "NONE", freshness, reasonCodes: ["READING_NOT_IN_SERIES"] };
+  }
+  if (latest.eligible === false) {
+    return {
+      ...base, read: "NONE", strength: "NONE", freshness,
+      numbers: { tenMinute: { status: latest.status, runStatus: latest.runStatus, volumeBuyPct: latest.volumeBuyPct, stocksUpPct: latest.stocksUpPct } },
+      reasonCodes: ["V2_READING_NOT_OK"],
+    };
   }
 
   const speedRows = ten.slice(-cfg.speedReadings);
@@ -306,8 +372,13 @@ export function buildVolumeTurnReading({
     freshness,
     numbers: {
       tenMinute: {
+        candleStartUtc: latest.candleStartUtc ?? null,
+        status: latest.status ?? null,
         volumeBuyPct: latest.volumeBuyPct,
         stocksUpPct: latest.stocksUpPct,
+        rvolDirectionalPct: latest.rvolDirectionalPct ?? null,
+        unusualVolume: latest.unusualVolume ?? null,
+        sp500: latest.sp500 ?? null,
         volumeSide: volumeSide10m,
         stocksSide: stocksSide10m,
         volumeSideRun: volumeRun,
@@ -316,12 +387,18 @@ export function buildVolumeTurnReading({
       hourly: hour
         ? {
             sourceTimestamp: hour.sourceTimestamp,
+            hourStartUtc: hour.hourStartUtc ?? null,
+            status: hour.status ?? null,
+            partial: Boolean(hour.partial),
             volumeBuyPct: hour.volumeBuyPct,
             stocksUpPct: hour.stocksUpPct,
             volumeSide: volumeSide1h,
             stocksSide: stocksSide1h,
+            sp500: hour.sp500 ?? null,
           }
         : null,
+      sectors10m: latest.sectors ?? [],
+      sectors1h: hour?.sectors ?? [],
       speed,
       agreement,
       divergence,
