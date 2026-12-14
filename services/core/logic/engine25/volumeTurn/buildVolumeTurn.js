@@ -3,13 +3,17 @@
 // Plan: docs/engines/VOLUME_TURN_ADDON.md (owner-approved Dec 11 2026).
 //
 // Turns Engine 25's published 10m / 1h numbers (read-only) into an early
-// "turning" read: TURNING_TO_BUYERS / TURNING_TO_SELLERS / NONE / SESSION_CLOSED.
+// "turning" read: TURNING_TO_BUYERS / TURNING_TO_SELLERS / NONE / PHASE_CLOSED.
 // Evidence only: no vote, no buy/sell words. Engine 4 owns the vote.
 // Finished candles only, no lookahead: every input is filtered to
 // "known at or before the reading's sourceTimestamp".
 
 import { metricOk } from "./ownerSequence.js";
 import { stockPhaseAt } from "./sessions.js";
+import { globexSessionOf } from "./futuresParticipation.js";
+
+export const STOCK_DIVERGENCE_SYMBOLS = Object.freeze(["QQQ", "RSP", "MDY", "VIX"]);
+export const FUTURES_DIVERGENCE_SYMBOLS = Object.freeze(["NQ", "RTY", "YM"]);
 
 // v2 (2026-12-14): inputs are the Engine 25 cards v2 readings (10m + 1h), not v1.
 export const VOLUME_TURN_SCHEMA = "engine25.volumeTurn.shadow.v2";
@@ -175,13 +179,14 @@ function newExtreme(bars, lookback, kind) {
 
 // ES new 10m low (high) on its last finished bar; count of QQQ/RSP/MDY that do
 // NOT make a new low (high) and VIX that does NOT make a new high (low).
-export function buildDivergence({ barsBySymbol = {}, atMs, cfg = VOLUME_TURN_CONFIG } = {}) {
+export function buildDivergence({ barsBySymbol = {}, atMs, cfg = VOLUME_TURN_CONFIG, symbols = STOCK_DIVERGENCE_SYMBOLS } = {}) {
   const lookback = cfg.divergenceLookbackBars;
+  const of = symbols.length;
   const es = finishedBarsAt(barsBySymbol.ES, atMs, cfg.barMs);
   const esLow = newExtreme(es, lookback, "LOW");
   const esHigh = newExtreme(es, lookback, "HIGH");
   if (!esLow || !esHigh) {
-    return { available: false, reason: "ES_BARS_INSUFFICIENT", esEvent: null, count: null, of: 4 };
+    return { available: false, reason: "ES_BARS_INSUFFICIENT", esEvent: null, count: null, of };
   }
   const esEvent = esLow.isNew ? "NEW_LOW" : esHigh.isNew ? "NEW_HIGH" : "NONE";
   const esBarTimeMs = esLow.barTimeMs;
@@ -190,14 +195,14 @@ export function buildDivergence({ barsBySymbol = {}, atMs, cfg = VOLUME_TURN_CON
     esEvent,
     esBarTime: new Date(esBarTimeMs).toISOString(),
     lookbackBars: lookback,
-    of: 4,
+    of,
   };
   if (esEvent === "NONE") return { ...base, count: 0, checks: {} };
 
   const checks = {};
   let count = 0;
   let missing = 0;
-  for (const sym of ["QQQ", "RSP", "MDY", "VIX"]) {
+  for (const sym of symbols) {
     const bars = finishedBarsAt(barsBySymbol[sym], atMs, cfg.barMs);
     // Same bar as ES only (no stale bar compared to a new ES bar).
     if (!bars.length || bars[bars.length - 1].timeMs !== esBarTimeMs) {
@@ -248,8 +253,14 @@ export function buildVolumeTurnReading({
   tagZone = null,
   now = Date.now(),
   cfg = VOLUME_TURN_CONFIG,
-  session = "REGULAR", // REGULAR (unchanged) | PRE | POST: series must hold this phase only
+  session = "REGULAR", // REGULAR (unchanged) | PRE | POST | OVERNIGHT: series must hold this phase only
+  // STOCK_CARDS_V2 (default) | INDEX_FUTURES. For INDEX_FUTURES the series rows carry the
+  // futures metrics under the same keys (volumeBuyPct = upVolumeSharePct, stocksUpPct =
+  // instrumentsUpPct), the reading is valid in every Globex hour, the run restarts at each
+  // Globex session (segment = trade date) and divergence uses NQ / RTY / YM.
+  source = "STOCK_CARDS_V2",
 } = {}) {
+  const futures = source === "INDEX_FUTURES";
   const atMs = tsMs(sourceTimestamp);
   const base = {
     schema: VOLUME_TURN_SCHEMA,
@@ -260,7 +271,8 @@ export function buildVolumeTurnReading({
     shadowOnly: true,
     evidenceOnly: true,
     noVote: true,
-    source: "engine25-cards-v2",
+    source,
+    inputs: futures ? "index-futures-es-nq-rty-ym" : "engine25-cards-v2",
   };
   if (atMs === null) return { ...base, read: "NONE", strength: "NONE", reasonCodes: ["NO_SOURCE_TIMESTAMP"] };
 
@@ -271,17 +283,21 @@ export function buildVolumeTurnReading({
   };
 
   // The reading's candle (it ends at atMs) must sit inside its own phase.
-  const inPhase = session === "REGULAR"
-    ? isStockSessionOpen(atMs, cfg)
-    : stockPhaseAt(atMs - cfg.barMs).phase === session;
+  const inPhase = futures
+    ? globexSessionOf(atMs - cfg.barMs).open
+    : session === "REGULAR"
+      ? isStockSessionOpen(atMs, cfg)
+      : stockPhaseAt(atMs - cfg.barMs).phase === session;
   if (!inPhase) {
-    return { ...base, read: "SESSION_CLOSED", strength: "NONE", freshness, reasonCodes: ["OUTSIDE_STOCK_SESSION"] };
+    return { ...base, read: "PHASE_CLOSED", strength: "NONE", freshness, reasonCodes: [futures ? "OUTSIDE_GLOBEX_SESSION" : "OUTSIDE_STOCK_SESSION"] };
   }
 
   // Same day and same phase only: the read restarts at every phase boundary (#805).
-  const samePhase = (r) => (r.session ?? "REGULAR") === session;
+  const samePhase = futures
+    ? (r) => globexSessionOf(tsMs(r.sourceTimestamp) - cfg.barMs).tradeDate === globexSessionOf(atMs - cfg.barMs).tradeDate
+    : (r) => (r.session ?? "REGULAR") === session;
   const ten = knownAt(tenMinuteSeries, atMs)
-    .filter((r) => arizonaParts(tsMs(r.sourceTimestamp)).date === arizonaParts(atMs).date)
+    .filter((r) => futures || arizonaParts(tsMs(r.sourceTimestamp)).date === arizonaParts(atMs).date)
     .filter(samePhase);
   const hourKnown = knownAt(hourlySeries, atMs).filter(samePhase);
   const hour = hourKnown.length ? hourKnown[hourKnown.length - 1] : null;
@@ -341,7 +357,9 @@ export function buildVolumeTurnReading({
   else if (volumeFlip || stocksFlip) agreement = "WEAK";
 
   const direction = agreement === "SPLIT" ? null : volumeFlip || stocksFlip || null;
-  const divergence = buildDivergence({ barsBySymbol, atMs, cfg });
+  const divergence = buildDivergence({
+    barsBySymbol, atMs, cfg, symbols: futures ? FUTURES_DIVERGENCE_SYMBOLS : STOCK_DIVERGENCE_SYMBOLS,
+  });
 
   const reasonCodes = [];
   let read = "NONE";

@@ -11,7 +11,7 @@
 //   /live/intraday-deltas   -> data-live-10min-sandbox/data/outlook_intraday.json (LEAN)
 //   /live/pills             -> { stamp5, stamp10, sectors:{ <11>:{ d5m, d10m } } }
 //   /live/index-cards-v2/:tf -> v2 index cards preview (10m | 1h), read-only (#837)
-//   /live/engine25-volume-turn[/history?date=&session=] -> Volume Turn add-on (SHADOW), read-only
+//   /live/engine25-volume-turn[/history?date=&session=|&source=INDEX_FUTURES] -> Volume Turn add-on (SHADOW), read-only
 //
 // Stabilizer update:
 //   - For main Market Meter routes, keep last valid GitHub JSON in memory.
@@ -450,7 +450,7 @@ liveRouter.get("/engine25-volume-turn", (_req, res) => {
 liveRouter.get("/engine25-volume-turn/history", (req, res) => {
   let out;
   try {
-    out = volumeTurnHistory({ date: req.query?.date, session: req.query?.session });
+    out = volumeTurnHistory({ date: req.query?.date, session: req.query?.session, source: req.query?.source });
   } catch {
     out = { code: 200, body: { ok: false, reason: "VOLUME_TURN_READ_ERROR" } };
   }

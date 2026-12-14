@@ -1263,3 +1263,11 @@ Newest at the bottom. One short entry per work session.
 - Volume Turn: REGULAR stream unchanged and first; PRE/POST streams with own files and sequence (restart at phase boundary); routes add `phaseStatus`, `markersBySession`, `history?session=`.
 - Tests: 12 Python (ext) + 72 existing; JS 6 new + 54 existing + parity OK.
 - Waits on owner: merge (not while price is at a zone), enable the variable, extend Task Scheduler, OK 10 % floor and call volume. Part B (overnight futures) next.
+
+## 2026-12-14 — Engine 25 Builder (Claude): Volume Turn overnight from index futures (Part B, shadow)
+- Branch `engine25-volume-turn-overnight-20261214` (stacked on Part A). New INDEX_FUTURES stream: ES/NQ/RTY/YM finished 10m bars via the shared resolver + futures provider; per-instrument direction and RVOL vs the same ET slot (20 sessions, roll guard); 10m/1h `instrumentsUpPct`, `upVolumeSharePct`, `compositeRvol`; owner sequence with the same rule shapes (exact rules in `docs/engines/VOLUME_TURN_ADDON.md`, all flagged for owner review).
+- State gains `session` (OVERNIGHT | PRE | REGULAR | POST | SESSION_CLOSED — closed only when ES is) and `source` (STOCK_CARDS_V2 | INDEX_FUTURES); markers/readings carry both. REGULAR phase closed now says PHASE_CLOSED.
+- Scheduling checked: Render cron every 5 min 24/7; LIVE steps (incl. Volume Turn) run whenever CME is operating — no change needed.
+- Found: NQ/RTY/YM resolve to Z6 while ES is on ESH7 (override) — `contractMonthMismatch` labelled; overrides are Engine 11 / owner's call.
+- Tests: 8 new JS (synthetic overnight weakening → burst, closed, unavailable, roll mismatch); all Volume Turn / refresh / switch suites + parity green.
+- Waits on owner: rules review, merge after Part A (not while price is at a zone).

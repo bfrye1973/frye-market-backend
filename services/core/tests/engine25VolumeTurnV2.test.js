@@ -276,7 +276,8 @@ test("job: v2 readings in, sequence + markers out, each reading logged once, own
   assert.equal(r1.v2Status, "OK");
   assert.equal(r1.newReadings, 19); // 14:30Z..17:30Z candles
   let state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
-  assert.equal(state.source, "engine25-cards-v2");
+  assert.equal(state.source, "STOCK_CARDS_V2"); // primary source of the REGULAR session (Part B)
+  assert.equal(state.inputs, "engine25-cards-v2");
   assert.equal(state.status.sequence.state, "WEAKENING");
   assert.equal(state.status.oneHourWeakening.direction, "BUYERS_FADING");
 

@@ -137,7 +137,7 @@ test("read restarts at the phase boundary: REGULAR rows are never used for a POS
   assert.equal(r.numbers.tenMinute.volumeSideRun, 1);
   // A POST candle evaluated as REGULAR is outside its session.
   const asReg = buildVolumeTurnReading({ tenMinuteSeries: ten, sourceTimestamp: "2026-12-14T21:10:00Z", now: Date.parse("2026-12-14T21:11:00Z") });
-  assert.equal(asReg.read, "SESSION_CLOSED");
+  assert.equal(asReg.read, "PHASE_CLOSED");
 });
 
 test("job: PRE stream runs the owner sequence on its own files; REGULAR untouched", async () => {
@@ -150,7 +150,7 @@ test("job: PRE stream runs the owner sequence on its own files; REGULAR untouche
   await runVolumeTurn({ ...d, now: Date.parse("2026-12-14T12:32:00Z") });
   let state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
   assert.equal(state.session, "PRE");
-  assert.equal(state.status.read, "SESSION_CLOSED");
+  assert.equal(state.status.read, "PHASE_CLOSED"); // REGULAR phase closed; SESSION_CLOSED only when ES is closed
   assert.deepEqual(state.tenMinute ?? [], []); // REGULAR series empty: no PRE row in it
   const pre = state.phases.PRE;
   assert.equal(pre.session, "PRE");

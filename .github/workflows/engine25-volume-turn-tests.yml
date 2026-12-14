@@ -10,6 +10,7 @@ on:
       - 'services/core/tests/fixtures/engine25VolumeTurn/**'
       - 'services/core/routes/engine25Refresh.js'
       - 'services/core/routes/live.js'
+      - 'services/core/providers/futuresOhlcProvider.js'
       - 'scripts/score_engine25_10m_turns.py'
       - '.github/workflows/engine25-volume-turn-tests.yml'
   push:
@@ -35,7 +36,8 @@ jobs:
           node --check services/core/logic/engine25/volumeTurn/readV2Inputs.js
           node --check services/core/logic/engine25/volumeTurn/readVolumeTurnFiles.js
           node --check services/core/logic/engine25/volumeTurn/sessions.js
+          node --check services/core/logic/engine25/volumeTurn/futuresParticipation.js
       - name: Volume Turn tests (synthetic data)
-        run: node --test services/core/tests/engine25VolumeTurn.test.js services/core/tests/engine25VolumeTurnV2.test.js services/core/tests/engine25VolumeTurnExtended.test.js services/core/tests/engine25VolumeTurnRefreshStep.test.js services/core/tests/engine25CoreRefreshContract.test.js services/core/tests/engine25ClosedEquityRefresh.test.js
+        run: node --test services/core/tests/engine25VolumeTurn.test.js services/core/tests/engine25VolumeTurnV2.test.js services/core/tests/engine25VolumeTurnExtended.test.js services/core/tests/engine25VolumeTurnFutures.test.js services/core/tests/engine25VolumeTurnRefreshStep.test.js services/core/tests/engine25CoreRefreshContract.test.js services/core/tests/engine25ClosedEquityRefresh.test.js
       - name: Owner sequence parity with the Python scorer (synthetic fixture)
         run: python services/core/tests/engine25VolumeTurnParity.test.py -v
