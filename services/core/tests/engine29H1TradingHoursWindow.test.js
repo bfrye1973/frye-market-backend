@@ -78,7 +78,7 @@ test("weekend gap: Levels & Traps card at the Sunday open has 1h swings and trap
   const sun = [
     { time: ET("13", "18:00"), open: 7040, high: 7046, low: 7000, close: 7040 }, // first bar stays under 7050
     { time: ET("13", "18:05"), open: 7040, high: 7048, low: 7035, close: 7044 },
-    { time: ET("13", "18:10"), open: 7044, high: 7050.25, low: 7040, close: 7045 }, // pokes 7050 by 0.25, closes back below
+    { time: ET("13", "18:10"), open: 7044, high: 7052.25, low: 7040, close: 7045 }, // breaks 7050 by 2.25 (#868 min break), closes back below
     { time: ET("13", "18:15"), open: 7045, high: 7047, low: 7041, close: 7043 },
   ];
   const bars = [...fri, ...sun];
@@ -100,6 +100,8 @@ test("weekend gap: Levels & Traps card at the Sunday open has 1h swings and trap
   assert.equal(trap.type, "BUYERS_TRAPPED");
   assert.ok(trap.levelSources.includes("h1_swing"));
   assert.equal(trap.barTime, new Date(ET("13", "18:10")).toISOString());
+  assert.equal(trap.state, "POSSIBLE"); // #868: the 18:15 bar finishes its 10m bar
+  assert.equal(fired.find((e) => e.level === 7050 && e.state === "CONFIRMED").barTime, new Date(ET("13", "18:15")).toISOString());
 });
 
 test("weekend gap: the squeeze card's h1 source uses the same trading-hours window", () => {
