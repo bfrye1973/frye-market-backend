@@ -151,6 +151,104 @@ test("Submicro levels: follows the shared reader's Subminute redirect and its co
   assert.equal(out.levelsContract, "ESZ6");
 });
 
+// Engine 22's owner-approved roll as published on the card (shape of applyContractRollDisplayV1, synthetic numbers).
+function e22Rolled({ roll = {}, dropDisplay = false, levelOverrides = null } = {}) {
+  const c = roll.coefficient === undefined ? 63.75 : roll.coefficient;
+  const strat = e22({ contract: "ESZ6" });
+  const card = strat.currentWavelength.ownerNov29LowerDegree.submicro;
+  card.levels = (levelOverrides ?? card.levels).map((l) => (dropDisplay || typeof c !== "number" ? l : { ...l, displayPrice: Math.round((l.price + c) * 4) / 4, displayContract: "ESH7" }));
+  card.contractRoll = {
+    schema: "engine22.contractRoll.v1", rollId: "es-roll-esz6-esh7-202612", status: "TRANSLATED",
+    fromContract: "ESZ6", toContract: "ESH7", displaySwitchStatus: "OWNER_APPROVED",
+    barContract: "ESH7", anchorContract: "ESZ6", coefficient: c, coefficientStatus: "OWNER_APPROVED",
+    label: "translated from ESZ6 by +63.75", displayScalars: {}, ...roll,
+  };
+  return strat;
+}
+
+test("Submicro levels (#865): owner-approved roll ESZ6 -> ESH7 used at price + coefficient, original price kept", () => {
+  const strat = deepFreeze(e22Rolled());
+  const out = readSubmicroLevels({ engine22WaveStrategy: strat, now: AZ("07:42"), barsContract: "ESH7" });
+  assert.equal(out.available, true);
+  assert.equal(out.reason, null);
+  assert.deepEqual(out.levels.map((l) => l.price), [7337, 7365.25]);
+  assert.deepEqual(out.levels.map((l) => l.originalPrice), [7273.25, 7301.5]);
+  assert.equal(out.levelsContract, "ESZ6");
+  assert.equal(out.barsContract, "ESH7");
+  assert.equal(out.priceContract, "ESH7");
+  assert.equal(out.translatedFrom, "ESZ6");
+  assert.equal(out.coefficient, 63.75);
+  assert.equal(out.rollLabel, "translated from ESZ6 by +63.75");
+  assert.equal(strat.currentWavelength.ownerNov29LowerDegree.submicro.levels[0].price, 7273.25, "Engine 22 input untouched");
+  assert.ok(!JSON.stringify(out).includes("expectedSide"));
+  assert.ok(!/LONG|SHORT/.test(JSON.stringify(out)));
+});
+
+test("Submicro levels (#865): roll not owner-approved is refused", () => {
+  for (const roll of [{ coefficientStatus: "PENDING_OWNER" }, { displaySwitchStatus: "PENDING_OWNER" }]) {
+    const out = readSubmicroLevels({ engine22WaveStrategy: e22Rolled({ roll }), now: AZ("07:42"), barsContract: "ESH7" });
+    assert.equal(out.available, false);
+    assert.deepEqual(out.levels, []);
+  }
+  // Engine 22 did not translate (status not TRANSLATED): the shared reader refuses, nothing reaches Engine 29.
+  const pending = readSubmicroLevels({ engine22WaveStrategy: e22Rolled({ roll: { status: "NOT_TRANSLATED_COEFFICIENT_PENDING_OWNER" } }), now: AZ("07:42"), barsContract: "ESH7" });
+  assert.equal(pending.available, false);
+  // Displayed status TRANSLATED but the display switch is not approved: Engine 22's own translationApproved refuses.
+  const sw = readSubmicroLevels({ engine22WaveStrategy: e22Rolled({ roll: { displaySwitchStatus: "PENDING_OWNER" } }), now: AZ("07:42"), barsContract: "ESH7" });
+  assert.equal(sw.reason, "LEVELS_ROLL_NOT_OWNER_APPROVED");
+});
+
+test("Submicro levels (#865): roll from/to that do not match the levels and bars contracts is refused", () => {
+  // Bars not on the roll's toContract.
+  const bars = readSubmicroLevels({ engine22WaveStrategy: e22Rolled(), now: AZ("07:42"), barsContract: "ESM7" });
+  assert.equal(bars.available, false);
+  assert.equal(bars.reason, "LEVELS_ROLL_CONTRACTS_DO_NOT_MATCH");
+  // Bars still on the levels' contract while Engine 22 says translated: translated prices are not used.
+  const old = readSubmicroLevels({ engine22WaveStrategy: e22Rolled(), now: AZ("07:42"), barsContract: "ESZ6" });
+  assert.equal(old.available, false);
+  assert.equal(old.reason, "LEVELS_ROLL_CONTRACTS_DO_NOT_MATCH");
+  // Roll toContract other than the bars (Engine 22 itself sees ESM7 bars).
+  const to = readSubmicroLevels({ engine22WaveStrategy: e22Rolled({ roll: { toContract: "ESM7", barContract: "ESM7" } }), now: AZ("07:42"), barsContract: "ESH7" });
+  assert.equal(to.available, false);
+  assert.equal(to.reason, "LEVELS_ROLL_CONTRACTS_DO_NOT_MATCH");
+});
+
+test("Submicro levels (#865): missing coefficient or missing translated prices are refused", () => {
+  for (const coefficient of [null, "x", 63.7]) {
+    const out = readSubmicroLevels({ engine22WaveStrategy: e22Rolled({ roll: { coefficient } }), now: AZ("07:42"), barsContract: "ESH7" });
+    assert.equal(out.available, false, `coefficient ${coefficient}`);
+    assert.deepEqual(out.levels, []);
+  }
+  const noDisplay = readSubmicroLevels({ engine22WaveStrategy: e22Rolled({ dropDisplay: true }), now: AZ("07:42"), barsContract: "ESH7" });
+  assert.equal(noDisplay.available, false);
+});
+
+test("Submicro levels (#865): a translated price that is not price + coefficient is refused", () => {
+  const strat = e22Rolled();
+  strat.currentWavelength.ownerNov29LowerDegree.submicro.levels[1].displayPrice = 7400;
+  const out = readSubmicroLevels({ engine22WaveStrategy: strat, now: AZ("07:42"), barsContract: "ESH7" });
+  assert.equal(out.available, false);
+  assert.equal(out.reason, "LEVELS_ROLL_TRANSLATION_INCOMPLETE");
+});
+
+test("Submicro levels (#865): roll keeps point in time (card from the future not seen; later touch not counted)", () => {
+  const future = e22Rolled();
+  future.currentWavelength.ownerNov29LowerDegree.submicro.publishedAtUtc = "2026-12-10T15:00:00Z";
+  assert.equal(readSubmicroLevels({ engine22WaveStrategy: future, now: AZ("07:42"), barsContract: "ESH7" }).reason, "SUBMICRO_CARD_FROM_THE_FUTURE");
+  const strat = e22Rolled();
+  const lv = strat.currentWavelength.ownerNov29LowerDegree.submicro.levels[0];
+  Object.assign(lv, { status: "TOUCHED", touchedAtUtc: "2026-12-10T14:45:00Z" }); // 07:45 AZ
+  assert.equal(readSubmicroLevels({ engine22WaveStrategy: strat, now: AZ("07:42"), barsContract: "ESH7" }).levels[0].touched, false);
+  assert.equal(readSubmicroLevels({ engine22WaveStrategy: strat, now: AZ("07:50"), barsContract: "ESH7" }).levels[0].touched, true);
+});
+
+test("Submicro levels (#865): same contract output unchanged (no roll fields)", () => {
+  const out = readSubmicroLevels({ engine22WaveStrategy: e22(), now: AZ("07:42"), barsContract: "ESZ6" });
+  assert.equal(out.available, true);
+  for (const k of ["translatedFrom", "coefficient", "rollLabel", "priceContract"]) assert.ok(!(k in out), k);
+  assert.ok(out.levels.every((l) => !("originalPrice" in l)));
+});
+
 // ---------- 4. recent levels (Case #1 synthetic fixture) ----------
 
 test("recent levels: pre-market low is point in time (7186 before the sweep, 7180 after)", () => {
@@ -231,6 +329,22 @@ test("foundations: summary only (counts, freshness, zone gate), no bars, no leve
   assert.equal(out.strategySnapshot.status, "OK");
   const json = JSON.stringify(out);
   assert.ok(!json.includes("7301.5") && !json.includes('"bars"'), "no level prices or bar arrays published");
+  assert.ok(!/\b(BUY|SELL|LONG|SHORT|GO)\b/i.test(json), "no trading words");
+});
+
+test("foundations (#865): ESH7 bars + owner-approved roll -> Submicro levels available, roll labelled, no prices", async () => {
+  const snap = { now: "2026-12-10T14:41:00Z", strategies: { "intraday_scalp@10m": { engine22WaveStrategy: e22Rolled(), engine26Location: loc() } } };
+  const out = await buildEngine29FoundationsV2({ now: AZ("07:42"), fetchBars: providerBars(CASE1.bars, "ESH7"), readSnapshot: () => snap });
+  assert.equal(out.es5m.contract, "ESH7");
+  assert.equal(out.submicroLevels.available, true);
+  assert.equal(out.submicroLevels.levelCount, 2);
+  assert.equal(out.submicroLevels.levelsContract, "ESZ6");
+  assert.equal(out.submicroLevels.priceContract, "ESH7");
+  assert.equal(out.submicroLevels.translatedFrom, "ESZ6");
+  assert.equal(out.submicroLevels.coefficient, 63.75);
+  assert.equal(out.submicroLevels.rollLabel, "translated from ESZ6 by +63.75");
+  const json = JSON.stringify(out);
+  assert.ok(!json.includes("7365.25") && !json.includes("7301.5"), "no level prices published");
   assert.ok(!/\b(BUY|SELL|LONG|SHORT|GO)\b/i.test(json), "no trading words");
 });
 

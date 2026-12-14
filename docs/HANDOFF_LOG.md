@@ -1238,3 +1238,8 @@ Newest at the bottom. One short entry per work session.
 - AI readers down 03:01–09:21 AZ: org spend limit $75 hit; owner raised to $200. #852 merged (Wave Reader 10 min session / 30 min off-hours, $20/day cap + one alert). #851 (log API error text) open. Engine 3 briefed (project doc ENGINE22_TO_ENGINE3_ROLL_AND_AI_READERS_2026-12-14).
 - Branch engine22-micro-ab-submicro-c-20261214: new Micro (B) card + Submicro c-down card (owner 12/14 count), switch 18:10Z.
 - Next: Wave Reader prompt with translated levels; Engine 3 reader vs translated cards (Engine 3 Lead); count-as-data builder.
+
+## 2026-12-14 — Engine 29 developer (Claude): Submicro levels through Engine 22's approved roll (#865, shadow)
+- Branch `engine29-submicro-roll-20261214`. `v2/readSubmicroLevels.js`: ESZ6 levels + ESH7 bars are used when Engine 22's card carries an owner-approved TRANSLATED roll (from = levels contract, to = bars contract; Engine 22's `translationApproved`); prices = Engine 22's displayPrice (price + coefficient), `originalPrice` kept, `translatedFrom` / `coefficient` / `rollLabel` / `priceContract` labelled (also in the foundations summary). Unapproved / mismatched / missing coefficient / incomplete translation refused. Same-contract output unchanged. Engine 22 and the shared reader not edited.
+- Tests: 8 new synthetic tests in engine29FoundationsV2; Engine 29 suites green; v1 golden identical. 0 new data calls.
+- Next: manager review; owner merges (not while price is at a zone).
