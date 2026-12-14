@@ -19,7 +19,7 @@
 // back from the published output. Finished bars only, no lookahead.
 // Evidence only: no buy / sell words, no vote.
 
-import { finishedBars, ENGINE29_TIMEFRAME_MS } from "./finishedBars.js";
+import { finishedBars, missingSessionSlots, ENGINE29_TIMEFRAME_MS } from "./finishedBars.js";
 import { ENGINE29_MOVE_CHARACTER_DEFAULTS } from "../tacticalCharacter/moveCharacterConstants.js";
 import { isEsGlobexSessionOpen } from "../isEsGlobexSessionOpen.js";
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
@@ -46,6 +46,10 @@ export const ACTIVE_MOVE_END_REASONS = Object.freeze({
   CONTRACT_ROLL: "CONTRACT_ROLL", // bars are now from another contract than the start price
   PARENT_NOT_ACTIVE: "PARENT_NOT_ACTIVE", // ended while this card was not built (cause unknown)
 });
+
+// #856: ended moves kept for point-in-time lookups (Levels & Traps relation
+// to the move). Bounded; the newest are kept.
+export const ACTIVE_MOVE_HISTORY_MAX = 50;
 
 const BAR_MS = ENGINE29_TIMEFRAME_MS["30m"];
 const BARS_BACK = ENGINE29_MOVE_CHARACTER_DEFAULTS.directionalMoveBarsBack;
@@ -156,15 +160,43 @@ function endedRecord(prior, { reason, endClose, endedBarTime, now, toContract })
   };
 }
 
-// Finished 30m bars missing during Globex hours (labelling only).
-function missingSessionBars(latestTime, now, sessionOpen) {
-  const lastExpected = Math.floor(now / BAR_MS) * BAR_MS - BAR_MS;
-  if (!Number.isFinite(latestTime)) return null;
-  let missing = 0;
-  for (let t = latestTime + BAR_MS, i = 0; t <= lastExpected && i < 400; t += BAR_MS, i += 1) {
-    if (sessionOpen(t)) missing += 1;
+// #856: one move as a time segment, by bar close times (no lookahead). The
+// card shows the move from the close of its established 30m bar until the
+// close of the 30m bar that ended it (a contract roll ends it at the build
+// time, `endedAt`).
+function segmentOf(move, { endedBarTime = null, endedAt = null, endReason = null } = {}) {
+  const est = toMs(move.establishedBarTime);
+  const endBar = toMs(endedBarTime);
+  return {
+    direction: move.direction,
+    contract: move.contract ?? null,
+    establishedBarTime: iso(est),
+    activeFrom: Number.isFinite(est) ? iso(est + BAR_MS) : null,
+    startPrice: fin(move.startPrice) ? num(move.startPrice) : null,
+    startBarTime: move.startBarTime ?? null,
+    endedBarTime: iso(endBar),
+    activeUntil: Number.isFinite(endBar) ? iso(endBar + BAR_MS) : endReason ? iso(endedAt) : null,
+    endReason,
+  };
+}
+
+// #856: ended moves so far and since when the card's move state is known bar
+// by bar. Memory from before #856 has no history: its last ended move (not a
+// roll) is seeded, so the state is known from that move's start; otherwise
+// from the first move this build knows, or else the latest finished 30m close.
+function historyFor(mem, endedThisBuild, move, latest30) {
+  if (mem && Array.isArray(mem.history)) {
+    return { knownFrom: mem.historyKnownFrom ?? null, ended: [...mem.history, ...endedThisBuild] };
   }
-  return missing;
+  const last = mem?.lastEnded;
+  const seeded = last && isDir(last.direction) && Number.isFinite(toMs(last.endedBarTime))
+    ? segmentOf(last, { endedBarTime: last.endedBarTime, endReason: last.endReason })
+    : null;
+  const ended = [...(seeded?.activeFrom ? [seeded] : []), ...endedThisBuild];
+  const knownFrom = ended.find((x) => x.activeFrom)?.activeFrom
+    ?? (move ? iso(toMs(move.establishedBarTime) + BAR_MS) : null)
+    ?? (latest30 ? iso(latest30.time + BAR_MS) : null);
+  return { knownFrom, ended };
 }
 
 export function resolveEngine29EsActiveMove({
@@ -190,6 +222,7 @@ export function resolveEngine29EsActiveMove({
   let prior = isDir(mem?.move?.direction) ? mem.move : null;
   let lastEnded = mem?.lastEnded ?? null;
   let rollBlock = mem?.rollBlock ?? null;
+  const endedThisBuild = [];
 
   // Contract roll: the remembered move is in another contract than this
   // build's bars. End it without touching new-contract prices. The Parent move
@@ -197,6 +230,7 @@ export function resolveEngine29EsActiveMove({
   // new card move.
   if (prior && prior.contract && barsContract && prior.contract !== barsContract) {
     lastEnded = endedRecord(prior, { reason: ACTIVE_MOVE_END_REASONS.CONTRACT_ROLL, endClose: null, endedBarTime: null, now, toContract: barsContract });
+    endedThisBuild.push(segmentOf(prior, { endedAt: now, endReason: ACTIVE_MOVE_END_REASONS.CONTRACT_ROLL }));
     rollBlock = { direction: prior.direction, establishedBarTime: prior.establishedBarTime ?? null, fromContract: prior.contract, toContract: barsContract };
     prior = null;
   }
@@ -212,6 +246,7 @@ export function resolveEngine29EsActiveMove({
     const ended = withBest(prior, price, Number.isFinite(endMs) ? endMs : Infinity);
     const endClose = fin(parent?.latestClose) ? num(parent.latestClose) : latest30?.close ?? null;
     lastEnded = endedRecord(ended, { reason: endReason(parent), endClose, endedBarTime: iso(parent?.latestTime ?? latest30?.time), now });
+    endedThisBuild.push(segmentOf(prior, { endedBarTime: lastEnded.endedBarTime, endedAt: now, endReason: lastEnded.endReason }));
   }
 
   let move = null;
@@ -230,12 +265,16 @@ export function resolveEngine29EsActiveMove({
     }, price);
   }
 
-  const missing = missingSessionBars(latest30 ? latest30.time : NaN, Number(now), sessionOpen);
+  // Finished 30m bars missing during Globex hours only (#848; labelling).
+  const missing = missingSessionSlots(latest30 ? latest30.time : NaN, Number(now), "30m", sessionOpen);
   const staleReason = parent?.stale === true ? "PARENT_30M_AUTHORITY_STALE"
     : sourceFreshness?.stale === true ? "SOURCE_30M_FRESHNESS_STALE"
     : !latest30 ? "NO_FINISHED_30M_BARS"
     : missing >= ACTIVE_MOVE_STALE_MISSING_BARS ? "FINISHED_30M_BARS_MISSING"
     : null;
+
+  const h = historyFor(mem, endedThisBuild, move, latest30);
+  const moveHistory = { knownFrom: h.knownFrom, ended: h.ended.slice(-ACTIVE_MOVE_HISTORY_MAX) };
 
   const latestClose = latestPriceBar?.close ?? null;
   return {
@@ -268,6 +307,9 @@ export function resolveEngine29EsActiveMove({
     // until the Parent establishes a new move in the new contract.
     waitingAfterContractRoll: rollBlock,
     lastEnded,
+    // #856: ended moves as time segments (bar close times) + since when the
+    // state is known, for point-in-time lookups (activeMoveStateAt).
+    moveHistory,
     parentReason: parent?.reason ?? null,
   };
 }
@@ -295,7 +337,39 @@ export function activeMoveMemoryFromCard(card) {
       : null,
     rollBlock: card.waitingAfterContractRoll ?? null,
     lastEnded: card.lastEnded ?? null,
+    // #856: point-in-time history (absent on cards built before #856).
+    ...(card.moveHistory ? { history: card.moveHistory.ended || [], historyKnownFrom: card.moveHistory.knownFrom ?? null } : {}),
   };
+}
+
+// #856: the card's move state at a bar close time `atMs` (point in time, no
+// lookahead): the move whose segment covers `atMs` (activeFrom <= atMs <
+// activeUntil), else NONE when the state is known there, else unknown.
+// A segment of another contract than `contract` is never applied.
+export function activeMoveStateAt(card, atMs, contract = null) {
+  if (!card || card.schema !== ENGINE29_V2_ACTIVE_MOVE_SCHEMA || !card.moveHistory) {
+    return { known: false, reason: "ACTIVE_MOVE_CARD_UNAVAILABLE", state: null, segment: null, stale: false };
+  }
+  const t = toMs(atMs);
+  // The 30m Parent has not seen past its latest finished bar: a state read
+  // after it is carried forward (normal between 30m closes), and labelled
+  // stale when the card itself is stale.
+  const last30Close = toMs(card.freshness?.lastFinished30mBarTime) + BAR_MS;
+  const stale = card.stale === true && !(Number.isFinite(last30Close) && t <= last30Close);
+  const segments = [...(card.moveHistory.ended || [])];
+  if (card.move) segments.push(segmentOf(card.move));
+  for (const s of segments.slice().reverse()) {
+    const from = toMs(s.activeFrom);
+    const until = toMs(s.activeUntil);
+    if (!Number.isFinite(from) || t < from || (Number.isFinite(until) && t >= until)) continue;
+    if (contract && s.contract && normalizeEsContract(s.contract) !== normalizeEsContract(contract)) {
+      return { known: false, reason: "MOVE_CONTRACT_DIFFERS", state: null, segment: s, stale };
+    }
+    return { known: true, reason: null, state: s.direction, segment: s, stale };
+  }
+  const knownFrom = toMs(card.moveHistory.knownFrom);
+  if (!Number.isFinite(knownFrom) || t < knownFrom) return { known: false, reason: "BEFORE_MOVE_HISTORY", state: null, segment: null, stale };
+  return { known: true, reason: null, state: ACTIVE_MOVE_STATES.NONE, segment: null, stale };
 }
 
 export default resolveEngine29EsActiveMove;

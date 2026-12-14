@@ -39,6 +39,9 @@ const fileDoc = clone(PRE_DEGREE_RECOUNT.doc);
 Object.assign(fileDoc.contractRoll, {displaySwitchStatus: "PENDING_OWNER", barFeedSwitchUtc: null, coefficient: null, coefficientStatus: "PENDING_OWNER",
   coefficientSource: null, coefficientApprovedOn: null, translationEnabled: false});
 delete fileDoc.contractRoll.ownerApproval;
+// Owner 12/14 11:09 AZ added "minute" to the display translation; this baseline keeps the roll as built (3 degrees).
+fileDoc.contractRoll.translateDegrees = ["micro", "submicro", "subminute"];
+delete fileDoc.contractRoll.translateDegreesNote;
 const LIVE = load(fileDoc);
 // Owner-approved variant (synthetic coefficient; the real one is an open owner decision).
 const approvedDoc = (coefficient = 61.25) => {
@@ -466,4 +469,9 @@ test("roll 12/13: ESH7 bars translated back = the same market on ESZ6 bars (kill
   const b = legacy(t, {bars: esz6, price: 7390 - K, anchors: LIVE});
   assert.deepEqual(touchedKeys(a.w.ownerNov29LowerDegree), touchedKeys(b.ownerNov29LowerDegree));
   assert.ok(touchedKeys(a.w.ownerNov29LowerDegree).length > 0);
+});
+
+test("roll 12/14: the live file translates Minute for display too (owner 11:09 AZ); Minor / Intermediate / Primary never", () => {
+  const real = loadOwnerAnchors();
+  assert.deepEqual(real.contractRoll.translateDegrees, ["micro", "submicro", "subminute", "minute"]);
 });

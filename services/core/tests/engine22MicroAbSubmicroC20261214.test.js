@@ -1,0 +1,80 @@
+// Owner 2026-12-14 (red = Micro, blue = Submicro; ESH7 prices stored in ESZ6 = ESH7 - 63.75): Micro (A)/(B) card and Submicro c-down
+// card inside Micro (B), six boxes each (P3). Synthetic bars only (ESZ6 frame, as the touch layer sees them after the roll shift).
+import test from "node:test";
+import assert from "node:assert/strict";
+import {loadOwnerAnchors, microAb1214FromUtcV1} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
+import {buildOwnerNov29LowerDegreeResearchV1, MICRO_B_1214_STAGE, SUBMICRO_C_IN_MICRO_B_1214_STAGE, SUBMICRO_RED_B_STAGE,
+  MICRO_AB_1214_POINTS_FAILED_STAGE} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
+import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
+import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+
+const A = loadOwnerAnchors();
+const SW = Date.parse(microAb1214FromUtcV1(A));
+const build = (t, anchors = A) => buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluationTimeMs: t, ownerAnchors: anchors});
+const K = 63.75;
+const esh7 = l => l.map(x => Math.round((x.price + K) * 4) / 4);
+
+test("anchors valid; switch from the owner decision", () => {
+  assert.deepEqual(A.errors, []);
+  assert.equal(new Date(SW).toISOString(), "2026-12-14T17:55:00.000Z");
+});
+
+test("before the switch: the red (B) card exactly as before (Replay = LIVE)", () => {
+  const r = build(SW - 60000);
+  assert.equal(r.submicro.stage, SUBMICRO_RED_B_STAGE);
+  assert.notEqual(r.micro.stage, MICRO_B_1214_STAGE);
+});
+
+test("after the switch: Micro (B) six boxes and Submicro c-down six boxes = the owner's ESH7 numbers", () => {
+  const r = build(SW + 600000);
+  const m = r.micro, s = r.submicro;
+  assert.equal(m.stage, MICRO_B_1214_STAGE);
+  assert.deepEqual([m.activeWave, m.direction, m.countStatus], ["B", "DOWN", "CANDIDATE_OWNER_CONFIRMS"]);
+  assert.deepEqual(m.levels.map(l => l.ratio), [0.236, 0.382, 0.5, 0.618, 0.786, 1]);
+  assert.deepEqual(esh7(m.levels), [7163.25, 7142.75, 7126, 7109.25, 7085.5, 7055.25]);
+  assert.equal(m.hardLimit.price + K, 7055.25);
+  assert.equal(s.stage, SUBMICRO_C_IN_MICRO_B_1214_STAGE);
+  assert.deepEqual([s.activeWave, s.direction, s.parentDegree, s.parentWave], ["C", "DOWN", "micro", "B"]);
+  assert.deepEqual(s.levels.map(l => l.ratio), [0.618, 0.786, 1, 1.272, 1.382, 1.618]); // P3: nothing past 1.618
+  assert.deepEqual(esh7(s.levels), [7158, 7148.25, 7135.75, 7120, 7113.5, 7099.75]);
+  assert.equal(m.levels.length, s.levels.length); // consistent cards (owner 10:39)
+  // The one stop line is unchanged and on both cards (count gate identical).
+  assert.equal(m.killRule.price, 6982.5); assert.equal(s.killRule.price, 6982.5);
+  assert.ok(s.p14History && s.redBHistory); // Minute ladder / stop keep running on the kept P14 card
+  assert.match(r.minute.innerDegree.label, /Micro \(A\) up 6991\.50 → 7133\.00/);
+  assert.ok(m.noExecution && s.noExecution && m.noPermissionCreated && s.noPermissionCreated);
+});
+
+test("points failing the checks -> no new levels (fail closed)", () => {
+  const d = JSON.parse(JSON.stringify(A.document));
+  d.anchors.find(a => a.cardRole === "submicro.cb.b.high").price = 7140; // b above the (A) end
+  const p = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-mab-")), "a.json"); fs.writeFileSync(p, JSON.stringify(d));
+  const r = build(SW + 600000, loadOwnerAnchors({filePath: p}));
+  assert.equal(r.micro.stage, MICRO_AB_1214_POINTS_FAILED_STAGE);
+  assert.equal(r.submicro.stage, SUBMICRO_RED_B_STAGE);
+});
+
+test("touches: running low since the bar closes marks the boxes; a 10m close below the (A) start voids; stop line unchanged", () => {
+  const t = SW + 20 * 60000;
+  const bar = (iso, o, h, l, c) => ({time: Date.parse(iso) / 1000, open: o, high: h, low: l, close: c});
+  // ESZ6 frame: after the b bar (07:30 AZ = 14:30Z) a slide to 7020.00 (Micro 0.786 7021.75 reached; every Submicro c box reached).
+  const bars = [bar("2026-12-14T14:40:00Z", 7128, 7130, 7100, 7101), bar("2026-12-14T15:00:00Z", 7101, 7102, 7060, 7061),
+    bar("2026-12-14T17:00:00Z", 7061, 7062, 7020, 7025), bar("2026-12-14T17:20:00Z", 7025, 7030, 7022, 7028)];
+  const cw = {symbol: "ES", degrees: {}, currentPrice: 7028, ownerNov29LowerDegree: build(t)};
+  const store = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-mab-t-")), "touch.json");
+  const w = applyOwnerPriceTouchesV1({currentWavelength: cw, previousWavelength: null, currentPrice: 7028, bars10m: bars, bars1d: [], evaluationTimeMs: t, storePath: store});
+  const st = c => Object.fromEntries(c.levels.map(l => [l.ratio, l.status]));
+  assert.deepEqual(st(w.ownerNov29LowerDegree.micro), {0.236: "TOUCHED", 0.382: "TOUCHED", 0.5: "TOUCHED", 0.618: "TOUCHED", 0.786: "TOUCHED", 1: "WATCH"});
+  assert.ok(Object.values(st(w.ownerNov29LowerDegree.submicro)).every(x => x === "TOUCHED"));
+  assert.equal(w.ownerNov29LowerDegree.micro.killRule.firedAtUtc, undefined);
+  // 10m close below 6991.50 (not below the stop line): (A)-(B)-(C) void on both cards, no stop.
+  const bars2 = [...bars, bar("2026-12-14T18:00:00Z", 7000, 7001, 6985, 6988)];
+  const t2 = SW + 40 * 60000;
+  const w2 = applyOwnerPriceTouchesV1({currentWavelength: {...cw, ownerNov29LowerDegree: build(t2)}, previousWavelength: null, currentPrice: 6988,
+    bars10m: bars2, bars1d: [], evaluationTimeMs: t2, storePath: store});
+  for (const k of ["micro", "submicro"]) {
+    const c = w2.ownerNov29LowerDegree[k];
+    assert.equal(c.status, "RED_ABC_VOID_MINUTE_II_RUNNING", k);
+    assert.equal(c.killRule.firedAtUtc, undefined, k);
+  }
+});

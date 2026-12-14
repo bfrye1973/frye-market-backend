@@ -5,6 +5,8 @@
 // never sees a card published after `now` and counts a touch only with a touch
 // time <= now; since Dec 8 it reads the Subminute card when the Submicro card
 // redirects to it (readFrom: "subminute").
+// No clock-skew tolerance here (#848): the reader is shared with Engines 3/4;
+// a card published a few seconds after `now` is read by the next build.
 //
 // Contract rule: Engine 22 card prices are in the card's anchor contract. A
 // level is used only when that contract is stated on the card (contractRoll /

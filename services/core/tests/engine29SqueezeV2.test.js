@@ -225,6 +225,22 @@ test("AT_RISK reason TRAP_AGAINST: BUYERS_TRAPPED during an UP squeeze (SELLERS_
   assert.deepEqual(ev.find((e) => e.to === "AT_RISK").reasons.map((r) => r.reason), ["TRAP_AGAINST"]);
 });
 
+test("#856: TRAP_AGAINST ignores a trap that points against the ES Active Move (logged); WITH_MOVE / no relation still count", () => {
+  const t = (id, relationToMove) => ({ id, type: "BUYERS_TRAPPED", barTime: isoAt(8), contract: "ESH7", level: 7027, levelSources: ["SWING_HIGH_5M"], ...(relationToMove ? { relationToMove } : {}) });
+  // BUYERS_TRAPPED during an UP Active Move points against it: WEAK, not a risk reason.
+  const against = steps(series(withUp(PROGRESS8)), { levelsTraps: trapsCard([t("a1", "AGAINST_MOVE")]) }, 10);
+  assert.ok(!against.events.some((e) => e.to === "AT_RISK"), "a weak trap does not put the squeeze AT_RISK");
+  const ignored = against.cards.flatMap((c) => c.ignoredTrapsAgainstMove);
+  assert.deepEqual(ignored.map((x) => [x.trapEventId, x.relationToMove, x.barTime]), [["a1", "AGAINST_MOVE", isoAt(8)]]);
+  // WITH_MOVE (e.g. during a DOWN move), NO_ACTIVE_MOVE, MOVE_UNKNOWN and pre-#856 events (no field) count as before.
+  for (const rel of ["WITH_MOVE", "NO_ACTIVE_MOVE", "MOVE_UNKNOWN", null]) {
+    const r = steps(series(withUp(PROGRESS8)), { levelsTraps: trapsCard([t("w1", rel)]) }, 10);
+    const risk = r.events.find((e) => e.to === "AT_RISK");
+    assert.deepEqual(risk.reasons.map((x) => [x.reason, x.trapEventId, x.relationToMove]), [["TRAP_AGAINST", "w1", rel]], String(rel));
+    assert.deepEqual(r.cards.flatMap((c) => c.ignoredTrapsAgainstMove), []);
+  }
+});
+
 // Engine 18 records for the 5 minutes of bar i (compact shape of readEngine18LevelRecord).
 function e18(i, { type = "CEILING_DEFENDED", contract = "ESH7", gap = false, minutes = [1, 2, 3, 4, 5] } = {}) {
   const openS = at(i) / 1000;

@@ -424,6 +424,8 @@ export async function buildEngine29CrossMarketStress({
         // the anchor's 1h bars (already loaded; no new data call)
         bars1h: { bars: esAnchor?.structure?.tactical?.bars || [], contract: esAnchor?.resolvedSymbol ?? null },
         engine18: engine18Read,
+        // #856: relation to the Active Move at each event bar (point in time)
+        activeMove: vnextActiveMove,
         priorMemory: priorLevelsTraps,
         now,
       });

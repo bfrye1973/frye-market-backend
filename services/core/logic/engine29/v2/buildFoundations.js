@@ -19,6 +19,7 @@ import { loadEs5mBars } from "./loadEs5mBars.js";
 import { readSubmicroLevels } from "./readSubmicroLevels.js";
 import { buildRecentLevels } from "./recentLevels.js";
 import { readZoneGate } from "./readZoneGate.js";
+import { checkSourceClock } from "./clockSkew.js";
 
 export const ENGINE29_V2_FOUNDATIONS_SCHEMA = "engine29.vnext.foundations.v1";
 export const STRATEGY_ID = "intraday_scalp@10m";
@@ -33,14 +34,18 @@ export function readStrategySnapshotFile(file = DEFAULT_STRATEGY_SNAPSHOT_FILE) 
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-// Point in time: a snapshot stamped after `now` is not used (replay safety).
+// Point in time: a snapshot stamped more than 60 s after `now` is not used
+// (replay safety). The snapshot job has its own clock and may write a few
+// seconds after this build started: a smaller skew is accepted and shown as
+// `clockSkewMs` (#848).
 export function strategyNodeAt(snapshot, now) {
   if (!snapshot || typeof snapshot !== "object") return { node: null, reason: "SNAPSHOT_NOT_FOUND", asOf: null, ageMs: null };
   const asOf = Date.parse(String(snapshot.now ?? ""));
   if (!Number.isFinite(asOf)) return { node: null, reason: "SNAPSHOT_TIME_UNKNOWN", asOf: null, ageMs: null };
-  if (asOf > Number(now)) return { node: null, reason: "SNAPSHOT_FROM_THE_FUTURE", asOf: new Date(asOf).toISOString(), ageMs: null };
+  const clock = checkSourceClock(asOf, now);
+  if (clock.future) return { node: null, reason: "SNAPSHOT_FROM_THE_FUTURE", asOf: new Date(asOf).toISOString(), ageMs: null, clockSkewMs: clock.clockSkewMs };
   const node = snapshot?.strategies?.[STRATEGY_ID] ?? null;
-  return { node, reason: node ? null : "STRATEGY_NOT_IN_SNAPSHOT", asOf: new Date(asOf).toISOString(), ageMs: Number(now) - asOf };
+  return { node, reason: node ? null : "STRATEGY_NOT_IN_SNAPSHOT", asOf: new Date(asOf).toISOString(), ageMs: clock.ageMs, clockSkewMs: clock.clockSkewMs };
 }
 
 export async function loadEngine29FoundationInputs({
@@ -78,7 +83,7 @@ export function summarizeEngine29Foundations(inputs) {
       finishedBarCount: bars5m.bars.length, freshness: bars5m.freshness,
       ...(bars5m.error ? { error: bars5m.error } : {}),
     },
-    strategySnapshot: { status: snapshotStatus, reason: snapshot.reason, asOf: snapshot.asOf, ageMs: snapshot.ageMs },
+    strategySnapshot: { status: snapshotStatus, reason: snapshot.reason, asOf: snapshot.asOf, ageMs: snapshot.ageMs, clockSkewMs: snapshot.clockSkewMs ?? null },
     submicroLevels: {
       available: submicro.available, reason: submicro.reason, readFrom: submicro.readFrom ?? null,
       levelsContract: submicro.levelsContract ?? null, levelCount: submicro.levelCount,
@@ -89,8 +94,9 @@ export function summarizeEngine29Foundations(inputs) {
         levelCount: recentLevels.levelCount, swingHighCount: recentLevels.swingHighs.length, swingLowCount: recentLevels.swingLows.length }
       : { available: false, reason: "NO_FINISHED_5M_BARS", levelCount: 0 },
     zoneGate: zoneGate.available
-      ? { available: true, inZone: zoneGate.inZone, state: zoneGate.state, zones: zoneGate.zones, asOf: zoneGate.asOf, ageMs: zoneGate.ageMs }
-      : { available: false, reason: zoneGate.reason, inZone: null, ...(zoneGate.stale ? { stale: true } : {}) },
+      ? { available: true, inZone: zoneGate.inZone, state: zoneGate.state, zones: zoneGate.zones, asOf: zoneGate.asOf, ageMs: zoneGate.ageMs, clockSkewMs: zoneGate.clockSkewMs ?? 0 }
+      : { available: false, reason: zoneGate.reason, inZone: null, ...(zoneGate.stale ? { stale: true } : {}),
+        ...(zoneGate.clockSkewMs !== undefined ? { clockSkewMs: zoneGate.clockSkewMs } : {}) },
   };
 }
 
