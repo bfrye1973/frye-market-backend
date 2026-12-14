@@ -1212,7 +1212,7 @@ Newest at the bottom. One short entry per work session.
 - Next: frontend shows `displayPrice` on Micro/Submicro cards; new Micro (A)/(B) + Submicro cards from the owner's count (waits on owner after overnight (B) low 7126.75 ESH7 and wicks above 7191.75). Engine 3 reader still refuses translated cards (Engine 3 Lead OK needed).
 
 ## 2026-12-14 — Engine 25 Builder (Claude): Volume Turn add-on on cards v2 + owner sequence (shadow)
-- Owner 09:26 AZ: "start the volume turn work in shadow, and build the preview". Branch `engine25-volume-turn-v2-20261214` = #802 + main merged; new PR supersedes #802 (not closed by the builder).
+- Owner 09:26 AZ: "start the volume turn work in shadow, and build the preview". Branch `engine25-volume-turn-v2-20261214` = #802 + main merged; PR #854 supersedes #802 (not closed by the builder). Frontend preview: frye-dashboard #324.
 - Inputs now the v2 cards (10m + 1h, market totals + per-sector numbers) via new read-only `cardsV2Switch.readV2RepoPath` (same `INDEX_CARDS_V2_READ_TOKEN`; switch and live routes unchanged). v2 unreadable / not OK / stale → `V2_UNAVAILABLE` + reason, never v1. v1 archive / `/live/hourly` readers removed from the add-on.
 - Owner sequence live: `logic/engine25/volumeTurn/ownerSequence.js`, a port of `scripts/score_engine25_10m_turns.py` (source of truth) with a shared synthetic parity fixture checked in Python and JS CI. Fields `oneHourWeakening`, `tenMinBurst`, `sequence`; markers `WEAKENING_START | BURST | SEQUENCE_COMPLETE` in `markers-YYYY-MM-DD.json`.
 - Routes (read-only): `GET /live/engine25-volume-turn`, `/live/engine25-volume-turn/history?date=`. Frontend preview `/engine25-volume-turn-preview` (separate PR in frye-dashboard).

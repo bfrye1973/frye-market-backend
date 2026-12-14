@@ -5,7 +5,7 @@ Updated: 2026-12-14 (Engine 25 Builder, Volume Turn v2)
 | Item | Who | Status | Waits on |
 |---|---|---|---|
 | Volume Turn add-on (shadow) — #801 / PR #802 | engine25-builder | Superseded by the v2 PR below (do not merge #802) | Manager closes #802 |
-| Volume Turn add-on on cards v2 + owner sequence live (shadow) + routes + preview | engine25-builder | Backend PR (branch `engine25-volume-turn-v2-20261214`) + frontend preview PR `/engine25-volume-turn-preview` | Manager + Sentinel review; owner: look at the preview, merge both (not while price is at a zone) |
+| Volume Turn add-on on cards v2 + owner sequence live (shadow) + routes + preview | engine25-builder | Backend PR #854 + frontend preview PR frye-dashboard #324 (`/engine25-volume-turn-preview`) | Manager + Sentinel review; owner: look at the preview, merge both (not while price is at a zone) |
 | Cards v2 10m + 1h (shadow) — #805 / PR #803 | engine25-cards-developer (built by manager so far) | Round 2 fixes at `1bc5860`, CI green, 44 tests | ChatGPT teammate review; owner: private repo + token, merge, enable (1h OK given 12-12) |
 | Cards audit 10m + 1h — PR #804 | manager | Done (docs) | Owner merge |
 | Session phases for ES hours (extended / overnight / closed) | engine25-cards-developer | Design on #805 | Teammate AGREE; check Massive overnight candles after Sun 9 PM ET |
