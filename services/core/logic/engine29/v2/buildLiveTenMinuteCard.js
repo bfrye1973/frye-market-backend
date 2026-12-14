@@ -18,6 +18,7 @@
 
 import { ENGINE29_V2_LIVE_SCHEMA, ENGINE29_V2_LIVE_STATES as READ } from "./buildLiveTenMinuteV2.js";
 import { isEsGlobexSessionOpen } from "../isEsGlobexSessionOpen.js";
+import { missingSessionSlots } from "./finishedBars.js";
 import { isLaneBuildError } from "../laneIsolation.js";
 
 export const ENGINE29_V2_LIVE_TEN_MINUTE_CARD_SCHEMA = "engine29.vnext.cards.liveTenMinute.v1";
@@ -62,17 +63,6 @@ const STATE_FROM_READ = Object.freeze({
 const isDir = (d) => d === "UP" || d === "DOWN";
 const iso = (t) => (Number.isFinite(t) ? new Date(t).toISOString() : null);
 
-// Finished 10m bars missing during Globex hours after the latest one.
-function missingSessionBars(latestTime, now, sessionOpen) {
-  if (!Number.isFinite(latestTime) || !Number.isFinite(now)) return null;
-  const lastExpected = Math.floor(now / TEN_MIN_MS) * TEN_MIN_MS - TEN_MIN_MS;
-  let missing = 0;
-  for (let t = latestTime + TEN_MIN_MS, i = 0; t <= lastExpected && i < 1000; t += TEN_MIN_MS, i += 1) {
-    if (sessionOpen(t)) missing += 1;
-  }
-  return missing;
-}
-
 function relationToActiveMove(direction, activeMove) {
   const R = LIVE_TEN_MINUTE_RELATIONS;
   if (!activeMove || isLaneBuildError(activeMove) || !activeMove.state) return R.ACTIVE_MOVE_UNAVAILABLE;
@@ -104,7 +94,8 @@ export function buildEngine29LiveTenMinuteCard({
 
   const direction = state !== C.UNAVAILABLE && isDir(read.direction) ? read.direction : null;
   const latestTime = readOk && read.latestCompletedBarTime ? Date.parse(read.latestCompletedBarTime) : NaN;
-  const missing = missingSessionBars(latestTime, Number(now), sessionOpen);
+  // Finished 10m bars missing during Globex hours only (#848; labelling).
+  const missing = missingSessionSlots(latestTime, Number(now), "10m", sessionOpen);
   const staleReason = !Number.isFinite(latestTime) ? "NO_FINISHED_10M_BARS"
     : missing >= LIVE_TEN_MINUTE_STALE_MISSING_BARS ? "FINISHED_10M_BARS_MISSING"
     : null;

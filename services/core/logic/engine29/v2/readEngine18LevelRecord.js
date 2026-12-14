@@ -15,6 +15,8 @@
 //     build); the first build (or after a long break) reads at most
 //     RECORD_WINDOW_S back. One bounded HTTP call per build (timeout).
 //   - a record with recordedAt later than `now` is never used (no lookahead);
+//     no clock-skew tolerance here (#848): such a record is held and read by
+//     the next build, so nothing is lost and no minute is used early;
 //     reading stops at the first such record so it is fetched again later.
 //   - a small own state file keeps the last RECORD_WINDOW_S of compact
 //     records (lines, currentRead, health; nothing else).

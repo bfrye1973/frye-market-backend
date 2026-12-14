@@ -11,7 +11,8 @@
 // Two jobs (owner):
 //   1. Always on (chart + learning): levels = pre-market high/low, session
 //      high/low, last finished 5m swing highs/lows, Engine 22 Submicro levels
-//      (same contract only), 1h swing highs/lows of the last 24 hours and the
+//      (same contract only), 1h swing highs/lows of the last 24 trading hours
+//      (#848: the last 24 finished 1h bars, not 24 clock hours) and the
 //      prior full Globex session's high/low (owner Dec 13 10:56 AZ), and
 //      Engine 18 liquidity lines (`engine18_line`, owner Dec 13 10:58 AZ,
 //      #833: same contract, never before firstSeenT). Every trap /
@@ -22,6 +23,21 @@
 //      is in an owner zone. Levels add that zone's edges and midline; a trap at
 //      a level inside the zone sets LONG_RISK (buyers trapped) / SHORT_RISK
 //      (sellers trapped). Evidence only: nobody reads the flags yet.
+//
+// Relation to the move (#856, owner Dec 14 10:36 AZ): every event carries
+// `relationToMove` from the ES Active Move card's state AT THE EVENT BAR'S
+// CLOSE (point in time, activeMoveStateAt; no lookahead):
+//   - WITH_MOVE: the trap / rejection points the same way as the move
+//     (BUYERS_TRAPPED or a resistance rejection during a DOWN move, mirror UP)
+//   - AGAINST_MOVE: it points against the move (e.g. SELLERS_TRAPPED during a
+//     DOWN move) -> trap `strength: WEAK`; it sets no LONG_RISK / SHORT_RISK
+//     by itself (`warningSuppressed: AGAINST_MOVE`)
+//   - NO_ACTIVE_MOVE: the card showed NONE at that bar
+//   - MOVE_UNKNOWN: no Active Move card, or the bar is before the card's
+//     known history (e.g. first build after lost memory); treated as today
+//     (NORMAL, warns), with `moveStateReason`.
+// Traps get `strength` (WEAK for AGAINST_MOVE, NORMAL otherwise); rejections
+// get the relation only.
 //
 // How a bar is read (finished ES 5m bars from the foundations, no new data
 // call, no lookahead):
@@ -40,6 +56,7 @@ import { finishedBars, ENGINE29_TIMEFRAME_MS } from "./finishedBars.js";
 import { buildRecentLevels, globexSessionStartMs, SWING_STRENGTH } from "./recentLevels.js";
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
 import { engine18LinesAt, engine18ProofFor, summarizeEngine18ForCard, ENGINE18_LINE_SOURCE } from "./engine18Levels.js";
+import { activeMoveStateAt } from "./buildEsActiveMove.js";
 
 export const ENGINE29_V2_LEVELS_TRAPS_SCHEMA = "engine29.vnext.levelsTraps.v1";
 export const ENGINE29_V2_LEVELS_TRAPS_MEMORY_SCHEMA = "engine29.vnext.levelsTraps.memory.v1";
@@ -69,8 +86,12 @@ export const WARNING_EXPIRY_BARS = 6;
 export const LIVE_BAR_MAX_AGE_MS = 10 * 60 * 1000;
 
 // 1h swing highs / lows (owner Dec 13): finished ES 1h bars (the anchor's 1h
-// bars, no new data call), swing strength as on 5m, swings from the last 24 h.
-export const H1_SWING_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+// bars, no new data call), swing strength as on 5m, swings from the last 24
+// TRADING hours (#848): the most recent 24 finished 1h bars of the contract.
+// Bars are counted, not clock time, so the weekend and the daily 17:00-18:00
+// ET break (no bars) are skipped. If the contract has fewer finished 1h bars
+// (e.g. right after a roll) what exists is used and `h1WindowShort` says so.
+export const H1_SWING_LOOKBACK_BARS = 24;
 // Prior session high / low: only when the 5m bars cover the prior session from
 // (near) its 18:00 ET open; otherwise skipped with a reason.
 export const PRIOR_SESSION_START_TOLERANCE_MS = 30 * 60 * 1000;
@@ -89,6 +110,16 @@ export const LEVELS_TRAPS_WARNINGS = Object.freeze({
   LONG_RISK: "LONG_RISK", // in-zone BUYERS_TRAPPED
   SHORT_RISK: "SHORT_RISK", // in-zone SELLERS_TRAPPED
 });
+
+// #856: relation of an event to the ES Active Move at the event bar's close.
+export const MOVE_RELATIONS = Object.freeze({
+  WITH_MOVE: "WITH_MOVE",
+  AGAINST_MOVE: "AGAINST_MOVE",
+  NO_ACTIVE_MOVE: "NO_ACTIVE_MOVE",
+  MOVE_UNKNOWN: "MOVE_UNKNOWN",
+});
+
+export const TRAP_STRENGTHS = Object.freeze({ WEAK: "WEAK", NORMAL: "NORMAL" });
 
 export const LEVEL_SOURCES = Object.freeze({
   PREMARKET_HIGH: "PREMARKET_HIGH",
@@ -125,17 +156,30 @@ function zonesContaining(zoneGate, price) {
 }
 
 // 1h swing highs / lows confirmed by `barTime` (finished 1h bars only), set in
-// the 24 h before it. Same swing rule as the 5m swings.
-export function h1SwingLevelsAt(bars1h, barTime, n = SWING_STRENGTH) {
+// the last H1_SWING_LOOKBACK_BARS finished 1h bars before it (trading hours,
+// #848). Same swing rule as the 5m swings; a swing's left-side bars may be
+// older than the window, its right-side bars are always finished.
+export function h1SwingWindowAt(bars1h, barTime, n = SWING_STRENGTH) {
   const bars = finishedBars(bars1h, "1h", barTime).filter((b) => fin(b.high) && fin(b.low));
-  const out = [];
-  for (let i = n; i < bars.length - n; i += 1) {
-    if (bars[i].time < barTime - H1_SWING_LOOKBACK_MS) continue;
+  const start = Math.max(0, bars.length - H1_SWING_LOOKBACK_BARS);
+  const swings = [];
+  for (let i = Math.max(n, start); i < bars.length - n; i += 1) {
     const side = [...bars.slice(i - n, i), ...bars.slice(i + 1, i + 1 + n)];
-    if (side.every((b) => bars[i].high > b.high)) out.push({ price: bars[i].high, kind: "HIGH", at: iso(bars[i].time) });
-    if (side.every((b) => bars[i].low < b.low)) out.push({ price: bars[i].low, kind: "LOW", at: iso(bars[i].time) });
+    if (side.every((b) => bars[i].high > b.high)) swings.push({ price: bars[i].high, kind: "HIGH", at: iso(bars[i].time) });
+    if (side.every((b) => bars[i].low < b.low)) swings.push({ price: bars[i].low, kind: "LOW", at: iso(bars[i].time) });
   }
-  return out;
+  return {
+    swings,
+    lookbackBars: H1_SWING_LOOKBACK_BARS,
+    barsInWindow: bars.length - start,
+    h1WindowShort: bars.length < H1_SWING_LOOKBACK_BARS,
+    windowFrom: bars.length ? iso(bars[start].time) : null,
+    windowTo: bars.length ? iso(bars.at(-1).time + ENGINE29_TIMEFRAME_MS["1h"]) : null,
+  };
+}
+
+export function h1SwingLevelsAt(bars1h, barTime, n = SWING_STRENGTH) {
+  return h1SwingWindowAt(bars1h, barTime, n).swings;
 }
 
 // High / low of the last full Globex session before the one that contains
@@ -262,6 +306,61 @@ function rejectionEvent({ level, side, bar, contract, live, zoneGate, now }) {
   };
 }
 
+// #856: which way an event points. A trap or rejection at resistance
+// (BUYERS_TRAPPED / resistance REJECTED) points DOWN; at support, UP.
+const pointsDirection = (e) => (e.side === "RESISTANCE" ? "DOWN" : "UP");
+
+// Best price of the move on the finished 5m bars from the start bar's close
+// through the event bar (labelled partial when the bars start later).
+function moveSoFar(segment, bars, bar) {
+  const up = segment.direction === "UP";
+  const sign = up ? 1 : -1;
+  const startPrice = fin(segment.startPrice) ? segment.startPrice : null;
+  const from = toMs(segment.startBarTime) + ENGINE29_TIMEFRAME_MS["30m"];
+  let best = null;
+  if (Number.isFinite(from)) {
+    for (const b of bars) {
+      if (b.time < from || b.time > bar.time) continue;
+      const p = up ? b.high : b.low;
+      if (fin(p) && (best === null || (up ? p > best : p < best))) best = p;
+    }
+  }
+  return {
+    direction: segment.direction,
+    establishedBarTime: segment.establishedBarTime,
+    startPrice,
+    startBarTime: segment.startBarTime,
+    pointsSoFar: startPrice === null ? null : r2(sign * (bar.close - startPrice)),
+    bestSoFar: best,
+    startToBestPts: startPrice === null || best === null ? null : r2(sign * (best - startPrice)),
+    bestFromPartialBars: !Number.isFinite(from) || !bars.length || bars[0].time > from,
+  };
+}
+
+// #856: relation to the Active Move at the event bar's close (point in time).
+// Mutates the new event before its warning is applied.
+function applyMoveRelation(e, { activeMove, bar, bars, contract }) {
+  const at = activeMoveStateAt(activeMove, bar.time + BAR_MS, contract);
+  let relation = MOVE_RELATIONS.MOVE_UNKNOWN;
+  if (at.known && (at.state === "UP" || at.state === "DOWN")) {
+    relation = at.state === pointsDirection(e) ? MOVE_RELATIONS.WITH_MOVE : MOVE_RELATIONS.AGAINST_MOVE;
+  } else if (at.known) relation = MOVE_RELATIONS.NO_ACTIVE_MOVE;
+  e.relationToMove = relation;
+  e.moveStateAt = iso(bar.time + BAR_MS);
+  e.moveStateReason = at.reason;
+  e.moveStateStale = at.stale === true;
+  e.move = at.known && at.segment ? moveSoFar(at.segment, bars, bar) : null;
+  if (e.type === LEVELS_TRAPS_EVENT_TYPES.REJECTED) return e;
+  e.strength = relation === MOVE_RELATIONS.AGAINST_MOVE ? TRAP_STRENGTHS.WEAK : TRAP_STRENGTHS.NORMAL;
+  e.warningSuppressed = null;
+  if (relation === MOVE_RELATIONS.AGAINST_MOVE && e.warning) {
+    e.warningSuppressed = MOVE_RELATIONS.AGAINST_MOVE;
+    e.suppressedWarning = e.warning;
+    e.warning = null;
+  }
+  return e;
+}
+
 function warningFrom(event, bar) {
   return {
     warning: event.warning,
@@ -291,7 +390,7 @@ function ageWarnings(warnings, bar, cleared) {
   return keep;
 }
 
-function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract, live, now, engine18 }) {
+function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract, live, now, engine18, activeMove }) {
   const events = [];
   st.warnings = ageWarnings(st.warnings, bar, st.cleared);
 
@@ -343,6 +442,7 @@ function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract,
     st.touchRuns = runs; // only runs touched by this bar can continue
   }
 
+  for (const e of events) applyMoveRelation(e, { activeMove, bar, bars, contract });
   for (const e of events) if (e.warning && live) st.warnings.push(warningFrom(e, bar));
   // #833: Engine 18 proof, evidence only (attached after the event is decided).
   if (engine18) for (const e of events) e.engine18Proof = engine18ProofFor(e, engine18, contract);
@@ -352,15 +452,49 @@ function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract,
 // ---------- card ----------
 
 // The anchor's 1h bars, used only in the same contract as the 5m bars.
+// Kept: every finished bar from the session start on, plus the last
+// H1_SWING_LOOKBACK_BARS + SWING_STRENGTH bars before it (counted, not clock
+// time, #848), so every 5m bar this build processes sees its full 24-trading-hour
+// window. Fewer bars than that are all kept.
 export function h1BarsFor(bars1h, contract, sessionStart, now) {
   if (!bars1h || !Array.isArray(bars1h.bars) || !bars1h.bars.length) return { bars: [], reason: "H1_BARS_NOT_LOADED", contract: null };
   const c = normalizeEsContract(bars1h.contract);
   if (!c) return { bars: [], reason: "H1_CONTRACT_UNKNOWN", contract: null };
   if (c !== contract) return { bars: [], reason: "H1_CONTRACT_DIFFERS_FROM_5M", contract: c };
-  // Enough history for a 24 h window plus swing confirmation, from the earliest bar this build can process.
-  const from = sessionStart - H1_SWING_LOOKBACK_MS - 6 * ENGINE29_TIMEFRAME_MS["1h"];
-  const bars = finishedBars(bars1h.bars, "1h", now).filter((b) => b.time >= from);
+  const H = ENGINE29_TIMEFRAME_MS["1h"];
+  const all = finishedBars(bars1h.bars, "1h", now).filter((b) => fin(b.high) && fin(b.low));
+  const before = all.filter((b) => b.time + H <= sessionStart).length;
+  const bars = all.slice(Math.max(0, before - H1_SWING_LOOKBACK_BARS - SWING_STRENGTH));
   return { bars, reason: bars.length ? null : "H1_NO_FINISHED_BARS", contract: c };
+}
+
+// Card summary of the 1h swing window at `barTime` (null when no bars).
+export function h1SwingsSource(h1, barTime) {
+  if (!h1.bars.length) return { available: false, reason: h1.reason };
+  const w = Number.isFinite(barTime) ? h1SwingWindowAt(h1.bars, barTime) : null;
+  return {
+    available: true,
+    contract: h1.contract,
+    lookbackHours: H1_SWING_LOOKBACK_BARS,
+    lookbackBasis: "TRADING_HOURS_FINISHED_1H_BARS",
+    barsInWindow: w ? w.barsInWindow : 0,
+    h1WindowShort: w ? w.h1WindowShort : true,
+    windowFrom: w?.windowFrom ?? null,
+    windowTo: w?.windowTo ?? null,
+    swings: w ? w.swings : [],
+  };
+}
+
+// #856: what the relation to the move was read from (card summary).
+function activeMoveSource(activeMove) {
+  if (!activeMove?.moveHistory) return { available: false, reason: "ACTIVE_MOVE_CARD_UNAVAILABLE" };
+  return {
+    available: true,
+    state: activeMove.state ?? null,
+    stale: activeMove.stale === true,
+    historyKnownFrom: activeMove.moveHistory.knownFrom ?? null,
+    endedMovesKept: (activeMove.moveHistory.ended || []).length,
+  };
 }
 
 export function freshnessOf(bars5m) {
@@ -394,6 +528,7 @@ export function resolveEngine29LevelsTraps({
   zoneGate = null, // foundations' readZoneGate result
   bars1h = null, // { bars, contract }: the anchor's finished ES 1h bars (no new data call)
   engine18 = null, // #833: in-process Engine 18 level-record read (readEngine18LevelRecord.js)
+  activeMove = null, // #856: this build's ES Active Move card (relation to the move, point in time)
   priorMemory = null,
   now = Date.now(),
 } = {}) {
@@ -463,7 +598,7 @@ export function resolveEngine29LevelsTraps({
     const bar = bars[i];
     if (bar.time < from) continue;
     const live = bar.time + BAR_MS >= liveFrom;
-    newEvents.push(...processBar({ bar, prev: bars[i - 1] || null, bars, bars1h: h1.bars, st, submicro, zoneGate, contract, live, now, engine18 }));
+    newEvents.push(...processBar({ bar, prev: bars[i - 1] || null, bars, bars1h: h1.bars, st, submicro, zoneGate, contract, live, now, engine18, activeMove }));
     lastProcessed = bar.time;
     processed += 1;
   }
@@ -494,15 +629,13 @@ export function resolveEngine29LevelsTraps({
         ? { available: true, levelCount: submicro.levelCount ?? submicro.levels?.length ?? 0, publishedAt: submicro.publishedAt ?? null,
           appliedTo: Number.isFinite(toMs(submicro.publishedAt)) ? "BARS_AFTER_PUBLISH" : "LIVE_BARS_ONLY" }
         : { available: false, reason: submicro?.reason ?? "NOT_LOADED" },
-      h1Swings: h1.bars.length
-        ? { available: true, contract: h1.contract, lookbackHours: H1_SWING_LOOKBACK_MS / 3600000,
-          swings: latest ? h1SwingLevelsAt(h1.bars, latest.time + BAR_MS) : [] }
-        : { available: false, reason: h1.reason },
+      h1Swings: h1SwingsSource(h1, latest ? latest.time + BAR_MS : NaN),
       priorSession: latest ? priorSessionAt(bars, latest.time + BAR_MS) : { available: false, reason: "NO_FINISHED_5M_BARS" },
       engine18: summarizeEngine18ForCard(engine18, contract, latest ? latest.time + BAR_MS : null),
       zoneGate: zoneGate?.available
         ? { available: true, inZone: zoneGate.inZone, zoneIds: (zoneGate.zones || []).map((z) => z.id), asOf: zoneGate.asOf ?? null }
         : { available: false, reason: zoneGate?.reason ?? "NOT_LOADED", inZone: null },
+      activeMove: activeMoveSource(activeMove),
     },
     currentLevels,
     pendingBreaks: st.pending.map((p) => ({ ...p, pokeBarTime: iso(p.pokeBarTime) })),

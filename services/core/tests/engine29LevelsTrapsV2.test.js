@@ -12,7 +12,7 @@ import {
   levelsAt,
   h1SwingLevelsAt,
   priorSessionAt,
-  H1_SWING_LOOKBACK_MS,
+  H1_SWING_LOOKBACK_BARS,
   ENGINE29_V2_LEVELS_TRAPS_SCHEMA,
   ENGINE29_V2_LEVELS_TRAPS_MEMORY_SCHEMA,
   TOUCH_DISTANCE_PTS,
@@ -420,12 +420,16 @@ const H = 60 * MIN;
 const h1Series = (highs, lows, start = AZ("05:00") - highs.length * H) =>
   highs.map((h, i) => ({ time: start + i * H, open: (h + lows[i]) / 2, high: h, low: lows[i], close: (h + lows[i]) / 2 }));
 
-test("1h swings: finished 1h bars only, confirmed by two bars each side, last 24 h only", () => {
+test("1h swings: finished 1h bars only, confirmed by two bars each side, last 24 trading hours (bars) only", () => {
   const bars = h1Series([7000, 7010, 7030, 7015, 7005, 7001], [6950, 6945, 6940, 6955, 6946, 6950]);
   const confirmAt = bars[4].time + H; // bar 4 finished -> swing at bar 2 confirmed
   assert.deepEqual(h1SwingLevelsAt(bars, confirmAt - 1).map((s) => s.price), [], "not before the 2nd bar after it finishes");
   assert.deepEqual(h1SwingLevelsAt(bars, confirmAt).map((s) => [s.price, s.kind]), [[7030, "HIGH"], [6940, "LOW"]]);
-  assert.deepEqual(h1SwingLevelsAt(bars, bars[2].time + H1_SWING_LOOKBACK_MS + 1), [], "older than 24 h: dropped");
+  // #848: the window is the last 24 finished 1h bars, not 24 clock hours.
+  const later = [...bars, ...h1Series(Array(H1_SWING_LOOKBACK_BARS - 2).fill(7000), Array(H1_SWING_LOOKBACK_BARS - 2).fill(6960), bars.at(-1).time + H)];
+  const endOf = (k) => later[k].time + H;
+  assert.equal(h1SwingLevelsAt(later, endOf(H1_SWING_LOOKBACK_BARS + 1)).length, 2, "bar 2 is the oldest of the last 24 bars: kept");
+  assert.deepEqual(h1SwingLevelsAt(later, endOf(H1_SWING_LOOKBACK_BARS + 2)), [], "25 bars back: dropped");
 });
 
 test("1h swings: tagged h1_swing; another contract or unknown contract is skipped with a reason", () => {

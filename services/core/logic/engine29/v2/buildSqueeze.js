@@ -21,7 +21,9 @@
 //     Traps level as it stood when the bar opened, beyond the squeeze's best
 //     so far) and did not close past it;
 //   - TRAP_AGAINST: Levels & Traps fired BUYERS_TRAPPED (UP) / SELLERS_TRAPPED
-//     (DOWN) on the bar;
+//     (DOWN) on the bar; #856: not when that trap points against the ES
+//     Active Move (relationToMove AGAINST_MOVE, a WEAK trap) -- logged in
+//     ignoredTrapsAgainstMove instead;
 //   - STALL: a lower high (UP) / higher low (DOWN) than the squeeze's best and
 //     a close that did not progress.
 // FAILED = a finished 5m close back past the squeeze's last higher low (UP) /
@@ -48,13 +50,15 @@ import { DateTime } from "luxon";
 import { finishedBars, ENGINE29_TIMEFRAME_MS } from "./finishedBars.js";
 import { globexSessionStartMs } from "./recentLevels.js";
 import {
-  levelsAt, h1BarsFor, freshnessOf,
+  levelsAt, h1BarsFor, h1SwingsSource, freshnessOf,
   TOUCH_DISTANCE_PTS, WARNING_EXPIRY_BARS, LIVE_BAR_MAX_AGE_MS,
   LEVELS_TRAPS_EVENT_TYPES, LEVELS_TRAPS_WARNINGS, ENGINE29_V2_LEVELS_TRAPS_SCHEMA,
+  MOVE_RELATIONS,
 } from "./buildLevelsTraps.js";
 import { engine18MinutesOf, summarizeEngine18ForCard } from "./engine18Levels.js";
 import { NOT_AVAILABLE } from "./readEngine18LevelRecord.js";
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
+import { checkSourceClock } from "./clockSkew.js";
 
 export const ENGINE29_V2_SQUEEZE_SCHEMA = "engine29.vnext.squeeze.v1";
 export const ENGINE29_V2_SQUEEZE_MEMORY_SCHEMA = "engine29.vnext.squeeze.memory.v1";
@@ -218,7 +222,9 @@ export function participationAt(read, { barCloseMs, now, direction, live }) {
   const ts = read.diagnostics?.lastKnownIntraday?.sourceTimestamp ?? read.freshness?.intraday?.sourceTimestamp ?? null;
   const tsMs = toMs(ts);
   if (!Number.isFinite(tsMs)) return off("ENGINE25_SOURCE_TIME_UNKNOWN");
-  if (tsMs > Number(now)) return off("ENGINE25_SOURCE_FROM_THE_FUTURE", { sourceTimestamp: ts });
+  // Engine 25 writes its file with its own clock: up to 60 s skew accepted (#848).
+  const clock = checkSourceClock(tsMs, now);
+  if (clock.future) return off("ENGINE25_SOURCE_FROM_THE_FUTURE", { sourceTimestamp: ts, clockSkewMs: clock.clockSkewMs });
   const up = Number(read.participation?.upDown?.intradayUp);
   const down = Number(read.participation?.upDown?.intradayDown);
   const total = fin(up) && fin(down) ? up + down : NaN;
@@ -230,6 +236,7 @@ export function participationAt(read, { barCloseMs, now, direction, live }) {
     reason: total > 0 ? null : "ENGINE25_UP_DOWN_COUNTS_MISSING",
     gated: false,
     sourceTimestamp: new Date(tsMs).toISOString(),
+    clockSkewMs: clock.clockSkewMs,
     ageAtBarCloseMs: barCloseMs - tsMs, // negative = read after the bar closed (same build)
     readAfterBarClose: tsMs > barCloseMs,
     freshnessState: state,
@@ -385,10 +392,17 @@ function atRiskReasons(sq, ctx, i, bestBefore) {
     out.push({ reason: AT_RISK_REASONS.LEVEL_REACHED, level: l.price, levelSources: l.sources,
       pastLevelPts: r2(up ? bar.high - l.price : l.price - bar.low), closeBackPts: r2(up ? l.price - bar.close : bar.close - l.price) });
   }
-  // 2. a trap against the squeeze on this bar (Levels & Traps card)
+  // 2. a trap against the squeeze on this bar (Levels & Traps card). #856: a
+  // trap that points against the ES Active Move (relationToMove AGAINST_MOVE,
+  // strength WEAK) does not count; it is logged in ignoredTrapsAgainstMove.
   const against = up ? LEVELS_TRAPS_EVENT_TYPES.BUYERS_TRAPPED : LEVELS_TRAPS_EVENT_TYPES.SELLERS_TRAPPED;
   for (const t of ctx.traps.map.get(iso(bar.time)) || []) {
-    if (t.type === against) out.push({ reason: AT_RISK_REASONS.TRAP_AGAINST, trapType: t.type, trapEventId: t.id, level: t.level, levelSources: t.levelSources });
+    if (t.type !== against) continue;
+    if (t.relationToMove === MOVE_RELATIONS.AGAINST_MOVE) {
+      ctx.ignoredTrapsAgainstMove.push({ squeezeId: sq.id, barTime: iso(bar.time), trapType: t.type, trapEventId: t.id, level: t.level, relationToMove: t.relationToMove });
+      continue;
+    }
+    out.push({ reason: AT_RISK_REASONS.TRAP_AGAINST, trapType: t.type, trapEventId: t.id, level: t.level, levelSources: t.levelSources, relationToMove: t.relationToMove ?? null });
   }
   // 3. stall: lower high (UP) after the run and a close with no progress
   if (prev && (up ? bar.high < bestBefore && bar.close < prev.close : bar.low > bestBefore && bar.close > prev.close)) {
@@ -605,6 +619,7 @@ export function resolveEngine29Squeeze({
     bars1h: h1.bars,
     tods: bars.map((b) => etMinuteOfDay(b.time)),
     traps: trapsByBar(levelsTraps, contract),
+    ignoredTrapsAgainstMove: [], // #856: logged for the Tracker
     events: [...contractEvents],
     normal: { available: false, reason: "NOT_COMPUTED", pts: null, samples: 0 },
     idxOf: (t) => index.get(t),
@@ -671,12 +686,16 @@ export function resolveEngine29Squeeze({
       levelsTraps: ctx.traps.available
         ? { available: true, trapBarsSeen: ctx.traps.map.size }
         : { available: false, reason: levelsTraps?.reason ?? levelsTraps?.unavailableReason ?? "NOT_LOADED" },
-      h1Swings: h1.bars.length ? { available: true, contract: h1.contract } : { available: false, reason: h1.reason },
+      // #848: same 24-trading-hour window as Levels & Traps (swing prices are on that card).
+      h1Swings: (({ swings, ...w }) => w)(h1SwingsSource(h1, latest ? latest.time + BAR_MS : NaN)),
       zoneGate: zoneGate?.available
         ? { available: true, inZone: zoneGate.inZone, zoneIds: ctx.zoneIds, asOf: zoneGate.asOf ?? null }
         : { available: false, reason: zoneGate?.reason ?? "NOT_LOADED", inZone: null },
     },
     warnings: warningSummary(st.warnings, st.cleared),
+    // #856: traps against the squeeze that did not count for AT_RISK because
+    // they pointed against the ES Active Move (this build's bars).
+    ignoredTrapsAgainstMove: ctx.ignoredTrapsAgainstMove,
     historyThisBuild: st.history,
     newEvents,
     recentEvents: forContract.slice(-PUBLISHED_EVENTS_MAX),
