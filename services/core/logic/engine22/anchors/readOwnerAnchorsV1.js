@@ -38,7 +38,7 @@ export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro
   "submicro.tri.a.low", "submicro.tri.b.high", "submicro.tri.c.low", "submicro.tri.d.high", "submicro.tri.e.low",
   "submicro.p14.a.low", "submicro.p14.b.high", "minute.w2.stop.line",
   "submicro.ra.a.low", "submicro.ra.a.high", "submicro.ra.b.low", "submicro.ra.c.high",
-  "micro.ab.a.low", "micro.ab.a.high", "submicro.cb.a.low", "submicro.cb.b.high", "minute.w2.end.1214"];
+  "micro.ab.a.low", "micro.ab.a.high", "submicro.cb.a.low", "submicro.cb.b.high", "minute.w2.end.1214", "micro.b.low.1214b"];
 // Owner degree shift 2026-12-07 08:18-08:34 AZ (from RECOUNT_1207_UTC): Minute (i) = 6982.50 -> 7438.25 and Minute (ii) DOWN marked by
 // its legs: minute.w2.a.low, minute.w2.b.high (correctionType optional: the owner did not name the pattern; without one B must stay
 // below the A start = the (i) high). minute.w2.b.high may carry legLowSoFar {price, dateAz, timeAz} = the owner's C low so far (not a
@@ -92,6 +92,15 @@ export const SUBMICRO_RED_A_ABC_ROLES = ["submicro.ra.a.low", "submicro.ra.a.hig
 export const MICRO_AB_1214_ROLES = ["micro.ab.a.low", "micro.ab.a.high", "submicro.cb.a.low", "submicro.cb.b.high"];
 export const MICRO_AB_1214_DECISION_ID = "micro-ab-submicro-c-20261214";
 export const MICRO_AB_1214_FALLBACK_UTC = "2026-12-14T17:55:00Z";
+// Owner 2026-12-14 15:03 AZ ("for right now remove it complete we will add it back tomorrow"): the stop-new-trades line is OFF from
+// this decision's effectiveFromUtc until the owner sets it again. Point in time (Replay = LIVE).
+export const STOP_LINE_OFF_1214_DECISION_ID = "stop-line-off-20261214";
+export function stopLineOff1214FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === STOP_LINE_OFF_1214_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? ""), until = Date.parse(d.effectiveUntilUtc ?? "");
+  return Number.isFinite(from) ? {fromMs: from, untilMs: Number.isFinite(until) ? until : null, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null} : null;
+}
 export function microAb1214FromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MICRO_AB_1214_DECISION_ID) : null;
   return typeof d?.effectiveFromUtc === "string" && Number.isFinite(Date.parse(d.effectiveFromUtc)) ? d.effectiveFromUtc : MICRO_AB_1214_FALLBACK_UTC;
@@ -554,7 +563,7 @@ function checkRoleAnchor(role, a, errors) {
     if (a.watchLines !== undefined && (role !== "submicro.tri.e.low" || !validTriangleWatchLines(a.watchLines))) errors.push(`WATCH_LINES_INVALID:${role}`);
     return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_POINT");
   }
-  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214") {
+  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214" || role === "micro.b.low.1214b") {
     if (a.waveEndStatus !== undefined && !["CANDIDATE", "CONFIRMED"].includes(a.waveEndStatus)) errors.push(`WAVE_END_STATUS_INVALID:${role}`);
     if (!isText(a.ownerQuote)) errors.push(`OWNER_QUOTE_MISSING:${role}`); // P15.4
     if (!(typeof a.ownerQuoteAz === "string" && /^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(a.ownerQuoteAz))) errors.push(`OWNER_QUOTE_AZ_INVALID:${role}`);

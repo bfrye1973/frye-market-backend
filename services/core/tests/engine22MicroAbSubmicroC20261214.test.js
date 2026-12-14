@@ -93,3 +93,30 @@ test("owner 12/14 11:31-11:43: Minute (ii) end shown 7052.50 ESH7 and NEXT (iii)
   assert.equal(r.submicro.p14History.abc?.a?.price ?? r.submicro.p14History.waves?.[0]?.from?.price ?? 6990.5, 6990.5);
   assert.equal(m.mustHold.price, 6982.5); // stop line unchanged
 });
+
+test("owner 12/14 14:42 / 15:03: sweep low restores the cards (CANDIDATE, (C) NEXT) and the stop-new-trades line is OFF (gate OWNER_REMOVED)", async () => {
+  const {evaluateCountGateV1} = await import("../logic/engine22/gate/countGateV1.js");
+  const T = Date.parse("2026-12-14T22:30:00Z"), T0 = Date.parse("2026-12-14T22:20:00Z");
+  const before = build(T0);
+  assert.equal(before.micro.hardLimit.price, 6991.5);
+  assert.equal(before.micro.killRule.ownerRemoved, undefined);
+  const r = build(T);
+  for (const k of ["micro", "submicro"]) {
+    assert.equal(r[k].hardLimit.price + 63.75, 7038.75, k);
+    assert.match(r[k].headline, /END CANDIDATE 6975\.00 \(sweep/, k);
+    assert.equal(r[k].next.rows[0].status, "NOT_STARTED");
+  }
+  assert.deepEqual(r.micro.next.rows[0].levels.map(l => l.price + 63.75), [7126.25, 7150, 7180.25, 7218.75, 7234.25, 7267.75]);
+  for (const k of ["minute", "micro", "submicro"]) assert.equal(r[k].killRule.ownerRemoved, true, k);
+  assert.equal(r.minute.mustHold.stopsNewTrades, false);
+  // Gate: a 10m close far below the old stop line does NOT kill; status OK with OWNER_REMOVED degrees.
+  const bars = [{time: (T - 30 * 60000) / 1000, open: 6990, high: 6991, low: 6900, close: 6901}, {time: (T - 20 * 60000) / 1000, open: 6901, high: 6905, low: 6899, close: 6900},
+    {time: (T - 10 * 60000) / 1000, open: 6900, high: 6902, low: 6898, close: 6899}];
+  const {gate} = evaluateCountGateV1({cards: r, bars10m: bars, evaluationTimeMs: T});
+  assert.equal(gate.status, "OK");
+  assert.ok(gate.degreesChecked.filter(d => d.live).every(d => d.state === "OWNER_REMOVED"));
+  assert.match(gate.label, /owner removed the stop-new-trades line/);
+  // Before the decision time the same close kills (Replay = LIVE).
+  const g0 = evaluateCountGateV1({cards: before, bars10m: bars.map(b => ({...b, time: b.time - 600})), evaluationTimeMs: T0});
+  assert.equal(g0.gate.status, "KILLED");
+});
