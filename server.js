@@ -13,6 +13,7 @@ import { fileURLToPath } from "url";
 import crypto from "node:crypto";
 import apiRouter from "./api/routes.js";            // /api/*
 import { ohlcRouter } from "./routes/ohlc.js";      // /api/v1/ohlc
+import { getCardsV2Switch, PREVIEW_TF, PREVIEW_BAD_TF } from "./services/core/logic/engine25/cardsV2Switch.js"; // #826, #837
 
 const app = express();
 // WHO AM I TEST ROUTE
@@ -121,8 +122,66 @@ async function proxyRawJSON(res, url) {
  *   ⏳ others still proxy GitHub RAW directly
  * ------------------------------------------------------------------------ */
 
+// #826 Index Sector Cards v2 switch (INDEX_CARDS_SOURCE=v2). Default v1: the two
+// handlers below run exactly as before. v2: only sectorCards are swapped; any
+// problem serves the v1 cards (indexCardsSource "v1-fallback").
+async function sendV2SwitchedJSON(res, kind, json, rawText, status = 200) {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  if (!json) return res.status(status).send(rawText);
+  let out = json;
+  try { out = await getCardsV2Switch().apply(kind, json); } catch { out = json; }
+  return res.status(status).send(JSON.stringify(out));
+}
+
+async function proxyRawJSONSwitched(res, kind, url) {
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    const body = await r.text();
+    const json = r.status === 200 ? safeJson(body) : null;
+    return sendV2SwitchedJSON(res, kind, json, body, r.status);
+  } catch (err) {
+    console.error("proxy error:", err);
+    return res.status(502).json({ ok: false, error: "Bad Gateway" });
+  }
+}
+
+const cardsV2On = () => {
+  try { return getCardsV2Switch().source() === "v2"; } catch { return false; }
+};
+
+app.get("/live/index-cards-status", async (_req, res) => {
+  let body;
+  try { body = await getCardsV2Switch().status(); }
+  catch { body = { source: "v1", v2Reachable: false, v2AsOfUtc: null, lastFallbackReason: "V2_ERROR" }; }
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  return res.status(200).send(JSON.stringify(body));
+});
+
+// #837: v2 index cards for the dashboard preview page (10m | 1h), whatever
+// INDEX_CARDS_SOURCE says. Read-only, display only; { ok:false, reason } on any problem.
+app.get("/live/index-cards-v2/:tf", async (req, res) => {
+  const tf = String(req.params.tf || "").toLowerCase();
+  const kind = Object.prototype.hasOwnProperty.call(PREVIEW_TF, tf) ? PREVIEW_TF[tf] : null;
+  let body = { ok: false, reason: PREVIEW_BAD_TF };
+  if (kind) {
+    try { body = await getCardsV2Switch().preview(kind); }
+    catch { body = { ok: false, tf, reason: "V2_ERROR" }; }
+  }
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  return res.status(kind ? 200 : 404).send(JSON.stringify(body));
+});
+
 // INTRADAY: serve from in-memory cache (latest), fallback to RAW once on cold start
 app.get("/live/intraday", (req, res) => {
+  if (cardsV2On()) {
+    if (latest?.json) return sendV2SwitchedJSON(res, "intraday", latest.json, null);
+    return proxyRawJSONSwitched(res, "intraday", rawUrlBusted(PATH_INTRADAY));
+  }
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
@@ -137,7 +196,9 @@ app.get("/live/intraday", (req, res) => {
 });
 
 // HOURLY/EOD still go straight to RAW (can be migrated later if needed)
-app.get("/live/hourly",          (_req, res) => proxyRawJSON(res, rawUrlBusted(PATH_HOURLY)));
+app.get("/live/hourly",          (_req, res) => (cardsV2On()
+  ? proxyRawJSONSwitched(res, "hourly", rawUrlBusted(PATH_HOURLY))
+  : proxyRawJSON(res, rawUrlBusted(PATH_HOURLY))));
 app.get("/live/eod",             (_req, res) => proxyRawJSON(res, rawUrlBusted(PATH_EOD)));
 app.get("/live/intraday-deltas", (_req, res) => proxyRawJSON(res, rawUrlBusted(PATH_INTRADAY_DELTA)));
 
@@ -443,6 +504,7 @@ app.listen(PORT, () => {
  - /api/*
  - /live/intraday
  - /live/hourly
+ - /live/index-cards-status
  - /live/eod
  - /live/intraday-deltas
  - /live/intraday/cache   (cached snapshot, no-store)

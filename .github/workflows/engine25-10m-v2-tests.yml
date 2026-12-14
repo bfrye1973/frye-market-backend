@@ -1,0 +1,39 @@
+name: engine25-10m-v2-tests
+
+on:
+  pull_request:
+    paths:
+      - "scripts/engine25_10m_v2.py"
+      - "scripts/build_engine25_10m_v2_shadow.py"
+      - "scripts/score_engine25_10m_turns.py"
+      - "scripts/build_outlook_source_from_polygon.py"
+      - "tests/test_engine25_10m_v2.py"
+      - "data/engine25/sp500_members.csv"
+      - ".github/workflows/engine25-10m-v2-*.yml"
+  workflow_dispatch: {}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Syntax check
+        run: |
+          python -m py_compile scripts/engine25_10m_v2.py scripts/build_engine25_10m_v2_shadow.py \
+            scripts/score_engine25_10m_turns.py scripts/build_outlook_source_from_polygon.py
+      - name: v2 + scoring tests (synthetic data)
+        run: python -m unittest tests/test_engine25_10m_v2.py -v
+      - name: S&P 500 list sanity
+        run: |
+          python - <<'PY'
+          import csv
+          rows = list(csv.DictReader(open("data/engine25/sp500_members.csv")))
+          syms = [r["Symbol"] for r in rows]
+          assert 495 <= len(syms) <= 510, len(syms)
+          assert len(set(syms)) == len(syms)
+          print("sp500 members:", len(syms))
+          PY

@@ -23,6 +23,7 @@ import { buildSystemPrompt, buildFactsText, codeCountLines, trimDoc, WAVE_READER
 import { checkWaveRead } from "./parseRead.js";
 import { eventSignatureV1, detectEventsV1, marketOpenV1 } from "./cadence.js";
 import { dispatchWaveReaderAlertsV1 } from "./alerts.js";
+import { sendPushover } from "../../alerts/pushover.js";
 import { loadKnowledgeV1, knowledgeText } from "../knowledge/loadKnowledgeV1.js";
 
 export const WAVE_READ_RECORD_SCHEMA = "engine22.waveReader.read.v1";
@@ -33,6 +34,17 @@ const VIEWS = ["closeup5m", "dashboard10m", "macro1h"];
 const arr = (x) => (Array.isArray(x) ? x : []);
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 export const azDate = (ms) => new Date(ms - 7 * 3600e3).toISOString().slice(0, 10);
+// Regular session (owner's trading hours): Mon-Fri 06:30-13:00 AZ (Arizona has no DST).
+export function regularSessionAzV1(ms) {
+  const d = new Date(ms - 7 * 3600e3), dow = d.getUTCDay(), min = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return dow >= 1 && dow <= 5 && min >= 390 && min < 780;
+}
+// Off-hours 10m-close reads only on bars whose close is on an N-minute boundary (N=30: closes at :00 and :30).
+export function offHoursReadDueV1(ms, everyMin = 30) {
+  if (!(everyMin > 10)) return true;
+  const barClose = Math.floor(ms / BAR) * BAR; // the 10m close this picture belongs to
+  return Math.round(barClose / 60000) % Math.round(everyMin) === 0;
+}
 
 export function waveReaderDir(env = process.env) {
   const explicit = String(env.ENGINE22_WAVE_READER_DIR || "").trim();
@@ -152,12 +164,26 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
     if (!marketOpenV1(t, session)) { st.skippedClosed += 1; return null; }
     const bar = Math.floor(t / BAR);
     triggers = triggers.filter((k) => firedBar.get(k) !== bar);
+    // Owner 12/14: outside the regular session the plain 10m-close read runs every offHoursEveryMin (events are never slowed).
+    if (triggers.length === 1 && triggers[0] === "TEN_MIN_CLOSE" && !regularSessionAzV1(t) && !offHoursReadDueV1(t, S.offHoursEveryMin)) {
+      st.skippedOffHours = (st.skippedOffHours || 0) + 1; return null;
+    }
     if (!triggers.length) { st.skippedSameBar += 1; return null; }
     if (running) { pending = [...new Set([...(pending || []), ...triggers])]; return null; }
     if (!m?.pics?.views) { st.skippedNoPicture += 1; return null; }
     const day = azDate(t);
     if (st.day !== day) { st.day = day; st.readsToday = 0; st.usdToday = 0; }
-    if (st.readsToday >= S.maxPerDay || st.usdToday >= S.maxUsdPerDay) { st.skippedBudget += 1; return null; }
+    if (st.readsToday >= S.maxPerDay || st.usdToday >= S.maxUsdPerDay) {
+      st.skippedBudget += 1;
+      // One phone alert per AZ day when the cap stops the reader (never silent; owner 12/14).
+      if (st.capAlertDay !== day) {
+        st.capAlertDay = day;
+        const msg = `Engine 22 Wave Reader paused for today: daily cap reached ($${(Math.round(st.usdToday * 100) / 100).toFixed(2)} of $${S.maxUsdPerDay}, ${st.readsToday} reads). It restarts tomorrow (AZ). Engine 22's own count, gate and alerts keep running.`;
+        log(`[engine22-wave-reader] ${msg}`);
+        Promise.resolve().then(() => (send ?? sendPushover)({ title: "Engine 22 Wave Reader: daily cap", message: msg })).catch(() => {});
+      }
+      return null;
+    }
     running = true;
     for (const k of triggers) firedBar.set(k, bar);
     const started = Date.now();

@@ -1,6 +1,6 @@
 # Engine 25 10-minute sector cards — research (Dec 11 2026) and v2 plan
 
-Owner: Brian. Manager: Claude (Engine 29 Manager). Status: **v2 approved as a shadow comparison (Dec 11 21:23 AZ)**. v1 stays live and unchanged.
+Owner: Brian. Manager: Claude (Engine 29 Manager). Status: **v2 approved as a shadow comparison (Dec 11 21:23 AZ); built Dec 12 — see `TEN_MIN_CARDS_V2.md`**. v1 stays live and unchanged.
 Times are AZ. US stocks open **7:30 AM AZ** (9:30 ET) and close 2:00 PM AZ.
 
 ## What v1 is (as written today)

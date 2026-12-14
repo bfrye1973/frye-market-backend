@@ -1,0 +1,32 @@
+name: engine25-cards-v2-switch-tests
+
+# #826: Index Sector Cards v2 switch (INDEX_CARDS_SOURCE, default v1) + v1 live proxy tests.
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine25/cardsV2Switch.js"
+      - "services/core/routes/live.js"
+      - "services/core/tests/engine25CardsV2Switch.test.js"
+      - "services/core/tests/liveProxyFreshness.test.js"
+      - "server.js"
+      - ".github/workflows/engine25-cards-v2-switch-tests.yml"
+  workflow_dispatch: {}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # package-lock.json is out of sync with package.json, so `npm ci` fails; install without touching it.
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund
+      - name: Syntax check
+        run: |
+          node --check services/core/logic/engine25/cardsV2Switch.js
+          node --check services/core/routes/live.js
+          node --check server.js
+      - name: Switch + live proxy tests (synthetic data)
+        run: node --test services/core/tests/engine25CardsV2Switch.test.js services/core/tests/liveProxyFreshness.test.js

@@ -10,6 +10,7 @@
 //   /live/eod               -> data-live-eod/data/outlook.json
 //   /live/intraday-deltas   -> data-live-10min-sandbox/data/outlook_intraday.json (LEAN)
 //   /live/pills             -> { stamp5, stamp10, sectors:{ <11>:{ d5m, d10m } } }
+//   /live/index-cards-v2/:tf -> v2 index cards preview (10m | 1h), read-only (#837)
 //
 // Stabilizer update:
 //   - For main Market Meter routes, keep last valid GitHub JSON in memory.
@@ -19,6 +20,7 @@
 // ---------------------------------------------------------------------------
 
 import express from "express";
+import { getCardsV2Switch, PREVIEW_TF, PREVIEW_BAD_TF } from "../logic/engine25/cardsV2Switch.js";
 
 const liveRouter = express.Router();
 
@@ -255,7 +257,18 @@ async function serveLiveJsonWithLastGood({
   path,
   req,
   res,
+  transform = null,
 }) {
+  // #826: optional sector-card switch. With INDEX_CARDS_SOURCE unset/v1 it returns
+  // the same object, so the body is unchanged.
+  const finish = async (out) => {
+    if (!transform) return out;
+    try {
+      return await transform(out);
+    } catch {
+      return out;
+    }
+  };
   try {
     const r = await fetchLiveSource({
       owner: GH_OWNER,
@@ -291,8 +304,9 @@ async function serveLiveJsonWithLastGood({
         key,
       });
 
+      const body = await finish(out);
       setNoStore(res);
-      return res.status(200).send(JSON.stringify(out));
+      return res.status(200).send(JSON.stringify(body));
     }
 
     const saved = setLastGood(key, parsed.json, {
@@ -311,8 +325,9 @@ async function serveLiveJsonWithLastGood({
       key,
     });
 
+    const body = await finish(out);
     setNoStore(res);
-    return res.status(200).send(JSON.stringify(out));
+    return res.status(200).send(JSON.stringify(body));
   } catch (err) {
     const lastGood = getLastGood(key);
 
@@ -333,8 +348,9 @@ async function serveLiveJsonWithLastGood({
         key,
       });
 
+      const body = await finish(out);
       setNoStore(res);
-      return res.status(200).send(JSON.stringify(out));
+      return res.status(200).send(JSON.stringify(body));
     }
 
     console.error(`[live] ${routeName} error and no last-good cache:`, err);
@@ -380,7 +396,41 @@ liveRouter.get("/intraday", async (req, res) => {
     path: INTRA_PATH,
     req,
     res,
+    transform: (json) => getCardsV2Switch().apply("intraday", json),
   });
+});
+
+// #826: which source the sector cards come from (v1 default, v2 when switched).
+liveRouter.get("/index-cards-status", async (_req, res) => {
+  let body;
+  try {
+    body = await getCardsV2Switch().status();
+  } catch (err) {
+    body = { source: "v1", v2Reachable: false, v2AsOfUtc: null, lastFallbackReason: "V2_ERROR" };
+  }
+  setNoStore(res);
+  return res.status(200).send(JSON.stringify(body));
+});
+
+// #837: v2 index cards for the dashboard preview page, whatever INDEX_CARDS_SOURCE
+// says. Read-only, display only; { ok:false, reason } on any problem (never throws).
+liveRouter.get("/index-cards-v2/:tf", async (req, res) => {
+  const tf = String(req.params.tf || "").toLowerCase();
+  const kind = Object.prototype.hasOwnProperty.call(PREVIEW_TF, tf) ? PREVIEW_TF[tf] : null;
+  let body;
+  let code = 200;
+  if (!kind) {
+    body = { ok: false, reason: PREVIEW_BAD_TF };
+    code = 404;
+  } else {
+    try {
+      body = await getCardsV2Switch().preview(kind);
+    } catch {
+      body = { ok: false, tf, reason: "V2_ERROR" };
+    }
+  }
+  setNoStore(res);
+  return res.status(code).send(JSON.stringify(body));
 });
 
 // 1-hour
@@ -392,6 +442,7 @@ liveRouter.get("/hourly", async (req, res) => {
     path: HOURLY_PATH,
     req,
     res,
+    transform: (json) => getCardsV2Switch().apply("hourly", json),
   });
 });
 

@@ -87,9 +87,11 @@ import executionStateRouter from "./routes/executionState.js";
 import engine26ManualHardSignalRouter from "./routes/engine26ManualHardSignal.js";
 import futuresOhlcRouter from "./routes/futuresOhlc.js";
 import futuresMarketMeterRouter from "./routes/futuresMarketMeter.js";
+import esMasterHistoryRouter from "./routes/esMasterHistory.js";
 import { makeEngine18LevelRecordRouter } from "./routes/engine18LevelRecord.js";
 import { makeLearningEnginesRouter } from "./routes/learningEngines.js"; // Engine Learning page (read-only)
 import { startLevelRecorder } from "./logic/engine18/engine18LevelRecord.js";
+import { startHistoryImport } from "./logic/engine18/engine18HistoryImport.js";
 import esReactionScore from "./routes/esReactionScore.js";
 import { esVolumeBehaviorRouter } from "./routes/esVolumeBehavior.js";
 import spyReactionQuality from "./routes/spyReactionQuality.js";
@@ -283,6 +285,7 @@ app.use("/api/v1", makeEngine28GearCoachRouter()); // GET /api/v1/engine28/gear-
 app.use("/api/v1/execution-state", executionStateRouter);
 app.use("/api/v1", engine26ManualHardSignalRouter);
 app.use("/api/v1/futures/market-meter", futuresMarketMeterRouter);
+app.use("/api/v1/futures/es-master-history", esMasterHistoryRouter);
 app.use("/api/v1/spy-reaction-quality", spyReactionQuality);
 
 // --- 404 / errors ---
@@ -536,6 +539,7 @@ app.listen(PORT, HOST, () => {
   }
 
   try { engine18LevelRecorder = startLevelRecorder(); } catch (e) { console.error("[engine18-level-record] start failed:", e?.message || e); }
+  try { startHistoryImport(); } catch (e) { console.error("[engine18-history-import] start failed:", e?.message || e); }
   // Shared ES bar archive: once a day in the 14:05-14:55 AZ maintenance break; off unless ES_BAR_ARCHIVE_ENABLED=yes.
   setInterval(() => { maybeRunEsBarArchive(); }, 5 * 60 * 1000).unref();
   console.log("- /api/health  (Render healthcheck)");

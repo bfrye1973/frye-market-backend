@@ -10,18 +10,18 @@
 //      move the other way. One opposite 10m bar is a PULLBACK / BOUNCE.
 //      Stateless and replayable: the direction is re-derived each build by
 //      walking the last completed bars from scratch.
-// It reuses v1's proven consolidation detector unchanged.
+// It reuses v1's proven consolidation detector unchanged (now in v2/tenMinuteStructure.js).
 //
 // SHADOW: published under marketCharacter.vnext.liveTenMinute. It does not
 // change v1 fields, downstreamContext.v1, the Parent MOVE, Squeeze v2 or any
 // consumer. Confirmation-only; no buy/sell words.
 
-import { detectConsolidation } from "../tacticalCharacter/buildSqueezeTransitionMonitor.js";
+import { detectConsolidation } from "./tenMinuteStructure.js";
+import { finishedBars } from "./finishedBars.js";
 
 export const ENGINE29_V2_LIVE_SCHEMA = "engine29.vnext.liveTenMinute.v1";
 export const V2_MATERIAL_10M_PCT = 0.03; // same as v1 MATERIAL_ES_10M_PCT
 export const V2_MATERIAL_20M_PCT = 0.05; // same as v1 MATERIAL_ES_20M_PCT
-const TEN_MIN = 10 * 60 * 1000;
 const WALK_BARS = 12; // two hours of completed 10m bars
 
 export const ENGINE29_V2_LIVE_STATES = Object.freeze({
@@ -39,12 +39,9 @@ export const ENGINE29_V2_LIVE_STATES = Object.freeze({
 const finite = (x) => typeof x === "number" && Number.isFinite(x);
 const pct = (a, b) => (finite(a) && finite(b) && a !== 0 ? ((b - a) / a) * 100 : null);
 
-// One completion rule for v2 (finding R3): a bar whose open time + 10 min <= now.
+// One completion rule for v2 (finding R3): the shared finished-bar helper.
 export function completedTenMinuteBars(bars = [], now = Date.now()) {
-  return (Array.isArray(bars) ? bars : [])
-    .filter((b) => finite(Number(b?.time)) && finite(Number(b?.close)) && Number(b.time) + TEN_MIN <= Number(now))
-    .map((b) => ({ ...b, time: Number(b.time), close: Number(b.close) }))
-    .sort((a, b) => a.time - b.time);
+  return finishedBars(bars, "10m", now);
 }
 
 function moveAt(bars, i) {
