@@ -11,7 +11,7 @@ import { buildSystemPrompt, buildFactsText, READ_FIELDS } from "../logic/engine2
 import { checkWaveRead, isTradeCallSentence } from "../logic/engine22/waveReader/parseRead.js";
 import { eventSignatureV1, detectEventsV1, marketOpenV1 } from "../logic/engine22/waveReader/cadence.js";
 import { dispatchWaveReaderAlertsV1, resetWaveReaderAlertsForTests, alertTextV1, normalizeWaveCode, alertKeysV1 } from "../logic/engine22/waveReader/alerts.js";
-import { makeWaveReader, defaultReadDocs, factsBars, summarizeRead, pictureNumbers, makeWaveOverlayProvider } from "../logic/engine22/waveReader/waveReaderV1.js";
+import { makeWaveReader, defaultReadDocs, factsBars, summarizeRead, pictureNumbers, makeWaveOverlayProvider, regularSessionAzV1, offHoursReadDueV1 } from "../logic/engine22/waveReader/waveReaderV1.js";
 import { waveReaderSettings, waveOverlayEnabled, waveReaderEnabled } from "../logic/engine22/waveReader/switches.js";
 import { gradeReadV1, mistakeKindsV1, repeatsV1, scorecardMarkdownV1 } from "../logic/engine22/waveReader/gradeReadsV1.js";
 import { withAiWaveRead } from "../routes/engine22WaveReader.js";
@@ -285,13 +285,14 @@ const apiOk = (read, calls = []) => async (url, opts) => { const body = JSON.par
 const baseEnv = (dir, extra = {}) => ({ ENGINE22_WAVE_READER_ENABLED: "yes", ANTHROPIC_API_KEY: "test-key-not-real", ENGINE22_WAVE_READER_DIR: dir, ...extra });
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "e22wr-"));
 
-test("switches: both OFF by default; model defaults to Engine 3's; caps 300 / $50", () => {
+test("switches: both OFF by default; model defaults to Engine 3's; caps 300 / $20 (owner 12/14); off-hours every 30 min", () => {
   assert.equal(waveReaderEnabled({}), false);
   assert.equal(waveOverlayEnabled({}), false);
   const s = waveReaderSettings({});
   assert.equal(s.model, "claude-sonnet-5-5");
   assert.equal(s.maxPerDay, 300);
-  assert.equal(s.maxUsdPerDay, 50);
+  assert.equal(s.maxUsdPerDay, 20);
+  assert.equal(s.offHoursEveryMin, 30);
   assert.equal(waveReaderSettings({ ENGINE22_WAVE_READER_MODEL: "claude-opus-5-5" }).model, "claude-opus-5-5");
 });
 
@@ -588,4 +589,37 @@ test("roll text: at most one wave label; order words need a trading object; roun
   for (const p of ["load up momentum", "scale the highs", "buyers piled in"]) assert.equal(isTradeCallSentence(p), false, p);
   for (const c of ["short ES here", "grab longs at 7300", "exit all positions now", "hit the bid", "smash the offer", "bid 7300, offer 7310", "puts at 7300", "calls at 7400", "back up the truck", "load up on longs", "scale into longs"])
     assert.equal(isTradeCallSentence(c), true, c);
+});
+
+test("owner 12/14: 10m-close reads every 10 min in the session, every 30 min outside it; events never slowed; one cap alert a day", async () => {
+  const m = await fakeM();
+  assert.equal(regularSessionAzV1(Date.UTC(2026, 11, 14, 13, 30)), true);   // Mon 06:30 AZ
+  assert.equal(regularSessionAzV1(Date.UTC(2026, 11, 14, 20, 0)), false);   // Mon 13:00 AZ
+  assert.equal(regularSessionAzV1(Date.UTC(2026, 11, 14, 4, 0)), false);    // Sun 21:00 AZ (Globex open)
+  assert.equal(offHoursReadDueV1(Date.UTC(2026, 11, 14, 4, 0, 50)), true);  // close 04:00Z = :00
+  assert.equal(offHoursReadDueV1(Date.UTC(2026, 11, 14, 4, 10, 50)), false);
+  assert.equal(offHoursReadDueV1(Date.UTC(2026, 11, 14, 4, 30, 50)), true);
+  let clock = Date.UTC(2026, 11, 14, 4, 0, 50), n = 0;
+  const reader = makeWaveReader({ env: baseEnv(tmp()), fetchImpl: async (...a) => { n += 1; return apiOk(goodRead())(...a); }, now: () => clock, log: () => {}, getInputs: async () => inputs(), readDocs: () => ({}) });
+  for (let i = 0; i < 6; i++) { await reader.onPicture(m); clock += 10 * MIN; } // 04:00 .. 04:50Z (21:00-21:50 AZ Sunday night)
+  assert.equal(n, 2); // the :00 and :30 closes only
+  assert.equal(reader.status().skippedOffHours, 4);
+  await reader.wake(m); // an event read off-hours is not slowed
+  assert.equal(n, 3);
+  // In the session every 10m close reads.
+  clock = Date.UTC(2026, 11, 14, 15, 10, 50); n = 0;
+  const rth = makeWaveReader({ env: baseEnv(tmp()), fetchImpl: async (...a) => { n += 1; return apiOk(goodRead())(...a); }, now: () => clock, log: () => {}, getInputs: async () => inputs(), readDocs: () => ({}) });
+  for (let i = 0; i < 3; i++) { await rth.onPicture(m); clock += 10 * MIN; }
+  assert.equal(n, 3);
+  // Cap: one phone alert per AZ day, then silent.
+  const sent = [];
+  clock = Date.UTC(2026, 11, 14, 15, 10, 50);
+  const capped = makeWaveReader({ env: baseEnv(tmp(), { ENGINE22_WAVE_READER_MAX_PER_DAY: "1" }), fetchImpl: apiOk(goodRead()), now: () => clock, log: () => {},
+    getInputs: async () => inputs(), readDocs: () => ({}), send: async (x) => { sent.push(x); return { ok: true }; } });
+  await capped.onPicture(m); clock += 10 * MIN; await capped.onPicture(m); clock += 10 * MIN; await capped.onPicture(m);
+  await new Promise((r) => setTimeout(r, 20));
+  const capAlerts = sent.filter((x) => /daily cap/.test(x.title));
+  assert.equal(capAlerts.length, 1);
+  assert.match(capAlerts[0].message, /paused for today/);
+  assert.equal(capped.status().skippedBudget, 2);
 });
