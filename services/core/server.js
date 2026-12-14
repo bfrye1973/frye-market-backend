@@ -79,7 +79,6 @@ import engine25IntradayMacroRouter from "./routes/engine25IntradayMacro.js";
 import engine25CapUniverseRouter from "./routes/engine25CapUniverse.js";
 import engine29CrossMarketStressRouter from "./routes/engine29CrossMarketStress.js";
 import engine29ReceiptVerifyRouter from "./routes/engine29ReceiptVerify.js";
-import engine29ChartEventsRouter from "./routes/engine29ChartEvents.js";
 import { runEngine29OneShotReceiptAudit } from "./logic/engine29/runOneShotReceiptAudit.js";
 import engine28APipelineDoctorRouter from "./routes/engine28APipelineDoctor.js";
 import { makeTradeInvestigatorRouter } from "./routes/tradeInvestigator.js";
@@ -255,7 +254,6 @@ app.use("/api/v1", engine25IntradayMacroRouter);
 app.use("/api/v1", engine25CapUniverseRouter);
 app.use("/api/v1", engine29CrossMarketStressRouter);
 app.use("/api/v1", engine29ReceiptVerifyRouter);
-app.use("/api/v1", engine29ChartEventsRouter); // #861 read-only, shadow (chart preview)
 app.use("/api/v1", engine27MicroAlignmentHistoryRouter);
 app.use("/api/v1", engine28APipelineDoctorRouter);
 // Engine Learning page: GET /api/v1/learning/engines[/:id] — read-only.
