@@ -273,7 +273,10 @@ test("Sentinel #701-2: contract roll — guard and display cover the Subminute c
   const shown = applyContractRollDisplayV1({currentWavelength: v, ownerAnchors: LIVE, evaluationTimeMs: ms("2026-12-14T00:00:00Z"), guard: {status: "OK", barContract: "ESH7", anchorContract: "ESZ6"}});
   // Owner approved the roll on 2026-12-13 (+63.75): the Subminute card is translated for display (prices kept).
   assert.equal(cards(shown).subminute.contractRoll.status, "TRANSLATED");
-  assert.equal(readSubmicroCard({engine22WaveStrategy: {currentWavelength: shown}, now: PUB, r6: true}).reasonIfNot, "ENGINE22_CONTRACT_MISMATCH");
+  // Owner 12/14 (Engine 3 #860): a TRANSLATED, owner-approved card is read on its displayPrice (the prices on the owner's card).
+  const rs = readSubmicroCard({engine22WaveStrategy: {currentWavelength: shown}, now: PUB, r6: true});
+  assert.equal(rs.reasonIfNot, null);
+  assert.equal(rs.contractRoll.translated, true);
   // Same contract: read as before.
   assert.equal(rd(v).read, true);
 });
