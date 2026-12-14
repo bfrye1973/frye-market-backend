@@ -271,7 +271,8 @@ test("Sentinel #701-2: contract roll — guard and display cover the Subminute c
   const rd = w => readSubmicroCard({engine22WaveStrategy: {currentWavelength: w}, now: PUB, r6: true});
   assert.deepEqual([rd(marked).read, rd(marked).reasonIfNot], [false, "ENGINE22_CONTRACT_MISMATCH"]);
   const shown = applyContractRollDisplayV1({currentWavelength: v, ownerAnchors: LIVE, evaluationTimeMs: ms("2026-12-14T00:00:00Z"), guard: {status: "OK", barContract: "ESH7", anchorContract: "ESZ6"}});
-  assert.equal(cards(shown).subminute.contractRoll.status, "NOT_TRANSLATED_COEFFICIENT_PENDING_OWNER");
+  // Owner approved the roll on 2026-12-13 (+63.75): the Subminute card is translated for display (prices kept).
+  assert.equal(cards(shown).subminute.contractRoll.status, "TRANSLATED");
   assert.equal(readSubmicroCard({engine22WaveStrategy: {currentWavelength: shown}, now: PUB, r6: true}).reasonIfNot, "ENGINE22_CONTRACT_MISMATCH");
   // Same contract: read as before.
   assert.equal(rd(v).read, true);

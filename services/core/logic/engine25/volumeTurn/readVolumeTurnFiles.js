@@ -1,0 +1,164 @@
+// services/core/logic/engine25/volumeTurn/readVolumeTurnFiles.js
+// Read-only bodies for GET /live/engine25-volume-turn and
+// GET /live/engine25-volume-turn/history?date=YYYY-MM-DD (Volume Turn add-on, SHADOW).
+// Reads only the add-on's own files; never writes; never throws; size-capped.
+// Evidence only: no vote, no trade words.
+
+import fs from "fs";
+import path from "path";
+import { regularSessionState } from "../cardsV2Switch.js";
+
+export const DEFAULT_VOLUME_TURN_DIR = "/var/data/engine25-volume-turn";
+export const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const AZ_OFFSET_MS = -7 * 60 * 60 * 1000;
+export const STATE_STALE_MS = 20 * 60_000;
+const CODE_RE = /^[A-Z][A-Z0-9_]*$/;
+const REASON_KEYS = new Set(["errors", "reason", "reasonCodes", "error"]);
+
+/** "BARS:ES:fetch failed: ECONNRESET at ..." -> "BARS:ES". Codes only, never provider text. */
+export function codeOnly(text) {
+  const parts = String(text ?? "").split(":").map((x) => x.trim());
+  const codes = [];
+  for (const p of parts) {
+    if (CODE_RE.test(p)) codes.push(p);
+    else break;
+  }
+  return codes.length ? codes.join(":") : "ERROR";
+}
+
+/** Deep copy where every errors / reason / reasonCodes / error value is reduced to codes. */
+export function sanitizeForRoute(value, key = null) {
+  if (Array.isArray(value)) {
+    if (key && REASON_KEYS.has(key)) return value.map((v) => (typeof v === "string" ? codeOnly(v) : sanitizeForRoute(v)));
+    return value.map((v) => sanitizeForRoute(v));
+  }
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = sanitizeForRoute(v, k);
+    return out;
+  }
+  if (typeof value === "string" && key && REASON_KEYS.has(key)) return codeOnly(value);
+  return value;
+}
+
+function dirOf(dir) {
+  return dir || process.env.ENGINE25_VOLUME_TURN_DIR || DEFAULT_VOLUME_TURN_DIR;
+}
+
+function readJsonCapped(file) {
+  try {
+    const st = fs.statSync(file);
+    if (st.size > MAX_FILE_BYTES) return { error: "FILE_TOO_LARGE" };
+    return { json: JSON.parse(fs.readFileSync(file, "utf8")) };
+  } catch (error) {
+    return { error: error?.code === "ENOENT" ? "NOT_FOUND" : "READ_FAILED" };
+  }
+}
+
+export function azDate(ms) {
+  return new Date(ms + AZ_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function markersFileFor(dir, date) {
+  const m = readJsonCapped(path.join(dir, `markers-${date}.json`));
+  return {
+    markers: Array.isArray(m.json?.markers) ? sanitizeForRoute(m.json.markers) : [],
+    sequenceStatus: m.json?.sequenceStatus ? sanitizeForRoute(m.json.sequenceStatus) : null,
+  };
+}
+function markersFor(dir, date) {
+  return markersFileFor(dir, date).markers;
+}
+
+// Compact per-reading line for the history route (no sector arrays).
+function compactTurn(t) {
+  return {
+    sourceTimestamp: t?.sourceTimestamp ?? null,
+    candleStartUtc: t?.candleStartUtc ?? null,
+    availableAtUtc: t?.availableAtUtc ?? null,
+    read: t?.read ?? null,
+    strength: t?.strength ?? null,
+    v2Status: t?.v2Status ?? null,
+    loggedLate: Boolean(t?.loggedLate),
+    volumeBuyPct: t?.numbers?.tenMinute?.volumeBuyPct ?? null,
+    stocksUpPct: t?.numbers?.tenMinute?.stocksUpPct ?? null,
+    unusualVolume: t?.numbers?.tenMinute?.unusualVolume ?? null,
+    hourlyVolumeBuyPct: t?.numbers?.hourly?.volumeBuyPct ?? null,
+    hourlyStocksUpPct: t?.numbers?.hourly?.stocksUpPct ?? null,
+    oneHourWeakening: t?.oneHourWeakening ?? null,
+    tenMinBurst: t?.tenMinBurst ?? null,
+    sequence: t?.sequence ?? null,
+    sequenceStatus: t?.sequenceStatus ?? null,
+    reasonCodes: Array.isArray(t?.reasonCodes) ? t.reasonCodes.map(codeOnly) : [],
+  };
+}
+
+/** GET /live/engine25-volume-turn */
+export function currentBody({ dir, nowMs = Date.now() } = {}) {
+  const d = dirOf(dir);
+  const s = readJsonCapped(path.join(d, "state.json"));
+  const today = azDate(nowMs);
+  if (s.error) {
+    return { ok: false, reason: `STATE_${s.error}`, shadowOnly: true, evidenceOnly: true, date: today, markers: markersFor(d, today) };
+  }
+  const state = sanitizeForRoute(s.json || {});
+  const date = state.sessionDate && DATE_RE.test(state.sessionDate) ? state.sessionDate : today;
+  // Age the state: during the session a state not updated for 20 min is STALE.
+  const updatedMs = Date.parse(String(state.updatedAt || ""));
+  const ageMs = Number.isFinite(updatedMs) ? Math.max(0, nowMs - updatedMs) : null;
+  const sessionOpen = regularSessionState(nowMs) === "OPEN";
+  const stale = sessionOpen && (ageMs === null || ageMs > STATE_STALE_MS);
+  const mf = markersFileFor(d, date);
+  return {
+    ok: true,
+    shadowOnly: true,
+    evidenceOnly: true,
+    status: stale ? "STALE" : "OK",
+    staleReason: stale ? "STATE_NOT_UPDATED" : null,
+    stateAgeMs: ageMs,
+    date,
+    state,
+    sequenceStatus: state.sequenceStatus ?? mf.sequenceStatus ?? null,
+    markers: mf.markers,
+  };
+}
+
+/** GET /live/engine25-volume-turn/history?date=YYYY-MM-DD */
+export function historyBody({ dir, date } = {}) {
+  const ds = String(date || "");
+  if (!DATE_RE.test(ds) || !Number.isFinite(Date.parse(`${ds}T12:00:00Z`))) {
+    return { code: 400, body: { ok: false, reason: "BAD_DATE", expected: "YYYY-MM-DD" } };
+  }
+  const d = dirOf(dir);
+  const mf = markersFileFor(d, ds);
+  const markers = mf.markers;
+  const readings = [];
+  const seen = new Set(); // dedupe by candle: the first logged line for a candle wins
+  const file = path.join(d, `turns-${ds}.jsonl`);
+  let reason = null;
+  try {
+    const st = fs.statSync(file);
+    if (st.size > MAX_FILE_BYTES) reason = "FILE_TOO_LARGE";
+    else {
+      for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+        if (!line.trim()) continue;
+        try {
+          const row = compactTurn(JSON.parse(line));
+          const k = row.candleStartUtc || row.sourceTimestamp;
+          if (k && seen.has(k)) continue;
+          if (k) seen.add(k);
+          readings.push(sanitizeForRoute(row));
+        } catch {
+          // skip a bad line
+        }
+      }
+    }
+  } catch (error) {
+    reason = error?.code === "ENOENT" ? "NO_READINGS_FOR_DATE" : "READ_FAILED";
+  }
+  return {
+    code: 200,
+    body: { ok: true, shadowOnly: true, evidenceOnly: true, date: ds, sequenceStatus: mf.sequenceStatus, markers, readings, reason },
+  };
+}

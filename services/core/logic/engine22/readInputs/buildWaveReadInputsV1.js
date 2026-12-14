@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { detectAmdCyclesV1, AMD_EVENT_TYPES } from "../../strategies/amd/detectAmdCyclesV1.js";
 import { oneHourBars, fmtOneHour, priceActionSection, engine18LevelsSection, DEFAULT_BARS_1H } from "./buildWaveReadPriceActionV1.js";
 import { countGateViewV1, countGateUnavailableV1 } from "../gate/countGateV1.js";
-import { resolveBarContractV1, ownerLayerContractV1, FALLBACK_CONTRACT_ROLL, translationApproved, CONTRACT_MISMATCH } from "../roll/contractRollV1.js";
+import { resolveBarContractV1, ownerLayerContractV1, FALLBACK_CONTRACT_ROLL, translationApproved, CONTRACT_MISMATCH, normalizeEsContract } from "../roll/contractRollV1.js";
 
 export const WAVE_READ_INPUTS_SCHEMA = "engine22.waveReadInputs.v1";
 export const MAX_RESPONSE_BYTES = 100 * 1024;
@@ -823,14 +823,22 @@ function rollContracts(cw, ownerAnchors, asOfMs, nowMs = Date.now(), env = proce
     const g = cw?.ownerContractGuard && typeof cw.ownerContractGuard === "object" ? cw.ownerContractGuard : null;
     const bars = g ? { contract: g.barContract ?? null, basis: g.barContractBasis ?? "SNAPSHOT_GUARD" } : resolveBarContractV1({ roll, evaluationTimeMs: asOfMs, nowMs, env });
     const layer = ownerLayerContractV1({ ownerAnchors, evaluationTimeMs: asOfMs, roll });
-    const ok = Boolean(bars.contract) && bars.contract === layer.contract;
     const approved = translationApproved(roll);
+    // Owner-approved roll: levels in fromContract + bars in toContract = OK with bar translation (same as contractGuardV1).
+    const feedKnown = bars.live !== true || bars.basis === "FEED_ENV_OVERRIDE"; // Sentinel #850 S1 (same rule as contractGuardV1)
+    const ok = Boolean(bars.contract) && (bars.contract === layer.contract
+      || (approved && feedKnown && Number.isFinite(Date.parse(roll.barFeedSwitchUtc ?? "")) && normalizeEsContract(roll.fromContract) === layer.contract
+        && normalizeEsContract(roll.toContract) === bars.contract));
     return {
       barContract: { code: bars.contract ?? null, basis: bars.basis ?? "UNKNOWN", ...(bars.live !== undefined ? { live: bars.live } : {}) },
       anchorContract: { code: layer.contract, status: layer.status, contracts: layer.contracts },
       // Same status as the snapshot's guard (contractGuardV1): anything but a match is CONTRACT_MISMATCH.
       contractGuard: g ? { status: g.status ?? CONTRACT_MISMATCH, touches: g.touches ?? "PAUSED", killRules: g.killRules ?? "PAUSED" }
-        : ok ? { status: "OK" } : { status: CONTRACT_MISMATCH, touches: "PAUSED", killRules: "PAUSED" },
+        : ok && bars.contract !== layer.contract
+          // Sentinel #850 S6: owner levels and fibLevels stay in the anchor contract; bars and currentPrice here are raw feed prices.
+          ? { status: "OK", barTranslation: { barsContract: bars.contract, levelsContract: layer.contract, levelsPlus: roll.coefficient,
+              label: `Engine 22 levels are ${layer.contract} prices; bars and currentPrice are ${bars.contract}. ${bars.contract} = level + ${Number(roll.coefficient).toFixed(2)}.` } }
+          : ok ? { status: "OK" } : { status: CONTRACT_MISMATCH, touches: "PAUSED", killRules: "PAUSED" },
       roll: { id: roll.id ?? null, fromContract: roll.fromContract, toContract: roll.toContract,
         displaySwitchUtc: roll.displaySwitchUtc, displaySwitchStatus: roll.displaySwitchStatus,
         coefficientStatus: roll.coefficientStatus, translationEnabled: approved, coefficient: approved ? roll.coefficient : null },

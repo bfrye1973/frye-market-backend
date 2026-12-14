@@ -19,7 +19,7 @@ Engine 25 is evidence only: market health and participation. It never says buy /
 
 ## Key docs
 - Cards v2 spec: `docs/engine25/TEN_MIN_CARDS_V2.md`. Audit: `docs/engine25/INDEX_CARDS_AUDIT_2026-12-12.md`. Research: `docs/engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`.
-- Volume Turn add-on: `docs/engines/VOLUME_TURN_ADDON.md` (PR #802).
+- Volume Turn add-on: `docs/engines/VOLUME_TURN_ADDON.md` (PR #802, superseded by PR #854: v2 inputs + owner sequence live in shadow; preview frye-dashboard #324).
 - Status: `docs/engine25/STATE.md`.
 
 ## Facts to remember
@@ -34,6 +34,8 @@ Engine 25 is evidence only: market health and participation. It never says buy /
 - 2026-12-12: Data use is personal only; v2 output to a private repo.
 - 2026-12-12 11:45: **1h cards v2 approved for shadow (test mode).** Finish 10m + 1h first; 4h and EOD after.
 - 2026-12-12: Owner's thesis to test: before a turn the 1h weakens first, then the 10m shows a burst of action (unusual volume, flip). Add to scoring.
+- 2026-12-14 09:23 AZ: **10m and 1h cards v2 are LIVE; v1 becomes the shadow.** Owner set Render `INDEX_CARDS_SOURCE=v2` (verified 16:23Z: `/live/intraday` and `/live/hourly` serve `indexCardsSource: v2`). v1 jobs keep running and remain the automatic fallback. v2 runs are dispatched every 10 min by the owner's Windows Task Scheduler task `Engine25 Cards v2` (C:\ferrari-scheduler\trigger_engine25_cards_v2.py, daily 7:31 AM AZ, repeat 10 min); the GitHub cron is unreliable.
 
 ## Manager decisions (dated, never delete)
 - 2026-12-13: **Cards v2 compat cards (the switch-served v1-shaped cards) use 50 for a breadth or momentum with no events** in an OK/THIN/DEGRADED sector — the v1 scanner's own convention (`build_outlook_source_from_polygon.py`) — with the real state kept in `v2.metricStatus` (NO_EVENTS). Approved exception to #826 "never 0/50": live consumers (Engine 25 health, sector-card breadth snapshot) turn null into 0, which would be worse. A 50 never creates a color (colors use the raw values). Any UNAVAILABLE/missing sector → the whole file falls back to v1. The native v2 files keep null + NO_EVENTS.
+- 2026-12-14: Owner (09:26 AZ): "start the volume turn work in shadow, and build the preview". Volume Turn add-on reads the **v2** cards (10m + 1h, `all` view totals + per-sector numbers) through `cardsV2Switch.readV2RepoPath` (same read-only token); if v2 cannot be read it says `V2_UNAVAILABLE` with a reason and **never** uses v1 numbers. The owner's sequence runs live with the scorer's rules — **one source of truth: `scripts/score_engine25_10m_turns.py`**; the JS port (`logic/engine25/volumeTurn/ownerSequence.js`) is held to it by a shared synthetic parity fixture checked in both Python and JS CI.

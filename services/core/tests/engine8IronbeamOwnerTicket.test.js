@@ -1,6 +1,10 @@
 // Owner order ticket (owner Dec 10, 2026): owner's own Ironbeam orders from the dashboard.
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "owner-ticket-"));
 import { ownerKeyOk, ownerPlaceOrder, ownerMoveStop, ownerCancelAll, ownerStatus, _resetOwnerTicketMemory } from "../logic/trading/ironbeam/ownerOrders.js";
 
 function stubFetch() {
@@ -25,17 +29,17 @@ function stubFetch() {
     }
     if (url.includes("/cancel/")) { const id = decodeURIComponent(url.split("/cancel/")[1]); for (const o of orders.flatMap((o) => [o, ...(o.childOrders || [])])) if (o.orderId === id) o.status = "CANCELLED"; return json(200, { status: "OK" }); }
     if (url.includes("/positions")) return json(200, { positions: [] });
-    if (/\/order\/[^/]+\/ANY$/.test(url)) return json(200, { orders });
+    if (/\/order\/[^/]+\/[A-Z_]+$/.test(url)) return json(200, { orders });
     return json(404, {});
   };
   return { fetchImpl, calls, orders };
 }
 
 const KEY = "owner-key-123456";
-const ENV = { OWNER_ORDER_KEY: KEY, OWNER_ORDER_TICKET_ENABLED: "1", IRONBEAM_DEMO_USERNAME: "u", IRONBEAM_DEMO_PASSWORD: "p", IRONBEAM_DEMO_API_KEY: "k",
+const ENV = { ENGINE8_PAPER_DATA_DIR: TMP, OWNER_ORDER_KEY: KEY, OWNER_ORDER_TICKET_ENABLED: "1", IRONBEAM_DEMO_USERNAME: "u", IRONBEAM_DEMO_PASSWORD: "p", IRONBEAM_DEMO_API_KEY: "k",
   IRONBEAM_LIVE_USERNAME: "lu", IRONBEAM_LIVE_PASSWORD: "lp", IRONBEAM_LIVE_API_KEY: "lk", IRONBEAM_LIVE_CONFIRMED: "YES" };
 const quiet = async () => ({ ok: true });
-beforeEach(() => _resetOwnerTicketMemory());
+beforeEach(() => { _resetOwnerTicketMemory(); fs.rmSync(path.join(TMP, "ironbeam"), { recursive: true, force: true }); });
 const ORDER = { account: "DEMO", contract: "MESH27", side: "BUY", quantity: 1, entryType: "LIMIT", limitPrice: 7312, stopPrice: 7272, targetPrice: 7362 };
 
 test("key check: right key only; no key configured = closed", () => {
@@ -116,7 +120,7 @@ test("close position: cancels the stop and target first, then sells the long at 
     const json = (s, d) => ({ ok: s < 300, status: s, text: async () => JSON.stringify(d) });
     if (url.endsWith("/auth")) return json(200, { token: "t" });
     if (url.includes("/cancel/")) { const id = decodeURIComponent(url.split("/cancel/")[1]); orders.find((o) => o.orderId === id).status = "CANCELLED"; return json(200, {}); }
-    if (/\/order\/[^/]+\/ANY$/.test(url)) return json(200, { orders });
+    if (/\/order\/[^/]+\/[A-Z_]+$/.test(url)) return json(200, { orders });
     if (url.includes("/positions")) return json(200, { positions });
     if (url.includes("/place")) { positions[0].quantity = 0; return json(200, { orderId: "F1" }); }
     return json(404, {});
@@ -137,7 +141,7 @@ test("close position: if an order can't be cancelled, the position is NOT flatte
     const json = (s, d) => ({ ok: s < 300, status: s, text: async () => JSON.stringify(d) });
     if (url.endsWith("/auth")) return json(200, { token: "t" });
     if (url.includes("/cancel/")) return json(400, { error: "nope" });
-    if (/\/order\/[^/]+\/ANY$/.test(url)) return json(200, { orders });
+    if (/\/order\/[^/]+\/[A-Z_]+$/.test(url)) return json(200, { orders });
     if (url.includes("/positions")) return json(200, { positions: [{ exchSym: "XCME:MES.H27", quantity: 1, side: "LONG" }] });
     return json(200, { orderId: "X" });
   };
