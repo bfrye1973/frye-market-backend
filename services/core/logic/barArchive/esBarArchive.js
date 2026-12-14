@@ -50,17 +50,22 @@ export function completedBars(bars, tfSec, nowSec, contract = null) {
     .filter((b) => b && b.time + tfSec + ES_BAR_ARCHIVE_SETTLE_SEC <= nowSec);
 }
 
-/** Merge new bars into one day file's bars. Returns { bars, added, revised }. */
+/** Merge new bars into one day file's bars. Returns { bars, added, revised, contractKept }.
+ *  Contract roll (owner Dec 14 2026): a day keeps the contract it was first saved with. A bar from a
+ *  different contract never replaces a stored bar and is never added to that day (after ESZ6 -> ESH7 the
+ *  provider returns back-month ESH7 history for old days: other prices, much lower volume). */
 export function mergeDay(existing = [], incoming = []) {
   const byTime = new Map(existing.map((b) => [b.time, b]));
-  let added = 0, revised = 0;
+  const dayContract = existing.find((b) => b.contract)?.contract ?? null;
+  let added = 0, revised = 0, contractKept = 0;
   for (const b of incoming) {
+    if (dayContract && b.contract && b.contract !== dayContract) { contractKept++; continue; }
     const old = byTime.get(b.time);
     if (!old) { byTime.set(b.time, b); added++; continue; }
     const same = ["open", "high", "low", "close", "volume"].every((k) => old[k] === b[k]) && old.contract === b.contract;
     if (!same) { byTime.set(b.time, b); revised++; } // provider revised the bar: keep latest, count it
   }
-  return { bars: [...byTime.values()].sort((a, b) => a.time - b.time), added, revised };
+  return { bars: [...byTime.values()].sort((a, b) => a.time - b.time), added, revised, contractKept };
 }
 
 function readJson(file) {
@@ -93,7 +98,7 @@ export function archiveTimeframe({ root, tf, bars, contract = null, nowSec }) {
   for (const [d, incoming] of [...byDay.entries()].sort()) {
     const file = dayFile(root, tf, d);
     const prev = readJson(file);
-    const { bars: merged, added, revised } = mergeDay(prev?.bars || [], incoming);
+    const { bars: merged, added, revised, contractKept } = mergeDay(prev?.bars || [], incoming);
     if (added || revised || !prev) {
       writeJsonAtomic(file, {
         schema: ES_BAR_ARCHIVE_SCHEMA, symbol: "ES", timeframe: tf, sessionDate: d,
@@ -101,7 +106,7 @@ export function archiveTimeframe({ root, tf, bars, contract = null, nowSec }) {
         revisions: (prev?.revisions || 0) + revised, bars: merged,
       });
     }
-    days.push({ sessionDate: d, bars: merged.length, added, revised });
+    days.push({ sessionDate: d, bars: merged.length, added, revised, contractKept });
   }
   return { tf, ok: true, completedBars: done.length, days };
 }

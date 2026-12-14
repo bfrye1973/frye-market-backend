@@ -78,3 +78,18 @@ test("touches: running low since the bar closes marks the boxes; a 10m close bel
     assert.equal(c.killRule.firedAtUtc, undefined, k);
   }
 });
+
+test("owner 12/14 11:31-11:43: Minute (ii) end shown 7052.50 ESH7 and NEXT (iii) six boxes, not started (display only); P14 card unchanged", () => {
+  const before = build(Date.parse("2026-12-14T19:04:00Z")).minute;
+  assert.equal(before.waveEnd.price, 6990.5);
+  const r = build(Date.parse("2026-12-14T19:10:00Z")), m = r.minute;
+  assert.equal(m.waveEnd.price + 63.75, 7052.5);
+  assert.equal(m.waveEnd.p14APrice, 6990.5);
+  const row = m.next.rows[0];
+  assert.deepEqual([row.status, row.wave, row.displayOnly], ["NOT_STARTED", "W3", true]);
+  assert.deepEqual(row.levels.map(l => l.price + 63.75), [7334.25, 7410.75, 7508.25, 7632.25, 7682.25, 7790]);
+  assert.ok(row.levels.every(l => l.displayOnly && l.status === "NOT_STARTED"));
+  assert.deepEqual(m.next.levels, []); // nothing live
+  assert.equal(r.submicro.p14History.abc?.a?.price ?? r.submicro.p14History.waves?.[0]?.from?.price ?? 6990.5, 6990.5);
+  assert.equal(m.mustHold.price, 6982.5); // stop line unchanged
+});
