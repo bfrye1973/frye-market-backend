@@ -7,7 +7,10 @@
 //     inside no segment but at or after `knownFrom` is NONE; before it the
 //     state is unknown. Same point-in-time rule as activeMoveStateAt (#856).
 //   - Levels & Traps: BUYERS_TRAPPED / SELLERS_TRAPPED / REJECTED events from
-//     the event log (keyed by their finished 5m bar, counted once).
+//     the event log (keyed by their finished 5m bar, counted once). #868: a
+//     trap carries `state` POSSIBLE (5m) / CONFIRMED / CANCELLED (10m), one
+//     `trapId` for both stages, `session` RTH / OVERNIGHT and `breakPts`
+//     (null on events logged before #868 and on rejections).
 //   - Squeeze: state transitions (WATCH / ACTIVE / AT_RISK / FAILED / ENDED)
 //     from the event log.
 // Prices of two contracts are never mixed: only events of one contract are
@@ -86,7 +89,11 @@ function trapEvent(e) {
     // rule as relationToMove (#856). Evidence, not a trade direction.
     direction: e.side === "RESISTANCE" ? "DOWN" : e.side === "SUPPORT" ? "UP" : null,
     side: e.side ?? null,
-    state: null,
+    state: e.state ?? null, // #868: POSSIBLE / CONFIRMED / CANCELLED (traps only)
+    trapId: e.trapId ?? null,
+    session: e.session ?? null, // #868: RTH / OVERNIGHT (traps only; draw OVERNIGHT dimmed)
+    breakPts: numOrNull(e.breakPts),
+    confirmedSameBar: typeof e.confirmedSameBar === "boolean" ? e.confirmedSameBar : null,
     relationToMove: e.relationToMove ?? null,
     strength: e.strength ?? null,
     inZone: typeof e.inZone === "boolean" ? e.inZone : null,
@@ -190,9 +197,17 @@ export function buildEngine29ChartEvents({
   const out = unique.slice(-CHART_EVENTS_MAX);
 
   const counts = {};
+  // #868 (additive): trap events by type + state and by session.
+  const trapStateCounts = {};
+  const trapSessionCounts = {};
   for (const e of out) {
     const k = e.type === "SQUEEZE" ? `SQUEEZE_${e.state}` : e.type;
     counts[k] = (counts[k] || 0) + 1;
+    if (e.source === CHART_EVENT_SOURCES.LEVELS_TRAPS && e.type !== "REJECTED") {
+      const sk = `${e.type}_${e.state ?? "NO_STATE"}`;
+      trapStateCounts[sk] = (trapStateCounts[sk] || 0) + 1;
+      if (e.session) trapSessionCounts[e.session] = (trapSessionCounts[e.session] || 0) + 1;
+    }
   }
 
   return {
@@ -218,6 +233,8 @@ export function buildEngine29ChartEvents({
     sources: { activeMove: am, levelsTraps: lt, squeeze: sq },
     events: out,
     counts,
+    trapStateCounts,
+    trapSessionCounts,
     truncated,
     limits: { maxEvents: CHART_EVENTS_MAX, maxSegments: CHART_SEGMENTS_MAX },
   };

@@ -53,7 +53,7 @@ import {
   levelsAt, h1BarsFor, h1SwingsSource, freshnessOf,
   TOUCH_DISTANCE_PTS, WARNING_EXPIRY_BARS, LIVE_BAR_MAX_AGE_MS,
   LEVELS_TRAPS_EVENT_TYPES, LEVELS_TRAPS_WARNINGS, ENGINE29_V2_LEVELS_TRAPS_SCHEMA,
-  MOVE_RELATIONS,
+  MOVE_RELATIONS, TRAP_STATES,
 } from "./buildLevelsTraps.js";
 import { engine18MinutesOf, summarizeEngine18ForCard } from "./engine18Levels.js";
 import { NOT_AVAILABLE } from "./readEngine18LevelRecord.js";
@@ -279,7 +279,7 @@ export function engine18ProofForBar(engine18, barTime, contract, direction) {
 
 // ---------- Levels & Traps events, by bar ----------
 
-function trapsByBar(levelsTraps, contract) {
+export function trapsByBar(levelsTraps, contract) {
   const map = new Map();
   if (!levelsTraps || levelsTraps.schema !== ENGINE29_V2_LEVELS_TRAPS_SCHEMA || levelsTraps.available !== true) return { map, available: false };
   const seen = new Set();
@@ -287,6 +287,11 @@ function trapsByBar(levelsTraps, contract) {
     if (!e || seen.has(e.id) || e.contract !== contract) continue;
     seen.add(e.id);
     if (e.type !== LEVELS_TRAPS_EVENT_TYPES.BUYERS_TRAPPED && e.type !== LEVELS_TRAPS_EVENT_TYPES.SELLERS_TRAPPED) continue;
+    // #868 two-stage traps: a trap counts once, at its 5m bar (POSSIBLE, or
+    // CONFIRMED on the same bar); its later 10m result is not a second trap,
+    // and a CANCELLED trap (10m closed beyond the level) is no trap.
+    if (e.state === TRAP_STATES.CANCELLED) continue;
+    if (e.state === TRAP_STATES.CONFIRMED && e.confirmedSameBar !== true) continue;
     if (!map.has(e.barTime)) map.set(e.barTime, []);
     map.get(e.barTime).push(e);
   }

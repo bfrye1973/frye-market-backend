@@ -65,23 +65,29 @@ function steps(bars, opts = {}, upTo = bars.length) {
 }
 const at7010 = (events) => events.filter((e) => e.level === 7010);
 const at6990 = (events) => events.filter((e) => e.level === 6990);
+// #868: a trap is POSSIBLE at the 5m close back, then CONFIRMED / CANCELLED by
+// its 10m bar. `trapsOnly` = traps only; `stage1` = one row per trap.
+const trapsOnly = (events) => events.filter((e) => e.type !== "REJECTED");
+const stage1 = (events) => trapsOnly(events).filter((e) => e.state === "POSSIBLE" || e.confirmedSameBar);
 
 // ---------- trap vs rejection ----------
 
-test("resistance: poke above by any amount + 5m close back below -> BUYERS_TRAPPED", () => {
-  const bars = series({ 4: { high: 7010.25, close: 7005 } }); // 0.25 pt = one tick past
+test("resistance: break of a key level by >= 2 pts + 5m close back below -> BUYERS_TRAPPED POSSIBLE, then CONFIRMED by its 10m close (#868)", () => {
+  const bars = series({ 4: { high: 7012, close: 7005 } }); // 05:20 bar = 1st 5m bar of its 10m bar
   const { events } = steps(bars);
   const e = at7010(events);
-  assert.equal(e.length, 1);
-  assert.equal(e[0].type, "BUYERS_TRAPPED");
+  assert.deepEqual(e.map((x) => [x.type, x.state, azOf(x.barTime)]), [["BUYERS_TRAPPED", "POSSIBLE", "05:20"], ["BUYERS_TRAPPED", "CONFIRMED", "05:25"]]);
   assert.equal(e[0].side, "RESISTANCE");
-  assert.equal(e[0].pastLevelPts, 0.25);
-  assert.equal(e[0].barTime, new Date(at(4)).toISOString());
+  assert.equal(e[0].pastLevelPts, 2);
+  assert.equal(e[0].breakPts, 2);
   assert.equal(e[0].barsToCloseBack, 0);
   assert.equal(e[0].closeBackInsidePts, 5);
   assert.deepEqual(e[0].levelSources, ["ENGINE22_SUBMICRO"]);
   assert.equal(e[0].contract, "ESH7");
   assert.equal(e[0].touchDistancePts, TOUCH_DISTANCE_PTS);
+  assert.equal(e[1].trapId, e[0].trapId);
+  // a one-tick poke is no longer a trap (break below MIN_BREAK_PTS)
+  assert.equal(trapsOnly(at7010(steps(series({ 4: { high: 7010.25, close: 7005 } })).events)).length, 0);
 });
 
 test("resistance: up to the level, not past it, turns back -> REJECTED (nobody trapped)", () => {
@@ -101,11 +107,12 @@ test("resistance: up to the level, not past it, turns back -> REJECTED (nobody t
 });
 
 test("support: mirror — poke below + close back above -> SELLERS_TRAPPED; hold -> REJECTED", () => {
-  const trap = at6990(steps(series({ 4: { low: 6989.75, close: 6995 } })).events);
-  assert.equal(trap.length, 1);
+  const trap = at6990(steps(series({ 4: { low: 6987.75, close: 6995 } })).events);
+  assert.equal(trap.length, 2);
   assert.equal(trap[0].type, "SELLERS_TRAPPED");
   assert.equal(trap[0].side, "SUPPORT");
-  assert.equal(trap[0].pastLevelPts, 0.25);
+  assert.equal(trap[0].pastLevelPts, 2.25);
+  assert.deepEqual(trap.map((x) => x.state), ["POSSIBLE", "CONFIRMED"]);
   const rej = at6990(steps(series({ 4: { low: 6990.5, close: 6996 } })).events);
   assert.deepEqual(rej.map((e) => [e.type, e.side, e.distanceToLevelPts]), [["REJECTED", "SUPPORT", 0.5]]);
 });
@@ -113,8 +120,9 @@ test("support: mirror — poke below + close back above -> SELLERS_TRAPPED; hold
 test("trap with the close back inside on a LATER bar; extreme tracks the whole poke", () => {
   const bars = series({ 4: { high: 7012, close: 7011 }, 5: { high: 7014, low: 7010.5, close: 7013 }, 6: { high: 7013.5, close: 7008 } });
   const e = at7010(steps(bars).events);
-  assert.equal(e.length, 1);
+  assert.equal(e.length, 2, "POSSIBLE at 05:30, CONFIRMED at 05:35");
   assert.equal(e[0].type, "BUYERS_TRAPPED");
+  assert.equal(e[0].state, "POSSIBLE");
   assert.equal(e[0].barTime, new Date(at(6)).toISOString(), "event is the bar that closed back inside");
   assert.equal(e[0].pokeBarTime, new Date(at(4)).toISOString());
   assert.equal(e[0].barsToCloseBack, 2);
@@ -141,8 +149,9 @@ test("no repeats: the same poke is one event however many builds see it", () => 
     memory = r.memory;
     seen.push(...at7010(r.card.newEvents));
   }
-  assert.equal(seen.length, 1);
-  assert.equal(at7010(memory.events).length, 1);
+  assert.deepEqual(seen.map((e) => e.state), ["POSSIBLE", "CONFIRMED"], "each stage once");
+  assert.equal(new Set(seen.map((e) => e.id)).size, 2);
+  assert.equal(at7010(memory.events).length, 2);
 });
 
 test("no repeats: one rejection per run of touching bars; a new approach is a new event", () => {
@@ -155,7 +164,7 @@ test("no repeats: one rejection per run of touching bars; a new approach is a ne
 });
 
 test("step-by-step builds and one catch-up build give the same events (deterministic)", () => {
-  const bars = series({ 4: { high: 7012, close: 7011 }, 5: { high: 7012, low: 7006, close: 7007 }, 8: { low: 6989, close: 6994 } });
+  const bars = series({ 4: { high: 7012, close: 7011 }, 5: { high: 7012, low: 7006, close: 7007 }, 8: { low: 6987, close: 6994 } });
   const a = steps(bars).events.map((e) => e.id);
   const b = build(bars, closeOf(11) + MIN).card.newEvents.map((e) => e.id);
   assert.deepEqual(b, a);
@@ -182,23 +191,28 @@ test("levels at the same price are one level with every source listed", () => {
 
 // ---------- in zone vs always on ----------
 
-test("in zone: zone edges + midline become levels; a trap inside the zone sets LONG_RISK", () => {
-  const bars = series({ 4: { high: 7025.5, close: 7015 } }); // pokes the zone midline 7025 (and 7020 session high)
-  const { events, card } = steps(bars, { gate: zone() }, 5);
-  const mid = events.find((e) => e.level === 7025);
-  assert.equal(mid.type, "BUYERS_TRAPPED");
-  assert.deepEqual(mid.levelSources, ["ZONE_MIDLINE"]);
-  assert.equal(mid.inZone, true);
-  assert.deepEqual(mid.zoneIds, ["Z1"]);
-  assert.equal(mid.warning, "LONG_RISK");
+test("in zone: zone edges + midline become levels; a CONFIRMED trap at a zone edge sets LONG_RISK; the midline makes no trap (#868)", () => {
+  const z = zone({ zones: [{ id: "Z1", low: 6990, high: 7025, midline: 7015 }] });
+  assert.ok(levelsAt({ bars: series(), barTime: at(5), zoneGate: z, live: true }).some((l) => l.sources.includes("ZONE_MIDLINE")));
+  const bars = series({ 5: { high: 7027.5, close: 7015 } }); // 05:25 = 2nd 5m bar: CONFIRMED on the same bar
+  const { events, card } = steps(bars, { gate: z }, 6);
+  const edge = events.find((e) => e.level === 7025);
+  assert.equal(edge.type, "BUYERS_TRAPPED");
+  assert.equal(edge.state, "CONFIRMED");
+  assert.equal(edge.confirmedSameBar, true);
+  assert.deepEqual(edge.levelSources, ["ZONE_EDGE_HIGH"]);
+  assert.equal(edge.inZone, true);
+  assert.deepEqual(edge.zoneIds, ["Z1"]);
+  assert.equal(edge.warning, "LONG_RISK");
+  assert.ok(!trapsOnly(events).some((e) => e.level === 7015), "midline: display only");
   assert.equal(card.warnings.LONG_RISK, true);
   assert.equal(card.warnings.SHORT_RISK, false);
   assert.ok(card.warnings.active.every((w) => w.warning === "LONG_RISK"));
 });
 
 test("in zone: a sellers trap at a recent level inside the zone sets SHORT_RISK", () => {
-  const { events, card } = steps(series({ 4: { low: 6989.5, close: 6995 } }), { gate: zone() }, 5);
-  const e = events.find((x) => x.level === 6990);
+  const { events, card } = steps(series({ 4: { low: 6987.5, close: 6995 } }), { gate: zone() }, 6);
+  const e = events.find((x) => x.level === 6990 && x.state === "CONFIRMED");
   assert.equal(e.type, "SELLERS_TRAPPED");
   assert.deepEqual(e.levelSources.sort(), ["ENGINE22_SUBMICRO", "ZONE_EDGE_LOW"]);
   assert.equal(e.warning, "SHORT_RISK");
@@ -250,10 +264,10 @@ test("warning ends when a 5m bar closes beyond the trapped extreme", () => {
 });
 
 test(`warning expires after ${WARNING_EXPIRY_BARS} finished 5m bars`, () => {
-  const bars = series({ 4: { high: 7012, close: 7005 } }, 14);
-  const before = steps(bars, { gate: zone() }, 4 + WARNING_EXPIRY_BARS);
+  const bars = series({ 4: { high: 7012, close: 7005 } }, 14); // POSSIBLE at bar 4, CONFIRMED (warning set) at bar 5
+  const before = steps(bars, { gate: zone() }, 5 + WARNING_EXPIRY_BARS);
   assert.equal(before.card.warnings.LONG_RISK, true);
-  const after = steps(bars, { gate: zone() }, 5 + WARNING_EXPIRY_BARS);
+  const after = steps(bars, { gate: zone() }, 6 + WARNING_EXPIRY_BARS);
   assert.equal(after.card.warnings.LONG_RISK, false);
   assert.equal(after.card.warnings.clearedThisBuild[0].clearReason, "EXPIRED_AFTER_N_BARS");
   assert.equal(after.memory.recentlyCleared.at(-1).clearReason, "EXPIRED_AFTER_N_BARS");
@@ -262,12 +276,19 @@ test(`warning expires after ${WARNING_EXPIRY_BARS} finished 5m bars`, () => {
 // ---------- contract change ----------
 
 test("contract change: open breaks, touch runs and warnings cleared; log kept and tagged; prices never mixed", () => {
-  const bars = series({ 4: { high: 7012, close: 7005 }, 5: { high: 7013, close: 7012.5 } });
-  // ESZ6 memory with a LONG_RISK warning and an open break
-  const z = steps(bars, { gate: zone(), contract: "ESZ6" }, 5);
+  const bars = series({ 4: { high: 7012, close: 7005 }, 6: { high: 7013, close: 7012.5 } });
+  // ESZ6 memory with a LONG_RISK warning, an open break, a POSSIBLE trap waiting for its 10m bar and a cooldown
+  const z = steps(bars, { gate: zone(), contract: "ESZ6" }, 6);
   assert.equal(z.card.warnings.LONG_RISK, true);
-  const mem = { ...z.memory, pending: [{ key: "7030.00", price: 7030, sources: ["SWING_HIGH_5M"], direction: "ABOVE", pokeBarTime: at(4), extreme: 7031, barsAfterPoke: 0 }] };
-  const { card, memory } = build(bars, closeOf(5) + MIN, { gate: zone(), contract: "ESH7", memory: mem });
+  const mem = {
+    ...z.memory,
+    pending: [{ key: "7030.00", price: 7030, sources: ["SWING_HIGH_5M"], direction: "ABOVE", pokeBarTime: at(4), extreme: 7031, barsAfterPoke: 0 }],
+    awaiting: [{ trapId: "ESZ6:6990.00:SUP:x", type: "SELLERS_TRAPPED", level: 6990, levelSources: ["ENGINE22_SUBMICRO"], side: "SUPPORT", pokeExtreme: 6987, breakPts: 3, possibleBarTime: new Date(at(6)).toISOString(), confirmBarTime: at(7), session: "OVERNIGHT" }],
+  };
+  assert.ok(mem.cooldowns.length > 0);
+  const { card, memory } = build(bars, closeOf(6) + MIN, { gate: zone(), contract: "ESH7", memory: mem });
+  assert.deepEqual(card.possibleTraps, []);
+  assert.deepEqual(card.cooldowns.filter((k) => String(k.trapId).startsWith("ESZ6")), []);
   assert.deepEqual(card.contractChange.from, "ESZ6");
   assert.equal(card.contractChange.to, "ESH7");
   assert.equal(card.warnings.LONG_RISK, false);
@@ -321,8 +342,8 @@ test("stale 5m bars: finished bars still read once, card labelled stale, never s
 });
 
 test("no 5m bars: card unavailable, memory held (not rewritten), held warnings labelled", () => {
-  const prior = steps(series({ 4: { high: 7012, close: 7005 } }), { gate: zone() }, 5).memory;
-  const card = resolveEngine29LevelsTraps({ bars5m: { available: false, reason: "ES_5M_FETCH_FAILED", bars: [], freshness: { status: "MISSING" } }, priorMemory: prior, now: closeOf(5) });
+  const prior = steps(series({ 4: { high: 7012, close: 7005 } }), { gate: zone() }, 6).memory;
+  const card = resolveEngine29LevelsTraps({ bars5m: { available: false, reason: "ES_5M_FETCH_FAILED", bars: [], freshness: { status: "MISSING" } }, priorMemory: prior, now: closeOf(6) });
   assert.equal(card.available, false);
   assert.equal(card.stale, true);
   assert.equal(card.memoryHeld, true);
@@ -350,68 +371,90 @@ test("evidence only: no buy / sell / long / short / GO / entry words (LONG_RISK 
 
 // ---------- Case #1 (synthetic, shape of Dec 10) ----------
 
-test("Case #1: SELLERS_TRAPPED at the 07:20 bar close (pre-market low 7,186), BUYERS_TRAPPED at the 07:40 bar close (0.5 pt over 7,273.25)", () => {
-  // 7,273.25 comes from the fixture's synthetic 1h swing high (owner Dec 13: 1h swings of the last 24 h); no Submicro level.
-  const h1 = { bars: CASE1.bars1h, contract: "ESZ6" };
+// #868 (owner Dec 14): key levels only, break >= 2 pts, 10m proof. Follow-up
+// (owner Dec 14): overnight (16:00 -> 06:30 AZ) and cash pre-market (06:30 ->
+// 07:30 AZ) high / low are key levels. In the synthetic Case #1 shape the bars
+// start at 05:00 AZ, so the overnight window is not covered (7,186 stays a
+// display-only PREMARKET_LOW); the cash pre-market low so far at 07:15 is
+// 7,187.50 (07:10 bar). The 0.5 pt poke over 7,273.25 is still no trap.
+function case1Run(opts) {
   let memory = null;
   const fired = [];
+  const dropped = [];
   for (const b of CASE1.bars) {
     const now = b.time + 5 * MIN + MIN; // build ~1 min after each bar closes
-    const r = build(CASE1.bars, now, { sub: null, h1, contract: "ESZ6", memory });
+    const r = build(CASE1.bars, now, { contract: "ESZ6", ...opts, memory });
     memory = r.memory;
     for (const e of r.card.newEvents) fired.push({ ...e, seenAt: now });
+    dropped.push(...r.card.trapFilter.droppedThisBuild);
   }
-  const sellers = fired.find((e) => e.type === "SELLERS_TRAPPED" && e.level === 7186);
-  assert.equal(azOf(sellers.barTime), "07:20");
-  assert.equal(azOf(sellers.barCloseTime), "07:25");
-  assert.equal(azOf(sellers.pokeBarTime), "07:15");
-  assert.equal(sellers.pokeExtreme, 7180);
-  assert.equal(sellers.pastLevelPts, 6);
-  assert.ok(sellers.levelSources.includes("PREMARKET_LOW"));
-  assert.ok(sellers.seenAt <= AZ("07:26"));
-  const buyers = fired.find((e) => e.type === "BUYERS_TRAPPED" && e.level === 7273.25);
+  return { fired, dropped, memory };
+}
+
+test("Case #1: SELLERS_TRAPPED at the cash pre-market low 7,187.50 (7.5 pt break) POSSIBLE at the 07:20 bar (seen 07:26), CONFIRMED by its 10m bar at 07:25 (seen 07:31)", () => {
+  const { fired, dropped } = case1Run({ sub: null, h1: { bars: CASE1.bars1h, contract: "ESZ6" } });
+  const t = trapsOnly(fired).filter((e) => e.type === "SELLERS_TRAPPED" && azOf(e.barTime) <= "07:25");
+  assert.deepEqual(t.map((e) => [e.level, e.state, azOf(e.barTime), azOf(new Date(e.seenAt).toISOString())]),
+    [[7187.5, "POSSIBLE", "07:20", "07:26"], [7187.5, "CONFIRMED", "07:25", "07:31"]]);
+  assert.ok(t[0].levelSources.includes("CASH_PREMARKET_LOW"));
+  assert.equal(t[0].breakPts, 7.5);
+  assert.equal(t[0].pokeExtreme, 7180);
+  assert.equal(azOf(t[0].pokeBarTime), "07:15");
+  assert.equal(azOf(t[1].tenMinuteBarTime), "07:20");
+  assert.equal(t[0].session, "RTH");
+  assert.ok(!trapsOnly(fired).some((e) => e.type === "SELLERS_TRAPPED" && e.seenAt < AZ("07:25")), "no trap before the close back inside");
+  // 7,186: overnight window not covered by these bars -> display only
+  assert.equal(dropped.find((d) => d.level === 7186).reason, "NOT_KEY_LEVEL");
+  // the buyers' poke over the 1h high is still 0.5 pt
+  const buyers = dropped.find((d) => d.level === 7273.25);
   assert.equal(azOf(buyers.barTime), "07:40");
-  assert.equal(azOf(buyers.barCloseTime), "07:45");
-  assert.equal(buyers.pastLevelPts, 0.5);
-  assert.equal(buyers.barsToCloseBack, 0);
-  assert.deepEqual(buyers.levelSources, ["h1_swing"]);
-  assert.ok(buyers.seenAt <= AZ("07:46"));
-  // the session high 7,262 broken at 07:40 is trapped too once 07:50 closes back below it
-  const sessionHigh = fired.find((e) => e.type === "BUYERS_TRAPPED" && e.level === 7262);
-  assert.equal(azOf(sessionHigh.barTime), "07:50");
-  // nothing is called "trapped" before the close back inside
-  assert.ok(!fired.some((e) => e.level === 7186 && e.seenAt < AZ("07:25")));
+  assert.equal(buyers.reason, "BREAK_TOO_SMALL");
+  assert.equal(buyers.breakPts, 0.5);
+  assert.ok(!fired.some((e) => e.level === 7273.25 && e.type !== "REJECTED"));
 });
 
-test("Case #1 with only 5m levels (no 1h swing, no Submicro level): the buyers' trap at 07:40 does not fire", () => {
+test("Case #1 with only 5m levels (no 1h swing, no Submicro level): the pre-market low trap still fires; no buyers' trap at 07:40", () => {
   const { card } = build(CASE1.bars, AZ("08:31"), { sub: null, contract: "ESZ6" });
+  assert.ok(card.newEvents.some((e) => e.type === "SELLERS_TRAPPED" && e.level === 7187.5 && e.state === "CONFIRMED" && azOf(e.barTime) === "07:25"));
   assert.ok(!card.newEvents.some((e) => azOf(e.barTime) === "07:40" && e.type === "BUYERS_TRAPPED"));
-  assert.ok(card.newEvents.some((e) => azOf(e.barTime) === "07:20" && e.type === "SELLERS_TRAPPED" && e.level === 7186));
+  assert.equal(card.sources.overnightPremarket.overnight.reason, "OVERNIGHT_WINDOW_NOT_COVERED");
+  assert.equal(card.sources.overnightPremarket.premarket.final, true);
 });
 
-test("Case #1: the same 7,273.25 as a Submicro level also fires (sources merge when both exist)", () => {
-  const { card } = build(CASE1.bars, AZ("08:31"), { sub: submicro([7273.25], "2026-12-10T12:00:00Z"), h1: { bars: CASE1.bars1h, contract: "ESZ6" }, contract: "ESZ6" });
-  const e = card.newEvents.find((x) => x.type === "BUYERS_TRAPPED" && x.level === 7273.25);
-  assert.equal(azOf(e.barTime), "07:40");
-  assert.deepEqual(e.levelSources.sort(), ["ENGINE22_SUBMICRO", "h1_swing"]);
+test("Case #1 with 7,186 as a Submicro level too: one sellers' trap on the 07:20 candle at the outermost broken level 7,186; 7,187.50 logged MERGED_SAME_BAR_SIDE", () => {
+  const { fired, dropped } = case1Run({ sub: submicro([7186], "2026-12-10T12:00:00Z") });
+  const t = trapsOnly(fired).filter((e) => e.type === "SELLERS_TRAPPED" && azOf(e.barTime) <= "07:25");
+  assert.deepEqual(t.map((e) => [e.level, e.state, azOf(e.barTime)]), [[7186, "POSSIBLE", "07:20"], [7186, "CONFIRMED", "07:25"]]);
+  assert.equal(t[0].breakPts, 6);
+  const d = dropped.find((x) => x.level === 7187.5 && azOf(x.barTime) === "07:20");
+  assert.equal(d.reason, "MERGED_SAME_BAR_SIDE");
 });
 
-test("Case #1 in zone: an owner zone around the top turns the 07:40 buyers' trap into LONG_RISK, expiring 30 min later", () => {
+test("Case #1 in zone: the zone's low edge 7,265 is broken at 07:40 and closed back below at 07:45 (2nd 5m bar) -> CONFIRMED same bar, LONG_RISK for 30 min", () => {
   const sub = submicro([7273.25], "2026-12-10T12:00:00Z");
   const gate = { available: true, inZone: true, zones: [{ id: "Z-top", low: 7265, high: 7285, midline: 7275 }] };
   let memory = null;
   const flags = {};
+  const fired = [];
   for (const b of CASE1.bars) {
     const now = b.time + 5 * MIN + MIN;
     const r = build(CASE1.bars, now, { sub, gate, contract: "ESZ6", memory });
     memory = r.memory;
-    flags[azOf(new Date(b.time).toISOString())] = r.card.warnings.active.some((w) => w.level === 7273.25 && w.warning === "LONG_RISK");
+    fired.push(...r.card.newEvents);
+    flags[azOf(new Date(b.time).toISOString())] = r.card.warnings.active.some((w) => w.level === 7265 && w.warning === "LONG_RISK");
   }
-  assert.equal(flags["07:35"], false);
-  assert.equal(flags["07:40"], true);
-  assert.equal(flags["08:05"], true);
-  assert.equal(flags["08:10"], false, `expired after ${WARNING_EXPIRY_BARS} bars`);
-  assert.equal(memory.recentlyCleared.find((w) => w.level === 7273.25).clearReason, "EXPIRED_AFTER_N_BARS");
+  const t = fired.find((e) => e.level === 7265 && e.type === "BUYERS_TRAPPED");
+  assert.equal(t.state, "CONFIRMED");
+  assert.equal(t.confirmedSameBar, true);
+  assert.equal(azOf(t.barTime), "07:45");
+  assert.equal(t.breakPts, 8.75);
+  assert.deepEqual(t.levelSources, ["ZONE_EDGE_LOW"]);
+  assert.ok(!fired.some((e) => e.level === 7273.25 && e.type !== "REJECTED"), "Submicro 7,273.25: 0.5 pt, no trap");
+  assert.equal(flags["07:40"], false);
+  assert.equal(flags["07:45"], true);
+  assert.equal(flags["08:10"], true);
+  assert.equal(flags["08:15"], false, `expired after ${WARNING_EXPIRY_BARS} bars`);
+  assert.equal(memory.recentlyCleared.find((w) => w.level === 7265).clearReason, "EXPIRED_AFTER_N_BARS");
 });
 
 // ---------- 1h swings and prior session (owner Dec 13) ----------
@@ -433,16 +476,16 @@ test("1h swings: finished 1h bars only, confirmed by two bars each side, last 24
 });
 
 test("1h swings: tagged h1_swing; another contract or unknown contract is skipped with a reason", () => {
-  const h1 = { bars: h1Series([7000, 7005, 7010.5, 7006, 7004], [6950, 6951, 6952, 6953, 6954]), contract: "ESH7" };
+  const h1 = { bars: h1Series([7000, 7005, 7008.5, 7006, 7004], [6950, 6951, 6952, 6953, 6954]), contract: "ESH7" };
   const bars = series({ 4: { high: 7011, close: 7005 } });
   const { card } = build(bars, closeOf(11) + MIN, { sub: null, h1 });
-  const e = card.newEvents.find((x) => x.level === 7010.5);
+  const e = card.newEvents.find((x) => x.level === 7008.5);
   assert.equal(e.type, "BUYERS_TRAPPED");
   assert.deepEqual(e.levelSources, ["h1_swing"]);
   assert.equal(card.sources.h1Swings.available, true);
   const other = build(bars, closeOf(11) + MIN, { sub: null, h1: { ...h1, contract: "ESZ6" } }).card;
   assert.equal(other.sources.h1Swings.reason, "H1_CONTRACT_DIFFERS_FROM_5M");
-  assert.ok(!other.newEvents.some((x) => x.level === 7010.5));
+  assert.ok(!other.newEvents.some((x) => x.level === 7008.5));
   assert.equal(build(bars, closeOf(11) + MIN, { sub: null, h1: { bars: h1.bars } }).card.sources.h1Swings.reason, "H1_CONTRACT_UNKNOWN");
   assert.equal(build(bars, closeOf(11) + MIN, { sub: null }).card.sources.h1Swings.reason, "H1_BARS_NOT_LOADED");
 });
@@ -467,11 +510,12 @@ test("prior session: yesterday's full Globex high / low, tagged prior_session, s
   const lv = levelsAt({ bars, barTime: cur + 30 * MIN });
   assert.deepEqual(lv.filter((l) => l.sources.includes("prior_session")).map((l) => l.price), [6960, 7040]);
   // a poke over yesterday's high + close back below -> BUYERS_TRAPPED at 7,040
-  const poke = bars.map((b) => (b.time === cur + 5 * 5 * MIN ? { ...b, high: 7040.5, close: 7010 } : b));
+  // (#868 follow-up: the first bar reaches 7,040 too, so the overnight high so far is the same price)
+  const poke = bars.map((b) => (b.time === cur + 5 * 5 * MIN ? { ...b, high: 7042.5, close: 7010 } : b.time === cur ? { ...b, high: 7040 } : b));
   const { card } = build(poke, cur + 12 * 5 * MIN, { sub: null });
-  const e = card.newEvents.find((x) => x.level === 7040);
+  const e = card.newEvents.find((x) => x.level === 7040 && x.type !== "REJECTED");
   assert.equal(e.type, "BUYERS_TRAPPED");
-  assert.deepEqual(e.levelSources, ["prior_session"]);
+  assert.ok(e.levelSources.includes("prior_session"));
   assert.equal(card.sources.priorSession.available, true);
 });
 

@@ -120,6 +120,8 @@ import { runEngine3ShadowCycle, engine3ShadowEnabled } from "../logic/engine3/v6
 import { runEngine3V7Cycle, engine3V7ShadowEnabled, engine3V7ReadOrderEnabled } from "../logic/engine3/v7/runEngine3V7.js";
 import { zoneFeedEnabled, zoneFeedDir, readLatestZoneFeed, toZoneRead, finishZoneRead, readVisitMap, writeVisitMap } from "../logic/engine18/engine18ZoneRead.js";
 import { runEngine4V8Cycle, engine4V8Enabled } from "../logic/engine4/v8/runEngine4V8.js";
+import { runEngine4ShadowCycle } from "../logic/engine4/shadow/runEngine4Shadow.js";
+import { engine4ShadowEnabled } from "../logic/engine4/shadow/config.js";
 // NEW Engine 3 (rulebook §0c, owner Dec 10). ENGINE3_NEXT_ENABLED = run + publish (shadow); ENGINE3_NEXT_LIVE_ENABLED = Engine 6 reads it.
 import { runEngine3NextCycle, engine3NextEnabled, engine3NextLiveEnabled } from "../logic/engine3/next/runEngine3Next.js";
 import { logCycle as logEngine3NextCycle } from "../logic/engine3/next/nextLog.js";
@@ -9105,6 +9107,21 @@ patchedConfluence.context.reaction.paperScalpReaction =
     } catch (err) {
       console.error("[E4 V8 ERROR]", err);
     }
+  }
+
+  // Engine 4 shadow, "who is taking over" (owner Dec 14, docs/engines/ENGINE4.md). SHADOW ONLY: reads v8's zone + visit,
+  // Engine 22 (shared reader), Engine 25 files, Engine 25 Volume Turn and Engine 29's summary; writes its own day log.
+  // Published at confluence.context.volume.engine4Shadow for display; nothing reads it for permission. Default OFF:
+  // ENGINE4_SHADOW_ENABLED=yes. Never breaks the cycle.
+  if (engine4ShadowEnabled(process.env) && patchedConfluence.context?.volume?.engine4V8) {
+    const shadow = await runEngine4ShadowCycle({
+      env: process.env,
+      nowMs: Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now(),
+      v8: patchedConfluence.context.volume.engine4V8,
+      engine22WaveStrategy,
+      bars10m: marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
+    });
+    if (shadow) patchedConfluence.context.volume.engine4Shadow = shadow;
   }
 
   // Engine 18 zone read, part 2: attach the Engine 26 visitId (Engine 4 v8 tracks visits with the same Engine 26 zone + v7 visit rule; Engine 3 v7 output is not read) and the Engine 22 A++ upgrade; share the visitId

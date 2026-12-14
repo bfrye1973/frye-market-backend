@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
 import {extensionTargetsV1, MINUTE_W3_CANDIDATE_STAGE, SUBMICRO_W2_IN_W3_STAGE, NEXT_TARGET_RATIOS, SUBMINUTE_W2_STAGE, SUBMICRO_SUPERSEDED_STAGE} from "./minuteIiiSubmicro2V1.js";
@@ -2076,7 +2076,59 @@ export function buildMicroAbSubmicroC1214V1({ card = {}, t = null, base = null, 
       iiiNext: { status: "NOT_STARTED", displayOnly: true, from: { price: X, dateAz: pm.dateAz ?? null, timeAz: pm.timeAz ?? null }, w1Length: w1Len, levels: nextLevels, label: nextLabel },
     };
   }
+  // Owner 12/14 14:42 AZ ("all it did is to sweep the lows and take liquidty submciro and micro are most likely done but we cant confirm
+  // put them back"): anchor micro.b.low.1214b (own publishFromUtc) = Micro (B) end CANDIDATE = Submicro c end CANDIDATE at the sweep low.
+  // From then: the (A)-(B)-(C) void line is a 10m close below the sweep low (not the (A) start); both cards show the (B)/(c) end as a
+  // CANDIDATE (owner confirms); Micro (C) up = NEXT row, six boxes (B low + (A) x 0.618..1.618), NOT_STARTED, display only.
+  const sw = card["micro.b.low.1214b"];
+  if (sw && num(sw.price) && Number.isFinite(ms(sw)) && sw.price < A0 && ms(sw) > ms(sb)) {
+    const L = sw.price, swWhen = when(sw);
+    const vt2 = "(A)-(B)-(C) void: owner recounts";
+    const hl2 = { price: L, rule: "MICRO_B_SWEEP_LOW", label: `MUST HOLD ${f2(L)} (Micro (B) sweep low ${swWhen}): a 10m close below = ${vt2} (alert; not a stop)` };
+    const mh2 = { ...mustHold, price: L, rule: `10m close below ${f2(L)}`, result: vt2, label: hl2.label, armedFromUtc: azBarCloseIso(sw) };
+    const pd2 = { price: L, rule: `10m close below ${f2(L)}`, label: `${vt2} on a 10m close below ${f2(L)} (alert; not a stop)` };
+    const cLevels = SUBMICRO_C_DOWN_RATIOS.map(r => ({ key: `microCNext.${r}`, ratio: r, price: tick(L + aLen * r), status: "NOT_STARTED", displayOnly: true,
+      levelType: "MICRO_C_NEXT_EXTENSION_OF_A", label: `(C) ${r === 1 ? "1.000" : String(r)} x (A) ${f2(tick(L + aLen * r))}` }));
+    const cLabel = `NEXT: Micro (C) UP — not started (owner confirms the (B) end). From the (B) low ${f2(L)} + (A) ${f2(aLen)} x: ${cLevels.map(l => `${l.ratio} ${f2(l.price)}`).join(" / ")}`;
+    const cNext = { status: "NEXT_MICRO_C_UP", levels: [], label: cLabel,
+      rows: [{ row: "NEXT", status: "NOT_STARTED", wave: "C", mark: "(C)", direction: "UP", numbersPublished: true, displayOnly: true, levels: cLevels, label: cLabel }] };
+    const endCand = { price: L, dateAz: sw.dateAz ?? null, timeAz: sw.timeAz ?? null, status: "CANDIDATE", ownerConfirms: true, autoConfirm: false,
+      ownerQuote: sw.ownerQuote ?? null, ownerQuoteAz: sw.ownerQuoteAz ?? null, label: `END CANDIDATE ${f2(L)} (${swWhen}; sweep of the lows, owner: most likely done, not confirmed)` };
+    Object.assign(micro, { hardLimit: hl2, w1MustHold: mh2, abc: { ...micro.abc, patternDies: pd2 }, structuralReference: L, structuralReferenceLabel: hl2.label,
+      status: "MICRO_B_END_CANDIDATE_C_NEXT", bEndCandidate: endCand, next: cNext,
+      headline: `MICRO — (A) up ${f2(A0)} -> ${f2(A1)}; (B) END CANDIDATE ${f2(L)} (sweep, ${swWhen}; not confirmed); (C) UP NEXT`,
+      waves: micro.waves.map(w => w.wave === "B" ? { ...w, to: at(sw), status: "END_CANDIDATE" } : w),
+      expectedNext: { ...micro.expectedNext, after: `(B) END CANDIDATE ${f2(L)} (owner confirms)` } });
+    Object.assign(submicro, { hardLimit: { ...hl2, label: `HARD LIMIT ${f2(L)} (sweep low): a 10m close below = ${vt2}` }, w1MustHold: mh2,
+      abc: { ...submicro.abc, patternDies: pd2, c: { ...submicro.abc.c, end: endCand, status: "END_CANDIDATE" } }, structuralReference: L, structuralReferenceLabel: hl2.label,
+      status: "SUBMICRO_C_END_CANDIDATE", cEndCandidate: endCand, next: cNext,
+      headline: `SUBMICRO — c END CANDIDATE ${f2(L)} (sweep, ${swWhen}; not confirmed) = Micro (B) end; then Micro (C) UP`,
+      waves: submicro.waves.map(w => w.wave === "C" ? { ...w, to: at(sw), status: "END_CANDIDATE" } : w) });
+  }
   return { ...base, minute, micro, submicro };
+}
+// Owner 12/14 15:03 AZ: stop-new-trades line OFF (decision stop-line-off-20261214, from its effectiveFromUtc). Every card's killRule and the
+// Minute stop-line must hold are marked ownerRemoved (prices kept for the record); the count gate reads them as OWNER_REMOVED (no kill, no
+// stand-down) instead of a missing line. Display says so.
+export function applyStopLineOff1214V1(cards, off, t) {
+  if (!cards || !off || !(Number(t) >= off.fromMs) || (off.untilMs !== null && Number(t) >= off.untilMs)) return cards;
+  const fromUtc = new Date(off.fromMs).toISOString();
+  const tag = { ownerRemoved: true, removedFromUtc: fromUtc, removedQuote: off.quote, removedQuoteAz: off.quoteAz,
+    removedLabel: "STOP-NEW-TRADES LINE REMOVED BY THE OWNER (12/14 15:03 AZ) — back when the owner sets it" };
+  const out = { ...cards };
+  for (const d of ["minor", "minute", "subminute", "micro", "submicro"]) {
+    const c = cards[d];
+    if (!c || typeof c !== "object") continue;
+    const n = { ...c };
+    if (c.killRule && typeof c.killRule === "object") n.killRule = { ...c.killRule, ...tag };
+    if (c.kill && typeof c.kill === "object") n.kill = { ...c.kill, ...tag };
+    if (c.mustHold && typeof c.mustHold === "object" && c.mustHold.stopsNewTrades === true)
+      n.mustHold = { ...c.mustHold, ...tag, stopsNewTrades: false, label: `${tag.removedLabel} (was: ${c.mustHold.label ?? c.mustHold.rule ?? ""})` };
+    if (d === "minute" && typeof c.structuralReference === "number") n.structuralReferenceLabel = `${tag.removedLabel}`;
+    n.stopLineOff = { ...tag };
+    out[d] = n;
+  }
+  return out;
 }
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
@@ -2121,8 +2173,10 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   const m1214 = redB && buildMicroAbSubmicroC1214V1({ card, t, base: redB, fromUtc: microAb1214FromUtcV1(anchors) });
   const r1207 = (p14 && (m1214 || redB || p14)) || (r1207b && buildMinuteIiiSubmicro2Cards1208V1({ card, t, base: r1207b })) || r1207b;
   const r1206 = r1207 ? null : buildMinuteW4Recount1206V1({ card, t });
-  const recount = r1207 ? { ...r1207, t } : r1206 ? { ...r1206, t } : t >= Date.parse(RECOUNT_UTC) ? linkRecountDegrees({ micro, submicro, card, t,
+  const recount0 = r1207 ? { ...r1207, t } : r1206 ? { ...r1206, t } : t >= Date.parse(RECOUNT_UTC) ? linkRecountDegrees({ micro, submicro, card, t,
     builtAt: typeof anchors.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(Date.parse(RECOUNT_UTC)) : null }) : null;
+  // Owner 12/14 15:03 AZ: stop-new-trades line OFF from the decision time (point in time).
+  const recount = recount0 ? applyStopLineOff1214V1(recount0, stopLineOff1214FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",
