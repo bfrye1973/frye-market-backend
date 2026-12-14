@@ -16,7 +16,7 @@ const esh7 = l => l.map(x => Math.round((x.price + K) * 4) / 4);
 
 test("anchors valid; switch from the owner decision", () => {
   assert.deepEqual(A.errors, []);
-  assert.equal(new Date(SW).toISOString(), "2026-12-14T18:10:00.000Z");
+  assert.equal(new Date(SW).toISOString(), "2026-12-14T17:55:00.000Z");
 });
 
 test("before the switch: the red (B) card exactly as before (Replay = LIVE)", () => {
@@ -59,7 +59,7 @@ test("touches: running low since the bar closes marks the boxes; a 10m close bel
   const bar = (iso, o, h, l, c) => ({time: Date.parse(iso) / 1000, open: o, high: h, low: l, close: c});
   // ESZ6 frame: after the b bar (07:30 AZ = 14:30Z) a slide to 7020.00 (Micro 0.786 7021.75 reached; every Submicro c box reached).
   const bars = [bar("2026-12-14T14:40:00Z", 7128, 7130, 7100, 7101), bar("2026-12-14T15:00:00Z", 7101, 7102, 7060, 7061),
-    bar("2026-12-14T17:00:00Z", 7061, 7062, 7020, 7025), bar("2026-12-14T17:30:00Z", 7025, 7030, 7022, 7028)];
+    bar("2026-12-14T17:00:00Z", 7061, 7062, 7020, 7025), bar("2026-12-14T17:20:00Z", 7025, 7030, 7022, 7028)];
   const cw = {symbol: "ES", degrees: {}, currentPrice: 7028, ownerNov29LowerDegree: build(t)};
   const store = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "e22-mab-t-")), "touch.json");
   const w = applyOwnerPriceTouchesV1({currentWavelength: cw, previousWavelength: null, currentPrice: 7028, bars10m: bars, bars1d: [], evaluationTimeMs: t, storePath: store});
@@ -68,7 +68,7 @@ test("touches: running low since the bar closes marks the boxes; a 10m close bel
   assert.ok(Object.values(st(w.ownerNov29LowerDegree.submicro)).every(x => x === "TOUCHED"));
   assert.equal(w.ownerNov29LowerDegree.micro.killRule.firedAtUtc, undefined);
   // 10m close below 6991.50 (not below the stop line): (A)-(B)-(C) void on both cards, no stop.
-  const bars2 = [...bars, bar("2026-12-14T18:20:00Z", 7000, 7001, 6985, 6988)];
+  const bars2 = [...bars, bar("2026-12-14T18:00:00Z", 7000, 7001, 6985, 6988)];
   const t2 = SW + 40 * 60000;
   const w2 = applyOwnerPriceTouchesV1({currentWavelength: {...cw, ownerNov29LowerDegree: build(t2)}, previousWavelength: null, currentPrice: 6988,
     bars10m: bars2, bars1d: [], evaluationTimeMs: t2, storePath: store});

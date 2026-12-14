@@ -91,7 +91,7 @@ export const SUBMICRO_RED_A_ABC_ROLES = ["submicro.ra.a.low", "submicro.ra.a.hig
 // Micro (B), submicro.cb.b.high = Submicro b high. Optional, point in time. Fail closed (builder): A0 < a < b < A1, times in order.
 export const MICRO_AB_1214_ROLES = ["micro.ab.a.low", "micro.ab.a.high", "submicro.cb.a.low", "submicro.cb.b.high"];
 export const MICRO_AB_1214_DECISION_ID = "micro-ab-submicro-c-20261214";
-export const MICRO_AB_1214_FALLBACK_UTC = "2026-12-14T18:10:00Z";
+export const MICRO_AB_1214_FALLBACK_UTC = "2026-12-14T17:55:00Z";
 export function microAb1214FromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MICRO_AB_1214_DECISION_ID) : null;
   return typeof d?.effectiveFromUtc === "string" && Number.isFinite(Date.parse(d.effectiveFromUtc)) ? d.effectiveFromUtc : MICRO_AB_1214_FALLBACK_UTC;
