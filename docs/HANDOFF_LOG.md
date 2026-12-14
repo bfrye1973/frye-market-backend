@@ -1222,3 +1222,8 @@ Newest at the bottom. One short entry per work session.
 - Owner switched Render `INDEX_CARDS_SOURCE=v2` at 09:23 AZ. Verified: status source v2, v2Check OK; 10m and 1h routes serve v2. Automatic fallback to v1 on any check failure.
 - v2 runs now come from the owner's Task Scheduler task `Engine25 Cards v2` (every 10 min from 7:31 AM AZ); first scheduled run 15:41Z succeeded. Manual dispatch reminders stopped. First 1h compat file built 15:34Z.
 - Next (waits on owner): point the Volume Turn add-on (#802) at v2 for Engine 4 in shadow; Sentinel review. Later: dead tickers (657), live v1 bug fixes, overnight phases, 4h/EOD.
+## 2026-12-14 — Engine 22 Manager (Claude): roll live, AI readers back, Micro (A)/(B) + Submicro c cards
+- #850 (roll bar translation +63.75, P10.8 amended, owner yes) merged 08:31; gate OK 08:33. Frontend #323 shows ESH7 on Micro/Submicro/Subminute.
+- AI readers down 03:01–09:21 AZ: org spend limit $75 hit; owner raised to $200. #852 merged (Wave Reader 10 min session / 30 min off-hours, $20/day cap + one alert). #851 (log API error text) open. Engine 3 briefed (project doc ENGINE22_TO_ENGINE3_ROLL_AND_AI_READERS_2026-12-14).
+- Branch engine22-micro-ab-submicro-c-20261214: new Micro (B) card + Submicro c-down card (owner 12/14 count), switch 18:10Z.
+- Next: Wave Reader prompt with translated levels; Engine 3 reader vs translated cards (Engine 3 Lead); count-as-data builder.

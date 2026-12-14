@@ -56,8 +56,17 @@ export const LADDER6_1211_DECISION_IDS = ["card-ladder-six-box-20261211"];
 // Submicro red (A) a-b-c (owner 12/11 10:27-10:29 AZ; switch = decision effectiveFromUtc) is stripped with the P14 day too (by role, so a
 // moved switch time needs no fixture change); covered in engine22SubmicroRedAAbc20261211.test.js.
 export const RED_A_ABC_1211_DECISION_IDS = ["submicro-red-a-abc-20261211"];
-export function preRedAAbcDoc(doc) {
+// Owner 12/14 Micro (A)/(B) + Submicro c-down (switch = decision effectiveFromUtc) is stripped with it (by role); covered in
+// engine22MicroAbSubmicroC20261214.test.js.
+export const MICRO_AB_1214_DECISION_IDS = ["micro-ab-submicro-c-20261214"];
+export function preMicroAb1214Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
+  d.anchors = d.anchors.filter(a => !/^(micro\.ab\.|submicro\.cb\.)/.test(String(a.cardRole ?? "")));
+  d.policyDecisions = d.policyDecisions.filter(p => !MICRO_AB_1214_DECISION_IDS.includes(p.id));
+  return d;
+}
+export function preRedAAbcDoc(doc) {
+  const d = preMicroAb1214Doc(doc);
   d.anchors = d.anchors.filter(a => !String(a.cardRole ?? "").startsWith("submicro.ra."));
   d.policyDecisions = d.policyDecisions.filter(p => !RED_A_ABC_1211_DECISION_IDS.includes(p.id));
   return d;

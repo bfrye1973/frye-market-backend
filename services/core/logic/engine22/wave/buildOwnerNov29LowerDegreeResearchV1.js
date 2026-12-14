@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
 import {extensionTargetsV1, MINUTE_W3_CANDIDATE_STAGE, SUBMICRO_W2_IN_W3_STAGE, NEXT_TARGET_RATIOS, SUBMINUTE_W2_STAGE, SUBMICRO_SUPERSEDED_STAGE} from "./minuteIiiSubmicro2V1.js";
@@ -1947,6 +1947,114 @@ export function buildSubmicroRedAAbc1211V1({ card = {}, t = null, base = null, f
   const minute = { ...bm, innerDegree: { ...(bm.innerDegree ?? {}), degree: "submicro", label: `Submicro red (A) up ${f2(A0)} → ${f2(C)} (candidate), red (B) down now` } };
   return { ...base, minute, submicro };
 }
+// Owner 2026-12-14 10:07-10:42 AZ (P15: "red is micro and blue is submicro"; prices "all these es27 prices"; "micro A is 7196.75 is
+// correct"; "make a cards consitent" = P3 six boxes on both cards). From the one switch time (owner decision micro-ab-submicro-c-20261214).
+// Prices are stored in ESZ6 (owner ESH7 - 63.75, approved roll; the cards show ESH7 via displayPrice).
+//   MICRO: (A) up micro.ab.a.low -> micro.ab.a.high (CANDIDATE); active wave (B) DOWN; six boxes = retrace of (A), 1.000 = (A) start
+//   = hard limit / must hold (a 10m close below = (A)-(B)-(C) void, alert, not a stop). NEXT: (C) up after (B).
+//   SUBMICRO (inside Micro (B)): a down (A) end -> submicro.cb.a.low, b up -> submicro.cb.b.high, c DOWN now; six boxes = c-down
+//   extension b - a x 0.618 / 0.786 / 1.000 / 1.272 / 1.382 / 1.618 (P3 intraday set, nothing past 1.618). Hard limit = the Micro (A)
+//   start. b must stay below the (A) end (checked).
+//   Stop-new-trades line / kill unchanged (the red (B) card's killRule = minute.w2.stop.line). Minute card: inside text only.
+//   The red (B) card is kept as redBHistory on the Submicro card; its P14 history keeps running (Minute ladder / stop, no re-seed).
+export const MICRO_B_1214_STAGE = "MICRO_B_DOWN_AFTER_A_1214";
+export const SUBMICRO_C_IN_MICRO_B_1214_STAGE = "SUBMICRO_C_DOWN_IN_MICRO_B_1214";
+export const MICRO_AB_1214_POINTS_FAILED_STAGE = "MICRO_AB_1214_POINTS_FAILED_CHECKS";
+export const SUBMICRO_C_DOWN_RATIOS = Object.freeze([0.618, 0.786, 1, 1.272, 1.382, 1.618]);
+export function buildMicroAbSubmicroC1214V1({ card = {}, t = null, base = null, fromUtc = MICRO_AB_1214_FALLBACK_UTC } = {}) {
+  if (!(Number(t) >= Date.parse(fromUtc)) || !base?.submicro || base.submicro.stage !== SUBMICRO_RED_B_STAGE || !base.minute) return null;
+  const pa = card["micro.ab.a.low"], ph = card["micro.ab.a.high"], sa = card["submicro.cb.a.low"], sb = card["submicro.cb.b.high"];
+  if (!pa || !ph || !sa || !sb) return null;
+  const redB = base.submicro, bm = base.minute;
+  const common = { recountFromUtc: fromUtc, publishFromUtc: fromUtc, publishedAtUtc: fromUtc, noExecution: true, noPermissionCreated: true };
+  const ms = x => { const p = parseOwnerAnchorAzTimeV1(x?.dateAz, x?.timeAz); return p.timeValid ? p.ms : NaN; };
+  const num = x => typeof x === "number" && Number.isFinite(x);
+  const kr = redB.killRule, S = kr?.price;
+  const ok = [pa, ph, sa, sb].every(x => num(x.price) && Number.isFinite(ms(x))) && num(S)
+    && pa.price < sa.price && sa.price < sb.price && sb.price < ph.price && ms(pa) < ms(ph) && ms(ph) < ms(sa) && ms(sa) < ms(sb) && pa.price > S;
+  if (!ok) {
+    const label = "MICRO / SUBMICRO — owner 12/14 points failed the checks: no new levels; owner to re-check the points (stop line unchanged)";
+    return { ...base, micro: { ...base.micro, stage: MICRO_AB_1214_POINTS_FAILED_STAGE, headline: label, status: "POINTS_FAILED_CHECKS", ...common } };
+  }
+  const at = x => ({ price: x.price, dateAz: x.dateAz ?? null, timeAz: x.timeAz ?? null, ...(num(x.ownerPrice) ? { ownerPrice: x.ownerPrice, ownerPriceContract: x.ownerPriceContract ?? null } : {}) });
+  const when = x => `${mmdd(x)} ${x.timeAz} AZ`;
+  const A0 = pa.price, A1 = ph.price, a = sa.price, b = sb.price;
+  const aLen = tick(A1 - A0), subALen = tick(A1 - a);
+  const voidText = "(A)-(B)-(C) void: Minute (ii) still running — watch for a new low";
+  const quoteAz = ph.ownerQuoteAz ?? null;
+  const aBar = azBarCloseIso(ph), bBar = azBarCloseIso(sb);
+  // MICRO: six boxes = retrace of (A); own keys microB.* (new #708 elements seed silently).
+  const six = retraceSixBoxLevelsV1({ impulseStart: A0, impulseEnd: A1, hardLimit: A0, levelType: "MICRO_B_RETRACE_OF_A" });
+  if (!six) return null;
+  const microLevels = six.map(l => ({ ...l, key: `microB.${l.key}` }));
+  const mustHold = { price: A0, timeframe: "10m", type: "CLOSE_BELOW", rule: `10m close below ${f2(A0)}`, status: "WATCHING", armedFromUtc: aBar,
+    result: voidText, label: `MUST HOLD ${f2(A0)} (Micro (A) start): a 10m close below = ${voidText}; a wick below = flag only`,
+    notAKill: true, stopsNewTrades: false, displayOnly: true, stopsNewTradesLabel: `Display / alerts: the stop-new-trades line is ${f2(S)} (unchanged)`, principle: "P14" };
+  const hardLimit = { price: A0, rule: "MICRO_B_STAYS_ABOVE_A_START", label: `MUST HOLD ${f2(A0)}: Micro (B) cannot go below the (A) start (a 10m close below = ${voidText})` };
+  const patternDies = { price: A0, rule: `10m close below ${f2(A0)}`, label: `${voidText} on a 10m close below ${f2(A0)} (alert; not a stop — the stop line is ${f2(S)})` };
+  const bearCase = { principle: "P4", status: "ACTIVE", wave: "(A)-(B)-(C) fails, Minute (ii) still running",
+    weakensOn: { price: A1, type: "CLOSE_ABOVE", rule: `10m close above ${f2(A1)}` }, deadOn: patternDies,
+    label: `Bear case: (A)-(B)-(C) fails, Minute (ii) still running; a 10m close above the (A) end ${f2(A1)} weakens it; a 10m close below ${f2(A0)} puts it in force` };
+  const microA = { wave: "(A)", from: at(pa), to: at(ph), length: aLen, status: "CANDIDATE", ownerConfirms: true, label: `Micro (A) ${f2(A0)} (${when(pa)}) -> ${f2(A1)} (${when(ph)}) [${f2(aLen)}] CANDIDATE` };
+  const micro = {
+    degree: "micro", activeWave: "B", direction: "DOWN", stage: MICRO_B_1214_STAGE,
+    headline: `MICRO — (A) up ${f2(A0)} -> ${f2(A1)} (candidate); (B) DOWN now — CANDIDATE`,
+    status: "MICRO_B_DOWN_IN_PROGRESS", countStatus: "CANDIDATE_OWNER_CONFIRMS",
+    parentDegree: "minute", parentWave: "W3", parentLabel: `Minute ${marks("minute")[2]} start (not started until the owner confirms)`, parentConfirmed: false,
+    ownerCardChoice: { decidedAz: quoteAz, ownerQuote: ph.ownerQuote ?? null, principle: "P15", label: "Owner 12/14: red = Micro, blue = Submicro" },
+    redA: microA, abc: { rule: "MICRO_ABC_UP", status: "CANDIDATE", c: { barCloseUtc: aBar }, patternDies, label: microA.label },
+    waves: [{ wave: "A", mark: "(A)", from: at(pa), to: at(ph), length: aLen, status: "END_CANDIDATE" },
+      { wave: "B", mark: "(B)", from: at(ph), to: null, length: null, status: "IN_PROGRESS" }, { wave: "C", mark: "(C)", from: null, to: null, length: null, status: "NEXT" }],
+    bLowSoFar: null, fibMethod: "MICRO_B_RETRACE_OF_A", fibSource: "engine22.retraceSixBoxLevelsV1",
+    levelsLabel: `MICRO (B) RETRACE OF (A) ${f2(A0)} -> ${f2(A1)} (${f2(aLen)}): ${microLevels.map(l => l.ratio === 1 ? `1.000 ${f2(l.price)} (hard limit / must hold)` : `${l.ratio} ${f2(l.price)}`).join(" / ")}`,
+    levels: microLevels,
+    retraceStandard: { fromUtc, sixBoxFromUtc: fromUtc, ratios: microLevels.map(l => l.ratio), label: "Micro (B) retrace of (A) (six boxes) + 1.000 = the (A) start (hard limit, display only)" },
+    hardLimit, w1MustHold: mustHold, killRule: kr, kill: redB.kill, bearCase,
+    next: { status: "NEXT_MICRO_C_UP", levels: [], rows: [{ row: "NEXT", status: "NEXT", wave: "C", mark: "(C)", direction: "UP", numbersPublished: false, label: "NEXT: Micro (C) up after (B) (owner sets the (B) low)" }],
+      label: "NEXT: Micro (C) up after (B) (owner sets the (B) low)" },
+    expectedNext: { wave: "C", degree: "micro", direction: "UP", active: true, after: "(B) LOW (owner confirms)", label: "Micro (C) UP after (B)" },
+    structuralReference: A0, structuralReferenceLabel: mustHold.label, earlyWarning: null, earlyWarningLabel: null,
+    completionRule: `(B) end is set only by the owner; (A) end ${f2(A1)} is CANDIDATE (owner confirms)`, completionConfirmed: false, source: ph.sourceId,
+    previousView: { stage: base.micro?.stage ?? null, note: "Micro card before the owner 12/14 count (red = Micro)" },
+    ...common,
+  };
+  // SUBMICRO inside Micro (B): c-down extension six boxes (b - a x ratio). Own keys subC.*.
+  const subLevels = SUBMICRO_C_DOWN_RATIOS.map(r => ({ key: `subC.${r}`, ratio: r, price: tick(b - subALen * r), status: "WATCH", levelType: "SUBMICRO_C_DOWN_EXTENSION_OF_A",
+    label: `c down ${r === 1 ? "1.000" : String(r)} ${f2(tick(b - subALen * r))}` }));
+  const subAbc = { rule: "SUBMICRO_ABC_DOWN_IN_MICRO_B", status: "CANDIDATE", pattern: "ZIGZAG",
+    a: { from: at(ph), ...at(sa), length: subALen, barCloseUtc: azBarCloseIso(sa), status: "CANDIDATE", label: `a ${f2(A1)} (${when(ph)}) -> ${f2(a)} (${when(sa)}) [${f2(subALen)}]` },
+    b: { ...at(sb), barCloseUtc: bBar, status: "CANDIDATE", label: `b ${f2(b)} (${when(sb)})` },
+    c: { from: at(sb), barCloseUtc: bBar, status: "IN_PROGRESS", label: `c down from ${f2(b)} (owner sets the c end)` },
+    patternDies, label: `Submicro a-b-c down inside Micro (B): a ${f2(A1)} -> ${f2(a)} · b ${f2(b)} · c down now — CANDIDATE` };
+  const submicro = {
+    degree: "submicro", activeWave: "C", direction: "DOWN", stage: SUBMICRO_C_IN_MICRO_B_1214_STAGE,
+    headline: `SUBMICRO — inside Micro (B): a ${f2(A1)} -> ${f2(a)}, b ${f2(b)}; c DOWN now — CANDIDATE`,
+    status: "SUBMICRO_C_DOWN_IN_PROGRESS", countStatus: "CANDIDATE_OWNER_CONFIRMS",
+    parentDegree: "micro", parentWave: "B", parentLabel: "Micro (B) down", parentConfirmed: false,
+    ownerCardChoice: { decidedAz: sb.ownerQuoteAz ?? null, ownerQuote: sb.ownerQuote ?? null, principle: "P15", label: "Owner 12/14: blue = Submicro (a-b-c inside Micro (B))" },
+    // Running-low layer (same evaluation as the red (B) card): from the b bar close, the running low marks the c-down boxes; a 10m close
+    // below hardLimit (Micro (A) start) voids the count; the one stop line is unchanged.
+    redA: { wave: "b", to: at(sb), label: subAbc.b.label }, abc: subAbc,
+    waves: [{ wave: "a", mark: "a", from: at(ph), to: at(sa), length: subALen, status: "END_CANDIDATE" }, { wave: "b", mark: "b", from: at(sa), to: at(sb), status: "END_CANDIDATE" },
+      { wave: "C", mark: "c", from: at(sb), to: null, status: "IN_PROGRESS" }],
+    bLowSoFar: null, fibMethod: "SUBMICRO_C_DOWN_EXTENSION_OF_A", fibSource: "engine22.buildMicroAbSubmicroC1214V1",
+    levelsLabel: `SUBMICRO c DOWN = b ${f2(b)} - a ${f2(subALen)} x RATIO: ${subLevels.map(l => `${l.ratio} ${f2(l.price)}`).join(" / ")} (P3: nothing past 1.618)`,
+    levels: subLevels,
+    retraceStandard: { fromUtc, sixBoxFromUtc: fromUtc, ratios: subLevels.map(l => l.ratio), label: "Submicro c-down six boxes (P3 intraday set)" },
+    hardLimit: { ...hardLimit, label: `HARD LIMIT ${f2(A0)} (Micro (A) start): a 10m close below = ${voidText}` },
+    w1MustHold: mustHold, killRule: kr, kill: redB.kill, bearCase,
+    next: { status: "NEXT_MICRO_C_UP", levels: [], rows: [{ row: "NEXT", status: "NEXT", wave: "C", mark: "(C)", direction: "UP", numbersPublished: false, label: "NEXT: c end = Micro (B) end, then Micro (C) up (owner)" }],
+      label: "NEXT: c end = Micro (B) end, then Micro (C) up (owner)" },
+    expectedNext: { wave: "C", degree: "micro", direction: "UP", active: true, after: "SUBMICRO c LOW = Micro (B) LOW (owner confirms)", label: "Micro (C) UP after the Submicro c low" },
+    structuralReference: A0, structuralReferenceLabel: mustHold.label, earlyWarning: null, earlyWarningLabel: null,
+    completionRule: "c end (= Micro (B) end) is set only by the owner", completionConfirmed: false, source: sb.sourceId,
+    p14History: redB.p14History, redBHistory: redB,
+    previousView: { stage: SUBMICRO_RED_B_STAGE, untilUtc: fromUtc, note: "Submicro red (A)/(B) card (owner 12/11) replaced by the owner 12/14 count (red = Micro)" },
+    ...common,
+  };
+  const minute = { ...bm, innerDegree: { ...(bm.innerDegree ?? {}), degree: "micro", label: `Micro (A) up ${f2(A0)} → ${f2(A1)} (candidate), (B) down now; Submicro c down inside (B)` } };
+  return { ...base, minute, micro, submicro };
+}
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
   // Owner decision in chat, 2026-11-29 13:54 AZ (20:54Z): Submicro W2 not done; Micro W1 = 6982.75 -> 7340.50.
   const effectiveAtUtc = "2026-11-29T20:54:00Z";
@@ -1985,7 +2093,10 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner 12/11 06:05 AZ (from 13:05Z): Submicro P14 A-B-C after the Minute (ii) low; Minute (ii) end CANDIDATE = A.
   const p14 = r1207b && buildP14Abc1211V1({ card, t, base: r1207b, sixFrom });
   // Owner 12/11 10:27-10:29 AZ (from the switch in the anchors file): Submicro red (A) a-b-c, red (B) down now; Minute inside text only.
-  const r1207 = (p14 && (buildSubmicroRedAAbc1211V1({ card, t, base: p14, fromUtc: submicroRedAAbcFromUtcV1(anchors) }) || p14)) || (r1207b && buildMinuteIiiSubmicro2Cards1208V1({ card, t, base: r1207b })) || r1207b;
+  const redB = p14 && buildSubmicroRedAAbc1211V1({ card, t, base: p14, fromUtc: submicroRedAAbcFromUtcV1(anchors) });
+  // Owner 12/14 10:07-10:42 AZ (from the switch in the anchors file): Micro (A)/(B) + Submicro c down inside Micro (B).
+  const m1214 = redB && buildMicroAbSubmicroC1214V1({ card, t, base: redB, fromUtc: microAb1214FromUtcV1(anchors) });
+  const r1207 = (p14 && (m1214 || redB || p14)) || (r1207b && buildMinuteIiiSubmicro2Cards1208V1({ card, t, base: r1207b })) || r1207b;
   const r1206 = r1207 ? null : buildMinuteW4Recount1206V1({ card, t });
   const recount = r1207 ? { ...r1207, t } : r1206 ? { ...r1206, t } : t >= Date.parse(RECOUNT_UTC) ? linkRecountDegrees({ micro, submicro, card, t,
     builtAt: typeof anchors.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(Date.parse(RECOUNT_UTC)) : null }) : null;

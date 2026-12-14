@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
-import {buildW4CTargetsV1,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
+import {buildW4CTargetsV1,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE,MICRO_B_1214_STAGE,SUBMICRO_C_IN_MICRO_B_1214_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
 import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1,cLowBreachV1,cLowBreachStoreIdV1,C_LOW_BREACH_STATES,
   SUBMINUTE_W2_STAGE,SUBMICRO_SUPERSEDED_STAGE,completionLevelsStatusV1,firstCloseAboveV1} from "./minuteIiiSubmicro2V1.js";
@@ -1150,6 +1150,19 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         // B, the one stop line; the Minute card's must hold is the same stop line).
         // Owner 12/11 10:27-10:29 AZ (from the switch): Submicro red (B) after the red (A) a-b-c. The kept P14 card (p14History) runs on with
         // its own store ids, so the Minute card (six-box rows, stop line, hard limit, (ii) end) is exactly as before; then the red (B) layer.
+        // Owner 12/14 (from the switch): Micro (B) DOWN card and Submicro c DOWN inside Micro (B). Same running-low layer as the red (B)
+        // card (own store ids: different points). The kept P14 card (Submicro p14History) runs on with its own store ids, so the Minute
+        // card (stop line, hard limit, (ii) end) is exactly as before.
+        if(w5Card?.stage===MICRO_B_1214_STAGE||w5Card?.stage===SUBMICRO_C_IN_MICRO_B_1214_STAGE){
+          if(w5Card.stage===SUBMICRO_C_IN_MICRO_B_1214_STAGE){
+            const h=w5Card.p14History&&w5Card.p14History.stage===SUBMICRO_P14_C_RETEST_STAGE?w5Card.p14History:null;
+            const c0=h?submicroP14Commit({card:h,minute:nov29.minute,disk,updates,bars10m,now,aVoid:false}):null;
+            if(c0)assignScenario.push(c0);
+          }
+          const c1=submicroRedBCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
+          if(c1)assignScenario.push(c1);
+          continue;
+        }
         if(w5Card?.stage===SUBMICRO_RED_B_STAGE||w5Card?.stage===SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE){
           const h=w5Card.p14History&&w5Card.p14History.stage===SUBMICRO_P14_C_RETEST_STAGE?w5Card.p14History:null;
           const c0=h?submicroP14Commit({card:h,minute:nov29.minute,disk,updates,bars10m,now,aVoid:w5Card.stage!==SUBMICRO_RED_B_STAGE}):null;
