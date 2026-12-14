@@ -30,6 +30,7 @@ import { tagZonePosition } from "../logic/engine25/volumeTurn/zonePosition.js";
 import { readFinishedTenMinuteBars, readOwnerZones } from "../logic/engine25/volumeTurn/readInputs.js";
 import { readV2Readings } from "../logic/engine25/volumeTurn/readV2Inputs.js";
 import { regularSessionState, sessionOpenMs } from "../logic/engine25/cardsV2Switch.js";
+import { stockPhaseAt } from "../logic/engine25/volumeTurn/sessions.js";
 
 export const VOLUME_TURN_DIR =
   process.env.ENGINE25_VOLUME_TURN_DIR || "/var/data/engine25-volume-turn";
@@ -38,6 +39,7 @@ const MAX_TURNS = 60;
 const BAR_MS = 600_000;
 const STALE_10M_MS = 20 * 60_000; // same limit as the live v2 switch (10m)
 const CATCH_UP_MS = 20 * 60_000; // keep reading the day's last candles after the close
+const EXT_BUDGET_MS = 8_000; // history backfill budget of each extended stream (job cap 45 s)
 
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 const tms = (v) => {
@@ -151,14 +153,29 @@ export function mergeMarkers(existing = [], incoming = [], seenAtUtc) {
   );
 }
 
-function v2StatusFor({ v2, nowMs, latestTenRow }) {
+// v2 status of one stream. REGULAR keeps its original rules; PRE / POST use the same
+// rules on their own phase window (WAITING_FIRST_CANDLE until the phase's first candle).
+function v2StatusFor({ v2, nowMs, latestTenRow, phase = "REGULAR" }) {
   if (!v2.ok) return { status: "V2_UNAVAILABLE", reason: v2.reason || "V2_ERROR" };
   const latest = v2.latest;
+  let open = false;
+  let openMs = null;
+  if (phase === "REGULAR") {
+    open = regularSessionState(nowMs) === "OPEN";
+    openMs = open ? sessionOpenMs(nowMs) : null;
+  } else {
+    const p = stockPhaseAt(nowMs);
+    open = p.phase === phase;
+    openMs = open ? p.startMs : null;
+  }
+  if (!latest) {
+    // Extended latest file holds another phase (or nothing) yet.
+    if (open && nowMs - (openMs + BAR_MS) > STALE_10M_MS) return { status: "V2_UNAVAILABLE", reason: "V2_STALE" };
+    return { status: open ? "WAITING_FIRST_CANDLE" : "V2_UNAVAILABLE", reason: open ? null : "V2_NO_READING_FOR_PHASE" };
+  }
   const endMs = tms(latest?.candleEndUtc);
-  const session = regularSessionState(nowMs);
   if (latest?.runStatus !== "OK") return { status: "V2_UNAVAILABLE", reason: `V2_STATUS_NOT_OK:${latest?.runStatus ?? "MISSING"}` };
-  if (session === "OPEN") {
-    const openMs = sessionOpenMs(nowMs);
+  if (open) {
     if (endMs === null || endMs <= openMs) {
       // No candle of today yet: wait until the first candle + the stale limit.
       if (nowMs - (openMs + BAR_MS) > STALE_10M_MS) return { status: "V2_UNAVAILABLE", reason: "V2_STALE" };
@@ -172,37 +189,29 @@ function v2StatusFor({ v2, nowMs, latestTenRow }) {
   return { status: "OK", reason: null };
 }
 
-// Pure-ish core, all IO injected (tested with synthetic fixtures).
-export async function runVolumeTurn({
-  now = Date.now(),
-  dir = VOLUME_TURN_DIR,
-  readV2Fn = readV2Readings,
-  readBarsFn = readFinishedTenMinuteBars,
-  readZonesFn = readOwnerZones,
-  env,
-} = {}) {
-  const stateFile = path.join(dir, "state.json");
-  const prevRaw = readState(stateFile) || { schema: VOLUME_TURN_SCHEMA, tenMinute: [], hourly: [], turns: [] };
-  const errors = [];
-  const sessionDate = arizonaParts(now).date;
-  // A new session never carries yesterday's sequence.
-  const prev = prevRaw.sessionDate && prevRaw.sessionDate !== sessionDate
-    ? { ...prevRaw, ownerSequence: null, sequenceStatus: null }
-    : prevRaw;
-  const markersFile = path.join(dir, `markers-${sessionDate}.json`);
+// File names per stream. REGULAR keeps its original names (unchanged).
+export function streamFiles(dir, phase, sessionDate) {
+  const tag = phase === "REGULAR" ? "" : `${phase}-`;
+  return {
+    logFile: path.join(dir, `turns-${tag}${sessionDate}.jsonl`),
+    markersFile: path.join(dir, `markers-${tag}${sessionDate}.json`),
+  };
+}
 
-  const sessionActive =
-    regularSessionState(now) === "OPEN" || regularSessionState(now - CATCH_UP_MS) === "OPEN";
-
-  if (!sessionActive) {
-    writeJsonAtomic(stateFile, {
-      ...prev,
-      schema: VOLUME_TURN_SCHEMA,
-      updatedAt: iso(now),
-      status: { ...(prev.status || {}), read: "SESSION_CLOSED", v2Status: "SESSION_CLOSED", at: iso(now) },
-    });
-    return { ok: true, sessionClosed: true, newReadings: 0, errors };
+function streamActive(phase, now) {
+  if (phase === "REGULAR") {
+    return regularSessionState(now) === "OPEN" || regularSessionState(now - CATCH_UP_MS) === "OPEN";
   }
+  return stockPhaseAt(now).phase === phase || stockPhaseAt(now - CATCH_UP_MS).phase === phase;
+}
+
+/**
+ * One stock-cards stream (REGULAR, PRE or POST) for one run. Same logic for every phase;
+ * each phase has its own series, log, markers and sequence (restart at every phase
+ * boundary, #805). Returns the stream's state body (without the file write).
+ */
+async function runStockStream({ phase, prev, now, dir, readV2Fn, readBarsFn, readZonesFn, env, sessionDate, errors, barsCache, budgetMs }) {
+  const { logFile, markersFile } = streamFiles(dir, phase, sessionDate);
 
   // Today's rows only (a new session starts clean).
   const todayOf = (r) => arizonaParts(tms(r.sourceTimestamp)).date === sessionDate;
@@ -212,15 +221,16 @@ export async function runVolumeTurn({
 
   let v2;
   try {
-    v2 = await readV2Fn({ nowMs: now, haveCandles, sessionDateAz: sessionDate, env });
+    v2 = await readV2Fn({ nowMs: now, haveCandles, sessionDateAz: sessionDate, env, phase, ...(budgetMs ? { budgetMs } : {}) });
   } catch (error) {
     v2 = { ok: false, reason: "V2_ERROR", readings: [], errors: [String(error?.message || error)] };
   }
-  errors.push(...(v2.errors || []));
+  errors.push(...(v2.errors || []).map((e) => (phase === "REGULAR" ? e : `${phase}:${e}`)));
 
   const new10 = [];
   const new1h = [];
   for (const c of v2.ok ? v2.readings : []) {
+    if ((c.phase ?? "REGULAR") !== phase) continue; // never mix phases
     const r10 = withStatuses(tenRowFromV2(c), c.tenMinute?.all);
     if (r10) new10.push(r10);
     const r1 = withStatuses(hourRowFromV2(c), c.oneHour?.all);
@@ -229,7 +239,7 @@ export async function runVolumeTurn({
   const tenMinute = mergeSeries(prevTen, new10, 80);
   const hourly = mergeSeries(prevHour, new1h, 12);
   const latestTenRow = tenMinute.length ? tenMinute[tenMinute.length - 1] : null;
-  const v2Status = v2StatusFor({ v2, nowMs: now, latestTenRow });
+  const v2Status = v2StatusFor({ v2, nowMs: now, latestTenRow, phase });
 
   const done = new Set((prev.turns || []).map((t) => t.sourceTimestamp));
   const pending = new10.filter((r) => !done.has(r.sourceTimestamp) && todayOf(r));
@@ -241,14 +251,19 @@ export async function runVolumeTurn({
   let seqNow = prev.ownerSequence || null;
 
   if (pending.length) {
-    // One bar fetch per run that has new finished 10m readings.
+    // One bar fetch per run that has new finished 10m readings (shared by the streams of a run).
     let bars = { barsBySymbol: {}, sources: {}, errors: [] };
-    try {
-      bars = await readBarsFn({ now });
-    } catch (error) {
-      errors.push(`BARS:${error?.message || error}`);
+    if (!barsCache.value) {
+      try {
+        barsCache.value = await readBarsFn({ now });
+      } catch (error) {
+        barsCache.error = `BARS:${error?.message || error}`;
+        barsCache.value = { barsBySymbol: {}, sources: {}, errors: [] };
+      }
+      if (barsCache.error) errors.push(barsCache.error);
+      errors.push(...(barsCache.value.errors || []).map((e) => `BARS:${e}`));
     }
-    errors.push(...(bars.errors || []).map((e) => `BARS:${e}`));
+    bars = barsCache.value;
     barsInfo = { sources: bars.sources || {}, fetchedAt: bars.fetchedAt || null };
     esForSeq = esRows(bars.barsBySymbol?.ES);
     const zones = readZonesFn();
@@ -257,7 +272,6 @@ export async function runVolumeTurn({
     // As the scorer: only readings whose v2 run status is OK exist for the sequence.
     const seqTen = tenMinute.filter((r) => r.runStatus === "OK").map(seqTenRow).filter((r) => r.t !== null && r.c !== null);
     const seqHour = hourly.filter((r) => r.runStatus === "OK").map(seqHourRow).filter((r) => r.t !== null && r.c !== null);
-    const logFile = path.join(dir, `turns-${sessionDate}.jsonl`);
     const logged = logKeys(logFile);
     for (const r of pending) {
       const reading = buildVolumeTurnReading({
@@ -268,6 +282,7 @@ export async function runVolumeTurn({
         zones,
         tagZone: tagZonePosition,
         now,
+        session: phase,
       });
       // Owner sequence as it stood when this reading became available (no lookahead).
       const atMs = Math.max(tms(r.availableAtUtc) ?? tms(r.sourceTimestamp), tms(r.sourceTimestamp));
@@ -313,11 +328,13 @@ export async function runVolumeTurn({
       let markers = prevMarkers;
       if (st.status === "OK") {
         const seqLatest = evaluateOwnerSequence({ ten: seqTen, hourly: seqHour, es: esForSeq, atMs: atLatest });
-        markers = mergeMarkers(prevMarkers, seqLatest.markers, iso(now));
+        const tagged = phase === "REGULAR" ? seqLatest.markers : seqLatest.markers.map((m) => ({ ...m, session: phase }));
+        markers = mergeMarkers(prevMarkers, tagged, iso(now));
       }
       writeJsonAtomic(markersFile, {
         schema: "engine25.volumeTurn.markers.v1",
         sessionDate,
+        ...(phase === "REGULAR" ? {} : { session: phase, lowerConfidence: true }),
         shadowOnly: true,
         evidenceOnly: true,
         updatedAt: iso(now),
@@ -332,6 +349,135 @@ export async function runVolumeTurn({
   turns.sort((a, b) => tms(a.sourceTimestamp) - tms(b.sourceTimestamp));
   const latest = turns.length ? turns[turns.length - 1] : null;
   const stale = latest ? now - tms(latest.sourceTimestamp) > 15 * 60_000 : true;
+  return {
+    pending: pending.length,
+    v2Status,
+    body: {
+      v2: {
+        status: v2Status.status,
+        reason: v2Status.reason,
+        latestCandleStartUtc: v2.latest?.candleStartUtc ?? null,
+        latestAvailableAtUtc: v2.latest?.availableAtUtc ?? null,
+        checkedAt: iso(now),
+      },
+      tenMinute,
+      hourly,
+      turns: turns.slice(-MAX_TURNS),
+      bars: barsInfo,
+      // v2 not OK -> no carried-forward sequence (Sentinel #854); only its last as-of time.
+      ownerSequence: v2Status.status === "OK" ? seqNow : null,
+      lastOwnerSequenceAsOfCandleUtc: seqNow?.sequenceStatus?.asOfCandleUtc ?? prev.lastOwnerSequenceAsOfCandleUtc ?? null,
+      sequenceStatus: v2Status.status === "OK"
+        ? seqNow?.sequenceStatus ?? { status: "UNAVAILABLE", reason: "NO_READING_YET", asOfCandleUtc: null }
+        : { status: "UNAVAILABLE", reason: v2Status.status, asOfCandleUtc: seqNow?.sequenceStatus?.asOfCandleUtc ?? null },
+      status: v2Status.status !== "OK"
+        ? {
+            read: v2Status.status,
+            v2Status: v2Status.status,
+            reason: v2Status.reason,
+            lastReading: latest
+              ? { read: latest.read, sourceTimestamp: latest.sourceTimestamp, freshness: stale ? "STALE" : "FRESH" }
+              : null,
+          }
+        : latest
+          ? {
+              read: latest.read,
+              strength: latest.strength,
+              v2Status: "OK",
+              sourceTimestamp: latest.sourceTimestamp,
+              candleStartUtc: latest.candleStartUtc ?? null,
+              ageMs: Math.max(0, now - tms(latest.sourceTimestamp)),
+              freshness: stale ? "STALE" : "FRESH",
+              sequenceStatus: latest.sequenceStatus ?? { status: "UNAVAILABLE", reason: "SEQUENCE_ERROR" },
+              oneHourWeakening: latest.oneHourWeakening ?? null,
+              tenMinBurst: latest.tenMinBurst ?? null,
+              sequence: latest.sequence ?? null,
+            }
+          : { read: "NONE", v2Status: "OK", freshness: "UNAVAILABLE" },
+    },
+  };
+}
+
+/** Current session label of the moment (stock phases; OVERNIGHT / SESSION_CLOSED come with the futures source). */
+export function sessionLabelAt(now) {
+  return stockPhaseAt(now).phase || "OUTSIDE_STOCK_PHASES";
+}
+
+// Pure-ish core, all IO injected (tested with synthetic fixtures).
+// extendedEnabled: also run the PRE / POST streams (default false here; the CLI turns it on
+// unless ENGINE25_VOLUME_TURN_EXTENDED_ENABLED=0).
+export async function runVolumeTurn({
+  now = Date.now(),
+  dir = VOLUME_TURN_DIR,
+  readV2Fn = readV2Readings,
+  readBarsFn = readFinishedTenMinuteBars,
+  readZonesFn = readOwnerZones,
+  env,
+  extendedEnabled = false,
+} = {}) {
+  const stateFile = path.join(dir, "state.json");
+  const prevRaw = readState(stateFile) || { schema: VOLUME_TURN_SCHEMA, tenMinute: [], hourly: [], turns: [] };
+  const errors = [];
+  const sessionDate = arizonaParts(now).date;
+  // A new session never carries yesterday's sequence.
+  const prev = prevRaw.sessionDate && prevRaw.sessionDate !== sessionDate
+    ? { ...prevRaw, ownerSequence: null, sequenceStatus: null }
+    : prevRaw;
+  const barsCache = { value: null, error: null };
+  const common = { now, dir, readV2Fn, readBarsFn, readZonesFn, env, sessionDate, errors, barsCache };
+
+  // REGULAR first (unchanged logic), so a slow extended read can never starve it.
+  const regularActive = streamActive("REGULAR", now);
+  const reg = regularActive ? await runStockStream({ ...common, phase: "REGULAR", prev }) : null;
+
+  // Extended streams (PRE / POST): own series, own files, own sequence; never mixed with REGULAR.
+  let phases = prev.phases && typeof prev.phases === "object" ? { ...prev.phases } : undefined;
+  let extNew = 0;
+  if (extendedEnabled) {
+    phases = phases || {};
+    for (const phase of ["PRE", "POST"]) {
+      const prevStream = phases[phase] && phases[phase].sessionDate === sessionDate
+        ? phases[phase]
+        : { tenMinute: [], hourly: [], turns: [] };
+      if (!streamActive(phase, now)) {
+        if (phases[phase]) phases[phase] = { ...phases[phase], active: false };
+        continue;
+      }
+      try {
+        const r = await runStockStream({ ...common, phase, prev: prevStream, budgetMs: EXT_BUDGET_MS });
+        extNew += r.pending;
+        phases[phase] = {
+          session: phase,
+          source: "STOCK_CARDS_V2",
+          lowerConfidence: true,
+          active: true,
+          sessionDate,
+          updatedAt: iso(now),
+          ...r.body,
+        };
+      } catch (error) {
+        errors.push(`${phase}:STREAM_ERROR:${error?.message || error}`);
+      }
+    }
+  }
+  const extras = {
+    session: sessionLabelAt(now),
+    ...(phases ? { phases } : {}),
+  };
+
+
+  if (!regularActive) {
+    writeJsonAtomic(stateFile, {
+      ...prev,
+      schema: VOLUME_TURN_SCHEMA,
+      updatedAt: iso(now),
+      ...extras,
+      ...(extendedEnabled ? { extendedErrors: errors } : {}),
+      status: { ...(prev.status || {}), read: "SESSION_CLOSED", v2Status: "SESSION_CLOSED", at: iso(now) },
+    });
+    return { ok: true, sessionClosed: true, newReadings: 0, extendedNewReadings: extNew, errors };
+  }
+
   const state = {
     schema: VOLUME_TURN_SCHEMA,
     shadowOnly: true,
@@ -340,51 +486,12 @@ export async function runVolumeTurn({
     source: "engine25-cards-v2",
     sessionDate,
     updatedAt: iso(now),
-    v2: {
-      status: v2Status.status,
-      reason: v2Status.reason,
-      latestCandleStartUtc: v2.latest?.candleStartUtc ?? null,
-      latestAvailableAtUtc: v2.latest?.availableAtUtc ?? null,
-      checkedAt: iso(now),
-    },
-    tenMinute,
-    hourly,
-    turns: turns.slice(-MAX_TURNS),
-    bars: barsInfo,
-    // v2 not OK -> no carried-forward sequence (Sentinel #854); only its last as-of time.
-    ownerSequence: v2Status.status === "OK" ? seqNow : null,
-    lastOwnerSequenceAsOfCandleUtc: seqNow?.sequenceStatus?.asOfCandleUtc ?? prev.lastOwnerSequenceAsOfCandleUtc ?? null,
-    sequenceStatus: v2Status.status === "OK"
-      ? seqNow?.sequenceStatus ?? { status: "UNAVAILABLE", reason: "NO_READING_YET", asOfCandleUtc: null }
-      : { status: "UNAVAILABLE", reason: v2Status.status, asOfCandleUtc: seqNow?.sequenceStatus?.asOfCandleUtc ?? null },
-    status: v2Status.status !== "OK"
-      ? {
-          read: v2Status.status,
-          v2Status: v2Status.status,
-          reason: v2Status.reason,
-          lastReading: latest
-            ? { read: latest.read, sourceTimestamp: latest.sourceTimestamp, freshness: stale ? "STALE" : "FRESH" }
-            : null,
-        }
-      : latest
-        ? {
-            read: latest.read,
-            strength: latest.strength,
-            v2Status: "OK",
-            sourceTimestamp: latest.sourceTimestamp,
-            candleStartUtc: latest.candleStartUtc ?? null,
-            ageMs: Math.max(0, now - tms(latest.sourceTimestamp)),
-            freshness: stale ? "STALE" : "FRESH",
-            sequenceStatus: latest.sequenceStatus ?? { status: "UNAVAILABLE", reason: "SEQUENCE_ERROR" },
-            oneHourWeakening: latest.oneHourWeakening ?? null,
-            tenMinBurst: latest.tenMinBurst ?? null,
-            sequence: latest.sequence ?? null,
-          }
-        : { read: "NONE", v2Status: "OK", freshness: "UNAVAILABLE" },
+    ...reg.body,
+    ...extras,
     errors,
   };
   writeJsonAtomic(stateFile, state);
-  return { ok: true, newReadings: pending.length, v2Status: v2Status.status, errors };
+  return { ok: true, newReadings: reg.pending, extendedNewReadings: extNew, v2Status: reg.v2Status.status, errors };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -394,9 +501,9 @@ if (isMain) {
     process.exit(0);
   }, HARD_CAP_MS);
   guard.unref();
-  runVolumeTurn()
+  runVolumeTurn({ extendedEnabled: process.env.ENGINE25_VOLUME_TURN_EXTENDED_ENABLED !== "0" })
     .then((r) => {
-      console.log(`[Engine25VolumeTurn] ok v2=${r.v2Status || "-"} newReadings=${r.newReadings} errors=${r.errors.length}`);
+      console.log(`[Engine25VolumeTurn] ok v2=${r.v2Status || "-"} newReadings=${r.newReadings} ext=${r.extendedNewReadings ?? 0} errors=${r.errors.length}`);
       process.exit(0);
     })
     .catch((error) => {

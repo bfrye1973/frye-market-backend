@@ -7,6 +7,10 @@
 import fs from "fs";
 import path from "path";
 import { regularSessionState } from "../cardsV2Switch.js";
+import { stockPhaseAt } from "./sessions.js";
+
+export const EXTENDED_SESSIONS = Object.freeze(["PRE", "POST"]);
+const SESSIONS = new Set(["REGULAR", ...EXTENDED_SESSIONS]);
 
 export const DEFAULT_VOLUME_TURN_DIR = "/var/data/engine25-volume-turn";
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -60,8 +64,9 @@ export function azDate(ms) {
   return new Date(ms + AZ_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-function markersFileFor(dir, date) {
-  const m = readJsonCapped(path.join(dir, `markers-${date}.json`));
+function markersFileFor(dir, date, session = "REGULAR") {
+  const tag = session === "REGULAR" ? "" : `${session}-`;
+  const m = readJsonCapped(path.join(dir, `markers-${tag}${date}.json`));
   return {
     markers: Array.isArray(m.json?.markers) ? sanitizeForRoute(m.json.markers) : [],
     sequenceStatus: m.json?.sequenceStatus ? sanitizeForRoute(m.json.sequenceStatus) : null,
@@ -75,6 +80,7 @@ function markersFor(dir, date) {
 function compactTurn(t) {
   return {
     sourceTimestamp: t?.sourceTimestamp ?? null,
+    session: t?.session ?? "REGULAR",
     candleStartUtc: t?.candleStartUtc ?? null,
     availableAtUtc: t?.availableAtUtc ?? null,
     read: t?.read ?? null,
@@ -121,21 +127,49 @@ export function currentBody({ dir, nowMs = Date.now() } = {}) {
     state,
     sequenceStatus: state.sequenceStatus ?? mf.sequenceStatus ?? null,
     markers: mf.markers,
+    ...extendedBody({ d, date, state, nowMs }),
   };
 }
 
+// Extended stock sessions (PRE / POST): own markers and own freshness, never merged into
+// the REGULAR markers / status above. A phase state not updated for 20 min while its phase
+// is open is STALE (never read as "no turn").
+function extendedBody({ d, date, state, nowMs }) {
+  const phases = state?.phases && typeof state.phases === "object" ? state.phases : null;
+  if (!phases) return {};
+  const current = stockPhaseAt(nowMs).phase;
+  const markersBySession = {};
+  const phaseStatus = {};
+  for (const s of EXTENDED_SESSIONS) {
+    markersBySession[s] = markersFileFor(d, date, s).markers;
+    const ph = phases[s];
+    const upd = Date.parse(String(ph?.updatedAt || ""));
+    const age = Number.isFinite(upd) ? Math.max(0, nowMs - upd) : null;
+    const open = current === s;
+    phaseStatus[s] = !ph
+      ? (open ? "STALE" : "NO_STATE")
+      : open && (age === null || age > STATE_STALE_MS) ? "STALE" : open ? "OK" : "PHASE_CLOSED";
+  }
+  return { currentStockPhase: current, markersBySession, phaseStatus };
+}
+
 /** GET /live/engine25-volume-turn/history?date=YYYY-MM-DD */
-export function historyBody({ dir, date } = {}) {
+// session: REGULAR (default, unchanged) | PRE | POST.
+export function historyBody({ dir, date, session } = {}) {
   const ds = String(date || "");
   if (!DATE_RE.test(ds) || !Number.isFinite(Date.parse(`${ds}T12:00:00Z`))) {
     return { code: 400, body: { ok: false, reason: "BAD_DATE", expected: "YYYY-MM-DD" } };
   }
+  const sess = session === undefined || session === null || session === "" ? "REGULAR" : String(session).toUpperCase();
+  if (!SESSIONS.has(sess)) {
+    return { code: 400, body: { ok: false, reason: "BAD_SESSION", expected: [...SESSIONS] } };
+  }
   const d = dirOf(dir);
-  const mf = markersFileFor(d, ds);
+  const mf = markersFileFor(d, ds, sess);
   const markers = mf.markers;
   const readings = [];
   const seen = new Set(); // dedupe by candle: the first logged line for a candle wins
-  const file = path.join(d, `turns-${ds}.jsonl`);
+  const file = path.join(d, `turns-${sess === "REGULAR" ? "" : `${sess}-`}${ds}.jsonl`);
   let reason = null;
   try {
     const st = fs.statSync(file);
@@ -159,6 +193,10 @@ export function historyBody({ dir, date } = {}) {
   }
   return {
     code: 200,
-    body: { ok: true, shadowOnly: true, evidenceOnly: true, date: ds, sequenceStatus: mf.sequenceStatus, markers, readings, reason },
+    body: {
+      ok: true, shadowOnly: true, evidenceOnly: true, date: ds,
+      ...(sess === "REGULAR" ? {} : { session: sess, lowerConfidence: true }),
+      sequenceStatus: mf.sequenceStatus, markers, readings, reason,
+    },
   };
 }

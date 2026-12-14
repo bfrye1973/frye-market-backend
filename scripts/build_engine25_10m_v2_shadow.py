@@ -15,6 +15,11 @@ Modes
             the candle end; `latest` only moves forward in candle time.
             Also writes the v1-shaped compat cards (data/compat/*_cards_v2.json,
             #826) under the same rules, for the INDEX_CARDS_SOURCE=v2 switch.
+  baseline-ext / build-ext / publish-ext
+            EXTENDED stock sessions (PRE 04:00-09:30 ET, POST close-20:00 ET), #805 design:
+            own module (engine25_10m_v2_ext.py), own baseline per phase+slot, own paths
+            (data/extended/...). Never writes the regular latest/history or the compat
+            (live card) files. Workflow runs them only with ENGINE25_CARDS_V2_EXTENDED_ENABLED=1.
   replay    Offline: per-symbol candle files (<SYM>.json) -> one reading per slot.
             Never downloads. Replay uses today's S&P list (survivorship bias: label it).
 
@@ -38,6 +43,7 @@ from typing import Any, Dict, List, Tuple
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import engine25_10m_v2 as v2  # noqa: E402
+import engine25_10m_v2_ext as v2x  # noqa: E402
 
 DEFAULT_SECTORS_DIR = os.path.join("data", "sectors")
 DEFAULT_SP500 = os.path.join("data", "engine25", "sp500_members.csv")
@@ -196,11 +202,17 @@ def ms_of(iso_s: str) -> int:
 # ------------------------------------------------------------------ modes
 
 def cmd_target(a) -> int:
+    """candleStartUtc / sessionDate are REGULAR only (unchanged). Extended candles are reported
+    separately (extCandleStartUtc, phase) so a regular step can never pick one up."""
     now = parse_now(a.now)
     c = v2.latest_finished_candle(now)
+    x = None if c else v2x.latest_finished_ext_candle(now)
     print(json.dumps({"nowUtc": v2.iso(now), "candleStartUtc": v2.iso(c),
                       "reason": None if c else v2.closed_reason(now),
-                      "sessionDate": v2.session_date(c) if c else None}))
+                      "sessionDate": v2.session_date(c) if c else None,
+                      "phase": "REGULAR" if c else (x[0] if x else None),
+                      "extCandleStartUtc": v2.iso(x[3]) if x else None,
+                      "extSessionDate": x[1] if x else None}))
     return 0
 
 
@@ -366,6 +378,128 @@ def cmd_publish(a) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ extended (PRE / POST)
+
+EXT_LATEST = ("data", "extended", "engine25_cards_v2_extended.json")
+EXT_HISTORY = ("data", "extended", "history")
+
+
+def read_ext_baselines(path: str, session_day: str):
+    """Same fail-closed checks as the regular baseline, per phase and slot."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {}, {"status": "MISSING", "error": type(exc).__name__}
+    if raw.get("schema") != "engine25.cardsV2ExtBaseline@1":
+        return {}, {"status": "INVALID", "error": "schema"}
+    if raw.get("sessionDate") != session_day:
+        return {}, {"status": "STALE", "sessionDate": raw.get("sessionDate")}
+    out, bad = {}, 0
+    limits = {"PRE": 33, "POST": 24}
+    for sym, phases in (raw.get("baselines") or {}).items():
+        try:
+            m = {ph: {int(k): float(v) for k, v in slots.items()} for ph, slots in phases.items()}
+        except (TypeError, ValueError, AttributeError):
+            bad += 1
+            continue
+        if not m or any(ph not in limits or any(not (0 <= k < limits[ph]) or not (v > 0) or v != v
+                                                for k, v in sl.items()) for ph, sl in m.items()):
+            bad += 1
+            continue
+        out[sym] = m
+    return out, {"status": "OK", "sessionDate": session_day, "symbols": len(out), "rejectedSymbols": bad}
+
+
+def cmd_baseline_ext(a) -> int:
+    now = parse_now(a.now)
+    x = v2x.latest_finished_ext_candle(now)
+    if x is None:
+        print("[v2x] no extended candle at the pinned time; baseline not built", flush=True)
+        return 0
+    universe, sp = load_universe(a.sectors_dir), load_sp500(a.sp500)
+    symbols = sorted(set(universe) | set(sp))
+    today = date.fromisoformat(x[1])
+    bars, status, counts = fetch_all(symbols, today - timedelta(days=a.days), today)
+    base = {}
+    for s, b in bars.items():
+        m = v2x.build_ext_baseline(v2.clean_bars(b), today.isoformat())
+        if m:
+            base[s] = {ph: {str(k): round(v, 2) for k, v in sl.items()} for ph, sl in m.items()}
+    write_json(a.out, {"schema": "engine25.cardsV2ExtBaseline@1", "sessionDate": today.isoformat(),
+                       "builtAtUtc": v2.iso(int(time.time() * 1000)), "symbols": len(base),
+                       "fetch": counts, "baselines": base})
+    print(f"[v2x] ext baseline {len(base)}/{len(symbols)} -> {a.out}", flush=True)
+    return 0
+
+
+def cmd_build_ext(a) -> int:
+    universe, sp = load_universe(a.sectors_dir), load_sp500(a.sp500)
+    now = parse_now(a.now)
+    meta = {"universeSize": len(universe), "sp500Members": len(sp), "sp500AsOf": SP500_AS_OF,
+            "polygonCalls": 0}
+    x = v2x.latest_finished_ext_candle(now)
+    if x is None:
+        reading = v2x.build_ext_reading({}, universe, sp, now, extra_meta=meta, include_1h=a.with_1h)
+    else:
+        symbols = sorted(set(universe) | set(sp))
+        today = date.fromisoformat(x[1])
+        bars, status, counts = fetch_all(symbols, today - timedelta(days=6), today + timedelta(days=1))
+        meta.update({"polygonCalls": len(symbols), "fetch": counts})
+        baselines, bstat = (read_ext_baselines(a.baseline, today.isoformat()) if a.baseline
+                            else ({}, {"status": "MISSING"}))
+        meta["baseline"] = bstat
+        reading = v2x.build_ext_reading(bars, universe, sp, now, fetch_status=status, baselines=baselines,
+                                        extra_meta=meta, built_at_ms=int(time.time() * 1000),
+                                        include_1h=a.with_1h)
+    write_json(a.out, reading)
+    t = ((reading.get("tenMinute") or {}).get("views") or {}).get("all", {}).get("totals", {})
+    print(f"[v2x] {reading['status']} phase={reading.get('phase')} 10m={(reading.get('tenMinute') or {}).get('candleAz')} "
+          f"volBuy={t.get('volumeBuyPct')} up={t.get('stocksUpPct')} cov={t.get('coveragePct')}", flush=True)
+    return 0
+
+
+def publish_ext(reading: Dict[str, Any], root: Path, now_ms: int) -> str:
+    """Extended readings only, to data/extended/... (same one-file-per-candle, better-only
+    replace within 15 min, latest-only-forward rules as REGULAR). Never touches the regular
+    latest / history files or the compat (live card) files."""
+    ten = reading.get("tenMinute")
+    if (reading.get("schema") != v2x.EXT_SCHEMA or not ten or "views" not in ten
+            or reading.get("phase") not in v2x.PHASES or reading.get("status") not in STATUS_RANK):
+        return "SKIP_NO_CANDLE"
+    start = ms_of(ten["candleStartUtc"])
+    dt = datetime.fromtimestamp(start / 1000, v2.AZ)
+    rel = root.joinpath(*EXT_HISTORY) / f"{dt:%Y-%m-%d}" / f"{dt:%H%M}.json"
+    action, prior, rev = "WRITE", [], 1
+    if rel.exists():
+        old = json.loads(rel.read_text(encoding="utf-8"))
+        late = now_ms - (start + v2.BAR_MS) > REPLACE_WINDOW_MS
+        if late or not _better(reading, old):
+            return "KEEP_EXISTING"
+        action = "REPLACE"
+        prior = list(old.get("priorRevisions") or []) + [_compact(old)]
+        rev = int((old.get("publication") or {}).get("revision", 1)) + 1
+    reading = dict(reading, publication={"publishedAtUtc": v2.iso(now_ms), "revision": rev},
+                   priorRevisions=prior)
+    write_json(rel, reading)
+    latest = root.joinpath(*EXT_LATEST)
+    cur = None
+    if latest.exists():
+        try:
+            cur = json.loads(latest.read_text(encoding="utf-8"))
+        except Exception:
+            cur = None
+    cur_start = ms_of(cur["tenMinute"]["candleStartUtc"]) if cur and cur.get("tenMinute") else -1
+    if start > cur_start or (start == cur_start and action == "REPLACE"):
+        write_json(latest, reading)
+    return action
+
+
+def cmd_publish_ext(a) -> int:
+    reading = json.loads(Path(a.reading).read_text(encoding="utf-8"))
+    print(publish_ext(reading, Path(a.root), parse_now(a.now)))
+    return 0
+
+
 def cmd_replay(a) -> int:
     universe, sp = load_universe(a.sectors_dir), load_sp500(a.sp500)
     bars, status = {}, {}
@@ -419,9 +553,18 @@ def main(argv=None) -> int:
     r = sub.add_parser("replay"); r.add_argument("--bars-dir", required=True)
     r.add_argument("--date", required=True); r.add_argument("--out-dir", required=True)
     r.add_argument("--with-1h", action="store_true")
+    bx = sub.add_parser("baseline-ext"); bx.add_argument("--out", required=True)
+    bx.add_argument("--days", type=int, default=32); bx.add_argument("--now")
+    cx = sub.add_parser("build-ext"); cx.add_argument("--out", required=True)
+    cx.add_argument("--baseline"); cx.add_argument("--now")
+    cx.add_argument("--with-1h", action="store_true")
+    px = sub.add_parser("publish-ext"); px.add_argument("--reading", required=True)
+    px.add_argument("--root", required=True); px.add_argument("--now")
     a = ap.parse_args(argv)
     return {"target": cmd_target, "baseline": cmd_baseline, "build": cmd_build,
-            "publish": cmd_publish, "compat": cmd_compat, "replay": cmd_replay}[a.mode](a)
+            "publish": cmd_publish, "compat": cmd_compat, "replay": cmd_replay,
+            "baseline-ext": cmd_baseline_ext, "build-ext": cmd_build_ext,
+            "publish-ext": cmd_publish_ext}[a.mode](a)
 
 
 if __name__ == "__main__":

@@ -1255,3 +1255,11 @@ Newest at the bottom. One short entry per work session.
 - Next: persistence plan in `docs/engine25/STATE.md`. Waits on owner: merge (not while price is at a zone); turn on `ENGINE25_ES_CONTINUOUS=1` after Engine 11 Option B is live.
 - Review round (#863): Sentinel APPROVE; Engine 25 reviewer CHANGES applied — live set rebuilt (zone-aware, classification, context) after history changes files; `degraded.reasons` adds MARKET_HEALTH_MISSING / LIVE_SET_MAY_DISAGREE; zone-aware `NO_CONTEXT` when market health is also missing; timeouts (process group) on market-health / replay / composite; per-step cooldown, composite runs after a late replay failure; 3 replay files added to the check. Follow-up in STATE.md: Trader View freshness label.
 - #863 add-on (manager): Core refresh waits up to 240 s (`ENGINE25_CORE_REFRESH_WAIT_MS`) for a running LIVE / FULL refresh instead of 409 at once; 409 still on timeout, Core-on-Core, or a second waiting Core. LIVE unchanged (skips while busy). 4 new tests in the core contract suite.
+
+## 2026-12-14 — Engine 25 Builder (Claude): Volume Turn extended stock sessions PRE / POST (Part A, shadow)
+- Owner 14:52 AZ: extend the Volume Turn to all ES hours. Branch `engine25-volume-turn-extended-20261214`.
+- Probe (no new cost, aggregate counts only, private repo `frye-market-data` branch `engine25-probes`): mega names trade every PRE/POST/overnight slot; typical S&P 500 names have a bar in ~6–12 % of extended 10m slots; ~40 % of S&P names trade per 30 min at 06:30–09:00 ET. Extended readings are lower-confidence by nature.
+- Cards v2: new `scripts/engine25_10m_v2_ext.py` + CLI `baseline-ext/build-ext/publish-ext`; own baselines per phase+slot, 10 % coverage floor (draft), `lowerConfidence`, `top10VolumeSharePct`; publishes only `data/extended/`. Workflow steps gated by `ENGINE25_CARDS_V2_EXTENDED_ENABLED=1`. Regular reading proven unchanged with extended bars present (test).
+- Volume Turn: REGULAR stream unchanged and first; PRE/POST streams with own files and sequence (restart at phase boundary); routes add `phaseStatus`, `markersBySession`, `history?session=`.
+- Tests: 12 Python (ext) + 72 existing; JS 6 new + 54 existing + parity OK.
+- Waits on owner: merge (not while price is at a zone), enable the variable, extend Task Scheduler, OK 10 % floor and call volume. Part B (overnight futures) next.

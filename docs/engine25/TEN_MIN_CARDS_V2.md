@@ -67,3 +67,29 @@ Status: **shadow, OFF until the owner turns it on. 1h reading OFF unless `ENGINE
 2. Render (core service) → env `INDEX_CARDS_V2_READ_TOKEN` = that token. Open `/live/index-cards-status`: `v2Reachable: true`, `v2Check: "OK"` during the session.
 3. Render env `INDEX_CARDS_SOURCE=v2`. Switch back: `INDEX_CARDS_SOURCE=v1` (or delete it).
 4. A setting change restarts the server: **not while price is at a zone** (Engine 26 must show WAIT).
+
+## Extended stock sessions: PRE and POST (shadow, OFF until the owner turns it on) — 2026-12-14
+Owner OK 2026-12-14 14:52 AZ (extend the Volume Turn to all ES hours). Design from #805 ("each phase uses only candles from that phase; baselines per phase and slot; extended never sets card colors"); the assignment names the phases `PRE` and `POST` (the #805 draft called both `EXTENDED_HOURS`).
+
+**Probe (2026-12-14, no new cost):** 110 symbols through the backend's `/api/v1/ohlc` 10m route (Massive Stocks Advanced aggregates, which include extended and overnight trades). Aggregate counts only; the summary is in the private repo `frye-market-data`, branch `engine25-probes`, `probes/2026-12-14-extended-hours-probe.json`. Findings (Dec 8–11, 14):
+- 10 mega names (AAPL, NVDA, SPY, QQQ …): a bar in **every** PRE, POST and overnight 10m slot.
+- Random 25 S&P 500 names: median **~6–9 %** of PRE slots and **~4–12 %** of POST slots have a bar; extended volume ≈ 2 % (PRE) and < 1 % (POST) of the day. Overnight (21:00–04:00) almost empty.
+- 100 random S&P 500 names, share with **any** bar per 30 min: 04:00–06:30 ET 22–28 %, 06:30–09:00 37–46 %, 16:00–16:30 60 %, 16:30–20:00 29–47 %, 21:00–04:00 10–24 %.
+- Random 25 non-S&P names: PRE/POST mostly empty.
+- So a PRE/POST 10m candle covers a minority of stocks; the reading is a **lower-confidence** read dominated by the most liquid names (concentration published).
+- Side finding (not changed here): `/api/v1/ohlc` 10m bars are stamped at :x4 (Polygon aligns multi-minute buckets to the millisecond `from` of the request), not at clock 10-minute marks. The v2 builder uses date ranges (aligned) and is not affected.
+
+**Phases (America/New_York, NYSE session days only):** `PRE` 04:00 → 09:30 (33 slots), `REGULAR` (unchanged), `POST` close → close + 4 h (16:00–20:00, 24 slots; early-close days 13:00–17:00 — choice for owner review). No phase on weekends / NYSE holidays.
+
+**Rules (code: `scripts/engine25_10m_v2_ext.py`, CLI modes `baseline-ext`, `build-ext`, `publish-ext`):**
+- Only the phase's own bars of that day. Direction vs the previous slot of the **same phase**; first slot = bar direction; no gap vs the regular close. NH/NL and 3-close momentum inside the phase only.
+- 1h = clock hours inside the phase: PRE 04–05 … 08–09 and **09:00–09:30 (partial, 30 min)**; POST 16–17 … 19–20. Same endpoint policy as the regular 1h. No slow comparator.
+- RVOL baseline per **phase and slot** (median of the same slot over the last 20 session days, ≥ 5 days with a bar; built once per day from a 32-day fetch, Actions cache key `e25v2-ext-baseline-<day>`). Stocks without a baseline stay out of weighted metrics.
+- Status machinery as REGULAR, but the coverage floor is **10 %** (`EXT_LOW_COVERAGE_PCT`, REGULAR uses 50 %) — **draft, owner review**. Below it: view THIN, run `LOW_COVERAGE`. Every extended file and view carries `lowerConfidence: true`; each view adds `top10VolumeSharePct` (concentration).
+- Never written to `data/engine25_cards_v2.json`, `data/history/`, or `data/compat/*` (the live card files). The live switch keeps serving REGULAR only. Extended never sets colors.
+
+**Publishing (private repo, branch `engine25-cards-v2`):** `data/extended/history/YYYY-MM-DD/HHMM.json` (AZ time of candle start) and `data/extended/engine25_cards_v2_extended.json` (latest extended reading of either phase; it carries `phase`). Same one-file-per-candle / better-only replace within 15 min / latest-only-forward rules.
+
+**Workflow:** `target` keeps `candleStartUtc`/`sessionDate` REGULAR-only and adds `phase`, `extCandleStartUtc`, `extSessionDate`; separate extended steps run only when repo variable **`ENGINE25_CARDS_V2_EXTENDED_ENABLED=1`** (owner). Extra GitHub cron lines cover 08–12 and 22–01 UTC (unreliable; the owner's Task Scheduler is the real trigger and must be extended to 02:00–18:00 AZ to cover PRE and POST).
+
+**Calls (owner to confirm before enabling, no new cost on the unlimited plan):** ~5,484 per extended 10m run × 57 extended candles/day ≈ **313,000 calls/day**, plus one 32-day baseline fetch (5,484) per day. GitHub Actions minutes: public repo.
