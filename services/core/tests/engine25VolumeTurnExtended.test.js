@@ -167,7 +167,9 @@ test("job: PRE stream runs the owner sequence on its own files; REGULAR untouche
   const cur = currentBody({ dir, nowMs: Date.parse("2026-12-14T12:35:00Z") });
   assert.equal(cur.currentStockPhase, "PRE");
   assert.equal(cur.phaseStatus.PRE, "OK");
-  assert.equal(cur.markersBySession.PRE.length, 3);
+  assert.equal(cur.markersBySession.PRE.markers.length, 3);
+  assert.deepEqual([cur.markersBySession.PRE.markersFile, cur.markersBySession.POST.markersFile, cur.markersBySession.POST.markersReason],
+    ["OK", "NOT_FOUND", "MARKERS_NOT_FOUND"]);
   assert.equal(cur.markers.length, 0); // REGULAR markers unchanged (none)
   const stale = currentBody({ dir, nowMs: Date.parse("2026-12-14T13:10:00Z") });
   assert.equal(stale.phaseStatus.PRE, "STALE");
@@ -222,5 +224,36 @@ test("routes report the markers file status (OK / NOT_FOUND / FILE_TOO_LARGE / R
   fs.writeFileSync(path.join(dir, "markers-POST-2026-12-14.json"), Buffer.alloc(8 * 1024 * 1024 + 1, 32));
   h = historyBody({ dir, date: "2026-12-14", session: "POST" });
   assert.deepEqual([h.body.markersFile, h.body.markers], ["FILE_TOO_LARGE", []]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("phaseStatus carries the stream's own unknown state, never OK for an unreadable stream", async () => {
+  const fx = preFx();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vtx-"));
+  const d = deps(fx, dir);
+  d.readV2Fn = async () => ({ ok: false, reason: "V2_FETCH_FAILED", readings: [], errors: [] });
+  await runVolumeTurn({ ...d, now: Date.parse("2026-12-14T12:12:00Z") });
+  const cur = currentBody({ dir, nowMs: Date.parse("2026-12-14T12:13:00Z") });
+  assert.equal(cur.phaseStatus.PRE, "V2_UNAVAILABLE");
+  assert.equal(cur.phaseStatus.POST, "NO_STATE");
+  assert.equal(cur.markersBySession.PRE.markersFile, "NOT_FOUND");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("REGULAR state is written before the extended streams: a hanging PRE read never drops it", async () => {
+  const fx = preFx();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vtx-"));
+  const d = deps(fx, dir);
+  d.readV2Fn = (args) => (args.phase === "REGULAR"
+    ? Promise.resolve({ ok: false, reason: "V2_FETCH_FAILED", readings: [], errors: [] })
+    : new Promise(() => {})); // PRE never answers
+  const now = Date.parse("2026-12-14T14:45:00Z"); // 09:45 ET: REGULAR open, PRE in catch-up
+  const run = runVolumeTurn({ ...d, now });
+  await new Promise((r) => setTimeout(r, 100));
+  const state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  assert.equal(state.session, "REGULAR");
+  assert.equal(state.status.read, "V2_UNAVAILABLE");
+  assert.equal(state.updatedAt, "2026-12-14T14:45:00Z");
+  void run; // left pending on purpose (the job's hard cap ends it in production)
   fs.rmSync(dir, { recursive: true, force: true });
 });

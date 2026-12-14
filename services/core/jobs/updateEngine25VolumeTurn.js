@@ -426,15 +426,46 @@ export async function runVolumeTurn({
   const barsCache = { value: null, error: null };
   const common = { now, dir, readV2Fn, readBarsFn, readZonesFn, env, sessionDate, errors, barsCache };
 
-  // REGULAR first (unchanged logic), so a slow extended read can never starve it.
+  // REGULAR first (unchanged logic) and its state is WRITTEN before any other stream runs, so a
+  // slow extended read (or the job's hard cap) can never drop the regular reading.
   const regularActive = streamActive("REGULAR", now);
-  const reg = regularActive ? await runStockStream({ ...common, phase: "REGULAR", prev }) : null;
+  const prevPhases = prev.phases && typeof prev.phases === "object" ? { ...prev.phases } : undefined;
+  let state;
+  let regResult = null;
+  if (regularActive) {
+    regResult = await runStockStream({ ...common, phase: "REGULAR", prev });
+    state = {
+      schema: VOLUME_TURN_SCHEMA,
+      shadowOnly: true,
+      evidenceOnly: true,
+      noVote: true,
+      source: "engine25-cards-v2",
+      sessionDate,
+      updatedAt: iso(now),
+      ...regResult.body,
+      session: sessionLabelAt(now),
+      ...(prevPhases ? { phases: prevPhases } : {}),
+      errors,
+    };
+  } else {
+    state = {
+      ...prev,
+      schema: VOLUME_TURN_SCHEMA,
+      updatedAt: iso(now),
+      session: sessionLabelAt(now),
+      ...(prevPhases ? { phases: prevPhases } : {}),
+      errors,
+      // Frontends (#324, #329) read SESSION_CLOSED for the regular block: kept.
+      status: { ...(prev.status || {}), read: "SESSION_CLOSED", v2Status: "SESSION_CLOSED", at: iso(now) },
+    };
+  }
+  writeJsonAtomic(stateFile, state);
 
   // Extended streams (PRE / POST): own series, own files, own sequence; never mixed with REGULAR.
-  let phases = prev.phases && typeof prev.phases === "object" ? { ...prev.phases } : undefined;
+  // Each one writes its own section of state.json when it finishes.
   let extNew = 0;
   if (extendedEnabled) {
-    phases = phases || {};
+    const phases = state.phases ? { ...state.phases } : {};
     for (const phase of ["PRE", "POST"]) {
       const prevStream = phases[phase] && phases[phase].sessionDate === sessionDate
         ? phases[phase]
@@ -458,40 +489,19 @@ export async function runVolumeTurn({
       } catch (error) {
         errors.push(`${phase}:STREAM_ERROR:${error?.message || error}`);
       }
+      state = { ...state, phases: { ...phases }, errors };
+      writeJsonAtomic(stateFile, state);
+    }
+    if (!state.phases) {
+      state = { ...state, phases };
+      writeJsonAtomic(stateFile, state);
     }
   }
-  const extras = {
-    session: sessionLabelAt(now),
-    ...(phases ? { phases } : {}),
-  };
-
 
   if (!regularActive) {
-    writeJsonAtomic(stateFile, {
-      ...prev,
-      schema: VOLUME_TURN_SCHEMA,
-      updatedAt: iso(now),
-      ...extras,
-      ...(extendedEnabled ? { extendedErrors: errors } : {}),
-      status: { ...(prev.status || {}), read: "SESSION_CLOSED", v2Status: "SESSION_CLOSED", at: iso(now) },
-    });
     return { ok: true, sessionClosed: true, newReadings: 0, extendedNewReadings: extNew, errors };
   }
-
-  const state = {
-    schema: VOLUME_TURN_SCHEMA,
-    shadowOnly: true,
-    evidenceOnly: true,
-    noVote: true,
-    source: "engine25-cards-v2",
-    sessionDate,
-    updatedAt: iso(now),
-    ...reg.body,
-    ...extras,
-    errors,
-  };
-  writeJsonAtomic(stateFile, state);
-  return { ok: true, newReadings: reg.pending, extendedNewReadings: extNew, v2Status: reg.v2Status.status, errors };
+  return { ok: true, newReadings: regResult.pending, extendedNewReadings: extNew, v2Status: regResult.v2Status.status, errors };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

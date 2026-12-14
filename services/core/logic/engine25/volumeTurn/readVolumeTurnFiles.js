@@ -142,6 +142,23 @@ export function currentBody({ dir, nowMs = Date.now() } = {}) {
   };
 }
 
+// Status of one stream as the route shows it. Open phase: no state / not updated for 20 min ->
+// STALE; the stream's own unknown states (V2_UNAVAILABLE, WAITING_FIRST_CANDLE, ...) pass through;
+// OK only when the stream itself read OK and is fresh. Closed phase: PHASE_CLOSED.
+const STREAM_OK_READS = new Set(["TURNING_TO_BUYERS", "TURNING_TO_SELLERS", "NONE"]);
+export function streamStatus({ stream, open, nowMs, closedLabel = "PHASE_CLOSED" }) {
+  if (!open) return stream ? closedLabel : "NO_STATE";
+  if (!stream) return "STALE";
+  const upd = Date.parse(String(stream.updatedAt || ""));
+  const age = Number.isFinite(upd) ? Math.max(0, nowMs - upd) : null;
+  if (age === null || age > STATE_STALE_MS) return "STALE";
+  const read = stream.status?.read;
+  if (!STREAM_OK_READS.has(read)) return codeOnly(read || "UNKNOWN");
+  if (stream.status?.freshness === "STALE") return "STALE";
+  if (stream.sequenceStatus && stream.sequenceStatus.status !== "OK") return `SEQUENCE_${codeOnly(stream.sequenceStatus.reason || "UNAVAILABLE")}`;
+  return "OK";
+}
+
 // Extended stock sessions (PRE / POST): own markers and own freshness, never merged into
 // the REGULAR markers / status above. A phase state not updated for 20 min while its phase
 // is open is STALE (never read as "no turn").
@@ -152,14 +169,10 @@ function extendedBody({ d, date, state, nowMs }) {
   const markersBySession = {};
   const phaseStatus = {};
   for (const s of EXTENDED_SESSIONS) {
-    markersBySession[s] = markersFileFor(d, date, s).markers;
-    const ph = phases[s];
-    const upd = Date.parse(String(ph?.updatedAt || ""));
-    const age = Number.isFinite(upd) ? Math.max(0, nowMs - upd) : null;
-    const open = current === s;
-    phaseStatus[s] = !ph
-      ? (open ? "STALE" : "NO_STATE")
-      : open && (age === null || age > STATE_STALE_MS) ? "STALE" : open ? "OK" : "PHASE_CLOSED";
+    const mf = markersFileFor(d, date, s);
+    // Each session carries its own markers-file status: a missing / unreadable file is unknown, never "no turn".
+    markersBySession[s] = { markers: mf.markers, markersFile: mf.markersFile, markersReason: mf.markersReason };
+    phaseStatus[s] = streamStatus({ stream: phases[s], open: current === s, nowMs });
   }
   return { currentStockPhase: current, markersBySession, phaseStatus };
 }
