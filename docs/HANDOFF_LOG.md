@@ -1261,3 +1261,14 @@ Newest at the bottom. One short entry per work session.
 - Next: persistence plan in `docs/engine25/STATE.md`. Waits on owner: merge (not while price is at a zone); turn on `ENGINE25_ES_CONTINUOUS=1` after Engine 11 Option B is live.
 - Review round (#863): Sentinel APPROVE; Engine 25 reviewer CHANGES applied — live set rebuilt (zone-aware, classification, context) after history changes files; `degraded.reasons` adds MARKET_HEALTH_MISSING / LIVE_SET_MAY_DISAGREE; zone-aware `NO_CONTEXT` when market health is also missing; timeouts (process group) on market-health / replay / composite; per-step cooldown, composite runs after a late replay failure; 3 replay files added to the check. Follow-up in STATE.md: Trader View freshness label.
 - #863 add-on (manager): Core refresh waits up to 240 s (`ENGINE25_CORE_REFRESH_WAIT_MS`) for a running LIVE / FULL refresh instead of 409 at once; 409 still on timeout, Core-on-Core, or a second waiting Core. LIVE unchanged (skips while busy). 4 new tests in the core contract suite.
+
+### 2026-12-14 — Engine 4 Lead
+- Merged #783/#784 (Dec 11): Engine 4 card shows the last 4 5m bar reads and "Toward GO n/2".
+- Merged #869: ES bar archive keeps each day's contract across the ESZ6 -> ESH7 roll (would have overwritten Dec 1-11 ESZ6 bars with back-month ESH7 at the 14:05 run). Check of tonight's archive scheduled 15:00 AZ.
+- Locked in ENGINE4.md: Engine 25 Volume Turn + Engine 29 summary as shadow inputs (no vote, unknown on stale, scorecard after 1-2 weeks, owner decides).
+- Found: Nov 30-Dec 2 paper trades (4) were filled at the planned midline while ES was 22-37 pts away -> invalid; fills since Dec 4 match 1m bars. Dec 4 long ran +51 and closed -38 (Engine 8 management). Root cause of the fake fills not traced yet.
+- Built the Engine 4 shadow GO (`logic/engine4/shadow/`, switch ENGINE4_SHADOW_ENABLED, default OFF): market control + Engine 22 map + trigger (Engine 25 Volume Turn / Engine 29 trap / v8) - blockers; own per-zone visit; day log + /live/engine4-shadow; replay + daily scorecard scripts; 18 tests.
+- Found: Engine 6 gate requires v8.state === "CONFIRMED" but v8 publishes "<SIDE>_CONFIRMED" -> every v8 confirmation blocked as COMPLETED_BAR_EVIDENCE_INVALID. Reported to owner (fix belongs to the gate owner).
+- Found: Engine 26 visitId switches between two ids for one zone (Dec 11, starts 8:30 and 12:30).
+- Next: owner merges, sets ENGINE4_SHADOW_ENABLED=yes (outside a zone); Engine 29 ships `logic/engine29/forEngine4/index.js` (readEngine29ForEngine4); first scorecard after Tue Dec 15; Trader View card line (separate PR, preview first).
+- Waiting on owner: Engine 4 Learner schedule; #688 preview; old Engine 4 removal plan (step 1).
