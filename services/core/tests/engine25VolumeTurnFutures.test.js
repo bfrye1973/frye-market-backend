@@ -23,6 +23,7 @@ import { currentBody, historyBody } from "../logic/engine25/volumeTurn/readVolum
 const B = 600_000;
 const H = 3_600_000;
 const T = (s) => Date.parse(s);
+const h0 = (dir) => historyBody({ dir, date: "2026-12-15", source: "INDEX_FUTURES" });
 const FORBIDDEN = /\b(BUY|SELL|LONG|SHORT|GO)\b/;
 const ROOTS = ["ES", "NQ", "RTY", "YM"];
 const START = T("2026-12-14T23:00:00Z"); // Mon 18:00 ET -> Globex trade date 2026-12-15
@@ -210,7 +211,8 @@ test("job: overnight weakening then burst -> BURST_AFTER_WEAKENING from INDEX_FU
 
   const nowR = W22 + 3 * B + 6 * 60_000;
   const cur = currentBody({ dir, nowMs: nowR });
-  assert.deepEqual([cur.esSession, cur.futuresStatus, cur.futuresMarkers.length], ["OVERNIGHT", "OK", 3]);
+  assert.deepEqual([cur.esSession, cur.futuresStatus, cur.futuresMarkers.length, cur.futuresMarkersFile], ["OVERNIGHT", "OK", 3, "OK"]);
+  assert.equal(h0(dir).body.markersFile, "OK");
   assert.equal(currentBody({ dir, nowMs: nowR + 30 * 60_000 }).futuresStatus, "STALE");
   const h = historyBody({ dir, date: "2026-12-15", source: "INDEX_FUTURES" });
   assert.equal(h.body.source, "INDEX_FUTURES");

@@ -198,3 +198,29 @@ test("job: extended v2 unreadable -> PRE says V2_UNAVAILABLE, never NONE; disabl
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir2, "state.json"), "utf8")).phases, undefined);
   fs.rmSync(dir2, { recursive: true, force: true });
 });
+
+test("routes report the markers file status (OK / NOT_FOUND / FILE_TOO_LARGE / READ_FAILED)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vtm-"));
+  const now = Date.parse("2026-12-14T18:00:00Z");
+  // No state, no markers file -> NOT_FOUND (unknown), not "no markers".
+  let cur = currentBody({ dir, nowMs: now });
+  assert.deepEqual([cur.markersFile, cur.markersReason], ["NOT_FOUND", "MARKERS_NOT_FOUND"]);
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ sessionDate: "2026-12-14", updatedAt: "2026-12-14T17:55:00Z", status: { read: "NONE" } }));
+  cur = currentBody({ dir, nowMs: now });
+  assert.deepEqual([cur.markersFile, cur.markersReason, cur.markers], ["NOT_FOUND", "MARKERS_NOT_FOUND", []]);
+  let h = historyBody({ dir, date: "2026-12-14" });
+  assert.deepEqual([h.body.markersFile, h.body.markersReason], ["NOT_FOUND", "MARKERS_NOT_FOUND"]);
+  // A file with no markers -> OK and [].
+  fs.writeFileSync(path.join(dir, "markers-2026-12-14.json"), JSON.stringify({ markers: [] }));
+  cur = currentBody({ dir, nowMs: now });
+  assert.deepEqual([cur.markersFile, cur.markersReason, cur.markers], ["OK", null, []]);
+  // Unparseable -> READ_FAILED; extended session file the same way.
+  fs.writeFileSync(path.join(dir, "markers-PRE-2026-12-14.json"), "{not json");
+  h = historyBody({ dir, date: "2026-12-14", session: "PRE" });
+  assert.deepEqual([h.body.markersFile, h.body.markersReason], ["READ_FAILED", "MARKERS_READ_FAILED"]);
+  // Too large -> FILE_TOO_LARGE (size cap 8 MB, never read).
+  fs.writeFileSync(path.join(dir, "markers-POST-2026-12-14.json"), Buffer.alloc(8 * 1024 * 1024 + 1, 32));
+  h = historyBody({ dir, date: "2026-12-14", session: "POST" });
+  assert.deepEqual([h.body.markersFile, h.body.markers], ["FILE_TOO_LARGE", []]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
