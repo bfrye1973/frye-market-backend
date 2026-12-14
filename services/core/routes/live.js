@@ -12,6 +12,7 @@
 //   /live/pills             -> { stamp5, stamp10, sectors:{ <11>:{ d5m, d10m } } }
 //   /live/index-cards-v2/:tf -> v2 index cards preview (10m | 1h), read-only (#837)
 //   /live/engine25-volume-turn[/history?date=] -> Volume Turn add-on (SHADOW), read-only
+//   /live/engine29-for-engine4[/history?date=] -> Engine 29 -> Engine 4 feed (SHADOW, #873), read-only
 //   /live/engine4-shadow[/history?date=]       -> Engine 4 shadow GO (SHADOW), read-only (bodies in routes/engine4Shadow.js)
 //
 // Stabilizer update:
@@ -24,6 +25,7 @@
 import express from "express";
 import { getCardsV2Switch, PREVIEW_TF, PREVIEW_BAD_TF } from "../logic/engine25/cardsV2Switch.js";
 import { currentBody as volumeTurnCurrent, historyBody as volumeTurnHistory } from "../logic/engine25/volumeTurn/readVolumeTurnFiles.js";
+import { engine29ForEngine4CurrentBody, engine29ForEngine4HistoryBody } from "../logic/engine29/forEngine4/engine29ForEngine4DayFile.js";
 import { currentBody as engine4ShadowCurrent, historyBody as engine4ShadowHistory } from "./engine4Shadow.js";
 
 const liveRouter = express.Router();
@@ -460,12 +462,36 @@ liveRouter.get("/engine25-volume-turn/history", (req, res) => {
   return res.status(out.code).send(JSON.stringify(out.body));
 });
 
+// Engine 29 -> Engine 4 feed (SHADOW, evidence only, #873): Engine 29's own
+// saved state and day files, read-only. Never writes, never builds.
+liveRouter.get("/engine29-for-engine4", (req, res) => {
+  let body;
+  try {
+    body = engine29ForEngine4CurrentBody(req.query || {});
+  } catch {
+    body = { ok: false, reason: "ENGINE29_FOR_ENGINE4_READ_ERROR", shadowOnly: true, evidenceOnly: true };
+  }
+  setNoStore(res);
+  return res.status(200).send(JSON.stringify(body));
+});
+
 // Engine 4 shadow GO (SHADOW, evidence only): the shadow's own files, read-only.
 liveRouter.get("/engine4-shadow", (_req, res) => {
   let body;
   try { body = engine4ShadowCurrent(); } catch { body = { ok: false, reason: "ENGINE4_SHADOW_READ_ERROR" }; }
   setNoStore(res);
   return res.status(200).send(JSON.stringify(body));
+});
+
+liveRouter.get("/engine29-for-engine4/history", (req, res) => {
+  let out;
+  try {
+    out = engine29ForEngine4HistoryBody({ date: req.query?.date });
+  } catch {
+    out = { code: 200, body: { ok: false, reason: "ENGINE29_FOR_ENGINE4_READ_ERROR" } };
+  }
+  setNoStore(res);
+  return res.status(out.code).send(JSON.stringify(out.body));
 });
 
 liveRouter.get("/engine4-shadow/history", (req, res) => {
