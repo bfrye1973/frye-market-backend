@@ -1,41 +1,41 @@
 {
   "version": "5m-deltas-r12.8",
-  "deltasUpdatedAt": "2026-12-14T17:20:54.874968+00:00",
-  "sourceUpdatedAt": "2026-12-14T17:15:46Z",
+  "deltasUpdatedAt": "2026-12-14T17:25:53.247581+00:00",
+  "sourceUpdatedAt": "2026-12-14T17:22:08Z",
   "deltas": {
     "sectors": {
       "Information Technology": {
-        "netTilt": -23.86
+        "netTilt": -40.52
       },
       "Materials": {
-        "netTilt": -1.4
+        "netTilt": -39.36
       },
       "Health Care": {
-        "netTilt": -1.66
+        "netTilt": -31.14
       },
       "Communication Services": {
-        "netTilt": -12.61
+        "netTilt": -29.78
       },
       "Real Estate": {
-        "netTilt": -42.74
+        "netTilt": -41.53
       },
       "Energy": {
-        "netTilt": 16.88
+        "netTilt": -21.96
       },
       "Consumer Staples": {
-        "netTilt": -24.16
+        "netTilt": -24.15
       },
       "Consumer Discretionary": {
-        "netTilt": -21.88
+        "netTilt": -30.28
       },
       "Financials": {
-        "netTilt": -23.02
+        "netTilt": -43.96
       },
       "Utilities": {
-        "netTilt": -37.69
+        "netTilt": -28.98
       },
       "Industrials": {
-        "netTilt": -11.95
+        "netTilt": -37.36
       }
     }
   }
