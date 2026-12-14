@@ -69,10 +69,11 @@ import { activeMoveStateAt } from "./buildEsActiveMove.js";
 import {
   MIN_BREAK_PTS, LEVEL_CLUSTER_PTS, TRAP_COOLDOWN_MS, TRAP_KEY_LEVEL_SOURCES, TRAP_RULE, TRAP_STATES,
   DROPPED_TRAPS_MAX, filterTrapCandidates, droppedRow, emptyTrapFilterCounts, trapSessionOf,
-  tenMinuteBarStart, isSecondHalfOfTenMinute, breakPtsOf,
+  tenMinuteBarStart, isSecondHalfOfTenMinute, breakPtsOf, OVERNIGHT_PREMARKET_SOURCES, overnightPremarketAt,
 } from "./trapTwoStage.js";
 
 export {
+  OVERNIGHT_PREMARKET_SOURCES, OVERNIGHT_WINDOW_AZ, PREMARKET_WINDOW_AZ, overnightPremarketAt,
   MIN_BREAK_PTS, LEVEL_CLUSTER_PTS, TRAP_COOLDOWN_MS, TRAP_KEY_LEVEL_SOURCES, TRAP_RULE, TRAP_STATES, TRAP_SESSIONS, DROP_REASONS,
 } from "./trapTwoStage.js";
 
@@ -153,6 +154,11 @@ export const LEVEL_SOURCES = Object.freeze({
   H1_SWING: "h1_swing", // owner tag (Dec 13)
   PRIOR_SESSION: "prior_session", // owner tag (Dec 13)
   ENGINE18_LINE: ENGINE18_LINE_SOURCE, // owner Dec 13 10:58 AZ (#833)
+  // #868 follow-up (owner Dec 14): owner windows, key levels for traps
+  OVERNIGHT_HIGH: OVERNIGHT_PREMARKET_SOURCES.OVERNIGHT_HIGH,
+  OVERNIGHT_LOW: OVERNIGHT_PREMARKET_SOURCES.OVERNIGHT_LOW,
+  CASH_PREMARKET_HIGH: OVERNIGHT_PREMARKET_SOURCES.PREMARKET_HIGH,
+  CASH_PREMARKET_LOW: OVERNIGHT_PREMARKET_SOURCES.PREMARKET_LOW,
 });
 
 const BAR_MS = ENGINE29_TIMEFRAME_MS["5m"];
@@ -235,6 +241,15 @@ export function levelsAt({ bars, barTime, submicro = null, zoneGate = null, live
   add(recent.preMarket?.low, LEVEL_SOURCES.PREMARKET_LOW);
   add(recent.session?.high, LEVEL_SOURCES.SESSION_HIGH);
   add(recent.session?.low, LEVEL_SOURCES.SESSION_LOW);
+  const onpm = overnightPremarketAt(bars, barTime);
+  if (onpm.overnight.available) {
+    add(onpm.overnight.high, LEVEL_SOURCES.OVERNIGHT_HIGH);
+    add(onpm.overnight.low, LEVEL_SOURCES.OVERNIGHT_LOW);
+  }
+  if (onpm.premarket.available) {
+    add(onpm.premarket.high, LEVEL_SOURCES.CASH_PREMARKET_HIGH);
+    add(onpm.premarket.low, LEVEL_SOURCES.CASH_PREMARKET_LOW);
+  }
   for (const s of recent.swingHighs) add(s.price, LEVEL_SOURCES.SWING_HIGH);
   for (const s of recent.swingLows) add(s.price, LEVEL_SOURCES.SWING_LOW);
   if (Array.isArray(bars1h) && bars1h.length) {
@@ -787,6 +802,7 @@ export function resolveEngine29LevelsTraps({
         : { available: false, reason: submicro?.reason ?? "NOT_LOADED" },
       h1Swings: h1SwingsSource(h1, latest ? latest.time + BAR_MS : NaN),
       priorSession: latest ? priorSessionAt(bars, latest.time + BAR_MS) : { available: false, reason: "NO_FINISHED_5M_BARS" },
+      overnightPremarket: latest ? overnightPremarketAt(bars, latest.time + BAR_MS) : { available: false, reason: "NO_FINISHED_5M_BARS" },
       engine18: summarizeEngine18ForCard(engine18, contract, latest ? latest.time + BAR_MS : null),
       zoneGate: zoneGate?.available
         ? { available: true, inZone: zoneGate.inZone, zoneIds: (zoneGate.zones || []).map((z) => z.id), asOf: zoneGate.asOf ?? null }

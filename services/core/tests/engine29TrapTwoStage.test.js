@@ -15,6 +15,7 @@ import path from "node:path";
 import {
   resolveEngine29LevelsTraps,
   levelsTrapsMemoryFromCard,
+  levelsAt,
   LEVEL_SOURCES,
   MIN_BREAK_PTS,
   LEVEL_CLUSTER_PTS,
@@ -22,7 +23,10 @@ import {
   TRAP_KEY_LEVEL_SOURCES,
   TRAP_RULE,
 } from "../logic/engine29/v2/buildLevelsTraps.js";
-import { tenMinuteBarStart, isSecondHalfOfTenMinute, trapSessionOf } from "../logic/engine29/v2/trapTwoStage.js";
+import {
+  tenMinuteBarStart, isSecondHalfOfTenMinute, trapSessionOf, overnightPremarketAt, levelWindowsAt,
+  OVERNIGHT_WINDOW_AZ, PREMARKET_WINDOW_AZ,
+} from "../logic/engine29/v2/trapTwoStage.js";
 import { readEngine29LevelsTrapsMemory, writeEngine29LevelsTrapsMemory } from "../logic/engine29/v2/levelsTrapsStore.js";
 import { resolveEngine29Squeeze, trapsByBar } from "../logic/engine29/v2/buildSqueeze.js";
 import { buildEngine29ChartEvents } from "../logic/engine29/v2/buildChartEvents.js";
@@ -73,6 +77,7 @@ test("constants: starting values as approved; key sources are exactly the card's
   assert.equal(LEVEL_CLUSTER_PTS, 1.0);
   assert.equal(TRAP_COOLDOWN_MS, 30 * MIN);
   assert.deepEqual([...TRAP_KEY_LEVEL_SOURCES].sort(), [
+    LEVEL_SOURCES.OVERNIGHT_HIGH, LEVEL_SOURCES.OVERNIGHT_LOW, LEVEL_SOURCES.CASH_PREMARKET_HIGH, LEVEL_SOURCES.CASH_PREMARKET_LOW,
     LEVEL_SOURCES.ZONE_EDGE_LOW, LEVEL_SOURCES.ZONE_EDGE_HIGH, LEVEL_SOURCES.SUBMICRO,
     LEVEL_SOURCES.ENGINE18_LINE, LEVEL_SOURCES.H1_SWING, LEVEL_SOURCES.PRIOR_SESSION,
   ].sort());
@@ -220,8 +225,10 @@ test("merge: levels within 1.0 pt are one cluster; one candle makes at most one 
   const { events, card } = steps(series({ 3: { high: 7017, close: 7006 } }), { sub });
   const t = traps(events);
   assert.equal(t.length, 1, "three resistance levels broken and closed back below: one trap");
-  assert.equal(t[0].level, 7010, "the clearest break");
-  assert.deepEqual(t[0].mergedLevels, [7010.75], "the same cluster");
+  assert.equal(t[0].level, 7014, "the outermost broken level");
+  assert.deepEqual(t[0].mergedLevels, []);
+  const c = traps(steps(series({ 3: { high: 7013, close: 7006 } }), { sub }).events);
+  assert.deepEqual(c.map((e) => [e.level, e.mergedLevels]), [[7010.75, [7010]]], "levels within 1.0 pt: one cluster");
   assert.equal(card.trapFilter.session.counts.dropped.MERGED_SAME_BAR_SIDE, 2);
   // the other side on the same candle is its own trap
   const both = steps(series({ 3: { high: 7013, low: 6987, close: 7000 } }));
@@ -243,6 +250,91 @@ test("cooldown: the same cluster and side does not fire again for 30 min; after 
   const other = steps(series({ 3: { high: 7013, close: 7006 }, 5: { low: 6987, close: 6995 } }));
   assert.equal(traps(other.events).length, 2);
   assert.ok(card.cooldowns.every((k) => k.until));
+});
+
+// ---------- overnight and cash pre-market high / low (owner Dec 14 follow-up) ----------
+
+// Quiet 5m bars from Dec 9 16:00 AZ to Dec 10 `untilHm` AZ, with specials by AZ time "DD HH:MM".
+function dayBars(special = {}, untilHm = "08:30") {
+  const out = [];
+  for (let t = AZD("09", "16:00"); t < AZ(untilHm); t += 5 * MIN) {
+    const key = new Date(t - 7 * 3600 * 1000).toISOString().slice(8, 16).replace("T", " ");
+    out.push({ time: t, ...Q, ...(special[key] || {}) });
+  }
+  return out;
+}
+const srcAt = (bars, t, src) => levelsAt({ bars, barTime: t, submicro: submicro([]) }).filter((l) => l.sources.includes(src)).map((l) => l.price);
+
+test("windows: overnight = previous day 16:00 -> 06:30 AZ, pre-market = 06:30 -> 07:30 AZ (named constants)", () => {
+  assert.deepEqual(OVERNIGHT_WINDOW_AZ, { from: { hour: 16, minute: 0 }, to: { hour: 6, minute: 30 } });
+  assert.deepEqual(PREMARKET_WINDOW_AZ, { from: { hour: 6, minute: 30 }, to: { hour: 7, minute: 30 } });
+  const w = levelWindowsAt(AZ("09:00"));
+  assert.deepEqual([w.overnight.from, w.overnight.to, w.premarket.from, w.premarket.to], [AZD("09", "16:00"), AZ("06:30"), AZ("06:30"), AZ("07:30")]);
+  assert.equal(levelWindowsAt(AZ("15:55")).overnight.from, AZD("09", "16:00"), "still the same day before 16:00");
+  assert.equal(levelWindowsAt(AZ("16:00")).overnight.from, AZ("16:00"), "a new overnight window at 16:00");
+});
+
+test("overnight high: a key level from the bar after the one that set it finishes, not before; later bars outside the window do not move it", () => {
+  const bars = dayBars({ "10 02:00": { high: 7030 }, "10 06:40": { high: 7040 } });
+  assert.deepEqual(srcAt(bars, AZ("02:00"), "OVERNIGHT_HIGH"), [7002], "02:00 bar still forming: not seen");
+  assert.deepEqual(srcAt(bars, AZ("02:05"), "OVERNIGHT_HIGH"), [7030]);
+  assert.deepEqual(srcAt(bars, AZ("07:00"), "OVERNIGHT_HIGH"), [7030], "the 06:40 bar is in the pre-market window");
+  assert.deepEqual(srcAt(bars, AZ("07:00"), "CASH_PREMARKET_HIGH"), [7040]);
+  assert.deepEqual(srcAt(bars, AZ("13:55"), "OVERNIGHT_HIGH"), [7030], "stays through the regular session");
+  // the window must be covered from (near) 16:00 AZ: bars from 05:00 only -> skipped with a reason
+  const late = bars.filter((b) => b.time >= AZ("05:00"));
+  assert.deepEqual(srcAt(late, AZ("07:00"), "OVERNIGHT_HIGH"), []);
+  assert.equal(overnightPremarketAt(late, AZ("07:00")).overnight.reason, "OVERNIGHT_WINDOW_NOT_COVERED");
+});
+
+test("pre-market low: exists only once a 06:30+ bar is finished, follows the low so far, final from 07:30, gone at the next 16:00 AZ", () => {
+  const bars = dayBars({ "10 03:00": { low: 6950 }, "10 06:45": { low: 6970 } }, "16:30");
+  assert.deepEqual(srcAt(bars, AZ("06:30"), "CASH_PREMARKET_LOW"), [], "no finished bar in the window yet");
+  assert.deepEqual(srcAt(bars, AZ("06:35"), "CASH_PREMARKET_LOW"), [6998], "the 06:30 bar");
+  assert.deepEqual(srcAt(bars, AZ("06:45"), "CASH_PREMARKET_LOW"), [6998], "06:45 bar still forming");
+  assert.deepEqual(srcAt(bars, AZ("06:50"), "CASH_PREMARKET_LOW"), [6970]);
+  assert.deepEqual(srcAt(bars, AZ("06:50"), "OVERNIGHT_LOW"), [6950]);
+  const p = overnightPremarketAt(bars, AZ("07:30"));
+  assert.equal(p.premarket.final, true);
+  assert.equal(overnightPremarketAt(bars, AZ("07:25")).premarket.final, false);
+  assert.deepEqual(srcAt(bars, AZ("13:55"), "CASH_PREMARKET_LOW"), [6970]);
+  assert.deepEqual(srcAt(bars, AZ("16:00"), "CASH_PREMARKET_LOW"), [], "new day: no pre-market yet");
+  assert.deepEqual(srcAt(bars, AZ("16:00"), "OVERNIGHT_LOW"), [], "new overnight window has no finished bar yet");
+  // the card shows both windows
+  const { card } = build(bars.filter((b) => b.time < AZ("08:00")), AZ("08:01"), { sub: submicro([]) });
+  assert.equal(card.sources.overnightPremarket.premarket.low, 6970);
+  assert.equal(card.sources.overnightPremarket.overnight.low, 6950);
+});
+
+test("Case #1 shape (synthetic): sellers trapped at the pre-market low (4 pt break at 07:15, back above at 07:20) -> POSSIBLE 07:20, CONFIRMED by the 10m bar at 07:25", () => {
+  const bars = dayBars({
+    "10 03:00": { low: 6950 }, // overnight low, far below
+    "10 06:45": { low: 6970 }, // pre-market low
+    "10 07:15": { open: 6990, high: 6992, low: 6966, close: 6968 }, // breaks 6970 by 4, closes below
+    "10 07:20": { open: 6968, high: 6982, low: 6967, close: 6980 }, // closes back above
+    "10 07:25": { open: 6980, high: 6990, low: 6978, close: 6985 }, // 10m bar 07:20-07:30 closes above
+  }, "07:40");
+  let memory = null;
+  const fired = [];
+  for (const b of bars.filter((x) => x.time >= AZ("06:00"))) {
+    const now = b.time + 6 * MIN;
+    const r = build(bars.filter((x) => x.time + 5 * MIN <= now), now, { sub: submicro([]), memory });
+    memory = r.memory;
+    fired.push(...r.card.newEvents.map((e) => ({ ...e, seenAt: now })));
+  }
+  // (earlier traps at the running overnight low 6,998 are the synthetic quiet bars; not part of this case)
+  const t = traps(fired).filter((e) => e.barTime >= new Date(AZ("07:00")).toISOString());
+  assert.deepEqual(t.map((e) => [e.type, e.state, e.level, azOf(e.barTime), azOf(new Date(e.seenAt).toISOString())]), [
+    ["SELLERS_TRAPPED", "POSSIBLE", 6970, "07:20", "07:26"],
+    ["SELLERS_TRAPPED", "CONFIRMED", 6970, "07:25", "07:31"],
+  ]);
+  assert.ok(t[0].levelSources.includes("CASH_PREMARKET_LOW"));
+  assert.equal(t[0].breakPts, 4);
+  assert.equal(azOf(t[0].pokeBarTime), "07:15");
+  assert.equal(t[0].session, "RTH");
+  // with a poke of only 1.5 pts it is no trap (min break stays 2.0)
+  const small = dayBars({ "10 06:45": { low: 6970 }, "10 07:15": { open: 6990, high: 6992, low: 6968.5, close: 6969 }, "10 07:20": { close: 6980, low: 6968.75 } }, "07:40");
+  assert.deepEqual(traps(build(small, AZ("07:41"), { sub: submicro([]) }).card.newEvents).filter((e) => e.level === 6970), []);
 });
 
 // ---------- session ----------

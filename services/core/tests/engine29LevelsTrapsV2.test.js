@@ -371,10 +371,12 @@ test("evidence only: no buy / sell / long / short / GO / entry words (LONG_RISK 
 
 // ---------- Case #1 (synthetic, shape of Dec 10) ----------
 
-// #868 (owner Dec 14): key levels only, break >= 2 pts, 10m proof. In the
-// synthetic Case #1 shape the pre-market low (7,186) is not a key level and
-// the poke over the 1h high 7,273.25 is 0.5 pt, so neither is a trap any more;
-// both stay in the learning log as dropped candidates with their reason.
+// #868 (owner Dec 14): key levels only, break >= 2 pts, 10m proof. Follow-up
+// (owner Dec 14): overnight (16:00 -> 06:30 AZ) and cash pre-market (06:30 ->
+// 07:30 AZ) high / low are key levels. In the synthetic Case #1 shape the bars
+// start at 05:00 AZ, so the overnight window is not covered (7,186 stays a
+// display-only PREMARKET_LOW); the cash pre-market low so far at 07:15 is
+// 7,187.50 (07:10 bar). The 0.5 pt poke over 7,273.25 is still no trap.
 function case1Run(opts) {
   let memory = null;
   const fired = [];
@@ -389,38 +391,43 @@ function case1Run(opts) {
   return { fired, dropped, memory };
 }
 
-test("Case #1 under #868: pre-market low sweep (not a key level) and the 0.5 pt poke over the 1h high are dropped candidates, not traps", () => {
+test("Case #1: SELLERS_TRAPPED at the cash pre-market low 7,187.50 (7.5 pt break) POSSIBLE at the 07:20 bar (seen 07:26), CONFIRMED by its 10m bar at 07:25 (seen 07:31)", () => {
   const { fired, dropped } = case1Run({ sub: null, h1: { bars: CASE1.bars1h, contract: "ESZ6" } });
-  const sellers = dropped.find((d) => d.level === 7186);
-  assert.equal(azOf(sellers.barTime), "07:20");
-  assert.equal(sellers.reason, "NOT_KEY_LEVEL");
-  assert.equal(sellers.breakPts, 6);
-  assert.ok(sellers.levelSources.includes("PREMARKET_LOW"));
-  const buyers = dropped.find((d) => d.level === 7273.25);
-  assert.equal(azOf(buyers.barTime), "07:40");
-  assert.equal(buyers.reason, "BREAK_TOO_SMALL");
-  assert.equal(buyers.breakPts, 0.5);
-  assert.deepEqual(buyers.levelSources, ["h1_swing"]);
-  assert.ok(!fired.some((e) => e.level === 7186 || e.level === 7273.25), "no trap events at either level");
-});
-
-test("Case #1 with only 5m levels (no 1h swing, no Submicro level): no traps at all; the 07:20 pre-market low candidate is logged NOT_KEY_LEVEL", () => {
-  const { card } = build(CASE1.bars, AZ("08:31"), { sub: null, contract: "ESZ6" });
-  assert.equal(trapsOnly(card.newEvents).length, 0);
-  assert.ok(card.trapFilter.droppedThisBuild.some((d) => azOf(d.barTime) === "07:20" && d.level === 7186 && d.reason === "NOT_KEY_LEVEL"));
-  assert.ok(card.trapFilter.thisBuild.dropped.NOT_KEY_LEVEL > 0);
-});
-
-test("Case #1 with 7,186 as a Submicro (key) level: SELLERS_TRAPPED POSSIBLE at the 07:20 bar (seen 07:26), CONFIRMED by its 10m bar at the 07:25 bar (seen 07:31)", () => {
-  const { fired } = case1Run({ sub: submicro([7186], "2026-12-10T12:00:00Z") });
-  const t = fired.filter((e) => e.level === 7186 && e.type === "SELLERS_TRAPPED");
-  assert.deepEqual(t.map((e) => [e.state, azOf(e.barTime), azOf(new Date(e.seenAt).toISOString())]), [["POSSIBLE", "07:20", "07:26"], ["CONFIRMED", "07:25", "07:31"]]);
-  assert.equal(t[0].breakPts, 6);
+  const t = trapsOnly(fired).filter((e) => e.type === "SELLERS_TRAPPED" && azOf(e.barTime) <= "07:25");
+  assert.deepEqual(t.map((e) => [e.level, e.state, azOf(e.barTime), azOf(new Date(e.seenAt).toISOString())]),
+    [[7187.5, "POSSIBLE", "07:20", "07:26"], [7187.5, "CONFIRMED", "07:25", "07:31"]]);
+  assert.ok(t[0].levelSources.includes("CASH_PREMARKET_LOW"));
+  assert.equal(t[0].breakPts, 7.5);
   assert.equal(t[0].pokeExtreme, 7180);
   assert.equal(azOf(t[0].pokeBarTime), "07:15");
   assert.equal(azOf(t[1].tenMinuteBarTime), "07:20");
   assert.equal(t[0].session, "RTH");
-  assert.ok(!trapsOnly(fired).some((e) => e.level === 7186 && e.seenAt < AZ("07:25")), "no trap before the close back inside");
+  assert.ok(!trapsOnly(fired).some((e) => e.type === "SELLERS_TRAPPED" && e.seenAt < AZ("07:25")), "no trap before the close back inside");
+  // 7,186: overnight window not covered by these bars -> display only
+  assert.equal(dropped.find((d) => d.level === 7186).reason, "NOT_KEY_LEVEL");
+  // the buyers' poke over the 1h high is still 0.5 pt
+  const buyers = dropped.find((d) => d.level === 7273.25);
+  assert.equal(azOf(buyers.barTime), "07:40");
+  assert.equal(buyers.reason, "BREAK_TOO_SMALL");
+  assert.equal(buyers.breakPts, 0.5);
+  assert.ok(!fired.some((e) => e.level === 7273.25 && e.type !== "REJECTED"));
+});
+
+test("Case #1 with only 5m levels (no 1h swing, no Submicro level): the pre-market low trap still fires; no buyers' trap at 07:40", () => {
+  const { card } = build(CASE1.bars, AZ("08:31"), { sub: null, contract: "ESZ6" });
+  assert.ok(card.newEvents.some((e) => e.type === "SELLERS_TRAPPED" && e.level === 7187.5 && e.state === "CONFIRMED" && azOf(e.barTime) === "07:25"));
+  assert.ok(!card.newEvents.some((e) => azOf(e.barTime) === "07:40" && e.type === "BUYERS_TRAPPED"));
+  assert.equal(card.sources.overnightPremarket.overnight.reason, "OVERNIGHT_WINDOW_NOT_COVERED");
+  assert.equal(card.sources.overnightPremarket.premarket.final, true);
+});
+
+test("Case #1 with 7,186 as a Submicro level too: one sellers' trap on the 07:20 candle at the outermost broken level 7,186; 7,187.50 logged MERGED_SAME_BAR_SIDE", () => {
+  const { fired, dropped } = case1Run({ sub: submicro([7186], "2026-12-10T12:00:00Z") });
+  const t = trapsOnly(fired).filter((e) => e.type === "SELLERS_TRAPPED" && azOf(e.barTime) <= "07:25");
+  assert.deepEqual(t.map((e) => [e.level, e.state, azOf(e.barTime)]), [[7186, "POSSIBLE", "07:20"], [7186, "CONFIRMED", "07:25"]]);
+  assert.equal(t[0].breakPts, 6);
+  const d = dropped.find((x) => x.level === 7187.5 && azOf(x.barTime) === "07:20");
+  assert.equal(d.reason, "MERGED_SAME_BAR_SIDE");
 });
 
 test("Case #1 in zone: the zone's low edge 7,265 is broken at 07:40 and closed back below at 07:45 (2nd 5m bar) -> CONFIRMED same bar, LONG_RISK for 30 min", () => {
@@ -503,11 +510,12 @@ test("prior session: yesterday's full Globex high / low, tagged prior_session, s
   const lv = levelsAt({ bars, barTime: cur + 30 * MIN });
   assert.deepEqual(lv.filter((l) => l.sources.includes("prior_session")).map((l) => l.price), [6960, 7040]);
   // a poke over yesterday's high + close back below -> BUYERS_TRAPPED at 7,040
-  const poke = bars.map((b) => (b.time === cur + 5 * 5 * MIN ? { ...b, high: 7042.5, close: 7010 } : b));
+  // (#868 follow-up: the first bar reaches 7,040 too, so the overnight high so far is the same price)
+  const poke = bars.map((b) => (b.time === cur + 5 * 5 * MIN ? { ...b, high: 7042.5, close: 7010 } : b.time === cur ? { ...b, high: 7040 } : b));
   const { card } = build(poke, cur + 12 * 5 * MIN, { sub: null });
-  const e = card.newEvents.find((x) => x.level === 7040);
+  const e = card.newEvents.find((x) => x.level === 7040 && x.type !== "REJECTED");
   assert.equal(e.type, "BUYERS_TRAPPED");
-  assert.deepEqual(e.levelSources, ["prior_session"]);
+  assert.ok(e.levelSources.includes("prior_session"));
   assert.equal(card.sources.priorSession.available, true);
 });
 
