@@ -35,6 +35,6 @@ jobs:
           node --check services/core/logic/engine25/volumeTurn/readV2Inputs.js
           node --check services/core/logic/engine25/volumeTurn/readVolumeTurnFiles.js
       - name: Volume Turn tests (synthetic data)
-        run: node --test services/core/tests/engine25VolumeTurn.test.js services/core/tests/engine25VolumeTurnV2.test.js
+        run: node --test services/core/tests/engine25VolumeTurn.test.js services/core/tests/engine25VolumeTurnV2.test.js services/core/tests/engine25VolumeTurnRefreshStep.test.js services/core/tests/engine25CoreRefreshContract.test.js services/core/tests/engine25ClosedEquityRefresh.test.js
       - name: Owner sequence parity with the Python scorer (synthetic fixture)
         run: python services/core/tests/engine25VolumeTurnParity.test.py -v

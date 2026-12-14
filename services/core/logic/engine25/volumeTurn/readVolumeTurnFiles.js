@@ -6,11 +6,41 @@
 
 import fs from "fs";
 import path from "path";
+import { regularSessionState } from "../cardsV2Switch.js";
 
 export const DEFAULT_VOLUME_TURN_DIR = "/var/data/engine25-volume-turn";
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const AZ_OFFSET_MS = -7 * 60 * 60 * 1000;
+export const STATE_STALE_MS = 20 * 60_000;
+const CODE_RE = /^[A-Z][A-Z0-9_]*$/;
+const REASON_KEYS = new Set(["errors", "reason", "reasonCodes", "error"]);
+
+/** "BARS:ES:fetch failed: ECONNRESET at ..." -> "BARS:ES". Codes only, never provider text. */
+export function codeOnly(text) {
+  const parts = String(text ?? "").split(":").map((x) => x.trim());
+  const codes = [];
+  for (const p of parts) {
+    if (CODE_RE.test(p)) codes.push(p);
+    else break;
+  }
+  return codes.length ? codes.join(":") : "ERROR";
+}
+
+/** Deep copy where every errors / reason / reasonCodes / error value is reduced to codes. */
+export function sanitizeForRoute(value, key = null) {
+  if (Array.isArray(value)) {
+    if (key && REASON_KEYS.has(key)) return value.map((v) => (typeof v === "string" ? codeOnly(v) : sanitizeForRoute(v)));
+    return value.map((v) => sanitizeForRoute(v));
+  }
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = sanitizeForRoute(v, k);
+    return out;
+  }
+  if (typeof value === "string" && key && REASON_KEYS.has(key)) return codeOnly(value);
+  return value;
+}
 
 function dirOf(dir) {
   return dir || process.env.ENGINE25_VOLUME_TURN_DIR || DEFAULT_VOLUME_TURN_DIR;
@@ -30,9 +60,15 @@ export function azDate(ms) {
   return new Date(ms + AZ_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-function markersFor(dir, date) {
+function markersFileFor(dir, date) {
   const m = readJsonCapped(path.join(dir, `markers-${date}.json`));
-  return Array.isArray(m.json?.markers) ? m.json.markers : [];
+  return {
+    markers: Array.isArray(m.json?.markers) ? sanitizeForRoute(m.json.markers) : [],
+    sequenceStatus: m.json?.sequenceStatus ? sanitizeForRoute(m.json.sequenceStatus) : null,
+  };
+}
+function markersFor(dir, date) {
+  return markersFileFor(dir, date).markers;
 }
 
 // Compact per-reading line for the history route (no sector arrays).
@@ -53,7 +89,8 @@ function compactTurn(t) {
     oneHourWeakening: t?.oneHourWeakening ?? null,
     tenMinBurst: t?.tenMinBurst ?? null,
     sequence: t?.sequence ?? null,
-    reasonCodes: Array.isArray(t?.reasonCodes) ? t.reasonCodes : [],
+    sequenceStatus: t?.sequenceStatus ?? null,
+    reasonCodes: Array.isArray(t?.reasonCodes) ? t.reasonCodes.map(codeOnly) : [],
   };
 }
 
@@ -65,15 +102,25 @@ export function currentBody({ dir, nowMs = Date.now() } = {}) {
   if (s.error) {
     return { ok: false, reason: `STATE_${s.error}`, shadowOnly: true, evidenceOnly: true, date: today, markers: markersFor(d, today) };
   }
-  const state = s.json || {};
+  const state = sanitizeForRoute(s.json || {});
   const date = state.sessionDate && DATE_RE.test(state.sessionDate) ? state.sessionDate : today;
+  // Age the state: during the session a state not updated for 20 min is STALE.
+  const updatedMs = Date.parse(String(state.updatedAt || ""));
+  const ageMs = Number.isFinite(updatedMs) ? Math.max(0, nowMs - updatedMs) : null;
+  const sessionOpen = regularSessionState(nowMs) === "OPEN";
+  const stale = sessionOpen && (ageMs === null || ageMs > STATE_STALE_MS);
+  const mf = markersFileFor(d, date);
   return {
     ok: true,
     shadowOnly: true,
     evidenceOnly: true,
+    status: stale ? "STALE" : "OK",
+    staleReason: stale ? "STATE_NOT_UPDATED" : null,
+    stateAgeMs: ageMs,
     date,
     state,
-    markers: markersFor(d, date),
+    sequenceStatus: state.sequenceStatus ?? mf.sequenceStatus ?? null,
+    markers: mf.markers,
   };
 }
 
@@ -84,8 +131,10 @@ export function historyBody({ dir, date } = {}) {
     return { code: 400, body: { ok: false, reason: "BAD_DATE", expected: "YYYY-MM-DD" } };
   }
   const d = dirOf(dir);
-  const markers = markersFor(d, ds);
+  const mf = markersFileFor(d, ds);
+  const markers = mf.markers;
   const readings = [];
+  const seen = new Set(); // dedupe by candle: the first logged line for a candle wins
   const file = path.join(d, `turns-${ds}.jsonl`);
   let reason = null;
   try {
@@ -95,7 +144,11 @@ export function historyBody({ dir, date } = {}) {
       for (const line of fs.readFileSync(file, "utf8").split("\n")) {
         if (!line.trim()) continue;
         try {
-          readings.push(compactTurn(JSON.parse(line)));
+          const row = compactTurn(JSON.parse(line));
+          const k = row.candleStartUtc || row.sourceTimestamp;
+          if (k && seen.has(k)) continue;
+          if (k) seen.add(k);
+          readings.push(sanitizeForRoute(row));
         } catch {
           // skip a bad line
         }
@@ -106,6 +159,6 @@ export function historyBody({ dir, date } = {}) {
   }
   return {
     code: 200,
-    body: { ok: true, shadowOnly: true, evidenceOnly: true, date: ds, markers, readings, reason },
+    body: { ok: true, shadowOnly: true, evidenceOnly: true, date: ds, sequenceStatus: mf.sequenceStatus, markers, readings, reason },
   };
 }

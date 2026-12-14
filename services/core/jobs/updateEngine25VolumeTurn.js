@@ -107,6 +107,37 @@ function withStatuses(row, totals) {
   return { ...row, metricStatus: totals?.metricStatus || {}, weightedStatus: totals?.weightedStatus ?? null };
 }
 
+// The sequence needs finished ES 10m bars up to the reading (new-extreme check). Without
+// them it is UNKNOWN, never "no weakening" (reviewer #854).
+export const ES_BARS_MAX_AGE_MS = 20 * 60_000;
+export function sequenceInputsStatus({ reading, esBars, atMs }) {
+  if (reading && reading.eligible === false) return { status: "UNAVAILABLE", reason: "V2_READING_NOT_OK" };
+  if (!Array.isArray(esBars) || esBars.length === 0) return { status: "UNAVAILABLE", reason: "ES_BARS_MISSING" };
+  const finished = esBars.filter((b) => b.t + BAR_MS <= atMs);
+  if (!finished.length) return { status: "UNAVAILABLE", reason: "ES_BARS_MISSING" };
+  const lastEnd = Math.max(...finished.map((b) => b.t + BAR_MS));
+  if (atMs - lastEnd > ES_BARS_MAX_AGE_MS) return { status: "UNAVAILABLE", reason: "ES_BARS_STALE" };
+  return { status: "OK", reason: null };
+}
+
+function logKeys(file) {
+  const keys = new Set();
+  try {
+    for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        const j = JSON.parse(line);
+        if (j?.sourceTimestamp) keys.add(j.sourceTimestamp);
+      } catch {
+        // ignore a bad line
+      }
+    }
+  } catch {
+    // no log yet
+  }
+  return keys;
+}
+
 /** Markers: keyed once; the first time a marker was seen is kept (point in time). */
 export function mergeMarkers(existing = [], incoming = [], seenAtUtc) {
   const byKey = new Map();
@@ -151,9 +182,13 @@ export async function runVolumeTurn({
   env,
 } = {}) {
   const stateFile = path.join(dir, "state.json");
-  const prev = readState(stateFile) || { schema: VOLUME_TURN_SCHEMA, tenMinute: [], hourly: [], turns: [] };
+  const prevRaw = readState(stateFile) || { schema: VOLUME_TURN_SCHEMA, tenMinute: [], hourly: [], turns: [] };
   const errors = [];
   const sessionDate = arizonaParts(now).date;
+  // A new session never carries yesterday's sequence.
+  const prev = prevRaw.sessionDate && prevRaw.sessionDate !== sessionDate
+    ? { ...prevRaw, ownerSequence: null, sequenceStatus: null }
+    : prevRaw;
   const markersFile = path.join(dir, `markers-${sessionDate}.json`);
 
   const sessionActive =
@@ -223,6 +258,7 @@ export async function runVolumeTurn({
     const seqTen = tenMinute.filter((r) => r.runStatus === "OK").map(seqTenRow).filter((r) => r.t !== null && r.c !== null);
     const seqHour = hourly.filter((r) => r.runStatus === "OK").map(seqHourRow).filter((r) => r.t !== null && r.c !== null);
     const logFile = path.join(dir, `turns-${sessionDate}.jsonl`);
+    const logged = logKeys(logFile);
     for (const r of pending) {
       const reading = buildVolumeTurnReading({
         tenMinuteSeries: tenMinute,
@@ -235,47 +271,61 @@ export async function runVolumeTurn({
       });
       // Owner sequence as it stood when this reading became available (no lookahead).
       const atMs = Math.max(tms(r.availableAtUtc) ?? tms(r.sourceTimestamp), tms(r.sourceTimestamp));
+      let seqStatus = sequenceInputsStatus({ reading: r, esBars: esForSeq, atMs });
       let seq = null;
-      try {
-        seq = evaluateOwnerSequence({ ten: seqTen, hourly: seqHour, es: esForSeq, atMs });
-      } catch (error) {
-        errors.push(`SEQUENCE:${error?.message || error}`);
+      if (seqStatus.status === "OK") {
+        try {
+          seq = evaluateOwnerSequence({ ten: seqTen, hourly: seqHour, es: esForSeq, atMs });
+        } catch (error) {
+          errors.push(`SEQUENCE_ERROR:${error?.message || error}`);
+          seqStatus = { status: "UNAVAILABLE", reason: "SEQUENCE_ERROR" };
+        }
       }
-      if (seq) {
-        reading.oneHourWeakening = seq.oneHourWeakening;
-        reading.tenMinBurst = seq.tenMinBurst;
-        reading.sequence = seq.sequence;
-        reading.sequenceCounts = seq.counts;
-        seqNow = { ...seq, markers: undefined };
-      }
+      reading.sequenceStatus = { ...seqStatus, asOfCandleUtc: r.candleStartUtc };
+      // UNAVAILABLE -> unknown (null), never "no weakening".
+      reading.oneHourWeakening = seq ? seq.oneHourWeakening : null;
+      reading.tenMinBurst = seq ? seq.tenMinBurst : null;
+      reading.sequence = seq ? seq.sequence : null;
+      if (seq) reading.sequenceCounts = seq.counts;
+      seqNow = seq
+        ? { ...seq, markers: undefined, sequenceStatus: reading.sequenceStatus }
+        : { oneHourWeakening: null, tenMinBurst: null, sequence: null, sequenceStatus: reading.sequenceStatus };
       reading.candleStartUtc = r.candleStartUtc;
       reading.availableAtUtc = r.availableAtUtc ?? null;
       reading.v2Status = v2Status.status;
-      if (!seq || esForSeq.length === 0) {
-        reading.reasonCodes = [...(reading.reasonCodes || []), ...(esForSeq.length ? [] : ["ES_BARS_UNAVAILABLE_FOR_SEQUENCE"])];
-      }
       // A reading logged later than its candle is labelled late, never shown as new.
       reading.loggedLate = reading.freshness?.tenMinute === "STALE";
       turns.push(reading);
-      fs.mkdirSync(dir, { recursive: true });
-      fs.appendFileSync(logFile, `${JSON.stringify(reading)}\n`);
+      // Idempotent log: a candle already in the day's log is never written again.
+      if (!logged.has(reading.sourceTimestamp)) {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.appendFileSync(logFile, `${JSON.stringify(reading)}\n`);
+        logged.add(reading.sourceTimestamp);
+      }
     }
 
-    // Markers as of the latest available reading.
+    // Markers as of the latest available reading (only when the sequence could be read).
     try {
+      const last = pending[pending.length - 1];
       const atLatest = Math.max(...pending.map((r) => tms(r.availableAtUtc) ?? tms(r.sourceTimestamp)));
-      const seqLatest = evaluateOwnerSequence({ ten: seqTen, hourly: seqHour, es: esForSeq, atMs: atLatest });
-      const markers = mergeMarkers(readJson(markersFile, { markers: [] }).markers || [], seqLatest.markers, iso(now));
+      const st = seqNow?.sequenceStatus || { status: "UNAVAILABLE", reason: "SEQUENCE_ERROR" };
+      const prevMarkers = readJson(markersFile, { markers: [] }).markers || [];
+      let markers = prevMarkers;
+      if (st.status === "OK") {
+        const seqLatest = evaluateOwnerSequence({ ten: seqTen, hourly: seqHour, es: esForSeq, atMs: atLatest });
+        markers = mergeMarkers(prevMarkers, seqLatest.markers, iso(now));
+      }
       writeJsonAtomic(markersFile, {
         schema: "engine25.volumeTurn.markers.v1",
         sessionDate,
         shadowOnly: true,
         evidenceOnly: true,
         updatedAt: iso(now),
+        sequenceStatus: { status: st.status, reason: st.reason ?? null, asOfCandleUtc: last.candleStartUtc },
         markers,
       });
     } catch (error) {
-      errors.push(`MARKERS:${error?.message || error}`);
+      errors.push(`MARKERS_ERROR:${error?.message || error}`);
     }
   }
 
@@ -301,7 +351,12 @@ export async function runVolumeTurn({
     hourly,
     turns: turns.slice(-MAX_TURNS),
     bars: barsInfo,
-    ownerSequence: seqNow,
+    // v2 not OK -> no carried-forward sequence (Sentinel #854); only its last as-of time.
+    ownerSequence: v2Status.status === "OK" ? seqNow : null,
+    lastOwnerSequenceAsOfCandleUtc: seqNow?.sequenceStatus?.asOfCandleUtc ?? prev.lastOwnerSequenceAsOfCandleUtc ?? null,
+    sequenceStatus: v2Status.status === "OK"
+      ? seqNow?.sequenceStatus ?? { status: "UNAVAILABLE", reason: "NO_READING_YET", asOfCandleUtc: null }
+      : { status: "UNAVAILABLE", reason: v2Status.status, asOfCandleUtc: seqNow?.sequenceStatus?.asOfCandleUtc ?? null },
     status: v2Status.status !== "OK"
       ? {
           read: v2Status.status,
@@ -320,6 +375,7 @@ export async function runVolumeTurn({
             candleStartUtc: latest.candleStartUtc ?? null,
             ageMs: Math.max(0, now - tms(latest.sourceTimestamp)),
             freshness: stale ? "STALE" : "FRESH",
+            sequenceStatus: latest.sequenceStatus ?? { status: "UNAVAILABLE", reason: "SEQUENCE_ERROR" },
             oneHourWeakening: latest.oneHourWeakening ?? null,
             tenMinBurst: latest.tenMinBurst ?? null,
             sequence: latest.sequence ?? null,

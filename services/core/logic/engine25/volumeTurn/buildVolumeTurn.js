@@ -103,7 +103,11 @@ export function tenRowFromV2(c) {
     unusualVolume: finite(t.unusualVolume),
     coveragePct: finite(t.coveragePct),
     sp500: sp500Of(c.tenMinute.sp500),
-    sectors: Array.isArray(c.tenMinute.sectors) ? c.tenMinute.sectors : [],
+    // null = the first published revision did not carry sector numbers (never backfilled).
+    sectors: Array.isArray(c.tenMinute.sectors) ? c.tenMinute.sectors : null,
+    revision: c.revision ?? null,
+    latestRevision: c.latestRevision ?? null,
+    firstRevisionUsed: Boolean(c.firstRevisionUsed),
   };
 }
 
@@ -126,7 +130,8 @@ export function hourRowFromV2(c) {
     volumeBuyPct: finite(t.volumeBuyPct),
     stocksUpPct: finite(t.stocksUpPct),
     sp500: sp500Of(h.sp500),
-    sectors: Array.isArray(h.sectors) ? h.sectors : [],
+    sectors: Array.isArray(h.sectors) ? h.sectors : null,
+    revision: c.revision ?? null,
   };
 }
 
@@ -397,8 +402,11 @@ export function buildVolumeTurnReading({
             sp500: hour.sp500 ?? null,
           }
         : null,
-      sectors10m: latest.sectors ?? [],
-      sectors1h: hour?.sectors ?? [],
+      sectors10m: latest.sectors ?? null,
+      sectors1h: hour ? hour.sectors ?? null : null,
+      revision: latest.revision ?? null,
+      latestRevision: latest.latestRevision ?? null,
+      firstRevisionUsed: Boolean(latest.firstRevisionUsed),
       speed,
       agreement,
       divergence,

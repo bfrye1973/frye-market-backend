@@ -152,16 +152,35 @@ test("v2 reading -> rows: first published totals, sectors, THIN not eligible", (
   const f = v2File(fx.ten[5], fx.hourly[0]);
   f.priorRevisions = [{ status: "OK", publication: { publishedAtUtc: iso(fx.ten[5].t - 1000), revision: 1 },
     tenMinute: { views: { all: { totals: totals(51, 52) } } }, oneHour: null }];
+  f.publication.revision = 2;
   const c = compactV2Reading(f);
   assert.equal(c.firstRevisionUsed, true);
   assert.equal(c.availableAtUtc, iso(fx.ten[5].t - 1000));
   assert.equal(c.tenMinute.all.volumeBuyPct, 51);
-  assert.equal(c.tenMinute.sectors.length, 11);
+  assert.equal(c.revision, 1);
+  assert.equal(c.latestRevision, 2);
+  // First revision has no sector cards and no oneHour: left null, never taken from revision 2.
+  assert.equal(c.tenMinute.sectors, null);
+  assert.equal(c.oneHour, null);
   const r10 = tenRowFromV2(c);
   assert.equal(r10.sourceTimestamp, iso(fx.ten[5].c + B));
   assert.equal(r10.eligible, true);
-  const r1 = hourRowFromV2(c);
-  assert.equal(r1.sourceTimestamp, fx.hourly[0].hourEndUtc);
+  assert.equal(r10.sectors, null);
+  assert.equal(r10.revision, 1);
+  assert.equal(hourRowFromV2(c), null);
+
+  // Unrevised file: sectors and hour come from the file itself (it IS the first revision).
+  const plain = compactV2Reading(v2File(fx.ten[5], fx.hourly[0]));
+  assert.equal(plain.tenMinute.sectors.length, 11);
+  assert.equal(plain.revision, 1);
+  assert.equal(hourRowFromV2(plain).sourceTimestamp, fx.hourly[0].hourEndUtc);
+  assert.equal(hourRowFromV2(plain).sectors.length, 11);
+
+  // A value missing in the first revision stays null even if a later revision has it.
+  const g = v2File(fx.ten[5]);
+  g.priorRevisions = [{ status: "OK", publication: { publishedAtUtc: iso(fx.ten[5].t - 1000), revision: 1 },
+    tenMinute: { views: { all: { totals: { ...totals(51, 52), unusualVolume: null } } } } }];
+  assert.equal(compactV2Reading(g).tenMinute.all.unusualVolume, null);
 
   const thin = compactV2Reading(v2File(fx.ten[3])); // 15:00Z candle is THIN in the fixture
   assert.equal(tenRowFromV2(thin).eligible, false);
@@ -331,4 +350,100 @@ test("markers merge: keyed once, first seen kept", () => {
   const out = mergeMarkers(a, [{ key: "K1", type: "BURST", candleStartUtc: "2026-12-14T17:50:00Z" },
     { key: "K0", type: "WEAKENING_START", candleStartUtc: "2026-12-14T17:20:00Z" }], "T2");
   assert.deepEqual(out.map((m) => [m.key, m.firstSeenAtUtc]), [["K0", "T2"], ["K1", "T1"]]);
+});
+
+// ---------------------------------------------------------------- review fixes (#854)
+
+test("ES bars missing or stale -> sequence UNAVAILABLE (unknown), never 'no weakening'", async () => {
+  const fx = caseOf("SEQUENCE_COMPLETE");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vt2-"));
+  const d = deps(fx, dir);
+  d.readBarsFn = async () => { throw new Error("provider said: secret-ish detail 503"); };
+  await runVolumeTurn({ ...d, now: Date.parse("2026-12-14T17:42:00Z") });
+  const state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  assert.equal(state.status.v2Status, "OK");
+  assert.deepEqual(
+    { s: state.status.sequenceStatus.status, r: state.status.sequenceStatus.reason },
+    { s: "UNAVAILABLE", r: "ES_BARS_MISSING" }
+  );
+  assert.equal(state.status.oneHourWeakening, null);
+  assert.equal(state.status.tenMinBurst, null);
+  assert.equal(state.status.sequence, null);
+  assert.equal(state.sequenceStatus.reason, "ES_BARS_MISSING");
+  const mk = JSON.parse(fs.readFileSync(path.join(dir, "markers-2026-12-14.json"), "utf8"));
+  assert.equal(mk.sequenceStatus.status, "UNAVAILABLE");
+  assert.deepEqual(mk.markers, []);
+  const line = JSON.parse(fs.readFileSync(path.join(dir, "turns-2026-12-14.jsonl"), "utf8").trim().split("\n").pop());
+  assert.equal(line.sequenceStatus.reason, "ES_BARS_MISSING");
+  assert.equal(line.sequence, null);
+
+  // Route: reason codes only, never the provider's text.
+  const body = currentBody({ dir, nowMs: Date.parse("2026-12-14T17:43:00Z") });
+  assert.equal(body.sequenceStatus.reason, "ES_BARS_MISSING");
+  assert.ok(body.state.errors.includes("BARS"));
+  assert.doesNotMatch(JSON.stringify(body), /secret-ish|provider said|503/);
+  fs.rmSync(dir, { recursive: true, force: true });
+
+  // Stale ES bars: last finished bar 40 min before the reading.
+  const { sequenceInputsStatus } = await import("../jobs/updateEngine25VolumeTurn.js");
+  const at = Date.parse("2026-12-14T17:41:30Z");
+  assert.equal(sequenceInputsStatus({ reading: { eligible: true }, esBars: [{ t: at - 50 * 60_000 }], atMs: at }).reason, "ES_BARS_STALE");
+  assert.equal(sequenceInputsStatus({ reading: { eligible: true }, esBars: [{ t: at - 15 * 60_000 }], atMs: at }).status, "OK");
+  assert.equal(sequenceInputsStatus({ reading: { eligible: false }, esBars: [{ t: at - 15 * 60_000 }], atMs: at }).reason, "V2_READING_NOT_OK");
+});
+
+test("v2 not OK after a completed sequence -> sequence cleared, never shown active", async () => {
+  const fx = caseOf("SEQUENCE_COMPLETE");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vt2-"));
+  await runVolumeTurn({ ...deps(fx, dir), now: Date.parse("2026-12-14T18:02:00Z") });
+  let state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  assert.equal(state.status.sequence.state, "BURST_AFTER_WEAKENING");
+  await runVolumeTurn({ ...deps(fx, dir, { failLatest: true }), now: Date.parse("2026-12-14T18:04:00Z") });
+  state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  assert.equal(state.status.read, "V2_UNAVAILABLE");
+  assert.equal(state.ownerSequence, null);
+  assert.equal(state.status.sequence, undefined);
+  assert.deepEqual(
+    { s: state.sequenceStatus.status, r: state.sequenceStatus.reason, a: state.sequenceStatus.asOfCandleUtc },
+    { s: "UNAVAILABLE", r: "V2_UNAVAILABLE", a: "2026-12-14T17:50:00Z" }
+  );
+  assert.doesNotMatch(JSON.stringify({ status: state.status, ownerSequence: state.ownerSequence }), /BURST_AFTER_WEAKENING/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("route ages the state: STALE after 20 min in session, OK outside it", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vt2-"));
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ sessionDate: "2026-12-14", updatedAt: "2026-12-14T17:00:00Z", status: { read: "NONE" } }));
+  const fresh = currentBody({ dir, nowMs: Date.parse("2026-12-14T17:10:00Z") });
+  assert.equal(fresh.status, "OK");
+  const stale = currentBody({ dir, nowMs: Date.parse("2026-12-14T17:25:00Z") });
+  assert.equal(stale.status, "STALE");
+  assert.equal(stale.staleReason, "STATE_NOT_UPDATED");
+  const closed = currentBody({ dir, nowMs: Date.parse("2026-12-14T23:30:00Z") }); // after the close
+  assert.equal(closed.status, "OK");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("logging is idempotent: lost state does not duplicate lines; history dedupes by candle", async () => {
+  const fx = caseOf("SEQUENCE_COMPLETE");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vt2-"));
+  await runVolumeTurn({ ...deps(fx, dir), now: Date.parse("2026-12-14T17:42:00Z") });
+  fs.rmSync(path.join(dir, "state.json")); // e.g. crash before the state write
+  await runVolumeTurn({ ...deps(fx, dir), now: Date.parse("2026-12-14T17:44:00Z") });
+  const file = path.join(dir, "turns-2026-12-14.jsonl");
+  const lines = fs.readFileSync(file, "utf8").trim().split("\n");
+  assert.equal(lines.length, 19);
+  fs.appendFileSync(file, `${lines[0]}\n`); // a duplicate written by any other path
+  const hist = historyBody({ dir, date: "2026-12-14" });
+  assert.equal(hist.body.readings.length, 19);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("codeOnly keeps reason codes and drops provider text", async () => {
+  const { codeOnly, sanitizeForRoute } = await import("../logic/engine25/volumeTurn/readVolumeTurnFiles.js");
+  assert.equal(codeOnly("BARS:ES:VOLUME_TURN_TIMEOUT ES 8000ms"), "BARS:ES");
+  assert.equal(codeOnly("V2_STATUS_NOT_OK:LOW_COVERAGE"), "V2_STATUS_NOT_OK:LOW_COVERAGE");
+  assert.equal(codeOnly("fetch failed"), "ERROR");
+  const s = sanitizeForRoute({ zone: { reason: "ZONE_TAG_ERROR:boom at x.js:1" }, errors: ["SEQUENCE_ERROR:TypeError: x"], read: "NONE" });
+  assert.deepEqual(s, { zone: { reason: "ZONE_TAG_ERROR" }, errors: ["SEQUENCE_ERROR"], read: "NONE" });
 });

@@ -71,3 +71,11 @@ Owner 09:26 AZ: "start the volume turn work in shadow, and build the preview". C
 - Data calls: 1 GitHub contents read per run (+1 listing and the missing files only when a candle was missed). Bars as in #802 (QQQ/RSP/MDY/VIX + ES, one fetch per run with a new reading). No new paid data.
 - Dashboard preview: frontend `/engine25-volume-turn-preview` (Turn Watch strip + ES 10m chart with markers, "SHADOW — evidence only"). Live page untouched.
 - Engine 4 does not read any of this until scoring and the owner say so.
+
+### Review fixes (Dec 14, Engine 25 reviewer + Sentinel on #854)
+- `sequenceStatus {status OK | UNAVAILABLE, reason, asOfCandleUtc}` on every reading, in `state.json` and in the markers file. Reasons: `ES_BARS_MISSING`, `ES_BARS_STALE` (last finished ES bar > 20 min before the reading), `V2_READING_NOT_OK`, `SEQUENCE_ERROR`, or the v2 status. When UNAVAILABLE, `oneHourWeakening` / `tenMinBurst` / `sequence` are **null (unknown)**, never "no weakening"; markers are not updated.
+- v2 not OK → `ownerSequence` is cleared (only `lastOwnerSequenceAsOfCandleUtc` kept); BURST_AFTER_WEAKENING is never shown under V2_UNAVAILABLE. A new session never carries the previous day's sequence.
+- Every value comes from the **first published revision** (totals, sp500, sectors, 1h). Missing there → null, never filled from a later revision (publisher revisions keep totals only, so sectors are null after a replace). Readings carry `revision`, `latestRevision`, `firstRevisionUsed`.
+- Live refresh: the shadow step runs **last**, after every required step, with its own 50 s timeout (killed, code 124, non-fatal); the job caps itself at 45 s.
+- Routes return **reason codes only** (`errors`, `reason`, `reasonCodes` reduced to their CODE parts). `GET /live/engine25-volume-turn` adds `status: OK | STALE` (`STATE_NOT_UPDATED` when `state.updatedAt` is > 20 min old during the regular session), `stateAgeMs`, `sequenceStatus`.
+- Logging idempotent: a candle already in `turns-YYYY-MM-DD.jsonl` is never appended again; the history route also dedupes by candle (first line wins).

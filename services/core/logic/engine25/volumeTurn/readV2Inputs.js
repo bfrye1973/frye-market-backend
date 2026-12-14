@@ -61,9 +61,13 @@ function compactSectors(cards) {
 }
 
 /**
- * Reduce one v2 reading file to what the add-on needs. Market totals come from the
- * FIRST published revision (as the scorer does); sector numbers come from the file
- * (revisions keep totals only) and are labelled with the revision they came from.
+ * Reduce one v2 reading file to what the add-on needs. EVERY value (market totals,
+ * sp500 totals, sector numbers, 1h values) comes from the FIRST published revision,
+ * as the scorer does (first_published). A value the first revision does not carry stays
+ * null — never filled in from a later revision. Revisions written by the publisher keep
+ * view totals only, so sectors are null when a later revision replaced the file
+ * (`sectorsAvailable: false`). Candle / hour ids (start, end, partial) are metadata of
+ * the candle itself and are taken from the file.
  * Returns null when the file is not a v2 reading with a 10m candle.
  */
 export function compactV2Reading(file) {
@@ -72,32 +76,35 @@ export function compactV2Reading(file) {
   const startMs = ms(ten?.candleStartUtc);
   if (!ten || startMs === null) return null;
   const first = firstPublished(file);
-  const availableAtUtc = first?.publication?.publishedAtUtc || first?.builtAtUtc || file?.publication?.publishedAtUtc || file?.builtAtUtc || null;
-  const firstTen = first?.tenMinute?.views || ten.views || {};
+  const fromFirst = first !== file;
+  const availableAtUtc = first?.publication?.publishedAtUtc || first?.builtAtUtc || null;
+  const tv = first?.tenMinute?.views || {};
   const one = file.oneHour;
-  const firstOne = first?.oneHour?.views || one?.views || {};
+  const ov = first?.oneHour?.views || null;
+  const sectorsOf = (views) => (Array.isArray(views?.all?.sectorCards) ? compactSectors(views.all.sectorCards) : null);
   return {
     candleStartUtc: isoS(startMs),
     candleEndUtc: isoS(ms(ten.candleEndUtc) ?? startMs + BAR_MS),
     availableAtUtc,
-    runStatus: first?.status ?? file.status ?? null,
-    revision: file?.publication?.revision ?? null,
-    firstRevisionUsed: first !== file,
-    sectorsRevision: file?.publication?.revision ?? null,
+    runStatus: first?.status ?? null,
+    revision: first?.publication?.revision ?? (fromFirst ? null : 1),
+    latestRevision: file?.publication?.revision ?? null,
+    firstRevisionUsed: fromFirst,
     tenMinute: {
-      all: compactTotals(firstTen?.all?.totals),
-      sp500: compactTotals(firstTen?.sp500?.totals),
-      sectors: compactSectors(ten?.views?.all?.sectorCards),
+      all: compactTotals(tv?.all?.totals),
+      sp500: compactTotals(tv?.sp500?.totals),
+      sectors: sectorsOf(tv),
     },
-    oneHour: one
+    // A finished hour exists only if the first revision carried it (scorer: oneHour of first).
+    oneHour: one && ov
       ? {
           hourStartUtc: one.hourStartUtc ?? null,
           hourEndUtc: one.hourEndUtc ?? null,
           durationMinutes: num(one.durationMinutes),
           partial: Boolean(one.partial),
-          all: compactTotals(firstOne?.all?.totals),
-          sp500: compactTotals(firstOne?.sp500?.totals),
-          sectors: compactSectors(one?.views?.all?.sectorCards),
+          all: compactTotals(ov?.all?.totals),
+          sp500: compactTotals(ov?.sp500?.totals),
+          sectors: sectorsOf(ov),
         }
       : null,
   };
