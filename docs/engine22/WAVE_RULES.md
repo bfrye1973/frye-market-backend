@@ -238,7 +238,7 @@ For a wave end **E** at degree **D**:
 5. Engine 22 can take permission away. It never gives permission. If its data is missing or stale, the answer is to stand down.
 6. Every skipped trade is logged with the result it would have had. The weekly report shows the win rate with the gate and without it, using every approval. Goal: above 75%, on paper trades for now.
 7. Phase 2: an outside shock (a hard Bitcoin move, confirmed by VIX or NQ) means **everything stands down**. The threshold comes from the Engine 28 Bitcoin-vs-broken-count study.
-8. Contract roll: the block holds until the owner re-registers the count in the new contract's prices.
+8. Contract roll: the block holds until the owner re-registers the count in the new contract's prices, **or** the owner approves the roll coefficient and switch (then, from the recorded feed switch, Engine 22 compares its levels with the new contract's bars minus the coefficient; a live feed must be named by the env override, otherwise the block holds). ESZ6 → ESH7: +63.75, approved 12/13 — wording PENDING OWNER YES (PR #850).
 - **What stops new trades** (owner 12/08 07:58 AZ, replaces the 07:30 "warning only" decision 4): any 10m close that makes any live count wrong, at any degree — a degree's kill line **or** a broken must hold (P5, e.g. a 10m close below the Submicro 7209.50 line) — means no new trades until the owner fixes the count. A wick alone never stops trading.
 - **Exception (P14(d), owner 12/11 06:43 AZ):** when the owner sets the stop line at the parent hard limit, a 10m close past a P14 A must hold voids the child A-B-C only (alert, no stop); the parent hard limit is the line that stops new trades.
 - Why: a dead count means we don't know the count, and not knowing is never a reason to trade ("let the market commit to you"). Case: on 12/06 the kill fired at 18:00 AZ, and at 21:35 a paper SHORT opened at 7279, aimed into the C-end zone (Lessons Learned #13).
@@ -276,7 +276,7 @@ When a wave Fib level sits within **3.00 points** of an active **Engine 26** zon
 - A **wick** past a line is a flag; a **close** past it is the break (P5.5).
 - **Point in time:** a new count shows only from its publish time; Replay of earlier times never changes. Each event is shown only from its bar close, stored, never reverts. A retired count's wording is not shown after its retire time (kept as history).
 - If neither the bars nor the touch store hold an owner wave-end bar, the owner anchor is used for that bar, labelled `OWNER_C_LOW_ANCHOR` (never as a completed bar) and not written to the store.
-- **Contract:** anchors carry their contract; never mix contracts without an owner-approved adjustment. Contract roll ESZ6 → ESH7 (Dec 11–18): the contract guard pauses touches and kill rules on a mismatch.
+- **Contract:** anchors carry their contract; never mix contracts without an owner-approved adjustment. Contract roll ESZ6 → ESH7 (Dec 11–18): the contract guard pauses touches and kill rules on a mismatch; with the owner-approved coefficient (+63.75) the bars after the feed switch are shifted back instead (P10.8).
 - Arizona times (AZ, fixed −07:00, no DST) on every record.
 
 **Why:** a read must give the same answer later in Replay as it gave live.

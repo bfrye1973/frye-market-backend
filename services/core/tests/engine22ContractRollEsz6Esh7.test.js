@@ -32,7 +32,7 @@ const clone = x => JSON.parse(JSON.stringify(x));
 // recount (fixture helper; the recount itself: engine22DegreeRecount20261203.test.js).
 const PRE_DEGREE_RECOUNT = loadPreRecount(loadOwnerAnchors, DEFAULT_OWNER_ANCHORS_FILE);
 const load = doc => loadOwnerAnchors({filePath: writeTmp(`a${Math.random().toString(36).slice(2)}.json`, doc)});
-// Owner approved the roll on 2026-12-13 (+63.75, engine22RollBarTranslation20261214.test.js). This file tests the roll layer as
+// Owner approved the roll on 2026-12-13 (+63.75; tests 'roll 12/13' at the end of this file). This file tests the roll layer as
 // built (pending approval), so its baseline is the file with the roll block as it stood before that approval.
 const REAL_ROLL = clone(PRE_DEGREE_RECOUNT.doc.contractRoll);
 const fileDoc = clone(PRE_DEGREE_RECOUNT.doc);
@@ -308,9 +308,10 @@ test("after the switch, owner-approved translation: 'translated from ESZ6 by +61
   assert.equal(s.contractRoll.displayScalars.structuralReference, s.structuralReference + 61.25);
   assert.equal(s.contractRoll.displayScalars["countBreakZone.atOrBelow"], 7340.5 + 61.25);
   // Owner-approved roll (2026-12-13): the touch / kill layer now runs on the bars shifted back by the coefficient (guard OK +
-  // barTranslation), so the approved output is no longer "display fields only" (see engine22RollBarTranslation20261214.test.js).
+  // barTranslation), so the approved output is no longer "display fields only" (tests 'roll 12/13' at the end of this file).
   assert.equal(plain.ownerContractGuard.status, CONTRACT_MISMATCH);
-  assert.equal(w.ownerContractGuard, undefined);
+  // Without a recorded feed switch (barFeedSwitchUtc) the bars are never translated (Sentinel #850): still paused.
+  assert.equal(w.ownerContractGuard.status, CONTRACT_MISMATCH);
   // Historical degrees (Primary / Intermediate / Minor) are never translated.
   for (const k of Object.keys(w.ownerNov29LowerDegree).filter(k => !["micro", "submicro", "contractGuard"].includes(k)))
     assert.equal(countKey(w.ownerNov29LowerDegree[k], "displayPrice"), 0, k);
@@ -388,8 +389,10 @@ test("wiring: buildEngine22WaveStrategy feeds the touch and kill-rule layers onl
 
 // ---- Owner-approved roll 2026-12-13 (+63.75): bar translation for the touch / kill / gate layer ----
 const K = 63.75;
-const APPROVED_K = load(approvedDoc(K));
-const APPROVED_K_PRE_W5 = load(preW5(approvedDoc(K)));
+const FEED_SWITCH = "2026-12-13T22:57:00Z";
+const approvedK = () => { const d = approvedDoc(K); d.contractRoll.barFeedSwitchUtc = FEED_SWITCH; return d; };
+const APPROVED_K = load(approvedK());
+const APPROVED_K_PRE_W5 = load(preW5(approvedK()));
 const shiftUp = bars => bars.map(b => ({...b, open: b.open + K, high: b.high + K, low: b.low + K, close: b.close + K}));
 
 test("roll 12/13: the live file carries the owner-approved roll (+63.75, switch 23:00Z, feed switch 22:57Z, translation ON)", () => {
@@ -413,19 +416,35 @@ test("roll 12/13: the live file carries the owner-approved roll (+63.75, switch 
   assert.equal(pre.status, "OK"); assert.equal(pre.barTranslation, undefined);
 });
 
-test("roll 12/13: inputs are shifted back by the coefficient (bars, quote, previous quote); other fields kept", () => {
-  const guard = {status: "OK", barTranslation: {subtract: K}};
-  const bars = [{time: 1, open: 7160, high: 7170.5, low: 7150.25, close: 7165, volume: 9}, {t: 2, o: 7100, h: 7101, l: 7099, c: 7100.75}];
+test("roll 12/13: inputs shifted back by the coefficient; only bars that started after the feed switch; no previous quote", () => {
+  const guard = {status: "OK", barTranslation: {subtract: K, barsFromUtc: FEED_SWITCH}};
+  const sw = Date.parse(FEED_SWITCH) / 1000;
+  const bars = [{time: sw - 600, open: 7000, high: 7001, low: 6999, close: 7000}, // Friday-window bar: dropped (Sentinel #850 S3)
+    {time: sw + 180, open: 7160, high: 7170.5, low: 7150.25, close: 7165, volume: 9}, {t: (sw + 780) * 1000, o: 7100, h: 7101, l: 7099, c: 7100.75},
+    {open: 1, high: 1, low: 1, close: 1}]; // no time: dropped
   const inp = ownerLayerInputsV1({guard, barsByTf: {"10m": bars, "5m": bars}, currentPrice: 7182.75, previousOwnerWavelength: {currentPrice: 7180, x: 1}});
-  assert.deepEqual(inp.bars10m[0], {time: 1, open: 7096.25, high: 7106.75, low: 7086.5, close: 7101.25, volume: 9});
-  assert.deepEqual(inp.bars10m[1], {t: 2, o: 7036.25, h: 7037.25, l: 7035.25, c: 7037});
+  assert.equal(inp.bars10m.length, 2);
+  assert.deepEqual(inp.bars10m[0], {time: sw + 180, open: 7096.25, high: 7106.75, low: 7086.5, close: 7101.25, volume: 9});
+  assert.deepEqual(inp.bars10m[1], {t: (sw + 780) * 1000, o: 7036.25, h: 7037.25, l: 7035.25, c: 7037});
   assert.equal(inp.bars5m.length, 2);
   assert.equal(inp.currentPrice, 7119);
-  assert.deepEqual(inp.previousOwnerWavelength, {currentPrice: 7116.25, x: 1});
-  assert.equal(bars[0].open, 7160); // inputs not mutated
+  assert.deepEqual(inp.previousOwnerWavelength, {currentPrice: null, x: 1}); // Sentinel #850 S2
+  assert.equal(bars[1].open, 7160); // inputs not mutated
   // No translation -> exactly the previous behaviour (same references).
   const b10 = [];
   assert.equal(ownerLayerInputsV1({guard: {status: "OK"}, barsByTf: {"10m": b10}, currentPrice: 1}).bars10m, b10);
+});
+
+test("roll 12/13 (Sentinel #850 S1): a live run with no feed override never translates (schedule guess) -> CONTRACT_MISMATCH", () => {
+  const t = ms("2026-12-15T15:00:00Z");
+  const g = contractGuardV1({ownerAnchors: APPROVED_K, evaluationTimeMs: t, nowMs: t, env: NO_ENV});
+  assert.equal(g.status, CONTRACT_MISMATCH);
+  assert.equal(g.barTranslation, undefined);
+  const withEnv = contractGuardV1({ownerAnchors: APPROVED_K, evaluationTimeMs: t, nowMs: t, env: {ES_CONTRACT_OVERRIDE: "ESH7"}});
+  assert.equal(withEnv.status, "OK"); assert.equal(withEnv.barTranslation.barsFromUtc, FEED_SWITCH);
+  // Override back on ESZ6: plain match, no translation.
+  const z = contractGuardV1({ownerAnchors: APPROVED_K, evaluationTimeMs: t, nowMs: t, env: {ES_CONTRACT_OVERRIDE: "ESZ6"}});
+  assert.equal(z.status, "OK"); assert.equal(z.barTranslation, undefined);
 });
 
 test("roll 12/13: ESH7 bars translated back = the same market on ESZ6 bars (kill rule and touches)", () => {

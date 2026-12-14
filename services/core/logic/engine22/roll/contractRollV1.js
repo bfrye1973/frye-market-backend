@@ -6,7 +6,9 @@
 //     (anchor + roll coefficient), labelled "translated from ESZ6 by +X.XX". `price` fields never change.
 //   - Historical degrees (Primary, Intermediate, Minor) are never translated.
 //   - Touches and kill rules never compare prices of one contract with bars of another: they pause and
-//     the output says CONTRACT_MISMATCH.
+//     the output says CONTRACT_MISMATCH. Exception (owner-approved roll, P10.8 as amended): with the coefficient and
+//     switch approved, a known toContract feed (live: env override) and owner levels in fromContract, the layer runs on
+//     the bars that started after barFeedSwitchUtc, shifted back by the coefficient (guard OK + barTranslation).
 // The roll config lives in owner-anchors.json `contractRoll`. Translation is OFF until the owner approves
 // the coefficient (coefficientStatus OWNER_APPROVED) and the switch time (displaySwitchStatus OWNER_APPROVED)
 // and sets translationEnabled. No shared ESZ6 -> ESH7 roll table exists in the repo: the Engine 26 manual
@@ -135,13 +137,17 @@ export function contractGuardV1({ownerAnchors, evaluationTimeMs, nowMs = Date.no
   // Owner-approved roll (2026-12-13, +63.75): owner levels in fromContract, bars in toContract -> OK with a bar
   // translation. The touch / kill / gate layer compares the owner levels with the bars shifted BACK by the
   // coefficient (bar - coefficient), so every level is still compared in its own contract. Prices never change.
-  const translated = !same && Boolean(bars.contract) && Boolean(layer.contract) && translationApproved(roll)
+  // Sentinel #850 S1: a live evaluation translates only when the feed contract is KNOWN (env override), never from the schedule
+  // guess, so a feed that is still / again on fromContract pauses (CONTRACT_MISMATCH) instead of firing on shifted bars.
+  const feedKnown = bars.live !== true || bars.basis === "FEED_ENV_OVERRIDE";
+  const switchMs = isoMs(roll.barFeedSwitchUtc);
+  const translated = !same && feedKnown && Number.isFinite(switchMs) && Boolean(bars.contract) && Boolean(layer.contract) && translationApproved(roll)
     && normalizeEsContract(roll.fromContract) === layer.contract && normalizeEsContract(roll.toContract) === bars.contract;
   const ok = same || translated;
   return {
     status: ok ? "OK" : CONTRACT_MISMATCH,
     barContract: bars.contract, barContractBasis: bars.basis, anchorContract: layer.contract, anchorContracts: layer.contracts,
-    ...(translated ? {barTranslation: {from: bars.contract, to: layer.contract, subtract: roll.coefficient, rollId: roll.id ?? null,
+    ...(translated ? {barTranslation: {from: bars.contract, to: layer.contract, subtract: roll.coefficient, rollId: roll.id ?? null, barsFromUtc: roll.barFeedSwitchUtc,
       label: `bars ${bars.contract} - ${Number(roll.coefficient).toFixed(2)} = ${layer.contract} prices (owner-approved roll)`}} : {}),
     ...(bars.scheduleDisagrees ? {feedScheduleDisagrees: true, scheduledBarContract: bars.scheduledContract} : {}),
     ...(ok ? {} : {
@@ -218,6 +224,13 @@ export function applyContractRollDisplayV1({currentWavelength, ownerAnchors, eva
 // Inputs for the owner touch layer (A8) and the kill-rule layer (A11). Contracts match -> exactly the
 // snapshot's inputs (same references). Mismatch -> no bars, no quote, previous quote dropped: nothing new can
 // fire, stored touches and kills stay.
+// Bar start in ms: numeric time (seconds or ms) / t, or an ISO string. NaN when unknown (bar dropped while translating).
+export function barStartMsV1(b) {
+  const v = b?.time ?? b?.t ?? b?.startUtc ?? b?.barStartUtc;
+  if (typeof v === "number" && Number.isFinite(v)) return v < 1e11 ? v * 1000 : v;
+  if (typeof v === "string") { const n = Date.parse(v); return Number.isFinite(n) ? n : NaN; }
+  return NaN;
+}
 // Shifts a bar (or quote) by -k: open/high/low/close and o/h/l/c when numeric. Other fields unchanged.
 const BAR_PRICE_KEYS = ["open", "high", "low", "close", "o", "h", "l", "c"];
 export function shiftBarV1(bar, k) {
@@ -229,15 +242,17 @@ export function shiftBarV1(bar, k) {
 export function ownerLayerInputsV1({guard, barsByTf = {}, currentPrice = null, previousOwnerWavelength = null} = {}) {
   const k = guard?.status === "OK" ? Number(guard?.barTranslation?.subtract) : NaN;
   if (guard?.status === "OK" && Number.isFinite(k) && k !== 0) {
-    const sh = arr => (Array.isArray(arr) ? arr.map(b => shiftBarV1(b, k)) : []);
+    // Sentinel #850 S3: only bars that STARTED at/after the feed switch are shifted and used. The feed replaced the whole window
+    // (Friday too) with toContract bars whose real spread varied; pre-switch events stay as stored, never re-derived.
+    const fromMs = Date.parse(guard?.barTranslation?.barsFromUtc ?? "");
+    const after = b => { const t = barStartMsV1(b); return Number.isFinite(fromMs) && Number.isFinite(t) && t >= fromMs; };
+    const sh = arr => (Array.isArray(arr) ? arr.filter(after).map(b => shiftBarV1(b, k)) : []);
     const q = Number(currentPrice);
-    const prevQ = Number(previousOwnerWavelength?.currentPrice);
     return {
       contractsMatch: true, barTranslation: guard.barTranslation,
       currentPrice: Number.isFinite(q) && currentPrice !== null ? tick(q - k) : null,
-      // Previous quote: the previous snapshot's raw quote is from the same (rolled) feed, so it is shifted the same way.
-      previousOwnerWavelength: previousOwnerWavelength && typeof previousOwnerWavelength === "object"
-        ? {...previousOwnerWavelength, currentPrice: previousOwnerWavelength.currentPrice !== null && Number.isFinite(prevQ) ? tick(prevQ - k) : null} : null,
+      // Sentinel #850 S2: no previous quote as a range end while translating (it may be from before the switch); bars cover sweeps.
+      previousOwnerWavelength: previousOwnerWavelength && typeof previousOwnerWavelength === "object" ? {...previousOwnerWavelength, currentPrice: null} : null,
       bars10m: sh(barsByTf?.["10m"]), bars5m: sh(barsByTf?.["5m"]), bars1d: sh(barsByTf?.["1d"] ?? barsByTf?.["1D"]),
     };
   }
