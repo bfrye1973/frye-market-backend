@@ -2,7 +2,8 @@
 //
 // Loads the inputs the new cards will use, once per build:
 //   - finished ES 5m bars (1 provider call, bounded, contract-aware)
-//   - Engine 22 Submicro levels (read-only, point in time, same contract as the bars)
+//   - Engine 22 Submicro levels (read-only, point in time, same contract as the bars
+//     or Engine 22's owner-approved roll translation into it, #865)
 //   - recent levels for the always-on trap watch (pre-market / session / 5m swings)
 //   - the Engine 26 zone gate (read-only: is price in an owner zone)
 // Engine 22 and Engine 26 come from the strategy snapshot file the snapshot job
@@ -88,6 +89,8 @@ export function summarizeEngine29Foundations(inputs) {
       available: submicro.available, reason: submicro.reason, readFrom: submicro.readFrom ?? null,
       levelsContract: submicro.levelsContract ?? null, levelCount: submicro.levelCount,
       untouchedCount: submicro.levels.filter((l) => !l.touched).length, publishedAt: submicro.publishedAt ?? null,
+      ...(submicro.translatedFrom ? { priceContract: submicro.priceContract, translatedFrom: submicro.translatedFrom,
+        coefficient: submicro.coefficient, rollLabel: submicro.rollLabel } : {}),
     },
     recentLevels: recentLevels
       ? { available: true, sessionStart: recentLevels.sessionStart, preMarketFinal: recentLevels.preMarket?.final ?? null,
