@@ -34,6 +34,33 @@ const VIEWS = ["closeup5m", "dashboard10m", "macro1h"];
 const arr = (x) => (Array.isArray(x) ? x : []);
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 export const azDate = (ms) => new Date(ms - 7 * 3600e3).toISOString().slice(0, 10);
+// Contract roll (owner 12/14 "fix the AI bot"): Engine 22 levels are stored in the anchor contract (ESZ6) while the pictures, bars and
+// price are the feed contract (ESH7). When wave-read-inputs carries contract.contractGuard.barTranslation, every ENGINE 22 LEVEL in the
+// facts (overlay lines / wave ends / NEXT rows, gate kill lines and must holds, stand-down lines, owner anchors) is shown + levelsPlus,
+// so the reader compares like with like. Bars, price, pictures and the scanner (built from the bars) are already in the feed contract.
+const tick4 = (x) => Math.round(x * 4) / 4;
+export function readerPriceFrameV1(inputs, overlay) {
+  const bt = inputs?.contract?.contractGuard?.barTranslation;
+  const k = Number(bt?.levelsPlus);
+  if (!inputs || !Number.isFinite(k) || k === 0) return { inputs, overlay, frame: null };
+  const px = (v) => (typeof v === "number" && Number.isFinite(v) ? tick4(v + k) : v);
+  const at = (o, key) => (o && typeof o === "object" && key in o ? { ...o, [key]: px(o[key]) } : o);
+  const ov = overlay && typeof overlay === "object" ? { ...overlay, degrees: arr(overlay.degrees).map((d) => ({ ...d,
+    waveEnd: d.waveEnd ? { ...d.waveEnd, price: px(d.waveEnd.price), levelPrice: px(d.waveEnd.levelPrice) } : d.waveEnd,
+    lines: arr(d.lines).map((l) => at(l, "price")),
+    next: d.next ? { ...d.next, levels: arr(d.next.levels).map((l) => at(l, "price")) } : d.next })) } : overlay;
+  const g = inputs.countGate, sd = inputs.standDown, oa = inputs.ownerAnchors;
+  const inp = { ...inputs,
+    countGate: g ? { ...g, degreesChecked: arr(g.degreesChecked).map((d) => ({ ...d, killLine: px(d.killLine), killClose: px(d.killClose),
+      mustHold: d.mustHold ? at(d.mustHold, "price") : d.mustHold })) } : g,
+    standDown: sd ? { ...sd, highSince: at(sd.highSince, "price"), lowSince: at(sd.lowSince, "price"),
+      nearestLines: sd.nearestLines ? { ...sd.nearestLines, above: at(sd.nearestLines.above, "price"), below: at(sd.nearestLines.below, "price") } : sd.nearestLines,
+      emergency: sd.emergency ? { ...sd.emergency, broke: arr(sd.emergency.broke).map((b) => ({ ...b, line: px(b.line), close: px(b.close) })) } : sd.emergency } : sd,
+    ownerAnchors: oa ? { ...oa, anchors: arr(oa.anchors).map((a) => at(a, "price")) } : oa };
+  const frame = { from: bt.levelsContract ?? null, to: bt.barsContract ?? null, plus: k,
+    label: `PRICE FRAME: every price in these facts is ${bt.barsContract ?? "the feed contract"} (the pictures' contract). Engine 22 levels are stored in ${bt.levelsContract ?? "the anchor contract"} and are shown here +${k.toFixed(2)} (owner-approved roll).` };
+  return { inputs: { ...inp, priceFrame: frame }, overlay: ov, frame };
+}
 // Regular session (owner's trading hours): Mon-Fri 06:30-13:00 AZ (Arizona has no DST).
 export function regularSessionAzV1(ms) {
   const d = new Date(ms - 7 * 3600e3), dow = d.getUTCDay(), min = d.getUTCHours() * 60 + d.getUTCMinutes();
@@ -191,7 +218,8 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
     let counted = null, appended = false; // the call succeeded (already counted) / its record is already in the JSONL
     try {
       const inputs = await Promise.resolve().then(getInputs).catch(() => null);
-      const overlay = m.waveOverlay ?? buildWaveOverlayV1(inputs);
+      const framed = readerPriceFrameV1(inputs, buildWaveOverlayV1(inputs));
+      const overlay = framed.frame ? framed.overlay : (m.waveOverlay ?? framed.overlay);
       const { bars, source } = await factsBars({ inputs, nowMs: t, getEngine3Bars1m });
       const d = docs() || {};
       // Event / wake reads can use a picture older than the facts: more than one bar older = labelled, and the facts' price is used.
@@ -200,7 +228,7 @@ export function makeWaveReader({ env = process.env, fetchImpl = globalThis.fetch
       const factsPrice = fin(inputs?.currentPrice) ? inputs.currentPrice : null;
       const picture = { asOfMs: m.pics.asOfMs, price: m.pics.price, stale: picturesStale, staleMin: Math.round((factsMs - m.pics.asOfMs) / 60000),
         zone: m.zone ? { low: m.zone.low, high: m.zone.high, midline: m.zone.midline } : null, story: m.pics.context?.story ?? [] };
-      const factsArgs = { inputs, overlay, triggers, picture, bars10m: bars, barsSource: source, nowMs: t };
+      const factsArgs = { inputs: framed.inputs, overlay, triggers, picture, bars10m: bars, barsSource: source, nowMs: t };
       // Knowledge (handbook, lessons, examples, ratios, graded calls) rides in the system prompt, whole (no 6000-char trim).
       // Older injected readDocs that still return examples / lessons keep working in the facts.
       const text = buildFactsText({ ...factsArgs, examples: d.knowledge ? "" : trimDoc(d.examples), lessons: d.knowledge ? "" : trimDoc(d.lessons) });

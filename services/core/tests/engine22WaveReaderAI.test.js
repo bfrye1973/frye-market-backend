@@ -11,7 +11,7 @@ import { buildSystemPrompt, buildFactsText, READ_FIELDS } from "../logic/engine2
 import { checkWaveRead, isTradeCallSentence } from "../logic/engine22/waveReader/parseRead.js";
 import { eventSignatureV1, detectEventsV1, marketOpenV1 } from "../logic/engine22/waveReader/cadence.js";
 import { dispatchWaveReaderAlertsV1, resetWaveReaderAlertsForTests, alertTextV1, normalizeWaveCode, alertKeysV1 } from "../logic/engine22/waveReader/alerts.js";
-import { makeWaveReader, defaultReadDocs, factsBars, summarizeRead, pictureNumbers, makeWaveOverlayProvider, regularSessionAzV1, offHoursReadDueV1 } from "../logic/engine22/waveReader/waveReaderV1.js";
+import { makeWaveReader, defaultReadDocs, factsBars, summarizeRead, pictureNumbers, makeWaveOverlayProvider, regularSessionAzV1, offHoursReadDueV1, readerPriceFrameV1 } from "../logic/engine22/waveReader/waveReaderV1.js";
 import { waveReaderSettings, waveOverlayEnabled, waveReaderEnabled } from "../logic/engine22/waveReader/switches.js";
 import { gradeReadV1, mistakeKindsV1, repeatsV1, scorecardMarkdownV1 } from "../logic/engine22/waveReader/gradeReadsV1.js";
 import { withAiWaveRead } from "../routes/engine22WaveReader.js";
@@ -622,4 +622,25 @@ test("owner 12/14: 10m-close reads every 10 min in the session, every 30 min out
   assert.equal(capAlerts.length, 1);
   assert.match(capAlerts[0].message, /paused for today/);
   assert.equal(capped.status().skippedBudget, 2);
+});
+
+test("roll (owner 12/14): Engine 22 levels in the reader facts are shown in the feed contract (+levelsPlus); bars / price / scanner unchanged", () => {
+  const inputs = { status: "OK", currentPrice: 7092.75, contract: { contractGuard: { status: "OK", barTranslation: { barsContract: "ESH7", levelsContract: "ESZ6", levelsPlus: 63.75 } } },
+    countGate: { status: "OK", degreesChecked: [{ degree: "minute", state: "OK", killLine: 6982.5, mustHold: { price: 6990.5, state: "HOLDING" } }] },
+    ownerAnchors: { anchors: [{ degree: "micro", wave: "(A) end", price: 7133 }] }, scannerShadow: { validCounts: [{ anchors: [{ label: "A", price: 7194.25 }] }] } };
+  const overlay = { degrees: [{ degree: "micro", color: "red", wave: "B", direction: "DOWN", stage: "S", status: "CANDIDATE", waveEnd: null,
+    lines: [{ role: "FIB", label: "0.786", price: 7021.75 }, { role: "HARD_LIMIT", label: "hard limit", price: 6991.5 }], next: { levels: [{ ratio: 1, price: 7100 }] } }] };
+  const f = readerPriceFrameV1(inputs, overlay);
+  assert.equal(f.frame.plus, 63.75);
+  assert.deepEqual(f.overlay.degrees[0].lines.map((l) => l.price), [7085.5, 7055.25]);
+  assert.equal(f.overlay.degrees[0].next.levels[0].price, 7163.75);
+  assert.equal(f.inputs.countGate.degreesChecked[0].killLine, 7046.25);
+  assert.equal(f.inputs.countGate.degreesChecked[0].mustHold.price, 7054.25);
+  assert.equal(f.inputs.ownerAnchors.anchors[0].price, 7196.75);
+  assert.equal(f.inputs.currentPrice, 7092.75); // feed price unchanged
+  assert.equal(f.inputs.scannerShadow.validCounts[0].anchors[0].price, 7194.25); // scanner = bars frame, unchanged
+  assert.equal(overlay.degrees[0].lines[0].price, 7021.75); // input not mutated
+  // No translation -> same objects.
+  const plain = readerPriceFrameV1({ status: "OK" }, overlay);
+  assert.equal(plain.overlay, overlay); assert.equal(plain.frame, null);
 });
