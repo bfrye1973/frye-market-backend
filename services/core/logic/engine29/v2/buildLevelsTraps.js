@@ -49,6 +49,15 @@
 //   - Each 5m bar is processed once (last processed bar time is kept), so a
 //     poke is counted once, and one level has at most one open break.
 //
+// Two-stage traps (#868, owner Dec 14 2026 11:51 AZ; rules in trapTwoStage.js):
+// a 5m close back inside is a candidate; key levels only, break >= 2.0 pts,
+// one trap per bar per side (levels within 1.0 pt merged), 30 min cooldown per
+// level cluster and side. Stage 1 (5m) = state POSSIBLE; stage 2 = the finished
+// 10m bar that holds it closes back inside (CONFIRMED) or not (CANCELLED).
+// Every trap event carries `state`, `trapId`, `session` (RTH / OVERNIGHT) and
+// `breakPts`. LONG_RISK / SHORT_RISK come only from CONFIRMED in-zone traps.
+// Rejections are unchanged.
+//
 // Evidence only: no buy / sell / entry words, no vote. Engine 4 owns the
 // volume vote; Engine 6 owns trade permission.
 
@@ -57,6 +66,16 @@ import { buildRecentLevels, globexSessionStartMs, SWING_STRENGTH } from "./recen
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
 import { engine18LinesAt, engine18ProofFor, summarizeEngine18ForCard, ENGINE18_LINE_SOURCE } from "./engine18Levels.js";
 import { activeMoveStateAt } from "./buildEsActiveMove.js";
+import {
+  MIN_BREAK_PTS, LEVEL_CLUSTER_PTS, TRAP_COOLDOWN_MS, TRAP_KEY_LEVEL_SOURCES, TRAP_RULE, TRAP_STATES,
+  DROPPED_TRAPS_MAX, filterTrapCandidates, droppedRow, emptyTrapFilterCounts, trapSessionOf,
+  tenMinuteBarStart, isSecondHalfOfTenMinute, breakPtsOf, OVERNIGHT_PREMARKET_SOURCES, overnightPremarketAt,
+} from "./trapTwoStage.js";
+
+export {
+  OVERNIGHT_PREMARKET_SOURCES, OVERNIGHT_WINDOW_AZ, PREMARKET_WINDOW_AZ, overnightPremarketAt,
+  MIN_BREAK_PTS, LEVEL_CLUSTER_PTS, TRAP_COOLDOWN_MS, TRAP_KEY_LEVEL_SOURCES, TRAP_RULE, TRAP_STATES, TRAP_SESSIONS, DROP_REASONS,
+} from "./trapTwoStage.js";
 
 export const ENGINE29_V2_LEVELS_TRAPS_SCHEMA = "engine29.vnext.levelsTraps.v1";
 export const ENGINE29_V2_LEVELS_TRAPS_MEMORY_SCHEMA = "engine29.vnext.levelsTraps.memory.v1";
@@ -135,6 +154,11 @@ export const LEVEL_SOURCES = Object.freeze({
   H1_SWING: "h1_swing", // owner tag (Dec 13)
   PRIOR_SESSION: "prior_session", // owner tag (Dec 13)
   ENGINE18_LINE: ENGINE18_LINE_SOURCE, // owner Dec 13 10:58 AZ (#833)
+  // #868 follow-up (owner Dec 14): owner windows, key levels for traps
+  OVERNIGHT_HIGH: OVERNIGHT_PREMARKET_SOURCES.OVERNIGHT_HIGH,
+  OVERNIGHT_LOW: OVERNIGHT_PREMARKET_SOURCES.OVERNIGHT_LOW,
+  CASH_PREMARKET_HIGH: OVERNIGHT_PREMARKET_SOURCES.PREMARKET_HIGH,
+  CASH_PREMARKET_LOW: OVERNIGHT_PREMARKET_SOURCES.PREMARKET_LOW,
 });
 
 const BAR_MS = ENGINE29_TIMEFRAME_MS["5m"];
@@ -217,6 +241,15 @@ export function levelsAt({ bars, barTime, submicro = null, zoneGate = null, live
   add(recent.preMarket?.low, LEVEL_SOURCES.PREMARKET_LOW);
   add(recent.session?.high, LEVEL_SOURCES.SESSION_HIGH);
   add(recent.session?.low, LEVEL_SOURCES.SESSION_LOW);
+  const onpm = overnightPremarketAt(bars, barTime);
+  if (onpm.overnight.available) {
+    add(onpm.overnight.high, LEVEL_SOURCES.OVERNIGHT_HIGH);
+    add(onpm.overnight.low, LEVEL_SOURCES.OVERNIGHT_LOW);
+  }
+  if (onpm.premarket.available) {
+    add(onpm.premarket.high, LEVEL_SOURCES.CASH_PREMARKET_HIGH);
+    add(onpm.premarket.low, LEVEL_SOURCES.CASH_PREMARKET_LOW);
+  }
   for (const s of recent.swingHighs) add(s.price, LEVEL_SOURCES.SWING_HIGH);
   for (const s of recent.swingLows) add(s.price, LEVEL_SOURCES.SWING_LOW);
   if (Array.isArray(bars1h) && bars1h.length) {
@@ -390,17 +423,93 @@ function ageWarnings(warnings, bar, cleared) {
   return keep;
 }
 
+// #868 stage 2: the 10m bar holding a POSSIBLE trap's 5m bar finished with
+// this bar (its 2nd 5m bar). Zone / warning read at this bar (live only).
+function stageTwoEvent({ a, bar, contract, live, zoneGate, now }) {
+  const above = a.side === "RESISTANCE";
+  const extreme = above ? Math.max(a.pokeExtreme, bar.high) : Math.min(a.pokeExtreme, bar.low);
+  const inside = above ? bar.close < a.level : bar.close > a.level;
+  const zones = live ? zonesContaining(zoneGate, a.level) : [];
+  const inZone = !live || !zoneGate?.available ? null : zones.length > 0;
+  const state = inside ? TRAP_STATES.CONFIRMED : TRAP_STATES.CANCELLED;
+  return {
+    id: `${a.trapId}:${state}`,
+    trapId: a.trapId,
+    trapRule: TRAP_RULE,
+    state,
+    type: a.type,
+    barTime: iso(bar.time),
+    barCloseTime: iso(bar.time + BAR_MS),
+    level: a.level,
+    levelSources: a.levelSources,
+    side: a.side,
+    pokeBarTime: a.pokeBarTime,
+    pokeExtreme: extreme,
+    pastLevelPts: r2(Math.abs(extreme - a.level)),
+    breakPts: a.breakPts,
+    possibleBarTime: a.possibleBarTime,
+    tenMinuteBarTime: iso(tenMinuteBarStart(bar.time)),
+    tenMinuteClose: bar.close,
+    confirmedSameBar: false,
+    close: bar.close,
+    closeBackInsidePts: inside ? r2(Math.abs(a.level - bar.close)) : null,
+    cancelReason: inside ? null : (bar.close === a.level ? "TEN_MINUTE_CLOSED_AT_LEVEL" : "TEN_MINUTE_CLOSED_BEYOND_LEVEL"),
+    closeBeyondPts: inside ? null : r2(Math.abs(bar.close - a.level)),
+    mergedLevels: a.mergedLevels,
+    session: a.session,
+    touchDistancePts: TOUCH_DISTANCE_PTS,
+    inZone,
+    zoneIds: zones.map((z) => z.id),
+    warning: inside && inZone ? (above ? LEVELS_TRAPS_WARNINGS.LONG_RISK : LEVELS_TRAPS_WARNINGS.SHORT_RISK) : null,
+    contract,
+    live,
+    detectedAt: iso(now),
+  };
+}
+
+// #868 stage 1: a candidate that passed the filter becomes POSSIBLE (or
+// CONFIRMED on the same bar when the bar is the 2nd 5m bar of its 10m bar).
+function stageOne(c, bar) {
+  const trapId = c.id;
+  const sameBar = isSecondHalfOfTenMinute(bar.time);
+  const state = sameBar ? TRAP_STATES.CONFIRMED : TRAP_STATES.POSSIBLE;
+  c.id = `${trapId}:${state}`;
+  c.trapId = trapId;
+  c.trapRule = TRAP_RULE;
+  c.state = state;
+  c.breakPts = breakPtsOf(c);
+  c.possibleBarTime = iso(bar.time);
+  c.tenMinuteBarTime = iso(tenMinuteBarStart(bar.time));
+  c.tenMinuteClose = sameBar ? bar.close : null;
+  c.confirmedSameBar = sameBar;
+  c.session = trapSessionOf(bar.time);
+  if (!sameBar) c.warning = null; // warnings only from CONFIRMED traps
+  return c;
+}
+
 function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract, live, now, engine18, activeMove }) {
   const events = [];
   st.warnings = ageWarnings(st.warnings, bar, st.cleared);
 
-  // 1. Open breaks (from earlier bars): a close back inside -> trap.
+  // 0. #868 stage 2: POSSIBLE traps whose 10m bar this bar finishes.
+  const waiting = [];
+  for (const a of st.awaiting) {
+    if (a.confirmBarTime > bar.time) { waiting.push(a); continue; }
+    if (a.confirmBarTime < bar.time) { st.filter.possibleNoTenMinuteBar += 1; continue; } // its 2nd 5m bar is missing
+    const e = stageTwoEvent({ a, bar, contract, live, zoneGate, now });
+    st.filter[e.state === TRAP_STATES.CONFIRMED ? "confirmed" : "cancelled"] += 1;
+    events.push(e);
+  }
+  st.awaiting = waiting;
+
+  // 1. Open breaks (from earlier bars): a close back inside -> trap candidate.
+  const candidates = [];
   const stillOpen = [];
   for (const p of st.pending) {
     const above = p.direction === "ABOVE";
     const next = { ...p, barsAfterPoke: p.barsAfterPoke + 1, extreme: above ? Math.max(p.extreme, bar.high) : Math.min(p.extreme, bar.low) };
     const back = above ? bar.close < p.price : bar.close > p.price;
-    if (back) events.push(trapEvent({ pending: next, bar, contract, live, zoneGate, now }));
+    if (back) candidates.push(trapEvent({ pending: next, bar, contract, live, zoneGate, now }));
     else if (next.barsAfterPoke < TRAP_CLOSE_BACK_WINDOW_BARS) stillOpen.push(next);
     else st.breaksHeld += 1;
   }
@@ -409,7 +518,7 @@ function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract,
   // 2. New pokes and rejections at the levels as they stood when the bar opened.
   if (prev && fin(bar.high) && fin(bar.low)) {
     const open = new Set(st.pending.map((p) => p.key));
-    for (const done of events) open.add(levelKey(done.level)); // same level, same bar: counted once
+    for (const done of candidates) open.add(levelKey(done.level)); // same level, same bar: counted once
     const runs = {};
     for (const level of levelsAt({ bars, barTime: bar.time, submicro, zoneGate, live, bars1h, engine18, contract })) {
       if (open.has(level.key) || prev.close === level.price) continue;
@@ -422,7 +531,7 @@ function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract,
           extreme: resistance ? bar.high : bar.low, barsAfterPoke: 0,
         };
         const back = resistance ? bar.close < level.price : bar.close > level.price;
-        if (back) events.push(trapEvent({ pending, bar, contract, live, zoneGate, now }));
+        if (back) candidates.push(trapEvent({ pending, bar, contract, live, zoneGate, now }));
         else st.pending.push(pending);
         continue;
       }
@@ -440,6 +549,29 @@ function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract,
       runs[level.key] = run;
     }
     st.touchRuns = runs; // only runs touched by this bar can continue
+  }
+
+  // 3. #868: candidates -> traps (key level, min break, merge, cooldown).
+  st.filter.candidates += candidates.length;
+  const f = filterTrapCandidates(candidates, st.cooldowns, bar.time);
+  st.cooldowns = f.cooldowns;
+  for (const d of f.dropped) {
+    st.filter.dropped[d.reason] += 1;
+    st.dropped.push(droppedRow(d));
+  }
+  for (const c of f.traps) {
+    const t = stageOne(c, bar);
+    st.filter.possible += 1;
+    if (t.state === TRAP_STATES.CONFIRMED) st.filter.confirmed += 1;
+    else {
+      st.awaiting.push({
+        trapId: t.trapId, type: t.type, level: t.level, levelSources: t.levelSources, side: t.side,
+        pokeBarTime: t.pokeBarTime, pokeExtreme: t.pokeExtreme, breakPts: t.breakPts,
+        possibleBarTime: t.possibleBarTime, confirmBarTime: bar.time + BAR_MS,
+        mergedLevels: t.mergedLevels, session: t.session,
+      });
+    }
+    events.push(t);
   }
 
   for (const e of events) applyMoveRelation(e, { activeMove, bar, bars, contract });
@@ -507,10 +639,36 @@ export function freshnessOf(bars5m) {
   return { status, staleReason };
 }
 
+// Trap types count each trap once (its stage-1 event, or a pre-#868 event);
+// #868 adds counts by state (stage-2 events) and session.
+const isStageOne = (e) => !e.state || e.state === TRAP_STATES.POSSIBLE || e.confirmedSameBar === true;
 function sessionCounts(events, sessionStart) {
   const counts = { BUYERS_TRAPPED: 0, SELLERS_TRAPPED: 0, REJECTED: 0 };
-  for (const e of events) if (toMs(e.barTime) >= sessionStart && counts[e.type] !== undefined) counts[e.type] += 1;
-  return counts;
+  const trapStates = { CONFIRMED: 0, CANCELLED: 0, AWAITING_10M: 0 };
+  const trapSessions = { RTH: 0, OVERNIGHT: 0 };
+  const resolved = new Set();
+  const session = events.filter((e) => toMs(e.barTime) >= sessionStart);
+  for (const e of session) if (e.state === TRAP_STATES.CONFIRMED || e.state === TRAP_STATES.CANCELLED) { trapStates[e.state] += 1; resolved.add(e.trapId); }
+  for (const e of session) {
+    if (counts[e.type] === undefined) continue;
+    if (e.type !== LEVELS_TRAPS_EVENT_TYPES.REJECTED && !isStageOne(e)) continue;
+    counts[e.type] += 1;
+    if (e.state === TRAP_STATES.POSSIBLE && !resolved.has(e.trapId)) trapStates.AWAITING_10M += 1;
+    if (e.session) trapSessions[e.session] += 1;
+  }
+  return { ...counts, trapStates, trapSessions };
+}
+
+function addTally(prior, cur) {
+  const out = emptyTrapFilterCounts();
+  for (const src of [prior, cur]) {
+    if (!src) continue;
+    for (const k of Object.keys(out)) {
+      if (k === "dropped") for (const r of Object.keys(out.dropped)) out.dropped[r] += Number(src.dropped?.[r]) || 0;
+      else out[k] += Number(src[k]) || 0;
+    }
+  }
+  return out;
 }
 
 function warningSummary(warnings, cleared) {
@@ -544,6 +702,11 @@ export function resolveEngine29LevelsTraps({
       trapCloseBackWindowBars: TRAP_CLOSE_BACK_WINDOW_BARS,
       warningExpiryBars: WARNING_EXPIRY_BARS,
       liveBarMaxAgeMs: LIVE_BAR_MAX_AGE_MS,
+      trapRule: TRAP_RULE,
+      minBreakPts: MIN_BREAK_PTS,
+      levelClusterPts: LEVEL_CLUSTER_PTS,
+      trapCooldownMs: TRAP_COOLDOWN_MS,
+      trapKeyLevelSources: TRAP_KEY_LEVEL_SOURCES,
     },
   };
 
@@ -572,6 +735,10 @@ export function resolveEngine29LevelsTraps({
     warnings: mem?.warnings || [],
     cleared: [],
     breaksHeld: 0,
+    awaiting: mem?.awaiting || [], // #868: POSSIBLE traps waiting for their 10m bar
+    cooldowns: mem?.cooldowns || [],
+    dropped: [],
+    filter: emptyTrapFilterCounts(),
   };
   let lastProcessed = toMs(mem?.lastProcessedBarTime);
   let contractChange = mem?.contractChange ?? null;
@@ -583,6 +750,8 @@ export function resolveEngine29LevelsTraps({
     st.pending = [];
     st.touchRuns = {};
     st.warnings = [];
+    st.awaiting = [];
+    st.cooldowns = [];
     lastProcessed = NaN;
     contractChange = { from: mem.contract, to: contract, at: iso(Number(now)) };
   }
@@ -609,6 +778,8 @@ export function resolveEngine29LevelsTraps({
     : [];
   const allEvents = [...(mem?.events || []), ...newEvents];
   const contractEvents = allEvents.filter((e) => e.contract === contract);
+  const priorTally = mem?.trapFilterSession?.sessionStart === iso(sessionStart) && mem?.trapFilterSession?.contract === contract
+    ? mem.trapFilterSession.counts : null;
 
   return {
     ...base,
@@ -631,6 +802,7 @@ export function resolveEngine29LevelsTraps({
         : { available: false, reason: submicro?.reason ?? "NOT_LOADED" },
       h1Swings: h1SwingsSource(h1, latest ? latest.time + BAR_MS : NaN),
       priorSession: latest ? priorSessionAt(bars, latest.time + BAR_MS) : { available: false, reason: "NO_FINISHED_5M_BARS" },
+      overnightPremarket: latest ? overnightPremarketAt(bars, latest.time + BAR_MS) : { available: false, reason: "NO_FINISHED_5M_BARS" },
       engine18: summarizeEngine18ForCard(engine18, contract, latest ? latest.time + BAR_MS : null),
       zoneGate: zoneGate?.available
         ? { available: true, inZone: zoneGate.inZone, zoneIds: (zoneGate.zones || []).map((z) => z.id), asOf: zoneGate.asOf ?? null }
@@ -639,6 +811,13 @@ export function resolveEngine29LevelsTraps({
     },
     currentLevels,
     pendingBreaks: st.pending.map((p) => ({ ...p, pokeBarTime: iso(p.pokeBarTime) })),
+    possibleTraps: st.awaiting.map((a) => ({ ...a, confirmBarTime: iso(a.confirmBarTime) })),
+    cooldowns: st.cooldowns.map((k) => ({ ...k, barTime: iso(k.barTime), until: iso(k.barTime + TRAP_COOLDOWN_MS) })),
+    trapFilter: {
+      thisBuild: st.filter,
+      session: { sessionStart: iso(sessionStart), contract, counts: addTally(priorTally, st.filter) },
+      droppedThisBuild: st.dropped,
+    },
     touchRuns: Object.fromEntries(Object.entries(st.touchRuns).map(([k, v]) => [k, { ...v, lastTouchBarTime: iso(v.lastTouchBarTime) }])),
     breaksHeldThisBuild: st.breaksHeld,
     warnings: warningSummary(st.warnings, st.cleared),
@@ -664,6 +843,12 @@ export function levelsTrapsMemoryFromCard(card, priorMemory = null) {
     pending: (card.pendingBreaks || []).map((p) => ({ ...p, pokeBarTime: toMs(p.pokeBarTime) })),
     touchRuns: Object.fromEntries(Object.entries(card.touchRuns || {}).map(([k, v]) => [k, { ...v, lastTouchBarTime: toMs(v.lastTouchBarTime) }])),
     warnings: card.warnings?.active || [],
+    // #868 two-stage traps
+    trapRule: TRAP_RULE,
+    awaiting: (card.possibleTraps || []).map((a) => ({ ...a, confirmBarTime: toMs(a.confirmBarTime) })),
+    cooldowns: (card.cooldowns || []).map(({ until, ...k }) => ({ ...k, barTime: toMs(k.barTime) })),
+    trapFilterSession: card.trapFilter?.session ?? null,
+    droppedTraps: [...(mem?.droppedTraps || []), ...(card.trapFilter?.droppedThisBuild || [])].slice(-DROPPED_TRAPS_MAX),
     recentlyCleared: [...(mem?.recentlyCleared || []), ...(card.warnings?.clearedThisBuild || [])].slice(-RECENTLY_CLEARED_MAX),
     events: events.slice(-EVENT_LOG_MAX),
   };

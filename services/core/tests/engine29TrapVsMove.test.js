@@ -48,8 +48,10 @@ function series(special = {}, count = 16) {
 const bars5m = (bars, contract = "ESH7") => ({ available: true, reason: null, contract, bars, freshness: { status: "OK" } });
 const SUB = { available: true, levels: [{ price: 7010 }, { price: 6990 }], levelCount: 2, publishedAt: "2026-12-10T00:00:00Z" };
 const ZONE = { available: true, inZone: true, zones: [{ id: "Z1", low: 6985, high: 7030, midline: 7025 }] };
-const SELLERS_TRAP_4 = { 4: { low: 6989, close: 6995 } }; // poke below 6990, close back above
-const BUYERS_TRAP_4 = { 4: { high: 7011, close: 7005 } }; // poke above 7010, close back below
+// #868: break >= 2 pts at a key level (Submicro); bar 5 (05:25 AZ) is the 2nd 5m
+// bar of its 10m bar, so the trap is CONFIRMED on the same bar (one event).
+const SELLERS_TRAP_5 = { 5: { low: 6988, close: 6995 } }; // breaks 6990 by 2, closes back above
+const BUYERS_TRAP_5 = { 5: { high: 7012, close: 7005 } }; // breaks 7010 by 2, closes back below
 
 // ---------- synthetic 30m bars + Active Move cards ----------
 const bars30 = (from, to, price = 7000) => {
@@ -97,7 +99,7 @@ const trapsOf = (events) => events.filter((e) => e.type !== "REJECTED");
 // ---------- both directions ----------
 
 test("DOWN move: SELLERS_TRAPPED is AGAINST_MOVE, WEAK, and sets no SHORT_RISK (logged as suppressed)", () => {
-  const { events, card } = steps(series(SELLERS_TRAP_4), downCard, 6);
+  const { events, card } = steps(series(SELLERS_TRAP_5), downCard, 6);
   const [e] = trapsOf(events);
   assert.equal(e.type, "SELLERS_TRAPPED");
   assert.equal(e.inZone, true);
@@ -106,7 +108,7 @@ test("DOWN move: SELLERS_TRAPPED is AGAINST_MOVE, WEAK, and sets no SHORT_RISK (
   assert.equal(e.warning, null);
   assert.equal(e.warningSuppressed, "AGAINST_MOVE");
   assert.equal(e.suppressedWarning, "SHORT_RISK");
-  assert.equal(e.moveStateAt, iso(closeOf(4)));
+  assert.equal(e.moveStateAt, iso(closeOf(5)));
   assert.equal(e.moveStateReason, null);
   // the move's points so far at the event bar (start 7040, close 6995, best low 6980 on bar 0)
   assert.equal(e.move.direction, "DOWN");
@@ -119,7 +121,7 @@ test("DOWN move: SELLERS_TRAPPED is AGAINST_MOVE, WEAK, and sets no SHORT_RISK (
 });
 
 test("DOWN move: BUYERS_TRAPPED is WITH_MOVE, NORMAL, and warns LONG_RISK in zone as today", () => {
-  const { events, card } = steps(series(BUYERS_TRAP_4), downCard, 6);
+  const { events, card } = steps(series(BUYERS_TRAP_5), downCard, 6);
   const [e] = trapsOf(events);
   assert.equal(e.type, "BUYERS_TRAPPED");
   assert.equal(e.relationToMove, MOVE_RELATIONS.WITH_MOVE);
@@ -130,28 +132,28 @@ test("DOWN move: BUYERS_TRAPPED is WITH_MOVE, NORMAL, and warns LONG_RISK in zon
 });
 
 test("UP move (mirror): BUYERS_TRAPPED is AGAINST_MOVE / WEAK / no LONG_RISK; SELLERS_TRAPPED is WITH_MOVE and warns", () => {
-  const against = steps(series(BUYERS_TRAP_4), upCard, 6);
+  const against = steps(series(BUYERS_TRAP_5), upCard, 6);
   const [a] = trapsOf(against.events);
   assert.deepEqual([a.type, a.relationToMove, a.strength, a.warning, a.warningSuppressed, a.suppressedWarning],
     ["BUYERS_TRAPPED", "AGAINST_MOVE", "WEAK", null, "AGAINST_MOVE", "LONG_RISK"]);
   assert.equal(a.move.pointsSoFar, 45); // 7005 - 6960
   assert.equal(against.card.warnings.LONG_RISK, false);
-  const withMove = steps(series(SELLERS_TRAP_4), upCard, 6);
+  const withMove = steps(series(SELLERS_TRAP_5), upCard, 6);
   const [w] = trapsOf(withMove.events);
   assert.deepEqual([w.type, w.relationToMove, w.strength, w.warning], ["SELLERS_TRAPPED", "WITH_MOVE", "NORMAL", "SHORT_RISK"]);
   assert.equal(withMove.card.warnings.SHORT_RISK, true);
 });
 
 test("no active move: NO_ACTIVE_MOVE, NORMAL, warns as today; no move numbers", () => {
-  const { events, card } = steps(series(SELLERS_TRAP_4), noneCard, 6);
+  const { events, card } = steps(series(SELLERS_TRAP_5), noneCard, 6);
   const [e] = trapsOf(events);
   assert.deepEqual([e.relationToMove, e.strength, e.warning, e.move], ["NO_ACTIVE_MOVE", "NORMAL", "SHORT_RISK", null]);
   assert.equal(card.warnings.SHORT_RISK, true);
 });
 
 test("out of zone: an AGAINST_MOVE trap has no warning to suppress (warningSuppressed null)", () => {
-  const { events } = steps(series(SELLERS_TRAP_4), downCard, 6);
-  const out = build(series(SELLERS_TRAP_4).slice(0, 6), closeOf(5) + MIN, { activeMove: downCard(closeOf(5) + MIN), gate: { available: true, inZone: false, zones: [] } });
+  const { events } = steps(series(SELLERS_TRAP_5), downCard, 6);
+  const out = build(series(SELLERS_TRAP_5).slice(0, 6), closeOf(5) + MIN, { activeMove: downCard(closeOf(5) + MIN), gate: { available: true, inZone: false, zones: [] } });
   const [e] = trapsOf(out.card.newEvents);
   assert.equal(e.relationToMove, "AGAINST_MOVE");
   assert.equal(e.strength, "WEAK");
@@ -177,7 +179,7 @@ test("rejections get relationToMove too, with no strength change", () => {
 test("point in time: a catch-up build uses the move state AT each event bar, not the latest state", () => {
   // DOWN move established on the 30m bar 05:30-06:00 AZ -> active from 06:00 (bar 12).
   const est = T0 + B30;
-  const bars = series({ 4: { low: 6989, close: 6995 }, 13: { low: 6989, close: 6995 } }, 16);
+  const bars = series({ 5: { low: 6988, close: 6995 }, 13: { low: 6988, close: 6995 } }, 16);
   const now = closeOf(15) + MIN;
   const card = moveCard({ parent: parentOf("DOWN", est, T0 + 2 * B30), candidate: candidateOf("DOWN", est, 7040), now });
   // memory from before the move: the state was known (NONE) from 05:00
@@ -187,7 +189,7 @@ test("point in time: a catch-up build uses the move state AT each event bar, not
   const { card: lt } = build(bars, now, { activeMove: withHistory });
   const traps = trapsOf(lt.newEvents);
   assert.deepEqual(traps.map((e) => [e.barTime, e.relationToMove, e.strength]), [
-    [iso(at(4)), "NO_ACTIVE_MOVE", "NORMAL"], // 05:20 AZ: before the move was established
+    [iso(at(5)), "NO_ACTIVE_MOVE", "NORMAL"], // 05:25 AZ: before the move was established
     [iso(at(13)), "AGAINST_MOVE", "WEAK"], // 06:05 AZ: inside the DOWN move
   ]);
   // without memory the card does not know the state before the move: MOVE_UNKNOWN, treated as today
@@ -209,7 +211,7 @@ test("point in time: an event inside a move that has since ended is read against
   assert.equal(activeMoveStateAt(ended, closeOf(4), "ESH7").state, "DOWN");
   assert.equal(activeMoveStateAt(ended, T0 + 2 * B30, "ESH7").state, "NONE", "ends at the close of the ending 30m bar");
   assert.equal(activeMoveStateAt(ended, closeOf(4), "ESZ6").known, false, "another contract's move is never applied");
-  const { card } = build(series({ 4: { low: 6989, close: 6995 }, 13: { low: 6989, close: 6995 } }, 16), closeOf(15) + MIN, { activeMove: ended });
+  const { card } = build(series({ 5: { low: 6988, close: 6995 }, 13: { low: 6988, close: 6995 } }, 16), closeOf(15) + MIN, { activeMove: ended });
   assert.deepEqual(trapsOf(card.newEvents).map((e) => e.relationToMove), ["AGAINST_MOVE", "NO_ACTIVE_MOVE"]);
   mem = activeMoveMemoryFromCard(ended);
   assert.equal(mem.history.length, 1);
@@ -217,7 +219,7 @@ test("point in time: an event inside a move that has since ended is read against
 
 test("no Active Move card (lane error / not passed): MOVE_UNKNOWN, NORMAL, warns as today", () => {
   for (const activeMove of [null, { available: false, unavailableReason: "LANE_BUILD_ERROR" }]) {
-    const { card } = build(series(SELLERS_TRAP_4).slice(0, 6), closeOf(5) + MIN, { activeMove });
+    const { card } = build(series(SELLERS_TRAP_5).slice(0, 6), closeOf(5) + MIN, { activeMove });
     const [e] = trapsOf(card.newEvents);
     assert.deepEqual([e.relationToMove, e.moveStateReason, e.strength, e.warning], ["MOVE_UNKNOWN", "ACTIVE_MOVE_CARD_UNAVAILABLE", "NORMAL", "SHORT_RISK"]);
     assert.equal(card.sources.activeMove.available, false);
@@ -227,9 +229,9 @@ test("no Active Move card (lane error / not passed): MOVE_UNKNOWN, NORMAL, warns
 test("stale Active Move card: events after its last 30m bar are labelled moveStateStale", () => {
   const c = downCard(closeOf(5) + MIN);
   const stale = { ...c, stale: true, freshness: { ...c.freshness, lastFinished30mBarTime: iso(T0 - B30) } };
-  const { card } = build(series(SELLERS_TRAP_4).slice(0, 6), closeOf(5) + MIN, { activeMove: stale });
+  const { card } = build(series(SELLERS_TRAP_5).slice(0, 6), closeOf(5) + MIN, { activeMove: stale });
   assert.equal(trapsOf(card.newEvents)[0].moveStateStale, true);
-  const fresh = build(series(SELLERS_TRAP_4).slice(0, 6), closeOf(5) + MIN, { activeMove: c }).card;
+  const fresh = build(series(SELLERS_TRAP_5).slice(0, 6), closeOf(5) + MIN, { activeMove: c }).card;
   assert.equal(trapsOf(fresh.newEvents)[0].moveStateStale, false);
 });
 
@@ -239,7 +241,7 @@ test("restart: Active Move history survives its state file; Levels & Traps memor
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e29-856-"));
   const amFile = path.join(dir, "am.json");
   const ltFile = path.join(dir, "lt.json");
-  const bars = series({ 4: { low: 6989, close: 6995 }, 13: { low: 6989, close: 6995 } }, 16);
+  const bars = series({ 5: { low: 6988, close: 6995 }, 13: { low: 6988, close: 6995 } }, 16);
   const est = T0 + B30;
   // builds through the session, both memories saved each time
   let amMem = null;
@@ -258,7 +260,7 @@ test("restart: Active Move history survives its state file; Levels & Traps memor
     live.push(...r.card.newEvents);
   }
   const liveRel = trapsOf(live).map((e) => [e.barTime, e.relationToMove]);
-  assert.deepEqual(liveRel, [[iso(at(4)), "NO_ACTIVE_MOVE"], [iso(at(13)), "AGAINST_MOVE"]]);
+  assert.deepEqual(liveRel, [[iso(at(5)), "NO_ACTIVE_MOVE"], [iso(at(13)), "AGAINST_MOVE"]]);
   assert.equal(amMem.schema, ENGINE29_V2_ACTIVE_MOVE_MEMORY_SCHEMA);
   assert.ok(amMem.historyKnownFrom && Date.parse(amMem.historyKnownFrom) <= closeOf(4));
   // events in the saved log keep their relation (computed once, never rewritten)

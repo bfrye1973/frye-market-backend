@@ -487,7 +487,7 @@ function case1Run({ zoneGate = null } = {}) {
   return { fired, cards };
 }
 
-test("Case #1: UP squeeze ACTIVE at the 07:25 bar (seen 07:30), AT_RISK at the 07:40 bar (1h high 7,273.25 + buyers trapped), FAILED at the 07:50 bar", () => {
+test("Case #1: UP squeeze ACTIVE at the 07:25 bar (seen 07:30), AT_RISK at the 07:40 bar (1h high 7,273.25 reached), FAILED at the 07:50 bar", () => {
   const { fired } = case1Run();
   const up = fired.filter((e) => e.direction === "UP");
   assert.deepEqual(up.map((e) => `${e.to}@${azOf(e.barTime)}`), ["ACTIVE@07:25", "AT_RISK@07:40", "FAILED@07:50"]);
@@ -496,9 +496,10 @@ test("Case #1: UP squeeze ACTIVE at the 07:25 bar (seen 07:30), AT_RISK at the 0
   assert.ok(active.seenAt <= AZ("07:31"));
   assert.equal(active.raw.startExtreme, 7180);
   assert.equal(active.raw.normalRangePts, 5);
-  // AT_RISK by the 07:40 bar close: ran into 7,273.25 and buyers trapped there
+  // AT_RISK by the 07:40 bar close: ran into 7,273.25. (#868: the 0.5 pt poke
+  // over it is below MIN_BREAK_PTS, so no buyers' trap adds TRAP_AGAINST now.)
   assert.equal(azOf(risk.barCloseTime), "07:45");
-  assert.deepEqual(risk.reasons.map((r) => [r.reason, r.level]), [["LEVEL_REACHED", 7273.25], ["TRAP_AGAINST", 7273.25]]);
+  assert.deepEqual(risk.reasons.map((r) => [r.reason, r.level]), [["LEVEL_REACHED", 7273.25]]);
   assert.deepEqual(risk.reasons[0].levelSources, ["h1_swing"]);
   assert.equal(risk.raw.best, 7273.75);
   assert.equal(risk.raw.squeezePts, 93.75);
