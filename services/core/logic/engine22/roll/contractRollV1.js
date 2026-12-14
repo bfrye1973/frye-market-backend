@@ -131,10 +131,18 @@ export function contractGuardV1({ownerAnchors, evaluationTimeMs, nowMs = Date.no
   const roll = ownerAnchors?.contractRoll ?? FALLBACK_CONTRACT_ROLL;
   const bars = resolveBarContractV1({roll, evaluationTimeMs, nowMs, env});
   const layer = ownerLayerContractV1({ownerAnchors, evaluationTimeMs, roll});
-  const ok = Boolean(bars.contract) && Boolean(layer.contract) && bars.contract === layer.contract;
+  const same = Boolean(bars.contract) && Boolean(layer.contract) && bars.contract === layer.contract;
+  // Owner-approved roll (2026-12-13, +63.75): owner levels in fromContract, bars in toContract -> OK with a bar
+  // translation. The touch / kill / gate layer compares the owner levels with the bars shifted BACK by the
+  // coefficient (bar - coefficient), so every level is still compared in its own contract. Prices never change.
+  const translated = !same && Boolean(bars.contract) && Boolean(layer.contract) && translationApproved(roll)
+    && normalizeEsContract(roll.fromContract) === layer.contract && normalizeEsContract(roll.toContract) === bars.contract;
+  const ok = same || translated;
   return {
     status: ok ? "OK" : CONTRACT_MISMATCH,
     barContract: bars.contract, barContractBasis: bars.basis, anchorContract: layer.contract, anchorContracts: layer.contracts,
+    ...(translated ? {barTranslation: {from: bars.contract, to: layer.contract, subtract: roll.coefficient, rollId: roll.id ?? null,
+      label: `bars ${bars.contract} - ${Number(roll.coefficient).toFixed(2)} = ${layer.contract} prices (owner-approved roll)`}} : {}),
     ...(bars.scheduleDisagrees ? {feedScheduleDisagrees: true, scheduledBarContract: bars.scheduledContract} : {}),
     ...(ok ? {} : {
       touches: "PAUSED", killRules: "PAUSED",
@@ -210,7 +218,29 @@ export function applyContractRollDisplayV1({currentWavelength, ownerAnchors, eva
 // Inputs for the owner touch layer (A8) and the kill-rule layer (A11). Contracts match -> exactly the
 // snapshot's inputs (same references). Mismatch -> no bars, no quote, previous quote dropped: nothing new can
 // fire, stored touches and kills stay.
+// Shifts a bar (or quote) by -k: open/high/low/close and o/h/l/c when numeric. Other fields unchanged.
+const BAR_PRICE_KEYS = ["open", "high", "low", "close", "o", "h", "l", "c"];
+export function shiftBarV1(bar, k) {
+  if (!bar || typeof bar !== "object") return bar;
+  const out = {...bar};
+  for (const key of BAR_PRICE_KEYS) if (typeof out[key] === "number" && Number.isFinite(out[key])) out[key] = tick(out[key] - k);
+  return out;
+}
 export function ownerLayerInputsV1({guard, barsByTf = {}, currentPrice = null, previousOwnerWavelength = null} = {}) {
+  const k = guard?.status === "OK" ? Number(guard?.barTranslation?.subtract) : NaN;
+  if (guard?.status === "OK" && Number.isFinite(k) && k !== 0) {
+    const sh = arr => (Array.isArray(arr) ? arr.map(b => shiftBarV1(b, k)) : []);
+    const q = Number(currentPrice);
+    const prevQ = Number(previousOwnerWavelength?.currentPrice);
+    return {
+      contractsMatch: true, barTranslation: guard.barTranslation,
+      currentPrice: Number.isFinite(q) && currentPrice !== null ? tick(q - k) : null,
+      // Previous quote: the previous snapshot's raw quote is from the same (rolled) feed, so it is shifted the same way.
+      previousOwnerWavelength: previousOwnerWavelength && typeof previousOwnerWavelength === "object"
+        ? {...previousOwnerWavelength, currentPrice: previousOwnerWavelength.currentPrice !== null && Number.isFinite(prevQ) ? tick(prevQ - k) : null} : null,
+      bars10m: sh(barsByTf?.["10m"]), bars5m: sh(barsByTf?.["5m"]), bars1d: sh(barsByTf?.["1d"] ?? barsByTf?.["1D"]),
+    };
+  }
   if (guard?.status === "OK") return {
     contractsMatch: true, currentPrice, previousOwnerWavelength,
     bars10m: barsByTf?.["10m"] ?? [], bars5m: barsByTf?.["5m"] ?? [], bars1d: barsByTf?.["1d"] ?? barsByTf?.["1D"] ?? [],

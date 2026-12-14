@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { detectAmdCyclesV1, AMD_EVENT_TYPES } from "../../strategies/amd/detectAmdCyclesV1.js";
 import { oneHourBars, fmtOneHour, priceActionSection, engine18LevelsSection, DEFAULT_BARS_1H } from "./buildWaveReadPriceActionV1.js";
 import { countGateViewV1, countGateUnavailableV1 } from "../gate/countGateV1.js";
-import { resolveBarContractV1, ownerLayerContractV1, FALLBACK_CONTRACT_ROLL, translationApproved, CONTRACT_MISMATCH } from "../roll/contractRollV1.js";
+import { resolveBarContractV1, ownerLayerContractV1, FALLBACK_CONTRACT_ROLL, translationApproved, CONTRACT_MISMATCH, normalizeEsContract } from "../roll/contractRollV1.js";
 
 export const WAVE_READ_INPUTS_SCHEMA = "engine22.waveReadInputs.v1";
 export const MAX_RESPONSE_BYTES = 100 * 1024;
@@ -823,8 +823,10 @@ function rollContracts(cw, ownerAnchors, asOfMs, nowMs = Date.now(), env = proce
     const g = cw?.ownerContractGuard && typeof cw.ownerContractGuard === "object" ? cw.ownerContractGuard : null;
     const bars = g ? { contract: g.barContract ?? null, basis: g.barContractBasis ?? "SNAPSHOT_GUARD" } : resolveBarContractV1({ roll, evaluationTimeMs: asOfMs, nowMs, env });
     const layer = ownerLayerContractV1({ ownerAnchors, evaluationTimeMs: asOfMs, roll });
-    const ok = Boolean(bars.contract) && bars.contract === layer.contract;
     const approved = translationApproved(roll);
+    // Owner-approved roll: levels in fromContract + bars in toContract = OK with bar translation (same as contractGuardV1).
+    const ok = Boolean(bars.contract) && (bars.contract === layer.contract
+      || (approved && normalizeEsContract(roll.fromContract) === layer.contract && normalizeEsContract(roll.toContract) === bars.contract));
     return {
       barContract: { code: bars.contract ?? null, basis: bars.basis ?? "UNKNOWN", ...(bars.live !== undefined ? { live: bars.live } : {}) },
       anchorContract: { code: layer.contract, status: layer.status, contracts: layer.contracts },
