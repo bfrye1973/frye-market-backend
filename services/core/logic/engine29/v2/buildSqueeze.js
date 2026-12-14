@@ -21,7 +21,9 @@
 //     Traps level as it stood when the bar opened, beyond the squeeze's best
 //     so far) and did not close past it;
 //   - TRAP_AGAINST: Levels & Traps fired BUYERS_TRAPPED (UP) / SELLERS_TRAPPED
-//     (DOWN) on the bar;
+//     (DOWN) on the bar; #856: not when that trap points against the ES
+//     Active Move (relationToMove AGAINST_MOVE, a WEAK trap) -- logged in
+//     ignoredTrapsAgainstMove instead;
 //   - STALL: a lower high (UP) / higher low (DOWN) than the squeeze's best and
 //     a close that did not progress.
 // FAILED = a finished 5m close back past the squeeze's last higher low (UP) /
@@ -51,6 +53,7 @@ import {
   levelsAt, h1BarsFor, h1SwingsSource, freshnessOf,
   TOUCH_DISTANCE_PTS, WARNING_EXPIRY_BARS, LIVE_BAR_MAX_AGE_MS,
   LEVELS_TRAPS_EVENT_TYPES, LEVELS_TRAPS_WARNINGS, ENGINE29_V2_LEVELS_TRAPS_SCHEMA,
+  MOVE_RELATIONS,
 } from "./buildLevelsTraps.js";
 import { engine18MinutesOf, summarizeEngine18ForCard } from "./engine18Levels.js";
 import { NOT_AVAILABLE } from "./readEngine18LevelRecord.js";
@@ -389,10 +392,17 @@ function atRiskReasons(sq, ctx, i, bestBefore) {
     out.push({ reason: AT_RISK_REASONS.LEVEL_REACHED, level: l.price, levelSources: l.sources,
       pastLevelPts: r2(up ? bar.high - l.price : l.price - bar.low), closeBackPts: r2(up ? l.price - bar.close : bar.close - l.price) });
   }
-  // 2. a trap against the squeeze on this bar (Levels & Traps card)
+  // 2. a trap against the squeeze on this bar (Levels & Traps card). #856: a
+  // trap that points against the ES Active Move (relationToMove AGAINST_MOVE,
+  // strength WEAK) does not count; it is logged in ignoredTrapsAgainstMove.
   const against = up ? LEVELS_TRAPS_EVENT_TYPES.BUYERS_TRAPPED : LEVELS_TRAPS_EVENT_TYPES.SELLERS_TRAPPED;
   for (const t of ctx.traps.map.get(iso(bar.time)) || []) {
-    if (t.type === against) out.push({ reason: AT_RISK_REASONS.TRAP_AGAINST, trapType: t.type, trapEventId: t.id, level: t.level, levelSources: t.levelSources });
+    if (t.type !== against) continue;
+    if (t.relationToMove === MOVE_RELATIONS.AGAINST_MOVE) {
+      ctx.ignoredTrapsAgainstMove.push({ squeezeId: sq.id, barTime: iso(bar.time), trapType: t.type, trapEventId: t.id, level: t.level, relationToMove: t.relationToMove });
+      continue;
+    }
+    out.push({ reason: AT_RISK_REASONS.TRAP_AGAINST, trapType: t.type, trapEventId: t.id, level: t.level, levelSources: t.levelSources, relationToMove: t.relationToMove ?? null });
   }
   // 3. stall: lower high (UP) after the run and a close with no progress
   if (prev && (up ? bar.high < bestBefore && bar.close < prev.close : bar.low > bestBefore && bar.close > prev.close)) {
@@ -609,6 +619,7 @@ export function resolveEngine29Squeeze({
     bars1h: h1.bars,
     tods: bars.map((b) => etMinuteOfDay(b.time)),
     traps: trapsByBar(levelsTraps, contract),
+    ignoredTrapsAgainstMove: [], // #856: logged for the Tracker
     events: [...contractEvents],
     normal: { available: false, reason: "NOT_COMPUTED", pts: null, samples: 0 },
     idxOf: (t) => index.get(t),
@@ -682,6 +693,9 @@ export function resolveEngine29Squeeze({
         : { available: false, reason: zoneGate?.reason ?? "NOT_LOADED", inZone: null },
     },
     warnings: warningSummary(st.warnings, st.cleared),
+    // #856: traps against the squeeze that did not count for AT_RISK because
+    // they pointed against the ES Active Move (this build's bars).
+    ignoredTrapsAgainstMove: ctx.ignoredTrapsAgainstMove,
     historyThisBuild: st.history,
     newEvents,
     recentEvents: forContract.slice(-PUBLISHED_EVENTS_MAX),

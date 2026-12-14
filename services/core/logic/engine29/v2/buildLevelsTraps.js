@@ -24,6 +24,21 @@
 //      a level inside the zone sets LONG_RISK (buyers trapped) / SHORT_RISK
 //      (sellers trapped). Evidence only: nobody reads the flags yet.
 //
+// Relation to the move (#856, owner Dec 14 10:36 AZ): every event carries
+// `relationToMove` from the ES Active Move card's state AT THE EVENT BAR'S
+// CLOSE (point in time, activeMoveStateAt; no lookahead):
+//   - WITH_MOVE: the trap / rejection points the same way as the move
+//     (BUYERS_TRAPPED or a resistance rejection during a DOWN move, mirror UP)
+//   - AGAINST_MOVE: it points against the move (e.g. SELLERS_TRAPPED during a
+//     DOWN move) -> trap `strength: WEAK`; it sets no LONG_RISK / SHORT_RISK
+//     by itself (`warningSuppressed: AGAINST_MOVE`)
+//   - NO_ACTIVE_MOVE: the card showed NONE at that bar
+//   - MOVE_UNKNOWN: no Active Move card, or the bar is before the card's
+//     known history (e.g. first build after lost memory); treated as today
+//     (NORMAL, warns), with `moveStateReason`.
+// Traps get `strength` (WEAK for AGAINST_MOVE, NORMAL otherwise); rejections
+// get the relation only.
+//
 // How a bar is read (finished ES 5m bars from the foundations, no new data
 // call, no lookahead):
 //   - Levels for a bar are the levels as they stood when that bar opened
@@ -41,6 +56,7 @@ import { finishedBars, ENGINE29_TIMEFRAME_MS } from "./finishedBars.js";
 import { buildRecentLevels, globexSessionStartMs, SWING_STRENGTH } from "./recentLevels.js";
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
 import { engine18LinesAt, engine18ProofFor, summarizeEngine18ForCard, ENGINE18_LINE_SOURCE } from "./engine18Levels.js";
+import { activeMoveStateAt } from "./buildEsActiveMove.js";
 
 export const ENGINE29_V2_LEVELS_TRAPS_SCHEMA = "engine29.vnext.levelsTraps.v1";
 export const ENGINE29_V2_LEVELS_TRAPS_MEMORY_SCHEMA = "engine29.vnext.levelsTraps.memory.v1";
@@ -94,6 +110,16 @@ export const LEVELS_TRAPS_WARNINGS = Object.freeze({
   LONG_RISK: "LONG_RISK", // in-zone BUYERS_TRAPPED
   SHORT_RISK: "SHORT_RISK", // in-zone SELLERS_TRAPPED
 });
+
+// #856: relation of an event to the ES Active Move at the event bar's close.
+export const MOVE_RELATIONS = Object.freeze({
+  WITH_MOVE: "WITH_MOVE",
+  AGAINST_MOVE: "AGAINST_MOVE",
+  NO_ACTIVE_MOVE: "NO_ACTIVE_MOVE",
+  MOVE_UNKNOWN: "MOVE_UNKNOWN",
+});
+
+export const TRAP_STRENGTHS = Object.freeze({ WEAK: "WEAK", NORMAL: "NORMAL" });
 
 export const LEVEL_SOURCES = Object.freeze({
   PREMARKET_HIGH: "PREMARKET_HIGH",
@@ -280,6 +306,61 @@ function rejectionEvent({ level, side, bar, contract, live, zoneGate, now }) {
   };
 }
 
+// #856: which way an event points. A trap or rejection at resistance
+// (BUYERS_TRAPPED / resistance REJECTED) points DOWN; at support, UP.
+const pointsDirection = (e) => (e.side === "RESISTANCE" ? "DOWN" : "UP");
+
+// Best price of the move on the finished 5m bars from the start bar's close
+// through the event bar (labelled partial when the bars start later).
+function moveSoFar(segment, bars, bar) {
+  const up = segment.direction === "UP";
+  const sign = up ? 1 : -1;
+  const startPrice = fin(segment.startPrice) ? segment.startPrice : null;
+  const from = toMs(segment.startBarTime) + ENGINE29_TIMEFRAME_MS["30m"];
+  let best = null;
+  if (Number.isFinite(from)) {
+    for (const b of bars) {
+      if (b.time < from || b.time > bar.time) continue;
+      const p = up ? b.high : b.low;
+      if (fin(p) && (best === null || (up ? p > best : p < best))) best = p;
+    }
+  }
+  return {
+    direction: segment.direction,
+    establishedBarTime: segment.establishedBarTime,
+    startPrice,
+    startBarTime: segment.startBarTime,
+    pointsSoFar: startPrice === null ? null : r2(sign * (bar.close - startPrice)),
+    bestSoFar: best,
+    startToBestPts: startPrice === null || best === null ? null : r2(sign * (best - startPrice)),
+    bestFromPartialBars: !Number.isFinite(from) || !bars.length || bars[0].time > from,
+  };
+}
+
+// #856: relation to the Active Move at the event bar's close (point in time).
+// Mutates the new event before its warning is applied.
+function applyMoveRelation(e, { activeMove, bar, bars, contract }) {
+  const at = activeMoveStateAt(activeMove, bar.time + BAR_MS, contract);
+  let relation = MOVE_RELATIONS.MOVE_UNKNOWN;
+  if (at.known && (at.state === "UP" || at.state === "DOWN")) {
+    relation = at.state === pointsDirection(e) ? MOVE_RELATIONS.WITH_MOVE : MOVE_RELATIONS.AGAINST_MOVE;
+  } else if (at.known) relation = MOVE_RELATIONS.NO_ACTIVE_MOVE;
+  e.relationToMove = relation;
+  e.moveStateAt = iso(bar.time + BAR_MS);
+  e.moveStateReason = at.reason;
+  e.moveStateStale = at.stale === true;
+  e.move = at.known && at.segment ? moveSoFar(at.segment, bars, bar) : null;
+  if (e.type === LEVELS_TRAPS_EVENT_TYPES.REJECTED) return e;
+  e.strength = relation === MOVE_RELATIONS.AGAINST_MOVE ? TRAP_STRENGTHS.WEAK : TRAP_STRENGTHS.NORMAL;
+  e.warningSuppressed = null;
+  if (relation === MOVE_RELATIONS.AGAINST_MOVE && e.warning) {
+    e.warningSuppressed = MOVE_RELATIONS.AGAINST_MOVE;
+    e.suppressedWarning = e.warning;
+    e.warning = null;
+  }
+  return e;
+}
+
 function warningFrom(event, bar) {
   return {
     warning: event.warning,
@@ -309,7 +390,7 @@ function ageWarnings(warnings, bar, cleared) {
   return keep;
 }
 
-function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract, live, now, engine18 }) {
+function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract, live, now, engine18, activeMove }) {
   const events = [];
   st.warnings = ageWarnings(st.warnings, bar, st.cleared);
 
@@ -361,6 +442,7 @@ function processBar({ bar, prev, bars, bars1h, st, submicro, zoneGate, contract,
     st.touchRuns = runs; // only runs touched by this bar can continue
   }
 
+  for (const e of events) applyMoveRelation(e, { activeMove, bar, bars, contract });
   for (const e of events) if (e.warning && live) st.warnings.push(warningFrom(e, bar));
   // #833: Engine 18 proof, evidence only (attached after the event is decided).
   if (engine18) for (const e of events) e.engine18Proof = engine18ProofFor(e, engine18, contract);
@@ -403,6 +485,18 @@ export function h1SwingsSource(h1, barTime) {
   };
 }
 
+// #856: what the relation to the move was read from (card summary).
+function activeMoveSource(activeMove) {
+  if (!activeMove?.moveHistory) return { available: false, reason: "ACTIVE_MOVE_CARD_UNAVAILABLE" };
+  return {
+    available: true,
+    state: activeMove.state ?? null,
+    stale: activeMove.stale === true,
+    historyKnownFrom: activeMove.moveHistory.knownFrom ?? null,
+    endedMovesKept: (activeMove.moveHistory.ended || []).length,
+  };
+}
+
 export function freshnessOf(bars5m) {
   const status = bars5m?.freshness?.status ?? null;
   const staleReason = !bars5m ? "ES_5M_NOT_LOADED"
@@ -434,6 +528,7 @@ export function resolveEngine29LevelsTraps({
   zoneGate = null, // foundations' readZoneGate result
   bars1h = null, // { bars, contract }: the anchor's finished ES 1h bars (no new data call)
   engine18 = null, // #833: in-process Engine 18 level-record read (readEngine18LevelRecord.js)
+  activeMove = null, // #856: this build's ES Active Move card (relation to the move, point in time)
   priorMemory = null,
   now = Date.now(),
 } = {}) {
@@ -503,7 +598,7 @@ export function resolveEngine29LevelsTraps({
     const bar = bars[i];
     if (bar.time < from) continue;
     const live = bar.time + BAR_MS >= liveFrom;
-    newEvents.push(...processBar({ bar, prev: bars[i - 1] || null, bars, bars1h: h1.bars, st, submicro, zoneGate, contract, live, now, engine18 }));
+    newEvents.push(...processBar({ bar, prev: bars[i - 1] || null, bars, bars1h: h1.bars, st, submicro, zoneGate, contract, live, now, engine18, activeMove }));
     lastProcessed = bar.time;
     processed += 1;
   }
@@ -540,6 +635,7 @@ export function resolveEngine29LevelsTraps({
       zoneGate: zoneGate?.available
         ? { available: true, inZone: zoneGate.inZone, zoneIds: (zoneGate.zones || []).map((z) => z.id), asOf: zoneGate.asOf ?? null }
         : { available: false, reason: zoneGate?.reason ?? "NOT_LOADED", inZone: null },
+      activeMove: activeMoveSource(activeMove),
     },
     currentLevels,
     pendingBreaks: st.pending.map((p) => ({ ...p, pokeBarTime: iso(p.pokeBarTime) })),
