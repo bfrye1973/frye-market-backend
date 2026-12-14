@@ -46,6 +46,30 @@ test("merge: same bar twice is counted once; a changed bar is a revision", () =>
   assert.equal(m3.revised, 1); assert.equal(m3.bars[0].volume, 999);
 });
 
+test("contract roll: a day saved as ESZ6 is never overwritten or extended by ESH7 bars", () => {
+  const t0 = AZ("2026-12-11T07:30:00");
+  const z = [{ ...bar(t0, 900, 7400), contract: "ESZ6" }, { ...bar(t0 + 300, 800, 7401), contract: "ESZ6" }];
+  const h = [{ ...bar(t0, 40, 7464), contract: "ESH7" }, { ...bar(t0 + 300, 30, 7465), contract: "ESH7" }, { ...bar(t0 + 600, 20, 7466), contract: "ESH7" }];
+  const r = mergeDay(z, h);
+  assert.deepEqual(r.bars, z);
+  assert.equal(r.revised, 0); assert.equal(r.added, 0); assert.equal(r.contractKept, 3);
+  // a new day starts on the new contract
+  const n = mergeDay([], h);
+  assert.equal(n.added, 3); assert.equal(n.bars[0].contract, "ESH7");
+  // same contract revisions still work
+  const rv = mergeDay(z, [{ ...bar(t0, 905, 7400), contract: "ESZ6" }]);
+  assert.equal(rv.revised, 1);
+});
+
+test("contract roll: archive run after the roll keeps old ESZ6 files and starts ESH7 files", () => {
+  const root = tmp(); const t0 = AZ("2026-12-11T07:30:00"); const t1 = AZ("2026-12-14T07:30:00");
+  archiveTimeframe({ root, tf: "5m", bars: [bar(t0, 900, 7400)], contract: "ESZ6", nowSec: t0 + 3600 });
+  const out = archiveTimeframe({ root, tf: "5m", bars: [bar(t0, 40, 7464), bar(t1, 700, 7470)], contract: "ESH7", nowSec: t1 + 3600 });
+  const back = readArchive({ root, tf: "5m" });
+  assert.deepEqual(back.map((b) => [b.contract, b.volume]), [["ESZ6", 900], ["ESH7", 700]]);
+  assert.equal(out.days.find((d) => d.sessionDate === "2026-12-11").contractKept, 1);
+});
+
 test("archive writes per-session files, is idempotent, and reads back in order", () => {
   const root = tmp();
   const now = AZ("2026-12-03T14:10:00");
