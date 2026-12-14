@@ -1,6 +1,6 @@
 # Engine 25 — state (manager keeps this current)
 
-Updated: 2026-12-14 (Engine 25 Builder, Volume Turn v2)
+Updated: 2026-12-14 (Engine 25 Builder, live refresh unblock)
 
 | Item | Who | Status | Waits on |
 |---|---|---|---|
@@ -16,3 +16,14 @@ Updated: 2026-12-14 (Engine 25 Builder, Volume Turn v2)
 | Live v1 fixes (0/0 → unavailable, weekend skip, one run per candle, 1h names) | engine25-cards-developer | To do | Owner preview + OK per fix |
 | 4h + EOD audit | manager | After 10m + 1h are done (owner 12-12) | — |
 | Full Engine 25 rebuild | manager + owner | After cards | — |
+| Live refresh unblock after the ESZ6 → ESH7 roll (live never waits on history; shared ES daily source, Engine 11 interim join) | engine25-builder | PR on `engine25-live-refresh-unblock-20261214`, CI tests 17 new | Manager review; owner merge (not while price is at a zone). Later: `ENGINE25_ES_CONTINUOUS=1` after Engine 11 Option B (~Dec 16) |
+| Persistence of Engine 25 data files across restarts (next assignment, plan below) | engine25-builder | Planned | Manager assigns; owner OK (uses the existing `/var/data` disk, no new cost) |
+
+## Next assignment: Engine 25 files survive restarts (plan, 2026-12-14)
+Assessment: moving `services/core/data/engine25-*.json` to `/var/data` would touch ~46 files (jobs, routes, Engine 29 / Engine 27 readers, `server.js`, `buildStrategySnapshot.js`), so it is **not** in the unblock PR. A smaller path already exists and is the plan:
+1. `logic/durableEngineRuntimeState.js` already copies a list of files to `/var/data/replay/engine-runtime-state` and restores them at server start (`server.js`), without overwriting newer files. Today only `updateEngine25Full.js` saves 8 live files; the bootstrap inputs and the history files are not saved, so every restart rebuilds history.
+2. Add an Engine 25 **history** list (the 12 outputs of `updateEngine25HistoricalReplayFull.js` + `engine25-composite-overlay-6mo.json`) and the bootstrap inputs (`engine25-data-test.json`, `engine25-market-feeds-test.json`, `engine25-intraday-macro.json`) to the restore list; save them at the end of a successful history replay / composite build and after each successful LIVE refresh. Readers unchanged (they keep reading `services/core/data`).
+3. Restored history is labelled by its own `generatedAtUtc`; the LIVE bootstrap check keeps treating a restored file as present, and Core refresh rebuilds it on its schedule. Add a max age (e.g. 3 days) after which a restored history file is not restored.
+4. Tests: save/restore round trip with synthetic files (temp dirs), restart → LIVE runs only LIVE steps.
+Owner check: Engine 29 shares the same persist dir (`engine29-cross-market-stress.json`) — keep its entry unchanged.
+

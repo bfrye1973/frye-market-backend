@@ -1222,3 +1222,10 @@ Newest at the bottom. One short entry per work session.
 - Owner switched Render `INDEX_CARDS_SOURCE=v2` at 09:23 AZ. Verified: status source v2, v2Check OK; 10m and 1h routes serve v2. Automatic fallback to v1 on any check failure.
 - v2 runs now come from the owner's Task Scheduler task `Engine25 Cards v2` (every 10 min from 7:31 AM AZ); first scheduled run 15:41Z succeeded. Manual dispatch reminders stopped. First 1h compat file built 15:34Z.
 - Next (waits on owner): point the Volume Turn add-on (#802) at v2 for Engine 4 in shadow; Sentinel review. Later: dead tickers (657), live v1 bug fixes, overnight phases, 4h/EOD.
+
+## 2026-12-14 — Engine 25 Builder (Claude): live refresh unblocked after the ESZ6 → ESH7 roll
+- Problem: every `POST /api/v1/engine25/refresh?mode=live` failed since 2026-12-13 22:55Z. After a restart the LIVE refresh re-ran the whole bootstrap with history **required**; the 6-month ES forward-returns job got 121 ESH7 daily bars (needs 126), so no LIVE step ran.
+- Branch `engine25-live-refresh-unblock-20261214`. Route: LIVE with missing files = market health (non-required) → LIVE steps (unchanged) → history + composite last, non-required, retry cooldown 30 min (`ENGINE25_LIVE_HISTORY_RETRY_MS`); response `liveHistoryBootstrap` + `degraded`. Core/Full unchanged.
+- New `logic/engine25/esDailyBarsSource.js` for the 3 ES daily 6-month jobs: Option B (`ENGINE25_ES_CONTINUOUS=1`, used only when the route confirms back_adjusted) else Engine 11's interim join (+63.75, `ES_ROLL_*` env). Output files record `source.esDailySource`.
+- Tests: 17 new (8 route, 9 helper) + existing core contract / closed-equity / volume turn green.
+- Next: persistence plan in `docs/engine25/STATE.md`. Waits on owner: merge (not while price is at a zone); turn on `ENGINE25_ES_CONTINUOUS=1` after Engine 11 Option B is live.
