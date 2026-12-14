@@ -11,6 +11,8 @@
 // Across the 4: instrumentsUpPct (up / (up + down)), upVolumeSharePct (RVOL-weighted up share)
 // and compositeRvol (median RVOL). 1h = clock hours of the session, built from the 10m bars.
 
+import { parseExplicitFuturesContract } from "../../../providers/futuresContractSelection.js";
+
 export const FUTURES_ROOTS = Object.freeze(["ES", "NQ", "RTY", "YM"]);
 export const BAR_MS = 600_000;
 export const HOUR_MS = 3_600_000;
@@ -157,6 +159,9 @@ export function futuresTenMinuteReading({ candleMs, barsByRoot = {}, baselines =
   const sess = globexSessionOf(candleMs);
   const instruments = {};
   const items = [];
+  // Roll mismatch: an instrument on another contract month than ES keeps its direction but is
+  // left out of the RVOL-weighted metrics (its volume vs baseline is distorted by the roll).
+  const excluded = new Set(mismatchedRoots(contracts) || []);
   for (const root of FUTURES_ROOTS) {
     const bars = barsByRoot[root] || [];
     const cur = bars.find((b) => b.t === candleMs);
@@ -173,8 +178,9 @@ export function futuresTenMinuteReading({ candleMs, barsByRoot = {}, baselines =
     instruments[root] = {
       contract: contracts[root] ?? null, state: "OK", dir, refKind: firstOfSession ? "BAR_OPEN" : "PREV_CANDLE",
       volume: isNum(cur.v) ? cur.v : null, rvol: round2(rvol),
+      ...(excluded.has(root) ? { excludedFromWeighted: "CONTRACT_MONTH_MISMATCH" } : {}),
     };
-    items.push({ root, dir, rvol });
+    items.push({ root, dir, rvol: excluded.has(root) ? null : rvol });
   }
   const observed = items.length;
   const esOk = instruments.ES?.state === "OK";
@@ -202,15 +208,32 @@ export function futuresTenMinuteReading({ candleMs, barsByRoot = {}, baselines =
     compositeRvol: compositeOk ? round2(median(rvols)) : null,
     instruments,
     contractMonthMismatch: contractMismatch(contracts),
+    ...(excluded.size ? { lowerConfidence: true, excludedFromWeighted: [...excluded] } : {}),
   };
 }
 
-/** True when NQ / RTY / YM are not on the same contract month as ES (e.g. during a roll). */
-export function contractMismatch(contracts = {}) {
-  const tail = (c) => (typeof c === "string" && c.length >= 2 ? c.slice(-2) : null);
-  const es = tail(contracts.ES);
+/** Contract month of a symbol: { month, yearDigit } (ESH7, NQH27, MESZ26 ...) or null. */
+export function contractMonthOf(symbol) {
+  const p = parseExplicitFuturesContract(symbol);
+  if (!p) return null;
+  return { month: p.monthCode, yearDigit: p.yearCode.slice(-1) };
+}
+
+/** Roots (NQ / RTY / YM) on a different contract month than ES (e.g. during a roll); null if ES unknown. */
+export function mismatchedRoots(contracts = {}) {
+  const es = contractMonthOf(contracts.ES);
   if (!es) return null;
-  return FUTURES_ROOTS.slice(1).some((r) => contracts[r] && tail(contracts[r]) !== es);
+  return FUTURES_ROOTS.slice(1).filter((r) => {
+    if (!contracts[r]) return false;
+    const m = contractMonthOf(contracts[r]);
+    return !m || m.month !== es.month || m.yearDigit !== es.yearDigit;
+  });
+}
+
+/** True when NQ / RTY / YM are not on the same contract month as ES; null when ES is unknown. */
+export function contractMismatch(contracts = {}) {
+  const r = mismatchedRoots(contracts);
+  return r === null ? null : r.length > 0;
 }
 
 /**
@@ -223,6 +246,7 @@ export function futuresHourReading({ hourEndMs, barsByRoot = {}, baselines = {},
   const hourStart = hourEndMs - HOUR_MS;
   const lastCandle = hourEndMs - BAR_MS;
   const sess = globexSessionOf(hourStart);
+  const excluded = new Set(mismatchedRoots(contracts) || []);
   const instruments = {};
   const dirItems = [];
   const volItems = [];
@@ -253,7 +277,7 @@ export function futuresHourReading({ hourEndMs, barsByRoot = {}, baselines = {},
       const d = first ? dirOf(b.c, b.o) : dirOf(b.c, prev?.c);
       const base = baselines[root]?.slots?.[globexSessionOf(b.t).slotKey];
       const rvol = isNum(base) && base > 0 && isNum(b.v) ? b.v / base : null;
-      volItems.push({ root, dir: d, rvol });
+      volItems.push({ root, dir: d, rvol: excluded.has(root) ? null : rvol });
     }
     instruments[root] = { contract: contracts[root] ?? null, state: last ? "OK" : "ENDPOINT_MISSING", dir, refKind, candles: inHour.length };
     if (last) dirItems.push({ root, dir });
@@ -282,6 +306,7 @@ export function futuresHourReading({ hourEndMs, barsByRoot = {}, baselines = {},
     upVolumeSharePct: status === "UNAVAILABLE" || !(v.wAll > 0) ? null : round2((100 * v.wUp) / v.wAll),
     instruments,
     contractMonthMismatch: contractMismatch(contracts),
+    ...(excluded.size ? { lowerConfidence: true, excludedFromWeighted: [...excluded] } : {}),
   };
 }
 

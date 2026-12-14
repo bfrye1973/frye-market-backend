@@ -3,7 +3,7 @@
 // Plan: docs/engines/VOLUME_TURN_ADDON.md (owner-approved Dec 11 2026).
 //
 // Turns Engine 25's published 10m / 1h numbers (read-only) into an early
-// "turning" read: TURNING_TO_BUYERS / TURNING_TO_SELLERS / NONE / PHASE_CLOSED.
+// "turning" read: TURNING_TO_BUYERS / TURNING_TO_SELLERS / NONE / SESSION_CLOSED (+ UNKNOWN for a not-OK futures candle).
 // Evidence only: no vote, no buy/sell words. Engine 4 owns the vote.
 // Finished candles only, no lookahead: every input is filtered to
 // "known at or before the reading's sourceTimestamp".
@@ -289,7 +289,8 @@ export function buildVolumeTurnReading({
       ? isStockSessionOpen(atMs, cfg)
       : stockPhaseAt(atMs - cfg.barMs).phase === session;
   if (!inPhase) {
-    return { ...base, read: "PHASE_CLOSED", strength: "NONE", freshness, reasonCodes: [futures ? "OUTSIDE_GLOBEX_SESSION" : "OUTSIDE_STOCK_SESSION"] };
+    // read SESSION_CLOSED kept for the frontends; phaseState says which session is closed.
+    return { ...base, read: "SESSION_CLOSED", phaseState: "PHASE_CLOSED", strength: "NONE", freshness, reasonCodes: [futures ? "OUTSIDE_GLOBEX_SESSION" : "OUTSIDE_STOCK_SESSION"] };
   }
 
   // Same day and same phase only: the read restarts at every phase boundary (#805).
@@ -314,6 +315,15 @@ export function buildVolumeTurnReading({
   const latest = ten.length ? ten[ten.length - 1] : null;
   if (!latest || latest.sourceTimestamp !== sourceTimestamp) {
     return { ...base, read: "NONE", strength: "NONE", freshness, reasonCodes: ["READING_NOT_IN_SERIES"] };
+  }
+  if (latest.eligible === false && futures) {
+    // A THIN / UNAVAILABLE / not-OK futures candle is UNKNOWN, never "no turn".
+    const why = latest.status && latest.status !== "OK" ? latest.status : "NOT_OK";
+    return {
+      ...base, read: "UNKNOWN", strength: "NONE", freshness,
+      numbers: { tenMinute: { status: latest.status, volumeBuyPct: latest.volumeBuyPct, stocksUpPct: latest.stocksUpPct } },
+      reasonCodes: [`FUTURES_READING_${why}`],
+    };
   }
   if (latest.eligible === false) {
     return {

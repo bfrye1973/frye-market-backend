@@ -7,6 +7,8 @@ import os from "os";
 import path from "path";
 
 import {
+  contractMonthOf,
+  mismatchedRoots,
   buildFuturesBaseline,
   cleanFuturesBars,
   contractMismatch,
@@ -74,7 +76,7 @@ function makeBars(fromMs, toMs, dirs, vol) {
 
 // Scenario (ET, session from Mon 18:00): 18:00-21:00 all four up (normal volume) ->
 // 21:00-22:00 ES and NQ still up (ES new highs), RTY and YM down -> 22:00, 22:10 all four
-// down on 3x volume. Expected: 1h weakening (TOP) at the 22:00 hour, then a 10m burst with a
+// down (3x volume on the first two). Expected: 1h weakening (TOP) at the 22:00 hour, then a 10m burst with a
 // confirmed flip to the other side -> BURST_AFTER_WEAKENING.
 const W21 = START + 3 * H;
 const W22 = START + 4 * H;
@@ -82,8 +84,7 @@ const dirs = (r, t) => {
   if (t < START) return (t / B) % 2 ? 1 : -1; // history: flat-ish
   if (t < W21) return 1;
   if (t < W22) return r === "ES" || r === "NQ" ? 1 : -1;
-  if (t < W22 + 2 * B) return -1;
-  return 0;
+  return -1; // from 22:00 ET all four down (3x volume on the first two candles only)
 };
 const vol = (r, t) => (t >= W22 && t < W22 + 2 * B ? 300 : 100);
 const HISTORY_FROM = START - 35 * 86_400_000;
@@ -181,7 +182,8 @@ test("job: overnight weakening then burst -> BURST_AFTER_WEAKENING from INDEX_FU
   const st = states[states.length - 1];
   assert.equal(st.session, "OVERNIGHT");
   assert.equal(st.source, "INDEX_FUTURES");
-  assert.equal(st.status.read, "PHASE_CLOSED"); // stock REGULAR phase closed; ES open
+  assert.equal(st.status.read, "SESSION_CLOSED"); // REGULAR block (frontends #324/#329); ES itself is open:
+  assert.equal(st.regularPhase, "PHASE_CLOSED");
   const f = st.futures;
   assert.equal(f.source, "INDEX_FUTURES");
   assert.equal(f.tradeDate, "2026-12-15");
@@ -246,6 +248,7 @@ test("job: futures unreadable -> FUTURES_UNAVAILABLE and sequence UNAVAILABLE, n
   assert.deepEqual(st.errors, ["FUTURES_ES"].map((x) => `${x}:Polygon futures aggs 503 detail`));
   const cur = currentBody({ dir, nowMs: START + H });
   assert.deepEqual(cur.state.errors, ["FUTURES_ES"]); // route: codes only
+  assert.deepEqual([cur.futuresStatus, cur.futuresReason], ["FUTURES_UNAVAILABLE", "ES_BARS_MISSING"]); // never OK
   fs.rmSync(dir, { recursive: true, force: true });
 
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "e25vtf-"));
@@ -263,5 +266,94 @@ test("disabled futures stream writes nothing of its own", async () => {
   const st = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
   assert.equal(st.futures, undefined);
   assert.equal(st.session, "OVERNIGHT");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const baseDeps = (dir) => ({
+  dir, futuresEnabled: true,
+  readV2Fn: async () => ({ ok: false, reason: "V2_FETCH_FAILED", readings: [], errors: [] }),
+  readBarsFn: async () => ({ barsBySymbol: {}, errors: [] }),
+  readZonesFn: () => ({ ok: true, zones: [], negotiatedZones: [] }),
+});
+
+test("slow futures provider: bounded, REGULAR state written first, futures says FUTURES_READ_TIMEOUT", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vtf-"));
+  const t0 = Date.now();
+  await runVolumeTurn({ ...baseDeps(dir), readFuturesFn: () => new Promise(() => {}), futuresBudgetMs: 50, now: START + 3 * H });
+  assert.ok(Date.now() - t0 < 2000);
+  const st = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  assert.deepEqual([st.futures.status.read, st.futures.status.reason], ["FUTURES_UNAVAILABLE", "FUTURES_READ_TIMEOUT"]);
+  assert.equal(st.futures.ownerSequence, null);
+  fs.rmSync(dir, { recursive: true, force: true });
+
+  // REGULAR hours with no time left: the futures stream is skipped; the REGULAR state is written.
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), "e25vtf-"));
+  let calls = 0;
+  let tick = 0;
+  await runVolumeTurn({
+    ...baseDeps(dir2), now: T("2026-12-15T15:00:00Z"),
+    readFuturesFn: async () => { calls += 1; return { byRoot: {}, errors: [] }; },
+    clock: () => (tick += 30_000), // every clock read is 30 s later: past the 20 s start deadline
+  });
+  assert.equal(calls, 0);
+  const st2 = JSON.parse(fs.readFileSync(path.join(dir2, "state.json"), "utf8"));
+  assert.deepEqual([st2.session, st2.status.read, st2.errors.includes("FUTURES:SKIPPED_NO_TIME")], ["REGULAR", "V2_UNAVAILABLE", true]);
+  fs.rmSync(dir2, { recursive: true, force: true });
+});
+
+test("a THIN futures candle reads UNKNOWN with a futures reason, never NONE or V2_READING_NOT_OK", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vtf-"));
+  const thin = async ({ now, days }) => {
+    const r = await fakeFutures()({ now, days });
+    for (const k of ["RTY", "YM"]) r.byRoot[k].bars = r.byRoot[k].bars.filter((b) => b.t < W21); // RTY/YM stop at 21:00 ET
+    return r;
+  };
+  const now = W21 + 3 * B + 30 * 60_000; // candles after 21:00 are > 15 min old -> stored THIN
+  await runVolumeTurn({ ...baseDeps(dir), readFuturesFn: thin, now });
+  const st = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  assert.deepEqual([st.futures.status.read, st.futures.status.reason], ["UNKNOWN", "FUTURES_READING_THIN"]);
+  const last = st.futures.turns[st.futures.turns.length - 1];
+  assert.deepEqual([last.read, last.reasonCodes[0], last.sequenceStatus.reason], ["UNKNOWN", "FUTURES_READING_THIN", "FUTURES_READING_THIN"]);
+  assert.ok(!JSON.stringify(st.futures).includes("V2_READING_NOT_OK"));
+  const cur = currentBody({ dir, nowMs: now });
+  assert.deepEqual([cur.futuresStatus, cur.futuresReason], ["UNKNOWN", "FUTURES_READING_THIN"]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("roll mismatch: robust contract-month parse; mismatched roots out of RVOL-weighted metrics; lowerConfidence", async () => {
+  assert.deepEqual(contractMonthOf("NQH27"), { month: "H", yearDigit: "7" });
+  assert.deepEqual(mismatchedRoots({ ES: "ESH7", NQ: "NQH27", RTY: "RTYH7", YM: "YMH7" }), []);
+  assert.deepEqual(mismatchedRoots({ ES: "ESH7", NQ: "NQZ6", RTY: "RTYH7", YM: "YMH7" }), ["NQ"]);
+  assert.equal(contractMismatch({ NQ: "NQZ6" }), null);
+  const now = W22 + 3 * B;
+  const barsByRoot = Object.fromEntries(ROOTS.map((r) => [r, cleanFuturesBars(ALL[r].map((b) => ({ t: b.time * 1000, o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume })), now)]));
+  const baselines = Object.fromEntries(ROOTS.map((r) => [r, buildFuturesBaseline(barsByRoot[r], "2026-12-15")]));
+  const contracts = { ES: "ESH7", NQ: "NQZ6", RTY: "RTYH7", YM: "YMH7" };
+  const r = futuresTenMinuteReading({ candleMs: W21 + B, barsByRoot, baselines, contracts });
+  assert.equal(r.lowerConfidence, true);
+  assert.deepEqual(r.excludedFromWeighted, ["NQ"]);
+  assert.equal(r.instruments.NQ.excludedFromWeighted, "CONTRACT_MONTH_MISMATCH");
+  assert.equal(r.instrumentsUpPct, 50); // direction still counts all four
+  assert.equal(r.upVolumeSharePct, 33.33); // ES up vs RTY, YM down; NQ (up) left out
+  const h = futuresHourReading({ hourEndMs: W22, barsByRoot, baselines, contracts });
+  assert.deepEqual([h.lowerConfidence, h.upVolumeSharePct], [true, 33.33]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vtf-"));
+  await runVolumeTurn({ ...baseDeps(dir), readFuturesFn: fakeFutures({ contracts }), now: W21 + 2 * B + 5 * 60_000 });
+  const st = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  assert.equal(st.futures.lowerConfidence, true);
+  assert.ok(st.futures.turns.every((t) => t.lowerConfidence === true && t.reasonCodes.includes("CONTRACT_MONTH_MISMATCH")));
+  assert.equal(currentBody({ dir, nowMs: W21 + 2 * B + 6 * 60_000 }).futuresLowerConfidence, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("first run of a session backfills: 10m rows, hourly rows and markers are labelled late", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e25vtf-"));
+  const now = W22 + 3 * B + 5 * 60_000; // one run, after the whole scenario
+  await runVolumeTurn({ ...baseDeps(dir), readFuturesFn: fakeFutures(), now });
+  const st = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  assert.ok(st.futures.tenMinute[0].loggedLate);
+  assert.ok(st.futures.hourly.length >= 4 && st.futures.hourly.every((h) => h.loggedLate === true));
+  const mk = JSON.parse(fs.readFileSync(path.join(dir, "markers-FUTURES-2026-12-15.json"), "utf8")).markers;
+  assert.ok(mk.length > 0 && mk.filter((m) => Date.parse(m.candleEndUtc) < now - 15 * 60_000).every((m) => m.loggedLate === true));
   fs.rmSync(dir, { recursive: true, force: true });
 });

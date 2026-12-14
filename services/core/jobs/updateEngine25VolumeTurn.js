@@ -50,7 +50,9 @@ const MAX_TURNS = 60;
 const BAR_MS = 600_000;
 const STALE_10M_MS = 20 * 60_000; // same limit as the live v2 switch (10m)
 const CATCH_UP_MS = 20 * 60_000; // keep reading the day's last candles after the close
-const EXT_BUDGET_MS = 8_000; // history backfill budget of each extended stream (job cap 45 s)
+const EXT_BUDGET_MS = 8_000;
+const FUTURES_BUDGET_MS = Number(process.env.ENGINE25_VOLUME_TURN_FUTURES_BUDGET_MS || 12_000); // futures bar read
+const FUTURES_START_DEADLINE_MS = 20_000; // in stock phases the futures stream starts only before this // history backfill budget of each extended stream (job cap 45 s)
 
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 const tms = (v) => {
@@ -461,9 +463,12 @@ function futuresReadRow(r, timeframe) {
   };
 }
 
+// Session + source on every futures marker; loggedLate when the marker's reading was first
+// computed > 15 min after its candle ended (e.g. backfill on a session's first run).
 function markerSessionTag(m, source) {
   const c = tms(m.candleStartUtc);
-  return { ...m, source, session: esSessionLabel(c, stockPhaseAt(c).phase) };
+  const late = tms(m.availableAtUtc) - tms(m.candleEndUtc) > FUTURES_RETRY_MS;
+  return { ...m, source, session: esSessionLabel(c, stockPhaseAt(c).phase), loggedLate: late };
 }
 
 /**
@@ -471,7 +476,7 @@ function markerSessionTag(m, source) {
  * sequence (futures metric names), point in time. Runs in every Globex hour; restarts at
  * each Globex session (trade date). Returns the stream body or null when ES is closed.
  */
-async function runFuturesStream({ prev, now, dir, readFuturesFn, errors }) {
+async function runFuturesStream({ prev, now, dir, readFuturesFn, errors, budgetMs = FUTURES_BUDGET_MS }) {
   const { tradeDate, candles } = sessionCandles(now);
   if (!tradeDate) return null;
   const sameSession = prev && prev.tradeDate === tradeDate ? prev : { tenMinute: [], hourly: [], turns: [] };
@@ -480,11 +485,22 @@ async function runFuturesStream({ prev, now, dir, readFuturesFn, errors }) {
 
   // Bars: a 40-day fetch when the session's baseline is missing (also serves this run), else 3 days.
   let res;
+  let readFailure = null;
+  let timer;
   try {
-    res = await readFuturesFn({ now, days: baseline ? 3 : FUTURES_BASELINE_DAYS });
+    // Bounded: a slow provider never holds the run (the REGULAR state is already written).
+    res = await Promise.race([
+      readFuturesFn({ now, days: baseline ? 3 : FUTURES_BASELINE_DAYS }),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ byRoot: {}, errors: ["FUTURES_READ_TIMEOUT"], timedOut: true }), budgetMs);
+      }),
+    ]);
   } catch (error) {
     res = { byRoot: {}, errors: [`FUTURES_READ:${error?.message || error}`] };
+  } finally {
+    clearTimeout(timer);
   }
+  if (res?.timedOut) readFailure = "FUTURES_READ_TIMEOUT";
   errors.push(...(res.errors || []));
   const contracts = {};
   const barsByRoot = {};
@@ -526,7 +542,9 @@ async function runFuturesStream({ prev, now, dir, readFuturesFn, errors }) {
     if (have10.has(key)) continue;
     const row = futuresTenMinuteReading({ candleMs: c, barsByRoot, baselines, contracts });
     if (!finalOrRetry(row, endMs)) continue; // not stored yet: re-read next run
-    const stored = { ...row, session: esSessionLabel(c, stockPhaseAt(c).phase), source: "INDEX_FUTURES", availableAtUtc: iso(now), firstComputedLate: now - endMs > FUTURES_RETRY_MS };
+    const stored = { ...row, session: esSessionLabel(c, stockPhaseAt(c).phase), source: "INDEX_FUTURES", availableAtUtc: iso(now),
+      firstComputedLate: now - endMs > FUTURES_RETRY_MS, loggedLate: now - endMs > FUTURES_RETRY_MS,
+      ...(row.contractMonthMismatch ? { lowerConfidence: true } : {}) };
     have10.set(key, stored);
     added10.push(stored);
     // Clock hour ending with this candle (whole hour inside this Globex session).
@@ -534,7 +552,8 @@ async function runFuturesStream({ prev, now, dir, readFuturesFn, errors }) {
       const hourStart = endMs - 3_600_000;
       if (globexSessionOf(hourStart).tradeDate === tradeDate && !have1h.has(iso(endMs))) {
         const h = futuresHourReading({ hourEndMs: endMs, barsByRoot, baselines, contracts });
-        const hs = { ...h, session: esSessionLabel(c, stockPhaseAt(c).phase), source: "INDEX_FUTURES", availableAtUtc: iso(now) };
+        const hs = { ...h, session: esSessionLabel(c, stockPhaseAt(c).phase), source: "INDEX_FUTURES", availableAtUtc: iso(now),
+          loggedLate: now - endMs > FUTURES_RETRY_MS, ...(h.contractMonthMismatch ? { lowerConfidence: true } : {}) };
         have1h.set(iso(endMs), hs);
         added1h.push(hs);
       }
@@ -562,6 +581,10 @@ async function runFuturesStream({ prev, now, dir, readFuturesFn, errors }) {
       tenMinuteSeries: readTen, hourlySeries: readHour, sourceTimestamp: r.candleEndUtc,
       barsBySymbol: barsForRead, now, session: r.session, source: "INDEX_FUTURES",
     });
+    if (r.contractMonthMismatch) {
+      reading.lowerConfidence = true;
+      reading.reasonCodes = [...(reading.reasonCodes || []), "CONTRACT_MONTH_MISMATCH"];
+    }
     reading.numbers = { ...(reading.numbers || {}), futures: r, metricKeys: { volumeBuyPct: "upVolumeSharePct", stocksUpPct: "instrumentsUpPct", unusualVolume: "compositeRvol" } };
     const atMs = tms(r.availableAtUtc);
     let seqStatus = r.status !== "OK"
@@ -621,13 +644,15 @@ async function runFuturesStream({ prev, now, dir, readFuturesFn, errors }) {
   const esOpen = globexSessionOf(now).open;
   // Freshness: during the Globex session the newest stored candle must be <= 20 min old.
   let status;
-  if (!Object.keys(barsByRoot).length || !barsByRoot.ES?.length) status = { read: "FUTURES_UNAVAILABLE", reason: "ES_BARS_MISSING" };
+  if (!Object.keys(barsByRoot).length || !barsByRoot.ES?.length) status = { read: "FUTURES_UNAVAILABLE", reason: readFailure || "ES_BARS_MISSING" };
   else if (esOpen && (lastEnd === null || now - lastEnd > STALE_10M_MS) && now - (candles[0] ?? now) > STALE_10M_MS) status = { read: "FUTURES_UNAVAILABLE", reason: "FUTURES_STALE" };
   else if (!latest) status = { read: "WAITING_FIRST_CANDLE" };
   else {
     const stale = now - tms(latest.sourceTimestamp) > STALE_10M_MS;
     status = {
       read: latest.read, strength: latest.strength, sourceTimestamp: latest.sourceTimestamp, candleStartUtc: latest.candleStartUtc,
+      ...(latest.read === "UNKNOWN" ? { reason: (latest.reasonCodes || [])[0] || "FUTURES_READING_NOT_OK" } : {}),
+      ...(latest.lowerConfidence ? { lowerConfidence: true } : {}),
       session: latest.session, freshness: stale ? "STALE" : "FRESH", ageMs: Math.max(0, now - tms(latest.sourceTimestamp)),
       sequenceStatus: latest.sequenceStatus, oneHourWeakening: latest.oneHourWeakening ?? null,
       tenMinBurst: latest.tenMinBurst ?? null, sequence: latest.sequence ?? null,
@@ -646,6 +671,7 @@ async function runFuturesStream({ prev, now, dir, readFuturesFn, errors }) {
     hourly,
     turns: turns.slice(-MAX_TURNS),
     ownerSequence: usable ? seqNow : null,
+    lowerConfidence: Boolean(tenMinute.length && tenMinute[tenMinute.length - 1].contractMonthMismatch),
     sequenceStatus: usable
       ? seqNow?.sequenceStatus ?? { status: "UNAVAILABLE", reason: "NO_READING_YET", asOfCandleUtc: null }
       : { status: "UNAVAILABLE", reason: status.reason, asOfCandleUtc: seqNow?.sequenceStatus?.asOfCandleUtc ?? null },
@@ -667,6 +693,8 @@ export async function runVolumeTurn({
   extendedEnabled = false,
   futuresEnabled = false,
   readFuturesFn = readIndexFuturesBars,
+  futuresBudgetMs = FUTURES_BUDGET_MS,
+  clock = () => Date.now(),
 } = {}) {
   const stateFile = path.join(dir, "state.json");
   const prevRaw = readState(stateFile) || { schema: VOLUME_TURN_SCHEMA, tenMinute: [], hourly: [], turns: [] };
@@ -678,16 +706,56 @@ export async function runVolumeTurn({
     : prevRaw;
   const barsCache = { value: null, error: null };
   const common = { now, dir, readV2Fn, readBarsFn, readZonesFn, env, sessionDate, errors, barsCache };
+  const startedAt = clock();
+  const session = sessionLabelAt(now);
+  const top = { session, source: primarySourceOf(session), inputs: "engine25-cards-v2" };
 
-  // REGULAR first (unchanged logic), so a slow extended read can never starve it.
+  // 1) REGULAR first (unchanged logic); its state is WRITTEN before any other stream runs, so a
+  //    slow extended / futures read (or the job's hard cap) can never drop the regular reading.
+  //    Top-level tenMinute / hourly / turns / ownerSequence / status are the REGULAR stream only.
   const regularActive = streamActive("REGULAR", now);
-  const reg = regularActive ? await runStockStream({ ...common, phase: "REGULAR", prev }) : null;
+  const keep = {
+    ...(prev.phases && typeof prev.phases === "object" ? { phases: { ...prev.phases } } : {}),
+    ...(prev.futures && typeof prev.futures === "object" ? { futures: prev.futures } : {}),
+  };
+  let state;
+  let regResult = null;
+  if (regularActive) {
+    regResult = await runStockStream({ ...common, phase: "REGULAR", prev });
+    state = {
+      schema: VOLUME_TURN_SCHEMA,
+      shadowOnly: true,
+      evidenceOnly: true,
+      noVote: true,
+      sessionDate,
+      updatedAt: iso(now),
+      ...regResult.body,
+      ...top,
+      regularPhase: "OPEN",
+      ...keep,
+      errors,
+    };
+  } else {
+    state = {
+      ...prev,
+      schema: VOLUME_TURN_SCHEMA,
+      updatedAt: iso(now),
+      ...top,
+      // The REGULAR block keeps read SESSION_CLOSED (frontends #324 / #329 read it as closed /
+      // unknown). `regularPhase` says it is the stock phase that is closed; `session` says
+      // whether ES itself is closed (SESSION_CLOSED only then).
+      regularPhase: "PHASE_CLOSED",
+      ...keep,
+      errors,
+      status: { ...(prev.status || {}), read: "SESSION_CLOSED", v2Status: "SESSION_CLOSED", phaseState: "PHASE_CLOSED", at: iso(now) },
+    };
+  }
+  writeJsonAtomic(stateFile, state);
 
-  // Extended streams (PRE / POST): own series, own files, own sequence; never mixed with REGULAR.
-  let phases = prev.phases && typeof prev.phases === "object" ? { ...prev.phases } : undefined;
+  // 2) Extended streams (PRE / POST): own series, files, sequence; each writes its own section.
   let extNew = 0;
   if (extendedEnabled) {
-    phases = phases || {};
+    const phases = state.phases ? { ...state.phases } : {};
     for (const phase of ["PRE", "POST"]) {
       const prevStream = phases[phase] && phases[phase].sessionDate === sessionDate
         ? phases[phase]
@@ -711,16 +779,27 @@ export async function runVolumeTurn({
       } catch (error) {
         errors.push(`${phase}:STREAM_ERROR:${error?.message || error}`);
       }
+      state = { ...state, phases: { ...phases }, errors };
+      writeJsonAtomic(stateFile, state);
+    }
+    if (!state.phases) {
+      state = { ...state, phases };
+      writeJsonAtomic(stateFile, state);
     }
   }
-  // INDEX_FUTURES stream (every Globex hour; the source overnight). Own files and sequence.
-  let futures = prev.futures && typeof prev.futures === "object" ? prev.futures : undefined;
+
+  // 3) INDEX_FUTURES stream: always when it is the session's source (OVERNIGHT) or ES is in the
+  //    catch-up after the halt; in stock phases only when the run still has time
+  //    (elapsed < FUTURES_START_DEADLINE_MS). Its bar read is bounded (futuresBudgetMs).
   let futNew = 0;
   if (futuresEnabled) {
+    let futures = state.futures;
     const esActive = globexSessionOf(now).open || globexSessionOf(now - CATCH_UP_MS).open;
-    if (esActive) {
+    const needed = session === "OVERNIGHT" || !globexSessionOf(now).open;
+    const fits = clock() - startedAt < FUTURES_START_DEADLINE_MS;
+    if (esActive && (needed || fits)) {
       try {
-        const f = await runFuturesStream({ prev: futures, now, dir, readFuturesFn, errors });
+        const f = await runFuturesStream({ prev: futures, now, dir, readFuturesFn, errors, budgetMs: futuresBudgetMs });
         if (f) {
           futNew = f.newReadings;
           delete f.newReadings;
@@ -729,49 +808,20 @@ export async function runVolumeTurn({
       } catch (error) {
         errors.push(`FUTURES:STREAM_ERROR:${error?.message || error}`);
       }
-    } else if (futures) {
+    } else if (!esActive && futures) {
       futures = { ...futures, session: "SESSION_CLOSED", updatedAt: iso(now), ownerSequence: null,
         status: { read: "SESSION_CLOSED", reason: "ES_CLOSED" } };
+    } else if (esActive) {
+      errors.push("FUTURES:SKIPPED_NO_TIME"); // stays as last written; the route ages it (STALE)
     }
+    state = { ...state, ...(futures ? { futures } : {}), errors };
+    writeJsonAtomic(stateFile, state);
   }
-
-  const session = sessionLabelAt(now);
-  const source = primarySourceOf(session);
-  const extras = {
-    session,
-    source,
-    inputs: "engine25-cards-v2",
-    ...(phases ? { phases } : {}),
-    ...(futures ? { futures } : {}),
-  };
-
 
   if (!regularActive) {
-    writeJsonAtomic(stateFile, {
-      ...prev,
-      schema: VOLUME_TURN_SCHEMA,
-      updatedAt: iso(now),
-      ...extras,
-      errors, // this run's errors (extended / futures streams); REGULAR is closed
-      // REGULAR stock phase closed. SESSION_CLOSED is used only when ES itself is closed (`session`).
-      status: { ...(prev.status || {}), read: "PHASE_CLOSED", phase: "REGULAR", v2Status: "PHASE_CLOSED", at: iso(now) },
-    });
     return { ok: true, sessionClosed: true, newReadings: 0, extendedNewReadings: extNew, futuresNewReadings: futNew, errors };
   }
-
-  const state = {
-    schema: VOLUME_TURN_SCHEMA,
-    shadowOnly: true,
-    evidenceOnly: true,
-    noVote: true,
-    sessionDate,
-    updatedAt: iso(now),
-    ...reg.body,
-    ...extras,
-    errors,
-  };
-  writeJsonAtomic(stateFile, state);
-  return { ok: true, newReadings: reg.pending, extendedNewReadings: extNew, futuresNewReadings: futNew, v2Status: reg.v2Status.status, errors };
+  return { ok: true, newReadings: regResult.pending, extendedNewReadings: extNew, futuresNewReadings: futNew, v2Status: regResult.v2Status.status, errors };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
