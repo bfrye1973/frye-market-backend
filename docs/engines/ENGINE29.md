@@ -110,6 +110,7 @@ Rules for every card: **intraday only, finished candles only, one clear job per 
 
 **Outputs**
 - **Chart indicator** on the ES chart (like ES Master): active-move color (green / red / yellow), squeeze markers (start, at risk, failed), trap markers at the level. Owner approves a preview before LIVE.
+  - Preview (#861, Dec 14): read-only `GET /api/v1/engine29/chart-events?from=&to=&contract=` (backend) reads the three v2 memory files (Active Move history + current move, Levels & Traps log, Squeeze log; ≤ 1000 events, one contract, 0 data calls). Dashboard overlay only with `?e29chart=1`; live chart unchanged until the owner approves.
 - **Warning flags** for the automated system: `LONG RISK: buyers trapped` / `SHORT RISK: sellers trapped`. Evidence only. Engine 6 using them = owner decision + ChatGPT review (big change).
 
 **Order**
