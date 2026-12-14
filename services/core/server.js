@@ -27,6 +27,7 @@ import { restoreEngineRuntimeFiles } from "./logic/durableEngineRuntimeState.js"
 
 import { ohlcRouter } from "./routes/ohlc.js";
 import liveRouter from "./routes/live.js";
+import engine4ShadowRouter from "./routes/engine4Shadow.js"; // Engine 4 shadow (who is taking over), read-only
 import sectorcards10mRouter from "./routes/sectorcards-10m.js";
 
 import smzLevels from "./routes/smzLevels.js";
@@ -199,6 +200,7 @@ app.use("/api/v1/ohlc", ohlcRouter);
 app.use("/api/v1/futures/ohlc", futuresOhlcRouter);
 app.use("/api/sectorcards-10m", sectorcards10mRouter);
 app.use("/live", liveRouter);
+app.use("/live", engine4ShadowRouter);
 app.use("/api/v1/smz-levels", smzLevels);
 app.use("/api/v1/smz-shelves", smzShelves);
 app.use("/api/v1/es-smz-shelves", esSmzShelves);
