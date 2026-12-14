@@ -1079,7 +1079,7 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-12 — Engine 25 Builder (Claude): Volume Turn add-on (#801)
 - Part A check posted on #801: 10m history gaps come from 502s on backend-1 hitting the 5-min Engine 25 Live Refresh cron (each 10m candle gets ~2 chances); dedupe by `sourceTimestamp` is correct. QQQ/RSP/MDY/VIX 10m bars are fetched by Engine 29 but only in memory.
 - Manager decisions: own bar fetch (option b, existing key, Engine 29 untouched); optional live-refresh step OK; archive catch-up fix and cron `-f` change wait for the owner; 502s go to the owner.
-- Part B PR (shadow): `services/core/logic/engine25/volumeTurn/`, `jobs/updateEngine25VolumeTurn.js` (optional `engine25_volume_turn_shadow` step after `engine25_participation`, always exits 0, 45s cap). Own gap-free 10m series from `data-archive-10min`; writes only `/var/data/engine25-volume-turn/state.json` and `turns-YYYY-MM-DD.jsonl`.
+- Part B PR (shadow): `services/core/logic/engine25/volumeTurn/`, `jobs/updateEngine25VolumeTurn.js` (optional `engine25_volume_turn_shadow` step after `engine25_participation`, always exits 0, 45s cap). Own gap-free 10m series from `data-archive-10min`; writes only `/var/data/replay/engine25-volume-turn/state.json` and `turns-YYYY-MM-DD.jsonl`.
 - Next: manager + Sentinel review; owner merge before Mon Dec 14 (not while price is at a zone). Then 2–3 weeks of scoring.
 
 ## 2026-12-12 — Engine 26 Manager (Claude): ES Master line on the chart; ops
@@ -1255,3 +1255,8 @@ Newest at the bottom. One short entry per work session.
 - Next: persistence plan in `docs/engine25/STATE.md`. Waits on owner: merge (not while price is at a zone); turn on `ENGINE25_ES_CONTINUOUS=1` after Engine 11 Option B is live.
 - Review round (#863): Sentinel APPROVE; Engine 25 reviewer CHANGES applied — live set rebuilt (zone-aware, classification, context) after history changes files; `degraded.reasons` adds MARKET_HEALTH_MISSING / LIVE_SET_MAY_DISAGREE; zone-aware `NO_CONTEXT` when market health is also missing; timeouts (process group) on market-health / replay / composite; per-step cooldown, composite runs after a late replay failure; 3 replay files added to the check. Follow-up in STATE.md: Trader View freshness label.
 - #863 add-on (manager): Core refresh waits up to 240 s (`ENGINE25_CORE_REFRESH_WAIT_MS`) for a running LIVE / FULL refresh instead of 409 at once; 409 still on timeout, Core-on-Core, or a second waiting Core. LIVE unchanged (skips while busy). 4 new tests in the core contract suite.
+
+## 2026-12-14 — Engine 25 Manager (Claude): Volume Turn state folder on the persistent disk
+- Found: backend-1's persistent disk is mounted at `/var/data/replay` (not `/var/data`), so the Volume Turn job could not create `/var/data/engine25-volume-turn` and silently wrote nothing (route showed STATE_NOT_FOUND).
+- Owner OK (14:31 AZ): Render env `ENGINE25_VOLUME_TURN_DIR=/var/data/replay/engine25-volume-turn` set on backend-1; this PR makes that the code default (job + route) with a test that the default sits under the disk mount.
+- Note for the Engine 25 persistence assignment: persist under `/var/data/replay`, the only mounted disk on backend-1.
