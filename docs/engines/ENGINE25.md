@@ -34,6 +34,7 @@ Engine 25 is evidence only: market health and participation. It never says buy /
 - 2026-12-12: Data use is personal only; v2 output to a private repo.
 - 2026-12-12 11:45: **1h cards v2 approved for shadow (test mode).** Finish 10m + 1h first; 4h and EOD after.
 - 2026-12-12: Owner's thesis to test: before a turn the 1h weakens first, then the 10m shows a burst of action (unusual volume, flip). Add to scoring.
+- 2026-12-14 09:23 AZ: **10m and 1h cards v2 are LIVE; v1 becomes the shadow.** Owner set Render `INDEX_CARDS_SOURCE=v2` (verified 16:23Z: `/live/intraday` and `/live/hourly` serve `indexCardsSource: v2`). v1 jobs keep running and remain the automatic fallback. v2 runs are dispatched every 10 min by the owner's Windows Task Scheduler task `Engine25 Cards v2` (C:\ferrari-scheduler\trigger_engine25_cards_v2.py, daily 7:31 AM AZ, repeat 10 min); the GitHub cron is unreliable.
 
 ## Manager decisions (dated, never delete)
 - 2026-12-13: **Cards v2 compat cards (the switch-served v1-shaped cards) use 50 for a breadth or momentum with no events** in an OK/THIN/DEGRADED sector — the v1 scanner's own convention (`build_outlook_source_from_polygon.py`) — with the real state kept in `v2.metricStatus` (NO_EVENTS). Approved exception to #826 "never 0/50": live consumers (Engine 25 health, sector-card breadth snapshot) turn null into 0, which would be worse. A 50 never creates a color (colors use the raw values). Any UNAVAILABLE/missing sector → the whole file falls back to v1. The native v2 files keep null + NO_EVENTS.
