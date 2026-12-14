@@ -11,6 +11,7 @@
 //   /live/intraday-deltas   -> data-live-10min-sandbox/data/outlook_intraday.json (LEAN)
 //   /live/pills             -> { stamp5, stamp10, sectors:{ <11>:{ d5m, d10m } } }
 //   /live/index-cards-v2/:tf -> v2 index cards preview (10m | 1h), read-only (#837)
+//   /live/engine25-volume-turn[/history?date=] -> Volume Turn add-on (SHADOW), read-only
 //
 // Stabilizer update:
 //   - For main Market Meter routes, keep last valid GitHub JSON in memory.
@@ -21,6 +22,7 @@
 
 import express from "express";
 import { getCardsV2Switch, PREVIEW_TF, PREVIEW_BAD_TF } from "../logic/engine25/cardsV2Switch.js";
+import { currentBody as volumeTurnCurrent, historyBody as volumeTurnHistory } from "../logic/engine25/volumeTurn/readVolumeTurnFiles.js";
 
 const liveRouter = express.Router();
 
@@ -431,6 +433,29 @@ liveRouter.get("/index-cards-v2/:tf", async (req, res) => {
   }
   setNoStore(res);
   return res.status(code).send(JSON.stringify(body));
+});
+
+// Volume Turn add-on (SHADOW, evidence only): the add-on's own files, read-only.
+liveRouter.get("/engine25-volume-turn", (_req, res) => {
+  let body;
+  try {
+    body = volumeTurnCurrent();
+  } catch {
+    body = { ok: false, reason: "VOLUME_TURN_READ_ERROR", shadowOnly: true, evidenceOnly: true };
+  }
+  setNoStore(res);
+  return res.status(200).send(JSON.stringify(body));
+});
+
+liveRouter.get("/engine25-volume-turn/history", (req, res) => {
+  let out;
+  try {
+    out = volumeTurnHistory({ date: req.query?.date });
+  } catch {
+    out = { code: 200, body: { ok: false, reason: "VOLUME_TURN_READ_ERROR" } };
+  }
+  setNoStore(res);
+  return res.status(out.code).send(JSON.stringify(out.body));
 });
 
 // 1-hour

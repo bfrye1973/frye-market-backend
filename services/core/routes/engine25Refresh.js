@@ -103,6 +103,14 @@ const LIVE_STEPS = [
     job: "buildEngine25Context.js",
     required: true,
   },
+  {
+    // Volume Turn add-on: SHADOW ONLY, own files only, always exits 0. LAST, after every
+    // required step, with its own timeout (killed after 50 s; the job caps itself at 45 s).
+    name: "engine25_volume_turn_shadow",
+    job: "updateEngine25VolumeTurn.js",
+    required: false,
+    timeoutMs: 50000,
+  },
 ];
 
 // When ES is closed, re-publish equity participation context only.
@@ -188,6 +196,26 @@ function runStep(step) {
     let stderr = "";
     let settled = false;
 
+    // Optional per-step timeout (only steps that set timeoutMs; others unchanged).
+    let killTimer = null;
+    if (Number.isFinite(step.timeoutMs) && step.timeoutMs > 0) {
+      killTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { child.kill("SIGKILL"); } catch { /* ignore */ }
+        console.log(`[engine25-refresh] TIMEOUT ${step.name} after ${step.timeoutMs}ms`);
+        resolve({
+          name: step.name,
+          code: 124,
+          stdout,
+          stderr: `${stderr}\nSTEP_TIMEOUT ${step.timeoutMs}ms`,
+          startedAt: new Date(startedMs).toISOString(),
+          endedAt: nowIso(),
+          elapsedMs: Date.now() - startedMs,
+        });
+      }, step.timeoutMs);
+    }
+
     child.stdout.on("data", (d) => {
       stdout += d.toString();
     });
@@ -197,6 +225,7 @@ function runStep(step) {
     });
 
     child.on("error", (err) => {
+      if (killTimer) clearTimeout(killTimer);
       if (settled) return;
       settled = true;
 
@@ -212,6 +241,7 @@ function runStep(step) {
     });
 
     child.on("close", (code) => {
+      if (killTimer) clearTimeout(killTimer);
       if (settled) return;
       settled = true;
 
