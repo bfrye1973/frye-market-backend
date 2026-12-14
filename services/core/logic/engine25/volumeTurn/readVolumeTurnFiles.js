@@ -67,9 +67,14 @@ export function azDate(ms) {
 function markersFileFor(dir, date, session = "REGULAR") {
   const tag = session === "REGULAR" ? "" : `${session}-`;
   const m = readJsonCapped(path.join(dir, `markers-${tag}${date}.json`));
+  // markersFile: OK | NOT_FOUND | READ_FAILED | FILE_TOO_LARGE, so a reader can tell
+  // "no markers file" (unknown) from "a file with no markers".
+  const markersFile = m.error || "OK";
   return {
     markers: Array.isArray(m.json?.markers) ? sanitizeForRoute(m.json.markers) : [],
     sequenceStatus: m.json?.sequenceStatus ? sanitizeForRoute(m.json.sequenceStatus) : null,
+    markersFile,
+    markersReason: markersFile === "OK" ? null : `MARKERS_${markersFile}`,
   };
 }
 function markersFor(dir, date) {
@@ -106,7 +111,11 @@ export function currentBody({ dir, nowMs = Date.now() } = {}) {
   const s = readJsonCapped(path.join(d, "state.json"));
   const today = azDate(nowMs);
   if (s.error) {
-    return { ok: false, reason: `STATE_${s.error}`, shadowOnly: true, evidenceOnly: true, date: today, markers: markersFor(d, today) };
+    const mf0 = markersFileFor(d, today);
+    return {
+      ok: false, reason: `STATE_${s.error}`, shadowOnly: true, evidenceOnly: true, date: today,
+      markers: mf0.markers, markersFile: mf0.markersFile, markersReason: mf0.markersReason,
+    };
   }
   const state = sanitizeForRoute(s.json || {});
   const date = state.sessionDate && DATE_RE.test(state.sessionDate) ? state.sessionDate : today;
@@ -127,6 +136,8 @@ export function currentBody({ dir, nowMs = Date.now() } = {}) {
     state,
     sequenceStatus: state.sequenceStatus ?? mf.sequenceStatus ?? null,
     markers: mf.markers,
+    markersFile: mf.markersFile,
+    markersReason: mf.markersReason,
     ...extendedBody({ d, date, state, nowMs }),
   };
 }
@@ -196,7 +207,8 @@ export function historyBody({ dir, date, session } = {}) {
     body: {
       ok: true, shadowOnly: true, evidenceOnly: true, date: ds,
       ...(sess === "REGULAR" ? {} : { session: sess, lowerConfidence: true }),
-      sequenceStatus: mf.sequenceStatus, markers, readings, reason,
+      sequenceStatus: mf.sequenceStatus, markers, markersFile: mf.markersFile, markersReason: mf.markersReason,
+      readings, reason,
     },
   };
 }
