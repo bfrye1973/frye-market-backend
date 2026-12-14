@@ -61,7 +61,7 @@ export const RED_A_ABC_1211_DECISION_IDS = ["submicro-red-a-abc-20261211"];
 export const MICRO_AB_1214_DECISION_IDS = ["micro-ab-submicro-c-20261214"];
 export function preMicroAb1214Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
-  d.anchors = d.anchors.filter(a => !/^(micro\.ab\.|submicro\.cb\.)/.test(String(a.cardRole ?? "")));
+  d.anchors = d.anchors.filter(a => !/^(micro\.ab\.|submicro\.cb\.|minute\.w2\.end\.1214$)/.test(String(a.cardRole ?? "")));
   d.policyDecisions = d.policyDecisions.filter(p => !MICRO_AB_1214_DECISION_IDS.includes(p.id));
   return d;
 }

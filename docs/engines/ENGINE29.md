@@ -110,6 +110,7 @@ Rules for every card: **intraday only, finished candles only, one clear job per 
 
 **Outputs**
 - **Chart indicator** on the ES chart (like ES Master): active-move color (green / red / yellow), squeeze markers (start, at risk, failed), trap markers at the level. Owner approves a preview before LIVE.
+  - Preview (#861, Dec 14): read-only `GET /api/v1/engine29/chart-events?from=&to=&contract=` (backend) reads the three v2 memory files (Active Move history + current move, Levels & Traps log, Squeeze log; ≤ 1000 events, one contract, 0 data calls). Dashboard overlay only with `?e29chart=1`; live chart unchanged until the owner approves.
 - **Warning flags** for the automated system: `LONG RISK: buyers trapped` / `SHORT RISK: sellers trapped`. Evidence only. Engine 6 using them = owner decision + ChatGPT review (big change).
 
 **Order**
@@ -123,6 +124,7 @@ Rules for every card: **intraday only, finished candles only, one clear job per 
 1. **Where traps and squeezes are watched — two ways, different jobs:**
    - **In zone → warning flags.** When Engine 26 shows price in an owner zone, watch for traps and squeezes at that zone's edges / midline and any recent high/low inside it. Only these drive `LONG RISK` / `SHORT RISK` for the automated system.
    - **Always on → chart + learning.** Traps at any recent level (last 5m swing highs/lows, pre-market high/low, session high/low, Engine 22 Submicro levels). Used for chart markers and the Engine 29 Tracker only.
+   - **Contract roll (Dec 14 2026, #865):** Engine 22 Submicro levels are used only in the 5m bars' contract. When the levels are in another contract (ESZ6) and Engine 22 publishes an **owner-approved** roll translation on the card (`contractRoll` TRANSLATED, from = levels contract, to = bars contract, e.g. ESZ6 → ESH7 +63.75), Engine 29 uses Engine 22's translated prices (`price + coefficient`), keeps `originalPrice`, and labels `translatedFrom` / `coefficient` / `rollLabel`. Anything else is refused. Engine 29 never makes up a coefficient.
 2. **Rejection vs trap (owner's definitions):**
    - **Rejection:** price comes up to a level, does **not** get past it, and turns back. Nobody is trapped; the level held. Shown as information, not a trap.
    - **Trap:** price breaks past the level **by any amount** (pulls in breakout traders, sets off stops), then a **5m candle closes back inside**. Those breakout traders are stuck. (New card only; the old lane's rule stays as it is until cutover.)
