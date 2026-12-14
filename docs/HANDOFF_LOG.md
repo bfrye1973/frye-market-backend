@@ -1199,3 +1199,8 @@ Newest at the bottom. One short entry per work session.
 - `detectConsolidation` / `detectRecentImpulseContext` moved unchanged to `v2/tenMinuteStructure.js`; the legacy monitor re-exports them (v1 golden byte-identical).
 - Squeeze: `ENGINE18_OTHER_SIDE_ABSORBING` = UP `CEILING_DEFENDED`, DOWN `FLOOR_DEFENDED` only (Engine 18: no CLUSTER types, no ABSORPTION_SELLERS); tests fixed.
 - Next: Engine 18 flow into the card after #835/#836 are live; old 10m card retired only at cutover (owner).
+## 2026-12-14 — Engine 22 Manager (Claude): roll ESZ6 → ESH7 for Engine 22 (+63.75)
+- Branch `engine22-esh7-bar-translation-20261214`. Since the 12/13 22:57Z feed switch the count gate was UNKNOWN (CONTRACT_MISMATCH: ESZ6 levels vs ESH7 bars), touches and kill rules paused.
+- `contractRoll` owner-approved (+63.75, switch 23:00Z, feed switch 22:57Z, translationEnabled). `contractGuardV1`: ESZ6 levels + ESH7 bars under the approved roll = OK with `barTranslation`; `ownerLayerInputsV1` shifts bars / quote / previous quote by −63.75. wave-read-inputs guard follows. Prices in owner-anchors.json unchanged.
+- Tests: engine22ContractRollEsz6Esh7 (baseline = pending roll; 3 new tests: live file approved, inputs shifted, translated ESH7 bars = same market on ESZ6 bars for kill rule + touches); Sentinel #701-2 expects TRANSLATED.
+- Next: frontend shows `displayPrice` on Micro/Submicro cards; new Micro (A)/(B) + Submicro cards from the owner's count (waits on owner after overnight (B) low 7126.75 ESH7 and wicks above 7191.75). Engine 3 reader still refuses translated cards (Engine 3 Lead OK needed).

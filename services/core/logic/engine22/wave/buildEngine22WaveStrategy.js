@@ -53,6 +53,7 @@ import {waveReadFibLevelsV1} from "../readInputs/buildWaveReadInputsV1.js";
 import {applyCountGateV1, countGateEvents, countGateUnavailableV1, defaultCountGateStorePath} from "../gate/countGateV1.js";
 import {applyStandDownV1, defaultStandDownStorePath} from "../gate/standDownV1.js";
 import {unavailableCountGateAndStandDownV1} from "../gate/countGateUnavailableAlertV1.js";
+import {sendPushover} from "../../alerts/pushover.js";
 import { buildSevenDegreeInvalidationsV1 } from "./buildSevenDegreeInvalidationsV1.js";
 import { buildHigherDegreeBearishProtectionV1 } from "./buildHigherDegreeBearishProtectionV1.js";
 import { buildCanonicalMicroMigrationShadow } from "../microV2/buildCanonicalMicroMigrationShadow.js";
@@ -2061,7 +2062,9 @@ export function buildEngine22WaveStrategy(input = {}) {
       alertsStatePath,
       nowMs:input?.nowMs ?? Date.now(),
       env:input?.env ?? process.env,
-      liveContract:contractGuard?.barContract ?? null, // archive seed only from the same contract (Sentinel #745)
+      // archive seed only from the same contract (Sentinel #745); none while bars are translated (Sentinel #850 S4: raw archive bars
+      // would mix with the shifted window)
+      liveContract:contractGuard?.barTranslation ? null : (contractGuard?.barContract ?? null),
     });
     {
       const cwForAlerts = currentWavelength, sdForAlerts = standDown;
@@ -2073,6 +2076,9 @@ export function buildEngine22WaveStrategy(input = {}) {
         fibLevels:() => waveReadFibLevelsV1(cwForAlerts, {standDown:sdForAlerts}),
         evaluationTimeMs:context.evaluationTimeMs,
         statePath:alertsStatePath,
+        // Sentinel #850 S5: while bars are translated every Engine 22 price in the alert is in the owner levels' contract (ESZ6);
+        // say so and give the chart offset. Without a translation the default sender is used unchanged.
+        ...(contractGuard?.barTranslation ? {send:msg => sendPushover({...msg, message:`${msg?.message ?? ""}\nPrices: ${contractGuard.barTranslation.to} basis. On the ${contractGuard.barTranslation.from} chart add +${Number(contractGuard.barTranslation.subtract).toFixed(2)}.`})} : {}),
       }).catch(() => {});
     }
   }
