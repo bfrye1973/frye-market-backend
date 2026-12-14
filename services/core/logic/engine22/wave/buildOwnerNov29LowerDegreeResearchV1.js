@@ -2052,7 +2052,30 @@ export function buildMicroAbSubmicroC1214V1({ card = {}, t = null, base = null, 
     previousView: { stage: SUBMICRO_RED_B_STAGE, untilUtc: fromUtc, note: "Submicro red (A)/(B) card (owner 12/11) replaced by the owner 12/14 count (red = Micro)" },
     ...common,
   };
-  const minute = { ...bm, innerDegree: { ...(bm.innerDegree ?? {}), degree: "micro", label: `Micro (A) up ${f2(A0)} → ${f2(A1)} (candidate), (B) down now; Submicro c down inside (B)` } };
+  let minute = { ...bm, innerDegree: { ...(bm.innerDegree ?? {}), degree: "micro", label: `Micro (A) up ${f2(A0)} → ${f2(A1)} (candidate), (B) down now; Submicro c down inside (B)` } };
+  // Owner 12/14 11:31-11:43 AZ ("3 please use 7052" = the Minute (ii) low 7052.50 ESH7; "yes put those in" = the Minute (iii) fibs as a
+  // NEXT row, not started, P14): anchor minute.w2.end.1214 (point in time, own publishFromUtc). DISPLAY on the Minute card only: the
+  // (ii) end value shown and the NEXT (iii) six boxes (owner (ii) low + (i) x 0.618 / 0.786 / 1.000 / 1.272 / 1.382 / 1.618), status
+  // NOT_STARTED, displayOnly (no touches, no alerts, not read by Engine 3/4) until the owner confirms (iii). The P14 card that keeps the
+  // Minute ladder / stop line / B-crossed state running is unchanged (its A stays the P14 A).
+  const pm = card["minute.w2.end.1214"], w1lo = card["minute.w1.low"]?.price, w1hi = card["minute.w1.high"]?.price;
+  if (pm && num(pm.price) && Number.isFinite(ms(pm)) && num(w1lo) && num(w1hi) && pm.price > S && pm.price < w1hi) {
+    const X = pm.price, old = bm.waveEnd?.price, w1Len = tick(w1hi - w1lo);
+    const swap = (txt) => (typeof txt === "string" && num(old) ? txt.split(f2(old)).join(f2(X)) : txt);
+    const nextLevels = SUBMICRO_C_DOWN_RATIOS.map(r => ({ key: `minuteIiiNext.${r}`, ratio: r, price: tick(X + w1Len * r), status: "NOT_STARTED", displayOnly: true,
+      levelType: "MINUTE_III_NEXT_EXTENSION_OF_I", label: `(iii) ${r === 1 ? "1.000" : String(r)} x (i) ${f2(tick(X + w1Len * r))}` }));
+    const nextLabel = `NEXT: Minute (iii) UP — NOT STARTED until the P14 confirm (owner). From the (ii) low ${f2(X)} + (i) ${f2(w1Len)} x: ${nextLevels.map(l => `${l.ratio} ${f2(l.price)}`).join(" / ")}`;
+    minute = { ...minute,
+      headline: swap(minute.headline),
+      waveEnd: minute.waveEnd ? { ...minute.waveEnd, price: X, p14APrice: old ?? null, ownerSet: { anchorId: pm.anchorId ?? null, quoteAz: pm.ownerQuoteAz ?? null }, label: swap(minute.waveEnd.label) } : minute.waveEnd,
+      w2EndCandidate: minute.w2EndCandidate ? { ...minute.w2EndCandidate, price: X, label: swap(minute.w2EndCandidate.label) } : minute.w2EndCandidate,
+      w2Low: minute.w2Low ? { ...minute.w2Low, price: X, dateAz: pm.dateAz ?? minute.w2Low.dateAz, timeAz: pm.timeAz ?? minute.w2Low.timeAz } : minute.w2Low,
+      waves: Array.isArray(minute.waves) ? minute.waves.map(w => (w?.to && num(old) && w.to.price === old ? { ...w, to: { ...w.to, price: X, dateAz: pm.dateAz ?? w.to.dateAz, timeAz: pm.timeAz ?? w.to.timeAz } } : w)) : minute.waves,
+      next: { ...(minute.next ?? {}), status: "NEXT_W3_NOT_STARTED", levels: [], label: nextLabel,
+        rows: [{ row: "NEXT", status: "NOT_STARTED", wave: "W3", mark: "(iii)", direction: "UP", numbersPublished: true, displayOnly: true, levels: nextLevels, label: nextLabel }] },
+      iiiNext: { status: "NOT_STARTED", displayOnly: true, from: { price: X, dateAz: pm.dateAz ?? null, timeAz: pm.timeAz ?? null }, w1Length: w1Len, levels: nextLevels, label: nextLabel },
+    };
+  }
   return { ...base, minute, micro, submicro };
 }
 export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluationTimeMs = null, ownerAnchors = null } = {}) {
