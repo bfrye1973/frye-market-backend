@@ -130,69 +130,79 @@ const LIVE_REQUIRED_FILES = [
   "engine25-context.json",
 ];
 
-const LIVE_BOOTSTRAP_REQUIRED_FILES = [
-  "engine25-data-test.json",
-  "engine25-market-feeds-test.json",
-  "engine25-es-technical-context.json",
-  ...REQUIRED_FILES,
-];
-
-// LIVE is never blocked by history (2026-12-14: after the ESZ6 -> ESH7 roll the 6-month replay
+// LIVE is never blocked by history (2026-12-14, #863: after the ESZ6 -> ESH7 roll the 6-month replay
 // could not get 126 ES daily bars, and because it was a required bootstrap step no LIVE step ran).
 // When bootstrap files are missing in LIVE mode (data dir is wiped on every deploy/restart):
-//   1. market health runs first, NON-REQUIRED (it writes the files the live steps read optionally);
+//   1. market health runs first, NON-REQUIRED, with its own timeout;
 //   2. every LIVE step runs exactly as in a normal LIVE refresh (same required flags);
-//   3. the 6-month history (replay + composite) runs LAST, NON-REQUIRED, only when its files are
-//      missing, at most once per ENGINE25_LIVE_HISTORY_RETRY_MS after a failure. The Core and Full
-//      refreshes still run it as required.
-// Live steps read history files only optionally: zone-aware read falls back to market-health context
-// (contextSource says so), classification / context list the missing files. The response carries
-// `degraded` with the history files still missing.
-const LIVE_BOOTSTRAP_MARKET_HEALTH_STEP = {
-  name: "engine25_full_market_health",
-  job: "updateEngine25Full.js",
-  required: false,
-};
-
-const LIVE_HISTORY_STEPS = [
-  { name: "engine25_historical_full_replay", job: "updateEngine25HistoricalReplayFull.js", required: false },
-  { name: "engine25_composite_overlay_6mo", job: "buildEngine25CompositeOverlay6mo.js", required: false },
-];
-
-const LIVE_HISTORY_FILES = [
+//   3. history phase, LAST, NON-REQUIRED, each step with its own timeout (process group killed, lock
+//      released): replay when any replay file is missing; composite when it is missing and the replay
+//      files exist (even if the replay itself failed late). Each step has its own retry cooldown
+//      (ENGINE25_LIVE_HISTORY_RETRY_MS, default 30 min) that applies only to the step that failed;
+//   4. if the history phase changed any history / zone-aware file, zone-aware read, zone classification
+//      and context are rebuilt in the same request so the published set agrees.
+// The response carries `liveHistoryBootstrap` and `degraded` (reasons: ENGINE25_HISTORY_MISSING,
+// MARKET_HEALTH_MISSING, LIVE_SET_MAY_DISAGREE). Core and Full refreshes still require history.
+const LIVE_REPLAY_FILES = [
   "engine25-historical-replay-macro-distribution-breadth-6mo.json",
   "engine25-es-replay-daily-technical-6mo.json",
   "engine25-historical-distribution-pressure-6mo.json",
   "engine25-historical-breadth-participation-6mo.json",
-  "engine25-composite-overlay-6mo.json",
+];
+const LIVE_COMPOSITE_FILE = "engine25-composite-overlay-6mo.json";
+const LIVE_HISTORY_FILES = [...LIVE_REPLAY_FILES, LIVE_COMPOSITE_FILE];
+const MARKET_HEALTH_FILE_NAME = "engine25-market-health.json";
+// Files whose change after the live steps means the live set must be rebuilt.
+const LIVE_CONSISTENCY_WATCH_FILES = [...LIVE_HISTORY_FILES, "engine25-es-zone-aware-read.json"];
+
+const LIVE_BOOTSTRAP_REQUIRED_FILES = [...new Set([
+  "engine25-data-test.json",
+  "engine25-market-feeds-test.json",
+  "engine25-es-technical-context.json",
+  ...REQUIRED_FILES,
+  ...LIVE_HISTORY_FILES,
+])];
+
+function envMs(name, fallback) {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+const LIVE_HISTORY_RETRY_MS = envMs("ENGINE25_LIVE_HISTORY_RETRY_MS", 30 * 60 * 1000);
+const LIVE_MARKET_HEALTH_TIMEOUT_MS = envMs("ENGINE25_LIVE_MARKET_HEALTH_TIMEOUT_MS", 5 * 60 * 1000);
+const LIVE_REPLAY_TIMEOUT_MS = envMs("ENGINE25_LIVE_HISTORY_REPLAY_TIMEOUT_MS", 15 * 60 * 1000);
+const LIVE_COMPOSITE_TIMEOUT_MS = envMs("ENGINE25_LIVE_COMPOSITE_TIMEOUT_MS", 3 * 60 * 1000);
+
+// Bootstrap-only steps: bounded (timeout kills the whole process group), never required.
+const LIVE_BOOTSTRAP_MARKET_HEALTH_STEP = {
+  name: "engine25_full_market_health",
+  job: "updateEngine25Full.js",
+  required: false,
+  timeoutMs: LIVE_MARKET_HEALTH_TIMEOUT_MS,
+  killGroup: true,
+};
+const LIVE_REPLAY_STEP = {
+  name: "engine25_historical_full_replay",
+  job: "updateEngine25HistoricalReplayFull.js",
+  required: false,
+  timeoutMs: LIVE_REPLAY_TIMEOUT_MS,
+  killGroup: true,
+};
+const LIVE_COMPOSITE_STEP = {
+  name: "engine25_composite_overlay_6mo",
+  job: "buildEngine25CompositeOverlay6mo.js",
+  required: false,
+  timeoutMs: LIVE_COMPOSITE_TIMEOUT_MS,
+  killGroup: true,
+};
+const LIVE_CONSISTENCY_STEPS = [
+  { name: "engine25_es_zone_aware_read_after_history", job: "buildEngine25EsZoneAwareRead.js", required: false },
+  { name: "engine25_zone_classification_after_history", job: "buildEngine25ZoneClassification.js", required: false },
+  { name: "engine25_context_after_history", job: "buildEngine25Context.js", required: false },
 ];
 
-const LIVE_HISTORY_RETRY_MS = (() => {
-  const n = Number(process.env.ENGINE25_LIVE_HISTORY_RETRY_MS);
-  return Number.isFinite(n) && n >= 0 ? n : 30 * 60 * 1000;
-})();
-let LAST_LIVE_HISTORY_FAILURE_MS = null;
-
-function liveBootstrapPlan(missingFiles, nowMs) {
-  if (!missingFiles.length) return { before: [], after: [], history: null };
-  const historyMissing = LIVE_HISTORY_FILES.filter((file) => missingFiles.includes(file));
-  const otherMissing = missingFiles.filter((file) => !LIVE_HISTORY_FILES.includes(file));
-  const before = otherMissing.length ? [LIVE_BOOTSTRAP_MARKET_HEALTH_STEP] : [];
-  let after = [];
-  let status = "NOT_NEEDED";
-  if (historyMissing.length) {
-    const coolingDown =
-      LAST_LIVE_HISTORY_FAILURE_MS !== null &&
-      nowMs - LAST_LIVE_HISTORY_FAILURE_MS < LIVE_HISTORY_RETRY_MS;
-    if (coolingDown) {
-      status = "SKIPPED_RETRY_COOLDOWN";
-    } else {
-      after = LIVE_HISTORY_STEPS;
-      status = "ATTEMPTED";
-    }
-  }
-  return { before, after, history: { status, missing: historyMissing } };
-}
+// Per-step failure time (per process, like IS_RUNNING; a restart clears it).
+const LIVE_HISTORY_LAST_FAILURE_MS = { replay: null, composite: null };
 
 let IS_RUNNING = false;
 
@@ -247,6 +257,8 @@ function runStep(step) {
       cwd: CORE_DIR,
       env: process.env,
       stdio: ["ignore", "pipe", "pipe"],
+      // Bootstrap steps spawn their own sub-jobs: own process group, so a timeout kills them all.
+      ...(step.killGroup ? { detached: true } : {}),
     });
 
     let stdout = "";
@@ -259,7 +271,13 @@ function runStep(step) {
       killTimer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        try { child.kill("SIGKILL"); } catch { /* ignore */ }
+        let groupKilled = false;
+        if (step.killGroup && Number.isInteger(child.pid)) {
+          try { process.kill(-child.pid, "SIGKILL"); groupKilled = true; } catch { /* fall back */ }
+        }
+        if (!groupKilled) {
+          try { child.kill("SIGKILL"); } catch { /* ignore */ }
+        }
         console.log(`[engine25-refresh] TIMEOUT ${step.name} after ${step.timeoutMs}ms`);
         resolve({
           name: step.name,
@@ -341,6 +359,126 @@ function validateFiles(filesToValidate = REQUIRED_FILES) {
       modifiedAt: stat.mtime.toISOString(),
     };
   });
+}
+
+function dataFileExists(file) {
+  return fs.existsSync(path.join(DATA_DIR, file));
+}
+
+function filesFingerprint(fileNames) {
+  return fileNames
+    .map((file) => {
+      const p = path.join(DATA_DIR, file);
+      if (!fs.existsSync(p)) return `${file}:-`;
+      try {
+        return `${file}:${fs.statSync(p).mtime.getTime()}`;
+      } catch {
+        return `${file}:?`;
+      }
+    })
+    .join("|");
+}
+
+function recordStep(steps, result, step) {
+  steps.push({
+    name: result.name,
+    code: result.code,
+    required: step.required !== false,
+    startedAt: result.startedAt,
+    endedAt: result.endedAt,
+    elapsedMs: result.elapsedMs,
+  });
+}
+
+function coolingDown(key, nowMs) {
+  const last = LIVE_HISTORY_LAST_FAILURE_MS[key];
+  return last !== null && nowMs - last < LIVE_HISTORY_RETRY_MS;
+}
+
+// One bounded, non-required history step with its own cooldown key.
+async function runLiveHistoryStep(key, step, nowMs, steps, warnings) {
+  if (coolingDown(key, nowMs)) return { status: "SKIPPED_RETRY_COOLDOWN" };
+  const result = await runStep(step);
+  recordStep(steps, result, step);
+  if (result.code === 0) {
+    LIVE_HISTORY_LAST_FAILURE_MS[key] = null;
+    return { status: "OK" };
+  }
+  LIVE_HISTORY_LAST_FAILURE_MS[key] = Date.now();
+  warnings.push(`NON_FATAL_STEP_FAILED:${step.name}`);
+  return {
+    status: result.code === 124 ? "TIMEOUT" : "FAILED",
+    code: result.code,
+    stderrTail: tail(result.stderr, 600),
+  };
+}
+
+// LIVE bootstrap history phase (after every LIVE step). Never fails the refresh.
+async function runLiveHistoryPhase({ nowMs, steps, warnings }) {
+  const before = filesFingerprint(LIVE_CONSISTENCY_WATCH_FILES);
+  const missingAtStart = LIVE_HISTORY_FILES.filter((file) => !dataFileExists(file));
+
+  const replay = LIVE_REPLAY_FILES.some((file) => !dataFileExists(file))
+    ? await runLiveHistoryStep("replay", LIVE_REPLAY_STEP, nowMs, steps, warnings)
+    : { status: "NOT_NEEDED" };
+
+  let composite = { status: "NOT_NEEDED" };
+  if (!dataFileExists(LIVE_COMPOSITE_FILE)) {
+    // The composite only needs the replay files: run it even if the replay failed late.
+    composite = LIVE_REPLAY_FILES.every(dataFileExists)
+      ? await runLiveHistoryStep("composite", LIVE_COMPOSITE_STEP, nowMs, steps, warnings)
+      : { status: "SKIPPED_REPLAY_FILES_MISSING" };
+  }
+
+  let consistencyRefresh = { status: "NOT_NEEDED" };
+  if (filesFingerprint(LIVE_CONSISTENCY_WATCH_FILES) !== before) {
+    // History changed files the live set reads: rebuild the live set so the files agree.
+    const failed = [];
+    for (const step of LIVE_CONSISTENCY_STEPS) {
+      const result = await runStep(step);
+      recordStep(steps, result, step);
+      if (result.code !== 0) {
+        failed.push(step.name);
+        warnings.push(`NON_FATAL_STEP_FAILED:${step.name}`);
+      }
+    }
+    consistencyRefresh = failed.length ? { status: "FAILED", failedSteps: failed } : { status: "OK" };
+  }
+
+  const stepStatuses = [replay.status, composite.status];
+  const status =
+    stepStatuses.some((x) => x === "FAILED" || x === "TIMEOUT") ? "FAILED" :
+    stepStatuses.some((x) => x.startsWith("SKIPPED")) ? "SKIPPED" :
+    stepStatuses.every((x) => x === "NOT_NEEDED") ? "NOT_NEEDED" : "OK";
+
+  return {
+    status,
+    missingAtStart,
+    replay,
+    composite,
+    consistencyRefresh,
+    retryCooldownMs: LIVE_HISTORY_RETRY_MS,
+  };
+}
+
+function liveDegradedSummary(phase, warnings) {
+  const reasons = [];
+  const missingHistoryFiles = LIVE_HISTORY_FILES.filter((file) => !dataFileExists(file));
+  const marketHealthMissing = !dataFileExists(MARKET_HEALTH_FILE_NAME);
+  if (missingHistoryFiles.length) reasons.push("ENGINE25_HISTORY_MISSING");
+  if (marketHealthMissing) reasons.push("MARKET_HEALTH_MISSING");
+  if (phase.consistencyRefresh.status === "FAILED") reasons.push("LIVE_SET_MAY_DISAGREE");
+  if (!reasons.length) return null;
+  for (const reason of reasons) warnings.push(`ENGINE25_LIVE_DEGRADED:${reason}`);
+  return {
+    reason: reasons[0],
+    reasons,
+    historyStatus: phase.status,
+    missingHistoryFiles,
+    marketHealthMissing,
+    consistencyRefresh: phase.consistencyRefresh,
+    note: "Live outputs were refreshed; the reasons list what is missing or may disagree.",
+  };
 }
 
 function compositeSnapshot() {
@@ -438,16 +576,16 @@ async function handle(req, res) {
           )
         : [];
 
-    const bootstrap =
-      mode === "live" && !closedEquitySync
-        ? liveBootstrapPlan(missingLiveBootstrapFiles, startedMs)
-        : { before: [], after: [], history: null };
+    const liveBootstrap =
+      mode === "live" && !closedEquitySync && missingLiveBootstrapFiles.length > 0;
+    const marketHealthBootstrap =
+      liveBootstrap && missingLiveBootstrapFiles.some((file) => !LIVE_HISTORY_FILES.includes(file));
 
     const selectedSteps =
       closedEquitySync
         ? CLOSED_EQUITY_STEPS
-        : mode === "live" && missingLiveBootstrapFiles.length
-        ? [...bootstrap.before, ...LIVE_STEPS, ...bootstrap.after]
+        : liveBootstrap
+        ? [...(marketHealthBootstrap ? [LIVE_BOOTSTRAP_MARKET_HEALTH_STEP] : []), ...LIVE_STEPS]
         : mode === "live"
         ? LIVE_STEPS
         : mode === "core"
@@ -482,14 +620,6 @@ async function handle(req, res) {
 
       if (result.code !== 0 && !required) {
         warnings.push(`NON_FATAL_STEP_FAILED:${step.name}`);
-        if (bootstrap.after.includes(step)) {
-          // History failed in LIVE: remember it (retry cooldown) and skip the rest of the history steps.
-          LAST_LIVE_HISTORY_FAILURE_MS = Date.now();
-          bootstrap.history.status = "FAILED";
-          bootstrap.history.failedStep = step.name;
-          bootstrap.history.stderrTail = tail(result.stderr, 600);
-          break;
-        }
         continue;
       }
 
@@ -510,24 +640,11 @@ async function handle(req, res) {
       }
     }
 
+    let liveHistoryBootstrap = null;
     let degraded = null;
-    if (bootstrap.history) {
-      if (bootstrap.history.status === "ATTEMPTED") {
-        bootstrap.history.status = "OK";
-        LAST_LIVE_HISTORY_FAILURE_MS = null;
-      }
-      const stillMissing = LIVE_HISTORY_FILES.filter(
-        (file) => !fs.existsSync(path.join(DATA_DIR, file))
-      );
-      if (stillMissing.length) {
-        degraded = {
-          reason: "ENGINE25_HISTORY_MISSING",
-          historyStatus: bootstrap.history.status,
-          missingHistoryFiles: stillMissing,
-          note: "Live outputs were refreshed; history-based context is a fallback until the 6-month history is rebuilt.",
-        };
-        warnings.push(`ENGINE25_LIVE_DEGRADED_HISTORY_MISSING:${stillMissing.join(",")}`);
-      }
+    if (liveBootstrap) {
+      liveHistoryBootstrap = await runLiveHistoryPhase({ nowMs: startedMs, steps, warnings });
+      degraded = liveDegradedSummary(liveHistoryBootstrap, warnings);
     }
 
     const files = validateFiles(requiredFiles);
@@ -563,7 +680,7 @@ async function handle(req, res) {
       steps,
       warnings,
       files,
-      ...(bootstrap.history ? { liveHistoryBootstrap: bootstrap.history, degraded } : {}),
+      ...(liveBootstrap ? { liveHistoryBootstrap, degraded } : {}),
       systemOperatingSession,
       ...(mode === "core" ? {
         compositeBefore,

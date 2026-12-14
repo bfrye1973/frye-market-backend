@@ -469,6 +469,10 @@ function getLatestContext(contextFile) {
   }
 
   const marketHealth = readJsonFileOptional(MARKET_HEALTH_FILE);
+  const fallbackTag = marketHealth ? "LIVE_FALLBACK" : "NO_CONTEXT";
+  const fallbackText = marketHealth
+    ? "Historical replay file was unavailable, so Engine 25G used live market-health fallback context."
+    : "Historical replay file and market-health file were both unavailable, so Engine 25G has no context.";
 
   return {
     date:
@@ -489,9 +493,8 @@ function getLatestContext(contextFile) {
         null,
       label:
         marketHealth?.distributionPressure?.label ||
-        "DISTRIBUTION_PRESSURE_LIVE_FALLBACK",
-      interpretation:
-        "Historical replay file was unavailable, so Engine 25G used live market-health fallback context.",
+        `DISTRIBUTION_PRESSURE_${fallbackTag}`,
+      interpretation: fallbackText,
     },
 
     breadthParticipation: {
@@ -501,24 +504,27 @@ function getLatestContext(contextFile) {
         null,
       label:
         marketHealth?.breadthParticipation?.label ||
-        "BREADTH_PARTICIPATION_LIVE_FALLBACK",
-      interpretation:
-        "Historical replay file was unavailable, so Engine 25G used live market-health fallback context.",
+        `BREADTH_PARTICIPATION_${fallbackTag}`,
+      interpretation: fallbackText,
     },
 
     historicalEsPermissionMacroDistributionBreadthAware:
       marketHealth?.esPermission?.mode ||
       marketHealth?.permission ||
-      "A_PLUS_ONLY_LIVE_FALLBACK",
+      // Stays A_PLUS_ONLY (conservative) either way; the suffix says which fallback.
+      (marketHealth ? "A_PLUS_ONLY_LIVE_FALLBACK" : "A_PLUS_ONLY_NO_CONTEXT"),
 
     macroDistributionBreadthAwareSizeMultiplier:
       marketHealth?.esPermission?.sizeMultiplier ??
       marketHealth?.sizeMultiplier ??
       null,
 
-    contextSource: "LIVE_MARKET_HEALTH_FALLBACK",
+    // No market-health file either: say so, never claim a market-health fallback (2026-12-14, #863).
+    contextSource: marketHealth ? "LIVE_MARKET_HEALTH_FALLBACK" : "NO_CONTEXT",
     warnings: [
-      "Historical macro/distribution/breadth replay file missing. Used live Engine 25 market-health fallback.",
+      marketHealth
+        ? "Historical macro/distribution/breadth replay file missing. Used live Engine 25 market-health fallback."
+        : "Historical macro/distribution/breadth replay file and Engine 25 market-health file both missing. No context available.",
     ],
   };
 }

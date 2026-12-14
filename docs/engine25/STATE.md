@@ -16,7 +16,8 @@ Updated: 2026-12-14 (Engine 25 Builder, live refresh unblock)
 | Live v1 fixes (0/0 → unavailable, weekend skip, one run per candle, 1h names) | engine25-cards-developer | To do | Owner preview + OK per fix |
 | 4h + EOD audit | manager | After 10m + 1h are done (owner 12-12) | — |
 | Full Engine 25 rebuild | manager + owner | After cards | — |
-| Live refresh unblock after the ESZ6 → ESH7 roll (live never waits on history; shared ES daily source, Engine 11 interim join) | engine25-builder | PR on `engine25-live-refresh-unblock-20261214`, CI tests 17 new | Manager review; owner merge (not while price is at a zone). Later: `ENGINE25_ES_CONTINUOUS=1` after Engine 11 Option B (~Dec 16) |
+| Live refresh unblock after the ESZ6 → ESH7 roll (live never waits on history; shared ES daily source, Engine 11 interim join) | engine25-builder | PR #863; Sentinel APPROVE; Engine 25 reviewer changes applied (consistency rebuild, MARKET_HEALTH_MISSING / NO_CONTEXT, timeouts, per-step cooldown, 3 history files in the check) | Reviewer re-check; owner merge (not while price is at a zone). Later: `ENGINE25_ES_CONTINUOUS=1` after Engine 11 Option B (~Dec 16) |
+| Trader View: show Engine 25 `freshnessStatus` / `zoneContextSource` next to score, regime, permission (`logic/traderView/buildTraderView.js` ~712; Sentinel #863 finding 3; DEGRADED can last days until Option B) | engine25-builder (or Trader View owner) | Follow-up, not in #863 | Manager assigns; owner preview (display change) |
 | Persistence of Engine 25 data files across restarts (next assignment, plan below) | engine25-builder | Planned | Manager assigns; owner OK (uses the existing `/var/data` disk, no new cost) |
 
 ## Next assignment: Engine 25 files survive restarts (plan, 2026-12-14)
