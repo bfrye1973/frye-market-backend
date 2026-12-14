@@ -73,7 +73,7 @@ function harness(options = {}) {
     }) },
     fileURLToPath: () => "", spawn: fakeSpawn,
     resolveSystemOperatingSession: () => ({ operating: true }),
-    process: { execPath: "node", env: { ENGINE_CRON_TOKEN: options.noConfiguredToken ? "" : "secret" } },
+    process: { execPath: "node", env: { ENGINE_CRON_TOKEN: options.noConfiguredToken ? "" : "secret", ...(options.env || {}) } },
     console: { log() {}, error() {} }, Buffer, Date, Number, Boolean, String,
     setTimeout, clearTimeout, Promise,
   };
@@ -137,6 +137,53 @@ test("Second Core returns 409 and Live safely skips while Core is busy", async (
   assert.equal(live.body.reason, "ENGINE25_REFRESH_ALREADY_RUNNING");
   h.release();
   assert.equal((await first).statusCode, 200);
+});
+test("Core waits for a running LIVE refresh, then runs (no 409)", async () => {
+  const h = harness({ env: { ENGINE25_CORE_REFRESH_WAIT_MS: "5000" } });
+  h.hold();
+  const live = h.request("POST", "live");
+  await new Promise((resolve) => setImmediate(resolve));
+  const core = h.request();
+  setTimeout(() => h.release(), 50);
+  assert.equal((await live).statusCode, 200);
+  const response = await core;
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.ok, true);
+  assert.ok(response.body.waitedForLockMs >= 50);
+  assert.deepEqual(h.calls.slice(-3), [
+    "updateEngine25HistoricalReplayFull.js",
+    "buildEngine25CompositeOverlay6mo.js",
+    "buildEngine25EsZoneAwareRead.js",
+  ]);
+});
+test("Core still returns 409 when the LIVE refresh outlasts the bounded wait", async () => {
+  const h = harness({ env: { ENGINE25_CORE_REFRESH_WAIT_MS: "50" } });
+  h.hold();
+  const live = h.request("POST", "live");
+  await new Promise((resolve) => setImmediate(resolve));
+  const core = await h.request();
+  assert.equal(core.statusCode, 409);
+  assert.equal(core.body.reason, "ENGINE25_CORE_REFRESH_WAIT_TIMEOUT");
+  assert.equal(core.body.runningMode, "live");
+  assert.ok(!h.calls.includes("updateEngine25HistoricalReplayFull.js"));
+  h.release();
+  assert.equal((await live).statusCode, 200);
+});
+test("Only one Core waits: a second Core while one waits gets 409 at once", async () => {
+  const h = harness({ env: { ENGINE25_CORE_REFRESH_WAIT_MS: "5000" } });
+  h.hold();
+  const live = h.request("POST", "live");
+  await new Promise((resolve) => setImmediate(resolve));
+  const waiting = h.request();
+  const second = await h.request();
+  assert.equal(second.statusCode, 409);
+  assert.equal(second.body.reason, undefined);
+  h.release();
+  await live;
+  assert.equal((await waiting).statusCode, 200);
+});
+test("source: Core wait is bounded well under the cron's 600 s curl limit; live still skips while busy", () => {
+  assert.match(routeSource, /envMs\("ENGINE25_CORE_REFRESH_WAIT_MS", 240000\)/);
 });
 test("Failed required Core step returns 500", async () => {
   const response = await harness({ failedStep: "buildEngine25CompositeOverlay6mo.js" }).request();

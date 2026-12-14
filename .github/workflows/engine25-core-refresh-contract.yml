@@ -5,6 +5,14 @@ on:
       - 'services/core/routes/engine25Refresh.js'
       - 'services/core/jobs/buildEngine25CompositeOverlay6mo.js'
       - 'services/core/tests/engine25CoreRefreshContract.test.js'
+      - 'services/core/tests/engine25LiveRefreshUnblock.test.js'
+      - 'services/core/tests/engine25EsDailyBarsSource.test.js'
+      - 'services/core/tests/engine25ZoneAwareNoContext.test.js'
+      - 'services/core/jobs/buildEngine25EsZoneAwareRead.js'
+      - 'services/core/logic/engine25/esDailyBarsSource.js'
+      - 'services/core/jobs/buildEngine25EsForwardReturns6mo.js'
+      - 'services/core/jobs/buildEngine25EsReplayDailyTechnical6mo.js'
+      - 'services/core/jobs/buildEngine25EsReplaySetups6mo.js'
   push:
     branches:
       - engine25-core-refresh-backend-trigger-20261105
@@ -18,8 +26,13 @@ jobs:
         with:
           node-version: '22'
       - name: Run isolated Engine25 regression tests
-        run: node --test services/core/tests/engine25CoreRefreshContract.test.js
+        run: node --test services/core/tests/engine25CoreRefreshContract.test.js services/core/tests/engine25LiveRefreshUnblock.test.js services/core/tests/engine25EsDailyBarsSource.test.js services/core/tests/engine25ZoneAwareNoContext.test.js
       - name: Check JavaScript syntax
         run: |
           node --check services/core/routes/engine25Refresh.js
           node --check services/core/jobs/buildEngine25CompositeOverlay6mo.js
+          node --check services/core/logic/engine25/esDailyBarsSource.js
+          node --check services/core/jobs/buildEngine25EsForwardReturns6mo.js
+          node --check services/core/jobs/buildEngine25EsReplayDailyTechnical6mo.js
+          node --check services/core/jobs/buildEngine25EsReplaySetups6mo.js
+          node --check services/core/jobs/buildEngine25EsZoneAwareRead.js

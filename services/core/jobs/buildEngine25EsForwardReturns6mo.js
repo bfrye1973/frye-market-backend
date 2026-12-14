@@ -3,6 +3,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { fetchEngine25EsDailyBars } from "../logic/engine25/esDailyBarsSource.js";
 
 const ENGINE = "engine25.esForwardReturns.v0.2";
 const SYMBOL = "ES";
@@ -13,8 +14,6 @@ const FETCH_LIMIT = 180;
 const BACKEND_BASE =
   process.env.BACKEND_BASE || "https://frye-market-backend-1.onrender.com";
 
-const ES_DAILY_PATH = `/api/v1/futures/ohlc?symbol=${SYMBOL}&timeframe=${TIMEFRAME}&limit=${FETCH_LIMIT}`;
-const ES_DAILY_URL = `${BACKEND_BASE}${ES_DAILY_PATH}`;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -110,33 +109,18 @@ function gradeOutcome5d({ next5dReturnPct, maxDrawdownNext5dPct }) {
   return "MIXED";
 }
 
+// ES daily bars come from the shared Engine 25 source (continuous back-adjusted when the route
+// confirms it, else Engine 11's interim two-contract join). Fails clearly below 126 bars.
+let ES_DAILY_SOURCE = null;
+
 async function fetchEsDailyBars() {
-  const res = await fetch(ES_DAILY_URL);
-  const text = await res.text();
-
-  let json;
-
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new Error(`Invalid ES daily bars JSON: ${text.slice(0, 300)}`);
-  }
-
-  if (!res.ok) {
-    throw new Error(`ES daily bars fetch failed HTTP ${res.status}: ${text.slice(0, 500)}`);
-  }
-
-  if (!Array.isArray(json)) {
-    throw new Error("ES daily bars endpoint did not return an array");
-  }
-
-  if (json.length < LOOKBACK_TRADING_DAYS) {
-    throw new Error(
-      `Not enough ES daily bars. Needed ${LOOKBACK_TRADING_DAYS}, got ${json.length}`
-    );
-  }
-
-  return json;
+  const { bars, source } = await fetchEngine25EsDailyBars({
+    backendBase: BACKEND_BASE,
+    limit: FETCH_LIMIT,
+    minBars: LOOKBACK_TRADING_DAYS,
+  });
+  ES_DAILY_SOURCE = source;
+  return bars;
 }
 
 function normalizeBar(bar) {
@@ -242,7 +226,9 @@ async function main() {
     lookbackTradingDays: LOOKBACK_TRADING_DAYS,
     generatedAtUtc: new Date().toISOString(),
     source: {
-      esDailyUrl: ES_DAILY_URL,
+      // Single-contract URL retired at the ESZ6 -> ESH7 roll; see esDailySource.
+      esDailyUrl: null,
+      esDailySource: ES_DAILY_SOURCE,
       fetchedBars: allBars.length,
       usedBars: rows.length,
     },
