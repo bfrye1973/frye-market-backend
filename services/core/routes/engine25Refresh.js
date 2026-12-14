@@ -205,9 +205,12 @@ const LIVE_CONSISTENCY_STEPS = [
 const LIVE_HISTORY_LAST_FAILURE_MS = { replay: null, composite: null };
 
 let IS_RUNNING = false;
+let RUNNING_MODE = null;
+let CORE_WAITING = false;
 
 const FULL_REFRESH_WAIT_MS = 120000;
 const FULL_REFRESH_WAIT_POLL_MS = 1000;
+const CORE_REFRESH_WAIT_MS = envMs("ENGINE25_CORE_REFRESH_WAIT_MS", 240000);
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -529,8 +532,31 @@ async function handle(req, res) {
   // participation artifact using the canonical published timeframe feeds.
   const closedEquitySync = mode === "live" && systemOperatingSession?.operating !== true;
 
+  // Core cron (hourly at :30, curl --max-time 600) collides with the 5-minute LIVE refresh. Wait for a
+  // running LIVE / FULL refresh (bounded, ENGINE25_CORE_REFRESH_WAIT_MS, default 240 s), then run.
+  // A second Core while a Core runs or waits, or a wait that times out, still gets 409.
   if (IS_RUNNING && mode === "core") {
-    return res.status(409).json({ ok: false, mode, error: "ENGINE25_REFRESH_ALREADY_RUNNING" });
+    if (RUNNING_MODE === "core" || CORE_WAITING) {
+      return res.status(409).json({ ok: false, mode, error: "ENGINE25_REFRESH_ALREADY_RUNNING", runningMode: RUNNING_MODE });
+    }
+    CORE_WAITING = true;
+    try {
+      while (IS_RUNNING && Date.now() - requestStartedMs < CORE_REFRESH_WAIT_MS) {
+        await sleep(FULL_REFRESH_WAIT_POLL_MS);
+      }
+    } finally {
+      CORE_WAITING = false;
+    }
+    if (IS_RUNNING) {
+      return res.status(409).json({
+        ok: false,
+        mode,
+        error: "ENGINE25_REFRESH_ALREADY_RUNNING",
+        reason: "ENGINE25_CORE_REFRESH_WAIT_TIMEOUT",
+        runningMode: RUNNING_MODE,
+        waitedMs: Date.now() - requestStartedMs,
+      });
+    }
   }
 
   if (IS_RUNNING && mode === "full") {
@@ -562,6 +588,8 @@ async function handle(req, res) {
   }
 
   IS_RUNNING = true;
+  RUNNING_MODE = mode;
+  const waitedForLockMs = Date.now() - requestStartedMs;
 
   const startedAt = nowIso();
   const startedMs = Date.now();
@@ -683,6 +711,7 @@ async function handle(req, res) {
       ...(liveBootstrap ? { liveHistoryBootstrap, degraded } : {}),
       systemOperatingSession,
       ...(mode === "core" ? {
+        waitedForLockMs,
         compositeBefore,
         compositeAfter,
         changed: compositeBefore?.sha256 !== compositeAfter?.sha256,
@@ -699,6 +728,7 @@ async function handle(req, res) {
     });
   } finally {
     IS_RUNNING = false;
+    RUNNING_MODE = null;
   }
 }
 
