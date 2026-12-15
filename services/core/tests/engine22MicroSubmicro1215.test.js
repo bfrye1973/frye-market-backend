@@ -35,3 +35,17 @@ test("touch layer: a lower low updates the C low and touches boxes; a 10m close 
   const c = run([bar(10, 6950, 6962)]); // close above B 6959.00 (ESZ6)
   assert.equal(c.submicro.status, "COUNT_VOID");
 });
+
+test("owner 16:08: Submicro = his blue (A) 7196.75 -> 7038.75, (B) 7126.00, (C) END 6957.50; six C boxes; wrong below 6957.50", async () => {
+  const {SUBMICRO_ABC_END_1215B_STAGE} = await import("../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js");
+  const T2 = Date.parse("2026-12-15T23:08:00Z");
+  assert.equal(build(T2 - 60000).submicro.stage, SUBMICRO_C_1215_STAGE);
+  const s = build(T2 + 60000).submicro;
+  assert.equal(s.stage, SUBMICRO_ABC_END_1215B_STAGE);
+  assert.deepEqual(s.levels.map(l => [l.price + K, l.status]), [[7028.25, "TOUCHED"], [7001.75, "TOUCHED"], [6968, "TOUCHED"], [6925, "WATCH"], [6907.75, "WATCH"], [6870.25, "WATCH"]]);
+  assert.deepEqual([s.waveEnd.price + K, s.invalidation.price + K, s.killRule.ownerRemoved, cardIsLiveV1(s)], [6957.5, 6957.5, true, true]);
+  const now = T2 + 3600000, bar = (min, l, c) => ({time: (T2 + min * 60000) / 1000, open: c, high: c + 2, low: l, close: c});
+  const run = bars => applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, ownerNov29LowerDegree: {submicro: structuredClone(s)}}, bars10m: bars, evaluationTimeMs: now, currentPrice: 1}).ownerNov29LowerDegree.submicro;
+  assert.equal(run([bar(10, 6895, 6900)]).status, "SUBMICRO_C_END_CANDIDATE");
+  assert.equal(run([bar(10, 6880, 6890)]).status, "COUNT_VOID");
+});

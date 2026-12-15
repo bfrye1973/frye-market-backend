@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
@@ -2183,6 +2183,34 @@ export const MINOR_1_1215_STAGE = "MINOR_1_UP_IN_PROGRESS_1215";
 // Owner 12/15 14:59 AZ (decision micro-submicro-bot-count-20261215): Submicro = A-B-C down (bot count), C running, six C boxes
 // (B - A x 0.618 .. 1.618; tight, P3); wrong on a 10m close above B. Micro = the drop from the A start still running (labels open), low
 // so far tracked by the touch layer. Both keep the owner-removed stop line (gate OWNER_REMOVED, trade permission unchanged).
+// Owner 12/15 16:08 AZ (decision submicro-owner-abc-20261215): Submicro = the owner's blue (A)-(B)-(C) down, (C) END CANDIDATE; six C
+// boxes (B - A x 0.618 .. 1.618), TOUCHED down to the end; wrong on a 10m close below the (C) end. Stop line stays off.
+export const SUBMICRO_ABC_END_1215B_STAGE = "SUBMICRO_ABC_DOWN_END_1215B";
+export function applySubmicroOwner1215bV1(cards, card, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const g = r => card?.[r], ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
+  const a0 = g("submicro.o1215.a.start"), a1 = g("submicro.o1215.a.end"), b = g("submicro.o1215.b.end"), c = g("submicro.o1215.c.end");
+  if (![a0, a1, b, c].every(ok) || !(a0.price > b.price && b.price > a1.price && a1.price > c.price)) return cards;
+  const at = a => ({ price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null });
+  const aLen = tick(a0.price - a1.price), B = b.price, C = c.price;
+  const levels = [0.618, 0.786, 1, 1.272, 1.382, 1.618].map(r => { const price = tick(B - aLen * r);
+    return { key: `submicroOwnerC1215b.${r}`, ratio: r, label: `(C) ${r === 1 ? "1.000" : String(r)} x (A) ${f2(price)}`, price,
+      status: C <= price ? "TOUCHED" : "WATCH", levelType: "SUBMICRO_C_DOWN_TARGET", notWaveEnding: false }; });
+  const wrong = { price: C, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(C)}`, status: "WATCHING",
+    label: `WRONG IF a 10m close below ${f2(C)} ((C) end): (C) not done, owner recounts (alert; not a stop)` };
+  const submicro = { degree: "submicro", activeWave: "C", direction: "DOWN", stage: SUBMICRO_ABC_END_1215B_STAGE, status: "SUBMICRO_C_END_CANDIDATE",
+    headline: `SUBMICRO — (A) ${f2(a0.price)} -> ${f2(a1.price)} (${f2(aLen)}), (B) ${f2(B)}, (C) END CANDIDATE ${f2(C)} (${f2(Math.round((B - C) / aLen * 100) / 100)} x (A)); Micro circled C up next`,
+    waves: [{ wave: "A", mark: "(A)", from: at(a0), to: at(a1), length: aLen, status: "COMPLETE" }, { wave: "B", mark: "(B)", from: at(a1), to: at(b), status: "COMPLETE" },
+      { wave: "C", mark: "(C)", from: at(b), to: at(c), status: "END_CANDIDATE" }],
+    levels, fibMethod: "C_DOWN_B_MINUS_A_TIMES_RATIO", waveEnd: { status: "CANDIDATE", price: C, ownerConfirms: true, label: `(C) END CANDIDATE ${f2(C)} (owner)` },
+    invalidation: wrong, mustHold: wrong, structuralReference: C, structuralReferenceLabel: wrong.label,
+    killRule: { price: C, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(C)}`, ownerRemoved: true,
+      removedFromUtc: cards.submicro?.killRule?.removedFromUtc ?? null, label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" },
+    expectedNext: { active: true, after: "MICRO CIRCLED C UP", label: "Micro circled C up from the (C) end" },
+    ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz },
+    researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false };
+  return { ...cards, submicro };
+}
 export const SUBMICRO_C_1215_STAGE = "SUBMICRO_C_DOWN_BOT_COUNT_1215";
 export const MICRO_DOWN_1215_STAGE = "MICRO_DROP_RUNNING_1215";
 const SUBMICRO_C_1215_RATIOS = [0.618, 0.786, 1, 1.272, 1.382, 1.618];
@@ -2294,7 +2322,9 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner 12/15 13:16 AZ: Minute (i) from the Primary 4 low, (ii) not done (point in time).
   const recount2 = recount1 ? applyMinuteIi1215V1(recount1, card, minuteIi1215FromUtcV1(anchors), t) : null;
   // Owner 12/15 14:59 AZ: Micro / Submicro = the bot count (point in time).
-  const recount = recount2 ? applyMicroSubmicro1215V1(recount2, card, microSubmicro1215FromUtcV1(anchors), t) : null;
+  const recount3 = recount2 ? applyMicroSubmicro1215V1(recount2, card, microSubmicro1215FromUtcV1(anchors), t) : null;
+  // Owner 12/15 16:08 AZ: Submicro = the owner's blue (A)-(B)-(C), (C) end 6957.50 (point in time).
+  const recount = recount3 ? applySubmicroOwner1215bV1(recount3, card, submicroOwner1215bFromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",
