@@ -1318,3 +1318,8 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-15 — Engine 25 Manager (Claude): EOD completed bars only
 - Found after #884: Engine 25 freshness.eod invalid (EOD_SESSION_DATE_MISMATCH) after the 7:30 AM AZ EOD run — make_eod.py used SPY's forming daily bar for today, so meta.completedSessionDate became null.
 - Fix: make_eod.py drops today's SPY daily bar until 16:15 ET (completed sessions only). Morning runs (6:00 / 7:30 AM AZ) now publish the last completed session.
+
+## 2026-12-15 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 15 and the missing Dec 14 note on the restored owner file (#892), ESH7 bars. 6988–7034 err +1.0 (dead on, 7000 inside held 5.5 h); 7082–7130 from below −9.3 (high 7126 at the 7130 edge) and a 2-pt edge turn −23.5. Day avg 11.3; running 11.2 over 27 visits.
+- New auto lesson A3: the 20:50Z close bar pokes 19–43 under the bottom edge (Dec 10, 11, 14, 15) and price comes back next session — not a broken zone, not a reason to widen.
+- For the owner: fights land on the approach side (7186–7226 lower half from below on Dec 14, against A1's upper half from above) — a rule-3 nudge from one direction would be wrong for the other; owner to decide. Lesson 7 vs file (7186–7226) still open. New owner zones 6892–6944 / 6790–6838 to be graded on first visit.
