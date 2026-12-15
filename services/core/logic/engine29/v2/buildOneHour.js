@@ -82,8 +82,8 @@ export const ONE_HOUR_AGREEMENT = Object.freeze({
 // ---------- #887: big swings, participation, flow slot, verdict ----------
 
 // A swing counts only when the move into and out of it is at least this many
-// typical 1h ranges (owner start value Dec 15 2026).
-export const SWING_MIN_RANGE_MULT = 1.5;
+// typical 1h ranges (owner start 1.5; locked at 2.0 Dec 15 2026 07:44 AZ).
+export const SWING_MIN_RANGE_MULT = 2.0;
 // Typical 1h range = average high - low of the last 24 finished 1h bars (24
 // trading hours, the same window as `h1_swing` levels, #848), taken at the
 // bar being read (point in time, no lookahead).
@@ -95,7 +95,7 @@ export const BIG_SWING_DEFINITION = Object.freeze({
   timeframe: "1h",
   minRangeMult: SWING_MIN_RANGE_MULT,
   typicalRangeWindowBars: TYPICAL_RANGE_WINDOW_BARS,
-  text: "big swing high = highest finished 1h high since the last big swing low, confirmed when a later finished 1h bar trades at least 1.5 x the typical 1h range (average high-low of the last 24 finished 1h bars) below it (mirror for lows); so the move into and out of every big swing is at least 1.5 typical ranges",
+  text: `big swing high = highest finished 1h high since the last big swing low, confirmed when a later finished 1h bar trades at least ${SWING_MIN_RANGE_MULT} x the typical 1h range (average high-low of the last 24 finished 1h bars) below it (mirror for lows); so the move into and out of every big swing is at least ${SWING_MIN_RANGE_MULT} typical ranges`,
 });
 
 // Engine 25 1h participation (read-only). Owner start values Dec 15 2026.

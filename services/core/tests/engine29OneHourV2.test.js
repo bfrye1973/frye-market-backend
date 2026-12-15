@@ -24,6 +24,9 @@ const mk = (hi, lo, base = 7000) => hi.map((h, i) => ({
 const BUYERS_BARS = mk(HI, LO);
 // Mirror image: lower highs + lower lows.
 const SELLERS_BARS = mk(LO.map((l) => 30 - l), HI.map((h) => 30 - h));
+// #887: a zigzag big enough for big swings (2.0 x typical range), same time grid -> big-swing BUYERS.
+const BIG_C = [0, 10, 30, 15, 5, 25, 45, 30, 20, 40, 60, 50, 56];
+const BIG_BUYERS_BARS = BIG_C.map((c, i) => ({ time: T0 + i * H, open: 7000 + c - 0.5, high: 7000 + c + 2, low: 7000 + c - 2, close: 7000 + c + 0.5 }));
 const afterAll = (bars) => bars.at(-1).time + H; // the last bar has just finished
 // one minute after the last close, so the last Engine 18 minute (recorded ~12 s late) is in
 const card = (bars, extra = {}) => resolveEngine29OneHour({ bars1h: { bars, contract: "ESZ6" }, now: afterAll(bars) + MIN, ...extra });
@@ -119,7 +122,7 @@ test("rule (d): today Engine 18 has no `bar` -> flow NOT_AVAILABLE, agreement NO
 });
 
 test("rule (d): delta summed over the hour; buyers' delta under a BUYERS structure = AGREE", () => {
-  const c = card(BUYERS_BARS, { engine18: { records: minutes(() => 10) } });
+  const c = card(BIG_BUYERS_BARS, { engine18: { records: minutes(() => 10) } });
   assert.deepEqual(c.flow, { hour: new Date(lastOpen).toISOString(), delta: 600, minutesWithData: 60, coverage: 1, control: "BUYERS" });
   assert.equal(c.agreement, "AGREE");
   assert.equal(c.hours.at(-1).flow.status, "COMPLETE");
@@ -127,7 +130,7 @@ test("rule (d): delta summed over the hour; buyers' delta under a BUYERS structu
 });
 
 test("rule (d): price says BUYERS but sellers' delta controlled the hour = DISAGREE (early warning)", () => {
-  const c = card(BUYERS_BARS, { engine18: { records: minutes((i) => (i < 20 ? 5 : -8)) } });
+  const c = card(BIG_BUYERS_BARS, { engine18: { records: minutes((i) => (i < 20 ? 5 : -8)) } });
   assert.equal(c.flow.control, "SELLERS");
   assert.equal(c.agreement, "DISAGREE");
 });
@@ -135,11 +138,11 @@ test("rule (d): price says BUYERS but sellers' delta controlled the hour = DISAG
 test("rule (d): a null bar is no data, never zero; control from 54 of 60 minutes", () => {
   assert.equal(MIN_FLOW_MINUTES_FOR_CONTROL, 54);
   // 54 minutes with data (6 null) -> control read, coverage shown
-  const ok = card(BUYERS_BARS, { engine18: { records: minutes((i) => (i < 6 ? undefined : 2)) } });
+  const ok = card(BIG_BUYERS_BARS, { engine18: { records: minutes((i) => (i < 6 ? undefined : 2)) } });
   assert.deepEqual([ok.flow.minutesWithData, ok.flow.coverage, ok.flow.delta, ok.flow.control], [54, 0.9, 108, "BUYERS"]);
   assert.equal(ok.agreement, "AGREE");
   // 53 minutes -> PARTIAL: delta shown, no control, NO_FLOW
-  const c = card(BUYERS_BARS, { engine18: { records: minutes((i) => (i < 7 ? undefined : 2)) } });
+  const c = card(BIG_BUYERS_BARS, { engine18: { records: minutes((i) => (i < 7 ? undefined : 2)) } });
   const f = c.hours.at(-1).flow;
   assert.deepEqual([f.status, f.minutesWithData, f.coverage, f.delta, f.control], ["PARTIAL", 53, 0.88, 106, null]);
   assert.equal(c.flow, NOT_AVAILABLE);

@@ -104,11 +104,11 @@ test("Dec 15 case in stock hours with Engine 25 1h at 29% advancing / 28% up-vol
 
 // ---------- big swings ----------
 
-test("big swings: constants, and a swing needs a move of 1.5 typical ranges into and out of it", () => {
-  assert.equal(SWING_MIN_RANGE_MULT, 1.5);
+test("big swings: constants, and a swing needs a move of 2.0 typical ranges into and out of it", () => {
+  assert.equal(SWING_MIN_RANGE_MULT, 2.0);
   assert.equal(TYPICAL_RANGE_WINDOW_BARS, 24);
   const big = oneHourBigSwings(DEC15);
-  assert.ok(big.typicalRange > 0 && big.threshold === Math.round(big.typicalRange * 1.5 * 100) / 100);
+  assert.ok(big.typicalRange > 0 && big.threshold === Math.round(big.typicalRange * 2.0 * 100) / 100);
   for (const p of big.pivots) {
     if (p.moveIn !== null) assert.ok(p.moveIn >= p.threshold, `move into ${p.side} ${p.price} >= threshold`);
   }
