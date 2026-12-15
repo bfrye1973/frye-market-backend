@@ -33,6 +33,8 @@ Lesson 6 (7300, Dec 5): the zone below tops at 7289, so 7300 sat 11 pts outside 
 
 Lesson 7 (7000–7250, Dec 5): bot proposed 7186–7226 / 7082–7130 / 6988–7034. Trader: the two bottom ones "perfect" (7082–7130 mid 7106, 6988–7034 mid 7011 — 7100 and 7000 inside). 7186–7226 "looks off" and sits too close under 7268–7308; the trader kept his teal 7159.25–7205.75 (mid 7182.5). Lesson: when the zone above has just been raised, don't crowd it — keep the established zone below unless the chart clearly says otherwise.
 Update Dec 6: once the zones above (7268–7308) and below (7082–7130) were final, the trader drew 7185.50–7226.75 (mid 7206.125) — essentially the bot's 7186–7226 — and called it "perfect". 7200 sits 14.5 inside. Lesson: judge a zone with its final neighbours in place; the bot's first read was right. Final (owner, Dec 6): moved up to 7188.75–7230.00 (mid 7209.375).
+
+Lesson 8 (roll, Dec 13–15): the zones were shifted +63.75 for the March contract and price ignored the shifted lines; it kept reacting at the trader's original prices (7130, ~7100, 6988–7034). Never shift zones on a roll (rule 15). The zones = the trader's TradingView numbers.
 Current owner zones (Dec 5 2026, PR #615) are the trained levels above; the pre-#615 file is saved in docs/engine1/zone-history/.
 
 ## Auto lessons (Learner)
