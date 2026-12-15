@@ -935,7 +935,7 @@ function submicroP14Commit({card,minute,disk,updates,bars10m,now,aVoid=true}){
       const x=r.aClose,vt="Minute (ii) still running — watch for a new low";
       card.w1MustHold={...card.w1MustHold,status:"BROKEN",brokenAtUtc:x.closeUtc,brokenBar:{startUtc:x.barStartUtc,close:x.close}};
       card.abc={...card.abc,status:"VOID",patternDead:{atUtc:x.closeUtc,barStartUtc:x.barStartUtc,close:x.close,label:`P14 A-B-C void: 10m close ${f(x.close)} below A ${f(a)} — ${vt}`}};
-      card.countVoid={reason:"P14_CLOSE_BELOW_A",since:x.closeUtc,cLowSoFar:finite(card.cLowSoFar?.price),label:`P14 A-B-C void: 10m close ${f(x.close)} below A ${f(a)} — ${vt}`};
+      card.countVoid={reason:"P14_CLOSE_BELOW_A",ownerPreset:"PARENT_STILL_RUNNING",since:x.closeUtc,cLowSoFar:finite(card.cLowSoFar?.price),label:`P14 A-B-C void: 10m close ${f(x.close)} below A ${f(a)} — ${vt}`};
       if(card.bearCase)card.bearCase={...card.bearCase,status:"IN_FORCE",inForceAtUtc:x.closeUtc,label:`Bear case in force: ${vt}`};
       card.status="ABC_VOID_MINUTE_II_RUNNING";
       card.headline=`SUBMICRO — P14 A-B-C VOID (10m close ${f(x.close)} below A ${f(a)}): ${vt}`;
@@ -1027,7 +1027,7 @@ function submicroRedBCommit({card,minute,disk,updates,bars10m,now}){
       const x=r.aClose,vt="Minute (ii) still running — watch for a new low";
       card.w1MustHold={...card.w1MustHold,status:"BROKEN",brokenAtUtc:x.closeUtc,brokenBar:{startUtc:x.barStartUtc,close:x.close}};
       card.abc={...card.abc,status:"VOID",patternDead:{atUtc:x.closeUtc,barStartUtc:x.barStartUtc,close:x.close,label:`(A)-(B)-(C) void: 10m close ${f(x.close)} below ${f(a)} — ${vt}`}};
-      card.countVoid={reason:"RED_B_CLOSE_BELOW_RED_A_START",since:x.closeUtc,cLowSoFar:finite(card.bLowSoFar?.price),label:`(A)-(B)-(C) void: 10m close ${f(x.close)} below the (A) start ${f(a)} — ${vt}`};
+      card.countVoid={reason:"RED_B_CLOSE_BELOW_RED_A_START",ownerPreset:"PARENT_STILL_RUNNING",since:x.closeUtc,cLowSoFar:finite(card.bLowSoFar?.price),label:`(A)-(B)-(C) void: 10m close ${f(x.close)} below the (A) start ${f(a)} — ${vt}`};
       card.status="RED_ABC_VOID_MINUTE_II_RUNNING";
       card.headline=`SUBMICRO — (A)-(B)-(C) VOID (10m close ${f(x.close)} below ${f(a)}): ${vt}`;
       card.expectedNext={...card.expectedNext,active:false,after:"NEW LOW",label:`None — (A)-(B)-(C) void; ${vt}`};

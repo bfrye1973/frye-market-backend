@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {COUNT_GATE_DEGREES, globexSessionV1} from "./countGateV1.js";
 import {archiveRoot, readArchive, sessionDateAz} from "../../barArchive/esBarArchive.js";
+import {cardHealthV1, cardReplacedV1, HEALTH} from "../health/cardHealthV1.js";
 
 export const STAND_DOWN_SCHEMA = "engine22.standDown.v1";
 export const STAND_DOWN_STORE_SCHEMA = "engine22.standDownStore.v1";
@@ -22,7 +23,7 @@ export const STANDDOWN_REMINDER_KIND = "STANDDOWN_REMINDER";
 export const STANDDOWN_EXTREME_KIND = "STANDDOWN_EXTREME";
 export const STANDDOWN_LEVEL_TYPE = "STANDDOWN_WATCH";
 export const DEFAULT_RTH_MIN = 30;
-export const DEFAULT_ETH_MIN = 60;
+export const DEFAULT_ETH_MIN = 30; // E6 (owner 12/15): every 30 min at all hours until answered (was 60 outside the regular session)
 export const DEFAULT_EXTREME_STEP = 10;
 export const REMINDER_TOLERANCE_MS = 2 * 60000; // cron runs every 3 min: a reminder is due 2 min early rather than drifting later
 const BAR = 600000;
@@ -81,15 +82,15 @@ export function reminderCadenceV1(ms, settings, session = globexSessionV1) {
 
 // ---------- which cards are dead ----------
 // A replaced card (superseded / redirecting) is not a live count (same rule as the published fibLevels `live: false`).
-const cardReplaced = c => Boolean(c?.supersededBy || c?.readerRedirect || /SUPERSEDED/i.test(`${c?.stage ?? ""} ${c?.status ?? ""}`));
-const recountPending = c => /INVALIDATED|RECOUNT/i.test(String(c?.ownerCountStatus ?? "")) || c?.confirmedAlternate?.recountPending === true;
+// E1 (owner 12/15): a card is dead when the gate killed it OR its own health says DEAD (count dead / void, wave end killed, kill fired,
+// owner recount pending), whatever the gate says (an owner-removed stop line never silences a dead card).
 export function deadDegreesV1({countGate = null, cards = null} = {}) {
   const killed = new Set((Array.isArray(countGate?.degreesChecked) ? countGate.degreesChecked : []).filter(d => d?.state === "KILLED").map(d => d.degree));
   const out = [];
   for (const degree of COUNT_GATE_DEGREES) {
     const c = cards?.[degree];
-    if (!isObj(c) || cardReplaced(c)) continue;
-    if (killed.has(degree) || recountPending(c)) out.push(degree);
+    if (!isObj(c) || cardReplacedV1(c)) continue;
+    if (killed.has(degree) || cardHealthV1(c).state === HEALTH.DEAD) out.push(degree);
   }
   return out;
 }
@@ -356,6 +357,34 @@ const memory = {store: null, events: null};
 export function resetStandDownMemoryForTests() { memory.store = null; memory.events = null; }
 export const defaultStandDownStorePath = transitionStorePath =>
   typeof transitionStorePath === "string" && path.isAbsolute(transitionStorePath) ? transitionStorePath.replace(/\.json$/, "") + "-standdown.json" : null;
+// ---------- E6 acknowledgement (owner 12/15) ----------
+// The dispatcher records the Pushover emergency receipt of the last escalated reminder; before the next run it asks Pushover whether
+// the owner acknowledged it. Acknowledged = the episode's later reminders are plain (still every 30 min until the owner answers).
+const evState = statePath => (typeof statePath === "string" && path.isAbsolute(statePath) ? readJson(statePath, STAND_DOWN_EVENTS_SCHEMA) : memory.events);
+const evSave = (statePath, doc) => { if (typeof statePath === "string" && path.isAbsolute(statePath)) writeJson(statePath, STAND_DOWN_EVENTS_SCHEMA, doc); else memory.events = {...doc, schema: STAND_DOWN_EVENTS_SCHEMA}; };
+export function recordStandDownReceiptV1({statePath = null, episodeKey, receipt, nowMs = Date.now()} = {}) {
+  try {
+    const st = evState(statePath);
+    if (!st || st.episodeKey !== episodeKey || typeof receipt !== "string" || !receipt) return false;
+    evSave(statePath, {...st, lastReceipt: receipt, lastReceiptAtUtc: iso(nowMs), lastReceiptCheckUtc: null});
+    return true;
+  } catch { return false; }
+}
+export async function refreshStandDownAckV1({statePath = null, getReceipt = null, nowMs = Date.now(), minCheckMs = 60000, log = console.warn} = {}) {
+  try {
+    const st = evState(statePath);
+    if (!st || !st.episodeKey || st.acknowledged === true || !st.lastReceipt || typeof getReceipt !== "function") return st?.acknowledged === true;
+    const lastChk = Date.parse(st.lastReceiptCheckUtc ?? "");
+    if (Number.isFinite(lastChk) && nowMs - lastChk < minCheckMs) return false;
+    const r = await getReceipt(st.lastReceipt).catch(() => null);
+    const ack = r?.ok === true && Number(r.acknowledged) === 1;
+    const cur = evState(statePath) ?? st;
+    if (cur.episodeKey !== st.episodeKey) return false;
+    evSave(statePath, {...cur, lastReceiptCheckUtc: iso(nowMs), ...(ack ? {acknowledged: true, acknowledgedAtUtc: iso(Number(r.acknowledged_at) > 0 ? Number(r.acknowledged_at) * 1000 : nowMs)} : {})});
+    if (ack) { try { log(`[engine22 standDown] owner acknowledged ${st.episodeKey}`); } catch {} }
+    return ack;
+  } catch { return false; }
+}
 export const standDownEventsPathFromAlerts = alertsPath =>
   typeof alertsPath === "string" && path.isAbsolute(alertsPath) ? alertsPath.replace(/\.json$/, "") + "-standdown.json" : null;
 const LIVE_WINDOW_MS = 30 * 60000;
@@ -482,7 +511,12 @@ export function standDownEventsV1({standDown = null, evaluationTimeMs, nowMs = D
         const id = `${STANDDOWN_REMINDER_KIND}:${sinceTag}:${cad.intervalMin}m:${tag(slot)}`;
         if (isDone(id) === null) {
           st.lastReminderId = id;
-          events.push({id, kind: STANDDOWN_REMINDER_KIND, high: true, alert: {title: "Engine 22: STAND DOWN — owner recount needed", message: standDownReminderText(standDown)}});
+          // E6 (owner 12/15): until the owner taps Acknowledge every reminder is a repeating emergency alarm; after that a plain
+          // reminder every 30 min until he answers (a recount ends the episode; "hold" = ENGINE22_STANDDOWN_REMINDERS_PAUSE_UNTIL).
+          const escalate = st.acknowledged !== true;
+          events.push({id, kind: STANDDOWN_REMINDER_KIND, high: true, escalate, episodeKey: key, intervalMin: cad.intervalMin,
+            alert: {title: escalate ? "Engine 22: COUNT DEAD — your answer needed (tap Acknowledge)" : "Engine 22: COUNT DEAD — still waiting for your recount",
+              message: standDownReminderText(standDown)}});
         }
       }
     }

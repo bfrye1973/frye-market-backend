@@ -48,6 +48,8 @@
 - Frontend follow-up: the card shows `displayPrice ?? price`, the `contractRoll.label` and the `contractGuard.label`.
 
 ## Alerts (operational settings; moved from WAVE_RULES.md §6 / §6b on 2026-12-08)
+
+**E1 + E6 (owner 12/15, WAVE_RULES §E):** `logic/engine22/health/cardHealthV1.js` gives every card ALIVE / AT_RISK / DEAD (count dead / void, wave end killed, kill fired unless owner-removed, owner recount pending, or the card's own text says dead; a void the owner pre-answered, `countVoid.ownerPreset: "PARENT_STILL_RUNNING"`, is AT_RISK). Published as `engine22WaveStrategy.countHealth` and in wave-read-inputs `countHealth`. The P16 stand-down now starts on any DEAD card, whatever the gate says. Dead-count reminders: Pushover Emergency (priority 2, repeats every 2 min, expires at the next reminder) until the owner taps Acknowledge (receipt checked with Pushover), then priority 1 every 30 min (regular session and overnight; `ENGINE22_STANDDOWN_REMINDER_ETH_MIN` default 30, was 60) until the owner answers. A recount ends the episode; "hold" = `ENGINE22_STANDDOWN_REMINDERS_PAUSE_UNTIL`. Needs `ENGINE22_TRANSITION_ALERTS_ENABLED` (on).
 Rule meaning stays in the rulebook: `WAVE_RULES.md` P6 (wave-end APPROACH / REACTION and its phone alert), P9 (alerts off until the owner turns them on; what a count-broken alert lists), P10 (Rule C1 "NO NEW TRADES – recount needed" alert). The settings below are copied word for word from the old rulebook.
 
 ### Switches and priority (old §6)

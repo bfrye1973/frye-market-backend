@@ -100,3 +100,25 @@ export function sendPushover({ title, message, url, priority, retry, expire }, {
     req.end();
   });
 }
+
+/**
+ * getPushoverReceipt(receipt): status of an Emergency (priority 2) message. Returns {ok, acknowledged, acknowledged_at, expired}
+ * or {ok:false, error}. NEVER throws. Used by Engine 22 E6 (owner 12/15) to know when the owner tapped Acknowledge.
+ */
+export function getPushoverReceipt(receipt, { request = https.request } = {}) {
+  const cfg = pushoverConfig();
+  if (!cfg.enabled || !cfg.token || typeof receipt !== "string" || !/^[A-Za-z0-9]+$/.test(receipt)) return Promise.resolve({ ok: false, error: "unavailable" });
+  return new Promise((resolve) => {
+    const req = request({ hostname: "api.pushover.net", path: `/1/receipts/${receipt}.json?token=${encodeURIComponent(cfg.token)}`, method: "GET", timeout: 8000 }, (res) => {
+      let data = "";
+      res.on("data", (c) => (data += c));
+      res.on("end", () => {
+        try { const j = JSON.parse(data); return resolve(res.statusCode < 300 && j?.status === 1 ? { ok: true, acknowledged: j.acknowledged, acknowledged_at: j.acknowledged_at, expired: j.expired } : { ok: false, error: `status ${res.statusCode}` }); }
+        catch { return resolve({ ok: false, error: "bad json" }); }
+      });
+    });
+    req.on("error", (e) => resolve({ ok: false, error: String(e?.message || e) }));
+    req.on("timeout", () => req.destroy(new Error("pushover timeout")));
+    req.end();
+  });
+}
