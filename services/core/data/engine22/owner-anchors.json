@@ -308,6 +308,22 @@
       "ownerQuoteAz": "2026-12-14 15:03",
       "decision": "Owner 12/14 15:03 AZ (answer to 'move it to 7038.75 or remove it completely'): the stop-new-trades line (10m close below 6982.50 ESZ6 = 7046.25 ESH7) is REMOVED from effectiveFromUtc until the owner sets a line again (planned 12/15). Count gate: OWNER_REMOVED (no kill, no must hold, no stand-down). Engine 22 then never removes trade permission on a count failure.",
       "source": "Owner 2026-12-14 14:42-15:03 AZ via Engine 22 Manager"
+    },
+    {
+      "id": "minute-ii-not-done-20261215",
+      "decisionDate": "2026-12-15",
+      "degrees": [
+        "minute",
+        "minor"
+      ],
+      "effectiveFromUtc": "2026-12-15T20:16:00Z",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "go ahead and up minute card now before u forget",
+      "ownerQuoteAz": "2026-12-15 13:16",
+      "decision": "Minute card: (i) 6898.00 (11/20 13:30 AZ, Primary 4 low) -> 7438.25 (12/02 06:30 AZ); (ii) DOWN NOT DONE, low so far 6984.50 ESH7 (12/15 11:50 AZ); hard limit 6898.00 (a 10m close below = Minute count dead, R1). Six retracement boxes of (i); (iii) NEXT row from the low so far, display only. Minor card (owner 13:36 \"get these done\"): Minor 1 (or A) UP, CANDIDATE, from 6898.00; Minute (i) done, (ii) running, (iii)-(v) to come; Minor 1 ends when Minute (v) ends; same hard limit; old Minor 1/2 swings inside Minute (i) come off; stop line OFF (gate OWNER_REMOVED). Stop-new-trades line stays OFF (12/14 decision).",
+      "source": "Owner 2026-12-15 13:11-13:16 AZ via Engine 22 Manager",
+      "minorOwnerQuote": "is minor 1 done when minute finishes 5 waves up? … so do u know how to complete minute and minor cards now get these done",
+      "minorOwnerQuoteAz": "2026-12-15 13:36"
     }
   ],
   "anchors": [
@@ -2675,6 +2691,68 @@
       "ownerQuoteAz": "2026-12-14 14:42",
       "sourceId": "OWNER_20261214_MICRO_B_SWEEP_6975_00",
       "note": "(A)-(B)-(C) void line = 10m close below the sweep low; Micro (C) up NEXT (not started, display only)."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "decisionDate": "2026-12-15",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-15T20:16:00Z",
+      "degree": "minute",
+      "id": "minute-ii1215-i-low-6898-00",
+      "cardRole": "minute.ii1215.i.low",
+      "price": 6898.0,
+      "dateAz": "2026-11-20",
+      "timeAz": "13:30",
+      "wave": "Minute (i) start = Primary 4 low (hard limit)",
+      "ownerQuote": "6898.00 is bottom of 4 primary",
+      "ownerQuoteAz": "2026-12-15 13:11",
+      "ownerPrice": 6898.0,
+      "ownerPriceContract": "ESZ6",
+      "sourceId": "OWNER_20261215_MINUTE_I_6898_TO_7438_25",
+      "source": "Owner 2026-12-15 13:11-13:16 AZ via Engine 22 Manager. December-contract price (owner chart); March = 6961.75."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "decisionDate": "2026-12-15",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-15T20:16:00Z",
+      "degree": "minute",
+      "id": "minute-ii1215-i-high-7438-25",
+      "cardRole": "minute.ii1215.i.high",
+      "price": 7438.25,
+      "dateAz": "2026-12-02",
+      "timeAz": "06:30",
+      "wave": "Minute (i) end",
+      "ownerQuote": "so what you saying is minute A low 11/20 1:30pm 6898,  A high 12/02 6:30 am 7438.25,  Wave 2 is still not done yet",
+      "ownerQuoteAz": "2026-12-15 13:15",
+      "ownerPrice": 7438.25,
+      "ownerPriceContract": "ESZ6",
+      "sourceId": "OWNER_20261215_MINUTE_I_6898_TO_7438_25",
+      "source": "Owner 2026-12-15 13:15 AZ via Engine 22 Manager. December-contract price; March = 7502.00."
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "decisionDate": "2026-12-15",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-15T20:16:00Z",
+      "degree": "minute",
+      "id": "minute-ii1215-low-so-far-6920-75",
+      "cardRole": "minute.ii1215.low.so.far",
+      "price": 6920.75,
+      "dateAz": "2026-12-15",
+      "timeAz": "11:50",
+      "wave": "Minute (ii) low so far (NOT the end; owner: wave 2 still not done)",
+      "waveEndStatus": "CANDIDATE",
+      "ownerQuote": "so what you saying is minute A low 11/20 1:30pm 6898,  A high 12/02 6:30 am 7438.25,  Wave 2 is still not done yet",
+      "ownerQuoteAz": "2026-12-15 13:15",
+      "ownerPrice": 6984.5,
+      "ownerPriceContract": "ESH7",
+      "feedPrice": 6984.5,
+      "sourceId": "OWNER_20261215_MINUTE_II_LOW_SO_FAR",
+      "source": "Feed ESH7 10m low 6984.50 (11:50 AZ bar; owner chart 6983.50). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on."
     }
   ],
   "supersededCounts": [

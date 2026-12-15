@@ -58,10 +58,11 @@ export const LADDER6_1211_DECISION_IDS = ["card-ladder-six-box-20261211"];
 export const RED_A_ABC_1211_DECISION_IDS = ["submicro-red-a-abc-20261211"];
 // Owner 12/14 Micro (A)/(B) + Submicro c-down (switch = decision effectiveFromUtc) is stripped with it (by role); covered in
 // engine22MicroAbSubmicroC20261214.test.js.
-export const MICRO_AB_1214_DECISION_IDS = ["micro-ab-submicro-c-20261214", "stop-line-off-20261214"];
+// Owner 12/15 Minute (ii) not done (minute.ii1215.* + its decision) is stripped with it too; covered in engine22MinuteIi1215.test.js.
+export const MICRO_AB_1214_DECISION_IDS = ["micro-ab-submicro-c-20261214", "stop-line-off-20261214", "minute-ii-not-done-20261215"];
 export function preMicroAb1214Doc(doc) {
   const d = JSON.parse(JSON.stringify(doc));
-  d.anchors = d.anchors.filter(a => !/^(micro\.ab\.|submicro\.cb\.|minute\.w2\.end\.1214$|micro\.b\.low\.1214b$)/.test(String(a.cardRole ?? "")));
+  d.anchors = d.anchors.filter(a => !/^(micro\.ab\.|submicro\.cb\.|minute\.w2\.end\.1214$|micro\.b\.low\.1214b$|minute\.ii1215\.)/.test(String(a.cardRole ?? "")));
   d.policyDecisions = d.policyDecisions.filter(p => !MICRO_AB_1214_DECISION_IDS.includes(p.id));
   return d;
 }

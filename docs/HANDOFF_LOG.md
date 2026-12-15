@@ -1314,3 +1314,7 @@ Newest at the bottom. One short entry per work session.
 - Fix (additive only): v1 writer stamps `meta.last_bar_end_utc` (end of last finished regular-session 10m candle seen); make_dashboard passes it through; sector health exposes `sources.intraday.dataAsOfUtc`; `buildIntradayFreshness` uses it for the session date (ignored if missing or in the future, then legacy behavior). New fields `dataAsOfUtc`, `sessionDateBasis`. No card values, in-session logic, Engine 4/6/8 or zones touched.
 - Tests: `services/core/tests/engine25DataStatusAsOf.test.js`, `tests/test_engine25_bar_asof.py` (wired into engine25-closed-equity-refresh-guard.yml).
 - Owner/manager: takes effect only after merge AND the next 10m job run publishes the new meta field. Early-close/holiday calendar is not supported by the existing session code (unchanged).
+
+## 2026-12-15 — Engine 25 Manager (Claude): EOD completed bars only
+- Found after #884: Engine 25 freshness.eod invalid (EOD_SESSION_DATE_MISMATCH) after the 7:30 AM AZ EOD run — make_eod.py used SPY's forming daily bar for today, so meta.completedSessionDate became null.
+- Fix: make_eod.py drops today's SPY daily bar until 16:15 ET (completed sessions only). Morning runs (6:00 / 7:30 AM AZ) now publish the last completed session.

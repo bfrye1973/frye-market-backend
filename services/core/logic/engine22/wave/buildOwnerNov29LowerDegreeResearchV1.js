@@ -4,6 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
+import {minuteIi1215FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
@@ -2107,6 +2108,78 @@ export function buildMicroAbSubmicroC1214V1({ card = {}, t = null, base = null, 
   }
   return { ...base, minute, micro, submicro };
 }
+// Owner 12/15 13:11-13:16 AZ (decision minute-ii-not-done-20261215, from its effectiveFromUtc): the Minute card = (i) 6898.00 (Primary 4
+// low) -> 7438.25, (ii) DOWN NOT DONE (low so far from the owner / feed), hard limit = the (i) start (R1). Six retracement boxes of (i)
+// (0.236-0.786 + 1.000 = the hard limit), TOUCHED where the low so far reached them; (iii) NEXT six boxes from the low so far, display only
+// (not started). The killRule state (owner-removed stop line) is kept, so the count gate is unchanged. Micro / Submicro / Minor unchanged.
+export const MINUTE_II_1215_STAGE = "MINUTE_II_DOWN_NOT_DONE_1215";
+const MINUTE_II_RATIOS = [0.236, 0.382, 0.5, 0.618, 0.786, 1];
+const MINUTE_III_NEXT_RATIOS = [0.618, 0.786, 1, 1.272, 1.382, 1.618];
+export function applyMinuteIi1215V1(cards, card, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const lo = card?.["minute.ii1215.i.low"], hi = card?.["minute.ii1215.i.high"], ls = card?.["minute.ii1215.low.so.far"];
+  const okP = a => a && typeof a.price === "number" && Number.isFinite(a.price);
+  if (!okP(lo) || !okP(hi) || !(hi.price > lo.price)) return cards;
+  const L = lo.price, H = hi.price, len = tick(H - L);
+  const low = okP(ls) && ls.price > L && ls.price < H ? ls.price : null;
+  const at = a => ({ price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null });
+  const depth = low === null ? null : Math.round(((H - low) / len) * 1000) / 1000;
+  const hl = { price: L, rule: "MINUTE_I_START_R1", label: `HARD LIMIT ${f2(L)} (Minute (i) start = Primary 4 low): a 10m close below = Minute count dead (R1), owner recounts` };
+  const levels = MINUTE_II_RATIOS.map(r => {
+    const price = tick(H - len * r);
+    return { key: `minuteIi1215.r${String(Math.round(r * 1000)).padStart(4, "0")}`, ratio: r, label: r === 1 ? "1.000 (i) start = hard limit" : r.toFixed(3),
+      price, status: low !== null && low <= price ? "TOUCHED" : "WATCH", levelType: r === 1 ? "MINUTE_II_HARD_LIMIT" : "MINUTE_II_RETRACEMENT_OF_I", notWaveEnding: true };
+  });
+  const from = low ?? L;
+  const nextLevels = MINUTE_III_NEXT_RATIOS.map(r => ({ key: `minuteIii1215Next.${r}`, ratio: r, price: tick(from + len * r), status: "NOT_STARTED", displayOnly: true,
+    levelType: "MINUTE_III_NEXT_EXTENSION_OF_I", label: `(iii) ${r === 1 ? "1.000" : String(r)} x (i) ${f2(tick(from + len * r))}` }));
+  const nextLabel = `NEXT: Minute (iii) UP — NOT STARTED ((ii) not done; owner confirms the (ii) end). From the (ii) low so far ${f2(from)} + (i) ${f2(len)} x: ${nextLevels.map(l => `${l.ratio} ${f2(l.price)}`).join(" / ")}`;
+  const old = cards.minute ?? null;
+  const minute = {
+    degree: "minute", activeWave: "W2", direction: "DOWN", stage: MINUTE_II_1215_STAGE, status: "W2_DOWN_NOT_DONE",
+    parentDegree: "minor", parentWave: null, parentLabel: "Minor (owner to confirm)",
+    headline: `MINUTE — (i) ${f2(L)} -> ${f2(H)} (${f2(len)} pts); (ii) DOWN NOT DONE${low === null ? "" : ` — low so far ${f2(low)} (${depth} of (i))`}; hard limit ${f2(L)}`,
+    w1: { low: at(lo), high: at(hi), length: len }, levels, fibMethod: "W2_DOWN_RETRACEMENT_OF_I", fibSource: "engine22.minuteIi1215.v1",
+    hardLimit: hl, mustHold: { price: L, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(L)}`, status: "WATCHING", label: hl.label },
+    structuralReference: L, structuralReferenceLabel: hl.label,
+    lowSoFar: low === null ? null : { ...at(ls), depthOfI: depth, label: `(ii) low so far ${f2(low)} (${ls.dateAz} ${ls.timeAz} AZ) — not the end` },
+    waveEnd: { status: "NOT_DONE", price: low, label: low === null ? "(ii) not done" : `(ii) NOT DONE — low so far ${f2(low)} (owner: wave 2 is still not done)` },
+    waves: [{ wave: 1, mark: "(i)", from: at(lo), to: at(hi), length: len, status: "COMPLETE" },
+      { wave: 2, mark: "(ii)", from: at(hi), to: low === null ? null : at(ls), status: "DEVELOPING" }],
+    next: { status: "NEXT_W3_NOT_STARTED", levels: [], label: nextLabel,
+      rows: [{ row: "NEXT", status: "NOT_STARTED", wave: "W3", mark: "(iii)", direction: "UP", numbersPublished: true, displayOnly: true, levels: nextLevels, label: nextLabel }] },
+    expectedNext: { active: false, after: "(ii) END (owner confirms)", label: "Minute (iii) UP after the (ii) end" },
+    killRule: old?.killRule ? { ...old.killRule } : null, ...(old?.stopLineOff ? { stopLineOff: old.stopLineOff } : {}),
+    innerDegree: old?.innerDegree ?? null,
+    ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz },
+    previousView: old ? { stage: old.stage ?? null, untilUtc: dec.fromUtc, note: "Minute (i) 6982.50 -> 7438.25 / (ii) P14 card replaced by the owner 12/15 count ((i) from the Primary 4 low)" } : null,
+    completionConfirmed: false, researchOnly: true, noExecution: true, noPermissionCreated: true,
+  };
+  // Owner 12/15 13:35-13:36 AZ ("is minor 1 done when minute finishes 5 waves up?" / "get these done"): the Minor card = Minor 1 (or A)
+  // UP, CANDIDATE, from the same 6898.00 start: Minute (i) done, (ii) running, (iii)-(v) to come; Minor 1 ends when Minute (v) ends. The
+  // old Minor 1 / 2 swings (6899 -> 7314.25 -> 6982.50) sit inside Minute (i) and come off. Same hard limit. No Minor fib levels (the owner
+  // gave none). Stop-new-trades line: OFF (owner 12/14), so the count gate reads OWNER_REMOVED (no change to trade permission).
+  const oldMinor = cards.minor ?? null;
+  const offFrom = minute.killRule?.removedFromUtc ?? old?.killRule?.removedFromUtc ?? null;
+  const minor = {
+    degree: "minor", activeWave: "W1", direction: "UP", stage: MINOR_1_1215_STAGE, status: "MINOR_1_UP_IN_PROGRESS",
+    headline: `MINOR 1 (or A) UP — CANDIDATE from ${f2(L)} (Primary 4 low): Minute (i) ${f2(L)} -> ${f2(H)} done, (ii) running, (iii)-(v) to come; Minor 1 ends when Minute (v) ends`,
+    w1: { low: at(lo), high: null, length: null }, waves: [{ wave: 1, mark: "1 (or A)", from: at(lo), to: null, status: "DEVELOPING", inside: "Minute (i) done, (ii) running" }],
+    levels: [], levelsNote: "No Minor levels (owner gave none); Minute (iii) targets on the Minute card",
+    hardLimit: { ...hl, label: `HARD LIMIT ${f2(L)} (Minor 1 start = Primary 4 low): a 10m close below = count dead (R1), owner recounts` },
+    structuralReference: L, structuralReferenceLabel: `Minor 1 start ${f2(L)} (Primary 4 low)`,
+    alternate: "Lesson #16: if the rise proves to be three waves, it is Minor A (then B down, C up), not Minor 1",
+    killRule: { price: L, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(L)}`, ownerRemoved: true, removedFromUtc: offFrom,
+      label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" },
+    innerDegree: { degree: "minute", label: `Minute (i) ${f2(L)} -> ${f2(H)} done; (ii) down not done${low === null ? "" : ` (low so far ${f2(low)})`}` },
+    completionRule: "Minor 1 end = the Minute (v) end (owner confirms); Minor 2 must stay above the Minor 1 start",
+    ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: "is minor 1 done when minute finishes 5 waves up? … get these done", quoteAz: "2026-12-15 13:36" },
+    previousView: oldMinor ? { stage: oldMinor.stage ?? null, untilUtc: dec.fromUtc, note: "Minor 1 / 2 (6899 -> 7314.25 -> 6982.50) sit inside the owner 12/15 Minute (i)" } : null,
+    completionConfirmed: false, researchOnly: true, noExecution: true, noPermissionCreated: true,
+  };
+  return { ...cards, minute, minor };
+}
+export const MINOR_1_1215_STAGE = "MINOR_1_UP_IN_PROGRESS_1215";
 // Owner 12/14 15:03 AZ: stop-new-trades line OFF (decision stop-line-off-20261214, from its effectiveFromUtc). Every card's killRule and the
 // Minute stop-line must hold are marked ownerRemoved (prices kept for the record); the count gate reads them as OWNER_REMOVED (no kill, no
 // stand-down) instead of a missing line. Display says so.
@@ -2176,7 +2249,9 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   const recount0 = r1207 ? { ...r1207, t } : r1206 ? { ...r1206, t } : t >= Date.parse(RECOUNT_UTC) ? linkRecountDegrees({ micro, submicro, card, t,
     builtAt: typeof anchors.cardAnchorsAt === "function" ? anchors.cardAnchorsAt(Date.parse(RECOUNT_UTC)) : null }) : null;
   // Owner 12/14 15:03 AZ: stop-new-trades line OFF from the decision time (point in time).
-  const recount = recount0 ? applyStopLineOff1214V1(recount0, stopLineOff1214FromUtcV1(anchors), t) : null;
+  const recount1 = recount0 ? applyStopLineOff1214V1(recount0, stopLineOff1214FromUtcV1(anchors), t) : null;
+  // Owner 12/15 13:16 AZ: Minute (i) from the Primary 4 low, (ii) not done (point in time).
+  const recount = recount1 ? applyMinuteIi1215V1(recount1, card, minuteIi1215FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",

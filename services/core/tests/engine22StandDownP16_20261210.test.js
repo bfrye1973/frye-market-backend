@@ -79,19 +79,20 @@ test("KILLED in RTH: reminder at once, then every 30 min; message format; priori
   for (let t = T0 + MIN; t <= T0 + 91 * MIN; t += 3 * MIN) await run({t, send});
   const r = reminders(sent);
   assert.equal(r.length, 4, r.map(x => x.message).join("\n"));
-  assert.equal(r[0].priority, 1);
+  // E6 (owner 12/15): not acknowledged -> every reminder is an emergency alarm (priority 2, repeats every 2 min).
+  assert.deepEqual([r[0].priority, r[0].retry], [2, 120]);
   assert.match(r[0].message, /^ES Engine 22: STAND DOWN since 12\/09 10:00 AZ \(Minute 10m close 5175\.00 below must hold 5180\.00\) — price 5176\.00 — since then high 5178\.00 \/ low 5172\.00 — nearest lines: above 5180\.00, below 5170\.00 — owner recount needed$/);
   assert.ok(!/\b(buy|sell)\b/i.test(r[0].message));
 });
 
-test("ETH: every 60 min; none during the daily halt or the weekend", async () => {
+test("ETH: every 30 min (E6, owner 12/15; was 60); none during the daily halt or the weekend", async () => {
   reset();
   const {sent, send} = sender();
   const a = ms("2026-12-09T21:01:00Z"); // 14:01 AZ: ETH, Globex open until 15:00 AZ
   for (let t = a; t <= ms("2026-12-10T01:02:00Z"); t += 3 * MIN) await run({t, send});
   const times = reminders(sent).length;
-  // 21:01 (ETH), halt 22:00-23:00Z (none), 23:01, 00:01 -> 3 (01:01 slot also due) -> 4 with 01:01
-  assert.equal(times, 4);
+  // 21:01, 21:31 (ETH), halt 22:00-23:00Z (none), 23:01, 23:31, 00:01, 00:31, 01:01 -> 7
+  assert.equal(times, 7);
   reset();
   const s2 = sender();
   for (let t = ms("2026-12-12T18:00:00Z"); t <= ms("2026-12-12T20:00:00Z"); t += 3 * MIN) await run({t, send: s2.send}); // Saturday

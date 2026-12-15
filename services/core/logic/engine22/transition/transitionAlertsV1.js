@@ -9,7 +9,8 @@ import path from "node:path";
 import {sendPushover} from "../../alerts/pushover.js";
 import {COUNT_GATE_ALERT_KIND, buildCountGateAlert, countGateEvents} from "../gate/countGateV1.js";
 import {STATUS_CHANGE_KIND, statusChangeEventsV1} from "./statusChangeAlertsV1.js";
-import {STANDDOWN_EXTREME_KIND, STANDDOWN_REMINDER_KIND, standDownEventsPathFromAlerts, standDownEventsV1} from "../gate/standDownV1.js";
+import {STANDDOWN_EXTREME_KIND, STANDDOWN_REMINDER_KIND, standDownEventsPathFromAlerts, standDownEventsV1, recordStandDownReceiptV1, refreshStandDownAckV1} from "../gate/standDownV1.js";
+import {getPushoverReceipt} from "../../alerts/pushover.js";
 export {STATUS_CHANGE_KIND};
 
 export const TRANSITION_ALERTS_FLAG = "ENGINE22_TRANSITION_ALERTS_ENABLED";
@@ -22,6 +23,7 @@ const AZ_OFFSET_MS = 7 * 3600000;
 const azHm = ms => new Date(ms - AZ_OFFSET_MS).toISOString().slice(11, 16);
 const p2 = x => (typeof x === "number" && Number.isFinite(x) ? x.toFixed(2) : "?");
 
+export const E6_RETRY_SEC = 120; // owner 12/15: the dead-count alarm repeats every 2 min until Acknowledge
 export function transitionAlertsEnabled(env = process.env) {
   return ["1", "true", "yes", "on"].includes(String(env?.[TRANSITION_ALERTS_FLAG] ?? "").trim().toLowerCase());
 }
@@ -216,7 +218,7 @@ export function resetTransitionAlertsForTests() { memorySent.clear(); inFlight.c
 // Sends at most one alert per rule (status changes: per degree + closed 10m bar). Returns a summary; never throws.
 export async function dispatchTransitionAlertsV1({
   ownerTransitions = null, cards = null, countGate = null, fibLevels = null, standDown = null, env = process.env, send = sendPushover,
-  statePath = null, evaluationTimeMs = null, nowMs = Date.now(), repoUrl = DEFAULT_REPO_URL, log = console.log,
+  statePath = null, evaluationTimeMs = null, nowMs = Date.now(), repoUrl = DEFAULT_REPO_URL, log = console.log, getReceipt = getPushoverReceipt,
 } = {}) {
   const out = {enabled: transitionAlertsEnabled(env), sent: [], skipped: [], failed: []};
   try {
@@ -243,6 +245,9 @@ export async function dispatchTransitionAlertsV1({
       const rec = (persist ? readSent(statePath)[id] : undefined) ?? memorySent.get(id);
       return rec?.status === "SENT" ? Date.parse(rec.lastAttemptAt ?? "") : NaN;
     };
+    // E6 (owner 12/15): did the owner acknowledge the last emergency alarm of this episode?
+    const sdPath = persist ? standDownEventsPathFromAlerts(statePath) : null;
+    if (standDown?.active) await refreshStandDownAckV1({statePath: sdPath, getReceipt, nowMs, log});
     const standDownEvents = standDown ? standDownEventsV1({standDown, evaluationTimeMs, nowMs, isDone, sentAtMs, env, log,
       statePath: persist ? standDownEventsPathFromAlerts(statePath) : null}).map(e => ({...e, ruleId: e.id, transitionState: "PROPOSED_PENDING_OWNER"})) : [];
     const minGapMs = Math.max(0, Number.isFinite(Number(env?.PUSHOVER_MIN_INTERVAL_SEC)) && String(env?.PUSHOVER_MIN_INTERVAL_SEC ?? "").trim() !== "" ? Number(env.PUSHOVER_MIN_INTERVAL_SEC) : 60) * 1000;
@@ -276,13 +281,20 @@ export async function dispatchTransitionAlertsV1({
         let res;
         // Owner 12/08: line broken / wave end / confirm line / count gate / transitions at ENGINE22_ALERT_PRIORITY; a level reached or a
         // wick past a line at normal priority (0).
-        const pf = t.kind === STATUS_CHANGE_KIND && t.high !== true ? (engine22AlertPriorityConfig(env).set ? {priority: 0} : {}) : alertPriorityFields(env);
+        // E6 (owner 12/15): a dead-count reminder is an emergency alarm (repeats every 2 min until Acknowledge, within its interval)
+        // until the owner acknowledges; after that a high-priority reminder (sound, no repeat).
+        const pf = t.kind === STANDDOWN_REMINDER_KIND
+          ? (t.escalate === true ? {priority: 2, retry: E6_RETRY_SEC, expire: Math.max(60, Math.round((Number(t.intervalMin) || 30) * 60))} : {priority: 1})
+          : t.kind === STATUS_CHANGE_KIND && t.high !== true ? (engine22AlertPriorityConfig(env).set ? {priority: 0} : {}) : alertPriorityFields(env);
         try { res = await send({...buildTransitionAlert(t, cards ?? {}, {repoUrl}), ...pf}); } catch (err) { res = {ok: false, error: String(err?.message || err)}; }
         // One line per send attempt (never the token or the user key).
         try { log(alertLogLine(res?.ok && !res.skipped ? "SENT" : res?.skipped ? "SKIPPED" : "FAILED", t.id, pf.priority ?? "default", res?.receipt)); } catch {}
         const base = {transitionId: t.id, attempts: attempt, lastAttemptAt: new Date(nowMs).toISOString()};
         let rec;
-        if (res?.ok && !res.skipped) { rec = {...base, status: "SENT"}; out.sent.push(t.id); markSent(statePath, key); }
+        if (res?.ok && !res.skipped) {
+          rec = {...base, status: "SENT"}; out.sent.push(t.id); markSent(statePath, key);
+          if (t.kind === STANDDOWN_REMINDER_KIND && t.escalate === true && res.receipt) recordStandDownReceiptV1({statePath: sdPath, episodeKey: t.episodeKey, receipt: res.receipt, nowMs});
+        }
         else if (res?.skipped) {
           // Pushover itself disabled: not counted; release the claim so a later enable can send.
           out.skipped.push({id: t.id, reason: `PUSHOVER_${String(res.skipped).toUpperCase()}`});
