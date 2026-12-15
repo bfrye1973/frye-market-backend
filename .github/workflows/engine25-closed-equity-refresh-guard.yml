@@ -11,6 +11,10 @@ on:
       - 'services/core/logic/engine25/buildParticipationArtifact.js'
       - 'services/core/logic/engine25SectorHealth.js'
       - 'scripts/make_eod.py'
+      - 'scripts/make_dashboard.py'
+      - 'scripts/build_outlook_source_from_polygon.py'
+      - 'services/core/tests/engine25DataStatusAsOf.test.js'
+      - 'tests/test_engine25_bar_asof.py'
   push:
     branches:
       - engine25-closed-session-equity-refresh-20261108
@@ -26,4 +30,6 @@ jobs:
       - run: node --test services/core/tests/engine25ClosedEquityRefresh.test.js services/core/tests/engine25BlendedParticipation.test.js
       - run: node services/core/tests/engine25ParticipationSessionSplit.test.js
       - run: python -m py_compile scripts/make_eod.py
+      - run: node services/core/tests/engine25DataStatusAsOf.test.js
+      - run: python tests/test_engine25_bar_asof.py
       - run: node --check services/core/routes/engine25Refresh.js

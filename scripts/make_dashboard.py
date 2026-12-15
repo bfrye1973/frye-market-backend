@@ -385,7 +385,11 @@ def compose_intraday(src: Dict[str, Any]) -> Dict[str, Any]:
         "intraday": intraday,
         "engineLights": engine,
         "sectorCards": cards,
-        "meta": {"last_full_run_utc": now_utc()},
+        "meta": {
+            "last_full_run_utc": now_utc(),
+            # additive: end of the last finished regular-session 10m candle the source saw
+            "last_bar_end_utc": (src.get("meta") or {}).get("last_bar_end_utc"),
+        },
     }
 
 
