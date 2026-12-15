@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {minuteIi1215FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
@@ -2180,6 +2180,47 @@ export function applyMinuteIi1215V1(cards, card, dec, t) {
   return { ...cards, minute, minor };
 }
 export const MINOR_1_1215_STAGE = "MINOR_1_UP_IN_PROGRESS_1215";
+// Owner 12/15 14:59 AZ (decision micro-submicro-bot-count-20261215): Submicro = A-B-C down (bot count), C running, six C boxes
+// (B - A x 0.618 .. 1.618; tight, P3); wrong on a 10m close above B. Micro = the drop from the A start still running (labels open), low
+// so far tracked by the touch layer. Both keep the owner-removed stop line (gate OWNER_REMOVED, trade permission unchanged).
+export const SUBMICRO_C_1215_STAGE = "SUBMICRO_C_DOWN_BOT_COUNT_1215";
+export const MICRO_DOWN_1215_STAGE = "MICRO_DROP_RUNNING_1215";
+const SUBMICRO_C_1215_RATIOS = [0.618, 0.786, 1, 1.272, 1.382, 1.618];
+export function applyMicroSubmicro1215V1(cards, card, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const g = r => card?.[r];
+  const ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
+  const aH = g("submicro.s1215.a.high"), aL = g("submicro.s1215.a.low"), bH = g("submicro.s1215.b.high"), mH = g("micro.m1215.high"), mL = g("micro.m1215.low.so.far");
+  if (![aH, aL, bH, mH].every(ok) || !(aH.price > bH.price && bH.price > aL.price)) return cards;
+  const at = a => ({ price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null });
+  const aLen = tick(aH.price - aL.price), B = bH.price;
+  const off = { price: B, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(B)}`, ownerRemoved: true,
+    removedFromUtc: cards.submicro?.killRule?.removedFromUtc ?? cards.minute?.killRule?.removedFromUtc ?? null,
+    label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" };
+  const cLow = ok(mL) ? mL.price : null;
+  const levels = SUBMICRO_C_1215_RATIOS.map(r => { const price = tick(B - aLen * r);
+    return { key: `submicroC1215.${r}`, ratio: r, label: `C ${r === 1 ? "1.000" : String(r)} x A ${f2(price)}`, price,
+      status: cLow !== null && cLow <= price ? "TOUCHED" : "WATCH", levelType: "SUBMICRO_C_DOWN_TARGET", notWaveEnding: false }; });
+  const wrong = { price: B, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(B)}`, status: "WATCHING",
+    label: `WRONG IF a 10m close above ${f2(B)} (Submicro B): count void, recount (alert; not a stop)` };
+  const common = { researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false,
+    ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz }, botCount: true };
+  const submicro = { degree: "submicro", activeWave: "C", direction: "DOWN", stage: SUBMICRO_C_1215_STAGE, status: "SUBMICRO_C_DOWN",
+    headline: `SUBMICRO — A ${f2(aH.price)} -> ${f2(aL.price)} (${f2(aLen)}), B ${f2(B)}, C DOWN now${cLow === null ? "" : ` (low so far ${f2(cLow)})`}; wrong above ${f2(B)}`,
+    waves: [{ wave: "A", mark: "a", from: at(aH), to: at(aL), length: aLen, status: "COMPLETE" }, { wave: "B", mark: "b", from: at(aL), to: at(bH), status: "COMPLETE" },
+      { wave: "C", mark: "c", from: at(bH), to: cLow === null ? null : at(mL), status: "DEVELOPING" }],
+    levels, fibMethod: "C_DOWN_B_MINUS_A_TIMES_RATIO", invalidation: wrong, mustHold: wrong, cLowSoFar: cLow === null ? null : { ...at(mL), label: `C low so far ${f2(cLow)}` },
+    structuralReference: B, structuralReferenceLabel: wrong.label, killRule: { ...off },
+    expectedNext: { active: true, after: "C END (owner confirms)", label: "Watching the C boxes for the end; then the Micro C up" }, ...common };
+  const micro = { degree: "micro", activeWave: "DOWN_LEG", direction: "DOWN", stage: MICRO_DOWN_1215_STAGE, status: "MICRO_DROP_RUNNING",
+    headline: `MICRO — drop from ${f2(mH.price)} still running${cLow === null ? "" : `, low so far ${f2(cLow)}`}; C UP next once it ends (owner confirms); labels open`,
+    waves: [{ wave: "DOWN", mark: "drop", from: at(mH), to: cLow === null ? null : at(mL), status: "DEVELOPING" }],
+    levels: [], levelsNote: "Micro labels open (the 0-A-B flat broke the 1.618 limit); the Submicro C boxes show where the drop may end",
+    lowSoFar: cLow === null ? null : { ...at(mL), label: `low so far ${f2(cLow)}` }, killRule: { ...off, type: "CLOSE_BELOW", price: mH.price, rule: "stop line off" },
+    innerDegree: { degree: "submicro", label: `Submicro C down inside the drop (B ${f2(B)})` },
+    expectedNext: { active: false, after: "DROP END (owner confirms)", label: "Micro C up after the drop ends" }, ...common };
+  return { ...cards, micro, submicro };
+}
 // Owner 12/14 15:03 AZ: stop-new-trades line OFF (decision stop-line-off-20261214, from its effectiveFromUtc). Every card's killRule and the
 // Minute stop-line must hold are marked ownerRemoved (prices kept for the record); the count gate reads them as OWNER_REMOVED (no kill, no
 // stand-down) instead of a missing line. Display says so.
@@ -2251,7 +2292,9 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner 12/14 15:03 AZ: stop-new-trades line OFF from the decision time (point in time).
   const recount1 = recount0 ? applyStopLineOff1214V1(recount0, stopLineOff1214FromUtcV1(anchors), t) : null;
   // Owner 12/15 13:16 AZ: Minute (i) from the Primary 4 low, (ii) not done (point in time).
-  const recount = recount1 ? applyMinuteIi1215V1(recount1, card, minuteIi1215FromUtcV1(anchors), t) : null;
+  const recount2 = recount1 ? applyMinuteIi1215V1(recount1, card, minuteIi1215FromUtcV1(anchors), t) : null;
+  // Owner 12/15 14:59 AZ: Micro / Submicro = the bot count (point in time).
+  const recount = recount2 ? applyMicroSubmicro1215V1(recount2, card, microSubmicro1215FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",
