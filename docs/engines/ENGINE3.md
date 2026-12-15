@@ -85,7 +85,15 @@ the midline shorts are winning).** One rule, read on completed candles: the last
 - A close within the 0.5-pt hold band counts for the side already winning (§10.1); with nobody winning it is NEUTRAL.
 - This one rule replaces the old held break, the 3 defended tests and acceptance (6 × 10m) as GO signals.
 
-**Riding into a zone on the EMA10 (owner Dec 10 18:54–19:00 AZ).** "If price is moving into the zone and it's above the
+**CHANGED — owner Dec 15 2026 07:54 AZ: the ride never gives a GO by itself.** "If price is below the 10 EMA going down
+hard, yes, you start looking for a short, but you don't give it a short go right away … keep our rules on who is controlling
+the midline." The ride is now a **watch alert only** (`alerts.rideWatch`: "watch for a SHORT/LONG, no GO until sellers/buyers
+win the midline"). The GO comes only from **who is winning the midline** (10m close + the next 5m close past it). The midline
+rule reads the whole visit, also during a ride. Switch `rideGivesGo` (default **false**); the old ride GO below stays in code
+for replay only. Cause: Dec 15 07:40 ride GO SHORT while price was still above the midline; price swept under the midline to
+~7058 (Engine 18: midline no owner, bottom 7051.75 untested) and came straight back.
+
+*(Old rule, replay only:)* **Riding into a zone on the EMA10 (owner Dec 10 18:54–19:00 AZ).** "If price is moving into the zone and it's above the
 10 EMA, as long as price holds the 10 EMA it's gonna stay in that direction; once it crosses down it starts into neutral. It
 starts reading price action." / "Of course you can start a new trade. I wouldn't want to miss a new trade if price is screaming up."
 - Price arrives in a zone moving up (came up into it) and the last completed 10m close before the visit is **above the 10m

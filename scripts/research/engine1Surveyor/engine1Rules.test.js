@@ -79,6 +79,7 @@ test("ENGINE1.md rule text states the same numbers as the code", () => {
     "except while any trade is active — then the whole file is frozen",
     "a zone cannot be changed while price is inside it or its approach buffer",
     `repeats on ${R.autoLessonMinRepeats} or more visits/days`,
+    "Never shift owner zones on a contract roll",
     "built **evenly** around it",
     `moves ≤ ${R.maxShiftPts} pts`,
   ];

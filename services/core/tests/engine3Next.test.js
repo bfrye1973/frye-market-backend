@@ -190,12 +190,28 @@ const R0 = T0 - 30 * 5 * MIN;
 const RIDE_IN = mk([...RISE, green(6998), green(7004), green(7008), green(7012)], R0); // in the zone, not at the midline yet
 const RIDE_MID = mk([...rowsOf(RIDE_IN), green(7021)], R0);                           // reaches the midline
 
+// Owner Dec 15 2026: the ride gives no GO by default (watch alert only). The tests below keep the old ride-GO mode covered.
+const RIDE_GO = { ...NEXT_CONFIG, rideGivesGo: true };
+
+test("owner Dec 15: by default the ride is a watch alert only; the GO comes only from who is winning the midline", () => {
+  const r = decideZone({ zone: ZONE, bars5m: RIDE_MID, now: endOf(RIDE_MID) });
+  assert.equal(r.ride.side, "LONG");
+  assert.notEqual(r.go?.signal, "EMA10_RIDE");
+  assert.equal(r.alerts.rideWatch.active, true);
+  assert.equal(r.alerts.rideWatch.side, "LONG");
+  assert.match(r.alerts.rideWatch.text, /watch for a LONG\. No GO until buyers win the midline/);
+  // The midline rule then reads it: a 10m close + the next 5m close above the midline = LONG wins -> GO LONG (SIDE_WINNING).
+  const won = mk([...rowsOf(RIDE_MID), green(7024), green(7026), green(7027)], R0);
+  const w = decideZone({ zone: ZONE, bars5m: won, now: endOf(won) });
+  assert.equal(w.go?.signal ?? null, w.go ? "SIDE_WINNING" : null);
+});
+
 test("ride: coming up above the 10m EMA10, no GO before the midline; at the midline with a big gap -> GO LONG, entry right away", () => {
-  const before = decideZone({ zone: ZONE, bars5m: RIDE_IN, now: endOf(RIDE_IN) });
+  const before = decideZone({ config: RIDE_GO, zone: ZONE, bars5m: RIDE_IN, now: endOf(RIDE_IN) });
   assert.equal(before.state, "WAIT");
   assert.equal(before.ride.side, "LONG");
   assert.equal(before.ride.midlineHit, null);
-  const r = decideZone({ zone: ZONE, bars5m: RIDE_MID, now: endOf(RIDE_MID) });
+  const r = decideZone({ config: RIDE_GO, zone: ZONE, bars5m: RIDE_MID, now: endOf(RIDE_MID) });
   assert.equal(r.state, "GO_LONG");
   assert.equal(r.go.signal, "EMA10_RIDE");
   assert.equal(r.go.detail.atMidline, 7020);
@@ -207,14 +223,14 @@ test("ride: a small gap at the midline -> no ride GO; the midline rule reads it 
   // A rise with very wide candles (10m ATR ~120) that stays under the zone area: the midline-to-EMA10 gap (~100) is small next to it.
   const wide = Array.from({ length: 30 }, (_, i) => [6868 + 2 * i - 2, 6868 + 2 * i + 60, 6868 + 2 * i - 60, 6868 + 2 * i]);
   const b = mk([...wide, green(6998), green(7004), green(7008), green(7012), green(7021)], R0);
-  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
+  const r = decideZone({ config: RIDE_GO, zone: ZONE, bars5m: b, now: endOf(b) });
   assert.equal(r.ride.midlineHit.big, false);
   assert.notEqual(r.go?.signal, "EMA10_RIDE");
 });
 
 test("ride: a red 10m candle is a warning only, still LONG", () => {
   const b = mk([...rowsOf(RIDE_MID), red(7024), red(7023), red(7022)], R0); // a red 10m candle that stays above the EMA10
-  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
+  const r = decideZone({ config: RIDE_GO, zone: ZONE, bars5m: b, now: endOf(b) });
   assert.equal(r.state, "GO_LONG");
   assert.equal(r.alerts.warning.active, true);
   assert.match(r.alerts.warning.text, /Red 10m candle against the LONG/);
@@ -222,7 +238,7 @@ test("ride: a red 10m candle is a warning only, still LONG", () => {
 
 test("ride: the first 10m close below the EMA10 ends the ride GO -> NEUTRAL", () => {
   const b = mk([...rowsOf(RIDE_MID), red(6990), red(6970), red(6960)], R0); // 10m close below the EMA10
-  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
+  const r = decideZone({ config: RIDE_GO, zone: ZONE, bars5m: b, now: endOf(b) });
   assert.equal(r.lastGo.endReason, "EMA10_CROSSED");
   assert.equal(r.ride.active, false);
   assert.notEqual(r.state, "GO_LONG");
@@ -231,16 +247,16 @@ test("ride: the first 10m close below the EMA10 ends the ride GO -> NEUTRAL", ()
 test("no ride when price arrives on the wrong side of the EMA10 (falling, then jumping into the zone from below)", () => {
   const fall = Array.from({ length: 30 }, (_, i) => red(6996 - i));
   const b = mk([...fall, green(6998), green(7004)], R0);
-  const r = decideZone({ zone: ZONE, bars5m: b, now: endOf(b) });
+  const r = decideZone({ config: RIDE_GO, zone: ZONE, bars5m: b, now: endOf(b) });
   assert.equal(r.ride, null);
   assert.notEqual(r.go?.signal, "EMA10_RIDE");
 });
 
 test("ride carries into the next zone: the old zone's GO ends there; the new zone rides on and GOes at its midline", () => {
   const up = mk([...rowsOf(RIDE_MID), green(7030), green(7045), green(7058), green(7066), green(7072), green(7076)], R0);
-  const old = decideZone({ zone: ZONE, bars5m: up, now: endOf(up), nextZoneAbove: { low: 7060, high: 7090 } });
+  const old = decideZone({ config: RIDE_GO, zone: ZONE, bars5m: up, now: endOf(up), nextZoneAbove: { low: 7060, high: 7090 } });
   assert.equal(old.lastGo.endReason, "NEXT_ZONE_REACHED");
-  const next = decideZone({ zone: { low: 7060, high: 7090 }, bars5m: up, now: endOf(up) });
+  const next = decideZone({ config: RIDE_GO, zone: { low: 7060, high: 7090 }, bars5m: up, now: endOf(up) });
   assert.equal(next.ride?.side, "LONG");
   assert.equal(next.state, "GO_LONG");
   assert.equal(next.go.signal, "EMA10_RIDE");
@@ -327,14 +343,14 @@ test("N02: replay ride entry = limit at the midline for one 5m candle, then mark
 test("ride (owner Dec 10 20:52 yes): a blocked midline candle does not GO later away from the midline; it waits for a new hold", () => {
   // Hit candle reaches the midline but closes at 7035 (top 15% of the zone: rule 16 blocks a LONG from below).
   const blocked = mk([...rowsOf(RIDE_IN), [7012, 7036, 7011, 7035]], R0);
-  assert.notEqual(decideZone({ zone: ZONE, bars5m: blocked, now: endOf(blocked) }).go?.signal, "EMA10_RIDE");
+  assert.notEqual(decideZone({ config: RIDE_GO, zone: ZONE, bars5m: blocked, now: endOf(blocked) }).go?.signal, "EMA10_RIDE");
   // Next candle stays above the midline (7026-7030), not blocked, but it did not come back to the midline: no GO.
   const away = mk([...rowsOf(blocked), [7030, 7031, 7026, 7028]], R0);
-  const a = decideZone({ zone: ZONE, bars5m: away, now: endOf(away) });
+  const a = decideZone({ config: RIDE_GO, zone: ZONE, bars5m: away, now: endOf(away) });
   assert.notEqual(a.go?.signal, "EMA10_RIDE");
   // Price comes back to the midline (low 7019) and holds (close 7024): GO now, on that candle.
   const back = mk([...rowsOf(away), [7027, 7028, 7019, 7024]], R0);
-  const r = decideZone({ zone: ZONE, bars5m: back, now: endOf(back) });
+  const r = decideZone({ config: RIDE_GO, zone: ZONE, bars5m: back, now: endOf(back) });
   assert.equal(r.go?.signal, "EMA10_RIDE");
   assert.equal(r.go.startMs, endOf(back));
   assert.equal(r.go.signalAtMs, endOf(back));
