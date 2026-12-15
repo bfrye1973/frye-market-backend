@@ -2,6 +2,11 @@ name: dashboard-4h
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even when ES futures are closed (weekend)"
+        required: false
+        default: "false"
 
   # Every successful 1H workflow completion can trigger
   # an intraday developing-bar 4H refresh.
@@ -78,8 +83,16 @@ jobs:
           upstream_conclusion = os.environ.get("UPSTREAM_CONCLUSION", "")
           upstream_branch = os.environ.get("UPSTREAM_BRANCH", "")
 
-          minutes = now.hour * 60 + now.minute
-          cash_active = (9 * 60 + 30) <= minutes < (16 * 60)
+          # Owner Dec 15 2026: the 4H "market hours" start at 6:00 AM Arizona time every day
+          # and run to the 4:00 PM ET stock close (Phoenix has no daylight saving).
+          az = datetime.now(ZoneInfo("America/Phoenix"))
+          az_minutes = az.hour * 60 + az.minute
+          ny_minutes = now.hour * 60 + now.minute
+          cash_active = (
+              az.weekday() < 5
+              and az_minutes >= 6 * 60
+              and ny_minutes < 16 * 60
+          )
 
           hourly_handoff = event_name == "workflow_run"
 
@@ -103,10 +116,12 @@ jobs:
                   reason = "HOURLY_HANDOFF_DEVELOPING_4H_REFRESH"
 
               else:
+                  # Outside 4H market hours: refresh from completed 4H bars every hour instead of
+                  # skipping, so the card never waits on GitHub's unreliable cron (Engine 25, Dec 15 2026).
                   mode = "incremental"
                   include_developing = False
-                  run = False
-                  reason = "HOURLY_HANDOFF_OUTSIDE_EQUITY_SESSION"
+                  run = True
+                  reason = "HOURLY_HANDOFF_OFF_HOURS_COMPLETED_BARS"
 
           else:
               # Manual runs and normal 4H scheduled checkpoints
@@ -115,6 +130,16 @@ jobs:
               include_developing = False
               run = True
               reason = "STANDARD_4H_CHECKPOINT"
+
+          # Owner Dec 15 2026: only during ES futures hours, not all weekend (manual runs always allowed).
+          import sys
+          sys.path.insert(0, "scripts")
+          from es_futures_window import es_week_open
+          es_open, es_reason = es_week_open(datetime.now(ZoneInfo("UTC")))
+          force_run = os.environ.get("FORCE_RUN", "false").lower() == "true"
+          if not es_open and not (event_name == "workflow_dispatch" and force_run):
+              run = False
+              reason = f"ES_FUTURES_CLOSED:{es_reason}"
 
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
               f.write(f"MODE={mode}\n")
@@ -127,7 +152,7 @@ jobs:
               f.write(f"run={'true' if run else 'false'}\n")
               f.write(f"reason={reason}\n")
 
-          print("NY time:", now.isoformat())
+          print("NY time:", now.isoformat(), "AZ time:", az.isoformat(), "4H market hours active:", cash_active)
           print("event:", event_name or "unknown")
           print("upstream conclusion:", upstream_conclusion or "none")
           print("upstream branch:", upstream_branch or "none")
@@ -146,6 +171,7 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           UPSTREAM_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           UPSTREAM_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          FORCE_RUN: ${{ inputs.force || 'false' }}
 
       - name: Restore prior cache if exists
         if: steps.mode.outputs.run == 'true'
