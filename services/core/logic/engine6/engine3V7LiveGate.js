@@ -109,7 +109,7 @@ export function engine4ConfirmFromV8({ v8 = null, v7 = null, evaluationTimeMs = 
         b >= ac && ac > visitStart && bc <= t &&
         confirmedAt === bc && one.side === v8.side &&
         two.side === v8.side && ["BUYERS","SELLERS"].includes(v8.side) &&
-        v8.state === "CONFIRMED";
+        v8.state === `${v8.side}_CONFIRMED`; // v8 public verdict uses side-qualified state
       if (!evidenceOk) out.blockers.push("ENGINE4_V8_COMPLETED_BAR_EVIDENCE_INVALID");
     }
     const v7Visit = v7?.visit?.visitId ?? null;

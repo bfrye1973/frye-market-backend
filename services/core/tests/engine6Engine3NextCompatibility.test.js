@@ -128,7 +128,7 @@ test("NEXT requires real independent Engine4 completed-bar receipts; v7 unchange
   const bar1={startMs:NOW-10*60000,closeTimeMs:NOW-5*60000,side:"BUYERS"};
   const bar2={startMs:NOW-5*60000,closeTimeMs:NOW,side:"BUYERS"};
   const make=(overrides={})=>({
-    ok:true,health:{ok:true},evaluatedAt:at,state:"CONFIRMED",
+    ok:true,health:{ok:true},evaluatedAt:at,state:"BUYERS_CONFIRMED",
     side:"BUYERS",visitId:"E26V-test",visitStartedAt:new Date(visitStart).toISOString(),
     bar1,bar2,confirmedAtBarCloseMs:NOW,...overrides,
   });
@@ -146,7 +146,11 @@ test("NEXT requires real independent Engine4 completed-bar receipts; v7 unchange
     make({confirmedAtBarCloseMs:NOW-300000}),
     make({bar1:null}),
     make({visitStartedAt:new Date(NOW+60000).toISOString()}),
-    make({state:"DEVELOPING"}),
+    make({state:"BUYERS_DEVELOPING"}),
+    make({state:"CONFIRMED"}), // internal, not the published v8 verdict
+    make({state:"SELLERS_CONFIRMED"}), // label must agree with side
+    make({state:"FADED"}),
+    make({state:"TWO_SIDED"}),
   ]) {
     const v=confirm(packet);
     assert.equal(v.confirmed,false,JSON.stringify(packet));
@@ -244,4 +248,40 @@ test("legacy eight-point target filter cannot be removed by shadow, partial acti
   assert.equal(engine3NextZoneToZoneActive({env:flags,confluence:c(e3({source:"v7"}))}),false);
   assert.equal(engine3NextZoneToZoneActive({env:flags,confluence:c({...valid,nextSchema:"bad"})}),false);
   assert.equal(engine3NextZoneToZoneActive({env:flags,confluence:null}),false);
+});
+
+test("NEXT accepts actual E4 public LONG and SHORT verdicts through PAPER permission, not just mocked confirmation", () => {
+  for (const [direction,side] of [["LONG","BUYERS"],["SHORT","SELLERS"]]) {
+    const rec=e3({source:"next",direction,visit:{visitId:"E26V-test"}});
+    const v8={
+      ok:true,health:{ok:true},evaluatedAt:at,state:side+"_CONFIRMED",side,
+      visitId:"E26V-test",visitStartedAt:new Date(NOW-20*60000).toISOString(),
+      bar1:{startMs:NOW-600000,closeTimeMs:NOW-300000,side},
+      bar2:{startMs:NOW-300000,closeTimeMs:NOW,side},
+      confirmedAtBarCloseMs:NOW,
+    };
+    const confirm=packet=>engine4ConfirmFromV8({v8:packet,v7:rec,evaluationTimeMs:NOW});
+    const good=confirm(v8);
+    assert.equal(good.confirmed,true,JSON.stringify(good.blockers));
+    const g=gate(rec,good);
+    assert.equal(g.approved,true,JSON.stringify(g.blockers));
+    const p=applyEngine3V7LivePermission({basePaper:base(),gate:g,engine26LocationCandidate:e26()});
+    assert.equal(p.allowed,true,JSON.stringify(p.blockers));
+    assert.equal(p.direction,direction);
+    assert.equal(p.realExecutionAllowed,false);
+    const opposite=side==="BUYERS"?"SELLERS":"BUYERS";
+    for(const bad of [
+      {...v8,state:opposite+"_CONFIRMED"},
+      {...v8,state:opposite+"_CONFIRMED",side:opposite,bar1:{...v8.bar1,side:opposite},bar2:{...v8.bar2,side:opposite}},
+      {...v8,visitId:"other-visit"},
+      {...v8,evaluatedAt:new Date(NOW-600000).toISOString()},
+      {...v8,health:{ok:false}},
+      {...v8,bar2:null},
+      {...v8,bar2:{...v8.bar2,startMs:NOW,closeTimeMs:NOW+300000},confirmedAtBarCloseMs:NOW+300000},
+    ]) {
+      const result=confirm(bad);
+      assert.equal(result.confirmed,false,JSON.stringify(bad));
+      assert.equal(gate(rec,result).approved,false);
+    }
+  }
 });
