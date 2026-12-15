@@ -38,22 +38,26 @@ test("swing definition is the v2 FRACTAL_2 rule (strength 2, finished bars)", ()
   assert.equal(s.highs.at(-1).confirmedAt, new Date(T0 + 13 * H).toISOString());
 });
 
-test("rule (b): higher high + higher low = BUYERS, last two swings shown", () => {
+// #887: these small FRACTAL_2 swings are shown on the card (`smallSwings`)
+// but no longer decide structure (big swings do: engine29OneHourBigSwings).
+test("rule (b) small swings: higher high + higher low = BUYERS, last two swings shown", () => {
   const c = card(BUYERS_BARS);
   assert.equal(c.schema, ENGINE29_V2_ONE_HOUR_SCHEMA);
   assert.equal(c.available, true);
-  assert.equal(c.structure, "BUYERS");
-  assert.deepEqual([c.highs, c.lows], ["HIGHER_HIGH", "HIGHER_LOW"]);
-  assert.deepEqual([c.priorSwingHigh.price, c.lastSwingHigh.price], [7016, 7018]);
-  assert.deepEqual([c.priorSwingLow.price, c.lastSwingLow.price], [7007, 7009]);
+  const sm = c.smallSwings;
+  assert.equal(sm.structure, "BUYERS");
+  assert.deepEqual([sm.highs, sm.lows], ["HIGHER_HIGH", "HIGHER_LOW"]);
+  assert.deepEqual([sm.priorSwingHigh.price, sm.lastSwingHigh.price], [7016, 7018]);
+  assert.deepEqual([sm.priorSwingLow.price, sm.lastSwingLow.price], [7007, 7009]);
+  assert.equal(sm.decidesStructure, false);
   assert.equal(c.shadowOnly, true);
   assert.equal(c.evidenceOnly, true);
 });
 
-test("rule (b): lower high + lower low = SELLERS", () => {
+test("rule (b) small swings: lower high + lower low = SELLERS", () => {
   const c = card(SELLERS_BARS);
-  assert.equal(c.structure, "SELLERS");
-  assert.deepEqual([c.highs, c.lows], ["LOWER_HIGH", "LOWER_LOW"]);
+  assert.equal(c.smallSwings.structure, "SELLERS");
+  assert.deepEqual([c.smallSwings.highs, c.smallSwings.lows], ["LOWER_HIGH", "LOWER_LOW"]);
 });
 
 test("rule (b): higher high + lower low = MIXED; equal highs = MIXED; too few swings = NOT_ENOUGH_SWINGS", () => {
@@ -70,12 +74,12 @@ test("finished candles only: the forming bar is never read and a swing waits for
   // bar 12 still forming -> the 7018 swing high is not confirmed yet
   const now = T0 + 12 * H + 30 * MIN;
   const c = resolveEngine29OneHour({ bars1h: { bars: BUYERS_BARS, contract: "ESZ6" }, now });
-  assert.equal(c.lastSwingHigh.price, 7016);
+  assert.equal(c.smallSwings.lastSwingHigh.price, 7016);
   assert.equal(c.hours.at(-1).time, new Date(T0 + 11 * H).toISOString());
   assert.equal(c.barCount, 12);
   // a future bar (replay) and a duplicate row are ignored
   const withFuture = [...BUYERS_BARS, { ...BUYERS_BARS[0], time: T0 + 20 * H }, { ...BUYERS_BARS[3], high: 9999 }];
-  assert.deepEqual(card(BUYERS_BARS).lastSwingHigh, resolveEngine29OneHour({ bars1h: { bars: withFuture, contract: "ESZ6" }, now: afterAll(BUYERS_BARS) }).lastSwingHigh);
+  assert.deepEqual(card(BUYERS_BARS).smallSwings.lastSwingHigh, resolveEngine29OneHour({ bars1h: { bars: withFuture, contract: "ESZ6" }, now: afterAll(BUYERS_BARS) }).smallSwings.lastSwingHigh);
 });
 
 test("unavailable inputs give a labelled card, never a throw", () => {
