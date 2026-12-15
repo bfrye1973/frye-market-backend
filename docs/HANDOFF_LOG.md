@@ -1299,3 +1299,9 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-14 — Engine 25 Builder (Claude): Volume Turn all-hours review fixes (#874, #877)
 - Sentinel + Engine 25 reviewer changes applied. #874: REGULAR state written before PRE/POST; `phaseStatus` = stream's own status; `markersBySession[s] = {markers, markersFile, markersReason}`; docs (AZ Task Scheduler window winter 02:00–18:10 / summer 01:00–17:10, POST halt gap, Friday POST). #877: REGULAR `status.read` stays SESSION_CLOSED (+ `regularPhase` / `phaseState`); futures bounded (12 s race, runs when needed, section writes); not-OK futures candle → `UNKNOWN` + `FUTURES_READING_<status>`; `futuresStatus` = stream's own status; robust contract-month compare, mismatched roots out of weighted metrics + `lowerConfidence`; late flags on 1h rows and markers. Futures 10m bars confirmed on the clock grid. main merged (live.js header conflict only).
+
+## 2026-12-14 evening — Engine 25 Manager (Claude): Volume Turn all ES hours merged
+- Merged (owner OK, not paper trading): #871, #874, #877 (backend), Frye-Dashboard #329 (chart toggle, flag OFF). Conflicts resolved (HANDOFF_LOG, workflow test list, live.js header).
+- Verified 01:28Z: /live/engine25-volume-turn ok, session OVERNIGHT, source INDEX_FUTURES, futures read UNKNOWN (FUTURES_READING_NOT_OK, lowerConfidence) — NQ/RTY/YM on Z6 vs ESH7.
+- Owner decisions A/B/C recorded in ENGINE25.md. Waits on owner: set repo var ENGINE25_CARDS_V2_EXTENDED_ENABLED=1 (Actions variables not reachable from Claude sessions). Waits on Engine 11: FUTURES_NQ/RTY/YM_CONTRACT_OVERRIDE → H7 (doc claude/ENGINE25_TO_ENGINE11_NQ_RTY_YM_ROLL_2026-12-14.md).
+- Next: first REGULAR markers Tue 7:40 AM AZ; owner reviews chart toggle preview with real markers; 1–2 week scorecard.
