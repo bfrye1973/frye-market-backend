@@ -2,6 +2,11 @@ name: dashboard-4h
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even when ES futures are closed (weekend)"
+        required: false
+        default: "false"
 
   # Every successful 1H workflow completion can trigger
   # an intraday developing-bar 4H refresh.
@@ -126,6 +131,16 @@ jobs:
               run = True
               reason = "STANDARD_4H_CHECKPOINT"
 
+          # Owner Dec 15 2026: only during ES futures hours, not all weekend (manual runs always allowed).
+          import sys
+          sys.path.insert(0, "scripts")
+          from es_futures_window import es_week_open
+          es_open, es_reason = es_week_open(datetime.now(ZoneInfo("UTC")))
+          force_run = os.environ.get("FORCE_RUN", "false").lower() == "true"
+          if not es_open and not (event_name == "workflow_dispatch" and force_run):
+              run = False
+              reason = f"ES_FUTURES_CLOSED:{es_reason}"
+
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
               f.write(f"MODE={mode}\n")
               f.write(
@@ -156,6 +171,7 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           UPSTREAM_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           UPSTREAM_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          FORCE_RUN: ${{ inputs.force || 'false' }}
 
       - name: Restore prior cache if exists
         if: steps.mode.outputs.run == 'true'
