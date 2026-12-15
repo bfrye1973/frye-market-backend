@@ -261,9 +261,11 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   // starts empty at the EMA10 cross or the small-gap midline hit, so nothing it saw during the ride carries over, and no
   // negotiation alert is shown while riding (audit F06: the midline is not used during the ride).
   const ride = emaRide(b10, e5, z, ep, cfg);
-  const rideGo = ride?.hit?.big === true && ride.hit.atMs > authMs;
+  const rideGo = cfg.rideGivesGo !== false && ride?.hit?.big === true && ride.hit.atMs > authMs;
+  // Owner Dec 15: with rideGivesGo false the ride is a watch alert only and the midline rule reads the whole visit.
+  const rideWatchOnly = cfg.rideGivesGo === false;
   const handoffMs = !ride ? null : rideGo ? ride.endMs : ride.hit ? Math.min(ride.hit.atMs, ride.endMs ?? Infinity) : ride.endMs;
-  const midFrom = !ride ? -Infinity : handoffMs === null ? Infinity : handoffMs;
+  const midFrom = !ride || rideWatchOnly ? -Infinity : handoffMs === null ? Infinity : handoffMs;
   const timeline = whoIsWinning(e5.filter((x) => x.closeTimeMs > midFrom), e10.filter((x) => x.closeTimeMs > midFrom), z, cfg);
   const rideHits = rideGo ? ride.hits.filter((h) => h.big && h.atMs > authMs) : [];
   const events = [...rideHits.map((h) => ({ side: ride.side, kind: "EMA10_RIDE", atMs: h.atMs, detail: { atMidline: z.midline, ...h } })),
@@ -333,6 +335,10 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
   const last10 = e10.at(-1);
   const against = go && last10 && last10.closeTimeMs > go.startMs && (go.side === "LONG" ? last10.close < last10.open : last10.close > last10.open);
   const warning = against ? { active: true, text: `${go.side === "LONG" ? "Red" : "Green"} 10m candle against the ${go.side}: ${go.side === "LONG" ? "sellers" : "buyers"} may be stepping in (still ${go.side}).` } : { active: false };
+  // Owner Dec 15: ride = heads-up only ("start looking", no GO).
+  const rideWatch = rideWatchOnly && ride && ride.endMs === null
+    ? { active: true, side: ride.side, text: `Price is riding ${ride.side === "SHORT" ? "below" : "above"} the 10m EMA10: watch for a ${ride.side}. No GO until ${ride.side === "SHORT" ? "sellers" : "buyers"} win the midline (10m close + next 5m close ${ride.side === "SHORT" ? "below" : "above"} ${z.midline}).` }
+    : { active: false };
   const state = go ? `GO_${go.side}` : "WAIT";
   const why = (cd) => (cd ? { signal: cd.event.kind, signalAtMs: cd.event.atMs, blocks: cd.blocks } : null);
   return {
@@ -344,7 +350,7 @@ export function decideZone({ zone = null, bars1m = [], bars5m = [], bars10m = []
     lastGo: history.at(-1) ?? null,
     history,
     waiting: go ? null : { LONG: why(last?.candidates?.LONG), SHORT: why(last?.candidates?.SHORT) },
-    alerts: { engine22: e22, negotiation, warning },
+    alerts: { engine22: e22, negotiation, warning, rideWatch },
     ride: ride ? { side: ride.side, endedAtMs: ride.endMs, emaAtStart: ride.emaAtStart, active: ride.endMs === null, midlineHit: ride.hit } : null,
     context: { price: p, ema10Travel10m: travel, ema10Direction: travel === null ? null : travel > 0 ? "UP" : travel < 0 ? "DOWN" : "FLAT",
       atrAtVisit10m: r2(atrOf(before, cfg.atrBars)), engine18Levels: liquidity?.read ? (liquidity.data?.levels ?? []).length : null },
