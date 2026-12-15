@@ -593,8 +593,14 @@ test("roll text: at most one wave label; order words need a trading object; roun
 
 test("owner 12/14: 10m-close reads every 10 min in the session, every 30 min outside it; events never slowed; one cap alert a day", async () => {
   const m = await fakeM();
-  assert.equal(regularSessionAzV1(Date.UTC(2026, 11, 14, 13, 30)), true);   // Mon 06:30 AZ
-  assert.equal(regularSessionAzV1(Date.UTC(2026, 11, 14, 20, 0)), false);   // Mon 13:00 AZ
+  // owner 12/15: winter session is 07:30-14:00 AZ (09:30-16:00 New York)
+  assert.equal(regularSessionAzV1(Date.UTC(2026, 11, 14, 13, 30)), false);  // Mon 06:30 AZ winter = pre-open
+  assert.equal(regularSessionAzV1(Date.UTC(2026, 11, 14, 14, 30)), true);   // Mon 07:30 AZ winter = open
+  assert.equal(regularSessionAzV1(Date.UTC(2026, 11, 14, 20, 59)), true);   // Mon 13:59 AZ winter
+  assert.equal(regularSessionAzV1(Date.UTC(2026, 11, 14, 21, 0)), false);   // Mon 14:00 AZ winter = close
+  assert.equal(regularSessionAzV1(Date.UTC(2027, 2, 15, 13, 30)), true);    // Mon 06:30 AZ summer (after the March DST switch)
+  assert.equal(regularSessionAzV1(Date.UTC(2027, 2, 15, 20, 0)), false);    // Mon 13:00 AZ summer = close
+  assert.equal(regularSessionAzV1(Date.UTC(2026, 11, 19, 15, 0)), false);   // Saturday
   assert.equal(regularSessionAzV1(Date.UTC(2026, 11, 14, 4, 0)), false);    // Sun 21:00 AZ (Globex open)
   assert.equal(offHoursReadDueV1(Date.UTC(2026, 11, 14, 4, 0, 50)), true);  // close 04:00Z = :00
   assert.equal(offHoursReadDueV1(Date.UTC(2026, 11, 14, 4, 10, 50)), false);

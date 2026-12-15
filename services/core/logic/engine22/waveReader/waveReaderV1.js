@@ -61,10 +61,15 @@ export function readerPriceFrameV1(inputs, overlay) {
     label: `PRICE FRAME: every price in these facts is ${bt.barsContract ?? "the feed contract"} (the pictures' contract). Engine 22 levels are stored in ${bt.levelsContract ?? "the anchor contract"} and are shown here +${k.toFixed(2)} (owner-approved roll).` };
   return { inputs: { ...inp, priceFrame: frame }, overlay: ov, frame };
 }
-// Regular session (owner's trading hours): Mon-Fri 06:30-13:00 AZ (Arizona has no DST).
+// Regular session (owner 12/15): the US stock session, Mon-Fri 09:30-16:00 New York time.
+// That is 07:30-14:00 AZ in winter and 06:30-13:00 AZ in summer; keying it to New York
+// handles the March / November clock changes (Arizona itself has no DST).
+const NY_PARTS = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const NY_DOW = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 export function regularSessionAzV1(ms) {
-  const d = new Date(ms - 7 * 3600e3), dow = d.getUTCDay(), min = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return dow >= 1 && dow <= 5 && min >= 390 && min < 780;
+  const p = Object.fromEntries(NY_PARTS.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  const dow = NY_DOW[p.weekday], min = Number(p.hour) * 60 + Number(p.minute);
+  return dow >= 1 && dow <= 5 && min >= 570 && min < 960;
 }
 // Off-hours 10m-close reads only on bars whose close is on an N-minute boundary (N=30: closes at :00 and :30).
 export function offHoursReadDueV1(ms, everyMin = 30) {

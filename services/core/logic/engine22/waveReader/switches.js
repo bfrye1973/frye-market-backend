@@ -28,7 +28,7 @@ export function waveReaderSettings(env = process.env) {
     timeoutMs: posNum(env?.ENGINE22_WAVE_READER_TIMEOUT_MS, 240000),
     pollMs: posNum(env?.ENGINE22_WAVE_READER_POLL_MS, 30000),
     // Owner 12/14 09:19 AZ ("set it up for what u just said"): 10m closes are read every 10 min in the regular session
-    // (Mon-Fri 06:30-13:00 AZ) and every ENGINE22_WAVE_READER_OFF_HOURS_MIN (30) min otherwise. Event reads (status change,
+    // (Mon-Fri 09:30-16:00 New York = 07:30-14:00 AZ winter, 06:30-13:00 summer) and every ENGINE22_WAVE_READER_OFF_HOURS_MIN (30) min otherwise. Event reads (status change,
     // gate emergency, stand-down extreme, Engine 3 wake) are never slowed.
     offHoursEveryMin: posNum(env?.ENGINE22_WAVE_READER_OFF_HOURS_MIN, 30),
   };
