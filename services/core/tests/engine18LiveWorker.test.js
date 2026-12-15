@@ -28,7 +28,8 @@ test('minute builder: real trades only, aggressor split, snapshot skipped, unkno
  b.ingest({kind:'TRADE',presence:1,price:7000.25,size:2,aggressor:null,ts:us(4)});              // at ask -> buyer
  const out=b.ingest({kind:'TRADE',presence:1,price:7001,size:1,aggressor:1,ts:us(61)});        // next minute closes prior
  assert.equal(out.length,1);
- assert.deepEqual(out[0],{t:T0,o:7000.25,h:7000.25,l:7000,c:7000.25,v:10,sellAtBid:5,buyAtAsk:5,trades:3});
+ assert.deepEqual(out[0],{t:T0,o:7000.25,h:7000.25,l:7000,c:7000.25,v:10,sellAtBid:5,buyAtAsk:5,trades:3,
+  src:'LIVE',aggressorQty:8,inferredQty:2,unclassifiedQty:0,partialStart:true});   // 8 exchange-flagged + 2 BBO-inferred (estimate)
  assert.equal(b.stats().skippedSnapshot,1);assert.equal(b.stats().unknownAggressor,1);
  assert.deepEqual(b.tick(T0+60+61),[]);assert.equal(b.tick(T0+120+2).length,1,'wall clock closes the open minute');
 });
@@ -127,4 +128,40 @@ test('WATCH lines: nearest owner zone edge below/above price when no drawn line 
  assert.equal(below.countsAsProof,false);assert.match(below.label,/^WATCH 7205.75 · zone top · untested$/);
  const above=s.watchLines.find(w=>w.side==='SELL');
  if(!s.lines.some(l=>l.price>s.price)){assert.ok(above);assert.equal(above.price,7325.25)}
+});
+
+test('minute flow (Dec 13 + 18D Dec 15): provenance, estimate split, invalid totals rejected, completed minutes only',async()=>{
+ const {minuteFlowBars}=await import('../logic/engine18/engine18LiveWorker.js');
+ // LIVE minute: 9 flagged + 2 inferred + 1 unclassified = 12
+ const live={t:T0,o:1,h:2,l:0.5,c:1.5,v:12,buyAtAsk:8,sellAtBid:3,src:'LIVE',aggressorQty:9,inferredQty:2,unclassifiedQty:1,partialStart:false};
+ assert.deepEqual(minuteFlowBars([live]),[{t:T0+60,o:1,h:2,l:0.5,c:1.5,v:12,src:'LIVE',coverage:'FULL',flowValid:true,flowInvalidReason:null,
+  buyAtAsk:8,sellAtBid:3,delta:5,unclassified:1,aggressorQty:9,inferredQty:2}]);
+ // HISTORY minute keeps its source; no live split
+ const h=minuteFlowBars([{t:T0,o:1,h:1,l:1,c:1,v:10,buyAtAsk:6,sellAtBid:3,src:'HISTORY'}])[0];
+ assert.deepEqual([h.src,h.flowValid,h.delta,h.unclassified,h.aggressorQty,h.inferredQty],['HISTORY',true,3,1,null,null]);
+ // 18D example: v=10, buy=12, sell=3 -> rejected, not hidden
+ const bad=minuteFlowBars([{t:T0,o:1,h:1,l:1,c:1,v:10,buyAtAsk:12,sellAtBid:3,src:'HISTORY'}])[0];
+ assert.deepEqual([bad.flowValid,bad.flowInvalidReason,bad.buyAtAsk,bad.sellAtBid,bad.delta,bad.unclassified],[false,'CLASSIFIED_EXCEEDS_TOTAL',null,null,null,null]);
+ assert.equal(minuteFlowBars([{...live,sellAtBid:-1}])[0].flowInvalidReason,'NEGATIVE_QTY');
+ assert.equal(minuteFlowBars([{...live,unclassifiedQty:5}])[0].flowInvalidReason,'SPLIT_MISMATCH');
+ assert.equal(minuteFlowBars([{...live,v:null}])[0].flowInvalidReason,'MISSING_TOTALS');
+ assert.equal(minuteFlowBars([{...live,partialStart:true}])[0].coverage,'PARTIAL_START');
+ assert.deepEqual(minuteFlowBars([{t:'x'},null,{...live,t:T0+7},{...live,t:-60}]),[],'non-minute timestamps dropped');
+ // Worker: flagged + BBO-inferred + unclassified trades; first minute is PARTIAL_START
+ const w=createLiveWorker({profileSession:'SESSION'});
+ for(let i=0;i<45;i++){const ts=(T0+i*60+5)*1e6;
+  w.ingest({kind:'BBO',presence:3,bid:7000,ask:7000.25,ts});
+  w.ingest({kind:'TRADE',presence:1,price:7000.25,size:7,aggressor:1,ts});
+  w.ingest({kind:'TRADE',presence:1,price:7000,size:3,aggressor:2,ts:ts+1000});
+  w.ingest({kind:'TRADE',presence:1,price:7000.25,size:2,ts:ts+2000});       // no flag, at ask -> inferred buy
+  w.ingest({kind:'BBO',presence:3,bid:6999,ask:7001,ts:ts+2500});
+  w.ingest({kind:'TRADE',presence:1,price:7000,size:1,ts:ts+3000})}         // no flag, inside spread -> unclassified
+ const snap=w.snapshot();assert.ok(snap);
+ assert.equal(snap.recentBars.length,5);
+ assert.deepEqual(snap.recentBars.map(b=>b.t),[...snap.recentBars.map(b=>b.t)].sort((a,b)=>a-b),'ascending');
+ assert.ok(snap.recentBars.every(b=>b.t<=snap.t),'only completed minutes (no lookahead)');
+ assert.ok(snap.bar);assert.equal(snap.bar.t,snap.t);
+ assert.deepEqual([snap.bar.src,snap.bar.coverage,snap.bar.flowValid,snap.bar.v,snap.bar.buyAtAsk,snap.bar.sellAtBid,snap.bar.delta,snap.bar.aggressorQty,snap.bar.inferredQty,snap.bar.unclassified],
+  ['LIVE','FULL',true,13,9,3,6,10,2,1]);
+ const first=minuteFlowBars(w.core?.recentMinutes?.(600)??[])[0];if(first)assert.equal(first.coverage,'PARTIAL_START');
 });

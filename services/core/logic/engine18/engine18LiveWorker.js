@@ -106,9 +106,38 @@ const PRIORITY=['NO_DEFENSE_CLUSTER','NO_DEFENSE','ZONE_BREAKDOWN','ZONE_BREAKOU
 // Trades: only LastTrade with presence bit 1 (actual trade); snapshot trades excluded. Aggressor 1 = buyer
 // (lifts the offer -> buyAtAsk), 2 = seller (hits the bid -> sellAtBid). Unknown aggressor: classified by
 // price vs the latest BBO (>= ask buyer, <= bid seller), otherwise volume only. Minute = trade timestamp.
+// Completed minute -> public flow bar (Dec 13, Engine 29 ask; 18D findings Dec 15 applied).
+// t = minute CLOSE (unix s). delta = buyAtAsk - sellAtBid.
+// Provenance: src LIVE (built from live trades) or HISTORY (warm-start minutes from the history plant).
+// LIVE minutes split the classified volume into exchange-flagged aggressor (aggressorQty) and an ESTIMATE
+// inferred from the latest bid/ask when the exchange flag was missing (inferredQty); unclassifiedQty had
+// neither. coverage: FULL, or PARTIAL_START for the first minute after start or after a gap of >1 minute
+// (reconnect / feed gap): that minute may be missing trades. A reconnect inside one minute is not visible
+// here; consumers also check the record's health.reconnects.
+// Inconsistent totals are REJECTED, never hidden: flowValid=false and the flow fields are null.
+const fin=x=>Number.isFinite(x)?x:null;
+const nonneg=x=>x==null||x>=0;
+export function minuteFlowBars(ms){
+ return (ms||[]).filter(m=>m&&Number.isSafeInteger(m.t)&&m.t>0&&m.t%60===0).map(m=>{
+  const src=m.src==='HISTORY'?'HISTORY':'LIVE';
+  const v=fin(m.v),b=fin(m.buyAtAsk),a=fin(m.sellAtBid);
+  const agg=src==='LIVE'?fin(m.aggressorQty):null,inf=src==='LIVE'?fin(m.inferredQty):null,unc=src==='LIVE'?fin(m.unclassifiedQty):null;
+  let reason=null;
+  if(v==null||b==null||a==null)reason='MISSING_TOTALS';
+  else if(!(v>=0&&b>=0&&a>=0&&nonneg(agg)&&nonneg(inf)&&nonneg(unc)))reason='NEGATIVE_QTY';
+  else if(b+a>v)reason='CLASSIFIED_EXCEEDS_TOTAL';
+  else if(src==='LIVE'&&agg!=null&&inf!=null&&unc!=null&&agg+inf+unc!==v)reason='SPLIT_MISMATCH';
+  const ok=reason==null;
+  return {t:m.t+60,o:fin(m.o),h:fin(m.h),l:fin(m.l),c:fin(m.c),v,src,coverage:src==='LIVE'?(m.partialStart?'PARTIAL_START':'FULL'):'FULL',
+   flowValid:ok,flowInvalidReason:reason,
+   buyAtAsk:ok?b:null,sellAtBid:ok?a:null,delta:ok?b-a:null,
+   unclassified:ok?(src==='LIVE'&&unc!=null?unc:v-b-a):null,
+   aggressorQty:ok?agg:null,inferredQty:ok?inf:null}});
+}
 export function createMinuteBuilder({tick=0.25,onTrade=null}={}){
  let cur=null,bid=null,ask=null,lastMinute=null;const stats={trades:0,unknownAggressor:0,unclassified:0,skippedSnapshot:0,lateTrades:0};
- const close=()=>{const m=cur;cur=null;lastMinute=m.t;return {t:m.t,o:m.o,h:m.h,l:m.l,c:m.c,v:m.v,sellAtBid:m.sellAtBid,buyAtAsk:m.buyAtAsk,trades:m.trades}};
+ const close=()=>{const m=cur;cur=null;lastMinute=m.t;return {t:m.t,o:m.o,h:m.h,l:m.l,c:m.c,v:m.v,sellAtBid:m.sellAtBid,buyAtAsk:m.buyAtAsk,trades:m.trades,
+  src:'LIVE',aggressorQty:m.aggressorQty,inferredQty:m.inferredQty,unclassifiedQty:m.unclassifiedQty,partialStart:m.partialStart}};
  return {
   // Returns an array of completed minutes (usually empty or one).
   ingest(msg){
@@ -128,10 +157,12 @@ export function createMinuteBuilder({tick=0.25,onTrade=null}={}){
    if(lastMinute!==null&&t<=lastMinute&&!cur){stats.lateTrades++;return out}
    if(cur&&t<cur.t){stats.lateTrades++;return out}
    if(cur&&t>cur.t)out.push(close());
-   if(!cur)cur={t,o:msg.price,h:msg.price,l:msg.price,c:msg.price,v:0,sellAtBid:0,buyAtAsk:0,trades:0};
+   if(!cur)cur={t,o:msg.price,h:msg.price,l:msg.price,c:msg.price,v:0,sellAtBid:0,buyAtAsk:0,trades:0,
+    aggressorQty:0,inferredQty:0,unclassifiedQty:0,partialStart:lastMinute===null||t-lastMinute>60};
    cur.h=Math.max(cur.h,msg.price);cur.l=Math.min(cur.l,msg.price);cur.c=msg.price;cur.v+=msg.size;cur.trades++;stats.trades++;
    let side=msg.aggressor===1?'B':msg.aggressor===2?'S':null;
-   if(!side){stats.unknownAggressor++;side=ask!=null&&msg.price>=ask?'B':bid!=null&&msg.price<=bid?'S':null;if(!side)stats.unclassified++}
+   if(side)cur.aggressorQty+=msg.size;
+   else{stats.unknownAggressor++;side=ask!=null&&msg.price>=ask?'B':bid!=null&&msg.price<=bid?'S':null;if(side)cur.inferredQty+=msg.size;else{stats.unclassified++;cur.unclassifiedQty+=msg.size}}
    if(side==='B')cur.buyAtAsk+=msg.size;else if(side==='S')cur.sellAtBid+=msg.size;
    if(onTrade)try{onTrade({tsSec:msg.ts/1e6,minute:t,price:msg.price,size:msg.size,side})}catch{}
    return out;
@@ -330,7 +361,7 @@ export function createLiveCore(params={}){
  }
  return {onMinute,watched,addWatchedLevel:x=>{const id=watched.add(x);if(last)last={...last,watchedLevels:watched.snapshot()};return id},
   removeWatchedLevel:id=>{const r=watched.remove(id);if(last)last={...last,watchedLevels:watched.snapshot()};return r},
-  zoneWatcher,zoneFeed,snapshot:()=>last,checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification),
+  zoneWatcher,zoneFeed,snapshot:()=>last,recentMinutes:(n=5)=>minutes.slice(-n),checkpoints:()=>checkpoints.slice(),sweeps:()=>det.events().filter(e=>e.classification),
   // used to rebuild the core when the owner zones file changes (replays this session's minutes)
   sessionMinutes:()=>session.slice(),priorDayInfo:()=>priorDay?{...priorDay}:null};
 }
@@ -384,7 +415,10 @@ export function createLiveWorker(params={}){
    // Engine 3 / Engine 4 alignment (Dec 3): one meaning of BROKEN, size class + votes in the feed, inZone context.
    if(zoneFeed){try{enrichZoneFeed({zoneFeed,zones,lines:linesOut||[],majorLevels,profile,contract:params.contract??null,price:s.price})}catch(e){zoneFeed.enrichError=String(e?.message||e).slice(0,160)}}
    if(zoneFeed){try{zoneFeed.zoneProfiles=zoneProfiles({zones,sp,price:s.price,contract:params.contract??null})}catch(e){zoneFeed.zoneProfilesError=String(e?.message||e).slice(0,160)}}
-   return {...s,lines:linesOut,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
+   // Per-minute aggressor flow (Dec 13, Engine 29 ask): the last completed minutes, t = minute CLOSE (unix s),
+   // matching snapshot t. Point in time: only completed minutes. Consumers dedupe by t.
+   const recentBars=minuteFlowBars(core.recentMinutes?.(5)||[]).filter(b=>Number.isSafeInteger(s.t)&&b.t<=s.t);
+   return {...s,bar:recentBars.find(b=>b.t===s.t)??null,recentBars,lines:linesOut,mapProfile:s.profile,profile,profile3d,majorLevels,...(core.zoneFeed?{zoneFeed,...(zoneFeedError?{zoneFeedError}:{})}:{}),...(ownerZonesInfo?{ownerZones:ownerZonesInfo}:{}),
     ...(core.zoneWatcher?{zones,zoneRecord:zones?zoneRecordRows(zones):null,...(zoneError?{zoneError}:{})}:{})}},
   // Owner zones file changed (owner's current file on main): rebuild the core with the new zones and replay
   // this session's minutes. Owner-zone evidence for the replayed minutes therefore uses the new file;
