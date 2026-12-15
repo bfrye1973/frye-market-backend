@@ -1,5 +1,69 @@
 # Engine 22 — wave-call learning log (Learner)
 
+## 2026-12-15 (Tue) — Run 17 (scheduled, 14:23 AZ)
+
+**Data:** wave-read-inputs since 12/14 21:00Z (24 closed 10m bars 10:20 → 14:10 AZ, 17 pivot events, no more pages). Archive 10m 11/15 → 12/15 13:50 (ESZ6 days +63.75 to March). **Every price in this entry is March (ESH7)** — Lesson #19, one contract; owner ESZ6 numbers in brackets. Charts drawn in /tmp and checked by eye: 4h from 11/15 (archive start), 30m from Minute (0) 11/20, 10m from 12/14 12:00, plus the wave-read chart. Knowledge base read (README, HANDBOOK, LESSONS incl. #16, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES) **plus owner Lessons #17–#20 and Example 11 from open PR #900** (taught today 12:35–12:47). Projects tool OK. Sheet: 15 bot Wave Reads (12/14 14:09 → 12/15 13:37); 3 Wave-End Proposal rows (08:37). Wave Reader AI: 64 saved reads today (1 FAILED, 3 REJECTED). Held log PR #855 (Runs 15 + 16) merged this run (Trader View WAIT, E26 alarm false).
+
+**What happened since Run 16:** owner set Micro (B) end CANDIDATE **7038.75** (12/14 14:00 wick). Overnight up a-b-c: a **7089** → b **7058.75** → c **7126.00** (00:20; Micro (C) 0.618 box 7126.25, zone top 7130). Then down: A **7077.25**, B **7118.50** (06:10), C fell through 7038.75 on the 08:00/08:10 closes, lows 7007.00 → 6992.25 → **6984.50** (11:50; 2.618 × A box 6990.75, zone bottom 6988), bounce to 7022.75 (zone mid 7011 passed). Owner 13:11 recount: **Minute (i) 6961.75 → 7502.00** [6898 → 7438.25], (ii) NOT done, hard limit 6961.75 (PR #901, open). Then the 13:50 bar fell 6987.25 → **6957.50** and **closed 6958.50 — 3.25 under 6961.75**. Next closes 6971.75, 6967.00. Gate OK (owner removed the stop line 12/14 15:03).
+
+### Calls graded (since Run 16, 12/14 14:23 AZ)
+| # | Call (made) | Degree | Status at call | Outcome | Ratio | Tags | Miss type |
+|---|---|---|---|---|---|---|---|
+| 1 | Learner Run 16 up case: 7038.75 = Minute (ii) low / end of expanded-flat Micro (B); (C) targets 7180.25 / 7218.75 | Micro | CANDIDATE | **Pivot RIGHT** (rally to 7126.00, +87); (C) targets **not reached**; low broke 12/15 08:10 | (B) 1.12 × (A) | CLOSE wick; E18 BUY 7051.75 swept | too early (5th low call on this leg) |
+| 2 | Learner Run 16 bear case: decline is not a wave (ii); close < 7046.25 confirms, then 6962.75 | Minute | CANDIDATE | **RIGHT**: 08:10 close through 7046.25; 13:50 close 6958.50 through 6962.75 | — | OPEN / CLOSE | none |
+| 3 | Owner Micro (B) end 7038.75 (12/14 ~15:00) | Micro | CANDIDATE | **HELD 18 h**, then **FAILED** 12/15 08:10 | — | OVERNIGHT held; OPEN broke | too early |
+| 4 | Owner (after the fact, 12:35–12:45): up a-b-c 7089 / 7058.75 / **7126.00** | Submicro | label | all three **HELD** as pivots | c 1.34 × a | OVERNIGHT 00:20; box 7126.25 + zone top 7130 | none — but **no bot proposed 7126** (02:22 read: "missed by 0.25 … no proposal, C only 0.62 × A") → Lesson #17 |
+| 5 | Owner (after the fact): down A 7077.25 / B 7118.50 / **C 6984.50** | Submicro | label | A, B **HELD**; C **FAILED 2 h later** (13:50 close 6958.50) | C 2.75 × A at 6984.50 → **3.30 × A** at 6957.50 | MIDDAY 11:50; 2.618 box 6990.75 + zone bottom 6988; reaction to zone mid 7011 came (7022.75) | too early on the hold (the reaction part of Lesson #17 was right) |
+| 6 | Owner 13:11 Minute recount: (i) 6961.75 → 7502, (ii) NOT done, hard limit 6961.75 | Minute | CANDIDATE | **Hard limit closed through 40 min later** (13:50 close 6958.50, −3.25); closes since back above | (ii) 1.008 of (i) by wick | CLOSE; one heavy bar | rule line on a 4h double bottom — see count check |
+| 7 | Bot reads overnight (8) + RTH (7) | all | CANDIDATE | Bear case first in every read; levels behaved as written. 08:37 → 13:37 said "count dead, owner to recount" ✓ | — | — | **silent proposer again**: no APPROACH at 7126 (00:20) or 6990.75/6988 (10:50, 11:50) |
+| 8 | Wave Reader AI 14:01: Minute / Micro / Submicro DEAD, scanner W3 down CANDIDATE, wave-end view NONE | all | CANDIDATE | matches the picture | — | CLOSE | none; it did not name 6961.75 (PR #901 not live) |
+
+Totals: Learner bear case right; Learner up case pivot right, targets missed; owner 7038.75 held 18 h then failed; owner a-b-c up and A, B down held; owner C 6984.50 failed in 2 h; owner 13:11 hard limit closed through in 40 min.
+Lesson check: L#2/#4 CANDIDATE wording ✓ everywhere. L#3 no rescue ✓. L#8 bear case first ✓ (bots, AI). **Lesson #16** ✓ applied below. **Lesson #17** (new): both live examples were reached with no bot alert; on the 6984.50 one the reaction to the midline came, but the low did not hold. **Lesson #19**: bots still mixed bases (12/15 08:37 "Intermediate origin 6899.00" written as the next line while the 13:37 read gave 6962.75) — every bot read now carries both, which is error-prone.
+RULE C1: gate OK all run (stop line removed by the owner). Trade outcomes still not in the Sheet → no with/without-gate win rate.
+
+### Wave-End Proposals
+- Column L: rows 6–8 (12/15 08:37, Minute / Micro / Submicro RULE BREAK, extreme 7014.75) graded **EARLY** — the leg ran to 6957.50.
+- Wave ends since Run 16 with NO proposal row: **5** — Micro (B) 7038.75 (12/14 14:00), Submicro c 7126.00 (00:20), A 7077.25, B 7118.50 (06:10), C 6984.50 (11:50). Brian set all five (12/14 evening, 12/15 12:35–12:45).
+- Hit rate, all rows (7 resolved): RIGHT 0 / EARLY 7 / LATE 0 / WRONG 0. Minute 0/2 · Subminute 0/1 · Micro 0/2 · Submicro 0/2. By wave: C 0/5, B 0/2; W2–W5 and A none proposed.
+- **Headline (called before Brian / all wave ends): 0 / 5 today; 0 / 12 since 12/09.**
+- Repeat: RULE BREAK rows naming the breaking bar's wick as the extreme — now **7 of 7 EARLY** (Lessons row 18, pending owner review). Silent proposer at fib-box + zone-edge turns — now covered by owner Lesson #17 (no new row).
+
+### Repeat-miss count
+too early 13 → **16** (Run 16 up case; owner 7038.75; owner C 6984.50 — L#2/#4/#14 cover it) · RULE BREAK extreme at break bar **7/7** (row 18 pending) · ES flat / C legs past 2.5 × A: **4 of 4** (2.52, 3.61, 2.67, now 3.30) — row 16 pending · double bottom as P14 C 3 (row 17 pending) · wrong degree 4+ (row 12 pending) · fib box at zone edge not proposed: 2 today → owner Lesson #17. **No new Lessons Learned row** (every repeat is covered by an owner lesson or a pending row).
+Watch (not a row): on this falling leg every low called a wave end has failed — 7209.50, 7163.25, 7052.50, 7038.75, 6984.50 (5 of 5). In all five the 4h lower-high staircase from 7502 was unbroken.
+
+### Ratio table additions
+| Degree | Wave | Ratio | Case |
+|---|---|---|---|
+| Submicro | up a-b-c from 7038.75: b / c | b 0.60 of a · c **1.34 × a** | a 50.25 (→7089), b 7058.75, c 67.25 (→7126.00) |
+| Submicro | down A-B-C from 7126.00: B / C | B **0.85** of A · C **2.75 × A** (owner) → **3.30 × A** to 6957.50 | A 48.75, B 41.25, C 134.00 → 161.00 |
+| Micro | (B) depth | 1.12 × (A) at 7038.75 → 1.70 × (A) to 6957.50 | (A) 141.50 |
+| Minute (owner 13:11) | (ii) depth | **1.008 of (i)** by wick · 1.006 by close | (i) 540.25; 7502 → 6957.50 = 544.50 |
+| Note | ES C legs vs A | 2.52 · 3.61 · 2.67 · 3.30 | the textbook 1.0–1.618 band has not held once |
+
+### Current count check (4h, 30m, 10m)
+- **Higher degree (4h):** the whole rise 6961.75 → 7502 is now fully retraced: a 4h double bottom with the 11/20 Primary W4 low, the last 4h bar closing at its low. Lower-high staircase from 7502 intact (7366 → 7196.75 → 7126 → 7118.50 → 7034.25 → 7022.75).
+- **Rules:** owner Minute (ii) hard limit 6961.75 (= Primary W4 low) broken on a 10m close by 3.25 (13:50), just outside the 3.00 band; closes since back above. R1 → **owner to recount.** Basis note: 6961.75 is the ESZ6 low + 63.75, not a March print.
+- **BEAR CASE first:** 6961.75 → 7502 was 3 waves and the Primary W4 low did not hold → Primary W4 is not over (or a bigger flat). Confirms on more 10m closes < 6961.75 and a new low < 6957.50. Weakens > 7022.75 / 7034.25; dies > 7118.50.
+- **Lesson #16:** the 3-wave rise 6961.75 → 7502 is done; the degree above is not finished (P-W4 low taken) → that rise = **(A)** of a bigger flat (owner's "Minor 1 (or A)", PR #901). **(B)** = the fall from 7502, now 1.008 × (A); expanded-flat (B) zone 1.05–1.382 × (A) = **6934.75 → 6755.50** (1.236 = 6834.25). **(C)** after (B): up, ≥ the 7502 area (C = 1.272–1.618 × (A) from the (B) low).
+- **Up case (CANDIDATE):** 6957.50 = a sweep of the P-W4 low with closes back above (Lesson #14 shape). Must hold 6957.50; P14 applies (first bounce = B, retest = C) before any wave 1. Confirm: 5 up + 10m close > 7034.25, then > 7118.50; owner confirms.
+- **Status: CANDIDATE. Nothing CONFIRMED.**
+- **Levels (10m closes, March):** down 6961.75 (hard limit) → 6957.50 (low) → 6934.75 (1.05) → 6834.25 (1.236) → 6755.50 (1.382). Up 6984.50 / 6988 (zone bottom) → 7011 (mid) → 7022.75 / 7034.25 (lower highs, zone top) → 7118.50.
+
+### Flags
+- PR #901 (owner Minute card, hard limit 6961.75) and PR #900 (Lessons #17–#20) are still open; the hard limit was closed through before the card went live. — pending owner review
+- The 6961.75 line is a translated ESZ6 low; check it on the March chart (Lesson #19) before calling R1 final. — pending owner review
+- Sheet History tabs still have no 12/11, 12/14 or 12/15 owner rows. — pending owner review
+
+### Waiting for Brian
+1. **Recount:** 13:50 10m close 6958.50 is 3.25 under your new Minute hard limit 6961.75 (P-W4 low). Keep the count (inside tolerance), or (A)-(B)-(C) flat / P-W4 not over? — pending owner review
+2. Lessons Learned row 18 (RULE BREAK rows: no extreme or must hold until the ~2 h reaction): now 7 of 7 EARLY. Yes or no. — pending owner review
+3. Friday's proposals (row 16 reworded — now 4 of 4 ES C legs past 2.5 × A; row 17; proposer default when the count is dead): yes or no. — pending owner review
+4. Carried: Lessons row 12, Lesson #14 rule 3 strict, Run 9 wording. — pending owner review
+
+---
+
 ## 2026-12-14 (Mon) — Run 16 (scheduled, 14:23 AZ)
 
 **Data:** wave-read-inputs since 12/13 22:00Z (24 closed 10m bars to 14:10 AZ, 18 events, no more pages). Archive 10m 11/18 → 12/14 13:50 (each day keeps its own contract since #869: ESZ6 to 12/11, ESH7 from 12/13). **Every price in this entry is ESH7** (ESZ6 + 63.75). Run 15 used ESZ6; the cards show ESH7 since #859 / #864. Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from Minute (0) 7046.25, 10m from 12/10 22:00, plus the wave-read chart. Knowledge base read (README, HANDBOOK, LESSONS incl. #16, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES). Projects tool OK. Sheet: still no History rows for the 12/11 or 12/14 owner counts (they are in owner-anchors: #858, #859, #867); 11 bot Wave Reads since Run 15 (09:40 → 14:09); 2 new Wave-End Proposal rows (14:09). Wave Reader AI: 97 reads today (42 FAILED 03:01–09:21, spend limit).
