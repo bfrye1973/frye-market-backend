@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
-import {buildW4CTargetsV1,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE,MICRO_B_1214_STAGE,SUBMICRO_C_IN_MICRO_B_1214_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
+import {buildW4CTargetsV1,MINUTE_II_1215_STAGE,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE,MICRO_B_1214_STAGE,SUBMICRO_C_IN_MICRO_B_1214_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
 import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1,cLowBreachV1,cLowBreachStoreIdV1,C_LOW_BREACH_STATES,
   SUBMINUTE_W2_STAGE,SUBMICRO_SUPERSEDED_STAGE,completionLevelsStatusV1,firstCloseAboveV1} from "./minuteIiiSubmicro2V1.js";
@@ -12,6 +12,9 @@ import {SUBMICRO_TRIANGLE_WAIT_STAGE,SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE,trian
 
 const DEGREES = ["submicro", "micro", "subminute"];
 const finite = x => typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null;
+// Owner 12/15: the Minute (ii) card (MINUTE_II_1215_STAGE) has its own hard limit (6898.00); the older Submicro / Micro commits that wrote
+// the 12/11 Minute (ii) hard-limit kill (6982.50) onto the Minute card no longer touch it.
+const liveMinute = nov29 => (nov29?.minute?.stage === MINUTE_II_1215_STAGE ? null : nov29?.minute);
 const validKey = x => typeof x === "string" && /^[a-z0-9]+$/i.test(x);
 const originMs = {
   micro: Date.parse("2026-10-15T13:30:00.000Z"),
@@ -1112,7 +1115,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
           // From 15:32Z (Minute (ii) C): passed / next tags. From 20:03Z (owner 12/07 13:03 AZ): running C low on closed 10m
           // bars, level touches at the bar close and the C wave-end CANDIDATE / KILLED state (minuteW2CWaveEndV1.js).
           if(w5Card.stage===PARENT_W2_C_STAGE_NAME){
-            const we=minuteW2CWaveEndCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
+            const we=minuteW2CWaveEndCommit({card:w5Card,minute:liveMinute(nov29),disk,updates,bars10m,now});
             if(we)assignScenario.push(we);
             assignScenario.push(parentW2CNextTags(w5Card));
           }
@@ -1120,14 +1123,14 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         }
         // Owner 12/08 (from 13:12Z): Submicro 1 up / Submicro 2 down (only its own fibs) + the kept Minute (ii) C wave end.
         if(w5Card?.stage===SUBMICRO_W2_IN_W3_STAGE){
-          const c=submicro2InMinuteIiiCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
+          const c=submicro2InMinuteIiiCommit({card:w5Card,minute:liveMinute(nov29),disk,updates,bars10m,now});
           if(c)assignScenario.push(c);
           continue;
         }
         // Owner 12/08 15:03 AZ (from 22:03Z): neutral Submicro card (count superseded by the Subminute A-B-C). Only the kept Minute (ii)
         // C wave end runs on it (part (a): no hard limit, no Submicro 2 low on this card, so nothing else fires).
         if(w5Card?.stage===SUBMICRO_SUPERSEDED_STAGE){
-          const c=submicro2InMinuteIiiCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
+          const c=submicro2InMinuteIiiCommit({card:w5Card,minute:liveMinute(nov29),disk,updates,bars10m,now});
           if(c)assignScenario.push(c);
           continue;
         }
@@ -1136,10 +1139,10 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         // the 22:03Z-17:51Z Subminute card used (so the Minute card is unchanged); (3) the two watch lines.
         if(w5Card?.stage===SUBMICRO_TRIANGLE_WAIT_STAGE||w5Card?.stage===SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE){
           const inputs=w5Card.minuteIiCInputs&&typeof w5Card.minuteIiCInputs==="object"?w5Card.minuteIiCInputs:null;
-          const c1=inputs?submicro2InMinuteIiiCommit({card:inputs,minute:nov29.minute,disk,updates,bars10m,now}):null;
+          const c1=inputs?submicro2InMinuteIiiCommit({card:inputs,minute:liveMinute(nov29),disk,updates,bars10m,now}):null;
           if(c1)assignScenario.push(c1);
           if(w5Card.killRule){
-            const c2=subminuteW2Commit({card:w5Card,minute:nov29.minute,submicro:inputs,disk,updates,bars10m,now});
+            const c2=subminuteW2Commit({card:w5Card,minute:liveMinute(nov29),submicro:inputs,disk,updates,bars10m,now});
             if(c2)assignScenario.push(c2);
           }
           const c3=submicroTriangleWatchCommit({card:w5Card,disk,updates,bars10m,now});
@@ -1156,23 +1159,23 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         if(w5Card?.stage===MICRO_B_1214_STAGE||w5Card?.stage===SUBMICRO_C_IN_MICRO_B_1214_STAGE){
           if(w5Card.stage===SUBMICRO_C_IN_MICRO_B_1214_STAGE){
             const h=w5Card.p14History&&w5Card.p14History.stage===SUBMICRO_P14_C_RETEST_STAGE?w5Card.p14History:null;
-            const c0=h?submicroP14Commit({card:h,minute:nov29.minute,disk,updates,bars10m,now,aVoid:false}):null;
+            const c0=h?submicroP14Commit({card:h,minute:liveMinute(nov29),disk,updates,bars10m,now,aVoid:false}):null;
             if(c0)assignScenario.push(c0);
           }
-          const c1=submicroRedBCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
+          const c1=submicroRedBCommit({card:w5Card,minute:liveMinute(nov29),disk,updates,bars10m,now});
           if(c1)assignScenario.push(c1);
           continue;
         }
         if(w5Card?.stage===SUBMICRO_RED_B_STAGE||w5Card?.stage===SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE){
           const h=w5Card.p14History&&w5Card.p14History.stage===SUBMICRO_P14_C_RETEST_STAGE?w5Card.p14History:null;
-          const c0=h?submicroP14Commit({card:h,minute:nov29.minute,disk,updates,bars10m,now,aVoid:w5Card.stage!==SUBMICRO_RED_B_STAGE}):null;
+          const c0=h?submicroP14Commit({card:h,minute:liveMinute(nov29),disk,updates,bars10m,now,aVoid:w5Card.stage!==SUBMICRO_RED_B_STAGE}):null;
           if(c0)assignScenario.push(c0);
-          const c1=w5Card.stage===SUBMICRO_RED_B_STAGE?submicroRedBCommit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now}):null;
+          const c1=w5Card.stage===SUBMICRO_RED_B_STAGE?submicroRedBCommit({card:w5Card,minute:liveMinute(nov29),disk,updates,bars10m,now}):null;
           if(c1)assignScenario.push(c1);
           continue;
         }
         if(w5Card?.stage===SUBMICRO_P14_C_RETEST_STAGE){
-          const c=submicroP14Commit({card:w5Card,minute:nov29.minute,disk,updates,bars10m,now});
+          const c=submicroP14Commit({card:w5Card,minute:liveMinute(nov29),disk,updates,bars10m,now});
           if(c)assignScenario.push(c);
           continue;
         }
@@ -1234,8 +1237,34 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
       // Owner 12/08 15:03 AZ (from 22:03Z): the Subminute (2) card. Runs after the Submicro card so the kept Minute (ii) C wave end has
       // set the running C low (commits run in order).
       if(nov29.subminute?.stage===SUBMINUTE_W2_STAGE){
-        const c=subminuteW2Commit({card:nov29.subminute,minute:nov29.minute,submicro:nov29.submicro,disk,updates,bars10m,now});
+        const c=subminuteW2Commit({card:nov29.subminute,minute:liveMinute(nov29),submicro:nov29.submicro,disk,updates,bars10m,now});
         if(c)assignScenario.push(c);
+      }
+    }
+    // Owner 12/15: Minute (ii) not done. Closed 10m bars from the decision time: a lower low updates the (ii) low so far (and the boxes it
+    // reached); the first 10m close below the hard limit = Minute count dead (R1, owner recounts).
+    if(nov29?.minute?.stage===MINUTE_II_1215_STAGE){
+      const m=nov29.minute,hl=finite(m.hardLimit?.price),fromMs=Date.parse(m.ownerDecision?.fromUtc??"");
+      const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
+      const closed=(Array.isArray(bars10m)?bars10m:[]).map(b=>({t:bms(b),l:Number(b?.low??b?.l),c:Number(b?.close??b?.c)}))
+        .filter(b=>Number.isFinite(b.t)&&Number.isFinite(b.l)&&Number.isFinite(b.c)&&b.t+660000<=now&&Number.isFinite(fromMs)&&b.t+600000>fromMs).sort((a,b)=>a.t-b.t);
+      for(const b of closed){
+        if(m.lowSoFar&&b.l<m.lowSoFar.price&&hl!==null&&b.l>hl){
+          const az=new Date(b.t-7*3600000).toISOString();
+          m.lowSoFar={...m.lowSoFar,price:b.l,dateAz:az.slice(0,10),timeAz:az.slice(11,16),source:"ES_10M_COMPLETED_OHLC",label:`(ii) low so far ${b.l.toFixed(2)} (${az.slice(5,10).replace("-","/")} ${az.slice(11,16)} AZ, 10m) — not the end`};
+          m.waveEnd={...m.waveEnd,price:b.l,label:`(ii) NOT DONE — low so far ${b.l.toFixed(2)}`};
+          m.levels=(m.levels||[]).map(l=>l.status==="WATCH"&&b.l<=l.price&&l.levelType!=="MINUTE_II_HARD_LIMIT"?{...l,status:"TOUCHED",touchBarStartUtc:new Date(b.t).toISOString()}:l);
+        }
+        if(hl!==null&&b.c<hl&&!m.countDead){
+          const lbl=`10m close ${b.c.toFixed(2)} below the Minute (i) start / hard limit ${hl.toFixed(2)}: count dead (R1), owner recounts`;
+          m.countDead={reason:"MINUTE_I_START_CLOSE_BELOW",line:hl,closeUtc:new Date(b.t+600000).toISOString(),barStartUtc:new Date(b.t).toISOString(),close:b.c,label:lbl};
+          m.status="COUNT_DEAD"; m.headline=`MINUTE — COUNT DEAD: ${lbl}`;
+          m.mustHold={...m.mustHold,status:"BROKEN",brokenAtUtc:m.countDead.closeUtc};
+          m.waveEnd={...m.waveEnd,status:"KILLED",label:`(ii) count dead: ${lbl}`};
+          // Same start line on the Minor card (Minor 1 (or A) from the same low): dead too.
+          const mi=nov29.minor;
+          if(mi&&finite(mi.hardLimit?.price)===hl){mi.countDead={...m.countDead,label:`Minor 1 start broken: ${lbl}`};mi.status="COUNT_DEAD";mi.headline=`MINOR — COUNT DEAD: ${lbl}`;}
+        }
       }
     }
     const roadmap=root.ownerWaveRoadmap,oldRoadmap=previousWavelength?.ownerWaveRoadmap;
