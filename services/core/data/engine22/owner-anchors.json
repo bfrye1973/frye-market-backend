@@ -338,6 +338,22 @@
       "ownerQuoteAz": "2026-12-15 14:59",
       "decision": "Submicro card = the bot's count: A 7126.00 -> 6984.50, B 7022.75, C DOWN now (ESH7). C boxes = B - A x 0.618 / 0.786 / 1.000 / 1.272 / 1.382 / 1.618 = 6935.25 / 6911.50 / 6881.25 / 6842.75 / 6827.25 / 6793.75. Wrong on a 10m close above 7022.75 (B). Micro card = the drop from 7126.00 still running, low so far 6957.50, C up next once it ends (owner confirms); no flat labels (the owner 0-A-B broke the 1.618 limit). Stop line stays OFF. Minute / Minor stay dead until the owner answers the Primary 4 question.",
       "source": "Owner 2026-12-15 14:57-14:59 AZ via Engine 22 Manager"
+    },
+    {
+      "id": "primary-4-still-running-20261215",
+      "decisionDate": "2026-12-15",
+      "degrees": [
+        "minute",
+        "minor",
+        "intermediate",
+        "primary"
+      ],
+      "effectiveFromUtc": "2026-12-15T22:07:00Z",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "primary 4 stillrunning yes",
+      "ownerQuoteAz": "2026-12-15 15:07",
+      "decision": "Answer to 'Is Primary 4 still running, with this drop as its last leg down?': YES. The 11/20 low (6898.00 Dec = 6961.75 Mar) was not the Primary 4 end (a 10m close 6958.50 Mar at 13:50 AZ went below it). Minute (i)/(ii) and Minor 1 (or A) from 6898.00 are void: both cards show NO COUNT inside Primary 4 until the owner labels the last leg. Micro / Submicro (bot count, 14:59) unchanged. Intermediate / Primary cards: next update (owner to confirm the Primary 4 legs).",
+      "source": "Owner 2026-12-15 15:07 AZ via Engine 22 Manager"
     }
   ],
   "anchors": [

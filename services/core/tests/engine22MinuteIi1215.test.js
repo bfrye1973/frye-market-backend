@@ -51,3 +51,15 @@ test("Minor card from the decision time: Minor 1 (or A) UP CANDIDATE from 6898.0
   assert.ok(!JSON.stringify({h: mi.headline, w: mi.waves, l: mi.levels}).includes("7314.25"));
   assert.notEqual(build(T - 60000).minor?.stage, "MINOR_1_UP_IN_PROGRESS_1215");
 });
+
+test("owner 12/15 15:07 (Primary 4 still running): Minute and Minor = NO COUNT (not live, not dead)", async () => {
+  const {cardIsLiveV1} = await import("../logic/engine22/gate/countGateV1.js");
+  const {cardHealthV1} = await import("../logic/engine22/health/cardHealthV1.js");
+  const r = build(Date.parse("2026-12-15T22:08:00Z"));
+  for (const k of ["minute", "minor"]) {
+    assert.equal(r[k].stage, "NO_COUNT_INSIDE_PRIMARY_4_1215");
+    assert.equal(cardIsLiveV1(r[k]), false);
+    assert.notEqual(cardHealthV1(r[k]).state, "DEAD");
+  }
+  assert.equal(build(Date.parse("2026-12-15T22:06:00Z")).minute.stage, "MINUTE_II_DOWN_NOT_DONE_1215");
+});

@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, primary4Running1215FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
@@ -2183,6 +2183,19 @@ export const MINOR_1_1215_STAGE = "MINOR_1_UP_IN_PROGRESS_1215";
 // Owner 12/15 14:59 AZ (decision micro-submicro-bot-count-20261215): Submicro = A-B-C down (bot count), C running, six C boxes
 // (B - A x 0.618 .. 1.618; tight, P3); wrong on a 10m close above B. Micro = the drop from the A start still running (labels open), low
 // so far tracked by the touch layer. Both keep the owner-removed stop line (gate OWNER_REMOVED, trade permission unchanged).
+// Owner 12/15 15:07 AZ (decision primary-4-still-running-20261215): Primary 4 still running; the Minute / Minor counts from 6898.00 are
+// void. Both cards = NO COUNT (no active wave: the count gate reads NOT_LIVE, card health is not DEAD, so the stand-down alarm ends).
+export const NO_COUNT_INSIDE_P4_1215_STAGE = "NO_COUNT_INSIDE_PRIMARY_4_1215";
+export function applyPrimary4Running1215V1(cards, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const mk = (degree, old) => ({ degree, activeWave: null, direction: null, stage: NO_COUNT_INSIDE_P4_1215_STAGE, status: "NO_COUNT",
+    headline: `${degree.toUpperCase()} — NO COUNT: Primary 4 still running (owner 12/15 15:07 AZ); the drop from the 12/02 high is its last leg. ${degree === "minor" ? "Minor" : "Minute"} labels wait for the owner.`,
+    levels: [], waves: [], hardLimit: null, killRule: old?.killRule ? { ...old.killRule, ownerRemoved: true } : null,
+    previousView: old ? { stage: old.stage ?? null, untilUtc: dec.fromUtc, note: `${old.headline ?? ""}`.slice(0, 200) } : null,
+    ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz },
+    researchOnly: true, noExecution: true, noPermissionCreated: true });
+  return { ...cards, minute: mk("minute", cards.minute), minor: mk("minor", cards.minor) };
+}
 export const SUBMICRO_C_1215_STAGE = "SUBMICRO_C_DOWN_BOT_COUNT_1215";
 export const MICRO_DOWN_1215_STAGE = "MICRO_DROP_RUNNING_1215";
 const SUBMICRO_C_1215_RATIOS = [0.618, 0.786, 1, 1.272, 1.382, 1.618];
@@ -2294,7 +2307,9 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner 12/15 13:16 AZ: Minute (i) from the Primary 4 low, (ii) not done (point in time).
   const recount2 = recount1 ? applyMinuteIi1215V1(recount1, card, minuteIi1215FromUtcV1(anchors), t) : null;
   // Owner 12/15 14:59 AZ: Micro / Submicro = the bot count (point in time).
-  const recount = recount2 ? applyMicroSubmicro1215V1(recount2, card, microSubmicro1215FromUtcV1(anchors), t) : null;
+  const recount3 = recount2 ? applyMicroSubmicro1215V1(recount2, card, microSubmicro1215FromUtcV1(anchors), t) : null;
+  // Owner 12/15 15:07 AZ: Primary 4 still running -> Minute / Minor NO COUNT (point in time).
+  const recount = recount3 ? applyPrimary4Running1215V1(recount3, primary4Running1215FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",

@@ -104,6 +104,15 @@ export const MINUTE_II_1215_ROLES = ["minute.ii1215.i.low", "minute.ii1215.i.hig
 // B 7022.75, C down now; ESH7 prices) and Micro = the drop from 7126.00 still running (labels open). Point in time from the decision.
 export const MICRO_SUBMICRO_1215_ROLES = ["submicro.s1215.a.high", "submicro.s1215.a.low", "submicro.s1215.b.high", "micro.m1215.high", "micro.m1215.low.so.far"];
 export const MICRO_SUBMICRO_1215_DECISION_ID = "micro-submicro-bot-count-20261215";
+// Owner 2026-12-15 15:07 AZ ("primary 4 stillrunning yes"): Primary 4 did not end at the 11/20 low; the drop from the 12/02 high is its
+// last leg. The Minute (i)/(ii) and Minor 1 (or A) counts from 6898.00 are void; those cards show "no count" until the owner labels.
+export const PRIMARY_4_RUNNING_1215_DECISION_ID = "primary-4-still-running-20261215";
+export function primary4Running1215FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === PRIMARY_4_RUNNING_1215_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null} : null;
+}
 export function microSubmicro1215FromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MICRO_SUBMICRO_1215_DECISION_ID) : null;
   if (!d || d.status === "WITHDRAWN") return null;
