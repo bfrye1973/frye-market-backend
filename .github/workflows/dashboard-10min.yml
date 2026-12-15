@@ -1,7 +1,12 @@
 name: dashboard-10min (github-runner, debug-publish)
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even when ES futures are closed (weekend)"
+        required: false
+        default: "false"
   schedule:
     # Start at 5:30 AM Phoenix
     # 5:30 AM Phoenix = 12:30 UTC
@@ -13,7 +18,25 @@ on:
     - cron: "0,10,20,30,40,50 13-20 * * 1-5"
 
 jobs:
+  es_window:
+    # Owner Dec 15 2026: run only during ES futures hours (Sun 17:00 CT -> Fri close + 3 h grace),
+    # not all weekend. A manual run can override with the input force=true.
+    name: ES futures window gate
+    runs-on: ubuntu-latest
+    outputs:
+      open: ${{ steps.gate.outputs.open }}
+      reason: ${{ steps.gate.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - id: gate
+        run: python3 scripts/es_futures_window.py --grace-hours 3
+
   tenmin:
+    needs: es_window
+    if: needs.es_window.outputs.open == 'true' || (github.event_name == 'workflow_dispatch' && inputs.force == 'true')
     name: Build & Publish Intraday (10m — debug)
     runs-on: ubuntu-latest
     timeout-minutes: 30
