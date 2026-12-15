@@ -8,9 +8,11 @@ import fs from "fs";
 import path from "path";
 import { regularSessionState } from "../cardsV2Switch.js";
 import { stockPhaseAt } from "./sessions.js";
+import { esSessionLabel, globexSessionOf } from "./futuresParticipation.js";
 
 export const EXTENDED_SESSIONS = Object.freeze(["PRE", "POST"]);
 const SESSIONS = new Set(["REGULAR", ...EXTENDED_SESSIONS]);
+// history?source=INDEX_FUTURES&date=<Globex trade date> reads the futures stream's log.
 
 export const DEFAULT_VOLUME_TURN_DIR = "/var/data/replay/engine25-volume-turn";
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -86,6 +88,7 @@ function compactTurn(t) {
   return {
     sourceTimestamp: t?.sourceTimestamp ?? null,
     session: t?.session ?? "REGULAR",
+    source: t?.source === "INDEX_FUTURES" ? "INDEX_FUTURES" : "STOCK_CARDS_V2",
     candleStartUtc: t?.candleStartUtc ?? null,
     availableAtUtc: t?.availableAtUtc ?? null,
     read: t?.read ?? null,
@@ -139,6 +142,34 @@ export function currentBody({ dir, nowMs = Date.now() } = {}) {
     markersFile: mf.markersFile,
     markersReason: mf.markersReason,
     ...extendedBody({ d, date, state, nowMs }),
+    ...futuresBody({ d, state, nowMs }),
+  };
+}
+
+// Session of the moment (read time): SESSION_CLOSED only when ES itself is closed. INDEX_FUTURES
+// stream freshness: STALE when not updated for 20 min while ES is open (never "no turn").
+function futuresBody({ d, state, nowMs }) {
+  const esSession = esSessionLabel(nowMs, stockPhaseAt(nowMs).phase);
+  const f = state?.futures && typeof state.futures === "object" ? state.futures : null;
+  if (!f) return { esSession };
+  const upd = Date.parse(String(f.updatedAt || ""));
+  const age = Number.isFinite(upd) ? Math.max(0, nowMs - upd) : null;
+  const esOpen = globexSessionOf(nowMs).open;
+  // The stream's own state: STALE when not updated, its unknown reads (FUTURES_UNAVAILABLE,
+  // WAITING_FIRST_CANDLE, UNKNOWN, ...) pass through; OK only when it read OK and is fresh.
+  const futuresStatus = streamStatus({ stream: f, open: esOpen, nowMs, closedLabel: "SESSION_CLOSED" });
+  const futuresReason = futuresStatus === "OK" ? null : codeOnly(f.status?.reason || f.sequenceStatus?.reason || futuresStatus);
+  const td = typeof f.tradeDate === "string" && DATE_RE.test(f.tradeDate) ? f.tradeDate : null;
+  return {
+    esSession,
+    futuresStatus,
+    futuresReason,
+    ...(f.lowerConfidence ? { futuresLowerConfidence: true } : {}),
+    futuresStateAgeMs: age,
+    ...(() => {
+      const fm = td ? markersFileFor(d, td, "FUTURES") : { markers: [], markersFile: "NOT_FOUND", markersReason: "MARKERS_NOT_FOUND" };
+      return { futuresMarkers: fm.markers, futuresMarkersFile: fm.markersFile, futuresMarkersReason: fm.markersReason };
+    })(),
   };
 }
 
@@ -179,13 +210,17 @@ function extendedBody({ d, date, state, nowMs }) {
 
 /** GET /live/engine25-volume-turn/history?date=YYYY-MM-DD */
 // session: REGULAR (default, unchanged) | PRE | POST.
-export function historyBody({ dir, date, session } = {}) {
+export function historyBody({ dir, date, session, source } = {}) {
   const ds = String(date || "");
   if (!DATE_RE.test(ds) || !Number.isFinite(Date.parse(`${ds}T12:00:00Z`))) {
     return { code: 400, body: { ok: false, reason: "BAD_DATE", expected: "YYYY-MM-DD" } };
   }
-  const sess = session === undefined || session === null || session === "" ? "REGULAR" : String(session).toUpperCase();
-  if (!SESSIONS.has(sess)) {
+  const futures = String(source || "").toUpperCase() === "INDEX_FUTURES";
+  if (source && !futures && String(source).toUpperCase() !== "STOCK_CARDS_V2") {
+    return { code: 400, body: { ok: false, reason: "BAD_SOURCE", expected: ["STOCK_CARDS_V2", "INDEX_FUTURES"] } };
+  }
+  const sess = futures ? "FUTURES" : session === undefined || session === null || session === "" ? "REGULAR" : String(session).toUpperCase();
+  if (!futures && !SESSIONS.has(sess)) {
     return { code: 400, body: { ok: false, reason: "BAD_SESSION", expected: [...SESSIONS] } };
   }
   const d = dirOf(dir);
@@ -219,7 +254,7 @@ export function historyBody({ dir, date, session } = {}) {
     code: 200,
     body: {
       ok: true, shadowOnly: true, evidenceOnly: true, date: ds,
-      ...(sess === "REGULAR" ? {} : { session: sess, lowerConfidence: true }),
+      ...(futures ? { source: "INDEX_FUTURES", tradeDate: ds } : sess === "REGULAR" ? {} : { session: sess, lowerConfidence: true }),
       sequenceStatus: mf.sequenceStatus, markers, markersFile: mf.markersFile, markersReason: mf.markersReason,
       readings, reason,
     },

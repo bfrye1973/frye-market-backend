@@ -30,6 +30,9 @@ export const SEQ_DEFAULTS = Object.freeze({
 });
 export const WEAKEN_METRICS = Object.freeze(["stocksUpPct", "volumeBuyPct"]);
 export const BURST_FLIP_METRICS = Object.freeze(["volumeBuyPct", "rvolDirectionalPct"]);
+// Optional cfg keys (defaults = the stock-cards rules above, unchanged): weakenMetrics,
+// burstFlipMetrics, unusualKey. Used only by the INDEX_FUTURES source (same rule shapes on
+// futures metrics, docs/engines/VOLUME_TURN_ADDON.md "Overnight from index futures").
 
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
@@ -110,7 +113,7 @@ export function findWeakens(hourly, es, cfg = SEQ_DEFAULTS) {
     let contiguous = true;
     for (let k = 1; k < span.length; k += 1) if (span[k].c - span[k - 1].c > HOUR_MS) contiguous = false;
     if (!contiguous) continue;
-    for (const m of WEAKEN_METRICS) {
+    for (const m of cfg.weakenMetrics || WEAKEN_METRICS) {
       if (!span.every((r) => metricOk(r, m) && isNum(r[m]))) continue;
       const v0 = span[0][m];
       const v1 = span[span.length - 1][m];
@@ -134,7 +137,7 @@ export function findWeakens(hourly, es, cfg = SEQ_DEFAULTS) {
 /** = find_bursts. ten rows: { t, c, status, weightedStatus, metricStatus, unusualVolume, <metrics> }. */
 export function findBursts(ten, band, confirm, cfg = SEQ_DEFAULTS) {
   let flips = [];
-  for (const m of BURST_FLIP_METRICS) {
+  for (const m of cfg.burstFlipMetrics || BURST_FLIP_METRICS) {
     const series = ten.filter((r) => r[m] !== null && r[m] !== undefined).map((r) => [r.t, r[m], r.c, metricOk(r, m)]);
     flips = flips.concat(findFlips(series, band, confirm).map((f) => ({ ...f, metric: m })));
   }
@@ -145,7 +148,7 @@ export function findBursts(ten, band, confirm, cfg = SEQ_DEFAULTS) {
   for (const r of ten) {
     if (prevC !== null && r.c - prevC > 6 * HOUR_MS) hist = [];
     prevC = r.c;
-    const u = r.unusualVolume;
+    const u = r[cfg.unusualKey || "unusualVolume"];
     const ok = r.status === "OK" && (r.weightedStatus === undefined || r.weightedStatus === null || r.weightedStatus === "OK") && isNum(u);
     if (!ok) continue;
     const prior = hist.slice(-Math.trunc(cfg.burstPrior));

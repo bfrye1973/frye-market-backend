@@ -1274,6 +1274,14 @@ Newest at the bottom. One short entry per work session.
 - Volume Turn: REGULAR stream unchanged and first; PRE/POST streams with own files and sequence (restart at phase boundary); routes add `phaseStatus`, `markersBySession`, `history?session=`.
 - Tests: 12 Python (ext) + 72 existing; JS 6 new + 54 existing + parity OK.
 - Waits on owner: merge (not while price is at a zone), enable the variable, extend Task Scheduler, OK 10 % floor and call volume. Part B (overnight futures) next.
+
+## 2026-12-14 — Engine 25 Builder (Claude): Volume Turn overnight from index futures (Part B, shadow)
+- Branch `engine25-volume-turn-overnight-20261214` (stacked on Part A). New INDEX_FUTURES stream: ES/NQ/RTY/YM finished 10m bars via the shared resolver + futures provider; per-instrument direction and RVOL vs the same ET slot (20 sessions, roll guard); 10m/1h `instrumentsUpPct`, `upVolumeSharePct`, `compositeRvol`; owner sequence with the same rule shapes (exact rules in `docs/engines/VOLUME_TURN_ADDON.md`, all flagged for owner review).
+- State gains `session` (OVERNIGHT | PRE | REGULAR | POST | SESSION_CLOSED — closed only when ES is) and `source` (STOCK_CARDS_V2 | INDEX_FUTURES); markers/readings carry both. REGULAR phase closed now says PHASE_CLOSED.
+- Scheduling checked: Render cron every 5 min 24/7; LIVE steps (incl. Volume Turn) run whenever CME is operating — no change needed.
+- Found: NQ/RTY/YM resolve to Z6 while ES is on ESH7 (override) — `contractMonthMismatch` labelled; overrides are Engine 11 / owner's call.
+- Tests: 8 new JS (synthetic overnight weakening → burst, closed, unavailable, roll mismatch); all Volume Turn / refresh / switch suites + parity green.
+- Waits on owner: rules review, merge after Part A (not while price is at a zone).
 ### 2026-12-14 — Engine 4 Lead
 - Merged #783/#784 (Dec 11): Engine 4 card shows the last 4 5m bar reads and "Toward GO n/2".
 - Merged #869: ES bar archive keeps each day's contract across the ESZ6 -> ESH7 roll (would have overwritten Dec 1-11 ESZ6 bars with back-month ESH7 at the 14:05 run). Check of tonight's archive scheduled 15:00 AZ.
@@ -1288,3 +1296,6 @@ Newest at the bottom. One short entry per work session.
 - Found: backend-1's persistent disk is mounted at `/var/data/replay` (not `/var/data`), so the Volume Turn job could not create `/var/data/engine25-volume-turn` and silently wrote nothing (route showed STATE_NOT_FOUND).
 - Owner OK (14:31 AZ): Render env `ENGINE25_VOLUME_TURN_DIR=/var/data/replay/engine25-volume-turn` set on backend-1; this PR makes that the code default (job + route) with a test that the default sits under the disk mount.
 - Note for the Engine 25 persistence assignment: persist under `/var/data/replay`, the only mounted disk on backend-1.
+
+## 2026-12-14 — Engine 25 Builder (Claude): Volume Turn all-hours review fixes (#874, #877)
+- Sentinel + Engine 25 reviewer changes applied. #874: REGULAR state written before PRE/POST; `phaseStatus` = stream's own status; `markersBySession[s] = {markers, markersFile, markersReason}`; docs (AZ Task Scheduler window winter 02:00–18:10 / summer 01:00–17:10, POST halt gap, Friday POST). #877: REGULAR `status.read` stays SESSION_CLOSED (+ `regularPhase` / `phaseState`); futures bounded (12 s race, runs when needed, section writes); not-OK futures candle → `UNKNOWN` + `FUTURES_READING_<status>`; `futuresStatus` = stream's own status; robust contract-month compare, mismatched roots out of weighted metrics + `lowerConfidence`; late flags on 1h rows and markers. Futures 10m bars confirmed on the clock grid. main merged (live.js header conflict only).

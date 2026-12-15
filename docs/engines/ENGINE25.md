@@ -19,7 +19,7 @@ Engine 25 is evidence only: market health and participation. It never says buy /
 
 ## Key docs
 - Cards v2 spec: `docs/engine25/TEN_MIN_CARDS_V2.md`. Audit: `docs/engine25/INDEX_CARDS_AUDIT_2026-12-12.md`. Research: `docs/engine25/TEN_MIN_CARDS_RESEARCH_AND_V2_PLAN_2026-12-11.md`.
-- Volume Turn add-on: `docs/engines/VOLUME_TURN_ADDON.md` (PR #802, superseded by PR #854: v2 inputs + owner sequence live in shadow; preview frye-dashboard #324).
+- Volume Turn add-on: `docs/engines/VOLUME_TURN_ADDON.md` (PR #802, superseded by PR #854: v2 inputs + owner sequence live in shadow; preview frye-dashboard #324). All ES hours (2026-12-14): PRE/POST stock-card streams (Part A) and the INDEX_FUTURES overnight source (Part B); `session` / `source` on state, readings and markers.
 - Status: `docs/engine25/STATE.md`.
 
 ## Facts to remember

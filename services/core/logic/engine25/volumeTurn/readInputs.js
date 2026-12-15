@@ -115,3 +115,43 @@ export function readOwnerZones(readFn = readEngine26ManualImbalanceZones) {
     return { ok: false, zones: [], negotiatedZones: [], error: error?.message || String(error) };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Index futures (ES, NQ, RTY, YM) finished 10m bars for the INDEX_FUTURES source (Part B).
+// Contract per root from the shared resolver (the same rule as /api/v1/futures/ohlc,
+// Engine 11): explicit > env override (ES_CONTRACT_OVERRIDE / FUTURES_<ROOT>_CONTRACT_OVERRIDE)
+// > nearest settlement then volume. No new resolver. One aggs call per root (+ the resolver's
+// cached snapshot call). Forming bars dropped. Never throws; errors are codes per root.
+// ---------------------------------------------------------------------------
+export async function readIndexFuturesBars({
+  now = Date.now(),
+  days = 3,
+  roots = ["ES", "NQ", "RTY", "YM"],
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  resolveFn = resolveFuturesContract,
+  futuresFn = fetchFuturesAggs,
+} = {}) {
+  const byRoot = {};
+  const errors = [];
+  const start = new Date(now - days * 86_400_000).toISOString().slice(0, 10);
+  const end = new Date(now + 86_400_000).toISOString().slice(0, 10);
+  await Promise.all(
+    roots.map(async (root) => {
+      try {
+        const r = await withTimeout(resolveFn(root), timeoutMs, `${root}_RESOLVE`);
+        const rows = await withTimeout(
+          futuresFn({ resolvedSymbol: r.resolvedSymbol, resolution: "10min", startDate: start, endDate: end, limit: 50000 }),
+          timeoutMs,
+          root
+        );
+        const bars = (Array.isArray(rows) ? rows : [])
+          .map((b) => ({ t: Number(b?.time) * 1000, o: Number(b?.open), h: Number(b?.high), l: Number(b?.low), c: Number(b?.close), v: Number(b?.volume) }))
+          .filter((b) => [b.t, b.o, b.h, b.l, b.c].every(Number.isFinite) && b.t + VOLUME_TURN_CONFIG.barMs <= now);
+        byRoot[root] = { contract: r.resolvedSymbol, selectionRule: r.selectionRule ?? null, bars };
+      } catch (error) {
+        errors.push(`FUTURES_${root}:${error?.code || error?.message || error}`);
+      }
+    })
+  );
+  return { byRoot, errors, fetchedAt: new Date(now).toISOString(), days };
+}
