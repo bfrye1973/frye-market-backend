@@ -39,7 +39,8 @@ export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro
   "submicro.p14.a.low", "submicro.p14.b.high", "minute.w2.stop.line",
   "submicro.ra.a.low", "submicro.ra.a.high", "submicro.ra.b.low", "submicro.ra.c.high",
   "micro.ab.a.low", "micro.ab.a.high", "submicro.cb.a.low", "submicro.cb.b.high", "minute.w2.end.1214", "micro.b.low.1214b",
-  "minute.ii1215.i.low", "minute.ii1215.i.high", "minute.ii1215.low.so.far"];
+  "minute.ii1215.i.low", "minute.ii1215.i.high", "minute.ii1215.low.so.far",
+  "submicro.s1215.a.high", "submicro.s1215.a.low", "submicro.s1215.b.high", "micro.m1215.high", "micro.m1215.low.so.far"];
 // Owner degree shift 2026-12-07 08:18-08:34 AZ (from RECOUNT_1207_UTC): Minute (i) = 6982.50 -> 7438.25 and Minute (ii) DOWN marked by
 // its legs: minute.w2.a.low, minute.w2.b.high (correctionType optional: the owner did not name the pattern; without one B must stay
 // below the A start = the (i) high). minute.w2.b.high may carry legLowSoFar {price, dateAz, timeAz} = the owner's C low so far (not a
@@ -99,6 +100,16 @@ export const MICRO_AB_1214_FALLBACK_UTC = "2026-12-14T17:55:00Z";
 // Wave 2 is still not done yet"; "go ahead and up minute card now"): Minute (i) = 6898.00 -> 7438.25, Minute (ii) DOWN not done, hard
 // limit 6898.00. Roles minute.ii1215.* (point in time); the card switches at this decision's effectiveFromUtc (Replay = LIVE).
 export const MINUTE_II_1215_ROLES = ["minute.ii1215.i.low", "minute.ii1215.i.high", "minute.ii1215.low.so.far"];
+// Owner 2026-12-15 14:57-14:59 AZ ("yes go with that direction get it done now please"): Submicro = the bot's count (A 7126.00 -> 6984.50,
+// B 7022.75, C down now; ESH7 prices) and Micro = the drop from 7126.00 still running (labels open). Point in time from the decision.
+export const MICRO_SUBMICRO_1215_ROLES = ["submicro.s1215.a.high", "submicro.s1215.a.low", "submicro.s1215.b.high", "micro.m1215.high", "micro.m1215.low.so.far"];
+export const MICRO_SUBMICRO_1215_DECISION_ID = "micro-submicro-bot-count-20261215";
+export function microSubmicro1215FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MICRO_SUBMICRO_1215_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null} : null;
+}
 export const MINUTE_II_1215_DECISION_ID = "minute-ii-not-done-20261215";
 export function minuteIi1215FromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MINUTE_II_1215_DECISION_ID) : null;
@@ -575,7 +586,7 @@ function checkRoleAnchor(role, a, errors) {
     if (a.watchLines !== undefined && (role !== "submicro.tri.e.low" || !validTriangleWatchLines(a.watchLines))) errors.push(`WATCH_LINES_INVALID:${role}`);
     return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_POINT");
   }
-  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214" || role === "micro.b.low.1214b" || MINUTE_II_1215_ROLES.includes(role)) {
+  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214" || role === "micro.b.low.1214b" || MINUTE_II_1215_ROLES.includes(role) || MICRO_SUBMICRO_1215_ROLES.includes(role)) {
     if (a.waveEndStatus !== undefined && !["CANDIDATE", "CONFIRMED"].includes(a.waveEndStatus)) errors.push(`WAVE_END_STATUS_INVALID:${role}`);
     if (!isText(a.ownerQuote)) errors.push(`OWNER_QUOTE_MISSING:${role}`); // P15.4
     if (!(typeof a.ownerQuoteAz === "string" && /^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(a.ownerQuoteAz))) errors.push(`OWNER_QUOTE_AZ_INVALID:${role}`);

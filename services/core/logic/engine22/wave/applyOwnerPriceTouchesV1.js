@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
-import {buildW4CTargetsV1,MINUTE_II_1215_STAGE,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE,MICRO_B_1214_STAGE,SUBMICRO_C_IN_MICRO_B_1214_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
+import {buildW4CTargetsV1,MINUTE_II_1215_STAGE,SUBMICRO_C_1215_STAGE,MICRO_DOWN_1215_STAGE,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE,MICRO_B_1214_STAGE,SUBMICRO_C_IN_MICRO_B_1214_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
 import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1,cLowBreachV1,cLowBreachStoreIdV1,C_LOW_BREACH_STATES,
   SUBMINUTE_W2_STAGE,SUBMICRO_SUPERSEDED_STAGE,completionLevelsStatusV1,firstCloseAboveV1} from "./minuteIiiSubmicro2V1.js";
@@ -1102,6 +1102,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
       for(const degree of ["micro","submicro"]){
         const w5Card=nov29[degree],oldW5Card=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
+        if(w5Card?.stage===SUBMICRO_C_1215_STAGE||w5Card?.stage===MICRO_DOWN_1215_STAGE)continue; // owner 12/15 bot count: own block below
         // Owner recount 12/06 (from 21:01Z): C targets of the Minute (iv) C leg = support, completed 10m LOW <= level from the
         // B-high bar on; levels at or above the owner C low are TOUCHED by OWNER_C_LOW. Nothing else runs on this card.
         if(PARENT_C_STAGES.has(w5Card?.stage)){
@@ -1264,6 +1265,28 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
           // Same start line on the Minor card (Minor 1 (or A) from the same low): dead too.
           const mi=nov29.minor;
           if(mi&&finite(mi.hardLimit?.price)===hl){mi.countDead={...m.countDead,label:`Minor 1 start broken: ${lbl}`};mi.status="COUNT_DEAD";mi.headline=`MINOR — COUNT DEAD: ${lbl}`;}
+        }
+      }
+    }
+    // Owner 12/15 14:59: Submicro C down (bot count) + Micro drop running. Closed 10m bars from the decision time: a lower low updates the
+    // C low so far / Micro low so far and the C boxes it reached; a 10m close above B = the Submicro count is wrong (void, recount).
+    if(nov29?.submicro?.stage===SUBMICRO_C_1215_STAGE){
+      const sm=nov29.submicro,mi=nov29.micro?.stage===MICRO_DOWN_1215_STAGE?nov29.micro:null,B=finite(sm.invalidation?.price),fromMs=Date.parse(sm.ownerDecision?.fromUtc??"");
+      const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
+      const closed=(Array.isArray(bars10m)?bars10m:[]).map(b=>({t:bms(b),l:Number(b?.low??b?.l),c:Number(b?.close??b?.c)}))
+        .filter(b=>Number.isFinite(b.t)&&Number.isFinite(b.l)&&Number.isFinite(b.c)&&b.t+660000<=now&&Number.isFinite(fromMs)&&b.t+600000>fromMs).sort((a,b)=>a.t-b.t);
+      for(const b of closed){
+        const cur=finite(sm.cLowSoFar?.price);
+        if(cur===null||b.l<cur){
+          const az=new Date(b.t-7*3600000).toISOString(),pt={price:b.l,dateAz:az.slice(0,10),timeAz:az.slice(11,16),source:"ES_10M_COMPLETED_OHLC"};
+          sm.cLowSoFar={...pt,label:`C low so far ${b.l.toFixed(2)}`};
+          sm.levels=(sm.levels||[]).map(l=>l.status==="WATCH"&&b.l<=l.price?{...l,status:"TOUCHED",touchBarStartUtc:new Date(b.t).toISOString()}:l);
+          if(mi)mi.lowSoFar={...pt,label:`low so far ${b.l.toFixed(2)}`};
+        }
+        if(B!==null&&b.c>B&&!sm.countVoid){
+          const lbl=`10m close ${b.c.toFixed(2)} above Submicro B ${B.toFixed(2)}: count void, recount`;
+          sm.countVoid={reason:"SUBMICRO_C_CLOSE_ABOVE_B",line:B,closeUtc:new Date(b.t+600000).toISOString(),close:b.c,label:lbl};
+          sm.status="COUNT_VOID";sm.headline=`SUBMICRO — COUNT VOID: ${lbl}`;sm.invalidation={...sm.invalidation,status:"BROKEN"};sm.mustHold=sm.invalidation;
         }
       }
     }
