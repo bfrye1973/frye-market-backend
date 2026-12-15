@@ -7,6 +7,10 @@
 import fs from "fs";
 import path from "path";
 import { regularSessionState } from "../cardsV2Switch.js";
+import { stockPhaseAt } from "./sessions.js";
+
+export const EXTENDED_SESSIONS = Object.freeze(["PRE", "POST"]);
+const SESSIONS = new Set(["REGULAR", ...EXTENDED_SESSIONS]);
 
 export const DEFAULT_VOLUME_TURN_DIR = "/var/data/replay/engine25-volume-turn";
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -60,11 +64,17 @@ export function azDate(ms) {
   return new Date(ms + AZ_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-function markersFileFor(dir, date) {
-  const m = readJsonCapped(path.join(dir, `markers-${date}.json`));
+function markersFileFor(dir, date, session = "REGULAR") {
+  const tag = session === "REGULAR" ? "" : `${session}-`;
+  const m = readJsonCapped(path.join(dir, `markers-${tag}${date}.json`));
+  // markersFile: OK | NOT_FOUND | READ_FAILED | FILE_TOO_LARGE, so a reader can tell
+  // "no markers file" (unknown) from "a file with no markers".
+  const markersFile = m.error || "OK";
   return {
     markers: Array.isArray(m.json?.markers) ? sanitizeForRoute(m.json.markers) : [],
     sequenceStatus: m.json?.sequenceStatus ? sanitizeForRoute(m.json.sequenceStatus) : null,
+    markersFile,
+    markersReason: markersFile === "OK" ? null : `MARKERS_${markersFile}`,
   };
 }
 function markersFor(dir, date) {
@@ -75,6 +85,7 @@ function markersFor(dir, date) {
 function compactTurn(t) {
   return {
     sourceTimestamp: t?.sourceTimestamp ?? null,
+    session: t?.session ?? "REGULAR",
     candleStartUtc: t?.candleStartUtc ?? null,
     availableAtUtc: t?.availableAtUtc ?? null,
     read: t?.read ?? null,
@@ -100,7 +111,11 @@ export function currentBody({ dir, nowMs = Date.now() } = {}) {
   const s = readJsonCapped(path.join(d, "state.json"));
   const today = azDate(nowMs);
   if (s.error) {
-    return { ok: false, reason: `STATE_${s.error}`, shadowOnly: true, evidenceOnly: true, date: today, markers: markersFor(d, today) };
+    const mf0 = markersFileFor(d, today);
+    return {
+      ok: false, reason: `STATE_${s.error}`, shadowOnly: true, evidenceOnly: true, date: today,
+      markers: mf0.markers, markersFile: mf0.markersFile, markersReason: mf0.markersReason,
+    };
   }
   const state = sanitizeForRoute(s.json || {});
   const date = state.sessionDate && DATE_RE.test(state.sessionDate) ? state.sessionDate : today;
@@ -121,21 +136,64 @@ export function currentBody({ dir, nowMs = Date.now() } = {}) {
     state,
     sequenceStatus: state.sequenceStatus ?? mf.sequenceStatus ?? null,
     markers: mf.markers,
+    markersFile: mf.markersFile,
+    markersReason: mf.markersReason,
+    ...extendedBody({ d, date, state, nowMs }),
   };
 }
 
+// Status of one stream as the route shows it. Open phase: no state / not updated for 20 min ->
+// STALE; the stream's own unknown states (V2_UNAVAILABLE, WAITING_FIRST_CANDLE, ...) pass through;
+// OK only when the stream itself read OK and is fresh. Closed phase: PHASE_CLOSED.
+const STREAM_OK_READS = new Set(["TURNING_TO_BUYERS", "TURNING_TO_SELLERS", "NONE"]);
+export function streamStatus({ stream, open, nowMs, closedLabel = "PHASE_CLOSED" }) {
+  if (!open) return stream ? closedLabel : "NO_STATE";
+  if (!stream) return "STALE";
+  const upd = Date.parse(String(stream.updatedAt || ""));
+  const age = Number.isFinite(upd) ? Math.max(0, nowMs - upd) : null;
+  if (age === null || age > STATE_STALE_MS) return "STALE";
+  const read = stream.status?.read;
+  if (!STREAM_OK_READS.has(read)) return codeOnly(read || "UNKNOWN");
+  if (stream.status?.freshness === "STALE") return "STALE";
+  if (stream.sequenceStatus && stream.sequenceStatus.status !== "OK") return `SEQUENCE_${codeOnly(stream.sequenceStatus.reason || "UNAVAILABLE")}`;
+  return "OK";
+}
+
+// Extended stock sessions (PRE / POST): own markers and own freshness, never merged into
+// the REGULAR markers / status above. A phase state not updated for 20 min while its phase
+// is open is STALE (never read as "no turn").
+function extendedBody({ d, date, state, nowMs }) {
+  const phases = state?.phases && typeof state.phases === "object" ? state.phases : null;
+  if (!phases) return {};
+  const current = stockPhaseAt(nowMs).phase;
+  const markersBySession = {};
+  const phaseStatus = {};
+  for (const s of EXTENDED_SESSIONS) {
+    const mf = markersFileFor(d, date, s);
+    // Each session carries its own markers-file status: a missing / unreadable file is unknown, never "no turn".
+    markersBySession[s] = { markers: mf.markers, markersFile: mf.markersFile, markersReason: mf.markersReason };
+    phaseStatus[s] = streamStatus({ stream: phases[s], open: current === s, nowMs });
+  }
+  return { currentStockPhase: current, markersBySession, phaseStatus };
+}
+
 /** GET /live/engine25-volume-turn/history?date=YYYY-MM-DD */
-export function historyBody({ dir, date } = {}) {
+// session: REGULAR (default, unchanged) | PRE | POST.
+export function historyBody({ dir, date, session } = {}) {
   const ds = String(date || "");
   if (!DATE_RE.test(ds) || !Number.isFinite(Date.parse(`${ds}T12:00:00Z`))) {
     return { code: 400, body: { ok: false, reason: "BAD_DATE", expected: "YYYY-MM-DD" } };
   }
+  const sess = session === undefined || session === null || session === "" ? "REGULAR" : String(session).toUpperCase();
+  if (!SESSIONS.has(sess)) {
+    return { code: 400, body: { ok: false, reason: "BAD_SESSION", expected: [...SESSIONS] } };
+  }
   const d = dirOf(dir);
-  const mf = markersFileFor(d, ds);
+  const mf = markersFileFor(d, ds, sess);
   const markers = mf.markers;
   const readings = [];
   const seen = new Set(); // dedupe by candle: the first logged line for a candle wins
-  const file = path.join(d, `turns-${ds}.jsonl`);
+  const file = path.join(d, `turns-${sess === "REGULAR" ? "" : `${sess}-`}${ds}.jsonl`);
   let reason = null;
   try {
     const st = fs.statSync(file);
@@ -159,6 +217,11 @@ export function historyBody({ dir, date } = {}) {
   }
   return {
     code: 200,
-    body: { ok: true, shadowOnly: true, evidenceOnly: true, date: ds, sequenceStatus: mf.sequenceStatus, markers, readings, reason },
+    body: {
+      ok: true, shadowOnly: true, evidenceOnly: true, date: ds,
+      ...(sess === "REGULAR" ? {} : { session: sess, lowerConfidence: true }),
+      sequenceStatus: mf.sequenceStatus, markers, markersFile: mf.markersFile, markersReason: mf.markersReason,
+      readings, reason,
+    },
   };
 }

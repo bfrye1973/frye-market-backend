@@ -84,6 +84,21 @@ export function regularSessionState(nowMs) {
   return p.minute >= 9 * 60 + 30 && p.minute < close ? "OPEN" : "CLOSED";
 }
 
+/**
+ * NYSE day facts for an ET date "YYYY-MM-DD" (read-only helper for the Volume Turn add-on's
+ * extended phases; the live switch does not use it). Same calendar as above.
+ * { verified, open, closeMin, earlyClose }
+ */
+export function nyseDayInfo(day) {
+  const d = new Date(`${day}T12:00:00Z`);
+  const year = d.getUTCFullYear();
+  const wd = d.getUTCDay();
+  const verified = CALENDAR_YEARS.has(year);
+  if (wd === 0 || wd === 6 || NYSE_HOLIDAYS.has(day)) return { verified, open: false, closeMin: null, earlyClose: false };
+  const early = NYSE_EARLY_CLOSES.has(day);
+  return { verified, open: true, closeMin: early ? 13 * 60 : 16 * 60, earlyClose: early };
+}
+
 /** Today's 9:30 ET open in ms (only meaningful while the session is OPEN). */
 export function sessionOpenMs(nowMs) {
   const p = nyParts(nowMs);

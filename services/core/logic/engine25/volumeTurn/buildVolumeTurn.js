@@ -9,6 +9,7 @@
 // "known at or before the reading's sourceTimestamp".
 
 import { metricOk } from "./ownerSequence.js";
+import { stockPhaseAt } from "./sessions.js";
 
 // v2 (2026-12-14): inputs are the Engine 25 cards v2 readings (10m + 1h), not v1.
 export const VOLUME_TURN_SCHEMA = "engine25.volumeTurn.shadow.v2";
@@ -91,6 +92,7 @@ export function tenRowFromV2(c) {
   if (!c?.candleEndUtc || !t) return null;
   return {
     timeframe: "10m",
+    session: c.phase ?? "REGULAR",
     sourceTimestamp: c.candleEndUtc,
     candleStartUtc: c.candleStartUtc,
     availableAtUtc: c.availableAtUtc ?? null,
@@ -118,6 +120,7 @@ export function hourRowFromV2(c) {
   if (!h?.hourEndUtc || !t) return null;
   return {
     timeframe: "1h",
+    session: c.phase ?? "REGULAR",
     sourceTimestamp: h.hourEndUtc,
     hourStartUtc: h.hourStartUtc ?? null,
     candleStartUtc: c.candleStartUtc,
@@ -245,10 +248,13 @@ export function buildVolumeTurnReading({
   tagZone = null,
   now = Date.now(),
   cfg = VOLUME_TURN_CONFIG,
+  session = "REGULAR", // REGULAR (unchanged) | PRE | POST: series must hold this phase only
 } = {}) {
   const atMs = tsMs(sourceTimestamp);
   const base = {
     schema: VOLUME_TURN_SCHEMA,
+    session,
+    ...(session !== "REGULAR" ? { lowerConfidence: true } : {}),
     sourceTimestamp: sourceTimestamp || null,
     computedAt: new Date(now).toISOString(),
     shadowOnly: true,
@@ -264,12 +270,20 @@ export function buildVolumeTurnReading({
     tenMinuteAgeMs: ageMs,
   };
 
-  if (!isStockSessionOpen(atMs, cfg)) {
+  // The reading's candle (it ends at atMs) must sit inside its own phase.
+  const inPhase = session === "REGULAR"
+    ? isStockSessionOpen(atMs, cfg)
+    : stockPhaseAt(atMs - cfg.barMs).phase === session;
+  if (!inPhase) {
     return { ...base, read: "SESSION_CLOSED", strength: "NONE", freshness, reasonCodes: ["OUTSIDE_STOCK_SESSION"] };
   }
 
-  const ten = knownAt(tenMinuteSeries, atMs).filter((r) => arizonaParts(tsMs(r.sourceTimestamp)).date === arizonaParts(atMs).date);
-  const hourKnown = knownAt(hourlySeries, atMs);
+  // Same day and same phase only: the read restarts at every phase boundary (#805).
+  const samePhase = (r) => (r.session ?? "REGULAR") === session;
+  const ten = knownAt(tenMinuteSeries, atMs)
+    .filter((r) => arizonaParts(tsMs(r.sourceTimestamp)).date === arizonaParts(atMs).date)
+    .filter(samePhase);
+  const hourKnown = knownAt(hourlySeries, atMs).filter(samePhase);
   const hour = hourKnown.length ? hourKnown[hourKnown.length - 1] : null;
   const hourAgeMs = hour ? atMs - tsMs(hour.sourceTimestamp) : null;
   freshness.hourly = !hour

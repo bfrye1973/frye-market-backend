@@ -9,6 +9,10 @@ name: engine25-10m-v2-shadow
 # for individual use: nothing is published to this public repo. No private repo -> no publish.
 # The target candle is pinned once at job start; the script skips non-session times
 # (NYSE calendar: holidays, early closes, DST).
+# EXTENDED stock sessions (PRE 04:00-09:30 ET, POST close-20:00 ET; #805 design, owner OK
+# 2026-12-14 14:52 AZ): separate steps, only when ENGINE25_CARDS_V2_EXTENDED_ENABLED=1. They
+# publish ONLY under data/extended/ in the private repo; the regular steps, regular files and
+# the compat (live card) files are never touched by an extended run.
 
 on:
   workflow_dispatch:
@@ -19,6 +23,9 @@ on:
         default: ""
   schedule:
     - cron: "2,12,22,32,42,52 13-21 * * 1-5"
+    # extended hours (only acts when ENGINE25_CARDS_V2_EXTENDED_ENABLED=1; the target step decides)
+    - cron: "2,12,22,32,42,52 8-12,22-23 * * 1-5"
+    - cron: "2,12,22,32,42,52 0-1 * * 2-6"
 
 jobs:
   shadow:
@@ -35,6 +42,7 @@ jobs:
       SHADOW_REPO: ${{ vars.ENGINE25_CARDS_V2_REPO }}
       SHADOW_TOKEN: ${{ secrets.ENGINE25_CARDS_V2_TOKEN }}
       WITH_1H: ${{ vars.ENGINE25_CARDS_V2_1H_ENABLED == '1' && '--with-1h' || '' }}
+      EXT_ENABLED: ${{ vars.ENGINE25_CARDS_V2_EXTENDED_ENABLED }}
       TEST_TIME: ${{ inputs.test_time }}
       RETENTION_DAYS: "60"
       FD_MAX_WORKERS: "10"
@@ -62,6 +70,13 @@ jobs:
           echo "now=$NOW" >> "$GITHUB_OUTPUT"
           echo "candle=$(python -c 'import json,sys;print(json.loads(sys.argv[1])["candleStartUtc"] or "")' "$T")" >> "$GITHUB_OUTPUT"
           echo "day=$(python -c 'import json,sys;print(json.loads(sys.argv[1])["sessionDate"] or "")' "$T")" >> "$GITHUB_OUTPUT"
+          # Extended candle only when the owner enabled extended hours (else empty -> no extended step runs).
+          if [ "${EXT_ENABLED:-}" = "1" ]; then
+            echo "extcandle=$(python -c 'import json,sys;print(json.loads(sys.argv[1]).get("extCandleStartUtc") or "")' "$T")" >> "$GITHUB_OUTPUT"
+            echo "extday=$(python -c 'import json,sys;print(json.loads(sys.argv[1]).get("extSessionDate") or "")' "$T")" >> "$GITHUB_OUTPUT"
+          else
+            echo "extcandle=" >> "$GITHUB_OUTPUT"; echo "extday=" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Restore baseline
         if: steps.pin.outputs.candle != ''
@@ -125,6 +140,70 @@ jobs:
             for d in data/history/*/; do [ -d "$d" ] || continue; n=$(basename "$d"); if [[ "$n" < "$CUTOFF" ]]; then git rm -rq "$d"; fi; done
             git add -A .
             git -c user.email=bot@ci.local -c user.name="CI Bot" commit -qm "e25 cards v2 shadow ${{ steps.pin.outputs.candle }} ($ACTION)"
+            if git push -q origin "$SHADOW_BRANCH"; then exit 0; fi
+            echo "push race, retrying"; cd - >/dev/null; sleep 5
+          done
+          exit 1
+
+      # ---------------------------------------------------------------- EXTENDED (PRE / POST)
+      - name: Restore extended baseline
+        if: steps.pin.outputs.extcandle != ''
+        id: xbase
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/e25v2/ext-baseline.json
+          key: e25v2-ext-baseline-${{ steps.pin.outputs.extday }}
+
+      - name: Build extended baseline (first extended run of the day)
+        if: steps.pin.outputs.extcandle != '' && steps.xbase.outputs.cache-hit != 'true'
+        continue-on-error: true   # missing baseline -> weighted metrics null
+        run: python -u scripts/build_engine25_10m_v2_shadow.py baseline-ext --now "${{ steps.pin.outputs.now }}" --out .cache/e25v2/ext-baseline.json
+
+      - name: Save extended baseline
+        if: steps.pin.outputs.extcandle != '' && steps.xbase.outputs.cache-hit != 'true' && hashFiles('.cache/e25v2/ext-baseline.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/e25v2/ext-baseline.json
+          key: e25v2-ext-baseline-${{ steps.pin.outputs.extday }}
+
+      - name: Build extended reading
+        if: steps.pin.outputs.extcandle != ''
+        run: |
+          BASE=""
+          [ -s .cache/e25v2/ext-baseline.json ] && BASE="--baseline .cache/e25v2/ext-baseline.json"
+          python -u scripts/build_engine25_10m_v2_shadow.py build-ext --now "${{ steps.pin.outputs.now }}" --out /tmp/e25v2x/reading.json $BASE $WITH_1H
+
+      - name: Publish extended reading to private repo (data/extended only)
+        if: steps.pin.outputs.extcandle != ''
+        run: |
+          set -euo pipefail
+          if [ -z "$SHADOW_REPO" ] || [ -z "$SHADOW_TOKEN" ]; then
+            echo "no private repo configured; nothing published"; exit 0
+          fi
+          REMOTE="https://x-access-token:${SHADOW_TOKEN}@github.com/${SHADOW_REPO}.git"
+          cp scripts/build_engine25_10m_v2_shadow.py scripts/engine25_10m_v2.py scripts/engine25_10m_v2_ext.py /tmp/e25v2x/
+          for attempt in 1 2 3; do
+            rm -rf /tmp/e25v2x/branch
+            if (cd /tmp && git ls-remote --exit-code --heads "$REMOTE" "$SHADOW_BRANCH" >/dev/null 2>&1); then
+              (cd /tmp && git clone -q --depth 1 --branch "$SHADOW_BRANCH" "$REMOTE" /tmp/e25v2x/branch)
+            else
+              mkdir -p /tmp/e25v2x/branch && cd /tmp/e25v2x/branch && git init -q -b "$SHADOW_BRANCH" \
+                && git remote add origin "$REMOTE" && cd -
+            fi
+            if [ -n "${TEST_TIME:-}" ]; then
+              REL="tests/extended/$(echo "$TEST_TIME" | tr -d ':')-run${{ github.run_id }}.json"
+              mkdir -p "/tmp/e25v2x/branch/$(dirname "$REL")" && cp /tmp/e25v2x/reading.json "/tmp/e25v2x/branch/$REL"
+              ACTION=WRITE
+            else
+              ACTION=$(python /tmp/e25v2x/build_engine25_10m_v2_shadow.py publish-ext --reading /tmp/e25v2x/reading.json --root /tmp/e25v2x/branch)
+            fi
+            echo "publish-ext: $ACTION"
+            case "$ACTION" in WRITE|REPLACE) ;; *) exit 0 ;; esac
+            cd /tmp/e25v2x/branch
+            CUTOFF=$(date -u -d "-${RETENTION_DAYS} days" +%F)
+            for d in data/extended/history/*/; do [ -d "$d" ] || continue; n=$(basename "$d"); if [[ "$n" < "$CUTOFF" ]]; then git rm -rq "$d"; fi; done
+            git add -A .
+            git -c user.email=bot@ci.local -c user.name="CI Bot" commit -qm "e25 cards v2 extended ${{ steps.pin.outputs.extcandle }} ($ACTION)"
             if git push -q origin "$SHADOW_BRANCH"; then exit 0; fi
             echo "push race, retrying"; cd - >/dev/null; sleep 5
           done

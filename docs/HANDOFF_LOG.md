@@ -1267,6 +1267,13 @@ Newest at the bottom. One short entry per work session.
 - Rules: UNKNOWN on missing / stale (> 10 min) / future output or memory, never "no trap"; blocks whose candle closes after nowMs UNKNOWN; events listed only when finished and published by nowMs (+ 60 s skew). Zones: Engine 26 location, then caller, then the owner zones file via Engine 26's reader (read-only).
 - Backfill: `scripts/engine29ForEngine4Backfill.js --date YYYY-MM-DD [--write]` on the server rebuilds zone-visit events from the event logs + ES Replay snapshots' Engine 26 visits into a separate `engine29-for-engine4-backfill/` folder; `latest` is not rebuildable (no saved v2 cards). Dec 10/11 likely gone from the 500-event logs (ESZ6); Dec 14 events before #870 deploy have no stage.
 - Waits on manager / owner: review; owner merges (not at a zone) and turns the switch on; Engine 4 Lead wires the reader into Engine 4 (their change).
+## 2026-12-14 — Engine 25 Builder (Claude): Volume Turn extended stock sessions PRE / POST (Part A, shadow)
+- Owner 14:52 AZ: extend the Volume Turn to all ES hours. Branch `engine25-volume-turn-extended-20261214`.
+- Probe (no new cost, aggregate counts only, private repo `frye-market-data` branch `engine25-probes`): mega names trade every PRE/POST/overnight slot; typical S&P 500 names have a bar in ~6–12 % of extended 10m slots; ~40 % of S&P names trade per 30 min at 06:30–09:00 ET. Extended readings are lower-confidence by nature.
+- Cards v2: new `scripts/engine25_10m_v2_ext.py` + CLI `baseline-ext/build-ext/publish-ext`; own baselines per phase+slot, 10 % coverage floor (draft), `lowerConfidence`, `top10VolumeSharePct`; publishes only `data/extended/`. Workflow steps gated by `ENGINE25_CARDS_V2_EXTENDED_ENABLED=1`. Regular reading proven unchanged with extended bars present (test).
+- Volume Turn: REGULAR stream unchanged and first; PRE/POST streams with own files and sequence (restart at phase boundary); routes add `phaseStatus`, `markersBySession`, `history?session=`.
+- Tests: 12 Python (ext) + 72 existing; JS 6 new + 54 existing + parity OK.
+- Waits on owner: merge (not while price is at a zone), enable the variable, extend Task Scheduler, OK 10 % floor and call volume. Part B (overnight futures) next.
 ### 2026-12-14 — Engine 4 Lead
 - Merged #783/#784 (Dec 11): Engine 4 card shows the last 4 5m bar reads and "Toward GO n/2".
 - Merged #869: ES bar archive keeps each day's contract across the ESZ6 -> ESH7 roll (would have overwritten Dec 1-11 ESZ6 bars with back-month ESH7 at the 14:05 run). Check of tonight's archive scheduled 15:00 AZ.

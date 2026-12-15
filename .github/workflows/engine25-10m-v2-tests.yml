@@ -5,6 +5,8 @@ on:
     paths:
       - "scripts/engine25_10m_v2.py"
       - "scripts/build_engine25_10m_v2_shadow.py"
+      - "scripts/engine25_10m_v2_ext.py"
+      - "tests/test_engine25_10m_v2_ext.py"
       - "scripts/score_engine25_10m_turns.py"
       - "scripts/build_outlook_source_from_polygon.py"
       - "tests/test_engine25_10m_v2.py"
@@ -23,10 +25,10 @@ jobs:
           python-version: "3.11"
       - name: Syntax check
         run: |
-          python -m py_compile scripts/engine25_10m_v2.py scripts/build_engine25_10m_v2_shadow.py \
+          python -m py_compile scripts/engine25_10m_v2.py scripts/engine25_10m_v2_ext.py scripts/build_engine25_10m_v2_shadow.py \
             scripts/score_engine25_10m_turns.py scripts/build_outlook_source_from_polygon.py
       - name: v2 + scoring tests (synthetic data)
-        run: python -m unittest tests/test_engine25_10m_v2.py -v
+        run: python -m unittest tests/test_engine25_10m_v2.py tests/test_engine25_10m_v2_ext.py -v
       - name: S&P 500 list sanity
         run: |
           python - <<'PY'

@@ -14,6 +14,15 @@ import { readV2RepoPath } from "../cardsV2Switch.js";
 export const V2_LATEST_PATH = "data/engine25_cards_v2.json";
 export const V2_HISTORY_DIR = "data/history";
 export const V2_SCHEMAS = Object.freeze(["engine25.tenMinCardsV2Shadow@1", "engine25.indexCardsV2Shadow@2"]);
+// Extended stock sessions (PRE / POST, #805): own files, own schema, never mixed with REGULAR.
+export const V2_EXT_SCHEMA = "engine25.indexCardsV2Extended@1";
+export const V2_EXT_LATEST_PATH = "data/extended/engine25_cards_v2_extended.json";
+export const V2_EXT_HISTORY_DIR = "data/extended/history";
+export const V2_PATHS = Object.freeze({
+  REGULAR: { latestPath: V2_LATEST_PATH, historyDir: V2_HISTORY_DIR },
+  PRE: { latestPath: V2_EXT_LATEST_PATH, historyDir: V2_EXT_HISTORY_DIR },
+  POST: { latestPath: V2_EXT_LATEST_PATH, historyDir: V2_EXT_HISTORY_DIR },
+});
 const AZ_OFFSET_MS = -7 * 60 * 60 * 1000;
 const BAR_MS = 600_000;
 
@@ -71,7 +80,12 @@ function compactSectors(cards) {
  * Returns null when the file is not a v2 reading with a 10m candle.
  */
 export function compactV2Reading(file) {
-  if (!file || typeof file !== "object" || !V2_SCHEMAS.includes(file.schema)) return null;
+  if (!file || typeof file !== "object") return null;
+  const extended = file.schema === V2_EXT_SCHEMA;
+  if (!extended && !V2_SCHEMAS.includes(file.schema)) return null;
+  // Phase of the reading: regular files are REGULAR by definition; extended files must say PRE / POST.
+  const phase = extended ? (file.phase === "PRE" || file.phase === "POST" ? file.phase : null) : "REGULAR";
+  if (!phase) return null;
   const ten = file.tenMinute;
   const startMs = ms(ten?.candleStartUtc);
   if (!ten || startMs === null) return null;
@@ -83,6 +97,8 @@ export function compactV2Reading(file) {
   const ov = first?.oneHour?.views || null;
   const sectorsOf = (views) => (Array.isArray(views?.all?.sectorCards) ? compactSectors(views.all.sectorCards) : null);
   return {
+    phase,
+    ...(extended ? { lowerConfidence: true } : {}),
     candleStartUtc: isoS(startMs),
     candleEndUtc: isoS(ms(ten.candleEndUtc) ?? startMs + BAR_MS),
     availableAtUtc,
@@ -126,13 +142,20 @@ export async function readV2Readings({
   clock = () => Date.now(),
   readFn = readV2RepoPath,
   env,
+  phase = "REGULAR", // REGULAR (default, unchanged) | PRE | POST
 } = {}) {
   const errors = [];
   const startedAt = clock();
-  const latestRes = await readFn(V2_LATEST_PATH, { env, kind: "file" });
+  const paths = V2_PATHS[phase];
+  if (!paths) return { ok: false, reason: "V2_BAD_PHASE", latest: null, readings: [], errors };
+  const { latestPath, historyDir } = paths;
+  const latestRes = await readFn(latestPath, { env, kind: "file" });
   if (latestRes?.error) return { ok: false, reason: latestRes.error, httpStatus: latestRes.httpStatus ?? null, latest: null, readings: [], errors };
-  const latest = compactV2Reading(latestRes.json);
-  if (!latest) return { ok: false, reason: "V2_INVALID_FILE", latest: null, readings: [], errors };
+  const latestAny = compactV2Reading(latestRes.json);
+  if (!latestAny) return { ok: false, reason: "V2_INVALID_FILE", latest: null, readings: [], errors };
+  // The extended latest file holds whichever extended phase ran last: another phase = none yet.
+  const latest = latestAny.phase === phase ? latestAny : null;
+  if (!latest) return { ok: true, latest: null, readings: [], errors, latestOtherPhase: latestAny.phase };
 
   const readings = [];
   const day = sessionDateAz || azDateHhmm(nowMs).date;
@@ -149,7 +172,7 @@ export async function readV2Readings({
       if (!haveCandles.has(isoS(t))) expectedMissing.push(t);
     }
     if (expectedMissing.length) {
-      const dir = await readFn(`${V2_HISTORY_DIR}/${day}`, { env, kind: "dir" });
+      const dir = await readFn(`${historyDir}/${day}`, { env, kind: "dir" });
       if (dir?.error) {
         errors.push(`V2_HISTORY_DIR:${dir.error}`);
       } else {
@@ -167,7 +190,7 @@ export async function readV2Readings({
           }
           const batch = want.slice(i, i + concurrency);
           const got = await Promise.all(
-            batch.map((w) => readFn(`${V2_HISTORY_DIR}/${day}/${w.name}`, { env, kind: "file" }).then((f) => ({ w, f })))
+            batch.map((w) => readFn(`${historyDir}/${day}/${w.name}`, { env, kind: "file" }).then((f) => ({ w, f })))
           );
           for (const { w, f } of got) {
             if (f?.error) {
@@ -175,7 +198,7 @@ export async function readV2Readings({
               continue;
             }
             const c = compactV2Reading(f.json);
-            if (c && !haveCandles.has(c.candleStartUtc) && c.candleStartUtc !== latest.candleStartUtc) readings.push(c);
+            if (c && c.phase === phase && !haveCandles.has(c.candleStartUtc) && c.candleStartUtc !== latest.candleStartUtc) readings.push(c);
           }
         }
       }
