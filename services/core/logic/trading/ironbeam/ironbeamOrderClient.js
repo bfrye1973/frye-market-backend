@@ -23,6 +23,9 @@
 // Owner (Dec 7, 2026): DEMO copies PAPER exactly (3 MES: P1, P2, P3); LIVE (real money) is
 // 2 MES (P1, P2). These caps are hard limits per account.
 export const IRONBEAM_CONTRACTS = Object.freeze({ DEMO: 3, LIVE: 2 });
+// The owner's own ticket (owner Dec 15, 2026): max 3 MES on LIVE and DEMO. The automatic
+// Strategy 1 mirror keeps IRONBEAM_CONTRACTS above.
+export const OWNER_TICKET_CONTRACTS = Object.freeze({ DEMO: 3, LIVE: 3 });
 export const IRONBEAM_MAX_CONTRACTS = 3; // largest cap of any account
 const DEMO_BASE = "https://demo.ironbeamapi.com/v2";
 const LIVE_BASE = "https://live.ironbeamapi.com/v2";
@@ -57,7 +60,7 @@ export function ironbeamConfig(env = process.env, account = "DEMO", purpose = "M
     account: acc,
     mode: acc,
     enabled,
-    contracts: IRONBEAM_CONTRACTS[acc],
+    contracts: ownerTicket ? OWNER_TICKET_CONTRACTS[acc] : IRONBEAM_CONTRACTS[acc],
     purpose: ownerTicket ? "OWNER_TICKET" : "MIRROR",
     liveRequestedButNotConfirmed: !ownerTicket && acc === "LIVE" && env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED !== "YES",
     baseUrl: String(env[`IRONBEAM_${acc}_BASE_URL_OVERRIDE`] || (acc === "LIVE" ? LIVE_BASE : DEMO_BASE)).replace(/\/+$/, ""),
