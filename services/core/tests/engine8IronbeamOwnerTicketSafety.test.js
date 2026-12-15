@@ -321,3 +321,20 @@ test("HOLD #3: an unconfirmed order in another contract month still counts towar
   _resetOwnerTicketMemory();
   assert.equal((await ownerPlaceOrder({ ...SHORT, contract: "MESH27", quantity: 2 }, { env: ENV, send: quiet, fetchImpl: hide })).error, "TOTAL_OVER_CAP");
 });
+
+test("Dec 15: Ironbeam shows the OLD stop on the first read-back -> still confirmed after a re-read", async () => {
+  const b = broker({ position: { exchSym: "XCME:MES.H27", side: "LONG", quantity: 2, price: 7015 },
+    orders: [{ orderId: "S1", exchSym: "XCME:MES.H27", orderType: "STOP", status: "NEW", side: "SELL", quantity: 2, stopPrice: 6970 }] });
+  let pending = null, reads = 0;
+  const f = async (url, init) => {
+    if (url.includes("/update/")) { pending = JSON.parse(init.body).stopPrice; reads = 0; return { ok: true, status: 200, text: async () => "{}" }; }
+    if (pending !== null && /\/order\/[^/]+\/ANY$/.test(url)) {
+      reads++;
+      if (reads >= 2) { b.st.orders[0].stopPrice = pending; pending = null; } // shows up on the 2nd read
+    }
+    return b.fetchImpl(url, init);
+  };
+  const r = await ownerMoveStop({ account: "LIVE", stopPrice: 7005 }, { env: ENV, send: quiet, fetchImpl: f });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(b.st.orders[0].stopPrice, 7005);
+});
