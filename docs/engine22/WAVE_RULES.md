@@ -18,6 +18,28 @@ Research only: Engine 22 never says buy or sell and never gives Engine 6 permiss
 
 ---
 
+## E. System principles (owner 12/15 11:29 AZ: "yes i approve get this done") — these sit above every P-rule
+
+Long-term rules for the whole of Engine 22: every degree, every bot, every contract roll. A P-rule or setting that conflicts with them is wrong and gets fixed. Owner: "I do not want you just to band-aid fix these rules. I want these long-term fix rules for the macro look."
+
+**E1. Count health is its own signal, separate from trade permission.** Every card always carries a health state: **ALIVE**, **AT RISK** (price within the card's buffer of its hard limit / must hold, or a wave-end proposal is open) or **DEAD** (hard limit / R1–R6 broken on a 10m close, A-B-C void, "owner to recount"). Owner contact (E6) is driven by health, never by the count gate. The gate (P10) stays a separate trade-permission switch; an owner-removed stop line never silences a DEAD card.
+
+**E2. One price frame for every rule check.** Cards show the prices the owner set (his chart numbers; owner 12/15 08:57). Every point keeps the contract it was set on. Every rule check (R1 wave 2 below wave 1 start, must hold, hard limit, kill, touch) compares prices in ONE contract, the live bar contract, using the gap Engine 11 recorded once in the roll ledger for that roll. No engine compares two contracts directly. A roll is one data event (Engine 11), never a relabel.
+
+**E3. Every look ends in an action.** Each bot look produces exactly one of: (a) "on track — watching <up> / <down>", (b) a ready-to-apply fix (exact points, the six fib boxes, must hold, hard limit, kill, all rule-checked) for the owner's yes/no, or (c) an E6 alarm. While a card is AT RISK or DEAD, (a) is not allowed.
+
+**E4. Two counts: the owner's and the bots'.** Every card has the owner count (drives the gate) and the **Bot Count** (the bots change it on their own: recounts, new points, fib boxes, kill lines; no owner yes needed; no effect on trading). Both are scored on one scoreboard (wave ends called and who was first, right / early / late / wrong). The Bot Count becomes the live count only on the owner's say-so after it earns it (proposed bar: 2 weeks, wave ends called before the owner >= 60%; owner sets the final bar). Owner corrections always override and become lessons.
+
+**E5. Learning never waits.** Code grades every bot call about 30 min after it is made (and again at the end of the session); results are written at once to the server's disk and shown on the dashboard, never held behind a PR or a merge. The daily Learner does the deep review, keeps the knowledge base and turns a miss repeated 3+ times into a proposed rule (owner yes/no). Bot Count misses the owner corrects become lessons the same day.
+
+**E6. One contact ladder, plain English, until answered.**
+1. **Status, every 30 min** in the regular session (07:30–14:00 AZ winter / 06:30–13:00 summer): price, owner count and Bot Count per live degree, health, what the AI reader thinks (agree / disagree and why), the levels it is watching, the score.
+2. **Decision needed:** one yes/no question with the fix already built (E3 b).
+3. **DEAD alarm, all hours:** a loud phone alarm that repeats every 2 min until the owner taps Acknowledge, then a reminder every 30 min until the owner answers (a recount, or "hold"). Every alarm says what broke (line, 10m close, rule), why, and the ranked recount candidates (P16 rule 6). The answer is written to OWNER_DECISIONS; only then do the alarms stop. The lead engineer (Claude) also raises it first in the owner's chat until it is settled.
+4. An open item stays open and keeps escalating until the owner answers. No buy/sell wording, ever.
+
+**Why (12/15):** the Minute and Micro counts were DEAD from about 09:00 AZ; the gate said OK (stop line owner-removed), so P16 reminders never fired; the AI reader sent 7 coded CONFLICT pushes the owner did not notice; the Learner's 12/14 grading sat in an unmerged PR; the 63.75 contract gap made a broken count look alive on the owner's chart. Owner: "It's an absolute waste of time if they're just looking at the engine 22 and doing nothing."
+
 ## P1. Core rules (never broken) and degrees
 
 **Rules**
@@ -336,7 +358,7 @@ B can be 74%–130% of A: B % and depth tell the **TYPE** (zigzag / running / re
 2. **Reminders:** a phone reminder at a fixed interval (default every 30 min in the regular session, every 60 min overnight) saying: stand down since when and why, price now, the high and low since then, the nearest lines above and below, and "recount needed".
 3. **Keep tracking:** the dead card keeps publishing a map instead of going blank: the bear-case / alternate levels from the rulebook (P4) and the structural lines that still apply (the parent wave's retrace levels, its hard limit, prior wave starts). Every touch or 10m close through one of these lines alerts like any other level (#708).
 4. **New extremes alert:** a new low (or high) beyond the last alerted extreme by a set step alerts, so a big move is never silent.
-5. Reminders stop only when the owner sets a new count (or says to pause them).
+5. Reminders stop only when the owner sets a new count (or says to pause them). **Owner 12/15: they are driven by card health (E1), not by the gate, and follow the E6 alarm ladder (repeat every 2 min until acknowledged, then every 30 min until answered, all hours).**
 6. **Emergency recount, not off.** The moment a count is invalidated, the bots switch to EMERGENCY mode and work the problem every run until the owner recounts: (a) say exactly what broke (which line, which 10m close, which rule) and **why the count was wrong** (wrong degree, wrong wave length, first bounce counted as wave 1, diagonal rescue, ignored higher degree, …); (b) recount from the higher degree down with the **proper wave lengths** (measured ratios, P3 fib method, R1–R6, P14), and give 2–3 ranked candidate counts with their must-hold, kill and confirm lines; (c) propose them to the owner (yes/no) and log them; (d) feed the miss to the Learner so the same mistake is not repeated.
 
 **Why:** 12/09 13:30 the gate killed the count; the cards went blank and nothing alerted while price fell from ~7208 to 7074.50 on 12/10, through the bear-case targets 7080.00 / 7073.25. Owner: "i like how it said stand but it need to keep getting my attention it can never be down this long."
