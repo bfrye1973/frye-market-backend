@@ -124,7 +124,8 @@ function unknownGate(reasons, now, extra = {}) {
 }
 function finish({status, reasons, degreesChecked, now, dataAgeSec, lastBarCloseMs = null, lastBarSource = null, session = null, sinceUtc = null, alert = null}) {
   const killed = degreesChecked.filter(d => d.state === "KILLED");
-  const label = status === "OK" ? "Count gate OK: every live owner count is inside its kill line"
+  const removed = degreesChecked.some(d => d.state === "OWNER_REMOVED");
+  const label = status === "OK" ? (removed ? "Count gate OK: the owner removed the stop-new-trades line (12/14) — no kill line watched" : "Count gate OK: every live owner count is inside its kill line")
     : status === "KILLED" ? `Count gate KILLED: ${killed.map(d => `${d.degree} 10m close ${f2(d.killClose)} past ${d.killKind === "MUST_HOLD" ? "must hold " : ""}${f2(d.firedLine ?? d.killLine)}`).join("; ")} — no new trades until the owner sets a new count`
     : `Count gate UNKNOWN: ${reasons.join(", ")} — no new trades until Engine 22 data is back`;
   return {
@@ -212,6 +213,13 @@ export function evaluateCountGateV1({cards = null, ownerTransitions = null, cont
       if (!card) continue;
       const scope = card.waveEnd?.scope ?? card.stage ?? null;
       if (!cardIsLiveV1(card)) { degreesChecked.push({degree, scope, live: false, killLine: null, killRule: null, state: "NOT_LIVE", killedAtUtc: null, killBarCloseUtc: null}); continue; }
+      // Owner 12/14 15:03 AZ ("remove it complete we will add it back tomorrow"): the owner removed the stop-new-trades line. Read as
+      // OWNER_REMOVED: no kill line, no must hold, no stand-down for this card (not a missing line). Only an explicit ownerRemoved flag.
+      if (card.killRule?.ownerRemoved === true || card.kill?.ownerRemoved === true) {
+        degreesChecked.push({degree, scope, live: true, killLine: null, killRule: null, state: "OWNER_REMOVED", ownerRemoved: true,
+          removedFromUtc: card.killRule?.removedFromUtc ?? card.kill?.removedFromUtc ?? null, killedAtUtc: null, killBarCloseUtc: null});
+        continue;
+      }
       const line = cardKillLineV1(card);
       if (line.missing) {
         degreesChecked.push({degree, scope, live: true, killLine: null, killRule: null, state: "KILL_LINE_MISSING", missingReason: line.missing, killedAtUtc: null, killBarCloseUtc: null});
