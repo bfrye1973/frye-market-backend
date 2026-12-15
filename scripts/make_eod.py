@@ -92,6 +92,21 @@ def fetch_json(url: str, timeout: int = 30) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def drop_forming_daily_bar(bars: List[dict], now_utc: datetime) -> List[dict]:
+    """Remove the last daily bar if it is today's (New York date) and the session is not over yet."""
+    if not bars:
+        return bars
+    from zoneinfo import ZoneInfo
+    ny = ZoneInfo("America/New_York")
+    now_ny = now_utc.astimezone(ny)
+    # Polygon daily bars are stamped at 00:00 New York time of the session date.
+    last_date_ny = datetime.fromtimestamp(int(bars[-1]["t"]), ny).date()
+    session_over = (now_ny.hour * 60 + now_ny.minute) >= 16 * 60 + 15
+    if last_date_ny == now_ny.date() and not session_over:
+        return bars[:-1]
+    return bars
+
+
 def poly_daily_bars(ticker: str, days: int) -> List[dict]:
     end = datetime.now(UTC).date()
     start = (end - timedelta(days=days)).strftime("%Y-%m-%d")
@@ -403,6 +418,10 @@ def main():
     cards = src.get("sectorCards") or []
 
     bars = poly_daily_bars("SPY", days=SPY_FETCH_DAYS)
+    # EOD = completed sessions only (Engine 25, Dec 15 2026): drop today's daily bar until the
+    # session is over (16:15 ET), so a morning run (6:00 / 7:30 AM AZ) never uses a forming bar
+    # and completedSessionDate stays the last completed session.
+    bars = drop_forming_daily_bar(bars, datetime.now(UTC))
     if len(bars) < 220:
         print("[fatal] insufficient SPY daily bars", file=sys.stderr)
         sys.exit(2)
