@@ -2,6 +2,20 @@
 
 Newest first. One short note per trading day: zones visited, midline error, edge pokes, trades helped/hurt by a zone, Analyst calls right/wrong, misses seen. Repeated misses (3+) become auto lessons in `LESSONS.md` (rule 14).
 
+## 2026-12-15 (Tue) — Learner run 6 (first full ESH7 day; graded on the restored owner file, #892)
+- Session 6957.5–7126 (open 7069.75, close 6963.75; −106). Zones visited: 7082–7130 (overnight edge touch + overnight/pre-market), 6988–7034 (RTH). Measures: whole-zone fight (rule 2), closed 10m closes + 5m turns relVol ≥ 1 (baseline = Dec 14 ESH7 session — the older bars on hand are back-month), graded after the close.
+- 7082–7130 (mid 7106): 23:00–01:10Z from below, high 7089 (7 inside the bottom edge), turned — err −23.5 (shallow edge turn). 02:20–15:00Z from below: fought 7085–7116 for 12 h, high 7126 (4 under the top edge 7130), whole-zone fight 7096.7, err −9.3 (band 10m −3.1, 5m −4.9). Broke down at the 14:30Z open.
+- 6988–7034 (mid 7011): from above 15:10Z, held 5.5 h — fight 7012.0, err +1.0 (10m +2.6, 5m +0.1): dead on. 7000 inside worked (lows 6984.5–6994, 3.5 under the bottom edge at most). The 20:50Z close bar (≈5× normal volume) poked 30.5 under (6957.5) and closed the day 24 under the edge.
+- Midline error today: avg 11.3 over 3 scored visits (5.2 without the 2-pt edge turn). Target ≤ 3. Running average: 11.2 over 27 visits (Dec 14: 13.0, Dec 11: 13.2, Dec 10: 7.6, Dec 9: 10.1, Dec 8: 16.7, Dec 7: 5.3).
+- Trades at zones: no Strategy 1 PAPER trade Dec 11–15 (journal). Rule 15 notes a wrong trade from the shifted zones — not in the journal, not graded here.
+- Zone file calls: #831 (+63.75 roll shift, Dec 13) = WRONG by price today (price kept to the owner's numbers: 7130 top, 7106 area, 6988–7034); #892 restore = RIGHT (6988–7034 err +1.0). Owner added 6892–6944 and 6790–6838 at 21:56Z, after the close drop stopped 13.5 above 6944 — to be graded on their first visits. No Analyst KEEP/ADJUST runs logged Dec 12–15. Lesson 7 vs file mismatch (7188.75–7230 vs 7186–7226) still open.
+- New auto lesson A3: the close bar (20:50Z) made the day's deepest poke past a bottom edge on 4 straight sessions (Dec 10, 11, 14, 15; 18.75–43.25 pts) and price was back in the zone next session every time it could be checked (3 of 3).
+- Not a lesson (conflicts with rule 3, owner to decide): fights land on the side price came from. 7186–7226 fought the LOWER half from below on Dec 14 (−12.5 / −16.9) — A1's upper-half evidence is all from above; 7082–7130 from below −9.3 / −23.5 today. A rule-3 nudge from one-direction visits would move a midline the wrong way for the other direction.
+- For Coach (not Engine 1): a stop just past a bottom edge sits inside a normal close-bar poke (19–43 pts).
+
+## 2026-12-14 (Mon) — first ESH7 day (graded late on Dec 15, on the restored owner file; the Dec 14 note was not saved)
+- Session 7038.75–7197.75 (open 7163.5, close 7076.5). Weights caveat: only back-month bars on hand for the baseline. 7186–7226 from below: 06:40–09:30Z high 7197.75, fight 7193.5, err −12.5; 14:30–15:40Z high 7194.25, err −16.9 (lower half both times). 7082–7130 from above 16:30–21:00Z: fight 7096.5, err −9.5 (band 10m +0.8, 5m +2.1 — on the midline). Close bar 20:50Z poked 33 under 7082 (low 7038.75 at 21:00Z, 43.25 under), closed 7076.5. Avg 13.0 over 3 visits. No trades in the journal.
+
 ## 2026-12-11 (Fri) — Learner run 5
 - Session 6990.5–7128.75 (open 7039, close ~7082.75; +44). Zones visited: 6988–7034 (overnight + one RTH edge touch), 7082–7130 (one edge touch, then RTH). Measures: whole-zone fight (rule 2), closed 10m closes + 5m turns relVol ≥ 1 (baseline = same time of day, prior sessions on hand), graded after the close.
 - 6988–7034 (mid 7011): overnight from above, 01:00–10:10Z, fight 7015.5, err +4.5 (10m band 7017.25; 5m vol-weighted 7010.1, −0.9). Low 6990.5 at 08:20Z — a 9.5-pt run under 7000 that stayed 2.5 inside the bottom edge (rule 12 working: the raid landed in the zone). Held, left up at 10:10Z. RTH 15:00Z dip from above: low 7031.75 (2.25 inside the top edge), one turn — fight 7031.8, err +20.8 (shallow edge turn).
