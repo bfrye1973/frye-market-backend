@@ -2155,8 +2155,31 @@ export function applyMinuteIi1215V1(cards, card, dec, t) {
     previousView: old ? { stage: old.stage ?? null, untilUtc: dec.fromUtc, note: "Minute (i) 6982.50 -> 7438.25 / (ii) P14 card replaced by the owner 12/15 count ((i) from the Primary 4 low)" } : null,
     completionConfirmed: false, researchOnly: true, noExecution: true, noPermissionCreated: true,
   };
-  return { ...cards, minute };
+  // Owner 12/15 13:35-13:36 AZ ("is minor 1 done when minute finishes 5 waves up?" / "get these done"): the Minor card = Minor 1 (or A)
+  // UP, CANDIDATE, from the same 6898.00 start: Minute (i) done, (ii) running, (iii)-(v) to come; Minor 1 ends when Minute (v) ends. The
+  // old Minor 1 / 2 swings (6899 -> 7314.25 -> 6982.50) sit inside Minute (i) and come off. Same hard limit. No Minor fib levels (the owner
+  // gave none). Stop-new-trades line: OFF (owner 12/14), so the count gate reads OWNER_REMOVED (no change to trade permission).
+  const oldMinor = cards.minor ?? null;
+  const offFrom = minute.killRule?.removedFromUtc ?? old?.killRule?.removedFromUtc ?? null;
+  const minor = {
+    degree: "minor", activeWave: "W1", direction: "UP", stage: MINOR_1_1215_STAGE, status: "MINOR_1_UP_IN_PROGRESS",
+    headline: `MINOR 1 (or A) UP — CANDIDATE from ${f2(L)} (Primary 4 low): Minute (i) ${f2(L)} -> ${f2(H)} done, (ii) running, (iii)-(v) to come; Minor 1 ends when Minute (v) ends`,
+    w1: { low: at(lo), high: null, length: null }, waves: [{ wave: 1, mark: "1 (or A)", from: at(lo), to: null, status: "DEVELOPING", inside: "Minute (i) done, (ii) running" }],
+    levels: [], levelsNote: "No Minor levels (owner gave none); Minute (iii) targets on the Minute card",
+    hardLimit: { ...hl, label: `HARD LIMIT ${f2(L)} (Minor 1 start = Primary 4 low): a 10m close below = count dead (R1), owner recounts` },
+    structuralReference: L, structuralReferenceLabel: `Minor 1 start ${f2(L)} (Primary 4 low)`,
+    alternate: "Lesson #16: if the rise proves to be three waves, it is Minor A (then B down, C up), not Minor 1",
+    killRule: { price: L, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(L)}`, ownerRemoved: true, removedFromUtc: offFrom,
+      label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" },
+    innerDegree: { degree: "minute", label: `Minute (i) ${f2(L)} -> ${f2(H)} done; (ii) down not done${low === null ? "" : ` (low so far ${f2(low)})`}` },
+    completionRule: "Minor 1 end = the Minute (v) end (owner confirms); Minor 2 must stay above the Minor 1 start",
+    ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: "is minor 1 done when minute finishes 5 waves up? … get these done", quoteAz: "2026-12-15 13:36" },
+    previousView: oldMinor ? { stage: oldMinor.stage ?? null, untilUtc: dec.fromUtc, note: "Minor 1 / 2 (6899 -> 7314.25 -> 6982.50) sit inside the owner 12/15 Minute (i)" } : null,
+    completionConfirmed: false, researchOnly: true, noExecution: true, noPermissionCreated: true,
+  };
+  return { ...cards, minute, minor };
 }
+export const MINOR_1_1215_STAGE = "MINOR_1_UP_IN_PROGRESS_1215";
 // Owner 12/14 15:03 AZ: stop-new-trades line OFF (decision stop-line-off-20261214, from its effectiveFromUtc). Every card's killRule and the
 // Minute stop-line must hold are marked ownerRemoved (prices kept for the record); the count gate reads them as OWNER_REMOVED (no kill, no
 // stand-down) instead of a missing line. Display says so.

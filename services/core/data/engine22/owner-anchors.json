@@ -313,14 +313,17 @@
       "id": "minute-ii-not-done-20261215",
       "decisionDate": "2026-12-15",
       "degrees": [
-        "minute"
+        "minute",
+        "minor"
       ],
       "effectiveFromUtc": "2026-12-15T20:16:00Z",
       "status": "OWNER_APPROVED",
       "ownerQuote": "go ahead and up minute card now before u forget",
       "ownerQuoteAz": "2026-12-15 13:16",
-      "decision": "Minute card: (i) 6898.00 (11/20 13:30 AZ, Primary 4 low) -> 7438.25 (12/02 06:30 AZ); (ii) DOWN NOT DONE, low so far 6984.50 ESH7 (12/15 11:50 AZ); hard limit 6898.00 (a 10m close below = Minute count dead, R1). Six retracement boxes of (i); (iii) NEXT row from the low so far, display only. Minor card unchanged (owner has not answered the Minor question). Stop-new-trades line stays OFF (12/14 decision).",
-      "source": "Owner 2026-12-15 13:11-13:16 AZ via Engine 22 Manager"
+      "decision": "Minute card: (i) 6898.00 (11/20 13:30 AZ, Primary 4 low) -> 7438.25 (12/02 06:30 AZ); (ii) DOWN NOT DONE, low so far 6984.50 ESH7 (12/15 11:50 AZ); hard limit 6898.00 (a 10m close below = Minute count dead, R1). Six retracement boxes of (i); (iii) NEXT row from the low so far, display only. Minor card (owner 13:36 \"get these done\"): Minor 1 (or A) UP, CANDIDATE, from 6898.00; Minute (i) done, (ii) running, (iii)-(v) to come; Minor 1 ends when Minute (v) ends; same hard limit; old Minor 1/2 swings inside Minute (i) come off; stop line OFF (gate OWNER_REMOVED). Stop-new-trades line stays OFF (12/14 decision).",
+      "source": "Owner 2026-12-15 13:11-13:16 AZ via Engine 22 Manager",
+      "minorOwnerQuote": "is minor 1 done when minute finishes 5 waves up? … so do u know how to complete minute and minor cards now get these done",
+      "minorOwnerQuoteAz": "2026-12-15 13:36"
     }
   ],
   "anchors": [

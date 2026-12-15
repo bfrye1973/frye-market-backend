@@ -1261,6 +1261,9 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
           m.status="COUNT_DEAD"; m.headline=`MINUTE — COUNT DEAD: ${lbl}`;
           m.mustHold={...m.mustHold,status:"BROKEN",brokenAtUtc:m.countDead.closeUtc};
           m.waveEnd={...m.waveEnd,status:"KILLED",label:`(ii) count dead: ${lbl}`};
+          // Same start line on the Minor card (Minor 1 (or A) from the same low): dead too.
+          const mi=nov29.minor;
+          if(mi&&finite(mi.hardLimit?.price)===hl){mi.countDead={...m.countDead,label:`Minor 1 start broken: ${lbl}`};mi.status="COUNT_DEAD";mi.headline=`MINOR — COUNT DEAD: ${lbl}`;}
         }
       }
     }

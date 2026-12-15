@@ -30,12 +30,24 @@ test("touch layer: a lower low updates the (ii) low so far; a 10m close below 68
   const m = build(T + 60000).minute;
   const now = T + 3 * 3600000;
   const bar = (min, l, c) => ({time: (T + min * 60000) / 1000, open: c + 2, high: c + 3, low: l, close: c});
-  const run = bars => applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, ownerNov29LowerDegree: {minute: structuredClone(m)}},
-    bars10m: bars, evaluationTimeMs: now, currentPrice: bars.at(-1).close}).ownerNov29LowerDegree.minute;
+  const mi = build(T + 60000).minor;
+  const runAll = bars => applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, ownerNov29LowerDegree: {minute: structuredClone(m), minor: structuredClone(mi)}},
+    bars10m: bars, evaluationTimeMs: now, currentPrice: bars.at(-1).close}).ownerNov29LowerDegree;
+  const run = bars => runAll(bars).minute;
   const a = run([bar(10, 6915, 6930), bar(20, 6905, 6920)]);
   assert.deepEqual([a.lowSoFar.price, a.status, a.countDead ?? null], [6905, "W2_DOWN_NOT_DONE", null]);
   const b = run([bar(10, 6915, 6930), bar(20, 6890, 6895)]);
   assert.equal(b.status, "COUNT_DEAD");
   assert.equal(b.countDead.reason, "MINUTE_I_START_CLOSE_BELOW");
   assert.equal(b.waveEnd.status, "KILLED");
+  assert.equal(runAll([bar(10, 6915, 6930), bar(20, 6890, 6895)]).minor.status, "COUNT_DEAD");
+});
+
+test("Minor card from the decision time: Minor 1 (or A) UP CANDIDATE from 6898.00, gate reads OWNER_REMOVED (no new trade block)", () => {
+  const r = build(T + 60000), mi = r.minor;
+  assert.equal(mi.stage, "MINOR_1_UP_IN_PROGRESS_1215");
+  assert.deepEqual([mi.activeWave, mi.direction, mi.hardLimit.price, mi.killRule.ownerRemoved, mi.levels.length], ["W1", "UP", 6898, true, 0]);
+  assert.match(mi.headline, /^MINOR 1 \(or A\) UP — CANDIDATE from 6898\.00/);
+  assert.ok(!JSON.stringify({h: mi.headline, w: mi.waves, l: mi.levels}).includes("7314.25"));
+  assert.notEqual(build(T - 60000).minor?.stage, "MINOR_1_UP_IN_PROGRESS_1215");
 });
