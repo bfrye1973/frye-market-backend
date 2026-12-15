@@ -24,6 +24,9 @@ const mk = (hi, lo, base = 7000) => hi.map((h, i) => ({
 const BUYERS_BARS = mk(HI, LO);
 // Mirror image: lower highs + lower lows.
 const SELLERS_BARS = mk(LO.map((l) => 30 - l), HI.map((h) => 30 - h));
+// #887: a zigzag big enough for big swings (2.0 x typical range), same time grid -> big-swing BUYERS.
+const BIG_C = [0, 10, 30, 15, 5, 25, 45, 30, 20, 40, 60, 50, 56];
+const BIG_BUYERS_BARS = BIG_C.map((c, i) => ({ time: T0 + i * H, open: 7000 + c - 0.5, high: 7000 + c + 2, low: 7000 + c - 2, close: 7000 + c + 0.5 }));
 const afterAll = (bars) => bars.at(-1).time + H; // the last bar has just finished
 // one minute after the last close, so the last Engine 18 minute (recorded ~12 s late) is in
 const card = (bars, extra = {}) => resolveEngine29OneHour({ bars1h: { bars, contract: "ESZ6" }, now: afterAll(bars) + MIN, ...extra });
@@ -38,22 +41,26 @@ test("swing definition is the v2 FRACTAL_2 rule (strength 2, finished bars)", ()
   assert.equal(s.highs.at(-1).confirmedAt, new Date(T0 + 13 * H).toISOString());
 });
 
-test("rule (b): higher high + higher low = BUYERS, last two swings shown", () => {
+// #887: these small FRACTAL_2 swings are shown on the card (`smallSwings`)
+// but no longer decide structure (big swings do: engine29OneHourBigSwings).
+test("rule (b) small swings: higher high + higher low = BUYERS, last two swings shown", () => {
   const c = card(BUYERS_BARS);
   assert.equal(c.schema, ENGINE29_V2_ONE_HOUR_SCHEMA);
   assert.equal(c.available, true);
-  assert.equal(c.structure, "BUYERS");
-  assert.deepEqual([c.highs, c.lows], ["HIGHER_HIGH", "HIGHER_LOW"]);
-  assert.deepEqual([c.priorSwingHigh.price, c.lastSwingHigh.price], [7016, 7018]);
-  assert.deepEqual([c.priorSwingLow.price, c.lastSwingLow.price], [7007, 7009]);
+  const sm = c.smallSwings;
+  assert.equal(sm.structure, "BUYERS");
+  assert.deepEqual([sm.highs, sm.lows], ["HIGHER_HIGH", "HIGHER_LOW"]);
+  assert.deepEqual([sm.priorSwingHigh.price, sm.lastSwingHigh.price], [7016, 7018]);
+  assert.deepEqual([sm.priorSwingLow.price, sm.lastSwingLow.price], [7007, 7009]);
+  assert.equal(sm.decidesStructure, false);
   assert.equal(c.shadowOnly, true);
   assert.equal(c.evidenceOnly, true);
 });
 
-test("rule (b): lower high + lower low = SELLERS", () => {
+test("rule (b) small swings: lower high + lower low = SELLERS", () => {
   const c = card(SELLERS_BARS);
-  assert.equal(c.structure, "SELLERS");
-  assert.deepEqual([c.highs, c.lows], ["LOWER_HIGH", "LOWER_LOW"]);
+  assert.equal(c.smallSwings.structure, "SELLERS");
+  assert.deepEqual([c.smallSwings.highs, c.smallSwings.lows], ["LOWER_HIGH", "LOWER_LOW"]);
 });
 
 test("rule (b): higher high + lower low = MIXED; equal highs = MIXED; too few swings = NOT_ENOUGH_SWINGS", () => {
@@ -70,12 +77,12 @@ test("finished candles only: the forming bar is never read and a swing waits for
   // bar 12 still forming -> the 7018 swing high is not confirmed yet
   const now = T0 + 12 * H + 30 * MIN;
   const c = resolveEngine29OneHour({ bars1h: { bars: BUYERS_BARS, contract: "ESZ6" }, now });
-  assert.equal(c.lastSwingHigh.price, 7016);
+  assert.equal(c.smallSwings.lastSwingHigh.price, 7016);
   assert.equal(c.hours.at(-1).time, new Date(T0 + 11 * H).toISOString());
   assert.equal(c.barCount, 12);
   // a future bar (replay) and a duplicate row are ignored
   const withFuture = [...BUYERS_BARS, { ...BUYERS_BARS[0], time: T0 + 20 * H }, { ...BUYERS_BARS[3], high: 9999 }];
-  assert.deepEqual(card(BUYERS_BARS).lastSwingHigh, resolveEngine29OneHour({ bars1h: { bars: withFuture, contract: "ESZ6" }, now: afterAll(BUYERS_BARS) }).lastSwingHigh);
+  assert.deepEqual(card(BUYERS_BARS).smallSwings.lastSwingHigh, resolveEngine29OneHour({ bars1h: { bars: withFuture, contract: "ESZ6" }, now: afterAll(BUYERS_BARS) }).smallSwings.lastSwingHigh);
 });
 
 test("unavailable inputs give a labelled card, never a throw", () => {
@@ -115,7 +122,7 @@ test("rule (d): today Engine 18 has no `bar` -> flow NOT_AVAILABLE, agreement NO
 });
 
 test("rule (d): delta summed over the hour; buyers' delta under a BUYERS structure = AGREE", () => {
-  const c = card(BUYERS_BARS, { engine18: { records: minutes(() => 10) } });
+  const c = card(BIG_BUYERS_BARS, { engine18: { records: minutes(() => 10) } });
   assert.deepEqual(c.flow, { hour: new Date(lastOpen).toISOString(), delta: 600, minutesWithData: 60, coverage: 1, control: "BUYERS" });
   assert.equal(c.agreement, "AGREE");
   assert.equal(c.hours.at(-1).flow.status, "COMPLETE");
@@ -123,7 +130,7 @@ test("rule (d): delta summed over the hour; buyers' delta under a BUYERS structu
 });
 
 test("rule (d): price says BUYERS but sellers' delta controlled the hour = DISAGREE (early warning)", () => {
-  const c = card(BUYERS_BARS, { engine18: { records: minutes((i) => (i < 20 ? 5 : -8)) } });
+  const c = card(BIG_BUYERS_BARS, { engine18: { records: minutes((i) => (i < 20 ? 5 : -8)) } });
   assert.equal(c.flow.control, "SELLERS");
   assert.equal(c.agreement, "DISAGREE");
 });
@@ -131,11 +138,11 @@ test("rule (d): price says BUYERS but sellers' delta controlled the hour = DISAG
 test("rule (d): a null bar is no data, never zero; control from 54 of 60 minutes", () => {
   assert.equal(MIN_FLOW_MINUTES_FOR_CONTROL, 54);
   // 54 minutes with data (6 null) -> control read, coverage shown
-  const ok = card(BUYERS_BARS, { engine18: { records: minutes((i) => (i < 6 ? undefined : 2)) } });
+  const ok = card(BIG_BUYERS_BARS, { engine18: { records: minutes((i) => (i < 6 ? undefined : 2)) } });
   assert.deepEqual([ok.flow.minutesWithData, ok.flow.coverage, ok.flow.delta, ok.flow.control], [54, 0.9, 108, "BUYERS"]);
   assert.equal(ok.agreement, "AGREE");
   // 53 minutes -> PARTIAL: delta shown, no control, NO_FLOW
-  const c = card(BUYERS_BARS, { engine18: { records: minutes((i) => (i < 7 ? undefined : 2)) } });
+  const c = card(BIG_BUYERS_BARS, { engine18: { records: minutes((i) => (i < 7 ? undefined : 2)) } });
   const f = c.hours.at(-1).flow;
   assert.deepEqual([f.status, f.minutesWithData, f.coverage, f.delta, f.control], ["PARTIAL", 53, 0.88, 106, null]);
   assert.equal(c.flow, NOT_AVAILABLE);
