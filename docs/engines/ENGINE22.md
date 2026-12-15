@@ -141,6 +141,8 @@ The constant reading is **code** (runs every bar, same rules every time). AI age
 
 - **2026-12-15 11:29 AZ — LOCKED: system principles E1–E6** (`docs/engine22/WAVE_RULES.md` §E; above every P-rule): E1 count health separate from trade permission; E2 one price frame for rule checks (cards show the owner's numbers); E3 every look ends in an action; E4 owner count + Bot Count lane (bots change it on their own from today; promoted to live only on the owner's say-so); E5 learning never waits on a merge; E6 contact ladder (30-min status, yes/no decisions with the fix built, DEAD alarm all hours until answered). Owner: "Yes, lock this in. Bot count lane starting today … when a engine 22 is invalidated or is dead, you contact me." Build order: E1+E6 alarm → E6 30-min status → E5 grading on disk → E4 Bot Count lane → E3 ready-to-apply fixes → E2 one price frame (replaces PR #893's direct comparison).
 
+- **2026-12-15 12:50 AZ — LOCKED: every chart the owner sends goes to the bots** (WAVE_RULES E6 rule 6): handed to every Engine 22 bot on that question the same turn (study the owner's labels first), logged in `knowledge/IMAGES.md`, stored on the server's knowledge images folder, tied to a lesson / example. Owner: "Every chart I send you goes to the bots. Do not forget and lock this in. I'm so tired of you always forgetting."
+
 ## Open
 - Nov 23 Minor History rows call the Nov 20 low "Minor W2 6900", while the Nov 29 notes call it Minor W1 low. Label to reconcile.
 - Contract roll (#525): anchors tagged ESZ6; open owner decisions: roll coefficient (value + source), display switch time, when to roll the bar feed (`ES_CONTRACT_OVERRIDE`), ESH7 kill rules after the roll.
