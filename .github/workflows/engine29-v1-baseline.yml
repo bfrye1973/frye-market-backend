@@ -7,6 +7,7 @@ on:
       - "services/core/logic/engine29/**"
       - "services/core/jobs/*ngine29*"
       - "services/core/routes/engine29*"
+      - "services/core/scripts/engine29*"
       - "services/core/logic/engine25/engine29/**"
       - "services/core/logic/engine4/v2/readEngine29ForEngine4.js"
       - "services/core/qa/engine29Step0/**"

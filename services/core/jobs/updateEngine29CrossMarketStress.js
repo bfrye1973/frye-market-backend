@@ -10,7 +10,8 @@ import { buildEngine29DownstreamContext, recordEngine29DownstreamContext } from 
 import { compactEngine29PublicOutput } from "../logic/engine29/publicOutput.js";
 import { withEngine29BuildLock } from "../logic/engine29/buildLock.js";
 import { migrateLegacyEngine29TrapCampaign } from "../logic/engine29/trapDetection/trapCampaignStore.js";
-import { isLaneBuildError } from "../logic/engine29/laneIsolation.js";
+import { isLaneBuildError, runOptionalLane } from "../logic/engine29/laneIsolation.js";
+import { appendEngine29ForEngine4DayFile } from "../logic/engine29/forEngine4/engine29ForEngine4DayFile.js";
 import { buildEngine29SqueezeVerdictV2 } from "../logic/engine29/v2/buildLiveTenMinuteV2.js";
 import { activeMoveMemoryFromCard } from "../logic/engine29/v2/buildEsActiveMove.js";
 import { readEngine29ActiveMoveMemory, writeEngine29ActiveMoveMemory } from "../logic/engine29/v2/activeMoveStore.js";
@@ -337,6 +338,12 @@ async function buildAndPersistEngine29({ now }) {
   persistEngine29ActiveMoveMemory(output?.marketCharacter?.vnext?.cards?.activeMove);
   persistEngine29LevelsTrapsMemory(output?.marketCharacter?.vnext?.cards?.levelsTraps, priorLevelsTraps);
   persistEngine29SqueezeMemory(output?.marketCharacter?.vnext?.cards?.squeeze, priorSqueeze);
+  // #873 shadow: Engine 29 -> Engine 4 day file, after every file above is
+  // saved (reads them back exactly as Engine 4's reader does). Switch
+  // ENGINE29_FOR_ENGINE4_ENABLED=1 (default OFF); isolated, never fails the build.
+  const forEngine4 = await runOptionalLane("forEngine4DayFile", () => appendEngine29ForEngine4DayFile({ nowMs: now }), []);
+  if (forEngine4?.written) console.log(`[engine29] FOR_ENGINE4 lines=${forEngine4.lines}`);
+  else if (forEngine4?.reason && !["SWITCH_OFF", "NO_CHANGE"].includes(forEngine4.reason)) console.log(`[engine29] FOR_ENGINE4 skipped=${forEngine4.reason}`);
 
   const stat = fs.statSync(OUTPUT_FILE);
   const finishedAt = new Date().toISOString();
