@@ -3,6 +3,13 @@ on:
   push:
     branches:
       - engine6-next-source-hold-compat-757
+      - engine6-next-e4-confirmation-label-fix-20261214
+  pull_request:
+    paths:
+      - 'services/core/logic/engine6/engine3V7LiveGate.js'
+      - 'services/core/logic/engine4/v8/**'
+      - 'services/core/tests/engine6Engine3NextCompatibility.test.js'
+      - '.github/workflows/engine6-engine3-next-compat.yml'
   workflow_dispatch:
 jobs:
   engine6-source-next:
