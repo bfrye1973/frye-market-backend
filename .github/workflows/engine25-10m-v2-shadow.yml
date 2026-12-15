@@ -113,7 +113,7 @@ jobs:
             echo "no private repo configured; nothing published (licensed data stays off public repos)"; exit 0
           fi
           REMOTE="https://x-access-token:${SHADOW_TOKEN}@github.com/${SHADOW_REPO}.git"
-          cp scripts/build_engine25_10m_v2_shadow.py scripts/engine25_10m_v2.py /tmp/e25v2/
+          cp scripts/build_engine25_10m_v2_shadow.py scripts/engine25_10m_v2.py scripts/engine25_10m_v2_ext.py /tmp/e25v2/
           git config user.email "bot@ci.local"; git config user.name "CI Bot"
           for attempt in 1 2 3; do
             rm -rf /tmp/e25v2/branch
