@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { detectAmdCyclesV1, AMD_EVENT_TYPES } from "../../strategies/amd/detectAmdCyclesV1.js";
 import { oneHourBars, fmtOneHour, priceActionSection, engine18LevelsSection, DEFAULT_BARS_1H } from "./buildWaveReadPriceActionV1.js";
 import { countGateViewV1, countGateUnavailableV1 } from "../gate/countGateV1.js";
-import { resolveBarContractV1, ownerLayerContractV1, FALLBACK_CONTRACT_ROLL, translationApproved, CONTRACT_MISMATCH, normalizeEsContract } from "../roll/contractRollV1.js";
+import { resolveBarContractV1, ownerLayerContractV1, FALLBACK_CONTRACT_ROLL, translationApproved, CONTRACT_MISMATCH, normalizeEsContract, ownerChartNumbersAtV1, OWNER_CHART_NUMBERS, OWNER_CHART_NUMBERS_LABEL } from "../roll/contractRollV1.js";
 
 export const WAVE_READ_INPUTS_SCHEMA = "engine22.waveReadInputs.v1";
 export const MAX_RESPONSE_BYTES = 100 * 1024;
@@ -823,6 +823,19 @@ function rollContracts(cw, ownerAnchors, asOfMs, nowMs = Date.now(), env = proce
     const g = cw?.ownerContractGuard && typeof cw.ownerContractGuard === "object" ? cw.ownerContractGuard : null;
     const bars = g ? { contract: g.barContract ?? null, basis: g.barContractBasis ?? "SNAPSHOT_GUARD" } : resolveBarContractV1({ roll, evaluationTimeMs: asOfMs, nowMs, env });
     const layer = ownerLayerContractV1({ ownerAnchors, evaluationTimeMs: asOfMs, roll });
+    if (ownerChartNumbersAtV1(roll, asOfMs)) {
+      // Owner 12/15: no roll translation; owner levels are chart numbers compared directly with the live bars.
+      const code = bars.contract ?? roll.toContract ?? null;
+      return {
+        barContract: { code, basis: bars.basis ?? "UNKNOWN", ...(bars.live !== undefined ? { live: bars.live } : {}) },
+        anchorContract: { code, status: OWNER_CHART_NUMBERS, contracts: layer.contracts },
+        contractGuard: g ? { status: g.status ?? CONTRACT_MISMATCH, touches: g.touches ?? "PAUSED", killRules: g.killRules ?? "PAUSED", ...(g.priceMode ? { priceMode: g.priceMode } : {}) }
+          : { status: "OK", priceMode: OWNER_CHART_NUMBERS },
+        roll: { id: roll.id ?? null, fromContract: roll.fromContract, toContract: roll.toContract, displaySwitchUtc: roll.displaySwitchUtc,
+          displaySwitchStatus: roll.displaySwitchStatus, coefficientStatus: roll.coefficientStatus, translationEnabled: false, coefficient: null,
+          priceMode: OWNER_CHART_NUMBERS, label: OWNER_CHART_NUMBERS_LABEL },
+      };
+    }
     const approved = translationApproved(roll);
     // Owner-approved roll: levels in fromContract + bars in toContract = OK with bar translation (same as contractGuardV1).
     const feedKnown = bars.live !== true || bars.basis === "FEED_ENV_OVERRIDE"; // Sentinel #850 S1 (same rule as contractGuardV1)

@@ -2064,7 +2064,7 @@ export function buildEngine22WaveStrategy(input = {}) {
       env:input?.env ?? process.env,
       // archive seed only from the same contract (Sentinel #745); none while bars are translated (Sentinel #850 S4: raw archive bars
       // would mix with the shifted window)
-      liveContract:contractGuard?.barTranslation ? null : (contractGuard?.barContract ?? null),
+      liveContract:contractGuard?.barTranslation || contractGuard?.barWindow ? null : (contractGuard?.barContract ?? null),
     });
     {
       const cwForAlerts = currentWavelength, sdForAlerts = standDown;

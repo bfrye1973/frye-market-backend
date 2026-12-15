@@ -276,7 +276,7 @@ When a wave Fib level sits within **3.00 points** of an active **Engine 26** zon
 - A **wick** past a line is a flag; a **close** past it is the break (P5.5).
 - **Point in time:** a new count shows only from its publish time; Replay of earlier times never changes. Each event is shown only from its bar close, stored, never reverts. A retired count's wording is not shown after its retire time (kept as history).
 - If neither the bars nor the touch store hold an owner wave-end bar, the owner anchor is used for that bar, labelled `OWNER_C_LOW_ANCHOR` (never as a completed bar) and not written to the store.
-- **Contract:** anchors carry their contract; never mix contracts without an owner-approved adjustment. Contract roll ESZ6 → ESH7 (Dec 11–18): the contract guard pauses touches and kill rules on a mismatch; with the owner-approved coefficient (+63.75) the bars after the feed switch are shifted back instead (P10.8).
+- **Contract:** anchors carry their contract; never mix contracts without an owner-approved adjustment. Contract roll ESZ6 → ESH7 (Dec 11–18): the contract guard pauses touches and kill rules on a mismatch; with the owner-approved coefficient (+63.75) the bars after the feed switch are shifted back instead (P10.8). **Owner 12/15: no roll translation, now or on any future roll.** Owner levels stay at the prices he set them on (his TradingView numbers) and are compared directly with the live bars from the feed switch on (`contractRoll.ownerChartNumbers`).
 - Arizona times (AZ, fixed −07:00, no DST) on every record.
 
 **Why:** a read must give the same answer later in Replay as it gave live.

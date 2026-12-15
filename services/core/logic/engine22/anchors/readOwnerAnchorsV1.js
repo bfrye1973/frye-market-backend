@@ -86,7 +86,7 @@ export const STOP_LINE_ROLES = ["minute.w2.stop.line"];
 // Every point carries ownerQuote + ownerQuoteAz (P15.4). Optional, point in time. Fail closed (builder): a.low < b.low < a.high < c.high,
 // times in order, a.low above the stop line.
 export const SUBMICRO_RED_A_ABC_ROLES = ["submicro.ra.a.low", "submicro.ra.a.high", "submicro.ra.b.low", "submicro.ra.c.high"];
-// Owner 2026-12-14 10:07-10:42 AZ (red = Micro, blue = Submicro; ESH7 prices, stored in ESZ6 = ESH7 - 63.75 under the approved roll):
+// Owner 2026-12-14 10:07-10:42 AZ (red = Micro, blue = Submicro; ESH7 prices, stored as given since the owner 12/15 no-translation decision):
 // micro.ab.a.low = Micro (A) start, micro.ab.a.high = Micro (A) end (= Submicro start), submicro.cb.a.low = Submicro a low inside
 // Micro (B), submicro.cb.b.high = Submicro b high. Optional, point in time. Fail closed (builder): A0 < a < b < A1, times in order.
 export const MICRO_AB_1214_ROLES = ["micro.ab.a.low", "micro.ab.a.high", "submicro.cb.a.low", "submicro.cb.b.high"];

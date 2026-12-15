@@ -82,6 +82,8 @@ export function validateContractRoll(r) {
   const c = r.coefficient;
   if (c !== null && !(typeof c === "number" && Number.isFinite(c) && Number.isInteger(c * 4) && Math.abs(c) <= MAX_ABS_COEFFICIENT)) e.push("CONTRACT_ROLL_COEFFICIENT_INVALID");
   if (typeof r.translationEnabled !== "boolean") e.push("CONTRACT_ROLL_TRANSLATION_FLAG_INVALID");
+  if (r.ownerChartNumbers !== undefined && typeof r.ownerChartNumbers !== "boolean") e.push("CONTRACT_ROLL_CHART_NUMBERS_FLAG_INVALID");
+  if (r.ownerChartNumbers === true && r.translationEnabled === true) e.push("CONTRACT_ROLL_CHART_NUMBERS_WITH_TRANSLATION");
   if (!Array.isArray(r.translateDegrees) || r.translateDegrees.some(d => !CONTRACT_ROLL_DEGREES.includes(d))) e.push("CONTRACT_ROLL_DEGREES_INVALID");
   // An approved coefficient needs its number, its source and the approval date.
   if (r.coefficientStatus === "OWNER_APPROVED" && (typeof c !== "number" || !isText(r.coefficientSource) || !DATE_RE.test(r.coefficientApprovedOn ?? "")))
@@ -128,11 +130,30 @@ export function ownerLayerContractV1({ownerAnchors, evaluationTimeMs, roll = nul
   return {contract, status: contract ? "SINGLE" : set.length ? "MIXED_OR_INVALID" : "UNKNOWN", contracts: set.map(x => x ?? "INVALID"), byRole};
 }
 
+// Owner 2026-12-15 (Engine 11 relay, with Engine 1 rule 15 / Frye-Dashboard #332): NO roll translation, now or on any future roll.
+// Owner levels are his TradingView chart numbers and stay at the prices he set them on; from the bar-feed switch on they are compared
+// directly with the live (front-contract) bars. Only bars that started at/after the switch are used (as under the old translation),
+// so pre-switch events stay as stored and are never re-derived. Before the switch nothing changes (same contract).
+export const OWNER_CHART_NUMBERS = "OWNER_CHART_NUMBERS";
+export function ownerChartNumbersAtV1(roll, evaluationTimeMs) {
+  const t = Number(evaluationTimeMs), sw = isoMs(roll?.barFeedSwitchUtc);
+  return roll?.ownerChartNumbers === true && roll?.translationEnabled !== true && Number.isFinite(t) && Number.isFinite(sw) && t >= sw;
+}
+export const OWNER_CHART_NUMBERS_LABEL = "Owner chart numbers: levels stay at the prices the owner set; no roll shift (owner 12/15)";
+
 // Guard for touches and kill rules. OK only when the owner prices and the bars are in the same contract.
 export function contractGuardV1({ownerAnchors, evaluationTimeMs, nowMs = Date.now(), env = process.env} = {}) {
   const roll = ownerAnchors?.contractRoll ?? FALLBACK_CONTRACT_ROLL;
   const bars = resolveBarContractV1({roll, evaluationTimeMs, nowMs, env});
   const layer = ownerLayerContractV1({ownerAnchors, evaluationTimeMs, roll});
+  if (ownerChartNumbersAtV1(roll, evaluationTimeMs)) {
+    const c = bars.contract ?? normalizeEsContract(roll.toContract);
+    return {
+      status: "OK", priceMode: OWNER_CHART_NUMBERS, barContract: c, barContractBasis: bars.basis, anchorContract: c, anchorContracts: layer.contracts,
+      barWindow: {barsFromUtc: roll.barFeedSwitchUtc, rollId: roll.id ?? null}, label: OWNER_CHART_NUMBERS_LABEL,
+      researchOnly: true, noExecution: true, noPermissionCreated: true,
+    };
+  }
   const same = Boolean(bars.contract) && Boolean(layer.contract) && bars.contract === layer.contract;
   // Owner-approved roll (2026-12-13, +63.75): owner levels in fromContract, bars in toContract -> OK with a bar
   // translation. The touch / kill / gate layer compares the owner levels with the bars shifted BACK by the
@@ -188,6 +209,14 @@ export function applyContractRollDisplayV1({currentWavelength, ownerAnchors, eva
     const nov29 = currentWavelength?.ownerNov29LowerDegree;
     if (!nov29 || typeof nov29 !== "object" || !Number.isFinite(t) || !Number.isFinite(sw) || t < sw) return currentWavelength;
     const g = guard ?? contractGuardV1({ownerAnchors, evaluationTimeMs: t, nowMs, env});
+    if (g?.priceMode === OWNER_CHART_NUMBERS) {
+      const base = {schema: CONTRACT_ROLL_SCHEMA, rollId: roll.id, status: OWNER_CHART_NUMBERS, fromContract: roll.fromContract, toContract: roll.toContract,
+        barContract: g.barContract, barContractBasis: g.barContractBasis, anchorContract: g.anchorContract, coefficient: null, label: OWNER_CHART_NUMBERS_LABEL,
+        originalPricesKept: true, displayOnly: true, historicalDegreesTranslated: false, researchOnly: true, noExecution: true, noPermissionCreated: true};
+      const root = {...currentWavelength, ownerNov29LowerDegree: {...nov29}};
+      for (const d of roll.translateDegrees ?? ["micro", "submicro"]) if (nov29[d] && typeof nov29[d] === "object") root.ownerNov29LowerDegree[d] = {...nov29[d], contractRoll: base};
+      return root;
+    }
     const approved = translationApproved(roll);
     const from = roll.fromContract, to = roll.toContract;
     const barsRolled = g.barContract === to, levelsFrom = g.anchorContract === from;
@@ -254,6 +283,17 @@ export function ownerLayerInputsV1({guard, barsByTf = {}, currentPrice = null, p
       // Sentinel #850 S2: no previous quote as a range end while translating (it may be from before the switch); bars cover sweeps.
       previousOwnerWavelength: previousOwnerWavelength && typeof previousOwnerWavelength === "object" ? {...previousOwnerWavelength, currentPrice: null} : null,
       bars10m: sh(barsByTf?.["10m"]), bars5m: sh(barsByTf?.["5m"]), bars1d: sh(barsByTf?.["1d"] ?? barsByTf?.["1D"]),
+    };
+  }
+  if (guard?.status === "OK" && guard?.priceMode === OWNER_CHART_NUMBERS) {
+    // Owner chart numbers (12/15): no shift; same post-switch bar window and no previous quote as the old translation.
+    const fromMs = Date.parse(guard?.barWindow?.barsFromUtc ?? "");
+    const after = b => { const t = barStartMsV1(b); return Number.isFinite(fromMs) && Number.isFinite(t) && t >= fromMs; };
+    const keep = arr => (Array.isArray(arr) ? arr.filter(after) : []);
+    return {
+      contractsMatch: true, priceMode: OWNER_CHART_NUMBERS, currentPrice,
+      previousOwnerWavelength: previousOwnerWavelength && typeof previousOwnerWavelength === "object" ? {...previousOwnerWavelength, currentPrice: null} : null,
+      bars10m: keep(barsByTf?.["10m"]), bars5m: keep(barsByTf?.["5m"]), bars1d: keep(barsByTf?.["1d"] ?? barsByTf?.["1D"]),
     };
   }
   if (guard?.status === "OK") return {

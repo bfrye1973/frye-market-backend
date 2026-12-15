@@ -1949,7 +1949,7 @@ export function buildSubmicroRedAAbc1211V1({ card = {}, t = null, base = null, f
 }
 // Owner 2026-12-14 10:07-10:42 AZ (P15: "red is micro and blue is submicro"; prices "all these es27 prices"; "micro A is 7196.75 is
 // correct"; "make a cards consitent" = P3 six boxes on both cards). From the one switch time (owner decision micro-ab-submicro-c-20261214).
-// Prices are stored in ESZ6 (owner ESH7 - 63.75, approved roll; the cards show ESH7 via displayPrice).
+// Prices: the owner ESH7 numbers as given (owner 12/15: no roll translation; stored ESZ6 = ESH7 - 63.75 from 12/14 to 12/15).
 //   MICRO: (A) up micro.ab.a.low -> micro.ab.a.high (CANDIDATE); active wave (B) DOWN; six boxes = retrace of (A), 1.000 = (A) start
 //   = hard limit / must hold (a 10m close below = (A)-(B)-(C) void, alert, not a stop). NEXT: (C) up after (B).
 //   SUBMICRO (inside Micro (B)): a down (A) end -> submicro.cb.a.low, b up -> submicro.cb.b.high, c DOWN now; six boxes = c-down

@@ -15,6 +15,7 @@ import {loadPreRecount} from "./fixtures/engine22PreRecount20261203.js";
 import {
   normalizeEsContract, resolveBarContractV1, ownerLayerContractV1, contractGuardV1, ownerLayerInputsV1, markContractGuardV1,
   applyContractRollDisplayV1, validateContractRoll, translationLabel, FALLBACK_CONTRACT_ROLL, CONTRACT_MISMATCH,
+  OWNER_CHART_NUMBERS,
 } from "../logic/engine22/roll/contractRollV1.js";
 import {buildOwnerNov29LowerDegreeResearchV1} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
@@ -39,6 +40,8 @@ const fileDoc = clone(PRE_DEGREE_RECOUNT.doc);
 Object.assign(fileDoc.contractRoll, {displaySwitchStatus: "PENDING_OWNER", barFeedSwitchUtc: null, coefficient: null, coefficientStatus: "PENDING_OWNER",
   coefficientSource: null, coefficientApprovedOn: null, translationEnabled: false});
 delete fileDoc.contractRoll.ownerApproval;
+// Owner 12/15 (no translation, owner chart numbers): this baseline tests the roll layer as built, without that switch.
+delete fileDoc.contractRoll.ownerChartNumbers; delete fileDoc.contractRoll.ownerChartNumbersNote;
 // Owner 12/14 11:09 AZ added "minute" to the display translation; this baseline keeps the roll as built (3 degrees).
 fileDoc.contractRoll.translateDegrees = ["micro", "submicro", "subminute"];
 delete fileDoc.contractRoll.translateDegreesNote;
@@ -398,25 +401,49 @@ const APPROVED_K = load(approvedK());
 const APPROVED_K_PRE_W5 = load(preW5(approvedK()));
 const shiftUp = bars => bars.map(b => ({...b, open: b.open + K, high: b.high + K, low: b.low + K, close: b.close + K}));
 
-test("roll 12/13: the live file carries the owner-approved roll (+63.75, switch 23:00Z, feed switch 22:57Z, translation ON)", () => {
+test("roll 12/15: the live file = owner chart numbers (translation OFF, no shift, guard OK on the live bars)", () => {
   const real = loadOwnerAnchors();
   assert.equal(real.source, ANCHOR_SOURCE_FILE, real.errors.join(","));
   const r = real.contractRoll;
-  assert.deepEqual([r.fromContract, r.toContract, r.coefficient, r.coefficientStatus, r.displaySwitchStatus, r.translationEnabled, r.displaySwitchUtc, r.barFeedSwitchUtc],
-    ["ESZ6", "ESH7", 63.75, "OWNER_APPROVED", "OWNER_APPROVED", true, "2026-12-13T23:00:00Z", "2026-12-13T22:57:00Z"]);
+  assert.deepEqual([r.fromContract, r.toContract, r.coefficient, r.translationEnabled, r.ownerChartNumbers, r.barFeedSwitchUtc],
+    ["ESZ6", "ESH7", 63.75, false, true, "2026-12-13T22:57:00Z"]);
   assert.equal(REAL_ROLL.coefficient, 63.75);
-  // Live, feed on ESH7: guard OK with the bar translation (owner levels stay ESZ6).
-  const now = ms("2026-12-14T15:10:00Z");
+  // Live, feed on ESH7: guard OK, no bar translation; levels read as the owner's chart numbers in the bar contract.
+  const now = ms("2026-12-15T15:10:00Z");
   const g = contractGuardV1({ownerAnchors: real, evaluationTimeMs: now, nowMs: now, env: {ES_CONTRACT_OVERRIDE: "ESH7"}});
-  assert.equal(g.status, "OK");
-  assert.deepEqual([g.barContract, g.anchorContract, g.barTranslation.subtract, g.barTranslation.from, g.barTranslation.to], ["ESH7", "ESZ6", 63.75, "ESH7", "ESZ6"]);
-  assert.equal(g.touches, undefined);
-  // Replay of the same time (no env): the recorded feed switch gives ESH7 too -> same guard (Replay = LIVE).
+  assert.deepEqual([g.status, g.priceMode, g.barContract, g.anchorContract, g.barTranslation, g.barWindow.barsFromUtc],
+    ["OK", OWNER_CHART_NUMBERS, "ESH7", "ESH7", undefined, "2026-12-13T22:57:00Z"]);
+  // Live with no override (schedule guess): still OK, no shift (nothing to translate).
+  assert.equal(contractGuardV1({ownerAnchors: real, evaluationTimeMs: now, nowMs: now, env: NO_ENV}).status, "OK");
+  // Replay of the same time: same guard (Replay = LIVE).
   const rp = contractGuardV1({ownerAnchors: real, evaluationTimeMs: now, nowMs: now + 86400000, env: NO_ENV});
-  assert.equal(rp.status, "OK"); assert.equal(rp.barTranslation.subtract, 63.75);
-  // Before the feed switch: plain ESZ6 vs ESZ6, no translation.
+  assert.deepEqual([rp.status, rp.priceMode, rp.barTranslation], ["OK", OWNER_CHART_NUMBERS, undefined]);
+  // Before the feed switch: plain ESZ6 vs ESZ6, exactly as before.
   const pre = contractGuardV1({ownerAnchors: real, evaluationTimeMs: ms("2026-12-13T22:40:00Z"), nowMs: ms("2026-12-14T15:00:00Z"), env: NO_ENV});
-  assert.equal(pre.status, "OK"); assert.equal(pre.barTranslation, undefined);
+  assert.deepEqual([pre.status, pre.priceMode, pre.barTranslation, pre.anchorContract], ["OK", undefined, undefined, "ESZ6"]);
+  // The six 12/14 points the owner gave in ESH7 prices are stored at those prices.
+  const byId = Object.fromEntries(real.document.anchors.map(a => [a.id, a]));
+  assert.deepEqual(["micro-ab-a-low-6991-50", "micro-ab-a-high-7133-00", "submicro-cb-a-low-7074-75", "submicro-cb-b-high-7130-25",
+    "minute-w2-end-1214-6988-75", "micro-b-low-1214b-6975-00"].map(id => [byId[id].price, byId[id].sourceContract]),
+    [[7055.25, "ESH7"], [7196.75, "ESH7"], [7138.5, "ESH7"], [7194, "ESH7"], [7052.5, "ESH7"], [7038.75, "ESH7"]]);
+  // Chart numbers and translation are exclusive.
+  assert.ok(validateContractRoll({...clone(r), translationEnabled: true}).includes("CONTRACT_ROLL_CHART_NUMBERS_WITH_TRANSLATION"));
+});
+
+test("roll 12/15: chart-number inputs = raw bars and quote, only bars after the feed switch, no previous quote; cards carry no displayPrice", () => {
+  const guard = {status: "OK", priceMode: OWNER_CHART_NUMBERS, barWindow: {barsFromUtc: FEED_SWITCH}};
+  const sw = Date.parse(FEED_SWITCH) / 1000;
+  const bars = [{time: sw - 600, open: 7000, high: 7001, low: 6999, close: 7000}, {time: sw + 180, open: 7160, high: 7170.5, low: 7150.25, close: 7165}];
+  const inp = ownerLayerInputsV1({guard, barsByTf: {"10m": bars}, currentPrice: 7182.75, previousOwnerWavelength: {currentPrice: 7180, x: 1}});
+  assert.deepEqual(inp.bars10m, [bars[1]]);
+  assert.equal(inp.currentPrice, 7182.75);
+  assert.deepEqual(inp.previousOwnerWavelength, {currentPrice: null, x: 1});
+  const real = loadOwnerAnchors(), t = ms("2026-12-15T15:10:00Z");
+  const cw = {ownerNov29LowerDegree: {micro: {levels: [{price: 7126.25}]}, submicro: {levels: []}}};
+  const out = applyContractRollDisplayV1({currentWavelength: cw, ownerAnchors: real, evaluationTimeMs: t, nowMs: t, env: NO_ENV});
+  const m = out.ownerNov29LowerDegree.micro;
+  assert.deepEqual([m.contractRoll.status, m.contractRoll.barContract, m.contractRoll.anchorContract, m.levels[0].displayPrice, m.levels[0].price],
+    [OWNER_CHART_NUMBERS, "ESH7", "ESH7", undefined, 7126.25]);
 });
 
 test("roll 12/13: inputs shifted back by the coefficient; only bars that started after the feed switch; no previous quote", () => {

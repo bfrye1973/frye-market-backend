@@ -270,7 +270,11 @@ test("Sentinel #701-2: contract roll — guard and display cover the Subminute c
   assert.deepEqual([cards(marked).subminute.contractGuard.status, cards(marked).submicro.contractGuard.status], ["CONTRACT_MISMATCH", "CONTRACT_MISMATCH"]);
   const rd = w => readSubmicroCard({engine22WaveStrategy: {currentWavelength: w}, now: PUB, r6: true});
   assert.deepEqual([rd(marked).read, rd(marked).reasonIfNot], [false, "ENGINE22_CONTRACT_MISMATCH"]);
-  const shown = applyContractRollDisplayV1({currentWavelength: v, ownerAnchors: LIVE, evaluationTimeMs: ms("2026-12-14T00:00:00Z"), guard: {status: "OK", barContract: "ESH7", anchorContract: "ESZ6"}});
+  // The roll as it stood 12/13-12/15 (translation ON); owner 12/15 turned it off (owner chart numbers, engine22ContractRollEsz6Esh7.test.js).
+  const d1214 = JSON.parse(JSON.stringify(LIVE.document));
+  delete d1214.contractRoll.ownerChartNumbers; delete d1214.contractRoll.ownerChartNumbersNote; d1214.contractRoll.translationEnabled = true;
+  const p1214 = path.join(tmp, "anchors-roll-1214.json"); fs.writeFileSync(p1214, JSON.stringify(d1214));
+  const shown = applyContractRollDisplayV1({currentWavelength: v, ownerAnchors: loadOwnerAnchors({filePath: p1214}), evaluationTimeMs: ms("2026-12-14T00:00:00Z"), guard: {status: "OK", barContract: "ESH7", anchorContract: "ESZ6"}});
   // Owner approved the roll on 2026-12-13 (+63.75): the Subminute card is translated for display (prices kept).
   assert.equal(cards(shown).subminute.contractRoll.status, "TRANSLATED");
   // Owner 12/14 (Engine 3 #860): a TRANSLATED, owner-approved card is read on its displayPrice (the prices on the owner's card).
