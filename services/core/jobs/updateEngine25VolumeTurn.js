@@ -8,7 +8,7 @@
 // scripts/score_engine25_10m_turns.py (port in logic/engine25/volumeTurn/ownerSequence.js).
 //
 // Runs as an optional (required:false) step of the Engine 25 live refresh.
-// Writes ONLY its own files under /var/data/engine25-volume-turn/:
+// Writes ONLY its own files under /var/data/replay/engine25-volume-turn/ (the persistent disk is mounted at /var/data/replay):
 //   state.json, turns-YYYY-MM-DD.jsonl (one line per finished 10m reading, once),
 //   markers-YYYY-MM-DD.json (chart markers, first-seen time kept).
 // Never changes any Engine 25 value. Always exits 0 and is hard-capped in time.
@@ -44,7 +44,7 @@ import { regularSessionState, sessionOpenMs } from "../logic/engine25/cardsV2Swi
 import { stockPhaseAt } from "../logic/engine25/volumeTurn/sessions.js";
 
 export const VOLUME_TURN_DIR =
-  process.env.ENGINE25_VOLUME_TURN_DIR || "/var/data/engine25-volume-turn";
+  process.env.ENGINE25_VOLUME_TURN_DIR || "/var/data/replay/engine25-volume-turn";
 const HARD_CAP_MS = Number(process.env.ENGINE25_VOLUME_TURN_HARD_CAP_MS || 45000);
 const MAX_TURNS = 60;
 const BAR_MS = 600_000;

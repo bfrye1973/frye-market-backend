@@ -14,7 +14,7 @@ export const EXTENDED_SESSIONS = Object.freeze(["PRE", "POST"]);
 const SESSIONS = new Set(["REGULAR", ...EXTENDED_SESSIONS]);
 // history?source=INDEX_FUTURES&date=<Globex trade date> reads the futures stream's log.
 
-export const DEFAULT_VOLUME_TURN_DIR = "/var/data/engine25-volume-turn";
+export const DEFAULT_VOLUME_TURN_DIR = "/var/data/replay/engine25-volume-turn";
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const AZ_OFFSET_MS = -7 * 60 * 60 * 1000;
