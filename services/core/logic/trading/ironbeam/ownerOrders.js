@@ -364,6 +364,7 @@ async function moveStopNow(req, { env = process.env, send = sendPushover, fetchI
       results.push({ orderId: s.orderId, from: num(s.stopPrice), ok: r.ok, error: r.error ?? null });
     }
     const allOk = results.every((x) => x.ok);
+    console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_MOVE_STOPS", account: acc, ok: allOk, stopPrice: price, results }));
     await notify(send, `Ironbeam ${acc}: stop ${allOk ? "moved" : "move FAILED"}`, `Stop -> ${price} (${results.filter((x) => x.ok).length}/${results.length})`);
     return { ok: allOk, account: acc, stopPrice: price, results };
   } catch {
