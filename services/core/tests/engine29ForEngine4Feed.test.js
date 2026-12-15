@@ -46,11 +46,11 @@ const location = (visits) => ({
 });
 const ZONES_FILE = [{ id: "E26Z-test1", lo: 6985, hi: 7030, mid: 7007.5 }];
 
-// 1h bars with higher highs + higher lows (fractal 2 swings) -> BUYERS.
+// 1h bars with higher highs + higher lows (big swings, #887: 2.0 x typical range) -> BUYERS.
 function h1Bars(now) {
   const highs = [10, 12, 15, 12, 10, 14, 17, 20, 17, 14, 18, 22, 25, 22, 19];
   const last = Math.floor(now / 3600e3) * 3600e3 - 3600e3; // last finished 1h bar
-  return highs.map((h, i) => ({ time: last - (highs.length - 1 - i) * 3600e3, open: 7000 + h - 3, high: 7000 + h, low: 7000 + h - 10, close: 7000 + h - 2 }));
+  return highs.map((h, i) => ({ time: last - (highs.length - 1 - i) * 3600e3, open: 7000 + 2 * h - 3, high: 7000 + 2 * h, low: 7000 + 2 * h - 10, close: 7000 + 2 * h - 2 }));
 }
 function bars30m(now) {
   const out = [];

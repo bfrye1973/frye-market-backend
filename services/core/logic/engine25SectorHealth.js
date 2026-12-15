@@ -400,6 +400,9 @@ export async function buildEngine25SectorHealth() {
           intraday?.updated_at ||
           intraday?.meta?.updated_at_utc ||
           null,
+        // additive: end of the last finished regular-session 10m candle in the data
+        // (not the job run time). Null when the writer has not stamped it yet.
+        dataAsOfUtc: intraday?.meta?.last_bar_end_utc || null,
         sectorCardsCount: intradaySummary.count,
       },
       eod: {

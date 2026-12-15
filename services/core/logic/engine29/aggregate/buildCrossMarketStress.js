@@ -453,13 +453,16 @@ export async function buildEngine29CrossMarketStress({
     }, []);
 
   // 1H Bigger Picture card (#845), SHADOW ONLY: rule (b) swing structure on
-  // the anchor's finished 1h bars + rule (d) Engine 18 delta per hour (this
+  // the anchor's finished 1h bars (big swings, #887) + Engine 25 1h
+  // participation check (#887) + rule (d) Engine 18 delta per hour (this
   // build's read). No new data call. Errors kept out of laneErrors.
   const vnextOneHour =
     await runOptionalLane("vnextOneHour", () =>
       lanes.buildOneHourV2({
         bars1h: { bars: esAnchor?.structure?.tactical?.bars || [], contract: esAnchor?.resolvedSymbol ?? null, freshness: esAnchor?.tacticalFreshness || null },
         engine18: engine18Read,
+        // #887: Engine 25 1h participation check (file read, read-only)
+        participation: engine25Participation || lanes.readParticipation(),
         now,
       }), []);
 

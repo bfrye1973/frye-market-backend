@@ -308,7 +308,7 @@ async function placeOrderNow(req, { env = process.env, send = sendPushover, fetc
     if (ex.positions.some((x) => !x.side)) return { ok: false, error: "POSITION_SIDE_UNKNOWN" };
     const waiting = ex.working.filter((x) => isEntry(x) && String(x.side).toUpperCase() !== (side === "BUY" ? "SELL" : "BUY"));
     if (ex.working.some((x) => isEntry(x) && String(x.side).toUpperCase() === (side === "BUY" ? "SELL" : "BUY"))) return { ok: false, error: "OPPOSITE_ENTRY_ORDER_WORKING_CANCEL_IT_FIRST" };
-    const cap = ironbeamConfig(env, acc).contracts;
+    const cap = ironbeamConfig(env, acc, "OWNER_TICKET").contracts;
     const unconf = ex.unconfirmed; // every MES contract counts (Z26/H27 roll week)
     if (unconf.some((x) => x.side !== side)) return { ok: false, error: "UNCONFIRMED_OPPOSITE_ORDER_CHECK_IRONBEAM" };
     const justSent = recentWaiting(acc, ex.working).filter((r) => !unconf.some((u) => u.orderId && String(u.orderId) === String(r.orderId)));
@@ -364,6 +364,7 @@ async function moveStopNow(req, { env = process.env, send = sendPushover, fetchI
       results.push({ orderId: s.orderId, from: num(s.stopPrice), ok: r.ok, error: r.error ?? null });
     }
     const allOk = results.every((x) => x.ok);
+    console.log(JSON.stringify({ event: "OWNER_ORDER_TICKET_MOVE_STOPS", account: acc, ok: allOk, stopPrice: price, results }));
     await notify(send, `Ironbeam ${acc}: stop ${allOk ? "moved" : "move FAILED"}`, `Stop -> ${price} (${results.filter((x) => x.ok).length}/${results.length})`);
     return { ok: allOk, account: acc, stopPrice: price, results };
   } catch {

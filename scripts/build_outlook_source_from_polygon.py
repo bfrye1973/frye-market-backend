@@ -70,6 +70,7 @@ import math
 import urllib.error
 import urllib.parse
 import urllib.request
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -197,6 +198,54 @@ def todays_completed_10m(bars: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         todays = todays[:-1]
     return todays
 
+# ------------------------ DATA AS-OF (additive) ------------------
+
+# Last FINISHED regular-session (09:30-16:00 America/New_York, Mon-Fri) 10m candle end
+# seen across all fetched bars. Reported as meta.last_bar_end_utc so readers can tell
+# which session the data belongs to (job run time is NOT the data time). Timestamp only;
+# never feeds any card value.
+_ASOF_LOCK = threading.Lock()
+_LAST_REGULAR_BAR_END_MS: Optional[int] = None
+
+def last_finished_regular_bar_end_ms(bars: List[Dict[str, Any]], now_s: Optional[float] = None) -> Optional[int]:
+    """End (epoch ms) of the latest finished regular-session 10m candle in `bars`, else None."""
+    try:
+        from zoneinfo import ZoneInfo
+        et = ZoneInfo("America/New_York")
+    except Exception:
+        return None
+    now_ms = int((time.time() if now_s is None else now_s) * 1000)
+    best: Optional[int] = None
+    for b in bars or []:
+        try:
+            start_ms = int(b["t"])
+        except Exception:
+            continue
+        end_ms = start_ms + 600_000
+        if end_ms > now_ms:
+            continue  # in-flight or future candle
+        local = datetime.fromtimestamp(start_ms / 1000.0, et)
+        mins = local.hour * 60 + local.minute
+        if local.weekday() > 4 or mins < 9 * 60 + 30 or mins >= 16 * 60:
+            continue
+        if best is None or end_ms > best:
+            best = end_ms
+    return best
+
+def note_bar_asof(bars: List[Dict[str, Any]]) -> None:
+    global _LAST_REGULAR_BAR_END_MS
+    end_ms = last_finished_regular_bar_end_ms(bars)
+    if end_ms is None:
+        return
+    with _ASOF_LOCK:
+        if _LAST_REGULAR_BAR_END_MS is None or end_ms > _LAST_REGULAR_BAR_END_MS:
+            _LAST_REGULAR_BAR_END_MS = end_ms
+
+def last_bar_end_utc_iso() -> Optional[str]:
+    if _LAST_REGULAR_BAR_END_MS is None:
+        return None
+    return datetime.fromtimestamp(_LAST_REGULAR_BAR_END_MS / 1000.0, UTC).replace(microsecond=0).isoformat()
+
 # ------------------------ SECTOR CSV HELPERS ---------------------
 
 def read_symbols(path: str) -> List[str]:
@@ -258,6 +307,10 @@ def process_symbol_10m(ticker: str, lookback_bars: int, days: int):
     """
     try:
         bars = fetch_10m_bars(ticker, days)
+        try:
+            note_bar_asof(bars)
+        except Exception:
+            pass
         today_bars = todays_completed_10m(bars)
         if not today_bars:
             return 0,0,0,0,None
@@ -364,6 +417,7 @@ def main() -> int:
         "meta": {
             "lookback_bars": args.lookback_bars,
             "ts_utc": now_utc_iso(),
+            "last_bar_end_utc": last_bar_end_utc_iso(),
             "source": "polygon/10m",
         },
     }

@@ -23,6 +23,9 @@
 // Owner (Dec 7, 2026): DEMO copies PAPER exactly (3 MES: P1, P2, P3); LIVE (real money) is
 // 2 MES (P1, P2). These caps are hard limits per account.
 export const IRONBEAM_CONTRACTS = Object.freeze({ DEMO: 3, LIVE: 2 });
+// The owner's own ticket (owner Dec 15, 2026): max 3 MES on LIVE and DEMO. The automatic
+// Strategy 1 mirror keeps IRONBEAM_CONTRACTS above.
+export const OWNER_TICKET_CONTRACTS = Object.freeze({ DEMO: 3, LIVE: 3 });
 export const IRONBEAM_MAX_CONTRACTS = 3; // largest cap of any account
 const DEMO_BASE = "https://demo.ironbeamapi.com/v2";
 const LIVE_BASE = "https://live.ironbeamapi.com/v2";
@@ -33,6 +36,9 @@ const DURATION = Object.freeze({ DAY: "0", GTC: "1" });
 // 2026: a 3-lot LIVE short could not be closed because of the 2-contract entry cap). Only a
 // sanity limit, so a bad read can never send a huge order.
 export const MES_CLOSE_SANITY_MAX = 20;
+const READBACK_TRIES = 4;
+const READBACK_WAIT_MS = Number(process.env.NODE_ENV === "test" ? 0 : 1000);
+const sleepMs = (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
 
 // Two accounts, each with its own login and its own on/off switch:
 //   DEMO: IRONBEAM_DEMO_USERNAME / _PASSWORD / _API_KEY [/ _ACCOUNT_ID],
@@ -57,7 +63,7 @@ export function ironbeamConfig(env = process.env, account = "DEMO", purpose = "M
     account: acc,
     mode: acc,
     enabled,
-    contracts: IRONBEAM_CONTRACTS[acc],
+    contracts: ownerTicket ? OWNER_TICKET_CONTRACTS[acc] : IRONBEAM_CONTRACTS[acc],
     purpose: ownerTicket ? "OWNER_TICKET" : "MIRROR",
     liveRequestedButNotConfirmed: !ownerTicket && acc === "LIVE" && env.IRONBEAM_LIVE_ORDERS_ENABLED === "1" && env.IRONBEAM_LIVE_CONFIRMED !== "YES",
     baseUrl: String(env[`IRONBEAM_${acc}_BASE_URL_OVERRIDE`] || (acc === "LIVE" ? LIVE_BASE : DEMO_BASE)).replace(/\/+$/, ""),
@@ -237,10 +243,18 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
       if (!orderId || sp === null || !(q >= 1) || q > MES_CLOSE_SANITY_MAX) return { ok: false, error: "IRONBEAM_MOVE_STOP_INPUT_INVALID" };
       const r = await call("PUT", `/order/${acct()}/update/${encodeURIComponent(orderId)}`, { orderId: String(orderId), quantity: q, stopPrice: sp });
       if (!r.ok) return r;
-      const back = await this.getOrders("ANY");
-      if (!back.ok) return { ok: false, error: "IRONBEAM_MOVE_STOP_READBACK_FAILED" };
-      const found = flattenOrders(back.orders).find((o) => String(o?.orderId) === String(orderId));
-      const confirmed = found && num(found.stopPrice) === sp && (num(found.quantity) === null || Math.abs(num(found.quantity)) === q) && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
+      // Ironbeam can take a moment to show the new price (owner Dec 15: a stop that DID move was
+      // reported "NOT moved"). Read back up to 4 times over ~3 s before calling it unconfirmed.
+      let found = null, confirmed = false, readOk = false;
+      for (let i = 0; i < READBACK_TRIES && !confirmed; i++) {
+        if (i > 0) await sleepMs(READBACK_WAIT_MS);
+        const back = await this.getOrders("ANY");
+        if (!back.ok) continue;
+        readOk = true;
+        found = flattenOrders(back.orders).find((o) => String(o?.orderId) === String(orderId));
+        confirmed = Boolean(found) && num(found.stopPrice) === sp && (num(found.quantity) === null || Math.abs(num(found.quantity)) === q) && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
+      }
+      if (!readOk) return { ok: false, error: "IRONBEAM_MOVE_STOP_READBACK_FAILED" };
       return confirmed ? { ok: true, orderId, stopPrice: sp } : { ok: false, error: "IRONBEAM_MOVE_STOP_NOT_CONFIRMED", observed: found ? { status: found.status ?? null, stopPrice: num(found.stopPrice) } : null };
     },
 
@@ -250,10 +264,16 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
       if (!orderId || lp === null || !(q >= 1) || q > MES_CLOSE_SANITY_MAX) return { ok: false, error: "IRONBEAM_MOVE_LIMIT_INPUT_INVALID" };
       const r = await call("PUT", `/order/${acct()}/update/${encodeURIComponent(orderId)}`, { orderId: String(orderId), quantity: q, limitPrice: lp });
       if (!r.ok) return r;
-      const back = await this.getOrders("ANY");
-      if (!back.ok) return { ok: false, error: "IRONBEAM_MOVE_LIMIT_READBACK_FAILED" };
-      const found = flattenOrders(back.orders).find((o) => String(o?.orderId) === String(orderId));
-      const confirmed = found && num(found.limitPrice) === lp && (num(found.quantity) === null || Math.abs(num(found.quantity)) === q) && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
+      let found = null, confirmed = false, readOk = false;
+      for (let i = 0; i < READBACK_TRIES && !confirmed; i++) {
+        if (i > 0) await sleepMs(READBACK_WAIT_MS);
+        const back = await this.getOrders("ANY");
+        if (!back.ok) continue;
+        readOk = true;
+        found = flattenOrders(back.orders).find((o) => String(o?.orderId) === String(orderId));
+        confirmed = Boolean(found) && num(found.limitPrice) === lp && (num(found.quantity) === null || Math.abs(num(found.quantity)) === q) && !["CANCELLED", "REJECTED", "ORDER_NOT_FOUND"].includes(String(found.status || "").toUpperCase());
+      }
+      if (!readOk) return { ok: false, error: "IRONBEAM_MOVE_LIMIT_READBACK_FAILED" };
       return confirmed ? { ok: true, orderId, limitPrice: lp } : { ok: false, error: "IRONBEAM_MOVE_LIMIT_NOT_CONFIRMED", observed: found ? { status: found.status ?? null, limitPrice: num(found.limitPrice) } : null };
     },
 

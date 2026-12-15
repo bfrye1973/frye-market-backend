@@ -263,9 +263,19 @@ function oneHourBlock(card, nowMs, contract, sessionOpen) {
   if (!c.ok) return unknownBlock(c.reason);
   const missing = missingSessionSlots(start, nowMs, "1h", sessionOpen);
   if (missing !== null && missing >= ONE_HOUR_STALE_MISSING_BARS) return unknownBlock("FINISHED_1H_BARS_MISSING");
-  const value = ONE_HOUR_CONTROL[card.structure];
-  if (!value) return unknownBlock(card.structure || "UNKNOWN_CARD_STATE");
-  return { value, reason: null, ...c.fields, highs: card.highs ?? null, lows: card.lows ?? null };
+  // #887: the card's verdict (`control`: big swings + Engine 25 participation,
+  // 2 checks agree) when present; older cards without it fall back to
+  // `structure`. Same value set: BUYERS / SELLERS / MIXED, else UNKNOWN.
+  const hasControl = typeof card.control === "string";
+  const read = hasControl ? card.control : card.structure;
+  const value = ONE_HOUR_CONTROL[read];
+  if (!value) return unknownBlock(card.structure || read || "UNKNOWN_CARD_STATE");
+  return {
+    value, reason: null, ...c.fields, highs: card.highs ?? null, lows: card.lows ?? null,
+    basis: hasControl ? card.controlBasis ?? null : null,
+    checks: hasControl && card.checks ? Object.fromEntries(Object.entries(card.checks).map(([k, v]) => [k, { status: v?.status ?? null, side: v?.side ?? null, reason: v?.reason ?? null }])) : null,
+    summary: hasControl ? card.summary ?? null : null,
+  };
 }
 
 export function buildEngine29ForEngine4Latest({ output = null, nowMs, sessionOpen = isEsGlobexSessionOpen } = {}) {
