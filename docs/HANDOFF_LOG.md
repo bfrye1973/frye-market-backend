@@ -1299,3 +1299,7 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-14 — Engine 25 Builder (Claude): Volume Turn all-hours review fixes (#874, #877)
 - Sentinel + Engine 25 reviewer changes applied. #874: REGULAR state written before PRE/POST; `phaseStatus` = stream's own status; `markersBySession[s] = {markers, markersFile, markersReason}`; docs (AZ Task Scheduler window winter 02:00–18:10 / summer 01:00–17:10, POST halt gap, Friday POST). #877: REGULAR `status.read` stays SESSION_CLOSED (+ `regularPhase` / `phaseState`); futures bounded (12 s race, runs when needed, section writes); not-OK futures candle → `UNKNOWN` + `FUTURES_READING_<status>`; `futuresStatus` = stream's own status; robust contract-month compare, mismatched roots out of weighted metrics + `lowerConfidence`; late flags on 1h rows and markers. Futures 10m bars confirmed on the clock grid. main merged (live.js header conflict only).
+
+## 2026-12-15 — Engine 25 Manager (Claude): 4H card hours
+- Found: dashboard-4h hourly handoff (after each 1H run) skipped every run outside 9:30–16:00 ET; the backup GitHub crons fire rarely (2 of ~6 in 25 h), so the 4H card went STALE overnight.
+- Owner (06:29 AZ): 4H "market hours" start 6:00 AM Arizona every weekday (to the 4:00 PM ET close). Outside those hours the hourly handoff now refreshes from completed 4H bars (same as the scheduled checkpoint) instead of skipping. GitHub crons stay as backup.

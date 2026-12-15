@@ -78,8 +78,16 @@ jobs:
           upstream_conclusion = os.environ.get("UPSTREAM_CONCLUSION", "")
           upstream_branch = os.environ.get("UPSTREAM_BRANCH", "")
 
-          minutes = now.hour * 60 + now.minute
-          cash_active = (9 * 60 + 30) <= minutes < (16 * 60)
+          # Owner Dec 15 2026: the 4H "market hours" start at 6:00 AM Arizona time every day
+          # and run to the 4:00 PM ET stock close (Phoenix has no daylight saving).
+          az = datetime.now(ZoneInfo("America/Phoenix"))
+          az_minutes = az.hour * 60 + az.minute
+          ny_minutes = now.hour * 60 + now.minute
+          cash_active = (
+              az.weekday() < 5
+              and az_minutes >= 6 * 60
+              and ny_minutes < 16 * 60
+          )
 
           hourly_handoff = event_name == "workflow_run"
 
@@ -103,10 +111,12 @@ jobs:
                   reason = "HOURLY_HANDOFF_DEVELOPING_4H_REFRESH"
 
               else:
+                  # Outside 4H market hours: refresh from completed 4H bars every hour instead of
+                  # skipping, so the card never waits on GitHub's unreliable cron (Engine 25, Dec 15 2026).
                   mode = "incremental"
                   include_developing = False
-                  run = False
-                  reason = "HOURLY_HANDOFF_OUTSIDE_EQUITY_SESSION"
+                  run = True
+                  reason = "HOURLY_HANDOFF_OFF_HOURS_COMPLETED_BARS"
 
           else:
               # Manual runs and normal 4H scheduled checkpoints
@@ -127,7 +137,7 @@ jobs:
               f.write(f"run={'true' if run else 'false'}\n")
               f.write(f"reason={reason}\n")
 
-          print("NY time:", now.isoformat())
+          print("NY time:", now.isoformat(), "AZ time:", az.isoformat(), "4H market hours active:", cash_active)
           print("event:", event_name or "unknown")
           print("upstream conclusion:", upstream_conclusion or "none")
           print("upstream branch:", upstream_branch or "none")
