@@ -895,6 +895,7 @@ export function extractWaveReadState({ snapshot, ownerAnchors = null, engine18Fe
       priceAction, engine18Levels,
       countGate: snapshot?.strategies?.[strategyId]?.engine22WaveStrategy?.countGate ?? null,
       standDown,
+      countHealth: snapshot?.strategies?.[strategyId]?.engine22WaveStrategy?.countHealth ?? null,
       _candidates: candidateEvents({ scanner, fib, engine18, closed10m: _closed10m, owner, transitions: cw?.ownerTransitions, amd }),
     };
   } catch (err) {
@@ -1008,6 +1009,8 @@ export function buildWaveReadInputsResponse(state, { since = null, cursor = null
         // P16 stand-down block (owner 12/10): as published in the snapshot (active, since, reason, emergency, high / low since, nearest lines,
         // next reminder). Missing = not published by this snapshot; readers go by countGate.
         standDown: state.standDown ?? { active: false, reason: "STAND_DOWN_NOT_IN_SNAPSHOT" },
+        // E1 count health (owner 12/15): ALIVE / AT_RISK / DEAD per card, separate from the gate.
+        countHealth: state.countHealth ?? null,
         events: sel.events, eventTypes: EVENT_TYPES,
         cursor: {
           mode: decoded ? "CURSOR" : "SINCE",

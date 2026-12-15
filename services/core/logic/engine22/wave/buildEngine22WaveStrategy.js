@@ -50,7 +50,8 @@ import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
 import {contractGuardV1, ownerLayerInputsV1, markContractGuardV1, applyContractRollDisplayV1} from "../roll/contractRollV1.js";
 import {dispatchTransitionAlertsV1} from "../transition/transitionAlertsV1.js";
 import {waveReadFibLevelsV1} from "../readInputs/buildWaveReadInputsV1.js";
-import {applyCountGateV1, countGateEvents, countGateUnavailableV1, defaultCountGateStorePath} from "../gate/countGateV1.js";
+import {applyCountGateV1, countGateEvents, countGateUnavailableV1, defaultCountGateStorePath, COUNT_GATE_DEGREES} from "../gate/countGateV1.js";
+import {countHealthV1} from "../health/cardHealthV1.js";
 import {applyStandDownV1, defaultStandDownStorePath} from "../gate/standDownV1.js";
 import {unavailableCountGateAndStandDownV1} from "../gate/countGateUnavailableAlertV1.js";
 import {sendPushover} from "../../alerts/pushover.js";
@@ -1989,6 +1990,7 @@ export function buildEngine22WaveStrategy(input = {}) {
   // Rule C1 count gate (owner 12/07): UNKNOWN unless the ES owner layer below evaluates it.
   let countGate = countGateUnavailableV1("ENGINE22_OWNER_LAYER_NOT_EVALUATED", context.evaluationTimeMs);
   let standDown = null; // P16: set only for ES futures (owner layer evaluated)
+  let countHealth = null; // E1 (owner 12/15): card health, separate from the gate
 
   // Owner-facing Fibonacci touch memory is independent from canonical wave
   // permission, lifecycle, execution and replay. ES quote and existing 10m
@@ -2052,6 +2054,8 @@ export function buildEngine22WaveStrategy(input = {}) {
     // P16 "stand down, but never go quiet" (owner 12/10): on the same evaluation (same closed 10m bar) that sets the gate KILLED / UNKNOWN,
     // publish the standDown block (emergency, high / low since, dead-card maps, nearest lines). Reads cards and the gate; mutates neither.
     const alertsStatePath = transitionStorePath ? transitionStorePath.replace(/\.json$/, "") + "-alerts.json" : null;
+    countHealth = countHealthV1(currentWavelength?.ownerNov29LowerDegree ?? null, {degrees: COUNT_GATE_DEGREES, currentPrice: ownerIn.currentPrice,
+      evaluationTimeMs: context.evaluationTimeMs});
     standDown = applyStandDownV1({
       countGate,
       cards:currentWavelength?.ownerNov29LowerDegree ?? null,
@@ -2452,6 +2456,8 @@ export function buildEngine22WaveStrategy(input = {}) {
     countGate,
     // P16 stand-down block (owner 12/10): display / alerts only; removes permission only, never creates it.
     ...(standDown ? {standDown} : {}),
+    // E1 count health (owner 12/15): ALIVE / AT_RISK / DEAD per card; drives owner contact, never trade permission.
+    ...(countHealth ? {countHealth} : {}),
     // Read-only source-authoritative anchor packet for Engine2. No trading authority.
     workingWaveNodes: buildEngine22WorkingWaveNodesV1({
       currentWavelength:publishedCurrentWavelength,
