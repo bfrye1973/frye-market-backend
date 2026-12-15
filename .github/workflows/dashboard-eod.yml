@@ -8,14 +8,12 @@ on:
         required: false
         default: "false"
   schedule:
-    # ES futures EOD refresh clock — Phoenix / MST (UTC-7 year-round)
-    # Monday-Friday refreshes:
-    #   5:00 AM, 6:30 AM, 10:30 AM, 1:00 PM, 3:00 PM Phoenix.
-    - cron: "0 12 * * 1-5"        # 5:00 AM Phoenix
-    - cron: "30 13 * * 1-5"       # 6:30 AM Phoenix
-    - cron: "30 17 * * 1-5"       # 10:30 AM Phoenix
-    - cron: "0 20 * * 1-5"        # 1:00 PM Phoenix
-    - cron: "0 22 * * 1-5"        # 3:00 PM Phoenix
+    # Owner Dec 15 2026: EOD at 6:00 AM, 7:30 AM and close of day (2:15 PM) Phoenix (UTC-7 year-round),
+    # weekdays. Primary trigger is the owner's Windows Task Scheduler task "Ferrari EOD"
+    # (GitHub cron is unreliable); these crons are the backup.
+    - cron: "0 13 * * 1-5"        # 6:00 AM Phoenix
+    - cron: "30 14 * * 1-5"       # 7:30 AM Phoenix
+    - cron: "15 21 * * 1-5"       # 2:15 PM Phoenix (after the 4:00 PM ET stock close)
 
 jobs:
   es_window:
