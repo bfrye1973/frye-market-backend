@@ -187,7 +187,15 @@ function buildIntradayFreshness({
   const sourceCurrent =
     Number.isFinite(ageMs) && ageMs <= Number(intradayMaxAgeMs);
 
-  const sourceDate = sourceSessionDate(sourceTimestamp);
+  // Session the DATA belongs to: the last finished equity candle (as-of of the data),
+  // not the wall-clock time the 10m job ran. Falls back to the job timestamp when the
+  // writer has not stamped an as-of (legacy behavior).
+  const dataAsOf = source?.dataAsOfUtc || null;
+  const dataAsOfMs = parseMs(dataAsOf);
+  const asOfValid = Number.isFinite(dataAsOfMs) && dataAsOfMs <= Number(now);
+  const sourceDate = asOfValid
+    ? sourceSessionDate(dataAsOf)
+    : sourceSessionDate(sourceTimestamp);
   const expectedLastValidSessionDate = expectedCompletedEquitySessionDate(now);
   const validLastEquityObservation =
     sourceHealthy === true &&
@@ -224,6 +232,8 @@ function buildIntradayFreshness({
 
   return {
     sourceTimestamp,
+    dataAsOfUtc: asOfValid ? dataAsOf : null,
+    sessionDateBasis: asOfValid ? "DATA_AS_OF" : "JOB_TIMESTAMP",
     sourceSessionDate: sourceDate,
     expectedLastValidSessionDate,
     ageMs,
