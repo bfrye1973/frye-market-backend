@@ -1079,7 +1079,7 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-12 — Engine 25 Builder (Claude): Volume Turn add-on (#801)
 - Part A check posted on #801: 10m history gaps come from 502s on backend-1 hitting the 5-min Engine 25 Live Refresh cron (each 10m candle gets ~2 chances); dedupe by `sourceTimestamp` is correct. QQQ/RSP/MDY/VIX 10m bars are fetched by Engine 29 but only in memory.
 - Manager decisions: own bar fetch (option b, existing key, Engine 29 untouched); optional live-refresh step OK; archive catch-up fix and cron `-f` change wait for the owner; 502s go to the owner.
-- Part B PR (shadow): `services/core/logic/engine25/volumeTurn/`, `jobs/updateEngine25VolumeTurn.js` (optional `engine25_volume_turn_shadow` step after `engine25_participation`, always exits 0, 45s cap). Own gap-free 10m series from `data-archive-10min`; writes only `/var/data/engine25-volume-turn/state.json` and `turns-YYYY-MM-DD.jsonl`.
+- Part B PR (shadow): `services/core/logic/engine25/volumeTurn/`, `jobs/updateEngine25VolumeTurn.js` (optional `engine25_volume_turn_shadow` step after `engine25_participation`, always exits 0, 45s cap). Own gap-free 10m series from `data-archive-10min`; writes only `/var/data/replay/engine25-volume-turn/state.json` and `turns-YYYY-MM-DD.jsonl`.
 - Next: manager + Sentinel review; owner merge before Mon Dec 14 (not while price is at a zone). Then 2–3 weeks of scoring.
 
 ## 2026-12-12 — Engine 26 Manager (Claude): ES Master line on the chart; ops
@@ -1277,3 +1277,7 @@ Newest at the bottom. One short entry per work session.
 - Found: Engine 26 visitId switches between two ids for one zone (Dec 11, starts 8:30 and 12:30).
 - Next: owner merges, sets ENGINE4_SHADOW_ENABLED=yes (outside a zone); Engine 29 ships `logic/engine29/forEngine4/index.js` (readEngine29ForEngine4); first scorecard after Tue Dec 15; Trader View card line (separate PR, preview first).
 - Waiting on owner: Engine 4 Learner schedule; #688 preview; old Engine 4 removal plan (step 1).
+## 2026-12-14 — Engine 25 Manager (Claude): Volume Turn state folder on the persistent disk
+- Found: backend-1's persistent disk is mounted at `/var/data/replay` (not `/var/data`), so the Volume Turn job could not create `/var/data/engine25-volume-turn` and silently wrote nothing (route showed STATE_NOT_FOUND).
+- Owner OK (14:31 AZ): Render env `ENGINE25_VOLUME_TURN_DIR=/var/data/replay/engine25-volume-turn` set on backend-1; this PR makes that the code default (job + route) with a test that the default sits under the disk mount.
+- Note for the Engine 25 persistence assignment: persist under `/var/data/replay`, the only mounted disk on backend-1.
