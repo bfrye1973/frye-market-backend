@@ -2195,7 +2195,8 @@ export function applySubmicroOwner1215bV1(cards, card, dec, t) {
   const aLen = tick(a0.price - a1.price), B = b.price, C = c.price;
   const levels = [0.618, 0.786, 1, 1.272, 1.382, 1.618].map(r => { const price = tick(B - aLen * r);
     return { key: `submicroOwnerC1215b.${r}`, ratio: r, label: `(C) ${r === 1 ? "1.000" : String(r)} x (A) ${f2(price)}`, price,
-      status: C <= price ? "TOUCHED" : "WATCH", levelType: "SUBMICRO_C_DOWN_TARGET", notWaveEnding: false }; });
+      status: C <= price ? "TOUCHED" : "WATCH", ...(C <= price ? { touchEvidenceAvailable: true, touchEvidenceType: "OWNER_C_LOW" } : {}),
+      levelType: "SUBMICRO_C_DOWN_TARGET", notWaveEnding: false }; });
   const wrong = { price: C, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(C)}`, status: "WATCHING",
     label: `WRONG IF a 10m close below ${f2(C)} ((C) end): (C) not done, owner recounts (alert; not a stop)` };
   const submicro = { degree: "submicro", activeWave: "C", direction: "DOWN", stage: SUBMICRO_ABC_END_1215B_STAGE, status: "SUBMICRO_C_END_CANDIDATE",
