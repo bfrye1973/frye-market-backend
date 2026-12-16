@@ -173,3 +173,12 @@ test("review: client shares one login across parallel reads; unknown balance sha
   assert.equal(b.ok, false);
   assert.equal(b.error, "IRONBEAM_BALANCE_SHAPE_UNKNOWN");
 });
+
+test("review: the PAPER-job recorder WAITS for phone alerts before returning (job may exit right after)", async () => {
+  const env = mk();
+  let delivered = 0;
+  const send = () => new Promise((r) => setTimeout(() => { delivered++; r({ ok: true }); }, 20));
+  const clientFor = () => ({ getFills: async () => ({ ok: true, fills: [F("w1", "BUY", 1, 1000, "2099-03-06T14:59:00", "W1")] }), getOrders: async () => ({ ok: true, orders: [] }) });
+  await recordIronbeamFills({ env, clientFor, nowMs: Date.parse("2099-03-06T22:00:00Z"), send });
+  assert.equal(delivered, 1);
+});

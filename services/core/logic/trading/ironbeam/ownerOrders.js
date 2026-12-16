@@ -432,7 +432,7 @@ export async function ownerDashboard(args = {}) {
     try {
       if (status?.ok && journal?.ok) {
         const ib = {};
-        for (const x of status.positions || []) ib[String(x.symbol || "").replace(/^XCME:/, "").replace(".", "")] = (x.side === "SHORT" ? -1 : 1) * Math.abs(Number(x.quantity) || 0);
+        for (const x of status.positions || []) ib[String(x.symbol || "").replace(/^XCME:/, "").replace(".", "")] = (posSide(x) === "SHORT" ? -1 : 1) * Math.abs(Number(x.quantity) || 0);
         const jr = {};
         for (const t of (journal.trades || []).filter((t) => t.open)) jr[t.contract] = (jr[t.contract] || 0) + (t.side === "SHORT" ? -1 : 1) * t.qty;
         for (const c of new Set([...Object.keys(ib), ...Object.keys(jr)])) {

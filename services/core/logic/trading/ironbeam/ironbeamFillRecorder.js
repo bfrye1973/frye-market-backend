@@ -70,7 +70,9 @@ export function fillAlertText(f, orderTypes = {}, netBefore = null) {
 // every 10 s — review Dec 16: fills the page reads must be saved too, or a missed fill corrupts
 // the journal). Order types are merged in. LIVE: one phone alert per new fill, labelled by the
 // position just before it. Never throws.
-export function saveNewFills({ env = process.env, account = "LIVE", fills = [], orders = null, nowMs = Date.now(), send = sendPushover, markChecked = false } = {}) {
+// awaitAlerts: the short-lived PAPER job must WAIT for the sends (it may exit right after, which
+// would drop an alert for a fill already marked seen — review Dec 16). The web server need not.
+export function saveNewFills({ env = process.env, account = "LIVE", fills = [], orders = null, nowMs = Date.now(), send = sendPushover, markChecked = false, awaitAlerts = false } = {}) {
   try {
     const store = readRecordedFills(env, account);
     if (Array.isArray(orders)) for (const x of flattenOrders(orders)) {
@@ -114,11 +116,14 @@ export function saveNewFills({ env = process.env, account = "LIVE", fills = [], 
       }
       const show = msgs.slice(0, 10);
       if (msgs.length > 10) show.push({ title: "Ironbeam LIVE: more fills", message: `${msgs.length - 10} more fills — check the Order Ticket page` });
-      for (const m of show) Promise.resolve().then(() => send({ title: m.title, message: m.message })).catch(() => null);
+      const sends = show.map((m) => Promise.resolve().then(() => send({ title: m.title, message: m.message })).catch(() => null));
+      if (awaitAlerts) return Promise.all(sends).then(() => ({ ok: true, added: fresh.length, fills: store.fills }));
     }
-    return { ok: true, added: fresh.length, fills: store.fills };
+    const res = { ok: true, added: fresh.length, fills: store.fills };
+    return awaitAlerts ? Promise.resolve(res) : res;
   } catch {
-    return { ok: false, error: "IRONBEAM_FILL_SAVE_EXCEPTION" };
+    const res = { ok: false, error: "IRONBEAM_FILL_SAVE_EXCEPTION" };
+    return awaitAlerts ? Promise.resolve(res) : res;
   }
 }
 
@@ -137,7 +142,7 @@ export async function recordIronbeamFills({ env = process.env, clientFor = (acco
       if (Array.isArray(r.fills) && r.fills.length && typeof client.getOrders === "function") {
         try { const o = await client.getOrders("ANY"); if (o?.ok) orders = o.orders; } catch { /* nice-to-have */ }
       }
-      const saved = saveNewFills({ env, account, fills: r.fills, orders, nowMs, send, markChecked: true });
+      const saved = await saveNewFills({ env, account, fills: r.fills, orders, nowMs, send, markChecked: true, awaitAlerts: true });
       if (!saved.ok) { out.push({ account, error: saved.error }); continue; }
       const store = { fills: saved.fills };
       const added = saved.added;
