@@ -199,3 +199,19 @@ export function buildOwnerTrades({ liveFills = [], recordedFills = {}, orders = 
   if (m.liveOutside) warnings.push(`IRONBEAM_FILLS_OUTSIDE_TODAY:${m.liveOutside}`);
   return { session: { startAz: day.startAz, endAz: day.endAz, day: day.label }, ...out, warnings };
 }
+
+// Journal (owner Dec 16, 2026): EVERY trade ever recorded for the account (not just today),
+// from the fill recorder's saved fills, paired FIFO per contract. Order types come from the
+// recorder's saved map plus the current order list. Pure; no network.
+export function buildOwnerJournal({ recordedFills = {}, liveFills = [], orderTypes = {}, orders = [] } = {}) {
+  const types = orderTypeMap(orders);
+  for (const [id, t] of Object.entries(orderTypes || {})) if (!types.has(id)) types.set(id, { type: t?.type ?? null, parentOrderId: t?.parentOrderId ?? null });
+  const all = { startMs: -Infinity, endMs: Infinity };
+  const m = mergeFills({ liveFills, recordedFills, day: all, orderTypes: types });
+  const out = pairTrades(m.list);
+  const warnings = [];
+  if (m.noTime) warnings.push(`RECORDED_FILLS_WITHOUT_TIME_SKIPPED:${m.noTime}`);
+  if (m.badRows) warnings.push(`UNREADABLE_FILLS_SKIPPED:${m.badRows}`);
+  const firstFill = m.list.find((f) => f.timeMs != null);
+  return { firstFillAz: firstFill ? azIso(firstFill.timeMs) : null, fillCount: m.list.length, trades: out.trades, summary: out.summary, warnings };
+}

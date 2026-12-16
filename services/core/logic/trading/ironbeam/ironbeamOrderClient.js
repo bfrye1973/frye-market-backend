@@ -299,6 +299,17 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
       return { ok: true, quotes: Array.isArray(list) ? list : [] };
     },
 
+    // Account balance (read only). balanceType CURRENT_OPEN (now) or START_OF_DAY.
+    // Fields: cashBalance, cashBalanceAvailable, openTradeEquity, totalEquity, cashAddedToday,
+    // netLiquidity, netLiquidityAvailable, marginInfo {...}.
+    async getBalance(balanceType = "CURRENT_OPEN") {
+      const t = balanceType === "START_OF_DAY" ? "START_OF_DAY" : "CURRENT_OPEN";
+      const r = await call("GET", `/account/${acct()}/balance?balanceType=${t}`, undefined, { riskReducing: true });
+      if (!r.ok) return r;
+      const b = r.data?.balances?.[0] ?? r.data?.balance ?? r.data;
+      return { ok: true, balance: b && typeof b === "object" ? b : null };
+    },
+
     async getFills() {
       const r = await call("GET", `/account/${acct()}/fills`, undefined, { riskReducing: true });
       if (!r.ok) return r;

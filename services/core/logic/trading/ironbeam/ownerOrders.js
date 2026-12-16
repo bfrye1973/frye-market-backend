@@ -13,7 +13,7 @@ import path from "node:path";
 import { sendPushover } from "../../alerts/pushover.js";
 import { createIronbeamClient, ironbeamConfig, mesExchSymFromContract, flattenOrders, ORDER_TYPE, MES_CLOSE_SANITY_MAX } from "./ironbeamOrderClient.js";
 import { readRecordedFills } from "./ironbeamFillRecorder.js";
-import { buildOwnerTrades } from "./ownerTrades.js";
+import { buildOwnerTrades, buildOwnerJournal } from "./ownerTrades.js";
 
 // Owner Dec 11, 2026: a waiting LIMIT order was invisible to the ticket for 37 minutes and then
 // filled (a 3rd contract). Fail safe from now on: an order is OPEN unless Ironbeam clearly says
@@ -173,7 +173,7 @@ function recentWaiting(acc, working, nowMs = Date.now()) {
   const seen = new Set(working.map((x) => String(x.orderId)));
   return list.filter((r) => !r.orderId || !seen.has(String(r.orderId)));
 }
-export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); statusCache.clear(); fillsCache.clear(); }
+export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); statusCache.clear(); fillsCache.clear(); dashCache.clear(); }
 
 // A stop protects the POSITION only when it is not the stop of an entry still waiting to fill.
 function protectingStops(working, stopSide, exchSym) {
@@ -313,6 +313,96 @@ async function fillsNow({ account: a, env = process.env, fetchImpl, clientImpl, 
     return { ok: true, account: acc, source: "RECORDED_ONLY", reason: "TRADES_BUILD_EXCEPTION", readAt: new Date(now).toISOString(), session: null, fills: [], trades: [],
       summary: { trades: 0, wins: 0, losses: 0, flat: 0, netPoints: 0, netUsd: 0, openQty: 0, beforeFees: true }, warnings };
   }
+}
+
+// ---- Ironbeam page (owner Dec 16, 2026): account, deposits, journal, one dashboard read ----
+// All READ-ONLY at Ironbeam. Deposits are the owner's own number, kept on our disk (never GitHub).
+function depositsFile(env, acc) {
+  return path.join(path.resolve(env.ENGINE8_PAPER_DATA_DIR || "/var/data/replay/engine8-paper"), "ironbeam", `owner-deposits-${acc.toLowerCase()}.json`);
+}
+export function readOwnerDeposits(env = process.env, a = "LIVE") {
+  const acc = account(a);
+  if (!acc) return null;
+  try { const v = JSON.parse(fs.readFileSync(depositsFile(env, acc), "utf8")); return Number.isFinite(Number(v?.total)) ? { total: Number(v.total), updatedAt: v.updatedAt ?? null } : null; } catch { return null; }
+}
+export async function ownerSetDeposits(req = {}, { env = process.env } = {}) {
+  const acc = account(req.account);
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  const total = num(req.total);
+  if (total === null || total < 0 || total > 10_000_000) return { ok: false, error: "DEPOSITS_TOTAL_INVALID" };
+  try {
+    const f = depositsFile(env, acc);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    const tmp = `${f}.tmp-${process.pid}`;
+    const v = { total: Math.round(total * 100) / 100, updatedAt: new Date().toISOString() };
+    fs.writeFileSync(tmp, JSON.stringify(v));
+    fs.renameSync(tmp, f);
+    dashCache.clear();
+    return { ok: true, account: acc, ...v };
+  } catch { return { ok: false, error: "DEPOSITS_WRITE_FAILED" }; }
+}
+
+const bnum = (b, k) => (b && b[k] !== undefined ? num(b[k]) : null);
+// Account value now and at the start of the day. Today's P/L (after fees) = value now - value at
+// the start of the day - cash added today. Since start = value now - deposits (owner's number).
+export async function ownerAccount({ account: a, env = process.env, fetchImpl, clientImpl } = {}) {
+  const acc = account(a);
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  try {
+    const c = clientImpl || client(env, acc, fetchImpl);
+    const [now, sod] = await Promise.all([c.getBalance("CURRENT_OPEN"), c.getBalance("START_OF_DAY")]);
+    if (!now?.ok || !now.balance) return { ok: false, error: now?.error || "BALANCE_READ_FAILED" };
+    const b = now.balance, s0 = sod?.ok ? sod.balance : null;
+    const value = bnum(b, "netLiquidity") ?? bnum(b, "totalEquity");
+    const startValue = s0 ? (bnum(s0, "netLiquidity") ?? bnum(s0, "totalEquity")) : null;
+    const added = bnum(b, "cashAddedToday") ?? 0;
+    const mi = b.marginInfo || {};
+    const margin = num(mi.marginOW?.initialTotalMargin ?? mi.marginO?.initialTotalMargin ?? mi.marginOWI?.initialTotalMargin);
+    const dep = readOwnerDeposits(env, acc);
+    const r2 = (v) => (v === null ? null : Math.round(v * 100) / 100);
+    return {
+      ok: true, account: acc,
+      value: r2(value), cash: r2(bnum(b, "cashBalance")), openPnl: r2(bnum(b, "openTradeEquity")),
+      todayPnl: value !== null && startValue !== null ? r2(value - startValue - added) : null,
+      startOfDayValue: r2(startValue), cashAddedToday: r2(added), marginUsed: r2(margin),
+      deposits: dep?.total ?? null, depositsUpdatedAt: dep?.updatedAt ?? null,
+      sinceStart: value !== null && dep ? r2(value - dep.total) : null,
+    };
+  } catch { return { ok: false, error: "ACCOUNT_READ_EXCEPTION" }; }
+}
+
+// Every trade ever recorded for the account (the journal).
+export async function ownerJournal({ account: a, env = process.env } = {}) {
+  const acc = account(a);
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  try {
+    const rec = readRecordedFills(env, acc);
+    return { ok: true, account: acc, ...buildOwnerJournal({ recordedFills: rec.fills || {}, orderTypes: rec.orderTypes || {} }) };
+  } catch { return { ok: false, error: "JOURNAL_BUILD_EXCEPTION" }; }
+}
+
+// One read for the Ironbeam page: position + orders (status), account, today's trades, journal.
+// Shared by tabs for 4 s. Never throws; each part reports its own error.
+const dashCache = new Map();
+export async function ownerDashboard(args = {}) {
+  const acc = account(args.account);
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  if (!args.fetchImpl) {
+    const hit = dashCache.get(acc);
+    if (hit && Date.now() - hit.at < 4000) return hit.p;
+  }
+  const p = (async () => {
+    const safe = (pr) => Promise.resolve(pr).catch(() => ({ ok: false, error: "READ_EXCEPTION" }));
+    const [status, acct, today, journal] = await Promise.all([
+      safe(ownerStatus({ account: acc, env: args.env, fetchImpl: args.fetchImpl })),
+      safe(ownerAccount({ account: acc, env: args.env, fetchImpl: args.fetchImpl })),
+      safe(ownerFills({ account: acc, env: args.env, fetchImpl: args.fetchImpl })),
+      safe(ownerJournal({ account: acc, env: args.env })),
+    ]);
+    return { ok: true, account: acc, readAt: new Date().toISOString(), status, accountInfo: acct, today, journal };
+  })();
+  if (!args.fetchImpl) dashCache.set(acc, { at: Date.now(), p });
+  return p;
 }
 
 // Place: { account, contract ("MESH27"), side BUY|SELL, quantity, entryType LIMIT|MARKET,
