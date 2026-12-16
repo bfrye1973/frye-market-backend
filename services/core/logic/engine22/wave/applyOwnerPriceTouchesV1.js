@@ -1330,6 +1330,24 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         }
       }
     }
+    // Owner 12/16 (decision submicro-123-count-20261216): Submicro (1)-(2)-(3) UP card. Its fib ladders run on the standard W3 path above;
+    // wrong if a completed 10m CLOSE is below the (2) low (count dead, owner recounts; alert, not a stop). The W3 path alone only marks
+    // the deepest retracement row on a LOW, so the owner's close rule is evaluated here from the decision time.
+    {
+      const cd=nov29?.submicro;
+      if(cd?.submicro123Count1216===true){
+        const W2=finite(cd.invalidation?.price),decMs=Date.parse(cd.ownerDecision?.fromUtc??"");
+        const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
+        const bars=(Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c)})).filter(x=>Number.isFinite(x.t)&&Number.isFinite(x.c)&&x.t+660000<=now).sort((a,b)=>a.t-b.t);
+        for(const b of bars){
+          if(W2!==null&&Number.isFinite(decMs)&&b.t+600000>decMs&&b.c<W2&&!cd.countDead){
+            const lbl=`10m close ${b.c.toFixed(2)} below the (2) low ${W2.toFixed(2)}: count dead, owner recounts`;
+            cd.countDead={reason:"SUBMICRO_2_LOW_CLOSE_BELOW",line:W2,closeUtc:new Date(b.t+600000).toISOString(),close:b.c,label:lbl};
+            cd.status="COUNT_DEAD";cd.headline=`SUBMICRO — COUNT DEAD: ${lbl}`;cd.invalidation={...cd.invalidation,status:"BROKEN"};cd.mustHold=cd.invalidation;
+          }
+        }
+      }
+    }
     const roadmap=root.ownerWaveRoadmap,oldRoadmap=previousWavelength?.ownerWaveRoadmap;
     const interAnchors=m=>m?{origin:m.originLowCandidate?.price??null,
       originDateAz:m.originLowCandidate?.dateAz??null,
