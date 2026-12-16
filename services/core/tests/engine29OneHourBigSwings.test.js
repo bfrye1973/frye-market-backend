@@ -1,4 +1,4 @@
-// Engine 29 v2 — 1H Bigger Picture: big swings + Engine 25 1h participation +
+// Engine 29 v2 — 1H Bigger Picture: big swings + Engine 25 1h participation (v2 card since #919) +
 // Engine 18 slot (issue #887, owner Dec 15 2026). SHADOW ONLY, evidence only.
 // Synthetic fixtures only (real output shape; no market data).
 import assert from "node:assert/strict";
@@ -13,6 +13,9 @@ import {
 import { buildEngine29ForEngine4Latest } from "../logic/engine29/forEngine4/buildEngine29ForEngine4.js";
 import { loadEngine29FoundationInputs } from "../logic/engine29/v2/buildFoundations.js";
 import { buildEngine29CrossMarketStress } from "../logic/engine29/aggregate/buildCrossMarketStress.js";
+import { compactV2Reading } from "../logic/engine25/volumeTurn/readV2Inputs.js";
+import { read1h } from "../logic/engine29/v2/stockParticipation.js";
+import { v2File } from "./fixtures/engine29StocksV2Fixture.js";
 
 const MIN = 60 * 1000;
 const H = 60 * MIN;
@@ -35,15 +38,12 @@ function path(start, legs, lastOpenMs) {
 }
 const cardAt = (bars, now, extra = {}) => resolveEngine29OneHour({ bars1h: { bars, contract: "ESH7" }, now, ...extra });
 
-// Engine 25 participation read (readEngine25Participation shape) with a 1h reading.
-function e25(breadthPct, upVolumePct, asOfMs, extra = {}) {
-  return {
-    contractValid: true,
-    participation: { distributionPressure: { tactical1h: {
-      timeframe: "1h", sourceTimestamp: new Date(asOfMs).toISOString(), freshnessState: "FRESH", available: true, coverageValid: true,
-      advancingBreadthPct: breadthPct, advancingVolumeSharePct: upVolumePct, weakSectorCount: 10, strongSectorCount: 1, ...extra,
-    } } },
-  };
+// #919: the 1H participation check reads Engine 25's v2 1h card through
+// stockParticipation.read1h. Synthetic v2 file (real shape) whose candle ends
+// the hour at hourEndMs; read at `now` (defaults to the hour end + 2 min).
+function e25(breadthPct, upVolumePct, hourEndMs, { now = hourEndMs + 2 * MIN, status = "OK" } = {}) {
+  const file = v2File({ startMs: hourEndMs - 10 * MIN, publishedMs: hourEndMs + MIN, hour: { startMs: hourEndMs - H, endMs: hourEndMs, up: breadthPct, vol: upVolumePct, pattern: "WWWWWWWWWWS", status } });
+  return read1h({ readings: [compactV2Reading(file)], now });
 }
 
 // ---------- Dec 15 2026 07:00 AZ case (synthetic copy of its shape) ----------
@@ -85,18 +85,20 @@ test("Dec 15 07:00 AZ case: old small-swing read said BUYERS; the new card reads
   assert.ok(c.reasons.includes("STRUCTURE_ONLY") && c.reasons.includes("PARTICIPATION_EQUITY_SESSION_CLOSED"));
 });
 
-test("Dec 15 case in stock hours with Engine 25 1h at 29% advancing / 28% up-volume: not BUYERS, sellers' participation shown", () => {
+test("Dec 15 case in stock hours with the v2 1h card at 29% of stocks up / 28% up-volume: not BUYERS, sellers' participation shown", () => {
   const bars = [...DEC15, { time: DEC15_06 + H, open: 7097, high: 7101, low: 7086.75, close: 7090 }];
   const now = AZ("15", "08:31");
-  const c = cardAt(bars, now, { participation: e25(29, 28, AZ("15", "08:25")) });
+  const c = cardAt(bars, now, { stocks1h: e25(29, 28, AZ("15", "08:30")) });
   assert.equal(c.checks.participation.status, "AVAILABLE");
   assert.equal(c.checks.participation.side, "SELLERS");
   assert.ok(["SELLERS", "MIXED"].includes(c.control));
   assert.notEqual(c.control, "BUYERS");
   assert.match(c.summary, /71% of stocks down, 72% down-volume/);
+  assert.equal(c.checks.participation.source, "ENGINE25_V2_1H");
+  assert.deepEqual([c.checks.participation.weakSectors, c.checks.participation.strongSectors], [10, 1]);
   // where price structure itself reads SELLERS, the two checks agree -> SELLERS
   const down = path(7300, [[7365, 8, 12], [7250, 7, 14], [7330, 6, 12], [7150, 7, 16], [7195, 6, 10], [7050, 7, 16], [7080, 5, 4], [7040, 4, 6]], AZ("15", "07:00"));
-  const s = cardAt(down, now, { participation: e25(29, 28, AZ("15", "08:25")) });
+  const s = cardAt(down, now, { stocks1h: e25(29, 28, AZ("15", "08:30")) });
   assert.equal(s.structure, "SELLERS");
   assert.deepEqual([s.control, s.controlBasis], ["SELLERS", "CHECKS_AGREE"]);
   assert.match(s.summary, /^Sellers: lower highs .*; 71% of stocks down, 72% down-volume$/);
@@ -174,7 +176,7 @@ test("a leg in progress past the last big low counts as the newest low (waterfal
 
 test("not enough big swings = structure UNAVAILABLE, control UNKNOWN", () => {
   const flat = path(7000, [[7010, 8, 3], [7005, 8, 3]], AZ("15", "06:00"));
-  const c = cardAt(flat, AT_0700, { participation: e25(70, 70, AZ("15", "06:50")) });
+  const c = cardAt(flat, AT_0700, { stocks1h: e25(70, 70, AZ("15", "06:30")) });
   assert.equal(c.structure, "NOT_ENOUGH_SWINGS");
   assert.deepEqual([c.control, c.controlBasis], ["UNKNOWN", "NO_STRUCTURE"]);
   assert.equal(c.checks.structure.status, "UNAVAILABLE");
@@ -182,37 +184,40 @@ test("not enough big swings = structure UNAVAILABLE, control UNKNOWN", () => {
 
 // ---------- participation ----------
 
-test("participation: thresholds 60 / 40, both numbers must agree; equity hours only", () => {
+test("participation (v2 1h): thresholds 60 / 40, both numbers must agree; equity hours only", () => {
   assert.deepEqual([PARTICIPATION_SIDE_PCT, PARTICIPATION_OTHER_SIDE_PCT], [60, 40]);
   const now = AZ("15", "09:05");
-  const at = AZ("15", "09:00");
-  assert.equal(oneHourParticipationCheck(e25(65, 61, at), now).side, "BUYERS");
-  assert.equal(oneHourParticipationCheck(e25(40, 35, at), now).side, "SELLERS");
-  assert.equal(oneHourParticipationCheck(e25(65, 55, at), now).side, "MIXED");
-  assert.equal(oneHourParticipationCheck(e25(70, 30, at), now).side, "MIXED");
-  assert.equal(oneHourParticipationCheck(e25(50, 50, at), now).side, "MIXED");
+  const at = AZ("15", "08:30");
+  const side = (b, u) => oneHourParticipationCheck(e25(b, u, at, { now }), now).side;
+  assert.equal(side(65, 61), "BUYERS");
+  assert.equal(side(40, 35), "SELLERS");
+  assert.equal(side(65, 55), "MIXED");
+  assert.equal(side(70, 30), "MIXED");
+  assert.equal(side(50, 50), "MIXED");
   // equity session 07:30-14:00 AZ, weekdays
   assert.equal(isEquitySessionOpenAz(AZ("15", "07:29")), false);
   assert.equal(isEquitySessionOpenAz(AZ("15", "07:30")), true);
   assert.equal(isEquitySessionOpenAz(AZ("15", "13:59")), true);
   assert.equal(isEquitySessionOpenAz(AZ("15", "14:00")), false);
   assert.equal(isEquitySessionOpenAz(AZ("13", "10:00")), false, "Sunday");
-  assert.equal(oneHourParticipationCheck(e25(65, 61, AZ("15", "06:59")), AZ("15", "07:00")).reason, "EQUITY_SESSION_CLOSED");
+  assert.equal(oneHourParticipationCheck(e25(65, 61, AZ("15", "06:30"), { now: AZ("15", "07:00") }), AZ("15", "07:00")).reason, "EQUITY_SESSION_CLOSED");
 });
 
-test("participation: stale, future, not usable or invalid = UNAVAILABLE, never a side", () => {
+test("participation (v2 1h): stale, unfinished, not OK, missing = UNAVAILABLE, never a side, never v1", () => {
   const now = AZ("15", "10:00");
   const off = (r) => { assert.equal(r.status, "UNAVAILABLE"); assert.equal(r.side, null); return r.reason; };
-  assert.equal(off(oneHourParticipationCheck(e25(20, 20, now - PARTICIPATION_MAX_AGE_MS - MIN), now)), "ENGINE25_1H_STALE");
-  assert.equal(oneHourParticipationCheck(e25(20, 20, now - PARTICIPATION_MAX_AGE_MS), now).side, "SELLERS");
-  assert.equal(off(oneHourParticipationCheck(e25(20, 20, now + 5 * MIN), now)), "ENGINE25_1H_FROM_THE_FUTURE");
-  assert.equal(off(oneHourParticipationCheck(e25(20, 20, now - MIN, { freshnessState: "STALE" }), now)), "ENGINE25_1H_STALE");
-  assert.equal(off(oneHourParticipationCheck(e25(20, 20, now - MIN, { available: false, reason: "INCOMPLETE_CANONICAL_EVIDENCE" }), now)), "ENGINE25_1H_INCOMPLETE_CANONICAL_EVIDENCE");
-  assert.equal(off(oneHourParticipationCheck(e25(20, 20, now - MIN, { coverageValid: false }), now)), "ENGINE25_1H_COVERAGE_INVALID");
-  assert.equal(off(oneHourParticipationCheck(e25(null, 20, now - MIN), now)), "ENGINE25_1H_VALUE_MISSING");
-  assert.equal(off(oneHourParticipationCheck({ contractValid: false }, now)), "ENGINE25_PARTICIPATION_CONTRACT_INVALID");
-  assert.equal(off(oneHourParticipationCheck(null, now)), "ENGINE25_NOT_LOADED");
-  assert.equal(off(oneHourParticipationCheck({ contractValid: true, participation: {} }, now)), "ENGINE25_1H_MISSING");
+  assert.equal(off(oneHourParticipationCheck(e25(20, 20, now - PARTICIPATION_MAX_AGE_MS - MIN, { now }), now)), "V2_1H_STALE");
+  assert.equal(oneHourParticipationCheck(e25(20, 20, now - PARTICIPATION_MAX_AGE_MS, { now }), now).side, "SELLERS");
+  // an hour that ends after now is not known yet (no lookahead)
+  assert.equal(off(oneHourParticipationCheck(e25(20, 20, now + 5 * MIN, { now }), now)), "V2_1H_NO_READING");
+  assert.equal(off(oneHourParticipationCheck(e25(20, 20, now - MIN, { now, status: "THIN" }), now)), "V2_1H_STATUS_THIN");
+  assert.equal(off(oneHourParticipationCheck(read1h({ readings: [], now }), now)), "V2_1H_NO_READING");
+  assert.equal(off(oneHourParticipationCheck({ status: "UNAVAILABLE", reason: "V2_TOKEN_MISSING" }, now)), "V2_TOKEN_MISSING");
+  assert.equal(off(oneHourParticipationCheck(null, now)), "V2_1H_NOT_LOADED");
+  // the old Engine 25 v1 participation read is never used
+  const v1 = { contractValid: true, participation: { distributionPressure: { tactical1h: { advancingBreadthPct: 20, advancingVolumeSharePct: 20, sourceTimestamp: new Date(now - MIN).toISOString(), available: true } } } };
+  assert.equal(off(oneHourParticipationCheck(v1, now)), "V2_1H_UNAVAILABLE");
+  assert.equal(cardAt(DEC15, now, { participation: v1 }).checks.participation.reason, "V2_1H_NOT_LOADED");
 });
 
 // ---------- verdict ----------
@@ -243,7 +248,7 @@ test("flow check is a slot only: UNAVAILABLE even when Engine 18 records carry `
 });
 
 test("evidence only: no action words on the card", () => {
-  const c = cardAt(DEC15, AZ("15", "08:31"), { participation: e25(29, 28, AZ("15", "08:25")) });
+  const c = cardAt(DEC15, AZ("15", "08:31"), { stocks1h: e25(29, 28, AZ("15", "08:30")) });
   const text = JSON.stringify(c).replace(/BUYERS|SELLERS/g, "");
   for (const w of [/\bbuy\b/i, /\bsell\b/i, /\blong\b/i, /\bshort\b/i, /\bGO\b/, /\bvote\b/i]) assert.ok(!w.test(text), String(w));
 });
@@ -275,9 +280,12 @@ test("Engine 4 feed: oneHourControl takes the card's verdict, same value set, ex
 
 // ---------- build wiring ----------
 
-test("lane wiring: the 1H card gets this build's Engine 25 participation read (no extra data call)", async () => {
+test("lane wiring: the 1H card gets this build's v2 1h stocks read (#919), not the v1 participation file", async () => {
   let seen = null;
-  const participation = e25(29, 28, AZ("10", "08:00"));
+  const participation = { contractValid: true, participation: {} };
+  // Synthetic hour ending 08:00 AZ (shape only), read at 08:03 AZ.
+  const hourFile = v2File({ startMs: AZ("10", "07:50"), hour: { startMs: AZ("10", "07:00"), endMs: AZ("10", "08:00"), up: 29, vol: 28, pattern: "WWWWWWWWWWS" } });
+  let loads = 0;
   await buildEngine29CrossMarketStress({
     now: AZ("10", "08:03"),
     marketDataBundle: { symbols: {}, summary: {} },
@@ -291,9 +299,28 @@ test("lane wiring: the 1H card gets this build's Engine 25 participation read (n
       readEngine18V2: async () => ({ available: false, reason: "TEST_NO_ENGINE18", records: [] }),
       loadFoundationInputsV2: (a) => loadEngine29FoundationInputs({ ...a, fetchBars: async () => ({ resolvedSymbol: "ESH7", bars: [] }), readSnapshot: () => null }),
       buildOneHourV2: (a) => { seen = a; return { schema: ENGINE29_V2_ONE_HOUR_SCHEMA }; },
+      loadStocksV2: async () => { loads += 1; return { loaded: true, reason: null, readings: [compactV2Reading(hourFile)], calls: { latest: 1, history: 0 }, errors: [] }; },
     },
   });
-  assert.equal(seen.participation, participation);
+  assert.equal(loads, 1, "the v2 read is loaded once per build");
+  assert.equal(seen.participation, undefined, "the v1 participation file no longer reaches the 1H card");
+  assert.equal(seen.stocks1h.status, "AVAILABLE");
+  assert.equal(seen.stocks1h.side, "SELLERS");
+  assert.equal(seen.stocks1h.candleEndUtc, new Date(AZ("10", "08:00")).toISOString().replace(".000Z", "Z"));
+});
+
+test("owner Dec 16: a split (MIXED) stock check casts no vote; structure decides (basis STRUCTURE_OTHERS_SPLIT)", async () => {
+  const { oneHourControl, CONTROL_BASIS } = await import("../logic/engine29/v2/buildOneHour.js");
+  const S = (side) => ({ status: "AVAILABLE", side });
+  const U = { status: "UNAVAILABLE", side: null, reason: "ENGINE18_BAR_NOT_LIVE" };
+  // Dec 16 08:30 AZ shape: lower highs + lower lows, 71% of stocks down but volume split 49/51.
+  assert.deepEqual(oneHourControl({ structure: S("SELLERS"), participation: S("MIXED"), flow: U }), { control: "SELLERS", basis: CONTROL_BASIS.STRUCTURE_OTHERS_SPLIT });
+  // A check on the other side is still a disagreement.
+  assert.equal(oneHourControl({ structure: S("SELLERS"), participation: S("BUYERS"), flow: U }).control, "MIXED");
+  // Agreeing checks still agree.
+  assert.deepEqual(oneHourControl({ structure: S("SELLERS"), participation: S("SELLERS"), flow: U }), { control: "SELLERS", basis: CONTROL_BASIS.CHECKS_AGREE });
+  // A MIXED structure stays MIXED whatever the stocks say.
+  assert.equal(oneHourControl({ structure: S("MIXED"), participation: S("SELLERS"), flow: U }).control, "MIXED");
 });
 
 test("owner Dec 16: a split (MIXED) stock check casts no vote; structure decides (basis STRUCTURE_OTHERS_SPLIT)", async () => {

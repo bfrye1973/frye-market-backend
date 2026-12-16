@@ -14,10 +14,12 @@
 //       big swing range it cannot read BUYERS (mirror SELLERS). Small FRACTAL_2
 //       swings stay on the card (`smallSwings`) for display; they do not
 //       decide structure.
-//   participation (#887): Engine 25 1h % advancing stocks and % up-volume
-//       (participation.distributionPressure.tactical1h, the numbers the Engine
-//       4 shadow and the cockpit read), read-only, equity hours only, never
-//       stale.
+//   participation (#887; source switched to Engine 25's v2 1h index card,
+//       #919, owner Dec 16 2026 08:51 AZ): % of stocks up and % up-volume of
+//       the last finished v2 hour (`all` view, stockParticipation.read1h),
+//       read-only, equity hours only, never stale, never v1 numbers. Same
+//       rule as before (60 / 40, both numbers agree, else MIXED); a MIXED
+//       check casts no vote (owner Dec 16, #918).
 //   (d) order flow: who controlled each finished hour by actual orders
 //       (Engine 18 per-minute `bar.delta` summed over the hour's 60 minutes;
 //       control read when >= 54 of 60 minutes have data, manager #846),
@@ -35,8 +37,8 @@
 // confirmed only once the 2 bars after it have finished (no lookahead).
 //
 // Inputs: the anchor's finished 1h bars (already loaded, same contract; no
-// new data call), this build's in-process Engine 18 read and Engine 25
-// participation file read (the one Squeeze already gets). No forming bar,
+// new data call), this build's in-process Engine 18 read and this build's
+// v2 stocks read (stockParticipation.js, the existing v2 read path). No forming bar,
 // no ETF / FRED groups, not stress-only. Stateless: recomputed every build
 // from finished bars, so nothing is counted twice.
 //
@@ -47,6 +49,10 @@ import { SWING_STRENGTH } from "./recentLevels.js";
 import { NOT_AVAILABLE } from "./readEngine18LevelRecord.js";
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
 import { checkSourceClock } from "./clockSkew.js";
+import { isEquitySessionOpenAz, EQUITY_SESSION_AZ } from "./equitySession.js";
+import { STOCKS_SIDE_PCT, STOCKS_OTHER_SIDE_PCT, STOCKS_1H_MAX_AGE_MS, STOCKS_STATUS } from "./stockParticipation.js";
+
+export { isEquitySessionOpenAz, EQUITY_SESSION_AZ };
 
 export const ENGINE29_V2_ONE_HOUR_SCHEMA = "engine29.vnext.oneHour.v1";
 export const SWING_DEFINITION = Object.freeze({
@@ -98,14 +104,12 @@ export const BIG_SWING_DEFINITION = Object.freeze({
   text: `big swing high = highest finished 1h high since the last big swing low, confirmed when a later finished 1h bar trades at least ${SWING_MIN_RANGE_MULT} x the typical 1h range (average high-low of the last 24 finished 1h bars) below it (mirror for lows); so the move into and out of every big swing is at least ${SWING_MIN_RANGE_MULT} typical ranges`,
 });
 
-// Engine 25 1h participation (read-only). Owner start values Dec 15 2026.
-export const PARTICIPATION_SIDE_PCT = 60; // >= 60% advancing / up-volume = buyers' side
-export const PARTICIPATION_OTHER_SIDE_PCT = 40; // <= 40% = sellers' side; between = MIXED
-// Same window Engine 25 uses for its own 1h freshness (DISTRIBUTION_V2_CONFIG
-// freshnessMs["1h"], 90 min), re-checked against this build's clock.
-export const PARTICIPATION_MAX_AGE_MS = 90 * 60 * 1000;
-// Stock market hours in Arizona time (UTC-7, no daylight saving), weekdays.
-export const EQUITY_SESSION_AZ = Object.freeze({ open: "07:30", close: "14:00", utcOffsetHours: -7 });
+// Engine 25 1h participation (read-only). Owner start values Dec 15 2026;
+// one source of truth since #919: the v2 stocks read's constants.
+export const PARTICIPATION_SIDE_PCT = STOCKS_SIDE_PCT; // >= 60% up / up-volume = buyers' side
+export const PARTICIPATION_OTHER_SIDE_PCT = STOCKS_OTHER_SIDE_PCT; // <= 40% = sellers' side; between = MIXED
+// v2 1h older than 90 min = UNAVAILABLE (#919).
+export const PARTICIPATION_MAX_AGE_MS = STOCKS_1H_MAX_AGE_MS;
 
 // Verdict: this many available checks must read the same side.
 export const CHECKS_TO_AGREE = 2;
@@ -376,45 +380,28 @@ export function oneHourBigStructure(bars) {
 const unavailableCheck = (reason, extra = {}) => ({ status: CHECK_STATUS.UNAVAILABLE, side: null, reason, ...extra });
 const pctSide = (x) => (x === null ? null : x >= PARTICIPATION_SIDE_PCT ? "BUYERS" : x <= PARTICIPATION_OTHER_SIDE_PCT ? "SELLERS" : "MIXED");
 
-// Weekday 07:30 <= AZ time < 14:00 (AZ = UTC-7 all year). Holidays are not
-// modelled: no new Engine 25 reading then -> stale -> UNAVAILABLE.
-export function isEquitySessionOpenAz(now) {
-  const az = new Date(Number(now) + EQUITY_SESSION_AZ.utcOffsetHours * H_MS);
-  const day = az.getUTCDay();
-  if (day === 0 || day === 6) return false;
-  const mins = az.getUTCHours() * 60 + az.getUTCMinutes();
-  const hm = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
-  return mins >= hm(EQUITY_SESSION_AZ.open) && mins < hm(EQUITY_SESSION_AZ.close);
-}
-
-// Participation check from the Engine 25 participation read
-// (readEngine25Participation, read-only): distributionPressure.tactical1h.
-export function oneHourParticipationCheck(read, now) {
+// Participation check from this build's v2 1h stocks read
+// (stockParticipation.read1h, #919). The read already applied equity hours,
+// finished-hour, 90-min staleness and the 60 / 40 side rule; this only maps
+// it to a check. Never v1 numbers: no v2 read = UNAVAILABLE.
+export function oneHourParticipationCheck(stocks1h, now) {
   if (!isEquitySessionOpenAz(now)) return unavailableCheck("EQUITY_SESSION_CLOSED");
-  if (!read || typeof read !== "object") return unavailableCheck("ENGINE25_NOT_LOADED");
-  if (read.contractValid !== true) return unavailableCheck("ENGINE25_PARTICIPATION_CONTRACT_INVALID");
-  const t = read.participation?.distributionPressure?.tactical1h ?? null;
-  if (!t || typeof t !== "object") return unavailableCheck("ENGINE25_1H_MISSING");
-  const asOf = t.sourceTimestamp ?? null;
-  const asOfMs = Date.parse(String(asOf ?? ""));
-  const base = { asOf: Number.isFinite(asOfMs) ? iso(asOfMs) : null };
-  if (!Number.isFinite(asOfMs)) return unavailableCheck("ENGINE25_1H_TIME_UNKNOWN", base);
-  const clock = checkSourceClock(asOfMs, now);
-  if (clock.future) return unavailableCheck("ENGINE25_1H_FROM_THE_FUTURE", base);
-  const ageMinutes = Math.round(clock.ageMs / 60000);
-  if (clock.ageMs > PARTICIPATION_MAX_AGE_MS) return unavailableCheck("ENGINE25_1H_STALE", { ...base, ageMinutes });
-  if (t.freshnessState && t.freshnessState !== "FRESH") return unavailableCheck(`ENGINE25_1H_${t.freshnessState}`, { ...base, ageMinutes });
-  if (t.coverageValid === false) return unavailableCheck("ENGINE25_1H_COVERAGE_INVALID", { ...base, ageMinutes });
-  if (t.available !== true) return unavailableCheck(`ENGINE25_1H_${t.reason ?? "NOT_AVAILABLE"}`, { ...base, ageMinutes });
-  const breadthPct = num(t.advancingBreadthPct);
-  const upVolumePct = num(t.advancingVolumeSharePct);
-  if (breadthPct === null || upVolumePct === null) return unavailableCheck("ENGINE25_1H_VALUE_MISSING", { ...base, ageMinutes });
+  if (!stocks1h || typeof stocks1h !== "object") return unavailableCheck("V2_1H_NOT_LOADED");
+  const base = { source: "ENGINE25_V2_1H", asOf: stocks1h.candleEndUtc ?? null, hourStartUtc: stocks1h.candleStartUtc ?? null, ageMinutes: stocks1h.ageMinutes ?? null };
+  if (stocks1h.status !== STOCKS_STATUS.AVAILABLE) return unavailableCheck(stocks1h.reason ?? "V2_1H_UNAVAILABLE", base);
+  const endMs = Date.parse(String(stocks1h.candleEndUtc ?? ""));
+  if (!Number.isFinite(endMs) || endMs > Number(now)) return unavailableCheck("V2_1H_HOUR_NOT_FINISHED", base);
+  if (Number(now) - endMs > PARTICIPATION_MAX_AGE_MS) return unavailableCheck("V2_1H_STALE", base);
+  const breadthPct = num(stocks1h.breadthPct);
+  const upVolumePct = num(stocks1h.upVolumePct);
+  if (breadthPct === null || upVolumePct === null) return unavailableCheck("V2_1H_VALUE_MISSING", base);
   const breadthSide = pctSide(breadthPct), volumeSide = pctSide(upVolumePct);
   const side = breadthSide === volumeSide ? breadthSide : "MIXED";
   return {
-    status: CHECK_STATUS.AVAILABLE, side, reason: null, ...base, ageMinutes,
+    status: CHECK_STATUS.AVAILABLE, side, reason: null, ...base,
     breadthPct, upVolumePct, breadthSide, volumeSide,
-    weakSectors: num(t.weakSectorCount), strongSectors: num(t.strongSectorCount),
+    weakSectors: num(stocks1h.weakSectors), strongSectors: num(stocks1h.strongSectors),
+    partialHour: stocks1h.partialHour === true,
     thresholds: { side: PARTICIPATION_SIDE_PCT, otherSide: PARTICIPATION_OTHER_SIDE_PCT },
   };
 }
@@ -461,7 +448,8 @@ const REASON_TEXT = {
 };
 const CHECK_REASON_TEXT = {
   EQUITY_SESSION_CLOSED: "stock market closed",
-  ENGINE25_1H_STALE: "stock data stale",
+  V2_1H_STALE: "stock data stale",
+  V2_1H_NO_READING: "no v2 1h stock read",
   ENGINE18_BAR_NOT_LIVE: "order flow not live",
 };
 
@@ -497,7 +485,7 @@ export function oneHourSummary({ control, basis }, price, checks) {
 export function resolveEngine29OneHour({
   bars1h = null, // { bars, contract, freshness }: the anchor's 1h bars (no new data call)
   engine18 = null, // in-process Engine 18 level-record read
-  participation = null, // Engine 25 participation read (readEngine25Participation), read-only
+  stocks1h = null, // #919: this build's v2 1h stocks read (stockParticipation.read1h), read-only
   now = Date.now(),
 } = {}) {
   const base = {
@@ -541,7 +529,7 @@ export function resolveEngine29OneHour({
     structure: price.structure === ONE_HOUR_STRUCTURE.NOT_ENOUGH_SWINGS
       ? unavailableCheck(price.structureReason)
       : { status: CHECK_STATUS.AVAILABLE, side: price.structure, reason: price.structureReason },
-    participation: oneHourParticipationCheck(participation, now),
+    participation: oneHourParticipationCheck(stocks1h, now),
     flow: oneHourFlowCheck(),
   };
   const verdict = oneHourControl(checks);

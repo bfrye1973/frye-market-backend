@@ -70,6 +70,12 @@ export function factLines(f) {
   const r = f?.range;
   if (r) L.push(`Range detector (code): ${v(r.state)}${Number.isFinite(r.high) && Number.isFinite(r.low) ? ` box ${r.low}–${r.high}` : ""}${r.since ? ` since ${v(azHm(r.since) ?? r.since)} AZ` : ""}.`);
   else L.push("Range detector (code): not available yet.");
+  // #919: Engine 25 v2 10m stock read (evidence only).
+  const st = f?.stocks;
+  if (st?.status === "AVAILABLE") {
+    const turn = st.sectorTurn ? `; vs the prior 10m: ${v(st.sectorTurn.improved)} sectors better, ${v(st.sectorTurn.worsened)} worse` : "";
+    L.push(`Stocks (Engine 25 v2, 10m candle ${v(azHm(st.candleStartUtc))} AZ): ${v(st.side)} — ${v(st.breadthPct)}% of stocks up, ${v(st.upVolumePct)}% up-volume, ${v(st.strongSectors)} of ${v(st.knownSectors)} sectors strong, ${v(st.weakSectors)} weak${turn}${st.text ? ` (${st.text})` : ""}.`);
+  } else if (st) L.push(`Stocks (Engine 25 v2, 10m): not available${st.reason ? ` (${st.reason})` : ""}.`);
   return L;
 }
 
