@@ -29,6 +29,25 @@ export function rangeFromOutput(output, asOfMs = Infinity) {
 }
 
 /**
+ * #919: the v2 10m stock read (Engine 25's v2 index cards, via the Live 10m card) so the AI knows whether stocks
+ * are joining. Only a v2 candle finished by the picture's 10m close; otherwise UNAVAILABLE. Never v1 numbers.
+ */
+export function stocksFromOutput(output, asOfMs) {
+  const live = output?.marketCharacter?.vnext?.cards?.liveTenMinute;
+  const s = live?.stocks;
+  if (!s || typeof s !== "object") return { status: "UNAVAILABLE", reason: "NO_STOCKS_READ" };
+  if (s.status !== "AVAILABLE") return { status: "UNAVAILABLE", reason: s.reason ?? null };
+  const end = toMs(s.candleEndUtc);
+  if (!Number.isFinite(end) || end > asOfMs) return { status: "UNAVAILABLE", reason: "CANDLE_AFTER_PICTURE" };
+  return {
+    status: "AVAILABLE", side: s.side ?? null, breadthPct: num(s.breadthPct), upVolumePct: num(s.upVolumePct),
+    strongSectors: num(s.strongSectors), weakSectors: num(s.weakSectors), knownSectors: num(s.knownSectors),
+    sectorTurn: s.sectorTurn ? { improved: num(s.sectorTurn.improved), worsened: num(s.sectorTurn.worsened) } : null,
+    candleStartUtc: s.candleStartUtc ?? null, joinLive10m: live.stocksJoin ?? null, text: live.stocksText ?? null,
+  };
+}
+
+/**
  * @param {object} p
  * @param {object} p.output   the published Engine 29 output (read-only)
  * @param {number} p.asOfMs   the picture's 10m close
@@ -61,5 +80,6 @@ export function chartReaderFacts({ output = null, asOfMs, nowMs = asOfMs } = {})
     },
     traps,
     range: rangeFromOutput(output, asOfMs),
+    stocks: stocksFromOutput(output, asOfMs),
   };
 }
