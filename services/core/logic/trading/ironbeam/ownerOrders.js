@@ -12,6 +12,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { sendPushover } from "../../alerts/pushover.js";
 import { createIronbeamClient, ironbeamConfig, mesExchSymFromContract, flattenOrders, ORDER_TYPE, MES_CLOSE_SANITY_MAX } from "./ironbeamOrderClient.js";
+import { readRecordedFills } from "./ironbeamFillRecorder.js";
+import { buildOwnerTrades } from "./ownerTrades.js";
 
 // Owner Dec 11, 2026: a waiting LIMIT order was invisible to the ticket for 37 minutes and then
 // filled (a 3rd contract). Fail safe from now on: an order is OPEN unless Ironbeam clearly says
@@ -171,7 +173,7 @@ function recentWaiting(acc, working, nowMs = Date.now()) {
   const seen = new Set(working.map((x) => String(x.orderId)));
   return list.filter((r) => !r.orderId || !seen.has(String(r.orderId)));
 }
-export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); statusCache.clear(); }
+export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); statusCache.clear(); fillsCache.clear(); }
 
 // A stop protects the POSITION only when it is not the stop of an entry still waiting to fill.
 function protectingStops(working, stopSide, exchSym) {
@@ -267,6 +269,49 @@ async function statusNow({ account: a, contract, env = process.env, fetchImpl } 
     };
   } catch {
     return { ok: false, error: "OWNER_STATUS_EXCEPTION" };
+  }
+}
+
+// Today's trades (owner Dec 16, 2026, #921). READ-ONLY: Ironbeam's fills for the current
+// session (getFills) + the order list (for order types), merged with the fills saved by the
+// fill recorder, paired FIFO into round trips. Never places, changes or cancels anything.
+// If Ironbeam can't be read, the recorded fills alone come back with source RECORDED_ONLY and
+// a reason. Never throws. Several tabs share one read for 5 s (one cached login per account).
+const fillsCache = new Map();
+const FILLS_CACHE_MS = 5000;
+export async function ownerFills(args = {}) {
+  if (args.fetchImpl || args.clientImpl) return fillsNow(args);
+  const k = String(args.account).toUpperCase();
+  const hit = fillsCache.get(k);
+  if (hit && Date.now() - hit.at < FILLS_CACHE_MS) return hit.p;
+  const p = fillsNow(args);
+  fillsCache.set(k, { at: Date.now(), p });
+  return p;
+}
+async function fillsNow({ account: a, env = process.env, fetchImpl, clientImpl, nowMs } = {}) {
+  const acc = account(a);
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  let recorded = {};
+  try { recorded = readRecordedFills(env, acc).fills || {}; } catch { recorded = {}; }
+  let liveFills = [], orders = [], source = "IRONBEAM+RECORDED", reason = null;
+  const warnings = [];
+  try {
+    const c = clientImpl || client(env, acc, fetchImpl);
+    const f = await c.getFills();
+    if (f?.ok) {
+      liveFills = Array.isArray(f.fills) ? f.fills : [];
+      const o = await c.getOrders("ANY").catch(() => ({ ok: false, error: "READ_EXCEPTION" }));
+      if (o?.ok) orders = flattenOrders(o.orders);
+      else warnings.push(`ORDER_TYPES_UNAVAILABLE:${o?.error || "IRONBEAM_READ_FAILED"}`);
+    } else { source = "RECORDED_ONLY"; reason = f?.error || "IRONBEAM_READ_FAILED"; }
+  } catch { source = "RECORDED_ONLY"; reason = "IRONBEAM_READ_EXCEPTION"; liveFills = []; orders = []; }
+  try {
+    const out = buildOwnerTrades({ liveFills, recordedFills: recorded, orders, nowMs: now });
+    return { ok: true, account: acc, source, reason, readAt: new Date(now).toISOString(), ...out, warnings: [...warnings, ...out.warnings] };
+  } catch {
+    return { ok: true, account: acc, source: "RECORDED_ONLY", reason: "TRADES_BUILD_EXCEPTION", readAt: new Date(now).toISOString(), session: null, fills: [], trades: [],
+      summary: { trades: 0, wins: 0, losses: 0, flat: 0, netPoints: 0, netUsd: 0, openQty: 0, beforeFees: true }, warnings };
   }
 }
 
