@@ -57,3 +57,21 @@ test("E7: every live card from the 12/16 owner decisions carries its publish tim
   const r = readSubmicroLevels({engine22WaveStrategy: {currentWavelength: cardsAt(t)}, now: t, barsContract: "ESH7"});
   assert.equal(r.publishedAt, "2026-12-16T15:25:00.000Z");
 });
+
+// E7 rules 6-7 (owner 12/16 12:41 AZ: "the recorder only updates cards"): the card checklist, for every card set by an owner decision on
+// or after 12/16 - at most six levels (and six on its NEXT row), Micro / Submicro / Subminute ratios never above 1.618, a publish time.
+test("E7: card checklist — six levels max, Micro/Submicro/Subminute capped at 1.618, publish time", () => {
+  for (const t of times) {
+    const pack = cardsAt(t).ownerNov29LowerDegree, at = new Date(t).toISOString();
+    for (const d of ["minor", "minute", "subminute", "micro", "submicro"]) {
+      const c = pack?.[d];
+      if (!c || typeof c !== "object" || !(String(c.ownerDecision?.fromUtc ?? "") >= FROM)) continue;
+      const lv = Array.isArray(c.levels) ? c.levels : [], next = Array.isArray(c.next?.rows?.[0]?.levels) ? c.next.rows[0].levels : [];
+      assert.ok(lv.length <= 6, `${d} at ${at}: ${lv.length} levels (six max)`);
+      assert.ok(next.length <= 6, `${d} at ${at}: ${next.length} NEXT levels (six max)`);
+      if (["micro", "submicro", "subminute"].includes(d))
+        for (const l of [...lv, ...next]) assert.ok(!(Number(l?.ratio) > 1.618), `${d} at ${at}: ratio ${l?.ratio} above 1.618`);
+      assert.equal(typeof (c.publishedAtUtc ?? c.publishFromUtc), "string", `${d} at ${at}: no publish time`);
+    }
+  }
+});
