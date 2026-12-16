@@ -2331,7 +2331,7 @@ export function applySubmicro123Owner1216V1(cards, card, dec, t) {
   return { ...cards, submicro };
 }
 // Owner 12/16 ~14:30 AZ (decision submicro-w3-close-20261216): "tell the recorder to close wave 3 at 7056 can create fibs for wave 4 update
-// is asap". Submicro (3) end CANDIDATE 7056.00 ESH7 (stored 6992.25; feed wick 7058.50 on the 11:50 AZ bar, owner value wins, P9); (4) DOWN
+// is asap"; owner 15:05 AZ: "7058.50". Submicro (3) end CANDIDATE 7058.50 ESH7 (stored 6994.75; = the 11:50 AZ bar wick high); (4) DOWN
 // with the six W4 boxes from the one shared ladder (retraceSixBoxLevelsV1): retracement of (3) (2) low -> (3) end, hard limit = the (1)
 // TOP (owner 12/06: a wave 4's hard limit is the wave 1 top; P3: the sixth box is capped at the hard limit, never beyond it). Boxes below
 // the hard limit are display only (COUNT BREAK ZONE). Wrong if a 10m close below the (1) top (W4 overlaps W1: owner recounts; alert, not
@@ -2503,7 +2503,7 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   const recount6 = recount5 ? applyP4End1216V1(recount5, p4End1216FromUtcV1(anchors), t) : null;
   // Owner 12/16 ~12:20 AZ: Submicro (1)-(2)-(3) UP count with the W3 fibs replaces the bot-read first-leg Submicro (point in time).
   const recount7 = recount6 ? applySubmicro123Owner1216V1(recount6, card, submicro123Owner1216FromUtcV1(anchors), t) : null;
-  // Owner 12/16 ~14:30 AZ: Submicro (3) closed at 7056.00 ESH7 -> (4) DOWN six boxes (point in time).
+  // Owner 12/16 ~14:30 / 15:05 AZ: Submicro (3) closed at 7058.50 ESH7 -> (4) DOWN six boxes (point in time).
   const recount = recount7 ? applySubmicroW3Close1216V1(recount7, card, submicroW3Close1216FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,

@@ -1,5 +1,5 @@
-// Engine 22 owner 12/16 ~14:30 AZ: "tell the recorder to close wave 3 at 7056 can create fibs for wave 4 update is asap".
-// Submicro (3) end CANDIDATE 7056.00 ESH7 -> (4) DOWN six boxes, hard limit = the (1) top. Live anchors file (stored ESZ6 = ESH7 - 63.75);
+// Engine 22 owner 12/16 ~14:30 AZ: "tell the recorder to close wave 3 at 7056 can create fibs for wave 4 update is asap"; 15:05 AZ: "7058.50".
+// Submicro (3) end CANDIDATE 7058.50 ESH7 -> (4) DOWN six boxes, hard limit = the (1) top. Live anchors file (stored ESZ6 = ESH7 - 63.75);
 // synthetic 10m bars (made-up prices). Research only.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -15,10 +15,11 @@ const build = t => buildOwnerNov29LowerDegreeResearchV1({symbol: "ES", evaluatio
 
 test("anchors file loads clean; decision carries the owner's words and time", () => {
   assert.equal(A.errors.length, 0, A.errors.join(","));
-  assert.equal(dec.ownerQuote, "tell the recorder to close wave 3 at 7056 can create fibs for wave 4 update is asap");
-  assert.equal(dec.ownerQuoteAz, "2026-12-16 14:30");
+  assert.deepEqual([dec.ownerQuote, dec.ownerQuoteAz], ["7058.50", "2026-12-16 15:05"]);
+  assert.deepEqual([dec.ownerQuoteEarlier, dec.ownerQuoteEarlierAz], ["tell the recorder to close wave 3 at 7056 can create fibs for wave 4 update is asap", "2026-12-16 14:30"]);
   const a = A.document.anchors.find(x => x.cardRole === "submicro.o1216.w3.high");
-  assert.deepEqual([a.price, a.ownerPrice, a.ownerPriceContract, a.price + K, a.feedPrice + K, a.waveEndStatus], [6992.25, 7056, "ESH7", 7056, 7058.5, "CANDIDATE"]);
+  assert.deepEqual([a.price, a.ownerPrice, a.ownerPriceContract, a.price + K, a.feedPrice + K, a.waveEndStatus], [6994.75, 7058.5, "ESH7", 7058.5, 7058.5, "CANDIDATE"]);
+  assert.deepEqual([a.ownerQuote, a.ownerQuoteAz], ["7058.50", "2026-12-16 15:05"]);
   assert.equal(a.publishFromUtc, dec.effectiveFromUtc);
 });
 
@@ -31,12 +32,12 @@ test("before the decision: the (3) UP card, unchanged", () => {
 test("after: Submicro (4) DOWN, six boxes from the shared ladder; hard limit = (1) top, sixth box capped there", () => {
   const r = build(T + 60000).submicro;
   assert.deepEqual([r.degree, r.activeWave, r.direction, r.stage], ["submicro", "W4", "DOWN", "W4_DOWN_DEVELOPING"]);
-  assert.deepEqual([r.w3High.price + K, r.w3End.status, r.w3End.feedValue.price + K, r.w3.length], [7056, "CANDIDATE", 7058.5, 107.25]);
+  assert.deepEqual([r.w3High.price + K, r.w3End.status, r.w3End.feedValue.price + K, r.w3.length], [7058.5, "CANDIDATE", 7058.5, 109.75]);
   // same numbers as the one shared function (P3 card consistency)
-  const shared = retraceSixBoxLevelsV1({impulseStart: 6885, impulseEnd: 6992.25, hardLimit: 6954, levelType: "W4_RETRACEMENT_OF_W3"});
+  const shared = retraceSixBoxLevelsV1({impulseStart: 6885, impulseEnd: 6994.75, hardLimit: 6954, levelType: "W4_RETRACEMENT_OF_W3"});
   assert.deepEqual(r.levels.map(l => [l.ratio, l.price]), shared.map(l => [l.ratio, l.price]));
-  assert.deepEqual(r.levels.map(l => l.price + K), [7030.75, 7015, 7002.5, 6989.75, 6971.75, 7017.75]);
-  assert.deepEqual(r.levels.map(l => l.ratio), [0.236, 0.382, 0.5, 0.618, 0.786, 0.357]);
+  assert.deepEqual(r.levels.map(l => l.price + K), [7032.5, 7016.5, 7003.75, 6990.75, 6972.25, 7017.75]);
+  assert.deepEqual(r.levels.map(l => l.ratio), [0.236, 0.382, 0.5, 0.618, 0.786, 0.371]);
   assert.equal(r.levels.length, 6);
   const hl = r.levels[5];
   assert.deepEqual([hl.isHardLimit, hl.displayOnly, hl.cappedAtHardLimit, hl.uncappedPrice + K], [true, true, true, 6948.75]);
@@ -64,7 +65,7 @@ test("touch layer: a 10m low reaching a box = TOUCHED; a wick below the (1) top 
   const bar = (iso, h, l, c) => ({time: Date.parse(iso) / 1000, open: c, high: h, low: l, close: c});
   const run = bars => applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, ownerNov29LowerDegree: {schema: r.schema, submicro: structuredClone(r.submicro)}},
     bars10m: bars, evaluationTimeMs: now, currentPrice: 1}).ownerNov29LowerDegree.submicro;
-  // ESZ6 frame (synthetic): low 6960 reaches 0.236 (6967.00) only; wick 6950 below the (1) top 6954 but close 6958 above it
+  // ESZ6 frame (synthetic): low 6960 reaches 0.236 (6968.75) only; wick 6950 below the (1) top 6954 but close 6958 above it
   const a = run([bar("2026-12-16T22:30:00Z", 6975, 6960, 6970), bar("2026-12-16T22:40:00Z", 6965, 6950, 6958)]);
   assert.equal(a.levels[0].status, "TOUCHED");
   assert.equal(a.w4LowSoFar.price, 6950);

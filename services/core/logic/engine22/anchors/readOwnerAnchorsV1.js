@@ -138,8 +138,8 @@ export function submicro123Owner1216FromUtcV1(anchors) {
   const from = Date.parse(d.effectiveFromUtc ?? "");
   return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null} : null;
 }
-// Owner 2026-12-16 ~14:30 AZ ("tell the recorder to close wave 3 at 7056 can create fibs for wave 4 update is asap"): Submicro (3) end
-// CANDIDATE 7056.00 ESH7 (stored ESZ6 6992.25), (4) DOWN with the six W4 boxes; hard limit = the (1) top.
+// Owner 2026-12-16 ~14:30 AZ ("tell the recorder to close wave 3 at 7056 can create fibs for wave 4 update is asap") and 15:05 AZ
+// ("7058.50"): Submicro (3) end CANDIDATE 7058.50 ESH7 (stored ESZ6 6994.75), (4) DOWN with the six W4 boxes; hard limit = the (1) top.
 export const SUBMICRO_W3_CLOSE_1216_ROLES = ["submicro.o1216.w3.high"];
 export const SUBMICRO_W3_CLOSE_1216_DECISION_ID = "submicro-w3-close-20261216";
 export function submicroW3Close1216FromUtcV1(anchors) {
