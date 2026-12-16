@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
@@ -2241,6 +2241,44 @@ export function applyMicroOwner1216V1(cards, card, dec, t) {
     researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false };
   return { ...cards, micro };
 }
+// Owner 12/16 08:25 AZ (decision primary4-end-candidate-20261216): Primary 4 END CANDIDATE 6922.25 (ESH7). Minor 1 / Minute (i) UP
+// CANDIDATES from it, Submicro = first leg up (bot read). Prices here are the stored frame (ESZ6 = ESH7 - 63.75 while the roll display
+// translation is on). Six boxes each; wrong on a 10m close below the start (the touch layer marks it); stop line stays off.
+export const P4_END_1216_STAGES = Object.freeze({minor: "MINOR_1_UP_FROM_P4_END_1216", minute: "MINUTE_I_UP_FROM_P4_END_1216", submicro: "SUBMICRO_FIRST_LEG_UP_1216"});
+const P4E = {start: 6858.5, startDateAz: "2026-12-15", startTimeAz: "18:40", cLegHigh: 7438.25, microHigh: 7133.0, leg1High: 6954.0, leg1DateAz: "2026-12-16", leg1TimeAz: "02:30", k: 63.75};
+export function applyP4End1216V1(cards, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const S = P4E.start, startAt = {price: S, dateAz: P4E.startDateAz, timeAz: P4E.startTimeAz};
+  const d = x => f2(x + P4E.k); // display (ESH7) text
+  const off = from => ({price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${d(S)}`, ownerRemoved: true,
+    removedFromUtc: from ?? null, label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it"});
+  const wrong = {price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${d(S)}`, status: "WATCHING",
+    label: `WRONG IF a 10m close below ${d(S)} (Primary 4 end candidate): owner recounts (alert; not a stop)`};
+  const R = [0.236, 0.382, 0.5, 0.618, 0.786, 1];
+  const up = (key, hi) => R.map(r => { const price = tick(S + (hi - S) * r);
+    return {key: `${key}.r${String(Math.round(r * 1000)).padStart(4, "0")}`, ratio: r, label: `${r.toFixed(3)} ${d(price)}`, price, status: "WATCH", levelType: "UP_RETRACEMENT_RESISTANCE", notWaveEnding: true}; });
+  const common = {researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false,
+    ownerDecision: {id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz}, p4End1216: true,
+    invalidation: wrong, mustHold: wrong, structuralReference: S, structuralReferenceLabel: wrong.label, waveStart: startAt};
+  const offFrom = cards.minute?.killRule?.removedFromUtc ?? cards.micro?.killRule?.removedFromUtc ?? null;
+  const minor = {degree: "minor", activeWave: "W1", direction: "UP", stage: P4_END_1216_STAGES.minor, status: "MINOR_1_UP_CANDIDATE",
+    headline: `MINOR 1 UP — CANDIDATE from ${d(S)} (Primary 4 end candidate); boxes = retracement of the Primary 4 C leg ${d(P4E.cLegHigh)} -> ${d(S)}`,
+    waves: [{wave: 1, mark: "1", from: startAt, to: null, status: "DEVELOPING"}], levels: up("minorP4C1216", P4E.cLegHigh),
+    fibMethod: "UP_RETRACEMENT_OF_P4_C_LEG", killRule: off(offFrom), ...common};
+  const minute = {degree: "minute", activeWave: "W1", direction: "UP", stage: P4_END_1216_STAGES.minute, status: "MINUTE_I_UP_CANDIDATE",
+    headline: `MINUTE (i) UP — CANDIDATE from ${d(S)}; boxes = retracement of the Micro drop ${d(P4E.microHigh)} -> ${d(S)}`,
+    waves: [{wave: 1, mark: "(i)", from: startAt, to: null, status: "DEVELOPING"}], levels: up("minuteMicro1216", P4E.microHigh),
+    fibMethod: "UP_RETRACEMENT_OF_MICRO_DROP", killRule: off(offFrom), ...common};
+  const len = tick(P4E.leg1High - S);
+  const submicro = {degree: "submicro", activeWave: "LEG1_PULLBACK", direction: "UP", stage: P4_END_1216_STAGES.submicro, status: "SUBMICRO_LEG1_PULLBACK",
+    headline: `SUBMICRO — first leg up ${d(S)} -> ${d(P4E.leg1High)} (${f2(len)}), pullback now (bot read; owner labels next). The old blue A-B-C moved up to Micro`,
+    waves: [{wave: 1, mark: "leg 1", from: startAt, to: {price: P4E.leg1High, dateAz: P4E.leg1DateAz, timeAz: P4E.leg1TimeAz}, length: len, status: "COMPLETE"},
+      {wave: 2, mark: "pullback", from: {price: P4E.leg1High, dateAz: P4E.leg1DateAz, timeAz: P4E.leg1TimeAz}, to: null, status: "DEVELOPING"}],
+    levels: R.map(r => { const price = tick(P4E.leg1High - len * r);
+      return {key: `submicroLeg1Pull1216.r${String(Math.round(r * 1000)).padStart(4, "0")}`, ratio: r, label: `${r.toFixed(3)} ${d(price)}`, price, status: "WATCH", levelType: "PULLBACK_OF_LEG1", notWaveEnding: r !== 1}; }),
+    fibMethod: "PULLBACK_RETRACEMENT_OF_LEG1", botCount: true, killRule: off(offFrom), ...common};
+  return {...cards, minor, minute, submicro};
+}
 export const SUBMICRO_C_1215_STAGE = "SUBMICRO_C_DOWN_BOT_COUNT_1215";
 export const MICRO_DOWN_1215_STAGE = "MICRO_DROP_RUNNING_1215";
 const SUBMICRO_C_1215_RATIOS = [0.618, 0.786, 1, 1.272, 1.382, 1.618];
@@ -2356,7 +2394,9 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner 12/15 16:08 AZ: Submicro = the owner's blue (A)-(B)-(C), (C) end 6957.50 (point in time).
   const recount4 = recount3 ? applySubmicroOwner1215bV1(recount3, card, submicroOwner1215bFromUtcV1(anchors), t) : null;
   // Owner 12/16 06:17 AZ: Micro = the owner's red (A)-(B)-(C), (C) end 6922.25 (point in time).
-  const recount = recount4 ? applyMicroOwner1216V1(recount4, card, microOwner1216FromUtcV1(anchors), t) : null;
+  const recount5 = recount4 ? applyMicroOwner1216V1(recount4, card, microOwner1216FromUtcV1(anchors), t) : null;
+  // Owner 12/16 08:25 AZ: Primary 4 end candidate 6922.25 -> Minor / Minute up, Submicro first leg (point in time).
+  const recount = recount5 ? applyP4End1216V1(recount5, p4End1216FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",

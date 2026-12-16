@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
-import {buildW4CTargetsV1,MINUTE_II_1215_STAGE,SUBMICRO_ABC_END_1215B_STAGE,MICRO_ABC_END_1216_STAGE,SUBMICRO_C_1215_STAGE,MICRO_DOWN_1215_STAGE,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE,MICRO_B_1214_STAGE,SUBMICRO_C_IN_MICRO_B_1214_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
+import {buildW4CTargetsV1,MINUTE_II_1215_STAGE,SUBMICRO_ABC_END_1215B_STAGE,MICRO_ABC_END_1216_STAGE,P4_END_1216_STAGES,SUBMICRO_C_1215_STAGE,MICRO_DOWN_1215_STAGE,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE,MICRO_B_1214_STAGE,SUBMICRO_C_IN_MICRO_B_1214_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
 import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1,cLowBreachV1,cLowBreachStoreIdV1,C_LOW_BREACH_STATES,
   SUBMINUTE_W2_STAGE,SUBMICRO_SUPERSEDED_STAGE,completionLevelsStatusV1,firstCloseAboveV1} from "./minuteIiiSubmicro2V1.js";
@@ -1102,7 +1102,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
       for(const degree of ["micro","submicro"]){
         const w5Card=nov29[degree],oldW5Card=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
-        if(w5Card?.stage===SUBMICRO_C_1215_STAGE||w5Card?.stage===MICRO_DOWN_1215_STAGE||w5Card?.stage===SUBMICRO_ABC_END_1215B_STAGE||w5Card?.stage===MICRO_ABC_END_1216_STAGE)continue; // owner 12/15 bot count: own block below
+        if(w5Card?.stage===SUBMICRO_C_1215_STAGE||w5Card?.stage===MICRO_DOWN_1215_STAGE||w5Card?.stage===SUBMICRO_ABC_END_1215B_STAGE||w5Card?.stage===MICRO_ABC_END_1216_STAGE||w5Card?.stage===P4_END_1216_STAGES.submicro)continue; // owner 12/15 bot count: own block below
         // Owner recount 12/06 (from 21:01Z): C targets of the Minute (iv) C leg = support, completed 10m LOW <= level from the
         // B-high bar on; levels at or above the owner C low are TOUCHED by OWNER_C_LOW. Nothing else runs on this card.
         if(PARENT_C_STAGES.has(w5Card?.stage)){
@@ -1307,6 +1307,28 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         }
       }
     }
+    // Owner 12/16 08:25: Primary 4 end candidate cards (Minor / Minute up from the start: a completed 10m HIGH reaching a box = TOUCHED;
+    // Submicro leg-1 pullback: a completed 10m LOW after the leg-1 high reaching a box = TOUCHED). A 10m close below the start after the
+    // decision = count dead (owner recounts). Recomputed from the bars window each evaluation (not persisted).
+    for(const deg of ["minor","minute","submicro"]){
+      const cd=nov29?.[deg];if(!cd||cd.stage!==P4_END_1216_STAGES[deg])continue;
+      const S=finite(cd.invalidation?.price),decMs=Date.parse(cd.ownerDecision?.fromUtc??"");
+      const az=a=>a?.dateAz&&a?.timeAz?Date.parse(`${a.dateAz}T${String(a.timeAz).padStart(5,"0")}:00-07:00`):NaN;
+      const fromMs=deg==="submicro"?az(cd.waves?.[0]?.to):az(cd.waveStart);
+      const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
+      const bars=(Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c),h:Number(x?.high??x?.h),l:Number(x?.low??x?.l)})).filter(x=>Number.isFinite(x.t)&&x.t+660000<=now).sort((a,b)=>a.t-b.t);
+      for(const b of bars){
+        if(Number.isFinite(fromMs)&&b.t>fromMs){
+          const hit=deg==="submicro"?(lv=>Number.isFinite(b.l)&&b.l<=lv.price):(lv=>Number.isFinite(b.h)&&b.h>=lv.price);
+          cd.levels=(cd.levels||[]).map(lv=>lv.status!=="TOUCHED"&&hit(lv)?{...lv,status:"TOUCHED",touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchBarStartUtc:new Date(b.t).toISOString()}:lv);
+        }
+        if(S!==null&&Number.isFinite(decMs)&&b.t+600000>decMs&&Number.isFinite(b.c)&&b.c<S&&!cd.countDead){
+          const lbl=`10m close ${b.c.toFixed(2)} below ${S.toFixed(2)} (Primary 4 end candidate): count dead, owner recounts`;
+          cd.countDead={reason:"P4_END_CANDIDATE_CLOSE_BELOW",line:S,closeUtc:new Date(b.t+600000).toISOString(),close:b.c,label:lbl};
+          cd.status="COUNT_DEAD";cd.headline=`${deg.toUpperCase()} — COUNT DEAD: ${lbl}`;cd.invalidation={...cd.invalidation,status:"BROKEN"};cd.mustHold=cd.invalidation;
+        }
+      }
+    }
     const roadmap=root.ownerWaveRoadmap,oldRoadmap=previousWavelength?.ownerWaveRoadmap;
     const interAnchors=m=>m?{origin:m.originLowCandidate?.price??null,
       originDateAz:m.originLowCandidate?.dateAz??null,
@@ -1316,7 +1338,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
       const model=roadmap.intermediate;
       const oldModel=oldRoadmap?.schema===roadmap.schema?oldRoadmap.intermediate:null;
       const levels=a8Ladder({name:"intermediate",model,anchors:interAnchors(model),
-        side:"RESISTANCE",startMs:Date.parse("2026-11-20T19:00:00Z"), // owner-marked 6899/6900 low, 11/20 12:00 AZ (Minor History row 20)
+        side:"RESISTANCE",startMs:Date.parse(model.originStartUtc??"2026-11-20T19:00:00Z"), // owner 12/16: origin = the Primary 4 end candidate bar // owner-marked 6899/6900 low, 11/20 12:00 AZ (Minor History row 20)
         oldModel,oldAnchors:interAnchors(oldModel),disk,updates,currentPrice,
         previousPrice:previousWavelength?.currentPrice,bars10m,now});
       if(levels)assign.push([model,levels]);

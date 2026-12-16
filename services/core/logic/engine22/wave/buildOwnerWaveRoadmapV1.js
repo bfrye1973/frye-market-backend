@@ -11,6 +11,7 @@ const levels=(ratios,calc,type)=>ratios.map(ratio=>({
   status:"WATCH",provisional:true,touchEvidenceAvailable:false,
   touchEvidenceType:null,levelType:type,notWaveEnding:true
 }));
+export const P4_END_1216_FROM_UTC="2026-12-16T15:25:00Z";
 export function buildOwnerWaveRoadmapV1({symbol="ES",evaluationTimeMs=null}={}){
   // This timestamp is the original November 23 AZ owner review's GitHub evidence
   // (issue #378 creation). Never expose today's research in earlier Replay snapshots.
@@ -18,7 +19,13 @@ export function buildOwnerWaveRoadmapV1({symbol="ES",evaluationTimeMs=null}={}){
   const t=Number(evaluationTimeMs);
   if(String(symbol).toUpperCase()!=="ES"||!Number.isFinite(t)||
      t<Date.parse(effectiveAtUtc))return null;
-  const w1Low=2440,w1High=4806,w4Low=6899,w3High=7885;
+  // Owner 12/16 08:25 AZ (decision primary4-end-candidate-20261216, one price frame = ESH7 / TradingView back-adjusted): Primary 4 =
+  // A-B-C, A 7968.75 -> 6964.25, B 7502.00, C END CANDIDATE 6922.25 (12/15 18:40 AZ) = 0.58 x A (P7: the fuller C box 0.618 x A = 6881.25).
+  const p4End=t>=Date.parse(P4_END_1216_FROM_UTC);
+  const w1Low=2440,w1High=4806,w4Low=p4End?6922.25:6899,w3High=p4End?7968.75:7885;
+  const w4At=p4End?{price:w4Low,dateAz:"2026-12-15",timeAz:"18:40",status:"END_CANDIDATE",
+    label:"Primary 4 END CANDIDATE 6922.25 (C = 0.58 x A, under 0.618: the fuller C box is 6881.25); wrong if a 10m close below 6922.25"}:{price:w4Low,dateAz:"2026-11-20",timeAz:null};
+  const w3At=p4End?{price:w3High,dateAz:"2026-10-14",timeAz:null,frame:"ESH7_BACK_ADJUSTED"}:{price:w3High,dateAz:"2026-10-07",timeAz:null};
   const primaryW1Length=w1High-w1Low;
   const precedingW4Length=w3High-w4Low;
   return {
@@ -29,8 +36,10 @@ export function buildOwnerWaveRoadmapV1({symbol="ES",evaluationTimeMs=null}={}){
     source:"OWNER_SELECTED_PIVOTS_2026_11_23_AND_ISSUE_378",
     primary:{
       activeWave:"W5",direction:"UP",stage:"OWNER_WORKING_UNCONFIRMED",
-      priorW3High:{price:w3High,dateAz:"2026-10-07",timeAz:null},
-      ownerMarkedW4Low:{price:w4Low,dateAz:"2026-11-20",timeAz:null},
+      priorW3High:w3At,
+      ownerMarkedW4Low:w4At,
+      ...(p4End?{w4Abc:{a:{from:7968.75,to:6964.25,length:1004.5},b:7502,c:{from:7502,to:6922.25,length:579.75,ofA:0.58},
+        fullerCBox:{ratio:0.618,price:6881.25},status:"END_CANDIDATE",wrongIf:"10m close below 6922.25"}}:{}),
       w1:{low:w1Low,high:w1High,length:primaryW1Length},
       fibMethod:"W5_UP_W4_LOW_PLUS_ORIGINAL_W1_LENGTH_TIMES_RATIO",
       levels:levels(ratiosExtension,r=>w4Low+primaryW1Length*r,"UP_EXTENSION")
@@ -38,8 +47,9 @@ export function buildOwnerWaveRoadmapV1({symbol="ES",evaluationTimeMs=null}={}){
     intermediate:{
       activeWave:"W1",direction:"UP",stage:"W1_UP_DEVELOPING_CANDIDATE",
       parentDegree:"primary",parentWave:"W5",
-      originLowCandidate:{price:w4Low,dateAz:"2026-11-20",timeAz:null},
-      priorCorrectionHigh:{price:w3High,dateAz:"2026-10-07",timeAz:null},
+      originLowCandidate:{price:w4Low,dateAz:w4At.dateAz,timeAz:w4At.timeAz},
+      ...(p4End?{originStartUtc:"2026-12-16T01:40:00Z",w1Status:"CANDIDATE_FROM_P4_END"}:{}),
+      priorCorrectionHigh:{price:w3High,dateAz:w3At.dateAz,timeAz:null},
       fibMethod:"NEW_W1_PRIOR_CORRECTION_RETRACEMENT_REFERENCE",
       levels:levels(ratiosRetracement,r=>w4Low+precedingW4Length*r,"UP_PRIOR_CORRECTION_RETRACEMENT"),
       firstW1EndHigh:null,completionConfirmed:false
