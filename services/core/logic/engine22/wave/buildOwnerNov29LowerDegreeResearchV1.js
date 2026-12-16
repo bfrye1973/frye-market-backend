@@ -2291,10 +2291,11 @@ export function applyP4End1216V1(cards, dec, t) {
 // Owner 12/16 ~12:20 AZ (decision submicro-123-count-20261216, issue #475 OWNER CALL): Submicro straight from the Primary 4 end candidate,
 // NO A-B-C first: (1) 6858.50 -> 6954.00 (ESH7 6922.25 -> 7017.75), (2) low 6885.00 (ESH7 6948.75; owner also said 6948.25, bars show
 // 6948.75, owner has not picked), (3) UP developing. The card is the standard W3 UP shape (P14/A12, one shared fib function
-// buildMicroW2W3TransitionFibs via withDualFibMaps): W2 retracement (support) 0.236-0.786 + W3 extension (resistance) 0.382-2.0, 0.25 rounding.
+// buildMicroW2W3TransitionFibs via withDualFibMaps): W2 retracement (support) 0.236-0.786 + W3 extension (resistance) 0.382-1.618 (2.0 dropped: six boxes, cap 1.618), 0.25 rounding.
 // Replaces the bot-read first-leg / pullback Submicro of applyP4End1216V1 from this decision's time (earlier views unchanged).
 // Wrong if a 10m close below the (2) low; the Micro (C) end 6858.50 stays the parent hard limit (must hold); stop line stays OFF.
 export const SUBMICRO_123_1216_STAGE = "W3_UP_DEVELOPING";
+export const SUBMICRO_123_1216_MAX_RATIO = 1.618;
 export function applySubmicro123Owner1216V1(cards, card, dec, t) {
   if (!cards || !dec || !(t >= dec.fromMs)) return cards;
   const g = r => card?.[r], ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
@@ -2308,6 +2309,10 @@ export function applySubmicro123Owner1216V1(cards, card, dec, t) {
     structuralReference: W2, publishFromUtc: dec.fromUtc };
   const dual = withDualFibMaps(base, Math.max(t, Date.parse(DUAL_FIB_FROM_UTC)));
   if (dual === base || !Array.isArray(dual.levels) || !Array.isArray(dual.retracementLevels)) return cards; // fail closed: no engine fibs, no card
+  // Owner 12/16 12:41 AZ (WAVE_RULES E7.7 card checklist): six boxes max, Submicro ratios never above 1.618 -> the 2.0 extension is dropped.
+  // W3 extension = 0.382 / 0.5 / 0.618 / 1.0 / 1.272 / 1.618; W2 retracement map = 0.236-0.786 (five). Same engine math, no new numbers.
+  const capSix = ls => ls.filter(l => Number(l?.ratio) <= SUBMICRO_123_1216_MAX_RATIO).slice(0, 6);
+  dual.levels = capSix(dual.levels); dual.retracementLevels = capSix(dual.retracementLevels);
   const wrong = { price: W2, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(W2)}`, status: "WATCHING",
     label: `WRONG IF a 10m close below the (2) low ${f2(W2)}: owner recounts (alert; not a stop)` };
   const microEnd = { price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(S)}`, status: "WATCHING",

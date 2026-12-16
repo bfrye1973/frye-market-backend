@@ -30,9 +30,13 @@ test("after: Submicro (1)-(2)-(3) W3 UP card; fibs from the engine's own math ma
   const r = build(T + 60000).submicro;
   assert.deepEqual([r.degree, r.activeWave, r.direction, r.stage, r.w1.length], ["submicro", "W3", "UP", "W3_UP_DEVELOPING", 95.5]);
   assert.deepEqual([r.w1.low.price, r.w1.high.price, r.w2Low.price], [6858.5, 6954, 6885]);
-  assert.deepEqual(r.levels.map(l => l.price + K), [6985.25, 6996.5, 7007.75, 7044.25, 7070.25, 7103.25, 7139.75]);
+  assert.deepEqual(r.levels.map(l => l.price + K), [6985.25, 6996.5, 7007.75, 7044.25, 7070.25, 7103.25]);
   assert.deepEqual(r.retracementLevels.map(l => l.price + K), [6995.25, 6981.25, 6970, 6958.75, 6942.75]);
-  assert.deepEqual(r.levels.map(l => l.ratio), [0.382, 0.5, 0.618, 1, 1.272, 1.618, 2]);
+  assert.deepEqual(r.levels.map(l => l.ratio), [0.382, 0.5, 0.618, 1, 1.272, 1.618]);
+  // owner 12/16 12:41 AZ (E7.7): six boxes max, Submicro cap 1.618 (2.0 dropped); publish time = the decision time
+  assert.ok(r.levels.length <= 6 && r.retracementLevels.length <= 6);
+  assert.ok([...r.levels, ...r.retracementLevels].every(l => l.ratio <= 1.618));
+  assert.deepEqual([r.publishFromUtc, r.publishedAtUtc], [dec.effectiveFromUtc, dec.effectiveFromUtc]);
   assert.equal(r.levels[0].levelType, "W3_UP_EXTENSION_PROVISIONAL");
   assert.equal(r.retracementLevels[0].levelType, "W2_RETRACEMENT_LOCKED");
   assert.deepEqual(r.waves.map(w => [w.mark, w.status]), [["(1)", "COMPLETE"], ["(2)", "COMPLETE"], ["(3)", "DEVELOPING"]]);
@@ -57,7 +61,7 @@ test("touch layer: boxes reached by completed 10m bars turn TOUCHED; a 10m close
     bars10m: bars, evaluationTimeMs: now, currentPrice: 1}).ownerNov29LowerDegree.submicro;
   const up = bar("2026-12-16T21:10:00Z", 6935, 6925, 6930); // ESZ6 frame: high 6935 reaches extension 0.382 6921.50 and 0.5 6932.75
   const a = run([up]);
-  assert.deepEqual(a.levels.map(l => l.status), ["TOUCHED", "TOUCHED", "WATCH", "WATCH", "WATCH", "WATCH", "WATCH"]);
+  assert.deepEqual(a.levels.map(l => l.status), ["TOUCHED", "TOUCHED", "WATCH", "WATCH", "WATCH", "WATCH"]);
   assert.equal(a.retracementLevels.length, 5);
   assert.equal(a.countDead, undefined);
   const wick = run([up, bar("2026-12-16T21:20:00Z", 6900, 6870, 6890)]); // low 6870 below 6885, close 6890 above
