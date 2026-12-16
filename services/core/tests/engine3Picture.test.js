@@ -255,3 +255,12 @@ test("market: command-center numbers are passed through exactly", () => {
   assert.equal(m.ageMin, 5);
   assert.ok(m.story.some((l) => /Risk-Off/.test(l)));
 });
+
+test("owner Dec 16: picture labels show Engine 18's defended count like the dashboard", () => {
+  const lv = levelsFromEngine18({ lines: [
+    { side: "BUY", price: 6000, state: "SWEPT_AND_HELD", sweepsCounted: 2, defendedTouches: 3, underTest: true },
+    { side: "SELL", price: 6100, state: "DEFENDED", defendedTouches: null },
+  ] });
+  assert.equal(lv[0].label, "BUY 6000 · swept & held · defended 3× · swept 2× · under test");
+  assert.equal(lv[1].label, "SELL 6100 · defended");
+});
