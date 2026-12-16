@@ -388,8 +388,8 @@
       "degrees": [
         "submicro"
       ],
-      "effectiveFromUtc": "2026-12-16T21:00:00Z",
-      "effectiveFromUtcPlaceholder": "PLACEHOLDER: the lead engineer sets this (and the three anchors' publishFromUtc) to merge time + about 2 min with the owner right before merge (WAVE_RULES P3 / E7.7)",
+      "effectiveFromUtc": "2026-12-16T20:22:00Z",
+      "effectiveFromUtcPlaceholder": "Set 2026-12-16 13:13 AZ with the owner (\"2 merge now\"): merge time + a few minutes.",
       "status": "OWNER_APPROVED",
       "ownerQuote": "Submicro A low = 6922.25 and A high = 7017.75 confirmed by Brian; count goes straight from the low as (1)-(2)-(3), no A-B-C first; Submicro card must show the wave 3 UP fibs (relayed by the wave analyst, issue #475 OWNER CALL comment 7782626528)",
       "ownerQuoteAz": "2026-12-16 12:14",
@@ -2845,7 +2845,7 @@
       "ownerQuoteAz": "2026-12-15 14:59",
       "sourceId": "OWNER_20261215_MICRO_SUBMICRO_BOT_COUNT",
       "source": "Bot count (Wave Reader AI, 12/15 14:40 AZ) approved by the owner 14:59 AZ. Feed ESH7 10m prints; stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
-      "supersededFromUtc": "2026-12-16T21:00:00Z",
+      "supersededFromUtc": "2026-12-16T20:22:00Z",
       "supersededBy": "submicro-123-count-20261216"
     },
     {
@@ -2868,7 +2868,7 @@
       "ownerQuoteAz": "2026-12-15 14:59",
       "sourceId": "OWNER_20261215_MICRO_SUBMICRO_BOT_COUNT",
       "source": "Bot count (Wave Reader AI, 12/15 14:40 AZ) approved by the owner 14:59 AZ. Feed ESH7 10m prints; stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
-      "supersededFromUtc": "2026-12-16T21:00:00Z",
+      "supersededFromUtc": "2026-12-16T20:22:00Z",
       "supersededBy": "submicro-123-count-20261216"
     },
     {
@@ -2891,7 +2891,7 @@
       "ownerQuoteAz": "2026-12-15 14:59",
       "sourceId": "OWNER_20261215_MICRO_SUBMICRO_BOT_COUNT",
       "source": "Bot count (Wave Reader AI, 12/15 14:40 AZ) approved by the owner 14:59 AZ. Feed ESH7 10m prints; stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
-      "supersededFromUtc": "2026-12-16T21:00:00Z",
+      "supersededFromUtc": "2026-12-16T20:22:00Z",
       "supersededBy": "submicro-123-count-20261216"
     },
     {
@@ -2956,7 +2956,7 @@
       "ownerQuoteAz": "2026-12-15 16:08",
       "sourceId": "OWNER_20261215_SUBMICRO_BLUE_ABC",
       "source": "Owner chart 12/15 16:01-16:05 AZ (blue Submicro), numbers confirmed 16:08 AZ. Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
-      "supersededFromUtc": "2026-12-16T21:00:00Z",
+      "supersededFromUtc": "2026-12-16T20:22:00Z",
       "supersededBy": "submicro-123-count-20261216"
     },
     {
@@ -2978,7 +2978,7 @@
       "ownerQuoteAz": "2026-12-15 16:08",
       "sourceId": "OWNER_20261215_SUBMICRO_BLUE_ABC",
       "source": "Owner chart 12/15 16:01-16:05 AZ (blue Submicro), numbers confirmed 16:08 AZ. Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
-      "supersededFromUtc": "2026-12-16T21:00:00Z",
+      "supersededFromUtc": "2026-12-16T20:22:00Z",
       "supersededBy": "submicro-123-count-20261216"
     },
     {
@@ -3000,7 +3000,7 @@
       "ownerQuoteAz": "2026-12-15 16:08",
       "sourceId": "OWNER_20261215_SUBMICRO_BLUE_ABC",
       "source": "Owner chart 12/15 16:01-16:05 AZ (blue Submicro), numbers confirmed 16:08 AZ. Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
-      "supersededFromUtc": "2026-12-16T21:00:00Z",
+      "supersededFromUtc": "2026-12-16T20:22:00Z",
       "supersededBy": "submicro-123-count-20261216"
     },
     {
@@ -3023,7 +3023,7 @@
       "sourceId": "OWNER_20261215_SUBMICRO_BLUE_ABC",
       "source": "Owner chart 12/15 16:01-16:05 AZ (blue Submicro), numbers confirmed 16:08 AZ. Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
       "waveEndStatus": "CANDIDATE",
-      "supersededFromUtc": "2026-12-16T21:00:00Z",
+      "supersededFromUtc": "2026-12-16T20:22:00Z",
       "supersededBy": "submicro-123-count-20261216"
     },
     {
@@ -3112,8 +3112,8 @@
       "sourceContract": "ESZ6",
       "decisionDate": "2026-12-16",
       "status": "OWNER_APPROVED",
-      "publishFromUtc": "2026-12-16T21:00:00Z",
-      "publishFromUtcPlaceholder": "PLACEHOLDER: the lead engineer sets this to merge time + about 2 min with the owner right before merge (WAVE_RULES P3 / E7.7)",
+      "publishFromUtc": "2026-12-16T20:22:00Z",
+      "publishFromUtcPlaceholder": "Set 2026-12-16 13:13 AZ with the owner (\"2 merge now\"): merge time + a few minutes.",
       "degree": "submicro",
       "id": "submicro-o1216-w1-start-6858-50",
       "cardRole": "submicro.o1216.w1.start",
@@ -3133,8 +3133,8 @@
       "sourceContract": "ESZ6",
       "decisionDate": "2026-12-16",
       "status": "OWNER_APPROVED",
-      "publishFromUtc": "2026-12-16T21:00:00Z",
-      "publishFromUtcPlaceholder": "PLACEHOLDER: the lead engineer sets this to merge time + about 2 min with the owner right before merge (WAVE_RULES P3 / E7.7)",
+      "publishFromUtc": "2026-12-16T20:22:00Z",
+      "publishFromUtcPlaceholder": "Set 2026-12-16 13:13 AZ with the owner (\"2 merge now\"): merge time + a few minutes.",
       "degree": "submicro",
       "id": "submicro-o1216-w1-end-6954-00",
       "cardRole": "submicro.o1216.w1.end",
@@ -3154,8 +3154,8 @@
       "sourceContract": "ESZ6",
       "decisionDate": "2026-12-16",
       "status": "OWNER_APPROVED",
-      "publishFromUtc": "2026-12-16T21:00:00Z",
-      "publishFromUtcPlaceholder": "PLACEHOLDER: the lead engineer sets this to merge time + about 2 min with the owner right before merge (WAVE_RULES P3 / E7.7)",
+      "publishFromUtc": "2026-12-16T20:22:00Z",
+      "publishFromUtcPlaceholder": "Set 2026-12-16 13:13 AZ with the owner (\"2 merge now\"): merge time + a few minutes.",
       "degree": "submicro",
       "id": "submicro-o1216-w2-low-6885-00",
       "cardRole": "submicro.o1216.w2.low",
