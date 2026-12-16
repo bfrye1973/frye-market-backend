@@ -1374,3 +1374,9 @@ Newest at the bottom. One short entry per work session.
 - Fix: one shared read per account (positions + orders 3 s, quotes 3 s, fills 15 s, balance 15 s, start-of-day balance 10 min), order lists read 2 at a time, when Ironbeam is busy, balance/fills show the last good read (max 60 s) marked stale; positions, orders and quotes are never shown stale (Sentinel). Actions read fresh and wipe the shared reads.
 - Client: a 429 is retried up to 2 times (Retry-After max 3 s, else 1 s / 2 s) for reads, updates and cancels. A new order (POST /place) is never resent automatically (Sentinel: 429-means-not-acted is unproven).
 - Panel header shows the Ironbeam account number, read at run time from the Render setting (never in code/GitHub). Layout gap above the panel fixed.
+
+## 2026-12-16 — Engine 22 Recorder (Claude): Submicro (3) closed at 7056, (4) DOWN six boxes (branch `engine22-submicro-w3-close-w4-20261216`)
+- Owner 12/16 ~14:30 AZ: "tell the recorder to close wave 3 at 7056 can create fibs for wave 4 update is asap". Decision `submicro-w3-close-20261216`, anchor `submicro.o1216.w3.high` 6992.25 ESZ6 = 7056.00 ESH7 (feed 7058.50 at 11:50 AZ kept as feedPrice).
+- New `applySubmicroW3Close1216V1`: W4 DOWN card, six boxes from `retraceSixBoxLevelsV1`, hard limit = (1) top 7017.75 (sixth box capped there, P3), boxes below it display only; touch layer: box touches, (4) low so far, 10m close below 7017.75 = COUNT_DEAD. Other degrees unchanged.
+- Sheet: Submicro History rows 90-102 appended (12/15 superseded + 12/16 backlog + this change), read back.
+- Open: owner's 7056 is not a bar high (11:50 bar 7058.50; 13:00 bar 7056.25). Waits: reviewer on the exact SHA; owner sets go-live; merge only at WAIT.

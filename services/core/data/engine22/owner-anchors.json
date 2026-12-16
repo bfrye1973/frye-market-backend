@@ -1,7 +1,7 @@
 {
   "schema": "engine22.ownerAnchors.v1",
   "description": "Single source of truth for Engine 22 owner wave anchors and structural references. Cards read this file; the Master Sheet History rows are generated from it. Research only.",
-  "updatedAz": "2026-12-14",
+  "updatedAz": "2026-12-16",
   "timezone": "America/Phoenix",
   "convention": "WICK_EXTREMES_ALL_DEGREES",
   "researchOnly": true,
@@ -395,6 +395,22 @@
       "ownerQuoteAz": "2026-12-16 12:14",
       "decision": "Submicro card = the owner's (1)-(2)-(3) straight from the Primary 4 end candidate, no A-B-C first (ESH7 prices; stored ESZ6 = ESH7 - 63.75): (1) 6922.25 (12/15 18:40 AZ) -> 7017.75 (12/16 02:35 AZ) [95.50]; (2) low 6948.75 (12/16 09:10 AZ 10m bar; owner confirmed 12/16 12:41 AZ via the Engine 22 Manager: the bot's numbers are correct); (3) UP developing. Standard W3 UP card (playbook 'Fib method for a developing W3', A12; engine buildMicroW2W3TransitionFibs, 0.25 rounding): W2 retracement (support) 0.236 / 0.382 / 0.5 / 0.618 / 0.786 = 6995.25 / 6981.25 / 6970.00 / 6958.75 / 6942.75 and W3 extension (resistance) 0.382 / 0.5 / 0.618 / 1.0 / 1.272 / 1.618 = 6985.25 / 6996.50 / 7007.75 / 7044.25 / 7070.25 / 7103.25 (ESH7); the 2.0 extension (7139.75) is dropped (owner 12/16 12:41 AZ, E7.7: six boxes max, Submicro cap 1.618). Wrong if a 10m close below the (2) low. Micro (C) end 6858.50 ESZ6 (6922.25 ESH7) stays the parent must-hold. Stop line stays OFF. Owner's drawn path (a note, NOT anchors): (3) ~7099-7106, (4) ~7058-7060 must hold above the (1) high 7017.75, (5) ~7145. Replaces the bot-read first-leg / pullback Submicro of primary4-end-candidate-20261216 and the 12/15 Submicro anchors (submicro-s1215-*, submicro-o1215-*) from this time (earlier views unchanged). effectiveFromUtc is a PLACEHOLDER set before merge: it must be set at/after deploy (WAVE_RULES P3, owner 12/11).",
       "source": "Owner 2026-12-16 ~12:14-12:20 AZ via the wave analyst (issue #475, comment 7782626528) and Engine 22 Recorder; P14 waiver for this low not answered yet; degree as the owner named it (P15)."
+    },
+    {
+      "id": "submicro-w3-close-20261216",
+      "decisionDate": "2026-12-16",
+      "degrees": [
+        "submicro"
+      ],
+      "effectiveFromUtc": "2026-12-16T22:00:00Z",
+      "effectiveFromUtcPlaceholder": "PLACEHOLDER: set to merge time + ~2 min with the owner right before merge (never a past time; WAVE_RULES P3 / E7.7). Owner merge waits until Engine 26 shows WAIT (owner 12/12) unless he gives the explicit OK.",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "7058.50",
+      "ownerQuoteAz": "2026-12-16 15:05",
+      "ownerQuoteEarlier": "tell the recorder to close wave 3 at 7056 can create fibs for wave 4 update is asap",
+      "ownerQuoteEarlierAz": "2026-12-16 14:30",
+      "decision": "Submicro (3) CLOSED at 7058.50 ESH7 (owner 12/16 15:05 AZ, his exact answer \"7058.50\", replacing the 7056.00 of 14:30 AZ; = the 11:50 AZ 10m bar wick high; stored ESZ6 6994.75 = ESH7 - 63.75 while the roll translation is on), W3 end CANDIDATE. Submicro (4) DOWN active: six boxes from the shared ladder (retraceSixBoxLevelsV1) = retracement of (3) 6948.75 -> 7058.50 (109.75, 0.25 rounding), hard limit = the (1) TOP 7017.75 (owner rule 12/06 15:19 AZ: a wave 4's hard limit is the wave 1 top; P3: the sixth box is capped at the hard limit, never a box beyond it). ESH7: 0.236 7032.50 / 0.382 7016.50 / 0.5 7003.75 / 0.618 6990.75 / 0.786 6972.25 / 0.371 7017.75 = hard limit / must hold (capped; the 1.000 = 6948.75 is beyond it). Boxes below the hard limit (0.382-0.786) are display only (COUNT BREAK ZONE), never a target or wave end. Wrong if a 10m close below 7017.75 (W4 overlaps W1: count wrong, owner recounts; alert, not a stop). Stop line stays OFF. NEXT: (5) UP from the (4) low (display only, not started; no numbers until the owner marks the (4) low). Other degrees unchanged. Point in time: earlier views keep the (3) UP card.",
+      "source": "Owner 2026-12-16 ~14:30 AZ (close (3)) and 15:05 AZ (\"7058.50\"), relayed by the Engine 22 Learner / Engine 22 Manager; degree Submicro as on the card (P15); built by the Engine 22 Recorder."
     }
   ],
   "anchors": [
@@ -3169,6 +3185,31 @@
       "ownerQuoteAz": "2026-12-16 12:14",
       "sourceId": "OWNER_20261216_SUBMICRO_123_COUNT",
       "source": "Owner call relayed in issue #475 (comment 7782626528), 12/16 12:14 AZ. Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
+      "waveEndStatus": "CANDIDATE"
+    },
+    {
+      "basis": "UNVERIFIED",
+      "sourceContract": "ESZ6",
+      "decisionDate": "2026-12-16",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-16T22:00:00Z",
+      "publishFromUtcPlaceholder": "PLACEHOLDER: set to merge time + ~2 min with the owner right before merge (never a past time; WAVE_RULES P3 / E7.7). Owner merge waits until Engine 26 shows WAIT (owner 12/12) unless he gives the explicit OK.",
+      "degree": "submicro",
+      "id": "submicro-o1216-w3-high-6994-75",
+      "cardRole": "submicro.o1216.w3.high",
+      "price": 6994.75,
+      "ownerPrice": 7058.5,
+      "ownerPriceContract": "ESH7",
+      "feedPrice": 6994.75,
+      "dateAz": "2026-12-16",
+      "timeAz": "11:50",
+      "wave": "Submicro (3) end CANDIDATE (owner closed (3) at 7058.50 ESH7, 15:05 AZ, replacing 7056.00; = the feed wick high on the 11:50 AZ 10m bar, 6994.75 ESZ6)",
+      "ownerQuote": "7058.50",
+      "ownerQuoteAz": "2026-12-16 15:05",
+      "ownerQuoteEarlier": "tell the recorder to close wave 3 at 7056 can create fibs for wave 4 update is asap",
+      "ownerQuoteEarlierAz": "2026-12-16 14:30",
+      "sourceId": "OWNER_20261216_SUBMICRO_W3_CLOSE",
+      "source": "Owner 12/16 ~14:30 AZ (close (3)) and 15:05 AZ (\"7058.50\") via the Engine 22 Learner / Manager. Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
       "waveEndStatus": "CANDIDATE"
     }
   ],

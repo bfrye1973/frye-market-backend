@@ -283,7 +283,7 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
     "minute-ii1215-i-low-6898-00", "minute-ii1215-i-high-7438-25", "minute-ii1215-low-so-far-6920-75",
     "submicro-s1215-a-high-7062-25", "submicro-s1215-a-low-6920-75", "submicro-s1215-b-high-6959-00", "micro-m1215-high-7062-25", "micro-m1215-low-so-far-6893-75",
     "submicro-o1215-a-start-7133-00", "submicro-o1215-a-end-6975-00", "submicro-o1215-c-end-6893-75", "micro-o1216-c-end-6858-50",
-    "submicro-o1216-w1-start-6858-50", "submicro-o1216-w1-end-6954-00", "submicro-o1216-w2-low-6885-00"]); // no Sheet read given: every 12/01-12/11 change is proposed
+    "submicro-o1216-w1-start-6858-50", "submicro-o1216-w1-end-6954-00", "submicro-o1216-w2-low-6885-00", "submicro-o1216-w3-high-6994-75"]); // no Sheet read given: every 12/01-12/11 change is proposed
   assert.deepEqual(parsed.skipped, []);
   // Same point as an earlier row (date/time/price): a new status -> its own row, reported for review; the same status (both
   // SUPERSEDED after the 12/03 degree recount) -> review only, no duplicate row.
