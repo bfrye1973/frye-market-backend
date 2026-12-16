@@ -19,6 +19,7 @@ import { levelsTrapsMemoryFromCard } from "../logic/engine29/v2/buildLevelsTraps
 import { readEngine29LevelsTrapsMemory, writeEngine29LevelsTrapsMemory } from "../logic/engine29/v2/levelsTrapsStore.js";
 import { squeezeMemoryFromCard } from "../logic/engine29/v2/buildSqueeze.js";
 import { readEngine29SqueezeMemory, writeEngine29SqueezeMemory } from "../logic/engine29/v2/squeezeStore.js";
+import { attachChartReaderToOutput } from "../logic/engine29/chartReader/cardView.js";
 import {
   buildEngine29CrossMarketStress,
   buildEngine29TrapCampaign,
@@ -282,6 +283,10 @@ async function buildAndPersistEngine29({ now }) {
       legacyCharacter: output?.moveCharacter?.character || null,
     }),
   };
+
+  // #914 shadow: the Engine 29 Chart Reader AI's latest read beside the cards (vnext.chartReader + per-card
+  // chartReaderAgrees). Only when ENGINE29_CHART_READER_ENABLED is on (off = output unchanged); isolated.
+  await runOptionalLane("vnextChartReader", () => attachChartReaderToOutput(output, { nowMs: now }), []);
 
   const priorTrapCampaign =
     readEngine29TrapCampaign();
