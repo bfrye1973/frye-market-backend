@@ -43,7 +43,7 @@ export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro
   "submicro.s1215.a.high", "submicro.s1215.a.low", "submicro.s1215.b.high", "micro.m1215.high", "micro.m1215.low.so.far",
   "submicro.o1215.a.start", "submicro.o1215.a.end", "submicro.o1215.b.end", "submicro.o1215.c.end",
   "micro.o1216.a.start", "micro.o1216.a.end", "micro.o1216.b.end", "micro.o1216.c.end",
-  "submicro.o1216.w1.start", "submicro.o1216.w1.end", "submicro.o1216.w2.low"];
+  "submicro.o1216.w1.start", "submicro.o1216.w1.end", "submicro.o1216.w2.low", "submicro.o1216.w3.high"];
 // Owner degree shift 2026-12-07 08:18-08:34 AZ (from RECOUNT_1207_UTC): Minute (i) = 6982.50 -> 7438.25 and Minute (ii) DOWN marked by
 // its legs: minute.w2.a.low, minute.w2.b.high (correctionType optional: the owner did not name the pattern; without one B must stay
 // below the A start = the (i) high). minute.w2.b.high may carry legLowSoFar {price, dateAz, timeAz} = the owner's C low so far (not a
@@ -134,6 +134,16 @@ export const SUBMICRO_123_1216_ROLES = ["submicro.o1216.w1.start", "submicro.o12
 export const SUBMICRO_123_1216_DECISION_ID = "submicro-123-count-20261216";
 export function submicro123Owner1216FromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_123_1216_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null} : null;
+}
+// Owner 2026-12-16 ~14:30 AZ ("tell the recorder to close wave 3 at 7056 can create fibs for wave 4 update is asap"): Submicro (3) end
+// CANDIDATE 7056.00 ESH7 (stored ESZ6 6992.25), (4) DOWN with the six W4 boxes; hard limit = the (1) top.
+export const SUBMICRO_W3_CLOSE_1216_ROLES = ["submicro.o1216.w3.high"];
+export const SUBMICRO_W3_CLOSE_1216_DECISION_ID = "submicro-w3-close-20261216";
+export function submicroW3Close1216FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_W3_CLOSE_1216_DECISION_ID) : null;
   if (!d || d.status === "WITHDRAWN") return null;
   const from = Date.parse(d.effectiveFromUtc ?? "");
   return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null} : null;
@@ -626,7 +636,7 @@ function checkRoleAnchor(role, a, errors) {
     if (a.watchLines !== undefined && (role !== "submicro.tri.e.low" || !validTriangleWatchLines(a.watchLines))) errors.push(`WATCH_LINES_INVALID:${role}`);
     return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_POINT");
   }
-  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214" || role === "micro.b.low.1214b" || MINUTE_II_1215_ROLES.includes(role) || MICRO_SUBMICRO_1215_ROLES.includes(role) || SUBMICRO_OWNER_1215B_ROLES.includes(role) || MICRO_OWNER_1216_ROLES.includes(role) || SUBMICRO_123_1216_ROLES.includes(role)) {
+  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214" || role === "micro.b.low.1214b" || MINUTE_II_1215_ROLES.includes(role) || MICRO_SUBMICRO_1215_ROLES.includes(role) || SUBMICRO_OWNER_1215B_ROLES.includes(role) || MICRO_OWNER_1216_ROLES.includes(role) || SUBMICRO_123_1216_ROLES.includes(role) || SUBMICRO_W3_CLOSE_1216_ROLES.includes(role)) {
     if (a.waveEndStatus !== undefined && !["CANDIDATE", "CONFIRMED"].includes(a.waveEndStatus)) errors.push(`WAVE_END_STATUS_INVALID:${role}`);
     if (!isText(a.ownerQuote)) errors.push(`OWNER_QUOTE_MISSING:${role}`); // P15.4
     if (!(typeof a.ownerQuoteAz === "string" && /^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(a.ownerQuoteAz))) errors.push(`OWNER_QUOTE_AZ_INVALID:${role}`);

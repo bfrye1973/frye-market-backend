@@ -1348,6 +1348,30 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         }
       }
     }
+    // Owner 12/16 ~14:30 AZ (decision submicro-w3-close-20261216): Submicro (4) DOWN. Completed 10m bars after the (3) end bar: a low that
+    // reaches a box = TOUCHED, the lowest low = (4) low so far; from the decision time a 10m CLOSE below the (1) top = (4) overlaps (1):
+    // count dead, owner recounts (alert, not a stop). A wick alone is not. Recomputed from the bars window each evaluation.
+    {
+      const cd=nov29?.submicro;
+      if(cd?.submicroW3Close1216===true){
+        const H=finite(cd.hardLimit?.price),decMs=Date.parse(cd.ownerDecision?.fromUtc??"");
+        const w3=cd.w3High,fromMs=w3?.dateAz&&w3?.timeAz?Date.parse(`${w3.dateAz}T${String(w3.timeAz).padStart(5,"0")}:00-07:00`):NaN;
+        const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
+        const bars=(Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c),l:Number(x?.low??x?.l)})).filter(x=>Number.isFinite(x.t)&&x.t+660000<=now).sort((a,b)=>a.t-b.t);
+        for(const b of bars){
+          if(Number.isFinite(fromMs)&&b.t>fromMs&&Number.isFinite(b.l)){
+            cd.levels=(cd.levels||[]).map(lv=>lv.status!=="TOUCHED"&&b.l<=lv.price?{...lv,status:"TOUCHED",touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchBarStartUtc:new Date(b.t).toISOString()}:lv);
+            const cur=finite(cd.w4LowSoFar?.price);
+            if(cur===null||b.l<cur){const az=new Date(b.t-7*3600000).toISOString();cd.w4LowSoFar={price:b.l,dateAz:az.slice(0,10),timeAz:az.slice(11,16),source:"ES_10M_COMPLETED_OHLC",label:`(4) low so far ${b.l.toFixed(2)}`};}
+          }
+          if(H!==null&&Number.isFinite(decMs)&&b.t+600000>decMs&&Number.isFinite(b.c)&&b.c<H&&!cd.countDead){
+            const lbl=`10m close ${b.c.toFixed(2)} below the (1) top ${H.toFixed(2)}: (4) overlaps (1), count wrong, owner recounts`;
+            cd.countDead={reason:"SUBMICRO_W4_CLOSE_BELOW_W1_TOP",line:H,closeUtc:new Date(b.t+600000).toISOString(),close:b.c,label:lbl};
+            cd.status="COUNT_DEAD";cd.headline=`SUBMICRO — COUNT DEAD: ${lbl}`;cd.hardLimit={...cd.hardLimit,status:"BROKEN"};cd.invalidation=cd.hardLimit;cd.mustHold=cd.hardLimit;
+          }
+        }
+      }
+    }
     const roadmap=root.ownerWaveRoadmap,oldRoadmap=previousWavelength?.ownerWaveRoadmap;
     const interAnchors=m=>m?{origin:m.originLowCandidate?.price??null,
       originDateAz:m.originLowCandidate?.dateAz??null,
