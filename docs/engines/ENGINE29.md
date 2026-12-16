@@ -191,3 +191,5 @@ Rules for every card: **intraday only, finished candles only, one clear job per 
 - `package-lock.json` is out of sync (`luxon`). → separate small PR
 - 37 of 6,400 receipts are corrupt (`PARSE_ERROR`): `recordEngine29DownstreamContext` writes in place (`flag:"wx"`), not temp+rename. → 1b
 - Server-wide CORS reflects any `Origin` with `Allow-Credentials: true`; `POST /engine29/dashboard-refresh` is unauthenticated (60 s cooldown). → reported in 1a; the server-wide fix is a separate owner decision
+
+- Dec 16 2026 (owner): a new best inside a detected box (a wick/poke) is not progress. While the range holds, Active Move stays STALLED_IN_RANGE until a finished 30m close beyond the box in the move direction (`phaseDetail.closedOutsideBox`).

@@ -149,6 +149,21 @@ test("Active Move: Dec 16 shape — UP move, then no new best for ACTIVE_MOVE_ST
   assert.deepEqual(noRange.move, card.move);
 });
 
+test("Active Move: a 1-pt poke to a new best inside the box (Dec 16 02:30 shape) stays STALLED_IN_RANGE until a 30m close beyond the box", () => {
+  const bars = trendThenBox({ boxBars: 10 });
+  bars.push(bar(bars.at(-1).time + B30, 7004, 7017.5, 7006, 7010)); // new best by a wick, close inside
+  const { parent, candidate } = upParent(bars, 20);
+  const card = resolveEngine29EsActiveMove({ parent, candidate, bars30m: bars, contract: "ESH7", now: nowAfter(bars), sessionOpen: always });
+  assert.equal(card.state, "UP");
+  assert.equal(card.phase, P.STALLED_IN_RANGE);
+  assert.equal(card.phaseDetail.closedOutsideBox, false);
+  // A finished 30m close well above the box (a real breakout) is no longer stalled.
+  const brk = [...bars, bar(bars.at(-1).time + B30, 7012, 7040, 7014, 7038)];
+  const { parent: p2, candidate: c2 } = upParent(brk, 20);
+  const card2 = resolveEngine29EsActiveMove({ parent: p2, candidate: c2, bars30m: brk, contract: "ESH7", now: nowAfter(brk), sessionOpen: always });
+  assert.notEqual(card2.phase, P.STALLED_IN_RANGE);
+});
+
 test("Active Move: RUNNING while new bests keep coming", () => {
   const bars = trendThenBox({ boxBars: 0 });
   const { parent, candidate } = upParent(bars, 20);

@@ -270,6 +270,15 @@ function barsSinceBest(move, b30) {
   return b30.filter((b) => b.time > bucket).length;
 }
 
+// Any finished 30m bar since the box started that closed beyond it in the
+// move's direction (UP: above the high, DOWN: below the low).
+function closedBeyondRange(direction, range, b30) {
+  const since = toMs(range?.since);
+  if (!Number.isFinite(since) || !fin(range?.high) || !fin(range?.low)) return false;
+  const up = direction === ACTIVE_MOVE_STATES.UP;
+  return b30.some((b) => b.time >= since && (up ? b.close > range.high : b.close < range.low));
+}
+
 function phaseOf(move, points, range, b30, priceSource) {
   const flags = [];
   const startToBest = points.startToBest;
@@ -278,7 +287,13 @@ function phaseOf(move, points, range, b30, priceSource) {
   if (move.startRange && !move.startRangeBreakout) flags.push(ACTIVE_MOVE_PHASES.INSIDE_RANGE);
   const sinceBest = barsSinceBest(move, b30);
   const inRange = range?.state === RANGE_STATES.RANGING;
-  if (sinceBest !== null && sinceBest >= ACTIVE_MOVE_STALL_BARS && inRange) flags.push(ACTIVE_MOVE_PHASES.STALLED_IN_RANGE);
+  // Owner Dec 16 2026: a new best inside the box (a wick or a poke) is not
+  // progress. While a range holds, the move counts as running again only after
+  // a finished 30m close beyond the box in the move's direction.
+  const closedOutsideBox = inRange ? closedBeyondRange(move.direction, range, b30) : false;
+  if (inRange && ((sinceBest !== null && sinceBest >= ACTIVE_MOVE_STALL_BARS) || !closedOutsideBox)) {
+    flags.push(ACTIVE_MOVE_PHASES.STALLED_IN_RANGE);
+  }
   const order = [ACTIVE_MOVE_PHASES.FADING, ACTIVE_MOVE_PHASES.INSIDE_RANGE, ACTIVE_MOVE_PHASES.STALLED_IN_RANGE];
   const phase = order.find((p) => flags.includes(p)) ?? ACTIVE_MOVE_PHASES.RUNNING;
   return {
@@ -289,6 +304,7 @@ function phaseOf(move, points, range, b30, priceSource) {
       fadeGiveBackFrac: ACTIVE_MOVE_FADE_GIVEBACK_FRAC,
       giveBackBasis: priceSource,
       barsSinceBest: sinceBest,
+      closedOutsideBox,
       stallBars: ACTIVE_MOVE_STALL_BARS,
       startRange: move.startRange ?? null,
       startRangeBreakout: move.startRangeBreakout ?? null,
