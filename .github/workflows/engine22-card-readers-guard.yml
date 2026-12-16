@@ -1,0 +1,21 @@
+name: Engine 22 Card Readers Guard (E7)
+# Owner 12/16 10:21 AZ (WAVE_RULES E7): an Engine 22 card change must stay readable by Engine 3 v7 and Engine 29.
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine22/**"
+      - "services/core/data/engine22/**"
+      - "services/core/logic/engine3/v7/sourceEngine22.js"
+      - "services/core/logic/engine29/v2/readSubmicroLevels.js"
+      - "services/core/tests/engine22CardReadersGuard.test.js"
+      - ".github/workflows/engine22-card-readers-guard.yml"
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test services/core/tests/engine22CardReadersGuard.test.js
