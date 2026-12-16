@@ -23,6 +23,7 @@ import { finishedBars, missingSessionSlots, ENGINE29_TIMEFRAME_MS } from "./fini
 import { ENGINE29_MOVE_CHARACTER_DEFAULTS } from "../tacticalCharacter/moveCharacterConstants.js";
 import { isEsGlobexSessionOpen } from "../isEsGlobexSessionOpen.js";
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
+import { detectEngine29Range, RANGE_STATES, ENGINE29_RANGE_CONSTANTS } from "./rangeDetector.js";
 
 export const ENGINE29_V2_ACTIVE_MOVE_SCHEMA = "engine29.vnext.activeMove.v1";
 export const ENGINE29_V2_ACTIVE_MOVE_MEMORY_SCHEMA = "engine29.vnext.activeMove.memory.v1";
@@ -46,6 +47,21 @@ export const ACTIVE_MOVE_END_REASONS = Object.freeze({
   CONTRACT_ROLL: "CONTRACT_ROLL", // bars are now from another contract than the start price
   PARENT_NOT_ACTIVE: "PARENT_NOT_ACTIVE", // ended while this card was not built (cause unknown)
 });
+
+// #913 (owner Dec 15 2026, widened Dec 16): the move's PHASE, separate from
+// `state`. `state` (UP / DOWN / NONE) keeps its meaning and the 30m give-back
+// rule still ends the move officially; the phase only says how the move is
+// doing now. Priority when several apply: FADING > INSIDE_RANGE >
+// STALLED_IN_RANGE > RUNNING (all that apply are in `phaseFlags`).
+export const ACTIVE_MOVE_PHASES = Object.freeze({
+  RUNNING: "RUNNING",
+  STALLED_IN_RANGE: "STALLED_IN_RANGE", // no new best for ACTIVE_MOVE_STALL_BARS finished 30m bars + price in a detected range
+  INSIDE_RANGE: "INSIDE_RANGE", // no finished close yet past the range the move started in
+  FADING: "FADING", // give-back from best > ACTIVE_MOVE_FADE_GIVEBACK_FRAC of start -> best
+});
+// Starting values (#913; replay Dec 14-16 in the PR). Owner tunes.
+export const ACTIVE_MOVE_STALL_BARS = 2; // 1 trading hour of finished 30m bars without a new best
+export const ACTIVE_MOVE_FADE_GIVEBACK_FRAC = 0.5; // owner: "more than 50%"
 
 // #856: ended moves kept for point-in-time lookups (Levels & Traps relation
 // to the move). Bounded; the newest are kept.
@@ -199,6 +215,88 @@ function historyFor(mem, endedThisBuild, move, latest30) {
   return { knownFrom, ended };
 }
 
+// #913: the range the move started in, point in time (finished 30m bars up
+// to the start bar's close). The detected range when there was one; else the
+// recent 30m range (high / low of the last RANGE_MIN_BARS finished 30m bars up
+// to the start bar), owner Dec 15 wording "the recent 30m range high/low".
+export function startRangeOf(b30, startBarTime, contract) {
+  const startMs = toMs(startBarTime);
+  if (!Number.isFinite(startMs)) return null;
+  const upTo = b30.filter((b) => b.time <= startMs);
+  if (!upTo.length || upTo.at(-1).time !== startMs) return null;
+  const r = detectEngine29Range({ bars30m: upTo, contract, now: startMs + BAR_MS });
+  if (r.state === RANGE_STATES.RANGING) {
+    return { basis: "DETECTED_RANGE", high: r.high, low: r.low, since: r.since, bars: r.bars };
+  }
+  const recent = upTo.slice(-ENGINE29_RANGE_CONSTANTS.RANGE_MIN_BARS).filter((b) => fin(b.high) && fin(b.low));
+  if (recent.length < ENGINE29_RANGE_CONSTANTS.RANGE_MIN_BARS) return null;
+  return {
+    basis: "RECENT_30M_BARS",
+    high: Math.max(...recent.map((b) => b.high)),
+    low: Math.min(...recent.map((b) => b.low)),
+    since: iso(recent[0].time),
+    bars: recent.length,
+  };
+}
+
+// First finished close past the start range in the move's direction, after
+// the start bar closed (kept once found). Price bars (5m) first; finished
+// 30m closes too, in case the 5m bars do not reach back to the start.
+function startRangeBreakout(move, price, b30) {
+  if (move.startRangeBreakout) return move.startRangeBreakout;
+  const r = move.startRange;
+  const startMs = toMs(move.startBarTime);
+  if (!r || !Number.isFinite(startMs)) return null;
+  const up = move.direction === ACTIVE_MOVE_STATES.UP;
+  let first = null;
+  for (const [bars, tfMs] of [[price.bars, price.tfMs], [b30, BAR_MS]]) {
+    for (const b of bars) {
+      if (b.time < startMs + BAR_MS) continue;
+      if (up ? b.close > r.high : b.close < r.low) {
+        const closeMs = b.time + tfMs;
+        if (!first || closeMs < first.closeMs) first = { closeMs, barTime: iso(b.time), close: b.close };
+        break;
+      }
+    }
+  }
+  return first ? { barTime: first.barTime, closedAt: iso(first.closeMs), close: first.close } : null;
+}
+
+// Finished 30m bars that opened after the 30m bar holding the best price.
+function barsSinceBest(move, b30) {
+  const best = toMs(move.bestBarTime);
+  if (!Number.isFinite(best)) return null;
+  const bucket = Math.floor(best / BAR_MS) * BAR_MS;
+  return b30.filter((b) => b.time > bucket).length;
+}
+
+function phaseOf(move, points, range, b30, priceSource) {
+  const flags = [];
+  const startToBest = points.startToBest;
+  const giveBackFrac = fin(startToBest) && startToBest > 0 && fin(points.giveBackFromBest) ? round2(points.giveBackFromBest / startToBest) : null;
+  if (giveBackFrac !== null && giveBackFrac > ACTIVE_MOVE_FADE_GIVEBACK_FRAC) flags.push(ACTIVE_MOVE_PHASES.FADING);
+  if (move.startRange && !move.startRangeBreakout) flags.push(ACTIVE_MOVE_PHASES.INSIDE_RANGE);
+  const sinceBest = barsSinceBest(move, b30);
+  const inRange = range?.state === RANGE_STATES.RANGING;
+  if (sinceBest !== null && sinceBest >= ACTIVE_MOVE_STALL_BARS && inRange) flags.push(ACTIVE_MOVE_PHASES.STALLED_IN_RANGE);
+  const order = [ACTIVE_MOVE_PHASES.FADING, ACTIVE_MOVE_PHASES.INSIDE_RANGE, ACTIVE_MOVE_PHASES.STALLED_IN_RANGE];
+  const phase = order.find((p) => flags.includes(p)) ?? ACTIVE_MOVE_PHASES.RUNNING;
+  return {
+    phase,
+    phaseFlags: flags.length ? flags : [ACTIVE_MOVE_PHASES.RUNNING],
+    phaseDetail: {
+      giveBackFrac,
+      fadeGiveBackFrac: ACTIVE_MOVE_FADE_GIVEBACK_FRAC,
+      giveBackBasis: priceSource,
+      barsSinceBest: sinceBest,
+      stallBars: ACTIVE_MOVE_STALL_BARS,
+      startRange: move.startRange ?? null,
+      startRangeBreakout: move.startRangeBreakout ?? null,
+      range: inRange ? { high: range.high, low: range.low, since: range.since, bars: range.bars } : null,
+    },
+  };
+}
+
 export function resolveEngine29EsActiveMove({
   parent = null,
   candidate = null,
@@ -209,6 +307,8 @@ export function resolveEngine29EsActiveMove({
   priorMemory = null,
   now = Date.now(),
   sessionOpen = isEsGlobexSessionOpen,
+  // #913: this build's shared range detector result; computed here when not given.
+  range = undefined,
 } = {}) {
   const b30 = finishedBars(bars30m, "30m", now);
   const latest30 = b30.at(-1) ?? null;
@@ -263,7 +363,13 @@ export function resolveEngine29EsActiveMove({
       bestPrice: sameMove ? prior.bestPrice ?? null : null,
       bestBarTime: sameMove ? prior.bestBarTime ?? null : null,
     }, price);
+    // #913: the range the move started in (once, point in time) and its
+    // first breakout close (sticky).
+    const startRange = sameMove && prior.startRange !== undefined ? prior.startRange : startRangeOf(b30, move.startBarTime, contract30m);
+    move = { ...move, startRange, startRangeBreakout: sameMove ? prior.startRangeBreakout ?? null : null };
+    move.startRangeBreakout = startRangeBreakout(move, price, b30);
   }
+  const rangeNow = range !== undefined ? range : detectEngine29Range({ bars30m: b30, bars5m, contract: contract30m, now });
 
   // Finished 30m bars missing during Globex hours only (#848; labelling).
   const missing = missingSessionSlots(latest30 ? latest30.time : NaN, Number(now), "30m", sessionOpen);
@@ -277,11 +383,21 @@ export function resolveEngine29EsActiveMove({
   const moveHistory = { knownFrom: h.knownFrom, ended: h.ended.slice(-ACTIVE_MOVE_HISTORY_MAX) };
 
   const latestClose = latestPriceBar?.close ?? null;
+  const points = move ? pointsFor(move.direction, move.startPrice, move.bestPrice, latestClose) : null;
+  const ph = move ? phaseOf(move, points, rangeNow, b30, price.source) : null;
   return {
     schema: ENGINE29_V2_ACTIVE_MOVE_SCHEMA,
     shadowOnly: true,
     evaluatedAt: new Date(now).toISOString(),
     state: move ? move.direction : ACTIVE_MOVE_STATES.NONE,
+    // #913: how the move is doing now (null when NONE); `state` unchanged.
+    phase: ph?.phase ?? null,
+    phaseFlags: ph?.phaseFlags ?? [],
+    phaseDetail: ph?.phaseDetail ?? null,
+    // #913 headline: points start -> latest finished close now, and the best.
+    headline: move
+      ? { direction: move.direction, phase: ph.phase, pointsNow: points.startToLatest, best: points.startToBest, bestPrice: move.bestPrice ?? null, range: ph.phaseDetail.range }
+      : null,
     stale: staleReason !== null,
     staleReason,
     priceSource: price.source,
@@ -300,7 +416,7 @@ export function resolveEngine29EsActiveMove({
         ...move,
         latestClose,
         latestBarTime: latestPriceBar ? iso(latestPriceBar.time) : null,
-        points: pointsFor(move.direction, move.startPrice, move.bestPrice, latestClose),
+        points,
       }
       : null,
     // Set while the Parent's move spans a contract roll: the card shows NONE
@@ -333,6 +449,9 @@ export function activeMoveMemoryFromCard(card) {
         startSource: m.startSource,
         bestPrice: m.bestPrice,
         bestBarTime: m.bestBarTime,
+        // #913
+        startRange: m.startRange ?? null,
+        startRangeBreakout: m.startRangeBreakout ?? null,
       }
       : null,
     rollBlock: card.waitingAfterContractRoll ?? null,

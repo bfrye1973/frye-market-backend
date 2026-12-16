@@ -1,7 +1,8 @@
 // Engine 29 v2 — Live 10m Read card, SHADOW ONLY (card rebuild #3, issue #844).
 //
 // What price is doing on the last finished 10m candles, in one plain state:
-//   IMPULSE / HOLDING / PULLBACK / CONSOLIDATING / NO_MOVE (or UNAVAILABLE).
+//   IMPULSE / HOLDING / PULLBACK / CONSOLIDATING / NO_MOVE / RANGE (#913)
+//   (or UNAVAILABLE).
 // Built on the existing v2 read (buildLiveTenMinuteV2.js: finished 10m bars,
 // materiality, anti-flip); no new trading rule, no new threshold, no new data
 // call. The card only re-labels that read and adds:
@@ -18,7 +19,8 @@
 
 import { ENGINE29_V2_LIVE_SCHEMA, ENGINE29_V2_LIVE_STATES as READ } from "./buildLiveTenMinuteV2.js";
 import { isEsGlobexSessionOpen } from "../isEsGlobexSessionOpen.js";
-import { missingSessionSlots } from "./finishedBars.js";
+import { missingSessionSlots, finishedBars } from "./finishedBars.js";
+import { RANGE_STATES } from "./rangeDetector.js";
 import { isLaneBuildError } from "../laneIsolation.js";
 
 export const ENGINE29_V2_LIVE_TEN_MINUTE_CARD_SCHEMA = "engine29.vnext.cards.liveTenMinute.v1";
@@ -35,6 +37,11 @@ export const LIVE_TEN_MINUTE_CARD_STATES = Object.freeze({
   HOLDING: "HOLDING",
   PULLBACK: "PULLBACK",
   CONSOLIDATING: "CONSOLIDATING",
+  // #913: the shared range detector says RANGING and no finished 10m bar has
+  // closed outside the box since the box was drawn (the newest finished 30m
+  // bar). Replaces IMPULSE / HOLDING / PULLBACK / CONSOLIDATING / NO_MOVE
+  // (the read's own label stays in `underlyingState`).
+  RANGE: "RANGE",
 });
 
 export const LIVE_TEN_MINUTE_RELATIONS = Object.freeze({
@@ -77,15 +84,38 @@ export function liveTenMinuteFlow() {
   return { status: LIVE_TEN_MINUTE_FLOW_NOT_AVAILABLE, reason: "ENGINE18_BAR_NOT_LIVE", source: "engine18.bar" };
 }
 
+const fmt = (x) => (Number.isFinite(x) ? x.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "?");
+
+// #913: RANGE check. The box comes from the shared detector (finished 30m
+// bars, plus finished 5m closes after them). The finished 10m closes after the
+// newest finished 30m bar are checked here too, so a 10m close outside the box
+// ends RANGE even when the 5m bars were not available to the detector.
+export function liveTenMinuteRange({ range = null, bars10m = [], now = Date.now() } = {}) {
+  if (!range || isLaneBuildError(range)) return { inRange: false, reason: "NO_RANGE_READ" };
+  if (range.state !== RANGE_STATES.RANGING) return { inRange: false, reason: range.reason ?? range.state ?? "NOT_RANGING" };
+  const from = Date.parse(range.lastFinished30mBarTime ?? "") + 30 * 60 * 1000;
+  const out = Number.isFinite(from)
+    ? finishedBars(bars10m, "10m", now).find((b) => b.time >= from && (b.close > range.high || b.close < range.low))
+    : null;
+  if (out) {
+    return { inRange: false, reason: "CLOSED_OUTSIDE_BOX_10M", closedOutside: { side: out.close > range.high ? "ABOVE" : "BELOW", barTime: iso(out.time), close: out.close } };
+  }
+  return { inRange: true, reason: null };
+}
+
 export function buildEngine29LiveTenMinuteCard({
   read = null, // this build's v2 live 10m read (marketCharacter.vnext.liveTenMinute)
   activeMove = null, // this build's ES Active Move card (vnext.cards.activeMove)
   now = Date.now(),
   sessionOpen = isEsGlobexSessionOpen,
+  range = null, // #913: this build's shared range detector result
+  bars10m = [], // #913: the same ES 10m bars the read used (finished ones only are used)
 } = {}) {
   const readOk = Boolean(read) && !isLaneBuildError(read) && read.schema === ENGINE29_V2_LIVE_SCHEMA;
   const mapped = readOk ? STATE_FROM_READ[read.state] : undefined;
-  const state = mapped ?? C.UNAVAILABLE;
+  const underlying = mapped ?? C.UNAVAILABLE;
+  const rangeCheck = underlying !== C.UNAVAILABLE ? liveTenMinuteRange({ range, bars10m, now }) : { inRange: false, reason: "READ_UNAVAILABLE" };
+  const state = rangeCheck.inRange ? C.RANGE : underlying;
   const unavailableReason = !read ? "NO_LIVE_10M_READ"
     : !readOk ? "LIVE_10M_READ_UNAVAILABLE"
     : mapped === undefined ? "UNKNOWN_READ_STATE"
@@ -109,6 +139,12 @@ export function buildEngine29LiveTenMinuteCard({
     direction,
     unavailableReason,
     readState: readOk ? read.state ?? null : null,
+    // #913: what the card would read without the RANGE check.
+    underlyingState: underlying,
+    range: rangeCheck.inRange
+      ? { high: range.high, low: range.low, since: range.since, bars: range.bars, text: `RANGE — chopping ${fmt(range.low)}–${fmt(range.high)}` }
+      : null,
+    rangeCheck: { inRange: rangeCheck.inRange, reason: rangeCheck.reason, closedOutside: rangeCheck.closedOutside ?? null },
     reasonCode: readOk ? read.reason ?? null : null,
     lastFinished10mBarTime: iso(latestTime),
     stale: staleReason !== null,

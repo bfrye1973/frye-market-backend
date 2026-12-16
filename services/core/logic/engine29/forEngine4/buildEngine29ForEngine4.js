@@ -84,6 +84,8 @@ const LIVE10M_STATE = Object.freeze({
   // the card's own state is kept in `cardState`.
   CONSOLIDATING: "STALL",
   NO_MOVE: "STALL",
+  // #913: RANGE reads as STALL too (same value set); `cardState: "RANGE"`.
+  RANGE: "STALL",
 });
 const LIVE10M_RELATION = Object.freeze({
   WITH_ACTIVE_MOVE: "WITH",
@@ -198,6 +200,9 @@ function activeMoveBlock(card, nowMs, contract) {
     bestTimeUtc: m?.bestBarTime ?? null,
     pointsStartToBest: num(m?.points?.startToBest),
     pointsStartToLatest: num(m?.points?.startToLatest),
+    // #913 (additive): RUNNING / STALLED_IN_RANGE / INSIDE_RANGE / FADING; null when NONE
+    // or on a card built before #913. `value` keeps its meaning.
+    phase: value === "NONE" ? null : str(card.phase),
   };
 }
 
