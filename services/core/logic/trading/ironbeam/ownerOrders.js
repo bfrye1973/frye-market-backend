@@ -12,6 +12,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { sendPushover } from "../../alerts/pushover.js";
 import { createIronbeamClient, ironbeamConfig, mesExchSymFromContract, flattenOrders, ORDER_TYPE, MES_CLOSE_SANITY_MAX } from "./ironbeamOrderClient.js";
+import { readRecordedFills, saveNewFills } from "./ironbeamFillRecorder.js";
+import { buildOwnerTrades, buildOwnerJournal } from "./ownerTrades.js";
 
 // Owner Dec 11, 2026: a waiting LIMIT order was invisible to the ticket for 37 minutes and then
 // filled (a 3rd contract). Fail safe from now on: an order is OPEN unless Ironbeam clearly says
@@ -171,7 +173,7 @@ function recentWaiting(acc, working, nowMs = Date.now()) {
   const seen = new Set(working.map((x) => String(x.orderId)));
   return list.filter((r) => !r.orderId || !seen.has(String(r.orderId)));
 }
-export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); statusCache.clear(); }
+export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); statusCache.clear(); fillsCache.clear(); dashCache.clear(); }
 
 // A stop protects the POSITION only when it is not the stop of an entry still waiting to fill.
 function protectingStops(working, stopSide, exchSym) {
@@ -249,9 +251,28 @@ async function statusNow({ account: a, contract, env = process.env, fetchImpl } 
       return { symbol: x.exchSym, side, quantity: qty, avgPrice: avg, last, pointsEach: pts, openPnlUsd: pts === null ? null : Math.round(pts * qty * 5 * 100) / 100 };
     });
     const totalOpenPnlUsd = pnl.length && pnl.every((x) => x.openPnlUsd !== null) ? pnl.reduce((n, x) => n + x.openPnlUsd, 0) : (pnl.length ? null : 0);
+    // Protection as the backend counts it (only clearly-live stops not belonging to a waiting
+    // entry, same contract) — the page shows this, not its own count (review Dec 16).
+    let protection = null;
+    try {
+      const ex = { positions: p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0), working: o.orders.filter((x) => x.orderId && isMes(x) && isWorking(x)) };
+      const pos = ex.positions[0];
+      if (pos) {
+        const side = posSide(pos);
+        const stopSide = side === "LONG" ? "SELL" : "BUY";
+        const stops = protectingStops(ex.working, stopSide, pos.exchSym);
+        const ids = new Set(ex.working.map((x) => String(x.orderId)));
+        const tgts = ex.working.filter((x) => !isStop(x) && String(x.side).toUpperCase() === stopSide && x.parentOrderId && !ids.has(String(x.parentOrderId)) && (!x.exchSym || x.exchSym === pos.exchSym));
+        const qty = Math.abs(Number(pos.quantity));
+        const covered = stops.reduce((n, x) => n + Math.abs(num(x.quantity) || 0), 0);
+        protection = { side, quantity: qty, covered, protectedAll: covered >= qty, stopPrice: stops.length ? num(stops[0].stopPrice) : null,
+          targetPrice: tgts.length ? num(tgts[0].limitPrice) : null, stopPrices: [...new Set(stops.map((x) => num(x.stopPrice)))] };
+      }
+    } catch { protection = null; }
     return {
       ok: true,
       account: acc,
+      protection,
       quote,
       readAt: new Date().toISOString(),
       readWarnings: o.warnings || [],
@@ -268,6 +289,161 @@ async function statusNow({ account: a, contract, env = process.env, fetchImpl } 
   } catch {
     return { ok: false, error: "OWNER_STATUS_EXCEPTION" };
   }
+}
+
+// Today's trades (owner Dec 16, 2026, #921). READ-ONLY: Ironbeam's fills for the current
+// session (getFills) + the order list (for order types), merged with the fills saved by the
+// fill recorder, paired FIFO into round trips. Never places, changes or cancels anything.
+// If Ironbeam can't be read, the recorded fills alone come back with source RECORDED_ONLY and
+// a reason. Never throws. Several tabs share one read for 5 s (one cached login per account).
+const fillsCache = new Map();
+const FILLS_CACHE_MS = 5000;
+export async function ownerFills(args = {}) {
+  if (args.fetchImpl || args.clientImpl) return fillsNow(args);
+  const k = String(args.account).toUpperCase();
+  const hit = fillsCache.get(k);
+  if (hit && Date.now() - hit.at < FILLS_CACHE_MS) return hit.p;
+  const p = fillsNow(args);
+  fillsCache.set(k, { at: Date.now(), p });
+  return p;
+}
+async function fillsNow({ account: a, env = process.env, fetchImpl, clientImpl, nowMs } = {}) {
+  const acc = account(a);
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  let recorded = {};
+  try { recorded = readRecordedFills(env, acc).fills || {}; } catch { recorded = {}; }
+  let liveFills = [], orders = [], source = "IRONBEAM+RECORDED", reason = null;
+  const warnings = [];
+  try {
+    const c = clientImpl || client(env, acc, fetchImpl);
+    const f = await c.getFills();
+    if (f?.ok) {
+      liveFills = Array.isArray(f.fills) ? f.fills : [];
+      const o = await c.getOrders("ANY").catch(() => ({ ok: false, error: "READ_EXCEPTION" }));
+      if (o?.ok) orders = flattenOrders(o.orders);
+      else warnings.push(`ORDER_TYPES_UNAVAILABLE:${o?.error || "IRONBEAM_READ_FAILED"}`);
+      // Save what we read so the journal never misses a fill the page saw (review Dec 16).
+      if (!fetchImpl && !clientImpl && liveFills.length) {
+        const sv = saveNewFills({ env, account: acc, fills: liveFills, orders: o?.ok ? o.orders : null, nowMs: now });
+        if (sv.ok) recorded = sv.fills; else warnings.push("FILL_SAVE_FAILED");
+      }
+    } else { source = "RECORDED_ONLY"; reason = f?.error || "IRONBEAM_READ_FAILED"; }
+  } catch { source = "RECORDED_ONLY"; reason = "IRONBEAM_READ_EXCEPTION"; liveFills = []; orders = []; }
+  try {
+    const out = buildOwnerTrades({ liveFills, recordedFills: recorded, orders, nowMs: now });
+    return { ok: true, account: acc, source, reason, readAt: new Date(now).toISOString(), ...out, warnings: [...warnings, ...out.warnings] };
+  } catch {
+    return { ok: true, account: acc, source: "RECORDED_ONLY", reason: "TRADES_BUILD_EXCEPTION", readAt: new Date(now).toISOString(), session: null, fills: [], trades: [],
+      summary: { trades: 0, wins: 0, losses: 0, flat: 0, netPoints: 0, netUsd: 0, openQty: 0, beforeFees: true }, warnings };
+  }
+}
+
+// ---- Ironbeam page (owner Dec 16, 2026): account, deposits, journal, one dashboard read ----
+// All READ-ONLY at Ironbeam. Deposits are the owner's own number, kept on our disk (never GitHub).
+function depositsFile(env, acc) {
+  return path.join(path.resolve(env.ENGINE8_PAPER_DATA_DIR || "/var/data/replay/engine8-paper"), "ironbeam", `owner-deposits-${acc.toLowerCase()}.json`);
+}
+export function readOwnerDeposits(env = process.env, a = "LIVE") {
+  const acc = account(a);
+  if (!acc) return null;
+  try { const v = JSON.parse(fs.readFileSync(depositsFile(env, acc), "utf8")); return Number.isFinite(Number(v?.total)) ? { total: Number(v.total), updatedAt: v.updatedAt ?? null } : null; } catch { return null; }
+}
+export async function ownerSetDeposits(req = {}, { env = process.env } = {}) {
+  const acc = account(req.account);
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  const total = num(req.total);
+  if (total === null || total < 0 || total > 10_000_000) return { ok: false, error: "DEPOSITS_TOTAL_INVALID" };
+  try {
+    const f = depositsFile(env, acc);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    const tmp = `${f}.tmp-${process.pid}`;
+    const v = { total: Math.round(total * 100) / 100, updatedAt: new Date().toISOString() };
+    fs.writeFileSync(tmp, JSON.stringify(v));
+    fs.renameSync(tmp, f);
+    dashCache.clear();
+    return { ok: true, account: acc, ...v };
+  } catch { return { ok: false, error: "DEPOSITS_WRITE_FAILED" }; }
+}
+
+const bnum = (b, k) => (b && b[k] !== undefined ? num(b[k]) : null);
+// Account value now and at the start of the day. Today's P/L (after fees) = value now - value at
+// the start of the day - cash added today. Since start = value now - deposits (owner's number).
+export async function ownerAccount({ account: a, env = process.env, fetchImpl, clientImpl } = {}) {
+  const acc = account(a);
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  try {
+    const c = clientImpl || client(env, acc, fetchImpl);
+    const [now, sod] = await Promise.all([c.getBalance("CURRENT_OPEN"), c.getBalance("START_OF_DAY")]);
+    if (!now?.ok || !now.balance) return { ok: false, error: now?.error || "BALANCE_READ_FAILED" };
+    const b = now.balance, s0 = sod?.ok ? sod.balance : null;
+    // Same measure for both reads (review Dec 16): netLiquidity when both have it, else totalEquity.
+    const field = bnum(b, "netLiquidity") !== null && (!s0 || bnum(s0, "netLiquidity") !== null) ? "netLiquidity" : "totalEquity";
+    const value = bnum(b, field);
+    const startValue = s0 ? bnum(s0, field) : null;
+    const added = bnum(b, "cashAddedToday") ?? 0;
+    const mi = b.marginInfo || {};
+    const margin = num(mi.marginOW?.initialTotalMargin ?? mi.marginO?.initialTotalMargin ?? mi.marginOWI?.initialTotalMargin);
+    const dep = readOwnerDeposits(env, acc);
+    const r2 = (v) => (v === null ? null : Math.round(v * 100) / 100);
+    return {
+      ok: true, account: acc,
+      value: r2(value), cash: r2(bnum(b, "cashBalance")), openPnl: r2(bnum(b, "openTradeEquity")),
+      todayPnl: value !== null && startValue !== null ? r2(value - startValue - added) : null,
+      todayPnlReason: startValue === null ? (sod?.error || "START_OF_DAY_BALANCE_UNAVAILABLE") : null,
+      startOfDayValue: r2(startValue), cashAddedToday: r2(added), marginUsed: r2(margin),
+      deposits: dep?.total ?? null, depositsUpdatedAt: dep?.updatedAt ?? null,
+      sinceStart: value !== null && dep ? r2(value - dep.total) : null,
+    };
+  } catch { return { ok: false, error: "ACCOUNT_READ_EXCEPTION" }; }
+}
+
+// Every trade ever recorded for the account (the journal).
+export async function ownerJournal({ account: a, env = process.env } = {}) {
+  const acc = account(a);
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  try {
+    const rec = readRecordedFills(env, acc);
+    return { ok: true, account: acc, ...buildOwnerJournal({ recordedFills: rec.fills || {}, orderTypes: rec.orderTypes || {} }) };
+  } catch { return { ok: false, error: "JOURNAL_BUILD_EXCEPTION" }; }
+}
+
+// One read for the Ironbeam page: position + orders (status), account, today's trades, journal.
+// Shared by tabs for 4 s. Never throws; each part reports its own error.
+const dashCache = new Map();
+export async function ownerDashboard(args = {}) {
+  const acc = account(args.account);
+  if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
+  if (!args.fetchImpl) {
+    const hit = dashCache.get(acc);
+    if (hit && Date.now() - hit.at < 4000) return hit.p;
+  }
+  const p = (async () => {
+    const safe = (pr) => Promise.resolve(pr).catch(() => ({ ok: false, error: "READ_EXCEPTION" }));
+    const [status, acct, today, journal] = await Promise.all([
+      safe(ownerStatus({ account: acc, env: args.env, fetchImpl: args.fetchImpl })),
+      safe(ownerAccount({ account: acc, env: args.env, fetchImpl: args.fetchImpl })),
+      safe(ownerFills({ account: acc, env: args.env, fetchImpl: args.fetchImpl })),
+      safe(ownerJournal({ account: acc, env: args.env })),
+    ]);
+    // A missed fill makes the journal think a position is open when Ironbeam says flat (or the
+    // other way round). Say so instead of trusting it (review Dec 16).
+    const warnings = [];
+    try {
+      if (status?.ok && journal?.ok) {
+        const ib = {};
+        for (const x of status.positions || []) ib[String(x.symbol || "").replace(/^XCME:/, "").replace(".", "")] = (posSide(x) === "SHORT" ? -1 : 1) * Math.abs(Number(x.quantity) || 0);
+        const jr = {};
+        for (const t of (journal.trades || []).filter((t) => t.open)) jr[t.contract] = (jr[t.contract] || 0) + (t.side === "SHORT" ? -1 : 1) * t.qty;
+        for (const c of new Set([...Object.keys(ib), ...Object.keys(jr)])) {
+          if ((ib[c] || 0) !== (jr[c] || 0)) warnings.push(`JOURNAL_DIFFERS_FROM_IRONBEAM:${c}:journal ${jr[c] || 0} vs Ironbeam ${ib[c] || 0}`);
+        }
+      }
+    } catch { /* observational */ }
+    return { ok: true, account: acc, readAt: new Date().toISOString(), status, accountInfo: acct, today, journal, warnings };
+  })();
+  if (!args.fetchImpl) dashCache.set(acc, { at: Date.now(), p });
+  return p;
 }
 
 // Place: { account, contract ("MESH27"), side BUY|SELL, quantity, entryType LIMIT|MARKET,

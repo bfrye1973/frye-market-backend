@@ -1489,7 +1489,7 @@ async function manageTrade({
 await runIronbeamKillSwitch().catch(() => null);
 
 // Save every Ironbeam fill to disk before the 15:00 AZ break hides it (owner Dec 11). Read-only,
-// at most every 5 minutes per account, capped at 20 s so it never holds up PAPER management.
+// at most every 2 minutes per account, capped at 20 s so it never holds up PAPER management.
 await Promise.race([
   recordIronbeamFills().catch(() => null),
   new Promise((resolve) => setTimeout(resolve, 20_000).unref()),
