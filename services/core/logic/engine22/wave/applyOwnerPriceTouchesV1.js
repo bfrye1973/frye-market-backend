@@ -1295,7 +1295,9 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     if(nov29?.submicro?.stage===SUBMICRO_ABC_END_1215B_STAGE){
       const sm=nov29.submicro,C=finite(sm.invalidation?.price),fromMs=Date.parse(sm.ownerDecision?.fromUtc??"");
       const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
-      for(const b of (Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c)})).filter(x=>Number.isFinite(x.t)&&Number.isFinite(x.c)&&x.t+660000<=now&&Number.isFinite(fromMs)&&x.t+600000>fromMs).sort((a,b)=>a.t-b.t)){
+      for(const b of (Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c),l:Number(x?.low??x?.l)})).filter(x=>Number.isFinite(x.t)&&Number.isFinite(x.c)&&x.t+660000<=now&&Number.isFinite(fromMs)&&x.t+600000>fromMs).sort((a,b)=>a.t-b.t)){
+        // Owner 12/16: every C box a completed 10m low reached turns TOUCHED (green on the card).
+        if(Number.isFinite(b.l))sm.levels=(sm.levels||[]).map(lv=>lv.status!=="TOUCHED"&&b.l<=lv.price?{...lv,status:"TOUCHED",touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchBarStartUtc:new Date(b.t).toISOString()}:lv);
         if(C!==null&&b.c<C&&!sm.countVoid){
           const lbl=`10m close ${b.c.toFixed(2)} below the (C) end ${C.toFixed(2)}: (C) not done, owner recounts`;
           sm.countVoid={reason:"SUBMICRO_C_END_CLOSE_BELOW",line:C,closeUtc:new Date(b.t+600000).toISOString(),close:b.c,label:lbl};

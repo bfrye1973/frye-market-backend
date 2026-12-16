@@ -47,5 +47,8 @@ test("owner 16:08: Submicro = his blue (A) 7196.75 -> 7038.75, (B) 7126.00, (C) 
   const now = T2 + 3600000, bar = (min, l, c) => ({time: (T2 + min * 60000) / 1000, open: c, high: c + 2, low: l, close: c});
   const run = bars => applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, ownerNov29LowerDegree: {submicro: structuredClone(s)}}, bars10m: bars, evaluationTimeMs: now, currentPrice: 1}).ownerNov29LowerDegree.submicro;
   assert.equal(run([bar(10, 6895, 6900)]).status, "SUBMICRO_C_END_CANDIDATE");
-  assert.equal(run([bar(10, 6880, 6890)]).status, "COUNT_VOID");
+  const v = run([bar(10, 6858.5, 6890)]); // overnight low (ESZ6 6858.50 = ESH7 6922.25)
+  assert.equal(v.status, "COUNT_VOID");
+  assert.deepEqual(v.levels.map(l => l.status), ["TOUCHED", "TOUCHED", "TOUCHED", "TOUCHED", "WATCH", "WATCH"]);
+  assert.deepEqual([v.levels[0].touchEvidenceAvailable, v.levels[3].touchEvidenceType], [true, "ES_10M_COMPLETED_OHLC"]);
 });
