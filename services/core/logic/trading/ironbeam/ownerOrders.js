@@ -37,7 +37,15 @@ const QUICK_STATUS_QUERIES = Object.freeze(["NEW", "SUBMITTED", "PENDING_NEW", "
 async function readOrders(c, { quick = false } = {}) {
   // The 5 s screen refresh uses the quick set; every action uses the full set.
   const names = ["ANY", ...(quick ? QUICK_STATUS_QUERIES : OPEN_STATUS_QUERIES)];
-  const res = await Promise.all(names.map((n) => c.getOrders(n).catch(() => ({ ok: false, error: "READ_EXCEPTION" }))));
+  // Two at a time, not all at once: bursts made Ironbeam answer 429 (owner Dec 16, 2026).
+  const res = new Array(names.length);
+  let next = 0;
+  await Promise.all([0, 1].map(async () => {
+    while (next < names.length) {
+      const i = next++;
+      res[i] = await c.getOrders(names[i]).catch(() => ({ ok: false, error: "READ_EXCEPTION" }));
+    }
+  }));
   const failed = names.filter((n, i) => !res[i].ok);
   if (failed.includes("ANY") || failed.includes("NEW")) return { ok: false, error: res[names.indexOf(failed.includes("ANY") ? "ANY" : "NEW")].error || "IRONBEAM_READ_FAILED" };
   const byId = new Map();
@@ -157,7 +165,7 @@ const locks = new Map();
 function oneAtATime(acc, fn) {
   const prev = locks.get(acc) || Promise.resolve();
   // Any action makes the shared status read stale: clear it before and after.
-  const wrapped = async () => { statusCache.clear(); try { return await fn(); } finally { statusCache.clear(); } };
+  const wrapped = async () => { statusCache.clear(); clearSharedReads(acc); try { return await fn(); } finally { statusCache.clear(); clearSharedReads(acc); } };
   const run = prev.then(wrapped, wrapped);
   locks.set(acc, run.catch(() => null));
   return run;
@@ -173,7 +181,7 @@ function recentWaiting(acc, working, nowMs = Date.now()) {
   const seen = new Set(working.map((x) => String(x.orderId)));
   return list.filter((r) => !r.orderId || !seen.has(String(r.orderId)));
 }
-export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); statusCache.clear(); fillsCache.clear(); dashCache.clear(); }
+export function _resetOwnerTicketMemory() { recent.clear(); locks.clear(); statusCache.clear(); fillsCache.clear(); dashCache.clear(); reads.clear(); }
 
 // A stop protects the POSITION only when it is not the stop of an entry still waiting to fill.
 function protectingStops(working, stopSide, exchSym) {
@@ -196,15 +204,54 @@ function client(env, acc, fetchImpl) {
   return c;
 }
 
+// Shared Ironbeam reads (owner Dec 16, 2026: the ticket and the Ironbeam panel together made
+// Ironbeam answer 429). One read per account per kind, shared by the ticket, the panel and every
+// tab for ttlMs. If Ironbeam is busy or down, the last good read (max 60 s old) comes back marked
+// stale instead of an error. Only for the screen: actions read Ironbeam fresh (exposure()).
+const reads = new Map();
+const STALE_MAX_MS = 60000;
+function sharedRead(key, ttlMs, fn, { bypass = false } = {}) {
+  if (bypass) return fn();
+  const e = reads.get(key) || {};
+  if (e.p && Date.now() - e.at < ttlMs) return e.p;
+  const p = Promise.resolve().then(fn).catch(() => ({ ok: false, error: "READ_EXCEPTION" })).then((r) => {
+    if (r?.ok) { e.good = { r, at: Date.now() }; return r; }
+    if (e.good && Date.now() - e.good.at <= STALE_MAX_MS) {
+      return { ...e.good.r, stale: true, staleSec: Math.round((Date.now() - e.good.at) / 1000), staleReason: r?.error || "IRONBEAM_READ_FAILED" };
+    }
+    return r;
+  });
+  e.p = p; e.at = Date.now();
+  reads.set(key, e);
+  return p;
+}
+function clearSharedReads(acc) {
+  for (const k of reads.keys()) if (k.startsWith(`${acc}|`)) reads.get(k).p = null;
+}
+// Positions + orders, shared by the ticket and the panel (3 s).
+function readBook(c, acc, bypass) {
+  return sharedRead(`${acc}|book`, 3000, async () => {
+    const p = await c.getPositions();
+    if (!p.ok) return { ok: false, error: p.error || "IRONBEAM_READ_FAILED" };
+    const o = await readOrders(c, { quick: true });
+    if (!o.ok) return { ok: false, error: o.error || "IRONBEAM_READ_FAILED" };
+    return { ok: true, positions: p.positions, orders: o.orders, warnings: o.warnings || [] };
+  }, { bypass });
+}
+function readQuotes(c, acc, symbols, bypass) {
+  const syms = [...new Set(symbols)].sort();
+  return sharedRead(`${acc}|quotes|${syms.join(",")}`, 3000, () => c.getQuotes(syms), { bypass });
+}
+
 // Price of the contract on the ticket, so the owner sees he is on the right future.
 // Same session as the status read (no extra login). Never fails the status: a bad
 // contract or an empty quote just comes back with a reason.
-async function contractQuote(c, contract) {
+async function contractQuote(c, contract, acc = "X", bypass = true) {
   const code = String(contract || "").trim().toUpperCase();
   if (!code) return null;
   if (!/^MES[FGHJKMNQUVXZ]\d{1,2}$/.test(code)) return { contract: code, ok: false, error: "CONTRACT_NOT_MES" };
   const symbol = mesExchSymFromContract(code);
-  const q = await c.getQuotes([symbol]);
+  const q = await readQuotes(c, acc, [symbol], bypass);
   if (!q.ok) return { contract: code, symbol, ok: false, error: q.error || "QUOTE_READ_FAILED" };
   const row = q.quotes.find((x) => String(x?.s || "").toUpperCase() === symbol) || null;
   if (!row) return { contract: code, symbol, ok: false, error: "NO_QUOTE_YET" };
@@ -229,18 +276,20 @@ async function statusNow({ account: a, contract, env = process.env, fetchImpl } 
     const acc = account(a);
     if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
     const c = client(env, acc, fetchImpl);
-    const [p, o] = [await c.getPositions(), await readOrders(c, { quick: true })];
-    if (!p.ok || !o.ok) return { ok: false, error: p.error || o.error || "IRONBEAM_READ_FAILED" };
+    const bypass = !!fetchImpl;
+    const book = await readBook(c, acc, bypass);
+    if (!book.ok) return { ok: false, error: book.error || "IRONBEAM_READ_FAILED" };
+    const p = { ok: true, positions: book.positions }, o = { ok: true, orders: book.orders, warnings: book.warnings };
     const unconfirmed = reconcileLedger(env, acc, o.orders).map((e) => ({ orderId: e.orderId, sentAt: e.sentAt, side: e.side, qty: e.qty, contract: e.contract, entryType: e.entryType, limitPrice: e.limitPrice, stop: e.stop, target: e.target, unclear: e.unclear }));
     let quote = null;
-    try { quote = await contractQuote(c, contract); } catch { quote = { ok: false, error: "QUOTE_EXCEPTION" }; }
+    try { quote = await contractQuote(c, contract, acc, bypass); } catch { quote = { ok: false, error: "QUOTE_EXCEPTION" }; }
     // Open P/L per position (owner Dec 11, 2026): last price vs average price, MES $5/pt.
     const open = p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0);
     let lastBySym = {};
     try {
       const syms = [...new Set(open.map((x) => String(x.exchSym)))];
       if (syms.length) {
-        const q = await c.getQuotes(syms);
+        const q = await readQuotes(c, acc, syms, bypass);
         if (q.ok) for (const r of q.quotes) { const l = num(r.l); lastBySym[String(r?.s || "").toUpperCase()] = l !== null && l > 0 ? l : null; }
       }
     } catch { lastBySym = {}; }
@@ -275,6 +324,7 @@ async function statusNow({ account: a, contract, env = process.env, fetchImpl } 
       protection,
       quote,
       readAt: new Date().toISOString(),
+      stale: !!book.stale, staleSec: book.staleSec ?? null, staleReason: book.staleReason ?? null,
       readWarnings: o.warnings || [],
       unconfirmed,
       pnl,
@@ -317,10 +367,14 @@ async function fillsNow({ account: a, env = process.env, fetchImpl, clientImpl, 
   const warnings = [];
   try {
     const c = clientImpl || client(env, acc, fetchImpl);
-    const f = await c.getFills();
+    const bypass = !!(fetchImpl || clientImpl);
+    const f = await sharedRead(`${acc}|fills`, 15000, () => c.getFills(), { bypass });
     if (f?.ok) {
       liveFills = Array.isArray(f.fills) ? f.fills : [];
-      const o = await c.getOrders("ANY").catch(() => ({ ok: false, error: "READ_EXCEPTION" }));
+      if (f.stale) warnings.push(`FILLS_STALE_${f.staleSec}S:${f.staleReason}`);
+      // Order types: the shared book read already has every order (no extra Ironbeam call).
+      const o = bypass ? await c.getOrders("ANY").catch(() => ({ ok: false, error: "READ_EXCEPTION" }))
+        : await readBook(c, acc, false).then((b) => (b.ok ? { ok: true, orders: b.orders } : b));
       if (o?.ok) orders = flattenOrders(o.orders);
       else warnings.push(`ORDER_TYPES_UNAVAILABLE:${o?.error || "IRONBEAM_READ_FAILED"}`);
       // Save what we read so the journal never misses a fill the page saw (review Dec 16).
@@ -374,7 +428,9 @@ export async function ownerAccount({ account: a, env = process.env, fetchImpl, c
   if (!acc) return { ok: false, error: "ACCOUNT_MUST_BE_DEMO_OR_LIVE" };
   try {
     const c = clientImpl || client(env, acc, fetchImpl);
-    const [now, sod] = await Promise.all([c.getBalance("CURRENT_OPEN"), c.getBalance("START_OF_DAY")]);
+    const bypass = !!(fetchImpl || clientImpl);
+    const now = await sharedRead(`${acc}|bal-now`, 15000, () => c.getBalance("CURRENT_OPEN"), { bypass });
+    const sod = await sharedRead(`${acc}|bal-sod`, 10 * 60 * 1000, () => c.getBalance("START_OF_DAY"), { bypass });
     if (!now?.ok || !now.balance) return { ok: false, error: now?.error || "BALANCE_READ_FAILED" };
     const b = now.balance, s0 = sod?.ok ? sod.balance : null;
     // Same measure for both reads (review Dec 16): netLiquidity when both have it, else totalEquity.
@@ -388,6 +444,10 @@ export async function ownerAccount({ account: a, env = process.env, fetchImpl, c
     const r2 = (v) => (v === null ? null : Math.round(v * 100) / 100);
     return {
       ok: true, account: acc,
+      stale: !!now.stale, staleSec: now.staleSec ?? null,
+      // Owner Dec 16, 2026: show the Ironbeam account number on the panel. Read from the Render
+      // setting at run time, never written in code or on GitHub.
+      accountNumber: (() => { try { return ironbeamConfig(env, acc, "OWNER_TICKET").accountId || null; } catch { return null; } })(),
       value: r2(value), cash: r2(bnum(b, "cashBalance")), openPnl: r2(bnum(b, "openTradeEquity")),
       todayPnl: value !== null && startValue !== null ? r2(value - startValue - added) : null,
       todayPnlReason: startValue === null ? (sod?.error || "START_OF_DAY_BALANCE_UNAVAILABLE") : null,

@@ -1352,3 +1352,9 @@ Newest at the bottom. One short entry per work session.
 - Frontend #344: dashboard left of the ticket, follows its DEMO/LIVE toggle.
 - LESSON: tests in this repo use synthetic numbers ONLY (repo is public). Real trades/balances were pushed on branches `engine08-ironbeam-dashboard-20261216` and `ironbeam-owner-trades-panel-20261216`; replaced by a clean PR. Deleting those branches waits on the owner; PR refs need GitHub Support to purge.
 - Waits on owner: branch deletes; review re-check; merge #925 + #344.
+
+## 2026-12-16 — Engine 8: Ironbeam 429 (too many requests) fix + account number on the panel
+- After #925/#346 went live the panel showed IRONBEAM_HTTP_429: the ticket (5 s) and the panel (10 s) each read Ironbeam separately (~17 calls / 10 s, in bursts).
+- Fix: one shared read per account (positions + orders 3 s, quotes 3 s, fills 15 s, balance 15 s, start-of-day balance 10 min), order lists read 2 at a time, last good read (max 60 s) shown marked stale when Ironbeam is busy. Actions still read fresh and clear the shared reads.
+- Client: a 429 is retried up to 2 times (Retry-After max 3 s, else 1 s / 2 s). Safe for orders: 429 means Ironbeam did not act.
+- Panel header shows the Ironbeam account number, read at run time from the Render setting (never in code/GitHub). Layout gap above the panel fixed.
