@@ -471,7 +471,7 @@ test("roll 12/13: ESH7 bars translated back = the same market on ESZ6 bars (kill
   assert.ok(touchedKeys(a.w.ownerNov29LowerDegree).length > 0);
 });
 
-test("roll 12/14: the live file translates Minute for display too (owner 11:09 AZ); Minor / Intermediate / Primary never", () => {
+test("roll 12/14: the live file translates Minute for display too (owner 11:09 AZ); Minor from 12/16 (E2); Intermediate / Primary never", () => {
   const real = loadOwnerAnchors();
-  assert.deepEqual(real.contractRoll.translateDegrees, ["micro", "submicro", "subminute", "minute"]);
+  assert.deepEqual(real.contractRoll.translateDegrees, ["micro", "submicro", "subminute", "minute", "minor"]);
 });
