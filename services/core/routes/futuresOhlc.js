@@ -23,6 +23,9 @@
 //   FUTURES_NQ_CONTRACT_OVERRIDE=NQU6
 
 import express from "express";
+import path from "path";
+import { readHistoryBars, buildBackAdjusted, CONTINUOUS_FRAMES } from "../logic/engine11/continuousBackAdjusted.js";
+import { FOLDER as CONTINUOUS_FOLDER } from "../logic/engine11/historyV2/build.js";
 import {
   cleanProductCode,
   parseExplicitFuturesContract,
@@ -60,6 +63,7 @@ const TF_MAP = {
   "1h": "1hour",
   "4h": "4hour",
   "1d": "1day",
+  "1w": "1week",
 };
 
 const DAYS_BY_TF = {
@@ -71,6 +75,7 @@ const DAYS_BY_TF = {
   "1h": 90,
   "4h": 240,
   "1d": 365 * 3,
+  "1w": 365 * 5,
 };
 
 const RESOLVE_CACHE_MS = Number(
@@ -424,7 +429,18 @@ router.get("/", async (req, res) => {
       requestedSymbol;
 
     const tfRaw = String(req.query.timeframe || "1m").toLowerCase();
-    const tf = TF_MAP[tfRaw] ? tfRaw : "1m";
+    // Unknown timeframes used to fall back to 1m silently (Engine 22 found 1w -> 1m bars).
+    if (!TF_MAP[tfRaw]) {
+      return res.status(400).json({ ok: false, error: "UNSUPPORTED_TIMEFRAME", timeframe: tfRaw, supported: Object.keys(TF_MAP) });
+    }
+    const tf = tfRaw;
+    const continuous = String(req.query.continuous || "");
+    if (continuous && continuous !== "back_adjusted") {
+      return res.status(400).json({ ok: false, error: "UNSUPPORTED_CONTINUOUS", continuous, supported: ["back_adjusted"] });
+    }
+    if (continuous && (requestedSymbol !== "ES" || explicitContract || !CONTINUOUS_FRAMES.includes(tf))) {
+      return res.status(400).json({ ok: false, error: "CONTINUOUS_NOT_AVAILABLE", note: "symbol=ES with timeframe " + CONTINUOUS_FRAMES.join("/") });
+    }
     const resolution = TF_MAP[tf];
 
     const limit = clampInt(req.query.limit, 1, 50000, 1500);
@@ -478,6 +494,20 @@ router.get("/", async (req, res) => {
     }
 
     res.setHeader("Cache-Control", "no-store");
+
+    if (continuous === "back_adjusted") {
+      // Engine 11 research series (owner Dec 16 2026): never for zones, labels or the chart.
+      try {
+        const pagesDir = path.join(process.env.ENGINE11_HISTORY_ROOT || "/var/data/replay/engine11", "pages", CONTINUOUS_FOLDER);
+        const historyBars = readHistoryBars({ pagesDir, frame: tf, need: limit });
+        const out = buildBackAdjusted({ historyBars, liveBars: bars, liveCode: resolvedSymbol, limit });
+        res.setHeader("X-Price-Basis", "BACK_ADJUSTED_RESEARCH");
+        res.setHeader("X-Basis-Contract", out.basisContract);
+        return res.json(out.bars);
+      } catch (e) {
+        return res.status(503).json({ ok: false, error: e?.code || "CONTINUOUS_UNAVAILABLE", detail: String(e?.message || e) });
+      }
+    }
 
     return res.json(bars);
   } catch (e) {

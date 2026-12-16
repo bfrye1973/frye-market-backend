@@ -3,6 +3,7 @@
 // Structural references come from services/core/data/engine22/owner-anchors.json
 // (Engine 22 Recorder); built-in fallback values are used if that file is missing or invalid.
 import {getOwnerAnchors} from "../anchors/readOwnerAnchorsV1.js";
+import {P4_END_1216_FROM_UTC} from "./buildOwnerWaveRoadmapV1.js";
 const THRESHOLD = 7200;
 const DEEP_WARNING = 6800;
 const timeMs = value => {
@@ -57,7 +58,10 @@ export function buildHigherDegreeBearishProtectionV1({symbol="ES",barsByTf={},ev
   const anchors = ownerAnchors ?? getOwnerAnchors();
   // Owner 2026-11-29: Intermediate W1 UP starts at the owner-marked Primary W4 low (2026-11-20), 6899.
   // Former reference 6407 (old Intermediate W2 low, 2026-03-30) is retained in history fixtures only.
-  const intermediateRef = anchors.cardAnchors["intermediate.structuralReference"];
+  // Owner 12/16 08:25 AZ (decision primary4-end-candidate-20261216): Intermediate (1) origin = the Primary 4 end candidate 6922.25 (ESH7).
+  const p4End = Number.isFinite(evaluationMs) && evaluationMs >= Date.parse(P4_END_1216_FROM_UTC);
+  const intermediateRef = p4End ? {price: 6922.25, label: "Intermediate (1) origin (Primary 4 end candidate 12/15 18:40 AZ)", sourceId: "OWNER_20261216_P4_END_CANDIDATE"}
+    : anchors.cardAnchors["intermediate.structuralReference"];
   // Owner 2026-11-29: Primary structural reference = Primary W1 high (W4 may not overlap it), 4807.
   // Former 5182 (old W4 low 2025-04-09) retained in history fixtures only.
   const primaryRef = anchors.cardAnchors["primary.structuralReference"];

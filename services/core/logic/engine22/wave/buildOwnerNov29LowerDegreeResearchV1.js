@@ -2249,7 +2249,7 @@ const P4E = {start: 6858.5, startDateAz: "2026-12-15", startTimeAz: "18:40", cLe
 export function applyP4End1216V1(cards, dec, t) {
   if (!cards || !dec || !(t >= dec.fromMs)) return cards;
   const S = P4E.start, startAt = {price: S, dateAz: P4E.startDateAz, timeAz: P4E.startTimeAz};
-  const d = x => f2(x + P4E.k); // display (ESH7) text
+  const d = x => f2(x); // stored-frame text: the roll display layer / dashboard show it in ESH7 (Minor, Minute, Submicro all translated)
   const off = from => ({price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${d(S)}`, ownerRemoved: true,
     removedFromUtc: from ?? null, label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it"});
   const wrong = {price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${d(S)}`, status: "WATCHING",
@@ -2265,10 +2265,14 @@ export function applyP4End1216V1(cards, dec, t) {
     headline: `MINOR 1 UP — CANDIDATE from ${d(S)} (Primary 4 end candidate); boxes = retracement of the Primary 4 C leg ${d(P4E.cLegHigh)} -> ${d(S)}`,
     waves: [{wave: 1, mark: "1", from: startAt, to: null, status: "DEVELOPING"}], levels: up("minorP4C1216", P4E.cLegHigh),
     fibMethod: "UP_RETRACEMENT_OF_P4_C_LEG", killRule: off(offFrom), ...common};
+  minor.next = {status: "NOW", label: `MINOR 1 UP — BOXES: RETRACEMENT OF THE PRIMARY 4 C LEG ${d(P4E.cLegHigh)} -> ${d(S)}`,
+    rows: [{row: "NOW", status: "IN_PROGRESS", wave: "W1", mark: "1", direction: "UP", numbersPublished: true, displayOnly: true, levels: minor.levels, label: `MINOR 1 UP — RETRACEMENT OF THE PRIMARY 4 C LEG ${d(P4E.cLegHigh)} -> ${d(S)}`}]};
   const minute = {degree: "minute", activeWave: "W1", direction: "UP", stage: P4_END_1216_STAGES.minute, status: "MINUTE_I_UP_CANDIDATE",
     headline: `MINUTE (i) UP — CANDIDATE from ${d(S)}; boxes = retracement of the Micro drop ${d(P4E.microHigh)} -> ${d(S)}`,
     waves: [{wave: 1, mark: "(i)", from: startAt, to: null, status: "DEVELOPING"}], levels: up("minuteMicro1216", P4E.microHigh),
     fibMethod: "UP_RETRACEMENT_OF_MICRO_DROP", killRule: off(offFrom), ...common};
+  minute.next = {status: "NOW", label: `MINUTE (i) UP — BOXES: RETRACEMENT OF THE MICRO DROP ${d(P4E.microHigh)} -> ${d(S)}`,
+    rows: [{row: "NOW", status: "IN_PROGRESS", wave: "W1", mark: "(i)", direction: "UP", numbersPublished: true, displayOnly: true, levels: minute.levels, label: `MINUTE (i) UP — RETRACEMENT OF THE MICRO DROP ${d(P4E.microHigh)} -> ${d(S)}`}]};
   const len = tick(P4E.leg1High - S);
   const submicro = {degree: "submicro", activeWave: "LEG1_PULLBACK", direction: "UP", stage: P4_END_1216_STAGES.submicro, status: "SUBMICRO_LEG1_PULLBACK",
     headline: `SUBMICRO — first leg up ${d(S)} -> ${d(P4E.leg1High)} (${f2(len)}), pullback now (bot read; owner labels next). The old blue A-B-C moved up to Micro`,
