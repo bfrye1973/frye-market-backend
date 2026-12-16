@@ -15,6 +15,8 @@ import { appendEngine29ForEngine4DayFile } from "../logic/engine29/forEngine4/en
 import { buildEngine29SqueezeVerdictV2 } from "../logic/engine29/v2/buildLiveTenMinuteV2.js";
 import { activeMoveMemoryFromCard } from "../logic/engine29/v2/buildEsActiveMove.js";
 import { readEngine29ActiveMoveMemory, writeEngine29ActiveMoveMemory } from "../logic/engine29/v2/activeMoveStore.js";
+import { activeMoveV3MemoryFromCard } from "../logic/engine29/v3/esActiveMoveV3.js";
+import { readEngine29ActiveMoveV3Memory, writeEngine29ActiveMoveV3Memory } from "../logic/engine29/v3/activeMoveV3Store.js";
 import { levelsTrapsMemoryFromCard } from "../logic/engine29/v2/buildLevelsTraps.js";
 import { readEngine29LevelsTrapsMemory, writeEngine29LevelsTrapsMemory } from "../logic/engine29/v2/levelsTrapsStore.js";
 import { squeezeMemoryFromCard } from "../logic/engine29/v2/buildSqueeze.js";
@@ -95,6 +97,21 @@ export function persistEngine29ActiveMoveMemory(card, write = writeEngine29Activ
     return { written: true };
   } catch (error) {
     console.error(`[engine29] ACTIVE_MOVE_MEMORY_WRITE_FAILED ${String(error?.message || error).slice(0, 200)}`);
+    return { written: false, reason: "WRITE_FAILED" };
+  }
+}
+
+// #937 shadow: keep the ES Active Move v3 memory (own file). A failed card
+// holds the prior memory exactly; a write error never fails the build.
+export function persistEngine29ActiveMoveV3Memory(card, write = writeEngine29ActiveMoveV3Memory) {
+  if (!card || isLaneBuildError(card)) return { written: false, reason: "CARD_UNAVAILABLE_MEMORY_HELD" };
+  const memory = activeMoveV3MemoryFromCard(card);
+  if (!memory) return { written: false, reason: "NO_MEMORY" };
+  try {
+    write(memory);
+    return { written: true };
+  } catch (error) {
+    console.error(`[engine29] ACTIVE_MOVE_V3_MEMORY_WRITE_FAILED ${String(error?.message || error).slice(0, 200)}`);
     return { written: false, reason: "WRITE_FAILED" };
   }
 }
@@ -250,6 +267,8 @@ async function buildAndPersistEngine29({ now }) {
     priorTrapApproach: readPriorTrapApproach(),
     // #824 shadow: own state file, never the published output.
     priorActiveMove: readEngine29ActiveMoveMemory(),
+    // #937 shadow: v3's own state file.
+    priorActiveMoveV3: readEngine29ActiveMoveV3Memory(),
     priorLevelsTraps,
     priorSqueeze,
   });
@@ -341,6 +360,7 @@ async function buildAndPersistEngine29({ now }) {
   writeEngine29SqueezeV2Campaign(squeezeCampaign);
   if (writeTrapCampaign) writeEngine29TrapCampaign(trapCampaign);
   persistEngine29ActiveMoveMemory(output?.marketCharacter?.vnext?.cards?.activeMove);
+  persistEngine29ActiveMoveV3Memory(output?.marketCharacter?.vnext?.cards?.activeMoveV3);
   persistEngine29LevelsTrapsMemory(output?.marketCharacter?.vnext?.cards?.levelsTraps, priorLevelsTraps);
   persistEngine29SqueezeMemory(output?.marketCharacter?.vnext?.cards?.squeeze, priorSqueeze);
   // #873 shadow: Engine 29 -> Engine 4 day file, after every file above is
