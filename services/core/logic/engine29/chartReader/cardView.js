@@ -32,7 +32,7 @@ export function buildChartReaderCardView({ rec = null, nowMs }) {
   if (!r) return { view: { ...base, available: false, reason: rec.status || "NO_VALID_READ", reasons: rec.reasons ?? [], freshness }, agrees: {} };
   const view = {
     ...base, available: true, reason: null, freshness, status: rec.status, reasons: rec.reasons ?? [], unsupportedNumbers: rec.unsupportedNumbers ?? [],
-    trend: r.trend, range: r.range ?? null, move: r.move, lastHour: r.lastHour, agreeWithCards: r.agreeWithCards, changeMyMind: r.changeMyMind,
+    trend: r.trend, range: r.range ?? null, roundNumber: r.roundNumber ?? null, move: r.move, lastHour: r.lastHour, agreeWithCards: r.agreeWithCards, changeMyMind: r.changeMyMind,
     price: rec.price ?? null, model: rec.model ?? null,
   };
   const agrees = {};

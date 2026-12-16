@@ -25,6 +25,8 @@ Hard rules:
 - Faint candles are still forming; never treat them as closed. Only finished candles count.
 - RANGING = price has been moving sideways inside a box (touched both the top and the bottom) — give the box high, low and since when. A wiggle inside a box is not a trend, even if a card still shows a move.
 - Move phase: FRESH = just started / just broke out; RUNNING = still making new bests; TIRING = no new best for a while, smaller candles, overlapping; FADING = gave back more than half of the move; NONE = no move.
+- ROUND NUMBERS (Brian, Dec 16 2026): the 100-point levels (6,900, 7,000, 7,100, 7,200 ...) are hard levels. Price tends to hang around them and they are hard to break. When the ROUND NUMBER fact says price is near one, be alert: say in lastHour that price is near that level and whether it is HOLDING above, HOLDING below, TESTING it (back and forth), REJECTED from it, or BROKE THROUGH it (a finished candle closed clearly through and stayed), and fill "roundNumber".
+- REPEATED REJECTIONS + LIQUIDITY (Brian, Dec 16 2026): use the Liquidity line and Rejections facts. When price keeps getting turned back at the same level, say it plainly with the count and the level, e.g. "price is around 7000 trying to break, but rejected hard near 7005 on the last 6 candles; the 7000 ceiling line is defended, swept 7x". Name the nearest liquidity line above and below price and whether it is holding, under test or broken. Call them ceiling / floor (resistance / support) lines — the pictures label them SELL / BUY, but never write those words.
 - The owner-labeled EXAMPLES and approved LESSONS below outrank your own habits.
 
 Answer with ONE JSON object and nothing else:
@@ -38,6 +40,7 @@ Answer with ONE JSON object and nothing else:
     "live10m":    { "agree": "YES" | "NO", "why": "one sentence" },
     "oneHour":    { "agree": "YES" | "NO", "why": "one sentence" }
   },
+  "roundNumber": { "level": number, "read": "HOLDING_ABOVE" | "HOLDING_BELOW" | "TESTING" | "REJECTED" | "BROKE_THROUGH" } or null (null when price is not near a 100 level),
   "changeMyMind": "the exact price or candle close that would change this read",
   "numbersUsed": [every price you wrote above, as numbers]
 }`;
@@ -76,13 +79,36 @@ export function factLines(f) {
     const turn = st.sectorTurn ? `; vs the prior 10m: ${v(st.sectorTurn.improved)} sectors better, ${v(st.sectorTurn.worsened)} worse` : "";
     L.push(`Stocks (Engine 25 v2, 10m candle ${v(azHm(st.candleStartUtc))} AZ): ${v(st.side)} — ${v(st.breadthPct)}% of stocks up, ${v(st.upVolumePct)}% up-volume, ${v(st.strongSectors)} of ${v(st.knownSectors)} sectors strong, ${v(st.weakSectors)} weak${turn}${st.text ? ` (${st.text})` : ""}.`);
   } else if (st) L.push(`Stocks (Engine 25 v2, 10m): not available${st.reason ? ` (${st.reason})` : ""}.`);
+  // Owner Dec 16: direct Engine 18 liquidity lines near price + rejection counts by level.
+  const liq = Array.isArray(f?.liquidity) ? f.liquidity : [];
+  const SIDE = { SELL: "ceiling (resistance) line", BUY: "floor (support) line" };
+  if (liq.length) for (const q of liq) L.push(`Liquidity line (Engine 18): ${SIDE[q.side] ?? "line"} at ${v(q.price)} — ${v(q.state)}${q.vote ? `, ${q.vote}` : ""}${q.swept !== null ? `, swept ${q.swept}x` : ""}${q.pokes ? ` (+${q.pokes} pokes)` : ""}${q.alsoZoneEdge ? ", also a zone edge" : ""}.`);
+  else L.push("Liquidity lines (Engine 18): none within 30 pts of price.");
+  const rej = Array.isArray(f?.rejections) ? f.rejections : [];
+  if (rej.length) for (const g of rej) L.push(`Rejections (5m, last 2 hours): ${g.side === "RESISTANCE" ? "turned down at" : g.side === "SUPPORT" ? "turned up at" : "at"} ${g.low === g.high ? v(g.level) : `${v(g.low)}–${v(g.high)}`} ${v(g.count)} time${g.count === 1 ? "" : "s"}, last on the ${v(azHm(g.lastBarTime))} AZ 5m candle.`);
+  else L.push("Rejections (5m, last 2 hours): none.");
   return L;
 }
 
 /** The text that goes with the pictures. */
+// Owner Dec 16 2026: 100-point levels are hard levels; the AI is told when price is near one.
+export const ROUND_NUMBER_STEP = 100;
+export const ROUND_NUMBER_NEAR_PTS = 15;
+export function roundNumberFact(price) {
+  const p = Number(price);
+  if (!Number.isFinite(p)) return null;
+  const level = Math.round(p / ROUND_NUMBER_STEP) * ROUND_NUMBER_STEP;
+  const dist = Math.round((p - level) * 4) / 4;
+  if (Math.abs(dist) > ROUND_NUMBER_NEAR_PTS) return null;
+  const where = dist === 0 ? "at" : dist > 0 ? `${dist} pts above` : `${-dist} pts below`;
+  return { level, dist, text: `ROUND NUMBER: ES price is ${where} the round number ${level} (a hard 100-point level; price tends to hang around it). Be alert: is it holding, testing, rejected or breaking through?` };
+}
+
 export function buildUserText({ asOfIso, price, lines = [], examples = "", lessons = "" }) {
   const L = [];
   L.push(`MOMENT: 10m close ${v(azHm(asOfIso))} AZ (${v(asOfIso)}; Arizona = UTC-7). ES price ${v(price)}.`);
+  const rn = roundNumberFact(price);
+  if (rn) L.push(rn.text);
   L.push("", "PICTURES (Engine 3's, in this order): 1) ES 5m, last 2 hours. 2) ES 10m, ~1.5 days. 3) ES 1h, last 5 days.");
   L.push("", "FACTS — ENGINE 29 CARDS (exact, finished candles only):", ...lines.map((s) => `- ${s}`));
   if (String(examples).trim()) L.push("", "EXAMPLES (labeled by Brian):", String(examples).trim());

@@ -10,3 +10,11 @@ EXAMPLES #1–#3, issue #914); the owner confirms them when the reader is switch
    the move card is still green.
 3. **Lower highs on the 1h = not buyers (EXAMPLES #1).** A bounce after lower highs on the big 1h swings is a bounce in a
    downtrend (mixed), not buyers in control. Say NO to a 1H card that reads BUYERS there.
+4. **Round 100-point numbers are hard levels (owner, taught directly Dec 16 2026 10:26 AZ; EXAMPLES #4).** Price tends to hang
+   around 6,900 / 7,000 / 7,100 / 7,200 and they are hard to break. When price is near one (the ROUND NUMBER fact), be alert:
+   say price is near that level and whether it is holding above / holding below / testing / rejected / broke through, and fill
+   `roundNumber`.
+5. **Repeated rejections at one level, and the liquidity lines (owner, taught directly Dec 16 2026 10:31 AZ; EXAMPLES #4).**
+   When price keeps getting turned back at the same level, say it plainly with the count: "price is around 7,000 trying to
+   break, but rejected hard near 7,005 on the last 6 10m candles". Use the Engine 18 liquidity-line facts (ceiling / floor; the pictures label them SELL / BUY but the read never writes those words; swept &
+   held / under test / broken, sweep count) and name the nearest line above and below price.

@@ -285,3 +285,47 @@ test("routes: off by default; on serves latest + saved list", async () => {
   assert.deepEqual((await call(on, "/engine29/chart-reader/saved?date=2026-12-16")).reads, ["0700"]);
   assert.equal((await call(on, "/engine29/chart-reader/saved/2026-12-16/0700")).asOf, iso(CLOSE));
 });
+
+test("owner Dec 16: round 100-point numbers — fact line when price is within 15 pts; roundNumber accepted, bad value flagged not fatal", async () => {
+  const { roundNumberFact, buildUserText } = await import("../logic/engine29/chartReader/prompt.js");
+  const { checkEngine29Read } = await import("../logic/engine29/chartReader/parseRead.js");
+  assert.equal(roundNumberFact(7001.25).level, 7000);
+  assert.match(roundNumberFact(6994).text, /6 pts below the round number 7000/);
+  assert.equal(roundNumberFact(7050), null);
+  assert.match(buildUserText({ asOfIso: "2026-12-16T17:20:00.000Z", price: 7001.25, lines: [] }), /ROUND NUMBER: ES price is 1.25 pts above the round number 7000/);
+  const base = { trend: "RANGING", range: { high: 7011, low: 6988, since: "09:40 AZ" }, move: "TIRING", lastHour: "Price is holding at 7000, chopping 6988 to 7011.",
+    agreeWithCards: { activeMove: { agree: "YES", why: "x" }, live10m: { agree: "NO", why: "y" }, oneHour: { agree: "YES", why: "z" } },
+    changeMyMind: "a 10m close below 6988", numbersUsed: [7011, 6988, 7000] };
+  const good = checkEngine29Read(JSON.stringify({ ...base, roundNumber: { level: 7000, read: "HOLDING_ABOVE" } }), { factsText: "6988 7011", pictureNumbers: [6950, 7020] });
+  assert.equal(good.ok, true);
+  assert.deepEqual(good.read.roundNumber, { level: 7000, read: "HOLDING_ABOVE" });
+  const bad = checkEngine29Read(JSON.stringify({ ...base, roundNumber: { level: 7011, read: "HOLDING" } }), { factsText: "6988 7011", pictureNumbers: [6950, 7020] });
+  assert.equal(bad.ok, true);
+  assert.ok(bad.reasons.includes("BAD_ROUND_NUMBER"));
+  assert.equal(bad.read.roundNumber, null);
+});
+
+test("owner Dec 16: direct liquidity lines near price + rejection counts by level; no lookahead; no SELL/BUY words in fact lines", async () => {
+  const { chartReaderFacts, liquidityFromOutput, rejectionsFromOutput } = await import("../logic/engine29/chartReader/facts.js");
+  const { factLines } = await import("../logic/engine29/chartReader/prompt.js");
+  const asOf = Date.parse("2026-12-16T17:30:00.000Z");
+  const rej = (lvl, hhmm, side = "RESISTANCE") => ({ type: "REJECTED", level: lvl, side, barTime: `2026-12-16T${hhmm}:00.000Z`, barCloseTime: new Date(Date.parse(`2026-12-16T${hhmm}:00.000Z`) + 300000).toISOString() });
+  const output = { marketCharacter: { vnext: { cards: { levelsTraps: {
+    currentLevels: [
+      { price: 7000, sources: ["engine18_line"], engine18Lines: [{ side: "SELL", price: 7000, state: "SWEPT_AND_HELD", vote: "DEFENDED", sweepsCounted: 7, pokes: 1, firstSeenT: "2026-12-14T23:30:00.000Z" }] },
+      { price: 6988, sources: ["engine18_line", "ZONE_EDGE_LOW"], engine18Lines: [{ side: "BUY", price: 6988, state: "SWEPT_AND_HELD", vote: "DEFENDED", sweepsCounted: 2, pokes: 2, firstSeenT: "2026-12-14T23:01:00.000Z" }] },
+      { price: 6900, sources: ["engine18_line"], engine18Lines: [{ side: "BUY", price: 6900, state: "UNTESTED", sweepsCounted: 0, firstSeenT: "2026-12-14T23:01:00.000Z" }] },
+      { price: 7003, sources: ["engine18_line"], engine18Lines: [{ side: "SELL", price: 7003, state: "NEW", firstSeenT: "2026-12-16T18:00:00.000Z" }] },
+    ],
+    recentEvents: [rej(7003.25, "16:50"), rej(7004, "17:00"), rej(7005.25, "17:10"), rej(7004.5, "17:20"), rej(6988, "17:15", "SUPPORT"), rej(7004, "17:30"), rej(7004, "14:00")],
+  } } } } };
+  const liq = liquidityFromOutput(output, asOf, 6995);
+  assert.deepEqual(liq.map((x) => x.price), [7000, 6988], "near price only; a line first seen after the picture is not known yet");
+  const g = rejectionsFromOutput(output, asOf);
+  assert.deepEqual([g[0].low, g[0].high, g[0].count], [7003.25, 7005.25, 4], "the 17:30 candle closes after the picture; 14:00 is older than 2 h");
+  const lines = factLines(chartReaderFacts({ output, asOfMs: asOf, price: 6995 }));
+  const text = lines.join("\n");
+  assert.match(text, /Liquidity line \(Engine 18\): ceiling \(resistance\) line at 7000 — SWEPT_AND_HELD, DEFENDED, swept 7x/);
+  assert.match(text, /Rejections \(5m, last 2 hours\): turned down at 7003.25–7005.25 4 times/);
+  assert.doesNotMatch(text, /\b(SELL|BUY)\b/);
+});
