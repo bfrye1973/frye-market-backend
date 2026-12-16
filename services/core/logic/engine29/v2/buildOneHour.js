@@ -104,6 +104,18 @@ export const BIG_SWING_DEFINITION = Object.freeze({
   text: `big swing high = highest finished 1h high since the last big swing low, confirmed when a later finished 1h bar trades at least ${SWING_MIN_RANGE_MULT} x the typical 1h range (average high-low of the last 24 finished 1h bars) below it (mirror for lows); so the move into and out of every big swing is at least ${SWING_MIN_RANGE_MULT} typical ranges`,
 });
 
+// #931 (owner Dec 16 2026 11:33 AZ): a higher / lower high or low within
+// this many points of the one before counts as EQUAL (7,017.75 -> 7,018.75 is
+// equal highs, not a higher high). Tolerance = the larger of EQUAL_SWING_PTS
+// and EQUAL_SWING_RANGE_FRAC x the typical 1h range at the last finished bar
+// (so a 1-tick difference is never a new high, and on wide days the tolerance
+// grows with the bars). Starting values; owner tunes.
+export const EQUAL_SWING_PTS = 2.0;
+export const EQUAL_SWING_RANGE_FRAC = 0.1;
+export function equalSwingTolerance(typicalRange) {
+  return fin(typicalRange) ? Math.max(EQUAL_SWING_PTS, EQUAL_SWING_RANGE_FRAC * typicalRange) : EQUAL_SWING_PTS;
+}
+
 // Engine 25 1h participation (read-only). Owner start values Dec 15 2026;
 // one source of truth since #919: the v2 stocks read's constants.
 export const PARTICIPATION_SIDE_PCT = STOCKS_SIDE_PCT; // >= 60% up / up-volume = buyers' side
@@ -154,18 +166,19 @@ export function oneHourSwings(bars, n = SWING_STRENGTH) {
   return { highs, lows };
 }
 
-function compare(last, prior, up, down, equal) {
+function compare(last, prior, up, down, equal, tol = 0) {
   if (!last || !prior) return null;
-  return last.price > prior.price ? up : last.price < prior.price ? down : equal;
+  const d = last.price - prior.price;
+  return d > tol ? up : d < -tol ? down : equal;
 }
 
 // Rule (b).
-export function oneHourStructure(bars) {
+export function oneHourStructure(bars, equalTol = 0) {
   const { highs, lows } = oneHourSwings(bars);
   const [priorSwingHigh, lastSwingHigh] = [highs.at(-2) ?? null, highs.at(-1) ?? null];
   const [priorSwingLow, lastSwingLow] = [lows.at(-2) ?? null, lows.at(-1) ?? null];
-  const highsRead = compare(lastSwingHigh, priorSwingHigh, "HIGHER_HIGH", "LOWER_HIGH", "EQUAL_HIGH");
-  const lowsRead = compare(lastSwingLow, priorSwingLow, "HIGHER_LOW", "LOWER_LOW", "EQUAL_LOW");
+  const highsRead = compare(lastSwingHigh, priorSwingHigh, "HIGHER_HIGH", "LOWER_HIGH", "EQUAL_HIGH", equalTol);
+  const lowsRead = compare(lastSwingLow, priorSwingLow, "HIGHER_LOW", "LOWER_LOW", "EQUAL_LOW", equalTol);
   const S = ONE_HOUR_STRUCTURE;
   const structure = !highsRead || !lowsRead ? S.NOT_ENOUGH_SWINGS
     : highsRead === "HIGHER_HIGH" && lowsRead === "HIGHER_LOW" ? S.BUYERS
@@ -288,25 +301,26 @@ export function oneHourBigSwings(bars) {
 
 // Small-swing (FRACTAL_2) signs of a bounce after big low `L` (mirror: a
 // pullback after big high `H`): a confirmed small higher low after it, or a
-// confirmed small swing high above the small swing high before it.
-function bounceAfter(small, low) {
+// confirmed small swing high above the small swing high before it. "Higher" /
+// "above" means by more than the equal-swing tolerance (#931).
+function bounceAfter(small, low, tol = 0) {
   const t = Date.parse(low.at);
-  const lows = small.lows.filter((s) => Date.parse(s.at) > t && s.price > low.price);
+  const lows = small.lows.filter((s) => Date.parse(s.at) > t && s.price - low.price > tol);
   const highs = small.highs.filter((s) => Date.parse(s.at) > t);
   const lastHigh = highs.at(-1);
   const before = lastHigh ? small.highs.filter((s) => Date.parse(s.at) < Date.parse(lastHigh.at)).at(-1) : null;
   if (lows.length) return { sign: "SMALL_HIGHER_LOW", price: lows.at(-1).price, at: lows.at(-1).at };
-  if (lastHigh && before && lastHigh.price > before.price) return { sign: "SMALL_HIGHER_HIGH", price: lastHigh.price, prior: before.price, at: lastHigh.at };
+  if (lastHigh && before && lastHigh.price - before.price > tol) return { sign: "SMALL_HIGHER_HIGH", price: lastHigh.price, prior: before.price, at: lastHigh.at };
   return null;
 }
-function pullbackAfter(small, high) {
+function pullbackAfter(small, high, tol = 0) {
   const t = Date.parse(high.at);
-  const highs = small.highs.filter((s) => Date.parse(s.at) > t && s.price < high.price);
+  const highs = small.highs.filter((s) => Date.parse(s.at) > t && high.price - s.price > tol);
   const lows = small.lows.filter((s) => Date.parse(s.at) > t);
   const lastLow = lows.at(-1);
   const before = lastLow ? small.lows.filter((s) => Date.parse(s.at) < Date.parse(lastLow.at)).at(-1) : null;
   if (highs.length) return { sign: "SMALL_LOWER_HIGH", price: highs.at(-1).price, at: highs.at(-1).at };
-  if (lastLow && before && lastLow.price < before.price) return { sign: "SMALL_LOWER_LOW", price: lastLow.price, prior: before.price, at: lastLow.at };
+  if (lastLow && before && before.price - lastLow.price > tol) return { sign: "SMALL_LOWER_LOW", price: lastLow.price, prior: before.price, at: lastLow.at };
   return null;
 }
 
@@ -328,8 +342,10 @@ export function oneHourBigStructure(bars) {
   }
   const [priorSwingHigh, lastSwingHigh] = [highs.at(-2) ?? null, highs.at(-1) ?? null];
   const [priorSwingLow, lastSwingLow] = [lows.at(-2) ?? null, lows.at(-1) ?? null];
-  const highsRead = compare(lastSwingHigh, priorSwingHigh, "HIGHER_HIGH", "LOWER_HIGH", "EQUAL_HIGH");
-  const lowsRead = compare(lastSwingLow, priorSwingLow, "HIGHER_LOW", "LOWER_LOW", "EQUAL_LOW");
+  // #931: within the equal-swing tolerance = EQUAL (not higher / lower).
+  const equalTol = equalSwingTolerance(big.typicalRange);
+  const highsRead = compare(lastSwingHigh, priorSwingHigh, "HIGHER_HIGH", "LOWER_HIGH", "EQUAL_HIGH", equalTol);
+  const lowsRead = compare(lastSwingLow, priorSwingLow, "HIGHER_LOW", "LOWER_LOW", "EQUAL_LOW", equalTol);
   const close = bars.length ? bars.at(-1).close : null;
   const lastPivot = pivots.at(-1) ?? null;
   const S = ONE_HOUR_STRUCTURE, R = STRUCTURE_REASON;
@@ -340,13 +356,13 @@ export function oneHourBigStructure(bars) {
   let structure, reason, sign = null;
   if (!highsRead || !lowsRead) { structure = S.NOT_ENOUGH_SWINGS; reason = R.NOT_ENOUGH_BIG_SWINGS; }
   else if (highsRead === "LOWER_HIGH" && lowsRead === "LOWER_LOW") {
-    sign = lastPivot?.side === "LOW" ? bounceAfter(small, lastSwingLow) : null;
+    sign = lastPivot?.side === "LOW" ? bounceAfter(small, lastSwingLow, equalTol) : null;
     if (close > lastSwingHigh.price) { structure = S.MIXED; reason = R.ABOVE_LAST_BIG_SWING_HIGH; }
     else if (sign) { structure = S.MIXED; reason = R.BOUNCE_IN_DOWNTREND; }
     else if (range.position !== null && range.position > 0.5) { structure = S.MIXED; reason = R.UPPER_HALF_OF_RANGE; }
     else { structure = S.SELLERS; reason = R.LOWER_HIGHS_LOWER_LOWS; }
   } else if (highsRead === "HIGHER_HIGH" && lowsRead === "HIGHER_LOW") {
-    sign = lastPivot?.side === "HIGH" ? pullbackAfter(small, lastSwingHigh) : null;
+    sign = lastPivot?.side === "HIGH" ? pullbackAfter(small, lastSwingHigh, equalTol) : null;
     if (close < lastSwingLow.price) { structure = S.MIXED; reason = R.BELOW_LAST_BIG_SWING_LOW; }
     else if (sign) { structure = S.MIXED; reason = R.PULLBACK_IN_UPTREND; }
     else if (range.position !== null && range.position < 0.5) { structure = S.MIXED; reason = R.LOWER_HALF_OF_RANGE; }
@@ -357,7 +373,7 @@ export function oneHourBigStructure(bars) {
       ? (lastPivot?.side === "LOW" ? R.BOUNCE_IN_DOWNTREND : R.PULLBACK_IN_UPTREND)
       : highsRead === "HIGHER_HIGH" && lowsRead === "LOWER_LOW" ? R.EXPANDING_SWINGS : R.EQUAL_SWING;
   }
-  const smallRead = oneHourStructure(bars);
+  const smallRead = oneHourStructure(bars, equalTol);
   return {
     structure, structureReason: reason, highs: highsRead, lows: lowsRead,
     lastSwingHigh, priorSwingHigh, lastSwingLow, priorSwingLow,
@@ -365,6 +381,7 @@ export function oneHourBigStructure(bars) {
     bigSwings: {
       definition: BIG_SWING_DEFINITION,
       typicalRange: big.typicalRange, threshold: big.threshold,
+      equalSwingPts: r2(equalTol), equalSwingRule: { minPts: EQUAL_SWING_PTS, typicalRangeFrac: EQUAL_SWING_RANGE_FRAC },
       recent: big.pivots.slice(-6), developing: big.developing,
       lastRange: range, close, bounceOrPullbackSign: sign,
     },

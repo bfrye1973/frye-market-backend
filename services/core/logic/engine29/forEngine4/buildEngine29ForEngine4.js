@@ -191,6 +191,15 @@ function contractCheck(card, contract) {
 
 // ---------- latest blocks ----------
 
+// #931: compact NEGOTIATING box for the feed.
+function negotiationOf(n) {
+  if (!n || typeof n !== "object") return null;
+  return {
+    high: num(n.high), low: num(n.low), since: n.since ?? null, source: str(n.source),
+    roundNumber: num(n.roundNumber),
+  };
+}
+
 function activeMoveBlock(card, nowMs, contract) {
   const p = cardProblem(card, ENGINE29_V2_ACTIVE_MOVE_SCHEMA) || contractCheck(card, contract);
   if (p) return unknownBlock(p);
@@ -215,7 +224,10 @@ function activeMoveBlock(card, nowMs, contract) {
     pointsStartToLatest: num(m?.points?.startToLatest),
     // #913 (additive): RUNNING / STALLED_IN_RANGE / INSIDE_RANGE / FADING; null when NONE
     // or on a card built before #913. `value` keeps its meaning.
-    phase: value === "NONE" ? null : str(card.phase),
+    // #931 (additive): NONE while ES trades reads phase "NEGOTIATING" with the
+    // box in `negotiation`; `value` stays NONE (value set unchanged).
+    phase: value === "NONE" ? (card.phase === "NEGOTIATING" ? "NEGOTIATING" : null) : str(card.phase),
+    negotiation: value === "NONE" && card.phase === "NEGOTIATING" ? negotiationOf(card.negotiation) : null,
     // #919 (additive): stocks vs the move direction + STOCKS_TURNING flag.
     stocksJoin: stocksJoinOf(card, nowMs),
     stocksFlags: Array.isArray(card.stocksFlags) ? card.stocksFlags : [],

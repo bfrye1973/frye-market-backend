@@ -46,6 +46,8 @@ Long-term rules for the whole of Engine 22: every degree, every bot, every contr
 3. Tell the owner in one line what changes and who reads it, and wait for his OK.
 4. Only the change he asked for. Nothing extra.
 5. Wave names stay W1–W5 or A–C, direction UP or DOWN.
+6. **Only the Engine 22 Recorder changes cards (owner 12/16 12:41 AZ: "the recorder only updates cards").** Every other Engine 22 bot or session (Manager, Wave Reader / Wave Reader AI, Wave Analyst, Coach, Learner, Zone bots) only PROPOSES a card change: it writes the owner's exact words and time, the numbers, and the rule checks, and hands it to the Recorder (Agent `engine22-recorder`, or the Engine 22 Manager when the bot cannot reach it). The Recorder builds the change with the card checklist in `.claude/agents/engine22-recorder.md`, the guard test passes, the independent `engine22-reviewer` checks the exact head SHA, and the owner says "merge".
+7. **The guard enforces the card checklist** for every card from an owner decision on or after 12/16: readable by Engine 3 v7 and Engine 29; wave name W1–W5 / A–C and UP / DOWN; a publish time; at most six levels (NEXT rows too); Micro / Submicro / Subminute ratios never above 1.618.
 
 **Why (12/16):** PR #917 gave the Submicro card a made-up wave name (LEG1_PULLBACK). The shared reader returned SUBMICRO_CARD_SHAPE_UNKNOWN, and Engine 29 / Engine 3 v7 showed "Submicro: not available" from 08:46 AZ until the fix. Nobody checked the readers, and #917 also changed cards the owner had not asked about.
 

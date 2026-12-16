@@ -23,11 +23,12 @@ function series(closes, { forming = null } = {}) {
   if (forming !== null) bars.push({ time: T0 + closes.length * 10 * MIN, open: forming, high: forming, low: forming, close: forming });
   return { bars, now: T0 + closes.length * 10 * MIN + 3 * MIN };
 }
-const RISING = [7000, 7004, 7008, 7012, 7016, 7020, 7024, 7028];
+// #931: 14 bars, so the impulse check has 2 h of finished 10m candles before the newest.
+const RISING = [7000, 7004, 7008, 7012, 7016, 7020, 7024, 7028, 7032, 7036, 7040, 7044, 7048, 7052];
 const card = (closes, { activeMove = { state: "UP", stale: false }, forming = null, nowShift = 0, sessionOpen = open } = {}) => {
   const { bars, now } = series(closes, { forming });
   const read = buildEngine29LiveTenMinuteV2({ esBars: bars, now: now + nowShift });
-  return buildEngine29LiveTenMinuteCard({ read, activeMove, now: now + nowShift, sessionOpen });
+  return buildEngine29LiveTenMinuteCard({ read, activeMove, now: now + nowShift, sessionOpen, bars10m: bars });
 };
 
 test("card: impulse / holding / pullback from the v2 read on finished 10m bars", () => {
@@ -35,18 +36,18 @@ test("card: impulse / holding / pullback from the v2 read on finished 10m bars",
   assert.equal(up.schema, ENGINE29_V2_LIVE_TEN_MINUTE_CARD_SCHEMA);
   assert.equal(up.shadowOnly, true);
   assert.deepEqual([up.readState, up.state, up.direction], [S.UP_IMPULSE, C.IMPULSE, "UP"]);
-  assert.equal(up.lastFinished10mBarTime, new Date(T0 + 7 * 10 * MIN).toISOString());
+  assert.equal(up.lastFinished10mBarTime, new Date(T0 + 13 * 10 * MIN).toISOString());
   assert.equal(up.stale, false);
 
-  const hold = card([...RISING, 7028.5]);
+  const hold = card([...RISING, 7052.5]);
   assert.deepEqual([hold.readState, hold.state, hold.direction], [S.UP_HOLDING, C.HOLDING, "UP"]);
 
-  const pb = card([...RISING, 7025]);
+  const pb = card([...RISING, 7049]);
   assert.deepEqual([pb.readState, pb.state, pb.direction], [S.PULLBACK_IN_UP, C.PULLBACK, "UP"]);
 
   const down = card(RISING.map((c) => 14000 - c), { activeMove: { state: "DOWN" } });
   assert.deepEqual([down.state, down.direction, down.relationToActiveMove], [C.IMPULSE, "DOWN", "WITH_ACTIVE_MOVE"]);
-  const bounce = card([...RISING, 7025].map((c) => 14000 - c));
+  const bounce = card([...RISING, 7049].map((c) => 14000 - c));
   assert.deepEqual([bounce.readState, bounce.state, bounce.direction], [S.BOUNCE_IN_DOWN, C.PULLBACK, "DOWN"]);
 });
 
@@ -62,7 +63,8 @@ test("card: no move and consolidating", () => {
 
 test("card: every v2 read state maps to one card state", () => {
   const want = {
-    UNAVAILABLE: C.UNAVAILABLE, NO_MATERIAL_MOVE: C.NO_MOVE, UP_IMPULSE: C.IMPULSE, DOWN_IMPULSE: C.IMPULSE,
+    // #931: a read impulse with no 10m bars to prove it (size + break) reads HOLDING
+    UNAVAILABLE: C.UNAVAILABLE, NO_MATERIAL_MOVE: C.NO_MOVE, UP_IMPULSE: C.HOLDING, DOWN_IMPULSE: C.HOLDING,
     UP_HOLDING: C.HOLDING, DOWN_HOLDING: C.HOLDING, PULLBACK_IN_UP: C.PULLBACK, BOUNCE_IN_DOWN: C.PULLBACK, CONSOLIDATING: C.CONSOLIDATING,
   };
   assert.deepEqual(Object.keys(want).sort(), Object.keys(S).sort());
@@ -165,4 +167,40 @@ test("lane isolation: a throwing Live 10m card lane never breaks the build or ch
   const strip = (o) => JSON.parse(JSON.stringify({ ...o, marketCharacter: { ...o.marketCharacter, vnext: { ...o.marketCharacter.vnext, cards: { ...o.marketCharacter.vnext.cards, liveTenMinute: null } } } }),
     (k, v) => (k === "generatedAt" || k === "evaluatedAt" ? null : v));
   assert.deepEqual(strip(broken), strip(healthy), "everything outside the card is identical");
+});
+
+// ---------- #931: IMPULSE needs a real move ----------
+
+test("#931 impulse: a small 10m move inside the last hour is HOLDING, not IMPULSE", async () => {
+  const { liveTenMinuteImpulseCheck, IMPULSE_TYPICAL_MULT, IMPULSE_TYPICAL_BARS, IMPULSE_BREAK_BARS } = await import("../logic/engine29/v2/buildLiveTenMinuteCard.js");
+  assert.deepEqual([IMPULSE_TYPICAL_MULT, IMPULSE_TYPICAL_BARS, IMPULSE_BREAK_BARS], [1.0, 12, 6]);
+  // Dec 16 11:00-11:10 AZ shape (synthetic): a box 6,988-7,011 with ~10-pt 10m candles, then a
+  // 6-pt dip that stays inside the box. The v2 read says DOWN_IMPULSE; the card must not.
+  const closes = [7000, 7008, 6996, 7006, 6992, 7004, 6994, 7008, 6996, 7002, 6994, 7000, 6998, 6992];
+  const bars = closes.map((c, i) => ({ time: T0 + i * 10 * MIN, open: c, high: c + 5, low: c - 5, close: c }));
+  const now = T0 + closes.length * 10 * MIN + 3 * MIN;
+  const read = { schema: ENGINE29_V2_LIVE_SCHEMA, state: S.DOWN_IMPULSE, direction: "DOWN", latestCompletedBarTime: new Date(bars.at(-1).time).toISOString() };
+  const c = buildEngine29LiveTenMinuteCard({ read, activeMove: { state: "NONE" }, now, sessionOpen: open, bars10m: bars });
+  assert.deepEqual([c.readState, c.state, c.direction], [S.DOWN_IMPULSE, C.HOLDING, "DOWN"]);
+  assert.equal(c.impulseCheck.passed, false);
+  assert.equal(c.impulseCheck.reason, "MOVE_SMALLER_THAN_TYPICAL_10M");
+  assert.deepEqual([c.impulseCheck.movePts, c.impulseCheck.typical10mRangePts], [6, 10]);
+  // big enough but no break of the last hour's low -> still HOLDING
+  const big = [...closes.slice(0, -1), 6986];
+  const bb = big.map((x, i) => ({ time: T0 + i * 10 * MIN, open: x, high: x + 5, low: x - 5, close: x }));
+  bb[bb.length - 2] = { ...bb[bb.length - 2], low: 6980 }; // the last hour already went lower
+  const noBreak = liveTenMinuteImpulseCheck({ direction: "DOWN", bars10m: bb, latestBarTime: new Date(bb.at(-1).time).toISOString(), now });
+  assert.deepEqual([noBreak.passed, noBreak.reason, noBreak.breakLevel], [false, "NO_BREAK_OF_LAST_HOUR", 6980]);
+  // big enough and closes under the last hour's low -> IMPULSE
+  const real = [...closes.slice(0, -1), 6975];
+  const rb = real.map((x, i) => ({ time: T0 + i * 10 * MIN, open: x, high: x + 5, low: x - 5, close: x }));
+  const ok = buildEngine29LiveTenMinuteCard({ read, activeMove: { state: "DOWN" }, now, sessionOpen: open, bars10m: rb });
+  assert.deepEqual([ok.state, ok.impulseCheck.passed, ok.impulseCheck.reason], [C.IMPULSE, true, "REAL_MOVE"]);
+  // never a forming bar: a forming bar after the read's newest bar is ignored
+  const withForming = [...rb, { time: now - 3 * MIN, open: 6900, high: 6900, low: 6800, close: 6800 }];
+  const f = buildEngine29LiveTenMinuteCard({ read, activeMove: { state: "DOWN" }, now, sessionOpen: open, bars10m: withForming });
+  assert.equal(f.impulseCheck.barTime, new Date(rb.at(-1).time).toISOString());
+  // fewer than 2 h of finished 10m candles before the newest = not proven = HOLDING
+  const short = buildEngine29LiveTenMinuteCard({ read, now, sessionOpen: open, bars10m: rb.slice(-6) });
+  assert.deepEqual([short.state, short.impulseCheck.reason], [C.HOLDING, "NOT_ENOUGH_10M_BARS"]);
 });

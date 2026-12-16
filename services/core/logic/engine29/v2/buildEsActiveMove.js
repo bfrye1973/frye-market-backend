@@ -24,6 +24,7 @@ import { ENGINE29_MOVE_CHARACTER_DEFAULTS } from "../tacticalCharacter/moveChara
 import { isEsGlobexSessionOpen } from "../isEsGlobexSessionOpen.js";
 import { normalizeEsContract } from "../../engine22/roll/contractRollV1.js";
 import { detectEngine29Range, RANGE_STATES, ENGINE29_RANGE_CONSTANTS } from "./rangeDetector.js";
+import { roundNumberForBox } from "./roundNumber.js";
 
 export const ENGINE29_V2_ACTIVE_MOVE_SCHEMA = "engine29.vnext.activeMove.v1";
 export const ENGINE29_V2_ACTIVE_MOVE_MEMORY_SCHEMA = "engine29.vnext.activeMove.memory.v1";
@@ -58,7 +59,19 @@ export const ACTIVE_MOVE_PHASES = Object.freeze({
   STALLED_IN_RANGE: "STALLED_IN_RANGE", // no new best for ACTIVE_MOVE_STALL_BARS finished 30m bars + price in a detected range
   INSIDE_RANGE: "INSIDE_RANGE", // no finished close yet past the range the move started in
   FADING: "FADING", // give-back from best > ACTIVE_MOVE_FADE_GIVEBACK_FRAC of start -> best
+  // #931 (owner Dec 16 2026 11:32 AZ): no active move (state NONE) while ES is
+  // trading = price is negotiating in a box ("yellow, sit on your hands").
+  // The only phase of a NONE card; `negotiation` holds the box.
+  NEGOTIATING: "NEGOTIATING",
 });
+// #931: where the NEGOTIATING box comes from (`negotiation.source`).
+export const NEGOTIATION_SOURCES = Object.freeze({
+  RANGE_DETECTOR: "RANGE_DETECTOR", // the shared range detector says RANGING (#913)
+  SINCE_LAST_MOVE_ENDED: "SINCE_LAST_MOVE_ENDED", // finished price bars since the 30m bar that ended the last move
+  LAST_60_MIN: "LAST_60_MIN", // no ended move known: the last 60 min of finished price bars
+});
+// #931: with no ended move, the box is the last 60 minutes of finished bars.
+export const NEGOTIATION_FALLBACK_MS = 60 * 60 * 1000;
 // Starting values (#913; replay Dec 14-16 in the PR). Owner tunes.
 export const ACTIVE_MOVE_STALL_BARS = 2; // 1 trading hour of finished 30m bars without a new best
 export const ACTIVE_MOVE_FADE_GIVEBACK_FRAC = 0.5; // owner: "more than 50%"
@@ -313,6 +326,48 @@ function phaseOf(move, points, range, b30, priceSource) {
   };
 }
 
+// #931: the NEGOTIATING box while there is no active move (state NONE) and ES
+// is trading. Finished price bars only (5m, or the labelled 30m fallback).
+// 1) the range detector's box when it says RANGING;
+// 2) else the high / low of the finished price bars since the last move ended
+//    (bars that opened at or after the close of the 30m bar that ended it);
+// 3) else (no ended move known, a roll, or no bar since) the last 60 minutes.
+// Null when the market is closed or there is no finished price bar.
+export function negotiationBox({ range, lastEnded, price, contract, now, sessionOpen }) {
+  if (!sessionOpen(Number(now))) return null;
+  const bars = price.bars.filter((b) => fin(b.high) && fin(b.low));
+  const last = bars.at(-1);
+  if (!last) return null;
+  const close = fin(last.close) ? last.close : null;
+  const box = (source, high, low, since, n) => {
+    const rn = roundNumberForBox({ high, low, close });
+    return {
+      high, low, since, source, bars: n,
+      // the 100-point level inside the box, else within 15 pts of the last close (Chart Reader rule)
+      roundNumber: rn ? rn.level : null,
+      roundNumberDetail: rn,
+      priceSource: price.source,
+      lastClose: close,
+      lastBarTime: iso(last.time),
+    };
+  };
+  if (range?.state === RANGE_STATES.RANGING && fin(range.high) && fin(range.low)) {
+    return box(NEGOTIATION_SOURCES.RANGE_DETECTOR, range.high, range.low, range.since ?? null, null);
+  }
+  const endedBar = toMs(lastEnded?.endedBarTime);
+  const sameContract = !lastEnded?.contract || !contract || normalizeEsContract(lastEnded.contract) === contract;
+  if (Number.isFinite(endedBar) && sameContract && lastEnded?.endReason !== ACTIVE_MOVE_END_REASONS.CONTRACT_ROLL) {
+    const from = endedBar + BAR_MS;
+    const since = bars.filter((b) => b.time >= from);
+    if (since.length) {
+      return box(NEGOTIATION_SOURCES.SINCE_LAST_MOVE_ENDED, Math.max(...since.map((b) => b.high)), Math.min(...since.map((b) => b.low)), iso(from), since.length);
+    }
+  }
+  const from = last.time + price.tfMs - NEGOTIATION_FALLBACK_MS;
+  const recent = bars.filter((b) => b.time >= from);
+  return box(NEGOTIATION_SOURCES.LAST_60_MIN, Math.max(...recent.map((b) => b.high)), Math.min(...recent.map((b) => b.low)), iso(recent[0].time), recent.length);
+}
+
 export function resolveEngine29EsActiveMove({
   parent = null,
   candidate = null,
@@ -401,14 +456,19 @@ export function resolveEngine29EsActiveMove({
   const latestClose = latestPriceBar?.close ?? null;
   const points = move ? pointsFor(move.direction, move.startPrice, move.bestPrice, latestClose) : null;
   const ph = move ? phaseOf(move, points, rangeNow, b30, price.source) : null;
+  // #931: no move while ES trades = NEGOTIATING (box in `negotiation`).
+  const negotiation = move ? null : negotiationBox({ range: rangeNow, lastEnded, price, contract: barsContract, now, sessionOpen });
   return {
     schema: ENGINE29_V2_ACTIVE_MOVE_SCHEMA,
     shadowOnly: true,
     evaluatedAt: new Date(now).toISOString(),
     state: move ? move.direction : ACTIVE_MOVE_STATES.NONE,
-    // #913: how the move is doing now (null when NONE); `state` unchanged.
-    phase: ph?.phase ?? null,
-    phaseFlags: ph?.phaseFlags ?? [],
+    // #913: how the move is doing now; `state` unchanged. #931: NEGOTIATING
+    // when NONE and ES is trading (null when NONE and closed / no bars).
+    phase: ph?.phase ?? (negotiation ? ACTIVE_MOVE_PHASES.NEGOTIATING : null),
+    phaseFlags: ph?.phaseFlags ?? (negotiation ? [ACTIVE_MOVE_PHASES.NEGOTIATING] : []),
+    // #931: the box price is negotiating in (null while a move is active).
+    negotiation,
     phaseDetail: ph?.phaseDetail ?? null,
     // #913 headline: points start -> latest finished close now, and the best.
     headline: move

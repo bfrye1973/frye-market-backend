@@ -48,8 +48,13 @@ test("rule (b) small swings: higher high + higher low = BUYERS, last two swings 
   assert.equal(c.schema, ENGINE29_V2_ONE_HOUR_SCHEMA);
   assert.equal(c.available, true);
   const sm = c.smallSwings;
-  assert.equal(sm.structure, "BUYERS");
-  assert.deepEqual([sm.highs, sm.lows], ["HIGHER_HIGH", "HIGHER_LOW"]);
+  // #931: on the card, swings 2 pts apart are EQUAL (equal-swing tolerance 2.0);
+  // without the tolerance the same swings are higher highs + higher lows.
+  assert.equal(sm.structure, "MIXED");
+  assert.deepEqual([sm.highs, sm.lows], ["EQUAL_HIGH", "EQUAL_LOW"]);
+  const raw = oneHourStructure(BUYERS_BARS);
+  assert.equal(raw.structure, "BUYERS");
+  assert.deepEqual([raw.highs, raw.lows], ["HIGHER_HIGH", "HIGHER_LOW"]);
   assert.deepEqual([sm.priorSwingHigh.price, sm.lastSwingHigh.price], [7016, 7018]);
   assert.deepEqual([sm.priorSwingLow.price, sm.lastSwingLow.price], [7007, 7009]);
   assert.equal(sm.decidesStructure, false);
@@ -59,8 +64,11 @@ test("rule (b) small swings: higher high + higher low = BUYERS, last two swings 
 
 test("rule (b) small swings: lower high + lower low = SELLERS", () => {
   const c = card(SELLERS_BARS);
-  assert.equal(c.smallSwings.structure, "SELLERS");
-  assert.deepEqual([c.smallSwings.highs, c.smallSwings.lows], ["LOWER_HIGH", "LOWER_LOW"]);
+  // #931: 2 pts apart = EQUAL on the card; plain compare = lower highs + lower lows.
+  assert.deepEqual([c.smallSwings.highs, c.smallSwings.lows], ["EQUAL_HIGH", "EQUAL_LOW"]);
+  const raw = oneHourStructure(SELLERS_BARS);
+  assert.equal(raw.structure, "SELLERS");
+  assert.deepEqual([raw.highs, raw.lows], ["LOWER_HIGH", "LOWER_LOW"]);
 });
 
 test("rule (b): higher high + lower low = MIXED; equal highs = MIXED; too few swings = NOT_ENOUGH_SWINGS", () => {
