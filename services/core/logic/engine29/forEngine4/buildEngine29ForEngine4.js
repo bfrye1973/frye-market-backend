@@ -157,6 +157,19 @@ function cardProblem(card, schema) {
   return null;
 }
 
+// #919 (additive): the card's v2 stocks evidence. JOINING / NOT_JOINING /
+// UNAVAILABLE, or null when the card has none (a card built before #919, or
+// a squeeze that is not ACTIVE / AT_RISK). A v2 candle that ends after nowMs
+// reads UNAVAILABLE (no lookahead).
+export const FEED_STOCKS_JOIN = Object.freeze({ JOINING: "JOINING", NOT_JOINING: "NOT_JOINING", UNAVAILABLE: "UNAVAILABLE" });
+function stocksJoinOf(card, nowMs) {
+  const v = card?.stocksJoin;
+  if (!FEED_STOCKS_JOIN[v]) return null;
+  if (v === FEED_STOCKS_JOIN.UNAVAILABLE) return v;
+  const end = toMs(card?.stocks?.candleEndUtc);
+  return Number.isFinite(end) && end <= nowMs ? v : FEED_STOCKS_JOIN.UNAVAILABLE;
+}
+
 function unknownBlock(reason, extra = {}) {
   return { value: UNKNOWN, reason, candleStartUtc: null, candleCloseUtc: null, candleTf: null, ...extra };
 }
@@ -203,6 +216,9 @@ function activeMoveBlock(card, nowMs, contract) {
     // #913 (additive): RUNNING / STALLED_IN_RANGE / INSIDE_RANGE / FADING; null when NONE
     // or on a card built before #913. `value` keeps its meaning.
     phase: value === "NONE" ? null : str(card.phase),
+    // #919 (additive): stocks vs the move direction + STOCKS_TURNING flag.
+    stocksJoin: stocksJoinOf(card, nowMs),
+    stocksFlags: Array.isArray(card.stocksFlags) ? card.stocksFlags : [],
   };
 }
 
@@ -217,7 +233,7 @@ function live10mBlock(card, nowMs) {
   if (!value) return unknownBlock("UNKNOWN_CARD_STATE");
   // A relation read against a stale / unavailable Active Move is UNKNOWN.
   const relation = card.activeMove?.stale === true ? UNKNOWN : LIVE10M_RELATION[card.relationToActiveMove] ?? UNKNOWN;
-  return { value, reason: null, ...c.fields, cardState: card.state, direction: card.direction ?? null, relationToMove: relation };
+  return { value, reason: null, ...c.fields, cardState: card.state, direction: card.direction ?? null, relationToMove: relation, stocksJoin: stocksJoinOf(card, nowMs) };
 }
 
 function squeezeBlock(card, nowMs, contract) {
@@ -235,6 +251,7 @@ function squeezeBlock(card, nowMs, contract) {
     cardState: card.state,
     direction: value === "NONE" ? null : card.direction ?? null,
     squeezeId: value === "NONE" ? null : card.current?.id ?? card.last?.id ?? null,
+    stocksJoin: stocksJoinOf(card, nowMs),
   };
 }
 
@@ -387,6 +404,8 @@ function trapOrRejectionEvent(e, ctx) {
     relationToMove: e.relationToMove ?? null,
     session: e.session ?? null,
     contract: normalizeEsContract(e.contract) ?? null,
+    // #919 (additive): did stocks follow the break? (v2 10m at the trap candle)
+    stocksJoin: isTrap && FEED_STOCKS_JOIN[e.stocksJoin] ? e.stocksJoin : null,
   };
 }
 
@@ -418,6 +437,7 @@ function squeezeChangeEvent(e, ctx) {
     relationToMove: null,
     session: null,
     contract: normalizeEsContract(e.contract) ?? null,
+    stocksJoin: FEED_STOCKS_JOIN[e.stocksJoin] ? e.stocksJoin : null,
   };
 }
 

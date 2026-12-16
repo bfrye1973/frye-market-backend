@@ -43,7 +43,8 @@ export function normalizeEsContract(code) {
 
 // Built-in roll config (identical to the file; used when the anchor file falls back).
 // Owner cards the roll display / guard cover (Subminute from the owner 12/08 15:03 AZ card, Sentinel #701).
-export const CONTRACT_ROLL_DEGREES = Object.freeze(["micro", "submicro", "subminute", "minute"]);
+// Minor added 12/16 (owner E2: one price frame; Minor 1 from the Primary 4 end candidate shown in ESH7 like Minute).
+export const CONTRACT_ROLL_DEGREES = Object.freeze(["micro", "submicro", "subminute", "minute", "minor"]);
 export const FALLBACK_CONTRACT_ROLL = Object.freeze({
   id: "es-roll-esz6-esh7-202612",
   fromContract: "ESZ6", toContract: "ESH7",

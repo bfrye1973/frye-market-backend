@@ -27,6 +27,7 @@ import { resolveEngine29Squeeze } from "../v2/buildSqueeze.js";
 import { resolveEngine29OneHour } from "../v2/buildOneHour.js";
 import { buildEngine29LiveTenMinuteCard } from "../v2/buildLiveTenMinuteCard.js";
 import { detectEngine29Range } from "../v2/rangeDetector.js";
+import { loadStockParticipationV2, read1h as readStocks1h, attachStocksEvidence, summarizeStocksSnapshot } from "../v2/stockParticipation.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -259,6 +260,7 @@ export async function buildEngine29CrossMarketStress({
     buildOneHourV2: resolveEngine29OneHour,
     buildLiveTenMinuteCardV2: buildEngine29LiveTenMinuteCard,
     detectRangeV2: detectEngine29Range,
+    loadStocksV2: loadStockParticipationV2,
     ...deps,
   };
   const market =
@@ -396,6 +398,18 @@ export async function buildEngine29CrossMarketStress({
         now,
       }), []);
 
+  // v2 stocks read (#919), SHADOW ONLY, EVIDENCE ONLY: Engine 25's v2 10m /
+  // 1h index cards through the existing read-only v2 path (readV2RepoPath).
+  // Never v1 numbers. Feeds the 1H participation check; on the other cards
+  // it only adds stocks / stocksJoin (attached after they are built).
+  // Errors kept out of laneErrors.
+  const stocksSnapshot =
+    await runOptionalLane("vnextStocks", () => lanes.loadStocksV2({ now }), []);
+  const stocksOk = !isLaneBuildError(stocksSnapshot) && stocksSnapshot && typeof stocksSnapshot === "object";
+  if (stocksOk && (stocksSnapshot.calls?.latest || stocksSnapshot.calls?.history)) {
+    console.log(`[engine29] STOCKS_V2 reads latest=${stocksSnapshot.calls.latest} history=${stocksSnapshot.calls.history} loaded=${stocksSnapshot.loaded} reason=${stocksSnapshot.reason ?? "none"}`);
+  }
+
   // ES Active Move card (#824), SHADOW ONLY: state from the live 30m Parent,
   // plus start / best price and points. Errors kept out of laneErrors.
   const vnextActiveMove =
@@ -485,10 +499,25 @@ export async function buildEngine29CrossMarketStress({
       lanes.buildOneHourV2({
         bars1h: { bars: esAnchor?.structure?.tactical?.bars || [], contract: esAnchor?.resolvedSymbol ?? null, freshness: esAnchor?.tacticalFreshness || null },
         engine18: engine18Read,
-        // #887: Engine 25 1h participation check (file read, read-only)
-        participation: engine25Participation || lanes.readParticipation(),
+        // #887 participation check; source = the v2 1h stocks read (#919)
+        stocks1h: stocksOk && stocksSnapshot.loaded
+          ? readStocks1h({ readings: stocksSnapshot.readings, now })
+          : { status: "UNAVAILABLE", reason: stocksOk ? stocksSnapshot.reason ?? "V2_NOT_LOADED" : "V2_LANE_ERROR" },
         now,
       }), []);
+
+  // #919: stocks evidence on Live 10m, Active Move, Squeeze and new trap /
+  // squeeze events. Adds fields only; never changes a card state.
+  const vnextStocks =
+    await runOptionalLane("vnextStocksAttach", () => {
+      const snapshot = stocksOk ? stocksSnapshot : { loaded: false, reason: "V2_LANE_ERROR", readings: [] };
+      attachStocksEvidence({
+        cards: { liveTenMinute: vnextLiveTenMinuteCard, activeMove: vnextActiveMove, squeeze: vnextSqueeze, levelsTraps: vnextLevelsTraps },
+        snapshot,
+        now,
+      });
+      return summarizeStocksSnapshot(snapshot, now);
+    }, []);
 
   const squeezeV2Observation =
     await runOptionalLane("squeezeV2Observation", () =>
@@ -653,6 +682,7 @@ export async function buildEngine29CrossMarketStress({
         foundations: vnextFoundations,
         // #913: shared range detector (no bars, box + detail only)
         range: vnextRange,
+        stocks: vnextStocks,
         cards: {
           activeMove: vnextActiveMove,
           levelsTraps: vnextLevelsTraps,
