@@ -120,20 +120,20 @@ test("stocksJoin: JOINING = same side as the direction; NOT_JOINING = other side
   assert.equal(stocksText(closed, "UP", stocksJoinFor(closed, "UP")), "stocks n/a (stock market closed)");
 });
 
-test("STOCKS_TURNING: during a DOWN move sectors improve on each of the last 2 finished 10m candles (mirror UP); flag only", () => {
+test("STOCKS_TURNING: during a DOWN move sectors improve on each of the last 3 finished 10m candles (mirror UP); flag only", () => {
   const s = AZ("16", "10:00");
   const now = s + TEN + 2 * MIN;
-  const improving = [R({ startMs: s - 2 * TEN, pattern: "WWWWWWWWWWW" }), R({ startMs: s - TEN, pattern: "MWWWWWWWWWW" }), R({ startMs: s, pattern: "MMMWWWWWWWW" })];
+  const improving = [R({ startMs: s - 3 * TEN, pattern: "WWWWWWWWWWW" }), R({ startMs: s - 2 * TEN, pattern: "MWWWWWWWWWW" }), R({ startMs: s - TEN, pattern: "MMWWWWWWWWW" }), R({ startMs: s, pattern: "MMMMWWWWWWW" })];
   const r = read10m({ readings: improving, now });
   assert.equal(stocksTurning(r, "DOWN"), true);
   assert.equal(stocksTurning(r, "UP"), false);
   // only one improving step -> no flag
-  const once = [R({ startMs: s - 2 * TEN, pattern: "MWWWWWWWWWW" }), R({ startMs: s - TEN, pattern: "MWWWWWWWWWW" }), R({ startMs: s, pattern: "MMMWWWWWWWW" })];
+  const once = [R({ startMs: s - 3 * TEN, pattern: "WWWWWWWWWWW" }), R({ startMs: s - 2 * TEN, pattern: "MWWWWWWWWWW" }), R({ startMs: s - TEN, pattern: "MWWWWWWWWWW" }), R({ startMs: s, pattern: "MMMWWWWWWWW" })];
   assert.equal(stocksTurning(read10m({ readings: once, now }), "DOWN"), false);
   // missing middle candle -> no flag
-  assert.equal(stocksTurning(read10m({ readings: [improving[0], improving[2]], now }), "DOWN"), false);
+  assert.equal(stocksTurning(read10m({ readings: [improving[0], improving[1], improving[3]], now }), "DOWN"), false);
   // mirror: UP move, sectors worsening twice
-  const worsening = [R({ startMs: s - 2 * TEN, pattern: "SSSSSSSSSSS" }), R({ startMs: s - TEN, pattern: "MSSSSSSSSSS" }), R({ startMs: s, pattern: "WMSSSSSSSSS" })];
+  const worsening = [R({ startMs: s - 3 * TEN, pattern: "SSSSSSSSSSS" }), R({ startMs: s - 2 * TEN, pattern: "MSSSSSSSSSS" }), R({ startMs: s - TEN, pattern: "WSSSSSSSSSS" }), R({ startMs: s, pattern: "WMSSSSSSSSS" })];
   assert.equal(stocksTurning(read10m({ readings: worsening, now }), "UP"), true);
 });
 
@@ -161,7 +161,7 @@ function cardsAt(now) {
 test("attach: adds stocks / stocksJoin / text; never changes a card state, phase, direction or event type", () => {
   const s = AZ("16", "09:00");
   const now = s + TEN + 2 * MIN; // 09:12
-  const readings = [R({ startMs: s - 2 * TEN, pattern: "WWWWWWWWWWW" }), R({ startMs: s - TEN, up: 30, vol: 30, pattern: "MWWWWWWWWWW" }), R({ startMs: s, up: 30, vol: 30, pattern: "MMMWWWWWWWS" })];
+  const readings = [R({ startMs: s - 3 * TEN, pattern: "WWWWWWWWWWW" }), R({ startMs: s - 2 * TEN, pattern: "WWWWWWWWWWS" }), R({ startMs: s - TEN, up: 30, vol: 30, pattern: "MWWWWWWWWWS" }), R({ startMs: s, up: 30, vol: 30, pattern: "MMMWWWWWWWS" })];
   const cards = cardsAt(now);
   const before = JSON.parse(JSON.stringify(cards));
   attachStocksEvidence({ cards, snapshot: { loaded: true, readings }, now });
@@ -176,7 +176,7 @@ test("attach: adds stocks / stocksJoin / text; never changes a card state, phase
   assert.equal(L.stocksText, "stocks not joining (7 of 11 sectors weak)");
   assert.equal(L.stocks.candleStartUtc, isoS(s));
   assert.equal(A.stocksJoin, "JOINING");
-  assert.deepEqual(A.stocksFlags, ["STOCKS_TURNING"], "sectors improved twice during a DOWN move");
+  assert.deepEqual(A.stocksFlags, ["STOCKS_TURNING"], "sectors improved 3 times in a row during a DOWN move");
   assert.equal(Q.stocksJoin, "NOT_JOINING");
   // a squeeze that is not ACTIVE / AT_RISK carries no stocks read
   const idle = cardsAt(now);
@@ -216,13 +216,14 @@ test("attach: v2 not loaded = UNAVAILABLE with the reason; never v1 numbers; nev
 
 // ---------- loader ----------
 
-test("loader: latest at most once per 60 s; the 2 earlier candles and the last hour's candle from history, bounded; misses remembered", async () => {
+test("loader: latest at most once per 60 s; the 3 earlier candles and the last hour's candle from history, bounded; misses remembered", async () => {
   resetStockParticipationMemory();
   const s = AZ("16", "09:40"); // latest candle 09:40-09:50 AZ
   const files = {
     "data/engine25_cards_v2.json": v2File({ startMs: s }),
     [historyPath(s - TEN)]: v2File({ startMs: s - TEN }),
     [historyPath(s - 2 * TEN)]: v2File({ startMs: s - 2 * TEN }),
+    [historyPath(s - 3 * TEN)]: v2File({ startMs: s - 3 * TEN }),
     // the hour 08:30-09:30 AZ is carried by the 09:20 candle
     [historyPath(AZ("16", "09:20"))]: v2File({ startMs: AZ("16", "09:20"), hour: { startMs: AZ("16", "08:30"), endMs: AZ("16", "09:30"), up: 30, vol: 30 } }),
   };
@@ -236,7 +237,7 @@ test("loader: latest at most once per 60 s; the 2 earlier candles and the last h
   assert.ok(a.calls.history <= MAX_HISTORY_READS_PER_BUILD);
   // 09:20 is both the candle 2 back and the hour's candle: read once
   assert.equal(historyPath(s - 2 * TEN), historyPath(AZ("16", "09:20")));
-  assert.deepEqual(calls.sort(), ["data/engine25_cards_v2.json", historyPath(s - 2 * TEN), historyPath(s - TEN)].sort());
+  assert.deepEqual(calls.sort(), ["data/engine25_cards_v2.json", historyPath(s - 3 * TEN), historyPath(s - 2 * TEN), historyPath(s - TEN)].sort());
   const sum = summarizeStocksSnapshot(a, now);
   assert.equal(sum.tenMinute.status, "AVAILABLE");
   assert.equal(sum.tenMinute.sectorTurn.compared, 11);

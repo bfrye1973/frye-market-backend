@@ -51,7 +51,7 @@ export const STOCKS_1H_MAX_AGE_MS = 90 * 60 * 1000;
 export const STOCKS_ACCEPTED_VIEW_STATUS = Object.freeze(["OK"]);
 // STOCKS_TURNING: sectors improve (mirror: worsen) on each of the last N
 // finished 10m candle-to-candle comparisons.
-export const STOCKS_TURNING_CANDLES = 2;
+export const STOCKS_TURNING_CANDLES = 3; // owner Dec 16: 2 was noisy on the Dec 14 replay (about 5 flags each way)
 // Loader limits.
 export const LATEST_CACHE_MS = 60 * 1000;
 export const MISS_CACHE_MS = 15 * 60 * 1000;
@@ -425,7 +425,8 @@ export async function loadStockParticipationV2({
     // Fill in the earlier candles this read needs (turn history + last hour), bounded.
     const newestStart = toMs(newest.candleStartUtc);
     const want = [];
-    for (let k = 1; k <= STOCKS_TURNING_CANDLES; k += 1) want.push(newestStart - k * TEN_MIN_MS);
+    const turnCount = STOCKS_TURNING_CANDLES; // these are always read (bounded); hour candles come after
+    for (let k = 1; k <= turnCount; k += 1) want.push(newestStart - k * TEN_MIN_MS);
     const haveHour = known.some((r) => r.oneHour && toMs(r.oneHour.hourEndUtc) <= t && t - toMs(r.oneHour.hourEndUtc) <= STOCKS_1H_MAX_AGE_MS);
     if (!haveHour) {
       // A finished hour is carried by the candle whose end is the hour end (:30 or :00 AZ).
@@ -451,8 +452,9 @@ export async function loadStockParticipationV2({
         memory.misses.set(key, wall);
         if (f?.error) errors.push(`V2_HISTORY_FILE:${key}:${f.error}`);
       }
-      // A found hour ends the search for older hour candles.
-      if (!haveHour && c?.oneHour) break;
+      // A found hour ends the search for older hour candles, but never cuts
+      // the turn-history candles short (they come first in `want`).
+      if (!haveHour && c?.oneHour && want.indexOf(s) >= turnCount) break;
     }
     // Forget old readings.
     for (const [k] of memory.readings) if (t - toMs(k) > MEMORY_KEEP_MS) memory.readings.delete(k);
