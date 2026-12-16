@@ -25,6 +25,7 @@ Hard rules:
 - Faint candles are still forming; never treat them as closed. Only finished candles count.
 - RANGING = price has been moving sideways inside a box (touched both the top and the bottom) — give the box high, low and since when. A wiggle inside a box is not a trend, even if a card still shows a move.
 - Move phase: FRESH = just started / just broke out; RUNNING = still making new bests; TIRING = no new best for a while, smaller candles, overlapping; FADING = gave back more than half of the move; NONE = no move.
+- ROUND NUMBERS (Brian, Dec 16 2026): the 100-point levels (6,900, 7,000, 7,100, 7,200 ...) are hard levels. Price tends to hang around them and they are hard to break. When the ROUND NUMBER fact says price is near one, be alert: say in lastHour that price is near that level and whether it is HOLDING above, HOLDING below, TESTING it (back and forth), REJECTED from it, or BROKE THROUGH it (a finished candle closed clearly through and stayed), and fill "roundNumber".
 - The owner-labeled EXAMPLES and approved LESSONS below outrank your own habits.
 
 Answer with ONE JSON object and nothing else:
@@ -38,6 +39,7 @@ Answer with ONE JSON object and nothing else:
     "live10m":    { "agree": "YES" | "NO", "why": "one sentence" },
     "oneHour":    { "agree": "YES" | "NO", "why": "one sentence" }
   },
+  "roundNumber": { "level": number, "read": "HOLDING_ABOVE" | "HOLDING_BELOW" | "TESTING" | "REJECTED" | "BROKE_THROUGH" } or null (null when price is not near a 100 level),
   "changeMyMind": "the exact price or candle close that would change this read",
   "numbersUsed": [every price you wrote above, as numbers]
 }`;
@@ -80,9 +82,24 @@ export function factLines(f) {
 }
 
 /** The text that goes with the pictures. */
+// Owner Dec 16 2026: 100-point levels are hard levels; the AI is told when price is near one.
+export const ROUND_NUMBER_STEP = 100;
+export const ROUND_NUMBER_NEAR_PTS = 15;
+export function roundNumberFact(price) {
+  const p = Number(price);
+  if (!Number.isFinite(p)) return null;
+  const level = Math.round(p / ROUND_NUMBER_STEP) * ROUND_NUMBER_STEP;
+  const dist = Math.round((p - level) * 4) / 4;
+  if (Math.abs(dist) > ROUND_NUMBER_NEAR_PTS) return null;
+  const where = dist === 0 ? "at" : dist > 0 ? `${dist} pts above` : `${-dist} pts below`;
+  return { level, dist, text: `ROUND NUMBER: ES price is ${where} the round number ${level} (a hard 100-point level; price tends to hang around it). Be alert: is it holding, testing, rejected or breaking through?` };
+}
+
 export function buildUserText({ asOfIso, price, lines = [], examples = "", lessons = "" }) {
   const L = [];
   L.push(`MOMENT: 10m close ${v(azHm(asOfIso))} AZ (${v(asOfIso)}; Arizona = UTC-7). ES price ${v(price)}.`);
+  const rn = roundNumberFact(price);
+  if (rn) L.push(rn.text);
   L.push("", "PICTURES (Engine 3's, in this order): 1) ES 5m, last 2 hours. 2) ES 10m, ~1.5 days. 3) ES 1h, last 5 days.");
   L.push("", "FACTS — ENGINE 29 CARDS (exact, finished candles only):", ...lines.map((s) => `- ${s}`));
   if (String(examples).trim()) L.push("", "EXAMPLES (labeled by Brian):", String(examples).trim());

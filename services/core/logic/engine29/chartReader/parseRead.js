@@ -9,6 +9,7 @@ import { TREND_VALUES, MOVE_VALUES, AGREE_VALUES, AGREE_CARDS, READ_FIELDS } fro
 
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const q4 = (x) => Math.round(x * 4) / 4;
+export const ROUND_NUMBER_READS = Object.freeze(["HOLDING_ABOVE", "HOLDING_BELOW", "TESTING", "REJECTED", "BROKE_THROUGH"]);
 export const PICTURE_MARGIN_PTS = 15; // same margin as Engine 3's Chart Reader
 
 // Descriptive uses that contain a trade word but are not a call.
@@ -48,6 +49,12 @@ export function checkEngine29Read(text, { factsText = "", pictureNumbers = [] } 
     if (!a || !AGREE_VALUES.includes(a.agree)) hard.push(`BAD_AGREE_${k}`);
   }
   if (typeof read.lastHour !== "string" || !read.lastHour.trim()) hard.push("EMPTY_lastHour");
+  // Optional (owner Dec 16 2026): roundNumber { level: a 100 multiple, read }. A bad value is dropped and flagged, never fatal.
+  if (read.roundNumber !== null && read.roundNumber !== undefined) {
+    const rn = read.roundNumber;
+    const okRn = rn && typeof rn === "object" && fin(rn.level) && rn.level % 100 === 0 && ROUND_NUMBER_READS.includes(rn.read);
+    if (!okRn) { soft.push("BAD_ROUND_NUMBER"); read.roundNumber = null; }
+  }
   const cmm = String(read.changeMyMind ?? "");
   if (!factPrices(cmm).length && !/\b\d{1,2}:\d{2}\b/.test(cmm)) soft.push("CHANGE_MY_MIND_NOT_EXACT");
   if (hasTradeWords(prose(read))) hard.push("TRADE_CALL_WORDING");
@@ -57,6 +64,7 @@ export function checkEngine29Read(text, { factsText = "", pictureNumbers = [] } 
   const drawn = (Array.isArray(pictureNumbers) ? pictureNumbers : []).filter(fin);
   const lo = drawn.length ? Math.min(...drawn) : null, hi = drawn.length ? Math.max(...drawn) : null;
   const rangeNums = read.range && typeof read.range === "object" ? [read.range.high, read.range.low] : [];
+  if (read.roundNumber && fin(read.roundNumber.level)) facts.add(q4(read.roundNumber.level)); // a 100 level is always a fact
   const used = [...new Set([...(Array.isArray(read.numbersUsed) ? read.numbersUsed : []), ...rangeNums].map(Number).concat(factPrices(prose(read))))].filter(fin);
   const unsupported = used.filter((x) => x >= 1000 && !facts.has(q4(x)) && !(fin(lo) && fin(hi) && x >= lo - PICTURE_MARGIN_PTS && x <= hi + PICTURE_MARGIN_PTS));
   if (unsupported.length) soft.push("NUMBER_NOT_IN_FACTS_OR_PICTURE");
