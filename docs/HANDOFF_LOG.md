@@ -1323,3 +1323,9 @@ Newest at the bottom. One short entry per work session.
 - Graded Dec 15 and the missing Dec 14 note on the restored owner file (#892), ESH7 bars. 6988–7034 err +1.0 (dead on, 7000 inside held 5.5 h); 7082–7130 from below −9.3 (high 7126 at the 7130 edge) and a 2-pt edge turn −23.5. Day avg 11.3; running 11.2 over 27 visits.
 - New auto lesson A3: the 20:50Z close bar pokes 19–43 under the bottom edge (Dec 10, 11, 14, 15) and price comes back next session — not a broken zone, not a reason to widen.
 - For the owner: fights land on the approach side (7186–7226 lower half from below on Dec 14, against A1's upper half from above) — a rule-3 nudge from one direction would be wrong for the other; owner to decide. Lesson 7 vs file (7186–7226) still open. New owner zones 6892–6944 / 6790–6838 to be graded on first visit.
+
+## 2026-12-16 — Engine 29 developer (Claude): range detector, Active Move phase, Live 10m RANGE (#913)
+- Backend PR #916 (branch `engine29-range-phase-20261216`), dashboard PR Frye-Dashboard #337. Shadow only, 0 new data calls in the build, v1 golden byte-identical.
+- New shared `logic/engine29/v2/rangeDetector.js` (box ≤ 2.0 × typical 30m range of last 48 bars, ≥ 6 finished 30m bars, both sides touched with ≥ 2 side changes, 5m close outside ends it); `vnext.range`. Active Move `phase` RUNNING / STALLED_IN_RANGE (2 bars without a new best + box) / INSIDE_RANGE / FADING (> 50% give-back) + `headline`; Live 10m `RANGE`; Engine 4 feed RANGE → STALL (`cardState` RANGE), `activeMove.phase` added.
+- Replay Dec 14–16 (local, 3 read-only `futures/ohlc` calls, not committed): Dec 16 box 6,986–7,017.75 from 00:03 AZ, Active Move STALLED_IN_RANGE, Live 10m RANGE; Dec 15 UP from 7,085 FADING at 07:03. Picture outside the repo.
+- Waits on the owner: constants OK? INSIDE_RANGE fallback (last 6 bars) OK? New best inside a box → RUNNING briefly: keep? Merge #916 then #337 (not at a zone).
