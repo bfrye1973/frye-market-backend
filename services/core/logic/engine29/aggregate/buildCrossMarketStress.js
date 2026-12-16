@@ -27,7 +27,7 @@ import { resolveEngine29Squeeze } from "../v2/buildSqueeze.js";
 import { resolveEngine29OneHour } from "../v2/buildOneHour.js";
 import { buildEngine29LiveTenMinuteCard } from "../v2/buildLiveTenMinuteCard.js";
 import { detectEngine29Range } from "../v2/rangeDetector.js";
-import { loadStockParticipationV2, read1h as readStocks1h, attachStocksEvidence, summarizeStocksSnapshot } from "../v2/stockParticipation.js";
+import { loadStockParticipationV2, ENGINE29_STOCKS_CACHE_FILE, read1h as readStocks1h, attachStocksEvidence, summarizeStocksSnapshot } from "../v2/stockParticipation.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -260,7 +260,8 @@ export async function buildEngine29CrossMarketStress({
     buildOneHourV2: resolveEngine29OneHour,
     buildLiveTenMinuteCardV2: buildEngine29LiveTenMinuteCard,
     detectRangeV2: detectEngine29Range,
-    loadStocksV2: loadStockParticipationV2,
+    // #931: readings kept between builds (each build is a new process).
+    loadStocksV2: (args) => loadStockParticipationV2({ stateFile: ENGINE29_STOCKS_CACHE_FILE, ...args }),
     ...deps,
   };
   const market =

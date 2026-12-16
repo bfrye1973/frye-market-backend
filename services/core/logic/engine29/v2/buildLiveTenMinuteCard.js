@@ -54,6 +54,27 @@ export const LIVE_TEN_MINUTE_RELATIONS = Object.freeze({
 
 export const LIVE_TEN_MINUTE_FLOW_NOT_AVAILABLE = "NOT_AVAILABLE";
 
+// #931 (owner Dec 16 2026 11:34 AZ): IMPULSE needs a real move. The read's
+// UP / DOWN impulse is shown as IMPULSE only when BOTH hold on the newest
+// finished 10m candle:
+//   1. size: its move (close vs the previous finished close) is at least
+//      IMPULSE_TYPICAL_MULT x the typical 10m candle (average high - low of
+//      the IMPULSE_TYPICAL_BARS finished 10m candles before it, the last 2 h);
+//   2. break: it closes above the highest high (UP) / below the lowest low
+//      (DOWN) of the IMPULSE_BREAK_BARS finished 10m candles before it (the
+//      last hour).
+// Otherwise the card reads HOLDING (same direction). No bars to check = not
+// proven = HOLDING. Starting values; owner tunes.
+export const IMPULSE_TYPICAL_MULT = 1.0;
+export const IMPULSE_TYPICAL_BARS = 12; // 2 hours of finished 10m candles
+export const IMPULSE_BREAK_BARS = 6; // the last hour of finished 10m candles
+export const IMPULSE_CHECK_REASONS = Object.freeze({
+  REAL_MOVE: "REAL_MOVE",
+  MOVE_SMALLER_THAN_TYPICAL_10M: "MOVE_SMALLER_THAN_TYPICAL_10M",
+  NO_BREAK_OF_LAST_HOUR: "NO_BREAK_OF_LAST_HOUR",
+  NOT_ENOUGH_10M_BARS: "NOT_ENOUGH_10M_BARS",
+});
+
 const C = LIVE_TEN_MINUTE_CARD_STATES;
 const STATE_FROM_READ = Object.freeze({
   [READ.UNAVAILABLE]: C.UNAVAILABLE,
@@ -103,6 +124,45 @@ export function liveTenMinuteRange({ range = null, bars10m = [], now = Date.now(
   return { inRange: true, reason: null };
 }
 
+const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
+
+// #931: is the read's impulse a real move? Finished 10m bars only, up to the
+// read's newest finished bar (never a later or forming bar).
+export function liveTenMinuteImpulseCheck({ direction, bars10m = [], latestBarTime = null, now = Date.now() } = {}) {
+  const R = IMPULSE_CHECK_REASONS;
+  const latestMs = Date.parse(latestBarTime ?? "");
+  const bars = finishedBars(bars10m, "10m", now)
+    .filter((b) => Number.isFinite(b.high) && Number.isFinite(b.low) && Number.isFinite(b.close))
+    .filter((b) => !Number.isFinite(latestMs) || b.time <= latestMs);
+  const cur = bars.at(-1);
+  const prior = bars.slice(0, -1);
+  const base = { passed: false, direction, constants: { typicalMult: IMPULSE_TYPICAL_MULT, typicalBars: IMPULSE_TYPICAL_BARS, breakBars: IMPULSE_BREAK_BARS } };
+  if (!cur || (Number.isFinite(latestMs) && cur.time !== latestMs) || prior.length < IMPULSE_TYPICAL_BARS) {
+    return { ...base, reason: R.NOT_ENOUGH_10M_BARS, barTime: iso(cur?.time) };
+  }
+  const typicalBars = prior.slice(-IMPULSE_TYPICAL_BARS);
+  const typical = typicalBars.reduce((s, b) => s + (b.high - b.low), 0) / typicalBars.length;
+  const needPts = IMPULSE_TYPICAL_MULT * typical;
+  const up = direction === "UP";
+  const movePts = (cur.close - prior.at(-1).close) * (up ? 1 : -1);
+  const hour = prior.slice(-IMPULSE_BREAK_BARS);
+  const breakLevel = up ? Math.max(...hour.map((b) => b.high)) : Math.min(...hour.map((b) => b.low));
+  const broke = up ? cur.close > breakLevel : cur.close < breakLevel;
+  const bigEnough = movePts >= needPts;
+  return {
+    ...base,
+    passed: bigEnough && broke,
+    reason: !bigEnough ? R.MOVE_SMALLER_THAN_TYPICAL_10M : !broke ? R.NO_BREAK_OF_LAST_HOUR : R.REAL_MOVE,
+    barTime: iso(cur.time),
+    close: cur.close,
+    movePts: r2(movePts),
+    typical10mRangePts: r2(typical),
+    needPts: r2(needPts),
+    breakLevel,
+    closeBrokeLastHour: broke,
+  };
+}
+
 export function buildEngine29LiveTenMinuteCard({
   read = null, // this build's v2 live 10m read (marketCharacter.vnext.liveTenMinute)
   activeMove = null, // this build's ES Active Move card (vnext.cards.activeMove)
@@ -113,7 +173,11 @@ export function buildEngine29LiveTenMinuteCard({
 } = {}) {
   const readOk = Boolean(read) && !isLaneBuildError(read) && read.schema === ENGINE29_V2_LIVE_SCHEMA;
   const mapped = readOk ? STATE_FROM_READ[read.state] : undefined;
-  const underlying = mapped ?? C.UNAVAILABLE;
+  // #931: the read's IMPULSE must be a real move (size + break), else HOLDING.
+  const impulseCheck = mapped === C.IMPULSE
+    ? liveTenMinuteImpulseCheck({ direction: read.direction, bars10m, latestBarTime: read.latestCompletedBarTime, now })
+    : null;
+  const underlying = impulseCheck && !impulseCheck.passed ? C.HOLDING : mapped ?? C.UNAVAILABLE;
   const rangeCheck = underlying !== C.UNAVAILABLE ? liveTenMinuteRange({ range, bars10m, now }) : { inRange: false, reason: "READ_UNAVAILABLE" };
   const state = rangeCheck.inRange ? C.RANGE : underlying;
   const unavailableReason = !read ? "NO_LIVE_10M_READ"
@@ -139,8 +203,11 @@ export function buildEngine29LiveTenMinuteCard({
     direction,
     unavailableReason,
     readState: readOk ? read.state ?? null : null,
-    // #913: what the card would read without the RANGE check.
+    // #913: what the card would read without the RANGE check (after the #931
+    // impulse check).
     underlyingState: underlying,
+    // #931: why a read impulse is / is not shown as IMPULSE (null when the read is no impulse).
+    impulseCheck,
     range: rangeCheck.inRange
       ? { high: range.high, low: range.low, since: range.since, bars: range.bars, text: `RANGE — chopping ${fmt(range.low)}–${fmt(range.high)}` }
       : null,

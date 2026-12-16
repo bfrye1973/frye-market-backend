@@ -230,19 +230,20 @@ test("Live 10m: RANGING box + 10m inside = RANGE with the box in the text; a 10m
   const inside = [bar(from, 7004, 7012, 7005, 7010), bar(from + 10 * MIN, 7006, 7014, 7010, 7012)];
   const card = buildEngine29LiveTenMinuteCard({ read: read(now), now, sessionOpen: always, range, bars10m: inside });
   assert.equal(card.state, C.RANGE);
-  assert.equal(card.underlyingState, C.IMPULSE);
+  // #931: two 10m bars cannot prove an impulse (needs 2 h before the newest) -> HOLDING underneath
+  assert.equal(card.underlyingState, C.HOLDING);
   assert.equal(card.readState, "UP_IMPULSE");
   assert.equal(card.range.text, "RANGE — chopping 7,000–7,016");
   const outside = [bar(from, 7004, 7012, 7005, 7010), bar(from + 10 * MIN, 7010, 7022, 7011, 7019)];
   const broke = buildEngine29LiveTenMinuteCard({ read: read(now), now, sessionOpen: always, range, bars10m: outside });
-  assert.equal(broke.state, C.IMPULSE);
+  assert.equal(broke.state, C.HOLDING); // #931: impulse not proven on 2 bars
   assert.equal(broke.rangeCheck.reason, "CLOSED_OUTSIDE_BOX_10M");
   assert.equal(broke.range, null);
   // a forming 10m bar outside the box is not used
   const forming = buildEngine29LiveTenMinuteCard({ read: read(now), now, sessionOpen: always, range, bars10m: [...inside, bar(from + 20 * MIN, 7010, 7030, 7011, 7029)] });
   assert.equal(forming.state, C.RANGE);
   // no range / not ranging / unavailable read: unchanged
-  assert.equal(buildEngine29LiveTenMinuteCard({ read: read(now), now, sessionOpen: always }).state, C.IMPULSE);
+  assert.equal(buildEngine29LiveTenMinuteCard({ read: read(now), now, sessionOpen: always }).state, C.HOLDING); // #931: no bars = not proven
   assert.equal(buildEngine29LiveTenMinuteCard({ read: { ...read(now), state: "UNAVAILABLE" }, now, sessionOpen: always, range, bars10m: inside }).state, C.UNAVAILABLE);
 });
 
