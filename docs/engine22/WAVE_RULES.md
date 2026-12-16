@@ -40,6 +40,15 @@ Long-term rules for the whole of Engine 22: every degree, every bot, every contr
 6. **Every owner chart goes to the bots (owner 12/15 12:50 AZ: "Every chart I send you goes to the bots. Do not forget and lock this in.").** Every chart picture the owner sends the lead engineer (Claude) is, the same turn: (a) handed to every Engine 22 bot working on that question, as the answer key to study first; (b) logged in `knowledge/IMAGES.md` and stored on the server's knowledge images folder (owner key) so every bot reads it on every run; (c) tied to a lesson / example when it teaches one. No bot is asked to learn a move without the owner's chart of it.
 5. **Pictures, not paragraphs (owner 12/15 12:46 AZ: "I want him to send me pictures, not explain to me in text").** Every status, decision and alarm message is a chart image (Pushover attachment): 10m candles with the owner zones and midlines, the labels (owner count and Bot Count) at the real bar highs / lows, the six fib boxes of the active wave, and the watched wave end circled; text is at most one short line. The bot reads the candles (pictures + bars) to label swings; every price on the picture is a real bar high / low or a box computed from those labels.
 
+**E7. Cards are an interface: no change without the readers and the owner (owner 12/16 10:21 AZ: "fix the cards then lock the rule and create rule").** Engine 3 v7, Engine 29, Engine 6 (advisory) and Engine 27 read the Engine 22 cards. Before any change to a card (a field, a wave name, a stage, wording a reader parses, or the price frame):
+1. List every engine that reads that card.
+2. Their tests and the card-readers guard (`services/core/tests/engine22CardReadersGuard.test.js`) pass. The guard fails the PR when any card from a decision on or after 12/16 is not readable by Engine 3 v7 or Engine 29.
+3. Tell the owner in one line what changes and who reads it, and wait for his OK.
+4. Only the change he asked for. Nothing extra.
+5. Wave names stay W1–W5 or A–C, direction UP or DOWN.
+
+**Why (12/16):** PR #917 gave the Submicro card a made-up wave name (LEG1_PULLBACK). The shared reader returned SUBMICRO_CARD_SHAPE_UNKNOWN, and Engine 29 / Engine 3 v7 showed "Submicro: not available" from 08:46 AZ until the fix. Nobody checked the readers, and #917 also changed cards the owner had not asked about.
+
 **Why (12/15):** the Minute and Micro counts were DEAD from about 09:00 AZ; the gate said OK (stop line owner-removed), so P16 reminders never fired; the AI reader sent 7 coded CONFLICT pushes the owner did not notice; the Learner's 12/14 grading sat in an unmerged PR; the 63.75 contract gap made a broken count look alive on the owner's chart. Owner: "It's an absolute waste of time if they're just looking at the engine 22 and doing nothing."
 
 ## P1. Core rules (never broken) and degrees

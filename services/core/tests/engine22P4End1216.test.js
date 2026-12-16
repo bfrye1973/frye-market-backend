@@ -28,6 +28,7 @@ test("cards: Minor / Minute up candidates, Submicro leg-1 pullback, six boxes, A
   assert.deepEqual(r.minute.levels.map(l => l.price + K), [6987, 7027, 7059.5, 7092, 7138, 7196.75]);
   assert.deepEqual(r.submicro.levels.map(l => l.price + K), [6995.25, 6981.25, 6970, 6958.75, 6942.75, 6922.25]);
   assert.equal(r.micro.stage, b.micro.stage);
+  assert.deepEqual([r.submicro.activeWave, r.submicro.direction, r.submicro.w1.length], ["W2", "DOWN", 95.5]); // shared reader shape
   for (const d of ["minor", "minute", "submicro"]) {
     assert.equal(r[d].invalidation.price + K, 6922.25);
     assert.equal(r[d].killRule.ownerRemoved, true);

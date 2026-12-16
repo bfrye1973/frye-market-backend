@@ -2274,7 +2274,9 @@ export function applyP4End1216V1(cards, dec, t) {
   minute.next = {status: "NOW", label: `MINUTE (i) UP — BOXES: RETRACEMENT OF THE MICRO DROP ${d(P4E.microHigh)} -> ${d(S)}`,
     rows: [{row: "NOW", status: "IN_PROGRESS", wave: "W1", mark: "(i)", direction: "UP", numbersPublished: true, displayOnly: true, levels: minute.levels, label: `MINUTE (i) UP — RETRACEMENT OF THE MICRO DROP ${d(P4E.microHigh)} -> ${d(S)}`}]};
   const len = tick(P4E.leg1High - S);
-  const submicro = {degree: "submicro", activeWave: "LEG1_PULLBACK", direction: "UP", stage: P4_END_1216_STAGES.submicro, status: "SUBMICRO_LEG1_PULLBACK",
+  // Shape (Engine 3 v7 / Engine 29 reader): activeWave W2 DOWN = the pullback of leg 1 (W1 up), so the shared reader reads it.
+  const submicro = {degree: "submicro", activeWave: "W2", direction: "DOWN", stage: P4_END_1216_STAGES.submicro, status: "SUBMICRO_LEG1_PULLBACK",
+    w1: {low: startAt, high: {price: P4E.leg1High, dateAz: P4E.leg1DateAz, timeAz: P4E.leg1TimeAz}, length: tick(P4E.leg1High - S)},
     headline: `SUBMICRO — first leg up ${d(S)} -> ${d(P4E.leg1High)} (${f2(len)}), pullback now (bot read; owner labels next). The old blue A-B-C moved up to Micro`,
     waves: [{wave: 1, mark: "leg 1", from: startAt, to: {price: P4E.leg1High, dateAz: P4E.leg1DateAz, timeAz: P4E.leg1TimeAz}, length: len, status: "COMPLETE"},
       {wave: 2, mark: "pullback", from: {price: P4E.leg1High, dateAz: P4E.leg1DateAz, timeAz: P4E.leg1TimeAz}, to: null, status: "DEVELOPING"}],
