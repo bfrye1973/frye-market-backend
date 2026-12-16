@@ -195,3 +195,5 @@ Rules for every card: **intraday only, finished candles only, one clear job per 
 - Server-wide CORS reflects any `Origin` with `Allow-Credentials: true`; `POST /engine29/dashboard-refresh` is unauthenticated (60 s cooldown). → reported in 1a; the server-wide fix is a separate owner decision
 
 - Dec 16 2026 (owner): a new best inside a detected box (a wick/poke) is not progress. While the range holds, Active Move stays STALLED_IN_RANGE until a finished 30m close beyond the box in the move direction (`phaseDetail.closedOutsideBox`).
+
+- Dec 16 2026 (owner): in the 1H verdict a split (MIXED) stock or flow check casts no vote; it is not a disagreement. With structure the only sided check the card reads the structure side, basis `STRUCTURE_OTHERS_SPLIT` ("stocks split, structure decides"). A check on the other side is still a disagreement (MIXED).

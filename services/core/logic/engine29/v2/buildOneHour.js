@@ -113,6 +113,7 @@ export const ONE_HOUR_CONTROL = Object.freeze({ BUYERS: "BUYERS", SELLERS: "SELL
 export const CHECK_STATUS = Object.freeze({ AVAILABLE: "AVAILABLE", UNAVAILABLE: "UNAVAILABLE" });
 export const CONTROL_BASIS = Object.freeze({
   STRUCTURE_ONLY: "STRUCTURE_ONLY",
+  STRUCTURE_OTHERS_SPLIT: "STRUCTURE_OTHERS_SPLIT", // owner Dec 16: a split (MIXED) stock / flow check casts no vote; structure decides
   CHECKS_AGREE: "CHECKS_AGREE",
   CHECKS_DISAGREE: "CHECKS_DISAGREE",
   NO_STRUCTURE: "NO_STRUCTURE",
@@ -430,8 +431,12 @@ export function oneHourFlowCheck() {
 export function oneHourControl(checks) {
   const C = ONE_HOUR_CONTROL, B = CONTROL_BASIS;
   if (checks.structure.status !== CHECK_STATUS.AVAILABLE) return { control: C.UNKNOWN, basis: B.NO_STRUCTURE };
-  const avail = Object.values(checks).filter((c) => c.status === CHECK_STATUS.AVAILABLE);
-  if (avail.length === 1) return { control: checks.structure.side, basis: B.STRUCTURE_ONLY };
+  const all = Object.values(checks).filter((c) => c.status === CHECK_STATUS.AVAILABLE);
+  if (all.length === 1) return { control: checks.structure.side, basis: B.STRUCTURE_ONLY };
+  // Owner Dec 16 2026: a stock or flow check that is itself split (MIXED) casts
+  // no vote. It is not a disagreement; the remaining checks decide.
+  const avail = all.filter((c) => c === checks.structure || c.side === C.BUYERS || c.side === C.SELLERS);
+  if (avail.length === 1) return { control: checks.structure.side, basis: B.STRUCTURE_OTHERS_SPLIT };
   for (const side of [C.BUYERS, C.SELLERS]) {
     const other = side === C.BUYERS ? C.SELLERS : C.BUYERS;
     const n = avail.filter((c) => c.side === side).length;
@@ -484,6 +489,7 @@ export function oneHourSummary({ control, basis }, price, checks) {
     parts.push(`stock participation n/a (${CHECK_REASON_TEXT[p.reason] ?? p.reason})`);
   }
   if (basis === CONTROL_BASIS.STRUCTURE_ONLY) parts.push("structure only");
+  if (basis === CONTROL_BASIS.STRUCTURE_OTHERS_SPLIT) parts.push("stocks split, structure decides");
   if (basis === CONTROL_BASIS.CHECKS_DISAGREE) parts.push("checks disagree");
   return `${word}: ${parts.join("; ")}`;
 }

@@ -226,7 +226,7 @@ test("verdict: 2 of the available checks agree; structure alone = STRUCTURE_ONLY
   assert.deepEqual(v("SELLERS", "SELLERS", null), { control: "SELLERS", basis: "CHECKS_AGREE" });
   assert.deepEqual(v("BUYERS", "SELLERS", null), { control: "MIXED", basis: "CHECKS_DISAGREE" });
   assert.deepEqual(v("MIXED", "SELLERS", null), { control: "MIXED", basis: "CHECKS_DISAGREE" });
-  assert.deepEqual(v("BUYERS", "MIXED", null), { control: "MIXED", basis: "CHECKS_DISAGREE" });
+  assert.deepEqual(v("BUYERS", "MIXED", null), { control: "BUYERS", basis: "STRUCTURE_OTHERS_SPLIT" }); // owner Dec 16: a split stock check casts no vote
   // later, with the flow check wired: 2 agree and none against
   assert.deepEqual(v("BUYERS", "MIXED", "BUYERS"), { control: "BUYERS", basis: "CHECKS_AGREE" });
   assert.deepEqual(v("BUYERS", "SELLERS", "BUYERS"), { control: "MIXED", basis: "CHECKS_DISAGREE" });
@@ -294,4 +294,18 @@ test("lane wiring: the 1H card gets this build's Engine 25 participation read (n
     },
   });
   assert.equal(seen.participation, participation);
+});
+
+test("owner Dec 16: a split (MIXED) stock check casts no vote; structure decides (basis STRUCTURE_OTHERS_SPLIT)", async () => {
+  const { oneHourControl, CONTROL_BASIS } = await import("../logic/engine29/v2/buildOneHour.js");
+  const S = (side) => ({ status: "AVAILABLE", side });
+  const U = { status: "UNAVAILABLE", side: null, reason: "ENGINE18_BAR_NOT_LIVE" };
+  // Dec 16 08:30 AZ shape: lower highs + lower lows, 71% of stocks down but volume split 49/51.
+  assert.deepEqual(oneHourControl({ structure: S("SELLERS"), participation: S("MIXED"), flow: U }), { control: "SELLERS", basis: CONTROL_BASIS.STRUCTURE_OTHERS_SPLIT });
+  // A check on the other side is still a disagreement.
+  assert.equal(oneHourControl({ structure: S("SELLERS"), participation: S("BUYERS"), flow: U }).control, "MIXED");
+  // Agreeing checks still agree.
+  assert.deepEqual(oneHourControl({ structure: S("SELLERS"), participation: S("SELLERS"), flow: U }), { control: "SELLERS", basis: CONTROL_BASIS.CHECKS_AGREE });
+  // A MIXED structure stays MIXED whatever the stocks say.
+  assert.equal(oneHourControl({ structure: S("MIXED"), participation: S("SELLERS"), flow: U }).control, "MIXED");
 });
