@@ -53,7 +53,49 @@ export function stocksFromOutput(output, asOfMs) {
  * @param {number} p.asOfMs   the picture's 10m close
  * @param {number} p.nowMs    the read time (≥ asOfMs)
  */
-export function chartReaderFacts({ output = null, asOfMs, nowMs = asOfMs } = {}) {
+// Owner Dec 16 2026 10:35: the AI gets direct access to Engine 18 liquidity lines near price and to how often price was
+// rejected at each level (Levels & Traps REJECTED events), so it can say "rejected hard near 7,005, 6 times".
+export const LIQUIDITY_NEAR_PTS = 30;
+export const LIQUIDITY_MAX = 6;
+export const REJECTION_LOOKBACK_MS = 2 * 3600e3;
+export const REJECTION_CLUSTER_PTS = 2;
+
+/** Engine 18 lines within LIQUIDITY_NEAR_PTS of price, read no later than the picture's 10m close. */
+export function liquidityFromOutput(output, asOfMs, price) {
+  const p = num(price);
+  const levels = output?.marketCharacter?.vnext?.cards?.levelsTraps?.currentLevels;
+  if (!Array.isArray(levels) || p === null) return [];
+  const out = [];
+  for (const lv of levels) {
+    for (const l of Array.isArray(lv?.engine18Lines) ? lv.engine18Lines : []) {
+      const lp = num(l?.price ?? lv.price);
+      if (lp === null || Math.abs(lp - p) > LIQUIDITY_NEAR_PTS) continue;
+      const seen = toMs(l.firstSeenT);
+      if (Number.isFinite(seen) && seen > asOfMs) continue; // not known yet at this close
+      out.push({ price: lp, side: l.side ?? null, state: l.state ?? null, vote: l.vote ?? null, swept: num(l.sweepsCounted), pokes: num(l.pokes), alsoZoneEdge: (lv.sources || []).some((x) => /ZONE_EDGE/.test(String(x))) });
+    }
+  }
+  return out.sort((a, b) => Math.abs(a.price - p) - Math.abs(b.price - p)).slice(0, LIQUIDITY_MAX);
+}
+
+/** REJECTED events in the last 2 hours (closed by the picture's close), grouped by level within REJECTION_CLUSTER_PTS. */
+export function rejectionsFromOutput(output, asOfMs) {
+  const ev = output?.marketCharacter?.vnext?.cards?.levelsTraps?.recentEvents;
+  if (!Array.isArray(ev)) return [];
+  const groups = [];
+  for (const e of ev) {
+    if (e?.type !== "REJECTED") continue;
+    const c = toMs(e.barCloseTime), lv = num(e.level);
+    if (!Number.isFinite(c) || c > asOfMs || c <= asOfMs - REJECTION_LOOKBACK_MS || lv === null) continue;
+    let g = groups.find((x) => x.side === e.side && Math.abs(x.level - lv) <= REJECTION_CLUSTER_PTS);
+    if (!g) { g = { level: lv, side: e.side ?? null, count: 0, lastBarTime: null, high: lv, low: lv }; groups.push(g); }
+    g.count += 1; g.high = Math.max(g.high, lv); g.low = Math.min(g.low, lv);
+    if (!g.lastBarTime || toMs(e.barTime) > toMs(g.lastBarTime)) g.lastBarTime = e.barTime ?? null;
+  }
+  return groups.sort((a, b) => b.count - a.count);
+}
+
+export function chartReaderFacts({ output = null, asOfMs, nowMs = asOfMs, price = null } = {}) {
   const latest = buildEngine29ForEngine4Latest({ output, nowMs });
   const cards = output?.marketCharacter?.vnext?.cards || {};
   const am = notAfter(latest.activeMove, asOfMs);
@@ -81,5 +123,7 @@ export function chartReaderFacts({ output = null, asOfMs, nowMs = asOfMs } = {})
     traps,
     range: rangeFromOutput(output, asOfMs),
     stocks: stocksFromOutput(output, asOfMs),
+    liquidity: liquidityFromOutput(output, asOfMs, price),
+    rejections: rejectionsFromOutput(output, asOfMs),
   };
 }

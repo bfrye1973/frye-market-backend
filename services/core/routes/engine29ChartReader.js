@@ -126,7 +126,7 @@ export function makeEngine29ChartReader({ env = process.env, fetchImpl = globalT
       if (wait > 0) await sleep(wait);
       const t = now();
       const output = await Promise.resolve().then(readOutput).catch(() => null);
-      const facts = chartReaderFacts({ output, asOfMs, nowMs: t });
+      const facts = chartReaderFacts({ output, asOfMs, nowMs: t, price: m.pics.price });
       const lines = factLines(facts);
       const d = (await Promise.resolve().then(readDocs).catch(() => null)) || {};
       const asOfIso = new Date(asOfMs).toISOString();

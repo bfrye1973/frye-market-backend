@@ -14,3 +14,7 @@ EXAMPLES #1–#3, issue #914); the owner confirms them when the reader is switch
    around 6,900 / 7,000 / 7,100 / 7,200 and they are hard to break. When price is near one (the ROUND NUMBER fact), be alert:
    say price is near that level and whether it is holding above / holding below / testing / rejected / broke through, and fill
    `roundNumber`.
+5. **Repeated rejections at one level, and the liquidity lines (owner, taught directly Dec 16 2026 10:31 AZ; EXAMPLES #4).**
+   When price keeps getting turned back at the same level, say it plainly with the count: "price is around 7,000 trying to
+   break, but rejected hard near 7,005 on the last 6 10m candles". Use the Engine 18 liquidity-line facts (ceiling / floor; the pictures label them SELL / BUY but the read never writes those words; swept &
+   held / under test / broken, sweep count) and name the nearest line above and below price.

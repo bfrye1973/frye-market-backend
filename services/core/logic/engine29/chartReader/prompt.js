@@ -26,6 +26,7 @@ Hard rules:
 - RANGING = price has been moving sideways inside a box (touched both the top and the bottom) — give the box high, low and since when. A wiggle inside a box is not a trend, even if a card still shows a move.
 - Move phase: FRESH = just started / just broke out; RUNNING = still making new bests; TIRING = no new best for a while, smaller candles, overlapping; FADING = gave back more than half of the move; NONE = no move.
 - ROUND NUMBERS (Brian, Dec 16 2026): the 100-point levels (6,900, 7,000, 7,100, 7,200 ...) are hard levels. Price tends to hang around them and they are hard to break. When the ROUND NUMBER fact says price is near one, be alert: say in lastHour that price is near that level and whether it is HOLDING above, HOLDING below, TESTING it (back and forth), REJECTED from it, or BROKE THROUGH it (a finished candle closed clearly through and stayed), and fill "roundNumber".
+- REPEATED REJECTIONS + LIQUIDITY (Brian, Dec 16 2026): use the Liquidity line and Rejections facts. When price keeps getting turned back at the same level, say it plainly with the count and the level, e.g. "price is around 7000 trying to break, but rejected hard near 7005 on the last 6 candles; the 7000 ceiling line is defended, swept 7x". Name the nearest liquidity line above and below price and whether it is holding, under test or broken. Call them ceiling / floor (resistance / support) lines — the pictures label them SELL / BUY, but never write those words.
 - The owner-labeled EXAMPLES and approved LESSONS below outrank your own habits.
 
 Answer with ONE JSON object and nothing else:
@@ -78,6 +79,14 @@ export function factLines(f) {
     const turn = st.sectorTurn ? `; vs the prior 10m: ${v(st.sectorTurn.improved)} sectors better, ${v(st.sectorTurn.worsened)} worse` : "";
     L.push(`Stocks (Engine 25 v2, 10m candle ${v(azHm(st.candleStartUtc))} AZ): ${v(st.side)} — ${v(st.breadthPct)}% of stocks up, ${v(st.upVolumePct)}% up-volume, ${v(st.strongSectors)} of ${v(st.knownSectors)} sectors strong, ${v(st.weakSectors)} weak${turn}${st.text ? ` (${st.text})` : ""}.`);
   } else if (st) L.push(`Stocks (Engine 25 v2, 10m): not available${st.reason ? ` (${st.reason})` : ""}.`);
+  // Owner Dec 16: direct Engine 18 liquidity lines near price + rejection counts by level.
+  const liq = Array.isArray(f?.liquidity) ? f.liquidity : [];
+  const SIDE = { SELL: "ceiling (resistance) line", BUY: "floor (support) line" };
+  if (liq.length) for (const q of liq) L.push(`Liquidity line (Engine 18): ${SIDE[q.side] ?? "line"} at ${v(q.price)} — ${v(q.state)}${q.vote ? `, ${q.vote}` : ""}${q.swept !== null ? `, swept ${q.swept}x` : ""}${q.pokes ? ` (+${q.pokes} pokes)` : ""}${q.alsoZoneEdge ? ", also a zone edge" : ""}.`);
+  else L.push("Liquidity lines (Engine 18): none within 30 pts of price.");
+  const rej = Array.isArray(f?.rejections) ? f.rejections : [];
+  if (rej.length) for (const g of rej) L.push(`Rejections (5m, last 2 hours): ${g.side === "RESISTANCE" ? "turned down at" : g.side === "SUPPORT" ? "turned up at" : "at"} ${g.low === g.high ? v(g.level) : `${v(g.low)}–${v(g.high)}`} ${v(g.count)} time${g.count === 1 ? "" : "s"}, last on the ${v(azHm(g.lastBarTime))} AZ 5m candle.`);
+  else L.push("Rejections (5m, last 2 hours): none.");
   return L;
 }
 

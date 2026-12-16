@@ -17,3 +17,7 @@ After the drop to about 6,955 price came back to 7,000 and sat there, chopping r
 Owner: "when price gets near the 100's like 7000, 7100, 7200 price hangs around a little and those are hard zones to break …
 it should be saying price is near 7000 holding." Correct read: RANGING around 7,000, `roundNumber: {level: 7000, read: TESTING or
 HOLDING_ABOVE}`, and lastHour names 7,000 as the level price is holding at.
+Owner, 10:31 AZ: "it should be saying price is around 7000 trying to break but by the last 6 10 min candles price keeps getting
+rejected hard around 7005." Engine 18 at the time: 7,000 ceiling line swept & held (defended, swept 7x); 6,988 floor line swept & held, under
+test; 6,968.25 floor line broken earlier (swept 5x). Correct read adds: rejected near 7,000–7,008 on every 10m candle since 09:50;
+`roundNumber: {level: 7000, read: REJECTED}`.
