@@ -38,12 +38,23 @@ export function tradingDay(nowMs = Date.now()) {
   return { startMs: start, endMs: end, startAz: azIso(start), endAz: azIso(end), label: azIso(end).slice(0, 10) };
 }
 
-// Fill time in ms. Ironbeam gives timeOrderEvent (ms); fillDate may be ISO text or a number.
+// Any epoch number -> ms, by size: seconds, ms, microseconds or nanoseconds.
+export function epochToMs(n) {
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (n >= 1e17) return Math.round(n / 1e6); // nanoseconds
+  if (n >= 1e14) return Math.round(n / 1e3); // microseconds
+  if (n >= 1e11) return Math.round(n);       // milliseconds
+  return Math.round(n * 1000);               // seconds
+}
+
+// Fill time in ms. Real Ironbeam fill (LIVE, Dec 16 2026): fillDate is ISO text
+// ("2026-12-16T15:35:45.356+00:00") and timeOrderEvent is in NANOSECONDS
+// (1797435345358477800). fillDate first; any number is scaled by size.
 export function fillTimeMs(f) {
-  for (const v of [f?.timeOrderEvent, f?.fillTime, f?.fillDate, f?.time]) {
+  for (const v of [f?.fillDate, f?.fillTime, f?.time, f?.timeOrderEvent]) {
     if (v === null || v === undefined || v === "") continue;
     const n = num(v);
-    if (n !== null && n > 0) return n < 1e12 ? n * 1000 : n;
+    if (n !== null) { const ms = epochToMs(n); if (ms !== null) return ms; continue; }
     const p = Date.parse(String(v));
     if (Number.isFinite(p)) return p;
   }
@@ -84,14 +95,14 @@ const sideOf = (f) => {
 // a recorded fill without a time can't be placed in a day and is left out (counted).
 export function mergeFills({ liveFills = [], recordedFills = {}, day, orderTypes = new Map() }) {
   const byKey = new Map();
-  let noTime = 0, badRows = 0;
+  let noTime = 0, badRows = 0, liveOutside = 0;
   const add = (f, fromLive) => {
     if (!f || typeof f !== "object") { badRows++; return; }
     const k = fillKey(f);
     if (byKey.has(k)) { if (fromLive) byKey.get(k).live = true; return; }
     const ms = fillTimeMs(f);
     if (ms === null && !fromLive) { noTime++; return; }
-    if (ms !== null && (ms < day.startMs || ms >= day.endMs)) return;
+    if (ms !== null && (ms < day.startMs || ms >= day.endMs)) { if (fromLive) liveOutside++; return; }
     const side = sideOf(f);
     const qty = Math.abs(num(f.fillQuantity ?? f.quantity) ?? 0);
     const price = num(f.fillPrice ?? f.price ?? f.avgFillPrice);
@@ -104,7 +115,7 @@ export function mergeFills({ liveFills = [], recordedFills = {}, day, orderTypes
   for (const f of Array.isArray(liveFills) ? liveFills : []) add(f, true);
   for (const f of Object.values(recordedFills && typeof recordedFills === "object" ? recordedFills : {})) add(f, false);
   const list = [...byKey.values()].sort((a, b) => (a.timeMs ?? Infinity) - (b.timeMs ?? Infinity));
-  return { list, noTime, badRows };
+  return { list, noTime, badRows, liveOutside };
 }
 
 // FIFO round trips per contract. Returns trades (closed and open remainders), fills with a role
@@ -183,5 +194,8 @@ export function buildOwnerTrades({ liveFills = [], recordedFills = {}, orders = 
   const warnings = [];
   if (m.noTime) warnings.push(`RECORDED_FILLS_WITHOUT_TIME_SKIPPED:${m.noTime}`);
   if (m.badRows) warnings.push(`UNREADABLE_FILLS_SKIPPED:${m.badRows}`);
+  // Ironbeam's fill list is the current session only: one landing outside today means its time
+  // was read wrong. Never drop it silently (Dec 16: nanosecond times dropped every fill).
+  if (m.liveOutside) warnings.push(`IRONBEAM_FILLS_OUTSIDE_TODAY:${m.liveOutside}`);
   return { session: { startAz: day.startAz, endAz: day.endAz, day: day.label }, ...out, warnings };
 }

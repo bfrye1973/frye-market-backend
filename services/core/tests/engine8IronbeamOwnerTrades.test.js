@@ -168,3 +168,27 @@ test("route GET /fills: owner key required; GET only (no new POST); answers RECO
     Object.assign(process.env, saved);
   }
 });
+
+test("REAL Ironbeam LIVE fill shape (Dec 16 2026, account removed): nanosecond timeOrderEvent + ISO fillDate is kept", async () => {
+  const { buildOwnerTrades, fillTimeMs, epochToMs } = await import("../logic/trading/ironbeam/ownerTrades.js");
+  const real = { orderId: "10783121797199665864-19258913", strategyId: 0, accountId: "ACCT", exchSym: "XCME:MES.H27", status: "FILLED", side: "SELL",
+    quantity: 1, price: 6971, fillQuantity: 1, fillTotalQuantity: 1, fillPrice: 6976, avgFillPrice: 6976,
+    fillDate: "2026-12-16T15:35:45.356+00:00", timeOrderEvent: 1797435345358477800, orderUpdateId: "10373791797199658496-2241503" };
+  assert.equal(fillTimeMs(real), Date.parse("2026-12-16T15:35:45.356Z"));
+  assert.equal(fillTimeMs({ timeOrderEvent: 1797435345358477800 }), 1797435345358); // nanoseconds alone
+  assert.equal(epochToMs(1797435345), 1797435345000); // seconds
+  assert.equal(epochToMs(1797435345358477), 1797435345358); // microseconds
+  const out = buildOwnerTrades({ liveFills: [real], nowMs: Date.parse("2026-12-16T16:30:00Z") });
+  assert.equal(out.fills.length, 1);
+  assert.equal(out.fills[0].price, 6976); // the fill price, not the order's 6971
+  assert.equal(out.fills[0].contract, "MESH27");
+  assert.deepEqual(out.warnings, []);
+});
+
+test("a live fill whose time lands outside today is reported, never dropped silently", async () => {
+  const { buildOwnerTrades } = await import("../logic/trading/ironbeam/ownerTrades.js");
+  const odd = { orderId: "o1", exchSym: "XCME:MES.H27", side: "BUY", fillQuantity: 1, fillPrice: 7000, fillDate: "2026-11-01T15:00:00Z" };
+  const out = buildOwnerTrades({ liveFills: [odd], nowMs: Date.parse("2026-12-16T16:30:00Z") });
+  assert.equal(out.fills.length, 0);
+  assert.ok(out.warnings.includes("IRONBEAM_FILLS_OUTSIDE_TODAY:1"));
+});
