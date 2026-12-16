@@ -36,6 +36,7 @@ test("client: still 429 after 2 retries → clear IRONBEAM_HTTP_429 error, not '
 
 test("shared reads: ticket + panel share one Ironbeam read; when Ironbeam is busy the last good read comes back marked stale", async () => {
   let mode = "ok"; const hits = { positions: 0, balance: 0 };
+  const realFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     if (url.endsWith("/auth")) return json({ token: "t" });
     if (mode === "busy") return json({}, 429);
@@ -57,18 +58,34 @@ test("shared reads: ticket + panel share one Ironbeam read; when Ironbeam is bus
   assert.equal(hits.positions, 1, "one positions read for ticket + panel");
   assert.equal(hits.balance, 2, "now + start of day, once each");
 
-  // Ironbeam busy: force fresh reads (the 3 s share has to expire), last good comes back stale.
+  // Ironbeam busy (share expired): positions/orders are never shown stale — the ticket gets a
+  // clear error. Balance may come back as the last good read, marked stale.
   mode = "busy";
   const realNow = Date.now;
-  Date.now = () => realNow() + 4000;
+  Date.now = () => realNow() + 16000;
   try {
     const s = await m.ownerStatus({ account: "LIVE", env, contract: "MESH27" });
-    assert.equal(s.ok, true);
-    assert.equal(s.stale, true);
-    assert.equal(s.staleReason, "IRONBEAM_HTTP_429");
-    // Past 60 s the stale copy is not used any more: a clear error instead.
-    Date.now = () => realNow() + 70000;
-    const s2 = await m.ownerStatus({ account: "LIVE", env, contract: "" });
-    assert.equal(s2.ok, false);
-  } finally { Date.now = realNow; }
+    assert.equal(s.ok, false);
+    const a = await m.ownerAccount({ account: "LIVE", env });
+    assert.equal(a.ok, true);
+    assert.equal(a.stale, true);
+    // After an owner action nothing from before it is reused, not even as stale.
+    await m.ownerCancelAll({ account: "LIVE" }, { env }).catch(() => null);
+    const a2 = await m.ownerAccount({ account: "LIVE", env });
+    assert.equal(a2.ok, false);
+    Date.now = () => realNow() + 90000;
+  } finally { Date.now = realNow; globalThis.fetch = realFetch; }
+});
+
+test("client: a new order (POST /place) answered 429 is NOT resent automatically", async () => {
+  let places = 0;
+  const fetchImpl = async (url, init) => {
+    if (url.endsWith("/auth")) return json({ token: "t" });
+    if (init?.method === "POST" && /\/place$/.test(url)) { places++; return json({}, 429); }
+    return json({});
+  };
+  const c = createIronbeamClient({ env: ENV, account: "LIVE", purpose: "OWNER_TICKET", fetchImpl, sleepImpl: async () => {} });
+  const r = await c.placeMarketBracket({ exchSym: "XCME:MES.H27", side: "BUY", quantity: 1, stopLoss: 990, takeProfit: 1010 });
+  assert.equal(r.ok, false);
+  assert.equal(places, 1);
 });

@@ -113,12 +113,14 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
     }
   }
 
-  // 429 = Ironbeam is busy and did NOT act on the request (owner Dec 16, 2026), so it is safe to
-  // send again: wait (Retry-After, max 3 s; else 1 s then 2 s) and retry up to 2 times.
+  // 429 = Ironbeam is busy: wait (Retry-After, max 3 s; else 1 s then 2 s) and retry up to 2
+  // times — for reads, updates and cancels only. A new order (POST .../place) is NEVER resent
+  // automatically: the owner re-clicks through the fresh cap check (review Dec 16).
   const RETRY_429_WAITS_MS = [1000, 2000];
   async function http(method, path, body, opts) {
     let r = await httpOnce(method, path, body, opts);
-    for (let i = 0; r.status === 429 && i < RETRY_429_WAITS_MS.length; i++) {
+    const isPlace = String(method).toUpperCase() === "POST" && /\/place(\?|$)/.test(String(path));
+    for (let i = 0; !isPlace && r.status === 429 && i < RETRY_429_WAITS_MS.length; i++) {
       await sleepImpl(Math.min(3000, r.retryAfterMs ?? RETRY_429_WAITS_MS[i]));
       r = await httpOnce(method, path, body, opts);
     }

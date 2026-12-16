@@ -206,17 +206,18 @@ function client(env, acc, fetchImpl) {
 
 // Shared Ironbeam reads (owner Dec 16, 2026: the ticket and the Ironbeam panel together made
 // Ironbeam answer 429). One read per account per kind, shared by the ticket, the panel and every
-// tab for ttlMs. If Ironbeam is busy or down, the last good read (max 60 s old) comes back marked
-// stale instead of an error. Only for the screen: actions read Ironbeam fresh (exposure()).
+// tab for ttlMs. Balance and fills: if Ironbeam is busy, the last good read (max 60 s old) comes
+// back marked stale. Positions, orders and quotes are NEVER served stale (the ticket must not show
+// old data as fresh — review Dec 16). Actions read Ironbeam fresh (exposure()) and wipe these.
 const reads = new Map();
 const STALE_MAX_MS = 60000;
-function sharedRead(key, ttlMs, fn, { bypass = false } = {}) {
+function sharedRead(key, ttlMs, fn, { bypass = false, allowStale = true } = {}) {
   if (bypass) return fn();
   const e = reads.get(key) || {};
   if (e.p && Date.now() - e.at < ttlMs) return e.p;
   const p = Promise.resolve().then(fn).catch(() => ({ ok: false, error: "READ_EXCEPTION" })).then((r) => {
     if (r?.ok) { e.good = { r, at: Date.now() }; return r; }
-    if (e.good && Date.now() - e.good.at <= STALE_MAX_MS) {
+    if (allowStale && e.good && Date.now() - e.good.at <= STALE_MAX_MS) {
       return { ...e.good.r, stale: true, staleSec: Math.round((Date.now() - e.good.at) / 1000), staleReason: r?.error || "IRONBEAM_READ_FAILED" };
     }
     return r;
@@ -226,7 +227,8 @@ function sharedRead(key, ttlMs, fn, { bypass = false } = {}) {
   return p;
 }
 function clearSharedReads(acc) {
-  for (const k of reads.keys()) if (k.startsWith(`${acc}|`)) reads.get(k).p = null;
+  // After an action nothing from before it may be shown, not even as "stale" (review Dec 16).
+  for (const k of [...reads.keys()]) if (k.startsWith(`${acc}|`)) reads.delete(k);
 }
 // Positions + orders, shared by the ticket and the panel (3 s).
 function readBook(c, acc, bypass) {
@@ -236,11 +238,11 @@ function readBook(c, acc, bypass) {
     const o = await readOrders(c, { quick: true });
     if (!o.ok) return { ok: false, error: o.error || "IRONBEAM_READ_FAILED" };
     return { ok: true, positions: p.positions, orders: o.orders, warnings: o.warnings || [] };
-  }, { bypass });
+  }, { bypass, allowStale: false });
 }
 function readQuotes(c, acc, symbols, bypass) {
   const syms = [...new Set(symbols)].sort();
-  return sharedRead(`${acc}|quotes|${syms.join(",")}`, 3000, () => c.getQuotes(syms), { bypass });
+  return sharedRead(`${acc}|quotes|${syms.join(",")}`, 3000, () => c.getQuotes(syms), { bypass, allowStale: false });
 }
 
 // Price of the contract on the ticket, so the owner sees he is on the right future.
