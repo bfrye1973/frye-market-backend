@@ -1370,7 +1370,7 @@ Newest at the bottom. One short entry per work session.
 - Replay (local, 4 read-only `futures/ohlc` calls + read-only v2 files, nothing committed): `/home/claude/deliverables/engine29_negotiating_equal_impulse_before_after_dec16.png`.
 - Waits on owner: review + merge both PRs (not at a zone); constants OK? NEGOTIATING box right after a move ends uses the 60-min fallback for ~5 min; a long-ago ended move gives a wide box.
 
-## 2026-12-16 — Engine 29 developer (Claude): ES Active Move v3 from the owner rule sheet (#937, DESIGN, shadow)
+## 2026-12-16 — Engine 29 developer (Claude): ES Active Move v3 from the owner rule sheet (#937, DESIGN, shadow; PRs #938 + Frye-Dashboard #349)
 - Owner approved the rule sheet 13:22 AZ (issue #937). Committed as `docs/engine29/rules/ES_ACTIVE_MOVE_V3.md` (exact text + constants + how the code reads it + 9 open questions). First card built under the new "no band-aid" rules.
 - New `logic/engine29/v3/esActiveMoveV3.js` (pure state machine, own box, finished 10m decide / 30m confirm, session restart) + `activeMoveV3Store.js` (own state file). Lane `vnextActiveMoveV3` → `vnext.cards.activeMoveV3`; memory saved by the job. Nothing from the old card / Parent / range detector / v1 tactical imported (a test checks). 0 new data calls. v1 golden byte-identical; old card and Engine 4 feed unchanged.
 - Dashboard (Frye-Dashboard): v3 card next to the current Active Move card on `/engine29-preview` only.
