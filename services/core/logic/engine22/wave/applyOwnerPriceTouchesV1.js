@@ -1321,6 +1321,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         if(Number.isFinite(fromMs)&&b.t>fromMs){
           const hit=deg==="submicro"?(lv=>Number.isFinite(b.l)&&b.l<=lv.price):(lv=>Number.isFinite(b.h)&&b.h>=lv.price);
           cd.levels=(cd.levels||[]).map(lv=>lv.status!=="TOUCHED"&&hit(lv)?{...lv,status:"TOUCHED",touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchBarStartUtc:new Date(b.t).toISOString()}:lv);
+          if(Array.isArray(cd.next?.rows)&&cd.next.rows[0])cd.next={...cd.next,rows:[{...cd.next.rows[0],levels:cd.levels},...cd.next.rows.slice(1)]};
         }
         if(S!==null&&Number.isFinite(decMs)&&b.t+600000>decMs&&Number.isFinite(b.c)&&b.c<S&&!cd.countDead){
           const lbl=`10m close ${b.c.toFixed(2)} below ${S.toFixed(2)} (Primary 4 end candidate): count dead, owner recounts`;
