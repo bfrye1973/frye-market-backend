@@ -26,6 +26,7 @@ import { loadEngine18ForEngine29 } from "../v2/readEngine18LevelRecord.js";
 import { resolveEngine29Squeeze } from "../v2/buildSqueeze.js";
 import { resolveEngine29OneHour } from "../v2/buildOneHour.js";
 import { buildEngine29LiveTenMinuteCard } from "../v2/buildLiveTenMinuteCard.js";
+import { detectEngine29Range } from "../v2/rangeDetector.js";
 
 function unique(values = []) {
   return [...new Set(values.filter(Boolean))];
@@ -257,6 +258,7 @@ export async function buildEngine29CrossMarketStress({
     buildSqueezeV2: resolveEngine29Squeeze,
     buildOneHourV2: resolveEngine29OneHour,
     buildLiveTenMinuteCardV2: buildEngine29LiveTenMinuteCard,
+    detectRangeV2: detectEngine29Range,
     ...deps,
   };
   const market =
@@ -381,6 +383,19 @@ export async function buildEngine29CrossMarketStress({
     : await runOptionalLane("vnextFoundations", () =>
       summarizeEngine29Foundations(foundationInputs), []);
 
+  // Shared range detector (#913), SHADOW ONLY: the current sideways box from
+  // the anchor's finished 30m bars + foundations' finished 5m bars. No data
+  // call. Used by the Active Move phase and the Live 10m RANGE read. Errors
+  // kept out of laneErrors.
+  const vnextRange =
+    await runOptionalLane("vnextRange", () =>
+      lanes.detectRangeV2({
+        bars30m: esAnchor?.structure?.fastTactical?.bars || [],
+        bars5m: isLaneBuildError(foundationInputs) ? null : foundationInputs?.bars5m ?? null,
+        contract: esAnchor?.resolvedSymbol ?? null,
+        now,
+      }), []);
+
   // ES Active Move card (#824), SHADOW ONLY: state from the live 30m Parent,
   // plus start / best price and points. Errors kept out of laneErrors.
   const vnextActiveMove =
@@ -394,6 +409,8 @@ export async function buildEngine29CrossMarketStress({
         sourceFreshness: esAnchor?.fastTacticalFreshness || null,
         priorMemory: priorActiveMove,
         now,
+        // #913: a failed range lane = no range (null), never a guess
+        range: isLaneBuildError(vnextRange) ? null : vnextRange,
       }), []);
 
   // Live 10m Read card (#844), SHADOW ONLY: the v2 read re-labelled
@@ -402,7 +419,14 @@ export async function buildEngine29CrossMarketStress({
   // laneErrors.
   const vnextLiveTenMinuteCard =
     await runOptionalLane("vnextLiveTenMinuteCard", () =>
-      lanes.buildLiveTenMinuteCardV2({ read: vnextLiveTenMinute, activeMove: vnextActiveMove, now }), []);
+      lanes.buildLiveTenMinuteCardV2({
+        read: vnextLiveTenMinute,
+        activeMove: vnextActiveMove,
+        now,
+        // #913: RANGE read (shared box + the read's own 10m bars)
+        range: vnextRange,
+        bars10m: move?.esLiveMonitor?.bars || [],
+      }), []);
 
   // Levels & Traps card (#828), SHADOW ONLY: traps / rejections on finished
   // ES 5m bars at recent + Submicro levels (always on) and, in an owner zone,
@@ -627,6 +651,8 @@ export async function buildEngine29CrossMarketStress({
         shadowOnly: true,
         liveTenMinute: vnextLiveTenMinute,
         foundations: vnextFoundations,
+        // #913: shared range detector (no bars, box + detail only)
+        range: vnextRange,
         cards: {
           activeMove: vnextActiveMove,
           levelsTraps: vnextLevelsTraps,
