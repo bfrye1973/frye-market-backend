@@ -91,3 +91,85 @@ test("journal route reads the recorded fills; dashboard combines every part and 
   assert.equal(d.status.ok, false);
   assert.equal(d.accountInfo.ok, false);
 });
+
+test("review: a Protect stop (no parent) hit = STOPPED OUT; Close button = CLOSED; entry = FILLED", async () => {
+  const env = mk();
+  const sent = [];
+  const send = async (m) => { sent.push(m); return { ok: true }; };
+  const { saveNewFills } = await import("../logic/trading/ironbeam/ironbeamFillRecorder.js");
+  const e1 = F("p1", "SELL", 2, 1050, "2099-03-05T09:00:00", "E1");
+  saveNewFills({ env, account: "LIVE", fills: [e1], orders: [{ orderId: "E1", orderType: "MARKET" }], send, nowMs: Date.parse("2099-03-05T16:01:00Z") });
+  const stopHit = F("p2", "BUY", 1, 1060, "2099-03-05T09:10:00", "PROT1"); // Protect stop: no parent
+  const close = F("p3", "BUY", 1, 1055, "2099-03-05T09:20:00", "CLOSE1");
+  saveNewFills({ env, account: "LIVE", fills: [e1, stopHit, close], orders: [{ orderId: "PROT1", orderType: "STOP" }, { orderId: "CLOSE1", orderType: "MARKET" }], send, nowMs: Date.parse("2099-03-05T16:21:00Z") });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(sent.map((m) => m.title), ["Ironbeam LIVE: FILLED (market)", "Ironbeam LIVE: STOPPED OUT", "Ironbeam LIVE: CLOSED"]);
+});
+
+test("review: daily backups keep only the last 14", async () => {
+  const env = mk();
+  const { saveNewFills } = await import("../logic/trading/ironbeam/ironbeamFillRecorder.js");
+  for (let d = 1; d <= 20; d++) {
+    const day = String(d).padStart(2, "0");
+    saveNewFills({ env, account: "DEMO", fills: [F(`b${d}`, "BUY", 1, 1000 + d, `2099-01-${day}T09:00:00`, `o${d}`)], nowMs: Date.parse(`2099-01-${day}T18:00:00Z`) });
+  }
+  const dir = path.join(env.ENGINE8_PAPER_DATA_DIR, "ironbeam");
+  const baks = fs.readdirSync(dir).filter((n) => n.startsWith("demo-fills.backup-"));
+  assert.equal(baks.length, 14);
+  assert.ok(baks.includes("demo-fills.backup-2099-01-20.json"));
+  assert.ok(!baks.includes("demo-fills.backup-2099-01-01.json"));
+});
+
+test("review: status protection ignores a waiting entry's stop (no false 'all protected')", async () => {
+  const { ownerStatus } = await import("../logic/trading/ironbeam/ownerOrders.js");
+  const env = mk();
+  const orders = [
+    { orderId: "W1", exchSym: "XCME:MES.H27", orderType: "LIMIT", status: "NEW", side: "BUY", quantity: 1, limitPrice: 990 },
+    { orderId: "W1-SL", parentOrderId: "W1", exchSym: "XCME:MES.H27", orderType: "STOP", status: "NEW", side: "SELL", quantity: 1, stopPrice: 980 },
+  ];
+  const fetchImpl = async (url) => {
+    const json = (d) => ({ ok: true, status: 200, text: async () => JSON.stringify(d) });
+    if (url.endsWith("/auth")) return json({ token: "t" });
+    if (url.includes("/positions")) return json({ positions: [{ exchSym: "XCME:MES.H27", side: "LONG", quantity: 1, price: 1000 }] });
+    if (/\/order\/[^/]+\/[A-Z_]+$/.test(url)) return json({ orders });
+    if (url.includes("/market/quotes")) return json({ Quotes: [] });
+    return json({});
+  };
+  const st = await ownerStatus({ account: "LIVE", env, fetchImpl });
+  assert.equal(st.ok, true);
+  assert.equal(st.protection.covered, 0);
+  assert.equal(st.protection.protectedAll, false);
+});
+
+test("review: dashboard warns when the journal and Ironbeam disagree (a missed fill)", async () => {
+  const env = mk();
+  const dir = path.join(env.ENGINE8_PAPER_DATA_DIR, "ironbeam");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "live-fills.json"), JSON.stringify({ fills: { x: F("x", "BUY", 1, 1000, "2099-03-02T07:00:00", "lone") } }));
+  const fetchImpl = async (url) => {
+    const json = (d) => ({ ok: true, status: 200, text: async () => JSON.stringify(d) });
+    if (url.endsWith("/auth")) return json({ token: "t" });
+    if (url.includes("/positions")) return json({ positions: [] });
+    if (/\/order\/[^/]+\/[A-Z_]+$/.test(url)) return json({ orders: [] });
+    if (url.includes("/balance")) return json({ balances: [{ netLiquidity: 50000 }] });
+    return json({ fills: [] });
+  };
+  const d = await ownerDashboard({ account: "LIVE", env, fetchImpl });
+  assert.ok(d.warnings.some((w) => w.startsWith("JOURNAL_DIFFERS_FROM_IRONBEAM:MESH27")), JSON.stringify(d.warnings));
+});
+
+test("review: client shares one login across parallel reads; unknown balance shape is an error", async () => {
+  const { createIronbeamClient } = await import("../logic/trading/ironbeam/ironbeamOrderClient.js");
+  let auths = 0;
+  const fetchImpl = async (url) => {
+    const json = (d) => ({ ok: true, status: 200, text: async () => JSON.stringify(d) });
+    if (url.endsWith("/auth")) { auths++; await new Promise((r) => setTimeout(r, 5)); return json({ token: "t" }); }
+    if (url.includes("/balance")) return json({ status: "OK" });
+    return json({ positions: [], fills: [] });
+  };
+  const c = createIronbeamClient({ env: mk(), account: "LIVE", purpose: "OWNER_TICKET", fetchImpl });
+  const [b] = await Promise.all([c.getBalance(), c.getBalance("START_OF_DAY"), c.getPositions(), c.getFills()]);
+  assert.equal(auths, 1);
+  assert.equal(b.ok, false);
+  assert.equal(b.error, "IRONBEAM_BALANCE_SHAPE_UNKNOWN");
+});

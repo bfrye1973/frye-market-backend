@@ -122,13 +122,19 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
     return null;
   }
 
-  async function login() {
-    const r = await http("POST", "/auth", {
-      username: cred("USERNAME"), password: cred("PASSWORD"), apiKey: cred("API_KEY"),
-    }, { auth: false });
-    if (!r.ok || !r.data?.token) return { ok: false, status: r.status, error: "IRONBEAM_AUTH_FAILED" };
-    token = r.data.token;
-    return { ok: true };
+  // One login at a time per client (review Dec 16): parallel reads share a single POST /auth.
+  let loginInFlight = null;
+  function login() {
+    if (loginInFlight) return loginInFlight;
+    loginInFlight = (async () => {
+      const r = await http("POST", "/auth", {
+        username: cred("USERNAME"), password: cred("PASSWORD"), apiKey: cred("API_KEY"),
+      }, { auth: false });
+      if (!r.ok || !r.data?.token) return { ok: false, status: r.status, error: "IRONBEAM_AUTH_FAILED" };
+      token = r.data.token;
+      return { ok: true };
+    })().finally(() => { loginInFlight = null; });
+    return loginInFlight;
   }
 
   // Authenticated call with one re-login on 401.
@@ -139,10 +145,14 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
       const l = await login();
       if (!l.ok) return l;
     }
+    const usedToken = token;
     let r = await http(method, path, body);
     if (r.status === 401) {
-      const l = await login();
-      if (!l.ok) return l;
+      // Another call may already have logged in again: reuse that token instead of a new login.
+      if (token === usedToken) {
+        const l = await login();
+        if (!l.ok) return l;
+      }
       r = await http(method, path, body);
     }
     if (r.ok) return { ok: true, status: r.status, data: r.data };
@@ -306,8 +316,12 @@ export function createIronbeamClient({ env = process.env, account = "DEMO", purp
       const t = balanceType === "START_OF_DAY" ? "START_OF_DAY" : "CURRENT_OPEN";
       const r = await call("GET", `/account/${acct()}/balance?balanceType=${t}`, undefined, { riskReducing: true });
       if (!r.ok) return r;
-      const b = r.data?.balances?.[0] ?? r.data?.balance ?? r.data;
-      return { ok: true, balance: b && typeof b === "object" ? b : null };
+      // Envelope not documented exactly: accept {balances:[...]}, {balance:{...}}, [...] or the row itself.
+      const list = Array.isArray(r.data) ? r.data : Array.isArray(r.data?.balances) ? r.data.balances : null;
+      const pick = (rows) => rows.find((x) => String(x?.currencyCode ?? x?.currency ?? "USD").toUpperCase() === "USD") ?? rows[0];
+      const b = list ? (list.length ? pick(list) : null) : (r.data?.balance ?? r.data);
+      const hasValue = b && typeof b === "object" && (b.netLiquidity !== undefined || b.totalEquity !== undefined);
+      return hasValue ? { ok: true, balance: b } : { ok: false, error: "IRONBEAM_BALANCE_SHAPE_UNKNOWN" };
     },
 
     async getFills() {

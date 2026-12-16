@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { sendPushover } from "../../alerts/pushover.js";
 import { createIronbeamClient, ironbeamConfig, mesExchSymFromContract, flattenOrders, ORDER_TYPE, MES_CLOSE_SANITY_MAX } from "./ironbeamOrderClient.js";
-import { readRecordedFills } from "./ironbeamFillRecorder.js";
+import { readRecordedFills, saveNewFills } from "./ironbeamFillRecorder.js";
 import { buildOwnerTrades, buildOwnerJournal } from "./ownerTrades.js";
 
 // Owner Dec 11, 2026: a waiting LIMIT order was invisible to the ticket for 37 minutes and then
@@ -251,9 +251,28 @@ async function statusNow({ account: a, contract, env = process.env, fetchImpl } 
       return { symbol: x.exchSym, side, quantity: qty, avgPrice: avg, last, pointsEach: pts, openPnlUsd: pts === null ? null : Math.round(pts * qty * 5 * 100) / 100 };
     });
     const totalOpenPnlUsd = pnl.length && pnl.every((x) => x.openPnlUsd !== null) ? pnl.reduce((n, x) => n + x.openPnlUsd, 0) : (pnl.length ? null : 0);
+    // Protection as the backend counts it (only clearly-live stops not belonging to a waiting
+    // entry, same contract) — the page shows this, not its own count (review Dec 16).
+    let protection = null;
+    try {
+      const ex = { positions: p.positions.filter((x) => isMes(x) && Number(x.quantity) !== 0), working: o.orders.filter((x) => x.orderId && isMes(x) && isWorking(x)) };
+      const pos = ex.positions[0];
+      if (pos) {
+        const side = posSide(pos);
+        const stopSide = side === "LONG" ? "SELL" : "BUY";
+        const stops = protectingStops(ex.working, stopSide, pos.exchSym);
+        const ids = new Set(ex.working.map((x) => String(x.orderId)));
+        const tgts = ex.working.filter((x) => !isStop(x) && String(x.side).toUpperCase() === stopSide && x.parentOrderId && !ids.has(String(x.parentOrderId)) && (!x.exchSym || x.exchSym === pos.exchSym));
+        const qty = Math.abs(Number(pos.quantity));
+        const covered = stops.reduce((n, x) => n + Math.abs(num(x.quantity) || 0), 0);
+        protection = { side, quantity: qty, covered, protectedAll: covered >= qty, stopPrice: stops.length ? num(stops[0].stopPrice) : null,
+          targetPrice: tgts.length ? num(tgts[0].limitPrice) : null, stopPrices: [...new Set(stops.map((x) => num(x.stopPrice)))] };
+      }
+    } catch { protection = null; }
     return {
       ok: true,
       account: acc,
+      protection,
       quote,
       readAt: new Date().toISOString(),
       readWarnings: o.warnings || [],
@@ -304,6 +323,11 @@ async function fillsNow({ account: a, env = process.env, fetchImpl, clientImpl, 
       const o = await c.getOrders("ANY").catch(() => ({ ok: false, error: "READ_EXCEPTION" }));
       if (o?.ok) orders = flattenOrders(o.orders);
       else warnings.push(`ORDER_TYPES_UNAVAILABLE:${o?.error || "IRONBEAM_READ_FAILED"}`);
+      // Save what we read so the journal never misses a fill the page saw (review Dec 16).
+      if (!fetchImpl && !clientImpl && liveFills.length) {
+        const sv = saveNewFills({ env, account: acc, fills: liveFills, orders: o?.ok ? o.orders : null, nowMs: now });
+        if (sv.ok) recorded = sv.fills; else warnings.push("FILL_SAVE_FAILED");
+      }
     } else { source = "RECORDED_ONLY"; reason = f?.error || "IRONBEAM_READ_FAILED"; }
   } catch { source = "RECORDED_ONLY"; reason = "IRONBEAM_READ_EXCEPTION"; liveFills = []; orders = []; }
   try {
@@ -353,8 +377,10 @@ export async function ownerAccount({ account: a, env = process.env, fetchImpl, c
     const [now, sod] = await Promise.all([c.getBalance("CURRENT_OPEN"), c.getBalance("START_OF_DAY")]);
     if (!now?.ok || !now.balance) return { ok: false, error: now?.error || "BALANCE_READ_FAILED" };
     const b = now.balance, s0 = sod?.ok ? sod.balance : null;
-    const value = bnum(b, "netLiquidity") ?? bnum(b, "totalEquity");
-    const startValue = s0 ? (bnum(s0, "netLiquidity") ?? bnum(s0, "totalEquity")) : null;
+    // Same measure for both reads (review Dec 16): netLiquidity when both have it, else totalEquity.
+    const field = bnum(b, "netLiquidity") !== null && (!s0 || bnum(s0, "netLiquidity") !== null) ? "netLiquidity" : "totalEquity";
+    const value = bnum(b, field);
+    const startValue = s0 ? bnum(s0, field) : null;
     const added = bnum(b, "cashAddedToday") ?? 0;
     const mi = b.marginInfo || {};
     const margin = num(mi.marginOW?.initialTotalMargin ?? mi.marginO?.initialTotalMargin ?? mi.marginOWI?.initialTotalMargin);
@@ -364,6 +390,7 @@ export async function ownerAccount({ account: a, env = process.env, fetchImpl, c
       ok: true, account: acc,
       value: r2(value), cash: r2(bnum(b, "cashBalance")), openPnl: r2(bnum(b, "openTradeEquity")),
       todayPnl: value !== null && startValue !== null ? r2(value - startValue - added) : null,
+      todayPnlReason: startValue === null ? (sod?.error || "START_OF_DAY_BALANCE_UNAVAILABLE") : null,
       startOfDayValue: r2(startValue), cashAddedToday: r2(added), marginUsed: r2(margin),
       deposits: dep?.total ?? null, depositsUpdatedAt: dep?.updatedAt ?? null,
       sinceStart: value !== null && dep ? r2(value - dep.total) : null,
@@ -399,7 +426,21 @@ export async function ownerDashboard(args = {}) {
       safe(ownerFills({ account: acc, env: args.env, fetchImpl: args.fetchImpl })),
       safe(ownerJournal({ account: acc, env: args.env })),
     ]);
-    return { ok: true, account: acc, readAt: new Date().toISOString(), status, accountInfo: acct, today, journal };
+    // A missed fill makes the journal think a position is open when Ironbeam says flat (or the
+    // other way round). Say so instead of trusting it (review Dec 16).
+    const warnings = [];
+    try {
+      if (status?.ok && journal?.ok) {
+        const ib = {};
+        for (const x of status.positions || []) ib[String(x.symbol || "").replace(/^XCME:/, "").replace(".", "")] = (x.side === "SHORT" ? -1 : 1) * Math.abs(Number(x.quantity) || 0);
+        const jr = {};
+        for (const t of (journal.trades || []).filter((t) => t.open)) jr[t.contract] = (jr[t.contract] || 0) + (t.side === "SHORT" ? -1 : 1) * t.qty;
+        for (const c of new Set([...Object.keys(ib), ...Object.keys(jr)])) {
+          if ((ib[c] || 0) !== (jr[c] || 0)) warnings.push(`JOURNAL_DIFFERS_FROM_IRONBEAM:${c}:journal ${jr[c] || 0} vs Ironbeam ${ib[c] || 0}`);
+        }
+      }
+    } catch { /* observational */ }
+    return { ok: true, account: acc, readAt: new Date().toISOString(), status, accountInfo: acct, today, journal, warnings };
   })();
   if (!args.fetchImpl) dashCache.set(acc, { at: Date.now(), p });
   return p;

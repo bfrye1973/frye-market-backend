@@ -47,8 +47,8 @@ export function epochToMs(n) {
   return Math.round(n * 1000);               // seconds
 }
 
-// Fill time in ms. Real Ironbeam fill (LIVE, Dec 16 2026): fillDate is ISO text
-// ("2026-12-16T15:35:45.356+00:00") and timeOrderEvent is in NANOSECONDS
+// Fill time in ms. Ironbeam fills (checked on a LIVE fill, Dec 16 2026): fillDate is ISO text
+// (e.g. "2099-03-04T15:35:45.356+00:00") and timeOrderEvent is in NANOSECONDS
 // (about 1.8e18). fillDate first; any number is scaled by size.
 export function fillTimeMs(f) {
   for (const v of [f?.fillDate, f?.fillTime, f?.time, f?.timeOrderEvent]) {
