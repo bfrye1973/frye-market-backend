@@ -1369,3 +1369,8 @@ Newest at the bottom. One short entry per work session.
 - Live 10m IMPULSE needs size (≥ 1.0 × avg 10m range of last 2 h) + break of the last hour's 10m high/low, else HOLDING. Dec 16 07:00–11:40: 2 real impulses kept (07:50, 09:50), the 11:10 dip now HOLDING.
 - Replay (local, 4 read-only `futures/ohlc` calls + read-only v2 files, nothing committed): `/home/claude/deliverables/engine29_negotiating_equal_impulse_before_after_dec16.png`.
 - Waits on owner: review + merge both PRs (not at a zone); constants OK? NEGOTIATING box right after a move ends uses the 60-min fallback for ~5 min; a long-ago ended move gives a wide box.
+## 2026-12-16 — Engine 8: Ironbeam 429 (too many requests) fix + account number on the panel
+- After #925/#346 went live the panel showed IRONBEAM_HTTP_429: the ticket (5 s) and the panel (10 s) each read Ironbeam separately (~17 calls / 10 s, in bursts).
+- Fix: one shared read per account (positions + orders 3 s, quotes 3 s, fills 15 s, balance 15 s, start-of-day balance 10 min), order lists read 2 at a time, when Ironbeam is busy, balance/fills show the last good read (max 60 s) marked stale; positions, orders and quotes are never shown stale (Sentinel). Actions read fresh and wipe the shared reads.
+- Client: a 429 is retried up to 2 times (Retry-After max 3 s, else 1 s / 2 s) for reads, updates and cancels. A new order (POST /place) is never resent automatically (Sentinel: 429-means-not-acted is unproven).
+- Panel header shows the Ironbeam account number, read at run time from the Render setting (never in code/GitHub). Layout gap above the panel fixed.
