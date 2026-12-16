@@ -118,6 +118,15 @@ export function microOwner1216FromUtcV1(anchors) {
   const from = Date.parse(d.effectiveFromUtc ?? "");
   return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null} : null;
 }
+// Owner 2026-12-16 08:15-08:25 AZ ("put that in primary so i stop getting all these alerts"): Primary 4 END CANDIDATE 6922.25, Intermediate /
+// Minor / Minute up from it, Submicro first leg up. Point in time from the decision.
+export const P4_END_1216_DECISION_ID = "primary4-end-candidate-20261216";
+export function p4End1216FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === P4_END_1216_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null} : null;
+}
 export function submicroOwner1215bFromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_OWNER_1215B_DECISION_ID) : null;
   if (!d || d.status === "WITHDRAWN") return null;

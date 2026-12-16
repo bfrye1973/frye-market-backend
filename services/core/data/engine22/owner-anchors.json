@@ -364,6 +364,23 @@
       "ownerQuoteAz": "2026-12-16 6:17",
       "decision": "Micro card = the owner's red A-B-C down (his 1h chart 12/16 06:15 AZ): (0) 7196.75 -> (A) 7038.75 (158.00), (B) 7126.00, (C) END CANDIDATE 6922.25 (ESH7) = 1.28 x (A). C boxes (B - A x): 0.618 7028.25 / 0.786 7001.75 / 1.000 6968.00 / 1.272 6925.00 / 1.382 6907.75 / 1.618 6870.25; boxes price reached are TOUCHED (green). Wrong if a 10m close below 6922.25. Bot agrees (zigzag passes every rule). The ii label under (C) is open: Minute (i) start 6961.75 ESH7 is above 6922.25 (R1) until the owner names a new (i) start. Stop line stays OFF.",
       "source": "Owner 2026-12-16 06:15-06:17 AZ via Engine 22 Manager"
+    },
+    {
+      "id": "primary4-end-candidate-20261216",
+      "decisionDate": "2026-12-16",
+      "degrees": [
+        "primary",
+        "intermediate",
+        "minor",
+        "minute",
+        "submicro"
+      ],
+      "effectiveFromUtc": "2026-12-16T15:25:00Z",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "thats fine put that in primary so i stop getting all these alerts going off",
+      "ownerQuoteAz": "2026-12-16 8:25",
+      "decision": "One price frame (ESH7 / TradingView back-adjusted, owner switched 08:21 AZ). Primary 4 = A-B-C down: A Primary 3 high 7968.75 -> 11/20 low 6964.25, B 12/02 high 7502.00, C 6922.25 (12/15 18:40 AZ) = 0.58 x A: END CANDIDATE (P7: under 0.618; the fuller C box 0.618 x A = 6881.25). Intermediate (1) UP CANDIDATE from 6922.25 (six retracement boxes of Primary 4). Minor 1 UP CANDIDATE from 6922.25 (six boxes = retracement of the Primary 4 C leg 7502.00 -> 6922.25). Minute (i) UP CANDIDATE from 6922.25 (six boxes = retracement of the Micro drop 7196.75 -> 6922.25). Submicro: the old blue A-B-C moved up to Micro (owner 06:15); Submicro = first leg up 6922.25 -> 7017.75 (bot read), six pullback boxes. Every card: wrong if a 10m close below 6922.25 (alert; stop line stays OFF). The 11/20-start Minute/Minor counts (dead, R1 broken by 42 pts) come off.",
+      "source": "Owner 2026-12-16 08:15-08:25 AZ via Engine 22 Manager; bot (Wave Reader AI) checked P7 / R1"
     }
   ],
   "anchors": [
