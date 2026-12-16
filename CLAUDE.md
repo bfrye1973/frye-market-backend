@@ -29,6 +29,14 @@ Automated ES trading research platform (backend: this repo; frontend: bfrye1973/
 - **PR #400 (Rithmic DBO book):** no merge/deploy/network activation until Engine 18D re-audit.
 - No lookahead in research; evidence counts are descriptive, not probabilities, until validated.
 
+## No band-aid fixes (owner, Dec 16 2026) — full rulebook: `docs/ENGINE_RULEBOOK_FOR_ALL_BOTS.md`
+- **Two strikes:** the second fix to the same card, rule or decision means stop. Write a redesign and bring it to the owner; never fix #2.
+- **Rule sheet before code:** every card or decision has an owner-approved plain-words rule sheet (states, what moves between them, which candles decide). Change the sheet first, then the code.
+- **Every PR's first line says `DESIGN` or `HOTFIX`.** Reviewers send back patches on a single case.
+- **Market hours are for watching:** wrong reads go into the case list; the design fix comes after the close, unless it's a HOTFIX or the owner says "fix it now" (then it's labelled temporary and the redesign follows the same day).
+- **No wrappers around old logic:** rebuild from the rule sheet, run side by side in shadow, replay a full week, and delete the old code when the owner switches.
+- **After a long chat or compaction,** re-read the card's rule sheet and its last 3 changes in `HANDOFF_LOG.md` before touching it.
+
 ## Workflow
 - **No merges while price is at a zone (owner Dec 12 2026).** Every merge or server setting change restarts the server and blinds the engines for a minute or two. Do not merge or change a server setting while Engine 26 shows price in a zone or its buffer (Trader View says **GO — Engines 3, 4 & 6 working**; `engine26LocationV3.alarm` is true). Wait until it shows **WAIT**. Outside zones, merging is fine. Emergency fixes only with the owner's explicit OK.
 1. Branch from the right base (engine branches are named `engineNN-topic-YYYYMMDD`).
