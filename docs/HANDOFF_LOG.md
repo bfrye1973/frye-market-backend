@@ -1352,3 +1352,12 @@ Newest at the bottom. One short entry per work session.
 - Frontend #344: dashboard left of the ticket, follows its DEMO/LIVE toggle.
 - LESSON: tests in this repo use synthetic numbers ONLY (repo is public). Real trades/balances were pushed on branches `engine08-ironbeam-dashboard-20261216` and `ironbeam-owner-trades-panel-20261216`; replaced by a clean PR. Deleting those branches waits on the owner; PR refs need GitHub Support to purge.
 - Waits on owner: branch deletes; review re-check; merge #925 + #344.
+
+## 2026-12-16 — Engine 29 developer (Claude): NEGOTIATING (yellow), 1H equal swings, v2 1h read, Live 10m real impulse (#931, shadow)
+- Branch `engine29-negotiating-equal-impulse-20261216` (backend + Frye-Dashboard). Shadow only, 0 new data calls in the build (v2 GitHub reads drop from 1 + 3 to ~1 per build), v1 golden byte-identical, Engine 4 feed value sets unchanged (additive `phase: NEGOTIATING`, `negotiation`).
+- Active Move NONE while ES trades → `phase: NEGOTIATING` + box (range detector / since the last move ended / last 60 min) + 100-pt round number (shared `v2/roundNumber.js`, Chart Reader uses it too). Dashboard: yellow "NEGOTIATING — box since … · price at 7,000 round number"; gray only closed / no data.
+- 1H: equal swings within max(2.0, 0.1 × typical 1h range). Dec 16 11:00+ BUYERS (7,017.75 → 7,018.75 "higher high") → MIXED equal highs.
+- v2 1h `V2_1H_NO_READING`: root cause = every build is a new process, in-process cache empty, 3-read cap spent on turn candles before the :20 hour candle → missing ~20 min per hour. Fixed with a Render-disk cache file + hour candle first. Replay 09:45–11:40 AZ: 40 min missing before, 0 after. Engine 25 published its first v2 candle Dec 16 at 08:43 AZ (no hour before 09:32 AZ).
+- Live 10m IMPULSE needs size (≥ 1.0 × avg 10m range of last 2 h) + break of the last hour's 10m high/low, else HOLDING. Dec 16 07:00–11:40: 2 real impulses kept (07:50, 09:50), the 11:10 dip now HOLDING.
+- Replay (local, 4 read-only `futures/ohlc` calls + read-only v2 files, nothing committed): `/home/claude/deliverables/engine29_negotiating_equal_impulse_before_after_dec16.png`.
+- Waits on owner: review + merge both PRs (not at a zone); constants OK? NEGOTIATING box right after a move ends uses the 60-min fallback for ~5 min; a long-ago ended move gives a wide box.

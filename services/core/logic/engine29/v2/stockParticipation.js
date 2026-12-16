@@ -29,15 +29,25 @@
 //
 // Data calls (GitHub contents API through readV2RepoPath; no market data
 // call): the latest file at most once per LATEST_CACHE_MS (60 s) per process;
-// a history file only for a candle not already in memory (the 2 candles
-// before the latest after a restart, and the candle that carries the last
-// finished hour), each at most once (misses remembered MISS_CACHE_MS).
+// a history file only for a candle not already in memory (the candle that
+// carries the last finished hour first, then the 3 candles before the latest),
+// each at most once (misses remembered MISS_CACHE_MS).
+//
+// #931: every Engine 29 build runs in a NEW child process, so in-process
+// memory alone was empty at every build: each build re-read the same history
+// files, and when the latest candle was the :00 or :10 candle the 3-read cap
+// was used up by the turn candles before the hour candle (:20, ends :30 AZ)
+// was reached -> V2_1H_NO_READING for about 20 minutes of every hour. The
+// readings and misses are now also kept in a small state file between builds
+// (`stateFile`, on the Render disk; never on GitHub), and the hour candle is
+// read before the turn candles.
 
 import { readV2RepoPath } from "../../engine25/cardsV2Switch.js";
 import { compactV2Reading, azDateHhmm, V2_LATEST_PATH, V2_HISTORY_DIR } from "../../engine25/volumeTurn/readV2Inputs.js";
 import { isEquitySessionOpenAz } from "./equitySession.js";
 import { checkSourceClock } from "./clockSkew.js";
 import { isLaneBuildError } from "../laneIsolation.js";
+import { resolveV2StateFile, readV2StateFile, writeV2StateFile } from "./v2StateFile.js";
 
 export const ENGINE29_V2_STOCKS_SCHEMA = "engine29.vnext.stocks.v1";
 
@@ -58,6 +68,10 @@ export const MISS_CACHE_MS = 15 * 60 * 1000;
 export const READ_TIMEOUT_MS = 3000;
 export const MEMORY_KEEP_MS = 4 * 60 * 60 * 1000;
 export const MAX_HISTORY_READS_PER_BUILD = 3;
+// #931: kept between builds (each build is a new process).
+export const STOCKS_CACHE_FILE_NAME = "engine29-v2-stocks-cache.json";
+export const STOCKS_CACHE_SCHEMA = "engine29.vnext.stocks.cache.v1";
+export const ENGINE29_STOCKS_CACHE_FILE = resolveV2StateFile(STOCKS_CACHE_FILE_NAME, process.env.ENGINE29_STOCKS_CACHE_FILE || null);
 
 export const STOCKS_SIDES = Object.freeze({ BUYERS: "BUYERS", SELLERS: "SELLERS", MIXED: "MIXED" });
 export const STOCKS_STATUS = Object.freeze({ AVAILABLE: "AVAILABLE", UNAVAILABLE: "UNAVAILABLE" });
@@ -366,13 +380,43 @@ function stampEvent(e, snapshot, direction, now) {
 
 // ---------- loader (read-only; the existing v2 read path) ----------
 
-const memory = { readings: new Map(), latestFetchedAt: null, latestError: null, misses: new Map() };
+const memory = { readings: new Map(), latestFetchedAt: null, latestError: null, misses: new Map(), hydratedFrom: null };
 
 export function resetStockParticipationMemory() {
   memory.readings.clear();
   memory.misses.clear();
   memory.latestFetchedAt = null;
   memory.latestError = null;
+  memory.hydratedFrom = null;
+}
+
+// #931: memory from / to the state file between builds (readings + misses
+// only; the latest file is read once per build). A bad file = no memory.
+function hydrate(stateFile, now) {
+  if (!stateFile || memory.hydratedFrom === stateFile) return;
+  memory.hydratedFrom = stateFile;
+  const f = readV2StateFile(stateFile);
+  if (!f || f.schema !== STOCKS_CACHE_SCHEMA) return;
+  for (const c of Array.isArray(f.readings) ? f.readings : []) {
+    if (c && typeof c.candleStartUtc === "string" && now - toMs(c.candleStartUtc) <= MEMORY_KEEP_MS) remember(c);
+  }
+  for (const [k, v] of Object.entries(f.misses && typeof f.misses === "object" ? f.misses : {})) {
+    if (Number.isFinite(v) && !memory.misses.has(k)) memory.misses.set(k, v);
+  }
+}
+
+function persist(stateFile, now) {
+  if (!stateFile || (!memory.readings.size && !memory.misses.size)) return;
+  try {
+    writeV2StateFile({
+      schema: STOCKS_CACHE_SCHEMA,
+      savedAt: new Date(now).toISOString(),
+      readings: [...memory.readings.values()],
+      misses: Object.fromEntries(memory.misses),
+    }, stateFile);
+  } catch {
+    // a failed write only costs re-reads next build
+  }
 }
 
 function remember(c) {
@@ -396,6 +440,7 @@ export async function loadStockParticipationV2({
   readFn = readV2RepoPath,
   env,
   clock = () => Date.now(),
+  stateFile = null, // #931: memory kept between builds (each build is a new process); null = in-process only
 } = {}) {
   const calls = { latest: 0, history: 0 };
   const errors = [];
@@ -405,6 +450,7 @@ export async function loadStockParticipationV2({
       return { loaded: false, reason: "EQUITY_SESSION_CLOSED", readings: [], calls, errors };
     }
     const wall = clock();
+    hydrate(stateFile, t);
     if (memory.latestFetchedAt === null || wall - memory.latestFetchedAt >= LATEST_CACHE_MS) {
       memory.latestFetchedAt = wall;
       calls.latest += 1;
@@ -420,25 +466,34 @@ export async function loadStockParticipationV2({
     const known = knownReadings([...memory.readings.values()], t);
     const newest = known.at(-1) ?? null;
     if (!newest) {
+      persist(stateFile, t);
       return { loaded: false, reason: memory.latestError ?? "V2_10M_NO_READING", readings: [], calls, errors };
     }
-    // Fill in the earlier candles this read needs (turn history + last hour), bounded.
+    // Fill in the earlier candles this read needs (last hour + turn history), bounded.
+    // #931: the hour candle first (it feeds the 1H card's check), then the turn candles.
     const newestStart = toMs(newest.candleStartUtc);
-    const want = [];
-    const turnCount = STOCKS_TURNING_CANDLES; // these are always read (bounded); hour candles come after
-    for (let k = 1; k <= turnCount; k += 1) want.push(newestStart - k * TEN_MIN_MS);
+    const hourWant = [];
     const haveHour = known.some((r) => r.oneHour && toMs(r.oneHour.hourEndUtc) <= t && t - toMs(r.oneHour.hourEndUtc) <= STOCKS_1H_MAX_AGE_MS);
     if (!haveHour) {
-      // A finished hour is carried by the candle whose end is the hour end (:30 or :00 AZ).
+      // A finished hour is carried by the candle whose end is the hour end
+      // (:30 AZ; :00 AZ for the short last hour of the session), newest first.
       for (let s = newestStart; s >= newestStart - STOCKS_1H_MAX_AGE_MS; s -= TEN_MIN_MS) {
         const endMin = new Date(s + TEN_MIN_MS).getUTCMinutes();
-        if (endMin === 30 || endMin === 0) want.push(s);
+        if (endMin === 30 || endMin === 0) hourWant.push(s);
       }
     }
+    const turnWant = [];
+    for (let k = 1; k <= STOCKS_TURNING_CANDLES; k += 1) turnWant.push(newestStart - k * TEN_MIN_MS);
+    const want = [...hourWant, ...turnWant.filter((s) => !hourWant.includes(s))];
+    let hourFound = false;
     const day = azDateHhmm(newestStart).date;
     let reads = 0;
     for (const s of want) {
+      const isHourCandle = hourWant.includes(s);
+      // A found hour ends the search for older hour candles (turn candles still read).
+      if (isHourCandle && hourFound && !turnWant.includes(s)) continue;
       const key = iso(s);
+      if (isHourCandle && memory.readings.get(key)?.oneHour) { hourFound = true; continue; }
       if (memory.readings.has(key) || azDateHhmm(s).date !== day) continue;
       const miss = memory.misses.get(key);
       if (miss !== undefined && wall - miss < MISS_CACHE_MS) continue;
@@ -452,13 +507,12 @@ export async function loadStockParticipationV2({
         memory.misses.set(key, wall);
         if (f?.error) errors.push(`V2_HISTORY_FILE:${key}:${f.error}`);
       }
-      // A found hour ends the search for older hour candles, but never cuts
-      // the turn-history candles short (they come first in `want`).
-      if (!haveHour && c?.oneHour && want.indexOf(s) >= turnCount) break;
+      if (isHourCandle && c?.oneHour) hourFound = true;
     }
     // Forget old readings.
     for (const [k] of memory.readings) if (t - toMs(k) > MEMORY_KEEP_MS) memory.readings.delete(k);
     for (const [k, v] of memory.misses) if (wall - v > MISS_CACHE_MS) memory.misses.delete(k);
+    persist(stateFile, t);
     return {
       loaded: true,
       reason: memory.latestError,

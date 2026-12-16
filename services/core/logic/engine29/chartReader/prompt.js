@@ -4,6 +4,7 @@
 // Knowledge: docs/engine29/chart/EXAMPLES.md (owner-labeled) and LESSONS.md (owner-approved), kept by the Engine 29 Chart Coach.
 
 import { trimDoc } from "../../engine3/chartReader/prompt.js";
+import { ROUND_NUMBER_STEP, ROUND_NUMBER_NEAR_PTS, nearestRoundNumber } from "../v2/roundNumber.js";
 
 export { trimDoc };
 export const ENGINE29_CHART_READER_VERSION = "engine29.chartReader.v1";
@@ -92,14 +93,12 @@ export function factLines(f) {
 
 /** The text that goes with the pictures. */
 // Owner Dec 16 2026: 100-point levels are hard levels; the AI is told when price is near one.
-export const ROUND_NUMBER_STEP = 100;
-export const ROUND_NUMBER_NEAR_PTS = 15;
+// One rule with the ES Active Move NEGOTIATING box (#931): v2/roundNumber.js.
+export { ROUND_NUMBER_STEP, ROUND_NUMBER_NEAR_PTS };
 export function roundNumberFact(price) {
-  const p = Number(price);
-  if (!Number.isFinite(p)) return null;
-  const level = Math.round(p / ROUND_NUMBER_STEP) * ROUND_NUMBER_STEP;
-  const dist = Math.round((p - level) * 4) / 4;
-  if (Math.abs(dist) > ROUND_NUMBER_NEAR_PTS) return null;
+  const near = nearestRoundNumber(price);
+  if (!near) return null;
+  const { level, dist } = near;
   const where = dist === 0 ? "at" : dist > 0 ? `${dist} pts above` : `${-dist} pts below`;
   return { level, dist, text: `ROUND NUMBER: ES price is ${where} the round number ${level} (a hard 100-point level; price tends to hang around it). Be alert: is it holding, testing, rejected or breaking through?` };
 }
