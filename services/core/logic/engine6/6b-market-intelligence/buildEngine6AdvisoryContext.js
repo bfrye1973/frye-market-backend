@@ -83,6 +83,7 @@ export function buildEngine6AdvisoryContext({snapshot=null,engine25Participation
           // A count the owner confirmed invalid is not a W3 (or any wave) until the recount.
           const invalid=c.ownerCountStatus==="INVALIDATED_CONFIRMED";
           return {activeWave:invalid?null:c.activeWave??null,direction:invalid?null:c.direction??null,
+            publishedAtUtc:c.publishedAtUtc??c.publishFromUtc??null, // Engine 22 card age (owner 12/16 11:31 AZ); context only
             stage:invalid?"COUNT_INVALID_RECOUNT_PENDING":c.stage??null,
             transitionState,transitionId:c.transitionId??null,
             // true only for an owner-confirmed transition; false while proposed; null when no rule applies.

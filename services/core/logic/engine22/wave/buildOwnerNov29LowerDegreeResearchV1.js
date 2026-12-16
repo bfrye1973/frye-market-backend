@@ -2229,6 +2229,7 @@ export function applyMicroOwner1216V1(cards, card, dec, t) {
   const wrong = { price: C, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(C)}`, status: "WATCHING",
     label: `WRONG IF a 10m close below ${f2(C)} ((C) end): (C) not done, owner recounts (alert; not a stop)` };
   const micro = { degree: "micro", activeWave: "C", direction: "DOWN", stage: MICRO_ABC_END_1216_STAGE, status: "MICRO_C_END_CANDIDATE",
+    publishFromUtc: dec.fromUtc, publishedAtUtc: dec.fromUtc, // owner 12/16 11:31 AZ: card age for the readers
     headline: `MICRO — (A) ${f2(a0.price)} -> ${f2(a1.price)} (${f2(aLen)}), (B) ${f2(B)}, (C) END CANDIDATE ${f2(C)} (${f2(Math.round((B - C) / aLen * 100) / 100)} x (A)); ii label open`,
     waves: [{ wave: "A", mark: "(A)", from: at(a0), to: at(a1), length: aLen, status: "COMPLETE" }, { wave: "B", mark: "(B)", from: at(a1), to: at(b), status: "COMPLETE" },
       { wave: "C", mark: "(C)", from: at(b), to: at(c), status: "END_CANDIDATE" }],
@@ -2259,6 +2260,8 @@ export function applyP4End1216V1(cards, dec, t) {
     return {key: `${key}.r${String(Math.round(r * 1000)).padStart(4, "0")}`, ratio: r, label: `${r.toFixed(3)} ${d(price)}`, price, status: "WATCH", levelType: "UP_RETRACEMENT_RESISTANCE", notWaveEnding: true}; });
   const common = {researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false,
     ownerDecision: {id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz}, p4End1216: true,
+    // Owner 12/16 11:31 AZ: readers (Engine 3 v7, Engine 29, Engine 6) need the card's age: publish time = the owner decision time.
+    publishFromUtc: dec.fromUtc, publishedAtUtc: dec.fromUtc,
     invalidation: wrong, mustHold: wrong, structuralReference: S, structuralReferenceLabel: wrong.label, waveStart: startAt};
   const offFrom = cards.minute?.killRule?.removedFromUtc ?? cards.micro?.killRule?.removedFromUtc ?? null;
   const minor = {degree: "minor", activeWave: "W1", direction: "UP", stage: P4_END_1216_STAGES.minor, status: "MINOR_1_UP_CANDIDATE",

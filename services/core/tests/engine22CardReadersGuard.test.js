@@ -47,3 +47,13 @@ test("E7: every lower-degree card from 12/16 on uses a wave name the readers kno
     }
   }
 });
+
+test("E7: every live card from the 12/16 owner decisions carries its publish time (readers need the card age)", () => {
+  const t = Date.parse("2026-12-16T18:00:00Z"), pack = cardsAt(t).ownerNov29LowerDegree;
+  for (const d of ["minor", "minute", "micro", "submicro"]) {
+    assert.equal(typeof pack[d].publishedAtUtc, "string", d);
+    assert.ok(Date.parse(pack[d].publishedAtUtc) <= t, d);
+  }
+  const r = readSubmicroLevels({engine22WaveStrategy: {currentWavelength: cardsAt(t)}, now: t, barsContract: "ESH7"});
+  assert.equal(r.publishedAt, "2026-12-16T15:25:00.000Z");
+});
