@@ -3,7 +3,16 @@
 // Read only. Evidence only: no orders, no permission, no trade instruction. Rule sheet: docs/strategies/ABC_DETECTOR_RULE_SHEET.md
 import express from "express";
 import { fetchFuturesBars } from "../providers/futuresOhlcProvider.js";
-import { detectAbcSetupsV1, ABC_SCHEMA } from "../logic/strategies/abcDetectorV1.js";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { detectAbcSetupsV1, parseNegZones, ABC_SCHEMA } from "../logic/strategies/abcDetectorV1.js";
+
+const ZONES_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "es-smz-manual-zones.txt");
+// rules=v2 (rule sheet section 11, SHADOW until the owner switches): C keeps moving + owner-zone check. Zones file is read only.
+export function readOwnerNegZones(file = ZONES_FILE) {
+  try { return parseNegZones(fs.readFileSync(file, "utf8")); } catch { return []; }
+}
 
 export const ABC_CHART_SCHEMA = "strategies.abcDetector.chart.v1";
 const TF = { "5m": 5, "10m": 10 };
@@ -29,27 +38,31 @@ export function chartViewOfAbc(result, { nowMs = Date.now(), hours = 12, perDegr
     status: s.status, statusReason: s.statusReason || null, targetsHit: s.targetsHit || [],
     trigger: s.checks?.trigger?.ok ? { kinds: s.checks.trigger.kinds, atUtc: s.checks.trigger.atUtc } : null,
     htfSweep: !!s.checks?.htfSweep?.ok, strength: s.strength?.score ?? null,
+    zoneEnd: s.checks?.zoneEnd?.ok ? s.checks.zoneEnd : null, cExtensions: s.cExtensions || 0,
   }));
 }
 
-export function makeAbcDetectorRouter({ fetchBars = fetchFuturesBars, now = () => Date.now() } = {}) {
+export function makeAbcDetectorRouter({ fetchBars = fetchFuturesBars, now = () => Date.now(), readZones = readOwnerNegZones } = {}) {
   const router = express.Router();
   const cache = new Map();
   router.get("/", async (req, res) => {
     const tfKey = TF[String(req.query.tf || "10m")] ? String(req.query.tf || "10m") : "10m";
     const tf = TF[tfKey];
     const hours = Math.min(72, Math.max(1, Number(req.query.hours) || 12));
+    const rules = String(req.query.rules || "v1") === "v2" ? "v2" : "v1";
     const perDegree = Math.min(30, Math.max(1, Number(req.query.per) || PER_DEGREE));
     try {
-      let hit = cache.get(tf);
+      const ck = `${tf}:${rules}`;
+      let hit = cache.get(ck);
       if (!hit || now() - hit.at > CACHE_MS) {
         const r = await fetchBars({ symbol: "ES", timeframe: tfKey, limit: LIMIT[tf] });
-        const result = detectAbcSetupsV1({ bars: r?.bars || [], tfMinutes: tf, asOf: new Date(now()).toISOString() });
+        const config = rules === "v2" ? { cExtend: true, zones: readZones() } : {};
+        const result = detectAbcSetupsV1({ bars: r?.bars || [], tfMinutes: tf, config, asOf: new Date(now()).toISOString() });
         hit = { at: now(), result, contract: r?.resolvedSymbol || r?.meta?.resolvedSymbol || null };
-        cache.set(tf, hit);
+        cache.set(ck, hit);
       }
       res.json({
-        schema: ABC_CHART_SCHEMA, detectorSchema: ABC_SCHEMA, tf: tfKey, hours, asOfUtc: hit.result.asOfUtc, contract: hit.contract,
+        schema: ABC_CHART_SCHEMA, detectorSchema: ABC_SCHEMA, tf: tfKey, hours, rules, asOfUtc: hit.result.asOfUtc, contract: hit.contract,
         setups: chartViewOfAbc(hit.result, { nowMs: now(), hours, perDegree }),
         evidenceOnly: true, researchOnly: true, noExecution: true, noPermissionCreated: true, noTradeInstruction: true,
       });
