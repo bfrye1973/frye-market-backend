@@ -1400,3 +1400,9 @@ Newest at the bottom. One short entry per work session.
 - ABC watch: two temporary 30-min scheduled tasks (:03 / :33) end Fri 12/18 15:00 AZ; the hourly watch was not paused (auto mode blocked; owner not asked yet).
 - Next: build step (1) of §11 in shadow, replay 12/16–12/17, show the owner.
 
+
+## 2026-12-17 — Engine 22 Recorder: Submicro card from the Wave Reader's call (branch `engine22-submicro-reader-w5-20261217`)
+- Owner 12/17 16:34 AZ: "have the reader update the current submicro levels on his own" / "i want him to update submicro strategy card". Built exactly the Wave Reader call of 16:40 AZ on the Submicro card only (decision `submicro-reader-w5-a-20261217`, anchors `submicro.r1217.w3.high / w4.low / w5.high`).
+- Card: (1)-(5) complete 6922.25 → 7276.75 ESH7; A DOWN six boxes 7193.00 / 7141.25 / 7099.50 / 7057.75 / 6998.00 / 6922.25 (hard limit, display only); must hold 7276.75 (10m close above = W5 not done, back to W5); 10m close below 6922.25 voids (1)-(5); NEXT B UP, no numbers. All six points match the 10m wick extremes (read-only feed check).
+- Readers: Engine 3 v7 reads A DOWN (5 levels, invalid below 6922.25); Engine 29 available (5 levels). The 7276.75 close-above is on `mustHold` (count gate reads it); Engine 3 v7's own invalidation is the close below 6922.25 only.
+- Placeholder effectiveFromUtc 2026-12-18T00:00Z: manager sets merge + a few min. Open PR #940 is superseded by this call; not closed (owner decides).
