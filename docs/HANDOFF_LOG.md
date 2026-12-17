@@ -1378,3 +1378,11 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-16 — Engine 1 Learner (scheduled daily run)
 - Graded Dec 16 (ESH7). 6892–6944 first visit (owner's Dec 15 add): held as a floor, low 6922.25, midline 6918 untested, err +17.9. 6988–7034 from below twice: −9.0 / −9.0 (band measures −1.0 to −4.75; fight pulled to the 7000 round number). RTH open broke it 39 under and the low stopped at the 6944 edge of 6892–6944; reclaimed 16:40Z. Day avg 12.0; running 11.3 over 30 visits.
 - No new auto lesson. A3 now 4 of 4. Still for the owner: approach-side fights (rule 3) and the parked 7034–7082 gap, 3rd day (rule 7). Lesson 7 vs file (7186–7226) still open.
+
+## 2026-12-17 — Strategies (Claude): ABC correction detector v1, SHADOW (branch `strategies-abc-detector-20261217`)
+- Owner 12/17 13:46–13:48 AZ: "create something similar to this model" (TradingView ABC Model [TriggerTrades] V4) so the AI bot can tell when Submicro levels are done faster. Our own code from the public description; nothing copied.
+- Rule sheet first: `docs/strategies/ABC_DETECTOR_RULE_SHEET.md` (DRAFT, owner approval pending, 11 open questions). Pure module `services/core/logic/strategies/abcDetectorV1.js`, replay `services/core/jobs/replayAbcDetectorV1.js`, 18 synthetic tests, CI `strategies-abc-detector.yml`. Not wired anywhere (no route, card, chart, Engine 6, Wave Reader).
+- 12/17 reference (owner 5m chart): big ABC matches exactly at swing 18 (0 7184.75 implied, A 7253.75, B 7233.25, C 7262.00, 50% 7247.50, +.10/.236/.382A 7260.75/7270/7280); detector says TRIGGERED by iFVG at the 13:40 AZ 10m candle, HTF sweep yes, Against Bias. Small ABC matches on 5m, misses on 10m (C max). The tv-signals webhook so far holds only price-crossing alerts (no ABC alert yet).
+- Replay Dec 11–17 (10m, ESH7 feed, data in /tmp): 190 setups, 91 triggered, 59 reached B. Descriptive only.
+- Proof: new files only; nothing imports the detector except its test and replay script; engine22* (3 fails) and engine6* (6 fails) fail the same sets on main and the branch.
+- Waits on owner: the open questions (swing size first), then review. No merge asked.
