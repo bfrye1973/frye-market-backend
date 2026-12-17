@@ -1384,3 +1384,10 @@ Newest at the bottom. One short entry per work session.
 - PAPER short (planned 7106, market fill 7075.5 under the zone) stopped at 7148: −$1087.5 — for Coach. No Analyst runs; zones file unchanged.
 - New auto lesson A4 (fights land on the 100-level inside the zone, 7 visits / 5 days) — pending owner review. Still for the owner: gap parking (rule 7), approach-side (rule 3, now mixed), lesson 7 vs file.
 
+## 2026-12-17 — Strategies (Claude): ABC correction detector v1, SHADOW (branch `strategies-abc-detector-20261217`)
+- Owner 12/17 13:46–13:48 AZ: "create something similar to this model" (TradingView ABC Model [TriggerTrades] V4) so the AI bot can tell when Submicro levels are done faster. Our own code from the public description; nothing copied.
+- Rule sheet first: `docs/strategies/ABC_DETECTOR_RULE_SHEET.md` (DRAFT, owner approval pending, 11 open questions). Pure module `services/core/logic/strategies/abcDetectorV1.js`, replay `services/core/jobs/replayAbcDetectorV1.js`, 18 synthetic tests, CI `strategies-abc-detector.yml`. Not wired anywhere (no route, card, chart, Engine 6, Wave Reader).
+- 12/17 reference (owner 5m chart): big ABC matches exactly at swing 18 (0 7184.75 implied, A 7253.75, B 7233.25, C 7262.00, 50% 7247.50, +.10/.236/.382A 7260.75/7270/7280); detector says TRIGGERED by iFVG at the 13:40 AZ 10m candle, HTF sweep yes, Against Bias. Small ABC matches on 5m, misses on 10m (C max). The tv-signals webhook so far holds only price-crossing alerts (no ABC alert yet).
+- Replay Dec 11–17 (10m, ESH7 feed, data in /tmp): 190 setups, 91 triggered, 59 reached B. Descriptive only.
+- Proof: new files only; nothing imports the detector except its test and replay script; engine22* (3 fails) and engine6* (6 fails) fail the same sets on main and the branch.
+- Waits on owner: the open questions (swing size first), then review. No merge asked.

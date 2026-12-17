@@ -87,6 +87,7 @@ import engine6ENoTradeFunnelRouter from "./routes/engine6ENoTradeFunnel.js";
 import executionStateRouter from "./routes/executionState.js";
 import engine26ManualHardSignalRouter from "./routes/engine26ManualHardSignal.js";
 import futuresOhlcRouter from "./routes/futuresOhlc.js";
+import strategiesAbcDetectorRouter from "./routes/strategiesAbcDetector.js";
 import engine22TvSignalsRouter from "./routes/engine22TvSignals.js";
 import futuresMarketMeterRouter from "./routes/futuresMarketMeter.js";
 import esMasterHistoryRouter from "./routes/esMasterHistory.js";
@@ -201,6 +202,7 @@ app.use("/api/v1/ohlc", ohlcRouter);
 app.use("/api/v1/futures/ohlc", futuresOhlcRouter);
 // Engine 22: TradingView ABC Model webhook (owner 12/16; evidence only, token in Render env TV_WEBHOOK_TOKEN).
 app.use("/api/v1/engine22/tv-signals", engine22TvSignalsRouter);
+app.use("/api/v1/strategies/abc-detector", strategiesAbcDetectorRouter); // our ABC detector for the chart (evidence only)
 app.use("/api/sectorcards-10m", sectorcards10mRouter);
 app.use("/live", liveRouter);
 app.use("/api/v1/smz-levels", smzLevels);
