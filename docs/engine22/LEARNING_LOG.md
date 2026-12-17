@@ -1,5 +1,68 @@
 # Engine 22 — wave-call learning log (Learner)
 
+## 2026-12-17 (Thu) — Run 19 (scheduled, 14:23 AZ)
+
+**Data:** wave-read-inputs since 12/16 21:00Z (24 closed 10m bars 10:20 → 14:10 AZ, 21 events, no more pages). Archive 10m 11/18 → 12/17 13:50 (ESZ6 days +63.75). **Every price is March (ESH7).** Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from Micro (A) start 12/13, plus the wave-read chart. Knowledge base read (README, HANDBOOK, LESSONS #1–#20, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES). Projects tool OK. Sheet: 8 bot Wave Reads (12/17 07:37 → 13:37), **none between 12/16 13:39 and 12/17 07:37 (2nd night in a row)**; 2 new Wave-End Proposal rows (08:37, 12:42); no new owner rows since the 12/16 W3 close. Wave Reader AI: 65 saved reads today (1 FAILED). Trader View WAIT at 14:25 (not at a zone).
+
+**What happened since Run 18:** Submicro (4) low held at **7019.50** (12/16 14:00), 1.75 above the W1-top hard limit 7017.75. Then a steady climb overnight (7089.75 at 23:20, 7124 at 02:40, a 7124–7130 ceiling under the owner zone top 7130 until 07:20, pullback low 7100.50 at 06:50), and a strong cash open: 07:30–08:10 ran 7120 → **7202.75**, then higher highs 7240.00 (10:00), 7253.75 (11:30), 7262.00 (13:00) and **7276.75** (14:00 bar; closed 7260.00, back under the owner zone bottom 7268). Rise from the Primary 4 end 6922.25 = **354.50 pts = 0.61 of the 7502 → 6922.25 fall**. PR #940 (owner W3 close 7056 + W4 boxes) is **still not merged**, so the live card showed "Submicro W3 UP developing" all day, with every box behind price.
+
+### Calls graded (since Run 18, 12/16 14:23 AZ)
+| # | Call (made) | Degree | Status at call | Outcome | Ratio | Tags | Miss type |
+|---|---|---|---|---|---|---|---|
+| 1 | Learner Run 18 bear case: rise = (A); (B) 6973.25–6950.75, then (C) | Minute | CANDIDATE | **WRONG** — no (B); the 7019.50 low held and price ran +257 | — | CLOSE / OVERNIGHT | none (bear case shown first, as required) |
+| 2 | Learner Run 18 owner count: W4 low 7019.50 at the 0.382 + W1 top; W5 targets 7078.50 / 7115 | Submicro | CANDIDATE | **RIGHT** — W4 held; both targets hit overnight; W5 ran far past (7276.75) | W4 0.34 of W3 | CLOSE | targets short (extended 5th) |
+| 3 | Owner W3 close 7056 + W4 boxes, hard limit 7017.75 (12/16 14:30, PR #940) | Submicro | CANDIDATE | **HELD** — W4 ended 7019.50, 1.75 above the hard limit; 7056 passed 12/16 19:00 | — | CLOSE | none — but the card never went live (PR open), so every reader used the old W3 card |
+| 4 | Engine A14 / bot row: W3 end 7202.75 (08:25 / 08:37) | Submicro | CANDIDATE | **EARLY** — 10m closes above from 09:00 | W3 2.66 × W1 at call | OPEN; zone bottom 7186, Minute 1.0 7196.75 | too early — wave past its last box |
+| 5 | Engine A14: W3 end 7240.00 (10:00) | Submicro | CANDIDATE | **EARLY** — 7253.75 at 11:30 | — | MIDDAY | same |
+| 6 | Engine A14 / bot row: W3 end 7253.75 (11:45 / 12:42); bot lean "(v) done 7253.75" | Submicro | CANDIDATE | **EARLY** — closes above 12:50; 7262, 7276.75 | W3 3.19 × W1 at call | MIDDAY | same |
+| 7 | Wave Reader AI 02:21–02:31: APPROACH at 1.618 7103.25 + zone mid 7106 (P11 confluence) | Submicro | CANDIDATE | **EARLY** — ran to 7124 in 20 min | — | OVERNIGHT | same |
+| 8 | Wave Reader AI 05:00–07:00: "7129.50 ceiling at zone top 7130 may be the W3 top" (flag only) | Submicro | flag | **WRONG** — the 07:30 bar broke it | — | OVERNIGHT / OPEN | none (worded as a flag) |
+| 9 | Wave Reader AI rest of day: "past every published box, no NEXT row → no wave-end view" | all | NONE | silent while price reached Minor 0.618 (7280.50, 3.75 away) + zone bottom 7268 at 14:00 | — | CLOSE | **Lesson #18** (count it yourself) not applied |
+| 10 | Micro (C) end 6922.25 / Primary 4 end (owner 12/16) | Micro / Primary | CANDIDATE | **HOLDING 43 h**; 4h staircase from 7502 broken (above 7126 and 7196.75) | (C) 1.28 × (A) | — | none |
+
+Totals: owner W3 close + W4 held; owner 6922.25 holding; Learner owner-count targets hit; Learner bear case wrong; 4 bot/engine/AI W3-end calls EARLY.
+Lesson check: L#2/#4 CANDIDATE wording ✓ everywhere. L#3 ✓. L#8 bear case first ✓. **L#17**: the only live fib + zone spot (Minor 0.618 7280.50 / zone bottom 7268) came at 14:00 with no alert — 7276.75 is 3.75 from the box, just outside the 3.00 band, and the bar closed back under 7268. **L#18** missed by the AI most of the day. **Row 12 (wrong degree)**: a Submicro "W3" of 328 pts (3.4 × W1) is bigger than the Micro (C) it follows.
+
+### Wave-End Proposals
+- Column L: rows 12 (7202.75) and 13 (7253.75) graded **EARLY**.
+- Wave ends with NO proposal row: **1** — Submicro (4) low 7019.50 (12/16 14:00, not labelled by the owner yet; the card never left "W3 developing").
+- Hit rate, all rows (12 resolved): RIGHT 0 / EARLY 9 / LATE 3 / WRONG 0. Minute 0/3 · Subminute 0/1 · Micro 0/3 · Submicro 0/5. By wave: C 0/7, B 0/2, W2 0/1, W3 0/2.
+- **Headline (called before Brian / all wave ends): 0 / 1 today; 0 / 16 since 12/09.** (12/16 W3 7056: bot text came before Brian but no row.)
+- **Repeat 3+ → appended Lessons Learned row 19 (PROPOSED BY LEARNER, pending owner review):** W3 end proposed at every swing high of a wave already past its last box — 5 times today, all EARLY. Default: past the last box, use the next degree's boxes + owner zones as end rungs, and write a row only after a 10m close below the last higher low.
+
+### Repeat-miss count
+too early 17 → **22** (5 W3-end calls today; new row 19) · RULE BREAK extreme at break bar 7/7 (row 18 pending) · ES flat C legs past 2.5 × A 4 of 4 (row 16 pending) · overnight wave reads missing: **2 nights in a row** (12/15–16, 12/16–17) — proposer default from Run 18 still pending · wrong degree: +1 (Submicro W3 328 pts; row 12 pending) · owner card not live because its PR is open: 1 (PR #940; watch).
+
+### Ratio table additions
+| Degree | Wave | Ratio | Case |
+|---|---|---|---|
+| Submicro | 4 depth (final) | **0.34 of 3** | 7056 → 7019.50; W1 top 7017.75 held by 1.75 |
+| Submicro | 5 vs 1 / vs 3 (so far) | **2.69 / 2.40** | 7019.50 → 7276.75 = 257.25 (extended 5th) |
+| Submicro (card reading) | W3 vs W1 (so far) | 3.43 | 6948.75 → 7276.75 = 328.00 (past the 1.618 cap by 173.50) |
+| Note | 2 vs 4 alternation | 2 deep (0.72) / 4 shallow (0.34) | held |
+| Primary 4 C leg | retrace by the rise | **0.61** | 7502 → 6922.25 = 579.75; rise 354.50 |
+
+### Current count check (4h, 30m, 10m)
+- **Higher degree (4h):** the lower-high staircase from 7502 is broken (closes above (B) 7126 and the Micro (A) start 7196.75): first higher high since 12/02. Supports 6922.25 as the Primary 4 end CANDIDATE. Price sits at 0.61 of the last fall, at the owner zone bottom 7268.
+- **Rules:** owner Submicro 1–5 (6922.25 / 7017.75 / 6948.75 / 7056 / 7019.50 / 7276.75): R1 ✓ (2 above the start), R2 ✓ (4 above the W1 top by 1.75), R3 ✓ (3 longer than 1). Nothing broken → no recount.
+- **BEAR CASE first:** 5 waves up are complete or nearly (extended 5th) at Minor 0.618 7280.50 + zone bottom 7268; the 14:00 bar wicked 7276.75 and closed 7260 back under 7268. Then a wave (ii) / (B) down: 0.382 **7141.25** / 0.5 **7099.50** / 0.618 **7057.75** of 6922.25 → 7276.75. First sign: 10m close < 7241.25, then < 7233.25 (last higher lows). Bigger bear: the rise is a B at the 0.618 of the C leg and Primary 4 is not over — needs a 10m close < 6922.25.
+- **Lesson #16:** the rise is 5 waves, not an a-b-c (as a-b-c the c would be 3.43 × a, too long). The degree above (Minor 1 / Intermediate (1)) is not finished → this whole rise is wave 1 (or (A)) of Minor 1; the next leg is a pullback, then more up.
+- **Degree flag (P15, row 12):** a 354-pt five from 6922.25 looks like Micro or Minute (i), not Submicro. Owner to say.
+- **Status: CANDIDATE. Nothing CONFIRMED.** Kills (10m close): < 7017.75 (Submicro count wrong) · < 6948.75 · < 6922.25 (P4 end void, owner to recount). Up: a 10m close > 7280.50 that holds = the 5th still extending; next 4h lower high 7366.
+
+### Flags
+- PR #940 (owner W3 close 7056 + W4 boxes) still open after 24 h; the cards showed the old W3 card all day and every reader judged against boxes 170 pts behind price. — pending owner review
+- No overnight wave reads 12/16 13:39 → 12/17 07:37 (2nd night). — pending owner review
+- Log PR #941 (Run 18) was held; this run merges it and adds Run 19. — pending owner review
+
+### Waiting for Brian
+1. **Count:** is 7276.75 the end of the 5 up from 6922.25 (Submicro 5, extended), and is the whole rise really Submicro, or Micro / Minute (i)? — pending owner review
+2. **PR #940:** merge (W3 7056 / W4 7019.50), or replace with your new count. — pending owner review
+3. **Lessons Learned row 19** (past the last box: no wave-end row from swing highs alone; use next-degree boxes + zones; wait for a 10m close below the last higher low): yes or no. — pending owner review
+4. Carried: proposer checks every closed 10m bar overnight (Run 18); rows 18, 16, 17, 12; Lesson #14 rule 3 strict; Run 9 wording. — pending owner review
+
+---
+
 ## 2026-12-16 (Wed) — Run 18 (scheduled, 14:23 AZ)
 
 **Data:** wave-read-inputs since 12/15 21:00Z (24 closed 10m bars 10:20 → 14:10 AZ, 26 events, no more pages). Archive 10m 11/15 → 12/16 14:00 (first call 502, retry after 60 s OK; ESZ6 days +63.75). **Every price is March (ESH7)**; owner ESZ6 in brackets. Charts drawn in /tmp and checked by eye: 4h from 11/18, 30m from 12/09, 10m from 12/15 16:00, plus the wave-read chart. Knowledge base read (README, HANDBOOK, LESSONS #1–#20, EXAMPLES, MEASURED_RATIOS, GRADED_CALLS, IMAGES). Projects tool OK. Sheet: 10 bot Wave Reads (12/16 07:37 → 13:37), **none between 12/15 13:37 and 12/16 07:37**; 3 Wave-End Proposal rows (07:37). Wave Reader AI: 86 saved reads today (7 REJECTED; 1 trade-wording line removed by the guard at 12:00).
