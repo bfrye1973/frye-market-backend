@@ -117,6 +117,17 @@ One week of a rising market: the bearish side at 18 pts is 6 triggers, 0 reached
 10. **Naming:** ABC down = bullish setup (rule 2). The 12/17 small ABC (0 7262 → C? 7251.50) is an ABC down; it was called "bearish". Which name do you want on the card?
 11. **50% of C rounding** toward B (matches 7247.50)?
 
+## 11. Who decides when a wave ends (owner LOCKED 12/17 16:21 AZ)
+
+Plain words, owner-approved:
+- **The detector proposes.** On every closed candle it shows **C?** at the newest high (up ABC) or low (down ABC). If a candle closes past C, C moves to the new extreme; the setup is not cancelled. Only a close past the C-max (1.618 × A from B) cancels it.
+- **Zone check.** When C is inside an owner zone (`services/core/data/es-smz-manual-zones.txt`, read only) and the candles get weak (stall before the midline, wick against the move, big volume with no follow-through, smaller candles), the detector marks **"C ended (zone)"** with its price on that candle close.
+- **The Wave Reader AI decides.** It makes the call "C ended at <price>" with its time; drawn as **C <price> ✓**. Calls are never erased; a changed call is a new dated call. It reads every 30 minutes, and every closed 10m candle while price is in an owner zone.
+- **The owner has the final say** and can confirm or override any call. **Only the Recorder changes cards.**
+- Evidence only: no call is a trade instruction.
+
+Build order (each step shown to the owner before LIVE): (1) C keeps moving + zone check in the detector, replay 12/16–12/17; (2) Wave Reader zone-speed-up and the saved, dated "C ended" calls; (3) the ✓ tag on the chart.
+
 ## Next (each step waits for the owner)
 1. Owner answers the questions; the sheet is updated first, then the code.
 2. Match against the first real ABC Model webhook alerts once they arrive (format still unknown).
