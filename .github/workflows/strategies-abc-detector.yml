@@ -5,6 +5,8 @@ on:
       - 'services/core/logic/strategies/abcDetectorV1.js'
       - 'services/core/jobs/replayAbcDetectorV1.js'
       - 'services/core/tests/strategiesAbcDetectorV1.test.js'
+      - 'services/core/routes/strategiesAbcDetector.js'
+      - 'services/core/tests/strategiesAbcDetectorRoute.test.js'
       - 'docs/strategies/ABC_DETECTOR_RULE_SHEET.md'
       - '.github/workflows/strategies-abc-detector.yml'
 permissions:
@@ -22,8 +24,9 @@ jobs:
           node-version: '24'
       - run: node --check services/core/logic/strategies/abcDetectorV1.js
       - run: node --check services/core/jobs/replayAbcDetectorV1.js
-      - run: node --test services/core/tests/strategiesAbcDetectorV1.test.js
-      # Shadow proof: nothing outside the test and the replay script imports the detector.
+      - run: npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund
+      - run: node --test services/core/tests/strategiesAbcDetectorV1.test.js services/core/tests/strategiesAbcDetectorRoute.test.js
+      # Shadow proof: only the test, the replay script and the read-only chart route import the detector (owner 12/17: show it on the chart).
       - run: |
-          hits=$(grep -rlE "abcDetectorV1" services --include=*.js | grep -vE "services/core/(tests/strategiesAbcDetectorV1\.test\.js|jobs/replayAbcDetectorV1\.js|logic/strategies/abcDetectorV1\.js)$" || true)
+          hits=$(grep -rlE "abcDetectorV1" services --include=*.js | grep -vE "services/core/(tests/strategiesAbcDetectorV1\.test\.js|tests/strategiesAbcDetectorRoute\.test\.js|jobs/replayAbcDetectorV1\.js|routes/strategiesAbcDetector\.js|logic/strategies/abcDetectorV1\.js)$" || true)
           if [ -n "$hits" ]; then echo "detector is imported by: $hits"; exit 1; fi
