@@ -41,6 +41,8 @@ test("route: GET returns evidence-only chart setups from injected bars, never a 
     const j = await (await fetch(`http://127.0.0.1:${port}/x?tf=10m&hours=24`)).json();
     assert.equal(j.evidenceOnly, true); assert.equal(j.noExecution, true); assert.equal(j.noTradeInstruction, true);
     assert.ok(Array.isArray(j.setups) && j.setups.length > 0);
+    const one = await (await fetch(`http://127.0.0.1:${port}/x?tf=10m&hours=24&per=1`)).json();
+    assert.ok(one.setups.length <= j.setups.length && one.setups.length >= 1);
     assert.ok(!/\b(buy|sell|long|short)\b/i.test(JSON.stringify(j.setups.map(s => [s.status, s.statusReason]))));
   } finally { srv.close(); }
 });

@@ -1,5 +1,5 @@
 // Strategies: our ABC detector for the dashboard chart (owner 12/17: "put the abc indicator on chart so i can see it").
-// GET /api/v1/strategies/abc-detector?tf=10m|5m&hours=12 -> the latest ABC setups (0/A/B/C, 50% of C, Inv, status) from closed ES bars.
+// GET /api/v1/strategies/abc-detector?tf=10m|5m&hours=12&per=4 (per = setups per swing size, max 30) -> the latest ABC setups (0/A/B/C, 50% of C, Inv, status) from closed ES bars.
 // Read only. Evidence only: no orders, no permission, no trade instruction. Rule sheet: docs/strategies/ABC_DETECTOR_RULE_SHEET.md
 import express from "express";
 import { fetchFuturesBars } from "../providers/futuresOhlcProvider.js";
@@ -39,6 +39,7 @@ export function makeAbcDetectorRouter({ fetchBars = fetchFuturesBars, now = () =
     const tfKey = TF[String(req.query.tf || "10m")] ? String(req.query.tf || "10m") : "10m";
     const tf = TF[tfKey];
     const hours = Math.min(72, Math.max(1, Number(req.query.hours) || 12));
+    const perDegree = Math.min(30, Math.max(1, Number(req.query.per) || PER_DEGREE));
     try {
       let hit = cache.get(tf);
       if (!hit || now() - hit.at > CACHE_MS) {
@@ -49,7 +50,7 @@ export function makeAbcDetectorRouter({ fetchBars = fetchFuturesBars, now = () =
       }
       res.json({
         schema: ABC_CHART_SCHEMA, detectorSchema: ABC_SCHEMA, tf: tfKey, hours, asOfUtc: hit.result.asOfUtc, contract: hit.contract,
-        setups: chartViewOfAbc(hit.result, { nowMs: now(), hours }),
+        setups: chartViewOfAbc(hit.result, { nowMs: now(), hours, perDegree }),
         evidenceOnly: true, researchOnly: true, noExecution: true, noPermissionCreated: true, noTradeInstruction: true,
       });
     } catch (err) {
