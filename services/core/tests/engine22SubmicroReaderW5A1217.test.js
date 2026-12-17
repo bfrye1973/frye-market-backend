@@ -3,6 +3,9 @@
 // Live anchors file (stored ESZ6 = ESH7 - 63.75); synthetic 10m bars (made-up prices). Research only.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {loadOwnerAnchors, SUBMICRO_READER_W5_A_1217_DECISION_ID} from "../logic/engine22/anchors/readOwnerAnchorsV1.js";
 import {buildOwnerNov29LowerDegreeResearchV1, retraceSixBoxLevelsV1} from "../logic/engine22/wave/buildOwnerNov29LowerDegreeResearchV1.js";
 import {applyOwnerPriceTouchesV1} from "../logic/engine22/wave/applyOwnerPriceTouchesV1.js";
@@ -94,4 +97,29 @@ test("touch layer: lows TOUCH boxes; close above the (5) end = W5 not done; clos
   assert.deepEqual([w.status, w.w5NotDone.reason, w.mustHold.status, w.countVoid.reason], ["W5_NOT_DONE", "SUBMICRO_W5_END_CLOSE_ABOVE", "BROKEN", "SUBMICRO_W5_NOT_DONE"]);
   const d = run([bar(T + 600000, 6870, 6850, 6855)]);
   assert.deepEqual([d.status, d.countDead.reason], ["COUNT_DEAD", "SUBMICRO_A_CLOSE_BELOW_W1_START"]);
+});
+
+// Reviewer #956 blocker: the A DOWN card is skipped by the general A8 support-touch ladder, so only its own block marks touches
+// (from the (5) end bar on). Bars during wave 5 (even a low far below every box) and a live price below the boxes touch nothing
+// before A starts; nothing for this card is written to the saved touch store.
+test("A8 skip: bars before the (5) end bar and a live price below the boxes touch nothing; bars after do; no submicro store entry", () => {
+  const r = build(T + 60000), now = T + 4 * 3600000;
+  const W5 = Date.parse("2026-12-17T21:00:00Z"); // (5) end bar start, 12/17 14:00 AZ
+  const bar = (ms, h, l, c) => ({time: ms / 1000, open: c, high: h, low: l, close: c});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e22-a1217-"));
+  const run = (bars, storePath = null) => applyOwnerPriceTouchesV1({currentWavelength: {degrees: {}, ownerNov29LowerDegree: {schema: r.schema, submicro: structuredClone(r.submicro)}},
+    bars10m: bars, evaluationTimeMs: now, currentPrice: 1, storePath}).ownerNov29LowerDegree.submicro;
+  // ESZ6 frame (synthetic): wave-5 bars with lows far below the boxes, all before the (5) end bar; closes above the hard limit.
+  const before = [bar(Date.parse("2026-12-17T02:50:00Z"), 7000, 6870, 6990), bar(W5 - 600000, 7210, 7000, 7205)];
+  const storePath = path.join(dir, "touches.json");
+  const a = run(before, storePath);
+  assert.deepEqual(a.levels.map(l => l.status === "TOUCHED"), [false, false, false, false, false, false]);
+  assert.equal(a.aLowSoFar, undefined);
+  const saved = fs.existsSync(storePath) ? JSON.parse(fs.readFileSync(storePath, "utf8")) : {};
+  assert.deepEqual(Object.keys(saved.models ?? {}).filter(k => /submicro/i.test(k)), []); // no a8 ladder entry for this card
+  // after the (5) end bar: a low reaching 0.236 / 0.382 touches those two only
+  const b = run([...before, bar(W5 + 1200000, 7150, 7075, 7100)]);
+  assert.deepEqual(b.levels.map(l => l.status === "TOUCHED"), [true, true, false, false, false, false]);
+  assert.equal(b.aLowSoFar.price, 7075);
+  fs.rmSync(dir, {recursive: true, force: true});
 });
