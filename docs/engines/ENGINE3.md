@@ -64,6 +64,23 @@ Full playbook: `docs/engine3/CHART_READER.md`. Part of rebuild step 1 (reading),
 - It reads the cockpit numbers (ES meter, market health, breadth, stock volume, distribution, sectors, new highs/lows, the 1h feed, alignment) plus Engine 3 / 4 / 22. It says whether the broad market **confirms or diverges** from ES, and what that means for Engine 3's midline side and Engine 4's volume side.
 - **Describes only, shadow, never a trade input.** The Chart Coach grades it. Playbook: `docs/engine3/market/MARKET_READER.md`. Switch `ENGINE3_MARKET_READER_ENABLED` (off by default).
 
+## 0d0. OWNER-LOCKED Dec 17 2026 10:11 AZ — the 10-minute 20 EMA rule (DESIGN, not built)
+Owner: "you definitely do not want to call a long or a short when it's above or below the EMA. That is totally wrong." /
+"Yes, let's lock that down right now."
+- **No SHORT while price is above the 10-minute EMA20. No LONG while price is below it.**
+- Checked **twice**: when Engine 3 makes the call (GO) **and** again at the entry. Either check failing = no GO / no entry.
+- Completed 10m candles only (the last completed 10m close vs the EMA20 of completed 10m closes). No lookahead.
+- **Why:** Dec 16 23:05 AZ Engine 3 called SHORT at 7078 at the 7082–7130 zone (midline 7106) while price was below the
+  zone, climbing, and **above** the 20 EMA on every chart (5m 7073.3, 10m 7070.2, 30m 7054.6). Engine 8 filled at market
+  7075.5 at 00:05 (10m EMA20 7074.7, still above). Stopped 07:42: PAPER −$1,087.50, about −$725 on 2 live MES.
+  Full cause: claude.ai Project doc `claude/ENGINE3_FULL_CODE_AUDIT_2026-12-17.md`.
+- **Status:** rule locked; **not coded**. Order (audit §8): rule sheet (with the audit §6 items) → replay on past strong
+  rallies from the Engine 11 history (2020+) and a shadow run live (the last 5 months were a downtrend/chop and cannot
+  judge it, owner 10:00) → build behind a switch, shadow first → owner switches. No code during market hours unless the
+  owner says "fix it now". Trading stays off (`ENGINE8_KILL_SWITCH=1`, owner 08:15) until then.
+- **Still open (owner):** the audit §6 rules (win at the midline first; short only top half / long only bottom half;
+  no GO against a ride), the maximum fill distance from the plan, and close-or-tighten when Engine 3 flips.
+
 ## 0c. NEW ENGINE 3 — WHAT IT DOES (owner talk-through Dec 10 2026 13:43–14:33 AZ; owner 14:33: "lets do this")
 Built beside v7 in shadow (switch OFF), from these rules only. v7 code is deleted only after the owner switches.
 Items confirmed by the owner Dec 10 14:39–14:44 AZ; simplified 18:31–18:37 AZ (who is winning, chop). Items marked OPEN wait on the owner.
