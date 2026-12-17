@@ -1391,3 +1391,12 @@ Newest at the bottom. One short entry per work session.
 - Replay Dec 11–17 (10m, ESH7 feed, data in /tmp): 190 setups, 91 triggered, 59 reached B. Descriptive only.
 - Proof: new files only; nothing imports the detector except its test and replay script; engine22* (3 fails) and engine6* (6 fails) fail the same sets on main and the branch.
 - Waits on owner: the open questions (swing size first), then review. No merge asked.
+
+## 2026-12-17 16:25 AZ — Engine 22 Manager (Claude): ABC detector on the chart; wave-end decision locked
+- Merged on owner's word: backend #948 (ABC detector + `GET /api/v1/strategies/abc-detector`), dashboard #352 (chart layer), #353 (TradingView look).
+- Waiting on owner merge: backend #953 (`per=`), dashboard #354 (bigger letters, big-ABC history since 12/16, "C price" tag, TradingView ABC dots off).
+- LOCKED (ENGINE22.md, ABC rule sheet §11): detector proposes C? (C moves with price; zone check), Wave Reader decides "C ended" (every 10m candle while in an owner zone, else 30 min), owner final say, Recorder only changes cards.
+- Wave Reader told the owner's zone-weakness rule (WAVE-END WATCH). Example: 12/17 C 7276.75 in NEG 7268–7308.
+- ABC watch: two temporary 30-min scheduled tasks (:03 / :33) end Fri 12/18 15:00 AZ; the hourly watch was not paused (auto mode blocked; owner not asked yet).
+- Next: build step (1) of §11 in shadow, replay 12/16–12/17, show the owner.
+
