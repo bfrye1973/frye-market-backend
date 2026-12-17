@@ -2,7 +2,7 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-16T22:17:04.327877+00:00",
+  "updated_at_utc": "2026-12-17T01:47:51.418156+00:00",
   "completedSessionDate": "2026-12-16",
   "score": 25.4,
   "state": "BEARISH",
@@ -65,9 +65,9 @@
     },
     {
       "sector": "Industrials",
-      "breadth_pct": 10.4,
+      "breadth_pct": 10.17,
       "momentum_pct": 25.0,
-      "nh": 42,
+      "nh": 41,
       "nl": 362,
       "up": 3,
       "down": 9
@@ -83,10 +83,10 @@
     },
     {
       "sector": "Real Estate",
-      "breadth_pct": 21.26,
+      "breadth_pct": 21.39,
       "momentum_pct": 16.67,
       "nh": 37,
-      "nl": 137,
+      "nl": 136,
       "up": 2,
       "down": 10
     },
@@ -204,12 +204,12 @@
       "symbol": "ES",
       "available": true,
       "state": "RED",
-      "sessionDate": "2026-12-15",
-      "close": 7041.0,
-      "ma10": 7213.4,
-      "ma20": 7273.925,
-      "ma10Prior": 7256.9,
-      "ma20Prior": 7293.775,
+      "sessionDate": "2026-12-16",
+      "close": 7054.5,
+      "ma10": 7170.75,
+      "ma20": 7255.7625,
+      "ma10Prior": 7213.4,
+      "ma20Prior": 7273.925,
       "ma10Upsloping": false,
       "ma20Upsloping": false
     },
@@ -256,11 +256,11 @@
   "capGroups": {
     "all": {
       "members": 5470,
-      "nh": 452,
-      "nl": 2709,
+      "nh": 451,
+      "nl": 2708,
       "up": 67,
       "down": 158,
-      "breadth_pct": 14.3,
+      "breadth_pct": 14.28,
       "momentum_pct": 29.78,
       "prior": {
         "nh": 541,
@@ -290,11 +290,11 @@
     },
     "mid": {
       "members": 1086,
-      "nh": 88,
+      "nh": 87,
       "nl": 638,
       "up": 7,
       "down": 40,
-      "breadth_pct": 12.12,
+      "breadth_pct": 12.0,
       "momentum_pct": 14.89,
       "prior": {
         "nh": 112,
@@ -308,10 +308,10 @@
     "small": {
       "members": 3484,
       "nh": 304,
-      "nl": 1503,
+      "nl": 1502,
       "up": 54,
       "down": 69,
-      "breadth_pct": 16.82,
+      "breadth_pct": 16.83,
       "momentum_pct": 43.9,
       "prior": {
         "nh": 362,
