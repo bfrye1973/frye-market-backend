@@ -1378,3 +1378,9 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-16 — Engine 1 Learner (scheduled daily run)
 - Graded Dec 16 (ESH7). 6892–6944 first visit (owner's Dec 15 add): held as a floor, low 6922.25, midline 6918 untested, err +17.9. 6988–7034 from below twice: −9.0 / −9.0 (band measures −1.0 to −4.75; fight pulled to the 7000 round number). RTH open broke it 39 under and the low stopped at the 6944 edge of 6892–6944; reclaimed 16:40Z. Day avg 12.0; running 11.3 over 30 visits.
 - No new auto lesson. A3 now 4 of 4. Still for the owner: approach-side fights (rule 3) and the parked 7034–7082 gap, 3rd day (rule 7). Lesson 7 vs file (7186–7226) still open.
+
+## 2026-12-17 — Engine 1 Learner (scheduled daily run)
+- Graded Dec 17 (trend day up, +226). 7082–7130 from below +6.8 (upper half; top edge exact at 7129.5), broke up at the open; 7186–7226 from below −6.9 (fight on 7200); three shallow edge turns (6988–7034 +19.5, 7186–7226 retest +17.5, 7268–7308 close bar −11.3). Day avg 12.4; running 11.5 over 35 visits.
+- PAPER short (planned 7106, market fill 7075.5 under the zone) stopped at 7148: −$1087.5 — for Coach. No Analyst runs; zones file unchanged.
+- New auto lesson A4 (fights land on the 100-level inside the zone, 7 visits / 5 days) — pending owner review. Still for the owner: gap parking (rule 7), approach-side (rule 3, now mixed), lesson 7 vs file.
+
