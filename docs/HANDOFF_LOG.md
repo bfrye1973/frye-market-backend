@@ -1420,3 +1420,9 @@ Newest at the bottom. One short entry per work session.
 - Tests run today (descriptive): ES Master 50–61 vs the owner's 4 ranges caught 22% inside vs 26% outside (no better than chance); price-only box/chop filters also failed — owner chose an AI Range Judge (~$30 test, after the code). Project doc `claude/ENGINE3_RANGE_FILTER_VS_OWNER_RANGES_2026-12-18.md`.
 - Code: v8 core in progress on branch `engine3-v8-core-20261218` (local, not pushed): first version used 1.5x 10m swings; tests showed a 70-pt pullback reads "up move broken" (would allow a short where Brian buys the low) → replaced by the Active Move lock per §00. Trading still OFF (`ENGINE8_KILL_SWITCH=1`).
 - Waits on owner: the "with the move" GO just above the zone top (safeguard change), its stop below the midline, ES Master 50–61, entry method, 3 vs 1 contracts.
+
+## 2026-12-18 — Engine 22 Recorder (scheduled :15 run): Minute (i) end CANDIDATE 7383.75, (ii) DOWN (branch `engine22-minute-i-7383-20261218`)
+- Owner 12/18 12:04 AZ in #475 (relayed by the Engine 22 Manager, 19:05:21Z): "tell reader to minute wave 1 fibs in when should be around 7381" on the Wave Reader proposal 12:10 AZ. Minute card only (E7). All seven points match the 10m wicks.
+- Card: Minute (i) 6922.25 → 7383.75 (461.50), (ii) DOWN boxes 7274.75 / 7207.50 / 7153.00 / 7098.50 / 7021.00 / 6922.25 (hard limit, display only). Lines: (i) not done = 10m close above 7383.75; kill = close below 6922.25. Own touch block (bars after the 10:20 AZ (i) end bar).
+- Submicro W5 still CANDIDATE (no 10m close below 7346.75 yet), so no Minor change; Micro blank. #958 left open (outdated).
+
