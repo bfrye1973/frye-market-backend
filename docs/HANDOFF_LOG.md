@@ -1442,3 +1442,6 @@ Newest at the bottom. One short entry per work session.
 - #966 merged 12:59 on Brian's word; `ENGINE3_V8_ENABLED=yes` set on frye-market-backend-1 (~13:03 AZ) — v8 runs live in shadow (first read: 7,374 just above 7,335–7,373, up move running, code WAIT, AI exception open). Trading OFF.
 - Owner 13:12: the AI makes the full call at every zone in shadow (option A); cost ~$1–3/day approved. Built: `logic/engine3/v8/ai/{prompt,parseCall}.js`, `routes/engine3V8Ai.js` (picture-job consumer, caps, saves to `/var/data/replay/engine3/v8/ai/<date>/<hhmm>.json`), examples doc (Cases 001–004, range circles, negotiation). Switch `ENGINE3_V8_AI_ENABLED` (default OFF).
 - Engine 6 (new Claude Engine 6 Manager, #446): reads the v8 record directly; Brian approved his original order rule for Engine 8 (market inside entryArea, limit at its edge if price ran past, none if against, cancel when the GO ends).
+
+## 2026-12-18 — Engine 4 Lead: after-hours floor 1.3×
+- Branch engine4-afterhours-1p3-20261218: v8 `afterHoursMinRelVol 1.3` (regular 1.0×), `minRelVolFor()`, tests 34/34. Read Engine 3 v8 (#962/#966/#968/#970) to line up: Engine 3 GO = 10m take + hold; Engine 6 still needs Engine 4 volume. Waits on owner: merge outside a zone.
