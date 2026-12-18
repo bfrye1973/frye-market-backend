@@ -1445,3 +1445,6 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-18 — Engine 4 Lead: after-hours floor 1.3×
 - Branch engine4-afterhours-1p3-20261218: v8 `afterHoursMinRelVol 1.3` (regular 1.0×), `minRelVolFor()`, tests 34/34. Read Engine 3 v8 (#962/#966/#968/#970) to line up: Engine 3 GO = 10m take + hold; Engine 6 still needs Engine 4 volume. Waits on owner: merge outside a zone.
+
+## 2026-12-18 — Engine 4 Lead: fresh-at-GO rule sheet (proposed)
+- ENGINE4.md: PROPOSED "Engine 4 must be fresh at Engine 3's GO" (last same-side bar ≤ 20 min before the GO close). Replay Dec 11–18: blocks 0 of 7 confirmed GOs; safety rail only. #971 merged (after hours 1.3×). Waits on owner: approve or drop the sheet.
