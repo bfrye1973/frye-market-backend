@@ -3,7 +3,34 @@
 **Owner:** Brian · **Lead:** Claude Engine 3 Lead · **Independent review:** Sentinel · **Auditor:** ChatGPT Engine 3 · Umbrella issue **#446** (label `engine3`).
 **This file is the single source of Engine 3's rules.** Bots read it; they never carry their own copy of a rule or a number. History, the v5 audit, the R1–R6 build log and case evidence: `docs/engines/ENGINE3_HISTORY.md`. Owner wording of every rule: claude.ai Project doc `claude/STRATEGY1_OWNER_TRADING_RULES.md` (cited as §n). If this file and the owner doc disagree, the owner doc wins and this file is corrected.
 
-Last rewrite: Dec 8 2026 (owner: "rebuild for the long run"). **§0 rebuild plan owner-locked Dec 10 2026.**
+Last rewrite: Dec 8 2026 (owner: "rebuild for the long run"). **§0 rebuild plan owner-locked Dec 10 2026.** **§00 (the cage and the AI) owner-locked Dec 18 2026 — read it first.**
+
+---
+
+## 00. HOW ENGINE 3 WORKS NOW: THE CAGE AND THE AI (OWNER-LOCKED Dec 18 2026 10:53 AZ)
+Owner: "Lock this in so you don't forget these rules. I like this a lot." · "we can't make the code too strict for the AI bot. The AI bot needs to have some reasoning behind these moves." (10:52) · Engine 3 starts reading when price gets into a zone; the AI bot reads the charts every 10 minutes (10:51).
+**This section wins over anything below it that disagrees** (§0c "who is winning" = 10m close + next 5m close, the 5m entry candles, the buffer counting as "in the zone", and the Dec 16 "Engine 3 does not read Engine 29" note are replaced). Why: the Dec 16 23:05 short (Case 001) — claude.ai Project docs `claude/ENGINE3_MANAGER_PASSOVER_2026-12-17.md`, `claude/ENGINE3_ENGINE6_REBUILD_DECISIONS_2026-12-17.md`, `claude/ENGINE3_LOCKED_CASE_TESTS.md`.
+
+**Layer 1 — the cage: hard locks in code. The AI can never break them.**
+1. Price is at the zone (Engine 26 woke Engines 3 and 4). Engine 3 never picks its own zone.
+2. No trade against a running **ES Active Move** (Engine 29): running UP → no SHORT; running DOWN → no LONG. Fading / ended / stale / unknown → does not block. (Rebuilt with Engine 29's own code, Dec 16 23:05 was UP RUNNING → this lock blocks Case 001.) No separate swing math in code.
+3. Fresh data only: missing or stale 10m candles, zone or Active Move → WAIT (never a guess).
+4. Stops and size: Strategy 1 / Engine 8 rules (Engine 3 never sets them).
+
+**Layer 2 — the AI's reasoning inside the cage.** Learned from Brian's labelled charts, not hard-coded. Every call says LONG / SHORT / WAIT with the reason in plain words.
+- Did a side take the midline (cross it from the other side) and hold it on 10m closes?
+- Are buyers/sellers holding the zone — e.g. holding the top of the zone in an up move without ever reaching the midline (Case 003, Dec 17 night) — with a trigger like a 10m close above the recent small high?
+- Pullback to buy vs a real reversal; the bigger trend (the AI chart reader reads the whole chart every 10 minutes).
+- Is it a range? (AI Range Judge test approved, ~$30, after the code.)
+
+**Until the AI earns the job (shadow first, scored, Brian switches):** the code's own strict caller runs as the live version, inside the cage:
+- a side TAKES the midline (was on the other side first, then a 10m close across) + **one more 10m close holds** → GO;
+- the GO's 10m close is inside the drawn zone and no more than **25% of the zone width** past the midline (owner start setting; entry test decides);
+- 10m candles only — 5m never decides direction; entry = market at the GO only while price is still inside the zone; 40-pt size rule from the real fill (Engine 8);
+- the GO ends on: the other side taking and holding the midline · price reaching the next zone · Engine 22's count killed · 60 min with no fill. One wick or one 10m close against does not end it.
+The AI runs beside it on the same cases: it must stay out of **Case 001** (Dec 16 short from below the zone) and should catch **Case 003** (Dec 17 hold at the zone top).
+**Engine 6** is the second lock: repeats the cage, keeps its own market locks, can only block, never starts or flips a trade.
+**Still open (Brian):** a "with the move" GO while price holds just above the zone top (inside the buffer) — loosens "nothing outside the zone", needs his separate OK; the stop below the midline for that setup (Strategy 1 / Engine 8); ES Master 50–61 (reopened; Dec 18 test caught 22% of his ranges vs 26% outside); entry method (test sheet); 3 vs 1 contracts (parked).
 
 ---
 
