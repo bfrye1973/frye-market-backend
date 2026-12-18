@@ -9296,18 +9296,17 @@ patchedConfluence.context.reaction.paperScalpReaction =
   if (goLimitEnabled(process.env)) {
     try {
       const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
-      // Engine 6 v2 ON: its record drives the working order (the old v7 retest evaluation and its blocker
-      // overrides are not used). OFF: the old GO limit backup, unchanged.
-      patchedConfluence.context.reaction.engine6GoLimit = engine6V2Enabled(process.env)
-        ? toWorkingOrderDecision(patchedConfluence.context.reaction.engine6V2, { openTradeDirection: openTradeDirectionOf(engine26OpenPaperTrades) })
-        : evaluateGoLimitForCycle({
+      patchedConfluence.context.reaction.engine6GoLimit = !engine6V2Enabled(process.env) ? evaluateGoLimitForCycle({
         confluence: patchedConfluence,
         bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
         todTableFn: () => goLimitTodTable(nowMs, process.env),
         openTradeDirection: openTradeDirectionOf(engine26OpenPaperTrades),
         storeRead: readWorkingOrderStore(goLimitFile(process.env)),
         evaluationTimeMs: nowMs,
-      });
+      })
+        // Engine 6 v2 ON: its record drives the working order (the old v7 retest evaluation and its
+        // blocker overrides are not used). OFF: the old GO limit backup above, unchanged.
+        : toWorkingOrderDecision(patchedConfluence.context.reaction.engine6V2, { openTradeDirection: openTradeDirectionOf(engine26OpenPaperTrades) });
     } catch (err) {
       console.error("[E6 GO LIMIT ERROR]", err?.message || err);
     }
