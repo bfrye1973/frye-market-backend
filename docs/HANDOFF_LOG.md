@@ -1442,3 +1442,8 @@ Newest at the bottom. One short entry per work session.
 - #966 merged 12:59 on Brian's word; `ENGINE3_V8_ENABLED=yes` set on frye-market-backend-1 (~13:03 AZ) — v8 runs live in shadow (first read: 7,374 just above 7,335–7,373, up move running, code WAIT, AI exception open). Trading OFF.
 - Owner 13:12: the AI makes the full call at every zone in shadow (option A); cost ~$1–3/day approved. Built: `logic/engine3/v8/ai/{prompt,parseCall}.js`, `routes/engine3V8Ai.js` (picture-job consumer, caps, saves to `/var/data/replay/engine3/v8/ai/<date>/<hhmm>.json`), examples doc (Cases 001–004, range circles, negotiation). Switch `ENGINE3_V8_AI_ENABLED` (default OFF).
 - Engine 6 (new Claude Engine 6 Manager, #446): reads the v8 record directly; Brian approved his original order rule for Engine 8 (market inside entryArea, limit at its edge if price ran past, none if against, cancel when the GO ends).
+
+## 2026-12-18 14:06 AZ — Engine 3 Manager: Trader View v8 card preview (PR #973)
+- Built the Engine 3 v8 Trader View card with the owner's 8 items. Off by default; shows only with `?engine3=v8` or `TRADER_VIEW_ENGINE3=v8`. Display only.
+- Engine 4 (#446) asked for the GO candle close time and the GO end reason: both already in the v8 record (`go.startMs` = GO candle close time; `go.lastEnded.reason`). Visit match: zone + side first, visit ID as backup (agreed).
+- Waits on owner: approve the preview, then merge #973 (outside a zone) and set `TRADER_VIEW_ENGINE3=v8`; the dashboard app also needs to show the new fields (cage, AI).
