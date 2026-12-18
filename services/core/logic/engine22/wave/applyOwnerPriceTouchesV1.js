@@ -1378,7 +1378,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
           cd.countVoid={reason:deg==="minute"?"MINUTE_I_NOT_DONE":"SUBMICRO_A_WRONG_CLOSE_ABOVE",since:closeUtc,close:b.c,line:E,label:lbl};
           cd.status=deg==="minute"?"MINUTE_I_NOT_DONE":"COUNT_VOID";cd.headline=`${deg.toUpperCase()} — ${lbl}`;
           const br={...top,status:"BROKEN",brokenAtUtc:closeUtc};
-          if(deg==="minute")cd.w1NotDone=br;else{cd.aWrongIf=br;cd.invalidation=br;cd.mustHold=br;}
+          if(deg==="minute")cd.w1NotDone=br;else{cd.aWrongIf=br;cd.invalidation=br;cd.mustHold=br;cd.readerInvalidation=br;}
         }else if(H!==null&&b.c<H){
           const lbl=`10m close ${b.c.toFixed(2)} below the (i) start ${H.toFixed(2)}: count dead, owner recounts`;
           cd.countDead={reason:"MINUTE_II_CLOSE_BELOW_I_START",line:H,closeUtc,close:b.c,label:lbl};

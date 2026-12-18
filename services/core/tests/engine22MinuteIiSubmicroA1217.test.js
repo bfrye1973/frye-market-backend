@@ -94,6 +94,9 @@ test("readers: the shown cards display the ESH7 numbers; Engine 3 v7 / Engine 29
     const r = readSubmicroCard({engine22WaveStrategy: {currentWavelength: cw}, now: T + 60000, r6});
     assert.equal(r.read, true, r.reasonIfNot);
     assert.deepEqual([r.wave, r.direction, r.levels.length, r.levels[0].price], ["A", "DOWN", 6, 7235.25]);
+    // owner 18:30 AZ follow-up: Engine 3 v7 reads the A wrong-if (10m close ABOVE 7276.75), not the removed stop line
+    assert.deepEqual([r.invalidation.price, r.invalidation.when], [7276.75, "CLOSE_ABOVE"]);
+    assert.match(r.text, /invalid on a 10m close above 7276\.75/);
   }
   const e = readSubmicroLevels({engine22WaveStrategy: {currentWavelength: cw}, now: T + 60000, barsContract: "ESH7"});
   assert.deepEqual([e.available, e.wave, e.levelCount], [true, "A", 6]);
