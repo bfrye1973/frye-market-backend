@@ -1406,3 +1406,11 @@ Newest at the bottom. One short entry per work session.
 - The earlier #956 version (Submicro A from 6922.25, owner 16:34) is replaced on the same branch. Own stages + own touch block (bars after 12/17 14:00 AZ only; Submicro and blank Micro skip the general A8 ladder). Real bars: Submicro 0.236 7235.25 touched (16:20 AZ low 7231.00 first), A low so far 7226.25; Minute boxes untouched.
 - Readers: Engine 3 v7 / Engine 29 read Submicro A DOWN (6 levels); count gate: Micro NOT_LIVE, Minute must hold close < 6922.25; Engine 6 advisory, wave-read inputs handle the blank Micro. Minor / Intermediate / Primary unchanged.
 - Placeholder effectiveFromUtc 2026-12-18T02:00Z: manager sets merge + a few min. #940 not closed (owner decides).
+
+## 2026-12-17 — Engine 22 Recorder: Submicro A wrong-if read by Engine 3 v7 (branch `engine22-submicro-a-wrongif-20261217`)
+- After #956 (owner 18:30 AZ "merge now, fix in the next PR"): Engine 3 v7 read the Submicro A DOWN invalidation as the removed stop line (close below 6922.25). Card now carries `readerInvalidation` (= the A wrong-if, 10m close ABOVE 7276.75); Engine 3 v7 `readSubmicroCard` reads it first with its own side (cards without it read as before). Readers of `invalidation.when` (Engine 3 confluence / preOpenBrief / runEngine3V7, Engine 4 context) already handle both sides.
+
+## 2026-12-18 — Engine 22 Recorder: Submicro W5 UP end CANDIDATE 7383.75 (branch `engine22-submicro-w5-up-20261218`, on top of #957)
+- Owner go-ahead in #475 (2026-12-18T18:01:05Z, "put these in submicro now") on the Wave Reader proposal (17:57:26Z). Submicro only (E7). All six points match the 10m wicks; the 09:20 AZ bar order checked on 1m bars (W4 low 7346.75 at 09:20 before the 7361.75 high at 09:28), so W3 = 7360.00.
+- Card: W5 UP, waveEnd CANDIDATE 7383.75; boxes 7381.75 TOUCHED (at the 10:20 bar close) / 7403.50 / 7423.50, nothing ≥ 7438.75. Lines: confirm (close < 7346.75, owner confirms), extending (close > 7383.75), dead (close < 7268.00 = readerInvalidation / mustHold). Own touch block (bars from the decision time).
+- Minute still the dead 12/17 (ii) DOWN card (owner decides); Micro blank; #958 left open (wrong now).

@@ -306,10 +306,15 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
     if (nx) nx.next = true;
     // Redirected Subminute read (owner 12/08 16:43 AZ "use 7190 current line"): invalidation = the owner line (the card's kill line, 7190.00).
     // The (C) low (hard limit) is no kill: a 10m close below it = Subminute count void (C extending) -> expectation CANCELLED (fail closed).
-    const inv = sub ? num(m.killRule?.price) ?? num(m.hardLimit?.price)
+    // Engine 22 12/17 (owner 18:30 AZ, Submicro A DOWN): a card may name its own reader line, readerInvalidation { price, type
+    // CLOSE_ABOVE | CLOSE_BELOW, label } (e.g. "wrong if a 10m close ABOVE the A start"). Read first, with its own side; cards without it
+    // read exactly as before. Not on a Subminute redirect.
+    const ri = !sub && m.readerInvalidation && typeof m.readerInvalidation === "object" && ["CLOSE_ABOVE", "CLOSE_BELOW"].includes(m.readerInvalidation.type)
+      && num(m.readerInvalidation.price) !== null ? m.readerInvalidation : null;
+    const inv = ri ? num(ri.price) : sub ? num(m.killRule?.price) ?? num(m.hardLimit?.price)
       : num(m.hardLimit?.price) ?? num(m.killRule?.price) ?? (corrective ? num(m.hardFloor?.price) : null) ?? num(m.structuralReference);
     // A corrective DOWN wave is invalid on a 10m close BELOW its limit; UP mirror. An impulse: against its direction.
-    const when = direction === "DOWN" ? "CLOSE_BELOW" : "CLOSE_ABOVE";
+    const when = ri ? ri.type : direction === "DOWN" ? "CLOSE_BELOW" : "CLOSE_ABOVE";
     const done = (bars10m ?? []).filter((b) => b.closeTimeMs <= now && (waveStartMs === null || b.startMs >= waveStartMs));
     const broken = inv === null || waveStartMs === null ? null : done.find((b) => (when === "CLOSE_BELOW" ? b.close < inv : b.close > inv)) ?? null;
     const voidLine = sub ? num(m.hardLimit?.price) : null;
@@ -351,8 +356,8 @@ export function readSubmicroCard({ engine22WaveStrategy = null, now = null, bars
       origin, method: m.fibMethod ?? null, waveStartAt: waveStartMs !== null ? new Date(waveStartMs).toISOString() : null,
       legs: m.abc ? { label: m.abc.label ?? null, pattern: m.w2Pattern ?? null, a: m.abc.a ?? null, b: m.abc.b ?? null, c: m.abc.c ?? null } : null,
       levels, nextLevel: nx ? { ratio: nx.ratio, price: nx.price } : null,
-      invalidation: inv === null ? null : { price: inv, when, timeframe: "10m", label: ((sub ? m.killRule?.label : null) ?? m.hardLimit?.label ?? m.structuralReferenceLabel ?? null) === null ? null
-          : `${(sub ? m.killRule?.label : null) ?? m.hardLimit?.label ?? m.structuralReferenceLabel}${rolled ? ` [label in ${rolled.from} prices; read here in ${rolled.to}]` : ""}`,
+      invalidation: inv === null ? null : { price: inv, when, timeframe: "10m", label: ((ri ? ri.label : null) ?? (sub ? m.killRule?.label : null) ?? m.hardLimit?.label ?? m.structuralReferenceLabel ?? null) === null ? null
+          : `${(ri ? ri.label : null) ?? (sub ? m.killRule?.label : null) ?? m.hardLimit?.label ?? m.structuralReferenceLabel}${rolled ? ` [label in ${rolled.from} prices; read here in ${rolled.to}]` : ""}`,
         checked: waveStartMs !== null, brokenAt: broken ? new Date(broken.closeTimeMs).toISOString() : null,
         ...(sub ? { countVoidLine: voidLine, countVoidAt: voidBar ? new Date(voidBar.closeTimeMs).toISOString() : null } : {}) },
       earlyWarning: num(m.earlyWarning) !== null ? { price: num(m.earlyWarning), label: m.earlyWarningLabel ?? null } : null,
