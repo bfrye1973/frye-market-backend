@@ -3,10 +3,14 @@
 // completed 10m candle, keeping the GO ledger between calls.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decideV8, cage, readActiveMove, nextZone, trendLine, norm10m, strongBreak } from "../logic/engine3/v8/decide.js";
+import { decideV8 as decideRaw, cage as cageRaw, entryArea, engine22Status, readActiveMove, nextZone, trendLine, norm10m, strongBreak } from "../logic/engine3/v8/decide.js";
 import { V8_CONFIG } from "../logic/engine3/v8/config.js";
 
 const MIN = 60000, TEN = 10 * MIN, T0 = Date.UTC(2026, 11, 1, 0, 0);
+// Engine 22 count OK unless a test says otherwise (missing Engine 22 data blocks: owner Dec 7)
+const E22_OK = { countKilled: false };
+const decideV8 = (p, cfg) => decideRaw({ engine22: E22_OK, ...p }, cfg);
+const cage = (p, cfg) => cageRaw({ engine22: E22_OK, ...p }, cfg);
 
 /** 10m candles from closes: open = previous close, 1-pt wicks; per-bar overrides { i: {...} }. */
 function candles(closes, over = {}, t0 = T0) {
@@ -280,4 +284,55 @@ test("trendLine needs 20 complete 30m candles; strongBreak needs a full body in 
 test("nextZone picks the nearest owner zone in the trade's direction", () => {
   assert.equal(nextZone("LONG", Z_LOW, ZONES).low, 7268);
   assert.equal(nextZone("SHORT", Z_LOW, ZONES).high, 7130);
+});
+
+// ---------- v8.2: review fixes (Engine 6 + ChatGPT Engine 3 reviews of v8.1) ----------
+
+test("Engine 22 in the cage: a killed count or no Engine 22 read blocks every new GO and call (owner Dec 7)", () => {
+  const bars = candles([...INTO_LOW, 7209, 7211]);
+  let { r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING, engine22: { countKilled: true, reason: "ENGINE22_COUNT_INVALID_CONFIRMED" } }, INTO_LOW.length);
+  assert.equal(r.call, "WAIT");
+  assert.deepEqual(r.allowedCalls, ["WAIT"]);
+  assert.equal(r.cage.locks.find((l) => l.name === "ENGINE22_COUNT_OK").pass, false);
+  ({ r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING, engine22: null }, INTO_LOW.length));
+  assert.deepEqual(r.allowedCalls, ["WAIT"], "no Engine 22 read: no new trading");
+  assert.equal(engine22Status({ countKilled: false }).ok, true);
+  assert.equal(engine22Status(null, { ...V8_CONFIG, engine22MissingBlocks: false }).ok, true);
+});
+
+test("AI exception only WITH a running move: a fading move or a missing Active Move closes it", () => {
+  const z = { low: 7186, high: 7226, midline: 7206, width: 40, id: "z" };
+  const trend = { ok: true, ema: 7200, len: 10, last30mClose: 7230, side: "ABOVE" };
+  const ex = (am) => cage({ z, price: 7230, atZone: true, healthy: true, activeMove: am, trend }).aiExceptionCalls;
+  assert.deepEqual(ex(UP_RUNNING), ["LONG_HOLDING_ABOVE_ZONE"]);
+  assert.deepEqual(ex(UP_FADING), []);
+  assert.deepEqual(ex({ value: "UNKNOWN" }), []);
+});
+
+test("Entry area is published for Engine 6 / 8 to check LIVE price; GO says how it formed; identity is passed through", () => {
+  const bars = candles([...INTO_LOW, 7209, 7211]);
+  const identity = { contract: "ESH7", candidateId: "c1", zoneId: "z-7186", visitId: "E26V-1" };
+  const { r } = live(bars, { zone: { ...Z_LOW, id: "z-7186" }, zones: ZONES, activeMove: UP_RUNNING, identity }, INTO_LOW.length);
+  assert.equal(r.call, "LONG");
+  assert.deepEqual(r.entryArea, { low: 7186, high: 7216 });
+  assert.deepEqual(entryArea("SHORT", { low: 7186, high: 7226, midline: 7206, width: 40 }), { low: 7196, high: 7226 });
+  assert.equal(r.go.how, "TAKE_AND_HOLD");
+  assert.deepEqual(r.identity, identity);
+  assert.ok(r.go.key.startsWith("z-7186|LONG|"));
+  assert.ok(r.lastCompleted10mCloseUtc);
+});
+
+test("Fill timing: a fill of this GO counts only inside its 60 minutes", () => {
+  const head = [...INTO_LOW, 7209, 7211];
+  const bars = candles([...head, 7212, 7213, 7212, 7213, 7212, 7213, 7212]);
+  const first = live(candles(head), { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length);
+  const goStartMs = first.r.go.startMs;
+  const run = (filledAtMs) => live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING, fill: { goStartMs, filled: true, filledAtMs } }, INTO_LOW.length).r;
+  assert.equal(run(goStartMs + 5 * MIN).call, "LONG", "filled inside the window: the GO stays");
+  assert.equal(run(goStartMs + 65 * MIN).go.lastEnded.reason, "NO_FILL_60_MIN", "a late fill cannot save an expired GO");
+  assert.equal(run(undefined).go.lastEnded.reason, "NO_FILL_60_MIN", "a fill with no time cannot prove it");
+});
+
+test("Engine 29 feed marked STALE -> Active Move unknown (no vote); the 30m EMA10 lock still applies", () => {
+  assert.equal(readActiveMove({ ...UP_RUNNING, feedStatus: "STALE" }).state, "UNKNOWN");
 });

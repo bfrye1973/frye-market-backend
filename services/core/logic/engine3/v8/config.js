@@ -4,7 +4,7 @@
 //   CODE_SAFETY    Data-safety value chosen by the Engine 3 Manager; never makes a trade easier.
 // Rules: docs/engines/ENGINE3.md §00 (the cage and the AI, owner-locked Dec 18 2026).
 
-export const V8_VERSION = "engine3.v8.1";
+export const V8_VERSION = "engine3.v8.2";
 export const V8_RECORD_SCHEMA = "engine3.v8.record.v1";
 
 export const V8_CONFIG = Object.freeze({
@@ -39,6 +39,8 @@ export const V8_CONFIG = Object.freeze({
   activeMoveMaxAgeMin: 45,
   // Stale / unknown Active Move = no vote (owner Dec 17; Dec 18 11:42 "it will not go stale"). The 30m EMA10 lock covers the gap.
   activeMoveStaleBlocks: false,
+  // Engine 22 (owner Dec 7 2026): a killed count OR missing Engine 22 data stops all new trading. OWNER_LOCKED.
+  engine22MissingBlocks: true,
   // Strategy 1 stop (owner-locked, Engine 8 owns it): 0.25% beyond the far edge. Shown only.
   strategy1StopPct: 0.0025,
   tick: 0.25,

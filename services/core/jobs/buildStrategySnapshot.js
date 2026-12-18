@@ -126,6 +126,12 @@ import { engine4ShadowEnabled } from "../logic/engine4/shadow/config.js";
 import { runEngine3NextCycle, engine3NextEnabled, engine3NextLiveEnabled } from "../logic/engine3/next/runEngine3Next.js";
 import { logCycle as logEngine3NextCycle } from "../logic/engine3/next/nextLog.js";
 import { readEngine26ManualImbalanceZones as readZonesForEngine3Next } from "../logic/engine26/readManualImbalanceZones.js";
+// Engine 3 v8 (docs/engines/ENGINE3.md §00, owner Dec 18 2026: "the cage and the AI"). ENGINE3_V8_ENABLED = run + publish (shadow).
+import { runEngine3V8Cycle } from "../logic/engine3/v8/runEngine3V8.js";
+import { engine3V8Enabled } from "../logic/engine3/v8/decide.js";
+import { v8Dir as engine3V8Dir, readLedger as readEngine3V8Ledger, ledgerForDecision as engine3V8LedgerForDecision,
+  appendLedger as appendEngine3V8Ledger, logChange as logEngine3V8Change } from "../logic/engine3/v8/v8Store.js";
+import { readEngine29ForEngine4 as readEngine29FeedForEngine3V8 } from "../logic/engine29/forEngine4/readEngine29ForEngine4.js";
 import {
   engine3V7LiveEnabled,
   buildEngine3V7LiveGateForCycle,
@@ -9184,6 +9190,42 @@ patchedConfluence.context.reaction.paperScalpReaction =
     }
   }
 
+  // Engine 3 v8 (docs/engines/ENGINE3.md §00, owner-locked Dec 18 2026). SHADOW: publishes confluence.context.reaction.engine3V8
+  // and keeps its GO ledger + day log on the server disk. Nothing reads it for permission until Brian switches it.
+  //   ENGINE3_V8_ENABLED=yes   run + publish (default OFF). Never breaks the cycle; an error publishes a WAIT record.
+  if (engine3V8Enabled(process.env)) {
+    const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+    try {
+      const dir = engine3V8Dir(process.env);
+      let zoneInventory = null;
+      try { zoneInventory = readZonesForEngine3Next(); } catch { zoneInventory = null; }
+      let engine29Feed = null;
+      try { engine29Feed = readEngine29FeedForEngine3V8({ nowMs }); } catch { engine29Feed = null; }
+      const { record } = runEngine3V8Cycle({
+        engine26LocationCandidate,
+        engine26ReactionHandoff,
+        engine26Location: engine26LocationV3,
+        bars5m: engine3DiagnosticBars?.fiveMinuteNext?.ok ? engine3DiagnosticBars.fiveMinuteNext.bars : [],
+        bars10m: engine3DiagnosticBars?.fiveMinuteNext?.ok ? [] : marketMeter?.layers?.emaPosture?.tenMinute?.bars || [],
+        currentPrice: [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice]
+          .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null,
+        evaluationTimeMs: nowMs,
+        engine22WaveStrategy,
+        engine29Feed,
+        zoneInventory,
+        ledger: engine3V8LedgerForDecision(readEngine3V8Ledger(dir, nowMs)),
+        fill: null, // Engine 8 fill hand-off: not wired yet -> an unfilled GO ends after 60 min (fails safe)
+      });
+      patchedConfluence.context.reaction.engine3V8 = record;
+      appendEngine3V8Ledger(dir, record.ledgerUpdates, nowMs);
+      logEngine3V8Change(dir, record, nowMs);
+    } catch (err) {
+      console.error("[E3 V8 ERROR]", err?.message || err);
+      patchedConfluence.context.reaction.engine3V8 = { ok: false, schema: "engine3.v8.record.v1", shadow: true, asOfMs: nowMs,
+        error: "ENGINE3_V8_ERROR", healthy: false, call: "WAIT", entryOk: false, allowedCalls: ["WAIT"], go: { active: false } };
+    }
+  }
+
   // Engine 3 v7 LIVE switch (owner Dec 2): ENGINE3_V7_LIVE_ENABLED, default OFF.
   // OFF: this block does nothing and publishes nothing. ON: builds the v7 live
   // gate (v7 record + Engine 4 relVol >= 1.0 on 2 completed 5m bars) that Engine 6
@@ -10629,8 +10671,9 @@ String(symbol || "").toUpperCase() === "ES"
    
 
 // NEW Engine 3 (audit F07): 600 completed 5m bars (~50 h) so a GO is rebuilt from its own visit even in long sessions,
-// across the daily halt and weekends. Only when ENGINE3_NEXT_ENABLED; a failure falls back to the shared 120 bars.
-if (engine3NextEnabled(process.env) && String(symbol || "").toUpperCase() === "ES" && engine3DiagnosticBars) {
+// across the daily halt and weekends. Only when ENGINE3_NEXT_ENABLED or ENGINE3_V8_ENABLED (v8 builds its 10m candles and
+// the 30m trend line from them); a failure falls back to the shared 120 bars (v8 then says WAIT if the visit is cut off).
+if ((engine3NextEnabled(process.env) || engine3V8Enabled(process.env)) && String(symbol || "").toUpperCase() === "ES" && engine3DiagnosticBars) {
   try {
     engine3DiagnosticBars.fiveMinuteNext = await fetchEngine3DiagnosticBars({ symbol, timeframe: "5m", limit: 600, coreBase: CORE_BASE, fetchJson });
   } catch { engine3DiagnosticBars.fiveMinuteNext = null; }
