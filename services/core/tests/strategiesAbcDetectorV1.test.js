@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  detectAbcSetupsV1, ABC_CONFIG, ABC_LABELS, zigzagPivots, fiveWaveImpulse, matchScoreV1, sessionOf, htfBucket, normalizeBars,
+  detectAbcSetupsV1, ABC_CONFIG, ABC_LABELS, zigzagPivots, fiveWaveImpulse, matchScoreV1, sessionOf, htfBucket, normalizeBars, parseNegZones,
 } from "../logic/strategies/abcDetectorV1.js";
 import { runReplay, summarizeAbcReplay, SMALL_SAMPLE } from "../jobs/replayAbcDetectorV1.js";
 
@@ -263,4 +263,33 @@ test("no lookahead on a long seeded random walk, both default swing sizes", () =
     const cut = new Date(T0 + k * M).toISOString();
     assert.deepEqual(detectAbcSetupsV1({ bars: bars.slice(0, k) }).events.map(key), full.events.filter(e => e.timeUtc <= cut).map(key), `prefix ${k}`);
   }
+});
+
+// --- Rule sheet section 11 (owner LOCKED 12/17 16:21): C keeps moving + zone check. Synthetic bars only. ---
+test("cExtend: a close past C after the trigger moves C to the new high instead of cancelling", () => {
+  // up ABC 5000 -> 5069 -> 5048.5 -> 5077.25, trigger back below 50%C, then a new high 5085 with a close above C, then down
+  const bars = walk([5030, 5000, 5069, 5048.5, 5077.25, 5060, 5085, 5040, 4995]);
+  const off = detectAbcSetupsV1({ bars, tfMinutes: 10, config: ONE });
+  const on = detectAbcSetupsV1({ bars, tfMinutes: 10, config: { ...ONE, cExtend: true } });
+  const so = off.setups.find(s => s.points.a.price === 5069), sn = on.setups.find(s => s.points.a.price === 5069);
+  assert.equal(so.status, "INVALID");
+  assert.equal(sn.points.c.price, 5085);
+  assert.ok(sn.cExtensions >= 1);
+  assert.notEqual(sn.status, "INVALID");
+  assert.ok(on.events.some(e => e.type === "ABC_C_EXTENDED"));
+});
+
+test("zone check: C inside an owner NEG zone (short of the midline) with a weak candle -> C ended (zone)", () => {
+  const bars = walk([5030, 5000, 5069, 5048.5, 5077.25, 5040, 4995]);
+  const k = bars.findIndex(b => b.high === 5077.25);
+  bars[k] = { ...bars[k], open: bars[k].low, close: bars[k].low + 0.25 }; // long wick against the move
+  const zones = parseNegZones("                | NEG 5072.00-5100.00\n");
+  assert.deepEqual(zones, [{ lo: 5072, hi: 5100 }]);
+  const r = detectAbcSetupsV1({ bars, tfMinutes: 10, config: { ...ONE, zones } });
+  const s = r.setups.find(x => x.points.a.price === 5069);
+  assert.equal(s.checks.zoneEnd.ok, true);
+  assert.equal(s.checks.zoneEnd.c, 5077.25);
+  assert.ok(s.checks.zoneEnd.signs.includes("WICK"));
+  const past = detectAbcSetupsV1({ bars, tfMinutes: 10, config: { ...ONE, zones: [{ lo: 5040, hi: 5080 }] } }); // midline 5060: C is past it
+  assert.equal(past.setups.find(x => x.points.a.price === 5069).checks.zoneEnd.ok, false);
 });

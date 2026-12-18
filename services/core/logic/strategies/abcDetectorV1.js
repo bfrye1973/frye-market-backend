@@ -24,11 +24,17 @@ export const ABC_CONFIG = Object.freeze({
   fvgMinTicks: 1,                                 // GUESS: smallest gap that counts as an FVG
   impulseSubRatio: 0.33,                          // GUESS: five-wave check uses swings of swingPts x 0.33
   impulseMinSubPts: 2,                            // GUESS: but never smaller than 2 points
+  // Owner LOCKED 12/17 16:21 (rule sheet section 11). Both OFF by default (shadow) until the owner switches.
+  cExtend: false,                 // a close past C moves C to the new extreme (re-opens the setup); only a close past the C-max cancels
+  zones: null,                    // owner NEG zones [{lo,hi}] for the zone check ("C ended (zone)"); null = off
+  zoneTolPts: 2,                  // GUESS: C within this many points of the near edge counts as "in the zone"
+  weakWickPct: 0.5,               // GUESS: wick against the move >= 50% of the candle's range = weak
+  weakVolMult: 1.5,               // GUESS: volume >= 1.5 x the 12-candle average with a close in the far half = big volume, no follow-through
   expiryBars: 36,                                 // GUESS: 6 h on 10m. SETUP_ACTIVE without a trigger, or TRIGGERED without the B target
 });
 
 export const ABC_STATUSES = Object.freeze(["BUILDING", "SETUP_ACTIVE", "TRIGGERED", "TARGET_HIT", "INVALID", "EXPIRED"]);
-export const ABC_EVENT_TYPES = Object.freeze(["ABC_BUILDING", "ABC_SETUP_ACTIVE", "ABC_HTF_SWEEP", "ABC_TRIGGERED", "ABC_TARGET_HIT", "ABC_INVALID", "ABC_EXPIRED"]);
+export const ABC_EVENT_TYPES = Object.freeze(["ABC_BUILDING", "ABC_SETUP_ACTIVE", "ABC_HTF_SWEEP", "ABC_TRIGGERED", "ABC_TARGET_HIT", "ABC_INVALID", "ABC_EXPIRED", "ABC_C_EXTENDED", "ABC_C_ENDED_ZONE"]);
 export const ABC_LABELS = Object.freeze({ researchOnly: true, shadowOnly: true, noPermissionCreated: true, noExecution: true, noTradeInstruction: true, notCalibrated: true });
 
 const iso = ms => new Date(ms).toISOString();
@@ -51,7 +57,8 @@ export function normalizeBars(bars, tfMinutes = 10, asOf = null) {
     const o = Number(b?.open), h = Number(b?.high), l = Number(b?.low), c = Number(b?.close);
     if (!Number.isFinite(t) || ![h, l, c].every(Number.isFinite) || h < l) continue;
     if (t + tfMs > asOfMs) continue;                         // not closed yet at asOf
-    seen.set(t, { t, open: Number.isFinite(o) ? o : null, high: h, low: l, close: c, closeMs: t + tfMs, contract: b?.contract ?? null });
+    const v = Number(b?.volume ?? b?.v);
+    seen.set(t, { t, open: Number.isFinite(o) ? o : null, high: h, low: l, close: c, volume: Number.isFinite(v) ? v : null, closeMs: t + tfMs, contract: b?.contract ?? null });
   }
   return [...seen.values()].sort((a, b) => a.t - b.t);
 }
@@ -209,9 +216,9 @@ export function detectAbcSetupsV1({ bars, tfMinutes = ABC_CONFIG.tfMinutes, conf
             points: { zero: pt(Z.price, Z.idx), a: pt(A.price, A.idx), b: pt(Bp.price, Bp.idx), c: null },
             lenA, cPrice: null, cIdx: null, status: "BUILDING", statusReason: null,
             createdAtUtc: iso(bar.closeMs), activeIdx: null, triggerIdx: null,
-            checks: { abcFormed: false, htfSweep: { ok: false, level: null, htfMinutes: htfMin, atUtc: null }, trigger: { ok: false, kinds: [], atUtc: null, closePrice: null } },
+            checks: { abcFormed: false, htfSweep: { ok: false, level: null, htfMinutes: htfMin, atUtc: null }, trigger: { ok: false, kinds: [], atUtc: null, closePrice: null }, zoneEnd: { ok: false, zone: null, signs: [], atUtc: null, c: null } },
             strongImpulse: n >= 4 ? fiveWaveImpulse(B, ps[n - 4], Z, Math.max(cfg.impulseMinSubPts, deg.thr * cfg.impulseSubRatio)) : false,
-            fvgs: [], targetsHit: [], htfBias: null, againstBias: null, session: null,
+            fvgs: [], targetsHit: [], cExtensions: 0, htfBias: null, againstBias: null, session: null,
             contract: contractTag(B[Z.idx].t, bar.closeMs, contractCode, rollWindows),
             events: [], done: false,
           };
@@ -234,6 +241,28 @@ export function detectAbcSetupsV1({ bars, tfMinutes = ABC_CONFIG.tfMinutes, conf
       const gap = s.sgn > 0 ? b3.low - b1.high : b1.low - b3.high;
       if (gap >= cfg.fvgMinTicks * tick - 1e-9) s.fvgs.push({ edge: s.sgn > 0 ? b1.high : b1.low, far: s.sgn > 0 ? b3.low : b3.high, formedIdx: j });
     }
+  }
+  // Rule sheet 11 zone check: C inside an owner NEG zone (not past its midline) + a weak candle at or after C -> "C ended (zone)".
+  function zoneCheck(s, i) {
+    if (!Array.isArray(cfg.zones) || !cfg.zones.length || s.cPrice == null || s.checks.zoneEnd.ok) return;
+    const sg = s.sgn, c = s.cPrice;
+    const z = cfg.zones.find(q => {
+      const near = sg > 0 ? q.lo : q.hi, mid = (q.lo + q.hi) / 2;
+      return sg * (c - (near - sg * cfg.zoneTolPts)) >= 0 && sg * (c - mid) < 0;
+    });
+    if (!z) return;
+    const signs = [];
+    const k = s.cIdx, cb = B[k], range = cb.high - cb.low;
+    const wick = sg > 0 ? cb.high - Math.max(cb.open ?? cb.close, cb.close) : Math.min(cb.open ?? cb.close, cb.close) - cb.low;
+    if (range > 0 && wick / range >= cfg.weakWickPct) signs.push("WICK");
+    const prior = B.slice(Math.max(0, k - 12), k).map(b => b.volume).filter(Number.isFinite);
+    const avg = prior.length ? prior.reduce((a, b) => a + b, 0) / prior.length : null;
+    const farHalf = range > 0 && sg * (cb.close - (cb.low + cb.high) / 2) < 0;
+    if (avg && Number.isFinite(cb.volume) && cb.volume >= cfg.weakVolMult * avg && farHalf) signs.push("BIG_VOLUME_NO_FOLLOW_THROUGH");
+    if (i > k) { const nb = B[k + 1]; if (sg * (nb.high - cb.high) <= 0 && sg * (nb.low - cb.low) <= 0 && sg * (nb.close - (nb.open ?? nb.close)) < 0) signs.push("NO_NEW_EXTREME"); }
+    if (!signs.length) return;
+    s.checks.zoneEnd = { ok: true, zone: { lo: z.lo, hi: z.hi, mid: (z.lo + z.hi) / 2 }, signs, atUtc: iso(B[i].closeMs), c };
+    emit(s, "ABC_C_ENDED_ZONE", i, { c, zone: `${z.lo}-${z.hi}`, signs: signs.join("+") });
   }
   function close(s, status, reason, i) {
     s.status = status; s.statusReason = reason; s.done = true;
@@ -265,6 +294,7 @@ export function detectAbcSetupsV1({ bars, tfMinutes = ABC_CONFIG.tfMinutes, conf
     const bar = B[i], sg = s.sgn;
     if (s.status === "BUILDING" || s.status === "SETUP_ACTIVE") {
       if (i > s.points.b.idx && iso(bar.closeMs) > s.createdAtUtc) updateC(s, i);
+      zoneCheck(s, i);
       const L = levelsOf(s);
       // C beyond its max on a close: not an ABC any more
       if (sg * (bar.close - L.cMax) > 0) return close(s, "INVALID", "C_BEYOND_MAX_1618", i);
@@ -308,7 +338,18 @@ export function detectAbcSetupsV1({ bars, tfMinutes = ABC_CONFIG.tfMinutes, conf
     const L = s.levelsAtTrigger;
     if (sg * (bar.close - s.points.c.price) > 0) {
       if (s.status === "TARGET_HIT") { s.done = true; return; }
-      return close(s, "INVALID", "CLOSED_BEYOND_C", i);
+      if (!cfg.cExtend) return close(s, "INVALID", "CLOSED_BEYOND_C", i);
+      // Rule sheet 11: C keeps moving. Re-open the setup with C at the newest extreme since the old C (wicks included).
+      const oldC = s.cPrice;
+      for (let j = s.cIdx + 1; j <= i; j++) updateC(s, j);
+      s.status = "SETUP_ACTIVE"; s.points.c = null; s.levelsAtTrigger = null; s.strengthAtTrigger = null; s.triggerIdx = null;
+      s.activeIdx = i; s.cExtensions += 1;
+      s.checks.trigger = { ok: false, kinds: [], atUtc: null, closePrice: null };
+      s.checks.zoneEnd = { ok: false, zone: null, signs: [], atUtc: null, c: null };
+      emit(s, "ABC_C_EXTENDED", i, { from: oldC, c: s.cPrice, key: s.cExtensions });
+      if (sg * (bar.close - levelsOf(s).cMax) > 0) return close(s, "INVALID", "C_BEYOND_MAX_1618", i);
+      zoneCheck(s, i);
+      return;
     }
     const hit = lvl => (sg > 0 ? bar.low <= lvl : bar.high >= lvl);
     if (!s.targetsHit.includes("WAVE_B") && hit(L.waveBTarget)) { s.targetsHit.push("WAVE_B"); s.status = "TARGET_HIT"; emit(s, "ABC_TARGET_HIT", i, { target: "WAVE_B", level: L.waveBTarget }); }
@@ -331,7 +372,7 @@ export function detectAbcSetupsV1({ bars, tfMinutes = ABC_CONFIG.tfMinutes, conf
       points: { zero: strip(s.points.zero), a: strip(s.points.a), b: strip(s.points.b), c: cNow ? { ...strip(cNow), provisional: !s.points.c } : null },
       levels: s.levelsAtTrigger || (s.cPrice != null ? levelsOf(s) : null),
       checks: s.checks, strength: s.strengthAtTrigger || (s.cPrice != null ? strengthOf(s) : null),
-      htfBias: s.htfBias, againstBias: s.againstBias, status: s.status, statusReason: s.statusReason, targetsHit: s.targetsHit,
+      htfBias: s.htfBias, againstBias: s.againstBias, status: s.status, statusReason: s.statusReason, targetsHit: s.targetsHit, cExtensions: s.cExtensions,
       session: s.session || sessionOf(B[s.points.b.idx].t), contract: s.contract, createdAtUtc: s.createdAtUtc,
       events: s.events.map(e => e.id),
     };
@@ -339,6 +380,16 @@ export function detectAbcSetupsV1({ bars, tfMinutes = ABC_CONFIG.tfMinutes, conf
   });
   events.sort((a, b) => (a.timeUtc < b.timeUtc ? -1 : a.timeUtc > b.timeUtc ? 1 : 0));
   return { schema: ABC_SCHEMA, ...ABC_LABELS, asOfUtc: B.length ? iso(B[B.length - 1].closeMs) : null, barsUsed: B.length, tfMinutes, htfMinutes: htfMin, config: cfg, setups: out, events };
+}
+
+// Owner NEG zones from the zones text file ("... | NEG 7268.00-7308.00"). Read only.
+export function parseNegZones(text) {
+  const out = [];
+  for (const m of String(text || "").matchAll(/NEG\s+(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/g)) {
+    const a = Number(m[1]), b = Number(m[2]);
+    if (Number.isFinite(a) && Number.isFinite(b) && b > a) out.push({ lo: a, hi: b });
+  }
+  return out;
 }
 
 function strip(p) { if (!p) return p; const { idx, ...rest } = p; return rest; }

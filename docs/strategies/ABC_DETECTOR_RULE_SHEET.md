@@ -128,6 +128,15 @@ Plain words, owner-approved:
 
 Build order (each step shown to the owner before LIVE): (1) C keeps moving + zone check in the detector, replay 12/16–12/17; (2) Wave Reader zone-speed-up and the saved, dated "C ended" calls; (3) the ✓ tag on the chart.
 
+### 11a. Step 1 built (12/17, SHADOW: `rules=v2`, default still v1)
+- **C keeps moving** (`cExtend`): a close past C after the trigger re-opens the setup with C at the newest extreme since the old C (wicks count); the trigger, levels and targets are re-done from the new C. Only a close past the C-max (1.618 × A from B) cancels.
+- **Zone check** (`zones` = the owner NEG zones, read only): C is "in the zone" when it reached the near edge (within 2 pts) but is not past the midline. "Weak" = any one of, on the C candle or the candle after it (GUESSES, owner to tune):
+  - WICK: the C candle's wick against the move is ≥ 50% of its range;
+  - BIG_VOLUME_NO_FOLLOW_THROUGH: the C candle's volume is ≥ 1.5 × the 12-candle average and it closes in the far half of its range;
+  - NO_NEW_EXTREME: the next candle makes no new extreme and closes against the move.
+  Then "C ended (zone)" is marked at that candle close.
+- Replay 12/16–12/17 (10m, 18-pt): v1 had the up C at 7262 and cancelled. v2: **C 7276.75 (14:00 AZ), "C ended (zone)" in NEG 7268–7308 at the 14:10 close (big volume, no follow-through)**, trigger 14:40, Wave B target hit. 12/16: down C 7032.25 and C 7029.25 marked "ended (zone)" in NEG 6988–7034; both hit Wave B.
+
 ## Next (each step waits for the owner)
 1. Owner answers the questions; the sheet is updated first, then the code.
 2. Match against the first real ABC Model webhook alerts once they arrive (format still unknown).
