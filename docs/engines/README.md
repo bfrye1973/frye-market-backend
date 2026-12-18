@@ -11,7 +11,7 @@ One file per engine: purpose, files, status, locked decisions, open work. Write 
 | Engine 2C | — | file not yet written |
 | Engine 3 — price action at the zones (Lead: Claude Engine 3; Zone Lab, Builder) | [ENGINE3.md](./ENGINE3.md) | Rebuild in progress (shadow) |
 | Engine 4 — volume participation at the zones (Lead: Claude Engine 4; Volume Lab, Builder) | [ENGINE4.md](./ENGINE4.md) | v8 rebuild: shadow research |
-| Engine 6 | — | file not yet written |
+| Engine 6 — final trade permission (ChatGPT Engine 6 Manager) | [ENGINE6.md](./ENGINE6.md) | Isolated direction rebuild (shadow research, not wired) |
 | Engine 7 | — | file not yet written |
 | Engine 9 | — | file not yet written |
 | Engine 10 — Trade Journal (scoreboard; PAPER/REAL totals, tracked trades) | [ENGINE10.md](./ENGINE10.md) | Active |
