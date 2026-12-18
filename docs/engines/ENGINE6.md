@@ -21,6 +21,27 @@ Status: v2 wired behind `ENGINE6_V2_LIVE_ENABLED` (default OFF). Branch `engine6
 
 Existing values reused, none new: record life 3 min (`GO_LIMIT_CONFIG.goRecordMaxAgeMs`), Active Move age 45 min (`V8_CONFIG.activeMoveMaxAgeMin`), GO life 60 min (`V8_CONFIG.goMaxNoFillMin`).
 
+### v2.2 fixes after ChatGPT's audit of #969 (#960 7852910612) — switch was turned back OFF at 13:50 AZ
+- **F01:** a v2 allow carries its own final package marker (`locked: true`, `lockSource: ENGINE6_V2_FINAL`) that Engine 26B and Engine 9 require. Set only on a fresh allow of this cycle; the old remembered-approval lock stays off.
+- **F02:** a working limit is kept only while the FULL qualification (E3, E4, safety, market rule) still passes every cycle; otherwise it is cancelled. Orders placed by v2 carry `authority: engine6.v2`, and the Engine 8 working-order step lets them fill only with a fresh v2 HOLD for that exact GO. A missing, stale, cancel or other-GO decision cancels them with no fill.
+- **F03:** a fill counts only on a 1m bar that opened at/after the last authorization and closed by the authorizing decision. A touch the engine cannot prove was authorized is withheld, never fabricated.
+- **F04:** one validated market receipt for new entries and working limits (the extra raw running-move check is removed). Wrong-contract, future or invalid Active Move evidence abstains.
+- **F05:** Engine 3 v8 needs schema, call = GO side, GO key = zone|side|start, the Engine 22 count lock passing, and a completed 10m candle. Engine 4 v8 needs schema, `health.ok === true`, `visitActive === true` and a side-qualified CONFIRMED state. At final permission the Engine 26 candidate must still be the qualified one, and the record must be from this cycle.
+
+### Safety map (F06): what stops an entry, and where
+| Check | Producer | Where it stops v2 |
+|---|---|---|
+| Kill switch | `ENGINE8_KILL_SWITCH` | v2 decision, final permission, working-order step, Engine 8 gateway |
+| Engine 22 count killed / not read | Engine 3 v8 cage `ENGINE22_COUNT_OK` | E3 receipt (F05) |
+| Candidate / location invalidation | `strategy1Phase4Contract.invalidation`, Engine 26 candidate | final permission (truth must be affirmatively false), v2 decision |
+| Engine 26 stale / terminal / expired, count, operator, paper-only, E6/E7/E8 risk limits, blackout | built permission `blockers` | final permission (`isInheritedHardBlocker`) |
+| Official geometry / stop / target | Engine 26B (needs the F01 marker) | before any ticket |
+| Size and risk | Engine 7 | ticket |
+| Management plan | Engine 9 (needs `locked`) | ticket |
+| Duplicate / idempotency / one position / operator | Engine 8 gateway + executor | order and fill booking |
+| Journal interlock | Engine 10 | after the fill |
+Still to verify end to end (open, not claimed): whether every blackout / session / market-data producer actually reaches the built `blockers`, and a timestamp + contract on the live price used for the order rule.
+
 ### Known gaps (not in this PR)
 - **Ironbeam copy of a limit fill is still a MARKET bracket** (`ironbeamMirror.js`), placed within 2 min of the PAPER fill. PR B changes it to a LIMIT at the same price. Do not turn on Ironbeam LIVE for v2 limit entries before PR B.
 - Engine 3 v8 takes its `identity.contract` from the Engine 29 feed; if that feed is missing the contract is null and Engine 6 blocks (identity missing). Asked the Engine 3 Manager to source it from the ES price feed (#446).

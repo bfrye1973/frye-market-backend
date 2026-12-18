@@ -13,6 +13,9 @@
 // executor books the PAPER fill at the limit through the protected route. A WORKING order is never mirrored.
 import { ENTRY_TYPE_RETEST_LIMIT, GO_LIMIT_CONFIG } from "./goLimitConfig.js";
 
+// Orders placed on an Engine 6 v2 decision carry this authority (same string as logic/engine6/v2/engine6V2.js).
+export const ENGINE6_V2_AUTHORITY = "engine6.v2";
+
 export const WORKING_ORDER_SCHEMA = "engine8.goLimitWorkingOrder.v1";
 export const ACTIVE_STATUSES = Object.freeze(["WORKING", "FILL_PENDING"]);
 const num = (x) => {
@@ -116,7 +119,34 @@ export function stepWorkingOrder({ store = null, decision = null, engine8PaperOr
   };
   try {
     let cur = activeOrder(next);
-    if (cur && cur.status === "WORKING") {
+    if (cur && cur.status === "WORKING" && cur.authority === ENGINE6_V2_AUTHORITY) {
+      // Engine 6 v2 order (#960 F02/F03): it may fill only while Engine 6 v2 authorizes it. Every cycle needs a
+      // fresh v2 HOLD for this exact GO; anything else cancels it with no fill. A fill counts only on a completed
+      // 1m bar that opened at/after the last authorization and closed by this authorizing decision; a touch the
+      // engine cannot prove was authorized is withheld (never fabricated).
+      const decisionAt = num(decision?.evaluatedAtMs);
+      const fresh = decisionAt !== null && now - decisionAt <= config.goRecordMaxAgeMs && decisionAt <= now + 1000;
+      const authorized = fresh && decision?.authority === ENGINE6_V2_AUTHORITY && decision?.action === "RETEST_LIMIT_HOLD" && decision?.goKey === cur.goKey;
+      const since = num(cur.lastAuthorizedAtMs) ?? num(cur.placedAtMs);
+      const expired = num(cur.expiresAtMs) !== null && now >= cur.expiresAtMs;
+      if (killSwitch) cancel(cur, "KILL_SWITCH");
+      else if (openTradeDirection) cancel(cur, "ANOTHER_TRADE_OPEN", `open ${openTradeDirection} trade`);
+      else if (!authorized) {
+        const v2Cancel = decision?.authority === ENGINE6_V2_AUTHORITY && decision?.action === "RETEST_LIMIT_CANCEL" && decision?.goKey === cur.goKey;
+        cancel(cur, v2Cancel ? decision.cancelReason ?? "ENGINE6_CANCEL" : "ENGINE6_V2_NOT_AUTHORIZED",
+          v2Cancel ? decision.cancelDetail ?? null : !decision ? "no Engine 6 v2 decision" : !fresh ? "Engine 6 v2 decision not fresh" : `Engine 6 v2 ${decision.action ?? "?"}`);
+      } else {
+        const fill = findLimitFill({ order: { ...cur, placedAtMs: since }, bars1m, nowMs: Math.min(now, decisionAt), config });
+        if (fill && (!expired || fill.barCloseMs <= cur.expiresAtMs)) {
+          put({ ...cur, status: "FILL_PENDING", fill, fillDetectedAtMs: now, authorizedByDecisionAtMs: decisionAt });
+          events.push({ type: "FILL_DETECTED", goKey: cur.goKey });
+        } else if (expired) cancel(cur, "EXPIRED_GO_TIME_LIMIT", `expired ${iso(cur.expiresAtMs)}`);
+        else {
+          const nextSince = Math.floor(decisionAt / config.fillBarMs) * config.fillBarMs;
+          if (nextSince > (since ?? 0)) put({ ...cur, lastAuthorizedAtMs: nextSince });
+        }
+      }
+    } else if (cur && cur.status === "WORKING") {
       const decisionAt = num(decision?.evaluatedAtMs) ?? now;
       const cancelNow = decision?.action === "RETEST_LIMIT_CANCEL" && (decision.goKey === cur.goKey || decision.cancelReason === "GO_REPLACED");
       const otherTrade = openTradeDirection && !cur.fill;
@@ -146,13 +176,17 @@ export function stepWorkingOrder({ store = null, decision = null, engine8PaperOr
     cur = activeOrder(next);
     // Place a new working order (never in the same cycle as an end, never twice for a key).
     const rl = engine8PaperOrder?.retestLimit;
-    if (!cur && !events.length && !killSwitch && !openTradeDirection && decision?.action === "RETEST_LIMIT_ALLOW" && rl && rl.goKey === decision.goKey
+    const v2Fresh = decision?.authority !== ENGINE6_V2_AUTHORITY
+      || (num(decision?.evaluatedAtMs) !== null && now - decision.evaluatedAtMs <= config.goRecordMaxAgeMs && decision.evaluatedAtMs <= now + 1000);
+    if (!cur && !events.length && !killSwitch && !openTradeDirection && v2Fresh && decision?.action === "RETEST_LIMIT_ALLOW" && rl && rl.goKey === decision.goKey
       && !next.orders[rl.goKey] && String(rl.adapterStatus ?? "").toUpperCase() === "READY_TO_CREATE_PAPER_ORDER" && rl.adapterExecutable === true
       && num(rl.limitPrice) !== null && (rl.side === "LONG" || rl.side === "SHORT")) {
       const frozenOrder = { ...engine8PaperOrder, status: rl.adapterStatus, executable: true, entryType: ENTRY_TYPE_RETEST_LIMIT, limitPrice: rl.limitPrice, goKey: rl.goKey };
       delete frozenOrder.retestLimit;
       const { stop, p1 } = planPrices(frozenOrder);
+      const v2 = decision?.authority === ENGINE6_V2_AUTHORITY;
       put({ schema: WORKING_ORDER_SCHEMA, goKey: rl.goKey, side: rl.side, limitPrice: rl.limitPrice, visitId: rl.visitId ?? null, status: "WORKING",
+        ...(v2 ? { authority: ENGINE6_V2_AUTHORITY, lastAuthorizedAtMs: now } : {}),
         placedAtMs: now, placedAt: iso(now), expiresAtMs: num(rl.expiresAtMs), stop, p1, lastCheckedBarOpenMs: null, fill: null,
         cancelReason: null, cancelDetail: null, endedAtMs: null, tradeId: null, alerted: [], frozenOrder });
       events.push({ type: "PLACED", goKey: rl.goKey });

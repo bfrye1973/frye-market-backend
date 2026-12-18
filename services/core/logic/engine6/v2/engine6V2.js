@@ -14,16 +14,26 @@
 //        inside the area            -> MARKET   (the normal Engine 8 market path)
 //        past it in trade direction -> LIMIT at the area's edge (Engine 8 working order; fills only on a pullback)
 //        moved against the trade    -> no order
-//        GO ends / replaced / running move turns against / cage blocks the side -> the working limit is cancelled
+//        a working limit stays only while the FULL qualification above still passes every cycle; otherwise it is
+//        cancelled. A fill counts only on a 1m bar that began after the last authorization and closed by a cycle
+//        that authorized it again (Engine 8 working-order step, `authority: engine6.v2`).
 //   A denial is final for the cycle: nothing downstream (approval lock, GO-limit backup, ticket) may turn it back
-//   into an allow (enforced in jobs/buildStrategySnapshot.js and tested).
+//   into an allow. An allow carries its own final package marker (`locked`, `lockSource: ENGINE6_V2_FINAL`) that
+//   Engine 26B / Engine 9 require; it is never the old remembered-approval lock.
+//   v2.2 (ChatGPT audit #960 7852910612): F01 package marker, F02/F03 fill authority, F04 one validated market
+//   receipt, F05 strict E3/E4 receipts + final identity check.
 import { evaluateDirectionPermission, INPUT_SCHEMA, SOURCES } from "../directionRebuild/evaluateDirectionPermission.js";
 import { V8_CONFIG } from "../../engine3/v8/config.js";
 import { tickInsideArea } from "../../engine28GoLimit/engine6GoLimit.js";
 import { ENTRY_TYPE_RETEST_LIMIT, GO_LIMIT_CONFIG, GO_LIMIT_VERSION, goLimitEnabled } from "../../engine28GoLimit/goLimitConfig.js";
+import { V8_RECORD_SCHEMA } from "../../engine3/v8/config.js";
+
+// Engine 4 v8 record schema (services/core/logic/engine4/v8/runEngine4V8.js ENGINE4_V8_SCHEMA).
+export const ENGINE4_V8_RECORD_SCHEMA = "engine4.v8.record.v1";
+export const ENGINE6_V2_AUTHORITY = "engine6.v2";
 
 export const ENGINE6_V2_FLAG = "ENGINE6_V2_LIVE_ENABLED";
-export const ENGINE6_V2_VERSION = "engine6.v2.1";
+export const ENGINE6_V2_VERSION = "engine6.v2.2";
 export const ENGINE6_V2_RECORD_SCHEMA = "engine6.v2.record.v1";
 export const ENGINE6_V2_ENTRY_TYPES = Object.freeze({ MARKET: "MARKET", LIMIT: ENTRY_TYPE_RETEST_LIMIT });
 
@@ -91,6 +101,8 @@ export function activeMoveReceipt(engine29Feed, { nowMs, cfg = V8_CONFIG } = {})
     const value = up(am?.value);
     const healthy = up(latest?.freshness?.status) === "OK" && (value === "UP" || value === "DOWN" || value === "NONE");
     if (!am || closeMs === null) return { receipt: null, reason: am ? "ACTIVE_MOVE_TIME_UNKNOWN" : "ACTIVE_MOVE_MISSING" };
+    // A candle that has not closed yet is not evidence (never clamped to now).
+    if (closeMs > nowMs) return { receipt: null, reason: "ACTIVE_MOVE_CANDLE_AFTER_NOW" };
     return {
       receipt: {
         source: SOURCES.activeMove,
@@ -98,8 +110,8 @@ export function activeMoveReceipt(engine29Feed, { nowMs, cfg = V8_CONFIG } = {})
         healthy,
         stale: !healthy,
         completedEvidence: true,
-        publishedAtMs: Math.min(closeMs, nowMs),
-        lastCompletedAtMs: Math.min(closeMs, nowMs),
+        publishedAtMs: closeMs,
+        lastCompletedAtMs: closeMs,
         validUntilMs: closeMs + cfg.activeMoveMaxAgeMin * MIN,
         state: value === "UP" || value === "DOWN" ? value : "NONE",
         phase: am.phase === null || am.phase === undefined ? null : up(am.phase),
@@ -147,39 +159,59 @@ export function engine4Receipt(engine4V8, identity, { nowMs } = {}) {
       source: SOURCES.engine4,
       identity: { symbol: identity?.symbol, strategyId: identity?.strategyId, contract: identity?.contract,
         candidateId: own.candidateId ?? "ENGINE4_NO_CANDIDATE", zoneId: own.zoneId ?? "ENGINE4_NO_ZONE", visitId: own.visitId ?? "ENGINE4_NO_VISIT" },
-      healthy: e4.ok === true && e4.health?.ok !== false && e4.visitActive !== false,
+      healthy: e4.ok === true && e4.schema === ENGINE4_V8_RECORD_SCHEMA && e4.health?.ok === true && e4.visitActive === true,
       stale: evalMs === null || nowMs - evalMs > RECEIPT_MS || evalMs > nowMs + 1000,
       completedEvidence: evidenceOk,
       publishedAtMs: evalMs === null ? null : Math.min(evalMs, nowMs),
       lastCompletedAtMs: num(e4.confirmedAtBarCloseMs),
       validUntilMs: evalMs === null ? null : evalMs + RECEIPT_MS,
-      confirmed: side === "BUYERS" || side === "SELLERS",
+      confirmed: (side === "BUYERS" || side === "SELLERS") && up(e4.state) === `${side}_CONFIRMED`,
       direction: side === "BUYERS" ? "LONG" : side === "SELLERS" ? "SHORT" : null,
     },
     reason: mismatch.length ? `ENGINE4_${mismatch.map(up).join("_")}_NOT_ENGINE3` : evidenceOk ? null : "ENGINE4_COMPLETED_BAR_EVIDENCE_INVALID",
   };
 }
 
-/** Engine 3 v8 record -> receipt. */
+/** The newest completed 10m candle close in v8's facts (start + 10 min), or null. */
+function lastCompleted10mCloseMs(v8, nowMs) {
+  const bars = Array.isArray(v8?.facts?.last10m) ? v8.facts.last10m : [];
+  const closes = bars.map((b) => toMs(b?.start)).filter((t) => t !== null).map((t) => t + 10 * MIN).filter((t) => t <= nowMs);
+  return closes.length ? Math.max(...closes) : null;
+}
+
+/**
+ * Engine 3 v8 record -> receipt. Every piece must agree: schema, healthy, call = GO side, GO key = zone|side|start,
+ * the Engine 22 count lock passing in the cage, and a completed 10m candle no older than the GO.
+ */
 export function engine3Receipt(v8, identity, { nowMs } = {}) {
   if (!v8 || typeof v8 !== "object") return { receipt: null, reason: "ENGINE3_V8_MISSING" };
   const asOf = num(v8.asOfMs);
   const go = v8.go && typeof v8.go === "object" ? v8.go : {};
+  const side = up(go.side);
+  const startMs = num(go.startMs);
+  const problems = [];
+  if (v8.schema !== V8_RECORD_SCHEMA) problems.push("ENGINE3_V8_SCHEMA");
+  if (go.active === true && up(v8.call) !== side) problems.push("ENGINE3_CALL_NOT_GO_SIDE");
+  if (go.active === true && (startMs === null || str(go.key) !== `${identity?.zoneId}|${side}|${startMs}`)) problems.push("ENGINE3_GO_KEY_INCONSISTENT");
+  const countLock = Array.isArray(v8.cage?.locks) ? v8.cage.locks.find((l) => l?.name === "ENGINE22_COUNT_OK") : null;
+  if (countLock?.pass !== true) problems.push("ENGINE3_ENGINE22_COUNT_NOT_OK");
+  const last10 = lastCompleted10mCloseMs(v8, nowMs);
+  if (last10 === null || (startMs !== null && last10 < startMs)) problems.push("ENGINE3_NO_COMPLETED_10M_EVIDENCE");
   return {
     receipt: {
       source: SOURCES.engine3,
       identity: { ...identity },
-      healthy: v8.healthy === true && v8.ok !== false,
+      healthy: v8.healthy === true && v8.ok !== false && problems.length === 0,
       stale: asOf === null || nowMs - asOf > RECEIPT_MS || asOf > nowMs + 1000,
-      completedEvidence: num(go.startMs) !== null,
+      completedEvidence: last10 !== null,
       publishedAtMs: asOf === null ? null : Math.min(asOf, nowMs),
-      lastCompletedAtMs: num(go.startMs),
+      lastCompletedAtMs: last10,
       validUntilMs: asOf === null ? null : asOf + RECEIPT_MS,
       go: go.active === true,
       entryOk: v8.entryOk === true,
-      direction: go.active === true ? up(go.side) : up(v8.call),
+      direction: go.active === true ? side : up(v8.call),
     },
-    reason: null,
+    reason: problems.length ? problems.join(",") : null,
   };
 }
 
@@ -260,10 +292,20 @@ export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Fe
 
     const am = activeMoveReceipt(engine29Feed, { nowMs: now });
     out.activeMove = am.receipt ? { state: am.receipt.state, phase: am.receipt.phase, fresh: am.receipt.healthy, reason: am.reason } : { reason: am.reason };
-    const runningAgainst = (s) => Boolean(am.receipt) && am.receipt.healthy && am.receipt.phase === "RUNNING"
-      && now <= am.receipt.validUntilMs && am.receipt.state === (s === "LONG" ? "DOWN" : s === "SHORT" ? "UP" : "-");
 
-    // ---- a working limit exists: hold it or cancel it (cancel = the GO ended or the trade is no longer allowed) ----
+    // The full qualification (one validated path for a new entry AND for keeping a working limit).
+    const qualify = () => {
+      const e3 = engine3Receipt(v8, identity, { nowMs: now });
+      const e4 = engine4Receipt(engine4V8, identity, { nowMs: now });
+      const saf = safetyReceipt({ identity, candidate, killSwitch, nowMs: now });
+      const ev = evaluateDirectionPermission({
+        schema: INPUT_SCHEMA, asOfMs: now, identity,
+        engine3: e3.receipt, engine4: e4.receipt, safety: saf.receipt, activeMove: am.receipt, liveTenMinute: null,
+      });
+      return { ev, reasons: uniq([...(ev.reasonCodes ?? []), e3.reason, e4.reason, ...saf.reasons]) };
+    };
+
+    // ---- a working limit exists: keep it only while the full qualification still passes ----
     const working = activeWorkingOrder(store);
     if (working) {
       out.workingGoKey = working.goKey ?? null;
@@ -272,17 +314,12 @@ export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Fe
       if (killSwitch) return cancel("KILL_SWITCH");
       if (!v8) return cancel("ENGINE3_V8_MISSING");
       if (!go || go.active !== true) return cancel(go?.lastEnded?.reason ?? "GO_ENDED", go?.lastEnded ? `GO ended ${go.lastEnded.reason ?? ""}`.trim() : null);
-      if (str(go.key) !== str(working.goKey)) return cancel("GO_REPLACED", `new GO ${go.key}`);
-      if (runningAgainst(working.side)) return cancel("OPPOSES_RUNNING_ACTIVE_MOVE", `Active Move ${am.receipt.state} RUNNING`);
-      if (v8.healthy === true && v8.entryOk !== true) return cancel("ENGINE3_CAGE_BLOCKS_SIDE");
-      const e4side = up(engine4V8?.side);
-      const e4Opp = (working.side === "LONG" && e4side === "SELLERS") || (working.side === "SHORT" && e4side === "BUYERS");
-      if (e4Opp && String(engine4V8?.visitId ?? "") === String(identity.visitId ?? "")) return cancel("ENGINE4_OPPOSITE", `Engine 4 ${e4side}`);
-      const saf = safetyReceipt({ identity, candidate, killSwitch, nowMs: now });
-      if (saf.reasons.includes("ENGINE26_CANDIDATE_TERMINAL_OR_INVALID")) return cancel("ENGINE26_CANDIDATE_TERMINAL_OR_INVALID");
-      out.action = "HOLD_WORKING"; out.goKey = working.goKey; out.reasons.push("LIMIT_WORKING");
-      // A data hiccup on Engine 3 holds the order; its 60-min expiry (Engine 8) still bounds it.
-      if (v8.healthy !== true) out.reasons.push("ENGINE3_V8_UNHEALTHY_HOLDING_TO_EXPIRY");
+      if (str(go.key) !== str(working.goKey) || out.side !== working.side) return cancel("GO_REPLACED", `new GO ${go.key}`);
+      const q = qualify();
+      out.evaluation = q.ev;
+      out.marketVote = q.ev.marketVote;
+      if (q.ev.decision !== "WOULD_ALLOW") return cancel(q.reasons[0] ?? "ENGINE6_V2_NOT_QUALIFIED", q.reasons.join(","));
+      out.action = "HOLD_WORKING"; out.goKey = working.goKey; out.reasons.push("LIMIT_WORKING", ...q.ev.reasonCodes);
       return out;
     }
 
@@ -292,20 +329,11 @@ export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Fe
     if (openTradeDirection) return deny("OPEN_TRADE");
     const used = store?.orders && typeof store.orders === "object" ? store.orders[out.goKey] : null;
     if (used) return deny("GO_ALREADY_ORDERED");
-
-    const e3 = engine3Receipt(v8, identity, { nowMs: now });
-    const e4 = engine4Receipt(engine4V8, identity, { nowMs: now });
-    const saf = safetyReceipt({ identity, candidate, killSwitch, nowMs: now });
-    const input = {
-      schema: INPUT_SCHEMA, asOfMs: now, identity,
-      engine3: e3.receipt, engine4: e4.receipt, safety: saf.receipt, activeMove: am.receipt, liveTenMinute: null,
-    };
-    const ev = evaluateDirectionPermission(input);
+    const q = qualify();
+    const ev = q.ev;
     out.evaluation = ev;
     out.marketVote = ev.marketVote;
-    if (ev.decision !== "WOULD_ALLOW") return deny(...ev.reasonCodes, ...saf.reasons, e4.reason);
-    // Belt and braces: the one market rule, checked here too.
-    if (runningAgainst(out.side)) return deny("OPPOSES_RUNNING_ACTIVE_MOVE");
+    if (ev.decision !== "WOULD_ALLOW") return deny(...q.reasons);
 
     // ---- the order rule at the GO, on live price ----
     const pv = priceVsEntryArea(out.side, livePrice, out.entryArea);
@@ -344,7 +372,7 @@ export function toWorkingOrderDecision(record, { openTradeDirection = null } = {
   const action = r.action === "LIMIT_ALLOW" ? "RETEST_LIMIT_ALLOW" : r.action === "HOLD_WORKING" ? "RETEST_LIMIT_HOLD"
     : r.action === "CANCEL_WORKING" ? "RETEST_LIMIT_CANCEL" : r.action === "MARKET_ALLOW" ? "MARKET_PATH" : "NONE";
   return {
-    version: GO_LIMIT_VERSION, source: ENGINE6_V2_VERSION, entryType: ENTRY_TYPE_RETEST_LIMIT, evaluatedAtMs: r.evaluatedAtMs ?? null,
+    version: GO_LIMIT_VERSION, source: ENGINE6_V2_VERSION, authority: ENGINE6_V2_AUTHORITY, entryType: ENTRY_TYPE_RETEST_LIMIT, evaluatedAtMs: r.evaluatedAtMs ?? null,
     action, goKey: r.goKey ?? null, side: r.side ?? null, limitPrice: action === "RETEST_LIMIT_ALLOW" ? r.limitPrice ?? null : null,
     priceVsEntryArea: r.priceVsEntryArea ?? null, goActive: Boolean(r.goKey), entryArea: r.entryArea ?? null, visitId: r.visitId ?? null,
     expiresAtMs: r.expiresAtMs ?? null, cancelReason: r.cancelReason ?? null, cancelDetail: r.cancelDetail ?? null,
@@ -372,7 +400,7 @@ const NO_REAL = Object.freeze({ realExecutionAllowed: false, executable: false, 
  * Engine 6 v2 final PAPER permission. Replaces the old v7 / NEXT gate and the GO-limit permission wrap when ON.
  * Allows only on MARKET_ALLOW / LIMIT_ALLOW with every inherited hard safety check clear. Never throws.
  */
-export function engine6V2Permission({ env = process.env, built = null, record = null, engine26LocationCandidate = null } = {}) {
+export function engine6V2Permission({ env = process.env, built = null, record = null, engine26LocationCandidate = null, nowMs = Date.now() } = {}) {
   const base = built && typeof built === "object" ? built : {};
   try {
     const r = record && typeof record === "object" ? record : null;
@@ -389,6 +417,10 @@ export function engine6V2Permission({ env = process.env, built = null, record = 
     const allowAction = r?.action === "MARKET_ALLOW" || r?.action === "LIMIT_ALLOW";
     if (r && !allowAction) blockers.push(...(r.reasons?.length ? r.reasons : [`ENGINE6_V2_${r.action}`]));
     const cand = engine26LocationCandidate;
+    // The final Engine 26 candidate must still be the one Engine 6 qualified (never re-stamped onto an older record).
+    if (r && allowAction && (!cand?.candidateId || String(cand.candidateId) !== String(r.identity?.candidateId ?? "")
+      || String(cand.zoneId ?? "") !== String(r.identity?.zoneId ?? ""))) blockers.push("ENGINE6_V2_FINAL_CANDIDATE_NOT_QUALIFIED_CANDIDATE");
+    if (r && allowAction && (num(r.evaluatedAtMs) === null || Math.abs(nowMs - r.evaluatedAtMs) > RECEIPT_MS)) blockers.push("ENGINE6_V2_RECORD_STALE");
     const finalBlockers = uniq(blockers);
     const approved = allowAction && finalBlockers.length === 0;
     const dir = approved ? r.side : "NONE";
@@ -400,10 +432,14 @@ export function engine6V2Permission({ env = process.env, built = null, record = 
         decision: "FAST_INTRADAY_PAPER_ALLOW", allowed: true, paperAllowed: true, planningAllowed: true, ticketAllowed: false,
         intradayPaperLane: true, fastIntradayPaperAllow: true, standardPaperAllow: false, direction: dir,
         paperShortAllowed: dir === "SHORT", paperLongAllowed: dir === "LONG",
-      } : {}),
+        // Engine 6 v2's own final package marker (Engine 26B / Engine 9 require `locked`). Set only on a fresh
+        // v2 allow of this cycle; never remembered or re-applied to a later recalculation.
+        locked: true, lockSource: "ENGINE6_V2_FINAL", lockReason: "ENGINE6_V2_FINAL_PERMISSION_THIS_CYCLE",
+        lockedAt: new Date().toISOString(), identity: { ...(base.identity ?? {}), ...(r.identity ?? {}) },
+      } : { locked: false, lockSource: null }),
       permissionState: approved ? (isLimit ? "ENGINE6_V2_LIMIT_ALLOW" : "ENGINE6_V2_MARKET_ALLOW") : "ENGINE6_V2_STAND_DOWN",
-      candidateId: cand?.candidateId ?? base.candidateId ?? null,
-      zoneId: cand?.zoneId ?? base.zoneId ?? null,
+      candidateId: approved ? r.identity.candidateId : cand?.candidateId ?? base.candidateId ?? null,
+      zoneId: approved ? r.identity.zoneId : cand?.zoneId ?? base.zoneId ?? null,
       engine3Source: "v8",
       ...(isLimit ? {
         entryType: ENTRY_TYPE_RETEST_LIMIT,
