@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
-import {buildW4CTargetsV1,MINUTE_II_1215_STAGE,SUBMICRO_ABC_END_1215B_STAGE,MICRO_ABC_END_1216_STAGE,P4_END_1216_STAGES,SUBMICRO_C_1215_STAGE,MICRO_DOWN_1215_STAGE,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE,MICRO_B_1214_STAGE,SUBMICRO_C_IN_MICRO_B_1214_STAGE,SUBMICRO_READER_A_1217_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
+import {buildW4CTargetsV1,MINUTE_II_1215_STAGE,SUBMICRO_ABC_END_1215B_STAGE,MICRO_ABC_END_1216_STAGE,P4_END_1216_STAGES,SUBMICRO_C_1215_STAGE,MICRO_DOWN_1215_STAGE,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE,MICRO_B_1214_STAGE,SUBMICRO_C_IN_MICRO_B_1214_STAGE,SUBMICRO_A_1217_STAGE,MICRO_BLANK_1217_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
 import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1,cLowBreachV1,cLowBreachStoreIdV1,C_LOW_BREACH_STATES,
   SUBMINUTE_W2_STAGE,SUBMICRO_SUPERSEDED_STAGE,completionLevelsStatusV1,firstCloseAboveV1} from "./minuteIiiSubmicro2V1.js";
@@ -1102,7 +1102,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
       for(const degree of ["micro","submicro"]){
         const w5Card=nov29[degree],oldW5Card=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
-        if(w5Card?.stage===SUBMICRO_C_1215_STAGE||w5Card?.stage===MICRO_DOWN_1215_STAGE||w5Card?.stage===SUBMICRO_ABC_END_1215B_STAGE||w5Card?.stage===MICRO_ABC_END_1216_STAGE||w5Card?.stage===P4_END_1216_STAGES.submicro||w5Card?.stage===SUBMICRO_READER_A_1217_STAGE)continue; // owner 12/15 bot count (and 12/17 Wave Reader A DOWN): own block below
+        if(w5Card?.stage===SUBMICRO_C_1215_STAGE||w5Card?.stage===MICRO_DOWN_1215_STAGE||w5Card?.stage===SUBMICRO_ABC_END_1215B_STAGE||w5Card?.stage===MICRO_ABC_END_1216_STAGE||w5Card?.stage===P4_END_1216_STAGES.submicro||w5Card?.stage===SUBMICRO_A_1217_STAGE||w5Card?.stage===MICRO_BLANK_1217_STAGE)continue; // owner 12/15 bot count (12/17 Submicro A: own block below; 12/17 Micro blank: no levels)
         // Owner recount 12/06 (from 21:01Z): C targets of the Minute (iv) C leg = support, completed 10m LOW <= level from the
         // B-high bar on; levels at or above the owner C low are TOUCHED by OWNER_C_LOW. Nothing else runs on this card.
         if(PARENT_C_STAGES.has(w5Card?.stage)){
@@ -1348,37 +1348,41 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         }
       }
     }
-    // Owner 12/17 16:34 AZ + Wave Reader call 16:40 AZ (decision submicro-reader-w5-a-20261217): Submicro A DOWN after (1)-(5).
-    // Completed 10m bars after the (5) end bar: a low that reaches a box = TOUCHED, the lowest low = A low so far. From the decision
-    // time: a 10m CLOSE above the (5) end = W5 not done (back to the W5 card; the A expectation is void); a 10m CLOSE below the (1) start
-    // = (1)-(5) void, owner recounts (alert, not a stop). A wick alone is neither. Recomputed from the bars window each evaluation.
-    {
-      const cd=nov29?.submicro;
-      if(cd?.submicroReaderW5A1217===true){
-        const H=finite(cd.hardLimit?.price),E=finite(cd.w5MustHold?.price),decMs=Date.parse(cd.ownerDecision?.fromUtc??"");
-        const w5=cd.w5High,fromMs=w5?.dateAz&&w5?.timeAz?Date.parse(`${w5.dateAz}T${String(w5.timeAz).padStart(5,"0")}:00-07:00`):NaN;
-        const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
-        const bars=(Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c),l:Number(x?.low??x?.l)})).filter(x=>Number.isFinite(x.t)&&x.t+660000<=now).sort((a,b)=>a.t-b.t);
-        for(const b of bars){
-          if(cd.countDead||cd.w5NotDone)break;
-          if(Number.isFinite(fromMs)&&b.t>fromMs&&Number.isFinite(b.l)){
-            cd.levels=(cd.levels||[]).map(lv=>lv.status!=="TOUCHED"&&b.l<=lv.price?{...lv,status:"TOUCHED",touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchBarStartUtc:new Date(b.t).toISOString(),touchedAt:new Date(b.t+600000).toISOString(),touchedAtUtc:new Date(b.t+600000).toISOString()}:lv);
-            const cur=finite(cd.aLowSoFar?.price);
-            if(cur===null||b.l<cur){const az=new Date(b.t-7*3600000).toISOString();cd.aLowSoFar={price:b.l,dateAz:az.slice(0,10),timeAz:az.slice(11,16),source:"ES_10M_COMPLETED_OHLC",label:`A low so far ${b.l.toFixed(2)}`};}
-          }
-          if(!(Number.isFinite(decMs)&&b.t+600000>decMs&&Number.isFinite(b.c)))continue;
-          const closeUtc=new Date(b.t+600000).toISOString();
-          if(E!==null&&b.c>E){
-            const lbl=`10m close ${b.c.toFixed(2)} above the (5) end ${E.toFixed(2)}: W5 not done (back to the W5 card)`;
-            cd.w5NotDone={reason:"SUBMICRO_W5_END_CLOSE_ABOVE",line:E,closeUtc,close:b.c,label:lbl};
-            cd.countVoid={reason:"SUBMICRO_W5_NOT_DONE",since:closeUtc,label:lbl};
-            cd.status="W5_NOT_DONE";cd.headline=`SUBMICRO — W5 NOT DONE: ${lbl}`;
-            cd.w5MustHold={...cd.w5MustHold,status:"BROKEN",brokenAtUtc:closeUtc};cd.mustHold=cd.w5MustHold;
-          }else if(H!==null&&b.c<H){
-            const lbl=`10m close ${b.c.toFixed(2)} below the (1) start ${H.toFixed(2)}: (1)-(5) void, owner recounts`;
-            cd.countDead={reason:"SUBMICRO_A_CLOSE_BELOW_W1_START",line:H,closeUtc,close:b.c,label:lbl};
-            cd.status="COUNT_DEAD";cd.headline=`SUBMICRO — COUNT DEAD: ${lbl}`;cd.hardLimit={...cd.hardLimit,status:"BROKEN",brokenAtUtc:closeUtc};cd.invalidation=cd.hardLimit;
-          }
+    // Owner 12/17 17:45-18:03 AZ (decision minute-ii-submicro-a-20261217): Minute (ii) DOWN and Submicro A DOWN, both from the Minute (i)
+    // end bar. Only completed 10m bars AFTER the (i) end bar count (the general A8 ladder skips these stages): a low that reaches a box =
+    // TOUCHED, the lowest low = low so far. From the decision time: a 10m CLOSE above the (i) end = (i) not done (Minute) / A wrong
+    // (Submicro): count void, back to the (i) card; a 10m CLOSE below the (i) start = Minute count dead, owner recounts (alerts, not stops).
+    // A wick alone is neither. Recomputed from the bars window each evaluation.
+    for(const deg of ["minute","submicro"]){
+      const cd=nov29?.[deg];
+      if(cd?.minuteIiSubmicroA1217!==true)continue;
+      const top=deg==="minute"?cd.w1NotDone:cd.aWrongIf,E=finite(top?.price),H=deg==="minute"?finite(cd.hardLimit?.price):null;
+      const decMs=Date.parse(cd.ownerDecision?.fromUtc??""),p=deg==="minute"?cd.w1?.high:cd.aStart;
+      const fromMs=p?.dateAz&&p?.timeAz?Date.parse(`${p.dateAz}T${String(p.timeAz).padStart(5,"0")}:00-07:00`):NaN;
+      const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
+      const bars=(Array.isArray(bars10m)?bars10m:[]).map(x=>({t:bms(x),c:Number(x?.close??x?.c),l:Number(x?.low??x?.l)})).filter(x=>Number.isFinite(x.t)&&x.t+660000<=now).sort((a,b)=>a.t-b.t);
+      const W=deg==="minute"?"(ii)":"A";
+      for(const b of bars){
+        if(cd.countDead||cd.countVoid)break;
+        if(Number.isFinite(fromMs)&&b.t>fromMs&&Number.isFinite(b.l)){
+          const iso=new Date(b.t+600000).toISOString();
+          cd.levels=(cd.levels||[]).map(lv=>lv.status!=="TOUCHED"&&b.l<=lv.price?{...lv,status:"TOUCHED",touchEvidenceAvailable:true,touchEvidenceType:"ES_10M_COMPLETED_OHLC",touchBarStartUtc:new Date(b.t).toISOString(),touchedAt:iso,touchedAtUtc:iso,touchEvidence:{verified:true,evidenceClass:"COMPLETED_CANDLE",rule:"BAR_LOW_AT_OR_BELOW_LEVEL"}}:lv);
+          const cur=finite(cd.lowSoFar?.price);
+          if(cur===null||b.l<cur){const az=new Date(b.t-7*3600000).toISOString();cd.lowSoFar={price:b.l,dateAz:az.slice(0,10),timeAz:az.slice(11,16),source:"ES_10M_COMPLETED_OHLC",label:`${W} low so far ${b.l.toFixed(2)}`};}
+        }
+        if(!(Number.isFinite(decMs)&&b.t+600000>decMs&&Number.isFinite(b.c)))continue;
+        const closeUtc=new Date(b.t+600000).toISOString();
+        if(E!==null&&b.c>E){
+          const lbl=deg==="minute"?`10m close ${b.c.toFixed(2)} above the (i) end ${E.toFixed(2)}: (i) not done (back to the (i) card)`
+            :`10m close ${b.c.toFixed(2)} above the A start ${E.toFixed(2)}: A wrong, owner recounts`;
+          cd.countVoid={reason:deg==="minute"?"MINUTE_I_NOT_DONE":"SUBMICRO_A_WRONG_CLOSE_ABOVE",since:closeUtc,close:b.c,line:E,label:lbl};
+          cd.status=deg==="minute"?"MINUTE_I_NOT_DONE":"COUNT_VOID";cd.headline=`${deg.toUpperCase()} — ${lbl}`;
+          const br={...top,status:"BROKEN",brokenAtUtc:closeUtc};
+          if(deg==="minute")cd.w1NotDone=br;else{cd.aWrongIf=br;cd.invalidation=br;cd.mustHold=br;}
+        }else if(H!==null&&b.c<H){
+          const lbl=`10m close ${b.c.toFixed(2)} below the (i) start ${H.toFixed(2)}: count dead, owner recounts`;
+          cd.countDead={reason:"MINUTE_II_CLOSE_BELOW_I_START",line:H,closeUtc,close:b.c,label:lbl};
+          cd.status="COUNT_DEAD";cd.headline=`MINUTE — COUNT DEAD: ${lbl}`;cd.hardLimit={...cd.hardLimit,status:"BROKEN",brokenAtUtc:closeUtc};cd.invalidation=cd.hardLimit;cd.mustHold=cd.hardLimit;
         }
       }
     }

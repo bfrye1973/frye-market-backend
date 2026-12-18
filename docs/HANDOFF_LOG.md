@@ -1401,8 +1401,8 @@ Newest at the bottom. One short entry per work session.
 - Next: build step (1) of §11 in shadow, replay 12/16–12/17, show the owner.
 
 
-## 2026-12-17 — Engine 22 Recorder: Submicro card from the Wave Reader's call (branch `engine22-submicro-reader-w5-20261217`)
-- Owner 12/17 16:34 AZ: "have the reader update the current submicro levels on his own" / "i want him to update submicro strategy card". Built exactly the Wave Reader call of 16:40 AZ on the Submicro card only (decision `submicro-reader-w5-a-20261217`, anchors `submicro.r1217.w3.high / w4.low / w5.high`).
-- Card: (1)-(5) complete 6922.25 → 7276.75 ESH7; A DOWN six boxes 7193.00 / 7141.25 / 7099.50 / 7057.75 / 6998.00 / 6922.25 (hard limit, display only); must hold 7276.75 (10m close above = W5 not done, back to W5); 10m close below 6922.25 voids (1)-(5); NEXT B UP, no numbers. All six points match the 10m wick extremes (read-only feed check).
-- Readers: Engine 3 v7 reads A DOWN (5 levels, invalid below 6922.25); Engine 29 available (5 levels). The 7276.75 close-above is on `mustHold` (count gate reads it); Engine 3 v7's own invalidation is the close below 6922.25 only.
-- Placeholder effectiveFromUtc 2026-12-18T00:00Z: manager sets merge + a few min. Open PR #940 is superseded by this call; not closed (owner decides).
+## 2026-12-17 — Engine 22 Recorder: Minute (ii) + Submicro A DOWN + Micro blank (PR #956 reworked)
+- Owner 12/17 17:45–18:03 AZ on the Wave Reader proposal 17:50 AZ: Minute (i) complete 6922.25 → 7276.75 (inner (1) from 6948.75, owner 18:03 "yes wave 1 start at 6948.75": (3) 110.00 > (1) 109.75, so P1.2 passes; from 6922.25 it would fail). Minute (ii) DOWN six boxes; Submicro A DOWN six boxes from 7276.75; Micro blank ("micro stays blank i guess for now").
+- The earlier #956 version (Submicro A from 6922.25, owner 16:34) is replaced on the same branch. Own stages + own touch block (bars after 12/17 14:00 AZ only; Submicro and blank Micro skip the general A8 ladder). Real bars: Submicro 0.236 7235.25 touched (16:20 AZ low 7231.00 first), A low so far 7226.25; Minute boxes untouched.
+- Readers: Engine 3 v7 / Engine 29 read Submicro A DOWN (6 levels); count gate: Micro NOT_LIVE, Minute must hold close < 6922.25; Engine 6 advisory, wave-read inputs handle the blank Micro. Minor / Intermediate / Primary unchanged.
+- Placeholder effectiveFromUtc 2026-12-18T02:00Z: manager sets merge + a few min. #940 not closed (owner decides).

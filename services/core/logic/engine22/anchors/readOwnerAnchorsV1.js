@@ -44,7 +44,7 @@ export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro
   "submicro.o1215.a.start", "submicro.o1215.a.end", "submicro.o1215.b.end", "submicro.o1215.c.end",
   "micro.o1216.a.start", "micro.o1216.a.end", "micro.o1216.b.end", "micro.o1216.c.end",
   "submicro.o1216.w1.start", "submicro.o1216.w1.end", "submicro.o1216.w2.low",
-  "submicro.r1217.w3.high", "submicro.r1217.w4.low", "submicro.r1217.w5.high"];
+  "minute.r1217.i.start", "minute.r1217.w1.start", "minute.r1217.w1.end", "minute.r1217.w2.low", "minute.r1217.w3.high", "minute.r1217.w4.low", "minute.r1217.i.end"];
 // Owner degree shift 2026-12-07 08:18-08:34 AZ (from RECOUNT_1207_UTC): Minute (i) = 6982.50 -> 7438.25 and Minute (ii) DOWN marked by
 // its legs: minute.w2.a.low, minute.w2.b.high (correctionType optional: the owner did not name the pattern; without one B must stay
 // below the A start = the (i) high). minute.w2.b.high may carry legLowSoFar {price, dateAz, timeAz} = the owner's C low so far (not a
@@ -139,17 +139,19 @@ export function submicro123Owner1216FromUtcV1(anchors) {
   const from = Date.parse(d.effectiveFromUtc ?? "");
   return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null} : null;
 }
-// Owner 2026-12-17 16:34 AZ ("have the reader update the current submicro levels on his own"; "i want him to update submicro strategy
-// card") + Wave Reader call 12/17 16:40 AZ: Submicro (3) 7058.50, (4) low 7019.50, (5) end CANDIDATE 7276.75 ESH7 (stored ESZ6 - 63.75);
-// A DOWN = correction of the whole (1)-(5) with the six boxes. The (1) start / end and (2) low come from submicro.o1216.*.
-export const SUBMICRO_READER_W5_A_1217_ROLES = ["submicro.r1217.w3.high", "submicro.r1217.w4.low", "submicro.r1217.w5.high"];
-export const SUBMICRO_READER_W5_A_1217_DECISION_ID = "submicro-reader-w5-a-20261217";
-export function submicroReaderW5A1217FromUtcV1(anchors) {
-  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_READER_W5_A_1217_DECISION_ID) : null;
+// Owner 2026-12-17 17:45-18:03 AZ ("same thing"; "start bottom wave at that number. so know minute 1 is complete. do minute 2 fibs done
+// with submicro abc down"; "yes wave 1 start at 6948.75"; "micro stays blank i guess for now") on the Wave Reader proposal 17:50 AZ:
+// Minute (i) complete 6922.25 -> 7276.75 ESH7 with its inner (1)-(5), Minute (ii) DOWN, Submicro A DOWN from the (i) end, Micro blank.
+export const MINUTE_II_SUBMICRO_A_1217_ROLES = ["minute.r1217.i.start", "minute.r1217.w1.start", "minute.r1217.w1.end", "minute.r1217.w2.low",
+  "minute.r1217.w3.high", "minute.r1217.w4.low", "minute.r1217.i.end"];
+export const MINUTE_II_SUBMICRO_A_1217_DECISION_ID = "minute-ii-submicro-a-20261217";
+export function minuteIiSubmicroA1217FromUtcV1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === MINUTE_II_SUBMICRO_A_1217_DECISION_ID) : null;
   if (!d || d.status === "WITHDRAWN") return null;
   const from = Date.parse(d.effectiveFromUtc ?? "");
   return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
-    callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null} : null;
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
+    callStatus: d.callStatus ?? null} : null;
 }
 export function submicroOwner1215bFromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_OWNER_1215B_DECISION_ID) : null;
@@ -639,7 +641,7 @@ function checkRoleAnchor(role, a, errors) {
     if (a.watchLines !== undefined && (role !== "submicro.tri.e.low" || !validTriangleWatchLines(a.watchLines))) errors.push(`WATCH_LINES_INVALID:${role}`);
     return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_POINT");
   }
-  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214" || role === "micro.b.low.1214b" || MINUTE_II_1215_ROLES.includes(role) || MICRO_SUBMICRO_1215_ROLES.includes(role) || SUBMICRO_OWNER_1215B_ROLES.includes(role) || MICRO_OWNER_1216_ROLES.includes(role) || SUBMICRO_123_1216_ROLES.includes(role) || SUBMICRO_READER_W5_A_1217_ROLES.includes(role)) {
+  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214" || role === "micro.b.low.1214b" || MINUTE_II_1215_ROLES.includes(role) || MICRO_SUBMICRO_1215_ROLES.includes(role) || SUBMICRO_OWNER_1215B_ROLES.includes(role) || MICRO_OWNER_1216_ROLES.includes(role) || SUBMICRO_123_1216_ROLES.includes(role) || MINUTE_II_SUBMICRO_A_1217_ROLES.includes(role)) {
     if (a.waveEndStatus !== undefined && !["CANDIDATE", "CONFIRMED"].includes(a.waveEndStatus)) errors.push(`WAVE_END_STATUS_INVALID:${role}`);
     if (!isText(a.ownerQuote)) errors.push(`OWNER_QUOTE_MISSING:${role}`); // P15.4
     if (!(typeof a.ownerQuoteAz === "string" && /^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(a.ownerQuoteAz))) errors.push(`OWNER_QUOTE_AZ_INVALID:${role}`);
