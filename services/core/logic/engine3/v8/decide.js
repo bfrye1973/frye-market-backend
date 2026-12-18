@@ -1,26 +1,31 @@
-// Engine 3 v8 — the strict code caller inside the cage. SHADOW: not wired to Engine 6 or orders.
-// Rules: docs/engines/ENGINE3.md §00 (owner-locked Dec 18 2026 10:53 AZ: "the cage and the AI").
+// Engine 3 v8 — the cage + the strict code caller. SHADOW: not wired to Engine 6 or orders.
+// Rules: docs/engines/ENGINE3.md §00 (owner-locked Dec 18 2026, "the cage and the AI").
 //
-// LAYER 1 — THE CAGE (hard locks; an AI caller can never break them; `cage()` below):
-//   1. price is at the zone Engine 26 gives (Engine 3 never picks its own);
+// LAYER 1 — THE CAGE (`cage()`): hard locks. Neither the code caller nor a future AI caller can break them.
+//   1. at the zone (Engine 26's alarm);
 //   2. never against a running ES Active Move (Engine 29): running UP -> no SHORT, running DOWN -> no LONG;
-//   3. fresh data only (missing / stale 10m candles or no zone -> WAIT);
-//   4. stops and size are Engine 8's (Engine 3 only shows the Strategy 1 stop).
+//   3. fresh data (10m candles, zone, the whole visit in view, enough 30m history for the trend line) — else WAIT;
+//   4. stops / size are Engine 8's (the Strategy 1 stop is only shown);
+//   5. location: the latest 10m close inside the drawn zone and no more than 25% of the width past the midline;
+//      AI-only exception (owner Dec 18 11:32): with the move, LONG while price holds just above the zone top inside the
+//      approach buffer (mirror SHORT just below the bottom) — listed in `cage.aiExceptionCalls`, never used by the code caller;
+//   6. trend line (owner 11:33 / 11:37 / 11:39): last completed 30m close above the 30m EMA10 -> no SHORT; below -> no LONG.
 // THE STRICT CODE CALLER (live version until the AI earns the job), completed 10m candles only (5m never decides):
-//   - the visit = the latest run of 10m candles touching the DRAWN zone (the buffer is for watching only);
-//   - a side TAKES the midline (it was on the other side first, then a 10m close across) and the next 10m close HOLDS;
-//   - GO when that close is inside the drawn zone, no more than 25% of the width past the midline, and the cage allows the side;
-//   - the GO ends on: the other side taking and holding the midline; price reaching the next zone; Engine 22's count killed;
-//     60 min with no fill. One wick or one 10m close against does not end it.
-// LAYER 2 — THE AI SLOT: `facts` + `allowedCalls` are what an AI caller will read later; it can only choose from allowedCalls.
-// Market locks other than the Active Move (ES Master, range, Live 10m) are Engine 6's: shown in `facts.market`, never decided here.
-// Engine 3 never reads Engine 4, never sets stops or targets, never routes orders. Stateless and pure: everything is rebuilt
-// from the candles at every call, so a restart can never keep an old GO alive.
+//   - a side TAKES the midline (it was on the other side first, then a 10m close across) and the next 10m close HOLDS
+//     -> that side owns the midline. Out of a NEGOTIATION (closes switching sides) a STRONG break candle is its own confirmation;
+//   - GO on a 10m close that is on the owner's side of the midline, inside the drawn zone, no more than 25% past the midline;
+//   - A GO COUNTS ONLY AT THE MOMENT IT FORMS (owner Dec 18 11:26): it must form on the latest completed candle with the cage
+//     passing; it is then written to the GO ledger (the caller keeps it between calls). A GO blocked at that moment, not seen live
+//     when it formed (e.g. after a restart), or ended by any rule stays dead; trading again needs a NEW take + hold.
+//   - GO ends: the other side takes and holds the midline · price reaches the next zone · Engine 22's count killed ·
+//     60 min with no fill of THIS GO. One wick or one 10m close against does not end it.
+// LAYER 2 — the AI slot: `facts` (Engine 22 Submicro first) + `allowedCalls`. Not active.
+// Engine 3 never reads Engine 4, never sets stops or targets, never routes orders. Pure: no network, no disk.
 
 import { V8_CONFIG, V8_VERSION, V8_RECORD_SCHEMA } from "./config.js";
 import { zoneBufferPoints } from "../v7/zoneBuffer.js";
 
-const MIN = 60000, TEN = 10 * MIN;
+const MIN = 60000, TEN = 10 * MIN, THIRTY = 30 * MIN;
 const ON = new Set(["yes", "true", "on", "1"]);
 /** Switch (default OFF). Shadow only: even ON, nothing reads this record for trading until Brian wires it in. */
 export const engine3V8Enabled = (env = process.env) => ON.has(String(env?.ENGINE3_V8_ENABLED ?? "").trim().toLowerCase());
@@ -28,17 +33,19 @@ export const engine3V8Enabled = (env = process.env) => ON.has(String(env?.ENGINE
 const fin = (x) => typeof x === "number" && Number.isFinite(x);
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null);
+const iso = (ms) => (fin(ms) ? new Date(ms).toISOString() : null);
 const OPP = { LONG: "SHORT", SHORT: "LONG" };
 
-/** Completed 10m candles in one shape, de-duplicated, sorted. Accepts startMs or time (seconds or ms). */
+/** Completed 10m candles, de-duplicated, sorted. Accepts startMs or time (s or ms). Malformed candles are dropped. */
 export function norm10m(bars, now) {
   const m = new Map();
   for (const b of Array.isArray(bars) ? bars : []) {
     let s = num(b?.startMs ?? b?.time ?? b?.t);
     if (s === null || s <= 0) continue;
     if (s < 1e12) s *= 1000;
+    if (s % TEN !== 0) continue; // not on a 10m boundary -> not a 10m candle
     const o = num(b?.open), h = num(b?.high), l = num(b?.low), c = num(b?.close);
-    if ([o, h, l, c].some((x) => x === null) || h < l || s + TEN > now) continue;
+    if ([o, h, l, c].some((x) => x === null) || h < l || c > h || c < l || o > h || o < l || s + TEN > now) continue;
     m.set(s, { startMs: s, closeTimeMs: s + TEN, open: o, high: h, low: l, close: c, volume: num(b?.volume) ?? 0 });
   }
   return [...m.values()].sort((a, b) => a.startMs - b.startMs);
@@ -48,7 +55,7 @@ export function zoneOf(g) {
   const low = num(g?.low), high = num(g?.high);
   if (low === null || high === null || !(high > low)) return null;
   const midline = num(g?.midline) ?? (low + high) / 2;
-  return { low, high, midline, width: high - low, id: g?.id ?? g?.zoneId ?? null };
+  return { low, high, midline, width: high - low, id: String(g?.id ?? g?.zoneId ?? `${low}-${high}`) };
 }
 
 /** Strategy 1 stop (shown only; Engine 8 owns it): 0.25% beyond the far edge, rounded outward to the tick. */
@@ -58,20 +65,33 @@ export function strategy1Stop(side, z, cfg = V8_CONFIG) {
   return Number(((side === "LONG" ? Math.floor(t + 1e-9) : Math.ceil(t - 1e-9)) * cfg.tick).toFixed(2));
 }
 
-/** The nearest other owner zone in the trade's direction (for "price reaches the next zone"). */
+/** The nearest other owner zone in the trade's direction. */
 export function nextZone(side, z, zones) {
   const all = (Array.isArray(zones) ? zones : []).map(zoneOf).filter(Boolean);
   if (side === "LONG") return all.filter((x) => x.low > z.high).sort((a, b) => a.low - b.low)[0] ?? null;
   return all.filter((x) => x.high < z.low).sort((a, b) => b.high - a.high)[0] ?? null;
 }
 
-/**
- * Read the ES Active Move block from Engine 29's feed (`/live/engine29-for-engine4` latest.activeMove):
- * { value: UP|DOWN|NONE|UNKNOWN, phase, reason }. Returns { state: "RUNNING_UP"|"RUNNING_DOWN"|"NOT_RUNNING"|"UNKNOWN", ... }.
- */
-export function readActiveMove(am, cfg = V8_CONFIG) {
+/** 30m trend line from completed 10m candles: complete 30m candles (3 x 10m), EMA of their closes. */
+export function trendLine(bars10, cfg = V8_CONFIG) {
+  const g = new Map();
+  for (const b of bars10) { const k = Math.floor(b.startMs / THIRTY) * THIRTY; if (!g.has(k)) g.set(k, []); g.get(k).push(b); }
+  const b30 = [...g.entries()].filter(([, x]) => x.length === 3).sort((a, b) => a[0] - b[0]).map(([k, x]) => ({ startMs: k, close: x.at(-1).close }));
+  if (b30.length < cfg.trendMinBars30m) return { ok: false, reason: "NOT_ENOUGH_30M_HISTORY", bars30m: b30.length };
+  const k = 2 / (cfg.trendEmaLen + 1);
+  let ema = null;
+  for (const b of b30) ema = ema === null ? b.close : ema + k * (b.close - ema);
+  const last = b30.at(-1);
+  const side = last.close > ema ? "ABOVE" : last.close < ema ? "BELOW" : "ON";
+  return { ok: true, ema: r2(ema), len: cfg.trendEmaLen, last30mClose: last.close, last30mCloseTime: iso(last.startMs + THIRTY), side };
+}
+
+/** ES Active Move block from Engine 29's feed (latest.activeMove): { value, phase, reason, candleCloseUtc? }. */
+export function readActiveMove(am, now = Date.now(), cfg = V8_CONFIG) {
   const value = String(am?.value ?? "UNKNOWN").toUpperCase();
   const phase = am?.phase ? String(am.phase).toUpperCase() : null;
+  const closeMs = Date.parse(am?.candleCloseUtc ?? "");
+  if (fin(closeMs) && now - closeMs > cfg.activeMoveMaxAgeMin * MIN) return { state: "UNKNOWN", value, phase, reason: "ACTIVE_MOVE_READING_TOO_OLD" };
   if (value !== "UP" && value !== "DOWN") {
     return { state: value === "NONE" ? "NOT_RUNNING" : "UNKNOWN", value, phase, reason: am?.reason ?? (value === "NONE" ? null : "NO_ACTIVE_MOVE_READING") };
   }
@@ -79,65 +99,88 @@ export function readActiveMove(am, cfg = V8_CONFIG) {
   return { state: notRunning ? "NOT_RUNNING" : value === "UP" ? "RUNNING_UP" : "RUNNING_DOWN", value, phase, reason: null };
 }
 
-/**
- * LAYER 1 — the cage. Which sides may be called right now, and why not. Used by the code caller AND (later) to check any AI call.
- * @returns {{ ok: boolean, allowed: { LONG: boolean, SHORT: boolean }, locks: Array<{ name, pass, detail, side? }> }}
- */
-export function cage({ atZone, healthy, health = [], activeMove }, cfg = V8_CONFIG) {
-  const am = readActiveMove(activeMove, cfg);
-  const locks = [
-    { name: "AT_THE_ZONE", pass: !!atZone, detail: atZone ? "price is at the zone" : "price is not at the zone" },
-    { name: "FRESH_DATA", pass: !!healthy, detail: healthy ? "10m candles and zone fresh" : health.join(", ") },
-  ];
-  const amUnknown = am.state === "UNKNOWN";
-  const amBlocksAll = amUnknown && cfg.activeMoveStaleBlocks;
-  locks.push({ name: "NOT_AGAINST_RUNNING_ACTIVE_MOVE", side: "SHORT", pass: am.state !== "RUNNING_UP" && !amBlocksAll,
-    detail: `Active Move ${am.value}${am.phase ? " " + am.phase : ""}${amUnknown ? ` (${am.reason ?? "unknown"} — ${cfg.activeMoveStaleBlocks ? "blocks" : "no vote"})` : ""}` });
-  locks.push({ name: "NOT_AGAINST_RUNNING_ACTIVE_MOVE", side: "LONG", pass: am.state !== "RUNNING_DOWN" && !amBlocksAll,
-    detail: locks.at(-1).detail });
-  const base = locks.filter((l) => !l.side).every((l) => l.pass);
-  const allowed = {
-    LONG: base && locks.filter((l) => l.side === "LONG").every((l) => l.pass),
-    SHORT: base && locks.filter((l) => l.side === "SHORT").every((l) => l.pass),
-  };
-  return { ok: base, allowed, activeMove: am, locks };
-}
-
-const overlaps = (b, z) => b.high >= z.low && b.low <= z.high;
 const insideZone = (p, z) => fin(p) && p >= z.low && p <= z.high;
-const sideOf = (c, z, cfg) => (c > z.midline + cfg.holdBandPts ? "ABOVE" : c < z.midline - cfg.holdBandPts ? "BELOW" : "AT");
-const holds = (side, c, z, cfg) => (side === "LONG" ? c >= z.midline - cfg.holdBandPts : c <= z.midline + cfg.holdBandPts);
 const withinLocation = (side, p, z, cfg) => {
   const lim = cfg.maxPastMidlinePctOfWidth * z.width;
   return side === "LONG" ? p <= z.midline + lim : p >= z.midline - lim;
 };
 
-/** The code caller's own checks for a side on one completed 10m candle (the cage is checked separately). */
+/**
+ * LAYER 1 — the cage at one moment. `price` = the latest completed 10m close.
+ * @returns {{ ok, allowed: {LONG, SHORT}, aiExceptionCalls: string[], locks: Array<{name, pass, detail, side?}>, activeMove, trend }}
+ */
+export function cage({ z, price, atZone, healthy, health = [], activeMove, trend, now = Date.now() }, cfg = V8_CONFIG) {
+  const am = readActiveMove(activeMove, now, cfg);
+  const locks = [
+    { name: "AT_THE_ZONE", pass: !!atZone, detail: atZone ? "Engine 26: price at the zone" : "price is not at the zone" },
+    { name: "FRESH_DATA", pass: !!healthy, detail: healthy ? "10m candles, zone and visit in view" : health.join(", ") },
+    { name: "TREND_LINE_READY", pass: !!trend?.ok, detail: trend?.ok ? `30m EMA${trend.len} ${trend.ema}` : (trend?.reason ?? "no trend line") },
+  ];
+  const amBlocksAll = am.state === "UNKNOWN" && cfg.activeMoveStaleBlocks;
+  const amDetail = `Active Move ${am.value}${am.phase ? " " + am.phase : ""}${am.state === "UNKNOWN" ? ` (${am.reason ?? "unknown"} — ${cfg.activeMoveStaleBlocks ? "blocks" : "no vote"})` : ""}`;
+  const lim = r2(cfg.maxPastMidlinePctOfWidth * (z?.width ?? 0));
+  for (const side of ["LONG", "SHORT"]) {
+    locks.push({ name: "NOT_AGAINST_RUNNING_ACTIVE_MOVE", side, pass: !amBlocksAll && am.state !== (side === "SHORT" ? "RUNNING_UP" : "RUNNING_DOWN"), detail: amDetail });
+    locks.push({ name: "NOT_AGAINST_30M_EMA", side, pass: !!trend?.ok && trend.side !== (side === "SHORT" ? "ABOVE" : "BELOW"),
+      detail: trend?.ok ? `last 30m close ${trend.last30mClose} is ${trend.side} the 30m EMA${trend.len} ${trend.ema}` : "trend line not ready" });
+    locks.push({ name: "LOCATION", side, pass: !!z && insideZone(price, z) && withinLocation(side, price, z, cfg),
+      detail: z ? `10m close ${price}: inside ${z.low}–${z.high} and no more than ${lim} pts past the midline ${z.midline}` : "no zone" });
+  }
+  const base = locks.filter((l) => !l.side).every((l) => l.pass);
+  const sideOk = (s) => base && locks.filter((l) => l.side === s).every((l) => l.pass);
+  // AI-only exception (owner 11:32): with the move, holding just outside the zone inside the approach buffer.
+  const aiExceptionCalls = [];
+  if (base && z && fin(price)) {
+    const buf = zoneBufferPoints(z.width) ?? 0;
+    const ok = (s, name) => locks.find((l) => l.side === s && l.name === name)?.pass === true;
+    if (price > z.high && price <= z.high + buf && ok("LONG", "NOT_AGAINST_RUNNING_ACTIVE_MOVE") && trend?.side === "ABOVE") aiExceptionCalls.push("LONG_HOLDING_ABOVE_ZONE");
+    if (price < z.low && price >= z.low - buf && ok("SHORT", "NOT_AGAINST_RUNNING_ACTIVE_MOVE") && trend?.side === "BELOW") aiExceptionCalls.push("SHORT_HOLDING_BELOW_ZONE");
+  }
+  return { ok: base, allowed: { LONG: sideOk("LONG"), SHORT: sideOk("SHORT") }, aiExceptionCalls, activeMove: am, trend, locks };
+}
+
+const overlaps = (b, z) => b.high >= z.low && b.low <= z.high;
+const sideOf = (c, z, cfg) => (c > z.midline + cfg.holdBandPts ? "ABOVE" : c < z.midline - cfg.holdBandPts ? "BELOW" : "AT");
+const holds = (side, c, z, cfg) => (side === "LONG" ? c >= z.midline - cfg.holdBandPts : c <= z.midline + cfg.holdBandPts);
+const onSide = (side, c, z, cfg) => (side === "LONG" ? c > z.midline + cfg.holdBandPts : c < z.midline - cfg.holdBandPts);
+/** Strong break (owner 11:29): full body in the break's direction, closing at least 15% of the width past the midline. */
+export function strongBreak(side, b, z, cfg = V8_CONFIG) {
+  const range = b.high - b.low, body = Math.abs(b.close - b.open);
+  const past = side === "LONG" ? b.close - z.midline : z.midline - b.close;
+  const dirOk = side === "LONG" ? b.close > b.open : b.close < b.open;
+  return dirOk && range > 0 && body / range >= cfg.strongBreakMinBodyPctOfRange && past >= cfg.strongBreakPctOfWidth * z.width;
+}
+export const goKey = (z, side, startMs) => `${z.id}|${side}|${startMs}`;
+
+/** The code caller's own checks for a GO on one completed 10m candle (the cage is checked when it forms). */
 export function codeChecks(side, bar, z, cfg = V8_CONFIG) {
   const lim = r2(cfg.maxPastMidlinePctOfWidth * z.width);
   return [
+    { name: "CLOSES_ON_OWNER_SIDE", pass: onSide(side, bar.close, z, cfg), detail: `10m close ${bar.close} vs midline ${z.midline}` },
     { name: "INSIDE_DRAWN_ZONE", pass: insideZone(bar.close, z), detail: `10m close ${bar.close} vs zone ${z.low}–${z.high}` },
-    { name: "NEAR_MIDLINE", pass: withinLocation(side, bar.close, z, cfg),
-      detail: `no more than ${lim} pts (${cfg.maxPastMidlinePctOfWidth * 100}% of width) past the midline ${z.midline}` },
+    { name: "NEAR_MIDLINE", pass: withinLocation(side, bar.close, z, cfg), detail: `no more than ${lim} pts past the midline ${z.midline}` },
   ];
 }
+const filledThis = (fill, go) => !!(fill && fill.filled === true && go && num(fill.goStartMs) === go.startMs);
+const view10 = (b) => ({ start: iso(b.startMs), open: b.open, high: b.high, low: b.low, close: b.close });
 
 /**
  * Engine 3 v8 decision.
  *   zone        the owner zone Engine 26 gives { low, high, midline?, id? }
- *   atZone      Engine 26's location alarm (price in the zone or its approach-side buffer) — cage lock 1. When not given,
- *               the last completed 10m candle touching the zone +/- the shared buffer max(15% of width, 2 pts) is used.
- *   zones       all owner zones (only to find the next zone in the trade's direction)
- *   bars10m     10m candles (completed ones are used)
+ *   zones       all owner zones (only to find the next zone)
+ *   bars10m     10m candles (completed ones are used). Must reach back before the zone visit started (else WAIT) and give
+ *               at least 20 complete 30m candles for the trend line (~10 h; pass ~2 days).
  *   now         ms
- *   price       as-of price (optional; the last 10m close otherwise) — only for "entry OK now"
- *   activeMove  Engine 29 feed block latest.activeMove { value, phase, reason } — cage lock 2
- *   engine22    { countKilled: boolean|null } — killed ends a GO
- *   fill        { filled: boolean } for the current GO — unknown counts as not filled (the 60-min rule fails safe)
- *   market      shown only (ES Master, Live 10m, 1h, squeeze, trap...) for the AI slot and Engine 6. Never decides here.
+ *   atZone      Engine 26's location alarm (boolean). When not given: the last 10m candle touches the zone +/- its buffer.
+ *   activeMove  Engine 29 feed latest.activeMove { value, phase, reason, candleCloseUtc }
+ *   engine22    { countKilled: boolean|null, submicro?: card } — killed ends a GO; the card is the AI's first read (shown)
+ *   fill        { goStartMs, filled } — counts only for the GO that started at goStartMs
+ *   ledger      GO ledger kept by the caller: [{ key, side, startMs, status: LIVE|BLOCKED|ENDED, reason, atMs }]
+ *   market      shown only (ES Master, Live 10m, 1h...). Engine 6 owns those locks.
+ * Returns the record; the caller appends `ledgerUpdates` to its ledger.
  */
-export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now(), price = null, atZone = null, activeMove = null,
-  engine22 = null, fill = null, market = null } = {}, cfg = V8_CONFIG) {
+export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now(), atZone = null, activeMove = null,
+  engine22 = null, fill = null, ledger = [], market = null } = {}, cfg = V8_CONFIG) {
   const z = zoneOf(zone);
   const bars = norm10m(bars10m, now);
   const last = bars.at(-1) ?? null;
@@ -145,134 +188,157 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
   if (!z) health.push("NO_ZONE");
   if (!last) health.push("NO_10M_CANDLES");
   else if (now - last.closeTimeMs > cfg.maxBarAgeMin * MIN) health.push("STALE_10M_CANDLES");
-  const healthy = health.length === 0;
 
-  const base = { schema: V8_RECORD_SCHEMA, version: V8_VERSION, shadow: true, asOfMs: now, asOf: new Date(now).toISOString(), healthy, health, zone: z,
-    ai: { slot: "EMPTY", note: "An AI caller may later read `facts` and choose only from `allowedCalls`; `cage` is re-checked on its answer. Not active." } };
-  if (!z || !last) {
-    const cg = cage({ atZone: false, healthy: false, health, activeMove }, cfg);
-    return { ...base, call: "WAIT", reasons: health, cage: cg, go: { active: false }, entryOk: false, allowedCalls: ["WAIT"],
-      facts: { activeMove: cg.activeMove, market: market ?? null } };
+  // the visit: the latest run of 10m candles touching the drawn zone; it must start inside the window we were given
+  let L = -1, S = -1;
+  if (z && last) {
+    for (let i = bars.length - 1; i >= 0; i--) if (overlaps(bars[i], z)) { L = i; break; }
+    S = L;
+    while (S > 0 && overlaps(bars[S - 1], z)) S--;
+    if (L >= 0 && S === 0) health.push("VISIT_START_NOT_IN_WINDOW");
+  }
+  const healthy = health.length === 0;
+  const price = last?.close ?? null;
+  const buf = z ? zoneBufferPoints(z.width) ?? 0 : 0;
+  const atZoneNow = typeof atZone === "boolean" ? atZone : !!(z && last && last.high >= z.low - buf && last.low <= z.high + buf);
+  const trend = last ? trendLine(bars, cfg) : { ok: false, reason: "NO_10M_CANDLES" };
+  const cg = cage({ z, price, atZone: atZoneNow, healthy, health, activeMove, trend, now }, cfg);
+
+  const base = { schema: V8_RECORD_SCHEMA, version: V8_VERSION, shadow: true, asOfMs: now, asOf: iso(now), healthy, health, zone: z, cage: cg,
+    ai: { slot: "EMPTY", note: "An AI caller may later read `facts` (Engine 22 Submicro first) and choose only from `allowedCalls` / `cage.aiExceptionCalls`; the cage is re-checked on its answer. Not active." } };
+  const factsBase = { price, engine22: engine22 ?? null, activeMove: cg.activeMove, trend,
+    market: market ? { ...market, note: "shown only — ES Master, range and Live 10m locks are Engine 6's" } : null };
+  if (!healthy || L < 0) {
+    return { ...base, call: "WAIT", reasons: [...health, ...(healthy ? ["NOT_AT_THE_ZONE"] : [])], go: { active: false }, entryOk: false,
+      allowedCalls: ["WAIT"], ledgerUpdates: [], facts: { ...factsBase, last10m: bars.slice(-12).map(view10) } };
   }
 
-  // ---- the visit: the latest run of 10m candles touching the drawn zone ----
-  let L = -1;
-  for (let i = bars.length - 1; i >= 0; i--) if (overlaps(bars[i], z)) { L = i; break; }
-  let S = L;
-  while (S > 0 && overlaps(bars[S - 1], z)) S--;
-  const arrived = S > 0 ? sideOf(bars[S - 1].close, z, cfg) : null;
-  const buf = zoneBufferPoints(z.width) ?? 0;
-  const atZoneNow = typeof atZone === "boolean" ? atZone : (last.high >= z.low - buf && last.low <= z.high + buf);
-
-  // The cage at "now" (the Active Move reading is only known now, so it is applied at the decision moment, not in the replay).
-  const cg = cage({ atZone: atZoneNow, healthy, health, activeMove }, cfg);
-
+  const book = new Map((Array.isArray(ledger) ? ledger : []).filter((e) => e && e.key).map((e) => [e.key, e]));
+  const ledgerUpdates = [];
   const events = [];
-  let owner = null, ownerSinceMs = null, pending = null, go = null, ended = null, lastChecks = null;
-  const fresh = { LONG: false, SHORT: false }; // a new take+hold allows one GO start
+  const arrived = sideOf(bars[S - 1].close, z, cfg);
   let lastSide = arrived === "AT" ? null : arrived;
+  let owner = null, ownerSinceMs = null, pending = null, go = null, ended = null, lastChecks = null, negotiating = false;
+  const fresh = { LONG: false, SHORT: false };
+  const closesSides = [];
+  const own = (side, b, how) => {
+    owner = side; ownerSinceMs = b.closeTimeMs; fresh[side] = true; fresh[OPP[side]] = false;
+    events.push({ atMs: b.closeTimeMs, type: "OWNS_MIDLINE", side, close: b.close, how });
+  };
+  // Ending a GO: ownership must be re-earned (a new take + hold), except when the other side just took and held it.
+  const endGo = (why, atMs) => {
+    ended = { side: go.side, startMs: go.startMs, endMs: atMs, reason: why };
+    events.push({ atMs, type: "GO_ENDED", side: go.side, reason: why });
+    const flipped = owner === OPP[go.side];
+    go = null;
+    if (!flipped) { owner = null; pending = null; fresh.LONG = fresh.SHORT = false; }
+  };
 
-  if (L >= 0) {
-    for (let i = S; i < bars.length; i++) {
-      const b = bars[i], s = sideOf(b.close, z, cfg);
-      // 1) confirmation of a pending take
-      if (pending && i > pending.idx) {
-        if (holds(pending.side, b.close, z, cfg)) {
-          pending.held++;
-          if (pending.held >= cfg.heldCloses) {
-            owner = pending.side; ownerSinceMs = b.closeTimeMs; fresh[owner] = true; fresh[OPP[owner]] = false;
-            events.push({ atMs: b.closeTimeMs, type: "OWNS_MIDLINE", side: owner, close: b.close });
-            pending = null;
-          }
+  for (let i = S; i < bars.length; i++) {
+    const b = bars[i], s = sideOf(b.close, z, cfg), isLast = i === bars.length - 1;
+    const wasNegotiating = negotiating;
+    // 1) confirmation of a pending take
+    if (pending && i > pending.idx) {
+      if (holds(pending.side, b.close, z, cfg)) { pending.held++; if (pending.held >= cfg.heldCloses) { own(pending.side, b, "TAKE_AND_HOLD"); pending = null; } }
+      else { events.push({ atMs: b.closeTimeMs, type: "TAKE_FAILED", side: pending.side, close: b.close }); pending = null; }
+    }
+    // 2) a new take: a 10m close across the midline from the other side (a strong break out of a negotiation owns at once)
+    const takeSide = s === "ABOVE" && lastSide === "BELOW" ? "LONG" : s === "BELOW" && lastSide === "ABOVE" ? "SHORT" : null;
+    if (takeSide && takeSide !== owner) {
+      events.push({ atMs: b.closeTimeMs, type: "TOOK_MIDLINE", side: takeSide, close: b.close });
+      if (cfg.heldCloses <= 0) { pending = null; own(takeSide, b, "TAKE"); }
+      else if (wasNegotiating && strongBreak(takeSide, b, z, cfg)) { pending = null; own(takeSide, b, "STRONG_BREAK_OUT_OF_NEGOTIATION"); }
+      else pending = { side: takeSide, idx: i, held: 0 };
+    }
+    if (s !== "AT") { lastSide = s; closesSides.push(s); }
+    // negotiation: inside the zone, the last N closes switched sides of the midline >= M times (a fresh ownership ends it)
+    const w = closesSides.slice(-cfg.negotiationWindowCloses);
+    let sw = 0;
+    for (let k = 1; k < w.length; k++) if (w[k] !== w[k - 1]) sw++;
+    const nowNeg = insideZone(b.close, z) && sw >= cfg.negotiationMinSwitches && ownerSinceMs !== b.closeTimeMs;
+    if (nowNeg && !negotiating) events.push({ atMs: b.closeTimeMs, type: "NEGOTIATING", note: "Negotiation at the midline, big move likely soon" });
+    negotiating = nowNeg;
+
+    // 3) GO ends (candle rules + ends already written to the ledger)
+    if (go) {
+      const nz = nextZone(go.side, z, zones);
+      const e = book.get(go.key);
+      if (owner === OPP[go.side]) endGo("OTHER_SIDE_TOOK_AND_HELD_MIDLINE", b.closeTimeMs);
+      else if (nz && (go.side === "LONG" ? b.high >= nz.low : b.low <= nz.high)) endGo("REACHED_NEXT_ZONE", b.closeTimeMs);
+      else if (!filledThis(fill, go) && b.closeTimeMs - go.startMs >= cfg.goMaxNoFillMin * MIN) endGo("NO_FILL_60_MIN", b.closeTimeMs);
+      else if (e && e.status === "ENDED" && num(e.atMs) !== null && e.atMs <= b.closeTimeMs) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs);
+    }
+
+    // 4) GO start: the owner side after a fresh take + hold, on a close that passes the code checks.
+    //    It counts only at the moment it forms (latest candle, cage passing -> LIVE in the ledger) or if the ledger says LIVE.
+    if (!go && owner && fresh[owner]) {
+      const checks = codeChecks(owner, b, z, cfg);
+      lastChecks = { side: owner, atMs: b.closeTimeMs, checks };
+      if (checks.every((c) => c.pass)) {
+        const side = owner, key = goKey(z, side, b.closeTimeMs), e = book.get(key);
+        fresh[side] = false;
+        if (e?.status === "LIVE") {
+          go = { key, side, startMs: b.closeTimeMs, startPrice: b.close };
+          events.push({ atMs: b.closeTimeMs, type: "GO", side, close: b.close });
+        } else if (e?.status === "ENDED") {
+          go = { key, side, startMs: b.closeTimeMs, startPrice: b.close }; // lived, then ended: replayed so the end is shown, never revived
+          events.push({ atMs: b.closeTimeMs, type: "GO", side, close: b.close });
+          if (num(e.atMs) !== null && e.atMs <= b.closeTimeMs) endGo(e.reason ?? "ENDED_IN_LEDGER", e.atMs);
+        } else if (e) {
+          events.push({ atMs: b.closeTimeMs, type: "GO_DEAD", side, reason: e.reason });
+          owner = null; pending = null;
+        } else if (isLast && cg.allowed[side]) {
+          go = { key, side, startMs: b.closeTimeMs, startPrice: b.close };
+          events.push({ atMs: b.closeTimeMs, type: "GO", side, close: b.close });
+          ledgerUpdates.push({ key, side, startMs: b.closeTimeMs, status: "LIVE", reason: "FORMED_WITH_CAGE_OK", atMs: now });
         } else {
-          events.push({ atMs: b.closeTimeMs, type: "TAKE_FAILED", side: pending.side, close: b.close });
-          pending = null;
-        }
-      }
-      // 2) a new take: a 10m close across the midline from the other side
-      const takeSide = s === "ABOVE" && lastSide === "BELOW" ? "LONG" : s === "BELOW" && lastSide === "ABOVE" ? "SHORT" : null;
-      if (takeSide && takeSide !== owner) {
-        events.push({ atMs: b.closeTimeMs, type: "TOOK_MIDLINE", side: takeSide, close: b.close });
-        if (cfg.heldCloses <= 0) { owner = takeSide; ownerSinceMs = b.closeTimeMs; fresh[owner] = true; fresh[OPP[owner]] = false; }
-        else pending = { side: takeSide, idx: i, held: 0 };
-      }
-      if (s !== "AT") lastSide = s;
-
-      // 3) GO ends
-      if (go) {
-        let why = null;
-        if (owner === OPP[go.side]) why = "OTHER_SIDE_TOOK_AND_HELD_MIDLINE";
-        else {
-          const nz = nextZone(go.side, z, zones);
-          if (nz && (go.side === "LONG" ? b.high >= nz.low : b.low <= nz.high)) why = "REACHED_NEXT_ZONE";
-          else if (fill?.filled !== true && b.closeTimeMs - go.startMs >= cfg.goMaxNoFillMin * MIN) why = "NO_FILL_60_MIN";
-        }
-        if (why) { ended = { side: go.side, startMs: go.startMs, endMs: b.closeTimeMs, reason: why }; events.push({ atMs: b.closeTimeMs, type: "GO_ENDED", side: go.side, reason: why }); go = null; }
-      }
-
-      // 4) GO start: the owner side after a fresh take+hold, on a 10m close that passes the code checks.
-      //    The cage's Active Move lock is checked at "now" (below), so a GO it blocks is reported as blocked, never as on.
-      if (!go && owner && fresh[owner]) {
-        const checks = codeChecks(owner, b, z, cfg);
-        lastChecks = { side: owner, atMs: b.closeTimeMs, checks };
-        if (checks.every((c) => c.pass)) {
-          go = { side: owner, startMs: b.closeTimeMs, startPrice: b.close };
-          fresh[owner] = false;
-          events.push({ atMs: b.closeTimeMs, type: "GO", side: owner, close: b.close });
+          const reason = isLast ? `BLOCKED_BY_CAGE: ${cg.locks.filter((l) => !l.pass && (!l.side || l.side === side)).map((l) => l.name).join(", ")}` : "NOT_SEEN_LIVE_WHEN_IT_FORMED";
+          events.push({ atMs: b.closeTimeMs, type: "GO_DEAD", side, reason });
+          ledgerUpdates.push({ key, side, startMs: b.closeTimeMs, status: "BLOCKED", reason, atMs: now });
+          owner = null; pending = null; // dead stays dead: a new GO needs a new take + hold
         }
       }
     }
   }
 
-  // at "now": Engine 22 kill and the no-fill clock between candles
-  const endNow = (reason) => { ended = { side: go.side, startMs: go.startMs, endMs: now, reason }; events.push({ atMs: now, type: "GO_ENDED", side: go.side, reason }); go = null; };
+  // at "now": Engine 22 kill and the no-fill clock between candles — written to the ledger so the GO can never come back
+  const endNow = (reason) => { ledgerUpdates.push({ key: go.key, side: go.side, startMs: go.startMs, status: "ENDED", reason, atMs: now }); endGo(reason, now); };
   if (go && engine22?.countKilled === true) endNow("ENGINE22_COUNT_KILLED");
-  if (go && fill?.filled !== true && now - go.startMs >= cfg.goMaxNoFillMin * MIN) endNow("NO_FILL_60_MIN");
+  if (go && !filledThis(fill, go) && now - go.startMs >= cfg.goMaxNoFillMin * MIN) endNow("NO_FILL_60_MIN");
 
-  // The cage decides whether the code's GO may stand. Lock 1 (at the zone) is not re-applied to a GO already running
-  // (leaving the zone in the GO's direction does not end it); it does stop "entry OK now".
-  const goSideCaged = go && !(cg.locks.filter((l) => l.side === go.side).every((l) => l.pass) && healthy);
-  const p = num(price) ?? last.close;
   const reasons = [];
-  if (!healthy) reasons.push(...health);
-  if (goSideCaged) reasons.push(`${go.side} GO blocked by the cage: ${cg.locks.filter((l) => !l.pass).map((l) => `${l.name} — ${l.detail}`).join("; ")}`);
   if (pending) reasons.push(`WAITING_FOR_HOLD: ${pending.side} took the midline, needs ${cfg.heldCloses} more 10m close holding`);
+  if (negotiating) reasons.push("NEGOTIATING: price is going back and forth at the midline — NEUTRAL, big move likely soon");
   if (!go) {
-    if (L < 0 || !atZoneNow) reasons.push("NOT_AT_THE_ZONE");
-    if (L >= 0 && !owner && !pending) reasons.push("NO_SIDE_HAS_TAKEN_THE_MIDLINE");
+    if (!atZoneNow) reasons.push("NOT_AT_THE_ZONE");
+    if (!owner && !pending) reasons.push("NO_SIDE_HAS_TAKEN_THE_MIDLINE");
     else if (!pending && lastChecks && lastChecks.checks.some((c) => !c.pass)) for (const c of lastChecks.checks) if (!c.pass) reasons.push(`${lastChecks.side} not yet: ${c.name} — ${c.detail}`);
-    if (owner && !fresh[owner] && !pending && !(lastChecks?.checks?.some((c) => !c.pass))) reasons.push(`${owner} owns the midline; a new GO needs a fresh take and hold`);
-    if (owner && !cg.allowed[owner] && atZoneNow) reasons.push(`${owner} would be blocked by the cage: ${cg.locks.filter((l) => !l.pass && (!l.side || l.side === owner)).map((l) => l.name).join(", ")}`);
+    else if (owner && !fresh[owner] && !pending) reasons.push(`${owner} owns the midline; a new GO needs a fresh take + hold`);
+    const dead = events.filter((e) => e.type === "GO_DEAD").at(-1);
+    if (dead) reasons.push(`last GO ${dead.side} is dead (${dead.reason}); a new GO needs a new take + hold`);
   }
 
-  const call = go && !goSideCaged ? go.side : "WAIT";
-  const entryOk = call !== "WAIT" && insideZone(p, z) && withinLocation(call, p, z, cfg);
+  const call = go ? go.side : "WAIT";
+  const entryOk = call !== "WAIT" && cg.allowed[call];
   const allowedCalls = ["WAIT", ...["LONG", "SHORT"].filter((s) => cg.allowed[s])];
-
   return {
     ...base,
     call,
-    reasons: call === "WAIT" ? reasons : [`GO ${call}: ${call === "LONG" ? "buyers" : "sellers"} took and held the midline; cage OK`],
-    cage: cg,
-    go: go ? { active: call !== "WAIT", side: go.side, startMs: go.startMs, start: new Date(go.startMs).toISOString(), startPrice: go.startPrice,
-      ageMin: Math.round((now - go.startMs) / MIN), stopShown: strategy1Stop(go.side, z, cfg), blockedByCage: !!goSideCaged, lastEnded: ended }
-      : { active: false, lastEnded: ended },
+    reasons: call === "WAIT" ? reasons : [`GO ${call}: ${call === "LONG" ? "buyers" : "sellers"} took and held the midline; the cage passed when it formed`,
+      ...(entryOk ? [] : [`no new entry now: ${cg.locks.filter((l) => !l.pass && (!l.side || l.side === call)).map((l) => l.name).join(", ")}`])],
+    go: go ? { active: true, key: go.key, side: go.side, startMs: go.startMs, start: iso(go.startMs), startPrice: go.startPrice,
+      ageMin: Math.round((now - go.startMs) / MIN), stopShown: strategy1Stop(go.side, z, cfg), lastEnded: ended } : { active: false, lastEnded: ended },
     entryOk,
-    entryRule: "market at the GO, only while price is inside the drawn zone and within the midline limit; size by the 40-pt rule (Engine 8)",
+    entryRule: "market at the GO while the cage allows the side (price inside the zone, near the midline); size by the 40-pt rule (Engine 8)",
     allowedCalls,
+    ledgerUpdates,
     facts: {
-      price: p,
-      last10m: bars.slice(-12).map((b) => ({ start: new Date(b.startMs).toISOString(), open: b.open, high: b.high, low: b.low, close: b.close })),
-      activeMove: cg.activeMove,
-      zoneRead: {
-        visitStartMs: L >= 0 ? bars[S].startMs : null, atZoneNow,
-        arrivedFrom: arrived === "ABOVE" ? "ABOVE_MIDLINE" : arrived === "BELOW" ? "BELOW_MIDLINE" : null,
-        owner, ownerSinceMs, pending: pending ? { side: pending.side, held: pending.held } : null,
-        priceVsMidline: r2(p - z.midline), half: p > z.midline ? "TOP" : p < z.midline ? "BOTTOM" : "MIDLINE", lastChecks,
-      },
-      events: events.slice(-12).map((e) => ({ ...e, at: new Date(e.atMs).toISOString() })),
-      engine22: engine22 ?? null,
-      market: market ? { ...market, note: "shown only — ES Master, range and Live 10m locks are Engine 6's" } : null,
+      ...factsBase,
+      last10m: bars.slice(-12).map(view10),
+      zoneRead: { visitStartMs: bars[S].startMs, atZoneNow, arrivedFrom: arrived === "ABOVE" ? "ABOVE_MIDLINE" : arrived === "BELOW" ? "BELOW_MIDLINE" : "AT_MIDLINE",
+        owner, ownerSinceMs, pending: pending ? { side: pending.side, held: pending.held } : null, negotiating,
+        priceVsMidline: r2(price - z.midline), half: price > z.midline ? "TOP" : price < z.midline ? "BOTTOM" : "MIDLINE", lastChecks },
+      events: events.slice(-15).map((e) => ({ ...e, at: iso(e.atMs) })),
     },
   };
 }

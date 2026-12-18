@@ -1,13 +1,14 @@
 // Engine 3 v8 — the cage + the strict code caller (docs/engines/ENGINE3.md §00). Locked owner cases first.
-// Synthetic candles only (no market data in the repo).
+// Synthetic candles only (no market data in the repo). `live()` replays candle by candle like the server: one call per
+// completed 10m candle, keeping the GO ledger between calls.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decideV8, cage, readActiveMove, nextZone } from "../logic/engine3/v8/decide.js";
+import { decideV8, cage, readActiveMove, nextZone, trendLine, norm10m, strongBreak } from "../logic/engine3/v8/decide.js";
 import { V8_CONFIG } from "../logic/engine3/v8/config.js";
 
-const MIN = 60000, TEN = 10 * MIN, T0 = Date.UTC(2026, 11, 1, 15, 0);
+const MIN = 60000, TEN = 10 * MIN, T0 = Date.UTC(2026, 11, 1, 0, 0);
 
-/** 10m candles from a list of closes: open = previous close, 1-pt wicks. Optional per-bar overrides. */
+/** 10m candles from closes: open = previous close, 1-pt wicks; per-bar overrides { i: {...} }. */
 function candles(closes, over = {}, t0 = T0) {
   return closes.map((c, i) => {
     const o = i ? closes[i - 1] : c;
@@ -19,177 +20,261 @@ const path = (points, n = 4) => {
   for (let k = 1; k < points.length; k++) for (let j = 1; j <= n; j++) out.push(Math.round((points[k - 1] + (points[k] - points[k - 1]) * j / n) * 4) / 4);
   return out;
 };
-const nowAfter = (bars) => bars.at(-1).startMs + TEN + MIN;
-const gos = (r) => r.facts.events.filter((e) => e.type === "GO");
+const closeOf = (b) => b.startMs + TEN + MIN;
+/** Run like the server: one decision per completed candle from `from`, ledger carried between calls. */
+function live(bars, input, from = bars.length - 1) {
+  let ledger = [], r = null;
+  const all = [];
+  for (let i = from; i < bars.length; i++) {
+    r = decideV8({ ...input, bars10m: bars.slice(0, i + 1), now: closeOf(bars[i]), ledger });
+    ledger = [...ledger, ...r.ledgerUpdates];
+    all.push(r);
+  }
+  return { r, ledger, all };
+}
 const UP_RUNNING = { value: "UP", phase: "RUNNING" };
 const UP_FADING = { value: "UP", phase: "FADING" };
+const DOWN_RUNNING = { value: "DOWN", phase: "RUNNING" };
 
 const Z_TOP = { low: 7268, high: 7308, midline: 7288 };
 const Z_LOW = { low: 7186, high: 7226, midline: 7206 };
 const Z_DEC16 = { low: 7082, high: 7130, midline: 7106 };
 const ZONES = [Z_LOW, Z_TOP, Z_DEC16];
-const RUN_UP = path([7100, 7140, 7128, 7170, 7158, 7200, 7188, 7232, 7220, 7262, 7250], 4);
-const TOP_TAP = [7258, 7266, 7272, 7270, 7262, 7257, 7254];
-const PULLBACK = [7246, 7236, 7228, 7218, 7210, 7202, 7199];
-const BUY_BACK = [7204, 7211, 7213];
+// ~13 hours of a steady up move below the zones (gives the 30m EMA10 its history), then each scenario
+const UP_BASE = path([6880, 6920, 6905, 6950, 6935, 6980, 6965, 7010, 7000, 7040, 7030, 7060, 7050, 7070], 6);
 
 // ---------- the locked owner cases ----------
 
-test("Case 001 (Dec 16 23:05 / Dec 17 00:05): price comes up from BELOW the zone, never reaches the midline -> no SHORT", () => {
-  const closes = [...path([6940, 6970, 6958, 6990, 6978, 7010, 6998, 7030, 7018, 7050, 7038, 7070, 7060]), 7066, 7072, 7076, 7079, 7078, 7077, 7075.5, 7076.5];
+test("Case 001 (Dec 16 23:05 / Dec 17 00:05): up from BELOW the zone, never reaching the midline -> WAIT; the cage allows nothing below the zone", () => {
+  const closes = [...UP_BASE, 7066, 7072, 7076, 7079, 7078, 7077, 7075.5, 7076.5];
   const bars = candles(closes, { [closes.length - 4]: { high: 7083.75 }, [closes.length - 1]: { high: 7083.5 } });
-  const r = decideV8({ zone: Z_DEC16, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING });
+  const { r, all } = live(bars, { zone: Z_DEC16, zones: ZONES, activeMove: UP_RUNNING }, UP_BASE.length);
   assert.equal(r.call, "WAIT");
-  assert.equal(gos(r).length, 0);
-  assert.ok(r.reasons.includes("NO_SIDE_HAS_TAKEN_THE_MIDLINE"));
-  assert.deepEqual(r.allowedCalls, ["WAIT", "LONG"], "the cage would not let any caller (code or AI) say SHORT");
+  assert.ok(all.every((x) => x.call === "WAIT"), "WAIT at every candle");
+  assert.deepEqual(r.allowedCalls, ["WAIT"], "below the zone: LOCATION blocks both sides; above the 30m EMA10 blocks SHORT");
+  const short = r.cage.locks.filter((l) => l.side === "SHORT" && !l.pass).map((l) => l.name);
+  assert.ok(short.includes("LOCATION") && short.includes("NOT_AGAINST_30M_EMA") && short.includes("NOT_AGAINST_RUNNING_ACTIVE_MOVE"));
+  // with the Engine 29 feed stale, the 30m EMA10 lock still blocks the SHORT
+  const stale = live(bars, { zone: Z_DEC16, zones: ZONES, activeMove: { value: "UNKNOWN", reason: "FEED_STALE" } }).r;
+  assert.equal(stale.cage.locks.find((l) => l.side === "SHORT" && l.name === "NOT_AGAINST_30M_EMA").pass, false);
 });
 
-test("Case 001 cage: even if sellers had taken and held the midline, a running UP Active Move blocks the SHORT", () => {
-  const closes = [...path([7040, 7080, 7070, 7110]), 7114, 7100, 7098];
+test("Case 001 cage: sellers take and hold the midline inside the zone in an up move -> the GO is born dead (cage), never comes back", () => {
+  const closes = [...UP_BASE, 7080, 7095, 7112, 7114, 7100, 7098, 7097, 7099];
   const bars = candles(closes);
-  const r = decideV8({ zone: Z_DEC16, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING });
-  assert.ok(gos(r).some((e) => e.side === "SHORT"), "the code caller's own rules say SHORT");
-  assert.equal(r.call, "WAIT", "the cage blocks it");
-  assert.equal(r.go.blockedByCage, true);
-  assert.ok(r.reasons.some((x) => x.includes("NOT_AGAINST_RUNNING_ACTIVE_MOVE")));
-  // with the move fading, the same SHORT stands
-  const r2 = decideV8({ zone: Z_DEC16, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_FADING });
-  assert.equal(r2.call, "SHORT");
+  const { r, all, ledger } = live(bars, { zone: Z_DEC16, zones: ZONES, activeMove: UP_RUNNING }, UP_BASE.length);
+  assert.ok(all.every((x) => x.call !== "SHORT"), "never SHORT (buyers' LONG at 7114 is with the move and allowed)");
+  assert.equal(r.call, "WAIT");
+  assert.ok(r.facts.events.some((e) => e.type === "GO_DEAD" && e.side === "SHORT" && e.reason.startsWith("BLOCKED_BY_CAGE")));
+  // finding P2: later the move fades — the old SHORT stays dead (no late entry)
+  const r2 = decideV8({ zone: Z_DEC16, zones: ZONES, bars10m: bars, now: closeOf(bars.at(-1)) + 2 * MIN, activeMove: UP_FADING, ledger });
+  assert.equal(r2.call, "WAIT");
 });
 
 test("Case 002 (Dec 17 tap): up move stalls under the TOP zone midline -> no SHORT up top", () => {
-  const bars = candles([...RUN_UP, ...TOP_TAP], { [RUN_UP.length + 2]: { high: 7276.75 } });
-  const r = decideV8({ zone: Z_TOP, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING });
-  assert.equal(r.call, "WAIT");
-  assert.equal(gos(r).length, 0);
+  const closes = [...UP_BASE, ...path([7070, 7130, 7118, 7180, 7168, 7230, 7218, 7262, 7250], 4), 7258, 7266, 7272, 7270, 7262, 7257];
+  const bars = candles(closes, { [closes.length - 4]: { high: 7276.75 } });
+  const { r, all } = live(bars, { zone: Z_TOP, zones: ZONES, activeMove: UP_RUNNING }, closes.length - 7);
+  assert.ok(all.every((x) => x.call === "WAIT"));
   assert.equal(r.facts.zoneRead.owner, null, "nobody took the 7288 midline");
+  assert.equal(r.cage.allowed.SHORT, false);
 });
 
-test("Case 002: pullback to the zone below — sellers' take is caged (up move running); buyers take it back and hold -> GO LONG", () => {
-  const bars = candles([...RUN_UP, ...TOP_TAP, ...PULLBACK, ...BUY_BACK]);
-  const r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING });
-  assert.ok(r.facts.events.some((e) => e.type === "OWNS_MIDLINE" && e.side === "SHORT"), "sellers took and held 7206 first");
-  assert.equal(r.call, "LONG");
-  assert.equal(r.entryOk, true);
-  assert.deepEqual(r.allowedCalls, ["WAIT", "LONG"]);
-  // one step earlier (sellers own it), the cage keeps the code at WAIT
-  const early = candles([...RUN_UP, ...TOP_TAP, ...PULLBACK]);
-  const e = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: early, now: nowAfter(early), activeMove: UP_RUNNING });
-  assert.equal(e.call, "WAIT");
-});
-
-test("Case 003 (Dec 17 night): price holds the TOP of the zone and never reaches the midline -> the strict code caller WAITs (this is the AI's call)", () => {
-  const hold = [7228.75, 7233, 7228.25, 7231, 7230.5, 7223.5, 7226.25, 7227.25, 7221.25, 7222.5, 7219.75, 7221.5, 7225, 7228.75, 7231.25, 7238.25];
-  const bars = candles([...RUN_UP, 7246, 7238, 7232, ...hold], { [RUN_UP.length + 3 + 10]: { low: 7218.5 } });
-  const r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING });
+test("Case 003 (Dec 17 night): price holds just above the TOP of the zone, never reaching the midline -> code WAITs; the AI exception is open", () => {
+  const hold = [7228.75, 7233, 7228.25, 7231, 7230.5, 7229.5, 7230.25, 7231.25, 7230.75];
+  const closes = [...UP_BASE, ...path([7070, 7130, 7118, 7180, 7168, 7232], 4), 7236, ...hold];
+  const bars = candles(closes, { [closes.length - 5]: { low: 7224.5 } });
+  const { r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, closes.length - hold.length);
   assert.equal(r.call, "WAIT");
   assert.ok(r.reasons.includes("NO_SIDE_HAS_TAKEN_THE_MIDLINE"));
-  assert.deepEqual(r.allowedCalls, ["WAIT", "LONG"], "the cage leaves LONG open for the AI");
+  assert.deepEqual(r.cage.aiExceptionCalls, ["LONG_HOLDING_ABOVE_ZONE"], "with the move, holding just above the zone top: only the AI may call it");
+  assert.ok(!r.allowedCalls.includes("LONG"), "the code caller itself stays inside the drawn zone");
+});
+
+test("Case 004 (Dec 18 red 30m candle at the top): price far above the 30m EMA10 -> no SHORT", () => {
+  const closes = [...UP_BASE, ...path([7070, 7200, 7190, 7300, 7290, 7385], 4), 7360, 7350, 7356, 7362];
+  const z = { low: 7335.25, high: 7373.25 };
+  const bars = candles(closes);
+  const { r } = live(bars, { zone: z, zones: [...ZONES, z], activeMove: UP_RUNNING });
+  assert.equal(r.cage.allowed.SHORT, false);
+  assert.equal(r.cage.locks.find((l) => l.side === "SHORT" && l.name === "NOT_AGAINST_30M_EMA").pass, false);
 });
 
 // ---------- the strict code caller ----------
 
-test("Confirmation: one 10m close across the midline is not enough — it must hold on the next 10m close", () => {
-  const bars = candles([...RUN_UP, ...TOP_TAP, ...PULLBACK, 7204, 7211]);
-  const r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING });
+// Steady up move into Z_LOW from below: buyers take 7206 and hold, price above the 30m EMA10 (with the move).
+const INTO_LOW = [...UP_BASE, ...path([7070, 7120, 7110, 7160, 7150, 7196], 4), 7199, 7200, 7203];
+
+test("GO LONG: buyers take the midline and hold, with the move -> GO forms on that candle, written LIVE to the ledger", () => {
+  const bars = candles([...INTO_LOW, 7209, 7211]);
+  const { r, ledger } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length - 3);
+  assert.equal(r.call, "LONG");
+  assert.equal(r.entryOk, true);
+  assert.equal(ledger.filter((e) => e.status === "LIVE").length, 1);
+});
+
+test("Confirmation: one 10m close across the midline is not enough", () => {
+  const bars = candles([...INTO_LOW, 7209]);
+  const { r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING });
   assert.equal(r.call, "WAIT");
   assert.ok(r.reasons.some((x) => x.startsWith("WAITING_FOR_HOLD: LONG")));
 });
 
-test("Location: hold close more than 25% of the width past the midline -> WAIT; a later retest near the midline -> GO", () => {
-  const base = [...RUN_UP, ...TOP_TAP, ...PULLBACK, 7204, 7212, 7219]; // 25% of 40 = 10 -> LONG at or below 7216
-  let bars = candles(base);
-  let r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING });
+test("Finding P1: no GO on a candle that closes on the OTHER side of the midline", () => {
+  // buyers take at 7212, own at 7220 (too far past: 25% of 40 = 10 -> max 7216), next close 7200 is below the midline
+  const bars = candles([...INTO_LOW, 7212, 7220, 7200]);
+  const { all } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length);
+  assert.ok(all.every((x) => x.call !== "LONG"), "never GO LONG on the 7200 close");
+});
+
+test("Location: hold candle more than 25% past the midline -> WAIT; a later retest near the midline on the owner's side -> GO", () => {
+  const bars = candles([...INTO_LOW, 7210, 7219, 7213]);
+  const { all } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length);
+  assert.equal(all.at(-2).call, "WAIT");
+  assert.equal(all.at(-1).call, "LONG");
+});
+
+test("A GO not seen live when it formed (e.g. after a restart with no ledger) stays dead", () => {
+  const bars = candles([...INTO_LOW, 7209, 7211, 7212, 7213]);
+  const r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: closeOf(bars.at(-1)), activeMove: UP_RUNNING, ledger: [] });
   assert.equal(r.call, "WAIT");
-  assert.ok(r.reasons.some((x) => x.includes("NEAR_MIDLINE")));
-  bars = candles([...base, 7212]);
-  r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING });
+  assert.ok(r.facts.events.some((e) => e.type === "GO_DEAD" && e.reason === "NOT_SEEN_LIVE_WHEN_IT_FORMED"));
+});
+
+test("Negotiation: closes switching sides of the midline -> NEUTRAL + alert; a strong break candle out of it -> GO on that close", () => {
+  const neg = [7209, 7203, 7208, 7202];
+  let bars = candles([...INTO_LOW, ...neg]);
+  let { r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length);
+  assert.equal(r.facts.zoneRead.negotiating, true);
+  assert.ok(r.reasons.some((x) => x.startsWith("NEGOTIATING")));
+  assert.ok(r.facts.events.some((e) => e.type === "NEGOTIATING"));
+  // strong break: full green body closing 8 pts (>= 15% of 40 = 6) past the midline, inside 25% (7216)
+  bars = candles([...INTO_LOW, ...neg, 7214], { [INTO_LOW.length + 4]: { open: 7202.5, high: 7214.5, low: 7202, close: 7214 } });
+  ({ r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length));
   assert.equal(r.call, "LONG");
+  assert.equal(r.facts.events.find((e) => e.type === "OWNS_MIDLINE" && e.side === "LONG").how, "STRONG_BREAK_OUT_OF_NEGOTIATION");
+});
+
+test("A weak break out of a negotiation still needs one more close holding", () => {
+  const bars = candles([...INTO_LOW, 7209, 7203, 7208, 7202, 7207.5]);
+  const { r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length);
+  assert.equal(r.call, "WAIT");
+  assert.ok(r.reasons.some((x) => x.startsWith("WAITING_FOR_HOLD: LONG")));
 });
 
 test("GO ends when price reaches the next zone", () => {
-  const bars = candles([...RUN_UP, ...TOP_TAP, ...PULLBACK, ...BUY_BACK, 7230, 7248, 7262, 7270]);
-  const r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING, fill: { filled: true } });
+  const bars = candles([...INTO_LOW, 7209, 7211, 7230, 7250, 7262, 7270]);
+  const { r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length);
   assert.equal(r.call, "WAIT");
   assert.equal(r.go.lastEnded.reason, "REACHED_NEXT_ZONE");
 });
 
-test("GO stays on when price leaves the zone in its direction; no new entry outside; ends after 60 min with no fill", () => {
-  const closes = [...RUN_UP, ...TOP_TAP, ...PULLBACK, ...BUY_BACK, 7230, 7234];
-  let bars = candles(closes);
-  let r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING, fill: { filled: true } });
+test("GO stays on when price leaves the zone in its direction (no new entry outside); ends after 60 min with no fill of THIS GO", () => {
+  const head = [...INTO_LOW, 7209, 7211, 7228, 7234];
+  let bars = candles(head);
+  let { r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length);
   assert.equal(r.call, "LONG");
-  assert.equal(r.entryOk, false);
-  bars = candles([...closes, 7232, 7233, 7231, 7232]);
-  r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING, fill: null });
-  assert.equal(r.call, "WAIT");
+  assert.equal(r.entryOk, false, "outside the zone: no new entry");
+  bars = candles([...head, 7232, 7233, 7231, 7232]);
+  ({ r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING, fill: { goStartMs: 123, filled: true } }, INTO_LOW.length));
+  assert.equal(r.call, "WAIT", "a fill of another GO does not count");
   assert.equal(r.go.lastEnded.reason, "NO_FILL_60_MIN");
 });
 
 test("GO ends only when the other side takes AND holds the midline (one close against is not enough)", () => {
-  const head = [...RUN_UP, ...TOP_TAP, ...PULLBACK, ...BUY_BACK];
+  const head = [...INTO_LOW, 7209, 7211];
   let bars = candles([...head, 7203]);
-  let r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING, fill: { filled: true } });
+  let { r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length);
   assert.equal(r.call, "LONG");
   bars = candles([...head, 7203, 7201]);
-  r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING, fill: { filled: true } });
+  ({ r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length));
   assert.equal(r.go.lastEnded?.reason, "OTHER_SIDE_TOOK_AND_HELD_MIDLINE");
-  assert.equal(r.call, "WAIT", "and the cage keeps a SHORT out while the up move runs");
+  assert.notEqual(r.call, "SHORT", "the cage keeps a SHORT out in an up move");
 });
 
-test("Engine 22 count killed ends the GO", () => {
-  const bars = candles([...RUN_UP, ...TOP_TAP, ...PULLBACK, ...BUY_BACK]);
-  const r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING, engine22: { countKilled: true } });
-  assert.equal(r.call, "WAIT");
-  assert.equal(r.go.lastEnded.reason, "ENGINE22_COUNT_KILLED");
+test("Finding F03: Engine 22 kill ends the GO and it never comes back when the count is OK again", () => {
+  const bars = candles([...INTO_LOW, 7209, 7211, 7212]);
+  const first = live(bars.slice(0, -1), { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING }, INTO_LOW.length);
+  const killed = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars.slice(0, -1), now: closeOf(bars.at(-2)) + 2 * MIN, activeMove: UP_RUNNING, engine22: { countKilled: true }, ledger: first.ledger });
+  assert.equal(killed.go.lastEnded.reason, "ENGINE22_COUNT_KILLED");
+  const ledger = [...first.ledger, ...killed.ledgerUpdates];
+  const after = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: closeOf(bars.at(-1)), activeMove: UP_RUNNING, engine22: { countKilled: false }, ledger });
+  assert.equal(after.call, "WAIT");
 });
 
 // ---------- the cage ----------
 
-test("Fresh data only: stale candles or no zone -> WAIT and nothing allowed", () => {
-  const bars = candles([...RUN_UP, ...TOP_TAP, ...PULLBACK, ...BUY_BACK]);
-  let r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars) + 30 * MIN, activeMove: UP_RUNNING });
-  assert.equal(r.call, "WAIT");
+test("Fresh data: stale candles, no zone, a visit that started before the window, not enough 30m history -> WAIT, nothing allowed", () => {
+  const bars = candles([...INTO_LOW, 7209, 7211]);
+  let r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: closeOf(bars.at(-1)) + 30 * MIN, activeMove: UP_RUNNING });
   assert.ok(r.health.includes("STALE_10M_CANDLES"));
   assert.deepEqual(r.allowedCalls, ["WAIT"]);
-  r = decideV8({ zone: null, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING });
+  r = decideV8({ zone: null, bars10m: bars, now: closeOf(bars.at(-1)), activeMove: UP_RUNNING });
+  assert.deepEqual(r.allowedCalls, ["WAIT"]);
+  r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars.slice(-3), now: closeOf(bars.at(-1)), activeMove: UP_RUNNING });
+  assert.ok(r.health.includes("VISIT_START_NOT_IN_WINDOW"));
   assert.equal(r.call, "WAIT");
+  const short = candles([7180, 7190, 7199, 7203, 7209, 7211]);
+  r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: short, now: closeOf(short.at(-1)), activeMove: UP_RUNNING });
+  assert.equal(r.cage.locks.find((l) => l.name === "TREND_LINE_READY").pass, false);
   assert.deepEqual(r.allowedCalls, ["WAIT"]);
 });
 
-test("Only completed 10m candles count (a forming candle is ignored; 5m candles are never an input)", () => {
-  const bars = candles([...RUN_UP, ...TOP_TAP, ...PULLBACK, ...BUY_BACK]);
+test("Engine 26 says not at the zone -> no GO forms and no entry", () => {
+  const bars = candles([...INTO_LOW, 7209, 7211]);
+  const { r } = live(bars, { zone: Z_LOW, zones: ZONES, activeMove: UP_RUNNING, atZone: false }, INTO_LOW.length);
+  assert.equal(r.call, "WAIT");
+  assert.equal(r.entryOk, false);
+});
+
+test("Only completed 10m candles count; malformed candles are dropped", () => {
+  const bars = candles([...INTO_LOW, 7209, 7211]);
   const r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: bars.at(-1).startMs + 5 * MIN, activeMove: UP_RUNNING });
   assert.equal(r.call, "WAIT", "the hold candle has not closed yet");
+  const bad = norm10m([{ startMs: T0, open: 1, high: 0, low: 2, close: 1 }, { startMs: T0 + 5 * MIN, open: 1, high: 2, low: 0, close: 1 }], T0 + 60 * MIN);
+  assert.equal(bad.length, 0);
 });
 
-test("Not at the zone -> nothing allowed", () => {
-  const bars = candles([...RUN_UP, ...TOP_TAP]);
-  const r = decideV8({ zone: Z_LOW, zones: ZONES, bars10m: bars, now: nowAfter(bars), activeMove: UP_RUNNING });
-  assert.deepEqual(r.allowedCalls, ["WAIT"]);
-});
-
-test("Active Move reading: running / not running / unknown", () => {
+test("Active Move reading: running / not running / unknown / too old", () => {
   assert.equal(readActiveMove(UP_RUNNING).state, "RUNNING_UP");
-  assert.equal(readActiveMove({ value: "DOWN", phase: "RUNNING" }).state, "RUNNING_DOWN");
+  assert.equal(readActiveMove(DOWN_RUNNING).state, "RUNNING_DOWN");
   for (const phase of ["FADING", "STALLED_IN_RANGE", "INSIDE_RANGE"]) assert.equal(readActiveMove({ value: "UP", phase }).state, "NOT_RUNNING");
-  assert.equal(readActiveMove({ value: "UP" }).state, "RUNNING_UP", "missing phase counts as running (never makes a trade easier)");
+  assert.equal(readActiveMove({ value: "UP" }).state, "RUNNING_UP", "missing phase counts as running");
   assert.equal(readActiveMove({ value: "NONE" }).state, "NOT_RUNNING");
-  assert.equal(readActiveMove({ value: "UNKNOWN", reason: "FEED_STALE" }).state, "UNKNOWN");
-  assert.equal(readActiveMove(null).state, "UNKNOWN");
+  assert.equal(readActiveMove({ value: "UNKNOWN" }).state, "UNKNOWN");
+  const now = Date.UTC(2026, 11, 18, 18, 0);
+  assert.equal(readActiveMove({ ...UP_RUNNING, candleCloseUtc: new Date(now - 60 * MIN).toISOString() }, now).state, "UNKNOWN");
 });
 
-test("Unknown Active Move = no vote (owner Dec 17) until Brian decides otherwise; the setting is one switch", () => {
-  const c = cage({ atZone: true, healthy: true, activeMove: { value: "UNKNOWN", reason: "FEED_STALE" } });
-  assert.deepEqual(c.allowed, { LONG: true, SHORT: true });
-  const strict = cage({ atZone: true, healthy: true, activeMove: { value: "UNKNOWN" } }, { ...V8_CONFIG, activeMoveStaleBlocks: true });
-  assert.deepEqual(strict.allowed, { LONG: false, SHORT: false });
-});
-
-test("Running DOWN Active Move blocks a LONG (mirror)", () => {
-  const c = cage({ atZone: true, healthy: true, activeMove: { value: "DOWN", phase: "RUNNING" } });
+test("30m EMA10 lock both ways; unknown Active Move = no vote (the EMA lock still applies)", () => {
+  const trendUp = { ok: true, ema: 7100, len: 10, last30mClose: 7110, side: "ABOVE" };
+  const trendDn = { ok: true, ema: 7120, len: 10, last30mClose: 7110, side: "BELOW" };
+  const z = { low: 7090, high: 7130, midline: 7110, width: 40, id: "z" };
+  let c = cage({ z, price: 7110, atZone: true, healthy: true, activeMove: { value: "UNKNOWN" }, trend: trendUp });
+  assert.deepEqual(c.allowed, { LONG: true, SHORT: false });
+  c = cage({ z, price: 7110, atZone: true, healthy: true, activeMove: { value: "UNKNOWN" }, trend: trendDn });
   assert.deepEqual(c.allowed, { LONG: false, SHORT: true });
+  c = cage({ z, price: 7110, atZone: true, healthy: true, activeMove: DOWN_RUNNING, trend: trendUp });
+  assert.deepEqual(c.allowed, { LONG: false, SHORT: false });
+});
+
+test("Location lock binds both sides: inside the zone and no more than 25% past the midline", () => {
+  const trend = { ok: true, ema: 7000, len: 10, last30mClose: 7100, side: "ON" };
+  const z = { low: 7090, high: 7130, midline: 7110, width: 40, id: "z" };
+  const at = (price) => cage({ z, price, atZone: true, healthy: true, activeMove: { value: "NONE" }, trend }).allowed;
+  assert.deepEqual(at(7110), { LONG: true, SHORT: true });
+  assert.deepEqual(at(7121), { LONG: false, SHORT: true }, "11 pts above the midline: too far for a LONG");
+  assert.deepEqual(at(7099), { LONG: true, SHORT: false });
+  assert.deepEqual(at(7085), { LONG: false, SHORT: false }, "outside the zone");
+});
+
+test("trendLine needs 20 complete 30m candles; strongBreak needs a full body in its direction", () => {
+  assert.equal(trendLine(norm10m(candles(path([7000, 7050], 70)), Date.UTC(2027, 0, 1))).ok, true);
+  assert.equal(trendLine(norm10m(candles([7000, 7001, 7002]), Date.UTC(2027, 0, 1))).ok, false);
+  const z = { low: 7186, high: 7226, midline: 7206, width: 40 };
+  assert.equal(strongBreak("LONG", { open: 7202, high: 7215, low: 7201, close: 7214 }, z), true);
+  assert.equal(strongBreak("LONG", { open: 7202, high: 7215, low: 7195, close: 7209 }, z), false);
+  assert.equal(V8_CONFIG.trendEmaLen, 10);
 });
 
 test("nextZone picks the nearest owner zone in the trade's direction", () => {
