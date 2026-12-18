@@ -14,7 +14,7 @@ Owner: "Lock this in so you don't forget these rules. I like this a lot." · "we
 **Layer 1 — the cage: hard locks in code. The AI can never break them.**
 1. Price is at the zone (Engine 26 woke Engines 3 and 4). Engine 3 never picks its own zone.
 2. No trade against a running **ES Active Move** (Engine 29): running UP → no SHORT; running DOWN → no LONG. Fading / ended / stale / unknown → does not block. (Rebuilt with Engine 29's own code, Dec 16 23:05 was UP RUNNING → this lock blocks Case 001.) No separate swing math in code.
-3. Fresh data only: missing or stale 10m candles, zone or Active Move → WAIT (never a guess).
+3. Fresh data only: missing or stale 10m candles or zone → WAIT (never a guess). A stale / unknown Active Move = no vote (owner Dec 17) — open question to Brian whether it should be WAIT instead.
 4. Stops and size: Strategy 1 / Engine 8 rules (Engine 3 never sets them).
 
 **Layer 2 — the AI's reasoning inside the cage.** Learned from Brian's labelled charts, not hard-coded. Every call says LONG / SHORT / WAIT with the reason in plain words.
