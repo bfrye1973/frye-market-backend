@@ -9,6 +9,9 @@ on:
       - "services/core/tests/engine3V8.test.js"
       - "services/core/tests/engine3V8Live.test.js"
       - "services/core/routes/engine3V8.js"
+      - "services/core/routes/engine3V8Ai.js"
+      - "services/core/tests/engine3V8Ai.test.js"
+      - "docs/engine3/v8ai/**"
       - "services/core/jobs/buildStrategySnapshot.js"
       - "services/core/server.js"
       - ".github/workflows/engine3-v8.yml"
@@ -32,9 +35,10 @@ jobs:
       - run: npm install --ignore-scripts --no-audit --no-fund
       - name: Syntax
         run: |
-          for file in logic/engine3/v8/*.js; do node --check "$file"; done
+          for file in logic/engine3/v8/*.js logic/engine3/v8/ai/*.js; do node --check "$file"; done
+          node --check routes/engine3V8Ai.js
           node --check routes/engine3V8.js
           node --check jobs/buildStrategySnapshot.js
           node --check server.js
       - name: Tests (locked owner cases 001-003 + rules)
-        run: node --test tests/engine3V8.test.js tests/engine3V8Live.test.js
+        run: node --test tests/engine3V8.test.js tests/engine3V8Live.test.js tests/engine3V8Ai.test.js
