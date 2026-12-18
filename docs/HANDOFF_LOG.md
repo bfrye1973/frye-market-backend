@@ -1406,3 +1406,11 @@ Newest at the bottom. One short entry per work session.
 - The earlier #956 version (Submicro A from 6922.25, owner 16:34) is replaced on the same branch. Own stages + own touch block (bars after 12/17 14:00 AZ only; Submicro and blank Micro skip the general A8 ladder). Real bars: Submicro 0.236 7235.25 touched (16:20 AZ low 7231.00 first), A low so far 7226.25; Minute boxes untouched.
 - Readers: Engine 3 v7 / Engine 29 read Submicro A DOWN (6 levels); count gate: Micro NOT_LIVE, Minute must hold close < 6922.25; Engine 6 advisory, wave-read inputs handle the blank Micro. Minor / Intermediate / Primary unchanged.
 - Placeholder effectiveFromUtc 2026-12-18T02:00Z: manager sets merge + a few min. #940 not closed (owner decides).
+
+## 2026-12-17 — Engine 22 Recorder: Submicro A wrong-if read by Engine 3 v7 (branch `engine22-submicro-a-wrongif-20261217`)
+- After #956 (owner 18:30 AZ "merge now, fix in the next PR"): Engine 3 v7 read the Submicro A DOWN invalidation as the removed stop line (close below 6922.25). Card now carries `readerInvalidation` (= the A wrong-if, 10m close ABOVE 7276.75); Engine 3 v7 `readSubmicroCard` reads it first with its own side (cards without it read as before). Readers of `invalidation.when` (Engine 3 confluence / preOpenBrief / runEngine3V7, Engine 4 context) already handle both sides.
+
+## 2026-12-18 — Engine 22 Recorder: Minute (i) to 7360.00, (ii) DOWN + Submicro A DOWN (branch `engine22-minute-i-7360-20261218`, on top of #957)
+- Owner 09:21–09:23 AZ (end 7360.00 at the zone midline) + Wave Reader 09:30 AZ; the 12/17 count died on the 07:40 AZ close 7282.50 above 7276.75. Decision `minute-ii-submicro-a-20261218` (supersedes the 12/17 one; Micro blank kept from it). Builder refactored into one shared function for both dates.
+- Owner 09:25 AZ "we need to wait to see if its going to end": the end is ONE anchor (`minute.r1218.i.end`: price / date / time); every box, kill line and wrong-if derives from it. A new high = change that anchor (and the one "at build" test).
+- Includes #957 (Engine 3 readerInvalidation + parent kill). Placeholder go-live 2026-12-18T20:00Z.
