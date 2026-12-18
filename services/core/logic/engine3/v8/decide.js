@@ -232,7 +232,7 @@ export function decideV8({ zone = null, zones = [], bars10m = [], now = Date.now
   const cg = cage({ z, price, atZone: atZoneNow, healthy, health, activeMove, trend, engine22, now }, cfg);
 
   const base = { schema: V8_RECORD_SCHEMA, version: V8_VERSION, shadow: true, asOfMs: now, asOf: iso(now), healthy, health, zone: z, cage: cg,
-    identity: { contract: identity?.contract ?? null, candidateId: identity?.candidateId ?? null, zoneId: identity?.zoneId ?? z?.id ?? null, visitId: identity?.visitId ?? null },
+    identity: { contract: identity?.contract ?? null, contractSource: identity?.contractSource ?? null, candidateId: identity?.candidateId ?? null, zoneId: identity?.zoneId ?? z?.id ?? null, visitId: identity?.visitId ?? null },
     lastCompleted10mCloseUtc: last ? iso(last.closeTimeMs) : null,
     ai: { slot: "EMPTY", note: "An AI caller may later read `facts` (Engine 22 Submicro first) and choose only from `allowedCalls` / `cage.aiExceptionCalls`; the cage is re-checked on its answer. Not active." } };
   const factsBase = { price, engine22: engine22 ?? null, activeMove: cg.activeMove, trend,
