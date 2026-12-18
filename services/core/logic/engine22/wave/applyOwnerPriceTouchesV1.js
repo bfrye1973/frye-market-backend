@@ -1355,7 +1355,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     // A wick alone is neither. Recomputed from the bars window each evaluation.
     for(const deg of ["minute","submicro"]){
       const cd=nov29?.[deg];
-      if(cd?.minuteIiSubmicroA1217!==true)continue;
+      if(cd?.minuteIiSubmicroA1217!==true&&!(deg==="minute"&&cd?.minuteIi1218===true))continue; // 12/18: the Minute-only card, same lines
       const top=deg==="minute"?cd.w1NotDone:cd.aWrongIf,E=finite(top?.price),H=deg==="minute"?finite(cd.hardLimit?.price):null,P=deg==="submicro"?finite(cd.parentMustHold?.price):null;
       const decMs=Date.parse(cd.ownerDecision?.fromUtc??""),p=deg==="minute"?cd.w1?.high:cd.aStart;
       const fromMs=p?.dateAz&&p?.timeAz?Date.parse(`${p.dateAz}T${String(p.timeAz).padStart(5,"0")}:00-07:00`):NaN;

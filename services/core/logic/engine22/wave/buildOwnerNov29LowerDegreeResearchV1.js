@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1, minuteIiSubmicroA1217FromUtcV1, submicroW5Up1218FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1, minuteIiSubmicroA1217FromUtcV1, submicroW5Up1218FromUtcV1, minuteIi1218FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
@@ -2343,8 +2343,20 @@ export const MINUTE_II_1217_STAGE = "MINUTE_II_DOWN_AFTER_I_1217";
 export const SUBMICRO_A_1217_STAGE = "SUBMICRO_A_DOWN_IN_MINUTE_II_1217";
 export const MICRO_BLANK_1217_STAGE = "NO_OWNER_COUNT";
 export function applyMinuteIiSubmicroA1217V1(cards, card, dec, t) {
+  return applyMinuteIiSubmicroAV1(cards, card, dec, t, { prefix: "minute.r1217", minuteStage: MINUTE_II_1217_STAGE, flag: "minuteIiSubmicroA1217", minuteOnly: false });
+}
+// Owner 12/18 12:03-12:04 AZ (decision minute-ii-20261218; issue #475, Wave Reader proposal 12:10 AZ relayed by the Engine 22 Manager):
+// "when Submicro W5 ends, Minute (i) ends"; "tell reader to minute wave 1 fibs in when should be around 7381". MINUTE only: (i) 6922.25 ->
+// 7383.75 ESH7 (end CANDIDATE = the Submicro W5 end candidate), inner (1) 6948.75 -> 7058.50, (2) 7019.50, (3) 7276.75, (4) 7218.50,
+// (5) 7383.75; (ii) DOWN six boxes = retrace of (i); same lines as 12/17 ((i) not done = 10m close above the end; kill = 10m close below
+// the (i) start). Submicro (W5 UP card), Micro (blank), Minor / Intermediate / Primary unchanged. Roles minute.r1218.*.
+export const MINUTE_II_1218_STAGE = "MINUTE_II_DOWN_AFTER_I_1218";
+export function applyMinuteIi1218V1(cards, card, dec, t) {
+  return applyMinuteIiSubmicroAV1(cards, card, dec, t, { prefix: "minute.r1218", minuteStage: MINUTE_II_1218_STAGE, flag: "minuteIi1218", minuteOnly: true });
+}
+function applyMinuteIiSubmicroAV1(cards, card, dec, t, cfg) {
   if (!cards || !dec || !(t >= dec.fromMs)) return cards;
-  const g = r => card?.[`minute.r1217.${r}`], ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
+  const g = r => card?.[`${cfg.prefix}.${r}`], ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
   const i0 = g("i.start"), w0 = g("w1.start"), w1 = g("w1.end"), w2 = g("w2.low"), w3 = g("w3.high"), w4 = g("w4.low"), i1 = g("i.end");
   if (![i0, w0, w1, w2, w3, w4, i1].every(ok)) return cards;
   const L1 = tick(w1.price - w0.price), L3 = tick(w3.price - w2.price), L5 = tick(i1.price - w4.price);
@@ -2358,7 +2370,7 @@ export function applyMinuteIiSubmicroA1217V1(cards, card, dec, t) {
   if (!mLevels || mLevels.length !== 6 || !sLevels || sLevels.length !== 6) return cards; // fail closed: no shared ladder, no card
   const quotes = dec.quotes ?? [], call = { callBy: dec.callBy ?? "WAVE_READER", callAz: dec.callAz ?? null, callLabel: dec.callLabel ?? null, callStatus: dec.callStatus ?? "CANDIDATE", ownerDirected: true };
   const pub = { ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz, quotes }, publishFromUtc: dec.fromUtc, publishedAtUtc: dec.fromUtc, ...call };
-  const common = { researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false, minuteIiSubmicroA1217: true };
+  const common = { researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false, [cfg.flag]: true };
   const stopOff = c => c?.killRule ?? { price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(S)}`, ownerRemoved: true,
     label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" };
   const hard = { price: S, type: "CLOSE_BELOW", timeframe: "10m", rule: `10m close below ${f2(S)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "MINUTE_II_BELOW_I_START",
@@ -2370,7 +2382,7 @@ export function applyMinuteIiSubmicroA1217V1(cards, card, dec, t) {
     { wave: 3, mark: "(3)", from: { price: w2.price }, to: at(w3), length: L3, status: "COMPLETE" },
     { wave: 4, mark: "(4)", from: { price: w3.price }, to: at(w4), length: tick(w3.price - w4.price), status: "COMPLETE" },
     { wave: 5, mark: "(5)", from: { price: w4.price }, to: at(i1), length: L5, status: "END_CANDIDATE" }];
-  const minute = { degree: "minute", activeWave: "W2", direction: "DOWN", stage: MINUTE_II_1217_STAGE, status: "MINUTE_II_DOWN_DEVELOPING",
+  const minute = { degree: "minute", activeWave: "W2", direction: "DOWN", stage: cfg.minuteStage, status: "MINUTE_II_DOWN_DEVELOPING",
     headline: `MINUTE (ii) DOWN — (i) COMPLETE ${f2(S)} -> ${f2(E)} (${f2(lenI)}), (i) end CANDIDATE; six boxes = retrace of (i); hard limit = (i) start ${f2(S)}`,
     w1: { low: at(i0), high: { ...at(i1), waveEndStatus: "CANDIDATE" }, length: lenI }, w1End: { ...at(i1), wave: "W1", status: "CANDIDATE", publishFromUtc: dec.fromUtc },
     waves: [{ wave: 1, mark: "(i)", from: at(i0), to: at(i1), length: lenI, status: "COMPLETE", inner },
@@ -2385,7 +2397,8 @@ export function applyMinuteIiSubmicroA1217V1(cards, card, dec, t) {
     expectedNext: { active: true, after: "(ii) ENDS", wave: "W3", direction: "UP", label: "(iii) UP after (ii) (display only; no numbers until (ii) ends)" },
     next: { status: "AFTER_II", label: "NEXT: (iii) UP after (ii) — not started; no numbers until (ii) ends",
       rows: [{ wave: "W3", mark: "(iii)", direction: "UP", status: "NOT_STARTED", displayOnly: true, label: "(iii) UP after (ii) (display only)", levels: [] }], levels: [] },
-    ...pub, ...common };
+    ...(cfg.minuteOnly ? { supersedes: { stage: cards.minute?.stage ?? null } } : {}), ...pub, ...common };
+  if (cfg.minuteOnly) return { ...cards, minute };
   const sWrong = { price: E, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(E)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "SUBMICRO_A_ABOVE_START",
     label: `WRONG IF a 10m close above ${f2(E)} (the A start = Minute (i) end): A not started, owner recounts (alert; not a stop)` };
   const submicro = { degree: "submicro", activeWave: "A", direction: "DOWN", stage: SUBMICRO_A_1217_STAGE, status: "SUBMICRO_A_DOWN_DEVELOPING",
@@ -2600,7 +2613,9 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner 12/17 17:45-18:03 AZ: Minute (i) complete -> (ii) DOWN boxes; Submicro A DOWN from the (i) end; Micro blank (point in time).
   const recount8 = recount7 ? applyMinuteIiSubmicroA1217V1(recount7, card, minuteIiSubmicroA1217FromUtcV1(anchors), t) : null;
   // Owner 12/18 ~11:00 AZ: Submicro W1-W5 UP, W5 end CANDIDATE 7383.75 ESH7 with the W5 boxes (Submicro only; point in time).
-  const recount = recount8 ? applySubmicroW5Up1218V1(recount8, card, submicroW5Up1218FromUtcV1(anchors), t) : null;
+  const recount9 = recount8 ? applySubmicroW5Up1218V1(recount8, card, submicroW5Up1218FromUtcV1(anchors), t) : null;
+  // Owner 12/18 12:03-12:04 AZ: Minute (i) 6922.25 -> 7383.75 ESH7 (end CANDIDATE), (ii) DOWN six boxes (Minute only; point in time).
+  const recount = recount9 ? applyMinuteIi1218V1(recount9, card, minuteIi1218FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",
