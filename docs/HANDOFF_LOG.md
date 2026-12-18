@@ -1406,3 +1406,14 @@ Newest at the bottom. One short entry per work session.
 - The earlier #956 version (Submicro A from 6922.25, owner 16:34) is replaced on the same branch. Own stages + own touch block (bars after 12/17 14:00 AZ only; Submicro and blank Micro skip the general A8 ladder). Real bars: Submicro 0.236 7235.25 touched (16:20 AZ low 7231.00 first), A low so far 7226.25; Minute boxes untouched.
 - Readers: Engine 3 v7 / Engine 29 read Submicro A DOWN (6 levels); count gate: Micro NOT_LIVE, Minute must hold close < 6922.25; Engine 6 advisory, wave-read inputs handle the blank Micro. Minor / Intermediate / Primary unchanged.
 - Placeholder effectiveFromUtc 2026-12-18T02:00Z: manager sets merge + a few min. #940 not closed (owner decides).
+
+## 2026-12-18 — Engine 6 Manager (ChatGPT): independent direction permission rebuild, isolated
+- Owner: final Engine 6 permission authority, independent price direction check after E3/E4 agree; don't over-tighten; ES Master 50–61 deferred; "start programming". Issue #446 comments 7847829978/7847918730. Rule sheet first: `docs/engines/ENGINE6.md`.
+- Branch `engine6-direction-rebuild-20261218`: pure `logic/engine6/directionRebuild/evaluateDirectionPermission.js`, normalized draft contract, no runtime importer, old gate/GO lock untouched, no official permissions or execution. Fresh running opposite move stands down; aligned running move adds no candle wait; non-running/stale has no veto; fresh aligned 10m fallback plus E3 structural-break receipt for a known opposite non-running parent is a research interpretation. No ES Master vote.
+- Synthetic tests 39/39 passed locally; CI workflow synthetic only. No historical performance claim and no historical replay run. Draft PR #959 opened; no merge, deploy, flags, orders or data changes.
+- Waits: Engine 3 exact new output/adapter contract, Engine 4 independent evidence and Engine 29 source mapping; owner-approved multi-month test sheet, history coverage, replay and independent exact-head audit. Final production permission must preserve existing safety without GO-lock resurrection.
+
+## 2026-12-18 — Engine 6 Manager: PR #959 review revision (no authority)
+- Owner #960 11:05/11:08 AZ: no running move allows E3/E4-qualified trades; E29 v2 is candidate veto source subject to replay; AI belongs to E3 only. Default B now veto-only; missing/stale market evidence abstains and is logged. No ES Master or extra 10m/range lock.
+- Variant D isolated behind a named research-only function; break validation checks current visit/candidate plus visit and parent start times. Exact source adapter fields still pending. Receipt records variant and market vote.
+- 43/43 synthetic tests pass; historical measurement now includes minutes/points of veto after the move best. No historical run. Live GO-lock/GO-limit precedence regressions explicitly deferred to separate integration PR. Isolated draft only; no merge, deploy, flags, orders or production changes.

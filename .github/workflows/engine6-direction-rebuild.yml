@@ -1,0 +1,20 @@
+name: Engine 6 direction rebuild shadow tests
+on:
+  pull_request:
+    paths:
+      - 'services/core/logic/engine6/directionRebuild/**'
+      - 'services/core/tests/engine6DirectionRebuild.test.js'
+      - '.github/workflows/engine6-direction-rebuild.yml'
+  workflow_dispatch:
+jobs:
+  direction-shadow:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check services/core/logic/engine6/directionRebuild/evaluateDirectionPermission.js
+      - run: node --test services/core/tests/engine6DirectionRebuild.test.js
