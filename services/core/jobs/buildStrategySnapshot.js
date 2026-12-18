@@ -132,6 +132,7 @@ import { engine3V8Enabled } from "../logic/engine3/v8/decide.js";
 import { v8Dir as engine3V8Dir, readLedger as readEngine3V8Ledger, ledgerForDecision as engine3V8LedgerForDecision,
   appendLedger as appendEngine3V8Ledger, logChange as logEngine3V8Change } from "../logic/engine3/v8/v8Store.js";
 import { readEngine29ForEngine4 as readEngine29FeedForEngine3V8 } from "../logic/engine29/forEngine4/readEngine29ForEngine4.js";
+import { resolveContractPreference as resolveEsContractForEngine3V8 } from "../providers/futuresContractSelection.js";
 import {
   engine3V7LiveEnabled,
   buildEngine3V7LiveGateForCycle,
@@ -9203,6 +9204,12 @@ patchedConfluence.context.reaction.paperScalpReaction =
       try { zoneInventory = readZonesForEngine3Next(); } catch { zoneInventory = null; }
       let engine29Feed = null;
       try { engine29Feed = readEngine29FeedForEngine3V8({ nowMs }); } catch { engine29Feed = null; }
+      // The ES contract the price feed serves (same rule as /api/v1/futures/ohlc: ES_CONTRACT_OVERRIDE, else nearest -> not named).
+      let esContract = null, esContractSource = null;
+      try {
+        const pref = resolveEsContractForEngine3V8("ES", { env: process.env, nowMs });
+        if (pref?.kind === "OVERRIDE") { esContract = pref.resolvedSymbol; esContractSource = `PRICE_FEED_${pref.envName}`; }
+      } catch (e) { esContractSource = `PRICE_FEED_${e?.code || "CONTRACT_ERROR"}`; }
       const { record } = runEngine3V8Cycle({
         engine26LocationCandidate,
         engine26ReactionHandoff,
@@ -9221,6 +9228,8 @@ patchedConfluence.context.reaction.paperScalpReaction =
         fill: engine6V2Enabled(process.env)
           ? (() => { try { const r = readWorkingOrderStore(goLimitFile(process.env)); return r.status === "CORRUPT" ? null : v8FillFromStore(r.store); } catch { return null; } })()
           : null,
+        contract: esContract,
+        contractSource: esContractSource,
       });
       patchedConfluence.context.reaction.engine3V8 = record;
       appendEngine3V8Ledger(dir, record.ledgerUpdates, nowMs);

@@ -29,7 +29,7 @@ test("switch is OFF by default", () => {
 
 test("cycle: no Engine 22 read -> the cage blocks (owner Dec 7); record carries identity and the Engine 26 visit", () => {
   const { record } = runEngine3V8Cycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, engine26Location: E26LOC, bars5m: B5,
-    currentPrice: 7211, evaluationTimeMs: END, engine29Feed: CARD_OK, zoneInventory: INV });
+    currentPrice: 7211, evaluationTimeMs: END, engine29Feed: CARD_OK, zoneInventory: INV, contract: "ESH7", contractSource: "PRICE_FEED_ES_CONTRACT_OVERRIDE" });
   assert.equal(record.schema, "engine3.v8.record.v1");
   assert.equal(record.call, "WAIT");
   assert.deepEqual(record.allowedCalls, ["WAIT"]);
@@ -37,6 +37,7 @@ test("cycle: no Engine 22 read -> the cage blocks (owner Dec 7); record carries 
   assert.equal(record.identity.zoneId, "z-7186");
   assert.equal(record.identity.visitId, "E26V-1");
   assert.equal(record.identity.contract, "ESH7");
+  assert.equal(record.identity.contractSource, "PRICE_FEED_ES_CONTRACT_OVERRIDE");
   assert.equal(record.engine26.approachSide, "BELOW");
 });
 
@@ -72,4 +73,15 @@ test("ledger store: append, latest entry per key wins, 7-day window, day log onl
   assert.equal(logChange(dir, rec, now + MIN), false, "same state: no new line");
   assert.equal(logChange(dir, { ...rec, call: "LONG" }, now + 2 * MIN), true);
   assert.equal(readDay(dir, "2026-12-18").length, 2);
+});
+
+test("contract comes from the PRICE FEED, never Engine 29; an Engine 29 reading for another contract = Active Move unknown", () => {
+  const { record } = runEngine3V8Cycle({ engine26LocationCandidate: CAND, engine26ReactionHandoff: HAND, engine26Location: E26LOC, bars5m: B5,
+    currentPrice: 7211, evaluationTimeMs: END, engine29Feed: CARD_OK, zoneInventory: INV });
+  assert.equal(record.identity.contract, null, "price feed did not name it -> null, not Engine 29's ESH7");
+  assert.equal(record.identity.contractSource, "PRICE_FEED_DID_NOT_NAME_IT");
+  const am = activeMoveForV8({ latest: { contract: "ESZ6", activeMove: { value: "UP", phase: "RUNNING" } } }, "ESH7");
+  assert.equal(am.value, "UNKNOWN");
+  assert.equal(am.reason, "ENGINE29_CONTRACT_ESZ6_NOT_PRICE_FEED_ESH7");
+  assert.equal(activeMoveForV8({ latest: { contract: "ESH7", activeMove: { value: "UP", phase: "RUNNING" } } }, "ESH7").value, "UP");
 });
