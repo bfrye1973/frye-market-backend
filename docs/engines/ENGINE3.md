@@ -27,6 +27,7 @@ Owner: "Lock this in so you don't forget these rules. I like this a lot." · "we
 - Pullback to buy vs a real reversal; the bigger trend (the AI chart reader reads the whole chart every 10 minutes).
 - Is it a range? (AI Range Judge test approved, ~$30, after the code.)
 
+**The AI caller (owner Dec 18 13:12 "i agree with a lets do that"):** at every zone (v8 healthy, Engine 26 at the zone), once per 10m picture moment, the AI makes the full call (LONG / SHORT / WAIT, or the hold-just-outside exception) from v8's facts (Engine 22 Submicro first) + the chart pictures, choosing only from the cage's choices (anything else = WAIT). SHADOW: saved next to the code's call (agree / disagree), changes nothing. Brian's labelled examples: `docs/engine3/v8ai/EXAMPLES.md`; owner-approved lessons: `docs/engine3/v8ai/LESSONS.md`. Cost approved ~$1–3/day (caps: 150 calls, $10/day). Switch `ENGINE3_V8_AI_ENABLED`. Routes `/api/v1/engine3/v8/ai/{latest,day}`.
 **Until the AI earns the job (shadow first, scored, Brian switches):** the code's own strict caller runs as the live version, inside the cage:
 - a side TAKES the midline (was on the other side first, then a 10m close across) + **one more 10m close holds** → GO;
 - the GO's 10m close is inside the drawn zone and no more than **25% of the zone width** past the midline (owner start setting; entry test decides);
