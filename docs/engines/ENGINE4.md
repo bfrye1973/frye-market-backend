@@ -98,3 +98,11 @@ Owner: "build it right", start using it within days, not weeks. Code: `services/
 - After hours (Sunday open, overnight, pre-market, post-close) a bar needs **≥ 1.3× normal** for its time slot to count. Regular session stays **1.0×**.
 - Why: the Dec 17 00:05 short confirmed on a 1.11× bar. Dec 6–18 big overnight moves started at a median 2.2× (12 of 16 at ≥ 1.5×), so they still pass.
 - Dec 16–17 night check: 2-bar confirmations 23 → 15; the 00:05 sellers read is gone; the 02:30–02:40 buyers run is kept.
+
+### PROPOSED (not approved yet): Engine 4 must be fresh at Engine 3's GO (Dec 18 2026)
+Rule sheet change, written for the owner's OK before any code.
+- **Rule:** when Engine 3 v8 makes a GO, Engine 4 counts as confirming it only if (1) Engine 4 is `<SIDE>_CONFIRMED` on the same side and the same visit (`zoneId` + side; visitId when both engines have one), and (2) Engine 4's **last same-side qualifying 5m bar closed no more than 20 minutes before the GO's 10m candle close** (the GO's two 10m candles). An older confirmation does not count, even if it is still on.
+- **Which candles decide:** completed 5m bars only, never a bar that closes after the GO candle.
+- **What does not change:** start (2 adjacent qualifying bars), end (other side confirms, 2 quiet bars, visit ends, 60 min), volume floors (1.0× regular, 1.3× after hours).
+- **Replay Dec 11–18 (10 Engine 3-style GOs at owner zones; approximate: no Active Move lock, no strong-break GOs, own visit tracking):** in all 7 GOs where Engine 4 was confirmed, its last same-side bar was ≤ 10 min old (4 W, 2 L, 1 flat). The rule would have blocked **none**. The existing "2 quiet bars end it" rule already keeps confirmations fresh. One case was confirmed 45 min before the GO but refreshed 10 min before it.
+- **So:** this is a safety rail, not an edge. It stops a worst case (a stale confirmation backing a late GO) and costs nothing in the replay. Engine 6 applies it; Engine 4 publishes `lastSideBarMs` (already in its state) on the record.
