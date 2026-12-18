@@ -1400,3 +1400,9 @@ Newest at the bottom. One short entry per work session.
 - ABC watch: two temporary 30-min scheduled tasks (:03 / :33) end Fri 12/18 15:00 AZ; the hourly watch was not paused (auto mode blocked; owner not asked yet).
 - Next: build step (1) of §11 in shadow, replay 12/16–12/17, show the owner.
 
+
+## 2026-12-17 — Engine 22 Recorder: Minute (ii) + Submicro A DOWN + Micro blank (PR #956 reworked)
+- Owner 12/17 17:45–18:03 AZ on the Wave Reader proposal 17:50 AZ: Minute (i) complete 6922.25 → 7276.75 (inner (1) from 6948.75, owner 18:03 "yes wave 1 start at 6948.75": (3) 110.00 > (1) 109.75, so P1.2 passes; from 6922.25 it would fail). Minute (ii) DOWN six boxes; Submicro A DOWN six boxes from 7276.75; Micro blank ("micro stays blank i guess for now").
+- The earlier #956 version (Submicro A from 6922.25, owner 16:34) is replaced on the same branch. Own stages + own touch block (bars after 12/17 14:00 AZ only; Submicro and blank Micro skip the general A8 ladder). Real bars: Submicro 0.236 7235.25 touched (16:20 AZ low 7231.00 first), A low so far 7226.25; Minute boxes untouched.
+- Readers: Engine 3 v7 / Engine 29 read Submicro A DOWN (6 levels); count gate: Micro NOT_LIVE, Minute must hold close < 6922.25; Engine 6 advisory, wave-read inputs handle the blank Micro. Minor / Intermediate / Primary unchanged.
+- Placeholder effectiveFromUtc 2026-12-18T02:00Z: manager sets merge + a few min. #940 not closed (owner decides).
