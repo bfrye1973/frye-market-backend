@@ -196,7 +196,9 @@ test("sheet rows: A:F History layout, one row per anchor, tab by degree", () => 
     // 12/15 16:08 AZ: the owner Submicro (B) 7126.00 (12/15 00:20) sits on the 14:59 bot-count Submicro A start point (same point / status).
     "submicro-o1215-b-end-7062-25",
     // 12/16 06:17 AZ: the owner Micro (0)/(A)/(B) sit on the 12/15 Submicro (A)/(B) points (same point / status).
-    "micro-o1216-a-start-7133-00", "micro-o1216-a-end-6975-00", "micro-o1216-b-end-7062-25"];
+    "micro-o1216-a-start-7133-00", "micro-o1216-a-end-6975-00", "micro-o1216-b-end-7062-25",
+    // 12/18 09:23 AZ: the Minute (i) start / inner (0)-(3) points of the 12/18 count sit on the 12/17 count's points (same point / status).
+    "minute-r1218-i-start-6858-50", "minute-r1218-w1-start-6885-00", "minute-r1218-w1-end-6994-75", "minute-r1218-w2-low-6955-75", "minute-r1218-w3-high-7213-00"];
   assert.deepEqual(sheetRowsFromAnchors(fileDoc.anchors).map(r => r.anchorId), fileDoc.anchors.filter(a => !a.timeConflict && !reviewOnly.includes(a.id)).map(a => a.id));
   assert.equal(SHEET_HISTORY_COLUMNS.length, 6);
   for (const r of rows) assert.equal(r.values.length, 6);
@@ -285,7 +287,9 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
     "submicro-o1215-a-start-7133-00", "submicro-o1215-a-end-6975-00", "submicro-o1215-c-end-6893-75", "micro-o1216-c-end-6858-50",
     "submicro-o1216-w1-start-6858-50", "submicro-o1216-w1-end-6954-00", "submicro-o1216-w2-low-6885-00",
     "minute-r1217-i-start-6858-50", "minute-r1217-w1-start-6885-00", "minute-r1217-w1-end-6994-75", "minute-r1217-w2-low-6955-75", "minute-r1217-w3-high-7065-75",
-    "minute-r1217-w4-low-7036-75", "minute-r1217-i-end-7213-00"]); // no Sheet read given: every 12/01-12/11 change is proposed
+    "minute-r1217-w4-low-7036-75", "minute-r1217-i-end-7213-00",
+    // 12/18: the first five minute.r1218 points sit on minute.r1217 points (same point / status): review only, no duplicate row.
+    "minute-r1218-w4-low-7154-75", "minute-r1218-i-end-7296-25"]); // no Sheet read given: every 12/01-12/11 change is proposed
   assert.deepEqual(parsed.skipped, []);
   // Same point as an earlier row (date/time/price): a new status -> its own row, reported for review; the same status (both
   // SUPERSEDED after the 12/03 degree recount) -> review only, no duplicate row.
@@ -307,7 +311,10 @@ test("CLI prints JSON rows; fails closed (no rows) on an invalid file", () => {
      ["submicro-o1215-b-end-7062-25", "WAVE_LABEL_DIFFERS", "SUPERSEDED", "SUPERSEDED", "REVIEW_ONLY_NO_ROW"],
      ["micro-o1216-a-start-7133-00", "WAVE_LABEL_DIFFERS", "OWNER_APPROVED", "OWNER_APPROVED", "REVIEW_ONLY_NO_ROW"],
      ["micro-o1216-a-end-6975-00", "WAVE_LABEL_DIFFERS", "OWNER_APPROVED", "OWNER_APPROVED", "REVIEW_ONLY_NO_ROW"],
-     ["micro-o1216-b-end-7062-25", "WAVE_LABEL_DIFFERS", "OWNER_APPROVED", "OWNER_APPROVED", "REVIEW_ONLY_NO_ROW"]]);
+     ["micro-o1216-b-end-7062-25", "WAVE_LABEL_DIFFERS", "OWNER_APPROVED", "OWNER_APPROVED", "REVIEW_ONLY_NO_ROW"],
+     // 12/18: the 12/18 count re-uses the 12/17 points; two carry a new label ((0) = (1) start; (3) end on the 12/17 (i) end point): review only.
+     ["minute-r1218-w1-start-6885-00", "WAVE_LABEL_DIFFERS", "OWNER_APPROVED", "OWNER_APPROVED", "REVIEW_ONLY_NO_ROW"],
+     ["minute-r1218-w3-high-7213-00", "WAVE_LABEL_DIFFERS", "OWNER_APPROVED", "OWNER_APPROVED", "REVIEW_ONLY_NO_ROW"]]);
   out = "";
   assert.equal(runCli(["--file", writeTmp("bad.json", "{")], {log: s => { out += s; }}), 1);
   assert.deepEqual(JSON.parse(out), {ok: false, anchorSource: ANCHOR_SOURCE_FALLBACK, errors: ["FILE_UNREADABLE_OR_NOT_JSON"], rows: []});

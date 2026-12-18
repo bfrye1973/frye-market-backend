@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {parseOwnerAnchorAzTimeV1} from "../anchors/readOwnerAnchorsV1.js";
-import {buildW4CTargetsV1,MINUTE_II_1215_STAGE,SUBMICRO_ABC_END_1215B_STAGE,MICRO_ABC_END_1216_STAGE,P4_END_1216_STAGES,SUBMICRO_C_1215_STAGE,MICRO_DOWN_1215_STAGE,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE,MICRO_B_1214_STAGE,SUBMICRO_C_IN_MICRO_B_1214_STAGE,SUBMICRO_A_1217_STAGE,MICRO_BLANK_1217_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
+import {buildW4CTargetsV1,MINUTE_II_1215_STAGE,SUBMICRO_ABC_END_1215B_STAGE,MICRO_ABC_END_1216_STAGE,P4_END_1216_STAGES,SUBMICRO_C_1215_STAGE,MICRO_DOWN_1215_STAGE,SUBMICRO_RED_B_STAGE,SUBMICRO_RED_A_ABC_POINTS_FAILED_STAGE,MICRO_B_1214_STAGE,SUBMICRO_C_IN_MICRO_B_1214_STAGE,SUBMICRO_A_1217_STAGE,SUBMICRO_A_1218_STAGE,MICRO_BLANK_1217_STAGE} from "./buildOwnerNov29LowerDegreeResearchV1.js";
 import {evaluateMinuteW2CWaveEndV1,minuteW2CContextV1,minuteW2CStoreIdV1} from "./minuteW2CWaveEndV1.js";
 import {SUBMICRO_W2_IN_W3_STAGE,evaluateSubmicro2V1,submicro2ContextV1,submicro2StoreIdV1,cLowBreachV1,cLowBreachStoreIdV1,C_LOW_BREACH_STATES,
   SUBMINUTE_W2_STAGE,SUBMICRO_SUPERSEDED_STAGE,completionLevelsStatusV1,firstCloseAboveV1} from "./minuteIiiSubmicro2V1.js";
@@ -1102,7 +1102,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     if(nov29?.schema==="engine22.ownerNov29LowerDegreeResearch.v1"){
       for(const degree of ["micro","submicro"]){
         const w5Card=nov29[degree],oldW5Card=oldNov29?.schema===nov29.schema?oldNov29[degree]:null;
-        if(w5Card?.stage===SUBMICRO_C_1215_STAGE||w5Card?.stage===MICRO_DOWN_1215_STAGE||w5Card?.stage===SUBMICRO_ABC_END_1215B_STAGE||w5Card?.stage===MICRO_ABC_END_1216_STAGE||w5Card?.stage===P4_END_1216_STAGES.submicro||w5Card?.stage===SUBMICRO_A_1217_STAGE||w5Card?.stage===MICRO_BLANK_1217_STAGE)continue; // owner 12/15 bot count (12/17 Submicro A: own block below; 12/17 Micro blank: no levels)
+        if(w5Card?.stage===SUBMICRO_C_1215_STAGE||w5Card?.stage===MICRO_DOWN_1215_STAGE||w5Card?.stage===SUBMICRO_ABC_END_1215B_STAGE||w5Card?.stage===MICRO_ABC_END_1216_STAGE||w5Card?.stage===P4_END_1216_STAGES.submicro||w5Card?.stage===SUBMICRO_A_1217_STAGE||w5Card?.stage===SUBMICRO_A_1218_STAGE||w5Card?.stage===MICRO_BLANK_1217_STAGE)continue; // owner 12/15 bot count (12/17 Submicro A: own block below; 12/17 Micro blank: no levels)
         // Owner recount 12/06 (from 21:01Z): C targets of the Minute (iv) C leg = support, completed 10m LOW <= level from the
         // B-high bar on; levels at or above the owner C low are TOUCHED by OWNER_C_LOW. Nothing else runs on this card.
         if(PARENT_C_STAGES.has(w5Card?.stage)){
@@ -1348,14 +1348,14 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
         }
       }
     }
-    // Owner 12/17 17:45-18:03 AZ (decision minute-ii-submicro-a-20261217): Minute (ii) DOWN and Submicro A DOWN, both from the Minute (i)
+    // Owner 12/17 17:45-18:03 AZ / 12/18 09:21-09:25 AZ (decisions minute-ii-submicro-a-20261217 / -20261218): Minute (ii) DOWN and Submicro A DOWN, both from the Minute (i)
     // end bar. Only completed 10m bars AFTER the (i) end bar count (the general A8 ladder skips these stages): a low that reaches a box =
     // TOUCHED, the lowest low = low so far. From the decision time: a 10m CLOSE above the (i) end = (i) not done (Minute) / A wrong
     // (Submicro): count void, back to the (i) card; a 10m CLOSE below the (i) start = Minute count dead, owner recounts (alerts, not stops).
     // A wick alone is neither. Recomputed from the bars window each evaluation.
     for(const deg of ["minute","submicro"]){
       const cd=nov29?.[deg];
-      if(cd?.minuteIiSubmicroA1217!==true)continue;
+      if(cd?.minuteIiSubmicroA!==true)continue; // 12/17 and 12/18 cards (same shape)
       const top=deg==="minute"?cd.w1NotDone:cd.aWrongIf,E=finite(top?.price),H=deg==="minute"?finite(cd.hardLimit?.price):null,P=deg==="submicro"?finite(cd.parentMustHold?.price):null;
       const decMs=Date.parse(cd.ownerDecision?.fromUtc??""),p=deg==="minute"?cd.w1?.high:cd.aStart;
       const fromMs=p?.dateAz&&p?.timeAz?Date.parse(`${p.dateAz}T${String(p.timeAz).padStart(5,"0")}:00-07:00`):NaN;
