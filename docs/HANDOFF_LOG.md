@@ -1426,3 +1426,9 @@ Newest at the bottom. One short entry per work session.
 - Card: Minute (i) 6922.25 → 7383.75 (461.50), (ii) DOWN boxes 7274.75 / 7207.50 / 7153.00 / 7098.50 / 7021.00 / 6922.25 (hard limit, display only). Lines: (i) not done = 10m close above 7383.75; kill = close below 6922.25. Own touch block (bars after the 10:20 AZ (i) end bar).
 - Submicro W5 still CANDIDATE (no 10m close below 7346.75 yet), so no Minor change; Micro blank. #958 left open (outdated).
 
+
+## 2026-12-18 — Engine 22 Recorder (scheduled :45 run): Submicro a-b-c DOWN after W5 + Minute (i) end confirmed (branch `engine22-submicro-abc-down-20261218`)
+- Owner 12/18 ~12:42 AZ on #475 ("Yes it topped out at 7383.75 ... submicro abc fib into micro a fib") on the Wave Reader proposal 12:44 AZ; standing OK (trial days). Submicro W5 COMPLETE at 7383.75.
+- Submicro card: a 7383.75 → 7348.50 (10:50), b 7368.50 (12:00), c DOWN boxes 7346.75 / 7333.25 / 7323.75 / 7311.50; wrong if a 10m close above 7383.75 (readerInvalidation). Own touch block (bars from the decision time). No waveEnd on the c card.
+- CASCADE (owner 11:13 AZ): Wave Reader AI said Minute = (i) end owner-confirmed, no number change; Minor = no change. Built that only.
+- NOT built: Micro (A) DOWN (Micro is outside the trial standing OK; origin 7236.00 vs 6922.25 needs the owner's pick). Micro stays blank. Owner addendum 12:45 (when c ends → Micro (B) UP) is a NEXT row only, no numbers.

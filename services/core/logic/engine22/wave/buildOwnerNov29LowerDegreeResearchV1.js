@@ -4,7 +4,7 @@
 // Published only from the owner decision time forward (never backfilled into Replay).
 // Anchor prices/times come from services/core/data/engine22/owner-anchors.json (Engine 22 Recorder);
 // built-in fallback values are used if that file is missing or invalid.
-import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1, minuteIiSubmicroA1217FromUtcV1, submicroW5Up1218FromUtcV1, minuteIi1218FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
+import {minuteIi1215FromUtcV1, microSubmicro1215FromUtcV1, submicroOwner1215bFromUtcV1, microOwner1216FromUtcV1, p4End1216FromUtcV1, submicro123Owner1216FromUtcV1, minuteIiSubmicroA1217FromUtcV1, submicroW5Up1218FromUtcV1, minuteIi1218FromUtcV1, submicroAbcDown1218FromUtcV1, minuteIEndConfirmed1218FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {getOwnerAnchors, parseOwnerAnchorAzTimeV1, RECOUNT_UTC, W2_ABC_UTC, RECOUNT_1206_UTC, RECOUNT_1207_UTC, RECOUNT_1208_UTC, OWNER_INVALIDATION_1208_UTC, SUBMINUTE_ABC_1208_UTC, TRIANGLE_1209_UTC, SUBMICRO_TRIANGLE_ROLES, P14_1211_UTC, CARD_LADDER_SIX_BOX_FALLBACK_UTC, cardLadderSixBoxFromUtcV1, SUBMICRO_RED_A_ABC_FALLBACK_UTC, submicroRedAAbcFromUtcV1, MICRO_AB_1214_FALLBACK_UTC, microAb1214FromUtcV1, stopLineOff1214FromUtcV1} from "../anchors/readOwnerAnchorsV1.js";
 import {SUBMICRO_P14_C_RETEST_STAGE, SUBMICRO_P14_POINTS_FAILED_STAGE, MINUTE_W2_END_P14_A_STAGE} from "./p14AbcAfterLowV1.js";
 import {SUBMICRO_TRIANGLE_WAIT_STAGE, SUBMICRO_TRIANGLE_POINTS_FAILED_STAGE, SUBMINUTE_NO_COUNT_STAGE} from "./submicroTriangleWaitV1.js";
@@ -2490,6 +2490,67 @@ export function applySubmicroW5Up1218V1(cards, card, dec, t) {
     submicroW5Up1218: true, researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false };
   return { ...cards, submicro };
 }
+// Owner 12/18 ~12:42 AZ (decision submicro-abc-down-20261218; issue #475): "Yes it topped out at 7383.75. No make micro a down fibs, then
+// submicro abc fib into micro a fib" on the Wave Reader proposal 12:44 AZ (CANDIDATE). SUBMICRO only: W5 UP COMPLETE at its high (role
+// submicro.r1218.w5.high = the a start); a-b-c DOWN: a low, b high, c DOWN boxes = b - a x 0.618 / 1.0 / 1.272 / 1.618 (0.25 rounding;
+// Submicro cap 1.618). Wrong if a 10m close above the a start (count void, owner recounts; Engine 3 v7 reads it via readerInvalidation).
+// The Micro (A) DOWN part of the proposal is NOT built here (Micro stays blank). Any P1 / shape break = no change (fail closed).
+export const SUBMICRO_ABC_DOWN_1218_STAGE = "SUBMICRO_C_DOWN_AFTER_W5_1218";
+const SUBMICRO_ABC_1218_RATIOS = [0.618, 1, 1.272, 1.618];
+export function applySubmicroAbcDown1218V1(cards, card, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const ok = a => a && typeof a.price === "number" && Number.isFinite(a.price);
+  const a0 = card?.["submicro.r1218.w5.high"], a1 = card?.["submicro.r1218c.a.end"], b1 = card?.["submicro.r1218c.b.high"];
+  if (![a0, a1, b1].every(ok)) return cards;
+  if (!(a1.price < b1.price && b1.price < a0.price)) return cards; // b between the a low and the a start
+  const at = a => ({ price: a.price, dateAz: a.dateAz ?? null, timeAz: a.timeAz ?? null });
+  const ms = a => Date.parse(`${a.dateAz}T${String(a.timeAz).padStart(5, "0")}:00-07:00`);
+  if (!(ms(a0) < ms(a1) && ms(a1) < ms(b1))) return cards; // a start -> a low -> b high in time order
+  const aLen = tick(a0.price - a1.price), bLen = tick(b1.price - a1.price), B = b1.price;
+  const levels = SUBMICRO_ABC_1218_RATIOS.map(r => { const price = tick(B - aLen * r);
+    return { key: `c.${String(Math.round(r * 1000)).padStart(4, "0")}`, ratio: r, label: `a x ${r.toFixed(3)} ${f2(price)}`, price, basis: "a", levelType: "C_TARGET_FROM_B",
+      status: "WATCH", notWaveEnding: false }; }).slice(0, 6);
+  if (!levels.every(l => l.ratio <= 1.618 && l.price < B)) return cards;
+  const wrong = { price: a0.price, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(a0.price)}`, status: "WATCHING", fromUtc: dec.fromUtc, ruleId: "SUBMICRO_ABC_ABOVE_A_START",
+    label: `WRONG IF a 10m close above the a start ${f2(a0.price)} (count void, owner recounts; alert, not a stop)` };
+  const stopOff = cards.submicro?.killRule ?? { price: a0.price, type: "CLOSE_ABOVE", timeframe: "10m", rule: `10m close above ${f2(a0.price)}`, ownerRemoved: true,
+    label: "Stop-new-trades line removed by the owner (12/14 15:03 AZ) — back when the owner sets it" };
+  const pub = { ownerDecision: { id: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz, quotes: dec.quotes ?? [] }, publishFromUtc: dec.fromUtc, publishedAtUtc: dec.fromUtc,
+    callBy: dec.callBy ?? "WAVE_READER", callAz: dec.callAz ?? null, callLabel: dec.callLabel ?? null, callStatus: dec.callStatus ?? "CANDIDATE", ownerDirected: true };
+  const submicro = { degree: "submicro", activeWave: "C", direction: "DOWN", stage: SUBMICRO_ABC_DOWN_1218_STAGE, status: "SUBMICRO_C_DOWN_DEVELOPING",
+    headline: `SUBMICRO a-b-c DOWN after W5 ${f2(a0.price)} (owner: W5 topped out): a ${f2(a0.price)} -> ${f2(a1.price)}, b ${f2(B)}, c DOWN in progress`,
+    parentDegree: "micro", parentWave: "A", parentLabel: "Inside Micro (A) DOWN (owner 12:42 AZ; the Micro card stays blank until the owner picks its origin)", parentConfirmed: false,
+    priorWave: { wave: "W5", direction: "UP", status: "COMPLETE", end: { ...at(a0), waveEndStatus: "CONFIRMED" }, label: `Submicro W5 UP COMPLETE at ${f2(a0.price)} (owner 12/18 12:42 AZ "Yes it topped out at 7383.75")` },
+    aStart: at(a0), aLow: at(a1), bHigh: at(b1), aLength: aLen, bLength: bLen, bRatioOfA: Math.round(bLen / aLen * 100) / 100,
+    waves: [{ wave: "A", mark: "a", from: at(a0), to: at(a1), length: aLen, status: "COMPLETE" },
+      { wave: "B", mark: "b", from: { price: a1.price }, to: at(b1), length: bLen, status: "COMPLETE" },
+      { wave: "C", mark: "c", from: { price: B }, to: null, status: "DEVELOPING" }],
+    fibMethod: "C_TARGETS_FROM_B", fibSource: "engine22.submicroAbcDown1218",
+    levelsLabel: `c DOWN BOXES from b ${f2(B)}: b - a ${f2(aLen)} x 0.618 / 1.000 / 1.272 / 1.618 (Submicro cap 1.618)`, levels,
+    invalidation: wrong, mustHold: wrong, readerInvalidation: wrong, aWrongIf: wrong, structuralReference: a0.price, structuralReferenceLabel: wrong.label, killRule: stopOff,
+    expectedNext: { active: true, after: "c ENDS", label: "After c ends: Micro (A) DOWN ends at the c low; Micro (B) UP from there (owner 12:45 AZ; no numbers until the c low is set)" },
+    next: { status: "AFTER_C", label: "NEXT: Micro (B) UP from the c low — not started; numbers only once the c low is set (owner confirms)",
+      rows: [{ wave: "B", mark: "Micro (B)", direction: "UP", status: "NOT_STARTED", displayOnly: true, label: "Micro (B) UP from the c low (display only)", levels: [] }], levels: [] },
+    supersedes: { stage: cards.submicro?.stage ?? null }, ...pub,
+    submicroAbcDown1218: true, researchOnly: true, noExecution: true, noPermissionCreated: true, completionConfirmed: false };
+  return { ...cards, submicro };
+}
+// CASCADE (owner 11:13 AZ) on the owner's 12:42 AZ "Yes it topped out at 7383.75" (decision minute-i-end-confirmed-20261218): Submicro W5
+// complete = Minute (i) end OWNER-CONFIRMED on the 12/18 Minute card. Status only: no number, box or line price changes; (ii) stays CANDIDATE
+// until a 10m close below Submicro W4. A 10m close above the (i) end = EMERGENCY recount (P16), same line and ruleId.
+export function applyMinuteIEndConfirmed1218V1(cards, dec, t) {
+  if (!cards || !dec || !(t >= dec.fromMs)) return cards;
+  const m = cards.minute;
+  if (m?.stage !== MINUTE_II_1218_STAGE || !m.w1?.high || !m.w1NotDone) return cards;
+  const E = m.w1.high.price;
+  const minute = { ...m, w1: { ...m.w1, high: { ...m.w1.high, waveEndStatus: "CONFIRMED" } }, w1End: { ...m.w1End, status: "CONFIRMED", confirmedBy: "OWNER", confirmedAtUtc: dec.fromUtc },
+    waves: m.waves.map(w => w.wave === 1 ? { ...w, inner: Array.isArray(w.inner) ? w.inner.map(x => x.wave === 5 ? { ...x, status: "COMPLETE" } : x) : w.inner } : w),
+    headline: m.headline.replace("(i) end CANDIDATE", "(i) end OWNER-CONFIRMED"),
+    w1NotDone: { ...m.w1NotDone, label: `EMERGENCY RECOUNT (P16) if a 10m close above ${f2(E)} (the (i) top is owner-confirmed)` },
+    iEndConfirmed: { decisionId: dec.id, fromUtc: dec.fromUtc, quote: dec.quote, quoteAz: dec.quoteAz, label: `Minute (i) end ${f2(E)} owner-confirmed (Submicro W5 complete)` },
+    minuteIEndConfirmed1218: true };
+  return { ...cards, minute };
+}
 export const SUBMICRO_C_1215_STAGE = "SUBMICRO_C_DOWN_BOT_COUNT_1215";
 export const MICRO_DOWN_1215_STAGE = "MICRO_DROP_RUNNING_1215";
 const SUBMICRO_C_1215_RATIOS = [0.618, 0.786, 1, 1.272, 1.382, 1.618];
@@ -2615,7 +2676,11 @@ export function buildOwnerNov29LowerDegreeResearchV1({ symbol = "ES", evaluation
   // Owner 12/18 ~11:00 AZ: Submicro W1-W5 UP, W5 end CANDIDATE 7383.75 ESH7 with the W5 boxes (Submicro only; point in time).
   const recount9 = recount8 ? applySubmicroW5Up1218V1(recount8, card, submicroW5Up1218FromUtcV1(anchors), t) : null;
   // Owner 12/18 12:03-12:04 AZ: Minute (i) 6922.25 -> 7383.75 ESH7 (end CANDIDATE), (ii) DOWN six boxes (Minute only; point in time).
-  const recount = recount9 ? applyMinuteIi1218V1(recount9, card, minuteIi1218FromUtcV1(anchors), t) : null;
+  const recount10 = recount9 ? applyMinuteIi1218V1(recount9, card, minuteIi1218FromUtcV1(anchors), t) : null;
+  // Owner 12/18 ~12:42 AZ: Submicro W5 complete; Submicro a-b-c DOWN with the c boxes (Submicro only; point in time).
+  const recount11 = recount10 ? applySubmicroAbcDown1218V1(recount10, card, submicroAbcDown1218FromUtcV1(anchors), t) : null;
+  // CASCADE (owner 11:13 AZ): Minute (i) end owner-confirmed, status only (point in time).
+  const recount = recount11 ? applyMinuteIEndConfirmed1218V1(recount11, minuteIEndConfirmed1218FromUtcV1(anchors), t) : null;
   return {
     schema: OWNER_NOV29_LOWER_DEGREE_SCHEMA,
     publicationType: "OWNER_WORKING_RESEARCH_ONLY",
