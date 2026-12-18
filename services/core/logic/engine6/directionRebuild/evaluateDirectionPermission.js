@@ -4,6 +4,7 @@
 // by validated, independently sourced adapters (not implemented here).
 export const INPUT_SCHEMA = "engine6.directionRebuild.input.v1";
 export const RECEIPT_SCHEMA = "engine6.directionRebuild.observation.v1";
+export const VARIANTS = Object.freeze({ VETO_ONLY: "VETO_ONLY", TEN_MIN_PROOF: "TEN_MIN_PROOF" });
 export const SOURCES = Object.freeze({
   engine3: "ENGINE3_REBUILD",
   engine4: "ENGINE4",
@@ -52,10 +53,16 @@ function liveReadProblem(live, identity, asOfMs) {
   return null;
 }
 
-function validStructuralBreak(engine3, direction) {
+// Trial normalization only. Engine 3 owns the break; its exact wire contract
+// still needs review. No structure-break evidence is required by VETO_ONLY.
+function validStructuralBreak(engine3, activeMove, identity, direction) {
   const b = engine3.structureBreak;
   return isObj(b) && b.confirmed === true && b.direction === direction &&
-    isTime(b.completedAtMs) && b.completedAtMs <= engine3.lastCompletedAtMs;
+    b.visitId === identity.visitId && b.candidateId === identity.candidateId &&
+    isTime(engine3.visitStartedAtMs) && isTime(activeMove.establishedAtMs) &&
+    isTime(b.completedAtMs) && b.completedAtMs >= engine3.visitStartedAtMs &&
+    b.completedAtMs >= activeMove.establishedAtMs &&
+    b.completedAtMs <= engine3.lastCompletedAtMs;
 }
 
 /**
@@ -65,14 +72,26 @@ function validStructuralBreak(engine3, direction) {
  * separate owner approval and independent review.
  */
 export function evaluateDirectionPermission(input) {
+  return evaluate(input, VARIANTS.VETO_ONLY);
+}
+
+// Explicit research entry point. No input flag or runtime option can select
+// this variant through the default evaluator.
+export function evaluateTenMinuteProofResearch(input) {
+  return evaluate(input, VARIANTS.TEN_MIN_PROOF);
+}
+
+function evaluate(input, variant) {
   const reasons = [];
   let candidateDirection = null;
   let independentDirection = null;
   let evidenceSource = null;
+  let marketVote = "ABSTAINS";
   let marketEvidence = null;
   const asOfMs = isTime(input?.asOfMs) ? input.asOfMs : null;
   const finish = (wouldAllow = false) => Object.freeze({
     schema: RECEIPT_SCHEMA,
+    variant,
     asOfMs,
     shadowOnly: true,
     noPermissionCreated: true,
@@ -82,6 +101,7 @@ export function evaluateDirectionPermission(input) {
     candidateDirection,
     independentDirection,
     evidenceSource,
+    marketVote,
     marketEvidence,
     reasonCodes: Object.freeze([...reasons]),
   });
@@ -139,15 +159,21 @@ export function evaluateDirectionPermission(input) {
     independentDirection = activeMove.state;
     evidenceSource = SOURCES.activeMove;
     if (independentDirection !== desired) {
+      marketVote = "OPPOSES";
       reasons.push("OPPOSES_RUNNING_ACTIVE_MOVE");
       return finish();
     }
+    marketVote = "SUPPORTS";
     reasons.push("ALIGNED_WITH_RUNNING_ACTIVE_MOVE");
     return finish(true);
   }
 
-  // Non-running, stale, absent and ended moves have no veto. The alternative
-  // positive 10m read is an explicit research variant (see test sheet).
+  // The default abstains outside a fresh RUNNING move. This is not positive
+  // market confirmation: E3/E4 and inherited safety already qualified.
+  reasons.push(moveProblem ? "ACTIVE_MOVE_UNAVAILABLE" : "NO_RUNNING_MOVE");
+  if (variant === VARIANTS.VETO_ONLY) return finish(true);
+
+  // Variant D only: ask for additional 10m proof. Never used by the default.
   // RANGE can carry a direction field, but it is not directional proof.
   if (liveProblem || !["IMPULSE", "HOLDING"].includes(liveTenMinute.state) ||
       !isPriceSide(liveTenMinute.direction)) {
@@ -157,6 +183,7 @@ export function evaluateDirectionPermission(input) {
   independentDirection = liveTenMinute.direction;
   evidenceSource = SOURCES.liveTenMinute;
   if (independentDirection !== desired) {
+    marketVote = "OPPOSES";
     reasons.push("LIVE_10M_DIRECTION_DISAGREES");
     return finish();
   }
@@ -164,10 +191,11 @@ export function evaluateDirectionPermission(input) {
   // the reversal case here. Engine 3 owns structural-break evidence; E6
   // never re-implements pivots or adds another 30m candle wait.
   if (!moveProblem && isPriceSide(activeMove.state) && activeMove.state !== desired &&
-      !validStructuralBreak(engine3, candidateDirection)) {
+      !validStructuralBreak(engine3, activeMove, identity, candidateDirection)) {
     reasons.push("WAIT_FOR_ENGINE3_CONFIRMED_STRUCTURE_BREAK");
     return finish();
   }
+  marketVote = "SUPPORTS";
   reasons.push("ALIGNED_WITH_FRESH_LIVE_10M");
   return finish(true);
 }

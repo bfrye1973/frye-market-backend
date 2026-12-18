@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  INPUT_SCHEMA, RECEIPT_SCHEMA, SOURCES, evaluateDirectionPermission,
+  INPUT_SCHEMA, RECEIPT_SCHEMA, SOURCES, VARIANTS, evaluateDirectionPermission, evaluateTenMinuteProofResearch,
 } from "../logic/engine6/directionRebuild/evaluateDirectionPermission.js";
 
 // Synthetic times, synthetic identities only. No saved market records.
@@ -30,8 +30,9 @@ function fixture(side = "LONG") {
     liveTenMinute: { ...receipt(SOURCES.liveTenMinute, marketIdentity), direction: priceSide, state: "HOLDING" },
   };
 }
-function check(input, expected, reason) {
-  const result = evaluateDirectionPermission(input);
+function check(input, expected, reason, evaluator = evaluateDirectionPermission) {
+  const result = evaluator(input);
+  assert.equal(result.variant, evaluator === evaluateTenMinuteProofResearch ? VARIANTS.TEN_MIN_PROOF : VARIANTS.VETO_ONLY);
   assert.equal(result.schema, RECEIPT_SCHEMA);
   assert.equal(result.decision, expected ? "WOULD_ALLOW" : "WOULD_STAND_DOWN");
   assert.equal(result.shadowOnly, true);
@@ -53,6 +54,7 @@ for (const direction of ["LONG", "SHORT"]) {
     input.liveTenMinute.direction = opposite;
     const r = check(input, true, "ALIGNED_WITH_RUNNING_ACTIVE_MOVE");
     assert.equal(r.evidenceSource, SOURCES.activeMove);
+    assert.equal(r.marketVote, "SUPPORTS");
     assert.equal(r.candidateDirection, direction);
   });
   test(`${direction}: opposite fresh running move denies even when 10m supports`, () => {
@@ -60,51 +62,65 @@ for (const direction of ["LONG", "SHORT"]) {
     input.activeMove.state = opposite;
     const r = check(input, false, "OPPOSES_RUNNING_ACTIVE_MOVE");
     assert.equal(r.independentDirection, opposite);
+    assert.equal(r.marketVote, "OPPOSES");
+    check(input, false, "OPPOSES_RUNNING_ACTIVE_MOVE", evaluateTenMinuteProofResearch);
   });
-  test(`${direction}: fading reversal qualifies on E3 structural break and fresh 10m`, () => {
-    const input = fixture(direction);
-    Object.assign(input.activeMove, { state: opposite, phase: "FADING" });
-    input.engine3.structureBreak = { confirmed: true, direction, completedAtMs: NOW - 20 };
-    const r = check(input, true, "ALIGNED_WITH_FRESH_LIVE_10M");
-    assert.equal(r.evidenceSource, SOURCES.liveTenMinute);
-  });
-  test(`${direction}: fading does not auto-approve reversal without structural proof`, () => {
-    const input = fixture(direction);
-    Object.assign(input.activeMove, { state: opposite, phase: "FADING" });
-    check(input, false, "WAIT_FOR_ENGINE3_CONFIRMED_STRUCTURE_BREAK");
-  });
-  test(`${direction}: stale opposite move does not veto fresh aligned live direction`, () => {
-    const input = fixture(direction);
-    Object.assign(input.activeMove, { state: opposite, stale: true });
-    const r = check(input, true, "ALIGNED_WITH_FRESH_LIVE_10M");
-    assert.equal(r.marketEvidence.activeMove, null);
-    assert.equal(r.marketEvidence.activeMoveUnavailable, "UNHEALTHY_OR_STALE");
-  });
-  test(`${direction}: stale active move cannot confirm a trade with unavailable 10m`, () => {
-    const input = fixture(direction);
-    input.activeMove.stale = true;
-    input.liveTenMinute = null;
-    check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE");
-  });
-  test(`${direction}: no running move, fresh 10m supports the trade`, () => {
+  for (const phase of ["FADING", "INSIDE_RANGE", "STALLED_IN_RANGE"]) {
+    test(`${direction}: opposite ${phase} does not veto, even with 10m RANGE`, () => {
+      const input = fixture(direction);
+      Object.assign(input.activeMove, { state: opposite, phase });
+      input.liveTenMinute.state = "RANGE";
+      const r = check(input, true, "NO_RUNNING_MOVE");
+      assert.equal(r.marketVote, "ABSTAINS");
+      assert.equal(r.independentDirection, null);
+      assert.equal(r.evidenceSource, null);
+      assert.equal(r.marketEvidence.liveTenMinute.state, "RANGE");
+      check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE", evaluateTenMinuteProofResearch);
+    });
+  }
+  test(`${direction}: NONE/NEGOTIATING with 10m RANGE allows by default but not variant D`, () => {
     const input = fixture(direction);
     Object.assign(input.activeMove, { state: "NONE", phase: "NEGOTIATING" });
-    input.liveTenMinute.state = "IMPULSE";
-    check(input, true, "ALIGNED_WITH_FRESH_LIVE_10M");
+    input.liveTenMinute.state = "RANGE";
+    check(input, true, "NO_RUNNING_MOVE");
+    check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE", evaluateTenMinuteProofResearch);
   });
-  test(`${direction}: non-running parent never positively confirms by itself`, () => {
-    const input = fixture(direction);
-    input.activeMove.phase = "STALLED_IN_RANGE";
-    input.liveTenMinute.state = "RANGE"; // retains same direction in card
-    check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE");
+  test(`${direction}: missing, stale and ended moves do not veto qualified candidates`, () => {
+    for (const move of [null, undefined, {...fixture(direction).activeMove, state: opposite, stale: true},
+      {...fixture(direction).activeMove, state: "NONE", phase: null}]) {
+      const input = fixture(direction);
+      input.activeMove = move;
+      input.liveTenMinute = null;
+      const reason = move?.state === "NONE" ? "NO_RUNNING_MOVE" : "ACTIVE_MOVE_UNAVAILABLE";
+      const r = check(input, true, reason);
+      assert.equal(r.marketVote, "ABSTAINS");
+      assert.equal(r.independentDirection, null);
+      if (reason === "ACTIVE_MOVE_UNAVAILABLE") assert.ok(r.marketEvidence.activeMoveUnavailable);
+      check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE", evaluateTenMinuteProofResearch);
+    }
   });
-  test(`${direction}: safety denial cannot be resurrected by aligned evidence or a prior GO`, () => {
+  test(`${direction}: safety denial is respected in both variants`, () => {
     const input = fixture(direction);
     input.safety.clear = false;
-    input.priorPermission = { allowed: true, locked: true };
     check(input, false, "EXISTING_SAFETY_NOT_CLEAR");
+    check(input, false, "EXISTING_SAFETY_NOT_CLEAR", evaluateTenMinuteProofResearch);
   });
 }
+
+test("market abstention never substitutes for candidate qualification or safety", () => {
+  for (const [key, patch, reason] of [
+    ["engine3", {go: false}, "ENGINE3_NO_ELIGIBLE_GO"],
+    ["engine4", {confirmed: false}, "ENGINE4_NO_CONFIRMED_SIDE"],
+    ["safety", {clear: false}, "EXISTING_SAFETY_NOT_CLEAR"],
+  ]) {
+    const input = fixture();
+    input.activeMove = null;
+    input.liveTenMinute = null;
+    Object.assign(input[key], patch);
+    check(input, false, reason);
+    check(input, false, reason, evaluateTenMinuteProofResearch);
+  }
+});
 
 test("waiting or ineligible E3 is never upgraded", () => {
   for (const patch of [{ go: false }, { entryOk: false }, { direction: "WAIT" }, { go: "true" }]) {
@@ -196,10 +212,13 @@ test("wrong contract, future market evidence or v3 never supplies a veto or conf
     const input = fixture();
     input.activeMove.state = "DOWN";
     Object.assign(input.activeMove, patch);
-    const r = check(input, true, "ALIGNED_WITH_FRESH_LIVE_10M");
+    const r = check(input, true, "ACTIVE_MOVE_UNAVAILABLE");
     assert.equal(r.marketEvidence.activeMove, null);
+    assert.equal(r.marketVote, "ABSTAINS");
+    check(input, true, "ALIGNED_WITH_FRESH_LIVE_10M", evaluateTenMinuteProofResearch);
     input.liveTenMinute = null;
-    check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE");
+    check(input, true, "ACTIVE_MOVE_UNAVAILABLE");
+    check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE", evaluateTenMinuteProofResearch);
   }
 });
 test("a stale or future 10m receipt cannot supply fallback direction", () => {
@@ -212,21 +231,24 @@ test("a stale or future 10m receipt cannot supply fallback direction", () => {
     const input = fixture();
     input.activeMove = null;
     Object.assign(input.liveTenMinute, patch);
-    check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE");
+    check(input, true, "ACTIVE_MOVE_UNAVAILABLE");
+    check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE", evaluateTenMinuteProofResearch);
   }
 });
 test("independent live 10m opposing the candidate with no running move stands down", () => {
   const input = fixture();
   input.activeMove = null;
   input.liveTenMinute.direction = "DOWN";
-  check(input, false, "LIVE_10M_DIRECTION_DISAGREES");
+  check(input, true, "ACTIVE_MOVE_UNAVAILABLE");
+  check(input, false, "LIVE_10M_DIRECTION_DISAGREES", evaluateTenMinuteProofResearch);
 });
 test("range, consolidation, pullback, no move and unavailable aren't positive fallback confirmation", () => {
   for (const state of ["RANGE", "CONSOLIDATING", "PULLBACK", "NO_MOVE", "UNAVAILABLE"]) {
     const input = fixture();
     input.activeMove = null;
     input.liveTenMinute.state = state;
-    check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE");
+    check(input, true, "ACTIVE_MOVE_UNAVAILABLE");
+    check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE", evaluateTenMinuteProofResearch);
   }
 });
 test("a fresh aligned running move requires no extra 10m vote", () => {
@@ -234,27 +256,65 @@ test("a fresh aligned running move requires no extra 10m vote", () => {
   input.liveTenMinute = null;
   check(input, true, "ALIGNED_WITH_RUNNING_ACTIVE_MOVE");
 });
-test("fresh running move denial cannot be superseded by an earlier GO or structure break", () => {
-  const input = fixture();
-  input.activeMove.state = "DOWN";
-  input.engine3.structureBreak = { confirmed: true, direction: "LONG", completedAtMs: NOW - 20 };
-  input.priorPermission = { allowed: true, locked: true };
-  check(input, false, "OPPOSES_RUNNING_ACTIVE_MOVE");
+// The real GO-lock/GO-limit resurrection regressions require the later
+// integration PR; these pure observation tests cannot prove live precedence.
+function reversalFixture(direction = "LONG") {
+  const input = fixture(direction);
+  Object.assign(input.activeMove, {
+    state: direction === "LONG" ? "DOWN" : "UP",
+    phase: "FADING", establishedAtMs: NOW - 100,
+  });
+  input.engine3.visitStartedAtMs = NOW - 50;
+  input.engine3.structureBreak = {
+    confirmed: true, direction, completedAtMs: NOW - 20,
+    candidateId: identity.candidateId, visitId: identity.visitId,
+  };
+  return input;
+}
+for (const direction of ["LONG", "SHORT"]) {
+  test(`${direction}: variant D accepts a current-visit break after the parent started`, () => {
+    const input = reversalFixture(direction);
+    check(input, true, "NO_RUNNING_MOVE");
+    const r = check(input, true, "ALIGNED_WITH_FRESH_LIVE_10M", evaluateTenMinuteProofResearch);
+    assert.equal(r.marketVote, "SUPPORTS");
+    assert.equal(r.evidenceSource, SOURCES.liveTenMinute);
+  });
+  test(`${direction}: variant D rejects old, other-visit, wrong-side or future breaks`, () => {
+    for (const patch of [
+      { completedAtMs: 1 }, { completedAtMs: NOW - 60 },
+      { completedAtMs: NOW - 1 }, { completedAtMs: null },
+      { candidateId: "old-candidate" }, { visitId: "old-visit" },
+      { candidateId: undefined }, { visitId: undefined },
+      { confirmed: false }, { direction: direction === "LONG" ? "SHORT" : "LONG" },
+    ]) {
+      const input = reversalFixture(direction);
+      Object.assign(input.engine3.structureBreak, patch);
+      check(input, true, "NO_RUNNING_MOVE");
+      check(input, false, "WAIT_FOR_ENGINE3_CONFIRMED_STRUCTURE_BREAK", evaluateTenMinuteProofResearch);
+    }
+  });
+  test(`${direction}: variant D rejects missing visit or parent time, or a pre-parent break`, () => {
+    for (const patch of [
+      input => delete input.engine3.visitStartedAtMs,
+      input => delete input.activeMove.establishedAtMs,
+      input => { input.activeMove.establishedAtMs = NOW - 10; },
+      input => delete input.engine3.structureBreak,
+    ]) {
+      const input = reversalFixture(direction);
+      patch(input);
+      check(input, true, "NO_RUNNING_MOVE");
+      check(input, false, "WAIT_FOR_ENGINE3_CONFIRMED_STRUCTURE_BREAK", evaluateTenMinuteProofResearch);
+    }
+  });
+}
+test("input cannot opt into strict research variant", () => {
+  const input = reversalFixture();
+  input.variant = VARIANTS.TEN_MIN_PROOF;
+  input.liveTenMinute.state = "RANGE";
+  check(input, true, "NO_RUNNING_MOVE");
+  check(input, false, "WAIT_FOR_FRESH_DIRECTION_EVIDENCE", evaluateTenMinuteProofResearch);
 });
-test("invalid structural-break evidence doesn't qualify a fading reversal", () => {
-  for (const structureBreak of [
-    { confirmed: true, direction: "SHORT", completedAtMs: NOW - 20 },
-    { confirmed: true, direction: "LONG", completedAtMs: NOW + 1 },
-    { confirmed: false, direction: "LONG", completedAtMs: NOW - 20 },
-    { confirmed: true, direction: "LONG", completedAtMs: null },
-  ]) {
-    const input = fixture();
-    Object.assign(input.activeMove, { state: "DOWN", phase: "FADING" });
-    input.engine3.structureBreak = structureBreak;
-    check(input, false, "WAIT_FOR_ENGINE3_CONFIRMED_STRUCTURE_BREAK");
-  }
-});
-test("ES Master score and previous permission cannot create or block an observation", () => {
+test("ES Master score has no vote", () => {
   for (const score of [0, 50, 55, 61, 100]) {
     const input = fixture();
     input.esMaster = score;
