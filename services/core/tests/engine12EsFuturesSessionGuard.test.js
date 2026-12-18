@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { readEsSnapshotBytes } from "../logic/replay/esReplayFiles.js";
 
 import {
   evaluateEsFuturesSession,
@@ -331,10 +332,7 @@ test(
       );
 
       const text =
-        fs.readFileSync(
-          result.file,
-          "utf8"
-        );
+        readEsSnapshotBytes(result.file).toString("utf8");
 
       const replay =
         JSON.parse(

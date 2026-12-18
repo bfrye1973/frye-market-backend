@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { readEvidenceBytes } from "./readEvidenceFile.js";
+import { isEsSnapshotFileName, esSnapshotTimeFromName, parseEsSnapshot } from "../replay/esReplayFiles.js";
 
 const toMinutes = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(2));
 
@@ -28,9 +29,9 @@ export function listArchivedTimes(root, date) {
     return null;
   }
   if (st.isSymbolicLink() || !st.isDirectory()) return { policyRefused: true };
-  return fs.readdirSync(dayDir)
-    .filter((n) => /^\d{4}\.json$/.test(n))
-    .map((n) => n.slice(0, 4))
+  return [...new Set(fs.readdirSync(dayDir)
+    .filter((n) => isEsSnapshotFileName(n))
+    .map((n) => esSnapshotTimeFromName(n)))]
     .sort();
 }
 
@@ -62,7 +63,10 @@ export function lookupReplayWindow({ root, date, time, windowMinutes }) {
     });
   }
 
-  const file = path.join(root, date, selectedTime + ".json");
+  const plainFile = path.join(root, date, selectedTime + ".json");
+  // Plain JSON first, then the compressed copy (Dec 10 2026 storage change).
+  const file = fs.existsSync(plainFile) ? plainFile : plainFile + ".gz";
+  const fileName = path.basename(file);
   let lst;
   try {
     lst = fs.lstatSync(file);
@@ -84,7 +88,7 @@ export function lookupReplayWindow({ root, date, time, windowMinutes }) {
 
   let replay;
   try {
-    replay = JSON.parse(raw.bytes.toString("utf8"));
+    replay = parseEsSnapshot(file, raw.bytes);
   } catch {
     return fail(500, "REPLAY_FILE_CORRUPT", { sha256: raw.sha256 });
   }
@@ -105,7 +109,7 @@ export function lookupReplayWindow({ root, date, time, windowMinutes }) {
     },
     provenance: {
       replayRoot: "ENGINE12_ES_REPLAY_ROOT",
-      replayRelativePath: date + "/" + selectedTime + ".json",
+      replayRelativePath: date + "/" + fileName,
       sha256: raw.sha256,
       sha256Scope: "EXACT_BYTES_READ_AND_PARSED_FOR_THIS_RESPONSE",
       byteLength: raw.byteLength,
