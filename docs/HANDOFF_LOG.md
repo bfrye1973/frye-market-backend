@@ -1426,3 +1426,9 @@ Newest at the bottom. One short entry per work session.
 - Card: Minute (i) 6922.25 → 7383.75 (461.50), (ii) DOWN boxes 7274.75 / 7207.50 / 7153.00 / 7098.50 / 7021.00 / 6922.25 (hard limit, display only). Lines: (i) not done = 10m close above 7383.75; kill = close below 6922.25. Own touch block (bars after the 10:20 AZ (i) end bar).
 - Submicro W5 still CANDIDATE (no 10m close below 7346.75 yet), so no Minor change; Micro blank. #958 left open (outdated).
 
+
+## 2026-12-18 — Engine 3 Manager (Claude): v8 wired into the snapshot in SHADOW (branch `engine3-v8-wiring-20261218`)
+- Owner 12:05: "we will not be using old engine 3 code, we will start using your new code"; 12:47 "yes" to the wiring PR + the review fixes. PRs #961 (§00) and #962 (v8.1) merged 12:05 on the owner's word.
+- v8.2: Engine 22 count OK is a cage lock (killed or not read = no new trading, owner Dec 7); AI hold-just-outside exception only with the Active Move RUNNING that way; `entryArea` for a live-price check by Engine 6/8; fill counts only for this GO inside its 60 min; `go.how`; identity (contract, candidate, zone, visit) passed through; Engine 29 feed STALE = unknown.
+- Wiring: `ENGINE3_V8_ENABLED` (default OFF) runs v8 each snapshot cycle (deep 5m -> 10m, Engine 26 zone + visit, Engine 22 card, Engine 29 feed, owner zones), publishes `confluence.context.reaction.engine3V8`, keeps the GO ledger + day log under `/var/data/replay/engine3/v8`, routes `/api/v1/engine3/v8/{latest,day,ledger}`. Nothing reads it for permission. The old `next` engine is untouched until Brian switches.
+- Not wired yet: Engine 8 fill hand-off (an unfilled GO ends after 60 min — safe); Engine 6 reading v8 (Engine 6 team); dashboard card (frontend). Trading OFF.

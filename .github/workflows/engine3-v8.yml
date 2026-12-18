@@ -7,6 +7,10 @@ on:
       - "services/core/logic/engine3/v8/**"
       - "services/core/logic/engine3/v7/zoneBuffer.js"
       - "services/core/tests/engine3V8.test.js"
+      - "services/core/tests/engine3V8Live.test.js"
+      - "services/core/routes/engine3V8.js"
+      - "services/core/jobs/buildStrategySnapshot.js"
+      - "services/core/server.js"
       - ".github/workflows/engine3-v8.yml"
   workflow_dispatch: {}
 
@@ -25,7 +29,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - run: npm install --ignore-scripts --no-audit --no-fund
       - name: Syntax
-        run: for file in logic/engine3/v8/*.js; do node --check "$file"; done
+        run: |
+          for file in logic/engine3/v8/*.js; do node --check "$file"; done
+          node --check routes/engine3V8.js
+          node --check jobs/buildStrategySnapshot.js
+          node --check server.js
       - name: Tests (locked owner cases 001-003 + rules)
-        run: node --test tests/engine3V8.test.js
+        run: node --test tests/engine3V8.test.js tests/engine3V8Live.test.js
