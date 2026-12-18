@@ -2398,7 +2398,8 @@ export function applyMinuteIiSubmicroA1217V1(cards, card, dec, t) {
     levelsLabel: `A RETRACE OF (5) ${f2(F)} -> ${f2(E)} (${f2(lenA)}); C boxes only after B prints`, levels: sLevels,
     retraceStandard: { fromUtc: RETRACE_STANDARD_FROM_UTC, ratios: sLevels.map(l => l.ratio), confirmPoints: C_CONFIRM_POINTS, cTagsAfterB: true,
       label: "One list: retracement of the prior impulse (six boxes)" },
-    invalidation: sWrong, mustHold: sWrong, aWrongIf: sWrong, parentMustHold: hard, killRule: stopOff(cards.submicro),
+    // readerInvalidation = the line Engine 3 v7 reads (owner 12/17 18:30 AZ: A is wrong on a 10m close ABOVE the A start, not the removed stop line).
+    invalidation: sWrong, mustHold: sWrong, aWrongIf: sWrong, readerInvalidation: sWrong, parentMustHold: hard, killRule: stopOff(cards.submicro),
     expectedNext: { active: true, after: "A ENDS", wave: "B", direction: "UP", label: "B UP after A (display only; no numbers until A ends); C boxes only after B prints" },
     next: { status: "AFTER_A", label: "NEXT: B UP after A — not started; no numbers until A ends",
       rows: [{ wave: "B", mark: "B", direction: "UP", status: "NOT_STARTED", displayOnly: true, label: "B UP after A (display only)", levels: [] }], levels: [] },

@@ -1356,7 +1356,7 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
     for(const deg of ["minute","submicro"]){
       const cd=nov29?.[deg];
       if(cd?.minuteIiSubmicroA1217!==true)continue;
-      const top=deg==="minute"?cd.w1NotDone:cd.aWrongIf,E=finite(top?.price),H=deg==="minute"?finite(cd.hardLimit?.price):null;
+      const top=deg==="minute"?cd.w1NotDone:cd.aWrongIf,E=finite(top?.price),H=deg==="minute"?finite(cd.hardLimit?.price):null,P=deg==="submicro"?finite(cd.parentMustHold?.price):null;
       const decMs=Date.parse(cd.ownerDecision?.fromUtc??""),p=deg==="minute"?cd.w1?.high:cd.aStart;
       const fromMs=p?.dateAz&&p?.timeAz?Date.parse(`${p.dateAz}T${String(p.timeAz).padStart(5,"0")}:00-07:00`):NaN;
       const bms=b=>{const r=b?.time??b?.t;const n=typeof r==="string"&&!/^\d+$/.test(r)?Date.parse(r):Number(r);return Number.isFinite(n)?(n<1e11?n*1000:n):NaN;};
@@ -1378,11 +1378,17 @@ function applyA8FibTouches(root,{previousWavelength,currentPrice,bars10m,evaluat
           cd.countVoid={reason:deg==="minute"?"MINUTE_I_NOT_DONE":"SUBMICRO_A_WRONG_CLOSE_ABOVE",since:closeUtc,close:b.c,line:E,label:lbl};
           cd.status=deg==="minute"?"MINUTE_I_NOT_DONE":"COUNT_VOID";cd.headline=`${deg.toUpperCase()} — ${lbl}`;
           const br={...top,status:"BROKEN",brokenAtUtc:closeUtc};
-          if(deg==="minute")cd.w1NotDone=br;else{cd.aWrongIf=br;cd.invalidation=br;cd.mustHold=br;}
+          if(deg==="minute")cd.w1NotDone=br;else{cd.aWrongIf=br;cd.invalidation=br;cd.mustHold=br;cd.readerInvalidation=br;}
         }else if(H!==null&&b.c<H){
           const lbl=`10m close ${b.c.toFixed(2)} below the (i) start ${H.toFixed(2)}: count dead, owner recounts`;
           cd.countDead={reason:"MINUTE_II_CLOSE_BELOW_I_START",line:H,closeUtc,close:b.c,label:lbl};
           cd.status="COUNT_DEAD";cd.headline=`MINUTE — COUNT DEAD: ${lbl}`;cd.hardLimit={...cd.hardLimit,status:"BROKEN",brokenAtUtc:closeUtc};cd.invalidation=cd.hardLimit;cd.mustHold=cd.hardLimit;
+        }else if(P!==null&&b.c<P){
+          // Reviewer #957 note 1: the Minute (ii) hard limit is the parent must hold of Submicro A. When the Minute count dies, the
+          // Submicro A count is void too (readers cancel through countVoid; its own reader line stays the A wrong-if).
+          const lbl=`10m close ${b.c.toFixed(2)} below the Minute (i) start ${P.toFixed(2)}: Minute count dead, Submicro A void, owner recounts`;
+          cd.countVoid={reason:"SUBMICRO_A_PARENT_MINUTE_COUNT_DEAD",since:closeUtc,close:b.c,line:P,label:lbl};
+          cd.status="COUNT_VOID";cd.headline=`SUBMICRO — ${lbl}`;cd.parentMustHold={...cd.parentMustHold,status:"BROKEN",brokenAtUtc:closeUtc};
         }
       }
     }
