@@ -1445,3 +1445,7 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-18 — Engine 4 Lead: after-hours floor 1.3×
 - Branch engine4-afterhours-1p3-20261218: v8 `afterHoursMinRelVol 1.3` (regular 1.0×), `minRelVolFor()`, tests 34/34. Read Engine 3 v8 (#962/#966/#968/#970) to line up: Engine 3 GO = 10m take + hold; Engine 6 still needs Engine 4 volume. Waits on owner: merge outside a zone.
+## 2026-12-18 14:06 AZ — Engine 3 Manager: Trader View v8 card preview (PR #973)
+- Built the Engine 3 v8 Trader View card with the owner's 8 items. Off by default; shows only with `?engine3=v8` or `TRADER_VIEW_ENGINE3=v8`. Display only.
+- Engine 4 (#446) asked for the GO candle close time and the GO end reason: both already in the v8 record (`go.startMs` = GO candle close time; `go.lastEnded.reason`). Visit match: zone + side first, visit ID as backup (agreed).
+- Waits on owner: approve the preview, then merge #973 (outside a zone) and set `TRADER_VIEW_ENGINE3=v8`; the dashboard app also needs to show the new fields (cage, AI).

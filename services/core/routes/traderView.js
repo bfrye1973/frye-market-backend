@@ -13,6 +13,20 @@
 // - Meter cached 15s (it self-calls OHLC for 5 timeframes; don't hammer it)
 
 import express from "express";
+import { showEngine3V8 } from "../logic/traderView/engine3V8Card.js";
+import { v8Dir, azDate } from "../logic/engine3/v8/v8Store.js";
+
+/** The newest Engine 3 v8 AI call saved today (or yesterday), or null. Never throws. */
+export function latestEngine3V8AiCall(dir = v8Dir(), nowMs = Date.now()) {
+  for (const d of [azDate(nowMs), azDate(nowMs - 86400e3)]) {
+    try {
+      const day = path.join(dir, "ai", d);
+      const files = fs.readdirSync(day).filter((f) => /^\d{4}\.json$/.test(f)).sort();
+      if (files.length) return JSON.parse(fs.readFileSync(path.join(day, files.at(-1)), "utf8"));
+    } catch { /* none that day */ }
+  }
+  return null;
+}
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -113,7 +127,9 @@ export function createTraderViewRouter({
 
       const [meter, openTrade] = await Promise.all([cachedMeter(), getOpenTrade()]);
       e3History = updateEngine3DirectionHistory(e3History, read.snapshot, { startedAt: new Date(now()).toISOString() });
-      const view = buildTraderView({ snapshot: read.snapshot, meter, nowMs: now(), reactionHistory: directionHistoryView(e3History), openTrade });
+      const v8 = showEngine3V8({ query: req.query });
+      const view = buildTraderView({ snapshot: read.snapshot, meter, nowMs: now(), reactionHistory: directionHistoryView(e3History), openTrade,
+        engine3V8: v8, engine3V8Ai: v8 ? latestEngine3V8AiCall() : null });
       return res.json(view);
     } catch (err) {
       console.error("[/api/v1/trader-view] error:", err?.stack || err);

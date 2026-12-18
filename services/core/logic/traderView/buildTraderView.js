@@ -14,6 +14,7 @@
 //   BLOCKED a rule says no       INFO     context only
 
 import { isEngine3NextLive, buildReactionNext } from "./engine3NextCard.js";
+import { buildReactionV8 } from "./engine3V8Card.js";
 import { isEngine3V7Live, buildReactionV7, buildParticipationV8, buildPermissionV7, checklistV7, zoneDistances } from "./engine3V7Cards.js";
 
 export const TRADER_VIEW_SCHEMA = "traderView.v1";
@@ -828,7 +829,7 @@ export function buildEngine3NextView(node) {
     lastGo: r.lastGo ? { side: r.lastGo.side, signal: r.lastGo.signal, endReason: r.lastGo.endReason, endMs: r.lastGo.endMs } : null };
 }
 
-export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.now(), reactionHistory = null, openTrade = null } = {}) {
+export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.now(), reactionHistory = null, openTrade = null, engine3V8 = false, engine3V8Ai = null } = {}) {
   const node = snapshot?.strategies?.[TRADER_VIEW_STRATEGY] || null;
   const asOfMs = ms(snapshot?.now);
   const ageMs = asOfMs != null ? Math.max(0, nowMs - asOfMs) : null;
@@ -849,7 +850,9 @@ export function buildTraderView({ snapshot = null, meter = null, nowMs = Date.no
   const location = buildLocation(node, price, nowMs);
   const reactionV5 = buildReaction(node, nowMs, { reactionHistory });
   const participationOld = buildParticipation(node, nowMs);
-  const reaction = nextLive ? buildReactionNext({ node, section, nowMs, oldEngine3: reactionV5 })
+  // Engine 3 v8 card (owner Dec 18 14:01): shown when TRADER_VIEW_ENGINE3=v8 or ?engine3=v8 (preview). Display only.
+  const reaction = engine3V8 ? buildReactionV8({ node, section, nowMs, oldEngine3: reactionV5, aiCall: engine3V8Ai })
+    : nextLive ? buildReactionNext({ node, section, nowMs, oldEngine3: reactionV5 })
     : v7Live ? buildReactionV7({ node, section, nowMs, oldEngine3: reactionV5 }) : reactionV5;
   const participation = v7Live ? buildParticipationV8({ node, section, nowMs, legacy: participationOld }) : participationOld;
   const permission = v7Live ? buildPermissionV7({ node, section, nowMs }) : buildPermission(node, nowMs);
