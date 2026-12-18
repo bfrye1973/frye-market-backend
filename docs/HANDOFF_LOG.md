@@ -1449,3 +1449,8 @@ Newest at the bottom. One short entry per work session.
 - Built the Engine 3 v8 Trader View card with the owner's 8 items. Off by default; shows only with `?engine3=v8` or `TRADER_VIEW_ENGINE3=v8`. Display only.
 - Engine 4 (#446) asked for the GO candle close time and the GO end reason: both already in the v8 record (`go.startMs` = GO candle close time; `go.lastEnded.reason`). Visit match: zone + side first, visit ID as backup (agreed).
 - Waits on owner: approve the preview, then merge #973 (outside a zone) and set `TRADER_VIEW_ENGINE3=v8`; the dashboard app also needs to show the new fields (cage, AI).
+
+## 2026-12-18 — Engine 1 Learner (scheduled daily run)
+- Up day (7218.5–7383.75). Visits: 7186–7226 +17.3 (top edge, from above), 7268–7308 −8.3 (from below, A2), 7335.25–7373.25 −0.4 on the way up / +8.4 from above. Avg 8.6 today, running 11.2 over 39 visits (target ≤ 3).
+- New auto lesson A5 (runs stop 4–14 pts short of the next zone's facing edge; today 7383.75 vs 7390). No trades; no Analyst runs; zones file unchanged.
+- Waits on owner: review A1–A5; lesson 7 vs file (7188.75–7230 vs 7186–7226); approach-side (rule 3) and gap-parking (rule 7) notes.
