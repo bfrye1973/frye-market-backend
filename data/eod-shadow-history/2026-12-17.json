@@ -2,7 +2,7 @@
   "ok": true,
   "engine": "engine25.reconstructedEod.v1",
   "mode": "SHADOW_ONLY",
-  "updated_at_utc": "2026-12-17T21:17:58.133017+00:00",
+  "updated_at_utc": "2026-12-18T00:32:01.188872+00:00",
   "completedSessionDate": "2026-12-17",
   "score": 44.6,
   "state": "WEAK",
@@ -20,9 +20,9 @@
     },
     {
       "sector": "Consumer Discretionary",
-      "breadth_pct": 12.5,
+      "breadth_pct": 12.23,
       "momentum_pct": 39.13,
-      "nh": 41,
+      "nh": 40,
       "nl": 287,
       "up": 9,
       "down": 14
@@ -204,12 +204,12 @@
       "symbol": "ES",
       "available": true,
       "state": "RED",
-      "sessionDate": "2026-12-16",
-      "close": 7258.0,
-      "ma10": 7191.1,
-      "ma20": 7265.9375,
-      "ma10Prior": 7213.4,
-      "ma20Prior": 7273.925,
+      "sessionDate": "2026-12-17",
+      "close": 7235.5,
+      "ma10": 7176.925,
+      "ma20": 7264.675,
+      "ma10Prior": 7190.05,
+      "ma20Prior": 7265.4125,
       "ma10Upsloping": false,
       "ma20Upsloping": false
     },
@@ -256,11 +256,11 @@
   "capGroups": {
     "all": {
       "members": 5470,
-      "nh": 578,
+      "nh": 577,
       "nl": 2356,
       "up": 109,
       "down": 46,
-      "breadth_pct": 19.7,
+      "breadth_pct": 19.67,
       "momentum_pct": 70.32,
       "prior": {
         "nh": 441,
@@ -324,11 +324,11 @@
     },
     "unknown": {
       "members": 5391,
-      "nh": 571,
+      "nh": 570,
       "nl": 2311,
       "up": 109,
       "down": 46,
-      "breadth_pct": 19.81,
+      "breadth_pct": 19.78,
       "momentum_pct": 70.32,
       "prior": {
         "nh": 438,
