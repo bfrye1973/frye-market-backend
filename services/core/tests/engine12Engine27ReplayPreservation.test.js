@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { readEsSnapshotBytes } from "../logic/replay/esReplayFiles.js";
 import { runReplayArchive } from "../jobs/archiveEsReplaySnapshot.js";
 
 function engine27() {
@@ -73,7 +74,7 @@ test("preserves full Engine 27 root unchanged", () => {
       markerIndexFile: f.markerIndexFile
     });
     assert.equal(result.replayWritten, true);
-    const text = fs.readFileSync(result.file, "utf8");
+    const text = readEsSnapshotBytes(result.file).toString("utf8");
     const replay = JSON.parse(text);
 
     assert.equal(text, JSON.stringify(replay));
@@ -109,7 +110,7 @@ test("does not manufacture Engine 27 when source omits it", () => {
       replayRoot: f.replayRoot,
       markerIndexFile: f.markerIndexFile
     });
-    const replay = JSON.parse(fs.readFileSync(result.file, "utf8"));
+    const replay = JSON.parse(readEsSnapshotBytes(result.file).toString("utf8"));
     assert.equal(Object.prototype.hasOwnProperty.call(replay, "engine27Strategies"), false);
   } finally {
     fs.rmSync(f.root, { recursive: true, force: true });

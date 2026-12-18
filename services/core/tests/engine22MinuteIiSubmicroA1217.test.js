@@ -94,6 +94,9 @@ test("readers: the shown cards display the ESH7 numbers; Engine 3 v7 / Engine 29
     const r = readSubmicroCard({engine22WaveStrategy: {currentWavelength: cw}, now: T + 60000, r6});
     assert.equal(r.read, true, r.reasonIfNot);
     assert.deepEqual([r.wave, r.direction, r.levels.length, r.levels[0].price], ["A", "DOWN", 6, 7235.25]);
+    // owner 18:30 AZ follow-up: Engine 3 v7 reads the A wrong-if (10m close ABOVE 7276.75), not the removed stop line
+    assert.deepEqual([r.invalidation.price, r.invalidation.when], [7276.75, "CLOSE_ABOVE"]);
+    assert.match(r.text, /invalid on a 10m close above 7276\.75/);
   }
   const e = readSubmicroLevels({engine22WaveStrategy: {currentWavelength: cw}, now: T + 60000, barsContract: "ESH7"});
   assert.deepEqual([e.available, e.wave, e.levelCount], [true, "A", 6]);
@@ -127,4 +130,20 @@ test("touches after the (i) end bar: Submicro 0.236 by a low; close above 7276.7
     ["SUBMICRO_A_WRONG_CLOSE_ABOVE", "BROKEN", "MINUTE_I_NOT_DONE", "MINUTE_I_NOT_DONE"]);
   const d = touch([bar(T + 600000, 6870, 6850, 6855)]);
   assert.deepEqual([d.minute.status, d.minute.countDead.reason, d.minute.mustHold.status], ["COUNT_DEAD", "MINUTE_II_CLOSE_BELOW_I_START", "BROKEN"]);
+});
+
+// Reviewer #957 note 1: when the Minute count dies (10m close below 6922.25 ESH7), the Submicro A card is void too and Engine 3 cancels.
+test("Minute hard limit broken: Minute COUNT_DEAD, Submicro A countVoid, Engine 3 v7 cancels the Submicro read", () => {
+  const p = touch([bar(T + 600000, 6870, 6830, 6900 - K)]); // ESZ6 frame: close 6836.25 = 6900.00 ESH7
+  assert.deepEqual([p.minute.status, p.minute.countDead.reason], ["COUNT_DEAD", "MINUTE_II_CLOSE_BELOW_I_START"]);
+  assert.deepEqual([p.submicro.status, p.submicro.countVoid.reason, p.submicro.parentMustHold.status], ["COUNT_VOID", "SUBMICRO_A_PARENT_MINUTE_COUNT_DEAD", "BROKEN"]);
+  const now = T + 4 * 3600000, cw = applyContractRollDisplayV1({currentWavelength: {ownerNov29LowerDegree: p}, ownerAnchors: A, evaluationTimeMs: now,
+    guard: {status: "OK", barContract: "ESH7", anchorContract: "ESZ6", barContractBasis: "TEST"}});
+  for (const r6 of [false, true]) {
+    const r = readSubmicroCard({engine22WaveStrategy: {currentWavelength: cw}, now, r6});
+    assert.deepEqual([r.read, r.expectation.state, r.expectation.reason], [true, "CANCELLED", "ENGINE22_SUBMICRO_COUNT_VOID"]);
+  }
+  // a close above the line leaves both counts alive
+  const q = touch([bar(T + 600000, 6870, 6850, 6870)]);
+  assert.deepEqual([q.minute.countDead, q.submicro.countVoid], [undefined, undefined]);
 });

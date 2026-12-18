@@ -1407,6 +1407,13 @@ Newest at the bottom. One short entry per work session.
 - Readers: Engine 3 v7 / Engine 29 read Submicro A DOWN (6 levels); count gate: Micro NOT_LIVE, Minute must hold close < 6922.25; Engine 6 advisory, wave-read inputs handle the blank Micro. Minor / Intermediate / Primary unchanged.
 - Placeholder effectiveFromUtc 2026-12-18T02:00Z: manager sets merge + a few min. #940 not closed (owner decides).
 
+## 2026-12-17 — Engine 22 Recorder: Submicro A wrong-if read by Engine 3 v7 (branch `engine22-submicro-a-wrongif-20261217`)
+- After #956 (owner 18:30 AZ "merge now, fix in the next PR"): Engine 3 v7 read the Submicro A DOWN invalidation as the removed stop line (close below 6922.25). Card now carries `readerInvalidation` (= the A wrong-if, 10m close ABOVE 7276.75); Engine 3 v7 `readSubmicroCard` reads it first with its own side (cards without it read as before). Readers of `invalidation.when` (Engine 3 confluence / preOpenBrief / runEngine3V7, Engine 4 context) already handle both sides.
+
+## 2026-12-18 — Engine 22 Recorder: Submicro W5 UP end CANDIDATE 7383.75 (branch `engine22-submicro-w5-up-20261218`, on top of #957)
+- Owner go-ahead in #475 (2026-12-18T18:01:05Z, "put these in submicro now") on the Wave Reader proposal (17:57:26Z). Submicro only (E7). All six points match the 10m wicks; the 09:20 AZ bar order checked on 1m bars (W4 low 7346.75 at 09:20 before the 7361.75 high at 09:28), so W3 = 7360.00.
+- Card: W5 UP, waveEnd CANDIDATE 7383.75; boxes 7381.75 TOUCHED (at the 10:20 bar close) / 7403.50 / 7423.50, nothing ≥ 7438.75. Lines: confirm (close < 7346.75, owner confirms), extending (close > 7383.75), dead (close < 7268.00 = readerInvalidation / mustHold). Own touch block (bars from the decision time).
+- Minute still the dead 12/17 (ii) DOWN card (owner decides); Micro blank; #958 left open (wrong now).
 ## 2026-12-18 — Engine 3 Manager (Claude, new chat): the cage and the AI locked (docs only)
 - Owner locked how Engine 3 works (10:53 AZ): Layer 1 = hard locks in code (at the zone · never against a running ES Active Move · fresh data · Engine 8 stops/size); Layer 2 = the AI's reasoning inside them, learned from his charts. Until the AI earns it in shadow, the strict code caller (midline taken + one held 10m close, 25% location limit, 10m only) is the live version. Written as `docs/engines/ENGINE3.md` §00.
 - Cases: 001 (Dec 16 short from below the zone, must WAIT), 002 (Dec 17 tap of 7268–7308, no short), 003 (Dec 17 night hold at the top of 7186–7226 — the midline rule misses it; the AI should catch it). Project doc `claude/ENGINE3_LOCKED_CASE_TESTS.md`.

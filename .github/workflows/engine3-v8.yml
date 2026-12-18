@@ -1,0 +1,31 @@
+name: engine3-v8
+# Engine 3 v8 (docs/engines/ENGINE3.md §00): the cage + the strict code caller. SHADOW, switch OFF, not wired.
+# Synthetic fixtures only.
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine3/v8/**"
+      - "services/core/logic/engine3/v7/zoneBuffer.js"
+      - "services/core/tests/engine3V8.test.js"
+      - ".github/workflows/engine3-v8.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Syntax
+        run: for file in logic/engine3/v8/*.js; do node --check "$file"; done
+      - name: Tests (locked owner cases 001-003 + rules)
+        run: node --test tests/engine3V8.test.js
