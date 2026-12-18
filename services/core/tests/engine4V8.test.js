@@ -361,7 +361,8 @@ test("twoSidedMode ALTERNATING: 2 adjacent same-side bars after the other side's
 });
 
 test("confirmHold TWO_TO_END: one opposite bar = being tested, two = the other side takes over; 60-min refreshable limit", () => {
-  const MIN = 60000, t0 = Date.parse("2026-12-07T19:50:00Z");
+  // Regular session (10:50 ET start) so the 1.0x regular-hours level applies; after hours has its own test below.
+  const MIN = 60000, t0 = Date.parse("2026-12-07T15:50:00Z");
   const zone = { low: 7186, high: 7226, midline: 7206, band: 6 };
   const mk = (k, o, h, l, c, v) => ({ startMs: t0 + k * 5 * MIN, closeTimeMs: t0 + (k + 1) * 5 * MIN, open: o, high: h, low: l, close: c, volume: v });
   const base = []; for (let k = 0; k < 20; k++) base.push(mk(k, 7215, 7217, 7213, 7215 + (k % 2 ? 0.5 : -0.5), 1000));
@@ -425,4 +426,30 @@ test("record publishes the last completed 5m bars of the visit (side, volume vs 
   assert.equal(v.recentBars.length, 2);
   assert.deepEqual(v.recentBars.map((b) => [b.side, b.qualifies]), [["SELLERS", true], ["SELLERS", true]]);
   assert.ok(v.recentBars[0].relVol >= 1);
+});
+
+import { minRelVolFor, readBar as readBarAH } from "../logic/engine4/v8/volumeRead.js";
+
+test("after hours a bar needs 1.3x normal; the regular session keeps 1.0x (owner Dec 18)", () => {
+  const at = (iso) => Date.parse(iso);
+  assert.equal(minRelVolFor(at("2026-12-17T07:00:00Z")), 1.3);  // 00:00 AZ overnight
+  assert.equal(minRelVolFor(at("2026-12-13T23:05:00Z")), 1.3);  // Sunday open
+  assert.equal(minRelVolFor(at("2026-12-15T13:45:00Z")), 1.3);  // pre-market 08:45 ET
+  assert.equal(minRelVolFor(at("2026-12-15T21:15:00Z")), 1.3);  // post-close 16:15 ET
+  assert.equal(minRelVolFor(at("2026-12-15T15:00:00Z")), 1.0);  // regular 10:00 ET
+  const MIN = 60000;
+  const mkBars = (t0, lastVol) => {
+    const b = []; for (let k = 0; k < 20; k++) b.push({ startMs: t0 + k * 5 * MIN, closeTimeMs: t0 + (k + 1) * 5 * MIN, open: 7100, high: 7102, low: 7098, close: 7100 + (k % 2 ? 0.5 : -0.5), volume: 1000 });
+    b.push({ startMs: t0 + 20 * 5 * MIN, closeTimeMs: t0 + 21 * 5 * MIN, open: 7100, high: 7104, low: 7099.5, close: 7103.5, volume: lastVol });
+    return b;
+  };
+  const cfg = { ...ENGINE4_V8_CONFIG, volumeRule: "MEDIAN20_ONLY" };
+  // Dec 17 00:00 AZ style: 1.11x after hours no longer counts; 1.62x does
+  const night = Date.parse("2026-12-17T05:20:00Z");
+  assert.equal(readBarAH({ bars: mkBars(night, 1110), i: 20, config: cfg }).qualifies, false);
+  assert.equal(readBarAH({ bars: mkBars(night, 1620), i: 20, config: cfg }).qualifies, true);
+  assert.equal(readBarAH({ bars: mkBars(night, 1110), i: 20, config: cfg }).minRelVol, 1.3);
+  // same 1.11x in the regular session still counts
+  const day = Date.parse("2026-12-15T15:00:00Z");
+  assert.equal(readBarAH({ bars: mkBars(day, 1110), i: 20, config: cfg }).qualifies, true);
 });

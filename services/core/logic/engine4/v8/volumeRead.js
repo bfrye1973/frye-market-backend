@@ -4,7 +4,7 @@
 // Inferred from OHLCV only (not real order flow).
 
 import { ENGINE4_V8_CONFIG } from "./engine4V8Config.js";
-import { marketSlotOf } from "./marketClock.js";
+import { marketSlotOf, segmentAt } from "./marketClock.js";
 
 const median = (xs) => {
   const v = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
@@ -89,8 +89,16 @@ export function atrAt(bars, i, n) {
  * Read bar i of completed 5m bars (sorted, adjacent order). zone = {low, high, band} or null.
  * Returns { side, how, relVol20, relVolTod, todSessions, qualifies, rules, evidence }.
  */
+/** Volume a bar needs, by part of the day (owner Dec 18: 1.3x after hours, minRelVol in the regular session). */
+export function minRelVolFor(startMs, config = ENGINE4_V8_CONFIG) {
+  const seg = segmentAt(startMs);
+  const after = Array.isArray(config.afterHoursSegments) && config.afterHoursSegments.includes(seg);
+  return after && Number.isFinite(config.afterHoursMinRelVol) ? config.afterHoursMinRelVol : config.minRelVol;
+}
+
 export function readBar({ bars, i, zone = null, todTable = null, config = ENGINE4_V8_CONFIG }) {
   const b = bars[i];
+  const minRV = minRelVolFor(b.startMs, config);
   const prev = i > 0 ? bars[i - 1] : null;
   const prior = bars.slice(Math.max(0, i - config.median20Bars), i).map((x) => x.volume);
   const m20 = prior.length >= config.median20MinBars ? median(prior) : null;
@@ -135,10 +143,10 @@ export function readBar({ bars, i, zone = null, todTable = null, config = ENGINE
     }
   }
   const rules = {
-    MEDIAN20_ONLY: relVol20 !== null && relVol20 >= config.minRelVol,
-    TOD_ONLY: (relVolTod ?? relVol20) !== null && (relVolTod ?? relVol20) >= config.minRelVol,
-    DUAL_20BAR_AND_TOD_FLOOR: relVol20 !== null && relVol20 >= config.minRelVol && (relVolTod === null || relVolTod >= config.todFloor),
-    TOD_PRIMARY: (relVolTod ?? relVolSeg) !== null && (relVolTod ?? relVolSeg) >= config.minRelVol,
+    MEDIAN20_ONLY: relVol20 !== null && relVol20 >= minRV,
+    TOD_ONLY: (relVolTod ?? relVol20) !== null && (relVolTod ?? relVol20) >= minRV,
+    DUAL_20BAR_AND_TOD_FLOOR: relVol20 !== null && relVol20 >= minRV && (relVolTod === null || relVolTod >= config.todFloor),
+    TOD_PRIMARY: (relVolTod ?? relVolSeg) !== null && (relVolTod ?? relVolSeg) >= minRV,
   };
   const volumeOk = rules[config.volumeRule] === true;
   const events = levelEvents({ bar: b, prev, zone, atr, relVol20: relVol, relVolTod: todPrimary ? null : relVolTod, config });
@@ -151,7 +159,7 @@ export function readBar({ bars, i, zone = null, todTable = null, config = ENGINE
   // §10.7 light dip held (research): a below-normal bar whose low reaches the midline band (±midlineBandPct of the
   // zone width, shared with Engines 3 / 18) and closes back on the side it came from = attackers not serious.
   let lightDipHeld = null;
-  if (zone && Number.isFinite(zone.midline) && (relVol === null || relVol < config.minRelVol)) {
+  if (zone && Number.isFinite(zone.midline) && (relVol === null || relVol < minRV)) {
     const mb = (config.midlineBandPct ?? 0.15) * (zone.high - zone.low);
     if (b.low <= zone.midline + mb && b.close > zone.midline && b.close >= (b.high + b.low) / 2) lightDipHeld = "BUYERS";
     else if (b.high >= zone.midline - mb && b.close < zone.midline && b.close <= (b.high + b.low) / 2) lightDipHeld = "SELLERS";
@@ -160,7 +168,7 @@ export function readBar({ bars, i, zone = null, todTable = null, config = ENGINE
     lightDipHeld,
     startMs: b.startMs, closeTimeMs: b.closeTimeMs, close: b.close, volume: vol,
     side, how, relVol: round(relVol), volBasis, segment: tod.segment, relVol20: round(relVol20), relVolTod: round(relVolTod), relVolSeg: round(relVolSeg), todSessions: tod.sessions,
-    volumeOk, qualifies: Boolean(side && volumeOk), rules, evidence: ev, events, climax,
+    minRelVol: minRV, volumeOk, qualifies: Boolean(side && volumeOk), rules, evidence: ev, events, climax,
   };
 }
 

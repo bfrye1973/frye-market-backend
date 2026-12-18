@@ -5,7 +5,11 @@ export const ENGINE4_V8_VERSION = "engine4.v8.participation.v1";
 
 export const ENGINE4_V8_CONFIG = Object.freeze({
   barsRequired: 2,          // two distinct completed 5m bars, never one candle
-  minRelVol: 1.0,           // relVol >= 1.0 on both bars
+  minRelVol: 1.0,           // relVol >= 1.0 on both bars (regular session)
+  // After hours (owner Dec 18): a bar needs >= 1.3x normal for its time. Half of all bars are above 1.0x by definition;
+  // big overnight moves started on ~1.5-2x (Dec 6-18 test). Regular session keeps minRelVol.
+  afterHoursMinRelVol: 1.3,
+  afterHoursSegments: Object.freeze(["SUNDAY_OPEN", "OVERNIGHT", "PREMARKET", "POST_CLOSE"]),
   // Volume rule for a bar to qualify:
   //  DUAL_20BAR_AND_TOD_FLOOR: >= minRelVol vs the 20-bar median AND >= todFloor vs time of day
   //  TOD_ONLY: >= minRelVol vs time of day (20-bar fallback when no history)
@@ -56,6 +60,7 @@ export const ENGINE4_V8_CONFIG = Object.freeze({
 
 export const ENGINE4_V8_LABELS = Object.freeze({
   barsRequired: "OWNER_LOCKED", minRelVol: "OWNER_LOCKED",
+  afterHoursMinRelVol: "OWNER (Dec 18: 1.3x after hours)", afterHoursSegments: "OWNER (Dec 18: every part of the day except the regular session)",
   volumeRule: "OWNER (Dec 6: always compare with the same time of day; never quiet hours vs day session)",
   confirmHold: "OWNER (Dec 8: TWO_TO_END live)", confirmHoldMaxMs: "ENGINE3_LEAD (60 min from the last same-side bar, refreshable)",
   twoSidedMode: "OWNER (Dec 8: ALTERNATING live)", lightDipCounts: "RESEARCH (owner rule §10.7)", midlineBandPct: "SHARED (Engine 3 / 18)",
