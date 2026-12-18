@@ -500,6 +500,71 @@
       "supersedes": "minute-ii-submicro-a-20261217 (Minute card only)",
       "decision": "MINUTE card only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75). MINUTE (i) COMPLETE (end CANDIDATE) 6922.25 (12/15 18:40 AZ) -> 7383.75 (12/18 10:20 AZ) [461.50]; 6922.25 and 6948.75 one base. Inside (i): (1) 6948.75 (12/16 09:10) -> 7058.50 (12/16 11:50) [109.75]; (2) 7019.50 (12/16 14:00); (3) 7276.75 (12/17 14:00) [257.25]; (4) 7218.50 (12/17 19:40); (5) 7383.75 (12/18 10:20) [165.25] (Submicro W1-W5 inside it). Rule checks: (2) above the (1) start; (3) not the shortest; (4) 7218.50 above the (1) top 7058.50. Flag: (4) depth 0.226 < 0.236 norm (not a break). MINUTE (ii) DOWN: six boxes (shared retraceSixBoxLevelsV1) = retracement of 461.50: 0.236 7274.75 / 0.382 7207.50 / 0.500 7153.00 / 0.618 7098.50 / 0.786 7021.00 / 1.000 6922.25 = hard limit / must hold (display only). (i) not done: a 10m close above 7383.75. Kill: a 10m close below 6922.25 (count dead, owner recounts; alert, not a stop). (ii) confirmed by a 10m close below Submicro W4 7346.75 (not yet at build). NEXT (iii) UP (no numbers). Submicro card (W5 UP end CANDIDATE), Micro blank, Minor (no number change, Minute (i) = its first wave), Intermediate, Primary unchanged. Stop line unchanged (OFF).",
       "source": "Owner 12/18 12:03-12:04 AZ (issue #475, comment 2026-12-18T19:05:21Z: Wave Reader proposal 12:10 AZ + owner go-ahead, relayed by the Engine 22 Manager); built by the Engine 22 Recorder under the owner standing OK for trial days 12/18 and 12/21. Prices checked against the 10m bar wicks (backend /api/v1/futures/ohlc ES 10m, read-only). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on."
+    },
+    {
+      "id": "submicro-abc-down-20261218",
+      "decisionDate": "2026-12-18",
+      "degrees": [
+        "submicro"
+      ],
+      "effectiveFromUtc": "2026-12-18T20:30:00Z",
+      "effectiveFromUtcNote": "Set by the Engine 22 Recorder at merge (merge time + 5 min) under the owner standing OK for trial days 12/18 and 12/21.",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "Yes it topped out at 7383.75. No make micro a down fibs, then submicro abc fib into micro a fib … does this make sense?",
+      "ownerQuoteAz": "2026-12-18 12:42",
+      "ownerStandingOk": "owner 12/18 11:07 AZ: \"I want the recorder updating submicro every 30 min to hour. engine 22 reader I have confidence with.\" / 11:10 AZ: \"for today and monday\" / 11:13 AZ: \"have him update minute and minor if submicro 5 is complete dont forget that one\"",
+      "ownerQuotes": [
+        {
+          "quote": "Yes it topped out at 7383.75. No make micro a down fibs, then submicro abc fib into micro a fib … does this make sense?",
+          "az": "2026-12-18 12:42",
+          "meaning": "owner: Submicro W5 ended at 7383.75 (W5 complete); Submicro a-b-c DOWN fibs. The Micro (A) DOWN part is NOT built by the Recorder (Micro is outside the trial standing OK; Micro origin needs the owner's pick)"
+        },
+        {
+          "quote": "Now once submicro abc finish that finish's a micro down.",
+          "az": "2026-12-18 12:45",
+          "meaning": "after the Submicro c low is set: Micro (A) ends there, Micro (B) UP starts (numbers only once the c low is set; not built now)"
+        }
+      ],
+      "callBy": "WAVE_READER",
+      "callAz": "2026-12-18 12:44",
+      "callLabel": "Wave Reader proposal 12/18 12:44 AZ (issue #475 2026-12-18T19:43:43Z) + addendum 12:45 AZ (19:45:07Z)",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "supersedes": "submicro-w5-up-20261218 (Submicro card only)",
+      "decision": "SUBMICRO card only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75). Submicro W5 UP ended at 7383.75 (12/18 10:20 AZ; owner 'Yes it topped out at 7383.75' = W5 COMPLETE). Submicro a-b-c DOWN from 7383.75: a 7383.75 -> 7348.50 (12/18 10:50 AZ) [35.25]; b 7368.50 (12/18 12:00 AZ) [20.00 = 0.57 of a, below the a start]; c DOWN in progress. c boxes = b - a x ratio (0.25 rounding, max 1.618): 0.618 7346.75 / 1.000 7333.25 / 1.272 7323.75 / 1.618 7311.50 (4 boxes). Wrong if a 10m close above 7383.75 (the a start; count void, owner recounts; Engine 3 reads it via readerInvalidation). NEXT: after c ends, Micro (B) UP from the c low (owner 12:45 AZ; numbers only once the c low is set). Not built: Micro (A) DOWN (Micro outside the trial standing OK; origin needs the owner's pick) - Micro stays blank. Stop line unchanged (OFF).",
+      "source": "Owner 12/18 ~12:42 AZ (issue #475, Wave Reader proposal comment 2026-12-18T19:43:43Z + addendum 19:45:07Z); built by the Engine 22 Recorder under the owner standing OK for trial days 12/18 and 12/21. Prices checked against the 10m bar wicks (backend /api/v1/futures/ohlc ES 10m, read-only). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on."
+    },
+    {
+      "id": "minute-i-end-confirmed-20261218",
+      "decisionDate": "2026-12-18",
+      "degrees": [
+        "minute"
+      ],
+      "effectiveFromUtc": "2026-12-18T20:30:00Z",
+      "effectiveFromUtcNote": "Set by the Engine 22 Recorder at merge (merge time + 5 min) under the owner standing OK for trial days 12/18 and 12/21.",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "Yes it topped out at 7383.75. No make micro a down fibs, then submicro abc fib into micro a fib … does this make sense?",
+      "ownerQuoteAz": "2026-12-18 12:42",
+      "ownerStandingOk": "owner 12/18 11:07 AZ: \"I want the recorder updating submicro every 30 min to hour. engine 22 reader I have confidence with.\" / 11:10 AZ: \"for today and monday\" / 11:13 AZ: \"have him update minute and minor if submicro 5 is complete dont forget that one\"",
+      "ownerQuotes": [
+        {
+          "quote": "Yes it topped out at 7383.75. No make micro a down fibs, then submicro abc fib into micro a fib … does this make sense?",
+          "az": "2026-12-18 12:42",
+          "meaning": "owner: Submicro W5 ended at 7383.75 (W5 complete); Submicro a-b-c DOWN fibs. The Micro (A) DOWN part is NOT built by the Recorder (Micro is outside the trial standing OK; Micro origin needs the owner's pick)"
+        },
+        {
+          "quote": "when Submicro W5 ends, Minute (i) ends",
+          "az": "2026-12-18 12:03",
+          "meaning": "relayed by the Engine 22 Manager (not verbatim)"
+        }
+      ],
+      "callBy": "WAVE_READER",
+      "callAz": "2026-12-18 12:50",
+      "callLabel": "Wave Reader AI Minute/Minor cascade read 12/18 ~12:50 AZ (spawned by the Recorder, CASCADE rule owner 11:13 AZ)",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "decision": "MINUTE card status only (CASCADE, owner 11:13 AZ). Submicro W5 complete (owner 12:42 AZ) = Minute (i) end 7383.75 (12/18 10:20 AZ) OWNER-CONFIRMED (was CANDIDATE). No number change: (ii) DOWN boxes 7274.75 / 7207.50 / 7153.00 / 7098.50 / 7021.00 / 6922.25 (hard limit). (ii) still CANDIDATE until a 10m close below Submicro W4 7346.75. Kill unchanged: 10m close below 6922.25. A 10m close above 7383.75 = EMERGENCY recount (P16; the top is owner-confirmed). MINOR: no change (Minute (i) is only the first wave of Minor 1; Minor 1 UP from 6922.25 keeps running). Micro blank; Intermediate / Primary unchanged.",
+      "source": "Owner 12/18 12:42 AZ (issue #475, Wave Reader proposal 2026-12-18T19:43:43Z) + the Wave Reader AI cascade read 12:50 AZ; built by the Engine 22 Recorder under the owner standing OK (11:13 AZ cascade). Stored ESZ6 = ESH7 - 63.75."
     }
   ],
   "anchors": [
@@ -3809,6 +3874,60 @@
       "ownerDirected": true,
       "sourceId": "WAVE_READER_20261218_MINUTE_II",
       "source": "Owner 12/18 12:03-12:04 AZ (issue #475, comment 2026-12-18T19:05:21Z: Wave Reader proposal 12:10 AZ + owner go-ahead, relayed by the Engine 22 Manager); built by the Engine 22 Recorder under the owner standing OK for trial days 12/18 and 12/21. Prices checked against the 10m bar wicks (backend /api/v1/futures/ohlc ES 10m, read-only). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
+      "waveEndStatus": "CANDIDATE"
+    },
+    {
+      "basis": "WAVE_READER_CALL_10M_WICK",
+      "sourceContract": "ESZ6",
+      "decisionDate": "2026-12-18",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-18T20:30:00Z",
+      "publishFromUtcNote": "Set by the Engine 22 Recorder at merge (merge time + 5 min) under the owner standing OK for trial days 12/18 and 12/21.",
+      "degree": "submicro",
+      "id": "submicro-r1218c-a-end-7284-75",
+      "cardRole": "submicro.r1218c.a.end",
+      "price": 7284.75,
+      "ownerPrice": 7348.5,
+      "ownerPriceContract": "ESH7",
+      "feedPrice": 7284.75,
+      "dateAz": "2026-12-18",
+      "timeAz": "10:50",
+      "wave": "Submicro a low (a-b-c DOWN after W5)",
+      "ownerQuote": "Yes it topped out at 7383.75. No make micro a down fibs, then submicro abc fib into micro a fib … does this make sense?",
+      "ownerQuoteAz": "2026-12-18 12:42",
+      "callBy": "WAVE_READER",
+      "callAz": "2026-12-18 12:44",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "sourceId": "WAVE_READER_20261218_SUBMICRO_ABC_DOWN",
+      "source": "Owner 12/18 ~12:42 AZ (issue #475, Wave Reader proposal comment 2026-12-18T19:43:43Z + addendum 19:45:07Z); built by the Engine 22 Recorder under the owner standing OK for trial days 12/18 and 12/21. Prices checked against the 10m bar wicks (backend /api/v1/futures/ohlc ES 10m, read-only). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
+      "waveEndStatus": "CANDIDATE"
+    },
+    {
+      "basis": "WAVE_READER_CALL_10M_WICK",
+      "sourceContract": "ESZ6",
+      "decisionDate": "2026-12-18",
+      "status": "OWNER_APPROVED",
+      "publishFromUtc": "2026-12-18T20:30:00Z",
+      "publishFromUtcNote": "Set by the Engine 22 Recorder at merge (merge time + 5 min) under the owner standing OK for trial days 12/18 and 12/21.",
+      "degree": "submicro",
+      "id": "submicro-r1218c-b-high-7304-75",
+      "cardRole": "submicro.r1218c.b.high",
+      "price": 7304.75,
+      "ownerPrice": 7368.5,
+      "ownerPriceContract": "ESH7",
+      "feedPrice": 7304.75,
+      "dateAz": "2026-12-18",
+      "timeAz": "12:00",
+      "wave": "Submicro b high (c DOWN from here)",
+      "ownerQuote": "Yes it topped out at 7383.75. No make micro a down fibs, then submicro abc fib into micro a fib … does this make sense?",
+      "ownerQuoteAz": "2026-12-18 12:42",
+      "callBy": "WAVE_READER",
+      "callAz": "2026-12-18 12:44",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "sourceId": "WAVE_READER_20261218_SUBMICRO_ABC_DOWN",
+      "source": "Owner 12/18 ~12:42 AZ (issue #475, Wave Reader proposal comment 2026-12-18T19:43:43Z + addendum 19:45:07Z); built by the Engine 22 Recorder under the owner standing OK for trial days 12/18 and 12/21. Prices checked against the 10m bar wicks (backend /api/v1/futures/ohlc ES 10m, read-only). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
       "waveEndStatus": "CANDIDATE"
     }
   ],

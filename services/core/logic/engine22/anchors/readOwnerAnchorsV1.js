@@ -46,7 +46,8 @@ export const OPTIONAL_CARD_ROLES = ["micro.w2.low", "submicro.w2.low", "submicro
   "submicro.o1216.w1.start", "submicro.o1216.w1.end", "submicro.o1216.w2.low",
   "minute.r1217.i.start", "minute.r1217.w1.start", "minute.r1217.w1.end", "minute.r1217.w2.low", "minute.r1217.w3.high", "minute.r1217.w4.low", "minute.r1217.i.end",
   "submicro.r1218.w1.start", "submicro.r1218.w1.end", "submicro.r1218.w2.low", "submicro.r1218.w3.high", "submicro.r1218.w4.low", "submicro.r1218.w5.high",
-  "minute.r1218.i.start", "minute.r1218.w1.start", "minute.r1218.w1.end", "minute.r1218.w2.low", "minute.r1218.w3.high", "minute.r1218.w4.low", "minute.r1218.i.end"];
+  "minute.r1218.i.start", "minute.r1218.w1.start", "minute.r1218.w1.end", "minute.r1218.w2.low", "minute.r1218.w3.high", "minute.r1218.w4.low", "minute.r1218.i.end",
+  "submicro.r1218c.a.end", "submicro.r1218c.b.high"];
 // Owner degree shift 2026-12-07 08:18-08:34 AZ (from RECOUNT_1207_UTC): Minute (i) = 6982.50 -> 7438.25 and Minute (ii) DOWN marked by
 // its legs: minute.w2.a.low, minute.w2.b.high (correctionType optional: the owner did not name the pattern; without one B must stay
 // below the A start = the (i) high). minute.w2.b.high may carry legLowSoFar {price, dateAz, timeAz} = the owner's C low so far (not a
@@ -181,6 +182,22 @@ export function minuteIi1218FromUtcV1(anchors) {
     quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
     callStatus: d.callStatus ?? null} : null;
 }
+// Owner 2026-12-18 ~12:42 AZ (issue #475: "Yes it topped out at 7383.75. No make micro a down fibs, then submicro abc fib into micro a fib")
+// on the Wave Reader proposal 12:44 AZ: Submicro W5 complete at 7383.75 ESH7; Submicro a-b-c DOWN (a start = the W5 high role
+// submicro.r1218.w5.high), c boxes from b. Submicro only (Micro not built). Plus the CASCADE (owner 11:13 AZ): Minute (i) end confirmed.
+export const SUBMICRO_ABC_DOWN_1218_ROLES = ["submicro.r1218c.a.end", "submicro.r1218c.b.high"];
+export const SUBMICRO_ABC_DOWN_1218_DECISION_ID = "submicro-abc-down-20261218";
+export const MINUTE_I_END_CONFIRMED_1218_DECISION_ID = "minute-i-end-confirmed-20261218";
+function decisionFromUtcV1(anchors, id) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === id) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
+    callStatus: d.callStatus ?? null} : null;
+}
+export function submicroAbcDown1218FromUtcV1(anchors) { return decisionFromUtcV1(anchors, SUBMICRO_ABC_DOWN_1218_DECISION_ID); }
+export function minuteIEndConfirmed1218FromUtcV1(anchors) { return decisionFromUtcV1(anchors, MINUTE_I_END_CONFIRMED_1218_DECISION_ID); }
 export function submicroOwner1215bFromUtcV1(anchors) {
   const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_OWNER_1215B_DECISION_ID) : null;
   if (!d || d.status === "WITHDRAWN") return null;
@@ -669,7 +686,7 @@ function checkRoleAnchor(role, a, errors) {
     if (a.watchLines !== undefined && (role !== "submicro.tri.e.low" || !validTriangleWatchLines(a.watchLines))) errors.push(`WATCH_LINES_INVALID:${role}`);
     return checkPointRole(role, a, errors, "PUBLISH_FROM_BEFORE_POINT");
   }
-  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214" || role === "micro.b.low.1214b" || MINUTE_II_1215_ROLES.includes(role) || MICRO_SUBMICRO_1215_ROLES.includes(role) || SUBMICRO_OWNER_1215B_ROLES.includes(role) || MICRO_OWNER_1216_ROLES.includes(role) || SUBMICRO_123_1216_ROLES.includes(role) || MINUTE_II_SUBMICRO_A_1217_ROLES.includes(role) || SUBMICRO_W5_UP_1218_ROLES.includes(role) || MINUTE_II_1218_ROLES.includes(role)) {
+  if (MICRO_AB_1214_ROLES.includes(role) || role === "minute.w2.end.1214" || role === "micro.b.low.1214b" || MINUTE_II_1215_ROLES.includes(role) || MICRO_SUBMICRO_1215_ROLES.includes(role) || SUBMICRO_OWNER_1215B_ROLES.includes(role) || MICRO_OWNER_1216_ROLES.includes(role) || SUBMICRO_123_1216_ROLES.includes(role) || MINUTE_II_SUBMICRO_A_1217_ROLES.includes(role) || SUBMICRO_W5_UP_1218_ROLES.includes(role) || MINUTE_II_1218_ROLES.includes(role) || SUBMICRO_ABC_DOWN_1218_ROLES.includes(role)) {
     if (a.waveEndStatus !== undefined && !["CANDIDATE", "CONFIRMED"].includes(a.waveEndStatus)) errors.push(`WAVE_END_STATUS_INVALID:${role}`);
     if (!isText(a.ownerQuote)) errors.push(`OWNER_QUOTE_MISSING:${role}`); // P15.4
     if (!(typeof a.ownerQuoteAz === "string" && /^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/.test(a.ownerQuoteAz))) errors.push(`OWNER_QUOTE_AZ_INVALID:${role}`);
