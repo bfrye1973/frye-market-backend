@@ -132,6 +132,7 @@ import { engine3V8Enabled } from "../logic/engine3/v8/decide.js";
 import { v8Dir as engine3V8Dir, readLedger as readEngine3V8Ledger, ledgerForDecision as engine3V8LedgerForDecision,
   appendLedger as appendEngine3V8Ledger, logChange as logEngine3V8Change } from "../logic/engine3/v8/v8Store.js";
 import { readEngine29ForEngine4 as readEngine29FeedForEngine3V8 } from "../logic/engine29/forEngine4/readEngine29ForEngine4.js";
+import { resolveContractPreference as resolveEsContractForEngine3V8 } from "../providers/futuresContractSelection.js";
 import {
   engine3V7LiveEnabled,
   buildEngine3V7LiveGateForCycle,
@@ -144,6 +145,8 @@ import { goLimitEnabled, goLimitFile } from "../logic/engine28GoLimit/goLimitCon
 import { evaluateGoLimitForCycle, wrapEngine8OrderForRetest, openTradeDirectionOf } from "../logic/engine28GoLimit/engine6GoLimit.js";
 import { readWorkingOrderStore } from "../logic/engine28GoLimit/workingOrderStore.js";
 import { goLimitTodTable } from "../logic/engine28GoLimit/goLimitTod.js";
+// Engine 6 v2 (owner Dec 18 2026; ENGINE6_V2_LIVE_ENABLED, default OFF -> none of these change anything).
+import { engine6V2Enabled, decideEngine6V2, toWorkingOrderDecision, v8FillFromStore } from "../logic/engine6/v2/engine6V2.js";
 import { selectEngine29ReplayContext } from "../logic/engine29/replayContextSelection.js";
 import {
   preserveEngine6CandidateIdentity,
@@ -9201,6 +9204,12 @@ patchedConfluence.context.reaction.paperScalpReaction =
       try { zoneInventory = readZonesForEngine3Next(); } catch { zoneInventory = null; }
       let engine29Feed = null;
       try { engine29Feed = readEngine29FeedForEngine3V8({ nowMs }); } catch { engine29Feed = null; }
+      // The ES contract the price feed serves (same rule as /api/v1/futures/ohlc: ES_CONTRACT_OVERRIDE, else nearest -> not named).
+      let esContract = null, esContractSource = null;
+      try {
+        const pref = resolveEsContractForEngine3V8("ES", { env: process.env, nowMs });
+        if (pref?.kind === "OVERRIDE") { esContract = pref.resolvedSymbol; esContractSource = `PRICE_FEED_${pref.envName}`; }
+      } catch (e) { esContractSource = `PRICE_FEED_${e?.code || "CONTRACT_ERROR"}`; }
       const { record } = runEngine3V8Cycle({
         engine26LocationCandidate,
         engine26ReactionHandoff,
@@ -9214,7 +9223,13 @@ patchedConfluence.context.reaction.paperScalpReaction =
         engine29Feed,
         zoneInventory,
         ledger: engine3V8LedgerForDecision(readEngine3V8Ledger(dir, nowMs)),
-        fill: null, // Engine 8 fill hand-off: not wired yet -> an unfilled GO ends after 60 min (fails safe)
+        // Engine 8 fill hand-off (#446 Q3): with Engine 6 v2 ON, the working-order store's newest fill; else none
+        // (an unfilled GO ends after 60 min — fails safe).
+        fill: engine6V2Enabled(process.env)
+          ? (() => { try { const r = readWorkingOrderStore(goLimitFile(process.env)); return r.status === "CORRUPT" ? null : v8FillFromStore(r.store); } catch { return null; } })()
+          : null,
+        contract: esContract,
+        contractSource: esContractSource,
       });
       patchedConfluence.context.reaction.engine3V8 = record;
       appendEngine3V8Ledger(dir, record.ledgerUpdates, nowMs);
@@ -9223,6 +9238,39 @@ patchedConfluence.context.reaction.paperScalpReaction =
       console.error("[E3 V8 ERROR]", err?.message || err);
       patchedConfluence.context.reaction.engine3V8 = { ok: false, schema: "engine3.v8.record.v1", shadow: true, asOfMs: nowMs,
         error: "ENGINE3_V8_ERROR", healthy: false, call: "WAIT", entryOk: false, allowedCalls: ["WAIT"], go: { active: false } };
+    }
+  }
+
+  // Engine 6 v2 (docs/engines/ENGINE6.md; ENGINE6_V2_LIVE_ENABLED, default OFF: nothing runs, nothing published).
+  // Reads this cycle's Engine 3 v8 record, Engine 4 v8, the Engine 29 feed Engine 3 read, the Engine 26 candidate,
+  // live price and the Engine 8 working-order store (read only). Publishes confluence.context.reaction.engine6V2,
+  // the ONLY Strategy 1 permission source while ON. An error publishes a STAND_DOWN record (approves nothing).
+  if (engine6V2Enabled(process.env)) {
+    const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
+    try {
+      let engine29Feed = null;
+      try { engine29Feed = readEngine29FeedForEngine3V8({ nowMs }); } catch { engine29Feed = null; }
+      let storeRead = null;
+      try { storeRead = readWorkingOrderStore(goLimitFile(process.env)); } catch { storeRead = { status: "CORRUPT" }; }
+      const livePrice = [price, engine26LocationCandidate?.currentPrice, engine26ReactionHandoff?.currentPrice]
+        .map((x) => (x === null || x === undefined || x === "" ? NaN : Number(x))).find((x) => Number.isFinite(x) && x > 0) ?? null;
+      const record = storeRead?.status === "CORRUPT"
+        ? { schema: "engine6.v2.record.v1", action: "STAND_DOWN", reasons: ["WORKING_ORDER_STORE_UNREADABLE"], evaluatedAtMs: nowMs }
+        : decideEngine6V2({
+          engine3V8: patchedConfluence.context?.reaction?.engine3V8 ?? null,
+          engine4V8: patchedConfluence.context?.volume?.engine4V8 ?? null,
+          engine29Feed,
+          candidate: engine26LocationCandidate,
+          livePrice,
+          store: storeRead?.store ?? null,
+          openTradeDirection: openTradeDirectionOf(engine26OpenPaperTrades),
+          killSwitch: String(process.env.ENGINE8_KILL_SWITCH || "") === "1",
+          nowMs,
+        });
+      patchedConfluence.context.reaction.engine6V2 = record;
+    } catch (err) {
+      console.error("[E6 V2 ERROR]", err?.message || err);
+      patchedConfluence.context.reaction.engine6V2 = { schema: "engine6.v2.record.v1", action: "STAND_DOWN", reasons: ["ENGINE6_V2_ERROR"], evaluatedAtMs: nowMs };
     }
   }
 
@@ -9257,14 +9305,17 @@ patchedConfluence.context.reaction.paperScalpReaction =
   if (goLimitEnabled(process.env)) {
     try {
       const nowMs = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
-      patchedConfluence.context.reaction.engine6GoLimit = evaluateGoLimitForCycle({
+      patchedConfluence.context.reaction.engine6GoLimit = !engine6V2Enabled(process.env) ? evaluateGoLimitForCycle({
         confluence: patchedConfluence,
         bars5m: engine3DiagnosticBars?.fiveMinute?.bars || [],
         todTableFn: () => goLimitTodTable(nowMs, process.env),
         openTradeDirection: openTradeDirectionOf(engine26OpenPaperTrades),
         storeRead: readWorkingOrderStore(goLimitFile(process.env)),
         evaluationTimeMs: nowMs,
-      });
+      })
+        // Engine 6 v2 ON: its record drives the working order (the old v7 retest evaluation and its
+        // blocker overrides are not used). OFF: the old GO limit backup above, unchanged.
+        : toWorkingOrderDecision(patchedConfluence.context.reaction.engine6V2, { openTradeDirection: openTradeDirectionOf(engine26OpenPaperTrades) });
     } catch (err) {
       console.error("[E6 GO LIMIT ERROR]", err?.message || err);
     }
@@ -9446,6 +9497,8 @@ if (isEsIntradayScalp) {
 let engine6ApprovedPaperPermissionLock = null;
 
 const rememberEngine6ApprovedPaperPermission = (permission) => {
+  // Engine 6 v2: its decision is made once per cycle and is final; no approval is remembered or re-applied.
+  if (engine6V2Enabled(process.env)) return;
   const paper = permission?.paper || null;
 
   if (
@@ -9468,7 +9521,7 @@ const rememberEngine6ApprovedPaperPermission = (permission) => {
 };
 
 const applyEngine6ApprovedPaperPermissionLock = (permission) => {
-  if (!engine6ApprovedPaperPermissionLock) {
+  if (engine6V2Enabled(process.env) || !engine6ApprovedPaperPermissionLock) {
     return permission;
   }
 

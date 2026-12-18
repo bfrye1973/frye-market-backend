@@ -311,7 +311,7 @@ test("AI exception only WITH a running move: a fading move or a missing Active M
 
 test("Entry area is published for Engine 6 / 8 to check LIVE price; GO says how it formed; identity is passed through", () => {
   const bars = candles([...INTO_LOW, 7209, 7211]);
-  const identity = { contract: "ESH7", candidateId: "c1", zoneId: "z-7186", visitId: "E26V-1" };
+  const identity = { contract: "ESH7", contractSource: "PRICE_FEED_ES_CONTRACT_OVERRIDE", candidateId: "c1", zoneId: "z-7186", visitId: "E26V-1" };
   const { r } = live(bars, { zone: { ...Z_LOW, id: "z-7186" }, zones: ZONES, activeMove: UP_RUNNING, identity }, INTO_LOW.length);
   assert.equal(r.call, "LONG");
   assert.deepEqual(r.entryArea, { low: 7186, high: 7216 });

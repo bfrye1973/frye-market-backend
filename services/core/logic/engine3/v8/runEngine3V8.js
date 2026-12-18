@@ -3,7 +3,8 @@
 //   the zone + identity from Engine 26 (candidate / handoff / location v3) — Engine 3 never picks its own zone;
 //   completed 5m bars (deep, ~50 h) -> completed 10m candles (10m only decides; the 30m trend line is built from them);
 //   the Engine 22 Submicro card (the AI's first read; a killed count or no read = cage block, owner Dec 7);
-//   Engine 29's feed for Engine 4 (latest.activeMove + its freshness);
+//   Engine 29's feed for Engine 4 (latest.activeMove + its freshness; another contract than the price feed's = unknown);
+//   the contract name from the PRICE FEED (the contract the candles come from) — never from Engine 29;
 //   the owner zone inventory (next zone);
 //   the GO ledger (kept on disk by the caller) and this GO's fill (when Engine 8 reports one).
 // Output: { record } — engine3.v8.record.v1 (decide.js). SHADOW: published for the dashboard / Engine 6 to read; nothing
@@ -51,10 +52,17 @@ export function engine22ForV8(card) {
   };
 }
 
-/** Active Move for the cage from Engine 29's feed for Engine 4 (the feed's own freshness is passed on). */
-export function activeMoveForV8(feed) {
+/**
+ * Active Move for the cage from Engine 29's feed for Engine 4 (the feed's own freshness is passed on). When the price feed names
+ * the contract and Engine 29's feed names a different one, the reading is about another contract -> unknown (no vote).
+ */
+export function activeMoveForV8(feed, contract = null) {
   const am = feed?.latest?.activeMove ?? null;
   if (!am) return { value: "UNKNOWN", reason: feed ? "ENGINE29_FEED_HAS_NO_ACTIVE_MOVE" : "ENGINE29_FEED_NOT_READ" };
+  const e29 = feed?.latest?.contract ?? feed?.contract ?? null;
+  if (contract && e29 && String(e29).toUpperCase() !== String(contract).toUpperCase()) {
+    return { value: "UNKNOWN", reason: `ENGINE29_CONTRACT_${String(e29).toUpperCase()}_NOT_PRICE_FEED_${String(contract).toUpperCase()}` };
+  }
   return { ...am, feedStatus: feed?.latest?.freshness?.status ?? null };
 }
 
@@ -62,6 +70,7 @@ export function runEngine3V8Cycle({
   engine26LocationCandidate = null, engine26ReactionHandoff = null, engine26Location = null,
   bars5m = [], bars10m = [], currentPrice = null, evaluationTimeMs = null,
   engine22WaveStrategy = null, engine29Feed = null, zoneInventory = null, ledger = [], fill = null, market = null,
+  contract = null, contractSource = null,
 } = {}, cfg = V8_CONFIG) {
   const now = Number.isFinite(evaluationTimeMs) ? evaluationTimeMs : Date.now();
   // 10m candles: from the deep completed 5m history (full pairs only); else the 10m bars given.
@@ -81,12 +90,13 @@ export function runEngine3V8Cycle({
     now,
     // Engine 26's location rule (zone or its approach-side buffer, live price); null -> decideV8 uses the last 10m candle.
     atZone: typeof location?.priceInZoneOrBand === "boolean" ? location.priceInZoneOrBand : null,
-    activeMove: activeMoveForV8(engine29Feed),
+    activeMove: activeMoveForV8(engine29Feed, contract),
     engine22,
     fill,
     ledger,
     market,
-    identity: { contract: engine29Feed?.latest?.contract ?? engine29Feed?.contract ?? null, candidateId: location?.candidateId ?? null,
+    // The contract comes from the PRICE FEED (the contract the candles are from), never from Engine 29 (Engine 6 Manager, Dec 18).
+    identity: { contract: contract ?? null, contractSource: contract ? contractSource ?? "PRICE_FEED" : "PRICE_FEED_DID_NOT_NAME_IT", candidateId: location?.candidateId ?? null,
       zoneId: location?.zoneId ?? null, visitId: visit?.visitId ?? null },
   }, cfg);
   return { record: { ...record, engine26: { authorized: location?.engine26Authorized ?? null, priceInZoneOrBand: location?.priceInZoneOrBand ?? null,

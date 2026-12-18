@@ -1,0 +1,89 @@
+# Engine 6 — Final trade permission (direction rebuild)
+
+Owner: Brian · Engine 6 Manager: **Claude Engine 6 (from Dec 18 2026 13:01 AZ)** · Independent reviewer: ChatGPT Engine 6 · Date: 2026-12-18.
+Status: v2 wired behind `ENGINE6_V2_LIVE_ENABLED` (default OFF). Branch `engine6-v2-wiring-20261218` (carries the reviewed #959 core).
+
+## LOCKED — Engine 6 v2 (owner Dec 18 2026)
+- **Owner rule table (13:00, #960):** with Engine 3 + Engine 4 agreeing and existing safety passing: fresh RUNNING UP → longs allowed, shorts blocked; fresh RUNNING DOWN → shorts allowed, longs blocked; fading, sideways, ended or stale → both allowed. No ES Master 50–61, no extra 10m proof, no range-day veto, no AI in Engine 6, nothing may override a final Engine 6 denial.
+- **Go live with no shadow period; owner watches (13:03).** The owner is waiving the usual shadow week for Engines 3, 4 and 6.
+- **Order rule at the GO (13:09, locked in the E3/E6 decisions doc),** on LIVE price against Engine 3 v8's `entryArea`: inside → market; past it in the trade's direction → limit at the area's edge (fills only on a pullback); moved against → no order; the limit is cancelled when the GO ends.
+- **Every GO needs Engine 4 v8** confirming the same side for the same candidate, zone and visit, with two completed 5m bars (#446, 13:08).
+- **Rollback:** `ENGINE6_V2_LIVE_ENABLED` off → Engine 6 v2 does nothing and the old chain runs as before. `ENGINE8_KILL_SWITCH=1` stays the outer stop. ON with any missing piece (record, working-order machinery, safety truth) → **no approvals**, never the old gate.
+- **Open trade when Engine 3 flips:** not Engine 6 (Engines 9 / 8); owner still to decide.
+
+### How v2 runs each cycle (`services/core/logic/engine6/v2/engine6V2.js`)
+1. Reads this cycle's Engine 3 v8 record (`engine3V8`), Engine 4 v8 (`engine4V8`), the same Engine 29 feed Engine 3 read, the Engine 26 candidate, live price, the Engine 8 working-order store (read only), open trades and the kill switch. Publishes `confluence.context.reaction.engine6V2`.
+2. Qualifies through the #959 evaluator (VETO_ONLY): E3 GO + entryOk + full identity; E4 same side / candidate / zone / visit + bar evidence; safety; then the one market rule.
+3. Applies the order rule → `MARKET_ALLOW` | `LIMIT_ALLOW` (limit at the edge) | `STAND_DOWN`. With a working limit: `HOLD_WORKING` or `CANCEL_WORKING` (GO ended / replaced, move RUNNING against, cage blocks the side, Engine 4 opposite, candidate invalid, kill switch). A fill being booked is never undone.
+4. `selectEngine6PaperPermission` returns the v2 permission only (no v7 / NEXT / old GO-limit wrap). Inherited hard blockers on the built permission (kill switch, invalidation, count, Engine 26 stale/terminal, risk limits, operator, blackout) still deny. Old v5/v7 direction/volume judgments are not carried over.
+5. The approval lock (`rememberEngine6ApprovedPaperPermission` / `applyEngine6ApprovedPaperPermissionLock`) is a no-op while v2 is ON: a denial is final for the cycle.
+6. Limits use the existing Engine 8 working-order step (needs `ENGINE6_GO_LIMIT_BACKUP_ENABLED=1`); v2's record drives it, the old retest evaluation and its blocker overrides are not used. Engine 3 v8 receives fills from that store (`v8FillFromStore`).
+
+Existing values reused, none new: record life 3 min (`GO_LIMIT_CONFIG.goRecordMaxAgeMs`), Active Move age 45 min (`V8_CONFIG.activeMoveMaxAgeMin`), GO life 60 min (`V8_CONFIG.goMaxNoFillMin`).
+
+### Known gaps (not in this PR)
+- **Ironbeam copy of a limit fill is still a MARKET bracket** (`ironbeamMirror.js`), placed within 2 min of the PAPER fill. PR B changes it to a LIMIT at the same price. Do not turn on Ironbeam LIVE for v2 limit entries before PR B.
+- Engine 3 v8 takes its `identity.contract` from the Engine 29 feed; if that feed is missing the contract is null and Engine 6 blocks (identity missing). Asked the Engine 3 Manager to source it from the ES price feed (#446).
+- Engine 4 publishes no contract; its candidate/zone/visit are compared, the contract is checked once on Engine 3's identity.
+
+---
+
+## History: research core (ChatGPT Engine 6 Manager, #959)
+
+## Owner-approved scope for programming
+
+Dec 18: "sir u are just confimring is price heading in right direction and agree with 3 an 4"; "you are the finaly authority is trade allowed"; "lets hold off off on the 50-61 es master rule"; "we cant make them to strict or we never make a trade"; "start programming".
+
+Dec 17: do not short a running UP move or long a running DOWN move; fading, ended and stale moves do not cast that veto. Must pass replay over past months before gaining authority.
+
+Design discussion and Engine 3 coordination: issue #446, comments 7847829978 and 7847918730. Owner clarification of Dec 18 11:05 AZ (issue #960 comment 7849119896): yes to E3/E4-qualified trades on sideways days without a running move; Engine 29 v2 Active Move is the proposed veto source, subject to replay and owner authorization. At 11:08 AZ (comment 7849204693), the owner confirmed the AI helps Engine 3 make its GO signal only; Engine 6 has no AI vote. These answers supersede the stricter fallback in the original draft. Nothing here confers production authority.
+
+### Purpose and boundary
+
+Engine 26 identifies the eligible location; Engine 3 qualifies LONG/SHORT at the zone; Engine 4 independently confirms participation. Engine 6 alone decides permission for a proposed new Strategy 1 ES PAPER entry; it cannot originate or flip a call. Engine 8 still controls execution. Engine 7/8/9/10 and independent risk/operator/identity/invalidation checks are never replaced or bypassed. No changes to open-position management, stops, targets, orders, account permissions or the production GO lock.
+
+The root cause: the current Strategy 1 final permission uses E3/E4/26 qualification but Engine 29 remains read-only advisory. The Dec 17 archived countertrend example is evidence, not grounds for a single-case patch. The existing permission lock can restore an earlier approval; final denial must win in future integration. This commit deliberately does not wire or modify the lock.
+
+### Research decision sheet (pure shadow core)
+
+Evaluate only when the independent E3 and E4 reports exist for the same live candidate, zone, visit, ES contract and Strategy 1; E3 says GO with entry eligible, E4 confirms the same side, and all existing new-entry safety checks have passed. Use completed evidence and source validity at the decision timestamp. No added E3 hold or E4 volume rules.
+
+1. **Default B — fresh RUNNING UP/DOWN:** opposite the qualified side means WOULD_STAND_DOWN (OPPOSES_RUNNING_ACTIVE_MOVE); aligned means WOULD_ALLOW (ALIGNED_WITH_RUNNING_ACTIVE_MOVE). No extra 10m wait, including when the Live 10m card shows a pullback or an opposite impulse.
+2. **Default B — anything other than a fresh opposite RUNNING move:** WOULD_ALLOW if E3/E4 and existing safety passed. FADING, ended, NONE/NEGOTIATING, INSIDE_RANGE, STALLED_IN_RANGE, stale, missing, malformed and wrong-contract Active Move evidence do not veto. Log NO_RUNNING_MOVE or ACTIVE_MOVE_UNAVAILABLE, with source diagnostic and marketVote=ABSTAINS (not positive confirmation). There is no separate range-day filter, extra structure check, or 10m positive-proof lock in the default. Never bypass a missing/ineligible E3/E4 or safety receipt.
+3. **Replay-only D — TEN_MIN_PROOF:** separate named function, not selectable by an input flag or available to the live pipeline. Same running-move veto, then require a fresh Live 10m IMPULSE/HOLDING aligned with the candidate when the parent isn't running. For a known fresh opposite non-running parent, require E3's own completed structural break inside the same candidate/visit, after both visit start and parent establishment. Missing structural identity/time means variant D waits. Exact normalized fields provisional until E3/E29 contracts are confirmed. This variant measures the opportunity cost of stricter proof, not an owner-approved trade rule.
+4. **ES Master 50–61:** deferred; no vote, no blocking, no wider substitute. Live 10m, 30m, 1h, range, squeeze, traps and other market facts do not add default vetoes. No AI input.
+5. **No live power:** publish only a research receipt (WOULD_ALLOW / WOULD_STAND_DOWN) with an explicit variant and marketVote (SUPPORTS / OPPOSES / ABSTAINS); never official permission, executable state, an order, or an entry veto. No runtime importer, switch, routes, network calls or persistent state. The old path is untouched until separate approved integration.
+
+### Normalized shadow input contract (not yet a live adapter)
+
+`engine6.directionRebuild.input.v1`, decision `asOfMs`, and a common identity: ES, Strategy 1, contract, candidate, zone and visit. E3, E4 and safety receipts repeat that full identity; market receipts repeat ES/contract. Each receipt carries source, healthy=true, completedEvidence=true (for market/E3/E4), `publishedAtMs`, `lastCompletedAtMs` where relevant, and `validUntilMs` supplied by the trusted producer adapter from its documented freshness limits. No inferred/default TTL; at decision time never use future, expired or malformed receipts; an explicit stale flag disqualifies. Validity is checked again inside the pure evaluator, not just in the adapter.
+
+- E3: source ENGINE3_REBUILD, direction, go, entryOk; variant D only: visitStartedAtMs and structureBreak {confirmed, direction, completedAtMs, visitId, candidateId}. This is a proposed normalized interface, NOT the actual new E3 schema; exact mappings remain pending. The E3 manager still needs to provide exact output fields, evidence times and IDs. Engine 6 does not recreate its swing algorithm or assign a new ATR threshold.
+- E4: source ENGINE4, confirmed, direction; independent same-visit volume receipt.
+- Safety: source ENGINE6_ENTRY_SAFETY, clear, validated; full identity and fresh publication/expiry. The adapter must include **all** inherited hard safety obligations and must not treat earlier GO as proof. Not yet wired; unclear or absent safety cannot yield a positive result.
+- Active Move: source ENGINE29_ACTIVE_MOVE_V2; state UP/DOWN/NONE, phase RUNNING/FADING/INSIDE_RANGE/STALLED_IN_RANGE/NEGOTIATING or null for NONE; `stale` is explicit. Only exact supported combinations count. Variant D only: establishedAtMs for the current parent. The proposed PR #938 v3 card is deliberately excluded until reviewed.
+- Live 10m: source ENGINE29_LIVE_10M_V2, direction UP/DOWN/null, state IMPULSE/HOLDING/PULLBACK/CONSOLIDATING/RANGE/NO_MOVE/UNAVAILABLE. Diagnostic only in the default. A directional value while in RANGE is not a positive vote for variant D.
+
+Sources must be independent; adapters must map exact named, versioned source records and validate contract basis and completion times, not manufacture proof from E3 direction. This is a synthetic contract to coordinate with E3/E4/E29; mapping, freshness policies, and final integration will be reviewed separately.
+
+## True historical test — not authorized/run yet
+
+**Proposed test sheet (requires separate owner approval; no replay started).**
+
+- Question: on the identical real Strategy 1 zone candidates, does the running-move veto stop more losing entries than it loses winning opportunities, net of execution costs, without excessive post-turn delay?
+- Candidates: actual point-in-time E3 GO/entry-eligible + same-side E4 confirmation + inherited safety clear, same entry/stop/target and costs assumptions across variants. Keep the candidate universe fixed; distinguish candidate-level outcomes from sequential one-position-at-a-time strategy results.
+- Comparisons: A = existing permission baseline; B = default veto-only; C = proposed early-release after two finished 30m bars without a new best (separate research, not implemented or approved); D = stricter TEN_MIN_PROOF research evaluator. No tuning on the holdout. Exact fill assumptions, minimum sample and acceptance numbers remain owner decisions.
+- History: verify multi-month coverage first (rallies, selloffs, range/chop; RTH/Globex; long/short). Reconstruct E29 v2 phase from completed 30m/5m candles and point-in-time memory, since stored direction segments alone do not encode phase. Label reconstructed rows; no lookahead, mixed contracts, or assumed original receipts. Reserve the latest four weeks as an untouched holdout, subject to actual data coverage; report Dec 17 separately rather than using it to tune.
+- Score: baseline vs variants, candidates/trades, winners kept or blocked, losers stopped, net points with identical fill/cost assumptions, drawdown, profit factor, and missing/stale source counts. Segment RTH/Globex, range/trend, long/short.
+- **Post-turn veto duration:** identify each move's best price using ex-post labels for scoring only (first occurrence of the final best within that move, on completed bars). Track how many minutes and ES points price moved back from that best while the original opposite-veto condition persisted, until release; report both at each vetoed candidate after the best and at guard release, plus count profitable reversal candidates blocked. Record censored moves (session/contract/data cutoff) separately. Never expose the ex-post best to the decision engine. This specifically tests the risk that RUNNING persists until a large give-back.
+- Owner approves the completed sheet and acceptance bar before any historical run; no historical performance claim. Live shadow duration and promotion require owner decision and independent exact-head audit.
+
+The synthetic tests check the contract, directional symmetry and failure modes only. They do **not** prove the current live approval lock or GO-limit backup cannot resurrect a veto. Separate integration PR: after the existing finalPermission / lock resolution, before downstream ticketing, the new direction denial must set allowed=false and clear the ticket; never store a denied entry via rememberEngine6ApprovedPaperPermission, never add the direction blocker to RETEST_OVERRIDABLE_BLOCKERS. Test the actual GO lock and GO-limit backup paths with regressions. Preserve every inherited safety rule and existing open-trade handling. No integration, merge, deploy, switches, or real authority in this draft.
+
+## Files
+
+- `services/core/logic/engine6/directionRebuild/evaluateDirectionPermission.js` — pure new evaluator.
+- `services/core/tests/engine6DirectionRebuild.test.js` — synthetic contract tests.
+- `services/core/logic/engine6/v2/engine6V2.js` — v2 adapters, cycle decision, permission.
+- `services/core/tests/engine6V2Wiring.test.js` — v2 synthetic tests (order rule, market rule, Engine 4 identity, safety, working order, permission, fill hand-off).
+- `.github/workflows/engine6-direction-rebuild.yml` — synthetic test CI.
