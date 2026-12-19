@@ -58,7 +58,7 @@ test("touches: highs after the (4) bar touch the (5) boxes (synthetic 12/18 bars
   const p = touch([bar("2026-12-17T20:00:00Z", S(7400), S(7300), S(7350)), // before the (4) bar (12/17 19:40 AZ = 02:40Z 12/18)
     bar("2026-12-18T14:40:00Z", S(7290), S(7270), S(7285)), bar("2026-12-18T15:40:00Z", S(7330), S(7300), S(7320))]).minute;
   assert.deepEqual(p.levels.map(l => l.status), ["TOUCHED", "TOUCHED", "WATCH", "WATCH", "WATCH"]);
-  assert.equal(p.highSoFar.price + K, 7330);
+  assert.equal(p.highSoFar.price + K, 7383.75); // the recorded (i) high so far (Submicro W5 end) stays: 7330 is lower
 });
 
 test("Submicro end-confirm met (close below 7346.75, W5 not extending) -> Minute switches to (ii) DOWN; extending -> waits; dead below 6922.25", () => {
@@ -86,4 +86,25 @@ test("readers: shown card in ESH7; Engine 3 v7 still reads the Submicro W5 card;
   assert.deepEqual([r.read, r.wave, r.direction], [true, "W5", "UP"]);
   const g = applyCountGateV1({currentWavelength: cw, bars10m: [], evaluationTimeMs: t, nowMs: t, contractGuard: {status: "OK"}});
   assert.equal(g.degreesChecked.find(x => x.degree === "minute").live, true);
+});
+
+// Reviewer #981 note 1: the 12/18 touches are recorded on the card, so a window without those bars keeps them (never downgraded or re-timed).
+test("recorded touches: weekend (0 bars) and a Monday-only window keep 7286.25 / 7328.25 TOUCHED at the 12/18 bars; (i) high so far 7383.75", () => {
+  const exp = [["TOUCHED", "2026-12-18T14:50:00.000Z"], ["TOUCHED", "2026-12-18T15:50:00.000Z"], ["WATCH", null], ["WATCH", null], ["WATCH", null]];
+  const b = build(T + 60000).minute;
+  assert.deepEqual(b.levels.map(l => [l.status, l.touchedAtUtc ?? null]), exp);
+  assert.deepEqual([b.levels[0].touchEvidenceType, b.levels[0].touchEvidence.high + K, b.levels[1].touchEvidence.high + K], ["RECORDED_10M_BAR", 7287.25, 7335.5]);
+  assert.deepEqual([b.highSoFar.price + K, b.highSoFar.dateAz, b.highSoFar.timeAz], [7383.75, "2026-12-18", "10:20"]);
+  const weekend = touch([]).minute;
+  assert.deepEqual(weekend.levels.map(l => [l.status, l.touchedAtUtc ?? null]), exp);
+  // Monday window: only Monday bars (synthetic, stored frame; closes above the Submicro W4 7346.75 and below 7383.75) — no re-time of the 12/18 touches; a new high 7400 touches 7396.00
+  const mon = touch([bar("2026-12-21T15:00:00Z", S(7370), S(7349), S(7350)), bar("2026-12-21T15:10:00Z", S(7400), S(7350), S(7380))], Date.parse("2026-12-21T16:00:00Z")).minute;
+  assert.deepEqual(mon.levels.map(l => [l.status, l.touchedAtUtc ?? null]).slice(0, 2), exp.slice(0, 2));
+  assert.deepEqual([mon.levels[2].status, mon.levels[2].touchedAtUtc, mon.highSoFar.price + K], ["TOUCHED", "2026-12-21T15:20:00.000Z", 7400]);
+  // a Monday high below the recorded one does not lower the (i) high so far
+  const low = touch([bar("2026-12-21T15:00:00Z", S(7360), S(7348), S(7352))], Date.parse("2026-12-21T16:00:00Z")).minute;
+  assert.equal(low.highSoFar.price + K, 7383.75);
+  // Engine readers on the shown card: the first WATCH box above price is 7396.00, not 7286.25
+  const shownMin = shown(build(T + 60000), T + 60000).ownerNov29LowerDegree.minute;
+  assert.equal(shownMin.levels.find(l => l.status !== "TOUCHED").displayPrice, 7396);
 });
