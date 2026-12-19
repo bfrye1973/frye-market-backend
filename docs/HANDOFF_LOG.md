@@ -1455,3 +1455,8 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-19 — Engine 4 Lead: Engine 3 answer (issue #446), owner-approved
 - Volume stays required on every GO; 20-min freshness rule dropped. Started `docs/engine4/BLOCKED_GO_CASES.md` (3 cases: 2 missed winners in thin volume, 1 saved 31-pt loss). PR #974 updated to record the decision.
+
+## 2026-12-19 — Engine 22 Recorder: Minute (i) UP developing, end tied to the Submicro W5 end (branch `engine22-minute-i-tied-submicro-20261219`)
+- Owner 12/19 13:13–13:14 AZ; new owner-locked line in WAVE_RULES P1: "Minute (i) ends when Submicro 1–5 ends". Minute card only (E7); supersedes `minute-ii-20261218` (#965).
+- (i) wave (5) boxes from (4) 7218.50 (P3, 0.25 rounding): 7286.25 / 7328.25 (touched 12/18 07:40 / 08:40 AZ) / 7396.00 / 7421.25 / 7546.50. No (ii) boxes until the Submicro end-confirm line (10m close < 7346.75) is met with W5 not extending; then the card switches to the prebuilt (ii) DOWN card (retrace of 6922.25 → the Submicro W5 end; shared builder) in the same touch pass. The Submicro W5 touch block now runs before the Minute blocks (moved, unchanged).
+- No new price anchors (minute.r1218.* + submicro.r1218.w5.high). Placeholder go-live 2026-12-21T01:00Z; weekend: the owner merges.
