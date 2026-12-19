@@ -756,7 +756,7 @@ test("consumers ignore v7: no production code outside v7 reads engine3V7 except 
   //   5. the NEW Engine 3 cut-over (owner Dec 10, rulebook §0c; ENGINE3_NEXT_LIVE_ENABLED, default OFF): the snapshot moves v7's
   //      record to engine3V7Legacy and publishes the new engine in its place, only inside that flag block (checked below);
   //      routes/engine3Next.js is display only (reads the snapshot file to show v7's direction next to the new engine's).
-  const KNOWN = ["logic/engine6/engine3V7LiveGate.js:", "logic/traderView/buildTraderView.js:", "logic/traderView/engine3V7Cards.js:", "logic/engine6/engine6ImmediateShadow.js:",
+  const KNOWN = ["logic/engine6/engine3V7LiveGate.js:", "logic/traderView/buildTraderView.js:", "logic/traderView/engine3V7Cards.js:", "logic/traderView/engine4V8Card.js:", /* display only: v8 first, v7 fallback (#982) */ "logic/engine6/engine6ImmediateShadow.js:",
     "logic/engine28GoLimit/engine6GoLimit.js:", "routes/engine3Next.js:"];
   assert.deepEqual(hits.filter((h) => !h.startsWith("jobs/buildStrategySnapshot.js:") && !KNOWN.some((k) => h.startsWith(k))), []);
   const isCutOver = (code) => /reaction\.engine3V7Legacy = patchedConfluence\.context\.reaction\.engine3V7 \?\? null|reaction\.engine3V7 = (nextRun\.asV7|\{ ok: false, engine3Source: "next")/.test(code);
