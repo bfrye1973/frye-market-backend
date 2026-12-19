@@ -55,6 +55,14 @@ const STRATEGY1_THREE_CONTRACT_ALLOCATION = Object.freeze({
   totalContracts: 3,
 });
 
+// Owner Dec 9 2026 (40-point rule, STRATEGY1_STOP_AND_SIZE_RULES_2026-12-09) — built Dec 19.
+// Risk = entry to stop, per contract. <= 40 pts: 3 contracts. > 40 pts: 1 contract (P1 only).
+// Switch STRATEGY1_RISK40_SIZING_ENABLED=1 (default OFF = unchanged). Never raises a size.
+export const STRATEGY1_RISK40_MAX_POINTS = 40;
+function isStrategy1Risk40SizingEnabled() {
+  return process.env.STRATEGY1_RISK40_SIZING_ENABLED === "1";
+}
+
 function isStrategy1PaperDataCollectionEnabled() {
   return process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION === "1";
 }
@@ -479,10 +487,36 @@ function buildStrategy1Phase7Preview({
     testingThreeContractPlanQualified === true &&
     productionThreeContractPlanQualified !== true;
 
-  const finalContracts =
+  const finalContractsBeforeRisk40 =
     testingThreeContractPlanQualified
       ? STRATEGY1_REQUESTED_CONTRACTS
       : productionContracts;
+
+  // 40-point rule: only ever lowers 3 -> 1. No valid stop distance -> 0 (no trade, never 3).
+  const risk40Enabled = isStrategy1Risk40SizingEnabled();
+  const risk40Points =
+    sizingGeometryValid && calculatedStopDistance != null ? calculatedStopDistance : null;
+  const risk40SingleContract =
+    risk40Enabled &&
+    risk40Points != null &&
+    risk40Points > STRATEGY1_RISK40_MAX_POINTS &&
+    finalContractsBeforeRisk40 > 1;
+  const finalContracts =
+    !risk40Enabled
+      ? finalContractsBeforeRisk40
+      : risk40Points == null
+      ? 0
+      : risk40SingleContract
+      ? 1
+      : finalContractsBeforeRisk40;
+  const risk40 = {
+    enabled: risk40Enabled,
+    maxPoints: STRATEGY1_RISK40_MAX_POINTS,
+    riskPoints: risk40Points,
+    contractsBefore: finalContractsBeforeRisk40,
+    contracts: finalContracts,
+    singleContract: risk40SingleContract,
+  };
 
   const finalSizingMode =
     testingThreeContractPlanQualified
@@ -644,11 +678,13 @@ function buildStrategy1Phase7Preview({
     ),
     threeContractAllocation: {
       ...STRATEGY1_THREE_CONTRACT_ALLOCATION,
-      block1Contracts: qualifiedThreeBlock ? 1 : 0,
-      block2Contracts: qualifiedThreeBlock ? 1 : 0,
-      block3Contracts: qualifiedThreeBlock ? 1 : 0,
-      totalContracts: qualifiedThreeBlock ? 3 : 0,
+      // 40-pt rule single contract: P1 block only.
+      block1Contracts: qualifiedThreeBlock && finalContracts > 0 ? 1 : 0,
+      block2Contracts: qualifiedThreeBlock && !risk40SingleContract && finalContracts > 0 ? 1 : 0,
+      block3Contracts: qualifiedThreeBlock && !risk40SingleContract && finalContracts > 0 ? 1 : 0,
+      totalContracts: qualifiedThreeBlock && finalContracts > 0 ? (risk40SingleContract ? 1 : 3) : 0,
     },
+    risk40,
 
     finalProductionContracts:
       productionContracts,
@@ -706,6 +742,8 @@ function buildStrategy1Phase7Preview({
       testingThreeContractPlanQualified
         ? "ENGINE7_TESTING_THREE_CONTRACT_SIZE_READY"
         : null,
+      risk40SingleContract ? "ENGINE7_RISK_OVER_40_SINGLE_CONTRACT" : null,
+      risk40Enabled && risk40Points == null ? "ENGINE7_RISK40_NO_VALID_STOP_NO_TRADE" : null,
       "NO_PERMISSION_CREATED",
       "NO_ORDER_CREATED",
       "NO_EXECUTION",

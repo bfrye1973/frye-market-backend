@@ -1539,6 +1539,35 @@ function buildStrategy1Phase8APlan({
       : "WAITING_FOR_VALID_TARGETS",
   };
 
+  // 40-point rule (owner Dec 9, built Dec 19): Engine 7 sized 1 contract because risk > 40 pts.
+  // The plan is then P1 only: one block, closes the trade at T1. T2/T3 are kept for reference
+  // with 0 contracts. A single-contract size whose identity doesn't match is never planned as 3.
+  const risk40SingleContract =
+    engine7SizingPreview?.risk40?.singleContract === true &&
+    toNumber(engine7SizingPreview?.finalContracts) === 1;
+  const risk40IdentityOk = !risk40SingleContract || sizingIdentityMatched === true;
+  if (risk40SingleContract && !risk40IdentityOk) {
+    blockers.push("ENGINE7_SINGLE_CONTRACT_IDENTITY_MISMATCH");
+  }
+  if (risk40SingleContract) {
+    const b1 = { ...openingManagementPlan.blocks[0] };
+    openingManagementPlan.lifecycleMode = "SINGLE_CONTRACT_RISK_OVER_40";
+    openingManagementPlan.contracts = 1;
+    openingManagementPlan.totalContracts = 1;
+    openingManagementPlan.blocks = [b1];
+    threeBlockManagement.totalContracts = 1;
+    threeBlockManagement.blocks = [{
+      ...threeBlockManagement.blocks[0],
+      allocationPct: 100,
+      afterExitAction: "CLOSE_REMAINDER",
+    }];
+    threeBlockManagement.status = targetsValid ? "SINGLE_CONTRACT_PLAN_AVAILABLE" : threeBlockManagement.status;
+    for (const t of officialTargets) {
+      if (t.targetId !== "T1") { t.contracts = 0; t.allocationPct = 0; t.status = t.price == null ? "UNAVAILABLE" : "NOT_TRADED_RISK_OVER_40"; }
+      else { t.allocationPct = 100; }
+    }
+  }
+
   const runnerPlan = {
     enabled: false,
     blockId: null,
@@ -1636,6 +1665,7 @@ function buildStrategy1Phase8APlan({
   };
 
   const managementReady =
+    risk40IdentityOk &&
     identityAgreement &&
     engine6LockedGo &&
     geometryReady &&
@@ -1645,7 +1675,8 @@ function buildStrategy1Phase8APlan({
     targetsValid;
 
   let planStatus = "OFFICIAL_PLAN_READY";
-  if (!identityAgreement) planStatus = "IDENTITY_MISMATCH";
+  if (!risk40IdentityOk) planStatus = "IDENTITY_MISMATCH";
+  else if (!identityAgreement) planStatus = "IDENTITY_MISMATCH";
   else if (!engine6LockedGo) planStatus = "WAITING_FOR_ENGINE6_LOCKED_GO";
   else if (!geometryReady) planStatus = "WAITING_FOR_PROPOSED_GEOMETRY";
   else if (!directionValid) planStatus = "INVALID_DIRECTION";
@@ -1757,6 +1788,8 @@ function buildStrategy1Phase8APlan({
     testingDataCollectionMode,
     testingRiskOverrideApplied,
     paperTestingContracts,
+    risk40SingleContract,
+    plannedContracts: risk40SingleContract ? 1 : 3,
     testingThreeContractPlanQualified,
     testingAllocationAccepted,
     threeContractAllocation,

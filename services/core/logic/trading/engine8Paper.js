@@ -889,6 +889,8 @@ try {
       p1: priceOf("T1", 0),
       p2: priceOf("T2", 1),
       p3: priceOf("T3", 2),
+      // 40-point rule: never copy more contracts than PAPER holds (1 = P1 only).
+      paperContracts: Number.isInteger(Number(qty)) && Number(qty) > 0 ? Number(qty) : null,
       // A RETEST_LIMIT fill is dated at its real fill bar close, so the never-chase age check (2 min) runs on it.
       paperFilledAt: filledAt,
     })).catch(() => null);
