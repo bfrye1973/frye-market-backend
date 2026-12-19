@@ -1472,3 +1472,11 @@ Newest at the bottom. One short entry per work session.
 - Waits on owner: review + merge, then set the switch to 1 before Sunday 4 PM.
 - Dec 19 14:15 owner (via Engine 3 review on #983): risk from the REAL entry (market fill / limit price), one stop number (v8 `stopShown` = 26B stop, else no trade). Reworked: Engine 7 checks the stop agreement; Engine 8 decides 3 vs 1 at the fill using Engine 9's `toStrategy1SingleContractP1Plan`.
 - Dec 19 14:36 owner: a stop mismatch must never block a trade. The trade uses Engine 3 v8's shown stop (it replaces 26B's), and the plan's stop only when Engine 3 shows none (`logic/strategy1/engine3StopForTrade.js`, applied in the snapshot before Engine 7).
+
+## 2026-12-19 — Engine 9 Manager (Claude, new): audit, rebuild design, Stage 1 (branch `engine9-rebuild-tests-20261219`)
+- Owner made Claude the Engine 9 Manager (writes the rebuild); ChatGPT Engine 9 helps write and double-checks every exact SHA. Thread #986.
+- Audit (project doc `claude/ENGINE9_FULL_CODE_AUDIT_2026-12-19.md`): reproduced two permanent management freezes in 28A (ambiguous same-bar stop/target; trade older than the ~3-day 1m window). Root cause: state rebuilt from bar history every cycle. Design v2 (answers ChatGPT A–I): #986 comment 7876654697.
+- Render step 0 (read-only): risk40 OFF, halfway breakeven ON, `ENGINE8_KILL_SWITCH` set (value unseen); 28A step `code=1` every cycle since 2026-12-17 15:15Z; 0 open PAPER trades. New finding J: the kill switch also stops protective management.
+- Stage 1 (tests + docs only, no trading change): `docs/engines/ENGINE9.md` draft rule sheet (R1–R12, states, pending D1–D5); golden plan tests (8) and golden lifecycle tests (8, hand-computed from the owner rules, pass on v1); reproducers R1/R2/J + P1>P2 as `todo`; shared harness `tests/helpers/engine9LifecycleHarness.js`; CI `.github/workflows/engine9.yml`.
+- Next: ChatGPT Engine 9 review at the exact SHA; Stage 2 (Plan v2 + durable state + Engine 8 outbox reconcile, no routing).
+- Waits on owner: approve ENGINE9.md and decide D1–D5; confirm whether `ENGINE8_KILL_SWITCH` is on.
