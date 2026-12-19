@@ -26,8 +26,8 @@ Sources: `docs/engine28/OWNER_DECISIONS.md`, `docs/strategy1/RISK40_SIZING_RULE_
 | R5 | **50% profit lock.** After C1 exits at P1: the stop on the open contracts = entry + 50% of the best open profit since entry (mirrored for shorts), rounded toward entry to the tick. Never worse than breakeven. | Nov 28–29; 30% test reverted Dec 9 |
 | R6 | **The stop only tightens.** Nothing (a new bar, a restart, missing data) may ever move it back. | Nov 28, Dec 5 |
 | R7 | **Next bar only.** A closed 1-minute bar's high or low moves the stop starting from the *next* bar, never the same bar. | Dec 5 |
-| R8 | **Gap fills.** If a 1m bar *opens* through the stop, the exit fills at that open. A target touched inside a bar fills at the target price. | existing |
-| R9 | **40-pt rule** (switch OFF until Brian turns it on). Risk from the real entry to the stop > 40 pts → 1 contract, P1 only. ≤ 40 → 3 contracts. No valid stop → no trade. | Dec 9, Dec 19 |
+| R8 | **Gap fills (PAPER simulation).** If a 1m bar *opens* through the stop, the exit fills at that open. A target touched inside a bar fills at the target price. If one bar touches both the stop and a target and the open doesn't show which came first, that is **pending D1**. | existing |
+| R9 | **40-pt rule** (switch OFF until Brian turns it on). Risk from the real entry (market fill, or the limit price) to the stop: **> 40.00 pts → 1 contract, P1 only**; **≤ 40.00 → Engine 7's approved size, unchanged** (normally 3). The rule **only ever lowers size, never raises it**. A stop missing or on the wrong side of the real entry → no trade. Engine 8 decides at the fill; Engine 9 only reshapes the plan. | Dec 9, Dec 19 |
 | R10 | **MOVE STOP phone alerts.** One alert when breakeven arms. After P1, one alert each time the lock tightens by ≥ 2 pts. | Dec 5 |
 | R11 | **One Strategy 1 trade at a time.** An open trade keeps the plan it opened with, even if the rules change later. | Dec 5, Dec 7 |
 | R12 | **Not built:** P2/P3 add-limit orders (#629). Engine 9 does not plan adds. | — |
@@ -51,7 +51,9 @@ The stop in each state:
 | `PROFIT_LOCK_ACTIVE` | the tighter of the stored stop and entry + 50% of the best profit (R5, R6) |
 
 - **Which candles decide:** closed 1-minute ES bars of the trade's own contract, in time order, each bar once (R7).
-- **Exits that are already recorded count first.** An exit already in the Engine 10 journal (including the owner's own manual exits) counts before any new bar is read. A C1 exit at P1, whoever booked it, arms the profit lock.
+- **A touch is not an exit.** Engine 9 *requests* an exit when a bar touches a level. A block (or the trade) counts as exited only when **Engine 8 has filled it and the Engine 10 journal confirms the remaining quantity**. `CLOSED` means the journal shows 0 remaining.
+- **The journal is the truth for what has exited.** That includes the owner's manual exits, at any price and for any part of a block. The profit lock (R5) arms when the journal shows **C1 (BLOCK_1) exited**, whoever booked it and at whatever price; it then locks 50% of the best profit since entry. A partial block exit counts only for the quantity the journal shows.
+- **Unclear bars and missing bars:** pending D1 / D2. Until Brian decides, nothing is invented: v1 stops managing that trade (a known bug; see below).
 
 ## PENDING owner decisions (both managers recommend the first option)
 | # | Question | Recommended |
@@ -87,5 +89,48 @@ Design v2: #986 comment 7876654697. Steps:
 
 Every step: one `DESIGN` PR, CI green, ChatGPT Engine 9 review at the exact SHA, Brian's "merge #" outside a zone.
 
+## Locked test matrix (before v2 takes authority)
+Stage 1 (#988): golden G1–G8, golden plan P1–P8, reproducers R1/R2/J/P9 (`todo`), truncated-history restart (`todo`). Stage 1b: consumer goldens across Engine 7, the Engine 8 adapter and gateway, Engine 10 openingPlan + journal, 28A, Trader View, What-If, GoLimit, Owner Exit and the alerts. Stage 2 must add, LONG and SHORT:
+1. **Same bar:**
+   - halfway + stop;
+   - P1 + stop;
+   - P1 + P2;
+   - P2 + stop;
+   - stop-at-open vs target-at-open;
+   - P1 = P2 after rounding.
+2. **Thresholds:**
+   - wide gap 80.00 vs 80.25;
+   - real-fill risk 40.00 vs 40.25;
+   - 80% P1 rounding (LONG floor, SHORT ceiling);
+   - lock tick rounding;
+   - planned entry ≠ real fill.
+3. **Journal events:**
+   - C1 manual exit at another price;
+   - partial C1 / C2;
+   - owner full exit;
+   - `JOURNAL_PENDING` → completed;
+   - a restart between the C2 and C3 exits.
+4. **Bar feed:**
+   - overnight / session break;
+   - longer than the 3-day source window;
+   - contract mismatch / roll;
+   - stale feed;
+   - duplicate conflicting OHLC;
+   - out-of-order bars;
+   - an incomplete minute.
+5. **State:**
+   - a corrupt file / backup;
+   - two runners at once;
+   - Engine 8 filled but the response was lost;
+   - reserved vs `JOURNAL_PENDING` vs completed;
+   - the peak no longer in the bar window;
+   - the cursor only moves after reconcile.
+6. **Kill switch (D4):** PAPER protective exits only. This is separate from any REAL broker kill / flatten.
+
 ## Change log
 - 2026-12-19: file created (draft rule sheet). Claude Engine 9 Manager.
+- 2026-12-19: ChatGPT Engine 9 review of #988 @ 7ff2aac (PASS WITH FOCUSED CHANGES):
+  - R9 corrected (≤ 40 keeps Engine 7's size; the rule only lowers it);
+  - R8 caveat added;
+  - "touch ≠ exit", journal truth and manual exits made explicit;
+  - test matrix added.

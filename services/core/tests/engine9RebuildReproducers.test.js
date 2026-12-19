@@ -79,3 +79,37 @@ test("R1/R2/J harness sanity: v1 today returns the documented statuses", async (
   assert.match(rJ.out, /ENGINE8_KILL_SWITCH_ACTIVE/);
   assert.equal(rJ.posts.length, 0);
 });
+
+// ChatGPT review of #988 (G8 is not proof of durable restart: cycle 2 still had every bar).
+// Here cycle 2's feed starts AFTER the +50 peak. Only durable state from cycle 1 can keep
+// the lock at 1025 (R5, R6). v1 recomputes from bars and has none for the peak.
+test("RESTART-TRUNCATED the 50% lock survives a restart whose bar feed no longer holds the peak (R6)",
+  { todo: "PROVEN v1 LOOSENING: cycle 2 recomputes best profit from the bars it has (+48), so the lock drops from 1025 to 1024" },
+  async () => {
+    const up = [];
+    for (let p = 1000; p <= 1048; p += 2) up.push([p, p + 2, p, p + 2]); // highs to 1050, P1 1030 on the way
+    const down = [];
+    for (let p = 1048; p >= 1028; p -= 4) down.push([p, p, p - 4, p - 4]); // highs never back to 1050; lows to 1024
+    const steps = [...up, ...down];
+    const all = steps.map(([o, h, l, c], i) => bar(ENTRY_MS + (i + 1) * MIN, o, h, l, c));
+    const peakIndex = up.length - 1;
+    const now1 = ENTRY_MS + (peakIndex + 2) * MIN; // cycle 1 ends right after the peak bar
+    const trade = makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) });
+    const r1 = await runLifecycle({ nowMs: now1, trades: [trade], bars: all.filter((b) => b.time * 1000 <= now1 - MIN) });
+    const p1 = r1.posts.find((p) => p.blockId === "BLOCK_1");
+    assert.ok(p1, "cycle 1 books C1 at P1");
+
+    const traded = makeTrade({
+      ...LONG, blocks: threeBlocks(1030, 1060),
+      events: [{ blockId: "BLOCK_1", targetId: "T1", fillQuantity: 1, fillPrice: 1030, managementAction: "MOVE_STOP_TO_BREAKEVEN", ts: new Date(now1).toISOString() }],
+    });
+    // Cycle 2's feed: only bars after the peak.
+    const truncated = all.filter((b) => b.time * 1000 > ENTRY_MS + (peakIndex + 1) * MIN);
+    const now2 = ENTRY_MS + (steps.length + 1) * MIN;
+    const r2 = await runLifecycle({ nowMs: now2, trades: [traded], bars: truncated, paperFiles: r1.paperFiles });
+    const exits = stopExits(r2.posts);
+    assert.equal(exits.length, 1, JSON.stringify(r2.parsed?.results));
+    assert.equal(exits[0].fillQuantity, 2);
+    assert.equal(exits[0].fillPrice, 1025);
+    assert.equal(exits[0].stopReason, "PROFIT_LOCK_STOP");
+  });
