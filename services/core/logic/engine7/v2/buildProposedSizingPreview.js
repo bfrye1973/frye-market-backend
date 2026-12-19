@@ -570,7 +570,9 @@ function buildStrategy1Phase7Preview({
     stopDistanceDifference > ES_TICK_SIZE
       ? "ENGINE7_STOP_DISTANCE_MISMATCH"
       : null,
-    riskValidation.valid &&
+    risk40Enabled && !stopsAgree && sizingGeometryValid
+      ? "ENGINE7_STOP_NOT_EQUAL_ENGINE3_V8_STOP_NO_TRADE"
+      : riskValidation.valid &&
     sizingGeometryValid &&
     finalContracts <
       (config?.minimumContracts ?? 1)
@@ -580,6 +582,8 @@ function buildStrategy1Phase7Preview({
 
   const status = finalSizingReady
     ? "FINAL_SIZE_READY"
+    : risk40Enabled && !stopsAgree && sizingGeometryValid
+    ? "STOP_NOT_EQUAL_ENGINE3_V8_STOP"
     : !riskValidation.valid
     ? riskValidation.status
     : !sizingGeometryValid

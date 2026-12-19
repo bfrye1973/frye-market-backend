@@ -22,7 +22,8 @@ const targets3 = () => [
 const ticket = (k, stop, extra = {}) => ({
   idempotencyKey: k, symbol: "ES", strategyId: "intraday_scalp@10m", assetType: "FUTURES", intent: "ENTRY",
   direction: "SHORT", side: "SELL", paper: true, qty: 3, contracts: 3, requestedQuantity: 3, orderType: "LIMIT",
-  entry: { price: 990 }, stop: { price: stop }, engine7: { dollarsPerPoint: 5 },
+  entry: { price: 990 }, stop: { price: stop }, engine7: { dollarsPerPoint: 5, finalContracts: 3, estimatedTotalRiskDollars: 600 },
+  engine7FinalContracts: 3, estimatedTotalRiskDollars: 600,
   officialTargets: targets3(), threeBlockManagement: { enabled: true, totalContracts: 3, blocks: blocks3() }, blocks: blocks3(),
   engine9OfficialManagementPlan: { planId: "E9P-X", officialTargets: targets3(), threeBlockManagement: { enabled: true, totalContracts: 3, blocks: blocks3() } },
   ...extra,
@@ -87,6 +88,10 @@ test("real entry: risk 40.25 from the market fill -> 1 contract with a P1-only p
     assert.ok(trade, "journal trade with 1 contract");
     assert.equal(trade.openingPlan.threeBlockManagement.blocks.length, 1);
     assert.equal(trade.openingPlan.threeBlockManagement.blocks[0].targetId, "T1");
+    // Engine 10 risk basis follows the 1-contract size (R stays right)
+    const rb = trade.riskBasis ?? trade.engine7RiskBasis ?? trade.risk ?? {};
+    const frozen = rb.frozenOpeningRiskDollars ?? rb.estimatedTotalRiskDollars;
+    assert.equal(frozen, 200, "600 for 3 contracts -> 200 for 1: " + JSON.stringify(rb));
   });
 });
 
@@ -102,6 +107,16 @@ test("limit order: risk is measured from the limit price, not the market", async
     assert.equal(qtyOf(o), 3, "40.00 from the limit price 1005 -> 3 (from the market 1000 it would be 45)");
   });
   delete process.env.ENGINE6_GO_LIMIT_BACKUP_ENABLED;
+});
+
+test("a ticket without Engine 9's plan and risk > 40 is refused (never 1 contract on a 3-block plan)", async () => {
+  await withPaper(true, async ({ paper }) => {
+    const t = ticket("R40-N", 1045);
+    delete t.threeBlockManagement; delete t.blocks; delete t.engine9OfficialManagementPlan;
+    const r = await paper.executeTradeTicket(t);
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, "RISK40_SINGLE_CONTRACT_NEEDS_ENGINE9_PLAN");
+  });
 });
 
 test("no valid stop at the real entry (stop on the wrong side of the fill) -> no fill", async () => {

@@ -657,6 +657,19 @@ if (
   const riskPoints = Math.round(Math.abs(fillPrice - stop40) * 100) / 100;
   const single = riskPoints > STRATEGY1_RISK40_MAX_POINTS && qty > 1;
   risk40AtEntry = { riskPoints, maxPoints: STRATEGY1_RISK40_MAX_POINTS, entryPrice: fillPrice, stopPrice: stop40, contractsBefore: qty, contracts: single ? 1 : qty, singleContract: single };
+  // Only reshape a ticket that carries Engine 9's plan; otherwise refuse (never 1 contract on a 3-block plan).
+  if (single && !(Array.isArray(ticket?.threeBlockManagement?.blocks) && ticket.threeBlockManagement.blocks.length > 0)) {
+    return {
+      ok: false,
+      rejected: true,
+      reason: "RISK40_SINGLE_CONTRACT_NEEDS_ENGINE9_PLAN",
+      message: "40-point rule: risk over 40 pts needs a 1-contract P1-only plan, but this ticket has no Engine 9 plan; no fill was booked.",
+      riskPoints,
+      idempotencyKey,
+      symbol,
+      strategyId,
+    };
+  }
   if (single) {
     const p1 = toStrategy1SingleContractP1Plan(ticket);
     p1.qty = 1;
@@ -666,6 +679,21 @@ if (
     if (p1.engine9OfficialManagementPlan) p1.engine9OfficialManagementPlan = toStrategy1SingleContractP1Plan(p1.engine9OfficialManagementPlan);
     if (p1.sourceSignal?.engine9OfficialManagementPlan) p1.sourceSignal = { ...p1.sourceSignal, engine9OfficialManagementPlan: toStrategy1SingleContractP1Plan(p1.sourceSignal.engine9OfficialManagementPlan) };
     if (p1.openingPlan) p1.openingPlan = toStrategy1SingleContractP1Plan(p1.openingPlan);
+    if (Array.isArray(p1.targets)) {
+      p1.targets = p1.targets.map((t) => (String(t?.targetId ?? t?.id ?? "") === "T1" ? { ...t, contracts: 1 } : { ...t, contracts: 0 }));
+    }
+    // Engine 10 risk basis follows the real size (review S1): per-contract risk x 1, so R is right.
+    const scaleRisk = (v) => { const n = toNumberOrNull(v); return n === null ? v : Math.round((n / risk40AtEntry.contractsBefore) * 100) / 100; };
+    const oneContract = (o) => (o && typeof o === "object"
+      ? { ...o, finalContracts: 1, ...(o.engine7FinalContracts !== undefined ? { engine7FinalContracts: 1 } : {}),
+          ...(o.estimatedTotalRiskDollars !== undefined ? { estimatedTotalRiskDollars: scaleRisk(o.estimatedTotalRiskDollars) } : {}) }
+      : o);
+    if (p1.engine7FinalContracts !== undefined) p1.engine7FinalContracts = 1;
+    if (p1.estimatedTotalRiskDollars !== undefined) p1.estimatedTotalRiskDollars = scaleRisk(p1.estimatedTotalRiskDollars);
+    if (p1.frozenOpeningRiskDollars !== undefined) p1.frozenOpeningRiskDollars = scaleRisk(p1.frozenOpeningRiskDollars);
+    if (p1.engine7) p1.engine7 = oneContract(p1.engine7);
+    if (p1.engine7PositionSizing) p1.engine7PositionSizing = oneContract(p1.engine7PositionSizing);
+    if (p1.sourceSignal?.engine7PositionSizing) p1.sourceSignal = { ...p1.sourceSignal, engine7PositionSizing: oneContract(p1.sourceSignal.engine7PositionSizing) };
     p1.risk40AtEntry = risk40AtEntry;
     ticket = p1;
     qty = 1;

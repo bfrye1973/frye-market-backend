@@ -108,6 +108,8 @@ test("switch ON: one stop number — 26B stop differs from Engine 3 v8's shown s
   assert.equal(s.finalContracts, 0);
   assert.equal(s.allowed, false);
   assert.ok(s.reasonCodes.includes("ENGINE7_STOP_NOT_EQUAL_ENGINE3_V8_STOP_NO_TRADE"));
+  assert.equal(s.status, "STOP_NOT_EQUAL_ENGINE3_V8_STOP", "the real reason, not a risk-budget message");
+  assert.ok(s.blockers.includes("ENGINE7_STOP_NOT_EQUAL_ENGINE3_V8_STOP_NO_TRADE"));
 });
 
 test("switch ON: no v8 stop (missing record, inactive GO, other side) -> no trade, never 3 by default", () => {

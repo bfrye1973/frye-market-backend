@@ -1466,7 +1466,7 @@ Newest at the bottom. One short entry per work session.
 - Not done: ESH7 level labels — the dashboard's roll display already shifts every price in card text by +63.75 (`engine22RollDisplay.js`), so ESH7 labels would show double-shifted (7286.25 → 7350.00). Labels stay stored-frame (dashboard shows ESH7). Reviewer note 3 (window-based touches on all recent cards) logged in STATE.md as a design item.
 ## 2026-12-19 — Engine 8: Strategy 1 40-point sizing rule (switch OFF)
 - Owner Dec 9 rule, built for Sunday 4 PM AZ paper: risk ≤ 40 pts → 3 contracts; > 40 → 1 contract, P1 only; no valid stop → no trade. Switch `STRATEGY1_RISK40_SIZING_ENABLED` (OFF by default).
-- Engine 7 sizes, Engine 9 plans one block for 1 contract, Engine 8 refuses size ≠ plan and its trade manager now manages a 1-contract trade (on main it skipped it: unmanaged). Ironbeam copy never exceeds PAPER contracts.
+- (Superseded by the Dec 19 14:15 rework below.) Engine 8's trade manager now manages a 1-contract trade (on main it skipped it: unmanaged). Ironbeam copy never exceeds PAPER contracts.
 - Rule sheet: `docs/strategy1/RISK40_SIZING_RULE_SHEET.md`. Adds (P2/P3 by limit) not built: Engine 8 limit-order work (#629).
 - Related suites: same 23 failures as main (pre-existing), +15 new passing tests.
 - Waits on owner: review + merge, then set the switch to 1 before Sunday 4 PM.

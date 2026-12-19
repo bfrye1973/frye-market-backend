@@ -20,12 +20,15 @@
 | Engine 7 | Switch on: checks the one stop number (26B stop = v8 `stopShown`). If they differ or one is missing → 0 contracts. Otherwise sizes as before (3). |
 | Engine 9 | `toStrategy1SingleContractP1Plan()` builds the P1-only plan: BLOCK_1 → T1, `CLOSE_REMAINDER`, 1 contract. T2/T3 are kept with 0 contracts and status `NOT_TRADED_RISK_OVER_40`. |
 | Engine 8 | At the fill, when the real entry is known: risk > 40.00 → 1 contract, with Engine 9's P1-only plan on the ticket, the order, the journal and the Ironbeam copy. Logs `ENGINE8_RISK40_AT_ENTRY`. Before the fill it refuses a size that doesn't match the plan. The trade manager manages a 1-contract, 1-block trade. The Ironbeam copy never takes more contracts than PAPER holds. |
-| Engine 10 | Journals the 1-contract trade (single allocation). |
+| Engine 10 | Journals the 1-contract trade. Its risk basis is set to 1 contract (frozen risk = per-contract risk), so R stays right. There is no per-block contract allocation (that applies to 3-contract trades only). |
 
 ## Not built yet
 The **adds**: P2/P3 by limit order once risk is back to ≤ 40 pts, while the GO is valid and before P1. The owner works on this with Engine 8 on Sunday Dec 20 (#629).
 
 ## Known limits
+- A ticket without Engine 9's plan and with risk > 40 is refused (`RISK40_SINGLE_CONTRACT_NEEDS_ENGINE9_PLAN`).
+- A stop on the wrong side of the fill is refused and not recorded, so the next cycle may retry. The GO and age checks upstream still apply.
+- **Owner check before switching on:** this rule needs Engine 3 v8 publishing an active GO with the same stop as Engine 26B. Look at `strategies["intraday_scalp@10m"].engine7SizingPreview.risk40.stopsAgree` during a GO with the switch off. It must be `true`, otherwise every trade would be refused.
 - Trader View still lists P2/P3 on a 1-contract trade. This is display only: the plan carries them with 0 contracts.
 
 ## Tests
