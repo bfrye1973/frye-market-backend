@@ -28,6 +28,14 @@ Existing values reused, none new: record life 3 min (`GO_LIMIT_CONFIG.goRecordMa
 - **F04:** one validated market receipt for new entries and working limits (the extra raw running-move check is removed). Wrong-contract, future or invalid Active Move evidence abstains.
 - **F05:** Engine 3 v8 needs schema, call = GO side, GO key = zone|side|start, the Engine 22 count lock passing, and a completed 10m candle. Engine 4 v8 needs schema, `health.ok === true`, `visitActive === true` and a side-qualified CONFIRMED state. At final permission the Engine 26 candidate must still be the qualified one, and the record must be from this cycle.
 
+### v2.3 — MARKET ONLY for the Sunday Dec 20 paper launch (owner Dec 19; Engine 8 agreed, #629 7873690822)
+- ChatGPT's re-audit of #972 (A–D) showed the limit path is not safe yet. Limit orders move to **Engine 8** (working order, fill proof, booking, Ironbeam limit copy), rebuilt from a rule sheet and audited before use.
+- Engine 6 v2.3: inside the entry area → MARKET; **past it → no order for now**; moved against → no order. One entry per GO (no Strategy 1 PAPER entry since the GO started; unreadable trade history = no entry).
+- No dependence on `ENGINE6_GO_LIMIT_BACKUP_ENABLED` (must stay OFF). While v2 is ON the old GO-limit backup never evaluates or places anything (`engine6V2GoLimitSlot`).
+- Engine 6's working-order code from v2.2 is removed; `workingOrder.js` is back to main.
+- **E (final permit):** the record must be final, schema-correct and built from THIS cycle's Engine 3 v8 record (same `asOfMs`, same contract / candidate / zone / visit, same GO key and side); not stale or future. The final Engine 26 candidate must be that one and still live (not terminal / inactive / invalidated).
+- Receipt fields for Engine 8 (#629): `checkId`, `final`, `orderType`, `evaluatedAtMs`, `identity`, `side`, `goKey`. Stop and targets stay with Engine 26B / Engine 9; Engine 6 never makes geometry.
+
 ### Safety map (F06): what stops an entry, and where
 | Check | Producer | Where it stops v2 |
 |---|---|---|
@@ -40,9 +48,13 @@ Existing values reused, none new: record life 3 min (`GO_LIMIT_CONFIG.goRecordMa
 | Management plan | Engine 9 (needs `locked`) | ticket |
 | Duplicate / idempotency / one position / operator | Engine 8 gateway + executor | order and fill booking |
 | Journal interlock | Engine 10 | after the fill |
-Still to verify end to end (open, not claimed): whether every blackout / session / market-data producer actually reaches the built `blockers`, and a timestamp + contract on the live price used for the order rule.
+Verified Dec 19 (open items stated plainly):
+- **FOMC / CPI event blackout is NOT coded anywhere** (owner rule Dec 10, PR #733, "decided, not coded"). The `BLACKOUT` pattern in `isInheritedHardBlocker` matches nothing today. Engine 6 owns blocking new GOs in the window; build it before the next CPI (mid-January). Does not affect Dec 20.
+- **Live price has no timestamp or contract of its own** (`engine1Context.meta.current_price`). Covered indirectly: Engine 3 v8 is unhealthy on stale 10m candles (`STALE_10M_CANDLES`), so a frozen feed produces no GO; the ES contract is checked on Engine 3's identity (`ES_CONTRACT_OVERRIDE` must be set, ESH7 now). A timestamped price is a follow-up.
+- Session closed / weekend: Engine 3 v8 unhealthy (stale candles) → no GO (seen live Dec 19).
 
 ### Known gaps (not in this PR)
+- Full chain fixture E26B → E7 → E9 → E8 READY not yet written as one test; E26B acceptance was verified by ChatGPT (#972 audit, F01 PASS). First real proof: Sunday paper with Ironbeam off.
 - **Ironbeam copy of a limit fill is still a MARKET bracket** (`ironbeamMirror.js`), placed within 2 min of the PAPER fill. PR B changes it to a LIMIT at the same price. Do not turn on Ironbeam LIVE for v2 limit entries before PR B.
 - Engine 3 v8 takes its `identity.contract` from the Engine 29 feed; if that feed is missing the contract is null and Engine 6 blocks (identity missing). Asked the Engine 3 Manager to source it from the ES price feed (#446).
 - Engine 4 publishes no contract; its candidate/zone/visit are compared, the contract is checked once on Engine 3's identity.

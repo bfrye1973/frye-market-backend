@@ -653,7 +653,8 @@ export function selectEngine6PaperPermission({ env = process.env, built = null, 
   // Engine 6 v2 (owner Dec 18 2026, ENGINE6_V2_LIVE_ENABLED): the ONLY Strategy 1 permission while ON. It never
   // falls back to the v7 / NEXT gate or the old GO-limit permission wrap; its record missing = no approval.
   if (engine6V2Enabled(env)) {
-    return engine6V2Permission({ env, built, record: confluence?.context?.reaction?.engine6V2 ?? null, engine26LocationCandidate });
+    return engine6V2Permission({ env, built, record: confluence?.context?.reaction?.engine6V2 ?? null, engine26LocationCandidate,
+      engine3V8: confluence?.context?.reaction?.engine3V8 ?? null });
   }
   // NEXT promotion is intentionally a three-switch handshake. Half-on states
   // must not silently fall back to the legacy v5/v7 permission.

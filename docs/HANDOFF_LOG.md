@@ -1446,3 +1446,8 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-18 — Engine 6 Manager (Claude): v2.2 fixes after ChatGPT's audit (branch `engine6-v2-fixes-20261218`)
 - 13:47 Brian set `ENGINE3_V8_ENABLED=yes`, `ENGINE6_GO_LIMIT_BACKUP_ENABLED=1`, `ENGINE6_V2_LIVE_ENABLED=1` on backend-1 (via Claude). ChatGPT's audit of #969 (#960 7852910612) found 2 critical, 1 blocking and 3 high wiring issues. Claude turned `ENGINE6_V2_LIVE_ENABLED=0` and `ENGINE6_GO_LIMIT_BACKUP_ENABLED=0` (live 13:50 AZ). `ENGINE3_V8_ENABLED=yes` stays (shadow).
 - Fixed F01–F05 with regressions (23 v2 tests); F06 safety map written, two items left open. Next: ChatGPT re-audit at the exact head; PR B (Ironbeam limit copy). Switch back on only after re-audit and Brian's OK.
+
+## 2026-12-19 — Engine 6 Manager (Claude): v2.3 market only for the Sunday paper launch (#972)
+- ChatGPT re-audit of #972 (7873632678): F01/F04 PASS; A–D (limit path) critical. Owner agreed the split: limit orders belong to Engine 8 (#629, Engine 8 agreed). Engine 6 v2.3 = market only, one entry per GO, same-cycle final checks (E). Working-order edits reverted.
+- Found: FOMC/CPI blackout (Dec 10 rule) is not coded anywhere; live price has no timestamp. Recorded in ENGINE6.md.
+- Sunday 4 PM AZ paper launch needs: re-audit + owner merge of #972; `ENGINE6_V2_LIVE_ENABLED=1`, `ENGINE3_V8_ENABLED=yes`, `ENGINE6_GO_LIMIT_BACKUP_ENABLED=0`, `ES_CONTRACT_OVERRIDE=ESH7`, `ENGINE8_KILL_SWITCH=0`, `IRONBEAM_KILL_SWITCH=1`; Engine 8 checks for stuck paper locks.
