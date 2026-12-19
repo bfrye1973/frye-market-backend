@@ -14,6 +14,7 @@
 
 import express from "express";
 import { showEngine3V8 } from "../logic/traderView/engine3V8Card.js";
+import { showEngine4NewCard } from "../logic/traderView/engine4V8Card.js";
 import { v8Dir, azDate } from "../logic/engine3/v8/v8Store.js";
 
 /** The newest Engine 3 v8 AI call saved today (or yesterday), or null. Never throws. */
@@ -129,7 +130,7 @@ export function createTraderViewRouter({
       e3History = updateEngine3DirectionHistory(e3History, read.snapshot, { startedAt: new Date(now()).toISOString() });
       const v8 = showEngine3V8({ query: req.query });
       const view = buildTraderView({ snapshot: read.snapshot, meter, nowMs: now(), reactionHistory: directionHistoryView(e3History), openTrade,
-        engine3V8: v8, engine3V8Ai: v8 ? latestEngine3V8AiCall() : null });
+        engine3V8: v8, engine3V8Ai: v8 ? latestEngine3V8AiCall() : null, engine4New: showEngine4NewCard({ query: req.query }) });
       return res.json(view);
     } catch (err) {
       console.error("[/api/v1/trader-view] error:", err?.stack || err);
