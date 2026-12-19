@@ -509,7 +509,7 @@
       "degrees": [
         "minute"
       ],
-      "effectiveFromUtc": "2026-12-21T01:00:00Z",
+      "effectiveFromUtc": "2026-12-19T20:28:00Z",
       "effectiveFromUtcPlaceholder": "PLACEHOLDER: the Engine 22 Manager sets this to merge time + a few minutes right before merge (never a past time; WAVE_RULES P3 / E7.7). Weekend merge: the owner merges himself.",
       "status": "OWNER_APPROVED",
       "ownerQuote": "minute 1 will end when submicro 1-5 end",
