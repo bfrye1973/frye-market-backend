@@ -5,6 +5,8 @@ import { readPaperStore, writePaperStore, withPaperInstructionLock } from "./eng
 import { fileURLToPath } from "url";
 import { fetchMarketFill, recheckFreshness } from "./engine8MarketPrice.js";
 import { mirrorPaperEntry, isAutomaticCanonicalTicket } from "./ironbeam/ironbeamMirror.js";
+import { toStrategy1SingleContractP1Plan } from "../engine9/v1/buildOfficialManagementPlan.js";
+import { STRATEGY1_RISK40_MAX_POINTS } from "../engine7/v2/buildProposedSizingPreview.js";
 import { goLimitEnabled } from "../engine28GoLimit/goLimitConfig.js";
 import {
   createTradeJournalEntryFromEngine8Fill,
@@ -466,7 +468,7 @@ async function executeTradeTicketLocked(ticket, marketFillObservation = null) {
   }
 
   const action = normalizeAction(ticket, side);
-  const qty = normalizeQty(ticket);
+  let qty = normalizeQty(ticket);
 
   if (qty <= 0) {
     return {
@@ -624,6 +626,53 @@ if (assetType === "FUTURES" && (fillPrice == null || fillPrice <= 0)) {
     symbol,
     strategyId,
   };
+}
+
+// Strategy 1 40-point rule (owner Dec 9; Dec 19 14:15: risk from the REAL entry — the live market
+// price, or the limit price for a limit order). Switch STRATEGY1_RISK40_SIZING_ENABLED=1 only.
+// Risk > 40.00 pts -> 1 contract, P1-only plan (Engine 9 helper). Risk <= 40 -> as sized (3).
+// No valid stop -> no fill. Only ever lowers the size.
+let risk40AtEntry = null;
+if (
+  process.env.STRATEGY1_RISK40_SIZING_ENABLED === "1" &&
+  futuresMarketEntry &&
+  String(ticket?.strategyId || strategyId || "") === "intraday_scalp@10m"
+) {
+  const stop40 = toNumberOrNull(ticket?.stop?.price);
+  const dir40 = String(direction || "").toUpperCase();
+  const stopSideOk = stop40 !== null && stop40 > 0 && (dir40 === "LONG" ? stop40 < fillPrice : dir40 === "SHORT" ? stop40 > fillPrice : false);
+  if (!stopSideOk) {
+    return {
+      ok: false,
+      rejected: true,
+      reason: "RISK40_NO_VALID_STOP_AT_ENTRY",
+      message: "40-point rule: no valid stop on the right side of the real entry price; no fill was booked.",
+      fillPrice,
+      stopPrice: stop40,
+      idempotencyKey,
+      symbol,
+      strategyId,
+    };
+  }
+  const riskPoints = Math.round(Math.abs(fillPrice - stop40) * 100) / 100;
+  const single = riskPoints > STRATEGY1_RISK40_MAX_POINTS && qty > 1;
+  risk40AtEntry = { riskPoints, maxPoints: STRATEGY1_RISK40_MAX_POINTS, entryPrice: fillPrice, stopPrice: stop40, contractsBefore: qty, contracts: single ? 1 : qty, singleContract: single };
+  if (single) {
+    const p1 = toStrategy1SingleContractP1Plan(ticket);
+    p1.qty = 1;
+    p1.requestedQuantity = 1;
+    if (p1.contracts !== undefined) p1.contracts = 1;
+    p1.blocks = Array.isArray(p1.threeBlockManagement?.blocks) ? structuredClone(p1.threeBlockManagement.blocks) : p1.blocks;
+    if (p1.engine9OfficialManagementPlan) p1.engine9OfficialManagementPlan = toStrategy1SingleContractP1Plan(p1.engine9OfficialManagementPlan);
+    if (p1.sourceSignal?.engine9OfficialManagementPlan) p1.sourceSignal = { ...p1.sourceSignal, engine9OfficialManagementPlan: toStrategy1SingleContractP1Plan(p1.sourceSignal.engine9OfficialManagementPlan) };
+    if (p1.openingPlan) p1.openingPlan = toStrategy1SingleContractP1Plan(p1.openingPlan);
+    p1.risk40AtEntry = risk40AtEntry;
+    ticket = p1;
+    qty = 1;
+  } else {
+    ticket = { ...ticket, risk40AtEntry };
+  }
+  console.log(JSON.stringify({ event: "ENGINE8_RISK40_AT_ENTRY", ...risk40AtEntry, idempotencyKey }));
 }
 
 // Review metadata: plan vs real fill, and stop distance / risk recomputed from the fill.

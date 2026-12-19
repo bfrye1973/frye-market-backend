@@ -1470,3 +1470,4 @@ Newest at the bottom. One short entry per work session.
 - Rule sheet: `docs/strategy1/RISK40_SIZING_RULE_SHEET.md`. Adds (P2/P3 by limit) not built: Engine 8 limit-order work (#629).
 - Related suites: same 23 failures as main (pre-existing), +15 new passing tests.
 - Waits on owner: review + merge, then set the switch to 1 before Sunday 4 PM.
+- Dec 19 14:15 owner (via Engine 3 review on #983): risk from the REAL entry (market fill / limit price), one stop number (v8 `stopShown` = 26B stop, else no trade). Reworked: Engine 7 checks the stop agreement; Engine 8 decides 3 vs 1 at the fill using Engine 9's `toStrategy1SingleContractP1Plan`.

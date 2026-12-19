@@ -9685,6 +9685,7 @@ const engine26 = buildEngine26PaperTradePlan({
       engine26.engine26ProposedGeometry || null;
     engine7SizingPreview =
       buildEngine7ProposedSizingPreview({
+        engine3V8: patchedConfluence?.context?.reaction?.engine3V8 ?? null,
         engine26ProposedGeometry,
 
     engine6PaperPermission:
@@ -11575,6 +11576,9 @@ const engine27EMinuteReadiness =
  */
 scalp.engine7SizingPreview =
   buildEngine7ProposedSizingPreview({
+    // 40-point rule (switch on): one stop number — Engine 3 v8's shown stop.
+    engine3V8: scalp.confluence?.context?.reaction?.engine3V8 ?? null,
+
     engine26ProposedGeometry:
       engine26BMinuteGeometry,
 

@@ -1539,35 +1539,6 @@ function buildStrategy1Phase8APlan({
       : "WAITING_FOR_VALID_TARGETS",
   };
 
-  // 40-point rule (owner Dec 9, built Dec 19): Engine 7 sized 1 contract because risk > 40 pts.
-  // The plan is then P1 only: one block, closes the trade at T1. T2/T3 are kept for reference
-  // with 0 contracts. A single-contract size whose identity doesn't match is never planned as 3.
-  const risk40SingleContract =
-    engine7SizingPreview?.risk40?.singleContract === true &&
-    toNumber(engine7SizingPreview?.finalContracts) === 1;
-  const risk40IdentityOk = !risk40SingleContract || sizingIdentityMatched === true;
-  if (risk40SingleContract && !risk40IdentityOk) {
-    blockers.push("ENGINE7_SINGLE_CONTRACT_IDENTITY_MISMATCH");
-  }
-  if (risk40SingleContract) {
-    const b1 = { ...openingManagementPlan.blocks[0] };
-    openingManagementPlan.lifecycleMode = "SINGLE_CONTRACT_RISK_OVER_40";
-    openingManagementPlan.contracts = 1;
-    openingManagementPlan.totalContracts = 1;
-    openingManagementPlan.blocks = [b1];
-    threeBlockManagement.totalContracts = 1;
-    threeBlockManagement.blocks = [{
-      ...threeBlockManagement.blocks[0],
-      allocationPct: 100,
-      afterExitAction: "CLOSE_REMAINDER",
-    }];
-    threeBlockManagement.status = targetsValid ? "SINGLE_CONTRACT_PLAN_AVAILABLE" : threeBlockManagement.status;
-    for (const t of officialTargets) {
-      if (t.targetId !== "T1") { t.contracts = 0; t.allocationPct = 0; t.status = t.price == null ? "UNAVAILABLE" : "NOT_TRADED_RISK_OVER_40"; }
-      else { t.allocationPct = 100; }
-    }
-  }
-
   const runnerPlan = {
     enabled: false,
     blockId: null,
@@ -1665,7 +1636,6 @@ function buildStrategy1Phase8APlan({
   };
 
   const managementReady =
-    risk40IdentityOk &&
     identityAgreement &&
     engine6LockedGo &&
     geometryReady &&
@@ -1675,8 +1645,7 @@ function buildStrategy1Phase8APlan({
     targetsValid;
 
   let planStatus = "OFFICIAL_PLAN_READY";
-  if (!risk40IdentityOk) planStatus = "IDENTITY_MISMATCH";
-  else if (!identityAgreement) planStatus = "IDENTITY_MISMATCH";
+  if (!identityAgreement) planStatus = "IDENTITY_MISMATCH";
   else if (!engine6LockedGo) planStatus = "WAITING_FOR_ENGINE6_LOCKED_GO";
   else if (!geometryReady) planStatus = "WAITING_FOR_PROPOSED_GEOMETRY";
   else if (!directionValid) planStatus = "INVALID_DIRECTION";
@@ -1788,8 +1757,6 @@ function buildStrategy1Phase8APlan({
     testingDataCollectionMode,
     testingRiskOverrideApplied,
     paperTestingContracts,
-    risk40SingleContract,
-    plannedContracts: risk40SingleContract ? 1 : 3,
     testingThreeContractPlanQualified,
     testingAllocationAccepted,
     threeContractAllocation,
@@ -1855,3 +1822,40 @@ export function buildEngine9OfficialManagementPlan(inputs = {}) {
 }
 
 export default buildEngine9OfficialManagementPlan;
+
+/**
+ * Strategy 1 40-point rule (owner Dec 9; Dec 19 14:15: risk from the REAL entry). Engine 8 calls this at
+ * the fill when real risk > 40 pts: the official plan becomes P1 only — one block (BLOCK_1 -> T1,
+ * CLOSE_REMAINDER), 1 contract; T2/T3 stay for reference with 0 contracts (status NOT_TRADED_RISK_OVER_40).
+ * Pure: returns a new object, never changes the input. Accepts any plan carrier that has
+ * threeBlockManagement / openingManagementPlan / officialTargets (missing parts are left missing).
+ */
+export function toStrategy1SingleContractP1Plan(plan) {
+  if (!plan || typeof plan !== "object") return plan;
+  const out = structuredClone(plan);
+  const tbm = out.threeBlockManagement;
+  if (tbm && Array.isArray(tbm.blocks) && tbm.blocks.length) {
+    const b1 = tbm.blocks.find((b) => b?.blockId === "BLOCK_1") ?? tbm.blocks[0];
+    tbm.blocks = [{ ...b1, contracts: 1, allocationPct: 100, afterExitAction: "CLOSE_REMAINDER" }];
+    tbm.totalContracts = 1;
+    tbm.totalAllocationPct = 100;
+    if (tbm.status === "THREE_BLOCK_PLAN_AVAILABLE") tbm.status = "SINGLE_CONTRACT_PLAN_AVAILABLE";
+  }
+  const omp = out.openingManagementPlan;
+  if (omp && Array.isArray(omp.blocks) && omp.blocks.length) {
+    const b1 = omp.blocks.find((b) => b?.blockId === "BLOCK_1") ?? omp.blocks[0];
+    omp.blocks = [{ ...b1, contracts: 1 }];
+    omp.contracts = 1;
+    omp.totalContracts = 1;
+    omp.lifecycleMode = "SINGLE_CONTRACT_RISK_OVER_40";
+  }
+  if (Array.isArray(out.officialTargets)) {
+    out.officialTargets = out.officialTargets.map((t) =>
+      String(t?.targetId) === "T1"
+        ? { ...t, contracts: 1, allocationPct: 100 }
+        : { ...t, contracts: 0, allocationPct: 0, status: t?.price == null ? "UNAVAILABLE" : "NOT_TRADED_RISK_OVER_40" });
+  }
+  out.risk40SingleContract = true;
+  out.plannedContracts = 1;
+  return out;
+}

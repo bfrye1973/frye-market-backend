@@ -55,9 +55,11 @@ const STRATEGY1_THREE_CONTRACT_ALLOCATION = Object.freeze({
   totalContracts: 3,
 });
 
-// Owner Dec 9 2026 (40-point rule, STRATEGY1_STOP_AND_SIZE_RULES_2026-12-09) — built Dec 19.
-// Risk = entry to stop, per contract. <= 40 pts: 3 contracts. > 40 pts: 1 contract (P1 only).
-// Switch STRATEGY1_RISK40_SIZING_ENABLED=1 (default OFF = unchanged). Never raises a size.
+// Owner Dec 9 2026 (40-point rule) — built Dec 19; owner Dec 19 14:15: risk is measured from the REAL
+// entry (live price for a market order, the limit price for a limit order), so Engine 8 decides
+// 3 vs 1 at the fill. Engine 7's job here (switch on): one stop number — Engine 26B's stop must equal
+// the stop Engine 3 v8 shows (go.stopShown); different or missing -> 0 contracts (no trade).
+// Switch STRATEGY1_RISK40_SIZING_ENABLED=1 (default OFF = unchanged).
 export const STRATEGY1_RISK40_MAX_POINTS = 40;
 function isStrategy1Risk40SizingEnabled() {
   return process.env.STRATEGY1_RISK40_SIZING_ENABLED === "1";
@@ -341,6 +343,7 @@ function buildStrategy1Phase7Preview({
   engine27,
   riskConfig,
   snapshotTime,
+  engine3V8 = null,
 }) {
   const base = makeBaseOutput({
     geometry,
@@ -492,31 +495,32 @@ function buildStrategy1Phase7Preview({
       ? STRATEGY1_REQUESTED_CONTRACTS
       : productionContracts;
 
-  // 40-point rule: only ever lowers 3 -> 1. No valid stop distance -> 0 (no trade, never 3).
+  // Switch on: one stop number. Engine 3 v8's shown stop must equal Engine 26B's stop (same side,
+  // active GO), else no trade. The 3 vs 1 decision is Engine 8's, at the real entry price.
   const risk40Enabled = isStrategy1Risk40SizingEnabled();
-  const risk40Points =
-    sizingGeometryValid && calculatedStopDistance != null ? calculatedStopDistance : null;
-  const risk40SingleContract =
-    risk40Enabled &&
-    risk40Points != null &&
-    risk40Points > STRATEGY1_RISK40_MAX_POINTS &&
-    finalContractsBeforeRisk40 >= 1;
+  const v8Go = engine3V8?.go ?? null;
+  const v8Stop = v8Go?.active === true ? toNumber(v8Go?.stopShown) : null;
+  const v8Side = safeUpper(v8Go?.side);
+  const stopsAgree =
+    sizingGeometryValid &&
+    v8Stop != null &&
+    stopPrice != null &&
+    v8Side === direction &&
+    Math.abs(v8Stop - stopPrice) < ES_TICK_SIZE / 2;
   const finalContracts =
-    !risk40Enabled
-      ? finalContractsBeforeRisk40
-      : risk40Points == null
-      ? 0
-      : risk40SingleContract
-      ? 1
-      : finalContractsBeforeRisk40;
+    !risk40Enabled ? finalContractsBeforeRisk40 : stopsAgree ? finalContractsBeforeRisk40 : 0;
   const risk40 = {
     enabled: risk40Enabled,
     maxPoints: STRATEGY1_RISK40_MAX_POINTS,
-    riskPoints: risk40Points,
+    decidedAt: "ENGINE8_REAL_ENTRY",
+    engine26bStop: stopPrice,
+    engine3V8Stop: v8Stop,
+    engine3V8Side: v8Side || null,
+    stopsAgree,
     contractsBefore: finalContractsBeforeRisk40,
     contracts: finalContracts,
-    singleContract: risk40SingleContract,
   };
+
 
   const finalSizingMode =
     testingThreeContractPlanQualified
@@ -678,11 +682,10 @@ function buildStrategy1Phase7Preview({
     ),
     threeContractAllocation: {
       ...STRATEGY1_THREE_CONTRACT_ALLOCATION,
-      // 40-pt rule single contract: P1 block only.
       block1Contracts: qualifiedThreeBlock && finalContracts > 0 ? 1 : 0,
-      block2Contracts: qualifiedThreeBlock && !risk40SingleContract && finalContracts > 0 ? 1 : 0,
-      block3Contracts: qualifiedThreeBlock && !risk40SingleContract && finalContracts > 0 ? 1 : 0,
-      totalContracts: qualifiedThreeBlock && finalContracts > 0 ? (risk40SingleContract ? 1 : 3) : 0,
+      block2Contracts: qualifiedThreeBlock && finalContracts > 0 ? 1 : 0,
+      block3Contracts: qualifiedThreeBlock && finalContracts > 0 ? 1 : 0,
+      totalContracts: qualifiedThreeBlock && finalContracts > 0 ? 3 : 0,
     },
     risk40,
 
@@ -742,8 +745,7 @@ function buildStrategy1Phase7Preview({
       testingThreeContractPlanQualified
         ? "ENGINE7_TESTING_THREE_CONTRACT_SIZE_READY"
         : null,
-      risk40SingleContract ? "ENGINE7_RISK_OVER_40_SINGLE_CONTRACT" : null,
-      risk40Enabled && risk40Points == null ? "ENGINE7_RISK40_NO_VALID_STOP_NO_TRADE" : null,
+      risk40Enabled && !stopsAgree ? "ENGINE7_STOP_NOT_EQUAL_ENGINE3_V8_STOP_NO_TRADE" : null,
       "NO_PERMISSION_CREATED",
       "NO_ORDER_CREATED",
       "NO_EXECUTION",
@@ -1101,6 +1103,7 @@ export function buildEngine7ProposedSizingPreview({
   engine27MinuteReadiness = null,
   riskConfig = null,
   snapshotTime = null,
+  engine3V8 = null,
 } = {}) {
   const geometry =
     engine26ProposedGeometry &&
@@ -1146,6 +1149,7 @@ export function buildEngine7ProposedSizingPreview({
       engine27,
       riskConfig,
       snapshotTime,
+      engine3V8,
     });
   }
 

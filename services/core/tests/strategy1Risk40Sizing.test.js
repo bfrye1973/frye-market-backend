@@ -1,10 +1,11 @@
-// Strategy 1 40-point rule (owner Dec 9 2026, built Dec 19): risk <= 40 pts -> 3 contracts,
-// > 40 pts -> 1 contract (P1 only), no valid stop -> no trade. Switch STRATEGY1_RISK40_SIZING_ENABLED.
+// Strategy 1 40-point rule (owner Dec 9 2026; Dec 19 14:15: risk from the REAL entry, decided by
+// Engine 8 at the fill). Engine 7 (switch on): one stop number — Engine 26B's stop must equal Engine 3
+// v8's shown stop, else no trade. Engine 9 helper: the P1-only plan. Switch STRATEGY1_RISK40_SIZING_ENABLED.
 // Synthetic prices only.
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { buildEngine7ProposedSizingPreview } from "../logic/engine7/v2/buildProposedSizingPreview.js";
-import { buildEngine9OfficialManagementPlan } from "../logic/engine9/v1/buildOfficialManagementPlan.js";
+import { buildEngine9OfficialManagementPlan, toStrategy1SingleContractP1Plan } from "../logic/engine9/v1/buildOfficialManagementPlan.js";
 
 const ENV0 = { ...process.env };
 afterEach(() => {
@@ -62,13 +63,14 @@ const READY = { ...IDENTITY, direction: "LONG", setupType: "NEGOTIATED_ZONE_ROTA
 const RISK = { instrument: "ES", riskBudgetDollars: 250, dollarsPerPoint: 50, minimumContracts: 1, maximumContracts: 5,
   roundingRule: "FLOOR", estimatedSlippagePointsPerSide: 0.25, commissionDollarsPerContractRoundTrip: 5, paperOnly: true };
 
-function size(risk) {
+function size(risk, v8) {
   process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION = "1";
   return buildEngine7ProposedSizingPreview({
     engine26ProposedGeometry: geometry(risk), engine6PaperPermission: PERMISSION,
-    engine27MinuteReadiness: READY, riskConfig: RISK, snapshotTime: T,
+    engine27MinuteReadiness: READY, riskConfig: RISK, snapshotTime: T, engine3V8: v8,
   });
 }
+const v8 = (stopShown, side = "LONG", active = true) => ({ go: { active, side, stopShown } });
 function plan(risk, sizing) {
   return buildEngine9OfficialManagementPlan({
     engine26LocationCandidate: { ...IDENTITY, direction: "LONG", snapshotTime: T },
@@ -82,67 +84,60 @@ function plan(risk, sizing) {
   });
 }
 
-test("switch OFF: unchanged — 3 contracts even at 60 pts", () => {
+test("switch OFF: Engine 7 unchanged — 3 contracts, no stop check", () => {
   delete process.env.STRATEGY1_RISK40_SIZING_ENABLED;
-  const s = size(60);
+  const s = size(60, null);
   assert.equal(s.finalContracts, 3);
   assert.equal(s.risk40.enabled, false);
-  assert.equal(plan(60, s).openingManagementPlan.blocks.length, 3);
 });
 
-test("switch ON: exactly 40.00 pts -> 3 contracts, 3-block plan", () => {
+test("switch ON: stops agree (26B 960 = v8 960) -> sized as before (3); Engine 8 decides 3 vs 1 at the fill", () => {
   process.env.STRATEGY1_RISK40_SIZING_ENABLED = "1";
-  const s = size(40);
-  assert.equal(s.risk40.riskPoints, 40);
+  const s = size(40, v8(960));
+  assert.equal(s.risk40.stopsAgree, true);
   assert.equal(s.finalContracts, 3);
-  assert.equal(s.risk40.singleContract, false);
-  assert.equal(s.threeContractAllocation.totalContracts, 3);
-  const p = plan(40, s);
-  assert.equal(p.managementReady, true);
-  assert.deepEqual(p.threeBlockManagement.blocks.map((b) => b.contracts), [1, 1, 1]);
+  assert.equal(s.risk40.decidedAt, "ENGINE8_REAL_ENTRY");
+  // even a big stop is still 3 here: the size is decided from the REAL entry, not the midline
+  assert.equal(size(55, v8(945)).finalContracts, 3);
 });
 
-test("switch ON: 40.25 pts -> 1 contract, P1-only plan that closes the trade", () => {
+test("switch ON: one stop number — 26B stop differs from Engine 3 v8's shown stop -> no trade", () => {
   process.env.STRATEGY1_RISK40_SIZING_ENABLED = "1";
-  const s = size(40.25);
-  assert.equal(s.finalContracts, 1);
-  assert.equal(s.risk40.singleContract, true);
-  assert.deepEqual(
-    [s.threeContractAllocation.block1Contracts, s.threeContractAllocation.block2Contracts, s.threeContractAllocation.block3Contracts, s.threeContractAllocation.totalContracts],
-    [1, 0, 0, 1]);
-  assert.ok(s.reasonCodes.includes("ENGINE7_RISK_OVER_40_SINGLE_CONTRACT"));
-  const p = plan(40.25, s);
-  assert.equal(p.managementReady, true);
-  assert.equal(p.risk40SingleContract, true);
-  assert.equal(p.plannedContracts, 1);
-  assert.equal(p.threeBlockManagement.totalContracts, 1);
-  assert.equal(p.threeBlockManagement.blocks.length, 1);
-  assert.equal(p.threeBlockManagement.blocks[0].targetId, "T1");
-  assert.equal(p.threeBlockManagement.blocks[0].targetPrice, 1100);
-  assert.equal(p.threeBlockManagement.blocks[0].afterExitAction, "CLOSE_REMAINDER");
-  assert.equal(p.openingManagementPlan.blocks.length, 1);
-  assert.equal(p.openingManagementPlan.totalContracts, 1);
-  assert.deepEqual(p.officialTargets.map((t) => t.contracts), [1, 0, 0]);
+  const s = size(40, v8(959.75));
+  assert.equal(s.risk40.stopsAgree, false);
+  assert.equal(s.finalContracts, 0);
+  assert.equal(s.allowed, false);
+  assert.ok(s.reasonCodes.includes("ENGINE7_STOP_NOT_EQUAL_ENGINE3_V8_STOP_NO_TRADE"));
 });
 
-test("switch ON: a big stop (90 pts) -> 1 contract", () => {
+test("switch ON: no v8 stop (missing record, inactive GO, other side) -> no trade, never 3 by default", () => {
   process.env.STRATEGY1_RISK40_SIZING_ENABLED = "1";
-  assert.equal(size(90).finalContracts, 1);
+  assert.equal(size(40, null).finalContracts, 0);
+  assert.equal(size(40, v8(960, "LONG", false)).finalContracts, 0);
+  assert.equal(size(40, v8(960, "SHORT")).finalContracts, 0);
 });
 
-test("switch ON: missing stop -> no trade (0 contracts), never 3 by default", () => {
+test("switch ON: missing stop -> no trade", () => {
   process.env.STRATEGY1_RISK40_SIZING_ENABLED = "1";
-  const s = size(null);
+  const s = size(null, v8(960));
   assert.equal(s.finalContracts, 0);
   assert.notEqual(s.finalSizingReady, true);
-  assert.equal(s.allowed, false);
 });
 
-test("switch ON: a 1-contract size whose identity doesn't match is never planned", () => {
-  process.env.STRATEGY1_RISK40_SIZING_ENABLED = "1";
-  const s = size(55);
-  assert.equal(s.finalContracts, 1);
-  const p = plan(55, { ...s, candidateId: "SOMEONE-ELSE" });
-  assert.equal(p.managementReady, false);
-  assert.ok(p.blockers.includes("ENGINE7_SINGLE_CONTRACT_IDENTITY_MISMATCH"));
+test("Engine 9 P1-only plan: one block at T1 that closes the trade; T2/T3 kept with 0 contracts; input untouched", () => {
+  delete process.env.STRATEGY1_RISK40_SIZING_ENABLED;
+  const p = plan(40, size(40, null));
+  assert.equal(p.managementReady, true);
+  const one = toStrategy1SingleContractP1Plan(p);
+  assert.equal(one.threeBlockManagement.blocks.length, 1);
+  assert.equal(one.threeBlockManagement.blocks[0].targetId, "T1");
+  assert.equal(one.threeBlockManagement.blocks[0].targetPrice, 1100);
+  assert.equal(one.threeBlockManagement.blocks[0].contracts, 1);
+  assert.equal(one.threeBlockManagement.blocks[0].afterExitAction, "CLOSE_REMAINDER");
+  assert.equal(one.threeBlockManagement.totalContracts, 1);
+  assert.equal(one.openingManagementPlan.blocks.length, 1);
+  assert.equal(one.openingManagementPlan.totalContracts, 1);
+  assert.deepEqual(one.officialTargets.map((t) => t.contracts), [1, 0, 0]);
+  assert.equal(one.officialTargets[1].status, "NOT_TRADED_RISK_OVER_40");
+  assert.equal(p.threeBlockManagement.blocks.length, 3, "input not changed");
 });
