@@ -118,7 +118,7 @@ function withAccountLock(account, fn) {
 }
 
 export async function mirrorPaperEntry({
-  paperKey, direction, contract, stop, p1, p2, p3 = null, paperFilledAt,
+  paperKey, direction, contract, stop, p1, p2, p3 = null, paperFilledAt, paperContracts = null,
   env = process.env, send = sendPushover, clientFor = (account) => createIronbeamClient({ env, account }), nowMs = Date.now(),
 } = {}) {
   const results = [];
@@ -158,7 +158,9 @@ export async function mirrorPaperEntry({
       }
 
       // DEMO copies PAPER (P1, P2, P3; P3 falls back to P2); LIVE is the owner's 2 MES (P1, P2).
-      const n = ironbeamConfig(env, account).contracts;
+      // Never more than PAPER holds (40-point rule: a 1-contract PAPER trade copies 1 MES, P1 only).
+      const cap = ironbeamConfig(env, account).contracts;
+      const n = Number.isInteger(paperContracts) && paperContracts > 0 ? Math.min(cap, paperContracts) : cap;
       const targets = [p1, p2, p3 ?? p2].slice(0, n);
       const record = {
         status: "PLACING", direction, contract, exchSym, contracts: n,

@@ -1464,3 +1464,11 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-19 — Engine 22 Recorder: Minute (i) recorded touches (reviewer #981 note 1; branch `engine22-minute-i-recorded-touches-20261219`)
 - The 12/18 touches of the Minute (i) (5) boxes (7286.25 at 07:40 AZ, 7328.25 at 08:40 AZ; 10m highs 7287.25 / 7335.50) are recorded in decision `minute-i-tied-submicro-20261219` (`recordedTouches`) and written into the card at build; "(i) high so far 7383.75 (12/18 10:20)" from the Submicro W5 end anchor. Window touching never downgrades or re-times them. Weekend (0 bars) and Monday-window tests added.
 - Not done: ESH7 level labels — the dashboard's roll display already shifts every price in card text by +63.75 (`engine22RollDisplay.js`), so ESH7 labels would show double-shifted (7286.25 → 7350.00). Labels stay stored-frame (dashboard shows ESH7). Reviewer note 3 (window-based touches on all recent cards) logged in STATE.md as a design item.
+## 2026-12-19 — Engine 8: Strategy 1 40-point sizing rule (switch OFF)
+- Owner Dec 9 rule, built for Sunday 4 PM AZ paper: risk ≤ 40 pts → 3 contracts; > 40 → 1 contract, P1 only; no valid stop → no trade. Switch `STRATEGY1_RISK40_SIZING_ENABLED` (OFF by default).
+- (Superseded by the Dec 19 14:15 rework below.) Engine 8's trade manager now manages a 1-contract trade (on main it skipped it: unmanaged). Ironbeam copy never exceeds PAPER contracts.
+- Rule sheet: `docs/strategy1/RISK40_SIZING_RULE_SHEET.md`. Adds (P2/P3 by limit) not built: Engine 8 limit-order work (#629).
+- Related suites: same 23 failures as main (pre-existing), +15 new passing tests.
+- Waits on owner: review + merge, then set the switch to 1 before Sunday 4 PM.
+- Dec 19 14:15 owner (via Engine 3 review on #983): risk from the REAL entry (market fill / limit price), one stop number (v8 `stopShown` = 26B stop, else no trade). Reworked: Engine 7 checks the stop agreement; Engine 8 decides 3 vs 1 at the fill using Engine 9's `toStrategy1SingleContractP1Plan`.
+- Dec 19 14:36 owner: a stop mismatch must never block a trade. The trade uses Engine 3 v8's shown stop (it replaces 26B's), and the plan's stop only when Engine 3 shows none (`logic/strategy1/engine3StopForTrade.js`, applied in the snapshot before Engine 7).

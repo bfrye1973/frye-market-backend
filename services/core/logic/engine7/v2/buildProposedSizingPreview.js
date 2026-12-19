@@ -55,6 +55,16 @@ const STRATEGY1_THREE_CONTRACT_ALLOCATION = Object.freeze({
   totalContracts: 3,
 });
 
+// Owner Dec 9 2026 (40-point rule) — built Dec 19; owner Dec 19 14:15: risk is measured from the REAL
+// entry (live price for a market order, the limit price for a limit order), so Engine 8 decides
+// 3 vs 1 at the fill. Owner Dec 19 14:36: one stop number = Engine 3 v8's shown stop, applied to the
+// geometry in the snapshot before Engine 7; a difference never blocks a trade. Engine 7 records it only.
+// Switch STRATEGY1_RISK40_SIZING_ENABLED=1 (default OFF = unchanged).
+export const STRATEGY1_RISK40_MAX_POINTS = 40;
+function isStrategy1Risk40SizingEnabled() {
+  return process.env.STRATEGY1_RISK40_SIZING_ENABLED === "1";
+}
+
 function isStrategy1PaperDataCollectionEnabled() {
   return process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION === "1";
 }
@@ -333,6 +343,7 @@ function buildStrategy1Phase7Preview({
   engine27,
   riskConfig,
   snapshotTime,
+  engine3V8 = null,
 }) {
   const base = makeBaseOutput({
     geometry,
@@ -479,10 +490,38 @@ function buildStrategy1Phase7Preview({
     testingThreeContractPlanQualified === true &&
     productionThreeContractPlanQualified !== true;
 
-  const finalContracts =
+  const finalContractsBeforeRisk40 =
     testingThreeContractPlanQualified
       ? STRATEGY1_REQUESTED_CONTRACTS
       : productionContracts;
+
+  // Switch on: one stop number. Engine 3 v8's shown stop must equal Engine 26B's stop (same side,
+  // active GO), else no trade. The 3 vs 1 decision is Engine 8's, at the real entry price.
+  const risk40Enabled = isStrategy1Risk40SizingEnabled();
+  const v8Go = engine3V8?.go ?? null;
+  const v8Stop = v8Go?.active === true ? toNumber(v8Go?.stopShown) : null;
+  const v8Side = safeUpper(v8Go?.side);
+  const stopsAgree =
+    sizingGeometryValid &&
+    v8Stop != null &&
+    stopPrice != null &&
+    v8Side === direction &&
+    Math.abs(v8Stop - stopPrice) < ES_TICK_SIZE / 2;
+  // Owner Dec 19 14:36: a stop difference never blocks the trade — the snapshot gives the trade
+  // Engine 3's stop before Engine 7 runs (logic/strategy1/engine3StopForTrade.js). Info only here.
+  const finalContracts = finalContractsBeforeRisk40;
+  const risk40 = {
+    enabled: risk40Enabled,
+    maxPoints: STRATEGY1_RISK40_MAX_POINTS,
+    decidedAt: "ENGINE8_REAL_ENTRY",
+    engine26bStop: stopPrice,
+    engine3V8Stop: v8Stop,
+    engine3V8Side: v8Side || null,
+    stopsAgree,
+    contractsBefore: finalContractsBeforeRisk40,
+    contracts: finalContracts,
+  };
+
 
   const finalSizingMode =
     testingThreeContractPlanQualified
@@ -644,11 +683,12 @@ function buildStrategy1Phase7Preview({
     ),
     threeContractAllocation: {
       ...STRATEGY1_THREE_CONTRACT_ALLOCATION,
-      block1Contracts: qualifiedThreeBlock ? 1 : 0,
-      block2Contracts: qualifiedThreeBlock ? 1 : 0,
-      block3Contracts: qualifiedThreeBlock ? 1 : 0,
-      totalContracts: qualifiedThreeBlock ? 3 : 0,
+      block1Contracts: qualifiedThreeBlock && finalContracts > 0 ? 1 : 0,
+      block2Contracts: qualifiedThreeBlock && finalContracts > 0 ? 1 : 0,
+      block3Contracts: qualifiedThreeBlock && finalContracts > 0 ? 1 : 0,
+      totalContracts: qualifiedThreeBlock && finalContracts > 0 ? 3 : 0,
     },
+    risk40,
 
     finalProductionContracts:
       productionContracts,
@@ -706,6 +746,7 @@ function buildStrategy1Phase7Preview({
       testingThreeContractPlanQualified
         ? "ENGINE7_TESTING_THREE_CONTRACT_SIZE_READY"
         : null,
+      risk40Enabled && !stopsAgree ? "ENGINE7_STOP_DIFFERS_FROM_ENGINE3_V8_INFO" : null,
       "NO_PERMISSION_CREATED",
       "NO_ORDER_CREATED",
       "NO_EXECUTION",
@@ -1063,6 +1104,7 @@ export function buildEngine7ProposedSizingPreview({
   engine27MinuteReadiness = null,
   riskConfig = null,
   snapshotTime = null,
+  engine3V8 = null,
 } = {}) {
   const geometry =
     engine26ProposedGeometry &&
@@ -1108,6 +1150,7 @@ export function buildEngine7ProposedSizingPreview({
       engine27,
       riskConfig,
       snapshotTime,
+      engine3V8,
     });
   }
 

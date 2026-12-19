@@ -38,3 +38,4 @@ env/
 
 # Always keep archive snapshots (hourly + eod)
 !data/archive/**
+services/core/node_modules

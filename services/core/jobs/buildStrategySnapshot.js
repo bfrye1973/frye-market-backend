@@ -1,3 +1,4 @@
+import { withEngine3StopForTrade } from "../logic/strategy1/engine3StopForTrade.js";
 import {verifyEngine22HistoryMount} from "../logic/engine22/history/verifyHistoryMountV1.js";
 import {existsSync,statSync} from "node:fs";
 import {join as joinWaveHistoryPath} from "node:path";
@@ -9685,6 +9686,7 @@ const engine26 = buildEngine26PaperTradePlan({
       engine26.engine26ProposedGeometry || null;
     engine7SizingPreview =
       buildEngine7ProposedSizingPreview({
+        engine3V8: patchedConfluence?.context?.reaction?.engine3V8 ?? null,
         engine26ProposedGeometry,
 
     engine6PaperPermission:
@@ -11546,6 +11548,19 @@ if (
      * This second deterministic build replaces it with the completed
      * Engine 27E Minute readiness object.
      */
+// Strategy 1 one stop number (owner Dec 19 14:36, switch STRATEGY1_RISK40_SIZING_ENABLED): the trade uses
+// Engine 3 v8's shown stop; the plan's stop only when Engine 3 shows none. Everything downstream
+// (Engine 7, Engine 9, Engine 8, the ticket) reads this one geometry.
+if (scalp.engine26ProposedGeometry) {
+  try {
+    scalp.engine26ProposedGeometry = withEngine3StopForTrade(
+      scalp.engine26ProposedGeometry,
+      scalp.confluence?.context?.reaction?.engine3V8 ?? null
+    );
+  } catch (err) {
+    console.error("[STRATEGY1 ENGINE3 STOP ERROR]", err?.message || err);
+  }
+}
 const engine26BMinuteGeometry =
   scalp.engine26ProposedGeometry ||
   null;
@@ -11575,6 +11590,9 @@ const engine27EMinuteReadiness =
  */
 scalp.engine7SizingPreview =
   buildEngine7ProposedSizingPreview({
+    // 40-point rule (switch on): one stop number — Engine 3 v8's shown stop.
+    engine3V8: scalp.confluence?.context?.reaction?.engine3V8 ?? null,
+
     engine26ProposedGeometry:
       engine26BMinuteGeometry,
 

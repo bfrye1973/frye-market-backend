@@ -329,3 +329,16 @@ test("LIVE (real money) is 2 MES: P1 and P2 only, never P3", async () => {
     assert.match(alerts.at(-1).title, /LIVE: LONG 2 MES entered/);
   } finally { s.server.close(); }
 });
+
+test("40-point rule: a 1-contract PAPER trade copies 1 MES at P1 only (never more than PAPER holds)", async () => {
+  const s = await ironbeamStub();
+  const { env, send } = setup(s.base);
+  try {
+    const r = await mirrorPaperEntry({ ...entry({ paperContracts: 1 }), env, send });
+    assert.deepEqual(r.map((x) => [x.account, x.status]), [["DEMO", "OPEN"]]);
+    const places = s.calls.filter((c) => c.url.endsWith("/place"));
+    assert.equal(places.length, 1);
+    assert.deepEqual([places[0].body.quantity, places[0].body.takeProfit], [1, 7411]);
+    assert.equal(readMirrorState(env, "DEMO").trades.K1.contracts, 1);
+  } finally { s.server.close(); }
+});
