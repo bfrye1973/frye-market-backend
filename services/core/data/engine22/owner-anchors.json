@@ -1,7 +1,7 @@
 {
   "schema": "engine22.ownerAnchors.v1",
   "description": "Single source of truth for Engine 22 owner wave anchors and structural references. Cards read this file; the Master Sheet History rows are generated from it. Research only.",
-  "updatedAz": "2026-12-18",
+  "updatedAz": "2026-12-19",
   "timezone": "America/Phoenix",
   "convention": "WICK_EXTREMES_ALL_DEGREES",
   "researchOnly": true,
@@ -499,7 +499,42 @@
       "ownerDirected": true,
       "supersedes": "minute-ii-submicro-a-20261217 (Minute card only)",
       "decision": "MINUTE card only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75). MINUTE (i) COMPLETE (end CANDIDATE) 6922.25 (12/15 18:40 AZ) -> 7383.75 (12/18 10:20 AZ) [461.50]; 6922.25 and 6948.75 one base. Inside (i): (1) 6948.75 (12/16 09:10) -> 7058.50 (12/16 11:50) [109.75]; (2) 7019.50 (12/16 14:00); (3) 7276.75 (12/17 14:00) [257.25]; (4) 7218.50 (12/17 19:40); (5) 7383.75 (12/18 10:20) [165.25] (Submicro W1-W5 inside it). Rule checks: (2) above the (1) start; (3) not the shortest; (4) 7218.50 above the (1) top 7058.50. Flag: (4) depth 0.226 < 0.236 norm (not a break). MINUTE (ii) DOWN: six boxes (shared retraceSixBoxLevelsV1) = retracement of 461.50: 0.236 7274.75 / 0.382 7207.50 / 0.500 7153.00 / 0.618 7098.50 / 0.786 7021.00 / 1.000 6922.25 = hard limit / must hold (display only). (i) not done: a 10m close above 7383.75. Kill: a 10m close below 6922.25 (count dead, owner recounts; alert, not a stop). (ii) confirmed by a 10m close below Submicro W4 7346.75 (not yet at build). NEXT (iii) UP (no numbers). Submicro card (W5 UP end CANDIDATE), Micro blank, Minor (no number change, Minute (i) = its first wave), Intermediate, Primary unchanged. Stop line unchanged (OFF).",
-      "source": "Owner 12/18 12:03-12:04 AZ (issue #475, comment 2026-12-18T19:05:21Z: Wave Reader proposal 12:10 AZ + owner go-ahead, relayed by the Engine 22 Manager); built by the Engine 22 Recorder under the owner standing OK for trial days 12/18 and 12/21. Prices checked against the 10m bar wicks (backend /api/v1/futures/ohlc ES 10m, read-only). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on."
+      "source": "Owner 12/18 12:03-12:04 AZ (issue #475, comment 2026-12-18T19:05:21Z: Wave Reader proposal 12:10 AZ + owner go-ahead, relayed by the Engine 22 Manager); built by the Engine 22 Recorder under the owner standing OK for trial days 12/18 and 12/21. Prices checked against the 10m bar wicks (backend /api/v1/futures/ohlc ES 10m, read-only). Stored ESZ6 = ESH7 - 63.75 while the roll translation is on.",
+      "supersededBy": "minute-i-tied-submicro-20261219",
+      "supersededNote": "Owner 12/19 13:13-13:14 AZ: Minute (i) is still running; its end = the Submicro W5 end (not yet confirmed). Inactive from the effectiveFromUtc of minute-i-tied-submicro-20261219 (its Minute card is replaced there; earlier views unchanged)."
+    },
+    {
+      "id": "minute-i-tied-submicro-20261219",
+      "decisionDate": "2026-12-19",
+      "degrees": [
+        "minute"
+      ],
+      "effectiveFromUtc": "2026-12-21T01:00:00Z",
+      "effectiveFromUtcPlaceholder": "PLACEHOLDER: the Engine 22 Manager sets this to merge time + a few minutes right before merge (never a past time; WAVE_RULES P3 / E7.7). Weekend merge: the owner merges himself.",
+      "status": "OWNER_APPROVED",
+      "ownerQuote": "minute 1 will end when submicro 1-5 end",
+      "ownerQuoteAz": "2026-12-19 13:14",
+      "ownerQuotes": [
+        {
+          "quote": "sir its ghoing up now down minute started at low 6922 or what ever low was",
+          "az": "2026-12-19 13:13"
+        },
+        {
+          "quote": "minute 1 will end when submicro 1-5 end",
+          "az": "2026-12-19 13:14",
+          "rule": "WAVE_RULES P1 owner-locked: Minute (i) ends when Submicro 1-5 ends"
+        },
+        {
+          "quote": "i i want to see minute wave 1 fibs in minute card",
+          "az": "2026-12-19 13:14"
+        }
+      ],
+      "callBy": "ENGINE22_MANAGER",
+      "callStatus": "CANDIDATE",
+      "ownerDirected": true,
+      "supersedes": "minute-ii-20261218",
+      "decision": "MINUTE card only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75). Minute (i) UP DEVELOPING from 6922.25 (12/15 18:40 AZ); inner (0) 6948.75 -> (1) 7058.50, (2) 7019.50, (3) 7276.75, (4) 7218.50 (12/17 19:40), (5) UP in progress = the live Submicro 1-5 (W5 end candidate 7383.75). Points = anchors minute.r1218.* (unchanged). Levels = the (i) wave (5) boxes (P3: (4) low + length x ratio, 0.25 rounding): (1) 109.75 x 0.618 7286.25 / x 1.000 7328.25 / x 1.618 7396.00; ((0) -> (3) 328.00) x 0.618 7421.25 / x 1.000 7546.50; touches from completed 10m bars after the (4) bar (7286.25 and 7328.25 were reached 12/18 07:40 / 08:40 AZ). NO (ii) boxes while (i) runs. The (i) END is tied to the Submicro W5 end (anchor submicro.r1218.w5.high, one place): CONFIRMED only when the Submicro end-confirm line is met (10m close below the Submicro W4 7346.75) and the Submicro W5 is not extending; then the Minute card switches to (ii) DOWN with six boxes = retrace of 6922.25 -> that end (shared builder; same lines as 12/18). Kill: a 10m close below 6922.25 (count dead, owner recounts; alert, not a stop). Submicro, Micro, Minor / Intermediate / Primary unchanged. Stop line unchanged (OFF). Replaces minute-ii-20261218 (Minute (i) end CANDIDATE 7383.75 + (ii) boxes).",
+      "source": "Owner 12/19 13:13-13:14 AZ via the Engine 22 Manager; built by the Engine 22 Recorder. (i) wave (5) box prices verified against the 10m feed (read-only)."
     }
   ],
   "anchors": [

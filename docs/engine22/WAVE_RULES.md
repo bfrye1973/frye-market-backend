@@ -68,6 +68,7 @@ Long-term rules for the whole of Engine 22: every degree, every bot, every contr
 **Degrees**
 - Ladder (owner): Primary > Intermediate > Minor > Minute > **Subminute** > Micro > Submicro. Subminute stays in the ladder between Minute and Micro, unused until the owner labels it (owner 12/08 decision 5).
 - Degrees nest: five waves of one degree make one wave of the next degree up (five Submicro waves = one Micro wave).
+- **Owner-locked: Minute (i) ends when Submicro 1–5 ends (owner 12/19 13:14 AZ: "minute 1 will end when submicro 1-5 end").** While the Submicro 1–5 is running, the Minute card shows (i) UP developing with the (i) wave (5) boxes (P3) and no (ii) boxes; the (i) end = the Submicro W5 end (same anchor). It is confirmed only when the Submicro end-confirm line is met (10m close below the Submicro W4); then the Minute (ii) DOWN boxes (retrace of the (i) start → that end) switch on. If the Submicro W5 is still extending, the end is not taken until the Submicro W5 end is updated.
 - Chart colours (owner, 12/03): Primary black (large circled), Intermediate blue (parentheses), Minor cyan (1-5), Minute red (i-v), Micro black (small circled), Submicro lime. Subminute: sky blue `#38bdf8` (frontend #293: "close to Minor cyan; owner to choose"). On the dark chart, black degrees use stand-ins: Primary white, Micro silver.
 
 **Why:** these are the Elliott rules that make a count a count. When one breaks, the count is wrong, not stretched.
