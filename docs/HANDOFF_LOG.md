@@ -1452,3 +1452,6 @@ Newest at the bottom. One short entry per work session.
 
 ## 2026-12-18 — Engine 4 Lead: fresh-at-GO rule sheet (proposed)
 - ENGINE4.md: PROPOSED "Engine 4 must be fresh at Engine 3's GO" (last same-side bar ≤ 20 min before the GO close). Replay Dec 11–18: blocks 0 of 7 confirmed GOs; safety rail only. #971 merged (after hours 1.3×). Waits on owner: approve or drop the sheet.
+
+## 2026-12-19 — Engine 4 Lead: Engine 3 answer (issue #446), owner-approved
+- Volume stays required on every GO; 20-min freshness rule dropped. Started `docs/engine4/BLOCKED_GO_CASES.md` (3 cases: 2 missed winners in thin volume, 1 saved 31-pt loss). PR #974 updated to record the decision.
