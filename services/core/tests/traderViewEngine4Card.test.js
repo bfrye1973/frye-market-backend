@@ -48,5 +48,17 @@ test("old bars = grey MARKET CLOSED, no checklist", () => {
   const s = buildParticipationV8New({ node: node(v8, null), section, nowMs: T });
   assert.equal(s.chipText, "MARKET CLOSED");
   assert.equal(s.status, "INFO");
-  assert.deepEqual(s.cage, []);
+  assert.equal(s.cage.length, 2);
+});
+
+test("market closed keeps the last 2 bars and the last read, no 'Bar to beat (closed)'", () => {
+  const v8 = { ok: true, state: "BUYERS_CONFIRMED", side: null, reason: "BUYERS_CONFIRMED: 13:50 AZ BUYERS 1.29× [TWO_OF_THREE] [not usable: STALE_5M_BARS]",
+    recentBars: [bar(400, "SELLERS", 1.28, true), bar(395, null, 0.74, false)] };
+  const s = buildParticipationV8New({ node: node(v8, null), section, nowMs: T });
+  assert.equal(s.chipText, "MARKET CLOSED");
+  assert.equal(s.cage.length, 2);
+  assert.match(s.cageTitle, /^Last 2 bars \(.+, market closed\)$/);
+  assert.match(s.facts.find((f) => f.label === "Last read").value, /^Buyers confirmed/);
+  assert.ok(!s.facts.some((f) => f.label === "Bar to beat"));
+  assert.ok(!/not usable|\[/.test(s.details["last read"]));
 });
