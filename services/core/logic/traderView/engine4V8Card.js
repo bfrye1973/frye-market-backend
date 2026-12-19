@@ -82,7 +82,12 @@ export function buildParticipationV8New({ node, section, nowMs, config = ENGINE4
   const takeoverRow = side
     ? { lock: "Other side hasn't taken over", mark: tested ? "½" : "✓", blocks: tested ? `${lower(tested)} testing (1 bar)` : "ok" }
     : null;
-  const cage = closed ? [] : [...bars, matchRow, takeoverRow].filter(Boolean);
+  const lastDay = newestClose !== null ? new Date(newestClose - 7 * 3600e3).toUTCString().slice(0, 3) : null;
+  const cage = closed ? bars.slice(0, 2) : [...bars, matchRow, takeoverRow].filter(Boolean);
+  if (closed && cage.length) extra.cageTitle = `Last 2 bars (${lastDay ?? "last session"} ${azT(newestClose - FIVE)}, market closed)`;
+  const lastState = String(v8.state ?? "");
+  const lastRead = /^(BUYERS|SELLERS)_CONFIRMED$/.test(lastState) ? `${who(lastState.split("_")[0])} confirmed`
+    : /^(BUYERS|SELLERS)_DEVELOPING$/.test(lastState) ? `${who(lastState.split("_")[0])} 1 of 2` : lastState === "OFF" ? "not at a zone" : lower(lastState).replace(/_/g, " ") || "none";
 
   let status, label, plain, chipText = null, waitingFor = null;
   if (unhealthy) { status = "BLOCKED"; label = "Engine 4 health problem"; plain = "Engine 4's health check failed: volume can't confirm, so no trade."; }
@@ -107,7 +112,9 @@ export function buildParticipationV8New({ node, section, nowMs, config = ENGINE4
 
   const facts = [
     { label: "Volume side", value: side ? `${who(side)} · confirmed` : devSide ? `${who(devSide)} · 1 of 2` : state === "TWO_SIDED" ? "Two-sided" : "None" },
-    { label: "Bar to beat", value: `${floorTxt(floorNow)} normal (${after ? "after hours" : seg === "REGULAR" ? "regular hours" : lower(seg).replace(/_/g, " ")})` },
+    closed
+      ? { label: "Last read", value: newestClose !== null ? `${lastRead} (${lastDay} ${azT(newestClose)})` : lastRead }
+      : { label: "Bar to beat", value: `${floorTxt(floorNow)} normal (${after ? "after hours" : "regular hours"})` },
     { label: "Engine 3", value: e3.side ? `GO ${e3.side} → ${side === e3.want ? "Engine 4 agrees" : "Engine 4 not with it: no trade"}` : "no GO" },
   ];
 
@@ -116,9 +123,10 @@ export function buildParticipationV8New({ node, section, nowMs, config = ENGINE4
     status, state: v8.read ?? state, label, plainEnglish: plain, waitingFor, facts,
     sourceTimestamp: v8.evaluatedAt ?? null,
     details: {
-      reason: v8.reason ?? null, state: v8.state ?? null, read: v8.read ?? null, segment: seg,
+      "last read": typeof v8.reason === "string" ? v8.reason.replace(/\s*\[not usable[^\]]*\]/, "").replace(/\[[A-Z_]+\]/g, "").replace(/\s+/g, " ").trim() : null,
+      "market now": lower(seg).replace(/_/g, " "),
       bars: recent.map((b) => `${azT(b.startMs)} ${b.side ? lower(b.side) : "no side"} ${x2(b.relVol)}${b.qualifies ? " counts" : ""}`).join(" · ") || "—",
-      visitId: v8.visitId ?? null, warnings: v8.warnings ?? [],
+      visit: v8.visitId ?? null,
     },
     extra: { ...extra, chipText, cage },
   });
