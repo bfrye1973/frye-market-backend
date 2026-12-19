@@ -890,7 +890,8 @@ try {
       p2: priceOf("T2", 1),
       p3: priceOf("T3", 2),
       // 40-point rule: never copy more contracts than PAPER holds (1 = P1 only).
-      paperContracts: Number.isInteger(Number(qty)) && Number(qty) > 0 ? Number(qty) : null,
+      // Only with the switch on (OFF = Ironbeam sizes exactly as before).
+      paperContracts: process.env.STRATEGY1_RISK40_SIZING_ENABLED === "1" && Number.isInteger(Number(qty)) && Number(qty) > 0 ? Number(qty) : null,
       // A RETEST_LIMIT fill is dated at its real fill bar close, so the never-chase age check (2 min) runs on it.
       paperFilledAt: filledAt,
     })).catch(() => null);

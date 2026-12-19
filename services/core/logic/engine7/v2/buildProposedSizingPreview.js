@@ -500,7 +500,7 @@ function buildStrategy1Phase7Preview({
     risk40Enabled &&
     risk40Points != null &&
     risk40Points > STRATEGY1_RISK40_MAX_POINTS &&
-    finalContractsBeforeRisk40 > 1;
+    finalContractsBeforeRisk40 >= 1;
   const finalContracts =
     !risk40Enabled
       ? finalContractsBeforeRisk40

@@ -8,7 +8,9 @@
 - **Risk > 40.00 pts** → **1 contract**, target **P1 only** (zone edge). The trade closes at P1 or at the stop.
 - **No valid stop / stop distance** → **0 contracts, no trade.** Never 3 by default.
 - Same stop for every contract (0.25% beyond the far edge, unchanged). Halfway-to-P1 breakeven still applies.
-- The rule only ever **lowers** 3 → 1. It never raises a size.
+- The rule only ever **lowers** a size to 1. It never raises a size.
+- **Known gap:** risk is measured from the **planned** entry (Engine 26B), not the real fill. A market fill that slips can make real risk a little over 40 with 3 contracts (plan 39.75, fill 1 pt worse → 40.75). A better limit fill errs the other way.
+- Trader View still lists P2/P3 on a 1-contract trade (display only; the plan carries them with 0 contracts, status `NOT_TRADED_RISK_OVER_40`).
 
 ## Who does what
 | Engine | Job |
