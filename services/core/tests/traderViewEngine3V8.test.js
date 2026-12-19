@@ -43,3 +43,18 @@ test("GO card shows side, how, start, age and the entry area; missing record = b
   assert.ok(c.facts.find((f) => f.label === "GO").value.includes("entry area 7335.25–7363.75"));
   assert.equal(buildReactionV8({ node: node(null), section, nowMs: NOW }).status, "BLOCKED");
 });
+
+test("v8 checklist and Engine 6 names say v8 / v2, not v7; AI reason is wide; closed market is grey", async () => {
+  const { checklistV8, relabelPermissionForV8 } = await import("../logic/traderView/engine3V8Card.js");
+  const r = rec({ go: { active: true, side: "LONG", how: "TAKE_AND_HOLD", startMs: NOW, startPrice: 7356, ageMin: 0 }, entryOk: true });
+  r.cage.locks.push({ name: "AT_THE_ZONE", pass: true });
+  const cl = checklistV8({ v8: r, participationSec: { status: "READY", v8: { side: "BUYERS" } } });
+  assert.ok(cl.every((s) => !/v7/.test(s.label)));
+  assert.equal(cl[2].done, true); assert.equal(cl[3].done, true);
+  const sec = relabelPermissionForV8({ sourceEngine: "Engine 6 (v7 gate)", plainEnglish: "Paper trade allowed — LONG. Engine 3 v7 and Engine 4 v8 agree.", facts: [{ label: "Engine 3", value: "x" }] }, r, { action: "STAND_DOWN" });
+  assert.equal(sec.sourceEngine, "Engine 6 v2"); assert.ok(sec.plainEnglish.includes("Engine 3 v8")); assert.equal(sec.facts[0].value, "GO LONG · entry OK");
+  const ai = { schema: "engine3.v8.aiCall.v1", asOfMs: NOW, aiCall: "WAIT", codeCall: "WAIT", agree: true, read: { reason: "long reason" } };
+  assert.equal(buildReactionV8({ node: node(rec()), section, nowMs: NOW, aiCall: ai }).facts.find((f) => f.label === "AI says").wide, true);
+  const closed = buildReactionV8({ node: node(rec({ healthy: false, health: ["NO_10M_CANDLES"] })), section, nowMs: NOW });
+  assert.equal(closed.status, "INFO"); assert.equal(closed.chipText, "MARKET CLOSED");
+});

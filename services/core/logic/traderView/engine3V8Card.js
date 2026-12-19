@@ -56,7 +56,7 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
   if (r.healthy !== true) {
     const h = r.health ?? [];
     const closed = h.includes("NO_10M_CANDLES") || h.includes("STALE_10M_CANDLES");
-    status = "BLOCKED"; label = closed ? "No live candles (market closed or feed late)" : h.includes("NO_ZONE") ? "Not at a zone" : "Data problem: no trade";
+    status = closed ? "INFO" : "BLOCKED"; label = closed ? "No live candles (market closed or feed late)" : h.includes("NO_ZONE") ? "Not at a zone" : "Data problem: no trade";
     plain = `WAIT — ${h.map(plainReason).join("; ") || whyWait}.`;
   }
   else if (go) {
@@ -102,9 +102,10 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
     vsMid && { label: "Price vs midline", value: vsMid },
     { label: "GO", value: goBox },
     { label: "AI vs code", value: aiLine },
-    ai?.read?.reason && { label: "AI says", value: ai.read.reason },
+    ai?.read?.reason && { label: "AI says", value: ai.read.reason, wide: true },
   ].filter(Boolean);
-  const chipText = r.healthy !== true ? null : go ? `GO ${go.side} · ${r.entryOk ? "entry OK" : "entry not now"}` : zr.negotiating ? "Negotiating" : null;
+  const noCandles = (r.health ?? []).some((x) => x === "NO_10M_CANDLES" || x === "STALE_10M_CANDLES");
+  const chipText = r.healthy !== true ? (noCandles ? "MARKET CLOSED" : null) : go ? `GO ${go.side} · ${r.entryOk ? "entry OK" : "entry not now"}` : zr.negotiating ? "Negotiating" : null;
   const am = f.activeMove ?? {};
   return section({
     key: "reaction", sourceEngine: "Engine 3 (v8)", sourcePath: path, nowMs, status, state: go ? `GO_${go.side}` : zr.owner ?? "NEUTRAL",
@@ -124,4 +125,33 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
     },
     extra: { ...extra, chipText, cage, ai: ai ? { call: ai.aiCall, exception: ai.aiException ?? null, code: ai.codeCall, agree: ai.agree, confidence: ai.read?.confidence ?? null, reason: ai.read?.reason ?? null, asOf: ai.asOf ?? null } : null },
   });
+}
+
+/** Checklist steps 1-4 from the v8 record (owner Dec 19: the top checklist said "Engine 3 v7"). */
+export function checklistV8({ v8, participationSec }) {
+  const z = v8?.zone ?? null;
+  const zoneTxt = z && num(z.low) !== null && num(z.high) !== null ? `${pts(z.low)}–${pts(z.high)}` : null;
+  const at = (v8?.cage?.locks ?? []).find((l) => l.name === "AT_THE_ZONE");
+  const go = v8?.go?.active ? v8.go : null;
+  const want = go ? (go.side === "LONG" ? "BUYERS" : "SELLERS") : null;
+  return [
+    { step: 1, label: zoneTxt ? `Zone found (${zoneTxt})` : "Zone found", done: Boolean(zoneTxt), source: "Engine 26 → Engine 3 v8" },
+    { step: 2, label: "Price reaches the zone (or its buffer)", done: at?.pass === true, source: "Engine 3 v8" },
+    { step: 3, label: `Reaction confirms: Engine 3 v8${go ? ` (GO ${go.side}, entry ${v8.entryOk ? "OK" : "not now"})` : ""}`, done: Boolean(go && v8.entryOk), source: "Engine 3 v8" },
+    { step: 4, label: `Volume confirms the same side on 2 completed bars: Engine 4 v8${participationSec?.v8?.side ? ` (${String(participationSec.v8.side).toLowerCase()} confirmed)` : ""}`,
+      done: Boolean(want && participationSec?.status === "READY" && participationSec?.v8?.side === want), source: "Engine 4 v8" },
+  ];
+}
+
+/** Engine 6 card names while v8 drives it: "Engine 6 v2" (when its record is on the snapshot) and Engine 3's call from v8. Display only. */
+export function relabelPermissionForV8(sec, v8, e6v2) {
+  if (e6v2) sec.sourceEngine = "Engine 6 v2";
+  else if (sec.sourceEngine === "Engine 6 (v7 gate)") sec.sourceEngine = "Engine 6";
+  const fix = (t) => (typeof t === "string" ? t.replace(/Engine 3 \(new\)|Engine 3 v7/g, "Engine 3 v8") : t);
+  sec.plainEnglish = fix(sec.plainEnglish);
+  sec.waitingFor = fix(sec.waitingFor);
+  const go = v8?.go?.active ? v8.go : null;
+  const f = (sec.facts ?? []).find((x) => x.label === "Engine 3");
+  if (f) f.value = go ? `GO ${go.side} · entry ${v8.entryOk ? "OK" : "not now"}` : "No GO";
+  return sec;
 }
