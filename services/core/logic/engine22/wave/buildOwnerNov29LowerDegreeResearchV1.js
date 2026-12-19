@@ -2516,6 +2516,17 @@ export function applyMinuteITied1219V1(cards, card, dec, t) {
   const levels = defs.map(x => { const price = tick(F + x.base * x.ratio);
     return { key: x.key, ratio: x.ratio, label: `${x.basis} x ${x.ratio.toFixed(3)} ${f2(price)}`, price, basis: x.basis, status: "WATCH",
       levelType: "MINUTE_I_W5_PROJECTION_FROM_W4", notWaveEnding: true }; }).slice(0, 6);
+  // Reviewer #981 note 1: touches already reached (decision recordedTouches: key, AZ bar start, stored-frame high) are written in here, so a
+  // window without those bars (weekend 0 bars, Monday's 120-bar window) keeps them. Kept only if the bar closed by the decision time and its
+  // high reaches the box. The touch layer only adds touches; it never removes or re-times these.
+  for (const rt of Array.isArray(dec.recordedTouches) ? dec.recordedTouches : []) {
+    const startMs = Date.parse(`${String(rt?.barStartAz ?? "").replace(" ", "T")}:00-07:00`), hi = Number(rt?.high);
+    const i = levels.findIndex(l => l.key === rt?.key);
+    if (i < 0 || !Number.isFinite(startMs) || !Number.isFinite(hi) || hi < levels[i].price || startMs + 600000 > dec.fromMs) continue;
+    const iso = new Date(startMs + 600000).toISOString();
+    levels[i] = { ...levels[i], status: "TOUCHED", touchedAt: iso, touchedAtUtc: iso, touchBarStartUtc: new Date(startMs).toISOString(), touchEvidenceAvailable: true,
+      touchEvidenceType: "RECORDED_10M_BAR", touchEvidence: { verified: true, evidenceClass: "COMPLETED_CANDLE", rule: "BAR_HIGH_AT_OR_ABOVE_LEVEL", high: hi, recorded: true } };
+  }
   // The (ii) card that switches on when the Submicro W5 end is confirmed: same shared builder as 12/17-12/18, (i) end = the Submicro W5 end.
   const tied = { "minute.r1219.i.start": i0, "minute.r1219.w1.start": w0, "minute.r1219.w1.end": w1, "minute.r1219.w2.low": w2,
     "minute.r1219.w3.high": w3, "minute.r1219.w4.low": w4, "minute.r1219.i.end": end };
@@ -2528,6 +2539,7 @@ export function applyMinuteITied1219V1(cards, card, dec, t) {
   const minute = { degree: "minute", activeWave: "W1", direction: "UP", stage: MINUTE_I_TIED_1219_STAGE, status: "MINUTE_I_UP_DEVELOPING",
     headline: `MINUTE (i) UP — DEVELOPING from ${f2(S)}; (5) UP running (= Submicro 1-5); (i) ends when the Submicro W5 end is confirmed`,
     w1: { low: at(i0), high: null, length: null }, w4Inner: at(w4),
+    highSoFar: { ...at(end), source: "RECORDED_SUBMICRO_W5_END", label: `(i) high so far ${f2(end.price)} (${end.dateAz ?? "?"} ${end.timeAz ?? "?"} AZ)` },
     iEnd: { tiedTo: "SUBMICRO_W5_END", anchorRole: "submicro.r1218.w5.high", ...at(end), status: "CANDIDATE",
       confirmRule: "Submicro end-confirm line met (10m close below the Submicro W4) and Submicro W5 not extending",
       label: `(i) end = the Submicro W5 end (candidate ${f2(end.price)}); confirmed only when the Submicro end-confirm line is met — then the (ii) DOWN boxes switch on` },

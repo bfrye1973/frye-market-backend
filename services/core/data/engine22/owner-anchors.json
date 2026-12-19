@@ -534,7 +534,24 @@
       "ownerDirected": true,
       "supersedes": "minute-ii-20261218",
       "decision": "MINUTE card only (E7). ESH7 prices (stored ESZ6 = ESH7 - 63.75). Minute (i) UP DEVELOPING from 6922.25 (12/15 18:40 AZ); inner (0) 6948.75 -> (1) 7058.50, (2) 7019.50, (3) 7276.75, (4) 7218.50 (12/17 19:40), (5) UP in progress = the live Submicro 1-5 (W5 end candidate 7383.75). Points = anchors minute.r1218.* (unchanged). Levels = the (i) wave (5) boxes (P3: (4) low + length x ratio, 0.25 rounding): (1) 109.75 x 0.618 7286.25 / x 1.000 7328.25 / x 1.618 7396.00; ((0) -> (3) 328.00) x 0.618 7421.25 / x 1.000 7546.50; touches from completed 10m bars after the (4) bar (7286.25 and 7328.25 were reached 12/18 07:40 / 08:40 AZ). NO (ii) boxes while (i) runs. The (i) END is tied to the Submicro W5 end (anchor submicro.r1218.w5.high, one place): CONFIRMED only when the Submicro end-confirm line is met (10m close below the Submicro W4 7346.75) and the Submicro W5 is not extending; then the Minute card switches to (ii) DOWN with six boxes = retrace of 6922.25 -> that end (shared builder; same lines as 12/18). Kill: a 10m close below 6922.25 (count dead, owner recounts; alert, not a stop). Submicro, Micro, Minor / Intermediate / Primary unchanged. Stop line unchanged (OFF). Replaces minute-ii-20261218 (Minute (i) end CANDIDATE 7383.75 + (ii) boxes).",
-      "source": "Owner 12/19 13:13-13:14 AZ via the Engine 22 Manager; built by the Engine 22 Recorder. (i) wave (5) box prices verified against the 10m feed (read-only)."
+      "source": "Owner 12/19 13:13-13:14 AZ via the Engine 22 Manager; built by the Engine 22 Recorder. (i) wave (5) box prices verified against the 10m feed (read-only).",
+      "recordedTouches": [
+        {
+          "key": "i5.w1x0618",
+          "barStartAz": "2026-12-18 07:40",
+          "high": 7223.5,
+          "highEsh7": 7287.25,
+          "source": "ES 10m feed (read-only), checked 2026-12-19 by the Engine 22 Recorder"
+        },
+        {
+          "key": "i5.w1x1000",
+          "barStartAz": "2026-12-18 08:40",
+          "high": 7271.75,
+          "highEsh7": 7335.5,
+          "source": "ES 10m feed (read-only), checked 2026-12-19 by the Engine 22 Recorder"
+        }
+      ],
+      "recordedTouchesNote": "Reviewer #981 note 1: the touches of the (i) (5) boxes reached on 12/18 are recorded here (stored ESZ6 highs) so the card keeps them when the 10m window no longer holds those bars (weekend: 0 bars; Monday: 120-bar window). Window-based touching only adds touches; it never removes or re-times these."
     }
   ],
   "anchors": [
