@@ -57,8 +57,8 @@ const STRATEGY1_THREE_CONTRACT_ALLOCATION = Object.freeze({
 
 // Owner Dec 9 2026 (40-point rule) — built Dec 19; owner Dec 19 14:15: risk is measured from the REAL
 // entry (live price for a market order, the limit price for a limit order), so Engine 8 decides
-// 3 vs 1 at the fill. Engine 7's job here (switch on): one stop number — Engine 26B's stop must equal
-// the stop Engine 3 v8 shows (go.stopShown); different or missing -> 0 contracts (no trade).
+// 3 vs 1 at the fill. Owner Dec 19 14:36: one stop number = Engine 3 v8's shown stop, applied to the
+// geometry in the snapshot before Engine 7; a difference never blocks a trade. Engine 7 records it only.
 // Switch STRATEGY1_RISK40_SIZING_ENABLED=1 (default OFF = unchanged).
 export const STRATEGY1_RISK40_MAX_POINTS = 40;
 function isStrategy1Risk40SizingEnabled() {
@@ -507,8 +507,9 @@ function buildStrategy1Phase7Preview({
     stopPrice != null &&
     v8Side === direction &&
     Math.abs(v8Stop - stopPrice) < ES_TICK_SIZE / 2;
-  const finalContracts =
-    !risk40Enabled ? finalContractsBeforeRisk40 : stopsAgree ? finalContractsBeforeRisk40 : 0;
+  // Owner Dec 19 14:36: a stop difference never blocks the trade — the snapshot gives the trade
+  // Engine 3's stop before Engine 7 runs (logic/strategy1/engine3StopForTrade.js). Info only here.
+  const finalContracts = finalContractsBeforeRisk40;
   const risk40 = {
     enabled: risk40Enabled,
     maxPoints: STRATEGY1_RISK40_MAX_POINTS,
@@ -570,9 +571,7 @@ function buildStrategy1Phase7Preview({
     stopDistanceDifference > ES_TICK_SIZE
       ? "ENGINE7_STOP_DISTANCE_MISMATCH"
       : null,
-    risk40Enabled && !stopsAgree && sizingGeometryValid
-      ? "ENGINE7_STOP_NOT_EQUAL_ENGINE3_V8_STOP_NO_TRADE"
-      : riskValidation.valid &&
+    riskValidation.valid &&
     sizingGeometryValid &&
     finalContracts <
       (config?.minimumContracts ?? 1)
@@ -582,8 +581,6 @@ function buildStrategy1Phase7Preview({
 
   const status = finalSizingReady
     ? "FINAL_SIZE_READY"
-    : risk40Enabled && !stopsAgree && sizingGeometryValid
-    ? "STOP_NOT_EQUAL_ENGINE3_V8_STOP"
     : !riskValidation.valid
     ? riskValidation.status
     : !sizingGeometryValid
@@ -749,7 +746,7 @@ function buildStrategy1Phase7Preview({
       testingThreeContractPlanQualified
         ? "ENGINE7_TESTING_THREE_CONTRACT_SIZE_READY"
         : null,
-      risk40Enabled && !stopsAgree ? "ENGINE7_STOP_NOT_EQUAL_ENGINE3_V8_STOP_NO_TRADE" : null,
+      risk40Enabled && !stopsAgree ? "ENGINE7_STOP_DIFFERS_FROM_ENGINE3_V8_INFO" : null,
       "NO_PERMISSION_CREATED",
       "NO_ORDER_CREATED",
       "NO_EXECUTION",

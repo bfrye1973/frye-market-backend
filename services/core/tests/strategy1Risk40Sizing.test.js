@@ -1,10 +1,11 @@
 // Strategy 1 40-point rule (owner Dec 9 2026; Dec 19 14:15: risk from the REAL entry, decided by
 // Engine 8 at the fill). Engine 7 (switch on): one stop number — Engine 26B's stop must equal Engine 3
-// v8's shown stop, else no trade. Engine 9 helper: the P1-only plan. Switch STRATEGY1_RISK40_SIZING_ENABLED.
+// v8's shown stop is the trade's stop (a difference never blocks). Engine 9 helper: the P1-only plan. Switch STRATEGY1_RISK40_SIZING_ENABLED.
 // Synthetic prices only.
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { buildEngine7ProposedSizingPreview } from "../logic/engine7/v2/buildProposedSizingPreview.js";
+import { withEngine3StopForTrade } from "../logic/strategy1/engine3StopForTrade.js";
 import { buildEngine9OfficialManagementPlan, toStrategy1SingleContractP1Plan } from "../logic/engine9/v1/buildOfficialManagementPlan.js";
 
 const ENV0 = { ...process.env };
@@ -101,22 +102,40 @@ test("switch ON: stops agree (26B 960 = v8 960) -> sized as before (3); Engine 8
   assert.equal(size(55, v8(945)).finalContracts, 3);
 });
 
-test("switch ON: one stop number — 26B stop differs from Engine 3 v8's shown stop -> no trade", () => {
+test("switch ON: a stop difference never blocks the trade at Engine 7 (still sized 3; recorded)", () => {
   process.env.STRATEGY1_RISK40_SIZING_ENABLED = "1";
   const s = size(40, v8(959.75));
+  assert.equal(s.finalContracts, 3);
   assert.equal(s.risk40.stopsAgree, false);
-  assert.equal(s.finalContracts, 0);
-  assert.equal(s.allowed, false);
-  assert.ok(s.reasonCodes.includes("ENGINE7_STOP_NOT_EQUAL_ENGINE3_V8_STOP_NO_TRADE"));
-  assert.equal(s.status, "STOP_NOT_EQUAL_ENGINE3_V8_STOP", "the real reason, not a risk-budget message");
-  assert.ok(s.blockers.includes("ENGINE7_STOP_NOT_EQUAL_ENGINE3_V8_STOP_NO_TRADE"));
+  assert.ok(s.reasonCodes.includes("ENGINE7_STOP_DIFFERS_FROM_ENGINE3_V8_INFO"));
+  assert.equal(size(40, null).finalContracts, 3, "no Engine 3 stop -> plan's stop, trade still taken");
 });
 
-test("switch ON: no v8 stop (missing record, inactive GO, other side) -> no trade, never 3 by default", () => {
+test("one stop number: the trade takes Engine 3 v8's shown stop; plan stop only when Engine 3 shows none", () => {
   process.env.STRATEGY1_RISK40_SIZING_ENABLED = "1";
-  assert.equal(size(40, null).finalContracts, 0);
-  assert.equal(size(40, v8(960, "LONG", false)).finalContracts, 0);
-  assert.equal(size(40, v8(960, "SHORT")).finalContracts, 0);
+  process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION = "1";
+  const g = geometry(40); // LONG entry 1000, plan stop 960
+  const r = withEngine3StopForTrade(g, v8(957.5));
+  assert.equal(r.proposedStopPrice, 957.5);
+  assert.equal(r.proposedStopDistancePoints, 42.5);
+  assert.equal(r.strategy1StopSource.source, "ENGINE3_V8_REPLACED_ENGINE26B");
+  assert.equal(r.strategy1StopSource.engine26bStop, 960);
+  assert.equal(g.proposedStopPrice, 960, "input untouched");
+  const s = buildEngine7ProposedSizingPreview({ engine26ProposedGeometry: r, engine6PaperPermission: PERMISSION,
+    engine27MinuteReadiness: READY, riskConfig: RISK, snapshotTime: T, engine3V8: v8(957.5) });
+  assert.equal(s.finalContracts, 3, JSON.stringify({ st: s.status, b: s.blockers, m: s.testingDataCollectionMode }));
+  assert.equal(s.proposedStopPrice, 957.5);
+  assert.equal(withEngine3StopForTrade(g, v8(960)).strategy1StopSource.source, "ENGINE3_V8_EQUALS_ENGINE26B");
+  assert.equal(withEngine3StopForTrade(g, null).proposedStopPrice, 960);
+  assert.equal(withEngine3StopForTrade(g, v8(957.5, "LONG", false)).proposedStopPrice, 960);
+  assert.equal(withEngine3StopForTrade(g, v8(1050, "SHORT")).proposedStopPrice, 960);
+  assert.equal(withEngine3StopForTrade(g, v8(1010)).proposedStopPrice, 960, "a stop above a LONG entry is never used");
+});
+
+test("one stop number: switch OFF -> geometry unchanged (same object)", () => {
+  delete process.env.STRATEGY1_RISK40_SIZING_ENABLED;
+  const g = geometry(40);
+  assert.equal(withEngine3StopForTrade(g, v8(957.5)), g);
 });
 
 test("switch ON: missing stop -> no trade", () => {
