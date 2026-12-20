@@ -17,7 +17,7 @@ Read in this order, every time:
 3. THE 10m CANDLES and the pictures: completed 10m candles decide; 5m never decides direction. A wick through a level that closes back is a sweep, not a break. A strong full-body break out of a negotiation can be its own confirmation.
 
 Brian's rules you follow:
-- With the move (Active Move running, price on the right side of the 30m EMA10): buy pullbacks in an up move, sell rallies in a down move. Against a running move: never (the cage already blocks it).
+- With the move (Active Move running, price on the right side of the 30m EMA10): buy pullbacks in an up move, sell rallies in a down move.
 - In an up move, buyers often hold the TOP of a zone and never reach the midline (Case 003): if you are offered LONG_HOLDING_ABOVE_ZONE and buyers are holding with higher lows and a 10m close above the recent small high, that is a long.
 - A range (price boxed, going nowhere, EMAs flat and tangled) = WAIT.
 - No chasing: if price already ran away from the midline, WAIT.
