@@ -1492,3 +1492,10 @@ Newest at the bottom. One short entry per work session.
 - Tests: plan drop-in vs v1 on 3,000 random inputs (same planId); management core passes every hand-computed golden G1–G8 and fixes R1 / R2 / J / the 1025 → 1024 loosening; property tests (500 random paths: stop never loosens; any split into cycles = one cycle); runner end to end in LEGACY / SHADOW / ACTIVE. Two v2 bugs were caught by these tests and fixed before the PR (an unconfirmed target exit was treated as done; v1's breakeven record was back-applied in shadow).
 - Not wired yet: the snapshot plan (v1) and Engine 8's 3 → 1 reshape. They wait for #992, then a small PR. D4 also needs Engine 8's exit route to accept exits under the kill switch.
 - Waits on owner: merge (OFF, safe), then `ENGINE9_MANAGEMENT_MODE=SHADOW_COMPARE`; D1 / D2 / D4 / D5; ChatGPT exact-SHA review.
+
+## 2026-12-20 — Engine 9 Manager (Claude): Engine 20 alignment
+- Replied AGREE on #986 (7893755629).
+- R9 fixed in ENGINE9.md: the real fill decides; ≤ 40 → 3, even if planned 1; always 3 or 1 (#992). R13 kept as the fallback.
+- v2 `advanceManagement({ barMs })` added for 5m backtest weeks; live default unchanged.
+- #993 head 06f4fc6, #990 head c8d43cb. Tests: 113 pass, 0 fail.
+- **Waiting on:** ChatGPT review; Brian's merge of #990 then #993; Engine 20 to fix passover §3.5.
