@@ -1480,6 +1480,25 @@ Newest at the bottom. One short entry per work session.
 - Stage 1 (tests + docs only, no trading change): `docs/engines/ENGINE9.md` draft rule sheet (R1–R12, states, pending D1–D5); golden plan tests (8) and golden lifecycle tests (8, hand-computed from the owner rules, pass on v1); reproducers R1/R2/J + P1>P2 as `todo`; shared harness `tests/helpers/engine9LifecycleHarness.js`; CI `.github/workflows/engine9.yml`.
 - Next: ChatGPT Engine 9 review at the exact SHA; Stage 2 (Plan v2 + durable state + Engine 8 outbox reconcile, no routing).
 - Waits on owner: approve ENGINE9.md and decide D1–D5; confirm whether `ENGINE8_KILL_SWITCH` is on.
+
+## 2026-12-19 — Engine 9 Manager: Stage 1b consumer goldens (branch `engine9-consumer-goldens-20261219`)
+- #988 merged on Brian's word (17:42 AZ). Owner turned PAPER back on: `ENGINE8_KILL_SWITCH` off, `STRATEGY1_RISK40_SIZING_ENABLED=1` (17:06 AZ); first cycle after the restart: 28A `code=0`, execution `code=0`, run-all ok. Scheduled read-only check after the Sunday open.
+- Stage 1b: `engine9ConsumerGoldens.test.js` runs the REAL chain (E7 → E9 → E8 adapter → executor → E10 journal → What-If / Trader View / Owner Exit → 28A) in isolated processes (`tests/helpers/engine9ChainRunner.mjs`). Cases: LONG 3, SHORT 3, 40-pt over (1 contract, P1 only, same planId), 40-pt at exactly 40.00 (3 kept), Engine 7 = 2. Full-output goldens in `tests/fixtures/engine9/`; consumer list pinned (CG6); CI now runs Engine 9 when any consumer file changes.
+- Finding CG5: an Engine 7 approval of < 3 contracts is refused by Engine 8 (`REJECTED_SIZE_PLAN_MISMATCH`), because the plan is always 3 blocks. Waits on Brian / Engine 7.
+- Next: ChatGPT review at the exact SHA; then Stage 2 (Plan v2 + state + outbox, no routing).
+
+## 2026-12-19 — Engine 9 Manager: v2 written (branch `engine9-v2-rebuild-20261219`, OFF by default)
+- Brian: "rewrite the entire script now". v2 = `logic/engine9/v2/{rules,buildPlan,advanceManagement,stateStore}.js` + `jobs/engine9ManageTradesV2.js` + `jobs/engine9ManagementStep.js` (run-all step 0 now calls the step; it runs v1 unchanged unless `ENGINE9_MANAGEMENT_MODE` is set). 1,225 lines vs v1's 3,747.
+- Tests: plan drop-in vs v1 on 3,000 random inputs (same planId); management core passes every hand-computed golden G1–G8 and fixes R1 / R2 / J / the 1025 → 1024 loosening; property tests (500 random paths: stop never loosens; any split into cycles = one cycle); runner end to end in LEGACY / SHADOW / ACTIVE. Two v2 bugs were caught by these tests and fixed before the PR (an unconfirmed target exit was treated as done; v1's breakeven record was back-applied in shadow).
+- Not wired yet: the snapshot plan (v1) and Engine 8's 3 → 1 reshape. They wait for #992, then a small PR. D4 also needs Engine 8's exit route to accept exits under the kill switch.
+- Waits on owner: merge (OFF, safe), then `ENGINE9_MANAGEMENT_MODE=SHADOW_COMPARE`; D1 / D2 / D4 / D5; ChatGPT exact-SHA review.
+
+## 2026-12-20 — Engine 9 Manager (Claude): Engine 20 alignment
+- Replied AGREE on #986 (7893755629).
+- R9 fixed in ENGINE9.md: the real fill decides; ≤ 40 → 3, even if planned 1; always 3 or 1 (#992). R13 kept as the fallback.
+- v2 `advanceManagement({ barMs })` added for 5m backtest weeks; live default unchanged.
+- #993 head 06f4fc6, #990 head c8d43cb. Tests: 113 pass, 0 fail.
+- **Waiting on:** ChatGPT review; Brian's merge of #990 then #993; Engine 20 to fix passover §3.5.
 ## 2026-12-19 — Engine 7 Manager (Claude): rule sheet approved (#987)
 - Owner made Claude the Engine 7 Manager (rewrites Engine 7). ChatGPT Engine 7 checks the rules and reviews every PR at its exact SHA.
 - Audit of Engine 7 on `ef3ddf9`: the math is correct for its rules, but it's a 1,615-line file. Findings: two sizing owners when RISK40 is on (Engine 8 rescales Engine 7's fields); a 2-contract result has no plan; silent $50 (ES) fallback; Engine 7 built twice per snapshot; no rule sheet. `engine26Engine7Engine9CombinedVerification` already fails on main.

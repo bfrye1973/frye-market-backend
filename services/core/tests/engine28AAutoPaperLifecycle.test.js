@@ -77,8 +77,14 @@ test("run-all-engines manages open PAPER lifecycle before new signal constructio
   assert.ok(engine1Index > lifecycleIndex);
   assert.ok(entryIndex > engine1Index);
 
+  // Step 0 runs the Engine 9 management step, which runs this v1 job unless
+  // ENGINE9_MANAGEMENT_MODE selects v2 (docs/engines/ENGINE9.md).
   assert.match(
     s,
+    /jobs\/engine9ManagementStep\.js/
+  );
+  assert.match(
+    source(new URL("../jobs/engine9ManagementStep.js", import.meta.url)),
     /autoManageCanonicalPaperLifecycle\.js/
   );
 });
