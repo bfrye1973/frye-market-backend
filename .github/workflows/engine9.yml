@@ -5,6 +5,9 @@ on:
     paths:
       - "services/core/logic/engine9/**"
       - "services/core/jobs/autoManageCanonicalPaperLifecycle.js"
+      - "services/core/jobs/engine9ManagementStep.js"
+      - "services/core/jobs/engine9ManageTradesV2.js"
+      - "services/core/routes/runAllEngines.js"
       - "services/core/logic/trading/engine8Paper.js"
       - "services/core/tests/engine9*.test.js"
       - "services/core/tests/strategy1Risk40*.test.js"
@@ -52,6 +55,19 @@ jobs:
           node --check services/core/logic/engine9/halfwayBreakevenState.js
           node --check services/core/logic/engine9/profitLockMoveAlert.js
           node --check services/core/jobs/autoManageCanonicalPaperLifecycle.js
+          node --check services/core/logic/engine9/v2/rules.js
+          node --check services/core/logic/engine9/v2/buildPlan.js
+          node --check services/core/logic/engine9/v2/advanceManagement.js
+          node --check services/core/logic/engine9/v2/stateStore.js
+          node --check services/core/jobs/engine9ManageTradesV2.js
+          node --check services/core/jobs/engine9ManagementStep.js
+          node --check services/core/routes/runAllEngines.js
+      - name: Engine 9 v2 (plan drop-in, management core + properties, runner in all three modes)
+        run: |
+          node --test \
+            services/core/tests/engine9V2Plan.test.js \
+            services/core/tests/engine9V2Advance.test.js \
+            services/core/tests/engine9V2Runner.test.js
       - name: Engine 9 golden + reproducer tests (synthetic bars only; known v1 failures are `todo`)
         run: |
           node --test \

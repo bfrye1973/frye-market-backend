@@ -203,7 +203,7 @@ test("CG6 the list of Engine 9 plan consumers is pinned", () => {
     for (const name of fs.readdirSync(d)) {
       const p = path.join(d, name);
       const rel = path.relative(core, p);
-      if (name === "node_modules" || rel.startsWith("tests") || rel.startsWith("data") || rel.includes("engine9" + path.sep)) continue;
+      if (name === "node_modules" || rel.startsWith("tests") || rel.startsWith("data") || rel.includes("engine9" + path.sep) || /^engine9[A-Z]/.test(name)) continue; // Engine 9 itself
       if (fs.statSync(p).isDirectory()) walk(p);
       else if (p.endsWith(".js") && !/\.test\.js$/.test(p) && !/^logic\/trading\/test/.test(rel)) {
         const src = fs.readFileSync(p, "utf8");

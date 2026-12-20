@@ -25,7 +25,7 @@ const stopExits = (posts) => posts.filter((p) => p.exitReason === "STOP_EXIT");
 const oldTrade = () => makeTrade({ ...LONG, entryMs: NOW - 5 * 60 * MIN, blocks: threeBlocks(1030, 1060) });
 
 test("R1 one ambiguous 1m bar must not freeze the trade (D1: stop first, labelled assumed)",
-  { todo: "v1 returns AMBIGUOUS_STOP_TARGET_SAME_1M_BAR on every later cycle and never exits" },
+  { todo: "v1 only: returns AMBIGUOUS_STOP_TARGET_SAME_1M_BAR on every later cycle. FIXED in v2 (engine9V2Advance / engine9V2Runner tests)" },
   async () => {
     const trade = makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) });
     // First bar spans both the stop (950) and P1 (1030), opening between them.
@@ -39,7 +39,7 @@ test("R1 one ambiguous 1m bar must not freeze the trade (D1: stop first, labelle
   });
 
 test("R2 a trade older than the 1m bar window must keep its stop (D2: gap recorded, stop enforced on later bars)",
-  { todo: "v1 returns INSUFFICIENT_1M_BAR_COVERAGE and checks no stop" },
+  { todo: "v1 only: INSUFFICIENT_1M_BAR_COVERAGE, no stop checked. FIXED in v2" },
   async () => {
     const r = await runLifecycle({ nowMs: NOW, trades: [oldTrade()], bars: farBelowStop(NOW - 2 * 60 * MIN) });
     const exits = stopExits(r.posts);
@@ -48,7 +48,7 @@ test("R2 a trade older than the 1m bar window must keep its stop (D2: gap record
   });
 
 test("J the kill switch must not stop protective exits on an open PAPER trade (D4)",
-  { todo: "v1 validateEnvironment() fails before reading any trade when ENGINE8_KILL_SWITCH=1" },
+  { todo: "v1 only: validateEnvironment() fails before reading any trade. FIXED in v2 (Engine 8 must also accept exits under the kill switch: D4)" },
   async () => {
     const trade = makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) });
     const r = await runLifecycle({
@@ -84,7 +84,7 @@ test("R1/R2/J harness sanity: v1 today returns the documented statuses", async (
 // Here cycle 2's feed starts AFTER the +50 peak. Only durable state from cycle 1 can keep
 // the lock at 1025 (R5, R6). v1 recomputes from bars and has none for the peak.
 test("RESTART-TRUNCATED the 50% lock survives a restart whose bar feed no longer holds the peak (R6)",
-  { todo: "PROVEN v1 LOOSENING: cycle 2 recomputes best profit from the bars it has (+48), so the lock drops from 1025 to 1024" },
+  { todo: "PROVEN v1 LOOSENING (1025 -> 1024). FIXED in v2 (stored stop)" },
   async () => {
     const up = [];
     for (let p = 1000; p <= 1048; p += 2) up.push([p, p + 2, p, p + 2]); // highs to 1050, P1 1030 on the way

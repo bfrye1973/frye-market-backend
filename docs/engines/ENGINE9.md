@@ -1,7 +1,7 @@
 # Engine 9 — Official trade-management plan and trade management
 
 Owner: Brian · Engine 9 Manager: **Claude Engine 9 (from Dec 19 2026)** · Co-builder and independent reviewer: ChatGPT Engine 9 · Date: 2026-12-19.
-Status: **rule sheet DRAFT, waiting for owner approval.** Rebuild (v2) planned; no v2 code yet. Live code is v1 (see "Code today").
+Status: **rule sheet DRAFT, waiting for owner approval.** **v2 is written** (Dec 19, owner "rewrite the entire script now") and is **OFF**: `ENGINE9_MANAGEMENT_MODE` is unset, so v1 runs exactly as before. See "v2 (built) and how it is switched on".
 Threads: #986 (audit, rebuild design v2), #629 (Engine 8 / Ironbeam, adds), #983 (40-pt rule).
 
 ## What Engine 9 does (one job)
@@ -76,6 +76,38 @@ Nothing in Engine 9 changes for Sunday Dec 20. Today Engine 8 applies Engine 9's
    - Engine 8 stops reshaping plans; it only places the order and records the fill. Engine 9 never sizes.
    - The goldens CG3–CG5 are updated on purpose when #992 and Plan v2 land.
 
+## v2 (built Dec 19) and how it is switched on
+**Files** (`services/core/`):
+
+| File | Lines | Job |
+|---|---|---|
+| `logic/engine9/v2/rules.js` | 58 | Owner constants (R4, R5, R10, tick) and the pending D1 / D2 policies |
+| `logic/engine9/v2/buildPlan.js` | 370 | The plan. The 3-contract plan is a drop-in for v1 (same fields, same planId; proven on 3,000 random inputs). `buildEngine9PlanForContracts(plan, 3/2/1)` gives R13's 2-contract plan and R14's new planId with `parentPlanId`. P1 beyond P2 is rejected. |
+| `logic/engine9/v2/advanceManagement.js` | 355 | Management, pure: forward-only bars, stored stop (only tightens), journal truth, stable exit ids, D1 / D2 policies, contract / stale / conflict checks |
+| `logic/engine9/v2/stateStore.js` | 104 | Per-trade state: atomic write, backup, lock, compare-and-swap, fails loudly |
+| `jobs/engine9ManageTradesV2.js` | 277 | Runner: Engine 8 posts, MOVE STOP alerts (v1's alert helpers), Ironbeam mirror, shadow log |
+| `jobs/engine9ManagementStep.js` | 61 | Run-all step 0: picks v1 or v2 by mode |
+
+**Modes** (`ENGINE9_MANAGEMENT_MODE` on `frye-market-backend-1`; Brian only):
+- **unset / `LEGACY_ONLY`:** v1, exactly as before (tested).
+- **`SHADOW_COMPARE`:** v1 manages as before. v2 runs after it on its own store, posts nothing, sends nothing, and writes `engine9/v2/shadow-compare.jsonl` (v1's exits next to v2's, with `exitsAgree`).
+- **`V2_PAPER_ACTIVE`:** v2 manages; v1 does not run. Only while flat (D5). Rollback: unset the switch.
+
+**Not wired yet (next PRs, after #992):**
+- the snapshot still builds the plan with v1;
+- Engine 8 still reshapes 3 → 1 with v1's `toStrategy1SingleContractP1Plan`.
+
+The v2 plan builder is ready for both.
+
+**D4 needs Engine 8 too:** v2 keeps managing under the kill switch, but Engine 8's exit route still refuses while `ENGINE8_KILL_SWITCH=1`. v2 then sends a loud "KILL SWITCH is blocking a protective exit" alert every cycle and keeps the exit pending.
+
+**Rollout order:**
+1. Merge (OFF).
+2. `SHADOW_COMPARE` for ≥ 5 sessions plus every saved day, with `exitsAgree` on every line (or each difference explained: only R1 / R2 / J / the loosening are expected to differ).
+3. ChatGPT exact-SHA review.
+4. Brian sets `V2_PAPER_ACTIVE` while flat.
+5. Delete v1 after the rollback window.
+
 ## Code today (v1) and known problems
 - **Plan:** `services/core/logic/engine9/v1/buildOfficialManagementPlan.js` (built in `jobs/buildStrategySnapshot.js`). Strategy 1 uses the `PHASE_8A` path. About 640 lines are a legacy path that can't trade.
 - **Rules math:**
@@ -141,6 +173,7 @@ Stage 1 (#988): golden G1–G8, golden plan P1–P8, reproducers R1/R2/J/P9 (`to
 
 ## Change log
 - 2026-12-19: file created (draft rule sheet). Claude Engine 9 Manager.
+- 2026-12-19 20:30: v2 written (1,225 lines vs v1 3,747) behind `ENGINE9_MANAGEMENT_MODE` (default LEGACY_ONLY = v1 unchanged). Brian: "rewrite the entire script now".
 - 2026-12-19 19:42: Brian: the 2-contract plan uses the same halfway breakeven and 50% lock (R13).
 - 2026-12-19 19:41: Engine 7: the 40-pt count at the real fill is Engine 7's (PR #992); Engine 9 builds the plan for that count.
 - 2026-12-19 19:37: Brian, after-Sunday items → R13 (2-contract plan), R14 (new planId for 3 → 1, decides D3), Engine 9 builds the 1-contract plan itself.

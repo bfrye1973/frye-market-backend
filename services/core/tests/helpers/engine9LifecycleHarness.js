@@ -70,10 +70,12 @@ export function oneBlock(p1) {
  * @param {object[]} o.trades        open trades in the journal
  * @param {object[]} o.bars          1m bars served by the mock OHLC route
  * @param {object} [o.env]           extra env (e.g. ENGINE8_KILL_SWITCH)
+ * @param {string} [o.job]            job file (default: v1 28A job; tests also run the step dispatcher)
+ * @param {function} [o.onLifecycle]  (body) => reply for the Engine 8 lifecycle route (default ok)
  * @param {object} [o.paperFiles]    { "engine9/x.json": object } seeded under ENGINE8_PAPER_DATA_DIR
  * @returns {{code:number, parsed:object|null, out:string, err:string, posts:object[], paperFiles:object}}
  */
-export async function runLifecycle({ nowMs, trades, bars, env = {}, paperFiles = {} }) {
+export async function runLifecycle({ nowMs, trades, bars, env = {}, paperFiles = {}, job = JOB, onLifecycle = null }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e9-life-"));
   const paperDir = path.join(dir, "paper");
   for (const [rel, value] of Object.entries(paperFiles)) {
@@ -99,7 +101,8 @@ globalThis.Date = class extends R { constructor(...a){ super(...(a.length?a:[N])
       if (req.url.startsWith("/api/trading/paper/execute-lifecycle")) {
         const b = JSON.parse(body);
         posts.push(b);
-        return res.end(JSON.stringify({ ok: true, remainingQty: b.remainingQuantity, journalRemainingQty: b.remainingQuantity }));
+        const reply = onLifecycle ? onLifecycle(b) : null;
+        return res.end(JSON.stringify(reply ?? { ok: true, remainingQty: b.remainingQuantity, journalRemainingQty: b.remainingQuantity }));
       }
       res.statusCode = 404;
       res.end("{}");
@@ -134,7 +137,7 @@ globalThis.Date = class extends R { constructor(...a){ super(...(a.length?a:[N])
       IRONBEAM_ACCOUNTS: "",
       ...env,
     };
-    const child = spawn(process.execPath, ["--import", preload, JOB], { cwd: CORE_DIR, env: childEnv });
+    const child = spawn(process.execPath, ["--import", preload, job], { cwd: CORE_DIR, env: childEnv });
     let out = "";
     let err = "";
     child.stdout.on("data", (x) => (out += x));
@@ -154,6 +157,7 @@ globalThis.Date = class extends R { constructor(...a){ super(...(a.length?a:[N])
         const p = path.join(d, name);
         if (fs.statSync(p).isDirectory()) walk(p);
         else if (p.endsWith(".json")) filesOut[path.relative(paperDir, p)] = JSON.parse(fs.readFileSync(p, "utf8"));
+        else if (p.endsWith(".jsonl")) filesOut[path.relative(paperDir, p)] = fs.readFileSync(p, "utf8").trim().split("\n").map((l) => JSON.parse(l));
       }
     };
     walk(paperDir);

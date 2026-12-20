@@ -142,7 +142,7 @@ test("P8 P1 equal to P2 is allowed", () => {
 
 // Audit M4 / design v2 item I: Engine 9 must reject P1 beyond P2 itself (Engine 26B also checks).
 test("P9 P1 beyond P2 is rejected (LONG P1 > P2)",
-  { todo: "v1 builds an OFFICIAL plan with T1 1070 > T2 1060" },
+  { todo: "v1 only. FIXED in v2 buildPlan (engine9V2Plan.test.js P9)" },
   () => {
     const plan = buildEngine9OfficialManagementPlan(inputs({ direction: "LONG", entry: 1000, stop: 950, p1: 1070, p2: 1060 }));
     assert.equal(plan.planStatus, "INVALID_TARGET_ORDER");
