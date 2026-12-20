@@ -1506,3 +1506,8 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-20 13:20 AZ — Engine 3 Manager: two owner decisions for the backtest
 - Hold-just-outside setup (Case 003): stop is the normal 0.25% beyond the far edge; the midline stop is dropped (it came before the 40-point rule). ENGINE3.md §00 item 5 updated.
 - The AI caller runs in the Strategy 1 backtest on past days (owner yes); answers saved so reruns don't call the API again. Engine 3 replay entry point ETA Mon Dec 22.
+
+## 2026-12-20 — Engine 8: replayPaperFill for the Engine 20 backtest (#986)
+- Owner 14:39 AZ: build it now. New pure `logic/trading/engine8ReplayFill.js` → `replayPaperFill({ ticket, bars1m, asOf, contract, barMinutes, switches })`.
+- Same functions as live: `selectMarketFill` (last closed bar close, 2-min freshness, now with an optional bar length for 5m days), Engine 7 `sizeStrategy1ActualEntry`, `withEngine7ActualSize`. Market only; one trade at a time; duplicates refused. 5m days flagged `FILL_ON_5M_APPROX`.
+- Live fill unchanged (the `barMs` default is 1 minute). Refactoring live to call `replayPaperFill` is a separate later PR.
