@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {ES_PAPER_RISK_CONFIG as cfg} from "../config/paperRiskConfig.js";
-import {buildEngine7ProposedSizingPreview} from "../logic/engine7/v2/buildProposedSizingPreview.js";
+import {buildEngine7SizingPreviewV3} from "../logic/engine7/v3/buildEngine7Sizing.js";
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),"engine6e-mes-dollar-audit-"));
 process.env.TRADE_JOURNAL_DIR=dir;
 const {createTradeJournalEntryFromEngine8Fill,applyEngine8ExecutionToJournal}=await import("../logic/journal/tradeJournalStore.js");
@@ -16,7 +16,7 @@ function identity(dirName){
 }
 function ticket(dirName,movePoints){
  const base={...identity(dirName),candidateId:"MES-"+dirName+"-"+movePoints,planId:"MES-PLAN-"+dirName+"-"+movePoints},long=dirName==="LONG",entry=7600,stop=long?7590:7610,boundary=long?entry+movePoints-5:entry-movePoints+5,midpoint=long?entry+movePoints:entry-movePoints;
- const sizing=buildEngine7ProposedSizingPreview({engine26ProposedGeometry:{...base,proposedEntryPrice:entry,proposedStopPrice:stop,proposedStopDistancePoints:10,proposedTargets:[],snapshotTime:"2026-11-16T22:00:00Z"},riskConfig:cfg});
+ const sizing=buildEngine7SizingPreviewV3({engine26ProposedGeometry:{...base,proposedEntryPrice:entry,proposedStopPrice:stop,proposedStopDistancePoints:10,proposedTargets:[],snapshotTime:"2026-11-16T22:00:00Z"},riskConfig:cfg});
  assert.equal(sizing.finalContracts,3);
  assert.equal(sizing.dollarsPerPoint,5);
  const blocks=[{blockId:"BLOCK_1",contractId:"CONTRACT_1",contracts:1,targetId:"T1",targetPrice:boundary},

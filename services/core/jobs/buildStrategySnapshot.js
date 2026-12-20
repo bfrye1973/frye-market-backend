@@ -162,14 +162,13 @@ import {
 } from "../logic/engine6/strategy1PermissionContract.js";
 
 import {
-  buildEngine7ProposedSizingPreview,
-  buildEngine7PositionSizingCompatibility,
-} from "../logic/engine7/v2/buildProposedSizingPreview.js";
+  buildEngine7SizingPreviewV3,
+  buildEngine7PositionSizingCompatibilityV3,
+} from "../logic/engine7/v3/buildEngine7Sizing.js";
 
 import {
   ES_PAPER_RISK_CONFIG,
 } from "../config/paperRiskConfig.js";
-import { buildEngine7V3Shadow } from "../logic/engine7/v3/engine7V3Shadow.js";
 import {
   buildEngine9OfficialManagementPlan,
 } from "../logic/engine9/v1/buildOfficialManagementPlan.js";
@@ -9686,8 +9685,7 @@ const engine26 = buildEngine26PaperTradePlan({
     engine26ProposedGeometry =
       engine26.engine26ProposedGeometry || null;
     engine7SizingPreview =
-      buildEngine7ProposedSizingPreview({
-        engine3V8: patchedConfluence?.context?.reaction?.engine3V8 ?? null,
+      buildEngine7SizingPreviewV3({
         engine26ProposedGeometry,
 
     engine6PaperPermission:
@@ -11609,18 +11607,9 @@ const engine7MinuteInputs = {
     nowIso(),
 };
 
+// Engine 7: the owner's 40-point rule on the planned entry (the trade's size is decided at the fill).
 scalp.engine7SizingPreview =
-  buildEngine7ProposedSizingPreview({
-    ...engine7MinuteInputs,
-    // 40-point rule (switch on): one stop number — Engine 3 v8's shown stop.
-    engine3V8: scalp.confluence?.context?.reaction?.engine3V8 ?? null,
-  });
-
-// Engine 7 v3 in SHADOW (#987): same inputs, records any difference from v2. Never decides.
-scalp.engine7V3Shadow = buildEngine7V3Shadow({
-  inputs: engine7MinuteInputs,
-  v2Preview: scalp.engine7SizingPreview,
-});
+  buildEngine7SizingPreviewV3(engine7MinuteInputs);
 
 scalp.engine9OfficialManagementPlan =
   buildEngine9OfficialManagementPlan({
@@ -11649,7 +11638,7 @@ scalp.engine9OfficialManagementPlan =
     
 
 scalp.engine7PositionSizing =
-  buildEngine7PositionSizingCompatibility({
+  buildEngine7PositionSizingCompatibilityV3({
     engine7Sizing:
       scalp.engine7SizingPreview || null,
 

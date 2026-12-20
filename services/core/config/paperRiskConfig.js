@@ -10,14 +10,15 @@
 // The export name ES_PAPER_RISK_CONFIG is kept so existing imports
 // keep working. Strategy identity (symbol "ES") is unchanged.
 //
+// Sizing rule (owner, docs/engines/ENGINE7.md): max loss $200 per contract = 40 pts x $5.
+// <= 40.00 pts from the real entry -> 3 contracts; > 40.00 -> 1 contract, P1 only.
+// The old $1,000 budget from the ES days is removed (owner Dec 20 2026).
+//
 // This file contains configuration only.
 // It does not calculate sizing and does not create permission or execution.
 
 export const ES_PAPER_RISK_CONFIG = Object.freeze({
   instrument: "MES",
-
-  // Maximum estimated dollar risk for the paper sizing preview.
-  riskBudgetDollars: 1000,
 
   // MES contract value: $5 per index point.
   dollarsPerPoint: 5,
@@ -25,11 +26,9 @@ export const ES_PAPER_RISK_CONFIG = Object.freeze({
   // Never round up to force a trade.
   minimumContracts: 1,
 
-  // Frozen Strategy 1 plan: three contracts (P1 at zone entry,
-  // P2 and P3 at destination midpoint).
+  // Strategy 1: 3 contracts (C1 -> P1 target-zone edge, C2 -> P2 and
+  // C3 -> P3 at the target-zone midline), or 1 contract (P1 only).
   maximumContracts: 3,
-
-  roundingRule: "FLOOR",
 
   // Estimated entry and exit slippage.
   estimatedSlippagePointsPerSide: 0.25,
