@@ -85,7 +85,7 @@ async function loadBars(symbol, resolution, from, to) {
 
 export async function runEngine3V8Backtest({ argv = process.argv.slice(2), env = process.env, log = console.log, load = loadBars } = {}) {
   const fromAz = arg(argv, "--from", "2026-10-20"), toAz = arg(argv, "--to", "2026-12-18");
-  const useAi = argv.includes("--ai"), maxUsd = Number(arg(argv, "--max-usd", "0")), conc = Math.max(1, Number(arg(argv, "--concurrency", "6")));
+  const useAi = argv.includes("--ai"), maxUsd = Number(arg(argv, "--max-usd", "0")), conc = Math.max(1, Number(arg(argv, "--concurrency", "3")));
   const outDir = arg(argv, "--out-dir", "/var/data/replay/engine3/v8/backtest");
   const cacheDir = path.join(outDir, "ai-cache");
   if (useAi && !(maxUsd > 0)) throw new Error("--ai needs --max-usd <owner cap>");
@@ -130,8 +130,15 @@ export async function runEngine3V8Backtest({ argv = process.argv.slice(2), env =
   log(JSON.stringify({ window: [fromAz, toAz], zoneCycles: cycles.length, aiCallsNeeded: aiCycles.length }));
 
   // pass 2: the AI (only where it has a real choice; WAIT-only moments need no call), cached
-  let usd = 0, calls = 0, cached = 0, stopped = false;
+  let usd = 0, calls = 0, cached = 0, stopped = false, errors = 0, lastError = null;
+  const errorKinds = {};
   if (useAi) {
+    // one run at a time: a second start would double the spend (owner run Dec 20 13:55 started twice)
+    fs.mkdirSync(outDir, { recursive: true });
+    const lock = path.join(outDir, "run.lock");
+    try { const old = JSON.parse(fs.readFileSync(lock, "utf8")); try { process.kill(old.pid, 0); throw new Error(`ANOTHER_RUN_IS_GOING pid ${old.pid} — stop it first (kill ${old.pid})`); } catch (e) { if (String(e.message).startsWith("ANOTHER_RUN")) throw e; } } catch (e) { if (String(e.message).startsWith("ANOTHER_RUN")) throw e; }
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+    process.on("exit", () => { try { fs.unlinkSync(lock); } catch { /* gone */ } });
     const { callClaude, costUsd } = await import("../routes/engine3ChartReader.js");
     const model = String(env.ENGINE3_V8_AI_MODEL || "claude-sonnet-5-5");
     const effort = String(env.ENGINE3_V8_AI_EFFORT || "high").toLowerCase();
@@ -151,14 +158,25 @@ export async function runEngine3V8Backtest({ argv = process.argv.slice(2), env =
         const images = ["closeup5m", "dashboard10m", "macro1h"].filter((v) => pics.views[v]).map((v) => renderPng(pics.views[v].model));
         const choices = choicesOf(c.record);
         try {
-          const r = await callClaude({ apiKey: env.ANTHROPIC_API_KEY, model, system: SYSTEM_PROMPT, images, text: buildUserText({ record: c.record, examples, lessons }), effort, maxTokens: 8000 });
+          // retry on rate limits / overload / timeouts (429, 5xx, 529, abort): 4 tries with a growing wait
+          let r = null;
+          for (let attempt = 0; ; attempt++) {
+            try { r = await callClaude({ apiKey: env.ANTHROPIC_API_KEY, model, system: SYSTEM_PROMPT, images, text: buildUserText({ record: c.record, examples, lessons }), effort, maxTokens: 8000 }); break; }
+            catch (e) { const m = String(e?.message || e); if (attempt >= 3 || !/HTTP_(429|5\d\d)|abort/i.test(m)) throw e; await new Promise((ok) => setTimeout(ok, 15000 * (attempt + 1))); }
+          }
           const cost = costUsd(model, r.usage); usd += cost; calls++;
           const chk = String(r.text || "").trim() ? checkCall(r.text, choices) : { ok: false, call: "WAIT", side: null, exception: null, read: null, reasons: ["NO_ANSWER"] };
           c.ai = { version: AI_CALLER_VERSION, model: r.model, choices, aiCall: chk.call, aiSide: chk.side, aiException: chk.exception, ok: chk.ok, reasons: chk.reasons,
             confidence: chk.read?.confidence ?? null, reason: chk.read?.reason ?? null, usd: Math.round(cost * 10000) / 10000 };
           fs.writeFileSync(f, JSON.stringify(c.ai));
-        } catch (e) { c.ai = { error: String(e?.message || e).slice(0, 200) }; }
-        if ((calls + cached) % 25 === 0) log(`[engine3 backtest] AI ${calls + cached}/${aiCycles.length} spent $${r2(usd)}`);
+        } catch (e) {
+          const m = String(e?.message || e).slice(0, 200); c.ai = { error: m }; errors++; lastError = m;
+          const kind = m.split(" ")[0]; errorKinds[kind] = (errorKinds[kind] ?? 0) + 1;
+          if (errors <= 5) log(`[engine3 backtest] AI ERROR at ${azT(c.now)}: ${m}`);
+          if (errors >= 20 && calls === 0) { stopped = true; log(`[engine3 backtest] STOPPED: the first ${errors} AI calls all failed (${m}). Nothing was spent.`); }
+          continue;
+        }
+        if ((calls + cached) % 25 === 0) log(`[engine3 backtest] AI ${calls + cached}/${aiCycles.length} spent $${r2(usd)} errors ${errors}`);
       }
     };
     await Promise.all(Array.from({ length: conc }, work));
@@ -187,7 +205,7 @@ export async function runEngine3V8Backtest({ argv = process.argv.slice(2), env =
   const split = (t) => ({ test: summarize(t.filter((x) => x.timeAz < "2026-11-30")), holdOut: summarize(t.filter((x) => x.timeAz >= "2026-11-30")), all: summarize(t) });
   const summary = { label: "hindsight wave labels · rough exits (P1 or stop first, 10m bars) · no Engine 4 / Active Move", window: [fromAz, toAz],
     zoneCycles: cycles.length, aiCallsNeeded: aiCycles.length, aiAnswered: aiCycles.filter((c) => c.ai && !c.ai.error).length, aiCallsMadeNow: calls, aiFromCache: cached,
-    usdSpentNow: r2(usd), stoppedAtCap: stopped, code: split(codeTrades), ai: split(aiTrades), codeGoAndAiAgrees: split(bothTrades) };
+    usdSpentNow: r2(usd), stopped, aiErrors: errors, aiErrorKinds: errorKinds, lastAiError: lastError, code: split(codeTrades), ai: split(aiTrades), codeGoAndAiAgrees: split(bothTrades) };
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, "summary.json"), JSON.stringify(summary, null, 2));
   fs.writeFileSync(path.join(outDir, "trades.json"), JSON.stringify({ codeTrades, aiTrades, bothTrades }, null, 1));
