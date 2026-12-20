@@ -25,7 +25,8 @@
   "w4Overlap": {
     "policy": "OWNER_ACCEPTED",
     "ownerApproval": { "atAz": "2026-12-20 11:37", "words": "11/12 its barley that is fine", "about": "Minute (iv) 11/12 7749.00 above Minute (i) 7724.00" },
-    "effect": "When the owner's own W4 point is in W1 territory, the W4 kill line is the W3 start (not the W1 end). Other W4s keep the W1 end."
+    "ownerOptionC": { "atAz": "2026-12-20 12:52", "choice": "C", "words": "until the (iv) point is confirmed use the rulebook line; from its confirmation apply owner-accepted" },
+    "effect": "While a W4 runs its kill line is the rulebook W1 end, so a 10m close into W1 territory kills it as live would have. When the owner's W4 point is confirmed in W1 territory, the count is revived from that confirmation close (rule W4_OVERLAP_OWNER_ACCEPTED_AFTER_CONFIRM; accepted line = W3 start)."
   },
   "narrowing": { "searchHours": 3, "timeframe": "10m", "rule": "the 10m bar whose high (High point) or low (Low point) equals the price exactly; nearest to the owner hour, earlier on a tie; none = build fails" },
   "counts": {

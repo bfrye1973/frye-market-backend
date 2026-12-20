@@ -24,9 +24,10 @@ export const HINDSIGHT_DEFAULTS = Object.freeze({
   confirmRatio: 0.236,
   minPts: Object.freeze({ MINUTE: 10, MINOR: 25 }),
   searchHours: 3,
-  // W4 kill line. RULEBOOK (default, WAVE_RULES P1.3 / P3): a 10m close into W1 territory (past the W1 end).
-  // OWNER_ACCEPTED: when the owner's own W4 point is in W1 territory, the kill moves to the W3 start (P1.7 style).
-  // OWNER_ACCEPTED uses the owner's later label, so it is hindsight on purpose; owner chooses.
+  // W4 overlap. While a W4 runs, its kill line is ALWAYS the rulebook W1 end (P1.3), so a close into W1 territory
+  // kills it exactly as live would have. When the owner's W4 point is later CONFIRMED in W1 territory, the count
+  // is revived from that confirmation close: rule W4_OVERLAP_OWNER_ACCEPTED_AFTER_CONFIRM (OWNER_ACCEPTED, owner
+  // 12/20 12:52 AZ option C) or OWNER_LABEL_CONFIRMED_AFTER_KILL (RULEBOOK).
   w4OverlapPolicy: "RULEBOOK",
   impulseRatios: Object.freeze([0.618, 1.0, 1.618]),
   retraceRatios: Object.freeze([0.382, 0.5, 0.618, 0.786]),
@@ -222,7 +223,7 @@ export function checkOwnerRules({ points, counts, bars }) {
 }
 
 // The wave started at list[k]: the count context from points list[0..k] only (no lookahead).
-function waveContext({ list, k, counts, cfg, ruleFlags }) {
+function waveContext({ list, k, counts, cfg }) {
   const p = list[k];
   const { count, wave } = p.starts;
   const c = counts[count];
@@ -252,10 +253,10 @@ function waveContext({ list, k, counts, cfg, ruleFlags }) {
   } else if (wave === "W4") {
     const s3 = startOf("W3"), e3 = endOf("W3"), e1 = endOf("W1");
     levels = retrace(s3.price, e3.price, "RETRACEMENT", `W4 retrace of W3 ${s3.price} -> ${e3.price}`);
-    const accepted = cfg.w4OverlapPolicy === "OWNER_ACCEPTED" && ruleFlags.some((f) => f.count === count && f.rule === "P1.3_W4_IN_W1_TERRITORY");
-    inv = accepted
-      ? { price: s3.price, rule: "W4_BEYOND_W3_START_OWNER_ACCEPTED_OVERLAP", label: `W3 start ${s3.price.toFixed(2)} (owner-accepted overlap of W1 end ${e1.price.toFixed(2)})`, rulebookLine: e1.price }
-      : { price: e1.price, rule: "P1.3_W4_INTO_W1_TERRITORY", label: `W1 end ${e1.price.toFixed(2)}` };
+    // While the W4 runs its end point is not known (not confirmed), so the line is always the rulebook W1 end
+    // (owner 12/20 12:52 AZ, option C). An owner-accepted overlap is applied only once the W4 point is confirmed
+    // (see countRevived in the main loop).
+    inv = { price: e1.price, rule: "P1.3_W4_INTO_W1_TERRITORY", label: `W1 end ${e1.price.toFixed(2)}`, w3Start: s3.price };
   } else if (wave === "B") {
     const s = startOf("A"), e = endOf("A");
     levels = retrace(s.price, e.price, "RETRACEMENT", `B retrace of A ${s.price} -> ${e.price}`);
@@ -283,7 +284,7 @@ function emptyRead(degree, bar, reason) {
     schema: HINDSIGHT_SCHEMA, source: HINDSIGHT_SOURCE, label: HINDSIGHT_LABEL, degree,
     barUtc: iso(bar.time * 1000), barCloseUtc: iso((bar.time + BAR_SEC) * 1000), barAz: azText(bar.time * 1000),
     read: false, reasonIfNot: reason, wave: "NO_COUNT", activeWave: null, direction: null, complete: false,
-    lastPoint: null, levels: [], nextLevel: null, invalidation: null, countKilled: false, killedAtUtc: null,
+    lastPoint: null, levels: [], nextLevel: null, invalidation: null, countKilled: false, killedAtUtc: null, countRevivedAtUtc: null, countRevived: null,
     confirmedAtUtc: null, noExecution: true, noPermissionCreated: true,
   };
 }
@@ -327,11 +328,12 @@ export function buildHindsightHistoryV1({ ownerDoc, bars, options = {} } = {}) {
       threshold: p.threshold, confirmedAtUtc: p.confirmedAtMs !== null ? iso(p.confirmedAtMs) : p.confirmIndex === -1 ? "BEFORE_HISTORY" : null,
       confirmedVia: p.confirmedVia, anchorOnly: p.anchorOnly === true,
     });
+    const revived = new Map(); // count id -> last revive record (point in time)
     let k = -1; // index of the last confirmed point
     let st = null; // state of the wave in progress
     const startState = (kk) => {
       const p = list[kk];
-      const ctx = waveContext({ list, k: kk, counts: ownerDoc.counts, cfg, ruleFlags: flags });
+      const ctx = waveContext({ list, k: kk, counts: ownerDoc.counts, cfg });
       const from = p.barIndex !== null ? p.barIndex + 1 : B.findIndex((b) => b.time * 1000 > p.ownerMs);
       return { ...ctx, p, from: from < 0 ? B.length : from, scanned: (from < 0 ? B.length : from) - 1,
         touched: ctx.levels.map(() => null), killedAtMs: null, extreme: null };
@@ -351,8 +353,28 @@ export function buildHindsightHistoryV1({ ownerDoc, bars, options = {} } = {}) {
     };
     for (let i = 0; i < B.length; i++) {
       let moved = false;
+      const k0 = k;
       while (k + 1 < list.length && list[k + 1].confirmIndex <= i) { k++; moved = true; }
-      if (moved) st = startState(k);
+      if (moved) {
+        // Revive (owner 12/20 12:52 AZ, option C): a wave killed on a 10m close whose owner end point is now
+        // CONFIRMED. Uses only points confirmed at this bar.
+        if (st && st.killedAtMs !== null) {
+          const q = list.slice(k0 + 1, k + 1).find((x) => x.ends?.count === st.count && x.ends.wave === st.wave);
+          if (q) {
+            const overlap = st.wave === "W4" && st.inv.rule === "P1.3_W4_INTO_W1_TERRITORY"
+              && (st.direction === "UP" ? q.price > st.inv.price : q.price < st.inv.price);
+            const accepted = overlap && cfg.w4OverlapPolicy === "OWNER_ACCEPTED";
+            revived.set(st.count, {
+              atUtc: iso(q.confirmedAtMs),
+              rule: accepted ? "W4_OVERLAP_OWNER_ACCEPTED_AFTER_CONFIRM" : "OWNER_LABEL_CONFIRMED_AFTER_KILL",
+              killedWave: st.wave, killedAtUtc: iso(st.killedAtMs), killLine: st.inv.price,
+              ownerPoint: { id: q.id, label: q.label, price: q.price },
+              ...(accepted ? { ownerAcceptedKillLine: st.inv.w3Start, note: `W4 ${q.price.toFixed(2)} in W1 territory (W1 end ${st.inv.price.toFixed(2)}), owner-accepted once confirmed; accepted line = W3 start ${st.inv.w3Start.toFixed(2)}` } : {}),
+            });
+          }
+        }
+        st = startState(k);
+      }
       const bar = B[i];
       const inWindow = azDate(bar.time * 1000) >= windowFromAz && azDate(bar.time * 1000) <= windowToAz;
       if (st) advance(st, i);
@@ -375,9 +397,9 @@ export function buildHindsightHistoryV1({ ownerDoc, bars, options = {} } = {}) {
         confirmedAtUtc: p.confirmedAtMs !== null ? iso(p.confirmedAtMs) : "BEFORE_HISTORY",
         extremeSoFar: st.extreme,
         levels, nextLevel: nx ? { ratio: nx.ratio, price: nx.price } : null,
-        invalidation: { price: st.inv.price, when: st.inv.when, timeframe: "10m", rule: st.inv.rule, label: st.inv.label,
-          ...(st.inv.rulebookLine !== undefined ? { rulebookLine: st.inv.rulebookLine } : {}) },
+        invalidation: { price: st.inv.price, when: st.inv.when, timeframe: "10m", rule: st.inv.rule, label: st.inv.label },
         countKilled: st.killedAtMs !== null, killedAtUtc: st.killedAtMs !== null ? iso(st.killedAtMs) : null,
+        countRevivedAtUtc: revived.get(st.count)?.atUtc ?? null, countRevived: revived.get(st.count) ?? null,
         expectedNext: { wave: nextWave, direction: flip(st.direction) },
         noExecution: true, noPermissionCreated: true,
       });

@@ -181,23 +181,50 @@ test("levels: W3 extension / W4 and W2 retrace, rounded to 0.25; next = first un
   assert.equal(w2.expectedNext.wave, "W3");
 });
 
+// Synthetic W4 overlap: Minute (iv) 4820 above (i) 4800.
+const OVERLAP_PATH = PATH.map(([i, p]) => [i, i === 193 ? 4820 : p]);
+function overlapDoc() { const d = makeDoc(); d.points.find((p) => p.id === "m4").price = 4820; return d; }
+
 test("countKilled: true from the first 10m close past the kill line, before the wave completes; resets on the next wave", () => {
-  const p2 = PATH.map(([i, p]) => [i, i === 193 ? 4820 : p]); // Minute (iv) 4820 > (i) 4800
-  const doc = makeDoc(); doc.points.find((p) => p.id === "m4").price = 4820;
-  const bars = makeBars(p2);
-  const { lines, meta } = build(doc, bars);
-  assert.ok(meta.ownerRuleFlags.some((f) => f.rule === "P1.3_W4_IN_W1_TERRITORY" && f.point === "m4"));
-  const w4 = lines.filter((l) => l.degree === "MINUTE" && l.wave === "W4");
-  const killed = w4.filter((l) => l.countKilled);
-  assert.ok(killed.length > 0);
-  const ki = barIdx(killed[0].killedAtUtc) - 1;
-  assert.ok(bars[ki].close > 4800 && bars[ki - 1].close <= 4800);
-  assert.ok(w4.filter((l) => barIdx(l.barUtc) < ki).every((l) => !l.countKilled));
-  assert.ok(lines.filter((l) => l.degree === "MINUTE" && l.wave === "W5").every((l) => !l.countKilled));
-  const viaFile = { ...doc, w4Overlap: { policy: "OWNER_ACCEPTED" } };
-  assert.deepEqual(build(viaFile, bars).lines, build(doc, bars, { w4OverlapPolicy: "OWNER_ACCEPTED" }).lines);
-  const acc = build(doc, bars, { w4OverlapPolicy: "OWNER_ACCEPTED" }).lines.filter((l) => l.degree === "MINUTE" && l.wave === "W4");
-  assert.ok(acc.every((l) => !l.countKilled && l.invalidation.price === 4860 && l.invalidation.rulebookLine === 4800));
+  const doc = overlapDoc();
+  const bars = makeBars(OVERLAP_PATH);
+  for (const policy of ["RULEBOOK", "OWNER_ACCEPTED"]) {
+    const { lines, meta } = build(doc, bars, { w4OverlapPolicy: policy });
+    assert.ok(meta.ownerRuleFlags.some((f) => f.rule === "P1.3_W4_IN_W1_TERRITORY" && f.point === "m4"));
+    const w4 = lines.filter((l) => l.degree === "MINUTE" && l.wave === "W4");
+    // while the W4 runs the line is the rulebook W1 end, whatever the policy (no peeking at the W4 point)
+    assert.ok(w4.every((l) => l.invalidation.price === 4800 && l.invalidation.rule === "P1.3_W4_INTO_W1_TERRITORY" && l.countRevived === null));
+    const killed = w4.filter((l) => l.countKilled);
+    assert.ok(killed.length > 0, policy);
+    const ki = barIdx(killed[0].killedAtUtc) - 1;
+    assert.ok(bars[ki].close > 4800 && bars[ki - 1].close <= 4800);
+    assert.ok(w4.filter((l) => barIdx(l.barUtc) < ki).every((l) => !l.countKilled));
+    // revived from the W4 point's confirmation close, never before
+    const m4 = meta.points.find((p) => p.id === "m4");
+    const w5 = lines.filter((l) => l.degree === "MINUTE" && l.wave === "W5");
+    assert.ok(w5.every((l) => !l.countKilled));
+    assert.equal(w5[0].barCloseUtc, m4.confirmedAtUtc);
+    assert.equal(w5[0].countRevivedAtUtc, m4.confirmedAtUtc);
+    assert.equal(w5[0].countRevived.killedAtUtc, killed[0].killedAtUtc);
+    assert.equal(w5[0].countRevived.rule, policy === "OWNER_ACCEPTED" ? "W4_OVERLAP_OWNER_ACCEPTED_AFTER_CONFIRM" : "OWNER_LABEL_CONFIRMED_AFTER_KILL");
+    if (policy === "OWNER_ACCEPTED") assert.equal(w5[0].countRevived.ownerAcceptedKillLine, 4860);
+    assert.ok(lines.filter((l) => Date.parse(l.barCloseUtc) < Date.parse(m4.confirmedAtUtc)).every((l) => l.countRevived === null));
+  }
+  // the owner file's policy is the build default
+  assert.deepEqual(build({ ...doc, w4Overlap: { policy: "OWNER_ACCEPTED" } }, bars).lines, build(doc, bars, { w4OverlapPolicy: "OWNER_ACCEPTED" }).lines);
+});
+
+test("NO PEEKING with a W4 overlap: reads up to bar t are byte-identical when every bar and point after t is removed", () => {
+  const bars = makeBars(OVERLAP_PATH);
+  for (const policy of ["RULEBOOK", "OWNER_ACCEPTED"]) {
+    const full = build(overlapDoc(), bars, { w4OverlapPolicy: policy }).lines;
+    for (let t = 186; t <= 260; t += 2) {
+      const doc = overlapDoc();
+      doc.points = doc.points.filter((p) => azToUtcMs(p.dateAz, p.timeAz) <= (T0 + t * 600) * 1000);
+      const cut = build(doc, bars.slice(0, t + 1), { w4OverlapPolicy: policy }).lines;
+      assert.equal(toJsonl(cut), toJsonl(full.filter((l) => barIdx(l.barUtc) <= t)), `${policy} cut at bar ${t}`);
+    }
+  }
 });
 
 test("anchorOnly points (before the window) are known from the start; inside the window they are refused", () => {
