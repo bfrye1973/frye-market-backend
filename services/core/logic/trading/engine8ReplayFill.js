@@ -25,7 +25,11 @@ const num = (v) => (v === null || v === undefined || v === "" || !Number.isFinit
 const up = (v) => String(v ?? "").trim().toUpperCase();
 function toMs(v) {
   if (v === null || v === undefined || v === "") return null;
-  if (typeof v === "number") return v < 1e12 ? Math.round(v * 1000) : Math.round(v);
+  if (typeof v === "number" || /^\d+(\.\d+)?$/.test(String(v))) { // same reading as selectMarketFill
+    const x = Number(v);
+    if (!Number.isFinite(x) || x <= 0) return null;
+    return x < 1e12 ? Math.round(x * 1000) : Math.round(x);
+  }
   const t = Date.parse(String(v));
   return Number.isFinite(t) ? t : null;
 }

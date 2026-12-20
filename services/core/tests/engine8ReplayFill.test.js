@@ -167,3 +167,9 @@ test("the backtest only models the 40-point switch ON; a bad ticket never stops 
   assert.equal(bad.filled, false);
   assert.deepEqual(bad.reasons, ["NO_FILL_ERROR"]);
 });
+
+test("bar times written as text seconds are read like live (spacing check included)", () => {
+  const b = bars({ closes: [1000, 1000, 1000], minutes: 5 }).map((x) => ({ ...x, time: String(x.time) }));
+  const r = replayPaperFill({ ticket: ticket({ direction: "LONG", stop: 970, t1: 1030, t2: 1050 }), bars1m: b, asOf: T0 + 10 * MIN + 90000, contract: "ESH99" });
+  assert.deepEqual(r.reasons, ["NO_FILL_BAR_LENGTH_MISMATCH"]);
+});
