@@ -6,8 +6,8 @@ import { fileURLToPath } from "url";
 import { fetchMarketFill, recheckFreshness } from "./engine8MarketPrice.js";
 import { mirrorPaperEntry, isAutomaticCanonicalTicket } from "./ironbeam/ironbeamMirror.js";
 import { toStrategy1SingleContractP1Plan } from "../engine9/v1/buildOfficialManagementPlan.js";
-import { sizeStrategy1Trade, SIZING_RULE, SIZING_BASIS, RISK40_MAX_POINTS } from "../engine7/v3/sizingRules.js";
-import { ES_PAPER_RISK_CONFIG } from "../../config/paperRiskConfig.js";
+import { sizeStrategy1ActualEntry } from "../engine7/v3/strategy1ActualEntry.js";
+import { RISK40_MAX_POINTS } from "../engine7/v3/sizingRules.js";
 import { goLimitEnabled } from "../engine28GoLimit/goLimitConfig.js";
 import {
   createTradeJournalEntryFromEngine8Fill,
@@ -282,6 +282,70 @@ function normalizeQty(ticket) {
 
   return clampQty(ticket?.qty);
 }
+// -------------------- Strategy 1: apply Engine 7's ACTUAL size --------------------
+// One place where an Engine 7 ACTUAL result is applied to the ticket Engine 8 will fill:
+//  - quantity = Engine 7's count (1 or 3; a planned 1 can go back to 3);
+//  - 1 contract -> every plan copy on the ticket becomes Engine 9's P1-only plan
+//    (toStrategy1SingleContractP1Plan), and order targets T2/T3 carry 0 contracts;
+//  - the ticket's risk basis (read by the journal) = Engine 7's ACTUAL numbers, never planned risk rescaled;
+//  - the planned Engine 7 preview copies (engine7, engine7PositionSizing) stay as they were: PLANNED.
+// Fails closed: a size change with no Engine 9 plan, or a plan that doesn't hold exactly Engine 7's count,
+// is never filled. Pure: returns a new ticket.
+export function withEngine7ActualSize(ticket, actual, risk40AtEntry = null) {
+  const contracts = actual.contracts;
+  const before = normalizeQty(ticket);
+  const hasPlan = Array.isArray(ticket?.threeBlockManagement?.blocks) && ticket.threeBlockManagement.blocks.length > 0;
+  if (!hasPlan && contracts !== before) {
+    return {
+      ok: false,
+      reason: actual.singleContractP1Only ? "RISK40_SINGLE_CONTRACT_NEEDS_ENGINE9_PLAN" : "RISK40_SIZE_CHANGE_NEEDS_ENGINE9_PLAN",
+      message: "40-point rule: Engine 7's size differs from the ticket's, but the ticket has no Engine 9 plan to match it; no fill was booked.",
+    };
+  }
+
+  let next = structuredClone(ticket);
+  if (actual.singleContractP1Only) {
+    const p1Only = (plan) => (plan && typeof plan === "object" ? toStrategy1SingleContractP1Plan(plan) : plan);
+    next = p1Only(next); // the ticket's own threeBlockManagement / officialTargets
+    next.engine9OfficialManagementPlan = p1Only(next.engine9OfficialManagementPlan);
+    next.openingPlan = p1Only(next.openingPlan);
+    if (next.sourceSignal?.engine9OfficialManagementPlan) {
+      next.sourceSignal = { ...next.sourceSignal, engine9OfficialManagementPlan: p1Only(next.sourceSignal.engine9OfficialManagementPlan) };
+    }
+    if (Array.isArray(next.threeBlockManagement?.blocks)) next.blocks = structuredClone(next.threeBlockManagement.blocks);
+    if (Array.isArray(next.targets)) {
+      next.targets = next.targets.map((t) => ({ ...t, contracts: String(t?.targetId ?? t?.id ?? "") === "T1" ? 1 : 0 }));
+    }
+    for (const key of ["engine9OfficialManagementPlan", "openingPlan"]) if (next[key] === undefined) delete next[key];
+  }
+
+  if (hasPlan) {
+    const planned = next.threeBlockManagement.blocks.reduce((n, b) => n + Math.max(0, Math.floor(Number(b?.contracts) || 0)), 0);
+    if (planned !== contracts) {
+      return {
+        ok: false,
+        reason: "REJECTED_SIZE_PLAN_MISMATCH",
+        message: `40-point rule: Engine 7 sized ${contracts} contract(s) but the Engine 9 plan holds ${planned}; no fill was booked.`,
+        details: { plannedContracts: planned },
+      };
+    }
+  }
+
+  next.qty = contracts;
+  if (next.contracts !== undefined) next.contracts = contracts;
+  if (next.requestedQuantity !== undefined) next.requestedQuantity = contracts;
+
+  next.engine7ActualSizing = actual;
+  next.engine7FinalContracts = contracts;
+  next.rawRiskPerContract = actual.rawRiskPerContract;
+  next.estimatedSlippageRiskPerContract = actual.slippageRiskPerContract;
+  next.effectiveRiskPerContract = actual.estimatedRiskPerContract;
+  next.estimatedTotalRiskDollars = actual.totalRiskEstimated;
+  next.frozenOpeningRiskDollars = actual.totalRiskEstimated;
+  if (risk40AtEntry) next.risk40AtEntry = risk40AtEntry;
+  return { ok: true, ticket: next };
+}
+
 // -------------------- Public API --------------------
 
 export async function getTradingStatus() {
@@ -630,110 +694,43 @@ if (assetType === "FUTURES" && (fillPrice == null || fillPrice <= 0)) {
 }
 
 // Strategy 1 40-point rule (owner Dec 9; Dec 19 14:15 / 18:47–18:49 AZ; rule sheet docs/engines/ENGINE7.md).
-// Engine 7 decides the size at the REAL entry (market fill, or the limit price for a limit order):
+// Engine 7 sizes the trade at the REAL entry (market fill, or the limit price for a limit order):
 // <= 40.00 pts -> 3 contracts (P1/P2/P3); > 40.00 -> 1 contract, P1 only; no valid stop -> no fill.
-// Engine 8 does no sizing math: it asks Engine 7 (sizeStrategy1Trade, basis ACTUAL), orders exactly that
-// count, and picks the matching Engine 9 plan. The planned Engine 7 preview on the ticket is kept as is
-// (PLANNED); the ACTUAL result is attached once as engine7ActualSizing and its numbers become the
-// ticket's risk basis for the journal. Switch STRATEGY1_RISK40_SIZING_ENABLED=1 only.
+// Engine 8 does no sizing: it asks Engine 7 once, orders exactly that count with the matching Engine 9
+// plan (fail closed on a mismatch), and records Engine 7's ACTUAL result on the ticket.
+// Switch STRATEGY1_RISK40_SIZING_ENABLED=1 only; OFF = unchanged.
 let risk40AtEntry = null;
+let engine7ActualSizing = null;
 if (
   process.env.STRATEGY1_RISK40_SIZING_ENABLED === "1" &&
   futuresMarketEntry &&
   String(ticket?.strategyId || strategyId || "") === "intraday_scalp@10m"
 ) {
-  const stop40 = toNumberOrNull(ticket?.stop?.price);
-  const actual = sizeStrategy1Trade({
-    direction,
-    entryPrice: fillPrice,
-    stopPrice: stop40,
-    riskConfig: ES_PAPER_RISK_CONFIG,
-    rule: SIZING_RULE.RISK40,
-    basis: SIZING_BASIS.ACTUAL,
+  const stopPrice = toNumberOrNull(ticket?.stop?.price);
+  engine7ActualSizing = sizeStrategy1ActualEntry({ direction, entryPrice: fillPrice, stopPrice });
+  const refuse = (reason, message, extra = {}) => ({
+    ok: false, rejected: true, reason, message, idempotencyKey, symbol, strategyId,
+    fillPrice, stopPrice, riskPoints: engine7ActualSizing.riskPoints, contracts: engine7ActualSizing.contracts, ...extra,
   });
-  if (actual.ok !== true) {
-    return {
-      ok: false,
-      rejected: true,
-      reason: "RISK40_NO_VALID_STOP_AT_ENTRY",
-      message: "40-point rule: Engine 7 could not size this trade at the real entry (no valid stop on the right side); no fill was booked.",
-      engine7Reasons: actual.reasons,
-      fillPrice,
-      stopPrice: stop40,
-      idempotencyKey,
-      symbol,
-      strategyId,
-    };
+  if (engine7ActualSizing.ok !== true) {
+    return refuse("RISK40_NO_VALID_STOP_AT_ENTRY",
+      "40-point rule: Engine 7 could not size this trade at the real entry (no valid stop on the right side); no fill was booked.",
+      { engine7Reasons: engine7ActualSizing.reasons });
   }
-  const contractsBefore = qty;
-  const contracts = actual.contracts; // 3 or 1 under RISK40
   risk40AtEntry = {
-    riskPoints: actual.riskPoints,
+    riskPoints: engine7ActualSizing.riskPoints,
     maxPoints: RISK40_MAX_POINTS,
     entryPrice: fillPrice,
-    stopPrice: stop40,
-    contractsBefore,
-    contracts,
-    singleContract: actual.singleContractP1Only,
+    stopPrice,
+    contractsBefore: qty,
+    contracts: engine7ActualSizing.contracts,
+    singleContract: engine7ActualSizing.singleContractP1Only,
     decidedBy: "ENGINE7_ACTUAL",
   };
-  const hasPlan = Array.isArray(ticket?.threeBlockManagement?.blocks) && ticket.threeBlockManagement.blocks.length > 0;
-  // A size change needs Engine 9's plan to match it. Same size and no plan: unchanged from before.
-  if (!hasPlan && contracts !== contractsBefore) {
-    return {
-      ok: false,
-      rejected: true,
-      reason: actual.singleContractP1Only ? "RISK40_SINGLE_CONTRACT_NEEDS_ENGINE9_PLAN" : "RISK40_SIZE_CHANGE_NEEDS_ENGINE9_PLAN",
-      message: "40-point rule: Engine 7's size differs from the ticket's, but the ticket has no Engine 9 plan to match it; no fill was booked.",
-      riskPoints: actual.riskPoints,
-      contracts,
-      idempotencyKey,
-      symbol,
-      strategyId,
-    };
-  }
-  let next = actual.singleContractP1Only ? toStrategy1SingleContractP1Plan(ticket) : { ...ticket };
-  if (actual.singleContractP1Only) {
-    next.blocks = Array.isArray(next.threeBlockManagement?.blocks) ? structuredClone(next.threeBlockManagement.blocks) : next.blocks;
-    if (next.engine9OfficialManagementPlan) next.engine9OfficialManagementPlan = toStrategy1SingleContractP1Plan(next.engine9OfficialManagementPlan);
-    if (next.sourceSignal?.engine9OfficialManagementPlan) next.sourceSignal = { ...next.sourceSignal, engine9OfficialManagementPlan: toStrategy1SingleContractP1Plan(next.sourceSignal.engine9OfficialManagementPlan) };
-    if (next.openingPlan) next.openingPlan = toStrategy1SingleContractP1Plan(next.openingPlan);
-    if (Array.isArray(next.targets)) {
-      next.targets = next.targets.map((t) => (String(t?.targetId ?? t?.id ?? "") === "T1" ? { ...t, contracts: 1 } : { ...t, contracts: 0 }));
-    }
-  }
-  // Quantity = Engine 7's ACTUAL count (can go down to 1 or back up to 3).
-  next.qty = contracts;
-  if (next.contracts !== undefined) next.contracts = contracts;
-  if (next.requestedQuantity !== undefined || actual.singleContractP1Only) next.requestedQuantity = contracts;
-  // Risk basis for the journal = Engine 7's ACTUAL numbers (never planned risk rescaled).
-  next.engine7ActualSizing = actual;
-  next.engine7FinalContracts = contracts;
-  next.rawRiskPerContract = actual.rawRiskPerContract;
-  next.estimatedSlippageRiskPerContract = actual.slippageRiskPerContract;
-  next.effectiveRiskPerContract = actual.estimatedRiskPerContract;
-  next.estimatedTotalRiskDollars = actual.totalRiskEstimated;
-  next.frozenOpeningRiskDollars = actual.totalRiskEstimated;
-  next.risk40AtEntry = risk40AtEntry;
-  // The plan must hold exactly Engine 7's count. Otherwise fail closed (never trade an unmanaged contract).
-  const planBlocks = hasPlan ? next.threeBlockManagement.blocks : [];
-  const plannedContracts = planBlocks.reduce((n, b) => n + Math.max(0, Math.floor(Number(b?.contracts) || 0)), 0);
-  if (hasPlan && plannedContracts !== contracts) {
-    return {
-      ok: false,
-      rejected: true,
-      reason: "REJECTED_SIZE_PLAN_MISMATCH",
-      message: `40-point rule: Engine 7 sized ${contracts} contract(s) but the Engine 9 plan holds ${plannedContracts}; no fill was booked.`,
-      riskPoints: actual.riskPoints,
-      contracts,
-      plannedContracts,
-      idempotencyKey,
-      symbol,
-      strategyId,
-    };
-  }
-  ticket = next;
-  qty = contracts;
+  const sized = withEngine7ActualSize(ticket, engine7ActualSizing, risk40AtEntry);
+  if (!sized.ok) return refuse(sized.reason, sized.message, sized.details);
+  ticket = sized.ticket;
+  qty = engine7ActualSizing.contracts;
   console.log(JSON.stringify({ event: "ENGINE8_RISK40_AT_ENTRY", ...risk40AtEntry, idempotencyKey }));
 }
 
@@ -755,8 +752,10 @@ if (futuresMarketEntry) {
     entryDeviationPoints,
     stopPrice,
     stopDistancePointsFromFill: stopDistancePoints,
-    riskDollarsAtFill:
-      stopDistancePoints === null || pointValue === null ? null : Math.round(stopDistancePoints * pointValue * qty * 100) / 100,
+    // Strategy 1 with RISK40: Engine 7's gross risk at the fill. Otherwise the fill record as before.
+    riskDollarsAtFill: engine7ActualSizing
+      ? engine7ActualSizing.totalRiskGross
+      : stopDistancePoints === null || pointValue === null ? null : Math.round(stopDistancePoints * pointValue * qty * 100) / 100,
     pointValue,
     priceSource: marketFill.source,
     contract: marketFill.contract,
