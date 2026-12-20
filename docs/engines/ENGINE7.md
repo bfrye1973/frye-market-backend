@@ -36,7 +36,7 @@ It never:
 | Missing stop, or stop on the wrong side of the entry | **No size, so no fill.** Never 3 by default. |
 | Maximum | 3 MES. Engine 7 never rounds up to force a trade. |
 | Dollars | **Max loss $200 per contract, $600 for 3 contracts** (owner, Dec 19 18:47–18:49 AZ, #987) = 40 pts × $5 on MES. Exactly 40.00 pts = $200 → **3 contracts**. **Over 40 pts → 1 contract, P1 only**, even though that one contract loses more than $200 at the stop (owner: "you just take one contract over 40 points"). $200 is **not** a hard block. |
-| Costs | **Not counted for the $200 / 40-point line** (owner: "not worried about slippage right now"). Est. slippage 0.25 pt per side and $1.50 round-trip commission per contract are **reported separately** and never move the line. |
+| Costs | **Not counted for the $200 / 40-point line** (owner: "not worried about slippage right now"). Est. slippage 0.25 pt per side and $1.50 round-trip commission per contract are **reported separately** and never move the line. The journal's frozen risk includes them, so it reads slightly above $200 per contract at 40 pts (e.g. $204). |
 
 **Boundary examples:**
 
@@ -125,6 +125,15 @@ Both come from **one Engine 7 function**. Each result is labelled and never over
 |---|---|---|---|
 | `engine7SizingPreview` | PLANNED (Engine 26B planned entry) | Every snapshot | Information and dashboard only. **While RISK40 is OFF:** today's outputs unchanged (legacy formula). **Once RISK40 is ON:** the same RISK40 rule applied to the planned entry, labelled PLANNED. |
 | `engine7ActualSizing` (new) | ACTUAL (executable entry) | Once, when Engine 8 is about to book the fill | **The size of the trade.** Engine 9 plans from it, Engine 8 orders it, Engine 10 records its risk. |
+
+**Transition (until the planned preview is switched to Engine 7 v3, #987):**
+- The snapshot's `engine7SizingPreview` is still published by the v2 code with the legacy budget formula. v3 runs next to it in shadow.
+- With the switch ON, Engine 8 sizes the ACTUAL trade through Engine 7 v3 (`sizeStrategy1ActualEntry`) at the fill. Engine 8 orders that count; it can raise a planned 1 or 2 back to 3.
+- The planned count cannot block a valid RISK40 trade:
+  - Engine 8's pre-fill planned-count check is removed.
+  - Engine 9 builds the 3-block plan regardless of the planned count.
+  - The legacy preview reaches 0 contracts only beyond ~199 pts of planned stop. The widest owner zone is 99.75 pts, so the widest planned stop is about 68 pts.
+- The stop Engine 7 sizes from is today's official stop: Engine 3 v8's `stopShown` (the same 0.25%-beyond-the-far-edge formula), swapped into the geometry in the snapshot, else Engine 26B's. Moving that choice to Engine 6's approval is a coordinated follow-up (Engines 3, 6, 8).
 
 Downstream engines never recompute or rescale Engine 7's numbers. In particular, risk is never "planned total ÷ planned contracts".
 
