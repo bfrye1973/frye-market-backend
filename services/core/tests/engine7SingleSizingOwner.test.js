@@ -1,23 +1,15 @@
+// Engine 7 is the single sizing owner (docs/engines/ENGINE7.md). Ported to Engine 7 v3 on Dec 20 2026:
+// the forced-3 data-collection mode and the $1,000 budget were retired by the owner; the protections
+// this file guards (sizing never depends on upstream permission; bad geometry -> no size; the
+// compatibility view never recalculates) are unchanged.
 import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  buildEngine7ProposedSizingPreview,
-  buildEngine7PositionSizingCompatibility,
-} from "../logic/engine7/v2/buildProposedSizingPreview.js";
-
-const risk = (overrides = {}) => ({
-  instrument: "ES",
-  riskBudgetDollars: 1000,
-  dollarsPerPoint: 50,
-  minimumContracts: 1,
-  maximumContracts: 5,
-  roundingRule: "FLOOR",
-  estimatedSlippagePointsPerSide: 0.25,
-  commissionDollarsPerContractRoundTrip: 5,
-  paperOnly: true,
-  ...overrides,
-});
+  buildEngine7SizingPreviewV3,
+  buildEngine7PositionSizingCompatibilityV3,
+} from "../logic/engine7/v3/buildEngine7Sizing.js";
+import { ES_PAPER_RISK_CONFIG } from "../config/paperRiskConfig.js";
 
 const geometry = (overrides = {}) => ({
   strategyId: "intraday_scalp@10m",
@@ -34,72 +26,51 @@ const geometry = (overrides = {}) => ({
 });
 
 test("SHORT sizing succeeds without setup metadata or upstream requalification", () => {
-  const old = process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION;
-  process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION = "1";
-  try {
-    const out = buildEngine7ProposedSizingPreview({
-      engine26ProposedGeometry: geometry({
-        laneId: null,
-        setupClass: null,
-        setupGrade: null,
-        identitySetupKey: null,
-        candidateIdentityVersion: null,
-      }),
-      engine6PaperPermission: {
-        decision: "WAIT",
-        allowed: false,
-        planningAllowed: false,
+  const out = buildEngine7SizingPreviewV3({
+    engine26ProposedGeometry: geometry({
+      laneId: null,
+      setupClass: null,
+      setupGrade: null,
+      identitySetupKey: null,
+      candidateIdentityVersion: null,
+    }),
+    engine6PaperPermission: { decision: "WAIT", allowed: false, planningAllowed: false },
+    engine27MinuteReadiness: {
+      readiness: {
+        reactionReady: false,
+        participationReady: false,
+        permissionReady: false,
+        plannerReady: false,
+        invalidated: true,
       },
-      engine27MinuteReadiness: {
-        readiness: {
-          reactionReady: false,
-          participationReady: false,
-          permissionReady: false,
-          plannerReady: false,
-          invalidated: true,
-        },
-      },
-      riskConfig: risk(),
-    });
+    },
+    riskConfig: ES_PAPER_RISK_CONFIG,
+  });
 
-    assert.equal(out.status, "FINAL_SIZE_READY");
-    assert.equal(out.allowed, true);
-    assert.equal(out.executableSizing, true);
-    assert.equal(out.finalContracts, 3);
-    assert.equal(out.finalSizingMode, "PAPER_TESTING_DATA_COLLECTION");
-    assert.equal(out.blockers.length, 0);
-  } finally {
-    if (old === undefined) delete process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION;
-    else process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION = old;
-  }
+  assert.equal(out.status, "FINAL_SIZE_READY");
+  assert.equal(out.allowed, true);
+  assert.equal(out.executableSizing, true);
+  assert.equal(out.finalContracts, 3); // 5 pts <= 40
+  assert.equal(out.finalSizingMode, "RISK40");
+  assert.equal(out.blockers.length, 0);
 });
 
-test("production risk still controls production quantity", () => {
-  const old = process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION;
-  process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION = "0";
-  try {
-    const out = buildEngine7ProposedSizingPreview({
-      engine26ProposedGeometry: geometry(),
-      riskConfig: risk({ riskBudgetDollars: 300 }),
-    });
-
-    assert.equal(out.productionRiskSupportedContracts, 1);
-    assert.equal(out.finalProductionContracts, 1);
-    assert.equal(out.finalContracts, 1);
-    assert.equal(out.finalSizingMode, "PRODUCTION_RISK");
-    assert.equal(out.status, "FINAL_SIZE_READY");
-  } finally {
-    if (old === undefined) delete process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION;
-    else process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION = old;
-  }
+test("the owner's 40-point rule controls quantity (no budget)", () => {
+  const over = buildEngine7SizingPreviewV3({
+    engine26ProposedGeometry: geometry({ proposedStopPrice: 7650.25, proposedStopDistancePoints: 50.25 }),
+    riskConfig: ES_PAPER_RISK_CONFIG,
+  });
+  assert.equal(over.finalContracts, 1);
+  assert.equal(over.productionRiskSupportedContracts, 1);
+  assert.equal(over.finalProductionContracts, 1);
+  assert.equal(over.status, "FINAL_SIZE_READY");
+  assert.equal(over.riskBudgetDollars, null);
 });
 
 test("genuine sizing geometry failure still returns zero", () => {
-  const out = buildEngine7ProposedSizingPreview({
-    engine26ProposedGeometry: geometry({
-      proposedStopPrice: 7595,
-    }),
-    riskConfig: risk(),
+  const out = buildEngine7SizingPreviewV3({
+    engine26ProposedGeometry: geometry({ proposedStopPrice: 7595 }),
+    riskConfig: ES_PAPER_RISK_CONFIG,
   });
 
   assert.equal(out.finalContracts, 0);
@@ -110,12 +81,12 @@ test("genuine sizing geometry failure still returns zero", () => {
 });
 
 test("compatibility publication does not recalculate size", () => {
-  const sizing = buildEngine7ProposedSizingPreview({
+  const sizing = buildEngine7SizingPreviewV3({
     engine26ProposedGeometry: geometry(),
-    riskConfig: risk({ riskBudgetDollars: 300 }),
+    riskConfig: ES_PAPER_RISK_CONFIG,
   });
 
-  const view = buildEngine7PositionSizingCompatibility({
+  const view = buildEngine7PositionSizingCompatibilityV3({
     engine7Sizing: sizing,
     engine9OfficialManagementPlan: {
       planId: "E9P-1216",

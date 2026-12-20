@@ -1,17 +1,12 @@
 // services/core/logic/engine7/v3/buildEngine7Sizing.js
 //
-// Engine 7 v3 — publisher. Turns the one sizing result (sizingRules.js) into the two
-// published interfaces other engines already read:
-//   engine7SizingPreview   -> buildEngine7SizingPreviewV3()
+// Engine 7 — publisher. Turns the one sizing result (sizingRules.js, owner's 40-point rule)
+// into the two interfaces other engines read:
+//   engine7SizingPreview   -> buildEngine7SizingPreviewV3()   (PLANNED: Engine 26B planned entry)
 //   engine7PositionSizing  -> buildEngine7PositionSizingCompatibilityV3()
-//
-// Drop-in contract: same field names and values as the v2 file for Strategy 1, so nothing
-// downstream changes on switch day. Differences from v2 are deliberate and listed in
-// docs/engines/ENGINE7.md / #987:
-//   1. invalid dollar values are an error, never ES $50; booleans are not numbers
-//   2. forced-3 data collection is retired (fields kept, always off)
-//   3. the #983 leftovers (engine3V8 input, risk40 object) are not carried
-//   4. geometry outside Strategy 1 scope is not sized (no second sizing path)
+// The trade's real size is decided at the fill (ACTUAL, strategy1ActualEntry.js, called by Engine 8)
+// with the same rule. Field names are kept for consumers. The old $1,000 budget is gone
+// (owner Dec 20 2026): budget fields are null.
 // Rule sheet: docs/engines/ENGINE7.md.
 
 import {
@@ -19,10 +14,9 @@ import {
   SIZING_RULE,
   STRATEGY1_PLAN_CONTRACTS,
   round2,
-  readRiskConfig,
+  readRisk40Config,
   sizeStrategy1Trade,
   stopOnProtectiveSide,
-  strictNumber,
 } from "./sizingRules.js";
 
 const ENGINE = "engine7.proposedSizingPreview.v2"; // published contract name, unchanged
@@ -184,12 +178,9 @@ function inStrategy1Scope(geometry) {
 }
 
 /**
- * Engine 7 PLANNED sizing preview (engine7SizingPreview).
- *
- * The published count follows `rule`. Until Engine 8 sizes the ACTUAL trade through
- * Engine 7 (pending owner approval, #987), the snapshot keeps BUDGET_FLOOR so today's
- * behaviour, and Engine 8's own 40-point step at the fill, are unchanged. The RISK40
- * reading of the planned entry is always shown in `plannedRisk40` (information only).
+ * Engine 7 PLANNED sizing preview (engine7SizingPreview): the owner's 40-point rule applied to
+ * Engine 26B's planned entry. Information and a "sizing available" flag only; the trade's size is
+ * decided at the real fill (ACTUAL).
  */
 export function buildEngine7SizingPreviewV3({
   engine26ProposedGeometry,
@@ -197,7 +188,6 @@ export function buildEngine7SizingPreviewV3({
   engine27MinuteReadiness = null,
   riskConfig = null,
   snapshotTime = null,
-  rule = SIZING_RULE.BUDGET_FLOOR,
 } = {}) {
   const geometry =
     engine26ProposedGeometry && typeof engine26ProposedGeometry === "object"
@@ -218,7 +208,7 @@ export function buildEngine7SizingPreviewV3({
     };
   }
 
-  const cfg = readRiskConfig(riskConfig);
+  const cfg = readRisk40Config(riskConfig);
   const config = cfg.config;
   const direction = upper(geometry.direction);
   const entry = num(geometry.proposedEntryPrice);
@@ -246,31 +236,17 @@ export function buildEngine7SizingPreviewV3({
           entryPrice: entry,
           stopPrice: stop,
           riskConfig,
-          rule,
-          basis: SIZING_BASIS.PLANNED,
-        })
-      : null;
-  const plannedRisk40 =
-    cfg.valid && geometryValid && rule !== SIZING_RULE.RISK40
-      ? sizeStrategy1Trade({
-          direction,
-          entryPrice: entry,
-          stopPrice: stop,
-          riskConfig,
           rule: SIZING_RULE.RISK40,
           basis: SIZING_BASIS.PLANNED,
         })
-      : sized;
+      : null;
 
   const finalContracts = sized ? sized.contracts : 0;
-  const ready = Boolean(sized) && Number.isInteger(finalContracts) && finalContracts > 0;
+  const ready = Boolean(sized?.ok) && finalContracts > 0;
   const perContract = sized ? sized.estimatedRiskPerContract : null;
-  const riskSupported =
-    sized && rule === SIZING_RULE.BUDGET_FLOOR ? sized.riskSupportedContracts : sized ? finalContracts : 0;
-  const threeQualified = Boolean(sized) && riskSupported >= STRATEGY1_PLAN_CONTRACTS;
-  const riskLimited = Boolean(sized) && riskSupported < STRATEGY1_PLAN_CONTRACTS;
-  const totalRisk = perContract == null ? 0 : round2(finalContracts * perContract);
-  const threeBlocks = threeQualified && finalContracts > 0 ? 1 : 0;
+  const threeQualified = ready && finalContracts === STRATEGY1_PLAN_CONTRACTS;
+  const riskLimited = ready && finalContracts < STRATEGY1_PLAN_CONTRACTS;
+  const totalRisk = sized ? sized.totalRiskEstimated : 0;
 
   const blockers = unique([
     !cfg.valid ? cfg.status : null,
@@ -280,18 +256,13 @@ export function buildEngine7SizingPreviewV3({
     directionValid && !stopSideValid ? "ENGINE7_STOP_DIRECTION_INVALID_FOR_SIZING" : null,
     !(provided > 0) ? "ENGINE7_STOP_DISTANCE_REQUIRED_FOR_SIZING" : null,
     difference != null && difference > TICK ? "ENGINE7_STOP_DISTANCE_MISMATCH" : null,
-    cfg.valid && geometryValid && finalContracts < (config?.minimumContracts ?? 1)
-      ? "ENGINE7_RISK_SUPPORTS_ZERO_CONTRACTS"
-      : null,
   ]);
 
   const status = ready
     ? "FINAL_SIZE_READY"
     : !cfg.valid
     ? cfg.status
-    : !geometryValid
-    ? "SIZING_GEOMETRY_INVALID"
-    : "RISK_BUDGET_TOO_SMALL";
+    : "SIZING_GEOMETRY_INVALID";
 
   const targets = Array.isArray(geometry.proposedTargets)
     ? geometry.proposedTargets.filter(Boolean)
@@ -332,28 +303,31 @@ export function buildEngine7SizingPreviewV3({
     plannerReady: engine27.plannerReady,
     invalidated: engine27.invalidated,
 
-    riskBudgetDollars: config?.riskBudgetDollars ?? null,
+    riskBudgetDollars: null, // the old $1,000 budget is removed (owner Dec 20 2026)
     dollarsPerPoint: config?.dollarsPerPoint ?? null,
     minimumContracts: config?.minimumContracts ?? null,
     maximumContracts: config?.maximumContracts ?? null,
     rawRiskPerContract: sized ? sized.rawRiskPerContract : null,
-    estimatedSlippageRiskPerContract: cfg.valid
-      ? round2(config.estimatedSlippagePointsPerSide * 2 * config.dollarsPerPoint)
-      : null,
+    estimatedSlippageRiskPerContract: sized ? sized.slippageRiskPerContract : null,
     commissionDollarsPerContractRoundTrip:
       config?.commissionDollarsPerContractRoundTrip ?? null,
     estimatedRiskPerContract: perContract,
     effectiveRiskPerContract: perContract,
 
+    // The owner's rule, on the planned entry.
+    riskPoints: sized ? sized.riskPoints : null,
+    totalRiskGross: sized ? sized.totalRiskGross : 0,
+    singleContractP1Only: Boolean(sized?.singleContractP1Only),
+
     requestedContracts: STRATEGY1_PLAN_CONTRACTS,
-    riskSupportedContracts: riskSupported,
+    riskSupportedContracts: finalContracts,
     proposedContracts: finalContracts,
     estimatedContracts: finalContracts,
     estimatedRiskDollars: totalRisk,
     riskLimited,
 
-    productionRiskBudgetDollars: config?.riskBudgetDollars ?? null,
-    productionRiskSupportedContracts: riskSupported,
+    productionRiskBudgetDollars: null,
+    productionRiskSupportedContracts: finalContracts,
     productionEstimatedRiskDollars: totalRisk,
     productionThreeContractPlanQualified: threeQualified,
     productionRiskLimited: riskLimited,
@@ -366,33 +340,22 @@ export function buildEngine7SizingPreviewV3({
 
     allocation: ALLOCATION.map((block) => ({ ...block })),
     threeContractAllocation: {
-      block1Contracts: threeBlocks,
+      block1Contracts: ready ? 1 : 0,
       block1Purpose: ALLOCATION[0].purpose,
-      block2Contracts: threeBlocks,
+      block2Contracts: threeQualified ? 1 : 0,
       block2Purpose: ALLOCATION[1].purpose,
-      block3Contracts: threeBlocks,
+      block3Contracts: threeQualified ? 1 : 0,
       block3Purpose: ALLOCATION[2].purpose,
-      totalContracts: threeBlocks * 3,
+      totalContracts: finalContracts,
     },
 
-    // Engine 7 v3: the rule that sized this preview, and the RISK40 reading of the planned entry.
-    sizingRule: rule,
+    sizingRule: SIZING_RULE.RISK40,
     sizingBasis: SIZING_BASIS.PLANNED,
-    plannedRisk40: plannedRisk40
-      ? {
-          riskPoints: plannedRisk40.riskPoints,
-          contracts: plannedRisk40.contracts,
-          totalRiskGross: plannedRisk40.totalRiskGross,
-          totalRiskEstimated: plannedRisk40.totalRiskEstimated,
-          singleContractP1Only: plannedRisk40.singleContractP1Only,
-          informationOnly: rule !== SIZING_RULE.RISK40,
-        }
-      : null,
 
     finalProductionContracts: finalContracts,
     finalPaperTestingContracts: 0,
     finalContracts,
-    finalSizingMode: finalContracts > 0 ? "PRODUCTION_RISK" : "UNAVAILABLE",
+    finalSizingMode: ready ? "RISK40" : "UNAVAILABLE",
     finalSizingReady: ready,
     paperOrderSizingReady: ready,
     estimatedTotalRiskDollars: totalRisk,
@@ -426,7 +389,7 @@ export function buildEngine7SizingPreviewV3({
       "ENGINE7_SIZING_ONLY",
       geometryValid ? "ENGINE7_SIZING_GEOMETRY_VALID" : null,
       ready ? "ENGINE7_FINAL_SIZE_READY" : "ENGINE7_FINAL_CONTRACTS_ZERO",
-      cfg.valid && geometryValid && riskLimited ? "ENGINE7_PRODUCTION_RISK_LIMITED" : null,
+      ...(sized?.ok ? sized.reasons : []),
       "NO_PERMISSION_CREATED",
       "NO_ORDER_CREATED",
       "NO_EXECUTION",

@@ -1,16 +1,18 @@
 // Strategy 1 40-point rule (owner Dec 9 2026; Dec 19 14:15: risk from the REAL entry, decided by
-// Engine 8 at the fill). Engine 7 (switch on): one stop number — Engine 26B's stop must equal Engine 3
-// v8's shown stop is the trade's stop (a difference never blocks). Engine 9 helper: the P1-only plan. Switch STRATEGY1_RISK40_SIZING_ENABLED.
-// Synthetic prices only.
+// Engine 7 at the fill, called by Engine 8). Engine 7's planned preview uses the same rule on the
+// planned entry (owner Dec 20: the $1,000 rule is removed). One stop number: Engine 3 v8's shown stop is
+// the trade's stop (a difference never blocks). Engine 9 helper: the P1-only plan.
+// Switch STRATEGY1_RISK40_SIZING_ENABLED. Synthetic prices only.
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { buildEngine7ProposedSizingPreview } from "../logic/engine7/v2/buildProposedSizingPreview.js";
+import { buildEngine7SizingPreviewV3 } from "../logic/engine7/v3/buildEngine7Sizing.js";
+import { ES_PAPER_RISK_CONFIG as RISK } from "../config/paperRiskConfig.js";
 import { withEngine3StopForTrade } from "../logic/strategy1/engine3StopForTrade.js";
 import { buildEngine9OfficialManagementPlan, toStrategy1SingleContractP1Plan } from "../logic/engine9/v1/buildOfficialManagementPlan.js";
 
 const ENV0 = { ...process.env };
 afterEach(() => {
-  for (const k of ["STRATEGY1_RISK40_SIZING_ENABLED", "ENGINE_STRATEGY1_PAPER_DATA_COLLECTION"]) {
+  for (const k of ["STRATEGY1_RISK40_SIZING_ENABLED"]) {
     if (ENV0[k] === undefined) delete process.env[k]; else process.env[k] = ENV0[k];
   }
 });
@@ -61,14 +63,11 @@ const PERMISSION = { ...IDENTITY, direction: "LONG", setupType: "NEGOTIATED_ZONE
   decision: "FAST_INTRADAY_PAPER_ALLOW", allowed: true, locked: true, planningAllowed: true, sizeMultiplier: 1 };
 const READY = { ...IDENTITY, direction: "LONG", setupType: "NEGOTIATED_ZONE_ROTATION", snapshotTime: T,
   decisionState: "READY", reactionReady: true, participationReady: true, permissionReady: true, plannerReady: true, invalidated: false };
-const RISK = { instrument: "ES", riskBudgetDollars: 250, dollarsPerPoint: 50, minimumContracts: 1, maximumContracts: 5,
-  roundingRule: "FLOOR", estimatedSlippagePointsPerSide: 0.25, commissionDollarsPerContractRoundTrip: 5, paperOnly: true };
 
-function size(risk, v8) {
-  process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION = "1";
-  return buildEngine7ProposedSizingPreview({
+function size(risk) {
+  return buildEngine7SizingPreviewV3({
     engine26ProposedGeometry: geometry(risk), engine6PaperPermission: PERMISSION,
-    engine27MinuteReadiness: READY, riskConfig: RISK, snapshotTime: T, engine3V8: v8,
+    engine27MinuteReadiness: READY, riskConfig: RISK, snapshotTime: T,
   });
 }
 const v8 = (stopShown, side = "LONG", active = true) => ({ go: { active, side, stopShown } });
@@ -85,35 +84,27 @@ function plan(risk, sizing) {
   });
 }
 
-test("switch OFF: Engine 7 unchanged — 3 contracts, no stop check", () => {
-  delete process.env.STRATEGY1_RISK40_SIZING_ENABLED;
-  const s = size(60, null);
-  assert.equal(s.finalContracts, 3);
-  assert.equal(s.risk40.enabled, false);
+test("Engine 7 planned preview: the owner's 40-point rule on the planned entry, switch ON or OFF", () => {
+  for (const flag of [undefined, "1"]) {
+    if (flag === undefined) delete process.env.STRATEGY1_RISK40_SIZING_ENABLED;
+    else process.env.STRATEGY1_RISK40_SIZING_ENABLED = flag;
+    assert.equal(size(40).finalContracts, 3, `40.00 -> 3 (switch ${flag})`);
+    assert.equal(size(40.25).finalContracts, 1, `40.25 -> 1 (switch ${flag})`);
+    assert.equal(size(60).finalContracts, 1, `60 -> 1, never the old $1,000 rule's 3 (switch ${flag})`);
+    assert.equal(size(60).riskBudgetDollars, null);
+  }
 });
 
-test("switch ON: stops agree (26B 960 = v8 960) -> sized as before (3); Engine 8 decides 3 vs 1 at the fill", () => {
+test("Engine 7 never reads Engine 3: a stop difference is not Engine 7's business and never blocks", () => {
   process.env.STRATEGY1_RISK40_SIZING_ENABLED = "1";
-  const s = size(40, v8(960));
-  assert.equal(s.risk40.stopsAgree, true);
+  const s = buildEngine7SizingPreviewV3({ engine26ProposedGeometry: geometry(40), riskConfig: RISK, snapshotTime: T, engine3V8: v8(959.75) });
   assert.equal(s.finalContracts, 3);
-  assert.equal(s.risk40.decidedAt, "ENGINE8_REAL_ENTRY");
-  // even a big stop is still 3 here: the size is decided from the REAL entry, not the midline
-  assert.equal(size(55, v8(945)).finalContracts, 3);
-});
-
-test("switch ON: a stop difference never blocks the trade at Engine 7 (still sized 3; recorded)", () => {
-  process.env.STRATEGY1_RISK40_SIZING_ENABLED = "1";
-  const s = size(40, v8(959.75));
-  assert.equal(s.finalContracts, 3);
-  assert.equal(s.risk40.stopsAgree, false);
-  assert.ok(s.reasonCodes.includes("ENGINE7_STOP_DIFFERS_FROM_ENGINE3_V8_INFO"));
-  assert.equal(size(40, null).finalContracts, 3, "no Engine 3 stop -> plan's stop, trade still taken");
+  assert.equal(s.proposedStopPrice, 960, "Engine 7 sizes the stop it is given");
+  assert.equal(s.risk40, undefined, "the #983 risk40 record is gone with Engine 7 v2");
 });
 
 test("one stop number: the trade takes Engine 3 v8's shown stop; plan stop only when Engine 3 shows none", () => {
   process.env.STRATEGY1_RISK40_SIZING_ENABLED = "1";
-  process.env.ENGINE_STRATEGY1_PAPER_DATA_COLLECTION = "1";
   const g = geometry(40); // LONG entry 1000, plan stop 960
   const r = withEngine3StopForTrade(g, v8(957.5));
   assert.equal(r.proposedStopPrice, 957.5);
@@ -121,10 +112,10 @@ test("one stop number: the trade takes Engine 3 v8's shown stop; plan stop only 
   assert.equal(r.strategy1StopSource.source, "ENGINE3_V8_REPLACED_ENGINE26B");
   assert.equal(r.strategy1StopSource.engine26bStop, 960);
   assert.equal(g.proposedStopPrice, 960, "input untouched");
-  const s = buildEngine7ProposedSizingPreview({ engine26ProposedGeometry: r, engine6PaperPermission: PERMISSION,
-    engine27MinuteReadiness: READY, riskConfig: RISK, snapshotTime: T, engine3V8: v8(957.5) });
-  assert.equal(s.finalContracts, 3, JSON.stringify({ st: s.status, b: s.blockers, m: s.testingDataCollectionMode }));
-  assert.equal(s.proposedStopPrice, 957.5);
+  const s = buildEngine7SizingPreviewV3({ engine26ProposedGeometry: r, engine6PaperPermission: PERMISSION,
+    engine27MinuteReadiness: READY, riskConfig: RISK, snapshotTime: T });
+  assert.equal(s.proposedStopPrice, 957.5, "Engine 7 sizes the trade's one stop");
+  assert.equal(s.finalContracts, 1, "42.5 pts planned -> 1 (the real fill decides the trade)");
   assert.equal(withEngine3StopForTrade(g, v8(960)).strategy1StopSource.source, "ENGINE3_V8_EQUALS_ENGINE26B");
   assert.equal(withEngine3StopForTrade(g, null).proposedStopPrice, 960);
   assert.equal(withEngine3StopForTrade(g, v8(957.5, "LONG", false)).proposedStopPrice, 960);
@@ -140,14 +131,14 @@ test("one stop number: switch OFF -> geometry unchanged (same object)", () => {
 
 test("switch ON: missing stop -> no trade", () => {
   process.env.STRATEGY1_RISK40_SIZING_ENABLED = "1";
-  const s = size(null, v8(960));
+  const s = size(null);
   assert.equal(s.finalContracts, 0);
   assert.notEqual(s.finalSizingReady, true);
 });
 
 test("Engine 9 P1-only plan: one block at T1 that closes the trade; T2/T3 kept with 0 contracts; input untouched", () => {
   delete process.env.STRATEGY1_RISK40_SIZING_ENABLED;
-  const p = plan(40, size(40, null));
+  const p = plan(40, size(40));
   assert.equal(p.managementReady, true);
   const one = toStrategy1SingleContractP1Plan(p);
   assert.equal(one.threeBlockManagement.blocks.length, 1);
