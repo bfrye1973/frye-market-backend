@@ -27,11 +27,11 @@ Sources: `docs/engine28/OWNER_DECISIONS.md`, `docs/strategy1/RISK40_SIZING_RULE_
 | R6 | **The stop only tightens.** Nothing (a new bar, a restart, missing data) may ever move it back. | Nov 28, Dec 5 |
 | R7 | **Next bar only.** A closed 1-minute bar's high or low moves the stop starting from the *next* bar, never the same bar. | Dec 5 |
 | R8 | **Gap fills (PAPER simulation).** If a 1m bar *opens* through the stop, the exit fills at that open. A target touched inside a bar fills at the target price. If one bar touches both the stop and a target and the open doesn't show which came first, that is **pending D1**. | existing |
-| R9 | **40-pt rule** (switch OFF until Brian turns it on). Risk from the real entry (market fill, or the limit price) to the stop: **> 40.00 pts → 1 contract, P1 only**; **≤ 40.00 → Engine 7's approved size, unchanged** (normally 3). The rule **only ever lowers size, never raises it**. A stop missing or on the wrong side of the real entry → no trade. Engine 8 decides at the fill; Engine 9 only reshapes the plan. | Dec 9, Dec 19 |
+| R9 | **40-pt rule** (Engine 7 decides the count at the real fill; #992, switch `STRATEGY1_RISK40_SIZING_ENABLED=1`, ON since Dec 19). Risk from the real entry (market fill, or the limit price) to the stop: **> 40.00 pts → 1 contract, P1 only**; **≤ 40.00 → 3 contracts, even if the plan was for 1** (owner Dec 20 10:30 AZ: "the real fill decides"; `docs/engines/ENGINE7.md` §3). The count is always 3 or 1. A stop missing or on the wrong side of the real entry → no trade. Engine 9 never sizes: it builds the plan for Engine 7's count. | Dec 9, Dec 19, Dec 20 |
 | R10 | **MOVE STOP phone alerts.** One alert when breakeven arms. After P1, one alert each time the lock tightens by ≥ 2 pts. | Dec 5 |
 | R11 | **One Strategy 1 trade at a time.** An open trade keeps the plan it opened with, even if the rules change later. | Dec 5, Dec 7 |
 | R12 | **Not built:** P2/P3 add-limit orders (#629). Engine 9 does not plan adds. | — |
-| R13 | **2-contract plan** (owner-approved; **not built yet**, see "After Sunday"). When the approved size is 2: C1 exits at P1, C2 exits at P2 (the destination midline). Same halfway breakeven (R4) and, after P1, the same 50% lock on C2 (R5, R6). It can't happen under the 40-pt rule today, but the plan must exist. | Dec 19 19:37 |
+| R13 | **2-contract plan** (owner-approved Dec 19; the plan must exist even though RISK40 only ever gives 3 or 1). If any path ever produces 2: C1 exits at P1, C2 exits at P2 (the destination midline). Same halfway breakeven (R4) and, after P1, the same 50% lock on C2 (R5, R6). Never rejected silently (`docs/engines/ENGINE7.md` §2). | Dec 19 19:37, Dec 20 |
 | R14 | **A 3 → 1 plan gets a new plan ID** (owner, Dec 19 19:37). The 1-contract P1-only plan is a different plan from the 3-contract one, so it carries its own `planId`, with a link back to the plan it came from. This decides D3. | Dec 19 19:37 |
 
 ## Management states (one per open trade)
@@ -173,6 +173,8 @@ Stage 1 (#988): golden G1–G8, golden plan P1–P8, reproducers R1/R2/J/P9 (`to
 
 ## Change log
 - 2026-12-19: file created (draft rule sheet). Claude Engine 9 Manager.
+- 2026-12-20: v2 `advanceManagement({ barMs })`: 60000 live (default, unchanged); 300000 lets Engine 20 manage backtest weeks that have only 5m bars (Oct 20 – Nov 29). Closed-bar-only, next-bar and gap rules work in whole bars; a state never switches bar length.
+- 2026-12-20: R9 corrected to the merged #992 rule and ENGINE7.md §3 (owner Dec 20 10:30: the real fill decides; ≤ 40.00 → 3 even if planned 1; always 3 or 1). Flagged by Atlas and Engine 20 on #986. R13 kept as the fallback plan for a count of 2.
 - 2026-12-19 20:30: v2 written (1,225 lines vs v1 3,747) behind `ENGINE9_MANAGEMENT_MODE` (default LEGACY_ONLY = v1 unchanged). Brian: "rewrite the entire script now".
 - 2026-12-19 19:42: Brian: the 2-contract plan uses the same halfway breakeven and 50% lock (R13).
 - 2026-12-19 19:41: Engine 7: the 40-pt count at the real fill is Engine 7's (PR #992); Engine 9 builds the plan for that count.
