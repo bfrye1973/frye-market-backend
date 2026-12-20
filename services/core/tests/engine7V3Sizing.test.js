@@ -311,3 +311,16 @@ test("planned preview always shows the RISK40 reading as information", () => {
   assert.equal(out.plannedRisk40.riskPoints, 42);
   assert.equal(out.plannedRisk40.informationOnly, true);
 });
+
+test("sizeStrategy1ActualEntry: Engine 7 owns rule and config; caller gives only the trade", async () => {
+  const { sizeStrategy1ActualEntry } = await import("../logic/engine7/v3/strategy1ActualEntry.js");
+  const three = sizeStrategy1ActualEntry({ direction: "SHORT", entryPrice: 1005, stopPrice: 1045 });
+  assert.equal(three.contracts, 3);
+  assert.equal(three.rule, "RISK40");
+  assert.equal(three.basis, "ACTUAL");
+  assert.equal(three.totalRiskGross, 600);
+  const one = sizeStrategy1ActualEntry({ direction: "SHORT", entryPrice: 7075.5, stopPrice: 7148 });
+  assert.equal(one.contracts, 1);
+  assert.equal(one.totalRiskGross, 362.5);
+  assert.equal(sizeStrategy1ActualEntry({ direction: "LONG", entryPrice: 1000, stopPrice: null }).ok, false);
+});
