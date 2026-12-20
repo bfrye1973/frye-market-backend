@@ -1,0 +1,55 @@
+name: Engine 9 (trade-management plan + lifecycle)
+
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine9/**"
+      - "services/core/jobs/autoManageCanonicalPaperLifecycle.js"
+      - "services/core/logic/trading/engine8Paper.js"
+      - "services/core/tests/engine9*.test.js"
+      - "services/core/tests/strategy1Risk40*.test.js"
+      - "services/core/tests/engine28AAutoPaperLifecycle.test.js"
+      - "services/core/tests/engine6EFrozenExitLifecycle.test.js"
+      - "services/core/tests/helpers/engine9LifecycleHarness.js"
+      - "docs/engines/ENGINE9.md"
+      - ".github/workflows/engine9.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Syntax
+        run: |
+          node --check services/core/logic/engine9/v1/buildOfficialManagementPlan.js
+          node --check services/core/logic/engine9/profitLock.js
+          node --check services/core/logic/engine9/halfwayBreakevenState.js
+          node --check services/core/logic/engine9/profitLockMoveAlert.js
+          node --check services/core/jobs/autoManageCanonicalPaperLifecycle.js
+      - name: Engine 9 golden + reproducer tests (synthetic bars only; known v1 failures are `todo`)
+        run: |
+          node --test \
+            services/core/tests/engine9GoldenPlan.test.js \
+            services/core/tests/engine9GoldenLifecycle.test.js \
+            services/core/tests/engine9RebuildReproducers.test.js
+      - name: Existing Engine 9 / 40-pt / lifecycle suites
+        run: |
+          node --test \
+            services/core/tests/engine9Strategy1Phase8.test.js \
+            services/core/tests/engine9ProfitLockAndWideGapTarget.test.js \
+            services/core/tests/engine9HalfwayBreakeven.test.js \
+            services/core/tests/engine9ProfitLockMoveAlert.test.js \
+            services/core/tests/strategy1Risk40Sizing.test.js \
+            services/core/tests/strategy1Risk40RealEntry.test.js \
+            services/core/tests/strategy1Risk40Lifecycle.test.js \
+            services/core/tests/engine6EFrozenExitLifecycle.test.js \
+            services/core/tests/engine28AAutoPaperLifecycle.test.js

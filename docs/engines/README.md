@@ -13,7 +13,7 @@ One file per engine: purpose, files, status, locked decisions, open work. Write 
 | Engine 4 — volume participation at the zones (Lead: Claude Engine 4; Volume Lab, Builder) | [ENGINE4.md](./ENGINE4.md) | v8 rebuild: shadow research |
 | Engine 6 — final trade permission (Manager: Claude Engine 6, from Dec 18 2026; reviewer: ChatGPT Engine 6) | [ENGINE6.md](./ENGINE6.md) | v2 wiring behind ENGINE6_V2_LIVE_ENABLED (default OFF) |
 | Engine 7 | [ENGINE7.md](ENGINE7.md) | Position sizing (RISK40). Manager: Claude Engine 7; reviewer: ChatGPT Engine 7 (#987) |
-| Engine 9 | — | file not yet written |
+| Engine 9 — official trade-management plan + trade management (Manager: Claude Engine 9, from Dec 19 2026; co-builder/reviewer: ChatGPT Engine 9) | [ENGINE9.md](./ENGINE9.md) | Rule sheet draft (owner approval pending); v2 rebuild planned (#986) |
 | Engine 10 — Trade Journal (scoreboard; PAPER/REAL totals, tracked trades) | [ENGINE10.md](./ENGINE10.md) | Active |
 | Engine 11 (ES candles) | — | file not yet written |
 | Engine 12 | — | file not yet written |
