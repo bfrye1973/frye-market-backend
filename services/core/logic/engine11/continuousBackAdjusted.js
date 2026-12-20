@@ -60,21 +60,32 @@ export function readHistoryBars({ pagesDir, frame, need, pins = ENGINE11_V2_PINS
 }
 
 // Pure join + adjustment. liveBars ascending, all on liveCode (e.g. 'ESH7').
-export function buildBackAdjusted({ historyBars, liveBars, liveCode, limit, nowMs = Date.now() }) {
+// Bar length per frame. A daily or weekly bar is stamped at the start of its
+// calendar day/week (e.g. the Mon Dec 14 session bar is stamped Dec 13 00:00Z),
+// which is BEFORE the Sunday 23:00Z switch even though the bar is the new
+// contract's session. A live bar therefore counts when it ENDS after the
+// switch and starts after the last history bar.
+export const FRAME_SECONDS = Object.freeze({ '5m': 300, '10m': 600, '1h': 3600, '4h': 14400, '1d': 86400, '1w': 604800 });
+
+export function buildBackAdjusted({ historyBars, liveBars, liveCode, limit, frame = null, nowMs = Date.now() }) {
   if (!historyBars.length) throw fail('HISTORY_EMPTY');
   const terminal = historyBars[historyBars.length - 1].sourceContract;
   const lastHist = historyBars[historyBars.length - 1].time;
-  let liveFull, from;
+  const barSec = FRAME_SECONDS[frame] || 0;
+  let liveFull, keep;
   if (shortCode(terminal) === liveCode) {
-    liveFull = terminal; from = lastHist + 1;
+    liveFull = terminal;
+    keep = (b) => b.time > lastHist;
   } else if (shortCode(nextContract(terminal)) === liveCode && nowMs >= switchOutMs(terminal)) {
-    liveFull = nextContract(terminal); from = Math.floor(switchOutMs(terminal) / 1000);
+    liveFull = nextContract(terminal);
+    const switchSec = Math.floor(switchOutMs(terminal) / 1000);
+    keep = (b) => b.time > lastHist && b.time + barSec > switchSec;
   } else {
     throw fail('CONTRACT_CHAIN_GAP', `history ${terminal} live ${liveCode}`);
   }
   const joined = [
     ...historyBars,
-    ...liveBars.filter((b) => b.time >= from).map((b) => ({ ...b, sourceContract: liveFull })),
+    ...liveBars.filter(keep).map((b) => ({ ...b, sourceContract: liveFull })),
   ];
   const adjBy = new Map();
   const out = joined.slice(-limit).map((b) => {
