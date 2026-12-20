@@ -31,6 +31,8 @@ Sources: `docs/engine28/OWNER_DECISIONS.md`, `docs/strategy1/RISK40_SIZING_RULE_
 | R10 | **MOVE STOP phone alerts.** One alert when breakeven arms. After P1, one alert each time the lock tightens by ≥ 2 pts. | Dec 5 |
 | R11 | **One Strategy 1 trade at a time.** An open trade keeps the plan it opened with, even if the rules change later. | Dec 5, Dec 7 |
 | R12 | **Not built:** P2/P3 add-limit orders (#629). Engine 9 does not plan adds. | — |
+| R13 | **2-contract plan** (owner-approved; **not built yet**, see "After Sunday"). When the approved size is 2: C1 exits at P1, C2 exits at P2 (the destination midline). It can't happen under the 40-pt rule today, but the plan must exist. | Dec 19 19:37 |
+| R14 | **A 3 → 1 plan gets a new plan ID** (owner, Dec 19 19:37). The 1-contract P1-only plan is a different plan from the 3-contract one, so it carries its own `planId`, with a link back to the plan it came from. This decides D3. | Dec 19 19:37 |
 
 ## Management states (one per open trade)
 
@@ -60,12 +62,15 @@ The stop in each state:
 |---|---|---|
 | D1 | One 1m bar touches both the stop and a target and its open does not show which came first. | Treat it as **stop first** (worst case). Record it as *assumed*, not a confirmed fill, with the bar attached. A real broker fill overrides it. Management never stops. |
 | D2 | 1m bars are missing for part of an open trade. | Record the gap as **unknown** (no fill is invented for it). Send an alert, then keep enforcing the stored stop on the bars that do exist. Never claim the stop was enforced during the gap. |
-| D3 | The 40-pt rule turns a 3-contract plan into 1 contract. | Keep the same `planId` (trade lineage). Add `planFingerprint` + `planVersion`, so the two allocations are never confused. |
+| ~~D3~~ | **Decided by Brian Dec 19 19:37 → R14:** the 1-contract plan gets a **new** `planId`. | Proposed: the new plan carries `parentPlanId` = the 3-contract plan's ID. Engine 8's "already ordered" check stays keyed on the approved parent plan, so the same approval can't be ordered twice. To confirm with ChatGPT Engine 9 and Engine 8. |
 | D4 | Kill switch `ENGINE8_KILL_SWITCH=1`. Today it also stops management of open trades. | The kill switch blocks **new** entries. Protective exits for open PAPER trades keep running. |
 | D5 | Switching from v1 to v2 management. | Only while **no** Strategy 1 PAPER trade is open. |
 
-## Open finding for Brian / Engine 7 (Stage 1b, CG5)
-Engine 9's Strategy 1 plan always has 3 blocks. If Engine 7 ever approves **fewer than 3** contracts (for example 2), Engine 8 refuses the trade with `REJECTED_SIZE_PLAN_MISMATCH`. The size is never raised, but an approved trade is not taken either, which counts as an engine error under the owner rule of Nov 28. Today Engine 7 sizes 3 for Strategy 1, so this has not happened in practice. Plan v2 should build blocks from the approved size (to be decided by Brian and Engine 7).
+## After Sunday (owner, Dec 19 19:37) — goes into Plan v2 (Stage 2)
+Nothing in Engine 9 changes for Sunday Dec 20. Today Engine 8 applies Engine 9's `toStrategy1SingleContractP1Plan` tool at the fill. Then:
+1. **2-contract plan (R13).** Engine 9 builds the plan from Engine 7's approved size: 3 → C1 at P1, C2 + C3 at P2; **2 → C1 at P1, C2 at P2**; 1 → C1 at P1. This also closes finding CG5: today an Engine 7 approval of 2 is refused by Engine 8 (`REJECTED_SIZE_PLAN_MISMATCH`) because the plan is always 3 blocks. *To confirm with Brian: the 2-contract plan uses the same halfway breakeven (R4) and, after P1, the same 50% lock (R5) on C2.*
+2. **New plan ID for 3 → 1 (R14).** The new `planId` links back with `parentPlanId`. The goldens CG3 / P7 that pin "same planId" today are changed on purpose in that PR.
+3. **Engine 9 builds the 1-contract plan itself.** Engine 8 gives Engine 9 the real fill price and the real-fill risk, and Engine 9 returns the official plan for that fill (1 contract above 40.00 pts; otherwise the approved size). Engine 8 stops reshaping plans; it only places the order and records the fill. Engine 9 stays out of sizing: the 40-pt cut is the owner's rule R9, applied where the real fill is known. Who owns the cut (Engine 8 or Engine 7B) is to be agreed with the Engine 7 / Engine 8 managers, and their goldens (CG3–CG5) must still pass.
 
 ## Code today (v1) and known problems
 - **Plan:** `services/core/logic/engine9/v1/buildOfficialManagementPlan.js` (built in `jobs/buildStrategySnapshot.js`). Strategy 1 uses the `PHASE_8A` path. About 640 lines are a legacy path that can't trade.
@@ -132,6 +137,7 @@ Stage 1 (#988): golden G1–G8, golden plan P1–P8, reproducers R1/R2/J/P9 (`to
 
 ## Change log
 - 2026-12-19: file created (draft rule sheet). Claude Engine 9 Manager.
+- 2026-12-19 19:37: Brian, after-Sunday items → R13 (2-contract plan), R14 (new planId for 3 → 1, decides D3), Engine 9 builds the 1-contract plan itself.
 - 2026-12-19: ChatGPT Engine 9 review of #988 @ 7ff2aac (PASS WITH FOCUSED CHANGES):
   - R9 corrected (≤ 40 keeps Engine 7's size; the rule only lowers it);
   - R8 caveat added;
