@@ -9,6 +9,9 @@
 //   - one trade at a time: an open trade or an already-filled key -> no fill.
 // 5-minute bars (Oct 20 – Nov 29, no 1m archive): the last closed 5m close, allowed up to one 5m bar
 // old, flagged FILL_ON_5M_APPROX.
+// The harness owns: which ES contract the bars are (Engine 11 roll basis: ESZ6 to Dec 11 21:55Z, ESH7
+// after), the open trade / filled keys, and calling again next cycle after a stale-bar no-fill (live does
+// not record a refused market entry, so it retries).
 
 import { selectMarketFill } from "./engine8MarketPrice.js";
 import { withEngine7ActualSize } from "./engine8Paper.js";
@@ -44,13 +47,41 @@ function noFill(reasons, extra = {}) {
  * @param {number} [p.barMinutes=1]
  * @param {object} [p.switches] Recorded per run, e.g. { STRATEGY1_RISK40_SIZING_ENABLED: "1" }.
  */
-export function replayPaperFill({ ticket, bars1m, asOf, contract = null, barMinutes = 1, switches = {} } = {}) {
+export function replayPaperFill(args = {}) {
+  try {
+    return replayPaperFillInner(args);
+  } catch (err) {
+    // Never stop a backtest run: an unexpected input becomes a visible no-fill.
+    return noFill(["NO_FILL_ERROR"], { error: String(err?.message || err) });
+  }
+}
+
+// Bars must be spaced barMinutes apart, or a longer bar would count as closed too early (lookahead).
+function spacingMatches(bars, barMs) {
+  const times = (Array.isArray(bars) ? bars : [])
+    .map((b) => toMs(b?.time ?? b?.t ?? b?.timestamp)).filter((t) => t !== null).sort((a, b) => a - b);
+  let smallest = null;
+  for (let i = 1; i < times.length; i++) {
+    const gap = times[i] - times[i - 1];
+    if (gap < barMs || gap % barMs !== 0) return false; // shorter or uneven bars
+    smallest = smallest === null ? gap : Math.min(smallest, gap);
+  }
+  // Missing bars are fine, but somewhere two bars must sit exactly one bar apart (else they're longer bars).
+  return smallest === null || smallest === barMs;
+}
+
+function replayPaperFillInner({ ticket, bars1m, asOf, contract = null, barMinutes = 1, switches = {} } = {}) {
   const asOfMs = toMs(asOf);
   const approximations = barMinutes === 5 ? ["FILL_ON_5M_APPROX"] : [];
   const base = { approximations, switches: { ...switches }, asOf: asOfMs === null ? null : new Date(asOfMs).toISOString() };
   if (asOfMs === null) return noFill(["NO_FILL_BAD_ASOF"], base);
   if (barMinutes !== 1 && barMinutes !== 5) return noFill(["NO_FILL_BAD_BAR_LENGTH"], base);
   if (!ticket || typeof ticket !== "object") return noFill(["NO_FILL_NO_TICKET"], base);
+  // The backtest models today's live setting only: the 40-point rule ON (owner, Dec 20 11:11 AZ).
+  if (switches?.STRATEGY1_RISK40_SIZING_ENABLED !== undefined && String(switches.STRATEGY1_RISK40_SIZING_ENABLED) !== "1") {
+    return noFill(["NO_FILL_RISK40_OFF_NOT_MODELLED"], base);
+  }
+  if (!spacingMatches(bars1m, barMinutes * MIN)) return noFill(["NO_FILL_BAR_LENGTH_MISMATCH"], base);
 
   const direction = up(ticket.direction);
   if (direction !== "LONG" && direction !== "SHORT") return noFill(["NO_FILL_BAD_DIRECTION"], base);
@@ -83,7 +114,7 @@ export function replayPaperFill({ ticket, bars1m, asOf, contract = null, barMinu
   // Size: Engine 7 at the fill price, then the same plan step as live.
   const actual = sizeStrategy1ActualEntry({ direction, entryPrice: fill.price, stopPrice });
   if (actual.ok !== true) {
-    return noFill(["NO_FILL_NO_VALID_STOP_AT_ENTRY"], { ...base, price: fill.price, engine7Reasons: actual.reasons ?? [] });
+    return noFill(["NO_FILL_NO_VALID_STOP_AT_ENTRY"], { ...base, observedPrice: fill.price, engine7Reasons: actual.reasons ?? [] });
   }
   const live = { ...ticket, stop: { ...(ticket.stop ?? {}), price: stopPrice } };
   delete live.openTrade; delete live.filledKeys;
@@ -94,10 +125,11 @@ export function replayPaperFill({ ticket, bars1m, asOf, contract = null, barMinu
   };
   const sized = withEngine7ActualSize(live, actual, risk40AtEntry);
   if (!sized.ok) {
-    return noFill(["NO_FILL_PLAN_MISMATCH", sized.reason], { ...base, price: fill.price, details: sized.details ?? null });
+    return noFill(["NO_FILL_PLAN_MISMATCH", sized.reason], { ...base, observedPrice: fill.price, details: sized.details ?? null });
   }
 
-  const time = fill.barCloseTime;
+  // Live books the fill at the moment Engine 8 executes (filledAt = now), so management starts after it.
+  const time = new Date(asOfMs).toISOString();
   const entry = {
     price: fill.price,
     time,

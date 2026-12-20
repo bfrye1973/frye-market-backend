@@ -33,7 +33,8 @@ test("Dec 17 shape: SHORT, 72.5 pts from the fill -> 1 contract, P1-only plan, p
   });
   assert.equal(r.filled, true, JSON.stringify(r.reasons));
   assert.equal(r.price, 1000, "close of the last CLOSED bar, not the forming one (990)");
-  assert.equal(r.time, new Date(T0 + 3 * MIN).toISOString());
+  assert.equal(r.time, new Date(ASOF).toISOString(), "booked at the moment Engine 8 executes, as live");
+  assert.equal(r.entry.marketEntry.barCloseTime, new Date(T0 + 3 * MIN).toISOString());
   assert.equal(r.contracts, 1);
   assert.equal(r.engine7ActualSizing.riskPoints, 72.5);
   assert.equal(r.plan.blocks.length, 1);
@@ -140,4 +141,29 @@ test("pure: same inputs twice -> the same output; the input ticket is never chan
   const b = replayPaperFill(input);
   assert.deepEqual(a, b);
   assert.equal(JSON.stringify(t), before);
+});
+
+test("missing 1m bar: entry time is the execution moment, never before it (no pre-fill prices managed)", () => {
+  const b = [{ time: (T0 - MIN) / 1000, open: 1000, high: 1001, low: 999, close: 1000 }, { time: T0 / 1000, open: 1000, high: 1001, low: 999, close: 1000 }, { time: (T0 + 2 * MIN) / 1000, open: 1000, high: 1001, low: 999, close: 1000 }];
+  const asOf = T0 + 2 * MIN + 30000; // the 16:02 bar is still forming; last closed = 16:00 bar (closed 16:01)
+  const r = replayPaperFill({ ticket: ticket({ direction: "LONG", stop: 970, t1: 1030, t2: 1050 }), bars1m: b, asOf, contract: "ESH99" });
+  assert.equal(r.filled, true);
+  assert.equal(r.time, new Date(asOf).toISOString());
+});
+
+test("no fill: 5m bars passed as 1m (would be lookahead)", () => {
+  const r = replayPaperFill({ ticket: ticket({ direction: "LONG", stop: 970, t1: 1030, t2: 1050 }),
+    bars1m: bars({ closes: [1000, 1000, 1000], minutes: 5 }), asOf: T0 + 10 * MIN + 90000, contract: "ESH99" });
+  assert.deepEqual(r.reasons, ["NO_FILL_BAR_LENGTH_MISMATCH"]);
+});
+
+test("the backtest only models the 40-point switch ON; a bad ticket never stops the run", () => {
+  const b = bars({ closes: [1000, 1000, 1000] });
+  const off = replayPaperFill({ ticket: ticket({ direction: "LONG", stop: 970, t1: 1030, t2: 1050 }), bars1m: b, asOf: ASOF,
+    contract: "ESH99", switches: { STRATEGY1_RISK40_SIZING_ENABLED: "0" } });
+  assert.deepEqual(off.reasons, ["NO_FILL_RISK40_OFF_NOT_MODELLED"]);
+  const bad = replayPaperFill({ ticket: ticket({ direction: "LONG", stop: 970, t1: 1030, t2: 1050, extra: { fn: () => 1 } }),
+    bars1m: b, asOf: ASOF, contract: "ESH99" });
+  assert.equal(bad.filled, false);
+  assert.deepEqual(bad.reasons, ["NO_FILL_ERROR"]);
 });
