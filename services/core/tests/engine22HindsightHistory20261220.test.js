@@ -299,3 +299,10 @@ test("job: writes the JSONL + meta from a bars file, dry run writes nothing, out
   assert.equal(r2.meta.outputSha256, meta.outputSha256);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("contract check: ESH7 and ESH2027 are the same contract; a different contract still fails (server run 12/20)", async () => {
+  const { sameContract } = await import("../jobs/buildEngine22HindsightHistory.js");
+  assert.equal(sameContract("ESH7", "ESH2027"), true);
+  assert.equal(sameContract("ESH2027", "ESH7"), true);
+  assert.equal(sameContract("ESZ6", "ESH2027"), false);
+});
