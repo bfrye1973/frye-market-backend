@@ -22,6 +22,7 @@ One file per engine: purpose, files, status, locked decisions, open work. Write 
 | Engine 15 | — | file not yet written |
 | Engine 16 / 16D | — | file not yet written |
 | Engine 17 | — | file not yet written |
+| Engine 20 — Strategy 1 backtesting (Manager: Claude Engine 20, from Dec 20 2026) | [ENGINE20.md](./ENGINE20.md) | Harness built (#986) |
 | Engine 21 | — | file not yet written |
 | Engine 22 (Elliott wave authority) | [ENGINE22.md](./ENGINE22.md) | Active |
 | Engine 23 | — | file not yet written |

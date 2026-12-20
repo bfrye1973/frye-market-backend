@@ -1534,3 +1534,9 @@ Newest at the bottom. One short entry per work session.
 ## 2026-12-20 15:20 AZ — Engine 3 Manager: Active Move lock removed (owner)
 - Owner 15:18: remove the "never against a running ES Active Move (Engine 29)" rule; Engine 6 removes its backstop too.
 - v8 cage: lock deleted (decide.js); AI prompt no longer says "never against a running move". Active Move still read (facts + AI-only hold-outside exception). Case 001 still blocked by 30m EMA10 + location. ENGINE3.md §00 item 2 updated. Tests 48 pass.
+
+## 2026-12-20 — Engine 20 (Backtesting): full-chain harness (#986)
+- Owner named Backtesting **Engine 20** (old `engine15*` untouched). All six engines AGREE on #986. Owner decisions today: Engine 3 is backtested on the #997 hindsight wave labels; zones as they were each day; raw contract prices (Engine 11); Active Move rule removed (E3 #1005 merged, E6 #972 pending); #993 merged.
+- New: `logic/engine20/chain.js` (pure chain: E3 → visit ids → E4 → E6 → 26B → E9 plan → E8 fill/E7 size → E9 management; CODE / AI / BOTH trade rules; results sheet), `jobs/engine20Backtest.js` (server run; reads the reviewed Engine 22 file and the saved Engine 3 AI answers; never calls the AI), `routes/engine20Backtest.js` (read-only runs for the chart tab), `docs/engines/ENGINE20.md`, tests `engine20Chain.test.js` (synthetic; the real engines take, size and manage a trade to P1/P2 and the 50% lock).
+- Next: owner merge → one run on the server (harness check Nov 30 – Dec 18, then Oct 20 – Dec 18) → BACKTEST tab (Frye-Dashboard) → must-pass report → the owner's 2 other strategies.
+- Waits on owner: merge; the AI spend cap for Engine 3's paid AI pass ($50 suggested).
