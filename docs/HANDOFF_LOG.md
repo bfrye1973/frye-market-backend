@@ -1480,3 +1480,9 @@ Newest at the bottom. One short entry per work session.
 - Stage 1 (tests + docs only, no trading change): `docs/engines/ENGINE9.md` draft rule sheet (R1–R12, states, pending D1–D5); golden plan tests (8) and golden lifecycle tests (8, hand-computed from the owner rules, pass on v1); reproducers R1/R2/J + P1>P2 as `todo`; shared harness `tests/helpers/engine9LifecycleHarness.js`; CI `.github/workflows/engine9.yml`.
 - Next: ChatGPT Engine 9 review at the exact SHA; Stage 2 (Plan v2 + durable state + Engine 8 outbox reconcile, no routing).
 - Waits on owner: approve ENGINE9.md and decide D1–D5; confirm whether `ENGINE8_KILL_SWITCH` is on.
+
+## 2026-12-19 — Engine 9 Manager: Stage 1b consumer goldens (branch `engine9-consumer-goldens-20261219`)
+- #988 merged on Brian's word (17:42 AZ). Owner turned PAPER back on: `ENGINE8_KILL_SWITCH` off, `STRATEGY1_RISK40_SIZING_ENABLED=1` (17:06 AZ); first cycle after the restart: 28A `code=0`, execution `code=0`, run-all ok. Scheduled read-only check after the Sunday open.
+- Stage 1b: `engine9ConsumerGoldens.test.js` runs the REAL chain (E7 → E9 → E8 adapter → executor → E10 journal → What-If / Trader View / Owner Exit → 28A) in isolated processes (`tests/helpers/engine9ChainRunner.mjs`). Cases: LONG 3, SHORT 3, 40-pt over (1 contract, P1 only, same planId), 40-pt at exactly 40.00 (3 kept), Engine 7 = 2. Full-output goldens in `tests/fixtures/engine9/`; consumer list pinned (CG6); CI now runs Engine 9 when any consumer file changes.
+- Finding CG5: an Engine 7 approval of < 3 contracts is refused by Engine 8 (`REJECTED_SIZE_PLAN_MISMATCH`), because the plan is always 3 blocks. Waits on Brian / Engine 7.
+- Next: ChatGPT review at the exact SHA; then Stage 2 (Plan v2 + state + outbox, no routing).

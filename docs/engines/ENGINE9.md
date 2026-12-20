@@ -64,6 +64,9 @@ The stop in each state:
 | D4 | Kill switch `ENGINE8_KILL_SWITCH=1`. Today it also stops management of open trades. | The kill switch blocks **new** entries. Protective exits for open PAPER trades keep running. |
 | D5 | Switching from v1 to v2 management. | Only while **no** Strategy 1 PAPER trade is open. |
 
+## Open finding for Brian / Engine 7 (Stage 1b, CG5)
+Engine 9's Strategy 1 plan always has 3 blocks. If Engine 7 ever approves **fewer than 3** contracts (for example 2), Engine 8 refuses the trade with `REJECTED_SIZE_PLAN_MISMATCH`. The size is never raised, but an approved trade is not taken either, which counts as an engine error under the owner rule of Nov 28. Today Engine 7 sizes 3 for Strategy 1, so this has not happened in practice. Plan v2 should build blocks from the approved size (to be decided by Brian and Engine 7).
+
 ## Code today (v1) and known problems
 - **Plan:** `services/core/logic/engine9/v1/buildOfficialManagementPlan.js` (built in `jobs/buildStrategySnapshot.js`). Strategy 1 uses the `PHASE_8A` path. About 640 lines are a legacy path that can't trade.
 - **Rules math:**
@@ -90,7 +93,7 @@ Design v2: #986 comment 7876654697. Steps:
 Every step: one `DESIGN` PR, CI green, ChatGPT Engine 9 review at the exact SHA, Brian's "merge #" outside a zone.
 
 ## Locked test matrix (before v2 takes authority)
-Stage 1 (#988): golden G1–G8, golden plan P1–P8, reproducers R1/R2/J/P9 (`todo`), truncated-history restart (`todo`). Stage 1b: consumer goldens across Engine 7, the Engine 8 adapter and gateway, Engine 10 openingPlan + journal, 28A, Trader View, What-If, GoLimit, Owner Exit and the alerts. Stage 2 must add, LONG and SHORT:
+Stage 1 (#988): golden G1–G8, golden plan P1–P8, reproducers R1/R2/J/P9 (`todo`), truncated-history restart (`todo`). Stage 1b (`engine9ConsumerGoldens.test.js`): the real chain Engine 7 → Engine 9 → Engine 8 adapter → executor → Engine 10 journal → What-If / Trader View / Owner Exit → 28A, for LONG 3, SHORT 3, 40-pt > 40 (1 contract), 40-pt = 40.00 (3 contracts), and an Engine 7 approval of 2. Full-output goldens are in `tests/fixtures/engine9/`; the list of plan consumers is pinned (CG6). Stage 2 must add, LONG and SHORT:
 1. **Same bar:**
    - halfway + stop;
    - P1 + stop;

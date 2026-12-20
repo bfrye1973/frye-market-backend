@@ -11,6 +11,23 @@ on:
       - "services/core/tests/engine28AAutoPaperLifecycle.test.js"
       - "services/core/tests/engine6EFrozenExitLifecycle.test.js"
       - "services/core/tests/helpers/engine9LifecycleHarness.js"
+      - "services/core/tests/helpers/engine9ChainRunner.mjs"
+      - "services/core/tests/fixtures/engine9/**"
+      # Consumers of the Engine 9 plan (tests/engine9ConsumerGoldens.test.js CG6)
+      - "services/core/jobs/alertPaperTradeEvents.js"
+      - "services/core/jobs/buildStrategySnapshot.js"
+      - "services/core/logic/dailyTradeReview/buildDailyTradeReview.js"
+      - "services/core/logic/engine22/microV2/buildMicroPositionContext.js"
+      - "services/core/logic/engine28GoLimit/workingOrder.js"
+      - "services/core/logic/engine28WhatIf/whatIfCore.js"
+      - "services/core/logic/engine7/v2/buildProposedSizingPreview.js"
+      - "services/core/logic/journal/tradeJournalStore.js"
+      - "services/core/logic/ownerExit/ownerPaperExit.js"
+      - "services/core/logic/trading/engine8CanonicalPaperAdapter.js"
+      - "services/core/logic/trading/engine8PaperExecutor.js"
+      - "services/core/logic/trading/runEngine8PaperExecution.js"
+      - "services/core/logic/traderView/buildTraderView.js"
+      - "services/core/config/paperRiskConfig.js"
       - "docs/engines/ENGINE9.md"
       - ".github/workflows/engine9.yml"
   workflow_dispatch: {}
@@ -40,7 +57,8 @@ jobs:
           node --test \
             services/core/tests/engine9GoldenPlan.test.js \
             services/core/tests/engine9GoldenLifecycle.test.js \
-            services/core/tests/engine9RebuildReproducers.test.js
+            services/core/tests/engine9RebuildReproducers.test.js \
+            services/core/tests/engine9ConsumerGoldens.test.js
       - name: Existing Engine 9 / 40-pt / lifecycle suites
         run: |
           node --test \
