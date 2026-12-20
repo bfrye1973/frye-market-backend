@@ -33,11 +33,20 @@ function arg(argv, name) {
 
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 
+// ESH7 and ESH2027 are the same contract (short vs long year). Compare root + month code + last year digit.
+export function sameContract(a, b) {
+  const norm = (x) => {
+    const m = String(x || "").trim().toUpperCase().match(/^([A-Z]+?)([FGHJKMNQUVXZ])(\d{1,4})$/);
+    return m ? `${m[1]}${m[2]}${m[3].slice(-1)}` : String(x || "").trim().toUpperCase();
+  };
+  return norm(a) === norm(b);
+}
+
 export async function loadFeedBars({ ownerDoc, nowMs = Date.now() }) {
   const { resolveFuturesContract, fetchFuturesAggs } = await import("../providers/futuresOhlcProvider.js");
   const resolver = await resolveFuturesContract("ES");
   const expected = ownerDoc.priceFrame?.expectedContract ?? null;
-  if (expected && resolver.resolvedSymbol !== expected) {
+  if (expected && !sameContract(resolver.resolvedSymbol, expected)) {
     throw new Error(`FEED_CONTRACT_MISMATCH: feed ${resolver.resolvedSymbol}, owner prices are on ${expected}`);
   }
   const from = new Date(Date.parse(`${ownerDoc.window.fromAz}T00:00:00Z`) - 60 * 86400000).toISOString().slice(0, 10);
