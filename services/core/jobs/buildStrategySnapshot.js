@@ -169,6 +169,7 @@ import {
 import {
   ES_PAPER_RISK_CONFIG,
 } from "../config/paperRiskConfig.js";
+import { buildEngine7V3Shadow } from "../logic/engine7/v3/engine7V3Shadow.js";
 import {
   buildEngine9OfficialManagementPlan,
 } from "../logic/engine9/v1/buildOfficialManagementPlan.js";
@@ -11588,29 +11589,38 @@ const engine27EMinuteReadiness =
  * Engine 7A performs no identity repair and creates no management
  * or execution authority.
  */
+const engine7MinuteInputs = {
+  engine26ProposedGeometry:
+    engine26BMinuteGeometry,
+
+  engine6PaperPermission:
+    engine6MinutePaperPermission,
+
+  engine27MinuteReadiness:
+    engine27EMinuteReadiness,
+
+  riskConfig:
+    ES_PAPER_RISK_CONFIG,
+
+  snapshotTime:
+    engine26BMinuteGeometry
+      ?.snapshotTime ||
+    result?.now ||
+    nowIso(),
+};
+
 scalp.engine7SizingPreview =
   buildEngine7ProposedSizingPreview({
+    ...engine7MinuteInputs,
     // 40-point rule (switch on): one stop number — Engine 3 v8's shown stop.
     engine3V8: scalp.confluence?.context?.reaction?.engine3V8 ?? null,
-
-    engine26ProposedGeometry:
-      engine26BMinuteGeometry,
-
-    engine6PaperPermission:
-      engine6MinutePaperPermission,
-
-    engine27MinuteReadiness:
-      engine27EMinuteReadiness,
-
-    riskConfig:
-      ES_PAPER_RISK_CONFIG,
-
-    snapshotTime:
-      engine26BMinuteGeometry
-        ?.snapshotTime ||
-      result?.now ||
-      nowIso(),
   });
+
+// Engine 7 v3 in SHADOW (#987): same inputs, records any difference from v2. Never decides.
+scalp.engine7V3Shadow = buildEngine7V3Shadow({
+  inputs: engine7MinuteInputs,
+  v2Preview: scalp.engine7SizingPreview,
+});
 
 scalp.engine9OfficialManagementPlan =
   buildEngine9OfficialManagementPlan({
