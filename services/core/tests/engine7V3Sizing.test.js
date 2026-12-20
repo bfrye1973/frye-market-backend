@@ -127,9 +127,28 @@ test("strict config: no ES $50 fallback, booleans are not numbers", () => {
   assert.equal(readRiskConfig(MES).config.dollarsPerPoint, 5);
 });
 
-test("never above the config maximum", () => {
-  const r = actual("LONG", 7100, 7080, { riskConfig: { ...MES, maximumContracts: 2 } });
-  assert.equal(r.contracts, 2);
+test("RISK40 config is strict: MES, $5/pt, min 1, max 3; no budget needed (ChatGPT #987 finding 2)", () => {
+  const bad = [
+    [{ ...MES, dollarsPerPoint: 50 }, "ENGINE7_RISK40_REQUIRES_5_DOLLARS_PER_POINT"],
+    [{ ...MES, instrument: "ES" }, "ENGINE7_RISK40_REQUIRES_MES"],
+    [{ ...MES, instrument: undefined }, "ENGINE7_RISK40_REQUIRES_MES"],
+    [{ ...MES, maximumContracts: 2 }, "ENGINE7_RISK40_REQUIRES_MAXIMUM_3_CONTRACTS"],
+    [{ ...MES, maximumContracts: 5 }, "ENGINE7_RISK40_REQUIRES_MAXIMUM_3_CONTRACTS"],
+    [{ ...MES, minimumContracts: 2 }, "ENGINE7_RISK40_REQUIRES_MINIMUM_1_CONTRACT"],
+    [{ ...MES, dollarsPerPoint: "5" }, null], // numeric string 5 is still $5 (accepted)
+  ];
+  for (const [cfg, reason] of bad) {
+    const r = actual("LONG", 7100, 7080, { riskConfig: cfg });
+    if (reason === null) { assert.equal(r.ok, true); continue; }
+    assert.equal(r.ok, false, JSON.stringify(cfg));
+    assert.equal(r.contracts, 0);
+    assert.ok(r.reasons.includes(reason), `${reason} in ${r.reasons}`);
+  }
+  const noBudget = { ...MES };
+  delete noBudget.riskBudgetDollars;
+  assert.equal(actual("LONG", 7100, 7080, { riskConfig: noBudget }).contracts, 3, "RISK40 does not use the legacy budget");
+  // The legacy BUDGET_FLOOR path keeps its own validation (budget required).
+  assert.equal(sizeStrategy1Trade({ direction: "LONG", entryPrice: 7100, stopPrice: 7080, riskConfig: noBudget, rule: SIZING_RULE.BUDGET_FLOOR }).ok, false);
 });
 
 // ---------------------------------------------------------------- legacy (feature-OFF) parity (§9.6–9.7)

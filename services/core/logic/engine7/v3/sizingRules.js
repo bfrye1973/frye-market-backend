@@ -144,6 +144,40 @@ export function readRiskConfig(riskConfig) {
   };
 }
 
+// RISK40 is defined only for MES: $5 per point, 3 contracts or 1 (owner rule, ENGINE7.md §2).
+export const RISK40_INSTRUMENT = "MES";
+export const RISK40_DOLLARS_PER_POINT = 5;
+
+/**
+ * Strict config check for RISK40. It does not need the legacy budget, and it rejects any other
+ * instrument, dollar value or contract range instead of sizing with it (ChatGPT review #987, finding 2).
+ */
+export function readRisk40Config(riskConfig) {
+  if (!riskConfig || typeof riskConfig !== "object") {
+    return { valid: false, status: "RISK_CONFIG_MISSING", reasonCodes: ["ENGINE7_RISK_CONFIG_MISSING"], config: null };
+  }
+  const instrument = typeof riskConfig.instrument === "string" ? riskConfig.instrument.trim().toUpperCase() : null;
+  const dollarsPerPoint = strictNumber(riskConfig.dollarsPerPoint);
+  const minimumContracts = strictNumber(riskConfig.minimumContracts);
+  const maximumContracts = strictNumber(riskConfig.maximumContracts);
+  const estimatedSlippagePointsPerSide = strictNumber(riskConfig.estimatedSlippagePointsPerSide);
+  const commissionDollarsPerContractRoundTrip = strictNumber(riskConfig.commissionDollarsPerContractRoundTrip);
+
+  const invalid = [];
+  if (instrument !== RISK40_INSTRUMENT) invalid.push("ENGINE7_RISK40_REQUIRES_MES");
+  if (dollarsPerPoint !== RISK40_DOLLARS_PER_POINT) invalid.push("ENGINE7_RISK40_REQUIRES_5_DOLLARS_PER_POINT");
+  if (minimumContracts !== 1) invalid.push("ENGINE7_RISK40_REQUIRES_MINIMUM_1_CONTRACT");
+  if (maximumContracts !== STRATEGY1_PLAN_CONTRACTS) invalid.push("ENGINE7_RISK40_REQUIRES_MAXIMUM_3_CONTRACTS");
+  if (estimatedSlippagePointsPerSide == null || estimatedSlippagePointsPerSide < 0) invalid.push("INVALID_ESTIMATED_SLIPPAGE_POINTS");
+  if (commissionDollarsPerContractRoundTrip == null || commissionDollarsPerContractRoundTrip < 0) invalid.push("INVALID_COMMISSION_DOLLARS");
+
+  const config = { instrument, dollarsPerPoint, minimumContracts, maximumContracts, estimatedSlippagePointsPerSide, commissionDollarsPerContractRoundTrip };
+  if (invalid.length > 0) {
+    return { valid: false, status: "RISK_CONFIG_INVALID", reasonCodes: ["ENGINE7_RISK_CONFIG_INVALID", ...invalid], config };
+  }
+  return { valid: true, status: "RISK_CONFIG_VALID", reasonCodes: ["ENGINE7_RISK40_CONFIG_VALID"], config };
+}
+
 /** True when the stop is on the protective side of the entry. */
 export function stopOnProtectiveSide(direction, entryPrice, stopPrice) {
   if (entryPrice == null || stopPrice == null) return false;
@@ -180,10 +214,9 @@ export function budgetFloorContracts(estimatedRiskPerContract, config) {
   };
 }
 
-/** RISK40 count: <= 40.00 pts -> 3 (never above the config maximum); > 40.00 -> 1. */
-export function risk40Contracts(stopDistancePoints, config) {
-  const full = Math.min(STRATEGY1_PLAN_CONTRACTS, config.maximumContracts);
-  return stopDistancePoints <= RISK40_MAX_POINTS ? full : RISK40_REDUCED_CONTRACTS;
+/** RISK40 count: <= 40.00 pts -> 3; > 40.00 -> 1. Only ever 3 or 1. */
+export function risk40Contracts(stopDistancePoints) {
+  return stopDistancePoints <= RISK40_MAX_POINTS ? STRATEGY1_PLAN_CONTRACTS : RISK40_REDUCED_CONTRACTS;
 }
 
 /**
@@ -209,7 +242,7 @@ export function sizeStrategy1Trade({
   const side = String(direction || "").trim().toUpperCase();
   const entry = strictNumber(entryPrice);
   const stop = strictNumber(stopPrice);
-  const cfg = readRiskConfig(riskConfig);
+  const cfg = rule === SIZING_RULE.RISK40 ? readRisk40Config(riskConfig) : readRiskConfig(riskConfig);
 
   const reasons = [];
   if (!cfg.valid) reasons.push(...cfg.reasonCodes);
@@ -251,7 +284,7 @@ export function sizeStrategy1Trade({
   let contracts;
   let riskSupportedContracts = null;
   if (rule === SIZING_RULE.RISK40) {
-    contracts = risk40Contracts(riskPoints, cfg.config);
+    contracts = risk40Contracts(riskPoints);
   } else {
     const floor = budgetFloorContracts(perContract.estimated, cfg.config);
     contracts = floor.contracts;
