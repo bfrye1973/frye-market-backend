@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   decideEngine6V2, engine6V2Permission, engine6V2Enabled, engine6V2GoLimitSlot, priceVsEntryArea, isEngine6V2FinalDenial,
-  activeMoveReceipt,
+  activeMoveReceipt, engine6ActiveMoveVetoEnabled,
 } from "../logic/engine6/v2/engine6V2.js";
 import { selectEngine6PaperPermission } from "../logic/engine6/engine3V7LiveGate.js";
 import { stepWorkingOrder } from "../logic/engine28GoLimit/workingOrder.js";
@@ -41,7 +41,7 @@ const CAND = { candidateId: "C1", zoneId: "Z1", active: true };
 const OLD_TRADE = { entry: { entryTime: new Date(GO_START - 120 * MIN).toISOString() }, status: "CLOSED" };
 function decide(over = {}) {
   return decideEngine6V2({ engine3V8: v8(), engine4V8: e4(), engine29Feed: feed(), candidate: CAND, livePrice: 7350,
-    strategyTrades: [OLD_TRADE], openTradeDirection: null, killSwitch: false, nowMs: NOW, ...over });
+    strategyTrades: [OLD_TRADE], openTradeDirection: null, killSwitch: false, nowMs: NOW, activeMoveVeto: true, ...over });
 }
 const BUILT = { laneId: "minute", symbol: "ES", strategyId: "intraday_scalp@10m", engine15FastLaneExcluded: true,
   strategy1Phase4Contract: { invalidation: { candidateInvalidated: false, locationInvalidated: false } }, blockers: [], countGate: { status: "OK" } };
@@ -67,7 +67,17 @@ test("order rule (market only): inside -> MARKET; past the area -> no order for 
   assert.equal(decide({ engine3V8: v8("SHORT"), engine4V8: e4("SELLERS"), livePrice: 7360 }).action, "MARKET_ALLOW");
 });
 
-test("the one market rule: fresh RUNNING against blocks; everything else abstains", () => {
+test("owner Dec 20: the Active Move veto is OFF by default — a running move against the trade does not block", () => {
+  assert.equal(engine6ActiveMoveVetoEnabled({}), false);
+  assert.equal(engine6ActiveMoveVetoEnabled({ ENGINE6_ACTIVE_MOVE_VETO_ENABLED: "1" }), true);
+  const off = decide({ engine29Feed: feed("DOWN", "RUNNING"), activeMoveVeto: undefined });
+  assert.equal(off.action, "MARKET_ALLOW");
+  assert.equal(off.activeMoveVeto, false);
+  assert.equal(off.activeMove.reason, "ACTIVE_MOVE_VETO_OFF");
+  assert.equal(decide({ engine29Feed: feed("DOWN", "RUNNING"), activeMoveVeto: false }).action, "MARKET_ALLOW");
+});
+
+test("veto switched ON: fresh RUNNING against blocks; everything else abstains", () => {
   assert.ok(decide({ engine29Feed: feed("DOWN", "RUNNING") }).reasons.includes("OPPOSES_RUNNING_ACTIVE_MOVE"));
   assert.equal(decide({ engine29Feed: feed("DOWN", "RUNNING") }).action, "STAND_DOWN");
   const allow = {

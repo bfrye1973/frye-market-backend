@@ -28,6 +28,12 @@ Existing values reused, none new: record life 3 min (`GO_LIMIT_CONFIG.goRecordMa
 - **F04:** one validated market receipt for new entries and working limits (the extra raw running-move check is removed). Wrong-contract, future or invalid Active Move evidence abstains.
 - **F05:** Engine 3 v8 needs schema, call = GO side, GO key = zone|side|start, the Engine 22 count lock passing, and a completed 10m candle. Engine 4 v8 needs schema, `health.ok === true`, `visitActive === true` and a side-qualified CONFIRMED state. At final permission the Engine 26 candidate must still be the qualified one, and the record must be from this cycle.
 
+### v2.4 — Active Move veto OFF (owner Dec 20 2026 15:14 AZ: "Remove that rule for right now. We have to move on.")
+- Engine 6 no longer blocks a trade against a running Engine 29 Active Move. With the veto off, Engine 6 does not read Engine 29 at all.
+- Back on only with `ENGINE6_ACTIVE_MOVE_VETO_ENABLED=1` (unset = off). The code and tests for the veto stay, so it can return in one setting.
+- Engine 6 still requires Engine 3 v8 GO + Engine 4 v8 same-visit confirmation, live price inside the entry area (market only), one entry per GO, the same-cycle final checks and all inherited safety.
+- Engine 3 v8's own cage still has its Active Move lock (Engine 3's rule, not changed here).
+
 ### v2.3 — MARKET ONLY for the Sunday Dec 20 paper launch (owner Dec 19; Engine 8 agreed, #629 7873690822)
 - ChatGPT's re-audit of #972 (A–D) showed the limit path is not safe yet. Limit orders move to **Engine 8** (working order, fill proof, booking, Ironbeam limit copy), rebuilt from a rule sheet and audited before use.
 - Engine 6 v2.3: inside the entry area → MARKET; **past it → no order for now**; moved against → no order. One entry per GO (no Strategy 1 PAPER entry since the GO started; unreadable trade history = no entry).

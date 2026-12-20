@@ -7,8 +7,10 @@
 //   1. Qualified candidate: Engine 3 v8 GO (schema, call = GO side, key, Engine 22 count lock, completed 10m) + entryOk;
 //      same side / candidate / zone / visit Engine 4 v8 confirmation (schema, health, active visit, CONFIRMED, two
 //      completed bars); inherited safety (kill switch, Engine 26 candidate live and matching).
-//   2. The one market rule (owner table, #960): a fresh Engine 29 Active Move RUNNING against the trade = no entry.
-//      Fading / ended / sideways / stale / missing / wrong contract / not-yet-closed = no block (the market abstains).
+//   2. Market rule (owner table, #960): a fresh Engine 29 Active Move RUNNING against the trade = no entry.
+//      OFF since owner Dec 20 15:14 AZ ("Remove that rule for right now"); back on only with
+//      ENGINE6_ACTIVE_MOVE_VETO_ENABLED=1. When on: fading / ended / sideways / stale / missing / wrong contract /
+//      not-yet-closed = no block (the market abstains).
 //   3. The order rule at the GO, on LIVE price against v8's entryArea: inside -> MARKET; past it -> no order for now
 //      (the limit at the edge returns when Engine 8's limit path passes audit); moved against -> no order.
 //   4. One entry per GO (no Strategy 1 PAPER entry since the GO started).
@@ -27,7 +29,10 @@ export const ENGINE4_V8_RECORD_SCHEMA = "engine4.v8.record.v1";
 export const ENGINE6_V2_AUTHORITY = "engine6.v2";
 
 export const ENGINE6_V2_FLAG = "ENGINE6_V2_LIVE_ENABLED";
-export const ENGINE6_V2_VERSION = "engine6.v2.3";
+// Owner Dec 20 2026 15:14 AZ: "Remove that rule for right now." The Engine 29 Active Move veto (no entry against a
+// fresh RUNNING move) is OFF by default. Only an explicit 1/true/yes/on turns it back on.
+export const ENGINE6_ACTIVE_MOVE_VETO_FLAG = "ENGINE6_ACTIVE_MOVE_VETO_ENABLED";
+export const ENGINE6_V2_VERSION = "engine6.v2.4";
 export const ENGINE6_V2_RECORD_SCHEMA = "engine6.v2.record.v1";
 export const ENGINE6_V2_ENTRY_TYPES = Object.freeze({ MARKET: "MARKET" });
 
@@ -42,6 +47,14 @@ const MIN = 60 * 1000;
 const RECEIPT_MS = GO_LIMIT_CONFIG.goRecordMaxAgeMs;
 
 /** ON only for an explicit 1/true/yes/on. Anything else (missing, typo) = OFF. */
+export function engine6ActiveMoveVetoEnabled(env = process.env) {
+  try {
+    return ["1", "TRUE", "YES", "ON"].includes(String(env?.[ENGINE6_ACTIVE_MOVE_VETO_FLAG] ?? "").trim().toUpperCase());
+  } catch {
+    return false;
+  }
+}
+
 export function engine6V2Enabled(env = process.env) {
   try {
     return ["1", "TRUE", "YES", "ON"].includes(String(env?.[ENGINE6_V2_FLAG] ?? "").trim().toUpperCase());
@@ -239,10 +252,10 @@ function tradeEntryMs(t) {
  * @returns record { action: MARKET_ALLOW | STAND_DOWN, ... }
  */
 export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Feed = null, candidate = null, livePrice = null,
-  strategyTrades = null, openTradeDirection = null, killSwitch = false, nowMs = null } = {}) {
+  strategyTrades = null, openTradeDirection = null, killSwitch = false, nowMs = null, activeMoveVeto = false } = {}) {
   const now = num(nowMs);
   const out = {
-    schema: ENGINE6_V2_RECORD_SCHEMA, version: ENGINE6_V2_VERSION, flag: ENGINE6_V2_FLAG, mode: "MARKET_ONLY",
+    schema: ENGINE6_V2_RECORD_SCHEMA, version: ENGINE6_V2_VERSION, flag: ENGINE6_V2_FLAG, mode: "MARKET_ONLY", activeMoveVeto: activeMoveVeto === true,
     evaluatedAtMs: now, evaluatedAt: now === null ? null : new Date(now).toISOString(), checkId: null, final: false,
     action: "STAND_DOWN", entryType: null, side: null, goKey: null, entryArea: null, livePrice: num(livePrice),
     priceVsEntryArea: null, expiresAtMs: null, visitId: null, identity: null, marketVote: null, activeMove: null,
@@ -263,7 +276,8 @@ export function decideEngine6V2({ engine3V8 = null, engine4V8 = null, engine29Fe
       goKey: go?.active === true ? str(go.key) : null, entryArea: v8?.entryArea ?? null });
     out.checkId = `${out.goKey ?? "NO_GO"}@${now}`;
 
-    const am = activeMoveReceipt(engine29Feed, { nowMs: now });
+    // The Active Move veto is OFF unless switched on (owner Dec 20). OFF = Engine 29 is not read at all.
+    const am = activeMoveVeto === true ? activeMoveReceipt(engine29Feed, { nowMs: now }) : { receipt: null, reason: "ACTIVE_MOVE_VETO_OFF" };
     out.activeMove = am.receipt ? { state: am.receipt.state, phase: am.receipt.phase, fresh: am.receipt.healthy, reason: am.reason } : { reason: am.reason };
 
     if (!v8) return deny("ENGINE3_V8_MISSING");
