@@ -9,7 +9,7 @@
 //   --bars-file <file>  10m bars JSON array [{time,open,high,low,close}] instead of the live feed
 //   --out <file>        output JSONL (default $ENGINE22_HINDSIGHT_OUT or
 //                       /var/data/replay/engine22/backtest/hindsight-minute-minor-2026-10-20_2026-12-18.jsonl)
-//   --w4-overlap RULEBOOK|OWNER_ACCEPTED   W4 kill line policy (default RULEBOOK)
+//   --w4-overlap RULEBOOK|OWNER_ACCEPTED   W4 kill line policy (default: the owner file w4Overlap.policy, else RULEBOOK)
 //   --dry-run           build and print the summary, write nothing
 // Bars: the ES live-contract feed (same frame as the owner's prices: /api/v1/futures/ohlc?symbol=ES, no continuous),
 // 10m, from 60 days before the window to the window end. The job fails if the feed's contract is not the one in the

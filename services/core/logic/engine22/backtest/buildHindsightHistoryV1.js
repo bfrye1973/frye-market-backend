@@ -302,6 +302,7 @@ export function buildHindsightHistoryV1({ ownerDoc, bars, options = {} } = {}) {
     confirmRatio: ownerDoc.confirmation?.ratio ?? HINDSIGHT_DEFAULTS.confirmRatio,
     minPts: { ...HINDSIGHT_DEFAULTS.minPts, ...(ownerDoc.confirmation?.minPts ?? {}) },
     searchHours: ownerDoc.narrowing?.searchHours ?? HINDSIGHT_DEFAULTS.searchHours,
+    w4OverlapPolicy: ownerDoc.w4Overlap?.policy ?? HINDSIGHT_DEFAULTS.w4OverlapPolicy,
     ...options,
   };
   if (!["RULEBOOK", "OWNER_ACCEPTED"].includes(cfg.w4OverlapPolicy)) throw fail("BAD_OPTION", `w4OverlapPolicy ${cfg.w4OverlapPolicy}`);

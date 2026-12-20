@@ -194,6 +194,8 @@ test("countKilled: true from the first 10m close past the kill line, before the 
   assert.ok(bars[ki].close > 4800 && bars[ki - 1].close <= 4800);
   assert.ok(w4.filter((l) => barIdx(l.barUtc) < ki).every((l) => !l.countKilled));
   assert.ok(lines.filter((l) => l.degree === "MINUTE" && l.wave === "W5").every((l) => !l.countKilled));
+  const viaFile = { ...doc, w4Overlap: { policy: "OWNER_ACCEPTED" } };
+  assert.deepEqual(build(viaFile, bars).lines, build(doc, bars, { w4OverlapPolicy: "OWNER_ACCEPTED" }).lines);
   const acc = build(doc, bars, { w4OverlapPolicy: "OWNER_ACCEPTED" }).lines.filter((l) => l.degree === "MINUTE" && l.wave === "W4");
   assert.ok(acc.every((l) => !l.countKilled && l.invalidation.price === 4860 && l.invalidation.rulebookLine === 4800));
 });
@@ -221,8 +223,12 @@ test("the repo owner file (owner labels, no bars) is valid and matches the sheet
   assert.equal(doc.source, "OWNER_LABELS_HINDSIGHT");
   const by = (d) => doc.points.filter((p) => p.degree === d).map((p) => p.price);
   assert.deepEqual(by("MINOR"), [7977.25, 7670, 7975.5, 6964.25, 7508, 6922.25]);
-  assert.deepEqual(by("MINUTE"), [7964.25, 7724, 7899.75, 7393.5, 7749, 6964.25, 7383.25, 7047.75, 7508, 7385, 7501.75, 7052.5, 7182.5, 6922.25]);
-  assert.equal(doc.confirmation.status, "PROPOSED_OWNER_TO_CONFIRM");
+  assert.deepEqual(by("MINUTE"), [7964.25, 7724, 7899.75, 7393.5, 7749, 6964.25, 7383.25, 7047.75, 7508, 7385, 7501.75, 7052.5, 7193.25, 6922.25]);
+  assert.equal(doc.confirmation.status, "OWNER_APPROVED");
+  assert.equal(doc.confirmation.ownerApproval.words, "Let's do that 23.6 rule to start with");
+  assert.equal(doc.w4Overlap.policy, "OWNER_ACCEPTED");
+  const iv = doc.points.find((p) => p.id === "minute-iv-1211");
+  assert.deepEqual([iv.price, iv.timeAz, iv.ownerHandPrice, iv.ownerHandTimeAz], [7193.25, "09:30", 7191.5, "09:15"]);
   assert.ok(!("bars" in doc));
 });
 
@@ -241,7 +247,7 @@ test("running rows (Minor 1 up, Minute (i) up high so far 7383.75) are never wav
   assert.equal(tail.wave, "W1"); assert.equal(tail.direction, "UP"); assert.equal(tail.lastPoint.id, "n5"); assert.equal(tail.complete, false);
 });
 
-test("confirmation rule is config (owner not confirmed yet): defaults 0.236 / 10 / 25, overridable", () => {
+test("confirmation rule is config (owner approved 12/20 11:34 AZ): 0.236 / 10 / 25, overridable", () => {
   const def = build().meta;
   assert.deepEqual(def.confirmation.minPts, { MINUTE: 10, MINOR: 25 }); assert.equal(def.confirmation.ratio, 0.236);
   const strict = build(makeDoc(), makeBars(), { confirmRatio: 0.382 }).meta;

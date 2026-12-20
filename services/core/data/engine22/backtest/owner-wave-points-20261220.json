@@ -16,10 +16,16 @@
   },
   "window": { "fromAz": "2026-10-20", "toAz": "2026-12-18" },
   "confirmation": {
-    "status": "PROPOSED_OWNER_TO_CONFIRM",
+    "status": "OWNER_APPROVED",
+    "ownerApproval": { "atAz": "2026-12-20 11:34", "words": "Let's do that 23.6 rule to start with" },
     "rule": "A point appears only after a closed 10m bar CLOSES away from it by at least ratio x the length of the wave it ends, and at least minPts.",
     "ratio": 0.236,
     "minPts": { "MINUTE": 10, "MINOR": 25 }
+  },
+  "w4Overlap": {
+    "policy": "OWNER_ACCEPTED",
+    "ownerApproval": { "atAz": "2026-12-20 11:37", "words": "11/12 its barley that is fine", "about": "Minute (iv) 11/12 7749.00 above Minute (i) 7724.00" },
+    "effect": "When the owner's own W4 point is in W1 territory, the W4 kill line is the W3 start (not the W1 end). Other W4s keep the W1 end."
   },
   "narrowing": { "searchHours": 3, "timeframe": "10m", "rule": "the 10m bar whose high (High point) or low (Low point) equals the price exactly; nearest to the owner hour, earlier on a tie; none = build fails" },
   "counts": {
@@ -68,7 +74,7 @@
       "ends": { "count": "MINUTE-DOWN-1202", "wave": "W2" }, "starts": { "count": "MINUTE-DOWN-1202", "wave": "W3" } },
     { "id": "minute-iii-1211", "degree": "MINUTE", "label": "(iii)", "hl": "LOW", "dateAz": "2026-12-11", "timeAz": "01:00", "price": 7052.50, "inside": "Minor 5",
       "ends": { "count": "MINUTE-DOWN-1202", "wave": "W3" }, "starts": { "count": "MINUTE-DOWN-1202", "wave": "W4" } },
-    { "id": "minute-iv-1211", "degree": "MINUTE", "label": "(iv)", "hl": "HIGH", "dateAz": "2026-12-11", "timeAz": "10:00", "price": 7182.50, "inside": "Minor 5",
+    { "id": "minute-iv-1211", "degree": "MINUTE", "label": "(iv)", "hl": "HIGH", "dateAz": "2026-12-11", "timeAz": "09:30", "price": 7193.25, "ownerHandPrice": 7191.50, "ownerHandTimeAz": "09:15", "inside": "Minor 5", "note": "owner 12/20 11:37 AZ: 'change to 12/11 9:15 am 7191.50'; the feed has no 7191.50 bar, its high of that bounce is 7193.25 on the 09:30 AZ 10m bar (was 7182.50 @ 10:00)",
       "ends": { "count": "MINUTE-DOWN-1202", "wave": "W4" }, "starts": { "count": "MINUTE-DOWN-1202", "wave": "W5" } },
     { "id": "minute-v-1215", "degree": "MINUTE", "label": "(v)", "hl": "LOW", "dateAz": "2026-12-15", "timeAz": "18:00", "price": 6922.25, "inside": "Minor 5",
       "ends": { "count": "MINUTE-DOWN-1202", "wave": "W5" }, "starts": { "count": "MINUTE-UP-1215", "wave": "W1" } }
