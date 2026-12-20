@@ -88,10 +88,15 @@ test("real entry: risk 40.25 from the market fill -> 1 contract with a P1-only p
     assert.ok(trade, "journal trade with 1 contract");
     assert.equal(trade.openingPlan.threeBlockManagement.blocks.length, 1);
     assert.equal(trade.openingPlan.threeBlockManagement.blocks[0].targetId, "T1");
-    // Engine 10 risk basis follows the 1-contract size (R stays right)
+    // Engine 10 risk basis = Engine 7's ACTUAL risk at the real entry (#987), not planned risk rescaled.
+    // 40.25 pts x $5 = $201.25 gross; + $2.50 est. slippage + $1.50 commission = $205.25 estimated.
+    // (Before #987 this test expected 200 = the planned 600 / 3, which understated the real risk.)
     const rb = trade.riskBasis ?? trade.engine7RiskBasis ?? trade.risk ?? {};
     const frozen = rb.frozenOpeningRiskDollars ?? rb.estimatedTotalRiskDollars;
-    assert.equal(frozen, 200, "600 for 3 contracts -> 200 for 1: " + JSON.stringify(rb));
+    assert.equal(frozen, 205.25, "actual 1-contract risk at the fill: " + JSON.stringify(rb));
+    assert.equal(rb.rawRiskPerContract, 201.25);
+    assert.equal(rb.engine7FinalContracts, 1);
+    assert.equal(e.engine7ActualSizing?.basis ?? r.engine7ActualSizing?.basis ?? "ACTUAL", "ACTUAL");
   });
 });
 
@@ -116,6 +121,41 @@ test("a ticket without Engine 9's plan and risk > 40 is refused (never 1 contrac
     const r = await paper.executeTradeTicket(t);
     assert.equal(r.ok, false);
     assert.equal(r.reason, "RISK40_SINGLE_CONTRACT_NEEDS_ENGINE9_PLAN");
+  });
+});
+
+test("#987: planned 1 but real risk <= 40 -> back to 3 contracts on the 3-block plan (Engine 7 ACTUAL decides)", async () => {
+  await withPaper(true, async ({ paper, orders, ledger }) => {
+    const r = await paper.executeTradeTicket(ticket("R40-UP", 1030, { qty: 1, contracts: 1, requestedQuantity: 1, engine7FinalContracts: 1 }));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const o = orders().find((x) => x.idempotencyKey === "R40-UP") ?? orders().at(-1);
+    assert.equal(qtyOf(o), 3, "30 pts from the real entry -> 3");
+    const e = ledger()["R40-UP"];
+    assert.equal(e.filledQty, 3);
+  });
+});
+
+test("#987: Engine 7 sizes 3 but the plan holds 1 block -> refused at the fill (never an unmanaged contract)", async () => {
+  await withPaper(true, async ({ paper }) => {
+    const one = [{ blockId: "BLOCK_1", targetId: "T1", contracts: 1, targetPrice: 950, afterExitAction: "CLOSE_REMAINDER" }];
+    const r = await paper.executeTradeTicket(ticket("R40-MM", 1030, { threeBlockManagement: { enabled: true, totalContracts: 1, blocks: one }, blocks: one }));
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, "REJECTED_SIZE_PLAN_MISMATCH");
+    assert.equal(r.contracts, 3);
+    assert.equal(r.plannedContracts, 1);
+  });
+});
+
+test("#987: a 3-contract trade journals Engine 7's ACTUAL risk (40.00 pts -> $600 gross, $612 est.)", async () => {
+  await withPaper(true, async ({ paper, journal }) => {
+    const r = await paper.executeTradeTicket(ticket("R40-RISK3", 1040));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const trade = journal().find((x) => JSON.stringify(x).includes("R40-RISK3"));
+    assert.ok(trade, "journal trade");
+    const rb = trade.riskBasis ?? trade.engine7RiskBasis ?? trade.risk ?? {};
+    assert.equal(rb.rawRiskPerContract, 200);
+    assert.equal(rb.frozenOpeningRiskDollars ?? rb.estimatedTotalRiskDollars, 612);
+    assert.equal(rb.engine7FinalContracts, 3);
   });
 });
 

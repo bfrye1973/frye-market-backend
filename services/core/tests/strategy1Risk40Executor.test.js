@@ -1,5 +1,5 @@
-// 40-point rule (owner Dec 9, built Dec 19): Engine 8 never trades a size that doesn't match
-// the plan's contracts (switch on). Synthetic prices; no orders are created here.
+// 40-point rule (owner Dec 9, built Dec 19; moved to the fill in #987): the size-vs-plan check runs at the
+// fill on Engine 7's ACTUAL size, not before it. Synthetic prices; no orders are created here.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -39,13 +39,15 @@ test("switch ON: 1 contract with a 1-block plan is prepared", () => {
 test("switch ON: 3 contracts with a 3-block plan is prepared", () => {
   assert.equal(prepare({ finalContracts: 3, blocks: [B(1), B(2), B(3)], flag: true }).status, "READY_FOR_PAPER_EXECUTION_CALL");
 });
-test("switch ON: 1 contract with a 3-block plan is refused (no wrong plan)", () => {
+// #987: the size is decided at the fill by Engine 7 (ACTUAL, real entry) and checked against the
+// Engine 9 plan there (strategy1Risk40RealEntry.test.js). The planned count before the fill is only a
+// preview, so it is no longer compared with the plan here (a planned 1 can still become 3 at the fill).
+test("switch ON: planned 1 with a 3-block plan is prepared (size decided at the fill)", () => {
   const r = prepare({ finalContracts: 1, blocks: [B(1), B(2), B(3)], flag: true });
-  assert.equal(r.status, "REJECTED_SIZE_PLAN_MISMATCH");
-  assert.equal(r.orderCreated, false);
+  assert.equal(r.status, "READY_FOR_PAPER_EXECUTION_CALL");
 });
-test("switch ON: 3 contracts with a 1-block plan is refused (never 3 by default)", () => {
-  assert.equal(prepare({ finalContracts: 3, blocks: [B(1)], flag: true }).status, "REJECTED_SIZE_PLAN_MISMATCH");
+test("switch ON: planned 3 with a 1-block plan is prepared (the fill check refuses a real mismatch)", () => {
+  assert.equal(prepare({ finalContracts: 3, blocks: [B(1)], flag: true }).status, "READY_FOR_PAPER_EXECUTION_CALL");
 });
 test("switch OFF: unchanged (no size/plan check)", () => {
   assert.equal(prepare({ finalContracts: 1, blocks: [B(1), B(2), B(3)], flag: false }).status, "READY_FOR_PAPER_EXECUTION_CALL");
