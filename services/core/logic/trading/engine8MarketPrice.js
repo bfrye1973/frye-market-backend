@@ -34,9 +34,10 @@ export function expectedEsContract(env = process.env) {
 }
 
 // Pure: choose the fill price from 1m bars. Bar time = the bar's OPEN time.
+// barMs: bar length (default 1 minute, as live). The backtest passes 5 minutes for days with no 1m bars.
 export function selectMarketFill({
   bars, resolvedSymbol = null, nowMs = Date.now(),
-  maxAgeMs = DEFAULT_MAX_AGE_MS, expectedContract = expectedEsContract(),
+  maxAgeMs = DEFAULT_MAX_AGE_MS, expectedContract = expectedEsContract(), barMs = BAR_MS,
 } = {}) {
   const contract = resolvedSymbol ? String(resolvedSymbol).trim().toUpperCase() : null;
   if (!Array.isArray(bars) || bars.length === 0) {
@@ -53,13 +54,13 @@ export function selectMarketFill({
     const openMs = epochMs(bar?.time ?? bar?.t ?? bar?.timestamp);
     const close = num(bar?.close ?? bar?.c);
     if (openMs === null || close === null || close <= 0) continue;
-    if (openMs + BAR_MS > nowMs) continue; // still forming: not a closed bar
+    if (openMs + barMs > nowMs) continue; // still forming: not a closed bar
     if (!last || openMs > last.openMs) last = { openMs, close };
   }
   if (!last) {
     return { ok: false, reason: "MARKET_PRICE_UNAVAILABLE", detail: "NO_CLOSED_VALID_1M_BAR", contract };
   }
-  const closedAtMs = last.openMs + BAR_MS;
+  const closedAtMs = last.openMs + barMs;
   const ageMs = nowMs - closedAtMs;
   if (ageMs > maxAgeMs) {
     return {
