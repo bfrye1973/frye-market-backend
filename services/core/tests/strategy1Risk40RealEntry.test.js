@@ -88,10 +88,27 @@ test("real entry: risk 40.25 from the market fill -> 1 contract with a P1-only p
     assert.ok(trade, "journal trade with 1 contract");
     assert.equal(trade.openingPlan.threeBlockManagement.blocks.length, 1);
     assert.equal(trade.openingPlan.threeBlockManagement.blocks[0].targetId, "T1");
-    // Engine 10 risk basis follows the 1-contract size (R stays right)
+    // Engine 10 risk basis = Engine 7's ACTUAL risk at the real entry (#987), not planned risk rescaled.
+    // 40.25 pts x $5 = $201.25 gross; + $2.50 est. slippage + $1.50 commission = $205.25 estimated.
+    // (Before #987 this test expected 200 = the planned 600 / 3, which understated the real risk.)
     const rb = trade.riskBasis ?? trade.engine7RiskBasis ?? trade.risk ?? {};
     const frozen = rb.frozenOpeningRiskDollars ?? rb.estimatedTotalRiskDollars;
-    assert.equal(frozen, 200, "600 for 3 contracts -> 200 for 1: " + JSON.stringify(rb));
+    assert.equal(frozen, 205.25, "actual 1-contract risk at the fill: " + JSON.stringify(rb));
+    assert.equal(rb.rawRiskPerContract, 201.25);
+    assert.equal(rb.engine7FinalContracts, 1);
+    // The persisted ACTUAL record on the saved order (the ledger's delivery copy is cleared once the
+    // journal completes, by design), plus the journal's risk basis checked above (#987 finding 3).
+    for (const a of [o.engine7ActualSizing]) {
+      assert.ok(a, "persisted engine7ActualSizing");
+      assert.equal(a.basis, "ACTUAL");
+      assert.equal(a.rule, "RISK40");
+      assert.equal(a.entryPrice, 1000);
+      assert.equal(a.stopPrice, 1040.25);
+      assert.equal(a.riskPoints, 40.25);
+      assert.equal(a.contracts, 1);
+      assert.equal(a.totalRiskGross, 201.25);
+      assert.equal(a.totalRiskEstimated, 205.25);
+    }
   });
 });
 
@@ -117,6 +134,82 @@ test("a ticket without Engine 9's plan and risk > 40 is refused (never 1 contrac
     assert.equal(r.ok, false);
     assert.equal(r.reason, "RISK40_SINGLE_CONTRACT_NEEDS_ENGINE9_PLAN");
   });
+});
+
+test("#987: planned 1 but real risk <= 40 -> back to 3 contracts on the 3-block plan (Engine 7 ACTUAL decides)", async () => {
+  await withPaper(true, async ({ paper, orders, ledger }) => {
+    const r = await paper.executeTradeTicket(ticket("R40-UP", 1030, { qty: 1, contracts: 1, requestedQuantity: 1, engine7FinalContracts: 1 }));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const o = orders().find((x) => x.idempotencyKey === "R40-UP") ?? orders().at(-1);
+    assert.equal(qtyOf(o), 3, "30 pts from the real entry -> 3");
+    const e = ledger()["R40-UP"];
+    assert.equal(e.filledQty, 3);
+  });
+});
+
+test("#987: Engine 7 sizes 3 but the plan holds 1 block -> refused at the fill (never an unmanaged contract)", async () => {
+  await withPaper(true, async ({ paper }) => {
+    const one = [{ blockId: "BLOCK_1", targetId: "T1", contracts: 1, targetPrice: 950, afterExitAction: "CLOSE_REMAINDER" }];
+    const r = await paper.executeTradeTicket(ticket("R40-MM", 1030, { threeBlockManagement: { enabled: true, totalContracts: 1, blocks: one }, blocks: one }));
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, "REJECTED_SIZE_PLAN_MISMATCH");
+    assert.equal(r.contracts, 3);
+    assert.equal(r.plannedContracts, 1);
+  });
+});
+
+test("#987: a 3-contract trade journals Engine 7's ACTUAL risk (40.00 pts -> $600 gross, $612 est.)", async () => {
+  await withPaper(true, async ({ paper, journal }) => {
+    const r = await paper.executeTradeTicket(ticket("R40-RISK3", 1040));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const trade = journal().find((x) => JSON.stringify(x).includes("R40-RISK3"));
+    assert.ok(trade, "journal trade");
+    const rb = trade.riskBasis ?? trade.engine7RiskBasis ?? trade.risk ?? {};
+    assert.equal(rb.rawRiskPerContract, 200);
+    assert.equal(rb.frozenOpeningRiskDollars ?? rb.estimatedTotalRiskDollars, 612);
+    assert.equal(rb.engine7FinalContracts, 3);
+  });
+});
+
+// LONG at the market (1000) with the stop `stop` below.
+const longTicket = (k, stop, extra = {}) => ticket(k, stop, {
+  direction: "LONG", side: "BUY", entry: { price: 1010 },
+  officialTargets: targets3().map((t) => ({ ...t, price: 2000 - t.price })),
+  ...extra,
+});
+
+test("LONG market entry: 40.00 -> 3, 40.25 -> 1 with P1-only plan; ACTUAL record persisted", async () => {
+  await withPaper(true, async ({ paper, orders }) => {
+    const r3 = await paper.executeTradeTicket(longTicket("R40-LONG3", 960));
+    assert.equal(r3.ok, true, JSON.stringify(r3));
+    const o3 = orders().find((x) => x.idempotencyKey === "R40-LONG3");
+    assert.equal(qtyOf(o3), 3);
+    assert.equal(o3.engine7ActualSizing.riskPoints, 40);
+    assert.equal(o3.engine7ActualSizing.direction, "LONG");
+
+    const r1 = await paper.executeTradeTicket(longTicket("R40-LONG1", 959.75));
+    assert.equal(r1.ok, true, JSON.stringify(r1));
+    const o1 = orders().find((x) => x.idempotencyKey === "R40-LONG1");
+    assert.equal(qtyOf(o1), 1);
+    assert.equal(o1.blocks.length, 1);
+    assert.equal(o1.blocks[0].targetId, "T1");
+    assert.equal(o1.engine7ActualSizing.contracts, 1);
+    assert.equal(o1.engine7ActualSizing.totalRiskGross, 201.25);
+  });
+});
+
+test("LONG limit entry: risk measured from the limit price (995 -> stop 955 = 40.00 -> 3)", async () => {
+  process.env.ENGINE6_GO_LIMIT_BACKUP_ENABLED = "1";
+  await withPaper(true, async ({ paper, orders }) => {
+    const r = await paper.executeTradeTicket(longTicket("R40-LONGL", 955, { entryType: "RETEST_LIMIT", goKey: "G2",
+      limitFill: { price: 995, barCloseTime: new Date(Date.now() - 30000).toISOString(), contract: "ESH99" } }));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.avgPrice, 995);
+    const o = orders().find((x) => x.idempotencyKey === "R40-LONGL");
+    assert.equal(qtyOf(o), 3, "40.00 from the limit 995 -> 3 (from the market 1000 it would be 45 -> 1)");
+    assert.equal(o.engine7ActualSizing.entryPrice, 995);
+  });
+  delete process.env.ENGINE6_GO_LIMIT_BACKUP_ENABLED;
 });
 
 test("no valid stop at the real entry (stop on the wrong side of the fill) -> no fill", async () => {
