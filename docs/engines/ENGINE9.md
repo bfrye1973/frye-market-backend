@@ -70,7 +70,11 @@ The stop in each state:
 Nothing in Engine 9 changes for Sunday Dec 20. Today Engine 8 applies Engine 9's `toStrategy1SingleContractP1Plan` tool at the fill. Then:
 1. **2-contract plan (R13).** Engine 9 builds the plan from Engine 7's approved size: 3 → C1 at P1, C2 + C3 at P2; **2 → C1 at P1, C2 at P2**; 1 → C1 at P1. This also closes finding CG5: today an Engine 7 approval of 2 is refused by Engine 8 (`REJECTED_SIZE_PLAN_MISMATCH`) because the plan is always 3 blocks. *To confirm with Brian: the 2-contract plan uses the same halfway breakeven (R4) and, after P1, the same 50% lock (R5) on C2.*
 2. **New plan ID for 3 → 1 (R14).** The new `planId` links back with `parentPlanId`. The goldens CG3 / P7 that pin "same planId" today are changed on purpose in that PR.
-3. **Engine 9 builds the 1-contract plan itself.** Engine 8 gives Engine 9 the real fill price and the real-fill risk, and Engine 9 returns the official plan for that fill (1 contract above 40.00 pts; otherwise the approved size). Engine 8 stops reshaping plans; it only places the order and records the fill. Engine 9 stays out of sizing: the 40-pt cut is the owner's rule R9, applied where the real fill is known. Who owns the cut (Engine 8 or Engine 7B) is to be agreed with the Engine 7 / Engine 8 managers, and their goldens (CG3–CG5) must still pass.
+3. **Engine 9 builds the 1-contract plan itself.** **Settled (Engine 7, Dec 19 19:41; PR #992, approved by Engine 8):**
+   - **Engine 7 decides the contract count at the real fill** (the 40-pt rule), and Engine 8 asks Engine 7 for it.
+   - **Engine 9 builds the plan for whatever count Engine 7 decides:** 3, 2 (R13) or 1.
+   - Engine 8 stops reshaping plans; it only places the order and records the fill. Engine 9 never sizes.
+   - The goldens CG3–CG5 are updated on purpose when #992 and Plan v2 land.
 
 ## Code today (v1) and known problems
 - **Plan:** `services/core/logic/engine9/v1/buildOfficialManagementPlan.js` (built in `jobs/buildStrategySnapshot.js`). Strategy 1 uses the `PHASE_8A` path. About 640 lines are a legacy path that can't trade.
@@ -137,6 +141,7 @@ Stage 1 (#988): golden G1–G8, golden plan P1–P8, reproducers R1/R2/J/P9 (`to
 
 ## Change log
 - 2026-12-19: file created (draft rule sheet). Claude Engine 9 Manager.
+- 2026-12-19 19:41: Engine 7: the 40-pt count at the real fill is Engine 7's (PR #992); Engine 9 builds the plan for that count.
 - 2026-12-19 19:37: Brian, after-Sunday items → R13 (2-contract plan), R14 (new planId for 3 → 1, decides D3), Engine 9 builds the 1-contract plan itself.
 - 2026-12-19: ChatGPT Engine 9 review of #988 @ 7ff2aac (PASS WITH FOCUSED CHANGES):
   - R9 corrected (≤ 40 keeps Engine 7's size; the rule only lowers it);
