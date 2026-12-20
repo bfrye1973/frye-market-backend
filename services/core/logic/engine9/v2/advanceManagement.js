@@ -22,8 +22,10 @@ const STALE_FEED_MS = 5 * MIN;
 
 const num = (v) => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 const up = (v) => String(v ?? "").trim().toUpperCase();
-const minuteOf = (ms) => Math.floor(ms / MIN) * MIN;
-const nextFullMinute = (ms) => minuteOf(ms) + MIN;
+// Bars are 1m in live trading. A backtest may pass 5m bars (barMs = 300000) where 1m bars don't exist;
+// every time rule below (closed bar, next bar, gaps) then works in whole bars of that length.
+const floorTo = (ms, barMs) => Math.floor(ms / barMs) * barMs;
+const minuteOf = (ms) => floorTo(ms, MIN);
 
 // ---------- the trade as Engine 10 records it ----------
 export function readTrade(trade) {
@@ -84,17 +86,17 @@ function stopReasonOf(s) {
 
 // ---------- bars ----------
 // Closed, valid, de-duplicated, in time order. A minute with two different OHLC rows is a conflict.
-export function cleanBars(rawBars, nowMs) {
+export function cleanBars(rawBars, nowMs, barMs = MIN) {
   const byMinute = new Map();
   const problems = [];
   for (const b of Array.isArray(rawBars) ? rawBars : []) {
     const timeMs = num(b?.timeMs) ?? (num(b?.time) !== null ? (num(b.time) > 1e12 ? num(b.time) : num(b.time) * 1000) : null);
-    const bar = { timeMs: timeMs === null ? null : minuteOf(timeMs), open: num(b?.open), high: num(b?.high), low: num(b?.low), close: num(b?.close) };
+    const bar = { timeMs: timeMs === null ? null : floorTo(timeMs, barMs), open: num(b?.open), high: num(b?.high), low: num(b?.low), close: num(b?.close) };
     if (bar.timeMs === null || [bar.open, bar.high, bar.low, bar.close].some((v) => v === null) || bar.high < bar.low) {
       problems.push({ type: "BAR_INVALID", bar: b });
       continue;
     }
-    if (bar.timeMs + MIN > nowMs) continue; // still forming
+    if (bar.timeMs + barMs > nowMs) continue; // still forming
     const prev = byMinute.get(bar.timeMs);
     if (prev && (prev.open !== bar.open || prev.high !== bar.high || prev.low !== bar.low || prev.close !== bar.close)) {
       problems.push({ type: "BAR_CONFLICT", timeMs: bar.timeMs });
@@ -152,11 +154,12 @@ function addFlag(s, flag, alerts) {
  * @param {number} o.nowMs
  * @param {object} o.policy            readPolicy() from rules.js
  * @param {function} [o.isExpectedGap] (fromMs, toMs) => true if every minute in the gap is outside the ES session
+ * @param {number} [o.barMs]          bar length: 60000 (live, default) or 300000 (backtest weeks without 1m bars)
  * @param {object} [o.seed]            first-time only, used only when the bars from entry are missing:
  *                                     { stop, halfwayArmedAtMs } from v1 / Ironbeam (tightest known)
  * @returns {{ state, effects, alerts, status, reasons }}
  */
-export function advanceManagement({ state, trade, feed, nowMs, policy, isExpectedGap = () => false, seed = {} }) {
+export function advanceManagement({ state, trade, feed, nowMs, policy, isExpectedGap = () => false, seed = {}, barMs = MIN }) {
   const t = readTrade(trade);
   const alerts = [];
   const reasons = [];
@@ -169,7 +172,8 @@ export function advanceManagement({ state, trade, feed, nowMs, policy, isExpecte
 
   const first = !state;
   const s = first ? newState(t) : structuredClone(state);
-  if (s.stateVersion !== STATE_VERSION || s.tradeId !== t.tradeId) {
+  if (first) s.barMs = barMs;
+  if (s.stateVersion !== STATE_VERSION || s.tradeId !== t.tradeId || (s.barMs ?? MIN) !== barMs) {
     return { state, effects: [], alerts: [{ type: "STATE_MISMATCH", tradeId: t.tradeId }], status: "STATE_MISMATCH", reasons: ["STATE_VERSION_OR_TRADE_MISMATCH"] };
   }
 
@@ -201,19 +205,19 @@ export function advanceManagement({ state, trade, feed, nowMs, policy, isExpecte
     addFlag(s, { type: "CONTRACT_MISMATCH", tradeContract: t.contract, feedContract: feed?.resolvedSymbol ?? null, timeMs: minuteOf(nowMs) }, alerts);
     return { state: s, effects: [], alerts, status: "CONTRACT_MISMATCH", reasons: ["BARS_NOT_FROM_TRADE_CONTRACT"] };
   }
-  const { bars, problems } = cleanBars(feed?.bars, nowMs);
+  const { bars, problems } = cleanBars(feed?.bars, nowMs, barMs);
   if (problems.some((p) => p.type === "BAR_CONFLICT")) {
     addFlag(s, { type: "BAR_CONFLICT", timeMs: problems.find((p) => p.type === "BAR_CONFLICT").timeMs }, alerts);
     return { state: s, effects: [], alerts, status: "BAR_CONFLICT", reasons: ["TWO_DIFFERENT_BARS_FOR_ONE_MINUTE"] };
   }
   const latest = bars.length ? bars[bars.length - 1].timeMs : null;
-  if (latest === null || nowMs - (latest + MIN) > STALE_FEED_MS) {
+  if (latest === null || nowMs - (latest + barMs) > STALE_FEED_MS) {
     addFlag(s, { type: "SOURCE_STALE", timeMs: minuteOf(nowMs), latestBarMs: latest }, alerts);
     return { state: s, effects: [], alerts, status: "SOURCE_STALE", reasons: ["NO_FRESH_CLOSED_1M_BAR"] };
   }
 
   // 3. First time: where to start, and is the history complete?
-  const firstEligibleMs = nextFullMinute(t.entryMs); // the fill's own minute is partly before entry
+  const firstEligibleMs = floorTo(t.entryMs, barMs) + barMs; // the fill's own bar is partly before entry
   if (first) {
     const afterEntry = bars.filter((b) => b.timeMs >= firstEligibleMs);
     const verified = afterEntry.length > 0 && afterEntry[0].timeMs === firstEligibleMs;
@@ -221,10 +225,10 @@ export function advanceManagement({ state, trade, feed, nowMs, policy, isExpecte
     if (!verified) {
       // The bars from entry are gone (e.g. trade older than the source window). Start from the tightest
       // known stop (seed), never invent the missing extremes, alert, then manage the bars that exist (D2).
-      addFlag(s, { type: "COVERAGE_GAP", fromMs: firstEligibleMs, toMs: (afterEntry[0]?.timeMs ?? latest + MIN) - MIN, outcome: "EXECUTION_OUTCOME_UNKNOWN", at: "BOOTSTRAP" }, alerts);
+      addFlag(s, { type: "COVERAGE_GAP", fromMs: firstEligibleMs, toMs: (afterEntry[0]?.timeMs ?? latest + barMs) - barMs, outcome: "EXECUTION_OUTCOME_UNKNOWN", at: "BOOTSTRAP" }, alerts);
       // Seeds (v1's durable breakeven record, a known tighter stop) fill in ONLY what the missing bars
       // would have shown: a breakeven armed before the first bar we still have. Never looser.
-      const firstAvailableMs = afterEntry[0]?.timeMs ?? latest + MIN;
+      const firstAvailableMs = afterEntry[0]?.timeMs ?? latest + barMs;
       const seedArm = num(seed?.halfwayArmedAtMs);
       if (seedArm !== null && seedArm < firstAvailableMs) {
         s.halfwayArmedAtBarMs = seedArm;
@@ -233,15 +237,15 @@ export function advanceManagement({ state, trade, feed, nowMs, policy, isExpecte
       if (num(seed?.stop) !== null) s.currentStop = tighterStop(t.direction, s.currentStop, num(seed.stop));
       s.stopReason = stopReasonOf(s);
       if (policy.coverageGap === "HOLD") return { state: s, effects: [], alerts, status: "HOLD_COVERAGE_GAP", reasons: ["BOOTSTRAP_UNVERIFIED"] };
-      s.cursorMs = (afterEntry[0]?.timeMs ?? latest + MIN) - MIN;
+      s.cursorMs = (afterEntry[0]?.timeMs ?? latest + barMs) - barMs;
     } else {
-      s.cursorMs = firstEligibleMs - MIN;
+      s.cursorMs = firstEligibleMs - barMs;
     }
   }
 
   // Bars already covered by the journal's last booked event (exits Engine 9 did not request in this
   // state, e.g. booked by v1 before cutover) only build the best-profit record (v1 parity).
-  const replayUntilMs = first && t.lastEventMs !== null ? nextFullMinute(t.lastEventMs) : null;
+  const replayUntilMs = first && t.lastEventMs !== null ? floorTo(t.lastEventMs, barMs) + barMs : null;
 
   const effects = [];
   const p1 = t.blocks[0].targetPrice;
@@ -283,8 +287,8 @@ export function advanceManagement({ state, trade, feed, nowMs, policy, isExpecte
     if (s.remaining <= 0 || s.closed) break;
 
     // Missing minutes inside the trade (not a session break) -> D2.
-    if (bar.timeMs > s.cursorMs + MIN && !isExpectedGap(s.cursorMs + MIN, bar.timeMs - MIN)) {
-      addFlag(s, { type: "COVERAGE_GAP", fromMs: s.cursorMs + MIN, toMs: bar.timeMs - MIN, outcome: "EXECUTION_OUTCOME_UNKNOWN" }, alerts);
+    if (bar.timeMs > s.cursorMs + barMs && !isExpectedGap(s.cursorMs + barMs, bar.timeMs - barMs)) {
+      addFlag(s, { type: "COVERAGE_GAP", fromMs: s.cursorMs + barMs, toMs: bar.timeMs - barMs, outcome: "EXECUTION_OUTCOME_UNKNOWN" }, alerts);
       if (policy.coverageGap === "HOLD") { status = "HOLD_COVERAGE_GAP"; break; }
     }
 

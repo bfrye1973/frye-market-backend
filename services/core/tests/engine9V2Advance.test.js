@@ -288,3 +288,37 @@ test("seeds never apply when the full history is present (v1's later breakeven r
   assert.equal(r.state.bootstrap, "BOOTSTRAP_VERIFIED");
   assert.deepEqual(out(r.effects).map((e) => [e.blockId, e.fillPrice]), [["BLOCK_1", 1030], [null, 1025]]);
 });
+
+// ---------- 5-minute bars (backtest weeks without 1m data; Engine 20) ----------
+const M5 = 5 * MIN;
+const b5 = (i, o, h, l, c) => bar(ENTRY_MS + (i + 1) * M5, o, h, l, c);
+
+test("5m bars: P1 1030 then the 50% lock (best +50 -> 1025) works in whole 5m bars", () => {
+  const steps = [
+    [1000, 1010, 1000, 1010], [1010, 1020, 1010, 1020], // best +20 >= 15: breakeven from the next bar
+    [1020, 1030, 1020, 1030], // P1
+    [1030, 1050, 1030, 1050], // best +50 -> lock 1025 from the next bar
+    [1050, 1050, 1040, 1040], [1040, 1040, 1030, 1030], [1030, 1030, 1020, 1020], // low 1020 <= 1025
+  ];
+  const bars = steps.map((s, i) => b5(i, ...s));
+  const nowMs = ENTRY_MS + (steps.length + 1) * M5 + MIN;
+  const r = advanceManagement({ state: null, trade: makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) }), feed: { bars, contractOk: true }, nowMs, policy: POLICY, barMs: M5 });
+  assert.equal(r.state.bootstrap, "BOOTSTRAP_VERIFIED");
+  assert.deepEqual(r.state.flags, []);
+  assert.deepEqual(out(r.effects), [B1_1030, { action: "EXIT", blockId: null, fillQuantity: 2, fillPrice: 1025, remainingQuantity: 0, exitReason: "STOP_EXIT", stopReason: "PROFIT_LOCK_STOP" }]);
+});
+
+test("5m bars: a 5m bar that has not closed yet is never used (no lookahead)", () => {
+  const bars = [b5(0, 1000, 1001, 999, 1000), b5(1, 1000, 1001, 940, 945)]; // bar 1 would hit the stop
+  const formingNow = ENTRY_MS + 2 * M5 + 3 * MIN; // bar 1 opened 3 minutes ago, closes in 2
+  const r = advanceManagement({ state: null, trade: makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) }), feed: { bars, contractOk: true }, nowMs: formingNow, policy: POLICY, barMs: M5 });
+  assert.equal(r.effects.length, 0);
+  const closed = advanceManagement({ state: r.state, trade: makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) }), feed: { bars, contractOk: true }, nowMs: ENTRY_MS + 3 * M5, policy: POLICY, barMs: M5 });
+  assert.deepEqual(out(closed.effects).map((e) => [e.fillQuantity, e.fillPrice]), [[3, 950]]);
+});
+
+test("a state saved with one bar length is never advanced with another", () => {
+  const trade = makeTrade({ ...LONG, blocks: threeBlocks(1030, 1060) });
+  const r = advanceManagement({ state: null, trade, feed: { bars: series([]), contractOk: true }, nowMs: NOW, policy: POLICY });
+  assert.equal(advanceManagement({ state: r.state, trade, feed: { bars: series([]), contractOk: true }, nowMs: NOW, policy: POLICY, barMs: M5 }).status, "STATE_MISMATCH");
+});
