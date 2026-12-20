@@ -31,7 +31,7 @@ Sources: `docs/engine28/OWNER_DECISIONS.md`, `docs/strategy1/RISK40_SIZING_RULE_
 | R10 | **MOVE STOP phone alerts.** One alert when breakeven arms. After P1, one alert each time the lock tightens by ≥ 2 pts. | Dec 5 |
 | R11 | **One Strategy 1 trade at a time.** An open trade keeps the plan it opened with, even if the rules change later. | Dec 5, Dec 7 |
 | R12 | **Not built:** P2/P3 add-limit orders (#629). Engine 9 does not plan adds. | — |
-| R13 | **2-contract plan** (owner-approved; **not built yet**, see "After Sunday"). When the approved size is 2: C1 exits at P1, C2 exits at P2 (the destination midline). It can't happen under the 40-pt rule today, but the plan must exist. | Dec 19 19:37 |
+| R13 | **2-contract plan** (owner-approved; **not built yet**, see "After Sunday"). When the approved size is 2: C1 exits at P1, C2 exits at P2 (the destination midline). Same halfway breakeven (R4) and, after P1, the same 50% lock on C2 (R5, R6). It can't happen under the 40-pt rule today, but the plan must exist. | Dec 19 19:37 |
 | R14 | **A 3 → 1 plan gets a new plan ID** (owner, Dec 19 19:37). The 1-contract P1-only plan is a different plan from the 3-contract one, so it carries its own `planId`, with a link back to the plan it came from. This decides D3. | Dec 19 19:37 |
 
 ## Management states (one per open trade)
@@ -68,7 +68,7 @@ The stop in each state:
 
 ## After Sunday (owner, Dec 19 19:37) — goes into Plan v2 (Stage 2)
 Nothing in Engine 9 changes for Sunday Dec 20. Today Engine 8 applies Engine 9's `toStrategy1SingleContractP1Plan` tool at the fill. Then:
-1. **2-contract plan (R13).** Engine 9 builds the plan from Engine 7's approved size: 3 → C1 at P1, C2 + C3 at P2; **2 → C1 at P1, C2 at P2**; 1 → C1 at P1. This also closes finding CG5: today an Engine 7 approval of 2 is refused by Engine 8 (`REJECTED_SIZE_PLAN_MISMATCH`) because the plan is always 3 blocks. *To confirm with Brian: the 2-contract plan uses the same halfway breakeven (R4) and, after P1, the same 50% lock (R5) on C2.*
+1. **2-contract plan (R13).** Engine 9 builds the plan from Engine 7's approved size: 3 → C1 at P1, C2 + C3 at P2; **2 → C1 at P1, C2 at P2**; 1 → C1 at P1. This also closes finding CG5: today an Engine 7 approval of 2 is refused by Engine 8 (`REJECTED_SIZE_PLAN_MISMATCH`) because the plan is always 3 blocks. **Confirmed by Brian Dec 19 19:42:** the 2-contract plan uses the same halfway breakeven (R4) and, after P1, the same 50% lock (R5) on C2.
 2. **New plan ID for 3 → 1 (R14).** The new `planId` links back with `parentPlanId`. The goldens CG3 / P7 that pin "same planId" today are changed on purpose in that PR.
 3. **Engine 9 builds the 1-contract plan itself.** **Settled (Engine 7, Dec 19 19:41; PR #992, approved by Engine 8):**
    - **Engine 7 decides the contract count at the real fill** (the 40-pt rule), and Engine 8 asks Engine 7 for it.
@@ -141,6 +141,7 @@ Stage 1 (#988): golden G1–G8, golden plan P1–P8, reproducers R1/R2/J/P9 (`to
 
 ## Change log
 - 2026-12-19: file created (draft rule sheet). Claude Engine 9 Manager.
+- 2026-12-19 19:42: Brian: the 2-contract plan uses the same halfway breakeven and 50% lock (R13).
 - 2026-12-19 19:41: Engine 7: the 40-pt count at the real fill is Engine 7's (PR #992); Engine 9 builds the plan for that count.
 - 2026-12-19 19:37: Brian, after-Sunday items → R13 (2-contract plan), R14 (new planId for 3 → 1, decides D3), Engine 9 builds the 1-contract plan itself.
 - 2026-12-19: ChatGPT Engine 9 review of #988 @ 7ff2aac (PASS WITH FOCUSED CHANGES):
