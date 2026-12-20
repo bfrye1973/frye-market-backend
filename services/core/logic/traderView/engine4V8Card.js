@@ -27,15 +27,11 @@ export function showEngine4NewCard({ env = process.env, query = {} } = {}) {
   return String(query?.engine4 ?? env?.TRADER_VIEW_ENGINE4 ?? "").trim().toLowerCase() === "new";
 }
 
-/** Engine 3's GO side as Engine 4 words (v8 first, then v7), or null. */
+/** Engine 3 v8's GO side as Engine 4 words, or null. (Old Engine 3 v7 is not read here.) */
 function engine3Go(node) {
-  const v8 = node?.confluence?.context?.reaction?.engine3V8 ?? null;
-  if (v8 && typeof v8 === "object") {
-    const go = v8.go?.active ? v8.go : null;
-    return { name: "Engine 3", side: go?.side ?? null, want: go?.side === "LONG" ? "BUYERS" : go?.side === "SHORT" ? "SELLERS" : null };
-  }
-  const d = String(node?.confluence?.context?.reaction?.engine3V7?.direction ?? "").toUpperCase();
-  return { name: "Engine 3", side: d === "LONG" || d === "SHORT" ? d : null, want: d === "LONG" ? "BUYERS" : d === "SHORT" ? "SELLERS" : null };
+  const go = node?.confluence?.context?.reaction?.engine3V8?.go;
+  const side = go?.active ? go.side ?? null : null;
+  return { name: "Engine 3", side, want: side === "LONG" ? "BUYERS" : side === "SHORT" ? "SELLERS" : null };
 }
 
 export function buildParticipationV8New({ node, section, nowMs, config = ENGINE4_V8_CONFIG }) {

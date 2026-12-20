@@ -723,24 +723,10 @@ export async function prepareEngine8PaperExecution({
     );
   }
 
-  // 40-point rule (owner Dec 9, built Dec 19): the size must match the plan's contracts
-  // (1 = P1 only, 3 = P1/P2/P3). A mismatch is never traded (no 3 by default, no unmanaged contract).
-  const planBlocks =
-    engine8PaperOrder?.threeBlockManagement?.blocks ??
-    engine8PaperOrder?.engine9?.threeBlockManagement?.blocks ??
-    null;
-  // Only with the switch on: OFF keeps today's behavior exactly.
-  if (process.env.STRATEGY1_RISK40_SIZING_ENABLED === "1" && Array.isArray(planBlocks) && planBlocks.length > 0) {
-    const plannedContracts = planBlocks.reduce((n, b) => n + Math.max(0, Math.floor(Number(b?.contracts) || 0)), 0);
-    if (plannedContracts !== finalContracts) {
-      return reject(
-        result,
-        "REJECTED_SIZE_PLAN_MISMATCH",
-        `FINAL_CONTRACTS_${finalContracts}_PLAN_CONTRACTS_${plannedContracts}`,
-        "NO_EXECUTION_PREPARED"
-      );
-    }
-  }
+  // 40-point rule (switch STRATEGY1_RISK40_SIZING_ENABLED=1): the size is decided at the fill by
+  // Engine 7 (ACTUAL, real entry) and checked against the Engine 9 plan there (engine8Paper.js).
+  // The planned count here is a preview, so it is not compared with the plan before the fill.
+  // Switch OFF: no check here, as before #983.
 
   const officialEntryPrice =
     numberOrNull(
