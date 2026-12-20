@@ -1472,3 +1472,18 @@ Newest at the bottom. One short entry per work session.
 - Waits on owner: review + merge, then set the switch to 1 before Sunday 4 PM.
 - Dec 19 14:15 owner (via Engine 3 review on #983): risk from the REAL entry (market fill / limit price), one stop number (v8 `stopShown` = 26B stop, else no trade). Reworked: Engine 7 checks the stop agreement; Engine 8 decides 3 vs 1 at the fill using Engine 9's `toStrategy1SingleContractP1Plan`.
 - Dec 19 14:36 owner: a stop mismatch must never block a trade. The trade uses Engine 3 v8's shown stop (it replaces 26B's), and the plan's stop only when Engine 3 shows none (`logic/strategy1/engine3StopForTrade.js`, applied in the snapshot before Engine 7).
+
+## 2026-12-19 — Engine 7 Manager (Claude): rule sheet approved (#987)
+- Owner made Claude the Engine 7 Manager (rewrites Engine 7). ChatGPT Engine 7 checks the rules and reviews every PR at its exact SHA.
+- Audit of Engine 7 on `ef3ddf9`: the math is correct for its rules, but it's a 1,615-line file. Findings: two sizing owners when RISK40 is on (Engine 8 rescales Engine 7's fields); a 2-contract result has no plan; silent $50 (ES) fallback; Engine 7 built twice per snapshot; no rule sheet. `engine26Engine7Engine9CombinedVerification` already fails on main.
+- Owner decisions:
+  - RISK40 (≤ 40.00 pts from the real entry → 3 MES; over → 1 MES, P1 only; no valid stop → no trade). $200 per contract is the limit for 3.
+  - Forced-3 data collection retired.
+  - A 2-contract trade = C1 at P1, C2 at P2.
+  - Engines 8/9 will ask Engine 7 at the fill; no edits to their code without the owner or their owners.
+  - Hold-outside-zone setup uses the 0.25% far-edge stop (decision A).
+  - Stop moves confirmed (halfway breakeven, 50% lock after P1).
+  - RISK40 activation for PAPER by Sun Dec 20 16:00 AZ (recorded on #987).
+- `docs/engines/ENGINE7.md` added (owner-approved Dec 19 17:08 AZ). No code changed.
+- Next: ChatGPT final check of the sheet; then PR A (characterization tests + repair the broken combined test), no behaviour change.
+- Waits on owner: how Sunday's activation is done (the existing #983 switch vs waiting for the rebuild).
