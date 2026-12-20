@@ -1530,3 +1530,7 @@ Newest at the bottom. One short entry per work session.
 - Owner 14:39 AZ: build it now. New pure `logic/trading/engine8ReplayFill.js` → `replayPaperFill({ ticket, bars1m, asOf, contract, barMinutes, switches })`.
 - Same functions as live: `selectMarketFill` (last closed bar close, 2-min freshness, now with an optional bar length for 5m days), Engine 7 `sizeStrategy1ActualEntry`, `withEngine7ActualSize`. Market only; one trade at a time; duplicates refused. 5m days flagged `FILL_ON_5M_APPROX`.
 - Live fill unchanged (the `barMs` default is 1 minute). Refactoring live to call `replayPaperFill` is a separate later PR.
+
+## 2026-12-20 15:20 AZ — Engine 3 Manager: Active Move lock removed (owner)
+- Owner 15:18: remove the "never against a running ES Active Move (Engine 29)" rule; Engine 6 removes its backstop too.
+- v8 cage: lock deleted (decide.js); AI prompt no longer says "never against a running move". Active Move still read (facts + AI-only hold-outside exception). Case 001 still blocked by 30m EMA10 + location. ENGINE3.md §00 item 2 updated. Tests 48 pass.
