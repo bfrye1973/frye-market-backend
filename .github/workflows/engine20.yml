@@ -1,0 +1,40 @@
+name: Engine 20 (Strategy 1 backtest harness)
+
+on:
+  pull_request:
+    paths:
+      - "services/core/logic/engine20/**"
+      - "services/core/jobs/engine20Backtest.js"
+      - "services/core/routes/engine20Backtest.js"
+      - "services/core/tests/engine20*.test.js"
+      - "services/core/logic/engine3/v8/**"
+      - "services/core/logic/engine4/v8/**"
+      - "services/core/logic/engine6/v2/**"
+      - "services/core/logic/engine9/v2/**"
+      - "services/core/logic/engine26/strategy1/evaluateStrategy1Geometry.js"
+      - "services/core/logic/trading/engine8ReplayFill.js"
+      - "services/core/logic/engine7/v3/**"
+      - ".github/workflows/engine20.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Syntax
+        run: |
+          node --check services/core/logic/engine20/chain.js
+          node --check services/core/jobs/engine20Backtest.js
+          node --check services/core/routes/engine20Backtest.js
+          node --check services/core/server.js
+      - name: Engine 20 chain (synthetic data; the real engine functions)
+        run: node --test services/core/tests/engine20Chain.test.js
