@@ -1502,3 +1502,7 @@ Newest at the bottom. One short entry per work session.
 - Waits on owner: the confirmation rule (23.6% / 10 / 25), the W4 overlap policy (RULEBOOK vs OWNER_ACCEPTED), and whether (iv) 12/11 should be 7193.25. After that: merge, then one run on the server.
 - Owner answers (12/20 11:34 / 11:37 AZ, via the Engine 22 Manager): the 23.6% rule is approved; the 11/12 (iv) overlap is OK (OWNER_ACCEPTED, kill = W3 start 7899.75); (iv) 12/11 is now 7193.25 @ 09:30 AZ (owner said 7191.50 @ 9:15, which is not on the feed). Re-run: no count killed anywhere in the window. Remaining note: a 12/14 wick to 7197.75 before the (v) (no close above 7193.25). Waits on owner merge, then one run on the server.
 - Reviewer (PR #997 PASS WITH FIXES): the W4 kill line used the not-yet-confirmed (iv) point (a peek). Owner 12/20 12:52 AZ chose option C: the rulebook W1-end line holds while the W4 runs, and the count is revived at the (iv) confirmation close. Result: Minute W4 killed 11/11 17:20Z, revived 11/13 15:00Z; nothing else killed. A truncation test with a W4 overlap is added.
+
+## 2026-12-20 13:20 AZ — Engine 3 Manager: two owner decisions for the backtest
+- Hold-just-outside setup (Case 003): stop is the normal 0.25% beyond the far edge; the midline stop is dropped (it came before the 40-point rule). ENGINE3.md §00 item 5 updated.
+- The AI caller runs in the Strategy 1 backtest on past days (owner yes); answers saved so reruns don't call the API again. Engine 3 replay entry point ETA Mon Dec 22.
