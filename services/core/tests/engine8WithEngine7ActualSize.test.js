@@ -76,8 +76,41 @@ test("fails closed: plan holds a different count, or a size change with no plan"
   const np = withEngine7ActualSize(noPlan, one);
   assert.equal(np.ok, false); assert.equal(np.reason, "RISK40_SINGLE_CONTRACT_NEEDS_ENGINE9_PLAN");
 
+  // RISK40 entries always need Engine 9's plan, even when the count is unchanged (#987 finding 1).
   const same = ticket(3); delete same.threeBlockManagement;
-  assert.equal(withEngine7ActualSize(same, three).ok, true, "same size, no plan: unchanged from before");
+  const ns = withEngine7ActualSize(same, three);
+  assert.equal(ns.ok, false); assert.equal(ns.reason, "RISK40_NEEDS_ENGINE9_PLAN");
+});
+
+test("fails closed when any existing plan copy disagrees, even with an unchanged count", () => {
+  const three = sizeStrategy1ActualEntry({ direction: "SHORT", entryPrice: 1000, stopPrice: 1030 });
+  const nested = ticket(3);
+  nested.engine9OfficialManagementPlan.threeBlockManagement.blocks = [blocks3()[0], blocks3()[1]];
+  const r1 = withEngine7ActualSize(nested, three);
+  assert.equal(r1.ok, false); assert.equal(r1.reason, "REJECTED_SIZE_PLAN_MISMATCH");
+  assert.ok(r1.details.planProblems.some((p) => p.startsWith("engine9OfficialManagementPlan:")));
+
+  const targets = ticket(3);
+  targets.officialTargets = [{ targetId: "T1", price: 950, contracts: 1 }, { targetId: "T2", price: 930, contracts: 0 }, { targetId: "T3", price: 930, contracts: 1 }];
+  const r2 = withEngine7ActualSize(targets, three);
+  assert.equal(r2.ok, false);
+  assert.ok(r2.details.planProblems.includes("officialTargets:2_CONTRACTS"));
+
+  const double = ticket(3);
+  double.threeBlockManagement.blocks = [{ ...blocks3()[0], contracts: 2 }, blocks3()[1]];
+  assert.equal(withEngine7ActualSize(double, three).ok, false, "3 contracts in 2 blocks is not the P1/P2/P3 plan");
+});
+
+test("not too strict: copies that are absent, or targets without contract counts, are not required", () => {
+  const three = sizeStrategy1ActualEntry({ direction: "SHORT", entryPrice: 1000, stopPrice: 1030 });
+  const t = ticket(3);
+  delete t.openingPlan; delete t.sourceSignal; delete t.blocks;
+  t.targets = [{ targetId: "T1", price: 950 }, { targetId: "T2", price: 930 }, { targetId: "T3", price: 930 }];
+  t.officialTargets = t.targets.map((x) => ({ ...x }));
+  t.engine9OfficialManagementPlan.officialTargets = t.targets.map((x) => ({ ...x }));
+  assert.equal(withEngine7ActualSize(t, three).ok, true);
+  const one = sizeStrategy1ActualEntry({ direction: "SHORT", entryPrice: 1000, stopPrice: 1072.5 });
+  assert.equal(withEngine7ActualSize(t, one).ok, true);
 });
 
 test("never changes the input ticket", () => {

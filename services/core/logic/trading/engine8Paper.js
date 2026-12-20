@@ -291,15 +291,49 @@ function normalizeQty(ticket) {
 //  - the planned Engine 7 preview copies (engine7, engine7PositionSizing) stay as they were: PLANNED.
 // Fails closed: a size change with no Engine 9 plan, or a plan that doesn't hold exactly Engine 7's count,
 // is never filled. Pure: returns a new ticket.
+// Every management copy on the ticket must hold exactly Engine 7's count, one contract per block.
+// Only copies that exist are checked; target lists are checked only where they carry contract counts.
+// Counts only, never labels or prices, so a normal Engine 9 plan always passes.
+function planCopiesDisagree(ticket, contracts) {
+  const blockCopies = [
+    ["threeBlockManagement", ticket?.threeBlockManagement?.blocks],
+    ["blocks", ticket?.blocks],
+    ["engine9OfficialManagementPlan", ticket?.engine9OfficialManagementPlan?.threeBlockManagement?.blocks],
+    ["openingPlan", ticket?.openingPlan?.threeBlockManagement?.blocks],
+    ["sourceSignal.engine9OfficialManagementPlan", ticket?.sourceSignal?.engine9OfficialManagementPlan?.threeBlockManagement?.blocks],
+  ];
+  const problems = [];
+  for (const [name, blocks] of blockCopies) {
+    if (!Array.isArray(blocks) || blocks.length === 0) continue;
+    const counts = blocks.map((b) => Number(b?.contracts));
+    const total = counts.reduce((n, c) => n + (Number.isFinite(c) ? c : 0), 0);
+    if (total !== contracts || blocks.length !== contracts || counts.some((c) => c !== 1)) {
+      problems.push(`${name}:${blocks.length}_BLOCKS_${total}_CONTRACTS`);
+    }
+  }
+  const targetCopies = [
+    ["targets", ticket?.targets],
+    ["officialTargets", ticket?.officialTargets],
+    ["engine9OfficialManagementPlan.officialTargets", ticket?.engine9OfficialManagementPlan?.officialTargets],
+  ];
+  for (const [name, targets] of targetCopies) {
+    if (!Array.isArray(targets) || targets.length === 0) continue;
+    if (!targets.every((t) => Number.isFinite(Number(t?.contracts)))) continue;
+    const total = targets.reduce((n, t) => n + Number(t.contracts), 0);
+    if (total !== contracts) problems.push(`${name}:${total}_CONTRACTS`);
+  }
+  return problems;
+}
+
 export function withEngine7ActualSize(ticket, actual, risk40AtEntry = null) {
   const contracts = actual.contracts;
-  const before = normalizeQty(ticket);
   const hasPlan = Array.isArray(ticket?.threeBlockManagement?.blocks) && ticket.threeBlockManagement.blocks.length > 0;
-  if (!hasPlan && contracts !== before) {
+  // RISK40 entries are always managed by Engine 9's plan (ChatGPT review #987, finding 1): no plan, no fill.
+  if (!hasPlan) {
     return {
       ok: false,
-      reason: actual.singleContractP1Only ? "RISK40_SINGLE_CONTRACT_NEEDS_ENGINE9_PLAN" : "RISK40_SIZE_CHANGE_NEEDS_ENGINE9_PLAN",
-      message: "40-point rule: Engine 7's size differs from the ticket's, but the ticket has no Engine 9 plan to match it; no fill was booked.",
+      reason: actual.singleContractP1Only ? "RISK40_SINGLE_CONTRACT_NEEDS_ENGINE9_PLAN" : "RISK40_NEEDS_ENGINE9_PLAN",
+      message: "40-point rule: the ticket has no Engine 9 management plan for Engine 7's size; no fill was booked.",
     };
   }
 
@@ -319,16 +353,15 @@ export function withEngine7ActualSize(ticket, actual, risk40AtEntry = null) {
     for (const key of ["engine9OfficialManagementPlan", "openingPlan"]) if (next[key] === undefined) delete next[key];
   }
 
-  if (hasPlan) {
+  const problems = planCopiesDisagree(next, contracts);
+  if (problems.length > 0) {
     const planned = next.threeBlockManagement.blocks.reduce((n, b) => n + Math.max(0, Math.floor(Number(b?.contracts) || 0)), 0);
-    if (planned !== contracts) {
-      return {
-        ok: false,
-        reason: "REJECTED_SIZE_PLAN_MISMATCH",
-        message: `40-point rule: Engine 7 sized ${contracts} contract(s) but the Engine 9 plan holds ${planned}; no fill was booked.`,
-        details: { plannedContracts: planned },
-      };
-    }
+    return {
+      ok: false,
+      reason: "REJECTED_SIZE_PLAN_MISMATCH",
+      message: `40-point rule: Engine 7 sized ${contracts} contract(s) but the plan on the ticket does not match (${problems.join(", ")}); no fill was booked.`,
+      details: { plannedContracts: planned, planProblems: problems },
+    };
   }
 
   next.qty = contracts;
@@ -805,6 +838,7 @@ if (futuresMarketEntry) {
     takeProfit: toNumberOrNull(ticket?.takeProfit?.price),
     engine6: ticket?.engine6 || null,
     engine7: ticket?.engine7 || null,
+    engine7ActualSizing: ticket?.engine7ActualSizing || null,
     engine5: ticket?.engine5 || null,
     signalEvent: ticket?.signalEvent || null,
     entry: ticket?.entry || null,
