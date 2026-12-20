@@ -162,11 +162,15 @@ test("CG4 40-pt rule ON, real risk 40 (fill 1010, stop 970): Engine 7's 3 contra
 // fewer than 3 (here 2), Engine 8 refuses the trade with REJECTED_SIZE_PLAN_MISMATCH: the size is
 // never raised, but the approved trade is not taken either (owner rule Nov 28: an approved trade
 // that does not execute is an engine error). Pinned as today's behaviour; owner/Engine 7 to decide.
-test("CG5 Engine 7 approves 2 contracts: never raised to 3; today Engine 8 refuses the trade (size/plan mismatch)", async () => {
+test("CG5 the real fill decides (owner Dec 20, #992): a planned 2 at 30-pt real risk is filled as 3 with the full 1/1/1 plan", async () => {
   const r = await runChain(CG.e7Two);
   assert.equal(r.adapter.status, "READY_TO_CREATE_PAPER_ORDER");
-  assert.equal(r.exec.status, "REJECTED_SIZE_PLAN_MISMATCH");
-  assert.equal(r.trade, null, "no PAPER trade opened");
+  assert.equal(r.exec.status, "PAPER_ORDER_FILLED_JOURNALED");
+  assert.equal(r.trade.qty.originalQty, 3, "Engine 7 at the fill: 30 pts <= 40 -> 3, even though 2 was planned");
+  const plan = r.trade.openingPlan;
+  assert.equal(plan.officialStopPrice, 970);
+  assert.deepEqual(plan.threeBlockManagement.blocks.map((b) => [b.blockId, b.contracts, b.targetPrice]),
+    [["BLOCK_1", 1, 1030], ["BLOCK_2", 1, 1060], ["BLOCK_3", 1, 1060]]);
 });
 
 // Every production file that reads Engine 9's plan (directly or through the journal's
@@ -181,7 +185,7 @@ const CONSUMERS = [
   "logic/engine22/microV2/buildMicroPositionContext.js",
   "logic/engine28GoLimit/workingOrder.js",
   "logic/engine28WhatIf/whatIfCore.js",
-  "logic/engine7/v2/buildProposedSizingPreview.js",
+  "logic/engine7/v3/buildEngine7Sizing.js",
   "logic/journal/tradeJournalStore.js",
   "logic/ownerExit/ownerPaperExit.js",
   "logic/trading/engine8CanonicalPaperAdapter.js",

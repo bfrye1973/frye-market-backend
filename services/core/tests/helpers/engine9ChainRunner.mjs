@@ -40,7 +40,7 @@ let result;
 try {
   const { ES_PAPER_RISK_CONFIG } = await import(core + "/config/paperRiskConfig.js");
   const { buildEngine9OfficialManagementPlan } = await import(core + "/logic/engine9/v1/buildOfficialManagementPlan.js");
-  const { buildEngine7ProposedSizingPreview, buildEngine7PositionSizingCompatibility } = await import(core + "/logic/engine7/v2/buildProposedSizingPreview.js");
+  const { buildEngine7SizingPreviewV3: buildEngine7ProposedSizingPreview, buildEngine7PositionSizingCompatibilityV3: buildEngine7PositionSizingCompatibility } = await import(core + "/logic/engine7/v3/buildEngine7Sizing.js"); // same calls as jobs/buildStrategySnapshot.js (live)
   const { buildEngine8CanonicalPaperAdapter } = await import(core + "/logic/trading/engine8CanonicalPaperAdapter.js");
   const { runEngine8PaperExecution } = await import(core + "/logic/trading/runEngine8PaperExecution.js");
   const { planFromJournalTrade } = await import(core + "/logic/engine28WhatIf/whatIfCore.js");
