@@ -1494,3 +1494,11 @@ Newest at the bottom. One short entry per work session.
 - `docs/engines/ENGINE7.md` added (owner-approved Dec 19 17:08 AZ). No code changed.
 - Next: ChatGPT final check of the sheet; then PR A (characterization tests + repair the broken combined test), no behaviour change.
 - Waits on owner: how Sunday's activation is done (the existing #983 switch vs waiting for the rebuild).
+
+## 2026-12-20 — Engine 22 Wave Reader: hindsight history builder for the Engine 3 backtest (#986)
+- Built `services/core/logic/engine22/backtest/buildHindsightHistoryV1.js` + job `services/core/jobs/buildEngine22HindsightHistory.js` + owner labels `services/core/data/engine22/backtest/owner-wave-points-20261220.json` (20 points, MINOR + MINUTE; running rows kept as `notPoints`).
+- Bars: the ES live-contract 10m feed (ESH7) from Aug 24 onward. Every owner price matches a 10m bar exactly in that feed. The Engine 11 `continuous=back_adjusted` series does not match (1.5–16.5 pts off before the roll).
+- Dry run on real bars (scratch only, nothing committed): 5,268 lines per degree; all points confirmed. Flags: Minute (iv) 11/12 7749 is in (i) territory (7724), so the RULEBOOK kill fires 11/11; the Minute (iv) 12/11 7182.50 is not the wave high (7193.25 at 09:30 AZ, and 7185.50 on 12/14 before the (v)), so the W5 kill fires 12/14 01:30Z.
+- Waits on owner: the confirmation rule (23.6% / 10 / 25), the W4 overlap policy (RULEBOOK vs OWNER_ACCEPTED), and whether (iv) 12/11 should be 7193.25. After that: merge, then one run on the server.
+- Owner answers (12/20 11:34 / 11:37 AZ, via the Engine 22 Manager): the 23.6% rule is approved; the 11/12 (iv) overlap is OK (OWNER_ACCEPTED, kill = W3 start 7899.75); (iv) 12/11 is now 7193.25 @ 09:30 AZ (owner said 7191.50 @ 9:15, which is not on the feed). Re-run: no count killed anywhere in the window. Remaining note: a 12/14 wick to 7197.75 before the (v) (no close above 7193.25). Waits on owner merge, then one run on the server.
+- Reviewer (PR #997 PASS WITH FIXES): the W4 kill line used the not-yet-confirmed (iv) point (a peek). Owner 12/20 12:52 AZ chose option C: the rulebook W1-end line holds while the W4 runs, and the count is revived at the (iv) confirmation close. Result: Minute W4 killed 11/11 17:20Z, revived 11/13 15:00Z; nothing else killed. A truncation test with a W4 overlap is added.
