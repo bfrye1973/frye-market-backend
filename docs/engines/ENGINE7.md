@@ -1,6 +1,6 @@
 # ENGINE 7 — Position Sizing (rule sheet)
 
-**Status:** APPROVED by Brian, Dec 19 2026 17:08 AZ. ChatGPT Engine 7's final rules check is pending on #987. Change this sheet first, then the code.
+**Status:** APPROVED by Brian, Dec 19 2026 17:08 AZ; $200 / costs wording updated from his Dec 19 18:47–18:49 AZ rule (#987). ChatGPT Engine 7's final rules check is pending on #987. Change this sheet first, then the code.
 **Discussion:** issue #987.
 **Owner:** Brian, final authority on every rule, switch and merge.
 **Roles:**
@@ -35,8 +35,8 @@ It never:
 | > 40.00 points | **1 MES**, P1 only (exits at P1 or the stop). P2/P3 stay as reference prices with 0 contracts. |
 | Missing stop, or stop on the wrong side of the entry | **No size, so no fill.** Never 3 by default. |
 | Maximum | 3 MES. Engine 7 never rounds up to force a trade. |
-| Dollars | **$200 per contract is the limit for taking 3 contracts** (owner) = 40 pts × $5. Risk ≤ $200 per contract → 3 MES ($600 max gross). Risk over $200 per contract → 1 MES, P1 only. That 1 contract can risk more than $200: 60 pts = $300 (owner-accepted example). |
-| Costs | Est. slippage 0.25 pt per side and $1.50 round-trip commission per contract are **reported separately**. They never move the 40.00-point line. |
+| Dollars | **Max loss $200 per contract, $600 for 3 contracts** (owner, Dec 19 18:47–18:49 AZ, #987) = 40 pts × $5 on MES. Exactly 40.00 pts = $200 → **3 contracts**. **Over 40 pts → 1 contract, P1 only**, even though that one contract loses more than $200 at the stop (owner: "you just take one contract over 40 points"). $200 is **not** a hard block. |
+| Costs | **Not counted for the $200 / 40-point line** (owner: "not worried about slippage right now"). Est. slippage 0.25 pt per side and $1.50 round-trip commission per contract are **reported separately** and never move the line. |
 
 **Boundary examples:**
 
@@ -137,9 +137,9 @@ For real broker orders, the quantity is fixed before submission from the executa
 | 26B | Planned entry, standard stop, targets | Sizing |
 | 3 v8 | GO, side, entry area, the stop it shows | Sizing |
 | 6 | Permission and order type (market vs limit) | Sizing |
-| **7** | **Contract count and dollar risk, PLANNED and ACTUAL** | Permission, stops, targets, orders, journal |
+| **7** | **Contract count and dollar risk, PLANNED and ACTUAL. Writes the sizing rule (`sizeStrategy1Trade`).** | Permission, stops, targets, orders, journal |
 | 9 | Management plan for the actual count (3-block, P1-only, or the 2-contract contingency) | Sizing math |
-| 8 | Executable entry price; calls Engine 7; places the order for exactly Engine 7's count | Its own sizing math |
+| 8 | Executable entry price; calls Engine 7; places the order for exactly Engine 7's count | Its own sizing math. **Never changes Engine 7 code** (owner, Dec 19 18:48) |
 | 10 | Records Engine 7's ACTUAL risk (gross and estimated separately) | Trading decisions |
 
 **Open (needs Engines 3, 26 and 8):** where the "one stop number" is chosen. Today it's a swap inside the snapshot (`withEngine3StopForTrade`). Engine 8 agrees that's the wrong place. Engine 7 sizes whatever official stop it is given.
