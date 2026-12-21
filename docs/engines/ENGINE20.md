@@ -73,3 +73,9 @@ Each split is shown for the whole window, the test period (Oct 20 – Nov 30) an
 - The must-pass cases (Case 001/002/003, Dec 17 07:05, Engine 4 cases) as a report section.
 - The BACKTEST tab in Frye-Dashboard.
 - The owner's 2 other strategies.
+
+
+## Team and gates (owner Dec 21 2026)
+Engine 20 is being rebuilt into a backtesting machine the owner can trust, gate by gate (game plan: project doc `ENGINE20_BACKTEST_MACHINE_GAME_PLAN_2026-12-21`). **No backtest result reaches the owner until Gates 0–4 pass.**
+Team: Engine 20 Manager (Claude) · Wiring (Gates 1+4) · Prover (Gate 2, must-pass cases in CI) · Runner (Gates 3+5) · Time Machine Scout (after Gate 2) · Engine 20 Reviewer (every PR) · Sentinel signs off each gate · Atlas coordinates · Learner parked.
+Live status, gate by gate: `docs/engine20/STATE.md`.
