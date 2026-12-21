@@ -40,10 +40,18 @@ Code: `logic/engine26/zoneGeometry.js` (pure, one source for Engines 3, 4 and En
 - **Visit:** starts when live price enters a reading area. **Ends only when a completed 10m bar lies fully outside it** (Dec 7 replay: the literal live-price rule flickered at the edge, 34 visits / 33 shut-offs on Dec 6-7; with the bar-end rule 4 visits / 0 shut-offs). The hold only keeps an existing visit alive, never starts one. Live presence in a neighbour's area wins over a hold; between two areas only the zone that had the visit stays held.
 - **Hand-off:** crossing the halfway line ends zone A's visit and starts zone B's with a new id and `handoffFrom` (`ENGINE26A_HANDOFF_AT_HALFWAY`).
 - §8 far-side rule and the 15%/2-pt approach buffer do not apply to Engines 3/4 when ON (owner Dec 6).
-- **26B: unchanged with the switch on or off (owner Dec 7 16:44).** P1 stays on the next zone's DRAWN near edge; P2/P3 at its midline; wide gap > 80 pts (#658) unchanged; stop 0.25% beyond the far DRAWN edge (§12). The ±20 / ±30 numbers are only for Engine 3/4 reading and Engine 6's in-zone check; they never reach 26B (test: targets and stop identical on/off).
+- **26B: unchanged with the switch on or off (owner Dec 7 16:44).** P1 stays on the next zone's DRAWN near edge; P2/P3 at its midline; wide gap > 80 pts (#658) unchanged; stop beyond the far DRAWN edge (now 11 pts, see below). The ±20 / ±30 numbers are only for Engine 3/4 reading and Engine 6's in-zone check; they never reach 26B (test: targets and stop identical on/off).
 - One order per visit (Engine 8) is OK with longer visits (owner Dec 6).
 - OFF: everything as before; the midline view is published as `engine26Location.midlineShadow` and the geometry fields (`midline`, `tradeZone`, `readBand`, `nextZoneUp/Down`) ride on every zone and on `locationAlarm` for Engine 3 to compare.
 - Week replay (Dec 2-7, today's zones): buffer 24 visits / 14 shut-offs; midline bar-end 75 visits / 1 shut-off. With zones every ~60-80 pts the alarm is on ~100% of the time.
+
+## Strategy 1 stop — 11 points past the far edge (owner Dec 21 2026 11:29–11:33)
+
+- **Rule:** stop = **11 points past the FAR drawn edge** of the entry zone (below the low for LONG, above the high for SHORT), rounded outward to the 0.25 tick, never closer than one tick.
+- **Why:** six months of pokes outside the owner's zones — 11 pts survives ~90%. The old 0.25% (~18 pts at ES 7,200) pushed almost every trade to 1 contract under the 40-point rule.
+- **One rule, one place:** `services/core/logic/strategy1/strategy1Stop.js`. Engine 26B (planned stop) and Engine 3 v8 (`go.stopShown`) both call it, so they can't disagree. A test checks they match.
+- **Retired:** the 0.25% rule (Nov 28 #428, re-locked Dec 7 §12) is deleted from the live path. A backtest that compares distances passes its own number.
+- Targets unchanged (P1 = next zone's near drawn edge with the >80-pt rule; P2/P3 = its midline).
 
 ## Visit continuity v2 (`ENGINE26_VISIT_CONTINUITY_V2`, default OFF) — issue #771, Dec 11 2026
 
