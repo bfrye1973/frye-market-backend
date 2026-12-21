@@ -48,22 +48,24 @@ export function pickZone({ zones, last, priorZone }) {
 }
 
 /**
- * One replay step at `nowMs` (a completed 10m close).
+ * One replay step at `nowMs` (a completed 5m close).
  * @param state         { ledger: [], zone } from the previous step (or null at the start)
  * @param bars10m       completed 10m candles up to nowMs [{startMs, closeTimeMs, open, high, low, close, volume}] (the caller trims the window)
+ * @param bars5m        completed 5m candles up to nowMs. A GO forms at the 5m close AFTER a 10m close, so step at every 5m close:
+ *                      stepping only at 10m closes (or without 5m candles) never sees a GO form (record.replay.confirm5m says so)
  * @param zones         owner zones as drawn that day [{low, high, id}]
  * @param engine22Line  the hindsight read in force at nowMs (#997)
  * @param engine29Row   Active Move feed row { latest: {...} } or null
  * @returns { record, nextState } — record null when price is at no zone
  */
-export function replayEngine3V8Step({ state = null, bars10m = [], zones = [], engine22Line = null, engine29Row = null, contract = null, nowMs } = {}, cfg = V8_CONFIG) {
+export function replayEngine3V8Step({ state = null, bars10m = [], bars5m = [], zones = [], engine22Line = null, engine29Row = null, contract = null, nowMs } = {}, cfg = V8_CONFIG) {
   const prior = state ?? { ledger: [], zone: null };
   const last = bars10m.length ? bars10m[bars10m.length - 1] : null;
   const { zone, atZone } = pickZone({ zones, last, priorZone: prior.zone });
   if (!zone) return { record: null, nextState: { ...prior, zone: null } };
   const am = engine29Row?.latest?.activeMove ?? null;
   const record = decideV8({
-    zone, zones, bars10m, now: nowMs, atZone,
+    zone, zones, bars10m, bars5m, now: nowMs, atZone,
     activeMove: am ? { ...am, feedStatus: engine29Row?.latest?.freshness?.status ?? null } : { value: "UNKNOWN", reason: "REPLAY_NO_ENGINE29_HISTORY" },
     engine22: engine22FromHindsight(engine22Line),
     fill: null, ledger: ledgerForDecision(prior.ledger), market: null,
@@ -71,7 +73,7 @@ export function replayEngine3V8Step({ state = null, bars10m = [], zones = [], en
   }, cfg);
   const ledger = [...prior.ledger, ...(Array.isArray(record.ledgerUpdates) ? record.ledgerUpdates : [])];
   const out = { ...record, replay: { version: ENGINE3_V8_REPLAY_VERSION, label: "hindsight wave labels",
-    engine22Source: engine22Line ? `HINDSIGHT_${engine22Line.degree ?? "?"}` : "NONE", activeMoveSource: am ? "ENGINE29_ROW" : "UNKNOWN_NO_HISTORY" } };
+    engine22Source: engine22Line ? `HINDSIGHT_${engine22Line.degree ?? "?"}` : "NONE", confirm5m: bars5m.length ? "BARS_5M" : "NO_5M_CANDLES_NO_GO_CAN_FORM", activeMoveSource: am ? "ENGINE29_ROW" : "UNKNOWN_NO_HISTORY" } };
   return { record: out, nextState: { ledger: ledgerForDecision(ledger), zone } };
 }
 

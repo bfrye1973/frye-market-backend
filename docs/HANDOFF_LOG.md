@@ -1595,3 +1595,11 @@ Newest at the bottom. One short entry per work session.
 - Owner asked to close 1 contract alone and move each contract's stop alone. Rule sheet: `docs/strategy1/OWNER_TICKET_CLOSE_PART_RULE_SHEET.md`.
 - Backend `ownerClosePart` / `ownerSplitStops` (+ routes `/close-part`, `/split-stops`); frontend buttons on the ticket. Each contract gets its own 1-lot stop; the existing per-order Move moves it. Target is not put back (v1).
 - Waits on: owner merge of both PRs (backend first).
+
+## 2026-12-21 14:45 AZ — Engine 3 Manager (new chat): v8.5 — the GO is a 10 EMA confirmation (owner 14:27 "Let's just put in that 10-minute rule right now")
+- ENGINE3.md §00 4c first, then code. SHORT: 10m close below the 10m EMA10, full body past the previous low, next 5m closes lower (LONG mirror), anywhere in the zone. Forms at the 5m close.
+- Removed: first GO (take + hold) and later GO (rule A) paths, `fresh` flag (audit #2 late GOs), 25%-past-the-midline limit, 30m EMA10 lock, `codeChecks`. Kept: #1029's zone story (includes #1029), GO ledger, 11-pt stop, wave-5 and Engine 22 locks.
+- New locks from the owner today: 1h EMA10 (6 straight closes on, first close across off); wave 5 almost done = stay out until a 1h close across the 1h EMA10. Room 10 pts to the far edge is the Manager's number.
+- Engine 20: a GO now forms at the 5m close after a 10m close. `replayEngine3V8Step` needs `bars5m` and a step at every 5m close; the chain steps at 10m closes only, so it shows no GO until it is updated (engine20Chain: 6 tests already failing on main, now 7).
+- Bot: still shadow; block + better inputs parked on local branch, not in this PR.
+- Next: owner looks at the Dec 21 chart; independent review; merge only on his word.

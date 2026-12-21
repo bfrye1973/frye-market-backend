@@ -13,7 +13,7 @@ const rec = (over = {}) => ({ schema: "engine3.v8.record.v1", shadow: true, heal
     { name: "NOT_AGAINST_RUNNING_ACTIVE_MOVE", side: "LONG", pass: true, detail: "UP RUNNING" }, { name: "NOT_AGAINST_RUNNING_ACTIVE_MOVE", side: "SHORT", pass: false, detail: "UP RUNNING" },
     { name: "LOCATION", side: "LONG", pass: false, detail: "" }, { name: "LOCATION", side: "SHORT", pass: false, detail: "" }] },
   facts: { price: 7366.5, engine22: { submicro: { wave: "W5", direction: "UP", nextLevel: { price: 7400 }, invalidation: { price: 7300 } } },
-    activeMove: { value: "UP", phase: "RUNNING" }, trend: { ok: true, len: 10, ema: 7349, last30mClose: 7366, side: "ABOVE" },
+    activeMove: { value: "UP", phase: "RUNNING" }, trend: { ok: true, len: 10, ema: 7349, last1hClose: 7366, side: "ABOVE" },
     zoneRead: { owner: null, negotiating: false, visitStartMs: NOW - 3600e3 }, events: [] }, ...over });
 const node = (r) => ({ confluence: { context: { reaction: { engine3V8: r } } } });
 
@@ -33,14 +33,17 @@ test("WAIT card: call + why in one line, Engine 22 first, zone, cage checklist w
   assert.ok(c.facts.find((f) => f.label === "AI vs code").value.includes("DISAGREE"));
   const move = c.cage.find((x) => x.lock === "Not against the running move");
   assert.equal(move.blocks, "blocks SHORT");
-  assert.equal(c.cage.find((x) => x.lock === "Inside the zone, near the midline").blocks, "blocks LONG + SHORT");
+  assert.equal(c.cage.find((x) => x.lock === "Inside the zone, with room").blocks, "blocks LONG + SHORT");
 });
 
 test("GO card shows side, how, start, age and the entry area; missing record = blocked", () => {
-  const r = rec({ call: "LONG", entryOk: true, go: { active: true, side: "LONG", how: "TAKE_AND_HOLD", startMs: NOW - 600000, startPrice: 7356, ageMin: 10 }, entryArea: { low: 7335.25, high: 7363.75 } });
+  const r = rec({ call: "LONG", entryOk: true, go: { active: true, side: "LONG", how: "CONFIRMATION_10M_EMA", startMs: NOW - 600000, startPrice: 7356, ageMin: 10 }, entryArea: { low: 7335.25, high: 7363.75 } });
   const c = buildReactionV8({ node: node(r), section, nowMs: NOW });
   assert.equal(c.status, "READY");
   assert.ok(c.facts.find((f) => f.label === "GO").value.includes("entry area 7335.25–7363.75"));
+  assert.ok(c.plainEnglish.includes("10m turn past the 10 EMA"));
+  const w = buildReactionV8({ node: node(rec({ facts: { ...rec().facts, zoneRead: { owner: "SHORT", negotiating: false, lastChecks: { waiting5m: true } } } })), section, nowMs: NOW });
+  assert.equal(w.waitingFor, "The next 5m candle to follow through.");
   assert.equal(buildReactionV8({ node: node(null), section, nowMs: NOW }).status, "BLOCKED");
 });
 

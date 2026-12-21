@@ -8,10 +8,10 @@
 const num = (x) => (x === null || x === undefined || x === "" || !Number.isFinite(Number(x)) ? null : Number(x));
 const pts = (x) => (num(x) === null ? "—" : Number(x).toFixed(2));
 const azT = (ms) => (Number.isFinite(ms) ? new Date(ms - 7 * 3600e3).toISOString().slice(11, 16) : null);
-const HOW = { TAKE_AND_HOLD: "took the midline + one 10m close held", STRONG_BREAK_OUT_OF_NEGOTIATION: "strong break out of a negotiation", TAKE: "took the midline" };
+const HOW = { TAKE_AND_HOLD: "took the midline + one 10m close held", STRONG_BREAK_OUT_OF_NEGOTIATION: "strong break out of a negotiation", TAKE: "took the midline", CONFIRMATION_10M_EMA: "confirmed: 10m turn past the 10 EMA + the next 5m candle" };
 const LOCK_WORDS = {
-  ENGINE22_COUNT_OK: "Engine 22 count OK", NOT_AT_END_OF_WAVE5: "Not at the end of wave 5", AT_THE_ZONE: "At the zone", FRESH_DATA: "Fresh data", TREND_LINE_READY: "30m line ready",
-  NOT_AGAINST_RUNNING_ACTIVE_MOVE: "Not against the running move", NOT_AGAINST_30M_EMA: "Right side of the 30m EMA10", LOCATION: "Inside the zone, near the midline",
+  ENGINE22_COUNT_OK: "Engine 22 count OK", NOT_AT_END_OF_WAVE5: "Not at the end of wave 5", AT_THE_ZONE: "At the zone", FRESH_DATA: "Fresh data", TREND_LINE_READY: "1h line ready",
+  NOT_AGAINST_RUNNING_ACTIVE_MOVE: "Not against the running move", NOT_AGAINST_1H_EMA: "Not against the 1h EMA10 run", RIGHT_SIDE_OF_10M_EMA: "Right side of the 10m EMA10", WAVE5_NEEDS_1H_TURN: "Wave 5 almost done: 1h turn first", LOCATION: "Inside the zone, with room",
 };
 const REASON_WORDS = {
   NO_SIDE_HAS_TAKEN_THE_MIDLINE: "nobody has taken the midline yet", NOT_AT_THE_ZONE: "price is not at a zone", NO_ZONE: "no zone from Engine 26",
@@ -21,6 +21,7 @@ const plainReason = (s) => {
   const x = String(s || "");
   if (REASON_WORDS[x]) return REASON_WORDS[x];
   if (x.startsWith("WAITING_FOR_HOLD:")) return x.replace(/^WAITING_FOR_HOLD:\s*/, "").replace(/^(LONG|SHORT)/, (m) => (m === "LONG" ? "buyers" : "sellers"));
+  if (x.startsWith("WAITING_FOR_5M:") || x.startsWith("NO_CONFIRMATION:")) return x.replace(/^[A-Z0-9_]+:\s*/, "");
   if (x.startsWith("NEGOTIATING")) return "negotiating at the midline — neutral, big move likely soon";
   return x.replace(/_/g, " ").toLowerCase();
 };
@@ -61,7 +62,7 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
   }
   else if (go) {
     status = r.entryOk ? "READY" : "WAITING"; label = `GO ${go.side} · entry ${r.entryOk ? "OK" : "not now"}`;
-    plain = `GO ${go.side} — ${go.side === "LONG" ? "buyers" : "sellers"} ${HOW[go.how] ?? "took the midline"} at ${azT(go.startMs) ?? "?"} AZ (${pts(go.startPrice)}).${r.entryOk ? " Entry OK; Engine 4 and Engine 6 still have to approve." : ` No new entry now: ${locks.filter((l) => !l.pass && (!l.side || l.side === go.side)).map((l) => LOCK_WORDS[l.name] ?? l.name).join(", ").toLowerCase()}.`}`;
+    plain = `GO ${go.side} — ${go.side === "LONG" ? "buyers" : "sellers"} ${HOW[go.how] ?? "confirmed"} at ${azT(go.startMs) ?? "?"} AZ (${pts(go.startPrice)}).${r.entryOk ? " Entry OK; Engine 4 and Engine 6 still have to approve." : ` No new entry now: ${locks.filter((l) => !l.pass && (!l.side || l.side === go.side)).map((l) => LOCK_WORDS[l.name] ?? l.name).join(", ").toLowerCase()}.`}`;
   } else { status = "WAITING"; label = zr.negotiating ? "Neutral: negotiating at the midline" : "WAIT"; plain = `WAIT — ${whyWait}${vsMid ? `; price ${vsMid}` : ""}.`; }
 
   // 3) Engine 22 first
@@ -109,7 +110,7 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
   const am = f.activeMove ?? {};
   return section({
     key: "reaction", sourceEngine: "Engine 3 (v8)", sourcePath: path, nowMs, status, state: go ? `GO_${go.side}` : zr.owner ?? "NEUTRAL",
-    label, plainEnglish: plain, waitingFor: go ? null : zr.pending ? "One more 10m close holding the midline." : "A side to take the midline and hold it on a 10m close.",
+    label, plainEnglish: plain, waitingFor: go ? null : zr.lastChecks?.waiting5m ? "The next 5m candle to follow through." : zr.pending ? "One more 10m close holding the midline." : "A 10m turn candle on the right side of the 10 EMA, confirmed by the next 5m candle.",
     facts, sourceTimestamp: r.asOf ?? null,
     details: {
       zone: z ? `${pts(z.low)}–${pts(z.high)}, midline ${pts(z.midline)}` : null,
@@ -117,7 +118,7 @@ export function buildReactionV8({ node, section, nowMs, oldEngine3 = null, aiCal
       allowedCalls: (r.allowedCalls ?? []).join(", ") || "WAIT",
       aiExceptionCalls: (r.cage?.aiExceptionCalls ?? []).join(", ") || "—",
       activeMove: `${am.value ?? "?"}${am.phase ? " " + am.phase : ""}`,
-      trend30m: f.trend?.ok ? `EMA${f.trend.len} ${pts(f.trend.ema)} — last 30m close ${pts(f.trend.last30mClose)} ${String(f.trend.side).toLowerCase()}` : "not ready",
+      trend1h: f.trend?.ok ? `EMA${f.trend.len} ${pts(f.trend.ema)} — last 1h close ${pts(f.trend.last1hClose)} ${String(f.trend.side).toLowerCase()}` : "not ready",
       visit: r.identity?.visitId ?? null, visitStart: azT(num(zr.visitStartMs)) ? `${azT(num(zr.visitStartMs))} AZ` : null,
       contract: r.identity?.contract ?? null, dataTime: r.lastCompleted10mCloseUtc ?? null,
       events: (f.events ?? []).slice(-6).map((e) => `${azT(e.atMs) ?? "?"} ${String(e.type).toLowerCase().replace(/_/g, " ")}${e.side ? " " + e.side : ""}${e.close != null ? " @" + pts(e.close) : ""}`).join(" · ") || "—",

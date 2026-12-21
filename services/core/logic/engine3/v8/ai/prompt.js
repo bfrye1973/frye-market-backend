@@ -17,7 +17,7 @@ Read in this order, every time:
 3. THE 10m CANDLES and the pictures: completed 10m candles decide; 5m never decides direction. A wick through a level that closes back is a sweep, not a break. A strong full-body break out of a negotiation can be its own confirmation.
 
 Brian's rules you follow:
-- With the move (Active Move running, price on the right side of the 30m EMA10): buy pullbacks in an up move, sell rallies in a down move.
+- With the move (Active Move running, price on the right side of the 1h EMA10): buy pullbacks in an up move, sell rallies in a down move.
 - In an up move, buyers often hold the TOP of a zone and never reach the midline (Case 003): if you are offered LONG_HOLDING_ABOVE_ZONE and buyers are holding with higher lows and a 10m close above the recent small high, that is a long.
 - A range (price boxed, going nowhere, EMAs flat and tangled) = WAIT.
 - No chasing: if price already ran away from the midline, WAIT.
@@ -68,7 +68,7 @@ export function buildUserText({ record, examples = "", lessons = "" }) {
   lines.push(`zone ${fmt(z.low)}–${fmt(z.high)}, midline ${fmt(z.midline)}, width ${fmt(z.width)}; price is ${fmt(zr.priceVsMidline)} pts from the midline (${zr.half ?? "n/a"} half)`);
   lines.push(`arrived from ${zr.arrivedFrom ?? "n/a"}; midline owner: ${zr.owner ?? "nobody"}${zr.pending ? `; ${zr.pending.side} took it, waiting for a hold` : ""}; negotiating: ${zr.negotiating ? "YES" : "no"}`);
   lines.push(`ES Active Move: ${f.activeMove?.value ?? "n/a"} ${f.activeMove?.phase ?? ""} (${f.activeMove?.state ?? "n/a"})`);
-  lines.push(`30m EMA${f.trend?.len ?? 10}: ${fmt(f.trend?.ema)} — last 30m close ${fmt(f.trend?.last30mClose)} is ${f.trend?.side ?? "n/a"}`);
+  lines.push(`1h EMA${f.trend?.len ?? 10}: ${fmt(f.trend?.ema)} — last 1h close ${fmt(f.trend?.last1hClose)} is ${f.trend?.side ?? "n/a"}; 10m EMA10: ${fmt(f.ema10m)}`);
   lines.push(`cage locks failing: ${(record?.cage?.locks ?? []).filter((l) => !l.pass).map((l) => `${l.side ? l.side + " " : ""}${l.name}`).join(", ") || "none"}`);
   lines.push(`events this visit: ${(f.events ?? []).slice(-8).map((e) => `${e.at?.slice(11, 16) ?? ""}Z ${e.type}${e.side ? " " + e.side : ""}${e.close ? " @" + e.close : ""}`).join("; ") || "none"}`);
   lines.push("");
