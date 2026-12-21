@@ -166,7 +166,18 @@ export function submicroW5Up1218FromUtcV1(anchors) {
   const from = Date.parse(d.effectiveFromUtc ?? "");
   return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
     quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : [], callBy: d.callBy ?? null, callAz: d.callAz ?? null, callLabel: d.callLabel ?? null,
-    callStatus: d.callStatus ?? null} : null;
+    callStatus: d.callStatus ?? null, sixFibs: submicroW5SixFibs1221V1(anchors)} : null;
+}
+// Owner 2026-12-21 09:33 AZ ("put all 6 fibs in submicro ... yes and merge it now"): the Submicro W5 UP card shows six W5 boxes and a
+// second structural line (count wrong on a 10m close above W4 + W3 length) from this decision's effectiveFromUtc; earlier views keep the
+// three 12/18 boxes. Same points and same touch rules (the 12/18 decision time) as submicro-w5-up-20261218.
+export const SUBMICRO_W5_SIX_FIBS_1221_DECISION_ID = "submicro-w5-six-fibs-20261221";
+export function submicroW5SixFibs1221V1(anchors) {
+  const d = Array.isArray(anchors?.document?.policyDecisions) ? anchors.document.policyDecisions.find(x => x?.id === SUBMICRO_W5_SIX_FIBS_1221_DECISION_ID) : null;
+  if (!d || d.status === "WITHDRAWN") return null;
+  const from = Date.parse(d.effectiveFromUtc ?? "");
+  return Number.isFinite(from) ? {id: d.id, fromMs: from, fromUtc: d.effectiveFromUtc, quote: d.ownerQuote ?? null, quoteAz: d.ownerQuoteAz ?? null,
+    quotes: Array.isArray(d.ownerQuotes) ? d.ownerQuotes : []} : null;
 }
 // Owner 2026-12-18 12:03-12:04 AZ (issue #475: "tell reader to minute wave 1 fibs in when should be around 7381") on the Wave Reader
 // proposal 12:10 AZ: Minute (i) 6922.25 -> 7383.75 ESH7 (end CANDIDATE), (ii) DOWN six boxes. Minute only.
