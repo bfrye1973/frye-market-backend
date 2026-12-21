@@ -75,10 +75,11 @@ test("price past the area / against → no order, said plainly", () => {
 test("no GO: only the first check fails, the rest are not reached; switches shown", () => {
   const n = node({ rec: { side: null, goKey: null, reasons: ["ENGINE3_NO_ACTIVE_GO"] }, v8: { go: { active: false, lastEnded: { side: "LONG", reason: "OTHER_SIDE_TOOK_AND_HELD" } } } });
   const { sec } = buildPermissionV2({ node: n, section, nowMs: NOW });
-  assert.match(fact(sec, "Engine 3 v8 GO"), /✗ no · last LONG GO ended \(other side took and held\)/);
+  assert.match(fact(sec, "Engine 3 v8 GO"), /✗ no · last LONG GO ended: other side took and held/);
   assert.match(fact(sec, "Engine 4 volume, same side"), /not reached/);
   assert.equal(fact(sec, "Switches"), "running-move rule OFF · Engine 4 memory OFF · orders: market only");
   assert.match(sec.waitingFor, /Engine 3 to give a GO/);
+  assert.equal(sec.plainEnglish, "Stand down — no Engine 3 GO (last LONG GO ended: other side took and held).");
 });
 
 test("missing Engine 6 record: stand down, never allowed; reason words are plain", () => {
