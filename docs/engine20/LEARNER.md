@@ -58,12 +58,14 @@ Run `E20R-20261221T011420` (git `ee14470d`+#1008), Oct 20 – Dec 18, CODE (live
 | 4 | Early-failure exit (trade not +X within Y min) | Big losers lose at once | Engine 9 / owner | **REJECTED**: 20 variants, no stable region (L1) |
 | 5 | No GO against a running Engine 22 Minute W5 | GOs fading a fifth wave | Engine 3 (+ Engine 22) ; owner | **PROPOSED, too few to judge** (L1 fix 2) |
 | 6 | Entry area 20% past the midline instead of 25% | Late entries | Engine 3 entry test sheet | **PROPOSED for Engine 3's entry test only** (L1 fix 3) |
+| 8 | 4H SMI as a filter (direction, location or turn) | Owner idea: does the 4H SMI hold with the trends | Engine 3 / owner | **REJECTED** (L2): no setting helps in every month |
 | 7 | Skip the first GO at a zone (need an earlier GO there in the last 24–72 h) | Fast losers on a fresh zone | Engine 3 ; owner | **WATCH**, too few to judge (L1 fix 4) |
 
 ## Owner decisions
 - Dec 20 18:30 AZ: study **every** trade Oct 20 – Dec 18 (no hold-out inside the window). The real check is new days from Dec 21.
 
-## Variants tried so far: 90
+## Variants tried so far: 118
+- L2 (Dec 20 evening): 24 full-chain 4H SMI variants + 4 split looks.
 - L1 (Dec 20 evening): 55 full-chain variants, 18 EMA-ride scan variants, 17 split looks on the 94-GO uniform sample. Every result in L1 is shown with its family; nothing was picked from a larger hidden set.
 
 ---
@@ -274,3 +276,33 @@ Early exit detail: the only gains were 90 min / MFE < 5 (+96.75) and 120 min / M
 - Re-run L1 when #1009 (1m bars) is merged and on every new live day from Dec 21 (the real check). Fix 1 and fix 2 get a running tally of trades added / removed on new days.
 - One more scan: the EMA10 ride only after an Engine 3 location-blocked GO in the same direction.
 - Open question for Engine 4: why did its agreement at the GO close go with the weaker GOs here (+5.5 vs +26.6 a GO)?
+
+---
+
+## L2. Learner — 4H SMI as a Strategy 1 input (Dec 20 2026, evening; owner 18:47–18:48)
+Owner: "look how well it holds with the trends, especially in the last two months when it's been consolidating up down up down."
+**SMI:** the dashboard's SMI (TradingView formula, K 50 / D 5 / EMA 5, `computeDashboardSmi`, Frye-Dashboard `src/indicators/smi/dashboardSmi.js`). It is computed on **4h bars aligned to the 23:00Z session open** (23 / 03 / 07 / 11 / 15 / 19Z), built from the Engine 11 back-adjusted 10m series. At each decision only the **last completed 4h bar** is used (a bar counts from its open + 4 h). Same full-chain local replay as L1. Baseline: 24 trades, +346.25, DD 268, LS 3; by month (AZ) Oct −20.75 / Nov +312.5 / Dec +54.5. E4 memory 60 alone (L1 fix 1): 31 trades, +668.5, DD 268; Oct −20.75 / Nov +533.75 / Dec +155.5. **Variants: 24 chain + 4 split looks. Sample: too few to judge** (7–27 trades each).
+
+| Family | Variant | Alone: trades, pts (Δ), DD, LS | Removed (pts, losers) / added | Oct / Nov / Dec | + E4 memory 60: trades, pts, DD |
+|---|---|---|---|---|---|
+| Direction | LONG only if main > signal, SHORT only if main < signal | 12, −98.5 (**−444.75**), 248.25, 3 | −14 (+401.75, 5 L) / +2 | −105.25 / −143 / +149.75 | 19, +97.25, 243.5 |
+| Direction | mirror: only AGAINST the SMI direction | 15, +358.5 (+12.25), 141, 3 | −10 (−55.5, 4 L) / +1 | +84.5 / +369.25 / −95.25 | 18, +516, 200.25 |
+| Location | LONG main < 0, SHORT main > 0 | 16, +376.25 (+30), 141, 3 | −9 (−73.25, 4 L) / +1 | −6.25 / +372 / +10.5 | 21, +651.25, 141 |
+| Location | LONG main < +20, SHORT main > −20 | 18, +489 (+142.75), 225.75, 3 | −6 (−142.75, 3 L) | +177.25 / +301.25 / +10.5 | 24, +764, 225.75 |
+| Location | X = 40 | same as X = 20 | | | 24, +764, 225.75 |
+| Location | X = 60 | 21, +411.75 (+65.5), 268, 3 | −3 (−65.5, 1 L) | +88.75 / +312.5 / +10.5 | 27, +686.75, 268 |
+| Strict | LONG main < −20, SHORT main > +20 | 16, +376.25 (+30), 141, 3 | −9 (4 L) / +1 | −6.25 / +372 / +10.5 | 18, +430, 141 |
+| Strict | X = 40 | 12, +239.5 (−106.75), 141, 3 | −12 (+106.75, 4 L) | −99 / +328 / +10.5 | 14, +293.25, 141 |
+| Strict | X = 60 | 8, +209 (−137.25), 141, 3 | −16 (+137.25, 6 L) | 0 / +198.5 / +10.5 | 10, +262.75, 141 |
+| Turn | SMI crossed its signal or main turned in the trade's direction within the last 1 / 2 / 3 4h bars | 7–8, +234.75 (−111.5), 41.5, 1 | −17/18 (+111.5, 8 L) | +92.75 / +183.5 / −41.5 | 10–12, +500 to +548.5, 41.5 |
+
+**Uniform sample (94 GOs, as trades, overlapping):**
+- Direction: against the SMI +27.2 a GO (49), with it +9.8 (45). **It flips by month:** Oct with −1.4 / against −48.4; **Nov** with −2.6 / against **+66.5**; **Dec** with **+31.4** / against −13.8. No stable edge.
+- Location: GOs taken with the SMI already past +40 in the trade's direction averaged −6.0 (25) vs +24 to +32 below. **All of it is October** (5 GOs, −509). In November (+166, 6 GOs) and December (+194, 14 GOs) the stretched GOs made money.
+
+**Verdict: REJECTED. The 4H SMI does not help, and it does worst in the up-down months the owner asked about.**
+- The direction filter (trade with the SMI) **loses 445 pts**; the mirror is flat (+12).
+- The loose location filter (X 0–60) helps a little in the chain (+30 to +143). It works by removing 3–9 shorts taken with the SMI deeply negative (Oct 25 −109.5, Oct 30 −88.5, Nov 8 −42.25), but it also removes Nov 19 +53.5 and Dec 15 +44. **December drops from +54.5 to +10.5 at every setting.** The gain is October only.
+- The strict location filter and the turn filter cut the trades to 7–16 and lose points.
+- On top of E4 memory 60 (+668.5), the best SMI setting adds +95.75 (location X 20/40: +764, DD 268 → 225.75), again all from October. Not worth a rule.
+- If the owner wants to keep watching it: log the 4H SMI side and level with every live GO from Dec 21 and re-check after 30 new trades.
