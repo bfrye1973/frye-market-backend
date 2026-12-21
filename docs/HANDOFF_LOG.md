@@ -1540,3 +1540,14 @@ Newest at the bottom. One short entry per work session.
 - New: `logic/engine20/chain.js` (pure chain: E3 → visit ids → E4 → E6 → 26B → E9 plan → E8 fill/E7 size → E9 management; CODE / AI / BOTH trade rules; results sheet), `jobs/engine20Backtest.js` (server run; reads the reviewed Engine 22 file and the saved Engine 3 AI answers; never calls the AI), `routes/engine20Backtest.js` (read-only runs for the chart tab), `docs/engines/ENGINE20.md`, tests `engine20Chain.test.js` (synthetic; the real engines take, size and manage a trade to P1/P2 and the 50% lock).
 - Next: owner merge → one run on the server (harness check Nov 30 – Dec 18, then Oct 20 – Dec 18) → BACKTEST tab (Frye-Dashboard) → must-pass report → the owner's 2 other strategies.
 - Waits on owner: merge; the AI spend cap for Engine 3's paid AI pass ($50 suggested).
+## 2026-12-18 — Engine 6 Manager (Claude): v2.2 fixes after ChatGPT's audit (branch `engine6-v2-fixes-20261218`)
+- 13:47 Brian set `ENGINE3_V8_ENABLED=yes`, `ENGINE6_GO_LIMIT_BACKUP_ENABLED=1`, `ENGINE6_V2_LIVE_ENABLED=1` on backend-1 (via Claude). ChatGPT's audit of #969 (#960 7852910612) found 2 critical, 1 blocking and 3 high wiring issues. Claude turned `ENGINE6_V2_LIVE_ENABLED=0` and `ENGINE6_GO_LIMIT_BACKUP_ENABLED=0` (live 13:50 AZ). `ENGINE3_V8_ENABLED=yes` stays (shadow).
+- Fixed F01–F05 with regressions (23 v2 tests); F06 safety map written, two items left open. Next: ChatGPT re-audit at the exact head; PR B (Ironbeam limit copy). Switch back on only after re-audit and Brian's OK.
+
+## 2026-12-19 — Engine 6 Manager (Claude): v2.3 market only for the Sunday paper launch (#972)
+- ChatGPT re-audit of #972 (7873632678): F01/F04 PASS; A–D (limit path) critical. Owner agreed the split: limit orders belong to Engine 8 (#629, Engine 8 agreed). Engine 6 v2.3 = market only, one entry per GO, same-cycle final checks (E). Working-order edits reverted.
+- Found: FOMC/CPI blackout (Dec 10 rule) is not coded anywhere; live price has no timestamp. Recorded in ENGINE6.md.
+- Sunday 4 PM AZ paper launch needs: re-audit + owner merge of #972; `ENGINE6_V2_LIVE_ENABLED=1`, `ENGINE3_V8_ENABLED=yes`, `ENGINE6_GO_LIMIT_BACKUP_ENABLED=0`, `ES_CONTRACT_OVERRIDE=ESH7`, `ENGINE8_KILL_SWITCH=0`, `IRONBEAM_KILL_SWITCH=1`; Engine 8 checks for stuck paper locks.
+
+## 2026-12-20 — Engine 6 Manager (Claude): Active Move veto OFF (owner 15:14 AZ)
+- Owner: "Remove that rule for right now. We have to move on." Engine 6 v2.4: the Engine 29 Active Move veto is behind `ENGINE6_ACTIVE_MOVE_VETO_ENABLED` (default OFF). #972 updated; 14/14 v2 tests. Engine 3 v8's own Active Move lock is unchanged (Engine 3's call).
