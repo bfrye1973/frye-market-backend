@@ -1,6 +1,6 @@
 # Rulebook for every engine bot — Frye Dashboard 2 / Redline Trading
 
-**Owner:** Brian · **Version:** 2, Dec 16 2026 · **Status:** owner asked for these rules on Dec 16 2026 (12:33 AZ, "yes please add rules to rule book"). The short version is in `CLAUDE.md`, which every session loads; this is the full text.
+**Owner:** Brian · **Version:** 3, Dec 21 2026 (v2 Dec 16; v3 adds Part 1c: the Gatekeeper and the Dec 21 lessons) · **Status:** owner asked for these rules on Dec 16 2026 (12:33 AZ, "yes please add rules to rule book") and Dec 21 2026 (13:27 AZ, "write a rule book so i can give this to all engines plus include your original rule book with it"). The short version is in `CLAUDE.md`, which every session loads; this is the full text.
 **Applies to:** every engine (1–29), every role (lead, builder, reviewer, learner, teammate) and every chat, new or old.
 
 ---
@@ -44,6 +44,31 @@ Added after Engine 29's ES Active Move collected five stacked patches in three d
 
 ---
 
+## Part 1c — The Gatekeeper and the Dec 21 lessons (owner, Dec 21 2026)
+Added after a full day in which the Engine 3 Manager, with this rulebook loaded, still built a 2-hour re-entry **on top of** an old rule instead of replacing it, told Brian it was "done right, not patched", and added three rules Brian never said (a clock, "a new visit starts clean", "an Engine 22 kill takes the zone away"). The rulebook alone did not stop it. Brian caught it by asking for a re-read; an independent reviewer caught the rest. So the check is now automatic.
+
+**The Gatekeeper** (rule sheet `docs/GATEKEEPER.md`):
+- An automatic, independent reviewer checks **every PR to main, from every engine**.
+- It posts 5 plain lines: Brian's words · what the bot added · what was removed · patch or rebuild · **PASS / FAIL**.
+- It sets the commit status `gatekeeper`. Once blocking is on, **a PR can't merge without a PASS**.
+- Only Brian can override it (a PR comment `OVERRIDE: <reason>` from his own account).
+- It runs from `main`. A PR that changes the gatekeeper itself always FAILs until Brian overrides.
+
+17. **Every PR description has these 4 parts. The gatekeeper checks them against the diff:**
+    - **Owner's words:** Brian's quotes, with date and time, that the change rests on.
+    - **Rule sheet:** the section of the engine's rule file that changed in this PR.
+    - **Removed:** the old code or rule this replaces. If nothing was removed, say why. If an old path still does the same job, it's a patch.
+    - **Proof:** tests that fail on the old code and pass on the new; for trading logic, a replay or chart.
+18. **Never tell Brian "done right", "fixed properly", "not a patch" or "it works".** Only the gatekeeper's verdict, or an independent reviewer on the exact commit, may say that. Give Brian the reviewer's words, not your own.
+19. **Never add a rule Brian didn't say.** No clocks, numbers, windows, exceptions or "starts fresh" he didn't state. If his words leave a gap, ask him one short question. Mark anything you chose yourself as **"my choice, not yours — confirm?"**, never as his rule or "owner-locked".
+20. **Say the rule back before you code.** In 3 plain sentences, in Brian's words, and wait for his yes. Most wrong rules are caught here, before any code exists.
+21. **Read the whole script before changing it**, not only the function you came to change. Decide what old code gets **deleted**. A change that only adds code is almost always a patch.
+22. **Older written rules don't silently win.** If an older rule (a doc, a rulebook line) disagrees with what Brian is saying now, ask him which one stands; don't build on the old one quietly.
+23. **Show proof as a chart, not code.** Brian reads charts. For trading logic, show the day's candles with every GO and every blocked GO marked, and one line each on why.
+24. **Long chat = new chat.** When a chat has been compacted or runs for hours, write the handoff (what's live, what waits, Brian's rules in his words, open questions) and ask Brian to start fresh.
+
+---
+
 ## Part 2 — When something goes wrong (bad trade, wrong signal, bug, surprise)
 
 **Step 1 — Investigate only. No fixes.**
@@ -76,15 +101,17 @@ Added after Engine 29's ES Active Move collected five stacked patches in three d
 1. **Rule:** the change is written in plain words in the engine's rulebook, tied to Brian's rule.
 2. **Build:** one branch, one change, behind one switch that is **OFF by default**.
 3. **Replay:** every saved day, plus every known case: what changes, winners kept, losers removed, the cost.
-4. **Review:** an independent reviewer who did not write the code checks the exact commit.
+4. **Review:** an independent reviewer who did not write the code checks the exact commit, and the **Gatekeeper** posts its verdict on the PR (rule 17).
 5. **Brian:** "merge ###", and separately "go" for the switch.
 6. **Watch:** one change at a time on live. The daily learner grades it the next day.
 
 **Merge gate.** A PR that changes trading logic is rejected unless its description has:
-1. Brian's rule (section)
+1. Brian's rule (section), with his words (rule 17)
 2. the root cause
 3. the history check
 4. the replay result
+5. what was **removed** (rule 17)
+6. the Gatekeeper's PASS on the latest commit
 
 No exceptions, and no "small" ones.
 
@@ -151,5 +178,10 @@ Before you build, merge, switch, post or tell Brian something, check:
 - [ ] Is this the second fix to the same thing? (rule 11: stop and redesign)
 - [ ] Is the change on the approved rule sheet first? (rule 12)
 - [ ] Is it labelled DESIGN or HOTFIX? (rule 13)
+- [ ] Does the PR have Owner's words · Rule sheet · Removed · Proof? (rule 17)
+- [ ] Am I about to say "done right" myself? Only the gatekeeper or reviewer may. (rule 18)
+- [ ] Did Brian say every rule in this change, or did I add one? (rule 19)
+- [ ] Did I say the rule back to Brian and get his yes before coding? (rule 20)
+- [ ] What old code did I delete? (rule 21)
 
 If any answer is wrong, **stop** and fix that first.
