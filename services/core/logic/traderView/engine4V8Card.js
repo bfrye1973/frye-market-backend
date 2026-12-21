@@ -60,15 +60,20 @@ export function buildParticipationV8New({ node, section, nowMs, config = ENGINE4
   const e3 = engine3Go(node);
 
   // Each bar vs the floor for ITS time (a bar from before a session change keeps its own floor).
-  const barRow = (b, n) => {
+  const barRow = (b, label) => {
     const f = minRelVolFor(b.startMs, config);
     const ok = b.qualifies === true;
-    const s = b.side ? lower(b.side) : b.how === "CONFLICT" ? "buyers and sellers tied" : b.how === "SMALL_RANGE" ? "bar too small" : "no side";
-    return { lock: `Bar ${n} (${azT(b.startMs)}): ${s}, ${x2(b.relVol)} normal`, mark: ok ? "✓" : "✗", blocks: ok ? `above ${floorTxt(f)}` : `needs ${floorTxt(f)}` };
+    const sideTxt = b.side ? lower(b.side) : b.how === "CONFLICT" ? "buyers and sellers tied" : b.how === "SMALL_RANGE" || b.how === "TOO_SMALL" ? "bar too small" : "no side";
+    const why = ok ? `above ${floorTxt(f)}` : !b.side ? "no side" : `needs ${floorTxt(f)}`;
+    return { lock: `${label} (${azT(b.startMs)}): ${sideTxt}, ${x2(b.relVol)} normal`, mark: ok ? "✓" : "✗", blocks: why };
   };
-  const bars = last2.length === 2 ? [barRow(last2[0], 1), barRow(last2[1], 2)] : last2.map((b) => barRow(b, 1));
-  const sameSide = last2.length === 2 && last2[0].qualifies && last2[1].qualifies && last2[0].side === last2[1].side && last2[1].startMs === last2[0].startMs + FIVE;
-  if (bars.length === 2) bars.push({ lock: "Both bars on the same side, back to back", mark: sameSide ? "✓" : "✗", blocks: sameSide ? who(last2[0].side).toLowerCase() : "not yet" });
+  // Confirmed: show the two bars that confirmed it. Otherwise: the last two completed bars.
+  const pair = side && v8.bar1 && v8.bar2 ? [{ ...v8.bar1, qualifies: true }, { ...v8.bar2, qualifies: true }] : last2;
+  const pairLabel = side && v8.bar1 && v8.bar2 ? ["Confirming bar 1", "Confirming bar 2"] : ["Bar 1", "Bar 2"];
+  const bars = pair.map((b, i) => barRow(b, pair.length === 2 ? pairLabel[i] : "Bar 1"));
+  const sameSide = pair.length === 2 && pair[0].qualifies && pair[1].qualifies && pair[0].side === pair[1].side && pair[1].startMs === pair[0].startMs + FIVE;
+  if (bars.length === 2) bars.push({ lock: "Both bars on the same side, back to back", mark: sameSide ? "✓" : "✗", blocks: sameSide ? who(pair[0].side).toLowerCase() : "not yet" });
+  if (side && last2.length) bars.push(barRow(last2.at(-1), "Latest bar"));
 
   const matchRow = !e3.want
     ? { lock: "Same side as Engine 3's GO", mark: "½", blocks: "no GO yet" }
@@ -114,9 +119,17 @@ export function buildParticipationV8New({ node, section, nowMs, config = ENGINE4
     { label: "Engine 3", value: e3.side ? `GO ${e3.side} → ${side === e3.want ? "Engine 4 agrees" : "Engine 4 not with it: no trade"}` : "no GO" },
   ];
 
+  // Owner Dec 21: the checklist goes in the facts boxes too (like Engine 6's card), so it shows on every dashboard copy.
+  const checkFacts = cage.map((r) => {
+    const m = r.lock.match(/^(.*?\)):\s*(.*)$/); // "Bar 1 (12:25): buyers, 0.42× normal" -> label "Bar 1 (12:25)"
+    return m ? { label: `${r.mark} ${m[1]}`, value: `${m[2]} · ${r.blocks}` } : { label: `${r.mark} ${r.lock}`, value: r.blocks };
+  });
+  const by = v8.lastConfirmedBySide ?? {};
+  const memTxt = ["BUYERS", "SELLERS"].map((k) => (by[k]?.confirmedAtBarCloseMs ? `${who(k).toLowerCase()} ${azT(by[k].confirmedAtBarCloseMs)}` : null)).filter(Boolean).join(" · ");
+  if (!closed && state !== "OFF") checkFacts.push({ label: "Memory (this visit)", value: memTxt ? `last confirmed: ${memTxt}` : "none yet" });
   return section({
     key: "participation", sourceEngine: "Engine 4 v8", sourcePath: path, nowMs,
-    status, state: v8.read ?? state, label, plainEnglish: plain, waitingFor, facts,
+    status, state: v8.read ?? state, label, plainEnglish: plain, waitingFor, facts: [...facts, ...checkFacts],
     sourceTimestamp: v8.evaluatedAt ?? null,
     details: {
       "last read": typeof v8.reason === "string" ? v8.reason.replace(/\s*\[not usable[^\]]*\]/, "").replace(/\[[A-Z_]+\]/g, "").replace(/\s+/g, " ").trim() : null,
