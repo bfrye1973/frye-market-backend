@@ -28,6 +28,46 @@ Existing values reused, none new: record life 3 min (`GO_LIMIT_CONFIG.goRecordMa
 - **F04:** one validated market receipt for new entries and working limits (the extra raw running-move check is removed). Wrong-contract, future or invalid Active Move evidence abstains.
 - **F05:** Engine 3 v8 needs schema, call = GO side, GO key = zone|side|start, the Engine 22 count lock passing, and a completed 10m candle. Engine 4 v8 needs schema, `health.ok === true`, `visitActive === true` and a side-qualified CONFIRMED state. At final permission the Engine 26 candidate must still be the qualified one, and the record must be from this cycle.
 
+### v2.5 — "Engine 4 memory" rule sheet (DRAFT for owner OK, Dec 20 2026)
+
+From: Claude Engine 6 Manager. Source: Engine 20's backtest finding (`claude/ENGINE20_TO_ENGINE4_ENGINE6_E4_MEMORY_FIX_2026-12-20.md`). Owner asked for this sheet on Dec 20 at 21:05 AZ.
+Status: **switch OFF by default. Nothing goes live without Brian's OK.**
+
+#### The problem in plain words
+Volume often comes first. Engine 4 sees BUYERS at the zone, then the volume calms down and Engine 4 goes back to NONE. Then price takes and holds the midline, and Engine 3 says GO LONG 10–40 minutes later. Today Engine 6 needs Engine 4's side **at that same moment**, so the trade is skipped (Dec 17 03:20 and 07:10 LONG; price went on to 7375).
+
+#### The rule
+For a GO LONG, Engine 6 accepts Engine 4 **BUYERS**; for a GO SHORT, **SELLERS**. Either:
+1. **Now:** Engine 4's current read confirms that side (today's rule, unchanged), or
+2. **Memory (new):** Engine 4 confirmed that side **earlier in this same zone visit**, and all of these hold:
+   - it was a real confirmation: two completed 5m bars in a row on that side, both inside the visit (the same test as a current read);
+   - it confirmed **no more than 60 minutes ago** (and never in the future);
+   - same zone visit, same candidate and same zone as Engine 3's GO;
+   - Engine 4 itself is still healthy, fresh, and on the active visit right now;
+   - **no newer opposite confirmation** in the visit (see question 2).
+
+What doesn't change: Engine 3 must still give the GO (same entry area and cage); market only, inside the entry area; one trade per GO; all safety checks; Engine 26B, 7, 8 and 9 unchanged. SELLERS never confirms a LONG, and BUYERS never confirms a SHORT.
+
+#### Who owns what
+- **Engine 4 owns the memory.** It already keeps saved state for each visit (its own state file, survives restarts, and its replay step carries it). It publishes the facts on every read:
+  `lastConfirmedBySide: { BUYERS: {side, confirmedAtBarCloseMs, bar1, bar2, visitId, candidateId, zoneId} | null, SELLERS: {...} | null }`
+  This is the last confirmation on each side **in the current visit only**, cleared when a new visit starts. Engine 4 still says nothing about permission.
+- **Engine 6 owns the rule:** the 60-minute window, same side, same visit, and whether opposite volume cancels. Engine 6 keeps no memory of its own, because a second copy in Engine 6 would drift from Engine 4 and get lost on restart.
+
+#### Questions for Brian
+1. **Window: 60 or 30 minutes?** The backtest: 60 min → 31 trades, +668.5 pts, profit factor 1.89. 30 min was also tried. Starting value: **60**.
+2. **Does opposite volume cancel the memory?** Example: BUYERS at 02:50, then SELLERS at 03:10. My recommendation: **yes, a newer SELLERS confirmation cancels the BUYERS memory**, because the last real volume read was against the trade. The backtest did *not* cancel. Engine 20 should replay both before you choose.
+
+#### Switch and order of work
+1. Brian OKs this sheet (questions 1 and 2).
+2. **Engine 4** publishes `lastConfirmedBySide` (Engine 4 Manager builds it, with tests; no change to Engine 4's own read).
+3. **Engine 6** side is built: `ENGINE6_E4_MEMORY_ENABLED`, **OFF by default**. With Engine 4's field missing, it behaves exactly like today.
+4. Engine 20 re-runs its window after #1009 (1m management): today's rule vs 60 vs 30, cancel vs no-cancel.
+5. Brian decides. Nothing switches on without his word.
+
+#### Reason codes Engine 6 shows
+`engine4Source: CURRENT | MEMORY`, `engine4MemoryAtMs`, and when memory isn't usable one of: `ENGINE4_MEMORY_NOT_PUBLISHED`, `..._NONE_FOR_SIDE`, `..._VISITID_NOT_ENGINE3` (or CANDIDATEID / ZONEID), `..._TOO_OLD`, `..._TIME_INVALID`, `..._BAR_EVIDENCE_INVALID`, `..._CANCELLED_BY_NEWER_OPPOSITE`, `..._CANCELLED_BY_CURRENT_OPPOSITE`.
+
 ### v2.4 — Active Move veto OFF (owner Dec 20 2026 15:14 AZ: "Remove that rule for right now. We have to move on.")
 - Engine 6 no longer blocks a trade against a running Engine 29 Active Move. With the veto off, Engine 6 does not read Engine 29 at all.
 - Back on only with `ENGINE6_ACTIVE_MOVE_VETO_ENABLED=1` (unset = off). The code and tests for the veto stay, so it can return in one setting.
