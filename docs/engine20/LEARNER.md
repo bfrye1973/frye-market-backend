@@ -49,15 +49,228 @@ Run `E20R-20261221T011420` (git `ee14470d`+#1008), Oct 20 – Dec 18, CODE (live
 - **Dec 17 – 18:** 62 of 64 30m closes were above the 30m EMA20, with 16 dips to it that closed back above. Price ran through the zones 7186 → 7373 with no midline pullback. Engine 3 said "too far past the midline" each time.
 - **Candidate (owner's idea): a 30m EMA ride setup.** Not yet in any rule. Needs the owner's rules: EMA10 or EMA20, trigger, stop, target.
 
-## Open candidates (status)
-| # | Candidate | Cause it targets | Status |
-|---|---|---|---|
-| 1 | E4 confirmation kept N min after a fade, same visit / side | Timing | PROPOSED to Engines 3 / 4 (#986), waiting for their rule sheet |
-| 2 | Limit at the entry-area edge when E4 agrees after price left | Location | PROPOSED; note: Dec 17 afternoon would not have filled |
-| 3 | 30m EMA ride (new setup) | Trend with no GO | Waiting for the owner's rules |
-| 4 | Early-failure exit (trade not +X within Y min) | Big losers lose at once | Idea only; Engine 9 / owner |
+## Open candidates (status) — updated Dec 20 evening (Learner review below, section L1)
+| # | Candidate | Cause it targets | Owner of the rule | Status |
+|---|---|---|---|---|
+| 1 | Engine 4 "memory": a same-visit, same-side E4 confirmation from the last 60 min still counts when the GO is live and price is in the entry area | Timing (E3 / E4 never agree at the same 10m close) | Engine 4 + Engine 6 managers; owner decides | **PROPOSED** (L1 fix 1) |
+| 2 | Limit at the entry-area edge when E4 agrees after price left | Location | Engine 6 / 8 | **REJECTED for now**: 1 fill in 60 days, a loser (L1) |
+| 3 | 30m EMA ride (new setup) | Trend with no GO | owner | **REJECTED as a plain rule** (L1 section C); a narrower version is the next test |
+| 4 | Early-failure exit (trade not +X within Y min) | Big losers lose at once | Engine 9 / owner | **REJECTED**: 20 variants, no stable region (L1) |
+| 5 | No GO against a running Engine 22 Minute W5 | GOs fading a fifth wave | Engine 3 (+ Engine 22) ; owner | **PROPOSED, too few to judge** (L1 fix 2) |
+| 6 | Entry area 20% past the midline instead of 25% | Late entries | Engine 3 entry test sheet | **PROPOSED for Engine 3's entry test only** (L1 fix 3) |
+| 7 | Skip the first GO at a zone (need an earlier GO there in the last 24–72 h) | Fast losers on a fresh zone | Engine 3 ; owner | **WATCH**, too few to judge (L1 fix 4) |
 
 ## Owner decisions
 - Dec 20 18:30 AZ: study **every** trade Oct 20 – Dec 18 (no hold-out inside the window). The real check is new days from Dec 21.
 
-## Variants tried so far: 0 (count every one from here)
+## Variants tried so far: 90
+- L1 (Dec 20 evening): 55 full-chain variants, 18 EMA-ride scan variants, 17 split looks on the 94-GO uniform sample. Every result in L1 is shown with its family; nothing was picked from a larger hidden set.
+
+---
+
+## L1. Learner — first full review of every trade, Oct 20 – Dec 18 (Dec 20 2026, evening)
+Run `E20R-20261221T011420`, git `02199c6b` (+#1008), CODE rule (live), Oct 20 – Dec 18, all trades used (owner 18:30). **Variants tried: 90** (55 chain, 18 EMA scan, 17 split looks). Baseline: 24 trades, +346.25 pts, max drawdown 268, longest losing streak 3. **Sample size: too few to judge** (24 trades; every variant below has 7–43 trades).
+
+**How it was done.** The run was replayed locally with a scratch copy of `chain.js` (same engine functions; extra trace and "what if" hooks only; nothing in the repo changed). Bars: ESZ6 = Engine 11 back-adjusted − 63.75, ESH7 = the live-contract 10m feed, 5m from the back-adjusted feed; Engine 22 built in-process from the #997 owner labels exactly as the job does. The local replay **reproduces the server run trade for trade** (24 trades, +346.25, same exits); the only difference is one MFE by 1 pt (Dec 11 03:00, 1m on the server vs 5m here). All "what if" runs are labelled; management is on 5m bars (the server used 1m only Dec 7 – 11; fix #1009 pending). A "uniform sample" check also replays every one of the 98 Engine 3 GOs as if it traded at its own GO close with the real Strategy 1 stop / P1 / P2, 40-pt sizing, halfway breakeven and 50% lock (a simplified Engine 9 on 5m bars that reproduces all 24 real trades exactly). It ignores one-trade-at-a-time, so its trades overlap: it ranks facts, it is not a result.
+
+### A. Every trade (24)
+Times AZ (entry = the 10m close). "30m close vs EMA" = last completed 30m close minus the EMA, in the trade's favour (+ = on the trade's side). E22 = Minute wave and its direction (hindsight labels). "Entry past mid" = points past the midline in the trade's direction (% of zone width). End: P2 / P1 / P1+lock / BE (breakeven) / STOP.
+
+| # | AZ time | Side | Zone → target | Entry | Stop | P1 / P2 | C | End | Pts | MFE / MAE | Hrs | E22 wave | 30m close vs EMA10 / EMA20 | E4 | GO→fill | Entry past mid | Min in trade |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 10-20 07:50 | LONG | 7764-7792.75 → 7820.75-7841.25 | 7781 | 7744.5 | 7820.75 / 7831 | 3 | BE | 0 | 31.25 / 34.75 | RTH | W1 DOWN | +45.81 / +48.46 | BUYERS | 0 | 2.63 (9%) | 1695 |
+| 2 | 10-21 15:30 | SHORT | 7764-7792.75 → 7698.5-7723.25 | 7776.25 | 7812.25 | 7723.25 / 7711 | 3 | P2 | 183.5 | 65.5 / 1 | ON | W1 DOWN | +17.09 / +13.54 | SELLERS | 0 | 2.13 (7%) | 635 |
+| 3 | 10-22 15:40 | LONG | 7698.5-7723.25 → 7764-7792.75 | 7712.25 | 7679.25 | 7764 / 7778.5 | 3 | STOP | -99 | 0.5 / 34.25 | ON | W1 DOWN | +8.13 / +3.64 | BUYERS | 0 | 1.38 (6%) | 735 |
+| 4 | 10-25 18:10 | SHORT | 7651.75-7675 → 7615.5-7635.5 | 7657.75 | 7694.25 | 7635.5 / 7625.5 | 3 | STOP | -109.5 | 6 / 36.5 | ON | W1 DOWN | +9.22 / +12.43 | SELLERS | 0 | 5.63 (24%) | 675 |
+| 5 | 10-29 15:40 | SHORT | 7694-7713.75 → 7655.25-7677 | 7700.75 | 7733.25 | 7677 / 7666.25 | 3 | P2 | 92.75 | 35.5 / 9.25 | ON | W3 DOWN | +29.11 / +39.17 | SELLERS | 0 | 3.13 (16%) | 190 |
+| 6 | 10-30 12:00 | SHORT | 7571.5-7585.75 → 7501.25-7525 | 7575.25 | 7604.75 | 7525 / 7513.25 | 3 | STOP | -88.5 | 7 / 45.25 | RTH | W3 DOWN | +36.03 / +59.24 | SELLERS | 0 | 3.38 (24%) | 55 |
+| 7 | 11-03 07:20 | LONG | 7571.5-7585.75 → 7615.5-7635.5 | 7581.25 | 7552.5 | 7615.5 / 7625.5 | 3 | P1+lock | 71.25 | 37 / 10.5 | RTH | W3 DOWN | +11.38 / +11.48 | BUYERS | 0 | 2.63 (18%) | 135 |
+| 8 | 11-03 20:00 | SHORT | 7501.25-7525 → 7457.75-7473 | 7507.25 | 7544 | 7473 / 7465.5 | 3 | BE | 0 | 17.25 / 0.25 | ON | W3 DOWN | +49.28 / +65.81 | SELLERS | 0 | 5.88 (25%) | 20 |
+| 9 | 11-04 00:20 | LONG | 7571.5-7585.75 → 7615.5-7635.5 | 7579.75 | 7552.5 | 7615.5 / 7625.5 | 3 | P2 | 127.25 | 46.5 / 1.5 | ON | W3 DOWN | +26.38 / +21.6 | BUYERS | 0 | 1.13 (8%) | 125 |
+| 10 | 11-04 03:40 | LONG | 7655.25-7677 → 7694-7713.75 | 7668 | 7636 | 7694 / 7704 | 3 | BE | 0 | 19.75 / 5.5 | ON | W3 DOWN | +59.49 / +79.77 | BUYERS | 0 | 1.88 (9%) | 90 |
+| 11 | 11-04 05:40 | LONG | 7655.25-7677 → 7694-7713.75 | 7667.25 | 7636 | 7694 / 7704 | 3 | P1+lock | 56.25 | 45.75 / 16.75 | ON | W3 DOWN | +20.82 / +48.58 | BUYERS | 0 | 1.13 (5%) | 120 |
+| 12 | 11-05 18:00 | SHORT | 7383.5-7416.75 → 7290-7348 | 7392.25 | 7435.5 | 7358.5 / 7319 | 1 | BE | 0 | 20.5 / 24.75 | ON | W3 DOWN | +1.23 / +56.25 | SELLERS | 0 | 7.88 (24%) | 285 |
+| 13 | 11-06 03:10 | LONG | 7383.5-7416.75 → 7457.75-7473 | 7401.25 | 7365 | 7457.75 / 7465.5 | 3 | P2 | 185 | 67.75 / 23.25 | ON | W3 DOWN | +14.69 / +7.86 | BUYERS | 0 | 1.13 (3%) | 285 |
+| 14 | 11-08 17:00 | SHORT | 7383.5-7416.75 → 7290-7348 | 7393.25 | 7435.5 | 7358.5 / 7319 | 1 | STOP | -42.25 | 7.75 / 45.75 | ON | W4 UP | +17.11 / +20.66 | SELLERS | 0 | 6.88 (21%) | 140 |
+| 15 | 11-17 02:30 | SHORT | 7383.5-7416.75 → 7290-7348 | 7397.5 | 7435.5 | 7358.5 / 7319 | 3 | STOP | -114 | 1.25 / 43.75 | ON | W5 DOWN | +25.48 / +36.39 | SELLERS | 0 | 2.63 (8%) | 125 |
+| 16 | 11-18 01:50 | LONG | 7383.5-7416.75 → 7457.75-7473 | 7402.25 | 7365 | 7457.75 / 7465.5 | 3 | STOP | -111.75 | 9 / 40 | ON | W5 DOWN | +15.88 / +17.85 | BUYERS | 0 | 2.13 (6%) | 235 |
+| 17 | 11-19 08:50 | SHORT | 7290-7348 → 7190.25-7234.75 | 7305.25 | 7366.5 | 7251.75 / 7212.5 | 1 | P1 | 53.5 | 79.75 / 48.75 | RTH | W5 DOWN | +59.49 / +61.92 | SELLERS | 0 | 13.75 (24%) | 75 |
+| 18 | 11-25 12:00 | LONG | 7145-7205 → 7295.75-7334.5 | 7184.25 | 7127 | 7271.5 / 7315.25 | 1 | P1 | 87.25 | 88.5 / 19.5 | RTH | C UP | +73.93 / +79.25 | BUYERS | 0 | 9.25 (15%) | 1835 |
+| 19 | 12-03 20:20 | SHORT | 7325.25-7378.5 → 7159.25-7205.75 | 7340.75 | 7397 | 7235 / 7182.5 | 1 | P1 | 105.75 | 107 / 55.5 | ON | W3 DOWN | +47.72 / +51.29 | SELLERS | 0 | 11.13 (21%) | 5075 |
+| 20 | 12-11 03:00 | LONG | 6988-7034 → 7082-7130 | 7022 | 6970.5 | 7067.75 / 7106 | 1 | P1 | 45.75 | 47 / 4.5 | ON | W3 DOWN | +6.8 / -6.76 | BUYERS | 0 | 11 (24%) | 105 |
+| 21 | 12-11 09:40 | LONG | 7082-7130 → 7186-7226 | 7115.25 | 7064.25 | 7170 / 7206 | 1 | STOP | -51 | 2.5 / 51 | RTH | W4 UP | +46.3 / +57.66 | BUYERS | 0 | 9.25 (19%) | 260 |
+| 22 | 12-14 22:20 | LONG | 7082-7130 → 7186-7226 | 7112.75 | 7064.25 | 7170 / 7206 | 1 | STOP | -48.5 | 13.25 / 53.5 | ON | W5 DOWN | +14.42 / +11.42 | BUYERS | 0 | 6.75 (14%) | 570 |
+| 23 | 12-15 10:50 | SHORT | 6988-7034 → 6892-6944 | 7001.5 | 7051.75 | 6957.5 / 6918 | 1 | P1 | 44 | 44 / 32.75 | RTH | W5 DOWN | +40.21 / +60.55 | SELLERS | 20 | 9.5 (21%) | 190 |
+| 24 | 12-16 02:20 | LONG | 6988-7034 → 7082-7130 | 7012 | 6970.5 | 7067.75 / 7106 | 1 | STOP | -41.5 | 5.75 / 46.5 | ON | W1 UP | +8.09 / +11.16 | BUYERS | 0 | 1 (2%) | 330 |
+
+**What winners and losers share (too few to judge):**
+- **No entry fact separates them.** Averages winners vs losers: 30m close vs EMA10 +31.6 vs +20.1; vs EMA20 +35.3 vs +25.6; 2-h momentum +43.7 vs +26.7; entry past mid 14.7% vs 13.8%; risk 42.6 vs 39.7. Every one overlaps.
+- **Losers die at once.** The 9 losers went 0.5–13.25 pts their way (average 5.9) before the stop; the winners averaged 60.4. The five 3-contract losers (−522.75 pts) had MFE 0.5–9 and four were overnight; their entries looked normal (6–24% past the midline, +8 to +36 above the EMA10, E4 agreeing).
+- **Every trade filled at the GO close** (GO→fill 0 min), except Dec 15 10:50 (20 min).
+- **E22 wave:** W3 trades 11 for **+595.5**; W1 / W4 / W5 trades 12 for **−336.5**. Hindsight labels, 24 trades: a lead, not a rule.
+- **Scratches:** 4 trades went 17–31 pts their way and came back to breakeven (halfway rule, Engine 9). Not tested (the 50% is a constant in Engine 9's code; owner rule).
+
+### B. Every Engine 3 GO that did not trade (74)
+There were **98 GOs**: 24 traded, **74 did not**. (The Manager's 61 counts only GOs in visits that never traded; 13 more were in visits that traded once.) Cause, from every 10m cycle of each GO's life:
+
+| Cause | GOs | As trades (uniform sample) |
+|---|---|---|
+| One trade at a time | 24 | 24 sims, +240.3, avg +10.0 |
+| Timing: E4 confirmed earlier in the visit, faded before the GO | 16 | 15 sims, +36.8, avg +2.5 |
+| FOMC / CPI day | 14 | 14 sims, +168, 4 W / 7 L |
+| E4 never confirmed during the GO | 10 | 10 sims, +541.3, avg +54.1 |
+| Timing: E4 confirmed only after price left the entry area | 7 | 7 sims, +439.5, avg +62.8 |
+| No next zone in the direction | 3 | — |
+
+Every untraded GO (best / worst = from the GO close over the next 2 h; "First 40" = which side reached 40 pts first; "as a trade" = the uniform sample):
+
+| AZ time | Side | Zone | Cause | Hrs | E22 | Best / worst 2 h | First 40 | As a trade (sim) |
+|---|---|---|---|---|---|---|---|---|
+| 10-20 15:10 | LONG | 7764-7792.75 | one trade at a time | ON | W1 DOWN | +1 / −15 | — | 0 (1c) |
+| 10-20 17:30 | LONG | 7764-7792.75 | one trade at a time | ON | W1 DOWN | +2.75 / −13.75 | — | 0 (3c) |
+| 10-20 19:00 | LONG | 7764-7792.75 | one trade at a time | ON | W1 DOWN | +6 / −1.5 | — | 0 (3c) |
+| 10-20 22:00 | SHORT | 7764-7792.75 | one trade at a time | ON | W1 DOWN | +11.25 / −3.25 | — | -104.25 (3c) |
+| 10-21 06:00 | LONG | 7764-7792.75 | one trade at a time | ON | W1 DOWN | +4.75 / −28.25 | — | 0 (3c) |
+| 10-21 07:00 | SHORT | 7764-7792.75 | one trade at a time | RTH | W1 DOWN | +23 / −22.75 | — | -114.75 (3c) |
+| 10-23 07:30 | SHORT | 7651.75-7675 | E4 never confirmed | RTH | W1 DOWN | +3.25 / −38.75 | — | -107.25 (3c) |
+| 10-26 10:40 | LONG | 7698.5-7723.25 | timing: E4 earlier, faded | RTH | W2 UP | +9.75 / −10.5 | — | 0 (3c) |
+| 10-26 23:50 | SHORT | 7698.5-7723.25 | timing: E4 earlier, faded | ON | W2 UP | +9.25 / −4.5 | — | -101.25 (3c) |
+| 10-27 01:40 | SHORT | 7698.5-7723.25 | timing: E4 earlier, faded | ON | W2 UP | +5.25 / −15.25 | — | -102.75 (3c) |
+| 10-27 03:10 | LONG | 7698.5-7723.25 | E4 never confirmed | ON | W2 UP | +29.75 / −6.5 | — | 0 (3c) |
+| 10-29 12:30 | SHORT | 7730.25-7758 | timing: E4 after price left | RTH | W3 DOWN | +32 / −16.25 | — | 102.75 (3c) |
+| 10-29 17:20 | SHORT | 7694-7713.75 | one trade at a time | ON | W3 DOWN | +35.5 / −2 | — | 92.75 (3c) |
+| 11-02 19:50 | SHORT | 7571.5-7585.75 | timing: E4 earlier, faded | ON | W3 DOWN | +14.25 / −1.5 | — | 0 (3c) |
+| 11-04 21:20 | SHORT | 7694-7713.75 | timing: E4 earlier, faded | ON | W3 DOWN | +9 / −10 | — | -99.75 (3c) |
+| 11-04 23:30 | LONG | 7694-7713.75 | timing: E4 earlier, faded | ON | W3 DOWN | +13.5 / −5.75 | — | 0 (3c) |
+| 11-05 10:20 | SHORT | 7457.75-7473 | timing: E4 after price left | RTH | W3 DOWN | +76 / −1.25 | 40 FOR | 174.75 (3c) |
+| 11-05 13:50 | SHORT | 7383.5-7416.75 | timing: E4 earlier, faded | ON | W3 DOWN | +51.75 / −16.25 | 40 FOR | 90.75 (3c) |
+| 11-05 20:00 | LONG | 7383.5-7416.75 | one trade at a time | ON | W3 DOWN | +2.5 / −30.5 | — | -43.25 (1c) |
+| 11-06 04:40 | LONG | 7383.5-7416.75 | one trade at a time | ON | W3 DOWN | +6.75 / −26.75 | — | 174.5 (3c) |
+| 11-06 06:20 | SHORT | 7383.5-7416.75 | one trade at a time | ON | W3 DOWN | +14.5 / −76.5 | 40 AGAINST | -43 (1c) |
+| 11-09 06:00 | LONG | 7457.75-7473 | E4 never confirmed | ON | W4 UP | +57.5 / −16.75 | 40 FOR | 123.75 (3c) |
+| 11-09 07:00 | LONG | 7457.75-7473 | E4 never confirmed | RTH | W4 UP | +98 / −10.75 | 40 FOR | 128.25 (3c) |
+| 11-09 16:10 | LONG | 7571.5-7585.75 | FOMC/CPI day | ON | W4 UP | +4.75 / −12.25 | — | 0 (3c) |
+| 11-09 18:10 | SHORT | 7571.5-7585.75 | FOMC/CPI day | ON | W4 UP | +4.5 / −9.5 | — | 179.5 (3c) |
+| 11-09 18:30 | LONG | 7571.5-7585.75 | FOMC/CPI day | ON | W4 UP | +4.75 / −4.75 | — | 0 (3c) |
+| 11-09 21:20 | SHORT | 7571.5-7585.75 | FOMC/CPI day | ON | W4 UP | +0 / −16 | — | 179.5 (3c) |
+| 11-09 21:50 | LONG | 7571.5-7585.75 | FOMC/CPI day | ON | W4 UP | +19.5 / −1 | — | 0 (3c) |
+| 11-10 03:10 | LONG | 7571.5-7585.75 | FOMC/CPI day | ON | W4 UP | +3.5 / −9.5 | — | -83.25 (3c) |
+| 11-10 05:20 | SHORT | 7571.5-7585.75 | FOMC/CPI day | ON | W4 UP | +66.25 / −21.5 | 40 FOR | 174.25 (3c) |
+| 11-10 11:00 | SHORT | 7501.25-7525 | FOMC/CPI day | RTH | W4 UP | +10.25 / −32 | — | -99.75 (3c) |
+| 11-10 19:30 | LONG | 7571.5-7585.75 | E4 never confirmed | ON | W4 UP | +10.25 / −4 | — | 78.75 (3c) |
+| 11-11 09:20 | LONG | 7615.5-7635.5 | E4 never confirmed | RTH | W4 UP | +33.25 / −0 | — | 99.25 (3c) |
+| 11-15 20:00 | LONG | 7571.5-7585.75 | E4 never confirmed | ON | W5 DOWN | +1.25 / −28 | — | -84.75 (3c) |
+| 11-18 02:50 | LONG | 7383.5-7416.75 | one trade at a time | ON | W5 DOWN | +3.75 / −21 | — | -40.75 (1c) |
+| 11-18 23:50 | LONG | 7383.5-7416.75 | timing: E4 after price left | ON | W5 DOWN | +20.5 / −0.75 | — | 0 (1c) |
+| 11-19 08:10 | SHORT | 7383.5-7416.75 | timing: E4 after price left | RTH | W5 DOWN | +187.5 / −4 | 40 FOR | 197.5 (3c) |
+| 11-19 13:30 | SHORT | 7190.25-7234.75 | no next zone | ON | W5 DOWN | +35.75 / −15 | — | no target |
+| 11-24 06:20 | SHORT | 7138-7210.75 | timing: E4 earlier, faded | ON | B DOWN | +7.75 / −80.75 | 40 AGAINST | -69 (1c) |
+| 11-24 20:00 | SHORT | 7145-7205 | E4 never confirmed | ON | B DOWN | +4.25 / −25.25 | — | 97.25 (1c) |
+| 11-24 21:00 | SHORT | 7145-7205 | E4 never confirmed | ON | B DOWN | +21.5 / −7.75 | — | 107 (1c) |
+| 11-24 21:50 | SHORT | 7145-7205 | E4 never confirmed | ON | B DOWN | +13.75 / −6.75 | — | 99 (1c) |
+| 11-25 08:30 | SHORT | 7002.75-7040 | no next zone | RTH | C UP | +12.5 / −118.25 | 40 AGAINST | no target |
+| 11-25 09:50 | SHORT | 7002.75-7040 | timing: E4 earlier, faded | RTH | C UP | +5 / −191.75 | 40 AGAINST | no target |
+| 11-25 14:50 | LONG | 7145-7205 | one trade at a time | ON | C UP | +30 / −2.25 | — | 83.25 (1c) |
+| 11-26 21:40 | LONG | 7295.75-7334.5 | timing: E4 after price left | ON | C UP | +12.25 / −7 | — | -44.25 (1c) |
+| 11-27 01:20 | LONG | 7295.75-7334.5 | timing: E4 earlier, faded | ON | C UP | +22.75 / −2 | — | -42.75 (1c) |
+| 11-27 05:20 | SHORT | 7295.75-7334.5 | timing: E4 earlier, faded | ON | C UP | +18 / −8.75 | — | 84 (1c) |
+| 11-27 06:40 | SHORT | 7295.75-7334.5 | timing: E4 earlier, faded | RTH | C UP | +90 / −1.5 | 40 FOR | 85.5 (1c) |
+| 12-03 04:50 | SHORT | 7325.25-7378.5 | timing: E4 after price left | ON | C UP | +35.25 / −5 | — | -46.25 (1c) |
+| 12-03 07:00 | LONG | 7325.25-7378.5 | timing: E4 earlier, faded | RTH | W2 UP | +36.25 / −6.5 | — | 46 (1c) |
+| 12-04 03:30 | LONG | 7325.25-7378.5 | one trade at a time | ON | W3 DOWN | +18.75 / −4 | — | 0 (1c) |
+| 12-04 08:00 | SHORT | 7325.25-7378.5 | one trade at a time | RTH | W3 DOWN | +33.75 / −5.25 | — | 109.25 (1c) |
+| 12-06 18:20 | SHORT | 7268-7308 | one trade at a time | ON | W3 DOWN | +9.75 / −26.75 | — | 42 (1c) |
+| 12-06 21:40 | SHORT | 7268-7308 | one trade at a time | ON | W3 DOWN | +8 / −9 | — | 40 (1c) |
+| 12-07 00:20 | LONG | 7268-7308 | one trade at a time | ON | W3 DOWN | +20.5 / −5 | — | 0 (3c) |
+| 12-07 05:30 | SHORT | 7268-7308 | one trade at a time | ON | W3 DOWN | +14.25 / −10.75 | — | 41.25 (1c) |
+| 12-09 13:40 | SHORT | 7186-7226 | FOMC/CPI day | ON | W3 DOWN | +62.5 / −96.25 | 40 AGAINST | -45.25 (1c) |
+| 12-09 16:50 | LONG | 7268-7308 | FOMC/CPI day | ON | W3 DOWN | +3.5 / −123.5 | 40 AGAINST | -46.25 (1c) |
+| 12-09 19:10 | SHORT | 7186-7226 | FOMC/CPI day | ON | W3 DOWN | +5 / −30 | — | -47.75 (1c) |
+| 12-10 01:50 | SHORT | 7186-7226 | FOMC/CPI day | ON | W3 DOWN | +3.25 / −19 | — | -42.25 (1c) |
+| 12-10 07:10 | SHORT | 7186-7226 | FOMC/CPI day | RTH | W3 DOWN | +68.5 / −76.75 | 40 AGAINST | -47.25 (1c) |
+| 12-10 11:10 | SHORT | 7082-7130 | FOMC/CPI day | RTH | W3 DOWN | +30.25 / −0.25 | — | 46.5 (1c) |
+| 12-11 01:00 | SHORT | 6988-7034 | no next zone | ON | W3 DOWN | +18.5 / −16.25 | — | no target |
+| 12-11 11:10 | LONG | 7082-7130 | one trade at a time | RTH | W4 UP | +5.25 / −39.5 | — | -47.25 (1c) |
+| 12-14 11:30 | SHORT | 7082-7130 | timing: E4 earlier, faded | RTH | W5 DOWN | +19 / −21 | — | 45.5 (1c) |
+| 12-14 12:20 | SHORT | 7082-7130 | timing: E4 earlier, faded | RTH | W5 DOWN | +56.5 / −7.75 | 40 FOR | 46.75 (1c) |
+| 12-15 01:00 | LONG | 7082-7130 | one trade at a time | ON | W5 DOWN | +0 / −27.25 | — | -51.75 (1c) |
+| 12-15 02:00 | SHORT | 7082-7130 | one trade at a time | ON | W5 DOWN | +19.5 / −7.75 | — | 48.25 (1c) |
+| 12-15 05:50 | LONG | 7082-7130 | one trade at a time | ON | W5 DOWN | +9.75 / −49.5 | 40 AGAINST | -44.5 (1c) |
+| 12-15 07:00 | SHORT | 7082-7130 | one trade at a time | RTH | W5 DOWN | +90.25 / −8 | 40 FOR | 48.75 (1c) |
+| 12-15 12:50 | SHORT | 6988-7034 | one trade at a time | RTH | W5 DOWN | +49.75 / −10.75 | 40 FOR | 49.75 (1c) |
+| 12-17 03:20 | LONG | 7082-7130 | timing: E4 earlier, faded | ON | W1 UP | +9.25 / −7.5 | — | 53.75 (1c) |
+| 12-17 07:10 | LONG | 7082-7130 | timing: E4 after price left | RTH | W1 UP | +90.5 / −4.5 | 40 FOR | 55 (1c) |
+
+**The 40+ runners vs the 40+ reversals, using only facts known at the GO** (all 98 GOs; 14 ran 40 their way first, on 10 days; 8 ran 40 against first, on 7 days):
+- Regular hours: 8 of 14 vs 3 of 8.
+- Entry no more than 20% past the midline: 11 of 14 vs 4 of 8.
+- An earlier GO on the same zone in the last 48 h: 10 of 14 vs 3 of 8.
+- Engine 4 agreeing at the GO close: **3 of 14 vs 5 of 8.** Across all 94 sims, GOs with E4 agreeing at the GO close averaged **+5.5** (31), with no E4 side **+26.6** (53). Engine 4's agreement did not pick the better GOs in this window.
+- FOMC / CPI days: 1 of 14 vs 3 of 8 (the owner's block is doing its job).
+- With the wave: 9 of 14 vs 6 of 8 (no help).
+
+**The 30m EMA10 lock is earning its keep.** Engine 3's cage killed **55 GOs** with NOT_AGAINST_30M_EMA (and 8 more with the Engine 22 count lock, Nov 11 – 13). As uniform trades those 55 would have made **−762 pts** (15 W / 30 L). Keep it.
+
+### C. Big moves with no GO — the 30m EMA ride (quick scan, not the full chain)
+Rule scanned (point in time, closed 30m bars on the back-adjusted series, 1 contract, gross): **in a run where the last N 30m closes were all on one side of the EMA and the EMA is rising (falling) over 3 bars, buy (sell) the 30m close of a bar that touches the EMA and closes back on the trend side; exit at the first 30m close through the EMA, or a hard stop H pts from entry. One position at a time.**
+
+| EMA | N | Stop | Trades | Pts | W / L | Max DD | Losing streak | Oct–Nov / Dec |
+|---|---|---|---|---|---|---|---|---|
+| 10 | 4 | 30 | 107 | +137.5 | 31 / 76 | 225.75 | 7 | +134.75 / +2.75 |
+| 10 | 4 | 40 | 107 | +91 | 31 / 76 | 219.5 | 7 | +82 / +9 |
+| 10 | 6 | 30 | 76 | +95.75 | 27 / 49 | 194.75 | 9 | +48 / +47.75 |
+| 10 | 6 | 40 | 76 | +32 | 26 / 50 | 199 | 9 | +4.25 / +27.75 |
+| 10 | 8 | 30 | 54 | +121.25 | 17 / 37 | 185 | 7 | +71.75 / +49.5 |
+| 10 | 8 | 40 | 54 | +124.25 | 17 / 37 | 179.25 | 7 | +84.75 / +39.5 |
+| 20 | 4–8 | 30–40 | 37–63 | −130 to −230 | 5–15 wins | 175–230 | 8–12 | negative |
+| 10 in, 20 out | 4–8 | 30–40 | 48–92 | −36.5 to −196.5 | | 298–410 | 9–12 | negative |
+
+- It did catch the Dec 16 – 17 run: long Dec 16 14:30 AZ 7042.25 → out Dec 17 16:30 at 7232.25 (**+190**). The rest of the window gave it back: 30–36% winners, losing streaks of 7–9, and ~1 pt a trade, which commission and slippage would erase.
+- **Verdict: REJECTED as a plain rule** (18 variants; EMA20 is negative everywhere). Next test (one variant, not yet run): the EMA10 ride only in the direction of an Engine 3 GO that the location lock refused in the last few hours (the Dec 17 pattern).
+
+### D. What-if results in the full chain (CODE rule, one trade at a time; baseline 24 trades, +346.25, DD 268, LS 3, Oct–Nov +291.75 / Dec +54.5)
+"Added" counts include a GO taken at a different 10m close than in the baseline.
+
+| Family | Variant | Trades | Pts (Δ) | W / L | DD | LS | Added (pts, losers) | Removed (pts) | Oct–Nov / Dec |
+|---|---|---|---|---|---|---|---|---|---|
+| E4 memory | 10 min | 27 | +574.75 (+228.5) | 13 / 9 | 268 | 3 | 3 (+228.5, 0) | 0 | 466.5 / 108.25 |
+| E4 memory | 20 / 30 min | 30 | +576.5 (+230.25) | 14 / 10 | 268 | 3 | 6 (+230.25, 1) | 0 | 422.25 / 154.25 |
+| E4 memory | **60 min** | 31 | **+668.5 (+322.25)** | 15 / 10 | 268 | 3 | 8 (+366.25, 1) | 1 (+44, re-timed) | 513 / 155.5 |
+| E4 memory | 120 min | 34 | +724.5 (+378.25) | 16 / 11 | 268 | 3 | 10 (+377, 2) | 0 | 615.75 / 108.75 |
+| E4 memory | whole visit | 35 | +555.75 (+209.5) | 16 / 13 | 286.75 | 3 | 11 (+208.25, 4) | 0 | 447 / 108.75 |
+| No E4 | GO + price in entry area | 43 | +960.25 (+614) | 21 / 15 | 315.75 | 3 | 19 (+612.75, 6) | 0 | 851.5 / 108.75 |
+| Location | ≤ 5% past mid | 8 | +310.75 (−35.5) | 3 / 5 | 174 | 3 | 6 | 22 | 437.25 / −126.5 |
+| Location | ≤ 10% | 15 | +393.75 (+47.5) | 6 / 7 | 225.75 | 3 | 5 | 14 | 520.25 / −126.5 |
+| Location | ≤ 15% | 17 | +547.25 (+201) | 8 / 7 | 225.75 | 2 | 6 (+410, 2) | 13 (+209) | 520.25 / 27 |
+| Location | **≤ 20%** | 20 | **+715.75 (+369.5)** | 10 / 7 | 225.75 | 2 | 5 (+378.25, 1) | 9 (+8.75) | 698 / 17.75 |
+| Wave | no GO in Minute W1 (or W1/W2) | 19 | +412.75 (+66.5) | 10 / 6 | 268 | 3 | 0 | 5 (−66.5) | 316.75 / 96 |
+| Wave | **no GO against a running W5** | 22 | **+506.5 (+160.25)** | 11 / 7 | 208.5 | 2 | 0 | 2 (−160.25) | 403.5 / 103 |
+| Wave | no GO against a running W3 or W5 | 17 | −22 (−368.25) | 6 / 8 | 403.5 | 4 | 1 | 8 (+325.25) | −79.25 / 57.25 |
+| Wave | no W1/W2 + none against W5 | 17 | +573 (+226.75) | 10 / 4 | 156.25 | 2 | 0 | 7 (−226.75) | 428.5 / 144.5 |
+| Zone repeat | need 1+ earlier GO on the zone, 24 h / 48 h | 14 | +609.25 (+263) | 8 / 4 | 141 | 3 | 1 | 11 (−263) | 598.75 / 10.5 |
+| Zone repeat | need 2+ in 24 h / 2+ in 48 h | 7 / 8 | +428.25 / +555.5 | | 90 | 2 | 1 (−43.25) | 18 / 17 | ≈ +412 to +540 / 15.75 |
+| Zone repeat | need 1+ / 2+ in 72 h | 16 / 9 | +457.5 / +513.25 | | 154 / 90 | 3 / 2 | 1 | 9 / 16 | 447 / 10.5 ; 497.5 / 15.75 |
+| Limit | at the entry-area edge, E4 agrees, 60 min | 25 | +296.94 (−49.31) | 11 / 10 | 268 | 3 | 2 (−5.31, 1) | 1 | 244.44 / 52.5 |
+| Limit | + E4 memory 60 | 31 | +668.5 | | 268 | 3 | same as E4 memory 60 | | |
+| Early exit | 20 grid points (20–120 min × MFE < 5–20) | 25–28 | −345 to +149 | | 98–250 | 3–6 | | | 18 of 20 worse or flat |
+| Hours | regular hours only | 8 | +75.75 (−270.5) | 4 / 3 | 88.5 | 1 | | 17 (+229.75) | |
+| Hours | no trades 15:00–19:00 AZ | 19 | +277.5 (−68.75) | 9 / 7 | 225.75 | 2 | | 6 (+25.5) | |
+| Combos | no E4 + location ≤ 10 / 15 / 20% | 36–42 | +1,052 to +1,187 | | 300–310 | 3 | 17–20 (7 losers) | | |
+| Combos | E4 memory 30 / 60 / 120 + location ≤ 15 / 20% | 25–33 | +670 to +973 | | 328.5 | 3 | 13–19 (5–7 losers) | | |
+
+Early exit detail: the only gains were 90 min / MFE < 5 (+96.75) and 120 min / MFE < 10 (+149); their neighbours lose up to −345. Slow starters include most winners. **REJECTED.** Combos raise the drawdown to 300–330 and do not add up: judge the single changes first.
+
+### E. The easy fixes, ranked (proposals only; the engine managers write the rules, Brian decides)
+1. **Engine 4 "memory" (60 min).** *Cases:* Oct 26, Nov 4, Nov 5 (×2), Nov 26, Dec 3, Dec 17 (+ Dec 15 taken 20 min earlier): 7 days. *Cause:* Engine 3's GO and Engine 4's confirmation land on different 10m closes inside the same visit, so Engine 6 never sees them together. *Rule:* "If Engine 4 confirmed the same side in the same visit within the last 60 minutes, Engine 6 treats it as confirmed when Engine 3's GO is live and price is inside the entry area." *Effect:* +7 trades, **+322 pts**, 1 loser added (−44.25), max drawdown unchanged (268), losing streak unchanged (3); both halves better. *Robustness:* 10, 20, 30, 60 and 120 min all help (+228 to +378); the whole visit is weaker (+209, 4 losers). *Sample:* 31 trades, early read (barely). *Owner:* Engine 4 + Engine 6 managers, owner decision.
+2. **No GO against a running Minute W5.** *Cases:* Nov 15, Nov 18 (×3), Dec 14, Dec 15 (×2): 4 days, uniform sample 0 W / 6 L. *Rule:* "Engine 3 makes no GO against the direction of a Minute wave 5 that is still running." *Effect:* removes 2 trades (Nov 18 −111.75, Dec 14 −48.5): **+160 pts**, max drawdown 268 → 208.5, removes no winner. *Robustness:* only one setting; the wider "no GO against W3 or W5" **fails** (−368), so this rests on W5 alone. *Sample:* too few to judge; hindsight wave labels, so it depends on the live Engine 22 count being as good. It matches the AI's locked reasoning ("wave still running far from its fib = don't fight it"). *Owner:* Engine 3 (+ Engine 22), owner decision.
+3. **Entry area to 20% past the midline (from 25%).** *Effect:* 20 trades, **+369.5**, drawdown 268 → 225.75, losing streak 3 → 2. *Robustness:* 15% also helps (+201), 10% barely (+47.5), 5% hurts (−35.5); December gets worse at every setting (+54.5 → +17.75 at 20%). The 21–25% band was flat as trades in the uniform sample (29 GOs, +40 in total, vs +23 to +32 a GO below 20%). *Sample:* too few to judge. *Owner:* Engine 3's entry test sheet ("entry test decides"); not for adoption on this evidence.
+4. **Watch: skip the first GO at a fresh zone.** Requiring an earlier GO on the same zone in the last 24–72 h helps in all 6 settings (+82 to +263; drawdown 90–154) but leaves 7–16 trades and December gets worse. Too few to judge; re-check on new days.
+5. **Keep the 30m EMA10 lock** (not a change): it killed 55 GOs worth **−762 pts** as trades.
+
+**Rejected:** early-failure exit (20 variants), regular-hours-only and no-evening-open filters, limit at the entry-area edge (1 fill in 60 days), plain 30m EMA ride (18 variants), "no GO against W3 or W5".
+**Context, not proposed:** dropping the Engine 4 requirement altogether adds 19 trades (+613; 6 losers, three of them fast −85 to −107 losers) and raises the drawdown to 316. It is the upper limit of the timing family and an owner-level change to "every GO needs Engine 4".
+
+### F. Next
+- Re-run L1 when #1009 (1m bars) is merged and on every new live day from Dec 21 (the real check). Fix 1 and fix 2 get a running tally of trades added / removed on new days.
+- One more scan: the EMA10 ride only after an Engine 3 location-blocked GO in the same direction.
+- Open question for Engine 4: why did its agreement at the GO close go with the weaker GOs here (+5.5 vs +26.6 a GO)?
