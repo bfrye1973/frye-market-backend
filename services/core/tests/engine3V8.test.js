@@ -419,8 +419,25 @@ test("the other side taking the midline back and holding it ends the GO, also wh
 });
 
 test("negotiation: the owner's weak take back + one hold ends it", () => {
-  const x = goShort([7404, 7403, 7411, 7411.5, 7406, 7411, 7406, 7405.5, 7405.5]);
-  const mid = x.at(TAIL + 6), r = x.at(TAIL + 7);
-  assert.equal(mid.facts.zoneRead.negotiating, true, "fixture " + JSON.stringify([mid.facts.zoneRead.owner]));
+  const x = goShort([7404, 7403, 7411, 7406, 7411, 7406, 7405.5, 7405.5]);
+  const mid = x.at(TAIL + 5), r = x.at(TAIL + 6);
+  for (let k = 1; k <= 6; k++) assert.equal(x.at(TAIL + k).facts.zoneRead.owner, "SHORT", "fixture: sellers own it the whole time");
+  assert.equal(mid.facts.zoneRead.negotiating, true, "fixture");
   assert.equal(r.facts.zoneRead.negotiating, false);
+});
+
+test("an Engine 22 kill while price is away from the GO's zone kills it for good (no zone / another zone / stale data)", () => {
+  const closes = [...FROM_ABOVE, 7436, 7424, 7414, 7420, 7421], bars = candles(closes), T = bars[NA + 1].startMs + TEN;
+  const key = `z|SHORT|${T}`, led = [{ key, side: "SHORT", startMs: T, status: "LIVE", atMs: T + 6 * MIN }];
+  const other = { id: "other", low: 7300, high: 7340 };
+  const back = (ledger) => decideV8({ ...IN, bars10m: bars, bars5m: [], now: bars.at(-1).startMs + TEN + MIN, ledger });
+  assert.equal(back(led).call, "SHORT", "fixture: alive without the kill");
+  for (const [name, zone, list] of [["no zone", null, bars], ["another zone", other, bars], ["no candles", Z, []]]) {
+    const at = T + 15 * MIN;
+    const k = decideV8({ ...IN, zone, bars10m: list, bars5m: [], now: at, ledger: led, engine22: { countKilled: true } });
+    assert.deepEqual(k.ledgerUpdates, [{ key, side: "SHORT", startMs: T, status: "ENDED", reason: "ENGINE22_COUNT_KILLED", atMs: at }], name);
+    const again = decideV8({ ...IN, zone, bars10m: list, bars5m: [], now: at + MIN, ledger: k.ledgerUpdates, engine22: { countKilled: true } });
+    assert.deepEqual(again.ledgerUpdates, [], name + ": saved once");
+    assert.equal(back(k.ledgerUpdates).call, "WAIT", name + ": it does not come back");
+  }
 });
