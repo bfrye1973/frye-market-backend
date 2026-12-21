@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runStrategy1Chain, summarizeBacktest, engine4ForEngine6, buildTradePlan, visitIds, BACKTEST_SWITCHES } from "../logic/engine20/chain.js";
 import { engine4V8ReplayTodTable } from "../logic/engine4/v8/replay.js";
+import { strategy1StopPrice } from "../logic/strategy1/strategy1Stop.js";
 
 const MIN = 60000;
 const T0 = Date.UTC(2099, 0, 5, 14, 0); // aligned to 10 min
@@ -64,7 +65,7 @@ test("the real chain takes the LONG, sizes 3 (risk <= 40), C1 exits at P1 (80% r
   const t = out.trades[0];
   assert.equal(t.side, "LONG");
   assert.equal(t.entryPrice, 1026, "fill = last closed 1m close at the GO's 10m close");
-  assert.equal(t.stop, 997.5, "0.25% beyond the far edge (1000)");
+  assert.equal(t.stop, strategy1StopPrice("LONG", { low: 1000, high: 1040 }), "the shared Strategy 1 stop rule (owner Dec 21), past the far edge (1000)");
   assert.equal(t.contracts, 3);
   assert.equal(t.p1, 1084, "gap midline 1020 -> 1120 is 100 > 80: P1 = 80% of the way to the zone edge 1100");
   assert.equal(t.p2, 1120);
